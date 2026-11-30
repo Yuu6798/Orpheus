@@ -44,22 +44,54 @@ def test_below_is_the_area_under_the_line_rounded_per_column():
     assert mask[9].all() and not mask[1].any()
 
 
-def test_shift_rows_moves_whole_pixels_exactly_and_follows_opencv_in_between():
+def test_shift_rows_moves_whole_pixels_exactly():
     rng = np.random.default_rng(1)
     image = rng.integers(0, 256, (40, 7, 3), dtype=np.uint8)
     up = P.shift_rows(image, -5)
-    assert np.array_equal(up[:35], image[5:]) and np.array_equal(up[35:], np.repeat(image[-1:], 5, axis=0))   # 端の画素を延ばす
+    assert np.array_equal(up[:35], image[5:]) and np.array_equal(up[35:], np.repeat(image[-1:], 5, axis=0))
     assert np.array_equal(P.shift_rows(image, 0), image)
+    down = P.shift_rows(image, 5)
+    assert np.array_equal(down[5:], image[:-5]) and np.array_equal(down[:5], np.repeat(image[:1], 5, axis=0))
+
+
+@pytest.mark.parametrize("dy", [-12.0, 3.0, -300.0, -7.3, 2.55, 11.0 / 3, -0.1, 0.7, 0.5, -0.5])
+def test_shift_rows_matches_independent_linear_interpolation(dy):
+    # OpenCV の版に依存しない正本: float32 の座標、端の延長、線形補間、偶数丸め。
+    # 行ごとに独立した重み付き和で計算する（実装の a + (b-a)*f とは別の式）。
+    rng = np.random.default_rng(1)
+    image = rng.integers(0, 256, (400, 300, 3), dtype=np.uint8)
+    expected = np.empty_like(image)
+    for y in range(len(image)):
+        src = float(np.float32(np.float32(y) - np.float32(dy)))
+        lo = int(np.floor(src))
+        frac = src - lo
+        a = image[max(0, min(len(image) - 1, lo))].astype(np.float64)
+        b = image[max(0, min(len(image) - 1, lo + 1))].astype(np.float64)
+        expected[y] = np.rint(((1.0 - frac) * a + frac * b).astype(np.float32)).astype(np.uint8)
+    np.testing.assert_array_equal(P.shift_rows(image, dy), expected)
+
+
+def test_shift_rows_half_pixel_rounds_to_even_and_replicates_edges():
+    image = np.array([[0, 1], [1, 2], [2, 3]], dtype=np.uint8)
+    np.testing.assert_array_equal(P.shift_rows(image, 0.5), [[0, 1], [0, 2], [2, 2]])
+    np.testing.assert_array_equal(P.shift_rows(image, -0.5), [[0, 2], [2, 2], [2, 3]])
+
+
+@pytest.mark.parametrize("dy", [-12.0, 3.0, -300.0, -7.3, 2.55, 11.0 / 3, -0.1, 0.7])
+def test_shift_rows_follows_opencv(dy):
     cv2 = pytest.importorskip("cv2")
+    rng = np.random.default_rng(1)
+    rng.integers(0, 256, (40, 7, 3), dtype=np.uint8)  # 旧テストと同じ乱数列
     big = rng.integers(0, 256, (400, 300, 3), dtype=np.uint8)
-    for dy in (-12.0, 3.0, -300.0, -7.3, 2.55, 11.0 / 3, -0.1, 0.7):
-        expected = cv2.warpAffine(big, np.float32([[1, 0, 0], [0, 1, dy]]), (300, 400), flags=cv2.INTER_LINEAR,
-                                  borderMode=cv2.BORDER_REPLICATE).astype(int)
-        diff = np.abs(P.shift_rows(big, dy).astype(int) - expected)
-        if float(dy).is_integer():
-            assert not diff.any(), dy                                                    # 整数のずらしは画素まで同じ
-        else:
-            assert diff.max() <= 1 and (diff > 0).sum() <= 5, dy                         # 小数は、まれに 1 違う（float の和の順）
+    expected = cv2.warpAffine(big, np.float32([[1, 0, 0], [0, 1, dy]]), (300, 400), flags=cv2.INTER_LINEAR,
+                              borderMode=cv2.BORDER_REPLICATE).astype(int)
+    diff = np.abs(P.shift_rows(big, dy).astype(int) - expected)
+    if float(dy).is_integer():
+        assert not diff.any(), dy
+    else:
+        # OpenCV 5.1 では補間の丸め差が多数のチャンネルに現れる。
+        # 1 チャンネルあたりの差の上限は維持する。正本との完全一致は別テストで必須。
+        assert diff.max() <= 1, dy
 
 
 def test_the_glow_and_the_core_stay_near_the_line():
