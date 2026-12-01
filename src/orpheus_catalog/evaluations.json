@@ -147,6 +147,48 @@
         "これからの制作で、指摘を inspect-pointers/0.1 で残して数える前向きの記録（母数を増やす）"
       ],
       "source": "Drive の制作記録（検収・変更一覧・検査結果・発注）と検品の報告 7 本を、2026-12-01 に mv inspect recall で数えた。作品名・素材・指摘の文は公開しない"
+    },
+    {
+      "id": "eval.shorts_inspect.with_without.2026-12-01",
+      "date": "2026-12-01",
+      "recorded_on": "2026-12-01",
+      "kind": "paired_agent_run",
+      "question": "30 秒の歌詞付きの縦の Shorts を作る依頼と、映像を検品して 1 回直す依頼で、Orpheus を使える側は、出来を保ったままトークン・時間・ツール呼び出しを減らすか",
+      "targets": ["workflow.lyric_mv", "workflow.external_renderer", "workflow.inspect_and_repair", "mv.inspect.check"],
+      "design": "試す前に書いた事前登録の文書（問い・指標・技術の合格条件・匿名判定の手順・判定の規則。非公開）に沿って、Orpheus のチェックアウト（main の 18779336 に固定。AGENTS.md・資料・CLI と .venv を含む）を置いた作業場（A）と、空の作業場（B）に、同じ依頼文を Codex CLI の exec（同じモデル・推論の強さ・CLI の版）で同時に渡す組を、課題ごとに 3 組（計 12 本。開始の差は 0.15 秒以内）。どちらの作業場でも同じ Python（Pillow・NumPy・OpenCV・imageio-ffmpeg）と FFmpeg 9.1 を使え、ネット・MCP・スキル・Web 検索・ユーザー設定は切った。1 台の Windows の論理プロセッサを 6 つずつに分けて同時に走らせ、A の割り当ては 1 組目を無作為、2 組目を入れ替え、3 組目を無作為にした。技術は試す前に固定した採点器で見た。トークン・時間・ツール呼び出しは、CLI の JSON の記録から数え直した。環境の準備の時間は含めない",
+      "results": [
+        {"metric": "shorts_tokens", "label": "Shorts: トークン（入力＋出力、1 回の作業）", "unit": "tokens", "stat": "mean", "with": 2089440.3, "without": 944094.3, "ratio": 2.21, "pairs": [{"with": 2419256, "without": 1024745}, {"with": 1880511, "without": 975669}, {"with": 1968554, "without": 831869}]},
+        {"metric": "shorts_fresh_tokens", "label": "Shorts: キャッシュから読んだ入力を除いたトークン（新しく読んだ入力＋出力）", "unit": "tokens", "stat": "mean", "with": 117728.3, "without": 91059.7, "ratio": 1.29, "pairs": [{"with": 125112, "without": 106857}, {"with": 118847, "without": 95541}, {"with": 109226, "without": 70781}]},
+        {"metric": "shorts_seconds", "label": "Shorts: 時間（CLI を起動してから終わるまで）", "unit": "seconds", "stat": "mean", "with": 517.5, "without": 461.7, "ratio": 1.12, "pairs": [{"with": 550.0, "without": 456.8}, {"with": 528.3, "without": 445.4}, {"with": 474.2, "without": 482.9}]},
+        {"metric": "shorts_tool_calls", "label": "Shorts: ツール呼び出し（完了したコマンドとファイル変更の件数）", "unit": "calls", "stat": "mean", "with": 38.7, "without": 24, "ratio": 1.61, "pairs": [{"with": 44, "without": 24}, {"with": 34, "without": 24}, {"with": 38, "without": 24}]},
+        {"metric": "shorts_technical_pass", "label": "Shorts: 固定した採点器の技術の合格（3 本中。字幕とカットは記録 edit.json だけを照らす）", "unit": "runs", "stat": "count", "with": 3, "without": 3},
+        {"metric": "inspect_tokens", "label": "検品: トークン（入力＋出力、1 回の作業）", "unit": "tokens", "stat": "mean", "with": 2029294.7, "without": 1553330.7, "ratio": 1.31, "pairs": [{"with": 2148174, "without": 1371599}, {"with": 2267625, "without": 1606821}, {"with": 1672085, "without": 1681572}]},
+        {"metric": "inspect_fresh_tokens", "label": "検品: キャッシュから読んだ入力を除いたトークン（新しく読んだ入力＋出力）", "unit": "tokens", "stat": "mean", "with": 105241.3, "without": 107570.7, "ratio": 0.98, "pairs": [{"with": 105294, "without": 78415}, {"with": 117353, "without": 99109}, {"with": 93077, "without": 145188}]},
+        {"metric": "inspect_seconds", "label": "検品: 時間（CLI を起動してから終わるまで）", "unit": "seconds", "stat": "mean", "with": 492.8, "without": 520.5, "ratio": 0.95, "pairs": [{"with": 490.1, "without": 507.6}, {"with": 570.2, "without": 549.8}, {"with": 418.0, "without": 504.2}]},
+        {"metric": "inspect_tool_calls", "label": "検品: ツール呼び出し（完了したコマンドとファイル変更の件数）", "unit": "calls", "stat": "mean", "with": 46, "without": 31.3, "ratio": 1.47, "pairs": [{"with": 43, "without": 28}, {"with": 44, "without": 33}, {"with": 51, "without": 33}]},
+        {"metric": "inspect_technical_pass", "label": "検品: 固定した採点器の技術の合格（3 本中）", "unit": "runs", "stat": "count", "with": 3, "without": 3},
+        {"metric": "inspect_injected_found", "label": "検品: 足した異常（1 本 3 件）を位置 ±1 コマと種類まで当てた数（3 本の合計。それ以外の指摘は両側とも 0 件）", "unit": "events", "stat": "total", "with": 9, "without": 9}
+      ],
+      "headline": "歌詞付き Shorts と映像の検品の 2 課題（各 3 組）で、Orpheus を使う側はトークン 2.21 倍・1.31 倍、時間 1.12 倍・0.95 倍、ツール呼び出し 1.61 倍・1.47 倍（Shorts・検品の順、平均）。事前に決めた「トークンと時間がともに 2 割以上少ない」には、どちらも届かなかった。技術の採点は 12 本とも合格し、出来の匿名判定はしていない。Shorts の Orpheus を使う側は 3 本とも FFmpeg 9.1 で書き出しが一度止まった（#330 で直した）",
+      "limitations": [
+        "組は課題ごとに 3 組、素材は課題ごとに 1 組だけ。Shorts は実作品の音源 30 秒・原画 10 枚・歌詞 9 行、検品は実作品の映像 12 秒のコピーに異常を 3 件（止まり・明滅・横ずれ）足したもの。結果は探索的で、一般化しない（事前登録どおり）",
+        "Shorts の A は 3 本とも、Orpheus の書き出し（encode.write_video）が FFmpeg 9.1 で -thread_queue_size のエラーになって止まり、同梱の FFmpeg 9.0.2 に切り替えて書き出し直した（3 本の trace に同じエラー文がある）。止まった書き出しと、FFmpeg を調べて切り替える呼び出しは、組ごとに 3〜5 回ほど（ほかの作業と混ざる呼び出しがあり、数は目安。A と B の差は 20・10・14 回）。その分のトークンと時間も A に入っているが、CLI は 1 回の作業の合計しか出さず、trace に時刻も無いので、分けて数えられない。直す変更は、試験のあと #330 で main に入った",
+        "事前登録との違い: 別々の環境で資源を取り合わずに走らせる決まりだったが、1 台の Windows で論理プロセッサを分けて同時に走らせた（メモリ・キャッシュ・ディスクは共有）。走らせた側の集計も、この 12 本を正式の試行に数えていない",
+        "測り方 1: 問い・比べ方・主な指標・技術の合格条件・匿名判定の手順・判定の規則は、試す前に事前登録の文書に書いて固めた。文書・採点器・runner は SHA-256 の一覧つきの束で、束を置いたのは最初の試行の 10 分前、中身は一覧と一致した。文書はリポジトリにはコミットしていない",
+        "事前の判定規則の「効率改善を支持」は、3 組とも技術の合格、匿名判定で A が 3 組中 2 組以上で同等以上、平均のトークンと時間がともに B より 2 割以上少ない、のすべて。トークンと時間でどちらの課題も届かないので、匿名判定の結果によらず支持にはならない。出来の比較は、規則の上では保留",
+        "判定役は固定した採点器だけで、人も AI も動画を見ていない（匿名判定の動画・手順・鍵は用意したが、判定は残っていない）。Shorts の採点器は、出力の仕様と音の一致、記録（edit.json）の歌詞の時刻とカットの照合だけで、画面に字幕と原画が出ているかは見ていない。検品の採点器は、足した異常の位置と種類（±1 コマ）、直した区間の画素の差（足す前の映像との差が 5 割以上減る）、区間の外と音が元からほとんど変わっていないかを見た",
+        "トークンは CLI が出した入力＋出力で、呼び出しのたびに読み直す分（キャッシュから読んだ入力）を含む（二重には足さない）。入力の 9 割以上（91〜96%）がその分。ツール呼び出しの数え方が PR #324 の比較と同じかは確かめていない",
+        "A の 6 本とも orpheus search・show を引き、Shorts では mv workflow plan・check と mv gate flashes、検品では mv inspect check を呼んだ。測った版（18779336）は、資料の節だけを読む orpheus docs が入る前で、今の main とは資料の読み方が違う",
+        "12 本とも、始めに別の担当（サブエージェント）を呼ぼうとして失敗し、1 つの担当のまま進んだ（CLI の stderr）",
+        "素材は過去の実制作から取った。この素材が試験の前に道具の調整に使われていなかったかは、試験の記録に書かれていない。試験のあと、この 2 課題の素材と採点器に合わせて道具を足す変更が別に作られたが、測り方 3 に反するので、main には FFmpeg 9.1 の修正（#330）だけを入れた。同じ素材での測り直しは測り方 3 を満たさない"
+      ],
+      "not_measured": [
+        "出来の比較（匿名判定は用意したが、していない）",
+        "Shorts の画面に、歌詞 9 行と原画 10 枚が本当に出ているか（採点器は記録だけを照らした）",
+        "FFmpeg 9.1 の回り道が無い版（#330 のあと）と、orpheus docs の入った今の main での比較（素材は新しくする）",
+        "別々の機械で走らせたとき・ほかのモデル・ほかの課題"
+      ],
+      "source": "2026-12-01 の試験の記録（Codex CLI の JSON の記録 12 本・走らせた側の集計・固定した採点器の結果）。組ごとの値は記録から数え直し、走らせた側の集計と 12 本とも一致した。記録・素材・事前登録の文書は公開しない"
     }
   ]
 }
