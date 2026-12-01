@@ -8,6 +8,21 @@ def _inspect_parser(commands):
     """生成動画の検品（docs/inspect.md）。`project` 引数を持たず、project_lock も通らない。合否は出さない。"""
     inspect = commands.add_parser("inspect", help="inspect generated video: locate, classify and link anomalies to fixes (no pass/fail)")
     sub = inspect.add_subparsers(dest="inspect_command", required=True)
+    init = sub.add_parser("init", help="write inspect.json (inspect/0.1) for one video: intended cuts, design sheets and the "
+                                       "cut-out. Reads the video only; run check next")
+    init.add_argument("video", type=Path, help="video (or still image) to inspect")
+    init.add_argument("--out", type=Path, required=True, help="folder for inspect.json (its paths are relative to this folder)")
+    init.add_argument("--cuts", help="intended cuts in seconds from the head of the video, comma-separated (e.g. 2.5,6.1)")
+    init.add_argument("--cut-frames", help="intended cuts as the first frame of each new shot (0-based), comma-separated")
+    init.add_argument("--frames", help="START,END: inspect frames [START, END) only (cuts stay seconds from the head)")
+    init.add_argument("--id", help="clip id (letters, digits, _ . -; default: the file name)")
+    init.add_argument("--reference", action="append", default=[],
+                      help="design sheet image, optionally PATH@VIEW (e.g. sheets/front.png@front); repeatable")
+    init.add_argument("--key", help="green-screen cut-out: R,G,B or green / blue")
+    init.add_argument("--box", help="fixed cut-out box x0,y0,x1,y1 in 0..1")
+    init.add_argument("--checks", help="comma-separated subset of continuity,motion,shape,costume (default: all)")
+    init.add_argument("--force", action="store_true", help="overwrite an inspect.json that differs (for example one edited by hand)")
+    init.add_argument("--brief", action="store_true", help="print a few lines instead of the JSON summary")
     check = sub.add_parser("check", help="measure every frame and write the report, stills and fix plan")
     check.add_argument("config", type=Path, help="inspect.json (inspect/0.1)")
     check.add_argument("--out", type=Path, help="default: <config dir>/inspect_report")
@@ -47,8 +62,19 @@ def _recall(args):
     return recall.brief(result) if args.brief else result
 
 
+def _init(args):
+    """検品の設定を書く（cv2 は使わない。動画の大きさ・fps・尺は ffmpeg で読む）。"""
+    from ..inspection import init_config
+    summary = init_config.create(args.video, args.out, force=args.force, cuts=args.cuts, cut_frames=args.cut_frames,
+                                 frames=args.frames, clip_id=args.id, references=args.reference, key=args.key, box=args.box,
+                                 checks=args.checks)
+    return init_config.brief(summary) if args.brief else summary
+
+
 def inspect_command(args):
-    """inspect サブコマンド。check と demo は cv2 を使うので fx extra が要る（recall は要らない）。"""
+    """inspect サブコマンド。check と demo は cv2 を使うので fx extra が要る（init と recall は要らない）。"""
+    if args.inspect_command == "init":
+        return _init(args)
     if args.inspect_command == "recall":
         return _recall(args)
     _require_fx()

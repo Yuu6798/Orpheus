@@ -1085,19 +1085,55 @@ options:
 {"options": ["--feather"], "dest": "feather", "action": "_StoreAction", "nargs": null, "const": null, "default": 12.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 ==== mv inspect
-usage: mv inspect [-h] {check,demo,recall} ...
+usage: mv inspect [-h] {init,check,demo,recall} ...
 
 positional arguments:
-  {check,demo,recall}
-    check              measure every frame and write the report, stills and fix plan
-    demo               write a synthetic clip with known anomalies, a design sheet and inspect.json
-    recall             count how many time-stamped flaws (inspect-pointers/0.1 or the demo's expected.json) the report had caught (recall). Does not change the report or judge the work
+  {init,check,demo,recall}
+    init                write inspect.json (inspect/0.1) for one video: intended cuts, design sheets and the cut-out. Reads the video only; run check next
+    check               measure every frame and write the report, stills and fix plan
+    demo                write a synthetic clip with known anomalies, a design sheet and inspect.json
+    recall              count how many time-stamped flaws (inspect-pointers/0.1 or the demo's expected.json) the report had caught (recall). Does not change the report or judge the work
 
 options:
-  -h, --help           show this help message and exit
+  -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "inspect_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["check", "demo", "recall"], "required": true, "metavar": null}
+{"options": [], "dest": "inspect_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "check", "demo", "recall"], "required": true, "metavar": null}
+==== mv inspect init
+usage: mv inspect init [-h] --out OUT [--cuts CUTS] [--cut-frames CUT_FRAMES] [--frames FRAMES] [--id ID] [--reference REFERENCE] [--key KEY] [--box BOX] [--checks CHECKS] [--force] [--brief] video
+
+positional arguments:
+  video                 video (or still image) to inspect
+
+options:
+  -h, --help            show this help message and exit
+  --out OUT             folder for inspect.json (its paths are relative to this folder)
+  --cuts CUTS           intended cuts in seconds from the head of the video, comma-separated (e.g. 2.5,6.1)
+  --cut-frames CUT_FRAMES
+                        intended cuts as the first frame of each new shot (0-based), comma-separated
+  --frames FRAMES       START,END: inspect frames [START, END) only (cuts stay seconds from the head)
+  --id ID               clip id (letters, digits, _ . -; default: the file name)
+  --reference REFERENCE
+                        design sheet image, optionally PATH@VIEW (e.g. sheets/front.png@front); repeatable
+  --key KEY             green-screen cut-out: R,G,B or green / blue
+  --box BOX             fixed cut-out box x0,y0,x1,y1 in 0..1
+  --checks CHECKS       comma-separated subset of continuity,motion,shape,costume (default: all)
+  --force               overwrite an inspect.json that differs (for example one edited by hand)
+  --brief               print a few lines instead of the JSON summary
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "video", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--cuts"], "dest": "cuts", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--cut-frames"], "dest": "cut_frames", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--frames"], "dest": "frames", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--id"], "dest": "id", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--reference"], "dest": "reference", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--key"], "dest": "key", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--box"], "dest": "box", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--checks"], "dest": "checks", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv inspect check
 usage: mv inspect check [-h] [--out OUT] [--vlm VLM] [--brief] [--allow-send] [--vlm-packet] [--vlm-response VLM_RESPONSE] [--vlm-legacy-response] [--quiet] config
 

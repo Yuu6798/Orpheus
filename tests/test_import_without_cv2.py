@@ -26,7 +26,7 @@ WITHOUT_CV2 = (
     "mv_pipeline.gate.lines", "mv_pipeline.gate.tail", "mv_pipeline.gate.vocals",
     "mv_pipeline.handoff",
     "mv_pipeline.inspection", "mv_pipeline.inspection.config", "mv_pipeline.inspection.cues", "mv_pipeline.inspection.detect",
-    "mv_pipeline.inspection.targets", "mv_pipeline.inspection.video", "mv_pipeline.inspection.vlm",
+    "mv_pipeline.inspection.init_config", "mv_pipeline.inspection.targets", "mv_pipeline.inspection.video", "mv_pipeline.inspection.vlm",
     "mv_pipeline.io", "mv_pipeline.layer", "mv_pipeline.media", "mv_pipeline.normalize", "mv_pipeline.pipeline",
     "mv_pipeline.remotion_props", "mv_pipeline.runner", "mv_pipeline.sheet", "mv_pipeline.subtitles", "mv_pipeline.validate",
     "mv_pipeline.workflow",
@@ -56,4 +56,4 @@ def test_the_list_holds_the_entry_points_used_without_cv2():
     """cv2 なしで使う命令の入口（fx timeline plan・fx accept・dance plan・gate・sheet）と、書き出しの共通の部品 encode。"""
     promised = {"mv_pipeline.cli", "mv_pipeline.fx.sequence", "mv_pipeline.fx.runs", "mv_pipeline.fx.probe", "mv_pipeline.dance.spec",
                 "mv_pipeline.dance.plan", "mv_pipeline.dance.cues", "mv_pipeline.gate.checks", "mv_pipeline.sheet", "mv_pipeline.encode"}
-    assert promised <= set(WITHOUT_CV2) and len(set(WITHOUT_CV2)) == len(WITHOUT_CV2) == 67
+    assert promised <= set(WITHOUT_CV2) and len(set(WITHOUT_CV2)) == len(WITHOUT_CV2) == 68
