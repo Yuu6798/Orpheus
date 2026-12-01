@@ -12,6 +12,8 @@ uv run orpheus capabilities --parameter-status undocumented
 uv run orpheus workflows --machine-readable-only
 uv run orpheus schema catalog
 uv run orpheus validate
+uv run orpheus docs model3d.check.animation --text
+uv run orpheus evaluations --target workflow.one_image
 ```
 
 出力は成功・失敗ともJSONです。成功は `{"ok": true, ...}`、失敗は次の形です。
@@ -101,7 +103,7 @@ uv run orpheus workflows --maturity experimental
 - `model3d model.eye_rig`、`model.eye_keys`、`vrm.look_at`、`render.eye_sheet`、`blender.run_script`はBlenderを起動する。`render.assemble`はFFmpegを起動する。
 - 実行効果のmetadataをまだ持たない`model3d`操作は`unknown`になる。道具が登録されているだけで`never`とは推定しない。
 
-`orpheus capabilities`、`search`、`show`、`workflows`、`validate`自身はネットワーク送信、外部AI、Blender、FFmpeg、描画処理を起動しません。現在のPython環境からparserと登録情報を読むだけです。
+`orpheus capabilities`、`search`、`show`、`workflows`、`validate`、`docs`、`evaluations`自身はネットワーク送信、外部AI、Blender、FFmpeg、描画処理を起動しません。現在のPython環境からparserと登録情報（`docs`はリポジトリの資料）を読むだけです。
 
 ## `parameters.status`
 
@@ -163,6 +165,40 @@ uv run --no-sync python examples/workflow/run.py PROJECT_DIR
 2. `mv fx quick`: spec・timeline・hooks・plan.md を組み、`--preview`で下見の一覧、`--render`で本番と確認（`check.jpg`と要約: 寄りの最大・明滅・顔の切れ・元画像との差・止まったコマ）を出す。実行のたびに`log.md`へ記録を足す。
 3. `mv inspect check --brief`: 検品（任意。`mv gate flashes`は quick の確認が同じ測り方で済ませる）。
 
+## 資料の節だけを読む（`orpheus docs`）
+
+道具 1 つを調べるのに、資料の全体（`docs/model3d.md` は約 45 万字）を開かない。`orpheus docs ID` は、その ID の資料（workflow は `docs`、ほかは `entrypoint.docs`）から、その道具に触れる節だけを出す。
+
+```sh
+uv run orpheus docs model3d.check.animation --text      # 道具の節だけ
+uv run orpheus docs mv.deliver.join                     # JSON（節ごとの見出し・行番号・字数）
+uv run orpheus docs model3d.check.animation --toc       # その資料の見出しの一覧
+uv run orpheus docs docs/model3d.md --section "動きを検品する（check.animation）" --text
+```
+
+- 探す語: model3d の操作は操作名（例 `check.animation`）。コマンドは argv をつないだ句（例 `mv deliver join`。`RECIPE` のような大文字の置き場所は除く）で、見つからなければ末尾の語を 1 つずつ落とす。ただし 3 語より短くはしない（`mv fx` のような広すぎる句にしない）。workflow は、資料の全体が上限以下なら全体を出し（`matched_by: "whole_file"`）、超えるなら ID の末尾（例 `one_image`）と `aliases` で探す。
+- 当て方の順: (1) 見出しに語を含む節（見出しから、同じか浅い level の次の見出しの前まで）が `heading`。(2) 本文の行に含むなら、その行を囲むいちばん深い節が `body`。節が上限を超えるときは、その節の中で語を含む塊（空行で区切った連続行。表の行なら、表の見出し行と区切り行を付ける）だけを出す。(3) どこにも無ければ `none` と、見出しの一覧（`toc`）。
+- 照合では、バッククォートを除き、大文字と小文字・全角と半角を同じに見て、全角の字に接する空白を無視する。英数字の語は、語の途中では当てない（`check.vrm` は `check.vrm_roll` に当たらない）。見出しに数えるのは、``` か ~~~ の囲みの外の `#`〜`######` だけ。
+- 字数は Python の `len`（改行も 1 字）。上限は `--max-chars`（既定 8000）。文書の順に、収まる節を出し、収まらない節は `truncated: true` と `more`（`heading`・`line`・`chars`）に回す。最初の節だけで上限を超えるときは、その頭を行の切れ目で出す（囲みの途中では切らない）。
+- `--toc` は見出しの一覧（`level`・行番号・節の字数。字数は下位の節を含む）。`--section` は見出しを名指す（バッククォートと前後の空白を除いて完全一致。無ければ部分一致が 1 つだけのとき。複数なら候補つきの `AMBIGUOUS_SECTION`）。パスはリポジトリの根からの相対で `docs/` の下の `.md` だけ（ほかは `BAD_DOCS_PATH`）。返す見出しはバッククォートを除いた形なので、そのまま `--section` に渡せる。
+- `--text` は JSON の封筒の代わりに、節ごとに `<!-- FILE:LINE 見出しの道筋 -->` の 1 行と本文を出す（`more` も注釈の行で出す）。
+- JSON の結果は `{"schema_version": "orpheus-docs-excerpt/0.1", "id", "file", "file_chars", "terms", "matched_by", "sections": [{"heading", "heading_path", "level", "line", "chars", "text"}], "chars_total", "truncated", "more"}`。`--section` のときは `id` の代わりに `section` で、`matched_by` は `exact` か `partial`。`terms` は試した語の順で、当たったときは最後の語で当たった。`line` は節の見出しの行（塊なら塊の頭、表なら当たった行）。
+- 資料の根はリポジトリ（環境変数 `ORPHEUS_DOCS_ROOT` で上書きできる）。`docs/` が無ければ `DOCS_NOT_FOUND`。
+
+## 効果の記録（`orpheus evaluations`）
+
+道具を使うと、作業の重さや出来がどう変わったかを測った記録。正典は `src/orpheus_catalog/evaluations.json`（形は `orpheus schema evaluations`）、一覧と測り方は [効果の記録](evaluations.md)。
+
+```sh
+uv run orpheus evaluations
+uv run orpheus evaluations --target workflow.one_image
+```
+
+- 出力は `{"schema_version": "orpheus-evaluations/0.1", "count": n, "evaluations": [記録の全項目]}`。`--target ID` は、その ID を `targets` に含む記録だけ（記録が無ければ 0 件。カタログに無い ID は `NOT_FOUND`）。
+- 記録の `targets` に当たる道具と workflow には、`orpheus show ID` で `evaluations`（`id`・`date`・`kind`・`headline`・`source`）が付く。親や兄弟の道具、`search --brief` には広げない。
+- `kind` は `paired_agent_run`（Orpheus を使う側と使わない側のエージェントを走らせて比べた実測）か `static_proxy`（エージェントを走らせずに数えた代理の指標）。
+- `orpheus validate` は、記録の schema 違反・id の重複・日付の形（YYYY-MM-DD）・`ratio` と「`with / without` を小数 2 桁に丸めた値」の 0.01 を超える差・カタログに無い `targets` を拾う（optional component が未導入なら、その ID は不存在と断定しない）。記録が壊れているときは、カタログを読む命令がどれも `INVALID_EVALUATIONS` で止まる（一部だけ通したり、推測で直したりしない）。
+
 ## 追加・更新
 
 - 目的別workflowは `src/orpheus_catalog/capability_workflows.py` に追加する。
@@ -171,5 +207,6 @@ uv run --no-sync python examples/workflow/run.py PROJECT_DIR
 - 実制作に基づく成熟度の見直しは `src/orpheus_catalog/maturity_assessments.json` に完全な能力IDで記録し、`docs/maturity.md` の一覧も更新する。グループの既定値より個別の見直しを優先する。実装の挙動が変わったときは根拠の適用範囲も見直す。
 - `model3d`の操作は登録表から自動収集される。検索語を補う必要がある重要操作だけ `MODEL3D_OVERRIDES` に別名と説明を置く。
 - 操作は `model3d.ops.register(..., capability={...})` で任意の検索語、資料、必要ツール、parameter schema、通信・外部プロセスのmodeを公開できる。仕様が無い間は `undocumented` のままにする。
-- 公開schemaは `src/orpheus_catalog/schemas/` に置き、`uv run orpheus schema NAME`で返す（`catalog`・`search`・`response`・`brief`）。
-- `uv run orpheus validate` と能力カタログのテストで、JSON Schema、IDの重複、workflowの参照切れ、スターターのargv、tool解決情報、コンポーネント破損、実行効果のmodeを確認する。
+- 道具の効果を測ったら `src/orpheus_catalog/evaluations.json` に記録し、[効果の記録](evaluations.md) の表にも 1 行足す。
+- 公開schemaは `src/orpheus_catalog/schemas/` に置き、`uv run orpheus schema NAME`で返す（`catalog`・`search`・`response`・`brief`・`evaluations`）。
+- `uv run orpheus validate` と能力カタログのテストで、JSON Schema、IDの重複、workflowの参照切れ、スターターのargv、tool解決情報、コンポーネント破損、実行効果のmode、効果の記録を確認する。
