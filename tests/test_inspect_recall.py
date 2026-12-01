@@ -59,6 +59,16 @@ def test_an_event_ending_where_the_window_starts_is_not_a_hit(tmp_path):
     assert rc.recall([path])["summary"]["caught"] == 0
 
 
+def test_frame_pointers_keep_their_half_open_end(tmp_path):
+    report = _report([_event(300, 303)])                     # [10.0, 10.1) 秒
+    path = _write(tmp_path, report, [{"id": "touching", "frames": [270, 300]},   # [9.0, 10.0)。コマ 300 は含まない
+                                     {"id": "sharing", "frames": [270, 301]},    # コマ 300 を含む
+                                     {"id": "seconds", "time_s": [9.0, 10.0]}])  # 秒は閉区間なので 10.0 を含む
+    rows = {row["id"]: row for row in rc.recall([path], tolerance_s=0)["files"][0]["rows"]}
+    assert not rows["touching"]["caught"] and rows["sharing"]["caught"] and rows["seconds"]["caught"]
+    assert rc.recall([path])["summary"]["caught"] == 3                         # 既定の幅 0.5 秒なら、どれも当たる
+
+
 def test_estimated_only_events_need_the_flag(tmp_path):
     report = _report([_event(300, 303, checks=("vlm",), evidence="estimated"),
                       _event(600, 603, evidence="measured+estimated")])

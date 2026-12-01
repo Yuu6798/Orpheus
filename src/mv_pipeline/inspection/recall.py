@@ -6,7 +6,7 @@ cv2 は使わない（fx extra なしで動く）。
 
 当て方（決め方の約束）:
 - 指摘の区間（time_s は秒の閉区間、frames はコマの半開区間 [開始, 終了)）を前後 tolerance_s 秒ずつ広げ、
-  出来事のコマ区間 [f0, f1) を秒にした区間と重なれば「拾っていた」。
+  出来事のコマ区間 [f0, f1) を秒にした区間と重なれば「拾っていた」（frames の窓の終わりは含まない）。
 - 出来事は根拠に measured を含むものだけ（VLM だけの推定は除く。--include-estimated で含める）。
 - あわせて、演出の時刻（cues）と重ならない出来事だけで当てた値と、指摘の種類（expect か category）も合う値を出す。
 - 報告の作られた時刻が指摘を記録した時刻より前なら「先に拾っていた」。
@@ -168,15 +168,18 @@ def _fps_for(pointer: dict[str, Any], clips: dict[str, float], file_fps: Any) ->
     return rates.pop() if len(rates) == 1 else None
 
 
-def _window(pointer: dict[str, Any], fps: float | None, tolerance: float, ident: str) -> list[float]:
+def _window(pointer: dict[str, Any], fps: float | None, tolerance: float, ident: str) -> tuple[list[float], bool]:
+    """指摘の窓 [始め, 終わり] と、終わりを含むか。time_s は閉区間、frames は報告と同じ半開区間（終わりのコマは含まない）。"""
     if "time_s" in pointer:
         start, end = (float(v) for v in pointer["time_s"])
+        closed = True
     else:
         if not fps:
             raise RecallError(f"指摘 {ident} は frames なので、コマの速さ（clip か video.fps）が要ります")
         first, last = (int(v) for v in pointer["frames"])
         start, end = first / fps, max(last, first + 1) / fps
-    return [round(start - tolerance, 6), round(end + tolerance, 6)]
+        closed = False
+    return [round(start - tolerance, 6), round(end + tolerance, 6)], closed
 
 
 def _kind_matches(pointer: dict[str, Any], event: dict[str, Any]) -> bool | None:
@@ -244,7 +247,7 @@ def _score_file(pointer_path: Path, report_path: Path | None, tolerance: float, 
             continue
         if pointer.get("clip") is not None and pointer["clip"] not in clips:
             raise RecallError(f"指摘 {ident} の clip が報告にありません: {pointer['clip']}")
-        window = _window(pointer, _fps_for(pointer, clips, file_fps), tolerance, ident)
+        window, closed = _window(pointer, _fps_for(pointer, clips, file_fps), tolerance, ident)
         hits = []
         for index, event in eligible:
             if pointer.get("clip") is not None and event.get("clip") != pointer["clip"]:
@@ -254,7 +257,7 @@ def _score_file(pointer_path: Path, report_path: Path | None, tolerance: float, 
                 continue                              # 静止画の出来事は時刻で照らせない
             first, last = event["frames"]
             start, end = first / fps, last / fps
-            if start <= window[1] and end > window[0]:
+            if (start <= window[1] if closed else start < window[1]) and end > window[0]:
                 hits.append({"index": index, "clip": event.get("clip"), "frames": [first, last],
                              "seconds": [round(start, 3), round(end, 3)], "category": event.get("category"),
                              "checks": sorted({s.get("check") for s in event.get("signals", []) if s.get("check")}),
