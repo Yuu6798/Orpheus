@@ -37,6 +37,7 @@ EXPECT_CHECKS = {
     "vanish": frozenset({"vanish", "fragment"}),
 }
 EXPECT_KINDS = frozenset({*EXPECT_CHECKS, "other"})
+VERDICTS = frozenset({"match", "no_match", "unclear"})   # 二段目（目視などの厳密な照合）の判定。人か別の担当が書く
 CATEGORIES = frozenset({"continuity", "shape", "costume", "motion", "other"})
 
 
@@ -105,6 +106,9 @@ def _check_pointer(pointer: Any, position: int, seen: set[str]) -> dict[str, Any
     category = pointer.get("category")
     if category is not None and category not in CATEGORIES:
         raise RecallError(f"指摘 {ident} の category は {sorted(CATEGORIES)} のどれかにしてください: {category!r}")
+    verified = pointer.get("verified")
+    if verified is not None and verified not in VERDICTS:
+        raise RecallError(f"指摘 {ident} の verified は {sorted(VERDICTS)} のどれかにしてください: {verified!r}")
     return pointer
 
 
@@ -222,6 +226,26 @@ def _coverage(report: dict[str, Any], eligible: list[tuple[int, dict[str, Any]]]
             "clips": clips}
 
 
+def _kind_coverage(report: dict[str, Any], eligible: list[tuple[int, dict[str, Any]]], tolerance: float,
+                   pointer: dict[str, Any]) -> float | None:
+    """種類も合う当たりの偶然の基準: 種類の対応する出来事だけで覆う割合（種類の書かれていない指摘は None）。"""
+    if not (pointer.get("expect") in EXPECT_CHECKS or pointer.get("category") is not None):
+        return None
+    total = covered = 0.0
+    for clip in report["clips"]:
+        if pointer.get("clip") is not None and clip.get("id") != pointer["clip"]:
+            continue
+        fps, frames = clip.get("fps"), clip.get("frames_total")
+        if not (_number(fps) and fps > 0 and _number(frames) and frames > 0):
+            continue
+        duration = frames / fps
+        total += duration
+        covered += _union([(max(0.0, event["frames"][0] / fps - tolerance), min(duration, event["frames"][1] / fps + tolerance))
+                           for _, event in eligible
+                           if event.get("clip") == clip.get("id") and _kind_matches(pointer, event)])
+    return _rate_s(covered, total)
+
+
 def _score_file(pointer_path: Path, report_path: Path | None, tolerance: float, include_estimated: bool) -> dict[str, Any]:
     pointers = load_pointers(pointer_path)
     if report_path is None:
@@ -265,6 +289,7 @@ def _score_file(pointer_path: Path, report_path: Path | None, tolerance: float, 
                              "kind_matches": _kind_matches(pointer, event)})
         matched_events.update(hit["index"] for hit in hits)
         chance = coverage["clips"].get(pointer["clip"], {}) if pointer.get("clip") is not None else coverage
+        kind_chance = _kind_coverage(report, eligible, tolerance, pointer)
         has_kind = pointer.get("expect") in EXPECT_CHECKS or pointer.get("category") is not None
         report_first = _before(report_created, _parse_time(pointer.get("recorded_at")))
         rows.append({**row, "window_s": [round(edge, 6) for edge in window], "caught": bool(hits),
@@ -272,7 +297,9 @@ def _score_file(pointer_path: Path, report_path: Path | None, tolerance: float, 
                      "caught_matching_kind": any(hit["kind_matches"] for hit in hits) if has_kind else None,
                      "recorded_at": pointer.get("recorded_at"), "report_before_pointer": report_first,
                      "caught_first": None if report_first is None else bool(hits) and report_first,
-                     "chance": chance.get("rate"), "chance_without_cues": chance.get("rate_without_cues"), "events": hits})
+                     "chance": chance.get("rate"), "chance_without_cues": chance.get("rate_without_cues"),
+                     "chance_matching_kind": kind_chance, "verified": pointer.get("verified"),
+                     "verified_note": pointer.get("verified_note"), "events": hits})
     return {"pointers_file": str(pointer_path), "report": str(report_file),
             "report_created": report_created.isoformat() if report_created else None,
             "video": pointers.get("video"), "events_eligible": len(eligible), "events_matched": len(matched_events),
@@ -311,7 +338,16 @@ def _summary(files: list[dict[str, Any]]) -> dict[str, Any]:
         "events_matched": sum(file["events_matched"] for file in files),
         # 偶然の基準（指摘のあるファイルの動画の長さで重みづけ）。再現率は、これと比べて読む
         "chance": _chance(inside),
+        "verified": _verified(inside),
     }
+
+
+def _verified(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """二段目の判定の数。再現率は「一致」÷ 対象の指摘（判定の無い指摘・不明・不一致は一致に入れない）。"""
+    counts = Counter(row.get("verified") or "none" for row in rows)
+    match = counts.get("match", 0)
+    return {"match": match, "no_match": counts.get("no_match", 0), "unclear": counts.get("unclear", 0),
+            "without_verdict": counts.get("none", 0), "recall": _rate(match, len(rows)), "recall_ci95": wilson(match, len(rows))}
 
 
 def _chance(rows: list[dict[str, Any]]) -> dict[str, float | None]:
@@ -319,7 +355,7 @@ def _chance(rows: list[dict[str, Any]]) -> dict[str, float | None]:
     def mean(key: str) -> float | None:
         values = [row[key] for row in rows if row.get(key) is not None]
         return round(sum(values) / len(values), 3) if values else None
-    return {"rate": mean("chance"), "rate_without_cues": mean("chance_without_cues")}
+    return {"rate": mean("chance"), "rate_without_cues": mean("chance_without_cues"), "rate_matching_kind": mean("chance_matching_kind")}
 
 
 def recall(pointer_paths: list[Path], report: Path | None = None, *, tolerance_s: float = DEFAULT_TOLERANCE_S,
@@ -348,7 +384,11 @@ def brief(result: dict[str, Any]) -> str:
     parts = [f"拾っていた {s['caught']}/{s['in_scope']}（{s['recall']:.2f}、95% {ci[0]:.2f}〜{ci[1]:.2f}{by_chance}）",
              f"演出の時刻と重ならない出来事だけで {s['caught_without_cues']}/{s['in_scope']}{by_chance_no_cues}"]
     if s["with_kind"]:
-        parts.append(f"種類も合う {s['caught_matching_kind']}/{s['with_kind']}")
+        kind_chance = f"（偶然 {chance['rate_matching_kind']:.2f}）" if chance.get("rate_matching_kind") is not None else ""
+        parts.append(f"種類も合う {s['caught_matching_kind']}/{s['with_kind']}{kind_chance}")
+    verified = s["verified"]
+    if verified["match"] or verified["no_match"] or verified["unclear"]:
+        parts.append(f"二段目で一致 {verified['match']}/{s['in_scope']}（不一致 {verified['no_match']}・不明 {verified['unclear']}）")
     if s["first_known"]:
         parts.append(f"先に拾っていた {s['caught_first']}/{s['first_known']}")
     if s["out_of_scope"]:
