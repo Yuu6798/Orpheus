@@ -30,9 +30,11 @@ Remotion の連番の描画を工程として包み、run と台帳に残す。
 ```sh
 uv run mv layer render --props props.json --out runs/layer                      # 既定: renderer/src/layer-index.tsx の LyricLayer
 uv run mv layer render --props props.json --entry my/lyrics.tsx --composition Lyrics --public fonts/ --twice
+uv run mv layer render --props props.json --composition ShortsLyricLayer                 # 縦の Shorts 用（操作部品の目安を避けて置く）
 ```
 
 - 既定のエントリ `renderer/src/layer-index.tsx` は、props（remotion-props/0.1）を読んで見えている行だけを透過で置く最小のコンポジション `LyricLayer`（`renderer/src/LyricLayer.tsx`。拍のコマで字を少し大きくする）。自分のコンポジションは `--entry` / `--composition` で差し替える。
+- 同じエントリの `ShortsLyricLayer`（`renderer/src/ShortsLyricLayer.tsx`）は、LyricLayer と同じ props で字の置き場と大きさだけを変えた縦の Shorts 用。縦画面の操作部品の目安（下 0.80〜・右 0.86〜。[fx の「本編の timeline から縦の Shorts を作る」](fx.md#本編の-timeline-から縦の-shorts-を作る)）を避けて、字の下端を画面の高さの 0.78 に、左右を幅の 15% ずつ空けて置く（`renderer/src/lyric-place.ts`）。字は高さの 5.1% か幅の 7% の小さい方。LyricLayer の描き方は変えていない。2026-12-01 に Windows の PC で、合成の 4 行・720x1280・360 コマを描いた（[静止画からのレシピ](recipes/stills-shorts.md)）。
 - 描画は `renderer/render-frames.mjs`（`renderFrames`、`imageFormat: png`）。連番は `<run>/frames/element-<コマ>.png`。
 - run の `manifest.json` に記録: Remotion の版、エントリ・props・public の各ファイルの sha256、コンポジション名、描画スクリプトの sha256、ブラウザーの実行ファイル（Remotion が用意したもの、または `ORPHEUS_BROWSER`）とその版、連番の manifest（`frames.json`。コマごとの sha256）の sha256、描画時間。エントリと描画スクリプトの `path` は、リポジトリの中ならリポジトリからの相対パス（OS によらず `/` 区切り）、外ならファイル名だけ。
 - `--twice` は同じ入力で 2 回描き、コマごとの sha256 が全部一致するかを `deterministic` に残す（2 回目の連番は消す）。一致しないことは記録であって合否ではない。

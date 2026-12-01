@@ -128,6 +128,7 @@ uv run mv workflow restore projects/song-a/workflow.json beats
 
 - いまの扱い: `incomplete` の結果をそのまま報告し、外で行ったこと・確かめていないことは言葉で添える。`workflow omit` で埋めない（上の規則は「省略できるのは、未完了の `beats` と `lyrics` の工程」で、意図して使わない工程のためのもの）。
 - これは既知の足りない点で、機能を足すと決めたものではない（判断はユーザー。`.claude/memory/STATUS.md` の WORKFLOW-EXT-1）。
+- 複数の静止画から fx で作る歌詞付きの短い動画（[レシピ](recipes/stills-shorts.md)・`workflow.stills_lyric_shorts`）は、2026-12-01 のユーザーの判断で `mv workflow plan/check` を使わず、レシピの確認（明滅・一覧・検品）で終える（AGENTS.md の例外）。workflow に載せる口を作るかは、WORKFLOW-EXT-1 のまま未決。
 - 事例は [external-renderer › 事例（2026-11-11）](external-renderer.md#事例2026-11-11)。
 
 ## 5. 検品（mv inspect）の記録をつなぐ

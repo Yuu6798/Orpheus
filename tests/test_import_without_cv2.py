@@ -19,7 +19,7 @@ WITHOUT_CV2 = (
     "mv_pipeline.deliver", "mv_pipeline.demo", "mv_pipeline.encode",
     "mv_pipeline.fx", "mv_pipeline.fx.burn", "mv_pipeline.fx.clipprep", "mv_pipeline.fx.color", "mv_pipeline.fx.hooks",
     "mv_pipeline.fx.layering", "mv_pipeline.fx.legacy", "mv_pipeline.fx.look", "mv_pipeline.fx.overlay", "mv_pipeline.fx.probe",
-    "mv_pipeline.fx.runs", "mv_pipeline.fx.sequence", "mv_pipeline.fx.sequence_demo", "mv_pipeline.fx.sequence_plan",
+    "mv_pipeline.fx.runs", "mv_pipeline.fx.sequence", "mv_pipeline.fx.sequence_demo", "mv_pipeline.fx.sequence_new", "mv_pipeline.fx.sequence_plan",
     "mv_pipeline.fx.sequence_render", "mv_pipeline.fx.sequence_spec", "mv_pipeline.fx.spec", "mv_pipeline.fx.spec_layers",
     "mv_pipeline.fx.timeline",
     "mv_pipeline.gate", "mv_pipeline.gate.checks", "mv_pipeline.gate.demo", "mv_pipeline.gate.flashes", "mv_pipeline.gate.frames_timeline",
@@ -56,4 +56,4 @@ def test_the_list_holds_the_entry_points_used_without_cv2():
     """cv2 なしで使う命令の入口（fx timeline plan・fx accept・dance plan・gate・sheet）と、書き出しの共通の部品 encode。"""
     promised = {"mv_pipeline.cli", "mv_pipeline.fx.sequence", "mv_pipeline.fx.runs", "mv_pipeline.fx.probe", "mv_pipeline.dance.spec",
                 "mv_pipeline.dance.plan", "mv_pipeline.dance.cues", "mv_pipeline.gate.checks", "mv_pipeline.sheet", "mv_pipeline.encode"}
-    assert promised <= set(WITHOUT_CV2) and len(set(WITHOUT_CV2)) == len(WITHOUT_CV2) == 68
+    assert promised <= set(WITHOUT_CV2) and len(set(WITHOUT_CV2)) == len(WITHOUT_CV2) == 69
