@@ -158,6 +158,7 @@ def test_render_preview_and_one_flash(tmp_path):
     assert sheet is not None and sheet.shape[1] <= 1600
     text = quick.summary_text(summary)
     assert "check.jpg" in text and "明滅 pass" in text and "止まったコマ なし" in text and len(text.encode("utf-8")) < 1500
+    text.encode("cp932")                     # Windows で stdout をファイルやパイプに向けると cp932 になる（– などで止まらない字だけ）
     log = (out / "log.md").read_text(encoding="utf-8")
     assert log.count("## ") == 1 and "描画: fx_runs/" in log and "所要:" in log
 

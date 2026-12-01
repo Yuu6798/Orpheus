@@ -984,12 +984,12 @@ def summary_text(summary):
     """stdout 用の短い要約（数行。OUT の中のパスは OUT からの相対）。全部の値は --json か quick.json・check.json・log.md。"""
     out = summary["out"]
     p = summary["phases"]
-    steps = [f"寄り {p['close'][0]:.1f}–{p['close'][1]:.1f}"]
+    steps = [f"寄り {p['close'][0]:.1f}〜{p['close'][1]:.1f}"]     # stdout は cp932 でも書ける字だけ（– は止まる。〜にする）
     if p["move"]:
-        steps.append(f"移動 {p['move'][0]:.1f}–{p['move'][1]:.1f}")
+        steps.append(f"移動 {p['move'][0]:.1f}〜{p['move'][1]:.1f}")
     if p["impact"] is not None:
         steps.append(f"山場 {p['impact']:.2f}")
-    steps += [f"引き {p['pull'][0]:.1f}–{p['pull'][1]:.1f}", f"暗転 {p['fade'][0]:.1f}–{p['fade'][1]:.1f} 秒"]
+    steps += [f"引き {p['pull'][0]:.1f}〜{p['pull'][1]:.1f}", f"暗転 {p['fade'][0]:.1f}〜{p['fade'][1]:.1f} 秒"]
     caps = "・".join(f"{w}x{h} {z:.2f}" for (w, h), z in summary["caps"])
     edge = summary["edge"]["seconds"]
     lines = [f"mv fx quick: {out}（{'一式を書いた' if summary['made'] == 'written' else '今の一式のまま'}・"
