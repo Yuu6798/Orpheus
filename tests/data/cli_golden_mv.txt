@@ -1,10 +1,10 @@
 ==== mv
-usage: mv [-h] {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio} ...
+usage: mv [-h] {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,retention} ...
 
 Orpheus: local reproducible music videos
 
 positional arguments:
-  {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio}
+  {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,retention}
     fx                  experimental effects engine: camera, layers, local light
     dance               experimental dance compositor: keyed performer on a stage with vertical lyrics
     gate                pre-export mechanical checks and the lyric line table
@@ -17,12 +17,13 @@ positional arguments:
     overlay             experimental: composite transparent layers (PNG sequences / alpha video) over a base and encode
     deliver             experimental: join rendered segments and add the audio into a master MP4
     audio               experimental: records made from the song audio (beat grid, hits), written beside the audio or analysis.json (estimated values), and light keys from the hits
+    retention           overlay YouTube audience retention (Analytics API table) on song sections, lyric lines or any sections: retention in/out and drop per section (no judgement of the work; nothing is sent)
 
 options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio"], "required": true, "metavar": null}
+{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "retention"], "required": true, "metavar": null}
 ==== mv init
 usage: mv init [-h] --audio AUDIO --lyrics LYRICS [--start START] [--duration DURATION] [--fps FPS] [--width WIDTH] [--height HEIGHT] project
 
@@ -1085,18 +1086,19 @@ options:
 {"options": ["--feather"], "dest": "feather", "action": "_StoreAction", "nargs": null, "const": null, "default": 12.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 ==== mv inspect
-usage: mv inspect [-h] {check,demo} ...
+usage: mv inspect [-h] {check,demo,recall} ...
 
 positional arguments:
-  {check,demo}
-    check       measure every frame and write the report, stills and fix plan
-    demo        write a synthetic clip with known anomalies, a design sheet and inspect.json
+  {check,demo,recall}
+    check              measure every frame and write the report, stills and fix plan
+    demo               write a synthetic clip with known anomalies, a design sheet and inspect.json
+    recall             count how many time-stamped flaws (inspect-pointers/0.1 or the demo's expected.json) the report had caught (recall). Does not change the report or judge the work
 
 options:
-  -h, --help    show this help message and exit
+  -h, --help           show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "inspect_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["check", "demo"], "required": true, "metavar": null}
+{"options": [], "dest": "inspect_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["check", "demo", "recall"], "required": true, "metavar": null}
 ==== mv inspect check
 usage: mv inspect check [-h] [--out OUT] [--vlm VLM] [--brief] [--allow-send] [--vlm-packet] [--vlm-response VLM_RESPONSE] [--vlm-legacy-response] [--quiet] config
 
@@ -1145,6 +1147,28 @@ options:
 {"options": ["--height"], "dest": "height", "action": "_StoreAction", "nargs": null, "const": null, "default": 384, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": 24, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--duration"], "dest": "duration", "action": "_StoreAction", "nargs": null, "const": null, "default": 4.0, "type": "float", "choices": null, "required": false, "metavar": null}
+==== mv inspect recall
+usage: mv inspect recall [-h] [--report REPORT] [--tolerance-s TOLERANCE_S] [--include-estimated] [--out OUT] [--brief] pointers [pointers ...]
+
+positional arguments:
+  pointers              inspect-pointers/0.1 files (each names its report) or expected.json
+
+options:
+  -h, --help            show this help message and exit
+  --report REPORT       inspect_report.json or its folder (only with one pointers file)
+  --tolerance-s TOLERANCE_S
+                        widen each flaw by this many seconds on both sides (default 0.5)
+  --include-estimated   also count events backed only by a VLM (estimated)
+  --out OUT             also write the full JSON result here
+  --brief               print one line instead of the JSON result
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "pointers", "action": "_StoreAction", "nargs": "+", "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--report"], "dest": "report", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--tolerance-s"], "dest": "tolerance_s", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.5, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--include-estimated"], "dest": "include_estimated", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv workflow
 usage: mv workflow [-h] {plan,check,omit,restore} ...
 
@@ -1692,3 +1716,29 @@ options:
 {"options": ["--smooth"], "dest": "smooth", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.35, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv retention
+usage: mv retention [-h] (--sections SECTIONS | --analysis ANALYSIS) [--by {sections,lyrics}] [--duration DURATION] [--out OUT] [--table | --brief] curve
+
+positional arguments:
+  curve                 Analytics API response JSON (columnHeaders/rows) or CSV with elapsedVideoTimeRatio, audienceWatchRatio[, relativeRetentionPerformance]
+
+options:
+  -h, --help            show this help message and exit
+  --sections SECTIONS   JSON list (or {sections: [...]}) or CSV of label, start, end in seconds
+  --analysis ANALYSIS   the project's analysis.json (sections or lyric lines, see --by)
+  --by {sections,lyrics}
+                        with --analysis: song sections or lyric lines
+  --duration DURATION   video length in seconds (default: analysis audio length, else the last section end)
+  --out OUT             also write the full JSON result here
+  --table               print a Markdown table instead of JSON
+  --brief               print one line instead of JSON
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "curve", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--sections"], "dest": "sections", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--analysis"], "dest": "analysis", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--by"], "dest": "by", "action": "_StoreAction", "nargs": null, "const": null, "default": "sections", "type": null, "choices": ["sections", "lyrics"], "required": false, "metavar": null}
+{"options": ["--duration"], "dest": "duration", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--table"], "dest": "table", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
