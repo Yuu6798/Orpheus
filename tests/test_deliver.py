@@ -255,6 +255,15 @@ def test_encode_is_the_fx_writer_and_needs_no_cv2():
     assert json.loads(out) == [False]
 
 
+def test_ffmpeg_command_has_no_thread_queue_size():
+    """FFmpeg 9.1 では -thread_queue_size が出力専用になり、入力 pipe:0 の前に置くと ffmpeg が引数の読み取りで止まる。"""
+    audios = (None, {"path": "song.wav", "start": 1.0, "duration": 2.0}, {"silent": True, "duration": 2.0})
+    for audio in audios:
+        command = encode.ffmpeg_command("o.mp4", (64, 36), 24, 18, 48, audio)
+        assert "-thread_queue_size" not in command
+        assert command[command.index("-i") - 2:command.index("-i") + 2] == ["-framerate", "24", "-i", "pipe:0"]
+
+
 def test_fx_fingerprint_covers_the_shared_writer(monkeypatch, tmp_path):
     from mv_pipeline import fx
     before = fx.fingerprint()

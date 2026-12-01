@@ -27,8 +27,10 @@ FADE_OUT_S = 0.25
 
 def ffmpeg_command(out_path, size, fps, crf, n_frames, audio=None):
     width, height = size
+    # -thread_queue_size は付けない。FFmpeg 9.1 で出力（mux）専用のオプションになり、入力 pipe:0 の前に置くと
+    # 「cannot be applied to input url pipe:0」で書き出しが止まる（9.0 までは入力にも付けられた。付けても外しても書く中身は同じ）
     command = [media.ffmpeg(), "-y", "-hide_banner", "-nostdin", "-loglevel", "warning",
-               "-thread_queue_size", "512", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
+               "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
                "-framerate", f"{fps:g}", "-i", "pipe:0"]
     if audio and audio.get("silent"):
         command += ["-f", "lavfi", "-t", f"{audio['duration']:.6f}", "-i", "anullsrc=r=48000:cl=stereo"]
