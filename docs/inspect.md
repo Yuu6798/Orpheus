@@ -75,6 +75,21 @@ Windows 11・Blender 4.5.15 で通した（INSPECT-6）。素材と出力はリ�
 
 ## 設定（`inspect/0.1`）
 
+自分の動画（生成した動画・Blender の描画・fx の書き出しなど）から始めるときは、`mv inspect init` で設定を書いてから `mv inspect check` に渡す（全部を手で書かなくてよい）。
+
+```sh
+uv run mv inspect init work/final.mp4 --out work/inspect --cuts 2.5,6.1                  # 意図したカットの秒（動画の頭が 0 秒）
+uv run mv inspect init clip.mp4 --out work/inspect --cut-frames 75,183 --key green \
+    --reference sheets/front.png@front --reference sheets/back.png@back                    # 新しいショットの最初のコマ・緑抜き・設定画と向き
+uv run mv inspect check work/inspect/inspect.json --brief
+```
+
+- 書くのは `--out` の `inspect.json` だけで、動画と設定画は読むだけ。パスは `--out` からの相対で書く（別のドライブなら絶対）。`check` と同じ検証を通してから返し、次に打つ `check` のコマンドを出す（`--brief` で数行）。
+- カットは `cues.cuts`（下の「演出の時刻」）に、動画の頭からの秒で書く。`--cut-frames` はコマ番号 ÷ fps の秒にする。`--frames START,END` で見るコマを絞っても、カットは動画の頭からの秒のまま（出来事のコマ番号も元動画の頭から数える）。
+- 切り抜きは `--key`（緑抜き。`R,G,B` か `green`・`blue`。許しとぼかしは既定値）か `--box x0,y0,x1,y1`。どちらも無ければ `foreground: "none"` で、形状・衣装・設定画との照合・位置の飛び・揺れは見ず、報告に未実施として残る（`mv fx quick` が書く設定と同じ）。
+- 同じフォルダにもう設定があれば、同じ中身なら `unchanged`、違えば止まる（手で直した設定を守るため。上書きは `--force`）。素性（`origin`）・しきい値・VLM は、書いた設定を手で足す。
+- cv2 を使わないので、fx extra の無い環境でも動く（動画の大きさ・fps・尺は ffmpeg で読む）。
+
 パスは設定ファイルのあるフォルダ基準（絶対パスも可）。`clips` か `dance_spec` のどちらか 1 つを書く。未知の鍵は拒否し、`x_` で始まる鍵はどの階層でも許す（スキーマは `src/mv_pipeline/inspection/inspect.schema.json`。`contracts/` の外）。
 
 ```json
@@ -105,6 +120,7 @@ Windows 11・Blender 4.5.15 で通した（INSPECT-6）。素材と出力はリ�
 舞台と光で描いた 3D の描画では、カメラのカット・速いカメラの動き・音で光る照明が、画の急変として出来事になる（Blender の 32 秒の本番では、27〜31 件がどれも作った演出だった）。演出の時刻を渡すと、出来事に**重なった演出を書き添える**。
 
 - **出来事は消さない**: 演出と同じ時刻に本当の崩れが出ることもあるので、重なった出来事も要確認のまま残す。「演出との一致」（`events[].cues`）と「異常の可能性」（出来事そのもの）を分けて見られるようにするだけで、判断は人がする。md の冒頭に、重なる出来事と重ならない出来事の数を書く（重ならない出来事から見る）。
+- `mv inspect init` の `--cuts`（秒）と `--cut-frames`（新しいショットの最初のコマ）は、ここの `cuts` を書く。動き・照明・拍・トラックは、書いた設定に手で足す。
 - 書き方（時刻はそのクリップの頭が 0 秒。`offset_s` を書くと cue の時刻からその秒を引く）:
   - `cuts`: カットの秒の並び。`moves`: カメラが速く動く区間 `[[始め, 終わり], …]`。`lights`: 照明の演出の区間か秒。
   - `beats`: 拍の格子 `{"period", "k0_time"}`（拍 k は k0_time + period × k 秒）か、拍の秒の並び。

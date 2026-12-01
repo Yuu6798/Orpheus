@@ -82,6 +82,9 @@ MV_COMMAND_OVERRIDES = {
         "aliases": ["一枚の画像から動画", "静止画から動画", "静止画を動画にする", "画像から動画を作る", "1枚の絵を動画にする", "1枚の絵を動かす",
                     "一枚絵の動画", "絵を動かす", "画像を動かす", "寄りから引きの動画"],
     },
+    ("inspect", "init"): {
+        "aliases": ["自分の動画を検品する", "検品の設定を書く", "inspect.json を作る", "カットを渡して検品する", "設定画と照らして検品する"],
+    },
 }
 
 MV_RUNTIME = {
@@ -119,6 +122,8 @@ MV_RUNTIME = {
         "network_note": "--vlmと--allow-sendを明示した場合だけ、設定がsends_data=trueのVLMアダプターが送信できる",
         "external_process_note": "動画の復号にFFmpegを使い、--vlm指定時は外部VLMアダプターも起動する",
     },
+    ("inspect", "init"): {"external_process": "always", "tools": ["ffmpeg"],
+                          "external_process_note": "動画の大きさ・fps・尺を読むのにFFmpegを使う（静止画は読むだけで起動しない）"},
     ("inspect", "recall"): {},                     # 報告と指摘の JSON を読むだけ（送信・外部プロセスなし）
     ("gate", "flashes"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("gate", "faces"): {"external_process": "opt-in", "tools": ["ffmpeg"],
@@ -274,7 +279,7 @@ def _mv_extras(path: tuple[str, ...]) -> list[str]:
     if top == "dance":
         return [] if len(path) == 1 or path[1] in {"plan", "accept"} else ["fx"]
     if top == "inspect":
-        return [] if len(path) == 1 or path[1] == "recall" else ["fx"]   # recall は報告の JSON を読むだけ
+        return [] if len(path) == 1 or path[1] in {"recall", "init"} else ["fx"]   # recall は JSON を読むだけ、init は ffmpeg で読むだけ
     if top == "gate" and len(path) > 1 and path[1] in {"voice", "notes", "repeat"}:
         return ["analysis"]
     if top == "gate" and len(path) > 1 and path[1] == "faces":
