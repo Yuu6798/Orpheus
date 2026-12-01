@@ -47,7 +47,7 @@ def test_cli_lists_every_record_and_filters_by_target(capsys):
     assert code == 0 and validation_errors("response", envelope) == []
     result = envelope["result"]
     assert validation_errors("evaluations", result) == []
-    assert result["schema_version"] == "orpheus-evaluations/0.1"
+    assert result["schema_version"] == "orpheus-evaluations/0.2"
     assert result["evaluations"] == _document()["evaluations"]                  # 記録の全項目をそのまま
     assert result["count"] == len(result["evaluations"]) >= 1
 
@@ -82,7 +82,7 @@ def test_show_carries_the_summary_only_on_the_targets(capsys):
 
 def test_schema_command_returns_the_evaluations_schema(capsys):
     code, envelope = _main(capsys, "schema", "evaluations")
-    assert code == 0 and envelope["result"]["schema"]["$id"] == "orpheus-evaluations/0.1"
+    assert code == 0 and envelope["result"]["schema"]["$id"] == "orpheus-evaluations/0.2"
 
 
 def test_validate_reports_targets_missing_from_the_catalog(monkeypatch, capsys):
@@ -137,6 +137,8 @@ def _ratio(value):
     (lambda document: document["evaluations"][0].update(id="one_image"), "BAD_EVALUATION"),
     (lambda document: document["evaluations"][0]["results"][0].pop("without"), "BAD_EVALUATION"),
     (lambda document: document.update(schema_version="orpheus-evaluations/9"), "BAD_EVALUATIONS_SCHEMA"),
+    (lambda document: document["evaluations"][0]["results"][0].update(value=9, n=3), "EVALUATION_VALUE_OVER_N"),
+    (lambda document: document["evaluations"][0]["results"][0].update(ci95=[0.2]), "BAD_EVALUATION"),
 ])
 def test_validate_rejects_broken_records(monkeypatch, capsys, change, code):
     catalog = build_catalog()                     # 正しい記録で組んだカタログに、壊した記録を照らす
@@ -149,6 +151,16 @@ def test_validate_rejects_broken_records(monkeypatch, capsys, change, code):
     assert exit_code == 2 and envelope["error"]["code"] == "INVALID_EVALUATIONS"
     assert envelope["error"]["retryable"] is False
     assert code in {error["code"] for error in envelope["error"]["details"]["errors"]}
+
+
+def test_counted_rows_need_only_a_value():
+    document = _document()
+    row = {"metric": "found", "label": "数えた件数", "unit": "pointers", "stat": "count", "value": 2, "n": 5,
+           "ci95": [0.118, 0.769], "chance": 0.3}
+    document["evaluations"][0]["results"].append(row)
+    assert evaluations.evaluation_errors(document) == []
+    document["evaluations"][0]["results"][-1] = {"metric": "x", "label": "x", "unit": "x", "stat": "count"}   # 値が無い
+    assert [e["code"] for e in evaluations.evaluation_errors(document)] == ["BAD_EVALUATION"]
 
 
 def test_ratio_within_rounding_is_accepted():
@@ -186,8 +198,8 @@ def test_records_may_target_the_catalogs_own_commands(monkeypatch, capsys):
     found = envelope["result"]["evaluations"]
     assert code == 0 and ONE_IMAGE in [record["id"] for record in found]
     assert all("orpheus.docs" in record["targets"] for record in found)
-    code, envelope = _main(capsys, "evaluations", "--target", "orpheus.search")
-    assert code == 0 and envelope["result"]["count"] == 0                 # 記録が無いだけ
+    code, envelope = _main(capsys, "evaluations", "--target", "orpheus.validate")
+    assert code == 0 and envelope["result"]["count"] == 0                 # 記録が無いだけ（orpheus.search には 2026-12-01 の記録がある）
     broken = _document()
     broken["evaluations"][0]["targets"].append("orpheus.no-such-command")
     _use(monkeypatch, broken)

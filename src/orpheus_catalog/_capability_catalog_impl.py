@@ -15,7 +15,7 @@ from typing import Any
 from .capability_workflows import WORKFLOWS
 from .maturity import VALID_MATURITY, MaturityAssessmentError, apply_assessments
 
-CATALOG_SCHEMA = "orpheus-capability-catalog/0.5"
+CATALOG_SCHEMA = "orpheus-capability-catalog/0.6"
 SEARCH_SCHEMA = "orpheus-capability-search/0.4"
 VALID_PARAMETER_STATUS = {"schema", "cli", "docs", "undocumented"}
 VALID_COMPONENT_STATES = {"available", "missing", "broken"}

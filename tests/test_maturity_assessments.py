@@ -58,7 +58,7 @@ def test_assessments_only_change_exact_ids_and_do_not_change_acceptance():
 def test_verified_is_visible_in_show_search_and_filters_with_public_schema(monkeypatch, capsys):
     _use_document(monkeypatch, _document(_record("mv.deliver.join", "workflow.delivery")))
     catalog = build_catalog()
-    assert catalog["schema_version"] == "orpheus-capability-catalog/0.5"
+    assert catalog["schema_version"] == "orpheus-capability-catalog/0.6"
     assert validation_errors("catalog", catalog) == []
     search = search_catalog(catalog, "区間を結合", maturity="verified")
     assert search["schema_version"] == "orpheus-capability-search/0.4"

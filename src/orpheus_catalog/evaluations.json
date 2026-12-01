@@ -1,5 +1,5 @@
 {
-  "schema_version": "orpheus-evaluations/0.1",
+  "schema_version": "orpheus-evaluations/0.2",
   "evaluations": [
     {
       "id": "eval.one_image.with_without.2026-11-28",
@@ -108,6 +108,67 @@
         "ほかの問い・ほかのモデル"
       ],
       "source": "2026-12-01 の比較の第 2 回（試す前に固めた比べ方と採点で、4 本を同時に起動）"
+    },
+    {
+      "id": "eval.search.paraphrase.2026-12-01",
+      "date": "2026-12-01",
+      "recorded_on": "2026-12-01",
+      "kind": "static_proxy",
+      "question": "制作の言葉で道具を探す問いに、orpheus search --limit 3 が正しい道具を 3 位以内に返す割合は、資料の節と言い換えで探すようにする前と後でどう変わるか",
+      "targets": ["orpheus.search"],
+      "design": "3 本のスキルと制作記録の言い回しから、検索の実装と別名を見ずに書いた 63 問（dev 32・test 31、seed 0、tests/data/search_paraphrase_eval.json）を、変える前にコミットして固定した。変更前は main の 379c54a。dev だけを見て、資料の節の 2 文字組（BM25）・言い換えの表・短い別名の点を薄める規則・用途の別名を足し、test は最後に 1 回だけ測った",
+      "results": [
+        {"metric": "hit3_test", "label": "test の hit@3（31 問。調整に使っていない）", "unit": "queries", "stat": "count", "with": 18, "without": 5, "ratio": 3.6},
+        {"metric": "hit3_test_strict", "label": "test の hit@3（正解から command-group を除いた数え方）", "unit": "queries", "stat": "count", "with": 15, "without": 5, "ratio": 3.0},
+        {"metric": "hit1_test", "label": "test の hit@1", "unit": "queries", "stat": "count", "with": 12, "without": 2, "ratio": 6.0},
+        {"metric": "empty_test", "label": "test で何も返らない問い", "unit": "queries", "stat": "count", "with": 0, "without": 22, "ratio": 0.0},
+        {"metric": "hit3_dev", "label": "dev の hit@3（32 問。調整に使った）", "unit": "queries", "stat": "count", "with": 27, "without": 5, "ratio": 5.4},
+        {"metric": "seconds_per_search", "label": "検索 1 回の時間（CLI。中央値）", "unit": "seconds", "stat": "median", "with": 0.83, "without": 0.29, "ratio": 2.86}
+      ],
+      "headline": "制作の言葉の問いで正しい道具が 3 位以内に入る割合は、調整に使っていない test で 5/31 から 18/31（0.16 → 0.58）、何も返らない問いは 22 → 0。調整に使った dev（5/32 → 27/32）ほどは伸びていない。検索 1 回は 0.3 秒ほどから 0.8 秒ほどになった",
+      "limitations": [
+        "問いは 1 つの担当（エージェント）が 1 回で書いた 63 問で、正解の付け方にも判断が入る（22 問は command-group も正解に含む。除くと test は 5 → 15）",
+        "言い換えの表と別名は dev の外れを見て足したので、dev の値は良く見えやすい。良くなったと言えるのは test の値だけ",
+        "test で外れた 13 問には、表に無い言い方（点滅・受け取り）、短い別名の取り合い（VRM の書き出しが mv export に寄る）、拍に合わせる・粒を足す・左右に並べて比べる・揺れものを焼く などがある",
+        "エージェントが実際に探すときの重さ（トークン・時間）は測っていない"
+      ],
+      "not_measured": [
+        "新しく書いた別の問いでの値（test を見たあとの改善は、もう 1 組の試験問題で測る）",
+        "エージェントの調べもので、検索を使ったときの重さと正しさ"
+      ],
+      "source": "tests/data/search_paraphrase_eval.json（SHA-256 e478526a…）を、変更前（main 379c54a）と変更後の orpheus search で数えた（2026-12-01）"
+    },
+    {
+      "id": "eval.inspect.recall_records.2026-12-01",
+      "date": "2026-12-01",
+      "recorded_on": "2026-12-01",
+      "kind": "records_review",
+      "question": "制作中にユウが時刻付きで指摘した画の傷のうち、同じ版の動画への mv inspect check の報告が拾っていた割合（見落とし率の裏返し）",
+      "targets": ["mv.inspect.check", "mv.inspect.recall"],
+      "design": "docs/evaluations.md「測る前に決めたこと」の規則で、Drive の制作記録から、ユウの指摘（A）と、Claude・Codex が自分の目と測り方で見つけた傷（B）を、検品の報告のある版ごとに集めた（2026-11 の MV 1 作品。報告 7 本: i2v の下書き 28 本・見本 3 版・本番 3 版）。mv inspect recall の既定（前後 0.5 秒、measured の出来事だけ）で当て、偶然の基準（同じ動画のでたらめな時刻が当たる割合）と並べた",
+      "results": [
+        {"metric": "recall_a", "label": "A（ユウの指摘）: 前後 0.5 秒に measured の出来事があった", "unit": "pointers", "stat": "count", "value": 1, "n": 2, "ci95": [0.095, 0.905], "chance": 0.34},
+        {"metric": "recall_a_no_cues", "label": "A: 演出の時刻と重ならない出来事だけ（人が見る一覧）", "unit": "pointers", "stat": "count", "value": 0, "n": 2, "ci95": [0.0, 0.658], "chance": 0.04},
+        {"metric": "recall_b", "label": "B（Claude・Codex が見つけた傷）: 前後 0.5 秒に measured の出来事があった", "unit": "pointers", "stat": "count", "value": 19, "n": 24, "ci95": [0.595, 0.908], "chance": 0.57},
+        {"metric": "recall_b_no_cues", "label": "B: 演出の時刻と重ならない出来事だけ（人が見る一覧）", "unit": "pointers", "stat": "count", "value": 6, "n": 24, "ci95": [0.12, 0.449], "chance": 0.07},
+        {"metric": "recall_b_freeze_no_cues", "label": "B のうち止まったコマ: 人が見る一覧", "unit": "pointers", "stat": "count", "value": 5, "n": 12, "ci95": [0.193, 0.68], "chance": 0.08},
+        {"metric": "recall_b_shape_no_cues", "label": "B のうち手や腕などの形の崩れ: 人が見る一覧", "unit": "pointers", "stat": "count", "value": 1, "n": 8, "ci95": [0.022, 0.471], "chance": 0.07},
+        {"metric": "events_i2v_drafts", "label": "i2v の下書き 28 本の報告の出来事（A 1 件・B 4 件の傷があった）", "unit": "events", "stat": "count", "value": 0}
+      ],
+      "headline": "ユウの指摘のうち同じ版に検品の報告があったのは 2 件だけで、人が見る一覧（演出の時刻と重ならない出来事）に出ていたのは 0 件。Claude・Codex が見つけた 24 件では一覧に 6 件（偶然なら 0.07）。止まったコマは 12 件中 5 件出たが、手や腕の崩れは 8 件中 1 件で偶然と同じくらい。i2v の下書きは出来事 0 件で、5 件とも見落とした",
+      "limitations": [
+        "A は 2 件で、率は言えない（95% 区間 0.10〜0.91）。報告のある作品は 1 つだけ（2026-11 の MV。それより前は mv inspect の報告が無い）",
+        "当たりは「前後 0.5 秒に出来事があった」ことで、出来事がその傷を指していたかは絵で確かめていない。本編の報告は出来事が多く（1 秒に 1 件ほど）、偶然でも 0.57〜0.68 当たる",
+        "この本編と下書きの検品は人物の切り抜き無しで回していて、形・衣装の検査は動いていない（形の崩れが一覧に出ないのはそのため）",
+        "演出の時刻（cues）と重なる出来事を読み飛ばす使い方では、B の 24 件中 13 件（重なる出来事でだけ当たったもの）が一覧から消える",
+        "B は Claude・Codex が目と自前の測り方で見つけた傷で、ユウの指摘ではない（検品の報告を読んで写したものは入れていない）",
+        "逸脱: 本番 r5 での指摘（r5 は報告なし）は、元絵が r6 まで変わっていないことを記録で確かめて r4 の報告に当てた（A 1 件・B 5 件）。下書きの「揺れ」は記録にユウの言葉として残るが、区間は Claude が付けたもので、発言の時刻が分からないので先に拾ったかは比べていない"
+      ],
+      "not_measured": [
+        "人物の切り抜きを渡したときの、形・衣装の傷の再現率",
+        "これからの制作で、指摘を inspect-pointers/0.1 で残して数える前向きの記録（母数を増やす）"
+      ],
+      "source": "Drive の制作記録（検収・変更一覧・検査結果・発注）と検品の報告 7 本を、2026-12-01 に mv inspect recall で数えた。作品名・素材・指摘の文は公開しない"
     }
   ]
 }
