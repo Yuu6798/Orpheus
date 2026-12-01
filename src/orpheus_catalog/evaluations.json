@@ -29,6 +29,85 @@
         "手戻り 1 回あたりの重さ"
       ],
       "source": "PR #324 の本文（評価の節）"
+    },
+    {
+      "id": "eval.docs_excerpt.reading_volume.2026-12-01",
+      "date": "2026-12-01",
+      "recorded_on": "2026-12-01",
+      "kind": "static_proxy",
+      "question": "道具 1 つを調べるとき、資料のファイル全体を開く代わりに orpheus docs で節だけを読むと、読む字数がどれだけ変わるか",
+      "targets": ["orpheus.docs"],
+      "design": "カタログの全 243 項目で、orpheus docs の既定（--max-chars 8000）の抜粋の字数と、その資料のファイル全体の字数を数えた（Python の len）。エージェントは走らせていない",
+      "results": [
+        {"metric": "chars_per_lookup_model3d", "label": "model3d の操作 1 つ（docs/model3d.md を指す 149 項目）の字数の中央値", "unit": "chars", "stat": "median", "with": 3725, "without": 452497, "ratio": 0.01},
+        {"metric": "chars_per_lookup_mv_main", "label": "MV 本編で引く 21 の道具 1 つあたりの字数の中央値", "unit": "chars", "stat": "median", "with": 4190, "without": 24056, "ratio": 0.17},
+        {"metric": "chars_mv_main_all", "label": "MV 本編で引く 21 の道具の節をすべて読んだ合計（資料を 1 回ずつ開いた合計と比べる）", "unit": "chars", "stat": "total", "with": 87397, "without": 180916, "ratio": 0.48},
+        {"metric": "chars_model3d_all", "label": "model3d の全 152 項目の節をすべて読んだ合計（資料を 1 回ずつ開いた合計と比べる）", "unit": "chars", "stat": "total", "with": 656796, "without": 463524, "ratio": 1.42}
+      ],
+      "headline": "道具 1 つを調べる字数の中央値は、model3d の操作で 452,497 字から 3,725 字（約 120 分の 1）、MV 本編の道具で 24,056 字から 4,190 字（0.17 倍）。全部の道具の節を読み通すと、資料を開くより多くなる（model3d で 1.42 倍）",
+      "limitations": [
+        "エージェントを走らせない代理の指標で、字数はトークン数ではない",
+        "抜粋は上限 8000 字で切る。足りなければ more を引くので、実際に読む量は増えうる",
+        "全部の道具を読み通す使い方では、ファイルを開くより多くなる"
+      ],
+      "not_measured": [
+        "読む字数の差が、エージェントのトークンと時間にどれだけ効くか（同じ日の比較の記録を見る）"
+      ],
+      "source": "orpheus docs の抜粋を、カタログの全 243 項目で数えた（2026-12-01）"
+    },
+    {
+      "id": "eval.docs_excerpt.agent_mv_lookup.2026-12-01",
+      "date": "2026-12-01",
+      "recorded_on": "2026-12-01",
+      "kind": "paired_agent_run",
+      "question": "本編の timeline から縦の Shorts を作り、顔の見切れと字と顔の重なりを数え、片に分けて受け渡す手順を資料から調べる依頼で、資料の節だけを読む入口（orpheus docs と AGENTS.md の決まり）があると、エージェントの重さと正しさがどう変わるか",
+      "targets": ["orpheus.docs"],
+      "design": "変更前（main の dd47b54）と変更後（316262e）のリポジトリに、同じ依頼文を同じ種類のエージェントで同時に 2 組。比べ方・正しさの採点（6 点満点）・合格の条件は試す前に固定した。コマンドの実行は、どちらも読み取りだけ",
+      "results": [
+        {"metric": "tokens", "label": "トークン（1 回の作業）", "unit": "tokens", "stat": "mean", "with": 155606.5, "without": 164691, "ratio": 0.94, "pairs": [{"with": 146713, "without": 163719}, {"with": 164500, "without": 165663}]},
+        {"metric": "tool_calls", "label": "ツール呼び出し", "unit": "calls", "stat": "mean", "with": 36, "without": 29.5, "ratio": 1.22, "pairs": [{"with": 31, "without": 31}, {"with": 41, "without": 28}]},
+        {"metric": "seconds", "label": "時間", "unit": "seconds", "stat": "mean", "with": 346.5, "without": 290.5, "ratio": 1.19, "pairs": [{"with": 326, "without": 293}, {"with": 367, "without": 288}]},
+        {"metric": "correctness", "label": "正しさの採点（6 点満点）", "unit": "points", "stat": "mean", "with": 6, "without": 6, "ratio": 1.0, "pairs": [{"with": 6, "without": 6}, {"with": 6, "without": 6}]}
+      ],
+      "headline": "MV の Shorts と受け渡しを調べる問いで、トークン 0.94 倍（2 組とも少ないが、1 組は 0.7% の差）・ツール呼び出し 1.22 倍・時間 1.19 倍。正しさは両方 6 点満点",
+      "limitations": [
+        "組は 2 回だけで、問いは 1 つ",
+        "トークンはエージェントの合計（呼び出しのたびに読み直す分を含む）",
+        "変更後の側は、節を名指して読む呼び出しが増えた。この結果を受けて、ID をまとめて読む口を同じ日に足した",
+        "4 本とも、Shorts の workflow に gate の段が無いことを資料との食い違いとして挙げた（同じ日に直した）"
+      ],
+      "not_measured": [
+        "実際の制作での、手戻り 1 回あたりの重さ",
+        "ほかの問い・ほかのモデル"
+      ],
+      "source": "2026-12-01 の比較の第 1 回（試す前に固めた比べ方と採点で、4 本を同時に起動）"
+    },
+    {
+      "id": "eval.docs_excerpt.agent_model3d_lookup.2026-12-01",
+      "date": "2026-12-01",
+      "recorded_on": "2026-12-01",
+      "kind": "paired_agent_run",
+      "question": "VRM のキャラのダンスで、長髪が腕と袖を突き抜ける・袖が顔にかかる・足が沈み手がめり込むのを直して検品する、model3d のレシピの並びを資料から調べる依頼で、資料の節だけを読む入口があると、エージェントの重さと正しさがどう変わるか",
+      "targets": ["orpheus.docs"],
+      "design": "変更前（main の dd47b54）と変更後（ce069f0。ID をまとめて読む口と、一覧の行のリンクを含む）のリポジトリに、同じ依頼文を同じ種類のエージェントで同時に 2 組。比べ方・正しさの採点（6 点満点）・合格の条件は試す前に固定した。コマンドの実行は、どちらも読み取りだけ",
+      "results": [
+        {"metric": "tokens", "label": "トークン（1 回の作業）", "unit": "tokens", "stat": "mean", "with": 181940, "without": 236629.5, "ratio": 0.77, "pairs": [{"with": 184900, "without": 238323}, {"with": 178980, "without": 234936}]},
+        {"metric": "tool_calls", "label": "ツール呼び出し", "unit": "calls", "stat": "mean", "with": 35.5, "without": 42.5, "ratio": 0.84, "pairs": [{"with": 34, "without": 50}, {"with": 37, "without": 35}]},
+        {"metric": "seconds", "label": "時間", "unit": "seconds", "stat": "mean", "with": 376, "without": 358, "ratio": 1.05, "pairs": [{"with": 409, "without": 367}, {"with": 343, "without": 349}]},
+        {"metric": "correctness", "label": "正しさの採点（6 点満点）", "unit": "points", "stat": "mean", "with": 6, "without": 6, "ratio": 1.0, "pairs": [{"with": 6, "without": 6}, {"with": 6, "without": 6}]}
+      ],
+      "headline": "3D（model3d）の直し方を調べる問いで、トークン 0.77 倍（2 組とも約 2 割少ない）・ツール呼び出し 0.84 倍・時間 1.05 倍。正しさは両方 6 点満点",
+      "limitations": [
+        "組は 2 回だけで、問いは 1 つ",
+        "変更後は第 1 回より後の版（ID をまとめて読む口と、一覧の行のリンクを含む）",
+        "変更前の 2 本は、実装のファイルも読んで引数を確かめた",
+        "変更前の 1 本は、vrm.drape_sleeves と vrm.avoid_hair_arm が VRM Add-on を既定で有効にしない点と資料の食い違いを見つけた（同じ日に資料を直した）"
+      ],
+      "not_measured": [
+        "実際の制作での、手戻り 1 回あたりの重さ",
+        "ほかの問い・ほかのモデル"
+      ],
+      "source": "2026-12-01 の比較の第 2 回（試す前に固めた比べ方と採点で、4 本を同時に起動）"
     }
   ]
 }

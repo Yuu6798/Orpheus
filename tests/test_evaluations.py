@@ -183,7 +183,9 @@ def test_records_may_target_the_catalogs_own_commands(monkeypatch, capsys):
     assert validation_errors("evaluations", document) == []
     assert validate_catalog(build_catalog())["valid"] is True
     code, envelope = _main(capsys, "evaluations", "--target", "orpheus.docs")
-    assert code == 0 and [record["id"] for record in envelope["result"]["evaluations"]] == [ONE_IMAGE]
+    found = envelope["result"]["evaluations"]
+    assert code == 0 and ONE_IMAGE in [record["id"] for record in found]
+    assert all("orpheus.docs" in record["targets"] for record in found)
     code, envelope = _main(capsys, "evaluations", "--target", "orpheus.search")
     assert code == 0 and envelope["result"]["count"] == 0                 # 記録が無いだけ
     broken = _document()
