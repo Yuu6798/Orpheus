@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "orpheus-capability-catalog/0.4",
+  "$id": "orpheus-capability-catalog/0.5",
   "title": "Orpheus capability catalog",
   "type": "object",
   "required": ["schema_version", "components", "coverage", "capabilities", "workflows"],
   "properties": {
-    "schema_version": {"const": "orpheus-capability-catalog/0.4"},
+    "schema_version": {"const": "orpheus-capability-catalog/0.5"},
     "components": {"type": "object", "additionalProperties": {"$ref": "#/$defs/component"}},
     "coverage": {"$ref": "#/$defs/coverage"},
     "capabilities": {"type": "array", "items": {"$ref": "#/$defs/capability"}},
@@ -44,6 +44,18 @@
         },
         "limitations": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "promotion_criteria": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      },
+      "additionalProperties": false
+    },
+    "evaluationSummary": {
+      "type": "object",
+      "required": ["id", "date", "kind", "headline", "source"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^eval\\.[a-z0-9_.-]+$"},
+        "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+        "kind": {"enum": ["paired_agent_run", "static_proxy"]},
+        "headline": {"type": "string", "minLength": 1},
+        "source": {"type": "string", "minLength": 1}
       },
       "additionalProperties": false
     },
@@ -168,7 +180,8 @@
         "requires": {"$ref": "#/$defs/requirements"},
         "availability": {"$ref": "#/$defs/availability"},
         "cacheable": {"type": "boolean"},
-        "selectable": {"type": "array", "items": {"type": "string"}}
+        "selectable": {"type": "array", "items": {"type": "string"}},
+        "evaluations": {"type": "array", "items": {"$ref": "#/$defs/evaluationSummary"}}
       },
       "additionalProperties": true
     },
@@ -251,7 +264,8 @@
         "asset_expectations": {"type": "array", "items": {"$ref": "#/$defs/assetExpectation"}},
         "starters": {"type": "array", "items": {"$ref": "#/$defs/starter"}},
         "parameter_readiness": {"$ref": "#/$defs/parameterReadiness"},
-        "availability": {"$ref": "#/$defs/availability"}
+        "availability": {"$ref": "#/$defs/availability"},
+        "evaluations": {"type": "array", "items": {"$ref": "#/$defs/evaluationSummary"}}
       },
       "additionalProperties": false
     }

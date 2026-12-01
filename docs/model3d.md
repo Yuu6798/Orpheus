@@ -1288,8 +1288,9 @@ MToon の有効状態、透過型、両面表示、色の掛け率、影の境�
 ## VRM のキャラを動かす
 
 VRM のキャラ（VRM Add-on で読み込んだ .blend）を、model3d の動きの工程で動かす道筋。2 作目の VRM のダンスで、リポジトリの外の
-台本で通した手順を工程にしたもの。工程の `vrm.*` は、どれも VRM Add-on を有効にして Blender を起動する（既定
+台本で通した手順を工程にしたもの。工程の `vrm.*` は、VRM Add-on を有効にして Blender を起動する（既定
 `addons: ["bl_ext.user_default.vrm"]`。拡張機能のフォルダは `blender_extensions` か `--tool blender_extensions=DIR`）。
+ただし `vrm.drape_sleeves` と `vrm.avoid_hair_arm` は、既定では有効にしない（要るときは `addons` で渡す。実装の既定に合わせた記述。2026-12-01）。
 
 1. `vrm.motion_rig`: 骨の名前を Mixamo 式に付け替えた作業コピーと、名前の対応表を作る（下）。
 2. 作業コピーへ動きを移す（`motion.prepare_keypoints` → `check.motion` → `motion.retarget`。Mixamo 式の骨の名前を前提にする

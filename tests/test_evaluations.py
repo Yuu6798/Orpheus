@@ -1,0 +1,195 @@
+"""効果の記録（src/orpheus_catalog/evaluations.json）: schema・`orpheus evaluations`・カタログへの要約・validate の検査・
+docs/evaluations.md の表との照合。"""
+import copy
+import json
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from orpheus_catalog import capabilities_cli, capability_catalog, evaluations
+from orpheus_catalog.capability_catalog import build_catalog, get_item
+from orpheus_catalog.capability_validation import validate_catalog
+from orpheus_catalog.schemas import load_schema, validation_errors
+
+ROOT = Path(__file__).resolve().parents[1]
+ONE_IMAGE = "eval.one_image.with_without.2026-11-28"
+
+
+def _document():
+    return copy.deepcopy(evaluations.load_evaluations())
+
+
+def _use(monkeypatch, document):
+    monkeypatch.setattr(evaluations, "load_evaluations", lambda: copy.deepcopy(document))
+
+
+def _main(capsys, *argv):
+    code = capabilities_cli.main(list(argv))
+    captured = capsys.readouterr()
+    return code, (json.loads(captured.out) if code == 0 else json.loads(captured.err))
+
+
+def test_packaged_records_follow_the_schema_and_name_catalog_ids():
+    Draft202012Validator.check_schema(load_schema("evaluations"))
+    document = _document()
+    assert validation_errors("evaluations", document) == []
+    assert evaluations.evaluation_errors(document) == []
+    index = evaluations.evaluation_index(document)
+    assert ONE_IMAGE in index
+    for record in index.values():
+        assert record["date"] <= record["recorded_on"], record["id"]
+    assert evaluations.evaluation_reference_errors(build_catalog()) == []
+
+
+def test_cli_lists_every_record_and_filters_by_target(capsys):
+    code, envelope = _main(capsys, "evaluations")
+    assert code == 0 and validation_errors("response", envelope) == []
+    result = envelope["result"]
+    assert validation_errors("evaluations", result) == []
+    assert result["schema_version"] == "orpheus-evaluations/0.1"
+    assert result["evaluations"] == _document()["evaluations"]                  # 記録の全項目をそのまま
+    assert result["count"] == len(result["evaluations"]) >= 1
+
+    code, envelope = _main(capsys, "--compact", "evaluations", "--target", "workflow.one_image")
+    assert code == 0
+    result = envelope["result"]
+    assert result["count"] == 1 and [record["id"] for record in result["evaluations"]] == [ONE_IMAGE]
+    assert result["evaluations"][0]["results"][0]["metric"] == "tokens"
+
+    code, envelope = _main(capsys, "evaluations", "--target", "mv.render")     # ある ID でも、記録が無ければ 0 件
+    assert code == 0 and envelope["result"]["count"] == 0 and envelope["result"]["evaluations"] == []
+
+    code, envelope = _main(capsys, "evaluations", "--target", "mv.no-such-command")
+    assert code == 2 and envelope["error"]["code"] == "NOT_FOUND" and envelope["error"]["retryable"] is True
+
+
+def test_show_carries_the_summary_only_on_the_targets(capsys):
+    record = evaluations.evaluation_index(_document())[ONE_IMAGE]
+    summary = {key: record[key] for key in ("id", "date", "kind", "headline", "source")}
+    code, envelope = _main(capsys, "show", "workflow.one_image")
+    assert code == 0 and envelope["result"]["evaluations"] == [summary]
+    catalog = build_catalog()
+    assert validation_errors("catalog", catalog) == []
+    assert get_item(catalog, "mv.fx.quick")["evaluations"] == [summary]
+    assert "evaluations" not in get_item(catalog, "mv.render")
+    assert "evaluations" not in get_item(catalog, "mv.fx")                      # 親や兄弟へは広げない
+
+    code, envelope = _main(capsys, "search", "一枚の画像から動画を作る", "--limit", "3", "--brief")
+    assert code == 0 and validation_errors("brief", envelope["result"]) == []    # --brief の形は変えない
+    assert all("evaluations" not in row for row in envelope["result"]["results"])
+
+
+def test_schema_command_returns_the_evaluations_schema(capsys):
+    code, envelope = _main(capsys, "schema", "evaluations")
+    assert code == 0 and envelope["result"]["schema"]["$id"] == "orpheus-evaluations/0.1"
+
+
+def test_validate_reports_targets_missing_from_the_catalog(monkeypatch, capsys):
+    document = _document()
+    document["evaluations"][0]["targets"].append("mv.no-such-command")
+    _use(monkeypatch, document)
+    report = validate_catalog(build_catalog())
+    assert report["valid"] is False
+    assert {"code": "UNKNOWN_EVALUATION_TARGET", "id": ONE_IMAGE, "target": "mv.no-such-command"} in report["errors"]
+    code, envelope = _main(capsys, "validate")
+    assert code == 2 and envelope["error"]["code"] == "INVALID_CATALOG"
+    assert any(error["code"] == "UNKNOWN_EVALUATION_TARGET" for error in envelope["error"]["details"]["errors"])
+
+
+def test_validate_defers_model3d_targets_while_the_component_is_missing(monkeypatch):
+    document = _document()
+    document["evaluations"][0]["targets"].append("model3d.only-in-optional-registry")
+    _use(monkeypatch, document)
+    component = {"available": False, "state": "missing", "reason": "not installed", "operations": 0}
+    monkeypatch.setattr(capability_catalog, "_model3d_capabilities", lambda: (component, []))
+    assert validate_catalog(build_catalog())["valid"] is True
+
+
+def _broken(change):
+    document = _document()
+    change(document)
+    return document
+
+
+def _duplicate(document):
+    document["evaluations"].append(copy.deepcopy(document["evaluations"][0]))
+
+
+def _ratio(value):
+    def change(document):
+        document["evaluations"][0]["results"][0]["ratio"] = value      # 203353 / 313965 = 0.6477… → 0.65
+    return change
+
+
+@pytest.mark.parametrize("change,code", [
+    (_duplicate, "DUPLICATE_EVALUATION_ID"),
+    (lambda document: document["evaluations"][0].update(date="2026/11/28"), "BAD_EVALUATION_DATE"),
+    (lambda document: document["evaluations"][0].update(recorded_on="2026-11-31"), "BAD_EVALUATION_DATE"),
+    (_ratio(0.5), "EVALUATION_RATIO_MISMATCH"),
+    (_ratio(0.67), "EVALUATION_RATIO_MISMATCH"),
+    (lambda document: document["evaluations"][0]["results"][3].update(ratio=0.5), "EVALUATION_RATIO_MISMATCH"),  # 0 / 1
+    (lambda document: document["evaluations"][0]["results"][4].update(ratio=1.0), "EVALUATION_RATIO_MISMATCH"),  # 3 / 0
+    (lambda document: document["evaluations"][0].update(extra="x"), "BAD_EVALUATION"),
+    (lambda document: document["evaluations"][0].update(kind="guess"), "BAD_EVALUATION"),
+    (lambda document: document["evaluations"][0].update(targets=[]), "BAD_EVALUATION"),
+    (lambda document: document["evaluations"][0].pop("headline"), "BAD_EVALUATION"),
+    (lambda document: document["evaluations"][0].update(id="one_image"), "BAD_EVALUATION"),
+    (lambda document: document["evaluations"][0]["results"][0].pop("without"), "BAD_EVALUATION"),
+    (lambda document: document.update(schema_version="orpheus-evaluations/9"), "BAD_EVALUATIONS_SCHEMA"),
+])
+def test_validate_rejects_broken_records(monkeypatch, capsys, change, code):
+    catalog = build_catalog()                     # 正しい記録で組んだカタログに、壊した記録を照らす
+    document = _broken(change)
+    assert code in {error["code"] for error in evaluations.evaluation_errors(document)}
+    _use(monkeypatch, document)
+    report = validate_catalog(catalog)
+    assert report["valid"] is False and code in {error["code"] for error in report["errors"]}
+    exit_code, envelope = _main(capsys, "validate")                  # CLI は組む時点で止める（推測で一部だけ通さない）
+    assert exit_code == 2 and envelope["error"]["code"] == "INVALID_EVALUATIONS"
+    assert envelope["error"]["retryable"] is False
+    assert code in {error["code"] for error in envelope["error"]["details"]["errors"]}
+
+
+def test_ratio_within_rounding_is_accepted():
+    document = _document()
+    document["evaluations"][0]["results"][0]["ratio"] = 0.66            # 丸めた 0.65 と 0.01 の差は認める
+    assert evaluations.evaluation_errors(document) == []
+
+
+def test_docs_table_repeats_each_id_and_headline():
+    text = (ROOT / "docs" / "evaluations.md").read_text(encoding="utf-8")
+    lines = text.splitlines()
+    header = next(index for index, line in enumerate(lines) if line.startswith("| id |"))
+    columns = [cell.strip() for cell in lines[header].strip("|").split("|")]
+    rows = {}
+    for line in lines[header + 2:]:
+        if not line.startswith("|"):
+            break
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        rows[cells[columns.index("id")].strip("`")] = cells
+    index = evaluations.evaluation_index(_document())
+    assert set(rows) == set(index)
+    for identifier, record in index.items():
+        assert rows[identifier][columns.index("結果の要点")] == record["headline"], identifier
+
+
+def test_records_may_target_the_catalogs_own_commands(monkeypatch, capsys):
+    """targets に orpheus.<サブコマンド>（例 orpheus.docs）を書ける。無いサブコマンドは UNKNOWN_EVALUATION_TARGET。"""
+    assert {"docs", "evaluations", "search", "show"} <= evaluations.orpheus_commands()
+    document = _document()
+    document["evaluations"][0]["targets"].append("orpheus.docs")
+    _use(monkeypatch, document)
+    assert validation_errors("evaluations", document) == []
+    assert validate_catalog(build_catalog())["valid"] is True
+    code, envelope = _main(capsys, "evaluations", "--target", "orpheus.docs")
+    found = envelope["result"]["evaluations"]
+    assert code == 0 and ONE_IMAGE in [record["id"] for record in found]
+    assert all("orpheus.docs" in record["targets"] for record in found)
+    code, envelope = _main(capsys, "evaluations", "--target", "orpheus.search")
+    assert code == 0 and envelope["result"]["count"] == 0                 # 記録が無いだけ
+    broken = _document()
+    broken["evaluations"][0]["targets"].append("orpheus.no-such-command")
+    _use(monkeypatch, broken)
+    report = validate_catalog(build_catalog())
+    assert {"code": "UNKNOWN_EVALUATION_TARGET", "id": ONE_IMAGE, "target": "orpheus.no-such-command"} in report["errors"]

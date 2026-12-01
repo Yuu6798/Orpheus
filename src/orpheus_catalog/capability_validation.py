@@ -4,15 +4,16 @@ from __future__ import annotations
 from typing import Any
 
 from .capability_catalog import build_catalog, validate_catalog as validate_shape
+from .evaluations import evaluation_reference_errors
 from .schemas import validation_errors
 from .maturity import assessment_reference_errors
 
 
 def validate_catalog(catalog: dict[str, Any] | None = None) -> dict[str, Any]:
-    """公開schema、未導入、読込み破損、登録済み領域の参照切れを別の状態として検査する。"""
+    """公開schema、未導入、読込み破損、登録済み領域の参照切れ、効果の記録を別の状態として検査する。"""
     data = catalog or build_catalog()
     report = validate_shape(data)
-    errors = [*report["errors"], *assessment_reference_errors(data)]
+    errors = [*report["errors"], *assessment_reference_errors(data), *evaluation_reference_errors(data)]
     seen = {(error.get("code"), error.get("id"), error.get("component")) for error in errors}
 
     for failure in validation_errors("catalog", data):

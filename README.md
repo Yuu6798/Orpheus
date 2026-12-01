@@ -186,6 +186,7 @@ pnpm typecheck && pnpm test    # tsc --noEmit / node --test
 | [workflow.md](docs/workflow.md) | 用途別の制作計画と完了確認 |
 | [capabilities.md](docs/capabilities.md) | 制作目的から workflow と道具を逆引きする能力カタログ |
 | [maturity.md](docs/maturity.md) | 操作ごとの成熟度、実制作の根拠、残る条件と次の見直し |
+| [evaluations.md](docs/evaluations.md) | 道具を使うと作業の重さや出来がどう変わったかの記録（使う側と使わない側の比較）と、その測り方 |
 | [after-production.md](docs/after-production.md) | 作品が終わったあとの知見の持ち帰り（洗い出し → 判断 → 引き継ぎ書と制作後記 → 凍結 → 小さな PR）と、知見の置き場 |
 | [adapters.md](docs/adapters.md) | 歌詞同期・音源分離アダプターの共通形式と接続例 |
 | [remotion-props.md](docs/remotion-props.md) | Remotion を透過レイヤーの部品として使うための、コマ番号だけの props の書き出し |
