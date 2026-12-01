@@ -194,6 +194,7 @@ pnpm typecheck && pnpm test    # tsc --noEmit / node --test
 | [subtitles.md](docs/subtitles.md) | 歌詞の行の時刻からの字幕ファイル（SRT・WebVTT・LRC）と、概要欄に貼る歌詞 |
 | [fx.md](docs/fx.md) / [dance.md](docs/dance.md) / [gate.md](docs/gate.md) / [inspect.md](docs/inspect.md) / [handoff.md](docs/handoff.md) | 拡張機能の使い方と限界 |
 | [deliver.md](docs/deliver.md) | 区間の動画のつなぎ、音を付けた元データ、確認用の小さい版、受け渡しの片 |
+| [retention.md](docs/retention.md) | 公開後の視聴維持率（YouTube Analytics の値）を曲の区間・歌詞の行に重ねる（実験的。良し悪しは判定しない） |
 | [model3d.md](docs/model3d.md) / [model3d-dance.md](docs/model3d-dance.md) / [model3d-review.md](docs/model3d-review.md) | 3D ツールの使い方、既存制作レシピの接続、実行確認の記録 |
 | [dependencies.md](docs/dependencies.md) | 採用ツールの版と利用条件（Remotion の利用条件を含む） |
 | [implementation-validation.md](docs/implementation-validation.md) / [validation.md](docs/validation.md) | 実装と納品物の検証記録 |

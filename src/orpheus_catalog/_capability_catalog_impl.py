@@ -73,6 +73,8 @@ MV_OVERRIDES = {
     "export": {"domain": "text", "maturity": "experimental", "docs": "docs/subtitles.md",
                "aliases": ["字幕", "SRT", "WebVTT", "LRC", "書き出し"]},
     "layer": {"domain": "2d", "maturity": "experimental", "docs": "docs/remotion-props.md", "aliases": ["透過レイヤー"]},
+    "retention": {"domain": "audience", "maturity": "experimental", "docs": "docs/retention.md",
+                  "aliases": ["視聴維持率", "視聴者維持率", "離脱", "どこで見るのをやめたか", "YouTube アナリティクス"]},
 }
 
 # まとまりの見出しの別名に足す、命令ごとの別名と入口の資料（目的の言い方から、その命令とレシピを先に引けるように）
@@ -119,7 +121,8 @@ MV_RUNTIME = {
         "network_note": "--vlmと--allow-sendを明示した場合だけ、設定がsends_data=trueのVLMアダプターが送信できる",
         "external_process_note": "動画の復号にFFmpegを使い、--vlm指定時は外部VLMアダプターも起動する",
     },
-    ("inspect", "recall"): {},                     # 報告と指摘の JSON を読むだけ（送信・外部プロセスなし）
+    ("inspect", "recall"): {},
+    ("retention",): {},                            # 表と区間の JSON・CSV を読むだけ（API から値を取るのは人）                     # 報告と指摘の JSON を読むだけ（送信・外部プロセスなし）
     ("gate", "flashes"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("gate", "faces"): {"external_process": "opt-in", "tools": ["ffmpeg"],
                         "external_process_note": "動画のショットがあれば、枠を写すために動画を読む"},
