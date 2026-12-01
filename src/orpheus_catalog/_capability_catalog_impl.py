@@ -119,6 +119,7 @@ MV_RUNTIME = {
         "network_note": "--vlmと--allow-sendを明示した場合だけ、設定がsends_data=trueのVLMアダプターが送信できる",
         "external_process_note": "動画の復号にFFmpegを使い、--vlm指定時は外部VLMアダプターも起動する",
     },
+    ("inspect", "recall"): {},                     # 報告と指摘の JSON を読むだけ（送信・外部プロセスなし）
     ("gate", "flashes"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("gate", "faces"): {"external_process": "opt-in", "tools": ["ffmpeg"],
                         "external_process_note": "動画のショットがあれば、枠を写すために動画を読む"},
@@ -273,7 +274,7 @@ def _mv_extras(path: tuple[str, ...]) -> list[str]:
     if top == "dance":
         return [] if len(path) == 1 or path[1] in {"plan", "accept"} else ["fx"]
     if top == "inspect":
-        return [] if len(path) == 1 else ["fx"]
+        return [] if len(path) == 1 or path[1] == "recall" else ["fx"]   # recall は報告の JSON を読むだけ
     if top == "gate" and len(path) > 1 and path[1] in {"voice", "notes", "repeat"}:
         return ["analysis"]
     if top == "gate" and len(path) > 1 and path[1] == "faces":

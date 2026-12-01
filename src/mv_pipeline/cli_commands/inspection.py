@@ -25,10 +25,32 @@ def _inspect_parser(commands):
     demo.add_argument("--height", type=int, default=384)
     demo.add_argument("--fps", type=int, default=24)
     demo.add_argument("--duration", type=float, default=4.0)
+    recall = sub.add_parser("recall", help="count how many time-stamped flaws (inspect-pointers/0.1 or the demo's expected.json) "
+                                           "the report had caught (recall). Does not change the report or judge the work")
+    recall.add_argument("pointers", type=Path, nargs="+", help="inspect-pointers/0.1 files (each names its report) or expected.json")
+    recall.add_argument("--report", type=Path, help="inspect_report.json or its folder (only with one pointers file)")
+    recall.add_argument("--tolerance-s", type=float, default=0.5, help="widen each flaw by this many seconds on both sides (default 0.5)")
+    recall.add_argument("--include-estimated", action="store_true", help="also count events backed only by a VLM (estimated)")
+    recall.add_argument("--out", type=Path, help="also write the full JSON result here")
+    recall.add_argument("--brief", action="store_true", help="print one line instead of the JSON result")
+
+
+def _recall(args):
+    """見落としを数える（cv2 は使わない）。"""
+    import json
+
+    from ..inspection import recall
+    result = recall.recall(args.pointers, args.report, tolerance_s=args.tolerance_s, include_estimated=args.include_estimated)
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return recall.brief(result) if args.brief else result
 
 
 def inspect_command(args):
-    """inspect サブコマンド。cv2 を使うので fx extra が要る。"""
+    """inspect サブコマンド。check と demo は cv2 を使うので fx extra が要る（recall は要らない）。"""
+    if args.inspect_command == "recall":
+        return _recall(args)
     _require_fx()
     if args.inspect_command == "demo":
         from ..inspection import demo
