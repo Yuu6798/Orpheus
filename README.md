@@ -70,6 +70,8 @@ uv run orpheus show model3d.vrm.bake_springs
 | FFmpeg | PATH にあればそれを使う。無ければ同梱の imageio-ffmpeg 版 |
 | Blender | `model3d` の描画工程だけ。別プロセスで呼ぶ |
 
+`fx` extra の OpenCV 5.1 の配布済み macOS wheel は macOS 15 以上が必要です。Windows ARM64 wheel は実験的で、OpenCV 内蔵の FFmpeg はありません（Orpheus の FFmpeg 外部プロセスとは別）。
+
 初回の `mv render` では Remotion が Chrome Headless Shell を取得します。既存のブラウザーを使うときは環境変数 `ORPHEUS_BROWSER` に実行ファイルのパスを入れてください。
 ffprobe は PATH のもの、無ければ Remotion 同梱版を使います（`ORPHEUS_FFPROBE` で指定可）。
 
