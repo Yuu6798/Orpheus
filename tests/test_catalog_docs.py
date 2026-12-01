@@ -10,7 +10,7 @@ from orpheus_catalog import capabilities_cli, docs_reader
 from orpheus_catalog.capability_catalog import build_catalog, get_item
 
 ROOT = Path(__file__).resolve().parents[1]
-MATCHED_BY = {"heading", "body", "whole_file", "none"}
+MATCHED_BY = {"heading", "body", "link", "steps", "whole_file", "none"}
 
 SAMPLE = """# 見本
 
@@ -142,7 +142,7 @@ def test_a_table_row_match_carries_the_table_header(catalog):
             continue
         result = docs_reader.excerpt_for_item(item)
         tables = [section for section in result["sections"]
-                  if result["matched_by"] == "body" and section["text"].startswith("|")]
+                  if result["matched_by"] in {"body", "link"} and section["text"].startswith("|")]
         if tables:
             break
     else:
@@ -165,12 +165,12 @@ def test_a_table_row_match_carries_the_table_header(catalog):
 
 
 def test_most_model3d_operations_are_found_by_heading_or_body(catalog):
-    """当たり方の集計。model3d の操作は 9 割以上が見出しか本文で当たる（2026-12-01 の実測は 151 件すべて）。"""
+    """当たり方の集計。model3d の操作は 9 割以上が見出し・本文・一覧の行のリンクで当たる（2026-12-01 の実測は 151 件すべて）。"""
     _need_model3d(catalog)
     operations = [item for item in catalog["capabilities"] if (item.get("entrypoint") or {}).get("recipe_operation")]
     counts = Counter(docs_reader.excerpt_for_item(item)["matched_by"] for item in operations)
     assert len(operations) >= 100
-    assert (counts["heading"] + counts["body"]) / len(operations) >= 0.9, counts
+    assert (counts["heading"] + counts["body"] + counts["link"]) / len(operations) >= 0.9, counts
 
 
 def test_mv_commands_use_the_argv_phrase_and_workflows_fit_whole_files(catalog):
@@ -330,3 +330,50 @@ def test_spacing_and_word_boundaries_in_matching():
     assert docs_reader._contains(docs_reader.normalize("（`model3d.check.vrm`）"), "check.vrm")
     assert docs_reader._contains("mv fx timeline render", "mv fx timeline")
     assert not docs_reader._contains("mv export-brief", "mv export")
+
+
+# ---- 2026-12-01 の見直し: 一覧の行のリンク・workflow の工程・当たらない項目を残さない ----
+
+def test_github_anchor_matches_the_links_written_in_docs():
+    assert docs_reader.github_anchor("色の数を、絵の組で比べる（check.colors）") == "色の数を絵の組で比べるcheckcolors"
+    assert docs_reader.github_anchor("部品の一覧と uv の伸び") == "部品の一覧と-uv-の伸び"
+    assert docs_reader.github_anchor("timeline（複数のショットをつなぐ・fx-timeline/0.2）") == "timeline複数のショットをつなぐfx-timeline02"
+    doc = docs_reader.parse_document("docs/x.md", "# A\n\n## 同じ\n\n## 同じ\n")
+    assert doc.anchors["同じ"] == 1 and doc.anchors["同じ-1"] == 2
+
+
+def test_every_link_inside_docs_points_to_a_heading_of_the_same_file():
+    """資料の中の [文](#アンカー) は、どれも同じ資料の見出しに当たる（一覧の行からリンク先の節を引く前提）。"""
+    unresolved, total = [], 0
+    for path in sorted((ROOT / "docs").rglob("*.md")):
+        doc = docs_reader.load_document(path.relative_to(ROOT).as_posix())
+        for row, line in enumerate(doc.lines):
+            if doc.fence_of[row] is not None:
+                continue
+            for anchor in docs_reader._ANCHOR_LINK.findall(line):
+                total += 1
+                if docs_reader.unquote(anchor) not in doc.anchors:
+                    unresolved.append((doc.file, row + 1, anchor))
+    assert total >= 100 and unresolved == []
+
+
+def test_an_operation_named_in_a_table_row_brings_the_linked_section_first(catalog):
+    """本文でしか当たらない操作でも、一覧の行がリンクする本命の節を先に出す（前のほうの触れただけの言及で埋めない）。"""
+    _need_model3d(catalog)
+    result = docs_reader.excerpt_for_item(get_item(catalog, "model3d.render.stage"))
+    assert result["matched_by"] == "link"
+    assert result["sections"][0]["heading"] == "舞台で描く"
+
+
+def test_a_workflow_without_a_name_match_falls_back_to_its_steps(catalog):
+    delivery = docs_reader.excerpt_for_item(get_item(catalog, "workflow.delivery"))
+    assert delivery["matched_by"] == "steps" and "mv deliver join" in delivery["terms"]
+    assert any("mv deliver split" in section["heading"] for section in delivery["sections"])
+    assert delivery["chars_total"] >= docs_reader.THIN_WORKFLOW_CHARS
+
+
+def test_no_catalog_item_points_to_docs_that_never_mention_it(catalog):
+    """カタログが指す資料は、その道具に触れていること（触れていなければ、資料か参照を直す）。"""
+    missing = [item["id"] for item in _items(catalog)
+               if docs_reader.item_docs(item) and docs_reader.excerpt_for_item(item)["matched_by"] == "none"]
+    assert missing == []

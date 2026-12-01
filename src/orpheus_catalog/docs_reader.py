@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable
+from urllib.parse import unquote
 
 from .capability_catalog import CatalogError
 
@@ -32,6 +33,9 @@ _TABLE_RULE = re.compile(r"^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*
 _PLACEHOLDER = re.compile(r"^[A-Z][A-Z0-9_]*$")      # argv の RECIPE など。句には入れない
 _SPACE_NEAR_WIDE = re.compile(r" (?=[^\x00-\x7f])|(?<=[^\x00-\x7f]) ")
 _WORD = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_-")
+_SLUG_DROP = re.compile(r"[^\w\- ]")                   # GitHub の見出しのアンカー: 字・数字・_・-・空白だけを残す
+_ANCHOR_LINK = re.compile(r"\]\(#([^)\s]+)\)")         # 同じ資料の中の節へのリンク [文](#アンカー)
+THIN_WORKFLOW_CHARS = 1000      # workflow の抜粋がこれより短いときは、工程の道具の節も足す
 
 
 @dataclass(frozen=True)
@@ -56,6 +60,7 @@ class Document:
     owner: tuple[int, ...]              # 行（0 から）を囲むいちばん深い節の番号（根は -1）
     normalized: tuple[str, ...]         # 照合用に正規化した行
     normalized_headings: tuple[str, ...]
+    anchors: dict[str, int]             # GitHub の見出しのアンカー → 節の番号（同じ見出しは -1, -2 …）
 
     @property
     def chars(self) -> int:
@@ -99,6 +104,22 @@ def _contains(haystack: str, needle: str) -> bool:
 
 def _heading_text(raw: str) -> str:
     return _CLOSING_HASHES.sub("", raw).replace("`", "").strip()
+
+
+def github_anchor(heading: str) -> str:
+    """GitHub が見出しに付けるアンカー（小文字にし、字・数字・_・-・空白のほかを除き、空白を - にする）。"""
+    return _SLUG_DROP.sub("", heading.strip().lower()).replace(" ", "-")
+
+
+def _anchors(sections: list[Section]) -> dict[str, int]:
+    anchors: dict[str, int] = {}
+    seen: dict[str, int] = {}
+    for section in sections:
+        base = github_anchor(section.heading)
+        count = seen.get(base, 0)
+        seen[base] = count + 1
+        anchors.setdefault(base if count == 0 else f"{base}-{count}", section.index)
+    return anchors
 
 
 def parse_document(file: str, text: str) -> Document:
@@ -148,7 +169,8 @@ def parse_document(file: str, text: str) -> Document:
         owner.append(current)
     root = Section(-1, 0, 1, len(lines) + 1, "", ())
     return Document(file, text, tuple(lines), tuple(fence_of), fence_end, tuple(sections), root, tuple(owner),
-                    tuple(normalize(line) for line in lines), tuple(normalize(section.heading) for section in sections))
+                    tuple(normalize(line) for line in lines), tuple(normalize(section.heading) for section in sections),
+                    _anchors(sections))
 
 
 # ---------------------------------------------------------------- 資料の場所
@@ -222,6 +244,24 @@ def term_groups(item: dict[str, Any]) -> list[list[str]]:
         return [[str(item["id"]).split(".", 1)[-1]]]
     shortest = min(len(words), MIN_PHRASE_WORDS)
     return [[" ".join(words[:count])] for count in range(len(words), shortest - 1, -1)]
+
+
+def _id_phrase(identifier: str) -> str | None:
+    """工程の道具の ID から検索語（mv.deliver.join → mv deliver join、model3d.check.eyes → check.eyes）。"""
+    component, _, rest = str(identifier).partition(".")
+    if not rest:
+        return None
+    if component == "mv":
+        return " ".join(["mv", *rest.split(".")])
+    if component == "model3d":
+        return rest if "." in rest else f"model3d {rest}"
+    return None
+
+
+def step_terms(item: dict[str, Any]) -> list[str]:
+    """workflow の工程（steps[].capability）の道具の検索語。名前で当たらない・抜粋が薄い workflow に使う。"""
+    phrases = [_id_phrase(step.get("capability", "")) for step in item.get("steps", []) if isinstance(step, dict)]
+    return list(dict.fromkeys(phrase for phrase in phrases if phrase))
 
 
 # ---------------------------------------------------------------- 照合
@@ -314,12 +354,38 @@ def _body_pieces(doc: Document, hits: set[int], max_chars: int) -> list[_Piece]:
     return sorted(pieces, key=lambda piece: piece.rows[0])
 
 
+def _defining_links(doc: Document, hits: set[int], terms: list[str]) -> list[Section]:
+    """当たった表の行のうち、最初の欄に語がある行（操作の一覧の行など）がリンクで指す、同じ資料の節。"""
+    linked: list[Section] = []
+    for row in sorted(hits):
+        if not _table_row(doc, row):
+            continue
+        first_cell = normalize(doc.lines[row].strip().lstrip("|").split("|", 1)[0])
+        if not any(_contains(first_cell, term) for term in terms):
+            continue
+        for anchor in _ANCHOR_LINK.findall(doc.lines[row]):
+            index = doc.anchors.get(unquote(anchor))
+            if index is not None and doc.sections[index] not in linked:
+                linked.append(doc.sections[index])
+    return [section for section in linked if not any(_inside(section, other) for other in linked)]
+
+
 def _match(doc: Document, terms: list[str], max_chars: int) -> tuple[str, list[_Piece]]:
-    """(1) 見出しに語を含む節 → (2) 本文の行に含むなら、その行を囲むいちばん深い節 → (3) none。"""
+    """(1) 見出しに語を含む節 → (2) 本文の行に含むなら、その行を囲むいちばん深い節 → (3) none。
+
+    (2) で、表の行の最初の欄に語があり、その行が同じ資料の節へリンクしていれば（操作の一覧の行）、
+    リンク先の節を先に出す（matched_by は link）。前のほうの触れただけの言及で、本命の節が more に回らないように。
+    """
     sections = _heading_matches(doc, terms)
     if sections:
         return "heading", [_Piece(section, _section_rows(doc, section), section.line, True) for section in sections]
-    pieces = _body_pieces(doc, _hit_rows(doc, terms), max_chars)
+    hits = _hit_rows(doc, terms)
+    pieces = _body_pieces(doc, hits, max_chars)
+    linked = _defining_links(doc, hits, terms)
+    if linked:
+        rest = [piece for piece in pieces
+                if not any(piece.section is section or _inside(piece.section, section) for section in linked)]
+        return "link", [_Piece(section, _section_rows(doc, section), section.line, True) for section in linked] + rest
     return ("body" if pieces else "none"), pieces
 
 
@@ -430,12 +496,25 @@ def excerpt_for_item(item: dict[str, Any], *, max_chars: int = DEFAULT_MAX_CHARS
     if item.get("kind") == "workflow" and doc.chars <= max_chars:
         return _result(base, doc, [], "whole_file", [_Piece(doc.root, _section_rows(doc, doc.root), 1, True)], max_chars)
     terms: list[str] = []
+    matched_by, pieces = "none", []
     for group in term_groups(item):
         terms.extend(group)
         matched_by, pieces = _match(doc, [normalize(term) for term in group], max_chars)
         if pieces:
-            return _result(base, doc, terms, matched_by, pieces, max_chars)
-    return _result(base, doc, terms, "none", [], max_chars)
+            break
+    if item.get("kind") == "workflow" and sum(_chars(doc, piece.rows) for piece in pieces) < THIN_WORKFLOW_CHARS:
+        # 名前で当たらない・薄い workflow は、工程の道具の節を足す（matched_by は、名前で当たらなければ steps）
+        steps = [term for term in step_terms(item) if term not in terms]
+        if steps:
+            _, found = _match(doc, [normalize(term) for term in steps], max_chars)
+            extra = [piece for piece in found
+                     if not any(piece.section is shown.section or _inside(piece.section, shown.section)
+                                for shown in pieces)]
+            if extra:
+                terms.extend(steps)
+                matched_by = matched_by if pieces else "steps"
+                pieces = [*pieces, *extra]
+    return _result(base, doc, terms, matched_by, pieces, max_chars)
 
 
 def section_excerpt(path: str, heading: str, *, max_chars: int = DEFAULT_MAX_CHARS,
