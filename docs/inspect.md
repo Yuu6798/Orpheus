@@ -235,9 +235,42 @@ uv run mv inspect check inspect.json --vlm-response old.json --vlm-legacy-respon
 
 `overall` は `review`（要確認の出来事か復号のエラーがある）／`clean_with_skips`（見つけた所は無いが、見ていない検査がある）／`clean`。どれも合否ではない。終了コードは設定や入力の誤りのときだけ 1。stdout は短い JSON（`overall`・`run_id`・出来事の数・分類ごとの数・見ていない検査・報告と修正計画のパス）。
 
+## 見落としを数える（`mv inspect recall`）
+
+人が時刻付きで指摘した傷（または `mv inspect demo` で入れた異常）を報告の出来事と照らして、検品が拾っていた割合（再現率）を出す。
+検品の測り方は変えず、報告も書き換えない。合否・採否・好みは判定しない。cv2 は使わない（fx extra なしで動く）。
+
+```sh
+uv run mv inspect recall pointers.json --brief                              # 指摘のファイルの report が指す報告と照らす
+uv run mv inspect recall a.json b.json --out recall.json                    # いくつもの版をまとめて数える
+uv run mv inspect recall demo/expected.json --report demo/inspect_report    # 合成素材に入れた異常
+```
+
+- 指摘の形（`inspect-pointers/0.1`）:
+
+  ```json
+  {"schema_version": "inspect-pointers/0.1", "report": "inspect_report.json", "report_created": "2026-11-26T12:29:30+00:00",
+   "video": {"fps": 30},
+   "pointers": [{"id": "P01", "time_s": [36.0, 36.5], "expect": "jump", "recorded_at": "2026-11-27T10:00:00+09:00"},
+                {"id": "P02", "scope": "out", "out_reason": "taste"}]}
+  ```
+
+  - 区間は `time_s`（秒の閉区間）か `frames`（コマの半開区間。報告と同じ）のどちらか 1 つ。`clip` を書けば、そのクリップの出来事とだけ照らす。
+  - `expect` は指摘の種類（`flicker`・`freeze`・`jump`・`shape`・`costume`・`vanish`・`other`）、`category` は報告の分類（`mv inspect demo` の expected.json はこちら）。
+  - 時刻の無い指摘と、画の傷でない指摘（好み・音・歌詞の時刻・字の組版・顔と字の重なり）は `scope: out` と `out_reason`。率には入れず、理由ごとに数える。
+- 当て方: 指摘の区間を前後 `--tolerance-s`（既定 0.5 秒）広げ、出来事のコマ区間 `[f0, f1)` を秒にした区間と重なれば「拾っていた」。出来事は根拠に measured を含むものだけ（`--include-estimated` で VLM だけの推定も入れる）。
+- 出すもの:
+  - 再現率と 95% Wilson 区間。
+  - 演出の時刻（cues）と重ならない出来事だけでの再現率（制作では、cues と重なる出来事を読み飛ばすことが多いため）。
+  - 種類も合う割合。対応は flicker → `flicker`、freeze → `freeze`・`duplicate_cadence`、jump → `jump`・`glitch`・`motion_spike`・`teleport`・`jitter`、shape → `silhouette_pop`・`area_pop`・`fragment`・`glitch`、costume → `costume_pop`・`costume_drift`・`reference_missing`・`reference_extra`・`flicker`、vanish → `vanish`・`fragment`。
+  - 報告が指摘より先にあったか（報告は `report_created` か `run.finished_at`、指摘は `recorded_at`。時差の書かれていない時刻とは比べない）。
+  - **偶然の基準**（`chance`）: 出来事の区間を同じ幅だけ広げた和が、その指摘のクリップ（無ければ動画全体）の長さのどれだけを覆うか、の指摘ごとの平均。同じ動画のでたらめな時刻を指しても、これくらいは当たる。出来事の多い報告（本編で 1 秒に 1 件ほど）では 0.6〜0.8 になるので、再現率は必ずこれと並べて読む。演出の時刻と重ならない出来事だけの値も出す。
+- 指摘は全部の傷ではないので、どの指摘にも当たらない出来事を誤検出とは数えない。
+- 当たったのは「同じ時刻の近くに出来事があった」ことで、出来事がその傷を指していたかまでは確かめない（確かめるなら、報告の絵と照らす）。
+
 ## 限界
 
-- **実素材では 2026-11-07 に試しただけ**（上の「実素材での確かめ」。わざと入れた異常 7 つは全部見つかったが、見落としの率は測っていない）。合成素材は平らな塗りの図形で、生成動画の質感・ぶれ・圧縮の乱れ・照明の変化とは違う。しきい値は実作品で直す前提。
+- **実素材では 2026-11-07 に試し、2026-11 の MV 1 作品の制作で使った**（上の「実素材での確かめ」。わざと入れた異常 7 つは全部見つかった）。見落としは 2026-12-01 に制作記録から数えた（[効果の記録](evaluations.md) の `eval.inspect.recall_records.2026-12-01`）: ユウの指摘で対にできたのは 2 件だけで率は言えない。Claude・Codex が見つけた 24 件のうち、人が見る一覧（演出の時刻と重ならない出来事）に出たのは 6 件（止まったコマは 12 件中 5 件、手や腕の崩れは 8 件中 1 件で偶然と同じくらい）。人物の切り抜き無しの i2v の下書き 28 本は出来事 0 件で、5 件の傷を全部見落とした。演出の時刻と重なる出来事を読み飛ばすと、本物の傷も一緒に消える（24 件中 13 件）。合成素材は平らな塗りの図形で、生成動画の質感・ぶれ・圧縮の乱れ・照明の変化とは違う。しきい値は実作品で直す前提。
 - 急変は周りのコマとの比べ（中央値と MAD）で見るので、速い動きの続く所では基準が上がり、そこに出た崩れを見落とすことがある（実素材で、補間で作った二重写しのコマ 81 を見落とした。輪郭の変化 0.31・0.36 は最小値を超えたが、急変の基準に届かなかった）。半透明・二重写しそのものを測る検査はまだ無い。
 - 動画の読み方: ffmpeg で、タグが `bt709` の動画は BT.709、ほかは BT.601 として読む（タグの無い BT.709 の動画は色がずれる。`docs/dance.md` の限界と同じ）。コマ番号は復号の順で、可変フレームレートでもコマを足し引きしない。秒はコマ番号 ÷ 表示の fps。
 - 形状・衣装・設定画との照合・位置の飛び・揺れは**人物の切り抜きが要る**。緑背景か固定の箱だけで、背景のある場面の人物は切り抜けない（場面のカットは連続性と動きの急変だけを見る。意味の分かる検査は VLM）。

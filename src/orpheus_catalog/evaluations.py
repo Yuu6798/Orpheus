@@ -14,7 +14,7 @@ from jsonschema import Draft202012Validator
 
 from .schemas import load_schema
 
-EVALUATIONS_SCHEMA = "orpheus-evaluations/0.1"
+EVALUATIONS_SCHEMA = "orpheus-evaluations/0.2"
 SUMMARY_FIELDS = ("id", "date", "kind", "headline", "source")
 DATE_FIELDS = ("date", "recorded_on")
 RATIO_TOLERANCE = 0.01
@@ -62,7 +62,7 @@ def _ratio_error(identifier: Any, position: int, row: dict[str, Any]) -> dict[st
 
 
 def evaluation_errors(document: Any) -> list[dict[str, Any]]:
-    """schema 違反・id の重複・日付の形・ratio の食い違い。カタログとの照合は evaluation_reference_errors。"""
+    """schema 違反・id の重複・日付の形・ratio の食い違い・n を超える value。カタログとの照合は evaluation_reference_errors。"""
     if not isinstance(document, dict) or document.get("schema_version") != EVALUATIONS_SCHEMA:
         found = document.get("schema_version") if isinstance(document, dict) else None
         return [{"code": "BAD_EVALUATIONS_SCHEMA", "schema_version": found}]
@@ -101,6 +101,10 @@ def evaluation_errors(document: Any) -> list[dict[str, Any]]:
                 mismatch = _ratio_error(identifier, row_position, row)
                 if mismatch:
                     errors.append(mismatch)
+            if (isinstance(row, dict) and _number(row.get("value")) and isinstance(row.get("n"), int)
+                    and not isinstance(row.get("n"), bool) and row["value"] > row["n"]):
+                errors.append({"code": "EVALUATION_VALUE_OVER_N", "id": identifier, "result": row_position,
+                               "metric": row.get("metric"), "value": row["value"], "n": row["n"]})
     return errors
 
 

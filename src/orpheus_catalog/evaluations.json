@@ -1,5 +1,5 @@
 {
-  "schema_version": "orpheus-evaluations/0.1",
+  "schema_version": "orpheus-evaluations/0.2",
   "evaluations": [
     {
       "id": "eval.one_image.with_without.2026-11-28",
@@ -108,6 +108,38 @@
         "ほかの問い・ほかのモデル"
       ],
       "source": "2026-12-01 の比較の第 2 回（試す前に固めた比べ方と採点で、4 本を同時に起動）"
+    },
+    {
+      "id": "eval.inspect.recall_records.2026-12-01",
+      "date": "2026-12-01",
+      "recorded_on": "2026-12-01",
+      "kind": "records_review",
+      "question": "制作中にユウが時刻付きで指摘した画の傷のうち、同じ版の動画への mv inspect check の報告が拾っていた割合（見落とし率の裏返し）",
+      "targets": ["mv.inspect.check", "mv.inspect.recall"],
+      "design": "docs/evaluations.md「測る前に決めたこと」の規則で、Drive の制作記録から、ユウの指摘（A）と、Claude・Codex が自分の目と測り方で見つけた傷（B）を、検品の報告のある版ごとに集めた（2026-11 の MV 1 作品。報告 7 本: i2v の下書き 28 本・見本 3 版・本番 3 版）。mv inspect recall の既定（前後 0.5 秒、measured の出来事だけ）で当て、偶然の基準（同じ動画のでたらめな時刻が当たる割合）と並べた",
+      "results": [
+        {"metric": "recall_a", "label": "A（ユウの指摘）: 前後 0.5 秒に measured の出来事があった", "unit": "pointers", "stat": "count", "value": 1, "n": 2, "ci95": [0.095, 0.905], "chance": 0.34},
+        {"metric": "recall_a_no_cues", "label": "A: 演出の時刻と重ならない出来事だけ（人が見る一覧）", "unit": "pointers", "stat": "count", "value": 0, "n": 2, "ci95": [0.0, 0.658], "chance": 0.04},
+        {"metric": "recall_b", "label": "B（Claude・Codex が見つけた傷）: 前後 0.5 秒に measured の出来事があった", "unit": "pointers", "stat": "count", "value": 19, "n": 24, "ci95": [0.595, 0.908], "chance": 0.57},
+        {"metric": "recall_b_no_cues", "label": "B: 演出の時刻と重ならない出来事だけ（人が見る一覧）", "unit": "pointers", "stat": "count", "value": 6, "n": 24, "ci95": [0.12, 0.449], "chance": 0.07},
+        {"metric": "recall_b_freeze_no_cues", "label": "B のうち止まったコマ: 人が見る一覧", "unit": "pointers", "stat": "count", "value": 5, "n": 12, "ci95": [0.193, 0.68], "chance": 0.08},
+        {"metric": "recall_b_shape_no_cues", "label": "B のうち手や腕などの形の崩れ: 人が見る一覧", "unit": "pointers", "stat": "count", "value": 1, "n": 8, "ci95": [0.022, 0.471], "chance": 0.07},
+        {"metric": "events_i2v_drafts", "label": "i2v の下書き 28 本の報告の出来事（A 1 件・B 4 件の傷があった）", "unit": "events", "stat": "count", "value": 0}
+      ],
+      "headline": "ユウの指摘のうち同じ版に検品の報告があったのは 2 件だけで、人が見る一覧（演出の時刻と重ならない出来事）に出ていたのは 0 件。Claude・Codex が見つけた 24 件では一覧に 6 件（偶然なら 0.07）。止まったコマは 12 件中 5 件出たが、手や腕の崩れは 8 件中 1 件で偶然と同じくらい。i2v の下書きは出来事 0 件で、5 件とも見落とした",
+      "limitations": [
+        "A は 2 件で、率は言えない（95% 区間 0.10〜0.91）。報告のある作品は 1 つだけ（2026-11 の MV。それより前は mv inspect の報告が無い）",
+        "当たりは「前後 0.5 秒に出来事があった」ことで、出来事がその傷を指していたかは絵で確かめていない。本編の報告は出来事が多く（1 秒に 1 件ほど）、偶然でも 0.57〜0.68 当たる",
+        "この本編と下書きの検品は人物の切り抜き無しで回していて、形・衣装の検査は動いていない（形の崩れが一覧に出ないのはそのため）",
+        "演出の時刻（cues）と重なる出来事を読み飛ばす使い方では、B の 24 件中 13 件（重なる出来事でだけ当たったもの）が一覧から消える",
+        "B は Claude・Codex が目と自前の測り方で見つけた傷で、ユウの指摘ではない（検品の報告を読んで写したものは入れていない）",
+        "逸脱: 本番 r5 での指摘（r5 は報告なし）は、元絵が r6 まで変わっていないことを記録で確かめて r4 の報告に当てた（A 1 件・B 5 件）。下書きの「揺れ」は記録にユウの言葉として残るが、区間は Claude が付けたもので、発言の時刻が分からないので先に拾ったかは比べていない"
+      ],
+      "not_measured": [
+        "人物の切り抜きを渡したときの、形・衣装の傷の再現率",
+        "これからの制作で、指摘を inspect-pointers/0.1 で残して数える前向きの記録（母数を増やす）"
+      ],
+      "source": "Drive の制作記録（検収・変更一覧・検査結果・発注）と検品の報告 7 本を、2026-12-01 に mv inspect recall で数えた。作品名・素材・指摘の文は公開しない"
     }
   ]
 }

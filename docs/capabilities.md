@@ -45,7 +45,7 @@ uv run orpheus evaluations --target workflow.one_image
 
 ## `maturity` と確認の根拠
 
-カタログ・検索・検証結果の公開 schema は `0.4`。`maturity` に `verified`（実制作検証済み）を追加した。
+検索・検証結果の公開 schema は `0.4`、カタログは `0.6`（`0.4` で `maturity` に `verified`（実制作検証済み）、`0.5` で効果の記録の要約 `evaluations`、`0.6` でその種類 `records_review` を足した）。
 `stable`（本体・安定契約）、`experimental`（残る確認事項あり）、`external`（外部実装への接続）も引き続き使う。
 意味・昇格条件・操作ごとの記録は [機能の成熟度](maturity.md) を参照。
 
@@ -197,9 +197,9 @@ uv run orpheus evaluations
 uv run orpheus evaluations --target workflow.one_image
 ```
 
-- 出力は `{"schema_version": "orpheus-evaluations/0.1", "count": n, "evaluations": [記録の全項目]}`。`--target ID` は、その ID を `targets` に含む記録だけ（記録が無ければ 0 件。カタログに無い ID は `NOT_FOUND`）。
+- 出力は `{"schema_version": "orpheus-evaluations/0.2", "count": n, "evaluations": [記録の全項目]}`。`--target ID` は、その ID を `targets` に含む記録だけ（記録が無ければ 0 件。カタログに無い ID は `NOT_FOUND`）。
 - 記録の `targets` に当たる道具と workflow には、`orpheus show ID` で `evaluations`（`id`・`date`・`kind`・`headline`・`source`）が付く。親や兄弟の道具、`search --brief` には広げない。
-- `kind` は `paired_agent_run`（Orpheus を使う側と使わない側のエージェントを走らせて比べた実測）か `static_proxy`（エージェントを走らせずに数えた代理の指標）。
+- `kind` は `paired_agent_run`（Orpheus を使う側と使わない側のエージェントを走らせて比べた実測）か `static_proxy`（エージェントを走らせずに数えた代理の指標）、または `records_review`（過去の制作記録から数えた実測）。結果の行は、比べた値（`with`・`without`）か、数えた値（`value`・`n`・`ci95`・`chance`）。
 - `orpheus validate` は、記録の schema 違反・id の重複・日付の形（YYYY-MM-DD）・`ratio` と「`with / without` を小数 2 桁に丸めた値」の 0.01 を超える差・カタログに無い `targets` を拾う（optional component が未導入なら、その ID は不存在と断定しない）。記録が壊れているときは、カタログを読む命令がどれも `INVALID_EVALUATIONS` で止まる（一部だけ通したり、推測で直したりしない）。
 
 ## 追加・更新

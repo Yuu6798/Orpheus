@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "orpheus-evaluations/0.1",
+  "$id": "orpheus-evaluations/0.2",
   "title": "Orpheus evaluations (what changed when the tools were used; orpheus evaluations)",
   "type": "object",
   "required": ["schema_version", "evaluations"],
   "properties": {
-    "schema_version": {"const": "orpheus-evaluations/0.1"},
+    "schema_version": {"const": "orpheus-evaluations/0.2"},
     "count": {"type": "integer", "minimum": 0},
     "evaluations": {"type": "array", "items": {"$ref": "#/$defs/evaluation"}}
   },
@@ -20,7 +20,7 @@
         "id": {"type": "string", "pattern": "^eval\\.[a-z0-9_.-]+$"},
         "date": {"$ref": "#/$defs/date"},
         "recorded_on": {"$ref": "#/$defs/date"},
-        "kind": {"enum": ["paired_agent_run", "static_proxy"]},
+        "kind": {"enum": ["paired_agent_run", "static_proxy", "records_review"]},
         "question": {"type": "string", "minLength": 1},
         "targets": {
           "type": "array", "minItems": 1, "uniqueItems": true,
@@ -37,7 +37,9 @@
     },
     "result": {
       "type": "object",
-      "required": ["metric", "label", "unit", "stat", "with", "without"],
+      "description": "比べた値（with と without、任意で ratio と pairs）か、数えた値（value、任意で n・ci95・chance）",
+      "required": ["metric", "label", "unit", "stat"],
+      "anyOf": [{"required": ["with", "without"]}, {"required": ["value"]}],
       "properties": {
         "metric": {"type": "string", "minLength": 1},
         "label": {"type": "string", "minLength": 1},
@@ -48,7 +50,12 @@
         "ratio": {"type": "number"},
         "pairs": {"type": "array", "minItems": 1, "description": "組ごとの値（同時に走らせた 1 組ずつ）。平均だけでなく残す",
                   "items": {"type": "object", "required": ["with", "without"], "additionalProperties": false,
-                            "properties": {"with": {"type": "number"}, "without": {"type": "number"}}}}
+                            "properties": {"with": {"type": "number"}, "without": {"type": "number"}}}},
+        "value": {"type": "number", "description": "数えた値（記録から数えた件数など）"},
+        "n": {"type": "integer", "minimum": 0, "description": "value の分母（件数）"},
+        "ci95": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": 0, "maximum": 1},
+                 "description": "value / n の 95% 区間（Wilson）"},
+        "chance": {"type": "number", "minimum": 0, "maximum": 1, "description": "偶然の基準（でたらめに選んでも当たる割合）"}
       },
       "additionalProperties": false
     }
