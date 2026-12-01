@@ -15,6 +15,7 @@ SCHEMA_FILES = {
     "search": "search.schema.json",
     "response": "response.schema.json",
     "brief": "brief.schema.json",
+    "evaluations": "evaluations.schema.json",
 }
 
 

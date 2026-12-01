@@ -1,0 +1,156 @@
+"""道具を使うと何が変わったかを測った記録（効果の記録）。実行・送信・成熟度・作品の採否は変えない。"""
+from __future__ import annotations
+
+import copy
+import json
+import math
+import re
+from datetime import date
+from importlib.resources import files
+from typing import Any
+
+from jsonschema import Draft202012Validator
+
+from .schemas import load_schema
+
+EVALUATIONS_SCHEMA = "orpheus-evaluations/0.1"
+SUMMARY_FIELDS = ("id", "date", "kind", "headline", "source")
+DATE_FIELDS = ("date", "recorded_on")
+RATIO_TOLERANCE = 0.01
+_DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+
+class EvaluationError(ValueError):
+    def __init__(self, errors: list[dict[str, Any]]):
+        super().__init__("効果の記録が不正です")
+        self.errors = errors
+
+
+def load_evaluations() -> dict[str, Any]:
+    """配布物に同梱した効果の記録を読む。素材・外部サービスにはアクセスしない。"""
+    resource = files(__package__).joinpath("evaluations.json")
+    try:
+        return json.loads(resource.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise EvaluationError([{"code": "UNREADABLE_EVALUATIONS", "reason": str(error)}]) from error
+
+
+def _is_date(value: Any) -> bool:
+    if not isinstance(value, str) or not _DATE.fullmatch(value):
+        return False
+    try:
+        return date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
+
+
+def _number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _ratio_error(identifier: Any, position: int, row: dict[str, Any]) -> dict[str, Any] | None:
+    """ratio は with / without を小数 2 桁に丸めた値と 0.01 までの差だけ認める（丸め方の違いを許す幅）。"""
+    ratio, with_value, without = row.get("ratio"), row.get("with"), row.get("without")
+    if not all(_number(value) for value in (ratio, with_value, without)):
+        return None                                  # 型の誤りは schema の検査が出す
+    expected = round(with_value / without, 2) if without else None
+    if expected is not None and abs(ratio - expected) <= RATIO_TOLERANCE + 1e-9:
+        return None
+    return {"code": "EVALUATION_RATIO_MISMATCH", "id": identifier, "result": position,
+            "metric": row.get("metric"), "ratio": ratio, "expected": expected}
+
+
+def evaluation_errors(document: Any) -> list[dict[str, Any]]:
+    """schema 違反・id の重複・日付の形・ratio の食い違い。カタログとの照合は evaluation_reference_errors。"""
+    if not isinstance(document, dict) or document.get("schema_version") != EVALUATIONS_SCHEMA:
+        found = document.get("schema_version") if isinstance(document, dict) else None
+        return [{"code": "BAD_EVALUATIONS_SCHEMA", "schema_version": found}]
+    records = document.get("evaluations")
+    records = records if isinstance(records, list) else []
+    errors: list[dict[str, Any]] = []
+    validator = Draft202012Validator(load_schema("evaluations"))
+    failures = sorted(validator.iter_errors(document),
+                      key=lambda error: [(0, part, "") if isinstance(part, int) else (1, 0, str(part))
+                                         for part in error.absolute_path])
+    for failure in failures:
+        path = list(failure.absolute_path)
+        if len(path) == 3 and path[0] == "evaluations" and path[2] in DATE_FIELDS:
+            continue                                 # 日付は下の BAD_EVALUATION_DATE で 1 回だけ出す
+        error: dict[str, Any] = {"code": "BAD_EVALUATION", "path": path, "message": failure.message}
+        if (len(path) >= 2 and path[0] == "evaluations" and isinstance(path[1], int)
+                and path[1] < len(records) and isinstance(records[path[1]], dict)):
+            error["id"] = records[path[1]].get("id")
+        errors.append(error)
+    seen: set[str] = set()
+    for position, record in enumerate(records):
+        if not isinstance(record, dict):
+            continue
+        identifier = record.get("id")
+        if isinstance(identifier, str):
+            if identifier in seen:
+                errors.append({"code": "DUPLICATE_EVALUATION_ID", "id": identifier})
+            seen.add(identifier)
+        for field in DATE_FIELDS:
+            if not _is_date(record.get(field)):
+                errors.append({"code": "BAD_EVALUATION_DATE", "id": identifier, "field": field,
+                               "value": record.get(field)})
+        results = record.get("results")
+        for row_position, row in enumerate(results if isinstance(results, list) else []):
+            if isinstance(row, dict) and "ratio" in row:
+                mismatch = _ratio_error(identifier, row_position, row)
+                if mismatch:
+                    errors.append(mismatch)
+    return errors
+
+
+def evaluation_index(document: Any) -> dict[str, dict[str, Any]]:
+    """id の索引（記録の順）。不正な記録を推測で直したり、一部だけ通したりしない。"""
+    errors = evaluation_errors(document)
+    if errors:
+        raise EvaluationError(errors)
+    return {record["id"]: record for record in document["evaluations"]}
+
+
+def evaluation_records(document: Any = None, *, target: str | None = None) -> list[dict[str, Any]]:
+    """記録の全項目（記録の順）。target を渡すと、それを targets に含む記録だけ。"""
+    index = evaluation_index(load_evaluations() if document is None else document)
+    return [copy.deepcopy(record) for record in index.values() if target is None or target in record["targets"]]
+
+
+def summaries_by_target(document: Any = None) -> dict[str, list[dict[str, Any]]]:
+    """カタログの ID ごとの要約（id・date・kind・headline・source）。"""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for record in evaluation_records(document):
+        summary = {key: record[key] for key in SUMMARY_FIELDS}
+        for target in record["targets"]:
+            out.setdefault(target, []).append(copy.deepcopy(summary))
+    return out
+
+
+def apply_evaluations(capabilities: list[dict[str, Any]], workflows: list[dict[str, Any]],
+                      document: Any = None) -> None:
+    """記録の targets に当たる項目だけに要約を付ける。親・兄弟・workflow へは広げない。"""
+    by_target = summaries_by_target(document)
+    for item in [*capabilities, *workflows]:
+        summaries = by_target.get(item.get("id"))
+        if summaries:
+            item["evaluations"] = copy.deepcopy(summaries)
+
+
+def evaluation_reference_errors(catalog: dict[str, Any], document: Any = None) -> list[dict[str, Any]]:
+    """記録そのものの誤りと、カタログに無い targets。optional component の未導入からは不存在と断定しない。"""
+    try:
+        index = evaluation_index(load_evaluations() if document is None else document)
+    except EvaluationError as error:
+        return error.errors
+    items = {item["id"] for item in [*catalog.get("capabilities", []), *catalog.get("workflows", [])]
+             if isinstance(item.get("id"), str)}
+    errors = []
+    for identifier, record in index.items():
+        for target in record["targets"]:
+            if target in items:
+                continue
+            component = target.split(".", 1)[0]
+            if component == "workflow" or catalog.get("components", {}).get(component, {}).get("state") == "available":
+                errors.append({"code": "UNKNOWN_EVALUATION_TARGET", "id": identifier, "target": target})
+    return errors

@@ -12,6 +12,7 @@ from typing import Any
 
 from . import _capability_catalog_impl as _impl
 from .capability_workflows import WORKFLOWS
+from .evaluations import EvaluationError, apply_evaluations
 from .maturity import MaturityAssessmentError, apply_assessments
 
 CatalogError = _impl.CatalogError
@@ -243,6 +244,10 @@ def build_catalog() -> dict[str, Any]:
         apply_assessments(capabilities, workflows)
     except MaturityAssessmentError as error:
         raise CatalogError("INVALID_MATURITY_ASSESSMENTS", str(error), errors=error.errors) from error
+    try:
+        apply_evaluations(capabilities, workflows)
+    except EvaluationError as error:
+        raise CatalogError("INVALID_EVALUATIONS", str(error), errors=error.errors) from error
     counts = Counter(item["parameters"]["status"] for item in capabilities)
     return {"schema_version": CATALOG_SCHEMA, "components": components,
             "coverage": {"capabilities": len(capabilities), "workflows": len(workflows),

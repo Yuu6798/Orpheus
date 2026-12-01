@@ -1,0 +1,34 @@
+{
+  "schema_version": "orpheus-evaluations/0.1",
+  "evaluations": [
+    {
+      "id": "eval.one_image.with_without.2026-11-28",
+      "date": "2026-11-28",
+      "recorded_on": "2026-12-01",
+      "kind": "paired_agent_run",
+      "question": "一枚の画像から短い動画を作る依頼で、Orpheus を使うと作業の重さ（トークン・時間・ツール呼び出し）と出来がどう変わるか",
+      "targets": ["workflow.one_image", "mv.fx.quick"],
+      "design": "同じ依頼文・同じモデルのエージェントで、Orpheus を使う側と使わない側を同時に走らせる組を 3 回。素材は道具の調整に使っていない横長の一枚絵 1 枚。比べ方と合格の条件は試す前に固定。出来は、作り手を伏せて組ごとに A・B を入れ替えた AI の判定役が選んだ",
+      "results": [
+        {"metric": "tokens", "label": "トークン（1 回の作業）", "unit": "tokens", "stat": "mean", "with": 203353, "without": 313965, "ratio": 0.65},
+        {"metric": "minutes", "label": "時間", "unit": "minutes", "stat": "mean", "with": 9.9, "without": 40.1, "ratio": 0.25},
+        {"metric": "tool_calls", "label": "ツール呼び出し", "unit": "calls", "stat": "mean", "with": 59, "without": 133, "ratio": 0.44},
+        {"metric": "fixed_checker_defects", "label": "固定した採点器が見つけた不具合", "unit": "defects", "stat": "total", "with": 0, "without": 1},
+        {"metric": "judge_preference", "label": "判定役が選んだ組の数", "unit": "pairs", "stat": "count", "with": 3, "without": 0}
+      ],
+      "headline": "トークン 0.65 倍・時間 0.25 倍・ツール呼び出し 0.44 倍（3 組の平均）。判定役は 3 組とも Orpheus を使った側を選んだ",
+      "limitations": [
+        "画像は 1 枚、組は 3 回だけ",
+        "判定役は動画を再生せず、コマとグラフで判断した",
+        "Orpheus を使った側は元画像が小さく 720p を選んだ。判定役は絵の甘さと、速い振りに動きぼけが無いことを指摘した",
+        "組ごとの値は残っていない（平均だけ）。トークンは 3 組とも Orpheus を使った側が少なかった"
+      ],
+      "not_measured": [
+        "MV 本編・Shorts・3D の道筋での比較",
+        "検品（mv inspect）の見落とし率",
+        "手戻り 1 回あたりの重さ"
+      ],
+      "source": "PR #324 の本文（評価の節）"
+    }
+  ]
+}

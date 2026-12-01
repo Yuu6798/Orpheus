@@ -8,12 +8,15 @@ from typing import Any
 
 from .capability_catalog import CatalogError, build_catalog, filter_items, get_item, search_catalog
 from .capability_validation import validate_catalog
+from .evaluations import EVALUATIONS_SCHEMA, EvaluationError, evaluation_records
 from .schemas import load_schema, names as schema_names
 
 
 BRIEF_SCHEMA = "orpheus-capability-brief/0.1"
 BRIEF_HELP = ("結果ごとに id・kind・maturity・score・summary・docs・使えるか（available。使えなければ reason・missing）・"
               "workflow の starters のコマンドだけを、字下げなしの JSON で出す（詳しくは show ID）")
+# 引数を直せばやり直せる失敗（環境や記録の破損ではない）
+RETRYABLE = {"ARGUMENT_ERROR", "EMPTY_QUERY", "BAD_LIMIT", "NOT_FOUND"}
 
 
 class JsonArgumentParser(argparse.ArgumentParser):
@@ -58,6 +61,9 @@ def parser() -> argparse.ArgumentParser:
     schema.add_argument("name", choices=schema_names())
 
     commands.add_parser("validate", help="カタログのJSON Schemaと内部参照を検査する")
+
+    evaluations = commands.add_parser("evaluations", help="道具を使うと何が変わったかを測った記録（効果の記録）")
+    evaluations.add_argument("--target", metavar="ID", help="この ID を対象にした記録だけ")
     return p
 
 
@@ -105,6 +111,16 @@ def brief_result(result: dict[str, Any]) -> dict[str, Any]:
                                "searched": result["searched"]}
         return out
     return {"schema_version": BRIEF_SCHEMA, "count": result["count"], "results": [brief_item(item) for item in result["workflows"]]}
+
+
+def _evaluations(catalog: dict[str, Any], target: str | None) -> dict[str, Any]:
+    try:
+        records = evaluation_records(target=target)
+    except EvaluationError as error:
+        raise CatalogError("INVALID_EVALUATIONS", str(error), errors=error.errors) from error
+    if target is not None and not records:
+        get_item(catalog, target)               # 知らない ID は NOT_FOUND（記録が無いだけなら count 0）
+    return {"schema_version": EVALUATIONS_SCHEMA, "count": len(records), "evaluations": records}
 
 
 def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
@@ -182,6 +198,8 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
         if not result["valid"]:
             raise CatalogError("INVALID_CATALOG", "能力カタログの内部検査に失敗しました", errors=result["errors"])
         return _success(args.command, result)
+    if args.command == "evaluations":
+        return _success(args.command, _evaluations(catalog, args.target))
     raise CatalogError("UNKNOWN_COMMAND", f"知らないコマンドです: {args.command}")
 
 
@@ -204,7 +222,7 @@ def main(argv: list[str] | None = None) -> int:
                     "code": error.code,
                     "message": error.message,
                     "details": error.details,
-                    "retryable": error.code in {"ARGUMENT_ERROR", "EMPTY_QUERY", "BAD_LIMIT", "NOT_FOUND"},
+                    "retryable": error.code in RETRYABLE,
                 },
             },
             compact=compact,
