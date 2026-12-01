@@ -179,7 +179,7 @@ def _window(pointer: dict[str, Any], fps: float | None, tolerance: float, ident:
         first, last = (int(v) for v in pointer["frames"])
         start, end = first / fps, max(last, first + 1) / fps
         closed = False
-    return [round(start - tolerance, 6), round(end + tolerance, 6)], closed
+    return [start - tolerance, end + tolerance], closed          # 比べるときは丸めない（表示だけ丸める）
 
 
 def _kind_matches(pointer: dict[str, Any], event: dict[str, Any]) -> bool | None:
@@ -267,7 +267,7 @@ def _score_file(pointer_path: Path, report_path: Path | None, tolerance: float, 
         chance = coverage["clips"].get(pointer["clip"], {}) if pointer.get("clip") is not None else coverage
         has_kind = pointer.get("expect") in EXPECT_CHECKS or pointer.get("category") is not None
         report_first = _before(report_created, _parse_time(pointer.get("recorded_at")))
-        rows.append({**row, "window_s": window, "caught": bool(hits),
+        rows.append({**row, "window_s": [round(edge, 6) for edge in window], "caught": bool(hits),
                      "caught_without_cues": any(not hit["cues"] for hit in hits),
                      "caught_matching_kind": any(hit["kind_matches"] for hit in hits) if has_kind else None,
                      "recorded_at": pointer.get("recorded_at"), "report_before_pointer": report_first,

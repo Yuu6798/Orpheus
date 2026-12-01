@@ -69,6 +69,13 @@ def test_frame_pointers_keep_their_half_open_end(tmp_path):
     assert rc.recall([path])["summary"]["caught"] == 3                         # 既定の幅 0.5 秒なら、どれも当たる
 
 
+def test_exact_boundaries_are_compared_without_rounding(tmp_path):
+    report = _report([_event(2, 3)], fps=24, clips=[{"id": "main", "fps": 24, "frames_total": 48}])   # [2/24, 3/24)
+    path = _write(tmp_path, report, [{"id": "at", "time_s": [2 / 24, 2 / 24]}])
+    row = rc.recall([path], tolerance_s=0)["files"][0]["rows"][0]
+    assert row["caught"] and row["window_s"] == [0.083333, 0.083333]          # 表示だけ丸める
+
+
 def test_estimated_only_events_need_the_flag(tmp_path):
     report = _report([_event(300, 303, checks=("vlm",), evidence="estimated"),
                       _event(600, 603, evidence="measured+estimated")])
