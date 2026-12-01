@@ -551,19 +551,20 @@ options:
 {"options": ["--by"], "dest": "by", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
 {"options": ["--note"], "dest": "note", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv fx timeline
-usage: mv fx timeline [-h] {demo,render,plan} ...
+usage: mv fx timeline [-h] {demo,render,plan,new} ...
 
 positional arguments:
-  {demo,render,plan}
-    demo              write three demo shot specs and an fx-timeline/0.1 timeline that uses black, xfade and flash
-    render            render timeline.mp4 and timeline.json (for mv gate check) as a run
-    plan              print the shots and transitions with their times and nearest beats
+  {demo,render,plan,new}
+    demo                write three demo shot specs and an fx-timeline/0.1 timeline that uses black, xfade and flash
+    render              render timeline.mp4 and timeline.json (for mv gate check) as a run
+    plan                print the shots and transitions with their times and nearest beats
+    new                 write an fx-timeline/0.2 from shot specs (for example mv fx quick's shot.json) and their start seconds. Does not render
 
 options:
-  -h, --help          show this help message and exit
+  -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "timeline_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["demo", "render", "plan"], "required": true, "metavar": null}
+{"options": [], "dest": "timeline_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["demo", "render", "plan", "new"], "required": true, "metavar": null}
 ==== mv fx timeline demo
 usage: mv fx timeline demo [-h] [--width WIDTH] [--height HEIGHT] [--duration DURATION] [--fps FPS] dir
 
@@ -619,6 +620,43 @@ options:
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "timeline", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+==== mv fx timeline new
+usage: mv fx timeline new [-h] --starts STARTS --duration DURATION --out OUT [--size SIZE] [--fps FPS] [--crf CRF] [--first FIRST] [--transition TRANSITION] [--audio AUDIO] [--audio-offset AUDIO_OFFSET] [--force] [--json] specs [specs ...]
+
+positional arguments:
+  specs                 shot specs in order; they must sit inside the timeline's folder
+
+options:
+  -h, --help            show this help message and exit
+  --starts STARTS       start second of each shot, comma-separated; the first is 0
+  --duration DURATION   length of the timeline in seconds (the last shot runs to it)
+  --out OUT             timeline.json to write (paths in it are relative to its folder)
+  --size SIZE           WxH (default: the first spec's output)
+  --fps FPS             frames per second (default: the first spec's output)
+  --crf CRF             H.264 CRF of timeline.mp4 (default 18; a low value such as 10 when lyrics go on later)
+  --first FIRST         transition into the first shot: cut (default) or black:SECONDS
+  --transition TRANSITION
+                        transition into the other shots: cut (default), xfade:SECONDS or black:SECONDS
+  --audio AUDIO         audio inside the timeline's folder (default: none; mv deliver join adds it later)
+  --audio-offset AUDIO_OFFSET
+                        second in the audio that plays at the timeline's 0 second
+  --force               overwrite a timeline.json that differs (for example one edited by hand)
+  --json                print the full summary as JSON (default: a few lines)
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "specs", "action": "_StoreAction", "nargs": "+", "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--starts"], "dest": "starts", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": ["--duration"], "dest": "duration", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--size"], "dest": "size", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--crf"], "dest": "crf", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--first"], "dest": "first", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--transition"], "dest": "transition", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--audio"], "dest": "audio", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--audio-offset"], "dest": "audio_offset", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--json"], "dest": "json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv dance
 usage: mv dance [-h] {demo,render,plan,stills,passes,finish,accept} ...
 

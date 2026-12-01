@@ -111,6 +111,7 @@ MV_RUNTIME = {
         "external_process_note": "指定した外部レンダラーを起動する",
     },
     ("fx", "timeline", "render"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("fx", "timeline", "new"): {},                 # spec を読んで timeline.json を書くだけ（送信・外部プロセスなし）
     ("fx", "quick"): {"external_process": "opt-in", "tools": ["ffmpeg"],
                       "external_process_note": "--render で動画を書き出すときだけFFmpegを使う（一式と--previewの静止画は使わない）"},
     ("dance", "render"): {"external_process": "always", "tools": ["ffmpeg"]},
@@ -273,7 +274,7 @@ def _mv_extras(path: tuple[str, ...]) -> list[str]:
     if top == "fx":
         if len(path) == 1 or path[1] in {"legacy", "accept"}:
             return []
-        if path[1] == "timeline" and (len(path) == 2 or path[2] == "plan"):
+        if path[1] == "timeline" and (len(path) == 2 or path[2] in {"plan", "new"}):
             return []
         return ["fx"]
     if top == "dance":

@@ -186,7 +186,7 @@ def lines(summary, image=None):
             f"明滅 {f['status']}（{f['flashes']} 回、1 秒に最大 {f['max_per_window']} 回。上限 {f['limit_per_s']:g}）・"
             f"顔の切れ 最長 {e['seconds']:.2f} 秒（{PHASE_NAMES.get(e['phase'], e['phase'])}。目安 {e['limit']:g}）",
             f"元画像との差 {difference}（0..255）・止まったコマ "
-            + ("なし" if not stops else "、".join(f"{a:.2f}–{b:.2f} 秒" for a, b in stops))]
+            + ("なし" if not stops else "、".join(f"{a:.2f}〜{b:.2f} 秒" for a, b in stops))]     # stdout に出る（cp932 で書ける〜）
 
 
 def dumps(summary):

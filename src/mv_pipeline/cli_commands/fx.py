@@ -131,6 +131,21 @@ def _fx_parser(commands):
     render.add_argument("--hooks", type=Path, help="effects hooks (Python: prepare, shot, final). Runs only when given here")
     plan = steps.add_parser("plan", help="print the shots and transitions with their times and nearest beats")
     plan.add_argument("timeline", type=Path)
+    new = steps.add_parser("new", help="write an fx-timeline/0.2 from shot specs (for example mv fx quick's shot.json) and their "
+                                       "start seconds. Does not render")
+    new.add_argument("specs", type=Path, nargs="+", help="shot specs in order; they must sit inside the timeline's folder")
+    new.add_argument("--starts", required=True, help="start second of each shot, comma-separated; the first is 0")
+    new.add_argument("--duration", type=float, required=True, help="length of the timeline in seconds (the last shot runs to it)")
+    new.add_argument("--out", type=Path, required=True, help="timeline.json to write (paths in it are relative to its folder)")
+    new.add_argument("--size", help="WxH (default: the first spec's output)")
+    new.add_argument("--fps", type=float, help="frames per second (default: the first spec's output)")
+    new.add_argument("--crf", type=int, help="H.264 CRF of timeline.mp4 (default 18; a low value such as 10 when lyrics go on later)")
+    new.add_argument("--first", help="transition into the first shot: cut (default) or black:SECONDS")
+    new.add_argument("--transition", help="transition into the other shots: cut (default), xfade:SECONDS or black:SECONDS")
+    new.add_argument("--audio", type=Path, help="audio inside the timeline's folder (default: none; mv deliver join adds it later)")
+    new.add_argument("--audio-offset", type=float, help="second in the audio that plays at the timeline's 0 second")
+    new.add_argument("--force", action="store_true", help="overwrite a timeline.json that differs (for example one edited by hand)")
+    new.add_argument("--json", action="store_true", help="print the full summary as JSON (default: a few lines)")
 
 
 def fx_command(args):
@@ -159,6 +174,12 @@ def fx_command(args):
         from ..fx import sequence
         if args.timeline_command == "plan":                 # 描かないので cv2 は要らない
             return sequence.plan_text(args.timeline)
+        if args.timeline_command == "new":                  # timeline.json を書くだけ（cv2 は要らない）
+            from ..fx import sequence_new
+            summary = sequence_new.create(args.specs, args.out, args.starts, args.duration, force=args.force, size=args.size,
+                                          fps=args.fps, crf=args.crf, first=args.first, transition=args.transition,
+                                          audio=args.audio, audio_offset=args.audio_offset)
+            return summary if args.json else sequence_new.summary_text(summary)
         _require_fx()
         if args.timeline_command == "demo":
             return sequence.demo(args.dir, args.width, args.height, args.duration, args.fps)

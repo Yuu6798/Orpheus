@@ -828,7 +828,14 @@ uv run mv overlay --base title_bg.png --fps 30 --frames 300 --layers cards.json 
 uv run mv fx timeline demo projects/fxtimeline                     # spec のショット 3 つと動画のショット 1 つ、black・xfade・flash でつなぐ timeline.json（頭の枠つき）
 uv run mv fx timeline plan projects/fxtimeline/timeline.json       # ショット・つなぎ・秒・いちばん近い拍の表（描かない）
 uv run mv fx timeline render projects/fxtimeline/timeline.json     # timeline.mp4 と timeline.json を run として出す
+uv run mv fx timeline new shots/01/shot.json shots/02/shot.json --starts 0,3.2 --duration 6.4 --out timeline.json   # spec の並びと始まりの秒から書く（描かない）
 ```
+
+`mv fx timeline new` は、ショットの spec（`mv fx quick` の shot.json など）を渡した順に、`--starts` の秒から次の始まりまで並べた timeline.json を書く（最後のショットは `--duration` まで）。
+spec と音（`--audio`）のパスは timeline.json のフォルダからの相対にする（フォルダの外は止める）。大きさ・fps の既定は最初の spec の output、crf の既定は 18。
+つなぎは、最初のショットが `--first`（cut か `black:秒`）、2 つ目からが `--transition`（cut・`xfade:秒`・`black:秒`）。
+書く前に render と同じ読み方で確かめ、注意（ショットが spec の長さを超える・fps が違う）を出す。手で直した timeline は守る（違えば止まる。`--force`）。
+cv2 は使わない。複数の静止画から歌詞付きの縦の短い動画を作る流れは [レシピ](recipes/stills-shorts.md)。
 
 ```json
 {"schema_version": "fx-timeline/0.2", "output": {"width": 1080, "height": 1920, "fps": 30, "crf": 18}, "duration_s": 24.9,
