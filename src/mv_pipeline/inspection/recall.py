@@ -189,6 +189,36 @@ def _kind_matches(pointer: dict[str, Any], event: dict[str, Any]) -> bool | None
     return None
 
 
+def _union(spans: list[tuple[float, float]]) -> float:
+    length, current = 0.0, None
+    for start, end in sorted(spans):
+        if current is None or start > current[1]:
+            length += (current[1] - current[0]) if current else 0.0
+            current = [start, end]
+        else:
+            current[1] = max(current[1], end)
+    return length + ((current[1] - current[0]) if current else 0.0)
+
+
+def _coverage(report: dict[str, Any], eligible: list[tuple[int, dict[str, Any]]], tolerance: float) -> dict[str, Any]:
+    """偶然の基準: 出来事の区間を前後 tolerance 秒広げた和が、クリップの長さのどれだけを覆うか（でたらめな時刻の指摘が当たる割合）。"""
+    clips: dict[str, dict[str, float | None]] = {}
+    total = covered = covered_no_cues = 0.0
+    for clip in report["clips"]:
+        fps, frames = clip.get("fps"), clip.get("frames_total")
+        if not (_number(fps) and fps > 0 and _number(frames) and frames > 0):
+            continue                                  # 静止画は時刻で照らせない
+        duration = frames / fps
+        def spans(cue_free: bool) -> list[tuple[float, float]]:
+            return [(max(0.0, event["frames"][0] / fps - tolerance), min(duration, event["frames"][1] / fps + tolerance))
+                    for _, event in eligible if event.get("clip") == clip.get("id") and not (cue_free and event.get("cues"))]
+        every, no_cues = _union(spans(False)), _union(spans(True))
+        clips[clip.get("id")] = {"rate": _rate_s(every, duration), "rate_without_cues": _rate_s(no_cues, duration)}
+        total, covered, covered_no_cues = total + duration, covered + every, covered_no_cues + no_cues
+    return {"duration_s": round(total, 3), "rate": _rate_s(covered, total), "rate_without_cues": _rate_s(covered_no_cues, total),
+            "clips": clips}
+
+
 def _score_file(pointer_path: Path, report_path: Path | None, tolerance: float, include_estimated: bool) -> dict[str, Any]:
     pointers = load_pointers(pointer_path)
     if report_path is None:
@@ -200,6 +230,7 @@ def _score_file(pointer_path: Path, report_path: Path | None, tolerance: float, 
              for clip in report["clips"]}
     eligible = [(index, event) for index, event in enumerate(report["events"])
                 if include_estimated or "measured" in str(event.get("evidence", ""))]
+    coverage = _coverage(report, eligible, tolerance)
     report_created = _parse_time(pointers.get("report_created")) or _parse_time((report.get("run") or {}).get("finished_at"))
     file_fps = (pointers.get("video") or {}).get("fps")
     rows: list[dict[str, Any]] = []
@@ -230,17 +261,23 @@ def _score_file(pointer_path: Path, report_path: Path | None, tolerance: float, 
                              "evidence": event.get("evidence"), "cues": bool(event.get("cues")),
                              "kind_matches": _kind_matches(pointer, event)})
         matched_events.update(hit["index"] for hit in hits)
+        chance = coverage["clips"].get(pointer["clip"], {}) if pointer.get("clip") is not None else coverage
         has_kind = pointer.get("expect") in EXPECT_CHECKS or pointer.get("category") is not None
         report_first = _before(report_created, _parse_time(pointer.get("recorded_at")))
         rows.append({**row, "window_s": window, "caught": bool(hits),
                      "caught_without_cues": any(not hit["cues"] for hit in hits),
                      "caught_matching_kind": any(hit["kind_matches"] for hit in hits) if has_kind else None,
                      "recorded_at": pointer.get("recorded_at"), "report_before_pointer": report_first,
-                     "caught_first": None if report_first is None else bool(hits) and report_first, "events": hits})
+                     "caught_first": None if report_first is None else bool(hits) and report_first,
+                     "chance": chance.get("rate"), "chance_without_cues": chance.get("rate_without_cues"), "events": hits})
     return {"pointers_file": str(pointer_path), "report": str(report_file),
             "report_created": report_created.isoformat() if report_created else None,
             "video": pointers.get("video"), "events_eligible": len(eligible), "events_matched": len(matched_events),
-            "rows": rows}
+            "coverage": {key: coverage[key] for key in ("duration_s", "rate", "rate_without_cues")}, "rows": rows}
+
+
+def _rate_s(part: float, whole: float) -> float | None:
+    return round(part / whole, 3) if whole else None
 
 
 def _summary(files: list[dict[str, Any]]) -> dict[str, Any]:
@@ -269,7 +306,17 @@ def _summary(files: list[dict[str, Any]]) -> dict[str, Any]:
         "by_kind": by_expect,
         "events_eligible": sum(file["events_eligible"] for file in files),
         "events_matched": sum(file["events_matched"] for file in files),
+        # 偶然の基準（指摘のあるファイルの動画の長さで重みづけ）。再現率は、これと比べて読む
+        "chance": _chance(inside),
     }
+
+
+def _chance(rows: list[dict[str, Any]]) -> dict[str, float | None]:
+    """指摘ごとの偶然の当たり率（その指摘のクリップか動画の被覆率）の平均。同じ動画のでたらめな時刻なら、これくらい当たる。"""
+    def mean(key: str) -> float | None:
+        values = [row[key] for row in rows if row.get(key) is not None]
+        return round(sum(values) / len(values), 3) if values else None
+    return {"rate": mean("chance"), "rate_without_cues": mean("chance_without_cues")}
 
 
 def recall(pointer_paths: list[Path], report: Path | None = None, *, tolerance_s: float = DEFAULT_TOLERANCE_S,
@@ -292,8 +339,11 @@ def brief(result: dict[str, Any]) -> str:
     if not s["in_scope"]:
         return f"対象の指摘がありません（対象外 {s['out_of_scope']} 件）"
     ci = s["recall_ci95"]
-    parts = [f"拾っていた {s['caught']}/{s['in_scope']}（{s['recall']:.2f}、95% {ci[0]:.2f}〜{ci[1]:.2f}）",
-             f"演出の時刻と重ならない出来事だけで {s['caught_without_cues']}/{s['in_scope']}"]
+    chance = s["chance"]
+    by_chance = f"。偶然の基準 {chance['rate']:.2f}" if chance["rate"] is not None else ""
+    by_chance_no_cues = f"（偶然 {chance['rate_without_cues']:.2f}）" if chance["rate_without_cues"] is not None else ""
+    parts = [f"拾っていた {s['caught']}/{s['in_scope']}（{s['recall']:.2f}、95% {ci[0]:.2f}〜{ci[1]:.2f}{by_chance}）",
+             f"演出の時刻と重ならない出来事だけで {s['caught_without_cues']}/{s['in_scope']}{by_chance_no_cues}"]
     if s["with_kind"]:
         parts.append(f"種類も合う {s['caught_matching_kind']}/{s['with_kind']}")
     if s["first_known"]:

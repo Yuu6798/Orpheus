@@ -152,6 +152,26 @@ def test_several_files_add_up_and_report_flag_needs_one_file(tmp_path):
         rc.recall([first, second], one / "inspect_report.json")
 
 
+def test_chance_baseline_is_the_share_of_time_the_events_cover(tmp_path):
+    # 30 秒のクリップ。出来事 [10.0, 10.2) と重なる [10.167, 10.333)（窓は和を数える）と、演出の時刻と重なる [20.0, 20.1)
+    report = _report([_event(300, 306), _event(305, 310), _event(600, 603, cues=[{"kind": "light"}])])
+    path = _write(tmp_path, report, [{"id": "a", "time_s": [10.0, 10.0]}, {"id": "b", "time_s": [25.0, 25.0]}])
+    result = rc.recall([path])
+    every, no_cues = (10.833333 - 9.5 + 20.6 - 19.5) / 30, (10.833333 - 9.5) / 30
+    assert result["files"][0]["coverage"] == {"duration_s": 30.0, "rate": round(every, 3), "rate_without_cues": round(no_cues, 3)}
+    assert result["summary"]["chance"] == {"rate": round(every, 3), "rate_without_cues": round(no_cues, 3)}
+    assert "偶然の基準 0.08" in rc.brief(result)
+
+
+def test_chance_uses_the_pointers_clip(tmp_path):
+    clips = [{"id": "busy", "fps": 10, "frames_total": 100}, {"id": "calm", "fps": 10, "frames_total": 100}]
+    report = _report([_event(0, 100, clip="busy")], clips=clips)                 # busy は全部覆われ、calm は何も無い
+    path = _write(tmp_path, report, [{"id": "x", "clip": "busy", "time_s": [3, 3]}, {"id": "y", "clip": "calm", "time_s": [3, 3]}])
+    result = rc.recall([path])
+    assert [row["chance"] for row in result["files"][0]["rows"]] == [1.0, 0.0]
+    assert result["summary"]["chance"]["rate"] == 0.5 and result["files"][0]["coverage"]["rate"] == 0.5
+
+
 def test_wilson_interval():
     assert rc.wilson(0, 0) is None
     assert rc.wilson(7, 7) == [0.646, 1.0]

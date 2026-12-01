@@ -264,7 +264,9 @@ uv run mv inspect recall demo/expected.json --report demo/inspect_report    # �
   - 演出の時刻（cues）と重ならない出来事だけでの再現率（制作では、cues と重なる出来事を読み飛ばすことが多いため）。
   - 種類も合う割合。対応は flicker → `flicker`、freeze → `freeze`・`duplicate_cadence`、jump → `jump`・`glitch`・`motion_spike`・`teleport`・`jitter`、shape → `silhouette_pop`・`area_pop`・`fragment`・`glitch`、costume → `costume_pop`・`costume_drift`・`reference_missing`・`reference_extra`・`flicker`、vanish → `vanish`・`fragment`。
   - 報告が指摘より先にあったか（報告は `report_created` か `run.finished_at`、指摘は `recorded_at`。時差の書かれていない時刻とは比べない）。
+  - **偶然の基準**（`chance`）: 出来事の区間を同じ幅だけ広げた和が、その指摘のクリップ（無ければ動画全体）の長さのどれだけを覆うか、の指摘ごとの平均。同じ動画のでたらめな時刻を指しても、これくらいは当たる。出来事の多い報告（本編で 1 秒に 1 件ほど）では 0.6〜0.8 になるので、再現率は必ずこれと並べて読む。演出の時刻と重ならない出来事だけの値も出す。
 - 指摘は全部の傷ではないので、どの指摘にも当たらない出来事を誤検出とは数えない。
+- 当たったのは「同じ時刻の近くに出来事があった」ことで、出来事がその傷を指していたかまでは確かめない（確かめるなら、報告の絵と照らす）。
 
 ## 限界
 
