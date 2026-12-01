@@ -292,13 +292,16 @@ def _score_file(pointer_path: Path, report_path: Path | None, tolerance: float, 
         kind_chance = _kind_coverage(report, eligible, tolerance, pointer)
         has_kind = pointer.get("expect") in EXPECT_CHECKS or pointer.get("category") is not None
         report_first = _before(report_created, _parse_time(pointer.get("recorded_at")))
+        verdict = pointer.get("verified")
+        # 一段目（この当て方）で当たらなかった指摘は、判定が一致・不明でも二段目は不一致に数える（幅を狭めて当て直したときなど）
+        counted = "no_match" if verdict in ("match", "unclear") and not hits else verdict
         rows.append({**row, "window_s": [round(edge, 6) for edge in window], "caught": bool(hits),
                      "caught_without_cues": any(not hit["cues"] for hit in hits),
                      "caught_matching_kind": any(hit["kind_matches"] for hit in hits) if has_kind else None,
                      "recorded_at": pointer.get("recorded_at"), "report_before_pointer": report_first,
                      "caught_first": None if report_first is None else bool(hits) and report_first,
                      "chance": chance.get("rate"), "chance_without_cues": chance.get("rate_without_cues"),
-                     "chance_matching_kind": kind_chance, "verified": pointer.get("verified"),
+                     "chance_matching_kind": kind_chance, "verified": verdict, "verified_counted": counted,
                      "verified_note": pointer.get("verified_note"), "events": hits})
     return {"pointers_file": str(pointer_path), "report": str(report_file),
             "report_created": report_created.isoformat() if report_created else None,
@@ -343,11 +346,16 @@ def _summary(files: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _verified(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """二段目の判定の数。再現率は「一致」÷ 対象の指摘（判定の無い指摘・不明・不一致は一致に入れない）。"""
-    counts = Counter(row.get("verified") or "none" for row in rows)
+    """二段目の判定の数。再現率は「一致」÷ 対象の指摘（判定の無い指摘・不明・不一致は一致に入れない）。
+
+    数えるのは `verified_counted`（一段目で当たらなかった指摘の一致・不明は不一致）。そう数え直した数が `demoted`。
+    """
+    counts = Counter(row.get("verified_counted") or "none" for row in rows)
     match = counts.get("match", 0)
+    demoted = sum(row.get("verified") != row.get("verified_counted") for row in rows)
     return {"match": match, "no_match": counts.get("no_match", 0), "unclear": counts.get("unclear", 0),
-            "without_verdict": counts.get("none", 0), "recall": _rate(match, len(rows)), "recall_ci95": wilson(match, len(rows))}
+            "without_verdict": counts.get("none", 0), "demoted": demoted,
+            "recall": _rate(match, len(rows)), "recall_ci95": wilson(match, len(rows))}
 
 
 def _chance(rows: list[dict[str, Any]]) -> dict[str, float | None]:
@@ -388,7 +396,8 @@ def brief(result: dict[str, Any]) -> str:
         parts.append(f"種類も合う {s['caught_matching_kind']}/{s['with_kind']}{kind_chance}")
     verified = s["verified"]
     if verified["match"] or verified["no_match"] or verified["unclear"]:
-        parts.append(f"二段目で一致 {verified['match']}/{s['in_scope']}（不一致 {verified['no_match']}・不明 {verified['unclear']}）")
+        demoted = f"。うち一段目で当たらず不一致にした判定 {verified['demoted']}" if verified["demoted"] else ""
+        parts.append(f"二段目で一致 {verified['match']}/{s['in_scope']}（不一致 {verified['no_match']}・不明 {verified['unclear']}{demoted}）")
     if s["first_known"]:
         parts.append(f"先に拾っていた {s['caught_first']}/{s['first_known']}")
     if s["out_of_scope"]:

@@ -265,7 +265,7 @@ uv run mv inspect recall demo/expected.json --report demo/inspect_report    # �
   - 演出の時刻（cues）と重ならない出来事だけでの再現率（制作では、cues と重なる出来事を読み飛ばすことが多いため）。
   - 種類も合う割合。対応は flicker → `flicker`、freeze → `freeze`・`duplicate_cadence`、jump → `jump`・`glitch`・`motion_spike`・`teleport`・`jitter`、shape → `silhouette_pop`・`area_pop`・`fragment`・`glitch`、costume → `costume_pop`・`costume_drift`・`reference_missing`・`reference_extra`・`flicker`、vanish → `vanish`・`fragment`。
   - 報告が指摘より先にあったか（報告は `report_created` か `run.finished_at`、指摘は `recorded_at`。時差の書かれていない時刻とは比べない）。
-  - 二段目: `verified` の数と、一致 ÷ 対象の指摘（判定の無い指摘・不明・不一致は一致に入れない）。
+  - 二段目: `verified` の数と、一致 ÷ 対象の指摘（判定の無い指摘・不明・不一致は一致に入れない）。その当て方で当たらなかった指摘は、判定が一致・不明でも不一致に数える（行の `verified_counted`。数え直した数は `demoted`。幅を狭めて当て直したときに起きる）。
   - **偶然の基準**（`chance`）: 出来事の区間を同じ幅だけ広げた和が、その指摘のクリップ（無ければ動画全体）の長さのどれだけを覆うか、の指摘ごとの平均。同じ動画のでたらめな時刻を指しても、これくらいは当たる。出来事の多い報告（本編で 1 秒に 1 件ほど）では 0.6〜0.8 になるので、再現率は必ずこれと並べて読む。演出の時刻と重ならない出来事だけの値も出す。種類の書かれた指摘には、種類の対応する出来事だけで覆う割合（`chance_matching_kind`）も出す（`--tolerance-s 0` と合わせると、時間の傷の厳密な照合の基準になる）。
 - 指摘は全部の傷ではないので、どの指摘にも当たらない出来事を誤検出とは数えない。
 - 当たったのは「同じ時刻の近くに出来事があった」ことで、出来事がその傷を指していたかまでは確かめない（確かめるなら、報告の絵と照らす）。
