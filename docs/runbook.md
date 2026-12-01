@@ -33,8 +33,8 @@ uv run mv apply-edits projects/song-a timings.json
 ```
 
 このファイルは現在の手修正全体として置き換えます。前版はeditsに保存されます。
-モデル同期の取り込みは `import-alignment`。形式と既存モデル接続は [adapters.md](adapters.md) を参照してください。
-再解析してもeditsの値を最後に適用します。歌詞変更は `update-lyrics PROJECT lyrics.txt` を使います。
+モデル同期の取り込みは `mv import-alignment PROJECT FILE`（時刻は unreviewed のまま取り込む）。形式と既存モデル接続は [adapters.md](adapters.md) を参照してください。
+再解析してもeditsの値を最後に適用します。歌詞変更は `mv update-lyrics PROJECT lyrics.txt` を使います（前の本文は edits に残し、同じ位置で同じ文の行だけ時刻を引き継ぎ、ほかの行は unreviewed に戻ります）。
 歌詞IDまたはテキストが変わった修正は適用せずissuesに残します。音源・切り出しを変える場合は新しいプロジェクトを初期化してください。
 
 ## 3. 演出を作る
@@ -125,3 +125,11 @@ resumeは現在の契約を検査し、必要な場合のみ描画を再開し�
 
 視聴時には行の境界、繰り返し、長い母音、英日混在、文字の収まり、画像の連続性を確認してください。
 成果物の搬出はvideo.mp4を指定の保存先へコピーします。外部アップロードは独立の操作です。
+
+## ほかのコマンド
+
+| コマンド | すること |
+|---|---|
+| `mv demo PROJECT` | 合成の素材で、小さなデモの制作フォルダを作る（README の「5 分で試す」） |
+| `mv status PROJECT` | 工程の台帳（`job.json`）をそのまま出す |
+| `mv confirm-assets PROJECT` | 取り込んだ素材を確認済みにする（`work/asset-review.json` を、変更なし・要確認なしで書き直す） |
