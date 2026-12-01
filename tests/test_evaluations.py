@@ -172,3 +172,22 @@ def test_docs_table_repeats_each_id_and_headline():
     assert set(rows) == set(index)
     for identifier, record in index.items():
         assert rows[identifier][columns.index("結果の要点")] == record["headline"], identifier
+
+
+def test_records_may_target_the_catalogs_own_commands(monkeypatch, capsys):
+    """targets に orpheus.<サブコマンド>（例 orpheus.docs）を書ける。無いサブコマンドは UNKNOWN_EVALUATION_TARGET。"""
+    assert {"docs", "evaluations", "search", "show"} <= evaluations.orpheus_commands()
+    document = _document()
+    document["evaluations"][0]["targets"].append("orpheus.docs")
+    _use(monkeypatch, document)
+    assert validation_errors("evaluations", document) == []
+    assert validate_catalog(build_catalog())["valid"] is True
+    code, envelope = _main(capsys, "evaluations", "--target", "orpheus.docs")
+    assert code == 0 and [record["id"] for record in envelope["result"]["evaluations"]] == [ONE_IMAGE]
+    code, envelope = _main(capsys, "evaluations", "--target", "orpheus.search")
+    assert code == 0 and envelope["result"]["count"] == 0                 # 記録が無いだけ
+    broken = _document()
+    broken["evaluations"][0]["targets"].append("orpheus.no-such-command")
+    _use(monkeypatch, broken)
+    report = validate_catalog(build_catalog())
+    assert {"code": "UNKNOWN_EVALUATION_TARGET", "id": ONE_IMAGE, "target": "orpheus.no-such-command"} in report["errors"]

@@ -3,7 +3,7 @@
 `uv run` が「Required uv version >=0.13.5」で止まったら、`which -a uv` で 0.13.5 以上の uv を探してフルパスで使う（`uv self update` はしない）。
 
 - 依頼の目的から既存の道具を探すときは、ソースや自前スクリプトへ進む前に `uv run orpheus search "目的" --limit 3 --brief` を実行する（候補ごとの id・成熟度・要約・資料・使えるか・starters だけを出す）。詳しくは `uv run orpheus show ID`（`parameters.status`・`requires.tool_requirements` など）。目的に合う `docs/recipes/` があれば、`docs/` の全体より先にそれを読む（一枚の画像から動画: `docs/recipes/one-image.md`。一枚の画像から短い動画を作るだけなら、MV 用のスキル（orpheus-mv-build）と README は読まなくてよい）。workflow に `starters` があれば自前スクリプトより先に既存例を使い、`model3d ops` と対応する `docs/` の節は、要る道具の分だけ読む（`docs/capabilities.md`）。
-- 資料はファイル全体を開かない。道具の節は `uv run orpheus docs ID --text` で読む（見出しの一覧は `--toc`、節を名指すなら `uv run orpheus docs docs/FILE.md --section 見出し --text`）。
+- 資料はファイル全体を開かない。道具の節は `uv run orpheus docs ID [ID …] --text` で読む（要る道具はまとめて 1 回で。見出しの一覧は `--toc`、節を名指すなら `uv run orpheus docs docs/FILE.md --section 見出し --text`）。
 - 道具の効果（トークン・時間・出来の比較など）を測ったら、PR の本文だけでなく `src/orpheus_catalog/evaluations.json` と `docs/evaluations.md` に記録し、`uv run orpheus validate` を通す。これまでの結果は `uv run orpheus evaluations`。
 - 動く既存ツールを優先する。3D は段ごとに `model3d ops` の一覧を取り直して読み、使わない部品は理由を記録する。
 - contracts/ の入出力契約を無断変更しない。

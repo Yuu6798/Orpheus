@@ -377,3 +377,27 @@ def test_no_catalog_item_points_to_docs_that_never_mention_it(catalog):
     missing = [item["id"] for item in _items(catalog)
                if docs_reader.item_docs(item) and docs_reader.excerpt_for_item(item)["matched_by"] == "none"]
     assert missing == []
+
+
+def test_several_ids_come_back_in_one_call_without_repeating_a_section(catalog, monkeypatch, capsys):
+    monkeypatch.setattr(capabilities_cli, "build_catalog", lambda: catalog)
+    code, envelope = _json(capsys, "--compact", "docs", "mv.deliver.join", "mv.deliver.split", "mv.deliver.join")
+    assert code == 0 and envelope["ok"] is True
+    result = envelope["result"]
+    assert result["schema_version"] == "orpheus-docs-excerpts/0.1" and result["count"] == 3
+    assert [one["id"] for one in result["results"]] == ["mv.deliver.join", "mv.deliver.split", "mv.deliver.join"]
+    assert result["chars_total"] == sum(one["chars_total"] for one in result["results"])
+    first, again = result["results"][0], result["results"][2]
+    assert first["sections"] and again["sections"] == []                       # 同じ節は 2 回目から本文を出さない
+    assert {row["shown_with"] for row in again["repeated"]} == {"mv.deliver.join"}
+    code = capabilities_cli.main(["docs", "mv.deliver.join", "mv.deliver.split", "--text"])
+    text = capsys.readouterr().out
+    assert code == 0 and "<!-- id: mv.deliver.join -->" in text and "<!-- id: mv.deliver.split -->" in text
+
+
+def test_section_toc_and_paths_take_a_single_target(capsys):
+    for argv in (["docs", "docs/deliver.md", "docs/gate.md", "--toc"],
+                 ["docs", "docs/deliver.md", "mv.deliver.join", "--section", "x"],
+                 ["docs", "mv.deliver.join", "mv.deliver.split", "--toc"]):
+        code, envelope = _json(capsys, *argv)
+        assert code == 2 and envelope["error"]["code"] == "ARGUMENT_ERROR", argv

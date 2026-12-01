@@ -20,6 +20,7 @@ from .capability_catalog import CatalogError
 
 EXCERPT_SCHEMA = "orpheus-docs-excerpt/0.1"
 TOC_SCHEMA = "orpheus-docs-toc/0.1"
+BATCH_SCHEMA = "orpheus-docs-excerpts/0.1"
 DEFAULT_MAX_CHARS = 8000
 MIN_PHRASE_WORDS = 3            # 末尾の語を落としても、句はこの語数より短くしない（"mv fx" のような広すぎる句を作らない）
 ROOT_ENV = "ORPHEUS_DOCS_ROOT"
@@ -517,6 +518,33 @@ def excerpt_for_item(item: dict[str, Any], *, max_chars: int = DEFAULT_MAX_CHARS
     return _result(base, doc, terms, matched_by, pieces, max_chars)
 
 
+def excerpts_for_items(items: list[dict[str, Any]], *, max_chars: int = DEFAULT_MAX_CHARS,
+                       root: str | os.PathLike[str] | None = None) -> dict[str, Any]:
+    """いくつもの ID の抜粋を 1 回で出す（呼び出しの回数を減らす）。上限は ID ごと。
+    前の ID で出した節（同じ資料・行・字数）は、2 回目から本文を出さず repeated（shown_with に最初の ID）に回す。"""
+    results: list[dict[str, Any]] = []
+    seen: dict[tuple[str, int, int], str] = {}
+    for item in items:
+        result = excerpt_for_item(item, max_chars=max_chars, root=root)
+        kept: list[dict[str, Any]] = []
+        repeated: list[dict[str, Any]] = []
+        for section in result["sections"]:
+            key = (result["file"], section["line"], section["chars"])
+            if key in seen:
+                repeated.append({"heading": section["heading"], "line": section["line"], "chars": section["chars"],
+                                 "shown_with": seen[key]})
+            else:
+                seen[key] = item["id"]
+                kept.append(section)
+        result["sections"] = kept
+        result["chars_total"] = sum(section["chars"] for section in kept)
+        if repeated:
+            result["repeated"] = repeated
+        results.append(result)
+    return {"schema_version": BATCH_SCHEMA, "count": len(results),
+            "chars_total": sum(result["chars_total"] for result in results), "results": results}
+
+
 def section_excerpt(path: str, heading: str, *, max_chars: int = DEFAULT_MAX_CHARS,
                     root: str | os.PathLike[str] | None = None) -> dict[str, Any]:
     """見出しを名指して、その節を出す（バッククォートと前後の空白を除いて完全一致、無ければ部分一致が 1 つだけ）。"""
@@ -566,6 +594,15 @@ def _comment(text: str) -> str:
 
 def render_text(result: dict[str, Any]) -> str:
     """--text の形: 節ごとに <!-- FILE:LINE HEADING_PATH --> の 1 行と本文。残りと見出しの一覧も注釈の行で出す。"""
+    if "results" in result:                          # いくつもの ID
+        parts = []
+        for one in result["results"]:
+            head = f"<!-- id: {_comment(one['id'])} -->"
+            notes = [_comment(f"<!-- same section as {row['shown_with']}: {one['file']}:{row['line']} {row['heading']}") + " -->"
+                     for row in one.get("repeated", [])]
+            body = render_text(one).rstrip("\n")
+            parts.append("\n".join([head, *notes] + ([body] if body else [])))
+        return "\n\n".join(parts) + "\n"
     file = result["file"]
     out: list[str] = []
     if "sections" not in result:                     # --toc

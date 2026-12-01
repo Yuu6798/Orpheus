@@ -184,6 +184,7 @@ uv run orpheus docs docs/model3d.md --section "動きを検品する（check.ani
 - 字数は Python の `len`（改行も 1 字）。上限は `--max-chars`（既定 8000）。文書の順に、収まる節を出し、収まらない節は `truncated: true` と `more`（`heading`・`line`・`chars`）に回す。最初の節だけで上限を超えるときは、その頭を行の切れ目で出す（囲みの途中では切らない）。
 - `--toc` は見出しの一覧（`level`・行番号・節の字数。字数は下位の節を含む）。`--section` は見出しを名指す（バッククォートと前後の空白を除いて完全一致。無ければ部分一致が 1 つだけのとき。複数なら候補つきの `AMBIGUOUS_SECTION`）。パスはリポジトリの根からの相対で `docs/` の下の `.md` だけ（ほかは `BAD_DOCS_PATH`）。返す見出しはバッククォートを除いた形なので、そのまま `--section` に渡せる。
 - `--text` は JSON の封筒の代わりに、節ごとに `<!-- FILE:LINE 見出しの道筋 -->` の 1 行と本文を出す（`more` も注釈の行で出す）。
+- ID はいくつでも並べられる（`uv run orpheus docs ID1 ID2 … --text`。JSON は `orpheus-docs-excerpts/0.1` の `results`）。上限は ID ごと。前の ID で出した節は、2 回目から本文を出さず `repeated`（`shown_with` に最初の ID）に回す。呼び出しの回数を減らすため、要る道具はまとめて 1 回で読む。
 - JSON の結果は `{"schema_version": "orpheus-docs-excerpt/0.1", "id", "file", "file_chars", "terms", "matched_by", "sections": [{"heading", "heading_path", "level", "line", "chars", "text"}], "chars_total", "truncated", "more"}`。`--section` のときは `id` の代わりに `section` で、`matched_by` は `exact` か `partial`。`terms` は試した語の順で、当たったときは最後の語で当たった。`line` は節の見出しの行（塊なら塊の頭、表なら当たった行）。
 - 資料の根はリポジトリ（環境変数 `ORPHEUS_DOCS_ROOT` で上書きできる）。`docs/` が無ければ `DOCS_NOT_FOUND`。
 

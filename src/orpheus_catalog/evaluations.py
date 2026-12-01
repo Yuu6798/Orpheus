@@ -1,6 +1,7 @@
 """道具を使うと何が変わったかを測った記録（効果の記録）。実行・送信・成熟度・作品の採否は変えない。"""
 from __future__ import annotations
 
+import argparse
 import copy
 import json
 import math
@@ -137,6 +138,20 @@ def apply_evaluations(capabilities: list[dict[str, Any]], workflows: list[dict[s
             item["evaluations"] = copy.deepcopy(summaries)
 
 
+def orpheus_commands() -> set[str]:
+    """このカタログの CLI（orpheus）のサブコマンド。記録の targets に orpheus.<コマンド> を書ける（例 orpheus.docs）。"""
+    from .capabilities_cli import parser            # capabilities_cli がこのモジュールを読むので、使うときに読む
+    for action in parser()._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            return set(action.choices)
+    return set()
+
+
+def is_orpheus_command(target: str) -> bool:
+    component, _, rest = str(target).partition(".")
+    return component == "orpheus" and rest in orpheus_commands()
+
+
 def evaluation_reference_errors(catalog: dict[str, Any], document: Any = None) -> list[dict[str, Any]]:
     """記録そのものの誤りと、カタログに無い targets。optional component の未導入からは不存在と断定しない。"""
     try:
@@ -151,6 +166,10 @@ def evaluation_reference_errors(catalog: dict[str, Any], document: Any = None) -
             if target in items:
                 continue
             component = target.split(".", 1)[0]
+            if component == "orpheus":
+                if not is_orpheus_command(target):
+                    errors.append({"code": "UNKNOWN_EVALUATION_TARGET", "id": identifier, "target": target})
+                continue
             if component == "workflow" or catalog.get("components", {}).get(component, {}).get("state") == "available":
                 errors.append({"code": "UNKNOWN_EVALUATION_TARGET", "id": identifier, "target": target})
     return errors

@@ -9,7 +9,7 @@ from typing import Any
 from . import docs_reader
 from .capability_catalog import CatalogError, build_catalog, filter_items, get_item, search_catalog
 from .capability_validation import validate_catalog
-from .evaluations import EVALUATIONS_SCHEMA, EvaluationError, evaluation_records
+from .evaluations import EVALUATIONS_SCHEMA, EvaluationError, evaluation_records, is_orpheus_command
 from .schemas import load_schema, names as schema_names
 
 
@@ -64,8 +64,9 @@ def parser() -> argparse.ArgumentParser:
     commands.add_parser("validate", help="カタログのJSON Schemaと内部参照を検査する")
 
     docs = commands.add_parser("docs", help="ID の資料から、その道具に触れる節だけを出す（資料の全体は開かない）")
-    docs.add_argument("target", metavar="TARGET",
-                      help="カタログの ID（例: model3d.check.animation）。--section と --toc では docs/ の下の .md も渡せる")
+    docs.add_argument("target", metavar="TARGET", nargs="+",
+                      help="カタログの ID（例: model3d.check.animation）。いくつも並べると 1 回でまとめて出す。"
+                           "--section と --toc では 1 つだけで、docs/ の下の .md も渡せる")
     view = docs.add_mutually_exclusive_group()
     view.add_argument("--toc", action="store_true", help="資料の見出しの一覧（level・行番号・節の字数。字数は下位の節を含む）")
     view.add_argument("--section", metavar="HEADING",
@@ -128,7 +129,17 @@ def brief_result(result: dict[str, Any]) -> dict[str, Any]:
 
 
 def _docs(args: argparse.Namespace) -> dict[str, Any]:
-    """資料の抜粋。資料のパスを名指すときはカタログを組まない。"""
+    """資料の抜粋。資料のパスを名指すときはカタログを組まない。ID がいくつもあれば 1 回でまとめて出す。"""
+    targets = list(args.target)
+    single = args.section is not None or args.toc or any(docs_reader.looks_like_path(target) for target in targets)
+    if single and len(targets) != 1:
+        raise CatalogError("ARGUMENT_ERROR", "--section・--toc・資料のパスでは TARGET を 1 つだけ渡してください",
+                           targets=targets)
+    if len(targets) > 1:
+        catalog = build_catalog()
+        return docs_reader.excerpts_for_items([get_item(catalog, target) for target in targets],
+                                              max_chars=args.max_chars)
+    args.target = targets[0]
     if args.section is not None:
         return docs_reader.section_excerpt(args.target, args.section, max_chars=args.max_chars)
     if docs_reader.looks_like_path(args.target):
@@ -147,7 +158,7 @@ def _evaluations(catalog: dict[str, Any], target: str | None) -> dict[str, Any]:
         records = evaluation_records(target=target)
     except EvaluationError as error:
         raise CatalogError("INVALID_EVALUATIONS", str(error), errors=error.errors) from error
-    if target is not None and not records:
+    if target is not None and not records and not is_orpheus_command(target):
         get_item(catalog, target)               # 知らない ID は NOT_FOUND（記録が無いだけなら count 0）
     return {"schema_version": EVALUATIONS_SCHEMA, "count": len(records), "evaluations": records}
 

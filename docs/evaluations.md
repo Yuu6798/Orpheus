@@ -30,6 +30,8 @@ PR の本文だけに書いた結果は、資料を読んで動くエージェ�
 ## 記録のしかた
 
 - `evaluations.json` に 1 件足し、上の表に 1 行足す。表の「結果の要点」は `headline` と同じ文にする（テストが照らし合わせる）。
+- `targets` には、カタログの ID（`mv.`・`model3d.`・`workflow.` で始まる）か、この CLI のコマンド（`orpheus.docs` など）を書く。`uv run orpheus show ID` と `uv run orpheus evaluations --target ID` に出る。
+- `kind` は、エージェントを走らせて比べたものが `paired_agent_run`、走らせずに数えた代理の指標が `static_proxy`。
 - `uv run orpheus validate` と `uv run pytest tests/test_evaluations.py` を通す。
 - 作品名・素材・費用・個人のパスは書かない（[AGENTS.md](../AGENTS.md)）。
 - 推定と実測を分ける。エージェントを走らせずに数えた代理の指標（読む字数など）は、そうと書く。

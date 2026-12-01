@@ -4856,7 +4856,7 @@
       ],
       "limitations": [
         "1 つの作品の 2 本での実績。動画のショット・拍の脈を含む縦の区間は通していない。",
-        "顔の見切れ・字と札の置き場は人が見て決めた（道具で数える段は無い）。",
+        "この照合の 2 本では、顔の見切れ・字と札の置き場は人が見て決めた。数える道具（mv gate faces と、mv gate check の face_cut・overlay）は照合の後（2026-11-21）に足したもので、この照合には入っていない。",
         "plan・sheet・review-copy・split の段は、この照合に入れていない（review-copy と split はそれぞれの操作で照合済み）。"
       ],
       "promotion_criteria": [
