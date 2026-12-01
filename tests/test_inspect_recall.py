@@ -176,7 +176,7 @@ def test_chance_baseline_is_the_share_of_time_the_events_cover(tmp_path):
     result = rc.recall([path])
     every, no_cues = (10.833333 - 9.5 + 20.6 - 19.5) / 30, (10.833333 - 9.5) / 30
     assert result["files"][0]["coverage"] == {"duration_s": 30.0, "rate": round(every, 3), "rate_without_cues": round(no_cues, 3)}
-    assert result["summary"]["chance"] == {"rate": round(every, 3), "rate_without_cues": round(no_cues, 3)}
+    assert result["summary"]["chance"] == {"rate": round(every, 3), "rate_without_cues": round(no_cues, 3), "rate_matching_kind": None}
     assert "偶然の基準 0.08" in rc.brief(result)
 
 
@@ -187,6 +187,51 @@ def test_chance_uses_the_pointers_clip(tmp_path):
     result = rc.recall([path])
     assert [row["chance"] for row in result["files"][0]["rows"]] == [1.0, 0.0]
     assert result["summary"]["chance"]["rate"] == 0.5 and result["files"][0]["coverage"]["rate"] == 0.5
+
+
+def test_kind_chance_counts_only_the_events_of_that_kind(tmp_path):
+    report = _report([_event(300, 306, checks=("freeze",)), _event(600, 603, checks=("motion_spike",))])   # 30 秒
+    path = _write(tmp_path, report, [{"id": "stop", "time_s": [10.0, 10.0], "expect": "freeze"},
+                                     {"id": "plain", "time_s": [20.0, 20.0]}])
+    rows = {row["id"]: row for row in rc.recall([path], tolerance_s=0)["files"][0]["rows"]}
+    assert rows["stop"]["chance_matching_kind"] == round(0.2 / 30, 3) and rows["plain"]["chance_matching_kind"] is None
+    assert rows["stop"]["caught_matching_kind"] is True
+
+
+def test_second_stage_verdicts_are_counted_but_not_guessed(tmp_path):
+    report = _report([_event(300, 303), _event(600, 603)])
+    path = _write(tmp_path, report, [
+        {"id": "seen", "time_s": [10, 10], "verified": "match", "verified_note": "腕の崩れが写っている"},
+        {"id": "other", "time_s": [20, 20], "verified": "no_match"},
+        {"id": "blurry", "time_s": [20, 20], "verified": "unclear"},
+        {"id": "unjudged", "time_s": [25, 25]},
+    ])
+    result = rc.recall([path])
+    verified = result["summary"]["verified"]
+    assert verified == {"match": 1, "no_match": 1, "unclear": 1, "without_verdict": 1, "demoted": 0,
+                        "recall": 0.25, "recall_ci95": rc.wilson(1, 4)}
+    assert result["files"][0]["rows"][0]["verified_note"] == "腕の崩れが写っている"
+    assert "二段目で一致 1/4（不一致 1・不明 1）" in rc.brief(result)
+    bad = _write(tmp_path, report, [{"id": "x", "time_s": [1, 1], "verified": "maybe"}], name="bad.json")
+    with pytest.raises(rc.RecallError, match="verified"):
+        rc.recall([bad])
+
+
+def test_second_stage_match_needs_a_first_stage_hit(tmp_path):
+    # 出来事は [10.0, 10.1) 秒。10.4 秒の指摘は前後 0.5 秒なら当たり、幅 0 では外れる
+    report = _report([_event(300, 303)])
+    path = _write(tmp_path, report, [{"id": "seen", "time_s": [10.4, 10.4], "verified": "match"},
+                                     {"id": "blurry", "time_s": [10.4, 10.4], "verified": "unclear"}])
+    loose = rc.recall([path])
+    assert loose["summary"]["verified"]["match"] == 1 and loose["summary"]["verified"]["demoted"] == 0
+    strict = rc.recall([path], tolerance_s=0)
+    verified = strict["summary"]["verified"]
+    assert strict["summary"]["caught"] == 0
+    assert (verified["match"], verified["no_match"], verified["unclear"], verified["demoted"]) == (0, 2, 0, 2)
+    assert verified["recall"] == 0.0
+    rows = {row["id"]: row for row in strict["files"][0]["rows"]}
+    assert rows["seen"]["verified"] == "match" and rows["seen"]["verified_counted"] == "no_match"
+    assert "うち一段目で当たらず不一致にした判定 2" in rc.brief(strict)
 
 
 def test_wilson_interval():
