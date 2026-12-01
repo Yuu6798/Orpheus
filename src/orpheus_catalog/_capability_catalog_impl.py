@@ -73,8 +73,6 @@ MV_OVERRIDES = {
     "export": {"domain": "text", "maturity": "experimental", "docs": "docs/subtitles.md",
                "aliases": ["字幕", "SRT", "WebVTT", "LRC", "書き出し"]},
     "layer": {"domain": "2d", "maturity": "experimental", "docs": "docs/remotion-props.md", "aliases": ["透過レイヤー"]},
-    "retention": {"domain": "audience", "maturity": "experimental", "docs": "docs/retention.md",
-                  "aliases": ["視聴維持率", "視聴者維持率", "離脱", "どこで見るのをやめたか", "YouTube アナリティクス"]},
 }
 
 # まとまりの見出しの別名に足す、命令ごとの別名と入口の資料（目的の言い方から、その命令とレシピを先に引けるように）
@@ -84,16 +82,6 @@ MV_COMMAND_OVERRIDES = {
         "aliases": ["一枚の画像から動画", "静止画から動画", "静止画を動画にする", "画像から動画を作る", "1枚の絵を動画にする", "1枚の絵を動かす",
                     "一枚絵の動画", "絵を動かす", "画像を動かす", "寄りから引きの動画"],
     },
-    # 制作の言い回しで引けるように（2026-12-01。言い換えの試験問題の dev で外れた用途の言い方。問いの文そのものは写さない）
-    ("gate", "lines"): {"aliases": ["歌詞と歌のずれ", "字幕の時刻のずれ", "行と秒の確認表", "歌詞の時刻を確かめる"]},
-    ("gate", "voice"): {"aliases": ["声の入りと終わり", "歌い出しの時刻", "歌詞の時刻のずれ"]},
-    ("gate", "faces"): {"aliases": ["顔の位置", "顔の見切れ", "字と顔の重なり", "字の置き場"]},
-    ("gate", "check"): {"aliases": ["書き出し前の最終確認", "最終チェック", "検査をまとめて回す"]},
-    ("gate", "final"): {"aliases": ["3D の書き出しの検査", "色空間の確認", "BT.709 の確認"]},
-    ("handoff", "check"): {"aliases": ["戻ってきた画像の確認", "受け取った画像の検査", "大きさが元と同じか", "範囲の外が元と同じか"]},
-    ("preview",): {"aliases": ["下見", "確認用の描画", "プレビュー"]},
-    ("sheet",): {"aliases": ["前の版と並べて比べる", "版を比べる"]},
-    ("apply-edits",): {"aliases": ["手で直した時刻を入れる", "歌詞の時刻を直す"]},
 }
 
 MV_RUNTIME = {
@@ -131,8 +119,7 @@ MV_RUNTIME = {
         "network_note": "--vlmと--allow-sendを明示した場合だけ、設定がsends_data=trueのVLMアダプターが送信できる",
         "external_process_note": "動画の復号にFFmpegを使い、--vlm指定時は外部VLMアダプターも起動する",
     },
-    ("inspect", "recall"): {},
-    ("retention",): {},                            # 表と区間の JSON・CSV を読むだけ（API から値を取るのは人）                     # 報告と指摘の JSON を読むだけ（送信・外部プロセスなし）
+    ("inspect", "recall"): {},                     # 報告と指摘の JSON を読むだけ（送信・外部プロセスなし）
     ("gate", "flashes"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("gate", "faces"): {"external_process": "opt-in", "tools": ["ffmpeg"],
                         "external_process_note": "動画のショットがあれば、枠を写すために動画を読む"},
@@ -153,9 +140,6 @@ MODEL3D_OVERRIDES = {
                       "aliases": ["目の骨", "瞳のウェイト", "眼球リグ", "視線リグ"], "tools": ["blender"]},
     "model.eye_keys": {"summary": "まばたきを直し、縮瞳・横伸び・つぶれ・見開きの形状キーを追加する。",
                        "aliases": ["まばたき", "縮瞳", "見開き", "目の形状キー"], "tools": ["blender"]},
-    "vrm.motion_rig": {"aliases": ["VRM のキャラを動かす", "骨の名前を Mixamo 式に付け替える", "動きを載せる準備"]},
-    "motion.retarget": {"aliases": ["動きを移す", "モーションを載せる", "リターゲット", "Mixamo 式の骨へ動きを移す"]},
-    "vrm.apply_motion": {"aliases": ["VRM のキャラを動かす", "動きを VRM に戻す"]},
     "vrm.look_at": {"summary": "VRMの視線を目の骨で動かす設定にし、瞳の滑る量から倍率を作る。",
                     "aliases": ["VRM視線", "look at", "視線設定", "目で追う"], "tools": ["blender"]},
     "render.eye_sheet": {"summary": "目を姿勢×見る向きで描いて並べ、はみ出し・浮き・すき間を目視する。",
@@ -332,9 +316,8 @@ def _mv_capabilities() -> tuple[dict[str, Any], list[dict[str, Any]]]:
         meta = dict(MV_OVERRIDES.get(top, {}))
         command = MV_COMMAND_OVERRIDES.get(path, {})
         if command:
-            if "docs" in command:                   # 資料を名指さない上書き（別名だけ）では、まとまりの資料と既定を残す
-                meta["docs"] = command["docs"]
-            meta["aliases"] = list(dict.fromkeys([*command.get("aliases", []), *meta.get("aliases", [])]))
+            meta.update(docs=command.get("docs", meta.get("docs")),
+                        aliases=list(dict.fromkeys([*command.get("aliases", []), *meta.get("aliases", [])])))
         actions = [a for a in parser._actions if not isinstance(a, argparse._HelpAction | argparse._SubParsersAction)]
         arguments = [_argument(action) for action in actions]
         has_children = any(isinstance(a, argparse._SubParsersAction) for a in parser._actions)
@@ -577,16 +560,12 @@ def get_item(catalog: dict[str, Any], id: str) -> dict[str, Any]:
     raise CatalogError("NOT_FOUND", f"能力または workflow が見つかりません: {id}", id=id)
 
 
-BM25_WEIGHT, BM25_HALF = 120.0, 10.0   # 2 文字組の近さの点: 重み × bm25 / (bm25 + HALF)。規則の点（別名の一致 55〜140）と同じくらいの幅
-
-
 def _ngrams(text: str, n=2) -> set[str]:
     compact = re.sub(r"[^0-9a-zぁ-んァ-ン一-龥々ー]+", "", _normal(text))
     return {compact[i:i+n] for i in range(max(0, len(compact)-n+1))} if len(compact) >= n else ({compact} if compact else set())
 
 
-def _score(query: str, item: dict[str, Any], bm25: float = 0.0) -> tuple[float, list[str]]:
-    """規則の点（id・別名・要約などの一致）に、資料と言い換えの 2 文字組の近さ（search_index の BM25）を足す。"""
+def _score(query: str, item: dict[str, Any]) -> tuple[float, list[str]]:
     q, reasons, score = _normal(query), [], 0.0
     fields = {"id": _normal(item.get("id", "")), "summary": _normal(item.get("summary", "")),
               "aliases": " ".join(_normal(v) for v in item.get("aliases", [])),
@@ -614,30 +593,21 @@ def _score(query: str, item: dict[str, Any], bm25: float = 0.0) -> tuple[float, 
     aliases, qgrams = [_normal(v) for v in item.get("aliases", [])], _ngrams(q)
     exact = [alias for alias in aliases if len(alias) >= 2 and (alias in q or q in alias)]
     if exact:
-        # 長い問いの中の短い別名（「書き出し」「VRM」など）は、問いのうち別名が占める割合で薄める（最低 0.4 倍）
-        share = max(1.0 if q in alias else min(1.0, 2 * len(alias) / len(q)) for alias in exact)
-        score += min(140, 55*len(exact)) * max(0.4, share); reasons.append("別名: " + ", ".join(exact[:3]))
+        score += min(140, 55*len(exact)); reasons.append("別名: " + ", ".join(exact[:3]))
     close = []
     for alias in aliases:
         grams = _ngrams(alias)
-        common = len(qgrams & grams)
-        coverage = common/len(grams) if grams and qgrams else 0
+        coverage = len(qgrams & grams)/len(grams) if grams and qgrams else 0
         if coverage >= .45:
-            close.append((coverage * min(1.0, 2 * common / len(qgrams)), coverage, alias))
+            close.append((coverage, alias))
     if close:
-        weighted, coverage, alias = max(close); score += weighted*125; reasons.append(f"目的の別名に近い: {alias} ({coverage:.2f})")
-    rules = score
-    if bm25 > 0:
-        near = BM25_WEIGHT * bm25 / (bm25 + BM25_HALF)
-        score += near
-        if near >= 10:
-            reasons.append(f"資料と言い換えの言葉が近い（{bm25:.1f}）")
+        coverage, alias = max(close); score += coverage*125; reasons.append(f"目的の別名に近い: {alias} ({coverage:.2f})")
     semantic = score
     if semantic < 10:
         return 0, []
     if item.get("kind") == "workflow":
         score += 12
-        if rules >= 20 and any(word in q for word in ("したい", "作りたい", "作る", "直す", "確認", "調べる", "仕上げる")):
+        if semantic >= 20 and any(word in q for word in ("したい", "作りたい", "作る", "直す", "確認", "調べる", "仕上げる")):
             score += 90; reasons.append("目的文なので workflow を優先")
     if item.get("availability", {}).get("available"):
         score += 2
@@ -652,11 +622,9 @@ def search_catalog(catalog: dict[str, Any], query: str, *, domain=None, kind=Non
         raise CatalogError("BAD_LIMIT", "limit は 1〜100 にしてください", limit=limit)
     candidates = filter_items(catalog, domain=domain, kind=kind, maturity=maturity, available_only=available_only,
                               parameter_status=parameter_status, machine_readable_only=machine_readable_only)
-    from .search_index import index_for         # 索引は資料を読むので、使うときに読む（循環を避ける）
-    near = index_for(catalog).scores(query)
     ranked = []
     for item in candidates:
-        score, reasons = _score(query, item, near.get(item["id"], 0.0))
+        score, reasons = _score(query, item)
         if score >= 10:
             ranked.append({"score": round(score, 3), "reasons": reasons, "item": item})
     ranked.sort(key=lambda row: (-row["score"], row["item"]["id"]))

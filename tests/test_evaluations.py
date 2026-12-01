@@ -199,7 +199,7 @@ def test_records_may_target_the_catalogs_own_commands(monkeypatch, capsys):
     assert code == 0 and ONE_IMAGE in [record["id"] for record in found]
     assert all("orpheus.docs" in record["targets"] for record in found)
     code, envelope = _main(capsys, "evaluations", "--target", "orpheus.validate")
-    assert code == 0 and envelope["result"]["count"] == 0                 # 記録が無いだけ（orpheus.search には 2026-12-01 の記録がある）
+    assert code == 0 and envelope["result"]["count"] == 0                 # 記録が無いだけ
     broken = _document()
     broken["evaluations"][0]["targets"].append("orpheus.no-such-command")
     _use(monkeypatch, broken)

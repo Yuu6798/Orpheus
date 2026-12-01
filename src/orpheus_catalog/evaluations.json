@@ -110,35 +110,6 @@
       "source": "2026-12-01 の比較の第 2 回（試す前に固めた比べ方と採点で、4 本を同時に起動）"
     },
     {
-      "id": "eval.search.paraphrase.2026-12-01",
-      "date": "2026-12-01",
-      "recorded_on": "2026-12-01",
-      "kind": "static_proxy",
-      "question": "制作の言葉で道具を探す問いに、orpheus search --limit 3 が正しい道具を 3 位以内に返す割合は、資料の節と言い換えで探すようにする前と後でどう変わるか",
-      "targets": ["orpheus.search"],
-      "design": "3 本のスキルと制作記録の言い回しから、検索の実装と別名を見ずに書いた 63 問（dev 32・test 31、seed 0、tests/data/search_paraphrase_eval.json）を、変える前にコミットして固定した。変更前は main の 379c54a。dev だけを見て、資料の節の 2 文字組（BM25）・言い換えの表・短い別名の点を薄める規則・用途の別名を足し、test は最後に 1 回だけ測った",
-      "results": [
-        {"metric": "hit3_test", "label": "test の hit@3（31 問。調整に使っていない）", "unit": "queries", "stat": "count", "with": 18, "without": 5, "ratio": 3.6},
-        {"metric": "hit3_test_strict", "label": "test の hit@3（正解から command-group を除いた数え方）", "unit": "queries", "stat": "count", "with": 15, "without": 5, "ratio": 3.0},
-        {"metric": "hit1_test", "label": "test の hit@1", "unit": "queries", "stat": "count", "with": 12, "without": 2, "ratio": 6.0},
-        {"metric": "empty_test", "label": "test で何も返らない問い", "unit": "queries", "stat": "count", "with": 0, "without": 22, "ratio": 0.0},
-        {"metric": "hit3_dev", "label": "dev の hit@3（32 問。調整に使った）", "unit": "queries", "stat": "count", "with": 27, "without": 5, "ratio": 5.4},
-        {"metric": "seconds_per_search", "label": "検索 1 回の時間（CLI。中央値）", "unit": "seconds", "stat": "median", "with": 0.83, "without": 0.29, "ratio": 2.86}
-      ],
-      "headline": "制作の言葉の問いで正しい道具が 3 位以内に入る割合は、調整に使っていない test で 5/31 から 18/31（0.16 → 0.58）、何も返らない問いは 22 → 0。調整に使った dev（5/32 → 27/32）ほどは伸びていない。検索 1 回は 0.3 秒ほどから 0.8 秒ほどになった",
-      "limitations": [
-        "問いは 1 つの担当（エージェント）が 1 回で書いた 63 問で、正解の付け方にも判断が入る（22 問は command-group も正解に含む。除くと test は 5 → 15）",
-        "言い換えの表と別名は dev の外れを見て足したので、dev の値は良く見えやすい。良くなったと言えるのは test の値だけ",
-        "test で外れた 13 問には、表に無い言い方（点滅・受け取り）、短い別名の取り合い（VRM の書き出しが mv export に寄る）、拍に合わせる・粒を足す・左右に並べて比べる・揺れものを焼く などがある",
-        "エージェントが実際に探すときの重さ（トークン・時間）は測っていない"
-      ],
-      "not_measured": [
-        "新しく書いた別の問いでの値（test を見たあとの改善は、もう 1 組の試験問題で測る）",
-        "エージェントの調べもので、検索を使ったときの重さと正しさ"
-      ],
-      "source": "tests/data/search_paraphrase_eval.json（SHA-256 e478526a…）を、変更前（main 379c54a）と変更後の orpheus search で数えた（2026-12-01）"
-    },
-    {
       "id": "eval.inspect.recall_records.2026-12-01",
       "date": "2026-12-01",
       "recorded_on": "2026-12-01",

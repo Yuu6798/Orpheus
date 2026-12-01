@@ -22,7 +22,6 @@ from .cli_commands.layer import _layer_parser, layer_command
 from .cli_commands.overlay import _overlay_parser, overlay_command
 from .cli_commands.deliver import _deliver_parser, deliver_command
 from .cli_commands.audio import _audio_parser, audio_command
-from .cli_commands.retention import _retention_parser, retention_command
 from .io import PipelineError, atomic_json, read_json
 from .runner import project_lock
 
@@ -72,7 +71,6 @@ def parser():
     _overlay_parser(commands)
     _deliver_parser(commands)
     _audio_parser(commands)
-    _retention_parser(commands)
     return p
 
 
@@ -110,8 +108,7 @@ def _run(function, args):
 
 GROUP_COMMANDS = {"fx": fx_command, "dance": dance_command, "gate": gate_command, "handoff": handoff_command,
                   "inspect": inspect_command, "workflow": workflow_command, "export": export_command, "overlay": overlay_command,
-                  "sheet": sheet_command, "layer": layer_command, "deliver": deliver_command, "audio": audio_command,
-                  "retention": retention_command}
+                  "sheet": sheet_command, "layer": layer_command, "deliver": deliver_command, "audio": audio_command}
 
 
 # ---- MV プロジェクトのコマンド（project_lock の中で動く） -----------------------

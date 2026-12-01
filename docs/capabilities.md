@@ -20,8 +20,6 @@ uv run orpheus evaluations --target workflow.one_image
 
 `search`と`workflows`に`--brief`を付けると、結果ごとに`id`・`kind`・`maturity`・`score`（検索のときだけ）・`summary`・`docs`・使えるか（`available`。使えなければ`reason`と`missing`）・workflowの`starters`のコマンドだけを、字下げなしのJSONで出します（`orpheus schema brief`。`--limit 3 --brief`で1〜2 KBほど。既定の10件の全項目は70 KBほど）。引数・工程・成熟度の根拠など詳しくは`uv run orpheus show ID`で読みます。
 
-検索の当て方: id・別名・要約などの一致（規則の点）に、要約・別名・タグ・工程と、その道具の資料の節（`orpheus docs` と同じ抜き方）を 2 文字ずつに切った近さ（BM25）を足します。制作の言い回しは言い換えの表（`src/orpheus_catalog/search_index.py` の `SYNONYMS`・`COMBINATIONS`）で資料の言葉に寄せます（問いに足すだけで、元の言葉は消さない）。長い問いの中の短い別名（「書き出し」「VRM」など）は、問いのうち別名が占める割合で点を薄めます。資料の節を読んで索引を作るので、検索 1 回は 0.8 秒ほど（2026-12-01。前は 0.3 秒ほど）。制作の言葉の試験問題（`tests/data/search_paraphrase_eval.json`、63 問）での効き目は [効果の記録](evaluations.md)。外れた問いは、資料にその言い方を書くか、言い換えの表か、道具の別名（`MV_COMMAND_OVERRIDES`・`MODEL3D_OVERRIDES`）に足します。
-
 ```json
 {
   "ok": false,
