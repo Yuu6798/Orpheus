@@ -178,8 +178,13 @@ def _lyrics(timeline, overlay_layers, base, config, config_base, project=None, a
     measured_lines = read_json(measured_path)
     lines = timeline.get("lyrics", [])
     require(bool(lines) and isinstance(confirmed, list) and bool(confirmed), "Confirmed lyric lines are required")
-    require(isinstance(measured_lines, list) and [row["text"] for row in measured_lines] == [row["text"] for row in lines],
-            "gate lines text/order differs from the displayed lyrics")
+    selected = config.get("lyric_layers") or config.get("lyric_layer", "band")
+    selected = [selected] if isinstance(selected, str) else selected
+    require({row["layer"] for row in lines if row.get("sung", True)} <= set(selected),
+            "Gate lyric layers do not cover every displayed sung line")
+    singing = [row for row in lines if row.get("sung", True) and row["layer"] in selected]
+    require(isinstance(measured_lines, list) and [row["text"] for row in measured_lines] == [row["text"] for row in singing],
+            "gate lines text/order differs from the displayed sung lyrics")
     # One confirmation for every displayed occurrence, including repeated text.
     wanted = sorted((row["text"], round(float(row["start"]), 6)) for row in lines)
     found = sorted((row["text"], round(float(row["start"]), 6)) for row in confirmed)
@@ -187,9 +192,6 @@ def _lyrics(timeline, overlay_layers, base, config, config_base, project=None, a
     epsilon = {**checks.THRESHOLDS, **config.get("thresholds", {})}["confirmed_eps_s"]
     require(len(found) == len(wanted) and all(a[0] == b[0] and abs(a[1] - b[1]) <= epsilon for a, b in zip(found, wanted)),
             "Confirmed lyric lines do not cover every displayed line at its current time")
-    selected = config.get("lyric_layers") or config.get("lyric_layer", "band")
-    selected = [selected] if isinstance(selected, str) else selected
-    require({row["layer"] for row in lines} <= set(selected), "Gate lyric layers do not cover every displayed line")
     return [props, confirmed_path, measured_path]
 
 

@@ -13,7 +13,7 @@ from mv_pipeline.gate import frames_timeline
 from mv_pipeline.io import atomic_json, read_json
 
 
-def build(root, *, beats=True, lyrics=False, invisible=False, fps=10):
+def build(root, *, beats=True, lyrics=False, invisible=False, fps=10, title=False):
     pytest.importorskip("cv2")
     root.mkdir()
     audio = root / "song.wav"
@@ -49,16 +49,34 @@ def build(root, *, beats=True, lyrics=False, invisible=False, fps=10):
         atomic_json(root / "props.json", {"schema_version": "remotion-props/0.1", "fps": fps, "width": 64, "height": 48,
                     "duration_frames": count, "lines": [{"id": "line-1", "text": "fixture", "display": "fixture", "sung": True,
                     "start_frame": 2, "end_frame": 10}], "beats": {"frames": [], "downbeat_frames": []}})
-        measured, _ = frames_timeline.build([f"{frames}:line-1"], root / "props.json", "band")
+        sequence_args = [f"{frames}:line-1"]
+        layers = [{"path": "captions", "first_frame": 0}]
+        confirmed = [{"text": "fixture", "start": 2 / fps}]
+        if title:
+            title_frames = root / "title-captions"
+            title_frames.mkdir()
+            for index in range(count):
+                rgba = np.zeros((48, 64, 4), dtype=np.uint8)
+                if 12 <= index < 18:
+                    rgba[32:38, 8:50] = [255, 255, 255, 255]
+                Image.fromarray(rgba).save(title_frames / f"frame_{index:04d}.png")
+            props = read_json(root / "props.json")
+            props["lines"].append({"id": "title", "text": "TITLE", "display": "TITLE", "sung": False,
+                                   "start_frame": 12, "end_frame": 18})
+            atomic_json(root / "props.json", props)
+            sequence_args.append(f"{title_frames}:title")
+            layers.append({"path": "title-captions", "first_frame": 0})
+            confirmed.append({"text": "TITLE", "start": 12 / fps})
+        measured, _ = frames_timeline.build(sequence_args, root / "props.json", "band")
         if invisible:
             measured["measured"]["unseen_lines"] = []  # A forged summary must not override the actual pixels.
         measured.update({key: value for key, value in gate_timeline.items() if key not in {"lyrics", "lyric_fade", "ui_regions"}})
         gate_timeline = measured
-        atomic_json(root / "layers.json", {"schema_version": "fx-overlay-layers/0.1", "layers": [{"path": "captions", "first_frame": 0}]})
+        atomic_json(root / "layers.json", {"schema_version": "fx-overlay-layers/0.1", "layers": layers})
         combined = overlay.run_overlay(final_video, [], layers_file=root / "layers.json", out=root / "overlays", quiet=True)
         evidence["overlay_run"] = combined["run_dir"]
         final_video = Path(combined["output"])
-        atomic_json(root / "confirmed.json", [{"text": "fixture", "start": 2 / fps}])
+        atomic_json(root / "confirmed.json", confirmed)
         atomic_json(root / "measured-lines.json", [{"text": "fixture", "start": 2 / fps, "method": "estimate"}])
         config.update(confirmed="confirmed.json", measured_lines="measured-lines.json")
     result = deliver.join([final_video], root / "master.mp4", audio=audio)
@@ -230,6 +248,17 @@ def test_fractional_fps_uses_probe_precision_without_losing_frames(tmp_path, lyr
     record = read_json(path)
     record["fps"] = 25
     atomic_json(path, record)
+    assert check(root)["overall"] == "failed"
+
+
+def test_non_sung_title_keeps_visual_checks_without_becoming_a_singing_measurement(tmp_path):
+    root = build(tmp_path / "mixed-title", lyrics=True, title=True)
+    report = check(root)
+    assert report["overall"] == "complete", report
+    assert len(read_json(root / "measured-lines.json")) == 1
+    assert len(read_json(root / "gate-timeline.json")["lyrics"]) == 2
+    # The title remains bound to the authored display and actual PNG evidence.
+    (root / "title-captions/frame_0013.png").unlink()
     assert check(root)["overall"] == "failed"
 
 
