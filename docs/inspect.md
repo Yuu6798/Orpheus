@@ -124,6 +124,7 @@ uv run mv inspect check work/inspect/inspect.json --brief
 - `mv inspect init` の `--cuts`（秒）と `--cut-frames`（新しいショットの最初のコマ）は、ここの `cuts` を書く。動き・照明・拍・トラックは、書いた設定に手で足す。
 - `--timeline` は fx run の **描画記録** `timeline.json`（`dance-timeline/0.1` または `0.2`、`interval` 付き）を `cues.timeline` に結び付ける。source spec の `fx-timeline/…` とは別のファイル。カット（`seam_info.kind=cut`）とフラッシュの窓（`flash_info.window_s`）を読み、`interval.start` を引いて動画の時刻にする。init は動画の大きさ・fps・尺も照合し、検品の実行記録には timeline の SHA-256 が残る。
 - 意図した静止は `cues.stills: [[start,end],…]`（動画の秒、終端を含まない）で明示する。fx source spec の `x_inspect_stills`（曲の秒）も描画記録へ引き継ぎ、`--timeline` で読める。**静止画ショットもカメラ・演出・hooks で動くため、素材の種別やカット間全体から静止を推測しない。** 動くはずのショット全体が止まる故障を隠さないため、指定がなければ未説明に残す。静止区間に全域が収まる `freeze` 信号だけに整合を記す。
+- timeline 由来の静止区間は、描画記録の正確な fps でフレーム境界へ換算して照合する。FFmpeg の表示で fps が丸められても境界をずらさず、手書きの `cues.stills` は動画秒としての意味を保つ。
 - 書き方（時刻はそのクリップの頭が 0 秒。`offset_s` を書くと cue の時刻からその秒を引く）:
   - `cuts`: カットの秒の並び。`moves`: カメラが速く動く区間 `[[始め, 終わり], …]`。`lights`: 照明の演出の区間か秒。
   - `beats`: 拍の格子 `{"period", "k0_time"}`（拍 k は k0_time + period × k 秒）か、拍の秒の並び。

@@ -213,6 +213,10 @@ def load(spec, base):
             raise PipelineError("cues.stills は有限の [start,end)（start < end）の並びにしてください")
     if spec.get("timeline"):
         derived, source = from_timeline(Path(base) / spec["timeline"])
+        # Keep each still's timebase: hand-written seconds belong to the inspected video,
+        # while render-record seconds use that record's exact (possibly fractional) rate.
+        cues["still_timing"] = [{"span": span, "fps": None} for span in cues["stills"]] + [
+            {"span": span, "fps": source["fps"]} for span in derived["stills"]]
         for key in ("cuts", "lights", "stills"):
             cues[key] += derived[key]
         cues["sources"].append({**source, "path": str(spec["timeline"])})
@@ -262,6 +266,8 @@ def load(spec, base):
         cues["moves"] = [[a - offset, b - offset] for a, b in cues["moves"]]
         cues["lights"] = [[a - offset, b - offset] for a, b in cues["lights"]]
         cues["stills"] = [[a - offset, b - offset] for a, b in cues["stills"]]
+        for still in cues.get("still_timing", []):
+            still["span"] = [t - offset for t in still["span"]]
         cues["beats"] = [t - offset for t in cues["beats"]]
         if cues["grid"]:
             cues["grid"]["k0_time"] -= offset
@@ -311,12 +317,26 @@ def match(event, cues, fps):
                 for cut in cues["cuts"]:
                     if a - tol <= cut <= b + tol:
                         note("cut", cut, peak, check)
-            elif kind in ("move", "light", "still"):
-                key = {"move": "moves", "light": "lights", "still": "stills"}[kind]
+            elif kind == "still":
+                timing = cues.get("still_timing", [{"span": span, "fps": None} for span in cues.get("stills", [])])
+                for still in timing:
+                    start, end = still["span"]
+                    rate = still["fps"]
+                    if rate is None:
+                        covered = start <= a + 1e-9 and signal["frames"][1] / fps <= end + 1e-9
+                        cue_peak = peak
+                    else:
+                        # Compare frame boundaries without using FFmpeg's rounded display fps.
+                        epsilon = rate * 1e-9
+                        covered = start * rate <= signal["frames"][0] + epsilon and signal["frames"][1] <= end * rate + epsilon
+                        cue_peak = signal["peak"] / rate
+                    if covered:
+                        note(kind, [start, end], cue_peak, check)
+            elif kind in ("move", "light"):
+                key = {"move": "moves", "light": "lights"}[kind]
                 for start, end in cues.get(key, []):
-                    # 静止は [start,end) 全域に入る信号だけ。ほかも一部の重なりで長い信号を説明済みにしない。
-                    covered = (start <= a + 1e-9 and signal["frames"][1] / fps <= end + 1e-9) if kind == "still" else (
-                        start - tol <= a and b <= end + tol and (start != end or instantaneous))
+                    # 一部の重なりで長い信号を説明済みにしない。
+                    covered = start - tol <= a and b <= end + tol and (start != end or instantaneous)
                     if covered:
                         note(kind, [start, end], peak, check)
             else:
