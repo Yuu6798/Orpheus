@@ -28,13 +28,13 @@ from pathlib import Path
 from ..fx import probe
 from ..io import PipelineError, atomic_json, read_json, sha256
 from ..runner import project_lock
-from . import CATEGORIES, REPORT_SCHEMA, VERSION, config, cues, detect, features, fingerprint, reference, report, targets, video, vlm
+from . import CATEGORIES, REPORT_SCHEMA, VERSION, config, cues, detect, evidence, features, fingerprint, reference, report, targets, video, vlm
 
 
 MARKER = "inspect_output.txt"     # この印のある出力先だけ、前の実行の stills/ などを入れ替える
 # 1 回の実行で書くもの（入れ替える順。報告の JSON は最後に置き、置いた時には静止画などがそろっている）
-OUTPUTS = ("stills", "anchors", "metrics", "references", "vlm", "fix_plan.json", "inspect_report.md", "inspect_report.json")
-FOLDERS = ("stills", "anchors", "metrics", "references", "vlm")
+OUTPUTS = ("stills", "evidence", "manual", "anchors", "metrics", "references", "vlm", "fix_plan.json", "inspect_report.md", "inspect_report.json")
+FOLDERS = ("stills", "evidence", "manual", "anchors", "metrics", "references", "vlm")
 RUNS = "inspect_runs.json"        # 実行ごとの記録（inspect-runs/0.1）
 RUNS_SCHEMA = "inspect-runs/0.1"
 RUNS_KEPT = 50
@@ -370,7 +370,7 @@ def run(config_path, out=None, vlm_config=None, allow_send=False, vlm_packet=Fal
         except PipelineError as error:
             raise PipelineError(f"出力先 {out} は、ほかの mv inspect の実行が使っています（{error}）。終わるのを待つか、"
                                 "別の --out を指定してください") from error
-        (out / MARKER).write_text("mv inspect の出力先。stills/・anchors/・metrics/・references/・vlm/ と報告は、実行が最後まで済んだときだけ"
+        (out / MARKER).write_text("mv inspect の出力先。stills/・evidence/・manual/・anchors/・metrics/・references/・vlm/ と報告は、実行が最後まで済んだときだけ"
                                   "入れ替える\n", encoding="utf-8")
         cfg.notes.extend(recover(out))                           # 前の実行が途中で止まっていれば、前の結果に戻し、失敗として記録する
         run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8]
@@ -414,16 +414,19 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
         warning = features.key_warning(key, where)
         if warning and warning not in cfg.notes:
             cfg.notes.append(warning)
-    skipped, events, unused = [], [], []
+    skipped, events, unused, samples = [], [], [], {}
     for clip in clips:
         found, signals = _measure(clip, cfg, palettes, skipped, say)
         report.write_metrics(out / "metrics" / f"{clip['id']}.csv", found, clip["fps"], palettes, cfg.thresholds)
+        if any(s["clip"] == clip["id"] for s in skipped):
+            samples[clip["id"]] = evidence.sample_frames(found, clip["fps"])
         number = 0
         for event in detect.events(signals, clip["id"], clip["fps"]):
             number += 1
             _finish_event(event, clip, cfg, number)
             (unused if clip.get("spec") and not event["target"]["uses"] else events).append(event)
         clip["next_number"] = number
+        del found
     vlm_state = {"status": "not_run"}
     if adapter or vlm_packet or vlm_response:
         selection = vlm.select(clips, events, cfg.vlm)
@@ -486,12 +489,10 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
     small = {clip["id"]: video.grab(clip["path"], wanted.get(clip["id"], ()), clip["info"], total=clip["frames_total"],
                                     size=video.even_size(clip["info"]["width"], clip["info"]["height"], report.STILL_WIDTH))
              for clip in clips if clip["id"] in wanted}
-    wanted = report.anchor_frames(plan["segments"])  # 修正計画の前後のコマは、生成し直すときの画なので元の大きさ
-    grabbed = {clip["id"]: video.grab(clip["path"], wanted.get(clip["id"], ()), clip["info"], total=clip["frames_total"])
-               for clip in clips if clip["id"] in wanted}
     report.write_stills(out, events, small, palettes)
+    del small
+    manual_sheets = evidence.write(out, clips, events, plan, samples, skipped)  # 元解像度は1コマずつ。anchorsも同じ復号で書く
     cutouts = report.write_references(out, palettes)
-    report.write_anchors(out, plan, grabbed)
     problems = [clip for clip in clips if not clip["decode"]["ok"]]
     overall = "review" if events or problems else "clean_with_skips" if skipped else "clean"
     by_category = {}
@@ -507,6 +508,7 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
                     "unexplained_events": sum(e["cue_context"]["status"] != "expected" for e in events),
                     "review_first_limit": report.REVIEW_FIRST_LIMIT, **({"cues": cue_counts} if cue_counts else {})},
         "events": events, "unused": unused, "skipped": skipped, "notes": cfg.notes, "vlm": vlm_state, "fix_plan": "fix_plan.json",
+        "manual_sheets": manual_sheets,
     }
     return result, plan
 
@@ -538,5 +540,6 @@ def summarize(result, out):
             "by_category": result["summary"]["by_category"],
             "unused": result["summary"]["unused"], "skipped": [{k: s[k] for k in ("clip", "check")} for s in result["skipped"]],
             "unexplained_events": result["summary"].get("unexplained_events"),
+            "manual_sheets": [{"clip": item["clip"], "path": str(Path(out) / item["path"])} for item in result.get("manual_sheets", [])],
             "clips": [{"id": c["id"], "events": c["events"], "inspected": c["inspected"]} for c in result["clips"]],
             "vlm": result["vlm"]["status"], "fix_plan": str(Path(out) / "fix_plan.json"), "report": str(Path(out) / "inspect_report.md")}
