@@ -13,11 +13,11 @@ from .validate import require
 
 
 def ffmpeg():
-    configured = os.environ.get("ORPHEUS_FFMPEG") or shutil.which("ffmpeg")
-    if configured:
-        return configured
-    import imageio_ffmpeg
-    return imageio_ffmpeg.get_ffmpeg_exe()
+    from .ffmpeg_runtime import resolve_ffmpeg
+    resolution = resolve_ffmpeg(probe=True)
+    if resolution["path"] is None:
+        raise PipelineError(f"FFmpeg is unavailable: {resolution['error']}")
+    return resolution["path"]
 
 
 def node():

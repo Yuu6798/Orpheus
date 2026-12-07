@@ -6,7 +6,7 @@ fx・dance・overlay・timeline・clips の書き出しと、`mv deliver` が同
     ffmpeg_command(out, size, fps, crf, n_frames, audio=None)                       その ffmpeg の引数
     audio_filter(audio)                                                             音のフェードと詰め（afade・apad）
 
-ffmpeg は media.ffmpeg()（ORPHEUS_FFMPEG、PATH の ffmpeg、imageio-ffmpeg 同梱版の順）。fx の指紋（fx.fingerprint）はこのファイルも含む。
+ffmpeg は media.ffmpeg()（ORPHEUS_FFMPEG、実行可能な imageio-ffmpeg 同梱版、PATH の順）。fx の指紋（fx.fingerprint）はこのファイルも含む。
 fx/render.py からも同じ名前で使える（以前の置き場所）。
 """
 import os

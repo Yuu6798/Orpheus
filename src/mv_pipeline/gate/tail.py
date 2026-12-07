@@ -91,6 +91,7 @@ def measure(video, limits):
     return {"schema_version": SCHEMA, "video": {"name": video.name, "sha256": sha256(video), "fps": fps, "frames": decoded["frames"],
                                                 "seconds": round(video_s, 6), "audio_seconds": round(measured["seconds"], 6)},
             "method": {"rate": audio_end.RATE, "channels": "mean", "level": "rms_dbfs", "window_s": limits["window_s"],
+                       "partial_window": "merge_below_half",
                        "floor_db": limits["floor_db"]},
             "thresholds": {"max_tail_s": limits["max_tail_s"]},
             "measure": {"audio_start_s": offset, "audio_end_s": end_s, "picture_after_s": round(after, 6), "peak_dbfs": measured["peak_dbfs"],

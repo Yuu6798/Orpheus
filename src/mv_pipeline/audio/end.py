@@ -6,7 +6,7 @@
 最後の打音から少しして音が切れ、あとは完全な無音だった。絵は、音が切れてから 0.5 秒ほどで終えた）。値は測ったもの。
 完成した動画の音の終わりと絵の終わりを比べるのは `mv gate tail`（gate/tail.py）。
 
-- 音を ffmpeg でモノ（左右の平均）・RATE Hz の 32 ビット浮動小数に直し、window 秒ごとの窓（0 秒から。最後の半端な窓も 1 つ）の
+- 音を ffmpeg でモノ（左右の平均）・RATE Hz の 32 ビット浮動小数に直し、window 秒ごとの窓（0 秒から。半分未満の端数は前の窓に含める）の
   RMS を dBFS で出す（0 なら −inf）。
 - 鳴っている窓: RMS が、いちばん大きい窓の RMS から floor_db（既定 −60 dB）以内の窓。
 - 音が切れる時刻 `end_s`: 最後の鳴っている窓の終わり（音の長さを超えない）。`tail_s` は、そこから音の終わりまでの長さ。
@@ -46,16 +46,25 @@ def decode(path, rate=RATE):
 
 
 def windows(samples, rate, window_s):
-    """window 秒ごとの (窓の頭の秒, RMS, どの標本も 0 か, 窓の標本の数)。最後の半端な窓も 1 つに数える。"""
+    """窓の頭、RMS、全標本ゼロか、標準窓長。半分未満の端数は前の窓に含める。"""
     size = max(1, int(round(window_s * rate)))
+    if not len(samples):
+        raise PipelineError("音の標本がありません")
     count = int(math.ceil(len(samples) / size))
     padded = np.zeros(count * size, dtype=np.float64)
     padded[:len(samples)] = samples
     blocks = padded.reshape(count, size)
     lengths = np.full(count, size, dtype=np.float64)
     lengths[-1] = len(samples) - size * (count - 1)
-    rms = np.sqrt((blocks * blocks).sum(axis=1) / lengths)
+    energy = (blocks * blocks).sum(axis=1)
     zero = ~np.any(blocks != 0, axis=1)
+    if count > 1 and lengths[-1] < size / 2:
+        energy[-2] += energy[-1]
+        lengths[-2] += lengths[-1]
+        zero[-2] = zero[-2] and zero[-1]
+        energy, lengths, zero = energy[:-1], lengths[:-1], zero[:-1]
+        count -= 1
+    rms = np.sqrt(energy / lengths)
     return np.arange(count) * size / rate, rms, zero, size
 
 
@@ -83,7 +92,7 @@ def measure(samples, rate=RATE, window_s=WINDOW_S, floor_db=FLOOR_DB):
                 "digital_silence_from_s": silent_from, "cut_while_sounding": False, "windows": len(rms)}
     sounding = np.nonzero(db >= peak + floor_db)[0]
     last = int(sounding[-1])
-    end_s = min((last + 1) * size / rate, seconds)
+    end_s = float(starts[last + 1]) if last + 1 < len(starts) else seconds
     return {"seconds": seconds, "peak_dbfs": round(peak, 3), "end_s": round(end_s, 6), "tail_s": round(seconds - end_s, 6),
             "last_sounding_window": {"start_s": round(float(starts[last]), 6), "dbfs": round(float(db[last]), 3)},
             "digital_silence_from_s": silent_from, "cut_while_sounding": last == len(rms) - 1, "windows": len(rms)}
@@ -102,7 +111,8 @@ def record(path, window_s=WINDOW_S, floor_db=FLOOR_DB, label=None):
     path = Path(path)
     samples = decode(path)
     return {"schema_version": SCHEMA, "source": {"path": label or path.name, "sha256": sha256(path)},
-            "method": {"rate": RATE, "channels": "mean", "level": "rms_dbfs", "window_s": window_s, "floor_db": floor_db},
+            "method": {"rate": RATE, "channels": "mean", "level": "rms_dbfs", "window_s": window_s,
+                       "floor_db": floor_db, "partial_window": "merge_below_half"},
             "measure": measure(samples, RATE, window_s, floor_db), "tail": tail_profile(samples, RATE, window_s)}
 
 

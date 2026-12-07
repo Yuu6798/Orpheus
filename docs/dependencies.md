@@ -36,8 +36,18 @@
 ## 2026-10-24 更新（fx）
 
 - **opencv-python-headless 4.14.0.94**（`fx` extra・Apache-2.0）：実験的な演出エンジン `mv fx …` だけが使い、既存コマンドは入れなくても動きます。公開2026-07-28、cp37-abi3 の wheel、NumPy 2.3.5・Python 3.11〜3.13 で pytest 通過。導入は `uv sync --locked --extra fx`。（同じ日に Dependabot で 5.0.0.93 に上げた。今の版は上の表）
-- **fx は ffmpeg だけを使い、ffprobe に依存しません**：構造検査（technical_pass）は `ffmpeg -i` と `ffmpeg -progress` で行います。ffmpeg は PATH のもの、なければ imageio-ffmpeg 同梱版を使います（PATH に ffprobe が無い環境でも動きます）。`ORPHEUS_FFMPEG` で差し替えられます。
+- **fx は ffmpeg だけを使い、ffprobe に依存しません**：構造検査（technical_pass）は `ffmpeg -i` と `ffmpeg -progress` で行います。MV の ffmpeg は `ORPHEUS_FFMPEG` の明示指定、実行可能な imageio-ffmpeg 同梱版、PATH の順です（PATH に ffprobe が無い環境でも動きます）。
 - CI の python job は `--extra fx` で同期し、pytest の後に合成素材（320x180・2秒）で `mv fx demo → mv fx render` の technical_pass を確認します。
+
+## 2026-12-07 更新（MV の FFmpeg 選択）
+
+`ORPHEUS_FFMPEG=/path/to/ffmpeg` はその実体、`ORPHEUS_FFMPEG=system` は PATH の版を指定します。明示した実体が無い・実行できない場合は止まり、別の版には変えません。未指定なら imageio-ffmpeg の wheel 内の実体を直接調べ、3 秒以内の `-version` が成功した版を使います。同梱版が無い・実行できない場合だけ PATH に進み、理由を診断用に残します。`IMAGEIO_FFMPEG_EXE` はこの選択には使いません。
+
+`uv.lock` はパッケージと各 wheel を固定しますが、同梱バイナリは OS・CPU により異なります。0.8.1 では macOS arm64 は 9.0、Windows arm64 は 9.0.1、Linux x86_64 は 9.0.2 です。異なるプラットフォームで同じ版・バイト列になる保証ではありません。過去の描画を再現するときは run に記録された実体を明示し、入力・コード・依存も合わせます。版が変わると描画のキャッシュ鍵も変わります。
+
+この変更は MV の選択器が対象です。独立した model3d の `ffmpeg` パラメーター / `--tool ffmpeg=PATH` は従来どおりです。ffprobe と Blender の版は固定しません。署名による実行制限の回避は行わず、Windows SAC での同梱版の実行は未確認です。
+
+必須の依存監査で検出された `filelock 4.2.4` を、監査用の間接依存として 4.3.3 に更新しました。実行時の直接依存と imageio-ffmpeg の固定版は変更していません。
 
 ## 2026-11-03 更新（model3d）
 

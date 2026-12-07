@@ -70,7 +70,7 @@ uv run orpheus show model3d.vrm.bake_springs
 | [uv](https://docs.astral.sh/uv/) | 0.13.5 以上（`uv self update` か `pip install -U "uv>=0.13.5"`） |
 | Node.js | 22 以上 |
 | pnpm | 11（`package.json` の `packageManager` に固定） |
-| FFmpeg | PATH にあればそれを使う。無ければ同梱の imageio-ffmpeg 版 |
+| FFmpeg | MV は実行可能な imageio-ffmpeg 同梱版を優先。`ORPHEUS_FFMPEG=system` で PATH の版、パス指定で特定の実体を選べる |
 | Blender | `model3d` の描画工程だけ。別プロセスで呼ぶ |
 
 `fx` extra の OpenCV 5.1 の配布済み macOS wheel は macOS 15 以上が必要です。Windows ARM64 wheel は実験的で、OpenCV 内蔵の FFmpeg はありません（Orpheus の FFmpeg 外部プロセスとは別）。
