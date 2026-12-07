@@ -8,8 +8,8 @@ def _workflow_parser(commands):
     workflow = commands.add_parser("workflow", help="purpose-based production plans and completion checks")
     sub = workflow.add_subparsers(dest="workflow_command", required=True)
     plan = sub.add_parser("plan", help="save the required inputs, commands and handoffs for a production")
-    plan.add_argument("target", type=Path, help="MV project directory or dance spec JSON")
-    plan.add_argument("--purpose", choices=["lyric-mv", "dance-edit"], required=True)
+    plan.add_argument("target", type=Path, help="MV project directory, dance spec, or fx timeline JSON")
+    plan.add_argument("--purpose", choices=["lyric-mv", "dance-edit", "fx-timeline"], required=True)
     plan.add_argument("--out", type=Path, help="workflow JSON path (default: beside the target)")
     plan.add_argument("--lyrics", action=argparse.BooleanOptionalAction, default=None,
                       help="declare sung lyrics for a dance edit (otherwise inferred from an existing spec)")
@@ -19,6 +19,7 @@ def _workflow_parser(commands):
     check.add_argument("plan", type=Path)
     check.add_argument("--run", type=Path, help="render run directory (required for dance edits)")
     check.add_argument("--gate-config", type=Path, help="gate config for this dance run; checks are rerun")
+    check.add_argument("--fx-evidence", type=Path, help="fx-timeline evidence JSON (default: plan's fx_evidence, beside the plan)")
     check.add_argument("--out", type=Path, help="write the completion report JSON and Markdown here")
     check.add_argument("--inspect-report", type=Path, action="append", default=[],
                        help="mv inspect report (inspect_report.json) to record; repeatable. Matched to the final video, spec or assets by SHA-256")
@@ -41,6 +42,7 @@ def workflow_command(args):
         return workflow.omit(args.plan, args.stage, args.reason)
     if args.workflow_command == "restore":
         return workflow.restore(args.plan, args.stage)
-    report = workflow.check(args.plan, args.run, args.gate_config, args.out, args.inspect_report)
+    report = workflow.check(args.plan, args.run, args.gate_config, args.out, args.inspect_report,
+                            fx_evidence=args.fx_evidence)
     args.failed = 0 if report["overall"] in {"complete", "complete_with_omissions"} else 1
     return report
