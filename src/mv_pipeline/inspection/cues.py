@@ -14,28 +14,33 @@
 `cues` に書き添えるだけ（「演出との一致」と「異常の可能性」を分けて見られるように）。拍は 0.46 秒ごとのように細かく、どの時刻も
 近くに拍があるので、拍と照明の演出は、明るさ・配色の信号（KIND_CHECKS）にだけ重ねる。
 """
+import math
 from pathlib import Path
 
 import numpy as np
+from jsonschema import Draft202012Validator
 
 from ..io import PipelineError, read_json, sha256
 
 TOLERANCE_S = 0.05
 BEAT_TOLERANCE = 0.1
+# FFmpeg's text probe rounds fractional rates (24000/1001 -> 23.98); match probe.check_video.
+PROBE_FPS_REL_TOL = 2e-3
 CUT_M, CUT_DEG, CUT_LENS_MM = 0.5, 15.0, 2.0       # トラックのカット: コマ間のカメラの飛び（位置・向き・レンズ）
 MOVE_M, MOVE_DEG = 0.05, 1.0                       # トラックの速い動き: コマあたりの移動・向きの変化
 LIGHT_REL = 0.5                                    # トラックの照明の演出: 光の強さの、コマ間の相対の跳ね（|差| / 大きい方）
 # render.stage（tools/model3d の blender_adapter/stage_render.py の static_values・frame_values）が、トラックで省いた値に
 # コマごとに当てる既定のうち、.blend によらない定数（塗りの縁の値と色の既定は .blend で決まり、トラックからは分からない）
 STAGE_DEFAULTS = {"stage": "led", "wall_strength": 1.0, "rim_energy": 1500.0, "beam_gain": 0.9}
-# 演出の種類ごとに、重なりを見る信号（None は全部）。カットは画面全体が変わるので、どの信号でも重なりを書く
+# 演出の種類ごとに、説明しうる信号。カットや拍は瞬間の変化だけ（持続する止まり・揺れ・色ずれを免責しない）。
 KIND_CHECKS = {
-    "cut": None,
+    "cut": {"jump", "glitch", "flicker", "silhouette_pop", "area_pop", "costume_pop", "motion_spike", "teleport"},
     "move": {"motion_spike", "teleport", "jitter", "area_pop", "silhouette_pop", "jump"},
     "beat": {"flicker", "costume_pop"},
     "light": {"flicker", "costume_pop", "costume_drift", "jump"},
+    "still": {"freeze"},
 }
-KIND_TEXT = {"cut": "カット", "move": "カメラの動き", "beat": "拍", "light": "照明"}
+KIND_TEXT = {"cut": "カット", "move": "カメラの動き", "beat": "拍", "light": "照明", "still": "明示した静止"}
 
 
 def _numbers(value, where):
@@ -122,13 +127,79 @@ def from_track(frames, fps):
     return cuts, moves, lights
 
 
+def from_timeline(path, info=None):
+    """fx run の描画記録から、動画の頭を 0 とするカット・フラッシュ・明示された静止を読む。
+
+    fx-shot は静止画が元でも動く。ショットの種別やカット間隔から静止を推測しない。
+    x_inspect_stills は制作側が明示するショット時刻の [start,end) だけを受ける。
+    """
+    path = Path(path).resolve()
+    if not path.is_file():
+        raise PipelineError(f"cues.timeline が見つかりません: {path}")
+    data = read_json(path)
+    schema = read_json(Path(__file__).resolve().parents[1] / "dance" / "dance_timeline.schema.json")
+    errors = list(Draft202012Validator(schema).iter_errors(data))
+    if errors or data.get("schema_version") not in ("dance-timeline/0.1", "dance-timeline/0.2") or "interval" not in data:
+        raise PipelineError("--timeline は fx run の描画記録 timeline.json（dance-timeline/0.1 または 0.2、interval 付き）にしてください")
+    fps, interval = float(data["fps"]), data["interval"]
+    start, duration = float(interval["start"]), int(interval["frames"]) / fps
+    if not all(math.isfinite(v) for v in (fps, start, duration, data["duration_s"])) or fps <= 0 or duration <= 0:
+        raise PipelineError("timeline の fps・interval は有限の正しい値にしてください")
+    if info:
+        if info["kind"] != "video":
+            raise PipelineError("--timeline は動画のときだけ書けます")
+        if not math.isclose(float(info["fps"]), fps, rel_tol=PROBE_FPS_REL_TOL):
+            raise PipelineError("timeline の fps が動画と違います")
+        if data.get("size") and list(data["size"]) != [info["width"], info["height"]]:
+            raise PipelineError("timeline の大きさが動画と違います")
+        if info.get("seconds") is not None and abs(duration - info["seconds"]) > max(2 / fps, 0.05):
+            raise PipelineError("timeline の描画区間の尺が動画と違います")
+    cuts = [float(s["t"]) - start for s in data.get("seam_info", []) if s["kind"] == "cut"]
+    if any(not math.isfinite(t) for t in cuts):
+        raise PipelineError("timeline のカット時刻は有限の秒にしてください")
+    lights = []
+    for flash in data.get("flash_info", []):
+        t = float(flash["t"]) - start
+        raw_window = flash.get("window_s", 0.0)
+        if not isinstance(raw_window, (int, float)) or isinstance(raw_window, bool):
+            raise PipelineError("timeline の flash_info.window_s は秒にしてください")
+        window = float(raw_window)
+        if not math.isfinite(t) or not math.isfinite(window) or window < 0:
+            raise PipelineError("timeline の flash_info の t・window_s が不正です")
+        lights.append([t, t + window])
+    stills = _intervals(data.get("x_inspect_stills", []), "timeline.x_inspect_stills")
+    if any(not math.isfinite(a) or not math.isfinite(b) or a < 0 or a >= b or b > data["duration_s"] for a, b in stills):
+        raise PipelineError("timeline.x_inspect_stills は曲の範囲内の [start,end)（start < end）にしてください")
+
+    def clipped(spans):
+        return [[max(0.0, a), min(duration, b)] for a, b in spans if b >= 0 and a < duration]
+
+    derived = {"cuts": sorted(set(t for t in cuts if 0 < t < duration)), "lights": clipped(lights),
+               "stills": clipped([[a - start, b - start] for a, b in stills])}
+    return derived, {"kind": "timeline", "path": str(path), "sha256": sha256(path), "fps": fps, "size": data.get("size"),
+                     "interval": interval, "intentional_stills": len(derived["stills"])}
+
+
+def validate_timeline_sources(cue_times, info, frames):
+    """init を経由しない設定や、後から差し替えた描画記録も、検品する動画の構造と照合する。"""
+    for source in (cue_times or {}).get("sources", []):
+        if source["kind"] != "timeline":
+            continue
+        if not info.get("fps") or not math.isclose(source["fps"], info["fps"], rel_tol=PROBE_FPS_REL_TOL):
+            raise PipelineError("cues.timeline の fps が動画と違います")
+        if source.get("size") and source["size"] != [info["width"], info["height"]]:
+            raise PipelineError("cues.timeline の大きさが動画と違います")
+        if source["interval"]["frames"] != frames:
+            raise PipelineError("cues.timeline の描画区間のコマ数が動画と違います")
+
+
 def load(spec, base):
     """設定の cues を読む（パスは base 基準）。→ {"cuts", "moves", "lights", "beats"（秒の並び）か "grid", "tolerance_s",
     "beat_tolerance", "sources"}。無ければ None。"""
     if spec is None:
         return None
     offset = float(spec.get("offset_s", 0.0))
-    cues = {"cuts": [], "moves": [], "lights": [], "beats": [], "grid": None, "sources": [],
+    cues = {"cuts": [], "moves": [], "lights": [], "stills": [], "beats": [], "grid": None, "sources": [],
             "tolerance_s": float(spec.get("tolerance_s", TOLERANCE_S)), "beat_tolerance": float(spec.get("beat_tolerance", BEAT_TOLERANCE))}
     if "cuts" in spec:
         cues["cuts"] += _numbers(spec["cuts"], "cues.cuts")
@@ -136,6 +207,19 @@ def load(spec, base):
         cues["moves"] += _intervals(spec["moves"], "cues.moves")
     if "lights" in spec:
         cues["lights"] += _intervals(spec["lights"], "cues.lights")
+    if "stills" in spec:
+        cues["stills"] += _intervals(spec["stills"], "cues.stills")
+        if any(not math.isfinite(a) or not math.isfinite(b) or a >= b for a, b in cues["stills"]):
+            raise PipelineError("cues.stills は有限の [start,end)（start < end）の並びにしてください")
+    if spec.get("timeline"):
+        derived, source = from_timeline(Path(base) / spec["timeline"])
+        # Keep each still's timebase: hand-written seconds belong to the inspected video,
+        # while render-record seconds use that record's exact (possibly fractional) rate.
+        cues["still_timing"] = [{"span": span, "fps": None} for span in cues["stills"]] + [
+            {"span": span, "fps": source["fps"]} for span in derived["stills"]]
+        for key in ("cuts", "lights", "stills"):
+            cues[key] += derived[key]
+        cues["sources"].append({**source, "path": str(spec["timeline"])})
     beats = spec.get("beats")
     if isinstance(beats, dict):
         cues["grid"] = {"period": float(beats["period"]), "k0_time": float(beats["k0_time"])}
@@ -181,6 +265,9 @@ def load(spec, base):
         cues["cuts"] = [t - offset for t in cues["cuts"]]
         cues["moves"] = [[a - offset, b - offset] for a, b in cues["moves"]]
         cues["lights"] = [[a - offset, b - offset] for a, b in cues["lights"]]
+        cues["stills"] = [[a - offset, b - offset] for a, b in cues["stills"]]
+        for still in cues.get("still_timing", []):
+            still["span"] = [t - offset for t in still["span"]]
         cues["beats"] = [t - offset for t in cues["beats"]]
         if cues["grid"]:
             cues["grid"]["k0_time"] -= offset
@@ -217,21 +304,44 @@ def match(event, cues, fps):
 
     for signal in event["signals"]:
         check = signal["check"]
-        a, b = signal["frames"][0] / fps, signal["frames"][1] / fps
+        a, b = signal["frames"][0] / fps, (signal["frames"][1] - 1) / fps
         peak = signal["peak"] / fps
-        for kind in ("cut", "move", "beat", "light"):
+        instantaneous = signal["frames"][1] - signal["frames"][0] <= 2
+        for kind in KIND_CHECKS:
             wanted = KIND_CHECKS[kind]
             if wanted is not None and check not in wanted:
                 continue
             if kind == "cut":
+                if not instantaneous:
+                    continue
                 for cut in cues["cuts"]:
                     if a - tol <= cut <= b + tol:
                         note("cut", cut, peak, check)
+            elif kind == "still":
+                timing = cues.get("still_timing", [{"span": span, "fps": None} for span in cues.get("stills", [])])
+                for still in timing:
+                    start, end = still["span"]
+                    rate = still["fps"]
+                    if rate is None:
+                        covered = start <= a + 1e-9 and signal["frames"][1] / fps <= end + 1e-9
+                        cue_peak = peak
+                    else:
+                        # Compare frame boundaries without using FFmpeg's rounded display fps.
+                        epsilon = rate * 1e-9
+                        covered = start * rate <= signal["frames"][0] + epsilon and signal["frames"][1] <= end * rate + epsilon
+                        cue_peak = signal["peak"] / rate
+                    if covered:
+                        note(kind, [start, end], cue_peak, check)
             elif kind in ("move", "light"):
-                for start, end in cues["moves" if kind == "move" else "lights"]:
-                    if start - tol <= b and a <= end + tol:
+                key = {"move": "moves", "light": "lights"}[kind]
+                for start, end in cues.get(key, []):
+                    # 一部の重なりで長い信号を説明済みにしない。
+                    covered = start - tol <= a and b <= end + tol and (start != end or instantaneous)
+                    if covered:
                         note(kind, [start, end], peak, check)
             else:
+                if not instantaneous:
+                    continue
                 near = _beat_near(peak, cues)
                 if near is None:
                     continue
@@ -242,11 +352,23 @@ def match(event, cues, fps):
     return sorted(found.values(), key=lambda m: (list(KIND_TEXT).index(m["kind"]), m["t"] if not isinstance(m["t"], list) else m["t"][0]))
 
 
+def context(event, cue_times, fps):
+    """信号ごとの演出との整合。expected も正常・採用の判定ではなく、全出来事は review のまま。"""
+    rows = []
+    for index, signal in enumerate(event["signals"]):
+        matches = match({"signals": [signal]}, cue_times, fps)
+        rows.append({"index": index, "check": signal["check"], "frames": signal["frames"],
+                     "status": "expected" if matches else "unexplained", "cues": matches})
+    missing = [r["index"] for r in rows if r["status"] == "unexplained"]
+    status = "expected" if rows and not missing else "partly_explained" if len(missing) < len(rows) else "unexplained"
+    return {"status": status, "signals": rows, "unexplained_signals": missing}
+
+
 def describe(cues):
     """報告用の要約（配列は数だけ）。"""
     if not cues:
         return None
-    return {"cuts": len(cues["cuts"]), "moves": len(cues["moves"]), "lights": len(cues["lights"]),
+    return {"cuts": len(cues["cuts"]), "moves": len(cues["moves"]), "lights": len(cues["lights"]), "stills": len(cues.get("stills", [])),
             "beats": cues["grid"] or len(cues["beats"]), "tolerance_s": cues["tolerance_s"], "beat_tolerance": cues["beat_tolerance"],
             "sources": cues["sources"]}
 

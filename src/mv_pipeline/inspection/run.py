@@ -68,6 +68,7 @@ def _clips_from_config(cfg):
     for item in cfg.clips:
         info, decoded = _video_record(item["path"])
         total = decoded["frames"]
+        cues.validate_timeline_sources(item.get("cues"), info, total)
         first, last = item["frames"] or (0, total)
         notes = []
         if last > total:
@@ -475,6 +476,7 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
         clip = by_id[event["clip"]]
         if clip.get("cues"):
             event["cues"] = cues.match(event, clip["cues"], clip["fps"])
+        event["cue_context"] = cues.context(event, clip.get("cues"), clip["fps"])
     if any(clip.get("cues") for clip in clips):
         cued = [e for e in events if by_id[e["clip"]].get("cues")]
         cue_counts = {"events_with_cue": sum(1 for e in cued if e["cues"]), "events_without_cue": sum(1 for e in cued if not e["cues"]),
@@ -501,7 +503,9 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
         "thresholds": cfg.thresholds, "checks": list(cfg.checks),
         "references": [reference.describe(p, cutout) for p, cutout in zip(palettes, cutouts)],
         "clips": [_clip_report(c, [e for e in events if e["clip"] == c["id"]], [e for e in unused if e["clip"] == c["id"]]) for c in clips],
-        "summary": {"events": len(events), "by_category": by_category, "unused": len(unused), **({"cues": cue_counts} if cue_counts else {})},
+        "summary": {"events": len(events), "by_category": by_category, "unused": len(unused),
+                    "unexplained_events": sum(e["cue_context"]["status"] != "expected" for e in events),
+                    "review_first_limit": report.REVIEW_FIRST_LIMIT, **({"cues": cue_counts} if cue_counts else {})},
         "events": events, "unused": unused, "skipped": skipped, "notes": cfg.notes, "vlm": vlm_state, "fix_plan": "fix_plan.json",
     }
     return result, plan
@@ -513,10 +517,19 @@ def _libraries():
 
 
 def brief(result, out):
-    """CLI の stdout に出す 1〜2 行の要約（--brief）。"""
+    """CLI の stdout に出す短い要約。検査の未実施と、信号単位の未説明を先に知らせる。"""
     by = "・".join(f"{name} {count}" for name, count in result["summary"]["by_category"].items()) or "なし"
-    return (f"inspect {result['overall']}: 出来事 {result['summary']['events']}（{by}）。出来事は要確認で、合否ではない\n"
-            f"report: {Path(out) / 'inspect_report.md'}")
+    missing = "・".join(sorted({s["check"] for s in result["skipped"]})) or "なし"
+    first = report.review_first(result["events"], thresholds=result.get("thresholds"))
+    unexplained = result["summary"].get("unexplained_events",
+                                        sum(e.get("cue_context", {}).get("status") != "expected" for e in result["events"]))
+    lines = [f"inspect {result['overall']}: 出来事 {result['summary']['events']}（{by}）・未説明 {unexplained} 件"
+             f"（先に見る {len(first)} 件）・未実施 {missing}。出来事は要確認で、合否ではない",
+             f"report: {Path(out) / 'inspect_report.md'}"]
+    sheets = result.get("manual_sheets", [])
+    if sheets:
+        lines.append("目視シート: " + "・".join(str(Path(out) / item["path"]) for item in sheets))
+    return "\n".join(lines)
 
 
 def summarize(result, out):
@@ -524,5 +537,6 @@ def summarize(result, out):
     return {"overall": result["overall"], "out": str(out), "run_id": result["run"]["id"], "events": result["summary"]["events"],
             "by_category": result["summary"]["by_category"],
             "unused": result["summary"]["unused"], "skipped": [{k: s[k] for k in ("clip", "check")} for s in result["skipped"]],
+            "unexplained_events": result["summary"].get("unexplained_events"),
             "clips": [{"id": c["id"], "events": c["events"], "inspected": c["inspected"]} for c in result["clips"]],
             "vlm": result["vlm"]["status"], "fix_plan": str(Path(out) / "fix_plan.json"), "report": str(Path(out) / "inspect_report.md")}

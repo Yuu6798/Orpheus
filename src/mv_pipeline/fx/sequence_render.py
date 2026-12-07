@@ -275,7 +275,8 @@ def timeline_record(timeline, size, start=0.0, duration=None, frames=None):
                            "beat_exempt": shot["beat_exempt"], "align": shot["align"]} for index, shot in enumerate(shots[1:])],
             "flash_info": [{"t": shot["start"], "strength": shot["transition_in"]["strength"], "decay_s": 1 / shot["transition_in"]["rate"],
                             "window_s": shot["transition_in"]["window_s"], "mode": "lerp_display", "beat_exempt": shot["beat_exempt"],
-                            "align": shot["align"]} for shot in flashes]}
+                            "align": shot["align"]} for shot in flashes],
+            **({"x_inspect_stills": data["x_inspect_stills"]} if "x_inspect_stills" in data else {})}
 
 
 def _describe_video(video):

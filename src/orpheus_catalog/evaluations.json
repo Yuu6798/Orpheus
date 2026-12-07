@@ -189,6 +189,201 @@
         "別々の機械で走らせたとき・ほかのモデル・ほかの課題"
       ],
       "source": "2026-12-01 の試験の記録（Codex CLI の JSON の記録 12 本・走らせた側の集計・固定した採点器の結果）。組ごとの値は記録から数え直し、走らせた側の集計と 12 本とも一致した。記録・素材・事前登録の文書は公開しない"
+    },
+    {
+      "id": "eval.inspect.cue_reclassification.2026-12-07",
+      "date": "2026-12-07",
+      "recorded_on": "2026-12-07",
+      "kind": "records_review",
+      "question": "検出器と元イベントを変えず、カットによる持続信号の説明と複合イベントの説明を限定すると、最初に確認する一覧はどう変わるか",
+      "targets": [
+        "mv.inspect.check"
+      ],
+      "design": "2026-11の同じ実制作の旧報告7本を読み取り専用で取得。全報告のengine fingerprintは8896320449ff7ccb25e8ccb8890a02ba68f8dc8d3cf84c4e192da9784d2a2d2eで一致。イベントのある6本は取得した設定のSHA-256が各報告のconfig_sha256と一致した。元の検出イベントの複製へcues.context/matchだけを適用し、元ファイルのバイト列とcue情報を除く全イベント項目が不変であることを確認。0件のi2v28は設定が未取得だが再分類するイベントがない。先頭表はreport.review_firstを使い、freezeだけは保持コマ数÷元報告のfreeze_frames（6本とも3）、ほかは未説明信号の値÷閾値で並べる。検出器の再実行と動画の描き直しはしていない",
+      "results": [
+        {
+          "metric": "retained_events",
+          "label": "入力7報告に残した元の検出イベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 851,
+          "n": 851
+        },
+        {
+          "metric": "previous_without_cue",
+          "label": "従来のcue無しイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 54,
+          "n": 851
+        },
+        {
+          "metric": "unexplained_events",
+          "label": "新しい信号単位の未説明を含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 306,
+          "n": 851
+        },
+        {
+          "metric": "unexplained_freeze_events",
+          "label": "freezeを含むイベントのうち未説明として残ったもの",
+          "unit": "events",
+          "stat": "count",
+          "value": 106,
+          "n": 106
+        },
+        {
+          "metric": "review_first_events",
+          "label": "各報告の先頭最大30件に載るイベントの合計",
+          "unit": "events",
+          "stat": "count",
+          "value": 147,
+          "n": 306
+        },
+        {
+          "metric": "review_first_freeze_events",
+          "label": "先頭表のうちfreezeを含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 62,
+          "n": 147
+        },
+        {
+          "metric": "pre_fix_review_first_freeze_events",
+          "label": "同じ再分類でfreezeにも差÷閾値を使っていた修正途中の先頭表",
+          "unit": "events",
+          "stat": "count",
+          "value": 21,
+          "n": 147
+        },
+        {
+          "metric": "i2v28_unexplained",
+          "label": "i2v28: 未説明の信号を含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 0,
+          "n": 0
+        },
+        {
+          "metric": "i2v28_review_first_freeze",
+          "label": "i2v28: 先頭表のうちfreezeを含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 0,
+          "n": 0
+        },
+        {
+          "metric": "sample_r1_unexplained",
+          "label": "sample_r1: 未説明の信号を含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 15,
+          "n": 45
+        },
+        {
+          "metric": "sample_r1_review_first_freeze",
+          "label": "sample_r1: 先頭表のうちfreezeを含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 2,
+          "n": 15
+        },
+        {
+          "metric": "sample_r2_unexplained",
+          "label": "sample_r2: 未説明の信号を含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 21,
+          "n": 48
+        },
+        {
+          "metric": "sample_r2_review_first_freeze",
+          "label": "sample_r2: 先頭表のうちfreezeを含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 7,
+          "n": 21
+        },
+        {
+          "metric": "sample_r3_unexplained",
+          "label": "sample_r3: 未説明の信号を含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 21,
+          "n": 48
+        },
+        {
+          "metric": "sample_r3_review_first_freeze",
+          "label": "sample_r3: 先頭表のうちfreezeを含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 7,
+          "n": 21
+        },
+        {
+          "metric": "main_r2_unexplained",
+          "label": "main_r2: 未説明の信号を含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 67,
+          "n": 213
+        },
+        {
+          "metric": "main_r2_review_first_freeze",
+          "label": "main_r2: 先頭表のうちfreezeを含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 12,
+          "n": 30
+        },
+        {
+          "metric": "main_r3_unexplained",
+          "label": "main_r3: 未説明の信号を含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 93,
+          "n": 283
+        },
+        {
+          "metric": "main_r3_review_first_freeze",
+          "label": "main_r3: 先頭表のうちfreezeを含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 11,
+          "n": 30
+        },
+        {
+          "metric": "main_r4_unexplained",
+          "label": "main_r4: 未説明の信号を含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 89,
+          "n": 214
+        },
+        {
+          "metric": "main_r4_review_first_freeze",
+          "label": "main_r4: 先頭表のうちfreezeを含むイベント",
+          "unit": "events",
+          "stat": "count",
+          "value": 23,
+          "n": 30
+        }
+      ],
+      "headline": "同じ実制作の検品7報告・851件を再検出せずに表示だけ再分類し、旧一覧のcue無し54件に対し、未説明の信号を含む出来事は306件になった。freezeを含む106件はすべて未説明として残る。各報告の先頭最大30件には合計147件、そのうちfreezeは62件。検出率・真偽・閲覧時間は測っていない",
+      "limitations": [
+        "未説明306件は異常306件を意味しない。意図した静止なども含み得る。真偽を見ていないため、recall・precision・品質の向上とは言えない",
+        "先頭表は1報告につき最大30件で、未説明306件のうち147件だけが冒頭に出る。残り159件と演出と整合する545件も全件表・JSONから除かない",
+        "freezeの表示優先度の不備（画素差0が0点となり後ろへ落ちる）をこの再分類で発見し、保持コマ数の比へ修正して同じ記録を数え直した。これは報告の閲覧順の修正で、検出の閾値調整ではない",
+        "旧評価の21ファイルを識別する完全なmanifestと構造化された指摘ファイルは今回の探索では見つからなかった。旧評価のrecallを数え直していない",
+        "1作品の版違いを含む7報告で、互いに独立な制作の標本ではない。元映像の全検査や証拠画像の再生成はこの件数比較に含めない"
+      ],
+      "not_measured": [
+        "元イベントが実際の傷かどうか、見落とし率・誤検出率",
+        "先頭表による人の確認時間・修正時間・トークンの差",
+        "今回の表示変更を使った新しい素材での再検出の結果"
+      ],
+      "source": "読み取り専用で取得した非公開の検品7報告と一致する6設定。公開する識別名はi2v28、sample_r1/r2/r3、main_r2/r3/r4のみ。各report/configのSHA-256と件数はdocs/evaluations.mdの「検品の表示再分類（2026-12-07）」に記録。私人情報・素材・取得元IDは含めない"
     }
   ]
 }

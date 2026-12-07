@@ -207,7 +207,9 @@ def test_the_markdown_names_the_other_colors_of_the_same_check(checked):
     assert "同じ検査のほかの色: #123456" in text
     missing = [s for s in costume["signals"] if s["check"] == "reference_missing"]
     assert missing and all(s["detail"] != costume["summary"] for s in missing)
-    line = next(line for line in text.splitlines() if line.startswith(f"| {costume['id']} |"))
+    # The new priority table is a short summary; color evidence belongs to the full per-clip table.
+    clip_section = text.split(f"## {costume['clip']}（", 1)[1].split("\n## ", 1)[0]
+    line = next(line for line in clip_section.splitlines() if line.startswith(f"| {costume['id']} |"))
     assert all(s["color"] in line for s in missing) and "sheet.png（front） と照合" in line      # 主でない設定画の信号も、色と設定画を表に出す
     assert "ほかの信号: " not in line or "設定画の色の欠け" not in line.split("ほかの信号: ")[1]
 
@@ -1307,7 +1309,7 @@ def test_events_at_cues_stay_as_candidates_and_say_which_cue(small_demo, tmp_pat
     assert result["summary"]["cues"] == {"events_with_cue": 1, "events_without_cue": len(result["events"]) - 1, "events_unchecked": 0}
     assert result["clips"][0]["cues"]["cuts"] == 1
     text = (out / "inspect_report.md").read_text(encoding="utf-8")
-    assert "演出の時刻と重なる: カット 1.25 秒" in text and "重ならない出来事から見てください" in text
+    assert "演出の時刻と重なる: カット 1.25 秒" in text and "未説明の信号を含む出来事を先に見てください" in text
     for md in (tmp_path / "plain" / "inspect_report.md", out / "inspect_report.md"):   # 冒頭の箇条書きと一覧の表の間は空行（md の表として読まれる）
         lines = md.read_text(encoding="utf-8").splitlines()
         header = next(i for i, line in enumerate(lines) if line.startswith("| クリップ |"))

@@ -274,6 +274,17 @@ def test_plan_text_lists_shots_beats_and_snaps(tmp_path):
     assert "ショット 3" in text and "xfade 0.3s" in text and "(snap 1.100→)" in text and " 2+0.000" in text
 
 
+def test_explicit_inspection_stills_survive_in_the_record_without_being_inferred(tmp_path):
+    write_shots(tmp_path)
+    raw = timeline_dict([{"spec": "a.json", "start": 0}])
+    assert "x_inspect_stills" not in sequence.timeline_record(parse(tmp_path, raw), (160, 90))
+    raw["x_inspect_stills"] = [[0.5, 1.0]]
+    timeline = parse(tmp_path, raw)
+    raw["x_inspect_stills"][0][0] = 0
+    record = sequence.timeline_record(timeline, (160, 90))
+    assert record["x_inspect_stills"] == [[0.5, 1.0]]
+
+
 # ---- 描画（cv2） ----------------------------------------------------------------------------
 
 @pytest.fixture
