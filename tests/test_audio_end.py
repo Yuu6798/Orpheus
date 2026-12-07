@@ -34,13 +34,38 @@ def _wav(path, parts):
 def test_windows_and_the_sounding_end():
     samples = np.concatenate([np.full(int(0.25 * audio_end.RATE), 0.5, np.float32), np.zeros(int(0.3 * audio_end.RATE), np.float32)])
     starts, rms, zero, size = audio_end.windows(samples, audio_end.RATE, 0.1)
-    assert size == 2205 and len(rms) == 6 and np.allclose(starts, np.arange(6) * 0.1)
+    # int() leaves 1102 samples, just below half of a 2205-sample window.
+    assert size == 2205 and len(rms) == 5 and np.allclose(starts, np.arange(5) * 0.1)
     assert rms[0] == pytest.approx(0.5) and rms[2] == pytest.approx(0.5 * math.sqrt(1102 / 2205), rel=1e-3) and rms[3] == 0.0
-    assert list(zero) == [False, False, False, True, True, True]
+    assert list(zero) == [False, False, False, True, True]
     m = audio_end.measure(samples)
     assert m["end_s"] == pytest.approx(0.3) and m["tail_s"] == pytest.approx(0.25, abs=1e-3)       # 標本の数の丸め
     assert m["digital_silence_from_s"] == pytest.approx(0.3)
     assert not m["cut_while_sounding"] and m["peak_dbfs"] == pytest.approx(20 * math.log10(0.5), abs=1e-3)
+
+
+@pytest.mark.parametrize("extra,windows,cut", [(0, 2, True), (1, 2, True), (49, 2, True), (50, 3, False), (99, 3, False)])
+def test_partial_window_boundary_preserves_samples(extra, windows, cut):
+    samples = np.r_[np.full(200, 0.5), np.zeros(extra)]
+    starts, rms, zero, size = audio_end.windows(samples, 1000, 0.1)
+    assert len(rms) == windows
+    if 0 < extra < 50:
+        assert rms[-1] == pytest.approx(0.5 * math.sqrt(100 / (100 + extra)))
+        assert not zero[-1]
+    result = audio_end.measure(samples, rate=1000)
+    assert result["cut_while_sounding"] is cut
+    assert result["end_s"] == pytest.approx(len(samples) / 1000 if cut else 0.2)
+    assert audio_end.measure(np.full(20, 0.5), rate=1000)["end_s"] == 0.02
+    with pytest.raises(PipelineError, match="標本"):
+        audio_end.measure(np.array([]), rate=1000)
+
+
+def test_audible_short_remainder_is_merged_without_losing_energy():
+    samples = np.r_[np.zeros(100), np.full(10, 0.5)]
+    _, rms, zero, _ = audio_end.windows(samples, 1000, 0.1)
+    assert rms[0] == pytest.approx(math.sqrt(10 * 0.25 / 110))
+    assert not zero[0]
+    assert audio_end.measure(samples, rate=1000)["end_s"] == 0.11
 
 
 def test_quiet_tails_below_the_floor_do_not_count():
@@ -84,6 +109,7 @@ def test_the_gate_reports_how_long_the_picture_stays_after_the_sound(tmp_path):
     assert report["schema_version"] == "gate-tail-report/0.1" and report["video"]["seconds"] == pytest.approx(1.5)
     assert m["audio_end_s"] == pytest.approx(1.0, abs=0.11) and m["picture_after_s"] == pytest.approx(0.5, abs=0.11)
     assert report["status"] == "pass" and (out / "tail_report.json").is_file()
+    assert report["method"]["partial_window"] == "merge_below_half"
     long_tail, _ = tail.run(_video(tmp_path, song, 3.0), out=tmp_path / "long", max_tail_s=1.0)
     assert long_tail["status"] == "warn" and "続きます" in long_tail["reasons"][0]
     cut = _wav(tmp_path / "cut.wav", [(3.0, 0.5)])
@@ -107,6 +133,22 @@ def test_a_late_audio_stream_is_measured_on_the_picture_timeline(tmp_path):
     assert report["status"] == "pass" and report["tail"][0][0] >= 2.0 - 0.05
     on_time, _ = tail.run(aligned, out=tmp_path / "aligned")
     assert on_time["measure"]["audio_start_s"] == pytest.approx(0.0, abs=0.05)
+
+
+@pytest.mark.parametrize("parts,expected", [([(2.0, 0.5)], "warn"), ([(1.5, 0.5), (0.5, 0.0)], "pass")])
+def test_system_and_bundled_decoders_agree_on_tail_decision(tmp_path, monkeypatch, parts, expected):
+    import shutil
+    from mv_pipeline.ffmpeg_runtime import bundled_ffmpeg
+    bundle, system = bundled_ffmpeg(), shutil.which("ffmpeg")
+    if not bundle or not system or bundle == system:
+        pytest.skip("two independently installed FFmpeg decoders are required")
+    video = _video(tmp_path, _wav(tmp_path / "song.wav", parts), 2.0)
+    reports = []
+    for index, binary in enumerate((system, bundle)):
+        monkeypatch.setenv("ORPHEUS_FFMPEG", binary)
+        reports.append(tail.run(video, out=tmp_path / f"decoder-{index}")[0])
+    assert [report["status"] for report in reports] == [expected, expected]
+    assert reports[0]["measure"]["cut_while_sounding"] == reports[1]["measure"]["cut_while_sounding"]
 
 
 def test_the_gate_settings_and_silent_videos_are_checked(tmp_path):
