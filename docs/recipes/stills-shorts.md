@@ -8,7 +8,7 @@
 - technical_pass（機械の検査）と採否を分けて書く。採否は依頼した人が決める。
 - 歌詞の時刻は確認済みのものを使う（推定の時刻を確定扱いにしない）。
 - 素材と動画は Git に入れない。送信・公開しない。
-- `mv workflow plan/check` は使わない。check は Remotion の標準工程しか見ないので、fx で描いたこの道筋は必ず `incomplete` になる。完了は、このレシピの確認（明滅・一覧・検品）で言う（AGENTS.md の例外。2026-12-01 のユーザーの判断。workflow に載せる口を作るかは WORKFLOW-EXT-1 で未決）。
+- 全尺・原寸の背景と、欠番なしの無変形透過PNG → overlay → deliver は `mv workflow plan P/timeline.json --purpose fx-timeline --lyrics` で記録する。拍を使わなければ `mv workflow omit P/workflow.json beats --reason "理由"`。確認済み時刻・実測PNG・gate・証拠ファイルは [歌詞MVのレシピ](lyric-mv.md) と同じ。旧 overlay style・拡縮・時刻移動を残す経路は現在の完了確認の対象外で、未確認事項を併記する。
 
 ## 流れ
 
@@ -41,16 +41,17 @@
    ```
    - `P/timings.json` は確認済みの時刻: `{"audio_sha256": "<P/lyrics/analysis.json の audio.sha256>", "lyrics": [{"id": "lyric-001", "text": "…", "start_s": 0.4, "end_s": 2.6}, …]}`。`id` と `text` は `analysis.json` の `lyrics` の順のまま写す（形は `docs/runbook.md`）。
    - `ShortsLyricLayer` は、縦画面の操作部品の目安（下 0.80〜・右 0.86〜）を避けて、字の下端を画面の高さの 0.78 に、左右を幅の 15% ずつ空けて置く。目安なので、スマホで確かめる。
-   - Node・Remotion・ブラウザーが要る（`pnpm install --frozen-lockfile`。初回は Remotion がブラウザーを取りに行くことがある。手元にあれば `ORPHEUS_BROWSER` で指す）。
+   - Node・Remotion・ブラウザーとloopback通信が要る（`pnpm install --frozen-lockfile`。初回は Remotion がブラウザーを取りに行くことがある。手元にあれば `ORPHEUS_BROWSER` で指す）。loopback禁止なら外部PNGを使う。
    - JIZURA など外で描いた歌詞の透過連番を使うなら、この段を飛ばし、次の `layers.json` の `path` にその連番を書く。
 5. **重ねる**: `P/layers.json` を書いて重ねる。
    ```json
    {"schema_version": "fx-overlay-layers/0.1",
-    "layers": [{"path": "layer_runs/<run_id>/frames", "first_frame": 0, "missing": "transparent", "style": {"shadow": {}, "backdrop": {}}}]}
+    "layers": [{"path": "layer_runs/<run_id>/frames", "first_frame": 0, "missing": "error"}]}
    ```
    ```sh
    uv run mv overlay --base P/fx_runs/<run_id>/timeline.mp4 --layers P/layers.json --crf 16
    ```
+   - workflowへ渡す連番は同寸法・同fps・全尺のstraight α。影・帯・拡縮・不透明度・時刻移動はPNGに焼く。欠番を透明で埋めて完了扱いにしない。文字の重なる位置に複数行を出す場合は行別連番にして `gate timeline --frames DIR:行id` で測る。
 6. **音と書き出し**: `uv run mv deliver join P/fx_runs/<run_id>/overlay_runs/<run_id>/overlay.mp4 --out P/master.mp4 --audio P/song.wav`（頭 0.02 秒・終わり 0.25 秒のフェードが既定）。
 7. **確かめる**:
    ```sh
@@ -60,6 +61,11 @@
    uv run mv inspect check P/inspect/inspect.json --brief
    ```
    - 検品の出来事は要確認で、合否ではない。カットに重なる出来事には、カットが書き添えられる。
+   - [歌詞MVのレシピ](lyric-mv.md)に従って `gate check` と `workflow check P/workflow.json` を実行する。元の映像・連番・音・出力の変更や欠落を確認する。工程完了は作品の採用を意味しない。
+
+## 工程接続の追加確認（2026-12-07、合成素材だけ）
+
+`examples/fx_mv/run.py ... --width 180 --height 320` で8秒・12fps・2行の外部PNGを通し、背景 → 無変形合成 → 音声付き動画の technical_pass と workflow の `complete` を確認した。拍は合成音の既知の120 BPM、歌詞は合成表示区間で、歌唱・人の試聴・作品採用はない。Remotion層や下記の旧style設定まで検証した結果ではない。この範囲だけ、以前の「fx Shortsではworkflowを使わない」という例外を解除した。
 
 ## 確かめたこと（2026-12-01、Windows の PC、合成素材だけ）
 
