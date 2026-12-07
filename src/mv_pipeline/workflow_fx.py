@@ -1,0 +1,300 @@
+"""Evidence checks for the fx timeline -> overlay -> deliver production route.
+
+Runs and current inputs are joined by SHA-256, never by filenames alone. Gate
+checks are rerun on the selected master; unmeasured singing remains unmeasured.
+This is a completion check, not approval of the work or its artistic quality.
+"""
+import tempfile
+from pathlib import Path
+
+from .io import read_json, safe_path, sha256
+from .validate import require
+
+SCHEMA = "orpheus-fx-evidence/0.1"
+
+
+def _path(base, value, label):
+    require(isinstance(value, str) and bool(value.strip()), f"Missing evidence path: {label}")
+    return (base / value).resolve()
+
+
+def _run(folder, kind, size, interval):
+    from .workflow import _object, _file_hash
+    manifest = _object(folder / "manifest.json")
+    require(manifest.get("schema_version") == "fx-run/0.1" and manifest.get("kind") == kind,
+            f"Not a {kind} run: {folder}")
+    require(manifest.get("status") == "succeeded" and manifest.get("technical_pass") is True,
+            f"The {kind} run did not pass technical verification")
+    require(manifest.get("interval") == interval, f"The {kind} run is partial or has different timing")
+    output = manifest.get("output", {})
+    require(output.get("scale") == 1.0 and output.get("size") == size,
+            f"A scaled {kind} preview cannot complete the workflow")
+    variant = manifest.get("variants", {}).get(kind, {})
+    require(variant.get("technical_pass") is True and variant.get("frames") == interval["frames"],
+            f"The {kind} output did not pass full-length verification")
+    video = safe_path(folder, variant.get("path"))
+    _file_hash(video, variant.get("sha256"))
+    return manifest, video
+
+
+def _overlay_inputs(manifest, base, background, size):
+    from .workflow import _file_hash
+    from .fx import overlay
+    record = manifest["overlay"]
+    source = record["base"]
+    _file_hash(background, source.get("sha256"))
+    _file_hash(_path(base, source.get("path"), "overlay.base"), source.get("sha256"))
+    require(source.get("kind") == "video" and source.get("size") == size,
+            "Overlay base is not the selected full-size timeline video")
+    layers = record.get("layers", [])
+    require(bool(layers), "Overlay has no layers")
+    for layer in layers:
+        path = _path(base, layer.get("path"), "overlay.layer")
+        current = overlay.select_frames(overlay.describe_layer(path, layer.get("options")),
+                                        manifest["interval"]["frames"])
+        # Absolute/relative path spelling does not change content identity.
+        require({**current, "path": str(path)} == {**layer, "path": str(path)},
+                f"Overlay layer content or settings changed: {path}")
+    audio = record.get("audio")
+    if audio:
+        _file_hash(_path(base, audio.get("path"), "overlay.audio"), audio.get("sha256"))
+    return layers
+
+
+def _lyrics(timeline, overlay_layers, base, config, config_base, project=None, audio=None, audio_start=0.0):
+    """Rebuild the alpha-derived timing and bind those exact frames to the overlay."""
+    from .workflow import _file_hash
+    from .gate import frames_timeline
+    from .fx import overlay
+    measured = timeline.get("measured") or {}
+    require(measured.get("tool") == "mv gate timeline", "Lyrics need mv gate timeline's measured alpha evidence")
+    require(not measured.get("unseen_lines"), "Some lyric lines were not visible in the measured frames")
+    sources = measured.get("sources", {})
+    props_record = sources.get("props", {})
+    props = _path(base, props_record.get("path"), "lyrics.props")
+    _file_hash(props, props_record.get("sha256"))
+    if project is not None:
+        from . import validate
+        from .workflow import _object
+        analysis_path = project / "analysis.json"
+        analysis = _object(analysis_path)
+        validate.analysis(analysis, project)
+        sources = _object(props).get("sources", {})
+        _file_hash(analysis_path, sources.get("analysis_sha256"))
+        require(sources.get("audio_sha256") == analysis["audio"]["sha256"], "Props use a different lyric-project audio")
+        digest, sound = sha256(audio), analysis["audio"]
+        require((digest == sound["source_sha256"] and audio_start == sound["source_start_s"])
+                or (digest == sound["sha256"] and audio_start == 0.0),
+                "Lyric project and delivered audio use a different source or origin")
+    sources = measured.get("sources", {})
+    hints_record = sources.get("hints")
+    hints = _path(base, hints_record.get("path"), "lyrics.hints") if hints_record else None
+    if hints is not None:
+        _file_hash(hints, hints_record.get("sha256"))
+    sequence_args = []
+    for source in sources.get("frames", []):
+        folder = _path(base, source.get("frames"), "lyrics.frames")
+        candidates = [layer for layer in overlay_layers if layer.get("kind") == "frames"
+                      and _path(base, layer.get("path"), "overlay.layer") == folder]
+        require(len(candidates) == 1, f"Measured lyric sequence is not uniquely present in the overlay: {folder}")
+        layer = candidates[0]
+        options = {**layer.get("options", {}), "first_frame": None}
+        require(options == overlay._record_options(overlay.PLAIN),
+                "Lyric timing currently requires full-size, unshifted, plain alpha layers; bake transforms into the PNGs")
+        require(layer.get("size") == timeline.get("size"), "Lyric layer size differs from the measured timeline")
+        hashes = [item["sha256"] for item in layer.get("files", [])]
+        require(hashes == source.get("sha256") and len(hashes) == source.get("count"),
+                "Measured lyric frames differ from the overlay's frames")
+        line = source.get("line")
+        sequence_args.append(str(folder) + (f":{line}" if line is not None else ""))
+    require(bool(sequence_args), "No measured lyric sequences")
+    rebuilt, _ = frames_timeline.build(sequence_args, props, measured.get("layer"), hints,
+                                      measured.get("alpha_threshold"))
+    require(not rebuilt["measured"]["unseen_lines"] and all(row.get("measured") is True for row in rebuilt["lyrics"]),
+            "Some lyric lines are not visible in the actual overlay frames")
+    for key in ("lyrics", "lyric_fade", "ui_regions"):
+        require(timeline.get(key) == rebuilt.get(key), f"Lyric timing/geometry no longer matches its frames: {key}")
+    require(rebuilt["size"] == timeline["size"] and rebuilt["fps"] == timeline["fps"]
+            and rebuilt["interval"]["start"] == timeline["interval"]["start"]
+            and rebuilt["interval"]["frames"] == timeline["interval"]["frames"], "Lyric frames cover a different interval")
+    confirmed_path = _path(config_base, config.get("confirmed"), "gate.confirmed")
+    confirmed = read_json(confirmed_path)
+    measured_path = _path(config_base, config.get("measured_lines"), "gate.measured_lines")
+    measured_lines = read_json(measured_path)
+    lines = timeline.get("lyrics", [])
+    require(bool(lines) and isinstance(confirmed, list) and bool(confirmed), "Confirmed lyric lines are required")
+    require(isinstance(measured_lines, list) and [row["text"] for row in measured_lines] == [row["text"] for row in lines],
+            "gate lines text/order differs from the displayed lyrics")
+    # One confirmation for every displayed occurrence, including repeated text.
+    wanted = sorted((row["text"], round(float(row["start"]), 6)) for row in lines)
+    found = sorted((row["text"], round(float(row["start"]), 6)) for row in confirmed)
+    from .gate import checks
+    epsilon = {**checks.THRESHOLDS, **config.get("thresholds", {})}["confirmed_eps_s"]
+    require(len(found) == len(wanted) and all(a[0] == b[0] and abs(a[1] - b[1]) <= epsilon for a, b in zip(found, wanted)),
+            "Confirmed lyric lines do not cover every displayed line at its current time")
+    selected = config.get("lyric_layers") or config.get("lyric_layer", "band")
+    selected = [selected] if isinstance(selected, str) else selected
+    require({row["layer"] for row in lines} <= set(selected), "Gate lyric layers do not cover every displayed line")
+    return [props, confirmed_path, measured_path]
+
+
+def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media):
+    from .workflow import _object, _file_hash, _attempt, _set
+    from .fx import sequence_render, sequence_spec, timeline as timing
+
+    if not target.exists():
+        return None
+
+    def direction():
+        timeline = sequence_spec.load_timeline(target)
+        sequence_render.plan_text(target)
+        _set(rows, "direction", "pass", "現在のtimelineからショット・つなぎ・秒の表を再計算", [target])
+        return timeline
+    timeline = _attempt(rows, "direction", direction)
+    if timeline is None:
+        return None
+    evidence_path = Path(evidence_path).resolve()
+    if not evidence_path.is_file():
+        _set(rows, "inputs", "pending", f"fx-evidence.json が必要です: {evidence_path}")
+        return None
+    base = evidence_path.parent
+
+    def inputs():
+        evidence = _object(evidence_path)
+        require(evidence.get("schema_version") == SCHEMA, f"Expected {SCHEMA}")
+        if plan.get("lyrics") is None:
+            _set(rows, "inputs", "pending", "歌詞の有無を --lyrics / --no-lyrics で明示してください", [evidence_path])
+            return None
+        audio = _path(base, evidence.get("audio"), "audio")
+        require(audio.is_file() and audio.stat().st_size > 0, f"Missing or empty audio: {audio}")
+        sha256(audio)  # Also proves the current file is readable.
+        _set(rows, "inputs", "pass", "音源・timeline・歌詞の有無が明示されています", [target, audio, evidence_path])
+        return evidence, audio
+    loaded = _attempt(rows, "inputs", inputs)
+    if loaded is None:
+        return None
+    evidence, audio = loaded
+    # Older render/measurement records preserve the invoking process's relative
+    # paths. Evidence's own references are relative to its file, not that process.
+    record_base = _path(base, evidence["record_base"], "record_base") if evidence.get("record_base") else Path.cwd()
+    data = timeline.data
+    size = [data["output"]["width"], data["output"]["height"]]
+    fps, duration = data["output"]["fps"], data["duration_s"]
+    interval = {"start": 0.0, "duration": duration, "fps": fps, "frames": timing.frame_count(duration, fps)}
+    background_record = sequence_render.timeline_record(timeline, size)
+    current_shots = _attempt(rows, "assets", lambda: sequence_render._shot_records(timeline))
+    if current_shots is None:
+        return None
+    if not evidence.get("timeline_run") and run_dir is None:
+        _set(rows, "render", "pending", "timeline_run の成功記録が必要です")
+        return None
+
+    def rendered():
+        from .deliver import SCHEMA as DELIVER_SCHEMA
+        run = Path(run_dir).resolve() if run_dir is not None else _path(base, evidence.get("timeline_run"), "timeline_run")
+        manifest, background = _run(run, "timeline", size, interval)
+        _file_hash(run / "fx_timeline.json", timeline.sha256)
+        require(manifest.get("timeline", {}).get("sha256") == timeline.sha256, "The run uses a different timeline spec")
+        require(_object(run / "timeline.json") == background_record, "The run timeline record differs from its current spec")
+        if manifest.get("shots") != current_shots:
+            _set(rows, "assets", "fail", "現在のショット・画像・マスク・動画・連番とrunのsha256が違います", [run / "manifest.json"])
+            return None
+        hooks = manifest.get("hooks")
+        if hooks:
+            _file_hash(_path(record_base, hooks.get("path"), "hooks"), hooks.get("sha256"))
+        _set(rows, "assets", "pass", "現在のショットと全参照素材をrunのsha256へ照合", [target, run / "manifest.json"])
+        media["assets"] = {item["sha256"] for item in current_shots if "video" in item}
+        media["spec_sha256"] = timeline.sha256
+        layers, last_video = [], background
+        if evidence.get("overlay_run"):
+            overlay_run = _path(base, evidence["overlay_run"], "overlay_run")
+            overlay_interval = {**interval, "duration": interval["frames"] / fps}
+            overlay_manifest, last_video = _run(overlay_run, "overlay", size, overlay_interval)
+            layers = _overlay_inputs(overlay_manifest, record_base, background, size)
+        elif plan["lyrics"]:
+            _set(rows, "render", "pending", "歌詞ありの制作には overlay_run が必要です")
+            return None
+        if not evidence.get("deliver"):
+            _set(rows, "render", "pending", "deliver join の記録が必要です")
+            return None
+        deliver_path = _path(base, evidence["deliver"], "deliver")
+        delivered = _object(deliver_path)
+        require(delivered.get("schema_version") == DELIVER_SCHEMA and delivered.get("technical_pass") is True,
+                "Deliver technical verification has not passed")
+        require(delivered.get("frames") == interval["frames"] and delivered.get("fps") == fps,
+                "Deliver has a different frame count or fps")
+        segments = delivered.get("segments", [])
+        require(len(segments) == 1, "Deliver must join the selected complete timeline/overlay video")
+        _file_hash(last_video, segments[0].get("sha256"))
+        _file_hash(_path(record_base, segments[0].get("path"), "deliver.segment"), segments[0].get("sha256"))
+        sound = delivered.get("audio") or {}
+        _file_hash(audio, sound.get("sha256"))
+        _file_hash(_path(record_base, sound.get("path"), "deliver.audio"), sound.get("sha256"))
+        start = evidence.get("audio_start_s", 0.0)
+        require(sound.get("start_s") == start, "Deliver audio origin differs from the declared origin")
+        if data.get("audio"):
+            _file_hash(timeline.resolve(data["audio"]["path"]), sound.get("sha256"))
+            require(data["audio"]["offset_s"] == start, "Timeline and deliver use different audio origins")
+        master_record = delivered.get("master", {})
+        master = _path(record_base, master_record.get("path"), "deliver.master")
+        _file_hash(master, master_record.get("sha256"))
+        _set(rows, "render", "pass", "全尺・原寸の背景→合成→音付け→元データをsha256で照合", [run / "manifest.json", deliver_path, master])
+        media["final_video"] = master
+        return master, layers
+    result = _attempt(rows, "render", rendered)
+    if result is None:
+        return None
+    master, layers = result
+    config_value = gate_config if gate_config is not None else evidence.get("gate_config")
+    if config_value is None:
+        _set(rows, "verification", "pending", "同じ元データを見た gate_config が必要です")
+        return None
+
+    def verified():
+        from .gate import checks, tail
+        config_path = Path(gate_config).resolve() if gate_config is not None else _path(base, config_value, "gate_config")
+        config = _object(config_path)
+        config_base = config_path.parent
+        require(_path(config_base, config.get("video"), "gate.video") == master,
+                "Gate must inspect the selected deliver master")
+        if config.get("master"):
+            require(_path(config_base, config["master"], "gate.master") == master, "Gate master belongs to a different run")
+        gate_timeline_path = _path(config_base, config.get("timeline"), "gate.timeline")
+        gate_timeline = _object(gate_timeline_path)
+        for key, value in background_record.items():
+            if key not in {"lyrics", "lyric_fade", "ui_regions"}:
+                require(gate_timeline.get(key) == value, f"Gate timeline differs from the selected fx run: {key}")
+        if config.get("beats"):
+            grid = _object(_path(config_base, config["beats"], "gate.beats"))
+            require(background_record["beats"] is not None and
+                    {"beats": grid.get("beats", grid.get("beats_s", [])), "downbeats": grid.get("downbeats", [])} == background_record["beats"],
+                    "Gate beats differ from the current timeline")
+        if plan["lyrics"]:
+            project = _path(base, evidence["lyrics_project"], "lyrics_project") if evidence.get("lyrics_project") else None
+            lyric_evidence = _attempt(rows, "lyrics", lambda: _lyrics(gate_timeline, layers, record_base, config, config_base,
+                                                                     project, audio, evidence.get("audio_start_s", 0.0)))
+            if lyric_evidence is not None:
+                _set(rows, "lyrics", "pass", "確認済み全行を、重ねた連番の実表示時刻と照合。歌唱の推定は実測に格上げしません", lyric_evidence)
+        else:
+            require(not gate_timeline.get("lyrics"), "Lyrics are present despite --no-lyrics")
+            _set(rows, "lyrics", "pass", "歌詞なしを明示", [evidence_path])
+        require("tail" in config and config["tail"] is not None, "Gate config must include tail to inspect the same master")
+        def run_gate(folder):
+            report, folder = checks.run(config_path, folder)
+            tail_report = _object(folder / tail.REPORT_NAME)
+            _file_hash(master, tail_report.get("video", {}).get("sha256"))
+            return report
+        if out is None:
+            with tempfile.TemporaryDirectory(prefix="orpheus-workflow-fx-") as temporary:
+                report = run_gate(Path(temporary))
+        else:
+            report = run_gate(Path(out) / "gate_report")
+        lookup = {row["check"]: row for row in report["checks"]}
+        beat = lookup["拍"]
+        _set(rows, "beats", "pass" if beat["status"] == "pass" else "fail" if beat["status"] == "fail" else "pending",
+             beat["summary"], [config_path, gate_timeline_path])
+        rows["beats"]["gate_status"] = beat["status"]
+        _set(rows, "verification", "fail" if report["overall"] == "fail" else "pass",
+             f"同じ元データでgateとtailを再実行: {report['overall']}。要確認・未検査はgate報告に保持", [config_path, master])
+        return report
+    return _attempt(rows, "verification", verified)

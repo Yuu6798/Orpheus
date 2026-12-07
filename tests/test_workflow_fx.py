@@ -1,0 +1,220 @@
+"""Real tiny renders, then damaged or mismatched evidence. No artwork is accepted."""
+import shutil
+import wave
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from mv_pipeline import deliver, encode, workflow
+from mv_pipeline.fx import overlay, sequence_render
+from mv_pipeline.gate import frames_timeline
+from mv_pipeline.io import atomic_json, read_json
+
+
+def build(root, *, beats=True, lyrics=False, invisible=False):
+    pytest.importorskip("cv2")
+    root.mkdir()
+    audio = root / "song.wav"
+    rate = 48000
+    t = np.arange(2 * rate) / rate
+    signal = (0.3 * np.sin(2 * np.pi * 440 * t) * (t < 1.5) * 32767).astype("<i2")
+    with wave.open(str(audio), "wb") as stream:
+        stream.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+        stream.writeframes(signal.tobytes())
+    video = root / "source.mp4"
+    encode.write_video(video, (np.full((48, 64, 3), 30 + k, dtype=np.uint8) for k in range(20)), (64, 48), 10, 23, 20)
+    timeline_path = root / "timeline.json"
+    spec = {"schema_version": "fx-timeline/0.2", "output": {"width": 64, "height": 48, "fps": 10}, "duration_s": 2.0,
+            "shots": [{"video": {"path": "source.mp4"}, "start": 0}, {"video": {"path": "source.mp4"}, "start": 1}]}
+    if beats:
+        spec["beats"] = {"bpm": 120, "count": 8}
+    atomic_json(timeline_path, spec)
+    rendered = sequence_render.render_run(timeline_path, out=root / "runs", quiet=True)
+    gate_timeline = read_json(rendered["timeline"])
+    evidence = {"schema_version": "orpheus-fx-evidence/0.1", "audio": "song.wav",
+                "timeline_run": rendered["run_dir"], "gate_config": "gate.json"}
+    config = {"timeline": "gate-timeline.json", "video": "master.mp4", "tail": {}}
+    final_video = Path(rendered["video"])
+    if lyrics:
+        frames = root / "captions"
+        frames.mkdir()
+        for index in range(20):
+            rgba = np.zeros((48, 64, 4), dtype=np.uint8)
+            if 2 <= index < 10 and not invisible:
+                rgba[32:38, 8:50] = [255, 255, 255, 255]
+            Image.fromarray(rgba).save(frames / f"frame_{index:04d}.png")
+        atomic_json(root / "props.json", {"schema_version": "remotion-props/0.1", "fps": 10, "width": 64, "height": 48,
+                    "duration_frames": 20, "lines": [{"id": "line-1", "text": "fixture", "display": "fixture", "sung": True,
+                    "start_frame": 2, "end_frame": 10}], "beats": {"frames": [], "downbeat_frames": []}})
+        measured, _ = frames_timeline.build([f"{frames}:line-1"], root / "props.json", "band")
+        if invisible:
+            measured["measured"]["unseen_lines"] = []  # A forged summary must not override the actual pixels.
+        measured.update({key: value for key, value in gate_timeline.items() if key not in {"lyrics", "lyric_fade", "ui_regions"}})
+        gate_timeline = measured
+        atomic_json(root / "layers.json", {"schema_version": "fx-overlay-layers/0.1", "layers": [{"path": "captions", "first_frame": 0}]})
+        combined = overlay.run_overlay(final_video, [], layers_file=root / "layers.json", out=root / "overlays", quiet=True)
+        evidence["overlay_run"] = combined["run_dir"]
+        final_video = Path(combined["output"])
+        atomic_json(root / "confirmed.json", [{"text": "fixture", "start": 0.2}])
+        atomic_json(root / "measured-lines.json", [{"text": "fixture", "start": 0.2, "method": "estimate"}])
+        config.update(confirmed="confirmed.json", measured_lines="measured-lines.json")
+    result = deliver.join([final_video], root / "master.mp4", audio=audio)
+    evidence["deliver"] = "master.deliver.json"
+    atomic_json(root / "gate-timeline.json", gate_timeline)
+    atomic_json(root / "gate.json", config)
+    atomic_json(root / "fx-evidence.json", evidence)
+    workflow.create_plan(timeline_path, "fx-timeline", lyrics=lyrics)
+    return root
+
+
+@pytest.fixture(scope="module")
+def productions(tmp_path_factory):
+    parent = tmp_path_factory.mktemp("fx-evidence-fixtures")
+    return {"plain": build(parent / "plain"), "lyrics": build(parent / "lyrics", lyrics=True),
+            "no-beats": build(parent / "no-beats", beats=False)}
+
+
+@pytest.fixture
+def production(tmp_path, productions, request):
+    source = productions[getattr(request, "param", "plain")]
+    root = tmp_path / "production"
+    shutil.copytree(source, root)
+    def relocate(value):
+        if isinstance(value, str) and value.startswith(str(source)):
+            return str(root) + value[len(str(source)):]
+        if isinstance(value, dict):
+            return {key: relocate(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [relocate(item) for item in value]
+        return value
+    for path in root.rglob("*.json"):
+        old = read_json(path)
+        new = relocate(old)
+        if old != new:
+            atomic_json(path, new)
+    return root
+
+
+def check(root):
+    return workflow.check(root / "workflow.json")
+
+
+@pytest.mark.parametrize("production", ["plain", "lyrics"], indirect=True)
+def test_complete_production_is_never_artwork_acceptance(production):
+    report = check(production)
+    assert report["overall"] == "complete", report
+    assert report["accepted"] is False
+    if read_json(production / "workflow.json")["lyrics"]:
+        assert next(row for row in report["gate"]["checks"] if row["check"] == "歌詞の時刻")["status"] == "skip"
+
+
+@pytest.mark.parametrize("key", ["timeline_run", "deliver", "gate_config"])
+def test_missing_stage_is_incomplete(production, key):
+    path = production / "fx-evidence.json"
+    evidence = read_json(path)
+    evidence.pop(key)
+    atomic_json(path, evidence)
+    assert check(production)["overall"] == "incomplete"
+
+
+@pytest.mark.parametrize("file", ["source.mp4", "song.wav", "master.mp4"])
+def test_replaced_media_cannot_complete(production, file):
+    with (production / file).open("ab") as stream:
+        stream.write(b"changed bytes")
+    assert check(production)["overall"] == "failed"
+
+
+def test_scaled_or_partial_run_is_not_final(production):
+    run = Path(read_json(production / "fx-evidence.json")["timeline_run"])
+    path = run / "manifest.json"
+    manifest = read_json(path)
+    manifest["output"]["scale"] = 0.5
+    atomic_json(path, manifest)
+    assert check(production)["overall"] == "failed"
+    manifest["output"]["scale"] = 1.0
+    manifest["interval"]["duration"] = 1.0
+    atomic_json(path, manifest)
+    assert check(production)["overall"] == "failed"
+
+
+def test_gate_on_another_video_or_without_tail_does_not_complete(production):
+    path = production / "gate.json"
+    config = read_json(path)
+    config["video"] = "source.mp4"
+    atomic_json(path, config)
+    assert check(production)["overall"] == "failed"
+    config["video"] = "master.mp4"
+    config.pop("tail")
+    atomic_json(path, config)
+    assert check(production)["overall"] == "failed"
+
+
+def test_changed_gate_timeline_cannot_be_excused_by_omitting_beats(production):
+    path = production / "gate-timeline.json"
+    record = read_json(path)
+    record["seams"] = []
+    atomic_json(path, record)
+    workflow.omit(production / "workflow.json", "beats", "free timing")
+    assert check(production)["overall"] == "failed"
+
+
+@pytest.mark.parametrize("production", ["no-beats"], indirect=True)
+def test_beats_omission_requires_a_reason_and_remains_visible(production):
+    assert check(production)["overall"] == "incomplete"
+    workflow.omit(production / "workflow.json", "beats", "This fixture intentionally has no beat grid")
+    report = check(production)
+    assert report["overall"] == "complete_with_omissions"
+    assert report["omitted"] == ["beats"]
+
+
+@pytest.mark.parametrize("production", ["lyrics"], indirect=True)
+def test_missing_caption_and_unconfirmed_line_cannot_complete(production):
+    path = production / "confirmed.json"
+    atomic_json(path, [])
+    assert check(production)["overall"] == "failed"
+    atomic_json(path, [{"text": "fixture", "start": 0.2}])
+    (production / "captions/frame_0005.png").unlink()
+    assert check(production)["overall"] == "failed"
+
+
+@pytest.mark.parametrize("production", ["lyrics"], indirect=True)
+def test_forged_lyric_timing_is_rebuilt_from_the_actual_frames(production):
+    path = production / "gate-timeline.json"
+    record = read_json(path)
+    record["lyrics"][0]["start"] = 0.3
+    atomic_json(path, record)
+    atomic_json(production / "confirmed.json", [{"text": "fixture", "start": 0.3}])
+    report = check(production)
+    assert report["overall"] == "failed"
+    assert next(row for row in report["stages"] if row["id"] == "lyrics")["status"] == "fail"
+
+
+def test_transparent_captions_cannot_be_hidden_by_editing_the_summary(tmp_path):
+    root = build(tmp_path / "invisible", lyrics=True, invisible=True)
+    report = check(root)
+    assert report["overall"] == "failed"
+    assert "not visible" in next(row for row in report["stages"] if row["id"] == "lyrics")["summary"]
+
+
+@pytest.mark.parametrize("production", ["lyrics"], indirect=True)
+def test_confirmation_uses_the_gate_tolerance_without_losing_one_to_one_coverage(production):
+    atomic_json(production / "confirmed.json", [{"text": "fixture", "start": 0.2005}])
+    assert check(production)["overall"] == "complete"
+    atomic_json(production / "confirmed.json", [{"text": "fixture", "start": 0.205}])
+    assert check(production)["overall"] == "failed"
+
+
+def test_relative_producer_paths_and_explicit_record_origin(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    root = build(Path("production"), lyrics=True).resolve()
+    assert check(root)["overall"] == "complete"
+    path = root / "fx-evidence.json"
+    evidence = read_json(path)
+    evidence["record_base"] = ".."
+    atomic_json(path, evidence)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    assert check(root)["overall"] == "complete"
