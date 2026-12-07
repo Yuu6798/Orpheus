@@ -14,7 +14,7 @@
 - 制作を採点器開発で止めない。
 - 依頼のない送信・公開をしない。素材・鍵・モデル・動画をGitに入れない。
 - Pythonの検証は `uv run pytest`、描画コードは `pnpm typecheck`。
-- `uv run mv demo projects/demo` と `uv run mv render projects/demo` で実描画を検証する。
+- 実描画の検証は、触れた所に合わせる。fx なら `uv run mv fx demo projects/fxdemo` と `uv run mv fx render projects/fxdemo/spec.json`、本体（Remotion）の描画なら `uv run mv demo projects/demo` と `uv run mv render projects/demo`（下の「検証・依存」）。
 
 ## 検証・依存
 
