@@ -85,6 +85,28 @@ def test_check_revalidates_the_recorded_timeline_against_decoded_frame_count(tmp
         cues.validate_timeline_sources(loaded, {"width": 160, "height": 90, "fps": 30}, 119)
 
 
+@pytest.mark.parametrize("frames,status", [([24, 48], "expected"), ([25, 47], "expected"),
+                                           ([23, 48], "unexplained"), ([24, 49], "unexplained")])
+def test_timeline_stills_use_exact_fractional_frame_boundaries(tmp_path, frames, status):
+    fps = 24000 / 1001
+    path = timeline(tmp_path / "timeline.json", fps=fps,
+                    interval={"start": 0, "duration": 72 / fps, "frames": 72},
+                    x_inspect_stills=[[24 / fps + 0.25, 48 / fps + 0.25]])
+    loaded = cues.load({"timeline": path.name, "offset_s": 0.25}, tmp_path)
+    cues.validate_timeline_sources(loaded, {"width": 160, "height": 90, "fps": 23.98}, 72)
+    event = {"signals": [signal("freeze", *frames)]}
+    assert cues.context(event, loaded, 23.98)["status"] == status
+
+
+def test_handwritten_stills_keep_video_seconds_beside_fractional_timeline_cues(tmp_path):
+    fps, probe_fps = 24000 / 1001, 23.98
+    path = timeline(tmp_path / "timeline.json", fps=fps,
+                    interval={"start": 0, "duration": 72 / fps, "frames": 72}, x_inspect_stills=[[0.2, 0.4]])
+    loaded = cues.load({"timeline": path.name, "stills": [[24 / probe_fps, 48 / probe_fps]]}, tmp_path)
+    event = {"signals": [signal("freeze", 24, 48)]}
+    assert cues.context(event, loaded, probe_fps)["status"] == "expected"
+
+
 def test_the_first_table_keeps_partial_events_and_limits_display_only():
     pytest.importorskip("cv2")
     from mv_pipeline.inspection import report
