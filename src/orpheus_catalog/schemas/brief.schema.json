@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "orpheus-capability-brief/0.1",
+  "$id": "orpheus-capability-brief/0.2",
   "title": "Orpheus capability search / workflow list, brief form (orpheus search --brief, orpheus workflows --brief)",
   "type": "object",
   "required": ["schema_version", "results"],
   "properties": {
-    "schema_version": {"const": "orpheus-capability-brief/0.1"},
+    "schema_version": {"const": "orpheus-capability-brief/0.2"},
     "query": {"type": "string"},
     "searched": {"type": "integer", "minimum": 0},
     "count": {"type": "integer", "minimum": 0},
@@ -22,6 +22,10 @@
           "summary": {"type": "string"},
           "docs": {"type": ["string", "null"]},
           "available": {"type": "boolean"},
+          "runnable": {"type": ["boolean", "null"]},
+          "runtime_check": {"enum": ["discovery", "probe"]},
+          "blocked_by": {"type": "array", "items": {"$ref": "#/$defs/runtimeBlock"}},
+          "alternative": {"$ref": "#/$defs/alternative"},
           "reason": {"type": ["string", "null"]},
           "missing": {"type": "array", "items": {"type": "string"}},
           "starters": {"type": "array", "items": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}}}
@@ -30,5 +34,21 @@
       }
     }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "runtimeBlock": {
+      "type": "object",
+      "required": ["requirement", "status", "reason"],
+      "properties": {
+        "requirement": {"type": "string"}, "status": {"enum": ["fail", "unknown"]},
+        "reason": {"type": "string"}, "capability": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "alternative": {
+      "type": "object", "required": ["id", "scope"],
+      "properties": {"id": {"type": "string", "minLength": 1}, "scope": {"type": "string", "minLength": 1}},
+      "additionalProperties": false
+    }
+  }
 }

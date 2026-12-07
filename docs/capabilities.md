@@ -1,6 +1,6 @@
 # AI向け能力カタログ
 
-`orpheus` は、Orpheus にある道具を**実行せずに**一覧・検索する入口です。制作依頼から既存の道具を逆引きし、READMEや各資料を端から読む前に候補を絞ります。
+`orpheus` は、Orpheus にある道具を一覧・検索し、実行前提を調べる入口です。制作依頼から既存の道具を逆引きし、README や各資料を端から読む前に候補を絞ります。検索の軽い検査と `doctor` の詳しい検査は [availability](#availability-とコンポーネント状態) を参照。
 
 ```sh
 uv run orpheus search "目の破綻を確認して直したい" --limit 3 --brief
@@ -18,7 +18,7 @@ uv run orpheus evaluations --target workflow.one_image
 
 出力は成功・失敗ともJSONです。成功は `{"ok": true, ...}`、失敗は次の形です。
 
-`search`と`workflows`に`--brief`を付けると、結果ごとに`id`・`kind`・`maturity`・`score`（検索のときだけ）・`summary`・`docs`・使えるか（`available`。使えなければ`reason`と`missing`）・workflowの`starters`のコマンドだけを、字下げなしのJSONで出します（`orpheus schema brief`。`--limit 3 --brief`で1〜2 KBほど。既定の10件の全項目は70 KBほど）。引数・工程・成熟度の根拠など詳しくは`uv run orpheus show ID`で読みます。
+`search` と `workflows` に `--brief` を付けると、`id`・`kind`・`maturity`・`score`（検索のみ）・`summary`・`docs`・登録状態（`available`、欠落時の `reason` と `missing`）・実行前提（`runnable`、検査範囲 `runtime_check`、不足時の `blocked_by`）・workflow の `starters` のコマンドを字下げなしの JSON で返します（`orpheus schema brief`）。必要条件を確認済みの明示代替は `alternative` に 1 件だけ出ます。引数・工程・成熟度の根拠は `uv run orpheus show ID` で読みます。
 
 ```json
 {
@@ -45,7 +45,7 @@ uv run orpheus evaluations --target workflow.one_image
 
 ## `maturity` と確認の根拠
 
-検索・検証結果の公開 schema は `0.4`、カタログは `0.6`（`0.4` で `maturity` に `verified`（実制作検証済み）、`0.5` で効果の記録の要約 `evaluations`、`0.6` でその種類 `records_review` を足した）。
+検索の公開 schema は `0.5`、カタログは `0.7`、brief は `0.2`（カタログ `0.4` で `verified`、`0.5` で `evaluations`、`0.6` で `records_review`、`0.7` で実行前提と経路の状態を足した）。検証結果は `0.4`、CLI の応答 envelope は `0.1` のまま。
 `stable`（本体・安定契約）、`experimental`（残る確認事項あり）、`external`（外部実装への接続）も引き続き使う。
 意味・昇格条件・操作ごとの記録は [機能の成熟度](maturity.md) を参照。
 
@@ -66,9 +66,41 @@ uv run orpheus workflows --maturity experimental
 
 ## `availability` とコンポーネント状態
 
-`availability` が確かめるのは、現在のPython環境でコマンドとoptional extraを発見できるかまでです。Blender・FFmpeg・Nodeなど外部実行ファイルの存在や、素材・設定の成立は自動で確定しません。
+`availability.available` は従来どおり、現在の Python 環境でコマンドと optional extra を発見できるかを示します。`--available-only` もこの意味を保ちます。実行前提は別の `runnable` と `blocked_by` で読みます。
 
-`requires.tools` は互換用の名前一覧です。実際の解決方法は `requires.tool_requirements` を読みます。MV側のFFmpegは `ORPHEUS_FFMPEG → PATH → imageio-ffmpeg同梱版`、ffprobeは `ORPHEUS_FFPROBE → PATH → Remotion同梱版` の順で解決するため、PATHに無くても直ちに利用不能ではありません。Nodeは `ORPHEUS_NODE` またはPATH、Blenderや外部adapterは設定で実行ファイルを渡します。`model3d render.assemble` のFFmpegは別の実装で、recipeの`ffmpeg`パラメーター → `model3d run --tool ffmpeg=PATH` → imageio-ffmpeg同梱版 → PATHの順です。`required_on_path`は文字どおりPATH上の実行ファイルが必須かを表し、環境変数・recipe・設定で明示できる場合は`false`です。
+| `runnable` | 意味 |
+|---|---|
+| `true` | 今回調べた必要条件がそろっている。素材を渡した描画の成功は未確認 |
+| `false` | 実行ファイルの欠落、loopback の拒否など、確認できた阻害条件がある |
+| `null` | recipe の実行ファイル指定や要件情報などが不足し、判断できない |
+
+`blocked_by` は不足・未確認の条件と理由、workflow では該当する必須工程も返します。任意工程の不備は workflow 全体を止めません。`runtime_check: discovery` は検索時の軽い検査で、FFmpeg・Node の版取得（各 3 秒以内）、依存の存在、必要な loopback 通信を確かめます。既存ブラウザーや Blender は起動せず、未検査は `null` とします。`probe` は `doctor` によるそれらの起動・依存の import の検査も含みます。どちらも実素材の成立、演出の出来、Blender add-on まで保証しません。
+
+`requires.tools` は互換用の名前一覧です。実際の解決方法は `requires.tool_requirements` を読みます。MV 側の FFmpeg は `ORPHEUS_FFMPEG` の明示指定、なければ imageio-ffmpeg 同梱版、同梱版が使えなければ PATH の順です。`ORPHEUS_FFMPEG=system` は PATH の版を明示して選びます。明示指定の失敗を別の版で隠しません。ffprobe は `ORPHEUS_FFPROBE → PATH → Remotion 同梱版`、Node は `ORPHEUS_NODE` または PATH です。`model3d render.assemble` の FFmpeg は別の実装で、recipe の `ffmpeg` → `model3d run --tool ffmpeg=PATH` → imageio-ffmpeg 同梱版 → PATH の順です。`doctor` は 3D の recipe を推測せず、未指定を `null` とします。
+
+`required_on_path` は PATH 上の実行ファイルが必須かを示します。`required: false` は明示オプションでだけ使う道具（検品の外部 VLM など）です。Remotion の `mv render`・`preview`・`resume`・`layer render` はローカルサーバーを使うため `loopback` を必要条件に含めます。インターネット接続の可否とは別です。
+
+動けない workflow に明示された目的同等の `alternatives` があり、その候補自身の `runnable` が `true` なら、`availability.alternative` に 1 件だけ返します。別目的の一枚絵動画を歌詞付き本編 MV の代わりとは扱いません。条件を確認できる代替が無いときは提示しません。
+
+### 実行環境を確かめる（`orpheus doctor`）
+
+```sh
+uv run orpheus doctor
+uv run orpheus doctor workflow.lyric_mv
+uv run orpheus doctor mv.fx.quick --timeout 5
+uv run orpheus doctor model3d.render.eye_sheet --tool blender=/path/to/blender
+uv run orpheus schema doctor
+```
+
+`doctor` は実験的です。ID を指定したときはその必須工程と明示された代替の必要条件だけ、指定しなければ FFmpeg・FFprobe・Node・Remotion・ブラウザー・loopback・Blender・extras を検査します。1 つの起動は既定 3 秒（`--timeout` で 0 より大きく 30 秒以下）、loopback は最大 1 秒です。プロセスや通信が拒否されたら理由を残し、権限やネットワーク制限を変更しません。
+
+Chrome は `ORPHEUS_BROWSER` または既存の Remotion 管理 Chrome Headless Shell を調べます。管理版の VERSION が合わない場合は不足として返し、`ensureBrowser`、取得、インストール、描画は行いません。Blender は `--tool blender=PATH` の指定を `--version` で起動するだけで、制作環境の設定は書き換えません。3D の FFmpeg も `--tool ffmpeg=PATH` で検査対象を明示できます。
+
+MV の選択 FFmpeg が同梱版以外なら、`doctor` は同梱版の版も確認して `bundled` に残し、違う版には `warnings` を付けます。同梱版を起動できない場合はその理由を残します。版差の注意だけで、明示して選んだ実行可能な FFmpeg を利用不能にはしません。検索時はこの比較を行いません。
+
+終了コードは必要条件の確認済みが `0`、不足・未確認が `1`、引数の誤りが `2` です。報告が作れた場合の JSON envelope は `ok: true` なので、実行可否は `result.availability.runnable` を読みます。`unshare -n` などのネットワーク名前空間では loopback インターフェース自体の状態でも結果が変わります。テストによる拒否の模擬と、その環境で実際に観測した失敗は区別します。
+
+### コンポーネント状態
 
 コンポーネントには次の `state` があります。
 
@@ -103,7 +135,7 @@ uv run orpheus workflows --maturity experimental
 - `model3d model.eye_rig`、`model.eye_keys`、`vrm.look_at`、`render.eye_sheet`、`blender.run_script`はBlenderを起動する。`render.assemble`はFFmpegを起動する。
 - 実行効果のmetadataをまだ持たない`model3d`操作は`unknown`になる。道具が登録されているだけで`never`とは推定しない。
 
-`orpheus capabilities`、`search`、`show`、`workflows`、`validate`、`docs`、`evaluations`自身はネットワーク送信、外部AI、Blender、FFmpeg、描画処理を起動しません。現在のPython環境からparserと登録情報（`docs`はリポジトリの資料）を読むだけです。
+`orpheus capabilities`、`search`、`show`、`workflows`、`validate`、`docs`、`evaluations` は外部へのネットワーク送信、外部 AI、Blender、描画処理を起動しません。登録情報を読み、実行前提を付ける場合は FFmpeg・Node の版取得、ローカルファイル、必要な loopback の bind・connect・受信を調べます。ブラウザー・設定済み Blender の版取得や依存の import プロセスは `doctor` でだけ起動します。
 
 ## `parameters.status`
 

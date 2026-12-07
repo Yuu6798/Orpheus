@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "orpheus-capability-search/0.4",
+  "$id": "orpheus-capability-search/0.5",
   "title": "Orpheus capability search result",
   "type": "object",
   "required": [
@@ -12,7 +12,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "orpheus-capability-search/0.4"
+      "const": "orpheus-capability-search/0.5"
     },
     "query": {
       "type": "string"
@@ -103,6 +103,9 @@
               },
               "maturity_assessment": {
                 "$ref": "#/$defs/maturityAssessment"
+              },
+              "availability": {
+                "$ref": "#/$defs/availability"
               }
             },
             "allOf": [
@@ -223,6 +226,113 @@
           }
         }
       }
+    },
+    "runtimeBlock": {
+      "type": "object",
+      "required": [
+        "requirement",
+        "status",
+        "reason"
+      ],
+      "properties": {
+        "requirement": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "fail",
+            "unknown"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "capability": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "alternative": {
+      "type": "object",
+      "required": [
+        "id",
+        "scope"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "availability": {
+      "type": "object",
+      "required": [
+        "available"
+      ],
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "missing_extras": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "component": {
+          "type": "string"
+        },
+        "component_state": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "missing_from_registered_component": {
+          "type": "boolean"
+        },
+        "unavailable": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "runnable": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "blocked_by": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/runtimeBlock"
+          }
+        },
+        "runtime_check": {
+          "enum": [
+            "discovery",
+            "probe"
+          ]
+        },
+        "alternative": {
+          "$ref": "#/$defs/alternative"
+        }
+      },
+      "additionalProperties": true
     }
   }
 }
