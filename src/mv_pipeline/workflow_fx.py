@@ -14,6 +14,11 @@ from .validate import require
 SCHEMA = "orpheus-fx-evidence/0.1"
 
 
+def _layer_hashes(layers):
+    return {digest for layer in layers
+            for digest in ([layer["sha256"]] if "sha256" in layer else [item["sha256"] for item in layer.get("files", [])])}
+
+
 def _path(base, value, label):
     require(isinstance(value, str) and bool(value.strip()), f"Missing evidence path: {label}")
     return (base / value).resolve()
@@ -261,6 +266,9 @@ def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
             _file_hash(_path(record_base, hooks.get("path"), "hooks"), hooks.get("sha256"))
         _set(rows, "assets", "pass", "現在のショットと全参照素材をrunのsha256へ照合", [target, run / "manifest.json"])
         media["assets"] = {item["sha256"] for item in current_shots if "video" in item}
+        for item in current_shots:
+            media["assets"].update(item.get("assets", {}).values())
+            media["assets"].update(_layer_hashes(item.get("overlays", [])))
         media["spec_sha256"] = timeline.sha256
         layers, last_video, overlay_fps = [], background, fps
         if evidence.get("overlay_run"):
@@ -269,6 +277,7 @@ def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
             overlay_manifest, last_video = _run(overlay_run, "overlay", size, overlay_interval)
             overlay_fps = overlay_manifest["interval"]["fps"]
             layers = _overlay_inputs(overlay_manifest, record_base, background, size)
+            media["assets"].update(_layer_hashes(layers))
         elif plan["lyrics"]:
             _set(rows, "render", "pending", "歌詞ありの制作には overlay_run が必要です")
             return None

@@ -13,7 +13,7 @@ from mv_pipeline.gate import frames_timeline
 from mv_pipeline.io import atomic_json, read_json
 
 
-def build(root, *, beats=True, lyrics=False, invisible=False, fps=10, title=False):
+def build(root, *, beats=True, lyrics=False, invisible=False, fps=10, title=False, still=False, inspection="optional"):
     pytest.importorskip("cv2")
     root.mkdir()
     audio = root / "song.wav"
@@ -29,6 +29,11 @@ def build(root, *, beats=True, lyrics=False, invisible=False, fps=10, title=Fals
     timeline_path = root / "timeline.json"
     spec = {"schema_version": "fx-timeline/0.2", "output": {"width": 64, "height": 48, "fps": fps}, "duration_s": 2.0,
             "shots": [{"video": {"path": "source.mp4"}, "start": 0}, {"video": {"path": "source.mp4"}, "start": 1}]}
+    if still:
+        Image.new("RGB", (64, 48), (30, 40, 50)).save(root / "source.png")
+        atomic_json(root / "shot.json", {"schema_version": "fx-shot/0.1", "output": {"width": 64, "height": 48, "fps": fps},
+                                       "duration_s": 2.0, "assets": {"base": "source.png"}})
+        spec["shots"] = [{"spec": "shot.json", "start": 0}, {"spec": "shot.json", "start": 1}]
     if beats:
         spec["beats"] = {"bpm": 120, "count": 8}
     atomic_json(timeline_path, spec)
@@ -84,7 +89,7 @@ def build(root, *, beats=True, lyrics=False, invisible=False, fps=10, title=Fals
     atomic_json(root / "gate-timeline.json", gate_timeline)
     atomic_json(root / "gate.json", config)
     atomic_json(root / "fx-evidence.json", evidence)
-    workflow.create_plan(timeline_path, "fx-timeline", lyrics=lyrics)
+    workflow.create_plan(timeline_path, "fx-timeline", lyrics=lyrics, inspection=inspection)
     return root
 
 
@@ -260,6 +265,25 @@ def test_non_sung_title_keeps_visual_checks_without_becoming_a_singing_measureme
     # The title remains bound to the authored display and actual PNG evidence.
     (root / "title-captions/frame_0013.png").unlink()
     assert check(root)["overall"] == "failed"
+
+
+def test_required_inspection_matches_current_fx_shot_source_assets(tmp_path):
+    from mv_pipeline.inspection import init_config, run
+    root = build(tmp_path / "still-source", still=True, inspection="required")
+    assert check(root)["overall"] == "incomplete"
+    setup = init_config.create(root / "source.png", root / "inspect")
+    run.run(setup["config"], out=root / "inspection-report")
+    report = workflow.check(root / "workflow.json", inspect_reports=[root / "inspection-report/inspect_report.json"])
+    assert report["overall"] == "complete", report
+    row = next(row for row in report["stages"] if row["id"] == "inspection")
+    assert row["inspections"][0]["target"] == "assets"
+    assert report["accepted"] is False
+    Image.new("RGB", (64, 48), (80, 90, 100)).save(root / "other.png")
+    setup = init_config.create(root / "other.png", root / "other-inspect")
+    run.run(setup["config"], out=root / "other-inspection-report")
+    report = workflow.check(root / "workflow.json", inspect_reports=[root / "other-inspection-report/inspect_report.json"])
+    assert report["overall"] == "incomplete", report
+    assert next(row for row in report["stages"] if row["id"] == "inspection")["inspection_state"] == "stale"
 
 
 @pytest.mark.parametrize("production", ["lyrics"], indirect=True)
