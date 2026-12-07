@@ -20,8 +20,8 @@ Python が入力の検証と工程の記録を担い、描画は Remotion（2D �
 
 ## 何ができるか
 
-並びは、入口（`orpheus search`）→ 現行の実装を実素材と照合した記録がある道具 → 実験的な道具 → 本体の MV 経路の順です。
-本体の `mv render` の描画（静止画のパン・ズーム・クロスフェード・1 行字幕）は安定契約の範囲ですが、実制作では使っておらず、保守凍結です（[roadmap](docs/roadmap.md) の「現状」）。Remotion を透過レイヤーの部品として使う `mv layer render` は、これとは別です。
+並びは、入口（`orpheus search`）→ 現行の実装を実素材と照合した記録がある道具 → 実験的な道具 → 本体（安定契約）の道具の順です。
+本体のうち `mv render` の描画（静止画のパン・ズーム・クロスフェード・1 行字幕）は、安定契約の範囲ですが、実制作では使っておらず、保守凍結です（[roadmap](docs/roadmap.md) の「現状」）。Remotion を透過レイヤーの部品として使う `mv layer render` は、これとは別です。
 
 | 入口 | できること | 状態 | 詳細 |
 |---|---|---|---|
@@ -45,7 +45,7 @@ Python が入力の検証と工程の記録を担い、描画は Remotion（2D �
 | `mv audio grid` | 曲の音の立ち上がりに一定のテンポの格子を当てはめ、拍と小節の頭の時刻を推定して、音源か analysis.json の隣に書く（dance・fx-timeline の `beats` がそのまま読める。値は推定） | 実験的 | [audio](docs/audio.md) |
 | `mv audio hits` | 曲の音から、強打（ときどき光らせるものに使う疎な一覧）と、帯域差分の打点（強さつきの密な一覧）の時刻を推定して、音源か analysis.json の隣に書く（格子の記録を渡せば小節と拍の位置も。値は推定） | 実験的 | [audio](docs/audio.md) |
 | `mv dance` | 緑背景の人物動画をステージに合成し、カメラと縦の歌詞を載せる | 実験的 | [dance](docs/dance.md) |
-| `mv gate` | 書き出し前の機械的な検査（歌詞時刻・UI 枠・拍・書き出し）、歌詞の行・秒の確認表、透過連番から起こす timeline、完成動画の明滅の回数（`mv gate flashes`。規格への適合は判定しない）、分離ボーカルの声の区間・音符・旋律の繰り返しのずれ（`mv gate voice`・`notes`・`repeat`。数字だけ） | 実験的（`timeline` は実制作検証済み） | [gate](docs/gate.md) |
+| `mv gate` | 書き出し前の機械的な検査（歌詞時刻・UI 枠・拍・書き出し）、歌詞の行・秒の確認表、透過連番から起こす timeline、完成動画の明滅の回数（`mv gate flashes`。規格への適合は判定しない）、分離ボーカルの声の区間・音符・旋律の繰り返しのずれ（`mv gate voice`・`notes`・`repeat`。数字だけ） | 操作別：実験的（`check` ほか）／実制作検証済み（`timeline`・`faces`・`final`） | [gate](docs/gate.md) |
 | `mv inspect` | 生成動画の異常候補をコマと秒で見つけ、分類し、設定画と照合して修正計画を書く | 実験的 | [inspect](docs/inspect.md) |
 | `mv init … render verify` | 音源・歌詞時刻・静止画・演出 JSON から、パン・ズーム・クロスフェードと歌詞テロップつきの MP4 を描く | 本体（実制作では未使用・保守凍結） | [runbook](docs/runbook.md) |
 | `mv workflow` | 用途別（歌詞つき MV / ダンス編集）に必要な工程を並べ、現在のファイルから完了を確認する | 本体 | [workflow](docs/workflow.md) |
@@ -122,7 +122,7 @@ uv run model3d demo projects/model3d-demo && uv run model3d run projects/model3d
 ## 実曲で MV を作る流れ
 
 ここは本体（Remotion で描く）経路の手順です。この経路の描画は実制作では使っておらず、保守凍結です（[roadmap](docs/roadmap.md) の「現状」）。
-実作品の本編と縦の Shorts を描き直して照合した記録があるのは、`mv fx timeline` → `mv overlay` → `mv deliver` の道です（[fx › timeline](docs/fx.md#timeline複数のショットをつなぐfx-timeline02)、[deliver](docs/deliver.md)、範囲と限界は [機能の成熟度](docs/maturity.md)）。
+実作品の本編と縦の Shorts を描き直して照合した記録があるのは、`mv fx timeline` → `mv overlay` → `mv deliver` の道です（[fx › timeline](docs/fx.md#timeline複数のショットをつなぐfx-timeline02)、[deliver](docs/deliver.md)、範囲と限界は [機能の成熟度](docs/maturity.md)）。縦の Shorts の手順は `uv run orpheus show workflow.shorts_from_timeline` で読めます。
 
 ```sh
 # 1. 用途を選ぶと、必要な入力・使うコマンド・次の工程への受け渡しが workflow.json に並ぶ
