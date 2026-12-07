@@ -4,6 +4,7 @@ Runs and current inputs are joined by SHA-256, never by filenames alone. Gate
 checks are rerun on the selected master; unmeasured singing remains unmeasured.
 This is a completion check, not approval of the work or its artistic quality.
 """
+import math
 import tempfile
 from pathlib import Path
 
@@ -25,7 +26,16 @@ def _run(folder, kind, size, interval):
             f"Not a {kind} run: {folder}")
     require(manifest.get("status") == "succeeded" and manifest.get("technical_pass") is True,
             f"The {kind} run did not pass technical verification")
-    require(manifest.get("interval") == interval, f"The {kind} run is partial or has different timing")
+    actual = manifest.get("interval", {})
+    if kind == "overlay":
+        # overlay reads FFmpeg's human-readable (rounded) FPS from the base.
+        # Keep the exact frame span while using the producer's probe tolerance.
+        same = (actual.get("start") == interval["start"] and actual.get("frames") == interval["frames"]
+                and math.isclose(actual.get("fps", 0), interval["fps"], rel_tol=2e-3)
+                and math.isclose(actual.get("duration", 0), interval["frames"] / actual["fps"], abs_tol=1e-9))
+    else:
+        same = actual == interval
+    require(same, f"The {kind} run is partial or has different timing")
     output = manifest.get("output", {})
     require(output.get("scale") == 1.0 and output.get("size") == size,
             f"A scaled {kind} preview cannot complete the workflow")
@@ -50,7 +60,8 @@ def _overlay_inputs(manifest, base, background, size):
     require(bool(layers), "Overlay has no layers")
     for layer in layers:
         path = _path(base, layer.get("path"), "overlay.layer")
-        current = overlay.select_frames(overlay.describe_layer(path, layer.get("options")),
+        options = {**layer.get("options", {}), "image": layer.get("kind") == "image"}
+        current = overlay.select_frames(overlay.describe_layer(path, options),
                                         manifest["interval"]["frames"])
         # Absolute/relative path spelling does not change content identity.
         require({**current, "path": str(path)} == {**layer, "path": str(path)},
@@ -61,7 +72,49 @@ def _overlay_inputs(manifest, base, background, size):
     return layers
 
 
-def _lyrics(timeline, overlay_layers, base, config, config_base, project=None, audio=None, audio_start=0.0):
+def _uncovered_lyrics(layers, measured_indices, base, timeline, fps):
+    """Reject later pixels/effects that overlap measured lyric alpha.
+
+    Source-alpha timing cannot establish visibility through an overlapping layer.
+    Disjoint layers and inactive title cards are supported; partial overlap must
+    be baked into and measured as one caption sequence instead.
+    """
+    import numpy as np
+    from .fx import overlay
+    first = min(measured_indices)
+    if first == len(layers) - 1:
+        return
+    size, count = timeline["size"], timeline["interval"]["frames"]
+    selected = [{**layer, "path": str(_path(base, layer["path"], "overlay.layer"))} for layer in layers[first:]]
+    readers = [overlay._layer_frames(layer, count, size) for layer in selected]
+    try:
+        for index in range(count):
+            occupied = np.zeros((size[1], size[0]), dtype=bool)
+            for offset, (layer, reader) in enumerate(zip(selected, readers)):
+                rgba = next(reader)
+                if rgba is None or overlay.opacity_at(layer, index, fps) <= 0:
+                    continue
+                if occupied.any():
+                    if layer["options"]["style"] is None:
+                        overlaps = np.any(occupied & (rgba[..., 3] > 0))
+                    else:
+                        prepared = overlay.prepare_layer(rgba, layer["options"], min(size) / 1080.0)
+                        overlaps = False
+                        if prepared is not None:
+                            active = prepared.alpha[..., 0] > 0
+                            for effect in (prepared.backdrop, prepared.shadow, prepared.glow):
+                                if effect is not None:
+                                    active |= (effect != 0).any(axis=-1)
+                            overlaps = np.any(occupied[prepared.y0:prepared.y1, prepared.x0:prepared.x1] & active)
+                    require(not overlaps, "A later overlay layer overlaps measured lyrics; bake overlapping layers into one measured sequence")
+                if first + offset in measured_indices:
+                    occupied |= rgba[..., 3] > 0
+    finally:
+        for reader in readers:
+            reader.close()
+
+
+def _lyrics(timeline, overlay_layers, base, config, config_base, project=None, audio=None, audio_start=0.0, overlay_fps=None):
     """Rebuild the alpha-derived timing and bind those exact frames to the overlay."""
     from .workflow import _file_hash
     from .gate import frames_timeline
@@ -91,13 +144,14 @@ def _lyrics(timeline, overlay_layers, base, config, config_base, project=None, a
     hints = _path(base, hints_record.get("path"), "lyrics.hints") if hints_record else None
     if hints is not None:
         _file_hash(hints, hints_record.get("sha256"))
-    sequence_args = []
+    sequence_args, measured_indices = [], set()
     for source in sources.get("frames", []):
         folder = _path(base, source.get("frames"), "lyrics.frames")
         candidates = [layer for layer in overlay_layers if layer.get("kind") == "frames"
                       and _path(base, layer.get("path"), "overlay.layer") == folder]
         require(len(candidates) == 1, f"Measured lyric sequence is not uniquely present in the overlay: {folder}")
         layer = candidates[0]
+        measured_indices.add(overlay_layers.index(layer))
         options = {**layer.get("options", {}), "first_frame": None}
         require(options == overlay._record_options(overlay.PLAIN),
                 "Lyric timing currently requires full-size, unshifted, plain alpha layers; bake transforms into the PNGs")
@@ -117,6 +171,7 @@ def _lyrics(timeline, overlay_layers, base, config, config_base, project=None, a
     require(rebuilt["size"] == timeline["size"] and rebuilt["fps"] == timeline["fps"]
             and rebuilt["interval"]["start"] == timeline["interval"]["start"]
             and rebuilt["interval"]["frames"] == timeline["interval"]["frames"], "Lyric frames cover a different interval")
+    _uncovered_lyrics(overlay_layers, measured_indices, base, timeline, overlay_fps or timeline["fps"])
     confirmed_path = _path(config_base, config.get("confirmed"), "gate.confirmed")
     confirmed = read_json(confirmed_path)
     measured_path = _path(config_base, config.get("measured_lines"), "gate.measured_lines")
@@ -205,11 +260,12 @@ def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
         _set(rows, "assets", "pass", "現在のショットと全参照素材をrunのsha256へ照合", [target, run / "manifest.json"])
         media["assets"] = {item["sha256"] for item in current_shots if "video" in item}
         media["spec_sha256"] = timeline.sha256
-        layers, last_video = [], background
+        layers, last_video, overlay_fps = [], background, fps
         if evidence.get("overlay_run"):
             overlay_run = _path(base, evidence["overlay_run"], "overlay_run")
             overlay_interval = {**interval, "duration": interval["frames"] / fps}
             overlay_manifest, last_video = _run(overlay_run, "overlay", size, overlay_interval)
+            overlay_fps = overlay_manifest["interval"]["fps"]
             layers = _overlay_inputs(overlay_manifest, record_base, background, size)
         elif plan["lyrics"]:
             _set(rows, "render", "pending", "歌詞ありの制作には overlay_run が必要です")
@@ -221,7 +277,7 @@ def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
         delivered = _object(deliver_path)
         require(delivered.get("schema_version") == DELIVER_SCHEMA and delivered.get("technical_pass") is True,
                 "Deliver technical verification has not passed")
-        require(delivered.get("frames") == interval["frames"] and delivered.get("fps") == fps,
+        require(delivered.get("frames") == interval["frames"] and math.isclose(delivered.get("fps", 0), fps, rel_tol=2e-3),
                 "Deliver has a different frame count or fps")
         segments = delivered.get("segments", [])
         require(len(segments) == 1, "Deliver must join the selected complete timeline/overlay video")
@@ -240,11 +296,11 @@ def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
         _file_hash(master, master_record.get("sha256"))
         _set(rows, "render", "pass", "全尺・原寸の背景→合成→音付け→元データをsha256で照合", [run / "manifest.json", deliver_path, master])
         media["final_video"] = master
-        return master, layers
+        return master, layers, overlay_fps
     result = _attempt(rows, "render", rendered)
     if result is None:
         return None
-    master, layers = result
+    master, layers, overlay_fps = result
     config_value = gate_config if gate_config is not None else evidence.get("gate_config")
     if config_value is None:
         _set(rows, "verification", "pending", "同じ元データを見た gate_config が必要です")
@@ -272,7 +328,7 @@ def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
         if plan["lyrics"]:
             project = _path(base, evidence["lyrics_project"], "lyrics_project") if evidence.get("lyrics_project") else None
             lyric_evidence = _attempt(rows, "lyrics", lambda: _lyrics(gate_timeline, layers, record_base, config, config_base,
-                                                                     project, audio, evidence.get("audio_start_s", 0.0)))
+                                                                     project, audio, evidence.get("audio_start_s", 0.0), overlay_fps))
             if lyric_evidence is not None:
                 _set(rows, "lyrics", "pass", "確認済み全行を、重ねた連番の実表示時刻と照合。歌唱の推定は実測に格上げしません", lyric_evidence)
         else:

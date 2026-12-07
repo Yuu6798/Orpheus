@@ -1258,14 +1258,14 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "workflow_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["plan", "check", "omit", "restore"], "required": true, "metavar": null}
 ==== mv workflow plan
-usage: mv workflow plan [-h] --purpose {lyric-mv,dance-edit} [--out OUT] [--lyrics | --no-lyrics] [--inspection {optional,required}] target
+usage: mv workflow plan [-h] --purpose {lyric-mv,dance-edit,fx-timeline} [--out OUT] [--lyrics | --no-lyrics] [--inspection {optional,required}] target
 
 positional arguments:
-  target                MV project directory or dance spec JSON
+  target                MV project directory, dance spec, or fx timeline JSON
 
 options:
   -h, --help            show this help message and exit
-  --purpose {lyric-mv,dance-edit}
+  --purpose {lyric-mv,dance-edit,fx-timeline}
   --out OUT             workflow JSON path (default: beside the target)
   --lyrics, --no-lyrics
                         declare sung lyrics for a dance edit (otherwise inferred from an existing spec)
@@ -1274,12 +1274,12 @@ options:
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "target", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
-{"options": ["--purpose"], "dest": "purpose", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["lyric-mv", "dance-edit"], "required": true, "metavar": null}
+{"options": ["--purpose"], "dest": "purpose", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["lyric-mv", "dance-edit", "fx-timeline"], "required": true, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--lyrics", "--no-lyrics"], "dest": "lyrics", "action": "BooleanOptionalAction", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--inspection"], "dest": "inspection", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["optional", "required"], "required": false, "metavar": null}
 ==== mv workflow check
-usage: mv workflow check [-h] [--run RUN] [--gate-config GATE_CONFIG] [--out OUT] [--inspect-report INSPECT_REPORT] plan
+usage: mv workflow check [-h] [--run RUN] [--gate-config GATE_CONFIG] [--fx-evidence FX_EVIDENCE] [--out OUT] [--inspect-report INSPECT_REPORT] plan
 
 positional arguments:
   plan
@@ -1289,6 +1289,8 @@ options:
   --run RUN             render run directory (required for dance edits)
   --gate-config GATE_CONFIG
                         gate config for this dance run; checks are rerun
+  --fx-evidence FX_EVIDENCE
+                        fx-timeline evidence JSON (default: plan's fx_evidence, beside the plan)
   --out OUT             write the completion report JSON and Markdown here
   --inspect-report INSPECT_REPORT
                         mv inspect report (inspect_report.json) to record; repeatable. Matched to the final video, spec or assets by SHA-256
@@ -1297,6 +1299,7 @@ options:
 {"options": [], "dest": "plan", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--run"], "dest": "run", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--gate-config"], "dest": "gate_config", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--fx-evidence"], "dest": "fx_evidence", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--inspect-report"], "dest": "inspect_report", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": "Path", "choices": null, "required": false, "metavar": null}
 ==== mv workflow omit

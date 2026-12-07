@@ -8,12 +8,12 @@ import pytest
 from PIL import Image
 
 from mv_pipeline import deliver, encode, workflow
-from mv_pipeline.fx import overlay, sequence_render
+from mv_pipeline.fx import overlay, sequence_render, timeline as timing
 from mv_pipeline.gate import frames_timeline
 from mv_pipeline.io import atomic_json, read_json
 
 
-def build(root, *, beats=True, lyrics=False, invisible=False):
+def build(root, *, beats=True, lyrics=False, invisible=False, fps=10):
     pytest.importorskip("cv2")
     root.mkdir()
     audio = root / "song.wav"
@@ -24,9 +24,10 @@ def build(root, *, beats=True, lyrics=False, invisible=False):
         stream.setparams((1, 2, rate, 0, "NONE", "not compressed"))
         stream.writeframes(signal.tobytes())
     video = root / "source.mp4"
-    encode.write_video(video, (np.full((48, 64, 3), 30 + k, dtype=np.uint8) for k in range(20)), (64, 48), 10, 23, 20)
+    count = timing.frame_count(2, fps)
+    encode.write_video(video, (np.full((48, 64, 3), 30 + k, dtype=np.uint8) for k in range(count)), (64, 48), fps, 23, count)
     timeline_path = root / "timeline.json"
-    spec = {"schema_version": "fx-timeline/0.2", "output": {"width": 64, "height": 48, "fps": 10}, "duration_s": 2.0,
+    spec = {"schema_version": "fx-timeline/0.2", "output": {"width": 64, "height": 48, "fps": fps}, "duration_s": 2.0,
             "shots": [{"video": {"path": "source.mp4"}, "start": 0}, {"video": {"path": "source.mp4"}, "start": 1}]}
     if beats:
         spec["beats"] = {"bpm": 120, "count": 8}
@@ -40,13 +41,13 @@ def build(root, *, beats=True, lyrics=False, invisible=False):
     if lyrics:
         frames = root / "captions"
         frames.mkdir()
-        for index in range(20):
+        for index in range(count):
             rgba = np.zeros((48, 64, 4), dtype=np.uint8)
             if 2 <= index < 10 and not invisible:
                 rgba[32:38, 8:50] = [255, 255, 255, 255]
             Image.fromarray(rgba).save(frames / f"frame_{index:04d}.png")
-        atomic_json(root / "props.json", {"schema_version": "remotion-props/0.1", "fps": 10, "width": 64, "height": 48,
-                    "duration_frames": 20, "lines": [{"id": "line-1", "text": "fixture", "display": "fixture", "sung": True,
+        atomic_json(root / "props.json", {"schema_version": "remotion-props/0.1", "fps": fps, "width": 64, "height": 48,
+                    "duration_frames": count, "lines": [{"id": "line-1", "text": "fixture", "display": "fixture", "sung": True,
                     "start_frame": 2, "end_frame": 10}], "beats": {"frames": [], "downbeat_frames": []}})
         measured, _ = frames_timeline.build([f"{frames}:line-1"], root / "props.json", "band")
         if invisible:
@@ -57,8 +58,8 @@ def build(root, *, beats=True, lyrics=False, invisible=False):
         combined = overlay.run_overlay(final_video, [], layers_file=root / "layers.json", out=root / "overlays", quiet=True)
         evidence["overlay_run"] = combined["run_dir"]
         final_video = Path(combined["output"])
-        atomic_json(root / "confirmed.json", [{"text": "fixture", "start": 0.2}])
-        atomic_json(root / "measured-lines.json", [{"text": "fixture", "start": 0.2, "method": "estimate"}])
+        atomic_json(root / "confirmed.json", [{"text": "fixture", "start": 2 / fps}])
+        atomic_json(root / "measured-lines.json", [{"text": "fixture", "start": 2 / fps, "method": "estimate"}])
         config.update(confirmed="confirmed.json", measured_lines="measured-lines.json")
     result = deliver.join([final_video], root / "master.mp4", audio=audio)
     evidence["deliver"] = "master.deliver.json"
@@ -218,3 +219,51 @@ def test_relative_producer_paths_and_explicit_record_origin(tmp_path, monkeypatc
     elsewhere.mkdir()
     monkeypatch.chdir(elsewhere)
     assert check(root)["overall"] == "complete"
+
+
+@pytest.mark.parametrize("lyrics", [False, True])
+def test_fractional_fps_uses_probe_precision_without_losing_frames(tmp_path, lyrics):
+    root = build(tmp_path / "fractional", lyrics=lyrics, fps=24000 / 1001)
+    report = check(root)
+    assert report["overall"] == "complete", report
+    path = root / "master.deliver.json"
+    record = read_json(path)
+    record["fps"] = 25
+    atomic_json(path, record)
+    assert check(root)["overall"] == "failed"
+
+
+@pytest.mark.parametrize("production", ["lyrics"], indirect=True)
+@pytest.mark.parametrize("mode,expected", [
+    ("under", "complete"), ("after", "failed"), ("disjoint", "complete"),
+    ("inactive", "complete"), ("sequence", "failed"),
+])
+def test_later_layers_cannot_hide_measured_lyrics(production, mode, expected):
+    root = production
+    rgba = np.zeros((48, 64, 4), dtype=np.uint8)
+    if mode == "disjoint":
+        rgba[:8, :8] = [30, 40, 50, 255]
+    else:
+        rgba[:] = [30, 40, 50, 255]
+    Image.fromarray(rgba).save(root / "title.png")
+    title = {"image": "title.png", "start_s": 1.5 if mode == "inactive" else 0, "end_s": 2}
+    if mode == "sequence":
+        folder = root / "occluder"
+        folder.mkdir()
+        for index in range(20):
+            Image.fromarray(rgba).save(folder / f"frame_{index:04d}.png")
+        title = {"path": "occluder"}
+    captions = {"path": "captions", "first_frame": 0}
+    layers = [title, captions] if mode == "under" else [captions, title]
+    atomic_json(root / "layers.json", {"schema_version": "fx-overlay-layers/0.1", "layers": layers})
+    evidence = read_json(root / "fx-evidence.json")
+    manifest = read_json(Path(evidence["timeline_run"]) / "manifest.json")
+    background = Path(evidence["timeline_run"]) / manifest["variants"]["timeline"]["path"]
+    combined = overlay.run_overlay(background, [], layers_file=root / "layers.json", out=root / "overlays", quiet=True)
+    evidence["overlay_run"] = combined["run_dir"]
+    deliver.join([Path(combined["output"])], root / "master.mp4", audio=root / "song.wav", force=True)
+    atomic_json(root / "fx-evidence.json", evidence)
+    report = check(root)
+    assert report["overall"] == expected, report
+    if expected == "failed":
+        assert "overlaps measured lyrics" in next(row for row in report["stages"] if row["id"] == "lyrics")["summary"]
