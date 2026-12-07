@@ -11,10 +11,11 @@ from .capability_catalog import CatalogError, build_catalog, filter_items, get_i
 from .capability_validation import validate_catalog
 from .evaluations import EVALUATIONS_SCHEMA, EvaluationError, evaluation_records, is_orpheus_command
 from .schemas import load_schema, names as schema_names
+from .runtime import doctor
 
 
-BRIEF_SCHEMA = "orpheus-capability-brief/0.1"
-BRIEF_HELP = ("結果ごとに id・kind・maturity・score・summary・docs・使えるか（available。使えなければ reason・missing）・"
+BRIEF_SCHEMA = "orpheus-capability-brief/0.2"
+BRIEF_HELP = ("結果ごとに id・kind・maturity・score・summary・docs・登録状態（available）・実行前提（runnable・blocked_by）・"
               "workflow の starters のコマンドだけを、字下げなしの JSON で出す（詳しくは show ID）")
 # 引数を直せばやり直せる失敗（環境や記録の破損ではない）
 RETRYABLE = {"ARGUMENT_ERROR", "EMPTY_QUERY", "BAD_LIMIT", "NOT_FOUND", "BAD_DOCS_PATH", "AMBIGUOUS_SECTION", "BAD_MAX_CHARS"}
@@ -30,7 +31,7 @@ class JsonArgumentParser(argparse.ArgumentParser):
 def parser() -> argparse.ArgumentParser:
     p = JsonArgumentParser(
         prog="orpheus",
-        description="Orpheus の道具と目的別 workflow を、実行せずに検索・表示する",
+        description="Orpheus の道具と目的別 workflow を検索・表示し、実行前提を調べる",
     )
     p.add_argument("--compact", action="store_true", help="JSON を改行なしで出す")
     commands = p.add_subparsers(dest="command", required=True)
@@ -62,6 +63,12 @@ def parser() -> argparse.ArgumentParser:
     schema.add_argument("name", choices=schema_names())
 
     commands.add_parser("validate", help="カタログのJSON Schemaと内部参照を検査する")
+
+    diagnostic = commands.add_parser("doctor", help="実行前提を軽量検査する（実験的。取得・導入・描画はしない）")
+    diagnostic.add_argument("target", nargs="?", metavar="ID", help="能力または workflow の ID。省略時は標準の実行環境を検査")
+    diagnostic.add_argument("--timeout", type=float, default=3.0, metavar="SECONDS", help="各プロセス検査の上限（0 より大きく 30 秒以下。既定 3 秒）")
+    diagnostic.add_argument("--tool", action="append", default=[], metavar="NAME=PATH",
+                            help="検査する Blender または 3D FFmpeg の明示パス。実行側の設定は変更しない")
 
     docs = commands.add_parser("docs", help="ID の資料から、その道具に触れる節だけを出す（資料の全体は開かない）")
     docs.add_argument("target", metavar="TARGET", nargs="+",
@@ -112,6 +119,13 @@ def brief_item(item: dict[str, Any], score: float | None = None) -> dict[str, An
                    for row in availability.get("missing_extras") or availability.get("unavailable") or []]
         if missing:
             out["missing"] = [str(value) for value in missing]
+    if "runnable" in availability:
+        out["runnable"] = availability["runnable"]
+        out["runtime_check"] = availability["runtime_check"]
+        if availability.get("blocked_by"):
+            out["blocked_by"] = availability["blocked_by"]
+        if availability.get("alternative"):
+            out["alternative"] = availability["alternative"]
     starters = [starter.get("commands", []) for starter in item.get("starters", [])]
     if starters:
         out["starters"] = starters
@@ -169,6 +183,21 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
     if args.command == "docs":
         return _success(args.command, _docs(args))
 
+    if args.command == "doctor":
+        catalog = build_catalog(runtime=False)
+        if args.target is not None:
+            get_item(catalog, args.target)
+        configured = {}
+        for value in args.tool:
+            name, separator, path = value.partition("=")
+            if not separator or name not in ("blender", "ffmpeg") or not path or name in configured:
+                raise CatalogError("ARGUMENT_ERROR", "--tool は blender=PATH または ffmpeg=PATH をそれぞれ 1 回だけ渡してください")
+            configured[name] = path
+        try:
+            result = doctor(catalog, target=args.target, timeout=args.timeout, tools=configured)
+        except ValueError as error:
+            raise CatalogError("ARGUMENT_ERROR", str(error)) from error
+        return _success(args.command, result)
     catalog = build_catalog()
     if args.command == "capabilities":
         items = filter_items(
@@ -290,6 +319,8 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write(docs_reader.render_text(payload["result"]))
         return 0
     _write(payload, compact=args.compact or getattr(args, "brief", False), stream=sys.stdout)
+    if args.command == "doctor" and payload["result"]["availability"]["runnable"] is not True:
+        return 1
     return 0
 
 

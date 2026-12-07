@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "orpheus-capability-catalog/0.6",
+  "$id": "orpheus-capability-catalog/0.7",
   "title": "Orpheus capability catalog",
   "type": "object",
   "required": ["schema_version", "components", "coverage", "capabilities", "workflows"],
   "properties": {
-    "schema_version": {"const": "orpheus-capability-catalog/0.6"},
+    "schema_version": {"const": "orpheus-capability-catalog/0.7"},
     "components": {"type": "object", "additionalProperties": {"$ref": "#/$defs/component"}},
     "coverage": {"$ref": "#/$defs/coverage"},
     "capabilities": {"type": "array", "items": {"$ref": "#/$defs/capability"}},
@@ -110,7 +110,10 @@
         "required_on_path": {"type": ["boolean", "null"]},
         "environment": {"type": "string"},
         "bundled_by": {"type": "string"},
-        "network_on_first_use": {"type": "boolean"}
+        "network_on_first_use": {"type": "boolean"},
+        "required": {"type": "boolean"},
+        "parameter": {"type": "string"},
+        "context_tool": {"type": "string"}
       },
       "additionalProperties": true
     },
@@ -126,6 +129,23 @@
       },
       "additionalProperties": false
     },
+    "runtimeBlock": {
+      "type": "object",
+      "required": ["requirement", "status", "reason"],
+      "properties": {
+        "requirement": {"type": "string"},
+        "status": {"enum": ["fail", "unknown"]},
+        "reason": {"type": "string"},
+        "capability": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "alternative": {
+      "type": "object",
+      "required": ["id", "scope"],
+      "properties": {"id": {"type": "string", "minLength": 1}, "scope": {"type": "string", "minLength": 1}},
+      "additionalProperties": false
+    },
     "availability": {
       "type": "object",
       "required": ["available"],
@@ -136,7 +156,11 @@
         "component": {"type": "string"},
         "component_state": {"type": ["string", "null"]},
         "missing_from_registered_component": {"type": "boolean"},
-        "unavailable": {"type": "array", "items": {"type": "string"}}
+        "unavailable": {"type": "array", "items": {"type": "string"}},
+        "runnable": {"type": ["boolean", "null"]},
+        "blocked_by": {"type": "array", "items": {"$ref": "#/$defs/runtimeBlock"}},
+        "runtime_check": {"enum": ["discovery", "probe"]},
+        "alternative": {"$ref": "#/$defs/alternative"}
       },
       "additionalProperties": true
     },
@@ -264,6 +288,8 @@
         "asset_expectations": {"type": "array", "items": {"$ref": "#/$defs/assetExpectation"}},
         "starters": {"type": "array", "items": {"$ref": "#/$defs/starter"}},
         "parameter_readiness": {"$ref": "#/$defs/parameterReadiness"},
+        "route_status": {"enum": ["active", "frozen"]},
+        "alternatives": {"type": "array", "items": {"$ref": "#/$defs/alternative"}},
         "availability": {"$ref": "#/$defs/availability"},
         "evaluations": {"type": "array", "items": {"$ref": "#/$defs/evaluationSummary"}}
       },

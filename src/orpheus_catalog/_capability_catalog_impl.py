@@ -15,15 +15,15 @@ from typing import Any
 from .capability_workflows import WORKFLOWS
 from .maturity import VALID_MATURITY, MaturityAssessmentError, apply_assessments
 
-CATALOG_SCHEMA = "orpheus-capability-catalog/0.6"
-SEARCH_SCHEMA = "orpheus-capability-search/0.4"
+CATALOG_SCHEMA = "orpheus-capability-catalog/0.7"
+SEARCH_SCHEMA = "orpheus-capability-search/0.5"
 VALID_PARAMETER_STATUS = {"schema", "cli", "docs", "undocumented"}
 VALID_COMPONENT_STATES = {"available", "missing", "broken"}
 VALID_EFFECT_MODES = {"never", "opt-in", "always", "recipe-defined", "environment-dependent", "unknown"}
 EXTRA_IMPORTS = {"analysis": "librosa", "fx": "cv2"}
 MACHINE_READABLE_PARAMETER_STATUS = {"schema", "cli"}
 TOOL_RESOLUTION = {
-    "ffmpeg": {"resolution": "env-or-path-or-bundled", "environment": "ORPHEUS_FFMPEG",
+    "ffmpeg": {"resolution": "override-or-bundled-or-path", "environment": "ORPHEUS_FFMPEG",
                "required_on_path": False, "bundled_by": "imageio-ffmpeg"},
     "ffprobe": {"resolution": "env-or-path-or-bundled", "environment": "ORPHEUS_FFPROBE",
                 "required_on_path": False, "bundled_by": "remotion"},
@@ -31,11 +31,12 @@ TOOL_RESOLUTION = {
     "remotion": {"resolution": "project-dependency", "required_on_path": False},
     "browser": {"resolution": "env-or-managed-download", "environment": "ORPHEUS_BROWSER",
                 "required_on_path": False, "network_on_first_use": True},
-    "blender": {"resolution": "configured-path", "required_on_path": False},
+    "loopback": {"resolution": "local-bind-and-connect", "required_on_path": False},
+    "blender": {"resolution": "configured-path", "parameter": "blender", "context_tool": "blender", "required_on_path": False},
     "configured-adapter": {"resolution": "configured-argv", "required_on_path": False},
     "configured-renderer": {"resolution": "configured-argv", "required_on_path": False},
     "configured-process": {"resolution": "configured-argv", "required_on_path": False},
-    "optional-vlm-adapter": {"resolution": "configured-argv", "required_on_path": False},
+    "optional-vlm-adapter": {"resolution": "configured-argv", "required_on_path": False, "required": False},
     "recipe-defined": {"resolution": "recipe-defined", "required_on_path": None},
 }
 
