@@ -301,13 +301,15 @@ def test_stills_metrics_and_markdown_are_written(checked):
 
 
 def test_stills_are_grabbed_at_still_width_and_anchors_at_full_size(tmp_path):
-    """静止画のコマは静止画の幅で取り出し、修正計画の前後のコマ（生成し直すときの画）だけを元の大きさで取り出す。
-    元の大きさのコマを出来事の数だけ抱えないため（実素材の 60 秒 1080×1920 で、ピークのメモリが 2.1 GB から 0.6 GB になった）。"""
+    """前後一覧は320px、anchorsは原寸を維持する。追加の証拠cropは逐次書出しにし、元のコマを出来事の数だけ抱えない。
+    旧実装で一覧を小さくした実素材測定は60秒1080×1920で2.1GB→0.6GB（本変更後の実素材ピーク値ではない）。"""
     from mv_pipeline.inspection import report
 
     demo.create(tmp_path, width=480, height=854, anomalies=["glitch"])
     result, out = run.run(tmp_path / "inspect.json", tmp_path / "out")
     event = next(e for e in result["events"] if e["frames"] == [30, 31])
+    assert [row["frame"] for row in event["evidence_frames"]] == [29, 30, 31]
+    assert all(row["crop"]["source_size"] == [480, 854] and not row["crop"]["upscaled"] for row in event["evidence_frames"])
     still = video.load_rgb(out / event["still"])
     assert still.shape[0] == video.even_size(480, 854, report.STILL_WIDTH)[1]          # 縦 568（幅 320 に縮めた高さ）
     segment = next(s for s in read_json(out / "fix_plan.json")["segments"] if event["id"] in s["events"])
