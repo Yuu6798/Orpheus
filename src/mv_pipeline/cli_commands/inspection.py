@@ -14,6 +14,7 @@ def _inspect_parser(commands):
     init.add_argument("--out", type=Path, required=True, help="folder for inspect.json (its paths are relative to this folder)")
     init.add_argument("--cuts", help="intended cuts in seconds from the head of the video, comma-separated (e.g. 2.5,6.1)")
     init.add_argument("--cut-frames", help="intended cuts as the first frame of each new shot (0-based), comma-separated")
+    init.add_argument("--timeline", type=Path, help="fx run timeline.json: import cut/flash cues and explicitly declared still intervals")
     init.add_argument("--frames", help="START,END: inspect frames [START, END) only (cuts stay seconds from the head)")
     init.add_argument("--id", help="clip id (letters, digits, _ . -; default: the file name)")
     init.add_argument("--reference", action="append", default=[],
@@ -67,7 +68,7 @@ def _init(args):
     from ..inspection import init_config
     summary = init_config.create(args.video, args.out, force=args.force, cuts=args.cuts, cut_frames=args.cut_frames,
                                  frames=args.frames, clip_id=args.id, references=args.reference, key=args.key, box=args.box,
-                                 checks=args.checks)
+                                 checks=args.checks, timeline=args.timeline)
     return init_config.brief(summary) if args.brief else summary
 
 

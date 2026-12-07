@@ -75,6 +75,8 @@
         "cuts": {"$ref": "#/$defs/seconds"},
         "moves": {"$ref": "#/$defs/spans"},
         "lights": {"$ref": "#/$defs/spans"},
+        "stills": {"$ref": "#/$defs/spans", "description": "制作側が明示した静止区間 [start,end)。静止画素材やカット間隔から推定しない。"},
+        "timeline": {"type": "string", "minLength": 1, "description": "fx run の timeline.json（描画記録）。カット・フラッシュ・明示 x_inspect_stills を読む。"},
         "beats": {"oneOf": [{"$ref": "#/$defs/seconds"},
                             {"type": "object", "required": ["period", "k0_time"],
                              "properties": {"period": {"type": "number", "exclusiveMinimum": 0}, "k0_time": {"type": "number"}},

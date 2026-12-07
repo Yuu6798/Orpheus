@@ -175,3 +175,57 @@ def test_the_catalog_lists_init_without_the_fx_extra_and_points_to_the_settings_
     for item_id in ("mv.inspect.init", "mv.inspect.check"):
         headings = [s["heading"] for s in docs_reader.excerpt_for_item(get_item(catalog, item_id))["sections"]]
         assert "設定（inspect/0.1）" in headings, (item_id, headings)
+
+
+def test_init_imports_a_rendered_timeline_and_records_its_hash(clip, tmp_path):
+    pytest.importorskip("cv2")
+    from mv_pipeline.inspection import run
+    from mv_pipeline.io import sha256
+    timeline = tmp_path / "timeline.json"
+    timeline.write_text(json.dumps({"schema_version": "dance-timeline/0.1", "fps": FPS, "size": [W, H], "duration_s": 4,
+        "interval": {"start": 2, "duration": 2, "frames": N}, "lyrics": [], "ui_regions": [],
+        "seam_info": [{"t": 3, "from": 0, "to": 1, "kind": "cut", "beat_exempt": False}],
+        "x_inspect_stills": [[2.25, 2.75]]}), encoding="utf-8")
+    out = tmp_path / "inspect"
+    code, summary, err = run_cli("inspect", "init", clip, "--out", out, "--timeline", timeline)
+    assert code == 0, err
+    assert summary["cuts_s"] == [1] and summary["timeline"] == "../timeline.json"
+    loaded = inspect_config.load(out / "inspect.json")
+    assert loaded.clips[0]["cues"]["stills"] == [[0.25, 0.75]]
+    result, _ = run.run(out / "inspect.json")
+    assert {"role": "cues_timeline", "path": "../timeline.json", "sha256": sha256(timeline)} in result["run"]["inputs"]
+
+
+def test_init_does_not_write_when_timeline_is_a_source_spec(clip, tmp_path):
+    timeline = tmp_path / "timeline.json"
+    timeline.write_text('{"schema_version":"fx-timeline/0.2"}', encoding="utf-8")
+    with pytest.raises(PipelineError, match="描画記録"):
+        init_config.create(clip, tmp_path / "inspect", timeline=timeline)
+    assert not (tmp_path / "inspect" / "inspect.json").exists()
+
+
+def test_init_and_check_accept_fractional_fps_without_relaxing_frame_count(tmp_path):
+    pytest.importorskip("cv2")
+    from mv_pipeline.inspection import run
+
+    fps, count = 24000 / 1001, 24
+    clip = tmp_path / "fractional.mp4"
+    encode.write_video(clip, (np.full((H, W, 3), 20 + i, np.uint8) for i in range(count)), (W, H), fps, 16, count)
+    timeline = tmp_path / "timeline.json"
+    record = {"schema_version": "dance-timeline/0.1", "fps": fps, "size": [W, H], "duration_s": count / fps,
+              "interval": {"start": 0, "duration": count / fps, "frames": count}, "lyrics": [], "ui_regions": []}
+    timeline.write_text(json.dumps(record), encoding="utf-8")
+    out = tmp_path / "inspect"
+    summary = init_config.create(clip, out, timeline=timeline)
+    assert summary["video"]["fps"] == pytest.approx(fps, rel=2e-3)  # ffmpeg prints 23.98 for this rate.
+    result, _ = run.run(out / "inspect.json")
+    assert result["clips"][0]["frames_total"] == count
+
+    # Accepting the rounded rate must not accept a truncated video or replace the last good report.
+    report_path = out / "inspect_report" / "inspect_report.json"
+    previous = report_path.read_bytes()
+    record["interval"]["frames"] = count + 1
+    timeline.write_text(json.dumps(record), encoding="utf-8")
+    with pytest.raises(PipelineError, match="コマ数"):
+        run.run(out / "inspect.json")
+    assert report_path.read_bytes() == previous

@@ -12,6 +12,7 @@ from PIL import Image
 
 from ..fx.compare import label_patch, save_png_atomic, stamp
 from . import CATEGORY_LABELS, reference
+from .config import THRESHOLDS
 
 STILL_WIDTH = 320
 GAP = 6
@@ -20,6 +21,7 @@ RED, YELLOW = (255, 60, 60), (255, 220, 40)
 SKIP_LABELS = {**CATEGORY_LABELS, "motion.position": "動作（位置の飛び・揺れ）", "reference": "設定画との照合"}
 EVIDENCE = {"measured": "実測", "estimated": "推定（VLM）", "measured+estimated": "実測＋推定（VLM）"}
 OVERALL = {"review": "要確認あり", "clean": "検出なし", "clean_with_skips": "検出なし（見ていない検査あり）"}
+REVIEW_FIRST_LIMIT = 30
 
 
 def _panel(image, width):
@@ -209,6 +211,35 @@ def _cell(text):
     return str(text).replace("|", "\\|").replace("\n", " ")
 
 
+def review_priority(event, thresholds=None):
+    """閲覧順の目安。freeze は差の小ささではなく、止まった長さと検出下限の比を使う。"""
+    pending = set(event.get("cue_context", {}).get("unexplained_signals", range(len(event["signals"]))))
+    scores = []
+    for index, signal in enumerate(event["signals"]):
+        if index not in pending:
+            continue
+        if signal["check"] == "freeze":
+            minimum = (thresholds or {}).get("freeze_frames", THRESHOLDS["freeze_frames"])
+            # frames may include the following catch-up jump; only held_frames is the actual hold.
+            held = signal.get("held_frames", signal["frames"][1] - signal["frames"][0])
+            score = held / minimum
+        else:
+            value, threshold = signal.get("value"), signal.get("threshold")
+            score = abs(value / threshold) if isinstance(value, (float, int)) and isinstance(threshold, (float, int)) and threshold else 1.0
+        scores.append(score if math.isfinite(score) else 1.0)
+    return max(scores, default=1.0)
+
+
+def review_first(events, limit=REVIEW_FIRST_LIMIT, thresholds=None):
+    pending = [e for e in events if e.get("cue_context", {}).get("status") != "expected"]
+    return sorted(pending, key=lambda e: (-review_priority(e, thresholds), e["clip"], e["frames"][0], e["id"]))[:limit]
+
+
+def _unexplained(event):
+    indices = event.get("cue_context", {}).get("unexplained_signals", range(len(event["signals"])))
+    return "・".join(dict.fromkeys(event["signals"][i]["check"] for i in indices)) or "なし（要確認は維持）"
+
+
 def markdown(report, plan):
     lines = [f"# 生成動画の検品: {OVERALL[report['overall']]}（要確認 {report['summary']['events']} 件）", "",
              f"- 設定: `{report['config']}`（sha256 {report['config_sha256'][:12]}…）",
@@ -220,11 +251,24 @@ def markdown(report, plan):
                 f"{report['summary']['cues']['events_without_cue']} 件"
                 + (f"・演出の時刻を渡していないクリップの出来事 {report['summary']['cues']['events_unchecked']} 件"
                    if report['summary']['cues']['events_unchecked'] else "")
-                + "。重なっても異常の可能性は残ります（演出と同じ時に崩れることもあるので、出来事は消していません）。重ならない出来事から見てください。"]
+                + "。演出との重なりだけで異常は除外しません。未説明の信号を含む出来事を先に見てください。"]
                if report["summary"].get("cues") else []),
-             "",
-             "| クリップ | 見た範囲 | 連続性 | 動作 | 形状 | 衣装 | その他 | 設定画との重なり（中央値・最小） | 見ていない検査 |",
-             "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+             ""]
+    first = review_first(report["events"], thresholds=report.get("thresholds"))
+    missing = sum(e.get("cue_context", {}).get("status") != "expected" for e in report["events"])
+    lines += ["## 先に見る出来事", "", f"未説明の信号を含む {missing} 件のうち {len(first)} 件（最大 {REVIEW_FIRST_LIMIT} 件）。"
+              "既存信号の閾値比（止まりは保持コマ数÷検出下限）が大きい順の閲覧用一覧で、異常の確定や品質評価ではありません。"
+              "全件は下の時刻順の表に残します。", ""]
+    if first:
+        lines += ["| ID | クリップ | コマ | 未説明の信号 | 内容 | 静止画 |", "| --- | --- | --- | --- | --- | --- |"]
+        for event in first:
+            lines.append(f"| {event['id']} | {event['clip']} | {_frames_text(event['frames'])} | {_unexplained(event)} | "
+                         f"{_cell(event['summary'])} | {event.get('still', '')} |")
+    else:
+        lines.append("該当する出来事はありません。演出と整合する候補も下の全件表で要確認のままです。")
+    lines += ["", "## 検査の範囲", "",
+              "| クリップ | 見た範囲 | 連続性 | 動作 | 形状 | 衣装 | その他 | 設定画との重なり（中央値・最小） | 見ていない検査 |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for clip in report["clips"]:
         counts = clip["by_category"]
         ref = clip.get("reference") or {}
@@ -262,6 +306,8 @@ def markdown(report, plan):
             if event.get("cues"):                  # 演出の時刻と重なる（出来事は消さない。同じ時の崩れもありうる）
                 from .cues import text as cue_text
                 detail += f"（演出の時刻と重なる: {cue_text(event['cues'])}）"
+            if event.get("cue_context"):
+                detail += f"（未説明の信号: {_unexplained(event)}）"
             lines.append(f"| {event['id']} | {_frames_text(event['frames'])} | {_seconds_text(event['t'])} | {kind} | {_cell(detail)} | "
                          f"{EVIDENCE[event['evidence']]} | {_cell(_where(event))} | {event.get('still', '')} |")
     if report["unused"]:

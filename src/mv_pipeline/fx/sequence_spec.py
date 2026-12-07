@@ -1,6 +1,7 @@
 """fx-timeline の版と既定の値、読み込みと確かめ（parse_timeline・_validate）、拍の脈（pulse_at・shot_pulse）と拍への寄せ（snap）。
 mv_pipeline.fx.sequence から以前の名前で読める。cv2 は読まない。"""
 import bisect
+import copy
 import json
 import math
 from dataclasses import dataclass, replace
@@ -157,7 +158,8 @@ def parse_timeline(raw, base_dir, path=None, digest=""):
             "output": {"width": int(out["width"]), "height": int(out["height"]), "fps": fps, "crf": int(out.get("crf", 18))},
             "duration_s": duration, "beats": None if grid is None else {"path": grid.path, **grid.record()},
             "audio": None if "audio" not in raw else {"path": raw["audio"]["path"], "offset_s": float(raw["audio"].get("offset_s", 0.0))},
-            "look": look, "pulse": _pulse(raw.get("pulse"), grid, fps), "shots": shots}
+            "look": look, "pulse": _pulse(raw.get("pulse"), grid, fps), "shots": shots,
+            **({"x_inspect_stills": copy.deepcopy(raw["x_inspect_stills"])} if "x_inspect_stills" in raw else {})}
     warnings = _validate(data, specs) + fxspec.look_warnings(look)
     if data["audio"]:
         safe_path(base_dir, data["audio"]["path"])
