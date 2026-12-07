@@ -111,6 +111,9 @@ def brief_item(item: dict[str, Any], score: float | None = None) -> dict[str, An
         out["score"] = round(float(score), 1)
     out["summary"] = item["summary"]
     out["docs"] = item.get("docs") if item["kind"] == "workflow" else (item.get("entrypoint") or {}).get("docs")
+    for key in ("route_status", "alternatives"):
+        if key in item:
+            out[key] = item[key]
     availability = item.get("availability") or {}
     out["available"] = bool(availability.get("available"))
     if not out["available"]:

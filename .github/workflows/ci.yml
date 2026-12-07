@@ -61,7 +61,7 @@ jobs:
 
       # fx (実験的な演出エンジン) の一気通貫: 合成素材 -> 4 版 + グリッド -> technical_pass。
       # technical_pass は構造検査 (復号・寸法・fps・フレーム数・色タグ・音声の尺) であり、見た目の合否ではない。
-      # 検査は ffmpeg だけで行うので ffprobe は要らない (ffmpeg は PATH 上のもの、無ければ imageio-ffmpeg 同梱版)。
+      # 検査は ffmpeg だけで行うので ffprobe は要らない（明示設定がなければ imageio-ffmpeg 同梱版を優先）。
       - name: fx smoke (demo -> render -> technical_pass)
         run: |
           uv run --no-sync mv fx demo "$RUNNER_TEMP/fxdemo" --width 320 --height 180 --duration 2
@@ -75,6 +75,14 @@ jobs:
           uv run --no-sync mv fx timeline render "$RUNNER_TEMP/fxtimeline/timeline.json" --out "$RUNNER_TEMP/fxtimelineruns" --quiet > "$RUNNER_TEMP/fx-timeline.json"
           cat "$RUNNER_TEMP/fx-timeline.json"
           uv run --no-sync python -c "import json, sys; r = json.load(open(sys.argv[1], encoding='utf-8')); assert r['status'] == 'succeeded' and r['technical_pass'] is True, r" "$RUNNER_TEMP/fx-timeline.json"
+      # 公開のfx歌詞MV入口。外部PNGを合成し、背景から音声付き動画までの証拠をworkflowで照合する。
+      # 実曲の同期精度・知覚品質・速度の比較ではない。ブラウザーも外部通信も使わない。
+      - name: fx lyric MV smoke (timeline -> overlay -> audio -> workflow)
+        run: |
+          uv run --no-sync python examples/fx_mv/run.py "$RUNNER_TEMP/fx-mv-example" > "$RUNNER_TEMP/fx-mv-result.json"
+          cat "$RUNNER_TEMP/fx-mv-result.json"
+          uv run --no-sync python -c "import json, sys; r = json.load(open(sys.argv[1], encoding='utf-8')); assert r['technical_pass'] is True and r['workflow'] == 'complete' and r['accepted'] is False, r" "$RUNNER_TEMP/fx-mv-result.json"
+
       - name: dance smoke (demo -> render -> technical_pass)
         run: |
           uv run --no-sync mv dance demo "$RUNNER_TEMP/dancedemo" --width 180 --height 320 --duration 2

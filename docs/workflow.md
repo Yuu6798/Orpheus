@@ -27,6 +27,8 @@ fx は timeline JSON、標準 MV はプロジェクトのディレクトリ、da
 
 本編・縦動画・朗読に、`mv workflow plan TIMELINE --purpose fx-timeline --lyrics` または `--no-lyrics` を使う。必要な記録と順番は下の表と各コマンドの資料で確認する。plan は描かず、check は現在の証拠を照合する。
 
+歌詞付きMVの入口は [公開レシピ](recipes/lyric-mv.md)。外部スキルなしで実行できる [合成素材の通し例](../examples/fx_mv/README.md) もある。
+
 計画の隣に `fx-evidence.json`（`orpheus-fx-evidence/0.1`）を置く。別の場所なら `mv workflow check PLAN --fx-evidence FILE` で指定できる。
 
 ```json

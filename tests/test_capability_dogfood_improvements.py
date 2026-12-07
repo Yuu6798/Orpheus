@@ -36,7 +36,7 @@ def test_lyric_workflow_points_to_a_runnable_existing_starter():
     ]
     assert "verification.json" in " ".join(starter["expected_outputs"])
     result = search_catalog(build_catalog(), "既存の資産で短い歌詞MVを作る", limit=3)
-    assert result["results"][0]["item"]["id"] == "workflow.lyric_mv"
+    assert result["results"][0]["item"]["id"] == "workflow.lyric_mv_fx"
 
 
 def test_tool_resolution_distinguishes_path_and_bundled_fallbacks():

@@ -4832,6 +4832,33 @@
       ]
     },
     {
+      "ids": ["workflow.lyric_mv_fx"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-07",
+      "reason": "fxの公開レシピと合成素材の通し例を追加した。実作品での全工程の評価は未実施。",
+      "scope": "確認済み歌詞・fx timeline・透過PNG・overlay・音声付き動画と、現在の入力に対する工程記録の照合。",
+      "evidence": [
+        {
+          "path": "examples/fx_mv/README.md",
+          "section": "fx の歌詞付き MV を最後まで通す例",
+          "summary": "合成音と画像から外部PNGの歌詞を重ね、納品動画とworkflow checkまで進む公開例。Node・ブラウザーを使わない。"
+        },
+        {
+          "path": "docs/recipes/lyric-mv.md",
+          "section": "画像と歌詞から fx で MV を作る",
+          "summary": "歌詞時刻の確認、既存spec、外部PNGとRemotion層の環境差、工程記録の指定を説明する。"
+        }
+      ],
+      "limitations": [
+        "合成表示時刻は実歌唱の測定や人の試聴結果ではない。",
+        "部品の実制作記録からこのworkflow全体の品質・速度・採用を推定しない。",
+        "通し例はPillowの透過PNGで、Remotion層の動作確認ではない。"
+      ],
+      "promotion_criteria": [
+        "未調整の実音源・画像で、歌詞の実再生確認と各工程のつながり、修正後の再生成を記録する。"
+      ]
+    },
+    {
       "ids": [
         "workflow.lyric_mv"
       ],

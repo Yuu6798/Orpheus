@@ -155,18 +155,21 @@ workflowは自動実行器ではなく、目的から既存の道具へ到達す
 - `asset_expectations`: 必須・任意の資産、MIME相当の種類、想定する出所、用途。
 - `starters`: 既存の合成例を実行するargv、期待する出力、評価していない範囲。空なら汎用スターターはまだ無い。
 - `parameter_readiness`: 必須工程と全工程について、`schema / cli / docs / undocumented`の件数と、機械可読な引数仕様が揃っているか。
+- `route_status`: 指定された道筋の `active` / `frozen`。成熟度とは別で、既存の安定契約を保守凍結しても `stable` は維持する。
+- `alternatives`: 同じ目的を別の道筋で進めるIDと適用範囲。機能がすべて同じ、または現在の環境で動くという保証ではない。
 
 `--parameter-status undocumented`で未整備の道具・workflowを抽出でき、`--machine-readable-only`で必須工程の引数がすべて`schema`または`cli`のworkflowだけに絞れます。これは`undocumented`を推測で埋めず、実装・資料を確認すべき場所を明示するためのものです。
 
-例えば `workflow.lyric_mv` の `starter.synthetic_lyric_mv` は、次の既存例へ直接案内します。
+新規の歌詞付きMVは `workflow.lyric_mv_fx` の `starter.synthetic_fx_lyric_mv` と短い [レシピ](recipes/lyric-mv.md) へ進みます。
 
 ```sh
-uv sync --locked --extra analysis
-pnpm install --frozen-lockfile
-uv run --no-sync python examples/workflow/run.py PROJECT_DIR
+uv sync --locked --extra fx
+uv run --no-sync python examples/fx_mv/run.py PROJECT_DIR
 ```
 
-この例は合成音・架空歌詞・幾何学画像を生成し、描画・verify・workflow checkまで通します。実曲の歌唱同期や作品採用を評価する例ではありません。
+この例は合成音・架空歌詞・幾何学画像を生成し、fx timeline・外部透過PNG・overlay・音声付き動画・workflow checkまで通します。Remotion本体の `workflow.lyric_mv` と [従来例](../examples/workflow/README.md) も保持します。実曲の歌唱同期や作品採用を評価する例ではありません。
+
+目的検索では、凍結経路に明示された同目的の現行経路だけを優先します。無関係の道具・workflowを成熟度や可用性だけで一律に並べ替えません。IDの完全一致やRemotionなど経路固有の指定は尊重し、動かないと判明した代替への順位入れ替えもしません。`--brief` でも凍結状態と代替の範囲を読めます。
 
 `workflow.eye_rebuild` は、次を順に示します。
 

@@ -48,7 +48,7 @@ Python が入力の検証と工程の記録を担い、描画は Remotion（2D �
 | `mv gate` | 書き出し前の機械的な検査（歌詞時刻・UI 枠・拍・書き出し）、歌詞の行・秒の確認表、透過連番から起こす timeline、完成動画の明滅の回数（`mv gate flashes`。規格への適合は判定しない）、分離ボーカルの声の区間・音符・旋律の繰り返しのずれ（`mv gate voice`・`notes`・`repeat`。数字だけ） | 操作別：実験的（`check` ほか）／実制作検証済み（`timeline`・`faces`・`final`） | [gate](docs/gate.md) |
 | `mv inspect` | 生成動画の異常候補をコマと秒で見つけ、分類し、設定画と照合して修正計画を書く | 実験的 | [inspect](docs/inspect.md) |
 | `mv init … render verify` | 音源・歌詞時刻・静止画・演出 JSON から、パン・ズーム・クロスフェードと歌詞テロップつきの MP4 を描く | 本体（実制作では未使用・保守凍結） | [runbook](docs/runbook.md) |
-| `mv workflow` | 用途別（歌詞つき MV / ダンス編集）に必要な工程を並べ、現在のファイルから完了を確認する | 本体 | [workflow](docs/workflow.md) |
+| `mv workflow` | 用途別（fx timeline / 既存の歌詞 MV / ダンス編集）に必要な工程を並べ、現在のファイルから完了を確認する | 本体（fx経路は実験的） | [workflow](docs/workflow.md) |
 | `mv run-adapter` | 手元に入れてある歌詞同期器・音源分離器を argv 設定で呼び、結果を取り込む | 本体 | [adapters](docs/adapters.md) |
 
 fx や dance に無い描き方を自前のスクリプトで書くときは、色・記録・つなぎ・検査だけを借りられる（[自前の描画スクリプトから乗る](docs/external-renderer.md)）。
@@ -68,8 +68,8 @@ uv run orpheus show model3d.vrm.bake_springs
 |---|---|
 | Python | 3.11〜3.13 |
 | [uv](https://docs.astral.sh/uv/) | 0.13.5 以上（`uv self update` か `pip install -U "uv>=0.13.5"`） |
-| Node.js | 22 以上 |
-| pnpm | 11（`package.json` の `packageManager` に固定） |
+| Node.js（Remotion使用時） | 22 以上 |
+| pnpm（Remotion・描画コードの開発時） | 11（`package.json` の `packageManager` に固定） |
 | FFmpeg | MV は実行可能な imageio-ffmpeg 同梱版を優先。`ORPHEUS_FFMPEG=system` で PATH の版、パス指定で特定の実体を選べる |
 | Blender | `model3d` の描画工程だけ。別プロセスで呼ぶ |
 
@@ -84,19 +84,18 @@ ffprobe は PATH のもの、無ければ Remotion 同梱版を使います（`O
 
 ```sh
 uv run orpheus search "既存の資産で短い歌詞MVを作りたい"
-uv run orpheus show workflow.lyric_mv
+uv run orpheus show workflow.lyric_mv_fx
 uv run orpheus schema catalog
 ```
 
-`workflow.lyric_mv.starters` が示す既存例は、合成音・架空歌詞・幾何学画像を自動で用意し、描画・検証・workflow checkまで通します。
+新規の歌詞付きMVは [fxのレシピ](docs/recipes/lyric-mv.md) から始めます。`workflow.lyric_mv_fx.starters` の通し例は、合成音・架空歌詞・幾何学画像を用意し、fx timeline → 透過PNG → overlay → 音声付き動画 → workflow checkを通します。外部スキルやNode・ブラウザーは不要です。実曲の同期精度・作品の採否・制作速度の比較ではありません。
 
 ```sh
-uv sync --locked --extra analysis
-pnpm install --frozen-lockfile
-uv run --no-sync python examples/workflow/run.py projects/workflow-example
+uv sync --locked --extra fx
+uv run --no-sync python examples/fx_mv/run.py projects/fx-mv-example
 ```
 
-標準の小さなMVデモを個別コマンドで試す場合は、リポジトリのルートで次を実行します。
+保守凍結中のRemotion本体は `workflow.lyric_mv` と [既存例](examples/workflow/README.md) を残しています。`stable` は既存契約の分類で、新規制作への推薦とは別です。Remotionを使う例・歌詞層の描画にはブラウザーとloopback通信が必要です。既存の小さなMVデモを試す場合は、リポジトリのルートで次を実行します。
 
 ```sh
 uv sync --locked --extra analysis
@@ -120,6 +119,10 @@ uv run model3d demo projects/model3d-demo && uv run model3d run projects/model3d
 `uv sync` は指定しなかった extra を外すので、使う extra は毎回まとめて書きます。
 
 ## 実曲で MV を作る流れ
+
+新規の歌詞付きMVは [公開レシピ](docs/recipes/lyric-mv.md) で、音源・歌詞時刻・画像 → fx timeline → 透過PNG → overlay → deliver と進めます。制作前に `mv workflow plan P/timeline.json --purpose fx-timeline --lyrics`、制作後に `mv workflow check P/workflow.json` で現在の入力と出力を照合します。Remotionで歌詞層を描く場合はloopback通信が必要で、禁止された環境でも外部PNGを使えます。実曲の歌詞時刻は試聴で確認し、工程完了と作品採用を分けます。
+
+### 既存のRemotion経路（保守凍結）
 
 ここは本体（Remotion で描く）経路の手順です。この経路の描画は実制作では使っておらず、保守凍結です（[roadmap](docs/roadmap.md) の「現状」）。
 実作品の本編と縦の Shorts を描き直して照合した記録があるのは、`mv fx timeline` → `mv overlay` → `mv deliver` の道です（[fx › timeline](docs/fx.md#timeline複数のショットをつなぐfx-timeline02)、[deliver](docs/deliver.md)、範囲と限界は [機能の成熟度](docs/maturity.md)）。縦の Shorts の手順は `uv run orpheus show workflow.shorts_from_timeline` で読めます。
@@ -157,7 +160,7 @@ renderer/             Remotion のコンポジションと描画スクリプト�
 tools/model3d/        自作 3D ツール `model3d`（別パッケージ。mv_pipeline と互いに import しない）
 scripts/              既存の同期器・分離器・VLM を呼ぶアダプターの例（ネットワークに出るものは明記）
 prompts/              演出担当へ渡す指示文（storyboard / 画像の様式）
-examples/             契約の例。examples/workflow/ は合成素材で全工程を通す実行例
+examples/             契約の例と合成通し例。fx_mv/ はfx経路、workflow/ は既存Remotion経路
 docs/                 手順・仕様・検証記録・ロードマップ
 tests/                pytest。fx / model3d のテストは各 extra が無いと黙って skip される
 projects/             作業用（Git には入れない。音源・画像・動画・鍵を置く場所）

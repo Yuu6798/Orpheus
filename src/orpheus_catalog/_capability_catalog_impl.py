@@ -509,7 +509,12 @@ def validate_catalog(catalog: dict[str, Any] | None = None) -> dict[str, Any]:
             if [tool.get("name") for tool in details if isinstance(tool, dict)] != names:
                 errors.append({"code": "TOOL_REQUIREMENTS_MISMATCH", "id": id})
     starter_ids = set()
+    workflow_ids = {item.get("id") for item in data.get("workflows", [])}
     for workflow in data.get("workflows", []):
+        for alternative in workflow.get("alternatives", []):
+            target = alternative.get("id") if isinstance(alternative, dict) else None
+            if target not in workflow_ids or target == workflow.get("id"):
+                errors.append({"code": "UNKNOWN_ROUTE_ALTERNATIVE", "id": workflow.get("id"), "alternative": target})
         if not isinstance(workflow.get("asset_expectations"), list):
             errors.append({"code": "BAD_ASSET_EXPECTATIONS", "id": workflow.get("id")})
         if not isinstance(workflow.get("starters"), list):
@@ -635,7 +640,34 @@ def search_catalog(catalog: dict[str, Any], query: str, *, domain=None, kind=Non
         if score >= 10:
             ranked.append({"score": round(score, 3), "reasons": reasons, "item": item})
     ranked.sort(key=lambda row: (-row["score"], row["item"]["id"]))
+    _prefer_active_alternatives(ranked, query)
     return {"schema_version": SEARCH_SCHEMA, "query": query,
             "filters": {"domain": domain, "kind": kind, "maturity": maturity, "available_only": available_only,
                         "parameter_status": parameter_status, "machine_readable_only": machine_readable_only},
             "results": ranked[:limit], "searched": len(candidates)}
+
+
+def _prefer_active_alternatives(ranked: list[dict[str, Any]], query: str) -> None:
+    """Same-purpose routes only: exchange a frozen route with its named active alternative.
+
+    Unrelated rows keep their positions and score order. Explicit IDs retain the
+    requested route, and a known unavailable alternative never displaces it.
+    """
+    for frozen in list(ranked):
+        item = frozen["item"]
+        if item.get("route_status") != "frozen" or _normal(query) == _normal(item["id"]):
+            continue
+        candidates = {entry["id"] for entry in item.get("alternatives", [])}
+        old_index = ranked.index(frozen)
+        for index in range(old_index + 1, len(ranked)):
+            alternative = ranked[index]
+            target = alternative["item"]
+            availability = target.get("availability", {})
+            specific_tags = set(item.get("tags", [])) - set(target.get("tags", []))
+            explicitly_requested = any(len(tag) > 2 and _normal(tag) in _normal(query) for tag in specific_tags)
+            if (target["id"] in candidates and target.get("route_status") == "active"
+                    and not explicitly_requested and availability.get("available")
+                    and availability.get("runnable") is not False):
+                ranked[old_index], ranked[index] = alternative, frozen
+                alternative["reasons"].append(f"同じ目的の凍結経路 {item['id']} より現行の道筋を優先")
+                break

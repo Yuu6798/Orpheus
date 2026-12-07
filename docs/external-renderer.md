@@ -190,6 +190,8 @@ three.js などをヘッドレスのブラウザで 1 コマずつ描くとき�
   （`inputs`・`beats`・`lyrics`・`direction`・`assets`・`render`・`verification`）はすべて `pending`。検査はプロジェクトのフォルダの中だけを見るので、外で描いた動画・外で推定した歌詞の時刻・外の拍の格子を
   登録する口が無い。扱いは [workflow › 自前の描画で作った制作](workflow.md#自前の描画で作った制作は-lyric-mv-の工程に載らない)。
 
+2026-12-07の追加: fx timeline → 外部透過PNGの無変形overlay → deliverの工程は、`mv workflow plan --purpose fx-timeline` で接続できる（[レシピ](recipes/lyric-mv.md)）。全尺原寸のrunと現在の入力・歌詞PNG・最終動画を照合する範囲で、任意の自前レンダラーの完成品をそのまま工程完了にする口ではない。
+
 ## 事例（2026-11-17）
 
 3 作目の VRM のダンス（リポジトリの外の制作）。VRM のキャラを Blender 5.2 で動かし、縦の演出版（1080×1920・30.3 秒・909 コマ・30 カット）と

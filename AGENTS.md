@@ -4,11 +4,12 @@
 
 - 依頼の目的から既存の道具を探すときは、ソースや自前スクリプトへ進む前に `uv run orpheus search "目的" --limit 3 --brief` を実行する（候補ごとの id・成熟度・要約・資料・使えるか・starters だけを出す）。詳しくは `uv run orpheus show ID`（`parameters.status`・`requires.tool_requirements` など）。目的に合う `docs/recipes/` があれば、`docs/` の全体より先にそれを読む（一枚の画像から動画: `docs/recipes/one-image.md`。一枚の画像から短い動画を作るだけなら、MV 用のスキル（orpheus-mv-build）と README は読まなくてよい。複数の静止画から歌詞付きの縦の短い動画: `docs/recipes/stills-shorts.md`）。workflow に `starters` があれば自前スクリプトより先に既存例を使い、`model3d ops` と対応する `docs/` の節は、要る道具の分だけ読む（`docs/capabilities.md`）。
 - 資料はファイル全体を開かない。道具の節は `uv run orpheus docs ID [ID …] --text` で読む（要る道具はまとめて 1 回で。見出しの一覧は `--toc`、節を名指すなら `uv run orpheus docs docs/FILE.md --section 見出し --text`）。
+- 新規の歌詞付き MV は `workflow.lyric_mv_fx` → `docs/recipes/lyric-mv.md` → `examples/fx_mv/run.py` を入口にする。外部スキルなしで辿れる。旧 `workflow.lyric_mv` は安定契約を維持した保守凍結の経路。成熟度と推薦を混同しない。歌詞の透過 PNG は外部で描いたものも使え、Remotion で描く場合はブラウザーだけでなく loopback 通信も要る。
 - 道具の効果（トークン・時間・出来の比較など）を測ったら、PR の本文だけでなく `src/orpheus_catalog/evaluations.json` と `docs/evaluations.md` に記録し、`uv run orpheus validate` を通す。これまでの結果は `uv run orpheus evaluations`。
 - 動く既存ツールを優先する。3D は段ごとに `model3d ops` の一覧を取り直して読み、使わない部品は理由を記録する。
 - contracts/ の入出力契約を無断変更しない。
 - 推定を実測扱いしない。合成素材のテストと実曲の評価を区別する。
-- 歌詞付き MV / 音楽に合わせるダンス編集は `mv workflow plan` で用途と必要工程を確認する。制作後は同じ入力の `mv workflow check` を実行し、未実施・未確認を完了扱いにしない。意図した省略は理由付きで記録し、検査の失敗や作品採用と混同しない（`docs/workflow.md`、`examples/workflow/`）。例外: 複数の静止画から fx で作る歌詞付きの短い動画（`docs/recipes/stills-shorts.md`）は、workflow ではなくレシピの確認（明滅・一覧・検品）で終える（check は fx で描いた制作を見ないため。2026-12-01 のユーザーの判断。workflow に載せる口は WORKFLOW-EXT-1）。
+- 歌詞付き MV / 音楽に合わせるダンス編集は `mv workflow plan` で用途と必要工程を確認する。制作後は同じ入力の `mv workflow check` を実行し、未実施・未確認を完了扱いにしない。意図した省略は理由付きで記録し、検査の失敗や作品採用と混同しない（`docs/workflow.md`）。fx の歌詞付き Shorts も、全尺・原寸の背景と欠番なしの無変形透過 PNG → overlay → deliver の範囲は `--purpose fx-timeline` を使う（2026-12-07、ユーザーの委任に基づき縦の合成素材で完了を確認して例外を解除）。旧来の overlay style・拡縮・時刻移動を残す経路は未対応なので、レシピの確認と未確認事項を報告する。作品採用や任意の外部レンダラーまで完了とみなさない。
 - fx / dance に無い描き方を自前のスクリプトで書く前に `docs/external-renderer.md` を読む（既にある部品の表と色の罠。書き出しは `mv_pipeline.encode.write_video`）。
 - 作品を作り終えたら、知見の持ち帰りは `docs/after-production.md` の流れ（洗い出し → ユーザーの判断 → 引き継ぎ書と制作後記 → 凍結 → 小さな PR）で進める。
 - 制作を採点器開発で止めない。
