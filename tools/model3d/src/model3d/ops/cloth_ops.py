@@ -14,8 +14,6 @@
 import math
 from pathlib import Path
 
-import numpy as np
-
 from ..io import ToolError, atomic_json, read_json
 from . import StepResult, number, register, require
 
@@ -441,6 +439,7 @@ def cloth_smooth_weights(inputs, parameters, outputs, context):
 
 def over_summary(raw, min_verts=3, max_frames=None, max_mean_verts=None):
     """check.cloth_over の測った値（コマごとの入り込んだ頂点の数）の要約と合否（しきい値を渡したときだけ）。数え方は台本と同じ。"""
+    import numpy as np
     rows = raw["rows"]
     verts = np.array([row["verts"] for row in rows]) if rows else np.zeros(0)
     bad = [row for row in rows if row["verts"] >= min_verts]

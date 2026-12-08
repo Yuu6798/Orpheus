@@ -302,8 +302,7 @@ def _sample_and_solve(bpy, scene, frames, sampled, bones, settings, hair, collid
                 _assign(chain, _rotation(rest, definition, angle, euler_cls))
                 bpy.context.view_layer.update()
                 evaluated = bpy.context.evaluated_depsgraph_get()
-                tree = _collider_tree(evaluated, colliders, tree_cls)
-                return _overlap(tree_cls, evaluated, hair[i], tree)
+                return _overlap(tree_cls, evaluated, hair[i], collider_tree)
 
             try:
                 angle, hits = best_angle(measure, before[row, i], settings["angle_step_deg"], settings["max_angle_deg"])

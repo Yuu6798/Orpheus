@@ -10,10 +10,10 @@ import type {LyricProps} from './lyric-props';
  */
 export const LyricLayer: React.FC<LyricProps> = (props) => {
   const frame = useCurrentFrame();
-  const line = lineAt(props, frame);
-  const pulse = onBeat(props, frame) ? 1.04 : 1;
+  const line = props.show_lyrics ? lineAt(props, frame) : undefined;
+  const pulse = line && onBeat(props, frame) ? 1.04 : 1;
   return <AbsoluteFill style={{backgroundColor: 'transparent', justifyContent: 'flex-end', alignItems: 'center', padding: '5% 6%'}}>
-    {props.show_lyrics && line && <div style={{fontFamily: '"Yu Gothic", "Noto Sans CJK JP", "Meiryo", sans-serif',
+    {line && <div style={{fontFamily: '"Yu Gothic", "Noto Sans CJK JP", "Meiryo", sans-serif',
       fontSize: props.height * 0.051, fontWeight: 700, lineHeight: 1.45, color: '#fff',
       textShadow: '0 2px 8px rgba(0,0,0,0.9)', transform: `scale(${pulse})`, textAlign: 'center',
       whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '100%'}}>{line.display}</div>}

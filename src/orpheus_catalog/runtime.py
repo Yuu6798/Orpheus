@@ -297,7 +297,8 @@ class RuntimeProbe:
                 return self._executable(name, self.tools["blender"], "--tool blender", pattern=r"Blender \d+\.",
                                         exact_path=True, absolute_required=True)
             return check_result(name, "unknown", "設定値または検査方法が未確定です")
-        return self._cached("tool:" + json.dumps(requirement, sort_keys=True), inspect)
+        key = ("tool", tuple(sorted(requirement.items())))
+        return self._cached(key, inspect)
 
 
 def _state(checks):

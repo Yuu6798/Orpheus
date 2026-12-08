@@ -7,10 +7,9 @@ import json
 import math
 import re
 from datetime import date
+from functools import lru_cache
 from importlib.resources import files
 from typing import Any
-
-from jsonschema import Draft202012Validator
 
 from .schemas import load_schema
 
@@ -61,6 +60,12 @@ def _ratio_error(identifier: Any, position: int, row: dict[str, Any]) -> dict[st
             "metric": row.get("metric"), "ratio": ratio, "expected": expected}
 
 
+@lru_cache(maxsize=1)
+def _evaluations_validator():
+    from jsonschema import Draft202012Validator
+    return Draft202012Validator(load_schema("evaluations"))
+
+
 def evaluation_errors(document: Any) -> list[dict[str, Any]]:
     """schema 違反・id の重複・日付の形・ratio の食い違い・n を超える value。カタログとの照合は evaluation_reference_errors。"""
     if not isinstance(document, dict) or document.get("schema_version") != EVALUATIONS_SCHEMA:
@@ -69,7 +74,7 @@ def evaluation_errors(document: Any) -> list[dict[str, Any]]:
     records = document.get("evaluations")
     records = records if isinstance(records, list) else []
     errors: list[dict[str, Any]] = []
-    validator = Draft202012Validator(load_schema("evaluations"))
+    validator = _evaluations_validator()
     failures = sorted(validator.iter_errors(document),
                       key=lambda error: [(0, part, "") if isinstance(part, int) else (1, 0, str(part))
                                          for part in error.absolute_path])

@@ -71,8 +71,10 @@ class Runner:
     def execute(self, name, key, action, validate_output=None):
         previous = self.job["stages"].get(name, {})
         outputs = previous.get("outputs", {})
-        valid = bool(outputs) and all(safe_path(self.root, p).is_file() and sha256(safe_path(self.root, p)) == h for p, h in outputs.items())
-        if previous.get("key") == key and previous.get("status") in {"succeeded", "running"} and valid:
+        if (previous.get("key") == key
+                and previous.get("status") in {"succeeded", "running"}
+                and bool(outputs)
+                and all(safe_path(self.root, p).is_file() and sha256(safe_path(self.root, p)) == h for p, h in outputs.items())):
             if validate_output:
                 validate_output()
             previous["status"] = "succeeded"

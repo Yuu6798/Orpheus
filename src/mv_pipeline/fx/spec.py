@@ -17,9 +17,8 @@ look（色調整・周辺減光・粒状感）は上の座標規約の外: 出�
 """
 import json
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from pathlib import Path
-
-import jsonschema
 
 from ..io import PipelineError, RecoveryError, input_error, read_json_file, safe_path, schema_lines, sha256
 from . import SCHEMA_V01, SCHEMA_V02, SCHEMA_VERSION, spec_layers
@@ -103,6 +102,12 @@ def parse_spec(raw, base_dir, path=None, digest=""):
     return Spec(data=data, base_dir=base_dir, path=path, sha256=digest, warnings=tuple(warnings))
 
 
+@lru_cache(maxsize=4)
+def _validator(version):
+    import jsonschema
+    return jsonschema.Draft202012Validator(schema(version))
+
+
 def _validate_schema(raw, path=None):
     if not isinstance(raw, dict):
         raise input_error("fx spec must be a JSON object", kind="json", path=path, field="", code="SCHEMA_ERROR")
@@ -111,8 +116,7 @@ def _validate_schema(raw, path=None):
         raise input_error(f"fx spec schema_version must be {SCHEMA_VERSION!r}, {SCHEMA_V02!r} or {SCHEMA_V01!r}, got {version!r}",
                           kind="json", path=path, field="/schema_version", status="missing" if version is None else "invalid",
                           code="SCHEMA_ERROR", evidence={"choices": list(_SCHEMAS)})
-    validator = jsonschema.Draft202012Validator(schema(version))
-    errors = sorted(validator.iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
+    errors = sorted(_validator(version).iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
         lines = schema_lines(errors, _message)
         more = f"\n  ... and {len(errors) - 8} more" if len(errors) > 8 else ""
@@ -126,6 +130,7 @@ def _message(error):
         # 「文字列」か「オブジェクト」の選択肢では、型違いの枝を除いた最も関連する指摘を出す
         deeper = [c for c in error.context if not (c.validator == "type" and not c.path)]
         if deeper:
+            import jsonschema
             inner = jsonschema.exceptions.best_match(deeper)
             where = ".".join(str(p) for p in inner.path)
             return f"{where + ': ' if where else ''}{_message(inner)}"

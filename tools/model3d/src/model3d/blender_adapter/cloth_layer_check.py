@@ -119,6 +119,21 @@ def main(argv=None):
                 if m.name.startswith(s["without"]):
                     m.show_viewport = False
 
+    def world_coords(obj):
+        """変形した後の頂点（世界の座標）のみ（毎コマの不要な三角形化を省く）。"""
+        evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        mesh = evaluated.to_mesh()
+        if len(mesh.vertices) != len(obj.data.vertices):
+            verts = len(mesh.vertices)
+            evaluated.to_mesh_clear()
+            raise SystemExit(f"{obj.name} のモディファイアが頂点の数を変えています（{len(obj.data.vertices)} → 変形した後 {verts}）。"
+                             "細分化などを止めた .blend で測ってください")
+        co = np.empty(len(mesh.vertices) * 3)
+        mesh.vertices.foreach_get("co", co)
+        evaluated.to_mesh_clear()
+        m = np.array(evaluated.matrix_world)
+        return co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
+
     def world_mesh(obj):
         """変形した後の頂点（世界の座標）と三角形。"""
         evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
@@ -254,30 +269,49 @@ def main(argv=None):
             return False
         return not ((s["pair_from"] and c.name != s["pair_from"]) or (s["pair_to"] and oname != s["pair_to"]))
 
+    # Pre-pack active (cloth, owner) pairs into contiguous NumPy arrays for vectorized per-frame evaluation
+    packed_pairs = {}
+    for c in cloths:
+        by_owner = {}
+        for i, pr in enumerate(layers[c.name]["pair"]):
+            if pr is None or not counted(c, i, pr):
+                continue
+            oname, k, w, sign, _gap = pr
+            by_owner.setdefault(oname, []).append((i, tri_of[oname][k], w, sign))
+        groups = []
+        for oname, items in by_owner.items():
+            src_idx = np.asarray([it[0] for it in items], dtype=np.int64)
+            tri_v = np.asarray([it[1] for it in items], dtype=np.int64)
+            weights = np.asarray([it[2] for it in items], dtype=np.float64)
+            signs = np.asarray([it[3] for it in items], dtype=np.float64)
+            groups.append((oname, src_idx, tri_v[:, 0], tri_v[:, 1], tri_v[:, 2], weights[:, 0:1], weights[:, 1:2], weights[:, 2:3], signs))
+        packed_pairs[c.name] = groups
+
     first, last = s["frames"] or (scene.frame_start, scene.frame_end)
+    tol = s["tol"]
     rows = []
     for frame in range(int(first), int(last) + 1):
         scene.frame_set(frame)
-        co = {c.name: world_mesh(c)[0] for c in cloths}
+        co = {c.name: world_coords(c) for c in cloths}
         row = {"frame": frame}
         total, worst = 0, 0.0
         for c in cloths:
             count, deep = 0, 0.0
-            for i, pr in enumerate(layers[c.name]["pair"]):
-                if pr is None or not counted(c, i, pr):
-                    continue
-                oname, k, w, sign, gap = pr
-                tri = tri_of[oname][k]
-                a_, b_, c_ = (co[oname][int(v)] for v in tri)
-                point = a_ * w[0] + b_ * w[1] + c_ * w[2]
+            c_co = co[c.name]
+            for oname, src_idx, v0, v1, v2, w0, w1, w2, signs in packed_pairs[c.name]:
+                o_co = co[oname]
+                a_, b_, c_ = o_co[v0], o_co[v1], o_co[v2]
+                pts = a_ * w0 + b_ * w1 + c_ * w2
                 n = np.cross(b_ - a_, c_ - a_)
-                length = np.linalg.norm(n)
-                if length < 1e-12:
+                length = np.linalg.norm(n, axis=1)
+                valid = length >= 1e-12
+                if not valid.any():
                     continue
-                poke = float((co[c.name][i] - point) @ n) / length * sign
-                if poke > s["tol"]:
-                    count += 1
-                    deep = max(deep, poke)
+                poke = np.einsum("ij,ij->i", c_co[src_idx[valid]] - pts[valid], n[valid]) / length[valid] * signs[valid]
+                over = poke > tol
+                if over.any():
+                    count += int(over.sum())
+                    deep = max(deep, float(poke[over].max()))
             row[c.name] = [count, round(deep * 1000, 1)]
             total += count
             worst = max(worst, deep)

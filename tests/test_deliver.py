@@ -5,6 +5,7 @@
 import json
 import math
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -40,14 +41,16 @@ def tone(path, seconds=4.0, rate=48000):
         stream.setnchannels(2)
         stream.setsampwidth(2)
         stream.setframerate(rate)
-        samples = (int(12000 * math.sin(2 * math.pi * 440 * i / rate)) for i in range(int(seconds * rate)))
-        stream.writeframes(b"".join(struct.pack("<hh", s, s) for s in samples))
+        n = int(seconds * rate)
+        mono = (12000.0 * np.sin(2.0 * np.pi * 440.0 * np.arange(n, dtype=np.float64) / rate)).astype("<i2")
+        stereo = np.repeat(mono[:, None], 2, axis=1)
+        stream.writeframes(stereo.tobytes())
     return path
 
 
-@pytest.fixture
-def segments(tmp_path):
-    folder = tmp_path / "render"
+@pytest.fixture(scope="module")
+def segments(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("deliver_segments") / "render"
     folder.mkdir()
     for first, count in ((0, 6), (6, 5), (11, 7)):
         segment(folder / f"seg_{first:05d}_{first + count:05d}.mp4", first, count)
@@ -102,13 +105,15 @@ def ref_join(segs, wav, t0, dur, fade_in, fade_out, out_dir):
 
 def test_join_equals_the_private_finish_and_records_it(segments, tmp_path):
     # 実制作の区間（ffmpeg 7.1）と同じく、区間の入れ物の長さが映像以上のときに、実制作の仕上げと同じバイト列になる
-    for path in segments.glob("seg_*.mp4"):
+    local_segments = tmp_path / "render"
+    shutil.copytree(segments, local_segments)
+    for path in local_segments.glob("seg_*.mp4"):
         set_edit_list(path, math.ceil)
     wav = tone(tmp_path / "song.wav")
-    result = deliver.join([segments], tmp_path / "out" / "master.mp4", wav, audio_start=0.5, fade_in=0.02, fade_out=0.5)
+    result = deliver.join([local_segments], tmp_path / "out" / "master.mp4", wav, audio_start=0.5, fade_in=0.02, fade_out=0.5)
     ref_dir = tmp_path / "ref"
     ref_dir.mkdir()
-    ref = ref_join(sorted(segments.glob("seg_*.mp4")), wav, 0.5, 18 / FPS, 0.02, 0.5, ref_dir)
+    ref = ref_join(sorted(local_segments.glob("seg_*.mp4")), wav, 0.5, 18 / FPS, 0.02, 0.5, ref_dir)
     assert result["sha256"] == sha256(ref) and result["frames"] == 18 and result["technical_pass"], result
     record = read_json(tmp_path / "out" / "master.deliver.json")
     assert record["schema_version"] == "deliver-join/0.1" and [s["range"] for s in record["segments"]] == [[0, 6], [6, 11], [11, 18]]
@@ -116,7 +121,7 @@ def test_join_equals_the_private_finish_and_records_it(segments, tmp_path):
     assert record["ffmpeg"]["version"].startswith("ffmpeg version") and len(record["commands"]) == 3
     assert "afade=t=in:st=0:d=0.02,afade=t=out:st=1.000000:d=0.5" in record["commands"][1]
     assert record["check"]["audio"]["decoded_s"] == pytest.approx(1.5, abs=0.1)
-    again = deliver.join([segments], tmp_path / "out" / "master.mp4", wav, audio_start=0.5, fade_in=0.02, fade_out=0.5)
+    again = deliver.join([local_segments], tmp_path / "out" / "master.mp4", wav, audio_start=0.5, fade_in=0.02, fade_out=0.5)
     assert again["state"] == "unchanged" and again["sha256"] == result["sha256"]
     assert not [p for p in (tmp_path / "out").iterdir() if p.name.startswith(".deliver-")]       # 作業フォルダは残さない
 
@@ -124,17 +129,19 @@ def test_join_equals_the_private_finish_and_records_it(segments, tmp_path):
 def test_join_keeps_the_frame_grid_when_a_segment_container_is_cut_short(segments, tmp_path):
     # ffmpeg 9.0.2 は区間の edit list の長さのミリ秒に満たない分を落とすことがあり、concat がその長さで次の区間の時刻を決めると、
     # 後の区間が前にずれる（12 fps の 5 コマの区間の後が 8/12288 秒）。join は区間の正確な長さを一覧に添えるので、コマの格子に乗る
-    for path in segments.glob("seg_*.mp4"):
+    local_segments = tmp_path / "render"
+    shutil.copytree(segments, local_segments)
+    for path in local_segments.glob("seg_*.mp4"):
         set_edit_list(path, math.floor)
     grid = [Fraction(n, FPS) for n in range(18)]
     plain = tmp_path / "plain"
     plain.mkdir()
     listing = plain / "concat.txt"
-    listing.write_text("".join(f"file '{p.as_posix()}'\n" for p in sorted(segments.glob("seg_*.mp4"))), encoding="utf-8")
+    listing.write_text("".join(f"file '{p.as_posix()}'\n" for p in sorted(local_segments.glob("seg_*.mp4"))), encoding="utf-8")
     subprocess.run([media.ffmpeg(), "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(listing),
                     "-c", "copy", str(plain / "video.mp4")], check=True)
     assert frame_times(plain / "video.mp4") != grid                                       # 長さを添えないと、ずれる（この試験の前提）
-    result = deliver.join([segments], tmp_path / "master.mp4", tone(tmp_path / "song.wav"))
+    result = deliver.join([local_segments], tmp_path / "master.mp4", tone(tmp_path / "song.wav"))
     assert frame_times(tmp_path / "master.mp4") == grid and deliver.video_seconds(tmp_path / "master.mp4") == Fraction(18, FPS)
     assert result["frames"] == 18 and result["technical_pass"], result
 
@@ -291,10 +298,11 @@ def ref_two_pass(master, out, vb, work, threads=None):
     return out
 
 
-@pytest.fixture
-def master(segments, tmp_path):
-    out = tmp_path / "master.mp4"
-    deliver.join([segments], out, tone(tmp_path / "song.wav"))
+@pytest.fixture(scope="module")
+def master(segments, tmp_path_factory):
+    folder = tmp_path_factory.mktemp("deliver_master")
+    out = folder / "master.mp4"
+    deliver.join([segments], out, tone(folder / "song.wav"))
     return out
 
 

@@ -8,7 +8,7 @@ import sys
 import wave
 from pathlib import Path
 
-from . import cli_response, pipeline, validate
+from . import cli_response
 from .cli_commands import _progress, _require_fx  # noqa: F401（以前の名前。各まとまりの処理が使う）
 from .cli_commands.fx import _fx_parser, fx_command
 from .cli_commands.dance import _dance_parser, dance_command
@@ -122,6 +122,7 @@ def _demo(root, args):
 
 
 def _validate(root, args):
+    from . import validate
     *_, warnings = validate.bundle(root, args.profile)
     return {"valid": True, "warnings": warnings}
 
@@ -132,25 +133,30 @@ def _confirm_assets(root, args):
     return result
 
 
+def _pipeline():
+    from . import pipeline
+    return pipeline
+
+
 PROJECT_COMMANDS = {
-    "init": lambda root, a: pipeline.initialize(root, a.audio, a.lyrics, a.start, a.duration, a.fps, a.width, a.height),
+    "init": lambda root, a: _pipeline().initialize(root, a.audio, a.lyrics, a.start, a.duration, a.fps, a.width, a.height),
     "demo": _demo,
-    "analyze": lambda root, a: pipeline.analyze(root),
-    "export-brief": lambda root, a: pipeline.export_brief(root),
-    "import-storyboard": lambda root, a: pipeline.import_storyboard(root, a.file),
-    "import-assets": lambda root, a: pipeline.import_assets(root, a.file),
-    "import-alignment": lambda root, a: pipeline.import_alignment(root, a.file),
-    "apply-edits": lambda root, a: pipeline.import_edits(root, a.file),
-    "update-lyrics": lambda root, a: pipeline.update_lyrics(root, a.file),
-    "render": lambda root, a: pipeline.render(root, a.profile),
-    "preview": lambda root, a: pipeline.render(root, a.profile, a.studio,
-                                              **({"studio_stdout": sys.stderr} if getattr(a, "response_json", False) else {})),
+    "analyze": lambda root, a: _pipeline().analyze(root),
+    "export-brief": lambda root, a: _pipeline().export_brief(root),
+    "import-storyboard": lambda root, a: _pipeline().import_storyboard(root, a.file),
+    "import-assets": lambda root, a: _pipeline().import_assets(root, a.file),
+    "import-alignment": lambda root, a: _pipeline().import_alignment(root, a.file),
+    "apply-edits": lambda root, a: _pipeline().import_edits(root, a.file),
+    "update-lyrics": lambda root, a: _pipeline().update_lyrics(root, a.file),
+    "render": lambda root, a: _pipeline().render(root, a.profile),
+    "preview": lambda root, a: _pipeline().render(root, a.profile, a.studio,
+                                                  **({"studio_stdout": sys.stderr} if getattr(a, "response_json", False) else {})),
     "validate": _validate,
-    "verify": lambda root, a: pipeline.verify(root),
-    "resume": lambda root, a: pipeline.resume(root),
+    "verify": lambda root, a: _pipeline().verify(root),
+    "resume": lambda root, a: _pipeline().resume(root),
     "status": lambda root, a: read_json(root / "job.json"),
     "confirm-assets": _confirm_assets,
-    "run-adapter": lambda root, a: pipeline.run_adapter(root, a.config, a.kind),
+    "run-adapter": lambda root, a: _pipeline().run_adapter(root, a.config, a.kind),
 }
 
 

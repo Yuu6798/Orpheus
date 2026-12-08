@@ -413,6 +413,53 @@
         "今回の表示変更を使った新しい素材での再検出の結果"
       ],
       "source": "読み取り専用で取得した非公開の検品7報告と一致する6設定。公開する識別名はi2v28、sample_r1/r2/r3、main_r2/r3/r4のみ。各report/configのSHA-256と件数はdocs/evaluations.mdの「検品の表示再分類（2026-12-07）」に記録。私人情報・素材・取得元IDは含めない"
+    },
+    {
+      "id": "eval.perf_optimization.microbench.2026-12-09",
+      "date": "2026-12-09",
+      "recorded_on": "2026-12-09",
+      "kind": "static_proxy",
+      "question": "PR #344 のアルゴリズム・ROI・キャッシュ最適化によって、model3d・mv_pipeline・orpheus_catalog の主要ホットパスの合成マイクロベンチマーク実行時間がどれだけ短縮されるか",
+      "targets": [
+        "model3d.collision.push_out",
+        "model3d.mesh.transfer_parts",
+        "model3d.texture.project_reference",
+        "mv.overlay",
+        "mv.fx.clips",
+        "mv.inspect.check",
+        "mv.gate.flashes",
+        "orpheus.search"
+      ],
+      "design": "同一 Windows 11 端末・同一 Python 3.13.17 / NumPy 2.3.5 / OpenCV 環境で、origin/main（a5edab68）と最適化後（5a0ee52）に対し合成入力のマイクロベンチマークを実行した（エージェントは走らせていない）。出力の一致はゴールデン SHA-256 テスト・単体テスト・float32 ビット一致検証で確認した",
+      "results": [
+        {"metric": "inspect_detect_frozen_ms", "label": "inspect.detect._frozen（5,400 コマ合成系列）", "unit": "ms", "stat": "mean", "with": 3.33, "without": 69.61, "ratio": 0.05},
+        {"metric": "model3d_collide_push_out_ms", "label": "model3d.collide.push_out（1,500 点 × 8,064 三角形）", "unit": "ms", "stat": "single", "with": 286.47, "without": 2999.32, "ratio": 0.10},
+        {"metric": "model3d_collide_closest_points_ms", "label": "model3d.collide.closest_points（1,500 点 × 8,064 三角形）", "unit": "ms", "stat": "single", "with": 280.71, "without": 2925.68, "ratio": 0.10},
+        {"metric": "inspect_detect_spikes_ms", "label": "inspect.detect.spikes（5,400 コマ合成系列）", "unit": "ms", "stat": "mean", "with": 7.50, "without": 55.25, "ratio": 0.14},
+        {"metric": "fx_overlay_composite_ms", "label": "fx.overlay.composite（1080p 歌詞帯合成）", "unit": "ms", "stat": "mean", "with": 9.51, "without": 56.85, "ratio": 0.17},
+        {"metric": "gate_flashes_busiest_ms", "label": "gate.flashes.busiest（5,400 コマ輝度系列）", "unit": "ms", "stat": "mean", "with": 3.91, "without": 16.65, "ratio": 0.23},
+        {"metric": "fx_clipprep_apply_lut_ms", "label": "fx.clipprep.apply_lut（1080p 1 コマ）", "unit": "ms", "stat": "mean", "with": 3.17, "without": 11.14, "ratio": 0.28},
+        {"metric": "model3d_texture_blur_ms", "label": "model3d.texture.blur（1024×1024 float64, σ=4）", "unit": "ms", "stat": "mean", "with": 198.01, "without": 693.90, "ratio": 0.29},
+        {"metric": "model3d_fingerprint_ms", "label": "model3d.fingerprint（×5 回）", "unit": "ms", "stat": "total", "with": 31.91, "without": 103.37, "ratio": 0.31},
+        {"metric": "model3d_slices_section_loops_ms", "label": "model3d.slices.section_loops（100 スライス × 8,064 三角形）", "unit": "ms", "stat": "mean", "with": 32.57, "without": 97.40, "ratio": 0.33},
+        {"metric": "catalog_search_x20_ms", "label": "catalog.search_catalog（×20 クエリ）", "unit": "ms", "stat": "mean", "with": 42.70, "without": 123.23, "ratio": 0.35},
+        {"metric": "catalog_build_warm_ms", "label": "catalog.build_catalog(runtime=False)（warm）", "unit": "ms", "stat": "mean", "with": 39.33, "without": 68.96, "ratio": 0.57},
+        {"metric": "model3d_spatial_nearest_ms", "label": "model3d.spatial.nearest（4,000 点 × 8,400 参照）", "unit": "ms", "stat": "mean", "with": 44.51, "without": 75.19, "ratio": 0.59},
+        {"metric": "fx_layering_prepare_layer_warm_ms", "label": "fx.layering.prepare_layer（1080p 歌詞帯, warm）", "unit": "ms", "stat": "mean", "with": 70.80, "without": 112.27, "ratio": 0.63}
+      ],
+      "headline": "合成マイクロベンチマーク（単一 Windows 端末）で、model3d の衝突判定・押し出しが 0.10 倍（約 10 倍高速）、inspect の静止・急変検出が 0.05〜0.14 倍、overlay 合成が 0.17 倍、blur・LUT・スライス・カタログ検索が 0.28〜0.35 倍になった（実作品の通し時間やエージェント重さは未測定）",
+      "limitations": [
+        "合成データによる単一 Windows 端末でのマイクロベンチマークであり、実作品の素材・動画デコード・ffmpeg 書き出し・Blender 起動を含むエンドツーエンド時間ではない",
+        "変更前（a5edab68）と変更後（5a0ee52）を同一セッション内の別タイミングで計測しており、OS の省電力・キャッシュ状態の揺れを含み得る",
+        "catalog.build_catalog と fx.layering.prepare_layer は初回遅延 import のコストを除いた warm 計測値。cold 実行では初回 import コストが加算される",
+        "model3d.collide.closest_points / push_out の計測は 1 回実行（single）であり、分布・分散は取っていない"
+      ],
+      "not_measured": [
+        "実制作の MV・3D レシピ全体を通したウォールクロック時間の差",
+        "AI エージェントのトークン消費・ツール呼び出し回数・成果物品質への影響",
+        "Linux / macOS 環境や Blender 実行込みのアダプタ処理時間の差"
+      ],
+      "source": "PR #344（origin/main a5edab68 と 5a0ee52 の合成マイクロベンチマーク比較。docs/evaluations.md「ホットパス最適化マイクロベンチマーク（2026-12-09）」に条件を記録）"
     }
   ]
 }

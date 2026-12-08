@@ -97,8 +97,11 @@ def measure_candidate(V, T, gap=0.002, thigh_at=None):
                 i = int(np.argmin(np.abs(P[:, 0] - 0.65)))
                 by_U["thigh"] = {"at": 0.65, "width": float(P[i, 1]), "depth": float(P[i, 2])}
         result["by_U"] = by_U
-    result["profile"] = [{"at": float(f), "torso_width": (None if torso(z0 + f * S) is None else torso(z0 + f * S)[0] / S)}
-                         for f in np.arange(*PROFILE)]
+    profile_rows = []
+    for f in np.arange(*PROFILE):
+        box = torso(z0 + f * S)
+        profile_rows.append({"at": float(f), "torso_width": None if box is None else box[0] / S})
+    result["profile"] = profile_rows
     return result
 
 
