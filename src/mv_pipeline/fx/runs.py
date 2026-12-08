@@ -26,7 +26,7 @@ import traceback
 from contextlib import ExitStack
 from pathlib import Path
 
-from ..io import PipelineError, atomic_json, read_json, safe_path, sha256
+from ..io import JsonReadError, PipelineError, RecoveryError, atomic_json, read_json, safe_path, sha256
 from ..runner import now, project_lock
 from .. import fx
 from . import VARIANTS, fingerprint, probe, timeline
@@ -190,7 +190,7 @@ def close_orphans(out):
     for path in sorted(Path(out).glob("*/manifest.json")):
         try:
             manifest = read_json(path)
-        except (OSError, ValueError):
+        except (OSError, ValueError, JsonReadError):
             continue
         if isinstance(manifest, dict) and manifest.get("status") == "running":
             manifest.update(status="failed", finished_at=now(),
@@ -206,8 +206,13 @@ def load_index(out):
         data = read_json(path)
         if not isinstance(data, dict) or not isinstance(data.get("runs"), dict):
             raise ValueError("形式が違います")
-    except (OSError, ValueError) as error:
-        raise PipelineError(f"{path} を読めません（{error}）。壊れている場合は削除してください（既存の run は残り、再描画になります）") from error
+    except (OSError, ValueError, JsonReadError) as error:
+        message = f"{path} を読めません（{error}）。壊れている場合は削除してください（既存の run は残り、再描画になります）"
+        if isinstance(error, JsonReadError):
+            raise RecoveryError(message, inputs=error.recovery_inputs, actions=error.recovery_actions,
+                                code=error.recovery_code, allow_resume=error.allow_resume,
+                                retryable=error.recovery_retryable, details=error.recovery_details) from error
+        raise PipelineError(message) from error
     return data
 
 

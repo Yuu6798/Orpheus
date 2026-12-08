@@ -27,6 +27,14 @@ class RecoveryError(PipelineError):
         self.recovery_details = details or {}
 
 
+class JsonReadError(RecoveryError):
+    """Malformed JSON content; cache readers may explicitly rebuild it."""
+    def __init__(self, message, *, path, evidence=None):
+        from .recovery import requirement
+        super().__init__(message, code="INVALID_JSON", inputs=[
+            requirement("input", "json", "invalid", message, path=path, evidence=evidence)])
+
+
 def input_error(message, *, id="input", kind="file", status="invalid", path=None,
                 field=None, evidence=None, code="INVALID_INPUT", allow_resume=True):
     from .recovery import requirement
@@ -47,14 +55,13 @@ def sha256(path):
 def read_json(path):
     path = Path(path)
     def invalid(value):
-        raise input_error(f"Non-finite JSON number: {value}", kind="json", path=path, code="INVALID_JSON")
+        raise JsonReadError(f"Non-finite JSON number: {value}", path=path)
     try:
         return json.loads(path.read_text(encoding="utf-8-sig"), parse_constant=invalid)
     except (json.JSONDecodeError, UnicodeDecodeError) as error:
         evidence = ({"line": error.lineno, "column": error.colno}
                     if isinstance(error, json.JSONDecodeError) else {"encoding": error.encoding})
-        raise input_error(str(error), kind="json", path=path, evidence=evidence,
-                          code="INVALID_JSON") from error
+        raise JsonReadError(str(error), path=path, evidence=evidence) from error
 
 
 def read_json_file(path, missing, invalid):

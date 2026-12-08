@@ -422,3 +422,36 @@ def test_partial_workflow_resume_uses_the_original_plan_binding(production, tmp_
     assert resumed["status"] == "prepared", resumed
     assert resumed["out"] == str(out)
     assert read_json(out / "prepare-state.json")["source_plan"]["path"] == str(production / "workflow.json")
+
+
+def test_failed_optional_inspection_has_executable_recovery(production, tmp_path):
+    from mv_pipeline.recovery import cli_argv
+    prepared = prepare(out=tmp_path / "prepared", from_plan=production / "workflow.json", inspection="optional")
+    old = tmp_path / "malformed-optional-report.json"
+    atomic_json(old, {"schema_version": "not-an-inspection"})
+    checked = run_action({"argv": cli_argv("workflow", "check", prepared["plan"], "--inspect-report", old),
+                          "cwd": str(tmp_path), "automatic": False}, expected=1)
+    assert checked["overall"] == "failed"
+    inspection = next(row for row in checked["stages"] if row["id"] == "inspection")
+    assert inspection["required"] is False and inspection["status"] == "fail"
+    record = checked["recovery"]
+    assert record["resume"]["ready"] is False
+    assert record["retryable"] is False
+    assert any(row["id"] == "inspection" and row["status"] == "invalid" for row in record["required_inputs"])
+    assert [row["id"] for row in record["next_actions"]] == ["inspect_init", "inspect_check", "attach_inspection"]
+    for action in record["next_actions"]:
+        repaired = run_action(action)
+    assert repaired["overall"] == "complete"
+    assert repaired["failed"] == []
+    assert str(old) not in record["next_actions"][-1]["argv"]
+
+
+def test_pending_optional_inspection_does_not_block_completed_workflow(production, tmp_path):
+    prepared = prepare(out=tmp_path / "prepared", from_plan=production / "workflow.json", inspection="optional")
+    checked = run_action(prepared["recovery"]["next_actions"][0])
+    assert checked["overall"] == "complete"
+    inspection = next(row for row in checked["stages"] if row["id"] == "inspection")
+    assert inspection["required"] is False and inspection["status"] == "pending"
+    assert checked["recovery"]["required_inputs"] == []
+    assert checked["recovery"]["next_actions"] == []
+    assert checked["recovery"]["resume"]["ready"] is True

@@ -567,7 +567,10 @@ def _recovery(path, plan, target, rows, media, *, run_dir=None, gate_config=None
     check_base = list(argv)
     for report in inspect_reports:
         argv.extend(["--inspect-report", str(Path(report).resolve())])
-    unresolved = [row for row in rows.values() if row["required"] and row["status"] not in {"pass", "omitted"}]
+    # Overall fails for any observed failure, including an optional inspection
+    # explicitly supplied by the caller. Merely pending optional work stays optional.
+    unresolved = [row for row in rows.values() if row["status"] == "fail"
+                  or row["required"] and row["status"] not in {"pass", "omitted"}]
     inputs = [recovery.requirement(row["id"], "workflow_stage", "invalid" if row["status"] == "fail" else "missing", row["summary"],
                                    evidence={"records": row["evidence"], "observed_status": row["observed_status"]}) for row in unresolved]
     for row in unresolved:
