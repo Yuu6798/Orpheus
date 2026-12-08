@@ -7,6 +7,8 @@ and hand-edited generated files are protected by the small preparation journal.
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import math
 import os
 from pathlib import Path
@@ -58,8 +60,8 @@ def _argv(options, out):
     return argv
 
 
-def _state_problem(out):
-    """Return an explanation if the journal or any owned output is unsafe."""
+def _state_problem(out, *, policy_only=False):
+    """Validate the journal and outputs, or just its owned policy for fresh recovery."""
     state_path = out / "prepare-state.json"
     if not state_path.exists():
         if any((out / name).exists() for name in FILES):
@@ -91,11 +93,28 @@ def _state_problem(out):
                 return "Preparation journal has an invalid inspection option"
             if key == "audio_start" and (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0):
                 return "Preparation journal has an invalid audio origin"
+        if "local_policy" in state:
+            policy = state["local_policy"]
+            if not isinstance(policy, dict) or set(policy) != {"omissions"} or not isinstance(policy["omissions"], dict):
+                return "Preparation journal has an invalid local policy"
+            from .workflow import OMITTABLE
+            if any(stage not in OMITTABLE or not isinstance(reason, str) or not reason.strip()
+                   for stage, reason in policy["omissions"].items()):
+                return "Preparation journal has invalid local omission reasons"
+            if "workflow.json" not in state["outputs"] or _object(out / "workflow.json").get("omissions", {}) != policy["omissions"]:
+                return "Preparation journal policy differs from its owned workflow"
+        if policy_only:
+            from .workflow import _load
+            if "workflow.json" not in state["outputs"] or _load(out / "workflow.json")[1].get("prepare_state") != "prepare-state.json":
+                return "The preparation journal does not own a valid workflow policy"
         for name, digest in state["outputs"].items():
             path = out / name
-            if not isinstance(digest, str) or len(digest) != 64 or not path.is_file() or sha256(path) != digest:
-                return f"Generated file was changed or removed: {path}"
-        if any((out / name).exists() and name not in state["outputs"] for name in FILES):
+            if not isinstance(digest, str) or len(digest) != 64:
+                return f"Invalid generated-file hash: {path}"
+            if not policy_only or name == "workflow.json":
+                if not path.is_file() or sha256(path) != digest:
+                    return f"Generated file was changed or removed: {path}"
+        if not policy_only and any((out / name).exists() and name not in state["outputs"] for name in FILES):
             return "An untracked generated path appeared after preparation"
     except (PipelineError, OSError, ValueError, TypeError, KeyError):
         return "Preparation journal cannot be read or verified"
@@ -108,9 +127,72 @@ def state_problem(plan_path):
     plan = _object(plan_path)
     if plan.get("prepare_state") != "prepare-state.json":
         return None
+    if plan_path != plan_path.parent / "workflow.json":
+        return "The preparation journal does not own this workflow path"
     if not (plan_path.parent / "prepare-state.json").is_file():
         return "Preparation journal is missing"
     return _state_problem(plan_path.parent)
+
+
+def _usable_recorded_option(out, state, key, value):
+    """Do not reimport a damaged generated file as an original record input."""
+    if key not in PATH_OPTIONS or Path(value).parent != out or Path(value).name not in FILES:
+        return True
+    path = Path(value)
+    try:
+        return path.is_file() and state["outputs"].get(path.name) == sha256(path)
+    except OSError:
+        return False
+
+
+def update_prepared_policy(plan_path, stage, reason):
+    """Apply one explicit omit/restore operation to a valid owned preparation.
+
+    The transaction changes only the plan's omissions and its recorded hash.
+    Other generated hashes and the inherited source-plan binding stay unchanged.
+    A failed plan or final journal write leaves in_progress, never a false ready.
+    """
+    from . import workflow
+    from .io import RecoveryError
+    path, plan, _ = workflow._load(plan_path)
+    out, state_path = path.parent, path.parent / "prepare-state.json"
+
+    def conflict(message):
+        return RecoveryError(message, code="OUTPUT_CONFLICT", allow_resume=False, retryable=False,
+            inputs=[recovery.requirement("prepare_outputs", "output", "blocked", message, path=path)])
+
+    if path != out / "workflow.json" or plan.get("prepare_state") != "prepare-state.json":
+        raise conflict("The preparation journal does not own this workflow path")
+    problem = state_problem(path)
+    if problem:
+        raise conflict(problem)
+    state = _object(state_path)
+    previous_digest = state["outputs"].get("workflow.json")
+    if previous_digest is None or sha256(path) != previous_digest:
+        raise conflict("The owned workflow changed before its policy could be updated")
+    if stage not in workflow.OMITTABLE:
+        raise PipelineError(f"Unknown omittable stage: {stage}")
+    if reason is None:
+        plan["omissions"].pop(stage, None)
+    else:
+        plan["omissions"][stage] = workflow._reason(reason)
+    # Match atomic_json's serialization, and record only these intended bytes.
+    # A concurrent edit after the write must not become an approved new hash.
+    intended = (json.dumps(plan, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
+    intended_digest = hashlib.sha256(intended).hexdigest()
+    state.update(phase="in_progress", pending_outputs=["workflow.json"],
+                 local_policy={"omissions": copy.deepcopy(plan["omissions"])})
+    atomic_json(state_path, state)
+    if sha256(path) != previous_digest:
+        raise conflict("The owned workflow changed during its policy update")
+    atomic_json(path, plan)
+    if sha256(path) != intended_digest:
+        raise conflict("The workflow bytes differ from the requested policy update")
+    state["outputs"]["workflow.json"] = intended_digest
+    state["phase"] = "ready"
+    state.pop("pending_outputs")
+    atomic_json(state_path, state)
+    return plan
 
 
 def _new_output(out):
@@ -122,19 +204,27 @@ def _new_output(out):
     return candidate
 
 
-def _protected(out, options, reason):
+def _protected(out, options, reason, *, policy_unknown=False):
     new = _new_output(out)
     req = recovery.requirement("prepare_outputs", "output", "blocked", reason, path=out)
-    action = recovery.action("new_output", "command", "Prepare in a new directory and preserve the existing files",
-                             argv=_argv(options, new), cwd=Path.cwd())
+    inputs = [req]
+    if policy_unknown:
+        inputs.append(recovery.requirement("workflow_policy", "workflow_plan", "unconfirmed",
+            "The current workflow policy cannot be verified. Restore the recorded files or select a reviewed plan for a fresh output.",
+            path=out / "workflow.json"))
+        action = recovery.action("select_policy", "manual", "Select the intended omission policy before preparing a new output")
+    else:
+        action = recovery.action("new_output", "command", "Prepare in a new directory and preserve the existing files",
+                                 argv=_argv(options, new), cwd=Path.cwd())
     return {"schema_version": SCHEMA, "status": "blocked", "accepted": False, "out": str(out),
             "plan": str(out / "workflow.json") if (out / "workflow.json").is_file() else None,
-            "generated": [], "recovery": recovery.build([req], [action], target="workflow prepare", retryable=False)}
+            "generated": [], "recovery": recovery.build(inputs, [action], target="workflow prepare", retryable=False)}
 
 
 class Preparation:
-    def __init__(self, options, out):
+    def __init__(self, options, out, *, local_policy=None):
         self.options, self.out = options, out
+        self.local_policy = copy.deepcopy(local_policy)
         self.inputs = {}
         self.actions = []
         self.files = {}
@@ -185,16 +275,34 @@ class Preparation:
                 if plan["purpose"] != "fx-timeline":
                     self.issue("from_plan", "Automatic preparation currently supports fx-timeline plans", status="invalid", path=path)
                     return
+                prepared_source = plan.get("prepare_state") == "prepare-state.json"
+                if prepared_source:
+                    problem = ("The preparation journal does not own this workflow path" if path != path.parent / "workflow.json"
+                               else _state_problem(path.parent, policy_only=True))
+                    if problem:
+                        self.issue("from_plan", problem, status="invalid", path=path)
+                        return
+                    source_state = _object(path.parent / "prepare-state.json")
+                    if source_state["outputs"].get("workflow.json") != digest:
+                        self.issue("from_plan", "The source workflow changed during inheritance", status="stale", path=path)
+                        return
+                    # A prepared plan carries its policy; its journal carries the
+                    # chosen original records. Derived evidence/config files may
+                    # be exactly the damaged outputs this fresh attempt repairs.
+                    for key, value in source_state["options"].items():
+                        if key not in {"target", "from_plan", "lyrics", "inspection"} and _usable_recorded_option(path.parent, source_state, key, value):
+                            options.setdefault(key, value)
                 self.inherited_plan = copy.deepcopy(plan)
                 self.source_plan = {"path": str(path), "sha256": digest}
                 options.setdefault("target", str(target))
                 for key in ("lyrics", "inspection"):
                     if plan.get(key) is not None:
                         options.setdefault(key, plan[key])
-                evidence_value = plan.get("fx_evidence", "fx-evidence.json")
-                evidence_path = _path(evidence_value, path.parent)
-                if evidence_path.is_file() or evidence_value != "fx-evidence.json":
-                    options.setdefault("fx_evidence", str(evidence_path))
+                if not prepared_source:
+                    evidence_value = plan.get("fx_evidence", "fx-evidence.json")
+                    evidence_path = _path(evidence_value, path.parent)
+                    if evidence_path.is_file() or evidence_value != "fx-evidence.json":
+                        options.setdefault("fx_evidence", str(evidence_path))
         if options.get("fx_evidence"):
             evidence_path = Path(options["fx_evidence"])
             evidence = self.attempt("fx_evidence", evidence_path, lambda: _object(evidence_path))
@@ -506,6 +614,8 @@ class Preparation:
         if options.get("target"):
             target = Path(options["target"])
             plan = self.inherited_plan or {"schema_version": workflow.SCHEMA, "purpose": "fx-timeline", "omissions": {}, "scope": workflow.SCOPE}
+            if self.local_policy is not None:
+                plan["omissions"] = copy.deepcopy(self.local_policy["omissions"])
             plan.update(target=_relative(target, self.out), lyrics=options.get("lyrics"), fx_evidence="fx-evidence.json", prepare_state="prepare-state.json")
             if options.get("inspection"):
                 plan["inspection"] = options["inspection"]
@@ -524,6 +634,8 @@ class Preparation:
         self.out.mkdir(parents=True, exist_ok=True)
         state = {"schema_version": STATE_SCHEMA, "phase": "in_progress", "status": status, "options": options,
                  "outputs": {}, "pending_outputs": sorted(self.files), "source_plan": self.source_plan}
+        if self.local_policy is not None:
+            state["local_policy"] = self.local_policy
         atomic_json(self.out / "prepare-state.json", state)
         for name, data in self.files.items():
             atomic_json(self.out / name, data)
@@ -601,7 +713,17 @@ def prepare(target=None, *, out, **kwargs):
                     safe[key] = value
                 elif key == "audio_start" and isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0:
                     safe[key] = value
-        return _protected(out, {**safe, **supplied}, problem)
-    saved = _object(out / "prepare-state.json")["options"] if (out / "prepare-state.json").is_file() else {}
-    options = {**saved, **supplied}
-    return Preparation(options, out).execute()
+        fresh = {**safe, **supplied}
+        if _state_problem(out, policy_only=True) is None:
+            # The policy is still proven even when another generated file is
+            # damaged. Inherit this exact policy, including an explicit restore,
+            # while retaining the caller's known production input selections.
+            state = _object(out / "prepare-state.json")
+            fresh = {key: value for key, value in fresh.items()
+                     if key in supplied or _usable_recorded_option(out, state, key, value)}
+            fresh["from_plan"] = str(out / "workflow.json")
+            return _protected(out, fresh, problem)
+        return _protected(out, fresh, problem, policy_unknown=True)
+    saved_state = _object(out / "prepare-state.json") if (out / "prepare-state.json").is_file() else {}
+    options = {**saved_state.get("options", {}), **supplied}
+    return Preparation(options, out, local_policy=saved_state.get("local_policy")).execute()

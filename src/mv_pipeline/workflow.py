@@ -141,16 +141,25 @@ def create_plan(target, purpose, out=None, lyrics=None, inspection=None):
 def omit(plan_path, stage, reason):
     path, plan, _ = _load(plan_path)
     validate.require(stage in OMITTABLE, f"工程 {stage!r} は省略できません（beats / lyrics のみ）")
-    plan["omissions"][stage] = _reason(reason)
-    atomic_json(path, plan)
+    reason = _reason(reason)
+    if plan.get("prepare_state") == "prepare-state.json":
+        from .workflow_prepare import update_prepared_policy
+        plan = update_prepared_policy(path, stage, reason)
+    else:
+        plan["omissions"][stage] = reason
+        atomic_json(path, plan)
     return {"plan": str(path), "omissions": plan["omissions"]}
 
 
 def restore(plan_path, stage):
     path, plan, _ = _load(plan_path)
     validate.require(stage in OMITTABLE, f"Unknown omittable stage: {stage}")
-    plan["omissions"].pop(stage, None)
-    atomic_json(path, plan)
+    if plan.get("prepare_state") == "prepare-state.json":
+        from .workflow_prepare import update_prepared_policy
+        plan = update_prepared_policy(path, stage, None)
+    else:
+        plan["omissions"].pop(stage, None)
+        atomic_json(path, plan)
     return {"plan": str(path), "omissions": plan["omissions"]}
 
 

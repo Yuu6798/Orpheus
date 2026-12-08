@@ -455,3 +455,235 @@ def test_pending_optional_inspection_does_not_block_completed_workflow(productio
     assert checked["recovery"]["required_inputs"] == []
     assert checked["recovery"]["next_actions"] == []
     assert checked["recovery"]["resume"]["ready"] is True
+
+
+def test_public_prepared_omit_and_restore_preserve_journal_and_reentry(tmp_path):
+    from mv_pipeline.recovery import cli_argv
+    source = build(tmp_path / "unmetered", beats=False)
+    original_source = (source / "workflow.json").read_bytes()
+    out = tmp_path / "prepared"
+    def cli(*args, expected=0):
+        return run_action({"argv": cli_argv(*args), "cwd": str(tmp_path), "automatic": False}, expected=expected)
+    prepared = cli("workflow", "prepare", "--from-plan", source / "workflow.json", "--out", out)
+    assert prepared["status"] == "prepared"
+    plan = out / "workflow.json"
+    state_before = read_json(out / "prepare-state.json")
+    assert "local_policy" not in state_before
+    assert cli("workflow", "check", plan, expected=1)["missing"] == ["beats"]
+    reason = "This fixture intentionally has no beat grid"
+    omitted = cli("workflow", "omit", plan, "beats", "--reason", reason)
+    assert omitted["omissions"] == {"beats": reason}
+    checked = cli("workflow", "check", plan)
+    assert checked["overall"] == "complete_with_omissions" and checked["accepted"] is False
+    state_omitted = read_json(out / "prepare-state.json")
+    assert state_omitted["outputs"]["workflow.json"] == sha256(plan)
+    assert state_omitted["source_plan"] == state_before["source_plan"]
+    assert state_omitted["options"] == state_before["options"]
+    assert {key: value for key, value in state_omitted["outputs"].items() if key != "workflow.json"} == {
+        key: value for key, value in state_before["outputs"].items() if key != "workflow.json"}
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    assert cli("workflow", "prepare", "--out", out)["status"] == "prepared"
+    assert before == {p.name: p.read_bytes() for p in out.iterdir()}
+    assert cli("workflow", "restore", plan, "beats")["omissions"] == {}
+    restored = cli("workflow", "check", plan, expected=1)
+    assert restored["overall"] == "incomplete" and restored["missing"] == ["beats"]
+    assert read_json(out / "prepare-state.json")["local_policy"] == {"omissions": {}}
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    assert cli("workflow", "prepare", "--out", out)["status"] == "prepared"
+    assert before == {p.name: p.read_bytes() for p in out.iterdir()}
+    assert (source / "workflow.json").read_bytes() == original_source
+
+
+def test_restore_of_inherited_omission_remains_explicit_after_prepare(production, tmp_path):
+    from mv_pipeline.recovery import cli_argv
+    source = production / "workflow.json"
+    workflow.omit(source, "beats", "Source policy intentionally omits beat acquisition")
+    source_bytes = source.read_bytes()
+    out = tmp_path / "prepared"
+    result = prepare(out=out, from_plan=source)
+    assert "beats" in read_json(result["plan"])["omissions"]
+    restored = run_action({"argv": cli_argv("workflow", "restore", result["plan"], "beats"), "cwd": str(tmp_path), "automatic": False})
+    assert restored["omissions"] == {}
+    repeated = run_action({"argv": cli_argv("workflow", "prepare", "--out", out), "cwd": str(tmp_path), "automatic": False})
+    assert repeated["status"] == "prepared"
+    assert read_json(repeated["plan"])["omissions"] == {}
+    assert read_json(out / "prepare-state.json")["local_policy"] == {"omissions": {}}
+    assert source.read_bytes() == source_bytes
+
+
+@pytest.mark.parametrize("operation", ["omit", "restore"])
+@pytest.mark.parametrize("damage", ["plan", "gate", "malformed", "interrupted", "alias"])
+def test_policy_commands_do_not_authorize_damaged_or_unowned_preparations(production, tmp_path, operation, damage):
+    from mv_pipeline.recovery import cli_argv
+    out = tmp_path / "prepared"
+    result = prepare(out=out, from_plan=production / "workflow.json")
+    plan = Path(result["plan"])
+    if damage in {"plan", "gate"}:
+        path = plan if damage == "plan" else out / "gate.json"
+        path.write_bytes(path.read_bytes() + b"\n")
+    elif damage in {"malformed", "interrupted"}:
+        state = read_json(out / "prepare-state.json")
+        state.update({"outputs": []} if damage == "malformed" else {"phase": "in_progress"})
+        atomic_json(out / "prepare-state.json", state)
+    else:
+        alias = out / "copy.json"
+        alias.write_bytes(plan.read_bytes())
+        plan = alias
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    argv = cli_argv("workflow", operation, plan, "beats")
+    if operation == "omit":
+        argv.extend(["--reason", "An explicit reason must not approve earlier edits"])
+    env = {**os.environ, "PATH": os.defpath}
+    env.pop("PYTHONPATH", None)
+    process = subprocess.run(argv, cwd=tmp_path, env=env, encoding="utf-8", capture_output=True)
+    assert process.returncode == 1, process.stdout
+    response = json.loads(process.stdout)
+    assert response["ok"] is False and response["error"]["code"] == "OUTPUT_CONFLICT"
+    assert before == {p.name: p.read_bytes() for p in out.iterdir()}
+    if damage != "alias":
+        assert prepare(out=out)["status"] == "blocked"
+
+
+@pytest.mark.parametrize("policy", [[], {"omissions": []}, {"omissions": {"render": "not omittable"}},
+                                     {"omissions": {"beats": "  "}}, {"omissions": {"beats": "not present in the owned plan"}}])
+def test_malformed_or_mismatched_journal_policy_is_protected(production, tmp_path, policy):
+    from mv_pipeline.io import RecoveryError
+    out = tmp_path / "prepared"
+    result = prepare(out=out, from_plan=production / "workflow.json")
+    state = read_json(out / "prepare-state.json")
+    state["local_policy"] = policy
+    atomic_json(out / "prepare-state.json", state)
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    assert prepare(out=out)["status"] == "blocked"
+    with pytest.raises(RecoveryError):
+        workflow.omit(result["plan"], "beats", "An explicit new instruction")
+    assert before == {p.name: p.read_bytes() for p in out.iterdir()}
+
+
+@pytest.mark.parametrize("failure", ["start_journal", "plan", "final_journal", "changed_after_write"])
+def test_policy_transaction_never_marks_a_failed_write_ready(production, tmp_path, monkeypatch, failure):
+    from mv_pipeline import workflow_prepare
+    from mv_pipeline.io import PipelineError
+    out = tmp_path / "prepared"
+    result = prepare(out=out, from_plan=production / "workflow.json")
+    plan = Path(result["plan"])
+    old_plan = plan.read_bytes()
+    old_state = (out / "prepare-state.json").read_bytes()
+    original = workflow_prepare.atomic_json
+    writes = 0
+    def write(path, value):
+        nonlocal writes
+        path = Path(path)
+        if path.name == "prepare-state.json":
+            writes += 1
+            if (failure == "start_journal" and writes == 1) or (failure == "final_journal" and writes == 2):
+                raise OSError("simulated journal failure")
+        if path == plan and failure == "plan":
+            raise OSError("simulated plan failure")
+        original(path, value)
+        if path == plan and failure == "changed_after_write":
+            path.write_bytes(path.read_bytes() + b"\n")
+    monkeypatch.setattr(workflow_prepare, "atomic_json", write)
+    with pytest.raises((OSError, PipelineError)):
+        workflow.omit(plan, "beats", "An explicit tested omission")
+    monkeypatch.setattr(workflow_prepare, "atomic_json", original)
+    if failure == "start_journal":
+        assert plan.read_bytes() == old_plan and (out / "prepare-state.json").read_bytes() == old_state
+        assert workflow.check(plan)["overall"] == "complete"
+    else:
+        state = read_json(out / "prepare-state.json")
+        assert state["phase"] == "in_progress"
+        assert workflow.check(plan)["overall"] == "incomplete"
+        assert prepare(out=out)["status"] == "blocked"
+        if failure == "plan":
+            assert plan.read_bytes() == old_plan
+        else:
+            assert state["outputs"]["workflow.json"] != sha256(plan)
+
+
+def test_fresh_recovery_keeps_a_verified_local_restore_after_gate_hand_edit(production, tmp_path):
+    source = production / "workflow.json"
+    workflow.omit(source, "beats", "The source omits beats; the prepared copy explicitly restores them")
+    out = tmp_path / "prepared"
+    initial = prepare(out=out, from_plan=source)
+    workflow.restore(initial["plan"], "beats")
+    gate = out / "gate.json"
+    gate.write_bytes(gate.read_bytes() + b"\n")
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    blocked = prepare(out=out)
+    assert blocked["status"] == "blocked"
+    action = next(row for row in blocked["recovery"]["next_actions"] if row["id"] == "new_output")
+    assert action["argv"][action["argv"].index("--from-plan") + 1] == initial["plan"]
+    fresh = run_action(action)
+    assert fresh["status"] == "prepared"
+    assert read_json(fresh["plan"])["omissions"] == {}
+    assert read_json(source)["omissions"].get("beats")
+    assert before == {p.name: p.read_bytes() for p in out.iterdir()}
+
+
+@pytest.mark.parametrize("damage", ["workflow", "journal"])
+def test_unknown_local_policy_has_no_guessed_fresh_output_command(production, tmp_path, damage):
+    out = tmp_path / "prepared"
+    result = prepare(out=out, from_plan=production / "workflow.json")
+    workflow.omit(result["plan"], "beats", "An explicitly recorded local policy")
+    if damage == "workflow":
+        plan = read_json(result["plan"])
+        plan["omissions"] = {}
+        atomic_json(result["plan"], plan)
+    else:
+        state = read_json(out / "prepare-state.json")
+        state["outputs"] = []
+        atomic_json(out / "prepare-state.json", state)
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    blocked = prepare(out=out)
+    assert blocked["status"] == "blocked"
+    assert blocked["recovery"]["resume"]["argv"] is None
+    assert all(action["argv"] is None for action in blocked["recovery"]["next_actions"])
+    assert any(row["id"] == "workflow_policy" and row["status"] == "unconfirmed" for row in blocked["recovery"]["required_inputs"])
+    assert before == {p.name: p.read_bytes() for p in out.iterdir()}
+
+
+def test_copied_prepared_plan_cannot_use_another_files_journal(production, tmp_path):
+    from mv_pipeline.recovery import cli_argv
+    out = tmp_path / "prepared"
+    result = prepare(out=out, from_plan=production / "workflow.json")
+    alias = out / "alias.json"
+    copied = read_json(result["plan"])
+    copied["omissions"]["beats"] = "Manual edits to an unowned copied plan"
+    atomic_json(alias, copied)
+    checked = run_action({"argv": cli_argv("workflow", "check", alias), "cwd": str(tmp_path), "automatic": False}, expected=1)
+    assert checked["overall"] == "incomplete"
+    assert "does not own" in next(row for row in checked["stages"] if row["id"] == "inputs")["summary"]
+    standalone = production / "standalone.json"
+    atomic_json(standalone, read_json(production / "workflow.json"))
+    assert run_action({"argv": cli_argv("workflow", "check", standalone), "cwd": str(tmp_path), "automatic": False})["overall"] == "complete"
+
+
+@pytest.mark.parametrize("damaged", ["gate.json", "fx-evidence.json"])
+def test_direct_prepare_fresh_recovery_does_not_reimport_damaged_generated_inputs(production, tmp_path, damaged):
+    evidence = read_json(production / "fx-evidence.json")
+    out = tmp_path / "direct-prepared"
+    initial = prepare(production / "timeline.json", out=out, run=evidence["timeline_run"],
+                      deliver=production / "master.deliver.json", lyrics=False)
+    workflow.omit(initial["plan"], "beats", "An explicit policy must survive fresh preparation")
+    original_gate = read_json(out / "gate.json")
+    if damaged == "gate.json":
+        modified = copy_gate = read_json(out / "gate.json")
+        modified["tail"]["window_s"] = 0.777
+        atomic_json(out / "gate.json", copy_gate)
+    else:
+        modified = read_json(out / "fx-evidence.json")
+        modified["audio"] = "unverified-audio.wav"
+        atomic_json(out / "fx-evidence.json", modified)
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    blocked = prepare(out=out)
+    action = next(row for row in blocked["recovery"]["next_actions"] if row["id"] == "new_output")
+    fresh = run_action(action)
+    assert fresh["status"] == "prepared", fresh
+    assert read_json(fresh["plan"])["omissions"] == read_json(initial["plan"])["omissions"]
+    fresh_dir = Path(fresh["out"])
+    assert read_json(fresh_dir / "gate.json")["tail"] == original_gate["tail"]
+    options = read_json(fresh_dir / "prepare-state.json")["options"]
+    assert options.get("gate_config") != str(out / "gate.json")
+    assert options.get("fx_evidence") != str(out / "fx-evidence.json")
+    assert before == {p.name: p.read_bytes() for p in out.iterdir()}
