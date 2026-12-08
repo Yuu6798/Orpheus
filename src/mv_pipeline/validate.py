@@ -61,9 +61,10 @@ def analysis(data, root=None):
     return duration
 
 
-def _file_binding(path, expected, id, message):
+def _file_binding(path, expected, id, message, *, missing_message=None):
     if not path.is_file():
-        raise input_error(f"Missing {id}: {path}", id=id, path=path, status="missing", code="FILE_NOT_FOUND")
+        raise input_error(missing_message or f"Missing {id}: {path}", id=id, path=path,
+                          status="missing", code="FILE_NOT_FOUND")
     actual = sha256(path)
     if actual != expected:
         raise input_error(message, id=id, path=path, status="stale", code="STALE_INPUT",
@@ -80,7 +81,8 @@ def assets(data, root=None):
         require(a["asset_id"] not in a["reference_asset_ids"], "Asset references itself")
         graph[a["asset_id"]] = a["reference_asset_ids"]
         if root:
-            _file_binding(path, a["sha256"], a["asset_id"], f"Image hash mismatch: {a['asset_id']}")
+            _file_binding(path, a["sha256"], a["asset_id"], f"Image hash mismatch: {a['asset_id']}",
+                          missing_message=f"Missing image: {a['path']}")
             with Image.open(path) as image:
                 require(image.size == (a["width"], a["height"]), f"Image size mismatch: {a['asset_id']}")
                 image.verify()

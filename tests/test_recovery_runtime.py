@@ -69,6 +69,19 @@ def test_original_input_stale_does_not_accept_new_hash(tmp_path):
     assert read_json(project / "project.json") == config
 
 
+def test_missing_image_keeps_legacy_message_and_specific_recovery_input(tmp_path):
+    project = create(tmp_path / "project", 64, 64)
+    asset = read_json(project / "assets.json")["assets"][0]
+    path = project / asset["path"]
+    path.unlink()
+    result, payload = invoke(recovery.cli_argv("validate", project))
+    assert result.returncode == 1
+    assert payload["error"]["message"] == f"Missing image: {asset['path']}"
+    item = payload["error"]["recovery"]["required_inputs"][0]
+    assert item["id"] == asset["asset_id"]
+    assert item["path"] == str(path) and item["status"] == "missing"
+
+
 def test_ffmpeg_resolution_records_explicit_configuration(tmp_path, monkeypatch, capsys):
     from mv_pipeline import media
     configured = tmp_path / "missing ffmpeg"
