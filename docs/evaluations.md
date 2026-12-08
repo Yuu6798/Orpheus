@@ -19,6 +19,7 @@ PR の本文だけに書いた結果は、資料を読んで動くエージェ�
 | `eval.inspect.recall_records.2026-12-01` | 2026-12-01 | 制作記録にある時刻付きの傷の指摘と、同じ版の検品の報告（記録から数えた実測） | ユウの指摘のうち同じ版に検品の報告があったのは 2 件だけで、人が見る一覧（演出の時刻と重ならない出来事）に出ていたのは 0 件。Claude・Codex が見つけた 24 件では一覧に 6 件（偶然なら 0.07）。止まったコマは 12 件中 10 件に時刻も種類も合う出来事があった（二段目。偶然なら 0.04）が、一覧に出たのは 5 件。手や腕の崩れは一覧に 8 件中 1 件で偶然と同じくらいで、絵の傷は二段目で 1 件も確かめられなかった。i2v の下書きは出来事 0 件で、5 件とも見落とした | `mv.inspect.check`・`mv.inspect.recall` |
 | `eval.shorts_inspect.with_without.2026-12-01` | 2026-12-01 | 30 秒の歌詞付き Shorts を作る依頼と、映像を検品して 1 回直す依頼で、Orpheus を使う側と使わない側 | 歌詞付き Shorts と映像の検品の 2 課題（各 3 組）で、Orpheus を使う側はトークン 2.21 倍・1.31 倍、時間 1.12 倍・0.95 倍、ツール呼び出し 1.61 倍・1.47 倍（Shorts・検品の順、平均）。事前に決めた「トークンと時間がともに 2 割以上少ない」には、どちらも届かなかった。技術の採点は 12 本とも合格し、出来の匿名判定はしていない。Shorts の Orpheus を使う側は 3 本とも FFmpeg 9.1 で書き出しが一度止まった（#330 で直した） | `workflow.lyric_mv`・`workflow.external_renderer`・`workflow.inspect_and_repair`・`mv.inspect.check` |
 | `eval.inspect.cue_reclassification.2026-12-07` | 2026-12-07 | 同じ検出イベントに対するcueの説明と、先頭表の閲覧順 | 同じ実制作の検品7報告・851件を再検出せずに表示だけ再分類し、旧一覧のcue無し54件に対し、未説明の信号を含む出来事は306件になった。freezeを含む106件はすべて未説明として残る。各報告の先頭最大30件には合計147件、そのうちfreezeは62件。検出率・真偽・閲覧時間は測っていない | `mv.inspect.check` |
+| `eval.perf_optimization.microbench.2026-12-09` | 2026-12-09 | PR #344 によるアルゴリズム・ROI・キャッシュ最適化の前後（合成マイクロベンチマーク） | 合成マイクロベンチマーク（単一 Windows 端末）で、model3d の衝突判定・押し出しが 0.10 倍（約 10 倍高速）、inspect の静止・急変検出が 0.05〜0.14 倍、overlay 合成が 0.17 倍、blur・LUT・スライス・カタログ検索が 0.28〜0.35 倍になった（実作品の通し時間やエージェント重さは未測定） | `model3d.collision.push_out`・`model3d.mesh.transfer_parts`・`model3d.texture.project_reference`・`mv.overlay`・`mv.fx.clips`・`mv.inspect.check`・`mv.gate.flashes`・`orpheus.search` |
 
 ## まだ測っていないこと
 
@@ -126,6 +127,20 @@ setup と Codex 依頼文を更新後に再取得し、本文と SHA-256 が保�
 | main_r2 | `ed09a83a84289f284664b31cb72dc6c608dd995590201e1e0dbd27e15c2e795e` | `ab538f2ba2b2f21d1a5f5909841943faaa63ef1c199e9070e4086241735d8b01` |
 | main_r3 | `a836a09352f2219de184cb7de9d968f5d4ba77eafb74713e71ffa0a67112576a` | `0d21669ef94eee2506106e03a179973c2bce44f6f02a65711d474aec855db0a4` |
 | main_r4 | `d7267a7c4ec51c0576121fcfec25fcf9b816f93e071dc178d11bc5ad1be9d887` | `73d1fb0b4aefc5404d7889da7d78f9c68438ef3934404e89d7ae7d65c8280ad9` |
+
+## ホットパス最適化マイクロベンチマーク（2026-12-09）
+
+`eval.perf_optimization.microbench.2026-12-09` は、PR #344 における `model3d`・`mv_pipeline`・`orpheus_catalog` の計算量削減・ROI 処理・キャッシュ化の効果を、合成入力のマイクロベンチマークで `origin/main`（`a5edab68`）と最適化後（`5a0ee52`）で比較した記録（`kind: static_proxy`、エージェント未実行）。
+
+- **計測環境**: 単一 Windows 11 端末、Python 3.13.17、NumPy 2.3.5、Pillow 13.0.0、OpenCV。
+- **合成入力の条件**:
+  - 衝突・断面: 64×64 UV 球（8,064 三角形）に対する 1,500 クエリ点／100 断面スライス。
+  - 最近傍探索: 8,400 参照点（うち 400 点は密集クラスタ）に対する 4,000 クエリ点。
+  - テクスチャぼかし: 1024×1024×3 `float64`、`sigma=4.0`。
+  - FX 合成・下ごしらえ: 1920×1080 キャンバス上の 110×1000 歌詞帯（`backdrop`/`shadow`/`glow` 付き）と 1080p LUT 適用。
+  - 検品・明滅検出: 5,400 コマ相当（30 fps × 3 分）の合成差分／輝度系列。
+  - カタログ: 全件ビルド（`runtime=False`, warm）および 5 種クエリ × 4 周（20 検索）。
+- **限界と未測定**: 実制作の動画デコード・ffmpeg 書き出し・Blender 起動・Remotion ブラウザ描画を含むエンドツーエンド所要時間、Linux/macOS 環境での差分、ならびに AI エージェントのトークン・手戻りへの影響は未測定。`build_catalog` と `prepare_layer` は遅延 import 完了後の warm 値であり、cold 初回実行時は初回 import コストが加算される。
 
 ## 記録のしかた
 

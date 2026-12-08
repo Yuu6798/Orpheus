@@ -185,3 +185,28 @@ def test_spatial_nearest_handles_large_span_without_int64_overflow():
     idx, dist, _ = spatial.nearest(ref, query, cell=0.5)
     assert np.array_equal(idx, np.array([0, 2]))
     assert np.allclose(dist, [0.1, 0.05])
+
+
+def test_closest_points_and_push_out_ignore_unreferenced_vertices():
+    """どの面からも参照されない孤立頂点がクエリ点の直上にあっても、2段空間索引が面を誤枝刈りせず push_out も正常に動く。"""
+    base = _bumpy_sphere(16, 24)
+    tri = base.triangle_points()
+    assert len(tri) > 128
+    # クエリ点（200点 × 720三角形 > 60,000 で高速経路を確実に通る）の直上に未参照頂点を置く
+    rng = np.random.default_rng(99)
+    points = np.vstack([
+        rng.uniform(-0.4, 0.4, size=(120, 3)),
+        rng.uniform(1.5, 2.5, size=(80, 3)),
+    ])
+    stray_verts = np.vstack([base.vertices, points])
+    with_stray = Mesh(stray_verts.tolist(), base.faces)
+    with_stray.validate()
+    exp_pt, exp_dist, exp_idx = collide.closest_points(points, base)
+    got_pt, got_dist, got_idx = collide.closest_points(points, with_stray)
+    assert np.array_equal(got_idx, exp_idx)
+    assert np.array_equal(got_dist, exp_dist)
+    assert np.array_equal(got_pt, exp_pt)
+    exp_moved, exp_rep = collide.push_out(points, base, clearance=0.05)
+    got_moved, got_rep = collide.push_out(points, with_stray, clearance=0.05)
+    assert np.array_equal(got_moved, exp_moved)
+    assert got_rep == exp_rep

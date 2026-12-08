@@ -30,6 +30,18 @@ def _triangles(mesh):
     return points
 
 
+def _triangles_and_verts(mesh):
+    """三角形座標 (T,3,3) と、三角形に実際に参照される頂点座標だけを返す（未参照頂点による誤った上界を防ぐ）。"""
+    if hasattr(mesh, "triangles") and hasattr(mesh, "vertices"):
+        tri_idx, _ = mesh.triangles()
+        if not len(tri_idx):
+            raise ToolError("衝突相手に面がありません")
+        verts = np.asarray(mesh.vertices, dtype=np.float64)
+        used = np.unique(tri_idx)
+        return verts[tri_idx], verts[used]
+    return _triangles(mesh), None
+
+
 def directions_of(directions):
     """内外判定に使う方向。None なら既定の 3 本。[[x, y, z], …] で 1 本以上・有限・長さ 0 でないことを確かめて正規化する。
     偶数本だと同数（引き分け）を外と数えるので、奇数本を勧める。"""
@@ -417,7 +429,8 @@ def _closest_points_tri(points, tri, verts=None):
 
 def closest_points(points, mesh):
     """各点に最も近い面の上の点 (P,3)、距離 (P,)、三角形の番号 (P,)。"""
-    return _closest_points_tri(points, _triangles(mesh), verts=getattr(mesh, "vertices", None))
+    tri, used_verts = _triangles_and_verts(mesh)
+    return _closest_points_tri(points, tri, verts=used_verts)
 
 
 def _closest_on_triangles(p, a, b, c, ab, ac):
@@ -439,7 +452,7 @@ def push_out(points, mesh, clearance, directions=None, pad_outside=True):
         raise ToolError(f"clearance は 0 以上の有限の数にしてください: {clearance!r}")
     points = np.asarray(points, dtype=np.float64).reshape(-1, 3)
     directions = directions_of(directions)
-    tri = _triangles(mesh)
+    tri, used_verts = _triangles_and_verts(mesh)
     cross = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
     norms = np.linalg.norm(cross, axis=1)
     normals = np.where(norms[:, None] > 0.0, cross / np.where(norms[:, None] > 0.0, norms[:, None], 1.0), 0.0)
@@ -459,7 +472,7 @@ def push_out(points, mesh, clearance, directions=None, pad_outside=True):
         need_cp = is_inside
     if need_cp.any():
         need_idx = np.flatnonzero(need_cp)
-        cp_sub, dist_sub, idx_sub = _closest_points_tri(points[need_idx], tri, verts=getattr(mesh, "vertices", None))
+        cp_sub, dist_sub, idx_sub = _closest_points_tri(points[need_idx], tri, verts=used_verts)
         sub_in = is_inside[need_idx]
         if sub_in.any():
             in_idx = need_idx[sub_in]

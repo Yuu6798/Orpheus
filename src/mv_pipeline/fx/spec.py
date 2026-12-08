@@ -130,6 +130,7 @@ def _message(error):
         # 「文字列」か「オブジェクト」の選択肢では、型違いの枝を除いた最も関連する指摘を出す
         deeper = [c for c in error.context if not (c.validator == "type" and not c.path)]
         if deeper:
+            import jsonschema
             inner = jsonschema.exceptions.best_match(deeper)
             where = ".".join(str(p) for p in inner.path)
             return f"{where + ': ' if where else ''}{_message(inner)}"
