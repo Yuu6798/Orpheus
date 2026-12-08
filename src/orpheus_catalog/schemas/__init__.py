@@ -17,6 +17,7 @@ SCHEMA_FILES = {
     "brief": "brief.schema.json",
     "evaluations": "evaluations.schema.json",
     "doctor": "doctor.schema.json",
+    "mv-response": "mv-response.schema.json",
 }
 
 

@@ -180,7 +180,17 @@
       "properties": {
         "argv": {"type": "array", "items": {"type": "string"}},
         "docs": {"type": ["string", "null"]},
-        "recipe_operation": {"type": "string"}
+        "recipe_operation": {"type": "string"},
+        "response_json": {
+          "type": "object",
+          "required": ["argv", "schema", "docs"],
+          "properties": {
+            "argv": {"type": "array", "items": {"type": "string"}},
+            "schema": {"const": "mv-cli-response/0.1"},
+            "docs": {"type": "string"}
+          },
+          "additionalProperties": false
+        }
       },
       "additionalProperties": true
     },

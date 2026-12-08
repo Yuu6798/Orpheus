@@ -154,6 +154,11 @@ class Features:
     flow_vec: np.ndarray
     flow_box: list
     ref: list = field(default_factory=list)      # コマごとの reference.frame_stats（設定画が無ければ空）
+    foreground_kind: str = "none"              # box は観測枠であって、人物の輪郭・位置ではない
+
+    @property
+    def has_person_mask(self):
+        return self.has_foreground and self.foreground_kind == "key"
 
     @property
     def count(self):
@@ -322,4 +327,5 @@ def extract(path, info, size, foreground, start, end, palettes=(), thresholds=No
                     area=np.array(rows["area"]), bbox=np.array(rows["bbox"], float), centroid=np.array(rows["centroid"], float),
                     body=np.array(rows["body"], float), components=np.array(rows["components"], int), extra_box=rows["extra_box"],
                     shape=np.stack(rows["shape"]), hist=rows["hist"], band_hist=rows["band_hist"], flow=np.array(rows["flow"], float),
-                    flow_vec=np.array(rows["flow_vec"], float), flow_box=rows["flow_box"], ref=rows["ref"])
+                    flow_vec=np.array(rows["flow_vec"], float), flow_box=rows["flow_box"], ref=rows["ref"],
+                    foreground_kind=(foreground or {}).get("kind", "none"))

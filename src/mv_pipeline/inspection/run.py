@@ -125,10 +125,15 @@ def _measure(clip, cfg, palettes, skipped, say):
         raise PipelineError(f"{clip['id']}: コマを読めませんでした（{clip['rel']}）")
     say(f"[inspect] {clip['id']}: {found.count} コマを測りました（{time.monotonic() - began:.1f} 秒）")
     clip["analysis_size"] = list(size)
-    clip["present_frames"] = int(found.present.sum()) if found.has_foreground else None
+    clip["present_frames"] = int(found.present.sum()) if found.has_person_mask else None
     fps = clip["fps"] or 1.0
     signals = []
     no_foreground = "前景の切り抜きがありません（foreground に key か box を書いてください）"
+    no_person_mask = ("foreground.box は固定の観測枠で、人物の輪郭・位置・存在を測るマスクではありません"
+                      if found.foreground_kind == "box" else
+                      "人物の切り抜きがありません（foreground.key が必要です。固定の box は人物マスクではありません）")
+    if found.foreground_kind == "box":
+        clip.setdefault("notes", []).append("foreground.box の配色とフローは固定枠内の測定です。人物の形・位置・存在は未検査です。")
     for category in CATEGORIES:
         if category not in cfg.checks:
             skipped.append({"clip": clip["id"], "check": category, "reason": "設定の checks で外しています"})
@@ -136,14 +141,19 @@ def _measure(clip, cfg, palettes, skipped, say):
         if found.count < 2:
             skipped.append({"clip": clip["id"], "check": category, "reason": "1 コマだけなので、時間の変化は見ていません"})
             continue
+        if category == "shape" and not found.has_person_mask:
+            skipped.append({"clip": clip["id"], "check": category, "reason": no_person_mask})
+            continue
         if category in detect.NEEDS_FOREGROUND and not found.has_foreground:
             skipped.append({"clip": clip["id"], "check": category, "reason": no_foreground})
             continue
         if found.count < 5:
             skipped.append({"clip": clip["id"], "check": category, "reason": f"{found.count} コマしかないので、急変は見ていません（5 コマ以上が要ります）"})
             continue
-        if category == "motion" and not found.has_foreground:
-            skipped.append({"clip": clip["id"], "check": "motion.position", "reason": "位置の飛びと揺れは見ていません（" + no_foreground + "）。動きの急変だけ見ました"})
+        if category == "motion" and not found.has_person_mask:
+            skipped.append({"clip": clip["id"], "check": "motion.position", "reason": "位置の飛びと揺れは見ていません（" + no_person_mask + "）。動きの急変だけ見ました"})
+        if category == "continuity" and not found.has_person_mask:
+            skipped.append({"clip": clip["id"], "check": "continuity.vanish", "reason": "人物の消失は見ていません（" + no_person_mask + "）。画面の連続性は測りました"})
         signals += detect.DETECTORS[category](found, cfg.thresholds, fps)
     if palettes and "costume" in cfg.checks:
         if found.has_foreground:
@@ -418,7 +428,8 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
     for clip in clips:
         found, signals = _measure(clip, cfg, palettes, skipped, say)
         report.write_metrics(out / "metrics" / f"{clip['id']}.csv", found, clip["fps"], palettes, cfg.thresholds)
-        if any(s["clip"] == clip["id"] for s in skipped):
+        # VLM can add skipped checks later, after these features have been released.
+        if adapter or vlm_packet or vlm_response or any(s["clip"] == clip["id"] for s in skipped):
             samples[clip["id"]] = evidence.sample_frames(found, clip["fps"])
         number = 0
         for event in detect.events(signals, clip["id"], clip["fps"]):
@@ -438,7 +449,7 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
         request_path, request = vlm.write_packet(out, selection, grabbed, cfg.references, cfg.vlm)
         request_sha = sha256(request_path)
         vlm_state = {"status": "packet", "request": "vlm/request.json", "request_sha256": request_sha,
-                     "frames": vlm.describe_selection(selection, events, clips)}
+                     "frames": vlm.describe_selection(selection, events, clips), "coverage": vlm.review_coverage(request)}
         response_path = None
         if adapter:
             response_path = out / "vlm" / "response.json"
@@ -458,7 +469,7 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
             tool = response["tool"]
             vlm_state.update(findings=len(response["findings"]), warnings=warnings, response="vlm/response.json",
                              tool=vlm_state.get("tool") or " ".join(filter(None, [tool.get("name"), tool.get("version")])),
-                             model=tool.get("model"))
+                             model=tool.get("model"), coverage=vlm.review_coverage(request, response))
             usage = response.get("x_usage")          # アダプタが書いたトークン数（任意。料金はモデルの料金表で計算する）
             if isinstance(usage, dict) and usage and all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in usage.values()):
                 vlm_state["usage"] = usage
@@ -468,6 +479,11 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
                 clip["next_number"] += 1
                 _finish_event(event, clip, cfg, clip["next_number"])
                 (unused if clip.get("spec") and not event["target"]["uses"] else events).append(event)
+        for coverage in vlm_state["coverage"]["clips"]:
+            if coverage["unreviewed"]:
+                skipped.append({"clip": coverage["clip"], "check": "vlm",
+                                "reason": f"選択した依頼 {coverage['requested']} コマのうち {coverage['unreviewed']} コマが未確認です。"
+                                          "コマと理由は vlm.coverage.unreviewed_frames に残しています"})
     if vlm_state.get("findings"):        # VLM の指摘で区間や分類が変わった出来事の秒・直す場所・手当ての候補を作り直す
         by_id = {clip["id"]: clip for clip in clips}
         for event in events:
@@ -491,6 +507,7 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
              for clip in clips if clip["id"] in wanted}
     report.write_stills(out, events, small, palettes)
     del small
+    samples = {clip: rows for clip, rows in samples.items() if any(s["clip"] == clip for s in skipped)}
     manual_sheets = evidence.write(out, clips, events, plan, samples, skipped)  # 元解像度は1コマずつ。anchorsも同じ復号で書く
     cutouts = report.write_references(out, palettes)
     problems = [clip for clip in clips if not clip["decode"]["ok"]]
@@ -528,6 +545,10 @@ def brief(result, out):
     lines = [f"inspect {result['overall']}: 出来事 {result['summary']['events']}（{by}）・未説明 {unexplained} 件"
              f"（先に見る {len(first)} 件）・未実施 {missing}。出来事は要確認で、合否ではない",
              f"report: {Path(out) / 'inspect_report.md'}"]
+    coverage = result.get("vlm", {}).get("coverage")
+    if coverage:
+        lines.insert(1, f"VLM: 選択コマの依頼 {coverage['requested']}・確認 {coverage['reviewed']}・未確認 {coverage['unreviewed']}"
+                        f"（{coverage['basis']}。全動画の確認ではありません）")
     sheets = result.get("manual_sheets", [])
     if sheets:
         lines.append("目視シート: " + "・".join(str(Path(out) / item["path"]) for item in sheets))
@@ -542,4 +563,5 @@ def summarize(result, out):
             "unexplained_events": result["summary"].get("unexplained_events"),
             "manual_sheets": [{"clip": item["clip"], "path": str(Path(out) / item["path"])} for item in result.get("manual_sheets", [])],
             "clips": [{"id": c["id"], "events": c["events"], "inspected": c["inspected"]} for c in result["clips"]],
-            "vlm": result["vlm"]["status"], "fix_plan": str(Path(out) / "fix_plan.json"), "report": str(Path(out) / "inspect_report.md")}
+            "vlm": result["vlm"]["status"], "vlm_coverage": result["vlm"].get("coverage"),
+            "fix_plan": str(Path(out) / "fix_plan.json"), "report": str(Path(out) / "inspect_report.md")}
