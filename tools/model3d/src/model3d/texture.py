@@ -311,6 +311,8 @@ def blur(image, sigma):
     kernel = np.exp(-0.5 * (offsets / sigma) ** 2)
     kernel /= kernel.sum()
     out = image
+    tmp = np.empty_like(out)
+    acc = np.empty_like(out)
     for axis in (0, 1):
         length = out.shape[axis]
         index = np.arange(-reach, length + reach)
@@ -321,14 +323,16 @@ def blur(image, sigma):
         else:
             index = np.zeros_like(index)
         padded = np.take(out, index, axis=axis)
-        acc = np.zeros_like(out)
+        acc.fill(0.0)
         if axis == 0:
             for k, wk in enumerate(kernel.tolist()):
-                acc += wk * padded[k:k + length]
+                np.multiply(padded[k:k + length], wk, out=tmp)
+                acc += tmp
         else:
             for k, wk in enumerate(kernel.tolist()):
-                acc += wk * padded[:, k:k + length]
-        out = acc
+                np.multiply(padded[:, k:k + length], wk, out=tmp)
+                acc += tmp
+        out = acc.copy() if axis == 0 else acc
     return out
 
 

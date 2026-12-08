@@ -223,18 +223,9 @@ def prepare_layer(rgba, options, scale=1.0):
         cy0, cy1, cx0, cx1 = ay0, ay1, ax0, ax1
     sub = rgba[cy0:cy1, cx0:cx1]
     alpha = sub[..., 3:4].astype(np.float32) / 255.0
-    if options["alpha"] == "premultiplied":
-        rgb = np.clip(sub[..., :3].astype(np.float32) / np.maximum(alpha, np.float32(1e-6)), 0, 255).astype(np.float32)
-        bgr = rgb[..., ::-1]
-    else:
-        rgb, bgr = sub[..., :3].astype(np.float32), sub[..., 2::-1].astype(np.float32)
-    if style.get("tint") is not None:
-        lum = (bgr / 255.0).mean(-1, keepdims=True)       # 実制作は BGR の順に平均していた（float32 の丸めまで同じにする）
-        color = np.array(style["tint"], np.float32) * lum
-    else:
-        color = rgb
     plane = alpha[..., 0]
-    backdrop_term = shadow_term = glow_term = None
+    backdrop_term = shadow_term = glow_wide = None
+    glow_color = None
     if backdrop or shadow or glow:
         import cv2
         plane_c = np.ascontiguousarray(plane)
@@ -247,23 +238,35 @@ def prepare_layer(rgba, options, scale=1.0):
             soft = cv2.GaussianBlur(plane_c, (0, 0), shadow["sigma_px"] * scale)[..., None]
             shadow_term = shadow["amount"] * np.clip(soft * shadow["gain"], 0, 1)
         if glow:
-            wide = cv2.GaussianBlur(plane_c, (0, 0), glow["sigma_px"] * scale)[..., None]
-            glow_term = np.array(glow["color"], np.float32) * wide * glow["amount"]
+            glow_wide = cv2.GaussianBlur(plane_c, (0, 0), glow["sigma_px"] * scale)[..., None]
+            glow_color = np.array(glow["color"], np.float32)
     active = plane > 0
     if backdrop_term is not None:
         active = active | (backdrop_term[..., 0] > 0)
     if shadow_term is not None:
         active = active | (shadow_term[..., 0] > 0)
-    if glow_term is not None:
-        active = active | (glow_term != 0).any(axis=-1)
+    if glow_wide is not None and glow["amount"] != 0 and bool((glow_color != 0).any()):
+        active = active | (glow_wide[..., 0] != 0)
     r2 = np.flatnonzero(active.any(axis=1))
     c2 = np.flatnonzero(active.any(axis=0))
     if r2.size == 0 or c2.size == 0:
         return None
     ly0, ly1 = int(r2[0]), int(r2[-1]) + 1
     lx0, lx1 = int(c2[0]), int(c2[-1]) + 1
+    sub_roi = sub[ly0:ly1, lx0:lx1]
     a_roi = np.ascontiguousarray(alpha[ly0:ly1, lx0:lx1])
-    premul = np.ascontiguousarray(color[ly0:ly1, lx0:lx1] * a_roi)
+    if options["alpha"] == "premultiplied":
+        rgb = np.clip(sub_roi[..., :3].astype(np.float32) / np.maximum(a_roi, np.float32(1e-6)), 0, 255).astype(np.float32)
+        bgr = rgb[..., ::-1]
+    else:
+        rgb, bgr = sub_roi[..., :3].astype(np.float32), sub_roi[..., 2::-1].astype(np.float32)
+    if style.get("tint") is not None:
+        lum = (bgr / 255.0).mean(-1, keepdims=True)       # 実制作は BGR の順に平均していた（float32 の丸めまで同じにする）
+        color = np.array(style["tint"], np.float32) * lum
+    else:
+        color = rgb
+    premul = np.ascontiguousarray(color * a_roi)
+    glow_term = None if glow_wide is None else np.ascontiguousarray(glow_color * glow_wide[ly0:ly1, lx0:lx1] * glow["amount"])
     return PreparedLayer(
         y0=cy0 + ly0,
         y1=cy0 + ly1,
@@ -273,7 +276,7 @@ def prepare_layer(rgba, options, scale=1.0):
         premul_color=premul,
         backdrop=None if backdrop_term is None else np.ascontiguousarray(backdrop_term[ly0:ly1, lx0:lx1]),
         shadow=None if shadow_term is None else np.ascontiguousarray(shadow_term[ly0:ly1, lx0:lx1]),
-        glow=None if glow_term is None else np.ascontiguousarray(glow_term[ly0:ly1, lx0:lx1]),
+        glow=glow_term,
         scale=float(scale),
     )
 

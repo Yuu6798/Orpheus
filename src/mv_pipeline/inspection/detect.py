@@ -79,25 +79,60 @@ def spikes(series, window, minimum, z_min, ratio_min, floor):
         return []
     finite = np.isfinite(arr)
     candidates = np.flatnonzero(finite & (arr >= minimum))
+    if not len(candidates):
+        return []
     out = []
-    for idx in candidates:
-        i = int(idx)
-        lo = max(0, i - window)
-        hi = min(n, i + window + 1)
-        sub_f = finite[lo:hi]
-        sub_a = arr[lo:hi]
-        # Exclude center element i (at local offset i - lo) without allocating an extra copy when unnecessary
-        left_f, right_f = sub_f[:i - lo], sub_f[i - lo + 1:]
-        cnt = int(left_f.sum()) + int(right_f.sum())
-        if cnt < 4:
-            continue
-        others = np.concatenate((sub_a[:i - lo][left_f], sub_a[i - lo + 1:][right_f]))
-        median = float(np.median(others))
-        spread = max(1.4826 * float(np.median(np.abs(others - median))), floor)
-        value = float(arr[i])
-        z = (value - median) / spread
-        if z >= z_min and value >= ratio_min * median:
-            out.append((i, value, median, float(z)))
+    # Vectorized interior fast path when finite and window fits
+    use_vec = window >= 2 and n >= 2 * window + 1 and bool(finite.all())
+    if use_vec:
+        interior_mask = (candidates >= window) & (candidates < n - window)
+        boundary = candidates[~interior_mask]
+        interior = candidates[interior_mask]
+    else:
+        boundary = candidates
+        interior = np.empty(0, dtype=np.int64)
+
+    def _eval_scalar(idx_list):
+        rows = []
+        for idx in idx_list:
+            i = int(idx)
+            lo = max(0, i - window)
+            hi = min(n, i + window + 1)
+            sub_f = finite[lo:hi]
+            sub_a = arr[lo:hi]
+            left_f, right_f = sub_f[:i - lo], sub_f[i - lo + 1:]
+            if int(left_f.sum()) + int(right_f.sum()) < 4:
+                continue
+            others = np.concatenate((sub_a[:i - lo][left_f], sub_a[i - lo + 1:][right_f]))
+            median = float(np.median(others))
+            spread = max(1.4826 * float(np.median(np.abs(others - median))), floor)
+            value = float(arr[i])
+            z = (value - median) / spread
+            if z >= z_min and value >= ratio_min * median:
+                rows.append((i, value, median, float(z)))
+        return rows
+
+    if len(boundary):
+        out.extend(_eval_scalar(boundary))
+    if len(interior):
+        win_view = np.lib.stride_tricks.sliding_window_view(arr, 2 * window + 1)
+        # Process in chunks to keep peak memory tiny
+        for start in range(0, len(interior), 2048):
+            chunk = interior[start:start + 2048]
+            mat = win_view[chunk - window]
+            others = np.empty((len(chunk), 2 * window), dtype=np.float64)
+            others[:, :window] = mat[:, :window]
+            others[:, window:] = mat[:, window + 1:]
+            medians = np.median(others, axis=1)
+            mads = np.median(np.abs(others - medians[:, None]), axis=1)
+            spreads = np.maximum(1.4826 * mads, floor)
+            vals = arr[chunk]
+            zs = (vals - medians) / spreads
+            hit = (zs >= z_min) & (vals >= ratio_min * medians)
+            for pos in np.flatnonzero(hit):
+                out.append((int(chunk[pos]), float(vals[pos]), float(medians[pos]), float(zs[pos])))
+    if len(boundary) and len(interior):
+        out.sort(key=lambda row: row[0])
     return out
 
 

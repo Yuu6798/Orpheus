@@ -90,10 +90,21 @@ def assessment_index(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return index
 
 
+_DEFAULT_LOAD_ASSESSMENTS = load_assessments
+
+
+@lru_cache(maxsize=1)
+def _default_assessment_index() -> dict[str, dict[str, Any]]:
+    return assessment_index(_DEFAULT_LOAD_ASSESSMENTS())
+
+
 def apply_assessments(capabilities: list[dict[str, Any]], workflows: list[dict[str, Any]],
                       document: dict[str, Any] | None = None) -> None:
     """確認したIDだけを更新する。親・兄弟・workflowへの伝播は行わない。"""
-    index = assessment_index(load_assessments() if document is None else document)
+    if document is None and load_assessments is _DEFAULT_LOAD_ASSESSMENTS:
+        index = _default_assessment_index()
+    else:
+        index = assessment_index(load_assessments() if document is None else document)
     unrecorded = [{"code": "UNRECORDED_VERIFIED_CAPABILITY", "id": item["id"]}
                   for item in [*capabilities, *workflows]
                   if item.get("maturity") == "verified" and item["id"] not in index]

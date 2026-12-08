@@ -48,14 +48,18 @@ def fingerprint():
     global _FINGERPRINT_CACHE
     entries = []
     root = str(PACKAGE_DIR)
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d != "__pycache__"]
-        for fname in filenames:
-            if fname.endswith((".py", ".json")):
-                full = os.path.join(dirpath, fname)
-                rel = os.path.relpath(full, root).replace("\\", "/")
-                st = os.stat(full)
-                entries.append((rel, full, st.st_mtime_ns, st.st_size))
+    stack = [(root, "")]
+    while stack:
+        dirpath, prefix = stack.pop()
+        with os.scandir(dirpath) as it:
+            for entry in it:
+                name = entry.name
+                if entry.is_dir(follow_symlinks=False):
+                    if name != "__pycache__":
+                        stack.append((entry.path, f"{prefix}{name}/"))
+                elif name.endswith((".py", ".json")):
+                    st = entry.stat(follow_symlinks=False)
+                    entries.append((f"{prefix}{name}", entry.path, st.st_mtime_ns, st.st_size))
     entries.sort(key=lambda e: e[0])
     sig = tuple((rel, mtime, size) for rel, _, mtime, size in entries)
     if _FINGERPRINT_CACHE[0] == sig:

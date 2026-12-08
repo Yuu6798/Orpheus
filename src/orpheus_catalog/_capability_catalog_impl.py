@@ -165,8 +165,16 @@ MODEL3D_OVERRIDES = {
 }
 
 
+from functools import lru_cache as _lru_cache
+
+
+@_lru_cache(maxsize=4096)
+def _normal_str(text: str) -> str:
+    return unicodedata.normalize("NFKC", text).casefold().strip()
+
+
 def _normal(value: Any) -> str:
-    return unicodedata.normalize("NFKC", str(value)).casefold().strip()
+    return _normal_str(value if isinstance(value, str) else str(value))
 
 
 def _json_value(value: Any) -> Any:
@@ -600,9 +608,10 @@ def _ngrams(text: str, n=2) -> set[str]:
     return {compact[i:i+n] for i in range(max(0, len(compact)-n+1))} if len(compact) >= n else ({compact} if compact else set())
 
 
-def _ngrams_norm(norm_text: str, n=2) -> set[str]:
+@_lru_cache(maxsize=2048)
+def _ngrams_norm(norm_text: str, n=2) -> frozenset[str]:
     compact = _NGRAM_DROP.sub("", norm_text)
-    return {compact[i:i+n] for i in range(max(0, len(compact)-n+1))} if len(compact) >= n else ({compact} if compact else set())
+    return frozenset(compact[i:i+n] for i in range(max(0, len(compact)-n+1))) if len(compact) >= n else (frozenset((compact,)) if compact else frozenset())
 
 
 def _prepare_query(query: str) -> tuple[str, list[str], set[str], bool]:
