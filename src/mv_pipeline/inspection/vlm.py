@@ -35,11 +35,13 @@ INSTRUCTIONS = {
            "reference（設定画）がある場合は、人物の形と衣装の色を設定画と比べてください。"
            "見て分かる不自然な点だけを、分類（categories のどれか）・場所（画像の幅と高さを 1 とした [x0, y0, x1, y1]）・短い説明で返してください。"
            "好みや演出の良し悪しは書かないでください。見つからない画像は書かないでください（何も無ければ findings を空にします）。"
+           "確認できなかった画像は、異常なしと区別して x_unreviewed に frame_id と reason を書いてください。"
            "推測の入る点は、説明にそう書いてください。返答は response_schema に合う JSON だけにしてください。"),
     "en": ("You help inspect generated video. Each image is a frame with an id, clip, frame number and time. "
            "If reference images (character design sheets) are given, compare the character's shape and costume colors with them. "
            "Report only visible anomalies, each with a category (one of categories), a location box [x0, y0, x1, y1] normalized to the image size, "
            "and a short description. Do not judge taste or artistic choices. Skip frames without anomalies (empty findings if none). "
+           "List frames you could not review in x_unreviewed with frame_id and reason; do not treat them as anomaly-free. "
            "Say so when a point is a guess. Reply with JSON matching response_schema only."),
 }
 RESPONSE_JSON_SCHEMA = {
@@ -56,6 +58,11 @@ RESPONSE_JSON_SCHEMA = {
             "properties": {"frame_id": {"type": "string"}, "category": {"enum": list(VLM_CATEGORIES)},
                            "description": {"type": "string", "minLength": 1, "maxLength": 800},
                            "box": {"type": ["array", "null"], "items": {"type": "number", "minimum": 0, "maximum": 1}, "minItems": 4, "maxItems": 4}},
+            "patternProperties": {"^x_": {}}, "additionalProperties": False}},
+        "x_unreviewed": {"type": "array", "items": {
+            "type": "object", "required": ["frame_id", "reason"],
+            "properties": {"frame_id": {"type": "string", "minLength": 1},
+                           "reason": {"type": "string", "minLength": 1}},
             "patternProperties": {"^x_": {}}, "additionalProperties": False}},
     },
     "patternProperties": {"^x_": {}},
@@ -248,11 +255,44 @@ def read_response(path, request, request_sha, legacy=False):
         box = finding.get("box")
         if box and not (box[0] < box[2] and box[1] < box[3]):
             raise PipelineError(f"VLM の返答の box は [x0, y0, x1, y1] で x0 < x1・y0 < y1 にしてください: {box}")
-    unreviewed = response.get("x_unreviewed")
-    if isinstance(unreviewed, list) and unreviewed:      # 拒否・打ち切り・失敗で見られなかったコマ（指摘が無いのとは違う）
-        reasons = sorted({str(item.get("reason")) for item in unreviewed if isinstance(item, dict)})
+    unreviewed = response.get("x_unreviewed", [])
+    ids = [item["frame_id"] for item in unreviewed]
+    if set(ids) - known:
+        raise PipelineError(f"VLM の未確認情報に、依頼に無いコマの id があります: {sorted(set(ids) - known)[:5]}")
+    if len(ids) != len(set(ids)):
+        raise PipelineError("VLM の x_unreviewed に同じコマの id が重複しています")
+    if set(ids) & {item["frame_id"] for item in response["findings"]}:
+        raise PipelineError("VLM の同じコマに findings と x_unreviewed の両方があります。確認と未確認を分けてください")
+    if unreviewed:                                  # 拒否・打ち切り・失敗で見られなかったコマ（指摘が無いのとは違う）
+        reasons = sorted({item["reason"] for item in unreviewed})
         warnings.append(f"VLM が見られなかったコマが {len(unreviewed)} 枚あります（{'・'.join(reasons)[:300]}）。指摘が無いこととは違います")
     return response, warnings
+
+
+def review_coverage(request, response=None):
+    """選択したコマだけの確認状況。確認数は応答契約上の申告で、モデルの精度や全動画の検査ではない。"""
+    if response is None:
+        basis = "awaiting_response"
+        missing = {item["id"]: "VLM の返答をまだ受け取っていません" for item in request["frames"]}
+    elif "request_sha256" not in response:
+        basis = "legacy_unbound_response"
+        missing = {item["id"]: "旧形式の返答を今回の依頼と照合できません" for item in request["frames"]}
+    else:
+        basis = "response_contract"
+        missing = {item["frame_id"]: item["reason"] for item in response.get("x_unreviewed", [])}
+    clips, unreviewed = {}, []
+    for frame in request["frames"]:
+        item = clips.setdefault(frame["clip"], {"clip": frame["clip"], "requested": 0, "reviewed": 0, "unreviewed": 0})
+        item["requested"] += 1
+        unseen = frame["id"] in missing
+        item["unreviewed" if unseen else "reviewed"] += 1
+        if unseen:
+            unreviewed.append({"frame_id": frame["id"], "clip": frame["clip"], "frame": frame["frame"],
+                               "reason": missing[frame["id"]]})
+    requested = len(request["frames"])
+    return {"scope": "selected_frames", "basis": basis, "requested": requested,
+            "reviewed": requested - len(unreviewed), "unreviewed": len(unreviewed),
+            "complete": bool(requested and not unreviewed), "unreviewed_frames": unreviewed, "clips": list(clips.values())}
 
 
 def _hosts(event, item, category):

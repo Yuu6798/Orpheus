@@ -43,6 +43,27 @@ uv run orpheus evaluations --target workflow.one_image
 
 カタログのコードは `src/orpheus_catalog/` に置く。これは `mv_pipeline` と `model3d` のどちらにも属さない読み取り専用の統合層で、両方の登録情報を参照する。制作実行層どうしは互いにimportせず、動画・3Dの接続は従来どおりファイルとRunRecordで行う。
 
+## `mv` の構造化応答
+
+実作業の `mv` も、**コマンドの前**に `--response-json` を付けると、stdout に JSON を1件だけ返します。付けなければ従来の出力・終了コードのままです。カタログの `entrypoint.response_json` には、このモードの argv と schema の名前があります。
+
+```sh
+uv run mv --response-json workflow check P/workflow.json --fx-evidence P/fx-evidence.json
+uv run mv --response-json inspect check P/inspect.json --brief
+uv run mv --response-json fx timeline --help
+uv run orpheus schema mv-response
+```
+
+```json
+{"schema_version":"mv-cli-response/0.1","command":"mv workflow check","ok":true,"exit_code":1,"result":{"overall":"incomplete"}}
+```
+
+この例の `result` は説明用の抜粋です。`ok: true` はコマンドが例外なしで結果を返したことだけを示します。工程の未完了や検査の不合格は `result` に残り、従来どおり終了コード1を返します。`technical_pass`・`accepted`・`overall` を `ok` から推定しません。
+
+失敗は `ok: false` と `error.code/message/details/retryable`。引数の誤りは終了2、実行中の例外は終了1、利用者の中断は終了130です。`FILE_NOT_FOUND` なら例外が持つ `details.path`、`INVALID_JSON` なら行・列を返します。汎用の `PipelineError` は `PIPELINE_ERROR` のままにし、文言から不足入力や復旧コマンドを推測しません。`retryable: null` は安全な再実行可否が未判断です。引数エラーの `true` は引数を直して再試行できる意味で、同じ呼出しの自動反復を指示しません。
+
+このモードでは既存の `--brief` より構造化結果を優先し、コマンド個別の `--json` も有効にします。元から文字列だけを返す計画などは `result` が文字列、Path は文字列、None は null です。help は実行せず `result.help` と終了0を返します。進捗や子プロセスの継承stdoutはstderrへ回します（通常のCLIプロセス。Pythonへ組み込んで標準ストリームに実fdが無い場合はPython出力だけ）。JSONの非ASCII文字はエスケープするため、Windowsの出力文字コードにも依存しません。結果の直列化だけが失敗した場合は `RESULT_SERIALIZATION_ERROR` で、実処理の副作用が無かったとはみなしません。
+
 ## `maturity` と確認の根拠
 
 検索の公開 schema は `0.5`、カタログは `0.7`、brief は `0.2`（カタログ `0.4` で `verified`、`0.5` で `evaluations`、`0.6` で `records_review`、`0.7` で実行前提と経路の状態を足した）。検証結果は `0.4`、CLI の応答 envelope は `0.1` のまま。
@@ -246,5 +267,5 @@ uv run orpheus evaluations --target workflow.one_image
 - `model3d`の操作は登録表から自動収集される。検索語を補う必要がある重要操作だけ `MODEL3D_OVERRIDES` に別名と説明を置く。
 - 操作は `model3d.ops.register(..., capability={...})` で任意の検索語、資料、必要ツール、parameter schema、通信・外部プロセスのmodeを公開できる。仕様が無い間は `undocumented` のままにする。
 - 道具の効果を測ったら `src/orpheus_catalog/evaluations.json` に記録し、[効果の記録](evaluations.md) の表にも 1 行足す。
-- 公開schemaは `src/orpheus_catalog/schemas/` に置き、`uv run orpheus schema NAME`で返す（`catalog`・`search`・`response`・`brief`・`evaluations`）。
+- 公開schemaは `src/orpheus_catalog/schemas/` に置き、`uv run orpheus schema NAME`で返す（`catalog`・`search`・`response`・`brief`・`evaluations`・`doctor`・`mv-response`）。
 - `uv run orpheus validate` と能力カタログのテストで、JSON Schema、IDの重複、workflowの参照切れ、スターターのargv、tool解決情報、コンポーネント破損、実行効果のmode、効果の記録を確認する。

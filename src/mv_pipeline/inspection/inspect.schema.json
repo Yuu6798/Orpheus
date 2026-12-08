@@ -45,6 +45,7 @@
       "additionalProperties": false
     },
     "foreground": {
+      "description": "keyは人物マスク。boxは固定の観測枠で配色とフローだけに使い、形状・重心・人物消失は未実施として残す。noneは全画面の連続性と動きの急変だけ。",
       "oneOf": [
         {"const": "none"},
         {"type": "object", "required": ["key"], "properties": {"key": {"$ref": "#/$defs/key"}}, "patternProperties": {"^x_": {}}, "additionalProperties": false},

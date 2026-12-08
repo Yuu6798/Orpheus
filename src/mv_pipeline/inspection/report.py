@@ -18,7 +18,8 @@ STILL_WIDTH = 320
 GAP = 6
 BACKGROUND = 24
 RED, YELLOW = (255, 60, 60), (255, 220, 40)
-SKIP_LABELS = {**CATEGORY_LABELS, "motion.position": "動作（位置の飛び・揺れ）", "reference": "設定画との照合"}
+SKIP_LABELS = {**CATEGORY_LABELS, "motion.position": "動作（位置の飛び・揺れ）", "continuity.vanish": "連続性（人物の消失）",
+               "reference": "設定画との照合", "vlm": "VLM（選択コマの未確認）"}
 EVIDENCE = {"measured": "実測", "estimated": "推定（VLM）", "measured+estimated": "実測＋推定（VLM）"}
 OVERALL = {"review": "要確認あり", "clean": "検出なし", "clean_with_skips": "検出なし（見ていない検査あり）"}
 REVIEW_FIRST_LIMIT = 30
@@ -225,7 +226,12 @@ def review_priority(event, thresholds=None):
             score = held / minimum
         else:
             value, threshold = signal.get("value"), signal.get("threshold")
-            score = abs(value / threshold) if isinstance(value, (float, int)) and isinstance(threshold, (float, int)) and threshold else 1.0
+            valid = (isinstance(value, (float, int)) and isinstance(threshold, (float, int)) and threshold)
+            if signal["check"] == "reference_missing" and valid:
+                # Lower remaining coverage is the stronger deficit, including a complete absence (value=0).
+                score = 1.0 + max(0.0, 1.0 - value / threshold)
+            else:
+                score = abs(value / threshold) if valid else 1.0
         scores.append(score if math.isfinite(score) else 1.0)
     return max(scores, default=1.0)
 
@@ -270,7 +276,7 @@ def markdown(report, plan):
     first = review_first(report["events"], thresholds=report.get("thresholds"))
     missing = sum(e.get("cue_context", {}).get("status") != "expected" for e in report["events"])
     lines += ["## 先に見る出来事", "", f"未説明の信号を含む {missing} 件のうち {len(first)} 件（最大 {REVIEW_FIRST_LIMIT} 件）。"
-              "既存信号の閾値比（止まりは保持コマ数÷検出下限）が大きい順の閲覧用一覧で、異常の確定や品質評価ではありません。"
+              "既存信号の閾値比（止まりは保持コマ数÷検出下限、設定画の色の欠けは欠落度）が大きい順の閲覧用一覧で、異常の確定や品質評価ではありません。"
               "全件は下の時刻順の表に残します。", ""]
     if first:
         lines += ["| ID | クリップ | コマ | 未説明の信号 | 内容 | 証拠 |", "| --- | --- | --- | --- | --- | --- |"]
@@ -356,6 +362,11 @@ def markdown(report, plan):
         lines += ["", "## 注意", ""] + [f"- {note}" for note in report["notes"]]
     vlm = report["vlm"]
     lines += ["", "## VLM", "", f"- 状態: {vlm['status']}"]
+    if vlm.get("coverage"):
+        coverage = vlm["coverage"]
+        lines.append(f"- 選択コマの確認状況: 依頼 {coverage['requested']}・確認 {coverage['reviewed']}・未確認 {coverage['unreviewed']}"
+                     f"（{coverage['basis']}）。確認数は応答契約上の申告で、全動画の確認や指摘の正しさを保証しません。")
+        lines += [f"- 未確認 `{item['frame_id']}`: {item['reason']}" for item in coverage["unreviewed_frames"]]
     if vlm.get("frames"):
         frames = vlm["frames"]
         lines.append(f"- 見せたコマ: {frames['frames']}（出来事の山 {frames['event_peaks']}・見本 {frames['samples']}）")

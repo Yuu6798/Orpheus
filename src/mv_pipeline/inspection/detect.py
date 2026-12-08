@@ -165,7 +165,7 @@ def continuity(features, th, fps):
         out.append(make_signal("flicker", "continuity", features, a, b, kind, i, value, median, th["flicker_min"], "明るさの差", [0, 0, 1, 1], detail, z))
     out += _frozen(features, th, fps, jump_signals)
     out += jump_signals
-    if features.has_foreground:
+    if features.has_person_mask:
         out += _vanished(features, th, fps)
     return out
 
@@ -247,12 +247,13 @@ def motion(features, th, fps):
         b, kind = (partner, "pair") if partner else (i + 1, "step")
         if partner:
             used.add(partner)
-        unit = "体の高さ/コマ" if features.has_foreground else "画面の高さ/コマ"
+        unit = ("体の高さ/コマ" if features.has_person_mask else
+                "指定枠の高さ/コマ" if features.has_foreground else "画面の高さ/コマ")
         detail = (f"大きく動いて {b - i} コマで逆向きに戻ります（動きの p95 {value:.3f} {unit}、周りの中央値 {median:.3f}）" if partner
                   else f"動きが急に大きくなります（p95 {value:.3f} {unit}、周りの中央値 {median:.3f}）")
         out.append(make_signal("motion_spike", "motion", features, i, b, kind, i, value, median, th["motion_min"], unit,
                                features.flow_box[i], detail, z))
-    if not features.has_foreground:
+    if not features.has_person_mask:
         return out
     centroid = np.full(n, math.nan)
     for i in range(1, n):
@@ -318,6 +319,8 @@ def _jitter(features, th, fps):
 
 def shape(features, th, fps):
     """輪郭の急変（囲みにそろえた輪郭の 1 − IoU）、大きさの急変（面積の比）、部分の分離・増減（塊の数）。"""
+    if not features.has_person_mask:
+        return []
     n, window = features.count, _window(th, fps)
     change, area = np.full(n, math.nan), np.full(n, math.nan)
     for i in range(1, n):
