@@ -15,6 +15,29 @@ def _workflow_parser(commands):
                       help="declare sung lyrics for a dance edit (otherwise inferred from an existing spec)")
     plan.add_argument("--inspection", choices=["optional", "required"],
                       help="add the mv inspect stage (required: the plan is incomplete without a matching inspect report)")
+    prepare = sub.add_parser("prepare", help="prepare workflow settings from explicitly selected FX runs; never render or confirm lyrics")
+    prepare.add_argument("target", type=Path, nargs="?", help="original FX timeline; optional with --from-plan or a saved preparation")
+    prepare.add_argument("--out", type=Path, required=True, help="directory for generated settings and preparation journal")
+    for option, help_text in (
+        ("from-plan", "reuse an existing fx-timeline workflow and its selected evidence"),
+        ("run", "successful full-size timeline run directory"),
+        ("overlay-run", "successful full-size overlay run directory"),
+        ("deliver", "deliver join JSON record; can supply the exact audio and origin"),
+        ("fx-evidence", "existing evidence JSON; paths are relative to this file"),
+        ("gate-config", "reuse gate settings; paths are relative to this file"),
+        ("audio", "original audio selected by deliver"),
+        ("lyrics-project", "optional original lyric project; confirmation is verified if supplied"),
+        ("lyric-timeline", "alpha-measured lyric timeline"),
+        ("measured-lines", "actual lyric timing evidence; estimates remain estimates"),
+        ("confirmed", "existing confirmation rows; never created automatically"),
+        ("props", "existing remotion-props JSON for unambiguous PNG measurement"),
+        ("hints", "existing frame measurement region hints"),
+        ("record-base", "original producer working directory for old relative record paths"),
+    ):
+        prepare.add_argument("--" + option, type=Path, help=help_text)
+    prepare.add_argument("--audio-start", type=float, help="audio origin in seconds; reused from deliver when available")
+    prepare.add_argument("--lyrics", action=argparse.BooleanOptionalAction, default=None, help="explicit lyric presence")
+    prepare.add_argument("--inspection", choices=["optional", "required"], help="preserve or set the inspection requirement")
     check = sub.add_parser("check", help="check current evidence; exit 1 for missing or failed requirements")
     check.add_argument("plan", type=Path)
     check.add_argument("--run", type=Path, help="render run directory (required for dance edits)")
@@ -36,6 +59,12 @@ def workflow_command(args):
     """workflow サブコマンド。check で必須工程が未実施・未確認なら args.failed=1。"""
     from .. import workflow
 
+    if args.workflow_command == "prepare":
+        from ..workflow_prepare import OPTIONS, prepare
+        options = {key: getattr(args, key, None) for key in OPTIONS if key != "target"}
+        result = prepare(args.target, out=args.out, **options)
+        args.failed = 0 if result["status"] == "prepared" else 1
+        return result
     if args.workflow_command == "plan":
         return workflow.create_plan(args.target, args.purpose, args.out, args.lyrics, args.inspection)
     if args.workflow_command == "omit":

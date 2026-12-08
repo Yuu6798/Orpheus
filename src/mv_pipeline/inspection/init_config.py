@@ -19,7 +19,7 @@ import re
 from pathlib import Path
 
 from ..fx import probe
-from ..io import PipelineError, atomic_json
+from ..io import PipelineError, atomic_json, input_error
 from . import SCHEMA_VERSION, config, cues, video
 
 CONFIG_NAME = "inspect.json"
@@ -185,7 +185,9 @@ def create(video_path, out_dir, *, force=False, **options):
         if current == raw:
             status = "unchanged"
         elif not force:
-            raise PipelineError(f"{path} はすでにあり、中身が違います（手で直した設定を守るため止めました。上書きするなら --force）")
+            raise input_error(f"{path} はすでにあり、中身が違います（手で直した設定を守るため止めました。上書きするなら --force）",
+                              id="output", kind="output", status="blocked", path=path, field="--out",
+                              code="OUTPUT_CONFLICT", allow_resume=False)
         else:
             status = "overwritten"
     if status != "unchanged":

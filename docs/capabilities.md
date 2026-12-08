@@ -52,6 +52,7 @@ uv run mv --response-json workflow check P/workflow.json --fx-evidence P/fx-evid
 uv run mv --response-json inspect check P/inspect.json --brief
 uv run mv --response-json fx timeline --help
 uv run orpheus schema mv-response
+uv run orpheus schema mv-recovery
 ```
 
 ```json
@@ -60,7 +61,20 @@ uv run orpheus schema mv-response
 
 この例の `result` は説明用の抜粋です。`ok: true` はコマンドが例外なしで結果を返したことだけを示します。工程の未完了や検査の不合格は `result` に残り、従来どおり終了コード1を返します。`technical_pass`・`accepted`・`overall` を `ok` から推定しません。
 
-失敗は `ok: false` と `error.code/message/details/retryable`。引数の誤りは終了2、実行中の例外は終了1、利用者の中断は終了130です。`FILE_NOT_FOUND` なら例外が持つ `details.path`、`INVALID_JSON` なら行・列を返します。汎用の `PipelineError` は `PIPELINE_ERROR` のままにし、文言から不足入力や復旧コマンドを推測しません。`retryable: null` は安全な再実行可否が未判断です。引数エラーの `true` は引数を直して再試行できる意味で、同じ呼出しの自動反復を指示しません。
+失敗は `ok: false` と `error.code/message/details/retryable/recovery`。引数の誤りは終了2、実行中の例外は終了1、利用者の中断は終了130です。`FILE_NOT_FOUND` なら例外が持つ `details.path`、`INVALID_JSON` なら行・列を返します。汎用の `PipelineError` は `PIPELINE_ERROR` のままにし、文言から不足入力や復旧コマンドを推測しません。`retryable: null` は再実行可否が未判断です。`true` も同じ呼出しの自動反復を指示しません。
+
+`recovery` は共通の `mv-recovery/0.1`。工程検査・設定準備では `result.recovery` にあります。
+
+| 項目 | 用途 |
+| --- | --- |
+| `required_inputs` | 不足・無効・古い・未確認・阻害・充足済みの入力を、ID・種類・理由・判明したパスと根拠で区別する |
+| `next_actions` | 次の操作と、その前に必要な入力ID。実行内容が確定したときだけ `argv` と `cwd` を返す |
+| `resume` | 再開対象、必要入力、再開用 `argv` / `cwd`、現時点の `ready` |
+| `retryable` / `automatic_retry` | 前提を直した後の再実行可否。自動再試行は常にfalse |
+
+引数名・型・選択肢はparserの情報、ファイルやJSONの失敗は実際のパス・検証結果から返します。JSON Pointerの空文字（文書全体）と `/`（空のキー）は区別します。入力値や出力先が未定なら、実行できるふりをした雛形コマンドは返しません。原因不明の外部プロセス失敗も、取得できた終了コード・argv・ログだけを根拠とし、再試行可否は未判断のままです。
+
+返された `argv` はシェル文字列に連結せず、配列のまま `cwd` で実行します。Orpheusへの呼出しは現在のPythonを絶対パスで指すため、別cwdや通常のPATHでも同じ環境を使えます。`requires` の入力を直し、結果の `overall`・`status` を再確認してください。`ready` は完了・採用の判定ではありません。[既存runからの準備](workflow.md#既存runから設定を準備するexperimental)も参照。
 
 このモードでは既存の `--brief` より構造化結果を優先し、コマンド個別の `--json` も有効にします。元から文字列だけを返す計画などは `result` が文字列、Path は文字列、None は null です。help は実行せず `result.help` と終了0を返します。進捗や子プロセスの継承stdoutはstderrへ回します（通常のCLIプロセス。Pythonへ組み込んで標準ストリームに実fdが無い場合はPython出力だけ）。JSONの非ASCII文字はエスケープするため、Windowsの出力文字コードにも依存しません。結果の直列化だけが失敗した場合は `RESULT_SERIALIZATION_ERROR` で、実処理の副作用が無かったとはみなしません。
 

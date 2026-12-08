@@ -1247,11 +1247,12 @@ options:
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv workflow
-usage: mv workflow [-h] {plan,check,omit,restore} ...
+usage: mv workflow [-h] {plan,prepare,check,omit,restore} ...
 
 positional arguments:
-  {plan,check,omit,restore}
+  {plan,prepare,check,omit,restore}
     plan                save the required inputs, commands and handoffs for a production
+    prepare             prepare workflow settings from explicitly selected FX runs; never render or confirm lyrics
     check               check current evidence; exit 1 for missing or failed requirements
     omit                record an intentional omission; never turns a failed check into a pass
     restore             remove an omission and require the stage again
@@ -1260,7 +1261,7 @@ options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "workflow_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["plan", "check", "omit", "restore"], "required": true, "metavar": null}
+{"options": [], "dest": "workflow_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["plan", "prepare", "check", "omit", "restore"], "required": true, "metavar": null}
 ==== mv workflow plan
 usage: mv workflow plan [-h] --purpose {lyric-mv,dance-edit,fx-timeline} [--out OUT] [--lyrics | --no-lyrics] [--inspection {optional,required}] target
 
@@ -1280,6 +1281,65 @@ options:
 {"options": [], "dest": "target", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--purpose"], "dest": "purpose", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["lyric-mv", "dance-edit", "fx-timeline"], "required": true, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--lyrics", "--no-lyrics"], "dest": "lyrics", "action": "BooleanOptionalAction", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--inspection"], "dest": "inspection", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["optional", "required"], "required": false, "metavar": null}
+==== mv workflow prepare
+usage: mv workflow prepare [-h] --out OUT [--from-plan FROM_PLAN] [--run RUN] [--overlay-run OVERLAY_RUN] [--deliver DELIVER] [--fx-evidence FX_EVIDENCE] [--gate-config GATE_CONFIG] [--audio AUDIO] [--lyrics-project LYRICS_PROJECT] [--lyric-timeline LYRIC_TIMELINE] [--measured-lines MEASURED_LINES] [--confirmed CONFIRMED] [--props PROPS] [--hints HINTS] [--record-base RECORD_BASE] [--audio-start AUDIO_START] [--lyrics | --no-lyrics] [--inspection {optional,required}] [target]
+
+positional arguments:
+  target                original FX timeline; optional with --from-plan or a saved preparation
+
+options:
+  -h, --help            show this help message and exit
+  --out OUT             directory for generated settings and preparation journal
+  --from-plan FROM_PLAN
+                        reuse an existing fx-timeline workflow and its selected evidence
+  --run RUN             successful full-size timeline run directory
+  --overlay-run OVERLAY_RUN
+                        successful full-size overlay run directory
+  --deliver DELIVER     deliver join JSON record; can supply the exact audio and origin
+  --fx-evidence FX_EVIDENCE
+                        existing evidence JSON; paths are relative to this file
+  --gate-config GATE_CONFIG
+                        reuse gate settings; paths are relative to this file
+  --audio AUDIO         original audio selected by deliver
+  --lyrics-project LYRICS_PROJECT
+                        optional original lyric project; confirmation is verified if supplied
+  --lyric-timeline LYRIC_TIMELINE
+                        alpha-measured lyric timeline
+  --measured-lines MEASURED_LINES
+                        actual lyric timing evidence; estimates remain estimates
+  --confirmed CONFIRMED
+                        existing confirmation rows; never created automatically
+  --props PROPS         existing remotion-props JSON for unambiguous PNG measurement
+  --hints HINTS         existing frame measurement region hints
+  --record-base RECORD_BASE
+                        original producer working directory for old relative record paths
+  --audio-start AUDIO_START
+                        audio origin in seconds; reused from deliver when available
+  --lyrics, --no-lyrics
+                        explicit lyric presence
+  --inspection {optional,required}
+                        preserve or set the inspection requirement
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "target", "action": "_StoreAction", "nargs": "?", "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--from-plan"], "dest": "from_plan", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--run"], "dest": "run", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--overlay-run"], "dest": "overlay_run", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--deliver"], "dest": "deliver", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--fx-evidence"], "dest": "fx_evidence", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--gate-config"], "dest": "gate_config", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--audio"], "dest": "audio", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--lyrics-project"], "dest": "lyrics_project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--lyric-timeline"], "dest": "lyric_timeline", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--measured-lines"], "dest": "measured_lines", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--confirmed"], "dest": "confirmed", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--props"], "dest": "props", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--hints"], "dest": "hints", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--record-base"], "dest": "record_base", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--audio-start"], "dest": "audio_start", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--lyrics", "--no-lyrics"], "dest": "lyrics", "action": "BooleanOptionalAction", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--inspection"], "dest": "inspection", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["optional", "required"], "required": false, "metavar": null}
 ==== mv workflow check

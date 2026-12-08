@@ -3,28 +3,284 @@
   "$id": "mv-cli-response/0.1",
   "title": "Opt-in mv CLI response; ok is not a production verdict",
   "type": "object",
-  "required": ["schema_version", "command", "ok", "exit_code"],
+  "required": [
+    "schema_version",
+    "command",
+    "ok",
+    "exit_code"
+  ],
   "properties": {
-    "schema_version": {"const": "mv-cli-response/0.1"},
-    "command": {"type": "string"},
-    "ok": {"type": "boolean"},
-    "exit_code": {"type": "integer", "minimum": 0},
-    "result": {},
+    "schema_version": {
+      "const": "mv-cli-response/0.1"
+    },
+    "command": {
+      "type": "string"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "exit_code": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "result": {
+      "if": {
+        "type": "object",
+        "required": [
+          "recovery"
+        ]
+      },
+      "then": {
+        "properties": {
+          "recovery": {
+            "$ref": "#/$defs/recovery"
+          }
+        }
+      }
+    },
     "error": {
       "type": "object",
-      "required": ["code", "message", "details", "retryable"],
+      "required": [
+        "code",
+        "message",
+        "details",
+        "retryable",
+        "recovery"
+      ],
       "properties": {
-        "code": {"type": "string"},
-        "message": {"type": "string"},
-        "details": {"type": "object"},
-        "retryable": {"type": ["boolean", "null"]}
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "details": {
+          "type": "object"
+        },
+        "retryable": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "recovery": {
+          "$ref": "#/$defs/recovery"
+        }
       },
       "additionalProperties": false
     }
   },
   "oneOf": [
-    {"properties": {"ok": {"const": true}}, "required": ["result"], "not": {"required": ["error"]}},
-    {"properties": {"ok": {"const": false}, "exit_code": {"minimum": 1}}, "required": ["error"], "not": {"required": ["result"]}}
+    {
+      "properties": {
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "not": {
+        "required": [
+          "error"
+        ]
+      }
+    },
+    {
+      "properties": {
+        "ok": {
+          "const": false
+        },
+        "exit_code": {
+          "minimum": 1
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "not": {
+        "required": [
+          "result"
+        ]
+      }
+    }
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "recovery": {
+      "title": "Factual, nonautomatic CLI and workflow recovery",
+      "type": "object",
+      "required": [
+        "schema_version",
+        "status",
+        "required_inputs",
+        "next_actions",
+        "resume",
+        "retryable",
+        "automatic_retry"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "mv-recovery/0.1"
+        },
+        "status": {
+          "enum": [
+            "needs_input",
+            "actionable",
+            "unknown"
+          ]
+        },
+        "required_inputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "status",
+              "reason"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "missing",
+                  "invalid",
+                  "stale",
+                  "unconfirmed",
+                  "blocked",
+                  "satisfied"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "field": {
+                "type": "string"
+              },
+              "evidence": {
+                "type": "object"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "next_actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "description",
+              "argv",
+              "cwd",
+              "requires",
+              "automatic"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "argv": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1
+              },
+              "cwd": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "requires": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "automatic": {
+                "const": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "resume": {
+          "type": "object",
+          "required": [
+            "target",
+            "argv",
+            "cwd",
+            "requires",
+            "ready"
+          ],
+          "properties": {
+            "target": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "argv": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            },
+            "cwd": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "requires": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "ready": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "retryable": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "automatic_retry": {
+          "const": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
 }

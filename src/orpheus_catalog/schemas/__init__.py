@@ -18,6 +18,7 @@ SCHEMA_FILES = {
     "evaluations": "evaluations.schema.json",
     "doctor": "doctor.schema.json",
     "mv-response": "mv-response.schema.json",
+    "mv-recovery": "mv-recovery.schema.json",
 }
 
 

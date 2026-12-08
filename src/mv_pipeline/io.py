@@ -14,15 +14,47 @@ class PipelineError(Exception):
     pass
 
 
+class RecoveryError(PipelineError):
+    """A producer's known input/runtime fault; never inferred from error text."""
+    def __init__(self, message, *, inputs=(), actions=(), code="PIPELINE_ERROR",
+                 allow_resume=True, retryable=True, details=None):
+        super().__init__(message)
+        self.recovery_inputs = list(inputs)
+        self.recovery_actions = list(actions)
+        self.recovery_code = code
+        self.allow_resume = allow_resume
+        self.recovery_retryable = retryable
+        self.recovery_details = details or {}
+
+
+def input_error(message, *, id="input", kind="file", status="invalid", path=None,
+                field=None, evidence=None, code="INVALID_INPUT", allow_resume=True):
+    from .recovery import requirement
+    return RecoveryError(message, code=code, allow_resume=allow_resume,
+        inputs=[requirement(id, kind, status, message, path=path, field=field, evidence=evidence)])
+
+
+def schema_error(message, errors, *, path=None):
+    from .recovery import schema_requirements
+    return RecoveryError(message, code="SCHEMA_ERROR", inputs=schema_requirements(errors, path=path))
+
+
 def sha256(path):
     with Path(path).open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def read_json(path):
+    path = Path(path)
     def invalid(value):
-        raise PipelineError(f"Non-finite JSON number: {value}")
-    return json.loads(Path(path).read_text(encoding="utf-8-sig"), parse_constant=invalid)
+        raise input_error(f"Non-finite JSON number: {value}", kind="json", path=path, code="INVALID_JSON")
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"), parse_constant=invalid)
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        evidence = ({"line": error.lineno, "column": error.colno}
+                    if isinstance(error, json.JSONDecodeError) else {"encoding": error.encoding})
+        raise input_error(str(error), kind="json", path=path, evidence=evidence,
+                          code="INVALID_JSON") from error
 
 
 def read_json_file(path, missing, invalid):
@@ -30,9 +62,12 @@ def read_json_file(path, missing, invalid):
     「invalid: 読めなかった理由」の PipelineError。文言は呼ぶ側が渡す。"""
     path = Path(path)
     if not path.is_file():
-        raise PipelineError(missing)
+        raise input_error(missing, status="missing", path=path, kind="json", code="FILE_NOT_FOUND")
     try:
         return read_json(path)
+    except RecoveryError as error:
+        raise RecoveryError(f"{invalid}: {error}", inputs=error.recovery_inputs,
+                            code=error.recovery_code, details=error.recovery_details) from error
     except (json.JSONDecodeError, UnicodeDecodeError) as error:
         raise PipelineError(f"{invalid}: {error}") from error
 
@@ -168,8 +203,16 @@ def run(args, log=None, cwd=None):
     # 子の標準入出力を UTF-8 にそろえる（利用者が PYTHONIOENCODING を決めていればそれを使う）。
     env = {**os.environ}
     env.setdefault("PYTHONIOENCODING", "utf-8")
-    result = subprocess.run([str(a) for a in args], cwd=cwd, capture_output=True, env=env,
-                            text=True, encoding="utf-8", errors="replace", shell=False)
+    try:
+        result = subprocess.run([str(a) for a in args], cwd=cwd, capture_output=True, env=env,
+                                text=True, encoding="utf-8", errors="replace", shell=False)
+    except FileNotFoundError as error:
+        from .recovery import absolute
+        # filename can be an executable searched on PATH, or an absent cwd.
+        # Keep the actual launch inputs; do not fabricate a cwd-relative binary.
+        raise input_error(str(error), id="process_launch", kind="dependency", status="missing",
+            code="DEPENDENCY_ERROR", evidence={"argv": [str(a) for a in args],
+            "cwd": absolute(cwd or Path.cwd()), "filename": os.fsdecode(error.filename) if error.filename else None}) from error
     log_error = None
     if log:
         try:
@@ -181,6 +224,14 @@ def run(args, log=None, cwd=None):
             log_error = f"Could not write log {log}: {error}"
     if result.returncode:
         details = [_render_error_summary(result.stderr), result.stderr[-2500:], log_error]
-        raise PipelineError(f"{Path(args[0]).name} exited {result.returncode}: "
-                            + "\n".join(detail for detail in details if detail))
+        from .recovery import action, absolute
+        evidence = {"argv": [str(a) for a in args], "cwd": absolute(cwd or Path.cwd()),
+                    "returncode": result.returncode}
+        if log and not log_error:
+            evidence["log"] = absolute(log)
+        raise RecoveryError(f"{Path(args[0]).name} exited {result.returncode}: "
+                            + "\n".join(detail for detail in details if detail),
+                            code="PROCESS_FAILED", allow_resume=False, retryable=None,
+                            details=evidence, actions=[action("inspect_process", "manual",
+                            "Inspect the recorded process result before deciding how to recover.")])
     return result.stdout

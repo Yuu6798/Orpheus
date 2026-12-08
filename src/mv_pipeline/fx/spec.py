@@ -21,7 +21,7 @@ from pathlib import Path
 
 import jsonschema
 
-from ..io import PipelineError, read_json_file, safe_path, schema_lines, sha256
+from ..io import PipelineError, RecoveryError, input_error, read_json_file, safe_path, schema_lines, sha256
 from . import SCHEMA_V01, SCHEMA_V02, SCHEMA_VERSION, spec_layers
 
 _SCHEMAS = {SCHEMA_VERSION: Path(__file__).with_name("fx_shot.schema.json"),
@@ -94,7 +94,7 @@ def load_spec(path):
 
 def parse_spec(raw, base_dir, path=None, digest=""):
     """生の辞書から Spec を作る（テストやメモリ上の spec 用）。"""
-    _validate_schema(raw)
+    _validate_schema(raw, path=path)
     data = _normalize(raw)
     warnings = _validate_semantics(data)
     base_dir = Path(base_dir).resolve()
@@ -103,18 +103,22 @@ def parse_spec(raw, base_dir, path=None, digest=""):
     return Spec(data=data, base_dir=base_dir, path=path, sha256=digest, warnings=tuple(warnings))
 
 
-def _validate_schema(raw):
+def _validate_schema(raw, path=None):
     if not isinstance(raw, dict):
-        raise PipelineError("fx spec must be a JSON object")
+        raise input_error("fx spec must be a JSON object", kind="json", path=path, field="", code="SCHEMA_ERROR")
     version = raw.get("schema_version")
     if not isinstance(version, str) or version not in _SCHEMAS:
-        raise PipelineError(f"fx spec schema_version must be {SCHEMA_VERSION!r}, {SCHEMA_V02!r} or {SCHEMA_V01!r}, got {version!r}")
+        raise input_error(f"fx spec schema_version must be {SCHEMA_VERSION!r}, {SCHEMA_V02!r} or {SCHEMA_V01!r}, got {version!r}",
+                          kind="json", path=path, field="/schema_version", status="missing" if version is None else "invalid",
+                          code="SCHEMA_ERROR", evidence={"choices": list(_SCHEMAS)})
     validator = jsonschema.Draft202012Validator(schema(version))
     errors = sorted(validator.iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
         lines = schema_lines(errors, _message)
         more = f"\n  ... and {len(errors) - 8} more" if len(errors) > 8 else ""
-        raise PipelineError("fx spec is invalid:\n" + "\n".join(lines) + more)
+        from ..recovery import schema_requirements
+        raise RecoveryError("fx spec is invalid:\n" + "\n".join(lines) + more,
+                            inputs=schema_requirements(errors, path=path), code="SCHEMA_ERROR")
 
 
 def _message(error):

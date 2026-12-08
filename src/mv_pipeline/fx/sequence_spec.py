@@ -10,7 +10,7 @@ from pathlib import Path
 import jsonschema
 import numpy as np
 
-from ..io import PipelineError, read_json_file, safe_path, schema_lines, sha256
+from ..io import PipelineError, input_error, read_json_file, safe_path, schema_error, schema_lines, sha256
 from . import spec as fxspec
 
 
@@ -116,13 +116,15 @@ def parse_timeline(raw, base_dir, path=None, digest=""):
 
     version = raw.get("schema_version") if isinstance(raw, dict) else None
     if not isinstance(version, str) or version not in _SCHEMAS:
-        raise PipelineError(f"fx timeline schema_version must be {SCHEMA_VERSION!r} or {SCHEMA_V01!r}, got {version!r}")
+        raise input_error(f"fx timeline schema_version must be {SCHEMA_VERSION!r} or {SCHEMA_V01!r}, got {version!r}",
+                          kind="json", path=path, field="/schema_version", code="SCHEMA_ERROR",
+                          status="missing" if version is None else "invalid", evidence={"choices": list(_SCHEMAS)})
     _check_kinds(raw)
     _check_version(raw)
     errors = sorted(jsonschema.Draft202012Validator(schema(version)).iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
         lines = schema_lines(errors)
-        raise PipelineError("fx timeline is invalid:\n" + "\n".join(lines))
+        raise schema_error("fx timeline is invalid:\n" + "\n".join(lines), errors, path=path)
     base_dir = Path(base_dir).resolve()
     out = raw["output"]
     fps = float(out.get("fps", 24))

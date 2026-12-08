@@ -78,6 +78,9 @@ MV_OVERRIDES = {
 
 # まとまりの見出しの別名に足す、命令ごとの別名と入口の資料（目的の言い方から、その命令とレシピを先に引けるように）
 MV_COMMAND_OVERRIDES = {
+    ("workflow", "prepare"): {
+        "aliases": ["既存runから設定を補完", "実素材の設定を準備", "不足入力と再開方法", "設定の組立て", "prepare"],
+    },
     ("fx", "quick"): {
         "docs": "docs/recipes/one-image.md",
         "aliases": ["一枚の画像から動画", "静止画から動画", "静止画を動画にする", "画像から動画を作る", "1枚の絵を動画にする", "1枚の絵を動かす",
@@ -89,6 +92,8 @@ MV_COMMAND_OVERRIDES = {
 }
 
 MV_RUNTIME = {
+    ("workflow", "prepare"): {"network": "never", "external_process": "never",
+                              "external_process_note": "選択したローカル記録と素材を照合し設定を書く。描画・検品は次の操作として返す"},
     ("init",): {"external_process": "always", "tools": ["ffmpeg"],
                 "external_process_note": "音源の正規化と切り出しでFFmpegを起動する"},
     ("render",): {"external_process": "always", "tools": ["node", "remotion", "ffmpeg"]},
@@ -268,6 +273,8 @@ def _walk_parser(parser: argparse.ArgumentParser, path: tuple[str, ...] = (), he
 
 def _mv_extras(path: tuple[str, ...]) -> list[str]:
     top = path[0]
+    if path == ("workflow", "prepare"):
+        return ["fx"]
     if path == ("analyze",):
         return ["analysis"]
     if top == "audio":
