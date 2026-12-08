@@ -13,9 +13,9 @@
 import json
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
-import jsonschema
 import numpy as np
 from PIL import Image
 
@@ -30,15 +30,25 @@ STYLE_DEFAULTS = {"shadow": {"amount": 0.45, "sigma_px": 4.0, "gain": 1.5}, "glo
 TIMED = ("start_s", "end_s", "fade_in_s", "fade_out_s")
 
 
-def layers_schema():
+@lru_cache(maxsize=1)
+def _layers_schema_cached():
     return json.loads(LAYERS_SCHEMA_PATH.read_text(encoding="utf-8"))
+
+
+def layers_schema():
+    return json.loads(json.dumps(_layers_schema_cached()))
+
+
+@lru_cache(maxsize=1)
+def _entries_validator():
+    import jsonschema
+    schema = _layers_schema_cached()
+    return jsonschema.Draft202012Validator({"type": "array", "items": {"$ref": "#/$defs/layer"}, "$defs": schema["$defs"]})
 
 
 def validate_entries(items, where):
     """設定の要素の列を、fx_overlay_layers.schema.json の layer の形で検証する（where は場所の名前。例: "overlays"）。"""
-    schema = layers_schema()
-    validator = jsonschema.Draft202012Validator({"type": "array", "items": {"$ref": "#/$defs/layer"}, "$defs": schema["$defs"]})
-    errors = sorted(validator.iter_errors(items), key=lambda e: [str(p) for p in e.absolute_path])
+    errors = sorted(_entries_validator().iter_errors(items), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
         raise PipelineError(f"{where} の設定が正しくありません:\n" + "\n".join(
             f"  {where}.{'.'.join(str(p) for p in e.absolute_path)}: {e.message[:200]}" for e in errors[:8]))
@@ -172,39 +182,72 @@ class PreparedLayer:
     scale: float = 1.0
 
 
+def _blur_radius(sigma):
+    if sigma <= 0:
+        return 0
+    return (int(round(sigma * 4.0 * 2 + 1)) | 1) // 2 + 1
+
+
 def prepare_layer(rgba, options, scale=1.0):
     """rgba（uint8）の仕上げ（後光・影・光彩）と有効範囲（ROI）を事前計算して PreparedLayer を返す。
 
-    アルファがどこも 0 なら None を返す（cv2 は style に後光・影・光彩があるときだけ import する）。"""
-    alpha = rgba[..., 3:4].astype(np.float32) / 255.0
-    if alpha.max() <= 0:
+    アルファがどこも 0 なら None を返す（cv2 は style に後光・影・光彩があるときだけ import する）。
+    有効画素の周囲だけを必要十分な余白（OpenCV の SIMD レーン整合のため x 方向は 16 画素境界）で切り出して計算し、
+    全面演算と float32 ビット単位で一致する結果を高速に得る。"""
+    a_u8 = rgba[..., 3]
+    rows = np.flatnonzero(a_u8.any(axis=1))
+    if rows.size == 0:
         return None
+    ay0, ay1 = int(rows[0]), int(rows[-1]) + 1
+    cols = np.flatnonzero(a_u8[ay0:ay1].any(axis=0))
+    if cols.size == 0:
+        return None
+    ax0, ax1 = int(cols[0]), int(cols[-1]) + 1
+    h, w = a_u8.shape
     style = options["style"] or {}
+    backdrop, shadow, glow = style.get("backdrop"), style.get("shadow"), style.get("glow")
+    pad = 0
+    if backdrop:
+        sz = max(1, int(round(backdrop["dilate_px"] * scale)))
+        dp = int(backdrop["iterations"]) * (sz // 2 + 1)
+        pad = max(pad, dp + 2 * _blur_radius(backdrop["sigma_px"] * scale))
+    if shadow:
+        pad = max(pad, 2 * _blur_radius(shadow["sigma_px"] * scale))
+    if glow:
+        pad = max(pad, 2 * _blur_radius(glow["sigma_px"] * scale))
+    if pad > 0:
+        cy0, cy1 = max(0, ay0 - pad), min(h, ay1 + pad)
+        cx0 = max(0, ax0 - pad) & ~15
+        cx1 = min(w, (ax1 + pad + 15) & ~15)
+    else:
+        cy0, cy1, cx0, cx1 = ay0, ay1, ax0, ax1
+    sub = rgba[cy0:cy1, cx0:cx1]
+    alpha = sub[..., 3:4].astype(np.float32) / 255.0
     if options["alpha"] == "premultiplied":
-        rgb = np.clip(rgba[..., :3].astype(np.float32) / np.maximum(alpha, np.float32(1e-6)), 0, 255).astype(np.float32)
+        rgb = np.clip(sub[..., :3].astype(np.float32) / np.maximum(alpha, np.float32(1e-6)), 0, 255).astype(np.float32)
         bgr = rgb[..., ::-1]
     else:
-        rgb, bgr = rgba[..., :3].astype(np.float32), rgba[..., 2::-1].astype(np.float32)
+        rgb, bgr = sub[..., :3].astype(np.float32), sub[..., 2::-1].astype(np.float32)
     if style.get("tint") is not None:
         lum = (bgr / 255.0).mean(-1, keepdims=True)       # 実制作は BGR の順に平均していた（float32 の丸めまで同じにする）
         color = np.array(style["tint"], np.float32) * lum
     else:
         color = rgb
     plane = alpha[..., 0]
-    backdrop, shadow, glow = style.get("backdrop"), style.get("shadow"), style.get("glow")
     backdrop_term = shadow_term = glow_term = None
     if backdrop or shadow or glow:
         import cv2
+        plane_c = np.ascontiguousarray(plane)
         if backdrop:
             size = max(1, int(round(backdrop["dilate_px"] * scale)))
-            grown = cv2.dilate(plane, np.ones((size, size), np.uint8), iterations=int(backdrop["iterations"]))
+            grown = cv2.dilate(plane_c, np.ones((size, size), np.uint8), iterations=int(backdrop["iterations"]))
             halo = np.clip(cv2.GaussianBlur(grown, (0, 0), backdrop["sigma_px"] * scale) * backdrop["gain"], 0, 1)
             backdrop_term = backdrop["amount"] * halo[..., None]
         if shadow:
-            soft = cv2.GaussianBlur(plane, (0, 0), shadow["sigma_px"] * scale)[..., None]
+            soft = cv2.GaussianBlur(plane_c, (0, 0), shadow["sigma_px"] * scale)[..., None]
             shadow_term = shadow["amount"] * np.clip(soft * shadow["gain"], 0, 1)
         if glow:
-            wide = cv2.GaussianBlur(plane, (0, 0), glow["sigma_px"] * scale)[..., None]
+            wide = cv2.GaussianBlur(plane_c, (0, 0), glow["sigma_px"] * scale)[..., None]
             glow_term = np.array(glow["color"], np.float32) * wide * glow["amount"]
     active = plane > 0
     if backdrop_term is not None:
@@ -213,24 +256,24 @@ def prepare_layer(rgba, options, scale=1.0):
         active = active | (shadow_term[..., 0] > 0)
     if glow_term is not None:
         active = active | (glow_term != 0).any(axis=-1)
-    rows = np.flatnonzero(active.any(axis=1))
-    cols = np.flatnonzero(active.any(axis=0))
-    if rows.size == 0 or cols.size == 0:
+    r2 = np.flatnonzero(active.any(axis=1))
+    c2 = np.flatnonzero(active.any(axis=0))
+    if r2.size == 0 or c2.size == 0:
         return None
-    y0, y1 = int(rows[0]), int(rows[-1]) + 1
-    x0, x1 = int(cols[0]), int(cols[-1]) + 1
-    a_roi = np.ascontiguousarray(alpha[y0:y1, x0:x1])
-    premul = np.ascontiguousarray(color[y0:y1, x0:x1] * a_roi)
+    ly0, ly1 = int(r2[0]), int(r2[-1]) + 1
+    lx0, lx1 = int(c2[0]), int(c2[-1]) + 1
+    a_roi = np.ascontiguousarray(alpha[ly0:ly1, lx0:lx1])
+    premul = np.ascontiguousarray(color[ly0:ly1, lx0:lx1] * a_roi)
     return PreparedLayer(
-        y0=y0,
-        y1=y1,
-        x0=x0,
-        x1=x1,
+        y0=cy0 + ly0,
+        y1=cy0 + ly1,
+        x0=cx0 + lx0,
+        x1=cx0 + lx1,
         alpha=a_roi,
         premul_color=premul,
-        backdrop=None if backdrop_term is None else np.ascontiguousarray(backdrop_term[y0:y1, x0:x1]),
-        shadow=None if shadow_term is None else np.ascontiguousarray(shadow_term[y0:y1, x0:x1]),
-        glow=None if glow_term is None else np.ascontiguousarray(glow_term[y0:y1, x0:x1]),
+        backdrop=None if backdrop_term is None else np.ascontiguousarray(backdrop_term[ly0:ly1, lx0:lx1]),
+        shadow=None if shadow_term is None else np.ascontiguousarray(shadow_term[ly0:ly1, lx0:lx1]),
+        glow=None if glow_term is None else np.ascontiguousarray(glow_term[ly0:ly1, lx0:lx1]),
         scale=float(scale),
     )
 

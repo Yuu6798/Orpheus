@@ -26,9 +26,9 @@
 """
 import hashlib
 import json
+from functools import lru_cache
 from pathlib import Path
 
-import jsonschema
 import numpy as np
 
 from ..io import PipelineError, atomic_json, read_json, read_json_file, safe_path, same_file, schema_lines, sha256
@@ -48,8 +48,19 @@ COLOR_WIDTH = 480           # 色を合わせる大きさ（幅。高さは縦�
 CRF = 12
 
 
-def schema():
+@lru_cache(maxsize=1)
+def _schema_cached():
     return json.loads(_SCHEMA_PATH.read_text(encoding="utf-8"))
+
+
+def schema():
+    return json.loads(json.dumps(_schema_cached()))
+
+
+@lru_cache(maxsize=1)
+def _plan_validator():
+    import jsonschema
+    return jsonschema.Draft202012Validator(_schema_cached())
 
 
 # ---- 計画 ------------------------------------------------------------------------
@@ -64,7 +75,7 @@ def load_plan(path):
 def parse_plan(raw, base_dir):
     if not isinstance(raw, dict) or raw.get("schema_version") != SCHEMA_VERSION:
         raise PipelineError(f"下ごしらえの計画の schema_version は {SCHEMA_VERSION!r} にしてください")
-    errors = sorted(jsonschema.Draft202012Validator(schema()).iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
+    errors = sorted(_plan_validator().iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
         lines = schema_lines(errors)
         raise PipelineError("下ごしらえの計画が正しくありません:\n" + "\n".join(lines))
@@ -287,7 +298,8 @@ def color_lut(fit):
 
 
 def apply_lut(frame, lut):
-    return np.stack([lut[..., c][frame[..., c]] for c in range(3)], -1)
+    import cv2
+    return cv2.LUT(frame, lut.reshape(1, 256, 3))
 
 
 # ---- 1 本の下ごしらえ ---------------------------------------------------------------------
@@ -387,10 +399,10 @@ def prepare_clip(clip, base_dir, target, crf, log_path=None):
     return record, warnings
 
 
-def _clip_key(clip, base_dir, crf, libraries):
+def _clip_key(clip, base_dir, crf, libraries, engine_fp=None):
     """クリップの出力を決める入力すべての sha256（正規化した計画の項目・読むファイル・fx の指紋・ライブラリ版）。"""
     files = {rel: sha256(safe_path(base_dir, rel)) for rel in _inputs(clip)}
-    payload = {"clip": clip, "crf": crf, "files": files, "engine": fingerprint(), "libraries": libraries}
+    payload = {"clip": clip, "crf": crf, "files": files, "engine": engine_fp or fingerprint(), "libraries": libraries}
     return hashlib.sha256(fxspec.canonical_json(payload).encode("utf-8")).hexdigest()
 
 
@@ -416,13 +428,14 @@ def make_clips(plan_path, out=None, force=False, only=None, progress=None):
     previous = read_json(record_path) if record_path.is_file() else {}
     previous_clips = previous.get("clips", {}) if isinstance(previous, dict) else {}
     libraries = render.library_versions()
+    engine_fp = fingerprint()
     out_dir.mkdir(parents=True, exist_ok=True)
     ids = {clip["id"] for clip in plan["clips"]}
     results = {key: value for key, value in previous_clips.items() if key in ids}     # 計画から消えたクリップの記録は残さない
     written = []
     for clip in chosen:
         target = targets[clip["id"]]
-        key = _clip_key(clip, base_dir, plan["crf"], libraries)
+        key = _clip_key(clip, base_dir, plan["crf"], libraries, engine_fp)
         old = previous_clips.get(clip["id"])
         recorded = isinstance(old, dict) and target.is_file() and old.get("out", {}).get("sha256") == sha256(target)
         if recorded and old.get("key") == key:
@@ -437,8 +450,8 @@ def make_clips(plan_path, out=None, force=False, only=None, progress=None):
         record["warnings"] = notes          # クリップごとに残す（作り直さない次の実行でも、記録と結果に同じ注意を出す）
         results[clip["id"]] = record
         written.append(clip["id"])
-        atomic_json(record_path, _record(plan_path, plan, results, libraries))
-    atomic_json(record_path, _record(plan_path, plan, results, libraries))
+        atomic_json(record_path, _record(plan_path, plan, results, libraries, engine_fp))
+    atomic_json(record_path, _record(plan_path, plan, results, libraries, engine_fp))
     picked = {clip["id"] for clip in chosen}
     return {"clips": {k: v["out"]["path"] for k, v in results.items() if k in picked}, "written": written,
             "record": str(record_path), "warnings": _clip_warnings(plan, results, picked)}
@@ -454,10 +467,10 @@ def _clip_warnings(plan, clips, ids=None):
     return notes
 
 
-def _record(plan_path, plan, clips, libraries):
+def _record(plan_path, plan, clips, libraries, engine_fp=None):
     return {"schema_version": RECORD_VERSION, "created_at": now(),
             "plan": {"path": str(Path(plan_path).resolve()), "sha256": sha256(plan_path), "normalized": plan},
             "clips": clips, "warnings": _clip_warnings(plan, clips),
-            "engine": {"version": VERSION, "fingerprint": fingerprint(), "libraries": libraries,
+            "engine": {"version": VERSION, "fingerprint": engine_fp or fingerprint(), "libraries": libraries,
                        "ecc": {"iterations": ECC_ITERATIONS, "eps": ECC_EPS, "gauss": ECC_GAUSS, "blur": MEASURE_BLUR},
                        "color_width": COLOR_WIDTH}}

@@ -73,20 +73,31 @@ def runs(flags, minimum=1, gap=0):
 def spikes(series, window, minimum, z_min, ratio_min, floor):
     """[(i, 値, 局所の中央値, z)]。値が minimum 以上で、前後 window の中央値から z_min（MAD×1.4826 の倍）以上、
     中央値の ratio_min 倍以上のもの。前後に 4 つ以上の値が無い所は見ない。"""
+    arr = np.asarray(series, dtype=np.float64)
+    n = len(arr)
+    if n == 0:
+        return []
+    finite = np.isfinite(arr)
+    candidates = np.flatnonzero(finite & (arr >= minimum))
     out = []
-    n = len(series)
-    for i in range(n):
-        value = series[i]
-        if not math.isfinite(value) or value < minimum:
+    for idx in candidates:
+        i = int(idx)
+        lo = max(0, i - window)
+        hi = min(n, i + window + 1)
+        sub_f = finite[lo:hi]
+        sub_a = arr[lo:hi]
+        # Exclude center element i (at local offset i - lo) without allocating an extra copy when unnecessary
+        left_f, right_f = sub_f[:i - lo], sub_f[i - lo + 1:]
+        cnt = int(left_f.sum()) + int(right_f.sum())
+        if cnt < 4:
             continue
-        others = np.array([series[j] for j in range(max(0, i - window), min(n, i + window + 1)) if j != i and math.isfinite(series[j])])
-        if len(others) < 4:
-            continue
+        others = np.concatenate((sub_a[:i - lo][left_f], sub_a[i - lo + 1:][right_f]))
         median = float(np.median(others))
         spread = max(1.4826 * float(np.median(np.abs(others - median))), floor)
+        value = float(arr[i])
         z = (value - median) / spread
         if z >= z_min and value >= ratio_min * median:
-            out.append((i, float(value), median, float(z)))
+            out.append((i, value, median, float(z)))
     return out
 
 
@@ -176,13 +187,21 @@ def _frozen(features, th, fps, jump_signals):
     1 つだけの重複が一定の間隔で 3 回以上なら、水増しの周期（duplicate_cadence）として 1 つにまとめる。同じ絵が freeze_frames コマ以上
     続いた所を「止まったコマ」にする。止まった続きの直後の画の切り替わり（止まった分の追い付き）は、止まったコマの信号に含める。"""
     n, window = features.count, _window(th, fps)
-    diff = features.fdiff
-    duplicate = np.array([math.isfinite(d) and d <= th["dup_max"] for d in diff])
-    moving = np.zeros(n, bool)
-    for i in range(1, n):
-        around = [diff[j] for j in range(max(1, i - window), min(n, i + window + 1)) if not duplicate[j] and math.isfinite(diff[j])]
-        moving[i] = bool(around) and float(np.median(around)) >= th["dup_max"] * th["dup_context"]
-    chosen = duplicate & moving
+    diff = np.asarray(features.fdiff, dtype=np.float64)
+    finite = np.isfinite(diff)
+    duplicate = finite & (diff <= th["dup_max"])
+    ctx_ok = finite & ~duplicate
+    ctx_threshold = th["dup_max"] * th["dup_context"]
+    chosen = np.zeros(n, bool)
+    for idx in np.flatnonzero(duplicate):
+        i = int(idx)
+        if i < 1:
+            continue
+        lo = max(1, i - window)
+        hi = min(n, i + window + 1)
+        around = diff[lo:hi][ctx_ok[lo:hi]]
+        if around.size and float(np.median(around)) >= ctx_threshold:
+            chosen[i] = True
     groups = runs(chosen)
     singles = [a for a, b in groups if b - a == 1]
     cadence, out = None, []

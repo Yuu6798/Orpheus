@@ -26,9 +26,9 @@ fx の共通の書き出し（render.write_video。BT.709・tv・yuv420p の式�
 """
 import json
 import time
+from functools import lru_cache
 from pathlib import Path
 
-import jsonschema
 import numpy as np
 from PIL import Image
 
@@ -170,6 +170,13 @@ def select_frames(layer, n_frames):
     return layer
 
 
+@lru_cache(maxsize=1)
+def _layers_validator():
+    import jsonschema
+    from .layering import _layers_schema_cached
+    return jsonschema.Draft202012Validator(_layers_schema_cached())
+
+
 def load_layers(path):
     """`--layers` の設定を読んで検証し、[(パス, 設定)] を返す（素材パスは設定ファイルのあるディレクトリ基準）。"""
     from ..io import read_json_file, safe_path
@@ -177,8 +184,7 @@ def load_layers(path):
     raw = read_json_file(path, f"--layers が見つかりません: {path}", f"--layers が JSON として読めません ({path.name})")
     if not isinstance(raw, dict) or raw.get("schema_version") != LAYERS_VERSION:
         raise PipelineError(f"--layers の schema_version は {LAYERS_VERSION!r} にしてください")
-    from .layering import layers_schema
-    errors = sorted(jsonschema.Draft202012Validator(layers_schema()).iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
+    errors = sorted(_layers_validator().iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
         raise PipelineError("--layers の設定が正しくありません:\n" + "\n".join(schema_lines(errors)))
     base_dir = path.resolve().parent
@@ -282,9 +288,20 @@ def _layer_frames(layer, n_frames, size=None):
 
 def composite(under, rgba):
     """straight α で rgba を under（uint8 RGB）に重ねる。sRGB の値のまま混ぜ、四捨五入して uint8。"""
-    alpha = rgba[..., 3:4].astype(np.float32) / 255.0
-    mixed = rgba[..., :3].astype(np.float32) * alpha + under.astype(np.float32) * (1.0 - alpha)
-    return np.clip(mixed + 0.5, 0, 255).astype(np.uint8)
+    a_u8 = rgba[..., 3]
+    rows = np.flatnonzero(a_u8.any(axis=1))
+    if rows.size == 0:
+        return under.copy()
+    y0, y1 = int(rows[0]), int(rows[-1]) + 1
+    cols = np.flatnonzero(a_u8[y0:y1].any(axis=0))
+    if cols.size == 0:
+        return under.copy()
+    x0, x1 = int(cols[0]), int(cols[-1]) + 1
+    out = under.copy()
+    alpha = a_u8[y0:y1, x0:x1, None].astype(np.float32) / 255.0
+    mixed = rgba[y0:y1, x0:x1, :3].astype(np.float32) * alpha + under[y0:y1, x0:x1].astype(np.float32) * (1.0 - alpha)
+    out[y0:y1, x0:x1] = np.clip(mixed + 0.5, 0, 255).astype(np.uint8)
+    return out
 
 
 def plain(layer):
@@ -362,9 +379,15 @@ def frames(base, layers, n_frames, progress=None):
 
 # ---- run --------------------------------------------------------------------------
 
-def _validate(record):
+@lru_cache(maxsize=1)
+def _record_validator():
+    import jsonschema
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
-    errors = sorted(jsonschema.Draft202012Validator(schema).iter_errors(record), key=lambda e: [str(p) for p in e.absolute_path])
+    return jsonschema.Draft202012Validator(schema)
+
+
+def _validate(record):
+    errors = sorted(_record_validator().iter_errors(record), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
         raise PipelineError("overlay の記録の形式が違います:\n" + "\n".join(schema_lines(errors)))
 

@@ -196,21 +196,41 @@ def _on_frames(seconds, fps):
 
 
 def check_faces(timeline, faces):
+    from bisect import bisect_left
+
     name = "字と顔"
     if faces is None:
         return skip(name, "faces")
     fps = timeline["fps"]
     fade = _lyric_fade(timeline)
     behind = _behind_layers(timeline)
+    # Pre-filter main faces and index by frame-rounded start time for O((L + F) log F) interval queries
+    main_faces = [(idx, _on_frames(face["start"], fps), _on_frames(face["end"], fps), face)
+                  for idx, face in enumerate(faces) if face.get("role", "main") == "main"]
+    main_faces.sort(key=lambda item: (item[1], item[0]))
+    starts = [item[1] for item in main_faces]
+    prefix_max_end = []
+    max_e = -math.inf
+    for item in main_faces:
+        if item[2] > max_e:
+            max_e = item[2]
+        prefix_max_end.append(max_e)
     problems, measured = [], 0
     for line in timeline["lyrics"]:
         if line["layer"] in behind:      # 人物の後ろの字は顔に隠れるので重なっても読みに関係しない
             continue
         a, b = _stable(line, fade)
-        for face in faces:
-            if face.get("role", "main") != "main":
-                continue
-            start, end = max(a, _on_frames(face["start"], fps)), min(b, _on_frames(face["end"], fps))
+        hi = bisect_left(starts, b)
+        matched = []
+        for pos in range(hi - 1, -1, -1):
+            if prefix_max_end[pos] <= a:
+                break
+            idx, fs, fe, face = main_faces[pos]
+            if fe > a:
+                matched.append((idx, max(a, fs), min(b, fe), face))
+        if len(matched) > 1:
+            matched.sort(key=lambda item: item[0])
+        for _, start, end, face in matched:
             if end > start and _intersects(line["box"], face["box"]):
                 measured += not face.get("estimated")
                 problems.append({"t": start, "text": line["text"], "detail": f"主役の顔{'（推定）' if face.get('estimated') else ''}に {end - start:.2f} 秒重なります"})
@@ -644,9 +664,18 @@ def _markdown(report):
     return "\n".join(lines) + "\n"
 
 
-def _validate_timeline(timeline):
+from functools import lru_cache as _lru_cache
+
+
+@_lru_cache(maxsize=1)
+def _timeline_validator():
+    import jsonschema as _jsonschema
     schema = json.loads(TIMELINE_SCHEMA.read_text(encoding="utf-8"))
-    errors = sorted(jsonschema.Draft202012Validator(schema).iter_errors(timeline), key=lambda e: [str(p) for p in e.absolute_path])
+    return _jsonschema.Draft202012Validator(schema)
+
+
+def _validate_timeline(timeline):
+    errors = sorted(_timeline_validator().iter_errors(timeline), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
         lines = schema_lines(errors)
         raise PipelineError("timeline の形式が違います:\n" + "\n".join(lines))

@@ -75,3 +75,24 @@ def test_duplicate_lyrics(a):
     a["lyrics"].append(copy.deepcopy(a["lyrics"][0]))
     with pytest.raises(PipelineError, match="Duplicate"):
         validate.analysis(a)
+
+
+def test_assets_cycle_check_handles_deep_diamond_dag_linearly():
+    """28層のダイヤモンドDAGでも指数時間にならず線形時間で検証が完了する（循環は引き続き拒否）。"""
+    template = read_json(REPO / "examples/assets.json")
+    sample = template["assets"][0]
+    items = []
+    layers = 28
+    for i in range(layers):
+        refs = [] if i == 0 else [f"n{i - 1}a", f"n{i - 1}b"]
+        for suffix in ("a", "b"):
+            entry = copy.deepcopy(sample)
+            entry["asset_id"] = f"n{i}{suffix}"
+            entry["reference_asset_ids"] = list(refs)
+            items.append(entry)
+    dag = {"schema_version": template["schema_version"], "assets": items}
+    ids = validate.assets(dag)
+    assert len(ids) == layers * 2
+    dag["assets"][0]["reference_asset_ids"] = [f"n{layers - 1}a"]
+    with pytest.raises(PipelineError, match="Cyclic"):
+        validate.assets(dag)

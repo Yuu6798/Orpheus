@@ -102,7 +102,8 @@ def write_video(out_path, frames, size, fps, crf, n_frames, audio=None, log_path
             for image in frames:
                 if image.shape != (size[1], size[0], 3) or image.dtype != np.uint8:
                     raise PipelineError(f"frame {written}: expected uint8 {size[1]}x{size[0]}x3, got {image.dtype} {image.shape}")
-                proc.stdin.write(np.ascontiguousarray(image).data)
+                buf = image if image.flags.c_contiguous else np.ascontiguousarray(image)
+                proc.stdin.write(buf.data)
                 written += 1
         except BrokenPipeError:
             error = "ffmpeg が途中で終了しました"
@@ -119,8 +120,9 @@ def write_video(out_path, frames, size, fps, crf, n_frames, audio=None, log_path
             error = f"フレーム数が合いません（{written} 枚 / 期待 {n_frames} 枚）"
         if error:
             log.flush()
-            log.seek(0)
-            tail = log.read()[-2500:].decode("utf-8", "replace")
+            log.seek(0, os.SEEK_END)
+            log.seek(max(0, log.tell() - 2500))
+            tail = log.read().decode("utf-8", "replace")
             raise PipelineError(f"{error}。ffmpeg の出力:\n{tail}")
         os.replace(partial, out_path)
     finally:

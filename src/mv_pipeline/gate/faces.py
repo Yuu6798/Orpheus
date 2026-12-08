@@ -96,12 +96,55 @@ def _cut_sides(box):
                                    ("bottom", box[3] > 1 + EPS)) if out]
 
 
+def _shot_camera_path(timeline, index, size):
+    """描画素材を復号せず、画像/動画のヘッダ寸法だけからショット index の CameraPath を組む。"""
+    from PIL import Image
+    from ..fx import camera, probe
+    from ..fx.assets import _pixel_box, cover_box
+    from ..fx.sequence_spec import _overlap_tail, shot_pulse
+
+    data = timeline.data
+    shot = data["shots"][index]
+    if shot["kind"] == "spec":
+        spec = timeline.specs[index]
+        spec_data = spec.data
+        base_path = spec.resolve(spec_data["assets"]["base"])
+        if not base_path.is_file():
+            raise PipelineError(f"base 画像が見つかりません: {base_path}")
+        with Image.open(base_path) as image:
+            width, height = image.size
+        cam = spec_data["camera"]
+        if cam["frame"] == "source":
+            box = (0.0, 0.0, 1.0, 1.0)
+            cover = max(size[0] / width, size[1] / height)
+            plate_size = (width, height) if cover >= 1 else (max(1, int(round(width * cover))), max(1, int(round(height * cover))))
+        else:
+            box, plate_size = _pixel_box(cover_box(width, height, *size), (width, height)), None
+        pulse = shot_pulse(data, index) if data["pulse"] is not None else None
+        return camera.CameraPath(cam, spec_data["duration_s"], size, box, plate=plate_size, pulse=pulse)
+    video = shot["video"]
+    video_path = timeline.resolve(video["path"])
+    if not video_path.is_file():
+        raise PipelineError(f"動画が見つかりません: {video_path}")
+    vinfo = probe.inspect(video_path)["video"]
+    width, height = int(vinfo["width"]), int(vinfo["height"])
+    length = shot["end"] - shot["start"]
+    tail, _ = _overlap_tail(data["shots"], index)
+    if shot["camera"]["frame"] == "source":
+        box = (0.0, 0.0, 1.0, 1.0)
+        cover = max(size[0] / width, size[1] / height)
+        plate_size = (width, height) if cover >= 1 else (max(1, int(round(width * cover))), max(1, int(round(height * cover))))
+    else:
+        box, plate_size = _pixel_box(cover_box(width, height, *size), (width, height)), None
+    return camera.CameraPath(shot["camera"], length + tail, size, box, plate=plate_size, pulse=shot_pulse(data, index))
+
+
 def project(timeline_path, start=0.0, duration=None, extra_path=None):
     """各コマの枠を画面へ写す。戻り値は (timeline, 区間 (start, length, fps, フレーム数), コマの記録の並び)。
     記録は {"i", "t", "shot", "entries": [{box, role, estimated, label, raw}]}（raw は画面の外を切る前の箱）。"""
     from ..fx import camera
     from ..fx import timeline as fxtimeline
-    from ..fx.sequence import Context, load_timeline
+    from ..fx.sequence import load_timeline, output_size
     from ..fx.sequence_plan import shot_index
 
     timeline = load_timeline(timeline_path)
@@ -115,24 +158,25 @@ def project(timeline_path, start=0.0, duration=None, extra_path=None):
         raise PipelineError(f"区間 {start:g}〜{start + length:g} 秒が timeline の長さ 0〜{total:g} 秒に収まりません")
     extra = read_extra(extra_path, data)
     n_frames = fxtimeline.frame_count(length, fps)
-    ctx = Context(timeline, 1.0, None)
+    size = output_size(data, 1.0)
+    paths = {}
     frames = []
-    try:
-        for i in range(n_frames):
-            t = fxtimeline.frame_time(i, fps, start)
-            index = shot_index(data, t)
-            shot = data["shots"][index]
-            faces = timeline.specs[index].data["faces"] if shot["kind"] == "spec" else shot["faces"]
-            boxes = [{**face, "label": None} for face in faces] + extra.get(index, [])
-            entries = []
-            if boxes:
-                local, path = shot["offset_s"] + (t - shot["start"]), ctx.shot(index).path
-                for face in boxes:
-                    raw = [float(v) for v in camera.screen_box(path, local, face["box"])]
-                    entries.append({"raw": raw, "role": face["role"], "estimated": face["estimated"], "label": face.get("label")})
-            frames.append({"i": i, "t": t, "shot": index, "entries": entries})
-    finally:
-        ctx.close()
+    for i in range(n_frames):
+        t = fxtimeline.frame_time(i, fps, start)
+        index = shot_index(data, t)
+        shot = data["shots"][index]
+        faces = timeline.specs[index].data["faces"] if shot["kind"] == "spec" else shot["faces"]
+        boxes = [{**face, "label": None} for face in faces] + extra.get(index, [])
+        entries = []
+        if boxes:
+            path = paths.get(index)
+            if path is None:
+                path = paths[index] = _shot_camera_path(timeline, index, size)
+            local = shot["offset_s"] + (t - shot["start"])
+            for face in boxes:
+                raw = [float(v) for v in camera.screen_box(path, local, face["box"])]
+                entries.append({"raw": raw, "role": face["role"], "estimated": face["estimated"], "label": face.get("label")})
+        frames.append({"i": i, "t": t, "shot": index, "entries": entries})
     return timeline, (start, length, fps, n_frames), frames
 
 

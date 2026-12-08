@@ -4,9 +4,8 @@ import os
 import shutil
 import tempfile
 import wave
+from functools import lru_cache
 from pathlib import Path
-
-import numpy as np
 
 from .io import REPO, PipelineError, input_error, run
 from .validate import require
@@ -26,12 +25,17 @@ def node():
     return os.environ.get("ORPHEUS_NODE") or shutil.which("node") or "node"
 
 
-def ffprobe():
-    configured = os.environ.get("ORPHEUS_FFPROBE") or shutil.which("ffprobe")
+@lru_cache(maxsize=8)
+def _ffprobe_cached(env_ffprobe, env_node, env_path):
+    configured = env_ffprobe or shutil.which("ffprobe")
     if configured:
         return configured
     # Remotion ships a pinned platform-specific ffprobe binary.
     return run([node(), REPO / "renderer/tool-path.mjs", "ffprobe"], cwd=REPO).strip()
+
+
+def ffprobe():
+    return _ffprobe_cached(os.environ.get("ORPHEUS_FFPROBE"), os.environ.get("ORPHEUS_NODE"), os.environ.get("PATH"))
 
 
 def normalize(source, output, start, duration):
@@ -56,6 +60,7 @@ def probe(path):
 
 
 def verify_video(path, audio_path, render):
+    import numpy as np
     info = probe(path)
     videos = [s for s in info["streams"] if s["codec_type"] == "video"]
     audios = [s for s in info["streams"] if s["codec_type"] == "audio"]

@@ -11,9 +11,8 @@ load_spec(path) は検証済みで既定値を埋めた Spec を返す。以降�
 """
 import json
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
-
-import jsonschema
 
 from ..fx import spec as fxspec
 from ..fx.spec import canonical_json  # noqa: F401  キャッシュ key の正規形は fx と同じ
@@ -104,14 +103,19 @@ def parse_spec(raw, base_dir, path=None, digest=""):
     return Spec(data=data, base_dir=base_dir, path=path, sha256=digest, warnings=tuple(warnings))
 
 
+@lru_cache(maxsize=4)
+def _validator(version):
+    import jsonschema
+    return jsonschema.Draft202012Validator(schema(version))
+
+
 def _validate_schema(raw):
     if not isinstance(raw, dict):
         raise PipelineError("dance spec must be a JSON object")
     version = raw.get("schema_version")
     if version not in _SCHEMAS:
         raise PipelineError(f"dance spec schema_version must be {SCHEMA_VERSION!r}, {SCHEMA_V02!r} or {SCHEMA_V01!r}, got {version!r}")
-    validator = jsonschema.Draft202012Validator(schema(version))
-    errors = sorted(validator.iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
+    errors = sorted(_validator(version).iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
         lines = schema_lines(errors)
         more = f"\n  ... and {len(errors) - 8} more" if len(errors) > 8 else ""

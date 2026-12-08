@@ -5,9 +5,9 @@ import copy
 import json
 import math
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from pathlib import Path
 
-import jsonschema
 import numpy as np
 
 from ..io import PipelineError, input_error, read_json_file, safe_path, schema_error, schema_lines, sha256
@@ -111,6 +111,12 @@ def _check_version(raw):
                                 f"書けません（schema_version を {SCHEMA_VERSION!r} にしてください。ほかの項目はそのまま読めます）")
 
 
+@lru_cache(maxsize=4)
+def _timeline_validator(version):
+    import jsonschema
+    return jsonschema.Draft202012Validator(schema(version))
+
+
 def parse_timeline(raw, base_dir, path=None, digest=""):
     from ..dance import beats as dancebeats            # 拍の格子と時刻の参照は dance と同じ書き方
 
@@ -121,7 +127,7 @@ def parse_timeline(raw, base_dir, path=None, digest=""):
                           status="missing" if version is None else "invalid", evidence={"choices": list(_SCHEMAS)})
     _check_kinds(raw)
     _check_version(raw)
-    errors = sorted(jsonschema.Draft202012Validator(schema(version)).iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
+    errors = sorted(_timeline_validator(version).iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
         lines = schema_lines(errors)
         raise schema_error("fx timeline is invalid:\n" + "\n".join(lines), errors, path=path)

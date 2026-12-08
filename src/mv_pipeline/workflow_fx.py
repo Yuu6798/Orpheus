@@ -101,32 +101,72 @@ def _uncovered_lyrics(layers, measured_indices, base, timeline, fps):
         return
     size, count = timeline["size"], timeline["interval"]["frames"]
     selected = [{**layer, "path": str(_path(base, layer["path"], "overlay.layer"))} for layer in layers[first:]]
-    readers = [overlay._layer_frames(layer, count, size) for layer in selected]
+    scale = min(size) / 1080.0
+    readers = []
+    static_masks = [None] * len(selected)
+    for offset, layer in enumerate(selected):
+        if layer["kind"] == "image":
+            rgba = overlay._rgba(layer["path"], size, layer["options"])
+            if layer["options"]["style"] is None:
+                mask = rgba[..., 3] > 0
+                static_masks[offset] = (0, size[1], 0, size[0], mask) if mask.any() else False
+            else:
+                prepared = overlay.prepare_layer(rgba, layer["options"], scale)
+                if prepared is None:
+                    static_masks[offset] = False
+                else:
+                    active = prepared.alpha[..., 0] > 0
+                    for effect in (prepared.backdrop, prepared.shadow, prepared.glow):
+                        if effect is not None:
+                            active |= (effect != 0).any(axis=-1)
+                    static_masks[offset] = (prepared.y0, prepared.y1, prepared.x0, prepared.x1, active)
+            readers.append(None)
+        else:
+            readers.append(overlay._layer_frames(layer, count, size))
     try:
         for index in range(count):
             occupied = np.zeros((size[1], size[0]), dtype=bool)
+            has_occupied = False
             for offset, (layer, reader) in enumerate(zip(selected, readers)):
-                rgba = next(reader)
-                if rgba is None or overlay.opacity_at(layer, index, fps) <= 0:
+                rgba = None if reader is None else next(reader)
+                if (reader is not None and rgba is None) or overlay.opacity_at(layer, index, fps) <= 0:
                     continue
-                if occupied.any():
-                    if layer["options"]["style"] is None:
-                        overlaps = np.any(occupied & (rgba[..., 3] > 0))
+                if has_occupied:
+                    if reader is None:
+                        cached = static_masks[offset]
+                        if cached is False:
+                            overlaps = False
+                        else:
+                            y0, y1, x0, x1, active = cached
+                            overlaps = bool(np.any(occupied[y0:y1, x0:x1] & active))
+                    elif layer["options"]["style"] is None:
+                        overlaps = bool(np.any(occupied & (rgba[..., 3] > 0)))
                     else:
-                        prepared = overlay.prepare_layer(rgba, layer["options"], min(size) / 1080.0)
+                        prepared = overlay.prepare_layer(rgba, layer["options"], scale)
                         overlaps = False
                         if prepared is not None:
                             active = prepared.alpha[..., 0] > 0
                             for effect in (prepared.backdrop, prepared.shadow, prepared.glow):
                                 if effect is not None:
                                     active |= (effect != 0).any(axis=-1)
-                            overlaps = np.any(occupied[prepared.y0:prepared.y1, prepared.x0:prepared.x1] & active)
+                            overlaps = bool(np.any(occupied[prepared.y0:prepared.y1, prepared.x0:prepared.x1] & active))
                     require(not overlaps, "A later overlay layer overlaps measured lyrics; bake overlapping layers into one measured sequence")
                 if first + offset in measured_indices:
-                    occupied |= rgba[..., 3] > 0
+                    if reader is None:
+                        cached = static_masks[offset]
+                        if cached is not False:
+                            y0, y1, x0, x1, active = cached
+                            occupied[y0:y1, x0:x1] |= active
+                            has_occupied = True
+                    else:
+                        m = rgba[..., 3] > 0
+                        if m.any():
+                            occupied |= m
+                            has_occupied = True
     finally:
         for reader in readers:
-            reader.close()
+            if reader is not None:
+                reader.close()
 
 
 def _lyrics(timeline, overlay_layers, base, config, config_base, project=None, audio=None, audio_start=0.0, overlay_fps=None, *, check_visibility=True, check_confirmation=True):

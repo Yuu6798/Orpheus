@@ -11,9 +11,8 @@ clips の代わりに "dance_spec": "spec.json" を書くと、dance の spec �
 """
 import json
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
-
-import jsonschema
 
 from ..io import PipelineError, input_error, read_json_file, schema_error, schema_lines, sha256
 from . import SCHEMA_VERSION
@@ -81,9 +80,15 @@ class Config:
         return (path if path.is_absolute() else self.base / path).resolve()
 
 
-def _validate(raw, path=None):
+@lru_cache(maxsize=1)
+def _validator():
+    import jsonschema
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
-    errors = sorted(jsonschema.Draft202012Validator(schema).iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
+    return jsonschema.Draft202012Validator(schema)
+
+
+def _validate(raw, path=None):
+    errors = sorted(_validator().iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
         lines = schema_lines(errors)
         if any(e.validator == "oneOf" and not e.absolute_path for e in errors):
