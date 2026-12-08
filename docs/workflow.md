@@ -23,6 +23,38 @@ fx は timeline JSON、標準 MV はプロジェクトのディレクトリ、da
 
 歌詞の有無が分かっている dance では `--lyrics` / `--no-lyrics` を明示する。拍解析は歌詞なしでも実行できる。歌詞文字列だけから実際の歌唱時刻が確定するわけではない。
 
+## 既存runから設定を準備する（experimental）
+
+`mv workflow prepare` は、明示したfx timelineと既存runから、工程確認用の設定を組み立てる。最新runを推測して選ばず、未確認の歌詞時刻を確認済みにしない。fx extraを使い、ローカル記録を読む。描画・検品・外部送信は起動しない。
+
+```sh
+uv run mv --response-json workflow prepare P/timeline.json --run P/fx_runs/RUN --deliver P/master.deliver.json --out P/prepared --no-lyrics
+uv run mv --response-json workflow prepare --from-plan P/workflow.json --out P/prepared
+```
+
+既存の計画・証拠・gate設定がある場合は `--from-plan`、`--fx-evidence`、`--gate-config` で再利用する。記録で特定できる音源・切り出し原点・寸法・fps・尺は継承する。足りないものだけ `--audio`、`--audio-start`、`--overlay-run`、`--lyrics-project`、`--lyric-timeline`、`--measured-lines`、`--confirmed`、`--props`、`--hints` で追加する。制作記録の相対パス起点が呼出元と違う場合は `--record-base` を渡す。JSONの参照はそのJSONの親を起点にする。
+
+| 出力 | 役割 |
+| --- | --- |
+| `workflow.json` | 用途・歌詞の有無・省略・検品方針を保持した工程計画 |
+| `fx-evidence.json` | 選択したrun・音源・deliver・gateの参照 |
+| `gate-timeline.json` / `gate.json` | 実際の描画記録・歌詞実測・既存の検査条件をつなぐ設定 |
+| `prepare-state.json` | 入力と生成物のハッシュ、準備の状態、再開に必要な選択 |
+
+`status: prepared` は設定の準備ができた状態。`partial` は不足・未確認が残る状態、`blocked` は不正・変更済みの記録などにより続行できない状態。どれも作品採用を意味せず `accepted: false`。設定は可能な範囲で保存し、`recovery.required_inputs` に不足の理由、`next_actions` に次の操作、`resume` に再開対象を返す。`prepared` でも必ず返された `workflow check` を実行し、`overall` を読む。
+
+```sh
+# 初回の選択はstateに残る。必要な入力を追加して同じ準備先へ再入場する。
+uv run mv --response-json workflow prepare --out P/prepared --confirmed P/confirmed.json
+uv run mv --response-json workflow check P/prepared/workflow.json
+```
+
+元のtimeline・shot・素材・動画のハッシュ、全尺・原寸、overlayと連番・propsの対応を照合する。歌詞projectを明示した場合は元音源・入力歌詞・現在の確認状態も照合する。外部props・PNG経路に任意のprojectを必須として足すことはしない。試聴確認、歌唱の実測、意図的な省略は利用者の入力を使い、代用品を自動作成しない。
+
+同じ入力での再実行は同じ設定を保持する。生成後に手で編集した設定や壊れたstateは上書きせず、別の出力先へ準備する操作を返す。書込み途中のstateを完了扱いにしない。必要な検品がまだ無い場合は `inspect init` → `inspect check` → 報告を付けた `workflow check` へ進む。古い検品結果は現在の動画へ流用しない。
+
+この自動設定準備はfx経路が対象。旧標準MV・danceの既存の計画・確認は引き続き使える。共通の復旧形式は[構造化応答](capabilities.md#mv-の構造化応答)を参照。
+
 ## fx timeline で作った制作を確認する（experimental）
 
 本編・縦動画・朗読に、`mv workflow plan TIMELINE --purpose fx-timeline --lyrics` または `--no-lyrics` を使う。必要な記録と順番は下の表と各コマンドの資料で確認する。plan は描かず、check は現在の証拠を照合する。

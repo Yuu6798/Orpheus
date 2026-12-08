@@ -31,7 +31,7 @@ from pathlib import Path
 
 from . import media
 from .fx import runs
-from .io import REPO, PipelineError, atomic_json, read_json, sha256
+from .io import REPO, JsonReadError, PipelineError, atomic_json, read_json, sha256
 
 DEFAULT_ENTRY = REPO / "renderer/src/layer-index.tsx"
 DEFAULT_COMPOSITION = "LyricLayer"
@@ -87,7 +87,7 @@ def frames_intact(run_dir):
         manifest = read_json(run_dir / "frames.json")
         return all((run_dir / "frames" / item["name"]).is_file() and sha256(run_dir / "frames" / item["name"]) == item["sha256"]
                    for item in manifest["frames"])
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, JsonReadError, KeyError, TypeError):
         return False
 
 

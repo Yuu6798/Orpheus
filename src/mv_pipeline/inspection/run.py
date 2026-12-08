@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ..fx import probe
-from ..io import PipelineError, atomic_json, read_json, sha256
+from ..io import JsonReadError, PipelineError, atomic_json, read_json, sha256
 from ..runner import project_lock
 from . import CATEGORIES, REPORT_SCHEMA, VERSION, config, cues, detect, evidence, features, fingerprint, reference, report, targets, video, vlm
 
@@ -206,7 +206,7 @@ def runs(out):
         return []
     try:
         data = read_json(path)
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, JsonReadError):
         return []
     return list(data.get("runs", [])) if isinstance(data, dict) else []
 
@@ -284,7 +284,7 @@ def _rollback(out):
         return None
     try:
         data = read_json(journal)
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, JsonReadError):
         data = {}
     backup = out / str(data.get("backup", ""))
     old = set(data.get("old", []))

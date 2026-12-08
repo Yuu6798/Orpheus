@@ -15,7 +15,7 @@ from pathlib import Path
 
 import jsonschema
 
-from ..io import PipelineError, read_json_file, schema_lines, sha256
+from ..io import PipelineError, input_error, read_json_file, schema_error, schema_lines, sha256
 from . import SCHEMA_VERSION
 
 SCHEMA_PATH = Path(__file__).with_name("inspect.schema.json")
@@ -81,14 +81,14 @@ class Config:
         return (path if path.is_absolute() else self.base / path).resolve()
 
 
-def _validate(raw):
+def _validate(raw, path=None):
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
     errors = sorted(jsonschema.Draft202012Validator(schema).iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
         lines = schema_lines(errors)
         if any(e.validator == "oneOf" and not e.absolute_path for e in errors):
             lines.insert(0, "  clips と dance_spec のどちらか 1 つだけを書いてください")
-        raise PipelineError("inspect の設定の形が違います:\n" + "\n".join(lines))
+        raise schema_error("inspect の設定の形が違います:\n" + "\n".join(lines), errors, path=path)
 
 
 def normalize_foreground(value):
@@ -113,8 +113,9 @@ def load(path):
     path = Path(path)
     raw = read_json_file(path, f"inspect の設定が見つかりません: {path}", f"inspect の設定が JSON として読めません（{path.name}）")
     if not isinstance(raw, dict) or raw.get("schema_version") != SCHEMA_VERSION:
-        raise PipelineError(f"inspect の設定の schema_version は {SCHEMA_VERSION!r} にしてください")
-    _validate(raw)
+        raise input_error(f"inspect の設定の schema_version は {SCHEMA_VERSION!r} にしてください",
+                          kind="json", path=path, field="/schema_version", code="SCHEMA_ERROR")
+    _validate(raw, path=path)
     thresholds = dict(THRESHOLDS)
     unknown = sorted(set(raw.get("thresholds", {})) - set(THRESHOLDS))
     if unknown:

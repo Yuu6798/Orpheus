@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .io import REPO, PipelineError, run
+from .io import REPO, PipelineError, input_error, run
 from .validate import require
 
 
@@ -16,7 +16,9 @@ def ffmpeg():
     from .ffmpeg_runtime import resolve_ffmpeg
     resolution = resolve_ffmpeg(probe=True)
     if resolution["path"] is None:
-        raise PipelineError(f"FFmpeg is unavailable: {resolution['error']}")
+        raise input_error(f"FFmpeg is unavailable: {resolution['error']}", id="ffmpeg",
+                          kind="dependency", status="blocked", code="DEPENDENCY_ERROR",
+                          evidence=resolution)
     return resolution["path"]
 
 

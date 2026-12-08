@@ -4854,7 +4854,9 @@
       ]
     },
     {
-      "ids": ["workflow.lyric_mv_fx"],
+      "ids": [
+        "workflow.lyric_mv_fx"
+      ],
       "maturity": "experimental",
       "reviewed_on": "2026-12-07",
       "reason": "fxの公開レシピと合成素材の通し例を追加した。実作品での全工程の評価は未実施。",
@@ -4923,6 +4925,32 @@
       "promotion_criteria": [
         "記載した保証範囲・入出力形式・版の互換性方針を正式に固定する。contracts/ への移動・変更が必要なら独立した明示的変更として扱う。",
         "実制作の再現記録と対応する回帰検証を、その正式な保証範囲に対応付ける。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.workflow.prepare"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-08",
+      "review_basis": "既存runに基づく設定準備と復旧経路の実装・回帰検証。作品の採否や比較費用を検証した記録ではない。",
+      "reason": "明示したfx runから工程確認の設定を準備し、不足と再開対象を構造化する新しい操作。",
+      "scope": "fx timelineの全尺原寸run、overlay、deliverと既存gate・歌詞証拠を照合して設定を組み立てる。",
+      "evidence": [
+        {
+          "path": "docs/workflow.md",
+          "section": "既存runから設定を準備する（experimental）",
+          "summary": "入力の継承、段階的な準備、手編集保護、未確認状態と次の操作を記載。"
+        }
+      ],
+      "limitations": [
+        "設定準備は工程完了や作品採用ではない。",
+        "実歌唱の確認、未提供の実測、意図的な省略を自動生成しない。",
+        "自動設定準備はfx経路が対象。"
+      ],
+      "promotion_criteria": [
+        "未調整の複数の実素材と環境で、入力変更・中断復旧・設定再利用の再現記録を積む。",
+        "互換性方針と保証範囲を固定する。"
       ]
     }
   ]

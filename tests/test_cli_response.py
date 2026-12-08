@@ -109,7 +109,7 @@ def test_runtime_errors_preserve_only_known_recovery_details(error, code, exit_c
     payload = response(captured)
     assert "before failure" in captured.err
     assert payload["error"]["code"] == code
-    assert payload["error"]["retryable"] is None
+    assert payload["error"]["retryable"] is (True if code == "FILE_NOT_FOUND" else None)
     assert payload["exit_code"] == exit_code and payload["ok"] is False
     if code == "FILE_NOT_FOUND":
         assert payload["error"]["details"]["path"] == "歌詞.json"

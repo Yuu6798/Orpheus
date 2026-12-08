@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .io import PipelineError, atomic_json, read_json, safe_path, sha256
+from .io import PipelineError, atomic_json, input_error, read_json, safe_path, sha256
 
 
 def now():
@@ -35,7 +35,9 @@ def project_lock(root):
                 import fcntl
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
-            raise PipelineError("Project is already running in another process") from error
+            raise input_error("Project is already running in another process", id="project_lock",
+                              kind="lock", status="blocked", path=root / ".lock",
+                              code="PROJECT_LOCKED", evidence={"project": str(root.resolve())}) from error
         try:
             yield
         finally:

@@ -167,16 +167,18 @@ def project_command(args):
 
 def main(argv=None):
     raw = list(sys.argv[1:] if argv is None else argv)
+    actual_argv = cli_response.recovery.invocation(None if argv is None else raw)
+    invocation_cwd = str(Path.cwd())
     command_parser = parser(response_json=cli_response.requested(raw))
     try:
         args = command_parser.parse_args(raw)
     except cli_response.ArgumentError as error:
-        return cli_response.emit(cli_response.failure(error.command, error, 2))
+        return cli_response.emit(cli_response.failure(error.command, error, 2, argv=actual_argv, cwd=invocation_cwd))
     except cli_response.HelpRequested as help_request:
         return cli_response.emit(cli_response.success(help_request.command, {"help": help_request.text}))
     if args.response_json:
         return cli_response.run(GROUP_COMMANDS.get(args.command, project_command), args,
-                                cli_response.command_name(command_parser, args))
+                                cli_response.command_name(command_parser, args), argv=actual_argv, cwd=invocation_cwd)
     return _run(GROUP_COMMANDS.get(args.command, project_command), args)
 
 
