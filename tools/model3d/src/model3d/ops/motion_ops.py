@@ -5,9 +5,6 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-import numpy as np
-
-from .. import keypoint_resample, motion, motion_edit
 from ..io import ToolError, atomic_json, atomic_npz
 from . import StepResult, number, register, require
 
@@ -27,6 +24,7 @@ def _optional(parameters, key, minimum=None, exclusive=False, limit=None):
 
 def _read(path):
     """SAM 3D Body の npz から点・並進と、記録に残す数（焦点距離の中央値・有効なコマ・画像全体の枠を使ったコマ）。"""
+    import numpy as np
     try:
         with np.load(path, allow_pickle=False) as data:
             keypoints, translation = data["pred_keypoints_3d"], data["pred_cam_t"]
@@ -41,6 +39,7 @@ def _read(path):
 
 
 def _save_npz(path, **arrays):
+    import numpy as np
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
@@ -66,6 +65,8 @@ def _save_npz(path, **arrays):
               }},
           })
 def resample_keypoints(inputs, parameters, outputs, context):
+    import numpy as np
+    from .. import keypoint_resample
     operation = "motion.resample_keypoints"
     require(inputs, ("keypoints",), operation)
     if "keypoints" not in outputs:
@@ -95,6 +96,8 @@ def resample_keypoints(inputs, parameters, outputs, context):
                   "床の水平化（pitch_deg で上書き可）、上体を起こす（torso_back_deg）、接地の区間で足を止める（contact・step_split）。"
                   "points は x 右・y 奥・z 上・m・床 z=0 の npz（points・stance・focal）")
 def prepare_keypoints(inputs, parameters, outputs, context):
+    import numpy as np
+    from .. import motion
     require(inputs, ("keypoints",), "motion.prepare_keypoints")
     unknown = set(parameters) - PARAMETERS
     if unknown:
@@ -151,7 +154,7 @@ _EDITS = {
                      "direction": (1, "direction"), "palm": ("down", "palm"), "palm_down_deg": (20.0, "angle"),
                      "elbows": ("ik", "elbows")},
 }
-_CHOICES = {"side": motion_edit.SIDES, "direction": (1, -1), "palm": ("down", "in"), "elbows": ("ik", "fixed")}
+_CHOICES = {"side": ("left", "right"), "direction": (1, -1), "palm": ("down", "in"), "elbows": ("ik", "fixed")}
 
 
 def _edit_settings(edit, number_of_frames, position):
@@ -188,6 +191,8 @@ def _edit_settings(edit, number_of_frames, position):
                   "fist（片手を握りに）、forearm_roll（両の拳が胸の前で回り合う動きを作り直す。elbows fixed で上腕を止める）。"
                   "区間は frames [開始, 終了) と前後の fade。stance と focal はそのまま引き継ぐ")
 def edit_keypoints(inputs, parameters, outputs, context):
+    import numpy as np
+    from .. import motion, motion_edit
     require(inputs, ("points",), "motion.edit_keypoints")
     unknown = set(parameters) - {"edits"}
     if unknown:

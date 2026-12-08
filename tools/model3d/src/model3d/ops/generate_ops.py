@@ -1,10 +1,8 @@
 """設定画から初期モデルを作る操作。生成器は別プロセス（backends/）で、この操作は前処理・呼び出し・検査・記録だけを行う。"""
 import shutil
 
-from .. import generate
 from ..adapters import process
 from ..io import ToolError, atomic_json, read_json, resolve_path
-from ..mesh import Mesh
 from . import StepResult, number, register, require
 
 
@@ -26,6 +24,7 @@ def _config(parameters, context):
 @register("generate.prepare_reference", inputs=("image",), outputs=("prepared", "metadata"),
           summary="設定画（RGBA）を前景の矩形で切り出し、正方形に置いて余白を足し、灰色に合成した RGB の PNG にする")
 def prepare_reference(inputs, parameters, outputs, context):
+    from .. import generate
     require(inputs, ("image",), "generate.prepare_reference")
     if "prepared" not in outputs:
         raise ToolError("outputs に prepared を宣言してください")
@@ -38,6 +37,8 @@ def prepare_reference(inputs, parameters, outputs, context):
 @register("generate.initial_model", inputs=("image",), outputs=("mesh", "record", "prepared"), cacheable=False,
           summary="設定画 1 枚から初期モデルを作る: 前処理 → 別プロセスの生成器（backend の設定）→ 検査 → 記録。常に needs_review")
 def initial_model(inputs, parameters, outputs, context):
+    from .. import generate
+    from ..mesh import Mesh
     require(inputs, ("image",), "generate.initial_model")
     for name in ("mesh", "record"):
         if name not in outputs:
@@ -88,6 +89,8 @@ def initial_model(inputs, parameters, outputs, context):
 @register("generate.inspect_initial_model", inputs=("mesh",), outputs=("report",),
           summary="初期モデルの幾何と構造（頂点・面・有限・bounds・連結成分・閉じているか・巻き方・頂点色）を検査して報告する")
 def inspect_initial_model(inputs, parameters, outputs, context):
+    from .. import generate
+    from ..mesh import Mesh
     require(inputs, ("mesh",), "generate.inspect_initial_model")
     report = {"check": "initial_model", **generate.inspect_mesh(Mesh.load(inputs["mesh"]))}
     if "report" in outputs:

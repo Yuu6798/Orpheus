@@ -221,8 +221,8 @@ def draw_mask(size, shapes, feather=0.0):
     if not isinstance(shapes, list) or not shapes:
         raise ToolError("shapes に図形を 1 つ以上書いてください（polygon か ellipse）")
     width, height = size
-    ys, xs = np.mgrid[0:height, 0:width]
-    px, py = xs + 0.5, ys + 0.5
+    xs_1d = np.arange(width, dtype=np.float64) + 0.5
+    ys_1d = np.arange(height, dtype=np.float64) + 0.5
     mask = np.zeros((height, width))
     for k, shape in enumerate(shapes):
         if not isinstance(shape, dict):
@@ -237,12 +237,21 @@ def draw_mask(size, shapes, feather=0.0):
                 raise ToolError(f"shapes[{k}].polygon は [[x, y], …] にしてください（{error}）") from error
             if len(points) < 3 or not np.isfinite(points).all():
                 raise ToolError(f"shapes[{k}].polygon には有限の点が 3 つ以上要ります")
-            inside = np.zeros((height, width), dtype=bool)
+            c0 = max(0, int(math.floor(float(points[:, 0].min()))))
+            c1 = min(width, int(math.ceil(float(points[:, 0].max()))) + 1)
+            r0 = max(0, int(math.floor(float(points[:, 1].min()))))
+            r1 = min(height, int(math.ceil(float(points[:, 1].max()))) + 1)
+            if c0 >= c1 or r0 >= r1:
+                continue
+            px = xs_1d[None, c0:c1]
+            py = ys_1d[r0:r1, None]
+            inside = np.zeros((r1 - r0, c1 - c0), dtype=bool)
             for (x0, y0), (x1, y1) in zip(points, np.roll(points, -1, axis=0)):   # 交差数（偶奇）で中か外か
                 if y0 == y1:
                     continue
                 crosses = (y0 > py) != (y1 > py)
                 inside ^= crosses & (px < x0 + (py - y0) * (x1 - x0) / (y1 - y0))
+            mask[r0:r1, c0:c1][inside] = value
         elif "ellipse" in shape:
             values = shape["ellipse"]
             angle = shape.get("angle", 0.0)
@@ -251,12 +260,21 @@ def draw_mask(size, shapes, feather=0.0):
                     or isinstance(angle, bool) or not isinstance(angle, (int, float))):
                 raise ToolError(f"shapes[{k}].ellipse は [cx, cy, rx, ry]（半径は正）、angle は度の数にしてください: {shape!r}")
             cx, cy, rx, ry = values
+            rmax = max(rx, ry)
+            c0 = max(0, int(math.floor(cx - rmax)))
+            c1 = min(width, int(math.ceil(cx + rmax)) + 1)
+            r0 = max(0, int(math.floor(cy - rmax)))
+            r1 = min(height, int(math.ceil(cy + rmax)) + 1)
+            if c0 >= c1 or r0 >= r1:
+                continue
+            px = xs_1d[None, c0:c1]
+            py = ys_1d[r0:r1, None]
             c, s = np.cos(np.radians(angle)), np.sin(np.radians(angle))
             along, across = (px - cx) * c + (py - cy) * s, -(px - cx) * s + (py - cy) * c
             inside = (along / rx) ** 2 + (across / ry) ** 2 <= 1.0
+            mask[r0:r1, c0:c1][inside] = value
         else:
             raise ToolError(f"shapes[{k}] は polygon か ellipse にしてください: {shape!r}")
-        mask[inside] = value
     if feather:
         blurred = Image.fromarray(np.rint(mask).astype(np.uint8)).filter(ImageFilter.GaussianBlur(feather))
         mask = np.asarray(blurred, dtype=np.float64)
@@ -303,7 +321,14 @@ def blur(image, sigma):
         else:
             index = np.zeros_like(index)
         padded = np.take(out, index, axis=axis)
-        out = sum(kernel[k] * np.take(padded, range(k, k + length), axis=axis) for k in range(len(kernel)))
+        acc = np.zeros_like(out)
+        if axis == 0:
+            for k, wk in enumerate(kernel.tolist()):
+                acc += wk * padded[k:k + length]
+        else:
+            for k, wk in enumerate(kernel.tolist()):
+                acc += wk * padded[:, k:k + length]
+        out = acc
     return out
 
 
@@ -579,14 +604,22 @@ def project_reference(mesh, texture, reference, view, matrix, offset, faces=None
         report["core_raised_fragments"] = int((boosted > facing).sum())
         facing = np.maximum(facing, boosted)
     source = (at - offset) @ np.linalg.inv(matrix).T
-    color, outside = sample(reference, source)
+    if prefilter is None:
+        color, outside = sample(reference, source)
+    else:
+        ref_h, ref_w = reference.shape[:2]
+        outside = (source[:, 0] < 0) | (source[:, 1] < 0) | (source[:, 0] > ref_w) | (source[:, 1] > ref_h)
+        color = None
     weight = visible * facing * ~outside
     if regions is not None:                              # 写す範囲（視点の画素の、縁をぼかした楕円の集まり）
         weight = weight * soft_ellipses(at[:, 0], at[:, 1], regions)
+    mask_sample = None
     if prefilter is not None:                            # 写す前に、参照画像を升目の大きさでならす
         scale = math.sqrt(abs(float(np.linalg.det(matrix))))   # 参照画像の 1 画素が、視点の何画素か
         if prefilter == "auto":
-            reach = weight if mask is None else weight * sample(mask[..., None], source)[0][:, 0]
+            if mask is not None:
+                mask_sample = sample(mask[..., None], source)[0][:, 0]
+            reach = weight if mask_sample is None else weight * mask_sample
             painted_triangles = np.unique(index[reach > 0])
             view_corners = points[candidates]
             texel, counted = texel_size(view_corners, corners, painted_triangles)
@@ -600,7 +633,9 @@ def project_reference(mesh, texture, reference, view, matrix, offset, faces=None
     if reference.shape[2] == 4:
         weight = weight * color[:, 3] / 255.0
     if mask is not None:
-        weight = weight * sample(mask[..., None], source)[0][:, 0] / 255.0
+        if mask_sample is None:
+            mask_sample = sample(mask[..., None], source)[0][:, 0]
+        weight = weight * mask_sample / 255.0
     texel = ty * tex_w + tx
     unique, slot = np.unique(texel, return_inverse=True)
     count = np.bincount(slot, minlength=len(unique)).astype(np.float64)

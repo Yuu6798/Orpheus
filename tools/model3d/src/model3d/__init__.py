@@ -10,10 +10,12 @@
 - 固有の値を持たない: 部品番号・特定サービスの骨名・絶対パスは preset と recipe に置き、共通処理は役割名を参照する。
 """
 import hashlib
+import os
 from pathlib import Path
 
 VERSION = "0.1.0"
 PACKAGE_DIR = Path(__file__).resolve().parent
+_FINGERPRINT_CACHE = (None, None)
 
 SCHEMAS = {
     "mesh": "model3d-mesh/0.1",
@@ -43,11 +45,28 @@ SCHEMAS = {
 
 def fingerprint():
     """パッケージのコード（.py と .schema.json）の sha256。キャッシュ key に入れ、コードが変わったら再実行させる。"""
+    global _FINGERPRINT_CACHE
+    entries = []
+    root = str(PACKAGE_DIR)
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+        for fname in filenames:
+            if fname.endswith((".py", ".json")):
+                full = os.path.join(dirpath, fname)
+                rel = os.path.relpath(full, root).replace("\\", "/")
+                st = os.stat(full)
+                entries.append((rel, full, st.st_mtime_ns, st.st_size))
+    entries.sort(key=lambda e: e[0])
+    sig = tuple((rel, mtime, size) for rel, _, mtime, size in entries)
+    if _FINGERPRINT_CACHE[0] == sig:
+        return _FINGERPRINT_CACHE[1]
     digest = hashlib.sha256()
-    for path in sorted(PACKAGE_DIR.rglob("*")):
-        if path.suffix in {".py", ".json"} and path.is_file():
-            digest.update(path.relative_to(PACKAGE_DIR).as_posix().encode("utf-8"))
-            digest.update(b"\0")
-            digest.update(path.read_bytes())
-            digest.update(b"\0")
-    return digest.hexdigest()
+    for rel, full, _, _ in entries:
+        digest.update(rel.encode("utf-8"))
+        digest.update(b"\0")
+        with open(full, "rb") as fh:
+            digest.update(fh.read())
+        digest.update(b"\0")
+    value = digest.hexdigest()
+    _FINGERPRINT_CACHE = (sig, value)
+    return value

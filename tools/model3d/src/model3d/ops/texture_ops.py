@@ -3,9 +3,7 @@ GLB から材質のテクスチャを取り出す。"""
 import math
 from pathlib import Path
 
-from .. import glb, texture
 from ..io import ToolError, atomic_json, sha256
-from ..mesh import Mesh
 from . import StepResult, number, register, require, selected
 
 EXTRACT_PARAMETERS = ("slot", "material", "decode")
@@ -23,6 +21,7 @@ MASK_PARAMETERS = ("size", "shapes", "feather")
 
 
 def _view(parameters):
+    from .. import texture
     view = parameters.get("view")
     texture.check_view(view)
     return view
@@ -41,7 +40,7 @@ def _refuse_unknown(parameters, known, operation):
 def texture_cylinder_map(inputs, parameters, outputs, context):
     import numpy as np
     from PIL import Image
-    from .. import cylinder_map
+    from .. import cylinder_map, texture
     from .face_ops import _head_arrays
 
     operation = "texture.cylinder_map"
@@ -83,6 +82,7 @@ def texture_cylinder_map(inputs, parameters, outputs, context):
 def projection_settings(parameters):
     """texture.project_reference のパラメーターを確かめ、視点・位置合わせ (A, t, 報告)・数の設定・review_note を返す。
     dance-recipe も工程を作る前にこれで確かめる（同じ規則を 2 か所に書かない）。"""
+    from .. import texture
     _refuse_unknown(parameters, PROJECTION_PARAMETERS, "texture.project_reference")
     view = _view(parameters)
     marks = parameters.get("alignment")
@@ -164,12 +164,14 @@ def color_match_settings(parameters, size=None):
             raise ToolError(f"color_match.{key} は枠 [x0, y0, x1, y1]（整数、x1 > x0、y1 > y0）の並びにしてください: {items!r}")
         boxes[key] = [list(b) for b in items]
     if size is not None:
+        from .. import texture
         texture.check_boxes(boxes["model"], size[0], size[1], "color_match.model")
     return boxes
 
 
 def mask_from(parameters, size):
     """texture.draw_mask のパラメーター（size は呼ぶ側が決める）を確かめてマスクを描く。dance-recipe も事前の確認に使う。"""
+    from .. import texture
     _refuse_unknown(parameters, MASK_PARAMETERS, "texture.draw_mask")
     return texture.draw_mask(size, parameters.get("shapes"), number(parameters, "feather", 0.0, minimum=0))
 
@@ -182,6 +184,7 @@ def mask_from(parameters, size):
 def extract_glb(inputs, parameters, outputs, context):
     import hashlib
     import io
+    from .. import glb
     require(inputs, ("glb",), "texture.extract_glb")
     _refuse_unknown(parameters, EXTRACT_PARAMETERS, "texture.extract_glb")
     if "image" not in outputs:
@@ -358,6 +361,8 @@ def texture_eye_emissive_mask(inputs, parameters, outputs, context):
 @register("texture.render_view", inputs=("mesh", "texture"), outputs=("image", "report"),
           summary="テクスチャを貼ったメッシュを座標軸に沿った正射影で描く（照明なし。色の確認と目印を読むため）")
 def render_view(inputs, parameters, outputs, context):
+    from .. import texture
+    from ..mesh import Mesh
     require(inputs, ("mesh", "texture"), "texture.render_view")
     if "image" not in outputs:
         raise ToolError("outputs に image を宣言してください")
@@ -375,6 +380,7 @@ def render_view(inputs, parameters, outputs, context):
 @register("texture.draw_mask", inputs=("like",), outputs=("mask",),
           summary="多角形・楕円を塗った灰色のマスク画像を描く（大きさは size か入力 like の画像。縁は feather でぼかす）")
 def draw_mask(inputs, parameters, outputs, context):
+    from .. import texture
     if "mask" not in outputs:
         raise ToolError("outputs に mask を宣言してください")
     size = parameters.get("size")
@@ -415,7 +421,9 @@ def _normal_view(view):
 def view_parts(inputs, parameters, outputs, context):
     import json
     import numpy as np
+    from .. import texture
     from ..io import atomic_npz
+    from ..mesh import Mesh
     from ..mesh import Mesh, read_all_parts
     require(inputs, ("parts",), "texture.view_parts")
     _refuse_unknown(parameters, VIEW_PARTS_PARAMETERS, "texture.view_parts")
@@ -460,6 +468,8 @@ def view_parts(inputs, parameters, outputs, context):
                   "CIELAB の中央値の差でモデルの色に合わせてから写す（keep の外はモデルの 1 色）。任意の review_note は unresolved に"
                   "残して needs_review にする")
 def project_reference(inputs, parameters, outputs, context):
+    from .. import texture
+    from ..mesh import Mesh
     require(inputs, ("mesh", "texture", "reference"), "texture.project_reference")
     if "texture" not in outputs:
         raise ToolError("outputs に texture を宣言してください")
@@ -724,7 +734,7 @@ def eye_line_settings(parameters):
 def closed_eye_line(inputs, parameters, outputs, context):
     from PIL import Image
     import numpy as np
-    from .. import eye_line
+    from .. import eye_line, texture
     require(inputs, ("image",), "texture.closed_eye_line")
     if "image" not in outputs:
         raise ToolError("texture.closed_eye_line には outputs の image が要ります")
@@ -836,7 +846,7 @@ def warp_mouth_settings(parameters):
 def warp_mouth(inputs, parameters, outputs, context):
     from PIL import Image
     import numpy as np
-    from .. import mouth_warp
+    from .. import mouth_warp, texture
     require(inputs, ("image",), "texture.warp_mouth")
     for key in ("image", "mask"):
         if key not in outputs:
@@ -978,7 +988,7 @@ def iris_atlas_settings(parameters):
 def iris_atlas(inputs, parameters, outputs, context):
     import numpy as np
 
-    from .. import iris_texture
+    from .. import iris_texture, texture
 
     operation = "texture.iris_atlas"
     require(inputs, ("reference",), operation)

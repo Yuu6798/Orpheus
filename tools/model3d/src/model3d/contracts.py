@@ -4,8 +4,6 @@
 """
 from functools import lru_cache
 
-from jsonschema import Draft202012Validator
-
 from . import PACKAGE_DIR, SCHEMAS
 from .io import ToolError, read_json
 
@@ -41,6 +39,7 @@ KINDS = tuple(FILES)
 def schema(kind):
     if kind not in FILES:
         raise ToolError(f"知らない契約です: {kind}（{', '.join(KINDS)} から選んでください）")
+    from jsonschema import Draft202012Validator
     data = read_json(PACKAGE_DIR / "schemas" / FILES[kind])
     Draft202012Validator.check_schema(data)
     return data
@@ -48,6 +47,7 @@ def schema(kind):
 
 @lru_cache(maxsize=None)
 def _validator(kind):
+    from jsonschema import Draft202012Validator
     return Draft202012Validator(schema(kind))
 
 

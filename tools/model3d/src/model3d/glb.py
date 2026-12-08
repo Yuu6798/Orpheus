@@ -30,24 +30,25 @@ def read_glb(data, where="GLB"):
         raise ToolError(f"{where} は glTF {version} です（読めるのは 2 だけ）")
     if length != len(data):
         raise ToolError(f"{where} の長さが合いません（頭では {length} バイト、ファイルは {len(data)} バイト。途中で切れたか、後ろに余分がある）")
+    view = memoryview(data)
     document = blob = None
     offset = 12
     while offset < length:
         if offset + 8 > length:
             raise ToolError(f"{where} のチャンクの頭が途中で切れています（{offset} バイト目）")
-        size, kind = struct.unpack_from("<I4s", data, offset)
+        size, kind = struct.unpack_from("<I4s", view, offset)
         offset += 8
         if offset + size > length:
             raise ToolError(f"{where} のチャンク（{kind!r}）が途中で切れています（{size} バイトのはずが {length - offset} バイト）")
-        chunk = data[offset:offset + size]
+        chunk = view[offset:offset + size]
         offset += size
         if kind == JSON_CHUNK and document is None:
             try:
-                document = json.loads(chunk.decode("utf-8").rstrip("\x00 "))
+                document = json.loads(bytes(chunk).decode("utf-8").rstrip("\x00 "))
             except (UnicodeDecodeError, json.JSONDecodeError) as error:
                 raise ToolError(f"{where} の JSON チャンクを読めません: {error}") from error
         elif kind == BIN_CHUNK and blob is None:
-            blob = chunk
+            blob = bytes(chunk)
     if not isinstance(document, dict):
         raise ToolError(f"{where} に JSON チャンクがありません")
     return document, blob

@@ -13,6 +13,7 @@
 import numpy as np
 
 from .io import ToolError
+from . import spatial
 
 DIRECTIONS = np.array([[0.3137, 0.7121, 0.6273], [-0.6071, 0.3463, -0.7152], [0.5205, -0.8101, 0.2697]])
 DIRECTIONS = DIRECTIONS / np.linalg.norm(DIRECTIONS, axis=1)[:, None]
@@ -97,15 +98,9 @@ def _pair_chunks(counts, budget):
     yield begin, len(counts)
 
 
-def ray_hits_grid(origins, direction, tri, eps=1e-12):
-    """ray_hits と同じ数（各点から direction へ飛ばした光線が三角形と交わる回数。同じ距離の交点は 1 回）を、光線の向きに垂直な面の
-    格子で候補の三角形を絞って数える。"""
-    origins = np.asarray(origins, dtype=np.float64).reshape(-1, 3)
+def _build_ray_grid(direction, tri, eps=1e-12):
     d = np.asarray(direction, dtype=np.float64)
-    counts = np.zeros(len(origins), dtype=np.int64)
-    if not len(origins):
-        return counts
-    tolerance = 1e-9 * max(1.0, float(np.abs(tri).max()), float(np.abs(origins).max()))
+    tri_abs_max = float(np.abs(tri).max())
     v0, e1, e2 = tri[:, 0], tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
     h = np.cross(d[None, :], e2)
     a = np.einsum("ij,ij->i", e1, h)
@@ -125,9 +120,19 @@ def ray_hits_grid(origins, direction, tri, eps=1e-12):
     owner = np.repeat(np.arange(len(tri)), spans)                 # 三角形ごとに、掛かる目の数だけ並べる
     local = np.arange(len(owner)) - np.repeat(np.cumsum(spans) - spans, spans)
     cell = (first[owner, 1] + local // width[owner]) * cells + first[owner, 0] + local % width[owner]
-    members = owner[np.argsort(cell, kind="stable")]             # 目の順に並べた三角形
+    members = owner[np.argsort(cell, kind="stable")]              # 目の順に並べた三角形
     per_cell = np.bincount(cell, minlength=cells * cells)
     starts = np.cumsum(per_cell) - per_cell
+    return (d, tri_abs_max, v0, e1, e2, h, parallel, f, plane, area_low, area_high, cells, size, members, per_cell, starts, eps)
+
+
+def _ray_hits_with_grid(origins, grid):
+    d, tri_abs_max, v0, e1, e2, h, parallel, f, plane, area_low, area_high, cells, size, members, per_cell, starts, eps = grid
+    origins = np.asarray(origins, dtype=np.float64).reshape(-1, 3)
+    counts = np.zeros(len(origins), dtype=np.int64)
+    if not len(origins):
+        return counts
+    tolerance = 1e-9 * max(1.0, tri_abs_max, float(np.abs(origins).max()))
     flat = origins @ plane
     within = np.all((flat >= area_low) & (flat <= area_high), axis=1)
     at = np.clip(np.floor((flat - area_low) / size).astype(np.int64), 0, cells - 1)
@@ -143,19 +148,52 @@ def ray_hits_grid(origins, direction, tri, eps=1e-12):
         pair_tri = members[np.repeat(starts[point_cell[chunk]], n) + offset]
         s = origins[pair_point] - v0[pair_tri]                    # 交わりの式は ray_hits と同じ（Möller–Trumbore）
         u = f[pair_tri] * np.einsum("kj,kj->k", s, h[pair_tri])
-        q = np.cross(s, e1[pair_tri])
-        v = f[pair_tri] * np.einsum("kj,j->k", q, d)
-        t = f[pair_tri] * np.einsum("kj,kj->k", q, e2[pair_tri])
-        hit = (u >= 0.0) & (v >= 0.0) & (u + v <= 1.0) & (t > eps) & ~parallel[pair_tri]
-        hit_point, hit_t = pair_point[hit], t[hit]
-        if not len(hit_point):
+        keep = ~parallel[pair_tri] & (u >= 0.0) & (u <= 1.0)
+        if not keep.any():
             continue
+        kp, kt, ks, ku = pair_point[keep], pair_tri[keep], s[keep], u[keep]
+        fk = f[kt]
+        q = np.cross(ks, e1[kt])
+        v = fk * np.einsum("kj,j->k", q, d)
+        hit_uv = (v >= 0.0) & (ku + v <= 1.0)
+        if not hit_uv.any():
+            continue
+        kp, kt, qk, fk = kp[hit_uv], kt[hit_uv], q[hit_uv], fk[hit_uv]
+        t = fk * np.einsum("kj,kj->k", qk, e2[kt])
+        hit_t_mask = t > eps
+        if not hit_t_mask.any():
+            continue
+        hit_point, hit_t = kp[hit_t_mask], t[hit_t_mask]
         order = np.lexsort((hit_t, hit_point))                    # 点ごとに、近い順
         hit_point, hit_t = hit_point[order], hit_t[order]
         first_of_point = np.r_[True, hit_point[1:] != hit_point[:-1]]
         distinct = first_of_point | np.r_[False, np.diff(hit_t) > tolerance]   # 辺・頂点を共有する三角形の重複を畳む
         counts += np.bincount(hit_point[distinct], minlength=len(origins))
     return counts
+
+
+def ray_hits_grid(origins, direction, tri, eps=1e-12):
+    """ray_hits と同じ数（各点から direction へ飛ばした光線が三角形と交わる回数。同じ距離の交点は 1 回）を、光線の向きに垂直な面の
+    格子で候補の三角形を絞って数える。"""
+    origins = np.asarray(origins, dtype=np.float64).reshape(-1, 3)
+    if not len(origins):
+        return np.zeros(0, dtype=np.int64)
+    return _ray_hits_with_grid(origins, _build_ray_grid(direction, tri, eps=eps))
+
+
+def _inside_with_grids(points, lo, hi, grids):
+    result = np.zeros(len(points), dtype=bool)
+    if not len(points):
+        return result
+    candidate = np.all((points >= lo) & (points <= hi), axis=1)
+    if not candidate.any():
+        return result
+    cand_pts = points[candidate]
+    votes = np.zeros(len(cand_pts), dtype=np.int64)
+    for grid in grids:
+        votes += _ray_hits_with_grid(cand_pts, grid) % 2
+    result[candidate] = votes * 2 > len(grids)
+    return result
 
 
 def inside(points, mesh, directions=None, search="grid"):
@@ -170,76 +208,229 @@ def inside(points, mesh, directions=None, search="grid"):
     if not len(points):
         return result
     lo, hi = tri.reshape(-1, 3).min(axis=0), tri.reshape(-1, 3).max(axis=0)
+    if search == "grid":
+        grids = [_build_ray_grid(d, tri) for d in dirs]
+        return _inside_with_grids(points, lo, hi, grids)
     candidate = np.all((points >= lo) & (points <= hi), axis=1)
     if not candidate.any():
         return result
-    hits = ray_hits_grid if search == "grid" else ray_hits
     votes = np.zeros(int(candidate.sum()), dtype=np.int64)
     for d in dirs:
-        votes += hits(points[candidate], d, tri) % 2
+        votes += ray_hits(points[candidate], d, tri) % 2
     result[candidate] = votes * 2 > len(dirs)
     return result
 
 
-def closest_points(points, mesh):
-    """各点に最も近い面の上の点 (P,3)、距離 (P,)、三角形の番号 (P,)。"""
+def _closest_on_triangles_pairs(p, a, b, c, ab, ac):
+    """(K, 3) の組ごとに点 p に最も近い三角形 abc の上の点（Ericson 5.1.5、活性マスクのみ評価＋退化三角形保護）。"""
+    ap = p - a
+    d1 = np.einsum("ij,ij->i", ab, ap)
+    d2 = np.einsum("ij,ij->i", ac, ap)
+    bp = p - b
+    d3 = np.einsum("ij,ij->i", ab, bp)
+    d4 = np.einsum("ij,ij->i", ac, bp)
+    cp = p - c
+    d5 = np.einsum("ij,ij->i", ab, cp)
+    d6 = np.einsum("ij,ij->i", ac, cp)
+    result = np.empty_like(p)
+    done = np.zeros(len(p), dtype=bool)
+
+    m = (d1 <= 0.0) & (d2 <= 0.0)
+    if m.any():
+        result[m] = a[m]; done[m] = True
+    m = (~done) & (d3 >= 0.0) & (d4 <= d3)
+    if m.any():
+        result[m] = b[m]; done[m] = True
+    m = (~done) & (d6 >= 0.0) & (d5 <= d6)
+    if m.any():
+        result[m] = c[m]; done[m] = True
+
+    rem = ~done
+    if rem.any():
+        vc = d1[rem] * d4[rem] - d3[rem] * d2[rem]
+        vb = d5[rem] * d2[rem] - d1[rem] * d6[rem]
+        va = d3[rem] * d6[rem] - d5[rem] * d4[rem]
+        rem_idx = np.flatnonzero(rem)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            m_ab = (vc <= 0.0) & (d1[rem] >= 0.0) & (d3[rem] <= 0.0)
+            if m_ab.any():
+                ii = rem_idx[m_ab]
+                denom = d1[ii] - d3[ii]
+                v = np.where(denom != 0.0, d1[ii] / np.where(denom != 0.0, denom, 1.0), 0.0)
+                result[ii] = a[ii] + v[:, None] * ab[ii]
+                done[ii] = True
+            m_ac = (~done[rem_idx]) & (vb <= 0.0) & (d2[rem] >= 0.0) & (d6[rem] <= 0.0)
+            if m_ac.any():
+                ii = rem_idx[m_ac]
+                denom = d2[ii] - d6[ii]
+                w = np.where(denom != 0.0, d2[ii] / np.where(denom != 0.0, denom, 1.0), 0.0)
+                result[ii] = a[ii] + w[:, None] * ac[ii]
+                done[ii] = True
+            m_bc = (~done[rem_idx]) & (va <= 0.0) & ((d4[rem] - d3[rem]) >= 0.0) & ((d5[rem] - d6[rem]) >= 0.0)
+            if m_bc.any():
+                ii = rem_idx[m_bc]
+                num = d4[ii] - d3[ii]
+                denom = num + (d5[ii] - d6[ii])
+                w2 = np.where(denom != 0.0, num / np.where(denom != 0.0, denom, 1.0), 0.0)
+                result[ii] = b[ii] + w2[:, None] * (c[ii] - b[ii])
+                done[ii] = True
+            m_face = ~done[rem_idx]
+            if m_face.any():
+                ii = rem_idx[m_face]
+                s_v = va[m_face] + vb[m_face] + vc[m_face]
+                good = np.abs(s_v) > 1e-30
+                denom = np.where(good, 1.0 / np.where(good, s_v, 1.0), 0.0)
+                v3 = vb[m_face] * denom
+                w3 = vc[m_face] * denom
+                pt = a[ii] + ab[ii] * v3[:, None] + ac[ii] * w3[:, None]
+                # Guard degenerate zero-area triangles with nearest corner vertex
+                if not good.all():
+                    bad = ~good
+                    bi = ii[bad]
+                    da = ((p[bi] - a[bi]) ** 2).sum(axis=1)
+                    db = ((p[bi] - b[bi]) ** 2).sum(axis=1)
+                    dc = ((p[bi] - c[bi]) ** 2).sum(axis=1)
+                    pt_bad = np.where((da <= db)[:, None] & (da <= dc)[:, None], a[bi],
+                                      np.where((db <= dc)[:, None], b[bi], c[bi]))
+                    pt[bad] = pt_bad
+                result[ii] = pt
+    return result
+
+
+def _reduce_closest_pairs(points, pair_p, pair_t, a, b, c, ab, ac, best_point, best_dist, best_index):
+    """評価対象の (点, 三角形) 組を一括評価し、最小距離（同距離は三角形番号最小）で best_* を更新する。"""
+    if not len(pair_p):
+        return
+    for start in range(0, len(pair_p), GRID_PAIRS):
+        pp = pair_p[start:start + GRID_PAIRS]
+        pt = pair_t[start:start + GRID_PAIRS]
+        cand = _closest_on_triangles_pairs(points[pp], a[pt], b[pt], c[pt], ab[pt], ac[pt])
+        dist = np.linalg.norm(cand - points[pp], axis=1)
+        cur = best_dist[pp]
+        better = (dist < cur) | ((dist == cur) & (pt < best_index[pp]))
+        if not better.any():
+            continue
+        bp, bt, bd, bcand = pp[better], pt[better], dist[better], cand[better]
+        if len(bp) > 1:
+            perm = np.lexsort((bt, bd, bp))
+            bp, bt, bd, bcand = bp[perm], bt[perm], bd[perm], bcand[perm]
+            first = np.empty(len(bp), dtype=bool)
+            first[0] = True
+            first[1:] = bp[1:] != bp[:-1]
+            bp, bt, bd, bcand = bp[first], bt[first], bd[first], bcand[first]
+        best_point[bp] = bcand
+        best_dist[bp] = bd
+        best_index[bp] = bt
+
+
+def _closest_points_tri(points, tri, verts=None):
     points = np.asarray(points, dtype=np.float64).reshape(-1, 3)
-    tri = _triangles(mesh)
+    n_pts = len(points)
+    n_tri = len(tri)
     best_point = np.zeros_like(points)
-    best_dist = np.full(len(points), np.inf)
-    best_index = np.zeros(len(points), dtype=np.int64)
+    best_dist = np.full(n_pts, np.inf)
+    best_index = np.full(n_pts, n_tri, dtype=np.int64)
+    if not n_pts:
+        return best_point, np.zeros(0, dtype=np.float64), np.zeros(0, dtype=np.int64)
     a, b, c = tri[:, 0], tri[:, 1], tri[:, 2]
     ab, ac = b - a, c - a
-    for start, end in _chunks(len(points), len(tri)):
-        p = points[start:end, None, :]
-        candidate = _closest_on_triangles(p, a[None], b[None], c[None], ab[None], ac[None])   # (P,T,3)
-        dist = np.linalg.norm(candidate - p, axis=2)
-        index = dist.argmin(axis=1)
-        rows = np.arange(end - start)
-        best_point[start:end] = candidate[rows, index]
-        best_dist[start:end] = dist[rows, index]
-        best_index[start:end] = index
+
+    # Small mesh or tiny query batch: direct chunked vectorized pairs
+    if n_tri <= 128 or n_pts * n_tri <= 60_000:
+        for start, end in _chunks(n_pts, n_tri):
+            m = end - start
+            pp = np.repeat(np.arange(start, end, dtype=np.int64), n_tri)
+            pt = np.tile(np.arange(n_tri, dtype=np.int64), m)
+            _reduce_closest_pairs(points, pp, pt, a, b, c, ab, ac, best_point, best_dist, best_index)
+        return best_point, best_dist, best_index
+
+    # 1) Guaranteed tight upper bound: nearest vertex (unique vertices if provided, else tri[:, 0])
+    #    Every vertex lies on the mesh, so distance to nearest vertex is an exact upper bound on closest triangle distance!
+    if verts is not None and len(verts):
+        _, v_dist, _ = spatial.nearest(verts, points)
+        ub_d2 = v_dist * v_dist
+    else:
+        v_idx, v_dist, _ = spatial.nearest(a, points)
+        _reduce_closest_pairs(points, np.arange(n_pts, dtype=np.int64), v_idx, a, b, c, ab, ac, best_point, best_dist, best_index)
+        ub_d2 = best_dist * best_dist
+
+    # 2) Build compact 2-level spatial index: partition triangles into non-empty 3D grid cells by centroid,
+    #    then store each non-empty cell's exact tight triangle AABB [cell_lo, cell_hi] (every triangle belongs to EXACTLY 1 cell!).
+    t_lo = tri.min(axis=1)
+    t_hi = tri.max(axis=1)
+    g_lo = t_lo.min(axis=0)
+    g_hi = t_hi.max(axis=0)
+    span = np.maximum(g_hi - g_lo, 1e-12)
+    centroids = (a + b + c) * (1.0 / 3.0)
+    # Target ~16 triangles per non-empty cell (~500 cells for an 8k-tri surface mesh)
+    target_cells = max(16, min(4096, n_tri // 4))
+    scale = (target_cells / float(np.prod(span))) ** (1.0 / 3.0)
+    dims = np.maximum(1, np.minimum(24, np.round(span * scale).astype(np.int64)))
+    cell_size = span / dims
+    tc = np.clip(np.floor((centroids - g_lo) / cell_size).astype(np.int64), 0, dims - 1)
+    flat_c = (tc[:, 0] * int(dims[1]) + tc[:, 1]) * int(dims[2]) + tc[:, 2]
+    order = np.argsort(flat_c, kind="stable")
+    sorted_c = flat_c[order]
+    _, starts, counts = np.unique(sorted_c, return_index=True, return_counts=True)
+    n_cells = len(starts)
+    # Exact tight AABB of all triangles belonging to each non-empty cell (zero duplicates!)
+    cell_lo = np.minimum.reduceat(t_lo[order], starts, axis=0)
+    cell_hi = np.maximum.reduceat(t_hi[order], starts, axis=0)
+
+    # 3) Unified 2-level prune for ALL queries (near and far):
+    #    Level 1: compare query against ~n_cells non-empty cell AABBs -> typically 1-6 surviving cells per point!
+    #    Level 2: expand surviving cells' triangles -> triangle AABB prune -> exact Voronoi!
+    cell_chunk = max(1, 2_000_000 // max(n_cells, 1))
+    for s0 in range(0, n_pts, cell_chunk):
+        s1 = min(n_pts, s0 + cell_chunk)
+        sub_p = np.arange(s0, s1, dtype=np.int64)
+        pq = points[sub_p, None, :]                                           # (M, 1, 3)
+        dx = np.maximum(0.0, np.maximum(cell_lo[None, :, 0] - pq[:, :, 0], pq[:, :, 0] - cell_hi[None, :, 0]))
+        dy = np.maximum(0.0, np.maximum(cell_lo[None, :, 1] - pq[:, :, 1], pq[:, :, 1] - cell_hi[None, :, 1]))
+        dz = np.maximum(0.0, np.maximum(cell_lo[None, :, 2] - pq[:, :, 2], pq[:, :, 2] - cell_hi[None, :, 2]))
+        cell_d2 = dx * dx + dy * dy + dz * dz
+        tol_ub = ub_d2[sub_p, None] * (1.0 + 1e-11) + 1e-24
+        hit_local_p, hit_c = np.nonzero(cell_d2 <= tol_ub)
+        if not len(hit_local_p):
+            continue
+        hit_p = sub_p[hit_local_p]
+        hit_counts = counts[hit_c]
+        for b0, b1 in _pair_chunks(hit_counts, GRID_PAIRS):
+            bn = hit_counts[b0:b1]
+            if not bn.sum():
+                continue
+            pair_p = np.repeat(hit_p[b0:b1], bn)
+            off = np.arange(len(pair_p), dtype=np.int64) - np.repeat(np.cumsum(bn) - bn, bn)
+            pair_t = order[np.repeat(starts[hit_c[b0:b1]], bn) + off]
+            pq_pair = points[pair_p]
+            tx = np.maximum(0.0, np.maximum(t_lo[pair_t, 0] - pq_pair[:, 0], pq_pair[:, 0] - t_hi[pair_t, 0]))
+            ty = np.maximum(0.0, np.maximum(t_lo[pair_t, 1] - pq_pair[:, 1], pq_pair[:, 1] - t_hi[pair_t, 1]))
+            tz = np.maximum(0.0, np.maximum(t_lo[pair_t, 2] - pq_pair[:, 2], pq_pair[:, 2] - t_hi[pair_t, 2]))
+            t_box_d2 = tx * tx + ty * ty + tz * tz
+            cur_lim = np.minimum(best_dist[pair_p] * best_dist[pair_p], ub_d2[pair_p]) * (1.0 + 1e-11) + 1e-24
+            keep = t_box_d2 <= cur_lim
+            if keep.any():
+                _reduce_closest_pairs(points, pair_p[keep], pair_t[keep], a, b, c, ab, ac, best_point, best_dist, best_index)
+
     return best_point, best_dist, best_index
 
 
+def closest_points(points, mesh):
+    """各点に最も近い面の上の点 (P,3)、距離 (P,)、三角形の番号 (P,)。"""
+    return _closest_points_tri(points, _triangles(mesh), verts=getattr(mesh, "vertices", None))
+
+
 def _closest_on_triangles(p, a, b, c, ab, ac):
-    """点 p に最も近い三角形 abc の上の点（Ericson, Real-Time Collision Detection 5.1.5 をベクトル化）。"""
-    ap = p - a
-    d1 = np.einsum("ptj,ptj->pt", ab, ap)
-    d2 = np.einsum("ptj,ptj->pt", ac, ap)
-    bp = p - b
-    d3 = np.einsum("ptj,ptj->pt", ab, bp)
-    d4 = np.einsum("ptj,ptj->pt", ac, bp)
-    cp = p - c
-    d5 = np.einsum("ptj,ptj->pt", ab, cp)
-    d6 = np.einsum("ptj,ptj->pt", ac, cp)
-    vc = d1 * d4 - d3 * d2
-    vb = d5 * d2 - d1 * d6
-    va = d3 * d6 - d5 * d4
+    """点 p に最も近い三角形 abc の上の点（後方互換ラッパー）。"""
     shape = np.broadcast(p, a).shape
-    result = np.zeros(shape)
-    done = np.zeros(shape[:2], dtype=bool)
-
-    def put(mask, value):
-        mask = mask & ~done
-        result[mask] = np.broadcast_to(value, shape)[mask]
-        done[mask] = True
-
-    put((d1 <= 0) & (d2 <= 0), a)
-    put((d3 >= 0) & (d4 <= d3), b)
-    put((d6 >= 0) & (d5 <= d6), c)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        v = d1 / np.where(d1 - d3 == 0, 1.0, d1 - d3)
-        put((vc <= 0) & (d1 >= 0) & (d3 <= 0), a + v[..., None] * ab)
-        w = d2 / np.where(d2 - d6 == 0, 1.0, d2 - d6)
-        put((vb <= 0) & (d2 >= 0) & (d6 <= 0), a + w[..., None] * ac)
-        w2 = (d4 - d3) / np.where((d4 - d3) + (d5 - d6) == 0, 1.0, (d4 - d3) + (d5 - d6))
-        put((va <= 0) & (d4 - d3 >= 0) & (d5 - d6 >= 0), b + w2[..., None] * (c - b))
-        denom = 1.0 / np.where(va + vb + vc == 0, 1.0, va + vb + vc)
-        v3 = vb * denom
-        w3 = vc * denom
-        put(~done, a + ab * v3[..., None] + ac * w3[..., None])
-    return result
+    n = int(np.prod(shape[:-1]))
+    p_b = np.broadcast_to(p, shape).reshape(n, 3)
+    a_b = np.broadcast_to(a, shape).reshape(n, 3)
+    b_b = np.broadcast_to(b, shape).reshape(n, 3)
+    c_b = np.broadcast_to(c, shape).reshape(n, 3)
+    ab_b = np.broadcast_to(ab, shape).reshape(n, 3)
+    ac_b = np.broadcast_to(ac, shape).reshape(n, 3)
+    return _closest_on_triangles_pairs(p_b, a_b, b_b, c_b, ab_b, ac_b).reshape(shape)
 
 
 def push_out(points, mesh, clearance, directions=None, pad_outside=True):
@@ -249,25 +440,45 @@ def push_out(points, mesh, clearance, directions=None, pad_outside=True):
     points = np.asarray(points, dtype=np.float64).reshape(-1, 3)
     directions = directions_of(directions)
     tri = _triangles(mesh)
-    normals = mesh.triangle_normals()
-    if mesh.signed_volume() < 0:   # 内向きに張られたメッシュでも外向きの法線を使う
+    cross = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    norms = np.linalg.norm(cross, axis=1)
+    normals = np.where(norms[:, None] > 0.0, cross / np.where(norms[:, None] > 0.0, norms[:, None], 1.0), 0.0)
+    signed_vol = float(np.einsum("ij,ij->i", tri[:, 0], np.cross(tri[:, 1], tri[:, 2])).sum() / 6.0)
+    if signed_vol < 0:   # 内向きに張られたメッシュでも外向きの法線を使う
         normals = -normals
-    is_inside = inside(points, mesh, directions)
-    cp, dist, index = closest_points(points, mesh)
+    lo, hi = tri.reshape(-1, 3).min(axis=0), tri.reshape(-1, 3).max(axis=0)
+    grids = [_build_ray_grid(d, tri) for d in directions]
+    is_inside = _inside_with_grids(points, lo, hi, grids)
+
     moved = points.copy()
-    moved[is_inside] = cp[is_inside] + normals[index[is_inside]] * clearance
     padded = np.zeros(len(points), dtype=bool)
+    depth = np.zeros(len(points), dtype=np.float64)
     if pad_outside and clearance > 0:
-        padded = ~is_inside & (dist < clearance)
-        direction = points[padded] - cp[padded]
-        length = np.linalg.norm(direction, axis=1)
-        direction = np.where(length[:, None] > 0, direction / np.where(length[:, None] > 0, length[:, None], 1.0),
-                             normals[index[padded]])
-        moved[padded] = cp[padded] + direction * clearance
-    depth = np.where(is_inside, dist, 0.0)
-    residual = int(inside(moved, mesh, directions).sum()) if len(points) else 0
+        need_cp = is_inside | np.all((points >= lo - clearance) & (points <= hi + clearance), axis=1)
+    else:
+        need_cp = is_inside
+    if need_cp.any():
+        need_idx = np.flatnonzero(need_cp)
+        cp_sub, dist_sub, idx_sub = _closest_points_tri(points[need_idx], tri, verts=getattr(mesh, "vertices", None))
+        sub_in = is_inside[need_idx]
+        if sub_in.any():
+            in_idx = need_idx[sub_in]
+            moved[in_idx] = cp_sub[sub_in] + normals[idx_sub[sub_in]] * clearance
+            depth[in_idx] = dist_sub[sub_in]
+        if pad_outside and clearance > 0:
+            sub_pad = (~sub_in) & (dist_sub < clearance)
+            if sub_pad.any():
+                pad_idx = need_idx[sub_pad]
+                padded[pad_idx] = True
+                direction = points[pad_idx] - cp_sub[sub_pad]
+                length = np.linalg.norm(direction, axis=1)
+                direction = np.where(length[:, None] > 0, direction / np.where(length[:, None] > 0, length[:, None], 1.0),
+                                     normals[idx_sub[sub_pad]])
+                moved[pad_idx] = cp_sub[sub_pad] + direction * clearance
+    active = is_inside | padded
+    residual = int(_inside_with_grids(moved[active], lo, hi, grids).sum()) if active.any() else 0
     report = {"points": int(len(points)), "inside": int(is_inside.sum()), "padded": int(padded.sum()),
-              "moved": int((is_inside | padded).sum()), "max_depth": float(depth.max()) if len(points) else 0.0,
+              "moved": int(active.sum()), "max_depth": float(depth.max()) if len(points) else 0.0,
               "mean_depth": float(depth[is_inside].mean()) if is_inside.any() else 0.0, "clearance": float(clearance),
               "residual_inside": residual, "directions": directions.tolist()}
     return moved, report

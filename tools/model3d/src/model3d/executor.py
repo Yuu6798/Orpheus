@@ -180,6 +180,9 @@ class Run:
 def close_orphans(out):
     for path in sorted(Path(out).glob("*/run_record.json")):
         try:
+            raw = path.read_bytes()
+            if b'"running"' not in raw:
+                continue
             record = read_json(path)
         except (OSError, ToolError):
             continue
@@ -376,18 +379,67 @@ def _roles_and_selections(s, step, step_inputs):
     return unresolved, selections, chosen_notes
 
 
+def _copy_and_verify(src, dst, expected_sha):
+    """src を dst へ 1 パスで写しながら sha256 とバイト数を確かめる。合わなければ dst を消して None。"""
+    import hashlib
+    digest = hashlib.sha256()
+    total = 0
+    try:
+        with src.open("rb") as fin, dst.open("wb") as fout:
+            while True:
+                buf = fin.read(1 << 20)
+                if not buf:
+                    break
+                digest.update(buf)
+                fout.write(buf)
+                total += len(buf)
+        if digest.hexdigest() != expected_sha:
+            dst.unlink(missing_ok=True)
+            return None
+        return expected_sha, total
+    except OSError:
+        dst.unlink(missing_ok=True)
+        return None
+
+
+def _try_reuse_copy(out, index, key, outputs):
+    """reusable と同じ整合性検査をコピーと同時に 1 パスで行い、成功時は (entry, {name: (sha256, bytes)}) を返す。"""
+    entry = index["steps"].get(key)
+    if not isinstance(entry, dict):
+        return None, None
+    try:
+        artifacts = entry["artifacts"]
+        if set(artifacts) != set(outputs):
+            return None, None
+        sources = {}
+        for name, item in artifacts.items():
+            file = safe_path(out, item["path"])
+            if not file.is_file():
+                return None, None
+            sources[name] = (file, item["sha256"])
+    except (ToolError, OSError, KeyError, TypeError):
+        return None, None
+    verified = {}
+    for name, (src, expected_sha) in sources.items():
+        res = _copy_and_verify(src, outputs[name], expected_sha)
+        if res is None:
+            for done_name in verified:
+                outputs[done_name].unlink(missing_ok=True)
+            return None, None
+        verified[name] = res
+    return entry, verified
+
+
 def _reuse_or_execute(s, step, entry, step_inputs, hashes, pinned, key, cacheable, unresolved, selections, chosen_notes):
     """再利用か実行か: 工程のフォルダを作り、入力が変わっていないことを確かめ、同じ key の成功した工程（出力のハッシュまで
-    そろったもの）があれば出力を写し、無ければ操作を実行する。→ 出力の名前 → パス"""
+    そろったもの）があれば出力を写し、無ければ操作を実行する。→ (出力の名前 → パス, 検証済みハッシュ辞書 or None)"""
     run = s.run
     step_dir = run.dir / step["id"]
     step_dir.mkdir(parents=True, exist_ok=True)
     outputs = {name: step_dir / file for name, file in step.get("outputs", {}).items()}
     check_unchanged(step_inputs, hashes, pinned)
-    previous = None if (s.force or not cacheable or unresolved) else reusable(s.out, s.index, key)
+    previous, verified = (None, None) if (s.force or not cacheable or unresolved) else _try_reuse_copy(s.out, s.index, key, outputs)
     if previous is not None:
-        for name, item in previous["artifacts"].items():
-            shutil.copyfile(safe_path(s.out, item["path"]), outputs[name])
         entry["observations"] = list(previous.get("observations", []))
         entry["reused_from"] = previous["run_id"]
         s.say(f"[model3d] {step['id']}: 同じ入力の成功した工程を再利用します（{previous['run_id']}）")
@@ -411,17 +463,21 @@ def _reuse_or_execute(s, step, entry, step_inputs, hashes, pinned, key, cacheabl
         unresolved.extend(result.unresolved)
         if result.review:
             entry["status"] = "needs_review"
-    return outputs
+    return outputs, verified
 
 
-def _record_artifacts(s, step, entry, outputs, unresolved, cacheable, key):
+def _record_artifacts(s, step, entry, outputs, unresolved, cacheable, key, verified=None):
     """成果物と索引: 宣言した出力がそろっているか確かめて記録し、工程の状態（成功・要確認）と候補、再利用の索引を書く。"""
     run = s.run
     missing = [name for name, path in outputs.items() if not path.is_file()]
     if missing:
         raise ToolError(f"工程 {step['id']} が宣言した出力を作っていません: {', '.join(missing)}")
-    entry["artifacts"] = {name: {"path": str(path.relative_to(run.dir).as_posix()), "sha256": sha256(path),
-                                 "bytes": path.stat().st_size} for name, path in outputs.items()}
+    if verified is not None:
+        entry["artifacts"] = {name: {"path": str(path.relative_to(run.dir).as_posix()), "sha256": verified[name][0],
+                                     "bytes": verified[name][1]} for name, path in outputs.items()}
+    else:
+        entry["artifacts"] = {name: {"path": str(path.relative_to(run.dir).as_posix()), "sha256": sha256(path),
+                                     "bytes": path.stat().st_size} for name, path in outputs.items()}
     s.artifacts_by_step[step["id"]] = outputs
     s.digests_by_step[step["id"]] = {name: item["sha256"] for name, item in entry["artifacts"].items()}
     entry["unresolved"] = unresolved
@@ -445,8 +501,8 @@ def _run_step(s, step, entry):
     entry["key"] = key
     cacheable = ops.get(step["operation"]).cacheable
     unresolved, selections, chosen_notes = _roles_and_selections(s, step, step_inputs)
-    outputs = _reuse_or_execute(s, step, entry, step_inputs, hashes, pinned, key, cacheable, unresolved, selections, chosen_notes)
-    _record_artifacts(s, step, entry, outputs, unresolved, cacheable, key)
+    outputs, verified = _reuse_or_execute(s, step, entry, step_inputs, hashes, pinned, key, cacheable, unresolved, selections, chosen_notes)
+    _record_artifacts(s, step, entry, outputs, unresolved, cacheable, key, verified=verified)
 
 
 def _finish_run(run, out, index):
