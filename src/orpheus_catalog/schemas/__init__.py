@@ -2,10 +2,9 @@
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 from importlib.resources import files
 from typing import Any
-
-from jsonschema import Draft202012Validator
 
 __all__ = ("SCHEMA_FILES", "names", "load_schema", "validation_errors")
 
@@ -26,15 +25,26 @@ def names() -> tuple[str, ...]:
     return tuple(SCHEMA_FILES)
 
 
-def load_schema(name: str) -> dict[str, Any]:
+@lru_cache(maxsize=16)
+def _schema_text(name: str) -> str:
     if name not in SCHEMA_FILES:
         raise KeyError(name)
     resource = files(__package__).joinpath(SCHEMA_FILES[name])
-    return json.loads(resource.read_text(encoding="utf-8"))
+    return resource.read_text(encoding="utf-8")
+
+
+def load_schema(name: str) -> dict[str, Any]:
+    return json.loads(_schema_text(name))
+
+
+@lru_cache(maxsize=16)
+def _validator(name: str):
+    from jsonschema import Draft202012Validator
+    return Draft202012Validator(load_schema(name))
 
 
 def validation_errors(name: str, instance: Any) -> list[dict[str, Any]]:
-    validator = Draft202012Validator(load_schema(name))
+    validator = _validator(name)
     errors = sorted(validator.iter_errors(instance), key=lambda error: list(error.absolute_path))
     return [{"path": list(error.absolute_path), "message": error.message,
              "validator": error.validator} for error in errors]

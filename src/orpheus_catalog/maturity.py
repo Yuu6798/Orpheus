@@ -5,10 +5,9 @@ import copy
 import json
 import re
 from datetime import date
+from functools import lru_cache
 from importlib.resources import files
 from typing import Any
-
-from jsonschema import Draft202012Validator
 
 from .schemas import load_schema
 
@@ -34,6 +33,13 @@ def load_assessments() -> dict[str, Any]:
                                         "reason": str(error)}]) from error
 
 
+@lru_cache(maxsize=1)
+def _assessment_validator():
+    from jsonschema import Draft202012Validator
+    schema = load_schema("catalog")["$defs"]["maturityAssessment"]
+    return Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
+
+
 def assessment_index(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """完全一致のID索引。重複・根拠なしの昇格を上書きや推測で通さない。"""
     errors: list[dict[str, Any]] = []
@@ -51,8 +57,7 @@ def assessment_index(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
     for key in ("review_basis", "next_review"):
         if not isinstance(document.get(key), str) or not document[key].strip():
             errors.append({"code": "BAD_MATURITY_REVIEW", "field": key})
-    schema = load_schema("catalog")["$defs"]["maturityAssessment"]
-    validator = Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
+    validator = _assessment_validator()
     index: dict[str, dict[str, Any]] = {}
     for position, record in enumerate(records):
         if not isinstance(record, dict):

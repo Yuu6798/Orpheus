@@ -298,16 +298,21 @@ def _mv_extras(path: tuple[str, ...]) -> list[str]:
     return []
 
 
-def _availability_for_extras(extras: list[str]) -> dict[str, Any]:
+def _availability_for_extras(extras: list[str], spec_cache: dict[str, bool] | None = None) -> dict[str, Any]:
     missing = []
     for extra in extras:
         module = EXTRA_IMPORTS.get(extra)
         if module is None:
             continue
-        try:
-            found = importlib_util.find_spec(module) is not None
-        except (ImportError, AttributeError, ValueError):
-            found = False
+        if spec_cache is not None and module in spec_cache:
+            found = spec_cache[module]
+        else:
+            try:
+                found = importlib_util.find_spec(module) is not None
+            except (ImportError, AttributeError, ValueError):
+                found = False
+            if spec_cache is not None:
+                spec_cache[module] = found
         if not found:
             missing.append({"extra": extra, "import": module})
     return {"available": not missing,
@@ -325,6 +330,7 @@ def _mv_capabilities() -> tuple[dict[str, Any], list[dict[str, Any]]]:
         component.update(state=state, reason=reason)
         return component, []
     capabilities = []
+    spec_cache: dict[str, bool] = {}
     for path, parser, help_text in _walk_parser(root):
         top = path[0]
         meta = dict(MV_OVERRIDES.get(top, {}))
@@ -353,7 +359,7 @@ def _mv_capabilities() -> tuple[dict[str, Any], list[dict[str, Any]]]:
                                       external_process=runtime.get("external_process", "never"),
                                       network_note=runtime.get("network_note"),
                                       external_process_note=runtime.get("external_process_note")),
-            "availability": _availability_for_extras(extras),
+            "availability": _availability_for_extras(extras, spec_cache),
         })
     component.update(available=True, state="available", reason=None, commands=len(capabilities))
     return component, capabilities
@@ -582,55 +588,87 @@ def get_item(catalog: dict[str, Any], id: str) -> dict[str, Any]:
     raise CatalogError("NOT_FOUND", f"能力または workflow が見つかりません: {id}", id=id)
 
 
+_NGRAM_DROP = re.compile(r"[^0-9a-zぁ-んァ-ン一-龥々ー]+")
+_TERM_SPLIT = re.compile(r"[\s、。,.!?！？/]+")
+_INTENT_WORDS = ("したい", "作りたい", "作る", "直す", "確認", "調べる", "仕上げる")
+_FULL_FIELDS = (("aliases", 180), ("summary", 140), ("tags", 90), ("inputs", 45), ("steps", 75), ("starters", 95), ("assets", 55))
+_TERM_FIELDS = (("aliases", 42), ("summary", 32), ("tags", 24), ("id", 20), ("steps", 18), ("starters", 26), ("assets", 16))
+
+
 def _ngrams(text: str, n=2) -> set[str]:
-    compact = re.sub(r"[^0-9a-zぁ-んァ-ン一-龥々ー]+", "", _normal(text))
+    compact = _NGRAM_DROP.sub("", _normal(text))
     return {compact[i:i+n] for i in range(max(0, len(compact)-n+1))} if len(compact) >= n else ({compact} if compact else set())
 
 
-def _score(query: str, item: dict[str, Any]) -> tuple[float, list[str]]:
-    q, reasons, score = _normal(query), [], 0.0
-    fields = {"id": _normal(item.get("id", "")), "summary": _normal(item.get("summary", "")),
-              "aliases": " ".join(_normal(v) for v in item.get("aliases", [])),
-              "tags": " ".join(_normal(v) for v in item.get("tags", [])),
-              "inputs": " ".join(_normal(v) for v in item.get("inputs", item.get("required_inputs", []))),
-              "steps": " ".join(_normal(v.get("purpose", "")) for v in item.get("steps", [])),
-              "starters": " ".join(_normal(v) for starter in item.get("starters", [])
-                                    for v in [starter.get("id", ""), starter.get("summary", ""), starter.get("docs", "")]),
-              "assets": " ".join(_normal(v) for asset in item.get("asset_expectations", [])
-                                  for v in [asset.get("name", ""), asset.get("purpose", ""), asset.get("source", "")])}
+def _ngrams_norm(norm_text: str, n=2) -> set[str]:
+    compact = _NGRAM_DROP.sub("", norm_text)
+    return {compact[i:i+n] for i in range(max(0, len(compact)-n+1))} if len(compact) >= n else ({compact} if compact else set())
+
+
+def _prepare_query(query: str) -> tuple[str, list[str], set[str], bool]:
+    q = _normal(query)
+    terms = [term for term in _TERM_SPLIT.split(q) if len(term) >= 2]
+    qgrams = _ngrams_norm(q)
+    has_intent = any(word in q for word in _INTENT_WORDS)
+    return q, terms, qgrams, has_intent
+
+
+def _score(query: str, item: dict[str, Any], _prepared: tuple[str, list[str], set[str], bool] | None = None) -> tuple[float, list[str]]:
+    q, terms, qgrams, has_intent = _prepare_query(query) if _prepared is None else _prepared
+    reasons: list[str] = []
+    score = 0.0
+    aliases = [_normal(v) for v in item.get("aliases", [])]
+    fields = {
+        "id": _normal(item.get("id", "")),
+        "summary": _normal(item.get("summary", "")),
+        "aliases": " ".join(aliases),
+        "tags": " ".join(_normal(v) for v in item.get("tags", [])),
+        "inputs": " ".join(_normal(v) for v in item.get("inputs", item.get("required_inputs", []))),
+        "steps": " ".join(_normal(v.get("purpose", "")) for v in item.get("steps", [])),
+        "starters": " ".join(_normal(v) for starter in item.get("starters", [])
+                             for v in (starter.get("id", ""), starter.get("summary", ""), starter.get("docs", ""))),
+        "assets": " ".join(_normal(v) for asset in item.get("asset_expectations", [])
+                           for v in (asset.get("name", ""), asset.get("purpose", ""), asset.get("source", ""))),
+    }
     if fields["id"] == q:
-        score += 1000; reasons.append("id が完全一致")
+        score += 1000
+        reasons.append("id が完全一致")
     elif q in fields["id"]:
-        score += 180; reasons.append("id に一致")
-    for field, weight in (("aliases", 180), ("summary", 140), ("tags", 90), ("inputs", 45), ("steps", 75),
-                          ("starters", 95), ("assets", 55)):
-        if q and q in fields[field]:
-            score += weight; reasons.append(f"{field} に問い合わせ全体が一致")
-    terms = [term for term in re.split(r"[\s、。,.!?！？/]+", q) if len(term) >= 2]
+        score += 180
+        reasons.append("id に一致")
+    if q:
+        for field, weight in _FULL_FIELDS:
+            if q in fields[field]:
+                score += weight
+                reasons.append(f"{field} に問い合わせ全体が一致")
     for term in terms:
-        for field, weight in (("aliases", 42), ("summary", 32), ("tags", 24), ("id", 20), ("steps", 18),
-                              ("starters", 26), ("assets", 16)):
+        for field, weight in _TERM_FIELDS:
             if term in fields[field]:
                 score += weight
-    aliases, qgrams = [_normal(v) for v in item.get("aliases", [])], _ngrams(q)
     exact = [alias for alias in aliases if len(alias) >= 2 and (alias in q or q in alias)]
     if exact:
-        score += min(140, 55*len(exact)); reasons.append("別名: " + ", ".join(exact[:3]))
-    close = []
-    for alias in aliases:
-        grams = _ngrams(alias)
-        coverage = len(qgrams & grams)/len(grams) if grams and qgrams else 0
-        if coverage >= .45:
-            close.append((coverage, alias))
-    if close:
-        coverage, alias = max(close); score += coverage*125; reasons.append(f"目的の別名に近い: {alias} ({coverage:.2f})")
+        score += min(140, 55 * len(exact))
+        reasons.append("別名: " + ", ".join(exact[:3]))
+    if qgrams and aliases:
+        best_cov = 0.0
+        best_alias = ""
+        for alias in aliases:
+            grams = _ngrams_norm(alias)
+            if grams:
+                coverage = len(qgrams & grams) / len(grams)
+                if coverage >= 0.45 and (coverage > best_cov or (coverage == best_cov and alias > best_alias)):
+                    best_cov, best_alias = coverage, alias
+        if best_alias:
+            score += best_cov * 125
+            reasons.append(f"目的の別名に近い: {best_alias} ({best_cov:.2f})")
     semantic = score
     if semantic < 10:
         return 0, []
     if item.get("kind") == "workflow":
         score += 12
-        if semantic >= 20 and any(word in q for word in ("したい", "作りたい", "作る", "直す", "確認", "調べる", "仕上げる")):
-            score += 90; reasons.append("目的文なので workflow を優先")
+        if semantic >= 20 and has_intent:
+            score += 90
+            reasons.append("目的文なので workflow を優先")
     if item.get("availability", {}).get("available"):
         score += 2
     return score, list(dict.fromkeys(reasons))[:5]
@@ -644,9 +682,10 @@ def search_catalog(catalog: dict[str, Any], query: str, *, domain=None, kind=Non
         raise CatalogError("BAD_LIMIT", "limit は 1〜100 にしてください", limit=limit)
     candidates = filter_items(catalog, domain=domain, kind=kind, maturity=maturity, available_only=available_only,
                               parameter_status=parameter_status, machine_readable_only=machine_readable_only)
+    prepared = _prepare_query(query)
     ranked = []
     for item in candidates:
-        score, reasons = _score(query, item)
+        score, reasons = _score(query, item, prepared)
         if score >= 10:
             ranked.append({"score": round(score, 3), "reasons": reasons, "item": item})
     ranked.sort(key=lambda row: (-row["score"], row["item"]["id"]))
@@ -663,21 +702,27 @@ def _prefer_active_alternatives(ranked: list[dict[str, Any]], query: str) -> Non
     Unrelated rows keep their positions and score order. Explicit IDs retain the
     requested route, and a known unavailable alternative never displaces it.
     """
+    q_norm = _normal(query)
     for frozen in list(ranked):
         item = frozen["item"]
-        if item.get("route_status") != "frozen" or _normal(query) == _normal(item["id"]):
+        if item.get("route_status") != "frozen" or q_norm == _normal(item["id"]):
             continue
         candidates = {entry["id"] for entry in item.get("alternatives", [])}
+        if not candidates:
+            continue
         old_index = ranked.index(frozen)
+        item_tags = set(item.get("tags", []))
         for index in range(old_index + 1, len(ranked)):
             alternative = ranked[index]
             target = alternative["item"]
+            if target["id"] not in candidates or target.get("route_status") != "active":
+                continue
             availability = target.get("availability", {})
-            specific_tags = set(item.get("tags", [])) - set(target.get("tags", []))
-            explicitly_requested = any(len(tag) > 2 and _normal(tag) in _normal(query) for tag in specific_tags)
-            if (target["id"] in candidates and target.get("route_status") == "active"
-                    and not explicitly_requested and availability.get("available")
-                    and availability.get("runnable") is not False):
-                ranked[old_index], ranked[index] = alternative, frozen
-                alternative["reasons"].append(f"同じ目的の凍結経路 {item['id']} より現行の道筋を優先")
-                break
+            if not availability.get("available") or availability.get("runnable") is False:
+                continue
+            specific_tags = item_tags - set(target.get("tags", []))
+            if any(len(tag) > 2 and _normal(tag) in q_norm for tag in specific_tags):
+                continue
+            ranked[old_index], ranked[index] = alternative, frozen
+            alternative["reasons"].append(f"同じ目的の凍結経路 {item['id']} より現行の道筋を優先")
+            break

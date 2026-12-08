@@ -58,13 +58,24 @@ export type PropsIndex = {
 };
 
 const indexes = new WeakMap<LyricProps, PropsIndex>();
+const sortedLinesCache = new WeakMap<LyricLine[], LyricLine[]>();
+const beatSetsCache = new WeakMap<BeatFrames, {beats: Set<number>; downbeats: Set<number>}>();
 
-/** コマごとの参照に使う索引（props ごとに 1 回だけ作る）。 */
+/** コマごとの参照に使う索引（props ごとに 1 回だけ作る。shallow clone されても配列・拍の同一性で再利用する）。 */
 export const indexProps = (props: LyricProps): PropsIndex => {
   let index = indexes.get(props);
   if (!index) {
-    index = {lines: [...props.lines].sort((a, b) => a.start_frame - b.start_frame),
-      beats: new Set(props.beats.frames), downbeats: new Set(props.beats.downbeat_frames)};
+    let lines = sortedLinesCache.get(props.lines);
+    if (!lines) {
+      lines = [...props.lines].sort((a, b) => a.start_frame - b.start_frame);
+      sortedLinesCache.set(props.lines, lines);
+    }
+    let beatSets = beatSetsCache.get(props.beats);
+    if (!beatSets) {
+      beatSets = {beats: new Set(props.beats.frames), downbeats: new Set(props.beats.downbeat_frames)};
+      beatSetsCache.set(props.beats, beatSets);
+    }
+    index = {lines, beats: beatSets.beats, downbeats: beatSets.downbeats};
     indexes.set(props, index);
   }
   return index;
