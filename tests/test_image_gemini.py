@@ -1,10 +1,13 @@
 """scripts/image_gemini.py の単体テスト（HTTP モックのみ。外部 API へは一切送信しない）。"""
 import base64
 import hashlib
+import http.server
 import importlib.util
 import io
 import json
+import threading
 import urllib.error
+import urllib.request
 from pathlib import Path
 
 import numpy as np
@@ -148,7 +151,7 @@ def test_external_uri_and_redirect_never_leak_api_key(tmp_path):
     packet, req_path, req_sha = _make_packet(tmp_path, kind="edit", size=(512, 512))
     request = json.loads(req_path.read_text(encoding="utf-8"))
 
-    # 1. 返答の uri が外部ホスト → GET を一切呼ばず失敗（鍵は外部へ絶対に出ない）
+    # 1. 返答の uri が外部ホスト → GET を一切呼ばず失敗、かつ response_raw.json に生返答（uri 全文含む）が残る
     called_urls = []
 
     def fake_open_external_uri(req, timeout=None):
@@ -170,8 +173,18 @@ def test_external_uri_and_redirect_never_leak_api_key(tmp_path):
     assert rc == 1 and result["status"] == "failed" and result["outputs"] == []
     assert "files.example.invalid" in (result["reason"] or "")
     assert len(called_urls) == 1 and called_urls[0].startswith("https://generativelanguage.googleapis.com/")
+    raw_saved = (packet / "response_raw.json").read_text(encoding="utf-8")
+    assert "https://files.example.invalid/evil.png" in raw_saved
 
-    # 2. 3xx リダイレクトは追わずに失敗する
+    # 2. 想定外スキーマ（steps 無し）でも response_raw.json に生返答が残る
+    def fake_open_unexpected(req, timeout=None):
+        return _FakeResponse(200, json.dumps({"id": "inter_weird", "status": "completed", "weird_field": "keep_me"}).encode("utf-8"))
+
+    r_weird, rc_weird = mod.run_request(request, req_sha, packet, packet / "outputs", api_key="DUMMY", opener=fake_open_unexpected)
+    assert rc_weird == 1 and r_weird["status"] == "failed" and r_weird.get("x_raw_response") == "response_raw.json"
+    assert "keep_me" in (packet / "response_raw.json").read_text(encoding="utf-8")
+
+    # 3. 3xx リダイレクトは追わずに失敗する（モック + 実ローカルサーバー 2 台での _default_open 検証）
     def fake_open_redirect(req, timeout=None):
         raise urllib.error.HTTPError(req.full_url, 302, "Found", {"Location": "https://evil.invalid/steal"}, io.BytesIO(b""))
 
@@ -182,10 +195,56 @@ def test_external_uri_and_redirect_never_leak_api_key(tmp_path):
     assert rc_redir == 1 and r_redir["status"] == "failed" and "リダイレクト" in (r_redir["reason"] or "")
     assert "SECRET_KEY_NEVER_LEAK" not in (r_redir["reason"] or "")
 
-    # 3. _http_json 自体も許可外ホストを拒否する
+    target_hits = []
+
+    class _TargetHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            target_hits.append(self.headers.get("x-goog-api-key"))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"reached")
+        def log_message(self, format, *args):
+            pass
+
+    target_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _TargetHandler)
+    target_port = target_srv.server_address[1]
+
+    class _RedirHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{target_port}/steal")
+            self.end_headers()
+        def log_message(self, format, *args):
+            pass
+
+    redir_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _RedirHandler)
+    redir_port = redir_srv.server_address[1]
+    t1 = threading.Thread(target=target_srv.serve_forever, daemon=True)
+    t2 = threading.Thread(target=redir_srv.serve_forever, daemon=True)
+    t1.start()
+    t2.start()
+    try:
+        req_obj = urllib.request.Request(
+            f"http://127.0.0.1:{redir_port}/start",
+            headers={"x-goog-api-key": "SECRET_NEVER_FORWARD"},
+            method="GET",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc_info:
+            mod._default_open(req_obj, timeout=5.0)
+        assert exc_info.value.code == 302
+        assert target_hits == []  # 転送先サーバーへの到達は 0 回
+    finally:
+        redir_srv.shutdown()
+        target_srv.shutdown()
+        redir_srv.server_close()
+        target_srv.server_close()
+
+    # 4. is_allowed_api_url は @ や \ を含む URL・HTTP・他ホストをすべて拒否する
     assert mod.is_allowed_api_url("https://generativelanguage.googleapis.com/v1beta/interactions") is True
     assert mod.is_allowed_api_url("http://generativelanguage.googleapis.com/v1beta/interactions") is False
     assert mod.is_allowed_api_url("https://files.example.invalid/x") is False
+    assert mod.is_allowed_api_url("https://evil.example\\@generativelanguage.googleapis.com/x") is False
+    assert mod.is_allowed_api_url("https://user@generativelanguage.googleapis.com/x") is False
 
 
 def test_run_request_skips_thought_images_and_layers_depth_normal_high_thinking(tmp_path):
@@ -213,16 +272,27 @@ def test_run_request_skips_thought_images_and_layers_depth_normal_high_thinking(
     assert rc == 0 and result["status"] == "ok"
     assert (packet / result["outputs"][0]["file"]).read_bytes() == final_png
     assert "cost" not in result and "price" not in result
+    # 正常完了時の response_raw.json は base64 本体が伏せられた構造控えになっている
+    raw_ok = json.loads((packet / "response_raw.json").read_text(encoding="utf-8"))
+    assert raw_ok["steps"][1]["content"][0]["data"].startswith("<base64 ")
 
-    # layers / depth / normal の既定 thinking_level=high と公式寄りプロンプトを確認
-    for kind, expected_word in (("layers", "Layer 0"), ("depth", "rainbow"), ("normal", "camera-space")):
-        p, r, _ = _make_packet(tmp_path, kind=kind, prompt="", size=(512, 512))
+    # layers / cutout / depth / normal の自動 aspect_ratio・image_size=2K と thinking_level=high・公式プロンプトを確認
+    for kind, expected_word, want_high in (
+        ("layers", "Layer 0", True),
+        ("cutout", "transparent", False),
+        ("depth", "rainbow", True),
+        ("normal", "camera-space", True),
+    ):
+        p, r, _ = _make_packet(tmp_path, kind=kind, prompt="", size=(1280, 720))
         pl, _ = mod.build_payload(json.loads(r.read_text(encoding="utf-8")), p, mod.DEFAULT_MODEL)
-        assert pl["generation_config"]["thinking_level"] == "high"
+        assert pl["response_format"]["aspect_ratio"] == "16:9"
+        assert pl["response_format"]["image_size"] == "2K"
+        if want_high:
+            assert pl["generation_config"]["thinking_level"] == "high"
         assert expected_word in pl["input"][-1]["text"]
 
 
-def test_layers_polls_pending_and_safety_block_redacts_key(tmp_path):
+def test_layers_polls_pending_and_http_403_is_failed_not_blocked(tmp_path):
     mod = _load_image_gemini()
     packet, req_path, req_sha = _make_packet(tmp_path, kind="layers", settings={"background": "transparent"}, prompt="", size=(512, 512))
     request = json.loads(req_path.read_text(encoding="utf-8"))
@@ -251,11 +321,21 @@ def test_layers_polls_pending_and_safety_block_redacts_key(tmp_path):
     result, rc = mod.run_request(request, req_sha, packet, packet / "outputs", api_key="DUMMY", opener=fake_open, sleep_fn=lambda _: None)
     assert rc == 0 and len(calls) == 2 and calls[1][0] == "GET" and len(result["outputs"]) == 2
 
-    # safety block 時の秘密鍵マスク
+    # HTTP 403 で文面に "blocked" があっても blocked ではなく failed にする（控えに誤保存しない）
+    p_e, r_e, s_e = _make_packet(tmp_path, kind="edit", size=(512, 512))
+    req_e = json.loads(r_e.read_text(encoding="utf-8"))
+
+    def http403_open(req, timeout=None):
+        err_body = json.dumps({"error": {"message": "Requests to this API method are blocked."}}).encode("utf-8")
+        raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(err_body))
+
+    f_res, f_rc = mod.run_request(req_e, s_e, p_e, p_e / "outputs", api_key="DUMMY", opener=http403_open)
+    assert f_rc == 1 and f_res["status"] == "failed"
+
+    # API 応答自体が status=blocked を返したときだけ blocked になり、秘密鍵もマスクされる
     def blocked_open(req, timeout=None):
         resp = {"id": "inter_blk", "status": "blocked", "error": {"message": "Blocked by safety filter (key=TOP_SECRET_999)"}}
         return _FakeResponse(200, json.dumps(resp).encode("utf-8"))
 
-    p_e, r_e, s_e = _make_packet(tmp_path, kind="edit", size=(512, 512))
-    b_res, b_rc = mod.run_request(json.loads(r_e.read_text(encoding="utf-8")), s_e, p_e, p_e / "outputs", api_key="TOP_SECRET_999", opener=blocked_open)
+    b_res, b_rc = mod.run_request(req_e, s_e, p_e, p_e / "outputs", api_key="TOP_SECRET_999", opener=blocked_open)
     assert b_rc == 1 and b_res["status"] == "blocked" and "TOP_SECRET_999" not in (b_res["reason"] or "") and "***" in (b_res["reason"] or "")

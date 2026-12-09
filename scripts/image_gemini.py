@@ -1,4 +1,4 @@
-"""`mv handoff run` から呼ぶ Gemini Nano Banana 3 のアダプタ（**画像を Google の Gemini API へ送る**）。
+r"""`mv handoff run` から呼ぶ Gemini Nano Banana 3 のアダプタ（**画像を Google の Gemini API へ送る**）。
 
 標準ライブラリだけで動く（追加の依存は要らない）。
 依頼の束（request.json と入力 PNG）を読み、Interactions API（v1beta）へ送り、
@@ -7,27 +7,24 @@
 - **送信する**: アダプタ設定（--adapter の JSON）には必ず `"sends_data": true` を書く。
   Orpheus は `--allow-send` が無いと、このプログラムを呼ばない。
 - **鍵と接続先の制限**: 環境変数 `GEMINI_API_KEY` からだけ読む。鍵を付ける通信先は
-  `https://generativelanguage.googleapis.com` のみに限定し、3xx の転送は追わない。
+  `https://generativelanguage.googleapis.com` のみに限定し、`@` / `\` を含む URL や 3xx の転送は拒否する。
   応答の `uri` がそれ以外のホストを指す場合は通信せず失敗として記録する。
+- **生返答の保全**: HTTP 200 の返答は解析前に `<packet>/response_raw.json` へ保存する。
+  正常終了（`ok`）時は巨大な base64 本体だけを伏せた構造控えに置き換え、異常時（想定外スキーマ・別ホスト `uri` 等）は
+  手がかりと画像を失わないよう生の返答をそのまま残す。
 - **形式は必ず PNG**: `response_format.mime_type` に `"image/png"` を指定する（省略すると JPEG になる）。
 - **既定で Google 側に会話を残さない**: `store: false` を既定にする（`--store` で変更可）。
 - **seed は付けない**: Nano Banana 3 は seed を受け付けない（付けると 400）。
 - **マスク編集（`edit`）**: 元絵に `reference_type: "base_image"`、マスクに `reference_type: "mask"` の
   `annotations` を付け、`image_size` を切り出し/元絵サイズ（1K / 2K）に合わせて指定する。
 - **超解像（`upscale`）**: 公式仕様どおりテキスト・`aspect_ratio` は送らず、画像のみ＋`task: "upscale"` で送る（既定 2K）。
-- **考える途中の絵は捨てる**: `steps` のうち `type == "model_output"` の画像だけを使い、
-  `layers` 以外の仕事では最後の 1 枚を採用する。
-- **拒否や失敗は言い換えて回避しない**: 安全フィルター等で止まったら `status: "blocked"` または `"failed"` と
-  `reason` を結果 JSON に記録して終了コード 1 を返す。
+- **分解・切り抜き・深度・法線**: `aspect_ratio` 未指定時は入力比に最も近い公式 14 種から自動設定し、
+  `image_size` 未指定時は `"2K"`、`thinking_level` は既定 `"high"`（`cutout` 除く）。
+- **blocked と failed の区別**: HTTP 4xx/5xx は常に `failed` とする。`blocked` は API が内容拒否を明示したときのみ。
 - **料金は書かない**: トークン数（`usage`）と経過秒数（`elapsed_s`）だけを記録する。
 
     python scripts/image_gemini.py --request REQ --output OUT --outputs-dir DIR
                                    [--model gemini-nano-banana-3] [--timeout 600] [--store] [--dry-run]
-
-設定（--adapter に渡す JSON）の例（パスは環境に合わせて置き換える）:
-    {"tool": "gemini-nano-banana-3", "version": "0.1", "sends_data": true, "timeout_s": 600,
-     "argv": ["/abs/python", "/abs/Orpheus/scripts/image_gemini.py",
-              "--request", "{request}", "--output", "{output}", "--outputs-dir", "{outputs_dir}"]}
 """
 from __future__ import annotations
 
@@ -52,9 +49,17 @@ DEFAULT_MODEL = "gemini-nano-banana-3"
 DEFAULT_TIMEOUT_S = 600.0
 POLL_INTERVAL_S = 5.0
 RESULT_SCHEMA = "image-job-result/0.1"
+RAW_RESPONSE_NAME = "response_raw.json"
 PENDING_STATUSES = frozenset({"in_progress", "queued", "running", "pending", "processing"})
 BLOCKED_STATUSES = frozenset({"blocked", "refused", "safety", "content_filter"})
 HIGH_THINKING_KINDS = frozenset({"layers", "depth", "normal"})
+AUTO_RATIO_2K_KINDS = frozenset({"layers", "cutout", "depth", "normal"})
+
+ASPECT_RATIOS = (
+    "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4",
+    "9:16", "16:9", "21:9", "1:4", "4:1", "1:8", "8:1",
+)
+_ASPECT_VALUES = tuple((label, int(label.split(":")[0]) / int(label.split(":")[1])) for label in ASPECT_RATIOS)
 
 MASK_EDIT_MIN_SIDE = 512
 MASK_EDIT_MAX_SIDE = 2048
@@ -72,7 +77,6 @@ EXT_BY_MIME = {
     "image/webp": ".webp",
 }
 
-# 技術的な仕事の汎用プロンプト（ジョブに prompt が無いときの既定。公式 dense visual perception 仕様に準拠）
 DEFAULT_PROMPTS = {
     "layers": (
         "Decompose this image into separate full-canvas registered PNG layers. "
@@ -101,15 +105,25 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 def is_allowed_api_url(url: str) -> bool:
-    """鍵付き通信を許可する URL か（https://generativelanguage.googleapis.com のみ）。"""
+    """鍵付き通信を許可する URL か（https://generativelanguage.googleapis.com のみ。@ や \\ を含む URL は拒否）。"""
+    if not isinstance(url, str) or "@" in url or "\\" in url:
+        return False
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https":
+        return False
+    if parsed.username is not None or parsed.password is not None:
         return False
     if (parsed.hostname or "").lower() != API_HOST:
         return False
     if parsed.port not in (None, 443):
         return False
     return True
+
+
+def closest_aspect_ratio(width: int, height: int) -> str:
+    """入力の縦横比に最も近い公式 14 種の縦横比文字列を返す。"""
+    ratio = width / max(1, height)
+    return min(_ASPECT_VALUES, key=lambda pair: abs(pair[1] - ratio))[0]
 
 
 def _png_size(raw: bytes) -> tuple[int, int] | None:
@@ -163,7 +177,7 @@ def _png_has_white_pixel(raw: bytes) -> bool:
         elif ctype == b"IEND":
             break
     if bit_depth != 8 or interlace != 0:
-        return True  # 非 8bit/インターレースは上位（handoff_job）の検証に委ねる
+        return True
     bpp_map = {0: 1, 2: 3, 4: 2, 6: 4}
     bpp = bpp_map.get(color_type)
     if bpp is None:
@@ -222,17 +236,28 @@ def _default_edit_image_size(width: int, height: int) -> str:
     return "1K" if max(width, height) <= 1024 else "2K"
 
 
-def build_payload(request: dict, packet_dir: Path, model: str, store: bool = False) -> tuple[dict, list[dict]]:
-    """image-job-request/0.1 から Interactions API (v1beta) のリクエスト JSON を組み立てる。
+def redact_base64_in_obj(obj):
+    """再帰的に辞書内の巨大な base64 data 文字列だけをプレースホルダへ置き換えた写しを返す。"""
+    if isinstance(obj, dict):
+        out = {}
+        for k, v in obj.items():
+            if k == "data" and isinstance(v, str) and len(v) > 64:
+                out[k] = f"<base64 {len(v)} chars>"
+            else:
+                out[k] = redact_base64_in_obj(v)
+        return out
+    if isinstance(obj, list):
+        return [redact_base64_in_obj(x) for x in obj]
+    return obj
 
-    → (payload_dict, input_summary_list)
-    """
+
+def build_payload(request: dict, packet_dir: Path, model: str, store: bool = False) -> tuple[dict, list[dict]]:
+    """image-job-request/0.1 から Interactions API (v1beta) のリクエスト JSON を組み立てる。"""
     kind = request["kind"]
     settings = dict(request.get("settings") or {})
     inputs_spec = list(request.get("inputs") or [])
     raw_prompt = (request.get("prompt") or "").strip()
 
-    # upscale 固有の公式ルール（#direct-upsampling-rules）: テキストと aspect_ratio は 400 で拒否される
     if kind == "upscale":
         if raw_prompt:
             raise ValueError("kind=upscale ではテキスト指示文（prompt）を付けられません（API が 400 で拒否します）")
@@ -241,7 +266,6 @@ def build_payload(request: dict, packet_dir: Path, model: str, store: bool = Fal
         if not (1 <= len(inputs_spec) <= 14):
             raise ValueError(f"kind=upscale の入力画像は 1〜14 枚にしてください（現在 {len(inputs_spec)} 枚）")
 
-    # 入力画像の並び: base → mask → reference → (upscale 以外は) text
     role_order = {"base": 0, "mask": 1, "reference": 2}
     ordered = sorted(enumerate(inputs_spec), key=lambda pair: (role_order.get(pair[1]["role"], 9), pair[0]))
 
@@ -261,10 +285,11 @@ def build_payload(request: dict, packet_dir: Path, model: str, store: bool = Fal
         b64 = base64.standard_b64encode(raw_bytes).decode("ascii")
         block: dict = {"type": "image", "mime_type": mime, "data": b64}
 
+        if item["role"] == "base":
+            base_size = dims
         if kind == "edit":
             if item["role"] == "base":
                 block["annotations"] = [{"type": "image_metadata", "reference_type": "base_image"}]
-                base_size = dims
             elif item["role"] == "mask":
                 if mime != "image/png" or _png_size(raw_bytes) is None:
                     raise ValueError("マスク編集のマスク画像は PNG にしてください")
@@ -311,7 +336,6 @@ def build_payload(request: dict, packet_dir: Path, model: str, store: bool = Fal
             raise ValueError(f"kind={kind} の依頼に prompt がありません")
         parts.append({"type": "text", "text": prompt})
 
-    # response_format: 必ず PNG を指定する（未指定だと JPEG になる罠を防ぐ）
     response_format: dict = {
         "type": "image",
         "mime_type": "image/png",
@@ -320,16 +344,18 @@ def build_payload(request: dict, packet_dir: Path, model: str, store: bool = Fal
         response_format["image_size"] = str(settings["image_size"]).upper()
     elif kind == "edit" and base_size is not None:
         response_format["image_size"] = _default_edit_image_size(base_size[0], base_size[1])
-    elif kind == "upscale":
-        response_format["image_size"] = "2K"  # 公式 API の既定は 2K
+    elif kind == "upscale" or kind in AUTO_RATIO_2K_KINDS:
+        response_format["image_size"] = "2K"
 
-    if kind != "upscale" and settings.get("aspect_ratio"):
-        response_format["aspect_ratio"] = settings["aspect_ratio"]
+    if kind != "upscale":
+        if settings.get("aspect_ratio"):
+            response_format["aspect_ratio"] = settings["aspect_ratio"]
+        elif kind in AUTO_RATIO_2K_KINDS and base_size is not None:
+            response_format["aspect_ratio"] = closest_aspect_ratio(base_size[0], base_size[1])
 
     if kind == "cutout":
         response_format["background"] = "transparent"
     elif kind not in ("layers", "upscale") and settings.get("background"):
-        # layers で transparent を指定すると Layer 0 の背景まで抜けてしまうため除外する
         response_format["background"] = settings["background"]
 
     payload: dict = {
@@ -355,11 +381,7 @@ def build_payload(request: dict, packet_dir: Path, model: str, store: bool = Fal
 
 def redacted_payload(payload: dict) -> dict:
     """--dry-run 表示用: base64 画像データ本体を文字数だけに置き換えた写しを返す。"""
-    copy = json.loads(json.dumps(payload))
-    for part in copy.get("input", []):
-        if isinstance(part, dict) and "data" in part:
-            part["data"] = f"<base64 {len(part['data'])} chars>"
-    return copy
+    return redact_base64_in_obj(payload)
 
 
 def _default_open(req: urllib.request.Request, timeout: float):
@@ -411,7 +433,6 @@ def extract_model_images(interaction: dict) -> tuple[list[dict], list[str]]:
                     texts.append(str(block["text"]))
         return images, texts
 
-    # 後方互換: outputs 配列形式
     for block in interaction.get("outputs") or []:
         if not isinstance(block, dict) or block.get("type") == "thought":
             continue
@@ -443,9 +464,35 @@ def _api_error_message(status: int, body: bytes, api_key: str) -> str:
     return sanitize_secret(f"HTTP {status}: {msg}", api_key)
 
 
-def _is_blocked_text(text: str) -> bool:
-    low = text.lower()
-    return any(tok in low for tok in ("safety", "blocked", "refus", "prohibited", "policy"))
+def _is_content_refusal_response(inter: dict) -> bool:
+    """HTTP 200 の応答で、API が安全性・コンテンツ拒否を理由に止めたと明示しているか判定する。"""
+    status = str(inter.get("status") or "").lower()
+    if status in BLOCKED_STATUSES:
+        return True
+    err = inter.get("error")
+    if isinstance(err, dict):
+        code = str(err.get("code") or err.get("reason") or "").lower()
+        msg = str(err.get("message") or "").lower()
+        if any(tok in code for tok in ("safety", "refus", "content_filter", "prohibited")):
+            return True
+        if any(tok in msg for tok in ("safety filter", "content policy", "prohibited content")):
+            return True
+    return False
+
+
+def _save_raw_response(packet_dir: Path, body: bytes, api_key: str) -> Path:
+    raw_path = packet_dir / RAW_RESPONSE_NAME
+    text = sanitize_secret(body.decode("utf-8", errors="replace"), api_key)
+    raw_path.parent.mkdir(parents=True, exist_ok=True)
+    raw_path.write_text(text, encoding="utf-8")
+    return raw_path
+
+
+def _save_redacted_response(packet_dir: Path, inter: dict, api_key: str) -> None:
+    raw_path = packet_dir / RAW_RESPONSE_NAME
+    redacted = redact_base64_in_obj(inter)
+    text = sanitize_secret(json.dumps(redacted, ensure_ascii=False, indent=2) + "\n", api_key)
+    raw_path.write_text(text, encoding="utf-8")
 
 
 def _write_result(path: Path, data: dict) -> None:
@@ -473,7 +520,7 @@ def run_request(
 
     def _finish(status: str, reason: str | None = None, outputs: list[dict] | None = None,
                 usage: dict | None = None, interaction_id: str | None = None, text: str | None = None,
-                served_model: str | None = None) -> tuple[dict, int]:
+                served_model: str | None = None, raw_saved: bool = False) -> tuple[dict, int]:
         if served_model:
             tool["model"] = served_model
         result = {
@@ -488,6 +535,8 @@ def run_request(
             "interaction_id": interaction_id,
             "text": text,
         }
+        if raw_saved:
+            result["x_raw_response"] = RAW_RESPONSE_NAME
         return result, (0 if status == "ok" else 1)
 
     try:
@@ -495,33 +544,37 @@ def run_request(
     except Exception as error:
         return _finish("failed", reason=f"通信エラー: {error}")
 
+    # HTTP 4xx / 5xx は文面によらず failed（権限・メソッドブロック等を blocked と誤認して控えに残さない）
     if http_status != 200:
         err_msg = _api_error_message(http_status, body, api_key)
-        status = "blocked" if _is_blocked_text(err_msg) else "failed"
-        return _finish(status, reason=err_msg)
+        return _finish("failed", reason=err_msg)
+
+    # HTTP 200 の返答は解析前に生のまま保存する（想定外スキーマでも手がかりと画像を失わない）
+    _save_raw_response(packet_dir, body, api_key)
 
     try:
         inter = json.loads(body.decode("utf-8"))
     except ValueError as error:
-        return _finish("failed", reason=f"返答の JSON を読めません: {error}")
+        return _finish("failed", reason=f"返答の JSON を読めません（生返答は {RAW_RESPONSE_NAME} に保存済み）: {error}", raw_saved=True)
 
     inter_id = inter.get("id")
     while inter.get("status") in PENDING_STATUSES and inter_id:
         remaining = timeout_s - (time.monotonic() - started)
         if remaining <= 0:
-            return _finish("failed", reason=f"タイムアウト（{timeout_s:g} 秒）", usage=_extract_usage(inter), interaction_id=inter_id)
+            return _finish("failed", reason=f"タイムアウト（{timeout_s:g} 秒）", usage=_extract_usage(inter), interaction_id=inter_id, raw_saved=True)
         sleep_fn(min(POLL_INTERVAL_S, max(0.1, remaining)))
         poll_url = f"{API_BASE}/interactions/{urllib.parse.quote(str(inter_id), safe='')}"
         try:
             p_status, p_body = _http_json("GET", poll_url, api_key, None, max(10.0, remaining), opener=opener)
         except Exception as error:
-            return _finish("failed", reason=f"ポーリング通信エラー: {error}", usage=_extract_usage(inter), interaction_id=inter_id)
+            return _finish("failed", reason=f"ポーリング通信エラー: {error}", usage=_extract_usage(inter), interaction_id=inter_id, raw_saved=True)
         if p_status != 200:
-            return _finish("failed", reason=_api_error_message(p_status, p_body, api_key), usage=_extract_usage(inter), interaction_id=inter_id)
+            return _finish("failed", reason=_api_error_message(p_status, p_body, api_key), usage=_extract_usage(inter), interaction_id=inter_id, raw_saved=True)
+        _save_raw_response(packet_dir, p_body, api_key)
         try:
             inter = json.loads(p_body.decode("utf-8"))
         except ValueError as error:
-            return _finish("failed", reason=f"ポーリング返答の JSON を読めません: {error}", interaction_id=inter_id)
+            return _finish("failed", reason=f"ポーリング返答の JSON を読めません: {error}", interaction_id=inter_id, raw_saved=True)
 
     inter_status = str(inter.get("status") or "").lower()
     usage = _extract_usage(inter)
@@ -529,17 +582,16 @@ def run_request(
     if inter_status and inter_status != "completed":
         err_detail = inter.get("error") or inter_status
         reason = f"status={inter_status}: {json.dumps(err_detail, ensure_ascii=False)[:600]}"
-        status = "blocked" if (inter_status in BLOCKED_STATUSES or _is_blocked_text(reason)) else "failed"
-        return _finish(status, reason=reason, usage=usage, interaction_id=inter_id, served_model=served_model)
+        status = "blocked" if _is_content_refusal_response(inter) else "failed"
+        return _finish(status, reason=reason, usage=usage, interaction_id=inter_id, served_model=served_model, raw_saved=True)
 
     images, texts = extract_model_images(inter)
     joined_text = "\n".join(texts).strip() or None
     if not images:
-        reason = f"出力画像がありません（text={joined_text[:300] if joined_text else 'なし'}）"
-        status = "blocked" if (joined_text and _is_blocked_text(joined_text)) else "failed"
-        return _finish(status, reason=reason, usage=usage, interaction_id=inter_id, text=joined_text, served_model=served_model)
+        reason = f"出力画像がありません（生返答は {RAW_RESPONSE_NAME} に保存済み。text={joined_text[:300] if joined_text else 'なし'}）"
+        status = "blocked" if _is_content_refusal_response(inter) else "failed"
+        return _finish(status, reason=reason, usage=usage, interaction_id=inter_id, text=joined_text, served_model=served_model, raw_saved=True)
 
-    # layers 以外は最後の出力画像だけを使う（考える途中の絵や前段の絵を混ぜない）
     selected = images if kind == "layers" else [images[-1]]
     out_dir.mkdir(parents=True, exist_ok=True)
     saved_outputs = []
@@ -553,15 +605,15 @@ def run_request(
             if not is_allowed_api_url(uri):
                 return _finish(
                     "failed",
-                    reason=f"許可されていないホストの画像 uri は取得しません（{urllib.parse.urlparse(uri).hostname or uri}）",
-                    usage=usage, interaction_id=inter_id, served_model=served_model,
+                    reason=f"許可されていないホストの画像 uri は取得しません（{urllib.parse.urlparse(uri).hostname or uri}。生返答は {RAW_RESPONSE_NAME} に保存済み）",
+                    usage=usage, interaction_id=inter_id, served_model=served_model, raw_saved=True,
                 )
             try:
                 u_status, img_bytes = _http_json("GET", uri, api_key, None, timeout_s, opener=opener)
             except Exception as error:
-                return _finish("failed", reason=f"出力画像の取得に失敗しました: {error}", usage=usage, interaction_id=inter_id, served_model=served_model)
+                return _finish("failed", reason=f"出力画像の取得に失敗しました: {error}", usage=usage, interaction_id=inter_id, served_model=served_model, raw_saved=True)
             if u_status != 200:
-                return _finish("failed", reason=_api_error_message(u_status, img_bytes, api_key), usage=usage, interaction_id=inter_id, served_model=served_model)
+                return _finish("failed", reason=_api_error_message(u_status, img_bytes, api_key), usage=usage, interaction_id=inter_id, served_model=served_model, raw_saved=True)
 
         fname = f"layer_{idx:02d}{ext}" if kind == "layers" else f"out_{idx:02d}{ext}"
         dest = out_dir / fname
@@ -572,13 +624,15 @@ def run_request(
             "file": rel,
             "role": role,
             "sha256": hashlib.sha256(img_bytes).hexdigest(),
-            "pixel_sha256": None,  # Orpheus の run_job 側で Pillow により補完する
+            "pixel_sha256": None,
             "size": image_dimensions(img_bytes),
             "format": ext.lstrip(".").upper(),
             "mode": None,
         })
 
-    return _finish("ok", outputs=saved_outputs, usage=usage, interaction_id=inter_id, text=joined_text, served_model=served_model)
+    # 正常完了時は base64 本体を除いた構造控えに差し替える
+    _save_redacted_response(packet_dir, inter, api_key)
+    return _finish("ok", outputs=saved_outputs, usage=usage, interaction_id=inter_id, text=joined_text, served_model=served_model, raw_saved=True)
 
 
 def main(argv=None) -> int:

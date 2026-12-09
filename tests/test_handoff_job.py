@@ -141,21 +141,30 @@ def test_cache_distinguishes_adapter_tool_and_caches_blocked(tmp_path):
     base_path = _write_rgb(tmp_path / "base.png", base)
     job_path = _write_edit_job(tmp_path / "edit.json", base_path, [[128, 128, 384, 384]])
 
-    # 1. 代役（image-standin）で実行したあと、別名アダプタ（other-engine）を呼ぶとキャッシュを使わず退避→再実行される
-    standin = _write_adapter(tmp_path / "a1.json", tool="image-standin", sends_data=False, extra_args=["--fill", "10,20,30"])
-    other = _write_adapter(tmp_path / "a2.json", tool="other-engine", sends_data=False, extra_args=["--fill", "200,10,10"])
-    code, r1, err = run_cli("handoff", "run", job_path, "--adapter", standin, "--out", tmp_path / "pkt")
-    assert code == 0 and r1["cached"] is False, err
-    code, r2, err = run_cli("handoff", "run", job_path, "--adapter", other, "--out", tmp_path / "pkt")
-    assert code == 0 and r2["cached"] is False and r2["outputs"][0]["sha256"] != r1["outputs"][0]["sha256"], err
-    assert (tmp_path / "pkt" / "history" / "run_001" / "result.json").is_file()
+    # 1. 設定の tool 名（my-standin）とアダプタが result.json に書く tool.name（image-standin）が食い違っても
+    #    Orpheus が記録した x_adapter_tool で照合され、2 回目はキャッシュが効く（history が増えない）
+    custom = _write_adapter(tmp_path / "custom.json", tool="my-standin", sends_data=False, extra_args=["--fill", "10,20,30"])
+    code, c1, err = run_cli("handoff", "run", job_path, "--adapter", custom, "--out", tmp_path / "pkt_custom")
+    assert code == 0 and c1["cached"] is False, err
+    saved_res = json.loads((tmp_path / "pkt_custom" / "result.json").read_text(encoding="utf-8"))
+    assert saved_res["x_adapter_tool"] == "my-standin" and saved_res["tool"]["name"] == "image-standin"
+    code, c2, err = run_cli("handoff", "run", job_path, "--adapter", custom, "--out", tmp_path / "pkt_custom")
+    assert code == 0 and c2["cached"] is True, err
+    assert not (tmp_path / "pkt_custom" / "history").exists()
 
-    # 2. blocked になった依頼は、同じアダプタで再実行してもキャッシュから返り黙って再送しない
-    blk = _write_adapter(tmp_path / "blk.json", tool="image-standin", sends_data=False, extra_args=["--block", "safety_filter"])
+    # 2. 別名アダプタ（other-engine）を呼ぶとキャッシュを使わず退避（response_raw.json 含む）→再実行される
+    (tmp_path / "pkt_custom" / "response_raw.json").write_text('{"raw": 1}\n', encoding="utf-8")
+    other = _write_adapter(tmp_path / "a2.json", tool="other-engine", sends_data=False, extra_args=["--fill", "200,10,10"])
+    code, r2, err = run_cli("handoff", "run", job_path, "--adapter", other, "--out", tmp_path / "pkt_custom")
+    assert code == 0 and r2["cached"] is False and r2["outputs"][0]["sha256"] != c1["outputs"][0]["sha256"], err
+    assert (tmp_path / "pkt_custom" / "history" / "run_001" / "result.json").is_file()
+    assert (tmp_path / "pkt_custom" / "history" / "run_001" / "response_raw.json").is_file()
+
+    # 3. blocked になった依頼は、同じアダプタで再実行してもキャッシュから返り黙って再送しない
+    blk = _write_adapter(tmp_path / "blk.json", tool="my-blk", sends_data=False, extra_args=["--block", "safety_filter"])
     code, b1, _ = run_cli("handoff", "run", job_path, "--adapter", blk, "--out", tmp_path / "pkt_blk")
     assert code == 1 and b1["status"] == "blocked" and b1["cached"] is False
-    # 同じ tool 名の別設定（ok を返す）を渡しても、blocked の控えが返って再実行されない
-    ok_same = _write_adapter(tmp_path / "ok_same.json", tool="image-standin", sends_data=False)
+    ok_same = _write_adapter(tmp_path / "ok_same.json", tool="my-blk", sends_data=False)
     code, b2, _ = run_cli("handoff", "run", job_path, "--adapter", ok_same, "--out", tmp_path / "pkt_blk")
     assert code == 1 and b2["status"] == "blocked" and b2["cached"] is True
 
@@ -202,9 +211,36 @@ def test_large_and_wide_image_auto_crop_and_paste_back(tmp_path):
     wide_crop = handoff_job.plan_edit_crop(4096, 1024, [[1400, 200, 2500, 800]], margin=64)
     cw, ch = wide_crop[2] - wide_crop[0], wide_crop[3] - wide_crop[1]
     assert ch == 1024 and cw == 1280
+    # 端に近い 1400×800 の範囲は既定余白 128 でも画像端で切り詰められて止まらない（1024 の高さに収まる）
+    edge_crop = handoff_job.plan_edit_crop(4096, 1024, [[1000, 112, 2400, 912]], margin=128)
+    assert edge_crop[3] - edge_crop[1] == 1024 and edge_crop[2] - edge_crop[0] <= 2048
     # 短辺が 512 未満の細長画像（3000×400）は手元で停止する
     with pytest.raises(PipelineError, match="512"):
         handoff_job.plan_edit_crop(3000, 400, [[1000, 50, 1500, 350]], margin=32)
+
+
+def test_exif_oriented_jpeg_base_passes_request_run_check_restore(tmp_path):
+    """EXIF Orientation=6 の 1024×768 JPEG（正立 768×1024）でも、check --job と --restore が正立で一致して通る。"""
+    raw_arr = np.full((768, 1024, 3), 70, dtype=np.uint8)
+    raw_arr[100:200, 100:300] = [200, 120, 40]
+    img = Image.fromarray(raw_arr, mode="RGB")
+    exif = img.getexif()
+    exif[274] = 6  # Rotate 90 CW -> 正立は 768×1024
+    base_jpg = tmp_path / "portrait_exif.jpg"
+    img.save(base_jpg, format="JPEG", quality=95, exif=exif)
+
+    job_path = _write_edit_job(tmp_path / "exif_job.json", base_jpg, [[200, 300, 500, 700]])
+    adapter = _write_adapter(tmp_path / "st.json", sends_data=False, extra_args=["--fill", "20,210,180"])
+    code, req_out, err = run_cli("handoff", "request", job_path, "--out", tmp_path / "pkt")
+    assert code == 0 and req_out["inputs"][0]["size"] == [768, 1024], err
+
+    code, res, err = run_cli("handoff", "run", job_path, "--adapter", adapter, "--out", tmp_path / "pkt")
+    assert code == 0 and res["outputs"][0]["size"] == [768, 1024], err
+
+    restored_path = tmp_path / "restored_exif.png"
+    code, chk, err = run_cli("handoff", "check", "--job", tmp_path / "pkt", "--restore", restored_path, "--feather", "4")
+    assert code == 0 and chk["status"] == "pass" and chk["outside_changed"] == 0, err
+    assert Image.open(restored_path).size == (768, 1024)
 
 
 def test_alpha_restore_preserves_every_outside_rgba_pixel(tmp_path):

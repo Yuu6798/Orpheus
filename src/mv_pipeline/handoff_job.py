@@ -40,6 +40,7 @@ REQUEST_NAME = "request.json"
 LOCAL_META_NAME = "packet_local.json"
 RESULT_NAME = "result.json"
 LOG_NAME = "adapter.log"
+RAW_RESPONSE_NAME = "response_raw.json"
 HISTORY_DIR = "history"
 
 KINDS = ("edit", "layers", "cutout", "depth", "normal", "upscale", "generate")
@@ -321,11 +322,14 @@ def plan_edit_crop(width, height, regions, scale=1.0, margin=DEFAULT_CROP_MARGIN
     xs1 = [int(round(r[2] * scale)) for r in regions]
     ys1 = [int(round(r[3] * scale)) for r in regions]
     rx0, ry0, rx1, ry1 = max(0, min(xs0)), max(0, min(ys0)), min(width, max(xs1)), min(height, max(ys1))
-    need_w = (rx1 - rx0) + margin * 2
-    need_h = (ry1 - ry0) + margin * 2
+    # 端の近くでは画像の外へはみ出す余白を切り詰めて必要幅・高さを求める
+    eff_x0, eff_x1 = max(0, rx0 - margin), min(width, rx1 + margin)
+    eff_y0, eff_y1 = max(0, ry0 - margin), min(height, ry1 + margin)
+    need_w = eff_x1 - eff_x0
+    need_h = eff_y1 - eff_y0
     crop_w, crop_h = _choose_crop_size(width, height, need_w, need_h, max_side)
-    cx = (rx0 + rx1) / 2.0
-    cy = (ry0 + ry1) / 2.0
+    cx = (eff_x0 + eff_x1) / 2.0
+    cy = (eff_y0 + eff_y1) / 2.0
     x0 = int(round(cx - crop_w / 2.0))
     y0 = int(round(cy - crop_h / 2.0))
     x0 = max(0, min(x0, width - crop_w))
@@ -641,7 +645,7 @@ def load_adapter(path):
         raise PipelineError(f"アダプタの設定の argv[0] は存在する実行ファイルの絶対パスにしてください: {argv[0]}")
     if not isinstance(config.get("sends_data"), bool):
         raise PipelineError("アダプタの設定に sends_data（素材を外部へ送るなら true、手元で動くなら false）を書いてください")
-    timeout = config.get("timeout_s", 600)
+    timeout = config.get("timeout_s", 660)
     if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not timeout > 0:
         raise PipelineError(f"アダプタの設定の timeout_s は正の秒にしてください: {timeout!r}")
     return {**config, "path": str(path.resolve()), "sha256": sha256(path), "timeout_s": float(timeout)}
@@ -687,12 +691,13 @@ def read_result(result_path, expected_request_sha, packet_dir=None):
 
 
 def _archive_existing_result(packet_dir: Path) -> Path | None:
-    """既存の result.json・outputs/・adapter.log を history/run_NNN/ へ退避する（seed 非対応のため消さない）。"""
+    """既存の result.json・outputs/・adapter.log・response_raw.json を history/run_NNN/ へ退避する（seed 非対応のため消さない）。"""
     result_path = packet_dir / RESULT_NAME
     outputs_dir = packet_dir / "outputs"
     log_path = packet_dir / LOG_NAME
+    raw_resp_path = packet_dir / RAW_RESPONSE_NAME
     has_outputs = outputs_dir.is_dir() and any(outputs_dir.iterdir())
-    if not result_path.exists() and not has_outputs and not log_path.exists():
+    if not result_path.exists() and not has_outputs and not log_path.exists() and not raw_resp_path.exists():
         return None
     hist_root = packet_dir / HISTORY_DIR
     hist_root.mkdir(parents=True, exist_ok=True)
@@ -710,11 +715,13 @@ def _archive_existing_result(packet_dir: Path) -> Path | None:
         shutil.move(str(outputs_dir), str(dest / "outputs"))
     if log_path.exists():
         shutil.move(str(log_path), str(dest / LOG_NAME))
+    if raw_resp_path.exists():
+        shutil.move(str(raw_resp_path), str(dest / RAW_RESPONSE_NAME))
     return dest
 
 
 def _cached_result(packet_dir: Path, request_sha: str, adapter_tool: str):
-    """同じ request_sha256 かつ同じアダプタ（tool.name）の控えがあれば返す（ok / blocked のどちらも再利用）。"""
+    """同じ request_sha256 かつ同じアダプタ設定（x_adapter_tool、無ければ tool.name）の控えがあれば返す（ok / blocked とも再利用）。"""
     result_path = packet_dir / RESULT_NAME
     if not result_path.is_file():
         return None
@@ -722,7 +729,8 @@ def _cached_result(packet_dir: Path, request_sha: str, adapter_tool: str):
         result = read_result(result_path, request_sha, packet_dir=packet_dir)
     except PipelineError:
         return None
-    if (result.get("tool") or {}).get("name") != adapter_tool:
+    recorded_tool = result.get("x_adapter_tool") or (result.get("tool") or {}).get("name")
+    if recorded_tool != adapter_tool:
         return None
     if result["status"] == "ok" and result["outputs"]:
         return result
@@ -791,8 +799,10 @@ def run_job(job_path, adapter_path, out=None, allow_send=False, force=False):
         raise PipelineError(f"アダプタが結果 {result_path} を書きませんでした（ログ: {log_path}）")
 
     result = read_result(result_path, request_sha, packet_dir=packet_dir)
+    # 起動したアダプタ設定の tool 名を Orpheus 側で結果へ記録する（アダプタ自身の tool.name と食い違っても控えが効くようにする）
+    changed = result.get("x_adapter_tool") != adapter["tool"]
+    result["x_adapter_tool"] = adapter["tool"]
     # pixel_sha256 が未記入の出力があれば Orpheus 側で補完して保存
-    changed = False
     for item in result["outputs"]:
         if not item.get("pixel_sha256"):
             full = _safe_packet_file(packet_dir, item["file"])
@@ -972,15 +982,21 @@ def check_from_job(
     out_dir = Path(out).resolve() if out else (packet_dir / "handoff_report")
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # 元絵に透過がある場合は、送信時と同じ背景色（alpha_fill）で不透明化した元絵を比較の基準にする
+    # 元絵に透過または EXIF 向き（Orientation）がある場合は、送信時と同じ正立・不透明化済みの写しを比較の基準にする
     check_base = base_path
     had_alpha = bool(edit.get("had_alpha"))
-    if had_alpha:
-        alpha_fill = tuple(edit.get("alpha_fill") or DEFAULT_ALPHA_FILL)
-        flat_base_path = out_dir / "flattened_base.png"
-        with Image.open(base_path) as bimg:
-            flatten_alpha(ImageOps.exif_transpose(bimg), fill=alpha_fill).save(flat_base_path, format="PNG")
-        check_base = flat_base_path
+    with Image.open(base_path) as raw_bimg:
+        exif_orient = raw_bimg.getexif().get(274, 1)  # EXIF Orientation tag (1 = normal)
+        needs_orient = exif_orient not in (None, 1)
+        if had_alpha:
+            alpha_fill = tuple(edit.get("alpha_fill") or DEFAULT_ALPHA_FILL)
+            flat_base_path = out_dir / "flattened_base.png"
+            flatten_alpha(ImageOps.exif_transpose(raw_bimg), fill=alpha_fill).save(flat_base_path, format="PNG")
+            check_base = flat_base_path
+        elif needs_orient:
+            oriented_base_path = out_dir / "oriented_base.png"
+            ImageOps.exif_transpose(raw_bimg).convert("RGB").save(oriented_base_path, format="PNG")
+            check_base = oriented_base_path
 
     check_target = delivered_path
     paste_info = None
@@ -1053,7 +1069,7 @@ def check_from_job(
             out=out_dir,
         )
 
-    if had_alpha:
+    if had_alpha or check_base != base_path:
         report["base"] = {"name": base_path.name, "sha256": actual_base_sha}
 
     if paste_info and paste_info["resized"]:
