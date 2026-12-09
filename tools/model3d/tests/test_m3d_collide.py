@@ -167,8 +167,8 @@ def test_closest_points_spatial_matches_bruteforce_exactly():
     assert np.array_equal(got_pt, exp_pt)
 
 
-def test_closest_points_handles_degenerate_zero_area_triangle():
-    """面積 0 のつぶれた三角形でも NaN にならず最も近い頂点を返す。"""
+def test_closest_points_degenerate_triangle_uses_finite_fallback():
+    """面積 0 のつぶれた三角形に対し、新しい実装の最近傍頂点フォールバックが有限値を返すことの確認（修正前もゼロ除算ガードがあり NaN は再現せず）。"""
     degen = Mesh([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]], [[0, 1, 2]])
     pts = np.array([[0.1, 0.5, 0.0], [1.9, -0.5, 0.0]], dtype=np.float64)
     cp, dist, idx = collide.closest_points(pts, degen)
@@ -177,8 +177,8 @@ def test_closest_points_handles_degenerate_zero_area_triangle():
     assert np.allclose(cp[0], [0.1, 0.0, 0.0]) or np.allclose(cp[0], [0.0, 0.0, 0.0])
 
 
-def test_spatial_nearest_handles_large_span_without_int64_overflow():
-    """格子数が int64 上限を超える大きな座標範囲でもオーバーフローせず正確な最近傍を返す。"""
+def test_spatial_nearest_structured_key_path_on_large_span():
+    """格子総数が int64 上限を超える大きな座標範囲で、構造化キー経路が総当たりと同じ最近傍を返すことの確認（修正前でも誤答は再現せず）。"""
     from model3d import spatial
     ref = np.array([[0.0, 0.0, 0.0], [1e7, 1e7, 1e7], [1e7 + 0.25, 1e7, 1e7]], dtype=np.float64)
     query = np.array([[0.1, 0.0, 0.0], [1e7 + 0.2, 1e7, 1e7]], dtype=np.float64)
@@ -188,7 +188,7 @@ def test_spatial_nearest_handles_large_span_without_int64_overflow():
 
 
 def test_closest_points_and_push_out_ignore_unreferenced_vertices():
-    """どの面からも参照されない孤立頂点がクエリ点の直上にあっても、2段空間索引が面を誤枝刈りせず push_out も正常に動く。"""
+    """新しい 2 段空間索引の枝刈りの確認（修正前は総当たりなので起きない）。孤立頂点がクエリ点の直上にあっても面を誤枝刈りせず push_out も一致する。"""
     base = _bumpy_sphere(16, 24)
     tri = base.triangle_points()
     assert len(tri) > 128

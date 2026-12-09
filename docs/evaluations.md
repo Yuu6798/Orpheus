@@ -19,7 +19,7 @@ PR の本文だけに書いた結果は、資料を読んで動くエージェ�
 | `eval.inspect.recall_records.2026-12-01` | 2026-12-01 | 制作記録にある時刻付きの傷の指摘と、同じ版の検品の報告（記録から数えた実測） | ユウの指摘のうち同じ版に検品の報告があったのは 2 件だけで、人が見る一覧（演出の時刻と重ならない出来事）に出ていたのは 0 件。Claude・Codex が見つけた 24 件では一覧に 6 件（偶然なら 0.07）。止まったコマは 12 件中 10 件に時刻も種類も合う出来事があった（二段目。偶然なら 0.04）が、一覧に出たのは 5 件。手や腕の崩れは一覧に 8 件中 1 件で偶然と同じくらいで、絵の傷は二段目で 1 件も確かめられなかった。i2v の下書きは出来事 0 件で、5 件とも見落とした | `mv.inspect.check`・`mv.inspect.recall` |
 | `eval.shorts_inspect.with_without.2026-12-01` | 2026-12-01 | 30 秒の歌詞付き Shorts を作る依頼と、映像を検品して 1 回直す依頼で、Orpheus を使う側と使わない側 | 歌詞付き Shorts と映像の検品の 2 課題（各 3 組）で、Orpheus を使う側はトークン 2.21 倍・1.31 倍、時間 1.12 倍・0.95 倍、ツール呼び出し 1.61 倍・1.47 倍（Shorts・検品の順、平均）。事前に決めた「トークンと時間がともに 2 割以上少ない」には、どちらも届かなかった。技術の採点は 12 本とも合格し、出来の匿名判定はしていない。Shorts の Orpheus を使う側は 3 本とも FFmpeg 9.1 で書き出しが一度止まった（#330 で直した） | `workflow.lyric_mv`・`workflow.external_renderer`・`workflow.inspect_and_repair`・`mv.inspect.check` |
 | `eval.inspect.cue_reclassification.2026-12-07` | 2026-12-07 | 同じ検出イベントに対するcueの説明と、先頭表の閲覧順 | 同じ実制作の検品7報告・851件を再検出せずに表示だけ再分類し、旧一覧のcue無し54件に対し、未説明の信号を含む出来事は306件になった。freezeを含む106件はすべて未説明として残る。各報告の先頭最大30件には合計147件、そのうちfreezeは62件。検出率・真偽・閲覧時間は測っていない | `mv.inspect.check` |
-| `eval.perf_optimization.microbench.2026-12-09` | 2026-12-09 | PR #344 によるアルゴリズム・ROI・キャッシュ最適化の前後（合成マイクロベンチマーク） | 合成マイクロベンチマーク（単一 Windows 端末）で、model3d の衝突判定・押し出しが 0.10 倍（約 10 倍高速）、inspect の静止・急変検出が 0.05〜0.14 倍、overlay 合成が 0.17 倍、blur・LUT・スライス・カタログ検索が 0.28〜0.35 倍になった（実作品の通し時間やエージェント重さは未測定） | `model3d.collision.push_out`・`model3d.mesh.transfer_parts`・`model3d.texture.project_reference`・`mv.overlay`・`mv.fx.clips`・`mv.inspect.check`・`mv.gate.flashes`・`orpheus.search` |
+| `eval.perf_optimization.microbench.2026-12-09` | 2026-12-09 | PR #344（`a5edab68` → `68ed17f`）のアルゴリズム・ROI・キャッシュ最適化の前後（合成入力・交互 3 周） | a5edab68 と 68ed17f の交互 3 周比較（単一 Windows 端末・合成入力）で、大きなメッシュの衝突判定・押し出しが 0.04〜0.06 倍、狭い帯の overlay 合成が 0.08 倍、全有限系列の spikes が 0.08 倍・重複少数の _frozen が 0.01 倍になったが、入力の形しだいで効かない・遅くなる場合がある（先頭 NaN の spikes は 0.87 倍、全面 overlay は 1.05 倍、小さいメッシュの closest_points は 1.55〜1.69 倍、int64 超過の spatial.nearest は 2.83〜4.78 倍、build_catalog 初回は 1.27 倍） | `model3d.collision.push_out`・`model3d.mesh.transfer_parts`・`model3d.texture.project_reference`・`mv.overlay`・`mv.fx.clips`・`mv.inspect.check`・`mv.gate.flashes`・`orpheus.search` |
 
 ## まだ測っていないこと
 
@@ -130,17 +130,50 @@ setup と Codex 依頼文を更新後に再取得し、本文と SHA-256 が保�
 
 ## ホットパス最適化マイクロベンチマーク（2026-12-09）
 
-`eval.perf_optimization.microbench.2026-12-09` は、PR #344 における `model3d`・`mv_pipeline`・`orpheus_catalog` の計算量削減・ROI 処理・キャッシュ化の効果を、合成入力のマイクロベンチマークで `origin/main`（`a5edab68`）と最適化後（`5a0ee52`）で比較した記録（`kind: static_proxy`、エージェント未実行）。
+`eval.perf_optimization.microbench.2026-12-09` は、PR #344 における `model3d`・`mv_pipeline`・`orpheus_catalog` の計算量削減・ROI 処理・キャッシュ化の効果を、マージ直前の `a5edab68` とマージ後の `68ed17f` で比較した記録（`kind: static_proxy`、エージェント未実行）。当初 `5a0ee52`（CI 失敗・未マージ）で記録していた値を、既存記録の更新慣行に合わせて `a5edab68` vs `68ed17f` の交互 3 周実測で書き直した。
 
-- **計測環境**: 単一 Windows 11 端末、Python 3.13.17、NumPy 2.3.5、Pillow 13.0.0、OpenCV。
-- **合成入力の条件**:
-  - 衝突・断面: 64×64 UV 球（8,064 三角形）に対する 1,500 クエリ点／100 断面スライス。
-  - 最近傍探索: 8,400 参照点（うち 400 点は密集クラスタ）に対する 4,000 クエリ点。
-  - テクスチャぼかし: 1024×1024×3 `float64`、`sigma=4.0`。
-  - FX 合成・下ごしらえ: 1920×1080 キャンバス上の 110×1000 歌詞帯（`backdrop`/`shadow`/`glow` 付き）と 1080p LUT 適用。
-  - 検品・明滅検出: 5,400 コマ相当（30 fps × 3 分）の合成差分／輝度系列。
-  - カタログ: 全件ビルド（`runtime=False`, warm）および 5 種クエリ × 4 周（20 検索）。
-- **限界と未測定**: 実制作の動画デコード・ffmpeg 書き出し・Blender 起動・Remotion ブラウザ描画を含むエンドツーエンド所要時間、Linux/macOS 環境での差分、ならびに AI エージェントのトークン・手戻りへの影響は未測定。`build_catalog` と `prepare_layer` は遅延 import 完了後の warm 値であり、cold 初回実行時は初回 import コストが加算される。
+- **計測環境と測り方**: 単一 Windows 11 端末、Python 3.13.17、NumPy 2.3.5、Pillow 13.0.0、OpenCV。同一スクリプト・同一入力を用い、`a5edab68` と `68ed17f` を毎回新しいプロセスで交互に 3 周（`before → after` × 3）実行し、各周で初回（`first`）と 2 回目以降の中央値（`warm`）を分離して 3 周の中央値を代表値とした。
+
+### 実測結果（`a5edab68` → `68ed17f`、3 周中央値）
+
+| 項目（入力の形） | 初回 `first`（前 → 後・比） | 2 回目以降 `warm`（前 → 後・比） | 備考 |
+| --- | ---: | ---: | --- |
+| `inspect.detect._frozen`（5,400f・重複 55） | 73.33 → 7.62 ms（0.10×） | 66.55 → 0.59 ms（0.01×） | 重複候補のみ評価 |
+| `inspect.detect._frozen`（5,400f・半分重複） | 64.24 → 23.92 ms（0.37×） | 60.81 → 24.54 ms（0.40×） | 2 コマ打ち相当では短縮幅が縮小 |
+| `inspect.detect.spikes`（5,400f・全要素有限） | 56.39 → 5.08 ms（0.09×） | 57.26 → 4.78 ms（0.08×） | 全要素有限時のみ高速経路 |
+| `inspect.detect.spikes`（5,400f・先頭 NaN） | 54.96 → 48.08 ms（0.87×） | 55.12 → 47.89 ms（0.87×） | `detect.py` の実呼び出し 7 か所はこの形 |
+| `fx.overlay.composite`（1080p 狭い歌詞帯） | 58.14 → 4.95 ms（0.09×） | 58.73 → 4.66 ms（0.08×） | 110×1000 帯の ROI 限定 |
+| `fx.overlay.composite`（1080p 全面アルファ） | 60.35 → 61.19 ms（1.01×） | 58.56 → 61.54 ms（1.05×） | 全面では ROI 探索分だけ遅くなる |
+| `fx.overlay.composite`（1080p 対角 2 隅） | 59.33 → 60.87 ms（1.03×） | 59.16 → 60.45 ms（1.02×） | 囲み箱が画面全体になり遅くなる |
+| `gate.flashes.busiest`（5,400f・静かな列） | 17.12 → 3.11 ms（0.18×） | 16.77 → 3.10 ms（0.18×） | 静かな窓の事前スキップ |
+| `gate.flashes.busiest`（5,400f・変化の多い列） | 13.64 → 11.72 ms（0.86×） | 13.50 → 11.70 ms（0.87×） | 変化が多いとスキップが効きにくい |
+| `fx.clipprep.apply_lut`（1080p） | 11.35 → 2.76 ms（0.24×） | 11.31 → 1.37 ms（0.12×） | `cv2.LUT` 適用 |
+| `fx.layering.prepare_layer`（1080p 狭い歌詞帯） | 136.84 → 62.43 ms（0.46×） | 111.51 → 40.93 ms（0.37×） | 狭い帯の ROI ぼかし |
+| `model3d.collide.push_out`（1,500p × 8,064t） | 3,123.01 → 130.44 ms（0.04×） | 3,135.44 → 129.89 ms（0.04×） | 2 段空間索引＋ray-grid 再利用 |
+| `model3d.collide.closest_points`（1,500p × 8,064t） | 3,036.26 → 167.82 ms（0.06×） | 3,041.54 → 170.61 ms（0.06×） | 大規模メッシュ |
+| `model3d.collide.closest_points`（12t × 2,000p） | 6.62 → 10.87 ms（1.64×） | 6.31 → 10.68 ms（1.69×） | 小規模メッシュでは遅くなる |
+| `model3d.collide.closest_points`（2,976t × 15p） | 11.68 → 17.31 ms（1.48×） | 12.08 → 18.66 ms（1.55×） | 点数が少ないと遅くなる |
+| `model3d.spatial.nearest`（4,000q × 8,400ref） | 77.35 → 26.15 ms（0.34×） | 77.98 → 26.80 ms（0.34×） | 標準的な範囲 |
+| `model3d.spatial.nearest`（10 万 q × 20 万 ref） | 1,003.35 → 1,013.80 ms（1.01×） | 1,029.23 → 1,022.00 ms（0.99×） | ほぼ差なし |
+| `model3d.spatial.nearest`（2 クラスタ 1e6 離隔・int64 超過） | 235.62 → 1,077.74 ms（4.57×） | 237.84 → 1,136.35 ms（4.78×） | 構造化キー経路で遅くなる |
+| `model3d.spatial.nearest`（広域一様 cell=0.5・int64 超過） | 48.41 → 133.47 ms（2.76×） | 46.98 → 132.80 ms（2.83×） | 構造化キー経路で遅くなる |
+| `model3d.texture.blur`（1024×1024, σ=4） | 652.93 → 168.80 ms（0.26×） | 661.45 → 169.82 ms（0.26×） | 作業バッファ再利用 |
+| `model3d.slices.section_loops`（100 × 8,064t） | 105.94 → 18.79 ms（0.18×） | 103.95 → 18.14 ms（0.17×） | ベクトル化 |
+| `model3d.fingerprint`（初回 1 回） | 24.89 → 15.81 ms（0.64×） | — | OS キャッシュ後の初回（1 周目は 1,554.7 → 1,121.1 ms） |
+| `model3d.fingerprint`（×5 回） | 104.65 → 3.04 ms（0.03×） | 102.38 → 2.31 ms（0.02×） | 2 回目以降のキャッシュ効果 |
+| `catalog.search_catalog`（×20 クエリ） | 101.83 → 25.73 ms（0.25×） | 97.42 → 22.24 ms（0.23×） | 正規化・n-gram メモ化 |
+| `catalog.build_catalog(runtime=False)` | 158.82 → 202.24 ms（1.27×） | 39.27 → 20.35 ms（0.52×） | プロセス内初回は遅い、warm は約 1.9 倍高速 |
+| CLI `orpheus search`（新プロセス全体） | 676.42 → 536.41 ms（0.79×） | — | 遅延 import 込みのコマンド全体 |
+| CLI `model3d ops`（新プロセス全体） | 468.58 → 213.52 ms（0.46×） | — | 遅延 import 込みのコマンド全体 |
+| `tests/test_deliver.py` 単体（新プロセス） | 34.78 → 13.82 s（0.40×） | — | CI 全体の時間は環境揺れが大きく効果に数えない |
+
+- **高速化に数えない項目**: `model3d.mesh.weld` は 4,596 頂点（37.39 → 37.35 ms, 1.00×）・7,200 頂点（62.18 → 58.73 ms, 0.95×）・80,000 頂点（853.05 → 774.58 ms, 0.91×）と顕著な差がないため高速化に含めない。
+- **出力一致の範囲と例外**:
+  - `model3d.collide.closest_points`: 13 種のメッシュのうち 11 種（同点が多い格子を含む）で `a5edab68` とビット単位で一致。ただしつぶれた三角形を含むメッシュでは一部点（770 点中 1 点）で異なる三角形・距離になり得るほか、1e-8 規模の極小座標では `collide.py` の `1e-30` 絶対閾値により結果が大きく変わる。
+  - `model3d.blender_adapter.slices.section_loops`: 点の並び順と浮動小数点最下位 1 ビット（最大差約 2.2e-16）が変わり得る。
+  - `model3d.spatial.nearest`: 返却する `index` と距離は一致するが、報告辞書の `passes`・`brute_force`（`mesh.transfer_parts` の `search` 報告に出力）は変わり得る。
+  - Blender アダプタ 4 本（`arm_overlap.py`・`cloth_layer_check.py`・`vrm_avoid_hair_arm.py`・`slices.py`）: 本物の Blender 5.2.4 LTS 上で合成 `.blend` に `a5edab68` と `68ed17f` を通して報告数値が一致することを確認（`vrm_avoid_hair_arm.py` の BVH 再利用は当たり判定メッシュが髪ボーンで変形しない前提）。
+- **限界と未測定**: 実制作の動画デコード・ffmpeg 書き出し・実制作 VRM / ダンス `.blend` での Blender 実行・Remotion ブラウザ描画を含むエンドツーエンド所要時間、Linux/macOS 環境での差分、ならびに AI エージェントのトークン・手戻りへの影響は未測定。
 
 ## 記録のしかた
 
