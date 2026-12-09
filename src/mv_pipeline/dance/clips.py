@@ -69,20 +69,38 @@ class _Bt709Capture:
         self.process.wait()
 
 
+def _open_cv_header(path):
+    """OpenCV で動画を開き (cap, fps, width, height) を返す（1 コマも復号しない）。"""
+    path = Path(path)
+    if not path.is_file():
+        raise PipelineError(f"人物動画が見つかりません: {path.name}")
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        raise PipelineError(f"人物動画を開けません: {path.name}")
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    if not fps or fps != fps or width <= 0 or height <= 0:
+        cap.release()
+        raise PipelineError(f"人物動画を読めません（fps か寸法が取れない）: {path.name}")
+    return cap, fps, width, height
+
+
+def video_size(path):
+    """Source と同じ OpenCV 読み手から動画の (width, height) を返す（1 コマも復号しない）。"""
+    cap, _, width, height = _open_cv_header(path)
+    cap.release()
+    return width, height
+
+
 class Source:
     """1 本の動画の読み手。read(index) は uint8 RGB (H, W, 3)。末尾を越えたら最後のフレームを返す。"""
 
     def __init__(self, path):
         self.path = Path(path)
-        if not self.path.is_file():
-            raise PipelineError(f"人物動画が見つかりません: {self.path.name}")
         self.matrix = None
-        self._open()
-        self.fps = self.cap.get(cv2.CAP_PROP_FPS)
-        self.width = int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-        self.height = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        if not self.fps or self.fps != self.fps or self.width <= 0 or self.height <= 0:
-            raise PipelineError(f"人物動画を読めません（fps か寸法が取れない）: {self.path.name}")
+        self.cap, self.fps, self.width, self.height = _open_cv_header(self.path)
+        self.next_index = 0
         self.last_index, self.last, self.end_index = -1, None, None
         self.matrix = _matrix(self.path)
         if self.matrix == "bt709":

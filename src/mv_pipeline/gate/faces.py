@@ -97,10 +97,11 @@ def _cut_sides(box):
 
 
 def _shot_camera_path(timeline, index, size):
-    """描画素材を復号せず、画像/動画のヘッダ寸法だけからショット index の CameraPath を組む。"""
+    """描画素材を復号せず、描画と同じ寸法取得・板計算関数からショット index の CameraPath を組む。"""
     from PIL import Image
-    from ..fx import camera, probe
-    from ..fx.assets import _pixel_box, cover_box
+    from ..dance.clips import video_size
+    from ..fx import camera
+    from ..fx.assets import plate_geometry
     from ..fx.sequence_spec import _overlap_tail, shot_pulse
 
     data = timeline.data
@@ -112,30 +113,18 @@ def _shot_camera_path(timeline, index, size):
         if not base_path.is_file():
             raise PipelineError(f"base 画像が見つかりません: {base_path}")
         with Image.open(base_path) as image:
-            width, height = image.size
+            source_size = image.size
         cam = spec_data["camera"]
-        if cam["frame"] == "source":
-            box = (0.0, 0.0, 1.0, 1.0)
-            cover = max(size[0] / width, size[1] / height)
-            plate_size = (width, height) if cover >= 1 else (max(1, int(round(width * cover))), max(1, int(round(height * cover))))
-        else:
-            box, plate_size = _pixel_box(cover_box(width, height, *size), (width, height)), None
-        pulse = shot_pulse(data, index) if data["pulse"] is not None else None
-        return camera.CameraPath(cam, spec_data["duration_s"], size, box, plate=plate_size, pulse=pulse)
+        box, plate_size, _ = plate_geometry(cam, source_size, size)
+        return camera.CameraPath(cam, spec_data["duration_s"], size, box, plate=plate_size, pulse=shot_pulse(data, index))
     video = shot["video"]
     video_path = timeline.resolve(video["path"])
     if not video_path.is_file():
         raise PipelineError(f"動画が見つかりません: {video_path}")
-    vinfo = probe.inspect(video_path)["video"]
-    width, height = int(vinfo["width"]), int(vinfo["height"])
+    source_size = video_size(video_path)
     length = shot["end"] - shot["start"]
     tail, _ = _overlap_tail(data["shots"], index)
-    if shot["camera"]["frame"] == "source":
-        box = (0.0, 0.0, 1.0, 1.0)
-        cover = max(size[0] / width, size[1] / height)
-        plate_size = (width, height) if cover >= 1 else (max(1, int(round(width * cover))), max(1, int(round(height * cover))))
-    else:
-        box, plate_size = _pixel_box(cover_box(width, height, *size), (width, height)), None
+    box, plate_size, _ = plate_geometry(shot["camera"], source_size, size)
     return camera.CameraPath(shot["camera"], length + tail, size, box, plate=plate_size, pulse=shot_pulse(data, index))
 
 

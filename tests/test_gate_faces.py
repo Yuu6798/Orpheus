@@ -163,3 +163,147 @@ def test_cli_gate_faces(tmp_path):
     assert code == 0 and result["frames"] == 6 and result["min_visible"] == 0.95
     rep = json.loads((tmp_path / "gf" / "faces_report.json").read_text(encoding="utf-8"))
     assert rep["schema_version"] == "gate-faces-report/0.1" and rep["interval"]["start"] == 0.25 and rep["faces"] == "faces.json"
+
+
+def _make_png(path, width, height):
+    image = np.zeros((height, width, 3), np.uint8)
+    image[:, : width // 2] = (180, 40, 40)
+    image[:, width // 2 :] = (40, 40, 180)
+    cv2.imencode(".png", image)[1].tofile(str(path))
+    return path.name
+
+
+def _make_video(path, width, height, rotation=None):
+    import subprocess
+    from mv_pipeline import media
+
+    ff = str(media.ffmpeg())
+    plain = path.with_name(f"plain_{path.name}")
+    subprocess.run(
+        [ff, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+         "-i", f"testsrc2=size={width}x{height}:rate={FPS}",
+         "-frames:v", "24", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(plain)],
+        check=True,
+    )
+    if rotation is None:
+        plain.replace(path)
+    else:
+        subprocess.run(
+            [ff, "-hide_banner", "-loglevel", "error", "-y",
+             "-display_rotation", str(rotation), "-i", str(plain), "-c", "copy", str(path)],
+            check=True,
+        )
+        plain.unlink(missing_ok=True)
+    return path.name
+
+
+@pytest.mark.parametrize("case", [
+    "spec_cover",
+    "spec_source",
+    "spec_source_plate_full",
+    "spec_clamp",
+    "spec_punch",
+    "spec_pulse",
+    "video_cover",
+    "video_source",
+    "video_rot90_source",
+    "video_rot90_cover",
+    "video_xfade_tail",
+])
+def test_gate_camera_path_matches_render_context_exactly(tmp_path, case):
+    """_shot_camera_path の経路が描画の Context.shot(i).path と複数時刻の screen_box で厳密一致する。"""
+    from mv_pipeline.fx import camera, sequence
+
+    out = {"width": 90, "height": 160, "fps": FPS}
+    keys = [{"t": 0.0, "zoom": 1.0, "center": [0.5, 0.5]}, {"t": 1.0, "zoom": 1.3, "center": [0.35, 0.45]}]
+    timeline_data = {"schema_version": "fx-timeline/0.2", "output": out, "duration_s": 1.0, "shots": []}
+    probe_times_by_shot = {0: [0.0, 0.25, 0.5, 0.75, 1.0]}
+
+    def write_spec(name, img_size, cam_cfg, duration=1.0):
+        img = _make_png(tmp_path / f"{name}.png", *img_size)
+        spec = {
+            "schema_version": "fx-shot/0.3",
+            "output": out,
+            "duration_s": duration,
+            "assets": {"base": img},
+            "camera": cam_cfg,
+            "faces": [{"box": FACE, "role": "main", "estimated": False}],
+        }
+        (tmp_path / f"{name}.json").write_text(json.dumps(spec), encoding="utf-8")
+        return f"{name}.json"
+
+    if case == "spec_cover":
+        sp = write_spec("s_cov", (320, 180), {"keys": keys})
+        timeline_data["shots"] = [{"spec": sp, "start": 0.0}]
+    elif case == "spec_source":
+        sp = write_spec("s_src", (643, 361), {"keys": keys, "frame": "source"})
+        timeline_data["shots"] = [{"spec": sp, "start": 0.0}]
+    elif case == "spec_source_plate_full":
+        # 1000x700 -> 90x160 では cover=160/700, 1000*cover=228.571... で縮小時の板幅が整数にならない
+        sp = write_spec("s_full", (1000, 700), {"keys": keys, "frame": "source", "plate": "full"})
+        timeline_data["shots"] = [{"spec": sp, "start": 0.0}]
+    elif case == "spec_clamp":
+        clamp_keys = [{"t": 0.0, "zoom": 1.0, "center": [0.05, 0.1]}, {"t": 1.0, "zoom": 1.2, "center": [0.95, 0.9]}]
+        sp = write_spec("s_clamp", (643, 361), {"keys": clamp_keys, "frame": "source", "clamp": True})
+        timeline_data["shots"] = [{"spec": sp, "start": 0.0}]
+    elif case == "spec_punch":
+        sp = write_spec("s_punch", (643, 361), {
+            "keys": keys, "frame": "source", "punch": {"amount": 0.15, "duration_s": 0.4},
+        })
+        timeline_data["shots"] = [{"spec": sp, "start": 0.0}]
+        probe_times_by_shot[0] = [0.0, 0.1, 0.25, 0.4, 0.75, 1.0]
+    elif case == "spec_pulse":
+        sp = write_spec("s_pulse", (643, 361), {"keys": keys, "frame": "source"})
+        timeline_data["beats"] = {"bpm": 120.0, "offset_s": 0.0, "count": 4}
+        timeline_data["pulse"] = {"amount": 0.08, "decay": 9.0}
+        timeline_data["shots"] = [{"spec": sp, "start": 0.0}]
+        probe_times_by_shot[0] = [0.0, 0.1, 0.5, 0.6, 0.9]
+    elif case == "video_cover":
+        clip = _make_video(tmp_path / "v_cov.mp4", 320, 180)
+        timeline_data["shots"] = [{"video": {"path": clip}, "start": 0.0, "camera": {"keys": keys}, "faces": [{"box": FACE}]}]
+    elif case == "video_source":
+        clip = _make_video(tmp_path / "v_src.mp4", 320, 180)
+        timeline_data["shots"] = [{"video": {"path": clip}, "start": 0.0, "camera": {"keys": keys, "frame": "source"}, "faces": [{"box": FACE}]}]
+    elif case == "video_rot90_source":
+        clip = _make_video(tmp_path / "v_rot90_s.mp4", 320, 180, rotation=90)
+        timeline_data["shots"] = [{"video": {"path": clip}, "start": 0.0, "camera": {"keys": keys, "frame": "source"}, "faces": [{"box": FACE}]}]
+    elif case == "video_rot90_cover":
+        clip = _make_video(tmp_path / "v_rot90_c.mp4", 320, 180, rotation=90)
+        timeline_data["shots"] = [{"video": {"path": clip}, "start": 0.0, "camera": {"keys": keys}, "faces": [{"box": FACE}]}]
+    elif case == "video_xfade_tail":
+        clip = _make_video(tmp_path / "v_tail.mp4", 320, 180)
+        tail_keys = [{"t": 0.0, "zoom": 1.0, "center": [0.5, 0.5]}, {"t": 0.75, "zoom": 1.25, "center": [0.35, 0.45]}]
+        sp = write_spec("s_after", (320, 180), {"keys": keys, "frame": "source"}, duration=0.5)
+        timeline_data["shots"] = [
+            {"video": {"path": clip}, "start": 0.0, "camera": {"keys": tail_keys, "frame": "source"}, "faces": [{"box": FACE}]},
+            {"spec": sp, "start": 0.5, "transition_in": {"type": "xfade", "duration_s": 0.25}},
+        ]
+        probe_times_by_shot = {0: [0.0, 0.25, 0.5, 0.65, 0.75], 1: [0.0, 0.25, 0.5]}
+
+    tl_path = tmp_path / "timeline.json"
+    tl_path.write_text(json.dumps(timeline_data), encoding="utf-8")
+    timeline = sequence.load_timeline(tl_path)
+    size = sequence.output_size(timeline.data, 1.0)
+    ctx = sequence.Context(timeline, 1.0, None)
+    try:
+        for i, times in probe_times_by_shot.items():
+            gate_path = gatefaces._shot_camera_path(timeline, i, size)
+            render_path = ctx.shot(i).path
+            for t in times:
+                assert camera.screen_box(gate_path, t, FACE) == camera.screen_box(render_path, t, FACE)
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("rotation", [None, 90])
+def test_video_size_matches_source_reader(tmp_path, rotation):
+    """video_size が回転メタデータ付きの動画を含め描画の読み手 Source と同じ寸法を返す。"""
+    from mv_pipeline.dance.clips import Source, video_size
+
+    clip = tmp_path / (f"rot_{rotation}.mp4" if rotation else "plain.mp4")
+    _make_video(clip, 320, 180, rotation=rotation)
+    src = Source(clip)
+    try:
+        assert video_size(clip) == (src.width, src.height)
+    finally:
+        src.close()
