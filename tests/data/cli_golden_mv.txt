@@ -1081,26 +1081,32 @@ options:
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv handoff
-usage: mv handoff [-h] {check} ...
+usage: mv handoff [-h] {check,request,run,take} ...
 
 positional arguments:
-  {check}
-    check     compare a delivered image with the base: outside the allowed regions it must not change, and the size must match; exit code 1 on fail. Optionally write the image with the outside restored
-
-options:
-  -h, --help  show this help message and exit
----- arguments
-{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "handoff_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["check"], "required": true, "metavar": null}
-==== mv handoff check
-usage: mv handoff check [-h] [--region X0,Y0,X1,Y1] [--regions-width REGIONS_WIDTH] [--tolerance TOLERANCE] [--max-changed MAX_CHANGED] [--allow-resize] [--restore OUT.png] [--feather FEATHER] [--out OUT] base delivered
-
-positional arguments:
-  base                  the image you sent (the base)
-  delivered             the image you received
+  {check,request,run,take}
+    check               compare a delivered image with the base: outside the allowed regions it must not change, and the size must match; exit code 1 on fail. Optionally write the image with the outside restored
+    request             write an image-job request packet (inputs, mask PNG, crop plan, sha256) without sending anything
+    run                 write the request packet and run a configured image adapter (requires --allow-send when sends_data is true; reuses cached result unless --force)
+    take                import externally created image(s) (e.g. from Gemini app, Flow, or another worker) into a packet as image-job-result/0.1
 
 options:
   -h, --help            show this help message and exit
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "handoff_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["check", "request", "run", "take"], "required": true, "metavar": null}
+==== mv handoff check
+usage: mv handoff check [-h] [--job PACKET_OR_JOB] [--result RESULT.json] [--delivered IMG] [--region X0,Y0,X1,Y1] [--regions-width REGIONS_WIDTH] [--tolerance TOLERANCE] [--max-changed MAX_CHANGED] [--allow-resize] [--restore OUT.png] [--feather FEATHER] [--out OUT] [base] [delivered]
+
+positional arguments:
+  base                  the image you sent (the base); omit when using --job
+  delivered             the image you received; omit when using --job with result.json
+
+options:
+  -h, --help            show this help message and exit
+  --job PACKET_OR_JOB   read base, regions, crop box, and delivered output from a handoff packet dir, request.json, or job.json
+  --result RESULT.json  override result.json path when using --job
+  --delivered IMG       override delivered image path when using --job
   --region X0,Y0,X1,Y1  allowed region in base pixels (right and bottom excluded); repeat for more regions
   --regions-width REGIONS_WIDTH
                         the regions are written for an image this wide (scaled to the base width)
@@ -1114,8 +1120,11 @@ options:
   --out OUT             default: <delivered stem>_handoff_report next to the delivered image
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "base", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
-{"options": [], "dest": "delivered", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "base", "action": "_StoreAction", "nargs": "?", "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "delivered", "action": "_StoreAction", "nargs": "?", "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--job"], "dest": "job", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "PACKET_OR_JOB"}
+{"options": ["--result"], "dest": "result", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "RESULT.json"}
+{"options": ["--delivered"], "dest": "delivered_opt", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "IMG"}
 {"options": ["--region"], "dest": "region", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": "X0,Y0,X1,Y1"}
 {"options": ["--regions-width"], "dest": "regions_width", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--tolerance"], "dest": "tolerance", "action": "_StoreAction", "nargs": null, "const": null, "default": 8.0, "type": "float", "choices": null, "required": false, "metavar": null}
@@ -1124,6 +1133,57 @@ options:
 {"options": ["--restore"], "dest": "restore", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "OUT.png"}
 {"options": ["--feather"], "dest": "feather", "action": "_StoreAction", "nargs": null, "const": null, "default": 12.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+==== mv handoff request
+usage: mv handoff request [-h] [--out OUT] job
+
+positional arguments:
+  job         image-job/0.1 JSON file
+
+options:
+  -h, --help  show this help message and exit
+  --out OUT   packet directory (default: <job stem>_packet next to the job file)
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "job", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+==== mv handoff run
+usage: mv handoff run [-h] --adapter ADAPTER [--out OUT] [--allow-send] [--force] job
+
+positional arguments:
+  job                image-job/0.1 JSON file
+
+options:
+  -h, --help         show this help message and exit
+  --adapter ADAPTER  adapter config JSON (tool, version, argv, sends_data)
+  --out OUT          packet directory (default: <job stem>_packet next to the job file)
+  --allow-send       explicitly allow sending inputs when adapter sends_data is true
+  --force            re-run the adapter even if a matching cached result.json already exists
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "job", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--adapter"], "dest": "adapter", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--allow-send"], "dest": "allow_send", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv handoff take
+usage: mv handoff take [-h] --from FROM_PATH [--out OUT] [--tool TOOL] [--model MODEL] job
+
+positional arguments:
+  job               image-job/0.1 JSON file
+
+options:
+  -h, --help        show this help message and exit
+  --from FROM_PATH  image file or directory of images to import
+  --out OUT         packet directory (default: <job stem>_packet next to the job file)
+  --tool TOOL       producer tool name recorded in result.json (default: manual)
+  --model MODEL     optional model identifier recorded in result.json
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "job", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--from"], "dest": "from_path", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--tool"], "dest": "tool", "action": "_StoreAction", "nargs": null, "const": null, "default": "manual", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--model"], "dest": "model", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv inspect
 usage: mv inspect [-h] {init,check,demo,recall} ...
 

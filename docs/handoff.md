@@ -34,11 +34,32 @@ uv run mv handoff check 元の絵.png 届いた絵.png --region 390,555,870,700 
   書かない）。標準出力には要約。
 - 終了コードは `fail` のとき 1（`warn` は 0）。
 
+## 2. 依頼の束・外部アダプタ・結果の取り込み（`request` / `run` / `take` / `check --job`）
+
+別の担当（Nano Banana 3 などの外部画像エンジン、または Gemini アプリ・Flow 等での手作業）へ依頼を渡し、返ってきた絵を同じ検査へ通すための入口。
+
+- **Orpheus 本体はネットワークを呼ばない**: 送るのは CLI の `--adapter` で明示した外部プログラムだけ。設定 JSON の `"sends_data": true` のときは `--allow-send` が無ければ起動しない（`mv inspect --vlm` と同じ決まり）。
+- **型**: `contracts/` の外（`image-job/0.1`・`image-job-request/0.1`・`image-job-result/0.1`）。
+- **3 つの口**:
+  1. `uv run mv handoff request JOB.json [--out DIR]` — 依頼の束（`request.json` と `inputs/` の PNG・白黒マスク PNG）だけを書く。送信はしない。
+  2. `uv run mv handoff run JOB.json --adapter ADAPTER.json [--allow-send] [--force]` — 束を書き、同じ `request_sha256` の有効な結果が既にあれば黙って送り直さず控えを返す（再実行は `--force`）。無ければアダプタを起動し、`image-job-result/0.1` と出力の sha256 を検証する。
+  3. `uv run mv handoff take JOB.json --from DIR_OR_IMG [--tool manual] [--model ID]` — アプリや手作業で作った画像を取り込み、元のメタデータ（C2PA / SynthID）を保ったまま `result.json` に整える。
+  4. `uv run mv handoff check --job PACKET_OR_JOB [--restore OUT.png]` — 束から元絵・`regions`・切り出し枠を読み、切り出して送った絵は元絵へ貼り戻してから第 1 節と同じ検査と範囲外の復元を行う。
+- **大きい絵・透過の扱い（`kind: "edit"`）**:
+  - 元絵が 2048 px を超える（例: 4096² のテクスチャ）ときは、`regions` のまわりを 1024² または 2048² に自動切り出しして送り、`check --job` で拡縮なしに元の座標へ貼り戻す。
+  - 元絵に透過があるときは既定背景色（`[128, 128, 128]`）の上に合成した不透明 PNG を送り、`check --job --restore` で元のアルファチャンネルを復元する。
+- **付属アダプタ（標準ライブラリのみ、依存追加なし）**:
+  - `scripts/image_standin.py`（代役・無送信、`sends_data: false`）: テストと手元の確認用。
+  - `scripts/image_gemini.py`（Gemini Nano Banana 3・送信あり、`sends_data: true`）: 環境変数 `GEMINI_API_KEY` のみから鍵を読み、Interactions API（v1beta）へ PNG 指定・既定 `store: false` で送る。`--dry-run` で送信前の内容を確認できる。安全フィルター等で止まったときは回避せず `status: "blocked"` として記録する。料金は書かずトークン数と秒だけを残す。
+
 ## 確かめたこと
 
 - CI では、合成の絵で、範囲の中だけの変化（`pass`）・範囲の外の変化（`fail` と箱。`--max-changed` まで許す）・範囲の座標の伸ばし・大きさの違い
   （`fail`、`--allow-resize` で `warn`）・範囲の中が変わらない（`warn`）・戻した絵（範囲の外は元の絵、範囲の芯は届いた絵）・終了コード、
   縮める処理とぼかしが OpenCV（`erode`・`GaussianBlur`）と同じ値になること（OpenCV があるとき）を確かめた。
+- 同じく合成の絵と `scripts/image_standin.py`・`scripts/image_gemini.py`（モック HTTP）で、`request` / `run` / `take` / `check --job`、
+  4096² 画像の 1024² 切り出しと貼り戻し、透過退避と復元、`sends_data: true` の `--allow-send` 必須ガード、キャッシュ再利用と `--force`、
+  ブロック結果の記録を確かめた（実際の外部 API への実素材送信は未確認）。
 - 2026-11-17 に、リポジトリ外の 2 作目の VRM のダンスの台本（表情の差分の絵を検査して範囲の外を戻す台本。OpenCV）と、届いた 2 枚（微笑み・閉じ目。
   1254 画素）で比べた（実測）。範囲の外と中の数（差が 8 を超える画素、差の最大と平均、箱）が台本と同じ。戻した絵は、台本をかけ直したものとも、
   制作で使った絵とも画素まで同じ。2 枚とも `pass`（範囲の外の差の最大は 1 と 0）。
