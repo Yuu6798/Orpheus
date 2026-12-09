@@ -291,6 +291,8 @@ def _sample_and_solve(bpy, scene, frames, sampled, bones, settings, hair, collid
         scene.frame_set(frame)
         original.append([[bone.rotation_quaternion.copy() for bone in chain] for chain in bones])
         dg = bpy.context.evaluated_depsgraph_get()
+        # 前提: 当たり判定のメッシュ（colliders）が、試しに回す髪のボーン（chain）で変形しないときだけ元と同じ。
+        # この前提のもと、フレーム内の角度探索で同じ collider_tree を使い回す。
         collider_tree = _collider_tree(dg, colliders, tree_cls)
         before[row] = [_overlap(tree_cls, dg, part, collider_tree) for part in hair]
         if frame not in sample_indices:

@@ -419,7 +419,7 @@
       "date": "2026-12-09",
       "recorded_on": "2026-12-09",
       "kind": "static_proxy",
-      "question": "PR #344 のアルゴリズム・ROI・キャッシュ最適化によって、model3d・mv_pipeline・orpheus_catalog の主要ホットパスの合成マイクロベンチマーク実行時間がどれだけ短縮されるか",
+      "question": "PR #344（a5edab68 → 68ed17f）のアルゴリズム・ROI・キャッシュ最適化によって、model3d・mv_pipeline・orpheus_catalog の合成マイクロベンチマークおよび CLI / 単体テスト実行時間が各入力形状でどう変わるか",
       "targets": [
         "model3d.collision.push_out",
         "model3d.mesh.transfer_parts",
@@ -430,36 +430,53 @@
         "mv.gate.flashes",
         "orpheus.search"
       ],
-      "design": "同一 Windows 11 端末・同一 Python 3.13.17 / NumPy 2.3.5 / OpenCV 環境で、origin/main（a5edab68）と最適化後（5a0ee52）に対し合成入力のマイクロベンチマークを実行した（エージェントは走らせていない）。出力の一致はゴールデン SHA-256 テスト・単体テスト・float32 ビット一致検証で確認した",
+      "design": "同一 Windows 11 端末・同一 Python 3.13.17 / NumPy 2.3.5 / OpenCV 環境で、マージ直前（a5edab68）と PR #344 マージ後（68ed17f）のクリーンなソースに対し、同一スクリプト・同一入力で前後交互（before→after×3 周、毎回新プロセス）の計測を実施した（エージェント未実行）。各周で初回（first）と 2 回目以降の中央値（warm）を分離し、3 周の中央値を代表値とした。出力一致の範囲と例外: closest_points は通常の 11 種メッシュ（同点を含む格子等を含む）でビット一致するが、つぶれた三角形を含むメッシュでは一部点で三角形・距離が変わり得るほか、1e-8 規模の極小座標では 1e-30 絶対閾値のため大きく変わる。slices.section_loops は点の並び順と最下位 1 ビット（約 2.2e-16）が変わり得る。spatial.nearest は index・距離は一致するが報告の passes・brute_force（mesh.transfer_parts の search 報告）は変わり得る。Blender アダプタ 4 本（arm_overlap / cloth_layer_check / vrm_avoid_hair_arm / slices）は本物の Blender 5.2.4 LTS で合成 .blend に同じ入力を通し報告数値の一致を確認した（vrm_avoid_hair_arm は当たり判定メッシュが髪ボーンで変形しない前提）",
       "results": [
-        {"metric": "inspect_detect_frozen_ms", "label": "inspect.detect._frozen（5,400 コマ合成系列）", "unit": "ms", "stat": "mean", "with": 3.33, "without": 69.61, "ratio": 0.05},
-        {"metric": "model3d_collide_push_out_ms", "label": "model3d.collide.push_out（1,500 点 × 8,064 三角形）", "unit": "ms", "stat": "single", "with": 286.47, "without": 2999.32, "ratio": 0.10},
-        {"metric": "model3d_collide_closest_points_ms", "label": "model3d.collide.closest_points（1,500 点 × 8,064 三角形）", "unit": "ms", "stat": "single", "with": 280.71, "without": 2925.68, "ratio": 0.10},
-        {"metric": "inspect_detect_spikes_ms", "label": "inspect.detect.spikes（5,400 コマ合成系列）", "unit": "ms", "stat": "mean", "with": 7.50, "without": 55.25, "ratio": 0.14},
-        {"metric": "fx_overlay_composite_ms", "label": "fx.overlay.composite（1080p 歌詞帯合成）", "unit": "ms", "stat": "mean", "with": 9.51, "without": 56.85, "ratio": 0.17},
-        {"metric": "gate_flashes_busiest_ms", "label": "gate.flashes.busiest（5,400 コマ輝度系列）", "unit": "ms", "stat": "mean", "with": 3.91, "without": 16.65, "ratio": 0.23},
-        {"metric": "fx_clipprep_apply_lut_ms", "label": "fx.clipprep.apply_lut（1080p 1 コマ）", "unit": "ms", "stat": "mean", "with": 3.17, "without": 11.14, "ratio": 0.28},
-        {"metric": "model3d_texture_blur_ms", "label": "model3d.texture.blur（1024×1024 float64, σ=4）", "unit": "ms", "stat": "mean", "with": 198.01, "without": 693.90, "ratio": 0.29},
-        {"metric": "model3d_fingerprint_ms", "label": "model3d.fingerprint（×5 回）", "unit": "ms", "stat": "total", "with": 31.91, "without": 103.37, "ratio": 0.31},
-        {"metric": "model3d_slices_section_loops_ms", "label": "model3d.slices.section_loops（100 スライス × 8,064 三角形）", "unit": "ms", "stat": "mean", "with": 32.57, "without": 97.40, "ratio": 0.33},
-        {"metric": "catalog_search_x20_ms", "label": "catalog.search_catalog（×20 クエリ）", "unit": "ms", "stat": "mean", "with": 42.70, "without": 123.23, "ratio": 0.35},
-        {"metric": "catalog_build_warm_ms", "label": "catalog.build_catalog(runtime=False)（warm）", "unit": "ms", "stat": "mean", "with": 39.33, "without": 68.96, "ratio": 0.57},
-        {"metric": "model3d_spatial_nearest_ms", "label": "model3d.spatial.nearest（4,000 点 × 8,400 参照）", "unit": "ms", "stat": "mean", "with": 44.51, "without": 75.19, "ratio": 0.59},
-        {"metric": "fx_layering_prepare_layer_warm_ms", "label": "fx.layering.prepare_layer（1080p 歌詞帯, warm）", "unit": "ms", "stat": "mean", "with": 70.80, "without": 112.27, "ratio": 0.63}
+        {"metric": "inspect_detect_frozen_55dup_warm_ms", "label": "inspect.detect._frozen（5,400f・重複 55、warm）", "unit": "ms", "stat": "median_of_3_rounds", "with": 0.593, "without": 66.554, "ratio": 0.01},
+        {"metric": "inspect_detect_frozen_halfdup_warm_ms", "label": "inspect.detect._frozen（5,400f・半分重複、warm）", "unit": "ms", "stat": "median_of_3_rounds", "with": 24.537, "without": 60.811, "ratio": 0.40},
+        {"metric": "model3d_collide_push_out_8064t_warm_ms", "label": "model3d.collide.push_out（1,500 点 × 8,064 三角形、warm）", "unit": "ms", "stat": "median_of_3_rounds", "with": 129.894, "without": 3135.438, "ratio": 0.04},
+        {"metric": "model3d_collide_closest_points_8064t_warm_ms", "label": "model3d.collide.closest_points（1,500 点 × 8,064 三角形、warm）", "unit": "ms", "stat": "median_of_3_rounds", "with": 170.613, "without": 3041.543, "ratio": 0.06},
+        {"metric": "model3d_collide_closest_points_12t_2000p_warm_ms", "label": "model3d.collide.closest_points（12 三角形 × 2,000 点、warm・遅くなる形）", "unit": "ms", "stat": "median_of_3_rounds", "with": 10.682, "without": 6.311, "ratio": 1.69},
+        {"metric": "model3d_collide_closest_points_2976t_15p_warm_ms", "label": "model3d.collide.closest_points（2,976 三角形 × 15 点、warm・遅くなる形）", "unit": "ms", "stat": "median_of_3_rounds", "with": 18.656, "without": 12.075, "ratio": 1.55},
+        {"metric": "inspect_detect_spikes_finite_warm_ms", "label": "inspect.detect.spikes（5,400f・全要素有限、warm）", "unit": "ms", "stat": "median_of_3_rounds", "with": 4.776, "without": 57.264, "ratio": 0.08},
+        {"metric": "inspect_detect_spikes_nan0_warm_ms", "label": "inspect.detect.spikes（5,400f・先頭 NaN・製品呼び出し形、warm）", "unit": "ms", "stat": "median_of_3_rounds", "with": 47.888, "without": 55.123, "ratio": 0.87},
+        {"metric": "fx_overlay_composite_lyric_warm_ms", "label": "fx.overlay.composite（1080p 狭い歌詞帯、warm）", "unit": "ms", "stat": "median_of_3_rounds", "with": 4.660, "without": 58.730, "ratio": 0.08},
+        {"metric": "fx_overlay_composite_full_warm_ms", "label": "fx.overlay.composite（1080p 全面アルファ、warm・遅くなる形）", "unit": "ms", "stat": "median_of_3_rounds", "with": 61.539, "without": 58.555, "ratio": 1.05},
+        {"metric": "fx_overlay_composite_corners_warm_ms", "label": "fx.overlay.composite（1080p 対角 2 隅、warm・遅くなる形）", "unit": "ms", "stat": "median_of_3_rounds", "with": 60.447, "without": 59.164, "ratio": 1.02},
+        {"metric": "gate_flashes_busiest_quiet_warm_ms", "label": "gate.flashes.busiest（5,400f・静かな列、warm）", "unit": "ms", "stat": "median_of_3_rounds", "with": 3.102, "without": 16.771, "ratio": 0.18},
+        {"metric": "gate_flashes_busiest_busy_warm_ms", "label": "gate.flashes.busiest（5,400f・変化の多い列、warm）", "unit": "ms", "stat": "median_of_3_rounds", "with": 11.696, "without": 13.498, "ratio": 0.87},
+        {"metric": "fx_clipprep_apply_lut_warm_ms", "label": "fx.clipprep.apply_lut（1080p 1 コマ、warm）", "unit": "ms", "stat": "median_of_3_rounds", "with": 1.366, "without": 11.314, "ratio": 0.12},
+        {"metric": "model3d_texture_blur_warm_ms", "label": "model3d.texture.blur（1024×1024 float64, σ=4、warm）", "unit": "ms", "stat": "median_of_3_rounds", "with": 169.824, "without": 661.450, "ratio": 0.26},
+        {"metric": "model3d_fingerprint_first_ms", "label": "model3d.fingerprint（プロセス内初回 1 回）", "unit": "ms", "stat": "median_of_3_rounds", "with": 15.809, "without": 24.885, "ratio": 0.64},
+        {"metric": "model3d_fingerprint_x5_warm_ms", "label": "model3d.fingerprint（×5 回、キャッシュ効果・warm）", "unit": "ms", "stat": "median_of_3_rounds", "with": 2.310, "without": 102.382, "ratio": 0.02},
+        {"metric": "model3d_slices_section_loops_warm_ms", "label": "model3d.slices.section_loops（100 スライス × 8,064 三角形、warm）", "unit": "ms", "stat": "median_of_3_rounds", "with": 18.139, "without": 103.952, "ratio": 0.17},
+        {"metric": "catalog_search_x20_warm_ms", "label": "catalog.search_catalog（×20 クエリ、warm）", "unit": "ms", "stat": "median_of_3_rounds", "with": 22.235, "without": 97.421, "ratio": 0.23},
+        {"metric": "catalog_build_first_ms", "label": "catalog.build_catalog(runtime=False)（プロセス内初回・遅くなる形）", "unit": "ms", "stat": "median_of_3_rounds", "with": 202.237, "without": 158.822, "ratio": 1.27},
+        {"metric": "catalog_build_warm_ms", "label": "catalog.build_catalog(runtime=False)（2 回目以降、warm）", "unit": "ms", "stat": "median_of_3_rounds", "with": 20.345, "without": 39.270, "ratio": 0.52},
+        {"metric": "cli_orpheus_search_ms", "label": "CLI: orpheus search（新プロセス全体）", "unit": "ms", "stat": "median_of_3_rounds", "with": 536.41, "without": 676.42, "ratio": 0.79},
+        {"metric": "cli_model3d_ops_ms", "label": "CLI: model3d ops（新プロセス全体）", "unit": "ms", "stat": "median_of_3_rounds", "with": 213.52, "without": 468.58, "ratio": 0.46},
+        {"metric": "model3d_spatial_nearest_4k_8k_warm_ms", "label": "model3d.spatial.nearest（4,000 点 × 8,400 参照、warm）", "unit": "ms", "stat": "median_of_3_rounds", "with": 26.803, "without": 77.984, "ratio": 0.34},
+        {"metric": "model3d_spatial_nearest_100k_200k_warm_ms", "label": "model3d.spatial.nearest（10 万点 × 20 万参照、warm・差ほぼ無し）", "unit": "ms", "stat": "median_of_3_rounds", "with": 1021.998, "without": 1029.234, "ratio": 0.99},
+        {"metric": "model3d_spatial_nearest_int64_clusters_warm_ms", "label": "model3d.spatial.nearest（2 クラスタ 1e6 離隔・int64 超過、warm・遅くなる形）", "unit": "ms", "stat": "median_of_3_rounds", "with": 1136.346, "without": 237.835, "ratio": 4.78},
+        {"metric": "model3d_spatial_nearest_int64_wide_warm_ms", "label": "model3d.spatial.nearest（広域一様 cell=0.5・int64 超過、warm・遅くなる形）", "unit": "ms", "stat": "median_of_3_rounds", "with": 132.801, "without": 46.975, "ratio": 2.83},
+        {"metric": "fx_layering_prepare_layer_warm_ms", "label": "fx.layering.prepare_layer（1080p 狭い歌詞帯、warm）", "unit": "ms", "stat": "median_of_3_rounds", "with": 40.930, "without": 111.514, "ratio": 0.37},
+        {"metric": "test_deliver_standalone_s", "label": "tests/test_deliver.py 単体実行（新プロセス全体）", "unit": "s", "stat": "median_of_3_rounds", "with": 13.82, "without": 34.78, "ratio": 0.40}
       ],
-      "headline": "合成マイクロベンチマーク（単一 Windows 端末）で、model3d の衝突判定・押し出しが 0.10 倍（約 10 倍高速）、inspect の静止・急変検出が 0.05〜0.14 倍、overlay 合成が 0.17 倍、blur・LUT・スライス・カタログ検索が 0.28〜0.35 倍になった（実作品の通し時間やエージェント重さは未測定）",
+      "headline": "a5edab68 と 68ed17f の交互 3 周比較（単一 Windows 端末・合成入力）で、大きなメッシュの衝突判定・押し出しが 0.04〜0.06 倍、狭い帯の overlay 合成が 0.08 倍、全有限系列の spikes が 0.08 倍・重複少数の _frozen が 0.01 倍になったが、入力の形しだいで効かない・遅くなる場合がある（先頭 NaN の spikes は 0.87 倍、全面 overlay は 1.05 倍、小さいメッシュの closest_points は 1.55〜1.69 倍、int64 超過の spatial.nearest は 2.83〜4.78 倍、build_catalog 初回は 1.27 倍）",
       "limitations": [
-        "合成データによる単一 Windows 端末でのマイクロベンチマークであり、実作品の素材・動画デコード・ffmpeg 書き出し・Blender 起動を含むエンドツーエンド時間ではない",
-        "変更前（a5edab68）と変更後（5a0ee52）を同一セッション内の別タイミングで計測しており、OS の省電力・キャッシュ状態の揺れを含み得る",
-        "catalog.build_catalog と fx.layering.prepare_layer は初回遅延 import のコストを除いた warm 計測値。cold 実行では初回 import コストが加算される",
-        "model3d.collide.closest_points / push_out の計測は 1 回実行（single）であり、分布・分散は取っていない"
+        "合成データによる単一 Windows 11 端末での比較であり、実作品の素材・動画デコード・ffmpeg 書き出し・実制作 .blend での Blender 実行を含むエンドツーエンド時間ではない",
+        "inspect.detect.spikes のベクトル化経路は全要素が有限のときだけ有効であり、detect.py の実呼び出し 7 か所のように先頭が NaN の系列では入らない（0.87 倍にとどまる）",
+        "fx.overlay.composite の ROI 最適化は狭い帯でのみ大きく効き、全面アルファや対角 2 隅に画素がある層では境界ボックスが画面全体になり 1.02〜1.05 倍と遅くなる",
+        "model3d.collide.closest_points は小規模入力（12 三角形 × 2,000 点や 2,976 三角形 × 15 点）で索引構築の負荷が上回り 1.55〜1.69 倍と遅くなる。また model3d.spatial.nearest は格子総数が int64 を超える構造化キー経路で 2.83〜4.78 倍遅くなり、10 万 × 20 万点ではほぼ同等（0.99 倍）",
+        "catalog.build_catalog(runtime=False) は 2 回目以降（warm）では 0.52 倍だがプロセス内初回は 1.27 倍と遅い（CLI 全体は遅延 import 効果により orpheus search 0.79 倍、model3d ops 0.46 倍）。model3d.mesh.weld は 4,596〜80,000 頂点で 0.91〜1.00 倍のため高速化に数えない",
+        "本記録は当初の 5a0ee52（CI 失敗・未マージ）での記録を、既存記録の更新慣行に合わせてマージ済みの対（a5edab68 vs 68ed17f）の再実測で書き換えたもの。CI 全体の時間は環境揺れが大きく効果に含めない"
       ],
       "not_measured": [
         "実制作の MV・3D レシピ全体を通したウォールクロック時間の差",
         "AI エージェントのトークン消費・ツール呼び出し回数・成果物品質への影響",
-        "Linux / macOS 環境や Blender 実行込みのアダプタ処理時間の差"
+        "Linux / macOS 環境での速度差、および実制作 VRM / ダンス .blend での Blender 実行時間差（本物の Blender 5.2.4 LTS での確認は合成 .blend の報告数値一致のみ）"
       ],
-      "source": "PR #344（origin/main a5edab68 と 5a0ee52 の合成マイクロベンチマーク比較。docs/evaluations.md「ホットパス最適化マイクロベンチマーク（2026-12-09）」に条件を記録）"
+      "source": "PR #344（a5edab68 vs 68ed17f の交互 3 周・新プロセス比較。docs/evaluations.md「ホットパス最適化マイクロベンチマーク（2026-12-09）」に初回・warm・効かない形・出力一致範囲を記録）"
     }
   ]
 }
