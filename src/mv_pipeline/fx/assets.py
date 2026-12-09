@@ -70,6 +70,27 @@ def _pixel_box(box, size):
             round(box[2] * width) / width, round(box[3] * height) / height)
 
 
+def plate_geometry(cam, source_size, size):
+    """カメラ設定・元素材の寸法・出力寸法から (box, plate_size, cover) を決める。
+
+    load_assets・VideoShot・gate.faces が同じ計算を共有する。
+    camera.frame == "source" のとき box は全面 (0, 0, 1, 1)、cover は zoom 1 の拡大率、
+    plate_size は cover >= 1 または camera.plate == "full" なら元素材そのまま、それ以外は cover 倍の整数寸法。
+    camera.frame == "cover" のとき box は画素格子に丸めた cover 切り出し、plate_size と cover は None。
+    """
+    src_w, src_h = int(source_size[0]), int(source_size[1])
+    out_w, out_h = int(size[0]), int(size[1])
+    if cam["frame"] == "source":
+        box = (0.0, 0.0, 1.0, 1.0)
+        cover = max(out_w / src_w, out_h / src_h)
+        full = cam.get("plate") == "full"
+        plate_size = (src_w, src_h) if cover >= 1 or full else (
+            max(1, int(round(src_w * cover))), max(1, int(round(src_h * cover)))
+        )
+        return box, plate_size, cover
+    return _pixel_box(cover_box(src_w, src_h, out_w, out_h), (src_w, src_h)), None, None
+
+
 def to_screen(box, u, v):
     """元画像の正規化座標 (u, v) → cover で切った後の画面の正規化座標（0..1 が画面の端）。"""
     return (u - box[0]) / (box[2] - box[0]), (v - box[1]) / (box[3] - box[1])
@@ -260,20 +281,15 @@ def load_assets(spec, size):
     warnings = []
     base_image = _open(spec.resolve(data["assets"]["base"]), "base")
     base_size = base_image.size
-    plate_size = None
+    box, plate_size, cover = plate_geometry(data["camera"], base_size, size)
     if data["camera"]["frame"] == "source":
         # 元画像の全体が板。出力より大きい元画像は、zoom 1 の視野が出力と同じ画素になるまで縮める（縮める warp で荒れないように）。
         # camera.plate: full なら縮めない（寄っても元画像の画素から引く。縮める写しは render が面積平均で縮めてから写す）
-        box = (0.0, 0.0, 1.0, 1.0)
-        cover = max(width / base_size[0], height / base_size[1])
-        full = data["camera"].get("plate") == "full"
-        plate_size = tuple(base_size) if cover >= 1 or full else (max(1, int(round(base_size[0] * cover))), max(1, int(round(base_size[1] * cover))))
         kpx = kpx / max(width / plate_size[0], height / plate_size[1])        # 出力幅 1920 換算 px → 板の画素
         if cover > 1:
             warnings.append(f"基準画像 {base_size[0]}x{base_size[1]} は、zoom 1 の視野（出力 {width}x{height} の縦横比）でも"
                             f"出力より小さく、{cover:.2f} 倍に拡大されます")
     else:
-        box = _pixel_box(cover_box(base_size[0], base_size[1], width, height), base_size)
         cut = 1.0 - (box[2] - box[0]) * (box[3] - box[1])
         if cut > CROP_WARN_FRACTION:
             axis = "左右" if box[0] > 0 else "上下"
