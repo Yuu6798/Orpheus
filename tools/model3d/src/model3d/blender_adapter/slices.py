@@ -10,9 +10,36 @@ ARM_REACH = 0.85                     # 腕の先: 体の中心からの横の距
 def section_loops(V, T, z):
     """高さ z の水平な面で切った切り口を、つながった輪ごとの点（(n, 2) の x, y）の並びにする。切り口の点を位置で分けず、
     面のつながりでたどる（面の粗い所で胴が細切れにならないように）。"""
-    above = V[T][:, :, 2] > z
-    crossing = T[(above.sum(axis=1) % 3) != 0]
-    parent, point = {}, {}
+    vz = V[:, 2]
+    above = vz[T] > z
+    cross_mask = (above.sum(axis=1) % 3) != 0
+    if not cross_mask.any():
+        return []
+    crossing = T[cross_mask]
+    cab = above[cross_mask]
+    # Vectorize extraction of the 2 crossing edges per triangle (a0<b0, a1<b1)
+    # Exactly 1 vertex is on the opposite side of z from the other 2 vertices.
+    odd = np.where(cab.sum(axis=1) == 1, cab.argmax(axis=1), (~cab).argmax(axis=1))
+    rows = np.arange(len(crossing))
+    v_odd = crossing[rows, odd]
+    v_e1 = crossing[rows, (odd + 1) % 3]
+    v_e2 = crossing[rows, (odd + 2) % 3]
+    a0, b0 = np.minimum(v_odd, v_e1), np.maximum(v_odd, v_e1)
+    a1, b1 = np.minimum(v_odd, v_e2), np.maximum(v_odd, v_e2)
+    stride = int(len(V)) + 1
+    k0 = a0.astype(np.int64) * stride + b0.astype(np.int64)
+    k1 = a1.astype(np.int64) * stride + b1.astype(np.int64)
+    all_keys = np.concatenate([k0, k1])
+    uniq_keys, inv = np.unique(all_keys, return_inverse=True)
+    m = len(crossing)
+    u0, u1 = inv[:m].tolist(), inv[m:].tolist()
+    # Compute intersection points once per unique crossing edge in vectorized NumPy
+    ua = uniq_keys // stride
+    ub = uniq_keys % stride
+    za, zb = vz[ua], vz[ub]
+    t = (z - za) / (zb - za)
+    pts = V[ua, :2] + (V[ub, :2] - V[ua, :2]) * t[:, None]
+    parent = list(range(len(uniq_keys)))
 
     def find(k):
         while parent[k] != k:
@@ -20,23 +47,14 @@ def section_loops(V, T, z):
             k = parent[k]
         return k
 
-    for tri in crossing:
-        keys = []
-        for i, j in ((0, 1), (1, 2), (2, 0)):
-            a, b = int(tri[i]), int(tri[j])
-            if (V[a, 2] > z) != (V[b, 2] > z):
-                key = (min(a, b), max(a, b))
-                if key not in point:
-                    t = (z - V[a, 2]) / (V[b, 2] - V[a, 2])
-                    point[key] = V[a, :2] + (V[b, :2] - V[a, :2]) * t
-                    parent[key] = key
-                keys.append(key)
-        if len(keys) == 2:
-            parent[find(keys[0])] = find(keys[1])
-    loops = {}
-    for key, p in point.items():
-        loops.setdefault(find(key), []).append(p)
-    return [np.array(points) for points in loops.values()]
+    for i0, i1 in zip(u0, u1):
+        r0, r1 = find(i0), find(i1)
+        if r0 != r1:
+            parent[r0] = r1
+    groups = {}
+    for idx in range(len(uniq_keys)):
+        groups.setdefault(find(idx), []).append(idx)
+    return [pts[idxs] for idxs in groups.values()]
 
 
 def clusters(V, T, z, gap):

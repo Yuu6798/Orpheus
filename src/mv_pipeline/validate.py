@@ -1,20 +1,26 @@
 """The supplied schemas remain the canonical contract; checks here add semantics."""
 import math
 import wave
+from functools import lru_cache
 from pathlib import Path
 
-from jsonschema import Draft202012Validator
-from PIL import Image
-
-from .io import REPO, PipelineError, read_json, safe_path, sha256
+from .io import REPO, PipelineError, RecoveryError, input_error, read_json, safe_path, sha256
 
 
-def schema(kind, data):
+@lru_cache(maxsize=8)
+def _schema_validator(kind):
+    from jsonschema import Draft202012Validator
     contract = read_json(REPO / "contracts" / f"{kind}.schema.json")
     Draft202012Validator.check_schema(contract)
-    errors = sorted(Draft202012Validator(contract).iter_errors(data), key=lambda e: str(e.path))
+    return Draft202012Validator(contract)
+
+
+def schema(kind, data, path=None):
+    errors = sorted(_schema_validator(kind).iter_errors(data), key=lambda e: str(e.path))
     if errors:
-        raise PipelineError("; ".join(f"{kind}:{'/'.join(map(str, e.path))}: {e.message}" for e in errors))
+        from .recovery import schema_requirements
+        raise RecoveryError("; ".join(f"{kind}:{'/'.join(map(str, e.path))}: {e.message}" for e in errors),
+                            inputs=schema_requirements(errors, path=path, kind="json"), code="SCHEMA_ERROR")
 
 
 def require(condition, message):
@@ -29,7 +35,7 @@ def unique(items, key):
 
 
 def analysis(data, root=None):
-    schema("analysis", data)
+    schema("analysis", data, Path(root) / "analysis.json" if root else None)
     a = data["audio"]
     duration = a["sample_count"] / a["sample_rate"]
     require(math.isclose(a["duration_s"], duration, abs_tol=1e-9), "Audio duration/sample count mismatch")
@@ -44,8 +50,7 @@ def analysis(data, root=None):
             require(0 <= item["start_s"] < item["end_s"] <= duration, f"Invalid time range: {item['id']}")
     if root:
         path = safe_path(root, a["path"])
-        require(path.is_file(), f"Missing audio: {path}")
-        require(sha256(path) == a["sha256"], "Audio hash mismatch")
+        _file_binding(path, a["sha256"], "audio", "Audio hash mismatch")
         with wave.open(str(path)) as stream:
             require(stream.getframerate() == a["sample_rate"] and stream.getnframes() == a["sample_count"], "WAV metadata mismatch")
             require(stream.getnchannels() == 2, "Normalized audio must be stereo")
@@ -53,14 +58,25 @@ def analysis(data, root=None):
         if config_path.exists():
             config = read_json(config_path)
             source = safe_path(root, config["source_audio"])
-            require(sha256(source) == a["source_sha256"] == config["source_sha256"], "Source audio changed: initialize a new project")
-            require(sha256(safe_path(root, config["lyrics_path"])) == config["lyrics_sha256"], "Input lyrics changed: use update-lyrics")
+            _file_binding(source, config["source_sha256"], "source_audio", "Source audio changed: initialize a new project")
+            require(a["source_sha256"] == config["source_sha256"], "Source audio changed: initialize a new project")
+            _file_binding(safe_path(root, config["lyrics_path"]), config["lyrics_sha256"], "lyrics", "Input lyrics changed: use update-lyrics")
             require(a["source_start_s"] == config["start_s"], "Source origin mismatch")
     return duration
 
 
+def _file_binding(path, expected, id, message, *, missing_message=None):
+    if not path.is_file():
+        raise input_error(missing_message or f"Missing {id}: {path}", id=id, path=path,
+                          status="missing", code="FILE_NOT_FOUND")
+    actual = sha256(path)
+    if actual != expected:
+        raise input_error(message, id=id, path=path, status="stale", code="STALE_INPUT",
+                          evidence={"expected_sha256": expected, "actual_sha256": actual})
+
+
 def assets(data, root=None):
-    schema("assets", data)
+    schema("assets", data, Path(root) / "assets.json" if root else None)
     ids = unique(data["assets"], "asset_id")
     graph = {}
     for a in data["assets"]:
@@ -69,17 +85,26 @@ def assets(data, root=None):
         require(a["asset_id"] not in a["reference_asset_ids"], "Asset references itself")
         graph[a["asset_id"]] = a["reference_asset_ids"]
         if root:
-            require(path.is_file(), f"Missing image: {a['path']}")
-            require(sha256(path) == a["sha256"], f"Image hash mismatch: {a['asset_id']}")
+            from PIL import Image
+            _file_binding(path, a["sha256"], a["asset_id"], f"Image hash mismatch: {a['asset_id']}",
+                          missing_message=f"Missing image: {a['path']}")
             with Image.open(path) as image:
                 require(image.size == (a["width"], a["height"]), f"Image size mismatch: {a['asset_id']}")
                 image.verify()
-    def visit(key, stack):
-        require(key not in stack, "Cyclic image references")
+    visiting, visited = set(), set()
+
+    def visit(key):
+        if key in visited:
+            return
+        require(key not in visiting, "Cyclic image references")
+        visiting.add(key)
         for ref in graph[key]:
-            visit(ref, stack | {key})
+            visit(ref)
+        visiting.remove(key)
+        visited.add(key)
+
     for key in graph:
-        visit(key, set())
+        visit(key)
     return ids
 
 

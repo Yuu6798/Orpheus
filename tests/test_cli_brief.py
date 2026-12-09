@@ -48,8 +48,23 @@ def test_guides_and_sheet_brief_are_one_line(tmp_path):
 
 def test_inspect_brief_summarizes_the_result(tmp_path):
     from mv_pipeline.inspection import run as inspect_run
-    result = {"overall": "review", "summary": {"events": 2, "by_category": {"continuity": 2}}}
+    result = {"overall": "review", "summary": {"events": 2, "by_category": {"continuity": 2}, "unexplained_events": 1},
+              "skipped": [{"check": "shape"}, {"check": "costume"}],
+              "events": [{"id": "e1", "clip": "clip", "frames": [2, 5],
+                          "signals": [{"check": "freeze", "frames": [2, 5], "held_frames": 3}]},
+                         {"id": "e2", "clip": "clip", "frames": [5, 6], "signals": [], "cue_context": {"status": "expected"}}]}
     report_dir = tmp_path / "inspect_report"
     text = inspect_run.brief(result, str(report_dir))
-    assert text.splitlines()[0] == "inspect review: 出来事 2（continuity 2）。出来事は要確認で、合否ではない"
+    assert "出来事 2（continuity 2）・未説明 1 件（先に見る 1 件）・未実施 costume・shape" in text.splitlines()[0]
     assert text.splitlines()[1] == f"report: {report_dir / 'inspect_report.md'}"
+
+
+def test_inspect_brief_counts_every_legacy_event_beyond_the_priority_table(tmp_path):
+    from mv_pipeline.inspection import run as inspect_run
+
+    events = [{"id": f"e{i}", "clip": "clip", "frames": [i, i + 1],
+               "signals": [{"check": "jump", "frames": [i, i + 1], "value": 1, "threshold": 0.1}]} for i in range(40)]
+    result = {"overall": "review", "summary": {"events": 40, "by_category": {"continuity": 40}},
+              "skipped": [], "events": events}
+    text = inspect_run.brief(result, tmp_path)
+    assert "出来事 40（continuity 40）・未説明 40 件（先に見る 30 件）" in text.splitlines()[0]

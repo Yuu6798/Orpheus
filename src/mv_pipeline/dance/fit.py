@@ -21,7 +21,7 @@ import cv2
 import numpy as np
 
 from ..fx.spec import canonical_json
-from ..io import PipelineError, atomic_json, read_json, sha256
+from ..io import JsonReadError, PipelineError, atomic_json, read_json, sha256
 from . import key as dancekey
 
 ANALYSIS_VERSION = 2
@@ -136,7 +136,7 @@ def load(source, clip_sha256, key, fit, out, skip=()):
     if path.is_file():
         try:
             return read_json(path), path
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError, JsonReadError):
             pass    # 壊れたキャッシュは作り直す
     result = analyze(source, key, fit, skip)
     atomic_json(path, result)
@@ -189,7 +189,7 @@ def load_rows(source, clip_sha256, key, scale, out, skip=()):
             cached = read_json(path)
             if cached.get("clip_sha256") == clip_sha256 and cached.get("settings_sha256") == digest:
                 return cached, path
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError, AttributeError):
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError, JsonReadError, AttributeError):
             pass    # 壊れたキャッシュや別の内容は作り直す
     result = {**measure_rows(source, key, scale, skip), "clip_sha256": clip_sha256, "settings_sha256": digest}
     atomic_json(path, result)

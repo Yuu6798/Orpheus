@@ -14,6 +14,7 @@ from . import _capability_catalog_impl as _impl
 from .capability_workflows import WORKFLOWS
 from .evaluations import EvaluationError, apply_evaluations
 from .maturity import MaturityAssessmentError, apply_assessments
+from .runtime import apply_runtime
 
 CatalogError = _impl.CatalogError
 CATALOG_SCHEMA = _impl.CATALOG_SCHEMA
@@ -29,6 +30,17 @@ MV_OVERRIDES = _impl.MV_OVERRIDES
 MV_COMMAND_OVERRIDES = _impl.MV_COMMAND_OVERRIDES
 MV_RUNTIME = _impl.MV_RUNTIME
 MV_RUNTIME.update({
+    # These entrypoints only validate/read/write local JSON, images or audio in
+    # Python. Keep them explicit so complete MV routes do not inherit unknown.
+    ("workflow", "plan"): {},
+    ("apply-edits",): {},
+    ("export-brief",): {},
+    ("import-storyboard",): {},
+    ("import-assets",): {},
+    ("fx", "timeline", "plan"): {},
+    ("gate", "lines"): {},
+    ("gate", "timeline"): {},
+    ("export", "remotion-props"): {},
     ("demo",): {"external_process": "always", "tools": ["ffmpeg"],
                 "external_process_note": "合成素材の音源を正規化してprojectを初期化する"},
     ("render",): {"network": "environment-dependent", "external_process": "always",
@@ -68,6 +80,8 @@ MV_RUNTIME.update({
                           "tools": ["node", "remotion", "browser"],
                           "network_note": "管理ブラウザーが未取得でORPHEUS_BROWSERも未指定の初回はRemotionがブラウザーを取得し得る"},
 })
+for _path in (("render",), ("preview",), ("resume",), ("layer", "render")):
+    MV_RUNTIME[_path]["tools"] = [*MV_RUNTIME[_path]["tools"], "loopback"]
 MODEL3D_OVERRIDES = _impl.MODEL3D_OVERRIDES
 MODEL3D_OVERRIDES["check.eyes"].update(network_mode="never", external_process_mode="never")
 for _name in ("model.eye_rig", "model.eye_keys", "vrm.look_at", "render.eye_sheet"):
@@ -218,7 +232,7 @@ def _model3d_capabilities() -> tuple[dict[str, Any], list[dict[str, Any]]]:
     return component, capabilities
 
 
-def build_catalog() -> dict[str, Any]:
+def build_catalog(*, runtime: bool = True) -> dict[str, Any]:
     """現在の登録表からカタログを組み立てる。private実装のglobal関数は差し替えない。"""
     mv_component, capabilities = _mv_capabilities()
     model3d_component, model3d = _model3d_capabilities()
@@ -249,11 +263,14 @@ def build_catalog() -> dict[str, Any]:
     except EvaluationError as error:
         raise CatalogError("INVALID_EVALUATIONS", str(error), errors=error.errors) from error
     counts = Counter(item["parameters"]["status"] for item in capabilities)
-    return {"schema_version": CATALOG_SCHEMA, "components": components,
+    catalog = {"schema_version": CATALOG_SCHEMA, "components": components,
             "coverage": {"capabilities": len(capabilities), "workflows": len(workflows),
                          "parameters": {key: counts.get(key, 0) for key in sorted(VALID_PARAMETER_STATUS)},
                          "machine_readable_parameters": sum(counts.get(key, 0) for key in MACHINE_READABLE_PARAMETER_STATUS)},
             "capabilities": capabilities, "workflows": workflows}
+    if runtime:
+        apply_runtime(catalog)
+    return catalog
 
 
 def validate_catalog(catalog: dict[str, Any] | None = None) -> dict[str, Any]:

@@ -19,8 +19,8 @@ import re
 from pathlib import Path
 
 from ..fx import probe
-from ..io import PipelineError, atomic_json
-from . import SCHEMA_VERSION, config, video
+from ..io import PipelineError, atomic_json, input_error
+from . import SCHEMA_VERSION, config, cues, video
 
 CONFIG_NAME = "inspect.json"
 CHECKS = ("continuity", "motion", "shape", "costume")
@@ -134,7 +134,7 @@ def _frames(text):
 
 
 def build(video_path, out_dir, *, cuts=None, cut_frames=None, frames=None, clip_id=None, references=(), key=None, box=None,
-          checks=None):
+          checks=None, timeline=None):
     """設定の dict と、要約に使う動画の情報を返す（書かない）。"""
     video_path = Path(video_path)
     if not video_path.is_file():
@@ -154,6 +154,9 @@ def build(video_path, out_dir, *, cuts=None, cut_frames=None, frames=None, clip_
         clip["frames"] = window
     if cut_seconds:
         clip["cues"] = {"cuts": cut_seconds}
+    if timeline is not None:
+        cues.from_timeline(timeline, info)          # 設定を書く前に形式・fps・描画区間を確かめる
+        clip.setdefault("cues", {})["timeline"] = _relative(Path(timeline).resolve(), base)
     raw = {"schema_version": SCHEMA_VERSION, "foreground": _foreground(key, box), "clips": [clip]}
     refs = [_reference(text, base) for text in references]
     if refs:
@@ -182,7 +185,9 @@ def create(video_path, out_dir, *, force=False, **options):
         if current == raw:
             status = "unchanged"
         elif not force:
-            raise PipelineError(f"{path} はすでにあり、中身が違います（手で直した設定を守るため止めました。上書きするなら --force）")
+            raise input_error(f"{path} はすでにあり、中身が違います（手で直した設定を守るため止めました。上書きするなら --force）",
+                              id="output", kind="output", status="blocked", path=path, field="--out",
+                              code="OUTPUT_CONFLICT", allow_resume=False)
         else:
             status = "overwritten"
     if status != "unchanged":
@@ -197,7 +202,8 @@ def create(video_path, out_dir, *, force=False, **options):
             notes.append("設定画を書きましたが、切り抜きが無いので設定画との照合は未実施になります")
     return {"status": status, "config": str(path.resolve()), "clip_id": loaded.clips[0]["id"],
             "video": {"path": clip["path"], **info}, "frames": clip.get("frames"),
-            "cuts_s": clip.get("cues", {}).get("cuts", []), "foreground": cutout,
+            "cuts_s": (loaded.clips[0].get("cues") or {}).get("cuts", []), "foreground": cutout,
+            "timeline": clip.get("cues", {}).get("timeline"),
             "reference": [item["path"] + (f"@{item['view']}" if item.get("view") else "") for item in raw.get("reference", [])],
             "checks": list(loaded.checks), "notes": notes,
             "next": f"uv run mv inspect check {Path(path).as_posix()} --brief"}

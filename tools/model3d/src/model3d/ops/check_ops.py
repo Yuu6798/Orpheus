@@ -2,9 +2,7 @@
 未実施（材料が無い）は合格にしない: needs_review に残し、strict なら失敗にする。"""
 import math
 
-from .. import checks, semantic
 from ..io import ToolError, atomic_json, read_json
-from ..mesh import Mesh
 from . import StepResult, register, require, selected
 
 
@@ -193,7 +191,8 @@ def check_face_occlusion(inputs, parameters, outputs, context):
           summary="骨・ウェイトを検査し、任意の入力 mesh と頂点数・topology を照合する。required_bone_roles は preset か配列")
 def check_structure(inputs, parameters, outputs, context):
     require(inputs, ("rig",), "check.structure")
-    from .. import contracts
+    from .. import checks, contracts, semantic
+    from ..mesh import Mesh
     rig = contracts.validate("rig", read_json(inputs["rig"]), inputs["rig"])
     required = parameters.get("required_bone_roles")
     if required == "preset":
@@ -218,6 +217,8 @@ def check_structure(inputs, parameters, outputs, context):
                   "光線の向きに垂直な面の格子で絞る（search: grid。all で総当たり。答えは同じ）。中に入った頂点を数えるだけなので、"
                   "脚がまるごと布を通り抜ける失敗は拾えない（render.part_colors の色分けの絵で見る）")
 def check_penetration(inputs, parameters, outputs, context):
+    from .. import checks
+    from ..mesh import Mesh
     require(inputs, ("mesh", "collider"), "check.penetration")
     chosen = selected(context, "mesh", parameters, "check.penetration")
     search = parameters.get("search", "grid")
@@ -234,6 +235,7 @@ def check_penetration(inputs, parameters, outputs, context):
           summary="コマごとの点の列で、前のコマからの移動が max_jump を超えないことを検査する")
 def check_continuity(inputs, parameters, outputs, context):
     require(inputs, ("track",), "check.continuity")
+    from .. import checks
     from . import number
     report = checks.continuity(read_json(inputs["track"]), number(parameters, "max_jump", minimum=0, exclusive=True))
     if report.get("jumps"):
@@ -241,8 +243,8 @@ def check_continuity(inputs, parameters, outputs, context):
     return _finish(report, outputs, parameters, "連続性の検査")
 
 
-JITTER_PARAMETERS = {"objects", "bone", "bone_prefix", "armature", "frames", "jump_mm", "toggle", "toggle_types", "top", "space",
-                     "blender", "addons", "blender_extensions", "timeout", "strict", "report_only", *checks.JITTER_THRESHOLDS}
+_JITTER_BASE = {"objects", "bone", "bone_prefix", "armature", "frames", "jump_mm", "toggle", "toggle_types", "top", "space",
+                "blender", "addons", "blender_extensions", "timeout", "strict", "report_only"}
 JITTER_SCRIPT = __import__("pathlib").Path(__file__).resolve().parents[1] / "blender_adapter" / "jitter_sample.py"
 
 
@@ -278,6 +280,7 @@ def _jitter_frames(inputs, parameters):
                   "Blender は外部の実行ファイルなので再利用しない")
 def check_jitter(inputs, parameters, outputs, context):
     from pathlib import Path
+    from .. import checks
     from ..blender_adapter import launcher
     from ..blender_adapter.jitter_sample import SPACES, TOGGLE_TYPES
     from ..io import read_json
@@ -285,9 +288,10 @@ def check_jitter(inputs, parameters, outputs, context):
     from .blender_ops import blender_addons
     from .motion_ops import _blender, _bone_prefix, _timeout
     require(inputs, ("blend",), "check.jitter")
-    unknown = set(parameters) - JITTER_PARAMETERS
+    jitter_parameters = _JITTER_BASE | set(checks.JITTER_THRESHOLDS)
+    unknown = set(parameters) - jitter_parameters
     if unknown:
-        raise ToolError(f"check.jitter の知らないパラメーター: {sorted(unknown)}（使えるのは {sorted(JITTER_PARAMETERS)}）")
+        raise ToolError(f"check.jitter の知らないパラメーター: {sorted(unknown)}（使えるのは {sorted(jitter_parameters)}）")
     objects = parameters.get("objects")
     if (not isinstance(objects, list) or not objects or not all(isinstance(o, str) and o for o in objects)
             or len(set(objects)) != len(objects)):
@@ -335,8 +339,8 @@ def check_jitter(inputs, parameters, outputs, context):
     return result
 
 
-MOTION_PARAMETERS = {"fps", "bend_min_deg", "contact_height", "skate_speed", "floor_tolerance", "frames", "top",
-                     "strict", "report_only", *checks.MOTION_THRESHOLDS}
+_MOTION_BASE = {"fps", "bend_min_deg", "contact_height", "skate_speed", "floor_tolerance", "frames", "top",
+                "strict", "report_only"}
 
 
 @register("check.motion", inputs=("points",), outputs=("report",),
@@ -345,10 +349,12 @@ MOTION_PARAMETERS = {"fps", "bend_min_deg", "contact_height", "skate_speed", "fl
 def check_motion(inputs, parameters, outputs, context):
     require(inputs, ("points",), "check.motion")
     import numpy as np
+    from .. import checks
     from . import number
-    unknown = set(parameters) - MOTION_PARAMETERS
+    motion_parameters = _MOTION_BASE | set(checks.MOTION_THRESHOLDS)
+    unknown = set(parameters) - motion_parameters
     if unknown:
-        raise ToolError(f"check.motion の知らないパラメーター: {sorted(unknown)}（使えるのは {sorted(MOTION_PARAMETERS)}）")
+        raise ToolError(f"check.motion の知らないパラメーター: {sorted(unknown)}（使えるのは {sorted(motion_parameters)}）")
     try:
         with np.load(inputs["points"], allow_pickle=False) as data:
             points = data["points"]
@@ -379,6 +385,8 @@ UV_STRETCH_PARAMETERS = {"texture_size", "threshold", "max_over", "max_degenerat
                   "超える三角形の数・3D で潰れた三角形の数・三角形の uv の幅（画素）。テクスチャの大きさは入力 texture の画像か、"
                   "パラメーター texture_size（[幅, 高さ] か 1 つの数）。しきい値（max_over・max_degenerate）を渡したときだけ合否を出す")
 def check_uv_stretch(inputs, parameters, outputs, context):
+    from .. import checks
+    from ..mesh import Mesh
     from . import number
     require(inputs, ("mesh",), "check.uv_stretch")
     unknown = set(parameters) - UV_STRETCH_PARAMETERS
@@ -404,8 +412,7 @@ def check_uv_stretch(inputs, parameters, outputs, context):
     return _finish(report, outputs, parameters, "uv の伸びの検査")
 
 
-FRAMES_PARAMETERS = {"left_dir", "right_dir", "range", "top", "amplify", "view_frame", "strict", "report_only", "zone",
-                     *checks.FRAME_THRESHOLDS}
+_FRAMES_BASE = {"left_dir", "right_dir", "range", "top", "amplify", "view_frame", "strict", "report_only", "zone"}
 
 
 def frame_zone(value):
@@ -437,6 +444,7 @@ def frame_zone(value):
 def frame_sides(inputs, parameters, recipe_dir):
     """左右のコマの並び: 入力 left / right（描いたコマの一覧）か、パラメーター left_dir / right_dir（コマのフォルダ）。range で T を絞る。"""
     from pathlib import Path
+    from .. import checks
     from ..io import resolve_path
     sides, sources = {}, {}
     for side in ("left", "right"):
@@ -466,10 +474,12 @@ def frame_sides(inputs, parameters, recipe_dir):
                   "範囲の内と外に分けて数える（外が 0 でなければはみ出し。枠は mm でも）。しきい値（コマごとの max_differing_pixels・"
                   "max_channel_diff・max_mean_abs・max_outside_pixels）を渡したときだけ合否を出す。コマは隠れた入力なので再利用しない")
 def check_frames(inputs, parameters, outputs, context):
+    from .. import checks
     from . import number
-    unknown = set(parameters) - FRAMES_PARAMETERS
+    frames_parameters = _FRAMES_BASE | set(checks.FRAME_THRESHOLDS)
+    unknown = set(parameters) - frames_parameters
     if unknown:
-        raise ToolError(f"check.frames の知らないパラメーター: {sorted(unknown)}（使えるのは {sorted(FRAMES_PARAMETERS)}）")
+        raise ToolError(f"check.frames の知らないパラメーター: {sorted(unknown)}（使えるのは {sorted(frames_parameters)}）")
     sides, sources = frame_sides(inputs, parameters, context.recipe_dir)
     thresholds = {key: number(parameters, key, minimum=0) for key in checks.FRAME_THRESHOLDS if parameters.get(key) is not None}
     top = number(parameters, "top", 5, minimum=1, integer=True)

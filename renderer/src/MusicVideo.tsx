@@ -1,7 +1,35 @@
-import React from 'react';
+import React, {useMemo} from 'react';
 import {AbsoluteFill, Audio, Img, staticFile, useCurrentFrame} from 'remotion';
 import {incomingOpacity, motionTransform} from '../presets/motion';
 import type {Props, Scene} from './types';
+
+type CaptionItem = Props['captions'][number];
+
+function findSceneIndex(scenes: Scene[], frame: number): number {
+  let low = 0;
+  let high = scenes.length - 1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const s = scenes[mid];
+    if (frame < s.start_frame) high = mid - 1;
+    else if (frame >= s.end_frame) low = mid + 1;
+    else return mid;
+  }
+  return -1;
+}
+
+function findCaption(captions: CaptionItem[], frame: number): CaptionItem | undefined {
+  let low = 0;
+  let high = captions.length - 1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const c = captions[mid];
+    if (frame < c.startFrame) high = mid - 1;
+    else if (frame >= c.endFrame) low = mid + 1;
+    else return c;
+  }
+  return undefined;
+}
 
 function Picture({scene, assets, frame, opacity = 1}: {scene: Scene; assets: Record<string, string>; frame: number; opacity?: number}) {
   return <AbsoluteFill style={{overflow: 'hidden', opacity}}>
@@ -12,16 +40,17 @@ function Picture({scene, assets, frame, opacity = 1}: {scene: Scene; assets: Rec
 
 export const MusicVideo: React.FC<Props> = ({storyboard, assets, audio, captions}) => {
   const frame = useCurrentFrame();
-  const index = storyboard.scenes.findIndex(s => s.start_frame <= frame && frame < s.end_frame);
+  const sortedCaptions = useMemo(() => [...captions].sort((a, b) => a.startFrame - b.startFrame), [captions]);
+  const index = findSceneIndex(storyboard.scenes, frame);
   const scene = storyboard.scenes[index];
   const previous = storyboard.scenes[index - 1];
-  const caption = captions.find(c => c.startFrame <= frame && frame < c.endFrame);
+  const caption = storyboard.render.show_lyrics ? findCaption(sortedCaptions, frame) : undefined;
   const opacity = scene ? incomingOpacity(scene, frame) : 1;
   return <AbsoluteFill style={{backgroundColor: '#090e1a'}}>
-    {previous && opacity < 1 && <Picture scene={previous} assets={assets} frame={previous.end_frame - previous.start_frame - 1} />}
-    {scene && <Picture scene={scene} assets={assets} frame={frame - scene.start_frame} opacity={opacity} />}
+    {previous && opacity < 1 && <Picture key={previous.id} scene={previous} assets={assets} frame={previous.end_frame - previous.start_frame - 1} />}
+    {scene && <Picture key={scene.id} scene={scene} assets={assets} frame={frame - scene.start_frame} opacity={opacity} />}
     <Audio src={staticFile(audio)} />
-    {storyboard.render.show_lyrics && caption && <AbsoluteFill style={{justifyContent: 'flex-end', alignItems: 'center', padding: '5% 6%'}}>
+    {caption && <AbsoluteFill style={{justifyContent: 'flex-end', alignItems: 'center', padding: '5% 6%'}}>
       <div style={{fontFamily: '"Yu Gothic", "Noto Sans CJK JP", "Meiryo", sans-serif',
         fontSize: storyboard.render.height * 0.051, fontWeight: 700, lineHeight: 1.45,
         color: '#fff', background: 'rgba(5, 10, 22, 0.72)', borderRadius: 12,

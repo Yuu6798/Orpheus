@@ -5,7 +5,6 @@ from io import BytesIO
 from pathlib import Path
 
 from .. import contracts
-from ..blender_adapter.stage_render import frame_name
 from ..io import ToolError, atomic_json, resolve_path, safe_path
 from . import StepResult, register, require
 from .assemble_ops import consecutive
@@ -133,6 +132,7 @@ def composite_fx(inputs, parameters, outputs, context):
     if "replacement" in inputs and not rows["replacement"]:
         raise ToolError("replacement に描いたコマがありません")
 
+    from ..blender_adapter.stage_render import frame_name
     out_dir = Path(context.step_dir) / "frames"
     out_dir.mkdir(parents=True, exist_ok=False)
     listing, sources = [], []

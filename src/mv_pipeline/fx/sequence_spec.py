@@ -1,15 +1,16 @@
 """fx-timeline の版と既定の値、読み込みと確かめ（parse_timeline・_validate）、拍の脈（pulse_at・shot_pulse）と拍への寄せ（snap）。
 mv_pipeline.fx.sequence から以前の名前で読める。cv2 は読まない。"""
 import bisect
+import copy
 import json
 import math
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from pathlib import Path
 
-import jsonschema
 import numpy as np
 
-from ..io import PipelineError, read_json_file, safe_path, schema_lines, sha256
+from ..io import PipelineError, input_error, read_json_file, safe_path, schema_error, schema_lines, sha256
 from . import spec as fxspec
 
 
@@ -110,18 +111,26 @@ def _check_version(raw):
                                 f"書けません（schema_version を {SCHEMA_VERSION!r} にしてください。ほかの項目はそのまま読めます）")
 
 
+@lru_cache(maxsize=4)
+def _timeline_validator(version):
+    import jsonschema
+    return jsonschema.Draft202012Validator(schema(version))
+
+
 def parse_timeline(raw, base_dir, path=None, digest=""):
     from ..dance import beats as dancebeats            # 拍の格子と時刻の参照は dance と同じ書き方
 
     version = raw.get("schema_version") if isinstance(raw, dict) else None
     if not isinstance(version, str) or version not in _SCHEMAS:
-        raise PipelineError(f"fx timeline schema_version must be {SCHEMA_VERSION!r} or {SCHEMA_V01!r}, got {version!r}")
+        raise input_error(f"fx timeline schema_version must be {SCHEMA_VERSION!r} or {SCHEMA_V01!r}, got {version!r}",
+                          kind="json", path=path, field="/schema_version", code="SCHEMA_ERROR",
+                          status="missing" if version is None else "invalid", evidence={"choices": list(_SCHEMAS)})
     _check_kinds(raw)
     _check_version(raw)
-    errors = sorted(jsonschema.Draft202012Validator(schema(version)).iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
+    errors = sorted(_timeline_validator(version).iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
         lines = schema_lines(errors)
-        raise PipelineError("fx timeline is invalid:\n" + "\n".join(lines))
+        raise schema_error("fx timeline is invalid:\n" + "\n".join(lines), errors, path=path)
     base_dir = Path(base_dir).resolve()
     out = raw["output"]
     fps = float(out.get("fps", 24))
@@ -157,7 +166,8 @@ def parse_timeline(raw, base_dir, path=None, digest=""):
             "output": {"width": int(out["width"]), "height": int(out["height"]), "fps": fps, "crf": int(out.get("crf", 18))},
             "duration_s": duration, "beats": None if grid is None else {"path": grid.path, **grid.record()},
             "audio": None if "audio" not in raw else {"path": raw["audio"]["path"], "offset_s": float(raw["audio"].get("offset_s", 0.0))},
-            "look": look, "pulse": _pulse(raw.get("pulse"), grid, fps), "shots": shots}
+            "look": look, "pulse": _pulse(raw.get("pulse"), grid, fps), "shots": shots,
+            **({"x_inspect_stills": copy.deepcopy(raw["x_inspect_stills"])} if "x_inspect_stills" in raw else {})}
     warnings = _validate(data, specs) + fxspec.look_warnings(look)
     if data["audio"]:
         safe_path(base_dir, data["audio"]["path"])

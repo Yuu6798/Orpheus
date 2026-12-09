@@ -37,13 +37,15 @@ def _matrix(path):
 class _Bt709Capture:
     """タグが bt709 の動画を ffmpeg で先頭から順に読む。cv2.VideoCapture と同じ grab・read・release を持つ。"""
 
+    is_rgb = True
+
     def __init__(self, path, width, height):
         self.shape = (height, width, 3)
         # 可変フレームレートでも OpenCV と同じ枚数になるよう、コマを足し引きしない（rawvideo の既定は固定レート）
         self.process = subprocess.Popen(
             [media.ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "error", "-i", str(path), "-map", "0:v:0",
              "-fps_mode", "passthrough", "-vf", "scale=in_color_matrix=bt709:flags=bicubic+accurate_rnd+full_chroma_int",
-             "-pix_fmt", "bgr24", "-f", "rawvideo", "pipe:1"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+             "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
     def isOpened(self):
         return True     # 開けなければ最初の読み出しが空になり、Source が止める
@@ -61,9 +63,34 @@ class _Bt709Capture:
         return (False, None) if data is None else (True, np.frombuffer(data, np.uint8).reshape(self.shape))
 
     def release(self):
-        self.process.kill()
+        if self.process.poll() is None:
+            self.process.kill()
         self.process.stdout.close()
         self.process.wait()
+
+
+def _open_cv_header(path):
+    """OpenCV で動画を開き (cap, fps, width, height) を返す（1 コマも復号しない）。"""
+    path = Path(path)
+    if not path.is_file():
+        raise PipelineError(f"人物動画が見つかりません: {path.name}")
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        raise PipelineError(f"人物動画を開けません: {path.name}")
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    if not fps or fps != fps or width <= 0 or height <= 0:
+        cap.release()
+        raise PipelineError(f"人物動画を読めません（fps か寸法が取れない）: {path.name}")
+    return cap, fps, width, height
+
+
+def video_size(path):
+    """Source と同じ OpenCV 読み手から動画の (width, height) を返す（1 コマも復号しない）。"""
+    cap, _, width, height = _open_cv_header(path)
+    cap.release()
+    return width, height
 
 
 class Source:
@@ -71,15 +98,9 @@ class Source:
 
     def __init__(self, path):
         self.path = Path(path)
-        if not self.path.is_file():
-            raise PipelineError(f"人物動画が見つかりません: {self.path.name}")
         self.matrix = None
-        self._open()
-        self.fps = self.cap.get(cv2.CAP_PROP_FPS)
-        self.width = int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-        self.height = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        if not self.fps or self.fps != self.fps or self.width <= 0 or self.height <= 0:
-            raise PipelineError(f"人物動画を読めません（fps か寸法が取れない）: {self.path.name}")
+        self.cap, self.fps, self.width, self.height = _open_cv_header(self.path)
+        self.next_index = 0
         self.last_index, self.last, self.end_index = -1, None, None
         self.matrix = _matrix(self.path)
         if self.matrix == "bt709":
@@ -105,11 +126,11 @@ class Source:
             if not self.cap.grab():
                 return self._tail()
             self.next_index += 1
-        ok, bgr = self.cap.read()
+        ok, frame = self.cap.read()
         if not ok:
             return self._tail()
         self.next_index = index + 1
-        self.last_index, self.last = index, cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        self.last_index, self.last = index, (frame if getattr(self.cap, "is_rgb", False) else cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
         return self.last
 
     def _tail(self):
@@ -118,15 +139,15 @@ class Source:
         self._open()
         final = None
         while True:
-            ok, bgr = self.cap.read()
+            ok, frame = self.cap.read()
             if not ok:
                 break
-            final = bgr
+            final = frame
             self.next_index += 1
         if final is None:
             raise PipelineError(f"人物動画からフレームを読めません: {self.path.name}")
         self.end_index = self.last_index = self.next_index - 1
-        self.last = cv2.cvtColor(final, cv2.COLOR_BGR2RGB)
+        self.last = final if getattr(self.cap, "is_rgb", False) else cv2.cvtColor(final, cv2.COLOR_BGR2RGB)
         return self.last
 
     def ended_at(self, index):

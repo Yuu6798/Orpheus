@@ -59,9 +59,18 @@ class Document:
     sections: tuple[Section, ...]
     root: Section
     owner: tuple[int, ...]              # 行（0 から）を囲むいちばん深い節の番号（根は -1）
-    normalized: tuple[str, ...]         # 照合用に正規化した行
     normalized_headings: tuple[str, ...]
     anchors: dict[str, int]             # GitHub の見出しのアンカー → 節の番号（同じ見出しは -1, -2 …）
+    line_prefix: tuple[int, ...] = ()   # 各行の長さの累積和（O(1) で連続区間の字数を算出）
+    _norm_cache: list[tuple[str, ...] | None] = None  # type: ignore[assignment]
+
+    @property
+    def normalized(self) -> tuple[str, ...]:
+        cached = self._norm_cache[0]
+        if cached is None:
+            cached = tuple(normalize(line) for line in self.lines)
+            self._norm_cache[0] = cached
+        return cached
 
     @property
     def chars(self) -> int:
@@ -169,9 +178,14 @@ def parse_document(file: str, text: str) -> Document:
         current = starts.get(row, current)
         owner.append(current)
     root = Section(-1, 0, 1, len(lines) + 1, "", ())
+    prefix = [0] * (len(lines) + 1)
+    total_len = 0
+    for idx, line in enumerate(lines):
+        total_len += len(line)
+        prefix[idx + 1] = total_len
     return Document(file, text, tuple(lines), tuple(fence_of), fence_end, tuple(sections), root, tuple(owner),
-                    tuple(normalize(line) for line in lines), tuple(normalize(section.heading) for section in sections),
-                    _anchors(sections))
+                    tuple(normalize(section.heading) for section in sections), _anchors(sections),
+                    tuple(prefix), [None])
 
 
 # ---------------------------------------------------------------- 資料の場所
@@ -479,10 +493,24 @@ def _check_max_chars(max_chars: int) -> None:
 
 # ---------------------------------------------------------------- 公開の入口
 
+def _section_span(doc: Document, section: Section) -> tuple[int, int]:
+    first, end = section.line - 1, min(section.end - 1, len(doc.lines))
+    while end > first and not doc.lines[end - 1].strip():
+        end -= 1
+    return first, end
+
+
+def _section_chars(doc: Document, section: Section) -> int:
+    first, end = _section_span(doc, section)
+    if end <= first:
+        return 0
+    return (doc.line_prefix[end] - doc.line_prefix[first]) + (end - first - 1)
+
+
 def toc(doc: Document) -> list[dict[str, Any]]:
     """見出しの一覧。chars は下位の節を含む節の字数。"""
     return [{"heading": section.heading, "level": section.level, "line": section.line,
-             "chars": _chars(doc, _section_rows(doc, section))} for section in doc.sections]
+             "chars": _section_chars(doc, section)} for section in doc.sections]
 
 
 def excerpt_for_item(item: dict[str, Any], *, max_chars: int = DEFAULT_MAX_CHARS,

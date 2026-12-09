@@ -13,7 +13,7 @@ from .fx.timeline import frame_count
 from .io import PipelineError, atomic_json, read_json, safe_path, sha256
 
 SCHEMA = "orpheus-workflow/0.1"
-PURPOSES = ("lyric-mv", "dance-edit")
+PURPOSES = ("lyric-mv", "dance-edit", "fx-timeline")
 OMITTABLE = {"beats", "lyrics"}
 STAGES = ("inputs", "beats", "lyrics", "direction", "assets", "render", "verification")
 INSPECTION = "inspection"          # 検品（mv inspect）の行。計画の inspection か --inspect-report があるときだけ出す
@@ -43,6 +43,10 @@ def _load(path):
     validate.require(plan.get("inspection") is None or plan["inspection"] in INSPECTION_MODES,
                      f"inspection must be one of {INSPECTION_MODES} or absent")
     validate.require(plan["purpose"] != "lyric-mv" or plan.get("lyrics") is True, "lyric-mv requires lyrics")
+    validate.require("fx_evidence" not in plan or isinstance(plan["fx_evidence"], str) and bool(plan["fx_evidence"].strip()),
+                     "fx_evidence must be a nonempty path")
+    validate.require("prepare_state" not in plan or plan["prepare_state"] == "prepare-state.json",
+                     "prepare_state must refer to prepare-state.json")
     omissions = plan.get("omissions", {})
     validate.require(isinstance(omissions, dict), "omissions must be an object")
     for stage, reason in omissions.items():
@@ -71,6 +75,16 @@ def _guidance(purpose, target, lyrics):
             ("assets", "映像素材", "演出に対応する画像と参照関係", f"uv run mv import-assets {q} <ASSETS.json>", "images / assets.json → 描画"),
             ("render", "最終描画", "現在のanalysis・storyboard・assets", f"uv run mv preview {q}; uv run mv render {q} --profile final", "runs/<run_id>/video.mp4 と入力スナップショット"),
             ("verification", "出力の検証", "同じ入力で生成した最終run", f"uv run mv verify {q}", "verification.json / recheck.json → 技術検証（作品採用は別）"),
+        ]
+    elif purpose == "fx-timeline":
+        rows = [
+            ("inputs", "入力と歌詞の有無", "timeline・完成ミックス・歌詞の有無", f"uv run mv workflow plan {q} --purpose fx-timeline --lyrics  # 歌詞なしは --no-lyrics", "timeline.json / fx-evidence.json。音と編集の0秒を揃える"),
+            ("beats", "拍の照合", "timelineに接続した拍", "uv run mv audio grid <AUDIO>; uv run mv gate check <GATE.json>", "同じrunの拍検査。省略は理由を記録"),
+            ("lyrics", "歌詞時刻と連番の照合", "確認済み行時刻・透過連番・props", "uv run mv gate lines <LINES> <DIR>; uv run mv gate timeline --frames <DIR:ID> --lyrics <PROPS> --layer band --out <TIMELINE>", "確認済み行と実際の透過連番の表示時刻。実歌唱の推定と確認を分ける"),
+            ("direction", "ショットとつなぎ", "fx timelineと各shot spec", f"uv run mv fx timeline plan {q}", "ショット・つなぎ・秒が解決する工程表"),
+            ("assets", "素材の照合", "参照画像・動画・マスク・連番", f"uv run mv fx timeline plan {q}", "現在の素材sha256とrunの記録が一致"),
+            ("render", "背景・合成・音付け", "全尺原寸timeline run・必要ならoverlay run・完成ミックス", f"uv run mv fx timeline render {q}; uv run mv overlay --base <VIDEO> --layers <LAYERS>; uv run mv deliver join <VIDEO> --audio <AUDIO> --out <MASTER>", "technical_passとtimeline→overlay→deliver→masterのsha256連鎖"),
+            ("verification", "同じ元データの検査", "masterを指定したgate config（tailを含む）", "uv run mv gate check <GATE.json>; uv run mv gate tail <MASTER>", "同じ動画でgateとtailを再実行。作品採用は別"),
         ]
     else:
         rows = [
@@ -104,7 +118,7 @@ def create_plan(target, purpose, out=None, lyrics=None, inspection=None):
         validate.require(lyrics is not False, "lyric-mv requires lyrics")
         validate.require(not target.exists() or target.is_dir(), "lyric-mv target must be a project directory")
         lyrics = True
-    elif lyrics is None and target.is_file():
+    elif purpose == "dance-edit" and lyrics is None and target.is_file():
         from .dance.spec import load_spec
         lyrics = bool(_sung_lines(load_spec(target).data))
     path = Path(out).resolve() if out is not None else (target if purpose == "lyric-mv" else target.parent) / "workflow.json"
@@ -118,6 +132,8 @@ def create_plan(target, purpose, out=None, lyrics=None, inspection=None):
             "stages": _guidance(purpose, target, lyrics) + ([_inspection_row(inspection)] if inspection else [])}
     if inspection:
         plan["inspection"] = inspection
+    if purpose == "fx-timeline":
+        plan["fx_evidence"] = "fx-evidence.json"
     atomic_json(path, plan)
     return {"plan": str(path), **plan}
 
@@ -125,16 +141,25 @@ def create_plan(target, purpose, out=None, lyrics=None, inspection=None):
 def omit(plan_path, stage, reason):
     path, plan, _ = _load(plan_path)
     validate.require(stage in OMITTABLE, f"工程 {stage!r} は省略できません（beats / lyrics のみ）")
-    plan["omissions"][stage] = _reason(reason)
-    atomic_json(path, plan)
+    reason = _reason(reason)
+    if plan.get("prepare_state") == "prepare-state.json":
+        from .workflow_prepare import update_prepared_policy
+        plan = update_prepared_policy(path, stage, reason)
+    else:
+        plan["omissions"][stage] = reason
+        atomic_json(path, plan)
     return {"plan": str(path), "omissions": plan["omissions"]}
 
 
 def restore(plan_path, stage):
     path, plan, _ = _load(plan_path)
     validate.require(stage in OMITTABLE, f"Unknown omittable stage: {stage}")
-    plan["omissions"].pop(stage, None)
-    atomic_json(path, plan)
+    if plan.get("prepare_state") == "prepare-state.json":
+        from .workflow_prepare import update_prepared_policy
+        plan = update_prepared_policy(path, stage, None)
+    else:
+        plan["omissions"].pop(stage, None)
+        atomic_json(path, plan)
     return {"plan": str(path), "omissions": plan["omissions"]}
 
 
@@ -148,6 +173,8 @@ def _attempt(rows, stage, action):
         return action()
     except (PipelineError, OSError, ValueError, KeyError, TypeError) as error:
         _set(rows, stage, "fail", str(error))
+        if getattr(error, "recovery_inputs", None):
+            rows[stage]["required_inputs"] = error.recovery_inputs
         return None
 
 
@@ -489,7 +516,7 @@ def _inspection(rows, reports, media):
     rows[INSPECTION]["inspection_state"] = state
 
 
-def check(plan_path, run_dir=None, gate_config=None, out=None, inspect_reports=()):
+def check(plan_path, run_dir=None, gate_config=None, out=None, inspect_reports=(), fx_evidence=None):
     path, plan, target = _load(plan_path)
     stages = _guidance(plan["purpose"], target, plan["lyrics"])
     if plan.get("inspection") or inspect_reports:      # 検品の行は、計画で決めたときか、記録を渡したときだけ（前の計画は前のまま）
@@ -497,8 +524,16 @@ def check(plan_path, run_dir=None, gate_config=None, out=None, inspect_reports=(
     rows = {item["id"]: {**item, "observed_status": "pending", "status": "pending", "summary": "必要な入力・成果物がまだありません", "evidence": []}
             for item in stages}
     gate, media = None, {}
-    if plan["purpose"] == "lyric-mv":
+    from .workflow_prepare import state_problem
+    journal_problem = state_problem(path)
+    if journal_problem:
+        _set(rows, "inputs", "pending", journal_problem, [path.parent / "prepare-state.json"])
+    elif plan["purpose"] == "lyric-mv":
         _inspect_mv(target, rows, run_dir, media)
+    elif plan["purpose"] == "fx-timeline":
+        from .workflow_fx import inspect
+        evidence_path = Path(fx_evidence).resolve() if fx_evidence is not None else path.parent / plan.get("fx_evidence", "fx-evidence.json")
+        gate = inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
     else:
         gate = _inspect_dance(target, plan, rows, run_dir, gate_config, out, media)
     if INSPECTION in rows:
@@ -514,6 +549,8 @@ def check(plan_path, run_dir=None, gate_config=None, out=None, inspect_reports=(
     report = {"schema_version": SCHEMA, "plan": str(path), "purpose": plan["purpose"], "target": str(target),
               "overall": overall, "accepted": False, "scope": SCOPE,
               "failed": failed, "missing": missing, "omitted": omitted, "stages": list(rows.values())}
+    report["recovery"] = _recovery(path, plan, target, rows, media, run_dir=run_dir, gate_config=gate_config,
+                                    fx_evidence=fx_evidence, out=out, inspect_reports=inspect_reports)
     if gate is not None:
         report["gate"] = gate
     if out is not None:
@@ -527,3 +564,102 @@ def check(plan_path, run_dir=None, gate_config=None, out=None, inspect_reports=(
             text.append(f"| {row['title']} | {row['status']} | {detail} |")
         (folder / "workflow_report.md").write_text("\n".join(text) + "\n", encoding="utf-8")
     return report
+
+
+def _recovery(path, plan, target, rows, media, *, run_dir=None, gate_config=None, fx_evidence=None, out=None, inspect_reports=()):
+    """Ground actions in selected paths; dependencies are prerequisites only."""
+    from . import recovery
+    argv = recovery.cli_argv("workflow", "check", path)
+    for flag, value in (("--run", run_dir), ("--gate-config", gate_config), ("--fx-evidence", fx_evidence), ("--out", out)):
+        if value is not None:
+            argv.extend([flag, str(Path(value).resolve())])
+    check_base = list(argv)
+    for report in inspect_reports:
+        argv.extend(["--inspect-report", str(Path(report).resolve())])
+    # Overall fails for any observed failure, including an optional inspection
+    # explicitly supplied by the caller. Merely pending optional work stays optional.
+    unresolved = [row for row in rows.values() if row["status"] == "fail"
+                  or row["required"] and row["status"] not in {"pass", "omitted"}]
+    inputs = [recovery.requirement(row["id"], "workflow_stage", "invalid" if row["status"] == "fail" else "missing", row["summary"],
+                                   evidence={"records": row["evidence"], "observed_status": row["observed_status"]}) for row in unresolved]
+    for row in unresolved:
+        for index, item in enumerate(row.get("required_inputs", [])):
+            inputs.append({**item, "id": f"{row['id']}:{index}:{item['id']}"})
+    actions = []
+    ids = {row["id"] for row in unresolved}
+    if plan["purpose"] == "fx-timeline" and ids - {INSPECTION}:
+        from .workflow_prepare import _argv, _new_output, _state_problem
+        folder = path.parent if plan.get("prepare_state") == "prepare-state.json" else path.parent / "prepared"
+        options = {"from_plan": str(path)}
+        for key, value in (("run", run_dir), ("gate_config", gate_config), ("fx_evidence", fx_evidence)):
+            if value is not None:
+                options[key] = str(Path(value).resolve())
+        if _state_problem(folder):
+            folder = _new_output(folder)
+        if plan.get("prepare_state") != "prepare-state.json":
+            actions.append(recovery.action("prepare", "command", "Reuse selected records and identify the exact missing settings",
+                                           argv=_argv(options, folder), cwd=Path.cwd()))
+        else:
+            # Preparation has already supplied the settings. A failed gate or
+            # unconfirmed lyric is not repaired by bouncing check -> prepare.
+            for row in unresolved:
+                if row["id"] != INSPECTION:
+                    actions.append(recovery.action("repair_" + row["id"], "manual", row["summary"]))
+            try:
+                state = _object(path.parent / "prepare-state.json")
+            except (PipelineError, OSError, ValueError, TypeError):
+                state = {}
+            if state.get("status") in {"partial", "blocked"} and not _state_problem(path.parent):
+                actions.append(recovery.action("resume_prepare", "command", "After repairing the recorded prerequisites, refresh the prepared settings",
+                    argv=_argv(state.get("options", {}), path.parent), cwd=Path.cwd(), requires=sorted(ids - {INSPECTION})))
+    elif plan["purpose"] != "fx-timeline":
+        commands = {"beats": ["analyze", str(target)], "verification": ["verify", str(target)]} if plan["purpose"] == "lyric-mv" else {"direction": ["dance", "plan", str(target)]}
+        dependencies = {"beats": ["inputs"], "direction": ["inputs"], "verification": ["render"]}
+        for row in unresolved:
+            command = commands.get(row["id"])
+            actions.append(recovery.action("repair_" + row["id"], "command" if command else "manual", row["summary"],
+                argv=recovery.cli_argv(*command) if command else None, cwd=Path.cwd() if command else None,
+                requires=[key for key in dependencies.get(row["id"], []) if key in ids]))
+    if INSPECTION in ids and media.get("final_video"):
+        master = Path(media["final_video"])
+        folder = path.parent / "inspection"
+        config_path = folder / "inspect.json"
+        exists = config_path.is_file()
+        if exists:
+            try:
+                config = _object(config_path)
+                clips = config.get("clips", [])
+                matches = isinstance(clips, list) and len(clips) == 1 and all(isinstance(clip, dict) and isinstance(clip.get("path"), str)
+                              and (config_path.parent / clip["path"]).resolve() == master for clip in clips)
+            except (PipelineError, OSError, ValueError, TypeError):
+                matches = False
+            if not matches:
+                from .workflow_prepare import _new_output
+                folder = _new_output(folder)
+                config_path, exists = folder / "inspect.json", False
+        report_path = folder / "inspect_report" / "inspect_report.json"
+        inputs.append(recovery.requirement("inspection_config", "file", "satisfied" if exists else "missing",
+                                          "Inspection settings for the selected master", path=config_path))
+        inputs.append(recovery.requirement("inspection_report", "file", "missing",
+                                          "Run local inspection and attach its report; inspection does not approve the artwork", path=report_path))
+        if not exists:
+            init = recovery.cli_argv("inspect", "init", master, "--out", folder)
+            if plan["purpose"] == "fx-timeline":
+                try:
+                    evidence_path = Path(fx_evidence).resolve() if fx_evidence else path.parent / plan.get("fx_evidence", "fx-evidence.json")
+                    evidence = _object(evidence_path)
+                    selected = Path(run_dir).resolve() if run_dir else (evidence_path.parent / evidence["timeline_run"]).resolve()
+                    init.extend(["--timeline", str(selected / "timeline.json")])
+                except (PipelineError, OSError, ValueError, TypeError, KeyError):
+                    pass
+            actions.append(recovery.action("inspect_init", "command", "Create inspection settings for the selected final video",
+                                           argv=init, cwd=Path.cwd()))
+        actions.append(recovery.action("inspect_check", "command", "Inspect the current video locally",
+                                       argv=recovery.cli_argv("inspect", "check", config_path), cwd=Path.cwd(), requires=["inspection_config"]))
+        attach = [*check_base, "--inspect-report", str(report_path)]
+        actions.append(recovery.action("attach_inspection", "command", "Attach the produced report to the same workflow check",
+                                       argv=attach, cwd=Path.cwd(), requires=["inspection_report"]))
+    if unresolved and not actions:
+        actions = [recovery.action("repair_" + row["id"], "manual", row["summary"]) for row in unresolved]
+    return recovery.build(inputs, actions, target="workflow check", argv=argv, cwd=Path.cwd(),
+                          ready=not unresolved, retryable=not any(row["status"] == "fail" for row in unresolved))

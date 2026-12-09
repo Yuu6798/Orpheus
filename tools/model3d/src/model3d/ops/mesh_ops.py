@@ -1,7 +1,5 @@
 """メッシュの操作: 読み込み、押し出し、結合、変形、面領域の切り出し、法線のならし、OBJ 書き出し。"""
 from ..io import ToolError, atomic_json, atomic_npz, read_json
-from ..mesh import (UNIT_FACTORS, Mesh, extrude_profile, face_edges, fill_holes, list_parts, read_all_parts, read_parts,
-                    remap_rig_weights, smooth_normals, submesh, transform, weld)
 from . import StepResult, number, register, require, selected
 
 SMOOTH_PARAMETERS = {"iterations", "weld"}
@@ -16,6 +14,7 @@ def _save(mesh, outputs, name="mesh"):
 
 @register("mesh.import", inputs=("file",), outputs=("mesh",), summary="JSON か OBJ のメッシュを読み、model3d-mesh/0.1 で書く")
 def mesh_import(inputs, parameters, outputs, context):
+    from ..mesh import Mesh
     require(inputs, ("file",), "mesh.import")
     mesh = Mesh.load(inputs["file"])
     if parameters.get("name"):
@@ -30,6 +29,7 @@ def mesh_import(inputs, parameters, outputs, context):
 @register("mesh.import_parts", inputs=("parts", "normals"), outputs=("mesh",),
           summary="部品ごとの npz（names と co{i}・f{i}・uv{i}。法線は別の npz の n{i}）から part の部品を読み、model3d-mesh/0.1 で書く")
 def mesh_import_parts(inputs, parameters, outputs, context):
+    from ..mesh import read_parts
     require(inputs, ("parts",), "mesh.import_parts")
     part = parameters.get("part")
     if not isinstance(part, str) or not part:
@@ -59,6 +59,7 @@ def _check_smooth(parameters, operation):
                   "頂点をまとめ（UV の継ぎ目で分かれた頂点も同じ法線になる）、面積の重みの法線から、辺でつながった隣の法線の和を足して長さ 1 に"
                   "戻すことを iterations 回くり返す。法線が 0 のままの頂点（向かい合う面が重なる所・面の無い頂点）は数を報告する")
 def mesh_smooth_normals(inputs, parameters, outputs, context):
+    from ..mesh import UNIT_FACTORS, Mesh, face_edges, smooth_normals
     require(inputs, ("mesh",), "mesh.smooth_normals")
     _check_smooth(parameters, "mesh.smooth_normals")
     mesh = Mesh.load(inputs["mesh"])
@@ -79,6 +80,7 @@ def mesh_smooth_normals(inputs, parameters, outputs, context):
                   "{部品の名前: 整数}（全部の部品を書く）。weld は npz の単位（m）で、既定 1e-5")
 def mesh_smooth_part_normals(inputs, parameters, outputs, context):
     import numpy as np
+    from ..mesh import Mesh, face_edges, read_all_parts, smooth_normals
     require(inputs, ("parts",), "mesh.smooth_part_normals")
     _check_smooth(parameters, "mesh.smooth_part_normals")
     if "normals" not in outputs:
@@ -118,6 +120,7 @@ def mesh_smooth_part_normals(inputs, parameters, outputs, context):
                   "max_sides より多い辺の輪は残す（要確認）。多様体でない辺・"
                   "向きのそろわない面・2 つの輪が通る頂点・つぶれた辺は止める。x_normals は外す")
 def mesh_fill_holes(inputs, parameters, outputs, context):
+    from ..mesh import Mesh, fill_holes
     require(inputs, ("mesh",), "mesh.fill_holes")
     unknown = set(parameters) - FILL_PARAMETERS
     if unknown:
@@ -145,6 +148,7 @@ def mesh_fill_holes(inputs, parameters, outputs, context):
                   "normals（n{i} の npz）を渡すと、部品ごとに法線があるか・形が合うかも見る。見つけたこと（非有限の頂点・無い頂点を"
                   "指す面・形の合わない uv や法線・どの部品にも当たらない法線）があれば要確認。pickle は読まない")
 def mesh_list_parts(inputs, parameters, outputs, context):
+    from ..mesh import list_parts
     require(inputs, ("parts",), "mesh.list_parts")
     if parameters:
         raise ToolError(f"mesh.list_parts にパラメーターはありません: {sorted(parameters)}")
@@ -212,6 +216,7 @@ def mesh_transfer_parts(inputs, parameters, outputs, context):
 @register("mesh.extrude_profile", inputs=("profile",), outputs=("mesh",),
           summary="凸断面（{\"points\": [[x, y], …]}）を height だけ押し出す。twist_deg / twist_rad・steps・offset")
 def mesh_extrude(inputs, parameters, outputs, context):
+    from ..mesh import extrude_profile
     if "profile" in inputs:
         data = read_json(inputs["profile"])
         points = data.get("points") if isinstance(data, dict) else data
@@ -231,6 +236,7 @@ def mesh_extrude(inputs, parameters, outputs, context):
 @register("mesh.weld", inputs=("mesh",), outputs=("mesh", "mapping", "rig"), selectable=("mesh",),
           summary="distance 以内の頂点を結合する。任意の mapping 出力（頂点と面の旧→新）、rig 入出力でウェイトも移す（mean / first）")
 def mesh_weld(inputs, parameters, outputs, context):
+    from ..mesh import Mesh, remap_rig_weights, weld
     require(inputs, ("mesh",), "mesh.weld")
     mesh = Mesh.load(inputs["mesh"])
     distance = number(parameters, "distance", minimum=0, exclusive=True)
@@ -252,6 +258,7 @@ def mesh_weld(inputs, parameters, outputs, context):
 @register("mesh.transform", inputs=("mesh",), outputs=("mesh",),
           summary="to_units（単位の換算）→ to_axes（軸の換算）→ scale → rotate_z_deg → translate の順に当てる")
 def mesh_transform(inputs, parameters, outputs, context):
+    from ..mesh import Mesh, transform
     require(inputs, ("mesh",), "mesh.transform")
     mesh = Mesh.load(inputs["mesh"])
     moved = transform(mesh, parameters.get("translate"), parameters.get("scale"), parameters.get("rotate_z_deg", 0.0),
@@ -263,6 +270,7 @@ def mesh_transform(inputs, parameters, outputs, context):
 @register("mesh.extract_region", inputs=("mesh",), outputs=("mesh", "mapping"), selectable=("mesh",),
           summary="工程の select で選んだ役割の面だけのメッシュを書く（使わない頂点は落とす）。mapping は新→旧の頂点・面番号")
 def mesh_extract_region(inputs, parameters, outputs, context):
+    from ..mesh import Mesh, submesh
     require(inputs, ("mesh",), "mesh.extract_region")
     chosen = selected(context, "mesh", parameters, "mesh.extract_region")
     if chosen is None:
@@ -283,6 +291,7 @@ def mesh_extract_region(inputs, parameters, outputs, context):
 
 @register("mesh.export_obj", inputs=("mesh",), outputs=("obj",), summary="OBJ に書き出す（v / vt / f / g）")
 def mesh_export_obj(inputs, parameters, outputs, context):
+    from ..mesh import Mesh
     require(inputs, ("mesh",), "mesh.export_obj")
     if "obj" not in outputs:
         raise ToolError("outputs に obj を宣言してください")

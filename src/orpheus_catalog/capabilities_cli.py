@@ -6,15 +6,14 @@ import json
 import sys
 from typing import Any
 
-from . import docs_reader
 from .capability_catalog import CatalogError, build_catalog, filter_items, get_item, search_catalog
-from .capability_validation import validate_catalog
-from .evaluations import EVALUATIONS_SCHEMA, EvaluationError, evaluation_records, is_orpheus_command
 from .schemas import load_schema, names as schema_names
 
+DEFAULT_DOCS_MAX_CHARS = 8000
 
-BRIEF_SCHEMA = "orpheus-capability-brief/0.1"
-BRIEF_HELP = ("結果ごとに id・kind・maturity・score・summary・docs・使えるか（available。使えなければ reason・missing）・"
+
+BRIEF_SCHEMA = "orpheus-capability-brief/0.2"
+BRIEF_HELP = ("結果ごとに id・kind・maturity・score・summary・docs・登録状態（available）・実行前提（runnable・blocked_by）・"
               "workflow の starters のコマンドだけを、字下げなしの JSON で出す（詳しくは show ID）")
 # 引数を直せばやり直せる失敗（環境や記録の破損ではない）
 RETRYABLE = {"ARGUMENT_ERROR", "EMPTY_QUERY", "BAD_LIMIT", "NOT_FOUND", "BAD_DOCS_PATH", "AMBIGUOUS_SECTION", "BAD_MAX_CHARS"}
@@ -30,7 +29,7 @@ class JsonArgumentParser(argparse.ArgumentParser):
 def parser() -> argparse.ArgumentParser:
     p = JsonArgumentParser(
         prog="orpheus",
-        description="Orpheus の道具と目的別 workflow を、実行せずに検索・表示する",
+        description="Orpheus の道具と目的別 workflow を検索・表示し、実行前提を調べる",
     )
     p.add_argument("--compact", action="store_true", help="JSON を改行なしで出す")
     commands = p.add_subparsers(dest="command", required=True)
@@ -63,6 +62,12 @@ def parser() -> argparse.ArgumentParser:
 
     commands.add_parser("validate", help="カタログのJSON Schemaと内部参照を検査する")
 
+    diagnostic = commands.add_parser("doctor", help="実行前提を軽量検査する（実験的。取得・導入・描画はしない）")
+    diagnostic.add_argument("target", nargs="?", metavar="ID", help="能力または workflow の ID。省略時は標準の実行環境を検査")
+    diagnostic.add_argument("--timeout", type=float, default=3.0, metavar="SECONDS", help="各プロセス検査の上限（0 より大きく 30 秒以下。既定 3 秒）")
+    diagnostic.add_argument("--tool", action="append", default=[], metavar="NAME=PATH",
+                            help="検査する Blender または 3D FFmpeg の明示パス。実行側の設定は変更しない")
+
     docs = commands.add_parser("docs", help="ID の資料から、その道具に触れる節だけを出す（資料の全体は開かない）")
     docs.add_argument("target", metavar="TARGET", nargs="+",
                       help="カタログの ID（例: model3d.check.animation）。いくつも並べると 1 回でまとめて出す。"
@@ -72,7 +77,7 @@ def parser() -> argparse.ArgumentParser:
     view.add_argument("--section", metavar="HEADING",
                       help="TARGET に docs/ の下の .md を渡し、この見出しの節を出す（バッククォートと前後の空白を除いて完全一致。"
                            "無ければ部分一致が 1 つだけのとき）")
-    docs.add_argument("--max-chars", type=int, default=docs_reader.DEFAULT_MAX_CHARS,
+    docs.add_argument("--max-chars", type=int, default=DEFAULT_DOCS_MAX_CHARS,
                       help="出す本文の字数の上限（既定 8000）。収まらない節は more に回す")
     docs.add_argument("--text", action="store_true",
                       help="JSON の代わりに、節ごとに <!-- FILE:LINE 見出しの道筋 --> の 1 行と本文を出す")
@@ -104,6 +109,9 @@ def brief_item(item: dict[str, Any], score: float | None = None) -> dict[str, An
         out["score"] = round(float(score), 1)
     out["summary"] = item["summary"]
     out["docs"] = item.get("docs") if item["kind"] == "workflow" else (item.get("entrypoint") or {}).get("docs")
+    for key in ("route_status", "alternatives"):
+        if key in item:
+            out[key] = item[key]
     availability = item.get("availability") or {}
     out["available"] = bool(availability.get("available"))
     if not out["available"]:
@@ -112,6 +120,13 @@ def brief_item(item: dict[str, Any], score: float | None = None) -> dict[str, An
                    for row in availability.get("missing_extras") or availability.get("unavailable") or []]
         if missing:
             out["missing"] = [str(value) for value in missing]
+    if "runnable" in availability:
+        out["runnable"] = availability["runnable"]
+        out["runtime_check"] = availability["runtime_check"]
+        if availability.get("blocked_by"):
+            out["blocked_by"] = availability["blocked_by"]
+        if availability.get("alternative"):
+            out["alternative"] = availability["alternative"]
     starters = [starter.get("commands", []) for starter in item.get("starters", [])]
     if starters:
         out["starters"] = starters
@@ -128,15 +143,23 @@ def brief_result(result: dict[str, Any]) -> dict[str, Any]:
     return {"schema_version": BRIEF_SCHEMA, "count": result["count"], "results": [brief_item(item) for item in result["workflows"]]}
 
 
+def _build_static_catalog() -> dict[str, Any]:
+    try:
+        return build_catalog(runtime=False)
+    except TypeError:
+        return build_catalog()
+
+
 def _docs(args: argparse.Namespace) -> dict[str, Any]:
     """資料の抜粋。資料のパスを名指すときはカタログを組まない。ID がいくつもあれば 1 回でまとめて出す。"""
+    from . import docs_reader
     targets = list(args.target)
     single = args.section is not None or args.toc or any(docs_reader.looks_like_path(target) for target in targets)
     if single and len(targets) != 1:
         raise CatalogError("ARGUMENT_ERROR", "--section・--toc・資料のパスでは TARGET を 1 つだけ渡してください",
                            targets=targets)
     if len(targets) > 1:
-        catalog = build_catalog()
+        catalog = _build_static_catalog()
         return docs_reader.excerpts_for_items([get_item(catalog, target) for target in targets],
                                               max_chars=args.max_chars)
     args.target = targets[0]
@@ -147,19 +170,20 @@ def _docs(args: argparse.Namespace) -> dict[str, Any]:
             return docs_reader.toc_for_path(args.target)
         raise CatalogError("ARGUMENT_ERROR", "資料のパスには --section（節を名指す）か --toc（見出しの一覧）を付けてください",
                            target=args.target)
-    item = get_item(build_catalog(), args.target)
+    item = get_item(_build_static_catalog(), args.target)
     if args.toc:
         return docs_reader.toc_for_item(item)
     return docs_reader.excerpt_for_item(item, max_chars=args.max_chars)
 
 
-def _evaluations(catalog: dict[str, Any], target: str | None) -> dict[str, Any]:
+def _evaluations(target: str | None) -> dict[str, Any]:
+    from .evaluations import EVALUATIONS_SCHEMA, EvaluationError, evaluation_records, is_orpheus_command
     try:
         records = evaluation_records(target=target)
     except EvaluationError as error:
         raise CatalogError("INVALID_EVALUATIONS", str(error), errors=error.errors) from error
     if target is not None and not records and not is_orpheus_command(target):
-        get_item(catalog, target)               # 知らない ID は NOT_FOUND（記録が無いだけなら count 0）
+        get_item(_build_static_catalog(), target)  # 知らない ID は NOT_FOUND（記録が無いだけなら count 0）
     return {"schema_version": EVALUATIONS_SCHEMA, "count": len(records), "evaluations": records}
 
 
@@ -168,7 +192,32 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
         return _success(args.command, {"name": args.name, "schema": load_schema(args.name)})
     if args.command == "docs":
         return _success(args.command, _docs(args))
+    if args.command == "evaluations":
+        return _success(args.command, _evaluations(args.target))
 
+    if args.command == "doctor":
+        from .runtime import doctor
+        catalog = _build_static_catalog()
+        if args.target is not None:
+            get_item(catalog, args.target)
+        configured = {}
+        for value in args.tool:
+            name, separator, path = value.partition("=")
+            if not separator or name not in ("blender", "ffmpeg") or not path or name in configured:
+                raise CatalogError("ARGUMENT_ERROR", "--tool は blender=PATH または ffmpeg=PATH をそれぞれ 1 回だけ渡してください")
+            configured[name] = path
+        try:
+            result = doctor(catalog, target=args.target, timeout=args.timeout, tools=configured)
+        except ValueError as error:
+            raise CatalogError("ARGUMENT_ERROR", str(error)) from error
+        return _success(args.command, result)
+    if args.command == "show":
+        from .runtime import apply_runtime
+        catalog = _build_static_catalog()
+        item = get_item(catalog, args.id)
+        if "runnable" not in (item.get("availability") or {}):
+            apply_runtime(catalog, targets=[args.id])
+        return _success(args.command, item)
     catalog = build_catalog()
     if args.command == "capabilities":
         items = filter_items(
@@ -205,8 +254,6 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
             limit=args.limit,
         )
         return _success(args.command, brief_result(result) if args.brief else result)
-    if args.command == "show":
-        return _success(args.command, get_item(catalog, args.id))
     if args.command == "workflows":
         if args.query:
             result = search_catalog(
@@ -236,12 +283,11 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
             result = {"schema_version": catalog["schema_version"], "count": len(workflows), "workflows": workflows}
         return _success(args.command, brief_result(result) if args.brief else result)
     if args.command == "validate":
+        from .capability_validation import validate_catalog
         result = validate_catalog(catalog)
         if not result["valid"]:
             raise CatalogError("INVALID_CATALOG", "能力カタログの内部検査に失敗しました", errors=result["errors"])
         return _success(args.command, result)
-    if args.command == "evaluations":
-        return _success(args.command, _evaluations(catalog, args.target))
     raise CatalogError("UNKNOWN_COMMAND", f"知らないコマンドです: {args.command}")
 
 
@@ -287,9 +333,12 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
     if args.command == "docs" and args.text:            # 資料の抜粋だけは、JSON の封筒でなく本文を出せる
+        from . import docs_reader
         sys.stdout.write(docs_reader.render_text(payload["result"]))
         return 0
     _write(payload, compact=args.compact or getattr(args, "brief", False), stream=sys.stdout)
+    if args.command == "doctor" and payload["result"]["availability"]["runnable"] is not True:
+        return 1
     return 0
 
 

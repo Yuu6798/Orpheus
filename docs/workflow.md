@@ -7,19 +7,88 @@
 ## 1. 目的を選び、必要な入力と順番を読む
 
 ```sh
+uv run mv workflow plan projects/song-a/timeline.json --purpose fx-timeline --lyrics
 uv run mv workflow plan projects/song-a --purpose lyric-mv
 uv run mv workflow plan projects/dance-a/spec.json --purpose dance-edit --lyrics
 ```
 
-標準 MV はプロジェクトのディレクトリ、dance は spec のパスを渡す。入力を作る前にも計画できる。計画に並ぶ各工程には、必要な入力、期待する出力、次に使うコマンドがある。計画先を変える場合は `--out PATH` を付ける。
+fx は timeline JSON、標準 MV はプロジェクトのディレクトリ、dance は spec のパスを渡す。入力を作る前にも計画できる。計画に並ぶ各工程には、必要な入力、期待する出力、次に使うコマンドがある。計画先を変える場合は `--out PATH` を付ける。
 
 | 目的 | 必要な材料 | 演出担当が決めること |
 | --- | --- | --- |
+| `fx-timeline` | timeline、音源、歌詞の有無、fx/overlay/deliver の記録、gate設定 | 本編・Shorts・朗読に共通。歌詞ありなら確認済み時刻と透過連番も照合する |
 | `lyric-mv` | 音源、歌詞、拍候補、確認した歌詞時刻、storyboard、画像 | 歌詞の意味と時刻を見てカットと動きを選び、歌詞IDをシーンへ対応させる |
 | `dance-edit --lyrics` | 音源、人物・背景素材、拍、歌詞時刻、dance spec、描画 run、gate の入力 | フレーズごとのクリップ、カメラ、字幕位置・表示時刻を同じ時間軸で割り当てる |
 | `dance-edit --no-lyrics` | 音源、人物・背景素材、拍、dance spec、描画 run、gate の入力 | 歌詞なしの編集。題字・クレジットは歌唱字幕と区別して指定する |
 
 歌詞の有無が分かっている dance では `--lyrics` / `--no-lyrics` を明示する。拍解析は歌詞なしでも実行できる。歌詞文字列だけから実際の歌唱時刻が確定するわけではない。
+
+## 既存runから設定を準備する（experimental）
+
+`mv workflow prepare` は、明示したfx timelineと既存runから、工程確認用の設定を組み立てる。最新runを推測して選ばず、未確認の歌詞時刻を確認済みにしない。fx extraを使い、ローカル記録を読む。描画・検品・外部送信は起動しない。
+
+```sh
+uv run mv --response-json workflow prepare P/timeline.json --run P/fx_runs/RUN --deliver P/master.deliver.json --out P/prepared --no-lyrics
+uv run mv --response-json workflow prepare --from-plan P/workflow.json --out P/prepared
+```
+
+既存の計画・証拠・gate設定がある場合は `--from-plan`、`--fx-evidence`、`--gate-config` で再利用する。記録で特定できる音源・切り出し原点・寸法・fps・尺は継承する。足りないものだけ `--audio`、`--audio-start`、`--overlay-run`、`--lyrics-project`、`--lyric-timeline`、`--measured-lines`、`--confirmed`、`--props`、`--hints` で追加する。制作記録の相対パス起点が呼出元と違う場合は `--record-base` を渡す。JSONの参照はそのJSONの親を起点にする。
+
+| 出力 | 役割 |
+| --- | --- |
+| `workflow.json` | 用途・歌詞の有無・省略・検品方針を保持した工程計画 |
+| `fx-evidence.json` | 選択したrun・音源・deliver・gateの参照 |
+| `gate-timeline.json` / `gate.json` | 実際の描画記録・歌詞実測・既存の検査条件をつなぐ設定 |
+| `prepare-state.json` | 入力と生成物のハッシュ、準備の状態、再開に必要な選択 |
+
+`status: prepared` は設定の準備ができた状態。`partial` は不足・未確認が残る状態、`blocked` は不正・変更済みの記録などにより続行できない状態。どれも作品採用を意味せず `accepted: false`。設定は可能な範囲で保存し、`recovery.required_inputs` に不足の理由、`next_actions` に次の操作、`resume` に再開対象を返す。`prepared` でも必ず返された `workflow check` を実行し、`overall` を読む。
+
+```sh
+# 初回の選択はstateに残る。必要な入力を追加して同じ準備先へ再入場する。
+uv run mv --response-json workflow prepare --out P/prepared --confirmed P/confirmed.json
+uv run mv --response-json workflow check P/prepared/workflow.json
+```
+
+元のtimeline・shot・素材・動画のハッシュ、全尺・原寸、overlayと連番・propsの対応を照合する。歌詞projectを明示した場合は元音源・入力歌詞・現在の確認状態も照合する。外部props・PNG経路に任意のprojectを必須として足すことはしない。試聴確認、歌唱の実測、意図的な省略は利用者の入力を使い、代用品を自動作成しない。
+
+同じ入力での再実行は同じ設定を保持する。生成後に手で編集した設定や壊れたstateは上書きせず、別の出力先へ準備する操作を返す。書込み途中のstateを完了扱いにしない。必要な検品がまだ無い場合は `inspect init` → `inspect check` → 報告を付けた `workflow check` へ進む。古い検品結果は現在の動画へ流用しない。
+
+この自動設定準備はfx経路が対象。旧標準MV・danceの既存の計画・確認は引き続き使える。共通の復旧形式は[構造化応答](capabilities.md#mv-の構造化応答)を参照。
+
+## fx timeline で作った制作を確認する（experimental）
+
+本編・縦動画・朗読に、`mv workflow plan TIMELINE --purpose fx-timeline --lyrics` または `--no-lyrics` を使う。必要な記録と順番は下の表と各コマンドの資料で確認する。plan は描かず、check は現在の証拠を照合する。
+
+歌詞付きMVの入口は [公開レシピ](recipes/lyric-mv.md)。外部スキルなしで実行できる [合成素材の通し例](../examples/fx_mv/README.md) もある。
+
+計画の隣に `fx-evidence.json`（`orpheus-fx-evidence/0.1`）を置く。別の場所なら `mv workflow check PLAN --fx-evidence FILE` で指定できる。
+
+```json
+{
+  "schema_version": "orpheus-fx-evidence/0.1",
+  "audio": "song.wav",
+  "timeline_run": "fx_runs/RUN_ID",
+  "overlay_run": "overlay_runs/RUN_ID",
+  "deliver": "master.deliver.json",
+  "gate_config": "gate.json",
+  "lyrics_project": "lyrics",
+  "record_base": "../.."
+}
+```
+
+この JSON 自身のパスは JSON の親基準。既存の描画・計測記録に残る相対パスは、そのコマンドを呼んだ作業ディレクトリ基準なので、別に `record_base` で指定する（未指定は check の呼出元 cwd）。上はリポジトリ直下から `projects/song-a/...` を使って制作した例。記録の参照が絶対パスなら `record_base` は不要。
+
+- `audio` は deliver join に渡した音源。途中から使う場合は `audio_start_s` も明示する（既定0）。timelineにも音源を指定した場合は音源と時間原点を一致させる。
+- `timeline_run` は全尺・原寸の成功run。現在のtimeline、各ショット、画像・マスク・動画・連番をrunのsha256に照合する。`mv fx legacy` や外部の描画結果も、timelineが参照する動画素材として同じ扱いになる。
+- `overlay_run` はその背景に歌詞を重ねた成功run。歌詞なしなら省略できる。歌詞連番は全尺・同じfps/寸法・欠番なしのplain alpha合成に対応する。位置・影・背景などは先にPNGへ焼く。後から透明度・変形・時刻を変えた未対応の合成を完了にはしない。後段の層が歌詞の画素に重なる場合も未対応として止める（複数の歌詞層同士を含む）。重なる層は1本の連番へ焼いてから計測する。重ならない題字や、歌詞のない時間のカードは使える。端数fpsは描画側と同じprobe精度で照合し、コマ数と開始位置は一致を求める。`measured_lines` は gate と同じ歌唱行だけを並べ、`sung: false` の題字は含めない。題字も連番の表示・内容と確認済みの表示時刻は照合する。
+- `deliver` は選んだ全尺の背景またはoverlay 1本に音を付けた記録。入力動画、音源、masterがsha256でつながり、technical_passであることを確かめる。プレビューや部分描画は完了にならない。
+- `gate_config` は同じmasterを `video` に指定し、`tail: {}` を含める。checkはgate/tailを再実行するため、以前の報告を別動画の証拠として流用できない。要確認・未検査は報告に残る。
+
+歌詞ありの場合、`mv gate timeline` が透過連番から作った記録に、背景runの `clips / seams / flashes / seam_info / flash_info / beats / interval` を合わせ、gateのtimelineにする。`measured.sources` のprops・全コマを現在のファイルおよびoverlayの記録へ照合し、PNGから表示時刻・箱を再計算する。全行が実際に見え、gateの `confirmed` が同じ文・時刻を1対1で覆う必要がある。時刻の許容差はgateの `confirmed_eps_s` と共通。`measured_lines` は `mv gate lines` の出力を指定し、`estimate` を実歌唱の実測へ格上げしない。
+
+`lyrics_project` は任意。指定した場合は現在のanalysis・入力歌詞・正規化音声とpropsの出所を照合する。元音源と正規化WAVのバイト列が同じとは要求せず、source_sha256 と切り出し原点でdeliver音源との関係を確かめる。外部連番だけなら、現在props・連番・confirmedを検査対象とする。
+
+拍は同じrunのgateでpassが必要。解析は必須ではなく、明示したBPM/拍格子でもよい。拍を使わないときは `workflow omit PLAN beats --reason "自由拍で編集する"` と記録し、結果を `complete_with_omissions` とする。工程を案内するplanの `required` を手で変えても完了条件は変わらない。`accepted` は常にfalseで、作品採用は別。
 
 ## 2. 標準 MV を進める
 
@@ -103,7 +172,7 @@ uv run mv workflow check projects/dance-a/workflow.json --run projects/dance-a/d
 uv run mv workflow check projects/song-a/workflow.json --out projects/song-a/work/workflow-check
 ```
 
-標準 MV は現在の run を使い、dance は `--run` で対象の run を選ぶ。過去の成功記録があっても、現在の入力と対応しなければ完了にしない。`--out DIR` を指定すると `workflow_report.json` と `workflow_report.md` を保存する。
+標準 MV は現在の run を使い、dance は `--run`、fx は上のevidenceで対象のrunを選ぶ。過去の成功記録があっても、現在の入力と対応しなければ完了にしない。`--out DIR` を指定すると `workflow_report.json` と `workflow_report.md` を保存する。
 
 | 結果 | 意味 | 終了コード |
 | --- | --- | --- |
@@ -122,14 +191,13 @@ uv run mv workflow restore projects/song-a/workflow.json beats
 
 省略できるのは、未完了の `beats` と `lyrics` の工程。省略理由は計画と結果に残り、検査の成功へ変換されない。既に観測した失敗も省略理由だけでは合格にならない。`restore` はその工程を再び完了条件に戻す。`accepted` は常に別の判断で、工程検査から自動で true にしない。
 
-### 自前の描画で作った制作は `lyric-mv` の工程に載らない
+### 外部の描画経路の扱いと過去の不足
 
-リポジトリの外で自前の描画スクリプトを使って作った制作は、いまの `lyric-mv` の工程に載らない。2026-11-12、完成していた制作（自前の描画・外部のツールの歌詞の連番・手書きの ffmpeg）に、制作のあとで `mv workflow plan --purpose lyric-mv` と `mv workflow check` を掛けると、全体は `incomplete`・終了コード 1、必要な 7 工程（`inputs`・`beats`・`lyrics`・`direction`・`assets`・`render`・`verification`）はすべて `pending` だった。検査はプロジェクトのフォルダの中だけを見るので、外で描いた動画・外で推定した歌詞の時刻・外の拍の格子を登録する口が無い。`workflow omit` は未完了の `beats` と `lyrics` を「意図して使わない」と記録するもので、「外で済ませた」とは違う。
+2026-11-12、自前の描画・外部の歌詞連番・手書きffmpegで完成した制作を、`lyric-mv` で確認すると7工程すべてpendingだった。`lyric-mv` は引き続きRemotionのプロジェクトを検査する。過去の不足と [外部描画の事例](external-renderer.md#事例2026-11-11) は、その範囲の記録として残す。
 
-- いまの扱い: `incomplete` の結果をそのまま報告し、外で行ったこと・確かめていないことは言葉で添える。`workflow omit` で埋めない（上の規則は「省略できるのは、未完了の `beats` と `lyrics` の工程」で、意図して使わない工程のためのもの）。
-- これは既知の足りない点で、機能を足すと決めたものではない（判断はユーザー。`.claude/memory/STATUS.md` の WORKFLOW-EXT-1）。
-- 複数の静止画から fx で作る歌詞付きの短い動画（[レシピ](recipes/stills-shorts.md)・`workflow.stills_lyric_shorts`）は、2026-12-01 のユーザーの判断で `mv workflow plan/check` を使わず、レシピの確認（明滅・一覧・検品）で終える（AGENTS.md の例外）。workflow に載せる口を作るかは、WORKFLOW-EXT-1 のまま未決。
-- 事例は [external-renderer › 事例（2026-11-11）](external-renderer.md#事例2026-11-11)。
+2026-12-07の改善で、fx timeline・overlay・deliverの記録を持つ制作は上の `fx-timeline` へ載せられる。任意の外部レンダラーの成功宣言を取り込む仕組みではない。記録が無い制作を `workflow omit` で実施済みに変えてはいけない。
+
+静止画から作る歌詞付きShortsも、全尺・原寸・外部PNGのplain alpha合成など、上の条件を満たす経路は工程確認の対象にする。2026-12-01の一律除外はその範囲で解除する。未対応の合成や記録の無い旧経路は、未完了/不整合と、外で確かめた内容を分けて報告する。
 
 ## 5. 検品（mv inspect）の記録をつなぐ
 

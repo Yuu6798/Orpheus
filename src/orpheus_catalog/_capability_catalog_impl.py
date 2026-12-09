@@ -15,15 +15,15 @@ from typing import Any
 from .capability_workflows import WORKFLOWS
 from .maturity import VALID_MATURITY, MaturityAssessmentError, apply_assessments
 
-CATALOG_SCHEMA = "orpheus-capability-catalog/0.6"
-SEARCH_SCHEMA = "orpheus-capability-search/0.4"
+CATALOG_SCHEMA = "orpheus-capability-catalog/0.7"
+SEARCH_SCHEMA = "orpheus-capability-search/0.5"
 VALID_PARAMETER_STATUS = {"schema", "cli", "docs", "undocumented"}
 VALID_COMPONENT_STATES = {"available", "missing", "broken"}
 VALID_EFFECT_MODES = {"never", "opt-in", "always", "recipe-defined", "environment-dependent", "unknown"}
 EXTRA_IMPORTS = {"analysis": "librosa", "fx": "cv2"}
 MACHINE_READABLE_PARAMETER_STATUS = {"schema", "cli"}
 TOOL_RESOLUTION = {
-    "ffmpeg": {"resolution": "env-or-path-or-bundled", "environment": "ORPHEUS_FFMPEG",
+    "ffmpeg": {"resolution": "override-or-bundled-or-path", "environment": "ORPHEUS_FFMPEG",
                "required_on_path": False, "bundled_by": "imageio-ffmpeg"},
     "ffprobe": {"resolution": "env-or-path-or-bundled", "environment": "ORPHEUS_FFPROBE",
                 "required_on_path": False, "bundled_by": "remotion"},
@@ -31,11 +31,12 @@ TOOL_RESOLUTION = {
     "remotion": {"resolution": "project-dependency", "required_on_path": False},
     "browser": {"resolution": "env-or-managed-download", "environment": "ORPHEUS_BROWSER",
                 "required_on_path": False, "network_on_first_use": True},
-    "blender": {"resolution": "configured-path", "required_on_path": False},
+    "loopback": {"resolution": "local-bind-and-connect", "required_on_path": False},
+    "blender": {"resolution": "configured-path", "parameter": "blender", "context_tool": "blender", "required_on_path": False},
     "configured-adapter": {"resolution": "configured-argv", "required_on_path": False},
     "configured-renderer": {"resolution": "configured-argv", "required_on_path": False},
     "configured-process": {"resolution": "configured-argv", "required_on_path": False},
-    "optional-vlm-adapter": {"resolution": "configured-argv", "required_on_path": False},
+    "optional-vlm-adapter": {"resolution": "configured-argv", "required_on_path": False, "required": False},
     "recipe-defined": {"resolution": "recipe-defined", "required_on_path": None},
 }
 
@@ -77,6 +78,9 @@ MV_OVERRIDES = {
 
 # まとまりの見出しの別名に足す、命令ごとの別名と入口の資料（目的の言い方から、その命令とレシピを先に引けるように）
 MV_COMMAND_OVERRIDES = {
+    ("workflow", "prepare"): {
+        "aliases": ["既存runから設定を補完", "実素材の設定を準備", "不足入力と再開方法", "設定の組立て", "prepare"],
+    },
     ("fx", "quick"): {
         "docs": "docs/recipes/one-image.md",
         "aliases": ["一枚の画像から動画", "静止画から動画", "静止画を動画にする", "画像から動画を作る", "1枚の絵を動画にする", "1枚の絵を動かす",
@@ -88,6 +92,8 @@ MV_COMMAND_OVERRIDES = {
 }
 
 MV_RUNTIME = {
+    ("workflow", "prepare"): {"network": "never", "external_process": "never",
+                              "external_process_note": "選択したローカル記録と素材を照合し設定を書く。描画・検品は次の操作として返す"},
     ("init",): {"external_process": "always", "tools": ["ffmpeg"],
                 "external_process_note": "音源の正規化と切り出しでFFmpegを起動する"},
     ("render",): {"external_process": "always", "tools": ["node", "remotion", "ffmpeg"]},
@@ -159,8 +165,16 @@ MODEL3D_OVERRIDES = {
 }
 
 
+from functools import lru_cache as _lru_cache
+
+
+@_lru_cache(maxsize=4096)
+def _normal_str(text: str) -> str:
+    return unicodedata.normalize("NFKC", text).casefold().strip()
+
+
 def _normal(value: Any) -> str:
-    return unicodedata.normalize("NFKC", str(value)).casefold().strip()
+    return _normal_str(value if isinstance(value, str) else str(value))
 
 
 def _json_value(value: Any) -> Any:
@@ -267,6 +281,8 @@ def _walk_parser(parser: argparse.ArgumentParser, path: tuple[str, ...] = (), he
 
 def _mv_extras(path: tuple[str, ...]) -> list[str]:
     top = path[0]
+    if path == ("workflow", "prepare"):
+        return ["fx"]
     if path == ("analyze",):
         return ["analysis"]
     if top == "audio":
@@ -290,16 +306,21 @@ def _mv_extras(path: tuple[str, ...]) -> list[str]:
     return []
 
 
-def _availability_for_extras(extras: list[str]) -> dict[str, Any]:
+def _availability_for_extras(extras: list[str], spec_cache: dict[str, bool] | None = None) -> dict[str, Any]:
     missing = []
     for extra in extras:
         module = EXTRA_IMPORTS.get(extra)
         if module is None:
             continue
-        try:
-            found = importlib_util.find_spec(module) is not None
-        except (ImportError, AttributeError, ValueError):
-            found = False
+        if spec_cache is not None and module in spec_cache:
+            found = spec_cache[module]
+        else:
+            try:
+                found = importlib_util.find_spec(module) is not None
+            except (ImportError, AttributeError, ValueError):
+                found = False
+            if spec_cache is not None:
+                spec_cache[module] = found
         if not found:
             missing.append({"extra": extra, "import": module})
     return {"available": not missing,
@@ -317,6 +338,7 @@ def _mv_capabilities() -> tuple[dict[str, Any], list[dict[str, Any]]]:
         component.update(state=state, reason=reason)
         return component, []
     capabilities = []
+    spec_cache: dict[str, bool] = {}
     for path, parser, help_text in _walk_parser(root):
         top = path[0]
         meta = dict(MV_OVERRIDES.get(top, {}))
@@ -334,7 +356,10 @@ def _mv_capabilities() -> tuple[dict[str, Any], list[dict[str, Any]]]:
             "id": "mv." + ".".join(path), "kind": "command-group" if has_children else "command",
             "domain": meta.get("domain", "video"), "maturity": meta.get("maturity", "stable"), "summary": summary,
             "aliases": list(meta.get("aliases", [])), "tags": list(dict.fromkeys(path)),
-            "entrypoint": {"argv": ["mv", *path], "docs": meta.get("docs", "docs/runbook.md")},
+            "entrypoint": {"argv": ["mv", *path], "docs": meta.get("docs", "docs/runbook.md"),
+                           "response_json": {"argv": ["mv", "--response-json", *path],
+                                             "schema": cli.cli_response.SCHEMA,
+                                             "docs": "docs/capabilities.md#mv-の構造化応答"}},
             "inputs": [a["name"] for a in arguments if a["required"]], "outputs": [],
             "parameters": {"status": "cli", "schema": _schema(arguments), "arguments": arguments},
             "requires": _requirements(extras, runtime.get("tools", ()),
@@ -342,7 +367,7 @@ def _mv_capabilities() -> tuple[dict[str, Any], list[dict[str, Any]]]:
                                       external_process=runtime.get("external_process", "never"),
                                       network_note=runtime.get("network_note"),
                                       external_process_note=runtime.get("external_process_note")),
-            "availability": _availability_for_extras(extras),
+            "availability": _availability_for_extras(extras, spec_cache),
         })
     component.update(available=True, state="available", reason=None, commands=len(capabilities))
     return component, capabilities
@@ -508,7 +533,12 @@ def validate_catalog(catalog: dict[str, Any] | None = None) -> dict[str, Any]:
             if [tool.get("name") for tool in details if isinstance(tool, dict)] != names:
                 errors.append({"code": "TOOL_REQUIREMENTS_MISMATCH", "id": id})
     starter_ids = set()
+    workflow_ids = {item.get("id") for item in data.get("workflows", [])}
     for workflow in data.get("workflows", []):
+        for alternative in workflow.get("alternatives", []):
+            target = alternative.get("id") if isinstance(alternative, dict) else None
+            if target not in workflow_ids or target == workflow.get("id"):
+                errors.append({"code": "UNKNOWN_ROUTE_ALTERNATIVE", "id": workflow.get("id"), "alternative": target})
         if not isinstance(workflow.get("asset_expectations"), list):
             errors.append({"code": "BAD_ASSET_EXPECTATIONS", "id": workflow.get("id")})
         if not isinstance(workflow.get("starters"), list):
@@ -566,55 +596,88 @@ def get_item(catalog: dict[str, Any], id: str) -> dict[str, Any]:
     raise CatalogError("NOT_FOUND", f"能力または workflow が見つかりません: {id}", id=id)
 
 
+_NGRAM_DROP = re.compile(r"[^0-9a-zぁ-んァ-ン一-龥々ー]+")
+_TERM_SPLIT = re.compile(r"[\s、。,.!?！？/]+")
+_INTENT_WORDS = ("したい", "作りたい", "作る", "直す", "確認", "調べる", "仕上げる")
+_FULL_FIELDS = (("aliases", 180), ("summary", 140), ("tags", 90), ("inputs", 45), ("steps", 75), ("starters", 95), ("assets", 55))
+_TERM_FIELDS = (("aliases", 42), ("summary", 32), ("tags", 24), ("id", 20), ("steps", 18), ("starters", 26), ("assets", 16))
+
+
 def _ngrams(text: str, n=2) -> set[str]:
-    compact = re.sub(r"[^0-9a-zぁ-んァ-ン一-龥々ー]+", "", _normal(text))
+    compact = _NGRAM_DROP.sub("", _normal(text))
     return {compact[i:i+n] for i in range(max(0, len(compact)-n+1))} if len(compact) >= n else ({compact} if compact else set())
 
 
-def _score(query: str, item: dict[str, Any]) -> tuple[float, list[str]]:
-    q, reasons, score = _normal(query), [], 0.0
-    fields = {"id": _normal(item.get("id", "")), "summary": _normal(item.get("summary", "")),
-              "aliases": " ".join(_normal(v) for v in item.get("aliases", [])),
-              "tags": " ".join(_normal(v) for v in item.get("tags", [])),
-              "inputs": " ".join(_normal(v) for v in item.get("inputs", item.get("required_inputs", []))),
-              "steps": " ".join(_normal(v.get("purpose", "")) for v in item.get("steps", [])),
-              "starters": " ".join(_normal(v) for starter in item.get("starters", [])
-                                    for v in [starter.get("id", ""), starter.get("summary", ""), starter.get("docs", "")]),
-              "assets": " ".join(_normal(v) for asset in item.get("asset_expectations", [])
-                                  for v in [asset.get("name", ""), asset.get("purpose", ""), asset.get("source", "")])}
+@_lru_cache(maxsize=2048)
+def _ngrams_norm(norm_text: str, n=2) -> frozenset[str]:
+    compact = _NGRAM_DROP.sub("", norm_text)
+    return frozenset(compact[i:i+n] for i in range(max(0, len(compact)-n+1))) if len(compact) >= n else (frozenset((compact,)) if compact else frozenset())
+
+
+def _prepare_query(query: str) -> tuple[str, list[str], set[str], bool]:
+    q = _normal(query)
+    terms = [term for term in _TERM_SPLIT.split(q) if len(term) >= 2]
+    qgrams = _ngrams_norm(q)
+    has_intent = any(word in q for word in _INTENT_WORDS)
+    return q, terms, qgrams, has_intent
+
+
+def _score(query: str, item: dict[str, Any], _prepared: tuple[str, list[str], set[str], bool] | None = None) -> tuple[float, list[str]]:
+    q, terms, qgrams, has_intent = _prepare_query(query) if _prepared is None else _prepared
+    reasons: list[str] = []
+    score = 0.0
+    aliases = [_normal(v) for v in item.get("aliases", [])]
+    fields = {
+        "id": _normal(item.get("id", "")),
+        "summary": _normal(item.get("summary", "")),
+        "aliases": " ".join(aliases),
+        "tags": " ".join(_normal(v) for v in item.get("tags", [])),
+        "inputs": " ".join(_normal(v) for v in item.get("inputs", item.get("required_inputs", []))),
+        "steps": " ".join(_normal(v.get("purpose", "")) for v in item.get("steps", [])),
+        "starters": " ".join(_normal(v) for starter in item.get("starters", [])
+                             for v in (starter.get("id", ""), starter.get("summary", ""), starter.get("docs", ""))),
+        "assets": " ".join(_normal(v) for asset in item.get("asset_expectations", [])
+                           for v in (asset.get("name", ""), asset.get("purpose", ""), asset.get("source", ""))),
+    }
     if fields["id"] == q:
-        score += 1000; reasons.append("id が完全一致")
+        score += 1000
+        reasons.append("id が完全一致")
     elif q in fields["id"]:
-        score += 180; reasons.append("id に一致")
-    for field, weight in (("aliases", 180), ("summary", 140), ("tags", 90), ("inputs", 45), ("steps", 75),
-                          ("starters", 95), ("assets", 55)):
-        if q and q in fields[field]:
-            score += weight; reasons.append(f"{field} に問い合わせ全体が一致")
-    terms = [term for term in re.split(r"[\s、。,.!?！？/]+", q) if len(term) >= 2]
+        score += 180
+        reasons.append("id に一致")
+    if q:
+        for field, weight in _FULL_FIELDS:
+            if q in fields[field]:
+                score += weight
+                reasons.append(f"{field} に問い合わせ全体が一致")
     for term in terms:
-        for field, weight in (("aliases", 42), ("summary", 32), ("tags", 24), ("id", 20), ("steps", 18),
-                              ("starters", 26), ("assets", 16)):
+        for field, weight in _TERM_FIELDS:
             if term in fields[field]:
                 score += weight
-    aliases, qgrams = [_normal(v) for v in item.get("aliases", [])], _ngrams(q)
     exact = [alias for alias in aliases if len(alias) >= 2 and (alias in q or q in alias)]
     if exact:
-        score += min(140, 55*len(exact)); reasons.append("別名: " + ", ".join(exact[:3]))
-    close = []
-    for alias in aliases:
-        grams = _ngrams(alias)
-        coverage = len(qgrams & grams)/len(grams) if grams and qgrams else 0
-        if coverage >= .45:
-            close.append((coverage, alias))
-    if close:
-        coverage, alias = max(close); score += coverage*125; reasons.append(f"目的の別名に近い: {alias} ({coverage:.2f})")
+        score += min(140, 55 * len(exact))
+        reasons.append("別名: " + ", ".join(exact[:3]))
+    if qgrams and aliases:
+        best_cov = 0.0
+        best_alias = ""
+        for alias in aliases:
+            grams = _ngrams_norm(alias)
+            if grams:
+                coverage = len(qgrams & grams) / len(grams)
+                if coverage >= 0.45 and (coverage > best_cov or (coverage == best_cov and alias > best_alias)):
+                    best_cov, best_alias = coverage, alias
+        if best_alias:
+            score += best_cov * 125
+            reasons.append(f"目的の別名に近い: {best_alias} ({best_cov:.2f})")
     semantic = score
     if semantic < 10:
         return 0, []
     if item.get("kind") == "workflow":
         score += 12
-        if semantic >= 20 and any(word in q for word in ("したい", "作りたい", "作る", "直す", "確認", "調べる", "仕上げる")):
-            score += 90; reasons.append("目的文なので workflow を優先")
+        if semantic >= 20 and has_intent:
+            score += 90
+            reasons.append("目的文なので workflow を優先")
     if item.get("availability", {}).get("available"):
         score += 2
     return score, list(dict.fromkeys(reasons))[:5]
@@ -628,13 +691,47 @@ def search_catalog(catalog: dict[str, Any], query: str, *, domain=None, kind=Non
         raise CatalogError("BAD_LIMIT", "limit は 1〜100 にしてください", limit=limit)
     candidates = filter_items(catalog, domain=domain, kind=kind, maturity=maturity, available_only=available_only,
                               parameter_status=parameter_status, machine_readable_only=machine_readable_only)
+    prepared = _prepare_query(query)
     ranked = []
     for item in candidates:
-        score, reasons = _score(query, item)
+        score, reasons = _score(query, item, prepared)
         if score >= 10:
             ranked.append({"score": round(score, 3), "reasons": reasons, "item": item})
     ranked.sort(key=lambda row: (-row["score"], row["item"]["id"]))
+    _prefer_active_alternatives(ranked, query)
     return {"schema_version": SEARCH_SCHEMA, "query": query,
             "filters": {"domain": domain, "kind": kind, "maturity": maturity, "available_only": available_only,
                         "parameter_status": parameter_status, "machine_readable_only": machine_readable_only},
             "results": ranked[:limit], "searched": len(candidates)}
+
+
+def _prefer_active_alternatives(ranked: list[dict[str, Any]], query: str) -> None:
+    """Same-purpose routes only: exchange a frozen route with its named active alternative.
+
+    Unrelated rows keep their positions and score order. Explicit IDs retain the
+    requested route, and a known unavailable alternative never displaces it.
+    """
+    q_norm = _normal(query)
+    for frozen in list(ranked):
+        item = frozen["item"]
+        if item.get("route_status") != "frozen" or q_norm == _normal(item["id"]):
+            continue
+        candidates = {entry["id"] for entry in item.get("alternatives", [])}
+        if not candidates:
+            continue
+        old_index = ranked.index(frozen)
+        item_tags = set(item.get("tags", []))
+        for index in range(old_index + 1, len(ranked)):
+            alternative = ranked[index]
+            target = alternative["item"]
+            if target["id"] not in candidates or target.get("route_status") != "active":
+                continue
+            availability = target.get("availability", {})
+            if not availability.get("available") or availability.get("runnable") is False:
+                continue
+            specific_tags = item_tags - set(target.get("tags", []))
+            if any(len(tag) > 2 and _normal(tag) in q_norm for tag in specific_tags):
+                continue
+            ranked[old_index], ranked[index] = alternative, frozen
+            alternative["reasons"].append(f"同じ目的の凍結経路 {item['id']} より現行の道筋を優先")
+            break

@@ -20,7 +20,7 @@ def test_public_schemas_are_valid_and_cover_real_outputs(capsys):
     assert capabilities_cli.main(["schema", "catalog"]) == 0
     envelope = json.loads(capsys.readouterr().out)
     assert envelope["ok"] is True
-    assert envelope["result"]["schema"]["$id"] == "orpheus-capability-catalog/0.6"
+    assert envelope["result"]["schema"]["$id"] == "orpheus-capability-catalog/0.7"
     assert validation_errors("response", envelope) == []
 
 
@@ -36,13 +36,13 @@ def test_lyric_workflow_points_to_a_runnable_existing_starter():
     ]
     assert "verification.json" in " ".join(starter["expected_outputs"])
     result = search_catalog(build_catalog(), "既存の資産で短い歌詞MVを作る", limit=3)
-    assert result["results"][0]["item"]["id"] == "workflow.lyric_mv"
+    assert result["results"][0]["item"]["id"] == "workflow.lyric_mv_fx"
 
 
 def test_tool_resolution_distinguishes_path_and_bundled_fallbacks():
     render = get_item(build_catalog(), "mv.render")
     tools = {row["name"]: row for row in render["requires"]["tool_requirements"]}
-    assert tools["ffmpeg"] == {"name": "ffmpeg", "resolution": "env-or-path-or-bundled",
+    assert tools["ffmpeg"] == {"name": "ffmpeg", "resolution": "override-or-bundled-or-path",
                                 "environment": "ORPHEUS_FFMPEG", "required_on_path": False,
                                 "bundled_by": "imageio-ffmpeg"}
     assert tools["ffprobe"]["required_on_path"] is False

@@ -250,7 +250,7 @@ def snapshot(root, a, s, images, rows, warnings, profile):
     return folder
 
 
-def render(root, profile="final", studio=False):
+def render(root, profile="final", studio=False, *, studio_stdout=None):
     a, s, images, rows, warnings, key = prepare_run(root, profile)
     runner = Runner(root)
     if studio:
@@ -259,7 +259,8 @@ def render(root, profile="final", studio=False):
         import subprocess
         cli = REPO / "node_modules/@remotion/cli/remotion-cli.js"
         return subprocess.run([media.node(), str(cli), "studio", str(REPO / "renderer/src/index.tsx"),
-                               "--props", str(folder / "props.json"), "--public-dir", str(folder / "public")], cwd=REPO, shell=False, check=True)
+                               "--props", str(folder / "props.json"), "--public-dir", str(folder / "public")],
+                              cwd=REPO, shell=False, check=True, stdout=studio_stdout)
     def action():
         folder = snapshot(root, a, s, images, rows, warnings, profile)
         runner.job["current_run_id"] = folder.name

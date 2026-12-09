@@ -35,7 +35,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..io import PipelineError, atomic_image, atomic_json, read_json, sha256
+from ..io import PipelineError, input_error, atomic_image, atomic_json, read_json, sha256
 from .timeline import frame_count
 
 RECORD = "quick.json"
@@ -1055,8 +1055,10 @@ def run(image, out, focus=None, path=None, impact=None, size=None, seconds=None,
         stray = [name for name in (SPEC, TIMELINE, HOOKS) if (out / name).is_file()] if record is None else _edited(out, record)
         if stray and not force:
             what = "手で直したファイル" if record is not None else "mv fx quick の記録の無いファイル"
-            raise PipelineError(f"{out} に{what}があります（{'・'.join(stray)}）。今のファイルで描くなら点や大きさの指定を外して"
-                                f"呼び直し、作り直すなら --force を付けてください")
+            raise input_error(f"{out} に{what}があります（{'・'.join(stray)}）。今のファイルで描くなら点や大きさの指定を外して"
+                                f"呼び直し、作り直すなら --force を付けてください",
+                              id="output", kind="output", status="blocked", path=out, field="out",
+                              code="OUTPUT_CONFLICT", allow_resume=False, evidence={"files": stray})
         made = "written"
     point = lambda name: None if args.get(name) is None else tuple(args[name])  # noqa: E731
     line = None if args.get("path") is None else (tuple(args["path"][0]), tuple(args["path"][1]))

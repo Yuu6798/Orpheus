@@ -73,20 +73,66 @@ def runs(flags, minimum=1, gap=0):
 def spikes(series, window, minimum, z_min, ratio_min, floor):
     """[(i, 値, 局所の中央値, z)]。値が minimum 以上で、前後 window の中央値から z_min（MAD×1.4826 の倍）以上、
     中央値の ratio_min 倍以上のもの。前後に 4 つ以上の値が無い所は見ない。"""
+    arr = np.asarray(series, dtype=np.float64)
+    n = len(arr)
+    if n == 0:
+        return []
+    finite = np.isfinite(arr)
+    candidates = np.flatnonzero(finite & (arr >= minimum))
+    if not len(candidates):
+        return []
     out = []
-    n = len(series)
-    for i in range(n):
-        value = series[i]
-        if not math.isfinite(value) or value < minimum:
-            continue
-        others = np.array([series[j] for j in range(max(0, i - window), min(n, i + window + 1)) if j != i and math.isfinite(series[j])])
-        if len(others) < 4:
-            continue
-        median = float(np.median(others))
-        spread = max(1.4826 * float(np.median(np.abs(others - median))), floor)
-        z = (value - median) / spread
-        if z >= z_min and value >= ratio_min * median:
-            out.append((i, float(value), median, float(z)))
+    # Vectorized interior fast path when finite and window fits
+    use_vec = window >= 2 and n >= 2 * window + 1 and bool(finite.all())
+    if use_vec:
+        interior_mask = (candidates >= window) & (candidates < n - window)
+        boundary = candidates[~interior_mask]
+        interior = candidates[interior_mask]
+    else:
+        boundary = candidates
+        interior = np.empty(0, dtype=np.int64)
+
+    def _eval_scalar(idx_list):
+        rows = []
+        for idx in idx_list:
+            i = int(idx)
+            lo = max(0, i - window)
+            hi = min(n, i + window + 1)
+            sub_f = finite[lo:hi]
+            sub_a = arr[lo:hi]
+            left_f, right_f = sub_f[:i - lo], sub_f[i - lo + 1:]
+            if int(left_f.sum()) + int(right_f.sum()) < 4:
+                continue
+            others = np.concatenate((sub_a[:i - lo][left_f], sub_a[i - lo + 1:][right_f]))
+            median = float(np.median(others))
+            spread = max(1.4826 * float(np.median(np.abs(others - median))), floor)
+            value = float(arr[i])
+            z = (value - median) / spread
+            if z >= z_min and value >= ratio_min * median:
+                rows.append((i, value, median, float(z)))
+        return rows
+
+    if len(boundary):
+        out.extend(_eval_scalar(boundary))
+    if len(interior):
+        win_view = np.lib.stride_tricks.sliding_window_view(arr, 2 * window + 1)
+        # Process in chunks to keep peak memory tiny
+        for start in range(0, len(interior), 2048):
+            chunk = interior[start:start + 2048]
+            mat = win_view[chunk - window]
+            others = np.empty((len(chunk), 2 * window), dtype=np.float64)
+            others[:, :window] = mat[:, :window]
+            others[:, window:] = mat[:, window + 1:]
+            medians = np.median(others, axis=1)
+            mads = np.median(np.abs(others - medians[:, None]), axis=1)
+            spreads = np.maximum(1.4826 * mads, floor)
+            vals = arr[chunk]
+            zs = (vals - medians) / spreads
+            hit = (zs >= z_min) & (vals >= ratio_min * medians)
+            for pos in np.flatnonzero(hit):
+                out.append((int(chunk[pos]), float(vals[pos]), float(medians[pos]), float(zs[pos])))
+    if len(boundary) and len(interior):
+        out.sort(key=lambda row: row[0])
     return out
 
 
@@ -165,7 +211,7 @@ def continuity(features, th, fps):
         out.append(make_signal("flicker", "continuity", features, a, b, kind, i, value, median, th["flicker_min"], "明るさの差", [0, 0, 1, 1], detail, z))
     out += _frozen(features, th, fps, jump_signals)
     out += jump_signals
-    if features.has_foreground:
+    if features.has_person_mask:
         out += _vanished(features, th, fps)
     return out
 
@@ -176,13 +222,21 @@ def _frozen(features, th, fps, jump_signals):
     1 つだけの重複が一定の間隔で 3 回以上なら、水増しの周期（duplicate_cadence）として 1 つにまとめる。同じ絵が freeze_frames コマ以上
     続いた所を「止まったコマ」にする。止まった続きの直後の画の切り替わり（止まった分の追い付き）は、止まったコマの信号に含める。"""
     n, window = features.count, _window(th, fps)
-    diff = features.fdiff
-    duplicate = np.array([math.isfinite(d) and d <= th["dup_max"] for d in diff])
-    moving = np.zeros(n, bool)
-    for i in range(1, n):
-        around = [diff[j] for j in range(max(1, i - window), min(n, i + window + 1)) if not duplicate[j] and math.isfinite(diff[j])]
-        moving[i] = bool(around) and float(np.median(around)) >= th["dup_max"] * th["dup_context"]
-    chosen = duplicate & moving
+    diff = np.asarray(features.fdiff, dtype=np.float64)
+    finite = np.isfinite(diff)
+    duplicate = finite & (diff <= th["dup_max"])
+    ctx_ok = finite & ~duplicate
+    ctx_threshold = th["dup_max"] * th["dup_context"]
+    chosen = np.zeros(n, bool)
+    for idx in np.flatnonzero(duplicate):
+        i = int(idx)
+        if i < 1:
+            continue
+        lo = max(1, i - window)
+        hi = min(n, i + window + 1)
+        around = diff[lo:hi][ctx_ok[lo:hi]]
+        if around.size and float(np.median(around)) >= ctx_threshold:
+            chosen[i] = True
     groups = runs(chosen)
     singles = [a for a, b in groups if b - a == 1]
     cadence, out = None, []
@@ -247,12 +301,13 @@ def motion(features, th, fps):
         b, kind = (partner, "pair") if partner else (i + 1, "step")
         if partner:
             used.add(partner)
-        unit = "体の高さ/コマ" if features.has_foreground else "画面の高さ/コマ"
+        unit = ("体の高さ/コマ" if features.has_person_mask else
+                "指定枠の高さ/コマ" if features.has_foreground else "画面の高さ/コマ")
         detail = (f"大きく動いて {b - i} コマで逆向きに戻ります（動きの p95 {value:.3f} {unit}、周りの中央値 {median:.3f}）" if partner
                   else f"動きが急に大きくなります（p95 {value:.3f} {unit}、周りの中央値 {median:.3f}）")
         out.append(make_signal("motion_spike", "motion", features, i, b, kind, i, value, median, th["motion_min"], unit,
                                features.flow_box[i], detail, z))
-    if not features.has_foreground:
+    if not features.has_person_mask:
         return out
     centroid = np.full(n, math.nan)
     for i in range(1, n):
@@ -318,6 +373,8 @@ def _jitter(features, th, fps):
 
 def shape(features, th, fps):
     """輪郭の急変（囲みにそろえた輪郭の 1 − IoU）、大きさの急変（面積の比）、部分の分離・増減（塊の数）。"""
+    if not features.has_person_mask:
+        return []
     n, window = features.count, _window(th, fps)
     change, area = np.full(n, math.nan), np.full(n, math.nan)
     for i in range(1, n):

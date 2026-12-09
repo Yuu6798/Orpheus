@@ -68,7 +68,7 @@ class VideoShot:
 
     def __init__(self, timeline, index, size):
         from . import camera
-        from .assets import CROP_WARN_FRACTION, _pixel_box, cover_box
+        from .assets import CROP_WARN_FRACTION, plate_geometry
 
         shot = timeline.data["shots"][index]
         video, loop = shot["video"], shot["video"]["loop"]
@@ -80,15 +80,12 @@ class VideoShot:
         length = shot["end"] - shot["start"]
         tail, kind = _overlap_tail(timeline.data["shots"], index)        # 次の xfade・burn の間も、このショットを描き続ける
         self.warnings, self.faces = [], shot["faces"]
+        self.box, self.plate_size, cover = plate_geometry(shot["camera"], (width, height), size)
         if shot["camera"]["frame"] == "source":     # 動画の全体が板（fx-shot の camera.frame: source と同じ）
-            self.box = (0.0, 0.0, 1.0, 1.0)
-            cover = max(size[0] / width, size[1] / height)
-            self.plate_size = (width, height) if cover >= 1 else (max(1, int(round(width * cover))), max(1, int(round(height * cover))))
             if cover > 1:
                 self.warnings.append(f"動画 {width}x{height} は、zoom 1 の視野（出力 {size[0]}x{size[1]} の縦横比）でも出力より小さく、"
                                      f"{cover:.2f} 倍に拡大されます")
         else:
-            self.box, self.plate_size = _pixel_box(cover_box(width, height, *size), (width, height)), None
             cut = 1.0 - (self.box[2] - self.box[0]) * (self.box[3] - self.box[1])
             if cut > CROP_WARN_FRACTION:
                 axis = "左右" if self.box[0] > 0 else "上下"
@@ -275,7 +272,8 @@ def timeline_record(timeline, size, start=0.0, duration=None, frames=None):
                            "beat_exempt": shot["beat_exempt"], "align": shot["align"]} for index, shot in enumerate(shots[1:])],
             "flash_info": [{"t": shot["start"], "strength": shot["transition_in"]["strength"], "decay_s": 1 / shot["transition_in"]["rate"],
                             "window_s": shot["transition_in"]["window_s"], "mode": "lerp_display", "beat_exempt": shot["beat_exempt"],
-                            "align": shot["align"]} for shot in flashes]}
+                            "align": shot["align"]} for shot in flashes],
+            **({"x_inspect_stills": data["x_inspect_stills"]} if "x_inspect_stills" in data else {})}
 
 
 def _describe_video(video):

@@ -92,9 +92,9 @@ SELECT_LIMIT = 200    # これより多いコマは select の式にせず、全
 
 def _sequential(path, wanted, info, size, fps=None):
     """番号の確かな順読みで、wanted のコマだけを残す。"""
-    keep, last = {}, wanted[-1]
+    keep, last, needed = {}, wanted[-1], set(wanted)
     for index, image in frames(path, size, info, 0, last + 1, fps):
-        if index in wanted:
+        if index in needed:
             keep[index] = image.copy()
     return keep
 
@@ -114,7 +114,7 @@ def grab(path, indices, info, size=None, total=None, fps=None):
         return _sequential(path, wanted, info, size, fps)
     width, height = size or (info["width"], info["height"])
     chosen = "+".join(f"eq(n\\,{i})" for i in wanted)
-    chain = (f"fps={fps}," if fps else "") + f"select='{chosen}',{_scale(size, info['matrix'])}"
+    chain = (f"fps={fps}," if fps else "") + f"trim=end_frame={wanted[-1] + 1},select='{chosen}',{_scale(size, info['matrix'])}"
     size_bytes = width * height * 3
     errors = tempfile.TemporaryFile()
     process = subprocess.Popen([media.ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "error", "-i", str(path), "-map", "0:v:0",
@@ -145,6 +145,61 @@ def grab(path, indices, info, size=None, total=None, fps=None):
     return out
 
 
+def selected_frames(path, indices, info, total=None):
+    """指定コマを元解像度で一つずつ返す。全画像を辞書にためず、コマ番号は復号順のまま。
+
+    少数なら select で必要なコマだけを RGB 変換する。多数なら式を巨大化せず順読みにする。
+    途中で使うのをやめる呼出し側は closing() で閉じる。欠けたコマを隣のコマで代用しない。
+    """
+    wanted = sorted({int(i) for i in indices if i is not None and i >= 0 and (total is None or i < total)})
+    if not wanted:
+        return
+    if is_image(path):
+        if 0 in wanted:
+            yield 0, load_rgb(path)
+        return
+    if len(wanted) > SELECT_LIMIT:
+        needed = set(wanted)
+        found = set()
+        reader = frames(path, None, info, 0, wanted[-1] + 1)
+        try:
+            for index, image in reader:
+                if index in needed:
+                    found.add(index)
+                    yield index, image
+        finally:
+            reader.close()
+        if found != needed:
+            raise PipelineError(f"証拠のコマが足りません（{Path(path).name}）: {sorted(needed - found)[:12]}")
+        return
+    chosen = "+".join(f"eq(n\\,{i})" for i in wanted)
+    filters = f"trim=end_frame={wanted[-1] + 1},select='{chosen}',{_scale(None, info['matrix'])}"
+    width, height = info["width"], info["height"]
+    frame_bytes = width * height * 3
+    errors = tempfile.TemporaryFile()
+    process = subprocess.Popen([media.ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "error", "-i", str(path), "-map", "0:v:0",
+                                "-fps_mode", "passthrough", "-vf", filters, "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"],
+                               stdout=subprocess.PIPE, stderr=errors)
+    try:
+        for index in wanted:
+            data = process.stdout.read(frame_bytes)
+            if len(data) != frame_bytes:
+                raise PipelineError(f"証拠のコマを取り出せません（{Path(path).name}、コマ {index}）")
+            yield index, np.frombuffer(data, np.uint8).reshape(height, width, 3)
+        surplus = process.stdout.read(1)
+        code = process.wait()
+        errors.seek(0)
+        message = errors.read().decode("utf-8", "replace").strip()
+        if code or surplus:
+            raise PipelineError(f"証拠のコマの復号を確認できません（{Path(path).name}、終了コード {code}）: {message[-300:]}")
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        process.stdout.close()
+        errors.close()
+
+
 def load_rgba(path):
     """画像を uint8 RGBA (h, w, 4) で読む。"""
     try:
@@ -159,8 +214,12 @@ def load_rgb(path):
 
 
 def image_info(path):
-    image = load_rgba(path)
-    return {"width": image.shape[1], "height": image.shape[0], "fps": None, "matrix": None, "codec": "image"}
+    try:
+        with Image.open(path) as image:
+            width, height = image.size
+    except OSError as error:
+        raise PipelineError(f"画像を読めません（{Path(path).name}）: {error}") from error
+    return {"width": width, "height": height, "fps": None, "matrix": None, "codec": "image"}
 
 
 def resize(image, size):

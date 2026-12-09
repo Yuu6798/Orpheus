@@ -12,14 +12,17 @@ from PIL import Image
 
 from ..fx.compare import label_patch, save_png_atomic, stamp
 from . import CATEGORY_LABELS, reference
+from .config import THRESHOLDS
 
 STILL_WIDTH = 320
 GAP = 6
 BACKGROUND = 24
 RED, YELLOW = (255, 60, 60), (255, 220, 40)
-SKIP_LABELS = {**CATEGORY_LABELS, "motion.position": "動作（位置の飛び・揺れ）", "reference": "設定画との照合"}
+SKIP_LABELS = {**CATEGORY_LABELS, "motion.position": "動作（位置の飛び・揺れ）", "continuity.vanish": "連続性（人物の消失）",
+               "reference": "設定画との照合", "vlm": "VLM（選択コマの未確認）"}
 EVIDENCE = {"measured": "実測", "estimated": "推定（VLM）", "measured+estimated": "実測＋推定（VLM）"}
 OVERALL = {"review": "要確認あり", "clean": "検出なし", "clean_with_skips": "検出なし（見ていない検査あり）"}
+REVIEW_FIRST_LIMIT = 30
 
 
 def _panel(image, width):
@@ -209,6 +212,53 @@ def _cell(text):
     return str(text).replace("|", "\\|").replace("\n", " ")
 
 
+def review_priority(event, thresholds=None):
+    """閲覧順の目安。freeze は差の小ささではなく、止まった長さと検出下限の比を使う。"""
+    pending = set(event.get("cue_context", {}).get("unexplained_signals", range(len(event["signals"]))))
+    scores = []
+    for index, signal in enumerate(event["signals"]):
+        if index not in pending:
+            continue
+        if signal["check"] == "freeze":
+            minimum = (thresholds or {}).get("freeze_frames", THRESHOLDS["freeze_frames"])
+            # frames may include the following catch-up jump; only held_frames is the actual hold.
+            held = signal.get("held_frames", signal["frames"][1] - signal["frames"][0])
+            score = held / minimum
+        else:
+            value, threshold = signal.get("value"), signal.get("threshold")
+            valid = (isinstance(value, (float, int)) and isinstance(threshold, (float, int)) and threshold)
+            if signal["check"] == "reference_missing" and valid:
+                # Lower remaining coverage is the stronger deficit, including a complete absence (value=0).
+                score = 1.0 + max(0.0, 1.0 - value / threshold)
+            else:
+                score = abs(value / threshold) if valid else 1.0
+        scores.append(score if math.isfinite(score) else 1.0)
+    return max(scores, default=1.0)
+
+
+def review_first(events, limit=REVIEW_FIRST_LIMIT, thresholds=None):
+    pending = [e for e in events if e.get("cue_context", {}).get("status") != "expected"]
+    return sorted(pending, key=lambda e: (-review_priority(e, thresholds), e["clip"], e["frames"][0], e["id"]))[:limit]
+
+
+def _unexplained(event):
+    indices = event.get("cue_context", {}).get("unexplained_signals", range(len(event["signals"])))
+    return "・".join(dict.fromkeys(event["signals"][i]["check"] for i in indices)) or "なし（要確認は維持）"
+
+
+def _evidence_links(event, all_frames=False):
+    rows = event.get("evidence_frames", [])
+    chosen = rows if all_frames else [row for row in rows if row["frame"] == event["peak"]]
+    links = []
+    for row in chosen:
+        crop = row["crop"]
+        width, height = crop["size"]
+        links.append(f"f{row['frame']} [全画面]({row['full']['path']})・[crop {width}×{height}]({crop['path']})")
+    if event.get("still"):
+        links.append(f"[前後一覧]({event['still']})")
+    return " / ".join(links)
+
+
 def markdown(report, plan):
     lines = [f"# 生成動画の検品: {OVERALL[report['overall']]}（要確認 {report['summary']['events']} 件）", "",
              f"- 設定: `{report['config']}`（sha256 {report['config_sha256'][:12]}…）",
@@ -220,11 +270,36 @@ def markdown(report, plan):
                 f"{report['summary']['cues']['events_without_cue']} 件"
                 + (f"・演出の時刻を渡していないクリップの出来事 {report['summary']['cues']['events_unchecked']} 件"
                    if report['summary']['cues']['events_unchecked'] else "")
-                + "。重なっても異常の可能性は残ります（演出と同じ時に崩れることもあるので、出来事は消していません）。重ならない出来事から見てください。"]
+                + "。演出との重なりだけで異常は除外しません。未説明の信号を含む出来事を先に見てください。"]
                if report["summary"].get("cues") else []),
-             "",
-             "| クリップ | 見た範囲 | 連続性 | 動作 | 形状 | 衣装 | その他 | 設定画との重なり（中央値・最小） | 見ていない検査 |",
-             "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+             ""]
+    first = review_first(report["events"], thresholds=report.get("thresholds"))
+    missing = sum(e.get("cue_context", {}).get("status") != "expected" for e in report["events"])
+    lines += ["## 先に見る出来事", "", f"未説明の信号を含む {missing} 件のうち {len(first)} 件（最大 {REVIEW_FIRST_LIMIT} 件）。"
+              "既存信号の閾値比（止まりは保持コマ数÷検出下限、設定画の色の欠けは欠落度）が大きい順の閲覧用一覧で、異常の確定や品質評価ではありません。"
+              "全件は下の時刻順の表に残します。", ""]
+    if first:
+        lines += ["| ID | クリップ | コマ | 未説明の信号 | 内容 | 証拠 |", "| --- | --- | --- | --- | --- | --- |"]
+        for event in first:
+            lines.append(f"| {event['id']} | {event['clip']} | {_frames_text(event['frames'])} | {_unexplained(event)} | "
+                         f"{_cell(event['summary'])} | {_evidence_links(event)} |")
+    else:
+        lines.append("該当する出来事はありません。演出と整合する候補も下の全件表で要確認のままです。")
+    if any(e.get("evidence_frames") for e in report["events"]):
+        lines += ["", "証拠の crop は元解像度から余白つきで切り出し、長辺1280以下に縮小しています（小さい領域は拡大しません）。"
+                  "全画面は長辺640以下。元の箱・画素数・縮小率・sha256 は JSON の `evidence_frames` にあります。"]
+    if report.get("manual_sheets"):
+        lines += ["", "## 未実施の検査を目視する", "",
+                  "出来事が0件でも、見ていない検査があります。各クリップの検査区間を6等分したコマと動きの大きい最大2コマを並べました。"
+                  "シートのSは等分、Mは動きの山。秒と元動画は隣のJSONで確認できます。"
+                  "抜き出したコマの閲覧用で、区間全体の確認や検出性能を保証しません。", "",
+                  "| クリップ | 未実施の検査 | コマ数 | 目視シート | コマと出所の記録 |", "| --- | --- | --- | --- | --- |"]
+        for item in report["manual_sheets"]:
+            skipped = "・".join(SKIP_LABELS.get(check, check) for check in item["skipped"])
+            lines.append(f"| {item['clip']} | {skipped} | {item['frames']} | [開く]({item['path']}) | [JSON]({item['record']}) |")
+    lines += ["", "## 検査の範囲", "",
+              "| クリップ | 見た範囲 | 連続性 | 動作 | 形状 | 衣装 | その他 | 設定画との重なり（中央値・最小） | 見ていない検査 |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for clip in report["clips"]:
         counts = clip["by_category"]
         ref = clip.get("reference") or {}
@@ -241,7 +316,7 @@ def markdown(report, plan):
         if not events:
             lines.append("見つけた所はありません（見た検査の範囲で）。")
             continue
-        lines += ["| ID | コマ | 秒 | 分類 | 内容 | 根拠 | 直す場所 | 静止画 |", "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+        lines += ["| ID | コマ | 秒 | 分類 | 内容 | 根拠 | 直す場所 | 証拠 |", "| --- | --- | --- | --- | --- | --- | --- | --- |"]
         for event in events:
             others = [CATEGORY_LABELS[c] for c in event["categories"] if c != event["category"]]
             kind = CATEGORY_LABELS[event["category"]] + (f"（ほかに {'・'.join(others)}）" if others else "")
@@ -262,8 +337,10 @@ def markdown(report, plan):
             if event.get("cues"):                  # 演出の時刻と重なる（出来事は消さない。同じ時の崩れもありうる）
                 from .cues import text as cue_text
                 detail += f"（演出の時刻と重なる: {cue_text(event['cues'])}）"
+            if event.get("cue_context"):
+                detail += f"（未説明の信号: {_unexplained(event)}）"
             lines.append(f"| {event['id']} | {_frames_text(event['frames'])} | {_seconds_text(event['t'])} | {kind} | {_cell(detail)} | "
-                         f"{EVIDENCE[event['evidence']]} | {_cell(_where(event))} | {event.get('still', '')} |")
+                         f"{EVIDENCE[event['evidence']]} | {_cell(_where(event))} | {_evidence_links(event, all_frames=True)} |")
     if report["unused"]:
         lines += ["", "## 出力に出ない区間で見つけたもの", "",
                   f"dance の spec では使っていない元のコマで {len(report['unused'])} 件見つけました（一覧は inspect_report.json の unused）。"]
@@ -285,6 +362,11 @@ def markdown(report, plan):
         lines += ["", "## 注意", ""] + [f"- {note}" for note in report["notes"]]
     vlm = report["vlm"]
     lines += ["", "## VLM", "", f"- 状態: {vlm['status']}"]
+    if vlm.get("coverage"):
+        coverage = vlm["coverage"]
+        lines.append(f"- 選択コマの確認状況: 依頼 {coverage['requested']}・確認 {coverage['reviewed']}・未確認 {coverage['unreviewed']}"
+                     f"（{coverage['basis']}）。確認数は応答契約上の申告で、全動画の確認や指摘の正しさを保証しません。")
+        lines += [f"- 未確認 `{item['frame_id']}`: {item['reason']}" for item in coverage["unreviewed_frames"]]
     if vlm.get("frames"):
         frames = vlm["frames"]
         lines.append(f"- 見せたコマ: {frames['frames']}（出来事の山 {frames['event_peaks']}・見本 {frames['samples']}）")

@@ -371,6 +371,8 @@ class Body:
         self.chest = H.get("upper_chest") or H.get("chest") or H["spine"]
         self.rest = {name: sample.rest[i] for i, name in enumerate(sample.bones)}
         self.rest3 = {name: m[:3, :3] for name, m in self.rest.items()}
+        self.rest_inv = {name: np.linalg.inv(m) for name, m in self.rest.items()}
+        self.rest3_inv = {name: np.linalg.inv(m) for name, m in self.rest3.items()}
         self.deform = {name for name, weight in sample.deform.items() if weight >= DEFORM_WEIGHT}
         self.skip = list(skip_bones)
         self._torso(cfg)
@@ -417,8 +419,10 @@ class Body:
                     triangles.extend([ids[0], ids[k], ids[k + 1]] for k in range(1, len(ids) - 1))
         self.head_tris = np.asarray(vertices, dtype=np.float64)[np.asarray(triangles, dtype=np.int64)] if triangles else None
         if self.head_tris is None:
-            self.head_center = self.head_radius = self.head_box = None
+            self.head_center = self.head_radius = self.head_box = self.head_tlo = self.head_thi = None
             return
+        self.head_tlo = self.head_tris.min(axis=1)
+        self.head_thi = self.head_tris.max(axis=1)
         v = np.asarray(vertices, dtype=np.float64)
         lo, hi = v.min(axis=0), v.max(axis=0)
         # 試作は mathutils の Vector（単精度）に入れていた
@@ -574,7 +578,7 @@ def static_hits(body, cfg, foot_lowest, hits, contact):
         for key, bone in regions:
             current = P[body.index[bone]]
             to_rest[key] = body.rest[bone] @ np.linalg.inv(current)
-            to_pose[key] = (current @ np.linalg.inv(body.rest[bone]))[:3, :3]
+            to_pose[key] = (current @ body.rest_inv[bone])[:3, :3]
 
         def body_sd(pt, r):
             best = (9.0, None, "")
@@ -591,7 +595,14 @@ def static_hits(body, cfg, foot_lowest, hits, contact):
                 box = float(np.linalg.norm(np.maximum(np.maximum(lo - q, q - hi), 0.0)))
                 cutoff = r - cfg["contact_min_m"] + 1e-6
                 if min(sphere, box) <= cutoff:
-                    sd = min(closest_on_triangles(q, body.head_tris) if box <= cutoff else math.inf, sphere)
+                    if box <= cutoff:
+                        c2 = cutoff * cutoff
+                        t_box = np.maximum(np.maximum(body.head_tlo - q, q - body.head_thi), 0.0)
+                        near_mask = np.einsum("ij,ij->i", t_box, t_box) <= c2
+                        tri_d = closest_on_triangles(q, body.head_tris[near_mask]) if near_mask.any() else math.inf
+                    else:
+                        tri_d = math.inf
+                    sd = min(tri_d, sphere)
                     if sd < best[0]:
                         best = (sd, to_pose["head"] @ (_normalized(d) if np.linalg.norm(d) > 1e-6 else np.array([0.0, 0.0, 1.0])), "頭")
             return best
@@ -600,7 +611,7 @@ def static_hits(body, cfg, foot_lowest, hits, contact):
         for side in SIDES:
             S, E, W = M[f"{side}_upper_arm"][:3, 3], M[f"{side}_lower_arm"][:3, 3], M[f"{side}_hand"][:3, 3]
             hand = H[f"{side}_hand"]
-            D = M[f"{side}_hand"][:3, :3] @ np.linalg.inv(body.rest3[hand])
+            D = M[f"{side}_hand"][:3, :3] @ body.rest3_inv[hand]
             p = ([(S + (E - S) * u, r) for u, r in cfg["arm_upper"]] + [(E + (W - E) * u, r) for u, r in cfg["arm_lower"]])
             p.append((W + D @ body.rest3[hand][:, 1] * cfg["fist"][0], cfg["fist"][1]))
             points[side] = p
@@ -768,27 +779,31 @@ def dynamic_hits(body, cfg, foot_lowest_unused, hits):
             dev = float(np.linalg.norm(p[t] - (p[t - 1] + p[t + 1]) / 2))
             if dev >= cfg["pos_pop_min_m"] and np.linalg.norm(p[t + 1] - p[t - 1]) <= 0.6 * np.linalg.norm(p[t] - p[t - 1]):
                 hits.append((frames[t], "motion.position_pop", name, dev, p[t].copy(), None))
-    # 震え: 骨の回りの向きが、短い間に何度も逆になる
-    RV = np.zeros((T, len(columns), 3))
-    for t in range(1, T):
-        for bi in human:
-            a, b = Q[t - 1, bi], Q[t, bi]
-            if np.dot(a, b) < 0:
-                b = -b
-            w0_, v0_ = a[0], -a[1:]                                  # a の逆 × b のベクトルの部分（小さい回りなら、回りの軸 × 角度の半分）
-            RV[t, bi] = w0_ * b[1:] + b[0] * v0_ + np.cross(v0_, b[1:])
-    jw, jmin = cfg["jitter_window"], math.sin(math.radians(cfg["jitter_min_deg"]) / 2)
-    for bi in human:
-        rev = np.zeros(T, dtype=bool)
-        for t in range(2, T):
-            a, b = RV[t - 1, bi], RV[t, bi]
-            rev[t] = np.linalg.norm(a) >= jmin and np.linalg.norm(b) >= jmin and np.dot(a, b) < 0
-        for t in range(jw, T):
-            if t in near_cut:
-                continue
-            reversals = int(rev[t - jw + 1:t + 1].sum())
-            if reversals >= cfg["jitter_reversals"]:
-                hits.append((frames[t - jw // 2], "motion.jitter", body.jp(body.pop_bones[bi]), float(reversals),
+    # 震え: 骨の回りの向きが、短い間に何度も逆になる（人型の骨を一括ベクトル化）
+    jw = cfg["jitter_window"]
+    if human and T >= max(3, jw + 1):
+        h_idx = np.asarray(human, dtype=np.int64)
+        qa = Q[:-1, h_idx]                                           # (T-1, H, 4)
+        qb = Q[1:, h_idx]
+        flip = np.einsum("thk,thk->th", qa, qb) < 0.0
+        qb = np.where(flip[..., None], -qb, qb)
+        w0_, v0_ = qa[..., 0:1], -qa[..., 1:]
+        rv = w0_ * qb[..., 1:] + qb[..., 0:1] * v0_ + np.cross(v0_, qb[..., 1:])  # (T-1, H, 3)
+        jmin = math.sin(math.radians(cfg["jitter_min_deg"]) / 2)
+        norms = np.linalg.norm(rv, axis=-1)                          # (T-1, H)
+        dots = np.einsum("thk,thk->th", rv[:-1], rv[1:])             # (T-2, H)
+        rev_mat = np.zeros((T, len(human)), dtype=np.int64)
+        rev_mat[2:] = ((norms[:-1] >= jmin) & (norms[1:] >= jmin) & (dots < 0.0)).astype(np.int64)
+        csum = np.zeros((T + 1, len(human)), dtype=np.int64)
+        np.cumsum(rev_mat, axis=0, out=csum[1:])
+        j_req = cfg["jitter_reversals"]
+        for col_i, bi in enumerate(human):
+            win = csum[jw + 1:T + 1, col_i] - csum[1:T + 1 - jw, col_i]
+            hit_ts = np.flatnonzero(win >= j_req) + jw
+            for t in hit_ts.tolist():
+                if t in near_cut:
+                    continue
+                hits.append((frames[t - jw // 2], "motion.jitter", body.jp(body.pop_bones[bi]), float(win[t - jw]),
                              world_heads[t - jw // 2, bi].copy(), None))
     # 着いた足が滑る（足と、つま先の骨の付け根の低い方。床の近くで、横へ 1 コマに slide_min〜slide_max 動くコマが slide_frames 以上続く）
     for side in SIDES:

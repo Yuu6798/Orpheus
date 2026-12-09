@@ -189,6 +189,49 @@ def pair(changes, span):
     return pairs
 
 
+def _window_change_frames(levels, lo, hi, delta):
+    """levels[lo:hi] の中の変化フレーム（絶対番号）だけを辞書生成なしで返す。"""
+    thresh = delta - EPS
+    n = hi - lo
+    if n < 2:
+        return []
+    first_val = levels[lo]
+    low_val = high_val = first_val
+    direction = 0          # 0: None, 1: up, -1: down
+    ext_val = first_val
+    out = []
+    for idx in range(lo + 1, hi):
+        level = levels[idx]
+        if direction == 0:
+            if level <= low_val:
+                low_val = level
+            if level >= high_val:
+                high_val = level
+            if level - low_val >= thresh:
+                direction = 1
+                ext_val = level
+                out.append(idx)
+            elif high_val - level >= thresh:
+                direction = -1
+                ext_val = level
+                out.append(idx)
+        elif direction == 1:
+            if level >= ext_val:
+                ext_val = level
+            elif ext_val - level >= thresh:
+                direction = -1
+                ext_val = level
+                out.append(idx)
+        else:
+            if level <= ext_val:
+                ext_val = level
+            elif level - ext_val >= thresh:
+                direction = 1
+                ext_val = level
+                out.append(idx)
+    return out
+
+
 def busiest(levels, delta, span):
     """(最大の回数, その窓の最初のコマ | None, その窓で数えた組 [(コマ, コマ)], その窓の変化の数)。
 
@@ -198,9 +241,16 @@ def busiest(levels, delta, span):
     1 つずつずれたりして、回数が減る。窓は 1 コマずつずらして全部見る。同じ回数なら早い窓で、その最初の変化を保ったまま
     いちばん遅く始まる窓（最初の変化に寄せた窓）を返す。"""
     reach = max(1, math.ceil(span - EPS))          # 1 つの窓に入る変わり目の数
+    n = len(levels)
     best, running = (0, None, [], 0), False
-    for start in range(1, len(levels)):
-        frames = [start - 1 + change["frame"] for change in find_changes(levels[start - 1:start + reach], delta)]
+    thresh = delta - EPS
+    for start in range(1, n):
+        hi = start + reach if start + reach < n else n
+        win = levels[start - 1:hi]
+        if max(win) - min(win) < thresh:
+            running = False
+            continue
+        frames = _window_change_frames(levels, start - 1, hi, delta)
         count = len(frames) // 2
         if count > best[0] or (running and count == best[0] and frames[0] == best[2][0][0]):
             best, running = (count, start, [(frames[i], frames[i + 1]) for i in range(0, 2 * count, 2)], len(frames)), True

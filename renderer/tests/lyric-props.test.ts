@@ -33,3 +33,11 @@ test('the index is built once per props object and sorts lines by start_frame', 
   assert.equal(lineAt(shuffled, 100)?.id, 'a');
   assert.equal(indexProps(shuffled).beats.size, 4);
 });
+// 実際の Remotion 描画では各コマ同一 props オブジェクトが渡されるが、呼び出し側が shallow clone したときの内部キャッシュ性質の確認
+test('shallow-cloned props reuse sorted lines and beat sets', () => {
+  const cloneA: LyricProps = {...props};
+  const cloneB: LyricProps = {...props};
+  assert.equal(indexProps(cloneA).lines, indexProps(cloneB).lines);
+  assert.equal(indexProps(cloneA).beats, indexProps(cloneB).beats);
+  assert.equal(indexProps(cloneA).downbeats, indexProps(cloneB).downbeats);
+});

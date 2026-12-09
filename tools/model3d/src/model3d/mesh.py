@@ -117,6 +117,11 @@ class Mesh:
         三角形はそのまま、四角形は凹んだ頂点を通る対角線で、5 角形以上は面の平面に投影して耳切りで分ける
         （扇形は凸な面にしか正しくない。凹んだ面では面積・体積と衝突面がずれる）。退化した面だけ扇形に戻す。
         """
+        if not self.faces:
+            return np.zeros((0, 3), dtype=np.int64), np.zeros((0,), dtype=np.int64)
+        # Fast path when all faces are already triangles (vast majority of 3D meshes)
+        if all(len(face) == 3 for face in self.faces):
+            return np.asarray(self.faces, dtype=np.int64), np.arange(len(self.faces), dtype=np.int64)
         quads = [k for k, face in enumerate(self.faces) if len(face) == 4]
         other_diagonal = {}
         if quads:
@@ -731,8 +736,13 @@ def weld(mesh, distance, selection=None, center="mean"):
     union = _Union(chosen)
     if chosen:
         points = mesh.vertices[chosen]
-        for a, b in _candidate_pairs(points, float(distance)):
-            if np.linalg.norm(points[a] - points[b]) <= distance:
+        cand = _candidate_pairs(points, float(distance))
+        if cand:
+            pairs = np.asarray(cand, dtype=np.int64)
+            diff = points[pairs[:, 0]] - points[pairs[:, 1]]
+            d2 = np.einsum("ij,ij->i", diff, diff)
+            close = pairs[d2 <= float(distance) * float(distance)]
+            for a, b in close.tolist():
                 union.union(chosen[a], chosen[b])
     groups = {}
     for i in chosen:

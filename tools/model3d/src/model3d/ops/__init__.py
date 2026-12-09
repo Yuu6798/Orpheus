@@ -49,9 +49,15 @@ def register(name, *, outputs=(), inputs=(), summary="", cacheable=True, selecta
     return wrap
 
 
+_LOADED = False
+
+
 def load_all():
-    for module in MODULES:
-        importlib.import_module(f"{__name__}.{module}")
+    global _LOADED
+    if not _LOADED:
+        for module in MODULES:
+            importlib.import_module(f"{__name__}.{module}")
+        _LOADED = True
     return OPERATIONS
 
 

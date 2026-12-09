@@ -17,7 +17,7 @@
 import json
 from pathlib import Path
 
-from ..io import PipelineError, atomic_json
+from ..io import input_error, PipelineError, atomic_json
 from . import spec as fxspec
 from .sequence_spec import SCHEMA_VERSION, parse_timeline
 
@@ -141,7 +141,9 @@ def create(specs, out, starts, duration, *, force=False, **options):
         if current == raw:
             status = "unchanged"
         elif not force:
-            raise PipelineError(f"{out} はすでにあり、中身が違います（手で直した timeline を守るため止めました。上書きするなら --force）")
+            raise input_error(f"{out} はすでにあり、中身が違います（手で直した timeline を守るため止めました。上書きするなら --force）",
+                              id="output", kind="output", status="blocked", path=out, field="--out",
+                              code="OUTPUT_CONFLICT", allow_resume=False)
         else:
             status = "overwritten"
     if status != "unchanged":

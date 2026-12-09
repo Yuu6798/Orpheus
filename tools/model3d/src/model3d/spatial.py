@@ -2,17 +2,32 @@
 
 格子に点を分け、問いの点の升目とその周りの升目だけを比べる。見つけた点より近い点が、探した升目の外にあり得る問いは、升目を
 1 周ずつ広げて探し直し、それでも残れば全部の点と比べる。距離は float64 で測り、同じ距離なら番号の小さい点を選ぶ。"""
+from functools import lru_cache
 import itertools
 
 import numpy as np
 
 from .io import ToolError
 
+_CELL_DTYPE = np.dtype([("x", np.int64), ("y", np.int64), ("z", np.int64)])
+_MAX_FLAT_KEYS = 1 << 62
 
+
+@lru_cache(maxsize=16)
 def _shell(radius):
     """チェビシェフ距離がちょうど radius の升目のずれ（radius 0 は中心だけ）。"""
     span = range(-radius, radius + 1)
     return np.array([d for d in itertools.product(span, span, span) if max(abs(v) for v in d) == radius], dtype=np.int64)
+
+
+def _use_flat_keys(dims):
+    return int(dims[0]) * int(dims[1]) * int(dims[2]) < _MAX_FLAT_KEYS
+
+
+def _pack_keys(cells, dims, flat):
+    if flat:
+        return (cells[:, 0] * dims[1] + cells[:, 1]) * dims[2] + cells[:, 2]
+    return np.ascontiguousarray(cells, dtype=np.int64).view(_CELL_DTYPE).ravel()
 
 
 def default_cell(points, occupancy=3.0, rounds=4):
@@ -22,7 +37,8 @@ def default_cell(points, occupancy=3.0, rounds=4):
     ずっと小さくなり、ほとんどの問いが全部の点と比べることになる）。3 軸とも升目より厚い点は、体積からの見積もりのまま。"""
     points = np.asarray(points, dtype=np.float64)
     n = len(points)
-    extent = points.max(axis=0) - points.min(axis=0)
+    lo = points.min(axis=0)
+    extent = points.max(axis=0) - lo
     keep = extent > 0
     while keep.any():
         cell = float(2.0 * (np.prod(extent[keep]) / max(n, 1)) ** (1 / int(keep.sum()))) or 1.0
@@ -32,16 +48,62 @@ def default_cell(points, occupancy=3.0, rounds=4):
         keep &= ~thin                                      # 升目より薄い軸を外して、残りの軸で見積もり直す
     else:
         cell = 1.0                                         # 全部の点が同じ位置（どの大きさでも同じ）
-    origin = points.min(axis=0)
     for _ in range(rounds):
-        cells = np.floor((points - origin) / cell).astype(np.int64)
+        cells = np.floor((points - lo) / cell).astype(np.int64)
         dims = cells.max(axis=0) + 1
-        filled = len(np.unique((cells[:, 0] * dims[1] + cells[:, 1]) * dims[2] + cells[:, 2]))
+        filled = len(np.unique(_pack_keys(cells, dims, _use_flat_keys(dims))))
         mean = n / max(filled, 1)
         if mean <= occupancy * 1.5:
             break
         cell *= (occupancy / mean) ** 0.5
     return cell
+
+
+def _apply_pairs(Q, P, best, index, q_ids, first, many, order, pair_budget):
+    """展開した (問い, 候補点) の組を chunk 単位で一括距離計算し、同距離は番号最小で更新する。"""
+    if not len(q_ids):
+        return
+    # Split q_ids so total expanded pairs per batch stays within pair_budget
+    cum = np.cumsum(many, dtype=np.int64)
+    total = int(cum[-1])
+    if total <= pair_budget:
+        slices = [(0, len(q_ids))]
+    else:
+        slices = []
+        start_i = 0
+        base = 0
+        while start_i < len(q_ids):
+            end_i = int(np.searchsorted(cum, base + pair_budget, side="right"))
+            if end_i <= start_i:
+                end_i = start_i + 1
+            slices.append((start_i, end_i))
+            base = int(cum[end_i - 1])
+            start_i = end_i
+    for s0, s1 in slices:
+        qs = q_ids[s0:s1]
+        fs = first[s0:s1]
+        ms = many[s0:s1]
+        starts = np.cumsum(ms, dtype=np.int64) - ms
+        pair_q = np.repeat(qs, ms)
+        offset = np.arange(len(pair_q), dtype=np.int64) - np.repeat(starts, ms)
+        cand = order[np.repeat(fs, ms) + offset]
+        d2 = ((Q[pair_q] - P[cand]) ** 2).sum(axis=1)
+        # Keep only pairs that can improve current best (strictly smaller d2, or equal d2 with smaller index)
+        cur_best = best[pair_q]
+        better = (d2 < cur_best) | ((d2 == cur_best) & (cand < index[pair_q]))
+        if not better.any():
+            continue
+        bq, bd2, bcand = pair_q[better], d2[better], cand[better]
+        if len(bq) > 1:
+            # Lexsort by (bq, bd2, bcand) so first occurrence of each bq is exact minimum (d2, cand)
+            perm = np.lexsort((bcand, bd2, bq))
+            bq, bd2, bcand = bq[perm], bd2[perm], bcand[perm]
+            first_mask = np.empty(len(bq), dtype=bool)
+            first_mask[0] = True
+            first_mask[1:] = bq[1:] != bq[:-1]
+            bq, bd2, bcand = bq[first_mask], bd2[first_mask], bcand[first_mask]
+        best[bq] = bd2
+        index[bq] = bcand
 
 
 def nearest(points, queries, cell=None, max_radius=4, chunk=200_000):
@@ -58,14 +120,20 @@ def nearest(points, queries, cell=None, max_radius=4, chunk=200_000):
     origin = P.min(axis=0)
     p_cells = np.floor((P - origin) / cell).astype(np.int64)
     dims = p_cells.max(axis=0) + 1
-    key = (p_cells[:, 0] * dims[1] + p_cells[:, 1]) * dims[2] + p_cells[:, 2]
+    flat = _use_flat_keys(dims)
+    key = _pack_keys(p_cells, dims, flat)
     order = np.argsort(key, kind="stable")
     keys, start, count = np.unique(key[order], return_index=True, return_counts=True)
-    q_cells = np.floor((Q - origin) / cell).astype(np.int64)
+    q_scaled = (Q - origin) / cell
+    q_cells = np.floor(q_scaled).astype(np.int64)
+    # Distance from each query to the nearest face of its own cell (exact lower bound to any point in neighboring cells)
+    q_frac = q_scaled - q_cells
+    q_wall = np.maximum(0.0, np.minimum(q_frac, 1.0 - q_frac).min(axis=1)) * cell
     best = np.full(len(Q), np.inf)
     index = np.full(len(Q), -1, dtype=np.int64)
-    pending = np.arange(len(Q))
+    pending = np.arange(len(Q), dtype=np.int64)
     passes, brute = 0, 0
+    pair_budget = max(chunk * 4, 800_000)
     for radius in range(0, max_radius + 1):
         if not len(pending):
             break
@@ -75,21 +143,18 @@ def nearest(points, queries, cell=None, max_radius=4, chunk=200_000):
                 q = pending[lo:lo + chunk]
                 c = q_cells[q] + offset
                 inside = ((c >= 0) & (c < dims)).all(axis=1)
-                q, c = q[inside], c[inside]
-                if not len(q):
+                if not inside.any():
                     continue
-                k = (c[:, 0] * dims[1] + c[:, 1]) * dims[2] + c[:, 2]
+                q, c = q[inside], c[inside]
+                k = _pack_keys(c, dims, flat)
                 pos = np.minimum(np.searchsorted(keys, k), len(keys) - 1)
                 found = keys[pos] == k
-                q, first, many = q[found], start[pos[found]], count[pos[found]]
-                for j in range(int(many.max()) if len(many) else 0):
-                    take = many > j
-                    qq, cand = q[take], order[first[take] + j]
-                    d2 = ((Q[qq] - P[cand]) ** 2).sum(axis=1)
-                    better = (d2 < best[qq]) | ((d2 == best[qq]) & (cand < index[qq]))
-                    best[qq[better]], index[qq[better]] = d2[better], cand[better]
-        reach = (radius * cell) ** 2 if radius else 0.0
-        pending = pending[~(best[pending] <= reach)]       # 探した升目の外の点は、radius × cell より遠い
+                if not found.any():
+                    continue
+                _apply_pairs(Q, P, best, index, q[found], start[pos[found]], count[pos[found]], order, pair_budget)
+        # Any point outside Chebyshev radius is at least (radius * cell + q_wall) away; shrink slightly for exact tie safety
+        safe_reach = (radius * cell + q_wall[pending]) * (1.0 - 1e-12)
+        pending = pending[~(best[pending] < safe_reach * safe_reach)]
     if len(pending):                                       # 升目を広げても決まらない点（離れた点）は、全部の点と比べる
         brute = len(pending)
         rows = max(1, 16_000_000 // len(P))               # 一度に作る距離の表を 1600 万要素までにする
