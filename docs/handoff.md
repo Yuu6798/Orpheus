@@ -40,17 +40,21 @@ uv run mv handoff check 元の絵.png 届いた絵.png --region 390,555,870,700 
 
 - **Orpheus 本体はネットワークを呼ばない**: 送るのは CLI の `--adapter` で明示した外部プログラムだけ。設定 JSON の `"sends_data": true` のときは `--allow-send` が無ければ起動しない（`mv inspect --vlm` と同じ決まり）。
 - **型**: `contracts/` の外（`image-job/0.1`・`image-job-request/0.1`・`image-job-result/0.1`）。
+  - `request.json` には手元の絶対パスを入れない（ローカル元絵パスは `packet_local.json` に分離し、`request_sha256` がフォルダ移動に左右されないようにする）。
+  - 入力 PNG はすべての仕事種別で画素データだけ書き直し、元画像の `tEXt` 等のメタデータを外へ出さない。
+  - `expected` フィールドは依頼の記録用メタであり、段 1 の自動合否判定には使わない。
 - **3 つの口**:
   1. `uv run mv handoff request JOB.json [--out DIR]` — 依頼の束（`request.json` と `inputs/` の PNG・白黒マスク PNG）だけを書く。送信はしない。
-  2. `uv run mv handoff run JOB.json --adapter ADAPTER.json [--allow-send] [--force]` — 束を書き、同じ `request_sha256` の有効な結果が既にあれば黙って送り直さず控えを返す（再実行は `--force`）。無ければアダプタを起動し、`image-job-result/0.1` と出力の sha256 を検証する。
-  3. `uv run mv handoff take JOB.json --from DIR_OR_IMG [--tool manual] [--model ID]` — アプリや手作業で作った画像を取り込み、元のメタデータ（C2PA / SynthID）を保ったまま `result.json` に整える。
-  4. `uv run mv handoff check --job PACKET_OR_JOB [--restore OUT.png]` — 束から元絵・`regions`・切り出し枠を読み、切り出して送った絵は元絵へ貼り戻してから第 1 節と同じ検査と範囲外の復元を行う。
-- **大きい絵・透過の扱い（`kind: "edit"`）**:
-  - 元絵が 2048 px を超える（例: 4096² のテクスチャ）ときは、`regions` のまわりを 1024² または 2048² に自動切り出しして送り、`check --job` で拡縮なしに元の座標へ貼り戻す。
-  - 元絵に透過があるときは既定背景色（`[128, 128, 128]`）の上に合成した不透明 PNG を送り、`check --job --restore` で元のアルファチャンネルを復元する。
+  2. `uv run mv handoff run JOB.json --adapter ADAPTER.json [--allow-send] [--force]` — 束を書き、同じ `request_sha256` かつ同じアダプタ（`tool.name`）の控え（`ok`・`blocked`）が既にあれば黙って送り直さず控えを返す（再実行は `--force`）。`--force` や別アダプタで再実行する前には、前回の `result.json`・`outputs/`・`adapter.log` を `history/run_NNN/` へ自動退避し、seed 無しで消えた絵を失わないようにする。
+  3. `uv run mv handoff take JOB.json --from DIR_OR_IMG [--tool manual] [--model ID]` — アプリや手作業で作った画像を取り込み、元のメタデータ（C2PA / SynthID）を保ったまま `result.json` に整える（既存結果があれば `history/run_NNN/` へ退避）。
+  4. `uv run mv handoff check --job PACKET_OR_JOB [--restore OUT.png]` — 束から元絵（sha256 を依頼時と照合）・`regions`・切り出し枠を読み、切り出して送った絵は元絵へ貼り戻してから第 1 節と同じ検査と範囲外の復元を行う。マスク画像のみを指定した（`regions` の無い）依頼を検査するときは `--region X0,Y0,X1,Y1` の指定が要る。
+- **大きい絵・透過・制約の扱い（`kind: "edit"`）**:
+  - 送信前の手元検証: 空でない `prompt`、元絵 512×512 以上・2048×2048 以下・縦横比 8:1 以下、同サイズの PNG マスク、白画素（>127）1 画素以上を要求する。
+  - 元絵が 2048 px を超える（例: 4096² のテクスチャ）ときは、`regions` のまわりを公式縦横比に合う枠（1024²・2048² 等）に自動切り出しして送り、`check --job` で拡縮なしに元の座標へ貼り戻す。
+  - 元絵に透過があるときは既定背景色（`[128, 128, 128]`）の上に合成した不透明 PNG を送り、`check --job --restore` では**範囲外の RGBA 4 チャンネルを元絵から 1 ビットも変えずそのまま写す**（範囲内の半透明画素は、不透明送信の制約上、背景色と混ざった RGB になる限界がある）。
 - **付属アダプタ（標準ライブラリのみ、依存追加なし）**:
   - `scripts/image_standin.py`（代役・無送信、`sends_data: false`）: テストと手元の確認用。
-  - `scripts/image_gemini.py`（Gemini Nano Banana 3・送信あり、`sends_data: true`）: 環境変数 `GEMINI_API_KEY` のみから鍵を読み、Interactions API（v1beta）へ PNG 指定・既定 `store: false` で送る。`--dry-run` で送信前の内容を確認できる。安全フィルター等で止まったときは回避せず `status: "blocked"` として記録する。料金は書かずトークン数と秒だけを残す。
+  - `scripts/image_gemini.py`（Gemini Nano Banana 3・送信あり、`sends_data: true`）: 環境変数 `GEMINI_API_KEY` のみから鍵を読み、鍵を付ける接続先を `https://generativelanguage.googleapis.com` のみに限定し 3xx 転送も追わない。Interactions API（v1beta）へ PNG 指定・既定 `store: false` で送る。`edit` は公式 `annotations`（`base_image` / `mask`）と切り出しサイズに応じた `image_size`（1K/2K）を付与、`upscale` はテキスト・`aspect_ratio` なしで既定 `2K`、`layers`・`depth`・`normal` は既定 `thinking_level: "high"`。`--dry-run` 対応、安全フィルター拒否時は回避せず `status: "blocked"` を記録、料金は書かずトークン数と秒だけを残す。
 
 ## 確かめたこと
 
@@ -58,8 +62,9 @@ uv run mv handoff check 元の絵.png 届いた絵.png --region 390,555,870,700 
   （`fail`、`--allow-resize` で `warn`）・範囲の中が変わらない（`warn`）・戻した絵（範囲の外は元の絵、範囲の芯は届いた絵）・終了コード、
   縮める処理とぼかしが OpenCV（`erode`・`GaussianBlur`）と同じ値になること（OpenCV があるとき）を確かめた。
 - 同じく合成の絵と `scripts/image_standin.py`・`scripts/image_gemini.py`（モック HTTP）で、`request` / `run` / `take` / `check --job`、
-  4096² 画像の 1024² 切り出しと貼り戻し、透過退避と復元、`sends_data: true` の `--allow-send` 必須ガード、キャッシュ再利用と `--force`、
-  ブロック結果の記録を確かめた（実際の外部 API への実素材送信は未確認）。
+  4096²・4096×1024 の切り出しと貼り戻し、透過元絵の `--restore` における範囲外 RGBA の完全保持、入力 PNG の `tEXt` 除去、`request.json` の絶対パス非混入、
+  `sends_data: true` の `--allow-send` 必須ガード、アダプタ別キャッシュ（`ok`/`blocked`）と `history/run_NNN/` 退避、元絵 sha256 変更検知、
+  許可外ホスト `uri`・3xx リダイレクト拒否、マスク編集 `annotations`、`upscale` 制約を確かめた（**実際の外部 API への実素材送信は未確認。`mv.handoff.check --job` は実制作検証済みの範囲外**）。
 - 2026-11-17 に、リポジトリ外の 2 作目の VRM のダンスの台本（表情の差分の絵を検査して範囲の外を戻す台本。OpenCV）と、届いた 2 枚（微笑み・閉じ目。
   1254 画素）で比べた（実測）。範囲の外と中の数（差が 8 を超える画素、差の最大と平均、箱）が台本と同じ。戻した絵は、台本をかけ直したものとも、
   制作で使った絵とも画素まで同じ。2 枚とも `pass`（範囲の外の差の最大は 1 と 0）。

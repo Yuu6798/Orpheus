@@ -6,10 +6,15 @@
 
 - **送信する**: アダプタ設定（--adapter の JSON）には必ず `"sends_data": true` を書く。
   Orpheus は `--allow-send` が無いと、このプログラムを呼ばない。
-- **鍵**: 環境変数 `GEMINI_API_KEY` からだけ読む。設定・記録・ログ・URL クエリには書かない。
+- **鍵と接続先の制限**: 環境変数 `GEMINI_API_KEY` からだけ読む。鍵を付ける通信先は
+  `https://generativelanguage.googleapis.com` のみに限定し、3xx の転送は追わない。
+  応答の `uri` がそれ以外のホストを指す場合は通信せず失敗として記録する。
 - **形式は必ず PNG**: `response_format.mime_type` に `"image/png"` を指定する（省略すると JPEG になる）。
 - **既定で Google 側に会話を残さない**: `store: false` を既定にする（`--store` で変更可）。
 - **seed は付けない**: Nano Banana 3 は seed を受け付けない（付けると 400）。
+- **マスク編集（`edit`）**: 元絵に `reference_type: "base_image"`、マスクに `reference_type: "mask"` の
+  `annotations` を付け、`image_size` を切り出し/元絵サイズ（1K / 2K）に合わせて指定する。
+- **超解像（`upscale`）**: 公式仕様どおりテキスト・`aspect_ratio` は送らず、画像のみ＋`task: "upscale"` で送る（既定 2K）。
 - **考える途中の絵は捨てる**: `steps` のうち `type == "model_output"` の画像だけを使い、
   `layers` 以外の仕事では最後の 1 枚を採用する。
 - **拒否や失敗は言い換えて回避しない**: 安全フィルター等で止まったら `status: "blocked"` または `"failed"` と
@@ -37,9 +42,11 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from pathlib import Path
 
-API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+API_HOST = "generativelanguage.googleapis.com"
+API_BASE = f"https://{API_HOST}/v1beta"
 API_REVISION = "2026-05-20"
 DEFAULT_MODEL = "gemini-nano-banana-3"
 DEFAULT_TIMEOUT_S = 600.0
@@ -47,6 +54,11 @@ POLL_INTERVAL_S = 5.0
 RESULT_SCHEMA = "image-job-result/0.1"
 PENDING_STATUSES = frozenset({"in_progress", "queued", "running", "pending", "processing"})
 BLOCKED_STATUSES = frozenset({"blocked", "refused", "safety", "content_filter"})
+HIGH_THINKING_KINDS = frozenset({"layers", "depth", "normal"})
+
+MASK_EDIT_MIN_SIDE = 512
+MASK_EDIT_MAX_SIDE = 2048
+MASK_EDIT_MAX_ASPECT = 8.0
 
 MIME_BY_EXT = {
     ".png": "image/png",
@@ -60,7 +72,7 @@ EXT_BY_MIME = {
     "image/webp": ".webp",
 }
 
-# 技術的な仕事（分解・切り抜き・深度・法線・超解像）の汎用プロンプト（ジョブに prompt が無いときの既定）
+# 技術的な仕事の汎用プロンプト（ジョブに prompt が無いときの既定。公式 dense visual perception 仕様に準拠）
 DEFAULT_PROMPTS = {
     "layers": (
         "Decompose this image into separate full-canvas registered PNG layers. "
@@ -72,15 +84,32 @@ DEFAULT_PROMPTS = {
         "Preserve fine edges, hair, and details without altering colors or proportions of the subject."
     ),
     "depth": (
-        "Output a pixel-aligned dense depth map of this image encoded as a clean grayscale PNG where closer surfaces are brighter (white) and farther surfaces are darker (black)."
+        "Estimate a pixel-aligned monocular metric depth map of this image and output it as a lossless rainbow color-coded RGB PNG."
     ),
     "normal": (
-        "Output a pixel-aligned 3D surface normal map of this image encoded as an RGB PNG in tangent/camera space (R=X, G=Y, B=Z mapped from [-1,1] to [0,255])."
-    ),
-    "upscale": (
-        "Upscale this image cleanly while strictly preserving all original structure, faces, lines, and colors without inventing new objects."
+        "Estimate a pixel-aligned camera-space 3D surface normal map of this image and output it as a lossless RGB PNG "
+        "mapping surface normal XYZ components from [-1, 1] to [0, 255]."
     ),
 }
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """3xx 転送を一切追わない（他ホストへ x-goog-api-key が持ち出されるのを防ぐ）。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def is_allowed_api_url(url: str) -> bool:
+    """鍵付き通信を許可する URL か（https://generativelanguage.googleapis.com のみ）。"""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https":
+        return False
+    if (parsed.hostname or "").lower() != API_HOST:
+        return False
+    if parsed.port not in (None, 443):
+        return False
+    return True
 
 
 def _png_size(raw: bytes) -> tuple[int, int] | None:
@@ -115,6 +144,65 @@ def _jpeg_size(raw: bytes) -> tuple[int, int] | None:
     return None
 
 
+def _png_has_white_pixel(raw: bytes) -> bool:
+    """PNG マスクに 127 より大きい画素が 1 つ以上含まれるかを標準ライブラリだけで確かめる。"""
+    if len(raw) < 24 or raw[:8] != b"\x89PNG\r\n\x1a\n":
+        return False
+    pos = 8
+    width = height = bit_depth = color_type = interlace = 0
+    idat = bytearray()
+    while pos < len(raw):
+        length = struct.unpack(">I", raw[pos:pos + 4])[0]
+        ctype = raw[pos + 4:pos + 8]
+        chunk = raw[pos + 8:pos + 8 + length]
+        pos += 12 + length
+        if ctype == b"IHDR":
+            width, height, bit_depth, color_type, _c, _f, interlace = struct.unpack(">IIBBBBB", chunk)
+        elif ctype == b"IDAT":
+            idat.extend(chunk)
+        elif ctype == b"IEND":
+            break
+    if bit_depth != 8 or interlace != 0:
+        return True  # 非 8bit/インターレースは上位（handoff_job）の検証に委ねる
+    bpp_map = {0: 1, 2: 3, 4: 2, 6: 4}
+    bpp = bpp_map.get(color_type)
+    if bpp is None:
+        return True
+    data = zlib.decompress(bytes(idat))
+    stride = width * bpp
+    prev = bytearray(stride)
+    src = 0
+    for _ in range(height):
+        ftype = data[src]
+        src += 1
+        row = bytearray(data[src:src + stride])
+        src += stride
+        if ftype == 1:
+            for i in range(bpp, stride):
+                row[i] = (row[i] + row[i - bpp]) & 0xFF
+        elif ftype == 2:
+            for i in range(stride):
+                row[i] = (row[i] + prev[i]) & 0xFF
+        elif ftype == 3:
+            for i in range(stride):
+                left = row[i - bpp] if i >= bpp else 0
+                row[i] = (row[i] + ((left + prev[i]) >> 1)) & 0xFF
+        elif ftype == 4:
+            for i in range(stride):
+                left = row[i - bpp] if i >= bpp else 0
+                up = prev[i]
+                ul = prev[i - bpp] if i >= bpp else 0
+                p = left + up - ul
+                pa, pb, pc = abs(p - left), abs(p - up), abs(p - ul)
+                pred = left if (pa <= pb and pa <= pc) else (up if pb <= pc else ul)
+                row[i] = (row[i] + pred) & 0xFF
+        for x in range(0, stride, bpp):
+            if row[x] > 127:
+                return True
+        prev = row
+    return False
+
+
 def image_dimensions(raw: bytes, fallback: list[int] | None = None) -> list[int]:
     size = _png_size(raw) or _jpeg_size(raw)
     if size is not None:
@@ -130,6 +218,10 @@ def sanitize_secret(text: str, api_key: str) -> str:
     return text
 
 
+def _default_edit_image_size(width: int, height: int) -> str:
+    return "1K" if max(width, height) <= 1024 else "2K"
+
+
 def build_payload(request: dict, packet_dir: Path, model: str, store: bool = False) -> tuple[dict, list[dict]]:
     """image-job-request/0.1 から Interactions API (v1beta) のリクエスト JSON を組み立てる。
 
@@ -138,43 +230,86 @@ def build_payload(request: dict, packet_dir: Path, model: str, store: bool = Fal
     kind = request["kind"]
     settings = dict(request.get("settings") or {})
     inputs_spec = list(request.get("inputs") or [])
+    raw_prompt = (request.get("prompt") or "").strip()
 
-    # 入力画像の並び: base → mask → reference → prompt テキスト（編集・分解で安定する順）
+    # upscale 固有の公式ルール（#direct-upsampling-rules）: テキストと aspect_ratio は 400 で拒否される
+    if kind == "upscale":
+        if raw_prompt:
+            raise ValueError("kind=upscale ではテキスト指示文（prompt）を付けられません（API が 400 で拒否します）")
+        if settings.get("aspect_ratio"):
+            raise ValueError("kind=upscale では aspect_ratio を指定できません（API が 400 で拒否します）")
+        if not (1 <= len(inputs_spec) <= 14):
+            raise ValueError(f"kind=upscale の入力画像は 1〜14 枚にしてください（現在 {len(inputs_spec)} 枚）")
+
+    # 入力画像の並び: base → mask → reference → (upscale 以外は) text
     role_order = {"base": 0, "mask": 1, "reference": 2}
     ordered = sorted(enumerate(inputs_spec), key=lambda pair: (role_order.get(pair[1]["role"], 9), pair[0]))
 
     parts = []
     input_summary = []
+    base_size: list[int] | None = None
+    mask_size: list[int] | None = None
+    mask_raw: bytes | None = None
+
     for _, item in ordered:
         img_path = (packet_dir / item["file"]).resolve()
         if not img_path.is_file():
             raise FileNotFoundError(f"入力画像が見つかりません: {img_path}")
         raw_bytes = img_path.read_bytes()
         mime = MIME_BY_EXT.get(img_path.suffix.lower(), "image/png")
+        dims = image_dimensions(raw_bytes, fallback=item.get("size"))
         b64 = base64.standard_b64encode(raw_bytes).decode("ascii")
-        parts.append({"type": "image", "mime_type": mime, "data": b64})
+        block: dict = {"type": "image", "mime_type": mime, "data": b64}
+
+        if kind == "edit":
+            if item["role"] == "base":
+                block["annotations"] = [{"type": "image_metadata", "reference_type": "base_image"}]
+                base_size = dims
+            elif item["role"] == "mask":
+                if mime != "image/png" or _png_size(raw_bytes) is None:
+                    raise ValueError("マスク編集のマスク画像は PNG にしてください")
+                block["annotations"] = [{"type": "image_metadata", "reference_type": "mask"}]
+                mask_size = dims
+                mask_raw = raw_bytes
+
+        parts.append(block)
         input_summary.append({
             "role": item["role"],
             "file": item["file"],
             "mime_type": mime,
             "bytes": len(raw_bytes),
-            "size": item.get("size") or image_dimensions(raw_bytes),
+            "size": dims,
         })
 
-    prompt = (request.get("prompt") or "").strip()
-    if not prompt:
-        prompt = DEFAULT_PROMPTS.get(kind, "")
-        if kind == "layers" and settings.get("layer_names"):
-            names = ", ".join(settings["layer_names"])
-            prompt = f"{prompt} Requested layers: {names}."
-    if kind == "edit" and any(item["role"] == "mask" for item in inputs_spec):
-        # 2 枚目の白黒マスクの意味を明示する（白=編集可、黒=保持）
-        mask_note = "The second image is a binary mask where white pixels indicate the editable region and black pixels must remain unchanged."
-        prompt = f"{mask_note}\n{prompt}".strip() if prompt else mask_note
-    if not prompt:
-        raise ValueError(f"kind={kind} の依頼に prompt がありません")
+    if kind == "edit":
+        if not raw_prompt:
+            raise ValueError("kind=edit の依頼には空でない prompt が必要です")
+        if base_size is None or mask_size is None or mask_raw is None:
+            raise ValueError("kind=edit の依頼には base 画像と mask 画像の両方が必要です")
+        bw, bh = base_size
+        if bw < MASK_EDIT_MIN_SIDE or bh < MASK_EDIT_MIN_SIDE or bw > MASK_EDIT_MAX_SIDE or bh > MASK_EDIT_MAX_SIDE:
+            raise ValueError(
+                f"マスク編集の元絵は {MASK_EDIT_MIN_SIDE}×{MASK_EDIT_MIN_SIDE} 以上・"
+                f"{MASK_EDIT_MAX_SIDE}×{MASK_EDIT_MAX_SIDE} 以下にしてください（現在 {bw}×{bh}）"
+            )
+        aspect = max(bw / bh, bh / bw)
+        if aspect > MASK_EDIT_MAX_ASPECT:
+            raise ValueError(f"マスク編集の元絵の縦横比は {MASK_EDIT_MAX_ASPECT:g}:1 以下にしてください（現在 {bw}×{bh}）")
+        if mask_size != base_size:
+            raise ValueError(f"マスクの大きさ（{mask_size[0]}×{mask_size[1]}）が元絵（{bw}×{bh}）と一致しません")
+        if not _png_has_white_pixel(mask_raw):
+            raise ValueError("マスク編集のマスクに白い画素（>127）が 1 つもありません")
 
-    parts.append({"type": "text", "text": prompt})
+    if kind != "upscale":
+        prompt = raw_prompt
+        if not prompt:
+            prompt = DEFAULT_PROMPTS.get(kind, "")
+            if kind == "layers" and settings.get("layer_names"):
+                names = ", ".join(settings["layer_names"])
+                prompt = f"{prompt} Requested layers: {names}."
+        if not prompt:
+            raise ValueError(f"kind={kind} の依頼に prompt がありません")
+        parts.append({"type": "text", "text": prompt})
 
     # response_format: 必ず PNG を指定する（未指定だと JPEG になる罠を防ぐ）
     response_format: dict = {
@@ -183,15 +318,17 @@ def build_payload(request: dict, packet_dir: Path, model: str, store: bool = Fal
     }
     if settings.get("image_size"):
         response_format["image_size"] = str(settings["image_size"]).upper()
+    elif kind == "edit" and base_size is not None:
+        response_format["image_size"] = _default_edit_image_size(base_size[0], base_size[1])
     elif kind == "upscale":
-        response_format["image_size"] = "4K"
+        response_format["image_size"] = "2K"  # 公式 API の既定は 2K
 
-    if settings.get("aspect_ratio"):
+    if kind != "upscale" and settings.get("aspect_ratio"):
         response_format["aspect_ratio"] = settings["aspect_ratio"]
 
     if kind == "cutout":
         response_format["background"] = "transparent"
-    elif kind != "layers" and settings.get("background"):
+    elif kind not in ("layers", "upscale") and settings.get("background"):
         # layers で transparent を指定すると Layer 0 の背景まで抜けてしまうため除外する
         response_format["background"] = settings["background"]
 
@@ -203,8 +340,11 @@ def build_payload(request: dict, packet_dir: Path, model: str, store: bool = Fal
     }
 
     gen_cfg: dict = {}
-    if settings.get("thinking_level"):
-        gen_cfg["thinking_level"] = settings["thinking_level"]
+    thinking_level = settings.get("thinking_level")
+    if not thinking_level and kind in HIGH_THINKING_KINDS:
+        thinking_level = "high"
+    if thinking_level:
+        gen_cfg["thinking_level"] = thinking_level
     if kind == "upscale":
         gen_cfg["image_config"] = {"task": "upscale"}
     if gen_cfg:
@@ -222,7 +362,14 @@ def redacted_payload(payload: dict) -> dict:
     return copy
 
 
+def _default_open(req: urllib.request.Request, timeout: float):
+    opener = urllib.request.build_opener(_NoRedirectHandler())
+    return opener.open(req, timeout=timeout)
+
+
 def _http_json(method: str, url: str, api_key: str, payload: dict | None, timeout_s: float, opener=None) -> tuple[int, bytes]:
+    if not is_allowed_api_url(url):
+        raise ValueError(f"許可されていない通信先のため鍵付きリクエストを中止しました: {url}")
     headers = {
         "x-goog-api-key": api_key,
         "Api-Revision": API_REVISION,
@@ -232,12 +379,18 @@ def _http_json(method: str, url: str, api_key: str, payload: dict | None, timeou
         data = json.dumps(payload).encode("utf-8")
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    open_fn = opener or urllib.request.urlopen
+    open_fn = opener or _default_open
     try:
         with open_fn(req, timeout=timeout_s) as resp:
-            return int(getattr(resp, "status", 200)), resp.read()
+            status = int(getattr(resp, "status", 200))
+            if 300 <= status < 400:
+                raise ValueError(f"リダイレクト応答（HTTP {status}）は追いません")
+            return status, resp.read()
     except urllib.error.HTTPError as err:
-        return int(err.code), err.read()
+        code = int(err.code)
+        if 300 <= code < 400:
+            raise ValueError(f"リダイレクト応答（HTTP {code}）は追いません") from err
+        return code, err.read()
 
 
 def extract_model_images(interaction: dict) -> tuple[list[dict], list[str]]:
@@ -397,6 +550,12 @@ def run_request(
             img_bytes = base64.standard_b64decode(block["data"])
         else:
             uri = str(block["uri"])
+            if not is_allowed_api_url(uri):
+                return _finish(
+                    "failed",
+                    reason=f"許可されていないホストの画像 uri は取得しません（{urllib.parse.urlparse(uri).hostname or uri}）",
+                    usage=usage, interaction_id=inter_id, served_model=served_model,
+                )
             try:
                 u_status, img_bytes = _http_json("GET", uri, api_key, None, timeout_s, opener=opener)
             except Exception as error:
@@ -413,7 +572,7 @@ def run_request(
             "file": rel,
             "role": role,
             "sha256": hashlib.sha256(img_bytes).hexdigest(),
-            "pixel_sha256": None,  # Orpheus の read_result/run_job 側で Pillow により補完する
+            "pixel_sha256": None,  # Orpheus の run_job 側で Pillow により補完する
             "size": image_dimensions(img_bytes),
             "format": ext.lstrip(".").upper(),
             "mode": None,

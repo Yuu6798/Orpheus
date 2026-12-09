@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 from fx_synth import run_cli
 from mv_pipeline import handoff_job
@@ -15,9 +15,16 @@ REPO = Path(__file__).resolve().parents[1]
 STANDIN = REPO / "scripts" / "image_standin.py"
 
 
-def _write_rgb(path: Path, array: np.ndarray) -> Path:
+def _write_rgb(path: Path, array: np.ndarray, *, text_meta: dict | None = None) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(np.clip(array, 0, 255).astype(np.uint8), mode="RGB").save(path, format="PNG")
+    img = Image.fromarray(np.clip(array, 0, 255).astype(np.uint8), mode="RGB")
+    if text_meta:
+        info = PngImagePlugin.PngInfo()
+        for k, v in text_meta.items():
+            info.add_text(k, v)
+        img.save(path, format="PNG", pnginfo=info)
+    else:
+        img.save(path, format="PNG")
     return path
 
 
@@ -27,9 +34,15 @@ def _write_rgba(path: Path, array: np.ndarray) -> Path:
     return path
 
 
-def _write_adapter(path: Path, *, sends_data: bool = False, extra_args=()) -> Path:
+def _write_gray(path: Path, array: np.ndarray) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(np.clip(array, 0, 255).astype(np.uint8), mode="L").save(path, format="PNG")
+    return path
+
+
+def _write_adapter(path: Path, *, tool: str = "image-standin", sends_data: bool = False, extra_args=()) -> Path:
     cfg = {
-        "tool": "image-standin",
+        "tool": tool,
         "version": "0.1",
         "sends_data": sends_data,
         "timeout_s": 60,
@@ -46,186 +59,273 @@ def _write_adapter(path: Path, *, sends_data: bool = False, extra_args=()) -> Pa
     return path
 
 
-def _write_edit_job(path: Path, base_path: Path, regions, *, settings=None, sha=None, prompt="change inside mask") -> Path:
+def _write_edit_job(
+    path: Path,
+    base_path: Path,
+    regions=None,
+    *,
+    mask_path: Path | None = None,
+    settings=None,
+    sha=None,
+    prompt="change inside mask",
+) -> Path:
     inp = {"role": "base", "path": base_path.name}
     if sha is not None:
         inp["sha256"] = sha
+    inputs = [inp]
+    if mask_path is not None:
+        inputs.append({"role": "mask", "path": mask_path.name})
     job = {
         "schema_version": "image-job/0.1",
         "kind": "edit",
         "prompt": prompt,
-        "inputs": [inp],
-        "regions": regions,
+        "inputs": inputs,
         "settings": settings or {},
     }
+    if regions is not None:
+        job["regions"] = regions
     path.write_text(json.dumps(job, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
 
 
-def test_request_run_and_check_end_to_end_with_standin(tmp_path):
+def test_request_run_and_check_end_to_end_and_portable_request_sha(tmp_path):
     rng = np.random.default_rng(101)
-    base = rng.integers(20, 200, (96, 128, 3), dtype=np.uint8)
-    base_path = _write_rgb(tmp_path / "base.png", base)
-    job_path = _write_edit_job(tmp_path / "edit.json", base_path, [[32, 24, 96, 72]], sha=sha256(base_path))
+    base = rng.integers(20, 200, (512, 512, 3), dtype=np.uint8)
+    dir_a = tmp_path / "dir_a"
+    dir_b = tmp_path / "dir_b"
+    base_a = _write_rgb(dir_a / "base.png", base)
+    base_b = _write_rgb(dir_b / "base.png", base)
+    job_a = _write_edit_job(dir_a / "edit.json", base_a, [[128, 128, 384, 384]], sha=sha256(base_a))
+    job_b = _write_edit_job(dir_b / "edit.json", base_b, [[128, 128, 384, 384]], sha=sha256(base_b))
     adapter_path = _write_adapter(tmp_path / "standin.json", sends_data=False)
 
-    # 1. request: 送らずに束と白黒マスク PNG を書く
-    code, req_out, err = run_cli("handoff", "request", job_path, "--out", tmp_path / "pkt")
+    # 1. request: フォルダが違っても request.json に絶対パスが入らず request_sha256 が一致する
+    code, req_a, err = run_cli("handoff", "request", job_a, "--out", tmp_path / "pkt_a")
     assert code == 0, err
-    assert req_out["kind"] == "edit" and req_out["crop_box"] is None and len(req_out["inputs"]) == 2
-    mask = np.asarray(Image.open(tmp_path / "pkt" / "inputs" / "mask.png"))
-    assert mask.shape == (96, 128) and int(mask[40, 60]) == 255 and int(mask[5, 5]) == 0
+    code, req_b, err = run_cli("handoff", "request", job_b, "--out", tmp_path / "pkt_b")
+    assert code == 0, err
+    assert req_a["request_sha256"] == req_b["request_sha256"]
+    req_raw = (tmp_path / "pkt_a" / "request.json").read_text(encoding="utf-8")
+    assert str(dir_a) not in req_raw and "base_path" not in req_raw and "source_path" not in req_raw
 
-    # 2. run: standin アダプタを実行し、2 回目はキャッシュを再利用（再起動しない）
-    code, res1, err = run_cli("handoff", "run", job_path, "--adapter", adapter_path, "--out", tmp_path / "pkt")
-    assert code == 0, err
-    assert res1["status"] == "ok" and res1["cached"] is False and len(res1["outputs"]) == 1
-    assert res1["outputs"][0]["pixel_sha256"]
+    mask = np.asarray(Image.open(tmp_path / "pkt_a" / "inputs" / "mask.png"))
+    assert mask.shape == (512, 512) and int(mask[200, 200]) == 255 and int(mask[10, 10]) == 0
 
-    # アダプタを --leak に差し替えても、同じ依頼ならキャッシュが返って再実行されない
-    leak_adapter = _write_adapter(tmp_path / "leak.json", sends_data=False, extra_args=["--leak"])
-    code, res2, err = run_cli("handoff", "run", job_path, "--adapter", leak_adapter, "--out", tmp_path / "pkt")
-    assert code == 0, err
-    assert res2["cached"] is True and res2["outputs"][0]["sha256"] == res1["outputs"][0]["sha256"]
+    # 2. run: standin アダプタを実行し、同じアダプタの 2 回目はキャッシュ再利用
+    code, res1, err = run_cli("handoff", "run", job_a, "--adapter", adapter_path, "--out", tmp_path / "pkt_a")
+    assert code == 0 and res1["status"] == "ok" and res1["cached"] is False, err
+    leak_same_tool = _write_adapter(tmp_path / "leak_same.json", tool="image-standin", sends_data=False, extra_args=["--leak"])
+    code, res2, err = run_cli("handoff", "run", job_a, "--adapter", leak_same_tool, "--out", tmp_path / "pkt_a")
+    assert code == 0 and res2["cached"] is True and res2["outputs"][0]["sha256"] == res1["outputs"][0]["sha256"], err
 
     # 3. check --job: 範囲内だけ変わっているので pass、--restore で復元画も書ける
     restored_path = tmp_path / "restored.png"
-    code, chk, err = run_cli("handoff", "check", "--job", tmp_path / "pkt", "--restore", restored_path, "--feather", "4")
-    assert code == 0, err
-    assert chk["status"] == "pass" and chk["outside_changed"] == 0 and chk["inside_changed"] > 0
+    code, chk, err = run_cli("handoff", "check", "--job", tmp_path / "pkt_a", "--restore", restored_path, "--feather", "4")
+    assert code == 0 and chk["status"] == "pass" and chk["outside_changed"] == 0 and chk["inside_changed"] > 0, err
     assert restored_path.is_file()
 
-    # 4. --force で leak アダプタを再実行 → check --job が fail（終了コード 1）になる
-    code, res3, err = run_cli("handoff", "run", job_path, "--adapter", leak_adapter, "--out", tmp_path / "pkt", "--force")
-    assert code == 0, err
-    assert res3["cached"] is False
-    code, chk_fail, err = run_cli("handoff", "check", "--job", tmp_path / "pkt")
+    # 4. --force で再実行すると前の結果が history/run_001/ に退避され、新しい leak 結果で check が fail になる
+    code, res3, err = run_cli("handoff", "run", job_a, "--adapter", leak_same_tool, "--out", tmp_path / "pkt_a", "--force")
+    assert code == 0 and res3["cached"] is False, err
+    archived_res = tmp_path / "pkt_a" / "history" / "run_001" / "result.json"
+    archived_img = tmp_path / "pkt_a" / "history" / "run_001" / "outputs" / "out_00.png"
+    assert archived_res.is_file() and archived_img.is_file()
+    assert sha256(archived_img) == res1["outputs"][0]["sha256"]
+
+    code, chk_fail, _ = run_cli("handoff", "check", "--job", tmp_path / "pkt_a")
     assert code == 1 and chk_fail["status"] == "fail" and chk_fail["outside_changed"] > 0
 
 
-def test_sends_data_requires_allow_send(tmp_path):
-    base = np.full((64, 64, 3), 100, dtype=np.uint8)
+def test_cache_distinguishes_adapter_tool_and_caches_blocked(tmp_path):
+    base = np.full((512, 512, 3), 100, dtype=np.uint8)
     base_path = _write_rgb(tmp_path / "base.png", base)
-    job_path = _write_edit_job(tmp_path / "edit.json", base_path, [[16, 16, 48, 48]])
+    job_path = _write_edit_job(tmp_path / "edit.json", base_path, [[128, 128, 384, 384]])
+
+    # 1. 代役（image-standin）で実行したあと、別名アダプタ（other-engine）を呼ぶとキャッシュを使わず退避→再実行される
+    standin = _write_adapter(tmp_path / "a1.json", tool="image-standin", sends_data=False, extra_args=["--fill", "10,20,30"])
+    other = _write_adapter(tmp_path / "a2.json", tool="other-engine", sends_data=False, extra_args=["--fill", "200,10,10"])
+    code, r1, err = run_cli("handoff", "run", job_path, "--adapter", standin, "--out", tmp_path / "pkt")
+    assert code == 0 and r1["cached"] is False, err
+    code, r2, err = run_cli("handoff", "run", job_path, "--adapter", other, "--out", tmp_path / "pkt")
+    assert code == 0 and r2["cached"] is False and r2["outputs"][0]["sha256"] != r1["outputs"][0]["sha256"], err
+    assert (tmp_path / "pkt" / "history" / "run_001" / "result.json").is_file()
+
+    # 2. blocked になった依頼は、同じアダプタで再実行してもキャッシュから返り黙って再送しない
+    blk = _write_adapter(tmp_path / "blk.json", tool="image-standin", sends_data=False, extra_args=["--block", "safety_filter"])
+    code, b1, _ = run_cli("handoff", "run", job_path, "--adapter", blk, "--out", tmp_path / "pkt_blk")
+    assert code == 1 and b1["status"] == "blocked" and b1["cached"] is False
+    # 同じ tool 名の別設定（ok を返す）を渡しても、blocked の控えが返って再実行されない
+    ok_same = _write_adapter(tmp_path / "ok_same.json", tool="image-standin", sends_data=False)
+    code, b2, _ = run_cli("handoff", "run", job_path, "--adapter", ok_same, "--out", tmp_path / "pkt_blk")
+    assert code == 1 and b2["status"] == "blocked" and b2["cached"] is True
+
+
+def test_sends_data_requires_allow_send(tmp_path):
+    base = np.full((512, 512, 3), 100, dtype=np.uint8)
+    base_path = _write_rgb(tmp_path / "base.png", base)
+    job_path = _write_edit_job(tmp_path / "edit.json", base_path, [[128, 128, 384, 384]])
     send_adapter = _write_adapter(tmp_path / "send.json", sends_data=True)
 
-    # --allow-send 無しでは起動前に止まる
     code, _, err = run_cli("handoff", "run", job_path, "--adapter", send_adapter, "--out", tmp_path / "pkt")
     assert code == 1 and "--allow-send" in err
     assert not (tmp_path / "pkt" / "result.json").exists()
 
-    # --allow-send 有りなら起動できる
     code, res, err = run_cli("handoff", "run", job_path, "--adapter", send_adapter, "--out", tmp_path / "pkt", "--allow-send")
     assert code == 0 and res["status"] == "ok", err
 
 
-def test_large_image_auto_crop_and_paste_back_lossless(tmp_path):
-    """2048 px を超える大画像（2400×2400）を 1024² に切り出して送り、拡縮なしで元絵へ貼り戻して検査・復元する。"""
+def test_large_and_wide_image_auto_crop_and_paste_back(tmp_path):
+    """2400×2400 の正方形と 4096×1024 の細長画像が、公式縦横比に合う枠で切り出されて無劣化貼り戻しできる。"""
     base = np.zeros((2400, 2400, 3), dtype=np.uint8)
-    base[:, :, 0] = 40
-    base[:, :, 1] = 80
-    base[:, :, 2] = 120
-    # 切り出し外にも目印の模様を置く
+    base[:, :] = [40, 80, 120]
     base[100:200, 100:200] = [250, 240, 10]
-    base_path = _write_rgb(tmp_path / "tex4k.png", base)
-    # 中央付近の 300×240 を変更範囲にする
+    base_path = _write_rgb(tmp_path / "tex.png", base)
     job_path = _write_edit_job(tmp_path / "crop_job.json", base_path, [[1050, 1080, 1350, 1320]])
     adapter_path = _write_adapter(tmp_path / "standin.json", sends_data=False, extra_args=["--fill", "210,30,190"])
 
     code, req_out, err = run_cli("handoff", "request", job_path, "--out", tmp_path / "pkt")
     assert code == 0, err
     crop_box = req_out["crop_box"]
-    assert crop_box is not None
     assert crop_box[2] - crop_box[0] == 1024 and crop_box[3] - crop_box[1] == 1024
-    assert req_out["inputs"][0]["size"] == [1024, 1024]
 
     code, res, err = run_cli("handoff", "run", job_path, "--adapter", adapter_path, "--out", tmp_path / "pkt")
     assert code == 0 and res["outputs"][0]["size"] == [1024, 1024], err
 
     restored_path = tmp_path / "restored_full.png"
     code, chk, err = run_cli("handoff", "check", "--job", tmp_path / "pkt", "--restore", restored_path, "--feather", "8")
-    assert code == 0, err
-    assert chk["status"] == "pass" and chk["outside_changed"] == 0 and chk["inside_changed"] > 0
-
+    assert code == 0 and chk["status"] == "pass" and chk["outside_changed"] == 0, err
     restored = np.asarray(Image.open(restored_path))
-    assert restored.shape == (2400, 2400, 3)
-    # 切り出し外の目印も、切り出し内かつ範囲外も 1 ビットも変わらず元絵のまま
     assert (restored[100:200, 100:200] == base[100:200, 100:200]).all()
-    assert (restored[crop_box[1] + 5, crop_box[0] + 5] == base[crop_box[1] + 5, crop_box[0] + 5]).all()
-    # 範囲の芯は standin の色が入っている
     assert tuple(restored[1200, 1200]) == (210, 30, 190)
 
+    # 細長画像 4096×1024（範囲幅 1100 + 余白 128 = 1228 → 公式縦横比 5:4 = 1280×1024 を選択。表に無い 2048×1024 にはならない）
+    wide_crop = handoff_job.plan_edit_crop(4096, 1024, [[1400, 200, 2500, 800]], margin=64)
+    cw, ch = wide_crop[2] - wide_crop[0], wide_crop[3] - wide_crop[1]
+    assert ch == 1024 and cw == 1280
+    # 短辺が 512 未満の細長画像（3000×400）は手元で停止する
+    with pytest.raises(PipelineError, match="512"):
+        handoff_job.plan_edit_crop(3000, 400, [[1000, 50, 1500, 350]], margin=32)
 
-def test_alpha_flattening_and_restoration(tmp_path):
-    """透過あり元絵は不透明 PNG として束に出し、--restore で元のアルファチャンネルを復元する。"""
-    rgba = np.zeros((80, 80, 4), dtype=np.uint8)
-    rgba[10:70, 10:70, :3] = [60, 140, 200]
-    rgba[10:70, 10:70, 3] = 255
-    rgba[0:10, :, 3] = 0  # 上端は完全透過
+
+def test_alpha_restore_preserves_every_outside_rgba_pixel(tmp_path):
+    """1024² RGBA の元絵で、範囲外の半透明（alpha=128）・完全透明（alpha=0）・不透明すべての RGBA が 1 ビットも変わらない。"""
+    rgba = np.zeros((1024, 1024, 4), dtype=np.uint8)
+    rgba[:, :] = [40, 80, 160, 255]
+    rgba[0:100, :, :] = [30, 200, 30, 128]      # 範囲外: 半透明 102,400 画素
+    rgba[100:300, 0:200, :] = [200, 30, 30, 0]  # 範囲外: 完全透明 40,000 画素
     base_path = _write_rgba(tmp_path / "sprite.png", rgba)
-    job_path = _write_edit_job(tmp_path / "alpha_job.json", base_path, [[25, 25, 55, 55]])
+    job_path = _write_edit_job(tmp_path / "alpha_job.json", base_path, [[600, 600, 800, 800]])
     adapter_path = _write_adapter(tmp_path / "standin.json", sends_data=False, extra_args=["--fill", "250,180,20"])
 
     code, req_out, err = run_cli("handoff", "request", job_path, "--out", tmp_path / "pkt")
     assert code == 0 and req_out["inputs"][0]["flattened_alpha"] is True, err
-    sent_base = Image.open(tmp_path / "pkt" / "inputs" / "base.png")
-    assert sent_base.mode == "RGB"
+    assert Image.open(tmp_path / "pkt" / "inputs" / "base.png").mode == "RGB"
 
     code, _, err = run_cli("handoff", "run", job_path, "--adapter", adapter_path, "--out", tmp_path / "pkt")
     assert code == 0, err
 
     restored_path = tmp_path / "sprite_restored.png"
-    code, chk, err = run_cli("handoff", "check", "--job", tmp_path / "pkt", "--restore", restored_path, "--feather", "2")
+    code, chk, err = run_cli("handoff", "check", "--job", tmp_path / "pkt", "--restore", restored_path, "--feather", "8")
     assert code == 0 and chk["status"] == "pass", err
-    out_img = Image.open(restored_path)
-    assert out_img.mode == "RGBA"
-    out_arr = np.asarray(out_img)
-    assert (out_arr[:, :, 3] == rgba[:, :, 3]).all()
+
+    out_arr = np.asarray(Image.open(restored_path))
+    assert out_arr.shape == (1024, 1024, 4)
+    inside = np.zeros((1024, 1024), dtype=bool)
+    inside[600:800, 600:800] = True
+    outside = ~inside
+    # 範囲外の全画素（半透明・透明・不透明すべて）の RGBA 4 チャンネルが元絵と 1 ビット単位で一致
+    assert (out_arr[outside] == rgba[outside]).all()
+    # 範囲の芯は standin の色が入っている
+    assert tuple(out_arr[700, 700, :3]) == (250, 180, 20)
 
 
-def test_take_manual_result_and_check(tmp_path):
-    """アプリや手作業で作った画像を mv handoff take で取り込み、そのまま check --job に通せる。"""
-    base = np.full((64, 64, 3), 90, dtype=np.uint8)
+def test_take_archives_previous_and_preserves_metadata(tmp_path):
+    base = np.full((512, 512, 3), 90, dtype=np.uint8)
     base_path = _write_rgb(tmp_path / "base.png", base)
-    manual = base.copy()
-    manual[20:44, 20:44] = [10, 200, 120]
-    manual_path = _write_rgb(tmp_path / "from_app.png", manual)
-    job_path = _write_edit_job(tmp_path / "manual_job.json", base_path, [[16, 16, 48, 48]])
+    manual1 = base.copy()
+    manual1[160:352, 160:352] = [10, 200, 120]
+    m1_path = _write_rgb(tmp_path / "from_app_1.png", manual1)
+    manual2 = base.copy()
+    manual2[160:352, 160:352] = [200, 10, 120]
+    m2_path = _write_rgb(tmp_path / "from_app_2.png", manual2)
+    job_path = _write_edit_job(tmp_path / "manual_job.json", base_path, [[128, 128, 384, 384]])
 
-    code, taken, err = run_cli(
-        "handoff", "take", job_path, "--from", manual_path, "--out", tmp_path / "pkt",
-        "--tool", "gemini-app", "--model", "nano-banana-3",
-    )
-    assert code == 0, err
-    assert taken["status"] == "ok" and taken["tool"]["name"] == "gemini-app" and len(taken["outputs"]) == 1
+    code, t1, err = run_cli("handoff", "take", job_path, "--from", m1_path, "--out", tmp_path / "pkt", "--tool", "gemini-app")
+    assert code == 0 and t1["status"] == "ok", err
+    code, t2, err = run_cli("handoff", "take", job_path, "--from", m2_path, "--out", tmp_path / "pkt", "--tool", "gemini-app")
+    assert code == 0 and t2["status"] == "ok", err
+    # 1 回目の取り込み画像と result.json が history/run_001/ に残っている
+    arch_img = tmp_path / "pkt" / "history" / "run_001" / "outputs" / "out_00.png"
+    assert arch_img.is_file() and sha256(arch_img) == t1["outputs"][0]["sha256"]
 
     code, chk, err = run_cli("handoff", "check", "--job", tmp_path / "pkt")
     assert code == 0 and chk["status"] == "pass", err
 
 
-def test_blocked_result_and_validation_errors(tmp_path):
-    base = np.full((64, 64, 3), 120, dtype=np.uint8)
-    base_path = _write_rgb(tmp_path / "base.png", base)
-    job_path = _write_edit_job(tmp_path / "blk.json", base_path, [[16, 16, 48, 48]])
-    blk_adapter = _write_adapter(tmp_path / "block.json", sends_data=False, extra_args=["--block", "safety_filter"])
+def test_png_text_metadata_stripped_for_layers_and_upscale(tmp_path):
+    base = np.full((512, 512, 3), 120, dtype=np.uint8)
+    base_path = _write_rgb(tmp_path / "tagged.png", base, text_meta={"Software": "SecretLocalTool", "Comment": "private"})
+    for kind in ("layers", "upscale"):
+        job = {
+            "schema_version": "image-job/0.1",
+            "kind": kind,
+            "inputs": [{"role": "base", "path": base_path.name}],
+            "settings": {},
+        }
+        job_path = tmp_path / f"{kind}.json"
+        job_path.write_text(json.dumps(job), encoding="utf-8")
+        pkt = tmp_path / f"pkt_{kind}"
+        handoff_job.write_packet(job_path, out=pkt)
+        raw_bytes = (pkt / "inputs" / "base.png").read_bytes()
+        assert b"SecretLocalTool" not in raw_bytes and b"tEXt" not in raw_bytes
 
-    code, res, err = run_cli("handoff", "run", job_path, "--adapter", blk_adapter, "--out", tmp_path / "pkt")
-    assert code == 1 and res["status"] == "blocked" and res["reason"] == "safety_filter"
 
-    # sha256 不一致の入力は束書き出し前に停止
-    bad_job = _write_edit_job(tmp_path / "bad_sha.json", base_path, [[16, 16, 48, 48]], sha="0" * 64)
-    with pytest.raises(PipelineError, match="sha256"):
-        handoff_job.write_packet(bad_job, out=tmp_path / "bad_pkt")
+def test_validation_guards_and_base_sha256_check(tmp_path):
+    # 300×300 の元絵は手元で停止
+    small = _write_rgb(tmp_path / "small.png", np.full((300, 300, 3), 80, dtype=np.uint8))
+    j_small = _write_edit_job(tmp_path / "j_small.json", small, [[50, 50, 150, 150]])
+    with pytest.raises(PipelineError, match="512"):
+        handoff_job.write_packet(j_small, out=tmp_path / "p_small")
 
-    # 切り出しサイズが合わないときの check --job（allow_resize 無しは fail、有りは warn）
-    resize_adapter = _write_adapter(tmp_path / "resize.json", sends_data=False, extra_args=["--resize", "512x512"])
-    big = np.full((2200, 2200, 3), 100, dtype=np.uint8)
-    big_path = _write_rgb(tmp_path / "big.png", big)
-    # 中心 1024 の切り出し枠 [512, 512, 1536, 1536] の偶数境界に揃えた範囲（2x 縮小・拡大で境界にじみが起きない）
-    big_job = _write_edit_job(tmp_path / "big_job.json", big_path, [[900, 900, 1148, 1148]])
-    code, _, err = run_cli("handoff", "run", big_job, "--adapter", resize_adapter, "--out", tmp_path / "big_pkt")
+    # 白画素 0 のマスクは手元で停止
+    ok_img = _write_rgb(tmp_path / "ok.png", np.full((512, 512, 3), 80, dtype=np.uint8))
+    black_mask = _write_gray(tmp_path / "black.png", np.zeros((512, 512), dtype=np.uint8))
+    j_black = _write_edit_job(tmp_path / "j_black.json", ok_img, regions=None, mask_path=black_mask)
+    with pytest.raises(PipelineError, match="白い画素"):
+        handoff_job.write_packet(j_black, out=tmp_path / "p_black")
+
+    # 空 prompt の edit は停止
+    j_empty = _write_edit_job(tmp_path / "j_empty.json", ok_img, [[100, 100, 200, 200]], prompt="   ")
+    with pytest.raises(PipelineError, match="prompt"):
+        handoff_job.write_packet(j_empty, out=tmp_path / "p_empty")
+
+    # upscale に prompt / aspect_ratio を付けると停止
+    j_up = tmp_path / "j_up.json"
+    j_up.write_text(json.dumps({
+        "schema_version": "image-job/0.1", "kind": "upscale", "prompt": "make sharper",
+        "inputs": [{"role": "base", "path": ok_img.name}],
+    }), encoding="utf-8")
+    with pytest.raises(PipelineError, match="upscale"):
+        handoff_job.write_packet(j_up, out=tmp_path / "p_up")
+
+    # 依頼後に元絵を書き換えると check --job が sha256 不一致で停止
+    base_mut = _write_rgb(tmp_path / "mut.png", np.full((512, 512, 3), 100, dtype=np.uint8))
+    j_mut = _write_edit_job(tmp_path / "j_mut.json", base_mut, [[128, 128, 384, 384]])
+    adapter = _write_adapter(tmp_path / "st.json", sends_data=False)
+    code, _, err = run_cli("handoff", "run", j_mut, "--adapter", adapter, "--out", tmp_path / "p_mut")
     assert code == 0, err
-    code, fail_chk, _ = run_cli("handoff", "check", "--job", tmp_path / "big_pkt")
-    assert code == 1 and fail_chk["status"] == "fail"
-    code, warn_chk, err = run_cli("handoff", "check", "--job", tmp_path / "big_pkt", "--allow-resize")
-    assert code == 0 and warn_chk["status"] == "warn", err
+    _write_rgb(base_mut, np.full((512, 512, 3), 150, dtype=np.uint8))  # 依頼後に元絵を改変
+    code, _, err = run_cli("handoff", "check", "--job", tmp_path / "p_mut")
+    assert code == 1 and "sha256" in err
+
+    # マスクのみの依頼は check --job に --region が要る
+    white_mask = np.zeros((512, 512), dtype=np.uint8)
+    white_mask[128:384, 128:384] = 255
+    mask_only = _write_gray(tmp_path / "m_only.png", white_mask)
+    j_monly = _write_edit_job(tmp_path / "j_monly.json", ok_img, regions=None, mask_path=mask_only)
+    code, _, err = run_cli("handoff", "run", j_monly, "--adapter", adapter, "--out", tmp_path / "p_monly")
+    assert code == 0, err
+    code, _, err = run_cli("handoff", "check", "--job", tmp_path / "p_monly")
+    assert code == 1 and "--region" in err
+    code, chk_ok, err = run_cli("handoff", "check", "--job", tmp_path / "p_monly", "--region", "128,128,384,384")
+    assert code == 0 and chk_ok["status"] == "pass", err

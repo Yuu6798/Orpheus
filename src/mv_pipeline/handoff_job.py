@@ -6,22 +6,27 @@ Orpheus 本体はネットワークを呼ばない。依頼の束（request.json
 `sends_data: true` の設定は `--allow-send` が無いと動かさない（AGENTS.md「依頼のない送信をしない」）。
 
 - 束だけ書く（`mv handoff request`）→ 送る絵と回数・切り出し範囲を事前に確認できる。
-- アダプタで送る（`mv handoff run`）→ 同じ依頼の有効な結果があれば黙って送り直さない（`--force` のみ再実行）。
-- よそで作った結果を取り込む（`mv handoff take`）→ アプリや別担当が作った絵も、同じ結果形式にして検査へ渡せる。
-- 範囲の描き直し（`edit`）で元絵が 2K（2048 px）を超えるときは、範囲のまわりを 1024² または 2048² に切り出して送り、
-  受け取った絵を拡縮なしで元絵へ貼り戻す。透過のある元絵は決まった背景色の上に置いて不透明で送り、戻すときに元のアルファを付け直す。
+  `request.json` には手元の絶対パスを入れず（ローカル参照は `packet_local.json` に分離）、入力 PNG は画素だけ書き直して
+  メタデータ（tEXt 等）を外へ出さない。
+- アダプタで送る（`mv handoff run`）→ 同じ依頼・同じアダプタの有効な控え（`ok` / `blocked`）があれば黙って送り直さない。
+  `--force` や別アダプタで実行するときは、前の結果と画像を `history/run_NNN/` へ退避してから実行する（seed が無いため消さない）。
+- よそで作った結果を取り込む（`mv handoff take`）→ アプリや別担当が作った絵も、同じ結果形式にして検査へ渡せる（既存結果は退避）。
+- 範囲の描き直し（`edit`）で元絵が 2K（2048 px）を超えるときは、範囲のまわりを公式縦横比に合う枠（1024²・2048² 等）に切り出して送り、
+  受け取った絵を拡縮なしで元絵へ貼り戻す。透過のある元絵は背景色に合成した不透明 PNG を送り、`--restore` 時は範囲外の RGBA を元絵から
+  1 ビットも変えずそのまま写す。
 """
 from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import jsonschema
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 from . import handoff
 from .io import PipelineError, atomic_json, read_json, schema_lines, sha256
@@ -29,10 +34,13 @@ from .io import PipelineError, atomic_json, read_json, schema_lines, sha256
 JOB_SCHEMA = "image-job/0.1"
 REQUEST_SCHEMA = "image-job-request/0.1"
 RESULT_SCHEMA = "image-job-result/0.1"
+LOCAL_META_SCHEMA = "image-job-local/0.1"
 
 REQUEST_NAME = "request.json"
+LOCAL_META_NAME = "packet_local.json"
 RESULT_NAME = "result.json"
 LOG_NAME = "adapter.log"
+HISTORY_DIR = "history"
 
 KINDS = ("edit", "layers", "cutout", "depth", "normal", "upscale", "generate")
 INPUT_ROLES = ("base", "mask", "reference")
@@ -42,8 +50,11 @@ ASPECT_RATIOS = (
     "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4",
     "9:16", "16:9", "21:9", "1:4", "4:1", "1:8", "8:1",
 )
-MASK_EDIT_MAX_SIDE = 2048
+_ASPECT_PAIRS = tuple(tuple(int(x) for x in r.split(":")) for r in ASPECT_RATIOS)
+
 MASK_EDIT_MIN_SIDE = 512
+MASK_EDIT_MAX_SIDE = 2048
+MASK_EDIT_MAX_ASPECT = 8.0
 DEFAULT_CROP_MARGIN = 128
 DEFAULT_ALPHA_FILL = (128, 128, 128)
 RESULT_STATUSES = ("ok", "blocked", "failed")
@@ -187,10 +198,11 @@ def pixel_sha256(path):
 
 
 def _inspect_image(path):
-    """画像の (width, height, format, mode, has_transparency) を返す。"""
+    """画像の (width, height, format, mode, has_transparency) を返す（EXIF 回転適用後の寸法）。"""
     try:
-        with Image.open(path) as image:
-            fmt = (image.format or Path(path).suffix.lstrip(".").upper() or "UNKNOWN").upper()
+        with Image.open(path) as raw:
+            fmt = (raw.format or Path(path).suffix.lstrip(".").upper() or "UNKNOWN").upper()
+            image = ImageOps.exif_transpose(raw)
             has_alpha = False
             if "A" in image.getbands() or "transparency" in image.info:
                 rgba = image.convert("RGBA")
@@ -199,6 +211,15 @@ def _inspect_image(path):
             return image.width, image.height, fmt, image.mode, has_alpha
     except OSError as error:
         raise PipelineError(f"画像を読めません: {path}（{error}）") from error
+
+
+def _save_clean_png(image: Image.Image, path: Path) -> None:
+    """tEXt / iTXt / zTXt / eXIf 等のメタデータを落として画素データだけの PNG を書く。"""
+    mode = image.mode if image.mode in ("L", "RGB", "RGBA") else ("RGBA" if "A" in image.getbands() else "RGB")
+    converted = image if image.mode == mode else image.convert(mode)
+    clean = Image.frombytes(converted.mode, converted.size, converted.tobytes())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    clean.save(path, format="PNG")
 
 
 def _resolve_input(job_dir, raw_path):
@@ -228,12 +249,68 @@ def _default_packet_dir(job_path):
     return job_path.with_name(job_path.stem + "_packet")
 
 
+def _validate_edit_dimensions(width: int, height: int) -> None:
+    """公式マスク編集の寸法条件（512×512 以上、2048×2048 以下、縦横比 8:1 以下）を検証する。"""
+    if width < MASK_EDIT_MIN_SIDE or height < MASK_EDIT_MIN_SIDE:
+        raise PipelineError(
+            f"マスク編集の元絵は幅・高さとも {MASK_EDIT_MIN_SIDE} px 以上必要です（現在 {width}×{height}）"
+        )
+    if width > MASK_EDIT_MAX_SIDE or height > MASK_EDIT_MAX_SIDE:
+        raise PipelineError(
+            f"マスク編集の元絵は 1 辺 {MASK_EDIT_MAX_SIDE} px までです（現在 {width}×{height}）"
+        )
+    aspect = max(width / height, height / width)
+    if aspect > MASK_EDIT_MAX_ASPECT:
+        raise PipelineError(
+            f"マスク編集の元絵の縦横比は {MASK_EDIT_MAX_ASPECT:g}:1 以下にしてください（現在 {width}×{height}）"
+        )
+
+
+def _choose_crop_size(width: int, height: int, need_w: int, need_h: int, max_side: int) -> tuple[int, int]:
+    """切り出し枠 (crop_w, crop_h) を決める。
+
+    1. 1024² または max_side² の正方形が元絵に収まり need_w/need_h を包含できればそれを採用（1:1）。
+    2. 細長い元絵（例: 4096×1024）で正方形を取れない場合は、API の 14 種縦横比（ASPECT_RATIOS）に合う
+       切り出しサイズから need_w/need_h を包含し元絵と 512..max_side に収まる最小面積のものを選ぶ。
+    """
+    if width < MASK_EDIT_MIN_SIDE or height < MASK_EDIT_MIN_SIDE:
+        raise PipelineError(
+            f"元絵の短辺がマスク編集の最小サイズ {MASK_EDIT_MIN_SIDE} px 未満です（{width}×{height}）"
+        )
+    # まず 1:1 の 1024² / max_side² を優先
+    for side in (1024, max_side):
+        if side <= max_side and side <= width and side <= height and need_w <= side and need_h <= side:
+            return side, side
+
+    # 細長い元絵: 短辺（または 1024 / max_side）を基準に 14 種の公式縦横比の候補を探索
+    candidates = []
+    anchors_h = sorted({h for h in (height, min(height, 1024), min(height, max_side)) if MASK_EDIT_MIN_SIDE <= h <= max_side})
+    anchors_w = sorted({w for w in (width, min(width, 1024), min(width, max_side)) if MASK_EDIT_MIN_SIDE <= w <= max_side})
+    for rw, rh in _ASPECT_PAIRS:
+        for ch in anchors_h:
+            cw = int(round(ch * rw / rh))
+            if MASK_EDIT_MIN_SIDE <= cw <= min(width, max_side) and cw >= need_w and ch >= need_h:
+                candidates.append((cw * ch, cw, ch))
+        for cw in anchors_w:
+            ch = int(round(cw * rh / rw))
+            if MASK_EDIT_MIN_SIDE <= ch <= min(height, max_side) and cw >= need_w and ch >= need_h:
+                candidates.append((cw * ch, cw, ch))
+    if candidates:
+        candidates.sort()
+        _, cw, ch = candidates[0]
+        return cw, ch
+
+    raise PipelineError(
+        f"変更範囲と余白（{need_w}×{need_h}）を、元絵（{width}×{height}）の内側で "
+        f"512〜{max_side} px・公式縦横比の切り出し枠に収められません。範囲を分割するか crop_margin を小さくしてください"
+    )
+
+
 def plan_edit_crop(width, height, regions, scale=1.0, margin=DEFAULT_CROP_MARGIN, max_side=MASK_EDIT_MAX_SIDE):
-    """大きい絵（幅か高さが max_side を超える）のマスク編集用に、範囲を囲む 1024² または 2048² の切り出し箱を決める。
+    """大きい絵（幅か高さが max_side を超える）のマスク編集用に、範囲を囲む切り出し箱 [x0, y0, x1, y1] を決める。
 
     - 元絵が max_side 以下なら None（切り出し不要）。
-    - 切り出し枠の辺の長さは 1024 か max_side（既定 2048）から、範囲+余白が収まる最小の正方形を選ぶ（元絵がそれより狭い軸は元絵に合わせる）。
-    - 切り出し箱 [x0, y0, x1, y1] は整数座標で元絵の内側にクランプするため、拡縮なしでそのまま貼り戻せる。
+    - 切り出し箱は整数座標で元絵の内側にクランプするため、拡縮なしでそのまま貼り戻せる。
     """
     if max(width, height) <= max_side:
         return None
@@ -246,15 +323,7 @@ def plan_edit_crop(width, height, regions, scale=1.0, margin=DEFAULT_CROP_MARGIN
     rx0, ry0, rx1, ry1 = max(0, min(xs0)), max(0, min(ys0)), min(width, max(xs1)), min(height, max(ys1))
     need_w = (rx1 - rx0) + margin * 2
     need_h = (ry1 - ry0) + margin * 2
-    need = max(need_w, need_h)
-    if need > max_side:
-        raise PipelineError(
-            f"変更範囲と余白（{need_w}×{need_h}）がマスク編集の上限 {max_side}×{max_side} を超えます。"
-            "範囲を分割するか crop_margin を小さくしてください"
-        )
-    side = 1024 if need <= 1024 and max_side >= 1024 else max_side
-    crop_w = min(width, side)
-    crop_h = min(height, side)
+    crop_w, crop_h = _choose_crop_size(width, height, need_w, need_h, max_side)
     cx = (rx0 + rx1) / 2.0
     cy = (ry0 + ry1) / 2.0
     x0 = int(round(cx - crop_w / 2.0))
@@ -272,13 +341,11 @@ def flatten_alpha(image, fill=DEFAULT_ALPHA_FILL):
 
 
 def paste_back(base_path, delivered_path, crop_box, out_path, allow_resize=False, restore_alpha=False):
-    """切り出して送った結果画像（delivered_path）を元絵（base_path）の crop_box 位置へ貼り戻して PNG 保存する。
-
-    → {"size": [W, H], "crop_box": [...], "delivered_size": [dw, dh], "resized": bool, "alpha_restored": bool}
-    """
+    """切り出して送った結果画像（delivered_path）を元絵（base_path）の crop_box 位置へ貼り戻して PNG 保存する。"""
     x0, y0, x1, y1 = [int(v) for v in crop_box]
     crop_w, crop_h = x1 - x0, y1 - y0
-    with Image.open(base_path) as base_img:
+    with Image.open(base_path) as raw_base:
+        base_img = ImageOps.exif_transpose(raw_base)
         has_alpha = "A" in base_img.getbands()
         base_alpha = base_img.convert("RGBA").getchannel("A") if (restore_alpha and has_alpha) else None
         canvas = base_img.convert("RGB").copy()
@@ -325,13 +392,15 @@ def _write_mask_png(path, width, height, regions, scale=1.0, offset=(0, 0)):
         if rx1 > rx0 and ry1 > ry0:
             mask[ry0:ry1, rx0:rx1] = 255
     path.parent.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(mask, mode="L").save(path, format="PNG")
-    return int((mask > 0).sum())
+    _save_clean_png(Image.fromarray(mask, mode="L"), path)
+    return int((mask > 127).sum())
 
 
 def write_packet(job_path, out=None):
     """依頼の束（<out>/request.json と <out>/inputs/）を書く。ネットワークは呼ばない。
 
+    - `request.json` には手元の絶対パスを入れない（ローカルパスは `packet_local.json` へ分離）。
+    - 入力 PNG はすべてメタデータ（tEXt 等）を落として画素だけ書き直す。
     → (request_path, request_dict, request_sha256)
     """
     job, resolved_job_path = load_job(job_path)
@@ -341,19 +410,29 @@ def write_packet(job_path, out=None):
     inputs_dir.mkdir(parents=True, exist_ok=True)
 
     kind = job["kind"]
+    prompt = (job.get("prompt") or "").strip()
     settings = dict(job.get("settings") or {})
     raw_inputs = list(job.get("inputs") or [])
     regions = [list(r) for r in (job.get("regions") or [])]
     regions_width = job.get("regions_width")
 
     if kind == "edit":
+        if not prompt:
+            raise PipelineError("edit の依頼には空でない prompt が必要です")
         bases = [item for item in raw_inputs if item["role"] == "base"]
         if len(bases) != 1:
             raise PipelineError(f"edit の依頼には role='base' の入力がちょうど 1 つ必要です（現在 {len(bases)} 個）")
         has_mask_input = any(item["role"] == "mask" for item in raw_inputs)
         if not has_mask_input and not regions:
             raise PipelineError("edit の依頼には regions または role='mask' の入力が必要です")
-    elif kind in ("layers", "cutout", "depth", "normal", "upscale"):
+    elif kind == "upscale":
+        if prompt:
+            raise PipelineError("upscale の依頼には prompt を付けられません（公式仕様で 400 エラーになります）")
+        if settings.get("aspect_ratio"):
+            raise PipelineError("upscale の依頼には aspect_ratio を指定できません（公式仕様で 400 エラーになります）")
+        if not (1 <= len(raw_inputs) <= 14):
+            raise PipelineError(f"upscale の入力画像は 1〜14 枚にしてください（現在 {len(raw_inputs)} 枚）")
+    elif kind in ("layers", "cutout", "depth", "normal"):
         bases = [item for item in raw_inputs if item["role"] == "base"]
         if len(bases) != 1:
             raise PipelineError(f"{kind} の依頼には role='base' の入力がちょうど 1 つ必要です（現在 {len(bases)} 個）")
@@ -377,7 +456,14 @@ def write_packet(job_path, out=None):
 
     prepared_inputs = []
     edit_meta = None
+    local_meta = {
+        "schema_version": LOCAL_META_SCHEMA,
+        "job_path": str(resolved_job_path),
+        "base_path": None,
+    }
     base_entry = next((e for e in resolved_entries if e["role"] == "base"), None)
+    if base_entry is not None:
+        local_meta["base_path"] = str(base_entry["source_path"])
 
     if kind == "edit" and base_entry is not None:
         bw, bh = base_entry["size"]
@@ -392,26 +478,27 @@ def write_packet(job_path, out=None):
             if explicit_mask is not None:
                 raise PipelineError("2048 px を超える元絵で自動切り出しを使うときは、mask 入力ではなく regions を指定してください")
             crop_box = plan_edit_crop(bw, bh, regions, scale=scale, margin=margin, max_side=max_side)
-        elif max(bw, bh) > max_side:
-            raise PipelineError(f"マスク編集の元絵は 1 辺 {max_side} px までです（{bw}×{bh}）。regions を指定して切り出してください")
+        else:
+            _validate_edit_dimensions(bw, bh)
 
-        # base 画像を束へ書き出し（切り出し + 不透明化）
-        with Image.open(base_entry["source_path"]) as img:
+        # base 画像を束へ書き出し（EXIF 回転適用 + 切り出し + 不透明化 + メタ除去）
+        with Image.open(base_entry["source_path"]) as raw_img:
+            img = ImageOps.exif_transpose(raw_img)
             work = img.crop(tuple(crop_box)) if crop_box else img.copy()
             had_alpha = base_entry["has_alpha"]
             if had_alpha:
                 work = flatten_alpha(work, fill=alpha_fill)
             else:
                 work = work.convert("RGB")
-            base_out = inputs_dir / "base.png"
-            work.save(base_out, format="PNG")
             sent_w, sent_h = work.size
+            _validate_edit_dimensions(sent_w, sent_h)
+            base_out = inputs_dir / "base.png"
+            _save_clean_png(work, base_out)
 
         prepared_inputs.append({
             "role": "base",
             "file": "inputs/base.png",
             "source_name": base_entry["source_name"],
-            "source_path": str(base_entry["source_path"]),
             "source_sha256": base_entry["source_sha256"],
             "sha256": sha256(base_out),
             "pixel_sha256": pixel_sha256(base_out),
@@ -421,15 +508,18 @@ def write_packet(job_path, out=None):
             "flattened_alpha": had_alpha,
         })
 
-        # マスク PNG の書き出し（regions から生成、または明示 mask を PNG 化）
+        # マスク PNG の書き出し（regions から生成、または明示 mask を PNG 化。白画素 > 127 が 1 つ以上必須）
         mask_out = inputs_dir / "mask.png"
         if explicit_mask is not None:
+            if explicit_mask["format"] != "PNG":
+                raise PipelineError(f"マスク画像は PNG にしてください: {explicit_mask['source_name']}（{explicit_mask['format']}）")
             mw, mh = explicit_mask["size"]
             if (mw, mh) != (sent_w, sent_h):
                 raise PipelineError(f"マスク画像の大きさ（{mw}×{mh}）が元絵（{sent_w}×{sent_h}）と一致しません")
-            with Image.open(explicit_mask["source_path"]) as mimg:
-                mimg.convert("L").save(mask_out, format="PNG")
-            mask_pixels = int((np.asarray(Image.open(mask_out), dtype=np.uint8) > 127).sum())
+            with Image.open(explicit_mask["source_path"]) as mraw:
+                mimg = ImageOps.exif_transpose(mraw).convert("L")
+                _save_clean_png(mimg, mask_out)
+                mask_pixels = int((np.asarray(mimg, dtype=np.uint8) > 127).sum())
             mask_src_name = explicit_mask["source_name"]
             mask_src_sha = explicit_mask["source_sha256"]
         else:
@@ -437,6 +527,9 @@ def write_packet(job_path, out=None):
             mask_pixels = _write_mask_png(mask_out, sent_w, sent_h, regions, scale=scale, offset=offset)
             mask_src_name = None
             mask_src_sha = None
+
+        if mask_pixels < 1:
+            raise PipelineError("マスクに白い画素（127 より上）が 1 つもありません。元絵の範囲内に入る regions または白画素のある mask を指定してください")
 
         prepared_inputs.append({
             "role": "mask",
@@ -450,15 +543,15 @@ def write_packet(job_path, out=None):
             "editable_pixels": mask_pixels,
         })
 
-        # 参照画像があればそのまま PNG で同梱
+        # 参照画像もメタデータを落として PNG で同梱
         ref_idx = 0
         for entry in resolved_entries:
             if entry["role"] != "reference":
                 continue
             ref_name = f"inputs/ref_{ref_idx:02d}.png"
             ref_path = packet_dir / ref_name
-            with Image.open(entry["source_path"]) as rimg:
-                rimg.save(ref_path, format="PNG")
+            with Image.open(entry["source_path"]) as rraw:
+                _save_clean_png(ImageOps.exif_transpose(rraw), ref_path)
             rw, rh = entry["size"]
             prepared_inputs.append({
                 "role": "reference",
@@ -474,7 +567,6 @@ def write_packet(job_path, out=None):
             ref_idx += 1
 
         edit_meta = {
-            "base_path": str(base_entry["source_path"]),
             "base_name": base_entry["source_name"],
             "base_sha256": base_entry["source_sha256"],
             "base_size": [bw, bh],
@@ -487,7 +579,7 @@ def write_packet(job_path, out=None):
             "scale": scale,
         }
     else:
-        # edit 以外（layers, cutout, depth, normal, upscale, generate）
+        # edit 以外（layers, cutout, depth, normal, upscale, generate）も必ず画素だけ書き直してメタデータ（tEXt 等）を落とす
         ref_idx = 0
         for entry in resolved_entries:
             if entry["role"] == "base":
@@ -498,17 +590,13 @@ def write_packet(job_path, out=None):
                 rel = f"inputs/ref_{ref_idx:02d}.png"
                 ref_idx += 1
             dest = packet_dir / rel
-            if entry["format"] == "PNG":
-                shutil.copy2(entry["source_path"], dest)
-            else:
-                with Image.open(entry["source_path"]) as img:
-                    img.save(dest, format="PNG")
+            with Image.open(entry["source_path"]) as raw_img:
+                _save_clean_png(ImageOps.exif_transpose(raw_img), dest)
             prepared_inputs.append({
                 "role": entry["role"],
                 "file": rel,
                 "label": entry.get("label"),
                 "source_name": entry["source_name"],
-                "source_path": str(entry["source_path"]),
                 "source_sha256": entry["source_sha256"],
                 "sha256": sha256(dest),
                 "pixel_sha256": pixel_sha256(dest),
@@ -520,7 +608,7 @@ def write_packet(job_path, out=None):
         "schema_version": REQUEST_SCHEMA,
         "kind": kind,
         "job_name": resolved_job_path.name,
-        "prompt": job.get("prompt") or "",
+        "prompt": prompt,
         "inputs": prepared_inputs,
         "settings": settings,
         "expected": job.get("expected") or {},
@@ -529,6 +617,7 @@ def write_packet(job_path, out=None):
     }
     request_path = packet_dir / REQUEST_NAME
     atomic_json(request_path, request)
+    atomic_json(packet_dir / LOCAL_META_NAME, local_meta)
     req_sha = sha256(request_path)
     return request_path, request, req_sha
 
@@ -597,7 +686,35 @@ def read_result(result_path, expected_request_sha, packet_dir=None):
     return result
 
 
-def _cached_result(packet_dir, request_sha):
+def _archive_existing_result(packet_dir: Path) -> Path | None:
+    """既存の result.json・outputs/・adapter.log を history/run_NNN/ へ退避する（seed 非対応のため消さない）。"""
+    result_path = packet_dir / RESULT_NAME
+    outputs_dir = packet_dir / "outputs"
+    log_path = packet_dir / LOG_NAME
+    has_outputs = outputs_dir.is_dir() and any(outputs_dir.iterdir())
+    if not result_path.exists() and not has_outputs and not log_path.exists():
+        return None
+    hist_root = packet_dir / HISTORY_DIR
+    hist_root.mkdir(parents=True, exist_ok=True)
+    existing_nums = []
+    for entry in hist_root.iterdir():
+        m = re.fullmatch(r"run_(\d+)", entry.name)
+        if m:
+            existing_nums.append(int(m.group(1)))
+    next_num = (max(existing_nums) + 1) if existing_nums else 1
+    dest = hist_root / f"run_{next_num:03d}"
+    dest.mkdir(parents=True, exist_ok=False)
+    if result_path.exists():
+        shutil.move(str(result_path), str(dest / RESULT_NAME))
+    if has_outputs:
+        shutil.move(str(outputs_dir), str(dest / "outputs"))
+    if log_path.exists():
+        shutil.move(str(log_path), str(dest / LOG_NAME))
+    return dest
+
+
+def _cached_result(packet_dir: Path, request_sha: str, adapter_tool: str):
+    """同じ request_sha256 かつ同じアダプタ（tool.name）の控えがあれば返す（ok / blocked のどちらも再利用）。"""
     result_path = packet_dir / RESULT_NAME
     if not result_path.is_file():
         return None
@@ -605,9 +722,13 @@ def _cached_result(packet_dir, request_sha):
         result = read_result(result_path, request_sha, packet_dir=packet_dir)
     except PipelineError:
         return None
-    if result["status"] != "ok" or not result["outputs"]:
+    if (result.get("tool") or {}).get("name") != adapter_tool:
         return None
-    return result
+    if result["status"] == "ok" and result["outputs"]:
+        return result
+    if result["status"] == "blocked":
+        return result
+    return None
 
 
 def run_job(job_path, adapter_path, out=None, allow_send=False, force=False):
@@ -620,7 +741,7 @@ def run_job(job_path, adapter_path, out=None, allow_send=False, force=False):
     adapter = load_adapter(adapter_path)
 
     if not force:
-        cached = _cached_result(packet_dir, request_sha)
+        cached = _cached_result(packet_dir, request_sha, adapter["tool"])
         if cached is not None:
             return cached, packet_dir, True
 
@@ -629,6 +750,9 @@ def run_job(job_path, adapter_path, out=None, allow_send=False, force=False):
             f"アダプタ {Path(adapter['path']).name} は素材を外部へ送ります（sends_data: true）。"
             "送ってよいときだけ --allow-send を付けてください。送らずに確認するなら `mv handoff request` で束だけ書けます"
         )
+
+    # 前の結果・画像は消さずに history/run_NNN/ へ退避してから実行する
+    _archive_existing_result(packet_dir)
 
     outputs_dir = packet_dir / "outputs"
     outputs_dir.mkdir(parents=True, exist_ok=True)
@@ -647,7 +771,6 @@ def run_job(job_path, adapter_path, out=None, allow_send=False, force=False):
             part = part.replace(key, value)
         args.append(part)
 
-    result_path.unlink(missing_ok=True)
     env = {**os.environ}
     env.setdefault("PYTHONIOENCODING", "utf-8")
     try:
@@ -683,6 +806,7 @@ def run_job(job_path, adapter_path, out=None, allow_send=False, force=False):
 def take_result(job_path, from_path, out=None, tool_name="manual", model=None):
     """Gemini アプリ・Flow・別の担当が作った画像を取り込み、image-job-result/0.1 に整える（無送信）。
 
+    既存の結果がある場合は history/run_NNN/ へ退避してから取り込む。
     → (result_dict, packet_dir)
     """
     request_path, request, request_sha = write_packet(job_path, out=out)
@@ -698,6 +822,8 @@ def take_result(job_path, from_path, out=None, tool_name="manual", model=None):
             raise PipelineError(f"取り込む画像が見つかりません: {src}")
     else:
         raise PipelineError(f"--from のファイルまたはフォルダが見つかりません: {src}")
+
+    _archive_existing_result(packet_dir)
 
     outputs_dir = packet_dir / "outputs"
     outputs_dir.mkdir(parents=True, exist_ok=True)
@@ -761,6 +887,38 @@ def _load_packet_from_target(target):
     raise PipelineError(f"--job は {REQUEST_SCHEMA}、{JOB_SCHEMA}、または束のフォルダにしてください: {p}")
 
 
+def _resolve_base_path(packet_dir: Path, edit: dict) -> Path:
+    local_path = packet_dir / LOCAL_META_NAME
+    if local_path.is_file():
+        local_meta = read_json(local_path)
+        raw = local_meta.get("base_path") if isinstance(local_meta, dict) else None
+        if raw:
+            return Path(raw)
+    if edit.get("base_path"):
+        return Path(edit["base_path"])
+    raise PipelineError(
+        f"元絵のローカルパスが {LOCAL_META_NAME} に見つかりません（別の場所へ移した束は、元の job.json から `mv handoff request` で束を書き直してください）"
+    )
+
+
+def _restore_rgba_preserving_outside(base_path: Path, compared_rgb: np.ndarray, inside: np.ndarray, feather_px: float, out_path: Path) -> None:
+    """透過のある元絵に対して、範囲の外の RGBA 4 チャンネルを 1 ビットも変えず元絵のまま保持して復元画を書き出す。"""
+    with Image.open(base_path) as raw:
+        orig_rgba = np.asarray(ImageOps.exif_transpose(raw).convert("RGBA"), dtype=np.uint8)
+    size = int(round(feather_px)) * 2 + 1
+    soft = handoff.gaussian_blur(handoff.erode(inside, size), feather_px / 2) if feather_px > 0 else inside
+    soft = np.minimum(soft, inside)
+    out = orig_rgba.copy()
+    active = soft > 0.0
+    if active.any():
+        w = soft[active, None]
+        blended = orig_rgba[active, :3].astype(np.float32) * (1.0 - w) + compared_rgb[active] * w
+        out[active, :3] = np.clip(blended + 0.5, 0, 255).astype(np.uint8)
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(out, mode="RGBA").save(out_path, format="PNG")
+
+
 def check_from_job(
     job_or_packet,
     delivered=None,
@@ -780,9 +938,16 @@ def check_from_job(
     if not edit:
         raise PipelineError("この依頼には edit 情報（元絵と範囲）がありません。範囲の描き直し（kind: edit）の束を渡してください")
 
-    base_path = Path(edit["base_path"])
+    base_path = _resolve_base_path(packet_dir, edit)
     if not base_path.is_file():
         raise PipelineError(f"元の絵が見つかりません: {base_path}")
+    # 依頼作成後に元絵が書き換わっていないか sha256 で照合する
+    actual_base_sha = sha256(base_path)
+    if edit.get("base_sha256") and actual_base_sha != edit["base_sha256"]:
+        raise PipelineError(
+            f"元の絵 {base_path.name} の sha256 が依頼の記録と一致しません"
+            f"（依頼時 {edit['base_sha256'][:12]}、現在 {actual_base_sha[:12]}）。元絵が書き換わっています"
+        )
 
     result_meta = None
     if delivered is not None:
@@ -795,18 +960,26 @@ def check_from_job(
         delivered_path = _safe_packet_file(packet_dir, result_meta["outputs"][0]["file"])
 
     use_regions = list(regions) if regions else [",".join(str(v) for v in r) for r in (edit.get("regions") or [])]
+    if not use_regions:
+        raise PipelineError("この依頼には regions が書かれていません（マスク画像のみの依頼を検査するときは --region X0,Y0,X1,Y1 を指定してください）")
     use_regions_width = regions_width if regions_width is not None else edit.get("regions_width")
+
+    if restore is not None and Path(restore).suffix.lower() != ".png":
+        raise PipelineError(f"--restore は PNG（.png）にしてください: {Path(restore).name}")
+    if feather < 0:
+        raise PipelineError("--feather は 0 以上にしてください")
+
     out_dir = Path(out).resolve() if out else (packet_dir / "handoff_report")
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # 元絵に透過がある場合は、送信時と同じ背景色（alpha_fill）で不透明化した元絵を比較の基準にする
-    # （透過画素の隠れた RGB と不透明化後の背景色の差を、範囲外の改変として誤検出しないため）
     check_base = base_path
-    if edit.get("had_alpha"):
+    had_alpha = bool(edit.get("had_alpha"))
+    if had_alpha:
         alpha_fill = tuple(edit.get("alpha_fill") or DEFAULT_ALPHA_FILL)
         flat_base_path = out_dir / "flattened_base.png"
         with Image.open(base_path) as bimg:
-            flatten_alpha(bimg, fill=alpha_fill).save(flat_base_path, format="PNG")
+            flatten_alpha(ImageOps.exif_transpose(bimg), fill=alpha_fill).save(flat_base_path, format="PNG")
         check_base = flat_base_path
 
     check_target = delivered_path
@@ -828,14 +1001,14 @@ def check_from_job(
                 "reasons": [f"切り出し結果の大きさが違います（切り出し {crop_w}×{crop_h}、届いた絵 {dw}×{dh}）"],
                 "note": handoff.NOTE,
                 "size": {"base": [bw, bh], "delivered": [dw, dh], "crop": [crop_w, crop_h], "same": False, "resized": False},
-                "base": {"name": base_path.name, "sha256": sha256(base_path)},
+                "base": {"name": base_path.name, "sha256": actual_base_sha},
                 "delivered": {"name": delivered_path.name, "sha256": sha256(delivered_path)},
                 "job": {
                     "request_sha256": request_sha,
                     "kind": request["kind"],
                     "crop_box": crop_box,
                     "paste": None,
-                    "had_alpha": bool(edit.get("had_alpha")),
+                    "had_alpha": had_alpha,
                     "alpha_restored": False,
                     "result_tool": result_meta["tool"] if result_meta else None,
                     "delivered_source": delivered_path.name,
@@ -850,20 +1023,39 @@ def check_from_job(
         )
         check_target = pasted_path
 
-    report, report_dir = handoff.run(
-        check_base, check_target, use_regions,
-        regions_width=use_regions_width,
-        tolerance=tolerance,
-        max_changed=max_changed,
-        allow_resize=allow_resize,
-        restore=restore,
-        feather=feather,
-        out=out_dir,
-    )
-    if edit.get("had_alpha"):
-        report["base"] = {"name": base_path.name, "sha256": sha256(base_path)}
+    # 透過元絵の --restore は範囲外の RGBA を 1 ビットも変えず元絵から直接写すため、handoff.run の RGB 復元を迂回して専用合成する
+    alpha_restored = False
+    if had_alpha and restore is not None:
+        parsed = [handoff.parse_region(r) for r in use_regions]
+        report, _, compared, inside, scale = handoff.check(
+            check_base, check_target, parsed, use_regions_width, tolerance, max_changed, allow_resize,
+        )
+        if compared is None:
+            raise PipelineError("大きさが違うので、範囲の外を戻した絵を書けません（--allow-resize で縮めて比べると書けます）")
+        _restore_rgba_preserving_outside(base_path, compared, inside, feather * scale, Path(restore))
+        report["restored"] = {
+            "name": Path(restore).name,
+            "sha256": sha256(restore),
+            "feather": feather,
+            "alpha_restored": True,
+        }
+        report_dir = out_dir
+        alpha_restored = True
+    else:
+        report, report_dir = handoff.run(
+            check_base, check_target, use_regions,
+            regions_width=use_regions_width,
+            tolerance=tolerance,
+            max_changed=max_changed,
+            allow_resize=allow_resize,
+            restore=restore,
+            feather=feather,
+            out=out_dir,
+        )
 
-    # 切り出し貼り戻し時にリサイズを挟んだ場合は warn 扱い（位置合わせ前提）を明示する
+    if had_alpha:
+        report["base"] = {"name": base_path.name, "sha256": actual_base_sha}
+
     if paste_info and paste_info["resized"]:
         report["size"]["resized"] = True
         report["size"]["same"] = False
@@ -873,25 +1065,12 @@ def check_from_job(
         if msg not in report["reasons"]:
             report["reasons"].append(msg)
 
-    # 元絵に透過があり、--restore が書かれた場合は元のアルファチャンネルを復元して保存し直す
-    alpha_restored = False
-    if restore is not None and edit.get("had_alpha"):
-        with Image.open(base_path) as bimg:
-            orig_alpha = bimg.convert("RGBA").getchannel("A")
-        with Image.open(restore) as rimg:
-            rgba = rimg.convert("RGBA")
-            rgba.putalpha(orig_alpha)
-            rgba.save(restore, format="PNG")
-        report["restored"]["sha256"] = sha256(restore)
-        report["restored"]["alpha_restored"] = True
-        alpha_restored = True
-
     report["job"] = {
         "request_sha256": request_sha,
         "kind": request["kind"],
         "crop_box": crop_box,
         "paste": paste_info,
-        "had_alpha": bool(edit.get("had_alpha")),
+        "had_alpha": had_alpha,
         "alpha_restored": alpha_restored,
         "result_tool": result_meta["tool"] if result_meta else None,
         "delivered_source": delivered_path.name,
