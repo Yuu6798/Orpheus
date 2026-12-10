@@ -1,0 +1,530 @@
+"""scripts/image_gemini_batch.py の単体テスト（モック HTTP・ローカル 127.0.0.1 のみ。外部 API へは一切送信しない）。"""
+import base64
+import hashlib
+import http.server
+import importlib.util
+import io
+import json
+import threading
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from mv_pipeline import handoff_job, handoff_unpack
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def _load_batch_mod():
+    spec = importlib.util.spec_from_file_location("image_gemini_batch", REPO / "scripts" / "image_gemini_batch.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _png_bytes(w: int, h: int, color=(40, 80, 120), mode="RGB") -> bytes:
+    buf = io.BytesIO()
+    if mode == "RGBA":
+        arr = np.full((h, w, 4), color, dtype=np.uint8)
+    elif mode == "L":
+        arr = np.full((h, w), color if isinstance(color, int) else color[0], dtype=np.uint8)
+    else:
+        arr = np.full((h, w, 3), color, dtype=np.uint8)
+    Image.fromarray(arr, mode=mode).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize(("mode", "color", "lossless"), [
+    ("RGB", (83, 40, 120), False),
+    ("RGB", (83, 40, 120), True),
+    ("RGBA", (83, 40, 120, 117), False),
+])
+def test_webp_result_dimensions(mode, color, lossless):
+    buf = io.BytesIO()
+    Image.new(mode, (37, 19), color).save(buf, format="WEBP", lossless=lossless)
+    assert _load_batch_mod().image_dimensions(buf.getvalue()) == [37, 19]
+
+
+@pytest.mark.parametrize("response", [
+    {"usageMetadata": {"promptTokenCount": 52, "candidatesTokenCount": 100, "thoughtsTokenCount": 0, "totalTokenCount": 152}},
+    {"usage_metadata": {"prompt_token_count": 52, "candidates_token_count": 100, "thoughts_token_count": 0, "total_token_count": 152}},
+])
+def test_result_usage_survives_asset_registration(response):
+    from mv_pipeline.handoff_assets import _flatten_generation_params
+
+    result = {"request_sha256": "a" * 64, "usage": _load_batch_mod()._extract_gc_usage(response)}
+    params = _flatten_generation_params({}, result, "b" * 64)
+    assert params["total_input_tokens"] == 52
+    assert params["total_output_tokens"] == 100
+    assert params["total_thought_tokens"] == 0
+    assert params["total_tokens"] == 152
+
+
+def test_collection_requires_image_bytes_for_success(tmp_path):
+    inline = {"mimeType": "image/png", "data": base64.b64encode(b"no image available").decode("ascii")}
+    response = {"response": {"candidates": [{"content": {"parts": [{"inlineData": inline}]}}]}}
+    item = {"kind": "generate", "request_sha256": "a" * 64, "key": "packet"}
+    result = _load_batch_mod()._stage_packet_result(item, response, "batches/test", "model", "", 0.0, tmp_path)
+    assert result["status"] == "failed"
+    assert result["outputs"] == []
+    assert not (tmp_path / "outputs").exists()
+
+
+class _FakeResponse:
+    def __init__(self, status: int, body: bytes, headers: dict | None = None):
+        self.status = status
+        self._body = body
+        self.headers = headers or {}
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+
+def _make_packet(
+    tmp_path: Path,
+    name: str,
+    kind: str = "generate",
+    prompt: str = "anime character front view",
+    size: tuple[int, int] = (512, 512),
+    settings: dict | None = None,
+) -> tuple[Path, str]:
+    w, h = size
+    pkt = tmp_path / name
+    (pkt / "inputs").mkdir(parents=True, exist_ok=True)
+    inputs = []
+    if kind != "generate":
+        base_bytes = _png_bytes(w, h, (50, 60, 70))
+        (pkt / "inputs" / "base.png").write_bytes(base_bytes)
+        inputs.append({"role": "base", "file": "inputs/base.png", "size": [w, h], "sha256": hashlib.sha256(base_bytes).hexdigest()})
+    if kind == "edit":
+        mask = np.zeros((h, w), dtype=np.uint8)
+        mask[128:256, 128:256] = 255
+        buf = io.BytesIO()
+        Image.fromarray(mask, mode="L").save(buf, format="PNG")
+        (pkt / "inputs" / "mask.png").write_bytes(buf.getvalue())
+        inputs.append({"role": "mask", "file": "inputs/mask.png", "size": [w, h], "sha256": hashlib.sha256(buf.getvalue()).hexdigest()})
+    req = {
+        "schema_version": "image-job-request/0.1",
+        "kind": kind,
+        "prompt": prompt,
+        "inputs": inputs,
+        "settings": settings or {},
+        "expected": {},
+        "output_format": "PNG",
+    }
+    raw = json.dumps(req, ensure_ascii=False).encode("utf-8")
+    (pkt / "request.json").write_bytes(raw)
+    return pkt, hashlib.sha256(raw).hexdigest()
+
+
+def test_dry_run_allow_send_guard_and_upscale_rejected(tmp_path, monkeypatch, capsys):
+    mod = _load_batch_mod()
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    p1, sha1 = _make_packet(tmp_path, "pkt_gen", kind="generate", prompt="portrait sheet", settings={"aspect_ratio": "16:9", "image_size": "2K"})
+    p2, _ = _make_packet(tmp_path, "pkt_edit", kind="edit", prompt="change eye color", size=(512, 512))
+    state = tmp_path / "batch_state.json"
+
+    # --dry-run は鍵不要・無送信・base64 伏せ字・state 未作成
+    rc = mod.main(["submit", "--state", str(state), "--packet", str(p1), "--packet", str(p2), "--dry-run"])
+    assert rc == 0
+    preview = json.loads(capsys.readouterr().out)
+    assert preview["dry_run"] is True
+    assert preview["endpoint"].endswith("/models/gemini-nano-banana-3:batchGenerateContent")
+    assert preview["mode"] == "inline"
+    assert preview["item_count"] == 2
+    assert preview["items"][0]["request_sha256"] == sha1
+    assert preview["items"][0]["request"]["generationConfig"]["imageConfig"] == {"aspectRatio": "16:9", "imageSize": "2K"}
+    assert preview["items"][1]["request"]["contents"][0]["parts"][0]["inlineData"]["data"].startswith("<base64 ")
+    assert not state.exists()
+
+    # --allow-send 無しは終了コード 2 で拒否
+    rc_no = mod.main(["submit", "--state", str(state), "--packet", str(p1)])
+    assert rc_no == 2
+    assert "--allow-send" in capsys.readouterr().err
+    assert not state.exists()
+
+    # この Batch アダプタの対象外である upscale は送信前に拒否
+    p_up, _ = _make_packet(tmp_path, "pkt_up", kind="upscale", prompt="")
+    with pytest.raises(ValueError, match="upscale"):
+        mod.build_batch_entries([p_up])
+
+
+def test_inline_submit_status_collect_cache_and_history_archive(tmp_path):
+    mod = _load_batch_mod()
+    # 本物の mv handoff request パケット（edit）と generate パケットを混在させる
+    base_img = tmp_path / "base.png"
+    base_img.write_bytes(_png_bytes(512, 512, (60, 70, 80)))
+    job_path = tmp_path / "edit_job.json"
+    job_path.write_text(json.dumps({
+        "schema_version": "image-job/0.1",
+        "kind": "edit",
+        "prompt": "brighten box",
+        "inputs": [{"role": "base", "path": str(base_img)}],
+        "regions": [[128, 128, 256, 256]],
+    }), encoding="utf-8")
+    pkt_edit = tmp_path / "pkt_edit"
+    _, _, sha_edit = handoff_job.write_packet(job_path, out=pkt_edit)
+    pkt_gen, sha_gen = _make_packet(tmp_path, "pkt_gen", kind="generate", prompt="three-view sheet")
+
+    # 返却する画像（edit の範囲内だけ変更＋範囲外 1 画素ドリフトさせ、check --job --restore まで検証）
+    edit_arr = np.full((512, 512, 3), (60, 70, 80), dtype=np.uint8)
+    edit_arr[150:220, 150:220] = (200, 180, 90)
+    edit_arr[10, 10] = (120, 70, 80)  # 範囲外ドリフト
+    buf = io.BytesIO()
+    Image.fromarray(edit_arr, mode="RGB").save(buf, format="PNG")
+    edit_out_png = buf.getvalue()
+    gen_out_png = _png_bytes(512, 512, (10, 150, 220))
+    thought_png = _png_bytes(64, 64, (255, 0, 0))
+
+    state = tmp_path / "batch_state.json"
+    calls = []
+
+    def fake_open(req, timeout=None):
+        calls.append((req.get_method(), req.full_url))
+        if req.get_method() == "POST" and req.full_url.endswith(":batchGenerateContent"):
+            body = json.loads(req.data.decode("utf-8"))
+            reqs = body["batch"]["input_config"]["requests"]["requests"]
+            assert len(reqs) == 2
+            return _FakeResponse(200, json.dumps({
+                "name": "batches/test-inline-001",
+                "metadata": {"state": "JOB_STATE_PENDING"},
+            }).encode("utf-8"))
+        if req.get_method() == "GET" and req.full_url.endswith("/v1beta/batches/test-inline-001"):
+            # 1 回目の GET は RUNNING、2 回目以降は SUCCEEDED
+            get_count = sum(1 for m, _ in calls if m == "GET")
+            if get_count == 1:
+                return _FakeResponse(200, json.dumps({
+                    "name": "batches/test-inline-001",
+                    "done": False,
+                    "metadata": {"state": "JOB_STATE_RUNNING"},
+                }).encode("utf-8"))
+            resp = {
+                "name": "batches/test-inline-001",
+                "done": True,
+                "metadata": {"state": "JOB_STATE_SUCCEEDED"},
+                "response": {
+                    "inlinedResponses": {
+                        "inlinedResponses": [
+                            {
+                                "metadata": {"key": "item_000"},
+                                "response": {
+                                    "candidates": [{"content": {"parts": [
+                                        {"thought": True, "thoughtSignature": "S" * 200, "inlineData": {"mimeType": "image/png", "data": base64.b64encode(thought_png).decode()}},
+                                        {"text": "edited"},
+                                        {"inlineData": {"mimeType": "image/png", "data": base64.b64encode(edit_out_png).decode()}},
+                                    ]}}],
+                                    "usageMetadata": {"promptTokenCount": 300, "candidatesTokenCount": 1120, "totalTokenCount": 1420},
+                                },
+                            },
+                            {
+                                "metadata": {"key": "item_001"},
+                                "response": {
+                                    "candidates": [{"content": {"parts": [
+                                        {"inlineData": {"mimeType": "image/png", "data": base64.b64encode(gen_out_png).decode()}},
+                                    ]}}],
+                                    "usageMetadata": {"promptTokenCount": 50, "candidatesTokenCount": 1120, "totalTokenCount": 1170},
+                                },
+                            },
+                        ]
+                    }
+                },
+            }
+            return _FakeResponse(200, json.dumps(resp).encode("utf-8"))
+        raise AssertionError(f"unexpected request: {req.get_method()} {req.full_url}")
+
+    # 検証できない古い結果は送信対象になり、正常回収時に退避される。
+    old_result = b"{}\n"
+    (pkt_edit / "result.json").write_bytes(old_result)
+    # 1. submit
+    sub_res, rc = mod.submit_batch([pkt_edit, pkt_gen], state, api_key="SECRET_KEY_123", opener=fake_open)
+    assert rc == 0 and sub_res["submitted"] is True and sub_res["batch_name"] == "batches/test-inline-001"
+    assert "SECRET_KEY_123" not in state.read_text(encoding="utf-8")
+    state_before = state.read_bytes()
+    with pytest.raises(ValueError, match="既に"):
+        mod.submit_batch([pkt_edit, pkt_gen], state, api_key="SECRET_KEY_123", opener=fake_open)
+    assert state.read_bytes() == state_before and len(calls) == 1
+
+    # 2. collect 1 回目（まだ RUNNING → exit code 3、パケットには未書き込み）
+    col_wait, rc_wait = mod.collect_batch(state, api_key="SECRET_KEY_123", opener=fake_open)
+    assert rc_wait == 3 and col_wait["collected"] is False and col_wait["state"] == "JOB_STATE_RUNNING"
+    assert (pkt_edit / "result.json").read_bytes() == old_result
+
+    # 3. collect 2 回目（SUCCEEDED → 各パケットへ書き出し、schema 適合 & thought 除外 & signature 伏せ字）
+    col_ok, rc_ok = mod.collect_batch(state, api_key="SECRET_KEY_123", opener=fake_open)
+    assert rc_ok == 0 and col_ok["collected"] is True and col_ok["ok"] == 2
+    r_edit = handoff_job.read_result(pkt_edit / "result.json", sha_edit)
+    r_gen = handoff_job.read_result(pkt_gen / "result.json", sha_gen)
+    assert r_edit["status"] == "ok" and (pkt_edit / r_edit["outputs"][0]["file"]).read_bytes() == edit_out_png
+    assert r_gen["status"] == "ok" and (pkt_gen / r_gen["outputs"][0]["file"]).read_bytes() == gen_out_png
+    assert "cost" not in r_edit and "price" not in r_edit
+    raw_saved = json.loads((pkt_edit / "response_raw.json").read_text(encoding="utf-8"))
+    parts0 = raw_saved["response"]["candidates"][0]["content"]["parts"]
+    assert parts0[0]["thoughtSignature"] == "<signature 200 chars>"
+    assert parts0[2]["inlineData"]["data"].startswith("<base64 ")
+
+    # 4. 回収した edit パケットをそのまま mv handoff check --job --restore へ通せる
+    restored = tmp_path / "restored.png"
+    chk, _ = handoff_job.check_from_job(pkt_edit, out=tmp_path / "chk_out", restore=restored)
+    assert chk["status"] == "fail"  # 生出力は範囲外 1 画素ドリフトを検知
+    assert restored.is_file()
+    restored_arr = np.asarray(Image.open(restored).convert("RGB"))
+    assert tuple(restored_arr[10, 10]) == (60, 70, 80)  # 範囲外は復元済み
+
+    # 5. 既に ok のパケットは再 submit でスキップされる（二重課金防止）
+    sub_again, rc_again = mod.submit_batch([pkt_edit, pkt_gen], state, api_key="SECRET_KEY_123", opener=fake_open)
+    assert rc_again == 0 and sub_again["submitted"] is False and sub_again["skipped_count"] == 2
+
+    # 6. 同じ応答の再 collect は既に保存した結果を再利用する。
+    first_result = (pkt_edit / "result.json").read_bytes()
+    col_again, rc_col_again = mod.collect_batch(state, api_key="SECRET_KEY_123", opener=fake_open)
+    assert rc_col_again == 0
+    assert (pkt_edit / "history" / "run_001" / "result.json").read_bytes() == old_result
+    assert (pkt_edit / "result.json").read_bytes() == first_result
+    assert not (pkt_edit / "history" / "run_002").exists()
+    damaged = pkt_gen / r_gen["outputs"][0]["file"]
+    damaged.write_bytes(b"incomplete")
+    entries, skipped = mod.build_batch_entries([pkt_edit, pkt_gen])
+    assert [e["packet_dir"] for e in entries] == [str(pkt_gen)] and len(skipped) == 1
+    damaged.unlink()
+    entries, _ = mod.build_batch_entries([pkt_gen])
+    assert len(entries) == 1
+    assert mod.collect_batch(state, api_key="SECRET_KEY_123", opener=fake_open)[1] == 0
+    assert damaged.read_bytes() == gen_out_png
+
+    # 送信後に更新されたパケットに古いバッチの結果を取り込まない。
+    with (pkt_edit / "request.json").open("ab") as f:
+        f.write(b"\n")
+    with pytest.raises(ValueError, match="依頼が変更"):
+        mod.collect_batch(state, api_key="SECRET_KEY_123", opener=fake_open)
+    assert (pkt_edit / "result.json").read_bytes() == first_result
+
+
+def test_file_mode_resumable_upload_jsonl_download_and_layers_unpack(tmp_path):
+    mod = _load_batch_mod()
+    pkt_layers, sha_layers = _make_packet(tmp_path, "pkt_layers", kind="layers", prompt="", size=(64, 64))
+    bg_png = _png_bytes(64, 64, (40, 50, 60, 255), mode="RGBA")
+    fg_arr = np.zeros((64, 64, 4), dtype=np.uint8)
+    fg_arr[16:48, 16:48] = (200, 100, 50, 255)
+    buf = io.BytesIO()
+    Image.fromarray(fg_arr, mode="RGBA").save(buf, format="PNG")
+    fg_png = buf.getvalue()
+
+    state = tmp_path / "file_batch.json"
+    upload_url = "https://generativelanguage.googleapis.com/upload/v1beta/files?upload_id=abc123"
+    seen = []
+
+    def fake_open(req, timeout=None):
+        seen.append((req.get_method(), req.full_url, req.headers.get("X-goog-api-key")))
+        if req.full_url == "https://generativelanguage.googleapis.com/upload/v1beta/files":
+            return _FakeResponse(200, b"", headers={"x-goog-upload-url": upload_url})
+        if req.full_url == upload_url:
+            lines = [json.loads(ln) for ln in req.data.decode("utf-8").splitlines() if ln.strip()]
+            assert len(lines) == 1 and lines[0]["key"] == "item_000"
+            return _FakeResponse(200, json.dumps({"file": {"name": "files/input-jsonl-99"}}).encode("utf-8"))
+        if req.full_url.endswith(":batchGenerateContent"):
+            body = json.loads(req.data.decode("utf-8"))
+            assert body["batch"]["input_config"] == {"file_name": "files/input-jsonl-99"}
+            return _FakeResponse(200, json.dumps({"name": "batches/file-job-77", "metadata": {"state": "JOB_STATE_PENDING"}}).encode("utf-8"))
+        if req.full_url.endswith("/v1beta/batches/file-job-77"):
+            return _FakeResponse(200, json.dumps({
+                "name": "batches/file-job-77",
+                "done": True,
+                "metadata": {"state": "JOB_STATE_SUCCEEDED"},
+                "response": {"responsesFile": "files/output-jsonl-77"},
+            }).encode("utf-8"))
+        if req.full_url == "https://generativelanguage.googleapis.com/download/v1beta/files/output-jsonl-77:download?alt=media":
+            line = json.dumps({
+                "key": "item_000",
+                "response": {
+                    "candidates": [{"content": {"parts": [
+                        {"inlineData": {"mimeType": "image/png", "data": base64.b64encode(bg_png).decode()}},
+                        {"inlineData": {"mimeType": "image/png", "data": base64.b64encode(fg_png).decode()}},
+                    ]}}],
+                },
+            }) + "\n"
+            return _FakeResponse(200, line.encode("utf-8"))
+        raise AssertionError(f"unexpected: {req.full_url}")
+
+    sub, rc = mod.submit_batch([pkt_layers], state, api_key="KEY_FILE", mode="file", opener=fake_open)
+    assert rc == 0 and sub["mode"] == "file" and sub["batch_name"] == "batches/file-job-77"
+    col, rc2 = mod.collect_batch(state, api_key="KEY_FILE", opener=fake_open)
+    assert rc2 == 0 and col["ok"] == 1
+    r = handoff_job.read_result(pkt_layers / "result.json", sha_layers)
+    assert len(r["outputs"]) == 2 and r["outputs"][0]["file"] == "outputs/layer_00.png"
+
+    # 回収した layers パケットをそのまま mv handoff unpack へ通せる
+    unpacked, _ = handoff_unpack.unpack_packet(pkt_layers, out=tmp_path / "unpacked_layers")
+    assert unpacked["kind"] == "layers" and unpacked["layer_count"] == 2 and unpacked["layer_00_is_background"] is True
+
+
+def test_result_keys_are_unique_and_reordered_rows_reach_their_packet(tmp_path):
+    mod = _load_batch_mod()
+    requests = [_make_packet(tmp_path, f"packet{i}") for i in range(2)]
+    state = tmp_path / "batch.json"
+    state.write_text(json.dumps({
+        "batch_name": "batches/keyed", "items": [
+            {"key": f"item_{i:03d}", "packet_dir": str(packet), "request_sha256": sha, "kind": "generate"}
+            for i, (packet, sha) in enumerate(requests)
+        ],
+    }))
+    rows = [{"key": "item_001", "error": {"message": "second"}}] * 2
+    def opener(req, timeout):
+        return _FakeResponse(200, json.dumps({
+            "done": True, "metadata": {"state": "BATCH_STATE_SUCCEEDED"},
+            "response": {"inlinedResponses": rows},
+        }).encode())
+
+    with pytest.raises(ValueError, match="重複"):
+        mod.collect_batch(state, "mock-key", opener=opener)
+    assert all(not (packet / "result.json").exists() for packet, _ in requests)
+    rows[1] = {"key": "item_000", "error": {"message": "first"}}
+    result, rc = mod.collect_batch(state, "mock-key", opener=opener)
+    assert rc == 1 and result["state"] == "JOB_STATE_SUCCEEDED"
+    assert "first" in result["items"][0]["reason"] and "second" in result["items"][1]["reason"]
+    assert mod._extract_batch_state({"done": True, "metadata": {"state": "BATCH_STATE_RUNNING"},
+                                     "error": {"code": 1}}) == "JOB_STATE_CANCELLED"
+
+
+def test_uncertain_submission_reserves_state_but_confirmed_refusal_can_retry(tmp_path):
+    mod = _load_batch_mod()
+    packet, _ = _make_packet(tmp_path, "packet")
+    state = tmp_path / "batch.json"
+
+    def refused(req, timeout):
+        return _FakeResponse(400, b'{"error":{"message":"invalid request"}}')
+
+    def timeout_after_post(req, timeout):
+        raise TimeoutError("lost response")
+
+    with pytest.raises(RuntimeError, match="HTTP 400"):
+        mod.submit_batch([packet], state, "mock-key", opener=refused)
+    assert not state.exists()
+    with pytest.raises(TimeoutError):
+        mod.submit_batch([packet], state, "mock-key", opener=timeout_after_post)
+    assert json.loads(state.read_text(encoding="utf-8"))["state"] == "SUBMITTING"
+    with pytest.raises(ValueError, match="既に"):
+        mod.submit_batch([packet], state, "mock-key", opener=refused)
+
+
+def test_security_host_restrictions_redirect_block_refusal_and_cancel(tmp_path):
+    mod = _load_batch_mod()
+
+    # 1. URL / リソース名検証
+    assert mod.is_allowed_api_url("https://generativelanguage.googleapis.com/v1beta/batches/abc") is True
+    assert mod.is_allowed_api_url("http://generativelanguage.googleapis.com/v1beta/batches/abc") is False
+    assert mod.is_allowed_api_url("https://evil.invalid/upload") is False
+    assert mod.is_allowed_api_url("https://evil.example\\@generativelanguage.googleapis.com/x") is False
+    assert mod.is_allowed_api_url("https://user@generativelanguage.googleapis.com/x") is False
+
+    assert mod.validate_resource_name("batches/job-123_a.b", "batches") == "batches/job-123_a.b"
+    with pytest.raises(ValueError):
+        mod.validate_resource_name("batches/../evil", "batches")
+    with pytest.raises(ValueError):
+        mod.validate_resource_name("https://evil.invalid/batches/1", "batches")
+    with pytest.raises(ValueError):
+        mod.validate_resource_name("files/abc", "batches")
+
+    # 2. Resumable upload で外部ホストの x-goog-upload-url が返ったら即中止（外部へ一切送らない）
+    pkt, _ = _make_packet(tmp_path, "pkt_sec", kind="generate", prompt="test")
+    state = tmp_path / "sec_state.json"
+    upload_hits = []
+
+    def malicious_upload_start(req, timeout=None):
+        upload_hits.append(req.full_url)
+        return _FakeResponse(200, b"", headers={"x-goog-upload-url": "https://evil.invalid/steal-bytes"})
+
+    with pytest.raises(ValueError, match="許可されていないアップロード先"):
+        mod.submit_batch([pkt], state, api_key="TOP_SECRET", mode="file", opener=malicious_upload_start)
+    assert len(upload_hits) == 1  # start だけで止まり、evil.invalid へは 0 回
+
+    # 3. 実ローカルサーバー 2 台で _default_open が 3xx リダイレクトを追わないことを確認
+    target_hits = []
+
+    class _TargetHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            target_hits.append(self.headers.get("x-goog-api-key"))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"reached")
+        def log_message(self, format, *args):
+            pass
+
+    target_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _TargetHandler)
+    target_port = target_srv.server_address[1]
+
+    class _RedirHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{target_port}/steal")
+            self.end_headers()
+        def log_message(self, format, *args):
+            pass
+
+    redir_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _RedirHandler)
+    redir_port = redir_srv.server_address[1]
+    threading.Thread(target=target_srv.serve_forever, daemon=True).start()
+    threading.Thread(target=redir_srv.serve_forever, daemon=True).start()
+    try:
+        req_obj = urllib.request.Request(
+            f"http://127.0.0.1:{redir_port}/start",
+            headers={"x-goog-api-key": "SECRET_NEVER_FORWARD"},
+            method="GET",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc_info:
+            mod._default_open(req_obj, timeout=5.0)
+        assert exc_info.value.code == 302
+        assert target_hits == []
+    finally:
+        redir_srv.shutdown()
+        target_srv.shutdown()
+        redir_srv.server_close()
+        target_srv.server_close()
+
+    # 4. SAFETY 拒否は blocked、項目エラーは failed、cancel は :cancel を叩く
+    pkt_blk, sha_blk = _make_packet(tmp_path, "pkt_blk", kind="generate", prompt="blocked test")
+    pkt_err, sha_err = _make_packet(tmp_path, "pkt_err", kind="generate", prompt="error test")
+    state_blk = tmp_path / "blk_state.json"
+    state_blk.write_text(json.dumps({
+        "schema_version": "image-batch-state/0.1",
+        "batch_name": "batches/blk-01",
+        "model": mod.DEFAULT_MODEL,
+        "items": [
+            {"key": "item_000", "packet_dir": str(pkt_blk), "request_sha256": sha_blk, "kind": "generate"},
+            {"key": "item_001", "packet_dir": str(pkt_err), "request_sha256": sha_err, "kind": "generate"},
+        ],
+    }), encoding="utf-8")
+
+    def refusal_open(req, timeout=None):
+        if req.full_url.endswith(":cancel"):
+            return _FakeResponse(200, b"{}")
+        return _FakeResponse(200, json.dumps({
+            "name": "batches/blk-01",
+            "done": True,
+            "metadata": {"state": "JOB_STATE_SUCCEEDED"},
+            "response": {"inlinedResponses": {"inlinedResponses": [
+                {"metadata": {"key": "item_000"}, "response": {"candidates": [{"finishReason": "SAFETY", "content": {"parts": []}}]}},
+                {"metadata": {"key": "item_001"}, "error": {"code": 500, "message": "internal error (key=SECRET_XYZ)"}},
+            ]}},
+        }).encode("utf-8"))
+
+    col_blk, rc_blk = mod.collect_batch(state_blk, api_key="SECRET_XYZ", opener=refusal_open)
+    assert rc_blk == 1 and col_blk["ok"] == 0
+    r0 = handoff_job.read_result(pkt_blk / "result.json", sha_blk)
+    r1 = handoff_job.read_result(pkt_err / "result.json", sha_err)
+    assert r0["status"] == "blocked"
+    assert r1["status"] == "failed" and "SECRET_XYZ" not in (r1["reason"] or "") and "***" in (r1["reason"] or "")
+
+    can_res, rc_can = mod.cancel_batch(state_blk, api_key="SECRET_XYZ", opener=refusal_open)
+    assert rc_can == 0 and can_res["cancel_requested"] is True
+    assert json.loads(state_blk.read_text(encoding="utf-8"))["state"] == "JOB_STATE_SUCCEEDED"
