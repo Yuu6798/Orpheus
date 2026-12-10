@@ -41,6 +41,7 @@ class Assets:
     plate_size: tuple | None = None     # camera.frame: source の板の大きさ（元画像の全体）。cover なら None（板は描画サイズ）
     background: np.ndarray | None = None  # float32 (H, W, 3) 線形（assets.background 外部背景板。未指定なら None）
     plane_images: dict = field(default_factory=dict)  # plane_id -> (premult_rgb float32 (H,W,3), alpha float32 (H,W))
+    normal: np.ndarray | None = None      # float32 (H, W, 3) 単位法線（assets.normal カメラ空間 +X右/+Y上/+Z手前。未指定なら None）
 
 
 def _open(path, role):
@@ -276,10 +277,12 @@ def resolve_pivot(pivot, assets):
 
 
 def _render_asset_refs(data):
-    """描画と manifest に使う素材。plane が無いときは外部背景板を読み込まない。"""
+    """描画と manifest に使う素材。plane が無いときは外部背景板を、normal_strength > 0 の光が無いときは法線マップを読み込まない。"""
     refs = fxspec.asset_refs(data)
     if not (data["layers"] and data["layers"]["planes"]):
         refs.pop("background", None)
+    if not any(lt.get("normal_strength", 0.0) > 0.0 for lt in data["lights"]):
+        refs.pop("normal", None)
     return refs
 
 
@@ -311,11 +314,27 @@ def load_assets(spec, size):
     rgb = np.asarray(base_image.convert("RGB"))
     plate_u8 = _crop_resize(rgb, box, target)
     background = None
-    bg_rel = _render_asset_refs(data).get("background")
+    render_refs = _render_asset_refs(data)
+    bg_rel = render_refs.get("background")
     if bg_rel:
         bg_image = _open(spec.resolve(bg_rel), "background")
         _check_aspect("background", bg_image, base_size)
         background = to_linear(_crop_resize(np.asarray(bg_image.convert("RGB")), box, target))
+    normal = None
+    normal_rel = render_refs.get("normal")
+    if normal_rel:
+        n_image = _open(spec.resolve(normal_rel), "normal")
+        _check_aspect("normal", n_image, base_size)
+        n_rgb = np.asarray(n_image.convert("RGB"), dtype=np.float32)
+        n_vec = _crop_resize(n_rgb / np.float32(127.5) - np.float32(1.0), box, target)
+        n_len = np.linalg.norm(n_vec, axis=2, keepdims=True)
+        # 各成分の 8bit 量子化誤差 (1/255) 内のベクトルは向きが決まらない。
+        valid_direction = n_len > np.sqrt(3.0) / 255.0 + 1e-6
+        safe_len = np.where(valid_direction, n_len, np.float32(1.0))
+        normal = np.ascontiguousarray(
+            np.where(valid_direction, n_vec / safe_len, np.array([0.0, 0.0, 1.0], dtype=np.float32)),
+            dtype=np.float32,
+        )
     masks = {}
     for mask_id, mask in data["assets"]["masks"].items():
         image = _open(spec.resolve(mask["path"]), f"mask:{mask_id}")
@@ -360,7 +379,7 @@ def load_assets(spec, size):
                 out_rgb = np.ascontiguousarray(np.clip(resized[..., :3], 0.0, out_alpha[..., None]), dtype=np.float32)
                 plane_images[plane["id"]] = (out_rgb, out_alpha)
     return Assets(size=size, plate_u8=plate_u8, plate=to_linear(plate_u8), masks=masks, depth=depth, warnings=warnings,
-                  box=box, plate_size=plate_size, background=background, plane_images=plane_images)
+                  box=box, plate_size=plate_size, background=background, normal=normal, plane_images=plane_images)
 
 
 def describe(spec):

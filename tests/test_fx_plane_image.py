@@ -21,9 +21,9 @@ def _write_rgba(path, rgba):
 
 
 def test_schema_v05_plane_image_exclusivity_and_version_gating(tmp_path):
-    for ver in (fx.SCHEMA_VERSION, fx.SCHEMA_V04, fx.SCHEMA_V03, fx.SCHEMA_V02, fx.SCHEMA_V01):
+    for ver in (fx.SCHEMA_VERSION, fx.SCHEMA_V05, fx.SCHEMA_V04, fx.SCHEMA_V03, fx.SCHEMA_V02, fx.SCHEMA_V01):
         jsonschema.Draft202012Validator.check_schema(fxspec.schema(ver))
-    assert fx.SCHEMA_VERSION == "fx-shot/0.5"
+    assert fx.SCHEMA_V05 == "fx-shot/0.5"
 
     # image のみ指定は 0.5 で有効、asset_refs に plane:<id> が載る
     raw = {
