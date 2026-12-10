@@ -179,10 +179,8 @@ jobs:
       - name: Test
         run: pnpm test
 
-      # 残る指摘は zod (Remotion が版を固定する推移依存。docs/dependencies.md)。
-      # Remotion 更新まで blocking にはせず、警告に留める。
-      - name: pnpm audit (report-only)
-        run: pnpm audit --prod --audit-level=high || echo "::warning::pnpm audit reported advisories (report-only)"
+      - name: Audit production Node dependencies
+        run: pnpm audit --prod --audit-level=high
 
   render-smoke:
     # 合成素材 (mv demo) で Python -> Remotion -> MP4 -> verify の一気通貫を実描画する。
