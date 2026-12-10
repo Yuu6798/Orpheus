@@ -4536,7 +4536,7 @@
       ],
       "maturity": "experimental",
       "reason": "合成素材での展開・穴外保持・アルファ除去・機械計測のみ確認済み。実制作の通し評価は未実施。",
-      "scope": "完了済み layers / cutout パケットから fx 向け背景板・アルファマスク・確認画像と機械計測記録（image-job-unpack/0.1）を書き出す処理。",
+      "scope": "完了済み layers / cutout / upscale パケットから fx 向け背景板・アルファマスク・縦横比補正済み超解像板・確認画像と機械計測記録（image-job-unpack/0.1）を書き出す処理。",
       "evidence": [
         {
           "path": "docs/handoff.md",
