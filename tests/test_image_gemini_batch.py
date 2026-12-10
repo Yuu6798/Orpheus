@@ -38,6 +38,32 @@ def _png_bytes(w: int, h: int, color=(40, 80, 120), mode="RGB") -> bytes:
     return buf.getvalue()
 
 
+@pytest.mark.parametrize(("mode", "color", "lossless"), [
+    ("RGB", (83, 40, 120), False),
+    ("RGB", (83, 40, 120), True),
+    ("RGBA", (83, 40, 120, 117), False),
+])
+def test_webp_result_dimensions(mode, color, lossless):
+    buf = io.BytesIO()
+    Image.new(mode, (37, 19), color).save(buf, format="WEBP", lossless=lossless)
+    assert _load_batch_mod().image_dimensions(buf.getvalue()) == [37, 19]
+
+
+@pytest.mark.parametrize("response", [
+    {"usageMetadata": {"promptTokenCount": 52, "candidatesTokenCount": 100, "thoughtsTokenCount": 0, "totalTokenCount": 152}},
+    {"usage_metadata": {"prompt_token_count": 52, "candidates_token_count": 100, "thoughts_token_count": 0, "total_token_count": 152}},
+])
+def test_result_usage_survives_asset_registration(response):
+    from mv_pipeline.handoff_assets import _flatten_generation_params
+
+    result = {"request_sha256": "a" * 64, "usage": _load_batch_mod()._extract_gc_usage(response)}
+    params = _flatten_generation_params({}, result, "b" * 64)
+    assert params["total_input_tokens"] == 52
+    assert params["total_output_tokens"] == 100
+    assert params["total_thought_tokens"] == 0
+    assert params["total_tokens"] == 152
+
+
 class _FakeResponse:
     def __init__(self, status: int, body: bytes, headers: dict | None = None):
         self.status = status

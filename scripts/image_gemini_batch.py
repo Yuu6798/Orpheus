@@ -193,8 +193,23 @@ def _jpeg_size(raw: bytes) -> tuple[int, int] | None:
     return None
 
 
+def _webp_size(raw: bytes) -> tuple[int, int] | None:
+    if raw[:4] != b"RIFF" or raw[8:12] != b"WEBP":
+        return None
+    chunk = raw[12:16]
+    if chunk == b"VP8X" and len(raw) >= 30:
+        return 1 + int.from_bytes(raw[24:27], "little"), 1 + int.from_bytes(raw[27:30], "little")
+    if chunk == b"VP8L" and len(raw) >= 25 and raw[20] == 0x2f:
+        packed = int.from_bytes(raw[21:25], "little")
+        return 1 + (packed & 0x3fff), 1 + ((packed >> 14) & 0x3fff)
+    if chunk == b"VP8 " and len(raw) >= 30 and raw[23:26] == b"\x9d\x01\x2a":
+        width, height = struct.unpack_from("<HH", raw, 26)
+        return width & 0x3fff, height & 0x3fff
+    return None
+
+
 def image_dimensions(raw: bytes, fallback: list[int] | None = None) -> list[int]:
-    size = _png_size(raw) or _jpeg_size(raw)
+    size = _png_size(raw) or _jpeg_size(raw) or _webp_size(raw)
     if size is not None:
         return [size[0], size[1]]
     if fallback and len(fallback) == 2:
@@ -712,6 +727,16 @@ def _extract_gc_usage(gc_resp: dict) -> dict | None:
     for k, v in usage.items():
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             cleaned[k] = v
+    for canonical, rest, sdk in (
+        ("total_input_tokens", "promptTokenCount", "prompt_token_count"),
+        ("total_output_tokens", "candidatesTokenCount", "candidates_token_count"),
+        ("total_thought_tokens", "thoughtsTokenCount", "thoughts_token_count"),
+        ("total_tokens", "totalTokenCount", "total_token_count"),
+    ):
+        if rest in cleaned:
+            cleaned[canonical] = cleaned[rest]
+        elif sdk in cleaned:
+            cleaned[canonical] = cleaned[sdk]
     return cleaned or None
 
 
