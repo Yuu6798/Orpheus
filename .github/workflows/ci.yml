@@ -61,6 +61,9 @@ jobs:
           fi
           ffmpeg -version
 
+      - name: Build historical output references on this runner
+        run: bash .github/prepare-golden-references.sh
+
       # lint は ruff 設定の導入 (別 PR) 後に追加する。
       - name: Test
         run: |
