@@ -2,7 +2,7 @@ r"""複数の `mv handoff request` パケットを Gemini Batch API（`generateC
 結果を各パケットの `image-job-result/0.1`（`result.json` と `outputs/`）へ回収するアダプタ（**画像を Google の Gemini API へ送る**）。
 
 標準ライブラリだけで動く（追加の依存は要らない）。
-公式 Batch API は `generateContent` エンドポイント（`v1beta/models/{model}:batchGenerateContent`）で動作する。
+公式 Batch API の `v1beta/models/{model}:batchGenerateContent` を使う。既定の画像モデルは `gemini-nano-banana-3`。
 
 - **明示送信ゲート**: `submit` / `cancel` は `--allow-send` が無ければ送信せずに終了コード 2 で止まる（`--dry-run` は送信しない）。
 - **鍵と接続先の制限**: 環境変数 `GEMINI_API_KEY` からだけ読む。鍵を付ける通信先は
@@ -14,9 +14,9 @@ r"""複数の `mv handoff request` パケットを Gemini Batch API（`generateC
   `collect` で既存結果を上書きする前は `<packet>/history/run_NNN/` へ退避し、seed 無しで作った画像を失わないようにする。
 - **生返答の保全と伏せ字**: 各パケットの応答は解析前に `<packet>/response_raw.json` へ保存し、
   正常完了（`ok`）時は巨大な base64 本体・思考 signature を伏せた構造控えに置き換える。
-- **Interactions API 専用機能との違い**:
-  - `kind: "upscale"`（`image_config.task = "upscale"`）は Interactions API 専用のため本スクリプトでは拒否する（`scripts/image_gemini.py` を使用）。
-  - `kind: "edit"` のハードマスク `annotations` も Interactions API 専用。本スクリプトで `edit` を送る場合は元絵・マスク・プロンプトを
+- **超解像とマスク指定編集**:
+  - `kind: "upscale"` は `scripts/image_gemini.py` で送る。本スクリプトは超解像の依頼を送信前に拒否する。
+  - ハードマスクを `annotations` で指定する編集も `scripts/image_gemini.py` を使う。本スクリプトで `edit` を送る場合は元絵・マスク・プロンプトを
     `generateContent` のマルチモーダル入力として送り、回収後に必ず `mv handoff check --job --restore` で範囲外を復元して検査する。
 - **料金は書かない**: トークン数（`usage`）と経過秒数（`elapsed_s`）だけを記録する。
 
@@ -50,7 +50,7 @@ API_BASE = f"https://{API_HOST}/v1beta"
 UPLOAD_BASE = f"https://{API_HOST}/upload/v1beta"
 DOWNLOAD_BASE = f"https://{API_HOST}/download/v1beta"
 
-DEFAULT_MODEL = "gemini-3-pro-image-preview"
+DEFAULT_MODEL = "gemini-nano-banana-3"
 DEFAULT_TIMEOUT_S = 180.0
 INLINE_MAX_BYTES = 18 * 1024 * 1024
 

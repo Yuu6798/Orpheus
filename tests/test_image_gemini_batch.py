@@ -140,6 +140,7 @@ def test_dry_run_allow_send_guard_and_upscale_rejected(tmp_path, monkeypatch, ca
     assert rc == 0
     preview = json.loads(capsys.readouterr().out)
     assert preview["dry_run"] is True
+    assert preview["endpoint"].endswith("/models/gemini-nano-banana-3:batchGenerateContent")
     assert preview["mode"] == "inline"
     assert preview["item_count"] == 2
     assert preview["items"][0]["request_sha256"] == sha1
@@ -153,7 +154,7 @@ def test_dry_run_allow_send_guard_and_upscale_rejected(tmp_path, monkeypatch, ca
     assert "--allow-send" in capsys.readouterr().err
     assert not state.exists()
 
-    # kind=upscale は Interactions API 専用のため送信前に拒否
+    # この Batch アダプタの対象外である upscale は送信前に拒否
     p_up, _ = _make_packet(tmp_path, "pkt_up", kind="upscale", prompt="")
     with pytest.raises(ValueError, match="upscale"):
         mod.build_batch_entries([p_up])
