@@ -23,9 +23,10 @@ def _write_png(path, rgb):
 
 
 def test_schema_v04_and_archived_v03_are_valid_draft_2020_12():
-    for version in (fx.SCHEMA_VERSION, fx.SCHEMA_V03, fx.SCHEMA_V02, fx.SCHEMA_V01):
+    for version in (fx.SCHEMA_VERSION, fx.SCHEMA_V04, fx.SCHEMA_V03, fx.SCHEMA_V02, fx.SCHEMA_V01):
         jsonschema.Draft202012Validator.check_schema(fxspec.schema(version))
-    assert fx.SCHEMA_VERSION == "fx-shot/0.4"
+    assert fx.SCHEMA_V04 == "fx-shot/0.4"
+    assert "background" in fxspec.schema(fx.SCHEMA_V04)["properties"]["assets"]["properties"]
     assert "background" in fxspec.schema(fx.SCHEMA_VERSION)["properties"]["assets"]["properties"]
     assert "background" not in fxspec.schema(fx.SCHEMA_V03)["properties"]["assets"]["properties"]
 

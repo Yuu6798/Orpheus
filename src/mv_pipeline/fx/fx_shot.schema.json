@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "fx-shot/0.4",
-  "description": "演出エンジン fx の 1 ショット設定。実験的で contracts/ の外にある。0.4 は 0.3 に外部で補完した背景の板（assets.background）を足した版、0.3 は 0.2 にカメラの視野の取り方（camera.frame・clamp・punch）と顔の枠（faces）を足した版、0.2 は 0.1 に深度視差の項目（camera.pivot、camera.keys の depth_shift と dolly、assets.depth の下ごしらえ）を足した版で、0.3・0.2・0.1 の spec（fx_shot_0_3.schema.json・fx_shot_0_2.schema.json・fx_shot_0_1.schema.json）もそのまま読める（新しい項目は既定値になり、絵は同じ）。座標（light.position・camera.center）は元画像（基準画像）の正規化座標 0..1、長さ（light.radius・emitter.size）は元画像の幅が基準。出力の縦横比が違って cover で切られても、被写体・マスクに対する位置と大きさは変わらない（cover の切り出し後の画面ではなく元画像で解釈する）。カメラが動いても光と対象は一緒に動く。時間は秒（ショット時刻）、色は sRGB 0-255。`x_` で始まる鍵はどの階層でも許す（作品ごとの試行用。描画には使われない）。",
+  "title": "fx-shot/0.5",
+  "description": "演出エンジン fx の 1 ショット設定。実験的で contracts/ の外にある。0.5 は 0.4 に独立した透過 RGBA 画像を plane へ直接載せる口（layers.planes[].image）を足した版、0.4 は 0.3 に外部で補完した背景の板（assets.background）を足した版、0.3 は 0.2 にカメラの視野の取り方（camera.frame・clamp・punch）と顔の枠（faces）を足した版、0.2 は 0.1 に深度視差の項目（camera.pivot、camera.keys の depth_shift と dolly、assets.depth の下ごしらえ）を足した版で、0.4・0.3・0.2・0.1 の spec（fx_shot_0_4.schema.json・fx_shot_0_3.schema.json・fx_shot_0_2.schema.json・fx_shot_0_1.schema.json）もそのまま読める（新しい項目は既定値になり、絵は同じ）。座標（light.position・camera.center）は元画像（基準画像）の正規化座標 0..1、長さ（light.radius・emitter.size）は元画像の幅が基準。出力の縦横比が違って cover で切られても、被写体・マスクに対する位置と大きさは変わらない（cover の切り出し後の画面ではなく元画像で解釈する）。カメラが動いても光と対象は一緒に動く。時間は秒（ショット時刻）、色は sRGB 0-255。`x_` で始まる鍵はどの階層でも許す（作品ごとの試行用。描画には使われない）。",
   "type": "object",
   "required": ["schema_version", "output", "duration_s", "assets"],
   "properties": {
-    "schema_version": {"const": "fx-shot/0.4"},
+    "schema_version": {"const": "fx-shot/0.5"},
     "output": {
       "type": "object",
       "required": ["width", "height"],
@@ -320,10 +320,15 @@
     },
     "plane": {
       "type": "object",
-      "required": ["id", "mask"],
+      "required": ["id"],
+      "oneOf": [{"required": ["mask"]}, {"required": ["image"]}],
       "properties": {
         "id": {"$ref": "#/$defs/id"},
         "mask": {"$ref": "#/$defs/id"},
+        "image": {
+          "$ref": "#/$defs/path",
+          "description": "独立した透過 RGBA 画像のパス（fx-shot/0.5。mask の代わりに指定する）。基準画像と同じ縦横比（誤差 1%）であること。裏側が補完済みのパーツ層や小物・霧などをそのまま plane として視差・drift 移動できる。"
+        },
         "z": {"type": "number", "default": 0},
         "parallax": {"type": "number", "minimum": 0, "maximum": 4, "default": 1.0},
         "drift_px": {"$ref": "#/$defs/vec2", "default": [0, 0]}

@@ -40,6 +40,7 @@ class Assets:
     box: tuple = (0.0, 0.0, 1.0, 1.0)   # cover の切り出し (x0, y0, x1, y1)。元画像の正規化座標
     plate_size: tuple | None = None     # camera.frame: source の板の大きさ（元画像の全体）。cover なら None（板は描画サイズ）
     background: np.ndarray | None = None  # float32 (H, W, 3) 線形（assets.background 外部背景板。未指定なら None）
+    plane_images: dict = field(default_factory=dict)  # plane_id -> (premult_rgb float32 (H,W,3), alpha float32 (H,W))
 
 
 def _open(path, role):
@@ -339,8 +340,27 @@ def load_assets(spec, size):
         if not informative:
             depth = None  # 警告と描画を一致させる: 深度視差も light の depth ゲートも無効にする
             warnings.append("深度画像がほぼ一定のため、深度は使いません（深度視差と light の depth 指定も無効）")
+    plane_images = {}
+    if data.get("layers"):
+        for plane in data["layers"]["planes"]:
+            if plane.get("image"):
+                pimg = _open(spec.resolve(plane["image"]), f"plane:{plane['id']}")
+                _check_aspect(f"plane:{plane['id']}", pimg, base_size)
+                if not pimg.has_transparency_data:
+                    raise PipelineError(f"plane:{plane['id']} の画像にはアルファが必要です: {plane['image']}")
+                rgba = np.asarray(pimg.convert("RGBA"))
+                alpha_f = rgba[..., 3].astype(np.float32) / 255.0
+                # 線形光の乗算済みアルファで切り出し・縮小し、透過境界の暗フリンジを防ぐ
+                premult = np.empty(rgba.shape[:2] + (4,), dtype=np.float32)
+                premult[..., :3] = to_linear(rgba[..., :3]) * alpha_f[..., None]
+                premult[..., 3] = alpha_f
+                resized = _crop_resize(premult, box, target)
+                out_alpha = np.ascontiguousarray(np.clip(resized[..., 3], 0.0, 1.0), dtype=np.float32)
+                # 3 次補間で行き過ぎた RGB を乗算済みの範囲に戻す。alpha が 0 の画素には色を残さない。
+                out_rgb = np.ascontiguousarray(np.clip(resized[..., :3], 0.0, out_alpha[..., None]), dtype=np.float32)
+                plane_images[plane["id"]] = (out_rgb, out_alpha)
     return Assets(size=size, plate_u8=plate_u8, plate=to_linear(plate_u8), masks=masks, depth=depth, warnings=warnings,
-                  box=box, plate_size=plate_size, background=background)
+                  box=box, plate_size=plate_size, background=background, plane_images=plane_images)
 
 
 def describe(spec):
