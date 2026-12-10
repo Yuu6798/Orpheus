@@ -22,7 +22,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 from . import handoff_job
 from .io import PipelineError, atomic_json, sha256
@@ -500,7 +500,6 @@ def _unpack_cutout(
 
 def _unpack_upscale(
     packet_dir: Path,
-    request: dict,
     request_sha: str,
     result: dict,
     base_path: Path,
@@ -516,8 +515,12 @@ def _unpack_upscale(
     src_path = handoff_job._safe_packet_file(packet_dir, src_item["file"])
     with Image.open(src_path) as raw:
         orig_mode = raw.mode
-        up_rgb_img = raw.convert("RGB")
-    uw, uh = up_rgb_img.size
+        up_img = ImageOps.exif_transpose(raw)
+        if up_img.has_transparency_data and up_img.mode not in ("RGBA", "LA"):
+            up_img = up_img.convert("RGBA")
+        elif up_img.mode not in ("L", "LA", "RGB", "RGBA", "I;16"):
+            up_img = up_img.convert("RGB")
+    uw, uh = up_img.size
 
     base_aspect = bw / max(1, bh)
     out_aspect = uw / max(1, uh)
@@ -529,12 +532,12 @@ def _unpack_upscale(
     aligned_w = max(2, 2 * int(round((bw * min_scale) / 2.0)))
     aligned_h = max(2, 2 * int(round((bh * min_scale) / 2.0)))
     aspect_corrected = aspect_err > 1e-4 and (aligned_w, aligned_h) != (uw, uh)
-    aligned_img = up_rgb_img.resize((aligned_w, aligned_h), Image.Resampling.LANCZOS) if aspect_corrected else up_rgb_img
+    aligned_img = up_img.resize((aligned_w, aligned_h), Image.Resampling.LANCZOS) if aspect_corrected else up_img
     aligned_path = out_dir / "upscaled_aligned.png"
-    handoff_job._save_clean_png(aligned_img, aligned_path)
+    handoff_job._save_clean_png(aligned_img, aligned_path, mode=aligned_img.mode)
 
     # 元解像度へ面積平均 (BOX) で縮小戻しした差を計測
-    down_raw = np.asarray(up_rgb_img.resize((bw, bh), Image.Resampling.BOX), dtype=np.float32)
+    down_raw = np.asarray(up_img.convert("RGB").resize((bw, bh), Image.Resampling.BOX), dtype=np.float32)
     diff_raw = np.abs(down_raw - base_rgb)
     full_mask = np.ones((bh, bw), dtype=bool)
     raw_stats = {
@@ -544,7 +547,7 @@ def _unpack_upscale(
     }
 
     if aspect_corrected:
-        down_aligned = np.asarray(aligned_img.resize((bw, bh), Image.Resampling.BOX), dtype=np.float32)
+        down_aligned = np.asarray(aligned_img.convert("RGB").resize((bw, bh), Image.Resampling.BOX), dtype=np.float32)
         diff_aligned = np.abs(down_aligned - base_rgb)
         aligned_stats = {
             **_diff_stats(diff_aligned),
@@ -556,17 +559,12 @@ def _unpack_upscale(
 
     # 中央部の 1:1 拡大比較プレビュー（左: 元絵 bicubic / 右: upscaled_aligned.png）
     aw, ah = aligned_img.size
-    crop_frac = 0.30
-    bx0, by0 = int(bw * (0.5 - crop_frac / 2)), int(bh * (0.5 - crop_frac / 2))
-    bx1, by1 = max(bx0 + 16, int(bw * (0.5 + crop_frac / 2))), max(by0 + 16, int(bh * (0.5 + crop_frac / 2)))
-    ax0, ay0 = int(aw * (0.5 - crop_frac / 2)), int(ah * (0.5 - crop_frac / 2))
-    ax1, ay1 = max(ax0 + 16, int(aw * (0.5 + crop_frac / 2))), max(ay0 + 16, int(ah * (0.5 + crop_frac / 2)))
-
-    crop_up = aligned_img.crop((ax0, ay0, ax1, ay1))
-    tw = min(crop_up.width, 560)
-    th = max(64, int(round(crop_up.height * (tw / crop_up.width))))
-    crop_up = crop_up.resize((tw, th), Image.Resampling.LANCZOS)
-    crop_base = base_rgb_img.crop((bx0, by0, bx1, by1)).resize((tw, th), Image.Resampling.BICUBIC)
+    tw = min(aw, 560, max(16, round(aw * 0.30)))
+    th = min(ah, 560, max(16, round(ah * 0.30)))
+    x0, y0 = (aw - tw) // 2, (ah - th) // 2
+    crop_up = aligned_img.crop((x0, y0, x0 + tw, y0 + th)).convert("RGB")
+    base_box = (x0 * bw / aw, y0 * bh / ah, (x0 + tw) * bw / aw, (y0 + th) * bh / ah)
+    crop_base = base_rgb_img.resize((tw, th), Image.Resampling.BICUBIC, box=base_box)
 
     pad = 12
     header_h = 28
@@ -643,7 +641,13 @@ def unpack_packet(
             f"結果が ok ではないため展開できません（status={result['status']}, reason={result.get('reason')}）"
         )
 
-    base_item = next((i for i in (request.get("inputs") or []) if i.get("role") == "base"), None)
+    inputs = request.get("inputs") or []
+    bases = [item for item in inputs if item.get("role") == "base"]
+    if kind == "upscale" and len(inputs) == 1:
+        bases = inputs
+    if kind == "upscale" and (len(bases) != 1 or len(result["outputs"]) != 1):
+        raise PipelineError("upscale の展開には比較対象を一意に決められる元絵 1 枚と出力 1 枚が必要です")
+    base_item = next(iter(bases), None)
     if base_item is None:
         raise PipelineError("依頼の束に role='base' の入力がありません")
     base_path = handoff_job._safe_packet_file(packet_dir, base_item["file"])
@@ -665,7 +669,7 @@ def unpack_packet(
         )
     else:
         report = _unpack_upscale(
-            packet_dir, request, request_sha, result, base_path, out_dir,
+            packet_dir, request_sha, result, base_path, out_dir,
             int(shift_radius),
         )
 

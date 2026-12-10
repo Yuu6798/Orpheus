@@ -331,3 +331,59 @@ def test_unpack_upscale_corrects_aspect_quantization_and_measures_downscale_diff
     assert rep2["downscale_vs_base_raw"]["mae"] == 0.0
     assert Image.open(out2 / "upscaled_aligned.png").size == (320, 180)
 
+
+@pytest.mark.parametrize("height", [128, 144])
+def test_unpack_upscale_preserves_oriented_rgba_and_previews_actual_pixels(tmp_path, height):
+    y, x = np.indices((height, 2048))
+    pixels = np.stack([x % 256, y % 256, (x % 2) * 255, (x % 3) * 127], axis=-1).astype(np.uint8)
+    output = Image.fromarray(pixels)
+    expected_size = (2048, 128)
+    base = tmp_path / "base.png"
+    output.convert("RGB").resize((256, 16)).save(base)
+    job = _make_job(tmp_path, "upscale", base)
+    exif = Image.Exif()
+    exif[274] = 6
+    rotated = tmp_path / "oriented.png"
+    output.transpose(Image.Transpose.ROTATE_90).save(rotated, exif=exif)
+    _, packet = handoff_job.take_result(job, rotated)
+
+    report, out = handoff_unpack.unpack_packet(packet, shift_radius=0)
+    assert report["output_size"] == [2048, height]
+    assert report["aspect_corrected"] == (height != 128)
+    assert report["aligned_size"] == list(expected_size)
+    expected = output.resize(expected_size, Image.Resampling.LANCZOS)
+    with Image.open(out / report["upscaled_aligned"]) as aligned:
+        assert aligned.mode == "RGBA"
+        assert np.array_equal(np.asarray(aligned), np.asarray(expected))
+    with Image.open(out / report["preview"]) as preview:
+        width = (preview.width - 36) // 2
+        height = preview.height - 52
+        x0, y0 = (expected.width - width) // 2, (expected.height - height) // 2
+        right = preview.crop((24 + width, 40, 24 + 2 * width, 40 + height))
+        assert np.array_equal(np.asarray(right), np.asarray(expected.convert("RGB"))[y0:y0+height, x0:x0+width])
+
+
+@pytest.mark.parametrize("roles,output_count,supported", [
+    (["reference"], 1, True),
+    (["base", "reference"], 1, True),
+    (["base", "base"], 1, False),
+    (["base"], 2, False),
+])
+def test_unpack_upscale_requires_unambiguous_comparison(tmp_path, roles, output_count, supported):
+    base = tmp_path / "base.png"
+    Image.new("RGB", (48, 32)).save(base)
+    job = {"schema_version": "image-job/0.1", "kind": "upscale",
+           "inputs": [{"role": role, "path": base.name} for role in roles]}
+    job_path = tmp_path / "job.json"
+    job_path.write_text(json.dumps(job), encoding="utf-8")
+    images = tmp_path / "images"
+    images.mkdir()
+    for index in range(output_count):
+        Image.new("RGB", (96, 64)).save(images / f"{index}.png")
+    _, packet = handoff_job.take_result(job_path, images)
+    if supported:
+        report, _ = handoff_unpack.unpack_packet(packet)
+        assert report["base_size"] == [48, 32]
+    else:
+        with pytest.raises(PipelineError, match="比較対象"):
+            handoff_unpack.unpack_packet(packet)

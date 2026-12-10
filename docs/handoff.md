@@ -72,7 +72,8 @@ uv run mv handoff unpack PACKET_OR_JOB [--out DIR] [--alpha-threshold 16] [--hol
   - `--alpha-threshold`（既定 16）未満の低アルファごみを 0 に切った透過 PNG（`cutout_clean.png`）、`base` 寸法の 8 bit アルファマスク（`mask_cutout.png`、`mv fx masks` や `fx-shot/0.4` 向け）、市松背景の確認画像（`cutout_preview.png`）を書き出す。
   - 計測値: 面積・半透明割合・除去画素数（`cleaned_pixels`）・bbox、不透明領域（`alpha >= 240`）での元絵との色差と位置ずれ（`best_shift_px`）。
 - **`upscale`**:
-  - 64 px 刻みの丸め等で縦横比が元絵とわずかにずれた出力を元絵の縦横比（偶数寸法）へ戻した `upscaled_aligned.png`（ずれが無ければそのまま無変換で書き出し）と、中央部の 1:1 拡大比較画像（`upscale_preview.png`）を書き出す。
+  - 入力が 1 枚ならその画像、入力が複数なら唯一の `base` を、出力 1 枚と比較する。複数の元絵や出力の対応関係を指定できないため、そのような束の展開はエラーになる。
+  - 64 px 刻みの丸め等で縦横比が元絵とずれた出力を、元絵の比率を目標に偶数寸法にそろえた `upscaled_aligned.png` と、中央部を出力の原寸で切り出した比較画像（`upscale_preview.png`）を書き出す。EXIF の向きと透過を反映し、比率補正が不要なら拡縮しない。
   - 計測値: 倍率（`scale_x` / `scale_y`）、縦横比誤差（`aspect_error_fraction`）、`fx` 1% 互換判定、元解像度へ面積平均（`BOX`）で縮め戻したときの元絵との差（`mae` / `median` / `p95` / `p99` / `max`）と位置ずれ（`best_shift_px`）。
 
 ## 確かめたこと
