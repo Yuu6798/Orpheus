@@ -192,7 +192,7 @@ def pixel_sha256(path):
     """画像の生の画素列（mode・幅・高さ・バイト列）の sha256。C2PA 等のチャンク差と独立に画素の一致を照合できる。"""
     try:
         with Image.open(path) as image:
-            raw = image.convert("RGBA") if "A" in image.getbands() else image.convert("RGB")
+            raw = image.convert("RGBA" if image.has_transparency_data else "RGB")
             header = f"{raw.mode}:{raw.width}x{raw.height}:".encode("ascii")
             return hashlib.sha256(header + raw.tobytes()).hexdigest()
     except OSError as error:
@@ -206,7 +206,7 @@ def _inspect_image(path):
             fmt = (raw.format or Path(path).suffix.lstrip(".").upper() or "UNKNOWN").upper()
             image = ImageOps.exif_transpose(raw)
             has_alpha = False
-            if "A" in image.getbands() or "transparency" in image.info:
+            if image.has_transparency_data:
                 rgba = image.convert("RGBA")
                 alpha = np.asarray(rgba.getchannel("A"), dtype=np.uint8)
                 has_alpha = bool((alpha < 255).any())
@@ -215,9 +215,12 @@ def _inspect_image(path):
         raise PipelineError(f"画像を読めません: {path}（{error}）") from error
 
 
-def _save_clean_png(image: Image.Image, path: Path) -> None:
+def _save_clean_png(image: Image.Image, path: Path, *, mode: str | None = None) -> None:
     """tEXt / iTXt / zTXt / eXIf 等のメタデータを落として画素データだけの PNG を書く。"""
-    mode = image.mode if image.mode in ("L", "RGB", "RGBA") else ("RGBA" if "A" in image.getbands() else "RGB")
+    if mode is None:
+        mode = "L" if image.mode == "L" else "RGB"
+        if image.has_transparency_data:
+            mode = "RGBA"
     converted = image if image.mode == mode else image.convert(mode)
     clean = Image.frombytes(converted.mode, converted.size, converted.tobytes())
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -427,8 +430,10 @@ def write_packet(job_path, out=None):
         bases = [item for item in raw_inputs if item["role"] == "base"]
         if len(bases) != 1:
             raise PipelineError(f"edit の依頼には role='base' の入力がちょうど 1 つ必要です（現在 {len(bases)} 個）")
-        has_mask_input = any(item["role"] == "mask" for item in raw_inputs)
-        if not has_mask_input and not regions:
+        mask_count = sum(item["role"] == "mask" for item in raw_inputs)
+        if mask_count > 1:
+            raise PipelineError("edit の依頼に指定できる role='mask' の入力は 1 つまでです")
+        if not mask_count and not regions:
             raise PipelineError("edit の依頼には regions または role='mask' の入力が必要です")
     elif kind == "upscale":
         if prompt:
@@ -498,7 +503,7 @@ def write_packet(job_path, out=None):
             sent_w, sent_h = work.size
             _validate_edit_dimensions(sent_w, sent_h)
             base_out = inputs_dir / "base.png"
-            _save_clean_png(work, base_out)
+            _save_clean_png(work, base_out, mode="RGB")
 
         prepared_inputs.append({
             "role": "base",
@@ -523,7 +528,7 @@ def write_packet(job_path, out=None):
                 raise PipelineError(f"マスク画像の大きさ（{mw}×{mh}）が元絵（{sent_w}×{sent_h}）と一致しません")
             with Image.open(explicit_mask["source_path"]) as mraw:
                 mimg = ImageOps.exif_transpose(mraw).convert("L")
-                _save_clean_png(mimg, mask_out)
+                _save_clean_png(mimg, mask_out, mode="L")
                 mask_pixels = int((np.asarray(mimg, dtype=np.uint8) > 127).sum())
             mask_src_name = explicit_mask["source_name"]
             mask_src_sha = explicit_mask["source_sha256"]
@@ -585,15 +590,17 @@ def write_packet(job_path, out=None):
         }
     else:
         # edit 以外（layers, cutout, depth, normal, upscale, generate）も必ず画素だけ書き直してメタデータ（tEXt 等）を落とす
-        ref_idx = 0
+        role_counts = dict.fromkeys(INPUT_ROLES, 0)
         for entry in resolved_entries:
-            if entry["role"] == "base":
-                rel = "inputs/base.png"
-            elif entry["role"] == "mask":
-                rel = "inputs/mask.png"
+            role = entry["role"]
+            index = role_counts[role]
+            role_counts[role] += 1
+            if role == "reference":
+                rel = f"inputs/ref_{index:02d}.png"
+            elif index == 0:
+                rel = f"inputs/{role}.png"
             else:
-                rel = f"inputs/ref_{ref_idx:02d}.png"
-                ref_idx += 1
+                rel = f"inputs/{role}_{index:02d}.png"
             dest = packet_dir / rel
             with Image.open(entry["source_path"]) as raw_img:
                 _save_clean_png(ImageOps.exif_transpose(raw_img), dest)

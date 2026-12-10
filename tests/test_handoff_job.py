@@ -335,6 +335,58 @@ def test_png_text_metadata_stripped_for_layers_and_upscale(tmp_path):
         assert b"SecretLocalTool" not in raw_bytes and b"tEXt" not in raw_bytes
 
 
+def test_upscale_preserves_individual_inputs_for_repeated_roles(tmp_path):
+    inputs = []
+    roles = ["base", "mask", "reference", "mask", "base", "reference"]
+    for index, role in enumerate(roles):
+        name = f"input_{index}.png"
+        Image.new("RGB", (2, 2), (index, 0, 0)).save(tmp_path / name)
+        inputs.append({"role": role, "path": name})
+    job_path = tmp_path / "upscale.json"
+    job_path.write_text(json.dumps({"schema_version": "image-job/0.1", "kind": "upscale", "inputs": inputs}))
+    packet_path, request, _ = handoff_job.write_packet(job_path)
+    assert len({item["file"] for item in request["inputs"]}) == len(inputs)
+    for index, item in enumerate(request["inputs"]):
+        path = packet_path.parent / item["file"]
+        assert item["sha256"] == sha256(path)
+        with Image.open(path) as image:
+            assert image.getpixel((0, 0)) == (index, 0, 0)
+
+
+@pytest.mark.parametrize("mode", ["P", "RGB", "L"])
+def test_png_transparency_key_survives_packet_sanitizing(tmp_path, mode):
+    src = tmp_path / "transparent.png"
+    image = Image.new(mode, (2, 1))
+    if mode == "P":
+        image.putpalette([10, 20, 30, 40, 50, 60])
+    image.putpixel((1, 0), (1, 2, 3) if mode == "RGB" else 1)
+    transparency = {"P": bytes([0, 170]), "RGB": (0, 0, 0), "L": 0}[mode]
+    metadata = PngImagePlugin.PngInfo()
+    metadata.add_text("Comment", "private")
+    image.save(src, transparency=transparency, pnginfo=metadata)
+    job_path = tmp_path / "cutout.json"
+    job = {"schema_version": "image-job/0.1", "kind": "cutout", "inputs": [{"role": "base", "path": src.name}]}
+    job_path.write_text(json.dumps(job))
+    packet_path, request, _ = handoff_job.write_packet(job_path)
+    item = request["inputs"][0]
+    with Image.open(src) as original, Image.open(packet_path.parent / item["file"]) as clean:
+        assert clean.mode == "RGBA"
+        assert clean.tobytes() == original.convert("RGBA").tobytes()
+        assert "Comment" not in clean.info
+    assert item["pixel_sha256"] == handoff_job.pixel_sha256(src)
+
+
+def test_edit_rejects_multiple_masks(tmp_path):
+    job = {
+        "schema_version": "image-job/0.1", "kind": "edit", "prompt": "edit both masks",
+        "inputs": [{"role": role, "path": f"{index}.png"} for index, role in enumerate(("base", "mask", "mask"))],
+    }
+    job_path = tmp_path / "edit.json"
+    job_path.write_text(json.dumps(job))
+    with pytest.raises(PipelineError, match="role='mask'"):
+        handoff_job.write_packet(job_path)
+
+
 def test_validation_guards_and_base_sha256_check(tmp_path):
     # 300×300 の元絵は手元で停止
     small = _write_rgb(tmp_path / "small.png", np.full((300, 300, 3), 80, dtype=np.uint8))
