@@ -20,7 +20,7 @@ PR の本文だけに書いた結果は、資料を読んで動くエージェ�
 | `eval.shorts_inspect.with_without.2026-12-01` | 2026-12-01 | 30 秒の歌詞付き Shorts を作る依頼と、映像を検品して 1 回直す依頼で、Orpheus を使う側と使わない側 | 歌詞付き Shorts と映像の検品の 2 課題（各 3 組）で、Orpheus を使う側はトークン 2.21 倍・1.31 倍、時間 1.12 倍・0.95 倍、ツール呼び出し 1.61 倍・1.47 倍（Shorts・検品の順、平均）。事前に決めた「トークンと時間がともに 2 割以上少ない」には、どちらも届かなかった。技術の採点は 12 本とも合格し、出来の匿名判定はしていない。Shorts の Orpheus を使う側は 3 本とも FFmpeg 9.1 で書き出しが一度止まった（#330 で直した） | `workflow.lyric_mv`・`workflow.external_renderer`・`workflow.inspect_and_repair`・`mv.inspect.check` |
 | `eval.inspect.cue_reclassification.2026-12-07` | 2026-12-07 | 同じ検出イベントに対するcueの説明と、先頭表の閲覧順 | 同じ実制作の検品7報告・851件を再検出せずに表示だけ再分類し、旧一覧のcue無し54件に対し、未説明の信号を含む出来事は306件になった。freezeを含む106件はすべて未説明として残る。各報告の先頭最大30件には合計147件、そのうちfreezeは62件。検出率・真偽・閲覧時間は測っていない | `mv.inspect.check` |
 | `eval.perf_optimization.microbench.2026-12-09` | 2026-12-09 | PR #344（`a5edab68` → `68ed17f`）のアルゴリズム・ROI・キャッシュ最適化の前後（合成入力・交互 3 周） | a5edab68 と 68ed17f の交互 3 周比較（単一 Windows 端末・合成入力）で、大きなメッシュの衝突判定・押し出しが 0.04〜0.06 倍、狭い帯の overlay 合成が 0.08 倍、全有限系列の spikes が 0.08 倍・重複少数の _frozen が 0.01 倍になったが、入力の形しだいで効かない・遅くなる場合がある（先頭 NaN の spikes は 0.87 倍、全面 overlay は 1.05 倍、小さいメッシュの closest_points は 1.55〜1.69 倍、int64 超過の spatial.nearest は 2.83〜4.78 倍、build_catalog 初回は 1.27 倍） | `model3d.collision.push_out`・`model3d.mesh.transfer_parts`・`model3d.texture.project_reference`・`mv.overlay`・`mv.fx.clips`・`mv.inspect.check`・`mv.gate.flashes`・`orpheus.search` |
-| `eval.external_image.nb3_trial.2026-12-10` | 2026-12-10 | 外部画像アダプタ（Gemini Nano Banana 3 実 API 6 種・7 送信）と `mv handoff` / `fx-shot/0.4` 接続の機械計測（単一素材・単発試行） | Gemini Nano Banana 3 実 API の 6 種・7 送信は全 7 件とも 1 回の同期 POST（store: false）で PNG を返却（14.1〜207.9 秒、3,753〜24,984 トークン）。1K edit の生出力は範囲外 364 画素がドリフト（最大差 38）したが、mv handoff check --job --restore で範囲外変化を 0 画素へ復元した。2K layers の背景板は前景外 MAE 2.29（fx-shot/0.4 で穴外ビット一致）、cutout は低アルファ塵 13,475 画素を除去、depth は Turbo 復号で未復号 0.65%、normal は単位長 93.4%・z>0 99.9%、4K upscale は 64px 量子化による 1.51% アスペクト比誤差を検出・補正し BOX 縮小戻し MAE 4.45 を確認した（単一素材の単発試行） | `mv.handoff.run`・`mv.handoff.check`・`mv.handoff.unpack`・`mv.fx.render` |
+| `eval.external_image.nb3_trial.2026-12-10` | 2026-12-10 | 外部画像アダプタ（Gemini Nano Banana 3 実 API 6 種・7 送信）と `mv handoff` / `fx-shot/0.4` 接続の機械計測（元絵 2 枚と派生画像 1 枚、各条件 1 回） | Gemini Nano Banana 3 実 API の 6 種・7 送信は全 7 件とも 1 回の同期 POST（store: false）で PNG を返却（14.1〜207.9 秒、3,753〜24,984 トークン）。1K edit で範囲外の RGB 差が許容差 8 を超えたのは 364 画素（最大差 38）で、復元画像の範囲外は元絵と一致した。2K layers の背景層は前景外 MAE 2.29（fx-shot/0.4 で穴外ビット一致）、cutout は低アルファ画素 13,475 個を除去。depth は Turbo LUT からの RGB 距離が 64 を超えた画素が 0.65%、normal は長さが 1.0±0.15 内の画素が 93.4%、z>0 が 99.9%。4K upscale では縦横比誤差 1.51% を補正し、BOX 縮小戻し MAE は 4.45 だった（元絵 2 枚と派生画像 1 枚、各条件 1 回） | `mv.handoff.run`・`mv.handoff.check`・`mv.handoff.unpack`・`mv.fx.render` |
 
 ## まだ測っていないこと
 
@@ -178,7 +178,9 @@ setup と Codex 依頼文を更新後に再取得し、本文と SHA-256 が保�
 
 ## 外部画像アダプタ（Gemini Nano Banana 3）実送信・接続計測（2026-12-10）
 
-`eval.external_image.nb3_trial.2026-12-10` は、`scripts/image_gemini.py`（`model: gemini-nano-banana-3`、`store: false`、`response_format.mime_type: image/png`）を用いた 6 種・計 7 回の実 API 送信と、`mv handoff check --job`・`mv handoff unpack`・`fx-shot/0.4` 接続の機械計測を記録したもの（`kind: static_proxy`、単一素材・単発試行、エージェント比較なし）。
+`eval.external_image.nb3_trial.2026-12-10` は、`scripts/image_gemini.py`（`model: gemini-nano-banana-3`、`store: false`、`response_format.mime_type: image/png`）を用いた 6 種・計 7 回の実 API 送信と、`mv handoff check --job`・`mv handoff unpack`・`fx-shot/0.4` 接続の機械計測を記録したもの（`kind: static_proxy`、元絵 2 枚と派生画像 1 枚、各条件 1 回、エージェント比較なし）。
+
+公開記録には試行者の集計値を掲載する。元の応答・画像・計測ファイルは非公開。
 
 - **入力素材（非公開）**:
   - 合成ポートレート 1 枚（1024×1024 RGB）：`edit`（1K hard mask）
@@ -189,19 +191,19 @@ setup と Codex 依頼文を更新後に再取得し、本文と SHA-256 が保�
 
 | 種別 | 入力 → 出力 | 所要時間 | トークン（入力 / 出力 / 思考 / 合計） | 主な機械計測（`check` / `unpack`） |
 | --- | --- | ---: | ---: | --- |
-| `edit`（1K, hard mask） | 1024×1024 → 1024×1024×1 | 14.09 s | 2,291 / 1,120 / 716 / 4,127 | 生出力は範囲外 364 画素変化（最大差 38.0）→ `--restore` で 0 画素（最大差 0.0、範囲内 3,485 画素変化、`pass`）。2 回目の `mv handoff run`（`--allow-send` なし）で `cached: true` |
+| `edit`（1K, hard mask） | 1024×1024 → 1024×1024×1 | 14.09 s | 2,291 / 1,120 / 716 / 4,127 | 生出力は範囲外の 364 画素で RGB 差が許容差 8 を超えた（最大差 38.0）。復元画像では 0 画素（最大差 0.0、範囲内 3,485 画素変化、`pass`）。2 回目の `mv handoff run`（`--allow-send` なし）で `cached: true` |
 | `layers`（2K, 静止画, `thinking: high`） | 1672×941 → 2720×1530×5 | 139.10 s | 1,165 / 8,400 / 13,536 / 23,101 | `layer_00_is_background: true`、前景和集合外（62.4%）の背景層 MAE 2.29（p95 6.0、ずれ 0,0）、順方向再合成 MAE 12.05（中央値 3.0）。`fx-shot/0.4` の `assets.background` で穴外 71.1% ビット一致 |
 | `layers`（2K, 透過人物単体, `thinking: high`） | 2720×1530 → 2720×1530×6 | 207.92 s | 1,201 / 11,663 / 12,120 / 24,984 | `layer_00_is_background: false`（全 6 層を前景判定）、RGBA 順方向再合成 MAE 13.76（中央値 3.0）vs 逆方向 17.71 |
 | `cutout`（2K, transparent） | 1672×941 → 2720×1530×1 RGBA | 23.03 s | 1,155 / 1,680 / 918 / 3,753 | 低アルファ塵 13,475 画素（alpha 1..15、0.32%）を除去、面積比 0.2484・半透明比 0.0155・ずれ (0,0)、不透明部 RGB MAE 19.07（中央値 6.0） |
-| `depth`（2K, `thinking: high`） | 1672×941 → 2720×1530×1 RGB | 68.06 s | 1,147 / 1,680 / 6,720 / 9,547 | Turbo RGB 自動検出→16 bit PNG 復号。LUT 残差平均 36.56 RGB、未復号（>64 RGB）0.65%、p02〜p98 幅 0.869（0.043〜0.912） |
-| `normal`（2K, `thinking: high`） | 1672×941 → 2720×1530×1 RGB | 69.49 s | 1,167 / 2,787 / 7,413 / 11,367 | 単位法線長平均 0.9665、1.0±0.15 内 93.4%、カメラ向き（z>0）99.9% |
-| `upscale`（4K, text/aspect なし） | 1672×941 → 5376×3072×1 RGB | 29.74 s | 1 / 3,780 / 0 / 3,781 | 64px 量子化でアスペクト比誤差 1.51%（1.777→1.750、`fx` 互換 `false`）→ `5376×3026` へ自動補正。元解像度への BOX 縮小戻し MAE 4.45（中央値 2.0、p95 18.0、ずれ 0,0） |
+| `depth`（2K, `thinking: high`） | 1672×941 → 2720×1530×1 RGB | 68.06 s | 1,147 / 1,680 / 6,720 / 9,547 | Turbo RGB 自動検出→16 bit PNG 復号。LUT 残差平均 36.56 RGB、LUT との RGB 距離が 64 を超えた画素は 0.65%、p02〜p98 幅 0.869（0.043〜0.912） |
+| `normal`（2K, `thinking: high`） | 1672×941 → 2720×1530×1 RGB | 69.49 s | 1,167 / 2,787 / 7,413 / 11,367 | 入力法線の長さの平均 0.9665、1.0±0.15 内 93.4%、カメラ向き（z>0）99.9% |
+| `upscale`（4K, text/aspect なし） | 1672×941 → 5376×3072×1 RGB | 29.74 s | 1 / 3,780 / 0 / 3,781 | 出力寸法は 64 px の倍数で、アスペクト比誤差 1.51%（1.777→1.750、`fx` 互換 `false`）→ `5376×3026` へ自動補正。元解像度への BOX 縮小戻し MAE 4.45（中央値 2.0、p95 18.0、ずれ 0,0） |
 
 - **共通の観測**:
   - 7 件すべて 1 回の同期 POST（`store: false`）で PNG が返却され、ポーリングは不要だった。出力 PNG には C2PA の `caBX` チャンクが含まれる。
-  - 1K `edit` は入力と同じ 1024×1024 で返却されたが、マスク境界付近の範囲外 364 画素に微小なドリフト（最大 RGB 差 38.0）が生じたため、`mv handoff check --job --restore` による範囲外ピクセル復元が実運用で有効であることを確認した。
-  - 4K `upscale` は 64px 境界への量子化によりアスペクト比が 1.51% ずれるため、`mv handoff unpack` による `upscaled_aligned.png` への補正が必要であることを確認した。
-- **限界と未測定**: 単一素材での各 1 回試行であり、複数作品・複数画風での再現性（seed 指定不可）、既存 GPU 前処理（Depth Anything・BiRefNet・Real-ESRGAN 等）との比較、Batch API・三面図生成の実送信、および人または匿名判定役による仕上がり品質評価は未測定。
+  - 1K `edit` は入力と同じ 1024×1024 で返却されたが、マスク境界付近の範囲外 364 画素で RGB 差が許容差 8 を超えた。`mv handoff check --job --restore` で復元した画像の範囲外は最大 RGB 差 0.0 だった。
+  - 4K `upscale` の出力は 5376×3072 で、元絵との縦横比誤差 1.51% が `fx` の許容幅 1% を超えた。`mv handoff unpack` は 5376×3026 に補正した。
+- **限界と未測定**: 元絵 2 枚と派生画像 1 枚を使った各条件 1 回の試行であり、複数作品・複数画風での再現性（seed 指定不可）、既存 GPU 前処理（Depth Anything・BiRefNet・Real-ESRGAN 等）との比較、Batch API・三面図生成の実送信、および人または匿名判定役による仕上がり品質評価は未測定。
 
 ## 記録のしかた
 

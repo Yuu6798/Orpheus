@@ -493,8 +493,8 @@
       "design": "公開リポジトリ外の合成ポートレート 1 枚（1024×1024 RGB）と 16:9 アニメ調静止画 1 枚（1672×941 RGB、および cutout 結果から得た透過人物単体 2720×1530 RGBA）に対し、scripts/image_gemini.py（model: gemini-nano-banana-3, store: false, response_format: image/png）で 6 種・計 7 回の実 API 送信を実施した（エージェント比較なし・各条件 1 回）。返却画像を mv handoff check --job（--restore あり/なし）と mv handoff unpack（純 Pillow+NumPy）で機械計測し、layers の背景板は fx-shot/0.4（assets.background）へ渡して最大視差時の穴外ビット一致を確認した",
       "results": [
         {"metric": "api_calls_succeeded", "label": "実 API 送信 7 回中 1 回の同期 POST で PNG 画像が返却された件数", "unit": "calls", "stat": "count", "value": 7, "n": 7},
-        {"metric": "edit_1k_outside_changed_pixels", "label": "1K edit（1024×1024）: 範囲外で許容差 8 を超えた画素数（--restore あり vs 生出力）", "unit": "pixels", "stat": "count", "with": 0, "without": 364, "ratio": 0.0},
-        {"metric": "edit_1k_outside_max_diff", "label": "1K edit（1024×1024）: 範囲外の最大 RGB 差（--restore あり vs 生出力）", "unit": "rgb_levels", "stat": "max", "with": 0.0, "without": 38.0, "ratio": 0.0},
+        {"metric": "edit_1k_outside_changed_pixels", "label": "1K edit（1024×1024）: 範囲外で許容差 8 を超えた画素数（復元画像 vs 生出力）", "unit": "pixels", "stat": "count", "with": 0, "without": 364, "ratio": 0.0},
+        {"metric": "edit_1k_outside_max_diff", "label": "1K edit（1024×1024）: 範囲外の最大 RGB 差（復元画像 vs 生出力）", "unit": "rgb_levels", "stat": "max", "with": 0.0, "without": 38.0, "ratio": 0.0},
         {"metric": "edit_1k_elapsed_s", "label": "1K edit（1024×1024, hard mask）所要時間", "unit": "seconds", "stat": "single_run", "value": 14.085},
         {"metric": "edit_1k_total_tokens", "label": "1K edit 総トークン数（入力 2,291 / 出力 1,120 / 思考 716）", "unit": "tokens", "stat": "single_run", "value": 4127},
         {"metric": "layers_scene_elapsed_s", "label": "2K layers（16:9 静止画 → 5 層 2720×1530, thinking=high）所要時間", "unit": "seconds", "stat": "single_run", "value": 139.097},
@@ -509,7 +509,7 @@
         {"metric": "cutout_opaque_color_mae", "label": "2K cutout: 不透明領域の元絵との RGB MAE（中央値 6.0、ずれ 0,0）", "unit": "rgb_levels", "stat": "mean", "value": 19.0736},
         {"metric": "depth_elapsed_s", "label": "2K depth（16:9 静止画 → 2720×1530 Turbo RGB, thinking=high）所要時間", "unit": "seconds", "stat": "single_run", "value": 68.064},
         {"metric": "depth_total_tokens", "label": "2K depth 総トークン数（入力 1,147 / 出力 1,680 / 思考 6,720）", "unit": "tokens", "stat": "single_run", "value": 9547},
-        {"metric": "depth_turbo_undecodable_fraction", "label": "2K depth: Turbo LUT 距離 > 64 RGB の未復号画素比率（16 bit 化）", "unit": "fraction", "stat": "ratio", "value": 0.006501},
+        {"metric": "depth_turbo_undecodable_fraction", "label": "2K depth: 復号後の Turbo LUT との RGB 距離が 64 を超えた画素の比率（16 bit 化）", "unit": "fraction", "stat": "ratio", "value": 0.006501},
         {"metric": "depth_span_p02_p98", "label": "2K depth: 16 bit 復号後の p02〜p98 深度レンジ幅（0.043〜0.912）", "unit": "normalized_depth", "stat": "span", "value": 0.868627},
         {"metric": "normal_elapsed_s", "label": "2K normal（16:9 静止画 → 2720×1530 RGB, thinking=high）所要時間", "unit": "seconds", "stat": "single_run", "value": 69.490},
         {"metric": "normal_total_tokens", "label": "2K normal 総トークン数（入力 1,167 / 出力 2,787 / 思考 7,413）", "unit": "tokens", "stat": "single_run", "value": 11367},
@@ -517,10 +517,10 @@
         {"metric": "normal_z_positive_fraction", "label": "2K normal: カメラ向き法線（z > 0）の画素比率", "unit": "fraction", "stat": "ratio", "value": 0.999279},
         {"metric": "upscale_4k_elapsed_s", "label": "4K upscale（1672×941 → 5376×3072, text/aspect_ratio なし）所要時間", "unit": "seconds", "stat": "single_run", "value": 29.741},
         {"metric": "upscale_4k_total_tokens", "label": "4K upscale 総トークン数（入力 1 / 出力 3,780 / 思考 0）", "unit": "tokens", "stat": "single_run", "value": 3781},
-        {"metric": "upscale_4k_aspect_error_fraction", "label": "4K upscale: 64px 量子化出力（5376×3072）の元絵比アスペクト比誤差（1.51%、補正後 5376×3026）", "unit": "fraction", "stat": "ratio", "value": 0.015102},
+        {"metric": "upscale_4k_aspect_error_fraction", "label": "4K upscale: 64 px の倍数寸法の出力（5376×3072）の元絵比アスペクト比誤差（1.51%、補正後 5376×3026）", "unit": "fraction", "stat": "ratio", "value": 0.015102},
         {"metric": "upscale_4k_downscale_box_mae", "label": "4K upscale: 補正版を元解像度へ BOX 縮小戻しした際の RGB MAE（中央値 2.0、ずれ 0,0）", "unit": "rgb_levels", "stat": "mean", "value": 4.453}
       ],
-      "headline": "Gemini Nano Banana 3 実 API の 6 種・7 送信は全 7 件とも 1 回の同期 POST（store: false）で PNG を返却（14.1〜207.9 秒、3,753〜24,984 トークン）。1K edit の生出力は範囲外 364 画素がドリフト（最大差 38）したが、mv handoff check --job --restore で範囲外変化を 0 画素へ復元した。2K layers の背景板は前景外 MAE 2.29（fx-shot/0.4 で穴外ビット一致）、cutout は低アルファ塵 13,475 画素を除去、depth は Turbo 復号で未復号 0.65%、normal は単位長 93.4%・z>0 99.9%、4K upscale は 64px 量子化による 1.51% アスペクト比誤差を検出・補正し BOX 縮小戻し MAE 4.45 を確認した（単一素材の単発試行）",
+      "headline": "Gemini Nano Banana 3 実 API の 6 種・7 送信は全 7 件とも 1 回の同期 POST（store: false）で PNG を返却（14.1〜207.9 秒、3,753〜24,984 トークン）。1K edit で範囲外の RGB 差が許容差 8 を超えたのは 364 画素（最大差 38）で、復元画像の範囲外は元絵と一致した。2K layers の背景層は前景外 MAE 2.29（fx-shot/0.4 で穴外ビット一致）、cutout は低アルファ画素 13,475 個を除去。depth は Turbo LUT からの RGB 距離が 64 を超えた画素が 0.65%、normal は長さが 1.0±0.15 内の画素が 93.4%、z>0 が 99.9%。4K upscale では縦横比誤差 1.51% を補正し、BOX 縮小戻し MAE は 4.45 だった（元絵 2 枚と派生画像 1 枚、各条件 1 回）",
       "limitations": [
         "合成ポートレート 1 枚とアニメ調 16:9 静止画 1 枚（＋透過人物単体 1 枚）に対する各 1 回の単発試行であり、複数作品・複数画風での統計ではない",
         "Nano Banana 3 は seed を指定できないため、同一依頼を再送したときのばらつき（再現性）は測っていない",
@@ -534,7 +534,7 @@
         "外部画像アダプタを組み込んだ MV 本編・Shorts のエンドツーエンド制作時間と AI エージェントのトークン・手戻り差",
         "人または匿名判定役による動画の仕上がり品質評価"
       ],
-      "source": "2026-12-10 の実 API 試行（6 種 7 送信の result.json・handoff_report.json・unpack_report.json、および fx-shot/0.4 の背景合成確認）。作品名・素材・API 鍵・料金・ローカルパスは公開しない"
+      "source": "2026-12-10 の実 API 試行（6 種 7 送信の result.json・handoff_report.json・unpack_report.json、および fx-shot/0.4 の背景合成確認）。公開記録は試行者が報告した集計値。元データ・作品名・素材・API 鍵・料金・ローカルパスは公開しない"
     }
   ]
 }
