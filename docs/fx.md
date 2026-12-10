@@ -172,7 +172,7 @@ z の小さい順に背面から合成し、effects も z で挟む（霧 z=1 �
 
 - `assets.background`（任意、`fx-shot/0.4` のみ）: 外部で前景を除いて補完した背景の板（レイヤー分解の背景層や手描きのクリーンプレートなど）。基準画像と同じ縦横比（誤差 1%）であること。
 - `layers.planes` があるとき、TELEA（`cv2.inpaint`）の代わりに前景マスクの和集合（`layers.background.inpaint_px` だけ膨らませた穴）の領域だけ `assets.background` を線形光でぼかし合成する。**穴の外は元の `assets.base` の画素をビット単位で残す**ため、外部の板で背景の細部がわずかに変わっていても前景の外には出ない。
-- `assets.background` のパスと `sha256` は manifest とキャッシュ key に含まれる（板を差し替えると自動で再描画される）。`layers.planes` が無い spec で指定した場合は警告を出して無視する。
+- `layers.planes` があるときは、背景板のパスと `sha256` を manifest に記録し、板を差し替えると再描画する。plane が無い場合は警告を出し、指定パスが spec のディレクトリ内に収まることだけを確認する。ファイルは読み込まず、manifest の素材一覧から外すため、板の中身を替えてもキャッシュを使える。
 - `assets.background` を書かない 0.4 の spec および 0.3 以前の spec は、従来どおり TELEA の経路を通り出力はバイト単位で同じ。確かめたのは合成素材のみ（`tests/test_fx_background_plate.py`）。
 - `camera.curve`（既定 `ease`。2026-11-28 に足した）: keys のつなぎ方。`ease` は今までどおり区間ごとに到達側のキーの `ease` で直線に補う。
   `smooth` は `ease` を使わず、zoom の対数と `center` を、すべてのキーを通って速さが続く曲線（`timeline.SmoothCurve`。区間ごとの 3 次 Hermite）でつなぐ。

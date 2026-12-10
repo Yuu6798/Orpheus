@@ -65,6 +65,35 @@ def test_background_without_planes_emits_warning_and_absence_omits_key(tmp_path)
     assert any("assets.background" in w and "layers.planes" in w for w in sp.warnings)
 
 
+@pytest.mark.parametrize("layers", [None, {"effects": FULL["layers"]["effects"]}])
+def test_unused_background_needs_no_file_and_preserves_frames_and_cache(tmp_path, layers):
+    pytest.importorskip("cv2")
+    from mv_pipeline.fx import assets as fxassets, render, runs
+
+    path = make_project(tmp_path, schema_version=fx.SCHEMA_VERSION, layers=layers)
+    plain = fxspec.load_spec(path)
+    expected_assets = fxassets.describe(plain)
+    expected_frame = render.frame(render.prepare(plain), 1.0, "both")
+    raw = json_read_and_set_bg(path, "unused.png")
+    sp = fxspec.parse_spec(raw, tmp_path)
+
+    def check_unused():
+        described = fxassets.describe(sp)
+        assert described == expected_assets
+        ctx = render.prepare(sp)
+        assert ctx.assets.background is None
+        assert np.array_equal(render.frame(ctx, 1.0, "both"), expected_frame)
+        return runs.content_key("stills", sp, described, {"times": [1.0]})
+
+    key = check_unused()
+    _write_png(tmp_path / "unused.png", np.zeros((8, 8, 3), dtype=np.uint8))
+    assert check_unused() == key
+
+    raw["assets"]["background"] = "../outside.png"
+    with pytest.raises(PipelineError):
+        fxspec.parse_spec(raw, tmp_path)
+
+
 def test_v03_and_v04_without_background_are_byte_identical(tmp_path):
     pytest.importorskip("cv2")
     from mv_pipeline.fx import render

@@ -274,6 +274,14 @@ def resolve_pivot(pivot, assets):
     return float(np.median(assets.depth[y0:y1, x0:x1])), "box"
 
 
+def _render_asset_refs(data):
+    """描画と manifest に使う素材。plane が無いときは外部背景板を読み込まない。"""
+    refs = fxspec.asset_refs(data)
+    if not (data["layers"] and data["layers"]["planes"]):
+        refs.pop("background", None)
+    return refs
+
+
 def load_assets(spec, size):
     """spec と描画サイズ (W, H) から Assets を作る。"""
     width, height = size
@@ -302,7 +310,7 @@ def load_assets(spec, size):
     rgb = np.asarray(base_image.convert("RGB"))
     plate_u8 = _crop_resize(rgb, box, target)
     background = None
-    bg_rel = data["assets"].get("background")
+    bg_rel = _render_asset_refs(data).get("background")
     if bg_rel:
         bg_image = _open(spec.resolve(bg_rel), "background")
         _check_aspect("background", bg_image, base_size)
@@ -336,9 +344,9 @@ def load_assets(spec, size):
 
 
 def describe(spec):
-    """manifest 用: 全素材の {役割: {path, sha256, width, height}}（音声は寸法なし）。存在しなければ PipelineError。"""
+    """manifest 用: 描画素材の {役割: {path, sha256, width, height}}（音声は寸法なし）。存在しなければ PipelineError。"""
     out = {}
-    for role, rel in fxspec.asset_refs(spec.data).items():
+    for role, rel in _render_asset_refs(spec.data).items():
         path = spec.resolve(rel)
         if not path.is_file():
             raise PipelineError(f"素材が見つかりません ({role}): {rel}")
