@@ -8,7 +8,7 @@
 | Node.js | 24.19.0 |
 | uv | 0.13.5（`pyproject.toml` の `required-version = ">=0.13.5"` で強制） |
 | pnpm | 11.19.0 |
-| Remotion関連 | 4.0.532（全パッケージ同版） |
+| Remotion関連 | 4.0.549（全パッケージ同版） |
 | React / React DOM | 19.2.0 |
 | TypeScript | 5.9.3 |
 | librosa | 0.11.0 |
@@ -21,6 +21,13 @@
 | JSON Schema | Draft 2020-12 / jsonschema 4.26.0 |
 | GPUとして検出した機器 | AMD Radeon 840M Graphics |
 
+## 2026-12-10 更新（Node の依存監査）
+
+Remotion 一式を 4.0.532 から 4.0.549 に更新し、上流が指定する zod 4.6.7 と ws 8.23.0 を採用しました。
+cross-spawn は 7.1.2、terser は 5.51.4 に更新しました。いずれも既存の依存範囲内です。
+更新後のロックファイルで `pnpm audit` の指摘は6件から0件になりました。
+CI の Node ジョブでは `pnpm audit --prod --audit-level=high` を実行し、本番依存に High 以上の指摘があれば失敗します。
+
 ## 2026-10-24 更新（安全網）
 
 - **uv 0.13.5 以上**：0.13.4 未満はemSign ECC Root CA - G3を含むCA bundleを同梱します（GHSA-hq85-5cpj-mr62）。古いuvで `uv lock` / `uv sync` を回さないよう、`[tool.uv] required-version` で拒否します。`uv.lock` は0.13.5で再生成し、`revision = 5` のままです。更新は `uv self update` か `pip install -U "uv>=0.13.5"`。
@@ -31,7 +38,7 @@
   `uv export --frozen --all-extras --all-groups --no-emit-project --no-hashes -o req.txt` →
   `uv run --no-sync pip-audit --strict --no-deps --disable-pip -r req.txt`
 - **fast-uri 3.1.8 → 3.1.9**（`pnpm update fast-uri --depth Infinity --lockfile-only`）：Remotion bundlerの推移依存で、`pnpm audit --prod` の5件（high 1・moderate 2・low 2）のうち、fast-uriの4件（moderate 2・low 2。修正版は3.1.9以上）が解消します。`package.json` とRemotionの版は変えていません。
-- **zod は据え置き**：Remotionが4.5.4に固定しており、`pnpm audit --prod` に残る指摘は `zod`（<4.6.6）の1件のみです。Remotionが検証していない版の組合せになるため、zodだけを上書きせず、Remotion更新の機会に解消します。CIでは `pnpm audit` をreport-onlyにしています。
+- **zod**：この時点では Remotion が 4.5.4 に固定していたため更新を保留し、CI は `pnpm audit` の指摘を警告として記録していました。2026-12-10 の Remotion 更新で解消しました。
 
 ## 2026-10-24 更新（fx）
 
@@ -97,13 +104,13 @@ GPU情報はOS報告であり、利用可能VRAMやモデル性能を保証し�
 
 ## 利用条件
 
-導入したRemotion 4.0.532の `node_modules/remotion/LICENSE.md` を確認しました。
+導入したRemotion 4.0.549の `node_modules/remotion/LICENSE.md` を確認しました。
 
 この版は個人、従業員3名以下の営利組織、非営利組織、商用利用前の評価などにFree Licenseの区分があります。
-適用外の組織はCompany Licenseの対象です。価格や資格の判断は公式条件を確認してください（2026-11-08 に同ファイルを読み直して確認。Remotion 5.0 でライセンスが少し変わる旨の注記があり、`mv layer render` もこの条件の下で使う）。
+適用外の組織はCompany Licenseの対象です。価格や資格の判断は公式条件を確認してください（2026-12-10 に同ファイルを読み直して確認。Remotion 5.0 でライセンスが少し変わる旨の注記があり、`mv layer render` もこの条件の下で使う）。
 Editor Starterの購入・導入はしていません。
 
-- [導入版のRemotionライセンス](https://github.com/remotion-dev/remotion/blob/v4.0.532/LICENSE.md)
+- [導入版のRemotionライセンス](https://github.com/remotion-dev/remotion/blob/v4.0.549/LICENSE.md)
 - [公式ライセンス](https://www.remotion.dev/license)
 - [公式描画API](https://www.remotion.dev/docs/renderer/render-media)
 - [公式字幕データ](https://www.remotion.dev/docs/captions/)
