@@ -62,7 +62,7 @@ uv run mv handoff check 元の絵.png 届いた絵.png --region 390,555,870,700 
 uv run mv handoff unpack PACKET_OR_JOB [--out DIR] [--alpha-threshold 16] [--hole-margin 12]
 ```
 
-完了済みの `kind: "layers"` / `kind: "cutout"` / `kind: "upscale"` パケット（`run` または `take` で得た `result.json`）から、下流の `fx-shot/0.4` や `mv fx masks`・`mv fx quick` で使える素材・確認用画像・機械計測記録（`unpack_report.json`、`image-job-unpack/0.1`）を書き出す。合否や絵の良し悪しは判定せず、数値と確認画像だけを出力する（`cv2` 不要、Pillow と NumPy のみ）。
+完了済みの `kind: "layers"` / `kind: "cutout"` / `kind: "upscale"` / `kind: "depth"` / `kind: "normal"` パケット（`run` または `take` で得た `result.json`）から、下流の `fx-shot/0.4` や `mv fx masks`・`mv fx quick` で使える素材・確認用画像・機械計測記録（`unpack_report.json`、`image-job-unpack/0.1`）を書き出す。合否や絵の良し悪しは判定せず、数値と確認画像だけを出力する（`cv2` 不要、Pillow と NumPy のみ）。
 
 - **`layers`**:
   - `layer_00` が不透明な背景層（`alpha >= 240` が 98% 超）のときは、前景層マスクの和集合を `--hole-margin` 画素だけ膨張させた穴の領域だけ `layer_00` を入れ、**穴の外は元の `base` の画素をビット単位で残した `background_plate.png`** を書き出す（`fx-shot/0.4` の `assets.background` にそのまま渡せる）。全層が透過 RGBA（キャラのパーツ分解など）のときは `layer_00_is_background: false` と記録し、`background_plate.png` は作らず全層をマスク展開する。
@@ -75,6 +75,11 @@ uv run mv handoff unpack PACKET_OR_JOB [--out DIR] [--alpha-threshold 16] [--hol
   - 入力が 1 枚ならその画像、入力が複数なら唯一の `base` を、出力 1 枚と比較する。複数の元絵や出力の対応関係を指定できないため、そのような束の展開はエラーになる。
   - 64 px 刻みの丸め等で縦横比が元絵とずれた出力を、元絵の比率を目標に偶数寸法にそろえた `upscaled_aligned.png` と、中央部を出力の原寸で切り出した比較画像（`upscale_preview.png`）を書き出す。EXIF の向きと透過を反映し、比率補正が不要なら拡縮しない。
   - 計測値: 倍率（`scale_x` / `scale_y`）、縦横比誤差（`aspect_error_fraction`）、`fx` 1% 互換判定、元解像度へ面積平均（`BOX`）で縮め戻したときの元絵との差（`mae` / `median` / `p95` / `p99` / `max`）と位置ずれ（`best_shift_px`）。
+- **`depth`**:
+  - Turbo / レインボー色符号化 RGB またはグレースケールの深度マップを `base` 寸法の 16 bit グレースケール PNG（`depth_16bit.png`、手前 = 白 = 65535、`fx` の `assets.depth` へそのまま渡せる）へ復号し、比較画像（`depth_preview.png`）を書き出す。
+  - 計測値: 検出された符号化種別（`turbo_rgb` / `grayscale`）、Turbo 曲線からの残差と復号困難画素割合（`undecodable_fraction`）、深度値域（`min` / `p02` / `p50` / `p98` / `max` / `span_p02_p98`）。
+- **`normal`**:
+  - カメラ空間法線マップ（`[-1, 1] → [0, 255]`）の単位ベクトル長（`mean` / `p05` / `p50` / `p95` / `within_015_fraction`）と `z > 0` 割合を計測し、再正規化した `base` 寸法の `normal_unit.png` と簡易 Lambertian 陰影の確認画像（`normal_preview.png`）を書き出す。
 
 ## 確かめたこと
 

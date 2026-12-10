@@ -449,3 +449,113 @@ def test_unpack_upscale_requires_unambiguous_comparison(tmp_path, roles, output_
     else:
         with pytest.raises(PipelineError, match="比較対象"):
             handoff_unpack.unpack_packet(packet)
+
+
+def test_unpack_depth_decodes_turbo_rgb_to_16bit_png_and_loads_in_fx(tmp_path):
+    h, w = 90, 160
+    base_path = _write_rgb(tmp_path / "base.png", np.full((h, w, 3), 80, dtype=np.uint8))
+
+    # 1. Turbo カラーマップで左 (0.1 遠景) → 右 (0.9 手前) のグラデーションを生成
+    t_vals, lut = handoff_unpack._turbo_lut(256)
+    ramp = np.linspace(0.1, 0.9, w, dtype=np.float32)
+    idx = np.clip(np.round(ramp * 255).astype(int), 0, 255)
+    turbo_rgb = np.broadcast_to((lut[idx] * 255.0).astype(np.uint8)[None, :, :], (h, w, 3)).copy()
+    depth_rgb_path = _write_rgb(tmp_path / "depth_turbo.png", turbo_rgb)
+
+    job_d = _make_job(tmp_path, "depth", base_path, name="job_depth.json")
+    pkt_d = tmp_path / "pkt_depth"
+    handoff_job.take_result(job_d, depth_rgb_path, out=pkt_d, tool_name="manual")
+
+    report, out_dir = handoff_unpack.unpack_packet(pkt_d)
+    assert report["kind"] == "depth"
+    assert report["encoding_detected"] == "turbo_rgb"
+    assert report["lut_residual_rgb"]["mean"] < 2.0
+    assert report["lut_residual_rgb"]["undecodable_fraction"] == 0.0
+    assert report["depth_range"]["span_p02_p98"] > 0.7
+
+    d16_img = Image.open(out_dir / "depth_16bit.png")
+    assert d16_img.mode.startswith("I") and d16_img.size == (w, h)
+    d16 = np.asarray(d16_img, dtype=np.float32) / 65535.0
+    # 左端 ≈ 0.1、右端 ≈ 0.9 に単調復元される
+    assert abs(float(d16[:, 0].mean()) - 0.1) < 0.02
+    assert abs(float(d16[:, -1].mean()) - 0.9) < 0.02
+    assert (out_dir / "depth_preview.png").is_file()
+
+    # cv2 があれば fx の assets.depth (normalize: none, near: white) でそのまま読めることも確認
+    try:
+        import cv2  # noqa: F401
+    except ImportError:
+        return
+    from mv_pipeline import fx
+    from mv_pipeline.fx import assets as fxassets, spec as fxspec
+    shot = {
+        "schema_version": fx.SCHEMA_VERSION,
+        "output": {"width": w, "height": h, "fps": 12},
+        "duration_s": 1.0,
+        "assets": {
+            "base": "base.png",
+            "depth": {"path": "pkt_depth/unpacked/depth_16bit.png", "near": "white", "normalize": "none"},
+        },
+    }
+    loaded = fxassets.load_assets(fxspec.parse_spec(shot, tmp_path), (w, h))
+    assert loaded.depth is not None
+    assert float(loaded.depth[:, -1].mean()) > float(loaded.depth[:, 0].mean()) + 0.6
+
+
+def test_unpack_normal_measures_unit_vectors_and_writes_normalized_map(tmp_path):
+    h, w = 90, 160
+    base_path = _write_rgb(tmp_path / "base.png", np.full((h, w, 3), 80, dtype=np.uint8))
+
+    # カメラ空間法線: 左半分は正面 (0, 0, 1)、右半分は右上向き (0.5, 0.5, 0.707)
+    n_rgb = np.zeros((h, w, 3), dtype=np.uint8)
+    n_rgb[:, :w // 2] = [128, 128, 255]
+    n_rgb[:, w // 2:] = [191, 191, 218]
+    n_path = _write_rgb(tmp_path / "normal_raw.png", n_rgb)
+
+    job_n = _make_job(tmp_path, "normal", base_path, name="job_normal.json")
+    pkt_n = tmp_path / "pkt_normal"
+    handoff_job.take_result(job_n, n_path, out=pkt_n, tool_name="manual")
+
+    report, out_dir = handoff_unpack.unpack_packet(pkt_n)
+    assert report["kind"] == "normal"
+    assert report["unit_norm"]["within_015_fraction"] == 1.0
+    assert report["unit_norm"]["z_positive_fraction"] == 1.0
+    assert (out_dir / "normal_unit.png").is_file()
+    assert (out_dir / "normal_preview.png").is_file()
+    assert Image.open(out_dir / "normal_unit.png").size == (w, h)
+
+
+@pytest.mark.parametrize("dtype,factor", [(np.uint16, 1), (np.uint8, 257)])
+def test_unpack_depth_preserves_low_grayscale_values_and_orientation(tmp_path, dtype, factor):
+    values = (np.arange(8 * 16).reshape(8, 16) % 256).astype(dtype)
+    base = _write_rgb(tmp_path / "base.png", np.zeros((8, 16, 3), dtype=np.uint8))
+    source = tmp_path / "depth.png"
+    exif = Image.Exif()
+    exif[274] = 6
+    Image.fromarray(values).transpose(Image.Transpose.ROTATE_90).save(source, exif=exif)
+    job = _make_job(tmp_path, "depth", base)
+    _, packet = handoff_job.take_result(job, source)
+    report, out = handoff_unpack.unpack_packet(packet)
+    assert report["output_size"] == [16, 8]
+    assert report["encoding_detected"] == "grayscale"
+    with Image.open(out / report["depth_16bit"]) as depth:
+        np.testing.assert_array_equal(np.asarray(depth), values.astype(np.uint16) * factor)
+
+
+def test_unpack_normal_orients_and_uses_forward_direction_for_ambiguous_vectors(tmp_path):
+    base = _write_rgb(tmp_path / "base.png", np.zeros((2, 3, 3), dtype=np.uint8))
+    raw = np.empty((4, 6, 3), dtype=np.uint8)
+    raw[:, 0] = [0, 127, 127]
+    raw[:, 1] = [255, 128, 128]  # この 2 列を平均するとベクトルが相殺される
+    raw[:, 2:4] = [128, 128, 128]  # 量子化したゼロベクトル
+    raw[:, 4:] = [255, 128, 128]
+    exif = Image.Exif()
+    exif[274] = 6
+    source = tmp_path / "normal.png"
+    Image.fromarray(raw).transpose(Image.Transpose.ROTATE_90).save(source, exif=exif)
+    _, packet = handoff_job.take_result(_make_job(tmp_path, "normal", base), source)
+    report, out = handoff_unpack.unpack_packet(packet)
+    assert report["output_size"] == [6, 4]
+    expected = np.array([[128, 128, 255], [128, 128, 255], [255, 128, 128]], dtype=np.uint8)
+    with Image.open(out / report["normal_unit"]) as normal:
+        np.testing.assert_array_equal(np.asarray(normal), np.broadcast_to(expected, (2, 3, 3)))

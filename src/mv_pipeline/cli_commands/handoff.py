@@ -62,7 +62,7 @@ def _handoff_parser(commands):
 
     unpack = sub.add_parser(
         "unpack",
-        help="unpack a completed layers, cutout, or upscale packet into fx-ready plates/masks, visual preview, and mechanical metrics (no pass/fail)",
+        help="unpack a completed layers, cutout, upscale, depth, or normal packet into fx-ready plates/masks, visual preview, and mechanical metrics (no pass/fail)",
     )
     unpack.add_argument("packet", type=Path, help="handoff packet dir, request.json, or job.json")
     unpack.add_argument("--out", type=Path, help="output directory (default: <packet>/unpacked)")
