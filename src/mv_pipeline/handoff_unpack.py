@@ -671,13 +671,13 @@ def _unpack_depth(
 
     src_item = result["outputs"][0]
     src_path = handoff_job._safe_packet_file(packet_dir, src_item["file"])
-    with Image.open(src_path) as raw:
+    with Image.open(src_path) as source:
+        raw = ImageOps.exif_transpose(source)
         orig_mode = raw.mode
         ow, oh = raw.size
         if orig_mode.startswith("I"):
             arr16 = np.asarray(raw, dtype=np.float32)
-            scale = 65535.0 if arr16.max() > 255.0 else 255.0
-            depth_native = np.clip(arr16 / scale, 0.0, 1.0).astype(np.float32)
+            depth_native = np.clip(arr16 / 65535.0, 0.0, 1.0)
             resid_native = np.zeros_like(depth_native)
             encoding = "grayscale"
             raw_rgb_for_preview = np.repeat(np.clip(depth_native * 255.0, 0, 255).astype(np.uint8)[..., None], 3, axis=2)
@@ -785,7 +785,7 @@ def _unpack_normal(
     src_path = handoff_job._safe_packet_file(packet_dir, src_item["file"])
     with Image.open(src_path) as raw:
         orig_mode = raw.mode
-        rgb_img = raw.convert("RGB")
+        rgb_img = ImageOps.exif_transpose(raw).convert("RGB")
     ow, oh = rgb_img.size
     arr = np.asarray(rgb_img, dtype=np.float32)
     vec = (arr / np.float32(127.5)) - np.float32(1.0)
@@ -801,13 +801,15 @@ def _unpack_normal(
 
     # base 寸法へリサイズしてから単位ベクトルへ再正規化したカメラ空間法線 PNG を書き出す
     if (ow, oh) != (bw, bh):
-        base_rgb = np.asarray(_resize_to(rgb_img, (bw, bh)), dtype=np.float32)
-        vec_b = (base_rgb / np.float32(127.5)) - np.float32(1.0)
+        vec_b = np.stack([np.asarray(_resize_to(Image.fromarray(vec[..., i]), (bw, bh)))
+                          for i in range(3)], axis=2)
     else:
         vec_b = vec
     n_b = np.linalg.norm(vec_b, axis=2, keepdims=True)
-    safe_n = np.where(n_b > 1e-6, n_b, 1.0)
-    unit_v = np.where(n_b > 1e-6, vec_b / safe_n, np.array([0.0, 0.0, 1.0], dtype=np.float32))
+    # 各成分の 8bit 量子化誤差 (1/255) 内の方向は不定。前向きの単位法線にする。
+    valid_direction = n_b > np.sqrt(3.0) / 255.0 + 1e-6
+    safe_n = np.where(valid_direction, n_b, 1.0)
+    unit_v = np.where(valid_direction, vec_b / safe_n, np.array([0.0, 0.0, 1.0], dtype=np.float32))
     unit_u8 = np.clip(np.round((unit_v + 1.0) * 127.5), 0, 255).astype(np.uint8)
     unit_path = out_dir / "normal_unit.png"
     handoff_job._save_clean_png(Image.fromarray(unit_u8, mode="RGB"), unit_path)

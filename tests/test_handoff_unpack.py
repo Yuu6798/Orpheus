@@ -523,3 +523,39 @@ def test_unpack_normal_measures_unit_vectors_and_writes_normalized_map(tmp_path)
     assert (out_dir / "normal_unit.png").is_file()
     assert (out_dir / "normal_preview.png").is_file()
     assert Image.open(out_dir / "normal_unit.png").size == (w, h)
+
+
+@pytest.mark.parametrize("dtype,factor", [(np.uint16, 1), (np.uint8, 257)])
+def test_unpack_depth_preserves_low_grayscale_values_and_orientation(tmp_path, dtype, factor):
+    values = (np.arange(8 * 16).reshape(8, 16) % 256).astype(dtype)
+    base = _write_rgb(tmp_path / "base.png", np.zeros((8, 16, 3), dtype=np.uint8))
+    source = tmp_path / "depth.png"
+    exif = Image.Exif()
+    exif[274] = 6
+    Image.fromarray(values).transpose(Image.Transpose.ROTATE_90).save(source, exif=exif)
+    job = _make_job(tmp_path, "depth", base)
+    _, packet = handoff_job.take_result(job, source)
+    report, out = handoff_unpack.unpack_packet(packet)
+    assert report["output_size"] == [16, 8]
+    assert report["encoding_detected"] == "grayscale"
+    with Image.open(out / report["depth_16bit"]) as depth:
+        np.testing.assert_array_equal(np.asarray(depth), values.astype(np.uint16) * factor)
+
+
+def test_unpack_normal_orients_and_uses_forward_direction_for_ambiguous_vectors(tmp_path):
+    base = _write_rgb(tmp_path / "base.png", np.zeros((2, 3, 3), dtype=np.uint8))
+    raw = np.empty((4, 6, 3), dtype=np.uint8)
+    raw[:, 0] = [0, 127, 127]
+    raw[:, 1] = [255, 128, 128]  # この 2 列を平均するとベクトルが相殺される
+    raw[:, 2:4] = [128, 128, 128]  # 量子化したゼロベクトル
+    raw[:, 4:] = [255, 128, 128]
+    exif = Image.Exif()
+    exif[274] = 6
+    source = tmp_path / "normal.png"
+    Image.fromarray(raw).transpose(Image.Transpose.ROTATE_90).save(source, exif=exif)
+    _, packet = handoff_job.take_result(_make_job(tmp_path, "normal", base), source)
+    report, out = handoff_unpack.unpack_packet(packet)
+    assert report["output_size"] == [6, 4]
+    expected = np.array([[128, 128, 255], [128, 128, 255], [255, 128, 128]], dtype=np.uint8)
+    with Image.open(out / report["normal_unit"]) as normal:
+        np.testing.assert_array_equal(np.asarray(normal), np.broadcast_to(expected, (2, 3, 3)))
