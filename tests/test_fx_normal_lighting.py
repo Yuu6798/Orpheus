@@ -162,3 +162,32 @@ def test_unused_normal_is_skipped_and_used_normal_tracked_in_cache_key(tmp_path)
     d2 = fxassets.describe(sp)
     assert d2["normal"]["sha256"] != d1["normal"]["sha256"]
     assert runs.content_key("stills", sp, d2, {"times": [0.0]}) != k1
+
+
+def test_cancelled_or_neutral_quantized_normals_face_the_camera(tmp_path):
+    pytest.importorskip("cv2")
+    from mv_pipeline.fx import render
+
+    raw = json.loads(make_project(tmp_path, width=160, height=90,
+                                  schema_version=fx.SCHEMA_VERSION).read_text(encoding="utf-8"))
+    raw["assets"]["normal"] = "normal.png"
+    raw["lights"][0]["normal_strength"] = 1
+    values = np.full((180, 320, 3), [127, 128, 127], dtype=np.uint8)
+    values[:, 160::2] = [255, 127, 127]
+    values[:, 161::2] = [0, 128, 128]
+    _write_rgb(tmp_path / "normal.png", values)
+    normals = render.prepare(fxspec.parse_spec(raw, tmp_path)).assets.normal
+    assert np.all(normals == np.array([0, 0, 1], dtype=np.float32))
+
+
+def test_normal_light_height_scales_with_subpixel_radius():
+    pytest.importorskip("cv2")
+    from mv_pipeline.fx import light
+
+    normals = np.array([[[0, 0, 1]]], dtype=np.float32)
+    roi = (0, 1, 0, 1)
+    # 画素中心 (0.5, 0.5) より 0.1 px 右、半径 0.5 px の 0.2 倍だけ手前にある光。
+    gate = light._normal_gate(normals, roi, 0.6, 0.5, 0.5, 1, 0.2)
+    assert gate.item() == pytest.approx(1 / np.sqrt(2), rel=1e-5)
+    # 画素の真上にある光は、仮想高さが小さくても +Z を向く。
+    assert light._normal_gate(normals, roi, 0.5, 0.5, 0.5, 1, 1e-8).item() == pytest.approx(1)

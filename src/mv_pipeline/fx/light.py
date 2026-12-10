@@ -103,15 +103,12 @@ def _normal_gate(normal_roi, roi, px, py, radius, strength, normal_z):
     ys, xs = _coords(roi)
     lx = np.float32(px) - xs
     ly = ys - np.float32(py)                           # 画面 y は下向き正なので、光源が上 (py < y) なら +Y 上向き
-    lz = np.float32(normal_z * max(radius, 1.0))
-    inv_len = np.float32(1.0) / np.sqrt(lx * lx + ly * ly + lz * lz + np.float32(1e-6))
-    ndotl = np.clip(
-        normal_roi[..., 0] * (lx * inv_len)
-        + normal_roi[..., 1] * (ly * inv_len)
-        + normal_roi[..., 2] * (lz * inv_len),
-        np.float32(0.0),
-        np.float32(1.0),
-    )
+    lz = np.float32(normal_z * radius)
+    length = np.hypot(np.hypot(lx, ly), lz)
+    dot = normal_roi[..., 0] * lx + normal_roi[..., 1] * ly + normal_roi[..., 2] * lz
+    # 正の高さが float32 で 0 に丸まっても、光源の真下からの方向は +Z。
+    ndotl = np.divide(dot, length, out=normal_roi[..., 2].copy(), where=length > 0)
+    np.clip(ndotl, 0.0, 1.0, out=ndotl)
     s = np.float32(strength)
     return ((np.float32(1.0) - s) + s * ndotl).astype(np.float32)
 

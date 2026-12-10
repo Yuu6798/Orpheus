@@ -40,8 +40,8 @@ class Assets:
     box: tuple = (0.0, 0.0, 1.0, 1.0)   # cover の切り出し (x0, y0, x1, y1)。元画像の正規化座標
     plate_size: tuple | None = None     # camera.frame: source の板の大きさ（元画像の全体）。cover なら None（板は描画サイズ）
     background: np.ndarray | None = None  # float32 (H, W, 3) 線形（assets.background 外部背景板。未指定なら None）
-    normal: np.ndarray | None = None      # float32 (H, W, 3) 単位法線（assets.normal カメラ空間 +X右/+Y上/+Z手前。未指定なら None）
     plane_images: dict = field(default_factory=dict)  # plane_id -> (premult_rgb float32 (H,W,3), alpha float32 (H,W))
+    normal: np.ndarray | None = None      # float32 (H, W, 3) 単位法線（assets.normal カメラ空間 +X右/+Y上/+Z手前。未指定なら None）
 
 
 def _open(path, role):
@@ -325,12 +325,14 @@ def load_assets(spec, size):
     if normal_rel:
         n_image = _open(spec.resolve(normal_rel), "normal")
         _check_aspect("normal", n_image, base_size)
-        n_rgb = _crop_resize(np.asarray(n_image.convert("RGB")), box, target).astype(np.float32)
-        n_vec = (n_rgb / np.float32(127.5)) - np.float32(1.0)
+        n_rgb = np.asarray(n_image.convert("RGB"), dtype=np.float32)
+        n_vec = _crop_resize(n_rgb / np.float32(127.5) - np.float32(1.0), box, target)
         n_len = np.linalg.norm(n_vec, axis=2, keepdims=True)
-        safe_len = np.where(n_len > 1e-6, n_len, np.float32(1.0))
+        # 各成分の 8bit 量子化誤差 (1/255) 内のベクトルは向きが決まらない。
+        valid_direction = n_len > np.sqrt(3.0) / 255.0 + 1e-6
+        safe_len = np.where(valid_direction, n_len, np.float32(1.0))
         normal = np.ascontiguousarray(
-            np.where(n_len > 1e-6, n_vec / safe_len, np.array([0.0, 0.0, 1.0], dtype=np.float32)),
+            np.where(valid_direction, n_vec / safe_len, np.array([0.0, 0.0, 1.0], dtype=np.float32)),
             dtype=np.float32,
         )
     masks = {}
