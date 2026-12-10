@@ -13,13 +13,16 @@ import json
 import re
 import shutil
 import sys
+from contextlib import ExitStack
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import jsonschema
 from PIL import Image
 
 from . import handoff_job
 from .io import PipelineError, atomic_json, read_json, safe_path, schema_lines, sha256
+from .runner import project_lock
 
 ASSET_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 ASSETS_SCHEMA_VERSION = "0.1"
@@ -32,14 +35,13 @@ def _load_assets_schema() -> dict:
     return json.loads(_CONTRACTS_SCHEMA.read_text(encoding="utf-8"))
 
 
-def _flatten_generation_params(request: dict, result: dict, output_item: dict) -> dict:
+def _flatten_generation_params(request: dict, result: dict, pixel_digest: str) -> dict:
     """contracts/assets.schema.json の generation_params（プリミティブ値のみの辞書）へ要約する。"""
     params: dict[str, str | int | float | bool | None] = {
         "job_kind": str(request.get("kind") or ""),
         "request_sha256": str(result["request_sha256"]),
+        "pixel_sha256": pixel_digest,
     }
-    if output_item.get("pixel_sha256"):
-        params["pixel_sha256"] = str(output_item["pixel_sha256"])
     tool = result.get("tool") or {}
     if tool.get("model"):
         params["model"] = str(tool["model"])
@@ -58,7 +60,7 @@ def _flatten_generation_params(request: dict, result: dict, output_item: dict) -
     return params
 
 
-def build_asset_entry(
+def _prepare_asset_entry(
     packet_or_job,
     *,
     asset_id: str,
@@ -68,16 +70,15 @@ def build_asset_entry(
     reference_asset_ids: list[str] | None = None,
     source: str = "generated",
     result_path: Path | None = None,
-    copy_file: bool = True,
-) -> dict:
-    """完了済みパケットの出力画像を project_dir/dest_rel へ配置し、assets.schema.json 準拠の 1 エントリを返す。"""
-    if not ASSET_ID_RE.match(asset_id):
+) -> tuple[dict, Path, Path]:
+    """出力画像を確認し、プロジェクトに書き込まずに登録内容を組み立てる。"""
+    if not ASSET_ID_RE.fullmatch(asset_id):
         raise PipelineError(f"asset_id は英数字で始まり英数字・_・- のみにしてください: {asset_id!r}")
     if source not in ("generated", "imported"):
         raise PipelineError(f"source は 'generated' か 'imported' にしてください: {source!r}")
     refs = list(reference_asset_ids or [])
     for ref_id in refs:
-        if not ASSET_ID_RE.match(ref_id):
+        if not ASSET_ID_RE.fullmatch(ref_id):
             raise PipelineError(f"reference_asset_id の形式が不正です: {ref_id!r}")
 
     project_root = Path(project_dir).resolve()
@@ -97,14 +98,9 @@ def build_asset_entry(
     if not src_file.is_file():
         raise PipelineError(f"出力画像が見つかりません: {src_file}")
 
-    if copy_file:
-        dest_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src_file, dest_path)
-    elif not dest_path.is_file():
-        raise PipelineError(f"--no-copy ですが配置先ファイルが存在しません: {dest_path}")
-
-    with Image.open(dest_path) as img:
+    with Image.open(src_file) as img:
         w, h = img.size
+        img.verify()
 
     tool = result.get("tool") or {}
     generator = tool.get("model") or tool.get("name") or None
@@ -115,18 +111,18 @@ def build_asset_entry(
     entry = {
         "asset_id": asset_id,
         "path": rel_posix,
-        "sha256": sha256(dest_path),
+        "sha256": out_item["sha256"],
         "width": int(w),
         "height": int(h),
         "source": source,
         "prompt": prompt,
         "reference_asset_ids": refs,
         "generator": str(generator) if generator else None,
-        "generation_params": _flatten_generation_params(request, result, out_item),
+        "generation_params": _flatten_generation_params(request, result, handoff_job.pixel_sha256(src_file)),
     }
 
     validate_assets_doc({"schema_version": ASSETS_SCHEMA_VERSION, "assets": [entry]})
-    return entry
+    return entry, src_file, dest_path
 
 
 def validate_assets_doc(doc: dict) -> None:
@@ -139,9 +135,7 @@ def validate_assets_doc(doc: dict) -> None:
         raise PipelineError("assets.json が contracts/assets.schema.json に合いません:\n" + "\n".join(schema_lines(errors)))
 
 
-def upsert_assets_json(assets_json_path: Path, entry: dict, *, replace: bool = False) -> dict:
-    """assets.json（無ければ新規作成）へ entry を追加または置換し、contracts/assets.schema.json で検証して保存する。"""
-    path = Path(assets_json_path).resolve()
+def _updated_doc(path: Path, entry: dict, replace: bool, project_root: Path) -> tuple[dict, dict | None]:
     if path.is_file():
         doc = read_json(path)
         validate_assets_doc(doc)
@@ -150,19 +144,86 @@ def upsert_assets_json(assets_json_path: Path, entry: dict, *, replace: bool = F
         items = []
 
     existing_idx = next((i for i, a in enumerate(items) if a["asset_id"] == entry["asset_id"]), None)
+    previous = None
     if existing_idx is not None:
         if not replace:
             raise PipelineError(
                 f"asset_id {entry['asset_id']!r} はすでに {path.name} に存在します（上書きする場合は --replace を付けてください）"
             )
+        previous = items[existing_idx]
         items[existing_idx] = entry
     else:
         items.append(entry)
 
     updated = {"schema_version": ASSETS_SCHEMA_VERSION, "assets": items}
     validate_assets_doc(updated)
-    atomic_json(path, updated)
-    return updated
+    destination = safe_path(project_root, entry["path"])
+    for item in items:
+        if item["asset_id"] != entry["asset_id"] and item["sha256"] != entry["sha256"]:
+            if safe_path(project_root, item["path"]) == destination:
+                raise PipelineError(f"配置先が別の素材 {item['asset_id']!r} と重複しています: {destination}")
+    return updated, previous
+
+
+def upsert_assets_json(assets_json_path: Path, entry: dict, *, replace: bool = False) -> dict:
+    """assets.json をロックし、検証済みの内容へ置き換える。"""
+    path = Path(assets_json_path).resolve()
+    with project_lock(path.parent):
+        updated, _ = _updated_doc(path, entry, replace, path.parent)
+        atomic_json(path, updated)
+        return updated
+
+
+def _export_asset(packet_or_job, *, project_dir, copy_file, manifest=None, replace=False, **options):
+    root = Path(project_dir).resolve()
+    entry, src, dest = _prepare_asset_entry(packet_or_job, project_dir=root, **options)
+    manifest = Path(manifest).resolve() if manifest is not None else None
+    if dest == manifest:
+        raise PipelineError("画像と assets.json の配置先が同じです")
+    with ExitStack() as stack:
+        stack.enter_context(project_lock(root))
+        if manifest is not None and manifest.parent != root:
+            stack.enter_context(project_lock(manifest.parent))
+        doc, previous = _updated_doc(manifest, entry, replace, root) if manifest is not None else (None, None)
+        exists = dest.is_file()
+        matches = exists and sha256(dest) == entry["sha256"]
+        if not copy_file and not matches:
+            raise PipelineError(f"--no-copy の配置先がパケット出力と一致しません: {dest}")
+        if not matches:
+            if exists and not (previous and safe_path(root, previous["path"]) == dest):
+                raise PipelineError(f"同じ配置先に別のファイルが存在します: {dest}")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            staging = Path(stack.enter_context(TemporaryDirectory(dir=dest.parent)))
+            incoming = staging / "incoming"
+            shutil.copy2(src, incoming)
+            if sha256(incoming) != entry["sha256"]:
+                raise PipelineError("コピー中にパケット出力が変化しました")
+            if exists:
+                shutil.copy2(dest, staging / "previous")
+            incoming.replace(dest)
+        try:
+            if manifest is not None:
+                atomic_json(manifest, doc)
+        except Exception:
+            if not matches:
+                if exists:
+                    (staging / "previous").replace(dest)
+                else:
+                    dest.unlink()
+            raise
+        return entry, doc
+
+
+def build_asset_entry(packet_or_job, *, asset_id: str, dest_rel: str, project_dir: Path,
+                      output_index: int = 0, reference_asset_ids: list[str] | None = None,
+                      source: str = "generated", result_path: Path | None = None, copy_file: bool = True) -> dict:
+    """検証済みのパケット出力を配置し、assets.schema.json 準拠の 1 エントリを返す。"""
+    entry, _ = _export_asset(
+        packet_or_job, project_dir=project_dir, asset_id=asset_id, dest_rel=dest_rel,
+        output_index=output_index, reference_asset_ids=reference_asset_ids, source=source,
+        result_path=result_path, copy_file=copy_file,
+    )
+    return entry
 
 
 def main(argv=None) -> int:
@@ -184,7 +245,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        entry = build_asset_entry(
+        entry, doc = _export_asset(
             args.packet,
             asset_id=args.asset_id,
             dest_rel=args.dest_rel,
@@ -194,15 +255,16 @@ def main(argv=None) -> int:
             source=args.source,
             result_path=args.result,
             copy_file=not args.no_copy,
+            manifest=args.assets_json,
+            replace=args.replace,
         )
         out: dict = {"entry": entry}
         if args.assets_json is not None:
-            doc = upsert_assets_json(args.assets_json, entry, replace=args.replace)
             out["assets_json"] = str(args.assets_json.resolve())
             out["assets_count"] = len(doc["assets"])
         print(json.dumps(out, ensure_ascii=False, indent=2))
         return 0
-    except PipelineError as err:
+    except (PipelineError, OSError) as err:
         print(f"Error: {err}", file=sys.stderr)
         return 1
 

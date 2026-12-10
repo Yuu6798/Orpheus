@@ -8,7 +8,8 @@ import pytest
 from PIL import Image
 
 from mv_pipeline import handoff_assets, handoff_job
-from mv_pipeline.io import PipelineError
+from mv_pipeline.io import PipelineError, sha256
+from mv_pipeline.runner import project_lock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 STANDIN_SCRIPT = REPO_ROOT / "scripts" / "image_standin.py"
@@ -109,3 +110,66 @@ def test_handoff_assets_cli_and_rejects_bad_id_or_path_escape(tmp_path, capsys):
         handoff_assets.build_asset_entry(pkt, asset_id="bad id!", dest_rel="a.png", project_dir=proj)
     with pytest.raises(PipelineError):
         handoff_assets.build_asset_entry(pkt, asset_id="ok_id", dest_rel="../escape.png", project_dir=proj)
+
+
+@pytest.fixture
+def registrations(tmp_path):
+    job = tmp_path / "generate.json"
+    job.write_text(json.dumps({"schema_version": "image-job/0.1", "kind": "generate", "prompt": "portrait"}))
+    project = tmp_path / "project"
+    manifest = project / "assets.json"
+    packets = []
+    for index, color in enumerate([(25, 50, 75), (175, 150, 125)]):
+        img = _write_rgb(tmp_path / f"source{index}.png", color, (12, 8))
+        _, packet = handoff_job.take_result(job, img, out=tmp_path / f"packet{index}")
+        packets.append(packet)
+
+    def register(index, *extra, asset_id="portrait", dest="art.png"):
+        return handoff_assets.main([
+            str(packets[index]), "--project-dir", str(project), "--dest-rel", dest,
+            "--assets-json", str(manifest), "--asset-id", asset_id, *extra,
+        ])
+
+    return register, project, manifest
+
+
+def test_registration_checks_permissions_and_hashes_before_changing_files(registrations):
+    register, project, manifest = registrations
+    art = project / "art.png"
+    assert register(0) == 0
+    old_image, old_manifest = art.read_bytes(), manifest.read_bytes()
+    assert register(1) == 1
+    assert register(1, "--replace", "--no-copy") == 1
+    assert register(1, asset_id="other") == 1
+    assert (art.read_bytes(), manifest.read_bytes()) == (old_image, old_manifest)
+
+    assert register(1, "--replace") == 0
+    assert art.read_bytes() != old_image
+    entry = json.loads(manifest.read_text(encoding="utf-8"))["assets"][0]
+    assert entry["sha256"] == sha256(art)
+    assert entry["generation_params"]["pixel_sha256"] == handoff_job.pixel_sha256(art)
+    assert register(1, "--no-copy", "--replace") == 0
+
+
+def test_manifest_write_error_rolls_back_replacement_and_new_file(registrations, monkeypatch):
+    register, project, manifest = registrations
+    art = project / "art.png"
+    assert register(0) == 0
+    old_image, old_manifest = art.read_bytes(), manifest.read_bytes()
+
+    def fail_write(path, doc):
+        raise OSError("manifest write failed")
+
+    monkeypatch.setattr(handoff_assets, "atomic_json", fail_write)
+    assert register(1, "--replace") == 1
+    assert register(1, asset_id="new", dest="new.png") == 1
+    assert (art.read_bytes(), manifest.read_bytes()) == (old_image, old_manifest)
+    assert not (project / "new.png").exists()
+
+
+def test_busy_project_leaves_image_and_registration_untouched(registrations):
+    register, project, manifest = registrations
+    with project_lock(project):
+        assert register(0) == 1
+    assert not manifest.exists() and not (project / "art.png").exists()
+    assert register(0) == 0
