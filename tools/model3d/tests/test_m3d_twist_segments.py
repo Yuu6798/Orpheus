@@ -111,6 +111,7 @@ with open(out, "w", encoding="utf-8") as stream:
 '''
 
 
+@pytest.mark.blender
 def test_segment_constraints_match_on_a_synthetic_tube(tmp_path):
     blender = os.environ.get("MODEL3D_TEST_BLENDER") or shutil.which("blender")
     if not blender:

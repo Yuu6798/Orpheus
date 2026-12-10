@@ -187,6 +187,7 @@ def test_eye_keys_passes_combined_blink_configuration(tmp_path):
     assert json.loads(path.read_text(encoding="utf-8"))["x_settings"]["combined_blink"] == COMBINED
 
 
+@pytest.mark.blender
 @pytest.mark.skipif(not os.getenv("MODEL3D_BLENDER"), reason="set MODEL3D_BLENDER to the Blender executable")
 def test_blender_rewrites_only_additive_combined_blink(tmp_path):
     from model3d import executor

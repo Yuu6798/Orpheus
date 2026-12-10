@@ -290,3 +290,75 @@ jobs:
 
       - name: pip-audit
         run: uv run --no-sync pip-audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/audit-requirements.txt"
+
+  blender-vrm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      UV_PYTHON: '3.13'
+      UV_PYTHON_DOWNLOADS: never
+      BLENDER_VERSION: '5.2.4'
+      VRM_VERSION: '4.10.5'
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.UV_PYTHON }}
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+
+      - name: Install model3d (locked)
+        run: uv sync --locked --extra model3d
+
+      - name: Install headless graphics support
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth libegl1 libgl1-mesa-dri mesa-vulkan-drivers
+
+      - name: Cache Blender and VRM release archives
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/blender-archives
+          key: blender-linux-x64-${{ env.BLENDER_VERSION }}-vrm-${{ env.VRM_VERSION }}
+
+      - name: Install verified Blender and VRM releases
+        run: |
+          mkdir -p "$RUNNER_TEMP/blender-archives"
+          cd "$RUNNER_TEMP/blender-archives"
+          archive="blender-${BLENDER_VERSION}-linux-x64.tar.xz"
+          addon="VRM_Addon_for_Blender-Extension-${VRM_VERSION//./_}.zip"
+          if [[ ! -f "$archive" ]]; then
+            curl --fail --location --retry 3 -o "$archive" "https://download.blender.org/release/Blender${BLENDER_VERSION%.*}/$archive"
+          fi
+          if [[ ! -f "$addon" ]]; then
+            curl --fail --location --retry 3 -o "$addon" "https://github.com/saturday06/VRM-Addon-for-Blender/releases/download/v$VRM_VERSION/$addon"
+          fi
+          # Blender release .sha256 and VRM GitHub release asset digest.
+          echo "2fd14c50987426897ba60237ee996edf2b4151f4b1a72a460ca20be58c1d2d86  $archive" | sha256sum --check
+          echo "5f0dd6a277f33961cc453ca401d36ae99272f6bcd06994e8c375d2b922b44bf1  $addon" | sha256sum --check
+          tar -xf "$archive" -C "$RUNNER_TEMP"
+          blender="$RUNNER_TEMP/${archive%.tar.xz}/blender"
+          extensions="$RUNNER_TEMP/blender-user/extensions"
+          mkdir -p "$extensions/user_default/vrm"
+          unzip -q "$addon" -d "$extensions/user_default/vrm"
+          "$blender" --version
+          test -f "$extensions/user_default/vrm/blender_manifest.toml"
+          {
+            echo "MODEL3D_BLENDER=$blender"
+            echo "MODEL3D_TEST_BLENDER=$blender"
+            echo "BLENDER_USER_RESOURCES=$RUNNER_TEMP/blender-user"
+            echo "BLENDER_USER_EXTENSIONS=$extensions"
+          } >> "$GITHUB_ENV"
+
+      - name: Run Blender and VRM integration tests
+        run: |
+          xvfb-run -a uv run --no-sync pytest -m blender --strict-markers -ra --tb=short \
+            --junitxml="$RUNNER_TEMP/blender-tests.xml" tools/model3d/tests
+          python .github/assert-no-pytest-skips.py "$RUNNER_TEMP/blender-tests.xml"

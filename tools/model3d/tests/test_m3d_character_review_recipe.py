@@ -10,6 +10,7 @@ from model3d.blender_adapter.launcher import run_blender
 from model3d.io import atomic_json, read_json
 
 
+@pytest.mark.blender
 @pytest.mark.skipif(not os.getenv("MODEL3D_BLENDER"), reason="set MODEL3D_BLENDER to the Blender executable")
 def test_roundtrip_measurement_drives_review_frames_and_links(tmp_path):
     blender = os.environ["MODEL3D_BLENDER"]

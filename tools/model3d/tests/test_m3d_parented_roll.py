@@ -137,6 +137,7 @@ else:
 '''
 
 
+@pytest.mark.blender
 def test_parented_roll_arm_follows_with_constraints_disabled(tmp_path):
     blender = os.environ.get("MODEL3D_TEST_BLENDER") or shutil.which("blender")
     if not blender:

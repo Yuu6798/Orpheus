@@ -66,6 +66,7 @@ def test_shared_key_conflicts_and_basis_fail_before_changes():
         _shape_keys(scene, [{"name": "test", "keys": {"a": {"Basis": 0.125}}}], False)
 
 
+@pytest.mark.blender
 @pytest.mark.skipif(not os.getenv("MODEL3D_BLENDER"), reason="set MODEL3D_BLENDER to the Blender executable")
 def test_blender_pose_survives_action_nla_and_driver_reevaluation(tmp_path):
     from model3d.blender_adapter import mtoon_preview

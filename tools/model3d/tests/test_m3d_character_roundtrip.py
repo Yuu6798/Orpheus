@@ -91,6 +91,7 @@ def replay(tmp_path, folder, **overrides):
     return json.loads(output.read_text(encoding="utf-8"))
 
 
+@pytest.mark.blender
 @pytest.mark.parametrize("delivery, origin", [("delivered.glb", 0), ("late.glb", 4.5)])
 def test_imported_skin_and_blink_on_a_synced_clock(tmp_path, real_assets, delivery, origin):
     report = replay(tmp_path, real_assets, delivered=delivery, delivered_start=origin)
@@ -105,6 +106,7 @@ def test_imported_skin_and_blink_on_a_synced_clock(tmp_path, real_assets, delive
     assert report["worst"]["sections"]["arm"]["frame"] == 13
 
 
+@pytest.mark.blender
 @pytest.mark.parametrize("origin", [0, 5])
 def test_samples_outside_positive_clip_refuse_clamping(tmp_path, real_assets, origin):
     with pytest.raises(ToolError, match="outside GLB range"):
@@ -112,6 +114,7 @@ def test_samples_outside_positive_clip_refuse_clamping(tmp_path, real_assets, or
     assert not (tmp_path / "report.json").exists()
 
 
+@pytest.mark.blender
 def test_native_saved_in_rest_position_still_samples_animation(tmp_path, real_assets):
     source = real_assets / "rest.blend"
     original = source.read_bytes()
@@ -124,6 +127,7 @@ def test_native_saved_in_rest_position_still_samples_animation(tmp_path, real_as
     assert source.read_bytes() == original
 
 
+@pytest.mark.blender
 def test_section_tracks_bind_vertices_through_evaluated_reordering(tmp_path, real_assets):
     baseline = replay(tmp_path, real_assets)
     reordered = replay(tmp_path, real_assets, native="reordered.blend")
@@ -131,6 +135,7 @@ def test_section_tracks_bind_vertices_through_evaluated_reordering(tmp_path, rea
         assert actual["sections"]["arm"] == pytest.approx(expected["sections"]["arm"])
 
 
+@pytest.mark.blender
 def test_muted_expression_and_unsupported_native_scenes(tmp_path, real_assets):
     report = replay(tmp_path, real_assets, native="muted.blend")
     assert report["frames"][1]["expressions"]["blink"] == pytest.approx({"native": 0, "delivered": 1, "delta": 1})

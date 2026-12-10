@@ -110,6 +110,7 @@ path("--report").write_text(json.dumps(report), encoding="utf-8")
     assert (tmp_path / "input.blend").read_bytes() == b"base"
 
 
+@pytest.mark.blender
 def test_real_blender_with_scene_camera_and_camera_plan(tmp_path):
     blender = os.environ.get("MODEL3D_TEST_BLENDER") or shutil.which("blender")
     if not blender:

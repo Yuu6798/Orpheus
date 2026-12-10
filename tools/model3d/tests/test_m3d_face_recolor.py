@@ -48,6 +48,7 @@ def test_recolor_rejects_invalid_region_parameters(api, config, message):
         api(config)
 
 
+@pytest.mark.blender
 @pytest.mark.skipif(not os.getenv("MODEL3D_BLENDER"), reason="set MODEL3D_BLENDER to the Blender executable")
 def test_blender_recolors_one_region_and_reports_shared_atlas_face(tmp_path):
     from model3d import executor

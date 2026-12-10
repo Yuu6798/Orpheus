@@ -31,6 +31,7 @@ packages = ["src/mv_pipeline", "src/orpheus_catalog"]
 [tool.pytest.ini_options]
 # tools/model3d のテストは model3d extra が無いと skip される（conftest の importorskip）。CI は --extra model3d で同期する。
 testpaths = ["tests", "tools/model3d/tests"]
+markers = ["blender: runs an installed Blender executable in background mode"]
 
 [tool.uv]
 # uv < 0.13.4 は emSign ECC Root CA - G3 を含む CA bundle を同梱する (GHSA-hq85-5cpj-mr62)。

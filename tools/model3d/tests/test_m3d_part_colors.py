@@ -111,6 +111,7 @@ def test_part_colors_writes_the_frames_list(tmp_path, pose_samples):
     assert checks.compare_frames(checks.frame_files(artifacts["frames"]), checks.frame_files(artifacts["frames"]))["frames"]
 
 
+@pytest.mark.blender
 @pytest.mark.skipif(not os.getenv("MODEL3D_BLENDER"), reason="set MODEL3D_BLENDER to the Blender executable")
 def test_blender_part_colors_renders_poses_and_resets(tmp_path):
     from PIL import Image

@@ -117,6 +117,7 @@ def test_pinch_settings_and_report_name_each_static_pose():
     assert report["pass"] is False
 
 
+@pytest.mark.blender
 @pytest.mark.skipif(not os.getenv("MODEL3D_BLENDER"), reason="set MODEL3D_BLENDER to the Blender executable")
 def test_blender_pinch_samples_without_an_action(tmp_path):
     from model3d import executor
