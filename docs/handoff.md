@@ -62,7 +62,7 @@ uv run mv handoff check 元の絵.png 届いた絵.png --region 390,555,870,700 
 uv run mv handoff unpack PACKET_OR_JOB [--out DIR] [--alpha-threshold 16] [--hole-margin 12]
 ```
 
-完了済みの `kind: "layers"` / `kind: "cutout"` パケット（`run` または `take` で得た `result.json`）から、下流の `fx-shot/0.4` や `mv fx masks` で使える素材・確認用画像・機械計測記録（`unpack_report.json`、`image-job-unpack/0.1`）を書き出す。合否や絵の良し悪しは判定せず、数値と確認画像だけを出力する（`cv2` 不要、Pillow と NumPy のみ）。
+完了済みの `kind: "layers"` / `kind: "cutout"` / `kind: "upscale"` パケット（`run` または `take` で得た `result.json`）から、下流の `fx-shot/0.4` や `mv fx masks`・`mv fx quick` で使える素材・確認用画像・機械計測記録（`unpack_report.json`、`image-job-unpack/0.1`）を書き出す。合否や絵の良し悪しは判定せず、数値と確認画像だけを出力する（`cv2` 不要、Pillow と NumPy のみ）。
 
 - **`layers`**:
   - `layer_00` が不透明な背景層（`alpha >= 240` が 98% 超）のときは、前景層マスクの和集合を `--hole-margin` 画素だけ膨張させた穴の領域だけ `layer_00` を入れ、**穴の外は元の `base` の画素をビット単位で残した `background_plate.png`** を書き出す（`fx-shot/0.4` の `assets.background` にそのまま渡せる）。全層が透過 RGBA（キャラのパーツ分解など）のときは `layer_00_is_background: false` と記録し、`background_plate.png` は作らず全層をマスク展開する。
@@ -71,6 +71,9 @@ uv run mv handoff unpack PACKET_OR_JOB [--out DIR] [--alpha-threshold 16] [--hol
 - **`cutout`**:
   - `--alpha-threshold`（既定 16）未満の低アルファごみを 0 に切った透過 PNG（`cutout_clean.png`）、`base` 寸法の 8 bit アルファマスク（`mask_cutout.png`、`mv fx masks` や `fx-shot/0.4` 向け）、市松背景の確認画像（`cutout_preview.png`）を書き出す。
   - 計測値: 面積・半透明割合・除去画素数（`cleaned_pixels`）・bbox、不透明領域（`alpha >= 240`）での元絵との色差と位置ずれ（`best_shift_px`）。
+- **`upscale`**:
+  - 64 px 刻みの丸め等で縦横比が元絵とわずかにずれた出力を元絵の縦横比（偶数寸法）へ戻した `upscaled_aligned.png`（ずれが無ければそのまま無変換で書き出し）と、中央部の 1:1 拡大比較画像（`upscale_preview.png`）を書き出す。
+  - 計測値: 倍率（`scale_x` / `scale_y`）、縦横比誤差（`aspect_error_fraction`）、`fx` 1% 互換判定、元解像度へ面積平均（`BOX`）で縮め戻したときの元絵との差（`mae` / `median` / `p95` / `p99` / `max`）と位置ずれ（`best_shift_px`）。
 
 ## 確かめたこと
 

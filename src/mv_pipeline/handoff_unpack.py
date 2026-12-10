@@ -1,4 +1,4 @@
-"""`mv handoff unpack`: `layers` / `cutout` の結果を下流（`fx`・`mv fx masks`）で使える形へ展開し、機械的な数値と確認画像を出す。
+"""`mv handoff unpack`: `layers` / `cutout` / `upscale` の結果を下流（`fx`・`mv fx masks`・`mv fx quick`）で使える形へ展開し、機械的な数値と確認画像を出す。
 
 - 合否や絵の良し悪しは判定しない（数値と確認用の絵だけを記録する）。
 - ネットワーク通信は行わない。`cv2` は使わず Pillow + NumPy だけで動く。
@@ -12,6 +12,10 @@
   - 低アルファごみ（`alpha < alpha_threshold`、既定 16）を 0 に切った透過 PNG（`cutout_clean.png`）と、
     `base` 寸法の 8bit アルファマスク（`mask_cutout.png`）、市松背景の確認画像（`cutout_preview.png`）を書く。
   - 面積・半透明割合・除去画素数・不透明領域での元絵との色差・位置ずれを数える。
+- `upscale`:
+  - 64px 刻みの丸め等で元絵から縦横比がずれた超解像出力を元絵の縦横比（偶数寸法）へ戻した `upscaled_aligned.png` と、
+    中央部 1:1 拡大比較の確認画像（`upscale_preview.png`）を書く。
+  - 倍率・縦横比誤差・`fx` 1% 互換判定・元解像度への面積平均（`BOX`）縮小戻し差（`mae`/`median`/`p95`/`p99`/`max`）と位置ずれを数える。
 """
 from __future__ import annotations
 
@@ -494,6 +498,118 @@ def _unpack_cutout(
     }
 
 
+def _unpack_upscale(
+    packet_dir: Path,
+    request: dict,
+    request_sha: str,
+    result: dict,
+    base_path: Path,
+    out_dir: Path,
+    shift_radius: int,
+) -> dict:
+    with Image.open(base_path) as bimg:
+        base_rgb_img = bimg.convert("RGB")
+        base_rgb = np.asarray(base_rgb_img, dtype=np.float32)
+        bw, bh = base_rgb_img.size
+
+    src_item = result["outputs"][0]
+    src_path = handoff_job._safe_packet_file(packet_dir, src_item["file"])
+    with Image.open(src_path) as raw:
+        orig_mode = raw.mode
+        up_rgb_img = raw.convert("RGB")
+    uw, uh = up_rgb_img.size
+
+    base_aspect = bw / max(1, bh)
+    out_aspect = uw / max(1, uh)
+    aspect_err = abs(out_aspect - base_aspect) / base_aspect
+    fx_aspect_ok = abs(uw * bh - bw * uh) <= 0.01 * bw * uh
+
+    # 64px 丸め等で縦横比がずれている場合は、短倍率基準で元絵と同じ縦横比の偶数寸法へ補正した板も書き出す
+    min_scale = min(uw / bw, uh / bh)
+    aligned_w = max(2, 2 * int(round((bw * min_scale) / 2.0)))
+    aligned_h = max(2, 2 * int(round((bh * min_scale) / 2.0)))
+    aspect_corrected = aspect_err > 1e-4 and (aligned_w, aligned_h) != (uw, uh)
+    aligned_img = up_rgb_img.resize((aligned_w, aligned_h), Image.Resampling.LANCZOS) if aspect_corrected else up_rgb_img
+    aligned_path = out_dir / "upscaled_aligned.png"
+    handoff_job._save_clean_png(aligned_img, aligned_path)
+
+    # 元解像度へ面積平均 (BOX) で縮小戻しした差を計測
+    down_raw = np.asarray(up_rgb_img.resize((bw, bh), Image.Resampling.BOX), dtype=np.float32)
+    diff_raw = np.abs(down_raw - base_rgb)
+    full_mask = np.ones((bh, bw), dtype=bool)
+    raw_stats = {
+        **_diff_stats(diff_raw),
+        "p99": round(float(np.percentile(diff_raw, 99)), 4),
+        "best_shift_px": _best_shift(down_raw, base_rgb, full_mask, shift_radius),
+    }
+
+    if aspect_corrected:
+        down_aligned = np.asarray(aligned_img.resize((bw, bh), Image.Resampling.BOX), dtype=np.float32)
+        diff_aligned = np.abs(down_aligned - base_rgb)
+        aligned_stats = {
+            **_diff_stats(diff_aligned),
+            "p99": round(float(np.percentile(diff_aligned, 99)), 4),
+            "best_shift_px": _best_shift(down_aligned, base_rgb, full_mask, shift_radius),
+        }
+    else:
+        aligned_stats = dict(raw_stats)
+
+    # 中央部の 1:1 拡大比較プレビュー（左: 元絵 bicubic / 右: upscaled_aligned.png）
+    aw, ah = aligned_img.size
+    crop_frac = 0.30
+    bx0, by0 = int(bw * (0.5 - crop_frac / 2)), int(bh * (0.5 - crop_frac / 2))
+    bx1, by1 = max(bx0 + 16, int(bw * (0.5 + crop_frac / 2))), max(by0 + 16, int(bh * (0.5 + crop_frac / 2)))
+    ax0, ay0 = int(aw * (0.5 - crop_frac / 2)), int(ah * (0.5 - crop_frac / 2))
+    ax1, ay1 = max(ax0 + 16, int(aw * (0.5 + crop_frac / 2))), max(ay0 + 16, int(ah * (0.5 + crop_frac / 2)))
+
+    crop_up = aligned_img.crop((ax0, ay0, ax1, ay1))
+    tw = min(crop_up.width, 560)
+    th = max(64, int(round(crop_up.height * (tw / crop_up.width))))
+    crop_up = crop_up.resize((tw, th), Image.Resampling.LANCZOS)
+    crop_base = base_rgb_img.crop((bx0, by0, bx1, by1)).resize((tw, th), Image.Resampling.BICUBIC)
+
+    pad = 12
+    header_h = 28
+    prev = Image.new("RGB", (tw * 2 + pad * 3, th + header_h + pad * 2), (24, 25, 30))
+    prev.paste(crop_base, (pad, pad + header_h))
+    prev.paste(crop_up, (pad * 2 + tw, pad + header_h))
+    draw = ImageDraw.Draw(prev)
+    draw.text((pad, pad + 6), f"base bicubic ({bw}x{bh})", fill=(235, 220, 175))
+    draw.text((pad * 2 + tw, pad + 6), f"upscaled_aligned ({aw}x{ah})", fill=(165, 240, 190))
+    preview_path = out_dir / "upscale_preview.png"
+    handoff_job._save_clean_png(prev, preview_path)
+
+    exported = [
+        _record_exported(out_dir, aligned_path, "upscaled_aligned"),
+        _record_exported(out_dir, preview_path, "upscale_preview"),
+    ]
+
+    return {
+        "schema_version": UNPACK_REPORT_SCHEMA,
+        "kind": "upscale",
+        "note": NOTE,
+        "request_sha256": request_sha,
+        "result_tool": result["tool"],
+        "base_size": [bw, bh],
+        "output_size": [uw, uh],
+        "aligned_size": [aw, ah],
+        "source_file": src_item["file"],
+        "source_mode": orig_mode,
+        "scale_x": round(uw / bw, 4),
+        "scale_y": round(uh / bh, 4),
+        "base_aspect": round(base_aspect, 6),
+        "output_aspect": round(out_aspect, 6),
+        "aspect_error_fraction": round(aspect_err, 6),
+        "fx_aspect_compatible_raw": fx_aspect_ok,
+        "aspect_corrected": aspect_corrected,
+        "downscale_vs_base_raw": raw_stats,
+        "downscale_vs_base_aligned": aligned_stats,
+        "upscaled_aligned": "upscaled_aligned.png",
+        "preview": "upscale_preview.png",
+        "outputs": exported,
+    }
+
+
 def unpack_packet(
     packet_or_job,
     *,
@@ -503,7 +619,7 @@ def unpack_packet(
     hole_margin_px: int = DEFAULT_HOLE_MARGIN_PX,
     shift_radius: int = DEFAULT_SHIFT_RADIUS,
 ):
-    """完了済みの layers / cutout パケットを展開し、下流素材・確認画像・数値記録を書き出す。
+    """完了済みの layers / cutout / upscale パケットを展開し、下流素材・確認画像・数値記録を書き出す。
 
     → (report_dict, out_dir)
     """
@@ -516,9 +632,9 @@ def unpack_packet(
 
     packet_dir, request, request_sha = handoff_job._load_packet_from_target(packet_or_job)
     kind = request.get("kind")
-    if kind not in ("layers", "cutout"):
+    if kind not in ("layers", "cutout", "upscale"):
         hint = "（edit の検査と復元には mv handoff check --job を使ってください）" if kind == "edit" else ""
-        raise PipelineError(f"mv handoff unpack は kind='layers' と 'cutout' に対応しています（現在: {kind!r}）{hint}")
+        raise PipelineError(f"mv handoff unpack は kind='layers' / 'cutout' / 'upscale' に対応しています（現在: {kind!r}）{hint}")
 
     res_file = Path(result_path).resolve() if result_path else (packet_dir / handoff_job.RESULT_NAME)
     result = handoff_job.read_result(res_file, request_sha, packet_dir=packet_dir)
@@ -542,10 +658,15 @@ def unpack_packet(
             packet_dir, request, request_sha, result, base_path, out_dir,
             int(alpha_threshold), int(hole_margin_px), int(shift_radius),
         )
-    else:
+    elif kind == "cutout":
         report = _unpack_cutout(
             packet_dir, request, request_sha, result, base_path, out_dir,
             int(alpha_threshold), int(shift_radius),
+        )
+    else:
+        report = _unpack_upscale(
+            packet_dir, request, request_sha, result, base_path, out_dir,
+            int(shift_radius),
         )
 
     atomic_json(out_dir / UNPACK_REPORT_NAME, report)
@@ -569,11 +690,18 @@ def unpack_summary(report: dict, out_dir: Path) -> dict:
         summary["background_plate"] = str(out_dir / report["background_plate"]) if report["background_plate"] else None
         summary["recomposition"] = report["recomposition"]
         summary["background_drift_outside_foreground"] = report["background_drift_outside_foreground"]
-    else:
+    elif report["kind"] == "cutout":
         summary["cutout_clean"] = str(out_dir / report["cutout_clean"])
         summary["mask"] = str(out_dir / report["mask"])
         summary["cleaned_pixels"] = report["cleaned_pixels"]
         summary["area_fraction"] = report["area_fraction"]
         summary["semi_fraction"] = report["semi_fraction"]
         summary["opaque_color_vs_base"] = report["opaque_color_vs_base"]
+    else:
+        summary["upscaled_aligned"] = str(out_dir / report["upscaled_aligned"])
+        summary["output_size"] = report["output_size"]
+        summary["aligned_size"] = report["aligned_size"]
+        summary["aspect_error_fraction"] = report["aspect_error_fraction"]
+        summary["aspect_corrected"] = report["aspect_corrected"]
+        summary["downscale_vs_base_raw"] = report["downscale_vs_base_raw"]
     return summary

@@ -287,3 +287,47 @@ def test_unpack_outputs_plug_directly_into_fx_masks_and_fx_shot_v04(tmp_path):
     outside = ctx.hole == 0
     assert np.array_equal(ctx.background[outside], ctx.assets.plate[outside])
 
+
+def test_unpack_upscale_corrects_aspect_quantization_and_measures_downscale_diff(tmp_path):
+    # 元絵 160x90 (16:9 = 1.7778) に対し、64px 丸めを模擬した 320x192 (5:3 = 1.6667、6.25% 比率ズレ) の超解像出力
+    h, w = 90, 160
+    yy, xx = np.indices((h, w))
+    chk = (((xx // 10) + (yy // 10)) % 2).astype(np.uint8)
+    base = np.stack([50 + chk * 140, 80 + ((xx // 8) % 2) * 100, 90 + ((yy // 8) % 2) * 80], axis=2).astype(np.uint8)
+    base_path = _write_rgb(tmp_path / "base.png", base)
+
+    # 1. 比率ズレあり (320x192) -> aspect_corrected=True、320x180 (16:9 偶数) へ補正される
+    stretched = Image.fromarray(base, mode="RGB").resize((320, 192), Image.Resampling.BICUBIC)
+    up_bad = tmp_path / "up_stretched.png"
+    stretched.save(up_bad, format="PNG")
+
+    job_up = _make_job(tmp_path, "upscale", base_path, name="job_up.json")
+    pkt_up = tmp_path / "pkt_up"
+    handoff_job.take_result(job_up, up_bad, out=pkt_up, tool_name="manual")
+
+    report, out_dir = handoff_unpack.unpack_packet(pkt_up)
+    assert report["kind"] == "upscale"
+    assert report["output_size"] == [320, 192]
+    assert report["aligned_size"] == [320, 180]
+    assert report["fx_aspect_compatible_raw"] is False
+    assert report["aspect_corrected"] is True
+    assert report["aspect_error_fraction"] > 0.05
+    assert "p99" in report["downscale_vs_base_raw"]
+    assert report["downscale_vs_base_raw"]["best_shift_px"]["dx"] == 0
+    assert report["downscale_vs_base_raw"]["best_shift_px"]["dy"] == 0
+    assert Image.open(out_dir / "upscaled_aligned.png").size == (320, 180)
+    assert (out_dir / "upscale_preview.png").is_file()
+
+    # 2. 比率完全一致 (320x180) -> aspect_corrected=False、無変換で出力
+    exact = Image.fromarray(base, mode="RGB").resize((320, 180), Image.Resampling.NEAREST)
+    up_ok = tmp_path / "up_exact.png"
+    exact.save(up_ok, format="PNG")
+    pkt_exact = tmp_path / "pkt_up_exact"
+    handoff_job.take_result(job_up, up_ok, out=pkt_exact, tool_name="manual")
+    rep2, out2 = handoff_unpack.unpack_packet(pkt_exact)
+    assert rep2["fx_aspect_compatible_raw"] is True
+    assert rep2["aspect_corrected"] is False
+    assert rep2["aligned_size"] == [320, 180]
+    assert rep2["downscale_vs_base_raw"]["mae"] == 0.0
+    assert Image.open(out2 / "upscaled_aligned.png").size == (320, 180)
+
