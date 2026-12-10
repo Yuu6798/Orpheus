@@ -334,14 +334,24 @@ jobs:
           cd "$RUNNER_TEMP/blender-archives"
           archive="blender-${BLENDER_VERSION}-linux-x64.tar.xz"
           addon="VRM_Addon_for_Blender-Extension-${VRM_VERSION//./_}.zip"
-          if [[ ! -f "$archive" ]]; then
-            curl --fail --location --retry 3 -o "$archive" "https://download.blender.org/release/Blender${BLENDER_VERSION%.*}/$archive"
+          blender_sha=2fd14c50987426897ba60237ee996edf2b4151f4b1a72a460ca20be58c1d2d86
+          if [[ ! -f "$archive" ]] || ! echo "$blender_sha  $archive" | sha256sum --check --status; then
+            # Official dispatcher and listed mirrors: https://projects.blender.org/infrastructure/mirror/wiki
+            for mirror in https://mirror.blender.org https://mirror.clarkson.edu/blender https://ftp.halifax.rwth-aachen.de/blender; do
+              url="$mirror/release/Blender${BLENDER_VERSION%.*}/$archive"
+              echo "Downloading $url"
+              if curl --fail --location --connect-timeout 15 --max-time 300 --retry 1 --retry-max-time 60 --remove-on-error -o "$archive.part" "$url" &&
+                 echo "$blender_sha  $archive.part" | sha256sum --check; then
+                mv "$archive.part" "$archive"
+                break
+              fi
+            done
           fi
           if [[ ! -f "$addon" ]]; then
             curl --fail --location --retry 3 -o "$addon" "https://github.com/saturday06/VRM-Addon-for-Blender/releases/download/v$VRM_VERSION/$addon"
           fi
           # Blender release .sha256 and VRM GitHub release asset digest.
-          echo "2fd14c50987426897ba60237ee996edf2b4151f4b1a72a460ca20be58c1d2d86  $archive" | sha256sum --check
+          echo "$blender_sha  $archive" | sha256sum --check
           echo "5f0dd6a277f33961cc453ca401d36ae99272f6bcd06994e8c375d2b922b44bf1  $addon" | sha256sum --check
           tar -xf "$archive" -C "$RUNNER_TEMP"
           blender="$RUNNER_TEMP/${archive%.tar.xz}/blender"
