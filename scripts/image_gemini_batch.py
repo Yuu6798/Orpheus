@@ -368,18 +368,29 @@ def _archive_existing_packet_outputs(packet_dir: Path) -> str | None:
 
 def build_generate_content_request(request: dict, packet_dir: Path) -> tuple[dict, list[dict]]:
     """image-job-request/0.1 から generateContent Batch API 用の GenerateContentRequest を組み立てる。"""
+    if request.get("schema_version") != "image-job-request/0.1":
+        raise ValueError("mv handoff request で作った image-job-request/0.1 のパケットを指定してください")
     kind = request["kind"]
     if kind == "upscale":
         raise ValueError(
-            "kind=upscale は Interactions API 専用機能のため Batch API（generateContent）では送れません。"
+            "このバッチアダプタは kind=upscale に対応していません。"
             "scripts/image_gemini.py を使用してください"
         )
+    if kind not in {"generate", "edit", "layers", "cutout", "depth", "normal"}:
+        raise ValueError(f"未対応の依頼種別です: {kind}")
 
     settings = dict(request.get("settings") or {})
     inputs_spec = list(request.get("inputs") or [])
     raw_prompt = (request.get("prompt") or "").strip()
 
     role_order = {"base": 0, "mask": 1, "reference": 2}
+    roles = [item["role"] for item in inputs_spec]
+    if any(role not in role_order for role in roles):
+        raise ValueError("依頼に不明な入力画像の role があります")
+    if kind == "edit" and (roles.count("base") != 1 or roles.count("mask") != 1):
+        raise ValueError("マスク編集には base と mask の入力画像が 1 枚ずつ必要です")
+    if kind in AUTO_RATIO_2K_KINDS and roles.count("base") != 1:
+        raise ValueError(f"{kind} の依頼には base の入力画像が 1 枚必要です")
     ordered = sorted(enumerate(inputs_spec), key=lambda pair: (role_order.get(pair[1]["role"], 9), pair[0]))
 
     parts: list[dict] = []
@@ -387,10 +398,12 @@ def build_generate_content_request(request: dict, packet_dir: Path) -> tuple[dic
     base_size: list[int] | None = None
 
     for _, item in ordered:
-        img_path = (packet_dir / item["file"]).resolve()
+        img_path = _packet_file(packet_dir, item["file"])
         if not img_path.is_file():
             raise FileNotFoundError(f"入力画像が見つかりません: {img_path}")
         raw_bytes = img_path.read_bytes()
+        if hashlib.sha256(raw_bytes).hexdigest() != item.get("sha256"):
+            raise ValueError(f"依頼と入力画像の sha256 が一致しません: {item['file']}")
         mime = MIME_BY_EXT.get(img_path.suffix.lower(), "image/png")
         dims = image_dimensions(raw_bytes, fallback=item.get("size"))
         b64 = base64.standard_b64encode(raw_bytes).decode("ascii")
@@ -414,7 +427,7 @@ def build_generate_content_request(request: dict, packet_dir: Path) -> tuple[dic
     if not prompt:
         raise ValueError(f"kind={kind} の依頼に prompt がありません")
 
-    if kind == "edit" and any(item["role"] == "mask" for item in inputs_spec):
+    if kind == "edit":
         prompt = (
             f"{prompt}\n"
             "(Edit only the white region indicated in the accompanying binary mask image; "
@@ -435,9 +448,19 @@ def build_generate_content_request(request: dict, packet_dir: Path) -> tuple[dic
     elif kind in AUTO_RATIO_2K_KINDS:
         image_config["imageSize"] = "2K"
 
-    gen_cfg: dict = {"responseModalities": ["TEXT", "IMAGE"]}
+    if kind == "cutout":
+        image_config["background"] = "TRANSPARENT"
+    elif kind != "layers" and settings.get("background"):
+        image_config["background"] = settings["background"].upper()
+
+    gen_cfg: dict = {"responseFormat": {"text": {}, "image": {"mimeType": "IMAGE_PNG", "delivery": "INLINE"}}}
     if image_config:
         gen_cfg["imageConfig"] = image_config
+    thinking = settings.get("thinking_level")
+    if thinking is None and kind in {"layers", "depth", "normal"}:
+        thinking = "high"
+    if thinking:
+        gen_cfg["thinkingConfig"] = {"thinkingLevel": thinking.upper()}
 
     gc_request = {
         "contents": [{"role": "user", "parts": parts}],

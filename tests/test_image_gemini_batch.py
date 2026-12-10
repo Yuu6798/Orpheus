@@ -103,15 +103,16 @@ def _make_packet(
     (pkt / "inputs").mkdir(parents=True, exist_ok=True)
     inputs = []
     if kind != "generate":
-        (pkt / "inputs" / "base.png").write_bytes(_png_bytes(w, h, (50, 60, 70)))
-        inputs.append({"role": "base", "file": "inputs/base.png", "size": [w, h], "sha256": "a" * 64})
+        base_bytes = _png_bytes(w, h, (50, 60, 70))
+        (pkt / "inputs" / "base.png").write_bytes(base_bytes)
+        inputs.append({"role": "base", "file": "inputs/base.png", "size": [w, h], "sha256": hashlib.sha256(base_bytes).hexdigest()})
     if kind == "edit":
         mask = np.zeros((h, w), dtype=np.uint8)
         mask[128:256, 128:256] = 255
         buf = io.BytesIO()
         Image.fromarray(mask, mode="L").save(buf, format="PNG")
         (pkt / "inputs" / "mask.png").write_bytes(buf.getvalue())
-        inputs.append({"role": "mask", "file": "inputs/mask.png", "size": [w, h], "sha256": "b" * 64})
+        inputs.append({"role": "mask", "file": "inputs/mask.png", "size": [w, h], "sha256": hashlib.sha256(buf.getvalue()).hexdigest()})
     req = {
         "schema_version": "image-job-request/0.1",
         "kind": kind,
