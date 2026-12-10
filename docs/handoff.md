@@ -58,6 +58,8 @@ uv run mv handoff check 元の絵.png 届いた絵.png --region 390,555,870,700 
   - `scripts/image_gemini_batch.py`（Gemini Batch API・送信あり、`generateContent` batch）: 複数の `mv handoff request` パケットをまとめて非同期投入（`submit`）・状態確認（`status`）・各パケットへの `image-job-result/0.1` 回収（`collect`）・中止（`cancel`）を行う補助スクリプト。`submit` / `cancel` は `--allow-send` 必須（`--dry-run` は無送信）。18 MiB 以下は inline、超過時または `--mode file` は JSONL の File API 再開可能アップロードを使い、すべての通信先を `https://generativelanguage.googleapis.com` に限定・3xx 転送を拒否する。既存の `ok` / `blocked` パケットはスキップし、回収時の上書き前は `history/run_NNN/` へ退避する。バッチでの `edit` は元絵とマスクを別画像として送り、回収後に `mv handoff check --job --restore` で範囲外を復元する。ハードマスクを `annotations` で指定する編集と超解像には `scripts/image_gemini.py` を使う。SVG 出力の接続は Orpheus に SVG レンダラが無いため対象外。
     - 既定モデルは `gemini-nano-banana-3`。Google の Batch API ガイドでも画像生成に使われている。`--model` で別の対応モデルを指定する場合、旧 `gemini-3-pro-image-preview` は 2026-06-25 に提供が終了している。[Google の Batch API ガイド](https://aistudio.google.com/docs/batch-api)・[モデルの提供終了日](https://aistudio.google.com/docs/deprecations)
 
+    - 送信ごとに新しい `--state` ファイル名を指定する。通信が途切れて `SUBMITTING` のままなら、再送する前に記録された `display_name` で Google 側の受付状況を確認する。バッチ ID が記録されていれば、同じファイルで `status`・`collect` を再実行できる。
+
 ## 3. レイヤー分解・切り抜きの受け取りと数値計測（`unpack`）
 
 ```sh
