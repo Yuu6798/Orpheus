@@ -237,12 +237,14 @@ def _default_edit_image_size(width: int, height: int) -> str:
 
 
 def redact_base64_in_obj(obj):
-    """再帰的に辞書内の巨大な base64 data 文字列だけをプレースホルダへ置き換えた写しを返す。"""
+    """再帰的に辞書内の巨大な base64 data / 思考 signature 文字列をプレースホルダへ置き換えた写しを返す。"""
     if isinstance(obj, dict):
         out = {}
         for k, v in obj.items():
             if k == "data" and isinstance(v, str) and len(v) > 64:
                 out[k] = f"<base64 {len(v)} chars>"
+            elif k == "signature" and isinstance(v, str) and len(v) > 64:
+                out[k] = f"<signature {len(v)} chars>"
             else:
                 out[k] = redact_base64_in_obj(v)
         return out

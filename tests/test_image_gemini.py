@@ -262,7 +262,11 @@ def test_run_request_skips_thought_images_and_layers_depth_normal_high_thinking(
             "model": "gemini-nano-banana-3",
             "usage": {"total_input_tokens": 500, "total_output_tokens": 1200},
             "steps": [
-                {"type": "thought", "content": [{"type": "image", "mime_type": "image/png", "data": base64.b64encode(thought_png).decode()}]},
+                {
+                    "type": "thought",
+                    "signature": "S" * 512,
+                    "content": [{"type": "image", "mime_type": "image/png", "data": base64.b64encode(thought_png).decode()}],
+                },
                 {"type": "model_output", "content": [{"type": "image", "mime_type": "image/png", "data": base64.b64encode(final_png).decode()}]},
             ],
         }
@@ -272,8 +276,9 @@ def test_run_request_skips_thought_images_and_layers_depth_normal_high_thinking(
     assert rc == 0 and result["status"] == "ok"
     assert (packet / result["outputs"][0]["file"]).read_bytes() == final_png
     assert "cost" not in result and "price" not in result
-    # 正常完了時の response_raw.json は base64 本体が伏せられた構造控えになっている
+    # 正常完了時の response_raw.json は base64 本体と巨大な思考 signature が伏せられた構造控えになっている
     raw_ok = json.loads((packet / "response_raw.json").read_text(encoding="utf-8"))
+    assert raw_ok["steps"][0]["signature"] == "<signature 512 chars>"
     assert raw_ok["steps"][1]["content"][0]["data"].startswith("<base64 ")
 
     # layers / cutout / depth / normal の自動 aspect_ratio・image_size=2K と thinking_level=high・公式プロンプトを確認
