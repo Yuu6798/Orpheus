@@ -125,7 +125,7 @@ def prepare(spec, scale=1.0, size=None):
             planes.append(layers.make_plane(plane_spec, alpha, assets.plate))
         bg = layer_spec["background"]
         background, hole = layers.build_background(assets.plate_u8, assets.plate, [p.alpha for p in planes],
-                                                bg["inpaint_px"], size[0] / 1920.0)
+                                                   bg["inpaint_px"], size[0] / 1920.0, external_bg=assets.background)
         items = list(planes)
         for effect in layer_spec["effects"]:
             maker = layers.make_fog if effect["type"] == "fog" else layers.make_particles

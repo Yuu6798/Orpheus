@@ -11,6 +11,7 @@ import pytest
 cv2 = pytest.importorskip("cv2")
 
 import fx_synth  # noqa: E402
+from mv_pipeline import fx  # noqa: E402
 from mv_pipeline.fx import camera, render, sequence  # noqa: E402
 from mv_pipeline.fx import spec as fxspec  # noqa: E402
 from mv_pipeline.fx.color import to_srgb8  # noqa: E402
@@ -228,7 +229,7 @@ def test_source_frame_refuses_layers_and_lights_and_faces_need_ordered_boxes(tmp
 def test_older_specs_read_with_cover_defaults_and_no_faces(tmp_path):
     raw = fx_synth.spec_dict()
     data = fxspec.parse_spec(raw, tmp_path).data
-    assert data["schema_version"] == "fx-shot/0.3" and data["faces"] == []
+    assert data["schema_version"] == fx.SCHEMA_VERSION and data["faces"] == []
     assert (data["camera"]["frame"], data["camera"]["clamp"], data["camera"]["punch"]) == ("cover", False, None)
     raw["schema_version"] = "fx-shot/0.2"
     assert fxspec.parse_spec(raw, tmp_path).data["camera"]["frame"] == "cover"

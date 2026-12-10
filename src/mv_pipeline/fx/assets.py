@@ -39,6 +39,7 @@ class Assets:
     warnings: list = field(default_factory=list)
     box: tuple = (0.0, 0.0, 1.0, 1.0)   # cover の切り出し (x0, y0, x1, y1)。元画像の正規化座標
     plate_size: tuple | None = None     # camera.frame: source の板の大きさ（元画像の全体）。cover なら None（板は描画サイズ）
+    background: np.ndarray | None = None  # float32 (H, W, 3) 線形（assets.background 外部背景板。未指定なら None）
 
 
 def _open(path, role):
@@ -273,6 +274,14 @@ def resolve_pivot(pivot, assets):
     return float(np.median(assets.depth[y0:y1, x0:x1])), "box"
 
 
+def _render_asset_refs(data):
+    """描画と manifest に使う素材。plane が無いときは外部背景板を読み込まない。"""
+    refs = fxspec.asset_refs(data)
+    if not (data["layers"] and data["layers"]["planes"]):
+        refs.pop("background", None)
+    return refs
+
+
 def load_assets(spec, size):
     """spec と描画サイズ (W, H) から Assets を作る。"""
     width, height = size
@@ -300,6 +309,12 @@ def load_assets(spec, size):
     target = plate_size or size
     rgb = np.asarray(base_image.convert("RGB"))
     plate_u8 = _crop_resize(rgb, box, target)
+    background = None
+    bg_rel = _render_asset_refs(data).get("background")
+    if bg_rel:
+        bg_image = _open(spec.resolve(bg_rel), "background")
+        _check_aspect("background", bg_image, base_size)
+        background = to_linear(_crop_resize(np.asarray(bg_image.convert("RGB")), box, target))
     masks = {}
     for mask_id, mask in data["assets"]["masks"].items():
         image = _open(spec.resolve(mask["path"]), f"mask:{mask_id}")
@@ -325,13 +340,13 @@ def load_assets(spec, size):
             depth = None  # 警告と描画を一致させる: 深度視差も light の depth ゲートも無効にする
             warnings.append("深度画像がほぼ一定のため、深度は使いません（深度視差と light の depth 指定も無効）")
     return Assets(size=size, plate_u8=plate_u8, plate=to_linear(plate_u8), masks=masks, depth=depth, warnings=warnings,
-                  box=box, plate_size=plate_size)
+                  box=box, plate_size=plate_size, background=background)
 
 
 def describe(spec):
-    """manifest 用: 全素材の {役割: {path, sha256, width, height}}（音声は寸法なし）。存在しなければ PipelineError。"""
+    """manifest 用: 描画素材の {役割: {path, sha256, width, height}}（音声は寸法なし）。存在しなければ PipelineError。"""
     out = {}
-    for role, rel in fxspec.asset_refs(spec.data).items():
+    for role, rel in _render_asset_refs(spec.data).items():
         path = spec.resolve(rel)
         if not path.is_file():
             raise PipelineError(f"素材が見つかりません ({role}): {rel}")
