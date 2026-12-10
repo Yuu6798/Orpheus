@@ -38,7 +38,7 @@ from mv_pipeline.fx import render  # noqa: E402
 from mv_pipeline.fx import runs as fxruns  # noqa: E402
 from mv_pipeline.fx import sequence  # noqa: E402
 
-RECORD = Path(__file__).parent / "data" / "output_golden_mv.json"
+RECORD = Path(os.environ.get("ORPHEUS_GOLDEN_DIR", Path(__file__).parent / "data")) / "output_golden_mv.json"
 
 
 def environment():
@@ -49,8 +49,8 @@ def environment():
 def check(name, values):
     """values（名前 → 値）を、この環境の記録 name と比べる。"""
     records = json.loads(RECORD.read_text(encoding="utf-8")) if RECORD.exists() else {}
-    env = environment()
-    if os.environ.get("ORPHEUS_UPDATE_GOLDEN") == "1":
+    env = "ci-reference" if os.environ.get("ORPHEUS_GOLDEN_DIR") else environment()
+    if os.environ.get("ORPHEUS_UPDATE_GOLDEN") == "1" and not os.environ.get("ORPHEUS_GOLDEN_DIR"):
         records.setdefault(env, {})[name] = values
         RECORD.write_text(json.dumps(records, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
         return
