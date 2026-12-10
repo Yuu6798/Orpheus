@@ -56,6 +56,22 @@ uv run mv handoff check 元の絵.png 届いた絵.png --region 390,555,870,700 
   - `scripts/image_standin.py`（代役・無送信、`sends_data: false`）: テストと手元の確認用。
   - `scripts/image_gemini.py`（Gemini Nano Banana 3・送信あり、`sends_data: true`）: 環境変数 `GEMINI_API_KEY` のみから鍵を読み、鍵を付ける接続先を `https://generativelanguage.googleapis.com` のみに限定し `@` / `\` を含む URL や 3xx 転送を拒否する。HTTP 200 の返答は解析前に `<packet>/response_raw.json` へ保存し、異常時は生返答を保持、正常時は base64 を除いた構造控えに置き換える。Interactions API（v1beta）へ PNG 指定・既定 `store: false` で送る。`edit` は公式 `annotations`（`base_image` / `mask`）と切り出しサイズに応じた `image_size`（1K/2K）を付与、`upscale` はテキスト・`aspect_ratio` なしで既定 `2K`、`layers`・`cutout`・`depth`・`normal` は入力比に最も近い公式縦横比と既定 `2K`（`layers`・`depth`・`normal` は既定 `thinking_level: "high"`）。HTTP 4xx/5xx は常に `failed` とし、API が内容拒否を明示したときのみ `status: "blocked"` を記録する。料金は書かずトークン数と秒だけを残す。
 
+## 3. レイヤー分解・切り抜きの受け取りと数値計測（`unpack`）
+
+```sh
+uv run mv handoff unpack PACKET_OR_JOB [--out DIR] [--alpha-threshold 16] [--hole-margin 12]
+```
+
+完了済みの `kind: "layers"` / `kind: "cutout"` パケット（`run` または `take` で得た `result.json`）から、下流の `fx-shot/0.4` や `mv fx masks` で使える素材・確認用画像・機械計測記録（`unpack_report.json`、`image-job-unpack/0.1`）を書き出す。合否や絵の良し悪しは判定せず、数値と確認画像だけを出力する（`cv2` 不要、Pillow と NumPy のみ）。
+
+- **`layers`**:
+  - `layer_00` が不透明な背景層（`alpha >= 240` が 98% 超）のときは、前景層マスクの和集合を `--hole-margin` 画素だけ膨張させた穴の領域だけ `layer_00` を入れ、**穴の外は元の `base` の画素をビット単位で残した `background_plate.png`** を書き出す（`fx-shot/0.4` の `assets.background` にそのまま渡せる）。全層が透過 RGBA（キャラのパーツ分解など）のときは `layer_00_is_background: false` と記録し、`background_plate.png` は作らず全層をマスク展開する。
+  - 各前景層の 8 bit アルファマスク（`mask_layer_NN.png`、`--alpha-threshold` 未満を 0 に除去）と和集合マスク（`mask_foreground_union.png`）、および色分け重なり図＋全層一覧の確認画像（`layers_preview.png`）を書き出す。
+  - 計測値: 層ごとの面積・不透明割合・半透明割合・低アルファごみ割合・bbox、前景層同士の重なり、順方向・逆方向それぞれの再合成差（`mae` / `median` / `p95` / `max`）、背景層の前景外ドリフトと位置ずれ（`best_shift_px`）。
+- **`cutout`**:
+  - `--alpha-threshold`（既定 16）未満の低アルファごみを 0 に切った透過 PNG（`cutout_clean.png`）、`base` 寸法の 8 bit アルファマスク（`mask_cutout.png`、`mv fx masks` や `fx-shot/0.4` 向け）、市松背景の確認画像（`cutout_preview.png`）を書き出す。
+  - 計測値: 面積・半透明割合・除去画素数（`cleaned_pixels`）・bbox、不透明領域（`alpha >= 240`）での元絵との色差と位置ずれ（`best_shift_px`）。
+
 ## 確かめたこと
 
 - CI では、合成の絵で、範囲の中だけの変化（`pass`）・範囲の外の変化（`fail` と箱。`--max-changed` まで許す）・範囲の座標の伸ばし・大きさの違い
