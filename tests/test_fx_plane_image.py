@@ -171,6 +171,8 @@ def test_plane_image_aspect_mismatch_missing_transparent_warning_and_cache_key(t
         render.prepare(fxspec.parse_spec(make_raw("missing.png"), tmp_path))
     with pytest.raises(PipelineError, match="縦横比"):
         render.prepare(fxspec.parse_spec(make_raw("square.png"), tmp_path))
+    with pytest.raises(PipelineError, match="アルファ"):
+        render.prepare(fxspec.parse_spec(make_raw("base.png"), tmp_path))
 
     # 完全に透明な画像では警告が出る
     ctx_empty = render.prepare(fxspec.parse_spec(make_raw("empty.png"), tmp_path))
@@ -186,3 +188,38 @@ def test_plane_image_aspect_mismatch_missing_transparent_warning_and_cache_key(t
     desc2 = fxassets.describe(sp)
     assert desc2["plane:part"]["sha256"] != desc1["plane:part"]["sha256"]
     assert runs.content_key("stills", sp, desc2, {"times": [0.0]}) != k1
+
+
+def test_plane_image_keeps_premultiplied_color_within_alpha_when_upscaled(tmp_path):
+    pytest.importorskip("cv2")
+    from mv_pipeline.fx import render
+
+    raw = spec_dict(schema_version=fx.SCHEMA_VERSION, assets={"base": "base.png"},
+                    layers={"planes": [{"id": "part", "image": "part.png"}]}, lights=None)
+    _write_rgb(tmp_path / "base.png", np.zeros((90, 160, 3), dtype=np.uint8))
+    part = np.zeros((9, 16, 4), dtype=np.uint8)
+    part[:, 4:6] = [0, 0, 0, 255]
+    part[:, 6:8] = [255, 255, 255, 255]
+    _write_rgba(tmp_path / "part.png", part)
+    plane = render.prepare(fxspec.parse_spec(raw, tmp_path)).planes[0]
+    assert np.all(plane.premult[..., :3] <= plane.alpha[..., None])
+
+
+def test_emitter_on_opaque_image_plane_uses_the_parts_color(tmp_path):
+    pytest.importorskip("cv2")
+    from mv_pipeline.fx import render
+
+    raw = spec_dict(schema_version=fx.SCHEMA_VERSION, assets={"base": "base.png"},
+                    layers={"planes": [{"id": "part", "image": "part.png"}]},
+                    lights=[{"id": "spark", "position": [0.5, 0.5], "radius": 0.3, "intensity": 1,
+                             "emitter": {"size": 0.1, "glow": 1, "attach": "part"}}])
+    _write_rgba(tmp_path / "part.png", np.full((90, 160, 4), [40, 40, 40, 255], dtype=np.uint8))
+    sp = fxspec.parse_spec(raw, tmp_path)
+
+    def center_pixel(base_level):
+        _write_rgb(tmp_path / "base.png", np.full((90, 160, 3), base_level, dtype=np.uint8))
+        return render.frame(render.prepare(sp), 0, "both")[45, 80]
+
+    on_dark = center_pixel(0)
+    assert np.all(on_dark > 40)
+    assert np.array_equal(center_pixel(255), on_dark)

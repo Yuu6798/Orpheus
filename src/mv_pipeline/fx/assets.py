@@ -346,6 +346,8 @@ def load_assets(spec, size):
             if plane.get("image"):
                 pimg = _open(spec.resolve(plane["image"]), f"plane:{plane['id']}")
                 _check_aspect(f"plane:{plane['id']}", pimg, base_size)
+                if not pimg.has_transparency_data:
+                    raise PipelineError(f"plane:{plane['id']} の画像にはアルファが必要です: {plane['image']}")
                 rgba = np.asarray(pimg.convert("RGBA"))
                 alpha_f = rgba[..., 3].astype(np.float32) / 255.0
                 # 線形光の乗算済みアルファで切り出し・縮小し、透過境界の暗フリンジを防ぐ
@@ -354,7 +356,8 @@ def load_assets(spec, size):
                 premult[..., 3] = alpha_f
                 resized = _crop_resize(premult, box, target)
                 out_alpha = np.ascontiguousarray(np.clip(resized[..., 3], 0.0, 1.0), dtype=np.float32)
-                out_rgb = np.ascontiguousarray(np.clip(resized[..., :3], 0.0, None), dtype=np.float32)
+                # 3 次補間で行き過ぎた RGB を乗算済みの範囲に戻す。alpha が 0 の画素には色を残さない。
+                out_rgb = np.ascontiguousarray(np.clip(resized[..., :3], 0.0, out_alpha[..., None]), dtype=np.float32)
                 plane_images[plane["id"]] = (out_rgb, out_alpha)
     return Assets(size=size, plate_u8=plate_u8, plate=to_linear(plate_u8), masks=masks, depth=depth, warnings=warnings,
                   box=box, plate_size=plate_size, background=background, plane_images=plane_images)

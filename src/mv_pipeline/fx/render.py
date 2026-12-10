@@ -196,10 +196,14 @@ def _layered(ctx, t, active):
     out = camera.warp_with_depth(background, path.matrix(t, spec_bg["parallax"]), size, ctx.assets.depth, path.depth_motion(t))
     for item in ctx.stack:
         if isinstance(item, layers.Plane):
-            glow = light.hosted_glow(active, plate, size, hosted[item.id], lit_add, lit_roi, plate_lit) \
-                if item.id in hosted else None
-            # 独立 RGBA 画像の plane (mask_id is None) は自身の画素を保持し、assets.base 側の受光で上書きしない
             lit_for_plane = plate_lit if item.mask_id is not None else None
+            glow = None
+            if item.id in hosted:
+                if item.mask_id is None:
+                    # 独立画像は、その画像自身の乗算済み RGB に光点を足す。基準画像の受光は使わない。
+                    glow = light.hosted_glow(active, item.premult[..., :3], size, hosted[item.id])
+                else:
+                    glow = light.hosted_glow(active, plate, size, hosted[item.id], lit_add, lit_roi, plate_lit)
             color, alpha = layers.plane_layer(item, path, t, size, lit_for_plane, glow)
             out = layers.over(out, color, alpha)
         elif isinstance(item, layers.Fog):
