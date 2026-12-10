@@ -98,6 +98,9 @@ MV_COMMAND_OVERRIDES = {
     ("handoff", "take"): {
         "aliases": ["外部で作った画像を取り込む", "手作業の編集結果を取り込む", "Geminiアプリ結果の取り込み"],
     },
+    ("handoff", "unpack"): {
+        "aliases": ["レイヤー分解の受け取り", "切り抜きの受け取り", "背景の板を作る", "透過マスクを展開"],
+    },
 }
 
 MV_RUNTIME = {
@@ -143,6 +146,7 @@ MV_RUNTIME = {
     ("inspect", "recall"): {},                     # 報告と指摘の JSON を読むだけ（送信・外部プロセスなし）
     ("handoff", "request"): {},                    # 依頼の束とマスク PNG を書くだけ（送信・外部プロセスなし）
     ("handoff", "take"): {},                       # 外部で作った画像を束へ取り込むだけ（送信・外部プロセスなし）
+    ("handoff", "unpack"): {},                     # layers / cutout の結果を下流素材・確認画像・数値記録へ展開するだけ（送信・外部プロセスなし）
     ("handoff", "run"): {
         "network": "opt-in", "external_process": "always", "tools": ["configured-adapter"],
         "network_note": "設定が sends_data=true の画像アダプターは --allow-send を明示したときだけ外部へ送信できる",

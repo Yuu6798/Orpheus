@@ -4491,12 +4491,12 @@
       ],
       "maturity": "experimental",
       "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
-      "scope": "現在の既知 leaf: mv.handoff.check, mv.handoff.request, mv.handoff.run, mv.handoff.take",
+      "scope": "現在の既知 leaf: mv.handoff.check, mv.handoff.request, mv.handoff.run, mv.handoff.take, mv.handoff.unpack",
       "evidence": [
         {
           "path": "src/orpheus_catalog/_capability_catalog_impl.py",
           "section": "def _mv_capabilities()",
-          "summary": "現在はグループ単位で experimental が既定設定される。今回の個別評価では検証済み 1 / その他 3。"
+          "summary": "現在はグループ単位で experimental が既定設定される。今回の個別評価では検証済み 1 / その他 4。"
         }
       ],
       "limitations": [
@@ -4528,6 +4528,28 @@
       ],
       "promotion_criteria": [
         "実素材で外部アダプタ経由および手動取り込み経由の編集・検査・復元を一貫検証し、効果と限界を記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.handoff.unpack"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での展開・穴外保持・アルファ除去・機械計測のみ確認済み。実制作の通し評価は未実施。",
+      "scope": "完了済み layers / cutout パケットから fx 向け背景板・アルファマスク・確認画像と機械計測記録（image-job-unpack/0.1）を書き出す処理。",
+      "evidence": [
+        {
+          "path": "docs/handoff.md",
+          "section": "3. レイヤー分解・切り抜きの受け取りと数値計測（`unpack`）",
+          "summary": "合成画像と scripts/image_standin.py で背景板の穴外ビット一致・順逆再合成差・低アルファ除去・マスク書き出しを確認。"
+        }
+      ],
+      "limitations": [
+        "数値と確認画像のみを出力し、絵の良し悪しや合否・作品採用は判定しない。",
+        "実制作の fx-shot/0.4・mv fx masks とつないだ通し評価は未実施。"
+      ],
+      "promotion_criteria": [
+        "実素材の layers / cutout 結果を unpack → mv fx masks / fx-shot/0.4 へ通し、視差露出・境界品質・運用上の限界を記録する。"
       ]
     },
     {

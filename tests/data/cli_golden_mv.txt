@@ -1081,20 +1081,21 @@ options:
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv handoff
-usage: mv handoff [-h] {check,request,run,take} ...
+usage: mv handoff [-h] {check,request,run,take,unpack} ...
 
 positional arguments:
-  {check,request,run,take}
+  {check,request,run,take,unpack}
     check               compare a delivered image with the base: outside the allowed regions it must not change, and the size must match; exit code 1 on fail. Optionally write the image with the outside restored
     request             write an image-job request packet (inputs, mask PNG, crop plan, sha256) without sending anything
     run                 write the request packet and run a configured image adapter (requires --allow-send when sends_data is true; reuses cached result unless --force)
     take                import externally created image(s) (e.g. from Gemini app, Flow, or another worker) into a packet as image-job-result/0.1
+    unpack              unpack a completed layers or cutout packet into fx-ready plates/masks, visual preview, and mechanical metrics (no pass/fail)
 
 options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "handoff_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["check", "request", "run", "take"], "required": true, "metavar": null}
+{"options": [], "dest": "handoff_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["check", "request", "run", "take", "unpack"], "required": true, "metavar": null}
 ==== mv handoff check
 usage: mv handoff check [-h] [--job PACKET_OR_JOB] [--result RESULT.json] [--delivered IMG] [--region X0,Y0,X1,Y1] [--regions-width REGIONS_WIDTH] [--tolerance TOLERANCE] [--max-changed MAX_CHANGED] [--allow-resize] [--restore OUT.png] [--feather FEATHER] [--out OUT] [base] [delivered]
 
@@ -1184,6 +1185,30 @@ options:
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--tool"], "dest": "tool", "action": "_StoreAction", "nargs": null, "const": null, "default": "manual", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--model"], "dest": "model", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv handoff unpack
+usage: mv handoff unpack [-h] [--out OUT] [--result RESULT.json] [--alpha-threshold ALPHA_THRESHOLD] [--hole-margin HOLE_MARGIN] [--shift-radius SHIFT_RADIUS] packet
+
+positional arguments:
+  packet                handoff packet dir, request.json, or job.json
+
+options:
+  -h, --help            show this help message and exit
+  --out OUT             output directory (default: <packet>/unpacked)
+  --result RESULT.json  override result.json path
+  --alpha-threshold ALPHA_THRESHOLD
+                        zero out alpha values below this threshold (0-255, default 16)
+  --hole-margin HOLE_MARGIN
+                        foreground hole dilation in base pixels when building background_plate.png (default 12)
+  --shift-radius SHIFT_RADIUS
+                        pixel search radius for alignment shift measurement (0-8, default 3)
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "packet", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--result"], "dest": "result", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "RESULT.json"}
+{"options": ["--alpha-threshold"], "dest": "alpha_threshold", "action": "_StoreAction", "nargs": null, "const": null, "default": 16, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--hole-margin"], "dest": "hole_margin", "action": "_StoreAction", "nargs": null, "const": null, "default": 12, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--shift-radius"], "dest": "shift_radius", "action": "_StoreAction", "nargs": null, "const": null, "default": 3, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv inspect
 usage: mv inspect [-h] {init,check,demo,recall} ...
 

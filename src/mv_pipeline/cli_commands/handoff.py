@@ -60,6 +60,20 @@ def _handoff_parser(commands):
     take.add_argument("--tool", default="manual", help="producer tool name recorded in result.json (default: manual)")
     take.add_argument("--model", help="optional model identifier recorded in result.json")
 
+    unpack = sub.add_parser(
+        "unpack",
+        help="unpack a completed layers or cutout packet into fx-ready plates/masks, visual preview, and mechanical metrics (no pass/fail)",
+    )
+    unpack.add_argument("packet", type=Path, help="handoff packet dir, request.json, or job.json")
+    unpack.add_argument("--out", type=Path, help="output directory (default: <packet>/unpacked)")
+    unpack.add_argument("--result", type=Path, metavar="RESULT.json", help="override result.json path")
+    unpack.add_argument("--alpha-threshold", type=int, default=16,
+                        help="zero out alpha values below this threshold (0-255, default 16)")
+    unpack.add_argument("--hole-margin", type=int, default=12,
+                        help="foreground hole dilation in base pixels when building background_plate.png (default 12)")
+    unpack.add_argument("--shift-radius", type=int, default=3,
+                        help="pixel search radius for alignment shift measurement (0-8, default 3)")
+
 
 def handoff_command(args):
     """handoff サブコマンドを実行して結果の辞書を返す。check の fail・run の非 ok は args.failed=1。"""
@@ -113,5 +127,18 @@ def handoff_command(args):
         )
         args.failed = 0
         return handoff_job.result_summary(result, packet_dir, cached=False)
+
+    if args.handoff_command == "unpack":
+        from .. import handoff_unpack
+        report, out_dir = handoff_unpack.unpack_packet(
+            args.packet,
+            out=args.out,
+            result_path=args.result,
+            alpha_threshold=args.alpha_threshold,
+            hole_margin_px=args.hole_margin,
+            shift_radius=args.shift_radius,
+        )
+        args.failed = 0
+        return handoff_unpack.unpack_summary(report, out_dir)
 
     raise PipelineError(f"知らない handoff コマンドです: {args.handoff_command}")
