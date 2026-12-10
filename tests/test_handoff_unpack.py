@@ -187,6 +187,68 @@ def test_unpack_cutout_cleans_low_alpha_and_reports_color_and_mask(tmp_path):
     assert (out_dir / "cutout_preview.png").is_file()
 
 
+def test_unpack_layers_zero_threshold_keeps_transparent_pixels_outside(tmp_path):
+    base = np.full((8, 10, 3), 15, dtype=np.uint8)
+    base_path = _write_rgb(tmp_path / "base.png", base)
+    inputs = tmp_path / "layers"
+    _write_rgb(inputs / "00.png", np.full_like(base, 160))
+    fg = np.zeros((8, 10, 4), dtype=np.uint8)
+    fg[2, 3, 3] = 1
+    _write_rgba(inputs / "01.png", fg)
+    _write_rgba(inputs / "02.png", np.zeros_like(fg))
+    job = _make_job(tmp_path, "layers", base_path)
+    _, packet = handoff_job.take_result(job, inputs)
+
+    report, out = handoff_unpack.unpack_packet(packet, alpha_threshold=0, hole_margin_px=0)
+    expected = base.copy()
+    expected[2, 3] = 160
+    with Image.open(out / "background_plate.png") as plate:
+        np.testing.assert_array_equal(plate, expected)
+    assert report["layers"][1]["bbox_px"] == [3, 2, 4, 3]
+    assert report["layers"][2]["area_fraction"] == 0.0
+    assert report["overlaps"] == []
+    assert report["background_drift_outside_foreground"]["outside_fraction"] == 79 / 80
+
+
+@pytest.mark.parametrize("perturb_samples", [False, True])
+def test_best_shift_large_preview_retains_full_resolution_baseline(perturb_samples):
+    yy, xx = np.indices((16, 1024))
+    img = np.stack((50 * (xx % 4), 50 * (yy % 4), 10 * (xx % 17)), axis=-1).astype(np.float32)
+    shifted = img.copy()
+    if perturb_samples:
+        # 間引いた画素だけは 2 px のずれを示すが、原寸では動かさないほうが近い。
+        shifted[::2, ::2] = np.roll(img[::2, ::2], 1, axis=1)
+    mask = np.ones(xx.shape, dtype=bool)
+    result = handoff_unpack._best_shift(img, shifted, mask, 3)
+    assert result == {"dx": 0, "dy": 0, "mae": round(float(np.abs(img - shifted).mean()), 4)}
+
+
+@pytest.mark.parametrize("kind", ["layers", "cutout"])
+def test_unpack_orients_imported_images_before_measuring_or_exporting(tmp_path, kind):
+    stored = np.zeros((6, 8, 4), dtype=np.uint8)
+    stored[1:3, 4:7] = [80, 90, 100, 255]
+    expected = np.rot90(stored, k=-1)
+    base = _write_rgba(tmp_path / "base.png", expected)
+    external = tmp_path / "external.png"
+    exif = Image.Exif()
+    exif[274] = 6
+    Image.fromarray(stored).save(external, exif=exif)
+    job = _make_job(tmp_path, kind, base)
+    _, packet = handoff_job.take_result(job, external)
+
+    report, out = handoff_unpack.unpack_packet(packet)
+    if kind == "layers":
+        assert report["layers"][0]["size"] == [6, 8]
+        assert report["recomposition"]["forward"]["mae"] == 0.0
+        mask_path = out / "mask_layer_00.png"
+    else:
+        with Image.open(out / "cutout_clean.png") as clean:
+            np.testing.assert_array_equal(clean, expected)
+        mask_path = out / report["mask"]
+    with Image.open(mask_path) as mask:
+        np.testing.assert_array_equal(mask, expected[..., 3])
+
+
 def test_unpack_cli_and_standin_roundtrip_and_invalid_kind_rejection(tmp_path, capsys):
     base = np.full((64, 96, 3), [80, 120, 180], dtype=np.uint8)
     base_path = _write_rgb(tmp_path / "base.png", base)
@@ -332,6 +394,63 @@ def test_unpack_upscale_corrects_aspect_quantization_and_measures_downscale_diff
     assert Image.open(out2 / "upscaled_aligned.png").size == (320, 180)
 
 
+@pytest.mark.parametrize("height", [128, 144])
+def test_unpack_upscale_preserves_oriented_rgba_and_previews_actual_pixels(tmp_path, height):
+    y, x = np.indices((height, 2048))
+    pixels = np.stack([x % 256, y % 256, (x % 2) * 255, (x % 3) * 127], axis=-1).astype(np.uint8)
+    output = Image.fromarray(pixels)
+    expected_size = (2048, 128)
+    base = tmp_path / "base.png"
+    output.convert("RGB").resize((256, 16)).save(base)
+    job = _make_job(tmp_path, "upscale", base)
+    exif = Image.Exif()
+    exif[274] = 6
+    rotated = tmp_path / "oriented.png"
+    output.transpose(Image.Transpose.ROTATE_90).save(rotated, exif=exif)
+    _, packet = handoff_job.take_result(job, rotated)
+
+    report, out = handoff_unpack.unpack_packet(packet, shift_radius=0)
+    assert report["output_size"] == [2048, height]
+    assert report["aspect_corrected"] == (height != 128)
+    assert report["aligned_size"] == list(expected_size)
+    expected = output.resize(expected_size, Image.Resampling.LANCZOS)
+    with Image.open(out / report["upscaled_aligned"]) as aligned:
+        assert aligned.mode == "RGBA"
+        assert np.array_equal(np.asarray(aligned), np.asarray(expected))
+    with Image.open(out / report["preview"]) as preview:
+        width = (preview.width - 36) // 2
+        height = preview.height - 52
+        x0, y0 = (expected.width - width) // 2, (expected.height - height) // 2
+        right = preview.crop((24 + width, 40, 24 + 2 * width, 40 + height))
+        assert np.array_equal(np.asarray(right), np.asarray(expected.convert("RGB"))[y0:y0+height, x0:x0+width])
+
+
+@pytest.mark.parametrize("roles,output_count,supported", [
+    (["reference"], 1, True),
+    (["base", "reference"], 1, True),
+    (["base", "base"], 1, False),
+    (["base"], 2, False),
+])
+def test_unpack_upscale_requires_unambiguous_comparison(tmp_path, roles, output_count, supported):
+    base = tmp_path / "base.png"
+    Image.new("RGB", (48, 32)).save(base)
+    job = {"schema_version": "image-job/0.1", "kind": "upscale",
+           "inputs": [{"role": role, "path": base.name} for role in roles]}
+    job_path = tmp_path / "job.json"
+    job_path.write_text(json.dumps(job), encoding="utf-8")
+    images = tmp_path / "images"
+    images.mkdir()
+    for index in range(output_count):
+        Image.new("RGB", (96, 64)).save(images / f"{index}.png")
+    _, packet = handoff_job.take_result(job_path, images)
+    if supported:
+        report, _ = handoff_unpack.unpack_packet(packet)
+        assert report["base_size"] == [48, 32]
+    else:
+        with pytest.raises(PipelineError, match="比較対象"):
+            handoff_unpack.unpack_packet(packet)
+
+
 def test_unpack_depth_decodes_turbo_rgb_to_16bit_png_and_loads_in_fx(tmp_path):
     h, w = 90, 160
     base_path = _write_rgb(tmp_path / "base.png", np.full((h, w, 3), 80, dtype=np.uint8))
@@ -404,4 +523,3 @@ def test_unpack_normal_measures_unit_vectors_and_writes_normalized_map(tmp_path)
     assert (out_dir / "normal_unit.png").is_file()
     assert (out_dir / "normal_preview.png").is_file()
     assert Image.open(out_dir / "normal_unit.png").size == (w, h)
-

@@ -29,7 +29,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 from . import handoff_job
 from .io import PipelineError, atomic_json, sha256
@@ -89,9 +89,8 @@ def _diff_stats(diff_values: np.ndarray) -> dict:
 
 def _best_shift(a_rgb: np.ndarray, b_rgb: np.ndarray, mask: np.ndarray, radius: int) -> dict:
     """mask 上で |a_rgb - b_rgb| の平均が最小になる平行移動 (dx, dy) を [-radius, +radius]^2 で探す。"""
-    if radius <= 0 or not mask.any():
-        mae = float(np.abs(a_rgb - b_rgb)[mask].mean()) if mask.any() else 0.0
-        return {"dx": 0, "dy": 0, "mae": round(mae, 4)}
+    if not mask.any():
+        return {"dx": 0, "dy": 0, "mae": 0.0}
     h, w = mask.shape
     # 大きい画像でも軽快に動くよう、最大辺 > 960 は 2 画素間引きで粗探索してから近傍だけ精査する
     stride = 2 if max(h, w) > 960 else 1
@@ -99,12 +98,14 @@ def _best_shift(a_rgb: np.ndarray, b_rgb: np.ndarray, mask: np.ndarray, radius: 
     sb = b_rgb[::stride, ::stride]
     sm = mask[::stride, ::stride]
     sh, sw = sm.shape
-    sr = max(1, (radius + stride - 1) // stride)
+    sr = radius // stride
 
-    best_err = float("inf")
+    best_err = float(np.abs(sa[sm] - sb[sm]).mean()) if sm.any() else float("inf")
     best_dx, best_dy = 0, 0
-    for dy in range(-sr, sr + 1):
-        for dx in range(-sr, sr + 1):
+    for dy in range(-min(sr, sh - 1), min(sr, sh - 1) + 1):
+        for dx in range(-min(sr, sw - 1), min(sr, sw - 1) + 1):
+            if dx == dy == 0:
+                continue
             ys = slice(max(0, dy), sh + min(0, dy))
             xs = slice(max(0, dx), sw + min(0, dx))
             oys = slice(max(0, -dy), sh + min(0, -dy))
@@ -119,9 +120,12 @@ def _best_shift(a_rgb: np.ndarray, b_rgb: np.ndarray, mask: np.ndarray, radius: 
     if stride > 1:
         # 粗探索で見つけた位置の周囲 [-1, +1] を原寸で精査
         cx, cy = best_dx, best_dy
-        best_err = float("inf")
-        for dy in range(max(-radius, cy - 1), min(radius, cy + 1) + 1):
-            for dx in range(max(-radius, cx - 1), min(radius, cx + 1) + 1):
+        best_dx, best_dy = 0, 0
+        best_err = float(np.abs(a_rgb[mask] - b_rgb[mask]).mean())
+        for dy in range(max(-radius, cy - 1, 1 - h), min(radius, cy + 1, h - 1) + 1):
+            for dx in range(max(-radius, cx - 1, 1 - w), min(radius, cx + 1, w - 1) + 1):
+                if dx == dy == 0:
+                    continue
                 ys = slice(max(0, dy), h + min(0, dy))
                 xs = slice(max(0, dx), w + min(0, dx))
                 oys = slice(max(0, -dy), h + min(0, -dy))
@@ -138,7 +142,7 @@ def _best_shift(a_rgb: np.ndarray, b_rgb: np.ndarray, mask: np.ndarray, radius: 
 
 def _alpha_metrics(alpha: np.ndarray, alpha_threshold: int) -> dict:
     h, w = alpha.shape
-    active = alpha >= alpha_threshold
+    active = alpha >= max(1, alpha_threshold)
     ys, xs = np.nonzero(active)
     if xs.size > 0:
         x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
@@ -283,7 +287,7 @@ def _unpack_layers(
         lpath = handoff_job._safe_packet_file(packet_dir, item["file"])
         with Image.open(lpath) as raw:
             orig_mode = raw.mode
-            rgba = raw.convert("RGBA")
+            rgba = ImageOps.exif_transpose(raw).convert("RGBA")
         alpha_native = np.asarray(rgba.getchannel("A"), dtype=np.uint8)
         metrics = _alpha_metrics(alpha_native, alpha_threshold)
         layer_images.append(rgba)
@@ -321,9 +325,9 @@ def _unpack_layers(
     # 前景層同士の重なり（base 寸法）
     overlaps = []
     for i_pos, i_idx in enumerate(fg_indices):
-        mi = fg_masks_base[i_idx] >= alpha_threshold
+        mi = fg_masks_base[i_idx] > 0
         for j_idx in fg_indices[i_pos + 1:]:
-            mj = fg_masks_base[j_idx] >= alpha_threshold
+            mj = fg_masks_base[j_idx] > 0
             ov = float((mi & mj).mean())
             if ov > 0.0:
                 overlaps.append({"layers": [i_idx, j_idx], "overlap_fraction": round(ov, 6)})
@@ -333,7 +337,7 @@ def _unpack_layers(
     background_drift = None
     if layer_00_is_background:
         l0_base_rgb = np.asarray(_resize_to(layer_images[0].convert("RGB"), (bw, bh)), dtype=np.uint8)
-        hole_bin = (fg_union >= alpha_threshold).astype(np.uint8) * 255
+        hole_bin = (fg_union > 0).astype(np.uint8) * 255
         if hole_bin.any():
             dilated = _dilate_binary(hole_bin, hole_margin_px)
             if hole_margin_px > 0:
@@ -354,7 +358,7 @@ def _unpack_layers(
         background_plate_info = _record_exported(out_dir, bg_path, "background_plate")
         exported.append(background_plate_info)
 
-        outside_mask = fg_union < alpha_threshold
+        outside_mask = fg_union == 0
         bg_diff = np.abs(l0_base_rgb.astype(np.float32) - base_rgb.astype(np.float32))[outside_mask]
         background_drift = {
             "outside_fraction": round(float(outside_mask.mean()), 6),
@@ -384,8 +388,8 @@ def _unpack_layers(
         down = _resize_to(canvas, (bw, bh))
         if base_has_alpha and not layer_00_is_background:
             down_rgba = np.asarray(down, dtype=np.float32)
-            active = (base_rgba[..., 3] >= alpha_threshold) | (down_rgba[..., 3] >= alpha_threshold)
-            diff_vals = np.abs(down_rgba - base_rgba)[active] if active.any() else np.abs(down_rgba - base_rgba)
+            active = np.maximum(base_rgba[..., 3], down_rgba[..., 3]) >= max(1, alpha_threshold)
+            diff_vals = np.abs(down_rgba - base_rgba)[active]
             recomp_metrics[name] = {"order": order, "space": "RGBA", **_diff_stats(diff_vals)}
         else:
             down_rgb = np.asarray(down.convert("RGB"), dtype=np.float32)
@@ -441,7 +445,7 @@ def _unpack_cutout(
     src_path = handoff_job._safe_packet_file(packet_dir, src_item["file"])
     with Image.open(src_path) as raw:
         orig_mode = raw.mode
-        rgba_img = raw.convert("RGBA")
+        rgba_img = ImageOps.exif_transpose(raw).convert("RGBA")
 
     rgba = np.asarray(rgba_img, dtype=np.uint8).copy()
     raw_alpha = rgba[..., 3]
@@ -513,7 +517,6 @@ def _unpack_cutout(
 
 def _unpack_upscale(
     packet_dir: Path,
-    request: dict,
     request_sha: str,
     result: dict,
     base_path: Path,
@@ -529,8 +532,12 @@ def _unpack_upscale(
     src_path = handoff_job._safe_packet_file(packet_dir, src_item["file"])
     with Image.open(src_path) as raw:
         orig_mode = raw.mode
-        up_rgb_img = raw.convert("RGB")
-    uw, uh = up_rgb_img.size
+        up_img = ImageOps.exif_transpose(raw)
+        if up_img.has_transparency_data and up_img.mode not in ("RGBA", "LA"):
+            up_img = up_img.convert("RGBA")
+        elif up_img.mode not in ("L", "LA", "RGB", "RGBA", "I;16"):
+            up_img = up_img.convert("RGB")
+    uw, uh = up_img.size
 
     base_aspect = bw / max(1, bh)
     out_aspect = uw / max(1, uh)
@@ -542,12 +549,12 @@ def _unpack_upscale(
     aligned_w = max(2, 2 * int(round((bw * min_scale) / 2.0)))
     aligned_h = max(2, 2 * int(round((bh * min_scale) / 2.0)))
     aspect_corrected = aspect_err > 1e-4 and (aligned_w, aligned_h) != (uw, uh)
-    aligned_img = up_rgb_img.resize((aligned_w, aligned_h), Image.Resampling.LANCZOS) if aspect_corrected else up_rgb_img
+    aligned_img = up_img.resize((aligned_w, aligned_h), Image.Resampling.LANCZOS) if aspect_corrected else up_img
     aligned_path = out_dir / "upscaled_aligned.png"
-    handoff_job._save_clean_png(aligned_img, aligned_path)
+    handoff_job._save_clean_png(aligned_img, aligned_path, mode=aligned_img.mode)
 
     # 元解像度へ面積平均 (BOX) で縮小戻しした差を計測
-    down_raw = np.asarray(up_rgb_img.resize((bw, bh), Image.Resampling.BOX), dtype=np.float32)
+    down_raw = np.asarray(up_img.convert("RGB").resize((bw, bh), Image.Resampling.BOX), dtype=np.float32)
     diff_raw = np.abs(down_raw - base_rgb)
     full_mask = np.ones((bh, bw), dtype=bool)
     raw_stats = {
@@ -557,7 +564,7 @@ def _unpack_upscale(
     }
 
     if aspect_corrected:
-        down_aligned = np.asarray(aligned_img.resize((bw, bh), Image.Resampling.BOX), dtype=np.float32)
+        down_aligned = np.asarray(aligned_img.convert("RGB").resize((bw, bh), Image.Resampling.BOX), dtype=np.float32)
         diff_aligned = np.abs(down_aligned - base_rgb)
         aligned_stats = {
             **_diff_stats(diff_aligned),
@@ -569,17 +576,12 @@ def _unpack_upscale(
 
     # 中央部の 1:1 拡大比較プレビュー（左: 元絵 bicubic / 右: upscaled_aligned.png）
     aw, ah = aligned_img.size
-    crop_frac = 0.30
-    bx0, by0 = int(bw * (0.5 - crop_frac / 2)), int(bh * (0.5 - crop_frac / 2))
-    bx1, by1 = max(bx0 + 16, int(bw * (0.5 + crop_frac / 2))), max(by0 + 16, int(bh * (0.5 + crop_frac / 2)))
-    ax0, ay0 = int(aw * (0.5 - crop_frac / 2)), int(ah * (0.5 - crop_frac / 2))
-    ax1, ay1 = max(ax0 + 16, int(aw * (0.5 + crop_frac / 2))), max(ay0 + 16, int(ah * (0.5 + crop_frac / 2)))
-
-    crop_up = aligned_img.crop((ax0, ay0, ax1, ay1))
-    tw = min(crop_up.width, 560)
-    th = max(64, int(round(crop_up.height * (tw / crop_up.width))))
-    crop_up = crop_up.resize((tw, th), Image.Resampling.LANCZOS)
-    crop_base = base_rgb_img.crop((bx0, by0, bx1, by1)).resize((tw, th), Image.Resampling.BICUBIC)
+    tw = min(aw, 560, max(16, round(aw * 0.30)))
+    th = min(ah, 560, max(16, round(ah * 0.30)))
+    x0, y0 = (aw - tw) // 2, (ah - th) // 2
+    crop_up = aligned_img.crop((x0, y0, x0 + tw, y0 + th)).convert("RGB")
+    base_box = (x0 * bw / aw, y0 * bh / ah, (x0 + tw) * bw / aw, (y0 + th) * bh / ah)
+    crop_base = base_rgb_img.resize((tw, th), Image.Resampling.BICUBIC, box=base_box)
 
     pad = 12
     header_h = 28
@@ -883,7 +885,13 @@ def unpack_packet(
             f"結果が ok ではないため展開できません（status={result['status']}, reason={result.get('reason')}）"
         )
 
-    base_item = next((i for i in (request.get("inputs") or []) if i.get("role") == "base"), None)
+    inputs = request.get("inputs") or []
+    bases = [item for item in inputs if item.get("role") == "base"]
+    if kind == "upscale" and len(inputs) == 1:
+        bases = inputs
+    if kind == "upscale" and (len(bases) != 1 or len(result["outputs"]) != 1):
+        raise PipelineError("upscale の展開には比較対象を一意に決められる元絵 1 枚と出力 1 枚が必要です")
+    base_item = next(iter(bases), None)
     if base_item is None:
         raise PipelineError("依頼の束に role='base' の入力がありません")
     base_path = handoff_job._safe_packet_file(packet_dir, base_item["file"])
@@ -905,7 +913,7 @@ def unpack_packet(
         )
     elif kind == "upscale":
         report = _unpack_upscale(
-            packet_dir, request, request_sha, result, base_path, out_dir,
+            packet_dir, request_sha, result, base_path, out_dir,
             int(shift_radius),
         )
     elif kind == "depth":
