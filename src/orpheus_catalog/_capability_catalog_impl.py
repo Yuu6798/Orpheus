@@ -64,7 +64,7 @@ MV_OVERRIDES = {
     "inspect": {"domain": "quality", "maturity": "experimental", "docs": "docs/inspect.md",
                 "aliases": ["動画の破綻", "異常検出", "検品", "衣装の崩れ", "動きの不連続"]},
     "handoff": {"domain": "quality", "maturity": "experimental", "docs": "docs/handoff.md",
-                "aliases": ["受け渡し画像の検査", "指定範囲外を変えない", "画像修正の確認"]},
+                "aliases": ["受け渡し画像の検査", "指定範囲外を変えない", "画像修正の確認", "マスク編集", "外部画像生成"]},
     "sheet": {"domain": "quality", "maturity": "experimental", "docs": "docs/sheet.md",
               "aliases": ["コンタクトシート", "コマを並べる", "比較画像"]},
     "deliver": {"domain": "delivery", "maturity": "experimental", "docs": "docs/deliver.md",
@@ -88,6 +88,15 @@ MV_COMMAND_OVERRIDES = {
     },
     ("inspect", "init"): {
         "aliases": ["自分の動画を検品する", "検品の設定を書く", "inspect.json を作る", "カットを渡して検品する", "設定画と照らして検品する"],
+    },
+    ("handoff", "request"): {
+        "aliases": ["画像編集の依頼の束", "マスク編集の準備", "ナノバナナ依頼作成", "送らずに束を書く"],
+    },
+    ("handoff", "run"): {
+        "aliases": ["外部画像アダプタ実行", "ナノバナナ接続", "Nano Banana 3", "マスク編集を実行"],
+    },
+    ("handoff", "take"): {
+        "aliases": ["外部で作った画像を取り込む", "手作業の編集結果を取り込む", "Geminiアプリ結果の取り込み"],
     },
 }
 
@@ -132,6 +141,13 @@ MV_RUNTIME = {
     ("inspect", "init"): {"external_process": "always", "tools": ["ffmpeg"],
                           "external_process_note": "動画の大きさ・fps・尺を読むのにFFmpegを使う（静止画は読むだけで起動しない）"},
     ("inspect", "recall"): {},                     # 報告と指摘の JSON を読むだけ（送信・外部プロセスなし）
+    ("handoff", "request"): {},                    # 依頼の束とマスク PNG を書くだけ（送信・外部プロセスなし）
+    ("handoff", "take"): {},                       # 外部で作った画像を束へ取り込むだけ（送信・外部プロセスなし）
+    ("handoff", "run"): {
+        "network": "opt-in", "external_process": "always", "tools": ["configured-adapter"],
+        "network_note": "設定が sends_data=true の画像アダプターは --allow-send を明示したときだけ外部へ送信できる",
+        "external_process_note": "ユーザーが --adapter で明示した外部画像アダプターを起動する（同じ依頼の有効な控えがあれば起動しない）",
+    },
     ("gate", "flashes"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("gate", "faces"): {"external_process": "opt-in", "tools": ["ffmpeg"],
                         "external_process_note": "動画のショットがあれば、枠を写すために動画を読む"},

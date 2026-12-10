@@ -4490,12 +4490,12 @@
       ],
       "maturity": "experimental",
       "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
-      "scope": "現在の既知 leaf: mv.handoff.check",
+      "scope": "現在の既知 leaf: mv.handoff.check, mv.handoff.request, mv.handoff.run, mv.handoff.take",
       "evidence": [
         {
           "path": "src/orpheus_catalog/_capability_catalog_impl.py",
           "section": "def _mv_capabilities()",
-          "summary": "現在はグループ単位で experimental が既定設定される。今回の個別評価では検証済み 1 / その他 0。"
+          "summary": "現在はグループ単位で experimental が既定設定される。今回の個別評価では検証済み 1 / その他 3。"
         }
       ],
       "limitations": [
@@ -4503,6 +4503,30 @@
       ],
       "promotion_criteria": [
         "グループ表示を変える場合も、各 leaf の登録済み評価と実際の範囲から集計し、未登録の新機能を自動昇格させない。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.handoff.request",
+        "mv.handoff.run",
+        "mv.handoff.take"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材と代役アダプタおよびモック応答での結合動作のみ確認済み。実制作素材での外部画像API検証は未実施。",
+      "scope": "image-job/0.1 の束書き出し（request）、外部画像アダプタの起動と控え再利用（run）、外部作成画像の取り込み（take）。",
+      "evidence": [
+        {
+          "path": "docs/handoff.md",
+          "section": "2. 依頼の束・外部アダプタ・結果の取り込み",
+          "summary": "合成画像と scripts/image_standin.py・scripts/image_gemini.py（モック）で切り出し・貼り戻し・送信ガード・キャッシュ・取り込みを確認。"
+        }
+      ],
+      "limitations": [
+        "実制作の素材を実際の外部 API へ送った画質・寸法・コスト検証は未実施。",
+        "返答の画像は推定として扱い、絵の良し悪しや作品採用は判定しない。"
+      ],
+      "promotion_criteria": [
+        "実素材で外部アダプタ経由および手動取り込み経由の編集・検査・復元を一貫検証し、効果と限界を記録する。"
       ]
     },
     {
@@ -4521,7 +4545,8 @@
       ],
       "limitations": [
         "位置合わせ、16 bit、アルファ、表情の意味や線の品質の判定は含まない。",
-        "tolerance は許容差の設定であり、作品採用を保証しない。"
+        "tolerance は許容差の設定であり、作品採用を保証しない。",
+        "--job（依頼の束からの切り出し貼り戻し・透過復元）は合成素材での確認のみで、実制作検証済みの範囲外。"
       ],
       "promotion_criteria": [
         "記載した保証範囲・入出力形式・版の互換性方針を正式に固定する。contracts/ への移動・変更が必要なら独立した明示的変更として扱う。",
