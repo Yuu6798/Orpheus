@@ -36,10 +36,13 @@ def make_plane(spec_plane, alpha, plate):
                  tuple(spec_plane["drift_px"]), alpha, premult)
 
 
-def build_background(plate_u8, plate, alphas, inpaint_px, kpx):
-    """全 plane マスクの和集合（inpaint_px だけ膨らませる）を cv2.inpaint (TELEA) で埋めた板を返す。
+def build_background(plate_u8, plate, alphas, inpaint_px, kpx, external_bg=None):
+    """全 plane マスクの和集合（inpaint_px だけ膨らませる）を穴として埋めた背景の板を返す。
 
-    速度のため縮小して埋め、穴の周辺だけを元画像とぼかして混ぜる。plane が無ければ元画像をそのまま返す。
+    external_bg（assets.background の線形 float32 板）が渡されたときは TELEA を呼ばず、
+    穴の領域だけ external_bg をぼかし合成し、穴の外は元の plate の画素を残す。
+    external_bg が None のときは従来どおり縮小して cv2.inpaint (TELEA) で埋める。
+    plane が無ければ元画像をそのまま返す。
     戻り値: (背景 float32 線形, 穴の重み float32 or None)
     """
     if not alphas:
@@ -53,15 +56,19 @@ def build_background(plate_u8, plate, alphas, inpaint_px, kpx):
         return plate, None
     if grow > 0:
         solid = cv2.dilate(solid, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1, 2 * grow + 1)))
-    shrink = min(1.0, INPAINT_MAX_SIDE / max(width, height))
-    small = (max(8, int(round(width * shrink))), max(8, int(round(height * shrink))))
-    small_img = cv2.resize(plate_u8, small, interpolation=cv2.INTER_AREA)
-    small_mask = (cv2.resize(solid * 255, small, interpolation=cv2.INTER_AREA) > 0).astype(np.uint8) * 255
-    filled = cv2.inpaint(small_img, small_mask, 3, cv2.INPAINT_TELEA)
-    filled = cv2.resize(filled, (width, height), interpolation=cv2.INTER_CUBIC)
+    if external_bg is not None:
+        fill_linear = external_bg
+    else:
+        shrink = min(1.0, INPAINT_MAX_SIDE / max(width, height))
+        small = (max(8, int(round(width * shrink))), max(8, int(round(height * shrink))))
+        small_img = cv2.resize(plate_u8, small, interpolation=cv2.INTER_AREA)
+        small_mask = (cv2.resize(solid * 255, small, interpolation=cv2.INTER_AREA) > 0).astype(np.uint8) * 255
+        filled = cv2.inpaint(small_img, small_mask, 3, cv2.INPAINT_TELEA)
+        filled = cv2.resize(filled, (width, height), interpolation=cv2.INTER_CUBIC)
+        fill_linear = to_linear(filled)
     weight = cv2.GaussianBlur(solid.astype(np.float32), (0, 0), sigma, borderType=cv2.BORDER_REPLICATE)
     weight = np.ascontiguousarray(np.clip(weight, 0.0, 1.0), dtype=np.float32)
-    background = plate * (np.float32(1) - weight[..., None]) + to_linear(filled) * weight[..., None]
+    background = plate * (np.float32(1) - weight[..., None]) + fill_linear * weight[..., None]
     return background.astype(np.float32), weight
 
 

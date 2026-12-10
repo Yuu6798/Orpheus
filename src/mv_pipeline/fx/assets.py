@@ -39,6 +39,7 @@ class Assets:
     warnings: list = field(default_factory=list)
     box: tuple = (0.0, 0.0, 1.0, 1.0)   # cover の切り出し (x0, y0, x1, y1)。元画像の正規化座標
     plate_size: tuple | None = None     # camera.frame: source の板の大きさ（元画像の全体）。cover なら None（板は描画サイズ）
+    background: np.ndarray | None = None  # float32 (H, W, 3) 線形（assets.background 外部背景板。未指定なら None）
 
 
 def _open(path, role):
@@ -300,6 +301,12 @@ def load_assets(spec, size):
     target = plate_size or size
     rgb = np.asarray(base_image.convert("RGB"))
     plate_u8 = _crop_resize(rgb, box, target)
+    background = None
+    bg_rel = data["assets"].get("background")
+    if bg_rel:
+        bg_image = _open(spec.resolve(bg_rel), "background")
+        _check_aspect("background", bg_image, base_size)
+        background = to_linear(_crop_resize(np.asarray(bg_image.convert("RGB")), box, target))
     masks = {}
     for mask_id, mask in data["assets"]["masks"].items():
         image = _open(spec.resolve(mask["path"]), f"mask:{mask_id}")
@@ -325,7 +332,7 @@ def load_assets(spec, size):
             depth = None  # 警告と描画を一致させる: 深度視差も light の depth ゲートも無効にする
             warnings.append("深度画像がほぼ一定のため、深度は使いません（深度視差と light の depth 指定も無効）")
     return Assets(size=size, plate_u8=plate_u8, plate=to_linear(plate_u8), masks=masks, depth=depth, warnings=warnings,
-                  box=box, plate_size=plate_size)
+                  box=box, plate_size=plate_size, background=background)
 
 
 def describe(spec):

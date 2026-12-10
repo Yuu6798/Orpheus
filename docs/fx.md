@@ -11,7 +11,7 @@
 
 - **深度とマスクは任意**: 必須の素材は基準画像（`assets.base`）だけ。深度やマスクが無いと、それを使う機能（深度視差、plane、受光マスクつきの局所光）が使えないだけで、カメラ・look・timeline・hooks はそのまま動く。
 - 決定論: 同じ spec・seed・環境（ライブラリ版）なら同じフレーム。LLM もネットワークも使わない。
-- **設定形式**: 設定スキーマ `fx-shot/0.3`（`fx-shot/0.2`・`fx-shot/0.1` の spec もそのまま読める）は `contracts/` の外（`src/mv_pipeline/fx/`）にある。実制作の確認状況とは別に版を管理する。`contracts/` への昇格はユーザー承認が要る。
+- **設定形式**: 設定スキーマ `fx-shot/0.4`（`fx-shot/0.3`・`fx-shot/0.2`・`fx-shot/0.1` の spec もそのまま読める）は `contracts/` の外（`src/mv_pipeline/fx/`）にある。実制作の確認状況とは別に版を管理する。`contracts/` への昇格はユーザー承認が要る。
 - **採点しない**: `technical_pass` は構造検査、`accept` は人間の判定。fx は絵の良し悪しを自動判定しない。
 - 既存の `mv init / render / verify …`（Remotion 経路）は変えない。fx は別系統で、`project` 引数も `project_lock` も持たない。
 
@@ -54,20 +54,21 @@ spec に `layers`（plane も effects も空）や `lights` が無ければ、�
 manifest に `"empty": true` と理由が記録され、グリッドのラベルに `[no-op]` が付く（base と同じ映像であることを読み違えないため）。
 spec に `look` があれば**全 4 版に同じ look が掛かる**（版は増えない）。base は「カメラ + 実制作の調色」に近づき、`features` に `look` が載る。
 
-## spec（fx-shot/0.3）
+## spec（fx-shot/0.4）
 
 素材パスは **spec ファイルのあるディレクトリ基準の相対パス**（`io.safe_path` で逸脱を拒否）。検証は JSON Schema 2020-12
 （`src/mv_pipeline/fx/fx_shot.schema.json`）。トップレベルは未知の鍵を拒否するが、**`x_` で始まる鍵はどの階層でも許す**（作品ごとの試行用。描画には使われない）。
 
+0.4 は 0.3 に外部で補完した背景の板（`assets.background`）を足した版（[外部の背景の板](#外部の背景の板fx-shot04)）。
 0.3 は 0.2 にカメラの視野の取り方（`camera.frame`・`clamp`・`punch`）と顔の枠（`faces`）を足した版（[カメラの視野と顔の枠](#カメラの視野と顔の枠fx-shot03)）。
-0.2 は 0.1 に深度視差の項目（[深度視差](#深度視差fx-shot02)）を足した版。`"schema_version": "fx-shot/0.2"`・`"fx-shot/0.1"` の spec はその版の schema
-（`fx_shot_0_2.schema.json`・`fx_shot_0_1.schema.json`）で検証してから 0.3 の正規形にそろえ、新しい項目は既定値（元の版と同じ絵になる値）で埋める。
+0.2 は 0.1 に深度視差の項目（[深度視差](#深度視差fx-shot02)）を足した版。`"schema_version": "fx-shot/0.3"`・`"fx-shot/0.2"`・`"fx-shot/0.1"` の spec はその版の schema
+（`fx_shot_0_3.schema.json`・`fx_shot_0_2.schema.json`・`fx_shot_0_1.schema.json`）で検証してから 0.4 の正規形にそろえ、新しい項目は既定値（元の版と同じ絵になる値）で埋める。
 0.1 の spec の絵は 0.2 の実装でもバイト単位で同じ（合成素材と段階 1 の実素材の 80 コマで確認）。0.2 と 0.1 の spec とデモの絵は、0.3 の実装でもバイト単位で同じ
-（合成素材 4 つと段階 1 の実素材の 0.1・0.2 の spec の 96 コマ、fx-timeline のデモの 29 コマで確認）。新しい版の項目を古い版の spec に書くと、未知の鍵として拒否する。
+（合成素材 4 つと段階 1 の実素材の 0.1・0.2 の spec の 96 コマ、fx-timeline のデモの 29 コマで確認）。0.3 以前の spec と `assets.background` の無い 0.4 の spec は 0.4 の実装でもバイト単位で同じ。新しい版の項目を古い版の spec に書くと、未知の鍵として拒否する。
 
 ```json
 {
-  "schema_version": "fx-shot/0.3",
+  "schema_version": "fx-shot/0.4",
   "output": {"width": 1920, "height": 1080, "fps": 24, "crf": 18},
   "duration_s": 10.0, "seed": 7,
   "audio": {"path": "audio.wav", "offset_s": 0.0},
@@ -113,7 +114,7 @@ p=1 はカメラそのもの、p=0 は z0 のまま。zoom を線形に p 倍す
 深度視差（`parallax_px > 0` かつ深度あり）は `parallax_px × (W/1920) × s(t) × (D − pivot) × parallax_dir` の変位で、s(t) は **0→1 を in_out で**（t=0 で恒等。ショット全体の振れ幅は `parallax_px × (D − pivot)`。pivot の既定は 0.5）。このため t=0 では、`parallax_px > 0` でも base 版は元画像どおりで、layers 版（光なし）とほぼ一致する（人物の背後の穴埋めの帯を除く）。
 0.2 では keys の `depth_shift`・`dolly` で、始まりから動いている視差や寄り・引きも書ける（[深度視差](#深度視差fx-shot02)）。
 
-**レイヤー** — background は全 plane マスクの和集合（`inpaint_px` で膨張）を cv2.inpaint（TELEA）で埋めた板。plane は基準画像 × マスク。
+**レイヤー** — background は全 plane マスクの和集合（`inpaint_px` で膨張）を穴として埋めた板。`assets.background` があれば穴の領域だけその外部の板をぼかし合成し（穴の外は元画像の画素を残す）、無ければ従来どおり cv2.inpaint（TELEA）で埋める。plane は基準画像 × マスク。
 z の小さい順に背面から合成し、effects も z で挟む（霧 z=1 は人物 z=2 の後ろ、火の粉 z=3 は前）。
 霧は seed から作った周期ノイズを drift とカメラ移動でずらして重ねる。火の粉は位置を `(x0 + velocity·t + カメラ移動·parallax) mod 1` でフレームごとに状態なしで計算し、加算で描く。
 
@@ -158,6 +159,21 @@ z の小さい順に背面から合成し、effects も z で挟む（霧 z=1 �
   - `full` は元画像の画素のままの板。寄りは元画像の画素から引く（元画像の 1 画素が画面の zoom × cover 画素）。視野が出力より広いコマ（倍率 < 1）は、そのコマの倍率まで面積平均（`cv2.INTER_AREA`）で縮めてから平行移動だけで写す（双線形で縮めると細かい模様がちらつくため）。倍率 1 の前後で絵は跳ばない。
   - 視野・`clamp`・`punch`・顔の枠・hooks の `view` の写し方は `fit` と同じ（合成の絵で `view.point` の差 0.75 画素以内）。深度も同じ倍率で縮めて使う。
   - `plate` を書かない spec と `fit` の spec は正規形に `plate` を残さないので、絵もキャッシュ key も以前と同じ。`fx-shot/0.2`・`0.1` には書けない。確かめたのは合成の絵だけ（`tests/test_fx_plate_full.py`）。
+
+## 外部の背景の板（fx-shot/0.4）
+
+```json
+"assets": {
+  "base": "base.png",
+  "background": "background_clean.png",
+  "masks": {"subject": "mask_subject.png"}
+}
+```
+
+- `assets.background`（任意、`fx-shot/0.4` のみ）: 外部で前景を除いて補完した背景の板（レイヤー分解の背景層や手描きのクリーンプレートなど）。基準画像と同じ縦横比（誤差 1%）であること。
+- `layers.planes` があるとき、TELEA（`cv2.inpaint`）の代わりに前景マスクの和集合（`layers.background.inpaint_px` だけ膨らませた穴）の領域だけ `assets.background` を線形光でぼかし合成する。**穴の外は元の `assets.base` の画素をビット単位で残す**ため、外部の板で背景の細部がわずかに変わっていても前景の外には出ない。
+- `assets.background` のパスと `sha256` は manifest とキャッシュ key に含まれる（板を差し替えると自動で再描画される）。`layers.planes` が無い spec で指定した場合は警告を出して無視する。
+- `assets.background` を書かない 0.4 の spec および 0.3 以前の spec は、従来どおり TELEA の経路を通り出力はバイト単位で同じ。確かめたのは合成素材のみ（`tests/test_fx_background_plate.py`）。
 - `camera.curve`（既定 `ease`。2026-11-28 に足した）: keys のつなぎ方。`ease` は今までどおり区間ごとに到達側のキーの `ease` で直線に補う。
   `smooth` は `ease` を使わず、zoom の対数と `center` を、すべてのキーを通って速さが続く曲線（`timeline.SmoothCurve`。区間ごとの 3 次 Hermite）でつなぐ。
   - zoom は前後で増減が変わるキーで傾き 0（キーの値を越えないので、寄りの上限を守る）。`center` はキーを前の点から次の点への平均の速さで通って角を丸め（遅い方の区間の速さの 2 倍まで）、向きが 150 度より大きく返るキーでだけ止まる。
