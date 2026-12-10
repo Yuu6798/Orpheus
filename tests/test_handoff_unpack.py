@@ -187,6 +187,68 @@ def test_unpack_cutout_cleans_low_alpha_and_reports_color_and_mask(tmp_path):
     assert (out_dir / "cutout_preview.png").is_file()
 
 
+def test_unpack_layers_zero_threshold_keeps_transparent_pixels_outside(tmp_path):
+    base = np.full((8, 10, 3), 15, dtype=np.uint8)
+    base_path = _write_rgb(tmp_path / "base.png", base)
+    inputs = tmp_path / "layers"
+    _write_rgb(inputs / "00.png", np.full_like(base, 160))
+    fg = np.zeros((8, 10, 4), dtype=np.uint8)
+    fg[2, 3, 3] = 1
+    _write_rgba(inputs / "01.png", fg)
+    _write_rgba(inputs / "02.png", np.zeros_like(fg))
+    job = _make_job(tmp_path, "layers", base_path)
+    _, packet = handoff_job.take_result(job, inputs)
+
+    report, out = handoff_unpack.unpack_packet(packet, alpha_threshold=0, hole_margin_px=0)
+    expected = base.copy()
+    expected[2, 3] = 160
+    with Image.open(out / "background_plate.png") as plate:
+        np.testing.assert_array_equal(plate, expected)
+    assert report["layers"][1]["bbox_px"] == [3, 2, 4, 3]
+    assert report["layers"][2]["area_fraction"] == 0.0
+    assert report["overlaps"] == []
+    assert report["background_drift_outside_foreground"]["outside_fraction"] == 79 / 80
+
+
+@pytest.mark.parametrize("perturb_samples", [False, True])
+def test_best_shift_large_preview_retains_full_resolution_baseline(perturb_samples):
+    yy, xx = np.indices((16, 1024))
+    img = np.stack((50 * (xx % 4), 50 * (yy % 4), 10 * (xx % 17)), axis=-1).astype(np.float32)
+    shifted = img.copy()
+    if perturb_samples:
+        # 間引いた画素だけは 2 px のずれを示すが、原寸では動かさないほうが近い。
+        shifted[::2, ::2] = np.roll(img[::2, ::2], 1, axis=1)
+    mask = np.ones(xx.shape, dtype=bool)
+    result = handoff_unpack._best_shift(img, shifted, mask, 3)
+    assert result == {"dx": 0, "dy": 0, "mae": round(float(np.abs(img - shifted).mean()), 4)}
+
+
+@pytest.mark.parametrize("kind", ["layers", "cutout"])
+def test_unpack_orients_imported_images_before_measuring_or_exporting(tmp_path, kind):
+    stored = np.zeros((6, 8, 4), dtype=np.uint8)
+    stored[1:3, 4:7] = [80, 90, 100, 255]
+    expected = np.rot90(stored, k=-1)
+    base = _write_rgba(tmp_path / "base.png", expected)
+    external = tmp_path / "external.png"
+    exif = Image.Exif()
+    exif[274] = 6
+    Image.fromarray(stored).save(external, exif=exif)
+    job = _make_job(tmp_path, kind, base)
+    _, packet = handoff_job.take_result(job, external)
+
+    report, out = handoff_unpack.unpack_packet(packet)
+    if kind == "layers":
+        assert report["layers"][0]["size"] == [6, 8]
+        assert report["recomposition"]["forward"]["mae"] == 0.0
+        mask_path = out / "mask_layer_00.png"
+    else:
+        with Image.open(out / "cutout_clean.png") as clean:
+            np.testing.assert_array_equal(clean, expected)
+        mask_path = out / report["mask"]
+    with Image.open(mask_path) as mask:
+        np.testing.assert_array_equal(mask, expected[..., 3])
+
+
 def test_unpack_cli_and_standin_roundtrip_and_invalid_kind_rejection(tmp_path, capsys):
     base = np.full((64, 96, 3), [80, 120, 180], dtype=np.uint8)
     base_path = _write_rgb(tmp_path / "base.png", base)

@@ -18,7 +18,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 from . import handoff_job
 from .io import PipelineError, atomic_json, sha256
@@ -78,9 +78,8 @@ def _diff_stats(diff_values: np.ndarray) -> dict:
 
 def _best_shift(a_rgb: np.ndarray, b_rgb: np.ndarray, mask: np.ndarray, radius: int) -> dict:
     """mask 上で |a_rgb - b_rgb| の平均が最小になる平行移動 (dx, dy) を [-radius, +radius]^2 で探す。"""
-    if radius <= 0 or not mask.any():
-        mae = float(np.abs(a_rgb - b_rgb)[mask].mean()) if mask.any() else 0.0
-        return {"dx": 0, "dy": 0, "mae": round(mae, 4)}
+    if not mask.any():
+        return {"dx": 0, "dy": 0, "mae": 0.0}
     h, w = mask.shape
     # 大きい画像でも軽快に動くよう、最大辺 > 960 は 2 画素間引きで粗探索してから近傍だけ精査する
     stride = 2 if max(h, w) > 960 else 1
@@ -88,12 +87,14 @@ def _best_shift(a_rgb: np.ndarray, b_rgb: np.ndarray, mask: np.ndarray, radius: 
     sb = b_rgb[::stride, ::stride]
     sm = mask[::stride, ::stride]
     sh, sw = sm.shape
-    sr = max(1, (radius + stride - 1) // stride)
+    sr = radius // stride
 
-    best_err = float("inf")
+    best_err = float(np.abs(sa[sm] - sb[sm]).mean()) if sm.any() else float("inf")
     best_dx, best_dy = 0, 0
-    for dy in range(-sr, sr + 1):
-        for dx in range(-sr, sr + 1):
+    for dy in range(-min(sr, sh - 1), min(sr, sh - 1) + 1):
+        for dx in range(-min(sr, sw - 1), min(sr, sw - 1) + 1):
+            if dx == dy == 0:
+                continue
             ys = slice(max(0, dy), sh + min(0, dy))
             xs = slice(max(0, dx), sw + min(0, dx))
             oys = slice(max(0, -dy), sh + min(0, -dy))
@@ -108,9 +109,12 @@ def _best_shift(a_rgb: np.ndarray, b_rgb: np.ndarray, mask: np.ndarray, radius: 
     if stride > 1:
         # 粗探索で見つけた位置の周囲 [-1, +1] を原寸で精査
         cx, cy = best_dx, best_dy
-        best_err = float("inf")
-        for dy in range(max(-radius, cy - 1), min(radius, cy + 1) + 1):
-            for dx in range(max(-radius, cx - 1), min(radius, cx + 1) + 1):
+        best_dx, best_dy = 0, 0
+        best_err = float(np.abs(a_rgb[mask] - b_rgb[mask]).mean())
+        for dy in range(max(-radius, cy - 1, 1 - h), min(radius, cy + 1, h - 1) + 1):
+            for dx in range(max(-radius, cx - 1, 1 - w), min(radius, cx + 1, w - 1) + 1):
+                if dx == dy == 0:
+                    continue
                 ys = slice(max(0, dy), h + min(0, dy))
                 xs = slice(max(0, dx), w + min(0, dx))
                 oys = slice(max(0, -dy), h + min(0, -dy))
@@ -127,7 +131,7 @@ def _best_shift(a_rgb: np.ndarray, b_rgb: np.ndarray, mask: np.ndarray, radius: 
 
 def _alpha_metrics(alpha: np.ndarray, alpha_threshold: int) -> dict:
     h, w = alpha.shape
-    active = alpha >= alpha_threshold
+    active = alpha >= max(1, alpha_threshold)
     ys, xs = np.nonzero(active)
     if xs.size > 0:
         x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
@@ -266,7 +270,7 @@ def _unpack_layers(
         lpath = handoff_job._safe_packet_file(packet_dir, item["file"])
         with Image.open(lpath) as raw:
             orig_mode = raw.mode
-            rgba = raw.convert("RGBA")
+            rgba = ImageOps.exif_transpose(raw).convert("RGBA")
         alpha_native = np.asarray(rgba.getchannel("A"), dtype=np.uint8)
         metrics = _alpha_metrics(alpha_native, alpha_threshold)
         layer_images.append(rgba)
@@ -304,9 +308,9 @@ def _unpack_layers(
     # 前景層同士の重なり（base 寸法）
     overlaps = []
     for i_pos, i_idx in enumerate(fg_indices):
-        mi = fg_masks_base[i_idx] >= alpha_threshold
+        mi = fg_masks_base[i_idx] > 0
         for j_idx in fg_indices[i_pos + 1:]:
-            mj = fg_masks_base[j_idx] >= alpha_threshold
+            mj = fg_masks_base[j_idx] > 0
             ov = float((mi & mj).mean())
             if ov > 0.0:
                 overlaps.append({"layers": [i_idx, j_idx], "overlap_fraction": round(ov, 6)})
@@ -316,7 +320,7 @@ def _unpack_layers(
     background_drift = None
     if layer_00_is_background:
         l0_base_rgb = np.asarray(_resize_to(layer_images[0].convert("RGB"), (bw, bh)), dtype=np.uint8)
-        hole_bin = (fg_union >= alpha_threshold).astype(np.uint8) * 255
+        hole_bin = (fg_union > 0).astype(np.uint8) * 255
         if hole_bin.any():
             dilated = _dilate_binary(hole_bin, hole_margin_px)
             if hole_margin_px > 0:
@@ -337,7 +341,7 @@ def _unpack_layers(
         background_plate_info = _record_exported(out_dir, bg_path, "background_plate")
         exported.append(background_plate_info)
 
-        outside_mask = fg_union < alpha_threshold
+        outside_mask = fg_union == 0
         bg_diff = np.abs(l0_base_rgb.astype(np.float32) - base_rgb.astype(np.float32))[outside_mask]
         background_drift = {
             "outside_fraction": round(float(outside_mask.mean()), 6),
@@ -367,8 +371,8 @@ def _unpack_layers(
         down = _resize_to(canvas, (bw, bh))
         if base_has_alpha and not layer_00_is_background:
             down_rgba = np.asarray(down, dtype=np.float32)
-            active = (base_rgba[..., 3] >= alpha_threshold) | (down_rgba[..., 3] >= alpha_threshold)
-            diff_vals = np.abs(down_rgba - base_rgba)[active] if active.any() else np.abs(down_rgba - base_rgba)
+            active = np.maximum(base_rgba[..., 3], down_rgba[..., 3]) >= max(1, alpha_threshold)
+            diff_vals = np.abs(down_rgba - base_rgba)[active]
             recomp_metrics[name] = {"order": order, "space": "RGBA", **_diff_stats(diff_vals)}
         else:
             down_rgb = np.asarray(down.convert("RGB"), dtype=np.float32)
@@ -424,7 +428,7 @@ def _unpack_cutout(
     src_path = handoff_job._safe_packet_file(packet_dir, src_item["file"])
     with Image.open(src_path) as raw:
         orig_mode = raw.mode
-        rgba_img = raw.convert("RGBA")
+        rgba_img = ImageOps.exif_transpose(raw).convert("RGBA")
 
     rgba = np.asarray(rgba_img, dtype=np.uint8).copy()
     raw_alpha = rgba[..., 3]
