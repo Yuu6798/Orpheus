@@ -38,6 +38,7 @@ import re
 import shutil
 import struct
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -75,6 +76,8 @@ REFUSAL_REASONS = frozenset({
     "IMAGE_PROHIBITED_CONTENT",
     "BLOCKLIST",
     "RECITATION",
+    "IMAGE_RECITATION",
+    "SPII",
 })
 AUTO_RATIO_2K_KINDS = frozenset({"layers", "cutout", "depth", "normal"})
 
@@ -284,7 +287,7 @@ def _http_request(
 
 
 def _api_error_message(status: int, body: bytes, api_key: str) -> str:
-    raw_text = body.decode("utf-8", errors="replace")[:1500]
+    raw_text = sanitize_secret(body.decode("utf-8", errors="replace"), api_key)[:1500]
     try:
         parsed = json.loads(raw_text)
         msg = (parsed.get("error") or {}).get("message") or raw_text
@@ -303,19 +306,35 @@ def _resolve_packet_dir(raw_path: Path) -> tuple[Path, Path]:
     return resolved, req_path
 
 
-def _has_valid_cached_result(packet_dir: Path, req_sha: str) -> bool:
+def _packet_file(packet_dir: Path, name: str) -> Path:
+    rel = Path(name)
+    full = (packet_dir / rel).resolve()
+    if rel.is_absolute() or ".." in rel.parts or not full.is_relative_to(packet_dir.resolve()):
+        raise ValueError("ファイルがパケットの外を指しています")
+    return full
+
+
+def _verified_result(packet_dir: Path, req_sha: str) -> dict | None:
     result_path = packet_dir / RESULT_NAME
     if not result_path.is_file():
-        return False
+        return None
     try:
         data = json.loads(result_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False
-    if data.get("schema_version") != RESULT_SCHEMA:
-        return False
-    if data.get("request_sha256") != req_sha:
-        return False
-    return data.get("status") in ("ok", "blocked")
+        if not isinstance(data, dict) or data.get("schema_version") != RESULT_SCHEMA or data.get("request_sha256") != req_sha:
+            return None
+        if data.get("status") not in {"ok", "blocked", "failed"} or not isinstance(data.get("tool"), dict):
+            return None
+        outputs = data["outputs"]
+        if not isinstance(outputs, list) or (data.get("status") == "ok" and not outputs):
+            return None
+        for output in outputs:
+            path = _packet_file(packet_dir, output["file"])
+            with path.open("rb") as f:
+                if hashlib.file_digest(f, "sha256").hexdigest() != output["sha256"]:
+                    return None
+        return data
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
 
 
 def _archive_existing_packet_outputs(packet_dir: Path) -> str | None:
@@ -336,8 +355,14 @@ def _archive_existing_packet_outputs(packet_dir: Path) -> str | None:
         idx += 1
     run_dir = hist_root / f"run_{idx:03d}"
     run_dir.mkdir(parents=True, exist_ok=False)
-    for item in existing:
-        shutil.move(str(item), str(run_dir / item.name))
+    try:
+        for item in existing:
+            item.replace(run_dir / item.name)
+    except OSError:
+        for moved in run_dir.iterdir():
+            moved.replace(packet_dir / moved.name)
+        run_dir.rmdir()
+        raise
     return run_dir.relative_to(packet_dir).as_posix()
 
 
@@ -441,7 +466,8 @@ def build_batch_entries(
         req_sha = hashlib.sha256(raw).hexdigest()
         request = json.loads(raw.decode("utf-8"))
 
-        if not force and _has_valid_cached_result(packet_dir, req_sha):
+        cached = _verified_result(packet_dir, req_sha) if not force else None
+        if cached and cached.get("status") in ("ok", "blocked"):
             skipped.append({
                 "packet_dir": str(packet_dir),
                 "request_sha256": req_sha,
@@ -492,11 +518,14 @@ def build_jsonl_bytes(entries: list[dict]) -> bytes:
 
 
 def _extract_batch_state(status_obj: dict) -> str:
+    if status_obj.get("done") and status_obj.get("error"):
+        code = (status_obj["error"] or {}).get("code")
+        return "JOB_STATE_CANCELLED" if code == 1 else "JOB_STATE_FAILED"
     meta = status_obj.get("metadata")
     if isinstance(meta, dict) and meta.get("state"):
-        return str(meta["state"])
+        return str(meta["state"]).replace("BATCH_STATE_", "JOB_STATE_", 1)
     if status_obj.get("state"):
-        return str(status_obj["state"])
+        return str(status_obj["state"]).replace("BATCH_STATE_", "JOB_STATE_", 1)
     if status_obj.get("done") is True:
         if status_obj.get("error"):
             return "JOB_STATE_FAILED"
@@ -536,7 +565,7 @@ def _upload_jsonl_file(
     if not upload_url:
         raise RuntimeError("File API upload start 応答に x-goog-upload-url ヘッダーがありません")
     if not is_allowed_api_url(upload_url):
-        raise ValueError(f"許可されていないアップロード先 URL のため中止しました: {upload_url}")
+        raise ValueError("許可されていないアップロード先 URL のため中止しました")
 
     u_status, _, u_body = _http_request(
         "POST",
@@ -559,6 +588,22 @@ def _upload_jsonl_file(
     file_obj = parsed.get("file") if isinstance(parsed.get("file"), dict) else parsed
     file_name = file_obj.get("name")
     return validate_resource_name(str(file_name or ""), "files")
+
+
+def _write_state(path: Path, state: dict) -> None:
+    fd, name = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(state, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def _result_digest(packet_dir: Path) -> str | None:
+    result_file = packet_dir / RESULT_NAME
+    return hashlib.sha256(result_file.read_bytes()).hexdigest() if result_file.is_file() else None
 
 
 def submit_batch(
@@ -592,12 +637,41 @@ def submit_batch(
     if chosen_mode == "auto":
         chosen_mode = "inline" if len(inline_bytes) <= INLINE_MAX_BYTES else "file"
 
+    if chosen_mode not in {"file", "inline"}:
+        raise ValueError(f"不明な mode です: {mode}")
+    state_doc = {
+        "schema_version": STATE_SCHEMA,
+        "model": clean_model,
+        "display_name": disp,
+        "mode": chosen_mode,
+        "submitted_at": _utc_now(),
+        "state": "SUBMITTING",
+        "items": [
+            {
+                "key": e["key"], "packet_dir": e["packet_dir"], "request_sha256": e["request_sha256"],
+                "kind": e["kind"], "previous_result_sha256": _result_digest(Path(e["packet_dir"])),
+            }
+            for e in entries
+        ],
+        "skipped": skipped,
+    }
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with state_path.open("x", encoding="utf-8") as stream:
+            json.dump(state_doc, stream, ensure_ascii=False, indent=2)
+    except FileExistsError as error:
+        raise ValueError(f"状態ファイルは既に使われています: {state_path}") from error
+
     input_file_name: str | None = None
     if chosen_mode == "inline":
         req_bytes = inline_bytes
-    elif chosen_mode == "file":
-        jsonl_bytes = build_jsonl_bytes(entries)
-        input_file_name = _upload_jsonl_file(jsonl_bytes, disp, api_key, timeout_s=timeout_s, opener=opener)
+    else:
+        try:
+            jsonl_bytes = build_jsonl_bytes(entries)
+            input_file_name = _upload_jsonl_file(jsonl_bytes, disp, api_key, timeout_s=timeout_s, opener=opener)
+        except Exception:
+            state_path.unlink()
+            raise
         file_payload = {
             "batch": {
                 "display_name": disp,
@@ -605,8 +679,6 @@ def submit_batch(
             }
         }
         req_bytes = json.dumps(file_payload, ensure_ascii=False).encode("utf-8")
-    else:
-        raise ValueError(f"不明な mode です: {mode}")
 
     endpoint = f"{API_BASE}/models/{clean_model}:batchGenerateContent"
     status, _, body = _http_request(
@@ -619,34 +691,20 @@ def submit_batch(
         opener=opener,
     )
     if status != 200:
+        if 400 <= status < 500:
+            state_path.unlink()
         raise RuntimeError(f"Batch 作成失敗: {_api_error_message(status, body, api_key)}")
 
     created = json.loads(body.decode("utf-8"))
     batch_name = validate_resource_name(str(created.get("name") or ""), "batches")
     state_str = _extract_batch_state(created)
 
-    state_doc = {
-        "schema_version": STATE_SCHEMA,
+    state_doc.update({
         "batch_name": batch_name,
-        "model": clean_model,
-        "display_name": disp,
-        "mode": chosen_mode,
         "input_file_name": input_file_name,
-        "submitted_at": _utc_now(),
         "state": state_str,
-        "items": [
-            {
-                "key": e["key"],
-                "packet_dir": e["packet_dir"],
-                "request_sha256": e["request_sha256"],
-                "kind": e["kind"],
-            }
-            for e in entries
-        ],
-        "skipped": skipped,
-    }
-    state_path.parent.mkdir(parents=True, exist_ok=True)
-    state_path.write_text(json.dumps(state_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    })
+    _write_state(state_path, state_doc)
     return {
         "submitted": True,
         "batch_name": batch_name,
@@ -659,6 +717,13 @@ def submit_batch(
     }, 0
 
 
+def _load_state(state_path: Path) -> dict:
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    if not state.get("batch_name"):
+        raise ValueError(f"Batch ID は未確定です。送信記録の display_name で Google 側の受付状況を確認してください: {state_path}")
+    return state
+
+
 def _fetch_batch_status(batch_name: str, api_key: str, timeout_s: float, opener=None) -> dict:
     clean_name = validate_resource_name(batch_name, "batches")
     url = f"{API_BASE}/{clean_name}"
@@ -669,12 +734,12 @@ def _fetch_batch_status(batch_name: str, api_key: str, timeout_s: float, opener=
 
 
 def check_status(state_path: Path, api_key: str, timeout_s: float = DEFAULT_TIMEOUT_S, opener=None) -> tuple[dict, int]:
-    state_doc = json.loads(state_path.read_text(encoding="utf-8"))
+    state_doc = _load_state(state_path)
     raw_status = _fetch_batch_status(state_doc["batch_name"], api_key, timeout_s=timeout_s, opener=opener)
     state_str = _extract_batch_state(raw_status)
     state_doc["state"] = state_str
     state_doc["last_checked_at"] = _utc_now()
-    state_path.write_text(json.dumps(state_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    _write_state(state_path, state_doc)
 
     resp_obj = raw_status.get("response") or raw_status.get("dest") or {}
     return {
@@ -694,7 +759,7 @@ def _extract_gc_images_and_text(gc_resp: dict) -> tuple[list[dict], list[str], b
     refused = False
 
     pf = gc_resp.get("promptFeedback") or gc_resp.get("prompt_feedback") or {}
-    if isinstance(pf, dict) and str(pf.get("blockReason") or pf.get("block_reason") or "").upper() in REFUSAL_REASONS:
+    if isinstance(pf, dict) and str(pf.get("blockReason") or pf.get("block_reason") or "").upper() in REFUSAL_REASONS | {"OTHER"}:
         refused = True
 
     candidates = gc_resp.get("candidates") or []
@@ -752,19 +817,18 @@ def _extract_inlined_response_list(status_obj: dict) -> list[dict] | None:
     return None
 
 
-def _write_packet_result(
+def _stage_packet_result(
     item: dict,
     response_entry: dict | None,
     batch_name: str,
     model: str,
     api_key: str,
     elapsed_s: float,
+    packet_dir: Path,
 ) -> dict:
-    """1 パケット分の Batch 応答を保存し、image-job-result/0.1 を書く（既存結果は history へ退避）。"""
-    packet_dir = Path(item["packet_dir"])
+    """1 パケット分の Batch 応答を作業ディレクトリに復号する。"""
     kind = item["kind"]
     req_sha = item["request_sha256"]
-    archived = _archive_existing_packet_outputs(packet_dir)
 
     raw_path = packet_dir / RAW_RESPONSE_NAME
     if response_entry is not None:
@@ -790,14 +854,12 @@ def _write_packet_result(
             "usage": usage,
             "elapsed_s": round(elapsed_s, 4),
             "interaction_id": batch_name,
-            "text": text,
+            "text": sanitize_secret(text, api_key) if text else None,
             "x_adapter_tool": ADAPTER_TOOL_NAME,
             "x_batch_name": batch_name,
             "x_batch_key": item["key"],
             "x_raw_response": RAW_RESPONSE_NAME if response_entry is not None else None,
         }
-        if archived:
-            result["x_archived_previous"] = archived
         (packet_dir / RESULT_NAME).write_text(
             json.dumps(result, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
@@ -808,7 +870,7 @@ def _write_packet_result(
         return _finish("failed", reason=f"Batch 応答にキー {item['key']} の結果が含まれていません")
 
     if response_entry.get("error"):
-        err_msg = json.dumps(response_entry["error"], ensure_ascii=False)[:800]
+        err_msg = sanitize_secret(json.dumps(response_entry["error"], ensure_ascii=False), api_key)[:800]
         return _finish("failed", reason=f"Batch 項目エラー: {err_msg}")
 
     gc_resp = response_entry.get("response")
@@ -817,7 +879,7 @@ def _write_packet_result(
 
     usage = _extract_gc_usage(gc_resp)
     images, texts, refused = _extract_gc_images_and_text(gc_resp)
-    joined_text = "\n".join(texts).strip() or None
+    joined_text = sanitize_secret("\n".join(texts), api_key).strip() or None
 
     if not images:
         status = "blocked" if refused else "failed"
@@ -831,7 +893,11 @@ def _write_packet_result(
     for idx, block in enumerate(selected):
         mime = str(block.get("mime_type") or "image/png").lower()
         ext = EXT_BY_MIME.get(mime, ".png")
-        img_bytes = base64.standard_b64decode(block["data"])
+        try:
+            img_bytes = base64.b64decode(block["data"], validate=True)
+        except (ValueError, TypeError):
+            shutil.rmtree(out_dir)
+            return _finish("failed", reason="画像データを復号できません", usage=usage, text=joined_text)
         fname = f"layer_{idx:02d}{ext}" if kind == "layers" else f"out_{idx:02d}{ext}"
         dest = out_dir / fname
         dest.write_bytes(img_bytes)
@@ -856,6 +922,61 @@ def _write_packet_result(
     return _finish("ok", outputs=saved_outputs, usage=usage, text=joined_text)
 
 
+def _write_packet_result(item, entry, batch_name, model, api_key, elapsed):
+    packet_dir = Path(item["packet_dir"])
+    # 同時に回収するプロセスが互いの退避先・結果を入れ替えないようにする。
+    # ファイルを残し、プロセス終了時にも解放される OS のロックを使う。
+    with (packet_dir / ".batch-collect.lock").open("a+b") as stream:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise RuntimeError(f"別のプロセスがこのパケットを回収しています: {packet_dir}") from error
+        return _install_packet_result(packet_dir, item, entry, batch_name, model, api_key, elapsed)
+
+
+def _install_packet_result(packet_dir, item, entry, batch_name, model, api_key, elapsed):
+    current_req = hashlib.sha256((packet_dir / REQUEST_NAME).read_bytes()).hexdigest()
+    if current_req != item["request_sha256"]:
+        raise ValueError(f"送信後に依頼が変更されています: {packet_dir}")
+    existing = _verified_result(packet_dir, current_req)
+    if existing and existing.get("x_batch_name") == batch_name and existing.get("x_batch_key") == item["key"]:
+        return existing
+    # 途中まで回収済みの結果が破損していた場合は、同じバッチの結果で修復できる。
+    current_digest = _result_digest(packet_dir)
+    if "previous_result_sha256" in item and current_digest != item["previous_result_sha256"]:
+        current = json.loads((packet_dir / RESULT_NAME).read_text(encoding="utf-8")) if current_digest else {}
+        if current.get("x_batch_name") != batch_name or current.get("x_batch_key") != item["key"]:
+            raise ValueError(f"送信後に別の結果が登録されています: {packet_dir}")
+    with tempfile.TemporaryDirectory(dir=packet_dir) as dirname:
+        stage = Path(dirname)
+        result = _stage_packet_result(item, entry, batch_name, model, api_key, elapsed, stage)
+        archived = _archive_existing_packet_outputs(packet_dir)
+        installed = []
+        try:
+            if archived:
+                result["x_archived_previous"] = archived
+                _write_state(stage / RESULT_NAME, result)
+            for name in ("outputs", RAW_RESPONSE_NAME, RESULT_NAME):
+                if (stage / name).exists():
+                    (stage / name).replace(packet_dir / name)
+                    installed.append(name)
+        except OSError:
+            for name in installed:
+                (packet_dir / name).replace(stage / name)
+            if archived:
+                for previous in (packet_dir / archived).iterdir():
+                    previous.replace(packet_dir / previous.name)
+                (packet_dir / archived).rmdir()
+            raise
+        return result
+
+
 def collect_batch(
     state_path: Path,
     api_key: str,
@@ -864,7 +985,7 @@ def collect_batch(
 ) -> tuple[dict, int]:
     """完了した Batch ジョブの結果を取得し、各パケットへ image-job-result/0.1 を書き出す。"""
     started = time.monotonic()
-    state_doc = json.loads(state_path.read_text(encoding="utf-8"))
+    state_doc = _load_state(state_path)
     batch_name = validate_resource_name(state_doc["batch_name"], "batches")
     model = state_doc.get("model") or DEFAULT_MODEL
     items: list[dict] = list(state_doc.get("items") or [])
@@ -875,7 +996,7 @@ def collect_batch(
     state_doc["last_checked_at"] = _utc_now()
 
     if state_str not in TERMINAL_STATES:
-        state_path.write_text(json.dumps(state_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        _write_state(state_path, state_doc)
         return {
             "collected": False,
             "batch_name": batch_name,
@@ -885,9 +1006,10 @@ def collect_batch(
 
     if state_str != "JOB_STATE_SUCCEEDED":
         err_detail = raw_status.get("error") or state_str
-        reason = sanitize_secret(f"Batch ジョブが {state_str} で終了しました: {json.dumps(err_detail, ensure_ascii=False)[:600]}", api_key)
+        detail = sanitize_secret(json.dumps(err_detail, ensure_ascii=False), api_key)[:600]
+        reason = f"Batch ジョブが {state_str} で終了しました: {detail}"
         state_doc["error"] = reason
-        state_path.write_text(json.dumps(state_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        _write_state(state_path, state_doc)
         return {
             "collected": False,
             "batch_name": batch_name,
@@ -895,46 +1017,42 @@ def collect_batch(
             "reason": reason,
         }, 1
 
-    by_key: dict[str, dict] = {}
-    positional: list[dict] = []
-
     inlined = _extract_inlined_response_list(raw_status)
     resp_obj = raw_status.get("response") or raw_status.get("dest") or {}
     responses_file = resp_obj.get("responsesFile") or resp_obj.get("fileName")
 
     if inlined is not None:
-        for entry in inlined:
-            if not isinstance(entry, dict):
-                continue
-            positional.append(entry)
-            meta = entry.get("metadata") or {}
-            key = entry.get("key") or (meta.get("key") if isinstance(meta, dict) else None)
-            if key:
-                by_key[str(key)] = entry
+        rows = inlined
     elif responses_file:
         clean_file = validate_resource_name(str(responses_file), "files")
         dl_url = f"{DOWNLOAD_BASE}/{clean_file}:download?alt=media"
         d_status, _, dl_bytes = _http_request("GET", dl_url, api_key, timeout_s=timeout_s, opener=opener)
         if d_status != 200:
             raise RuntimeError(f"Batch 結果ファイルの取得に失敗しました: {_api_error_message(d_status, dl_bytes, api_key)}")
-        for line in dl_bytes.decode("utf-8").splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            parsed_line = json.loads(line)
-            positional.append(parsed_line)
-            if parsed_line.get("key"):
-                by_key[str(parsed_line["key"])] = parsed_line
+        rows = [json.loads(line) for line in dl_bytes.decode("utf-8").splitlines() if line.strip()]
     else:
         raise RuntimeError("Batch 完了応答に inlinedResponses も responsesFile も見つかりません")
+
+    expected_keys = [item["key"] for item in items]
+    by_key = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("Batch 応答に不正な項目があります")
+        key = row.get("key") or (row.get("metadata") or {}).get("key")
+        if key is not None:
+            if key in by_key:
+                raise ValueError(f"Batch 応答のキーが重複しています: {key}")
+            by_key[key] = row
+    if not by_key and inlined is not None and len(rows) == len(items):
+        by_key = dict(zip(expected_keys, rows))
+    if len(rows) != len(items) or len(by_key) != len(items) or set(by_key) != set(expected_keys):
+        raise ValueError("Batch 応答を送信時の各項目に対応付けられません")
 
     elapsed = time.monotonic() - started
     per_item_summary = []
     ok_count = 0
-    for idx, item in enumerate(items):
-        entry = by_key.get(item["key"])
-        if entry is None and idx < len(positional) and not by_key:
-            entry = positional[idx]
+    for item in items:
+        entry = by_key[item["key"]]
         res = _write_packet_result(item, entry, batch_name, model, api_key, elapsed)
         if res["status"] == "ok":
             ok_count += 1
@@ -947,7 +1065,7 @@ def collect_batch(
         })
 
     state_doc["collected_at"] = _utc_now()
-    state_path.write_text(json.dumps(state_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    _write_state(state_path, state_doc)
     all_ok = ok_count == len(items)
     return {
         "collected": True,
@@ -960,16 +1078,15 @@ def collect_batch(
 
 
 def cancel_batch(state_path: Path, api_key: str, timeout_s: float = DEFAULT_TIMEOUT_S, opener=None) -> tuple[dict, int]:
-    state_doc = json.loads(state_path.read_text(encoding="utf-8"))
+    state_doc = _load_state(state_path)
     batch_name = validate_resource_name(state_doc["batch_name"], "batches")
     url = f"{API_BASE}/{batch_name}:cancel"
     status, _, body = _http_request("POST", url, api_key, body=b"{}", extra_headers={"Content-Type": "application/json"}, timeout_s=timeout_s, opener=opener)
     if status != 200:
         raise RuntimeError(f"Batch キャンセル失敗: {_api_error_message(status, body, api_key)}")
-    state_doc["state"] = "JOB_STATE_CANCELLED"
-    state_doc["last_checked_at"] = _utc_now()
-    state_path.write_text(json.dumps(state_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return {"cancelled": True, "batch_name": batch_name}, 0
+    state_doc["cancel_requested_at"] = _utc_now()
+    _write_state(state_path, state_doc)
+    return {"cancel_requested": True, "batch_name": batch_name}, 0
 
 
 def _require_api_key() -> str | None:

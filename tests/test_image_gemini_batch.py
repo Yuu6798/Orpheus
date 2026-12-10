@@ -231,15 +231,22 @@ def test_inline_submit_status_collect_cache_and_history_archive(tmp_path):
             return _FakeResponse(200, json.dumps(resp).encode("utf-8"))
         raise AssertionError(f"unexpected request: {req.get_method()} {req.full_url}")
 
+    # 検証できない古い結果は送信対象になり、正常回収時に退避される。
+    old_result = b"{}\n"
+    (pkt_edit / "result.json").write_bytes(old_result)
     # 1. submit
     sub_res, rc = mod.submit_batch([pkt_edit, pkt_gen], state, api_key="SECRET_KEY_123", opener=fake_open)
     assert rc == 0 and sub_res["submitted"] is True and sub_res["batch_name"] == "batches/test-inline-001"
     assert "SECRET_KEY_123" not in state.read_text(encoding="utf-8")
+    state_before = state.read_bytes()
+    with pytest.raises(ValueError, match="既に"):
+        mod.submit_batch([pkt_edit, pkt_gen], state, api_key="SECRET_KEY_123", opener=fake_open)
+    assert state.read_bytes() == state_before and len(calls) == 1
 
     # 2. collect 1 回目（まだ RUNNING → exit code 3、パケットには未書き込み）
     col_wait, rc_wait = mod.collect_batch(state, api_key="SECRET_KEY_123", opener=fake_open)
     assert rc_wait == 3 and col_wait["collected"] is False and col_wait["state"] == "JOB_STATE_RUNNING"
-    assert not (pkt_edit / "result.json").exists()
+    assert (pkt_edit / "result.json").read_bytes() == old_result
 
     # 3. collect 2 回目（SUCCEEDED → 各パケットへ書き出し、schema 適合 & thought 除外 & signature 伏せ字）
     col_ok, rc_ok = mod.collect_batch(state, api_key="SECRET_KEY_123", opener=fake_open)
@@ -266,11 +273,29 @@ def test_inline_submit_status_collect_cache_and_history_archive(tmp_path):
     sub_again, rc_again = mod.submit_batch([pkt_edit, pkt_gen], state, api_key="SECRET_KEY_123", opener=fake_open)
     assert rc_again == 0 and sub_again["submitted"] is False and sub_again["skipped_count"] == 2
 
-    # 6. 再 collect すると既存結果は history/run_001/ へ退避される
+    # 6. 同じ応答の再 collect は既に保存した結果を再利用する。
+    first_result = (pkt_edit / "result.json").read_bytes()
     col_again, rc_col_again = mod.collect_batch(state, api_key="SECRET_KEY_123", opener=fake_open)
     assert rc_col_again == 0
-    assert (pkt_edit / "history" / "run_001" / "result.json").is_file()
-    assert (pkt_edit / "history" / "run_001" / "outputs" / "out_00.png").is_file()
+    assert (pkt_edit / "history" / "run_001" / "result.json").read_bytes() == old_result
+    assert (pkt_edit / "result.json").read_bytes() == first_result
+    assert not (pkt_edit / "history" / "run_002").exists()
+    damaged = pkt_gen / r_gen["outputs"][0]["file"]
+    damaged.write_bytes(b"incomplete")
+    entries, skipped = mod.build_batch_entries([pkt_edit, pkt_gen])
+    assert [e["packet_dir"] for e in entries] == [str(pkt_gen)] and len(skipped) == 1
+    damaged.unlink()
+    entries, _ = mod.build_batch_entries([pkt_gen])
+    assert len(entries) == 1
+    assert mod.collect_batch(state, api_key="SECRET_KEY_123", opener=fake_open)[1] == 0
+    assert damaged.read_bytes() == gen_out_png
+
+    # 送信後に更新されたパケットに古いバッチの結果を取り込まない。
+    with (pkt_edit / "request.json").open("ab") as f:
+        f.write(b"\n")
+    with pytest.raises(ValueError, match="依頼が変更"):
+        mod.collect_batch(state, api_key="SECRET_KEY_123", opener=fake_open)
+    assert (pkt_edit / "result.json").read_bytes() == first_result
 
 
 def test_file_mode_resumable_upload_jsonl_download_and_layers_unpack(tmp_path):
@@ -329,6 +354,55 @@ def test_file_mode_resumable_upload_jsonl_download_and_layers_unpack(tmp_path):
     # 回収した layers パケットをそのまま mv handoff unpack へ通せる
     unpacked, _ = handoff_unpack.unpack_packet(pkt_layers, out=tmp_path / "unpacked_layers")
     assert unpacked["kind"] == "layers" and unpacked["layer_count"] == 2 and unpacked["layer_00_is_background"] is True
+
+
+def test_result_keys_are_unique_and_reordered_rows_reach_their_packet(tmp_path):
+    mod = _load_batch_mod()
+    requests = [_make_packet(tmp_path, f"packet{i}") for i in range(2)]
+    state = tmp_path / "batch.json"
+    state.write_text(json.dumps({
+        "batch_name": "batches/keyed", "items": [
+            {"key": f"item_{i:03d}", "packet_dir": str(packet), "request_sha256": sha, "kind": "generate"}
+            for i, (packet, sha) in enumerate(requests)
+        ],
+    }))
+    rows = [{"key": "item_001", "error": {"message": "second"}}] * 2
+    def opener(req, timeout):
+        return _FakeResponse(200, json.dumps({
+            "done": True, "metadata": {"state": "BATCH_STATE_SUCCEEDED"},
+            "response": {"inlinedResponses": rows},
+        }).encode())
+
+    with pytest.raises(ValueError, match="重複"):
+        mod.collect_batch(state, "mock-key", opener=opener)
+    assert all(not (packet / "result.json").exists() for packet, _ in requests)
+    rows[1] = {"key": "item_000", "error": {"message": "first"}}
+    result, rc = mod.collect_batch(state, "mock-key", opener=opener)
+    assert rc == 1 and result["state"] == "JOB_STATE_SUCCEEDED"
+    assert "first" in result["items"][0]["reason"] and "second" in result["items"][1]["reason"]
+    assert mod._extract_batch_state({"done": True, "metadata": {"state": "BATCH_STATE_RUNNING"},
+                                     "error": {"code": 1}}) == "JOB_STATE_CANCELLED"
+
+
+def test_uncertain_submission_reserves_state_but_confirmed_refusal_can_retry(tmp_path):
+    mod = _load_batch_mod()
+    packet, _ = _make_packet(tmp_path, "packet")
+    state = tmp_path / "batch.json"
+
+    def refused(req, timeout):
+        return _FakeResponse(400, b'{"error":{"message":"invalid request"}}')
+
+    def timeout_after_post(req, timeout):
+        raise TimeoutError("lost response")
+
+    with pytest.raises(RuntimeError, match="HTTP 400"):
+        mod.submit_batch([packet], state, "mock-key", opener=refused)
+    assert not state.exists()
+    with pytest.raises(TimeoutError):
+        mod.submit_batch([packet], state, "mock-key", opener=timeout_after_post)
+    assert json.loads(state.read_text(encoding="utf-8"))["state"] == "SUBMITTING"
+    with pytest.raises(ValueError, match="既に"):
+        mod.submit_batch([packet], state, "mock-key", opener=refused)
 
 
 def test_security_host_restrictions_redirect_block_refusal_and_cancel(tmp_path):
@@ -440,4 +514,5 @@ def test_security_host_restrictions_redirect_block_refusal_and_cancel(tmp_path):
     assert r1["status"] == "failed" and "SECRET_XYZ" not in (r1["reason"] or "") and "***" in (r1["reason"] or "")
 
     can_res, rc_can = mod.cancel_batch(state_blk, api_key="SECRET_XYZ", opener=refusal_open)
-    assert rc_can == 0 and can_res["cancelled"] is True
+    assert rc_can == 0 and can_res["cancel_requested"] is True
+    assert json.loads(state_blk.read_text(encoding="utf-8"))["state"] == "JOB_STATE_SUCCEEDED"
