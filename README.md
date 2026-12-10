@@ -185,6 +185,7 @@ pnpm typecheck && pnpm test    # tsc --noEmit / node --test
 - 開発の決まり（契約の不変、実測と推定の区別、依頼のない送信・公開の禁止、検証・依存のルール）は [AGENTS.md](AGENTS.md) が正です。Claude Code 向けの運用は [CLAUDE.md](CLAUDE.md)。
 - 依存は `uv.lock` / `pnpm-lock.yaml` で固定し、直接依存は exact pin。依存を変えたら lock も同じ PR で更新します。
 - CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）は Python 3.11 / 3.13 のテスト、Node の型検査とテスト、合成素材での描画（MV / fx / dance / inspect / model3d）、`pip-audit` を回します。成果物はアップロードしません。
+- Python の両バージョンで音声解析と2種類の FFmpeg による復号を検証します。実際の Blender・VRM Add-on が必要なテストは `pytest -m blender` で選び、専用の CI ジョブで実行します。各ジョブは担当する pytest テストにスキップがあれば失敗します。
 - main へ直接 push せず、トピックブランチから PR にします。コミットは Conventional Commits（日本語可）。
 
 ## ドキュメント

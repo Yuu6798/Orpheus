@@ -133,6 +133,7 @@ else:
 '''
 
 
+@pytest.mark.blender
 @pytest.mark.parametrize("rim_style", ["rounded", "flat-corners"])
 def test_mouth_bag_on_a_blend_with_shape_keys_and_shared_mesh(tmp_path, rim_style):
     blender = os.environ.get("MODEL3D_TEST_BLENDER") or shutil.which("blender")

@@ -86,6 +86,7 @@ def run_blender(blender, path, script):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.blender
 def test_blender_drapes_a_raised_chain_preserves_low_keys_and_rejects_sparse_keys(tmp_path):
     blender = os.environ.get("MODEL3D_TEST_BLENDER") or shutil.which("blender")
     if not blender:

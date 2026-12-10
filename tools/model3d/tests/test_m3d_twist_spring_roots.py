@@ -113,6 +113,7 @@ else:
 '''
 
 
+@pytest.mark.blender
 def test_spring_root_reparent_preserves_rest_pose_and_subtrees(tmp_path):
     blender = os.environ.get("MODEL3D_TEST_BLENDER") or shutil.which("blender")
     if not blender:

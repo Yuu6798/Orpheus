@@ -131,6 +131,7 @@ def recipe(tmp_path, parameters):
     return path
 
 
+@pytest.mark.blender
 @pytest.mark.skipif(not (os.getenv("MODEL3D_BLENDER") and os.getenv("BLENDER_USER_EXTENSIONS")),
                     reason="set MODEL3D_BLENDER and BLENDER_USER_EXTENSIONS for installed VRM Add-on")
 def test_synthetic_blend_conversion_and_deduplication(tmp_path):

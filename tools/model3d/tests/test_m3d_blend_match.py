@@ -276,6 +276,7 @@ def test_constraints_can_be_disabled_on_one_side_and_all_vertices_set_the_limit(
     assert evaluation["p95_evaluated_distance"] == pytest.approx(0.53125)
 
 
+@pytest.mark.blender
 @pytest.mark.skipif(not os.getenv("MODEL3D_BLENDER"), reason="set MODEL3D_BLENDER to the Blender executable")
 def test_blender_comparison_disables_pose_constraints_without_changing_input(tmp_path):
     from model3d import executor

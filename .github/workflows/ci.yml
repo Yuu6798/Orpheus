@@ -23,9 +23,9 @@ concurrency:
 
 jobs:
   python:
-    # README が宣言する Python 3.11〜3.13 の両端を検証する (pytest は Chrome/librosa 不要)。
+    # README が宣言する Python 3.11〜3.13 の両端で音声解析・FX・model3d を検証する。
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -49,15 +49,26 @@ jobs:
           version: ${{ env.UV_VERSION }}
 
       # --locked: uv.lock が pyproject.toml と食い違えば更新せず失敗する。dev group (pytest) は既定で入る。
-      # fx extra (opencv-python-headless) は fx のテストを skip させないために入れる。
-      # 既存コマンドが cv2 なしで動くことは、fx 側が cv2 を遅延 import する構造とテストの importorskip で守る。
-      # model3d extra (tools/model3d のパス依存) も同じ理由で入れる (無いと tools/model3d/tests は importorskip で skip される)。
       - name: Install (locked)
-        run: uv sync --locked --extra fx --extra model3d
+        run: uv sync --locked --extra analysis --extra fx --extra model3d
+
+      # 音声終端のテストは同じ動画を imageio-ffmpeg 同梱版とシステム版で復号する。
+      - name: Install system FFmpeg
+        run: |
+          if ! command -v ffmpeg; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version
+
+      - name: Build historical output references on this runner
+        run: bash .github/prepare-golden-references.sh
 
       # lint は ruff 設定の導入 (別 PR) 後に追加する。
       - name: Test
-        run: uv run --no-sync pytest -q --tb=short
+        run: |
+          uv run --no-sync pytest -q -rs --tb=short -m "not blender" --junitxml="$RUNNER_TEMP/python-tests.xml"
+          python .github/assert-no-pytest-skips.py "$RUNNER_TEMP/python-tests.xml"
 
       # fx (実験的な演出エンジン) の一気通貫: 合成素材 -> 4 版 + グリッド -> technical_pass。
       # technical_pass は構造検査 (復号・寸法・fps・フレーム数・色タグ・音声の尺) であり、見た目の合否ではない。
@@ -282,3 +293,85 @@ jobs:
 
       - name: pip-audit
         run: uv run --no-sync pip-audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/audit-requirements.txt"
+
+  blender-vrm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      UV_PYTHON: '3.13'
+      UV_PYTHON_DOWNLOADS: never
+      BLENDER_VERSION: '5.2.4'
+      VRM_VERSION: '4.10.5'
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.UV_PYTHON }}
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+
+      - name: Install model3d (locked)
+        run: uv sync --locked --extra model3d
+
+      - name: Install headless graphics support
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth libegl1 libgl1-mesa-dri mesa-vulkan-drivers
+
+      - name: Cache Blender and VRM release archives
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/blender-archives
+          key: blender-linux-x64-${{ env.BLENDER_VERSION }}-vrm-${{ env.VRM_VERSION }}
+
+      - name: Install verified Blender and VRM releases
+        run: |
+          mkdir -p "$RUNNER_TEMP/blender-archives"
+          cd "$RUNNER_TEMP/blender-archives"
+          archive="blender-${BLENDER_VERSION}-linux-x64.tar.xz"
+          addon="VRM_Addon_for_Blender-Extension-${VRM_VERSION//./_}.zip"
+          blender_sha=2fd14c50987426897ba60237ee996edf2b4151f4b1a72a460ca20be58c1d2d86
+          if [[ ! -f "$archive" ]] || ! echo "$blender_sha  $archive" | sha256sum --check --status; then
+            # Official dispatcher and listed mirrors: https://projects.blender.org/infrastructure/mirror/wiki
+            for mirror in https://mirror.blender.org https://mirror.clarkson.edu/blender https://ftp.halifax.rwth-aachen.de/blender; do
+              url="$mirror/release/Blender${BLENDER_VERSION%.*}/$archive"
+              echo "Downloading $url"
+              if curl --fail --location --connect-timeout 15 --max-time 300 --retry 1 --retry-max-time 60 --remove-on-error -o "$archive.part" "$url" &&
+                 echo "$blender_sha  $archive.part" | sha256sum --check; then
+                mv "$archive.part" "$archive"
+                break
+              fi
+            done
+          fi
+          if [[ ! -f "$addon" ]]; then
+            curl --fail --location --retry 3 -o "$addon" "https://github.com/saturday06/VRM-Addon-for-Blender/releases/download/v$VRM_VERSION/$addon"
+          fi
+          # Blender release .sha256 and VRM GitHub release asset digest.
+          echo "$blender_sha  $archive" | sha256sum --check
+          echo "5f0dd6a277f33961cc453ca401d36ae99272f6bcd06994e8c375d2b922b44bf1  $addon" | sha256sum --check
+          tar -xf "$archive" -C "$RUNNER_TEMP"
+          blender="$RUNNER_TEMP/${archive%.tar.xz}/blender"
+          extensions="$RUNNER_TEMP/blender-user/extensions"
+          mkdir -p "$extensions/user_default/vrm"
+          unzip -q "$addon" -d "$extensions/user_default/vrm"
+          "$blender" --version
+          test -f "$extensions/user_default/vrm/blender_manifest.toml"
+          {
+            echo "MODEL3D_BLENDER=$blender"
+            echo "MODEL3D_TEST_BLENDER=$blender"
+            echo "BLENDER_USER_RESOURCES=$RUNNER_TEMP/blender-user"
+            echo "BLENDER_USER_EXTENSIONS=$extensions"
+          } >> "$GITHUB_ENV"
+
+      - name: Run Blender and VRM integration tests
+        run: |
+          xvfb-run -a uv run --no-sync pytest -m blender --strict-markers -ra --tb=short \
+            --junitxml="$RUNNER_TEMP/blender-tests.xml" tools/model3d/tests
+          python .github/assert-no-pytest-skips.py "$RUNNER_TEMP/blender-tests.xml"

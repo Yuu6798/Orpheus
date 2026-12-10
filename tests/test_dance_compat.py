@@ -10,6 +10,7 @@
 """
 import hashlib
 import json
+import os
 import platform
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from mv_pipeline.dance import spec as dancespec  # noqa: E402
 from mv_pipeline.fx import timeline  # noqa: E402
 from mv_pipeline.io import sha256  # noqa: E402
 
-RECORD = Path(__file__).parent / "data" / "dance_01_frames.json"
+RECORD = Path(os.environ.get("ORPHEUS_GOLDEN_DIR", Path(__file__).parent / "data")) / "dance_01_frames.json"
 
 
 def environment():
@@ -40,10 +41,11 @@ def test_the_01_demo_keeps_every_frame_byte_for_byte(tmp_path):
                   for i in range(timeline.frame_count(ctx.duration, ctx.fps))]
     finally:
         ctx.close()
-    record = json.loads(RECORD.read_text(encoding="utf-8")).get(environment())
+    env = "ci-reference" if os.environ.get("ORPHEUS_GOLDEN_DIR") else environment()
+    record = json.loads(RECORD.read_text(encoding="utf-8")).get(env)
     if record is None:
         pytest.skip(f"記録の無い環境です: {environment()}")
-    if record["assets"] != assets and frames != record["frames"]:
+    if env != "ci-reference" and record["assets"] != assets and frames != record["frames"]:
         pytest.skip(f"素材のハッシュが記録と違い、フレームも違います（ffmpeg の版の違いなど）: {environment()}")
     if frames != record["frames"]:
         print(json.dumps({environment(): {"assets": assets, "frames": frames}}))

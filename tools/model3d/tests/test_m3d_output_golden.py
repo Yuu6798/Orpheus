@@ -9,7 +9,7 @@
   パスとハッシュが入るので比べない。
 
 浮動小数の最後のビットは環境（OS・Python・numpy・Pillow。CPU の命令でも変わりうる）で変わりうるので、記録は環境ごとに持つ。記録の
-無い環境（CI のランナーなど）では、比べずに飛ばす（理由に値を出す）。意図して出力を変えたときは ORPHEUS_UPDATE_GOLDEN=1 で走らせて、
+無い環境では飛ばす（理由に値を出す）。意図して出力を変えたときは ORPHEUS_UPDATE_GOLDEN=1 で走らせて、
 この環境の記録を書き直す。"""
 import hashlib
 import json
@@ -27,7 +27,7 @@ import pytest
 
 from model3d.io import atomic_json, read_json
 
-RECORD = Path(__file__).parent / "data" / "output_golden_model3d.json"
+RECORD = Path(os.environ.get("ORPHEUS_GOLDEN_DIR", Path(__file__).parent / "data")) / "output_golden_model3d.json"
 # .py を変えると変わる値（engine の fingerprint と、それを含む工程の key）と、実行ごと・機械ごとに変わる値
 HIDDEN = {"created_at", "finished_at", "started_at", "seconds", "run_id", "reused_from", "key", "fingerprint", "python", "platform"}
 RUN_NAME = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}(?:-[0-9]+)?")     # run の名前（UTC の時刻 + recipe の sha256 の頭）
@@ -45,8 +45,8 @@ def digest(data):
 def check(name, values):
     """values（名前 → sha256）を、この環境の記録 name と比べる。"""
     records = json.loads(RECORD.read_text(encoding="utf-8")) if RECORD.exists() else {}
-    env = environment()
-    if os.environ.get("ORPHEUS_UPDATE_GOLDEN") == "1":
+    env = "ci-reference" if os.environ.get("ORPHEUS_GOLDEN_DIR") else environment()
+    if os.environ.get("ORPHEUS_UPDATE_GOLDEN") == "1" and not os.environ.get("ORPHEUS_GOLDEN_DIR"):
         records.setdefault(env, {})[name] = values
         RECORD.write_text(json.dumps(records, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
         return

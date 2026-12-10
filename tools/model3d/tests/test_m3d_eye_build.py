@@ -174,6 +174,7 @@ path.with_name("verification.json").write_text(json.dumps(measurements), encodin
 """
 
 
+@pytest.mark.blender
 @pytest.mark.skipif(not os.getenv("MODEL3D_BLENDER"), reason="set MODEL3D_BLENDER to installed Blender executable")
 @pytest.mark.parametrize(("kind", "mode"), [("connected", "projected"), ("shell", "tangent")])
 def test_synthetic_eye_build_feeds_existing_geometry_schema(tmp_path, kind, mode):

@@ -15,6 +15,7 @@ import pytest
 from model3d.character_review_sheet import VIEW_LABELS
 
 
+@pytest.mark.blender
 @pytest.mark.skipif(not os.getenv("MODEL3D_BLENDER"), reason="set MODEL3D_BLENDER to the Blender executable")
 def test_character_review_cli_six_views_at_expression_peak_and_neighboring_pose(tmp_path):
     blender = os.environ["MODEL3D_BLENDER"]

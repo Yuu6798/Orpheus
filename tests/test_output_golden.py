@@ -14,7 +14,7 @@ MP4 のバイト列は比べない。同じコマと引数でも、ffmpeg（x264
 render.log は時刻と秒を持つので比べない。
 
 浮動小数の演算と画像の読み書きは環境（OS・Python・OpenCV・numpy・Pillow・同梱の ffmpeg。CPU の命令でも最後のビットが変わりうる）で
-変わりうるので、記録は環境ごとに持つ。記録の無い環境（CI のランナーなど）では、比べずに飛ばす（理由に値を出す）。意図して出力を
+変わりうるので、記録は環境ごとに持つ。記録の無い環境では飛ばす（理由に値を出す）。意図して出力を
 変えたときは ORPHEUS_UPDATE_GOLDEN=1 で走らせて、この環境の記録を書き直す。"""
 import hashlib
 import json
@@ -38,7 +38,7 @@ from mv_pipeline.fx import render  # noqa: E402
 from mv_pipeline.fx import runs as fxruns  # noqa: E402
 from mv_pipeline.fx import sequence  # noqa: E402
 
-RECORD = Path(__file__).parent / "data" / "output_golden_mv.json"
+RECORD = Path(os.environ.get("ORPHEUS_GOLDEN_DIR", Path(__file__).parent / "data")) / "output_golden_mv.json"
 
 
 def environment():
@@ -49,8 +49,8 @@ def environment():
 def check(name, values):
     """values（名前 → 値）を、この環境の記録 name と比べる。"""
     records = json.loads(RECORD.read_text(encoding="utf-8")) if RECORD.exists() else {}
-    env = environment()
-    if os.environ.get("ORPHEUS_UPDATE_GOLDEN") == "1":
+    env = "ci-reference" if os.environ.get("ORPHEUS_GOLDEN_DIR") else environment()
+    if os.environ.get("ORPHEUS_UPDATE_GOLDEN") == "1" and not os.environ.get("ORPHEUS_GOLDEN_DIR"):
         records.setdefault(env, {})[name] = values
         RECORD.write_text(json.dumps(records, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
         return
