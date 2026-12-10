@@ -64,6 +64,16 @@ def test_result_usage_survives_asset_registration(response):
     assert params["total_tokens"] == 152
 
 
+def test_collection_requires_image_bytes_for_success(tmp_path):
+    inline = {"mimeType": "image/png", "data": base64.b64encode(b"no image available").decode("ascii")}
+    response = {"response": {"candidates": [{"content": {"parts": [{"inlineData": inline}]}}]}}
+    item = {"kind": "generate", "request_sha256": "a" * 64, "key": "packet"}
+    result = _load_batch_mod()._stage_packet_result(item, response, "batches/test", "model", "", 0.0, tmp_path)
+    assert result["status"] == "failed"
+    assert result["outputs"] == []
+    assert not (tmp_path / "outputs").exists()
+
+
 class _FakeResponse:
     def __init__(self, status: int, body: bytes, headers: dict | None = None):
         self.status = status

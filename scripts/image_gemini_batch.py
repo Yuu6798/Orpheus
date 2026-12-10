@@ -892,12 +892,16 @@ def _stage_packet_result(
     saved_outputs: list[dict] = []
     for idx, block in enumerate(selected):
         mime = str(block.get("mime_type") or "image/png").lower()
-        ext = EXT_BY_MIME.get(mime, ".png")
         try:
             img_bytes = base64.b64decode(block["data"], validate=True)
+            read_size = {"image/png": _png_size, "image/jpeg": _jpeg_size, "image/webp": _webp_size}.get(mime)
+            size = read_size(img_bytes) if read_size else None
+            if not size or min(size) <= 0:
+                raise ValueError("unrecognized image header")
         except (ValueError, TypeError):
             shutil.rmtree(out_dir)
             return _finish("failed", reason="画像データを復号できません", usage=usage, text=joined_text)
+        ext = EXT_BY_MIME[mime]
         fname = f"layer_{idx:02d}{ext}" if kind == "layers" else f"out_{idx:02d}{ext}"
         dest = out_dir / fname
         dest.write_bytes(img_bytes)
@@ -908,7 +912,7 @@ def _stage_packet_result(
             "role": role,
             "sha256": hashlib.sha256(img_bytes).hexdigest(),
             "pixel_sha256": None,
-            "size": image_dimensions(img_bytes),
+            "size": list(size),
             "format": ext.lstrip(".").upper(),
             "mode": None,
         })
