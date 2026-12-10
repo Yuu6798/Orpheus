@@ -1,4 +1,94 @@
 {
+ "Linux-x86_64-py3.11-cv25.1.0-np2.3.5-pil13.0.0-imageio-ffmpeg0.8.2": {
+  "dance": {
+   "demo/audio.wav": "a52dd454d89a78a043d764f37eb2f146c67fbb121c6406fdea2f1bfa8f7b2e09",
+   "demo/end.png": "c16e33df640be038cb627b3e01b4807f06ff57d589dd13728c2f8837b8839896",
+   "demo/spec.json": "09aad759ebfdcd742cad80f95bae608ccd6d8e9305a14dcc752d8ff4dc6fcb9d",
+   "run/spec.json": "09aad759ebfdcd742cad80f95bae608ccd6d8e9305a14dcc752d8ff4dc6fcb9d",
+   "run/timeline.json": "c48bbd4cf917ffe62e9bfff6dd6689f598c500b66b46da98e8cb980dea000c38",
+   "write/00/stage.mp4": "08a8c0ae8b0ed355100a76dc66b93785ec14f847f154a1dffc6dd7520917ef1f",
+   "write/01/clip_a.mp4": "89812daea1cc86680e42c4c3ebd46311798d63b61e21d8332a75f13809bfc726",
+   "write/02/clip_b.mp4": "f17e78f127198cf9212764f8965e0f5e3f58bd5eee1abd6cc1c9a9b6a27f1ed6",
+   "write/03/clip_c.mp4": "6a0160e124efba4659e66391356535884999c823baad6e48c1527003651a59e4",
+   "write/04/dance.mp4": "9e61a600b62c680ae7102fcd14f7e22cc01847ace179f7bfa9c7d92cdd28a1ca"
+  },
+  "fx": {
+   "demo/audio.wav": "af932b8b545753fbb10df68627704950600a8b87f7bcb40271a134c3e391b61c",
+   "demo/base.png": "5603d5146d126d49954655bb4f21c163d818894d164c632c4f846eec61f95350",
+   "demo/depth.png": "678ba87ab4771f80f1a7576d4ea8d89263eca471f2950ce8ff0275e5be0fd552",
+   "demo/mask_ground.png": "508f9f6a70904425b4ced1b4a32fe8081addddc591d037299e74acb7b61a9cc1",
+   "demo/mask_subject.png": "8a8b56af5e2eff44fb810b5714e31b12358e6e0c69495d9e900427e95129b655",
+   "demo/spec.json": "9ea07849e9df55248ebf21401a6df9d7765d041c6a701faca06e29d7f5ddc31e",
+   "run/spec.json": "9ea07849e9df55248ebf21401a6df9d7765d041c6a701faca06e29d7f5ddc31e",
+   "write/00/base.mp4": "5378ea6d04be26fd2eb613d5919957b63569c485bfc9956edd9d9b0464b6b5f8",
+   "write/01/layers.mp4": "106f533369c7f347f96f2c3eb5b72f7048626650a1bd59e5713f74b1980eca0d",
+   "write/02/light.mp4": "7198e3b9cd024554699124ddc130116f66c744ea376d597c0fe6456e8253cc2e",
+   "write/03/both.mp4": "de6f7c89aec07857e19f67df18a37c132ae1090d6df9c39179576184670641be",
+   "write/04/grid.mp4": "a7b42d77c2fb21cbc77c1bf16c49c406da72a43c9ecbe313d335c48f9a424c60"
+  },
+  "fx timeline": {
+   "demo/shots/audio.wav": "1998b9dfb4d1d8a4512cee9c3ff37b3f4553d15d3622097ff48803b0a03ed8fe",
+   "demo/shots/base.png": "60a450ff8b16a905546d2379802f65a5d0c9880f04436a86f40ec323c1642e76",
+   "demo/shots/depth.png": "135ddd1b384829ca7793fe523d9083afd0ee1c58416cadba145ae1f0eb50961b",
+   "demo/shots/mask_ground.png": "3f9f605424659f3ee79c994cc229909ab2ad8cee87f3c0052b53897558f8850e",
+   "demo/shots/mask_subject.png": "d468ef459bf1313e5cd2d88bf413af175ba5d8d4cef6864a82c4a779dfc7dbfe",
+   "demo/shots/shot_a.json": "3042069d77d03a3a83bf819395dc632d6769daf2d013007952a3c72a47220e85",
+   "demo/shots/shot_b.json": "143afee106f0919ef04fa18165213708150b39a5f43789dedaef37d946e0bc5b",
+   "demo/shots/shot_c.json": "d87cd2cd8f399f2fd0275a5a9e1427ed515f883d56d67e5a55bac4590a4dc9b4",
+   "demo/shots/spec.json": "e3dace1c2bc07ab2b41f3a07cd79a1edd55ea54241cb8b380d5c05edae33d0aa",
+   "demo/timeline.json": "179000d3de6cd337822f4d5a1af27417495c528fde347a2a19a04937a4b0ea5d",
+   "run/faces.json": "68894c0f701c56e12ea1289283ed4ad0a54e8bcbc200e8560890e5021f6224ff",
+   "run/fx_timeline.json": "179000d3de6cd337822f4d5a1af27417495c528fde347a2a19a04937a4b0ea5d",
+   "run/timeline.json": "e7cdccc0868823d16feb173ea7460a381d763aeb3ad4162f9f995908844a03c5",
+   "write/00/clip.mp4": "c8ae7dfd75540f8c4b4e9d7bfde27730de15a85a175edefc08e626e73125be42",
+   "write/01/timeline.mp4": "d95d544d150ce321cf26bc0346985c1ce59167b10a0d2cc11d8887307c80570f"
+  }
+ },
+ "Linux-x86_64-py3.13-cv25.1.0-np2.3.5-pil13.0.0-imageio-ffmpeg0.8.2": {
+  "dance": {
+   "demo/audio.wav": "a52dd454d89a78a043d764f37eb2f146c67fbb121c6406fdea2f1bfa8f7b2e09",
+   "demo/end.png": "c16e33df640be038cb627b3e01b4807f06ff57d589dd13728c2f8837b8839896",
+   "demo/spec.json": "09aad759ebfdcd742cad80f95bae608ccd6d8e9305a14dcc752d8ff4dc6fcb9d",
+   "run/spec.json": "09aad759ebfdcd742cad80f95bae608ccd6d8e9305a14dcc752d8ff4dc6fcb9d",
+   "run/timeline.json": "c48bbd4cf917ffe62e9bfff6dd6689f598c500b66b46da98e8cb980dea000c38",
+   "write/00/stage.mp4": "08a8c0ae8b0ed355100a76dc66b93785ec14f847f154a1dffc6dd7520917ef1f",
+   "write/01/clip_a.mp4": "89812daea1cc86680e42c4c3ebd46311798d63b61e21d8332a75f13809bfc726",
+   "write/02/clip_b.mp4": "f17e78f127198cf9212764f8965e0f5e3f58bd5eee1abd6cc1c9a9b6a27f1ed6",
+   "write/03/clip_c.mp4": "6a0160e124efba4659e66391356535884999c823baad6e48c1527003651a59e4",
+   "write/04/dance.mp4": "9e61a600b62c680ae7102fcd14f7e22cc01847ace179f7bfa9c7d92cdd28a1ca"
+  },
+  "fx": {
+   "demo/audio.wav": "af932b8b545753fbb10df68627704950600a8b87f7bcb40271a134c3e391b61c",
+   "demo/base.png": "5603d5146d126d49954655bb4f21c163d818894d164c632c4f846eec61f95350",
+   "demo/depth.png": "678ba87ab4771f80f1a7576d4ea8d89263eca471f2950ce8ff0275e5be0fd552",
+   "demo/mask_ground.png": "508f9f6a70904425b4ced1b4a32fe8081addddc591d037299e74acb7b61a9cc1",
+   "demo/mask_subject.png": "8a8b56af5e2eff44fb810b5714e31b12358e6e0c69495d9e900427e95129b655",
+   "demo/spec.json": "9ea07849e9df55248ebf21401a6df9d7765d041c6a701faca06e29d7f5ddc31e",
+   "run/spec.json": "9ea07849e9df55248ebf21401a6df9d7765d041c6a701faca06e29d7f5ddc31e",
+   "write/00/base.mp4": "5378ea6d04be26fd2eb613d5919957b63569c485bfc9956edd9d9b0464b6b5f8",
+   "write/01/layers.mp4": "106f533369c7f347f96f2c3eb5b72f7048626650a1bd59e5713f74b1980eca0d",
+   "write/02/light.mp4": "7198e3b9cd024554699124ddc130116f66c744ea376d597c0fe6456e8253cc2e",
+   "write/03/both.mp4": "de6f7c89aec07857e19f67df18a37c132ae1090d6df9c39179576184670641be",
+   "write/04/grid.mp4": "a7b42d77c2fb21cbc77c1bf16c49c406da72a43c9ecbe313d335c48f9a424c60"
+  },
+  "fx timeline": {
+   "demo/shots/audio.wav": "1998b9dfb4d1d8a4512cee9c3ff37b3f4553d15d3622097ff48803b0a03ed8fe",
+   "demo/shots/base.png": "60a450ff8b16a905546d2379802f65a5d0c9880f04436a86f40ec323c1642e76",
+   "demo/shots/depth.png": "135ddd1b384829ca7793fe523d9083afd0ee1c58416cadba145ae1f0eb50961b",
+   "demo/shots/mask_ground.png": "3f9f605424659f3ee79c994cc229909ab2ad8cee87f3c0052b53897558f8850e",
+   "demo/shots/mask_subject.png": "d468ef459bf1313e5cd2d88bf413af175ba5d8d4cef6864a82c4a779dfc7dbfe",
+   "demo/shots/shot_a.json": "3042069d77d03a3a83bf819395dc632d6769daf2d013007952a3c72a47220e85",
+   "demo/shots/shot_b.json": "143afee106f0919ef04fa18165213708150b39a5f43789dedaef37d946e0bc5b",
+   "demo/shots/shot_c.json": "d87cd2cd8f399f2fd0275a5a9e1427ed515f883d56d67e5a55bac4590a4dc9b4",
+   "demo/shots/spec.json": "e3dace1c2bc07ab2b41f3a07cd79a1edd55ea54241cb8b380d5c05edae33d0aa",
+   "demo/timeline.json": "179000d3de6cd337822f4d5a1af27417495c528fde347a2a19a04937a4b0ea5d",
+   "run/faces.json": "68894c0f701c56e12ea1289283ed4ad0a54e8bcbc200e8560890e5021f6224ff",
+   "run/fx_timeline.json": "179000d3de6cd337822f4d5a1af27417495c528fde347a2a19a04937a4b0ea5d",
+   "run/timeline.json": "e7cdccc0868823d16feb173ea7460a381d763aeb3ad4162f9f995908844a03c5",
+   "write/00/clip.mp4": "c8ae7dfd75540f8c4b4e9d7bfde27730de15a85a175edefc08e626e73125be42",
+   "write/01/timeline.mp4": "d95d544d150ce321cf26bc0346985c1ce59167b10a0d2cc11d8887307c80570f"
+  }
+ },
  "Windows-AMD64-py3.13-cv25.0.0-np2.3.5-pil13.0.0-imageio-ffmpeg0.8.1": {
   "dance": {
    "demo/audio.wav": "a52dd454d89a78a043d764f37eb2f146c67fbb121c6406fdea2f1bfa8f7b2e09",

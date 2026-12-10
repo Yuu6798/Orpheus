@@ -21,6 +21,12 @@
 | JSON Schema | Draft 2020-12 / jsonschema 4.26.0 |
 | GPUとして検出した機器 | AMD Radeon 840M Graphics |
 
+## 2026-12-10 更新（Linux CI の出力比較）
+
+Linux x86_64・Python 3.11 / 3.13 の比較基準は、変更前の `474c0e7` を `uv.lock` の依存で実行して取得しました。
+`475899a` と照合し、fx と fx timeline の JSON 6 件だけ、元のバイト列の `fx-shot/0.4` を `fx-shot/0.6` に置き換えた値と一致しました。
+両コミットで描画フレームと書き出し引数、dance 0.1 の全 144 フレーム、model3d のカメラ計画とレシピの記録も一致しました。[両コミットの計測ログ](https://github.com/Yuu6798/Orpheus/actions/runs/48559256342)
+
 ## 2026-12-10 更新（Node の依存監査）
 
 Remotion 一式を 4.0.532 から 4.0.549 に更新し、上流が指定する zod 4.6.7 と ws 8.23.0 を採用しました。
