@@ -348,4 +348,3 @@ def test_unpack_outputs_plug_directly_into_fx_masks_and_fx_shot_v04(tmp_path):
     # 穴の外は元の base と一致
     outside = ctx.hole == 0
     assert np.array_equal(ctx.background[outside], ctx.assets.plate[outside])
-
