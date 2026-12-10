@@ -119,10 +119,16 @@ def prepare(spec, scale=1.0, size=None):
                                                     "motion": path.has_depth_motion}
     if layered:
         for plane_spec in layer_spec["planes"]:
-            alpha = assets.masks[plane_spec["mask"]]
-            if float(alpha.max()) < 0.01:
-                warnings.append(f"plane {plane_spec['id']!r} のマスク {plane_spec['mask']!r} がほぼ空です")
-            planes.append(layers.make_plane(plane_spec, alpha, assets.plate))
+            if plane_spec.get("image"):
+                prgb, alpha = assets.plane_images[plane_spec["id"]]
+                if float(alpha.max()) < 0.01:
+                    warnings.append(f"plane {plane_spec['id']!r} の画像 {plane_spec['image']!r} がほぼ透明です")
+                planes.append(layers.make_image_plane(plane_spec, prgb, alpha))
+            else:
+                alpha = assets.masks[plane_spec["mask"]]
+                if float(alpha.max()) < 0.01:
+                    warnings.append(f"plane {plane_spec['id']!r} のマスク {plane_spec['mask']!r} がほぼ空です")
+                planes.append(layers.make_plane(plane_spec, alpha, assets.plate))
         bg = layer_spec["background"]
         background, hole = layers.build_background(assets.plate_u8, assets.plate, [p.alpha for p in planes],
                                                    bg["inpaint_px"], size[0] / 1920.0, external_bg=assets.background)
@@ -177,7 +183,7 @@ def _layered(ctx, t, active):
     size, path, plate = ctx.size, ctx.path, ctx.assets.plate
     background, plate_lit, hosted, lit_add, lit_roi = ctx.background, None, {}, None, None
     if active:
-        plane_masks = {p.mask_id for p in ctx.planes}
+        plane_masks = {p.mask_id for p in ctx.planes if p.mask_id is not None}
         for lt, _ in active:
             hosted.setdefault(lt.host, set()).add(lt.id)
         add, roi = light.compose(active, background, size, set(ctx.assets.masks) - plane_masks, hosted.get(None, set()))
@@ -192,7 +198,9 @@ def _layered(ctx, t, active):
         if isinstance(item, layers.Plane):
             glow = light.hosted_glow(active, plate, size, hosted[item.id], lit_add, lit_roi, plate_lit) \
                 if item.id in hosted else None
-            color, alpha = layers.plane_layer(item, path, t, size, plate_lit, glow)
+            # 独立 RGBA 画像の plane (mask_id is None) は自身の画素を保持し、assets.base 側の受光で上書きしない
+            lit_for_plane = plate_lit if item.mask_id is not None else None
+            color, alpha = layers.plane_layer(item, path, t, size, lit_for_plane, glow)
             out = layers.over(out, color, alpha)
         elif isinstance(item, layers.Fog):
             color, alpha = layers.fog_layer(item, path, t, size)

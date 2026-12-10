@@ -1,8 +1,8 @@
-"""fx-shot/0.4 設定の読み込み・検証・既定値補完（0.3・0.2・0.1 の spec も読む）。
+"""fx-shot/0.5 設定の読み込み・検証・既定値補完（0.4・0.3・0.2・0.1 の spec も読む）。
 
 load_spec(path) は検証済みで既定値を埋めた Spec を返す。以降のモジュールは spec.data の
 正規化済み辞書だけを見る（生 JSON は見ない）。`x_` で始まる鍵はそのまま残るが描画には使われない。
-0.3・0.2・0.1 の spec はその版の schema で検証し、0.4 の正規形（新しい項目は既定値）にそろえる。既定値は元の版と同じ絵になる値。
+0.4・0.3・0.2・0.1 の spec はその版の schema で検証し、0.5 の正規形（新しい項目は既定値）にそろえる。既定値は元の版と同じ絵になる値。
 素材パスは spec ファイルのあるディレクトリ基準で、io.safe_path により逸脱を拒否する
 （存在確認は assets 読み込み時）。
 
@@ -21,9 +21,10 @@ from functools import lru_cache
 from pathlib import Path
 
 from ..io import PipelineError, RecoveryError, input_error, read_json_file, safe_path, schema_lines, sha256
-from . import SCHEMA_V01, SCHEMA_V02, SCHEMA_V03, SCHEMA_VERSION, spec_layers
+from . import SCHEMA_V01, SCHEMA_V02, SCHEMA_V03, SCHEMA_V04, SCHEMA_VERSION, spec_layers
 
 _SCHEMAS = {SCHEMA_VERSION: Path(__file__).with_name("fx_shot.schema.json"),
+            SCHEMA_V04: Path(__file__).with_name("fx_shot_0_4.schema.json"),
             SCHEMA_V03: Path(__file__).with_name("fx_shot_0_3.schema.json"),
             SCHEMA_V02: Path(__file__).with_name("fx_shot_0_2.schema.json"),
             SCHEMA_V01: Path(__file__).with_name("fx_shot_0_1.schema.json")}
@@ -75,7 +76,7 @@ def canonical_json(data):
 
 
 def asset_refs(data):
-    """{役割: 相対パス}。役割は base / background / depth / mask:<id> / audio。manifest の素材 sha256 の列挙に使う。"""
+    """{役割: 相対パス}。役割は base / background / depth / mask:<id> / plane:<id> / audio。manifest の素材 sha256 の列挙に使う。"""
     refs = {"base": data["assets"]["base"]}
     if data["assets"].get("background"):
         refs["background"] = data["assets"]["background"]
@@ -83,6 +84,10 @@ def asset_refs(data):
         refs["depth"] = data["assets"]["depth"]["path"]
     for mask_id, mask in data["assets"]["masks"].items():
         refs[f"mask:{mask_id}"] = mask["path"]
+    if data.get("layers"):
+        for plane in data["layers"]["planes"]:
+            if plane.get("image"):
+                refs[f"plane:{plane['id']}"] = plane["image"]
     if data["audio"]:
         refs["audio"] = data["audio"]["path"]
     return refs
@@ -117,7 +122,7 @@ def _validate_schema(raw, path=None):
     version = raw.get("schema_version")
     if not isinstance(version, str) or version not in _SCHEMAS:
         raise input_error(
-            f"fx spec schema_version must be {SCHEMA_VERSION!r}, {SCHEMA_V03!r}, {SCHEMA_V02!r} or {SCHEMA_V01!r}, got {version!r}",
+            f"fx spec schema_version must be {SCHEMA_VERSION!r}, {SCHEMA_V04!r}, {SCHEMA_V03!r}, {SCHEMA_V02!r} or {SCHEMA_V01!r}, got {version!r}",
             kind="json", path=path, field="/schema_version", status="missing" if version is None else "invalid",
             code="SCHEMA_ERROR", evidence={"choices": list(_SCHEMAS)},
         )
@@ -313,8 +318,20 @@ def _validate_depth(data, warnings):
 
 def _normalize_layers(layers):
     background = layers.get("background", {})
-    planes = [{"id": p["id"], "mask": p["mask"], "z": _f(p.get("z", 0)), "parallax": _f(p.get("parallax", 1.0)),
-               "drift_px": _vec(p.get("drift_px", [0, 0])), **_ext(p)} for p in layers.get("planes", [])]
+    planes = []
+    for p in layers.get("planes", []):
+        entry = {
+            "id": p["id"],
+            "z": _f(p.get("z", 0)),
+            "parallax": _f(p.get("parallax", 1.0)),
+            "drift_px": _vec(p.get("drift_px", [0, 0])),
+            **_ext(p),
+        }
+        if "image" in p:
+            entry["image"] = p["image"]
+        else:
+            entry["mask"] = p["mask"]
+        planes.append(entry)
     effects = []
     for e in layers.get("effects", []):
         if e["type"] == "fog":
@@ -437,7 +454,7 @@ def _validate_semantics(data):
         if len(set(names)) != len(names):
             raise PipelineError(f"fx spec: layers の id（planes と effects 通し）が重複しています: {sorted(names)}")
         for plane in layers["planes"]:
-            if plane["mask"] not in masks:
+            if plane.get("mask") is not None and plane["mask"] not in masks:
                 raise PipelineError(f"fx spec: plane {plane['id']!r} の mask {plane['mask']!r} が assets.masks にありません")
             if plane["id"] == BACKGROUND:
                 raise PipelineError(f"fx spec: plane の id に {BACKGROUND!r} は使えません（emitter.attach で背景を指す予約語）")

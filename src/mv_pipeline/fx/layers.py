@@ -20,12 +20,12 @@ INPAINT_MAX_SIDE = 480
 @dataclass
 class Plane:
     id: str
-    mask_id: str
+    mask_id: str | None
     z: float
     parallax: float
     drift_px: tuple
     alpha: np.ndarray        # float32 (H, W)
-    premult: np.ndarray      # float32 (H, W, 4) = [基準画像 × alpha, alpha]
+    premult: np.ndarray      # float32 (H, W, 4) = [線形乗算済み RGB, alpha]
 
 
 def make_plane(spec_plane, alpha, plate):
@@ -33,6 +33,15 @@ def make_plane(spec_plane, alpha, plate):
     premult[..., :3] = plate * alpha[..., None]
     premult[..., 3] = alpha
     return Plane(spec_plane["id"], spec_plane["mask"], spec_plane["z"], spec_plane["parallax"],
+                 tuple(spec_plane["drift_px"]), alpha, premult)
+
+
+def make_image_plane(spec_plane, premult_rgb, alpha):
+    """独立した透過 RGBA 画像（線形乗算済み RGB + alpha）から Plane を作る（fx-shot/0.5）。"""
+    premult = np.empty(alpha.shape + (4,), dtype=np.float32)
+    premult[..., :3] = premult_rgb
+    premult[..., 3] = alpha
+    return Plane(spec_plane["id"], None, spec_plane["z"], spec_plane["parallax"],
                  tuple(spec_plane["drift_px"]), alpha, premult)
 
 
