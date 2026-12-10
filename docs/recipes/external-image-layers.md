@@ -10,12 +10,18 @@
 
 手作業（Gemini アプリ・Flow・外部担当）だけで進める場合は不要で、各ルートの `run` の代わりに `take --from DIR_OR_IMG` を使う。
 
+リポジトリ直下で次のコマンドを実行すると、この環境の Python とアダプタの絶対パスが JSON 配列で表示される。下の `argv` の先頭2項目をその値に置き換え、設定を作業フォルダの `adapter_gemini.json` に保存する。
+
+```sh
+uv run python -c "import json, sys; from pathlib import Path; print(json.dumps([sys.executable, str(Path('scripts/image_gemini.py').resolve())]))"
+```
+
 ```json
 {
   "tool": "gemini-nano-banana-3",
   "version": "0.1",
   "argv": [
-    "python", "scripts/image_gemini.py",
+    "/absolute/path/to/python", "/absolute/path/to/Orpheus/scripts/image_gemini.py",
     "--request", "{request}",
     "--output", "{output}",
     "--outputs-dir", "{outputs_dir}",
@@ -26,7 +32,7 @@
 }
 ```
 
-オフラインの疎通確認には `scripts/image_standin.py`（`sends_data: false`）を使う。
+オフラインの疎通確認には `tool` を `image-standin`、スクリプトを `scripts/image_standin.py` の絶対パス、`sends_data` を `false` にした設定を使う。`argv` 末尾の `"--timeout", "600"` を外し、以下の `run` は `--allow-send` を省いて実行できる。
 
 ## ルート A: 範囲を決めた部分描き直し（`edit` → `check --job --restore`）
 
@@ -78,7 +84,9 @@
 2. **束の確認 → 実行（または取り込み）**:
    ```sh
    uv run mv handoff request job_layers.json --out pkt_layers
+   uv run mv handoff request job_cutout.json --out pkt_cutout
    uv run mv handoff run job_layers.json --adapter adapter_gemini.json --out pkt_layers --allow-send
+   uv run mv handoff run job_cutout.json --adapter adapter_gemini.json --out pkt_cutout --allow-send
    ```
 3. **展開して確認画像・背景板・マスク・数値記録を出す**:
    ```sh
@@ -87,7 +95,7 @@
    ```
    - `unpacked_layers/layers_preview.png` を目視し、どの層番号がどの要素かを確かめる（外部エンジンは層名を付けない）。
    - `unpacked_layers/unpack_report.json` で順/逆順の再合成差や、背景層の前景外ドリフト・位置ずれを確認する。
-   - `unpacked_layers/background_plate.png` は穴の領域だけ補完背景を入れ、穴の外は元の `base.png` の画素を残した板になっている。
+   - 先頭の層が不透明な背景と判定されたときに `unpacked_layers/background_plate.png` が出力される。前景の穴だけに補完背景を使い、外側は元の `base.png` の画素を残す。全層が透過パーツのときは、次の設定例から `assets.background` を省く。
    - `unpacked_cutout/cutout_clean.png` は低アルファごみ（既定 `alpha < 16`）を除去済みで、`mv fx masks` の `op: "image"` にそのまま渡せる。
 4. **`fx-shot/0.4` の `assets.background` に渡して描画・比較する**:
    ```json
