@@ -23,6 +23,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import jsonschema
 import numpy as np
@@ -833,27 +834,30 @@ def take_result(job_path, from_path, out=None, tool_name="manual", model=None):
     else:
         raise PipelineError(f"--from のファイルまたはフォルダが見つかりません: {src}")
 
-    _archive_existing_result(packet_dir)
-
-    outputs_dir = packet_dir / "outputs"
-    outputs_dir.mkdir(parents=True, exist_ok=True)
     outputs = []
-    for index, file_path in enumerate(sources):
-        ext = file_path.suffix.lower()
-        dest_rel = f"outputs/out_{index:02d}{ext}"
-        dest = packet_dir / dest_rel
-        # 元ファイルのメタデータ（C2PA / SynthID を含む）を壊さずそのままコピーする
-        shutil.copy2(file_path, dest)
-        w, h, fmt, mode, _ = _inspect_image(dest)
-        outputs.append({
-            "file": dest_rel,
-            "role": "layer" if request["kind"] == "layers" else "output",
-            "sha256": sha256(dest),
-            "pixel_sha256": pixel_sha256(dest),
-            "size": [w, h],
-            "format": fmt,
-            "mode": mode,
-        })
+    # --from が現在の outputs/ 自体でも、検査が終わるまで取り込み元と前回の結果を保つ。
+    with TemporaryDirectory(dir=packet_dir) as tmp:
+        staged = Path(tmp)
+        for index, file_path in enumerate(sources):
+            name = f"out_{index:02d}{file_path.suffix.lower()}"
+            dest = staged / name
+            shutil.copy2(file_path, dest)
+            w, h, fmt, mode, _ = _inspect_image(dest)
+            outputs.append({
+                "file": f"outputs/{name}",
+                "role": "layer" if request["kind"] == "layers" else "output",
+                "sha256": sha256(dest),
+                "pixel_sha256": pixel_sha256(dest),
+                "size": [w, h],
+                "format": fmt,
+                "mode": mode,
+            })
+
+        _archive_existing_result(packet_dir)
+        outputs_dir = packet_dir / "outputs"
+        outputs_dir.mkdir(exist_ok=True)
+        for image in staged.iterdir():
+            image.replace(outputs_dir / image.name)
 
     result = {
         "schema_version": RESULT_SCHEMA,

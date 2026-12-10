@@ -298,6 +298,25 @@ def test_take_archives_previous_and_preserves_metadata(tmp_path):
     assert code == 0 and chk["status"] == "pass", err
 
 
+def test_take_can_import_current_outputs_and_keeps_result_on_invalid_input(tmp_path):
+    base_path = _write_rgb(tmp_path / "base.png", np.full((512, 512, 3), 90, dtype=np.uint8))
+    job = _write_edit_job(tmp_path / "job.json", base_path, [[0, 0, 64, 64]])
+    packet = tmp_path / "packet"
+    first, _ = handoff_job.take_result(job, base_path, out=packet)
+    second, _ = handoff_job.take_result(job, packet / "outputs", out=packet)
+    assert second["outputs"] == first["outputs"]
+    archive = packet / "history" / "run_001"
+    assert sha256(archive / first["outputs"][0]["file"]) == sha256(base_path)
+
+    malformed = tmp_path / "bad.png"
+    malformed.write_bytes(b"invalid")
+    with pytest.raises(PipelineError):
+        handoff_job.take_result(job, malformed, out=packet)
+    assert json.loads((packet / "result.json").read_text(encoding="utf-8")) == second
+    assert sha256(packet / second["outputs"][0]["file"]) == sha256(base_path)
+    assert not (packet / "history" / "run_002").exists()
+
+
 def test_png_text_metadata_stripped_for_layers_and_upscale(tmp_path):
     base = np.full((512, 512, 3), 120, dtype=np.uint8)
     base_path = _write_rgb(tmp_path / "tagged.png", base, text_meta={"Software": "SecretLocalTool", "Comment": "private"})
