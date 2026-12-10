@@ -1089,7 +1089,7 @@ positional arguments:
     request             write an image-job request packet (inputs, mask PNG, crop plan, sha256) without sending anything
     run                 write the request packet and run a configured image adapter (requires --allow-send when sends_data is true; reuses cached result unless --force)
     take                import externally created image(s) (e.g. from Gemini app, Flow, or another worker) into a packet as image-job-result/0.1
-    unpack              unpack a completed layers, cutout, or upscale packet into fx-ready plates/masks, visual preview, and mechanical metrics (no pass/fail)
+    unpack              unpack a completed layers, cutout, upscale, depth, or normal packet into fx-ready plates/masks, visual preview, and mechanical metrics (no pass/fail)
 
 options:
   -h, --help            show this help message and exit

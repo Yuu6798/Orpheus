@@ -1,4 +1,4 @@
-"""`mv handoff unpack`: `layers` / `cutout` / `upscale` の結果を下流（`fx`・`mv fx masks`・`mv fx quick`）で使える形へ展開し、機械的な数値と確認画像を出す。
+"""`mv handoff unpack`: `layers` / `cutout` / `upscale` / `depth` / `normal` の結果を下流（`fx`・`mv fx masks`・`mv fx quick`）で使える形へ展開し、機械的な数値と確認画像を出す。
 
 - 合否や絵の良し悪しは判定しない（数値と確認用の絵だけを記録する）。
 - ネットワーク通信は行わない。`cv2` は使わず Pillow + NumPy だけで動く。
@@ -16,6 +16,13 @@
   - 64px 刻みの丸め等で元絵から縦横比がずれた超解像出力を元絵の縦横比（偶数寸法）へ戻した `upscaled_aligned.png` と、
     中央部 1:1 拡大比較の確認画像（`upscale_preview.png`）を書く。
   - 倍率・縦横比誤差・`fx` 1% 互換判定・元解像度への面積平均（`BOX`）縮小戻し差（`mae`/`median`/`p95`/`p99`/`max`）と位置ずれを数える。
+- `depth`:
+  - 色符号化（Turbo / レインボー RGB）またはグレースケールの深度画像を `base` 寸法の 16 bit グレースケール PNG
+    （`depth_16bit.png`、手前 = 白 = 65535、`fx` の `assets.depth` 向け）へ復号し、比較画像（`depth_preview.png`）を書く。
+  - 推定符号化種別・Turbo 曲線からの残差（復号困難画素割合）・深度値域を数える。
+- `normal`:
+  - カメラ空間法線マップ（`[-1,1] → [0,255]`）の単位ベクトル長・`z > 0` 割合を計測し、
+    正規化した `base` 寸法の `normal_unit.png` と簡易陰影の確認画像（`normal_preview.png`）を書く。
 """
 from __future__ import annotations
 
@@ -164,13 +171,19 @@ def _record_exported(out_dir: Path, path: Path, role: str) -> dict:
     with Image.open(path) as img:
         w, h = img.size
         mode = img.mode
+        if mode.startswith("I"):
+            import hashlib
+            raw_bytes = np.asarray(img, dtype=np.uint16).tobytes()
+            pix_sha = hashlib.sha256(f"I;16:{w}x{h}:".encode("ascii") + raw_bytes).hexdigest()
+        else:
+            pix_sha = handoff_job.pixel_sha256(path)
     return {
         "file": path.resolve().relative_to(out_dir.resolve()).as_posix(),
         "role": role,
         "size": [int(w), int(h)],
         "mode": mode,
         "sha256": sha256(path),
-        "pixel_sha256": handoff_job.pixel_sha256(path),
+        "pixel_sha256": pix_sha,
     }
 
 
@@ -610,6 +623,233 @@ def _unpack_upscale(
     }
 
 
+def _turbo_lut(samples: int = 512) -> tuple[np.ndarray, np.ndarray]:
+    """Google Turbo カラーマップ（0=遠景の藍〜1=手前の赤）の多項式近似 LUT を返す。"""
+    t = np.linspace(0.0, 1.0, samples, dtype=np.float32)
+    v4 = np.stack([np.ones_like(t), t, t ** 2, t ** 3], axis=1)
+    v2 = np.stack([t ** 4, t ** 5], axis=1)
+    r = v4 @ np.array([0.13572138, 4.61539260, -42.66032258, 132.13108234], dtype=np.float32) + v2 @ np.array([-152.94239396, 59.28637943], dtype=np.float32)
+    g = v4 @ np.array([0.09140261, 2.19418839, 4.84296658, -14.18503333], dtype=np.float32) + v2 @ np.array([4.27729857, 2.82956604], dtype=np.float32)
+    b = v4 @ np.array([0.10667330, 12.64194608, -60.58204836, 110.36276771], dtype=np.float32) + v2 @ np.array([-89.90310912, 27.34824973], dtype=np.float32)
+    lut = np.clip(np.stack([r, g, b], axis=1), 0.0, 1.0)
+    return t, lut
+
+
+def _decode_turbo_rgb(rgb_u8: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """RGB (H, W, 3) uint8 を Turbo 曲線へ最近傍射影し、(depth_01 float32 (H,W), residual_rgb float32 (H,W)) を返す。"""
+    h, w, _ = rgb_u8.shape
+    t_vals, lut = _turbo_lut(256)
+    lut255 = lut * np.float32(255.0)
+    flat = rgb_u8.reshape(-1, 3).astype(np.float32)
+    # 量子化キャッシュ: 同じ RGB 8bit 組は多いが、チャンク行列積 ||x - c||^2 = ||x||^2 + ||c||^2 - 2 x·c が高速
+    c_sq = (lut255 * lut255).sum(axis=1)[None, :]
+    n = flat.shape[0]
+    depth = np.empty(n, dtype=np.float32)
+    resid = np.empty(n, dtype=np.float32)
+    chunk = 65536
+    for s in range(0, n, chunk):
+        x = flat[s:s + chunk]
+        d2 = np.maximum(0.0, (x * x).sum(axis=1, keepdims=True) + c_sq - 2.0 * (x @ lut255.T))
+        idx = d2.argmin(axis=1)
+        depth[s:s + chunk] = t_vals[idx]
+        resid[s:s + chunk] = np.sqrt(d2[np.arange(x.shape[0]), idx])
+    return depth.reshape(h, w), resid.reshape(h, w)
+
+
+def _unpack_depth(
+    packet_dir: Path,
+    request: dict,
+    request_sha: str,
+    result: dict,
+    base_path: Path,
+    out_dir: Path,
+) -> dict:
+    with Image.open(base_path) as bimg:
+        bw, bh = bimg.size
+
+    src_item = result["outputs"][0]
+    src_path = handoff_job._safe_packet_file(packet_dir, src_item["file"])
+    with Image.open(src_path) as raw:
+        orig_mode = raw.mode
+        ow, oh = raw.size
+        if orig_mode.startswith("I"):
+            arr16 = np.asarray(raw, dtype=np.float32)
+            scale = 65535.0 if arr16.max() > 255.0 else 255.0
+            depth_native = np.clip(arr16 / scale, 0.0, 1.0).astype(np.float32)
+            resid_native = np.zeros_like(depth_native)
+            encoding = "grayscale"
+            raw_rgb_for_preview = np.repeat(np.clip(depth_native * 255.0, 0, 255).astype(np.uint8)[..., None], 3, axis=2)
+        elif orig_mode == "L":
+            arr8 = np.asarray(raw, dtype=np.float32)
+            depth_native = np.clip(arr8 / 255.0, 0.0, 1.0).astype(np.float32)
+            resid_native = np.zeros_like(depth_native)
+            encoding = "grayscale"
+            raw_rgb_for_preview = np.repeat(arr8.astype(np.uint8)[..., None], 3, axis=2)
+        else:
+            rgb_u8 = np.asarray(raw.convert("RGB"), dtype=np.uint8)
+            raw_rgb_for_preview = rgb_u8
+            rg = np.abs(rgb_u8[..., 0].astype(np.int16) - rgb_u8[..., 1].astype(np.int16))
+            gb = np.abs(rgb_u8[..., 1].astype(np.int16) - rgb_u8[..., 2].astype(np.int16))
+            is_gray = float((np.maximum(rg, gb) <= 2).mean()) > 0.98
+            if is_gray:
+                depth_native = rgb_u8.mean(axis=2).astype(np.float32) / 255.0
+                resid_native = np.zeros_like(depth_native)
+                encoding = "grayscale"
+            else:
+                depth_native, resid_native = _decode_turbo_rgb(rgb_u8)
+                encoding = "turbo_rgb"
+
+    # base 寸法へ合わせて 16 bit グレースケール PNG（手前 = 白 = 65535）を書き出す
+    if (ow, oh) != (bw, bh):
+        resample = Image.Resampling.BOX if (ow > bw or oh > bh) else Image.Resampling.BILINEAR
+        depth_base = np.asarray(Image.fromarray(depth_native, mode="F").resize((bw, bh), resample), dtype=np.float32)
+        depth_base = np.clip(depth_base, 0.0, 1.0)
+    else:
+        depth_base = depth_native
+
+    depth_u16 = np.clip(np.round(depth_base * 65535.0), 0, 65535).astype(np.uint16)
+    depth_path = out_dir / "depth_16bit.png"
+    depth_path.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(depth_u16).save(depth_path, format="PNG")
+
+    # 比較プレビュー（左: 元の色/入力深度、右: 復号した 8bit グレースケール）
+    tw = min(bw, 560)
+    th = max(64, int(round(bh * (tw / bw))))
+    left_im = Image.fromarray(raw_rgb_for_preview, mode="RGB").resize((tw, th), Image.Resampling.LANCZOS)
+    right_u8 = np.clip(np.round(depth_base * 255.0), 0, 255).astype(np.uint8)
+    right_im = Image.fromarray(right_u8, mode="L").convert("RGB").resize((tw, th), Image.Resampling.LANCZOS)
+    pad, header_h = 12, 26
+    prev = Image.new("RGB", (tw * 2 + pad * 3, th + header_h + pad * 2), (24, 25, 30))
+    prev.paste(left_im, (pad, pad + header_h))
+    prev.paste(right_im, (pad * 2 + tw, pad + header_h))
+    draw = ImageDraw.Draw(prev)
+    draw.text((pad, pad + 5), f"raw depth ({encoding}, {ow}x{oh})", fill=(235, 220, 175))
+    draw.text((pad * 2 + tw, pad + 5), f"decoded 16-bit ({bw}x{bh}, near=white)", fill=(165, 240, 190))
+    preview_path = out_dir / "depth_preview.png"
+    handoff_job._save_clean_png(prev, preview_path)
+
+    p02, p50, p98 = np.percentile(depth_base, [2, 50, 98])
+    undecodable = float((resid_native > 64.0).mean())
+    lut_residual = {
+        "mean": round(float(resid_native.mean()), 4),
+        "median": round(float(np.median(resid_native)), 4),
+        "p95": round(float(np.percentile(resid_native, 95)), 4),
+        "p99": round(float(np.percentile(resid_native, 99)), 4),
+        "undecodable_fraction": round(undecodable, 6),
+    }
+    depth_range = {
+        "min": round(float(depth_base.min()), 6),
+        "p02": round(float(p02), 6),
+        "p50": round(float(p50), 6),
+        "p98": round(float(p98), 6),
+        "max": round(float(depth_base.max()), 6),
+        "span_p02_p98": round(float(p98 - p02), 6),
+    }
+    exported = [
+        _record_exported(out_dir, depth_path, "depth_16bit"),
+        _record_exported(out_dir, preview_path, "depth_preview"),
+    ]
+    return {
+        "schema_version": UNPACK_REPORT_SCHEMA,
+        "kind": "depth",
+        "note": NOTE,
+        "request_sha256": request_sha,
+        "result_tool": result["tool"],
+        "base_size": [bw, bh],
+        "output_size": [ow, oh],
+        "source_file": src_item["file"],
+        "source_mode": orig_mode,
+        "encoding_detected": encoding,
+        "lut_residual_rgb": lut_residual,
+        "depth_range": depth_range,
+        "depth_16bit": "depth_16bit.png",
+        "preview": "depth_preview.png",
+        "outputs": exported,
+    }
+
+
+def _unpack_normal(
+    packet_dir: Path,
+    request: dict,
+    request_sha: str,
+    result: dict,
+    base_path: Path,
+    out_dir: Path,
+) -> dict:
+    with Image.open(base_path) as bimg:
+        bw, bh = bimg.size
+
+    src_item = result["outputs"][0]
+    src_path = handoff_job._safe_packet_file(packet_dir, src_item["file"])
+    with Image.open(src_path) as raw:
+        orig_mode = raw.mode
+        rgb_img = raw.convert("RGB")
+    ow, oh = rgb_img.size
+    arr = np.asarray(rgb_img, dtype=np.float32)
+    vec = (arr / np.float32(127.5)) - np.float32(1.0)
+    norm = np.linalg.norm(vec, axis=2)
+    unit_norm_stats = {
+        "mean": round(float(norm.mean()), 4),
+        "p05": round(float(np.percentile(norm, 5)), 4),
+        "p50": round(float(np.median(norm)), 4),
+        "p95": round(float(np.percentile(norm, 95)), 4),
+        "within_015_fraction": round(float((np.abs(norm - 1.0) < 0.15).mean()), 6),
+        "z_positive_fraction": round(float((vec[..., 2] > 0.0).mean()), 6),
+    }
+
+    # base 寸法へリサイズしてから単位ベクトルへ再正規化したカメラ空間法線 PNG を書き出す
+    if (ow, oh) != (bw, bh):
+        base_rgb = np.asarray(_resize_to(rgb_img, (bw, bh)), dtype=np.float32)
+        vec_b = (base_rgb / np.float32(127.5)) - np.float32(1.0)
+    else:
+        vec_b = vec
+    n_b = np.linalg.norm(vec_b, axis=2, keepdims=True)
+    safe_n = np.where(n_b > 1e-6, n_b, 1.0)
+    unit_v = np.where(n_b > 1e-6, vec_b / safe_n, np.array([0.0, 0.0, 1.0], dtype=np.float32))
+    unit_u8 = np.clip(np.round((unit_v + 1.0) * 127.5), 0, 255).astype(np.uint8)
+    unit_path = out_dir / "normal_unit.png"
+    handoff_job._save_clean_png(Image.fromarray(unit_u8, mode="RGB"), unit_path)
+
+    # 簡易 Lambertian 陰影プレビュー（左上からの仮想平行光）
+    light_dir = np.array([-0.40, 0.50, 0.768], dtype=np.float32)
+    light_dir /= np.linalg.norm(light_dir)
+    lambert = np.clip((unit_v * light_dir[None, None, :]).sum(axis=2), 0.0, 1.0)
+    shade_u8 = np.clip(np.round((0.15 + 0.85 * lambert) * 255.0), 0, 255).astype(np.uint8)
+    tw = min(bw, 560)
+    th = max(64, int(round(bh * (tw / bw))))
+    left_im = Image.fromarray(unit_u8, mode="RGB").resize((tw, th), Image.Resampling.LANCZOS)
+    right_im = Image.fromarray(shade_u8, mode="L").convert("RGB").resize((tw, th), Image.Resampling.LANCZOS)
+    pad, header_h = 12, 26
+    prev = Image.new("RGB", (tw * 2 + pad * 3, th + header_h + pad * 2), (24, 25, 30))
+    prev.paste(left_im, (pad, pad + header_h))
+    prev.paste(right_im, (pad * 2 + tw, pad + header_h))
+    draw = ImageDraw.Draw(prev)
+    draw.text((pad, pad + 5), f"normal_unit ({bw}x{bh})", fill=(235, 220, 175))
+    draw.text((pad * 2 + tw, pad + 5), "Lambertian shading check", fill=(165, 240, 190))
+    preview_path = out_dir / "normal_preview.png"
+    handoff_job._save_clean_png(prev, preview_path)
+
+    exported = [
+        _record_exported(out_dir, unit_path, "normal_unit"),
+        _record_exported(out_dir, preview_path, "normal_preview"),
+    ]
+    return {
+        "schema_version": UNPACK_REPORT_SCHEMA,
+        "kind": "normal",
+        "note": NOTE,
+        "request_sha256": request_sha,
+        "result_tool": result["tool"],
+        "base_size": [bw, bh],
+        "output_size": [ow, oh],
+        "source_file": src_item["file"],
+        "source_mode": orig_mode,
+        "unit_norm": unit_norm_stats,
+        "normal_unit": "normal_unit.png",
+        "preview": "normal_preview.png",
+        "outputs": exported,
+    }
+
+
 def unpack_packet(
     packet_or_job,
     *,
@@ -619,7 +859,7 @@ def unpack_packet(
     hole_margin_px: int = DEFAULT_HOLE_MARGIN_PX,
     shift_radius: int = DEFAULT_SHIFT_RADIUS,
 ):
-    """完了済みの layers / cutout / upscale パケットを展開し、下流素材・確認画像・数値記録を書き出す。
+    """完了済みの layers / cutout / upscale / depth / normal パケットを展開し、下流素材・確認画像・数値記録を書き出す。
 
     → (report_dict, out_dir)
     """
@@ -632,9 +872,9 @@ def unpack_packet(
 
     packet_dir, request, request_sha = handoff_job._load_packet_from_target(packet_or_job)
     kind = request.get("kind")
-    if kind not in ("layers", "cutout", "upscale"):
+    if kind not in ("layers", "cutout", "upscale", "depth", "normal"):
         hint = "（edit の検査と復元には mv handoff check --job を使ってください）" if kind == "edit" else ""
-        raise PipelineError(f"mv handoff unpack は kind='layers' / 'cutout' / 'upscale' に対応しています（現在: {kind!r}）{hint}")
+        raise PipelineError(f"mv handoff unpack は kind='layers' / 'cutout' / 'upscale' / 'depth' / 'normal' に対応しています（現在: {kind!r}）{hint}")
 
     res_file = Path(result_path).resolve() if result_path else (packet_dir / handoff_job.RESULT_NAME)
     result = handoff_job.read_result(res_file, request_sha, packet_dir=packet_dir)
@@ -663,10 +903,18 @@ def unpack_packet(
             packet_dir, request, request_sha, result, base_path, out_dir,
             int(alpha_threshold), int(shift_radius),
         )
-    else:
+    elif kind == "upscale":
         report = _unpack_upscale(
             packet_dir, request, request_sha, result, base_path, out_dir,
             int(shift_radius),
+        )
+    elif kind == "depth":
+        report = _unpack_depth(
+            packet_dir, request, request_sha, result, base_path, out_dir,
+        )
+    else:
+        report = _unpack_normal(
+            packet_dir, request, request_sha, result, base_path, out_dir,
         )
 
     atomic_json(out_dir / UNPACK_REPORT_NAME, report)
@@ -697,11 +945,19 @@ def unpack_summary(report: dict, out_dir: Path) -> dict:
         summary["area_fraction"] = report["area_fraction"]
         summary["semi_fraction"] = report["semi_fraction"]
         summary["opaque_color_vs_base"] = report["opaque_color_vs_base"]
-    else:
+    elif report["kind"] == "upscale":
         summary["upscaled_aligned"] = str(out_dir / report["upscaled_aligned"])
         summary["output_size"] = report["output_size"]
         summary["aligned_size"] = report["aligned_size"]
         summary["aspect_error_fraction"] = report["aspect_error_fraction"]
         summary["aspect_corrected"] = report["aspect_corrected"]
         summary["downscale_vs_base_raw"] = report["downscale_vs_base_raw"]
+    elif report["kind"] == "depth":
+        summary["depth_16bit"] = str(out_dir / report["depth_16bit"])
+        summary["encoding_detected"] = report["encoding_detected"]
+        summary["lut_residual_rgb"] = report["lut_residual_rgb"]
+        summary["depth_range"] = report["depth_range"]
+    else:
+        summary["normal_unit"] = str(out_dir / report["normal_unit"])
+        summary["unit_norm"] = report["unit_norm"]
     return summary
