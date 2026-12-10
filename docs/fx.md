@@ -11,7 +11,7 @@
 
 - **深度とマスクは任意**: 必須の素材は基準画像（`assets.base`）だけ。深度やマスクが無いと、それを使う機能（深度視差、plane、受光マスクつきの局所光）が使えないだけで、カメラ・look・timeline・hooks はそのまま動く。
 - 決定論: 同じ spec・seed・環境（ライブラリ版）なら同じフレーム。LLM もネットワークも使わない。
-- **設定形式**: 設定スキーマ `fx-shot/0.5`（`fx-shot/0.4`・`fx-shot/0.3`・`fx-shot/0.2`・`fx-shot/0.1` の spec もそのまま読める）は `contracts/` の外（`src/mv_pipeline/fx/`）にある。実制作の確認状況とは別に版を管理する。`contracts/` への昇格はユーザー承認が要る。
+- **設定形式**: 設定スキーマ `fx-shot/0.6`（`fx-shot/0.5`〜`fx-shot/0.1` の spec もそのまま読める）は `contracts/` の外（`src/mv_pipeline/fx/`）にある。実制作の確認状況とは別に版を管理する。`contracts/` への昇格はユーザー承認が要る。
 - **採点しない**: `technical_pass` は構造検査、`accept` は人間の判定。fx は絵の良し悪しを自動判定しない。
 - 既存の `mv init / render / verify …`（Remotion 経路）は変えない。fx は別系統で、`project` 引数も `project_lock` も持たない。
 
@@ -54,22 +54,23 @@ spec に `layers`（plane も effects も空）や `lights` が無ければ、�
 manifest に `"empty": true` と理由が記録され、グリッドのラベルに `[no-op]` が付く（base と同じ映像であることを読み違えないため）。
 spec に `look` があれば**全 4 版に同じ look が掛かる**（版は増えない）。base は「カメラ + 実制作の調色」に近づき、`features` に `look` が載る。
 
-## spec（fx-shot/0.5）
+## spec（fx-shot/0.6）
 
 素材パスは **spec ファイルのあるディレクトリ基準の相対パス**（`io.safe_path` で逸脱を拒否）。検証は JSON Schema 2020-12
 （`src/mv_pipeline/fx/fx_shot.schema.json`）。トップレベルは未知の鍵を拒否するが、**`x_` で始まる鍵はどの階層でも許す**（作品ごとの試行用。描画には使われない）。
 
+0.6 は 0.5 にカメラ空間法線マップによる局所光の陰影変調（`assets.normal`・`light.normal_strength`・`light.normal_z`）を足した版（[法線マップの局所光](#法線マップの局所光fx-shot06)）。
 0.5 は 0.4 に独立した透過 RGBA 画像を plane へ直接載せる口（`layers.planes[].image`）を足した版（[独立透過パーツの plane](#独立透過パーツの-planefx-shot05)）。
 0.4 は 0.3 に外部で補完した背景の板（`assets.background`）を足した版（[外部の背景の板](#外部の背景の板fx-shot04)）。
 0.3 は 0.2 にカメラの視野の取り方（`camera.frame`・`clamp`・`punch`）と顔の枠（`faces`）を足した版（[カメラの視野と顔の枠](#カメラの視野と顔の枠fx-shot03)）。
-0.2 は 0.1 に深度視差の項目（[深度視差](#深度視差fx-shot02)）を足した版。`"schema_version": "fx-shot/0.4"`・`"fx-shot/0.3"`・`"fx-shot/0.2"`・`"fx-shot/0.1"` の spec はその版の schema
-（`fx_shot_0_4.schema.json`・`fx_shot_0_3.schema.json`・`fx_shot_0_2.schema.json`・`fx_shot_0_1.schema.json`）で検証してから 0.5 の正規形にそろえ、新しい項目は既定値（元の版と同じ絵になる値）で埋める。
+0.2 は 0.1 に深度視差の項目（[深度視差](#深度視差fx-shot02)）を足した版。`"schema_version": "fx-shot/0.5"`〜`"fx-shot/0.1"` の spec はその版の schema
+（`fx_shot_0_5.schema.json`〜`fx_shot_0_1.schema.json`）で検証してから 0.6 の正規形にそろえ、新しい項目は既定値（元の版と同じ絵になる値）で埋める。
 0.1 の spec の絵は 0.2 の実装でもバイト単位で同じ（合成素材と段階 1 の実素材の 80 コマで確認）。0.2 と 0.1 の spec とデモの絵は、0.3 の実装でもバイト単位で同じ
-（合成素材 4 つと段階 1 の実素材の 0.1・0.2 の spec の 96 コマ、fx-timeline のデモの 29 コマで確認）。0.4 以前の spec と `plane.image` の無い 0.5 の spec は 0.5 の実装でもバイト単位で同じ。新しい版の項目を古い版の spec に書くと、未知の鍵として拒否する。
+（合成素材 4 つと段階 1 の実素材の 0.1・0.2 の spec の 96 コマ、fx-timeline のデモの 29 コマで確認）。0.5 以前の spec と `normal_strength` 未指定（または 0）の 0.6 の spec は 0.6 の実装でもバイト単位で同じ。新しい版の項目を古い版の spec に書くと、未知の鍵として拒否する。
 
 ```json
 {
-  "schema_version": "fx-shot/0.5",
+  "schema_version": "fx-shot/0.6",
   "output": {"width": 1920, "height": 1080, "fps": 24, "crf": 18},
   "duration_s": 10.0, "seed": 7,
   "audio": {"path": "audio.wav", "offset_s": 0.0},
@@ -194,6 +195,21 @@ z の小さい順に背面から合成し、effects も z で挟む（霧 z=1 �
 - 画像にはアルファチャネルまたは透過情報が必要。基準画像と同じ縦横比（誤差 1%）であること。読み込み時に線形光の乗算済みアルファへ変換してから `cover` 切り出し・縮尺を行うため、透過境界に暗いフリンジが出にくい。
 - 背景の穴埋め（`assets.background` または TELEA）は `image` 指定の plane のアルファも和集合に含める。`lights` がある版では `mask` 指定の plane と異なり `assets.base` 側の受光で画素を上書きしない（`emitter.attach` での光点追従は利用可能）。
 - パスと `sha256` は `plane:<id>` として manifest とキャッシュ key に記録される。確かめたのは合成素材のみ（`tests/test_fx_plane_image.py`）。
+
+## 法線マップの局所光（fx-shot/0.6）
+
+```json
+"assets": {"base": "base.png", "normal": "normal_unit.png", "masks": {"subject": "mask_subject.png"}},
+"lights": [{
+  "id": "torch", "position": [0.72, 0.45], "color": [255, 190, 120], "radius": 0.45,
+  "intensity": 1.0, "normal_strength": 0.85, "normal_z": 0.35,
+  "receivers": [{"mask": "subject", "gain": 1.2}]
+}]
+```
+
+- `assets.normal`（任意、`fx-shot/0.6` のみ）: カメラ空間の 3D 法線マップ PNG（XYZ `[-1, 1] → RGB [0, 255]`、+X 右・+Y 上・+Z カメラ手前。`mv handoff unpack` の `normal_unit.png` をそのまま渡せる）。基準画像と同じ縦横比（誤差 1%）であること。
+- `lights[].normal_strength`（0..1、既定 0）と `lights[].normal_z`（0 超〜4、既定 0.35）: `normal_strength > 0` の点光源で、各画素から光源 `(px, py, normal_z × radius)` への方向 `L` と法線 `N` の内積 `max(0, N·L)` を `(1 − s) + s·max(0, N·L)` として `diffuse` 受光へ掛ける。`light.prepare()` で 1 回だけ計算するためフレームごとの追加負荷は無い。
+- `normal_strength == 0`（既定）または `assets.normal` 未指定の spec は従来とバイト単位で同じ。`normal_strength > 0` の光が無い spec に `assets.normal` を書いても警告を出して読み込まない。確かめたのは合成素材のみ（`tests/test_fx_normal_lighting.py`）。
 - `camera.curve`（既定 `ease`。2026-11-28 に足した）: keys のつなぎ方。`ease` は今までどおり区間ごとに到達側のキーの `ease` で直線に補う。
   `smooth` は `ease` を使わず、zoom の対数と `center` を、すべてのキーを通って速さが続く曲線（`timeline.SmoothCurve`。区間ごとの 3 次 Hermite）でつなぐ。
   - zoom は前後で増減が変わるキーで傾き 0（キーの値を越えないので、寄りの上限を守る）。`center` はキーを前の点から次の点への平均の速さで通って角を丸め（遅い方の区間の速さの 2 倍まで）、向きが 150 度より大きく返るキーでだけ止まる。

@@ -1,8 +1,8 @@
-"""fx-shot/0.5 設定の読み込み・検証・既定値補完（0.4・0.3・0.2・0.1 の spec も読む）。
+"""fx-shot/0.6 設定の読み込み・検証・既定値補完（0.5・0.4・0.3・0.2・0.1 の spec も読む）。
 
 load_spec(path) は検証済みで既定値を埋めた Spec を返す。以降のモジュールは spec.data の
 正規化済み辞書だけを見る（生 JSON は見ない）。`x_` で始まる鍵はそのまま残るが描画には使われない。
-0.4・0.3・0.2・0.1 の spec はその版の schema で検証し、0.5 の正規形（新しい項目は既定値）にそろえる。既定値は元の版と同じ絵になる値。
+0.5〜0.1 の spec はその版の schema で検証し、0.6 の正規形（新しい項目は既定値）にそろえる。既定値は元の版と同じ絵になる値。
 素材パスは spec ファイルのあるディレクトリ基準で、io.safe_path により逸脱を拒否する
 （存在確認は assets 読み込み時）。
 
@@ -21,9 +21,10 @@ from functools import lru_cache
 from pathlib import Path
 
 from ..io import PipelineError, RecoveryError, input_error, read_json_file, safe_path, schema_lines, sha256
-from . import SCHEMA_V01, SCHEMA_V02, SCHEMA_V03, SCHEMA_V04, SCHEMA_VERSION, spec_layers
+from . import SCHEMA_V01, SCHEMA_V02, SCHEMA_V03, SCHEMA_V04, SCHEMA_V05, SCHEMA_VERSION, spec_layers
 
 _SCHEMAS = {SCHEMA_VERSION: Path(__file__).with_name("fx_shot.schema.json"),
+            SCHEMA_V05: Path(__file__).with_name("fx_shot_0_5.schema.json"),
             SCHEMA_V04: Path(__file__).with_name("fx_shot_0_4.schema.json"),
             SCHEMA_V03: Path(__file__).with_name("fx_shot_0_3.schema.json"),
             SCHEMA_V02: Path(__file__).with_name("fx_shot_0_2.schema.json"),
@@ -76,10 +77,12 @@ def canonical_json(data):
 
 
 def asset_refs(data):
-    """{役割: 相対パス}。役割は base / background / depth / mask:<id> / plane:<id> / audio。manifest の素材 sha256 の列挙に使う。"""
+    """{役割: 相対パス}。役割は base / background / normal / depth / mask:<id> / plane:<id> / audio。manifest の素材 sha256 の列挙に使う。"""
     refs = {"base": data["assets"]["base"]}
     if data["assets"].get("background"):
         refs["background"] = data["assets"]["background"]
+    if data["assets"].get("normal"):
+        refs["normal"] = data["assets"]["normal"]
     if data["assets"]["depth"]:
         refs["depth"] = data["assets"]["depth"]["path"]
     for mask_id, mask in data["assets"]["masks"].items():
@@ -122,7 +125,7 @@ def _validate_schema(raw, path=None):
     version = raw.get("schema_version")
     if not isinstance(version, str) or version not in _SCHEMAS:
         raise input_error(
-            f"fx spec schema_version must be {SCHEMA_VERSION!r}, {SCHEMA_V04!r}, {SCHEMA_V03!r}, {SCHEMA_V02!r} or {SCHEMA_V01!r}, got {version!r}",
+            f"fx spec schema_version must be {SCHEMA_VERSION!r}, {SCHEMA_V05!r}, {SCHEMA_V04!r}, {SCHEMA_V03!r}, {SCHEMA_V02!r} or {SCHEMA_V01!r}, got {version!r}",
             kind="json", path=path, field="/schema_version", status="missing" if version is None else "invalid",
             code="SCHEMA_ERROR", evidence={"choices": list(_SCHEMAS)},
         )
@@ -203,8 +206,9 @@ def _normalize(raw):
         "audio": None if audio is None else {"path": audio["path"], "offset_s": _f(audio.get("offset_s", 0)), **_ext(audio)},
         "assets": {
             "base": assets["base"],
-            # 外部背景板は指定があるときだけ正規形に残す（未指定の 0.3 以前の spec と正規形を揃える）
+            # 外部背景板・法線マップは指定があるときだけ正規形に残す（未指定の旧 spec と正規形を揃える）
             **({"background": assets["background"]} if assets.get("background") is not None else {}),
+            **({"normal": assets["normal"]} if assets.get("normal") is not None else {}),
             "depth": None if depth is None else _normalize_depth(depth),
             "masks": masks,
             **_ext(assets),
@@ -367,6 +371,9 @@ def _normalize_light(light):
                        "reflection": _f(r.get("reflection", 0)), **_ext(r)} for r in light.get("receivers", [])],
         "depth": None if light.get("depth") is None else _f(light["depth"]),
         "depth_falloff": _f(light.get("depth_falloff", 0.25)),
+        # normal_strength / normal_z は非既定値のときだけ正規形に残す（旧 spec の正規形と揃える）
+        **({"normal_strength": _f(light["normal_strength"])} if _f(light.get("normal_strength", 0.0)) > 0.0 else {}),
+        **({"normal_z": _f(light["normal_z"])} if "normal_z" in light and _f(light["normal_z"]) != 0.35 else {}),
     }
     out.update(_ext(light))
     return out
@@ -473,6 +480,8 @@ def _validate_semantics(data):
                 raise PipelineError(f"fx spec: light {light['id']!r} の receiver mask {receiver['mask']!r} が assets.masks にありません")
         if light["depth"] is not None and not data["assets"]["depth"]:
             warnings.append(f"light {light['id']!r}: depth を指定していますが assets.depth がないため無視します")
+        if light.get("normal_strength", 0.0) > 0.0 and not data["assets"].get("normal"):
+            warnings.append(f"light {light['id']!r}: normal_strength を指定していますが assets.normal がないため無視します")
     if data["camera"]["frame"] == "source" and ((layers and (layers["planes"] or layers["effects"])) or data["lights"]):
         raise PipelineError("fx spec: camera.frame: source は layers（planes・effects）と lights とは一緒に使えません"
                             "（今は。視野を元画像の全体から取る描き方は、平らな描画と深度視差だけ）")
@@ -484,6 +493,8 @@ def _validate_semantics(data):
         warnings.append("camera.parallax_px > 0 ですが assets.depth がないため深度視差は無効です")
     if data["assets"].get("background") and not (layers and layers["planes"]):
         warnings.append("assets.background を指定していますが layers.planes がないため背景の穴埋めには使いません")
+    if data["assets"].get("normal") and not any(lt.get("normal_strength", 0.0) > 0.0 for lt in data["lights"]):
+        warnings.append("assets.normal を指定していますが normal_strength > 0 の light がないため使いません")
     _validate_depth(data, warnings)
     warnings += look_warnings(data["look"])
     return warnings

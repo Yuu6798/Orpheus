@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "fx-shot/0.5",
-  "description": "演出エンジン fx の 1 ショット設定。実験的で contracts/ の外にある。0.5 は 0.4 に独立した透過 RGBA 画像を plane へ直接載せる口（layers.planes[].image）を足した版、0.4 は 0.3 に外部で補完した背景の板（assets.background）を足した版、0.3 は 0.2 にカメラの視野の取り方（camera.frame・clamp・punch）と顔の枠（faces）を足した版、0.2 は 0.1 に深度視差の項目（camera.pivot、camera.keys の depth_shift と dolly、assets.depth の下ごしらえ）を足した版で、0.4・0.3・0.2・0.1 の spec（fx_shot_0_4.schema.json・fx_shot_0_3.schema.json・fx_shot_0_2.schema.json・fx_shot_0_1.schema.json）もそのまま読める（新しい項目は既定値になり、絵は同じ）。座標（light.position・camera.center）は元画像（基準画像）の正規化座標 0..1、長さ（light.radius・emitter.size）は元画像の幅が基準。出力の縦横比が違って cover で切られても、被写体・マスクに対する位置と大きさは変わらない（cover の切り出し後の画面ではなく元画像で解釈する）。カメラが動いても光と対象は一緒に動く。時間は秒（ショット時刻）、色は sRGB 0-255。`x_` で始まる鍵はどの階層でも許す（作品ごとの試行用。描画には使われない）。",
+  "title": "fx-shot/0.6",
+  "description": "演出エンジン fx の 1 ショット設定。実験的で contracts/ の外にある。0.6 は 0.5 にカメラ空間法線マップによる局所光の陰影変調（assets.normal・light.normal_strength・light.normal_z）を足した版、0.5 は 0.4 に独立した透過 RGBA 画像を plane へ直接載せる口（layers.planes[].image）を足した版、0.4 は 0.3 に外部で補完した背景の板（assets.background）を足した版、0.3 は 0.2 にカメラの視野の取り方（camera.frame・clamp・punch）と顔の枠（faces）を足した版、0.2 は 0.1 に深度視差の項目（camera.pivot、camera.keys の depth_shift と dolly、assets.depth の下ごしらえ）を足した版で、0.5・0.4・0.3・0.2・0.1 の spec（fx_shot_0_5.schema.json〜fx_shot_0_1.schema.json）もそのまま読める（新しい項目は既定値になり、絵は同じ）。座標（light.position・camera.center）は元画像（基準画像）の正規化座標 0..1、長さ（light.radius・emitter.size）は元画像の幅が基準。出力の縦横比が違って cover で切られても、被写体・マスクに対する位置と大きさは変わらない（cover の切り出し後の画面ではなく元画像で解釈する）。カメラが動いても光と対象は一緒に動く。時間は秒（ショット時刻）、色は sRGB 0-255。`x_` で始まる鍵はどの階層でも許す（作品ごとの試行用。描画には使われない）。",
   "type": "object",
   "required": ["schema_version", "output", "duration_s", "assets"],
   "properties": {
-    "schema_version": {"const": "fx-shot/0.5"},
+    "schema_version": {"const": "fx-shot/0.6"},
     "output": {
       "type": "object",
       "required": ["width", "height"],
@@ -38,6 +38,10 @@
         "background": {
           "$ref": "#/$defs/path",
           "description": "外部で前景を除いて補完した背景の板（fx-shot/0.4）。layers.planes があるとき、TELEA の穴埋めの代わりに前景マスクの穴の領域だけこの板をぼかし合成し、穴の外は元の assets.base の画素を残す。基準画像と同じ縦横比（誤差 1%）であること。"
+        },
+        "normal": {
+          "$ref": "#/$defs/path",
+          "description": "カメラ空間の 3D 法線マップ PNG（fx-shot/0.6。XYZ [-1, 1] → RGB [0, 255]、+X 右・+Y 上・+Z カメラ手前）。light.normal_strength > 0 の点光源で diffuse 受光に面の向き（max(0, N·L)）を掛ける。基準画像と同じ縦横比（誤差 1%）であること。"
         },
         "depth": {
           "oneOf": [
@@ -446,7 +450,19 @@
         },
         "receivers": {"type": "array", "items": {"$ref": "#/$defs/receiver"}},
         "depth": {"$ref": "#/$defs/unit"},
-        "depth_falloff": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 0.25}
+        "depth_falloff": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 0.25},
+        "normal_strength": {
+          "$ref": "#/$defs/unit",
+          "default": 0,
+          "description": "法線マップ（assets.normal）による diffuse 受光の陰影変調の強さ（0 = 無効、1 = 純粋な Lambertian max(0, N·L)）。fx-shot/0.6。"
+        },
+        "normal_z": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 4,
+          "default": 0.35,
+          "description": "法線受光で使う光源の仮想高さ Z（light.radius に対する倍率、手前向き正。既定 0.35）。fx-shot/0.6。"
+        }
       },
       "additionalProperties": false,
       "patternProperties": {"^x_": {}}

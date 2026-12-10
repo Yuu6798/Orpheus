@@ -98,6 +98,24 @@ def _depth_gate(depth, center, spread):
     return np.exp(-(((depth - np.float32(center)) / np.float32(spread)) ** 2)).astype(np.float32)
 
 
+def _normal_gate(normal_roi, roi, px, py, radius, strength, normal_z):
+    """カメラ空間法線（+X 右・+Y 上・+Z カメラ手前）と点光源方向 L の内積で diffuse 受光を変調する（fx-shot/0.6）。"""
+    ys, xs = _coords(roi)
+    lx = np.float32(px) - xs
+    ly = ys - np.float32(py)                           # 画面 y は下向き正なので、光源が上 (py < y) なら +Y 上向き
+    lz = np.float32(normal_z * max(radius, 1.0))
+    inv_len = np.float32(1.0) / np.sqrt(lx * lx + ly * ly + lz * lz + np.float32(1e-6))
+    ndotl = np.clip(
+        normal_roi[..., 0] * (lx * inv_len)
+        + normal_roi[..., 1] * (ly * inv_len)
+        + normal_roi[..., 2] * (lz * inv_len),
+        np.float32(0.0),
+        np.float32(1.0),
+    )
+    s = np.float32(strength)
+    return ((np.float32(1.0) - s) + s * ndotl).astype(np.float32)
+
+
 def _rim_geometry(mask, kpx):
     """マスクの輪郭帯 (ys, xs, band, nx, ny)。帯はマスクの内側だけ。法線は外向き。"""
     erode = max(1, int(round(3 * kpx)))
@@ -151,6 +169,9 @@ def prepare(data, assets, size, planes):
         px, py = u * width, v * height
         radius = spec["radius"] * scale
         use_depth = spec["depth"] is not None and assets.depth is not None
+        normal_strength = float(spec.get("normal_strength", 0.0))
+        normal_z = float(spec.get("normal_z", 0.35))
+        use_normal = normal_strength > 0.0 and assets.normal is not None
         roi_main = _roi(px, py, radius, radius, size)
         roi_spec = _roi(px, py, REFLECT_RADIUS * radius, REFLECT_RADIUS * radius / REFLECT_SQUASH, size)
         emitter = spec["emitter"]
@@ -179,7 +200,13 @@ def prepare(data, assets, size, planes):
                 gate_spec = gate_spec * _depth_gate(assets.depth[roi_spec[0]:roi_spec[1], roi_spec[2]:roi_spec[3]],
                                                     spec["depth"], spec["depth_falloff"])
             if receiver["gain"] > 0:
-                rt.diffuse_w = (field_main * gate_main * np.float32(receiver["gain"] * EXPOSURE)).astype(np.float32)
+                w_diff = field_main * gate_main * np.float32(receiver["gain"] * EXPOSURE)
+                if use_normal:
+                    w_diff = w_diff * _normal_gate(
+                        assets.normal[roi_main[0]:roi_main[1], roi_main[2]:roi_main[3]],
+                        roi_main, px, py, radius, normal_strength, normal_z,
+                    )
+                rt.diffuse_w = w_diff.astype(np.float32)
             if receiver["reflection"] > 0:
                 rt.spec_w = (field_spec * gate_spec * np.float32(receiver["reflection"])).astype(np.float32)
             if receiver["rim"] > 0:
