@@ -25,7 +25,8 @@ camera.curve: smooth（速さが続く曲線）でつなぎ、寄り・移動・
 
 引数は前の呼び出しの値を引き継ぐ（quick.json の args）。書いた引数だけを置き換え、点は "none" で外す。
 手で直したファイルは守る: 引数が前と同じ（か点や大きさの指定なし）なら今のファイルをそのまま使う（--preview・--render だけ
-やり直せる）。違う引数で作り直すときに手で直したファイルがあれば止まる（--force で上書き）。
+やり直せる）。ただし参照中の画像の写しが元画像と違えば描画前に止める。
+違う引数で作り直すときに手で直したファイルがあれば止まる（--force で上書き）。
 """
 import hashlib
 import json
@@ -908,13 +909,36 @@ def _digest(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _edited(out, record):
-    """記録のあるファイルのうち、今の中身が記録と違うもの（手で直したもの）。"""
+def _edited(out, record, copies):
+    """旧 quick.json には写しの名前がなく、元画像のハッシュだけが残っている。"""
+    files = dict(record.get("files", {}))
+    for name in copies:
+        files[name] = record.get("image_sha256")
     edited = []
-    for name, digest in (record or {}).get("files", {}).items():
+    for name, digest in files.items():
         path = out / name
         if path.is_file() and sha256(path) != digest:
             edited.append(name)
+    return edited
+
+
+def _kept_edits(out, record, timeline, image):
+    # 入力の拡張子が変わっても、照合するのは実際に参照中の写し。独自の参照先は手編集として残す。
+    refs = {sp.resolve(sp.data["assets"]["base"]) for sp in timeline.specs if sp is not None}
+    names = {"image" + ext for ext in EXTENSIONS.values()}
+    tracked = names.intersection(record.get("files", {}))
+    used = {name for name in (tracked or names) if (out / name).resolve() in refs}
+    edited = _edited(out, record, used)
+    for name in sorted(used):
+        copy = out / name
+        if not copy.is_file():
+            raise input_error(f"作業用画像が見つかりません: {copy}。元画像 {image} の写しを戻してください。",
+                              kind="file", status="missing", path=copy, field="out", code="FILE_NOT_FOUND")
+        if name in edited:
+            raise input_error(f"元画像 {image} と作業用画像 {copy} が一致しません。使う方を入力にして別の出力先を指定するか、"
+                              "作業用画像を元に戻してください。--force は手編集も含めて一式を上書きします。",
+                              id="output", kind="output", status="blocked", path=copy, field="out",
+                              code="OUTPUT_CONFLICT", allow_resume=False, evidence={"files": edited})
     return edited
 
 
@@ -1049,14 +1073,22 @@ def run(image, out, focus=None, path=None, impact=None, size=None, seconds=None,
                 args.pop("impact_at", None)
         else:
             args[name] = [list(v) for v in value] if name == "path" else list(value) if isinstance(value, tuple) else value
+    base = "image" + extension
     if same_image and args == record.get("args") and not force:
         made = "kept"
     else:
-        stray = [name for name in (SPEC, TIMELINE, HOOKS) if (out / name).is_file()] if record is None else _edited(out, record)
+        if record is None:
+            stray = [name for name in (SPEC, TIMELINE, HOOKS, base) if (out / name).is_file()]
+        else:
+            stray = _edited(out, record, [base])
+        # PNG → JPEG → 元の PNG など、既存の写しが今回の入力と同じなら上書きは発生しない。
+        if base in stray and sha256(out / base) == image_digest:
+            stray.remove(base)
         if stray and not force:
             what = "手で直したファイル" if record is not None else "mv fx quick の記録の無いファイル"
-            raise input_error(f"{out} に{what}があります（{'・'.join(stray)}）。今のファイルで描くなら点や大きさの指定を外して"
-                                f"呼び直し、作り直すなら --force を付けてください",
+            advice = ("使う画像を入力にして別の出力先を指定してください。--force は手編集も含めて一式を上書きします。"
+                      if base in stray else "今のファイルで描くなら点や大きさの指定を外して呼び直し、作り直すなら --force を付けてください")
+            raise input_error(f"{out} に{what}があります（{'・'.join(stray)}）。{advice}",
                               id="output", kind="output", status="blocked", path=out, field="out",
                               code="OUTPUT_CONFLICT", allow_resume=False, evidence={"files": stray})
         made = "written"
@@ -1067,7 +1099,6 @@ def run(image, out, focus=None, path=None, impact=None, size=None, seconds=None,
     layout = compose(image_size, out_size, float(args.get("seconds") or DEFAULT_SECONDS), point("focus"), line, point("impact"),
                      args.get("zoom"), args.get("impact_at"),
                      FOCUS_RADIUS if args.get("focus_radius") is None else float(args["focus_radius"]), out_fps)
-    base = "image" + extension
     if made == "written":
         if not (out / base).is_file() or sha256(out / base) != image_digest:
             shutil.copyfile(image, out / base)
@@ -1083,10 +1114,12 @@ def run(image, out, focus=None, path=None, impact=None, size=None, seconds=None,
             temporary = out / (name + ".tmp")
             temporary.write_text(text, encoding="utf-8", newline="\n")
             temporary.replace(out / name)
-        atomic_json(record_path, {"schema_version": RECORD_SCHEMA, "image_sha256": image_digest, "args": args,
-                                  "files": {name: _digest(text) for name, text in texts.items()}})
+        files = {name: _digest(text) for name, text in texts.items()}
+        files[base] = image_digest
+        atomic_json(record_path, {"schema_version": RECORD_SCHEMA, "image_sha256": image_digest, "args": args, "files": files})
     from . import sequence
-    sequence.load_timeline(out / TIMELINE)          # 書いた（か手で直した）一式が読めることを先に確かめる
+    timeline = sequence.load_timeline(out / TIMELINE)
+
     summary = {"out": str(out), "made": made, "args": args, "files": [SPEC, TIMELINE, HOOKS, PLAN], "size": list(out_size), "fps": out_fps,
                "seconds": layout["seconds"], "kind": "山場あり" if layout["impact"] is not None else "山場なし（静かな型）",
                "phases": layout["phases"],
@@ -1095,8 +1128,10 @@ def run(image, out, focus=None, path=None, impact=None, size=None, seconds=None,
                "edge": {"seconds": layout["edge"], "limit": EDGE_LIMIT_S, "focus_radius": layout["focus_radius"]},
                **({"adjusted": layout["adjusted"]} if layout.get("adjusted") else {}),
                "warnings": layout["warnings"]}
-    if made == "kept" and _edited(out, record):
-        summary["edited"] = _edited(out, record)
+    if made == "kept":
+        edited = _kept_edits(out, record, timeline, image)
+        if edited:
+            summary["edited"] = edited
     image_arg, out_arg = image_text or str(image), out_text or str(out)
     summary["next"] = [f"uv run mv fx quick {image_arg} {out_arg} --render" + ("" if preview else "（下見だけなら --preview）")]
     if preview:

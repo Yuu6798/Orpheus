@@ -183,6 +183,76 @@ def test_hand_edits_are_kept_or_protected(tmp_path):
         quick.run(image, stray)
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_changed_working_image_blocks_reuse_and_overwrite(tmp_path, legacy):
+    image = picture(tmp_path / "source.png", 320, 180)
+    out = tmp_path / "out"
+    quick.run(image, out, size=(160, 90), seconds=4, fps=12)
+    record_path = out / quick.RECORD
+    record = json.loads(record_path.read_text("utf-8"))
+    if legacy:
+        record["files"].pop("image.png", None)
+        record_path.write_text(json.dumps(record), encoding="utf-8")
+    else:
+        assert record["files"]["image.png"] == record["image_sha256"]
+    copy = picture(out / "image.png", 320, 180, seed=5)
+    before = {f.name: f.read_bytes() for f in out.iterdir()}
+    for args in ({}, {"preview": True}, {"render": True}, {"zoom": 1.2}):
+        with pytest.raises(PipelineError, match="image.png") as error:
+            quick.run(image, out, **args)
+        assert error.value.recovery_code == "OUTPUT_CONFLICT" and not error.value.allow_resume
+        assert {f.name: f.read_bytes() for f in out.iterdir()} == before
+    copy.unlink()
+    with pytest.raises(PipelineError, match="見つかりません.*image.png"):
+        quick.run(image, out)
+    picture(copy, 320, 180, seed=5)
+    assert quick.run(image, out, force=True)["made"] == "written"
+    assert copy.read_bytes() == image.read_bytes()
+    assert quick.run(image, out)["made"] == "kept"
+
+
+def test_quick_protects_an_untracked_image_before_the_first_run(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    image = picture(tmp_path / "source.png", 320, 180)
+    copy = picture(out / "image.png", 320, 180, seed=1)
+    previous = copy.read_bytes()
+    with pytest.raises(PipelineError, match="記録の無いファイル.*image.png"):
+        quick.run(image, out)
+    assert copy.read_bytes() == previous
+    assert quick.run(copy, out)["made"] == "written"
+
+
+def test_quick_switching_formats_can_reuse_an_identical_copy(tmp_path):
+    out = tmp_path / "out"
+    png = picture(tmp_path / "art.png", 320, 180)
+    jpg = picture(tmp_path / "other.jpg", 320, 180, seed=1)
+    quick.run(png, out)
+    quick.run(jpg, out)
+    assert quick.run(png, out)["made"] == "written"
+    assert quick.run(png, out)["made"] == "kept"
+    picture(out / "image.jpg", 320, 180, seed=2)
+    with pytest.raises(PipelineError, match="image.jpg"):
+        quick.run(jpg, out)
+
+
+def test_quick_source_update_and_explicit_custom_base(tmp_path):
+    image = picture(tmp_path / "art.jpeg", 320, 180)
+    out = tmp_path / "out"
+    quick.run(image, out)
+    picture(image, 320, 180, seed=1)
+    assert quick.run(image, out)["made"] == "written"
+    assert (out / "image.jpg").read_bytes() == image.read_bytes()
+    spec_path = out / quick.SPEC
+    spec = json.loads(spec_path.read_text("utf-8"))
+    spec["assets"]["base"] = "custom.jpg"
+    spec_path.write_text(json.dumps(spec), encoding="utf-8")
+    picture(out / "custom.jpg", 320, 180, seed=2)
+    picture(out / "image.jpg", 320, 180, seed=3)
+    kept = quick.run(image, out)
+    assert kept["made"] == "kept" and quick.SPEC in kept["edited"]
+
+
 def test_arguments_carry_over_and_none_removes_a_point(tmp_path):
     image = picture(tmp_path / "art.png", 600, 900)
     out = tmp_path / "out"
