@@ -211,6 +211,31 @@ def test_changed_working_image_blocks_reuse_and_overwrite(tmp_path, legacy):
     assert quick.run(image, out)["made"] == "kept"
 
 
+def test_quick_protects_an_untracked_image_before_the_first_run(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    image = picture(tmp_path / "source.png", 320, 180)
+    copy = picture(out / "image.png", 320, 180, seed=1)
+    previous = copy.read_bytes()
+    with pytest.raises(PipelineError, match="記録の無いファイル.*image.png"):
+        quick.run(image, out)
+    assert copy.read_bytes() == previous
+    assert quick.run(copy, out)["made"] == "written"
+
+
+def test_quick_switching_formats_can_reuse_an_identical_copy(tmp_path):
+    out = tmp_path / "out"
+    png = picture(tmp_path / "art.png", 320, 180)
+    jpg = picture(tmp_path / "other.jpg", 320, 180, seed=1)
+    quick.run(png, out)
+    quick.run(jpg, out)
+    assert quick.run(png, out)["made"] == "written"
+    assert quick.run(png, out)["made"] == "kept"
+    picture(out / "image.jpg", 320, 180, seed=2)
+    with pytest.raises(PipelineError, match="image.jpg"):
+        quick.run(jpg, out)
+
+
 def test_quick_source_update_and_explicit_custom_base(tmp_path):
     image = picture(tmp_path / "art.jpeg", 320, 180)
     out = tmp_path / "out"

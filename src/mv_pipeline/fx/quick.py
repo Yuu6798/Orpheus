@@ -1078,9 +1078,12 @@ def run(image, out, focus=None, path=None, impact=None, size=None, seconds=None,
         made = "kept"
     else:
         if record is None:
-            stray = [name for name in (SPEC, TIMELINE, HOOKS) if (out / name).is_file()]
+            stray = [name for name in (SPEC, TIMELINE, HOOKS, base) if (out / name).is_file()]
         else:
             stray = _edited(out, record, [base])
+        # PNG → JPEG → 元の PNG など、既存の写しが今回の入力と同じなら上書きは発生しない。
+        if base in stray and sha256(out / base) == image_digest:
+            stray.remove(base)
         if stray and not force:
             what = "手で直したファイル" if record is not None else "mv fx quick の記録の無いファイル"
             advice = ("使う画像を入力にして別の出力先を指定してください。--force は手編集も含めて一式を上書きします。"
