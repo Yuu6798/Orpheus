@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from . import deliver, sheet, song_frames, song_input, workflow
+from . import deliver, sheet, song_frames, song_input, song_review, workflow
 from .creation import demo_directory, project_build
 from .fx import overlay, quick, sequence_new, sequence_render
 from .gate import frames_timeline, lines
@@ -149,8 +149,10 @@ def _build(root, args, progress):
               "review": "synthetic_fixture" if args.demo else "user_confirmed" if reviewed else "unreviewed",
               "technical_pass": True, "accepted": False, "workflow": check["overall"], "omitted": check["omitted"],
               "workflow_report": str(root / "checks/workflow_report.json")}
+    result["review_page"] = song_review.write(root, result)
     if not reviewed:
-        result["next"] = "試写版です。音を聴いて timings.json を調整し、別の出力先で --lyrics にこのファイルを渡し、確認後に --reviewed を付けてください。"
+        result["next"] = ("試写版です。review.html で音を聴き、時刻表を保存してください。"
+                          "次は別の出力先で --lyrics に保存した JSON を渡し、時刻を確認したら --reviewed を付けてください。")
     atomic_json(root / "result.json", result)
     require(check["overall"] != "failed" and (not reviewed or check["requirements_met"]),
             f"制作工程の確認が必要です（{check['overall']}）: {result['workflow_report']}")

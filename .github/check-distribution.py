@@ -15,6 +15,9 @@ def check_wheel(path):
             package, _, rest = entry.partition("/")
             if package.endswith(".dist-info"):
                 continue
+            if entry in {"mv_pipeline/song_review.html", "mv_pipeline/song_review.mjs"}:
+                assert wheel.read(entry) == (ROOT / "src" / entry).read_bytes()
+                continue
             if package not in {"mv_pipeline", "orpheus_catalog"} or Path(rest).suffix not in {".json", ".md", ".py"}:
                 raise RuntimeError(f"Unexpected wheel content: {entry}")
         for pattern in ("contracts/*.schema.json", "docs/**/*.md", "prompts/*.md"):
@@ -65,6 +68,7 @@ def check(tmp):
     demo = run("mv", "--response-json", "song", "新しい MV", "--demo", "--size", "320x180", "--fps", "12", "--quiet")["result"]
     assert demo["workflow"] == "complete" and demo["technical_pass"] and not demo["accepted"]
     assert demo["frames"] == 144 and Path(demo["sheet"]).is_file()
+    assert Path(demo["review_page"]).is_file()
     assert run("orpheus", "docs", "mv.song")["ok"]
     print("Installed wheel smoke passed.")
 
