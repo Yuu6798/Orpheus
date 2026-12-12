@@ -7,11 +7,22 @@ import subprocess
 import tempfile
 from pathlib import Path, PurePosixPath
 
-REPO = Path(__file__).resolve().parents[2]
+from orpheus_catalog.resources import ROOT as REPO
 
 
 class PipelineError(Exception):
     pass
+
+
+def require_renderer():
+    """Remotion entry points belong to the source checkout and its Node environment."""
+    if not (REPO / "renderer" / "render.mjs").is_file():
+        raise input_error(
+            "Remotion にはソース一式と Node.js が必要です。リポジトリのルートで "
+            "pnpm install --frozen-lockfile を実行し、uv run mv から操作してください。"
+            "Python 配布版では mv fx を利用できます。",
+            id="renderer", kind="dependency", status="missing", code="DEPENDENCY_ERROR",
+            allow_resume=False)
 
 
 class RecoveryError(PipelineError):

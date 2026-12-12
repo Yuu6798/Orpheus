@@ -6,6 +6,7 @@ build-backend = "hatchling.build"
 name = "orpheus-mv-pipeline"
 version = "0.1.0"
 description = "Reproducible local music video pipeline"
+readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.11,<3.14"
@@ -25,8 +26,29 @@ audit = ["pip-audit==2.10.1"]
 mv = "mv_pipeline.cli:main"
 orpheus = "orpheus_catalog.capabilities_cli:main"
 
+[project.urls]
+Repository = "https://github.com/Yuu6798/Orpheus"
+Issues = "https://github.com/Yuu6798/Orpheus/issues"
+
+# The Python distribution is built from its own allowlist. A working copy can
+# contain private projects, tokens, render caches and local media.
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src/**/*.py", "/src/**/*.json", "/contracts/*.schema.json", "/prompts/*.md",
+    "/docs/**/*.md", "/tools/model3d/pyproject.toml", "/tools/model3d/src/**/*.py",
+    "/tools/model3d/src/**/*.json", "/uv.lock",
+]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/mv_pipeline", "src/orpheus_catalog"]
+only-include = ["src/mv_pipeline", "src/orpheus_catalog", "docs", "contracts", "prompts"]
+include = ["/docs/**/*.md", "/contracts/*.schema.json", "/prompts/*.md"]
+exclude = ["*.env", ".env*", "*.wav", "*.mp3", "*.mp4", "*.mov", "*.png", "*.jpg", "*.pem", "*.key", "*.log"]
+
+[tool.hatch.build.targets.wheel.sources]
+"docs" = "orpheus_catalog/_resources/docs"
+"contracts" = "orpheus_catalog/_resources/contracts"
+"prompts" = "orpheus_catalog/_resources/prompts"
 
 [tool.pytest.ini_options]
 # tools/model3d のテストは model3d extra が無いと skip される（conftest の importorskip）。CI は --extra model3d で同期する。

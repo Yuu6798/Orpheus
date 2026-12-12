@@ -118,6 +118,25 @@ uv run model3d demo projects/model3d-demo && uv run model3d run projects/model3d
 
 `uv sync` は指定しなかった extra を外すので、使う extra は毎回まとめて書きます。
 
+## Python 環境にインストールして使う
+
+Python 3.11〜3.13 と uv がある環境で、ダウンロードしたソースのルートから専用環境へ入れます。
+次の例では、この環境と出力先を新しく作ります。Windows の PowerShell で `mv` はファイル移動の別名なので、
+どの OS でも使える `python -m` の形を示します。
+
+```sh
+uv sync --locked --no-dev --no-editable --extra fx
+uv run --no-sync orpheus doctor workflow.lyric_mv_fx --timeout 30
+uv run --no-sync orpheus docs workflow.lyric_mv_fx --text
+uv run --no-sync python -m mv_pipeline.cli fx demo projects/first-shot --width 640 --height 360 --duration 3
+uv run --no-sync python -m mv_pipeline.cli fx render projects/first-shot/spec.json
+```
+
+動画は `projects/first-shot/fx_runs/` に出ます。`uv build` で作成する wheel は Python の機能、入力定義、プロンプト、資料を同梱しています。
+別の仮想環境で使う場合は `uv pip install "dist/実際のファイル名.whl[fx]"` のように fx も選んでください。
+Remotion を使う描画にはソース一式・Node.js・pnpm が必要です。外部スクリプト、`examples/`、別パッケージの
+`model3d` を使う場合は、上のソースから試す手順を使います。
+
 ## 実曲で MV を作る流れ
 
 新規の歌詞付きMVは [公開レシピ](docs/recipes/lyric-mv.md) で、音源・歌詞時刻・画像 → fx timeline → 透過PNG → overlay → deliver と進めます。制作前に `mv workflow plan P/timeline.json --purpose fx-timeline --lyrics`、制作後に `mv workflow check P/workflow.json` で現在の入力と出力を照合します。Remotionで歌詞層を描く場合はloopback通信が必要で、禁止された環境でも外部PNGを使えます。実曲の歌詞時刻は試聴で確認し、工程完了と作品採用を分けます。

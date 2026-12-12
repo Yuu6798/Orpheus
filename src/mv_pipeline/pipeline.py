@@ -6,7 +6,7 @@ import uuid
 from pathlib import Path
 
 from . import __version__, media, validate
-from .io import REPO, PipelineError, atomic_json, read_json, run, safe_path, sha256
+from .io import REPO, PipelineError, atomic_json, read_json, require_renderer, run, safe_path, sha256
 from .normalize import alignment, apply_edits
 from .runner import Runner, cache_key, run_id
 
@@ -209,6 +209,7 @@ def export_brief(root):
 
 
 def renderer_fingerprint():
+    require_renderer()
     files = [REPO / "package.json", REPO / "pnpm-lock.yaml", REPO / "pyproject.toml", REPO / "uv.lock", *sorted((REPO / "renderer").rglob("*.tsx")),
              *sorted((REPO / "renderer").rglob("*.ts")), *sorted((REPO / "renderer").glob("*.mjs")),
              *sorted((REPO / "contracts").glob("*.json")), *sorted((REPO / "src/mv_pipeline").rglob("*.py"))]

@@ -81,6 +81,7 @@ def test_version_timeout_and_wrong_executable_are_not_success(monkeypatch, tmp_p
     monkeypatch.setattr(runtime.subprocess, "run", timeout)
     report = runtime.RuntimeProbe(active=True, root=tmp_path, timeout=0.25).tool({"name": "node"})
     assert report["status"] == "fail" and "timeout" in report["reason"]
+    assert "doctor --timeout 30" in report["reason"]
     assert calls[0]["timeout"] == 0.25 and calls[0]["stdin"] is subprocess.DEVNULL
     monkeypatch.setattr(runtime.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout="unrelated program", stderr=""))
     assert runtime.RuntimeProbe(active=True, root=tmp_path).tool({"name": "node"})["status"] == "unknown"

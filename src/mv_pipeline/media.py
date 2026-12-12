@@ -31,6 +31,9 @@ def _ffprobe_cached(env_ffprobe, env_node, env_path):
     if configured:
         return configured
     # Remotion ships a pinned platform-specific ffprobe binary.
+    if not (REPO / "renderer/tool-path.mjs").is_file():
+        raise input_error("ffprobe が必要です。PATH に追加するか、ORPHEUS_FFPROBE に実行ファイルを指定してください。",
+                          id="ffprobe", kind="dependency", status="missing", code="DEPENDENCY_ERROR")
     return run([node(), REPO / "renderer/tool-path.mjs", "ffprobe"], cwd=REPO).strip()
 
 

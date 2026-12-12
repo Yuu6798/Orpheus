@@ -17,6 +17,7 @@ from typing import Any, Iterable
 from urllib.parse import unquote
 
 from .capability_catalog import CatalogError
+from .resources import ROOT
 
 EXCERPT_SCHEMA = "orpheus-docs-excerpt/0.1"
 TOC_SCHEMA = "orpheus-docs-toc/0.1"
@@ -194,7 +195,7 @@ def docs_root(root: str | os.PathLike[str] | None = None) -> Path:
     """資料の根（docs/ を持つ所）。既定はリポジトリの根、環境変数 ORPHEUS_DOCS_ROOT で上書きする。"""
     if root is None:
         override = os.environ.get(ROOT_ENV)
-        base = Path(override).expanduser() if override else Path(__file__).resolve().parents[2]
+        base = Path(override).expanduser() if override else ROOT
     else:
         base = Path(root)
     if not (base / "docs").is_dir():

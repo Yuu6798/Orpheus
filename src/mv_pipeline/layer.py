@@ -33,7 +33,7 @@ from tempfile import TemporaryDirectory
 
 from . import media, shorts_reuse
 from .fx import runs
-from .io import REPO, JsonReadError, PipelineError, atomic_json, read_json, sha256
+from .io import REPO, JsonReadError, PipelineError, atomic_json, read_json, require_renderer, sha256
 
 DEFAULT_ENTRY = REPO / "renderer/src/layer-index.tsx"
 DEFAULT_COMPOSITION = "LyricLayer"
@@ -195,6 +195,8 @@ def run_render(props, entry=None, composition=DEFAULT_COMPOSITION, public=None, 
     say = progress or (lambda message: None)
     props, entry = Path(props).resolve(), Path(entry or DEFAULT_ENTRY).resolve()
     renderer = Path(renderer or DEFAULT_RENDERER).resolve()
+    if entry == DEFAULT_ENTRY or renderer == DEFAULT_RENDERER:
+        require_renderer()
     for label, path in (("--props", props), ("--entry", entry), ("--renderer", renderer)):
         if not path.is_file():
             raise PipelineError(f"{label} のファイルが見つかりません: {path}")
