@@ -1,0 +1,138 @@
+"""Small desktop entry point for mv song. Import Tk only when opening the window."""
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+import re
+import secrets
+import sys
+
+from . import __version__
+from .io import PipelineError
+
+
+@dataclass(frozen=True)
+class Request:
+    destination: Path
+    mode: str = "demo"
+    audio: str = ""
+    lyrics: str = ""
+    images: tuple[str, ...] = ()
+    previous: str = ""
+    font: str = ""
+    size: str = ""
+    motion: str = ""
+    anchor: str = ""
+    bpm: str = ""
+    reviewed: bool = False
+
+    def arguments(self, project: Path) -> list[str]:
+        command = ["song", str(project.absolute())]
+        if self.mode == "demo":
+            command.append("--demo")
+        elif self.mode == "new":
+            if not (self.audio and self.lyrics and self.images):
+                raise PipelineError("音源と歌詞、1枚以上の画像を選んでください。")
+            command.extend(("--audio", self.audio))
+        elif self.mode == "revise":
+            if not self.previous:
+                raise PipelineError("前回の result.json が入った出力フォルダーを選んでください。")
+            command.extend(("--from", self.previous))
+        else:
+            raise PipelineError("制作方法を選んでください。")
+        if self.mode != "demo":
+            if self.lyrics:
+                command.extend(("--lyrics", self.lyrics))
+            for image in self.images:
+                command.extend(("--image", image))
+            if self.bpm.strip():
+                try:
+                    bpm = float(self.bpm)
+                except ValueError:
+                    bpm = 0
+                if not 0 < bpm <= 600:
+                    raise PipelineError("BPM は 0 より大きく 600 以下の数値にしてください。分からなければ空欄で進めます。")
+                command.extend(("--bpm", str(bpm)))
+            if self.reviewed:
+                if Path(self.lyrics).suffix.lower() == ".txt":
+                    raise PipelineError("テキストの歌詞は試写用です。試写して時刻を確認し、保存した JSON を選んでください。")
+                command.append("--reviewed")
+        for flag, value in (("--size", self.size), ("--motion", self.motion), ("--anchor", self.anchor), ("--font", self.font)):
+            if value:
+                command.extend((flag, value))
+        return command
+
+
+def describe_progress(message):
+    """The same step and frame counters are printed by the CLI."""
+    step = re.match(r"([1-5])/5  ", message)
+    if step:
+        return int(step[1]) - 1, message
+    frames = re.match(r"\[(lyrics|fx timeline|overlay)] (\d+)/(\d+) コマ(.*)", message)
+    if frames and int(frames[3]):
+        name, done, total, tail = frames.groups()
+        phase, action = {"lyrics": (2, "歌詞を描画"), "fx timeline": (3, "背景を描画"),
+                         "overlay": (4, "歌詞を合成")}[name]
+        value = phase - 1 + min(1, int(done) / int(total))
+        return value, f"{phase}/5  {action}    {done}/{total} コマ{tail}"
+    return None, message
+
+
+class Cancelled(PipelineError):
+    pass
+
+
+def run(request, notify, stopped):
+    """Run in a worker. Only the UI thread may touch Tk widgets."""
+    from .cli import parser
+    from .cli_commands.song import render_song
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    project = request.destination / f"Orpheus-{stamp}-{secrets.token_hex(2)}"
+    args = parser().parse_args(request.arguments(project))
+
+    def progress(message):
+        if stopped.is_set():
+            raise Cancelled(f"処理を中止しました。途中までのファイルがある場合は次の場所に残っています。\n{project}")
+        notify(message)
+
+    progress("準備しています")
+    return render_song(args, progress)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="orpheus-start", description="ファイルを選んで歌詞付き MV を作る")
+    parser.add_argument("--version", action="version", version=f"orpheus-start {__version__}")
+    parser.add_argument("--check", action="store_true", help="ウィンドウを表示せずに起動環境を確認")
+    args = parser.parse_args(argv)
+    try:
+        import tkinter as tk
+        from .start_ui import Window
+    except ImportError:
+        print("この Python では Tk を使えません。Tk 付きの Python か、画面を使わない orpheus-mv song を利用してください。",
+              file=sys.stderr)
+        return 1
+    try:
+        root = tk.Tk()
+        root.withdraw()
+        Window(root)
+        if args.check:
+            from .cli_commands import _require_fx
+            _require_fx()
+            root.update_idletasks()
+            root.destroy()
+            print(f"Orpheus {__version__} / Tk {tk.TkVersion} / fx OK")
+        else:
+            root.deiconify()
+            root.mainloop()
+        return 0
+    except tk.TclError as exc:
+        print(f"画面を開けません。端末では orpheus-mv song を使えます。\n{exc}", file=sys.stderr)
+    except PipelineError as exc:
+        print(exc, file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -10,6 +10,13 @@ Python が入力の検証と工程の記録を担い、描画は Remotion（2D �
 > Python validates inputs and journals every step; rendering is delegated to Remotion, OpenCV and (optionally) Blender.
 > Documentation is in Japanese.
 
+**はじめて使う方へ**　Windows では [uv](https://docs.astral.sh/uv/) 0.13.5 以上を用意し、展開したフォルダーで
+[Start-Orpheus.cmd](Start-Orpheus.cmd) をダブルクリックしてください。最初は「デモを作る」で 12 秒の動画を作れます。
+次は「手元の素材で作る」で音源、歌詞、画像を選びます。[試写と歌詞の修正手順](docs/song.md)
+
+起動画面は実験的な機能です。初回の環境構築はインターネット接続が必要です。制作と試聴はこの端末で行い、API キーは不要です。
+画面を使わずに試す場合は [5 分で試す](#5-分で試す) に進んでください。
+
 ## 特徴
 
 - **再現できる**: 入力は SHA-256 で記録し、同じ入力なら再描画しない。出力ごとに入力の写しと検証結果を残す。

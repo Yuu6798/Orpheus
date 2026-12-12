@@ -1,5 +1,6 @@
 projects/
 .venv/
+.venv-orpheus/
 node_modules/
 __pycache__/
 *.pyc

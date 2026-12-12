@@ -91,6 +91,8 @@ def check(tmp):
     assert Path(result["video"]).is_file()
     version = run("orpheus-mv", "--response-json", "--version")["result"]["version"]
     assert version == wheel.name.split("-")[1]
+    if os.name == "nt":
+        subprocess.run([exe("orpheus-start"), "--check"], cwd=tmp, env=env, check=True, timeout=60)
     brief = run("orpheus", "search", "歌詞付きMV", "--limit", "1", "--brief")["result"]["results"][0]
     assert brief["id"] == "workflow.lyric_mv_fx"
     (starter,), = brief["starters"]

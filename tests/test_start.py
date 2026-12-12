@@ -1,0 +1,77 @@
+"""The file picker and CLI share argument validation and the same rendering pipeline."""
+from pathlib import Path
+import threading
+
+import pytest
+
+from mv_pipeline import start
+from mv_pipeline.cli_commands import song
+from mv_pipeline.io import PipelineError
+
+
+def test_demo_excludes_personal_inputs_and_confirmation(tmp_path):
+    request = start.Request(tmp_path, "demo", audio="a.wav", lyrics="lyrics.json", images=("a.png",),
+                            previous="revision", reviewed=True, bpm="120", size="640x360")
+    assert request.arguments(tmp_path) == ["song", str(tmp_path), "--demo", "--size", "640x360"]
+
+
+def test_new_song_keeps_paths_and_order_without_shell_interpolation(tmp_path, monkeypatch):
+    request = start.Request(tmp_path, "new", audio="my & song.wav", lyrics="歌詞 1.lrc",
+                            images=("カット2.png", "カット1.jpg"), font="local.ttf", anchor="lower",
+                            motion="echo", size="720x1280", bpm="114.5")
+    monkeypatch.setattr(song, "render_song", lambda args, progress: args)
+    args = start.run(request, lambda message: None, threading.Event())
+    assert args.project.parent == tmp_path and not args.project.exists()
+    assert args.audio == Path(request.audio) and args.lyrics == Path(request.lyrics)
+    assert args.image == list(map(Path, request.images)) and not args.reviewed
+    assert args.font == Path("local.ttf") and (args.anchor, args.motion, args.bpm) == ("lower", "echo", 114.5)
+    assert args.size == "720x1280"
+
+
+def test_revision_inherits_only_when_fields_are_blank(tmp_path, monkeypatch):
+    previous = tmp_path / "old"
+    previous.mkdir()
+    request = start.Request(tmp_path, "revise", previous=str(previous), audio="do not use.wav")
+    monkeypatch.setattr(song, "render_song", lambda args, progress: args)
+    def invoke():
+        return start.run(request, lambda message: None, threading.Event())
+    a, b = invoke(), invoke()
+    assert a.project != previous and b.project != a.project
+    assert a.from_project == previous and a.audio is a.lyrics is a.image is a.size is a.motion is a.bpm is None
+    assert not a.reviewed
+    request = start.Request(tmp_path, "revise", previous=str(previous), lyrics="edited.json", reviewed=True)
+    assert invoke().reviewed
+
+
+@pytest.mark.parametrize("settings", [
+    {"mode": "new", "lyrics": "words.lrc", "audio": "song.wav"},
+    {"mode": "revise"}, {"mode": "other"},
+    {"mode": "revise", "previous": "old", "lyrics": "words.TXT", "reviewed": True},
+    *({"mode": "revise", "previous": "old", "bpm": value} for value in ("0", "601", "数", "NaN", "inf")),
+])
+def test_incomplete_fields_fail_before_writing(settings, tmp_path):
+    with pytest.raises(PipelineError):
+        start.run(start.Request(tmp_path, **settings), lambda message: None, threading.Event())
+    assert not list(tmp_path.iterdir())
+
+
+def test_cancel_is_checked_during_progress(tmp_path, monkeypatch):
+    stop = threading.Event()
+    def render(args, progress):
+        stop.set()
+        progress("next frame")
+        pytest.fail("continued rendering")
+    monkeypatch.setattr(song, "render_song", render)
+    with pytest.raises(start.Cancelled, match="中止"):
+        start.run(start.Request(tmp_path), lambda message: None, stop)
+
+@pytest.mark.parametrize(("message", "expected"), [
+    ("1/5  確認", 0), ("[lyrics] 10/40 コマ", 1.25),
+    ("[fx timeline] 100/200 コマ 経過 3.0 秒", 2.5), ("[overlay] 40/40 コマ", 4),
+    ("5/5  照合", 4), ("[overlay] 0/0 コマ", None), ("[fx] technical_pass=True", None),
+])
+def test_progress_only_uses_real_steps_and_frame_counts(message, expected):
+    value, text = start.describe_progress(message)
+    assert value == expected
+    if expected is not None:
+        assert "/5" in text
