@@ -1,10 +1,10 @@
 ==== mv
-usage: mv [-h] [--response-json] {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lipsync} ...
+usage: mv [-h] [--response-json] {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lyric-motion,lipsync} ...
 
 Orpheus: local reproducible music videos
 
 positional arguments:
-  {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lipsync}
+  {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lyric-motion,lipsync}
     fx                  experimental effects engine: camera, layers, local light
     dance               experimental dance compositor: keyed performer on a stage with vertical lyrics
     gate                pre-export mechanical checks and the lyric line table
@@ -17,6 +17,7 @@ positional arguments:
     overlay             experimental: composite transparent layers (PNG sequences / alpha video) over a base and encode
     deliver             experimental: join rendered segments and add the audio into a master MP4
     audio               experimental: records made from the song audio (beat grid, hits), written beside the audio or analysis.json (estimated values), and light keys from the hits
+    lyric-motion        リリックモーション（文字別の透過連番）
     lipsync             歌唱のリップシンク（口形の重み・透過連番）
 
 options:
@@ -25,7 +26,7 @@ options:
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--response-json"], "dest": "response_json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "lipsync"], "required": true, "metavar": null}
+{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lipsync"], "required": true, "metavar": null}
 ==== mv init
 usage: mv init [-h] --audio AUDIO --lyrics LYRICS [--start START] [--duration DURATION] [--fps FPS] [--width WIDTH] [--height HEIGHT] project
 
@@ -1954,6 +1955,29 @@ options:
 {"options": ["--smooth"], "dest": "smooth", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.35, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv lyric-motion
+usage: mv lyric-motion [-h] --fps FPS --frames FRAMES --out OUT --size WIDTH HEIGHT [--font FONT] timing
+
+歌詞を一文字ずつ歌い出しに合わせて動かし、透過PNG連番にする。
+
+positional arguments:
+  timing               UTF-8 JSON with checked cue times in seconds
+
+options:
+  -h, --help           show this help message and exit
+  --fps FPS            frames per second
+  --frames FRAMES      output frame count, from frame 0
+  --out OUT            new output directory (must not exist)
+  --size WIDTH HEIGHT  output canvas in pixels
+  --font FONT          local font file (required for non-ASCII lyrics)
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "timing", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": true, "metavar": null}
+{"options": ["--frames"], "dest": "frames", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--size"], "dest": "size", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "int", "choices": null, "required": true, "metavar": ["WIDTH", "HEIGHT"]}
+{"options": ["--font"], "dest": "font", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 ==== mv lipsync
 usage: mv lipsync [-h] --fps FPS --frames FRAMES --out OUT [--strength STRENGTH] [--mouth W H X Y SIZE] timing
 

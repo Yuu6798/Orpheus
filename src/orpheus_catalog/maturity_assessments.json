@@ -6,6 +6,30 @@
   "assessments": [
     {
       "ids": [
+        "mv.lyric-motion"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-13",
+      "review_basis": "制作時の発音・文字時刻を使った試作との直接照合と、合成素材での動作確認。",
+      "next_review": "次の実制作完了時または補間処理の変更時。",
+      "reason": "試作との照合は1作品に限られ、別の素材での再現性は未確認。",
+      "scope": "時刻を確認した歌詞の文字別の変形と描画順。",
+      "evidence": [
+        {
+          "path": "docs/lyric-motion.md",
+          "section": "確かめたこと",
+          "summary": "19 行、182 文字の試作と残像を含む 9,083 指示で一致。"
+        }
+      ],
+      "limitations": [
+        "同一画素や自動採時の照合は対象外。"
+      ],
+      "promotion_criteria": [
+        "別の実曲の出力で文字の収まりと可読性を確認する。"
+      ]
+    },
+    {
+      "ids": [
         "mv.lipsync"
       ],
       "maturity": "experimental",

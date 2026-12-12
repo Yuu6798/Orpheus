@@ -47,7 +47,7 @@ spec・素材はtimeline配下へ。音はjoinで付ける。quickのhooksを使
 uv run mv export remotion-props P/lyrics --out P/props.json --no-storyboard
 ```
 
-歌詞は **外部PNG**（JIZURA等）か `mv layer render --props P/props.json --composition LyricLayer --out P/layer_runs` で描く。Remotion層にはNode・依存・ブラウザーとloopback通信が要る。loopback禁止なら外部PNGを使う。対象は同寸法・fps・全尺、先頭0から欠番なしのstraight α連番。効果はPNGに焼き、overlayは無変形にする。縦は `ShortsLyricLayer` と[縦用レシピ](stills-shorts.md)を参照。
+歌詞は **外部PNG**（[mv lyric-motion](../lyric-motion.md) 等）か `mv layer render --props P/props.json --composition LyricLayer --out P/layer_runs`。RemotionはNode・依存・ブラウザー・loopback通信が必要。不可なら外部PNG。原寸・同fps・全尺・0始まりの欠番なしstraight α連番に効果を焼き、overlayは無変形。縦は `ShortsLyricLayer` と[縦用レシピ](stills-shorts.md)。
 
 `P/layers.json`（パスはこのファイルからの相対）:
 
