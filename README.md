@@ -159,6 +159,7 @@ uv run --no-sync mv song projects/try --audio song.wav --lyrics words.lrc --imag
 ```
 
 `review.html` を開くと、試写と行ごとの時刻調整、JSON の保存ができます。時刻のない `.txt` も試写に使えます。
+時刻を確認したら、`uv run --no-sync mv song projects/final --from projects/try --lyrics timings.edited.json --reviewed` で再出力できます。保存先に合わせて JSON のパスを指定してください。
 確認後の書き出しや複数枚の画像、縦動画の指定は [手順と設定](docs/song.md#時刻を直して書き出す) を参照してください。
 
 新規の歌詞付きMVは [公開レシピ](docs/recipes/lyric-mv.md) で、音源・歌詞時刻・画像 → fx timeline → 透過PNG → overlay → deliver と進めます。制作前に `mv workflow plan P/timeline.json --purpose fx-timeline --lyrics`、制作後に `mv workflow check P/workflow.json` で現在の入力と出力を照合します。Remotionで歌詞層を描く場合はloopback通信が必要で、禁止された環境でも外部PNGを使えます。実曲の歌詞時刻は試聴で確認し、工程完了と作品採用を分けます。

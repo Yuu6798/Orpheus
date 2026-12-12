@@ -40,7 +40,7 @@ uv run --no-sync mv song projects/test --audio song.wav --lyrics words.lrc --ima
 1. 歌詞の行を押して移動し、「行を反復」で繰り返し聴きます。再生速度も選べます。
 2. 「現在位置」で開始や終了を合わせ、＋と−で 1 コマずつ調整します。本文も編集できます。
 3. 「編集中の歌詞」で調整結果を確認します。動画に描いた文字の更新は次の書き出し時です。
-4. 「時刻表を保存」で `timings.edited.json` がダウンロードされます。例の `projects/test/timings.json` を保存したファイルの場所に置き換えます。
+4. 「時刻表を保存」で `timings.edited.json` がダウンロードされます。例の `timings.edited.json` を保存したファイルの場所に置き換えます。
 
 ページは元ファイルを上書きしません。編集内容はページを閉じる前に保存してください。ページにも歌詞と音量の波形が含まれます。動画の表示に対応しないブラウザーでは MP4 と時刻表を直接開けます。
 
@@ -49,11 +49,24 @@ uv run --no-sync mv song projects/test --audio song.wav --lyrics words.lrc --ima
 時刻と本文を確認したら、同じ素材と調整したファイルで別の出力先に書き出します。
 
 ```sh
-uv run --no-sync mv song projects/final --audio song.wav --lyrics projects/test/timings.json --image sea.jpg --image sky.png --reviewed
+uv run --no-sync mv song projects/final --from projects/test --lyrics timings.edited.json --reviewed
 uv run --no-sync mv workflow check projects/final/workflow.json
 ```
 
 `--reviewed` は利用者が試聴し、時刻を確認したことを表す指定です。`.txt` に直接付けることはできません。確認後の動画は `master.mp4` です。
+
+## もう一度試す
+
+`--from` には前の出力先を指定します。作り直しは別のフォルダーに保存します。例えば、文字を画面の上に移動する試写は次の 1 行です。
+
+```sh
+uv run --no-sync mv song projects/top --from projects/test --anchor upper
+```
+
+- 前の音源と画像、画面サイズ、fps、BPM、文字の動きと位置を使います。`--lyrics` を省くと前の `timings.json` を使います。フォントを明示した場合は今回使うフォントも指定してください。
+- `--image` で画像を入れ替えたり、`--motion` や `--size` を変えたりできます。音源を替えるときは `--from` を外してください。手動で編集したショットやタイムラインを使う場合は [fx の手順](recipes/lyric-mv.md) に進みます。
+- 確認状態は引き継ぎません。試写して確認した場合にだけ `--reviewed` を指定します。
+- 一致した背景と変更のない行の透過画像は、以前の記録と内容を照合してコピーします。足りないコマや編集されたコマは新しいフォルダーで描き直します。`result.json` の `reuse` で再利用の状況が分かります。合成・音付け・検査は毎回行います。
 
 ## 見た目と進行
 
