@@ -1,10 +1,10 @@
 ==== mv
-usage: mv [-h] [--response-json] {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lyric-motion,lipsync,mora-draft} ...
+usage: mv [-h] [--response-json] {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lyric-motion,lipsync,mora-draft,song} ...
 
 Orpheus: local reproducible music videos
 
 positional arguments:
-  {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lyric-motion,lipsync,mora-draft}
+  {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lyric-motion,lipsync,mora-draft,song}
     fx                  experimental effects engine: camera, layers, local light
     dance               experimental dance compositor: keyed performer on a stage with vertical lyrics
     gate                pre-export mechanical checks and the lyric line table
@@ -20,6 +20,7 @@ positional arguments:
     lyric-motion        リリックモーション（文字別の透過連番）
     lipsync             歌唱のリップシンク（口形の重み・透過連番）
     mora-draft          語時刻を試聴してモーラに分ける
+    song                手元の音源・歌詞・画像から MV を作る
 
 options:
   -h, --help            show this help message and exit
@@ -27,7 +28,7 @@ options:
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--response-json"], "dest": "response_json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lipsync", "mora-draft"], "required": true, "metavar": null}
+{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lipsync", "mora-draft", "song"], "required": true, "metavar": null}
 ==== mv init
 usage: mv init [-h] --audio AUDIO --lyrics LYRICS [--start START] [--duration DURATION] [--fps FPS] [--width WIDTH] [--height HEIGHT] project
 
@@ -2028,3 +2029,44 @@ options:
 {"options": [], "dest": "words", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--audio"], "dest": "audio", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+==== mv song
+usage: mv song [-h] [--demo] [--audio AUDIO] [--lyrics LYRICS] [--image IMAGE] [--size WxH] [--fps FPS] [--font FONT] [--motion {float,impact,echo,still}] [--anchor {upper,center,lower}] [--bpm BPM] [--reviewed] [--json] [--quiet] project
+
+音源と LRC・時刻表・テキストの歌詞、静止画から歌詞付き MV を作る。まずは --demo で試す。
+
+positional arguments:
+  project               新しい出力先か空のフォルダー
+
+options:
+  -h, --help            show this help message and exit
+  --demo                合成音と風景のデモを生成（歌声なし）
+  --audio AUDIO         音源ファイル（WAV・MP3 など）
+  --lyrics LYRICS       UTF-8 の .lrc・.json、または試写用の .txt
+  --image IMAGE         静止画。複数枚は --image を繰り返す
+  --size WxH            例 1280x720、720x1280。省略時は最初の画像の向きから選ぶ
+  --fps FPS             1 秒あたりのコマ数（既定 24）
+  --font FONT           歌詞を収録したローカルのフォント
+  --motion {float,impact,echo,still}
+                        文字の出方
+  --anchor {upper,center,lower}
+                        歌詞の位置
+  --bpm BPM             0 秒を拍頭とする既知のテンポ。省略時は拍を照合しない
+  --reviewed            音源と歌詞時刻を確認した後に使う。省略時は試写版
+  --json                結果を JSON で表示
+  --quiet               進捗を省略
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--demo"], "dest": "demo", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--audio"], "dest": "audio", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--lyrics"], "dest": "lyrics", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--image"], "dest": "image", "action": "_AppendAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--size"], "dest": "size", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "WxH"}
+{"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": 24, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--font"], "dest": "font", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--motion"], "dest": "motion", "action": "_StoreAction", "nargs": null, "const": null, "default": "float", "type": null, "choices": ["float", "impact", "echo", "still"], "required": false, "metavar": null}
+{"options": ["--anchor"], "dest": "anchor", "action": "_StoreAction", "nargs": null, "const": null, "default": "lower", "type": null, "choices": ["upper", "center", "lower"], "required": false, "metavar": null}
+{"options": ["--bpm"], "dest": "bpm", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--reviewed"], "dest": "reviewed", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--json"], "dest": "json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}

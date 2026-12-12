@@ -5,6 +5,20 @@
   "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
   "assessments": [
     {
+      "ids": ["mv.song"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-13",
+      "review_basis": "合成素材の通し試験と実曲 1 曲の全尺試写。",
+      "next_review": "次の実曲の確認済み時刻での書き出しまたは工程変更時。",
+      "reason": "他の楽曲や文字組みの異なる言語で試写から確認まで進めるかを継続確認する。",
+      "scope": "歌詞、静止画、音源を使うローカルの fx 動画作成。試写と確認済みの時刻を区別する。",
+      "evidence": [
+        {"path": "docs/song.md", "section": "確かめたこと", "summary": "合成素材で試写から縦の出力までと実曲 19 行の試写を確認。"}
+      ],
+      "limitations": ["歌唱時刻を音源から推定しない。プレーンテキストは下書き専用。"],
+      "promotion_criteria": ["異なる実曲で文字の欠けと時刻の修正を確認し、確認済み時刻で書き出す。"]
+    },
+    {
       "ids": ["mv.mora-draft"],
       "maturity": "experimental",
       "reviewed_on": "2026-12-13",

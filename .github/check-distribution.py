@@ -62,6 +62,10 @@ def check(tmp):
     result = run("python", "-I", "-X", "utf8", str(ROOT / "examples/fx_mv/run.py"), "音付き Example")
     assert result["workflow"] == "complete" and result["technical_pass"] and not result["accepted"]
     assert Path(result["video"]).is_file()
+    demo = run("mv", "--response-json", "song", "新しい MV", "--demo", "--size", "320x180", "--fps", "12", "--quiet")["result"]
+    assert demo["workflow"] == "complete" and demo["technical_pass"] and not demo["accepted"]
+    assert demo["frames"] == 144 and Path(demo["sheet"]).is_file()
+    assert run("orpheus", "docs", "mv.song")["ok"]
     print("Installed wheel smoke passed.")
 
 

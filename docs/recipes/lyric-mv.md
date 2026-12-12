@@ -1,6 +1,6 @@
 # 画像と歌詞から fx で MV を作る
 
-音源・確認済み歌詞・画像からfx timeline → 透過PNG → overlay → 音付き動画へ進む。`workflow.lyric_mv_fx` は実験的。
+手元の音源と画像でまず試すなら [mv song](../song.md)。ここでは fx 各工程を説明する。
 
 ## まず通し例
 
