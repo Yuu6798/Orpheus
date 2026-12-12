@@ -934,6 +934,44 @@
         "他の機種や別の演出での速度、MV制作全体の短縮率、視覚的な好みや歌詞同期の精度"
       ],
       "source": "同一端末で実制作素材の背景を変更前後の描画関数に通し、各コマの時間とRGB配列を比較。"
+    },
+    {
+      "id": "eval.song.windows-encode.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "Windowsで同じ映像の入力間隔を変えても、歌詞の合成動画を同じバイト列で書き出せるか",
+      "targets": [
+        "mv.song"
+      ],
+      "design": "Windows x86-64、Python 3.13.17、同梱FFmpeg 9.0.2。mv song --demo --size 288x162 --fps 12 --motion impact --anchor upper の合成直後のRGB 144コマを固定。音声を加える前のH.264（crf 18）を4本並行で224回ずつ、設定を交互に切り替えて書き出し。0始まりの試行番号 i を乱数の種にし、コマ j が j % 13 == i % 11 のとき0〜13ミリ秒待ってから1コマずつ渡した。設定ごとに全ファイルのSHA-256を集計。",
+      "results": [
+        {
+          "metric": "default_digests",
+          "label": "変更前の異なるハッシュ数",
+          "unit": "digests",
+          "stat": "count",
+          "value": 53,
+          "n": 224
+        },
+        {
+          "metric": "independent_digests",
+          "label": "x264のcpu-independent=1での異なるハッシュ数",
+          "unit": "digests",
+          "stat": "count",
+          "value": 1,
+          "n": 224
+        }
+      ],
+      "headline": "同じ合成映像を各設定で224回書き出すと、変更前は53種類、変更後は全224回が同じバイト列になった。",
+      "limitations": [
+        "Windows 1台の合成デモで入力の待ち時間を変えた負荷試験。実制作での発生率や処理時間の比較には使えない。",
+        "Windowsの共通RGB書き出しに適用。変更前後では圧縮結果が変わりうる。別のエンコーダーやOS、CPU、バージョン間での一致は保証しない。"
+      ],
+      "not_measured": [
+        "知覚上の画質、実曲の歌詞の同期、音声や配布向けの2パス圧縮、処理速度の優劣"
+      ],
+      "source": "Windowsで再生成テストの失敗を再現し、RGBを固定した同一端末で2設定の出力のSHA-256を比較。"
     }
   ]
 }
