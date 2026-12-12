@@ -1,6 +1,9 @@
 """Fixed frame clock and all-or-nothing publication for generated layers."""
 import math
-from contextlib import contextmanager
+import os
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -10,6 +13,49 @@ def add_frame_args(parser):
     parser.add_argument("--fps", required=True, type=float, help="frames per second")
     parser.add_argument("--frames", required=True, type=int, help="output frame count, from frame 0")
     parser.add_argument("--out", required=True, type=Path, help="new output directory (must not exist)")
+
+
+def _canvas_limit(size):
+    """Bound live RGBA canvases, including the one being drawn."""
+    pixels = size[0] * size[1]
+    if pixels < 256 * 256:
+        return 1
+    return max(1, min(os.cpu_count() or 1, 5, (96 * 1024 * 1024) // (4 * pixels)))
+
+
+def write_frames(output, size, count, draw):
+    """Draw on the caller thread and overlap lossless PNG encoding with the next frame.
+
+    The temporary output directory must outlive the writers, even on error. Each
+    worker owns one distinct canvas. Surface every failure before publication.
+    """
+    from PIL import Image
+
+    limit = min(_canvas_limit(size), count)
+    if limit <= 1:
+        for index in range(count):
+            with closing(Image.new("RGBA", size)) as frame:
+                draw(frame, index)
+                frame.save(output / f"{index:06d}.png")
+        return
+
+    def save(frame, path):
+        try:
+            frame.save(path)
+        finally:
+            frame.close()
+
+    Image.preinit()  # Register PNG before the first concurrent save.
+    pending = deque()
+    with ThreadPoolExecutor(max_workers=limit - 1) as pool:
+        for index in range(count):
+            frame = Image.new("RGBA", size)
+            draw(frame, index)
+            pending.append(pool.submit(save, frame, output / f"{index:06d}.png"))
+            if len(pending) == limit:
+                pending.popleft().result()
+        for job in pending:
+            job.result()
 
 
 @contextmanager
