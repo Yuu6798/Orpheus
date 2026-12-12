@@ -12,6 +12,7 @@ fx/render.py からも同じ名前で使える（以前の置き場所）。
 import os
 import shlex
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -43,6 +44,10 @@ def ffmpeg_command(out_path, size, fps, crf, n_frames, audio=None):
                 "-sws_flags", "accurate_rnd+full_chroma_int",
                 "-c:v", "libx264", "-preset", "medium", "-crf", str(crf),
                 "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+    if sys.platform == "win32":
+        # 同じ RGB を pipe に送る間隔だけで x264 の結果が揺れた（Windows 同梱 9.0.2）。
+        # スレッド数や特定の命令セットを固定せず、CPU 依存の近似計算を避ける。
+        command += ["-x264-params", "cpu-independent=1"]
     if audio:
         command += ["-af", audio_filter(audio), "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
     command += ["-frames:v", str(n_frames), "-movflags", "+faststart", str(out_path)]

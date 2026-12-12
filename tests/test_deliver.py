@@ -271,6 +271,23 @@ def test_ffmpeg_command_has_no_thread_queue_size():
         assert command[command.index("-i") - 2:command.index("-i") + 2] == ["-framerate", "24", "-i", "pipe:0"]
 
 
+@pytest.mark.parametrize("platform", ["win32", "darwin", "linux"])
+@pytest.mark.parametrize("audio", [None, {"path": "song.wav", "start": 0, "duration": 1},
+                                   {"silent": True, "duration": 1}])
+def test_reproducible_windows_x264_is_an_output_option(monkeypatch, platform, audio):
+    monkeypatch.setattr(encode.media, "ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(encode.sys, "platform", platform)
+    command = encode.ffmpeg_command("video.mp4", (288, 162), 12, 18, 12, audio)
+    if platform == "win32":
+        assert command.count("-x264-params") == 1
+        index = command.index("-x264-params")
+        assert command[index + 1] == "cpu-independent=1"
+        assert max(i for i, arg in enumerate(command) if arg == "-i") < command.index("libx264") < index
+        assert command[command.index("-crf") + 1] == "18"
+    else:
+        assert "-x264-params" not in command
+
+
 def test_fx_fingerprint_covers_the_shared_writer(monkeypatch, tmp_path):
     from mv_pipeline import fx
     before = fx.fingerprint()
