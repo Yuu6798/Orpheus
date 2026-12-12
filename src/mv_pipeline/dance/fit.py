@@ -8,7 +8,8 @@
     cx      アルファの中心 x
     foot    足元（アルファ 0.5 超の画素が 3 個以上ある最下行の下端）
 
-結果は `<out>/analysis/<clip の sha256>-<key と fit の設定の sha256>.json` にキャッシュする。名前も中身も内容だけで決まる。
+結果は `<out>/analysis/` にキャッシュする。Windows の fit は 2 つのハッシュから 1 つの短い名前を作る。
+fit と rows は、素材・設定・計測値の組が前回と一致するときだけ再利用する。
 
 足元の固定（ground: lock）は、窓の中の最大値（低い方の足 = 接地している足）を取り、続けて同じ窓の最小値を取って
 （最大値だけだと足元の流れより窓の半分だけ先走るので、それを打ち消す）、最後にならす。窓より短いジャンプは残り、窓より
@@ -16,6 +17,7 @@
 """
 import hashlib
 import json
+import sys
 
 import cv2
 import numpy as np
@@ -37,7 +39,33 @@ def settings_digest(key, fit, skip=()):
 
 
 def cache_path(out, clip_sha256, digest):
-    return out / "analysis" / f"{clip_sha256}-{digest}.json"
+    key = f"{clip_sha256}-{digest}"
+    if sys.platform == "win32":
+        # 134 文字の名前では浅いプロジェクトでも os.replace が WinError 3 になる。
+        key = hashlib.sha256(key.encode("utf-8")).hexdigest()
+    return out / "analysis" / f"{key}.json"
+
+
+def _check(clip_sha256, digest, data):
+    # 読み取った内容そのものを照合する。別ファイルにして従来の解析 JSON とその指紋を変えない。
+    payload = json.dumps([clip_sha256, digest, data], sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return {"sha256": hashlib.sha256(payload.encode("utf-8")).hexdigest()}
+
+
+def _cached(path, clip_sha256, digest):
+    try:
+        data = read_json(path)
+        check = read_json(path.with_suffix(".check"))
+        if isinstance(data, dict) and check == _check(clip_sha256, digest, data):
+            return data
+    except (OSError, ValueError, JsonReadError, RecursionError):
+        pass  # 初回、旧形式、書きかけ、壊れたキャッシュは実測し直す
+    return None
+
+
+def _store(path, clip_sha256, digest, data):
+    atomic_json(path, data)
+    atomic_json(path.with_suffix(".check"), _check(clip_sha256, digest, data))
 
 
 def _measure(image, key, scale):
@@ -132,14 +160,13 @@ def analyze(source, key, fit, skip=()):
 
 def load(source, clip_sha256, key, fit, out, skip=()):
     """(解析の結果, キャッシュのパス)。無ければ解析して書く。"""
-    path = cache_path(out, clip_sha256, settings_digest(key, fit, skip))
-    if path.is_file():
-        try:
-            return read_json(path), path
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError, JsonReadError):
-            pass    # 壊れたキャッシュは作り直す
+    digest = settings_digest(key, fit, skip)
+    path = cache_path(out, clip_sha256, digest)
+    cached = _cached(path, clip_sha256, digest)
+    if cached is not None:
+        return cached, path
     result = analyze(source, key, fit, skip)
-    atomic_json(path, result)
+    _store(path, clip_sha256, digest, result)
     return result, path
 
 
@@ -184,15 +211,11 @@ def load_rows(source, clip_sha256, key, scale, out, skip=()):
     名前は sha256 の頭 16 桁ずつにする（Windows のパスの長さの上限に掛かりにくく）。全桁は中に書き、読むときに照合する。"""
     digest = rows_digest(key, scale, skip)
     path = out / "analysis" / f"{clip_sha256[:16]}-rows-{digest[:16]}.json"
-    if path.is_file():
-        try:
-            cached = read_json(path)
-            if cached.get("clip_sha256") == clip_sha256 and cached.get("settings_sha256") == digest:
-                return cached, path
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError, JsonReadError, AttributeError):
-            pass    # 壊れたキャッシュや別の内容は作り直す
+    cached = _cached(path, clip_sha256, digest)
+    if cached is not None and cached.get("clip_sha256") == clip_sha256 and cached.get("settings_sha256") == digest:
+        return cached, path
     result = {**measure_rows(source, key, scale, skip), "clip_sha256": clip_sha256, "settings_sha256": digest}
-    atomic_json(path, result)
+    _store(path, clip_sha256, digest, result)
     return result, path
 
 

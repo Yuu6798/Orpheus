@@ -156,7 +156,8 @@ uv run mv dance accept projects/dancedemo/dance_runs/<run_id> --decision accepte
 - 足元は、アルファ 0.5 超の画素が 3 個以上ある最下行。接地の位置は窓の最大値（低い方の足）を取った後に同じ窓の最小値を取る（最大値だけだと、足元の流れより窓の半分だけ先走るため）。
 - `analysis_scale`（既定 0.5）: 解析の解像度の比。
 - `clips[].fit: false` で、そのクリップだけ外して `placement` のまま置く。
-- 解析はクリップを 1 回だけ読み、`<out>/analysis/<clip の sha256>-<key と fit の設定の sha256>.json` にキャッシュする（内容だけで決まる）。path と sha256 を manifest に残す。
+- 解析結果を `<out>/analysis/` に保存し、パスと SHA-256 を manifest に残す。ファイル名はクリップと設定の SHA-256 を `-` でつないだもの。Windows では長いパスを避けるため、その文字列の SHA-256 を使う。
+- fit・rows ともに、クリップ・設定・解析結果の組を隣の `.check` と照合する。照合できないときは測り直す。古いキャッシュを使っていたプロジェクトは更新後、初回だけ解析をやり直す。過去の記録を確認するときは manifest のパスを参照する。
 
 注意:
 
