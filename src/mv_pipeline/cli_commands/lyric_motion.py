@@ -5,7 +5,7 @@ import math
 
 from ..io import atomic_json, read_json
 from ..lyric_motion import LyricMotion
-from ._sequence import add_frame_args, new_sequence
+from ._sequence import add_frame_args, new_sequence, write_frames
 
 
 def _lyric_motion_parser(commands):
@@ -87,6 +87,10 @@ def _painter(font_path, characters):
             raise ValueError(f"no visible glyph: {char!r}")
         return cel.crop(bbox)
 
+    @lru_cache(maxsize=128)
+    def scaled(char, rgb, outline, size):
+        return stamp(char, rgb, outline).resize(size, Image.Resampling.LANCZOS)
+
     def paint(glyph, color, outline):
         if glyph.size <= 1 or glyph.opacity < .008:
             return
@@ -97,10 +101,17 @@ def _painter(font_path, characters):
         size = tuple(max(1, round(v * scale)) for v in tile.size)
         if max(size) > 8192:
             raise ValueError("rendered glyph too large")
-        tile = tile.resize(size, Image.Resampling.LANCZOS)
+        # Reuse repeated sizes during a held note. Cache at most 8 MiB of pixels.
+        shared = size[0] * size[1] <= 128 * 128
+        if shared:
+            tile = scaled(glyph.char, color, outline, size)
+        else:
+            tile = tile.resize(size, Image.Resampling.LANCZOS)
         if glyph.angle:
             tile = tile.rotate(glyph.angle, Image.Resampling.BICUBIC, expand=True)
         if glyph.opacity < 1:
+            if shared and not glyph.angle:
+                tile = tile.copy()  # Changing opacity must not mutate the cached stamp.
             tile.putalpha(tile.getchannel("A").point(lambda a: a * glyph.opacity))
         return tile, glyph.x - tile.width / 2, glyph.y - tile.height / 2
 
@@ -185,8 +196,6 @@ def _layout(args, rows, phrases, paint):
 
 
 def lyric_motion_command(args):
-    from PIL import Image
-
     width, height = args.size
     if not (0 < width <= 8192 and 0 < height <= 8192):
         raise ValueError("--size needs two sides in 1..8192")
@@ -212,11 +221,12 @@ def lyric_motion_command(args):
             adjusted, phrases, report = _layout(args, rows, phrases, paint)
             atomic_json(output / "timing.json", adjusted)
             result["layout"] = dict(report, timing=str(args.out / "timing.json"))
-        for index in range(args.frames):
+
+        def draw(canvas, index):
             t = index / args.fps
-            canvas = Image.new("RGBA", (width, height))
             for phrase in phrases:
                 for tile, x, y in _tiles(phrase, paint, t):
                     canvas.alpha_composite(tile, (round(x), round(y)))
-            canvas.save(output / f"{index:06d}.png")
+
+        write_frames(output, (width, height), args.frames, draw)
     return result

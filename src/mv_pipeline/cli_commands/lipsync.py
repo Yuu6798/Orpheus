@@ -5,7 +5,7 @@ from pathlib import Path
 from ..io import atomic_json, read_json
 from ..lipsync import LipSync
 from ..mouth_track import MouthPose, MouthTrack
-from ._sequence import add_frame_args, new_sequence
+from ._sequence import add_frame_args, new_sequence, write_frames
 
 
 def _lipsync_parser(commands):
@@ -111,17 +111,14 @@ def lipsync_command(args):
     voice = LipSync(notes)
     canvas, pose_at = _placement(args)
     with new_sequence(args) as run:
+        samples = [voice.weights(i / args.fps, strength=args.strength) for i in range(args.frames)]
         if pose_at:
-            from PIL import Image
             (run / "mouth").mkdir()
-        samples = []
-        for index in range(args.frames):
-            weights = voice.weights(index / args.fps, strength=args.strength)
-            samples.append(weights)
-            if pose_at:
-                frame = Image.new("RGBA", canvas)
-                _place(frame, weights, pose_at(index))
-                frame.save(run / "mouth" / f"{index:06d}.png")
+
+            def draw(frame, index):
+                _place(frame, samples[index], pose_at(index))
+
+            write_frames(run / "mouth", canvas, args.frames, draw)
         atomic_json(run / "weights.json", {"fps": args.fps, "frames": samples})
     return {"weights": str(args.out / "weights.json"), "mora": len(notes), "frames": args.frames,
             "fps": args.fps, "layer": str(args.out / "mouth") if pose_at else None}
