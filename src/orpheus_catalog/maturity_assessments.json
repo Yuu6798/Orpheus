@@ -6,6 +6,30 @@
   "assessments": [
     {
       "ids": [
+        "mv.lipsync"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-12",
+      "review_basis": "制作時の発音・文字時刻を使った試作との直接照合と、合成素材での動作確認。",
+      "next_review": "次の実制作完了時または補間処理の変更時。",
+      "reason": "試作との照合は1作品に限られ、別の素材での再現性は未確認。",
+      "scope": "確認した発音の時刻から五母音と閉口の重みを作る。",
+      "evidence": [
+        {
+          "path": "docs/lipsync.md",
+          "section": "確かめたこと",
+          "summary": "223 発音、2,651 コマで試作と重みの差が 0。"
+        }
+      ],
+      "limitations": [
+        "時刻の推定と顔追跡は対象外。"
+      ],
+      "promotion_criteria": [
+        "別の実曲で口形と息継ぎを確認する。"
+      ]
+    },
+    {
+      "ids": [
         "model3d.blender.run_script"
       ],
       "maturity": "verified",

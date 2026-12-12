@@ -22,6 +22,7 @@ from .cli_commands.layer import _layer_parser, layer_command
 from .cli_commands.overlay import _overlay_parser, overlay_command
 from .cli_commands.deliver import _deliver_parser, deliver_command
 from .cli_commands.audio import _audio_parser, audio_command
+from .cli_commands.lipsync import _lipsync_parser, lipsync_command
 from .io import PipelineError, atomic_json, read_json
 from .runner import project_lock
 
@@ -74,6 +75,7 @@ def parser(*, response_json=False):
     _overlay_parser(commands)
     _deliver_parser(commands)
     _audio_parser(commands)
+    _lipsync_parser(commands)
     return p
 
 
@@ -110,6 +112,7 @@ def _run(function, args):
 # まとまりごとの組み立て（_X_parser）と処理（X_command）は mv_pipeline/cli_commands/ にある（上で読み、ここから出し直す）。
 
 GROUP_COMMANDS = {"fx": fx_command, "dance": dance_command, "gate": gate_command, "handoff": handoff_command,
+                  "lipsync": lipsync_command,
                   "inspect": inspect_command, "workflow": workflow_command, "export": export_command, "overlay": overlay_command,
                   "sheet": sheet_command, "layer": layer_command, "deliver": deliver_command, "audio": audio_command}
 
