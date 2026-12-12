@@ -124,7 +124,16 @@ def _build(root, args, progress):
     if not bpm:
         workflow.omit(plan["plan"], "beats", "歌詞行の時刻に合わせる構成。BPM の指定がなく拍の照合は省略。")
     progress(f"2/5  歌詞 {len(props['lines'])} 行を {props['duration_frames']} コマに描画")
-    draw(root / "frames", cached=cache)
+    total = props["duration_frames"]
+    every = max(1, min(args.fps, round(total / 20)))
+
+    def reuse(index):
+        if index and index % every == 0:
+            progress(f"[lyrics] {index}/{total} コマ")
+        return cache(index)
+
+    draw(root / "frames", cached=reuse)
+    progress(f"[lyrics] {total}/{total} コマ")
     report = frames_timeline.write([root / "frames"], root / "props.json", "band", root / "lyric-timeline.json",
                                    split_on_gaps=True)
     require(not report["unseen_lines"] and not report["differing"], f"歌詞の実表示と時刻が合いません: {report}")

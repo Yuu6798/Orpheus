@@ -27,7 +27,7 @@ def _song_parser(commands):
     parser.add_argument("--quiet", action="store_true", help="進捗を省略")
 
 
-def song_command(args):
+def render_song(args, progress):
     if args.from_project and (args.demo or args.audio):
         raise PipelineError("--from は --demo、--audio と併用できません。別の音源なら新しく試写してください")
     if args.demo and (args.audio or args.lyrics or args.image or args.reviewed or args.bpm is not None):
@@ -49,7 +49,11 @@ def song_command(args):
     if args.bpm is not None and not (type(args.bpm) in (int, float) and 0 < args.bpm <= 600):
         raise PipelineError("--bpm は 0 より大きく 600 以下の数値にしてください")
 
-    result = song.run(args, (lambda _: None) if args.quiet else _progress)
+    return song.run(args, progress)
+
+
+def song_command(args):
+    result = render_song(args, (lambda _: None) if args.quiet else _progress)
     if args.json:
         return result
     state = {"unreviewed": "試写版", "user_confirmed": "確認済み時刻の動画", "synthetic_fixture": "デモ（合成音・歌声なし）"}
