@@ -1957,20 +1957,24 @@ options:
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv lyric-motion
-usage: mv lyric-motion [-h] --fps FPS --frames FRAMES --out OUT --size WIDTH HEIGHT [--font FONT] timing
+usage: mv lyric-motion [-h] --fps FPS --frames FRAMES --out OUT --size WIDTH HEIGHT [--font FONT] [--avoid-faces AVOID_FACES] [--face-margin FACE_MARGIN] timing
 
 歌詞を一文字ずつ歌い出しに合わせて動かし、透過PNG連番にする。
 
 positional arguments:
-  timing               UTF-8 JSON with checked cue times in seconds
+  timing                UTF-8 JSON with checked cue times in seconds
 
 options:
-  -h, --help           show this help message and exit
-  --fps FPS            frames per second
-  --frames FRAMES      output frame count, from frame 0
-  --out OUT            new output directory (must not exist)
-  --size WIDTH HEIGHT  output canvas in pixels
-  --font FONT          local font file (required for non-ASCII lyrics)
+  -h, --help            show this help message and exit
+  --fps FPS             frames per second
+  --frames FRAMES       output frame count, from frame 0
+  --out OUT             new output directory (must not exist)
+  --size WIDTH HEIGHT   output canvas in pixels
+  --font FONT           local font file (required for non-ASCII lyrics)
+  --avoid-faces AVOID_FACES
+                        reposition whole phrases using projected faces.json from mv gate faces
+  --face-margin FACE_MARGIN
+                        gap from faces, canvas edges and other phrases in pixels (default 4% of short side)
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "timing", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -1979,6 +1983,8 @@ options:
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--size"], "dest": "size", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "int", "choices": null, "required": true, "metavar": ["WIDTH", "HEIGHT"]}
 {"options": ["--font"], "dest": "font", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--avoid-faces"], "dest": "avoid_faces", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--face-margin"], "dest": "face_margin", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv lipsync
 usage: mv lipsync [-h] --fps FPS --frames FRAMES --out OUT [--strength STRENGTH] [--mouth W H X Y SIZE | --mouth-track MOUTH_TRACK] timing
 
