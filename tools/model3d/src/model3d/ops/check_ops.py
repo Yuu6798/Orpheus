@@ -4,6 +4,7 @@ import math
 
 from ..io import ToolError, atomic_json, read_json
 from . import StepResult, register, require, selected
+from . import execution
 from . import starter_parameters
 
 
@@ -235,6 +236,7 @@ def check_penetration(inputs, parameters, outputs, context):
 
 
 @register("check.continuity", inputs=("track",), outputs=("report",),
+          capability=execution.LOCAL,
           summary="コマごとの点の列で、前のコマからの移動が max_jump を超えないことを検査する")
 def check_continuity(inputs, parameters, outputs, context):
     require(inputs, ("track",), "check.continuity")
@@ -275,6 +277,7 @@ def _jitter_frames(inputs, parameters):
 
 
 @register("check.jitter", inputs=("blend", "track"), outputs=("report",), cacheable=False,
+          capability=execution.BLENDER,
           summary="布などのメッシュ（objects）のちらつきを測る: コマごとに頂点を骨（bone）から見た座標で読み（Blender の中で）、"
                   "前後のコマの中間からのずれ（2 階差分の半分）の平均・99 百分位・最大と、jump_mm（既定 4）を超えた割合、ずれの大きい"
                   "コマと頂点を出す。体の動きそのものは骨から見ると動かないので、布の震えや 1 コマだけの跳びが残る。コマは入力 track "
@@ -347,6 +350,7 @@ _MOTION_BASE = {"fps", "bend_min_deg", "contact_height", "skate_speed", "floor_t
 
 
 @register("check.motion", inputs=("points",), outputs=("report",),
+          capability=execution.LOCAL,
           summary="motion.prepare_keypoints の points（npz）の動きを数で測る: 膝とつま先の食い違い・接地中の足の滑り・"
                   "床へのめり込み・1 コマの移動・骨の長さのぶれ。しきい値（max_swivel_deg など）を渡したときだけ合否を出す。好みは判定しない")
 def check_motion(inputs, parameters, outputs, context):
@@ -384,6 +388,7 @@ UV_STRETCH_PARAMETERS = {"texture_size", "threshold", "max_over", "max_degenerat
 
 
 @register("check.uv_stretch", inputs=("mesh", "texture"), outputs=("report",),
+          capability=execution.LOCAL,
           summary="uv の伸び（三角形の、テクスチャの画素での周長 / 3D の周長を中央値で割った値）を測る: 百分位・threshold（既定 8）を"
                   "超える三角形の数・3D で潰れた三角形の数・三角形の uv の幅（画素）。テクスチャの大きさは入力 texture の画像か、"
                   "パラメーター texture_size（[幅, 高さ] か 1 つの数）。しきい値（max_over・max_degenerate）を渡したときだけ合否を出す")
@@ -471,6 +476,7 @@ def frame_sides(inputs, parameters, recipe_dir):
 
 
 @register("check.frames", inputs=("left", "right"), outputs=("report", "view"), cacheable=False,
+          capability=execution.LOCAL,
           summary="2 つのコマの並び（描いたコマの一覧か、コマのフォルダ）を、同じ T どうしで画素で比べる: 同じコマの数・違う画素の数・"
                   "いちばん大きい値の差・色の差の平均・透けの違い・差の大きさごとの画素の数・違いの大きいコマ。片方にしか無いコマと大きさの"
                   "違うコマも並べる。view で [左 | 右 | 差 × amplify] の PNG。zone（数える範囲の枠と差のしきい）で、変わった画素を"
@@ -560,6 +566,7 @@ def drawn_mark_settings(parameters):
 
 
 @register("check.drawn_mark", inputs=("reference", "image"), outputs=("report",),
+          capability=execution.LOCAL,
           summary="描いた印（口など）のずれを、目で読まずに色で測る（Blender なし）: もとの絵の window の中の印の色（reference_rule）の"
                   "いちばん大きいかたまりと、描いた絵のそのまわり（もとの印の枠を search_margin 広げた枠。端を含む）の印の色（mark_rule）の"
                   "かたまりの、左右の端・中心・真ん中の"
@@ -619,6 +626,7 @@ def _int_list(value, key):
 
 
 @register("check.blend_match", inputs=("left", "right"), outputs=("report",), cacheable=False,
+          capability=execution.BLENDER,
           summary="2 つの .blend を比べる: 物体の有無・シーン・メッシュごとの頂点（物体の中の座標）・面のつなぎ・uv・属性・置き場所、"
                   "骨の名前・静止・姿勢（pose_frames。all は全部のコマ）、evaluate なら frames の変形した世界の形（sha256 と等間隔の頂点）。"
                   "mute_pose_constraints で左右を指定して骨の拘束を外し、evaluated_distances で全頂点の距離を測れる。"
@@ -766,6 +774,7 @@ def _color_items(value, side, parameters, recipe_dir):
 
 
 @register("check.colors", outputs=("report",), cacheable=False,
+          capability=execution.COLORS,
           summary="色の数を、絵の組で比べる: 参考の絵（left）とこちらの絵（right。どちらも絵のパスか、動画 video と時刻 at 秒のコマ）の、"
                   "明るさ（0.2126 R + 0.7152 G + 0.0722 B。表示の値）の平均・5 %・50 %・95 %、R・G・B の平均、緑÷赤・青÷赤、彩度の平均"
                   "（OpenCV の 8 ビットの HSV の S と同じ計算）、決めた所（spots。中心と半径の正方形）の色の平均・いちばん大きい値・白飛びの"

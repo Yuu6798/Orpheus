@@ -6,6 +6,7 @@ from pathlib import Path
 
 from ..io import ToolError, atomic_json, read_json
 from . import StepResult, register, require
+from . import execution
 
 MARKS_PARAMETERS = {"dance", "landing", "extremes", "hits"}
 SCREEN_PARAMETERS = {"points", "frames", "margin", "dance", "strict", "report_only"}
@@ -88,6 +89,7 @@ def marks_settings(parameters):
 
 
 @register("plan.motion_marks", inputs=("path",), outputs=("marks",),
+          capability=execution.LOCAL,
           summary="出来事の時刻の候補を拾う: 骨の通り道（path。model3d-bone-path/0.1）から、足の着地（landing: 下りて止まる標本）、"
                   "点を向き（axis）に写した値の山か谷（extremes: しゃがみの底・指先がいちばん前など）、曲の打音の秒（hits）が届く最初の動きの"
                   "コマを出す（marks: model3d-motion-marks/0.1）。コマの番号は出来事の表に frame でそのまま書ける。拾うだけで、どれを"
@@ -186,6 +188,7 @@ def on_screen(settings, cameras, path=None):
 
 
 @register("check.on_screen", inputs=("cameras", "path"), outputs=("report",),
+          capability=execution.LOCAL,
           summary="世界の点（points。[x, y, z] か骨の通り道の点 + offset）が、カメラの控え（cameras。model3d-cameras/0.1）のコマ（frames。"
                   "省くと全部）の画面のどこに映るかを出す（x・y は 0〜1、0 が左・上。奥行き m）。margin（割合）の内側に無い点・カメラの"
                   "後ろの点を数える（全部が内側なら合格。report_only で数を出すだけ）。縦長の画面は横が狭いので、出来事を置く前に使う。"
@@ -251,6 +254,7 @@ def offset_settings(parameters):
 
 
 @register("motion.bone_offset", inputs=("blend",), outputs=("offsets",), cacheable=False,
+          capability=execution.BLENDER,
           summary="メッシュの決まった所（targets: 物体 object の、箱 box の中でいちばん高い・低い頂点、点 near にいちばん近い頂点、頂点の"
                   "番号 index）を、決めた姿勢（frame）で、骨（bone）の付け根から先へ at の割合の所から見た骨の軸（x・y・z。長さ 1）の位置"
                   "（m）に直す（Blender の中で。変形した後のメッシュ）。offsets（model3d-bone-offset/0.1）の points は、motion.bone_path の"

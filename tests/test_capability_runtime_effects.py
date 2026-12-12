@@ -131,3 +131,20 @@ def test_real_model3d_registry_marks_review_examples_when_available():
     assert by_id["model3d.check.eyes"]["requires"]["external_process"]["mode"] == "never"
     assert by_id["model3d.blender.run_script"]["requires"]["external_process"]["mode"] == "always"
     assert by_id["model3d.render.assemble"]["requires"]["tools"] == ["ffmpeg"]
+
+
+def test_model3d_catalog_distinguishes_required_tools_from_optional_decoding():
+    pytest.importorskip("model3d.ops")
+    component, capabilities = catalog._model3d_capabilities()
+    assert component["available"], component.get("reason")
+    req = {item["id"]: item["requires"] for item in capabilities}
+    assert req["model3d.plan.shots"]["external_process"]["mode"] == "never"
+    assert req["model3d.motion.spring_bones"]["tools"] == ["blender"]
+    assert req["model3d.motion.spring_bones"]["tool_requirements"][0]["context_tool"] == "blender"
+    for name in ("render.assemble", "check.video_frames", "check.colors"):
+        entry = req[f"model3d.{name}"]
+        assert entry["tools"] == ["ffmpeg"]
+        tool, = entry["tool_requirements"]
+        assert tool["context_tool"] == "ffmpeg"
+        assert tool.get("required", True) == (name != "check.colors")
+    assert req["model3d.check.colors"]["external_process"]["mode"] == "opt-in"

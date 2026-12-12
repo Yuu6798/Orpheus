@@ -7,6 +7,7 @@ from pathlib import Path
 from .. import contracts
 from ..io import ToolError, atomic_json, resolve_path, safe_path
 from . import StepResult, register, require
+from . import execution
 from .assemble_ops import consecutive
 from .finish_ops import _real, _span, write_frames
 
@@ -79,7 +80,7 @@ def _composite(base, effect, face, mode, opacity, protection, feather):
           cacheable=False,
           summary="再描画したコマを差し替え、指定区間の透過 PNG 効果を合成する。head パスで顔の上の効果だけを弱められる。"
                   "区間外は前回の出力か土台をバイト単位で写す。出力 frames は render.assemble へ渡せる。",
-          capability={"aliases": ["VFX 顔保護", "差分コンポジット", "partial recomposite"],
+          capability={**execution.LOCAL, "aliases": ["VFX 顔保護", "差分コンポジット", "partial recomposite"],
                       "tags": ["render", "composite", "mask"]})
 def composite_fx(inputs, parameters, outputs, context):
     from .finish_ops import _refuse

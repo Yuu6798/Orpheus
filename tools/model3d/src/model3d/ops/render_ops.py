@@ -6,6 +6,7 @@ from pathlib import Path
 
 from ..io import ToolError, atomic_json, resolve_path, sha256
 from . import StepResult, number, register, require
+from . import execution
 
 RENDER_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "stage_render.py"
 RENDER_PARAMETERS = {"blender", "resolution", "samples", "raytracing", "bloom", "bone_prefix", "fps", "camera", "outline", "stage",
@@ -202,6 +203,7 @@ def _stage_files(track, frames_dir, only):
 
 
 @register("render.stage", inputs=("blend", "track"), outputs=("frames", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="塗りと輪郭線を付けたキャラ（blend）を、舞台（床・LED の壁・トラス・光の柱）と 4 つのスポットの中で、コマごとに "
                   "PNG に描く（Blender の EEVEE）。トラック（model3d-stage-track/0.1）があれば、そのコマの並びとカメラ・舞台・光・"
                   "塗りの値で、無ければシーンの全コマを腰を追う正面のカメラと動かない光で描く。輪郭線の太さはカメラの距離で"
@@ -330,6 +332,7 @@ def _prepare_settings(parameters):
 
 
 @register("render.prepare_push", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="render.stage の push（描く直前の押し出し）の準備（Blender の中で）。colliders: 元のメッシュ（脚など）を写し、"
                   "穴をふさいで外向きの閉じた当たりにし、面を減らしてなめらかにし、元と同じ骨で動かす（描かない）。groups: 骨"
                   "（bones とその子孫）に重みのある頂点を種に、高さ top より下でつながった部分（帯の垂れなど）を選び、上の端から "
@@ -784,6 +787,7 @@ def _passes_key(inputs, settings, blender, addons, extensions, bones_used):
 
 
 @register("render.passes", inputs=("blend", "track", "cameras", "bones"), outputs=("passes", "cameras", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="キャラ（blend）を要素に分けて、Blender の簡易描画（Workbench）でコマごとに描く: room（部屋の物体）・char（人物の"
                   "色の絵のまま。透けの PNG）・shade（白い人物にスタジオの光）・disc（踊り手の点の真下の床の円）・head（顔の物体だけ白）。"
                   "mirror を書くと、char・shade をカメラを床の面で反転して描いた r<要素>（床への映り込み）も描く。"
@@ -953,6 +957,7 @@ def _box_settings(parameters, image_size):
 
 
 @register("render.box_room", inputs=("blend", "image"), outputs=("blend", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="1 枚の背景の絵（image）を、基準のカメラ（焦点距離・主点・床からの高さ）から床と奥の壁に投影して張った「箱の部屋」を"
                   "キャラの .blend（blend）に足す（Blender の中で）。基準のカメラから見ると絵と同じ画になり、カメラが動くと床と壁が"
                   "ずれて奥行きが出る。踊り手の立つ所（絵の画素）が世界の原点、scale 倍が m。絵の届かない向きは暗い箱（shell）で囲う。"
@@ -1078,6 +1083,7 @@ def _part_settings(parameters):
 
 
 @register("render.part_colors", inputs=("blend",), outputs=("frames", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="部位を色分けして描く診断の絵（Blender の簡易描画）: bone_meshes のメッシュは頂点ごとにいちばん重みの大きい頂点グループの"
                   "名前の頭（bone_colors）で、ほかのメッシュは物体ごとに 1 色（object_colors）。show で描画から隠した物（布の身代わり・"
                   "当たり判定の写し）も描き、hide の物は描かない。カメラは狙う点の方位 yaw から水平に。コマ（frames。小数も）か静止姿勢（poses）ごとに "
