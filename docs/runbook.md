@@ -13,6 +13,11 @@ uv run mv init projects/song-a --audio song.wav --lyrics lyrics.txt --start 60 -
 uv run mv analyze projects/song-a
 ```
 
+`mv init` は素材を一時フォルダーで確認してから、プロジェクトのファイルを配置します。
+歌詞の文字コードや音声の読み込みで止まったら入力を直し、同じコマンドを再実行できます。
+既存の入力・設定と保存先が重なる場合は、新しいプロジェクト名を指定してください。
+同時実行を防ぐ `.lock` ファイルは終了後も残ります。
+
 初期設定は1920×1080・30fps。`--width`、`--height`、`--fps`で変更可能です。
 時刻の0秒は切り出し音源の先頭です。元曲の開始秒と元ファイルのハッシュは別に残ります。
 analyzeは拍・BPM候補を計算し、RMSをwork/librosa.jsonに保存します。歌詞時刻やサビラベルを推測して確定扱いにはしません。

@@ -12,12 +12,12 @@ curve_frames）、曲の出来事の時刻（cues の drop・seam・end_card）�
 import json
 import math
 import wave
-from pathlib import Path
 
 import cv2
 import numpy as np
 from PIL import Image
 
+from ..creation import demo_directory
 from ..fx import render as fxrender
 from . import SCHEMA_V01, SCHEMA_V02, SCHEMA_VERSION
 
@@ -244,8 +244,7 @@ def _write_spec(directory, spec):
 
 
 def create(directory, width=540, height=960, duration=6.0, fps=24, schema="0.3"):
-    directory = Path(directory)
-    directory.mkdir(parents=True, exist_ok=True)
+    directory = demo_directory(directory)
     clip_w, clip_h = 2 * (width // 3), 2 * (height // 3)   # 素材は出力より小さい。人物の縮尺を確かめるため
     if schema == "0.1":
         half = duration / 2

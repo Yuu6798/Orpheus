@@ -27,6 +27,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
+from ..creation import demo_directory
 from ..io import PipelineError, atomic_json
 from . import SCHEMA_VERSION
 
@@ -302,8 +303,7 @@ def create(directory, width=960, height=540, duration=10.0, fps=24, look=False):
         raise PipelineError(f"--width / --height は偶数で 160x90 以上にしてください: {width}x{height}")
     if not 0.5 <= duration <= 600 or not 1 <= fps <= 120:
         raise PipelineError(f"--duration は 0.5〜600 秒、--fps は 1〜120 にしてください: {duration}, {fps}")
-    directory = Path(directory)
-    directory.mkdir(parents=True, exist_ok=True)
+    directory = demo_directory(directory)
     base, subject, ground, depth = _scene(width * SUPER, height * SUPER)
     _save(directory / "base.png", lambda p: Image.fromarray(base).save(p, format="PNG"))
     _save(directory / "mask_subject.png", lambda p: Image.fromarray(subject).save(p, format="PNG"))

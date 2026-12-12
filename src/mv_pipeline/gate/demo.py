@@ -23,10 +23,10 @@ DIR に書くもの:
 import json
 import math
 import wave
-from pathlib import Path
 
 import numpy as np
 
+from ..creation import demo_directory
 from ..io import PipelineError, atomic_json
 from .checks import EPS, _nearest
 
@@ -87,8 +87,7 @@ def beat_grid(bpm, duration, beats_per_bar=4, downbeats=True):
 
 def create(directory, duration=10.0, fps=30, bpm=120.0, beats_per_bar=4, downbeats=True, shifts=None, flashes=None,
            flash_align="beat", attack_ms=30.0, floor_db=-40.0, width=1080, height=1920):
-    directory = Path(directory)
-    directory.mkdir(parents=True, exist_ok=True)
+    directory = demo_directory(directory)
     onsets = [o for o in TRUE_ONSETS if o + 0.5 < duration]
     if not onsets:
         raise PipelineError(f"--duration {duration} では行を置けません（最初の歌い出しは {TRUE_ONSETS[0]} 秒）")

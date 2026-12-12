@@ -18,12 +18,12 @@ expected.json に入れたコマと分類を書く（テストと CI の確か�
 """
 import json
 import math
-from pathlib import Path
 
 import cv2
 import numpy as np
 from PIL import Image
 
+from ..creation import demo_directory
 from ..fx import render as fxrender
 
 GREEN = (0, 255, 0)
@@ -100,8 +100,7 @@ def _frame(width, height, i, fps, spans):
 
 def create(directory, width=216, height=384, fps=24, duration=4.0, anomalies=None):
     """anomalies は入れる異常の名前（None = 全部、空 = 異常の無い素材）。"""
-    directory = Path(directory)
-    directory.mkdir(parents=True, exist_ok=True)
+    directory = demo_directory(directory)
     n = int(round(duration * fps))
     names = None if anomalies is None else set(anomalies)
     unknown = (names or set()) - {name for name, *_ in ANOMALIES}
