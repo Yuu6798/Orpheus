@@ -51,7 +51,8 @@
    ```sh
    uv run mv overlay --base P/fx_runs/<run_id>/timeline.mp4 --layers P/layers.json --crf 16
    ```
-   - workflowへ渡す連番は同寸法・同fps・全尺のstraight α。影・帯・拡縮・不透明度・時刻移動はPNGに焼く。欠番を透明で埋めて完了扱いにしない。文字の重なる位置に複数行を出す場合は行別連番にして `gate timeline --frames DIR:行id` で測る。
+   - workflowへ渡す連番は同寸法・同fps・全尺のstraight α。影・帯・拡縮・不透明度・時刻移動はPNGに焼く。欠番を透明で埋めて完了扱いにしない。同じ場所で歌詞を切り替え、各行の間が1コマ以上空くなら [1層での表示計測と顔の確認](../workflow.md#同じ位置に出る歌詞と顔を確認する) に従い `gate timeline --frames DIR --split-on-gaps` を使える。重なる場合は行別連番にして `gate timeline --frames DIR:行id` で測る。
+   - `ShortsLyricLayer` で文字や位置だけを直した場合は `layer render` に `--reuse-from 前回のrunディレクトリ` を追加できる。顔に重なった行は props のその行だけに `"raise_px": 230` のように上へ動かす量を画素で指定し、修正後の連番で再検査する。詳細は [差分描画の条件](../remotion-props.md)。
 6. **音と書き出し**: `uv run mv deliver join P/fx_runs/<run_id>/overlay_runs/<run_id>/overlay.mp4 --out P/master.mp4 --audio P/song.wav`（頭 0.02 秒・終わり 0.25 秒のフェードが既定）。
 7. **確かめる**:
    ```sh

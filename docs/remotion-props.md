@@ -30,7 +30,8 @@ Remotion の連番の描画を工程として包み、run と台帳に残す。
 ```sh
 uv run mv layer render --props props.json --out runs/layer                      # 既定: renderer/src/layer-index.tsx の LyricLayer
 uv run mv layer render --props props.json --entry my/lyrics.tsx --composition Lyrics --public fonts/ --twice
-uv run mv layer render --props props.json --composition ShortsLyricLayer                 # 縦の Shorts 用（操作部品の目安を避けて置く）
+uv run mv layer render --props props.json --composition ShortsLyricLayer --out runs/layer  # 縦の Shorts 用（操作部品の目安を避けて置く）
+uv run mv layer render --props edited.json --composition ShortsLyricLayer --out runs/layer --reuse-from runs/layer/RUN_ID
 ```
 
 - 既定のエントリ `renderer/src/layer-index.tsx` は、props（remotion-props/0.1）を読んで見えている行だけを透過で置く最小のコンポジション `LyricLayer`（`renderer/src/LyricLayer.tsx`。拍のコマで字を少し大きくする）。自分のコンポジションは `--entry` / `--composition` で差し替える。
@@ -42,6 +43,12 @@ uv run mv layer render --props props.json --composition ShortsLyricLayer        
 - `--renderer` で描画スクリプトを差し替えられる（同じ引数と、標準出力の最後の行の JSON の決まり）。テストは Remotion を呼ばない代役で確かめる。描画スクリプトの標準出力と標準エラーは `render.log`（UTF-8）に残す。Python の描画スクリプトには `PYTHONIOENCODING=utf-8` を渡す（利用者が決めていればそれを使う）。
 - 連番の中身の良し悪しは判定しない。見るのは `mv sheet`、重ねるのは `mv overlay`、timeline を起こすのは `mv gate timeline`。
 - 2026-11-08 にこの環境（Linux、Remotion 4.0.532、Remotion が用意した Chromium）で、192×320・12 コマの `LyricLayer` を `--twice` で描き、全コマの sha256 が一致した。実作品の連番では未確認。
+
+### Shorts の一部の行を直す
+
+1. `--composition ShortsLyricLayer` で描いた結果の `run_dir` を控える。元の props を複製して、対象行の `display` を直す。顔と重なるときは、その行の `raise_px` を例えば `230` にすると、標準の位置から230画素上がる。既定は0。画面の高さの78%未満の非負整数を使う。長い行の上端や顔との重なりは別途確認する。
+2. 編集した props で同じコマンドに `--reuse-from 前のrun_dir` を付ける。表示区間と拍が同じなら、変更行の通常時・拍の絵だけを描く。全コマを新しい連番にコピーし、`incremental` に描いた枚数（`rendered_frames`）、差し替えたコマ数（`replaced_frames`）、前版から使ったコマ数（`reused_frames`）を残す。
+3. 寸法・時刻・拍・描画コード・ブラウザーの版・public の内容などが違う場合や、前版に必要な記録がない場合は全コマを描く。独自のエントリや描画スクリプトには差分描画を使わない。標準のフォント置き場はファイル名・サイズ・更新時刻で比べる。システムのフォント設定を変えたときは `--force` で描き直す。同じ入力の成功 run の再利用が先で、`--force` と `--twice` は常に全コマを描く。
 
 ## 実素材確認（2026-11-27）
 

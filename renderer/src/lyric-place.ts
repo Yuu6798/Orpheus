@@ -9,7 +9,10 @@ export type Placement = {paddingBottom: number; paddingSide: number; fontSize: n
 
 /** 画素の余白と字の大きさ。CSS の % の余白は幅が基準なので、下の余白は高さから画素で出す。
  *  字は LyricLayer と同じ高さの 5.1% か、縦の狭い幅に合わせた幅の 7% の小さい方（長い行は余白の内側で折り返す）。 */
-export function shortsPlacement(width: number, height: number): Placement {
-  return {paddingBottom: height * (1 - SHORTS_TEXT_BOTTOM), paddingSide: width * SHORTS_TEXT_SIDE,
+export function shortsPlacement(width: number, height: number, raisePx = 0): Placement {
+  if (!Number.isInteger(raisePx) || raisePx < 0 || raisePx >= height * SHORTS_TEXT_BOTTOM) {
+    throw new Error('raise_px must be a nonnegative integer smaller than 78% of the frame height');
+  }
+  return {paddingBottom: height * (1 - SHORTS_TEXT_BOTTOM) + raisePx, paddingSide: width * SHORTS_TEXT_SIDE,
     fontSize: Math.min(height * 0.051, width * 0.07)};
 }
