@@ -49,6 +49,8 @@ class CatalogError(ValueError):
 
 
 MV_OVERRIDES = {
+    "lipsync": {"domain": "2d", "maturity": "experimental", "docs": "docs/lipsync.md",
+                  "aliases": ["リップシンク", "歌唱", "口パク", "口形", "発音", "母音", "viseme", "lip sync", "歌声に合わせて口を動かす"]},
     "workflow": {"domain": "workflow", "maturity": "stable", "docs": "docs/workflow.md",
                  "aliases": ["工程計画", "制作計画", "完了確認", "何をすればよい"]},
     "run-adapter": {"domain": "integration", "maturity": "stable", "docs": "docs/adapters.md",
