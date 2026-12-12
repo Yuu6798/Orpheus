@@ -55,6 +55,45 @@ def test_corrupt_dance_cache_rebuilds_then_reuses_actual_measurements(tmp_path, 
     assert cached.reads == 0
 
 
+@pytest.mark.parametrize('kind', ['fit', 'rows'])
+@pytest.mark.parametrize('edit', ['missing', 'short', 'zero', 'changed', 'missing_check', 'bad_check', 'wrong_key'])
+def test_valid_json_is_not_enough_to_reuse_dance_measurements(tmp_path, kind, edit):
+    expected, path = load_fit(kind, Source(), tmp_path)
+    marker = path.with_suffix('.check')
+    data = read_json(path)
+    if edit == 'missing':
+        del data['cx']
+    elif edit == 'short':
+        data['cx'].pop()
+    elif edit == 'zero':
+        data['p90_height' if kind == 'fit' else 'frames'] = 0
+    elif edit == 'changed':
+        data['cx'][0] += 1
+    elif edit == 'missing_check':
+        marker.unlink()
+    elif edit == 'bad_check':
+        marker.write_bytes(b'{')
+    elif edit == 'wrong_key':
+        atomic_json(marker, fit._check('0' * 64, '1' * 64, data))
+    atomic_json(path, data)
+    new = Source()
+    assert load_fit(kind, new, tmp_path) == (expected, path)
+    assert new.reads > 0 and read_json(path) == expected
+    another = Source()
+    assert load_fit(kind, another, tmp_path) == (expected, path)
+    assert another.reads == 0
+
+
+def test_short_windows_cache_file_keeps_both_full_inputs(tmp_path, monkeypatch):
+    monkeypatch.setattr(fit.sys, 'platform', 'win32')
+    old = tmp_path / 'analysis' / ('a' * 64 + '-' + 'b' * 64 + '.json')
+    path = fit.cache_path(tmp_path, 'a' * 64, 'b' * 64)
+    assert path.parent == old.parent and len(path.name) == 69 < len(old.name)
+    assert path != fit.cache_path(tmp_path, 'a' * 63 + '0', 'b' * 64)
+    assert path != fit.cache_path(tmp_path, 'a' * 64, 'b' * 63 + '0')
+    assert path.name == fit.cache_path(tmp_path / '別の場所', 'a' * 64, 'b' * 64).name
+
+
 @pytest.mark.parametrize('corrupt', CORRUPT)
 def test_inspection_runs_can_rebuild_a_corrupt_history(tmp_path, corrupt):
     path = tmp_path / inspect_run.RUNS
