@@ -1064,6 +1064,103 @@
         "実機のモバイルブラウザー、操作時間の短縮率、試聴での完成度"
       ],
       "source": "ローカルの時刻編集画面の操作と、保存結果を使った歌詞動画の再描画・実測。"
+    },
+    {
+      "id": "eval.catalog.editing.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "歌詞の時刻編集、口の動き、文字演出、発音の下書きを目的から探せるか",
+      "targets": [
+        "mv.song",
+        "mv.lipsync",
+        "mv.lyric-motion",
+        "mv.mora-draft"
+      ],
+      "design": "3D 機能あり、実行時調査なしのカタログで、先に目的と想定した道具を決めて変更の前後を比較した。編集の 30 問は tests/test_song_discovery.py に掲載。別に従来の用途 16 問、対象外 6 問、言い換え等 24 問を調べ、操作と工程の ID を全件検索した。対象外だけは結果が空なら想定どおりとした。",
+      "results": [
+        {
+          "metric": "editing_first_before",
+          "label": "編集の目的で先頭が想定どおり（変更前）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 16,
+          "n": 30
+        },
+        {
+          "metric": "editing_first_after",
+          "label": "編集の目的で先頭が想定どおり（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 30,
+          "n": 30
+        },
+        {
+          "metric": "controls_before",
+          "label": "従来の工程などが先頭（変更前）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 16,
+          "n": 16
+        },
+        {
+          "metric": "controls_after",
+          "label": "従来の工程などが先頭（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 16,
+          "n": 16
+        },
+        {
+          "metric": "out_of_scope_before",
+          "label": "対象外で該当なし（変更前）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 3,
+          "n": 6
+        },
+        {
+          "metric": "out_of_scope_after",
+          "label": "対象外で該当なし（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 6,
+          "n": 6
+        },
+        {
+          "metric": "reworded_before",
+          "label": "言い換え等が想定どおり（変更前）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 8,
+          "n": 24
+        },
+        {
+          "metric": "reworded_after",
+          "label": "言い換え等が想定どおり（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 22,
+          "n": 24
+        },
+        {
+          "metric": "id_after",
+          "label": "指定した ID が先頭（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 257,
+          "n": 257
+        }
+      ],
+      "headline": "編集の 30 問で目的の道具が先頭になったのは 16 件から 30 件、言い換え等は 24 問中 8 件から 22 件。",
+      "limitations": [
+        "検索例を見ながら別名と順位付けを調整した回帰確認。新規の利用者から独立に集めた質問ではない。",
+        "「歌詞と曲を同期させる」は外部連携、「目のリグを手直し」は個別のリグ操作が先頭になった。想定した試写・目の工程以外にも妥当な選択肢がある。"
+      ],
+      "not_measured": [
+        "実際の利用者の検索成功率、検索後の作品の出来、所要時間"
+      ],
+      "source": "ローカルの search_catalog による変更前後の順位と該当なしの照合。"
     }
   ]
 }
