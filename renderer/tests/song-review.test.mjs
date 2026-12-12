@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { advance, atTime, clock, problems, saveData, tapRows } from "../../src/mv_pipeline/song_review.mjs";
+import { advance, atTime, clock, frame, loadTimings, problems, saveData, seekTime, tapRows } from "../../src/mv_pipeline/song_review.mjs";
 
 const sample = () => [
   {id: "lyric-001", text: "one", start_s: 0.18, end_s: 1},
@@ -94,4 +94,55 @@ test("tap recording rejects bad marks without changing the source or the recorde
   }
   const single = tapRows([rows[0]], [onset(2.29)], 24, 2.3);
   assert.deepEqual(problems(single.captured, 24, 2.3), [""]);
+});
+
+const project = {audio_sha256: "a".repeat(64), fps: 24, duration: 2.3, lyrics: sample()};
+const asFile = content => new Blob([JSON.stringify(content)]);
+
+test("reopening a saved timing sheet restores text and full precision but no outside properties", async () => {
+  const edits = sample();
+  edits[0].start_s = 5 / 24;
+  edits[1].text = "<em>青い🪼</em>";
+  const data = saveData(project, edits);
+  const other = {...data, video: "elsewhere", state: "confirmed", lyrics: data.lyrics.map(row => ({...row, extra: true}))};
+  const opened = await loadTimings(project, new Blob(["\ufeff", JSON.stringify(other)]));
+  assert.deepEqual(opened, edits);
+  assert.deepEqual(saveData(project, opened), data);
+  assert.deepEqual(project.lyrics, sample());
+});
+
+test("reopening rejects incompatible cues and unreadable or oversized files before replacing edits", async () => {
+  for (const invalid of [
+    null, [], {lyrics: sample()}, {...project, audio_sha256: "b".repeat(64)},
+    {...project, lyrics: sample().reverse()}, {...project, lyrics: [null, sample()[1]]},
+    {...project, lyrics: sample().slice(1)}, {...project, lyrics: null},
+  ]) await assert.rejects(loadTimings(project, asFile(invalid)));
+  for (const invalid of [
+    {text: 3}, {text: "a\u2028b"}, {text: "\ud900"}, {start_s: null}, {start_s: ".23"},
+    {start_s: .99}, {end_s: 1.5}, {start_s: 0, end_s: 1e-14},
+  ]) {
+    const lyrics = sample();
+    Object.assign(lyrics[0], invalid);
+    await assert.rejects(loadTimings(project, asFile({...project, lyrics})), /1行目/);
+  }
+  await assert.rejects(loadTimings(project, new Blob(["{"])), /JSON/);
+  await assert.rejects(loadTimings(project, new Blob([Uint8Array.of(255)])), /UTF-8/);
+  await assert.rejects(loadTimings(project, {size: 1e9}), /大きすぎる/);
+  assert.deepEqual(project.lyrics, sample());
+});
+
+test("a media seek truncated to microseconds still lands on the selected start frame", () => {
+  const truncate = time => Math.floor(time * 1e6) / 1e6;
+  assert.equal(frame(truncate(29 / 24), 24), 28);
+  for (const fps of [12, 24, 25, 30, 60]) {
+    for (let n = 0; n < 3600; n++) {
+      const start = n / fps;
+      const seek = seekTime(start, fps, 300);
+      assert.equal(frame(truncate(seek), fps), n);
+      assert.ok(seek >= start && seek - start < 1.1e-6);
+    }
+  }
+  assert.equal(seekTime(1.18, 24, 3), 1.18);
+  assert.equal(seekTime(4, 24, 3), 3);
+  assert.equal(seekTime(-1, 24, 3), 0);
 });
