@@ -1,6 +1,9 @@
 """model3d の CLI。出力は JSON（mv と同じ）。失敗は Error: を stderr に出して終了コード 1。"""
 import argparse
+import errno
 import json
+import os
+import stat
 import sys
 from pathlib import Path
 
@@ -589,10 +592,29 @@ def command(args):
 
 
 def main(argv=None):
+    if argv is None:
+        # model3d is also distributed without the catalog. Keep this entry point standalone.
+        for stream, original in ((sys.stdout, sys.__stdout__), (sys.stderr, sys.__stderr__)):
+            if stream is original and hasattr(stream, "reconfigure") and not stream.isatty():
+                stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     args = parser().parse_args(argv)
     try:
         result = command(args)
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        try:
+            print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
+        except OSError as error:
+            # A disconnected pipe can be reported as EINVAL on Windows.
+            # Do not hide errors on regular files or modify caller-provided streams.
+            if sys.stdout is not sys.__stdout__:
+                raise
+            fd = sys.stdout.fileno()
+            if not (isinstance(error, BrokenPipeError) or
+                    (sys.platform == "win32" and error.errno == errno.EINVAL and stat.S_ISFIFO(os.fstat(fd).st_mode))):
+                raise
+            # Avoid a second flush of pending bytes at interpreter shutdown.
+            with open(os.devnull, "wb") as sink:
+                os.dup2(sink.fileno(), fd)
+            return 1
     except (ToolError, OSError, ValueError, KeyError, TypeError, IndexError) as error:   # 形の違う入力は Error: で止める
         print(f"Error: {error}", file=sys.stderr)
         return 1

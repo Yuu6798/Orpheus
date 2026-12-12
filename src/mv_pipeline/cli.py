@@ -8,6 +8,8 @@ import sys
 import wave
 from pathlib import Path
 
+from orpheus_catalog.console import configure_output, write_stdout
+
 from . import __version__, cli_response
 from .cli_commands import _progress, _require_fx  # noqa: F401（以前の名前。各まとまりの処理が使う）
 from .cli_commands.fx import _fx_parser, fx_command
@@ -108,18 +110,16 @@ CLI_ERRORS = (PipelineError, OSError, ValueError, KeyError, ImportError, wave.Er
 
 def _print_result(result):
     """str はそのまま、dict / list / None は JSON、それ以外（Path など）は str で 1 つ出す。"""
-    if isinstance(result, str):
-        print(result)
-    elif result is None or isinstance(result, (dict, list)):
-        print(json.dumps(result, ensure_ascii=False, indent=2))
-    else:
-        print(str(result))
+    if result is None or isinstance(result, (dict, list)):
+        return write_stdout(json.dumps(result, ensure_ascii=False, indent=2))
+    return write_stdout(str(result))
 
 
 def _run(function, args):
     """function(args) の結果を stdout に出して終了コードを返す。例外（出力の途中の OSError も）は stderr に 1 行で出して 1。"""
     try:
-        _print_result(function(args))
+        if not _print_result(function(args)):
+            return 1
     except CLI_ERRORS as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
@@ -201,6 +201,8 @@ def project_command(args):
 
 
 def main(argv=None):
+    if argv is None:
+        configure_output()
     raw = list(sys.argv[1:] if argv is None else argv)
     actual_argv = cli_response.recovery.invocation(None if argv is None else raw)
     invocation_cwd = str(Path.cwd())

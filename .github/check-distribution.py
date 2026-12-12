@@ -116,6 +116,13 @@ def check(tmp):
     assert run("orpheus", "validate")["result"]["valid"]
     operations = {op["operation"] for op in run("model3d", "ops")}
     assert {"mesh.weld", "check.penetration", "mesh.export_obj"} <= operations
+    # Out-of-process consumers should not need a UTF-8 Python locale to receive UTF-8.
+    legacy = {**env, "PYTHONUTF8": "0", "PYTHONIOENCODING": "cp1252"}
+    for args in (("orpheus", "show", "mv.song"), ("model3d", "ops"), ("orpheus-mv", "--help")):
+        data = subprocess.check_output([exe(args[0]), *args[1:]], env=legacy, cwd=tmp, timeout=60)
+        text = data.decode("utf-8")
+        if args[-1] != "--help":
+            assert json.loads(text)
     sample = run("model3d", "demo", "立体 Demo")
     processed = run("model3d", "run", sample["recipe"], "--quiet")
     assert processed["status"] == "succeeded" and not processed["candidates"]
