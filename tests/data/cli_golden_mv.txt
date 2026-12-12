@@ -1,10 +1,10 @@
 ==== mv
-usage: mv [-h] [--response-json] {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lyric-motion,lipsync} ...
+usage: mv [-h] [--response-json] {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lyric-motion,lipsync,mora-draft} ...
 
 Orpheus: local reproducible music videos
 
 positional arguments:
-  {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lyric-motion,lipsync}
+  {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lyric-motion,lipsync,mora-draft}
     fx                  experimental effects engine: camera, layers, local light
     dance               experimental dance compositor: keyed performer on a stage with vertical lyrics
     gate                pre-export mechanical checks and the lyric line table
@@ -19,6 +19,7 @@ positional arguments:
     audio               experimental: records made from the song audio (beat grid, hits), written beside the audio or analysis.json (estimated values), and light keys from the hits
     lyric-motion        リリックモーション（文字別の透過連番）
     lipsync             歌唱のリップシンク（口形の重み・透過連番）
+    mora-draft          語時刻を試聴してモーラに分ける
 
 options:
   -h, --help            show this help message and exit
@@ -26,7 +27,7 @@ options:
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--response-json"], "dest": "response_json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lipsync"], "required": true, "metavar": null}
+{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lipsync", "mora-draft"], "required": true, "metavar": null}
 ==== mv init
 usage: mv init [-h] --audio AUDIO --lyrics LYRICS [--start START] [--duration DURATION] [--fps FPS] [--width WIDTH] [--height HEIGHT] project
 
@@ -2001,3 +2002,20 @@ options:
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--strength"], "dest": "strength", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--mouth"], "dest": "mouth", "action": "_StoreAction", "nargs": 5, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": ["W", "H", "X", "Y", "SIZE"]}
+==== mv mora-draft
+usage: mv mora-draft [-h] [--audio AUDIO] --out OUT words
+
+歌詞の語時刻と読みをモーラに分け、要修正箇所とリップシンクの下書きを作る。
+
+positional arguments:
+  words          --words-output JSON, lines array or edited review.json
+
+options:
+  -h, --help     show this help message and exit
+  --audio AUDIO  project PCM WAV (same clock) for flagged lines
+  --out OUT      new output directory
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "words", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--audio"], "dest": "audio", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}

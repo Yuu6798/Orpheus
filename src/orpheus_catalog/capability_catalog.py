@@ -35,6 +35,7 @@ MV_RUNTIME.update({
     ("workflow", "plan"): {},
     ("lyric-motion",): {},
     ("lipsync",): {},
+    ("mora-draft",): {},
     ("apply-edits",): {},
     ("export-brief",): {},
     ("import-storyboard",): {},

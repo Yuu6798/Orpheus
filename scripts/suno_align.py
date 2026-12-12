@@ -140,7 +140,7 @@ def match(lyrics, words, offset_s, duration_s):
     return rows, chosen
 
 
-def word_lines(rows, chosen, words, offset_s):
+def word_lines(rows, chosen, words, offset_s, *, word_ends=False):
     """dance spec の lyrics.lines[] に写せる形（start・end・words[].t は切り出しの秒）。words をつなぐと text になる。
 
     語の秒を出せない行には words を付けない（null だと dance spec のスキーマが通らない。無ければ行だけで描かれる）。
@@ -160,6 +160,9 @@ def word_lines(rows, chosen, words, offset_s):
             item["reason"] = "秒のない語があるので、語に分けていない"
         else:
             item["words"] = [{"text": piece, "t": shift(t)} for (_, piece), t in zip(line["parts"], starts)]
+            if word_ends:
+                for word, (k, _) in zip(item["words"], line["parts"]):
+                    word["end"] = shift(seconds(words[k].get("end_s")))
             item["interpolated_words"] = [i for i, (k, _) in enumerate(line["parts"]) if words[k].get("success") is not True]
             if "reason" in row:
                 item["reason"] = row["reason"]
@@ -167,7 +170,7 @@ def word_lines(rows, chosen, words, offset_s):
     return out
 
 
-def convert(analysis, response, source_offset_s, tool_version=DEFAULT_VERSION):
+def convert(analysis, response, source_offset_s, tool_version=DEFAULT_VERSION, *, word_ends=False):
     """(mv import-alignment の共通形式, 語の秒) を返す。
 
     source_offset_s は Suno の秒から mv init に渡した音源の秒へのずれ（Suno からダウンロードした音源なら 0）。
@@ -185,7 +188,7 @@ def convert(analysis, response, source_offset_s, tool_version=DEFAULT_VERSION):
                  "raw_words": words}
     timed = {"tool": tool, "review_status": "unreviewed", "offset_s": offset_s,
              "note": "start・end・t はプロジェクトの切り出し音源の秒（Suno の秒 + offset_s）。Suno の推定で、未確認",
-             "lines": word_lines(rows, chosen, words, offset_s)}
+             "lines": word_lines(rows, chosen, words, offset_s, word_ends=word_ends)}
     return alignment, timed
 
 
@@ -219,13 +222,17 @@ def main(argv=None):
                         "切り出しの頭（analysis の audio.source_start_s）は自動で引く")
     p.add_argument("--tool-version", default=DEFAULT_VERSION, help=f"tool.version に残す文字列（既定: {DEFAULT_VERSION}）")
     p.add_argument("--words-output", help="語ごとの秒も書き出す（dance spec の lyrics.lines[].words に貼れる形）")
+    p.add_argument("--word-ends", action="store_true",
+                   help="--words-output に語の終了秒 end も残す（mv mora-draft 用。dance には付けない）")
     args = p.parse_args(argv)
+    if args.word_ends and not args.words_output:
+        p.error("--word-ends には --words-output が必要です")
     if not math.isfinite(args.source_offset_s):
         p.error("--source-offset-s は有限の数にしてください")
     try:
         analysis = json.loads(Path(args.analysis).read_text(encoding="utf-8-sig"))
         response = json.loads(Path(args.suno).read_text(encoding="utf-8-sig"))
-        alignment, timed = convert(analysis, response, args.source_offset_s, args.tool_version)
+        alignment, timed = convert(analysis, response, args.source_offset_s, args.tool_version, word_ends=args.word_ends)
     except (OSError, ValueError) as error:  # JSON の読み違いも ValueError
         raise SystemExit(f"suno_align: {error}")
     except KeyError as error:
