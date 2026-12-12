@@ -4,6 +4,7 @@
 fx-timeline/0.2）・hooks（hooks.py。fx.impact・accent の部品）・plan.md（変えるとよい所と次のコマンド）・記録 quick.json と
 作業記録の下書き log.md（実行のたびに足す）。`--preview` で半分の大きさのコマの一覧 preview.jpg を 1 枚、`--render` で本番の
 動画（`mv fx timeline render` と同じ run）・確認の画像と要約（check.jpg・check.json。quick_check）・検品の設定 inspect.json を足す。
+下見がある出力先では `--render` で下見も更新する。入力と下見の画像が前回と同じなら描き直さない。
 
 既定の構成（点の無いものは飛ばす）:
 
@@ -854,7 +855,7 @@ def preview_times(layout, fps, count):
     frames = []
     for t, name in sorted(picks):
         name = "close" if name == "close2" else name
-        index = min(max(int(round(t * fps)), 0), int(round(T * fps)) - 1)
+        index = min(max(int(round(t * fps)), 0), frame_count(T, fps) - 1)
         if index not in [i for i, _ in frames]:
             frames.append((index, name))
     return [(i / fps, name) for i, name in frames]
@@ -885,12 +886,13 @@ def contact_sheet(frames, labels, max_width=1600):
     return sheet
 
 
-def write_preview(out, layout, size, fps, progress=None):
+def write_preview(out, layout, timeline, progress=None):
     """半分の大きさで描いたコマ（縦の出力は 10 枚を 5 列、横は 9 枚を 3 列）を、幅 1600 画素までの 1 枚に並べる。"""
     from . import sequence
     from .hooks import Hooks
-    times = preview_times(layout, fps, 10 if size[1] > size[0] else 9)
-    timeline = sequence.load_timeline(out / TIMELINE)
+    size = sequence.output_size(timeline.data)
+    times = preview_times(dict(layout, seconds=timeline.data["duration_s"]), timeline.data["output"]["fps"],
+                          10 if size[1] > size[0] else 9)
     ctx = sequence.Context(timeline, 0.5, Hooks(out / HOOKS))
     try:
         frames = [ctx.frame(t) for t, _ in times]
@@ -901,6 +903,27 @@ def write_preview(out, layout, size, fps, progress=None):
     if progress:
         progress(f"[fx quick] {PREVIEW}: {len(frames)} コマ（半分の大きさ）")
     return {"path": str(out / PREVIEW), "times": [round(t, 3) for t, _ in times]}
+
+
+def _sync_preview(out, layout, timeline, record, explicit, progress):
+    """下見の入力と画像を照合する。本番の run が再利用でも、直前の下見は別の経路のものかもしれない。"""
+    import cv2
+    import PIL
+    from . import fingerprint, runs, sequence
+    path = out / PREVIEW
+    key = runs.content_key_for("quick-preview", {
+        "timeline": timeline.data, "shots": sequence._shot_records(timeline), "hooks": sha256(out / HOOKS),
+        "phases": layout["phases"], "fade_s": layout["fade_s"], "engine": fingerprint(),
+        "libraries": [cv2.__version__, np.__version__, PIL.__version__],
+    })
+    previous = record.get("preview") or {}
+    if not explicit and previous.get("key") == key and path.is_file() and previous.get("sha256") == sha256(path):
+        return str(path)
+    write_preview(out, layout, timeline, progress)
+    # 下見は再生成できる出力。手で直した一式を保護する files には入れない。
+    record["preview"] = {"key": key, "sha256": sha256(path)}
+    atomic_json(out / RECORD, record)
+    return str(path)
 
 
 # ---- 入口 ------------------------------------------------------------------------------------
@@ -1059,6 +1082,12 @@ def run(image, out, focus=None, path=None, impact=None, size=None, seconds=None,
     image_digest = sha256(image)
     record_path = out / RECORD
     record = read_json(record_path) if record_path.is_file() else None
+    # None は下見を一度も作っていない出力先。同名の画像を勝手に上書きしない。
+    # 下見の記録がない旧 quick.json では、既存の画像を初回だけ描いて照合キーを補う。
+    prior_preview = record.get("preview", {}) if record is not None else None
+    refresh = render and prior_preview is not None and (out / PREVIEW).is_file()
+    if (preview or refresh) and (out / PREVIEW).is_file() and image.samefile(out / PREVIEW):
+        raise PipelineError(f"{PREVIEW} を書くと入力の画像を上書きします。別の出力先を指定してください")
     same_image = record is not None and record.get("image_sha256") == image_digest
     # 引数は前の呼び出しの値を引き継ぎ、書いたものだけ置き換える（点は "none" で外す。山場を外せば山場の秒も外す）。絵が違えば引き継がない
     args = dict(record.get("args", {})) if same_image else {}
@@ -1116,7 +1145,9 @@ def run(image, out, focus=None, path=None, impact=None, size=None, seconds=None,
             temporary.replace(out / name)
         files = {name: _digest(text) for name, text in texts.items()}
         files[base] = image_digest
-        atomic_json(record_path, {"schema_version": RECORD_SCHEMA, "image_sha256": image_digest, "args": args, "files": files})
+        record = {"schema_version": RECORD_SCHEMA, "image_sha256": image_digest, "args": args, "files": files,
+                  "preview": prior_preview}
+        atomic_json(record_path, record)
     from . import sequence
     timeline = sequence.load_timeline(out / TIMELINE)
 
@@ -1134,8 +1165,8 @@ def run(image, out, focus=None, path=None, impact=None, size=None, seconds=None,
             summary["edited"] = edited
     image_arg, out_arg = image_text or str(image), out_text or str(out)
     summary["next"] = [f"uv run mv fx quick {image_arg} {out_arg} --render" + ("" if preview else "（下見だけなら --preview）")]
-    if preview:
-        summary["preview"] = write_preview(out, layout, out_size, out_fps, progress)["path"]
+    if preview or refresh:
+        summary["preview"] = _sync_preview(out, layout, timeline, record, preview, progress)
     if render:
         from ..gate import flashes
         from . import quick_check

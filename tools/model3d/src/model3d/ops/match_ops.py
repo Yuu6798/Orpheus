@@ -24,7 +24,24 @@ def _load(path, side):
                   "left は前の版、right は今の版。T のほかの欄を全部たどり、数は差が tolerance（既定 0）以下、数でない値は同じなら「同じ」。"
                   "同じコマの範囲（前の版のコマを写せる）と、描き直すコマの範囲と T の並び（今の版にある T だけ。空でなければ render.stage・"
                   "render.passes の only に渡せる。空なら描き直す段を飛ばす）、欄ごとの差の最大を出す。"
-                  "ignore の欄は見ない。測るだけ（写すかは人が決める。report_only で要確認にしない）。計算だけ")
+                  "ignore の欄は見ない。測るだけ（写すかは人が決める。report_only で要確認にしない）。計算だけ",
+          capability={
+              "aliases": ["カメラトラックの比較", "カメラ軌道の差分", "トラックの変更区間", "台本の値を比べる",
+                          "描き直すコマ", "camera track diff"],
+              "network_mode": "never", "external_process_mode": "never",
+              "parameters": {"status": "schema", "schema": {
+                  "type": "object", "additionalProperties": False,
+                  "properties": {
+                      "ignore": {"type": "array", "items": {"type": "string", "minLength": 1}, "default": [],
+                                 "description": "照合しない欄の名前。例 [\"camera.lens\"]"},
+                      "tolerance": {"type": "number", "minimum": 0, "default": 0,
+                                    "description": "コマごとの数値で同じとみなす差の上限。記録の頭の欄は常に完全一致"},
+                      "top": {"type": "integer", "minimum": 1, "default": 5, "description": "差の大きいコマの表示件数"},
+                      "strict": {"type": "boolean", "default": False, "description": "判定なしを失敗とする"},
+                      "report_only": {"type": "boolean", "default": False, "description": "差を測るだけで工程の状態を変えない"},
+                  },
+              }},
+          })
 def track_match(inputs, parameters, outputs, context):
     from ..track_match import compare
     from .check_ops import _finish

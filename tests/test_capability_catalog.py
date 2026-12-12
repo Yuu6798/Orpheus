@@ -243,6 +243,24 @@ def test_real_model3d_registry_exposes_workflow_operations():
     assert by_id["model3d.external.run"]["requires"]["network"]["mode"] == "recipe-defined"
 
 
+def test_track_comparison_is_discoverable_by_goal_and_lists_real_parameters():
+    match_ops = pytest.importorskip("model3d.ops.match_ops")
+    catalog = build_catalog()
+    query = "3Dのカメラトラックを前の版と比較して変更区間を検出する"
+    for goal, domain in [(query, None), (query, "model3d"), ("台本の値を比べる", None), ("カメラ軌道の差分", None)]:
+        first = search_catalog(catalog, goal, domain=domain, limit=1)["results"][0]["item"]
+        assert first["id"] == "model3d.check.track_match"
+    item = get_item(catalog, "model3d.check.track_match")
+    assert item["inputs"] == ["left", "right"] and item["outputs"] == ["report"]
+    assert item["parameters"]["status"] == "schema"
+    schema = item["parameters"]["schema"]
+    assert schema["additionalProperties"] is False
+    assert set(schema["properties"]) == match_ops.PARAMETERS
+    assert schema["properties"]["tolerance"]["default"] == 0
+    assert schema["properties"]["top"]["minimum"] == 1
+    assert item["requires"]["network"]["mode"] == item["requires"]["external_process"]["mode"] == "never"
+
+
 @pytest.mark.parametrize("query", ["一枚絵を動かす", "一枚の画像から動画", "静止画から動画", "一枚の画像から動画を作りたい",
                                    "静止画を動画にしたい", "一枚の画像から動画生成してください"])
 def test_one_image_goals_find_the_quick_command_and_the_recipe_first(query):
