@@ -46,6 +46,8 @@ MV_RUNTIME.update({
     ("export", "remotion-props"): {},
     ("demo",): {"external_process": "always", "tools": ["ffmpeg"],
                 "external_process_note": "合成素材の音源を正規化してprojectを初期化する"},
+    ("song",): {"external_process": "always", "tools": ["ffmpeg"],
+                "external_process_note": "ローカルで音源を正規化し、動画の書き出しと再検査をする"},
     ("render",): {"network": "environment-dependent", "external_process": "always",
                   "tools": ["node", "remotion", "browser", "ffmpeg", "ffprobe"],
                   "network_note": "Chrome Headless Shellが未取得でORPHEUS_BROWSERも未指定の初回はRemotionがブラウザーを取得し得る",

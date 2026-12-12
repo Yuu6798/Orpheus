@@ -49,6 +49,8 @@ class CatalogError(ValueError):
 
 
 MV_OVERRIDES = {
+    "song": {"domain": "2d", "maturity": "experimental", "docs": "docs/song.md",
+             "aliases": ["音源と画像から歌詞MV", "自分の曲でMV", "LRC", "歌詞付きの試写", "歌詞動画を一度で作る", "lyric video"]},
     "mora-draft": {"domain": "audio", "maturity": "experimental", "docs": "docs/mora-draft.md",
                    "aliases": ["発音時刻の補正", "モーラ変換", "Suno語タイミング", "リップシンクの下書き", "読み仮名", "歌詞の試聴"]},
     "lyric-motion": {"domain": "2d", "maturity": "experimental", "docs": "docs/lyric-motion.md",
@@ -329,7 +331,7 @@ def _mv_extras(path: tuple[str, ...]) -> list[str]:
         return ["analysis"]
     if top == "gate" and len(path) > 1 and path[1] == "faces":
         return ["fx"]           # fx の timeline の素材を読んで枠を写す
-    if top == "overlay":
+    if top in {"overlay", "song"}:
         return ["fx"]
     return []
 

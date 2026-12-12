@@ -223,7 +223,9 @@ def cell(image, width, label, font_path=None, keep_picture=False):
     if width is not None:
         scaled = scaled.resize((width, max(2, int(round(scaled.height * width / scaled.width)))), Image.Resampling.BOX)
     width, height = scaled.size
-    band = max(14, int(round(height * LABEL_HEIGHT_SHARE)))
+    # Portrait cells share the same horizontal space as landscape cells.
+    # A height-only label size can cut off even a short frame number and time.
+    band = max(14, min(round(width * .065), int(round(height * LABEL_HEIGHT_SHARE))))
     canvas = Image.new("RGB", (width, height + band), (0, 0, 0))
     font, draw = _font(max(10, band - 6), font_path), ImageDraw.Draw(canvas)
     if not keep_picture:

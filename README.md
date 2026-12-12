@@ -80,6 +80,16 @@ ffprobe は PATH のもの、無ければ Remotion 同梱版を使います（`O
 
 ## 5 分で試す
 
+音源がなくても、次の 2 行で風景と器楽曲を生成し、12 秒の歌詞付き動画を作れます。
+
+```sh
+uv sync --locked --extra fx
+uv run --no-sync mv song projects/first --demo --size 640x360
+```
+
+`projects/first/master.mp4` を再生してください。`sheet.jpg` では 3 場面を並べて確認できます。
+この [mv song](docs/song.md) は実験的な操作です。合成音に歌声は含みません。
+
 デモの出力先には新しいフォルダーか空のフォルダーを指定してください。
 もう一度試すときは `projects/demo-2` のように名前を変えると、前の素材と設定を残せます。
 
@@ -141,6 +151,15 @@ Remotion を使う描画にはソース一式・Node.js・pnpm が必要です�
 `model3d` を使う場合は、上のソースから試す手順を使います。
 
 ## 実曲で MV を作る流れ
+
+手元の素材を試す最短の手順は [mv song](docs/song.md) です。
+
+```sh
+uv run --no-sync mv song projects/try --audio song.wav --lyrics words.lrc --image scene.jpg
+```
+
+`preview.mp4` を聴き、`timings.json` の時刻を直せます。時刻のない `.txt` も試写に使えます。
+確認後の書き出しや複数枚の画像、縦動画の指定は [手順と設定](docs/song.md#時刻を直して書き出す) を参照してください。
 
 新規の歌詞付きMVは [公開レシピ](docs/recipes/lyric-mv.md) で、音源・歌詞時刻・画像 → fx timeline → 透過PNG → overlay → deliver と進めます。制作前に `mv workflow plan P/timeline.json --purpose fx-timeline --lyrics`、制作後に `mv workflow check P/workflow.json` で現在の入力と出力を照合します。Remotionで歌詞層を描く場合はloopback通信が必要で、禁止された環境でも外部PNGを使えます。実曲の歌詞時刻は試聴で確認し、工程完了と作品採用を分けます。
 

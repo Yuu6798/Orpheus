@@ -63,7 +63,7 @@ def _phrase(row, width, height):
     return motion, colors, echo, stroke
 
 
-def _painter(font_path, characters):
+def _painter(font_path, characters, *, stroke_width=4):
     from PIL import Image, ImageDraw, ImageFont
 
     em = 192
@@ -78,10 +78,10 @@ def _painter(font_path, characters):
 
     @lru_cache(maxsize=256)
     def stamp(char, rgb, outline):
-        left, top, right, bottom = font.getbbox(char, stroke_width=4)
+        left, top, right, bottom = font.getbbox(char, stroke_width=stroke_width)
         cel = Image.new("RGBA", (right - left + 2, bottom - top + 2))
         ImageDraw.Draw(cel).text((1 - left, 1 - top), char, fill=rgb, font=font,
-                                 stroke_width=4, stroke_fill=outline)
+                                 stroke_width=stroke_width, stroke_fill=outline)
         bbox = cel.getbbox()
         if not bbox:
             raise ValueError(f"no visible glyph: {char!r}")
