@@ -50,12 +50,16 @@ class CatalogError(ValueError):
 
 MV_OVERRIDES = {
     "song": {"domain": "2d", "maturity": "experimental", "docs": "docs/song.md",
-             "aliases": ["音源と画像から歌詞MV", "自分の曲でMV", "LRC", "歌詞付きの試写", "歌詞動画を一度で作る", "lyric video"]},
+             "aliases": ["音源と画像から歌詞MV", "自分の曲でMV", "LRC", "歌詞付きの試写", "歌詞動画を一度で作る", "lyric video",
+                         "試写", "タップ入力", "歌い出し", "歌詞のタイミング", "歌詞の時刻", "歌詞表示", "歌詞の開始",
+                         "歌詞を編集", "歌詞のずれ", "歌詞を曲に合わせる", "時刻表を保存", "テキストの歌詞", "歌詞の表示時間",
+                         "時刻のない歌詞", "歌詞と音のズレ", "歌詞と曲を合わせる", "歌詞の編集", "歌詞のプレビュー", "歌詞の出る時間"]},
     "mora-draft": {"domain": "audio", "maturity": "experimental", "docs": "docs/mora-draft.md",
-                   "aliases": ["発音時刻の補正", "モーラ変換", "Suno語タイミング", "リップシンクの下書き", "読み仮名", "歌詞の試聴"]},
+                   "aliases": ["発音時刻の補正", "モーラ変換", "Suno語タイミング", "リップシンクの下書き", "口パクの下書き", "モーラの下書き",
+                               "読み仮名", "歌詞の試聴"]},
     "lyric-motion": {"domain": "2d", "maturity": "experimental", "docs": "docs/lyric-motion.md",
                   "aliases": ["リリックモーション", "歌詞を一文字ずつ動かす", "文字別の時刻", "縦書き", "歌詞アニメーション", "キネティックタイポグラフィ",
-                              "lyric motion", "歌詞の再配置", "顔を避ける", "文字と顔の重なり"]},
+                              "lyric motion", "文字の動き", "文字を弾ませる", "歌詞を動かす", "歌詞の再配置", "顔を避ける", "文字と顔の重なり"]},
     "lipsync": {"domain": "2d", "maturity": "experimental", "docs": "docs/lipsync.md",
                   "aliases": ["リップシンク", "歌唱", "口パク", "口形", "発音", "母音", "viseme", "lip sync", "歌声に合わせて口を動かす",
                               "動く顔に口を追従", "口の位置", "mouth track"]},
@@ -628,20 +632,28 @@ def get_item(catalog: dict[str, Any], id: str) -> dict[str, Any]:
 
 _NGRAM_DROP = re.compile(r"[^0-9a-zぁ-んァ-ン一-龥々ー]+")
 _TERM_SPLIT = re.compile(r"[\s、。,.!?！？/]+")
+_BETWEEN_NOUNS = re.compile(r"(?<=[ァ-ヶー一-龥々]{2})の(?=[ァ-ヶー一-龥々])")
 _INTENT_WORDS = ("したい", "作りたい", "作る", "直す", "確認", "調べる", "仕上げる")
 _FULL_FIELDS = (("aliases", 180), ("summary", 140), ("tags", 90), ("inputs", 45), ("steps", 75), ("starters", 95), ("assets", 55))
 _TERM_FIELDS = (("aliases", 42), ("summary", 32), ("tags", 24), ("id", 20), ("steps", 18), ("starters", 26), ("assets", 16))
 
 
 def _ngrams(text: str, n=2) -> set[str]:
-    compact = _NGRAM_DROP.sub("", _normal(text))
-    return {compact[i:i+n] for i in range(max(0, len(compact)-n+1))} if len(compact) >= n else ({compact} if compact else set())
+    return set(_ngrams_norm(_normal(text), n))
 
 
 @_lru_cache(maxsize=2048)
 def _ngrams_norm(norm_text: str, n=2) -> frozenset[str]:
-    compact = _NGRAM_DROP.sub("", norm_text)
+    # Compare 「歌詞の時刻」 like 「歌詞時刻」. 「鉄道の時刻」 then shares only 「時刻」.
+    compact = _NGRAM_DROP.sub("", _BETWEEN_NOUNS.sub("", norm_text))
     return frozenset(compact[i:i+n] for i in range(max(0, len(compact)-n+1))) if len(compact) >= n else (frozenset((compact,)) if compact else frozenset())
+
+
+# An overlapping Japanese verb alone is not evidence for a specific object.
+# For example, 「歌詞のタイミングを直す」 and 「視線を直す」 only share 「を直す」.
+_ACTION_GRAMS = frozenset().union(*(_ngrams_norm(text) for text in (
+    "を直す", "を直したい", "を作る", "を作りたい", "を確認", "を調べる", "を仕上げる", "したい",
+)))
 
 
 def _prepare_query(query: str) -> tuple[str, list[str], set[str], bool]:
@@ -688,13 +700,22 @@ def _score(query: str, item: dict[str, Any], _prepared: tuple[str, list[str], se
     if exact:
         score += min(140, 55 * len(exact))
         reasons.append("別名: " + ", ".join(exact[:3]))
+    # A more specific task such as 「口パクの下書き」 wins a tie with 「口パク」.
+    longest = max((len(alias) for alias in exact if alias in q), default=0)
+    score += min(5, longest / 2)
+    if q in aliases and len(q) >= 2:
+        score += 150
+        reasons.append("別名が完全一致")
     if qgrams and aliases:
         best_cov = 0.0
         best_alias = ""
         for alias in aliases:
             grams = _ngrams_norm(alias)
             if grams:
-                coverage = len(qgrams & grams) / len(grams)
+                common = qgrams & grams
+                if not common or (common <= _ACTION_GRAMS and alias not in q and q not in alias):
+                    continue
+                coverage = len(common) / len(grams)
                 if coverage >= 0.45 and (coverage > best_cov or (coverage == best_cov and alias > best_alias)):
                     best_cov, best_alias = coverage, alias
         if best_alias:
