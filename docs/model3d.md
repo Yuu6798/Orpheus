@@ -208,6 +208,7 @@ uv run model3d run recipe.json [--out DIR] [--force] [--preset P] [--tool blende
 
 `capability.network_mode` は通信、`capability.external_process_mode` は別のプログラムを起動する条件です。`never` は同梱の処理では行わず、`always` は通常の実行時に使用し、`opt-in` は指定したときだけ使用します。
 `recipe-defined` のときは外部のプログラムと設定を確認してください。通信先の調査や安全性の判定をする機能ではありません。
+`render.show` で `hooks` を指定すると、Blender がその Python ファイルを読み込んで実行します。`build` や `frame` の呼び出しの前にも台本の処理が走るため、読み込むコード全体を確認してください。
 例えば `check.colors` は比較に動画を含めた場合だけ FFmpeg を使い、`check.video_frames` は必ず使います。Blender に追加するアドオンや生成したノートブックの実行先も別に確認してください。
 
 | 操作 | 入力 → 出力 | 内容 |

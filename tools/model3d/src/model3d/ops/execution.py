@@ -8,6 +8,11 @@ BLENDER = {
     "external_process_note": "指定した Blender で同梱の処理を実行する。",
 }
 
+BLENDER_SHOW = {
+    **BLENDER, "network_mode": "recipe-defined",
+    "network_note": "入力 hooks を指定すると Python の台本を読み込んで実行する。通信はその台本、読み込む処理、アドオンの実装次第。",
+}
+
 BLENDER_SCRIPT = {
     "tools": ["blender"], "network_mode": "recipe-defined", "external_process_mode": "always",
     "network_note": "指定されたスクリプトとアドオンの実装次第。",

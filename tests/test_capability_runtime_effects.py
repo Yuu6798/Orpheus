@@ -139,6 +139,9 @@ def test_model3d_catalog_distinguishes_required_tools_from_optional_decoding():
     assert component["available"], component.get("reason")
     req = {item["id"]: item["requires"] for item in capabilities}
     assert req["model3d.plan.shots"]["external_process"]["mode"] == "never"
+    show = req["model3d.render.show"]
+    assert show["network"]["mode"] == "recipe-defined" and "hooks" in show["network"]["note"]
+    assert show["tools"] == ["blender"] and show["external_process"]["mode"] == "always"
     assert req["model3d.motion.spring_bones"]["tools"] == ["blender"]
     assert req["model3d.motion.spring_bones"]["tool_requirements"][0]["context_tool"] == "blender"
     for name in ("render.assemble", "check.video_frames", "check.colors"):

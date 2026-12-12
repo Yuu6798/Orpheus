@@ -26,8 +26,9 @@ def test_discovery_does_not_use_prefixes_as_executable_requirements():
     for name in ("check.motion", "model.face_shapes", "motion.resample_keypoints", "plan.lights",
                  "render.afterimage", "render.composite_fx", "texture.view_parts"):
         assert operations[name]["external_process_mode"] == "never"
-    for name in ("external.run", "generate.initial_model", "blender.run_script"):
+    for name in ("external.run", "generate.initial_model", "blender.run_script", "render.show"):
         assert operations[name]["network_mode"] == "recipe-defined"
+    assert "hooks" in operations["render.show"]["network_note"]
     notebook = operations["motion.extract_s3d_colab"]
     assert notebook["network_mode"] == notebook["external_process_mode"] == "never"
     assert "Colab" in notebook["network_note"]
