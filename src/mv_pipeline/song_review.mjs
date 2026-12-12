@@ -10,13 +10,19 @@ export function clock(time, precise = false) {
     String(ticks % unit).padStart(precise ? 3 : 2, "0");
 }
 
+function textProblem(text) {
+  if (!text.trim() || /[\r\n]/.test(text)) return "本文を1行入力してください";
+  if (text.includes("-->")) return "本文から --> を取り除いてください";
+  if ([...text.trim()].length > 180) return "文字数を減らしてください";
+  return "";
+}
+
 export function problems(rows, fps, duration) {
   return rows.map((row, i) => {
     const {text, start_s: start, end_s: end} = row;
     const next = rows[i + 1];
-    if (!text.trim() || /[\r\n]/.test(text)) return "本文を1行入力してください";
-    if (text.includes("-->")) return "本文から --> を取り除いてください";
-    if ([...text.trim()].length > 180) return "文字数を減らしてください";
+    const issue = textProblem(text);
+    if (issue) return issue;
     if (!Number.isFinite(start) || !Number.isFinite(end)) return "開始と終了を秒で入力してください";
     if (start < 0 || end > duration + 1e-6) return "曲の範囲に収めてください";
     if (start >= end) return "終了を開始より遅くしてください";
@@ -46,6 +52,38 @@ export function saveData(data, rows) {
   }))};
 }
 
+// Replay the marks to undo either an onset or an optional stop with a single pop.
+// Keep the audio timestamp. The renderer needs one empty frame between lines.
+export function tapRows(rows, marks, fps, duration) {
+  const captured = [];
+  for (const {kind, time} of marks) {
+    if (!Number.isFinite(time) || time < 0 || time > duration) throw new Error("曲の中で記録してください");
+    const previous = captured.at(-1);
+    if (kind === "end") {
+      if (!previous || previous.end_s != null) throw new Error("まず歌い出しを記録してください");
+      if (time <= previous.start_s) throw new Error("歌い出しより後で表示を終えてください");
+      previous.end_s = time;
+      continue;
+    }
+    if (kind !== "start" || captured.length >= rows.length) throw new Error("全行を記録しました");
+    if (time >= duration || frame(time, fps) >= Math.ceil(duration * fps - 1e-9))
+      throw new Error("曲の終わりより前で記録してください");
+    if (previous) {
+      if (previous.end_s != null && time < previous.end_s)
+        throw new Error("前の行の終了より後で記録してください");
+      const boundary = (frame(time, fps) - 1) / fps;
+      if (frame(time, fps) - frame(previous.start_s, fps) < 2 || boundary <= previous.start_s)
+        throw new Error("前の歌い出しから2コマ以上空けてください");
+      previous.end_s = Math.min(previous.end_s ?? boundary, boundary);
+    }
+    captured.push({...rows[captured.length], start_s: time, end_s: null});
+  }
+  const open = captured.length > 0 && captured.at(-1).end_s == null;
+  const complete = captured.length === rows.length && captured.length > 0;
+  if (complete && open) captured.at(-1).end_s = duration;
+  return {captured, open, complete};
+}
+
 if (typeof document !== "undefined") {
   const $ = id => document.getElementById(id);
   const data = JSON.parse($("project").textContent);
@@ -55,7 +93,7 @@ if (typeof document !== "undefined") {
   const copy = list => list.map(row => ({...row}));
   let rows = copy(original);
   let selected = 0, playing = -1, loop = false, dirty = false;
-  let history = [], future = [];
+  let history = [], future = [], session = null;
   const nodes = rows.map((row, i) => {
     const button = document.createElement("button");
     button.className = "cue";
@@ -133,11 +171,15 @@ if (typeof document !== "undefined") {
   }
 
   function select(i, seek) {
-    if (i < 0 || i >= rows.length) return;
+    if (session || i < 0 || i >= rows.length) return;
     selected = i;
     refreshInputs();
     if (seek && Number.isFinite(rows[i].start_s)) video.currentTime = Math.max(0, Math.min(duration, rows[i].start_s));
     render();
+    follow(i);
+  }
+
+  function follow(i) {
     const container = $("cues");
     const y = nodes[i].offsetTop - container.scrollTop;
     if (y < 0 || y + nodes[i].offsetHeight > container.clientHeight) {
@@ -156,7 +198,7 @@ if (typeof document !== "undefined") {
     $("seek").setAttribute("aria-valuetext", clock(time, true));
     $("time").textContent = clock(time, true);
     $("playhead").style.left = (100 * Math.min(1, time / duration)) + "%";
-    const current = atTime(rows, time, fps);
+    const current = atTime(session?.display ?? rows, time, fps);
     if (playing !== current) {
       nodes[playing]?.classList.remove("active");
       nodes[current]?.classList.add("active");
@@ -164,6 +206,125 @@ if (typeof document !== "undefined") {
     }
     $("live").textContent = current < 0 ? "—" : rows[current].text;
   }
+
+  function feedback(message, error = false) {
+    $("tapMessage").textContent = message;
+    $("tapMessage").classList.toggle("error", error);
+  }
+
+  function showMarks(marks) {
+    let take;
+    try {
+      take = tapRows(rows, marks, fps, duration);
+    } catch (error) {
+      feedback(error.message, true);
+      return;
+    }
+    const {captured, open, complete} = take;
+    const count = captured.length;
+    const next = Math.min(count, rows.length - 1);
+    const errors = complete ? problems(captured, fps, duration) : [];
+    const bad = errors.findIndex(Boolean);
+    session = {marks, ...take, display: captured.map(r => ({...r, end_s: r.end_s ?? duration}))};
+    $("tapCount").textContent = count + " / " + rows.length + " 行";
+    $("tapTitle").textContent = complete ? "全行を記録しました" : "この行でタップ　" + (next + 1) + " / " + rows.length;
+    $("tapFollowing").textContent = rows[next + 1] ? "次　" + rows[next + 1].text : "最後の行";
+    $("takeProgress").style.width = (100 * count / rows.length) + "%";
+    $("tapWords").textContent = rows[next].text;
+    $("tapTarget").scrollTop = 0;
+    $("tapStart").disabled = complete;
+    $("tapEnd").disabled = !open;
+    $("tapUndo").disabled = !marks.length;
+    $("tapApply").disabled = !complete || bad >= 0;
+    nodes.forEach((node, i) => {
+      const row = captured[i];
+      node.classList.toggle("selected", i === next && !complete);
+      node.classList.toggle("edited", !!row);
+      node.classList.remove("invalid");
+      node.children[1].textContent = row ? clock(row.start_s) : "—";
+      node.children[3].textContent = row?.end_s == null ? "—" : clock(row.end_s);
+    });
+    follow(next);
+    const latest = marks.at(-1);
+    if (bad >= 0) feedback((bad + 1) + "行目  " + errors[bad], true);
+    else if (complete) feedback(open ? "最後は曲の終わりまで表示します。早く消すには「表示終了」を押します。" :
+      "全行を記録しました。「全行を反映」で編集に戻ります。");
+    else if (!latest) feedback("再生し、各行の歌い出しで押します。間奏の前には「表示終了」を押せます。");
+    else feedback(clock(latest.time, true) + (open ? "  開始。次の歌い出しで自動的に切り替わります。" :
+      "  終了。次の歌い出しまで文字を消します。"));
+    update();
+  }
+
+  function stamp(kind, position = video.currentTime) {
+    if (!session) return;
+    if (video.readyState < 1 || video.error || video.seeking) {
+      feedback("再生位置が決まってから押してください。", true);
+      return;
+    }
+    showMarks([...session.marks, {kind, time: Math.min(position, duration)}]);
+  }
+
+  function finishTake(apply) {
+    if (!session) return;
+    if (apply && (!session.complete || problems(session.captured, fps, duration).some(Boolean))) return;
+    if (!apply && session.marks.length && !window.confirm("今回のタップ入力を破棄しますか？")) return;
+    video.pause();
+    if (apply && session.captured.some((row, i) => changed(row, rows[i]))) {
+      snapshot();
+      rows = session.captured;
+    }
+    session = null;
+    document.body.classList.remove("taking");
+    $("liveTitle").textContent = "編集中の歌詞";
+    $("cues").removeAttribute("inert");
+    $("tapPanel").hidden = true;
+    $("editPanel").hidden = false;
+    select(apply ? 0 : selected, false);
+    if (apply) $("message").textContent = "時刻を反映しました。再生して確認後に「時刻表を保存」を押してください。";
+    $("play").focus({preventScroll: true});
+  }
+
+  $("tapOpen").onclick = () => {
+    if (session) return;
+    const invalid = rows.findIndex(row => textProblem(row.text));
+    if (invalid >= 0) {
+      select(invalid, false);
+      $("words").focus();
+      return;
+    }
+    video.pause();
+    setLoop(false);
+    video.currentTime = 0;
+    document.body.classList.add("taking");
+    $("liveTitle").textContent = "記録中の歌詞";
+    $("cues").setAttribute("inert", "");
+    $("editPanel").hidden = true;
+    $("tapPanel").hidden = false;
+    for (const id of ["undo", "redo", "save", "loop"]) $(id).disabled = true;
+    showMarks([]);
+    $("tapStart").focus({preventScroll: true});
+  };
+  $("tapTarget").onclick = () => { if (session && window.getSelection()?.isCollapsed !== false) toggle(); };
+  // Record the press, but commit only on click, so dragging off or cancelling adds no mark.
+  for (const [button, kind] of [[$("tapStart"), "start"], [$("tapEnd"), "end"]]) {
+    let pressed;
+    button.onpointerdown = e => {
+      pressed = e.isPrimary && !e.button && !video.seeking ? {session, time: video.currentTime} : null;
+    };
+    button.onpointercancel = () => { pressed = null; };
+    button.onclick = e => {
+      const start = pressed;
+      pressed = null;
+      if (e.detail && start) {
+        if (start.session === session) stamp(kind, start.time);
+      } else {
+        stamp(kind);
+      }
+    };
+  }
+  $("tapUndo").onclick = () => { if (session) showMarks(session.marks.slice(0, -1)); };
+  $("tapDrop").onclick = () => finishTake(false);
+  $("tapApply").onclick = () => finishTake(true);
 
   function commit(field, value) {
     if (rows[selected][field] === value) return;
@@ -210,7 +371,7 @@ if (typeof document !== "undefined") {
   $("wave").setAttribute("viewBox", "0 0 " + (4 * data.wave.length) + " 48");
 
   $("save").onclick = () => {
-    if (problems(rows, fps, duration).some(Boolean)) return;
+    if (session || problems(rows, fps, duration).some(Boolean)) return;
     const body = save();
     const url = URL.createObjectURL(new Blob([JSON.stringify(JSON.parse(body), null, 2) + "\n"], {type: "application/json"}));
     const a = document.createElement("a");
@@ -258,6 +419,16 @@ if (typeof document !== "undefined") {
   video.src = data.video;
   document.addEventListener("keydown", e => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest("input,select,textarea")) return;
+    if (session) {
+      if (["KeyT", "KeyG", "Space"].includes(e.code)) {
+        e.preventDefault();
+        if (!e.repeat && !e.isComposing) {
+          if (e.code === "Space") toggle();
+          else stamp(e.code === "KeyT" ? "start" : "end");
+        }
+      }
+      return;
+    }
     if (e.code === "Space" && (!e.target.closest("button") || e.target.closest(".cue"))) { e.preventDefault(); toggle(); }
     if (e.code === "KeyJ") select(selected - 1, true);
     if (e.code === "KeyK") select(selected + 1, true);
@@ -265,7 +436,7 @@ if (typeof document !== "undefined") {
     if (e.code === "BracketRight") commit("end_s", Math.min(duration, video.currentTime));
   });
   window.addEventListener("beforeunload", e => {
-    if (!dirty) return;
+    if (!dirty && !session?.marks.length) return;
     e.preventDefault();
     e.returnValue = true;
   });

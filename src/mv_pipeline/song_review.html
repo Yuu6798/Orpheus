@@ -102,6 +102,44 @@ kbd{background:#1b2026;padding:2px 6px;border:1px solid #39424c;border-radius:4p
 .cue,.keys{grid-template-columns:20px 59px 1fr 59px;padding-inline:11px;gap:5px}.cue .index,.cue .start,.cue .end{font-size:11px}.cue .words{font-size:13px}.guide{padding:10px 13px}
 .horizontal{gap:4px}.bar button{padding:0 8px}.edit{padding:12px}.preview{padding-inline:12px}footer{display:none}.left,main{gap:10px}.stepper button{padding-inline:10px}
 .times>div{display:flex;align-items:center;gap:8px}.stepper{flex:1}.times label{margin:0;min-width:49px}body{padding-bottom:15px}}
+[hidden]{display:none!important}
+#tapOpen{margin-left:auto;flex:none;min-height:32px;background:#223835;border-color:#477069;color:var(--mint)}
+#tapOpen:hover,#tapApply:hover:not(:disabled){background:#30514b}
+#tapPanel{border-color:#42645f}
+#tapCount{font:14px var(--number);color:var(--mint)}
+#tapTarget{display:none;position:absolute;inset:0;overflow:auto;padding:16px 5%;overflow-wrap:anywhere;text-align:center}
+.taking #tapTarget{display:flex;flex-direction:column;align-items:stretch;gap:10px}
+#tapTitle{margin-top:auto;color:var(--yellow);font-weight:600;font-size:13px}
+#tapWords{font-size:clamp(17px,2.2vw,28px);line-height:1.5;text-shadow:0 2px 8px #0e1115}
+#tapFollowing{color:#c8d2da;font-size:14px;margin-bottom:auto}
+.takeBar{height:4px;border-radius:3px;background:#35444a;margin:10px 0 16px}
+#takeProgress{background:var(--mint);height:100%;width:0}
+.taking .stage{background:#0b131d;overflow:hidden}
+.taking .stage video{filter:blur(15px);opacity:.27;pointer-events:none;min-height:146px}
+.tapActions{display:grid;grid-template-columns:1.35fr 1fr;gap:9px}
+.tapActions button{min-height:47px;touch-action:manipulation;font-size:15px}
+#tapStart{background:var(--yellow);border:0;color:#322309;font-weight:700}
+#tapStart:hover:not(:disabled){background:#ffe7ad}
+#tapMessage{font-size:13px;color:var(--soft);min-height:23px;margin:8px 0;overflow-wrap:anywhere}
+#tapMessage.error{color:var(--danger)}
+#tapApply{background:#24403b;color:var(--mint);border-color:#49736a}
+#tapDrop{color:var(--soft)}
+.taking #region,.taking #loop,.taking #tapOpen,.taking footer,.taking .guide{display:none}
+.taking .cue{cursor:default}
+.taking .preview{height:51px}
+.taking #live{overflow:auto;max-height:100%}
+.taking .preview small{color:var(--yellow)}
+.taking video{max-height:34vh}
+@media(max-width:560px){
+  #tapOpen{padding:0 8px}
+  .taking video{max-height:24vh}
+  .taking .wavebar{height:32px;margin:3px 14px 7px}
+  .taking .transport{padding-top:7px}
+  .tapActions{gap:6px}.tapActions button{padding:0 5px;font-size:14px}
+  #tapPanel .bar{gap:5px}#tapPanel .bar button{padding:0 7px}
+  #tapCount{font-size:12px}.taking #tapTarget{padding:12px 10px;gap:7px}
+  #tapTitle,#tapFollowing{font-size:12px}
+}
 </style>
 </head>
 <body>
@@ -123,9 +161,14 @@ kbd{background:#1b2026;padding:2px 6px;border:1px solid #39424c;border-radius:4p
     <section class="player panel" aria-label="試写">
       <div class="stage">
         <video id="video" preload="auto" playsinline aria-label="書き出し済みの動画"></video>
+        <div id="tapTarget" aria-live="polite">
+          <span id="tapTitle"></span>
+          <strong id="tapWords"></strong>
+          <span id="tapFollowing"></span>
+        </div>
         <p id="mediaError" hidden>MP4 を読み込めません。同じフォルダーに動画を置き、ブラウザーで開いてください。</p>
       </div>
-      <div class="preview"><small>編集中の歌詞</small><span id="live"></span></div>
+      <div class="preview"><small id="liveTitle">編集中の歌詞</small><span id="live"></span><button id="tapOpen" aria-controls="tapPanel" title="先頭から歌い出しを記録">タップ入力</button></div>
       <div class="transport">
         <button id="play" aria-label="再生"><svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path class="startIcon" d="M7 4v16l13-8Z"/><path class="pause" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
         <div class="clock"><b id="time">00:00.000</b><span> / </span><span id="length"></span></div>
@@ -137,7 +180,20 @@ kbd{background:#1b2026;padding:2px 6px;border:1px solid #39424c;border-radius:4p
         <div id="region"></div><div id="playhead"></div><input type="range" min="0" step="0.001" id="seek" aria-label="再生位置">
       </div>
     </section>
-    <section class="edit panel">
+    <section class="edit panel" id="tapPanel" aria-label="歌い出しを連続で記録" hidden>
+      <div class="bar"><h2>タップで合わせる</h2><span id="tapCount"></span></div>
+      <div class="takeBar" aria-hidden="true"><div id="takeProgress"></div></div>
+      <div class="tapActions">
+        <button id="tapStart" aria-keyshortcuts="T">歌い出し <kbd>T</kbd></button>
+        <button id="tapEnd" aria-keyshortcuts="G">表示終了 <kbd>G</kbd></button>
+      </div>
+      <p id="tapMessage" role="status"></p>
+      <div class="bar">
+        <button id="tapDrop">破棄して戻る</button>
+        <div class="horizontal"><button id="tapUndo">1つ戻す</button><button id="tapApply">全行を反映</button></div>
+      </div>
+    </section>
+    <section class="edit panel" id="editPanel">
       <div class="bar">
         <div class="horizontal"><h2>行を編集</h2><span id="current"></span></div>
         <div class="horizontal"><button id="before">‹　前へ</button><button id="next">次へ　›</button></div>
