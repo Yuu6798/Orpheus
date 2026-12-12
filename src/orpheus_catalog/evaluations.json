@@ -563,6 +563,41 @@
       "source": "2026-12-12のローカルCLI実行記録、フレームと動画のSHA-256、工程確認と顔の重なり報告の集計。素材・個人パスは非掲載。"
     },
     {
+      "id": "eval.external_image.nb3_full_mv.2026-12-12",
+      "date": "2026-12-12",
+      "recorded_on": "2026-12-12",
+      "kind": "records_review",
+      "question": "長尺 MV 1 作品（4:40・80 カット）の実制作で、mv handoff run（scripts/image_gemini.py、NB3 2K generate）と mv gate / mv inspect を通したときの応答安定性・所要時間・トークン消費と、機械検品で捕捉できた実異常の範囲はどうだったか",
+      "targets": [
+        "mv.handoff.request",
+        "mv.handoff.run",
+        "mv.inspect.check",
+        "mv.gate.flashes",
+        "mv.gate.tail"
+      ],
+      "design": "リポジトリ外の 1080p・24 fps・4:40.17（6,724 コマ・80 カット）の長尺 MV 制作記録から集計。キーフレーム原画生成では mv handoff run + scripts/image_gemini.py（model: gemini-nano-banana-3、16:9・2K・thinking_level: high、複数参照画、store: false）を 38 パケット・39 実行（--force による history/run_NNN/ 退避 1 回）投入した。書き出した本編 7 版（v4〜v10）に対して mv gate flashes・mv gate tail・mv inspect check（79 カット点・設定画 3 枚、マスク無し合成動画）を実行し、未説明信号の証拠静止画と全カット目視監査を照合した。",
+      "results": [
+        {"metric": "nb3_packets_succeeded", "label": "mv handoff run（NB3 2K generate）で ok を返したパケット数", "unit": "packets", "stat": "count", "value": 38, "n": 38},
+        {"metric": "nb3_elapsed_median_s", "label": "NB3 2K generate 所要時間の中央値（最小 34.2 秒・最大 102.5 秒、n=38）", "unit": "seconds", "stat": "median", "value": 61.5},
+        {"metric": "nb3_total_tokens_median", "label": "NB3 2K generate 総トークン数の中央値（最小 8,290・最大 16,304、n=38）", "unit": "tokens", "stat": "median", "value": 12339},
+        {"metric": "gate_flashes_tail_pass", "label": "v4〜v10 の 7 版で mv gate flashes と mv gate tail がともに pass した版数", "unit": "versions", "stat": "count", "value": 7, "n": 7},
+        {"metric": "inspect_real_anomalies", "label": "6,724 コマ mv inspect check の未説明信号のうち実異常と確認した件数（修正後 v5 vs 修正前 v4）", "unit": "events", "stat": "count", "with": 0, "without": 2, "ratio": 0.0}
+      ],
+      "headline": "長尺 MV 実制作（4:40・80 カット）で mv handoff run（NB3 2K generate）は 38/38 パケット成功（所要中央値 61.5 秒・総トークン中央値 12,339）。全 6,724 コマの mv inspect check は 4 コマ停止と +0.085 輝度段差の実異常 2 件を捕捉し修正後に 0 件を確認（mv gate flashes/tail は 7 版とも pass）。マスク無し動画の衣装・形状崩れは自動検査 skipped のため目視シートを併用した。",
+      "limitations": [
+        "単一作品・単一画風の制作記録からの集計であり、別作品・別画風での一般化や再現性（NB3 は seed 指定不可）は保証しない",
+        "mv handoff run の実制作確認は kind: generate のみであり、edit・layers・cutout・depth・normal・upscale・take・check --job・Batch API の長尺通し確認は含まない",
+        "マスク無しの合成済み完成動画では mv inspect の shape・motion.position・costume・continuity.vanish・reference はすべて skipped となり、遠景の衣装崩れや物理破綻は機械検品だけでは拾えない",
+        "エージェントの有無比較・匿名品質評価は行っておらず、作品採用や外部動画生成モデルの品質を Orpheus が保証するものではない"
+      ],
+      "not_measured": [
+        "Orpheus を使う側と使わない側のエンドツーエンド制作時間・トークン・手戻り回数の対照比較",
+        "人物マスク付きまたは --vlm 併用時の mv inspect の衣装・形状検出率（recall）",
+        "mv handoff edit / layers / Batch API を組み込んだ長尺 MV の通し実績"
+      ],
+      "source": "2026-12-12 の長尺 MV 制作ログ（mv handoff run 38 パケットの result.json、および v4〜v10 7 版の mv gate / mv inspect 報告の集計。docs/evaluations.md・docs/recipes/external-video-nb3-gemini.md 参照。作品名・素材・API 鍵・料金・個人パス・クラウド ID は非掲載）"
+    },
+    {
       "id": "eval.mora_draft.takes.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",

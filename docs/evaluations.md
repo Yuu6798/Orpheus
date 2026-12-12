@@ -22,6 +22,7 @@ PR の本文だけに書いた結果は、資料を読んで動くエージェ�
 | `eval.perf_optimization.microbench.2026-12-09` | 2026-12-09 | PR #344（`a5edab68` → `68ed17f`）のアルゴリズム・ROI・キャッシュ最適化の前後（合成入力・交互 3 周） | a5edab68 と 68ed17f の交互 3 周比較（単一 Windows 端末・合成入力）で、大きなメッシュの衝突判定・押し出しが 0.04〜0.06 倍、狭い帯の overlay 合成が 0.08 倍、全有限系列の spikes が 0.08 倍・重複少数の _frozen が 0.01 倍になったが、入力の形しだいで効かない・遅くなる場合がある（先頭 NaN の spikes は 0.87 倍、全面 overlay は 1.05 倍、小さいメッシュの closest_points は 1.55〜1.69 倍、int64 超過の spatial.nearest は 2.83〜4.78 倍、build_catalog 初回は 1.27 倍） | `model3d.collision.push_out`・`model3d.mesh.transfer_parts`・`model3d.texture.project_reference`・`mv.overlay`・`mv.fx.clips`・`mv.inspect.check`・`mv.gate.flashes`・`orpheus.search` |
 | `eval.external_image.nb3_trial.2026-12-10` | 2026-12-10 | 外部画像アダプタ（Gemini Nano Banana 3 実 API 6 種・7 送信）と `mv handoff` / `fx-shot/0.4` 接続の機械計測（元絵 2 枚と派生画像 1 枚、各条件 1 回） | Gemini Nano Banana 3 実 API の 6 種・7 送信は全 7 件とも 1 回の同期 POST（store: false）で PNG を返却（14.1〜207.9 秒、3,753〜24,984 トークン）。1K edit で範囲外の RGB 差が許容差 8 を超えたのは 364 画素（最大差 38）で、復元画像の範囲外は元絵と一致した。2K layers の背景層は前景外 MAE 2.29（fx-shot/0.4 で穴外ビット一致）、cutout は低アルファ画素 13,475 個を除去。depth は Turbo LUT からの RGB 距離が 64 を超えた画素が 0.65%、normal は長さが 1.0±0.15 内の画素が 93.4%、z>0 が 99.9%。4K upscale では縦横比誤差 1.51% を補正し、BOX 縮小戻し MAE は 4.45 だった（元絵 2 枚と派生画像 1 枚、各条件 1 回） | `mv.handoff.run`・`mv.handoff.check`・`mv.handoff.unpack`・`mv.fx.render` |
 | `eval.shorts.lyric_revision.2026-12-12` | 2026-12-12 | 実曲の歌詞2行を修正したときの描画・合成・表示計測 | 2行の修正で4種類だけ描画。従来の修正版と780枚のPNG・MP4が一致し、表示計測は7層37.98秒から1層1.02秒になった。 | `mv.layer.render`・`mv.gate.timeline`・`mv.gate.lines`・`mv.workflow.prepare`・`mv.workflow.check` |
+| `eval.external_image.nb3_full_mv.2026-12-12` | 2026-12-12 | 長尺 MV 1 作品（4:40・80 カット）での NB3（`mv handoff run`）38 パケットと `mv gate` / `mv inspect` 7 版の運用記録 | 長尺 MV 実制作（4:40・80 カット）で mv handoff run（NB3 2K generate）は 38/38 パケット成功（所要中央値 61.5 秒・総トークン中央値 12,339）。全 6,724 コマの mv inspect check は 4 コマ停止と +0.085 輝度段差の実異常 2 件を捕捉し修正後に 0 件を確認（mv gate flashes/tail は 7 版とも pass）。マスク無し動画の衣装・形状崩れは自動検査 skipped のため目視シートを併用した。 | `mv.handoff.request`・`mv.handoff.run`・`mv.inspect.check`・`mv.gate.flashes`・`mv.gate.tail` |
 | `eval.mora_draft.takes.2026-12-13` | 2026-12-13 | 実曲の語時刻から発音の下書きを作り、口形に渡せるか | 実曲の採用テイクで100音を下書きし、読み・時刻を手で補って223音から2,651コマの口形を出力。別テイクでも行数を合わせた診断時に同じ語尾の長さゼロを検出した。 | `mv.mora-draft`・`mv.lipsync` |
 | `eval.lipsync.mouth_track.2026-12-13` | 2026-12-13 | 既知の作画座標で、歌唱中の口の位置ずれを抑えられるか | 既知の作画座標を使った5カット471コマで、先頭固定と比べて口の配置点の最大ずれが41.03pxから2.98pxに減った。発音の重みは同じ。 | `mv.lipsync`・`mv.overlay` |
 
@@ -221,6 +222,20 @@ setup と Codex 依頼文を更新後に再取得し、本文と SHA-256 が保�
 新たに描いた絵柄は4種類。179コマを差し替え、601コマは旧版からコピー。修正版の全780枚とMP4が従来の修正版とSHA-256で一致した。指定した7行の時刻と8か所の切替を照合し、全角空白を含むJSONとLRCの確認表が一致した。最終行を230px上げた版も従来の位置調整版と一致。1ショットに目視で設定した4人の顔の推定枠を81コマで調べ、重なりが2件から0件になった。工程完了と作品採用は別で、歌唱の自動推定精度は未評価。
 
 各条件1回、CLI単位の計測で他の処理との並行実行や初期化の差がある。表の時間は重複するため合計しない。1層の計測には各行の間に完全に消えるコマが必要。制作全体の短縮率や他の描画方式への一般化はできない。
+
+## 長尺 MV における NB3（`mv handoff run`）と `mv gate` / `mv inspect` 実制作記録（2026-12-12）
+
+`eval.external_image.nb3_full_mv.2026-12-12` は、リポジトリ外の 1080p・24 fps・4:40.17（6,724 コマ・80 カット）の動画中心 MV 制作記録から、`mv handoff run`（`scripts/image_gemini.py`、`gemini-nano-banana-3`）および `mv gate` / `mv inspect` の実測値を集計したもの（`kind: records_review`、単一作品、エージェント比較なし。手順と知見は [docs/recipes/external-video-nb3-gemini.md](recipes/external-video-nb3-gemini.md)）。
+
+| 項目 | 実測値 | 補足 |
+| --- | ---: | --- |
+| `mv handoff run`（2K `generate`, `thinking: high`） | 38 / 38 パケット成功（39 実行・失敗 0） | `--force` による `history/run_NNN/` 退避 1 回を含む |
+| NB3 所要時間（n=38） | 中央値 61.5 秒（最小 34.2 秒 / 最大 102.5 秒） | 複数設定画参照（2〜5 枚）、16:9・2K PNG 返却 |
+| NB3 総トークン数（n=38） | 中央値 12,339（最小 8,290 / 最大 16,304） | 料金は記録対象外 |
+| `mv gate flashes` / `mv gate tail`（v4〜v10） | 7 / 7 版で連続 `pass` | `flashes=1`（決着一閃のみ）、音終わり後の画 0.367 秒 |
+| `mv inspect check` 実異常捕捉（6,724 コマ） | 修正前 2 件 → 修正後 0 件 | イージング終端の 4 コマ `freeze` と 46 コマ `+0.085` 輝度 `flicker` を捕捉・解消 |
+
+- **限界と未測定**: 単一作品・単一画風の制作記録であり、`kind: "generate"` のみの確認（`edit`・`layers`・`upscale`・`take`・`check --job`・Batch API の長尺通しは含まない）。マスク無しの合成済み完成動画では `mv inspect` の `shape`・`motion.position`・`costume`・`continuity.vanish`・`reference` が `skipped` となるため、衣装崩れ・物理破綻の検出には全カット目視シートの併用が必要だった。エージェント比較・匿名品質評価は未実施。
 
 ## 記録のしかた
 
