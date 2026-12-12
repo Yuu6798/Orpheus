@@ -596,6 +596,58 @@
         "mv handoff edit / layers / Batch API を組み込んだ長尺 MV の通し実績"
       ],
       "source": "2026-12-12 の長尺 MV 制作ログ（mv handoff run 38 パケットの result.json、および v4〜v10 7 版の mv gate / mv inspect 報告の集計。docs/evaluations.md・docs/recipes/external-video-nb3-gemini.md 参照。作品名・素材・API 鍵・料金・個人パス・クラウド ID は非掲載）"
+    },
+    {
+      "id": "eval.mora_draft.takes.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "実曲の語時刻から発音の下書きを作り、口形に渡せるか",
+      "targets": [
+        "mv.mora-draft",
+        "mv.lipsync"
+      ],
+      "design": "非公開の同曲2テイクを既存のSunoアダプタに通し、語の終了秒を残して実行。別テイクでは行の重複に合わせた診断用の歌詞も試した。採用テイクの読み・語尾・時刻不明の行は制作台本と試聴で補った。",
+      "results": [
+        {
+          "metric": "zero_duration",
+          "label": "問題の語尾で長さゼロを検出したテイク（別テイクは診断用の行数で実行）",
+          "unit": "takes",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        },
+        {
+          "metric": "initial_notes",
+          "label": "採用テイクの初回に提案されたモーラ",
+          "unit": "mora",
+          "stat": "count",
+          "value": 100
+        },
+        {
+          "metric": "after_edits",
+          "label": "手直し後に渡したモーラ",
+          "unit": "mora",
+          "stat": "count",
+          "value": 223
+        },
+        {
+          "metric": "frames",
+          "label": "手直し後の口形の重み",
+          "unit": "frames",
+          "stat": "count",
+          "value": 2651
+        }
+      ],
+      "headline": "実曲の採用テイクで100音を下書きし、読み・時刻を手で補って223音から2,651コマの口形を出力。別テイクでも行数を合わせた診断時に同じ語尾の長さゼロを検出した。",
+      "limitations": [
+        "1曲のみ。採用テイクは48語の読み、語尾の長さゼロ1件、語時刻のない2行を要修正として記録。",
+        "別テイクは元の歌詞19行では全行が未対応。診断用に20行にして初めて当該時刻を取り出せた。"
+      ],
+      "not_measured": [
+        "歌唱の発音時刻の推定精度、手直しの時間短縮、別の曲での再現性"
+      ],
+      "source": "ローカルでのアダプタとCLIの実行記録、確認用WAVの照合、口形出力の集計。"
     }
   ]
 }

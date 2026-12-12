@@ -1,0 +1,53 @@
+# 語の時刻から発音の下書きを作る（mv mora-draft）
+
+語ごとの発音区間を読みのモーラ数で等分する実験的な道具。漢字の読みや区間内の歌い方は自動判定しない。
+[合成例](../examples/lipsync/words.json) で「空」を2音に分け、「へ」の前に休符を残す。
+
+```sh
+uv run mv mora-draft examples/lipsync/words.json --out projects/reading
+uv run mv lipsync projects/reading/timing.json --fps 24 --frames 54 --out projects/voice
+```
+
+## 語の時刻を試聴して直す
+
+保存済みの Suno の整列結果があれば、[アダプタ](adapters.md) の `--words-output` に
+`--word-ends` を付ける。切り出し前の音源と Suno が同じ時間軸なら次の例のようにする。
+
+```sh
+uv run python scripts/suno_align.py --suno suno.json --analysis projects/song/work/analysis.raw.json --source-offset-s 0 --output projects/song/work/align.json --words-output projects/song/work/words.json --word-ends
+uv run mv mora-draft projects/song/work/words.json --audio projects/song/work/audio/clip.wav --out projects/listen
+```
+
+1. `review.json` の `issues` を見る。行と語の番号は1始まり。`blocking` が真の項目が先に並ぶ。
+   任意の `--audio` には台本と同じ時間軸の PCM WAV を指定する。時刻が分かる要確認行だけ前後0.5秒を含む WAV に切り出す。
+   `clips` の `start` を試聴中の経過秒に足すと台本の秒になる。時刻のない行は前後の行の間をまとめて試聴できる
+   （`line` から `last_line`）。前後の手掛かりもない行は切り出さない。
+2. `review.json` の `lines` を編集する。漢字などで `reading` が null の語には歌った読みをかな、または `["so", "ra"]` のように入れる。
+   助詞や長音も聴いて直す。語の開始秒は `t`、終了秒は `end`。語の間は休符になる。
+   語時刻のない行や細かく直す行は、行に直接 `"mora": [["so", 0.25, 0.5], ["ra", 0.5, 1.0]]` のように**行全体**を指定する。指定した行では語の時刻を使わない。
+3. 次のコマンドで別名に作り直す。初回の `suggestion` は読めた範囲の提案で毎回再計算する。残したい時刻は `mora` に移す。
+
+```sh
+uv run mv mora-draft projects/listen/review.json --out projects/corrected
+```
+
+終了コード0は確認用の出力に成功したことを示す。`status` が `needs_edits` なら要修正箇所があり、
+部分的な `timing.json` は出さない。`draft` なら全行の `timing.json` を試聴と照合し、[mv lipsync](lipsync.md) へ渡す。
+歌詞の確認状態は変更しない。既存の出力先には上書きしない。
+
+## 入力と注意点
+
+- `lines` または配列そのものを使う。各行の `words` の `text` をつなぐと元の `text` になること。
+  既に切り出し後の秒なので `offset_s` は再適用しない。`--word-ends` を使わず語の `end` を省いた場合は
+  次の語の開始か行の `end` で仮に埋め、件数を `inferred_ends` に出す。休符が長音になり得るので要確認。明示的な null は補わない。
+- かなは語ごとに変換する。拗音は1音、撥音は `n`、促音は `Q`、長音符は直前の母音として1音に数える。空白と句読点は除く。
+  語をまたぐ長音符などは読みを指定する。`reading: []` は意図して歌わない語に限る。
+- 読みが必要な語、時刻不明、長さゼロ、逆転、重複、行の不一致は修正する。推定した語や1音2秒超の区間は試聴の目印で、下書きは作れる。
+  歌詞と整列結果の行数が違うと全行に語時刻が付かないことがある。対応が確認できるまで行を自動でずらさない。
+
+## 確かめたこと
+
+非公開の実曲1曲で、採用テイクの初回は100音を提案し、48語の読みと2行の語時刻、長さゼロの語尾1件を要修正とした。
+制作台本と試聴で補い、全19行223音を渡して2,651コマ分の口形を出力した。
+別テイクは整列結果に行の重複があり、診断用に行数を合わせると同じ語尾の長さゼロを検出した。
+自動採時の精度や作業時間の短縮は測っていない。

@@ -1,0 +1,88 @@
+"""Prepare a revisable lip-sync draft and optional local listening excerpts."""
+from pathlib import Path
+import wave
+
+from ..io import atomic_json, read_json
+from ..mora_draft import draft, valid_time
+from ._sequence import new_directory
+
+
+def _mora_draft_parser(commands):
+    parser = commands.add_parser("mora-draft", help="語時刻を試聴してモーラに分ける",
+                                 description="歌詞の語時刻と読みをモーラに分け、要修正箇所とリップシンクの下書きを作る。")
+    parser.add_argument("words", type=Path, help="--words-output JSON, lines array or edited review.json")
+    parser.add_argument("--audio", type=Path, help="project PCM WAV (same clock) for flagged lines")
+    parser.add_argument("--out", required=True, type=Path, help="new output directory")
+
+
+def _line_times(line):
+    times = [line.get("start"), line.get("end")]
+    if "mora" in line:
+        times.extend(t for note in line["mora"] for t in note[1:])
+    else:
+        for word in line.get("words") or []:
+            times.extend([word.get("t"), word.get("end")])
+    return [t for t in times if valid_time(t)]
+
+
+def _windows(report):
+    """Bracket adjacent untimed lines for listening only. Never invent their cue times."""
+    flagged = {issue["line"] for issue in report["issues"]}
+    rows = [_line_times(row) for row in report["lines"]]
+    i = 0
+    while i < len(rows):
+        if rows[i]:
+            if i + 1 in flagged:
+                yield i + 1, i + 1, min(rows[i]), max(rows[i])
+            i += 1
+            continue
+        begin = i
+        while i < len(rows) and not rows[i]:
+            i += 1
+        if begin and i < len(rows) and max(rows[begin - 1]) < min(rows[i]):
+            yield begin + 1, i, max(rows[begin - 1]), min(rows[i])
+
+
+def _excerpts(audio, report, out):
+    clips = []
+    with wave.open(str(audio), "rb") as src:
+        rate = src.getframerate()
+        if not rate:
+            raise ValueError("invalid WAV sample rate")
+        for i, j, start, end in _windows(report):
+            first = max(0, round((start - .5) * rate))
+            last = min(src.getnframes(), round((end + .5) * rate))
+            if first >= last:
+                continue
+            name = f"line-{i:03d}.wav"
+            src.setpos(first)
+            with wave.open(str(out / name), "wb") as dst:
+                dst.setparams(src.getparams())
+                dst.setnframes(last - first)
+                for pos in range(first, last, 8192):
+                    count = min(8192, last - pos)
+                    data = src.readframes(count)
+                    if len(data) != count * src.getnchannels() * src.getsampwidth():
+                        raise ValueError("incomplete PCM WAV")
+                    dst.writeframesraw(data)
+            clips.append({"line": i, "last_line": j, "file": name, "start": first / rate, "end": last / rate})
+    return clips
+
+
+def mora_draft_command(args):
+    source = read_json(args.words)
+    report, timing = draft(source.get("lines") if isinstance(source, dict) else source)
+    with new_directory(args.out) as out:
+        if args.audio:
+            try:
+                report["clips"] = _excerpts(args.audio, report, out)
+            except EOFError as exc:
+                raise ValueError("invalid PCM WAV") from exc
+        atomic_json(out / "review.json", report)
+        if timing:
+            atomic_json(out / "timing.json", timing)
+    return {"status": "draft" if timing else "needs_edits",
+            "review": str(args.out / "review.json"), "lines": len(report["lines"]),
+            "inferred_ends": report["inferred_ends"],
+            "issues": len(report["issues"]), "blocking": sum(v["blocking"] for v in report["issues"]),
+            "timing": str(args.out / "timing.json") if timing else None}

@@ -5,6 +5,20 @@
   "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
   "assessments": [
     {
+      "ids": ["mv.mora-draft"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-13",
+      "review_basis": "合成語の回帰テストと手元の1曲2テイクの語時刻での試行。",
+      "next_review": "別の実曲での試行時または変換方法の変更時。",
+      "reason": "区間内の等分は仮の時刻で、実際の歌い方と読みの確認が必要。",
+      "scope": "語時刻を読みのモーラ数で分け、要修正箇所と試聴用の抜粋を出す。",
+      "evidence": [
+        {"path": "docs/mora-draft.md", "section": "確かめたこと", "summary": "実曲の手直し後に223音を口形へ渡し、2テイクで同じ語尾の長さゼロを確認。"}
+      ],
+      "limitations": ["漢字の読みと発音時刻は自動推定しない。"],
+      "promotion_criteria": ["異なる実曲で読みと休符を修正して出力できることを確認する。"]
+    },
+    {
       "ids": [
         "mv.lyric-motion"
       ],

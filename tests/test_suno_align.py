@@ -48,6 +48,15 @@ def test_tags_and_newlines_split_lines_and_keep_inner_spaces():
     assert out["suno"] == {"audio_id": "synthetic-take", "status": "complete"} and out["raw_words"] == TWO_LINES
 
 
+def test_word_ends_are_opt_in_and_shifted_once():
+    args = analysis(["あおい そら", "しろい くも ながれる"], source_start=.3), response(TWO_LINES), .1
+    plain, dance = convert(*args)
+    common, draft = convert(*args, word_ends=True)
+    assert common == plain
+    assert dance["lines"][0]["words"][1] == {"text": "おい", "t": .6}
+    assert draft["lines"][0]["words"][1] == {"text": "おい", "t": .6, "end": 1.0}
+
+
 def test_newline_at_the_end_of_a_word_also_ends_the_line():
     words = [w("あおい", 0.5, 1.0), w(" そら\n", 1.0, 2.0), w("しろい", 2.5, 3.0), w(" くも\n\n", 3.0, 3.5)]
     out, _ = convert(analysis(["あおい そら", "しろい くも"]), response(words), 0.0)
