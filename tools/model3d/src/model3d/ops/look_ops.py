@@ -3,6 +3,7 @@ from pathlib import Path
 
 from ..io import ToolError, atomic_json
 from . import StepResult, number, register, require
+from . import execution
 
 LOOK_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "toon_look.py"
 LOOK_PARAMETERS = {"blender", "meshes", "faces", "toon", "face", "outline", "timeout"}
@@ -179,6 +180,7 @@ def _look_settings(parameters):
 
 
 @register("look.toon", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="骨へ移した動きのキャラ（blend）に、描く前のセル調の塗りと輪郭線を付ける（Blender の中で）。体は決まった向きの光で"
                   "影を 2 段に分け、影の色に舞台の色を混ぜ、縁の光を足して Emission で出す（既定では舞台の光を受けない。toon の "
                   "real_light で、光の当たり方を明るさだけ混ぜられる。光の色は混ぜない）。顔（faces）は"
@@ -324,6 +326,7 @@ def _lit_settings(parameters):
 
 
 @register("look.lit", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="キャラ（blend。VRM の MToon の材質でもよい）の材質を、舞台の光の向きと色を受ける塗りに差し替える（Blender の中で）。"
                   "絵の色 ×（まわりの明るさ ＋ 光の当たり具合を 2 段に分けたもの × 光の色あい）を Emission で出す。光の当たり具合と"
                   "色あいは、白い Diffuse BSDF を Shader to RGB で読む（EEVEE でだけ働く）。元の材質は書き換えず、材質ごと新しく作って"

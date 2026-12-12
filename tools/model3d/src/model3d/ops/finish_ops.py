@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ..io import ToolError, atomic_json, resolve_path, sha256
 from . import StepResult, number, register
+from . import execution
 
 PANEL_PARAMETERS = {"frames_dir", "range", "fps", "frames_b_dir", "frames_c_dir", "out_dir", "reference_height", "panels", "line"}
 SOURCES = ("main", "b", "c")
@@ -198,6 +199,7 @@ def at_fresh(line, fresh, s):
 
 
 @register("render.panels", inputs=("frames", "frames_b", "frames_c"), outputs=("frames", "report"), cacheable=False,
+          capability=execution.LOCAL,
           summary="コマ割り: 描いたコマ（frames の model3d-frames/0.1 か、frames_dir と range の T）の決めた区間（panels）で、"
                   "同じ T の別のカメラのコマ（frames_b・frames_c の一覧か、frames_b_dir・frames_c_dir のフォルダ）と上下に割って、別のフォルダへ書く。"
                   "段（bands）ごとに、どのカメラのコマを上下にどれだけずらして入れるか。境（borders）は折れ線（左右の端の高さ・折れの数・"
@@ -330,6 +332,7 @@ AFTERIMAGE_PARAMETERS = {"frames_dir", "range", "fps", "out_dir", "reference_hei
 
 
 @register("render.afterimage", inputs=("frames",), outputs=("frames", "report"), cacheable=False,
+          capability=execution.LOCAL,
           summary="目の残像: 描いたコマ（frames の model3d-frames/0.1 か、frames_dir と range の T）のうち、span の T に、source の T の"
                   "明るいコマ（暗くなる直前など）をぼかして、明るい所（明るさ − threshold）だけを color（0〜1 の RGB。補色など）でうすく足して、"
                   "別のフォルダへ書く。濃さは span の最初の T で amount、decay_frames コマごとに 1/e に薄れ、min_amount 以下のコマは足さない。"

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ..io import ToolError, atomic_json, atomic_npz
 from . import StepResult, number, register, require
+from . import execution
 
 FORMATS = ("sam3d_body",)
 PARAMETERS = {"format", "depth_window", "spike", "pitch_deg", "torso_back_deg", "contact", "contact_height", "step_split",
@@ -56,6 +57,7 @@ def _save_npz(path, **arrays):
           summary="SAM 3D Body の点とカメラ並進を別の fps に補間する。入力は等間隔の MHR70 npz。"
                   "点は単調性を保つ三次補間（PCHIP）、端では最後の値を保つ。motion.prepare_keypoints の前に使う",
           capability={
+              **execution.LOCAL,
               "docs": "docs/model3d-keypoint-resampling.md",
               "aliases": ["SAM 3D Body の fps をそろえる", "MHR70 フレームレート変換"],
               "parameters": {"status": "schema", "schema": {
@@ -92,6 +94,7 @@ def resample_keypoints(inputs, parameters, outputs, context):
 
 
 @register("motion.prepare_keypoints", inputs=("keypoints",), outputs=("points", "report"),
+          capability=execution.LOCAL,
           summary="SAM 3D Body の 70 点（npz の pred_keypoints_3d + pred_cam_t）を整える: 1 コマの跳ねの除去、平滑化（奥行きは窓を広く）、"
                   "床の水平化（pitch_deg で上書き可）、上体を起こす（torso_back_deg）、接地の区間で足を止める（contact・step_split）。"
                   "points は x 右・y 奥・z 上・m・床 z=0 の npz（points・stance・focal）")
@@ -187,6 +190,7 @@ def _edit_settings(edit, number_of_frames, position):
 
 
 @register("motion.edit_keypoints", inputs=("points",), outputs=("points", "report"),
+          capability=execution.LOCAL,
           summary="整えた 70 点（motion.prepare_keypoints の points）を区間ごとに手直しする。edits に順に並べる: head_turn（顔の向きを足す）、"
                   "fist（片手を握りに）、forearm_roll（両の拳が胸の前で回り合う動きを作り直す。elbows fixed で上腕を止める）。"
                   "区間は frames [開始, 終了) と前後の fade。stance と focal はそのまま引き継ぐ")
@@ -256,6 +260,7 @@ RETARGET_PARAMETERS = {"blender", "frames", "bone_prefix", "pitch0_deg", "foot_y
 
 @register("motion.retarget", inputs=("points", "character", "skip_vertices", "head_dpitch"), outputs=("blend", "pose", "report"),
           cacheable=False,
+          capability=execution.BLENDER,
           summary="整えた 70 点（points）を、Mixamo 式の骨のキャラ（character の .blend）へ Blender の中で移す。骨を点へ向け、脚は IK、"
                   "接地中は足を平らに。resolve で手・前腕の胴への刺さりを直し、smooth_arms でその前後をならす。出力は動きを打った .blend・"
                   "コマごとの骨の行列（pose の npz）・報告。Blender は外部の実行ファイルなので再利用しない（毎回実行）")
@@ -310,6 +315,7 @@ JOIN_PARAMETERS = {"blender", "segments", "fps", "align", "bone_prefix", "armatu
 
 
 @register("motion.join_clips", outputs=("blend", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="別々に骨へ載せた何本かの動き（motion.retarget などの .blend。入力の名前は自由）を、切り替えのコマの表つきで 1 本の並びに"
                   "組む（Blender の中で）。segments の区間ごとに、使う本（clip。入力の名前）と、その本の 0 秒目を出力の何秒目に置くか"
                   "（offset_s）を決める。範囲の外のコマは最初か最後の姿勢で止まる。align が mean なら、本ごとに使うコマの腰の位置の"
@@ -362,6 +368,7 @@ TWIST_TOLERANCE = {"hand_turn_deg": 0.01, "forearm_direction_deg": 0.01, "finger
 
 
 @register("motion.twist_split", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="骨へ移した動き（blend）の前腕のねじれを、肘と手首に半分ずつ持たせ直す（Blender の中で）。手の向き・前腕の向き・"
                   "指先の位置は変えず、変わっていないことを確かめて報告に残す（許容を超えたら止まる）。frames は a:b（b を含む）で、"
                   "既定はシーンの開始〜終了。Blender は外部の実行ファイルなので再利用しない（毎回実行）")
@@ -408,6 +415,7 @@ GROUND_TOLERANCE_MM = 0.1
 
 
 @register("motion.ground_feet", inputs=("blend", "points"), outputs=("blend", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="骨へ移した動き（blend）で、接地のコマ（points の stance）に足の一番低い点が床（z=0）に着くよう、腰の高さを足す"
                   "（Blender の中で）。足の点は foot_objects のメッシュか、足の骨の重みがいちばん大きい頂点。接地の無いコマは前後から"
                   "つなぎ、ガウスでならす。直した後に測り直し、腰を動かした量だけ足が動かなければ止まる。Blender は外部の実行ファイル"
@@ -455,6 +463,7 @@ PUSH_PARAMETERS = {"blender", "bone_prefix", "body_objects", "passes", "gap_mm",
 
 
 @register("motion.push_hands", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="骨へ移した動き（blend）で、手が体（胴・腰まわり・脚）に沈むコマに、二の腕を肩のまわりに少し回して、手を体の面から"
                   "浮かせる（Blender の中で）。肘から先の曲げと手の形は変えない。手と体の点は骨の重みで選ぶ（体は body_objects でも）。"
                   "passes 回くり返し、体の面の内側に入った手の点を直す前・後で数えて報告に残す。Blender は外部の実行ファイルなので"
@@ -631,6 +640,7 @@ def _run_chain_bones(operation, allowed, make_settings, inputs, parameters, outp
 
 
 @register("motion.spring_bones", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="骨へ移した動き（blend）で、鎖の骨（髪など。chains に根元の骨）を、ばねで体の動きに遅れて揺らし、回転のキーに"
                   "焼き付ける（Blender の中で）。狙いは、親に固く付いた形（rest。follow で骨と高さの並びに沿わせる）か、鎖にある動き"
                   "（animation）。根元ほどばねが強く毛先ほど弱い。節の間の長さを保ち、隣の鎖（links）と離れすぎず、"
@@ -650,6 +660,7 @@ RIBBON_PARAMETERS = {"blender", "chains", "colliders", "target", "follow", "thig
 
 
 @register("motion.ribbon_bones", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="骨へ移した動き（blend）で、帯の垂れの鎖の骨（chains に根元の骨。長さは鎖ごとに違ってよい）を、重力で垂れて"
                   "太ももの上を前へ乗り越えるように揺らし、回転のキーに焼き付ける（Blender の中で）。各節は、ひとつ上の節から狙いの形の"
                   "向きへ元の長さだけ下へばねで引かれる。狙いは follow（骨と高さの並び）に thigh（下ほど太ももの動き）を混ぜられる。"
@@ -686,6 +697,7 @@ def _sleeve_settings(parameters):
 
 
 @register("motion.sleeve_bones", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="骨へ移した動き（blend）で、袖口の骨（sleeves の bone）を、関節（follow の骨。前腕など）の曲げの ratio 倍に、"
                   "減衰つきのばねで少し遅れて付いて行かせ、回転のキーに焼き付ける（Blender の中で）。ねじれは入れない。焼き付けた後に"
                   "向きを測り直し、狙いと合わなければ止まる。Blender は外部の実行ファイルなので再利用しない（毎回実行）")
@@ -812,6 +824,7 @@ def _bone_path_settings(parameters, track):
 
 
 @register("motion.bone_path", inputs=("blend", "track"), outputs=("path",), cacheable=False,
+          capability=execution.BLENDER,
           summary="動きのコマごとに、骨（既定は腰と頭）の付け根の位置（世界の座標、m）を測る（Blender の中で）。points を書くと、"
                   "骨の付け根から先への割合・骨の軸に沿ったずらし・重みつきの平均で決めた点（顔・胸・手の先など）も測る。track（描くコマの"
                   "並び。model3d-stage-track/0.1）があればその動きのコマを重ねず小さい順に、無ければ frame_range か .blend のシーンの"
@@ -855,6 +868,7 @@ def bone_path(inputs, parameters, outputs, context):
               "aliases": ["SAM 3D Body", "Colab モーション抽出", "動画から MHR70"],
               "docs": "docs/model3d-sam3d-colab.md",
               "network_mode": "never",
+              "external_process_mode": "never",
               "network_note": "生成するノートブックは、Colab の実行中にモデルと重みを取得する。",
               "parameters": {"status": "schema", "schema": {"type": "object", "additionalProperties": False}},
           })

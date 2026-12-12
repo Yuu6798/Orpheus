@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..io import ToolError, atomic_json, resolve_path, sha256
 from . import StepResult, number, register
+from . import execution
 
 ASSEMBLE_PARAMETERS = {"ffmpeg", "frames_dir", "range", "fps", "audio_start", "fade_in", "fade_out", "crf", "preset",
                        "audio_bitrate", "timeout"}
@@ -130,6 +131,7 @@ def _fade(value, key):
 
 
 @register("render.assemble", inputs=("frames", "audio"), outputs=("video", "report"), cacheable=False,
+          capability=execution.VIDEO,
           summary="描いたコマ（frames の model3d-frames/0.1 か、frames_dir と range の T）と曲の音（audio）を、1 本の動画にする（ffmpeg）。"
                   "色は BT.709 の式で YUV（4:2:0・TV の範囲）にして BT.709 の印を付け、H.264（crf・preset）と AAC で書く。"
                   "音とフェードは窓の秒（T = 1 が 0 秒）で書き、まとめる最初のコマに合わせてずらす（範囲より前に始まったフェードは途中の濃さから）。抜けたコマ・とびのある T は止める。"

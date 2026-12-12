@@ -16,6 +16,7 @@ from pathlib import Path
 
 from ..io import ToolError, atomic_json, read_json
 from . import StepResult, number, register, require
+from . import execution
 
 BODY_SHAPE_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "body_shape.py"
 BODY_SIZE_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "body_size.py"
@@ -165,6 +166,7 @@ def body_shape_settings(parameters):
 
 
 @register("model.body_shape", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="体つきを部位ごとに広げる（Blender の中で、初期姿勢で）。体のメッシュ（body）の頂点ごとに、頂点グループの重みで"
                   "混ぜる: limbs の骨は骨の軸からの距離を骨に沿った位置ごとの倍率（profile）で、torso の骨は高さごとの中心線から幅と"
                   "厚みを高さごとの別々の倍率で広げ、ほかの骨の所は動かさない。bands（骨 1 本だけにほぼ付いた小さな島。腕輪など）は島ごとに"
@@ -243,6 +245,7 @@ def body_size_settings(parameters):
 
 
 @register("check.body_size", inputs=("blend",), outputs=("report",), cacheable=False,
+          capability=execution.BLENDER,
           summary="体の太さを初期姿勢で測る（Blender の中で。.blend は変えない）: 腕・脚は骨に沿った位置ごとの、骨の軸に垂直な広がりの"
                   "大きい 2 つの向きの直径、胴は高さごとの左右の幅と前後の厚み（cm）、背の高さ。頂点はいちばん重い頂点グループで選ぶ。"
                   "測るだけ（合否は出さない。report_only を付けると要確認にしない）")
@@ -358,6 +361,7 @@ def twist_bones_settings(parameters):
 
 
 @register("model.twist_bones", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="ねじれを分ける補助の骨を足す（Blender の中で）: 骨（bone。上腕など）と同じ位置に、Damped Track で aim の骨を向くだけの"
                   "「ねじらない骨」（name）を足し、メッシュの bone の重みを、骨に沿った位置（付け根 0〜先 1）で元の骨と足した骨に分ける"
                   "（付け根に近いほど足した骨へ）。roll（前腕など）があれば、先の側に、roll.from の骨の軸のまわりの回転を写す骨"
@@ -421,6 +425,7 @@ def twist_summary(raw, over_deg=(60.0, 90.0), top=8, max_twist_deg=None):
 
 
 @register("check.twist", inputs=("blend",), outputs=("report",), cacheable=False,
+          capability=execution.BLENDER,
           summary="骨が自分の軸（Y）のまわりにどれだけねじれているかを、コマごとに測る（Blender の中で。骨の回転を振りとねじれに分けた、"
                   "ねじれの角）。骨ごとの最小・最大・over_deg（既定 60° と 90°）を超えたコマの数・大きいコマ。コマは frames（[最初, 最後]）"
                   "か、シーンの全コマ。max_twist_deg を渡したときだけ合否を出す。好みは判定しない")
@@ -487,6 +492,7 @@ def _outputs(outputs, names, operation):
 
 
 @register("model.remove_parts", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="部品（物体）を外す（Blender の中で）: objects に挙げた物体を消し、使う物の無くなったメッシュも消す。骨と揺れものの設定は"
                   "残す（メッシュが無いだけで、動きには影響しない）。シーンに無い名前は要確認。元のファイルは変えない")
 def remove_parts(inputs, parameters, outputs, context):
@@ -509,6 +515,7 @@ def _gain(value):
 
 
 @register("model.recolor_part", inputs=("blend",), outputs=("blend", "texture", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="1 つの部品（object）のメッシュが使う uv の範囲（三角形と、その外の margin 画素）だけ、色の絵に色ごとの倍率 gain を"
                   "掛ける（Blender の中で）。dark_below を渡すと、明るさ（RGB の最大）がそれより暗い画素だけ（+feather でなめらかに 0 へ。"
                   "明るい縁取りの模様などは変えない）。ほかの部品と分け合う色の絵でも、その部品の所だけが変わる。塗り替えた絵は texture の"
@@ -602,6 +609,7 @@ RULE_KEYS = {"image", "hue_range_deg", "soft", "min_saturation", "hue_shift", "s
 
 
 @register("model.recolor", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="色の絵の、色相の範囲だけを補正する（Blender の中で）: rules の 1 つごとに、名前に image を含む絵の、色相 hue_range_deg"
                   "（度。縁は soft 度でなめらかに）で彩度が min_saturation を超える画素の、色相（hue_shift）・彩度（sat_scale）・明るさ"
                   "（value_gamma・value_scale）を変える。範囲の外は変えない。補正した絵を <元の名前>_recolor として詰め込み、付け替える。"
@@ -688,6 +696,7 @@ def _run_skin(mode, inputs, parameters, outputs, context, settings, operation):
 
 
 @register("model.smooth_skin", inputs=("blend",), outputs=("blend", "texture", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="肌の島の、選んだ範囲の溝（形）と、色の絵に焼き込まれた明暗（色）をならす（Blender の中で）。肌色（skin）の頂点のうち、"
                   "seed_z の高さの横を向いた肌をいちばん多く含む島だけを相手にし、高さ z_range・体の中心からの横の距離 x_min〜x_max・"
                   "横を向いた面 facing のなだらかな重みで、色は頂点の色を隣どうしでならして塗り直し、形は shape で縮まないならし方"
@@ -737,6 +746,7 @@ def smooth_skin(inputs, parameters, outputs, context):
 
 
 @register("model.clean_skin", inputs=("blend",), outputs=("blend", "texture", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="外した部品の下の肌のしみを消す（Blender の中で）: island_groups（手など。名前の頭）がいちばん重い頂点を island_min 以上"
                   "含む島の、region_groups（上腕・前腕など。名前の頭）の頂点のうち、肌色（skin）でないもの（しみ）を、まわりのきれいな"
                   "肌の色で外側から順に埋め、範囲の中を軽くならして、色の絵を塗り直す（手は触らない）。肌色の色相は 0° をまたいでもよい"
@@ -841,6 +851,7 @@ def split_material_settings(parameters):
 
 
 @register("model.split_material", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="1 つの部品（object）の中の選んだ面を、材質の写し（material）の新しい枠に分ける（Blender の中で）: 面の中心が箱 region の中で、"
                   "(a) 色の絵の、面の uv の中心の画素が color の決まりに入る面 か (b) boxes のどれかの箱の中の面。材質の枠 source_slot（既定 0）"
                   "を使う面だけを移す。顔の面だけを別の材質にして、look.lit で段をやわらかくするためなど。元のファイルは変えない")
@@ -911,6 +922,7 @@ def face_shape_settings(parameters):
 
 
 @register("model.face_shape", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="顔の形を参照の絵の比率へ寄せる（Blender の中で）: 頭のメッシュ（head）の頂点を、高さに応じて上へ寄せる。高さは正面の正射影の"
                   "視点（view。texture.project_reference と同じ書き方）の画素で、lift の「今の高さ vy → 上へ動かす量 up」の表をなめらかに"
                   "補間する。顔の正面（depth.front）で効き、耳のあたり（depth.back）で 0（頭の後ろ側と首のつなぎ目は動かさない）。narrow で"
@@ -942,6 +954,7 @@ CLOSED_EYE_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "c
 
 
 @register("model.closed_eye_key", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
+          capability=execution.BLENDER,
           summary="目を閉じたとき用の形状キー（key。既定 eyes_closed、値 0）を頭（head）に足す（Blender の中で）: 目のまわりの箱"
                   "（|x| が eye_x、高さ eye_z、y が front_y より手前）の眼球の面を、目の穴の縁に張った膜の位置まで手前に出し（穴をふさぐ）、"
                   "まつ毛の板などの小さな部品は頭の中へ tuck 引っ込める。閉じた目の線は絵で描く（render.passes の expressions で、閉じた目の"

@@ -4,11 +4,13 @@
 決めた踊りのコマを 1 つずつ見る見本のカメラと光の値も作る（plan.stills）。どれも計算だけ（Blender は使わない）。"""
 from ..io import ToolError, atomic_json
 from . import StepResult, number, register, require
+from . import execution
 
 PLAN_PARAMETERS = {"bone_prefix"}
 
 
 @register("plan.stage", inputs=("plan", "keys", "bones", "cut"), outputs=("track", "report"),
+          capability=execution.LOCAL,
           summary="段取り表（plan。model3d-stage-plan/0.1）と光のキー（keys。model3d-light-keys/0.1）と骨の通り道（bones。"
                   "model3d-bone-path/0.1）から、render.stage のトラック（model3d-stage-track/0.1）を作る。コマごとに、区間と動きと"
                   "寄り・揺れからカメラを、区間から壁の模様を、色・強さ・音の帯・拍・印から光と塗りの縁の値を決める。cut（T と f の"
@@ -39,6 +41,7 @@ def stage_plan(inputs, parameters, outputs, context):
 
 
 @register("plan.light_keys", inputs=("audio",), outputs=("keys",),
+          capability=execution.LOCAL,
           summary="曲の音（audio。WAV など）から、plan.stage が光に使う光のキー（keys。model3d-light-keys/0.1）を作る。窓"
                   "（start 秒から frames コマ。省けば音の終わりまで）のコマごとに、低・中・高の帯の強さ（0〜1。立ち上がりは"
                   "即座、下がりはゆっくり）と、拍の格子 grid（period と k0_time。秒、窓の頭が 0）に入る拍。帯・減り方・伸ばし方"
@@ -76,6 +79,7 @@ def _camera_plan(inputs, parameters, outputs, operation, kind, table):
 
 
 @register("plan.orbit", inputs=("plan", "bones"), outputs=("cameras", "track", "report"),
+          capability=execution.LOCAL,
           summary="踊り手を中心にした極座標のカメラの段取り表（plan。model3d-orbit-plan/0.1。区間ごとの方位・距離・高さ・狙う点・"
                   "画角・ロールのキーとつなぎ方、手持ちの揺れと打点の揺れ、踊りの時刻の止め）と、骨から決めた点の通り道（bones。"
                   "model3d-bone-path/0.1。plan.retime のトラックで等間隔に測ったもの）から、コマごとのカメラ（cameras。"
@@ -100,6 +104,7 @@ def orbit(inputs, parameters, outputs, context):
 
 
 @register("plan.shots", inputs=("plan", "bones"), outputs=("cameras", "track", "alt", "alt_track", "report"),
+          capability=execution.LOCAL,
           summary="2D の絵コンテのショット表（plan。model3d-shot-plan/0.1。1 枚の絵の仮の部屋（render.box_room と同じ置き方）の中の"
                   "カメラの移動・向き・寄りと、追う点（骨の通り道の点か、踊り手の立つ面の上の画素）を置く画面の画素のキー、回り込みの区間、"
                   "ショットごとの手直し、手持ちの揺れと打点の揺れ、踊りの時刻の止め）と、骨から決めた点の通り道（bones）から、追う点が"
@@ -141,6 +146,7 @@ def retime_track(fps, motion_fps, start, frames):
 
 
 @register("plan.retime", outputs=("track",),
+          capability=execution.LOCAL,
           summary="動きのコマの fps（motion_fps。例 24）と違う fps（例 30）で描くための、コマの並び（track。model3d-stage-track/0.1 の "
                   "T と f だけ）を作る。コマ T（1 から frames まで）の動きのコマは f = start + (T − 1) × motion_fps ÷ fps で、小数のコマは"
                   "render.stage・render.passes・motion.bone_path が前後のコマの間の時刻で描く。plan.stage の cut にも渡せる。計算だけ")
@@ -238,6 +244,7 @@ def _scout_settings(parameters):
 
 
 @register("plan.scout", inputs=("bones",), outputs=("cameras", "track", "report"),
+          capability=execution.LOCAL,
           summary="向きの下見: 拍ごと（beats と grid）か時刻ごと（times）の姿勢を、踊り手のまわりのいくつかの方位（angles。既定は −90〜90° の 7 つ）"
                   "から見るコマごとのカメラ（cameras。model3d-cameras/0.1）とコマの並び（track。T と動きのコマ f）を作る。狙う点は骨の通り道"
                   "（bones）の点 aim（既定 hips。高さは max(aim_floor, z) + dz）、カメラは狙う点のまわりの仰角 el・距離 dist・レンズ lens。"
@@ -374,6 +381,7 @@ def _stills_settings(parameters):
 
 
 @register("plan.stills", inputs=("bones",), outputs=("cameras", "track", "lights", "report"),
+          capability=execution.LOCAL,
           summary="見本のコマ: 決めた踊りのコマ（shots の f）を 1 つずつ、足もと（base の点。既定 hips）の真下の床からの位置 offset に置いた"
                   "カメラで、骨の通り道（bones）の狙う点 aim（＋ dz）を傾けずに見るカメラ（cameras。model3d-cameras/0.1。レンズ lens、絞り fstop と"
                   "ピントの点 focus）と、コマの並び（track。T と動きのコマ f）と、そのコマの光の値（lights。model3d-light-track/0.1。lights に"

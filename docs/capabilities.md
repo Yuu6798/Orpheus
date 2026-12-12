@@ -173,7 +173,10 @@ MV の選択 FFmpeg が同梱版以外なら、`doctor` は同梱版の版も確
 - `mv gate check` は設定に動画検査の材料がある場合だけFFmpegを起動するため、外部processは`opt-in`。
 - `model3d check.eyes` はNumPyとPillowで動き、Blenderを起動しない。
 - `model3d model.eye_rig`、`model.eye_keys`、`vrm.look_at`、`render.eye_sheet`、`blender.run_script`はBlenderを起動する。`render.assemble`はFFmpegを起動する。
-- 実行効果のmetadataをまだ持たない`model3d`操作は`unknown`になる。道具が登録されているだけで`never`とは推定しない。
+- `model3d.check.colors` は静止画だけなら外部プログラムを起動しない。動画を含む場合は FFmpeg が必要。`model3d.check.video_frames` と `model3d.render.assemble` は常に FFmpeg を使う。
+- `model3d.render.show` は入力 `hooks` に指定した Python を Blender で実行する。通信の有無は台本によるため `recipe-defined` とする。
+- `model3d.motion.extract_s3d_colab` はノートブックを端末内に書く。後から Colab で実行するときの通信や必要な権限は別に確認する。
+- 同梱の 3D 操作には実行時の通信と外部プロセスの有無を個別に登録している。Blender 本体の環境と追加のアドオンは利用者が確認する。古いツールや拡張で申告がない場合は `unknown` とし、操作名などから `never` と推定しない。
 
 `orpheus capabilities`、`search`、`show`、`workflows`、`validate`、`docs`、`evaluations` は外部へのネットワーク送信、外部 AI、Blender、描画処理を起動しません。登録情報を読み、実行前提を付ける場合は FFmpeg・Node の版取得、ローカルファイル、必要な loopback の bind・connect・受信を調べます。ブラウザー・設定済み Blender の版取得や依存の import プロセスは `doctor` でだけ起動します。
 

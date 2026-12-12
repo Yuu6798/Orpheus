@@ -4,6 +4,7 @@ import math
 
 from ..io import ToolError
 from . import register, require
+from . import execution
 
 PARAMETERS = {"sections", "grid", "marks", "dance", "speeds", "rise", "facing", "holds", "strict", "report_only"}
 
@@ -98,6 +99,7 @@ def settings_of(parameters):
 
 
 @register("check.motion_amount", inputs=("path",), outputs=("report",),
+          capability=execution.LOCAL,
           summary="区間ごとの動きの量: 骨の通り道（path。model3d-bone-path/0.1）から、区間（sections。秒か拍）ごとに、点の組の速さ（speeds。"
                   "既定は腰・両手・両足）、頭の上下の幅（rise）、体の向きの幅と回った量（facing の左右の点から）を出す。grid（拍の格子）があれば、"
                   "拍ごとの止めの点の速さと、holds.speed より遅い拍が holds.min_beats 以上続く止めも数える。数を出すだけで、どの区間が"
