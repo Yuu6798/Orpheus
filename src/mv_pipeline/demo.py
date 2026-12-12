@@ -1,18 +1,23 @@
 """Generate deterministic test signals and geometric fixtures, not artwork."""
 import math
 import wave
-from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
 
 from . import pipeline
+from .creation import demo_directory, project_build
 from .io import atomic_json, read_json, sha256
 
 
 def create(root, width=1920, height=1080):
-    root = Path(root)
-    root.mkdir(parents=True, exist_ok=True)
+    root = demo_directory(root, project=True)
+    with project_build(root) as stage:
+        _create(stage, width, height)
+    return root
+
+
+def _create(root, width, height):
     fixture = root / "work/fixture"
     fixture.mkdir(parents=True, exist_ok=True)
     sr, seconds = 48000, 6
@@ -30,7 +35,7 @@ def create(root, width=1920, height=1080):
         stream.writeframes(pcm.tobytes())
     lyrics = fixture / "lyrics.txt"
     lyrics.write_text("窓の向こうへ\n声をつないで\n", encoding="utf-8")
-    pipeline.initialize(root, audio, lyrics, duration=seconds, width=width, height=height)
+    pipeline._initialize(root, audio, lyrics, 0, seconds, 30, width, height)
     a = read_json(root / "analysis.json")
     edits = {"audio_sha256": a["audio"]["sha256"], "lyrics": [
         {"id": "lyric-001", "text": "窓の向こうへ", "start_s": 0.75, "end_s": 3.4},

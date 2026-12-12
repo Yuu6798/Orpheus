@@ -10,7 +10,7 @@ import math
 from pathlib import Path
 
 from . import contracts, generate, semantic
-from .io import atomic_json
+from .io import ToolError, atomic_json
 from .mesh import Mesh
 
 SASH_ROWS = 7
@@ -142,7 +142,10 @@ def recipe_generate_json(resolution):
 
 def create(directory, clearance=0.004, resolution=64):
     """合成素材・preset・対応表・リグ・recipe と、設定画からの生成の recipe を directory に書く。"""
-    root = Path(directory).resolve()
+    directory = Path(directory)
+    if directory.is_symlink() or (directory.exists() and (not directory.is_dir() or any(directory.iterdir()))):
+        raise ToolError(f"デモには新しい出力先か空のフォルダーを指定してください: {directory}")
+    root = directory.resolve()
     inputs = root / "inputs"
     inputs.mkdir(parents=True, exist_ok=True)
     atomic_json(inputs / "profile_leg.json", {"points": regular_polygon(8, 0.07), "units": "m"})

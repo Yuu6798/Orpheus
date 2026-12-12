@@ -6,15 +6,21 @@ import uuid
 from pathlib import Path
 
 from . import __version__, media, validate
-from .io import REPO, PipelineError, atomic_json, read_json, require_renderer, run, safe_path, sha256
+from .creation import project_build
+from .io import REPO, PipelineError, RecoveryError, atomic_json, input_error, read_json, require_renderer, run, safe_path, sha256
 from .normalize import alignment, apply_edits
 from .runner import Runner, cache_key, run_id
 
 
 def initialize(root, audio, lyrics, start=0, duration=None, fps=30, width=1920, height=1080):
-    root = Path(root)
-    validate.require(not (root / "project.json").exists(), "Project already exists; use a new directory for new audio")
-    validate.require(start >= 0 and (duration is None or duration > 0), "Invalid clip range")
+    with project_build(root) as stage:
+        _initialize(stage, audio, lyrics, start, duration, fps, width, height)
+    return Path(root)
+
+
+def _initialize(root, audio, lyrics, start, duration, fps, width, height):
+    validate.require(math.isfinite(start) and start >= 0 and
+                     (duration is None or math.isfinite(duration) and duration > 0), "Invalid clip range")
     validate.require(fps > 0 and width > 0 and height > 0 and width % 2 == height % 2 == 0, "Invalid render dimensions/FPS")
     for folder in ["inputs", "work/audio", "edits", "runs", "images"]:
         (root / folder).mkdir(parents=True, exist_ok=True)
@@ -22,13 +28,24 @@ def initialize(root, audio, lyrics, start=0, duration=None, fps=30, width=1920, 
     shutil.copy2(audio, source)
     lyrics_path = root / "inputs/lyrics.txt"
     shutil.copy2(lyrics, lyrics_path)
+    try:
+        lines = lyrics_path.read_text(encoding="utf-8-sig").splitlines()
+    except UnicodeDecodeError as error:
+        raise input_error(f"歌詞ファイルは UTF-8 で保存してください: {lyrics}",
+                          id="lyrics", path=lyrics, kind="file") from error
     config = {"source_audio": source.relative_to(root).as_posix(), "source_sha256": sha256(source),
               "lyrics_path": "inputs/lyrics.txt", "lyrics_sha256": sha256(lyrics_path),
               "start_s": start, "requested_duration_s": duration, "fps": fps, "width": width, "height": height}
     audio_path = root / "work/audio/clip.wav"
-    metadata = media.normalize(source, audio_path, start, duration)
+    try:
+        metadata = media.normalize(source, audio_path, start, duration)
+    except RecoveryError as error:
+        # The staging tree is removed on failure. Keep the process evidence,
+        # and point the caller to the original audio rather than a vanished log.
+        error.recovery_details.pop("log", None)
+        error.recovery_details["source_audio"] = str(Path(audio).absolute())
+        raise
     atomic_json(root / "project.json", config)
-    lines = lyrics_path.read_text(encoding="utf-8-sig").splitlines()
     a = {"schema_version": "0.1", "analysis_id": "analysis-" + uuid.uuid4().hex,
          "audio": {"path": "work/audio/clip.wav", "sha256": sha256(audio_path), "source_sha256": sha256(source),
                    "source_start_s": start, **metadata}, "bpm": None, "beats_s": [], "sections": [],

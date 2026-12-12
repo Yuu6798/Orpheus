@@ -175,6 +175,10 @@ def project_command(args):
     if function is None:
         raise PipelineError(f"Unsupported command: {args.command}")
     root = args.project.resolve()
+    if args.command == "demo":
+        # Avoid even adding a lock file to an unrelated, nonempty directory.
+        from .creation import demo_directory
+        demo_directory(args.project, project=True)
     with project_lock(root):
         result = function(root, args)
     return "OK" if result is None else result

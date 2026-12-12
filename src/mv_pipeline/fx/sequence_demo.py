@@ -2,10 +2,10 @@
 mv_pipeline.fx.sequence から以前の名前で読める。"""
 import json
 import math
-from pathlib import Path
 
 import numpy as np
 
+from ..creation import demo_directory
 from ..io import PipelineError, read_json
 from .sequence_spec import SCHEMA_V01
 
@@ -42,7 +42,7 @@ def demo(directory, width=320, height=180, duration=6.0, fps=24):
         raise PipelineError(f"timeline のデモの長さは 3 秒以上にしてください（つなぎの長さが 0.3〜0.5 秒のため）: {duration:g}")
     from . import demo as fxdemo
 
-    directory = Path(directory)
+    directory = demo_directory(directory)
     shots_dir = directory / "shots"
     fxdemo.create(shots_dir, width, height, duration, fps)
     spec = read_json(shots_dir / "spec.json")

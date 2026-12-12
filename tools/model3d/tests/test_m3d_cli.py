@@ -8,6 +8,14 @@ from model3d import contracts
 from model3d.io import atomic_json, read_json, sha256
 
 
+def test_demo_preserves_previous_recipe(tmp_path):
+    recipe = tmp_path / "recipe.json"
+    recipe.write_bytes(b"edited")
+    code, _, err = run_cli("demo", tmp_path)
+    assert code != 0 and "空" in err
+    assert list(tmp_path.iterdir()) == [recipe] and recipe.read_bytes() == b"edited"
+
+
 def test_demo_run_handoff_accept_end_to_end(tmp_path):
     code, created, err = run_cli("demo", tmp_path / "demo")
     assert code == 0, err
