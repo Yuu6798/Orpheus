@@ -34,6 +34,11 @@ uv run orpheus evaluations --target workflow.one_image
 
 ## 何を載せるか
 
+`orpheus`、`orpheus-mv`（`mv`）、`model3d` のコマンドを直接実行してファイルやパイプに出すとき、
+出力の文字コードは UTF-8。たとえば Python からは `subprocess.run(..., capture_output=True, encoding="utf-8")`
+で受け取る。端末の文字コードと入力ファイルの形式は変えない。シェルがリダイレクト時に文字列を変換する場合は、
+シェル側の設定も確認する。結果の受け取り側が途中でパイプを閉じた場合、出力は未完了で終了コードは 1。
+
 - `mv` は既存の `argparse` 定義からコマンド・必須引数・選択肢・既定値を実行時に収集する。
 - `model3d` が導入されていれば、`model3d ops` と同じ登録済み操作を実行時に読み取る。
 - よく使う目的は `workflow.*` として、道具の順番、人が決める箇所、必要入力をまとめる。

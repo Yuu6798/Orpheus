@@ -6,13 +6,13 @@ whether repeating a partially completed command would be safe.
 """
 import argparse
 from contextlib import contextmanager, redirect_stdout
-import errno
 import json
 import os
 from pathlib import Path
-import stat
 import subprocess
 import sys
+
+from orpheus_catalog.console import write_stdout
 
 from .io import PipelineError, RecoveryError
 from . import recovery
@@ -229,19 +229,6 @@ def _json_default(value):
     raise TypeError(f"Result contains a non-JSON value: {type(value).__name__}")
 
 
-def _closed_pipe(error, fd):
-    if isinstance(error, BrokenPipeError):
-        return True
-    # Windows can report a disconnected pipe as EINVAL. Keep that error
-    # visible for regular files, terminals and streams without a descriptor.
-    if sys.platform != "win32" or error.errno != errno.EINVAL or fd is None:
-        return False
-    try:
-        return stat.S_ISFIFO(os.fstat(fd).st_mode)
-    except OSError:
-        return False
-
-
 def emit(payload):
     try:
         text = json.dumps(payload, ensure_ascii=True, allow_nan=False, default=_json_default, separators=(",", ":"))
@@ -249,27 +236,7 @@ def emit(payload):
         payload = failure(payload["command"], error)
         payload["error"]["code"] = "RESULT_SERIALIZATION_ERROR"
         text = json.dumps(payload, ensure_ascii=True, separators=(",", ":"))
-    try:
-        # ASCII escapes also work on a redirected Windows cp932/ASCII stdout.
-        print(text, flush=True)
-    except OSError as error:
-        # A failed flush can leave bytes in TextIOWrapper's buffer. Redirect the
-        # already-lost output before interpreter shutdown retries that flush
-        # (which would otherwise replace exit 1 with exit 120).
-        try:
-            fd = sys.stdout.fileno()
-        except (AttributeError, OSError, ValueError):
-            fd = None
-        if not _closed_pipe(error, fd):
-            raise
-        if fd is not None:
-            sink = os.open(os.devnull, os.O_WRONLY)
-            try:
-                os.dup2(sink, fd)
-            finally:
-                os.close(sink)
-        return 1  # The reader is gone; no response can be delivered.
-    return payload["exit_code"]
+    return payload["exit_code"] if write_stdout(text) else 1
 
 
 def run(function, args, command, *, argv=None, cwd=None):

@@ -9,6 +9,8 @@ import re
 import secrets
 import sys
 
+from orpheus_catalog.console import configure_output
+
 from . import __version__
 from .io import PipelineError
 
@@ -102,6 +104,8 @@ def run(request, notify, stopped):
 
 
 def main(argv=None):
+    if argv is None:
+        configure_output()
     parser = argparse.ArgumentParser(prog="orpheus-start", description="ファイルを選んで歌詞付き MV を作る")
     parser.add_argument("--version", action="version", version=f"orpheus-start {__version__}")
     parser.add_argument("--check", action="store_true", help="ウィンドウを表示せずに起動環境を確認")

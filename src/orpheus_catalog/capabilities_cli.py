@@ -7,6 +7,7 @@ import json
 import sys
 from typing import Any
 
+from .console import configure_output, write_stdout
 from .capability_catalog import CatalogError, build_catalog, filter_items, get_item, search_catalog
 from .schemas import load_schema, names as schema_names
 
@@ -297,12 +298,18 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
     raise CatalogError("UNKNOWN_COMMAND", f"知らないコマンドです: {args.command}")
 
 
-def _write(payload: dict[str, Any], *, compact: bool, stream: Any) -> None:
-    print(json.dumps(payload, ensure_ascii=False, indent=None if compact else 2,
-                     separators=(",", ":") if compact else None), file=stream)
+def _write(payload: dict[str, Any], *, compact: bool, stream: Any) -> bool:
+    text = json.dumps(payload, ensure_ascii=False, indent=None if compact else 2,
+                      separators=(",", ":") if compact else None)
+    if stream is sys.stdout:
+        return write_stdout(text)
+    print(text, file=stream)
+    return True
 
 
 def main(argv: list[str] | None = None) -> int:
+    if argv is None:
+        configure_output()
     raw = list(sys.argv[1:] if argv is None else argv)
     compact = "--compact" in raw or "--brief" in raw
     try:
@@ -340,9 +347,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.command == "docs" and args.text:            # 資料の抜粋だけは、JSON の封筒でなく本文を出せる
         from . import docs_reader
-        sys.stdout.write(docs_reader.render_text(payload["result"]))
-        return 0
-    _write(payload, compact=args.compact or getattr(args, "brief", False), stream=sys.stdout)
+        return 0 if write_stdout(docs_reader.render_text(payload["result"]), end="") else 1
+    if not _write(payload, compact=args.compact or getattr(args, "brief", False), stream=sys.stdout):
+        return 1
     if args.command == "doctor" and payload["result"]["availability"]["runnable"] is not True:
         return 1
     return 0
