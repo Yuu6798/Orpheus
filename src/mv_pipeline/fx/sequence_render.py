@@ -223,7 +223,13 @@ class Context:
         layers, dim, flash = plan_frame(self.data, t)
         burning = burn_at(self.data, t)
         burn = None if burning is None else (burning[1], burning[2], self.burn_field(burning[0]))
-        image = blend([(self.image(i, local, t), weight) for i, local, weight in layers], dim, flash, burn)
+        images = [(self.image(i, local, t), weight) for i, local, weight in layers]
+        if (len(images) == 1 and dim == 1.0 and flash is None and self.hooks is None
+                and images[0][0].dtype == np.uint8
+                and (self.look is None or (self.look.grade is None and self.look.grain is None))):
+            return _single_rgb8(images[0][0], self.look)
+        image = blend(images, dim, flash, burn)
+        del images   # 合成した後は各ショットの画を保持しない
         if self.hooks is not None and self.hooks.has("final"):
             image = self.hooks.final(image, t, self)
         return finish(image, self.look, t)
@@ -251,6 +257,18 @@ class Context:
         self._contexts.clear()
         self._pulsed.clear()
         self._burns.clear()
+
+
+def _single_rgb8(rgb, look):
+    """単独ショットで周辺減光以外の演出が無いとき。入力は変えず、独立した画面を返す。"""
+    if look is None or look.vignette is None:
+        return rgb.copy()
+    # 0..255 の整数は float32 の ÷255 → ×255 で元の整数に戻る。ゲインは 0..1 なので
+    # 結果は常に範囲内。チャネルごとの乗算と切り捨てで全画面の float32 作業領域を省く。
+    out = np.empty(rgb.shape, dtype=np.uint8)
+    for c in range(3):
+        np.multiply(rgb[..., c], look.vignette[..., 0], dtype=np.float32, out=out[..., c], casting="unsafe")
+    return out
 
 
 def timeline_record(timeline, size, start=0.0, duration=None, frames=None):

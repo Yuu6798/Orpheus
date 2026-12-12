@@ -7,6 +7,7 @@ import numpy as np
 
 KNEE = 0.8
 _ENCODE_STEPS = 16384
+_ENCODE_BAND = 16_384  # RGB 画素。全画面の float32 と LUT 添字を同時に持たない
 
 
 def _srgb_to_linear(v):
@@ -35,6 +36,17 @@ def color_to_linear(rgb255):
 
 def to_srgb8(lin):
     """float32 線形 (…, C) → uint8 sRGB。[0, 1] の外は切る。"""
+    if (isinstance(lin, np.ndarray) and lin.dtype == np.float32 and lin.ndim == 3
+            and lin.shape[2] == 3 and lin.shape[0] * lin.shape[1] > _ENCODE_BAND):
+        rows = max(1, _ENCODE_BAND // lin.shape[1])
+        out = np.empty(lin.shape, dtype=np.uint8)
+        for y in range(0, len(lin), rows):
+            # clip は必ず別の配列へ。静止カメラなら lin は次のコマも使う原画そのもの。
+            band = np.clip(lin[y:y + rows], 0.0, 1.0)
+            band *= np.float32(_ENCODE_STEPS)
+            band += np.float32(0.5)
+            out[y:y + rows] = _ENCODE_LUT[band.astype(np.int32)]
+        return out
     idx = (np.clip(lin, 0.0, 1.0) * np.float32(_ENCODE_STEPS) + np.float32(0.5)).astype(np.int32)
     return _ENCODE_LUT[idx]
 
