@@ -350,7 +350,7 @@ def _inputs(cfg, result, adapter, vlm_response):
 
 
 def run(config_path, out=None, vlm_config=None, allow_send=False, vlm_packet=False, vlm_response=None, progress=None,
-        vlm_legacy=False):
+        vlm_legacy=False, previous_report=None):
     say = progress or (lambda message: None)
     began = time.monotonic()
     cfg = config.load(config_path)
@@ -383,6 +383,9 @@ def run(config_path, out=None, vlm_config=None, allow_send=False, vlm_packet=Fal
         (out / MARKER).write_text("mv inspect の出力先。stills/・evidence/・manual/・anchors/・metrics/・references/・vlm/ と報告は、実行が最後まで済んだときだけ"
                                   "入れ替える\n", encoding="utf-8")
         cfg.notes.extend(recover(out))                           # 前の実行が途中で止まっていれば、前の結果に戻し、失敗として記録する
+        if previous_report is not None:
+            from . import comparison
+            previous = comparison.load(previous_report)         # 同じ出力先の前回分も、入れ替える前に読み込む
         run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8]
         staging = out / f"{STAGING}{run_id}"
         staging.mkdir()
@@ -391,6 +394,8 @@ def run(config_path, out=None, vlm_config=None, allow_send=False, vlm_packet=Fal
         _record_run(out, record)
         try:
             result, plan = _inspect(cfg, staging, adapter, allow_send, vlm_packet, vlm_response, response_bytes, vlm_legacy, say)
+            if previous_report is not None:
+                result["comparison"] = comparison.compare(previous, result)
             inputs = _inputs(cfg, result, adapter, vlm_response)
             result["run"] = {"id": run_id, "started_at": record["started_at"], "finished_at": _now(), "inputs": inputs}
             result["seconds"] = round(time.monotonic() - began, 1)
@@ -545,6 +550,8 @@ def brief(result, out):
     lines = [f"inspect {result['overall']}: 出来事 {result['summary']['events']}（{by}）・未説明 {unexplained} 件"
              f"（先に見る {len(first)} 件）・未実施 {missing}。出来事は要確認で、合否ではない",
              f"report: {Path(out) / 'inspect_report.md'}"]
+    if "comparison" in result:
+        lines.insert(1, report.comparison_text(result["comparison"]))
     coverage = result.get("vlm", {}).get("coverage")
     if coverage:
         lines.insert(1, f"VLM: 選択コマの依頼 {coverage['requested']}・確認 {coverage['reviewed']}・未確認 {coverage['unreviewed']}"
@@ -561,6 +568,7 @@ def summarize(result, out):
             "by_category": result["summary"]["by_category"],
             "unused": result["summary"]["unused"], "skipped": [{k: s[k] for k in ("clip", "check")} for s in result["skipped"]],
             "unexplained_events": result["summary"].get("unexplained_events"),
+            **({"comparison": result["comparison"]["counts"]} if "comparison" in result else {}),
             "manual_sheets": [{"clip": item["clip"], "path": str(Path(out) / item["path"])} for item in result.get("manual_sheets", [])],
             "clips": [{"id": c["id"], "events": c["events"], "inspected": c["inspected"]} for c in result["clips"]],
             "vlm": result["vlm"]["status"], "vlm_coverage": result["vlm"].get("coverage"),

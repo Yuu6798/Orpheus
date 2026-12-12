@@ -965,6 +965,56 @@ def test_the_same_input_gives_the_same_events(small_demo, tmp_path):
     assert strip(first["events"]) == strip(second["events"])
 
 
+def test_comparison_matches_by_clip_and_range_and_reports_ambiguous_changes(tmp_path):
+    from mv_pipeline.inspection import comparison
+
+    def event(ident, start, check, category="continuity", clip="a"):
+        return {"id": ident, "clip": clip, "frames": [start, start + 2], "category": category, "signals": [{"check": check}]}
+
+    clips = [{"id": ident, "fps": 24, "inspected": [0, 100]} for ident in ("a", "b")]
+    old = {"schema_version": "inspect-report/0.1", "clips": clips, "events": [
+        event("a1", 5, "step"), event("a2", 5, "freeze"), event("a3", 10, "jump"),
+        event("a4", 20, "glitch"), event("a5", 22, "step")]}
+    path = tmp_path / "inspect_report.json"
+    path.write_text(json.dumps(old), encoding="utf-8")
+    current = {"clips": clips, "events": [event("x", 5, "freeze"), event("y", 5, "step", "motion"),
+                                          event("z", 11, "jump"), event("b1", 20, "glitch", clip="b")]}
+    result = comparison.compare(comparison.load(path), current)
+    assert result["counts"] == {"added": 2, "changed": 1, "unchanged": 1, "no_longer_reported": 3}
+    assert result["added"] == ["z", "b1"] and result["no_longer_reported"] == ["a3", "a4", "a5"]
+    assert result["changed"] == [{"previous": "a1", "current": "y", "fields": ["category"]}]
+    assert result["unchanged"] == [{"previous": "a2", "current": "x"}]
+    for different in ({"fps": 30}, {"inspected": [1, 100]}, {"id": "other"}):
+        updated = [dict(clips[0], **different), clips[1]]
+        with pytest.raises(PipelineError, match="clip ID"):
+            comparison.compare(comparison.load(path), {"clips": updated, "events": []})
+    old["events"].append(old["events"][0])
+    path.write_text(json.dumps(old), encoding="utf-8")
+    with pytest.raises(PipelineError, match="出来事"):
+        comparison.load(path)
+
+
+def test_previous_report_compares_fresh_events_in_the_same_folder(small_demo, tmp_path):
+    config, out = small_demo / "inspect.json", tmp_path / "out"
+    original, _ = run.run(config, out)
+    assert "comparison" not in original
+    old = read_json(out / "inspect_report.json")
+    first, second = old["events"][:2]
+    first["id"] = "old-id"
+    second["signals"][0]["value"] = -999
+    (out / "inspect_report.json").write_text(json.dumps(old), encoding="utf-8")
+    code, summary, err = run_cli("inspect", "check", config, "--out", out, "--previous-report", out, "--quiet")
+    assert code == 0, err
+    report = read_json(out / "inspect_report.json")
+    assert report["run"]["id"] != old["run"]["id"] == report["comparison"]["previous_run_id"]
+    assert report["events"] == json.loads(json.dumps(original["events"]))
+    assert report["overall"] == original["overall"] == "review"
+    assert summary["comparison"] == {"added": 0, "changed": 1, "unchanged": len(old["events"]) - 1, "no_longer_reported": 0}
+    assert report["comparison"]["changed"] == [{"previous": second["id"], "current": second["id"], "fields": ["signals"]}]
+    assert {"previous": "old-id", "current": original["events"][0]["id"]} in report["comparison"]["unchanged"]
+    assert f"変更 {second['id']}" in Path(summary["report"]).read_text("utf-8")
+
+
 def test_cli_demo_then_check(tmp_path):
     code, made, err = run_cli("inspect", "demo", tmp_path / "d", "--width", "144", "--height", "256")
     assert code == 0, err
