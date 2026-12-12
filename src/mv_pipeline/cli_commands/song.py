@@ -1,6 +1,5 @@
 """One-command fx lyric videos, with unreviewed inputs kept as previews."""
 
-import math
 from pathlib import Path
 
 from . import _progress, _require_fx
@@ -12,14 +11,16 @@ def _song_parser(commands):
                                  description="音源と LRC・時刻表・テキストの歌詞、静止画から歌詞付き MV を作る。まずは --demo で試す。")
     parser.add_argument("project", type=Path, help="新しい出力先か空のフォルダー")
     parser.add_argument("--demo", action="store_true", help="合成音と風景のデモを生成（歌声なし）")
+    parser.add_argument("--from", dest="from_project", type=Path, metavar="PROJECT",
+                        help="前の mv song の素材と設定を使い、新しい出力先に書き出す")
     parser.add_argument("--audio", type=Path, help="音源ファイル（WAV・MP3 など）")
     parser.add_argument("--lyrics", type=Path, help="UTF-8 の .lrc・.json、または試写用の .txt")
     parser.add_argument("--image", action="append", type=Path, help="静止画。複数枚は --image を繰り返す")
     parser.add_argument("--size", metavar="WxH", help="例 1280x720、720x1280。省略時は最初の画像の向きから選ぶ")
-    parser.add_argument("--fps", type=int, default=24, help="1 秒あたりのコマ数（既定 24）")
+    parser.add_argument("--fps", type=int, help="1 秒あたりのコマ数（既定 24）")
     parser.add_argument("--font", type=Path, help="歌詞を収録したローカルのフォント")
-    parser.add_argument("--motion", choices=("float", "impact", "echo", "still"), default="float", help="文字の出方")
-    parser.add_argument("--anchor", choices=("upper", "center", "lower"), default="lower", help="歌詞の位置")
+    parser.add_argument("--motion", choices=("float", "impact", "echo", "still"), help="文字の出方（既定 float）")
+    parser.add_argument("--anchor", choices=("upper", "center", "lower"), help="歌詞の位置（既定 lower）")
     parser.add_argument("--bpm", type=float, help="0 秒を拍頭とする既知のテンポ。省略時は拍を照合しない")
     parser.add_argument("--reviewed", action="store_true", help="音源と歌詞時刻を確認した後に使う。省略時は試写版")
     parser.add_argument("--json", action="store_true", help="結果を JSON で表示")
@@ -27,16 +28,26 @@ def _song_parser(commands):
 
 
 def song_command(args):
+    if args.from_project and (args.demo or args.audio):
+        raise PipelineError("--from は --demo、--audio と併用できません。別の音源なら新しく試写してください")
     if args.demo and (args.audio or args.lyrics or args.image or args.reviewed or args.bpm is not None):
         raise PipelineError("--demo は --audio、--lyrics、--image、--bpm、--reviewed と併用できません")
-    if not args.demo and not (args.audio and args.lyrics and args.image):
+    if not args.demo and not args.from_project and not (args.audio and args.lyrics and args.image):
         raise PipelineError("音源 --audio、歌詞 --lyrics、静止画 --image を指定してください。素材なしで試すには --demo を使います")
-    if not 1 <= args.fps <= 60:
-        raise PipelineError("--fps は 1〜60 の整数にしてください")
-    if args.bpm is not None and not (math.isfinite(args.bpm) and 0 < args.bpm <= 600):
-        raise PipelineError("--bpm は 0 より大きく 600 以下の数値にしてください")
     _require_fx()
-    from .. import song
+    from .. import song, song_revision
+
+    if args.from_project:
+        args.from_project = song_revision.inherit(args)
+    args.fps = 24 if args.fps is None else args.fps
+    args.motion = args.motion or "float"
+    args.anchor = args.anchor or "lower"
+    if args.motion not in ("float", "impact", "echo", "still") or args.anchor not in ("upper", "center", "lower"):
+        raise PipelineError("前の演出設定を読み取れません。--motion と --anchor を指定してください")
+    if type(args.fps) is not int or not 1 <= args.fps <= 60:
+        raise PipelineError("--fps は 1〜60 の整数にしてください")
+    if args.bpm is not None and not (type(args.bpm) in (int, float) and 0 < args.bpm <= 600):
+        raise PipelineError("--bpm は 0 より大きく 600 以下の数値にしてください")
 
     result = song.run(args, (lambda _: None) if args.quiet else _progress)
     if args.json:
@@ -44,6 +55,9 @@ def song_command(args):
     state = {"unreviewed": "試写版", "user_confirmed": "確認済み時刻の動画", "synthetic_fixture": "デモ（合成音・歌声なし）"}
     lines = [f"{state[result['review']]}  {result['video']}", f"試聴と時刻編集  {result['review_page']}",
              f"一覧画像  {result['sheet']}", f"歌詞時刻  {result['timings']}"]
+    if args.from_project:
+        background = "再利用" if result["reuse"]["background"] else "再描画"
+        lines.append(f"背景は{background}、歌詞は {result['reuse']['lyric_frames']}/{result['frames']} コマを再利用しました。")
     if result["omitted"]:
         lines.append("BPM が未指定のため拍の照合を省略しました。")
     if result.get("next"):

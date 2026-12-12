@@ -112,8 +112,8 @@ def compose(props, font_path=None, motion="float", anchor="lower", bpm=None):
                 image, x, y = tile
                 frame.alpha_composite(image, (round(x), round(y)))
 
-    def render(folder):
+    def render(folder, cached=None):
         folder.mkdir()
-        write_frames(folder, size, props["duration_frames"], draw)
+        write_frames(folder, size, props["duration_frames"], draw, cached=cached)
 
     return render, path

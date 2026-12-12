@@ -69,6 +69,9 @@ def check(tmp):
     assert demo["workflow"] == "complete" and demo["technical_pass"] and not demo["accepted"]
     assert demo["frames"] == 144 and Path(demo["sheet"]).is_file()
     assert Path(demo["review_page"]).is_file()
+    revision = run("mv", "--response-json", "song", "再試写", "--from", "新しい MV", "--quiet")["result"]
+    assert revision["review"] == "unreviewed" and revision["workflow"] == "incomplete"
+    assert revision["reuse"] == {"background": True, "lyric_frames": 144}
     assert run("orpheus", "docs", "mv.song")["ok"]
     print("Installed wheel smoke passed.")
 

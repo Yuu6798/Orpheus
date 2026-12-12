@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from . import deliver, sheet, song_frames, song_input, song_review, workflow
+from . import deliver, sheet, song_frames, song_input, song_review, song_revision, workflow
 from .creation import demo_directory, project_build
 from .fx import overlay, quick, sequence_new, sequence_render
 from .gate import frames_timeline, lines
@@ -101,6 +101,8 @@ def run(args, progress):
 def _build(root, args, progress):
     reviewed = args.reviewed or args.demo
     bpm = 120 if args.demo else args.bpm
+    if bpm and int(bpm) == bpm:
+        bpm = int(bpm)
     progress("1/5  素材と時刻を確認")
     with project_build(root) as stage:
         audio, lyrics, images = args.audio, args.lyrics, args.image
@@ -115,11 +117,14 @@ def _build(root, args, progress):
         props, timing = song_input.prepare(stage, audio, lyrics, args.fps, size, reviewed)
         draw, font = song_frames.compose(props, args.font, args.motion, args.anchor, bpm)
         _timeline(stage, images, props, bpm)
+        options = song_revision.settings(args, bpm, font)
+        cache = song_revision.FrameCache(args.from_project, props, options, font)
+        song_revision.seed(args.from_project, stage)
     plan = workflow.create_plan(root / "timeline.json", "fx-timeline", lyrics=True)
     if not bpm:
         workflow.omit(plan["plan"], "beats", "歌詞行の時刻に合わせる構成。BPM の指定がなく拍の照合は省略。")
     progress(f"2/5  歌詞 {len(props['lines'])} 行を {props['duration_frames']} コマに描画")
-    draw(root / "frames")
+    draw(root / "frames", cached=cache)
     report = frames_timeline.write([root / "frames"], root / "props.json", "band", root / "lyric-timeline.json",
                                    split_on_gaps=True)
     require(not report["unseen_lines"] and not report["differing"], f"歌詞の実表示と時刻が合いません: {report}")
@@ -146,6 +151,8 @@ def _build(root, args, progress):
     result = {"project": str(root), "video": str(video), "sheet": str(root / "sheet.jpg"), "sha256": delivered["sha256"],
               "size": list(size), "fps": args.fps, "frames": delivered["frames"], "lines": len(spans),
               "timings": str(root / "timings.json"), "timing": timing, "font": font,
+              "settings": options, "frame_cache": cache.record(root),
+              "reuse": {"background": rendered["reused"], "lyric_frames": cache.used},
               "review": "synthetic_fixture" if args.demo else "user_confirmed" if reviewed else "unreviewed",
               "technical_pass": True, "accepted": False, "workflow": check["overall"], "omitted": check["omitted"],
               "workflow_report": str(root / "checks/workflow_report.json")}

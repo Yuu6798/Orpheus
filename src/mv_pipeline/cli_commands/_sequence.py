@@ -23,7 +23,7 @@ def _canvas_limit(size):
     return max(1, min(os.cpu_count() or 1, 5, (96 * 1024 * 1024) // (4 * pixels)))
 
 
-def write_frames(output, size, count, draw):
+def write_frames(output, size, count, draw, *, cached=None):
     """Draw on the caller thread and overlap lossless PNG encoding with the next frame.
 
     The temporary output directory must outlive the writers, even on error. Each
@@ -31,9 +31,17 @@ def write_frames(output, size, count, draw):
     """
     from PIL import Image
 
+    def missing():
+        for index in range(count):
+            data = None if cached is None else cached(index)
+            if data is None:
+                yield index
+            else:
+                (output / f"{index:06d}.png").write_bytes(data)
+
     limit = min(_canvas_limit(size), count)
     if limit <= 1:
-        for index in range(count):
+        for index in missing():
             with closing(Image.new("RGBA", size)) as frame:
                 draw(frame, index)
                 frame.save(output / f"{index:06d}.png")
@@ -48,7 +56,7 @@ def write_frames(output, size, count, draw):
     Image.preinit()  # Register PNG before the first concurrent save.
     pending = deque()
     with ThreadPoolExecutor(max_workers=limit - 1) as pool:
-        for index in range(count):
+        for index in missing():
             frame = Image.new("RGBA", size)
             draw(frame, index)
             pending.append(pool.submit(save, frame, output / f"{index:06d}.png"))
