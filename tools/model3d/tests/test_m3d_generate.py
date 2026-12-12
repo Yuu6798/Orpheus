@@ -108,6 +108,18 @@ def test_canonical_signature_ignores_enumeration_but_not_winding():
     assert canonical_signature(merged)["vertices"] == 3 and canonical_signature(merged)["duplicate_positions"]
 
 
+def test_missing_standin_does_not_leave_partial_demo(tmp_path, monkeypatch):
+    monkeypatch.setattr(generate, "BACKENDS_DIR", tmp_path / "absent")
+    target = tmp_path / "retry"
+    with pytest.raises(ToolError, match="代役"):
+        demo.create(target)
+    assert not target.exists()
+    target.mkdir()
+    with pytest.raises(ToolError, match="代役"):
+        demo.create(target)
+    assert not list(target.iterdir())
+
+
 def test_demo_generate_recipe_runs_with_the_stand_in_and_stays_needs_review(tmp_path):
     created = demo.create(tmp_path / "demo")
     assert created["expected"]["generate_status"] == "needs_review"

@@ -37,6 +37,7 @@ include = [
     "/src/**/*.py", "/src/**/*.json", "/contracts/*.schema.json", "/prompts/*.md",
     "/src/mv_pipeline/song_review.html", "/src/mv_pipeline/song_review.mjs",
     "/docs/**/*.md", "/tools/model3d/pyproject.toml", "/tools/model3d/src/**/*.py",
+    "/tools/model3d/LICENSE", "/tools/model3d/backends/standin_initial_model.py",
     "/tools/model3d/src/**/*.json", "/uv.lock",
 ]
 

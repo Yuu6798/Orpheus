@@ -9,8 +9,32 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def check_license(wheel):
+    license_file, = (name for name in wheel.namelist() if name.endswith(".dist-info/licenses/LICENSE"))
+    if wheel.read(license_file).rstrip(b"\r\n") != (ROOT / "LICENSE").read_bytes().rstrip(b"\r\n"):
+        raise RuntimeError(f"License mismatch: {license_file}")
+
+
+def check_model_wheel(path):
+    model = ROOT / "tools/model3d"
+    with zipfile.ZipFile(path) as wheel:
+        check_license(wheel)
+        script = "backends/standin_initial_model.py"
+        assert wheel.read(f"model3d/{script}") == (model / script).read_bytes()
+        for entry in wheel.namelist():
+            package, _, rest = entry.partition("/")
+            if package.endswith(".dist-info") or entry == f"model3d/{script}":
+                continue
+            if package != "model3d" or not (rest.endswith(".py") or
+                                             (rest.startswith("schemas/") and rest.endswith(".schema.json"))):
+                raise RuntimeError(f"Unexpected model3d wheel content: {entry}")
+            if wheel.read(entry) != (model / "src" / entry).read_bytes():
+                raise RuntimeError(f"Model3d resource mismatch: {entry}")
+
+
 def check_wheel(path):
     with zipfile.ZipFile(path) as wheel:
+        check_license(wheel)
         for entry in wheel.namelist():
             package, _, rest = entry.partition("/")
             if package.endswith(".dist-info"):
@@ -73,7 +97,25 @@ def check(tmp):
     assert revision["review"] == "unreviewed" and revision["workflow"] == "incomplete"
     assert revision["reuse"] == {"background": True, "lyric_frames": 144}
     assert run("orpheus", "docs", "mv.song")["ok"]
-    print("Installed wheel smoke passed.")
+
+    # Keep the base install check above independent of the optional, separately built wheel.
+    subprocess.run(["uv", "build", "tools/model3d", "--out-dir", str(tmp)], env=env, cwd=ROOT, check=True)
+    model_wheel, = tmp.glob("orpheus_model3d-*.whl")
+    check_model_wheel(model_wheel)
+    subprocess.run(["uv", "pip", "install", "--python", exe("python"), "--no-index", str(model_wheel)],
+                   cwd=tmp, env=env, check=True)
+    subprocess.run(["uv", "pip", "check", "--python", exe("python")], cwd=tmp, env=env, check=True)
+    assert run("orpheus", "validate")["result"]["valid"]
+    operations = {op["operation"] for op in run("model3d", "ops")}
+    assert {"mesh.weld", "check.penetration", "mesh.export_obj"} <= operations
+    sample = run("model3d", "demo", "立体 Demo")
+    processed = run("model3d", "run", sample["recipe"], "--quiet")
+    assert processed["status"] == "succeeded" and not processed["candidates"]
+    assert processed["steps"]["after"]["observations"][0]["inside"] == 0
+    generated = run("model3d", "run", sample["recipe_generate"], "--quiet")
+    assert generated["status"] == "needs_review" and generated["candidates"] == ["generate"]
+    assert generated["steps"]["generate"]["observations"][0]["backend"]["kind"] == "stand_in"
+    print("Installed wheel smoke passed including optional model3d.")
 
 
 if __name__ == "__main__":

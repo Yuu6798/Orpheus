@@ -21,7 +21,10 @@ from .mesh import Mesh, canonical_signature
 
 from . import PACKAGE_DIR
 
-BACKENDS_DIR = PACKAGE_DIR.parents[1] / "backends"   # tools/model3d/backends（editable で入れた場所）
+# wheel はデモの代役だけをパッケージ内に同梱する。作業ディレクトリから実行ファイルを探さない。
+BACKENDS_DIR = PACKAGE_DIR / "backends"
+if PACKAGE_DIR.parent.name == "src" and (PACKAGE_DIR.parents[1] / "pyproject.toml").is_file():
+    BACKENDS_DIR = PACKAGE_DIR.parents[1] / "backends"
 DEFAULT_FOREGROUND_RATIO = 0.85
 BACKGROUND_RGB = (0.5, 0.5, 0.5)
 REVIEW_NOTE = "初期モデルは生成が終わっただけでは採用しない。正面・側面・背面を人が見てから、分離・形状修正・リトポロジーへ渡す"
