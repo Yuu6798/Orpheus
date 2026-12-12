@@ -8,7 +8,7 @@ import sys
 import wave
 from pathlib import Path
 
-from . import cli_response
+from . import __version__, cli_response
 from .cli_commands import _progress, _require_fx  # noqa: F401（以前の名前。各まとまりの処理が使う）
 from .cli_commands.fx import _fx_parser, fx_command
 from .cli_commands.dance import _dance_parser, dance_command
@@ -30,9 +30,22 @@ from .io import PipelineError, atomic_json, read_json
 from .runner import project_lock
 
 
+class _Version(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        if isinstance(parser, cli_response.ArgumentParser):
+            raise _VersionRequested
+        print(f"mv {__version__}")
+        parser.exit(0)
+
+
+class _VersionRequested(Exception):
+    pass
+
+
 def parser(*, response_json=False):
     parser_class = cli_response.ArgumentParser if response_json else argparse.ArgumentParser
     p = parser_class(prog="mv", description="Orpheus: local reproducible music videos")
+    p.add_argument("--version", action=_Version, nargs=0, help="show the installed version and exit")
     p.add_argument("--response-json", action="store_true",
                    help="emit one JSON response on stdout (place before the command); result retains production verdicts")
     commands = p.add_subparsers(dest="command", required=True)
@@ -194,6 +207,8 @@ def main(argv=None):
     command_parser = parser(response_json=cli_response.requested(raw))
     try:
         args = command_parser.parse_args(raw)
+    except _VersionRequested:
+        return cli_response.emit(cli_response.success("mv", {"version": __version__}))
     except cli_response.ArgumentError as error:
         return cli_response.emit(cli_response.failure(error.command, error, 2, argv=actual_argv, cwd=invocation_cwd))
     except cli_response.HelpRequested as help_request:

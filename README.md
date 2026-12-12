@@ -134,21 +134,24 @@ uv run model3d demo projects/model3d-demo && uv run model3d run projects/model3d
 ## Python 環境にインストールして使う
 
 Python 3.11〜3.13 と uv がある環境で、ダウンロードしたソースのルートから専用環境へ入れます。
-次の例では、この環境と出力先を新しく作ります。Windows の PowerShell で `mv` はファイル移動の別名なので、
-どの OS でも使える `python -m` の形を示します。
+次の例では、この環境と出力先を新しく作ります。PowerShell や macOS・Linux のシェルでは `mv` が
+ファイル移動の命令になるので、直接実行するときは `orpheus-mv` を使います。`uv run --no-sync mv` も使えます。
 
 ```sh
 uv sync --locked --no-dev --no-editable --extra fx
+uv run --no-sync orpheus-mv --version
 uv run --no-sync orpheus doctor workflow.lyric_mv_fx --timeout 30
 uv run --no-sync orpheus docs workflow.lyric_mv_fx --text
-uv run --no-sync python -m mv_pipeline.cli fx demo projects/first-shot --width 640 --height 360 --duration 3
-uv run --no-sync python -m mv_pipeline.cli fx render projects/first-shot/spec.json
+uv run --no-sync orpheus-mv fx demo projects/first-shot --width 640 --height 360 --duration 3
+uv run --no-sync orpheus-mv fx render projects/first-shot/spec.json
 ```
 
 動画は `projects/first-shot/fx_runs/` に出ます。`uv build` で作成する wheel は Python の機能、入力定義、プロンプト、資料を同梱しています。
 別の仮想環境で使う場合は `uv pip install "dist/実際のファイル名.whl[fx]"` のように fx も選んでください。
-Remotion を使う描画にはソース一式・Node.js・pnpm が必要です。外部スクリプト、`examples/`、別パッケージの
-`model3d` を使う場合は、上のソースから試す手順を使います。
+配布版では `orpheus search "歌詞付きMV" --limit 1 --brief` の `starters` がインストール済みのコマンドを案内します。
+`PROJECT_DIR` は新しい出力先の名前に置き換えてください。`orpheus --version` で版を確認できます。
+`model3d` は別の wheel です。`uv build tools/model3d --out-dir dist` で作って同じ環境に追加すると、合成デモも使えます。
+Remotion の描画にはソース一式・Node.js・pnpm が必要です。外部スクリプトや `examples/` を使うときもソース版を選んでください。
 
 ## 実曲で MV を作る流れ
 

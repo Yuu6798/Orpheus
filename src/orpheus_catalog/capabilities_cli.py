@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from importlib import metadata
 import json
 import sys
 from typing import Any
@@ -31,6 +32,11 @@ def parser() -> argparse.ArgumentParser:
         prog="orpheus",
         description="Orpheus の道具と目的別 workflow を検索・表示し、実行前提を調べる",
     )
+    try:
+        version = metadata.version("orpheus-mv-pipeline")
+    except metadata.PackageNotFoundError:
+        version = "source"
+    p.add_argument("--version", action="version", version=f"orpheus {version}")
     p.add_argument("--compact", action="store_true", help="JSON を改行なしで出す")
     commands = p.add_subparsers(dest="command", required=True)
 
