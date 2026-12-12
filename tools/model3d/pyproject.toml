@@ -6,7 +6,8 @@ build-backend = "hatchling.build"
 name = "orpheus-model3d"
 version = "0.1.0"
 description = "Self-made 3D modeling tool: recipes, semantic parts, checks and run records (connected to Orpheus by files)"
-license = "Apache-2.0"   # 本文はリポジトリ直下の LICENSE
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.11,<3.14"
 # 直接依存は exact pin（ルートの pyproject と同じ版）。Blender・生成器・リギングは別プロセスで、ここには入れない。
 dependencies = ["jsonschema==4.26.0", "numpy==2.3.5", "Pillow==13.0.0"]   # Pillow は設定画（PNG）の読み書き
@@ -14,5 +15,12 @@ dependencies = ["jsonschema==4.26.0", "numpy==2.3.5", "Pillow==13.0.0"]   # Pill
 [project.scripts]
 model3d = "model3d.cli:main"
 
+[tool.hatch.build.targets.sdist]
+include = ["/src/model3d/**/*.py", "/src/model3d/schemas/*.json", "/backends/standin_initial_model.py"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/model3d"]
+exclude = ["*.env", ".env*", "*.wav", "*.mp3", "*.mp4", "*.mov", "*.png", "*.jpg", "*.pem", "*.key", "*.log"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"backends/standin_initial_model.py" = "model3d/backends/standin_initial_model.py"

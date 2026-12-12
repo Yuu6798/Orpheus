@@ -145,6 +145,8 @@ def create(directory, clearance=0.004, resolution=64):
     directory = Path(directory)
     if directory.is_symlink() or (directory.exists() and (not directory.is_dir() or any(directory.iterdir()))):
         raise ToolError(f"デモには新しい出力先か空のフォルダーを指定してください: {directory}")
+    # 代役のない不完全なインストールでも、デモの途中まで書いたフォルダーを残さない。
+    generator = generate.standin_config()
     root = directory.resolve()
     inputs = root / "inputs"
     inputs.mkdir(parents=True, exist_ok=True)
@@ -169,7 +171,7 @@ def create(directory, clearance=0.004, resolution=64):
     recipe = contracts.validate("recipe", recipe_json(clearance))
     atomic_json(root / "recipe.json", recipe)
     generate.save_rgba(generate.synthetic_sheet(), inputs / "sheet_front.png")
-    atomic_json(root / "generator.json", generate.standin_config())
+    atomic_json(root / "generator.json", generator)
     atomic_json(root / "recipe_generate.json", contracts.validate("recipe", recipe_generate_json(resolution)))
     return {"dir": str(root), "recipe": str(root / "recipe.json"), "recipe_generate": str(root / "recipe_generate.json"),
             "preset": str(root / "preset.json"), "semantic_map": str(root / "semantic_map.json"),
