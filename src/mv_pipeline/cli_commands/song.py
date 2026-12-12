@@ -42,7 +42,8 @@ def song_command(args):
     if args.json:
         return result
     state = {"unreviewed": "試写版", "user_confirmed": "確認済み時刻の動画", "synthetic_fixture": "デモ（合成音・歌声なし）"}
-    lines = [f"{state[result['review']]}  {result['video']}", f"一覧画像  {result['sheet']}", f"歌詞時刻  {result['timings']}"]
+    lines = [f"{state[result['review']]}  {result['video']}", f"試聴と時刻編集  {result['review_page']}",
+             f"一覧画像  {result['sheet']}", f"歌詞時刻  {result['timings']}"]
     if result["omitted"]:
         lines.append("BPM が未指定のため拍の照合を省略しました。")
     if result.get("next"):

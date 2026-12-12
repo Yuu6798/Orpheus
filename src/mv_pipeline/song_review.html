@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src 'self' file:; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>歌詞のタイミング · Orpheus</title>
+<style>
+:root{color-scheme:dark;--bg:#111419;--panel:#1a1e24;--line:#343b45;--ink:#f3f5f7;--soft:#abb5c2;--yellow:#ffd782;--mint:#8ee1cf;--danger:#ffada9;--number:"SFMono-Regular",Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--bg);font:14px/1.55 system-ui,"Yu Gothic UI","Hiragino Sans",sans-serif}
+.wrap{width:min(1480px,95%);margin:auto}
+h1,h2,p{margin:0}
+h1,h2{font-size:16px;letter-spacing:.02em;font-weight:650}
+button,select,input{font:inherit;color:inherit;min-width:0}
+button,select{border:1px solid var(--line);border-radius:8px;background:#242a32;cursor:pointer;min-height:36px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 12px;font-size:13px;white-space:nowrap}
+button:hover:not(:disabled),select:hover{background:#343b45}
+button:disabled{cursor:default;opacity:.39}
+:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+svg{display:block;flex:none}
+svg.icon{height:17px;width:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+header,.tools,.horizontal,.brand,.player,.transport,.bar,.stepper,.head,.meta{display:flex;align-items:center}
+header{min-height:76px;justify-content:space-between;gap:12px}
+.brand{gap:12px}
+.brand b{font-size:21px;letter-spacing:-.5px;font-weight:650}
+.brand h1{border-left:1px solid #41464e;padding-left:18px;margin-left:5px;font-size:14px;color:#c5ced8}
+.mark{color:var(--yellow);width:30px;height:32px}
+.tools,.transport{gap:8px}
+.flat{background:transparent;border:none;min-width:36px;padding:0 8px}
+.tools span{font-size:12px;color:var(--soft);margin-right:10px}
+#save{font-weight:700;background:var(--yellow);color:#312713;border:0;padding:0 18px;height:40px}
+#save:hover:not(:disabled),#play:hover{background:#ffe7ab}
+main{display:grid;grid-template-columns:minmax(0,1.28fr) minmax(385px,1fr);gap:18px}
+.left{display:grid;gap:14px;min-width:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.player{align-items:stretch;flex-direction:column}
+.stage{position:relative;background:#07090d;display:grid;place-items:center}
+video{max-height:clamp(240px,40vh,480px);height:auto;width:100%;display:block;cursor:pointer;aspect-ratio:16/9;object-fit:contain}
+#mediaError{position:absolute;max-width:90%;padding:12px 18px;background:#271c1c;border:1px solid #975d5d;border-radius:10px}
+.preview{display:flex;align-items:center;min-height:44px;gap:12px;padding:8px 18px;background:#15191e;border-bottom:1px solid var(--line)}
+.preview small,.subtle{font-size:12px;color:var(--soft)}
+.preview small{flex:none}
+#live{font-weight:600;color:var(--mint);overflow-wrap:anywhere}
+.transport{padding:12px 17px 4px}
+#play{height:39px;width:39px;min-width:39px;background:var(--yellow);color:#28201b;border:none;border-radius:50%;padding:0}
+#play .pause,#play.on .startIcon{display:none}
+#play.on .pause{display:block}
+#time,#length,.clock,#current,.cue .start,.cue .end,.cue .index,.digits{font-family:var(--number);font-variant-numeric:tabular-nums}
+.clock{margin:0 auto 0 5px;font-size:16px;white-space:nowrap}
+#length,.clock span{color:var(--soft);font-size:12px}
+#loop[aria-pressed=true]{background:#213e3a;border-color:#54877d;color:var(--mint)}
+.wavebar{position:relative;height:46px;margin:6px 20px 15px;cursor:pointer}
+#wave{position:absolute;width:100%;height:100%;stroke:#738393;stroke-width:2.3;stroke-linecap:round}
+#region{position:absolute;top:0;bottom:0;background:#8ee1cf22;border-inline:1px solid var(--mint)}
+#playhead{position:absolute;top:0;bottom:0;width:2px;background:var(--yellow)}
+#playhead::after{content:"";display:block;border-radius:50%;height:8px;width:8px;background:inherit;position:absolute;top:-2px;left:-3px}
+#seek{cursor:ew-resize;margin:0;position:absolute;width:100%;height:100%;opacity:0}
+.wavebar:focus-within{outline:2px solid var(--mint)}
+.edit{padding:14px 18px}
+.bar,.head{justify-content:space-between;gap:10px}
+.horizontal{gap:8px}
+#current{font-size:13px;color:var(--mint);margin-left:5px}
+#words,input[type=number]{padding:7px 10px;background:#11151b;border:1px solid #414a57;color:var(--ink);border-radius:7px}
+#words{display:block;margin:9px 0 12px;font-size:16px;width:100%}
+.times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.times label{color:var(--soft);font-size:12px;display:block;margin:0 0 6px}
+.stepper{gap:4px}
+input[type=number]{font-size:15px;min-height:36px;font-family:var(--number);flex:1;width:100%;appearance:textfield;padding-inline:7px}
+input::-webkit-inner-spin-button,input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.stepper button{padding:0 7px;font-size:12px}
+.stepper [data-step]{min-width:32px;font-size:17px}
+#message{color:var(--soft);font-size:12px;margin:13px 0 0;min-height:19px}
+#message.error{color:var(--danger)}
+.transcript{display:flex;flex-direction:column;min-width:0}
+.head{padding:16px 18px}
+.head h2{display:flex;gap:10px;align-items:center}
+#total{font-size:12px;font-weight:500;color:var(--soft)}
+.meta{color:var(--soft);font-size:12px;gap:12px}
+#state{color:var(--mint);background:#1e3735;border-radius:6px;padding:4px 10px}
+.cue,.keys{display:grid;align-items:center;text-align:left;grid-template-columns:26px 70px 1fr 70px;gap:8px;padding-inline:16px}
+.keys{font-size:12px;color:var(--soft);padding-block:9px;background:#15191f;border-block:1px solid var(--line)}
+.cue{width:100%;border:none;border-bottom:1px solid #303641;border-radius:0;min-height:53px;padding-block:11px;background:transparent;white-space:normal}
+.cue .end,.keys :last-child{text-align:right}
+.cue .words{line-height:1.7;font-size:14px;overflow-wrap:anywhere}
+.cue .start,.cue .end,.cue .index{font-size:12px;color:var(--soft)}
+.cue .index{color:#8494a1}
+.cue.selected,.cue.selected:hover{background:#243735;color:var(--mint);box-shadow:inset 3px 0 var(--mint)}
+.cue.selected .start,.cue.selected .end,.cue.active .index{color:var(--mint)}
+.cue.active .words::before{content:"";display:inline-block;vertical-align:middle;margin-right:7px;width:7px;height:7px;background:var(--yellow);border-radius:50%}
+.cue.edited .index{color:var(--yellow)}
+.cue.invalid .start,.cue.invalid .end{color:var(--danger);text-decoration:underline}
+.cue:focus-visible{outline-offset:-3px}
+#cues{position:relative;flex:1 0 0;height:0;overflow:auto;overscroll-behavior:contain;scrollbar-color:#56616d var(--panel)}
+.guide{color:var(--soft);font-size:12px;line-height:1.8;padding:14px 18px;border-top:1px solid var(--line)}
+.guide strong{color:#e9e8e5;font-weight:600}
+footer{display:flex;flex-wrap:wrap;align-items:center;gap:20px;margin:16px 0 25px;color:var(--soft);font-size:12px}
+kbd{background:#1b2026;padding:2px 6px;border:1px solid #39424c;border-radius:4px;font:12px var(--number);color:#ced7de}
+@media(max-width:1110px){.times{gap:10px}.stepper button{padding-inline:5px}.edit{padding-inline:13px}.tools span{display:none}}
+@media(max-width:960px){main{grid-template-columns:minmax(0,1fr)}.wrap{width:min(720px,95%)}#cues{height:auto;max-height:56vh;flex:auto}.brand h1{display:none}.head{padding-block:13px}video{max-height:45vh}}
+@media(max-width:560px){header{min-height:62px}.brand b{font-size:17px}.mark{width:23px}.brand,.tools{gap:4px}#save{height:36px;padding:0 9px}.tools .flat{min-width:30px;padding-inline:4px}
+.times{grid-template-columns:1fr}.clock{font-size:14px}#length,.clock span{display:none}.transport{padding-inline:12px;gap:5px}#speed,#loop{padding-inline:7px;font-size:12px}
+.cue,.keys{grid-template-columns:20px 59px 1fr 59px;padding-inline:11px;gap:5px}.cue .index,.cue .start,.cue .end{font-size:11px}.cue .words{font-size:13px}.guide{padding:10px 13px}
+.horizontal{gap:4px}.bar button{padding:0 8px}.edit{padding:12px}.preview{padding-inline:12px}footer{display:none}.left,main{gap:10px}.stepper button{padding-inline:10px}
+.times>div{display:flex;align-items:center;gap:8px}.stepper{flex:1}.times label{margin:0;min-width:49px}body{padding-bottom:15px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M3 13v6m6-12v18m7-22v26m7-21v16m6-11v6"/></svg>
+    <b>Orpheus</b><h1>歌詞のタイミング</h1>
+  </div>
+  <div class="tools">
+    <span>この端末内で編集</span>
+    <button class="flat" id="undo" aria-label="元に戻す" title="元に戻す"><svg class="icon" viewBox="0 0 24 24"><path d="M9 5 3 11l6 6M3 11h11a7 7 0 0 1 7 7"/></svg></button>
+    <button class="flat" id="redo" aria-label="やり直す" title="やり直す"><svg class="icon" viewBox="0 0 24 24"><path d="m15 5 6 6-6 6m6-6H10a7 7 0 0 0-7 7"/></svg></button>
+    <button id="save"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>時刻表を保存</button>
+  </div>
+</header>
+<main>
+  <div class="left">
+    <section class="player panel" aria-label="試写">
+      <div class="stage">
+        <video id="video" preload="auto" playsinline aria-label="書き出し済みの動画"></video>
+        <p id="mediaError" hidden>MP4 を読み込めません。同じフォルダーに動画を置き、ブラウザーで開いてください。</p>
+      </div>
+      <div class="preview"><small>編集中の歌詞</small><span id="live"></span></div>
+      <div class="transport">
+        <button id="play" aria-label="再生"><svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path class="startIcon" d="M7 4v16l13-8Z"/><path class="pause" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
+        <div class="clock"><b id="time">00:00.000</b><span> / </span><span id="length"></span></div>
+        <button id="loop" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24"><path d="m16 2 4 4-4 4M20 6H8a5 5 0 0 0-5 5m5 11-4-4 4-4m-4 4h12a5 5 0 0 0 5-5"/></svg>行を反復</button>
+        <select id="speed" aria-label="再生速度"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+      </div>
+      <div class="wavebar">
+        <svg id="wave" preserveAspectRatio="none" aria-hidden="true"><path id="waveform"/></svg>
+        <div id="region"></div><div id="playhead"></div><input type="range" min="0" step="0.001" id="seek" aria-label="再生位置">
+      </div>
+    </section>
+    <section class="edit panel">
+      <div class="bar">
+        <div class="horizontal"><h2>行を編集</h2><span id="current"></span></div>
+        <div class="horizontal"><button id="before">‹　前へ</button><button id="next">次へ　›</button></div>
+      </div>
+      <input type="text" id="words" aria-label="歌詞本文" autocomplete="off">
+      <div class="times">
+        <div><label for="start">開始 (秒)</label><div class="stepper">
+          <input type="number" id="start" min="0" step="any" inputmode="decimal">
+          <button data-stamp="start_s" data-step="-1" aria-label="開始を1コマ早く">−</button>
+          <button data-stamp="start_s" data-step="1" aria-label="開始を1コマ遅く">＋</button>
+          <button data-stamp="start_s" aria-label="開始を現在位置にする">現在位置</button>
+        </div></div>
+        <div><label for="end">終了 (秒)</label><div class="stepper">
+          <input type="number" id="end" min="0" step="any" inputmode="decimal">
+          <button data-stamp="end_s" data-step="-1" aria-label="終了を1コマ早く">−</button>
+          <button data-stamp="end_s" data-step="1" aria-label="終了を1コマ遅く">＋</button>
+          <button data-stamp="end_s" aria-label="終了を現在位置にする">現在位置</button>
+        </div></div>
+      </div>
+      <p id="message" role="status"></p>
+    </section>
+  </div>
+  <section class="transcript panel">
+    <div class="head"><h2>歌詞一覧 <span id="total"></span></h2><div class="meta"><span id="fps"></span><span id="state"></span></div></div>
+    <div class="keys"><span>#</span><span>開始</span><span>歌詞</span><span>終了</span></div>
+    <div id="cues"></div>
+    <p class="guide"><strong>行を選んで再生位置を合わせます。</strong><br>＋ / − で1コマずつ調整。保存した JSON を次の書き出しに使います。</p>
+  </section>
+</main>
+<footer><span><kbd>Space</kbd> 再生・停止</span><span><kbd>J</kbd> <kbd>K</kbd> 前後の行</span><span><kbd>[</kbd> 開始をセット</span><span><kbd>]</kbd> 終了をセット</span></footer>
+</div>
+<script type="application/json" id="project">__ORPHEUS_DATA__</script>
+<script type="module">/* ORPHEUS_SCRIPT */</script>
+</body>
+</html>
