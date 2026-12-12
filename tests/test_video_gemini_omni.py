@@ -275,3 +275,126 @@ def test_run_manifest_skips_existing_and_aborts_after_fatal(tmp_path, monkeypatc
     assert [r["status"] for r in results] == ["skipped_existing", "failed", "aborted_fatal"]
     assert called == ["V02.mp4"]
 
+
+def test_get_retry_reuses_the_accepted_generation(tmp_path):
+    seen = []
+
+    def opener(req, timeout):
+        seen.append((req.get_method(), req.full_url))
+        if req.get_method() == "POST":
+            return _FakeResp(b'{"output_video":{"uri":"files/job1"}}')
+        if len(seen) == 2:
+            raise urllib.error.HTTPError(req.full_url, 503, "busy", {}, io.BytesIO(b"busy"))
+        return _FakeResp(b"mp4-body")
+
+    result = MOD.run_one(out_mp4=tmp_path / "clip.mp4", prompt="test", allow_send=True, api_key="TEST",
+                         opener=opener, retries=1, sleep_fn=lambda _: None)
+    assert result["status"] == "ok"
+    assert [method for method, _ in seen] == ["POST", "GET", "GET"]
+    assert seen[1] == seen[2]
+
+
+@pytest.mark.parametrize("failure", ["invalid_json", "write", "lost_response", "empty_download"])
+def test_post_is_not_repeated_on_an_uncertain_or_local_failure(tmp_path, monkeypatch, failure):
+    seen = []
+
+    def opener(req, timeout):
+        seen.append(req.get_method())
+        if failure == "invalid_json":
+            return _FakeResp(b"not-json")
+        if failure == "lost_response":
+            raise TimeoutError()
+        if req.get_method() == "POST":
+            return _FakeResp(b'{"output_video":{"uri":"files/job2"}}')
+        return _FakeResp(b"" if failure == "empty_download" else b"video")
+
+    out = tmp_path / "job.mp4"
+    if failure == "write":
+        original = MOD.os.replace
+
+        def fail_save(src, dest):
+            if dest == out:
+                raise OSError("no space")
+            return original(src, dest)
+        monkeypatch.setattr(MOD.os, "replace", fail_save)
+
+    result = MOD.run_one(out_mp4=out, prompt="test", allow_send=True, api_key="TEST",
+                         opener=opener, retries=2, sleep_fn=lambda _: None)
+    assert result["status"] == "failed"
+    assert seen.count("POST") == 1
+    assert not out.exists()
+    if failure == "invalid_json":
+        assert out.with_suffix(".response_raw.json").read_bytes() == b"not-json"
+
+
+def test_fatal_interrupts_a_worker_already_waiting_to_submit(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    waiting = threading.Event()
+
+    class Stop(threading.Event):
+        def wait(self, timeout=None):
+            waiting.set()
+            return super().wait(3)
+
+    calls = []
+
+    def run(**kwargs):
+        calls.append(kwargs["out_mp4"].name)
+        assert waiting.wait(3)
+        return {"status": "failed", "fatal": True}
+
+    # Coordinate both workers without depending on which thread starts first or on machine speed.
+    monkeypatch.setattr(MOD, "threading", SimpleNamespace(Event=Stop, Lock=threading.Lock))
+    monkeypatch.setattr(MOD, "time", SimpleNamespace(monotonic=lambda: 1000.))
+    monkeypatch.setattr(MOD, "run_one", run)
+    manifest = tmp_path / "jobs.json"
+    manifest.write_text(json.dumps([{"id": name, "prompt": "test"} for name in ("a", "b")]))
+    results = MOD.run_manifest(manifest_path=manifest, out_dir=tmp_path, workers=2, stagger_s=5, allow_send=True)
+    assert sorted(r["status"] for r in results) == ["aborted_fatal", "failed"]
+    assert len(calls) == 1
+
+
+def test_fatal_error_during_retry_backoff_stops_further_posts(tmp_path):
+    seen = []
+
+    class CancelOnWait(threading.Event):
+        def wait(self, timeout=None):
+            self.set()
+            return True
+
+    def busy(req, timeout):
+        seen.append(req.get_method())
+        raise urllib.error.HTTPError(req.full_url, 503, "busy", {}, io.BytesIO(b"busy"))
+
+    result = MOD.run_one(out_mp4=tmp_path / "job.mp4", prompt="test", allow_send=True, api_key="TEST",
+                         opener=busy, retries=2, stop_event=CancelOnWait())
+    assert seen == ["POST"] and result["status"] == "aborted_fatal"
+
+
+def test_daily_limit_beyond_error_preview_still_cancels(tmp_path):
+    def limited(req, timeout):
+        body = io.BytesIO(b"x" * 600 + b"RequestsPerDayPerProjectPerModel")
+        raise urllib.error.HTTPError(req.full_url, 429, "quota", {}, body)
+
+    result = MOD.run_one(out_mp4=tmp_path / "job.mp4", prompt="test", allow_send=True, api_key="TEST",
+                         opener=limited, sleep_fn=lambda _: pytest.fail("daily limit cannot retry"))
+    assert result["fatal"] is True and len(result["error"]) < 550
+
+
+@pytest.mark.parametrize("ids", [("same", "same"), ("first", "../other"), ("first", ""), (1, "1")])
+def test_invalid_manifest_outputs_stop_before_first_job(tmp_path, monkeypatch, ids):
+    manifest = tmp_path / "jobs.json"
+    manifest.write_text(json.dumps([dict(id=cid, prompt="test") for cid in ids]))
+    monkeypatch.setattr(MOD, "run_one", lambda **kw: pytest.fail("job submitted"))
+    with pytest.raises(ValueError, match="id"):
+        MOD.run_manifest(manifest_path=manifest, out_dir=tmp_path, allow_send=True)
+
+
+def test_manifest_honors_explicit_store_in_dry_run(tmp_path, capsys):
+    manifest = tmp_path / "jobs.json"
+    manifest.write_text(json.dumps([dict(id="clip", prompt="test")]))
+    args = ["--manifest", str(manifest), "--out-dir", str(tmp_path), "--dry-run"]
+    for flags, expected in [([], False), (["--store"], True)]:
+        assert MOD.main(args + flags) == 0
+        assert json.loads(capsys.readouterr().out)[0]["store"] is expected

@@ -24,10 +24,12 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import http.client
 import io
 import json
 import os
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -70,14 +72,18 @@ def is_allowed_api_url(url: str) -> bool:
     """鍵付き通信を許可する URL か（https://generativelanguage.googleapis.com のみ。@ や \\ を含む URL は拒否）。"""
     if not isinstance(url, str) or "@" in url or "\\" in url:
         return False
-    parsed = urllib.parse.urlparse(url)
+    try:
+        parsed = urllib.parse.urlparse(url)
+        port = parsed.port
+    except ValueError:
+        return False
     if parsed.scheme != "https":
         return False
     if parsed.username is not None or parsed.password is not None:
         return False
     if (parsed.hostname or "").lower() != API_HOST:
         return False
-    if parsed.port not in (None, 443):
+    if port not in (None, 443):
         return False
     return True
 
@@ -87,7 +93,7 @@ def is_fatal_quota_or_billing_error(status_code: int | None, body: str) -> bool:
     if status_code == 402:
         return True
     low = (body or "").lower()
-    if status_code == 429 and ("requests per day" in low or "rpd" in low or "daily" in low):
+    if status_code == 429 and ("requestsperday" in "".join(low.split()) or "rpd" in low or "daily" in low):
         return True
     if "payment required" in low or "insufficient" in low and "credit" in low:
         return True
@@ -245,11 +251,68 @@ def _normalize_file_uri(uri: str) -> str:
     return f"https://{API_HOST}/{rel}?alt=media"
 
 
-def _write_json(path: Path, data: dict[str, Any]) -> None:
+def _write_bytes(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    fd, name = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _write_json(path: Path, data: dict[str, Any]) -> None:
+    _write_bytes(path, (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+
+
+class _RequestFailure(RuntimeError):
+    def __init__(self, message: str, *, fatal: bool = False):
+        super().__init__(message)
+        self.fatal = fatal
+
+
+class _Cancelled(Exception):
+    pass
+
+
+def _request(req, *, opener, timeout_s, retries, sleep_fn, stop_event):
+    """Retry this request only. A response or an ambiguous POST never re-enters generation."""
+    generating = req.get_method() == "POST"
+    attempts = max(1, int(retries) + 1)
+    for attempt in range(1, attempts + 1):
+        if generating and stop_event is not None and stop_event.is_set():
+            raise _Cancelled
+        try:
+            with opener(req, timeout_s) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as exc:
+            try:
+                body = exc.read().decode("utf-8", errors="replace")
+            except Exception:
+                body = ""
+            finally:
+                exc.close()
+            if 300 <= exc.code < 400:
+                raise _RequestFailure(f"3xx 転送を拒否しました (HTTP {exc.code})", fatal=True) from exc
+            message = f"HTTP {exc.code}: {body[:500]}"
+            fatal = is_fatal_quota_or_billing_error(exc.code, body)
+            if fatal or (exc.code != 429 and not 500 <= exc.code < 600):
+                raise _RequestFailure(message, fatal=fatal) from exc
+        except (OSError, http.client.HTTPException) as exc:
+            # A timeout does not say whether the server already accepted a paid job.
+            message = f"{type(exc).__name__}: {exc}"
+            if generating:
+                raise _RequestFailure(message) from exc
+        if attempt == attempts:
+            raise _RequestFailure(message)
+        delay = min(60.0, 10.0 * attempt)
+        if generating and stop_event is not None:
+            if stop_event.wait(delay):
+                raise _Cancelled
+        else:
+            sleep_fn(delay)
 
 
 def run_one(
@@ -272,6 +335,7 @@ def run_one(
     api_key: str | None = None,
     opener: Callable[[urllib.request.Request, float], Any] = _default_open,
     sleep_fn: Callable[[float], None] = time.sleep,
+    stop_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     """1 本の動画生成を実行し、video-job-result/0.1 辞書を返す。"""
     payload, input_meta = build_payload(
@@ -317,121 +381,54 @@ def run_one(
     body_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
     t0 = time.monotonic()
-    last_err = ""
-    fatal = False
-    max_attempts = max(1, int(retries) + 1)
-    for attempt in range(1, max_attempts + 1):
-        try:
-            req = urllib.request.Request(endpoint, data=body_bytes, headers=headers, method="POST")
-            with opener(req, timeout_s) as resp:
-                resp_raw = resp.read()
-            resp_json = json.loads(resp_raw.decode("utf-8"))
-            _write_json(raw_path, resp_json)
-
-            api_status = str(resp_json.get("status", "")).lower()
-            if api_status in BLOCKED_STATUSES:
-                res = {
-                    "schema_version": RESULT_SCHEMA,
-                    "status": "blocked",
-                    "fatal": False,
-                    "model": model,
-                    "inputs": input_meta,
-                    "response_format": payload["response_format"],
-                    "elapsed_s": round(time.monotonic() - t0, 3),
-                    "usage": resp_json.get("usage"),
-                    "error": f"API status={api_status}",
-                }
-                _write_json(result_path, res)
-                return res
-
-            uri, b64_data = _extract_video_ref(resp_json)
-            if uri:
-                dl_url = _normalize_file_uri(uri)
-                if not is_allowed_api_url(dl_url):
-                    res = {
-                        "schema_version": RESULT_SCHEMA,
-                        "status": "failed",
-                        "fatal": True,
-                        "model": model,
-                        "inputs": input_meta,
-                        "response_format": payload["response_format"],
-                        "elapsed_s": round(time.monotonic() - t0, 3),
-                        "error": f"許可外ホストの uri を拒否しました: {urllib.parse.urlparse(dl_url).hostname}",
-                    }
-                    _write_json(result_path, res)
-                    return res
-                dl_req = urllib.request.Request(dl_url, headers={"x-goog-api-key": key}, method="GET")
-                with opener(dl_req, timeout_s) as dl_resp:
-                    mp4_bytes = dl_resp.read()
-            elif b64_data:
-                mp4_bytes = base64.b64decode(b64_data)
-            else:
-                res = {
-                    "schema_version": RESULT_SCHEMA,
-                    "status": "failed",
-                    "fatal": False,
-                    "model": model,
-                    "inputs": input_meta,
-                    "response_format": payload["response_format"],
-                    "elapsed_s": round(time.monotonic() - t0, 3),
-                    "usage": resp_json.get("usage"),
-                    "error": "応答に動画データ（uri/data）が含まれていません（生返答を response_raw.json に保持）",
-                }
-                _write_json(result_path, res)
-                return res
-
-            out_mp4.parent.mkdir(parents=True, exist_ok=True)
-            tmp_mp4 = out_mp4.with_suffix(".tmp.mp4")
-            tmp_mp4.write_bytes(mp4_bytes)
-            os.replace(tmp_mp4, out_mp4)
-            _write_json(raw_path, _strip_large_base64(resp_json))
-
-            res = {
-                "schema_version": RESULT_SCHEMA,
-                "status": "ok",
-                "fatal": False,
-                "model": model,
-                "output_name": out_mp4.name,
-                "sha256": _sha256_bytes(mp4_bytes),
-                "bytes": len(mp4_bytes),
-                "inputs": input_meta,
-                "response_format": payload["response_format"],
-                "elapsed_s": round(time.monotonic() - t0, 3),
-                "usage": resp_json.get("usage"),
-            }
-            _write_json(result_path, res)
-            return res
-
-        except urllib.error.HTTPError as exc:
-            err_body = ""
-            try:
-                err_body = exc.read().decode("utf-8", errors="replace")[:500]
-            except Exception:
-                err_body = str(exc)
-            last_err = f"HTTP {exc.code}: {err_body}"
-            if 300 <= exc.code < 400:
-                fatal = True
-                last_err = f"3xx 転送を拒否しました (HTTP {exc.code})"
-                break
-            if is_fatal_quota_or_billing_error(exc.code, err_body) or (400 <= exc.code < 500 and exc.code != 429):
-                fatal = is_fatal_quota_or_billing_error(exc.code, err_body)
-                break
-        except Exception as exc:
-            last_err = f"{type(exc).__name__}: {exc}"
-
-        if attempt < max_attempts:
-            sleep_fn(min(60.0, 10.0 * attempt))
-
+    options = dict(opener=opener, timeout_s=timeout_s, retries=retries, sleep_fn=sleep_fn, stop_event=stop_event)
     res = {
         "schema_version": RESULT_SCHEMA,
         "status": "failed",
-        "fatal": fatal,
+        "fatal": False,
         "model": model,
         "inputs": input_meta,
         "response_format": payload["response_format"],
-        "elapsed_s": round(time.monotonic() - t0, 3),
-        "error": last_err,
     }
+    try:
+        req = urllib.request.Request(endpoint, data=body_bytes, headers=headers, method="POST")
+        raw = _request(req, **options)
+        _write_bytes(raw_path, raw)
+        response = json.loads(raw.decode("utf-8"))
+        if not isinstance(response, dict):
+            raise ValueError("API の応答は JSON オブジェクトではありません")
+        res["usage"] = response.get("usage")
+        api_status = str(response.get("status", "")).lower()
+        if api_status in BLOCKED_STATUSES:
+            res.update(status="blocked", error=f"API status={api_status}")
+        else:
+            uri, b64_data = _extract_video_ref(response)
+            if uri:
+                url = _normalize_file_uri(uri)
+                if not is_allowed_api_url(url):
+                    raise _RequestFailure("許可外ホストの uri を拒否しました", fatal=True)
+                download = urllib.request.Request(url, headers={"x-goog-api-key": key}, method="GET")
+                mp4_bytes = _request(download, **options)
+            elif b64_data:
+                mp4_bytes = base64.b64decode(b64_data, validate=True)
+            else:
+                raise ValueError("応答に動画データ（uri/data）が含まれていません（生返答を response_raw.json に保持）")
+            if not mp4_bytes:
+                raise ValueError("空の動画データを受信しました")
+            _write_bytes(out_mp4, mp4_bytes)
+            _write_json(raw_path, _strip_large_base64(response))
+            res.update(status="ok", output_name=out_mp4.name,
+                       sha256=_sha256_bytes(mp4_bytes), bytes=len(mp4_bytes))
+    except _Cancelled:
+        return {"status": "aborted_fatal"}
+    except _RequestFailure as exc:
+        if exc.fatal and stop_event is not None:
+            stop_event.set()
+        res.update(fatal=exc.fatal, error=str(exc).replace(key, "<redacted>"))
+    except (OSError, ValueError) as exc:
+        res["error"] = f"{type(exc).__name__}: {exc}".replace(key, "<redacted>")
+
+    res["elapsed_s"] = round(time.monotonic() - t0, 3)
     _write_json(result_path, res)
     return res
 
@@ -443,6 +440,7 @@ def run_manifest(
     workers: int = 2,
     stagger_s: float = DEFAULT_STAGGER_S,
     force: bool = False,
+    store: bool = False,
     allow_send: bool = False,
     dry_run: bool = False,
     resize_1080p: bool = False,
@@ -454,6 +452,19 @@ def run_manifest(
     jobs = json.loads(manifest_path.read_text(encoding="utf-8"))
     if not isinstance(jobs, list):
         raise ValueError("manifest JSON はジョブ辞書の配列にしてください")
+
+    # Check all destinations before scheduling even the first paid request.
+    destinations = set()
+    for i, item in enumerate(jobs):
+        if not isinstance(item, dict) or not isinstance(item.get("id"), (str, int)):
+            raise ValueError(f"manifest[{i}]: id が必要です")
+        cid = str(item["id"])
+        if not cid.strip() or any(c in cid for c in "/\\:\0"):
+            raise ValueError(f"manifest[{i}]: id はファイル名に使える値にしてください")
+        target = out_dir / f"{cid}.mp4"
+        if target in destinations:
+            raise ValueError(f"manifest[{i}]: id が重複しています")
+        destinations.add(target)
 
     base_dir = manifest_path.parent
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -473,18 +484,22 @@ def run_manifest(
                 if stop_event.is_set():
                     return {"id": cid, "status": "aborted_fatal"}
                 gap = stagger_s - (time.monotonic() - last_submit[0])
-                if gap > 0:
-                    time.sleep(gap)
+                if gap > 0 and stop_event.wait(gap):
+                    return {"id": cid, "status": "aborted_fatal"}
                 last_submit[0] = time.monotonic()
 
         img = (base_dir / item["image"]).resolve() if item.get("image") else None
         end_img = (base_dir / item["end_image"]).resolve() if item.get("end_image") else None
+        if stop_event.is_set():
+            return {"id": cid, "status": "aborted_fatal"}
         res = run_one(
             out_mp4=out_mp4,
+            stop_event=stop_event,
             prompt=str(item["prompt"]),
             image_path=img,
             end_image_path=end_img,
             model=str(item.get("model", model)),
+            store=store,
             duration=str(item.get("duration", DEFAULT_DURATION)),
             resolution=str(item.get("resolution", DEFAULT_RESOLUTION)),
             aspect_ratio=str(item.get("aspect_ratio", DEFAULT_ASPECT_RATIO)),
@@ -536,6 +551,7 @@ def main(argv: list[str] | None = None) -> int:
             workers=args.workers,
             stagger_s=args.stagger_s,
             force=args.force,
+            store=args.store,
             allow_send=args.allow_send,
             dry_run=args.dry_run,
             resize_1080p=args.resize_1080p,
