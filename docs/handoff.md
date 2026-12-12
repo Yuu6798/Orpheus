@@ -93,7 +93,9 @@ uv run mv handoff unpack PACKET_OR_JOB [--out DIR] [--alpha-threshold 16] [--hol
 - 同じく合成の絵と `scripts/image_standin.py`・`scripts/image_gemini.py`（モック HTTP）で、`request` / `run` / `take` / `check --job`、
   4096²・4096×1024 の切り出しと貼り戻し、透過元絵の `--restore` における範囲外 RGBA の完全保持、入力 PNG の `tEXt` 除去、`request.json` の絶対パス非混入、
   `sends_data: true` の `--allow-send` 必須ガード、アダプタ別キャッシュ（`ok`/`blocked`）と `history/run_NNN/` 退避、元絵 sha256 変更検知、
-  許可外ホスト `uri`・3xx リダイレクト拒否、マスク編集 `annotations`、`upscale` 制約を確かめた（**実際の外部 API への実素材送信は未確認。`mv.handoff.check --job` は実制作検証済みの範囲外**）。
+  許可外ホスト `uri`・3xx リダイレクト拒否、マスク編集 `annotations`、`upscale` 制約を確かめた（**`mv.handoff.check --job` の実素材での通し検証は未確認で、実制作検証済みの範囲外**）。
+- 2026-12-10 に、`scripts/image_gemini.py`（`gemini-nano-banana-3`）で 6 種・計 7 回の実 API 送信と `check --job --restore`・`unpack`・`fx-shot/0.4` 接続を単発計測した（[効果の記録](evaluations.md) `eval.external_image.nb3_trial.2026-12-10`）。
+- 2026-12-12 に、リポジトリ外の長尺 MV 1 作品（4:40・80 カット）の制作で、`mv handoff run` + `scripts/image_gemini.py`（`kind: "generate"`、複数設定画参照、16:9・2K・`thinking_level: "high"`）を 38 パケット・39 実行（`--force` による `history/run_NNN/` 退避 1 回を含む）実 API へ投入し、38/38 パケットが `ok`（失敗 0）で 2K PNG を返却した。所要時間は最小 34.2 秒・中央値 61.5 秒・最大 102.5 秒、総トークン数は最小 8,290・中央値 12,339・最大 16,304（[効果の記録](evaluations.md) `eval.external_image.nb3_full_mv.2026-12-12`、運用レシピは [docs/recipes/external-video-nb3-gemini.md](recipes/external-video-nb3-gemini.md)）。この実制作確認は `kind: "generate"` の範囲に限り、`edit`・`layers`・`upscale`・`take`・`check --job`・Batch API の長尺通し確認は含まない。
 - 2026-11-17 に、リポジトリ外の 2 作目の VRM のダンスの台本（表情の差分の絵を検査して範囲の外を戻す台本。OpenCV）と、届いた 2 枚（微笑み・閉じ目。
   1254 画素）で比べた（実測）。範囲の外と中の数（差が 8 を超える画素、差の最大と平均、箱）が台本と同じ。戻した絵は、台本をかけ直したものとも、
   制作で使った絵とも画素まで同じ。2 枚とも `pass`（範囲の外の差の最大は 1 と 0）。

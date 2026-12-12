@@ -4561,17 +4561,22 @@
         "mv.handoff.take"
       ],
       "maturity": "experimental",
-      "reason": "合成素材と代役アダプタおよびモック応答での結合動作のみ確認済み。実制作素材での外部画像API検証は未実施。",
+      "reason": "mv.handoff.run は実制作の長尺 MV（2K generate 38 パケット・39 実行）および単発 7 送信で動作を確認済みだが、take・edit・check --job を含む全種別の一貫検証が未完了。",
       "scope": "image-job/0.1 の束書き出し（request）、外部画像アダプタの起動と控え再利用（run）、外部作成画像の取り込み（take）。",
       "evidence": [
         {
           "path": "docs/handoff.md",
           "section": "2. 依頼の束・外部アダプタ・結果の取り込み",
           "summary": "合成画像と scripts/image_standin.py・scripts/image_gemini.py（モック）で切り出し・貼り戻し・送信ガード・キャッシュ・取り込みを確認。"
+        },
+        {
+          "path": "docs/handoff.md",
+          "section": "確かめたこと",
+          "summary": "2026-12-12、リポジトリ外の長尺 MV 1 作品（4:40・80 カット）で mv handoff run + scripts/image_gemini.py（kind: generate、2K 16:9）を 38 パケット・39 実行（history 退避 1 回）投入し、38/38 成功（所要中央値 61.5 秒・総トークン中央値 12,339）を確認。"
         }
       ],
       "limitations": [
-        "実制作の素材を実際の外部 API へ送った画質・寸法・コスト検証は未実施。",
+        "実制作 38 パケットでの確認は kind: generate のみに限られ、edit・layers・upscale・take・check --job の長尺通し確認は未実施。",
         "返答の画像は推定として扱い、絵の良し悪しや作品採用は判定しない。"
       ],
       "promotion_criteria": [
