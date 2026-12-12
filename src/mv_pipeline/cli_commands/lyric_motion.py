@@ -3,7 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 import math
 
-from ..io import read_json
+from ..io import atomic_json, read_json
 from ..lyric_motion import LyricMotion
 from ._sequence import add_frame_args, new_sequence
 
@@ -15,6 +15,10 @@ def _lyric_motion_parser(commands):
     parser.add_argument("--size", required=True, nargs=2, type=int, metavar=("WIDTH", "HEIGHT"),
                         help="output canvas in pixels")
     parser.add_argument("--font", type=Path, help="local font file (required for non-ASCII lyrics)")
+    parser.add_argument("--avoid-faces", type=Path,
+                        help="reposition whole phrases using projected faces.json from mv gate faces")
+    parser.add_argument("--face-margin", type=int,
+                        help="gap from faces, canvas edges and other phrases in pixels (default 4%% of short side)")
 
 
 def _rgb(value):
@@ -83,7 +87,7 @@ def _painter(font_path, characters):
             raise ValueError(f"no visible glyph: {char!r}")
         return cel.crop(bbox)
 
-    def draw(canvas, glyph, color, outline):
+    def paint(glyph, color, outline):
         if glyph.size <= 1 or glyph.opacity < .008:
             return
         if not all(math.isfinite(k) for k in (glyph.size, glyph.angle, glyph.x, glyph.y, glyph.opacity)):
@@ -98,9 +102,82 @@ def _painter(font_path, characters):
             tile = tile.rotate(glyph.angle, Image.Resampling.BICUBIC, expand=True)
         if glyph.opacity < 1:
             tile.putalpha(tile.getchannel("A").point(lambda a: a * glyph.opacity))
-        canvas.alpha_composite(tile, (round(glyph.x - tile.width / 2), round(glyph.y - tile.height / 2)))
+        return tile, round(glyph.x - tile.width / 2), round(glyph.y - tile.height / 2)
 
-    return draw
+    return paint
+
+
+def _tiles(phrase, paint, t):
+    motion, colors, echo, outline = phrase
+    for glyph in motion.sample(t):
+        tile = paint(glyph, echo if glyph.trail else colors[glyph.index], outline)
+        if tile:
+            yield tile
+
+
+def _ink(phrase, paint, frames, fps):
+    """Measure the actual glyphs, strokes, trails and motion before any canvas clipping."""
+    bounds = {}
+    for index in range(frames):
+        rects = []
+        for tile, x, y in _tiles(phrase, paint, index / fps):
+            box = tile.getbbox()
+            if box:
+                a, b, c, d = box
+                rects.append((x + a, y + b, x + c, y + d))
+        if rects:
+            left, top, right, bottom = zip(*rects)
+            bounds[index] = min(left), min(top), max(right), max(bottom)
+    return bounds
+
+
+def _fit(row, phrase, paint, obstacles, margin, args):
+    """Try a translation, then the other writing direction if there is no space."""
+    from ..lyric_layout import displacement
+
+    motion = phrase[0]
+    for vertical in (motion.vertical, not motion.vertical):
+        candidate = row if vertical == motion.vertical else dict(row, vertical=vertical)
+        layout = phrase if candidate is row else _phrase(candidate, *args.size)
+        ink = _ink(layout, paint, args.frames, args.fps)
+        for gap in (margin, margin + 1):
+            shift = displacement(ink, obstacles, args.size, gap)
+            if shift is None:
+                break
+            if shift == (0, 0):
+                return candidate, layout, ink, shift
+            dx, dy = shift
+            placed = dict(candidate, x=motion.x + dx, y=motion.y + dy)
+            final = _phrase(placed, *args.size)
+            bounds = _ink(final, paint, args.frames, args.fps)
+            # Rounding at half-pixels can change when the origin moves. Recheck
+            # the saved coordinates, allowing an extra pixel on the retry.
+            if displacement(bounds, obstacles, args.size, margin) == (0, 0):
+                return placed, final, bounds, shift
+    return None
+
+
+def _layout(args, rows, phrases, paint):
+    from ..lyric_layout import protected_boxes
+
+    margin = round(.04 * min(args.size)) if args.face_margin is None else args.face_margin
+    if not 0 <= margin * 2 < min(args.size):
+        raise ValueError("--face-margin must be nonnegative and leave room inside the canvas")
+    obstacles = protected_boxes(read_json(args.avoid_faces), args.size, args.frames, args.fps)
+    result = {"protected_frames": len(obstacles), "margin": margin, "moves": []}
+    adjusted, layouts = [], []
+    for i, (row, phrase) in enumerate(zip(rows, phrases)):
+        found = _fit(row, phrase, paint, obstacles, margin, args)
+        if found is None:
+            raise ValueError(f"row {i}: no free position for the entire phrase, try a smaller size or split the row")
+        placed, final, bounds, (dx, dy) = found
+        adjusted.append(placed)
+        layouts.append(final)
+        for frame, rect in bounds.items():
+            obstacles[frame].append(rect)
+        if placed is not row:
+            result["moves"].append({"row": i, "dx": dx, "dy": dy, "vertical": final[0].vertical})
+    return adjusted, layouts, result
 
 
 def lyric_motion_command(args):
@@ -121,14 +198,21 @@ def lyric_motion_command(args):
             phrases.append(phrase)
         except ValueError as exc:
             raise ValueError(f"row {i}: {exc}") from exc
-    draw = _painter(args.font, {c for motion, *_ in phrases for c in motion.text})
+    if args.face_margin is not None and not args.avoid_faces:
+        raise ValueError("--face-margin requires --avoid-faces")
+    paint = _painter(args.font, {c for motion, *_ in phrases for c in motion.text})
+    result = {"layer": str(args.out), "phrases": len(phrases), "frames": args.frames, "fps": args.fps,
+              "size": [width, height], "glyphs": sum(len(p[0].text) for p in phrases)}
     with new_sequence(args) as output:
+        if args.avoid_faces:
+            adjusted, phrases, report = _layout(args, rows, phrases, paint)
+            atomic_json(output / "timing.json", adjusted)
+            result["layout"] = dict(report, timing=str(args.out / "timing.json"))
         for index in range(args.frames):
             t = index / args.fps
             canvas = Image.new("RGBA", (width, height))
-            for motion, colors, echo, outline in phrases:
-                for glyph in motion.sample(t):
-                    draw(canvas, glyph, echo if glyph.trail else colors[glyph.index], outline)
+            for phrase in phrases:
+                for tile, x, y in _tiles(phrase, paint, t):
+                    canvas.alpha_composite(tile, (x, y))
             canvas.save(output / f"{index:06d}.png")
-    return {"layer": str(args.out), "phrases": len(phrases), "frames": args.frames, "fps": args.fps,
-            "size": [width, height], "glyphs": sum(len(p[0].text) for p in phrases)}
+    return result

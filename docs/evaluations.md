@@ -25,6 +25,7 @@ PR の本文だけに書いた結果は、資料を読んで動くエージェ�
 | `eval.external_image.nb3_full_mv.2026-12-12` | 2026-12-12 | 長尺 MV 1 作品（4:40・80 カット）での NB3（`mv handoff run`）38 パケットと `mv gate` / `mv inspect` 7 版の運用記録 | 長尺 MV 実制作（4:40・80 カット）で mv handoff run（NB3 2K generate）は 38/38 パケット成功（所要中央値 61.5 秒・総トークン中央値 12,339）。全 6,724 コマの mv inspect check は 4 コマ停止と +0.085 輝度段差の実異常 2 件を捕捉し修正後に 0 件を確認（mv gate flashes/tail は 7 版とも pass）。マスク無し動画の衣装・形状崩れは自動検査 skipped のため目視シートを併用した。 | `mv.handoff.request`・`mv.handoff.run`・`mv.inspect.check`・`mv.gate.flashes`・`mv.gate.tail` |
 | `eval.mora_draft.takes.2026-12-13` | 2026-12-13 | 実曲の語時刻から発音の下書きを作り、口形に渡せるか | 実曲の採用テイクで100音を下書きし、読み・時刻を手で補って223音から2,651コマの口形を出力。別テイクでも行数を合わせた診断時に同じ語尾の長さゼロを検出した。 | `mv.mora-draft`・`mv.lipsync` |
 | `eval.lipsync.mouth_track.2026-12-13` | 2026-12-13 | 既知の作画座標で、歌唱中の口の位置ずれを抑えられるか | 既知の作画座標を使った5カット471コマで、先頭固定と比べて口の配置点の最大ずれが41.03pxから2.98pxに減った。発音の重みは同じ。 | `mv.lipsync`・`mv.overlay` |
+| `eval.lyric_motion.reframe.2026-12-13` | 2026-12-13 | 縦画面で顔を避けながら文字の時刻とサイズを保てるか | 縦画面の1構図で4句を再配置し、画面左の目の推定枠に文字が入ったコマは93から0になった。全126コマで文字の表示を維持した。 | `mv.lyric-motion`・`mv.gate.faces`・`mv.gate.check` |
 
 ## まだ測っていないこと
 
