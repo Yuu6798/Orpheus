@@ -4,6 +4,7 @@ import math
 
 from ..io import ToolError, atomic_json, read_json
 from . import StepResult, register, require, selected
+from . import starter_parameters
 
 
 def _finish(report, outputs, parameters, label):
@@ -187,7 +188,8 @@ def check_face_occlusion(inputs, parameters, outputs, context):
     return StepResult(observations=[observation], unresolved=unresolved, review=bool(unresolved))
 
 
-@register("check.structure", inputs=("rig",), outputs=("report",),
+@register("check.structure", capability=starter_parameters.STRUCTURE,
+          inputs=("rig",), outputs=("report",),
           summary="骨・ウェイトを検査し、任意の入力 mesh と頂点数・topology を照合する。required_bone_roles は preset か配列")
 def check_structure(inputs, parameters, outputs, context):
     require(inputs, ("rig",), "check.structure")
@@ -212,7 +214,8 @@ def check_structure(inputs, parameters, outputs, context):
     return result
 
 
-@register("check.penetration", inputs=("mesh", "collider"), outputs=("report",), selectable=("mesh",),
+@register("check.penetration", capability=starter_parameters.PENETRATION,
+          inputs=("mesh", "collider"), outputs=("report",), selectable=("mesh",),
           summary="mesh の頂点（select で役割の面の頂点だけ）が閉じた collider の中にないことを検査する。内外の判定の候補の三角形は、"
                   "光線の向きに垂直な面の格子で絞る（search: grid。all で総当たり。答えは同じ）。中に入った頂点を数えるだけなので、"
                   "脚がまるごと布を通り抜ける失敗は拾えない（render.part_colors の色分けの絵で見る）")

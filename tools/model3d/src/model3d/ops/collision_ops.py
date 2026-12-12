@@ -8,9 +8,11 @@ from pathlib import Path
 
 from ..io import ToolError, atomic_json
 from . import StepResult, number, register, require, selected
+from . import starter_parameters
 
 
-@register("collision.push_out", inputs=("mesh", "collider"), outputs=("mesh", "deltas", "report"), selectable=("mesh",),
+@register("collision.push_out", capability=starter_parameters.PUSH_OUT,
+          inputs=("mesh", "collider"), outputs=("mesh", "deltas", "report"), selectable=("mesh",),
           summary="collider の中にある頂点を面の外へ clearance だけ離す（select で役割の面の頂点だけ）。deltas は頂点ごとの移動量（座標系は工程の space。骨で動かす前の形に戻すのは別工程）")
 def push_out(inputs, parameters, outputs, context):
     import numpy as np
