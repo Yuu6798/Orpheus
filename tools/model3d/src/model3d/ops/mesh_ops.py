@@ -1,6 +1,7 @@
 """メッシュの操作: 読み込み、押し出し、結合、変形、面領域の切り出し、法線のならし、OBJ 書き出し。"""
 from ..io import ToolError, atomic_json, atomic_npz, read_json
 from . import StepResult, number, register, require, selected
+from . import starter_parameters
 
 SMOOTH_PARAMETERS = {"iterations", "weld"}
 FILL_PARAMETERS = {"max_sides", "cap", "orient", "part"}
@@ -213,7 +214,8 @@ def mesh_transfer_parts(inputs, parameters, outputs, context):
     return StepResult(observations=[observation], unresolved=unresolved, review=bool(unresolved))
 
 
-@register("mesh.extrude_profile", inputs=("profile",), outputs=("mesh",),
+@register("mesh.extrude_profile", capability=starter_parameters.EXTRUDE,
+          inputs=("profile",), outputs=("mesh",),
           summary="凸断面（{\"points\": [[x, y], …]}）を height だけ押し出す。twist_deg / twist_rad・steps・offset")
 def mesh_extrude(inputs, parameters, outputs, context):
     from ..mesh import extrude_profile
@@ -233,7 +235,8 @@ def mesh_extrude(inputs, parameters, outputs, context):
                                      "area": mesh.area(), "signed_volume": mesh.signed_volume()}])
 
 
-@register("mesh.weld", inputs=("mesh",), outputs=("mesh", "mapping", "rig"), selectable=("mesh",),
+@register("mesh.weld", capability=starter_parameters.WELD,
+          inputs=("mesh",), outputs=("mesh", "mapping", "rig"), selectable=("mesh",),
           summary="distance 以内の頂点を結合する。任意の mapping 出力（頂点と面の旧→新）、rig 入出力でウェイトも移す（mean / first）")
 def mesh_weld(inputs, parameters, outputs, context):
     from ..mesh import Mesh, remap_rig_weights, weld
@@ -289,7 +292,8 @@ def mesh_extract_region(inputs, parameters, outputs, context):
                                      "nonmanifold_edges": edges["nonmanifold_edges"]}])
 
 
-@register("mesh.export_obj", inputs=("mesh",), outputs=("obj",), summary="OBJ に書き出す（v / vt / f / g）")
+@register("mesh.export_obj", capability=starter_parameters.NO_PARAMETERS,
+          inputs=("mesh",), outputs=("obj",), summary="OBJ に書き出す（v / vt / f / g）")
 def mesh_export_obj(inputs, parameters, outputs, context):
     from ..mesh import Mesh
     require(inputs, ("mesh",), "mesh.export_obj")

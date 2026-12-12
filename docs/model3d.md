@@ -44,6 +44,12 @@ model3d に触れたら必ず `--extra model3d` の環境で `uv run pytest` を
 
 ## 5 分で試す（合成素材）
 
+2 本のデモで使う操作は、たとえば `uv run orpheus show model3d.collision.push_out` の
+`parameters.schema` で必須の引数、単位や既定値を調べられる。`uv run model3d ops` にも同じ情報がある。
+対象は工程の `parameters`。入力ファイルの中身、`select` との併用条件、座標系や形の整合は実行時に確かめる。
+`generate.initial_model` は `backend` に書かれたプログラムを実行する。通信やデータの扱いはそのプログラム次第なので、
+実行前に `generator.json` の `argv` を確認し、信頼できる設定だけを使う。付属デモはローカルの代役だけで動く。
+
 ```sh
 uv run model3d demo projects/model3d-demo                     # 合成素材・preset・対応表・リグ・recipe.json
 uv run model3d run projects/model3d-demo/recipe.json          # 実行して run を書く（projects/model3d-demo/model3d_runs/<run_id>/）
