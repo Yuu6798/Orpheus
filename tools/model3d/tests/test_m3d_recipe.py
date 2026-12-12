@@ -1,6 +1,7 @@
 """レシピの実行器: 依存順・参照・key・再利用・失敗・needs_review・記録。"""
 import json
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -354,7 +355,8 @@ time.sleep(0.2)
 if mode == "edit":
     Path(source).write_bytes(data + b" ")
 else:
-    Path(source).write_bytes(data)
+    # 書き込みモードで開くと一度 0 バイトになり、実際の内容変更を見張りが拾うことがある。
+    # このケースで変えるのは更新時刻だけ。
     os.utime(source, ns=(time.time_ns(), time.time_ns() + 5_000_000_000))
 seen = "late"
 for _ in range(100 if mode == "edit" else 10):
@@ -398,6 +400,45 @@ def test_touching_an_input_without_changing_it_is_not_reported(tmp_path, monkeyp
     assert result["warnings"] == [] and (Path(result["run_dir"]) / "long" / "seen.txt").read_text(encoding="utf-8") == "late"
 
 
+def test_restored_input_cannot_publish_wrong_geometry_to_cache(tmp_path, monkeypatch):
+    from model3d import demo
+    root = tmp_path / "project"
+    recipe_path = Path(demo.create(root)["recipe"])
+    data = read_json(recipe_path)
+    data["steps"] = data["steps"][:1]  # 再利用できる押し出しをひとつだけ使う
+    atomic_json(recipe_path, data)
+    profile = root / "inputs/profile_leg.json"
+    original = profile.read_bytes()
+    execute = executor.execute
+    seen = threading.Event()
+
+    def edit_and_restore(*args, **kwargs):
+        changed = read_json(profile)
+        changed["points"] = [[2 * x, 2 * y] for x, y in changed["points"]]
+        atomic_json(profile, changed)
+        try:
+            assert seen.wait(5), "input change was not detected"
+            return execute(*args, **kwargs)
+        finally:
+            profile.write_bytes(original)
+
+    out = tmp_path / "runs"
+    with monkeypatch.context() as patch:
+        patch.setattr(executor, "WATCH_INTERVAL_S", 0.02)
+        patch.setattr(executor, "execute", edit_and_restore)
+        run = executor.run_recipe(recipe_path, out, progress=lambda s: seen.set() if "実行中に変わりました" in s else None)
+    assert profile.read_bytes() == original and len(run["warnings"]) == 1
+    assert run["status"] == "failed" and "索引には載せません" in run["error"]
+    assert read_json(out / "index.json")["steps"] == {}
+    kept = read_json(Path(run["run_dir"]) / "leg" / "collider.json")
+    assert max(p[0] for p in kept["vertices"]) == pytest.approx(.14)
+    retry = executor.run_recipe(recipe_path, out)
+    assert retry["status"] == "succeeded" and not retry["steps"]["leg"].get("reused_from")
+    fresh = read_json(retry["steps"]["leg"]["artifacts"]["mesh"])
+    assert max(p[0] for p in fresh["vertices"]) == pytest.approx(.07)
+    assert executor.run_recipe(recipe_path, out)["steps"]["leg"]["reused_from"] == retry["run_id"]
+
+
 def test_the_watch_reports_each_input_once_and_a_removed_input_too(tmp_path):
     a, b = tmp_path / "a.txt", tmp_path / "b.txt"
     a.write_text("a", encoding="utf-8")
@@ -405,6 +446,10 @@ def test_the_watch_reports_each_input_once_and_a_removed_input_too(tmp_path):
     notes = []
     watch = executor.InputWatch({"x": a, "y": b}, {"x": sha256(a), "y": sha256(b)}, {"x": "first", "y": "second"}, "step", notes.append,
                                 interval=3600)
+    watch.poll()
+    assert notes == []
+    # 同じ内容への書き戻しを完了してから確認した場合も、内容の変更として扱わない。
+    a.write_text("a", encoding="utf-8")
     watch.poll()
     assert notes == []
     a.write_text("changed", encoding="utf-8")

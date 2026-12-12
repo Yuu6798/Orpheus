@@ -13,7 +13,7 @@
 - 入力の sha256 が recipe の宣言と違えば実行しない。未確認の役割・観測不足は unresolved に残し、成功扱いにしない。
 - 工程の実行中は、その工程の recipe の入力（$inputs）を数秒おきに見張り、変わったらすぐ run.log・画面・記録の warnings に知らせる
   （終わってから失敗になることを、長い工程の途中で分かるように。止めはしない。外のプロセスは始めに入力を読むことが多く、
-  描いた絵は正しいことがあるため）。終わったあとの確かめ（check_unchanged）は今のまま: 変わった入力の結果は失敗にし、索引に載せない。
+  描いた絵は正しいことがあるため）。途中で変更を検知した結果は、入力が元に戻っても失敗にし、索引に載せない。
 - 工程の select（{"<入力名>": "<役割>"}）は、対応表でその入力メッシュの名前と頂点構成に結び付いた面領域（か同じ名前の面集合）を
   選んで操作に渡す。別の部品の面領域・古い対応（頂点構成の違う面領域）・当たる面の無い役割では工程を止め、メッシュ全体へ黙って当てない。
 """
@@ -54,12 +54,13 @@ class Context:
     selections: dict = field(default_factory=dict)   # 工程の select で選んだ面領域（入力名 -> semantic.select の結果）
 
 
-def check_unchanged(paths, hashes, pinned, kept=None):
+def check_unchanged(paths, hashes, pinned, kept=None, *, changed=()):
     """recipe の入力（$inputs）が、読み込んだときの sha256 のままか。変わっていれば止める
     （変わった中身で作った結果を、古い sha256 の名で記録・再利用しないため）。kept は、実行した後に確かめるときの工程のフォルダ
     （出力はそこに残るが、記録と索引には載せない、と文に書く）。"""
     for name, source in pinned.items():
-        if sha256(paths[name]) != hashes[name]:
+        # 終了時には元に戻っていても、処理中にどちらを読んだかは分からない。
+        if name in changed or sha256(paths[name]) != hashes[name]:
             left = (f"。工程の出力は {kept} に残っていますが、変わった中身で作ったかもしれないので、記録と再利用の索引には載せません"
                     if kept is not None else "")
             raise ToolError(f"入力 {source}（{paths[name]}）が recipe を読み込んだ後に変わりました{left}。run をやり直してください")
@@ -456,9 +457,9 @@ def _reuse_or_execute(s, step, entry, step_inputs, hashes, pinned, key, cacheabl
                 run.record["warnings"].append(message)
                 run.save()
 
-        with InputWatch(step_inputs, hashes, pinned, step["id"], notify):
+        with InputWatch(step_inputs, hashes, pinned, step["id"], notify) as watch:
             result = execute(step["operation"], step_inputs, step.get("parameters", {}), context, outputs)
-        check_unchanged(step_inputs, hashes, pinned, kept=step_dir)   # 実行中に変わった入力の結果も残さない
+        check_unchanged(step_inputs, hashes, pinned, kept=step_dir, changed=watch.changed)
         entry["observations"] = chosen_notes + list(result.observations)
         unresolved.extend(result.unresolved)
         if result.review:
