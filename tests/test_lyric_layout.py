@@ -6,7 +6,7 @@ from PIL import Image
 
 from mv_pipeline import cli
 from mv_pipeline.io import atomic_json, read_json
-from mv_pipeline.lyric_layout import displacement, protected_boxes
+from mv_pipeline.lyric_layout import protected_boxes, rounded_displacement
 
 
 def test_same_clock_and_rounding_as_gate_with_projected_eyes_and_offscreen_boxes():
@@ -30,30 +30,34 @@ def test_reject_invalid_faces(bad):
         protected_boxes(bad, (100, 90), 3, 24)
 
 
-def test_sweep_matches_brute_force_for_moving_obstacles():
+@pytest.mark.parametrize("fraction", [0, .5])
+def test_sweep_matches_brute_force_for_moving_obstacles(fraction):
     rng = random.Random(21)
     for _ in range(150):
         w, h = 17, 13
         padding = rng.randrange(3)
-        ink = {t: (t - 1, 4, t + 2, 7) for t in range(3)}
+        raw = {t: (t - 1 + fraction, 4 + fraction, t + 2 + fraction, 7 + fraction) for t in range(3)}
+        even = {t: tuple(round(v) for v in box) for t, box in raw.items()}
+        odd = {t: tuple(round(v + 1) - 1 for v in box) for t, box in raw.items()}
         protected = {}
         for t in range(3):
             x, y = rng.randrange(w - 5), rng.randrange(h - 3)
             protected[t] = [(x, y, x + 5, y + 3)]
 
         def fits(dx, dy):
-            for i, (a, b, c, d) in ink.items():
-                if min(a + dx, b + dy, w - c - dx, h - d - dy) < padding:
+            for i, (x0, y0, x1, y1) in raw.items():
+                a, b, c, d = round(x0 + dx), round(y0 + dy), round(x1 + dx), round(y1 + dy)
+                if min(a, b, w - c, h - d) < padding:
                     return False
                 for l, u, r, v in protected[i]:
-                    gaps = (l - c - dx, u - d - dy, a + dx - r, b + dy - v)
+                    gaps = (l - c, u - d, a - r, b - v)
                     if max(gaps) < padding:
                         return False
             return True
 
         valid = [(dx, dy) for dx in range(-w, w + 1) for dy in range(-h, h + 1) if fits(dx, dy)]
         expected = min(valid, default=None, key=lambda p: (sum(k * k for k in p), abs(p[0]), p[1], p[0]))
-        assert displacement(ink, protected, (w, h), padding) == expected
+        assert rounded_displacement(even, odd, protected, (w, h), padding) == expected
 
 
 def run(tmp_path, capsys, rows, name, faces=None, margin=None):
@@ -119,6 +123,22 @@ def test_fallback_reflows_a_column_only_if_it_will_not_fit(tmp_path, capsys):
                     [{"start": 2, "end": 3, "box": [0, 0, 1, 1]}], 3)
     assert untouched["result"]["layout"]["moves"] == []
     assert read_json(tmp_path / "unchanged/timing.json") == [row]
+
+
+def test_half_pixel_rounding_can_fit_a_narrow_gap_without_reflow(tmp_path, capsys):
+    # The first glyph's left and last glyph's right round independently. The
+    # phrase spans 31 pixels at x=80 but just 30 at x=75 (ties to even).
+    row = {"text": "AB", "glyphs": [0, 0], "x": 80, "y": 40, "stop": 2, "size": 18,
+           "mode": "echo", "trail": False}
+    faces = [{"start": 0, "end": 2, "box": [0, 0, 59 / 200, 1]},
+             {"start": 0, "end": 2, "box": [89 / 200, 0, 1, 1]}]
+    result = run(tmp_path, capsys, [row], "narrow", faces, 0)
+    assert result["ok"]
+    assert read_json(tmp_path / "narrow/timing.json") == [dict(row, x=75)]
+    for frame in (tmp_path / "narrow").glob("*.png"):
+        with Image.open(frame) as img:
+            left, _, right, _ = img.getbbox()
+            assert 59 <= left < right <= 89
 
 
 def test_no_space_and_option_errors_never_publish_frames(tmp_path, capsys):

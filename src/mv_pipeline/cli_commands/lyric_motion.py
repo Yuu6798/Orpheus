@@ -102,7 +102,7 @@ def _painter(font_path, characters):
             tile = tile.rotate(glyph.angle, Image.Resampling.BICUBIC, expand=True)
         if glyph.opacity < 1:
             tile.putalpha(tile.getchannel("A").point(lambda a: a * glyph.opacity))
-        return tile, round(glyph.x - tile.width / 2), round(glyph.y - tile.height / 2)
+        return tile, glyph.x - tile.width / 2, glyph.y - tile.height / 2
 
     return paint
 
@@ -117,31 +117,36 @@ def _tiles(phrase, paint, t):
 
 def _ink(phrase, paint, frames, fps):
     """Measure the actual glyphs, strokes, trails and motion before any canvas clipping."""
-    bounds = {}
+    bounds = ({}, {})
     for index in range(frames):
-        rects = []
+        rects = ([], [])
         for tile, x, y in _tiles(phrase, paint, index / fps):
             box = tile.getbbox()
             if box:
                 a, b, c, d = box
-                rects.append((x + a, y + b, x + c, y + d))
-        if rects:
-            left, top, right, bottom = zip(*rects)
-            bounds[index] = min(left), min(top), max(right), max(bottom)
+                # Store both round-to-even outcomes relative to the same origin.
+                # An offset of two pixels always preserves the rounding direction.
+                for step in (0, 1):
+                    u, v = round(x + step) - step, round(y + step) - step
+                    rects[step].append((u + a, v + b, u + c, v + d))
+        if rects[0]:
+            for step in (0, 1):
+                left, top, right, bottom = zip(*rects[step])
+                bounds[step][index] = min(left), min(top), max(right), max(bottom)
     return bounds
 
 
 def _fit(row, phrase, paint, obstacles, margin, args):
     """Try a translation, then the other writing direction if there is no space."""
-    from ..lyric_layout import displacement
+    from ..lyric_layout import displacement, rounded_displacement
 
     motion = phrase[0]
     for vertical in (motion.vertical, not motion.vertical):
         candidate = row if vertical == motion.vertical else dict(row, vertical=vertical)
         layout = phrase if candidate is row else _phrase(candidate, *args.size)
-        ink = _ink(layout, paint, args.frames, args.fps)
+        ink, odd = _ink(layout, paint, args.frames, args.fps)
         for gap in (margin, margin + 1):
-            shift = displacement(ink, obstacles, args.size, gap)
+            shift = rounded_displacement(ink, odd, obstacles, args.size, gap)
             if shift is None:
                 break
             if shift == (0, 0):
@@ -149,9 +154,8 @@ def _fit(row, phrase, paint, obstacles, margin, args):
             dx, dy = shift
             placed = dict(candidate, x=motion.x + dx, y=motion.y + dy)
             final = _phrase(placed, *args.size)
-            bounds = _ink(final, paint, args.frames, args.fps)
-            # Rounding at half-pixels can change when the origin moves. Recheck
-            # the saved coordinates, allowing an extra pixel on the retry.
+            bounds, _ = _ink(final, paint, args.frames, args.fps)
+            # Recheck the actual saved coordinates for floating-point drift.
             if displacement(bounds, obstacles, args.size, margin) == (0, 0):
                 return placed, final, bounds, shift
     return None
@@ -213,6 +217,6 @@ def lyric_motion_command(args):
             canvas = Image.new("RGBA", (width, height))
             for phrase in phrases:
                 for tile, x, y in _tiles(phrase, paint, t):
-                    canvas.alpha_composite(tile, (x, y))
+                    canvas.alpha_composite(tile, (round(x), round(y)))
             canvas.save(output / f"{index:06d}.png")
     return result

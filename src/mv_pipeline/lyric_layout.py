@@ -28,7 +28,11 @@ def protected_boxes(faces, size, frames, fps):
     return protected
 
 
-def _nearest(bounds, forbidden):
+def _order(dx, dy):
+    return dx * dx + dy * dy, abs(dx), dy, dx
+
+
+def _nearest(bounds, forbidden, parity):
     """Nearest integer point outside the forbidden rectangles, or None.
 
     Sweep vertical event boundaries. Between any two, the permitted x values
@@ -37,6 +41,7 @@ def _nearest(bounds, forbidden):
     import numpy as np
 
     left, top, right, bottom = bounds
+    px, py = parity
     if right <= left or bottom <= top:
         return None
     events = defaultdict(list)
@@ -55,23 +60,31 @@ def _nearest(bounds, forbidden):
         for a, b, sign in events[start]:
             change[a] += sign
             change[b] -= sign
-        dy = min(max(start, 0), end - 1)
+        if py is not None:
+            start += (py - start) % 2
+            end -= (end - 1 - py) % 2
+            if start >= end:
+                continue
+        # For an odd y, prefer -1 over +1 at equal distance.
+        dy = min(max(start, -1 if py == 1 else 0), end - 1)
         if best and dy * dy > best[0]:
             continue
         xs = np.flatnonzero(change[:-1].cumsum() == 0)
+        if px is not None:
+            xs = xs[xs % 2 == (px - left) % 2]
         if xs.size:
             # left can be outside the frame. Use Python integers for squared distances.
             pos = xs.searchsorted(-left)
             for i in (pos - 1, pos):
                 if 0 <= i < len(xs):
                     dx = left + int(xs[i])
-                    key = (dx * dx + dy * dy, abs(dx), dy, dx)
+                    key = _order(dx, dy)
                     if best is None or key < best:
                         best = key
     return None if best is None else (best[3], best[2])
 
 
-def displacement(ink, protected, size, padding):
+def displacement(ink, protected, size, padding, *, parity=(None, None)):
     """A fixed shift must fit the canvas and avoid every active box throughout the phrase."""
     if not ink:
         return 0, 0
@@ -86,4 +99,20 @@ def displacement(ink, protected, size, padding):
             # Touching edges are fine at padding 0. One pixel inside is not.
             forbidden.add((a - x1 - padding + 1, b - y1 - padding + 1,
                            c - x0 + padding, d - y0 + padding))
-    return _nearest((left, top, right, bottom), forbidden)
+    return _nearest((left, top, right, bottom), forbidden, parity)
+
+
+def rounded_displacement(even, odd, protected, size, padding):
+    """Half-pixel ties depend on the parity of the shift, independently on each axis."""
+    if even == odd:
+        return displacement(even, protected, size, padding)
+    candidates = []
+    for px, py in ((0, 0), (0, 1), (1, 0), (1, 1)):
+        xs, ys = (odd if px else even), (odd if py else even)
+        ink = {t: (xs[t][0], ys[t][1], xs[t][2], ys[t][3]) for t in even}
+        shift = displacement(ink, protected, size, padding, parity=(px, py))
+        if shift == (0, 0):
+            return shift
+        if shift is not None:
+            candidates.append(shift)
+    return min(candidates, key=lambda p: _order(*p), default=None)
