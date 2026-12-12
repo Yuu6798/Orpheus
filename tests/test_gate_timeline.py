@@ -8,7 +8,7 @@ from PIL import Image
 
 from mv_pipeline.gate import checks as gate
 from mv_pipeline.gate import frames_timeline
-from mv_pipeline.io import PipelineError, atomic_json, read_json
+from mv_pipeline.io import PipelineError, atomic_json, read_json, sha256
 
 W, H, FPS, N = 64, 96, 24, 48
 LINE_A = {"id": "lyric-001", "text": "one", "display": "one", "sung": True, "start_frame": 6, "end_frame": 18, "timing_source": "manual",
@@ -86,6 +86,66 @@ def test_one_sequence_with_hints_and_a_line_that_never_appears(tmp_path):
     assert check["status"] == "warn" and "字が見えなかった行 1" in check["summary"] and check["problems"] == []
     timeline["lyrics"][2]["start"], timeline["lyrics"][2]["end"] = 20 / FPS, 44 / FPS      # 宣言では 2 行目と重なるが、見えていない
     assert gate.check_hook_overlap(gate._scoped(timeline), gate.THRESHOLDS)["status"] == "pass"
+
+
+def test_split_on_gaps_measures_the_pixels_and_reports_one_frame_drift(tmp_path, monkeypatch):
+    props, folder, out = tmp_path / "props.json", tmp_path / "all", tmp_path / "timeline.json"
+    _props(props)
+    _sequence(folder, [(5, 18, BOX_A), (20, 40, BOX_A), (25, 26, BOX_B), (40, 41, BOX_A)])
+    code, summary, err = run_cli("gate", "timeline", "--frames", folder, "--split-on-gaps", "--lyrics", props,
+                                 "--layer", "band", "--out", out)
+    assert code == 0, err
+    assert summary["differing"] == [{"id": "lyric-001", "note": "開始が 1 コマ早い"},
+                                     {"id": "lyric-002", "note": "終了が 1 コマ遅い"}]
+    record = read_json(out)
+    assert record["measured"]["split_on_gaps"] is True
+    sources = record["measured"]["sources"]["frames"]
+    assert len(sources) == 1 and sources[0]["sha256"] == [sha256(p) for p in sorted(folder.glob("*.png"))]
+    assert [line["box_px"] for line in record["lyrics"]] == [list(BOX_A), [8, 10, 56, 80]]
+    assert [row["measured"] for row in read_json(summary["measured"])["lines"]] == [[5, 18], [20, 41]]
+    gate._validate_timeline(record)
+    decoded = []
+    original = frames_timeline._frame_alpha
+
+    def counting(data, path, size):
+        decoded.append(path)
+        return original(data, path, size)
+
+    monkeypatch.setattr(frames_timeline, "_frame_alpha", counting)
+    rebuilt, _ = frames_timeline.build([folder], props, "band", split_on_gaps=True)
+    assert rebuilt == record and len(decoded) == len(set(sources[0]["sha256"])) == 3
+
+
+@pytest.mark.parametrize("runs", [
+    [(6, 18), (18, 40)],                # two lines joined with no blank frame
+    [(6, 18), (20, 22), (23, 40)],      # extra clear frame in a line
+    [(6, 10), (11, 18)],                # two runs but the second line is missing
+    [(6, 22), (23, 40)],                # first run covers parts of two declared lines
+    [],
+])
+def test_split_on_gaps_does_not_guess_ambiguous_boundaries(tmp_path, runs):
+    _props(tmp_path / "props.json")
+    _sequence(tmp_path / "all", [(a, b, BOX_A) for a, b in runs])
+    with pytest.raises(PipelineError, match="--split-on-gaps"):
+        frames_timeline.build([tmp_path / "all"], tmp_path / "props.json", "band", split_on_gaps=True)
+
+
+def test_split_on_gaps_requires_one_unbound_sequence_and_ordered_unique_lines(tmp_path):
+    props, folder = tmp_path / "props.json", tmp_path / "all"
+    _props(props)
+    _sequence(folder, [(6, 18, BOX_A), (19, 40, BOX_A)], alpha=65)
+    # A single blank frame suffices. Do not treat alpha == threshold as visible.
+    _, report = frames_timeline.build([folder], props, "band", split_on_gaps=True)
+    assert report["lines"][1]["diff_frames"]["start"] == -1
+    with pytest.raises(PipelineError, match="可視区間 0"):
+        frames_timeline.build([folder], props, "band", split_on_gaps=True, threshold=65)
+    for args, hints in [([folder], "hints.json"), ([folder, folder], None), ([f"{folder}:lyric-001"], None)]:
+        with pytest.raises(PipelineError, match="--split-on-gaps"):
+            frames_timeline.build(args, props, "band", hints, split_on_gaps=True)
+    for lines in [(LINE_A, LINE_A), (LINE_B, LINE_A), (LINE_A, {**LINE_B, "start_frame": 17})]:
+        _props(props, lines)
+        with pytest.raises(PipelineError, match="--split-on-gaps"):
+            frames_timeline.build([folder], props, "band", split_on_gaps=True)
 
 
 def test_alpha_threshold_gaps_and_mismatches(tmp_path):

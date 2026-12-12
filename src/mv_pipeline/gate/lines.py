@@ -41,7 +41,8 @@ def read_lines(path):
     if path.suffix.lower() == ".json":
         lines = []
         for row in json.loads(text):
-            words = str(row.get("display") or row.get("line") or row.get("text") or "").replace("　", " ").strip()
+            # Match LRC. Interior whitespace is part of the confirmed text.
+            words = str(row.get("display") or row.get("line") or row.get("text") or "").strip()
             if words:
                 lines.append({"text": words, "start": float(row["start"])})
         return lines

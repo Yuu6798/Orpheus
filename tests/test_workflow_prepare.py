@@ -52,6 +52,56 @@ def run_action(action, *, expected=0):
     return payload["result"]
 
 
+@pytest.mark.parametrize("production", ["lyrics"], indirect=True)
+def test_projected_faces_bound_to_real_overlay_and_reported(production, tmp_path):
+    out = tmp_path / "prepared"
+    plan = production / "workflow.json"
+    faces, layers = production / "faces.json", production / "layers.json"
+    before = prepare(out=out, from_plan=plan)
+    assert before["face_check"] == "not_configured"
+    report = workflow.check(before["plan"], out=tmp_path / "unchecked")
+    assert any(row["check"] == "字と顔" and row["status"] == "skip" for row in report["review_checks"])
+    assert "字と顔 (skip)" in (tmp_path / "unchecked/workflow_report.md").read_text(encoding="utf-8")
+    boxes = [{"start": 0, "end": 1, "box": [0.2, 0.68, 0.6, 0.78], "role": "main", "estimated": True}]
+    atomic_json(faces, boxes)
+    prepared = prepare(out=out, faces=faces, overlay_layers=layers)
+    assert prepared["requirements_met"] and prepared["face_check"] == "overlay_alpha", prepared
+    report = workflow.check(prepared["plan"])
+    assert report["requirements_met"] and not report["accepted"]
+    assert any(row["check"] == "重ねの字と顔" and row["status"] == "warn" for row in report["review_checks"])
+    boxes[0]["box"] = [0, 0, 0.1, 0.1]
+    atomic_json(faces, boxes)
+    assert "verification" in workflow.check(prepared["plan"])["failed"]
+    assert prepare(out=out)["requirements_met"]
+    updated = workflow.check(prepared["plan"])
+    assert updated["requirements_met"] and not any(row["check"] == "重ねの字と顔" for row in updated["review_checks"])
+    changed = read_json(layers)
+    changed["layers"][0]["opacity"] = 0.25
+    atomic_json(layers, changed)
+    assert "verification" in workflow.check(prepared["plan"])["failed"]
+    assert prepare(out=out)["status"] == "blocked"
+    assert "verification" in workflow.check(prepared["plan"])["failed"]
+
+
+@pytest.mark.parametrize("production", ["lyrics"], indirect=True)
+def test_empty_or_out_of_range_face_boxes_never_look_checked(production, tmp_path):
+    faces = production / "faces.json"
+    for boxes in ([], [{"start": 99, "end": 100, "box": [0, 0, 1, 1]}], [{"start": 0, "end": 1, "box": [0, 0, 0, 0]}]):
+        atomic_json(faces, boxes)
+        result = prepare(out=tmp_path / "prepared", from_plan=production / "workflow.json", faces=faces)
+        assert result["status"] == "blocked" and not result["requirements_met"]
+        assert "face_inputs" in {row["id"] for row in result["recovery"]["required_inputs"]}
+        assert result["face_check"] == "invalid"
+        assert "verification" in workflow.check(result["plan"])["failed"]
+
+    config = read_json(production / "gate.json")
+    config.update(faces="faces.json", overlay={"layers": "layers.json"})
+    atomic_json(production / "gate.json", config)
+    inherited = prepare(out=tmp_path / "inherited", from_plan=production / "workflow.json")
+    assert inherited["status"] == "blocked" and inherited["face_check"] == "invalid"
+    assert not workflow.check(inherited["plan"])["requirements_met"]
+
+
 def test_prepare_derives_deliver_audio_and_origin_then_returned_check_is_complete(production, tmp_path):
     evidence = read_json(production / "fx-evidence.json")
     out = tmp_path / "prepared 日本語"

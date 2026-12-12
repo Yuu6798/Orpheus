@@ -10,10 +10,10 @@ from PIL import Image
 from mv_pipeline import deliver, encode, workflow
 from mv_pipeline.fx import overlay, sequence_render, timeline as timing
 from mv_pipeline.gate import frames_timeline
-from mv_pipeline.io import atomic_json, read_json
+from mv_pipeline.io import atomic_json, read_json, sha256
 
 
-def build(root, *, beats=True, lyrics=False, invisible=False, fps=10, title=False, still=False, inspection="optional"):
+def build(root, *, beats=True, lyrics=False, invisible=False, fps=10, title=False, still=False, inspection="optional", split_on_gaps=False):
     pytest.importorskip("cv2")
     root.mkdir()
     audio = root / "song.wav"
@@ -48,7 +48,7 @@ def build(root, *, beats=True, lyrics=False, invisible=False, fps=10, title=Fals
         frames.mkdir()
         for index in range(count):
             rgba = np.zeros((48, 64, 4), dtype=np.uint8)
-            if 2 <= index < 10 and not invisible:
+            if (2 <= index < 10 or (split_on_gaps and 12 <= index < 18)) and not invisible:
                 rgba[32:38, 8:50] = [255, 255, 255, 255]
             Image.fromarray(rgba).save(frames / f"frame_{index:04d}.png")
         atomic_json(root / "props.json", {"schema_version": "remotion-props/0.1", "fps": fps, "width": 64, "height": 48,
@@ -72,7 +72,13 @@ def build(root, *, beats=True, lyrics=False, invisible=False, fps=10, title=Fals
             sequence_args.append(f"{title_frames}:title")
             layers.append({"path": "title-captions", "first_frame": 0})
             confirmed.append({"text": "TITLE", "start": 12 / fps})
-        measured, _ = frames_timeline.build(sequence_args, root / "props.json", "band")
+        if split_on_gaps:
+            props = read_json(root / "props.json")
+            props["lines"].append({**props["lines"][0], "id": "line-2", "start_frame": 12, "end_frame": 18})
+            atomic_json(root / "props.json", props)
+            confirmed.append({"text": "fixture", "start": 12 / fps})
+            sequence_args = [str(frames)]
+        measured, _ = frames_timeline.build(sequence_args, root / "props.json", "band", split_on_gaps=split_on_gaps)
         if invisible:
             measured["measured"]["unseen_lines"] = []  # A forged summary must not override the actual pixels.
         measured.update({key: value for key, value in gate_timeline.items() if key not in {"lyrics", "lyric_fade", "ui_regions"}})
@@ -82,7 +88,8 @@ def build(root, *, beats=True, lyrics=False, invisible=False, fps=10, title=Fals
         evidence["overlay_run"] = combined["run_dir"]
         final_video = Path(combined["output"])
         atomic_json(root / "confirmed.json", confirmed)
-        atomic_json(root / "measured-lines.json", [{"text": "fixture", "start": 2 / fps, "method": "estimate"}])
+        sung = confirmed if split_on_gaps else confirmed[:1]
+        atomic_json(root / "measured-lines.json", [{**row, "method": "estimate"} for row in sung])
         config.update(confirmed="confirmed.json", measured_lines="measured-lines.json")
     result = deliver.join([final_video], root / "master.mp4", audio=audio)
     evidence["deliver"] = "master.deliver.json"
@@ -213,6 +220,30 @@ def test_forged_lyric_timing_is_rebuilt_from_the_actual_frames(production):
     report = check(production)
     assert report["overall"] == "failed"
     assert next(row for row in report["stages"] if row["id"] == "lyrics")["status"] == "fail"
+
+
+def test_gap_split_single_layer_is_replayed_and_a_one_frame_end_change_blocks_completion(tmp_path):
+    from mv_pipeline.workflow_prepare import prepare
+
+    root = build(tmp_path / "single", lyrics=True, split_on_gaps=True)
+    prepared = tmp_path / "prepared"
+    assert prepare(out=prepared, from_plan=root / "workflow.json")["status"] == "prepared"
+    assert check(prepared)["overall"] == "complete"
+    path = root / "gate-timeline.json"
+    record = read_json(path)
+    assert len(record["measured"]["sources"]["frames"]) == 1
+    record["measured"]["split_on_gaps"] = "false"
+    atomic_json(path, record)
+    assert check(root)["overall"] == "failed"
+    record["measured"]["split_on_gaps"] = True
+    props = read_json(root / "props.json")
+    props["lines"][1]["end_frame"] -= 1
+    atomic_json(root / "props.json", props)
+    record["measured"]["sources"]["props"]["sha256"] = sha256(root / "props.json")
+    atomic_json(path, record)
+    report = check(root)
+    assert report["overall"] == "failed"
+    assert "line-2" in next(row for row in report["stages"] if row["id"] == "lyrics")["summary"]
 
 
 def test_transparent_captions_cannot_be_hidden_by_editing_the_summary(tmp_path):

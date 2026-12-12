@@ -1,14 +1,15 @@
 """透過の連番から timeline を起こす（`mv gate timeline`）。字が実際に見えているコマと範囲（箱）を α から実測し、dance-timeline/0.1 を書く。
 
     mv gate timeline --frames 連番のフォルダ[:行の id] [--frames …] --lyrics props.json --layer band
-                     [--hints hints.json] [--alpha-threshold 64] [--flashes 秒,秒] --out timeline.json
+                     [--hints hints.json | --split-on-gaps] [--alpha-threshold 64] [--flashes 秒,秒] --out timeline.json
 
 - `--lyrics` は `mv export remotion-props` の props.json（remotion-props/0.1。行ごとの id・text・start_frame・end_frame、fps・寸法・
   duration_frames、拍のコマ）。連番のコマ数は duration_frames と同じでなければならない（途中だけ描いた連番は測れない）。
-- 行の切り分けは 2 通り:
+- 行の切り分けは 3 通り:
     (a) 行ごとに別の連番: `--frames DIR:lyric-001` のように連番のフォルダに props の行の id を付ける（その連番の不透明な画素は全部その行）。
     (b) 1 つの連番に全行: `--hints hints.json`（{行の id: 正規化した箱 [x0, y0, x1, y1]}）で、箱の中の不透明な画素をその行と見なす。
         props の行が 1 つだけなら hints は要らない（あればその箱の中だけを見る）。
+    (c) 同じ位置に順に出る行: `--split-on-gaps`。字以外を含まず、行間に 1 コマ以上の空白がある単一の連番で使う。
 - 「見えている」は α > alpha_threshold（既定 64）の画素があること。行の最初と最後に見えるコマ（end は最後のコマ + 1）と、
   見えている全コマの不透明な画素を覆う箱（正規化）を実測する。アルファの無い連番はエラー。連番の並びは数字の大小（frame2 < frame10）。
 - 宣言（props の start_frame / end_frame）と実測の差を、行ごとに `<out の stem>_measured.json` と要約に出す（例: 開始が 1 コマ早い）。
@@ -68,6 +69,50 @@ def _has_alpha(image):
     return "A" in image.getbands() or (image.mode == "P" and "transparency" in image.info)
 
 
+def _frame_alpha(data, path, size):
+    with Image.open(io.BytesIO(data)) as image:
+        if image.size != size:
+            raise PipelineError(f"連番の寸法が props と違います: {path.name} は {image.size[0]}x{image.size[1]}（期待 {size[0]}x{size[1]}）")
+        if not _has_alpha(image):
+            raise PipelineError(f"連番にアルファがありません（{image.mode}）: {path.name}。透過の PNG にしてください")
+        return image.convert("RGBA").getchannel("A")
+
+
+def _measure_runs(files, size, threshold, lines):
+    """宣言の時刻で切らずに、実際に見える区間を抽出してから行と対応づける。"""
+    runs, digests, boxes = [], [], {}
+    mask = [255 if a > threshold else 0 for a in range(256)]
+    for index, path in enumerate(files):
+        data = path.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        digests.append(digest)
+        # 同じ内容のコマはこの連番内だけ箱を再利用する。全ファイルの現在のバイト列を照合する。
+        if digest not in boxes:
+            boxes[digest] = _frame_alpha(data, path, size).point(mask).getbbox()
+        box = boxes[digest]
+        if box is None:
+            continue
+        if not runs or runs[-1]["frames"][-1] != index - 1:
+            runs.append({"frames": [index], "box_px": list(box)})
+        else:
+            run = runs[-1]
+            run["frames"].append(index)
+            x0, y0, x1, y1 = run["box_px"]
+            run["box_px"] = [min(x0, box[0]), min(y0, box[1]), max(x1, box[2]), max(y1, box[3])]
+    if len(runs) != len(lines):
+        raise PipelineError(f"--split-on-gaps: 可視区間 {len(runs)} 件と歌詞 {len(lines)} 行が対応しません。"
+                            "1 行につき連続した 1 区間、行間に空白が 1 コマ以上必要です。行別の --frames DIR:行の id も使えます")
+    # 欠けた行と別の行の途中の空白が相殺されるケースも、件数だけで対応させない。
+    items = list(lines.values())
+    for i, (line, run) in enumerate(zip(items, runs)):
+        start, end = run["frames"][0], run["frames"][-1] + 1
+        if (start >= line["end_frame"] or end <= line["start_frame"]
+                or (i and start < items[i - 1]["end_frame"])
+                or (i + 1 < len(items) and end > items[i + 1]["start_frame"])):
+            raise PipelineError(f"--split-on-gaps: 可視区間 [{start}, {end}) と行 {line['id']} の対応が不明です。行別の --frames を使ってください")
+    return dict(zip(lines, runs)), digests
+
+
 def measure_sequence(files, size, threshold, regions):
     """連番を 1 回読み、(領域ごとの {"frames": 見えているコマの番号の list, "box_px": [x0, y0, x1, y1] | None}, 各コマの sha256) を返す。
 
@@ -78,12 +123,7 @@ def measure_sequence(files, size, threshold, regions):
     for index, path in enumerate(files):
         data = path.read_bytes()
         digests.append(hashlib.sha256(data).hexdigest())
-        with Image.open(io.BytesIO(data)) as image:
-            if image.size != (width, height):
-                raise PipelineError(f"連番の寸法が props と違います: {path.name} は {image.size[0]}x{image.size[1]}（期待 {width}x{height}）")
-            if not _has_alpha(image):
-                raise PipelineError(f"連番にアルファがありません（{image.mode}）: {path.name}。透過の PNG にしてください")
-            alpha = np.asarray(image.convert("RGBA"))[..., 3]
+        alpha = np.asarray(_frame_alpha(data, path, (width, height)))
         solid = alpha > threshold
         for name, box in regions.items():
             x0, y0, x1, y1 = (0, 0, width, height) if box is None else box
@@ -115,10 +155,14 @@ def _norm(box, size):
     return [round(box[0] / width, 5), round(box[1] / height, 5), round(box[2] / width, 5), round(box[3] / height, 5)]
 
 
-def build(frames_args, props_path, layer, hints_path=None, threshold=DEFAULT_ALPHA_THRESHOLD, flashes=()):
+def build(frames_args, props_path, layer, hints_path=None, threshold=DEFAULT_ALPHA_THRESHOLD, flashes=(), *, split_on_gaps=False):
     """(timeline, measured)。frames_args は 'DIR' / 'DIR:行の id' の list。flashes は秒の list。"""
     props = load_props(props_path)
     fps, size, total = float(props["fps"]), (int(props["width"]), int(props["height"])), int(props["duration_frames"])
+    if split_on_gaps and (not isinstance(props["lines"], list) or any(
+            not isinstance(line, dict) or not isinstance(line.get("id"), str) or not line["id"]
+            for line in props["lines"])):
+        raise PipelineError("--split-on-gaps: props の各行に id が必要です")
     lines = {line["id"]: line for line in props["lines"]}
     if not lines:
         raise PipelineError("props.json に時刻のある行がありません")
@@ -130,6 +174,17 @@ def build(frames_args, props_path, layer, hints_path=None, threshold=DEFAULT_ALP
     if any(not 0 <= t < total / fps for t in flashes):
         raise PipelineError(f"--flashes の時刻が 0〜{total / fps:g} 秒の外です: {flashes}")
     sequences = [parse_frames_arg(value, lines) for value in frames_args]
+    if split_on_gaps:
+        if len(sequences) != 1 or sequences[0][1] is not None or hints_path is not None:
+            raise PipelineError("--split-on-gaps は行の id のない --frames 1 つに使います。--hints は併用できません")
+        if len(lines) != len(props["lines"]):
+            raise PipelineError("--split-on-gaps: props に同じ行の id が複数あります")
+        previous_end = 0
+        for line in lines.values():
+            start, end = line.get("start_frame"), line.get("end_frame")
+            if type(start) is not int or type(end) is not int or not previous_end <= start < end <= total:
+                raise PipelineError("--split-on-gaps: props の行は連番の範囲内で、重ならず時刻順に並べてください")
+            previous_end = end
     hints = None if hints_path is None else read_json(hints_path)
     if hints is not None and all(line_id is not None for _, line_id in sequences):
         raise PipelineError("--hints は、行の id を付けていない連番にだけ使います（全部の連番に id が付いているので使われません）")
@@ -139,7 +194,9 @@ def build(frames_args, props_path, layer, hints_path=None, threshold=DEFAULT_ALP
     hint_boxes = {}
     sources, measured_lines, hints_used = [], {}, False
     for folder, line_id in sequences:
-        if line_id is not None:
+        if split_on_gaps:
+            regions = None
+        elif line_id is not None:
             regions = {line_id: None}
         elif len(lines) == 1:
             only = next(iter(lines))
@@ -151,7 +208,7 @@ def build(frames_args, props_path, layer, hints_path=None, threshold=DEFAULT_ALP
                 regions = {only: None}
         else:
             if not isinstance(hints, dict):
-                raise PipelineError("1 つの連番に複数の行があるときは --hints（{行の id: 正規化した箱}）が要ります（または --frames DIR:行の id で行ごとに分ける）")
+                raise PipelineError("1 つの連番に複数の行があるときは --hints（行ごとの箱）か --split-on-gaps（行間に空白のコマ）が要ります（または --frames DIR:行の id で行ごとに分ける）")
             missing = [line_id for line_id in lines if line_id not in hints]
             if missing:
                 raise PipelineError(f"hints に無い行があります: {', '.join(missing)}")
@@ -161,7 +218,10 @@ def build(frames_args, props_path, layer, hints_path=None, threshold=DEFAULT_ALP
         files = _frame_files(folder)
         if len(files) != total:
             raise PipelineError(f"連番のコマ数 {len(files)} が props の duration_frames {total} と違います: {folder}（途中だけ描いた連番は測れません）")
-        measured, digests = measure_sequence(files, size, int(threshold), regions)
+        if split_on_gaps:
+            measured, digests = _measure_runs(files, size, int(threshold), lines)
+        else:
+            measured, digests = measure_sequence(files, size, int(threshold), regions)
         sources.append({"frames": str(folder), "line": line_id, "count": len(files), "sha256": digests})
         for name, item in measured.items():
             if name in measured_lines:
@@ -203,6 +263,8 @@ def build(frames_args, props_path, layer, hints_path=None, threshold=DEFAULT_ALP
     }
     measured = {"schema_version": "gate-timeline-measured/0.1", "fps": fps, "frames": total, "alpha_threshold": int(threshold),
                 "lines": rows, "unseen_lines": unseen, "flashes": flashes, "props": str(props_path)}
+    if split_on_gaps:
+        timeline["measured"]["split_on_gaps"] = measured["split_on_gaps"] = True
     return timeline, measured
 
 
@@ -221,8 +283,8 @@ def _note(diff, gaps):
     return "、".join(parts) or "宣言と一致"
 
 
-def write(frames_args, props_path, layer, out, hints_path=None, threshold=DEFAULT_ALPHA_THRESHOLD, flashes=()):
-    timeline, measured = build(frames_args, props_path, layer, hints_path, threshold, flashes)
+def write(frames_args, props_path, layer, out, hints_path=None, threshold=DEFAULT_ALPHA_THRESHOLD, flashes=(), *, split_on_gaps=False):
+    timeline, measured = build(frames_args, props_path, layer, hints_path, threshold, flashes, split_on_gaps=split_on_gaps)
     out = Path(out)
     report = out.with_name(out.stem + "_measured.json")
     atomic_json(out, timeline)

@@ -80,7 +80,7 @@ def _guidance(purpose, target, lyrics):
         rows = [
             ("inputs", "入力と歌詞の有無", "timeline・完成ミックス・歌詞の有無", f"uv run mv workflow plan {q} --purpose fx-timeline --lyrics  # 歌詞なしは --no-lyrics", "timeline.json / fx-evidence.json。音と編集の0秒を揃える"),
             ("beats", "拍の照合", "timelineに接続した拍", "uv run mv audio grid <AUDIO>; uv run mv gate check <GATE.json>", "同じrunの拍検査。省略は理由を記録"),
-            ("lyrics", "歌詞時刻と連番の照合", "確認済み行時刻・透過連番・props", "uv run mv gate lines <LINES> <DIR>; uv run mv gate timeline --frames <DIR:ID> --lyrics <PROPS> --layer band --out <TIMELINE>", "確認済み行と実際の透過連番の表示時刻。実歌唱の推定と確認を分ける"),
+            ("lyrics", "歌詞時刻と連番の照合", "確認済み行時刻・透過連番・props", "uv run mv gate lines <LINES> <DIR>; uv run mv gate timeline --frames <DIR:ID> --lyrics <PROPS> --layer band --out <TIMELINE>", "確認済み行と実際の透過連番の表示時刻。歌詞専用の1層で各行が1コマ以上空く場合は --frames <DIR> --split-on-gaps も使用可。実歌唱の推定と確認を分ける"),
             ("direction", "ショットとつなぎ", "fx timelineと各shot spec", f"uv run mv fx timeline plan {q}", "ショット・つなぎ・秒が解決する工程表"),
             ("assets", "素材の照合", "参照画像・動画・マスク・連番", f"uv run mv fx timeline plan {q}", "現在の素材sha256とrunの記録が一致"),
             ("render", "背景・合成・音付け", "全尺原寸timeline run・必要ならoverlay run・完成ミックス", f"uv run mv fx timeline render {q}; uv run mv overlay --base <VIDEO> --layers <LAYERS>; uv run mv deliver join <VIDEO> --audio <AUDIO> --out <MASTER>", "technical_passとtimeline→overlay→deliver→masterのsha256連鎖"),
@@ -547,12 +547,14 @@ def check(plan_path, run_dir=None, gate_config=None, out=None, inspect_reports=(
     omitted = [row["id"] for row in rows.values() if row["status"] == "omitted"]
     overall = "failed" if failed else "incomplete" if missing else "complete_with_omissions" if omitted else "complete"
     report = {"schema_version": SCHEMA, "plan": str(path), "purpose": plan["purpose"], "target": str(target),
-              "overall": overall, "accepted": False, "scope": SCOPE,
+              "overall": overall, "requirements_met": overall in {"complete", "complete_with_omissions"},
+              "accepted": False, "scope": SCOPE,
               "failed": failed, "missing": missing, "omitted": omitted, "stages": list(rows.values())}
     report["recovery"] = _recovery(path, plan, target, rows, media, run_dir=run_dir, gate_config=gate_config,
                                     fx_evidence=fx_evidence, out=out, inspect_reports=inspect_reports)
     if gate is not None:
         report["gate"] = gate
+        report["review_checks"] = [row for row in gate["checks"] if row["status"] != "pass"]
     if out is not None:
         folder = Path(out).resolve()
         report["report"] = str(folder / "workflow_report.json")
@@ -562,6 +564,10 @@ def check(plan_path, run_dir=None, gate_config=None, out=None, inspect_reports=(
             detail = row["summary"] + (f" / 省略理由: {row['omission_reason']}" if row.get("omission_reason") else "")
             detail = detail.replace("|", "\\|").replace("\n", " ")
             text.append(f"| {row['title']} | {row['status']} | {detail} |")
+        if report.get("review_checks"):
+            text.extend(["", "## 未検査・要確認・不合格", ""])
+            for item in report["review_checks"]:
+                text.append(f"- {item['check']} ({item['status']}) — {item['summary']}")
         (folder / "workflow_report.md").write_text("\n".join(text) + "\n", encoding="utf-8")
     return report
 

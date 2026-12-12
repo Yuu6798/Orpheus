@@ -348,6 +348,15 @@ def test_json_lines_skip_empty_end_markers(tmp_path):
     assert lines_table.read_lines(path) == [{"text": "hello", "start": 1.0}]
 
 
+@pytest.mark.parametrize("key", ["display", "line", "text"])
+def test_json_and_lrc_preserve_internal_ideographic_spaces(tmp_path, key):
+    text = "一行目　 言葉　続き"
+    data, lrc = tmp_path / "lines.json", tmp_path / "lines.lrc"
+    data.write_text(json.dumps([{key: f"　{text}　", "start": 1.5}]), encoding="utf-8")
+    lrc.write_text(f"[00:01.50]　{text}　\n", encoding="utf-8")
+    assert lines_table.read_lines(data) == lines_table.read_lines(lrc) == [{"text": text, "start": 1.5}]
+
+
 def test_lrc_is_parsed_and_the_end_marker_skipped(tmp_path):
     path = tmp_path / "a.lrc"
     path.write_text("[00:01.50]一行目\n[01:02.25]二行目\n[01:10.00]\n", encoding="utf-8")
