@@ -11,7 +11,8 @@ export function clock(time, precise = false) {
 }
 
 function textProblem(text) {
-  if (!text.trim() || /[\r\n]/.test(text)) return "本文を1行入力してください";
+  if (!text.trim() || /[\n-\r\u001c-\u001e\u0085\u2028\u2029]/.test(text)) return "本文を1行入力してください";
+  if (/[\ud800-\udfff]/u.test(text)) return "本文の文字コードを確認してください";
   if (text.includes("-->")) return "本文から --> を取り除いてください";
   if ([...text.trim()].length > 180) return "文字数を減らしてください";
   return "";
@@ -25,7 +26,7 @@ export function problems(rows, fps, duration) {
     if (issue) return issue;
     if (!Number.isFinite(start) || !Number.isFinite(end)) return "開始と終了を秒で入力してください";
     if (start < 0 || end > duration + 1e-6) return "曲の範囲に収めてください";
-    if (start >= end) return "終了を開始より遅くしてください";
+    if (start >= end || frame(start, fps) >= Math.ceil(end * fps - 1e-9)) return "終了を開始より遅くしてください";
     if (next && Number.isFinite(next.start_s)) {
       if (end > next.start_s + 1e-6) return "次の行と重なっています";
       if (frame(next.start_s, fps) - frame(start, fps) < 2) return "次の行までに表示と空白の2コマが必要です";
@@ -39,6 +40,14 @@ export function advance(time, step, fps, duration, end = false) {
   return Math.min(duration, Math.max(0, (n + step) / fps));
 }
 
+// The player can truncate to microseconds, putting a seek at 29/24 in frame 28.
+// Move only the playback cursor across that boundary. Leave stored timing alone.
+export function seekTime(start, fps, duration) {
+  const time = Math.min(duration, Math.max(0, start));
+  const truncated = Math.floor(time * 1e6) / 1e6;
+  return frame(truncated, fps) < frame(time, fps) ? Math.min(duration, time + 1e-6) : time;
+}
+
 export function atTime(rows, time, fps) {
   const n = frame(time, fps);
   return rows.findIndex((r, i) => Number.isFinite(r.start_s) && Number.isFinite(r.end_s) &&
@@ -50,6 +59,39 @@ export function saveData(data, rows) {
   return {audio_sha256: data.audio_sha256, lyrics: rows.map(row => ({
     id: row.id, text: row.text.trim(), start_s: row.start_s, end_s: row.end_s,
   }))};
+}
+
+// Import editable fields. Never take media paths or review status from a file.
+export async function loadTimings(data, source) {
+  // Allow complete saved files but skip an accidentally selected video before reading bytes.
+  if (source.size > Math.max(2 * 1024 * 1024, 2048 * data.lyrics.length))
+    throw new Error("大きすぎるファイルです。保存した時刻表の JSON を選んでください。");
+  let text;
+  try {
+    text = new TextDecoder("utf-8", {fatal: true}).decode(await source.arrayBuffer());
+  } catch {
+    throw new Error("読み込めません。UTF-8 の JSON を選んでください。");
+  }
+  let file;
+  try {
+    file = JSON.parse(text);
+  } catch {
+    throw new Error("保存した時刻表の JSON を選んでください。");
+  }
+  if (!file?.audio_sha256 || file.audio_sha256 !== data.audio_sha256)
+    throw new Error("音源を照合できません。同じ音源の時刻表を選んでください。");
+  if (!Array.isArray(file.lyrics) || file.lyrics.length !== data.lyrics.length)
+    throw new Error("歌詞の行数が違います。同じ行数の時刻表を選んでください。");
+  const rows = file.lyrics.map((row, i) => {
+    const {id} = data.lyrics[i];
+    if (!row || row.id !== id) throw new Error((i + 1) + "行目の ID が違います。行の順番を確認してください。");
+    if (typeof row.text !== "string") throw new Error((i + 1) + "行目の歌詞を確認してください。");
+    return {id, text: row.text, start_s: row.start_s, end_s: row.end_s};
+  });
+  const errors = problems(rows, data.fps, data.duration);
+  const bad = errors.findIndex(Boolean);
+  if (bad >= 0) throw new Error((bad + 1) + "行目  " + errors[bad]);
+  return rows;
 }
 
 // Replay the marks to undo either an onset or an optional stop with a single pop.
@@ -120,6 +162,7 @@ if (typeof document !== "undefined") {
   }
 
   function render() {
+    $("fileStatus").hidden = true;
     const errors = problems(rows, fps, duration);
     nodes.forEach((el, i) => {
       const row = rows[i];
@@ -140,6 +183,7 @@ if (typeof document !== "undefined") {
       edited ? edited + "行を変更。動画内の文字は再出力時に更新されます。" : "動画内の文字は再出力時に更新されます。";
     $("total").textContent = rows.length + "行";
     $("current").textContent = String(selected + 1).padStart(2, "0") + " / " + String(rows.length).padStart(2, "0");
+    $("openTimings").disabled = $("tapOpen").disabled || !!session;
     $("save").disabled = bad >= 0;
     $("undo").disabled = !history.length;
     $("redo").disabled = !future.length;
@@ -174,7 +218,7 @@ if (typeof document !== "undefined") {
     if (session || i < 0 || i >= rows.length) return;
     selected = i;
     refreshInputs();
-    if (seek && Number.isFinite(rows[i].start_s)) video.currentTime = Math.max(0, Math.min(duration, rows[i].start_s));
+    if (seek && Number.isFinite(rows[i].start_s)) video.currentTime = seekTime(rows[i].start_s, fps, duration);
     render();
     follow(i);
   }
@@ -295,12 +339,13 @@ if (typeof document !== "undefined") {
     video.pause();
     setLoop(false);
     video.currentTime = 0;
+    $("fileStatus").hidden = true;
     document.body.classList.add("taking");
     $("liveTitle").textContent = "記録中の歌詞";
     $("cues").setAttribute("inert", "");
     $("editPanel").hidden = true;
     $("tapPanel").hidden = false;
-    for (const id of ["undo", "redo", "save", "loop"]) $(id).disabled = true;
+    for (const id of ["undo", "redo", "save", "loop", "openTimings"]) $(id).disabled = true;
     showMarks([]);
     $("tapStart").focus({preventScroll: true});
   };
@@ -360,7 +405,7 @@ if (typeof document !== "undefined") {
   $("speed").onchange = () => { video.playbackRate = Number($("speed").value); };
   $("loop").onclick = () => {
     setLoop(!loop);
-    if (loop) { video.currentTime = rows[selected].start_s; play(); }
+    if (loop) { video.currentTime = seekTime(rows[selected].start_s, fps, duration); play(); }
   };
   $("seek").max = duration;
   $("seek").oninput = ev => { setLoop(false); video.currentTime = Number(ev.target.value); update(); };
@@ -369,6 +414,43 @@ if (typeof document !== "undefined") {
   $("state").textContent = data.state;
   $("waveform").setAttribute("d", data.wave.map((v, i) => "M" + (i * 4 + 2) + " " + (24 - v) + "v" + 2 * v).join(""));
   $("wave").setAttribute("viewBox", "0 0 " + (4 * data.wave.length) + " 48");
+
+  function notice(message, error = false) {
+    const el = $("fileStatus");
+    el.classList.toggle("error", error);
+    el.textContent = message;
+    el.hidden = false;
+  }
+
+  $("openTimings").onclick = () => {
+    if (!session) $("timingFile").click();
+  };
+  $("timingFile").onchange = async event => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file || session || $("openTimings").disabled) return;
+    $("openTimings").disabled = $("tapOpen").disabled = true;
+    let incoming;
+    try {
+      incoming = await loadTimings(data, file);
+    } catch (error) {
+      notice(error.message, true);
+      return;
+    } finally {
+      $("tapOpen").disabled = false;
+      $("openTimings").disabled = !!session;
+    }
+    if (session) return;
+    const first = incoming.findIndex((row, i) => changed(row, rows[i]));
+    if (first >= 0 && dirty && !window.confirm("未保存の編集があります。時刻表を読み込みますか？ 元に戻すこともできます。")) return;
+    video.pause();
+    setLoop(false);
+    if (first >= 0) snapshot();
+    rows = incoming;
+    saved = save();
+    select(first >= 0 ? first : selected, true);
+    notice(first >= 0 ? "時刻表を読み込み、最初に変更がある行に移動しました。" : "現在の内容と同じ時刻表です。");
+  };
 
   $("save").onclick = () => {
     if (session || problems(rows, fps, duration).some(Boolean)) return;
@@ -395,7 +477,7 @@ if (typeof document !== "undefined") {
   function step() {
     if (video.paused) return;
     const row = rows[selected];
-    if (loop && video.currentTime >= row.end_s) video.currentTime = row.start_s;
+    if (loop && video.currentTime >= row.end_s) video.currentTime = seekTime(row.start_s, fps, duration);
     update();
     animation = requestAnimationFrame(step);
   }
@@ -412,7 +494,7 @@ if (typeof document !== "undefined") {
     update();
   };
   video.onended = () => {
-    if (loop) { video.currentTime = rows[selected].start_s; play(); }
+    if (loop) { video.currentTime = seekTime(rows[selected].start_s, fps, duration); play(); }
   };
   video.onerror = () => { $("mediaError").hidden = false; };
   video.onloadedmetadata = video.onseeked = update;
