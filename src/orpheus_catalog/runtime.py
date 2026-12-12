@@ -21,7 +21,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[2]
+from .resources import ROOT
+
 DOCTOR_SCHEMA = "orpheus-doctor/0.1"
 EXTRAS = {"analysis": "librosa", "fx": "cv2", "model3d": "model3d"}
 NODE_PACKAGES = ("remotion", "@remotion/renderer", "@remotion/bundler", "react", "react-dom")
@@ -72,7 +73,8 @@ class RuntimeProbe:
                                     capture_output=True, text=True, encoding="utf-8", errors="replace",
                                     timeout=self.timeout, check=False)
         except subprocess.TimeoutExpired:
-            return False, f"timeout ({self.timeout:g} 秒)"
+            hint = "。初回の読み込みが遅い場合は doctor --timeout 30 で再確認してください" if self.timeout < 30 else ""
+            return False, f"timeout ({self.timeout:g} 秒){hint}"
         except OSError as error:
             return False, f"{type(error).__name__}: {error}"
         output = (result.stdout or result.stderr).strip()
@@ -147,6 +149,8 @@ class RuntimeProbe:
 
     def _remotion(self):
         versions = {}
+        if not (self.root / "package.json").is_file():
+            return check_result("remotion", "fail", "Remotion にはソース一式と pnpm install --frozen-lockfile が必要です")
         try:
             wanted = json.loads((self.root / "package.json").read_text(encoding="utf-8")).get("dependencies", {})
             for name in NODE_PACKAGES:

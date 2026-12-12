@@ -256,7 +256,8 @@ uv run orpheus docs docs/model3d.md --section "動きを検品する（check.ani
 - `--text` は JSON の封筒の代わりに、節ごとに `<!-- FILE:LINE 見出しの道筋 -->` の 1 行と本文を出す（`more` も注釈の行で出す）。
 - ID はいくつでも並べられる（`uv run orpheus docs ID1 ID2 … --text`。JSON は `orpheus-docs-excerpts/0.1` の `results`）。上限は ID ごと。前の ID で出した節は、2 回目から本文を出さず `repeated`（`shown_with` に最初の ID）に回す。呼び出しの回数を減らすため、要る道具はまとめて 1 回で読む。
 - JSON の結果は `{"schema_version": "orpheus-docs-excerpt/0.1", "id", "file", "file_chars", "terms", "matched_by", "sections": [{"heading", "heading_path", "level", "line", "chars", "text"}], "chars_total", "truncated", "more"}`。`--section` のときは `id` の代わりに `section` で、`matched_by` は `exact` か `partial`。`terms` は試した語の順で、当たったときは最後の語で当たった。`line` は節の見出しの行（塊なら塊の頭、表なら当たった行）。
-- 資料の根はリポジトリ（環境変数 `ORPHEUS_DOCS_ROOT` で上書きできる）。`docs/` が無ければ `DOCS_NOT_FOUND`。
+- ソースから使うときはリポジトリの `docs/`、wheel から導入したときは同梱の `docs/` を読む。
+  環境変数 `ORPHEUS_DOCS_ROOT` に `docs/` を持つディレクトリを指定して上書きできる。指定先に `docs/` が無ければ `DOCS_NOT_FOUND`。
 
 ## 効果の記録（`orpheus evaluations`）
 

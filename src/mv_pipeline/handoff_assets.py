@@ -21,12 +21,12 @@ import jsonschema
 from PIL import Image
 
 from . import handoff_job
-from .io import PipelineError, atomic_json, read_json, safe_path, schema_lines, sha256
+from .io import REPO, PipelineError, atomic_json, read_json, safe_path, schema_lines, sha256
 from .runner import project_lock
 
 ASSET_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 ASSETS_SCHEMA_VERSION = "0.1"
-_CONTRACTS_SCHEMA = Path(__file__).resolve().parents[2] / "contracts" / "assets.schema.json"
+_CONTRACTS_SCHEMA = REPO / "contracts" / "assets.schema.json"
 
 
 def _load_assets_schema() -> dict:
