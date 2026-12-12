@@ -49,6 +49,8 @@ class CatalogError(ValueError):
 
 
 MV_OVERRIDES = {
+    "lyric-motion": {"domain": "2d", "maturity": "experimental", "docs": "docs/lyric-motion.md",
+                  "aliases": ["リリックモーション", "歌詞を一文字ずつ動かす", "文字別の時刻", "縦書き", "歌詞アニメーション", "キネティックタイポグラフィ", "lyric motion"]},
     "lipsync": {"domain": "2d", "maturity": "experimental", "docs": "docs/lipsync.md",
                   "aliases": ["リップシンク", "歌唱", "口パク", "口形", "発音", "母音", "viseme", "lip sync", "歌声に合わせて口を動かす"]},
     "workflow": {"domain": "workflow", "maturity": "stable", "docs": "docs/workflow.md",

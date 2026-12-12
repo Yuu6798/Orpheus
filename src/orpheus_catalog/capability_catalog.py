@@ -33,6 +33,7 @@ MV_RUNTIME.update({
     # These entrypoints only validate/read/write local JSON, images or audio in
     # Python. Keep them explicit so complete MV routes do not inherit unknown.
     ("workflow", "plan"): {},
+    ("lyric-motion",): {},
     ("lipsync",): {},
     ("apply-edits",): {},
     ("export-brief",): {},
