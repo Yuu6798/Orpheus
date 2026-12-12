@@ -23,6 +23,10 @@
 """
 import hashlib
 import io
+import os
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -75,20 +79,67 @@ def _frame_alpha(data, path, size):
             raise PipelineError(f"連番の寸法が props と違います: {path.name} は {image.size[0]}x{image.size[1]}（期待 {size[0]}x{size[1]}）")
         if not _has_alpha(image):
             raise PipelineError(f"連番にアルファがありません（{image.mode}）: {path.name}。透過の PNG にしてください")
+        if image.mode == "RGBA":
+            return image.getchannel("A")
         return image.convert("RGBA").getchannel("A")
+
+
+def _box_workers(size):
+    """PNG の展開とマスクの作業領域を 1 画素 12 バイトと見積もり、同時処理を制限する。"""
+    pixels = size[0] * size[1]
+    if pixels < 256 * 256:
+        return 1
+    return max(1, min(4, os.cpu_count() or 1, (96 * 1024 * 1024) // (12 * pixels)))
+
+
+def _frame_boxes(files, size, threshold):
+    """全コマを読み、同じバイト列の箱はこの連番内で一度だけ測る。"""
+    digests, boxes = [], {}
+    mask = [255 if a > threshold else 0 for a in range(256)]
+    workers = min(len(files), _box_workers(size))
+    pending = deque()
+
+    def measure(data, path):
+        return _frame_alpha(data, path, size).point(mask).getbbox()
+
+    def finish():
+        digest, job = pending.popleft()
+        boxes[digest] = job.result()
+
+    if workers > 1:
+        Image.preinit()
+    with ThreadPoolExecutor(max_workers=workers) if workers > 1 else nullcontext() as pool:
+        for path in files:
+            try:
+                data = path.read_bytes()
+            except OSError:
+                # 後続ファイルの読み取り失敗より、先に読んだコマのエラーを優先する。
+                while pending:
+                    finish()
+                raise
+            digest = hashlib.sha256(data).hexdigest()
+            digests.append(digest)
+            if digest in boxes:
+                continue
+            if pool is None or not data.startswith(b"\x89PNG\r\n\x1a\n") or len(data) > 4 * size[0] * size[1]:
+                while pending:
+                    finish()
+                boxes[digest] = measure(data, path)
+            else:
+                boxes[digest] = None
+                pending.append((digest, pool.submit(measure, data, path)))
+                if len(pending) == workers:
+                    finish()
+    while pending:
+        finish()
+    return digests, boxes
 
 
 def _measure_runs(files, size, threshold, lines):
     """宣言の時刻で切らずに、実際に見える区間を抽出してから行と対応づける。"""
-    runs, digests, boxes = [], [], {}
-    mask = [255 if a > threshold else 0 for a in range(256)]
-    for index, path in enumerate(files):
-        data = path.read_bytes()
-        digest = hashlib.sha256(data).hexdigest()
-        digests.append(digest)
-        # 同じ内容のコマはこの連番内だけ箱を再利用する。全ファイルの現在のバイト列を照合する。
-        if digest not in boxes:
-            boxes[digest] = _frame_alpha(data, path, size).point(mask).getbbox()
+    runs = []
+    digests, boxes = _frame_boxes(files, size, threshold)
+    for index, digest in enumerate(digests):
         box = boxes[digest]
         if box is None:
             continue
