@@ -24,10 +24,15 @@ fx の共通の書き出し（render.write_video。BT.709・tv・yuv420p の式�
 
 書き出しは fx の render（cv2 を import する）にあるので fx extra が要る。style と resize も cv2 を使う。
 """
+import hashlib
 import json
+import os
 import time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
+from tempfile import SpooledTemporaryFile
 
 import numpy as np
 from PIL import Image
@@ -44,6 +49,7 @@ SCHEMA_PATH = Path(__file__).with_name("fx_overlay.schema.json")
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff")
 FRAME_SUFFIXES = (".png", ".webp", ".tif", ".tiff")
 DEFAULT_CRF = 18
+_SPOOL_LIMIT = 4 * 1024 * 1024
 
 
 # ---- 入力 -----------------------------------------------------------------------
@@ -257,7 +263,61 @@ def _base_frames(base, n_frames):
         reader.close()
 
 
-def _layer_frames(layer, n_frames, size=None):
+def _read_frame(folder, item, size, options):
+    if item is None:
+        return None
+    name = item["name"]
+    # 合成に使うバイト列そのものを照合する。大きなファイルはメモリに全て保持しない。
+    digest = hashlib.sha256()
+    with SpooledTemporaryFile(max_size=_SPOOL_LIMIT) as snapshot:
+        with (folder / name).open("rb") as source:
+            for block in iter(lambda: source.read(256 * 1024), b""):
+                digest.update(block)
+                snapshot.write(block)
+        if digest.hexdigest() != item["sha256"]:
+            raise PipelineError(f"連番のコマが入力の記録と違います: {name}。画像を確認してから再実行してください")
+        snapshot.seek(0)
+        try:
+            return _rgba(snapshot, size, options, f"連番のコマ {name}")
+        except (OSError, ValueError, Image.DecompressionBombError) as exc:
+            raise PipelineError(f"連番のコマを読み込めません: {name}。画像を確認してください") from exc
+
+
+def _prefetch_limit(size):
+    pixels = size[0] * size[1]
+    if pixels < 256 * 256:
+        return 1
+    # 展開中の画像と配列、照合用のデータを見積もる。複数レイヤーや拡縮には使わない。
+    budget = (96 * 1024 * 1024) // (16 * pixels + _SPOOL_LIMIT)
+    return max(1, min(4, os.cpu_count() or 1, budget))
+
+
+def _sequence_frames(layer, n_frames, size, prefetch):
+    folder = Path(layer["path"])
+    options = layer["options"]
+    first = options["first_frame"]
+    if first is None:
+        items = iter(layer["files"])
+    else:
+        by_number = {item["number"]: item for item in layer["files"]}
+        items = (by_number.get(n) for n in range(first, first + n_frames))
+    workers = min(n_frames, _prefetch_limit(size)) if prefetch and not options["resize"] else 1
+    if workers <= 1 or any(not item["name"].lower().endswith(".png") for item in layer["files"]):
+        for item in items:
+            yield _read_frame(folder, item, size, options)
+        return
+    Image.preinit()
+    pending = deque()
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for item in items:
+            pending.append(pool.submit(_read_frame, folder, item, size, options))
+            if len(pending) == workers:
+                yield pending.popleft().result()
+        while pending:
+            yield pending.popleft().result()
+
+
+def _layer_frames(layer, n_frames, size=None, *, prefetch=False):
     """レイヤーのコマ（uint8 RGBA）を n_frames 枚返す。first_frame で無いコマ（missing: transparent）は None。"""
     size = size or layer["size"]
     options = layer["options"]
@@ -268,14 +328,7 @@ def _layer_frames(layer, n_frames, size=None):
             yield still
         return
     if layer["kind"] == "frames":
-        folder = Path(layer["path"])
-        if first is None:
-            for item in layer["files"]:
-                yield _rgba(folder / item["name"], size, options, f"連番のコマ {item['name']}")
-            return
-        names = {item["number"]: item["name"] for item in layer["files"]}
-        for number in range(first, first + n_frames):
-            yield _rgba(folder / names[number], size, options, f"連番のコマ {names[number]}") if number in names else None
+        yield from _sequence_frames(layer, n_frames, size, prefetch)
         return
     available = layer["frames"] if first is None else layer["available"] - first
     reader = _VideoReader(layer["path"], layer["size"], "rgba", layer.get("matrix"), start=first or 0)
@@ -331,7 +384,7 @@ def frames(base, layers, n_frames, progress=None):
             prepared[i] = prepare_layer(still, layer["options"], scale)
             sources.append(None)
         else:
-            sources.append(_layer_frames(layer, n_frames, size))
+            sources.append(_layer_frames(layer, n_frames, size, prefetch=len(layers) == 1))
     under_frames = _base_frames(base, n_frames)
     try:
         for index, under in enumerate(under_frames):
