@@ -89,13 +89,19 @@ def check(tmp):
     result = run("python", "-I", "-X", "utf8", str(ROOT / "examples/fx_mv/run.py"), "音付き Example")
     assert result["workflow"] == "complete" and result["technical_pass"] and not result["accepted"]
     assert Path(result["video"]).is_file()
-    demo = run("mv", "--response-json", "song", "新しい MV", "--demo", "--size", "320x180", "--fps", "12", "--quiet")["result"]
+    version = run("orpheus-mv", "--response-json", "--version")["result"]["version"]
+    assert version == wheel.name.split("-")[1]
+    brief = run("orpheus", "search", "歌詞付きMV", "--limit", "1", "--brief")["result"]["results"][0]
+    assert brief["id"] == "workflow.lyric_mv_fx"
+    (starter,), = brief["starters"]
+    assert starter == ["orpheus-mv", "song", "PROJECT_DIR", "--demo", "--size", "640x360"]
+    demo = run(starter[0], "--response-json", *(s.replace("PROJECT_DIR", "新しい MV") for s in starter[1:]))["result"]
     assert demo["workflow"] == "complete" and demo["technical_pass"] and not demo["accepted"]
-    assert demo["frames"] == 144 and Path(demo["sheet"]).is_file()
+    assert demo["frames"] == 288 and Path(demo["sheet"]).is_file()
     assert Path(demo["review_page"]).is_file()
     revision = run("mv", "--response-json", "song", "再試写", "--from", "新しい MV", "--quiet")["result"]
     assert revision["review"] == "unreviewed" and revision["workflow"] == "incomplete"
-    assert revision["reuse"] == {"background": True, "lyric_frames": 144}
+    assert revision["reuse"] == {"background": True, "lyric_frames": 288}
     assert run("orpheus", "docs", "mv.song")["ok"]
 
     # Keep the base install check above independent of the optional, separately built wheel.

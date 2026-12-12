@@ -11,6 +11,7 @@ from collections import Counter
 from typing import Any
 
 from . import _capability_catalog_impl as _impl
+from . import resources
 from .capability_workflows import WORKFLOWS
 from .evaluations import EvaluationError, apply_evaluations
 from .maturity import MaturityAssessmentError, apply_assessments
@@ -237,6 +238,33 @@ def _model3d_capabilities() -> tuple[dict[str, Any], list[dict[str, Any]]]:
     return component, capabilities
 
 
+def _installed_starters(workflow):
+    """配布版では同梱しない例や uv プロジェクトの代わりに、導入済みの CLI を使う。"""
+    if workflow["id"] == "workflow.lyric_mv_fx":
+        return [{
+            "id": "starter.synthetic_song", "kind": "synthetic-demo",
+            "summary": "合成音と風景で歌詞付き動画を作り、ブラウザーで歌詞の時刻を確認する。",
+            "commands": [["orpheus-mv", "song", "PROJECT_DIR", "--demo", "--size", "640x360"]],
+            "docs": "docs/song.md", "assets": "generated-synthetic",
+            "expected_outputs": ["PROJECT_DIR/master.mp4", "PROJECT_DIR/review.html",
+                                 "PROJECT_DIR/sheet.jpg", "PROJECT_DIR/checks/workflow_report.json"],
+            "limitations": ["fx extra が必要", "歌声を含まない", "作品としての採用は人が決める"],
+        }]
+    result = []
+    for starter in workflow["starters"]:
+        commands = []
+        for args in starter["commands"]:
+            if args[:2] == ["uv", "sync"]:
+                continue
+            if len(args) < 4 or args[:3] != ["uv", "run", "--no-sync"] or args[3] not in {"mv", "model3d"}:
+                break  # ソースが必要な手順の一部だけを出さない
+            commands.append(["orpheus-mv" if args[3] == "mv" else "model3d", *args[4:]])
+        else:
+            if commands:
+                result.append({**starter, "commands": commands})
+    return result
+
+
 def build_catalog(*, runtime: bool = True) -> dict[str, Any]:
     """現在の登録表からカタログを組み立てる。private実装のglobal関数は差し替えない。"""
     mv_component, capabilities = _mv_capabilities()
@@ -256,6 +284,8 @@ def build_catalog(*, runtime: bool = True) -> dict[str, Any]:
     for raw in WORKFLOWS:
         item = copy.deepcopy(raw)
         item["availability"] = _workflow_availability(item, by_id)
+        if not resources.SOURCE_TREE:
+            item["starters"] = _installed_starters(item) if item["availability"]["available"] else []
         item["parameter_readiness"] = _workflow_parameter_readiness(item, by_id)
         workflows.append(item)
     workflows.sort(key=lambda item: item["id"])

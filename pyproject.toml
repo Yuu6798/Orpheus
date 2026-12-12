@@ -24,6 +24,7 @@ audit = ["pip-audit==2.10.1"]
 
 [project.scripts]
 mv = "mv_pipeline.cli:main"
+orpheus-mv = "mv_pipeline.cli:main"
 orpheus = "orpheus_catalog.capabilities_cli:main"
 
 [project.urls]
