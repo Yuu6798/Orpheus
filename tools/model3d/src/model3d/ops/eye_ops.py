@@ -14,6 +14,7 @@ from pathlib import Path
 
 from ..io import ToolError, atomic_json
 from . import StepResult, register, require
+from . import eye_parameters
 
 EYE_PARAMETERS = {"front_y", "window", "eyes", "resolution", "sections", "top", "bones", "section_pixel", "top_pixel", "margin"}
 IMAGES = ("front", "parts", "sections", "top")
@@ -84,7 +85,8 @@ def eye_settings(parameters):
     return settings
 
 
-@register("check.eyes", inputs=("mesh", "texture"), outputs=("report", *IMAGES),
+@register("check.eyes", capability=eye_parameters.CHECK,
+          inputs=("mesh", "texture"), outputs=("report", *IMAGES),
           summary="頭の候補の目の作りを数と絵で調べる（Blender の外。numpy と Pillow。合否は決めない）: 窓（window）に中心がある部品（辺で"
                   "つながった島）の頂点と三角形の数・中心・範囲・色・絵の中の場所、目ごとの白目の扇かもしれない所（探す箱 eyes.find の肌の頂点の"
                   "うち辺がいちばん多い頂点を中心にした三角形。輪の範囲・円すいの深さ・その範囲の部品）。front は正面（色の絵か部品の色）、parts"
@@ -187,7 +189,8 @@ def eye_build(inputs, parameters, outputs, context):
                                      "removed_vertices": report["removed_vertices"], "eyes": report["eyes"]}])
 
 
-@register("model.eye_rig", inputs=("blend", "geometry"), outputs=("blend", "report"), cacheable=False,
+@register("model.eye_rig", capability=eye_parameters.RIG,
+          inputs=("blend", "geometry"), outputs=("blend", "report"), cacheable=False,
           summary="目の骨の根もとを目の球の中心へ移し（先は中心 + 目の板の向き × 半径。ロールは上へ）、瞳の頂点の重みを目の骨だけに付ける"
                   "（Blender の中で）。geometry は目の形の値（model3d-eye-geometry/0.1。球・瞳・縁・瞳の頂点）。骨を少し回すと、瞳が板から"
                   "浮きも沈みもせずに滑る作りにするため。目の骨は bones か VRM の人型の骨の割り当て。入力の .blend は変えない。"
@@ -285,7 +288,8 @@ def _combined_blink(value, fixing):
     return {"tolerance_m": tolerance, "keys": keys}
 
 
-@register("model.eye_keys", inputs=("blend", "geometry"), outputs=("blend", "report"), cacheable=False,
+@register("model.eye_keys", capability=eye_parameters.KEYS,
+          inputs=("blend", "geometry"), outputs=("blend", "report"), cacheable=False,
           summary="目の板と瞳を入れた頭の、まばたきのキーを直し（上まぶたを下まぶたのふちより close_below 下まで届かせる・下りてきたまぶたを"
                   "板より lid_margin 手前の球の面へ押し出す・瞳は動かさない）、新しい形状キー（瞳が縮む・横へ伸びる・つぶれる・見開き。左右別）を"
                   "足す（Blender の中で。計算は numpy）。combined_blink は直した片目から両目のキーを作り直す。"
@@ -335,7 +339,8 @@ LOOK_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "eye_loo
 LOOK_PARAMETERS = {"slide", "input_max", "armature", "blender", "addons", "blender_extensions", "timeout"}
 
 
-@register("vrm.look_at", inputs=("blend", "geometry"), outputs=("blend", "report"), cacheable=False,
+@register("vrm.look_at", capability=eye_parameters.LOOK,
+          inputs=("blend", "geometry"), outputs=("blend", "report"), cacheable=False,
           summary="VRM の視線を目の骨を回す作り（bone）にし、4 つの範囲（横の内・外、たての下・上）の入力の最大を input_max、出力の倍率を"
                   " degrees(瞳が滑る量 ÷ 目の球の半径) にする（Blender の中で VRM Add-on の設定を書く）。geometry は目の形の値"
                   "（model3d-eye-geometry/0.1。半径は左右の球の平均）。slide（{horizontal, vertical}。m）と input_max（°）に既定は無い。"
@@ -512,7 +517,8 @@ def sheet_settings(parameters, geometry, recipe_dir=None):
     return render, join
 
 
-@register("render.eye_sheet", inputs=("blend", "geometry"), outputs=("sheet", "report"), cacheable=False,
+@register("render.eye_sheet", capability=eye_parameters.SHEET,
+          inputs=("blend", "geometry"), outputs=("sheet", "report"), cacheable=False,
           summary="目を動かせる作りにした頭を、姿勢（poses。視線＝瞳が板の上を滑る量と、形状キーの値）× 見る向き（views。方位・高さの角・"
                   "狙う点・画面の幅）で描き（Blender の中で Workbench、絵の色そのまま。保存しない）、姿勢（行）× 向き（列）に並べる。paint で目の板と"
                   "瞳を塗れば、顔の面からのはみ出しを見られる（目の形の値の plate_vertices が要る）。姿勢と向きに既定は無い。"

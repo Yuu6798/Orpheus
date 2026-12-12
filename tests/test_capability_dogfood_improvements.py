@@ -1,5 +1,8 @@
 import json
+import sys
+from types import SimpleNamespace
 
+import pytest
 from jsonschema import Draft202012Validator
 
 from orpheus_catalog import capabilities_cli
@@ -52,12 +55,18 @@ def test_tool_resolution_distinguishes_path_and_bundled_fallbacks():
     assert render["requires"]["network"]["mode"] == "environment-dependent"
 
 
-def test_parameter_readiness_makes_undocumented_model3d_visible_and_filterable():
-    catalog = build_catalog()
+def test_parameter_readiness_makes_undocumented_model3d_visible_and_filterable(monkeypatch):
+    # An older plugin can register a working operation without parameter metadata.
+    names = ("check.eyes", "model.eye_rig", "model.eye_keys", "vrm.look_at", "render.eye_sheet")
+    declared = {"parameters": {"status": "schema", "schema": {"type": "object"}}}
+    rows = [{"operation": name, "capability": {} if name == "check.eyes" else declared} for name in names]
+    monkeypatch.setitem(sys.modules, "model3d.ops", SimpleNamespace(describe=lambda: rows))
+    catalog = build_catalog(runtime=False)
     eye = get_item(catalog, "workflow.eye_rebuild")
     lyric = get_item(catalog, "workflow.lyric_mv")
     assert eye["parameter_readiness"]["required"]["machine_readable_complete"] is False
-    assert eye["parameter_readiness"]["required"]["undocumented"]
+    assert eye["availability"]["available"] is True
+    assert eye["parameter_readiness"]["required"]["undocumented"] == ["model3d.check.eyes"]
     assert lyric["parameter_readiness"]["required"]["machine_readable_complete"] is True
 
     ready = {item["id"] for item in filter_items(catalog, kind="workflow", machine_readable_only=True)}
@@ -65,6 +74,22 @@ def test_parameter_readiness_makes_undocumented_model3d_visible_and_filterable()
     assert "workflow.eye_rebuild" not in ready
     undocumented = {item["id"] for item in filter_items(catalog, kind="workflow", parameter_status="undocumented")}
     assert "workflow.eye_rebuild" in undocumented
+
+
+def test_eye_workflow_exposes_all_required_parameters_with_current_model3d():
+    pytest.importorskip("model3d.ops")
+    catalog = build_catalog(runtime=False)
+    eye = get_item(catalog, "workflow.eye_rebuild")
+    status = eye["parameter_readiness"]["required"]
+    assert status["machine_readable"] == status["total"] == 5
+    assert status["machine_readable_complete"] is True
+    assert status["undocumented"] == []
+    assert eye["id"] in {item["id"] for item in filter_items(catalog, kind="workflow", machine_readable_only=True)}
+    for step in eye["steps"]:
+        item = get_item(catalog, step["capability"])
+        assert item["parameters"]["status"] == "schema"
+        Draft202012Validator.check_schema(item["parameters"]["schema"])
+        assert item["requires"]["external_process"]["mode"] == ("never" if item["id"] == "model3d.check.eyes" else "always")
 
 
 def test_catalog_validation_includes_public_json_schema():
