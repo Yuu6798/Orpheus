@@ -22,7 +22,13 @@ def new_sequence(args):
         valid = False
     if not valid:
         raise ValueError("--fps and --frames must be finite and positive")
-    out = args.out
+    with new_directory(args.out) as run:
+        yield run
+
+
+@contextmanager
+def new_directory(out):
+    """Publish a complete set of files under a new name."""
     if out.exists() or out.is_symlink():
         raise ValueError(f"--out already exists: {out}")
     out.parent.mkdir(parents=True, exist_ok=True)

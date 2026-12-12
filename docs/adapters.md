@@ -69,6 +69,9 @@ uv run python scripts/suno_align.py --suno suno-alignment.json --analysis projec
 uv run mv import-alignment projects/song-a projects/song-a/work/suno-alignment.json
 ```
 
+リップシンク用には `scripts/suno_align.py` に `--words-output words.json --word-ends` を付けると、
+語の終了秒も残せます。[mv mora-draft](mora-draft.md) に渡して試聴・補正してください。dance 用には従来どおり `--word-ends` を省きます。
+
 `--source-offset-s` はSunoの秒から `mv init` に渡した音源の秒へのずれです（mv initに渡した音源の秒 = Sunoの秒 + これ）。Sunoからダウンロードした音源をそのまま使ったなら0です。切り出しの頭（analysisの `audio.source_start_s`）は自動で引き、出力の `offset_s` はそれを合わせた値になります（切り出しの秒 = Sunoの秒 + offset_s）。
 
 - **行の分け方**：語の文字列をつないだ全文を改行で切ります。改行はふつう次の行の頭の語に付いて来ますが（`"\nしろい"` のような語）、前の語の後ろにあっても同じに扱います。`[Verse]` `[Chorus]` などの角かっこの見出しと行の両端の空白は外し、行の中の空白（`" そら"` の頭の空白）は行の字に残します。最後の語の後ろの改行は数えません。丸かっこ（コーラス）は歌われる字として残します。

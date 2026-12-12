@@ -49,6 +49,8 @@ class CatalogError(ValueError):
 
 
 MV_OVERRIDES = {
+    "mora-draft": {"domain": "audio", "maturity": "experimental", "docs": "docs/mora-draft.md",
+                   "aliases": ["発音時刻の補正", "モーラ変換", "Suno語タイミング", "リップシンクの下書き", "読み仮名", "歌詞の試聴"]},
     "lyric-motion": {"domain": "2d", "maturity": "experimental", "docs": "docs/lyric-motion.md",
                   "aliases": ["リリックモーション", "歌詞を一文字ずつ動かす", "文字別の時刻", "縦書き", "歌詞アニメーション", "キネティックタイポグラフィ", "lyric motion"]},
     "lipsync": {"domain": "2d", "maturity": "experimental", "docs": "docs/lipsync.md",
