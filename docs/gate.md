@@ -115,11 +115,14 @@ Remotion などで描いた透過の連番（PNG。straight α）から、字が
 ```sh
 uv run mv export remotion-props projects/song-a --out props.json --beats-per-bar 4
 uv run mv gate timeline --frames out/line1:lyric-001 --frames out/line2:lyric-002 --lyrics props.json --layer band --out timeline.json
-uv run mv gate timeline --frames out/all --hints hints.json --lyrics props.json --layer band --out timeline.json   # 1 つの連番に全行
+uv run mv gate timeline --frames out/all --hints hints.json --lyrics props.json --layer band --out timeline.json   # 場所で区別
+uv run mv gate timeline --frames out/all --split-on-gaps --lyrics props.json --layer band --out timeline.json   # 行間の空白で区別
 uv run mv gate check gate.json      # {"timeline": "timeline.json", "beats": …} 
 ```
 
-- 行の切り分けは、行ごとに別の連番（`--frames DIR:行の id`）か、1 つの連番と行ごとの領域の手がかり（`--hints` = `{行の id: 正規化した箱}`。箱の中の不透明な画素をその行と見なす）。props の行が 1 つだけなら手がかりは要らない（あればその箱の中だけを見る）。
+- 行ごとに別の連番なら `--frames DIR:行の id`。1 つの連番で行ごとに場所が違うなら `--hints`（`{行の id: 正規化した箱}`。箱の中の不透明な画素をその行と見なす）。props の行が 1 つだけなら手がかりは要らない（あればその箱の中だけを見る）。
+- **同じ位置に順に出る歌詞**には `--split-on-gaps`。字だけを描いた単一の連番で、各行が連続して見え、行間に 1 コマ以上の空白がある場合に使う。連番全体から可視区間を先に測り、時刻順の props と 1 対 1 で照合する。区間数が違う、対応する行と時間が重ならない、他の行にもまたがる場合はエラー。文字の内容は画像から識別しない。空白なしで切り替える場合や複数行が同時に出る場合は行別の連番を使う。
+- `--split-on-gaps` で得た timeline は `mv workflow prepare --lyric-timeline` に渡せる。同じ連番をそのまま重ねたことを照合し、開始・終了が props と 1 コマでも違えば準備・工程確認を止める。ずれた行は `mv gate timeline` の `differing` で確認する。
 - 「見えている」は α > `--alpha-threshold`（既定 64）の画素があること。行の最初と最後に見えるコマ（end は最後のコマ + 1）と、見えている全コマの不透明な画素を覆う箱（正規化）を測る。
 - 宣言と実測の差（例「開始が 1 コマ遅い」「途中で見えないコマ 2」）は `<out の stem>_measured.json` と stdout の要約に出す。どちらが正しいかは決めない。見えているコマが無い行は、timeline に宣言の時刻のまま残し（`measured: false`。行数を props と揃え、`mv gate check` の行の対応を崩さない）、要約の `unseen_lines` に出す。`mv gate check` はこの行を実測として扱わない（歌詞の時刻では「実測できず見ていない行」として要確認、字と顔・UI 枠・字の重なりには出さない）。
 - 連番のコマ数は props の `duration_frames` と同じでなければならない（途中だけ描いた連番は測れない）。アルファの無い連番はエラー。並びは数字の大小（`frame2` < `frame10`）。

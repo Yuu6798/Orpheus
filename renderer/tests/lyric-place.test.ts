@@ -6,6 +6,14 @@ import {SHORTS_TEXT_BOTTOM, SHORTS_TEXT_SIDE, shortsPlacement} from '../src/lyri
 const UI_BOTTOM = 0.80;
 const UI_RIGHT = 0.86;
 
+test('one line can be raised in pixels without changing wrapping or font size', () => {
+  const base = shortsPlacement(720, 1280);
+  assert.deepEqual(shortsPlacement(720, 1280, 230), {...base, paddingBottom: base.paddingBottom + 230});
+  for (const pixels of [-1, 0.5, NaN, 999]) {
+    assert.throws(() => shortsPlacement(720, 1280, pixels), /raise_px/);
+  }
+});
+
 test('the Shorts lyric box ends above the bottom controls and inside the right ones', () => {
   for (const [width, height] of [[1080, 1920], [720, 1280]]) {
     const place = shortsPlacement(width, height);

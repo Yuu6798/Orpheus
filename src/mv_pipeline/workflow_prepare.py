@@ -20,7 +20,8 @@ SCHEMA = "orpheus-workflow-prepare/0.1"
 STATE_SCHEMA = "orpheus-workflow-prepare-state/0.1"
 FILES = {"workflow.json", "fx-evidence.json", "gate.json", "gate-timeline.json"}
 PATH_OPTIONS = ("target", "from_plan", "run", "overlay_run", "deliver", "fx_evidence", "gate_config", "audio",
-                "lyrics_project", "lyric_timeline", "measured_lines", "confirmed", "props", "hints", "record_base")
+                "lyrics_project", "lyric_timeline", "measured_lines", "confirmed", "props", "hints", "record_base",
+                "faces", "overlay_layers")
 OPTIONS = (*PATH_OPTIONS, "audio_start", "lyrics", "inspection")
 _NO_DIGEST = object()
 
@@ -216,7 +217,7 @@ def _protected(out, options, reason, *, policy_unknown=False):
     else:
         action = recovery.action("new_output", "command", "Prepare in a new directory and preserve the existing files",
                                  argv=_argv(options, new), cwd=Path.cwd())
-    return {"schema_version": SCHEMA, "status": "blocked", "accepted": False, "out": str(out),
+    return {"schema_version": SCHEMA, "status": "blocked", "requirements_met": False, "accepted": False, "out": str(out),
             "plan": str(out / "workflow.json") if (out / "workflow.json").is_file() else None,
             "generated": [], "recovery": recovery.build(inputs, [action], target="workflow prepare", retryable=False)}
 
@@ -229,6 +230,7 @@ class Preparation:
         self.actions = []
         self.files = {}
         self.inherited_plan = None
+        self.face_check_requested = False
         self.source_plan = None
 
     def issue(self, id, reason, *, status="missing", kind="file", path=None, evidence=None):
@@ -310,6 +312,7 @@ class Preparation:
                 if evidence.get("schema_version") != "orpheus-fx-evidence/0.1":
                     self.issue("fx_evidence", "Unknown FX evidence schema", status="invalid", path=evidence_path)
                 else:
+                    self.face_check_requested = "face_inputs" in evidence
                     fields = {"timeline_run": "run", "overlay_run": "overlay_run", "deliver": "deliver", "audio": "audio",
                               "gate_config": "gate_config", "lyrics_project": "lyrics_project", "record_base": "record_base"}
                     for field, key in fields.items():
@@ -487,6 +490,13 @@ class Preparation:
                 config["master"] = str(master)
         config["timeline"] = "gate-timeline.json"
         config.setdefault("tail", {})
+        if options.get("faces"):
+            config["faces"] = options["faces"]
+        if options.get("overlay_layers"):
+            if not isinstance(config.get("overlay", {}), dict):
+                self.issue("overlay_layers", "Invalid overlay in gate configuration", status="invalid")
+            else:
+                config["overlay"] = {**config.get("overlay", {}), "layers": options["overlay_layers"]}
         for key in ("measured_lines", "confirmed"):
             if options.get(key):
                 config[key] = str(options[key])
@@ -574,11 +584,10 @@ class Preparation:
                 self.actions.append(recovery.action("export_props", "command", "Export existing confirmed line timings; no confirmation is created",
                     argv=recovery.cli_argv("export", "remotion-props", project, "--out", options["props"], "--no-storyboard"), cwd=Path.cwd(), requires=prerequisites))
         if measured and all(key not in self.inputs for key in ("lyric_sources", "lyric_timeline", "measured_lines", "confirmed", "lyrics_confirmation")):
-            from .workflow_fx import _lyrics
-            self.attempt("lyrics_evidence", options.get("lyric_timeline"), lambda: _lyrics(
-                record, layers, Path(options["record_base"]), config, self.out,
-                Path(options["lyrics_project"]) if options.get("lyrics_project") else None,
-                Path(options["audio"]) if options.get("audio") else None, options.get("audio_start", 0.0), check_visibility=False))
+            # The sources, project and all frame hashes were checked above. Only
+            # confirmation remains. workflow check still replays the full proof.
+            from .workflow_fx import _confirmed_lines
+            self.attempt("lyrics_evidence", options.get("lyric_timeline"), lambda: _confirmed_lines(record, config, self.out))
         return record
 
     def execute(self):
@@ -623,6 +632,13 @@ class Preparation:
                 [workflow._inspection_row(options["inspection"])] if options.get("inspection") else [])
             self.files["workflow.json"] = plan
             evidence = {"schema_version": "orpheus-fx-evidence/0.1", "record_base": options["record_base"], "gate_config": "gate.json"}
+            explicit_faces = "faces" in config and config["faces"] != "auto"
+            if record and (self.face_check_requested or explicit_faces or options.get("overlay_layers")):
+                from .workflow_fx import _face_inputs
+                # Keep the requirement even when preparation is blocked: the
+                # generated plan must not pass verification by dropping it.
+                evidence["face_inputs"] = self.attempt("face_inputs", config.get("faces"), lambda: _face_inputs(
+                    config, self.out, layers, Path(options["record_base"]), record))
             for source, dest in (("run", "timeline_run"), ("overlay_run", "overlay_run"), ("deliver", "deliver"), ("audio", "audio"), ("lyrics_project", "lyrics_project")):
                 if options.get(source):
                     evidence[dest] = _relative(options[source], self.out)
@@ -649,7 +665,12 @@ class Preparation:
             argv = _argv(options, self.out)
             for id, item in self.inputs.items():
                 self.actions.append(recovery.action("supply_" + id, "manual", item["reason"], requires=[]))
-        return {"schema_version": SCHEMA, "status": status, "accepted": False, "out": str(self.out),
+        return {"schema_version": SCHEMA, "status": status, "requirements_met": status == "prepared",
+                "accepted": False, "out": str(self.out),
+                "face_check": ("invalid" if "face_inputs" in self.inputs else
+                               "not_applicable" if not options.get("lyrics") else
+                               "not_configured" if not config.get("faces") else
+                               "overlay_alpha" if config.get("overlay") else "lyric_boxes"),
                 "plan": str(self.out / "workflow.json") if "workflow.json" in self.files else None,
                 "generated": [str(self.out / name) for name in self.files],
                 "recovery": recovery.build(self.inputs.values(), self.actions, target="workflow check" if status == "prepared" else "workflow prepare",

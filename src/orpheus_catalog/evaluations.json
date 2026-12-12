@@ -535,6 +535,32 @@
         "人または匿名判定役による動画の仕上がり品質評価"
       ],
       "source": "2026-12-10 の実 API 試行（6 種 7 送信の result.json・handoff_report.json・unpack_report.json、および fx-shot/0.4 の背景合成確認）。公開記録は試行者が報告した集計値。元データ・作品名・素材・API 鍵・料金・ローカルパスは公開しない"
+    },
+    {
+      "id": "eval.shorts.lyric_revision.2026-12-12",
+      "date": "2026-12-12",
+      "recorded_on": "2026-12-12",
+      "kind": "records_review",
+      "question": "同じ位置に順に出す歌詞を2行直したとき、映像を保って描画と行別の表示計測を減らせるか",
+      "targets": ["mv.layer.render", "mv.gate.timeline", "mv.gate.lines", "mv.workflow.prepare", "mv.workflow.check"],
+      "design": "Windowsの実曲抜粋32.5秒、720×1280、24fps、原画9枚、7行。変更前の70f52abdで全描画・行別7層と1層の出力を比較。変更後は標準の縦型歌詞を前版から差分描画し、1層の透明な空きから各行の表示を測定。位置調整版も別に確認した。",
+      "results": [
+        {"metric": "new_states", "label": "新しく描画した状態数", "unit": "frames", "stat": "count", "value": 4},
+        {"metric": "copied_frames", "label": "旧版から維持したコマ", "unit": "frames", "stat": "count", "value": 601, "n": 780},
+        {"metric": "same_hash", "label": "従来の修正版とPNGが一致したコマ", "unit": "frames", "stat": "count", "value": 780, "n": 780},
+        {"metric": "layer_seconds", "label": "歌詞の差分描画と通常描画", "unit": "seconds", "stat": "single", "with": 18.799, "without": 25.623, "ratio": 0.73},
+        {"metric": "render_join_seconds", "label": "字幕描画・1層合成・音声結合の合計", "unit": "seconds", "stat": "single", "with": 38.035, "without": 45.172, "ratio": 0.84},
+        {"metric": "timing_seconds", "label": "表示計測の1層と行別7層の比較（層の分割を除く）", "unit": "seconds", "stat": "single", "with": 1.024, "without": 37.984, "ratio": 0.03},
+        {"metric": "face_overlaps", "label": "推定した顔の枠と字幕の重なり（位置調整後・前）", "unit": "events", "stat": "count", "with": 0, "without": 2}
+      ],
+      "headline": "2行の修正で4種類だけ描画。従来の修正版と780枚のPNG・MP4が一致し、表示計測は7層37.98秒から1層1.02秒になった。",
+      "limitations": [
+        "各方式1回の実行記録。別工程も同時に実行し、キャッシュや負荷の影響を分離していない。人手の時間は含まない。",
+        "1層計測は行間に透明なコマが必要。差分描画は標準のShortsLyricLayerで、拍・表示区間・実行環境等が変わらない場合。",
+        "顔の範囲は目視の推定。1ショットの4人・81コマだけを対象にした。"
+      ],
+      "not_measured": ["実歌唱との音節ごとの同期精度、作品の採否", "他のテンプレートや長尺での時間短縮率、トークン差"],
+      "source": "2026-12-12のローカルCLI実行記録、フレームと動画のSHA-256、工程確認と顔の重なり報告の集計。素材・個人パスは非掲載。"
     }
   ]
 }

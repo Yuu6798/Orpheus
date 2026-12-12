@@ -25,6 +25,8 @@ def _workflow_parser(commands):
         ("deliver", "deliver join JSON record; can supply the exact audio and origin"),
         ("fx-evidence", "existing evidence JSON; paths are relative to this file"),
         ("gate-config", "reuse gate settings; paths are relative to this file"),
+        ("faces", "projected face boxes from mv gate faces (missing boxes leave face checks unverified)"),
+        ("overlay-layers", "same --layers JSON used for overlay; compare actual alpha against face boxes"),
         ("audio", "original audio selected by deliver"),
         ("lyrics-project", "optional original lyric project; confirmation is verified if supplied"),
         ("lyric-timeline", "alpha-measured lyric timeline"),
@@ -63,7 +65,7 @@ def workflow_command(args):
         from ..workflow_prepare import OPTIONS, prepare
         options = {key: getattr(args, key, None) for key in OPTIONS if key != "target"}
         result = prepare(args.target, out=args.out, **options)
-        args.failed = 0 if result["status"] == "prepared" else 1
+        args.failed = 0 if result["requirements_met"] else 1
         return result
     if args.workflow_command == "plan":
         return workflow.create_plan(args.target, args.purpose, args.out, args.lyrics, args.inspection)
@@ -73,5 +75,5 @@ def workflow_command(args):
         return workflow.restore(args.plan, args.stage)
     report = workflow.check(args.plan, args.run, args.gate_config, args.out, args.inspect_report,
                             fx_evidence=args.fx_evidence)
-    args.failed = 0 if report["overall"] in {"complete", "complete_with_omissions"} else 1
+    args.failed = 0 if report["requirements_met"] else 1
     return report

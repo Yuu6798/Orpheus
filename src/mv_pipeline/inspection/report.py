@@ -259,6 +259,12 @@ def _evidence_links(event, all_frames=False):
     return " / ".join(links)
 
 
+def comparison_text(comparison):
+    n = comparison["counts"]
+    return (f"前回の検品との差分　追加 {n['added']} 件・変更 {n['changed']} 件・同じ {n['unchanged']} 件・"
+            f"今回未検出 {n['no_longer_reported']} 件")
+
+
 def markdown(report, plan):
     lines = [f"# 生成動画の検品: {OVERALL[report['overall']]}（要確認 {report['summary']['events']} 件）", "",
              f"- 設定: `{report['config']}`（sha256 {report['config_sha256'][:12]}…）",
@@ -273,6 +279,17 @@ def markdown(report, plan):
                 + "。演出との重なりだけで異常は除外しません。未説明の信号を含む出来事を先に見てください。"]
                if report["summary"].get("cues") else []),
              ""]
+    if "comparison" in report:
+        delta = report["comparison"]
+        lines += [f"## {comparison_text(delta)}", "",
+                  "同じクリップの同じコマ範囲で信号等を比較。区間がずれると別件です。今回未検出でも解消したとは限りません。", ""]
+        added = set(delta["added"])
+        changed = {pair["current"] for pair in delta["changed"]}
+        for event in report["events"]:
+            if event["id"] in added or event["id"] in changed:
+                kind = "追加" if event["id"] in added else "変更"
+                lines.append(f"- {kind} {event['id']}（{_frames_text(event['frames'])}）{_evidence_links(event)}")
+        lines.append("")
     first = review_first(report["events"], thresholds=report.get("thresholds"))
     missing = sum(e.get("cue_context", {}).get("status") != "expected" for e in report["events"])
     lines += ["## 先に見る出来事", "", f"未説明の信号を含む {missing} 件のうち {len(first)} 件（最大 {REVIEW_FIRST_LIMIT} 件）。"

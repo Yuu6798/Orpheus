@@ -21,6 +21,7 @@ PR の本文だけに書いた結果は、資料を読んで動くエージェ�
 | `eval.inspect.cue_reclassification.2026-12-07` | 2026-12-07 | 同じ検出イベントに対するcueの説明と、先頭表の閲覧順 | 同じ実制作の検品7報告・851件を再検出せずに表示だけ再分類し、旧一覧のcue無し54件に対し、未説明の信号を含む出来事は306件になった。freezeを含む106件はすべて未説明として残る。各報告の先頭最大30件には合計147件、そのうちfreezeは62件。検出率・真偽・閲覧時間は測っていない | `mv.inspect.check` |
 | `eval.perf_optimization.microbench.2026-12-09` | 2026-12-09 | PR #344（`a5edab68` → `68ed17f`）のアルゴリズム・ROI・キャッシュ最適化の前後（合成入力・交互 3 周） | a5edab68 と 68ed17f の交互 3 周比較（単一 Windows 端末・合成入力）で、大きなメッシュの衝突判定・押し出しが 0.04〜0.06 倍、狭い帯の overlay 合成が 0.08 倍、全有限系列の spikes が 0.08 倍・重複少数の _frozen が 0.01 倍になったが、入力の形しだいで効かない・遅くなる場合がある（先頭 NaN の spikes は 0.87 倍、全面 overlay は 1.05 倍、小さいメッシュの closest_points は 1.55〜1.69 倍、int64 超過の spatial.nearest は 2.83〜4.78 倍、build_catalog 初回は 1.27 倍） | `model3d.collision.push_out`・`model3d.mesh.transfer_parts`・`model3d.texture.project_reference`・`mv.overlay`・`mv.fx.clips`・`mv.inspect.check`・`mv.gate.flashes`・`orpheus.search` |
 | `eval.external_image.nb3_trial.2026-12-10` | 2026-12-10 | 外部画像アダプタ（Gemini Nano Banana 3 実 API 6 種・7 送信）と `mv handoff` / `fx-shot/0.4` 接続の機械計測（元絵 2 枚と派生画像 1 枚、各条件 1 回） | Gemini Nano Banana 3 実 API の 6 種・7 送信は全 7 件とも 1 回の同期 POST（store: false）で PNG を返却（14.1〜207.9 秒、3,753〜24,984 トークン）。1K edit で範囲外の RGB 差が許容差 8 を超えたのは 364 画素（最大差 38）で、復元画像の範囲外は元絵と一致した。2K layers の背景層は前景外 MAE 2.29（fx-shot/0.4 で穴外ビット一致）、cutout は低アルファ画素 13,475 個を除去。depth は Turbo LUT からの RGB 距離が 64 を超えた画素が 0.65%、normal は長さが 1.0±0.15 内の画素が 93.4%、z>0 が 99.9%。4K upscale では縦横比誤差 1.51% を補正し、BOX 縮小戻し MAE は 4.45 だった（元絵 2 枚と派生画像 1 枚、各条件 1 回） | `mv.handoff.run`・`mv.handoff.check`・`mv.handoff.unpack`・`mv.fx.render` |
+| `eval.shorts.lyric_revision.2026-12-12` | 2026-12-12 | 実曲の歌詞2行を修正したときの描画・合成・表示計測 | 2行の修正で4種類だけ描画。従来の修正版と780枚のPNG・MP4が一致し、表示計測は7層37.98秒から1層1.02秒になった。 | `mv.layer.render`・`mv.gate.timeline`・`mv.gate.lines`・`mv.workflow.prepare`・`mv.workflow.check` |
 
 ## まだ測っていないこと
 
@@ -204,6 +205,20 @@ setup と Codex 依頼文を更新後に再取得し、本文と SHA-256 が保�
   - 1K `edit` は入力と同じ 1024×1024 で返却されたが、マスク境界付近の範囲外 364 画素で RGB 差が許容差 8 を超えた。`mv handoff check --job --restore` で復元した画像の範囲外は最大 RGB 差 0.0 だった。
   - 4K `upscale` の出力は 5376×3072 で、元絵との縦横比誤差 1.51% が `fx` の許容幅 1% を超えた。`mv handoff unpack` は 5376×3026 に補正した。
 - **限界と未測定**: 元絵 2 枚と派生画像 1 枚を使った各条件 1 回の試行であり、複数作品・複数画風での再現性（seed 指定不可）、既存 GPU 前処理（Depth Anything・BiRefNet・Real-ESRGAN 等）との比較、Batch API・三面図生成の実送信、および人または匿名判定役による仕上がり品質評価は未測定。
+
+## 歌詞2行の修正と表示計測（2026-12-12）
+
+実曲32.5秒、縦720×1280、24fps、原画9枚、7行。Windowsで初稿から2行だけ文字を変更し、さらに最終行の位置を変えた。70f52abd の通常描画と、この変更の `ShortsLyricLayer --reuse-from`、`gate timeline --split-on-gaps` の実行記録を比較した。
+
+| 処理 | 変更前 | 変更後 |
+| --- | ---: | ---: |
+| 字幕の描画 | 25.623秒 | 18.799秒 |
+| 字幕の描画から1層合成・音声結合まで | 45.172秒 | 38.035秒 |
+| 表示時刻の計測だけ（行別7層と1層） | 37.984秒 | 1.024秒 |
+
+新たに描いた絵柄は4種類。179コマを差し替え、601コマは旧版からコピー。修正版の全780枚とMP4が従来の修正版とSHA-256で一致した。指定した7行の時刻と8か所の切替を照合し、全角空白を含むJSONとLRCの確認表が一致した。最終行を230px上げた版も従来の位置調整版と一致。1ショットに目視で設定した4人の顔の推定枠を81コマで調べ、重なりが2件から0件になった。工程完了と作品採用は別で、歌唱の自動推定精度は未評価。
+
+各条件1回、CLI単位の計測で他の処理との並行実行や初期化の差がある。表の時間は重複するため合計しない。1層の計測には各行の間に完全に消えるコマが必要。制作全体の短縮率や他の描画方式への一般化はできない。
 
 ## 記録のしかた
 

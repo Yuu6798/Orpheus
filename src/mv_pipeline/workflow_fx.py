@@ -211,8 +211,13 @@ def _lyrics(timeline, overlay_layers, base, config, config_base, project=None, a
         _file_hash(hints, hints_record.get("sha256"))
     sequence_args, measured_indices = [], set()
     require(isinstance(sources.get("frames", []), list), "lyrics.sources.frames must be a list")
+    split_on_gaps = measured.get("split_on_gaps", False)
+    require(isinstance(split_on_gaps, bool), "lyrics.measured.split_on_gaps must be a boolean")
     for source in sources.get("frames", []):
         _mapping(source, "lyrics.frame_sequence")
+        if split_on_gaps:
+            require(len(sources["frames"]) == 1 and source.get("line") is None and hints_record is None,
+                    "Gap-separated lyrics require one unbound sequence and no region hints")
         folder = _path(base, source.get("frames"), "lyrics.frames")
         candidates = [layer for layer in overlay_layers if layer.get("kind") == "frames"
                       and _path(base, layer.get("path"), "overlay.layer") == folder]
@@ -229,8 +234,14 @@ def _lyrics(timeline, overlay_layers, base, config, config_base, project=None, a
         line = source.get("line")
         sequence_args.append(str(folder) + (f":{line}" if line is not None else ""))
     require(bool(sequence_args), "No measured lyric sequences")
-    rebuilt, _ = frames_timeline.build(sequence_args, props, measured.get("layer"), hints,
-                                      measured.get("alpha_threshold"))
+    rebuilt, report = frames_timeline.build(sequence_args, props, measured.get("layer"), hints,
+                                           measured.get("alpha_threshold"), split_on_gaps=split_on_gaps)
+    for current, source in zip(rebuilt["measured"]["sources"]["frames"], sources["frames"]):
+        require(current["line"] == source.get("line") and current["sha256"] == source["sha256"],
+                "Replayed lyric frames differ from the measured source")
+    if split_on_gaps:
+        shifted = [row["id"] for row in report["lines"] if row["declared"] != row["measured"]]
+        require(not shifted, f"Gap-separated lyric frames differ from props: {shifted}")
     require(not rebuilt["measured"]["unseen_lines"] and all(row.get("measured") is True for row in rebuilt["lyrics"]),
             "Some lyric lines are not visible in the actual overlay frames")
     for key in ("lyrics", "lyric_fade", "ui_regions"):
@@ -242,6 +253,10 @@ def _lyrics(timeline, overlay_layers, base, config, config_base, project=None, a
         _uncovered_lyrics(overlay_layers, measured_indices, base, timeline, overlay_fps or timeline["fps"])
     if not check_confirmation:
         return [props]
+    return [props, *_confirmed_lines(timeline, config, config_base)]
+
+
+def _confirmed_lines(timeline, config, config_base):
     confirmed_path = _path(config_base, config.get("confirmed"), "gate.confirmed")
     confirmed = read_json(confirmed_path)
     measured_path = _path(config_base, config.get("measured_lines"), "gate.measured_lines")
@@ -262,7 +277,49 @@ def _lyrics(timeline, overlay_layers, base, config, config_base, project=None, a
     epsilon = {**checks.THRESHOLDS, **config.get("thresholds", {})}["confirmed_eps_s"]
     require(len(found) == len(wanted) and all(a[0] == b[0] and abs(a[1] - b[1]) <= epsilon for a, b in zip(found, wanted)),
             "Confirmed lyric lines do not cover every displayed line at its current time")
-    return [props, confirmed_path, measured_path]
+    return [confirmed_path, measured_path]
+
+
+def _face_inputs(config, config_base, layers, record_base, timeline):
+    """Bind opt-in face checks to visible boxes and the actual composite."""
+    from .fx import overlay
+    from .gate import overlay_text
+
+    require(config.get("faces") != "auto", "Supply projected boxes from mv gate faces")
+    path = _path(config_base, config.get("faces"), "gate.faces (use --faces with --overlay-layers)")
+    faces = read_json(path)
+    require(isinstance(faces, list) and faces, "Face checks need a nonempty list of projected boxes")
+    roles = ["main"]
+    bound = {"faces": sha256(path)}
+    if config.get("overlay") is not None:
+        settings = overlay_text.settings(config["overlay"], "gate.overlay")
+        roles = settings["roles"]
+        declaration = _path(config_base, settings["layers"], "gate.overlay.layers")
+        entries = overlay.load_layers(declaration)
+        require(layers and len(entries) == len(layers), "Face check needs the layers of the selected overlay run")
+        for (source, options), layer in zip(entries, layers):
+            require(source.resolve() == _path(record_base, layer.get("path"), "overlay.layer")
+                    and bool(options.get("image")) == (layer["kind"] == "image")
+                    and overlay._record_options(options) == layer["options"],
+                    "Face check must use the same layers, order and settings as the selected overlay run")
+        bound["layers"] = sha256(declaration)
+        bound["roles"] = roles
+        bound["alpha"] = settings["alpha"]
+    visible = []
+    for face in faces:
+        _mapping(face, "face")
+        box = face.get("box")
+        require(isinstance(box, list) and len(box) == 4
+                and all(type(x) in (int, float) and math.isfinite(x) for x in [*box, face.get("start"), face.get("end")])
+                and 0 <= box[0] <= box[2] <= 1 and 0 <= box[1] <= box[3] <= 1 and face["start"] < face["end"]
+                and face.get("role", "main") in overlay_text.ROLES and isinstance(face.get("estimated", False), bool),
+                "Invalid projected face box, time, role or estimated flag")
+        if box[0] < box[2] and box[1] < box[3]:
+            visible.append(face)
+    interval = timeline["interval"]
+    require(overlay_text.frame_boxes(visible, interval["start"], interval["frames"], timeline["fps"], roles),
+            "No visible face boxes for the selected roles in this interval")
+    return bound
 
 
 def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media):
@@ -395,6 +452,9 @@ def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
             require(_path(config_base, config["master"], "gate.master") == master, "Gate master belongs to a different run")
         gate_timeline_path = _path(config_base, config.get("timeline"), "gate.timeline")
         gate_timeline = _object(gate_timeline_path)
+        if "face_inputs" in evidence:
+            require(_face_inputs(config, config_base, layers, record_base, gate_timeline) == evidence["face_inputs"],
+                    "Face boxes or overlay declaration changed after preparation")
         for key, value in background_record.items():
             if key not in {"lyrics", "lyric_fade", "ui_regions"}:
                 require(gate_timeline.get(key) == value, f"Gate timeline differs from the selected fx run: {key}")

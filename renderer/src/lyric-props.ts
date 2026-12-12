@@ -8,6 +8,8 @@ export type LyricLine = {
   text: string;
   /** 表示用の文字（今は text と同じ）。 */
   display: string;
+  /** ShortsLyricLayer だけ、この行を既定位置から上げる画素数。 */
+  raise_px?: number;
   sung: boolean;
   /** 表示を始めるコマ（この番号を含む）。 */
   start_frame: number;

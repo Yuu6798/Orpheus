@@ -1,7 +1,7 @@
 """外の描画（Remotion の透過 PNG 連番）を台帳に載せる（`mv layer render`。実験的）。
 
     mv layer render --props props.json [--entry renderer/src/layer-index.tsx] [--composition LyricLayer] [--public DIR]
-                    [--out DIR] [--twice] [--force] [--renderer SCRIPT] [--concurrency 2]
+                    [--out DIR] [--twice] [--force] [--renderer SCRIPT] [--concurrency 2] [--reuse-from RUN_DIR]
 
 Remotion の連番の描画（renderer/render-frames.mjs）を工程として包み、run（<out>/<run_id>/）と台帳（index.json）に残す:
     frames/element-<コマ>.png   描いた連番（Remotion の既定の名前）
@@ -27,9 +27,11 @@ import shutil
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from . import media
+from . import media, shorts_reuse
 from .fx import runs
 from .io import REPO, JsonReadError, PipelineError, atomic_json, read_json, sha256
 
@@ -110,6 +112,31 @@ def browser_version(path):
     return line[0][:120] if line else None
 
 
+def browser_digest(executable):
+    if not executable:
+        return None
+    try:
+        return sha256(REPO / executable)
+    except OSError:
+        return None
+
+
+def _shorts_browser_matches(manifest, executable):
+    """台帳に書かれたパスは実行しない。今回指定されたブラウザーか、Remotion の一意な既定版だけを調べる。"""
+    if not executable:
+        root = REPO / "node_modules/.remotion/chrome-headless-shell"
+        name = "chrome-headless-shell.exe" if sys.platform == "win32" else "chrome-headless-shell"
+        browsers = [p for p in root.rglob(name) if p.is_file() and p.resolve().is_relative_to(root.resolve())]
+        if len(browsers) != 1:
+            return False
+        executable = str(browsers[0])
+    saved = manifest.get("layer")
+    browser = saved.get("browser") if isinstance(saved, dict) else None
+    return (isinstance(browser, dict) and executable == browser.get("path")
+            and bool(browser.get("sha256")) and browser_digest(executable) == browser["sha256"]
+            and bool(browser.get("version")) and browser_version(executable) == browser["version"])
+
+
 def frames_manifest(folder):
     """連番の manifest {"count", "frames": [{"name", "frame", "sha256"}]}（コマ番号順）。連番が無ければエラー。"""
     items = []
@@ -162,7 +189,7 @@ def _run_renderer(renderer, entry, composition, props, out_dir, public, concurre
 
 
 def run_render(props, entry=None, composition=DEFAULT_COMPOSITION, public=None, out=None, twice=False, force=False,
-               renderer=None, concurrency=2, progress=None):
+               renderer=None, concurrency=2, progress=None, *, reuse_from=None):
     """連番を描いて run と台帳に記録する。CLI が stdout に出す要約を返す。"""
     began = time.monotonic()
     say = progress or (lambda message: None)
@@ -171,7 +198,19 @@ def run_render(props, entry=None, composition=DEFAULT_COMPOSITION, public=None, 
     for label, path in (("--props", props), ("--entry", entry), ("--renderer", renderer)):
         if not path.is_file():
             raise PipelineError(f"{label} のファイルが見つかりません: {path}")
-    _check_props(props, entry)
+    stock = composition == "ShortsLyricLayer" and entry == DEFAULT_ENTRY and renderer == DEFAULT_RENDERER
+    # 記録、差分判定、通常描画（--twice の両方）で同じバイト列を使う。独自レンダラーには元のパスを渡す。
+    with TemporaryDirectory() if stock else nullcontext() as directory:
+        source = props
+        if stock:
+            source = Path(directory) / "props.json"
+            source.write_bytes(props.read_bytes())
+        return _render(source, props, entry, composition, public, out, twice, force, renderer, concurrency, say, reuse_from, began)
+
+
+def _render(source, props, entry, composition, public, out, twice, force, renderer, concurrency, say, reuse_from, began):
+    stock = source != props
+    data = _check_props(source, entry)
     if int(concurrency) < 1:
         raise PipelineError(f"--concurrency は 1 以上にしてください: {concurrency}")
     public = None if public is None else Path(public).resolve()
@@ -179,16 +218,25 @@ def run_render(props, entry=None, composition=DEFAULT_COMPOSITION, public=None, 
     # key: 描く絵に効く入力だけ（エントリと import するコード・props・public・コンポジション・描画スクリプト・Remotion の版・
     # 指定したブラウザー）。concurrency は絵に効かないので入れない
     inputs = {"entry": {"path": _repo_path(entry), "sha256": sha256(entry), "sources": _source_tree(entry)},
-              "props": {"name": props.name, "sha256": sha256(props)},
+              "props": {"name": props.name, "sha256": sha256(source)},
               "public": None if public is None else {"name": public.name, "files": _files_record(public)},
               "composition": composition,
               "renderer": {"path": _repo_path(renderer), "sha256": sha256(renderer)},
               "remotion_version": version, "browser_executable": os.environ.get("ORPHEUS_BROWSER")}
+    if stock:
+        shorts = shorts_reuse.fingerprints(data)
+        if shorts:
+            inputs["shorts"] = shorts
     key = runs.content_key_for("layer-render", inputs)
     out = (Path(out) if out else props.parent / "layer_runs").resolve()
+    def reusable(run_dir, manifest):
+        if stock and not _shorts_browser_matches(manifest, inputs["browser_executable"]):
+            return False
+        return frames_intact(run_dir)
+
     # 台帳の照合は frames.json の sha256 だけなので、連番そのものが残っているかも確かめてから再利用する
     with runs.Session(out, key, "layer-render", "render.log", say=say, tag="[layer]", force=force or twice,
-                      accept_reuse=lambda run_dir, manifest: frames_intact(run_dir)) as session:
+                      accept_reuse=reusable) as session:
         if session.reused:
             return _summarize(session.reused_dir, session.reused, reused=True, began=began)
         run = session.run
@@ -200,8 +248,24 @@ def run_render(props, entry=None, composition=DEFAULT_COMPOSITION, public=None, 
         say(f"[layer] Remotion {version} で {composition} を描きます（{props.name}）")
         frames_dir = run.dir / "frames"
         frames_dir.mkdir()
-        report = _run_renderer(renderer, entry, composition, props, frames_dir, public, concurrency, run.log_path)
+
+        def draw(render_props, destination):
+            return _run_renderer(renderer, entry, composition, render_props, destination, public, concurrency, run.log_path)
+
+        report = None
+        if reuse_from is not None and not (force or twice):
+            if "shorts" in inputs:
+                report = shorts_reuse.render(reuse_from, inputs, data, frames_dir, draw)
+            if report is None:
+                run.manifest["warnings"].append("--reuse-from: 差分描画の条件を満たさないため全コマを描画しました")
+            else:
+                run.manifest["layer"]["incremental"] = report["incremental"]
+                run.log(f"incremental: {report['incremental']}")
+        if report is None:
+            report = draw(source, frames_dir)
         manifest = frames_manifest(frames_dir)
+        if "incremental" in run.manifest["layer"] and [f["sha256"] for f in manifest["frames"]] != report["expected_hashes"]:
+            raise PipelineError("差分描画のコピー中に連番の内容が変わりました。--force で全コマを描き直してください")
         atomic_json(run.dir / "frames.json", manifest)
         browser = report.get("browser") if isinstance(report.get("browser"), dict) else {}
         layer = run.manifest["layer"]
@@ -209,6 +273,8 @@ def run_render(props, entry=None, composition=DEFAULT_COMPOSITION, public=None, 
                      browser={"status": browser.get("status"), "path": browser.get("path"), "version": browser_version(browser.get("path"))},
                      frames_manifest={"path": "frames.json", "count": manifest["count"], "sha256": sha256(run.dir / "frames.json")},
                      render_seconds=report["seconds"])
+        if stock:
+            layer["browser"]["sha256"] = browser_digest(browser.get("path"))
         if report.get("remotion_version") not in (None, version):
             run.manifest["warnings"].append(f"描画スクリプトの Remotion の版 {report['remotion_version']} が node_modules の {version} と違います")
         if report.get("duration_frames") not in (None, manifest["count"]):
@@ -222,7 +288,7 @@ def run_render(props, entry=None, composition=DEFAULT_COMPOSITION, public=None, 
             again_dir = run.dir / "frames-again"
             again_dir.mkdir()
             try:
-                second = _run_renderer(renderer, entry, composition, props, again_dir, public, concurrency, run.log_path)
+                second = draw(source, again_dir)
                 again = frames_manifest(again_dir)
             except PipelineError as error:   # 2 回目の失敗は記録であって、1 回目の成功した連番を失う理由にはしない
                 layer["deterministic"] = {"same": None, "frames_compared": 0, "differing_frames": [], "error": str(error)[:1000]}
@@ -252,5 +318,6 @@ def _summarize(run_dir, manifest, reused, began):
             "frames": layer["frames_manifest"]["count"], "frames_dir": str(Path(run_dir) / "frames"),
             "frames_manifest_sha256": layer["frames_manifest"]["sha256"], "remotion_version": layer["inputs"]["remotion_version"],
             "browser": layer["browser"], "render_seconds": layer["render_seconds"],
+            **({"incremental": layer["incremental"]} if "incremental" in layer else {}),
             "deterministic": None if layer["deterministic"] is None else layer["deterministic"]["same"],
             "warnings": manifest["warnings"], "seconds": round(time.monotonic() - began, 1)}

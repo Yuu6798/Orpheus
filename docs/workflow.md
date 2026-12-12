@@ -55,6 +55,25 @@ uv run mv --response-json workflow check P/prepared/workflow.json
 
 この自動設定準備はfx経路が対象。旧標準MV・danceの既存の計画・確認は引き続き使える。共通の復旧形式は[構造化応答](capabilities.md#mv-の構造化応答)を参照。
 
+### 同じ位置に出る歌詞と顔を確認する
+
+歌詞だけを描いた1本の連番で、隣り合う行の間に完全に消えるコマが1つ以上ある場合に使う。行ごとに途切れず表示されることが前提。実測の開始・終了が指定と1コマでも違えば、この方式では工程確認を通さない。同時表示・途切れ・隙間なしの切替には従来の行別連番を使う。
+
+```sh
+uv run mv gate timeline --frames P/frames --split-on-gaps --lyrics P/props.json --layer band --out P/lyric-timeline.json
+uv run mv gate lines P/lines.json P/lines
+uv run mv gate faces P/timeline.json --extra P/boxes.json --out P/projected
+uv run mv --response-json workflow prepare --from-plan P/workflow.json --out P/prepared \
+  --run P/background-run --overlay-run P/overlay-run --deliver P/master.deliver.json \
+  --lyric-timeline P/lyric-timeline.json --measured-lines P/lines/lines_measured.json --confirmed P/confirmed.json \
+  --faces P/projected/faces.json --overlay-layers P/layers.json
+uv run mv --response-json workflow check P/prepared/workflow.json --out P/checks
+```
+
+- パスは実際の出力に置き換える。歌詞プロジェクトがある場合は `--lyrics-project` も指定する。`gate lines` は JSON と LRC のどちらでも、行内の全角空白を保持する。改行などの見た目は props の `display` で設定し、確認表と歌詞の `text` は揃える。
+- `--faces` には [顔の枠の投影](gate.md) で得た、画面内の時刻と正規化座標を渡す。原画で目視した枠には `estimated: true` を付ける。顔の情報を省くと `face_check: not_configured`。枠だけなら歌詞の矩形と主役の顔、さらに `--overlay-layers` で合成時と同じ設定ファイルを指定すれば同行者も含めて実際の字幕画素を調べる。枠や層の入力を変えたら再度 prepare する。調べられるのは渡した範囲だけ。
+- 自動化ではプロセスの終了コードと `result.requirements_met` を確認する。`ok: true` は結果を返せたという意味で、準備の中断や必須工程の失敗でも成立する。`workflow check` の `review_checks` と報告書の「未検査・要確認・不合格」を読む。工程完了時も作品の採用は別途判断する。
+
 ## fx timeline で作った制作を確認する（experimental）
 
 本編・縦動画・朗読に、`mv workflow plan TIMELINE --purpose fx-timeline --lyrics` または `--no-lyrics` を使う。必要な記録と順番は下の表と各コマンドの資料で確認する。plan は描かず、check は現在の証拠を照合する。

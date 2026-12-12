@@ -44,6 +44,8 @@ def _gate_parser(commands):
     tl.add_argument("--lyrics", type=Path, required=True, help="props.json from mv export remotion-props (remotion-props/0.1)")
     tl.add_argument("--layer", required=True, help="layer name written into the timeline (e.g. band)")
     tl.add_argument("--hints", type=Path, help="JSON {line id: normalized box} when one sequence holds several lines")
+    tl.add_argument("--split-on-gaps", action="store_true",
+                    help="measure one lyric-only sequence in line order, with at least one blank frame between lines")
     tl.add_argument("--alpha-threshold", type=int, default=64, help="a pixel is visible when alpha is above this (0-254)")
     tl.add_argument("--flashes", help="comma-separated flash times in seconds to write into the timeline (props have none)")
     tl.add_argument("--out", type=Path, required=True, help="timeline.json to write (plus <stem>_measured.json)")
@@ -123,7 +125,8 @@ def gate_command(args):
             flashes = [float(v) for v in flashes]
         except ValueError as error:
             raise PipelineError(f"--flashes は秒をコンマで区切って指定してください: {args.flashes!r}") from error
-        return frames_timeline.write(args.frames, args.lyrics, args.layer, args.out, args.hints, args.alpha_threshold, flashes)
+        return frames_timeline.write(args.frames, args.lyrics, args.layer, args.out, args.hints, args.alpha_threshold, flashes,
+                                     split_on_gaps=args.split_on_gaps)
     if args.gate_command == "flashes":
         from ..gate import flashes
         report, out = flashes.run(args.video, args.out, args.delta, args.max_per_s)

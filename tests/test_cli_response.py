@@ -28,7 +28,13 @@ def test_incomplete_workflow_keeps_its_result_and_exit_code(tmp_path, capsys):
     assert payload["ok"] is True and payload["exit_code"] == 1
     assert payload["command"] == "mv workflow check"
     assert payload["result"]["overall"] == "incomplete"
+    assert payload["result"]["requirements_met"] is False
     assert "error" not in payload
+    assert cli.main(["--response-json", "workflow", "prepare", "--from-plan", str(plan),
+                     "--out", str(tmp_path / "prepare")]) == 1
+    prepared = response(capsys.readouterr())
+    assert prepared["ok"] is True and prepared["exit_code"] == 1
+    assert prepared["result"]["requirements_met"] is False
 
 
 def test_argument_errors_and_help_are_single_responses(capsys):
@@ -146,13 +152,36 @@ def test_serialization_failure_is_not_a_retry_and_closed_pipe_is_handled(monkeyp
     assert cli_response.emit(cli_response.success("mv status", {})) == 1
 
 
+def test_invalid_argument_on_regular_stdout_is_not_a_closed_pipe(tmp_path, monkeypatch):
+    error = OSError(errno.EINVAL, "invalid write")
+
+    class InvalidOutput:
+        def write(self, text):
+            raise error
+
+        def fileno(self):
+            return target.fileno()
+
+    with (tmp_path / "output").open("wb") as target, monkeypatch.context() as patch:
+        patch.setattr(sys, "platform", "win32")
+        patch.setattr(sys, "stdout", InvalidOutput())
+        with pytest.raises(OSError) as caught:
+            cli_response.emit(cli_response.success("mv status", {}))
+    assert caught.value is error
+
+
 def test_closed_real_pipe_does_not_fail_again_at_interpreter_shutdown():
-    process = subprocess.Popen([sys.executable, "-m", "mv_pipeline.cli", "--response-json", "audio", "--help"],
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    process.stdout.close()
-    assert process.wait(timeout=15) == 1
-    assert process.stderr.read() == b""
-    process.stderr.close()
+    # Disconnect before launch and drain stderr while the child runs. Waiting
+    # before reading can deadlock if a traceback fills the stderr pipe.
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        process = subprocess.run([sys.executable, "-m", "mv_pipeline.cli", "--response-json", "audio", "--help"],
+                                 stdout=writer, stderr=subprocess.PIPE, timeout=15)
+    finally:
+        os.close(writer)
+    assert process.returncode == 1
+    assert process.stderr == b""
 
 
 def test_catalog_advertises_the_optional_mode_without_changing_default_argv():

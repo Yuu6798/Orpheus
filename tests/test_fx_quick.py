@@ -163,6 +163,34 @@ def test_render_preview_and_one_flash(tmp_path):
     assert log.count("## ") == 1 and "描画: fx_runs/" in log and "所要:" in log
 
 
+def test_render_refreshes_existing_preview_even_when_the_video_is_cached(tmp_path, monkeypatch):
+    image = picture(tmp_path / "art.png", 640, 360)
+    out = tmp_path / "out"
+    old = ((0.22, 0.53), (0.43, 0.80))
+    new = ((0.35, 0.40), (0.64, 0.62))
+    quick.run(image, out, path=old, size=(160, 90), seconds=5, fps=12, preview=True)
+    sheet = out / quick.PREVIEW
+    before = sheet.read_bytes()
+    record = json.loads((out / quick.RECORD).read_text("utf-8"))
+    record.pop("preview")  # 下見の記録がない旧 quick.json からも引き継ぐ
+    (out / quick.RECORD).write_text(json.dumps(record), encoding="utf-8")
+    changed = quick.run(image, out, path=new, render=True)
+    current = sheet.read_bytes()
+    assert current != before and changed["preview"] == str(sheet)
+    assert quick.PREVIEW in (out / quick.LOG).read_text("utf-8").split("## ")[-1]
+    # 別の下見を挟んだ後、以前の本番 run に戻しても下見が取り残されない。
+    quick.run(image, out, path=old, preview=True)
+    assert sheet.read_bytes() == before
+    cached = quick.run(image, out, path=new, render=True)
+    assert cached["render"]["reused"] and sheet.read_bytes() == current
+    # 同じ入力で下見だけ壊れたら直し、同じ画像なら再描画しない。
+    sheet.write_bytes(b"broken")
+    quick.run(image, out, render=True)
+    assert sheet.read_bytes() == current
+    monkeypatch.setattr(quick, "write_preview", lambda *args: pytest.fail("unchanged preview was redrawn"))
+    assert quick.run(image, out, render=True)["preview"] == str(sheet)
+
+
 def test_hand_edits_are_kept_or_protected(tmp_path):
     image = picture(tmp_path / "art.png", 600, 900)
     out = tmp_path / "out"
@@ -181,6 +209,18 @@ def test_hand_edits_are_kept_or_protected(tmp_path):
     (stray / "shot.json").write_text("{}", encoding="utf-8")
     with pytest.raises(PipelineError, match="記録の無いファイル"):
         quick.run(image, stray)
+
+
+def test_render_protects_untracked_preview_and_preview_used_as_input(tmp_path):
+    image = picture(tmp_path / "art.jpg", 320, 180)
+    out = tmp_path / "out"
+    quick.run(image, out, size=(160, 90), seconds=4, fps=12)
+    sheet = picture(out / quick.PREVIEW, 320, 180, seed=42)
+    original = sheet.read_bytes()
+    assert "preview" not in quick.run(image, out, render=True)
+    with pytest.raises(PipelineError, match="入力の画像"):
+        quick.run(sheet, out, preview=True)
+    assert sheet.read_bytes() == original
 
 
 @pytest.mark.parametrize("legacy", [False, True])
@@ -436,6 +476,7 @@ def test_the_quiet_type_uses_a_soft_light_instead_of_the_climax(tmp_path):
     image = picture(tmp_path / "art.png", 1600, 900, seed=2)
     out = tmp_path / "quiet"
     summary = quick.run(image, out, focus=(0.6, 0.35), size=(320, 180), seconds=5.0, fps=12, render=True)
+    assert "preview" not in summary and not (out / quick.PREVIEW).exists()
     source = (out / "hooks.py").read_text(encoding="utf-8")
     assert "IMPACT = None" in source and re.search(r"^LIGHT = 0\.\d+", source, re.M) and summary["kind"].startswith("山場なし")
     assert summary["check"]["flashes"]["flashes"] == 0 and summary["check"]["frozen"] == []      # 閃光も止まったコマもない
@@ -515,13 +556,16 @@ def test_render_checks_with_the_output_of_an_edited_timeline(tmp_path, edited_ou
 def test_render_checks_at_least_one_frame_for_a_short_edited_timeline(tmp_path):
     image = picture(tmp_path / "art.jpg", 320, 180)
     out = tmp_path / "q"
-    quick.run(image, out, size=(160, 90), seconds=5.0, fps=12)
+    quick.run(image, out, size=(160, 90), seconds=5.0, fps=12, preview=True)
+    original = (out / quick.PREVIEW).read_bytes()
     timeline = json.loads((out / quick.TIMELINE).read_text(encoding="utf-8"))
     timeline["duration_s"] = 0.02
     timeline["shots"][0]["transition_in"] = {"type": "cut"}
     (out / quick.TIMELINE).write_text(json.dumps(timeline, ensure_ascii=False, indent=2), encoding="utf-8")
     summary = quick.run(image, out, render=True)
     assert summary["render"]["technical_pass"]
+    assert (out / quick.PREVIEW).read_bytes() != original
+    assert quick.preview_times(dict(summary, seconds=0.02, fade_s=0.5), 12, 9)[0][0] == 0
     assert set(summary["check"]["times"].values()) == {0.0}
     inspect = json.loads((out / quick.INSPECT).read_text(encoding="utf-8"))
     assert inspect["clips"][0]["frames"] == [0, 1]

@@ -13,7 +13,8 @@ export const ShortsLyricLayer: React.FC<LyricProps> = (props) => {
   const frame = useCurrentFrame();
   const line = props.show_lyrics ? lineAt(props, frame) : undefined;
   const pulse = line && onBeat(props, frame) ? 1.04 : 1;
-  const place = shortsPlacement(props.width, props.height);
+  // この層の絵は行の display・raise_px と拍の有無だけで決まる。変えるときは shorts_reuse.py も更新する。
+  const place = shortsPlacement(props.width, props.height, line?.raise_px);
   return <AbsoluteFill style={{backgroundColor: 'transparent', justifyContent: 'flex-end', alignItems: 'center',
     paddingBottom: place.paddingBottom, paddingLeft: place.paddingSide, paddingRight: place.paddingSide}}>
     {line && <div style={{fontFamily: '"Yu Gothic", "Noto Sans CJK JP", "Meiryo", sans-serif',

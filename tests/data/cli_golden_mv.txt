@@ -920,7 +920,7 @@ options:
 {"options": ["--extra"], "dest": "extra", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--min-visible"], "dest": "min_visible", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
 ==== mv gate timeline
-usage: mv gate timeline [-h] --frames FRAMES --lyrics LYRICS --layer LAYER [--hints HINTS] [--alpha-threshold ALPHA_THRESHOLD] [--flashes FLASHES] --out OUT
+usage: mv gate timeline [-h] --frames FRAMES --lyrics LYRICS --layer LAYER [--hints HINTS] [--split-on-gaps] [--alpha-threshold ALPHA_THRESHOLD] [--flashes FLASHES] --out OUT
 
 options:
   -h, --help            show this help message and exit
@@ -928,6 +928,7 @@ options:
   --lyrics LYRICS       props.json from mv export remotion-props (remotion-props/0.1)
   --layer LAYER         layer name written into the timeline (e.g. band)
   --hints HINTS         JSON {line id: normalized box} when one sequence holds several lines
+  --split-on-gaps       measure one lyric-only sequence in line order, with at least one blank frame between lines
   --alpha-threshold ALPHA_THRESHOLD
                         a pixel is visible when alpha is above this (0-254)
   --flashes FLASHES     comma-separated flash times in seconds to write into the timeline (props have none)
@@ -938,6 +939,7 @@ options:
 {"options": ["--lyrics"], "dest": "lyrics", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--layer"], "dest": "layer", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
 {"options": ["--hints"], "dest": "hints", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--split-on-gaps"], "dest": "split_on_gaps", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--alpha-threshold"], "dest": "alpha_threshold", "action": "_StoreAction", "nargs": null, "const": null, "default": 64, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--flashes"], "dest": "flashes", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -1262,7 +1264,7 @@ options:
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv inspect check
-usage: mv inspect check [-h] [--out OUT] [--vlm VLM] [--brief] [--allow-send] [--vlm-packet] [--vlm-response VLM_RESPONSE] [--vlm-legacy-response] [--quiet] config
+usage: mv inspect check [-h] [--out OUT] [--previous-report PREVIOUS_REPORT] [--vlm VLM] [--brief] [--allow-send] [--vlm-packet] [--vlm-response VLM_RESPONSE] [--vlm-legacy-response] [--quiet] config
 
 positional arguments:
   config                inspect.json (inspect/0.1)
@@ -1270,6 +1272,8 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --out OUT             default: <config dir>/inspect_report
+  --previous-report PREVIOUS_REPORT
+                        compare events with an earlier inspect_report.json (same clip IDs, fps and inspected ranges)
   --vlm VLM             VLM adapter config (tool, version, argv, sends_data). Runs only when given here
   --brief               print one or two lines instead of the JSON summary
   --allow-send          allow a VLM adapter with sends_data: true to send frames and sheets
@@ -1283,6 +1287,7 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "config", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--previous-report"], "dest": "previous_report", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--vlm"], "dest": "vlm", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--allow-send"], "dest": "allow_send", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
@@ -1369,7 +1374,7 @@ options:
 {"options": ["--lyrics", "--no-lyrics"], "dest": "lyrics", "action": "BooleanOptionalAction", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--inspection"], "dest": "inspection", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["optional", "required"], "required": false, "metavar": null}
 ==== mv workflow prepare
-usage: mv workflow prepare [-h] --out OUT [--from-plan FROM_PLAN] [--run RUN] [--overlay-run OVERLAY_RUN] [--deliver DELIVER] [--fx-evidence FX_EVIDENCE] [--gate-config GATE_CONFIG] [--audio AUDIO] [--lyrics-project LYRICS_PROJECT] [--lyric-timeline LYRIC_TIMELINE] [--measured-lines MEASURED_LINES] [--confirmed CONFIRMED] [--props PROPS] [--hints HINTS] [--record-base RECORD_BASE] [--audio-start AUDIO_START] [--lyrics | --no-lyrics] [--inspection {optional,required}] [target]
+usage: mv workflow prepare [-h] --out OUT [--from-plan FROM_PLAN] [--run RUN] [--overlay-run OVERLAY_RUN] [--deliver DELIVER] [--fx-evidence FX_EVIDENCE] [--gate-config GATE_CONFIG] [--faces FACES] [--overlay-layers OVERLAY_LAYERS] [--audio AUDIO] [--lyrics-project LYRICS_PROJECT] [--lyric-timeline LYRIC_TIMELINE] [--measured-lines MEASURED_LINES] [--confirmed CONFIRMED] [--props PROPS] [--hints HINTS] [--record-base RECORD_BASE] [--audio-start AUDIO_START] [--lyrics | --no-lyrics] [--inspection {optional,required}] [target]
 
 positional arguments:
   target                original FX timeline; optional with --from-plan or a saved preparation
@@ -1387,6 +1392,9 @@ options:
                         existing evidence JSON; paths are relative to this file
   --gate-config GATE_CONFIG
                         reuse gate settings; paths are relative to this file
+  --faces FACES         projected face boxes from mv gate faces (missing boxes leave face checks unverified)
+  --overlay-layers OVERLAY_LAYERS
+                        same --layers JSON used for overlay; compare actual alpha against face boxes
   --audio AUDIO         original audio selected by deliver
   --lyrics-project LYRICS_PROJECT
                         optional original lyric project; confirmation is verified if supplied
@@ -1416,6 +1424,8 @@ options:
 {"options": ["--deliver"], "dest": "deliver", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--fx-evidence"], "dest": "fx_evidence", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--gate-config"], "dest": "gate_config", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--faces"], "dest": "faces", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--overlay-layers"], "dest": "overlay_layers", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--audio"], "dest": "audio", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--lyrics-project"], "dest": "lyrics_project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--lyric-timeline"], "dest": "lyric_timeline", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
@@ -1615,7 +1625,7 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "layer_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["render"], "required": true, "metavar": null}
 ==== mv layer render
-usage: mv layer render [-h] --props PROPS [--entry ENTRY] [--composition COMPOSITION] [--public PUBLIC] [--out OUT] [--twice] [--force] [--renderer RENDERER] [--concurrency CONCURRENCY]
+usage: mv layer render [-h] --props PROPS [--entry ENTRY] [--composition COMPOSITION] [--public PUBLIC] [--out OUT] [--twice] [--force] [--reuse-from RUN_DIR] [--renderer RENDERER] [--concurrency CONCURRENCY]
 
 options:
   -h, --help            show this help message and exit
@@ -1626,6 +1636,7 @@ options:
   --out OUT             runs folder (default: <props dir>/layer_runs)
   --twice               render twice and record whether every frame hash matches
   --force               render again even if an identical run exists
+  --reuse-from RUN_DIR  reuse unchanged ShortsLyricLayer frames after text or placement edits
   --renderer RENDERER   render script (default: renderer/render-frames.mjs)
   --concurrency CONCURRENCY
 ---- arguments
@@ -1637,6 +1648,7 @@ options:
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--twice"], "dest": "twice", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--reuse-from"], "dest": "reuse_from", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "RUN_DIR"}
 {"options": ["--renderer"], "dest": "renderer", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--concurrency"], "dest": "concurrency", "action": "_StoreAction", "nargs": null, "const": null, "default": 2, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv overlay
