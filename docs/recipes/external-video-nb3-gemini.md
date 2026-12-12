@@ -74,7 +74,7 @@ uv run mv handoff run job_cut.json --adapter projects/work/adapter_gemini.json -
    uv run mv gate flashes projects/work/master.mp4
    uv run mv gate tail projects/work/master.mp4
    uv run mv inspect init projects/work/master.mp4 --out projects/work/inspect --id master_v1 \
-       --cuts 2.411,4.383,... --reference ref_a.png@char_a --force
+       --cuts 2.411,4.383 --reference ref_a.png@char_a
    uv run mv inspect check projects/work/inspect/inspect.json --out projects/work/inspect/report
    ```
    - `mv gate flashes` は落雷・決着一閃などの強い演出を追加した版ごとに必ず回し、画面全体の明滅回数が安全目安内に収まることを確認する。
