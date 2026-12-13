@@ -1,6 +1,52 @@
 """目的から既存の道具へ到達するための、実行しないworkflow目録。"""
 
-WORKFLOWS = [{'id': 'workflow.lyric_mv',
+from typing import NotRequired, TypedDict
+
+
+class _Step(TypedDict):
+    capability: str
+    purpose: str
+    required: bool
+
+
+class _Asset(TypedDict):
+    name: str
+    kinds: list[str]
+    purpose: str
+    source: str
+    required: bool
+
+
+class _Starter(TypedDict):
+    id: str
+    kind: str
+    summary: str
+    assets: str
+    commands: list[list[str]]
+    docs: str
+    expected_outputs: list[str]
+    limitations: list[str]
+
+
+class _Workflow(TypedDict):
+    id: str
+    kind: str
+    domain: str
+    maturity: str
+    summary: str
+    docs: str
+    tags: list[str]
+    aliases: list[str]
+    required_inputs: list[str]
+    human_decisions: list[str]
+    asset_expectations: list[_Asset]
+    steps: list[_Step]
+    starters: list[_Starter]
+    alternatives: NotRequired[list[dict[str, str]]]
+    route_status: NotRequired[str]
+
+
+WORKFLOWS: list[_Workflow] = [{'id': 'workflow.lyric_mv',
   'kind': 'workflow',
   'domain': 'video',
   'maturity': 'stable',

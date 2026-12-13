@@ -25,7 +25,7 @@ class MaturityAssessmentError(ValueError):
 
 def load_assessments() -> dict[str, Any]:
     """配布物に同梱した評価記録を読む。素材・外部サービスにはアクセスしない。"""
-    resource = files(__package__).joinpath("maturity_assessments.json")
+    resource = files("orpheus_catalog").joinpath("maturity_assessments.json")
     try:
         return json.loads(resource.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:

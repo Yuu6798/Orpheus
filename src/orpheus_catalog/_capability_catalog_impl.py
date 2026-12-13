@@ -10,7 +10,7 @@ import unicodedata
 from collections import Counter
 from importlib import util as importlib_util
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from .capability_workflows import WORKFLOWS
 from .maturity import VALID_MATURITY, MaturityAssessmentError, apply_assessments
@@ -138,7 +138,26 @@ MV_COMMAND_OVERRIDES = {
     },
 }
 
-MV_RUNTIME = {
+class _Runtime(TypedDict, total=False):
+    external_process: str
+    external_process_note: str
+    network: str
+    network_note: str
+    tools: list[str]
+
+
+class _ModelOverride(TypedDict, total=False):
+    aliases: list[str]
+    summary: str
+    network_mode: str
+    network_note: str
+    external_process_mode: str
+    external_process_note: str
+    tools: list[str]
+    tool_requirements: list[dict[str, str | bool]]
+
+
+MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
     ("workflow", "prepare"): {"network": "never", "external_process": "never",
                               "external_process_note": "選択したローカル記録と素材を照合し設定を書く。描画・検品は次の操作として返す"},
     ("init",): {"external_process": "always", "tools": ["ffmpeg"],
@@ -200,7 +219,7 @@ MV_RUNTIME = {
     ("deliver", "split"): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
 }
 
-MODEL3D_OVERRIDES = {
+MODEL3D_OVERRIDES: dict[str, _ModelOverride] = {
     "check.eyes": {"summary": "頭候補の目の構造を数値と確認画像で調べる。",
                    "aliases": ["目の構造検査", "白目", "瞳", "まぶた", "目の候補を調べる"]},
     "model.eye_rig": {"summary": "目の骨を眼球中心へ置き、瞳のウェイトを左右の目の骨へ割り当てる。",
@@ -278,8 +297,14 @@ def _mode(value: Any, default: str = "never") -> str:
 
 
 def _component_failure(error: Exception, missing_modules: set[str]) -> tuple[str, str]:
-    state = "missing" if isinstance(error, ModuleNotFoundError) and error.name in missing_modules else "broken"
-    return state, f"{type(error).__name__}: {error}"
+    """トップレベルのoptional package自体が無いときだけ ``missing`` にする。
+
+    ``model3d`` はあるが ``model3d.ops`` が無い、または依存moduleが無い場合は、
+    導入済みcomponentが不完全なので ``broken`` とする。
+    """
+    roots = {name.split(".", 1)[0] for name in missing_modules}
+    missing = isinstance(error, ModuleNotFoundError) and error.name in roots
+    return ("missing" if missing else "broken"), f"{type(error).__name__}: {error}"
 
 
 def _argument(action: argparse.Action) -> dict[str, Any]:
@@ -396,7 +421,7 @@ def _mv_capabilities() -> tuple[dict[str, Any], list[dict[str, Any]]]:
     spec_cache: dict[str, bool] = {}
     for path, parser, help_text in _walk_parser(root):
         top = path[0]
-        meta = dict(MV_OVERRIDES.get(top, {}))
+        meta: dict[str, Any] = dict(MV_OVERRIDES.get(top, {}))
         command = MV_COMMAND_OVERRIDES.get(path, {})
         if command:
             meta.update(docs=command.get("docs", meta.get("docs")),
@@ -534,9 +559,9 @@ def build_catalog() -> dict[str, Any]:
                 capabilities.append(item)
                 by_id[item["id"]] = item
     capabilities.sort(key=lambda item: item["id"])
-    workflows = []
+    workflows: list[dict[str, Any]] = []
     for raw in WORKFLOWS:
-        item = copy.deepcopy(raw)
+        item = copy.deepcopy(dict(raw))
         item["availability"] = _workflow_availability(item, by_id)
         item["parameter_readiness"] = _workflow_parameter_readiness(item, by_id)
         workflows.append(item)
@@ -677,7 +702,7 @@ _ACTION_GRAMS = frozenset().union(*(_ngrams_norm(text) for text in (
 )))
 
 
-def _prepare_query(query: str) -> tuple[str, list[str], set[str], bool]:
+def _prepare_query(query: str) -> tuple[str, list[str], frozenset[str], bool]:
     q = _normal(query)
     terms = [term for term in _TERM_SPLIT.split(q) if len(term) >= 2]
     qgrams = _ngrams_norm(q)
@@ -685,7 +710,7 @@ def _prepare_query(query: str) -> tuple[str, list[str], set[str], bool]:
     return q, terms, qgrams, has_intent
 
 
-def _score(query: str, item: dict[str, Any], _prepared: tuple[str, list[str], set[str], bool] | None = None) -> tuple[float, list[str]]:
+def _score(query: str, item: dict[str, Any], _prepared: tuple[str, list[str], frozenset[str], bool] | None = None) -> tuple[float, list[str]]:
     q, terms, qgrams, has_intent = _prepare_query(query) if _prepared is None else _prepared
     reasons: list[str] = []
     score = 0.0
@@ -764,7 +789,7 @@ def search_catalog(catalog: dict[str, Any], query: str, *, domain=None, kind=Non
     candidates = filter_items(catalog, domain=domain, kind=kind, maturity=maturity, available_only=available_only,
                               parameter_status=parameter_status, machine_readable_only=machine_readable_only)
     prepared = _prepare_query(query)
-    ranked = []
+    ranked: list[dict[str, Any]] = []
     for item in candidates:
         score, reasons = _score(query, item, prepared)
         if score >= 10:

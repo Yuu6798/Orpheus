@@ -28,7 +28,7 @@ class EvaluationError(ValueError):
 
 def load_evaluations() -> dict[str, Any]:
     """配布物に同梱した効果の記録を読む。素材・外部サービスにはアクセスしない。"""
-    resource = files(__package__).joinpath("evaluations.json")
+    resource = files("orpheus_catalog").joinpath("evaluations.json")
     try:
         return json.loads(resource.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:

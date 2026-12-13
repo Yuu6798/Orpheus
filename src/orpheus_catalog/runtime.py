@@ -18,6 +18,7 @@ import shutil
 import socket
 import subprocess
 import sys
+from collections.abc import Hashable
 from pathlib import Path
 from typing import Any
 
@@ -67,9 +68,9 @@ class RuntimeProbe:
             raise ValueError("timeout は 0 より大きく 30 秒以下にしてください")
         self.active, self.root, self.timeout = active, Path(root or ROOT).resolve(), float(timeout)
         self.tools = dict(tools or {})
-        self.cache: dict[str, dict[str, Any]] = {}
+        self.cache: dict[Hashable, dict[str, Any]] = {}
 
-    def _cached(self, key: str, function):
+    def _cached(self, key: Hashable, function):
         if key not in self.cache:
             self.cache[key] = function()
         return copy.deepcopy(self.cache[key])
@@ -258,7 +259,11 @@ class RuntimeProbe:
             bundled = self._executable("ffmpeg-bundled", candidate, "bundled", version_args=("-version",),
                                        pattern=r"^ffmpeg version\s+\S+")
             if bundled["status"] == "pass":
-                bundled["version"] = re.search(r"ffmpeg version\s+(\S+)", bundled["version"])[1]
+                match = re.search(r"ffmpeg version\s+(\S+)", bundled["version"])
+                if match is None:
+                    bundled.update(status="fail", reason="同梱 FFmpeg のバージョンを読み取れません")
+                else:
+                    bundled["version"] = match[1]
         warnings = []
         if bundled["status"] != "pass":
             warnings.append("同梱 FFmpeg の版を比較できません。bundled の理由を確認してください")

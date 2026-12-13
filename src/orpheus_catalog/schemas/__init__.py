@@ -29,7 +29,7 @@ def names() -> tuple[str, ...]:
 def _schema_text(name: str) -> str:
     if name not in SCHEMA_FILES:
         raise KeyError(name)
-    resource = files(__package__).joinpath(SCHEMA_FILES[name])
+    resource = files("orpheus_catalog.schemas").joinpath(SCHEMA_FILES[name])
     return resource.read_text(encoding="utf-8")
 
 

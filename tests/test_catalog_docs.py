@@ -87,6 +87,17 @@ def _need_model3d(catalog):
 
 # ---------------------------------------------------------------- 実際のカタログと資料
 
+def test_normalizing_a_document_keeps_its_identity_and_other_cache_independent():
+    first = docs_reader.parse_document("docs/example.md", "# ＭＶ\n\nLyric Motion\n")
+    same = docs_reader.parse_document(first.file, first.text)
+    assert first == same
+    lines = first.normalized
+    assert lines == tuple(docs_reader.normalize(line) for line in first.lines)
+    assert first.normalized is lines
+    assert same == first and same.normalized == lines and same.normalized is not lines
+    assert "_norm_cache" not in repr(first)
+
+
 def test_every_catalog_item_points_to_an_existing_docs_file(catalog):
     items = _items(catalog)
     with_docs = [item for item in items if docs_reader.item_docs(item)]
