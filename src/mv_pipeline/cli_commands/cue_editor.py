@@ -47,7 +47,7 @@ def _check(rows):
     return glyphs, len(notes)
 
 
-def _copy_audio(source, dest):
+def _copy_audio(source, dest, checkpoint):
     """Keep only PCM data. Downsample the envelope as we copy the audio in chunks."""
     import numpy as np
 
@@ -65,6 +65,8 @@ def _copy_audio(source, dest):
             with wave.open(str(dest), "wb") as clip:
                 clip.setparams(track.getparams())
                 while remaining:
+                    if checkpoint:
+                        checkpoint()
                     n = min(remaining, stride * max(1, 65536 // stride))
                     chunk = track.readframes(n)
                     if len(chunk) != n * channels * width:
@@ -86,13 +88,13 @@ def _copy_audio(source, dest):
             "peaks": [round(value * 100 / scale) for value in peaks]}
 
 
-def cue_editor_command(args):
+def cue_editor_command(args, *, checkpoint=None):
     if not math.isfinite(args.fps) or not 1 <= args.fps <= 240:
         raise ValueError("--fps は 1〜240 の有限の数値で指定してください")
     rows = read_json(args.timing)
     letters, count = _check(rows)
     with new_directory(args.out) as root:
-        audio = _copy_audio(args.audio, root / "audio.wav") if args.audio else None
+        audio = _copy_audio(args.audio, root / "audio.wav", checkpoint) if args.audio else None
         data = {"rows": rows, "letters": letters, "fps": args.fps, "audio": audio}
         public = Path(__file__).resolve().parents[1]
         template = (public / "cue_editor.html").read_text(encoding="utf-8")
@@ -100,5 +102,7 @@ def cue_editor_command(args):
         payload = json.dumps(data, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
         page = template.replace("/* ORPHEUS_SCRIPT */", script).replace("__ORPHEUS_DATA__", payload.replace("<", "\\u003c"))
         (root / "edit.html").write_text(page, encoding="utf-8", newline="\n")
+        if checkpoint:
+            checkpoint()
     return {"editor": str(args.out / "edit.html"), "rows": len(rows), "fps": args.fps,
             "glyphs": sum(map(len, letters)), "mora": count, "audio_copied": audio is not None}

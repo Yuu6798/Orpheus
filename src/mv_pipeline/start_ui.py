@@ -18,6 +18,7 @@ SIZES = {"自動 / 前回のまま": "", "横  640 × 360": "640x360", "横  128
 MOTION = {"標準 / 前回のまま": "", "浮き上がる": "float", "強調する": "impact", "残像を重ねる": "echo", "静止": "still"}
 ANCHOR = {"標準 / 前回のまま": "", "下": "lower", "中央": "center", "上": "upper"}
 FILES = {"audio": ("音源", "*.wav *.mp3 *.m4a *.flac *.ogg *.aac"),
+         "cue_sheet": ("発音または文字の台本", "*.json"), "cue_audio": ("試聴用の PCM WAV", "*.wav"),
          "lyrics": ("歌詞または時刻表", "*.lrc *.txt *.json"), "font": ("フォント", "*.ttf *.ttc *.otf"),
          "images": ("静止画", "*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff")}
 
@@ -30,13 +31,14 @@ class Window:
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.face = "Yu Gothic UI" if root.tk.call("tk", "windowingsystem") == "win32" else "TkDefaultFont"
         self.mode = ""
-        self.paths = {key: "" for key in ("audio", "lyrics", "previous", "font")}
+        self.paths = {key: "" for key in ("audio", "lyrics", "previous", "font", "cue_sheet", "cue_audio")}
         self.paths["destination"] = str((Path.cwd() / "projects").absolute())
         self.images = []
         self.reviewed = tk.BooleanVar(root, False)
         self.events = queue.SimpleQueue()
         self.stop = None
         self.result = None
+        self.cue_result = None
         self.result_font = ""
         self.buttons = {}
         self.pick_buttons = {}
@@ -58,7 +60,8 @@ class Window:
 
         modes = tk.Frame(root, bg=BG)
         modes.pack(fill="x", padx=24, pady=(0, 12))
-        for i, (key, name) in enumerate((("demo", "デモを試す"), ("new", "手元の素材で作る"), ("revise", "前の試写を直す"))):
+        for i, (key, name) in enumerate((("demo", "デモを試す"), ("new", "手元の素材で作る"),
+                                         ("revise", "前の試写を直す"), ("cues", "発音と文字"))):
             modes.columnconfigure(i, weight=1, uniform="modes")
             b = self.button(modes, name, lambda m=key: self.select(m))
             b.grid(row=0, column=i, sticky="ew", padx=(0 if not i else 6, 0))
@@ -86,6 +89,8 @@ class Window:
         for row, key, name, tip in (
             (0, "audio", "音源", "WAV、MP3 など"), (0, "previous", "前の試写", "result.json のあるフォルダー"),
             (1, "lyrics", "歌詞", "LRC、時刻表 JSON、試写用テキスト"),
+            (0, "cue_sheet", "台本", "mora または glyphs がある JSON"),
+            (1, "cue_audio", "試聴用音源", "PCM WAV（任意）"),
             (3, "font", "フォント", "自動選択  /  任意"), (5, "destination", "保存先", ""),
         ):
             self.rows[key] = self._file_row(key, name, tip, row)
@@ -106,7 +111,23 @@ class Window:
                                 ("↓", lambda: self.move(1)), ("削除", lambda: self.move(0))):
             self.button(images, label, callback).pack(side="left", padx=(4, 0))
 
-        settings = tk.Frame(self.main, bg=PANEL)
+        self.cue_fields = tk.Frame(self.main, bg=PANEL)
+        pace = tk.Frame(self.cue_fields, bg=PANEL)
+        pace.pack(fill="x", pady=(4, 10))
+        self.label(pace, "1 コマの基準", MUTED).pack(side="left")
+        self.cue_fps = tk.StringVar(root, "24")
+        self.cue_rate = tk.Entry(pace, textvariable=self.cue_fps, width=8, font=(self.face, 10), justify="center",
+                                 bg=FIELD, fg=INK, insertbackground=INK, bd=0)
+        self.cue_rate.pack(side="left", padx=12, ipady=6)
+        self.controls.append(self.cue_rate)
+        self.label(pace, "fps　描画時と同じ値を指定します", MUTED).pack(side="left")
+        for text in ("発音と文字を別々に動かすための編集画面を作ります。",
+                     "試写の行ごとの時刻は「前の試写を直す」で扱います。",
+                     "試聴には 16・24・32 bit の整数 PCM WAV を選びます。",
+                     "台本の内容と選んだ音源は保存先にコピーされます。"):
+            self.label(self.cue_fields, text, MUTED).pack(anchor="w", pady=(0, 3))
+
+        settings = self.settings = tk.Frame(self.main, bg=PANEL)
         settings.grid(row=4, column=0, columnspan=4, sticky="ew", pady=(3, 11))
         for i, (label, values) in enumerate((("画面サイズ", SIZES), ("文字の動き", MOTION), ("文字の位置", ANCHOR))):
             settings.columnconfigure(i, weight=1, uniform="settings")
@@ -150,7 +171,7 @@ class Window:
         body.pack(fill="both", expand=True, padx=24)
         # Keep the navigation, status and actions visible even on short screens.
         heights, widths = [], []
-        for mode in ("new", "revise", "demo"):
+        for mode in ("new", "revise", "cues", "demo"):
             self.select(mode)
             root.update_idletasks()
             heights.append(self.main.winfo_reqheight())
@@ -273,8 +294,9 @@ class Window:
         self.viewport.yview_moveto(0)
         for name, button in self.buttons.items():
             button.configure(bg=MINT if mode == name else "#283340", fg=BG if mode == name else INK)
-        for name in ("audio", "previous", "lyrics"):
+        for name in ("audio", "previous", "lyrics", "cue_sheet", "cue_audio"):
             self.rows[name].grid_remove()
+        self.cue_fields.grid_remove()
         self.demo.grid_remove()
         self.confirm.grid_remove()
         self.image_row.grid_remove()
@@ -288,7 +310,17 @@ class Window:
         self.tempo.configure(state="disabled" if mode == "demo" else "normal")
         self.bpm_label.configure(text="BPM（空欄で継続）" if mode == "revise" else "BPM（任意）")
         self.bpm.set("120" if mode == "demo" else bpm)
-        if mode == "demo":
+        if mode == "cues":
+            self.settings.grid_remove()
+            self.rows["font"].grid_remove()
+        else:
+            self.settings.grid()
+            self.rows["font"].grid()
+        if mode == "cues":
+            self.rows["cue_sheet"].grid()
+            self.rows["cue_audio"].grid()
+            self.cue_fields.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(3, 12))
+        elif mode == "demo":
             self.demo.grid(row=0, column=0, columnspan=4, rowspan=3, sticky="ew", pady=(0, 7))
             if mode not in self.forms:
                 self.options[0].current(1)
@@ -302,13 +334,16 @@ class Window:
                 self.set_path("previous", self.result["project"])
         self.root.after_idle(self._fit)
         self.status.configure(text={"demo": "保存先に新しいフォルダーを作成します。完成後に動画の再生と歌詞の編集ができます。",
+                                    "cues": "台本の時刻を調整します。動画の書き出しは lipsync と lyric-motion を使います。",
                                     "new": "画像は上から順に表示します。時刻のない歌詞は試写用に仮配置します。",
                                     "revise": "変えたい項目だけ選びます。歌詞と画像を空欄にすると前回の素材を使います。"}[mode], fg=MUTED)
         self.update_action()
+        self.progress(5 if self.current_result() else 0)
+        self.show_result()
 
     def update_action(self):
         title = "デモを作る" if self.mode == "demo" else "確認した時刻で書き出す" if self.reviewed.get() else "試写を作る"
-        self.go.configure(text=title)
+        self.go.configure(text="編集画面を作る" if self.mode == "cues" else title)
 
     def set_path(self, key, path):
         self.paths[key] = path
@@ -356,6 +391,9 @@ class Window:
         self.refresh_images(index + delta)
 
     def request(self):
+        if self.mode == "cues":
+            return Request(destination=Path(self.paths["destination"]), mode="cues", audio=self.paths["cue_audio"],
+                           lyrics=self.paths["cue_sheet"], fps=self.cue_fps.get())
         size, motion, anchor = [options[item.get()] for item, options in zip(self.options, (SIZES, MOTION, ANCHOR))]
         return Request(destination=Path(self.paths["destination"]), mode=self.mode,
                        audio=self.paths["audio"], previous=self.paths["previous"], lyrics=self.paths["lyrics"],
@@ -419,8 +457,12 @@ class Window:
             self.update_action()
             if event == "error":
                 self.progress(0)
-                self.status.configure(fg=GOLD, text="書き出しは完了していません。" + (" 下のボタンは前の動画を開きます。" if self.result else ""))
+                self.status.configure(fg=GOLD, text="処理は完了していません。" + (" 下のボタンは前回の結果を開きます。" if self.current_result() else ""))
                 messagebox.showwarning("Orpheus", data, parent=self.root)
+            elif self.mode == "cues":
+                self.cue_result = data
+                self.progress(5)
+                self.status.configure(text=f"編集画面を作りました　{data['rows']} 行　{data['mora']} 音　{data['glyphs']} 文字", fg=MINT)
             else:
                 self.result = data
                 self.result_font = self.pending_font
@@ -428,14 +470,27 @@ class Window:
                 name = {"unreviewed": "試写版", "user_confirmed": "確認後の動画", "synthetic_fixture": "合成デモ"}[data["review"]]
                 note = "    拍の照合なし" if data["omitted"] else ""
                 self.status.configure(text=f"{name}を書き出しました    {data['size'][0]} × {data['size'][1]}    {data['lines']} 行{note}", fg=MINT)
-            if self.result:
-                self.open_review.pack(side="left")
-                self.open_folder.pack(side="left", padx=8)
-                self.revise.pack(side="left")
+            self.show_result()
             return
 
+    def current_result(self):
+        return self.cue_result if self.mode == "cues" else self.result
+
+    def show_result(self):
+        # A cue sheet is never a song project. Keep the last output of each kind
+        # available when switching modes or after a failed run.
+        self.open_review.pack_forget()
+        self.open_folder.pack_forget()
+        self.revise.pack_forget()
+        if self.current_result():
+            self.open_review.configure(text="編集画面を開く" if self.mode == "cues" else "再生と歌詞編集")
+            self.open_review.pack(side="left")
+            self.open_folder.pack(side="left", padx=8)
+            if self.mode != "cues":
+                self.revise.pack(side="left")
+
     def open_result(self, key):
-        path = Path(self.result[key])
+        path = Path(self.current_result()[key])
         if not path.exists() or not webbrowser.open(path.as_uri()):
             messagebox.showinfo("出力先", str(path), parent=self.root)
 
