@@ -5,7 +5,7 @@ import shutil
 import uuid
 from pathlib import Path
 
-from . import __version__, media, validate
+from . import __version__, media, render_journal, validate
 from .creation import project_build
 from .io import REPO, PipelineError, RecoveryError, atomic_json, input_error, read_json, require_renderer, run, safe_path, sha256
 from .normalize import alignment, apply_edits
@@ -68,7 +68,9 @@ def save_analysis(root, a, raw=False):
     result = apply_edits(a, read_json(edits_path)) if edits_path.exists() else a
     validate.analysis(result, root)
     atomic_json(root / "analysis.json", result)
-    Runner(root).stale("storyboard", "render", "verify")
+    runner = Runner(root)
+    runner.record_input("analysis")
+    runner.stale("storyboard", "render", "verify")
 
 
 def analyze(root):
@@ -182,9 +184,8 @@ def import_storyboard(root, path):
     validate.storyboard(data, a, sha256(root / "analysis.json"))
     atomic_json(root / "storyboard.json", data)
     runner = Runner(root)
+    runner.record_input("storyboard")
     runner.stale("render", "verify")
-    runner.job["stages"]["storyboard"] = {"status": "succeeded", "outputs": {"storyboard.json": sha256(root / "storyboard.json")}}
-    runner.save()
 
 
 def import_assets(root, path):
@@ -206,7 +207,9 @@ def import_assets(root, path):
         pending &= {a["asset_id"] for a in data["assets"]}
         atomic_json(review_file, {"changed": sorted(changed), "review_required": sorted(pending | (affected - changed))})
     atomic_json(old_path, data)
-    Runner(root).stale("render", "verify")
+    runner = Runner(root)
+    runner.record_input("assets")
+    runner.stale("render", "verify")
 
 
 def export_brief(root):
@@ -242,8 +245,10 @@ def prepare_run(root, profile):
             raise PipelineError(f"Reference images changed; review dependent images and run confirm-assets: {pending}")
         if pending:
             warnings.append(f"Reference image review pending: {pending}")
-    key = cache_key("render", [sha256(root / f"{k}.json") for k in ["analysis", "storyboard", "assets"]],
-                    {"profile": profile, "versions": renderer_fingerprint(), "pipeline": __version__})
+    timings = root / "edits/timings.json"
+    key = cache_key("render", [sha256(root / f"{k}.json") for k in ["project", "analysis", "storyboard", "assets"]],
+                    {"profile": profile, "versions": renderer_fingerprint(), "pipeline": __version__,
+                     "timings": sha256(timings) if timings.exists() else None, "warnings": warnings})
     return a, s, images, rows, warnings, key
 
 
@@ -269,6 +274,7 @@ def snapshot(root, a, s, images, rows, warnings, profile):
 
 
 def render(root, profile="final", studio=False, *, studio_stdout=None):
+    validate.require(profile in ("preview", "final"), "描画方法は preview または final を指定してください。")
     a, s, images, rows, warnings, key = prepare_run(root, profile)
     runner = Runner(root)
     if studio:
@@ -279,14 +285,18 @@ def render(root, profile="final", studio=False, *, studio_stdout=None):
         return subprocess.run([media.node(), str(cli), "studio", str(REPO / "renderer/src/index.tsx"),
                                "--props", str(folder / "props.json"), "--public-dir", str(folder / "public")],
                               cwd=REPO, shell=False, check=True, stdout=studio_stdout)
+    for name in ("analysis", "storyboard", "assets"):
+        if runner.job["stages"].get(name, {}).get("status") == "waiting_input":
+            runner.record_input(name)
+
     def action():
         folder = snapshot(root, a, s, images, rows, warnings, profile)
-        runner.job["current_run_id"] = folder.name
-        runner.job["render_profile"] = profile
+        runner.job["stages"]["render"].update(profile=profile, run_id=folder.name)
         runner.save()
         temp = folder / "video.tmp.mp4"
         run([media.node(), REPO / "renderer/render.mjs", folder / "props.json", folder / "public", temp], folder / "render.log", cwd=REPO)
         report = media.verify_video(temp, folder / "public/audio.wav", s["render"])
+        validate.require(report.get("technical_pass") is True, "描画後の動画検査に失敗しました。")
         report["warnings"] = warnings
         report["profile"] = profile
         report["input_hashes"] = {k: sha256(root / f"{k}.json") for k in ["analysis", "storyboard", "assets"]}
@@ -299,8 +309,7 @@ def render(root, profile="final", studio=False, *, studio_stdout=None):
         return [(folder / "video.mp4").relative_to(root).as_posix()] + [
             p.relative_to(root).as_posix() for p in sorted(folder.rglob("*"))
             if p.is_file() and p.name != "video.mp4"]
-    paths = runner.execute("render", key, action)
-    return root / paths[0]
+    return render_journal.execute(runner, profile, key, action)
 
 
 def _current_input_status(root, folder, profile=None):

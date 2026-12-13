@@ -57,7 +57,11 @@ def test_cli_lists_every_record_and_filters_by_target(capsys):
     assert result["count"] == 1 and [record["id"] for record in result["evaluations"]] == [ONE_IMAGE]
     assert result["evaluations"][0]["results"][0]["metric"] == "tokens"
 
-    code, envelope = _main(capsys, "evaluations", "--target", "mv.render")     # ある ID でも、記録が無ければ 0 件
+    code, envelope = _main(capsys, "evaluations", "--target", "mv.render")
+    expected = [r for r in _document()["evaluations"] if "mv.render" in r["targets"]]
+    assert code == 0 and expected and envelope["result"]["evaluations"] == expected
+
+    code, envelope = _main(capsys, "evaluations", "--target", "mv.fx")         # 親には子の評価を含めない
     assert code == 0 and envelope["result"]["count"] == 0 and envelope["result"]["evaluations"] == []
 
     code, envelope = _main(capsys, "evaluations", "--target", "mv.no-such-command")
@@ -72,7 +76,9 @@ def test_show_carries_the_summary_only_on_the_targets(capsys):
     catalog = build_catalog()
     assert validation_errors("catalog", catalog) == []
     assert get_item(catalog, "mv.fx.quick")["evaluations"] == [summary]
-    assert "evaluations" not in get_item(catalog, "mv.render")
+    render_records = get_item(catalog, "mv.render")["evaluations"]
+    assert summary not in render_records
+    assert any(item["id"] == "eval.render.recovery.2026-12-13" for item in render_records)
     assert "evaluations" not in get_item(catalog, "mv.fx")                      # 親や兄弟へは広げない
 
     code, envelope = _main(capsys, "search", "一枚の画像から動画を作る", "--limit", "3", "--brief")
