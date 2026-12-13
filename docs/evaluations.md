@@ -44,6 +44,7 @@ PR の本文だけに書いた結果は、資料を読んで動くエージェ�
 | `eval.model3d.plan-examples.2026-12-13` | 2026-12-13 | 3D 操作が受け取れた設定を、計画時の検査が誤って拒んでいないか | 合成テストと追加したレシピで 151 操作の例を照合。関数が戻った 525 回の設定について、計画時の拒否は 0 件。 | `workflow.character_3d`・`model3d.plan` |
 | `eval.song.selected-ffmpeg.2026-12-13` | 2026-12-13 | 起動はできても歌詞 MV を作れない FFmpeg を、素材の処理より前に特定できるか | 機能の足りない 2 構成とも、出力途中の IO_ERROR から事前の DEPENDENCY_ERROR に変わった。既定の構成ではデモが完成。 | `mv.song` |
 | `eval.song.short-window.2026-12-13` | 2026-12-13 | 画面の高さが足りないとき、大きな文字でも試写の設定と操作ボタンまで移動できるか | 変更前は 15 条件中 12 条件で最小高さが領域を超えた。変更後は全 15 条件で最後の欄と操作ボタンを確認できた。 | `mv.song` |
+| `eval.workflow.inspection-fields.2026-12-13` | 2026-12-13 | 対象のハッシュだけが一致する壊れた検品記録が、問題なしと扱われないか | 変更前は 7 例を clean と扱い 7 例で例外。変更後は不正な 14 例を fail とし、正常な 3 状態を区別した。 | `mv.workflow.check`・`mv.inspect.check` |
 | `eval.catalog.first-run.2026-12-13` | 2026-12-13 | 起動画面を探す言葉から試写の作り方にたどり着けるか。ほかのデモも選べるか | 起動の 18 問は先頭が 0 → 18、別の言い方は 1 → 10 / 13。従来の 52 問と全 258 ID は維持。 | `mv.song`・`mv.fx.demo`・`mv.dance.demo`・`mv.inspect.demo`・`mv.gate.demo` |
 | `eval.song.migrate-encode.2026-12-13` | 2026-12-13 | Windows の圧縮設定の変更より前に作った試写を開いたとき、同じものと異なるものは何か | 旧版と新版で映像のバイト列は異なるが、歌詞画像 288 枚と AAC は一致。新版の 2 回は同じ MP4 になった。 | `mv.song`・`mv.overlay` |
 | `eval.decode.stalled-pipe.2026-12-13` | 2026-12-13 | 動画の読み込みが止まったら検品や合成を中断できるか。通常のコマは変わらないか | 停止を模した 3 経路すべてで時間切れを通知。合成動画を読み出した 5 経路で、比較した 370 組の RGB がすべて一致した。 | `mv.fx.compare`・`workflow.inspect_and_repair`・`workflow.dance_edit` |

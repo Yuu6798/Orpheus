@@ -345,6 +345,42 @@ def test_the_inspection_stage_appears_only_when_planned_or_given(mv, tmp_path):
     assert row["required"] is False and row["status"] == "pending" and row["inspection_state"] == "stale"
 
 
+def test_matching_hash_cannot_make_an_invalid_inspection_clean(mv, tmp_path):
+    root, _ = mv
+    plan = workflow.create_plan(root, "lyric-mv", out=tmp_path / "plan.json", inspection="required")["plan"]
+    digest = sha256(journal_fixture(root) / "video.mp4")
+    path = inspect_report(tmp_path / "seen.json", [digest], overall="clean", events=0)
+    good = read_json(path)
+    cases = [
+        {"overall": "unknown"}, {"overall": None}, {"summary": {}}, {"summary": {"events": 1}},
+        {"summary": {"events": False}}, {"summary": {"events": -1}}, {"events": [{}]}, {"skipped": [{}]},
+        {"overall": "clean_with_skips"}, {"clips": [None]}, {"clips": [{"sha256": digest, "decode": {"ok": False}}]},
+        {"clips": [{"sha256": digest}, {"sha256": "broken"}]}, {"clips": []}, {"skipped": None},
+        {"summary": None}, {"run": "bad"}, {"run": {"inputs": [None]}}, {"vlm": "bad"},
+        {"summary": {"events": 0, "cues": "bad"}}, {"vlm": {"frames": "bad"}},
+        {"summary": {"events": 0, "cues": {"events_without_cue": 1}}},
+    ]
+    for changes in cases:
+        atomic_json(path, {**good, **changes})
+        report = workflow.check(plan, inspect_reports=[path])
+        row = rows(report)["inspection"]
+        assert report["overall"] == "failed" and row["status"] == "fail", changes
+        assert not report["requirements_met"] and not report["accepted"]
+        assert "検品記録" in row["summary"] and path.name in row["summary"]
+        assert row.get("inspection_state") != "clean"
+
+    # Decoder errors are review items even when no events were detected.
+    for status, fields in [
+        ("review", {"clips": [{"sha256": digest, "decode": {"ok": False}}]}),
+        ("clean_with_skips", {"skipped": [{"check": "motion"}]}),
+        ("clean", {}),
+    ]:
+        atomic_json(path, {**good, **fields, "overall": status})
+        report = workflow.check(plan, inspect_reports=[path])
+        assert report["overall"] == "complete" and not report["accepted"]
+        assert rows(report)["inspection"]["inspection_state"] == status
+
+
 def test_a_required_inspection_needs_a_report_of_the_final_video(mv, tmp_path):
     root, _ = mv
     plan = Path(workflow.create_plan(root, "lyric-mv", out=tmp_path / "plan.json", inspection="required")["plan"])

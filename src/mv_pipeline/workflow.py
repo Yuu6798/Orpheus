@@ -11,6 +11,8 @@ from pathlib import Path
 from . import validate
 from .fx.timeline import frame_count
 from .io import PipelineError, atomic_json, read_json, safe_path, sha256
+from .workflow_inspection import INSPECT_REPORT as INSPECT_REPORT
+from .workflow_inspection import inspect_record
 
 SCHEMA = "orpheus-workflow/0.1"
 PURPOSES = ("lyric-mv", "dance-edit", "fx-timeline")
@@ -18,7 +20,6 @@ OMITTABLE = {"beats", "lyrics"}
 STAGES = ("inputs", "beats", "lyrics", "direction", "assets", "render", "verification")
 INSPECTION = "inspection"          # 検品（mv inspect）の行。計画の inspection か --inspect-report があるときだけ出す
 INSPECTION_MODES = ("optional", "required")
-INSPECT_REPORT = "inspect-report/0.1"
 SCOPE = "必要工程と現在の入力・出力の証拠を照合します。演出の良し悪し、実曲の同期精度、作品採用は判定しません。"
 
 
@@ -173,8 +174,9 @@ def _attempt(rows, stage, action):
         return action()
     except (PipelineError, OSError, ValueError, KeyError, TypeError) as error:
         _set(rows, stage, "fail", str(error))
-        if getattr(error, "recovery_inputs", None):
-            rows[stage]["required_inputs"] = error.recovery_inputs
+        required = getattr(error, "recovery_inputs", None)
+        if required:
+            rows[stage]["required_inputs"] = required
         return None
 
 
@@ -283,7 +285,10 @@ def _timeline_matches(sp, record, manifest):
     data = sp.data
     _validate_timeline(record)
     # align は後から足した任意の欄。無い timeline（前の版の run）は "beat" として比べる
-    record = {**record, **{key: [{"align": "beat", **item} for item in record[key]] for key in ("seam_info", "flash_info") if key in record}}
+    record = dict(record)
+    for name in ("seam_info", "flash_info"):
+        if name in record:
+            record[name] = [{"align": "beat", **item} for item in record[name]]
     size = [data["output"]["width"], data["output"]["height"]]
     fps, duration = data["output"]["fps"], data["duration_s"]
     interval = {"start": 0.0, "duration": duration, "frames": frame_count(duration, fps)}
@@ -321,8 +326,8 @@ def _timeline_matches(sp, record, manifest):
             validate.require(row.get(key) == value, f"timeline lyric {key} differs from spec: {line.text}")
     if manifest.get("hooks"):
         finished = record.get("finished")
-        validate.require(isinstance(finished, dict) and isinstance(finished.get("hooks"), dict),
-                         "timeline is missing the recorded finishing hook")
+        if not isinstance(finished, dict) or not isinstance(finished.get("hooks"), dict):
+            raise PipelineError("timeline is missing the recorded finishing hook")
         validate.require(finished["hooks"].get("sha256") == manifest["hooks"]["sha256"], "timeline finishing hook differs from render")
     else:
         validate.require(record.get("finished") is None, "timeline contains an unrecorded finishing hook")
@@ -466,27 +471,7 @@ def _inspection(rows, reports, media):
     entries = []
     for report_path in reports:
         report_path = Path(report_path).resolve()
-        data = _object(report_path)
-        validate.require(data.get("schema_version") == INSPECT_REPORT, f"Not an mv inspect report ({INSPECT_REPORT}): {report_path}")
-        seen = {clip.get("sha256") for clip in data.get("clips", [])}
-        run = data.get("run") or {}
-        spec = next((item.get("sha256") for item in run.get("inputs", []) if item.get("role") == "dance_spec"), None)
-        current = bool(seen) and bool(media.get("assets")) and seen <= media["assets"]   # 見た動画がどれも今の素材
-        if final and final in seen:
-            target = "final_video"
-        elif spec and spec == media.get("spec_sha256") and current:     # spec の JSON は素材をパスで指すだけ。同じパスで差し替えた
-            target = "spec_sources"                                     # 素材は spec の sha256 では分からないので、見た動画も照らす
-        elif current:
-            target = "assets"
-        else:
-            target = None
-        summary = data.get("summary", {})
-        frames = (data.get("vlm") or {}).get("frames") or {}
-        entries.append({"report": str(report_path), "run_id": run.get("id"), "finished_at": run.get("finished_at"),
-                        "overall": data.get("overall"), "target": target, "events": summary.get("events"),
-                        "events_without_cue": (summary.get("cues") or {}).get("events_without_cue"),
-                        "skipped": len(data.get("skipped", [])), "vlm": (data.get("vlm") or {}).get("status"),
-                        "vlm_unsent": frames.get("events_unsent")})
+        entries.append(inspect_record(_object(report_path), report_path, final, media))
     rows[INSPECTION]["inspections"] = entries
     matched = [entry for entry in entries if entry["target"]]
     if not matched:
@@ -503,7 +488,9 @@ def _inspection(rows, reports, media):
     labels = {"final_video": "最終動画", "spec_sources": "spec の素材", "assets": "素材"}
     parts = []
     for entry in matched:
-        detail = (f"{labels[entry['target']]}を検品（{entry['run_id'] or '記録なし'}・{entry['finished_at'] or '時刻なし'}）: "
+        target = entry["target"]
+        assert target is not None  # Filtered when matching the supplied reports.
+        detail = (f"{labels[target]}を検品（{entry['run_id'] or '記録なし'}・{entry['finished_at'] or '時刻なし'}）: "
                   f"{entry['overall']}・要確認 {entry['events']} 件")
         if entry["events_without_cue"] is not None:
             detail += f"（演出と重ならない {entry['events_without_cue']} 件）"
@@ -552,21 +539,23 @@ def check(plan_path, run_dir=None, gate_config=None, out=None, inspect_reports=(
               "failed": failed, "missing": missing, "omitted": omitted, "stages": list(rows.values())}
     report["recovery"] = _recovery(path, plan, target, rows, media, run_dir=run_dir, gate_config=gate_config,
                                     fx_evidence=fx_evidence, out=out, inspect_reports=inspect_reports)
+    review_checks = []
     if gate is not None:
         report["gate"] = gate
-        report["review_checks"] = [row for row in gate["checks"] if row["status"] != "pass"]
+        review_checks = [row for row in gate["checks"] if row["status"] != "pass"]
+        report["review_checks"] = review_checks
     if out is not None:
         folder = Path(out).resolve()
         report["report"] = str(folder / "workflow_report.json")
         atomic_json(folder / "workflow_report.json", report)
         text = [f"# 制作工程: {overall}", "", SCOPE, "", f"対象: `{target}`", "", "| 工程 | 状態 | 確認結果 |", "| --- | --- | --- |"]
         for row in rows.values():
-            detail = row["summary"] + (f" / 省略理由: {row['omission_reason']}" if row.get("omission_reason") else "")
+            detail = str(row["summary"]) + (f" / 省略理由: {row['omission_reason']}" if row.get("omission_reason") else "")
             detail = detail.replace("|", "\\|").replace("\n", " ")
             text.append(f"| {row['title']} | {row['status']} | {detail} |")
-        if report.get("review_checks"):
+        if review_checks:
             text.extend(["", "## 未検査・要確認・不合格", ""])
-            for item in report["review_checks"]:
+            for item in review_checks:
                 text.append(f"- {item['check']} ({item['status']}) — {item['summary']}")
         (folder / "workflow_report.md").write_text("\n".join(text) + "\n", encoding="utf-8")
     return report

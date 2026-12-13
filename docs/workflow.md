@@ -229,6 +229,7 @@ uv run mv workflow check projects/dance-a/workflow.json --run … --gate-config 
 ```
 
 - **検品の行**（`inspection`）は、計画の `inspection` が `optional` か `required` のとき、または `--inspect-report` を渡したとき（`optional` として）だけ出る。必須にするかは制作ごとに決める（`required` なら、合う検品の記録が無いと `incomplete`）。
+- **読めない記録**は検品の工程を `fail` にする。たとえば結果が不明なもの、`clean` と書かれていても要確認の出来事や未実施の検査が残るもの、動画のハッシュが壊れているもの。表示された欄を確認し、必要に応じて `mv inspect check` をやり直す。検品の結果が `review` でも、正しい記録で対象が一致すれば検品を実施したと扱う。
 - **照合**: 渡した報告（`inspect-report/0.1`。何度でも渡せる）が、今の何を見たものかを sha256 で確かめる。
   - 最終動画（標準 MV の `runs/<run_id>/video.mp4`、dance の run の `dance.mp4`）を見た報告 → `final_video`
   - dance で、今の spec の素材を見た報告（報告の `run.inputs` の spec の sha256 が今の spec と同じで、見た動画がどれも今の素材の sha256 に入る）→ `spec_sources`。spec の JSON は素材をパスで指すだけなので、同じパスで差し替えた素材は spec の sha256 では見分けられず、見た動画の sha256 も照らす
