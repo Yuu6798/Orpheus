@@ -235,6 +235,9 @@ def test_the_record_loads_as_dance_and_timeline_beats(tmp_path):
     (("--bpm", "120", "--phase", "0.25", "--fair-refine"), "--fair-refine"),
     (("--bpm", "120", "--phase", "0.25", "--beats-per-bar", "0"), "--beats-per-bar"),
     (("--bpm", "0", "--phase", "0.25"), "--bpm"),
+    (("--bpm", "inf", "--phase", "0"), "--bpm"),
+    (("--bpm", "120", "--phase", "inf"), "--phase"),
+    (("--bpm-min", "120", "--bpm-max", "inf"), "--bpm-max"),
 ])
 def test_bad_arguments_are_refused(tmp_path, args, message):
     audio = clicks(tmp_path / "song.wav")

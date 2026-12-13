@@ -74,10 +74,10 @@ def to_db(rms):
 
 def measure(samples, rate=RATE, window_s=WINDOW_S, floor_db=FLOOR_DB):
     """音の終わりの数（記録の measure の欄）。"""
-    if not window_s > 0:
-        raise PipelineError(f"--window は 0 より大きい秒にしてください: {window_s}")
-    if not floor_db < 0:
-        raise PipelineError(f"--floor-db は負の dB にしてください（いちばん大きい窓からの下がり幅）: {floor_db}")
+    if not math.isfinite(window_s) or window_s <= 0:
+        raise PipelineError(f"--window は 0 より大きい有限の秒数にしてください: {window_s}")
+    if not math.isfinite(floor_db) or floor_db >= 0:
+        raise PipelineError(f"--floor-db は負の有限な dB 値にしてください（いちばん大きい窓からの下がり幅）: {floor_db}")
     starts, rms, zero, size = windows(samples, rate, window_s)
     seconds = len(samples) / rate
     db = to_db(rms)
