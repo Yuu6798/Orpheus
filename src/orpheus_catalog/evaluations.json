@@ -1637,6 +1637,45 @@
       "source": "ローカルでの合成試験と追加の計画・実行例（test_m3d_planned_operations.py）。"
     },
     {
+      "id": "eval.audio.finite-settings.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.audio.end",
+        "mv.audio.grid",
+        "mv.audio.lows"
+      ],
+      "question": "音声の分析で無限大の設定を見つけたときに、原因の項目を示せるか",
+      "design": "Windows で 4 秒・16 kHz の合成音源に対し、拍の換算・探索で 3 通り、低音で 4 通り、曲末で 2 通りの無限大の指定を使った。通常設定の 3 コマンドは書き出した記録全体を SHA-256 で比較。",
+      "results": [
+        {
+          "metric": "actionable",
+          "label": "無限大の指定にオプション名を含む案内を返した場合（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 9,
+          "n": 9
+        },
+        {
+          "metric": "preserved",
+          "label": "通常の解析記録の SHA-256 が一致した組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "変更後は不正な設定 9 例で対象の項目を案内。通常設定の記録は 3 組とも同一。",
+      "limitations": [
+        "以前も不正な設定の結果は保存されなかったが、ゼロ除算や配列の大きさ、JSON 保存のエラーなどになった。"
+      ],
+      "not_measured": [
+        "実曲での推定精度、あらゆる極端な数値での処理"
+      ],
+      "source": "合成した短い WAV と音声の 3 コマンド。"
+    },
+    {
       "id": "eval.song.selected-ffmpeg.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",

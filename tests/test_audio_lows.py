@@ -70,7 +70,9 @@ def test_a_wider_band_or_a_deeper_drop_changes_what_counts():
     assert lows.measure(song, window_s=0.5, band=(1000.0, 3000.0))["drops"] == []   # 高い帯は抜けない
     assert len(lows.measure(song, window_s=0.5, drop_db=200.0)["drops"]) == 0
     for kwargs, word in (({"window_s": 0}, "window"), ({"band": (150.0, 20.0)}, "band"), ({"drop_db": 0}, "drop-db"),
-                         ({"floor_db": 1}, "floor-db")):
+                         ({"floor_db": 1}, "floor-db"), ({"floor_db": float("-inf")}, "floor-db"),
+                         ({"window_s": float("inf")}, "window"), ({"band": (20, float("inf"))}, "band"),
+                         ({"drop_db": float("inf")}, "drop-db")):
         with pytest.raises(PipelineError, match=word):
             lows.measure(song, **kwargs)
 

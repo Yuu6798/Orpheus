@@ -78,7 +78,8 @@ def test_quiet_tails_below_the_floor_do_not_count():
     assert audio_end.measure(loud)["cut_while_sounding"]                           # 最後の窓まで鳴っている
     silent = audio_end.measure(np.zeros(rate, np.float32))
     assert silent["end_s"] == 0.0 and silent["peak_dbfs"] is None and silent["digital_silence_from_s"] == 0.0
-    for kwargs, word in (({"window_s": 0}, "window"), ({"floor_db": 3}, "floor-db")):
+    for kwargs, word in (({"window_s": 0}, "window"), ({"floor_db": 3}, "floor-db"),
+                         ({"window_s": float("inf")}, "window"), ({"floor_db": float("-inf")}, "floor-db")):
         with pytest.raises(PipelineError, match=word):
             audio_end.measure(loud, **kwargs)
 
