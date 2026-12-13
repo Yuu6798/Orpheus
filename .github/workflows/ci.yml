@@ -54,6 +54,10 @@ jobs:
       - name: Check errors for missing uv, setup failure and unavailable FFmpeg
         if: runner.os == 'Windows'
         run: python .github/check-windows-start.py
+      - name: Install the preview with uv and with Python alone, then reopen offline
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: .venv-orpheus\Scripts\python.exe -I -X utf8 .github\check-windows-preview.py
 
   python:
     # README が宣言する Python 3.11〜3.13 の両端で音声解析・FX・model3d を検証する。
