@@ -233,11 +233,10 @@ jobs:
   render-smoke:
     # 合成素材 (mv demo) で Python -> Remotion -> MP4 -> verify の一気通貫を実描画する。
     # 画素/フォント一致は検証しない (technical_pass = 構造検査のみ)。
-    # 初回 runner で Chrome Headless Shell が起動するか未確認のため、結果は失敗しても CI 全体を落とさない。
+    # Chrome の取得、描画、再検査、完了確認のいずれの失敗も CI の失敗にする。
     needs: [python, node]
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    continue-on-error: true
     env:
       UV_PYTHON: '3.12'
       UV_PYTHON_DOWNLOADS: never

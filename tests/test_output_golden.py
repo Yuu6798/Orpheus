@@ -15,7 +15,7 @@ MP4 のバイト列は比べない。同じコマと引数でも、ffmpeg（x264
 render.log は時刻と秒を持つので比べない。
 
 浮動小数の演算と画像の読み書きは環境（OS・Python・OpenCV・numpy・Pillow・同梱の ffmpeg。CPU の命令でも最後のビットが変わりうる）で
-変わりうるので、記録は環境ごとに持つ。記録の無い環境では飛ばす（理由に値を出す）。意図して出力を
+変わりうるので、記録は環境ごとに持つ。記録の無い環境では飛ばす（理由に環境と比較方法を出す）。意図して出力を
 変えたときは ORPHEUS_UPDATE_GOLDEN=1 で走らせて、この環境の記録を書き直す。"""
 import hashlib
 import json
@@ -57,7 +57,7 @@ def check(name, values):
         return
     expected = records.get(env, {}).get(name)
     if expected is None:
-        pytest.skip(f"出力の金型の記録が無い環境です（比べていない）: {json.dumps({env: {name: values}}, sort_keys=True)}")
+        pytest.skip(f"出力を未比較（{env}, {name}）。同じ PC での比較は uv run --no-sync python tools/check_golden.py")
     assert values == expected, f"{name} の出力が金型と違います（{env}）: {sorted(k for k in values if values[k] != expected.get(k))}"
 
 
