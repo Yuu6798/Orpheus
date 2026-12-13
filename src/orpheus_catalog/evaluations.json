@@ -1571,6 +1571,120 @@
         "横幅が最小幅に満たない端末の表示、操作時間、支援技術との連携"
       ],
       "source": "Windows のデスクトップ画面におけるウィンドウの寸法、各欄とボタンの表示位置と選択範囲の記録。"
+    },
+    {
+      "id": "eval.catalog.first-run.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "起動画面を探す言葉から試写の作り方にたどり着けるか。ほかのデモも選べるか",
+      "targets": [
+        "mv.song",
+        "mv.fx.demo",
+        "mv.dance.demo",
+        "mv.inspect.demo",
+        "mv.gate.demo"
+      ],
+      "design": "3D 込みのカタログを使い、実行時の調査なしで先頭の候補を変更前後で比較。起動の 18 問は tests/test_first_run_discovery.py に掲載。別の言い方 13 問、ほかのデモ・対象外 20 問、従来の検索例 52 問と全 ID も確認。対象外は候補なしを正解とした。さらに、別の目的 29 問で mv.song が先頭になった数を集計。グループ間に重複がある。",
+      "results": [
+        {
+          "metric": "launcher_before",
+          "label": "起動画面の検索（変更前）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 0,
+          "n": 18
+        },
+        {
+          "metric": "launcher_after",
+          "label": "起動画面の検索（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 18,
+          "n": 18
+        },
+        {
+          "metric": "extra_near_before",
+          "label": "起動に関する別の言い方（変更前）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 1,
+          "n": 13
+        },
+        {
+          "metric": "extra_near_after",
+          "label": "起動に関する別の言い方（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 10,
+          "n": 13
+        },
+        {
+          "metric": "other_before",
+          "label": "ほかのデモと対象外（変更前）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 18,
+          "n": 20
+        },
+        {
+          "metric": "other_after",
+          "label": "ほかのデモと対象外（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 19,
+          "n": 20
+        },
+        {
+          "metric": "legacy_before",
+          "label": "従来の編集、制作工程と対象外（変更前）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 52,
+          "n": 52
+        },
+        {
+          "metric": "legacy_after",
+          "label": "従来の編集、制作工程と対象外（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 52,
+          "n": 52
+        },
+        {
+          "metric": "extra_other_before",
+          "label": "別の用途で試写作成が先頭に出た例（変更前）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 1,
+          "n": 29
+        },
+        {
+          "metric": "extra_other_after",
+          "label": "別の用途で試写作成が先頭に出た例（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 1,
+          "n": 29
+        },
+        {
+          "metric": "id",
+          "label": "ID を指定すると先頭（変更後）",
+          "unit": "queries",
+          "stat": "count",
+          "value": 258,
+          "n": 258
+        }
+      ],
+      "headline": "起動の 18 問は先頭が 0 → 18、別の言い方は 1 → 10 / 13。従来の 52 問と全 258 ID は維持。",
+      "limitations": [
+        "今回の動作確認のために書いた質問で調整を行った。第三者の独立した検索調査にはなっていない。",
+        "「WindowsでMVを作りたい」は制作工程が先頭、「アプリの使い方」などは該当なし。別用途の「オペラの歌詞を知りたい」は変更前後とも試写が先頭に残った。"
+      ],
+      "not_measured": [
+        "起動や制作の所要時間、第三者が検索した際の成功率"
+      ],
+      "source": "ローカルの search_catalog を同じ質問で呼び出し、各候補の ID を照合。"
     }
   ]
 }

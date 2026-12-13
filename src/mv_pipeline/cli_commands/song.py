@@ -8,7 +8,7 @@ from ..io import PipelineError
 
 def _song_parser(commands):
     parser = commands.add_parser("song", help="手元の音源・歌詞・画像から MV を作る",
-                                 description="音源と LRC・時刻表・テキストの歌詞、静止画から歌詞付き MV を作る。まずは --demo で試す。")
+                                 description="音源と LRC・時刻表・テキストの歌詞、静止画から歌詞付き MV を作る。画面は orpheus-start、素材なしなら --demo で試す。")
     parser.add_argument("project", type=Path, help="新しい出力先か空のフォルダー")
     parser.add_argument("--demo", action="store_true", help="合成音と風景のデモを生成（歌声なし）")
     parser.add_argument("--from", dest="from_project", type=Path, metavar="PROJECT",

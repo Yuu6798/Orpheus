@@ -2034,7 +2034,7 @@ options:
 ==== mv song
 usage: mv song [-h] [--demo] [--from PROJECT] [--audio AUDIO] [--lyrics LYRICS] [--image IMAGE] [--size WxH] [--fps FPS] [--font FONT] [--motion {float,impact,echo,still}] [--anchor {upper,center,lower}] [--bpm BPM] [--reviewed] [--json] [--quiet] project
 
-音源と LRC・時刻表・テキストの歌詞、静止画から歌詞付き MV を作る。まずは --demo で試す。
+音源と LRC・時刻表・テキストの歌詞、静止画から歌詞付き MV を作る。画面は orpheus-start、素材なしなら --demo で試す。
 
 positional arguments:
   project               新しい出力先か空のフォルダー
