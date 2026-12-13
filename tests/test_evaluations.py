@@ -75,7 +75,9 @@ def test_show_carries_the_summary_only_on_the_targets(capsys):
     assert code == 0 and envelope["result"]["evaluations"] == [summary]
     catalog = build_catalog()
     assert validation_errors("catalog", catalog) == []
-    assert get_item(catalog, "mv.fx.quick")["evaluations"] == [summary]
+    quick = evaluations.evaluation_index(_document())["eval.fx.quick-updates.2026-12-13"]
+    update = {key: quick[key] for key in summary}
+    assert get_item(catalog, "mv.fx.quick")["evaluations"] == [summary, update]
     render_records = get_item(catalog, "mv.render")["evaluations"]
     assert summary not in render_records
     assert any(item["id"] == "eval.render.recovery.2026-12-13" for item in render_records)
