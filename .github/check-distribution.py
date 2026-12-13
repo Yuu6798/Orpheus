@@ -39,7 +39,8 @@ def check_wheel(path):
             package, _, rest = entry.partition("/")
             if package.endswith(".dist-info"):
                 continue
-            if entry in {"mv_pipeline/song_review.html", "mv_pipeline/song_review.mjs"}:
+            if entry in {"mv_pipeline/song_review.html", "mv_pipeline/song_review.mjs",
+                         "mv_pipeline/cue_editor.html", "mv_pipeline/cue_editor.mjs"}:
                 assert wheel.read(entry) == (ROOT / "src" / entry).read_bytes()
                 continue
             if package not in {"mv_pipeline", "orpheus_catalog"} or Path(rest).suffix not in {".json", ".md", ".py"}:
@@ -80,6 +81,10 @@ def check(tmp):
     assert run("orpheus", "docs", "workflow.lyric_mv_fx")["ok"]
     assert run("orpheus", "doctor", "workflow.lyric_mv_fx", "--timeout", "25")["result"]["availability"]["runnable"]
     assert run("orpheus", "doctor", "mv.song", "--timeout", "25")["result"]["availability"]["runnable"]
+    cues = run("orpheus-mv", "--response-json", "cue-editor", str(ROOT / "examples/lyric-motion/timing.json"),
+               "--out", "発音と文字")["result"]
+    assert (cues["mora"], cues["glyphs"]) == (6, 5)
+    assert "function mount(" in (tmp / cues["editor"]).read_text(encoding="utf-8")
     project = "合成 Demo"
     assert run("mv", "--response-json", "demo", project, "--width", "640", "--height", "360")["ok"]
     assert run("mv", "--response-json", "validate", project)["result"]["valid"]

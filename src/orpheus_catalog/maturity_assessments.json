@@ -5,6 +5,20 @@
   "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
   "assessments": [
     {
+      "ids": ["mv.cue-editor"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-13",
+      "review_basis": "合成例と実曲の台本で編集と再読込を確認。",
+      "next_review": "別の実曲での入力試験または画面の変更時。",
+      "reason": "異なる歌い方と端末での操作を継続確認する。",
+      "scope": "既存のモーラと文字の時刻を分けて直し、描画用の台本を保存する。",
+      "evidence": [
+        {"path": "docs/cue-editor.md", "section": "確かめたこと", "summary": "合成素材で編集と描き直し、非公開の実曲 19 行で時刻の保存と再開を確認。"}
+      ],
+      "limitations": ["音源から発音を抽出しない。画面上では台本の時刻を示し、描画結果は別に確認する。"],
+      "promotion_criteria": ["複数の実曲で第三者が発音と文字のズレを直して描画し、別の端末でも再開できることを確認する。"]
+    },
+    {
       "ids": ["mv.song"],
       "maturity": "experimental",
       "reviewed_on": "2026-12-13",

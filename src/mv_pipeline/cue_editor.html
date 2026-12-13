@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self' file:; base-uri 'none'; form-action 'none'">
+<title>Orpheus ｜ 発音と文字の時刻</title>
+<style>
+* { box-sizing:border-box }
+:root {
+  color-scheme:dark; --bg:#0b1420; --card:#131f2f; --line:#334557;
+  --fg:#f2f6fb; --muted:#b0c3d6; --voice:#73e2d0; --word:#ffd181;
+}
+body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 system-ui,"Yu Gothic UI",sans-serif; overflow-wrap:anywhere }
+main,header,footer { width:min(1080px,92%); margin:auto }
+header,.row,nav,.group { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+header,nav,.row { justify-content:space-between }
+header { padding:20px 0; border-bottom:1px solid var(--line) }
+.brand { font-size:1.12rem; letter-spacing:.03em; font-weight:750 }
+.brand span, .clock, .vo { color:var(--voice) }
+h1,h2,p { margin:0 } h1 { font-size:clamp(1.43rem,3.3vw,2.15rem); margin-bottom:.2em; line-height:1.4 }
+h2 { font-size:1.1rem }
+p,.sub,summary,footer { font-size:.9rem; color:var(--muted) }
+.title { margin:24px 0 18px }
+button,select,input { font:inherit; color:inherit; min-width:0; max-width:100%; font-size:.93rem }
+button,select,input[type=number] {
+  border:1px solid #475e70; background:#19293d; border-radius:8px;
+  padding:8px 13px; min-height:44px; cursor:pointer;
+}
+input[type=number] { width:9em; cursor:text; font-variant-numeric:tabular-nums }
+select { text-overflow:ellipsis }
+label { display:inline-flex; gap:.4em; align-items:center; flex-wrap:wrap }
+input[type=checkbox] { accent-color:var(--voice); width:18px; height:18px; margin-left:0 }
+button:disabled { opacity:.42; cursor:default }
+button:hover:enabled,select:hover,.chip:hover:enabled { border-color:var(--voice) }
+.primary { background:var(--voice); color:#0d2930; border-color:var(--voice); font-weight:700 }
+.primary:hover:enabled { background:#9df4df }
+:focus-visible { outline:3px solid #e2ecff; outline-offset:3px }
+nav { display:grid; grid-template-columns:auto minmax(0,1fr) auto; margin-bottom:14px; gap:8px }
+.card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; min-width:0 }
+.sheet { display:grid; grid-template-columns:minmax(0,1fr) minmax(300px,37%); gap:14px; align-items:start }
+.card+.card { margin-top:14px }
+.sheet>div { min-width:0 }
+#phrase { font-size:1.35rem; font-weight:660; line-height:1.35 }
+.clock { font-variant-numeric:tabular-nums; font-size:1.03rem; white-space:nowrap }
+.transport { margin-top:16px }
+.scrub { height:118px; margin:13px 0 4px; position:relative; background:#0c1624; border-radius:8px }
+canvas { display:block; width:100%; height:100% }
+#seek { position:absolute; inset:0; height:100%; width:100%; cursor:pointer; margin:0; opacity:0 }
+.scrub:focus-within { outline:3px solid #e2ecff; outline-offset:3px }
+#needle { position:absolute; top:0; bottom:0; width:2px; background:#fff; pointer-events:none }
+#needle:before { content:""; position:absolute; top:0; left:-5px; width:12px; height:7px; border-radius:0 0 5px 5px; background:white }
+#reading { display:flex; gap:24px; padding:10px 0; align-items:baseline; min-height:60px }
+#reading b { font-size:1.35rem }
+.line { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 }
+.line button { min-width:61px; padding:8px 11px; font-weight:650; font-size:1.06rem; border-radius:10px }
+.line button small { display:block; color:var(--muted); font-size:.78rem; font-weight:400; font-variant-numeric:tabular-nums }
+.chip { border-bottom:3px solid #455468 }
+.chip.now { border-bottom-color:var(--tone) }
+.chip[aria-pressed=true] { border-color:var(--tone); background:color-mix(in srgb,var(--tone) 12%,var(--bg)); color:var(--tone) }
+.vo { --tone:var(--voice) } .wo { color:var(--word); --tone:var(--word) }
+.group.vo,.group.wo,#notes,#words { color:var(--fg) }
+#wordGroup { margin-top:19px }
+.rule { padding-top:14px; margin-top:14px; border-top:1px solid var(--line) }
+#selected { font-size:1.25rem; font-weight:700; margin:4px 0 12px }
+#edit { display:flex; gap:10px; flex-direction:column }
+#edges button[aria-pressed=true] { border-color:var(--voice); color:var(--voice) }
+#nudge { display:grid; grid-template-columns:1fr 1fr; gap:8px }
+#stamp { width:100% }
+#status { min-height:1.7em; padding-top:10px; font-size:.91rem; color:var(--voice) }
+#status.problem { color:#ffac99 }
+summary { cursor:pointer; color:var(--voice); padding:6px 0 }
+details li { margin-bottom:.5em }
+footer { padding:18px 0 40px }
+[hidden] { display:none!important }
+@media(max-width:850px) {
+ .sheet { grid-template-columns:minmax(0,1fr) }
+ #edit { display:grid; grid-template-columns:1fr 1fr }
+ #edit>* { min-width:0 } #edges,#joinLabel,#formTime { grid-column:1/-1 }
+}
+@media(max-width:580px) {
+ body { font-size:15px }
+ header { padding:14px 0; gap:10px }
+ .card { padding:14px }
+ .title { margin:16px 0 }
+ .brand { width:100% }
+ header button,button,select { font-size:.86rem; padding:7px 9px }
+ .group { gap:7px }
+ #edit { display:flex }
+ #formTime input { width:8.5em }
+ .line { gap:6px } .line button { min-width:55px; padding:6px 8px }
+ .scrub { height:91px }
+ #reading { gap:12px; flex-wrap:wrap; min-height:0 }
+ .transport { margin-top:10px }
+ .line button small { font-size:.74rem }
+ #phrase { font-size:1.1rem }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span>Orpheus</span>　/　タイミング編集</div>
+  <div class="group">
+    <button id="open">時刻を開く</button>
+    <input type="file" hidden accept=".json,application/json" id="file">
+    <button class="primary" id="save">台本を保存</button>
+  </div>
+</header>
+<main>
+  <div class="title">
+    <h1>発音と文字を合わせる</h1>
+    <p>行を選び、音を聴きながら直したい発音や文字を選びます。保存した台本は口と文字の描画に使えます。</p>
+  </div>
+  <nav aria-label="行を選ぶ">
+    <button id="prev">← 前</button>
+    <select id="lines" aria-label="編集する行"></select>
+    <button id="next">次 →</button>
+  </nav>
+  <div class="sheet">
+    <div>
+      <section class="card" aria-label="試聴">
+        <div class="row"><h2 id="phrase"></h2><span class="clock" id="time"></span></div>
+        <div class="scrub">
+          <canvas id="wave" aria-hidden="true"></canvas><div id="needle"></div>
+          <input type="range" id="seek" aria-label="試聴位置" step="any">
+        </div>
+        <div class="row sub"><span id="from"></span><span id="to"></span></div>
+        <div id="reading">
+          <span>発音　<b id="voice" class="vo"></b></span>
+          <span>文字　<b id="glyph" class="wo"></b></span>
+        </div>
+        <audio preload="metadata" id="audio"></audio>
+        <div class="group transport" id="transport">
+          <button class="primary" id="play">再生</button>
+          <button id="replay">行頭から</button>
+          <select id="rate" aria-label="再生速度">
+            <option value="1">等速</option><option value="0.75">0.75 倍</option><option value="0.5">0.5 倍</option>
+          </select>
+          <label><input id="loop" type="checkbox" checked>繰り返す</label>
+        </div>
+        <p id="noaudio" hidden>音源なし。上のバーで時刻を動かせます。試聴には作成時に --audio で WAV を指定します。</p>
+        <p id="short" hidden>この行の一部に音声がありません。音源と台本の時刻を確かめてください。</p>
+      </section>
+      <section class="card" aria-label="時刻を選ぶ">
+        <div id="noteGroup">
+          <h2 class="vo">発音 <span class="sub">　開始と終了</span></h2>
+          <div id="notes" class="line vo"></div>
+        </div>
+        <div id="wordGroup">
+          <h2 class="wo">文字 <span class="sub">　歌い出しと表示終了</span></h2>
+          <div id="words" class="line wo"></div>
+        </div>
+        <p>選ぶと試聴位置が移動します。発音だけを直しても文字の時刻は変わりません。</p>
+      </section>
+    </div>
+    <aside class="card" aria-label="選んだ時刻の調整">
+      <div class="row"><h2>時刻を直す</h2><span class="sub" id="fps"></span></div>
+      <div id="selected"></div>
+      <div id="edit">
+        <div class="group" id="edges">
+          <button id="start" aria-pressed="true">開始</button>
+          <button id="end" aria-pressed="false">終了</button>
+        </div>
+        <label id="joinLabel"><input id="join" type="checkbox" checked>隣の音と接する境界を一緒に動かす</label>
+        <div id="formTime" class="group">
+          <label>秒<input id="seconds" type="number" step="any" min="0" inputmode="decimal" required></label>
+          <button id="set">反映</button>
+          <button id="revert" hidden>入力を戻す</button>
+        </div>
+        <div id="nudge"><button id="earlier">−1 コマ</button><button id="later">＋1 コマ</button></div>
+        <button id="stamp">試聴位置に合わせる</button>
+      </div>
+      <div class="group rule"><button id="undo">元に戻す</button><button id="redo">やり直す</button></div>
+      <div id="status" role="status" aria-live="polite"></div>
+      <details class="rule">
+        <summary>聴き方と保存後の手順</summary>
+        <ol>
+          <li>波形の上を押すと試聴位置が移ります。水色は発音の区間、黄色は文字の基準時刻です。</li>
+          <li>秒を入力して「反映」を押すか、1 コマずつ直します。境界の連動は行をまたぎます。音の間に休みがあれば、その境界は連動しません。</li>
+          <li>「台本を保存」で cues.edited.json をダウンロードします。同じ画面で「時刻を開く」を選ぶと再開できます。</li>
+          <li>口は lipsync、文字は lyric-motion で保存した台本から描き直してください。画面の表示は台本上の時刻です。描画では動きを少し先取りすることがあります。</li>
+        </ol>
+      </details>
+    </aside>
+  </div>
+</main>
+<footer>この端末上で動作します。閉じる前に台本を保存してください。元のファイルは変更しません。</footer>
+<script id="model" type="application/json">__ORPHEUS_DATA__</script>
+<script type="module">
+/* ORPHEUS_SCRIPT */
+</script>
+</body></html>

@@ -1811,6 +1811,71 @@
         "利用者の操作時間、同期精度の主観評価、他機種・他の曲や解像度での速度"
       ],
       "source": "ローカルの 2 つの Git スナップショットから実行した song コマンドの時間、動画のハッシュ、時刻表、行ごとの検査、試写の状態と再利用数。"
+    },
+    {
+      "id": "eval.mv.cue-editor-tracks.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "同じ台本で発音と文字の片方だけを直したとき、描画のどこが変わるか",
+      "targets": [
+        "mv.cue-editor",
+        "mv.lipsync",
+        "mv.lyric-motion",
+        "mv.overlay"
+      ],
+      "design": "Windows、Edge。2.5 秒の合成音、2 行 5 文字 6 音、640×360、24 fps。編集画面で「空」を歌う so と ra の境界を 1 コマ遅らせ、次に「空」の文字の時刻を 1 コマ遅らせ、最後に両方の編集を取り消した。元の台本と 3 つの保存結果をそれぞれ lipsync と lyric-motion に渡し、overlay で同じ静止画・音声に重ねた。透過 PNG は各コマの SHA-256 で比較した。",
+      "results": [
+        {
+          "metric": "voice.mouth",
+          "label": "発音を直して変わった口の画像",
+          "stat": "count",
+          "unit": "frames",
+          "value": 10,
+          "n": 60
+        },
+        {
+          "metric": "voice.glyph",
+          "label": "発音を直して変わった文字の画像",
+          "stat": "count",
+          "unit": "frames",
+          "value": 0,
+          "n": 60
+        },
+        {
+          "metric": "glyph.glyph",
+          "label": "その後に文字を直して変わった文字の画像",
+          "stat": "count",
+          "unit": "frames",
+          "value": 27,
+          "n": 60
+        },
+        {
+          "metric": "glyph.mouth",
+          "label": "その後に文字を直して変わった口の画像",
+          "stat": "count",
+          "unit": "frames",
+          "value": 0,
+          "n": 60
+        },
+        {
+          "metric": "restore",
+          "label": "両方の編集を取り消して元と一致した MP4",
+          "stat": "count",
+          "unit": "videos",
+          "value": 1,
+          "n": 1
+        }
+      ],
+      "headline": "発音の変更では口だけが 10 コマ、続く文字の変更では文字だけが 27 コマ変化。取り消した台本で元の MP4 を再現。",
+      "limitations": [
+        "1 つの合成例での変更箇所。前後の音の補間や文字の演出により、変わるコマ数は台本や指定によって異なる。",
+        "別途、非公開の実曲 1 曲、19 行・182 文字・223 音と 24 bit の整数 PCM WAV で操作した。実曲で確認したのは取り込み、試聴操作、時刻の変更、保存・取り消し・再開まで。"
+      ],
+      "not_measured": [
+        "実曲の変更後の歌唱との同期精度、第三者の使いやすさや作品の評価"
+      ],
+      "source": "ローカルの編集画面で保存した JSON、描き直した各層と口形の重み、音付き MP4 の照合。"
     }
   ]
 }
