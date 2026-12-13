@@ -43,6 +43,10 @@ uv run --no-sync mv song projects/first --demo --size 640x360
 
 ### 動画を作れないとき
 
+Windows のソース版では、展開先の PowerShell で `.\Start-Orpheus.cmd --check` を実行すると、環境の準備と起動検査を行います。検査だけの場合はブラウザーを開かず、入力も待ちません。
+通常起動に失敗した場合は、同梱の `Windows-Help.html` が開きます。番号は uv の検出（ORP-01）、依存関係の準備（ORP-02）、Python の起動や動作確認の失敗（ORP-03）を区別します。番号の直前のメッセージも確認してください。
+Smart App Control がオンの環境では起動未確認です。アプリが止められた場合は保護設定を変更せず、通知に表示されたファイル名を確かめてください。
+
 `uv run --no-sync orpheus doctor mv.song --timeout 20` で、選ばれた FFmpeg の形式・映像や音の変換機能・フィルターを確認できます。
 起動画面の `orpheus-start --check` も同じ一覧を確認します。`rawvideo` や `libx264` が不足している場合は、環境変数 `ORPHEUS_FFMPEG` の指定を外すか、必要な機能を備えた実行ファイルを指定してください。別の実行ファイルへの自動切り替えは行いません。
 
