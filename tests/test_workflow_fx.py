@@ -322,22 +322,26 @@ def test_required_inspection_matches_current_fx_shot_source_assets(tmp_path):
 @pytest.mark.parametrize("mode,expected", [
     ("under", "complete"), ("after", "failed"), ("disjoint", "complete"),
     ("inactive", "complete"), ("sequence", "failed"),
+    ("transparent", "complete"), ("styled", "failed"), ("styled_sequence", "failed"),
+    ("invisible_shadow", "complete"), ("invisible_sequence", "complete"),
 ])
 def test_later_layers_cannot_hide_measured_lyrics(production, mode, expected):
     root = production
     rgba = np.zeros((48, 64, 4), dtype=np.uint8)
     if mode == "disjoint":
         rgba[:8, :8] = [30, 40, 50, 255]
-    else:
+    elif mode not in ("transparent", "invisible_shadow", "invisible_sequence"):
         rgba[:] = [30, 40, 50, 255]
     Image.fromarray(rgba).save(root / "title.png")
     title = {"image": "title.png", "start_s": 1.5 if mode == "inactive" else 0, "end_s": 2}
-    if mode == "sequence":
+    if mode in ("sequence", "styled_sequence", "invisible_sequence"):
         folder = root / "occluder"
         folder.mkdir()
         for index in range(20):
             Image.fromarray(rgba).save(folder / f"frame_{index:04d}.png")
         title = {"path": "occluder"}
+    if mode in ("styled", "styled_sequence", "invisible_shadow", "invisible_sequence"):
+        title["style"] = {"shadow": {}}
     captions = {"path": "captions", "first_frame": 0}
     layers = [title, captions] if mode == "under" else [captions, title]
     atomic_json(root / "layers.json", {"schema_version": "fx-overlay-layers/0.1", "layers": layers})

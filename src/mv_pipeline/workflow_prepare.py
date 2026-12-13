@@ -464,7 +464,7 @@ class Preparation:
 
     def gate_config(self, master):
         options = self.options
-        config = {"tail": {}}
+        config: dict[str, object] = {"tail": {}}
         if options.get("gate_config"):
             path = Path(options["gate_config"])
             source = self.attempt("gate_config", path, lambda: _object(path))
@@ -493,10 +493,11 @@ class Preparation:
         if options.get("faces"):
             config["faces"] = options["faces"]
         if options.get("overlay_layers"):
-            if not isinstance(config.get("overlay", {}), dict):
+            overlay = config.get("overlay", {})
+            if not isinstance(overlay, dict):
                 self.issue("overlay_layers", "Invalid overlay in gate configuration", status="invalid")
             else:
-                config["overlay"] = {**config.get("overlay", {}), "layers": options["overlay_layers"]}
+                config["overlay"] = {**overlay, "layers": options["overlay_layers"]}
         for key in ("measured_lines", "confirmed"):
             if options.get(key):
                 config[key] = str(options[key])

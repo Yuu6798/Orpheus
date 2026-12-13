@@ -17,6 +17,7 @@ gate.json に `"overlay": {"layers": "layers.json", "alpha": 26, "roles": ["main
 """
 import math
 from pathlib import Path
+from typing import NotRequired, TypedDict
 
 import numpy as np
 
@@ -91,6 +92,8 @@ class _Alpha:
         self.first = options["first_frame"]
         self.still = None
         self.stream = None
+        self.names: list[str] = []
+        self.by_number: dict[int, str] = {}
         self.position = -1
         self.current = None
         if layer["kind"] == "image":
@@ -99,7 +102,7 @@ class _Alpha:
             if self.first is None:
                 self.names = [item["name"] for item in layer["files"]]
             else:
-                self.names = {item["number"]: item["name"] for item in layer["files"]}
+                self.by_number = {item["number"]: item["name"] for item in layer["files"]}
         else:
             self.stream = overlay._layer_frames(layer, n_frames, size)
 
@@ -118,7 +121,7 @@ class _Alpha:
                 return None
             alpha = rgba[..., 3].astype(np.float32)
         else:
-            name = self.names[index] if self.first is None else self.names.get(self.first + index)
+            name = self.names[index] if self.first is None else self.by_number.get(self.first + index)
             if name is None:
                 return None
             rgba = overlay._rgba(Path(layer["path"]) / name, self.size, layer["options"], f"連番のコマ {name}")
@@ -131,6 +134,7 @@ class _Alpha:
             self._advance(index)
 
     def _advance(self, index):
+        assert self.stream is not None
         while self.position < index:
             self.current = next(self.stream)
             self.position += 1
@@ -156,6 +160,20 @@ def load(layers_path, n_frames, size, fps):
     return sources
 
 
+class _Overlap(TypedDict):
+    role: str
+    label: str | None
+    estimated: bool
+    first_t: float
+    last_t: float
+    frames: int
+    max_px: int
+    max_t: float
+    rect: list[int]
+    last_index: NotRequired[int]
+    counted: NotRequired[int]
+
+
 def measure(timeline, faces, opts, layers_path):
     """コマ・枠ごとに字の画素を数え、まとめた重なりの並びと数を返す。"""
     first, n_frames, fps = _interval(timeline)
@@ -163,7 +181,9 @@ def measure(timeline, faces, opts, layers_path):
     boxes = frame_boxes(faces, first, n_frames, fps, opts["roles"])
     sources = load(layers_path, n_frames, (width, height), fps)
     threshold = np.float32(opts["alpha"])
-    groups, open_groups, with_text, checked = [], {}, 0, 0
+    groups: list[_Overlap] = []
+    open_groups: dict[tuple[str, str, bool], _Overlap] = {}
+    with_text, checked = 0, 0
     try:
         for index in range(n_frames):
             active = boxes.get(index)
@@ -186,7 +206,7 @@ def measure(timeline, faces, opts, layers_path):
                 if not hit:
                     continue
                 key = (face.get("role", "main"), face.get("label") or "", bool(face.get("estimated")))
-                group = open_groups.get(key)
+                group: _Overlap | None = open_groups.get(key)
                 if group is None or index - group["last_index"] > 1:
                     group = {"role": key[0], "label": key[1] or None, "estimated": key[2], "first_t": round(t, 6),
                              "last_t": round(t, 6), "frames": 0, "max_px": 0, "max_t": round(t, 6), "rect": [x0, y0, x1, y1],
