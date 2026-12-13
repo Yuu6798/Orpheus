@@ -118,6 +118,12 @@ def check(tmp):
         subprocess.run([exe("orpheus-start"), "--check"], cwd=tmp, env=env, check=True, timeout=60)
         subprocess.run([exe("python"), "-I", str(ROOT / ".github/check-start-window.py")],
                        cwd=tmp, env=env, check=True, timeout=60)
+    route = run("orpheus", "search", "カット表から歌詞付きMVの下書き", "--limit", "1", "--brief")["result"]["results"][0]
+    assert route["id"] == "workflow.lyric_mv_draft"
+    (draft,), = route["starters"]
+    assert draft == ["orpheus-mv", "fx", "draft", "MATERIAL", "OUT", "--font", "FONT"]
+    assert run("orpheus", "docs", route["id"])["result"]["file"] == "docs/recipes/lyric-mv-draft.md"
+    assert run("orpheus", "doctor", route["id"], "--timeout", "25")["result"]["availability"]["runnable"]
     brief = run("orpheus", "search", "歌詞付きMV", "--limit", "1", "--brief")["result"]["results"][0]
     assert brief["id"] == "workflow.lyric_mv_fx"
     (starter,), = brief["starters"]
