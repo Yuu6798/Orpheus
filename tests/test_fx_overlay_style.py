@@ -263,7 +263,7 @@ def test_a_video_layer_can_start_at_a_frame(tmp_path):
     ([{"path": "ov", "missing": "transparent"}], "first_frame と一緒"),
     ([{"path": "ov", "style": {"glow": {}}}], "正しくありません"),
     ([{"path": "ov", "resize": True, "resize_space": "linear"}], "正しくありません"),
-    ([{"path": "../ov"}], "escapes"),
+    ([{"path": "../ov"}], "プロジェクトの中にある"),
 ])
 def test_bad_layers_files_are_refused(tmp_path, layers, message):
     with pytest.raises(PipelineError, match=message):
