@@ -2164,6 +2164,52 @@
       "source": "同じローカル素材を使い、変更前のコミットと変更後の実装で記録した経過時間と出力ファイルの照合。"
     },
     {
+      "id": "eval.deliver.incomplete-video.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.deliver.join",
+        "mv.deliver.review-copy"
+      ],
+      "question": "末尾が欠けた動画が、途中まで復号できたコマ数で納品されないか",
+      "design": "Windows、160×96、12 fps、合成した 24 コマの MP4 の先頭 92% のみを保存し、join と review-copy に渡した。別途、入力と中間ファイルの復号が正常なコマ数を返しながら失敗する場合を模擬。正常な同じ映像でも出力を照合。",
+      "results": [
+        {
+          "metric": "damaged",
+          "label": "実際に破損させたファイルで出力を止めた経路",
+          "unit": "cases",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        },
+        {
+          "metric": "simulated",
+          "label": "復号失敗を模擬し出力を止めた場合",
+          "unit": "cases",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        },
+        {
+          "metric": "preserved",
+          "label": "通常の出力の SHA-256 が修正前後で一致した組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        }
+      ],
+      "headline": "変更前の join は 22 コマを合格として出力。変更後は破損動画の 2 経路と模擬した 4 例で保存を停止、正常な 2 組の動画は一致。",
+      "limitations": [
+        "確認用の版はそのまま複製する設定。修正前の review-copy は破損動画を検査不合格として出力していた。"
+      ],
+      "not_measured": [
+        "復号器が異常を報告しない欠落、実曲の同期や見栄え"
+      ],
+      "source": "test_deliver.py と同じ乱数シードによる合成動画の試験。"
+    },
+    {
       "id": "eval.deliver.recovery.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",

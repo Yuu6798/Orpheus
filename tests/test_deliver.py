@@ -235,6 +235,65 @@ def test_fractional_fps_segments_use_the_exact_duration(tmp_path):
     assert deliver.video_seconds(folder / "seg_00000_00024.mp4") == Fraction(1001, 1000)
 
 
+def test_partly_decodable_video_is_not_a_shorter_delivery(tmp_path):
+    # A fast-start MP4 still advertises its streams when a later sample is cut short.
+    source = tmp_path / "broken.mp4"
+    rand = np.random.default_rng(45)
+    frames = (rand.integers(0, 256, (96, 160, 3), dtype="uint8") for _ in range(24))
+    encode.write_video(source, frames, (160, 96), 12, 18, 24)
+    data = source.read_bytes()
+    source.write_bytes(data[:int(len(data) * 0.92)])
+    assert not probe.decode(source, "v")["ok"]
+    for name, action in [("join", lambda out: deliver.join([source], out)),
+                         ("review", lambda out: deliver.review_copy(source, out))]:
+        out = tmp_path / f"{name}.mp4"
+        with pytest.raises(PipelineError, match="broken.mp4.*復号"):
+            action(out)
+        assert not out.exists() and not list(tmp_path.glob(f"{name}.*.json"))
+
+
+@pytest.mark.parametrize("step", [1, 2])
+@pytest.mark.parametrize("mode", ["join", "review"])
+def test_matching_frame_counts_do_not_hide_decode_failure(tmp_path, monkeypatch, mode, step):
+    source = segment(tmp_path / "film.mp4", 0, 6)
+    out = tmp_path / "old.mp4"
+    record = tmp_path / ("old.deliver.json" if mode == "join" else "old.review.json")
+    out.write_bytes(b"keep")
+    record.write_bytes(b"metadata")
+    decode = probe.decode
+    calls = 0
+
+    def failed(path, stream):
+        nonlocal calls
+        calls += 1
+        status = decode(path, stream)
+        return {**status, "ok": False, "error": "sample lost"} if calls == step else status
+
+    monkeypatch.setattr(probe, "decode", failed)
+    with pytest.raises(PipelineError, match="復号.*sample lost"):
+        if mode == "join":
+            deliver.join([source], out, force=True)
+        else:
+            deliver.review_copy(source, out, force=True)
+    assert calls == step
+    assert out.read_bytes() == b"keep" and record.read_bytes() == b"metadata"
+    assert not list(tmp_path.glob(".deliver-*"))
+
+
+def test_invalid_delivery_settings_fail_before_decoding(tmp_path, monkeypatch):
+    source = tmp_path / "segment.mp4"
+    source.write_bytes(b"unused")
+    out = tmp_path / "out.mp4"
+    monkeypatch.setattr(probe, "inspect", lambda _: pytest.fail("unexpected decoder"))
+    for option in ("audio_start", "fade_in", "fade_out"):
+        with pytest.raises(PipelineError, match="--" + option.replace("_", "-")):
+            deliver.join([source], out, **{option: math.inf})
+    for option in ("limit", "target", "threads"):
+        with pytest.raises(PipelineError, match="--" + option):
+            deliver.review_copy(source, out, **{option: math.inf})
+    assert not out.exists()
+
+
 def test_a_video_only_join_does_not_check_the_audio_fades(tmp_path):
     # フェードは音にだけ掛ける。1 コマ（12 fps で 0.083 秒）の区間も、音を付けなければつなげる
     one = segment(tmp_path / "one.mp4", 0, 1)
