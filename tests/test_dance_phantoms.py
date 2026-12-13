@@ -58,6 +58,11 @@ def _with_phantoms(tmp_path, near):
     return path
 
 
+def test_quoted_false_is_not_a_foreground_flag(tmp_path):
+    with pytest.raises(PipelineError, match="near"):
+        passes.load_passes(_with_phantoms(tmp_path, near="false"))
+
+
 def test_the_list_keeps_the_window_and_the_near_flags(tmp_path):
     plan = passes.load_passes(_with_phantoms(tmp_path, near=True))
     assert plan.phantoms() == [0] and sorted(plan.files["ph0"]) == [2, 3] and plan.near["ph0"] == {2: True, 3: True}

@@ -2580,6 +2580,44 @@
       "source": "test_deliver.py と同じ乱数シードによる合成動画の試験。"
     },
     {
+      "id": "eval.dance.frame-records.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.dance.passes",
+        "mv.dance.finish"
+      ],
+      "question": "3D のコマ一覧や照明記録が不正なとき、誤ったコマ・前後関係・動画の設定を使わず、原因を伝えられるか",
+      "design": "Windows で要素別の一覧 10 例、完成コマの一覧 9 例、光のトラック 8 例に不正なデータを設定。重複した T、負の fps、文字列の near、コマ番号の小数、キーの欠落などを試した。各種類で正常な例も 1 件ずつ確認した。",
+      "results": [
+        {
+          "metric": "invalid",
+          "label": "内部例外を出さず入力エラーとして停止した例（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 27,
+          "n": 27
+        },
+        {
+          "metric": "valid",
+          "label": "正常な記録を読み込めた例",
+          "unit": "cases",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "変更前は不正な 16 例を読み込み、11 例で内部例外が発生。変更後は 27 例とも該当項目を示して停止し、正常な 3 例は読み込めた。",
+      "limitations": [
+        "合成画像から作成した記録の読み込み。3D 側のファイル仕様や書き出し処理は変更していない。"
+      ],
+      "not_measured": [
+        "3D 描画の速度、実制作での出現頻度や効果"
+      ],
+      "source": "test_dance_passes.py、test_dance_phantoms.py、test_dance_finish_frames.py の合成素材を利用。"
+    },
+    {
       "id": "eval.dance.decoder-cleanup.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",

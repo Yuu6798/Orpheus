@@ -83,6 +83,24 @@ def test_the_spec_is_checked_and_filled(tmp_path):
             passes.load_spec(_spec(tmp_path, **bad))
 
 
+@pytest.mark.parametrize("change, field", [
+    (lambda r: r.update(fps=-1), "fps"), (lambda r: r.update(fps=True), "fps"), (lambda r: r.pop("fps"), "fps"),
+    (lambda r: r.pop("directory"), "directory"), (lambda r: r.update(resolution=[32, 0]), "resolution"),
+    (lambda r: r["passes"]["room"]["frames"].append(r["passes"]["room"]["frames"][0]), "room"),
+    (lambda r: r["passes"]["room"].update(outside=[4, 4]), "outside"),
+    (lambda r: r["passes"]["char"]["frames"][0].pop("T"), "char"),
+    (lambda r: r["passes"]["char"]["frames"][0].pop("file"), "file"),
+    (lambda r: r["passes"]["room"]["frames"][0].update(file="../passes/room/f0001.png"), "file"),
+])
+def test_passes_validate_metadata_even_when_hashes_are_not_checked(tmp_path, change, field):
+    path = _passes(tmp_path)
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    change(raw)
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(PipelineError, match=field):
+        passes.load_passes(path, verify=False)
+
+
 def test_the_passes_list_must_line_up(tmp_path):
     plan = passes.load_passes(_passes(tmp_path))
     assert plan.frames == [1, 2, 3] and plan.size == (W, H) and set(plan.files) == {"room", "char", "disc"}
