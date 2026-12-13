@@ -124,6 +124,8 @@ class VideoShot:
         for pos, weight in positions:
             part = self.frames.at(pos).astype(np.float32)
             total = part * weight if total is None else total + part * weight
+        if total is None:
+            raise PipelineError("ループ動画の参照先が空です。video.loop の範囲を確認してください")
         return np.clip(total, 0, 255).astype(np.uint8)
 
     def frame(self, local_t):

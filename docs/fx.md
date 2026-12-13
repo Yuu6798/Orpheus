@@ -893,6 +893,7 @@ uv run mv fx timeline new shots/01/shot.json shots/02/shot.json --starts 0,3.2 -
 spec と音（`--audio`）のパスは timeline.json のフォルダからの相対にする（フォルダの外は止める）。大きさ・fps の既定は最初の spec の output、crf の既定は 18。
 つなぎは、最初のショットが `--first`（cut か `black:秒`）、2 つ目からが `--transition`（cut・`xfade:秒`・`black:秒`）。
 書く前に render と同じ読み方で確かめ、注意（ショットが spec の長さを超える・fps が違う）を出す。手で直した timeline は守る（違えば止まる。`--force`）。
+`--force` を付けても、入力の spec、音声、ショットが参照する素材への上書きは止める。出力先は素材とは別の `--out timeline.json` にする。
 cv2 は使わない。複数の静止画から歌詞付きの縦の短い動画を作る流れは [レシピ](recipes/stills-shorts.md)。
 
 ```json

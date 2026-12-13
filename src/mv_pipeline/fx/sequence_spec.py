@@ -179,6 +179,17 @@ def _without_audio(sp):
     return replace(sp, data={**sp.data, "audio": None}) if sp.data["audio"] else sp
 
 
+def burn_edge(settings):
+    """fx のつなぎと dance の世界切り替えで共通。gain が 0 なら描画範囲も縁なしと同じ。"""
+    if settings is None:
+        return None
+    gain = float(settings.get("gain", BURN_EDGE["gain"]))
+    if gain <= 0:
+        return None
+    return {"color": [float(v) for v in settings.get("color", BURN_EDGE["color"])],
+            "width": float(settings.get("width", BURN_EDGE["width"])), "gain": gain}
+
+
 def _transition(raw):
     kind = raw["type"]
     if kind == "flash":
@@ -188,13 +199,10 @@ def _transition(raw):
     if kind in ("xfade", "black"):
         return {"type": kind, "duration_s": float(raw["duration_s"])}
     if kind == "burn":
-        edge = raw.get("edge")
-        if edge is not None:
-            edge = {"color": [float(v) for v in edge.get("color", BURN_EDGE["color"])],
-                    **{key: float(edge.get(key, BURN_EDGE[key])) for key in ("width", "gain")}}
+        edge = burn_edge(raw.get("edge"))
         return {"type": "burn", "duration_s": float(raw["duration_s"]), "seed": int(raw.get("seed", BURN["seed"])),
                 **{key: float(raw.get(key, BURN[key])) for key in ("scale", "soft")},
-                "edge": edge if edge and edge["gain"] > 0 else None,          # gain 0 は縁なしと同じ絵（しきい値の余白も縁なしと同じ）
+                "edge": edge,
                 "char": float(raw.get("char", BURN["char"])), "from": [float(v) for v in raw.get("from", BURN["from"])],
                 "bias": float(raw.get("bias", BURN["bias"]))}
     return {"type": "cut"}
