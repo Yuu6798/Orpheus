@@ -1,0 +1,16 @@
+<section id="create" aria-labelledby="create-title">
+<div class="eyebrow">WINDOWS &nbsp; / &nbsp; MP4</div>
+<h2 id="create-title">見本の口を動かして、書き出す</h2>
+<p>このページだけならインストール不要です。Windows で MP4 を作るときは、初回の通信と、uv 0.13.5 以上または Tk と pip が使える Python 3.11〜3.13 が必要です。<a href="Windows-Help.html">準備と起動ガイド</a></p>
+<p class="note">署名付きインストーラーはありません。Smart App Control がオンの環境は未確認です。ブロックされたときは保護設定を変えず、ブラウザーでの編集をお使いください。</p>
+<div class="steps">
+<article class="card"><span class="num">01　保存</span><h3><a href="sample/motion/editor/edit.html">発音か文字をずらす</a></h3>
+<p>「台本を保存」を押します。<code>cues.edited.json</code> の保存先を覚えておいてください。12 秒の見本用の時刻表とは別のファイルです。</p></article>
+<article class="card"><span class="num">02　起動</span><h3>制作画面を開く</h3>
+<p>展開したフォルダーの <code>Start-Orpheus.cmd</code> を開きます。「発音と文字」→「動画にする」で、保存した台本を選びます。</p></article>
+<article class="card"><span class="num">03　素材</span><h3>見本の絵と音を選ぶ</h3>
+<p><code>sample/motion</code> の中にあります。背景は <a href="sample/motion/face.png">face.png</a>、音源は <a href="sample/motion/editor/audio.wav">editor/audio.wav</a> です。</p></article>
+</div>
+<p>口の位置を <b>X 481　Y 220　幅 70</b> に設定します。24 fps、60 コマで空いている保存先を選び、試写を作ります。この背景は静止画なので、見本にある瞬きは入りません。文字の形はフォントによって変わります。</p>
+<p class="note">元の時刻でやり直すには同じフォルダーの <code>timing.json</code> を使います。自分の曲に歌詞を付けるときは「手元の素材で作る」を選びます。再編集では毎回新しい保存先を使い、数百 MB になることがあります。「試写の履歴」でまとめた後も元のフォルダーは残ります。</p>
+</section>
