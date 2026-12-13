@@ -15,7 +15,8 @@ import math
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, read_json
-from . import StepResult, execution, register, require
+from . import StepResult, checkpoint_parameters, execution, register, require
+from .parameter_schema import parameters
 
 COLOR_FACTOR_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "color_factor.py"
 COLOR_FACTOR_PARAMETERS = {"materials", "blender", "addons", "blender_extensions", "timeout"}
@@ -41,7 +42,7 @@ def _outputs(outputs, names, operation):
 
 
 @register("vrm.color_factor", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(checkpoint_parameters.COLOR_FACTOR)},
           summary="VRM の材質（MToon）の色の掛け率 baseColorFactor の RGB を 1 に戻し、影の色 shadeColorFactor に同じ割合を掛ける"
                   "（1 を超えない）。Blender の中で VRM Add-on の設定を書き換える。materials の材質だけで、無い材質・MToon でない材質は止める。"
                   "色の絵は変えない（テクスチャの色をそのまま描く描き方は変わらない）。報告に MToon の全部の材質の前と後の値。"
@@ -80,7 +81,7 @@ MTOON_PARAMS = {"materials", "blender", "addons", "blender_extensions", "timeout
                   "前後の値を JSON に記録する。マットキャップ画像は工程の追加の入力で渡す。Blender と VRM Add-on が必要",
           capability={"aliases": ["MToon の影色と縁の光を変える", "マットキャップを材質に貼る", "MToon shading and rim"],
                       "tools": ["blender"], "network_mode": "never", "external_process_mode": "always",
-                      "parameters": {"status": "docs", "schema": None}})
+                      **parameters(checkpoint_parameters.MTOON_PARAMS)})
 def mtoon_params(inputs, parameters, outputs, context):
     from ..blender_adapter import launcher
     from ..blender_adapter import mtoon_params as adapter
@@ -179,7 +180,7 @@ def neck_junction_settings(parameters):
 
 
 @register("model.neck_junction", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(checkpoint_parameters.NECK_JUNCTION)},
           summary="首と頭のつなぎ目を直す（Blender の中で、体のメッシュ body だけ）: remove_groups（目の骨など）の重みを外し、首の上の端"
                   "（首の軸から radius の内・ramp_from_z より上）の頭の骨の重みを、いちばん上で head_weight_top へなめらかに増やし、首の中から"
                   "頭の中へ伸びる栓（ふた付きの筒）を足して、栓と首の上の端を首の肌の 1 色にする。頭が首の無い部品で、体の首が上の開いた筒の"
@@ -272,7 +273,7 @@ def _tpose(value):
 
 
 @register("check.illustration", inputs=("image",), outputs=("report", "view"),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(checkpoint_parameters.ILLUSTRATION)},
           summary="立ち絵（正面）か T ポーズの体の絵の、人物の比率を測る（numpy と Pillow）。人物の画素は、背景の色（既定は緑）でない画素か、"
                   "透けていない画素（mask）。rows の高さ（身長に対する割合）の行ごとに、胴（真ん中をまたぐ区間）・腕（またがない区間）・脚（広い"
                   " 2 つの区間）の幅を身長に対する割合で、chin_y（あごの行）があれば頭身も。tpose を渡すと、床から腕までの高さ S を物差しに、"
@@ -325,7 +326,7 @@ def _read_person(path, masking):
 
 
 @register("check.body_image", inputs=("reference", "body"), outputs=("report", "overlay"),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(checkpoint_parameters.BODY_IMAGE)},
           summary="体の絵（T ポーズでも）を元絵（立ち絵）と、同じ物差しで比べる（numpy と Pillow）: どちらも、足の裏からウエストまでの高さ U に"
                   "対する、ウエスト・太もも（0.65 U）・ひざ・ふくらはぎ・足首の幅と、裾・ひざ・ふくらはぎ・足首の高さ。表に、体の絵 ÷ 元絵。"
                   "腕の形に左右されない。overlay は足の裏とウエストを合わせて輪郭を重ねた絵。正面の絵どうしなので厚みは比べない。数を出すだけで"
@@ -368,7 +369,7 @@ def _eyes(value, key):
 
 
 @register("check.face_image", inputs=("reference", "head"), outputs=("report", "sheet", "zoom"),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(checkpoint_parameters.FACE_IMAGE)},
           summary="頭の絵（正面）の顔を元絵の顔と、両目の位置で合わせて並べる（numpy と Pillow）。両目は、瞳の色の決まり iris に入る画素の"
                   "かたまりの組で見つける（見つからなければ reference_eyes・head_eyes で手で渡す）。目の間隔 d を size 画素・傾きを 0 にそろえた"
                   "顔のまわりに、目の高さから下へ 0.5 d ごとの目盛りを引き、[元絵 | 頭の絵 | 半分ずつ重ねた絵]（sheet）と、目からあごまでを"
@@ -456,7 +457,7 @@ def _marks(value):
 
 
 @register("check.three_view", inputs=VIEWS, outputs=("report", "sheet", "heads"),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(checkpoint_parameters.THREE_VIEW)},
           summary="三面図（正面・横・後ろ）で、同じ部位の高さがそろっているかを測る（numpy と Pillow）。絵ごとに人物のいちばん上と下の行・"
                   "全高・横にいちばん広い行と、印の行（marks。色の決まりに入る画素が体の中央の帯にある行のうち、全高に対する割合の範囲で"
                   "いちばん上か下）を、全高に対する割合で。iris（瞳の色の決まり）を渡すと、頭のあたりのかたまりも。sheet は全高と足の裏を"
@@ -495,7 +496,7 @@ FACE_LENGTH_PARAMETERS = {"eye_y", "chin_y", "d", "k", "start", "above_band"}
 
 
 @register("texture.face_length", inputs=("image",), outputs=("image", "report"),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(checkpoint_parameters.FACE_LENGTH)},
           summary="頭の絵（透けつきの PNG）の、目の少し下（目の中心の行 eye_y から start × d 下。既定 0.10）からあごの先の行 chin_y までの帯を、"
                   "描き直さずに縦に k 倍にする（行の付け替えだけ。帯の両端では変えず真ん中ほど強く、帯より上は動かさず、下は長さの差だけずらす）。"
                   "絵の幅いっぱいに同じ付け替えをするので髪の筋が横にずれない。Lanczos4 で引き、透けを掛けてから付け替えて戻す。d は目の間隔（画素）。"
@@ -543,7 +544,7 @@ CANDIDATE_PARAMETERS = {"kind", "gap", "thigh_at", "slices", "size", "blender", 
 
 
 @register("check.candidate", inputs=("model",), outputs=("report", "views", "check", "mesh"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(checkpoint_parameters.CANDIDATE)},
           summary="3D の候補（FBX・glTF・OBJ。骨の無い T ポーズの体か頭）を Blender で読み込んで測り、粘土の見た目で数方向から描く。体（kind: body）"
                   "は、床から腕の先までの高さ S を物差しに、切り口を面のつながりで輪にたどって、くびれ・ひざ・ふくらはぎと、thigh_at の高さの太もも"
                   "（既定は無い）の幅と厚み（S に対する割合）と、足の裏からくびれまでの高さ U に対する値（元絵や体の絵と同じ決め方）、胴の幅の並び。slices の高さの切り口の輪の数と範囲も。"
@@ -660,7 +661,7 @@ def assembly_settings(parameters):
 
 
 @register("check.assembly", inputs=("blend", "illustration"), outputs=("report", "views", "bust", "compare"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(checkpoint_parameters.ASSEMBLY)},
           summary="組み立てたモデル（体・頭・髪が別の物体の .blend。T ポーズ）の頭身を測り、頭と髪の大きさと位置の提案を出す（Blender の中で、"
                   "保存しない）。物差しは足の裏からくびれまでの高さ U。reference（元絵の髪のてっぺんとあごの U に対する高さ）か anchor（体の側の目印の"
                   "高さ・あごとの間隔・頭身）から、頭と髪を pivot を中心に何倍にして pivot をどこへ動かすかを出し（place で手で決めた値にもできる）、"
