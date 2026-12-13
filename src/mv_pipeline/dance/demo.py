@@ -165,6 +165,14 @@ def _spec(width, height, duration, fps, schema="0.3"):
     first, second, third = _cuts(duration)
     half = {"beat": second}
     count = int(round(duration * BPM / 60))
+    # The 0.3 demo holds the last half-beat of clip_c and replaces a broken pair in clip_b.
+    hold = (third - 0.5) * 60 / BPM
+    broken = broken_frame(duration, fps)
+    retime = [{"from": {"frame": int(round(hold * fps))}, "to": {"beat": third},
+               "source": [hold - second * 60 / BPM] * 2, "unit": "s"}]
+    timing = {"frame_rounding": "nearest", "replace_frames": [
+        {"path": "clip_b.mp4", "frames": [broken, broken + 1], "with": "nearest"},
+    ]}
     spec = {
         "schema_version": SCHEMA_VERSION if schema == "0.3" else SCHEMA_V02,
         "seed": 0,
@@ -176,11 +184,13 @@ def _spec(width, height, duration, fps, schema="0.3"):
         "performer": {
             "clips": [{"path": "clip_a.mp4", "start": 0.0, "end": {"beat": first}, "source_start": -0.04},
                       {"path": "clip_b.mp4", "start": {"beat": first}, "end": {"beat": second}, "beat_exempt": first % 4 != 0},
-                      {"path": "clip_c.mp4", "start": {"beat": second}, "end": {"beat": third}, "placement": {"flip_x": True}, "beat_exempt": second % 4 != 0},
+                      {"path": "clip_c.mp4", "start": {"beat": second}, "end": {"beat": third}, "placement": {"flip_x": True}, "beat_exempt": second % 4 != 0,
+                       **({"retime": retime} if schema == "0.3" else {})},
                       {"path": "end.png", "start": {"beat": third}, "end": duration, "transition_in": {"type": "blend", "frames": 3}, "beat_exempt": third % 4 != 0}],
             "key": {"color": list(GREEN)},
             "placement": {"anchor": [0.5, 0.92]},
             "fit": {"mode": "body", "body_height": 0.62, "x": "median", "ground": "lock", "ground_window_s": 0.7, "ground_smooth_s": 0.3},
+            **(timing if schema == "0.3" else {}),
         },
         "camera": {
             "keys": [{"t": 0.0, "zoom": 1.0}, {"t": duration, "zoom": 1.08, "center": [0.5, 0.55], "ease": "in_out"}],
@@ -216,13 +226,6 @@ def _spec(width, height, duration, fps, schema="0.3"):
         },
     }
     if schema == "0.3":
-        performer = spec["performer"]
-        performer["frame_rounding"] = "nearest"
-        hold = (third - 0.5) * 60 / BPM                           # clip_c の最後の半拍は、その始まりの姿勢で止める
-        performer["clips"][2]["retime"] = [{"from": {"frame": int(round(hold * fps))}, "to": {"beat": third},
-                                            "source": [hold - second * 60 / BPM] * 2, "unit": "s"}]
-        broken = broken_frame(duration, fps)
-        performer["replace_frames"] = [{"path": "clip_b.mp4", "frames": [broken, broken + 1], "with": "nearest"}]
         spec["flashes"].append({"at": {"grid": "beats", "from": half, "to": {"beat": third}, "except": [half]}, "strength": 0.12,
                                 "color": [235, 225, 255], "mode": "add_display", "curve_frames": {"levels": [1.0]}})   # 拍ごとに 1 コマ
         spec["cues"] = {"drop": {"beat": first}, "seam": half, "end_card": {"beat": third}}      # 曲の出来事の時刻（hooks の見本が使う）

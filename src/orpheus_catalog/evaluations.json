@@ -2445,6 +2445,43 @@
       "source": "test_deliver.py と同じ乱数シードによる合成動画の試験。"
     },
     {
+      "id": "eval.dance.decoder-cleanup.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.dance.render"
+      ],
+      "question": "ダンスの描画を準備する途中で失敗した場合、起動した動画の読み手が残らないか",
+      "design": "Windows 上でデモの 0.3 形式を使用。背景のコマ数取得、2 本目の素材の欠落、カメラ初期化、フック初期化の 4 例で停止させた。FFmpeg の開始を記録して例外直後の終了状態を確認し、残ったプロセスは検証側で停止。通常の 0.1・0.2・0.3 形式も 180×320、12 fps、4 秒で描き、各 48 コマ分の RGB の SHA-256 を比較した。",
+      "results": [
+        {
+          "metric": "clean",
+          "label": "例外直後に FFmpeg が残らなかった場合（変更前は 1）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        },
+        {
+          "metric": "matched",
+          "label": "全コマの RGB が一致した形式",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "変更前は背景・素材・カメラの失敗でそれぞれ 1・2・5 プロセスが生存。変更後は 4 例とも残存ゼロで、3 形式の正常な映像の画素も以前と一致。",
+      "limitations": [
+        "デモの合成素材による検査。背景の読み込み・カメラ・フックの初期化エラーは模擬した。"
+      ],
+      "not_measured": [
+        "実制作時のエラー頻度、長時間稼働時の消費メモリ"
+      ],
+      "source": "dance.demo.create で作った映像と test_dance_v02.py の起動・終了確認。"
+    },
+    {
       "id": "eval.adapter.children.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",

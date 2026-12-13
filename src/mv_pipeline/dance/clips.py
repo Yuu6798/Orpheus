@@ -10,6 +10,7 @@ OpenCV のまま BT.601 として読む（compose.prepare が warnings に残す
 """
 import math
 import subprocess
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -99,10 +100,14 @@ class Source:
         self.cap, self.fps, self.width, self.height = _open_cv_header(self.path)
         self.next_index = 0
         self.last_index, self.last, self.end_index = -1, None, None
-        self.matrix = _matrix(self.path)
-        if self.matrix == "bt709":
+        try:
+            self.matrix = _matrix(self.path)
+            if self.matrix == "bt709":
+                self.cap.release()
+                self._open()
+        except BaseException:
             self.cap.release()
-            self._open()
+            raise
 
     def _open(self):
         self.cap = _Bt709Capture(self.path, self.width, self.height) if self.matrix == "bt709" else cv2.VideoCapture(str(self.path))
@@ -158,9 +163,11 @@ class Source:
     def count(self):
         """全フレーム数。CAP_PROP_FRAME_COUNT は環境で変わるので数える。読み位置は変えない。"""
         cap, frames = cv2.VideoCapture(str(self.path)), 0
-        while cap.grab():
-            frames += 1
-        cap.release()
+        try:
+            while cap.grab():
+                frames += 1
+        finally:
+            cap.release()
         if not frames:
             raise PipelineError(f"動画からフレームを読めません: {self.path.name}")
         return frames
@@ -284,11 +291,15 @@ class Timeline:
         self.sources = {}
         self.frame_counts = {}     # replace_frames のある動画のコマ数（末尾を越えた番号の差し替えに使う。数えるのは 1 回）
         self.outgoing = {}     # blend の前のクリップ用。同じ動画を切れ目の前後で使うと 1 本の読み手が行き来して遅い
-        for index, clip in enumerate(self.clips):
-            if clip["path"] not in self.sources:
-                self.sources[clip["path"]] = self._source(spec, clip)
-            if clip["transition_in"]["type"] in ("blend", "dissolve") and self.clips[index - 1]["path"] not in self.outgoing:
-                self.outgoing[self.clips[index - 1]["path"]] = self._source(spec, self.clips[index - 1])
+        try:
+            for index, clip in enumerate(self.clips):
+                if clip["path"] not in self.sources:
+                    self.sources[clip["path"]] = self._source(spec, clip)
+                if clip["transition_in"]["type"] in ("blend", "dissolve") and self.clips[index - 1]["path"] not in self.outgoing:
+                    self.outgoing[self.clips[index - 1]["path"]] = self._source(spec, self.clips[index - 1])
+        except BaseException:
+            self.close()
+            raise
 
     @staticmethod
     def _source(spec, clip):
@@ -392,6 +403,7 @@ class Timeline:
         return [seam[0] for seam in self.seam_list()]
 
     def close(self):
-        for source in (*self.sources.values(), *self.outgoing.values()):
-            source.close()
-        self.replacements.close()
+        with ExitStack() as cleanup:
+            cleanup.callback(self.replacements.close)
+            for source in (*self.sources.values(), *self.outgoing.values()):
+                cleanup.callback(source.close)

@@ -127,6 +127,46 @@ def scene(tmp_path):
     return tmp_path
 
 
+@pytest.mark.parametrize("problem", ["count", "missing", "camera", "hooks"])
+def test_prepare_closes_all_started_decoders_on_failure(scene, monkeypatch, problem):
+    from mv_pipeline import process
+
+    performer = {"clips": [{"path": "a.mp4", "start": 0, "end": 1},
+                           {"path": "missing.mp4" if problem == "missing" else "a.mp4", "start": 1, "end": 2}]}
+    sp = parse(scene, stage={"path": "a.mp4"}, performer=performer)
+    started = []
+    init = process.Stream.__init__
+
+    def track(stream, *args, **kwargs):
+        init(stream, *args, **kwargs)
+        started.append(stream)
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("stop here")
+
+    class Hooks:
+        prepare = staticmethod(fail)
+
+    monkeypatch.setattr(process.Stream, "__init__", track)
+    if problem == "count":
+        monkeypatch.setattr(clips.Source, "count", fail)
+    elif problem == "camera":
+        monkeypatch.setattr(compose, "Camera", fail)
+    try:
+        with pytest.raises((PipelineError, RuntimeError), match="missing.mp4|stop here"):
+            compose.prepare(sp, hooks=Hooks() if problem == "hooks" else None, rows=False)
+        assert len(started) >= (1 if problem == "count" else 2)
+        assert all(stream.poll() is not None for stream in started)
+    finally:
+        for stream in started:
+            stream.close()
+
+
+def test_still_stage_has_one_frame(scene):
+    stage = compose.Stage(parse(scene), (180, 320))
+    assert stage.frame_number(0.0) == stage.frame_number(3.5) == 0
+
+
 def alpha_at(sp, t, scale=1.0):
     ctx = compose.prepare(sp, scale)
     try:
