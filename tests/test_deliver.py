@@ -339,6 +339,100 @@ def master(segments, tmp_path_factory):
     return out
 
 
+@pytest.mark.parametrize("route", ["join", "review"])
+@pytest.mark.parametrize("failure", ["check_video", "_ffmpeg_info", "atomic_json", "invalid"])
+def test_failed_finish_keeps_previous_movie_and_record(segments, master, tmp_path, monkeypatch, route, failure):
+    movie = tmp_path / "movie.mp4"
+    record = movie.with_suffix(".deliver.json" if route == "join" else ".review.json")
+    movie.write_bytes(b"previous")
+    record.write_bytes(b"old record")
+
+    def fail(*args, **kwargs):
+        raise OSError("interrupted")
+
+    if failure == "invalid":
+        monkeypatch.setattr(probe, "check_video", lambda *a, **kw: {"pass": False, "failures": ["invalid"]})
+    else:
+        monkeypatch.setattr(probe if failure == "check_video" else deliver, failure, fail)
+    with pytest.raises((OSError, PipelineError), match="interrupted|invalid"):
+        if route == "join":
+            deliver.join([segments], movie, force=True)
+        else:
+            deliver.review_copy(master, movie, force=True)
+    assert movie.read_bytes() == b"previous" and record.read_bytes() == b"old record"
+    assert set(tmp_path.iterdir()) == {movie, record}
+
+
+@pytest.mark.parametrize("had_record", [True, False])
+def test_locked_movie_restores_the_record_and_allows_retry(tmp_path, monkeypatch, had_record):
+    out = tmp_path / "out.mp4"
+    record = out.with_suffix(".deliver.json")
+    out.write_bytes(b"previous")
+    if had_record:
+        record.write_bytes(b"old record")
+    folder = tmp_path / "staging"
+    folder.mkdir()
+    source = folder / "source.mp4"
+    source.write_bytes(b"new")
+    info = {"technical_pass": True, "master": {"sha256": sha256(source)}}
+    replace = os.replace
+
+    def locked(src, dst):
+        if dst == out:
+            assert read_json(record)["master"]["sha256"] == sha256(source)
+            raise PermissionError("in use")
+        replace(src, dst)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", locked)
+        with pytest.raises(PermissionError, match="in use"):
+            deliver._publish(source, out, True, record, info, "master")
+    assert out.read_bytes() == b"previous" and source.is_file()
+    assert record.exists() == had_record
+    if had_record:
+        assert record.read_bytes() == b"old record"
+    assert not deliver._publishing_dir(out).exists()
+    assert deliver._publish(source, out, True, record, info, "master") == "written"
+    assert read_json(record)["master"]["sha256"] == sha256(out)
+    assert not deliver._publishing_dir(out).exists()
+
+
+def test_concurrent_or_interrupted_save_keeps_the_recovery_directory(tmp_path):
+    out = tmp_path / "out.mp4"
+    record = out.with_suffix(".deliver.json")
+    out.write_bytes(b"previous")
+    pending = deliver._publishing_dir(out)
+    pending.mkdir()
+    saved = pending / "previous.json"
+    saved.write_bytes(b"recover")
+    with pytest.raises(PipelineError, match="保存中"):
+        deliver._publish(tmp_path / "new.mp4", out, True, record, {"master": {}}, "master")
+    assert saved.read_bytes() == b"recover" and out.read_bytes() == b"previous" and not record.exists()
+
+
+def test_recovery_record_survives_a_second_filesystem_error(tmp_path, monkeypatch):
+    out = tmp_path / "out.mp4"
+    record = out.with_suffix(".deliver.json")
+    out.write_bytes(b"previous")
+    record.write_bytes(b"old record")
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"new")
+    pending = deliver._publishing_dir(out)
+    info = {"technical_pass": True, "master": {"sha256": sha256(source)}}
+    replace = os.replace
+
+    def locked(src, dst):
+        if dst == out or src == pending / "previous.json":
+            raise PermissionError("in use")
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", locked)
+    with pytest.raises(PipelineError, match="記録を戻せません"):
+        deliver._publish(source, out, True, record, info, "master")
+    assert out.read_bytes() == b"previous"
+    assert (pending / "previous.json").read_bytes() == b"old record"
+
+
 def test_review_copy_under_the_limit_is_the_master_itself(master, tmp_path):
     result = deliver.review_copy(master, tmp_path / "review.mp4")
     assert (tmp_path / "review.mp4").read_bytes() == master.read_bytes()

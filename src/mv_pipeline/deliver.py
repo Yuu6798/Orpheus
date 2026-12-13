@@ -275,27 +275,19 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
         else:
             _run(["-i", video, "-map", "0:v", "-c", "copy", "-t", f"{duration:.6f}", "-movflags", "+faststart", master], commands)
         if progress:
-            progress("[deliver] 4/4 動画を保存して検査")
+            progress("[deliver] 4/4 動画を検査して保存")
         payload_sha = sha256(master)
-        state = "written"
-        if out.is_file():
-            if sha256(out) == payload_sha:
-                state = "unchanged"
-            elif not force:
-                raise PipelineError(f"中身の違う {out.name} が既にあります（上書きするなら --force）")
-        if state == "written":
-            os.replace(master, out)
+        check = probe.check_video(master, fps=fps, frames=total, audio=audio is not None, audio_s=duration if audio is not None else None)
+        record = {"schema_version": SCHEMA, "segments": records, "fps": fps, "frames": total, "duration_s": round(duration, 6),
+                  "audio": None if audio is None else {"path": str(audio), "sha256": sha256(audio), "start_s": audio_start,
+                                                       "duration_s": round(duration, 6), "fade_in_s": fade_in, "fade_out_s": fade_out,
+                                                       "codec": "aac 192k 48000Hz"},
+                  "ffmpeg": _ffmpeg_info(), "commands": [[str(part) for part in command[1:]] for command in commands],
+                  "master": {"path": str(out), "bytes": master.stat().st_size, "sha256": payload_sha},
+                  "check": check, "technical_pass": check["pass"]}
+        state = _publish(master, out, force, record_path, record, "master")
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    check = probe.check_video(out, fps=fps, frames=total, audio=audio is not None, audio_s=duration if audio is not None else None)
-    record = {"schema_version": SCHEMA, "segments": records, "fps": fps, "frames": total, "duration_s": round(duration, 6),
-              "audio": None if audio is None else {"path": str(audio), "sha256": sha256(audio), "start_s": audio_start,
-                                                   "duration_s": round(duration, 6), "fade_in_s": fade_in, "fade_out_s": fade_out,
-                                                   "codec": "aac 192k 48000Hz"},
-              "ffmpeg": _ffmpeg_info(), "commands": [[str(part) for part in command[1:]] for command in commands],
-              "master": {"path": str(out), "bytes": out.stat().st_size, "sha256": sha256(out), "state": state},
-              "check": check, "technical_pass": check["pass"]}
-    atomic_json(record_path, record)
     return {"master": str(out), "sha256": record["master"]["sha256"], "bytes": record["master"]["bytes"], "state": state,
             "frames": total, "fps": fps, "duration_s": record["duration_s"], "segments": len(records),
             "audio": None if audio is None else str(audio), "technical_pass": check["pass"], "failures": check["failures"],
@@ -312,15 +304,69 @@ def _ssim(review, master):
     return float(found.group(1)) if found else None
 
 
-def _place(produced, out, force):
-    """作ったファイルを out へ置く。同じ中身なら unchanged、違えば --force が要る。"""
-    if out.is_file():
-        if sha256(out) == sha256(produced):
-            return "unchanged"
-        if not force:
-            raise PipelineError(f"中身の違う {out.name} が既にあります（上書きするなら --force）")
-    os.replace(produced, out)
-    return "written"
+def _publishing_dir(out):
+    # 同じ出力を同時に差し替えない。長いファイル名をそのまま伸ばさない。
+    key = hashlib.sha256(os.fsencode(out.name.casefold())).hexdigest()[:24]
+    return out.parent / f".deliver-{key}.pending"
+
+
+def _publish(produced, out, force, record_path, record, entry):
+    """検査と記録の作成を先に終え、動画は最後の 1 操作で置き換える。"""
+    dest = record[entry]
+    pending = _publishing_dir(out)
+    try:
+        pending.mkdir()
+    except FileExistsError as exc:
+        raise PipelineError(
+            f"{out.name} は保存中か、前の保存が途中で止まりました。"
+            f"処理中なら終了を待ってください。中断後は動画・記録と {pending} を保管し、別名で保存してください。"
+        ) from exc
+    try:
+        if os.path.lexists(record_path) and not (record_path.is_file() or record_path.is_symlink()):
+            raise PipelineError(f"記録の保存先がファイルではありません。{record_path}")
+        if out.is_file():
+            if not record["technical_pass"]:
+                raise PipelineError(f"構造検査を通らないため {out.name} を置き換えません。"
+                                    + " / ".join(record["check"]["failures"][:3]))
+            if sha256(out) == dest["sha256"]:
+                dest["state"] = "unchanged"
+                atomic_json(record_path, record)
+                return "unchanged"
+            if not force:
+                raise PipelineError(f"中身の違う {out.name} が既にあります（上書きするなら --force）")
+        dest["state"] = "written"
+        temporary = produced.parent / "record.json"
+        atomic_json(temporary, record)
+        previous = pending / "previous.json"
+        had_record = record_path.is_file() or record_path.is_symlink()
+        if had_record:
+            os.replace(record_path, previous)
+        installed = False
+        try:
+            os.replace(temporary, record_path)
+            installed = True
+            os.replace(produced, out)
+        except BaseException:
+            try:
+                if had_record:
+                    os.replace(previous, record_path)
+                elif installed:
+                    record_path.unlink()
+            except OSError as restore:
+                raise PipelineError(f"{out.name} の記録を戻せません。{record_path} と {pending} を確認してください。") from restore
+            raise
+        if had_record:
+            try:
+                previous.unlink()
+            except OSError as error:
+                raise PipelineError(f"{out.name} と記録は保存済みです。前の記録が {pending} に残っています。") from error
+        return "written"
+    finally:
+        # 復元に失敗したときは、前の記録ごと残す。内容のある場所を削除しない。
+        try:
+            pending.rmdir()
+        except OSError:
+            pass
 
 
 def review_copy(master, out, limit=REVIEW_LIMIT, target=REVIEW_TARGET, maxrate="11M", bufsize="22M", preset="slow", threads=1,
@@ -369,19 +415,18 @@ def review_copy(master, out, limit=REVIEW_LIMIT, target=REVIEW_TARGET, maxrate="
         written = probe.decode(review, "v")["frames"]
         if written != frames:
             raise PipelineError(f"確認用の版のコマ数 {written} が元データの {frames} と合いません")
-        state = _place(review, out, force)
+        check = probe.check_video(review, fps=fps, frames=frames, audio=info["audio"] is not None)
+        record = {"schema_version": REVIEW_SCHEMA,
+                  "master": {"path": str(master), "bytes": size, "sha256": sha256(master), "frames": frames, "fps": fps},
+                  "method": method, "settings": {"limit_bytes": limit, "target_bytes": target, "video_bitrate": rate, "maxrate": maxrate,
+                                                 "bufsize": bufsize, "preset": preset, "threads": threads},
+                  "repeatable": rate is None or threads == 1,
+                  "ffmpeg": _ffmpeg_info(), "commands": [[str(part) for part in command[1:]] for command in commands],
+                  "review": {"path": str(out), "bytes": review.stat().st_size, "sha256": sha256(review)},
+                  "ssim_vs_master": ssim, "check": check, "technical_pass": check["pass"]}
+        state = _publish(review, out, force, record_path, record, "review")
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    check = probe.check_video(out, fps=fps, frames=frames, audio=info["audio"] is not None)
-    record = {"schema_version": REVIEW_SCHEMA,
-              "master": {"path": str(master), "bytes": size, "sha256": sha256(master), "frames": frames, "fps": fps},
-              "method": method, "settings": {"limit_bytes": limit, "target_bytes": target, "video_bitrate": rate, "maxrate": maxrate,
-                                             "bufsize": bufsize, "preset": preset, "threads": threads},
-              "repeatable": rate is None or threads == 1,
-              "ffmpeg": _ffmpeg_info(), "commands": [[str(part) for part in command[1:]] for command in commands],
-              "review": {"path": str(out), "bytes": out.stat().st_size, "sha256": sha256(out), "state": state},
-              "ssim_vs_master": ssim, "check": check, "technical_pass": check["pass"]}
-    atomic_json(record_path, record)
     return {"review": str(out), "bytes": record["review"]["bytes"], "sha256": record["review"]["sha256"], "state": state,
             "method": method, "ssim_vs_master": ssim, "repeatable": record["repeatable"], "frames": frames,
             "technical_pass": check["pass"], "failures": check["failures"], "record": str(record_path)}
