@@ -9,7 +9,7 @@ from concurrent.futures import Future
 from pathlib import Path
 from queue import SimpleQueue
 from threading import Thread
-from typing import NamedTuple
+from typing import Generic, NamedTuple, TypeVar
 from weakref import finalize
 
 TIMEOUT_ENV = "ORPHEUS_PROCESS_TIMEOUT_S"
@@ -108,20 +108,28 @@ def _launch(argv, **options):
         raise
 
 
-class Captured(NamedTuple):
+_Output = TypeVar("_Output", str, bytes)
+
+
+class Captured(NamedTuple, Generic[_Output]):
     """The return code is unknown when a detached worker retains a pipe."""
 
     args: list[str]
     returncode: int | None
-    stdout: str
-    stderr: str
+    stdout: _Output
+    stderr: _Output
 
 
-def capture(argv, cwd, env, timeout):
+def capture(argv, cwd, env, timeout, *, binary=False):
+    def captured(status, stdout, stderr):
+        if binary:
+            return Captured(argv, status, stdout or b"", stderr or b"")
+        return Captured(argv, status, _text(stdout), _text(stderr))
+
     process, job = _launch(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         stdout, stderr = _communicate(process, timeout)
-        return Captured(argv, process.returncode, _text(stdout), _text(stderr)), False
+        return captured(process.returncode, stdout, stderr), False
     except subprocess.TimeoutExpired:
         _stop(process, job)
         try:
@@ -132,7 +140,7 @@ def capture(argv, cwd, env, timeout):
             # for it or report that we confirmed completion.
             stdout, stderr = remaining.stdout, remaining.stderr
             status = None
-        return Captured(argv, status, _text(stdout), _text(stderr)), True
+        return captured(status, stdout, stderr), True
     except BaseException:
         _stop(process, job)
         raise

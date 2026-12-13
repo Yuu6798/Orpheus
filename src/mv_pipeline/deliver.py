@@ -49,14 +49,13 @@ import hashlib
 import os
 import re
 import shutil
-import subprocess
 import tempfile
 from fractions import Fraction
 from pathlib import Path
 
 from . import media
 from .fx import probe
-from .io import PipelineError, atomic_json, sha256
+from .io import PipelineError, atomic_json, run_captured, sha256
 from .io import same_file as _same_file  # 以前の名前
 
 SCHEMA = "deliver-join/0.1"
@@ -117,7 +116,7 @@ def _ffmpeg_info():
     """使う ffmpeg の {path, version, sha256}（実行ファイルが見つからなければ sha256 は None）。"""
     command = media.ffmpeg()
     path = Path(command) if Path(command).is_file() else (Path(shutil.which(command)) if shutil.which(command) else None)
-    result = subprocess.run([command, "-hide_banner", "-version"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    result = run_captured([command, "-hide_banner", "-version"], default_timeout=30)
     version = (result.stdout.splitlines() or [""])[0].strip()
     return {"path": str(path or command), "version": version, "sha256": sha256(path) if path else None}
 
@@ -126,7 +125,7 @@ def _run(args, log):
     """実制作の仕上げと同じ前置き（-y -hide_banner -loglevel error）で ffmpeg を動かす。失敗したら出力の終わりを添えて止める。"""
     command = [media.ffmpeg(), "-y", "-hide_banner", "-nostdin", "-loglevel", "error", *[str(a) for a in args]]
     log.append(command)
-    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    result = run_captured(command)
     if result.returncode != 0:
         raise PipelineError(f"ffmpeg が終了コード {result.returncode} で失敗しました: {result.stderr.strip()[-800:]}")
     return command
@@ -166,8 +165,8 @@ def video_seconds(path):
 
     ffmpeg が表示する fps は 23.98 のように丸めてあるので、コマ数 / fps では端数のある fps（24000/1001 など）の長さがずれる
     （14,400 コマで 600.6 秒のところが 600.5004 秒）。整数の fps なら、コマ数 / fps とまったく同じ値になる。"""
-    result = subprocess.run([media.ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:v:0",
-                             "-c", "copy", "-f", "framecrc", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    result = run_captured([media.ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:v:0",
+                             "-c", "copy", "-f", "framecrc", "-"])
     base = re.search(r"^#tb 0: (\d+)/(\d+)", result.stdout, re.MULTILINE)
     start = end = None
     for line in result.stdout.splitlines():
@@ -299,7 +298,7 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
 def _ssim(review, master):
     """ffmpeg の ssim（All）。読めなければ None。"""
     command = [media.ffmpeg(), "-hide_banner", "-nostdin", "-i", str(review), "-i", str(master), "-lavfi", "[0:v][1:v]ssim", "-f", "null", "-"]
-    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    result = run_captured(command)
     found = re.search(r"All:([0-9.]+)", result.stderr)
     return float(found.group(1)) if found else None
 

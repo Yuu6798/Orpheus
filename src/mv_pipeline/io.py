@@ -217,6 +217,15 @@ def _render_error_summary(stderr):
     return ""
 
 
+def run_captured(args, *, binary=False, default_timeout=process.DEFAULT_TIMEOUT):
+    """FFmpeg の情報照会は終了コードが 0 以外でも stderr に情報を返す。"""
+    limit = process.seconds(default=default_timeout)
+    result, expired = process.capture([str(a) for a in args], None, None, limit, binary=binary)
+    if expired:
+        raise process_timeout(args, limit, result.returncode)
+    return result
+
+
 def process_timeout(args, limit, returncode, *, cwd=None, log=None, log_error=None):
     from .recovery import absolute, action
     evidence = {"executable": Path(args[0]).name, "cwd": absolute(cwd or Path.cwd()),
@@ -230,7 +239,7 @@ def process_timeout(args, limit, returncode, *, cwd=None, log=None, log_error=No
         message += "\n" + log_error
     return RecoveryError(message, code="PROCESS_TIMEOUT", allow_resume=False, retryable=None, details=evidence,
                         actions=[action("inspect_process", "manual",
-                            "途中のログと出力を確認し、必要なら timeout_s または ORPHEUS_PROCESS_TIMEOUT_S を調整してください。")])
+                            "ログと出力を確認し、必要なら環境変数 ORPHEUS_PROCESS_TIMEOUT_S を調整してください。アダプターの timeout_s があればそちらが優先です。")])
 
 
 def run(args, log=None, cwd=None, *, timeout=None, default_timeout=process.DEFAULT_TIMEOUT, extra_env=None):

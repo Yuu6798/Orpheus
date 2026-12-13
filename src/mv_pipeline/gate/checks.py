@@ -40,11 +40,10 @@ import itertools
 import json
 import math
 import re
-import subprocess
 from pathlib import Path
 
 from ..fx.probe import decode
-from ..io import PipelineError, atomic_json, schema_lines, sha256
+from ..io import PipelineError, RecoveryError, atomic_json, run_captured, schema_lines, sha256
 from ..media import ffmpeg
 
 THRESHOLDS = {
@@ -514,8 +513,7 @@ def check_beats(timeline, analysis, th):
 
 def _info(path):
     """(映像の尺, 音声があるか)。ffmpeg の情報の出力から読む。"""
-    run = subprocess.run([ffmpeg(), "-hide_banner", "-nostdin", "-i", str(path)],
-                         capture_output=True, text=True, encoding="utf-8", errors="replace")
+    run = run_captured([ffmpeg(), "-hide_banner", "-nostdin", "-i", str(path)], default_timeout=120)
     duration = re.search(r"Duration: (\d+):(\d+):([\d.]+)", run.stderr)
     seconds = int(duration[1]) * 3600 + int(duration[2]) * 60 + float(duration[3]) if duration else None
     return seconds, "Audio:" in run.stderr
@@ -523,8 +521,7 @@ def _info(path):
 
 def _size(path):
     """映像の (幅, 高さ)。ffmpeg の情報の出力から読む。"""
-    run = subprocess.run([ffmpeg(), "-hide_banner", "-nostdin", "-i", str(path)],
-                         capture_output=True, text=True, encoding="utf-8", errors="replace")
+    run = run_captured([ffmpeg(), "-hide_banner", "-nostdin", "-i", str(path)], default_timeout=120)
     found = re.search(r"Video:.*?(\d{2,})x(\d{2,})", run.stderr)
     return (int(found[1]), int(found[2])) if found else None
 
@@ -533,8 +530,7 @@ def _ssim(preview, master):
     # scale2ref は 2 本のコマがずれることがあり（環境で変わる）、同じ動画でも SSIM が下がるので使わない
     size = _size(master)
     graph = "[0:v][1:v]ssim" if size == _size(preview) else f"[0:v]scale={size[0]}:{size[1]}:flags=bicubic[a];[a][1:v]ssim"
-    run = subprocess.run([ffmpeg(), "-hide_banner", "-nostdin", "-i", str(preview), "-i", str(master), "-lavfi", graph, "-f", "null", "-"],
-                         capture_output=True, text=True, encoding="utf-8", errors="replace")
+    run = run_captured([ffmpeg(), "-hide_banner", "-nostdin", "-i", str(preview), "-i", str(master), "-lavfi", graph, "-f", "null", "-"])
     found = re.findall(r"All:([\d.]+)", run.stderr)
     return float(found[-1]) if found else None
 
@@ -592,6 +588,8 @@ def check_flashes(timeline, video, master, limits):
     from . import flashes
     try:
         measured = flashes.measure(target, limits["delta"], limits["max_per_s"])
+    except RecoveryError:
+        raise
     except PipelineError as error:
         return result(name, "fail", f"{label} の明滅を測れません", [{"t": 0, "text": "", "detail": str(error)[:400]}]), None
     counts, top, window = measured["counts"], measured["max_per_window"], measured["busiest_window"]
@@ -622,6 +620,8 @@ def check_tail(timeline, video, master, limits):
     from . import tail
     try:
         measured = tail.measure(target, limits)
+    except RecoveryError:
+        raise
     except PipelineError as error:
         return result(TAIL_CHECK, "fail", f"{label} の音の終わりを測れません", [{"t": 0, "text": "", "detail": str(error)[:400]}]), None
     m = measured["measure"]
@@ -644,8 +644,8 @@ def _extract_stills(report, video, out, first=0.0, sources=None):
             if not problem.get("t"):
                 continue
             target = out / f"{item['check']}_{index:02d}_{problem['t']:.2f}s.jpg"
-            run = subprocess.run([ffmpeg(), "-y", "-loglevel", "error", "-nostdin", "-ss", f"{max(0.0, problem['t'] - first):.3f}", "-i", str(source),
-                                  "-frames:v", "1", "-q:v", "3", str(target)], capture_output=True)
+            run = run_captured([ffmpeg(), "-y", "-loglevel", "error", "-nostdin", "-ss", f"{max(0.0, problem['t'] - first):.3f}", "-i", str(source),
+                                  "-frames:v", "1", "-q:v", "3", str(target)], default_timeout=120, binary=True)
             if run.returncode == 0 and target.is_file():
                 problem["still"] = target.name
 
