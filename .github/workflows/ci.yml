@@ -56,9 +56,9 @@ jobs:
       - name: Install the locked platform tools for the audio adapter
         if: runner.os != 'Linux'
         run: corepack pnpm install --frozen-lockfile
-      - name: Exercise inherited output and adapter timeouts on Windows and macOS
+      - name: Exercise adapter and encoder timeouts on Windows and macOS
         if: runner.os != 'Linux'
-        run: uv run --locked pytest -q -rs --tb=short tests/test_process_timeout.py
+        run: uv run --locked pytest -q -rs --tb=short tests/test_process_timeout.py tests/test_encode_timeout.py
       - name: Open the Windows launcher without showing a window
         if: runner.os == 'Windows'
         shell: cmd

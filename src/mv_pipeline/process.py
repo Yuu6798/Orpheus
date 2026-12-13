@@ -5,7 +5,11 @@ import os
 import signal
 import subprocess
 import time
+from concurrent.futures import Future
 from pathlib import Path
+from queue import SimpleQueue
+from threading import Thread
+from typing import NamedTuple
 
 TIMEOUT_ENV = "ORPHEUS_PROCESS_TIMEOUT_S"
 DEFAULT_TIMEOUT = 7200
@@ -29,26 +33,36 @@ def seconds(timeout=None, default=DEFAULT_TIMEOUT):
 
 def _stop(process, job):
     """Target only the process tree launched for this invocation."""
+    signalled = False
     try:
         if os.name != "nt":
             os.killpg(process.pid, signal.SIGKILL)
-        elif not (job and job.terminate()) and process.poll() is None:
+            signalled = True
+        elif job and job.terminate():
+            signalled = True
+        elif process.poll() is None:
             taskkill = Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"
-            subprocess.run(
+            result = subprocess.run(
                 [taskkill, "/T", "/F", "/PID", str(process.pid)],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 timeout=10,
             )
+            signalled = result.returncode == 0
     except (KeyError, OSError, subprocess.SubprocessError):
         pass
-    if process.poll() is None:
+    if not signalled and process.poll() is None:
         try:
             process.kill()
-            process.wait(timeout=10)
-        except (OSError, subprocess.TimeoutExpired):
+        except OSError:
             pass
+    # On Windows a second kill during job termination can cache an exit code
+    # before the process handle signals. Wait for output handles to be released.
+    try:
+        process.wait(timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
 
 
 def _communicate(process, timeout):
@@ -67,7 +81,7 @@ def _text(data):
     return (data or b"").decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
 
 
-def capture(argv, cwd, env, timeout):
+def _launch(argv, **options):
     flags, job = 0, None
     if os.name == "nt":
         from .windows_job import CREATE_SUSPENDED, Job
@@ -76,13 +90,37 @@ def capture(argv, cwd, env, timeout):
     process = None
     try:
         process = subprocess.Popen(
-            argv, cwd=cwd, env=env, shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            argv, shell=False, **options,
             start_new_session=os.name != "nt", creationflags=flags,
         )
         if job:
             job.start(process)
+        return process, job
+    except BaseException:
+        if process is not None:
+            _stop(process, job)
+            for pipe in (process.stdin, process.stdout, process.stderr):
+                if pipe is not None:
+                    _close_pipe(pipe)
+        if job:
+            job.close()
+        raise
+
+
+class Captured(NamedTuple):
+    """The return code is unknown when a detached worker retains a pipe."""
+
+    args: list[str]
+    returncode: int | None
+    stdout: str
+    stderr: str
+
+
+def capture(argv, cwd, env, timeout):
+    process, job = _launch(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
         stdout, stderr = _communicate(process, timeout)
-        return subprocess.CompletedProcess(argv, process.returncode, _text(stdout), _text(stderr)), False
+        return Captured(argv, process.returncode, _text(stdout), _text(stderr)), False
     except subprocess.TimeoutExpired:
         _stop(process, job)
         try:
@@ -93,14 +131,123 @@ def capture(argv, cwd, env, timeout):
             # for it or report that we confirmed completion.
             stdout, stderr = remaining.stdout, remaining.stderr
             status = None
-        return subprocess.CompletedProcess(argv, status, _text(stdout), _text(stderr)), True
+        return Captured(argv, status, _text(stdout), _text(stderr)), True
     except BaseException:
-        if process is not None:
-            _stop(process, job)
+        _stop(process, job)
         raise
     finally:
         if job:
             job.close()
-        if process is not None and os.name != "nt":
+        if os.name != "nt":
             process.stdout.close()
             process.stderr.close()
+
+
+def _close_pipe(pipe):
+    try:
+        pipe.close()
+    except OSError:
+        # The worker may have already closed its end while we were flushing.
+        pass
+
+
+def _pump(requests, pipe):
+    """One outstanding operation. The worker also owns the final flush."""
+    try:
+        while True:
+            item = requests.get()
+            if item is None:
+                return
+            method, args, result = item
+            try:
+                result.set_result(method(*args))
+            except BaseException as exc:
+                result.set_exception(exc)
+            finally:
+                # Never retain a frame between requests.
+                del item, method, args, result
+    finally:
+        _close_pipe(pipe)
+
+
+class Stream:
+    """Synchronous one-way frames, with a separate time budget for each blocking call.
+
+    Waiting for Python to draw the next frame is not an encoder timeout. A
+    single daemon performs I/O, including the final flush. The caller waits
+    for acknowledgement before reusing the buffer. No frame queue builds up.
+    """
+
+    def __init__(self, argv, *, stderr, writing=False, log_path=None):
+        self._timeout = seconds()
+        self._argv = argv
+        self._writing = writing
+        self._log_path = log_path
+        self._closed = False
+        self._finished = False
+        self._requests = SimpleQueue()
+        self._child, self._job = _launch(
+            argv, stdin=subprocess.PIPE if writing else subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL if writing else subprocess.PIPE, stderr=stderr,
+        )
+        self._pipe = self._child.stdin if writing else self._child.stdout
+        try:
+            self._worker = Thread(target=_pump, args=(self._requests, self._pipe), name="orpheus-pipe", daemon=True)
+            self._worker.start()
+        except BaseException:
+            _stop(self._child, self._job)
+            _close_pipe(self._pipe)
+            if self._job:
+                self._job.close()
+            raise
+
+    def _call(self, method, *args):
+        from .io import process_timeout
+
+        if self._closed or self._finished:
+            raise ValueError("Stream is closed")
+        result = Future()
+        self._requests.put((method, args, result))
+        deadline = time.monotonic() + self._timeout
+        while True:
+            try:
+                return result.result(timeout=min(3600, max(0, deadline - time.monotonic())))
+            except TimeoutError:
+                if result.done():  # the I/O operation itself may have raised TimeoutError
+                    return result.result()
+                if time.monotonic() >= deadline:
+                    self.close()
+                    status = None if self._worker.is_alive() else self._child.returncode
+                    raise process_timeout(self._argv, self._timeout, status, log=self._log_path) from None
+
+    def read(self, count):
+        return self._call(self._pipe.read, count)
+
+    def write(self, data):
+        return self._call(self._pipe.write, data)
+
+    def wait(self):
+        if self._writing:
+            self._call(self._pipe.close)
+        code = self._call(self._child.wait)
+        self._finished = True
+        return code
+
+    def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            if not self._finished:
+                _stop(self._child, self._job)
+        finally:
+            self._requests.put(None)
+            self._worker.join(timeout=2)
+            if self._job:
+                self._job.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()

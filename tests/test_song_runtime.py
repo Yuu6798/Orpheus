@@ -141,12 +141,12 @@ def test_writer_reports_encoder_output_on_windows_pipe_error_and_keeps_prior_vid
 
     def stopped(cmd, **kw):
         kw["stderr"].write(b"Unknown input format: rawvideo\n")
-        return SimpleNamespace(stdin=Input(), wait=lambda: 1)
+        return SimpleNamespace(stdin=Input(), wait=lambda: 1), None
 
     target = tmp_path / "master.mp4"
     target.write_bytes(b"previous")
     monkeypatch.setattr(encode, "ffmpeg_command", lambda *a: ["chosen"])
-    monkeypatch.setattr(encode.subprocess, "Popen", stopped)
+    monkeypatch.setattr(encode.process, "_launch", stopped)
     with pytest.raises(PipelineError, match="Unknown input format"):
         encode.write_video(target, [np.zeros((16, 16, 3), dtype=np.uint8)], (16, 16), 24, 18, 1)
     assert target.read_bytes() == b"previous" and not encode.partial_path(target).exists()
@@ -154,7 +154,7 @@ def test_writer_reports_encoder_output_on_windows_pipe_error_and_keeps_prior_vid
 
 def test_frame_source_error_is_not_relabelled_as_an_encoder_error(tmp_path, monkeypatch):
     class Proc:
-        stdin = SimpleNamespace(close=lambda: None)
+        stdin = SimpleNamespace(close=lambda: None, write=lambda data: len(data))
         killed = False
 
         def kill(self):
@@ -169,7 +169,8 @@ def test_frame_source_error_is_not_relabelled_as_an_encoder_error(tmp_path, monk
 
     child = Proc()
     monkeypatch.setattr(encode, "ffmpeg_command", lambda *a: ["chosen"])
-    monkeypatch.setattr(encode.subprocess, "Popen", lambda *a, **kw: child)
+    monkeypatch.setattr(encode.process, "_launch", lambda *a, **kw: (child, None))
+    monkeypatch.setattr(encode.process, "_stop", lambda proc, job: proc.kill())
     with pytest.raises(OSError, match="source image"):
         encode.write_video(tmp_path / "render.mp4", images(), (16, 16), 24, 18, 1)
     assert child.killed
