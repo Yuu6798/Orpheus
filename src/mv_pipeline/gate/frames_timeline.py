@@ -92,12 +92,20 @@ def _box_workers(size):
     return max(1, min(4, os.cpu_count() or 1, (96 * 1024 * 1024) // (12 * pixels)))
 
 
+def _read_small(path, limit):
+    # 大きなファイルは読み込む順番が来てから扱う。先読みのために保持する量を制限する。
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+    return data if len(data) <= limit else None
+
+
 def _frame_boxes(files, size, threshold, on_read=None):
     """全コマを読み、同じバイト列の箱はこの連番内で一度だけ測る。"""
     digests, boxes = [], {}
     mask = [255 if a > threshold else 0 for a in range(256)]
     workers = min(len(files), _box_workers(size))
-    pending = deque()
+    pending, reads = deque(), deque()
+    read_limit = min(1024 * 1024, 4 * size[0] * size[1])
 
     def measure(data, path):
         return _frame_alpha(data, path, size).point(mask).getbbox()
@@ -112,8 +120,16 @@ def _frame_boxes(files, size, threshold, on_read=None):
         for index, path in enumerate(files):
             if on_read is not None:
                 on_read(index)
+            if pool:
+                # 読み込みと画像の展開は同じプールを共有し、結果と例外は元の順に受け取る。
+                while len(reads) < workers and index + len(reads) < len(files):
+                    source = files[index + len(reads)]
+                    reads.append(pool.submit(_read_small, source, read_limit) if source.suffix.lower() == ".png" else None)
             try:
-                data = path.read_bytes()
+                job = reads.popleft() if reads else None
+                data = job.result() if job is not None else None
+                if data is None:
+                    data = path.read_bytes()
             except OSError:
                 # 後続ファイルの読み取り失敗より、先に読んだコマのエラーを優先する。
                 while pending:
