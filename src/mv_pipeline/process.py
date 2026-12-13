@@ -220,6 +220,10 @@ class Stream:
                     status = None if self._worker.is_alive() else self._child.returncode
                     raise process_timeout(self._argv, self._timeout, status, log=self._log_path) from None
 
+    def poll(self):
+        """Return the actual child status, including after a seek or early close."""
+        return self._child.poll()
+
     def read(self, count):
         return self._call(self._pipe.read, count)
 
