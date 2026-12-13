@@ -1951,6 +1951,44 @@
       "source": "ローカルの search_catalog を同じ質問で呼び出し、各候補の ID を照合。"
     },
     {
+      "id": "eval.gate.threshold-types.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.gate.check",
+        "mv.workflow.check"
+      ],
+      "question": "検査のしきい値の書き間違いで判定を誤らないか",
+      "design": "Windows で 2 行の歌い出し、表示時刻、一致する確認済み行を合成。設定の型違い、項目名の誤り、範囲違いなど 11 例と正常な 3 例で gate を実行。正常例は検査の全行・しきい値・総合結果を照合。",
+      "results": [
+        {
+          "metric": "rejected",
+          "label": "設定のエラーとして拒否できた場合（変更前は 1）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 11,
+          "n": 11
+        },
+        {
+          "metric": "preserved",
+          "label": "正常な設定で検査の行と判定が一致した組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "変更前は不正な 11 例のうち 7 例で判定が進み、3 例で型の例外。変更後はすべて設定の誤りとして案内し、正常な 3 例の結果は変わらなかった。",
+      "limitations": [
+        "合成した歌詞と入力の検査。許容値の妥当性そのものは試していない。"
+      ],
+      "not_measured": [
+        "実曲での歌詞の同期や作品の採否"
+      ],
+      "source": "test_gate.py の合成 timeline と gate の設定を使った再試験。"
+    },
+    {
       "id": "eval.song.migrate-encode.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",
