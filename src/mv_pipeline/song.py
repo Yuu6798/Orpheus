@@ -33,10 +33,11 @@ def _image(path):
         raise PipelineError(f"画像が読み込めません: {path}（{exc}）") from exc
 
 
-def _write_shots(images, specs, progress):
+def _write_shots(images, specs, progress, still_hashes=None):
     """元の順に向きと透過を処理しながら、直前の画像を PNG に保存する。"""
     workers = min(3, len(images), (os.cpu_count() or 1) - 1)
     pending = deque()
+    reused = 0
     remaining = 64 * 1024 * 1024  # 読み込み中の 1 枚に加えて保持する RGB キャンバスの概算
 
     def save(image, dest):
@@ -59,6 +60,16 @@ def _write_shots(images, specs, progress):
             if pending and len(pending) == workers:
                 remaining += finish()
             dest = spec.with_name("image.png")
+            if still_hashes:
+                data = song_revision.normalized_png(source, still_hashes[count - 1])
+                if data is not None:
+                    while pending:
+                        remaining += finish()
+                    dest.write_bytes(data)
+                    del data
+                    reused += 1
+                    progress(f"[stills] {count}/{len(images)} 枚")
+                    continue
             try:
                 image = _image(source)
             except PipelineError:
@@ -81,9 +92,10 @@ def _write_shots(images, specs, progress):
             progress(f"[stills] {count}/{len(images)} 枚")
         while pending:
             finish()
+    return reused
 
 
-def _timeline(root, images, props, bpm, progress):
+def _timeline(root, images, props, bpm, progress, still_hashes=None):
     fps, frames = props["fps"], props["duration_frames"]
     size = props["width"], props["height"]
     require(frames >= fps, "1 秒以上の音源を指定してください")
@@ -108,7 +120,7 @@ def _timeline(root, images, props, bpm, progress):
         path = folder / "shot.json"
         atomic_json(path, spec)
         specs.append(path)
-    _write_shots(images, specs, progress)
+    reused = _write_shots(images, specs, progress, still_hashes)
     out = root / "timeline.json"
     data, _ = sequence_new.build(specs, out, ",".join(map(str, starts)), duration, transition=f"xfade:{blend}", crf=15)
     data["look"] = {"vignette": {"amount": .18}}
@@ -116,6 +128,7 @@ def _timeline(root, images, props, bpm, progress):
         data["beats"] = {"bpm": bpm, "offset_s": 0, "beats_per_bar": 4, "count": math.floor(duration * bpm / 60) + 1}
     atomic_json(out, data)
     (root / "shots.txt").write_text(sequence_render.plan_text(out), encoding="utf-8")
+    return reused
 
 
 def _check(root, props, rendered, overlaid, delivered, reviewed, audio):
@@ -171,7 +184,7 @@ def _build(root, args, progress):
         require(min(size) >= 144 and max(size) <= 4096, "画面の幅と高さは 144〜4096 の偶数にしてください")
         props, timing = song_input.prepare(stage, audio, lyrics, args.fps, size, reviewed)
         draw, font = song_frames.compose(props, args.font, args.motion, args.anchor, bpm)
-        _timeline(stage, images, props, bpm, progress)
+        reused_stills = _timeline(stage, images, props, bpm, progress, getattr(args, "still_hashes", None))
         options = song_revision.settings(args, bpm, font)
         cache = song_revision.FrameCache(args.from_project, props, options, font)
         song_revision.seed(args.from_project, stage)
@@ -225,6 +238,7 @@ def _build(root, args, progress):
               "timings": str(root / "timings.json"), "timing": timing, "font": font,
               "settings": options, "frame_cache": cache.record(root),
               "reuse": {"background": rendered["reused"], "lyric_frames": cache.used},
+              "reused_stills": reused_stills,
               "review": "synthetic_fixture" if args.demo else "user_confirmed" if reviewed else "unreviewed",
               "technical_pass": True, "accepted": False, "workflow": check["overall"], "omitted": check["omitted"],
               "workflow_report": str(root / "checks/workflow_report.json")}

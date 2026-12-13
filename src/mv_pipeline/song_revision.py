@@ -1,6 +1,7 @@
 """Read-only song revisions. Reuse only validated, local artifacts in a new project."""
 
 import hashlib
+from io import BytesIO
 import json
 from pathlib import Path
 import re
@@ -9,7 +10,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 import PIL
-from PIL import features
+from PIL import Image, features
 
 from . import fx, validate
 from .fx import runs, sequence_render, sequence_spec
@@ -54,8 +55,10 @@ def inherit(args):
     args.audio = safe_path(project, config["source_audio"])
     if args.lyrics is None:
         args.lyrics = safe_path(base, "timings.json")
+    args.still_hashes = None
     if not args.image:
         args.image = [safe_path(base, f"shots/{i + 1:03d}/image.png") for i in range(len(timeline["shots"]))]
+        args.still_hashes = still_hashes(base, len(args.image))
     args.size = args.size or f"{config['width']}x{config['height']}"
     args.fps = config["fps"] if args.fps is None else args.fps
     args.motion = args.motion or previous.get("motion", "float")
@@ -69,17 +72,57 @@ def inherit(args):
     return base
 
 
+def _manifest(base):
+    source = read_json(safe_path(base, "fx-evidence.json"))["timeline_run"]
+    require(re.fullmatch(r"fx_runs/[0-9A-Za-z_-]+", source), "Invalid previous timeline")
+    directory = safe_path(base, source)
+    manifest = read_json(safe_path(directory, "manifest.json"))
+    require(manifest["run_id"] == directory.name and manifest["kind"] == "timeline", "Invalid previous run")
+    return directory, manifest
+
+
+def still_hashes(base, count):
+    """Only the numbered shots we inherited, never paths supplied by the cache."""
+    try:
+        _, manifest = _manifest(base)
+        shots = manifest["shots"]
+        if (manifest["technical_pass"] is not True or manifest["libraries"]["pillow"] != PIL.__version__
+                or not isinstance(shots, list) or len(shots) != count):
+            return None
+        return [row["assets"]["base"] if row["spec"] == f"shots/{i:03d}/shot.json" else None
+                for i, row in enumerate(shots, 1)]
+    except (OSError, KeyError, TypeError, ValueError, PipelineError):
+        return None
+
+
+def normalized_png(source, digest):
+    """Copy only verified plain RGB output. Other files go through the normal image loader."""
+    if not isinstance(digest, str):
+        return None
+    try:
+        size = source.stat().st_size
+        if not 0 < size <= 64 * 1024 * 1024:
+            return None
+        with source.open("rb") as stream:
+            data = stream.read(size + 1)
+        if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
+            return None
+        with Image.open(BytesIO(data), formats=["PNG"]) as image:
+            if image.mode != "RGB" or image.info or image.is_animated:
+                return None
+            image.verify()
+        return data
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return None
+
+
 def _background(base, root):
     # Import only the 4 named files of the selected background, not the old project.
     # The regular fx cache will also check its complete key and the copied output.
-    source = read_json(safe_path(base, "fx-evidence.json"))["timeline_run"]
-    if not re.fullmatch(r"fx_runs/[0-9A-Za-z_-]+", source):
-        return
-    directory = safe_path(base, source)
-    manifest = read_json(safe_path(directory, "manifest.json"))
+    directory, manifest = _manifest(base)
     key = manifest["key"]
-    if (manifest["run_id"] != directory.name or manifest["kind"] != "timeline" or manifest.get("hooks")
-            or manifest.get("grid") or manifest.get("faces") or manifest["engine"]["fingerprint"] != fx.fingerprint()
+    if (manifest.get("hooks") or manifest.get("grid") or manifest.get("faces")
+            or manifest["engine"]["fingerprint"] != fx.fingerprint()
             or set(manifest["variants"]) != {"timeline"}):
         return
     variant = manifest["variants"]["timeline"]

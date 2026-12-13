@@ -56,6 +56,46 @@ def test_still_failure_keeps_source_order_and_joins_tasks(tmp_path, monkeypatch)
     assert events == ["[stills] 0/2 枚"]
 
 
+def test_mixed_normalized_and_changed_stills_keep_order(tmp_path):
+    from mv_pipeline.io import sha256
+
+    sources = [tmp_path / f"{i}.png" for i in range(4)]
+    for i, path in enumerate(sources):
+        Image.new("RGB", (512, 256), (20 * i, 160, 191)).save(path)
+    hashes = [sha256(p) for p in sources]
+    hashes[0] = "0" * 64
+    hashes[2] = None
+    specs = _specs(tmp_path, 4)
+    events = []
+
+    def report(message):
+        for spec in specs[:len(events)]:
+            assert spec.with_name("image.png").exists()
+        events.append(message)
+
+    assert song._write_shots(sources, specs, report, hashes) == 2
+    assert events == [f"[stills] {n}/4 枚" for n in range(5)]
+    for path, spec in zip(sources, specs):
+        assert path.read_bytes() == spec.with_name("image.png").read_bytes()
+
+
+def test_only_plain_rgb_png_can_skip_normalization(tmp_path):
+    from mv_pipeline import song_revision
+    from mv_pipeline.io import sha256
+
+    path = tmp_path / "image.png"
+    for mode, encoding in [("RGBA", "PNG"), ("RGB", "JPEG"), ("P", "PNG")]:
+        Image.new(mode, (10, 12)).save(path, format=encoding)
+        assert song_revision.normalized_png(path, sha256(path)) is None
+    exif = Image.Exif()
+    exif[274] = 6
+    Image.new("RGB", (10, 12)).save(path, exif=exif)
+    assert song_revision.normalized_png(path, sha256(path)) is None
+    path.write_bytes(b"not an image")
+    assert song_revision.normalized_png(path, sha256(path)) is None
+    assert song_revision.normalized_png(tmp_path / "missing", "0" * 64) is None
+
+
 def test_stopping_a_scan_precedes_a_later_error_even_with_duplicates(tmp_path):
     first = tmp_path / "one.png"
     Image.new("RGBA", (320, 180)).save(first)

@@ -27,14 +27,22 @@ def demo(tmp_path_factory):
     return base
 
 
-def test_does_not_inherit_review_and_copies_independent_outputs(tmp_path, capsys, demo):
+def test_does_not_inherit_review_and_copies_independent_outputs(tmp_path, capsys, demo, monkeypatch):
+    from mv_pipeline import song
+
     target = tmp_path / "copy"
     before = (demo / "frames/000006.png").read_bytes()
+    monkeypatch.setattr(song, "_image", lambda _: pytest.fail("unchanged still decoded again"))
     reply = run(capsys, target, "--from", demo)
     assert reply["ok"], reply
     result = reply["result"]
     assert result["review"] == "unreviewed" and result["workflow"] == "incomplete"
     assert result["reuse"] == {"background": True, "lyric_frames": 144}
+    originals = sorted((demo / "shots").glob("*/image.png"))
+    assert result["reused_stills"] == len(originals) > 0
+    for source in originals:
+        other = target / source.relative_to(demo)
+        assert not other.samefile(source) and other.read_bytes() == source.read_bytes()
     assert not (target / "confirmed.json").exists()
     assert result["settings"]["motion"] == "impact" and result["settings"]["anchor"] == "upper"
     assert result["size"] == [288, 162] and result["fps"] == 12
@@ -43,6 +51,52 @@ def test_does_not_inherit_review_and_copies_independent_outputs(tmp_path, capsys
     assert copied.read_bytes() == before and not copied.samefile(demo / "frames/000006.png")
     copied.write_bytes(b"manual edit")
     assert (demo / "frames/000006.png").read_bytes() == before
+
+
+def test_changed_still_is_normalized_but_siblings_are_copied(tmp_path, capsys, demo):
+    from PIL import Image
+
+    changed = tmp_path / "changed"
+    shutil.copytree(demo, changed)
+    image = changed / "shots/001/image.png"
+    Image.new("RGBA", (256, 200), (255, 0, 0, 0)).save(image)
+    target = tmp_path / "new"
+    result = run(capsys, target, "--from", changed)["result"]
+    assert result["reused_stills"] == len(list((changed / "shots").glob("*/image.png"))) - 1
+    assert not result["reuse"]["background"]
+    with Image.open(target / "shots/001/image.png") as output:
+        assert output.mode == "RGB" and output.getpixel((0, 0)) == (15, 18, 36)
+    with Image.open(image) as source:
+        assert source.mode == "RGBA"
+
+
+def test_explicit_replacement_bypasses_reuse(tmp_path, capsys, demo):
+    result = run(capsys, tmp_path / "new", "--from", demo, "--image", demo / "shots/001/image.png")["result"]
+    assert result["reused_stills"] == 0
+    assert not result["reuse"]["background"]
+
+
+def test_incomplete_still_cache_is_optional(demo, tmp_path):
+    from mv_pipeline.song_revision import still_hashes
+
+    assert still_hashes(tmp_path, 3) is None
+    assert still_hashes(demo, 4) is None
+    evidence = read_json(demo / "fx-evidence.json")
+    atomic_json(tmp_path / "fx-evidence.json", evidence)
+    folder = tmp_path / evidence["timeline_run"]
+    folder.mkdir(parents=True)
+    manifest = read_json(demo / evidence["timeline_run"] / "manifest.json")
+    path = folder / "manifest.json"
+    atomic_json(path, manifest)
+    assert still_hashes(tmp_path, 3) == still_hashes(demo, 3)
+    manifest["shots"][0]["spec"] = "other/path.json"
+    atomic_json(path, manifest)
+    assert still_hashes(tmp_path, 3)[0] is None
+    manifest["libraries"]["pillow"] = "other"
+    atomic_json(path, manifest)
+    assert still_hashes(tmp_path, 3) is None
+    atomic_json(tmp_path / "fx-evidence.json", {"timeline_run": "../other"})
+    assert still_hashes(tmp_path, 3) is None
 
 
 def test_change_one_line_and_recheck_it(tmp_path, capsys, demo):
