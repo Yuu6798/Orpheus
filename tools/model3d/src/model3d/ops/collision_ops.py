@@ -7,7 +7,8 @@
 from pathlib import Path
 
 from ..io import ToolError, atomic_json
-from . import StepResult, execution, number, register, require, selected, starter_parameters
+from . import StepResult, cloth_parameters, execution, number, register, require, selected, starter_parameters
+from .parameter_schema import parameters
 
 
 @register("collision.push_out", capability=starter_parameters.PUSH_OUT,
@@ -105,7 +106,7 @@ def cuff_settings(parameters):
 
 
 @register("collision.cuff_pushout", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(cloth_parameters.cuff(CUFF_NUMBERS, CUFF_NAMES, CUFF_SIZES))},
           summary="袖と袖口のフリルが相手の腕に入り込まないよう、当たった所で相手の腕の外へ押し出す補正を付ける（Blender の中で）: 腕ごとに、"
                   "肘 → 手首 → 手のひらの先を通る、鋭い角の無い 1 本の閉じた筒（袖の区切りは芯の太さ core_radius、手首側は体から測った太さ、"
                   "両端は丸める。骨で動き、描かない）を作り、体の袖の頂点（前腕がいちばん重く、肘から sleeve_until まで）に、相手の筒を相手にした"
@@ -149,7 +150,7 @@ def moves_summary(raw):
 
 
 @register("check.pushout_moves", inputs=("blend",), outputs=("report",), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(cloth_parameters.PUSHOUT_MOVES)},
           summary="押し出しの補正（Shrinkwrap の Outside など）が、頂点をおかしな所まで動かしていないかを、コマごとに調べる（Blender の中で。"
                   ".blend は変えない）: checks の 1 つごとに、メッシュ mesh の名前が prefix で始まるモディファイアを効かせたときと外したときの"
                   "頂点の位置を比べ、limit_mm を超えて動いた頂点のあるコマを数える。超えたコマがあれば不合格（要確認）。好みは判定しない")
