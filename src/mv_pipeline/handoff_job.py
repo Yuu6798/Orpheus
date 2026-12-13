@@ -22,8 +22,11 @@ import os
 import re
 import shutil
 import subprocess
+from contextlib import ExitStack, contextmanager, suppress
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TypedDict
 
 import jsonschema
 import numpy as np
@@ -368,7 +371,7 @@ def paste_back(base_path, delivered_path, crop_box, out_path, allow_resize=False
                 f"切り出し結果の大きさが合いません（切り出し {crop_w}×{crop_h}、届いた絵 {deliv_w}×{deliv_h}）。"
                 "--allow-resize を付けると面積の平均で戻して貼り戻せます"
             )
-        patch = patch.resize((crop_w, crop_h), Image.BOX)
+        patch = patch.resize((crop_w, crop_h), Image.Resampling.BOX)
         resized = True
     canvas.paste(patch, (x0, y0))
     out_path = Path(out_path)
@@ -411,11 +414,118 @@ def write_packet(job_path, out=None):
     - 入力 PNG はすべてメタデータ（tEXt 等）を落として画素だけ書き直す。
     → (request_path, request_dict, request_sha256)
     """
-    job, resolved_job_path = load_job(job_path)
+    with _prepared_packet(job_path, out) as packet:
+        return packet
+
+
+class _Input(TypedDict):
+    index: int
+    role: str
+    source_path: Path
+    source_name: str
+    source_sha256: str
+    size: list[int]
+    format: str
+    mode: str
+    has_alpha: bool
+    label: str | None
+
+
+@contextmanager
+def _prepared_packet(job_path, out):
+    """Keep request, run and take from replacing one another's inputs during use."""
+    from .runner import project_lock
+
+    job, path = load_job(job_path)
+    packet_dir = Path(out).resolve() if out else _default_packet_dir(path).resolve()
+    protected = [path, *(_resolve_input(path.parent, item["path"]).resolve() for item in job.get("inputs", []))]
+    for source in protected:
+        if source in (packet_dir / REQUEST_NAME, packet_dir / LOCAL_META_NAME) or source.is_relative_to(packet_dir / "inputs"):
+            raise PipelineError(f"依頼や元絵と出力が重なります。別の --out を指定してください: {source.name}")
+    if (packet_dir / ".lock").is_symlink():
+        raise PipelineError("束の .lock がリンクです。別の --out を指定してください")
+    with project_lock(packet_dir):
+        with TemporaryDirectory(prefix=".request-", dir=packet_dir) as temp:
+            staging = Path(temp)
+            _, request, digest = _build_packet(job, path, staging)
+            _publish_packet(staging, packet_dir, request, digest)
+        yield packet_dir / REQUEST_NAME, request, digest
+
+
+def _current_request_matches(packet_dir: Path, staging: Path, request, digest: str) -> bool:
+    if sha256(packet_dir / REQUEST_NAME) != digest:
+        return False
+    local = packet_dir / LOCAL_META_NAME
+    if not local.is_file() or sha256(local) != sha256(staging / LOCAL_META_NAME):
+        return False
+    inputs = packet_dir / "inputs"
+    if not inputs.is_dir() or len(list(inputs.iterdir())) != len(request["inputs"]):
+        return False
+    for item in request["inputs"]:
+        path = packet_dir / item["file"]
+        if path.is_symlink() or not path.is_file() or sha256(path) != item["sha256"]:
+            return False
+    return True
+
+
+def _remove_empty(directory: Path) -> None:
+    # Only called on rollback. A failed restoration must leave its archive intact.
+    with suppress(OSError):
+        directory.rmdir()
+
+
+def _publish_packet(staging: Path, packet_dir: Path, request, digest: str) -> None:
+    """Install request.json last. Keep the old inputs and restore them on replacement errors."""
+    names = (REQUEST_NAME, LOCAL_META_NAME, "inputs")
+    active = packet_dir / REQUEST_NAME
+    inputs = packet_dir / "inputs"
+    for name in (*names, HISTORY_DIR):
+        target = packet_dir / name
+        if target.is_symlink() or target.resolve() != target:
+            raise PipelineError(f"束の {name} がリンクです。別の --out を指定してください")
+    previous = [packet_dir / name for name in names if (packet_dir / name).exists()]
+    if active.is_file():
+        old = read_json(active)
+        if not isinstance(old, dict) or old.get("schema_version") != REQUEST_SCHEMA:
+            raise PipelineError(f"{REQUEST_NAME} が別のファイルです。別の --out を指定してください")
+        if _current_request_matches(packet_dir, staging, request, digest):
+            return
+    elif any(item != inputs or not inputs.is_dir() or any(inputs.iterdir()) for item in previous):
+        raise PipelineError(f"{REQUEST_NAME} のない束に既存ファイルがあります。別の --out を指定してください")
+
+    with ExitStack() as rollback:
+        if previous:
+            history = packet_dir / HISTORY_DIR
+            if not history.exists():
+                history.mkdir()
+                rollback.callback(_remove_empty, history)
+            last = max((int(m[1]) for item in history.iterdir() if (m := re.fullmatch(r"request_(\d+)", item.name))), default=0)
+            archive = history / f"request_{last + 1:03d}"
+            archive.mkdir()
+            rollback.callback(_remove_empty, archive)
+            for source in previous:
+                saved = archive / source.name
+                source.replace(saved)
+                rollback.callback(saved.replace, source)
+        for name in reversed(names):
+            target = packet_dir / name
+            (staging / name).replace(target)
+            rollback.callback(target.replace, staging / name)
+        rollback.pop_all()
+
+
+def _open_input(entry: _Input):
+    """Convert the same bytes whose digest will be attached to the request."""
+    raw = entry["source_path"].read_bytes()
+    if hashlib.sha256(raw).hexdigest() != entry["source_sha256"]:
+        raise PipelineError(f"準備中に入力画像が変わりました。保存が終わってからやり直してください: {entry['source_name']}")
+    return Image.open(BytesIO(raw))
+
+
+def _build_packet(job, resolved_job_path: Path, packet_dir: Path):
     job_dir = resolved_job_path.parent
-    packet_dir = Path(out).resolve() if out else _default_packet_dir(resolved_job_path)
     inputs_dir = packet_dir / "inputs"
-    inputs_dir.mkdir(parents=True, exist_ok=True)
+    inputs_dir.mkdir()
 
     kind = job["kind"]
     prompt = (job.get("prompt") or "").strip()
@@ -448,7 +558,7 @@ def write_packet(job_path, out=None):
             raise PipelineError(f"{kind} の依頼には role='base' の入力がちょうど 1 つ必要です（現在 {len(bases)} 個）")
 
     # 入力の実在確認・sha256 照合
-    resolved_entries = []
+    resolved_entries: list[_Input] = []
     for index, entry in enumerate(raw_inputs):
         src = _resolve_input(job_dir, entry["path"])
         if not src.is_file():
@@ -492,7 +602,7 @@ def write_packet(job_path, out=None):
             _validate_edit_dimensions(bw, bh)
 
         # base 画像を束へ書き出し（EXIF 回転適用 + 切り出し + 不透明化 + メタ除去）
-        with Image.open(base_entry["source_path"]) as raw_img:
+        with _open_input(base_entry) as raw_img:
             img = ImageOps.exif_transpose(raw_img)
             work = img.crop(tuple(crop_box)) if crop_box else img.copy()
             had_alpha = base_entry["has_alpha"]
@@ -526,7 +636,7 @@ def write_packet(job_path, out=None):
             mw, mh = explicit_mask["size"]
             if (mw, mh) != (sent_w, sent_h):
                 raise PipelineError(f"マスク画像の大きさ（{mw}×{mh}）が元絵（{sent_w}×{sent_h}）と一致しません")
-            with Image.open(explicit_mask["source_path"]) as mraw:
+            with _open_input(explicit_mask) as mraw:
                 mimg = ImageOps.exif_transpose(mraw).convert("L")
                 _save_clean_png(mimg, mask_out, mode="L")
                 mask_pixels = int((np.asarray(mimg, dtype=np.uint8) > 127).sum())
@@ -560,7 +670,7 @@ def write_packet(job_path, out=None):
                 continue
             ref_name = f"inputs/ref_{ref_idx:02d}.png"
             ref_path = packet_dir / ref_name
-            with Image.open(entry["source_path"]) as rraw:
+            with _open_input(entry) as rraw:
                 _save_clean_png(ImageOps.exif_transpose(rraw), ref_path)
             rw, rh = entry["size"]
             prepared_inputs.append({
@@ -602,7 +712,7 @@ def write_packet(job_path, out=None):
             else:
                 rel = f"inputs/{role}_{index:02d}.png"
             dest = packet_dir / rel
-            with Image.open(entry["source_path"]) as raw_img:
+            with _open_input(entry) as raw_img:
                 _save_clean_png(ImageOps.exif_transpose(raw_img), dest)
             prepared_inputs.append({
                 "role": entry["role"],
@@ -752,7 +862,12 @@ def run_job(job_path, adapter_path, out=None, allow_send=False, force=False):
 
     → (result_dict, packet_dir, cached_bool)
     """
-    request_path, request, request_sha = write_packet(job_path, out=out)
+    with _prepared_packet(job_path, out) as packet:
+        return _run_prepared(packet, adapter_path, allow_send, force)
+
+
+def _run_prepared(packet, adapter_path, allow_send, force):
+    request_path, request, request_sha = packet
     packet_dir = request_path.parent
     adapter = load_adapter(adapter_path)
 
@@ -827,7 +942,12 @@ def take_result(job_path, from_path, out=None, tool_name="manual", model=None):
     既存の結果がある場合は history/run_NNN/ へ退避してから取り込む。
     → (result_dict, packet_dir)
     """
-    request_path, request, request_sha = write_packet(job_path, out=out)
+    with _prepared_packet(job_path, out) as packet:
+        return _take_prepared(packet, from_path, tool_name, model)
+
+
+def _take_prepared(packet, from_path, tool_name, model):
+    request_path, request, request_sha = packet
     packet_dir = request_path.parent
     src = Path(from_path).resolve()
     if src.is_file():
