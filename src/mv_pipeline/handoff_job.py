@@ -18,10 +18,8 @@ Orpheus 本体はネットワークを呼ばない。依頼の束（request.json
 from __future__ import annotations
 
 import hashlib
-import os
 import re
 import shutil
-import subprocess
 from contextlib import ExitStack, contextmanager, suppress
 from io import BytesIO
 from pathlib import Path
@@ -32,7 +30,7 @@ import jsonschema
 import numpy as np
 from PIL import Image, ImageOps
 
-from . import handoff
+from . import adapter_process, handoff
 from .io import PipelineError, atomic_json, read_json, schema_lines, sha256
 
 JOB_SCHEMA = "image-job/0.1"
@@ -764,9 +762,8 @@ def load_adapter(path):
     if not isinstance(config.get("sends_data"), bool):
         raise PipelineError("アダプタの設定に sends_data（素材を外部へ送るなら true、手元で動くなら false）を書いてください")
     timeout = config.get("timeout_s", 660)
-    if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not timeout > 0:
-        raise PipelineError(f"アダプタの設定の timeout_s は正の秒にしてください: {timeout!r}")
-    return {**config, "path": str(path.resolve()), "sha256": sha256(path), "timeout_s": float(timeout)}
+    return {**config, "path": str(path.resolve()), "sha256": sha256(path),
+            "timeout_s": adapter_process.timeout_seconds(timeout)}
 
 
 def _safe_packet_file(packet_dir, rel):
@@ -902,20 +899,7 @@ def _run_prepared(packet, adapter_path, allow_send, force):
             part = part.replace(key, value)
         args.append(part)
 
-    env = {**os.environ}
-    env.setdefault("PYTHONIOENCODING", "utf-8")
-    try:
-        completed = subprocess.run(
-            args, capture_output=True, env=env, text=True, encoding="utf-8", errors="replace",
-            timeout=adapter["timeout_s"], shell=False,
-        )
-    except subprocess.TimeoutExpired as error:
-        def _txt(val):
-            return val.decode("utf-8", "replace") if isinstance(val, bytes) else (val or "")
-        log_path.write_text(f"timeout after {adapter['timeout_s']} s\n{_txt(error.stdout)}{_txt(error.stderr)}", encoding="utf-8")
-        raise PipelineError(f"アダプタが {adapter['timeout_s']:g} 秒で終わりませんでした（ログ: {log_path}）") from error
-
-    log_path.write_text(completed.stdout + completed.stderr, encoding="utf-8")
+    completed = adapter_process.run(args, adapter["timeout_s"], log_path, "アダプタ")
     if not result_path.is_file():
         if completed.returncode:
             raise PipelineError(f"アダプタが終了コード {completed.returncode} で失敗しました（ログ: {log_path}）: {completed.stderr[-600:]}")

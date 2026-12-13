@@ -19,7 +19,7 @@ from fx_synth import run_cli  # noqa: E402
 
 from mv_pipeline.inspection import config as inspect_config  # noqa: E402
 from mv_pipeline.inspection import demo, detect, reference, run, video, vlm  # noqa: E402
-from mv_pipeline.io import PipelineError, read_json  # noqa: E402
+from mv_pipeline.io import PipelineError, RecoveryError, read_json  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 STANDIN = REPO / "scripts" / "vlm_standin.py"
@@ -763,6 +763,8 @@ def test_a_hanging_vlm_program_is_stopped_and_its_output_is_logged(small_demo, t
         run.run(small_demo / "inspect.json", tmp_path / "out", vlm_config=path)
     logs = list((tmp_path / "out" / "failed").glob("*/adapter.log"))     # 失敗した実行のログは failed/<run_id>/ に残る
     assert len(logs) == 1 and str(logs[0]) in str(error.value)            # エラーの文は残した場所を指す
+    assert isinstance(error.value, RecoveryError) and error.value.recovery_code == "PROCESS_TIMEOUT"
+    assert error.value.recovery_details["log"] == str(logs[0])
     log = logs[0].read_text(encoding="utf-8")
     assert log.startswith("timeout after 1") and "b'" not in log
     record = run.runs(tmp_path / "out")[-1]
