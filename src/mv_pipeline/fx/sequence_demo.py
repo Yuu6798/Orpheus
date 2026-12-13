@@ -25,7 +25,7 @@ def _demo_clip(path, base_path, seconds=3.0, fps=16):
             u = k / max(count - 1, 1)
             cx, cy = width * (0.15 + 0.7 * u), height * (0.35 + 0.08 * math.sin(6.0 * u))
             glow = np.exp(-((xs - cx) ** 2 + (ys - cy) ** 2) / (2 * (0.05 * width) ** 2)) * (0.7 + 0.3 * math.sin(9.0 * u))
-            yield np.clip(base + glow[..., None] * np.float32([255, 210, 150]), 0, 255).astype(np.uint8)
+            yield np.clip(base + glow[..., None] * np.asarray([255, 210, 150], dtype=np.float32), 0, 255).astype(np.uint8)
 
     render.write_video(path, frames(), (width, height), fps, 18, count)
     return count

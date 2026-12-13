@@ -3094,6 +3094,51 @@
       "source": "合成した字幕と lyric-motion のコマ、test_subtitles.py。"
     },
     {
+      "id": "eval.fx.timeline-inputs.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.fx.timeline.new"
+      ],
+      "question": "複数ショットをつなぐとき、上書きを指定しても元の素材を壊さず、時刻の誤りを入力欄で案内できるか",
+      "design": "Windows 上で合成の一枚絵とそのショット設定を 2 回使って 4 秒のタイムラインを作成。--force で設定・音声・作業用画像を出力先に指定し、同一ファイルの内容を比較。時刻・fps に非有限値を 5 通り指定。通常設定では切り替え 3 種の JSON の SHA-256 を照合。",
+      "results": [
+        {
+          "metric": "protected",
+          "label": "上書き前に入力を保護できた例（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        },
+        {
+          "metric": "actionable",
+          "label": "非有限値の誤りをオプション名で案内した例",
+          "unit": "cases",
+          "stat": "count",
+          "value": 5,
+          "n": 5
+        },
+        {
+          "metric": "matched",
+          "label": "タイムラインの内容が同じだった組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "設定・音声・画像への上書きを停止。非有限値 5 例ともオプション名を案内し、通常のカット、クロスフェード、黒を挟む切り替えの結果は変更前と一致した。",
+      "limitations": [
+        "タイムラインの作成のみ。音声はパスの確認用に仮のファイルを使った。"
+      ],
+      "not_measured": [
+        "実際の描画や音の品質、同時編集"
+      ],
+      "source": "test_fx_timeline_new.py と同じ合成画像の経路を使用。"
+    },
+    {
       "id": "eval.fx.clip-records.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",
