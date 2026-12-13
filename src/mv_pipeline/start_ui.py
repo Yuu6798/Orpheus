@@ -9,6 +9,7 @@ import webbrowser
 from PIL import ImageTk
 
 from .song_demo import _landscape
+from .song_performance import summary
 from .start import Request, describe_progress, run
 
 BG, PANEL, FIELD, STROKE = "#101419", "#1a2028", "#11171e", "#35404d"
@@ -469,7 +470,8 @@ class Window:
                 self.progress(5)
                 name = {"unreviewed": "試写版", "user_confirmed": "確認後の動画", "synthetic_fixture": "合成デモ"}[data["review"]]
                 note = "    拍の照合なし" if data["omitted"] else ""
-                self.status.configure(text=f"{name}を書き出しました    {data['size'][0]} × {data['size'][1]}    {data['lines']} 行{note}", fg=MINT)
+                done = f"{name}を書き出しました    {data['size'][0]} × {data['size'][1]}    {data['lines']} 行{note}"
+                self.status.configure(text=done + "\n" + summary(data["performance"]), fg=MINT)
             self.show_result()
             return
 

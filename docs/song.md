@@ -152,6 +152,26 @@ uv run --no-sync mv song projects/top --from projects/test --anchor upper
 | `--bpm 120` | 0 秒を拍頭にした既知のテンポを使います。指定がなければ拍の照合を省略し、演出上の拍は 120 BPM です。 |
 | `--quiet`、`--json` | 進捗の非表示、機械向けの結果。エラーも扱う場合は `mv --response-json song …` を使います。 |
 
+### 待ち時間を調べる
+
+完了時に制作時間と最長の工程が表示されます。出力先の `result.json` の
+`performance.stages` に全工程、`performance.total` に合計が残ります。
+計測範囲は素材の準備開始から試写ページの保存までです。アプリ起動、環境検査、
+前回設定の読み込み、最後の `result.json` の書き込みは含みません。
+
+* `elapsed_s` は経過秒数で、外部処理の待ち時間も含みます。`process_cpu_s` は
+  Orpheus 本体の各スレッドが使った CPU 秒の合計で、経過秒数を超えることがあります。
+* Windows で取得できる場合は本体の読み書き量（`process_read_bytes`、
+  `process_write_bytes`）も記録します。パイプなどを含み、ディスク使用量とは異なります。
+  本体の CPU 秒と読み書き量に FFmpeg などの子プロセスは含みません。
+* `system_cpu_busy_fraction` は Windows が集計した CPU の稼働率（0〜1）です。
+  他のアプリも含み、短い工程などで計測できない値は省略します。
+  [集計範囲](https://learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes) は
+  大規模なマシンでプロセッサグループに限られる場合があります。
+
+同じ条件の試行で、`reuse`（背景と歌詞）や `reused_stills`（静止画）も合わせて
+比較してください。これらの数値だけで、待ち時間の原因や特定のアプリの影響は判定できません。
+
 ## 確かめたこと
 
 合成音と静止画の通し例、テキストから試写して修正した時刻で縦に書き出す試験、手元の実曲 1 曲（110.44 秒、19 行、画像 3 枚）の全尺試写を行いました。実曲の試写では確認と作品採用を保留しています。

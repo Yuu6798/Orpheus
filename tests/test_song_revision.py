@@ -38,6 +38,14 @@ def test_does_not_inherit_review_and_copies_independent_outputs(tmp_path, capsys
     result = reply["result"]
     assert result["review"] == "unreviewed" and result["workflow"] == "incomplete"
     assert result["reuse"] == {"background": True, "lyric_frames": 144}
+    costs = result["performance"]
+    assert read_json(target / "result.json")["performance"] == costs
+    assert set(costs["stages"]) == {"inputs", "stills", "plan", "lyrics", "lyric_check", "background",
+                                    "overlay", "deliver", "sheet", "workflow", "review_page"}
+    for key in ("elapsed_s", "process_cpu_s"):
+        assert costs["total"][key] == pytest.approx(sum(s[key] for s in costs["stages"].values()), abs=.00001)
+    assert not costs["process_includes_children"]
+    assert "system_cpu_busy_fraction" not in (target / "review.html").read_text(encoding="utf-8")
     originals = sorted((demo / "shots").glob("*/image.png"))
     assert result["reused_stills"] == len(originals) > 0
     for source in originals:
