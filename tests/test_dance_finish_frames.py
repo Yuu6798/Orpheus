@@ -98,6 +98,43 @@ def test_the_frame_list_must_be_whole_and_unchanged(tmp_path):
         finish_frames.load_frames(path)
 
 
+@pytest.mark.parametrize("change, field", [
+    (lambda r: r.update(fps=-1), "fps"), (lambda r: r.update(fps=True), "fps"),
+    (lambda r: r.pop("fps"), "fps"), (lambda r: r.pop("directory"), "directory"),
+    (lambda r: r.update(resolution=[32, 0]), "resolution"),
+    (lambda r: r.update(frames=None), "frames"),
+    (lambda r: r["frames"][0].update(T=1.9), "T"),
+    (lambda r: r["frames"][0].update(T=True), "T"),
+    (lambda r: r["frames"][0].pop("file"), "file"),
+    (lambda r: r["frames"][0].update(file="../frames/f0001.png"), "file"),
+])
+def test_invalid_frame_record_names_the_field(tmp_path, change, field):
+    path = _frames(tmp_path)
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    change(raw)
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(PipelineError, match=field):
+        finish_frames.load_frames(path)
+
+
+@pytest.mark.parametrize("change, field", [
+    (lambda r: r.pop("fps"), "fps"), (lambda r: r.update(fps=True), "fps"),
+    (lambda r: r.update(fps=-1), "fps"),
+    (lambda r: r["frames"].append(r["frames"][0]), "重なって"),
+    (lambda r: r["frames"][0].update(T=1.25), "T"),
+    (lambda r: r["frames"][0]["values"].update(flash=True), "flash"),
+    (lambda r: r["frames"][0]["values"].update(flash_color=[1, None, 0]), "flash_color"),
+    (lambda r: r["frames"][0].pop("values"), "values"),
+])
+def test_invalid_light_tracks_do_not_silently_change_the_selected_frame(tmp_path, change, field):
+    path = _track(tmp_path, {1: {}, 2: {}})
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    change(raw)
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(PipelineError, match=field):
+        finish_frames.load_track(path, [1, 2])
+
+
 def test_the_light_track_must_cover_the_frames(tmp_path):
     path = _track(tmp_path, {1: {}, 2: {"flash": 0.3}})
     values, fps = finish_frames.load_track(path, [1, 2])

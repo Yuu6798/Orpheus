@@ -16,6 +16,7 @@ import numpy as np
 
 from ..fx import spec as fxspec
 from ..io import PipelineError, read_json_file, schema_lines, sha256
+from . import frame_records
 
 SCHEMA_VERSION = "dance-finish/0.1"
 SCHEMA_FILE = Path(__file__).resolve().parent / "dance_finish.schema.json"
@@ -68,48 +69,53 @@ def load_frames(path):
     """コマの一覧（model3d-frames/0.1）→ (fps, (幅, 高さ), [(T, ファイル)])。T は小さい順で、重ならず、抜けが無い（missing が空）。
     ファイルは一覧の sha256 と同じこと（描いた後に変わったコマは止める）。"""
     record = read_json_file(path, f"コマの一覧が見つかりません: {path}", f"コマの一覧が JSON ではありません: {path}")
-    if record.get("schema_version") != FRAMES_VERSION:
+    if not isinstance(record, dict) or record.get("schema_version") != FRAMES_VERSION:
         raise PipelineError(f"frames は {FRAMES_VERSION} のコマの一覧にしてください: {path}")
-    if record.get("missing"):
-        raise PipelineError(f"コマの一覧に、描いていないコマがあります（missing: {record['missing'][:10]}）: {path}")
-    rows = sorted(record["frames"], key=lambda fr: fr["T"])
-    Ts = [int(fr["T"]) for fr in rows]
+    label = f"コマの一覧 {path}"
+    rate = frame_records.fps(record, label)
+    directory, size = frame_records.images(record, label)
+    missing = frame_records.numbers(record.get("missing", []), "コマの一覧 missing")
+    if missing:
+        raise PipelineError(f"コマの一覧に、描いていないコマがあります（missing: {sorted(missing)[:10]}）: {path}")
+    indexed = frame_records.by_frame(record.get("frames"), label)
+    Ts = sorted(indexed)
     if not Ts:
         raise PipelineError(f"コマの一覧にコマがありません: {path}")
-    if len(set(Ts)) != len(Ts):
-        raise PipelineError(f"コマの一覧の T が重なっています: {path}")
     if Ts != list(range(Ts[0], Ts[0] + len(Ts))):
         raise PipelineError(f"コマの一覧の T がとんでいます（T {Ts[0]}〜{Ts[-1]} の {len(Ts)} コマ）: {path}")
-    directory = Path(record["directory"])
     files = []
-    for fr in rows:
-        file = directory / fr["file"]
+    for T in Ts:
+        fr = indexed[T]
+        file = frame_records.image_path(directory, fr, label)
         if not file.is_file():
             raise PipelineError(f"コマのファイルがありません: {file}")
-        if sha256(file) != fr["sha256"]:
+        if sha256(file) != fr.get("sha256"):
             raise PipelineError(f"コマのファイルが一覧の sha256 と違います（描いた後に変わった）: {file}")
-        files.append((int(fr["T"]), file))
-    width, height = (int(v) for v in record["resolution"])
-    return float(record["fps"]), (width, height), files
+        files.append((T, file))
+    return rate, size, files
 
 
 def load_track(path, Ts):
     """光のトラック（model3d-light-track/0.1）→ ({T: {flash, flash_color, fade}}, fps)。描くどのコマにも値が要る。"""
     record = read_json_file(path, f"光のトラックが見つかりません: {path}", f"光のトラックが JSON ではありません: {path}")
-    if record.get("schema_version") != TRACK_VERSION:
+    if not isinstance(record, dict) or record.get("schema_version") != TRACK_VERSION:
         raise PipelineError(f"lights は {TRACK_VERSION} の光のトラックにしてください: {path}")
+    label = f"光のトラック {path}"
+    rate = frame_records.fps(record, label)
     values = {}
-    for fr in record["frames"]:
-        v = fr["values"]
+    for T, fr in frame_records.by_frame(record.get("frames"), label).items():
+        v = fr.get("values")
+        if not isinstance(v, dict):
+            raise PipelineError(f"光のトラックの T {T} の values が読めません: {path}")
         flash, color, fade = v.get("flash"), v.get("flash_color"), v.get("fade")
-        if (not isinstance(flash, (int, float)) or flash < 0 or not isinstance(fade, (int, float)) or fade < 0
-                or not isinstance(color, list) or len(color) != 3):
+        if (not frame_records.finite(flash) or flash < 0 or not frame_records.finite(fade) or fade < 0
+                or not isinstance(color, list) or len(color) != 3 or not all(frame_records.finite(c) for c in color)):
             raise PipelineError(f"光のトラックの T {fr['T']} の flash・flash_color・fade が読めません: {path}")
-        values[int(fr["T"])] = {"flash": float(flash), "flash_color": [float(c) for c in color], "fade": float(fade)}
+        values[T] = {"flash": float(flash), "flash_color": [float(c) for c in color], "fade": float(fade)}
     missing = [T for T in Ts if T not in values]
     if missing:
         raise PipelineError(f"光のトラックに、描いたコマの値がありません（T {missing[:10]}）: {path}")
-    return values, float(record["fps"])
+    return values, rate
 
 
 def finish_values(values):
@@ -143,7 +149,7 @@ def read_frame(path, T):
         raise PipelineError(f"画像を読めません: {path}")
     if image.ndim == 3 and image.shape[2] in (2, 4):
         alpha = image[..., -1]
-        opaque = np.iinfo(alpha.dtype).max if np.issubdtype(alpha.dtype, np.integer) else 1.0
+        opaque = np.iinfo(alpha.dtype.type).max if np.issubdtype(alpha.dtype, np.integer) else 1.0
         if alpha.min() < opaque:
             raise PipelineError(f"コマ T {T} に透けた画素があります: {path}。仕上げは透けを残せない（RGB の動画にする）ので、"
                                 "先に土台へ重ねてから（mv overlay など）掛けてください")

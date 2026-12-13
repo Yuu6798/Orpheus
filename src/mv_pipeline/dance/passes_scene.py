@@ -7,8 +7,8 @@ from pathlib import Path
 import jsonschema
 import numpy as np
 
-from ..io import PipelineError, read_json, sha256
-from . import space
+from ..io import PipelineError, read_json, read_json_file, sha256
+from . import frame_records, space
 from .passes_spec import KINDS, PHANTOM_KIND, SPRITES_SCHEMA, level_at
 
 
@@ -157,48 +157,57 @@ class Plan:
 
     def phantoms(self):
         """分身の番号（ph<i> のある i の小さい順）。"""
-        return sorted(int(PHANTOM_KIND.match(kind)[1]) for kind in self.files if kind.startswith("ph"))
+        return sorted(int(match[1]) for kind in self.files
+                      if kind.startswith("ph") and (match := PHANTOM_KIND.fullmatch(kind)))
 
 
 def load_passes(path, verify=True, continuous=True):
     """要素の一覧（model3d-passes/0.1）を読み、重ねるコマの並びにする。char は要る。どの要素も同じコマがそろい、T が 1 ずつ続くこと
     （continuous が False なら続かなくてよい。つなぎの相手の要素のように、とびとびのコマだけを描いた一覧）。
     verify なら、一覧の sha256 と今のファイルを照合する（描いた後に変わったコマは止める）。"""
-    manifest = read_json(path)
+    manifest = read_json_file(path, f"要素の一覧が見つかりません: {path}", f"要素の一覧が JSON ではありません: {path}")
     if not isinstance(manifest, dict) or manifest.get("schema_version") != "model3d-passes/0.1":
         raise PipelineError(f"要素の一覧は model3d-passes/0.1 にしてください: {path}")
-    passes = manifest.get("passes") or {}
-    if "char" not in passes:
+    passes = manifest.get("passes")
+    if not isinstance(passes, dict) or "char" not in passes:
         raise PipelineError("要素の一覧に char（人物）がありません")
-    unknown = sorted(kind for kind in passes if kind not in KINDS and not PHANTOM_KIND.match(kind))
+    unknown = sorted(kind for kind in passes if kind not in KINDS and not PHANTOM_KIND.fullmatch(kind))
     if unknown:
         raise PipelineError(f"要素の一覧に知らない要素があります: {unknown}")
-    directory = Path(manifest["directory"])
-    frames = [fr["T"] for fr in passes["char"]["frames"]]
+    label = f"要素の一覧 {path}"
+    fps = frame_records.fps(manifest, label)
+    directory, size = frame_records.images(manifest, label)
+    indexed = {}
+    for kind, entry in passes.items():
+        if not isinstance(entry, dict):
+            raise PipelineError(f"{kind} の要素に frames が必要です")
+        missing = frame_records.numbers(entry.get("missing", []), f"{kind}.missing")
+        if missing:
+            raise PipelineError(f"{kind} に描いていないコマがあります: {sorted(missing)[:10]}")
+        indexed[kind] = frame_records.by_frame(entry.get("frames"), kind)
+    frames = list(indexed["char"])
     if not frames:
         raise PipelineError("char のコマがありません")
     if continuous and any(b != a + 1 for a, b in zip(frames, frames[1:])):
         raise PipelineError("char のコマの T が 1 ずつ続いていません（とびがあると 1 本の動画にできません）")
     files, near = {}, {}
-    for kind, entry in passes.items():
-        if entry.get("missing"):
-            raise PipelineError(f"{kind} に描いていないコマがあります: {entry['missing'][:10]}")
-        by_T = {fr["T"]: fr for fr in entry["frames"]}
-        outside = set(entry.get("outside", []))
+    for kind, by_T in indexed.items():
+        outside = frame_records.numbers(passes[kind].get("outside", []), f"{kind}.outside")
         if outside & set(by_T) or sorted(set(by_T) | outside) != frames:
             raise PipelineError(f"{kind} のコマが char とそろっていません（描いたコマと描く時間の外のコマ outside を合わせて）")
         files[kind] = {}
         if PHANTOM_KIND.match(kind):
-            near[kind] = {T: bool(fr.get("near", False)) for T, fr in by_T.items()}
+            if any(type(fr.get("near", False)) is not bool for fr in by_T.values()):
+                raise PipelineError(f"{kind} の near は true か false にしてください")
+            near[kind] = {T: fr.get("near", False) for T, fr in by_T.items()}
         for T in sorted(by_T):
-            file = directory / by_T[T]["file"]
+            file = frame_records.image_path(directory, by_T[T], kind)
             if not file.is_file():
                 raise PipelineError(f"{kind} のコマ T {T} のファイルがありません: {file}")
-            if verify and sha256(file) != by_T[T]["sha256"]:
+            if verify and sha256(file) != by_T[T].get("sha256"):
                 raise PipelineError(f"{kind} のコマ T {T} が、一覧を書いた後に変わっています: {file}")
             files[kind][T] = file
-    width, height = manifest["resolution"]
-    return Plan(manifest, directory, float(manifest["fps"]), (int(width), int(height)), frames, files, near)
+    return Plan(manifest, directory, fps, size, frames, files, near)
 
 
 def read_image(path, alpha=False):
