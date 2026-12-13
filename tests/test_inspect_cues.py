@@ -8,6 +8,46 @@ from mv_pipeline.inspection import cues
 from mv_pipeline.io import PipelineError
 
 
+@pytest.mark.parametrize("change, field", [
+    ({"fps": -1}, "fps"), ({"fps": True}, "fps"), ({"fps": float("inf")}, "fps"), ({"fps": "NaN"}, "fps"),
+    ({"frames": None}, "frames"), ({"frames": [{}]}, "T"), ({"frames": [{"T": None}]}, "T"),
+    ({"frames": [{"T": 1, "camera": {"location": [0, 0, 1]}}]}, "target"),
+    ({"frames": [{"T": 1, "camera": {"location": [0, 0, 1], "target": [0, 0, float("inf")]}}]}, "target"),
+])
+def test_track_requires_finite_rate_frame_numbers_and_camera_points(tmp_path, change, field):
+    data = {"schema_version": "model3d-stage-track/0.1", "fps": 24, "frames": [{"T": 1}, {"T": 2}], **change}
+    (tmp_path / "stage.json").write_text(json.dumps(data).replace("Infinity", "1e999"), encoding="utf-8")
+    with pytest.raises(PipelineError, match="stage.json.*" + field):
+        cues.load({"track": "stage.json"}, tmp_path)
+
+
+@pytest.mark.parametrize("grid", [None, {}, {"period": float("inf"), "k0_time": 0},
+                                  {"period": True, "k0_time": 0}, {"period": 0.5, "k0_time": "0"}])
+def test_light_keys_require_a_valid_grid(tmp_path, grid):
+    data = {"schema_version": "model3d-light-keys/0.1", "grid": grid}
+    (tmp_path / "keys.json").write_text(json.dumps(data).replace("Infinity", "1e999"), encoding="utf-8")
+    with pytest.raises(PipelineError, match="keys.json.*grid"):
+        cues.load({"light_keys": "keys.json"}, tmp_path)
+
+
+@pytest.mark.parametrize("values, field", [
+    ({"thresholds": {"freeze_frames": float("inf")}}, "freeze_frames"),
+    ({"cues": {"offset_s": float("inf")}}, "offset_s"), ({"cues": {"tolerance_s": float("inf")}}, "tolerance_s"),
+    ({"cues": {"cuts": [float("inf")]}}, "cuts"), ({"cues": {"lights": [float("inf")]}}, "lights"),
+    ({"cues": {"beats": {"period": float("inf"), "k0_time": 0}}}, "period"),
+])
+def test_out_of_range_json_number_names_the_setting(tmp_path, values, field):
+    from mv_pipeline.inspection import config
+
+    media = tmp_path / "sample.mp4"
+    media.touch()
+    path = tmp_path / "settings.json"
+    data = {"schema_version": config.SCHEMA_VERSION, "clips": [{"path": media.name, "id": "sample"}], **values}
+    path.write_text(json.dumps(data).replace("Infinity", "1e999"), encoding="utf-8")
+    with pytest.raises(PipelineError, match="settings.json.*" + field):
+        config.load(path)
+
+
 def signal(check, first, last, value=1, threshold=1):
     return {"check": check, "frames": [first, last], "peak": first, "value": value, "threshold": threshold}
 
