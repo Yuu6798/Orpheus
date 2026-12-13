@@ -68,6 +68,12 @@ def get(name):
     return OPERATIONS[name]
 
 
+def plan_recipe(path):
+    """実行器を動かさず工程と設定を確認する。"""
+    from ..planning import plan_recipe as build_plan
+    return build_plan(path)
+
+
 def describe():
     load_all()
     rows = []

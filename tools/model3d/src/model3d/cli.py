@@ -165,6 +165,18 @@ def _dance_recipe_command(args):
                               args.frames, args.profile, args.threads)
 
 
+def _plan_parser(commands):
+    plan = commands.add_parser("plan", help="inspect step order, tools and settings without running the recipe")
+    plan.add_argument("recipe", type=Path)
+
+
+def _plan_command(args):
+    from .ops import plan_recipe
+    result = plan_recipe(args.recipe)
+    args.failed = int(bool(result["parameter_issues"]))
+    return result
+
+
 def _run_parser(commands):
     run = commands.add_parser("run", help="execute a recipe and write a run record")
     run.add_argument("recipe", type=Path)
@@ -565,6 +577,7 @@ def _roundtrip_command(args):
 COMMANDS = {   # 命令の名前 → (組み立て, 処理)。この並びが help の並び
     "demo": (_demo_parser, _demo_command),
     "dance-recipe": (_dance_recipe_parser, _dance_recipe_command),
+    "plan": (_plan_parser, _plan_command),
     "run": (_run_parser, _run_command),
     "accept": (_accept_parser, _accept_command),
     "edit": (_edit_parser, _edit_command),

@@ -1,12 +1,13 @@
 ==== model3d
-usage: model3d [-h] [--version] {demo,dance-recipe,run,accept,edit,manifest,semantic,validate,check,mesh,generate,handoff,rea,blender,frames,character-review,character-roundtrip,ops} ...
+usage: model3d [-h] [--version] {demo,dance-recipe,plan,run,accept,edit,manifest,semantic,validate,check,mesh,generate,handoff,rea,blender,frames,character-review,character-roundtrip,ops} ...
 
 self-made 3D modeling tool: recipes, semantic parts, checks, run records
 
 positional arguments:
-  {demo,dance-recipe,run,accept,edit,manifest,semantic,validate,check,mesh,generate,handoff,rea,blender,frames,character-review,character-roundtrip,ops}
+  {demo,dance-recipe,plan,run,accept,edit,manifest,semantic,validate,check,mesh,generate,handoff,rea,blender,frames,character-review,character-roundtrip,ops}
     demo                write synthetic inputs, preset, semantic map and a recipe
     dance-recipe        connect a private recovered dance worker bundle to RecipeGraph
+    plan                inspect step order, tools and settings without running the recipe
     run                 execute a recipe and write a run record
     accept              record the human decision for a run
     edit                record a manual edit (what, by whom, minutes) on a run
@@ -31,7 +32,7 @@ options:
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--version"], "dest": "version", "action": "_VersionAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["demo", "dance-recipe", "run", "accept", "edit", "manifest", "semantic", "validate", "check", "mesh", "generate", "handoff", "rea", "blender", "frames", "character-review", "character-roundtrip", "ops"], "required": true, "metavar": null}
+{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["demo", "dance-recipe", "plan", "run", "accept", "edit", "manifest", "semantic", "validate", "check", "mesh", "generate", "handoff", "rea", "blender", "frames", "character-review", "character-roundtrip", "ops"], "required": true, "metavar": null}
 ==== model3d demo
 usage: model3d demo [-h] [--clearance CLEARANCE] [--resolution RESOLUTION] dir
 
@@ -75,6 +76,17 @@ options:
 {"options": ["--frames"], "dest": "frames", "action": "_StoreAction", "nargs": null, "const": null, "default": "1:147:3", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--profile"], "dest": "profile", "action": "_StoreAction", "nargs": null, "const": null, "default": "preview", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--threads"], "dest": "threads", "action": "_StoreAction", "nargs": null, "const": null, "default": 4, "type": "int", "choices": null, "required": false, "metavar": null}
+==== model3d plan
+usage: model3d plan [-h] recipe
+
+positional arguments:
+  recipe
+
+options:
+  -h, --help  show this help message and exit
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "recipe", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== model3d run
 usage: model3d run [-h] [--out OUT] [--force] [--preset PRESET] [--tool NAME=PATH] [--quiet] recipe
 
