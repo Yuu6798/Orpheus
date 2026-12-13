@@ -44,9 +44,9 @@ def test_the_01_demo_keeps_every_frame_byte_for_byte(tmp_path):
     env = "ci-reference" if os.environ.get("ORPHEUS_GOLDEN_DIR") else environment()
     record = json.loads(RECORD.read_text(encoding="utf-8")).get(env)
     if record is None:
-        pytest.skip(f"記録の無い環境です: {environment()}")
+        pytest.skip(f"出力を未比較（{environment()}）。同じ PC での比較は uv run --no-sync python tools/check_golden.py")
     if env != "ci-reference" and record["assets"] != assets and frames != record["frames"]:
-        pytest.skip(f"素材のハッシュが記録と違い、フレームも違います（ffmpeg の版の違いなど）: {environment()}")
+        pytest.skip(f"素材とコマが両方異なるため未比較（{environment()}）。uv run --no-sync python tools/check_golden.py")
     if frames != record["frames"]:
         print(json.dumps({environment(): {"assets": assets, "frames": frames}}))
     assert frames == record["frames"]

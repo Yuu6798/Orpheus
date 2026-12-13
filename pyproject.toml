@@ -56,6 +56,7 @@ exclude = ["*.env", ".env*", "*.wav", "*.mp3", "*.mp4", "*.mov", "*.png", "*.jpg
 "prompts" = "orpheus_catalog/_resources/prompts"
 
 [tool.pytest.ini_options]
+addopts = "-rs"
 # tools/model3d のテストは model3d extra が無いと skip される（conftest の importorskip）。CI は --extra model3d で同期する。
 testpaths = ["tests", "tools/model3d/tests"]
 markers = ["blender: runs an installed Blender executable in background mode"]
