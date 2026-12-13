@@ -217,11 +217,11 @@ def _render_error_summary(stderr):
     return ""
 
 
-def run(args, log=None, cwd=None, *, timeout=None, default_timeout=process.DEFAULT_TIMEOUT):
+def run(args, log=None, cwd=None, *, timeout=None, default_timeout=process.DEFAULT_TIMEOUT, extra_env=None):
     limit = process.seconds(timeout, default_timeout)
     # 出力は UTF-8 で読む。Windows の Python の子はパイプへ ANSI コードページ（cp932 など）で書くので、
     # 子の標準入出力を UTF-8 にそろえる（利用者が PYTHONIOENCODING を決めていればそれを使う）。
-    env = {**os.environ}
+    env = {**os.environ, **(extra_env or {})}
     env.setdefault("PYTHONIOENCODING", "utf-8")
     try:
         result, expired = process.capture([str(a) for a in args], cwd, env, limit)

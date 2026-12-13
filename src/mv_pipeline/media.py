@@ -29,16 +29,20 @@ def node():
 def _ffprobe_cached(env_ffprobe, env_node, env_path):
     configured = env_ffprobe or shutil.which("ffprobe")
     if configured:
-        return configured
+        return configured, False
     # Remotion ships a pinned platform-specific ffprobe binary.
     if not (REPO / "renderer/tool-path.mjs").is_file():
         raise input_error("ffprobe が必要です。PATH に追加するか、ORPHEUS_FFPROBE に実行ファイルを指定してください。",
                           id="ffprobe", kind="dependency", status="missing", code="DEPENDENCY_ERROR")
-    return run([node(), REPO / "renderer/tool-path.mjs", "ffprobe"], cwd=REPO, default_timeout=30).strip()
+    return run([node(), REPO / "renderer/tool-path.mjs", "ffprobe"], cwd=REPO, default_timeout=30).strip(), True
+
+
+def _probe_selection():
+    return _ffprobe_cached(os.environ.get("ORPHEUS_FFPROBE"), os.environ.get("ORPHEUS_NODE"), os.environ.get("PATH"))
 
 
 def ffprobe():
-    return _ffprobe_cached(os.environ.get("ORPHEUS_FFPROBE"), os.environ.get("ORPHEUS_NODE"), os.environ.get("PATH"))
+    return _probe_selection()[0]
 
 
 def normalize(source, output, start, duration):
@@ -59,7 +63,12 @@ def normalize(source, output, start, duration):
 
 
 def probe(path):
-    return json.loads(run([ffprobe(), "-v", "error", "-show_streams", "-show_format", "-of", "json", path], default_timeout=120))
+    from orpheus_catalog.runtime import remotion_probe_env
+
+    executable, remotion = _probe_selection()
+    env = remotion_probe_env(executable) if remotion else {}
+    args = [executable, "-v", "error", "-show_streams", "-show_format", "-of", "json", path]
+    return json.loads(run(args, default_timeout=120, extra_env=env))
 
 
 def verify_video(path, audio_path, render):
