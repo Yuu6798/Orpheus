@@ -74,10 +74,25 @@ def plan_recipe(path):
     return build_plan(path)
 
 
-def describe():
-    load_all()
+def describe(name=None, *, brief=False):
+    """既定は従来どおり詳細の配列。短縮時は操作名から説明への表だけを作る。"""
+    operations = load_all()
+    if name is None:
+        names = sorted(operations)
+    elif name in operations:
+        names = [name]
+    else:
+        group = name.removesuffix(".")
+        names = sorted(key for key in operations if key.partition(".")[0] == group)
+        if not names:
+            raise ToolError(f"操作名または分類が見つかりません。model3d ops --brief で一覧を確認してください（指定 {name!r}）")
+    if brief:
+        from .brief import SUMMARIES
+
+        return {key: SUMMARIES.get(key, operations[key].summary) for key in names}
     rows = []
-    for op in sorted(OPERATIONS.values(), key=lambda o: o.name):
+    for key in names:
+        op = operations[key]
         row = {"operation": op.name, "inputs": list(op.inputs), "outputs": list(op.outputs), "summary": op.summary,
                "cacheable": op.cacheable, "selectable": list(op.selectable)}
         if op.capability:

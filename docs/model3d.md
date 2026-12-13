@@ -225,6 +225,17 @@ uv run model3d run recipe.json [--out DIR] [--force] [--preset P] [--tool blende
 
 ## 操作（`model3d ops`）
 
+まず `uv run model3d ops --brief` で操作名と短い説明を確認します。分類が分かっていれば、次のように対象を絞れます。
+
+```sh
+uv run model3d ops render --brief
+uv run model3d ops render.stage
+```
+
+1 行目は描画に関する操作だけを 1 操作 1 行で表示します。2 行目は `render.stage` の入出力、設定の形式、必要なツールを表示します。分類は `render` と `render.` のどちらでも指定できます。操作名は完全一致です。
+
+`--brief` では操作名をキー、短い説明を値とする JSON オブジェクトを返します。省略時は従来と同じ詳細の配列です。全件の設定定義が必要な場合は、引数を付けずに `uv run model3d ops` を使ってください。
+
 `capability.network_mode` は通信、`capability.external_process_mode` は別のプログラムを起動する条件です。`never` は同梱の処理では行わず、`always` は通常の実行時に使用し、`opt-in` は指定したときだけ使用します。
 `recipe-defined` のときは外部のプログラムと設定を確認してください。通信先の調査や安全性の判定をする機能ではありません。
 `render.show` で `hooks` を指定すると、Blender がその Python ファイルを読み込んで実行します。`build` や `frame` の呼び出しの前にも台本の処理が走るため、読み込むコード全体を確認してください。
