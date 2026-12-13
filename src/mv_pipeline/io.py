@@ -153,14 +153,14 @@ def atomic_image(path, image, option="--out"):
 
 def safe_path(root, value):
     if not isinstance(value, str) or not value or "\\" in value or ":" in value:
-        raise PipelineError(f"Invalid relative path: {value!r}")
+        raise PipelineError(f"プロジェクト内の相対パスを / 区切りで指定してください（指定値 {value!r}）")
     rel = PurePosixPath(value)
     if rel.is_absolute() or ".." in rel.parts:
-        raise PipelineError(f"Path escapes project: {value!r}")
+        raise PipelineError(f"プロジェクトの中にあるファイルかフォルダーを指定してください（指定値 {value!r}）")
     root = Path(root).resolve()
     result = (root / value).resolve()
     if not result.is_relative_to(root) or result == root:
-        raise PipelineError(f"Path escapes project: {value!r}")
+        raise PipelineError(f"プロジェクトの中にあるファイルかフォルダーを指定してください（指定値 {value!r}）")
     return result
 
 

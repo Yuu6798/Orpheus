@@ -30,6 +30,7 @@ def test_real_project_lock_releases_before_exact_resume(tmp_path):
     with project_lock(project):
         result, payload = invoke(recovery.cli_argv("status", project))
     assert result.returncode == 1 and payload["error"]["code"] == "PROJECT_LOCKED"
+    assert "使用中" in payload["error"]["message"]
     rec = payload["error"]["recovery"]
     item = rec["required_inputs"][0]
     assert item["kind"] == "lock" and item["path"] == str(project / ".lock")
@@ -64,6 +65,8 @@ def test_original_input_stale_does_not_accept_new_hash(tmp_path):
     path.write_bytes(path.read_bytes() + b"changed")
     _, payload = invoke(recovery.cli_argv("validate", project))
     rec = payload["error"]["recovery"]
+    assert payload["error"]["code"] == "STALE_INPUT"
+    assert "元の音源" in payload["error"]["message"]
     assert rec["required_inputs"][0]["status"] == "stale"
     assert rec["required_inputs"][0]["evidence"]["expected_sha256"] == config["source_sha256"]
     assert read_json(project / "project.json") == config

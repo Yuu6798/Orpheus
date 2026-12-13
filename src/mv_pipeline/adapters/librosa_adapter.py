@@ -8,7 +8,7 @@ def analyze_audio(path):
         import librosa
         import numpy as np
     except ImportError as error:
-        raise PipelineError("Install the analysis extra: uv sync --extra analysis") from error
+        raise PipelineError("音声解析には analysis が必要です。ソース版では uv sync --locked --extra analysis で追加できます。") from error
     y, sr = librosa.load(path, sr=22050, mono=True)
     duration = len(y) / sr
     if np.max(np.abs(y)) < 1e-8:
