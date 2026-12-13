@@ -1487,6 +1487,52 @@
         "動画の出力全体、利用者の待ち時間、ほかの OS・ストレージでの速度"
       ],
       "source": "ローカルで新規作成した実曲の透過 PNG 連番を用いた時間の測定と全コマ・全行の照合。"
+    },
+    {
+      "id": "eval.song.selected-ffmpeg.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "question": "起動はできても歌詞 MV を作れない FFmpeg を、素材の処理より前に特定できるか",
+      "targets": [
+        "mv.song"
+      ],
+      "design": "Windows、Python 3.13.17。既定の 9.0.2 と、別途 ORPHEUS_FFMPEG で指定した 2 つの実行ファイルを比較。n7.1 の一構成に rawvideo の入力、8.0.1 の一構成に libx264 の符号化がなかった。orpheus doctor mv.song、orpheus-start --check、外部素材のない song --demo --size 256x144 を実行し、実際のエラーと新規出力の有無を照合した。",
+      "results": [
+        {
+          "metric": "before",
+          "label": "必要な機能の不足を診断時に検出（変更前）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 0,
+          "n": 2
+        },
+        {
+          "metric": "after",
+          "label": "必要な機能の不足を診断時に検出（変更後）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        },
+        {
+          "metric": "prevent",
+          "label": "制作時に出力先の作成前に止まり、必要な機能名を表示（変更後）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        }
+      ],
+      "headline": "機能の足りない 2 構成とも、出力途中の IO_ERROR から事前の DEPENDENCY_ERROR に変わった。既定の構成ではデモが完成。",
+      "limitations": [
+        "機能の有無は結合したライブラリやビルド設定に依存し、同じ版の FFmpeg が一律に使えないという意味ではない。",
+        "一覧に出ている機能だけを確認する。実ファイルの復号、端末の制限、各フィルターの互換性や実行ファイルの信頼性を保証しない。"
+      ],
+      "not_measured": [
+        "機能一覧を隠すラッパーの実際の動作、他の OS の部分構成、処理時間への影響"
+      ],
+      "source": "同一端末上の 3 構成での環境診断とデモ作成、エラー分類・出力先の照合。"
     }
   ]
 }
