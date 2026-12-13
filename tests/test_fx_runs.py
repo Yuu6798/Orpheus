@@ -405,7 +405,7 @@ def test_fx_commands_take_no_project_and_report_errors_with_exit_code_1(tmp_path
     args = cli.parser().parse_args(["fx", "render", str(tmp_path / "spec.json")])
     assert args.command == "fx" and not hasattr(args, "project")
     code, result, err = run_cli("fx", "render", tmp_path / "missing.json")
-    assert code == 1 and result is None and err.startswith("Error:") and "spec not found" in err
+    assert code == 1 and result is None and err.startswith("Error:") and "設定ファイルが見つかりません" in err
     assert not (tmp_path / "fx_runs").exists() and not (tmp_path / "missing.json").exists()
     with pytest.raises(SystemExit):
         run_cli("fx", "render", tmp_path / "x.json", "--bogus")

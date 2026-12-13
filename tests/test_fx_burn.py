@@ -382,7 +382,7 @@ def test_burn_in_a_0_1_timeline_is_refused(tmp_path):
     assert list(jsonschema.Draft202012Validator(sequence.schema(sequence.SCHEMA_V01)).iter_errors(raw))       # 0.1 の schema でも通らない
     assert not list(jsonschema.Draft202012Validator(sequence.schema()).iter_errors({**raw, "schema_version": "fx-timeline/0.2"}))
     for version in ("fx-timeline/0.3", None, 0.2):
-        with pytest.raises(PipelineError, match="schema_version must be 'fx-timeline/0.2' or 'fx-timeline/0.1'"):
+        with pytest.raises(PipelineError, match="schema_version には 'fx-timeline/0.2'、'fx-timeline/0.1' のいずれか"):
             sequence.parse_timeline({**raw, "schema_version": version}, tmp_path)
 
 

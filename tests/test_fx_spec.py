@@ -253,10 +253,10 @@ def test_load_spec_reads_file_and_reports_problems(tmp_path):
     path.write_text(json.dumps(FULL), encoding="utf-8")
     spec = fxspec.load_spec(path)
     assert spec.base_dir == tmp_path.resolve() and len(spec.sha256) == 64
-    with pytest.raises(PipelineError, match="not found"):
+    with pytest.raises(PipelineError, match=r"設定ファイルが見つかりません.*missing\.json"):
         fxspec.load_spec(tmp_path / "missing.json")
     path.write_text("{not json", encoding="utf-8")
-    with pytest.raises(PipelineError, match="not valid JSON"):
+    with pytest.raises(PipelineError, match=r"JSON として読み込めません.*spec\.json"):
         fxspec.load_spec(path)
     path.write_text('{"schema_version": "fx-shot/0.1", "duration_s": NaN}', encoding="utf-8")
     with pytest.raises(PipelineError, match="Non-finite"):
