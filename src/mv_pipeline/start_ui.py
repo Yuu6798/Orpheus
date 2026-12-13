@@ -51,7 +51,7 @@ class Window:
         self.entries = {}
         self.options = []
         self.forms = {}
-        self.controls = []
+        self.controls: list[tk.Widget] = []
         self._style()
 
         head = tk.Frame(root, bg=BG)
@@ -295,7 +295,8 @@ class Window:
                 self.history = HistoryDialog(self)
 
     def revise_result(self):
-        self.select_revision(self.result["project"], self.result_font)
+        if self.stop is None and self.result is not None:
+            self.select_revision(self.result["project"], self.result_font)
 
     def select_revision(self, folder, font=""):
         self.select("revise")
@@ -391,12 +392,12 @@ class Window:
             value = filedialog.askdirectory(parent=self.root, title="前回の出力フォルダー" if key == "previous" else "保存先")
         else:
             title, patterns = FILES[key]
-            kwargs = dict(parent=self.root, title=title, filetypes=[(title, patterns), ("すべて", "*")])
+            types = [(title, patterns), ("すべて", "*")]
             if key == "images":
-                self.images.extend(filedialog.askopenfilenames(**kwargs))
+                self.images.extend(filedialog.askopenfilenames(parent=self.root, title=title, filetypes=types))
                 self.refresh_images(len(self.images) - 1)
                 return
-            value = filedialog.askopenfilename(**kwargs)
+            value = filedialog.askopenfilename(parent=self.root, title=title, filetypes=types)
         if value:
             self.set_path(key, value)
 
@@ -447,6 +448,7 @@ class Window:
             self.cancel.configure(state="normal")
             self.cancel.pack(side="right")
         else:
+            self.cancel.configure(state="disabled")
             self.cancel.pack_forget()
             self.go.pack(side="right")
 
@@ -478,7 +480,7 @@ class Window:
                 self.root.after(80, self.poll)
                 return
             if event == "progress":
-                if not self.stop.is_set():
+                if self.stop is not None and not self.stop.is_set():
                     value, message = describe_progress(data)
                     if value is not None:
                         self.progress(value)
@@ -536,11 +538,16 @@ class Window:
                 self.revise.pack(side="left")
 
     def open_result(self, key):
-        path = Path(self.current_result()[key])
+        result = self.current_result()
+        if self.stop is not None or not result or not result.get(key):
+            return
+        path = Path(result[key])
         if not path.exists() or not webbrowser.open(path.as_uri()):
             messagebox.showinfo("出力先", str(path), parent=self.root)
 
     def cancel_run(self):
+        if self.stop is None:
+            return
         self.stop.set()
         self.cancel.configure(state="disabled")
         self.status.configure(text="中止を受け付けました。次の進捗確認までお待ちください。", fg=GOLD)

@@ -134,10 +134,11 @@ class MovieForm:
     def request(self):
         path = self.app.paths
         silent = self.silent.get()
+        x, y, width = self.coords
         return Request(destination=Path(path["destination"]), mode="movie", lyrics=path["movie_sheet"],
                        base=path["movie_base"], audio="" if silent else path["movie_audio"], silent=silent,
                        font=path["movie_font"], fps=self.fps.get(), frames=self.frames.get(),
-                       mouth=tuple(v.get() for v in self.coords), track=path["movie_track"], strength=self.strength.get())
+                       mouth=(x.get(), y.get(), width.get()), track=path["movie_track"], strength=self.strength.get())
 
 
 class MouthPicker:

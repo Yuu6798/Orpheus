@@ -6,6 +6,7 @@ from mv_pipeline.start_ui import Window
 
 def check_history(app):
     from pathlib import Path
+    from shutil import copytree
     from tempfile import TemporaryDirectory
     from time import monotonic
     from unittest.mock import patch
@@ -49,10 +50,29 @@ def check_history(app):
         history = app.history
         assert fits(history.action, history.window)
         choose("askdirectory", folder, history.add)
+        other = Path(tmp) / "別の版"
+        copytree(folder, other)
+        choose("askdirectory", other, history.add)
         archive = Path(tmp) / "まとめ.orpheus"
         choose("asksaveasfilename", archive, history.action)
         assert history.summary["verified"] and archive.is_file()
         choose("askopenfilename", archive, history.pick)
+        history.cancel_run()  # queued after the worker has finished
+        assert history.stop is None
+        for select_another in (False, True):
+            history.refresh(0)
+
+            def change_selection(**kwargs):
+                history.items.selection_clear(0, "end")
+                if select_another:
+                    history.items.selection_set(1)
+                return tmp
+
+            with patch.object(start_history.filedialog, "askdirectory", side_effect=change_selection), \
+                    patch.object(history, "start") as start:
+                history.action.invoke()
+                assert not start.called and "選択が変わりました" in history.status["text"]
+        history.refresh(0)
         choose("askdirectory", tmp, history.action)
         assert fits(history.use, history.window) and fits(history.action, history.window)
         restored = history.restored
@@ -78,7 +98,11 @@ def check():
         root.attributes("-alpha", 0.0)
         # Constrain this window only. Do not change the host's screen settings.
         root.winfo_screenheight = lambda: 560
+        errors = []
+        root.report_callback_exception = lambda kind, value, tb: errors.append((kind, value))
         app = Window(root)
+        app.cancel_run()
+        assert app.stop is None
         root.deiconify()
         root.update()
         assert root.winfo_height() <= 448
@@ -131,6 +155,7 @@ def check():
         assert app.request().lyrics == "初めての台本.json" and app.cue_rate.get() == "23.976"
         assert app.open_review.winfo_ismapped()
         check_history(app)
+        assert not errors, errors
     finally:
         root.destroy()
 
