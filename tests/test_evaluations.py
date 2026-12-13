@@ -68,6 +68,82 @@ def test_cli_lists_every_record_and_filters_by_target(capsys):
     assert code == 2 and envelope["error"]["code"] == "NOT_FOUND" and envelope["error"]["retryable"] is True
 
 
+def test_brief_counts_each_method_before_limiting_and_can_open_a_record(capsys):
+    code, envelope = _main(capsys, "evaluations", "--brief")
+    result = envelope["result"]
+    assert code == 0 and validation_errors("response", envelope) == []
+    assert validation_errors("evaluations-brief", result) == []
+    schema = load_schema("evaluations")
+    kinds = schema["$defs"]["evaluation"]["properties"]["kind"]["enum"]
+    assert list(evaluations.EVALUATION_KINDS) == kinds == load_schema("evaluations-brief")["$defs"]["kind"]["enum"]
+    all_records = _document()["evaluations"]
+    assert result["total"] == len(all_records) == sum(result["by_kind"].values())
+    assert result["count"] == len(result["evaluations"]) <= len(kinds) * 3
+    for kind in kinds:
+        records = [row for row in all_records if row["kind"] == kind]
+        assert result["by_kind"][kind] == len(records)
+        brief = [row for row in result["evaluations"] if row["kind"] == kind]
+        assert len(brief) == min(3, len(records))
+    assert len(json.dumps(result, ensure_ascii=False).encode()) < len(json.dumps(all_records, ensure_ascii=False).encode()) / 10
+    row = result["evaluations"][0]
+    code, detail = _main(capsys, "evaluations", "--id", row["id"])
+    assert code == 0 and validation_errors("evaluations", detail["result"]) == []
+    expected = next(r for r in all_records if r["id"] == row["id"])
+    assert detail["result"]["evaluations"] == [expected]
+    assert row == {field: expected[field] for field in ("id", "date", "kind", "headline")}
+
+
+def test_evaluation_summary_sorts_measurement_then_recording_then_order(monkeypatch, capsys):
+    document = _document()
+    prototype = document["evaluations"][0]
+    document["evaluations"] = [
+        dict(prototype, id=f"eval.sample.{i}", date=f"2026-11-{day:02}", recorded_on=f"2026-11-{posted:02}")
+        for i, (day, posted) in enumerate(((4, 5), (4, 6), (4, 6), (3, 9), (4, 4)))
+    ]
+    _use(monkeypatch, document)
+    code, envelope = _main(capsys, "evaluations", "--brief", "--per-kind", "2")
+    result = envelope["result"]
+    assert code == 0 and result["total"] == 5 and result["count"] == result["per_kind"] == 2
+    assert [row["id"] for row in result["evaluations"]] == ["eval.sample.2", "eval.sample.1"]
+
+
+def test_evaluation_filters_compose_and_preserve_full_record_order(capsys):
+    target = "workflow.one_image"
+    expected = [r for r in _document()["evaluations"] if r["kind"] == "paired_agent_run" and target in r["targets"]]
+    query = ("evaluations", "--kind", "paired_agent_run", "--target", target)
+    code, full = _main(capsys, *query)
+    assert code == 0 and expected and full["result"]["evaluations"] == expected
+    code, brief = _main(capsys, *query, "--brief", "--per-kind", "1")
+    assert code == 0 and brief["result"]["by_kind"] == {
+        "paired_agent_run": len(expected), "static_proxy": 0, "records_review": 0,
+    }
+    code, empty = _main(capsys, "evaluations", "--target", "mv.fx", "--brief")
+    assert code == 0 and empty["result"]["total"] == empty["result"]["count"] == 0
+    assert validation_errors("evaluations-brief", empty["result"]) == []
+
+
+@pytest.mark.parametrize(("args", "error"), [
+    (["--target", "mv.unknown", "--brief"], "NOT_FOUND"),
+    (["--id", "eval.not-found"], "NOT_FOUND"),
+    (["--id", ONE_IMAGE, "--kind", "static_proxy"], "NOT_FOUND"),
+    (["--kind", "typo"], "ARGUMENT_ERROR"),
+    (["--per-kind", "2"], "ARGUMENT_ERROR"),
+    (["--brief", "--per-kind", "0"], "BAD_LIMIT"),
+    (["--brief", "--per-kind", "-1"], "BAD_LIMIT"),
+])
+def test_evaluation_filters_report_actionable_errors(capsys, args, error):
+    code, envelope = _main(capsys, "evaluations", *args)
+    assert code == 2 and envelope["error"]["code"] == error and envelope["error"]["retryable"]
+
+
+def test_brief_validates_even_records_its_filters_would_hide(monkeypatch, capsys):
+    doc = _document()
+    doc["evaluations"][0]["headline"] = ""
+    _use(monkeypatch, doc)
+    code, envelope = _main(capsys, "evaluations", "--brief", "--kind", "static_proxy")
+    assert code == 2 and envelope["error"]["code"] == "INVALID_EVALUATIONS"
+
+
 def test_show_carries_the_summary_only_on_the_targets(capsys):
     record = evaluations.evaluation_index(_document())[ONE_IMAGE]
     summary = {key: record[key] for key in ("id", "date", "kind", "headline", "source")}
