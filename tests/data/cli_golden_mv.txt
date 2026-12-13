@@ -1,10 +1,10 @@
 ==== mv
-usage: mv [-h] [--version] [--response-json] {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lyric-motion,lipsync,mora-draft,cue-editor,song} ...
+usage: mv [-h] [--version] [--response-json] {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lyric-motion,lipsync,mora-draft,cue-editor,song,song-history} ...
 
 Orpheus: local reproducible music videos
 
 positional arguments:
-  {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lyric-motion,lipsync,mora-draft,cue-editor,song}
+  {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lyric-motion,lipsync,mora-draft,cue-editor,song,song-history}
     fx                  experimental effects engine: camera, layers, local light
     dance               experimental dance compositor: keyed performer on a stage with vertical lyrics
     gate                pre-export mechanical checks and the lyric line table
@@ -22,6 +22,7 @@ positional arguments:
     mora-draft          語時刻を試聴してモーラに分ける
     cue-editor          発音と文字の時刻を聴きながら別々に編集
     song                手元の音源・歌詞・画像から MV を作る
+    song-history        試写の履歴をまとめて保管・検査・復元する
 
 options:
   -h, --help            show this help message and exit
@@ -31,7 +32,7 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--version"], "dest": "version", "action": "_Version", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--response-json"], "dest": "response_json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lipsync", "mora-draft", "cue-editor", "song"], "required": true, "metavar": null}
+{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lipsync", "mora-draft", "cue-editor", "song", "song-history"], "required": true, "metavar": null}
 ==== mv init
 usage: mv init [-h] --audio AUDIO --lyrics LYRICS [--start START] [--duration DURATION] [--fps FPS] [--width WIDTH] [--height HEIGHT] project
 
@@ -2092,5 +2093,31 @@ options:
 {"options": ["--anchor"], "dest": "anchor", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["upper", "center", "lower"], "required": false, "metavar": null}
 {"options": ["--bpm"], "dest": "bpm", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--reviewed"], "dest": "reviewed", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--json"], "dest": "json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv song-history
+usage: mv song-history [-h] [--revision REVISION] [--out OUT] [--json] [--quiet] {pack,list,verify,restore} archive [projects ...]
+
+mv song の出力を版ごとに保管します。同じ内容は一度だけ格納し、元の版を残します。
+
+positional arguments:
+  {pack,list,verify,restore}
+                        保管、一覧、全体の検査、1 版の復元
+  archive               履歴ファイルのパス（pack では新しいファイル）
+  projects              pack する mv song の出力フォルダーを順に指定
+
+options:
+  -h, --help            show this help message and exit
+  --revision REVISION   restore で復元する版の番号（1 から）
+  --out OUT             restore の新しい出力フォルダー
+  --json                結果を JSON で表示
+  --quiet               進捗を省略
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "action", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["pack", "list", "verify", "restore"], "required": true, "metavar": null}
+{"options": [], "dest": "archive", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "projects", "action": "_StoreAction", "nargs": "*", "const": null, "default": null, "type": "Path", "choices": null, "required": null, "metavar": null}
+{"options": ["--revision"], "dest": "revision", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--json"], "dest": "json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
