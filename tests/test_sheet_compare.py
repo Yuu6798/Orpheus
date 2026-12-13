@@ -2,7 +2,9 @@
 色でコマ番号の分かる合成の動画で確かめる（閲覧の道具。合否は出さない）。"""
 import hashlib
 import json
+import os
 import subprocess
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -24,6 +26,34 @@ def _clip(path, frames, fps, size, base, audio=True, audio_s=None, step=10):
     plan = {"silent": True, "duration": audio_s or frames / fps} if audio else None
     encode.write_video(path, images(), size, fps, 10, frames, plan)
     return path
+
+
+def test_comparison_does_not_replace_the_input_or_lose_the_previous_video(tmp_path, monkeypatch):
+    a = _clip(tmp_path / "a.mp4", 4, 4, (64, 48), 100, audio=False)
+    b = _clip(tmp_path / "b.mp4", 4, 4, (64, 48), 50, audio=False)
+    output = tmp_path / "previous.mp4"
+    record = tmp_path / "previous.json"
+    previous = b.read_bytes()
+    with pytest.raises(PipelineError, match="--out"):
+        sheet.side_by_side([a, b], b, audio=0)
+    assert b.read_bytes() == previous
+    for option in ("fps", "height"):
+        with pytest.raises(PipelineError, match="--" + option):
+            sheet.side_by_side([a, b], output, audio=0, **{option: 0})
+    output.write_bytes(previous)
+    record.write_bytes(b"old")
+    original = os.replace
+
+    def locked(src, dst):
+        if Path(dst) == record:
+            raise PermissionError("locked")
+        original(src, dst)
+
+    monkeypatch.setattr(os, "replace", locked)
+    with pytest.raises(PermissionError, match="locked"):
+        sheet.side_by_side([a, b], output, audio=0)
+    assert output.read_bytes() == previous and record.read_bytes() == b"old"
+    assert not list(tmp_path.glob(".sheet-*"))
 
 
 def test_rows_put_each_video_on_its_own_row(tmp_path):
