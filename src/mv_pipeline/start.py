@@ -29,8 +29,22 @@ class Request:
     anchor: str = ""
     bpm: str = ""
     reviewed: bool = False
+    fps: str = "24"
 
     def arguments(self, project: Path) -> list[str]:
+        if self.mode == "cues":
+            if not self.lyrics:
+                raise PipelineError("発音の mora または文字の glyphs がある台本 JSON を選んでください。")
+            try:
+                fps = float(self.fps)
+            except ValueError:
+                fps = 0.0
+            if not 1 <= fps <= 240:
+                raise PipelineError("1 コマの基準には 1〜240 の数値を指定してください。通常は 24 fps です。")
+            cues = ["cue-editor", str(Path(self.lyrics).absolute()), "--fps", str(fps), "--out", str(project.absolute())]
+            if self.audio:
+                cues.extend(("--audio", str(Path(self.audio).absolute())))
+            return cues
         command = ["song", str(project.absolute())]
         if self.mode == "demo":
             command.append("--demo")
@@ -69,6 +83,8 @@ class Request:
 
 def describe_progress(message):
     """工程の区切りと処理済みの枚数を表示する。残り時間は推定しない。"""
+    if message.startswith("[editor] "):
+        return 1, message.removeprefix("[editor] ")
     step = re.match(r"([1-5])/5  ", message)
     if step:
         return int(step[1]) - 1, message
@@ -110,6 +126,16 @@ def run(request, notify, stopped):
         notify(message)
 
     progress("準備しています")
+    if request.mode == "cues":
+        from .cli_commands.cue_editor import cue_editor_command
+
+        def checkpoint():
+            if stopped.is_set():
+                raise Cancelled("編集画面の作成を中止しました。")
+
+        progress("[editor] 台本を読み、編集画面を準備しています")
+        result = cue_editor_command(args, checkpoint=checkpoint)
+        return {**result, "project": str(args.out), "review_page": result["editor"]}
     return render_song(args, progress)
 
 

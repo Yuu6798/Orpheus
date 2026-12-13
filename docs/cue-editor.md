@@ -5,6 +5,11 @@
 
 ## まずは 1 コマ直す
 
+Windows で `Start-Orpheus.cmd` を使う場合は「発音と文字」を選ぶ。
+「台本」に `examples/lyric-motion/timing.json`、必要なら「試聴用音源」に同じ長さの PCM WAV を選ぶ。
+「編集画面を作る」→「編集画面を開く」の順に押し、下の手順の「次 →」から続ける。
+保存先の新しいフォルダーに `edit.html` と指定した音源のコピーができる。
+
 ソース版では、[2 行の台本](../examples/lyric-motion/timing.json) をこのまま開ける。音がなくても時刻を動かせる。
 
 ```sh
