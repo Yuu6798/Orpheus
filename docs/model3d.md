@@ -149,6 +149,22 @@ uv run model3d semantic remap semantic_map.json weld/vertex_mapping.json semanti
   近い面を探して付け替えることはしない（部品のラベルを別のメッシュへ近さで移す `mesh.transfer_parts` は、面領域とは別の工程で、
   面領域の対応は変えない）。
 
+## 実行前に工程を確認する（`model3d plan`）
+
+`model3d plan` はレシピのファイルだけを読みます。付属の 2 本で違いを確認できます。
+
+```sh
+uv run --no-sync model3d demo projects/plan-demo
+uv run --no-sync model3d plan projects/plan-demo/recipe.json
+uv run --no-sync model3d plan projects/plan-demo/recipe_generate.json
+```
+
+- `steps` は依存順です。`depends_on` には入力が参照する工程も含みます。操作名や参照先、循環、面選択の宣言に不備があるときはエラーで止まります。
+- `external_process_review` は外部プログラム、`network_review` は通信について確認が必要な工程です。設定によって使う場合や動作が未申告の場合も含みます。2 本目ではどちらにも `generate` が出ます。付属の代役はローカルで動きますが、別の生成器に替えると通信する場合があります。
+- `parameter_issues` は公開済みの引数スキーマと食い違う工程です。各工程の `parameters.issues` で鍵の場所と規則を調べます。終了コードは不一致があれば 1 です。`parameters_unchecked` に出た工程はスキーマがないため、値を人が確認します。この一覧だけでは終了コードを失敗にしません。
+- `render.show` は `hooks` で Python を実行できる操作なので、指定がないときも確認対象に含めます。Blender の `addons` を設定に列挙した工程も確認対象です。省略時のアドオン、端末に入れた拡張と実行環境は別に確認してください。
+- `executed` は常に `false` です。入力素材、プリセット、対応表、工程から参照する設定やスクリプトは開きません。成果物や実行記録も作りません。実行できるか、送信が発生するか、素材の利用条件を満たすかは別に確認してください。
+
 ## レシピと実行
 
 ```json

@@ -195,6 +195,20 @@ def _model3d_capabilities() -> tuple[dict[str, Any], list[dict[str, Any]]]:
                                   external_process_note="recipe内の操作がBlenderや任意CLIを起動する場合がある"),
         "availability": {"available": True, "reason": None},
     }]
+    if callable(getattr(ops, "plan_recipe", None)):
+        capabilities.append({
+            "id": "model3d.plan", "kind": "command", "domain": "model3d", "maturity": "experimental",
+            "summary": "3D レシピを実行せず、工程の順番、外部プログラムや通信の条件と設定の不備を確認する。",
+            "aliases": ["3Dレシピの実行前確認", "3Dレシピを実行せず確認", "3Dの処理順", "3Dレシピの外部プログラム",
+                        "3Dレシピの通信", "3Dレシピの外部プログラムと通信条件", "レシピで起動する外部プログラム",
+                        "レシピの実行順", "レシピを実行する前に", "3Dレシピの設定", "レシピの事前確認", "model3d dry run"],
+            "tags": ["recipe", "plan"],
+            "entrypoint": {"argv": ["model3d", "plan", "RECIPE"], "docs": "docs/model3d.md"},
+            "inputs": ["recipe"], "outputs": ["工程順と実行条件、引数の確認結果"],
+            "parameters": {"status": "schema", "schema": {"$ref": "tools/model3d/src/model3d/schemas/recipe.schema.json"}},
+            "requires": _requirements(["model3d"], [], network="never", external_process="never"),
+            "availability": {"available": True, "reason": None},
+        })
     for raw in descriptions:
         name = raw["operation"]
         metadata = raw.get("capability") if isinstance(raw.get("capability"), dict) else {}

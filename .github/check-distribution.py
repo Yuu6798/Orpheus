@@ -124,6 +124,11 @@ def check(tmp):
         if args[-1] != "--help":
             assert json.loads(text)
     sample = run("model3d", "demo", "立体 Demo")
+    for key, external in (("recipe", []), ("recipe_generate", ["generate"])):
+        plan = run("model3d", "plan", sample[key])
+        assert plan["executed"] is False and not plan["parameter_issues"] and not plan["parameters_unchecked"]
+        assert plan["network_review"] == plan["external_process_review"] == external
+    assert not (tmp / "立体 Demo/model3d_runs").exists()
     processed = run("model3d", "run", sample["recipe"], "--quiet")
     assert processed["status"] == "succeeded" and not processed["candidates"]
     assert processed["steps"]["after"]["observations"][0]["inside"] == 0
