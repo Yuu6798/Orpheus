@@ -50,6 +50,7 @@ def check():
                 first.event_generate("<FocusIn>")
                 root.update()
                 assert fits(first, app.viewport)
+        check_movie(app)
         app.set_path("cue_sheet", "初めての台本.json")
         app.set_path("cue_audio", "試聴.wav")
         app.cue_fps.set("23.976")
@@ -71,6 +72,62 @@ def check():
         assert app.open_review.winfo_ismapped()
     finally:
         root.destroy()
+
+
+def check_movie(app):
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+
+    from PIL import Image
+
+    from mv_pipeline import start_movie
+
+    root = app.root
+    top = tk.Toplevel
+
+    def transparent(*args, **kwargs):
+        win = top(*args, **kwargs)
+        win.attributes("-alpha", 0.0)
+        return win
+
+    with TemporaryDirectory() as tmp, patch.object(tk, "Toplevel", side_effect=transparent):
+        base = Path(tmp) / "test.png"
+        Image.new("RGB", (320, 180)).save(base)
+        app.cue_result = {"project": tmp, "audio_copied": True, "fps": 24, "mora": 3, "glyphs": 2}
+        app.show_result()
+        root.update()
+        assert fits(app.to_movie, root)
+        sheet = str(Path(tmp) / "cues.edited.json")
+        with patch.object(start_movie.filedialog, "askopenfilename", return_value=sheet):
+            app.to_movie.invoke()
+        root.update()
+        assert app.request().mode == "movie" and app.request().lyrics == sheet
+        assert app.request().audio == str(Path(tmp) / "audio.wav")
+        assert not app.confirm.winfo_ismapped() and not app.open_review.winfo_ismapped()
+        assert fits(app.go, root)
+        app.movie.mute.invoke()
+        assert not app.request().audio and app.request().silent
+        app.set_path("movie_base", str(base))
+        app.movie.pick.event_generate("<FocusIn>")
+        root.update()
+        assert fits(app.movie.pick, app.viewport)
+        app.movie.pick.invoke()
+        root.update()
+        picker = app.movie.picker
+        assert fits(picker.apply, picker.window)
+        w, h = picker.view
+        picker.canvas.event_generate("<Button-1>", x=w // 2, y=h // 2)
+        picker.scale.set(35)
+        root.update()
+        picker.apply.invoke()
+        assert app.request().mouth == ("160", "90", "35")
+        app.movie.clear.invoke()
+        assert app.request().mouth == ("", "", "")
+        app.movie.edit.invoke()
+        root.update()
+        assert app.mode == "cues" and fits(app.go, root)
+        app.cue_result = None
 
 
 if __name__ == "__main__":
