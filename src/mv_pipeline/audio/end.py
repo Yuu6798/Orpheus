@@ -16,12 +16,11 @@
   終わりの 5 秒の窓ごとの dBFS も残す。
 """
 import math
-import subprocess
 from pathlib import Path
 
 import numpy as np
 
-from ..io import PipelineError, sha256
+from ..io import PipelineError, run_captured, sha256
 from . import files
 
 SCHEMA = "audio-end/0.1"
@@ -34,8 +33,8 @@ TAIL_REPORT_S = 5.0
 def decode(path, rate=RATE):
     """音（動画なら最初の音のストリーム）をモノの float32 で読む。音が無ければ PipelineError。"""
     from .. import media
-    result = subprocess.run([media.ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:a:0", "-vn",
-                             "-ac", "1", "-ar", str(rate), "-f", "f32le", "-"], capture_output=True)
+    result = run_captured([media.ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:a:0", "-vn",
+                             "-ac", "1", "-ar", str(rate), "-f", "f32le", "-"], binary=True)
     if result.returncode != 0:
         message = result.stderr.decode("utf-8", errors="replace").strip()[-300:]
         raise PipelineError(f"音を読めません（{Path(path).name}）: {message or 'ffmpeg が失敗しました'}")

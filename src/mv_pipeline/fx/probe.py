@@ -11,14 +11,13 @@ CI の runner や Windows の PATH には ffprobe が無いことが多く、ffm
 """
 import math
 import re
-import subprocess
 import tempfile
 from pathlib import Path
 
 import numpy as np
 
 from .. import media, process
-from ..io import PipelineError
+from ..io import PipelineError, RecoveryError, run_captured
 
 _VIDEO = re.compile(r"Stream #\d+:\d+[^\n]*?: Video: (?P<codec>[\w-]+)[^\n]*?, (?P<pix>[a-z0-9]+)"
                     r"(?:\((?P<tags>[^)]*)\))?, (?P<w>\d+)x(?P<h>\d+)")
@@ -58,8 +57,10 @@ def _channels(layout):
 
 
 def _ffmpeg(arguments):
-    return subprocess.run([media.ffmpeg(), "-hide_banner", "-nostdin", *arguments], capture_output=True,
-                          text=True, encoding="utf-8", errors="replace")
+    argv = [media.ffmpeg(), "-hide_banner", "-nostdin", *arguments]
+    if arguments[:1] == ["-i"]:
+        return run_captured(argv, default_timeout=120)
+    return run_captured(argv)
 
 
 def inspect(path):
@@ -144,7 +145,7 @@ class RawFrames:
 
 def check_video(path, *, width=None, height=None, fps=None, frames=None, audio=None, audio_s=None, bt709=False,
                 fps_unreadable_ok=False):
-    """動画の構造検査。指定した項目だけを照合し、失敗は例外でなく `failures` に集める。
+    """動画の構造検査。指定した項目だけを照合し、動画の不備は `failures` に集める。処理の時間切れは例外で伝える。
 
     fps:     期待 fps。動画から fps を読めないときは不合格。fps_unreadable_ok=True なら、読めないときだけ
              fps の照合を省く（読めた fps は従来どおり照合する。legacy が --fps 指定で期待枚数だけ照合するのに使う）。
@@ -156,6 +157,8 @@ def check_video(path, *, width=None, height=None, fps=None, frames=None, audio=N
     failures = []
     try:
         info = inspect(path)
+    except RecoveryError:  # 時間切れを動画の破損として記録しない。
+        raise
     except PipelineError as error:  # 壊れた動画は例外でなく不合格として記録する（manifest に残す）
         return {"pass": False, "failures": [str(error)[:400]], "decode_ok": False, "frames": 0, "video": None, "audio": None}
     video, sound = info["video"], info["audio"]

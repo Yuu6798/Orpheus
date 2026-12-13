@@ -598,6 +598,36 @@
       "source": "2026-12-12 の長尺 MV 制作ログ（mv handoff run 38 パケットの result.json、および v4〜v10 7 版の mv gate / mv inspect 報告の集計。docs/evaluations.md・docs/recipes/external-video-nb3-gemini.md 参照。作品名・素材・API 鍵・料金・個人パス・クラウド ID は非掲載）"
     },
     {
+      "id": "eval.media.command-timeout.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.gate.check",
+        "mv.layer.render"
+      ],
+      "question": "1 回で終わる外部処理が停止しても、検査やレイヤーの描画から戻れるか",
+      "design": "Windows で 2 秒後に終了する代役を指定し、環境変数 ORPHEUS_PROCESS_TIMEOUT_S を 0.7 にして検査側と描画側をそれぞれ実行。代役の終了を待つか、処理を時間切れとして打ち切るかを変更前後で見た。",
+      "results": [
+        {
+          "metric": "bounded",
+          "label": "PROCESS_TIMEOUT で中断した経路（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        }
+      ],
+      "headline": "検査とレイヤーの描画の 2 経路で時間切れを通知。描画の途中のログも残った。",
+      "limitations": [
+        "代役を使った機械的な中断試験。上限にはプロセスの起動や終了処理の時間を含まない。"
+      ],
+      "not_measured": [
+        "あらゆる外部処理の停止、実制作全体の時間や作品の採否"
+      ],
+      "source": "ローカルでの合成試験と test_media_timeout.py。"
+    },
+    {
       "id": "eval.mora_draft.takes.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",

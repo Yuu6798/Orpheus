@@ -30,14 +30,13 @@ hooks で足した光は timeline に載らないので、描き終えた動画�
 """
 import math
 import re
-import subprocess
 from pathlib import Path
 
 import numpy as np
 
 from ..fx.color import to_linear
 from ..inspection import video
-from ..io import PipelineError, atomic_json, sha256
+from ..io import PipelineError, atomic_json, run_captured, sha256
 from ..media import ffmpeg
 
 SCHEMA = "gate-flash-report/0.1"
@@ -81,7 +80,7 @@ def settings(value=None, where="flash"):
 def base_rate(path):
     """基準のフレームレート（ffmpeg の情報の出力の、最初の映像の行の tbr）。全部のコマの時刻を表せるいちばん低いフレームレートの見積もりで、
     コマの間隔が一定の動画では平均（fps）と同じになる。読めなければ None。"""
-    run = subprocess.run([ffmpeg(), "-hide_banner", "-nostdin", "-i", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    run = run_captured([ffmpeg(), "-hide_banner", "-nostdin", "-i", str(path)], default_timeout=120)
     line = _VIDEO_LINE.search(run.stderr)
     found = _BASE_RATE.search(line[0]) if line else None
     return float(found[1]) * (1000.0 if found[2] else 1.0) if found else None

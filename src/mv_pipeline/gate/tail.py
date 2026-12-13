@@ -18,11 +18,10 @@
 import json
 import math
 import re
-import subprocess
 from pathlib import Path
 
 from ..audio import end as audio_end
-from ..io import PipelineError, atomic_json, sha256
+from ..io import PipelineError, atomic_json, run_captured, sha256
 
 SCHEMA = "gate-tail-report/0.1"
 REPORT_NAME = "tail_report.json"
@@ -54,8 +53,8 @@ def first_time(video, stream):
     ffmpeg は、どちらの流れの時刻からも同じ入力の頭の時刻を引くので、2 つの差が流れの頭の時刻の差になる。"""
     from .. import media
     flag, name = ("-vf", "showinfo") if stream == "v" else ("-af", "ashowinfo")
-    result = subprocess.run([media.ffmpeg(), "-hide_banner", "-nostdin", "-i", str(video), "-map", f"0:{stream}:0", f"-frames:{stream}", "1",
-                             flag, name, "-f", "null", "-"], capture_output=True)
+    result = run_captured([media.ffmpeg(), "-hide_banner", "-nostdin", "-i", str(video), "-map", f"0:{stream}:0", f"-frames:{stream}", "1",
+                             flag, name, "-f", "null", "-"], default_timeout=120, binary=True)
     found = re.search(r"pts_time:\s*(-?[0-9]+(?:\.[0-9]+)?(?:e-?[0-9]+)?)", result.stderr.decode("utf-8", errors="replace"))
     return float(found.group(1)) if found else None
 
