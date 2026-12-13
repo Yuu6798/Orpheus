@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Orpheus ｜ Windows で起動できないとき</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark}
+body{margin:0;background:#0b1220;color:#f2f6ff;font:1rem/1.8 system-ui,"Yu Gothic UI",Meiryo,sans-serif;overflow-wrap:anywhere}
+main{width:min(810px,91%);margin:2rem auto 4rem}
+header{display:flex;align-items:center;gap:.65rem;color:#90efd6;font-weight:680;letter-spacing:.055em;border-bottom:1px solid #314059;padding-bottom:1.1rem}
+h1,h2,p{margin:0}
+h1{margin:1.5rem 0 .6rem;font-size:clamp(1.45rem,5vw,2.25rem);line-height:1.45}
+h2{font-size:1.11rem;line-height:1.55;margin-bottom:.55rem}
+section{border:1px solid #324359;border-radius:15px;padding:1.3rem 1.55rem;margin:1rem 0;background:#111e30}
+p+p{margin-top:.7rem}
+code{font: .95em Consolas,monospace;letter-spacing:0;color:#ffcf87}
+h2 code{display:inline-block;white-space:nowrap;margin-right:.7em;letter-spacing:.04em}
+a{color:#91eed8;text-underline-offset:4px}
+a:hover,summary:hover{color:#ffd18b}
+:focus-visible{outline:3px solid #ffcf87;outline-offset:5px}
+summary{cursor:pointer;font-weight:650;color:#91eed8;margin-bottom:.6rem}
+aside{padding:1rem 0 1rem 1.15rem;border-left:3px solid #ffcf87;margin:1.5rem 0}
+footer{color:#bfd1e2;font-size:.9rem;margin-top:1.5rem}
+@media(max-width:540px){main{margin-top:1rem}section{padding:1rem}h2 code{display:block;margin-bottom:.3rem}}
+</style>
+</head>
+<body>
+<main>
+<header>Orpheus　/　Windows 起動ガイド</header>
+<h1>どこで止まりましたか？</h1>
+<p>起動時の画面に出た <code>ORP-01</code> などの番号を探します。ZIP の中から開いた場合は、先に「すべて展開」を選び、展開したフォルダーで <code>Start-Orpheus.cmd</code> を開いてください。</p>
+<section>
+<h2><code>ORP-01</code>uv が見つかりません</h2>
+<p>uv は動画を作るためのソフトを準備する道具です。<a href="https://docs.astral.sh/uv/getting-started/installation/">公式のインストール手順</a>で Windows 用の uv 0.13.5 以上を用意し、新しく開いた端末から起動してください。</p>
+<p>導入済みなら、新しい PowerShell で <code>uv --version</code> を実行します。バージョンが出ない場合は、uv のインストール先が PATH に含まれるかを確認します。</p>
+</section>
+<section>
+<h2><code>ORP-02</code>制作環境を準備できませんでした</h2>
+<p>最初の準備には通信が必要です。uv のバージョン、ネット接続、展開先にファイルを保存できるかを順に確かめてください。フォルダー内の <code>pyproject.toml</code> や <code>uv.lock</code> が欠けている場合は、新しい場所に ZIP 全体を展開します。</p>
+</section>
+<section>
+<h2><code>ORP-03</code>起動または動作確認に失敗しました</h2>
+<p>番号の直前の表示を確認します。<strong>Tk</strong> が使えない場合は、画面表示に対応した Tk 付きの Python 3.11〜3.13 が必要です。<strong>FFmpeg</strong> の場合は、映像と音声の処理に必要な機能を確認できていません。自分で別の FFmpeg を指定した場合は <code>ORPHEUS_FFMPEG</code> の設定を確認してください。</p>
+</section>
+<aside>
+<h2>Windows がアプリをブロックしたとき</h2>
+<p>このソース版には署名済みのインストーラーがありません。Windows 11 の Smart App Control がオンの環境での起動は未確認です。Python や FFmpeg などが止められる場合があります。保護設定はそのままにして、表示されたファイル名と通知内容を確認してください。管理された端末では管理者に相談してください。</p>
+<p><a href="https://support.microsoft.com/ja-jp/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions">Microsoft の説明を読む</a></p>
+</aside>
+<details>
+<summary>制作画面を開かずに起動を確認する</summary>
+<p>展開先のフォルダーをターミナルで開き、PowerShell で <code>.\Start-Orpheus.cmd --check</code> を実行します。初回は環境を準備し、画面や動画処理の機能を調べます。作品のファイルは不要です。</p>
+<p><code>fx OK</code> が出たら起動検査は完了です。通常どおり起動し、「デモを試す」から 12 秒の動画を作ると、書き出しまで確認できます。</p>
+</details>
+<footer>この案内はオフラインで読めます。外部の資料を開くときだけ通信します。問い合わせる場合は番号とエラー箇所を控え、個人のパスや曲名は伏せてください。</footer>
+</main>
+</body>
+</html>
