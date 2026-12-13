@@ -1,0 +1,182 @@
+"""Stream one checked cue sheet to a preview. No intermediate PNG sequences."""
+
+from contextlib import closing
+import math
+import wave
+
+import numpy as np
+from PIL import Image
+
+from . import encode
+from .cli_commands._sequence import new_directory
+from .cli_commands.cue_editor import _check
+from .cli_commands.lipsync import _place
+from .cli_commands.lyric_motion import _painter, _phrase, _tiles
+from .fx import overlay, probe
+from .io import PipelineError, atomic_json, read_json, sha256
+from .lipsync import LipSync
+from .mouth_track import MouthPose, MouthTrack
+from .sheet import find_font
+from .song_runtime import require_ffmpeg
+from .validate import require
+
+
+def _seconds(path):
+    """Use the actual PCM sample count. A forged or truncated tail must not lead to a long render."""
+    try:
+        with wave.open(str(path), "rb") as audio:
+            count, rate = audio.getnframes(), audio.getframerate()
+            channels, width = audio.getnchannels(), audio.getsampwidth()
+            require(channels in (1, 2) and width in (2, 3, 4) and 1 <= rate <= 384000 and count > 0,
+                    "モノラルかステレオの 16・24・32 bit PCM WAV を指定してください")
+            audio.setpos(count - 1)
+            require(len(audio.readframes(1)) == channels * width, "WAV の末尾まで読み取れません")
+            return count / rate
+    except (EOFError, wave.Error, OSError) as exc:
+        raise PipelineError("音源を 16・24・32 bit PCM WAV で開けません") from exc
+
+
+def _clock(args, base, end):
+    fps = args.fps if args.fps is not None else base["fps"]
+    require(1 <= fps <= 240, "1 秒あたりのコマ数を 1〜240 の範囲で指定してください")
+    audio_s = _seconds(args.audio) if args.audio else None
+    # Floating point products just above an integer must not add a blank frame.
+    wanted = max(1, math.ceil(math.nextafter((audio_s or end) * fps, 0)))
+    if args.frames is not None:
+        require(1 <= args.frames <= 86400 * fps, "コマ数は 1 コマ以上、86400 秒以内で指定してください")
+        if base["frames"] is not None:
+            require(args.frames == base["frames"], "指定したコマ数と背景動画のコマ数が違います")
+        frames = args.frames
+    elif base["frames"] is not None:
+        frames = base["frames"]
+    else:
+        frames = wanted
+    require(1 <= frames <= 86400 * fps, "書き出す範囲は 1 コマ以上、86400 秒以内にしてください")
+    duration = frames / fps
+    if audio_s is not None:
+        require(frames == wanted,
+                "音源に合わせて動画の長さを確認してください。音源の終わりを含む最後のコマまでが必要です。"
+                f"（音源 {audio_s:.6f} 秒、映像 {duration:.6f} 秒）")
+    limit = audio_s if audio_s is not None else duration
+    require(end <= limit + 1e-8, f"台本の最後（{end:.6f} 秒）が音源または映像の終わり（{limit:.6f} 秒）を超えています")
+    return fps, frames, audio_s
+
+
+def _pose(args, size, fps, frames, notes):
+    if not notes:
+        require(not (args.mouth or args.mouth_track or args.strength != 1),
+                "発音のない台本では口の位置や強さを指定できません")
+        return None
+    require(0 <= args.strength <= 1, "発音の強さは 0〜1 で指定してください")
+    if args.mouth_track:
+        track = MouthTrack(read_json(args.mouth_track), frames=frames, fps=fps)
+        require(track.size == size, "口の位置の台本と背景の寸法が違います")
+        return track.sample
+    require(args.mouth, "発音があります。口の位置と幅を --mouth X Y WIDTH または --mouth-track で指定してください")
+    x, y, width = args.mouth
+    require(0 <= x < size[0] and 0 <= y < size[1] and 4 <= width <= max(size),
+            "口角の中点は背景の内側、口の幅は 4 ピクセル以上で背景の長辺以内にしてください")
+    pose = MouthPose(x, y, width, 0)
+    return lambda index: pose
+
+
+def _letters(rows, size, font):
+    phrases = [_phrase(row, *size) for row in rows if "glyphs" in row]
+    if not phrases:
+        require(not font, "文字のない台本ではフォントを指定できません")
+        return [], None, None
+    chars = {c for motion, *_ in phrases for c in motion.text}
+    local = any(not c.isascii() for c in chars)
+    path = find_font(font) if font or local else None
+    require(not local or path, "文字を収録したフォントを --font で指定してください")
+    try:
+        return phrases, _painter(path, chars), path
+    except (ValueError, OSError) as exc:
+        raise PipelineError(f"歌詞を表示できるフォントを指定してください（{exc}）") from exc
+
+
+def _preview(base, frames, fps, voice, pose_at, strength, phrases, paint, progress):
+    """Match the separate PNG layers, including rounding after each blend."""
+    size = tuple(base["size"])
+    every = max(1, min(round(fps), frames // 40))
+    unseen = set(range(len(phrases)))
+    with closing(overlay._base_frames(base, frames)) as stream:
+        for i, under in enumerate(stream):
+            if i % every == 0:
+                progress(f"[cue movie] {i}/{frames} コマ")
+            t = i / fps
+            if pose_at:
+                with closing(Image.new("RGBA", size)) as mouth:
+                    _place(mouth, voice.weights(t, strength=strength), pose_at(i))
+                    under = overlay.composite(under, np.asarray(mouth))
+            if phrases:
+                with closing(Image.new("RGBA", size)) as layer:
+                    for index, phrase in enumerate(phrases):
+                        for tile, x, y in _tiles(phrase, paint, t):
+                            left, top = round(x), round(y)
+                            layer.alpha_composite(tile, (left, top))
+                            if index in unseen:
+                                box = tile.getbbox()
+                                if (box and left + box[0] < size[0] and top + box[1] < size[1]
+                                        and left + box[2] > 0 and top + box[3] > 0):
+                                    unseen.remove(index)
+                    under = overlay.composite(under, np.asarray(layer))
+            yield under
+    require(not unseen, "描画範囲に現れない文字列があります。文字の位置・時刻を確認してください"
+            f"（文字列 {sorted(i + 1 for i in unseen)}）")
+    progress(f"[cue movie] {frames}/{frames} コマ")
+
+
+def run(args, progress):
+    progress("1/5  発音と文字の台本を確認")
+    if args.fps is not None:
+        require(1 <= args.fps <= 240, "1 秒あたりのコマ数を 1〜240 の範囲で指定してください")
+    rows = read_json(args.timing)
+    if isinstance(rows, list) and rows and all(isinstance(r, dict) and "mora" not in r and "glyphs" not in r for r in rows):
+        raise PipelineError("行ごとの時刻は「前の試写」に使います。ここでは発音か文字を含む cues.edited.json を選んでください")
+    letters, count = _check(rows)
+    notes = [note for row in rows for note in row.get("mora", ())]
+    end = max([n[2] for n in notes] + [r.get("stop", r.get("end")) for r in rows if "glyphs" in r])
+    with new_directory(args.out) as root:
+        progress("2/5  背景と音源の長さを確認")
+        require_ffmpeg(finishing=False)
+        image = args.base.suffix.lower() in overlay.IMAGE_SUFFIXES
+        base = overlay.describe_base(args.base, 24 if image and args.fps is None else args.fps)
+        size = tuple(base["size"])
+        require(all(2 <= d <= 8192 and d % 2 == 0 for d in size),
+                "背景の幅と高さには 2〜8192 の偶数が必要です")
+        if image:
+            with Image.open(args.base) as still:
+                require(not getattr(still, "is_animated", False), "背景には静止画または固定 fps の動画を指定してください")
+                if still.has_transparency_data:
+                    require(still.convert("RGBA").getchannel("A").getextrema()[0] == 255,
+                            "透過部分のある背景は、不透明な静止画にしてから指定してください")
+                require(still.getexif().get(274, 1) == 1, "背景の回転情報を画像に反映してから指定してください")
+        fps, frames, audio_s = _clock(args, base, end)
+        progress("3/5  口の位置と文字を準備")
+        pose_at = _pose(args, size, fps, frames, notes)
+        phrases, paint, font = _letters(rows, size, args.font)
+        sound = None
+        if args.audio:
+            sound = {"path": args.audio.resolve(), "start": 0, "duration": frames / fps, "length": audio_s,
+                     "fade_in": 0, "fade_out": 0, "pad": True}
+        video = root / "preview.mp4"
+        progress("4/5  口形と文字を映像に合成")
+        stream = _preview(base, frames, fps, LipSync(notes), pose_at, args.strength, phrases, paint, progress)
+        with closing(stream):
+            encode.write_video(video, stream, size, fps, overlay.DEFAULT_CRF, frames, sound)
+        progress("5/5  試写動画の映像と音声を照合")
+        checks = probe.check_video(video, width=size[0], height=size[1], fps=fps, frames=frames,
+                                   audio=bool(sound), audio_s=frames / fps if sound else None, bt709=True)
+        require(checks["pass"], f"試写動画の技術検査に失敗しました（{checks['failures']}）")
+        atomic_json(root / "cues.json", rows)
+        result = {
+            "project": str(args.out), "video": str(args.out / video.name), "sha256": sha256(video),
+            "size": list(size), "fps": fps, "frames": frames, "audio": bool(sound), "audio_seconds": audio_s,
+            "rows": len(rows), "mora": count, "glyphs": sum(map(len, letters)), "font": font,
+            "mouth": args.mouth, "mouth_track": bool(args.mouth_track), "strength": args.strength,
+            "base_sha256": base["sha256"], "review": "unreviewed", "technical_pass": True, "accepted": False,
+        }
+        atomic_json(root / "result.json", result)
+        progress("[finish] 3/3 試写版を保存")
+    return result
