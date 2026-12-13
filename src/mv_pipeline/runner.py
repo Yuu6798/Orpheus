@@ -36,7 +36,7 @@ def project_lock(root):
                 import fcntl
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
-            raise input_error("Project is already running in another process", id="project_lock",
+            raise input_error("別の処理がこのプロジェクトを使用中です。終了を待ってからもう一度実行してください。", id="project_lock",
                               kind="lock", status="blocked", path=root / ".lock",
                               code="PROJECT_LOCKED", evidence={"project": str(root.resolve())}) from error
         try:

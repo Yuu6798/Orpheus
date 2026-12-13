@@ -30,8 +30,8 @@ def initialize(root, audio, lyrics, start=0, duration=None, fps=30, width=1920, 
 
 def _initialize(root, audio, lyrics, start, duration, fps, width, height):
     validate.require(math.isfinite(start) and start >= 0 and
-                     (duration is None or math.isfinite(duration) and duration > 0), "Invalid clip range")
-    validate.require(fps > 0 and width > 0 and height > 0 and width % 2 == height % 2 == 0, "Invalid render dimensions/FPS")
+                     (duration is None or math.isfinite(duration) and duration > 0), "切り出しの開始は 0 秒以上、長さは 0 より大きい秒数で指定してください。")
+    validate.require(fps > 0 and width > 0 and height > 0 and width % 2 == height % 2 == 0, "幅と高さは正の偶数、fps は 0 より大きい値にしてください。")
     for folder in ["inputs", "work/audio", "edits", "runs", "images"]:
         (root / folder).mkdir(parents=True, exist_ok=True)
     source = root / "inputs" / ("source" + Path(audio).suffix.lower())
@@ -118,7 +118,7 @@ def import_edits(root, path):
     raw = read_json(root / "work/analysis.raw.json")
     result = apply_edits(raw, edits)
     validate.analysis(result, root)
-    validate.require(not any(x["code"].startswith("stale_") for x in result["issues"]), "Edits do not match input; resolve stale edits first")
+    validate.require(not any(x["code"].startswith("stale_") for x in result["issues"]), "手直しの元の音源か歌詞が変わりました。現在の入力に合わせて編集内容を確認してください。")
     runner = Runner(root)
     old = root / "edits/timings.json"
     if old.exists():
@@ -159,14 +159,14 @@ def run_adapter(root, config_path, kind):
     """
     from .adapters.external import invoke
 
-    validate.require(kind in {"alignment", "separation"}, f"Unsupported adapter kind: {kind}")
+    validate.require(kind in {"alignment", "separation"}, f"アダプターの種類 {kind} は使えません。alignment または separation を指定してください。")
     config = read_json(config_path)
     a = read_json(root / "analysis.json")
     validate.analysis(a, root)
     adapter_audio = safe_path(root, config.get("input_audio", a["audio"]["path"]))
-    validate.require(adapter_audio.is_file(), "Adapter audio is missing")
+    validate.require(adapter_audio.is_file(), "アダプター用の音源が見つかりません。入力ファイルを確認してください。")
     if config.get("input_audio"):
-        validate.require(sha256(adapter_audio) == config.get("input_sha256"), "Adapter input audio hash mismatch")
+        validate.require(sha256(adapter_audio) == config.get("input_sha256"), "アダプターの入力音源が記録と一致しません。音源と input_sha256 を確認してください。")
     output = root / "work" / ("alignment.adapter.json" if kind == "alignment" else "vocals.wav")
 
     def action():
@@ -178,8 +178,8 @@ def run_adapter(root, config_path, kind):
         if kind == "alignment":
             validate.analysis(alignment(read_json(root / "work/analysis.raw.json"), read_json(temporary)), root)
         else:
-            validate.require(any(s["codec_type"] == "audio" for s in media.probe(temporary)["streams"]), "Separator produced no audio")
-            validate.require(isinstance(config.get("offset_s"), (int, float)), "Separator must declare offset_s")
+            validate.require(any(s["codec_type"] == "audio" for s in media.probe(temporary)["streams"]), "音源分離の出力に音声がありません。外部プログラムの設定と出力先を確認してください。")
+            validate.require(isinstance(config.get("offset_s"), (int, float)), "音源分離の設定に、時刻の補正量 offset_s を数値で指定してください。")
         temporary.replace(output)
         atomic_json(root / "work" / f"{kind}.provenance.json", {"audio_sha256": a["audio"]["sha256"], "config": config})
         return [output.relative_to(root).as_posix(), f"work/{kind}.provenance.json"]
@@ -256,7 +256,7 @@ def prepare_run(root, profile):
     if review_path.exists():
         pending = read_json(review_path)["review_required"]
         if pending and profile == "final":
-            raise PipelineError(f"Reference images changed; review dependent images and run confirm-assets: {pending}")
+            raise PipelineError(f"参照画像が変わりました。関連する画像 {pending} を確認したうえで mv confirm-assets を実行してください。")
         if pending:
             warnings.append(f"Reference image review pending: {pending}")
     timings = root / "edits/timings.json"

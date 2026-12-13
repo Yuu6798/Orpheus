@@ -234,7 +234,7 @@ def test_two_renders_into_one_out_dir_cannot_overlap(small):
     out = small / "runs"
     with project_lock(out):
         code, _, err = run_cli("fx", "render", small / "spec.json", "--out", out)
-    assert code == 1 and "already running" in err
+    assert code == 1 and "使用中" in err and "終了を待って" in err
 
 
 # ---- 版の部分指定・機能なし・区間 ---------------------------------------------

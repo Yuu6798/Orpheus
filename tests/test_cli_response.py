@@ -18,6 +18,23 @@ def response(capture):
     return payload
 
 
+@pytest.mark.parametrize("option, value, label", [
+    ("--start", "-1", "開始"), ("--duration", "0", "長さ"),
+    ("--width", "63", "偶数"), ("--fps", "0", "fps"),
+])
+def test_init_names_the_invalid_setting_in_text_and_structured_errors(tmp_path, capsys, option, value, label):
+    project = tmp_path / "project"
+    args = ["init", str(project), "--audio", "song.wav", "--lyrics", "words.txt", option, value]
+    assert cli.main(args) == 1
+    output = capsys.readouterr()
+    assert not output.out and output.err.startswith("Error: ") and label in output.err
+    assert cli.main(["--response-json", *args]) == 1
+    payload = response(capsys.readouterr())
+    assert payload["error"]["code"] == "PIPELINE_ERROR"
+    assert payload["error"]["message"] == output.err.removeprefix("Error: ").strip()
+    assert {path.name for path in project.iterdir()} == {".lock"}
+
+
 def test_incomplete_workflow_keeps_its_result_and_exit_code(tmp_path, capsys):
     plan = tmp_path / "workflow.json"
     assert cli.main(["--response-json", "workflow", "plan", str(tmp_path / "timeline.json"),

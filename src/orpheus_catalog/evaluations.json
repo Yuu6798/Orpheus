@@ -2441,6 +2441,53 @@
       "source": "同じローカル素材を使い、変更前のコミットと変更後の実装で記録した経過時間と出力ファイルの照合。"
     },
     {
+      "id": "eval.project.messages-ja.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.init",
+        "mv.status",
+        "mv.validate"
+      ],
+      "question": "プロジェクトの設定や入力に問題があるときに日本語の案内を表示しつつ、終了コードと修復に必要な項目を維持できるか",
+      "design": "Windows で合成デモを使い、切り出し開始と幅、使用中のプロジェクト、元音源・歌詞・拍・画像・絵コンテを変えた場合を --response-json で実行。通常のエラー出力は fps に 0 を指定。変更前後の終了コード、JSON のエラーコード・復旧用入力 ID、本文の仮名の有無を確認。",
+      "results": [
+        {
+          "metric": "ja",
+          "label": "日本語の案内を表示したケース（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 9,
+          "n": 9
+        },
+        {
+          "metric": "codes",
+          "label": "エラーコードと必要な入力 ID が変わらなかった JSON 応答",
+          "unit": "cases",
+          "stat": "count",
+          "value": 8,
+          "n": 8
+        },
+        {
+          "metric": "return",
+          "label": "終了コードが 1 のままの例",
+          "unit": "cases",
+          "stat": "count",
+          "value": 9,
+          "n": 9
+        }
+      ],
+      "headline": "9 例とも日本語で案内し、終了コードは変更なし。8 件の JSON は元のエラーコードと入力 ID を維持した。",
+      "limitations": [
+        "エラーの一部を選んだ検査。外部ツールの原文や既存の互換性検査で固定された文言などは残る。"
+      ],
+      "not_measured": [
+        "日本語の読みやすさや、実際に修復できる利用者の割合"
+      ],
+      "source": "tests/test_cli_response.py、tests/test_recovery_runtime.py、tests/test_pipeline.py と同種のローカル CLI 実行。"
+    },
+    {
       "id": "eval.fx.complete-segments.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",

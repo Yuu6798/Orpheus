@@ -79,7 +79,7 @@ def test_overlays_normalize_and_are_checked(tmp_path):
     assert second["kind"] == "image" and second["start_s"] == 0.5 and second["fade_out_s"] == 0.0
     assert fxspec.load_spec(project(tmp_path, [])).data["overlays"] == []
     for bad, message in [([{"path": "ov", "start_s": 0}], "start_s"), ([{"image": "c.png", "start_s": 1}], "正しくありません"),
-                         ([{"path": "../ov"}], "escapes"), ([{"path": "ov", "missing": "transparent"}], "first_frame と一緒")]:
+                         ([{"path": "../ov"}], "プロジェクトの中にある"), ([{"path": "ov", "missing": "transparent"}], "first_frame と一緒")]:
         data = spec_dict(overlays=bad)
         data["schema_version"] = fx.SCHEMA_VERSION
         with pytest.raises(PipelineError, match=message):

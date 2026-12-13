@@ -88,7 +88,7 @@ def test_lines_follow_the_render_captions_and_beats_stay_inside_the_render(proje
     assert props["beats"]["frames"] == [0] and props["render_source"] == "project"
     a["lyrics"][1].update(start_s=2.0, end_s=3.0)                    # 歌が重なる → mv render と同じく止める
     atomic_json(project / "analysis.json", a)
-    with pytest.raises(PipelineError, match="Overlapping"):
+    with pytest.raises(PipelineError, match="表示時間が重なって"):
         remotion_props.build(project, storyboard=False)
 
 

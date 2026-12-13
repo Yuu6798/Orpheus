@@ -58,7 +58,7 @@ def test_landscape_has_no_default_ui_regions(tmp_path):
     ({"performer": {"clips": [{"path": "a.mp4", "start": 0, "end": 1.5}, {"path": "b.mp4", "start": 1, "end": 2}]}}, "重なって"),
     ({"performer": {"clips": [{"path": "a.mp4", "start": 1, "end": 2}, {"path": "b.mp4", "start": 0, "end": 1}]}}, "昇順"),
     ({"performer": {"clips": [{"path": "a.mp4", "start": 1, "end": 1}]}}, "end"),
-    ({"performer": {"clips": [{"path": "../a.mp4", "start": 0, "end": 2}]}}, "escapes"),
+    ({"performer": {"clips": [{"path": "../a.mp4", "start": 0, "end": 2}]}}, "プロジェクトの中にある"),
     ({"camera": {"keys": [{"t": 1}, {"t": 1}]}}, "昇順"),
     ({"lyrics": {"lines": [{"layer": "band", "text": "ab", "start": 0, "end": 1, "words": [{"text": "a"}]}]}}, "一致しません"),
     ({"lyrics": {"lines": [{"layer": "band", "text": "歌", "start": 0, "end": 1}]}}, "lyrics.font"),
