@@ -217,6 +217,22 @@ def _render_error_summary(stderr):
     return ""
 
 
+def process_timeout(args, limit, returncode, *, cwd=None, log=None, log_error=None):
+    from .recovery import absolute, action
+    evidence = {"executable": Path(args[0]).name, "cwd": absolute(cwd or Path.cwd()),
+                "timeout_s": limit, "process_ended": returncode is not None}
+    if log and not log_error:
+        evidence["log"] = absolute(log)
+    message = f"{Path(args[0]).name} が制限時間（{limit:g} 秒）を超えたため、処理を中断しました。"
+    if returncode is None:
+        message += "外部プログラムの終了は確認できていません。"
+    if log_error:
+        message += "\n" + log_error
+    return RecoveryError(message, code="PROCESS_TIMEOUT", allow_resume=False, retryable=None, details=evidence,
+                        actions=[action("inspect_process", "manual",
+                            "途中のログと出力を確認し、必要なら timeout_s または ORPHEUS_PROCESS_TIMEOUT_S を調整してください。")])
+
+
 def run(args, log=None, cwd=None, *, timeout=None, default_timeout=process.DEFAULT_TIMEOUT, extra_env=None):
     limit = process.seconds(timeout, default_timeout)
     # 出力は UTF-8 で読む。Windows の Python の子はパイプへ ANSI コードページ（cp932 など）で書くので、
@@ -242,19 +258,7 @@ def run(args, log=None, cwd=None, *, timeout=None, default_timeout=process.DEFAU
                 raise
             log_error = f"Could not write log {log}: {error}"
     if expired:
-        from .recovery import absolute, action
-        evidence = {"executable": Path(args[0]).name, "cwd": absolute(cwd or Path.cwd()),
-                    "timeout_s": limit, "process_ended": result.returncode is not None}
-        if log and not log_error:
-            evidence["log"] = absolute(log)
-        message = f"{Path(args[0]).name} が制限時間（{limit:g} 秒）を超えたため、処理を中断しました。"
-        if result.returncode is None:
-            message += "外部プログラムの終了は確認できていません。"
-        if log_error:
-            message += "\n" + log_error
-        raise RecoveryError(message, code="PROCESS_TIMEOUT", allow_resume=False, retryable=None, details=evidence,
-                            actions=[action("inspect_process", "manual",
-                                "途中のログと出力を確認し、必要なら timeout_s または ORPHEUS_PROCESS_TIMEOUT_S を調整してください。")])
+        raise process_timeout(args, limit, result.returncode, cwd=cwd, log=log, log_error=log_error)
     if result.returncode:
         details = [_render_error_summary(result.stderr), result.stderr[-2500:], log_error]
         from .recovery import absolute, action

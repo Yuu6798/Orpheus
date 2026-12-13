@@ -100,6 +100,24 @@ if sys.argv[2] == "wait":
     assert not (tmp_path / "survived").exists()
 
 
+def test_unconfirmed_exit_keeps_partial_output_without_a_success_code(monkeypatch):
+    import io
+    import subprocess
+
+    class StillOpen:
+        stdout = io.BytesIO()
+        stderr = io.BytesIO()
+
+        def communicate(self, timeout):
+            raise subprocess.TimeoutExpired("encoder", timeout, output=b"partial", stderr=b"waiting")
+
+    monkeypatch.setattr(process, "_launch", lambda *a, **kw: (StillOpen(), None))
+    monkeypatch.setattr(process, "_stop", lambda *a: None)
+    result, expired = process.capture(["encoder"], None, None, 0.001)
+    assert expired and result.returncode is None
+    assert result.stdout == "partial" and result.stderr == "waiting"
+
+
 def test_output_can_exceed_pipe_capacity_and_contain_invalid_utf8(tmp_path):
     script = r"""
 import sys

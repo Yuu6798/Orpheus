@@ -11,7 +11,6 @@ fx/render.py からも同じ名前で使える（以前の置き場所）。
 """
 import os
 import shlex
-import subprocess
 import sys
 import tempfile
 import time
@@ -19,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import media
+from . import media, process
 from .io import PipelineError
 
 FADE_IN_S = 0.02
@@ -67,13 +66,6 @@ def audio_filter(audio):
     return ",".join(steps) or "anull"
 
 
-def _close(stream):
-    try:
-        stream.close()
-    except OSError:  # ffmpeg が先に終了していると、残りの書き込みの flush が BrokenPipeError になる
-        pass
-
-
 def partial_path(out_path):
     """write_video が書き出しの間に使う一時ファイル（<stem>.part<suffix>）。書き終えると out_path へ移し、失敗すると消す。"""
     out_path = Path(out_path)
@@ -102,26 +94,24 @@ def write_video(out_path, frames, size, fps, crf, n_frames, audio=None, log_path
     try:
         log.write(f"$ {shlex.join(command)}\n".encode())
         log.flush()
-        proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log)
-        try:
+        with process.Stream(command, stderr=log, writing=True, log_path=log_path) as proc:
             for image in frames:
                 if image.shape != (size[1], size[0], 3) or image.dtype != np.uint8:
                     raise PipelineError(f"frame {written}: expected uint8 {size[1]}x{size[0]}x3, got {image.dtype} {image.shape}")
                 buf = image if image.flags.c_contiguous else np.ascontiguousarray(image)
                 try:
-                    proc.stdin.write(buf.data)
+                    proc.write(buf.data)
                 except OSError as exc:
                     # Windows ではパイプの書き込み先が閉じたときに OSError(22) になる場合もある。
                     error = f"ffmpeg へ {written + 1} 枚目を送れませんでした（{exc}）"
                     break
                 written += 1
-        except BaseException:
-            proc.kill()
-            _close(proc.stdin)
-            proc.wait()
-            raise
-        _close(proc.stdin)
-        code = proc.wait()
+            try:
+                code = proc.wait()
+            except OSError as exc:
+                # 小さな動画では最後の flush で初めて切断に気付くことがある。
+                error = error or f"ffmpeg への送信を完了できませんでした（{exc}）"
+                code = None
         if error is None and code != 0:
             error = f"ffmpeg が終了コード {code} で失敗しました"
         if error is None and written != n_frames:
