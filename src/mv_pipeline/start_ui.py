@@ -41,6 +41,7 @@ class Window:
         self.result = None
         self.cue_result = None
         self.result_font = ""
+        self.history = None
         self.buttons = {}
         self.pick_buttons = {}
         self.entries = {}
@@ -57,6 +58,8 @@ class Window:
             logo.create_line(3 + 6*i, 16-r, 3 + 6*i, 16+r, width=3, capstyle="round", fill=GOLD)
         self.label(head, "Orpheus", INK, 17, True).pack(side="left", padx=(8, 18))
         self.label(head, "歌詞付き MV を作る", MUTED, 11).pack(side="left")
+        self.history_button = self.button(head, "試写の履歴", self.open_history)
+        self.history_button.pack(side="right", padx=(14, 0))
         self.label(head, "●  この端末で処理", MINT).pack(side="right")
 
         modes = tk.Frame(root, bg=BG)
@@ -273,10 +276,22 @@ class Window:
         self.set_path(key, self.paths[key])
         return f
 
+    def open_history(self):
+        from .start_history import HistoryDialog
+
+        if self.stop is None:
+            if self.history and self.history.window.winfo_exists():
+                self.history.window.lift()
+            else:
+                self.history = HistoryDialog(self)
+
     def revise_result(self):
+        self.select_revision(self.result["project"], self.result_font)
+
+    def select_revision(self, folder, font=""):
         self.select("revise")
-        self.set_path("font", self.result_font)
-        self.set_path("previous", self.result["project"])
+        self.set_path("font", font)
+        self.set_path("previous", folder)
         self.set_path("lyrics", "")
         self.images = []
         self.refresh_images()
@@ -502,6 +517,9 @@ class Window:
         self.status.configure(text="中止を受け付けました。次の進捗確認までお待ちください。", fg=GOLD)
 
     def close(self):
+        if self.history and self.history.window.winfo_exists():
+            self.history.window.lift()
+            return
         if self.stop is None:
             self.root.destroy()
         else:
