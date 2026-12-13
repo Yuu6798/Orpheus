@@ -2486,6 +2486,51 @@
       "source": "同じローカル素材を使い、変更前のコミットと変更後の実装で記録した経過時間と出力ファイルの照合。"
     },
     {
+      "id": "eval.workflow.job-records.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.workflow.check"
+      ],
+      "question": "制作工程の確認で描画記録の構造の破損を認識し、直す項目を示せるか",
+      "design": "Windows 上で Remotion のデモを描画・検証し、コピーした job.json の stages と現在の実行 ID 各 3 例、入力のハッシュ表とジョブ ID 各 1 例を変更。別プロセスで mv workflow check を実行。元の記録に戻して再確認。",
+      "results": [
+        {
+          "metric": "identified",
+          "label": "問題の欄を示し描画工程で失敗とした例（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 8,
+          "n": 8
+        },
+        {
+          "metric": "internal",
+          "label": "内部エラーになった例（変更前は 3）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 0,
+          "n": 8
+        },
+        {
+          "metric": "restored",
+          "label": "記録を戻した後に描画工程を通過した例",
+          "unit": "cases",
+          "stat": "count",
+          "value": 1,
+          "n": 1
+        }
+      ],
+      "headline": "描画記録を壊した 8 例すべてで描画工程の問題として該当欄を表示。記録の復元後に再び描画工程を通過した。",
+      "limitations": [
+        "描画工程の確認のみ。ほかの工程の完了や作品の採否は扱っていない。"
+      ],
+      "not_measured": [
+        "実素材での発生頻度、第三者が自力で復元できるか"
+      ],
+      "source": "合成デモの正常な描画記録を基準にし、test_workflow.py の固定入力でも確認。"
+    },
+    {
       "id": "eval.project.messages-ja.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",
