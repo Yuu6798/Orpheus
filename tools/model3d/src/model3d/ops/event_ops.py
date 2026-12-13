@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, read_json
-from . import StepResult, execution, plan_parameters, register, require
+from . import StepResult, execution, gesture_parameters, plan_parameters, register, require
 from .parameter_schema import parameters
 
 MARKS_PARAMETERS = {"dance", "landing", "extremes", "hits"}
@@ -189,7 +189,7 @@ def on_screen(settings, cameras, path=None):
 
 
 @register("check.on_screen", inputs=("cameras", "path"), outputs=("report",),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(gesture_parameters.ON_SCREEN)},
           summary="世界の点（points。[x, y, z] か骨の通り道の点 + offset）が、カメラの控え（cameras。model3d-cameras/0.1）のコマ（frames。"
                   "省くと全部）の画面のどこに映るかを出す（x・y は 0〜1、0 が左・上。奥行き m）。margin（割合）の内側に無い点・カメラの"
                   "後ろの点を数える（全部が内側なら合格。report_only で数を出すだけ）。縦長の画面は横が狭いので、出来事を置く前に使う。"
@@ -255,7 +255,7 @@ def offset_settings(parameters):
 
 
 @register("motion.bone_offset", inputs=("blend",), outputs=("offsets",), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(gesture_parameters.BONE_OFFSET)},
           summary="メッシュの決まった所（targets: 物体 object の、箱 box の中でいちばん高い・低い頂点、点 near にいちばん近い頂点、頂点の"
                   "番号 index）を、決めた姿勢（frame）で、骨（bone）の付け根から先へ at の割合の所から見た骨の軸（x・y・z。長さ 1）の位置"
                   "（m）に直す（Blender の中で。変形した後のメッシュ）。offsets（model3d-bone-offset/0.1）の points は、motion.bone_path の"
