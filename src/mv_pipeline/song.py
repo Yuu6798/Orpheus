@@ -145,6 +145,8 @@ def _check(root, props, rendered, overlaid, delivered, reviewed, audio):
 
 
 def run(args, progress):
+    from .song_runtime import require_ffmpeg
+    require_ffmpeg(finishing=args.reviewed or args.demo)
     root = demo_directory(args.project, project=True).resolve()
     with project_lock(root):
         demo_directory(root, project=True)

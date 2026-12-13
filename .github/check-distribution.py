@@ -79,6 +79,7 @@ def check(tmp):
     assert run("orpheus", "validate")["result"]["valid"]
     assert run("orpheus", "docs", "workflow.lyric_mv_fx")["ok"]
     assert run("orpheus", "doctor", "workflow.lyric_mv_fx", "--timeout", "25")["result"]["availability"]["runnable"]
+    assert run("orpheus", "doctor", "mv.song", "--timeout", "25")["result"]["availability"]["runnable"]
     project = "合成 Demo"
     assert run("mv", "--response-json", "demo", project, "--width", "640", "--height", "360")["ok"]
     assert run("mv", "--response-json", "validate", project)["result"]["valid"]

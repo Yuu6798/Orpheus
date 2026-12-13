@@ -329,7 +329,13 @@ def capability_checks(item, probe):
     checks.extend(probe.extra(extra) for extra in requires["extras"])
     for requirement in requires["tool_requirements"]:
         if requirement.get("required", True):
-            checks.append(probe.tool(requirement))
+            check = probe.tool(requirement)
+            if (item["id"] == "mv.song" and requirement.get("name") == "ffmpeg" and probe.active
+                    and check.get("status") == "pass" and check.get("path")):
+                from mv_pipeline.song_runtime import check_ffmpeg
+                status, reason = check_ffmpeg(check["path"], timeout=probe.timeout)
+                check = {**check, "status": status, "reason": reason}
+            checks.append(check)
     if any(requires[effect]["mode"] == "unknown" for effect in ("external_process", "network")):
         checks.append(check_result("runtime-metadata", "unknown", "通信または外部プロセスの必要条件が未宣言です"))
     return checks

@@ -108,10 +108,13 @@ def write_video(out_path, frames, size, fps, crf, n_frames, audio=None, log_path
                 if image.shape != (size[1], size[0], 3) or image.dtype != np.uint8:
                     raise PipelineError(f"frame {written}: expected uint8 {size[1]}x{size[0]}x3, got {image.dtype} {image.shape}")
                 buf = image if image.flags.c_contiguous else np.ascontiguousarray(image)
-                proc.stdin.write(buf.data)
+                try:
+                    proc.stdin.write(buf.data)
+                except OSError as exc:
+                    # Windows ではパイプの書き込み先が閉じたときに OSError(22) になる場合もある。
+                    error = f"ffmpeg へ {written + 1} 枚目を送れませんでした（{exc}）"
+                    break
                 written += 1
-        except BrokenPipeError:
-            error = "ffmpeg が途中で終了しました"
         except BaseException:
             proc.kill()
             _close(proc.stdin)
