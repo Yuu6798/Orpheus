@@ -28,6 +28,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
+from typing import TypedDict
 
 import numpy as np
 from PIL import Image
@@ -182,12 +183,22 @@ def _measure_runs(files, size, threshold, lines, on_read=None):
     return dict(zip(lines, runs)), digests
 
 
+class _InkBounds(TypedDict):
+    frames: list[int]
+    x0: int
+    y0: int
+    x1: int
+    y1: int
+
+
 def measure_sequence(files, size, threshold, regions):
     """連番を 1 回読み、(領域ごとの {"frames": 見えているコマの番号の list, "box_px": [x0, y0, x1, y1] | None}, 各コマの sha256) を返す。
 
     regions は {名前: 画素の箱 [x0, y0, x1, y1] | None}（None は全面）。箱の端は含まない（x1, y1 は外側）。"""
     width, height = size
-    found = {name: {"frames": [], "x0": width, "y0": height, "x1": 0, "y1": 0} for name in regions}
+    found: dict[str, _InkBounds] = {
+        name: {"frames": [], "x0": width, "y0": height, "x1": 0, "y1": 0} for name in regions
+    }
     digests = []
     for index, path in enumerate(files):
         data = path.read_bytes()
