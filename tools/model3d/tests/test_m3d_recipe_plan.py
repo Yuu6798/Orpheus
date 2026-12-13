@@ -23,7 +23,7 @@ def test_plan_reads_neither_inputs_nor_config_and_never_executes_the_recipe(tmp_
         _step("fix", "mesh.weld", inputs={"mesh": "$steps.make.mesh"}, parameters={"distance": 0.01}),
         _step("finish", "external.run", depends_on=["fix"], parameters={"config": "missing.json"}),
         _step("make", "external.run", inputs={"target": "$inputs.base"},
-              parameters={"config": {"argv": ["do-not-start", "private-value"]}}),
+              parameters={"config": {"tool": "local", "version": "1", "argv": ["do-not-start", "private-value"]}}),
     ])
 
     def unexpected(*args, **kwargs):
@@ -39,7 +39,7 @@ def test_plan_reads_neither_inputs_nor_config_and_never_executes_the_recipe(tmp_
     result = json.loads(out)
     assert result["executed"] is False and list(tmp_path.iterdir()) == [path]
     assert result["external_process_review"] == result["network_review"] == ["make", "finish"]
-    assert result["parameters_unchecked"] == ["make", "finish"]
+    assert result["parameters_unchecked"] == []
     assert result["parameter_issues"] == []
     assert [(s["id"], s["depends_on"]) for s in result["steps"]] == [
         ("make", []), ("fix", ["make"]), ("finish", ["fix"])]
@@ -50,6 +50,18 @@ def test_invalid_recipe_does_not_dump_settings_from_a_whole_step(tmp_path, capsy
     assert cli.main(["plan", str(path)]) == 1
     out, err = capsys.readouterr()
     assert not out and "parameters" in err and "never-print" not in err
+
+
+@pytest.mark.parametrize(("key", "location"), [("inputs", "(root)"), ("outputs", "steps/0")])
+def test_missing_required_keys_are_named_without_dumping_values(tmp_path, capsys, key, location):
+    path = _write(tmp_path / "bad.json", [_step("one", "external.run", parameters={"config": "never-print"})])
+    data = json.loads(path.read_text(encoding="utf-8"))
+    item = data if key == "inputs" else data["steps"][0]
+    del item[key]
+    atomic_json(path, data)
+    assert cli.main(["plan", str(path)]) == 1
+    out, err = capsys.readouterr()
+    assert not out and key in err and location in err and "never-print" not in err
 
 
 def test_plan_lists_hooks_and_explicit_addons_without_reading_them(tmp_path):
@@ -100,6 +112,7 @@ def test_plan_includes_optional_and_unreported_execution_for_review(tmp_path, mo
     plan = ops.plan_recipe(path)
     assert plan["external_process_review"] == ["optional", "plugin", "sheet"]
     assert plan["network_review"] == ["plugin"]
+    assert "plugin" in plan["parameters_unchecked"]
     assert plan["steps"][0]["external_process"] == "opt-in"
     assert plan["steps"][1]["external_process"] == "unknown"
     assert plan["steps"][2]["tools"] == ["blender"]

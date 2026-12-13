@@ -1,7 +1,7 @@
 """別プロセスの道具（生成器・リギングなど）を工程として呼ぶ。入力と出力の名前が argv の {名前} になる。"""
 from ..adapters import process
 from ..io import ToolError, read_json, resolve_path
-from . import StepResult, register
+from . import StepResult, process_parameters, register
 
 
 @register("external.run", cacheable=False,
@@ -11,6 +11,7 @@ from . import StepResult, register
               "aliases": ["外部プロセス", "生成器を呼ぶ", "外部リギング", "任意CLI接続"],
               "tags": ["external", "process", "adapter"],
               "tools": ["configured-process"],
+              "parameters": process_parameters.PROCESS,
               "network_mode": "recipe-defined",
               "external_process_mode": "always",
               "network_note": "configのargvで指定した外部プログラムの実装と設定次第",

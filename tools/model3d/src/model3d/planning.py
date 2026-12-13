@@ -59,6 +59,9 @@ def plan_recipe(path):
         # Schema error messages can contain entire steps including secrets in parameters.
         first = problems[0]
         location = "/".join(map(str, first.absolute_path)) or "(root)"
+        if first.validator == "required":
+            missing = sorted(set(first.validator_value) - set(first.instance))
+            raise ToolError(f"recipe の {location} で必須項目が不足しています（{', '.join(missing)}）")
         raise ToolError(f"recipe の形式が違います（{location}、規則 {first.validator}）")
     ordered = recipe.order_steps(data)
     _check_selects(data, ordered)
