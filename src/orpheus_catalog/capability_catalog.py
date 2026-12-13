@@ -38,6 +38,7 @@ MV_RUNTIME.update({
     ("lipsync",): {},
     ("mora-draft",): {},
     ("cue-editor",): {},
+    ("song-history",): {},
     ("apply-edits",): {},
     ("export-brief",): {},
     ("import-storyboard",): {},

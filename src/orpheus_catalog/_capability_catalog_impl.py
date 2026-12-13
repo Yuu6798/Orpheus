@@ -49,6 +49,9 @@ class CatalogError(ValueError):
 
 
 MV_OVERRIDES = {
+    "song-history": {"domain": "2d", "maturity": "experimental", "docs": "docs/song-history.md",
+                     "aliases": ["試写をまとめて保管", "編集履歴を復元", "試写のバックアップ", "重複ファイルをまとめる",
+                                 "試写の履歴を保管", "制作フォルダーを復元", "試写の保管容量", "song archive"]},
     "song": {"domain": "2d", "maturity": "experimental", "docs": "docs/song.md",
              "aliases": ["音源と画像から歌詞MV", "自分の曲でMV", "LRC", "歌詞付きの試写", "歌詞動画を一度で作る", "lyric video",
                          "試写", "タップ入力", "歌い出し", "歌詞のタイミング", "歌詞の時刻", "歌詞表示", "歌詞の開始",

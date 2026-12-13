@@ -111,6 +111,8 @@ uv run --no-sync mv workflow check projects/final/workflow.json
 
 ## もう一度試す
 
+過去の試写を残し、保管中の重複を減らすには [試写の保管と復元](song-history.md) を使えます。元のフォルダーは自動で削除されません。
+
 `--from` には前の出力先を指定します。作り直しは別のフォルダーに保存します。例えば、文字を画面の上に移動する試写は次の 1 行です。
 
 ```sh
