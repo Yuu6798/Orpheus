@@ -4,7 +4,8 @@ import math
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, resolve_path, sha256
-from . import execution, register, require
+from . import check_parameters, execution, register, require
+from .parameter_schema import parameters
 
 PARAMETERS = {"frames_dir", "range", "at", "count", "offset", "first", "ratio", "still", "max_mean_abs", "ffmpeg", "timeout",
               "strict", "report_only"}
@@ -31,7 +32,7 @@ def samples_of(Ts, at, count):
 
 
 @register("check.video_frames", inputs=("video", "frames"), outputs=("report",), cacheable=False,
-          capability=execution.VIDEO,
+          capability={**execution.VIDEO, **parameters(check_parameters.VIDEO_FRAMES)},
           summary="書き出した動画（video）からコマを取り出して、もとのコマ（frames の model3d-frames/0.1 か、frames_dir と range）と比べる。"
                   "動画の n 番目のコマ（復号した順。0 から）を T = first + n（first の既定はもとのコマの最初の T）として、動画の印の色の式と範囲"
                   "（render.assemble の動画は BT.709・TV の範囲）から RGB に戻し、T と T ± offset（既定 5）の各コマとの色の差の平均を出す。どれも同じ T にいちばん近く、T との差が"
