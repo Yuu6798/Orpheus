@@ -27,6 +27,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TypedDict
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
@@ -76,7 +77,19 @@ def _dilate_binary(mask_u8: np.ndarray, radius: int) -> np.ndarray:
     return np.asarray(img, dtype=np.uint8)
 
 
-def _diff_stats(diff_values: np.ndarray) -> dict:
+class _Difference(TypedDict):
+    mae: float
+    median: float
+    p95: float
+    max: float
+
+
+class _Recomposition(_Difference):
+    order: list[int]
+    space: str
+
+
+def _diff_stats(diff_values: np.ndarray) -> _Difference:
     if diff_values.size == 0:
         return {"mae": 0.0, "median": 0.0, "p95": 0.0, "max": 0.0}
     return {
@@ -380,7 +393,7 @@ def _unpack_layers(
             "reverse": list(range(len(aligned_native) - 1, -1, -1)),
         }
 
-    recomp_metrics = {}
+    recomp_metrics: dict[str, _Recomposition] = {}
     for name, order in orders.items():
         canvas = Image.new("RGBA", native_size, (0, 0, 0, 0))
         for idx in order:

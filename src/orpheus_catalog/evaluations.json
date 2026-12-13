@@ -2015,6 +2015,43 @@
       "source": "ローカルでの代役による停止試験と、合成素材の復号比較。"
     },
     {
+      "id": "eval.handoff.packet-replacement.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.handoff.request"
+      ],
+      "question": "画像編集の依頼を作り直すとき、前のファイルと次の依頼の対応を維持できるか",
+      "design": "Windows で 512×512 の合成 PNG を使用。参考画像付きの依頼から、白い画素がない無効なマスクを指定し、その後参考画像のない別の依頼に切り替えた。さらに準備中の画像保存と、ファイルやフォルダの入れ替え 6 か所の例外を個別に再現した。",
+      "results": [
+        {
+          "metric": "rollback",
+          "label": "切り替え時に例外を入れ、直前の全ファイルのハッシュが保たれた場合",
+          "unit": "cases",
+          "stat": "count",
+          "value": 6,
+          "n": 6
+        },
+        {
+          "metric": "unchanged",
+          "label": "正常な request.json が変更前と同じ SHA-256 だった組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        }
+      ],
+      "headline": "変更前は無効なマスクで中断しても元絵とマスクが差し替わり、次の依頼に古い参考画像が残った。変更後は前の依頼を保持し、切り替え失敗 6 例でも復元した。",
+      "limitations": [
+        "ファイルの入れ替えに 1 回だけ例外を発生させた。プロセス強制終了や復元中の二重障害は未検証。"
+      ],
+      "not_measured": [
+        "外部サービスへの送信、生成結果の品質や作品の採否"
+      ],
+      "source": "ローカルの画像と test_handoff_job.py の回帰試験。"
+    },
+    {
       "id": "eval.song.export-cycle.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",
