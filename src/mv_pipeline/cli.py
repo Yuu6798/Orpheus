@@ -31,8 +31,8 @@ from .cli_commands.sheet import _sheet_parser, sheet_command
 from .cli_commands.song import _song_parser, song_command
 from .cli_commands.song_history import _song_history_parser, song_history_command
 from .cli_commands.workflow import _workflow_parser, workflow_command
-from .io import PipelineError, atomic_json, read_json
-from .runner import project_lock
+from .io import PipelineError, atomic_json
+from .runner import project_lock, read_job_json
 
 
 class _Version(argparse.Action):
@@ -188,7 +188,7 @@ PROJECT_COMMANDS = {
     "validate": _validate,
     "verify": lambda root, a: _pipeline().verify(root),
     "resume": lambda root, a: _pipeline().resume(root),
-    "status": lambda root, a: read_json(root / "job.json", finite_floats=True),
+    "status": lambda root, a: read_job_json(root / "job.json"),
     "confirm-assets": _confirm_assets,
     "run-adapter": lambda root, a: _pipeline().run_adapter(root, a.config, a.kind),
 }

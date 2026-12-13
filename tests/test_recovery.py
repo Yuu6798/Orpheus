@@ -41,6 +41,31 @@ def test_journal_number_errors_preserve_the_original_and_accept_finite_values(tm
     assert result.returncode == 0 and payload["result"] == json.loads(path.read_text(encoding="utf-8"))
 
 
+def test_journal_depth_counts_containers_independently_of_decoder_limit(tmp_path):
+    from mv_pipeline.io import JsonReadError, read_json
+    from mv_pipeline.runner import MAX_JOB_DEPTH, Runner
+
+    def journal(depth):
+        # Count the outer object and nested arrays, not keys or bracket characters.
+        return ('{"stages":{}, "current_run_id":null, "extra":' + "[" * (depth - 1)
+                + '"[[{{"' + "]" * (depth - 1) + '}')
+
+    path = tmp_path / "job.json"
+    assert MAX_JOB_DEPTH == 256
+    path.write_text(journal(MAX_JOB_DEPTH), encoding="utf-8")
+    assert Runner(tmp_path).job["stages"] == {}
+    result, payload = invoke(recovery.cli_argv("status", tmp_path))
+    assert result.returncode == 0 and payload["result"] == read_json(path)
+    path.write_text(journal(MAX_JOB_DEPTH + 1), encoding="utf-8")
+    assert read_json(path)["stages"] == {}
+    snapshot = path.read_bytes()
+    with pytest.raises(JsonReadError, match="入れ子.*256"):
+        Runner(tmp_path)
+    result, payload = invoke(recovery.cli_argv("status", tmp_path))
+    assert result.returncode == 1 and payload["error"]["code"] == "INVALID_JSON"
+    assert "256" in payload["error"]["message"] and path.read_bytes() == snapshot
+
+
 def test_missing_json_repair_and_exact_resume_without_venv_path(tmp_path):
     project = tmp_path / "歌詞 project"
     env = {**os.environ, "PATH": os.defpath}
