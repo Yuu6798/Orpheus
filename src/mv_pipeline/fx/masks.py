@@ -15,6 +15,7 @@ rembg などの学習モデルはここでは動かさない（外で動かし�
 """
 import json
 from pathlib import Path
+from typing import TypedDict
 
 import cv2
 import jsonschema
@@ -22,6 +23,7 @@ import numpy as np
 from PIL import Image
 
 from ..io import PipelineError, atomic_json, read_json_file, safe_path, same_file, schema_lines, sha256
+from ..publish import stage_outputs
 from ..runner import now
 from . import VERSION, fingerprint
 
@@ -55,14 +57,31 @@ def load_plan(path):
     return parse_plan(raw, path.resolve().parent), path.resolve().parent
 
 
-def parse_plan(raw, base_dir):
+class _Mask(TypedDict):
+    id: str
+    blur: float
+    exclusive_of: list[str]
+    out: str
+    steps: list[dict]
+
+
+class _Plan(TypedDict):
+    schema_version: str
+    base: str
+    size: list[int] | None
+    units: str
+    preview: bool
+    masks: list[_Mask]
+
+
+def parse_plan(raw, base_dir) -> _Plan:
     if not isinstance(raw, dict) or raw.get("schema_version") != SCHEMA_VERSION:
         raise PipelineError(f"マスクの計画の schema_version は {SCHEMA_VERSION!r} にしてください")
     errors = sorted(jsonschema.Draft202012Validator(schema()).iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
         lines = schema_lines(errors)
         raise PipelineError("マスクの計画が正しくありません:\n" + "\n".join(lines))
-    plan = {
+    plan: _Plan = {
         "schema_version": SCHEMA_VERSION, "base": raw["base"], "size": raw.get("size"), "units": raw.get("units", "norm"),
         "preview": raw.get("preview", True),
         "masks": [{"id": m["id"], "blur": float(m.get("blur", 0.0)), "exclusive_of": list(m.get("exclusive_of", [])),
@@ -153,7 +172,7 @@ def grabcut(base_bgr, points, units, band_px=14, iterations=5, seed=7):
     background, foreground = np.zeros((1, 65), np.float64), np.zeros((1, 65), np.float64)
     cv2.setRNGSeed(int(seed))
     try:
-        cv2.grabCut(base_bgr, init, None, background, foreground, int(iterations), cv2.GC_INIT_WITH_MASK)
+        cv2.grabCut(base_bgr, init, (0, 0, 0, 0), background, foreground, int(iterations), cv2.GC_INIT_WITH_MASK)
     except cv2.error as error:
         raise PipelineError(f"GrabCut が止まりました（多角形が画像のほぼ全体か、ほぼ空ではありませんか）: {str(error).strip()[-200:]}") from error
     cut = np.where((init == cv2.GC_FGD) | (init == cv2.GC_PR_FGD), 255, 0).astype(np.uint8)
@@ -287,19 +306,19 @@ def counts(states):
     return out
 
 
-def _png(path, array, force, protect):
-    """8 bit の PNG を書く。protect なら、中身の違う既存のファイルは force が無ければ上書きしない。(書いたか, sha256)。"""
-    path = Path(path)
-    if path.is_file() and protect:
+def _needs_write(path, array, force):
+    """Compare pixels first so a later hand-edited mask can stop the whole batch."""
+    if not path.is_file():
+        return True
+    try:
         with Image.open(path) as old:
-            same = old.mode in ("L", "RGB") and np.array_equal(np.asarray(old), array)
-        if same:
-            return False, sha256(path)
-        if not force:
-            raise PipelineError(f"{path.name} が既にあり、中身が違います（手で直したマスクかもしれません）。上書きするなら --force を付けてください")
-    from .compare import save_png_atomic
-    save_png_atomic(array, path)
-    return True, sha256(path)
+            if old.mode in ("L", "RGB") and np.array_equal(np.asarray(old), array):
+                return False
+    except OSError as error:
+        raise PipelineError(f"既存のマスクを読み取れません。ファイルを確認してください: {path}") from error
+    if not force:
+        raise PipelineError(f"{path.name} が既にあり、中身が違います（手で直したマスクかもしれません）。上書きするなら --force を付けてください")
+    return True
 
 
 PREVIEW_NAME, RECORD_NAME = "masks_preview.png", "masks_record.json"
@@ -342,26 +361,32 @@ def make_masks(plan_path, out=None, force=False):
     out_dir = Path(out).resolve() if out else base_dir
     targets = output_targets(plan, out_dir, plan_path, base_dir)
     built = build(plan, base_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    written = {}
-    for mask in plan["masks"]:
-        target = targets[mask["id"]]
-        changed, digest = _png(target, built["masks"][mask["id"]]["final"], force, protect=True)
-        written[mask["id"]] = {"path": str(target), "sha256": digest, "written": changed}
-    preview_path = None
-    if plan["preview"]:
-        preview_path = out_dir / PREVIEW_NAME
-        _png(preview_path, preview(built["base_rgb"], [built["masks"][m["id"]]["final"] for m in plan["masks"]], built["grabcuts"]),
-             force, protect=False)
+    changed = [key for key, target in targets.items() if _needs_write(target, built["masks"][key]["final"], force)]
+    preview_path = out_dir / PREVIEW_NAME if plan["preview"] else None
+    files = [targets[key] for key in changed]
+    if preview_path is not None:
+        files.append(preview_path)
     numbers = counts(built["masks"])
     for item in built["grabcuts"]:
         numbers.setdefault("grabcut_changed_px", {})[f"{item['mask']}#{item['step']}"] = item["changed_px"]
-    record = {"schema_version": RECORD_VERSION, "created_at": now(),
-              "plan": {"path": str(Path(plan_path).resolve()), "sha256": sha256(plan_path), "normalized": plan},
-              "inputs": built["inputs"], "size": built["size"], "masks": written, "preview": str(preview_path) if preview_path else None,
-              "counts": numbers, "warnings": built["warnings"],
-              "engine": {"version": VERSION, "fingerprint": fingerprint(), "opencv": cv2.__version__}}
-    atomic_json(out_dir / RECORD_NAME, record)
+    from .compare import save_png_atomic
+    with stage_outputs([*files, out_dir / RECORD_NAME], prefix=".masks-", root=out_dir) as tmp:
+        written = {}
+        for key, target in targets.items():
+            path = target
+            if key in changed:
+                path = tmp / target.relative_to(out_dir)
+                save_png_atomic(built["masks"][key]["final"], path)
+            written[key] = {"path": str(target), "sha256": sha256(path), "written": key in changed}
+        if preview_path is not None:
+            picture = preview(built["base_rgb"], [built["masks"][key]["final"] for key in targets], built["grabcuts"])
+            save_png_atomic(picture, tmp / PREVIEW_NAME)
+        record = {"schema_version": RECORD_VERSION, "created_at": now(),
+                  "plan": {"path": str(Path(plan_path).resolve()), "sha256": sha256(plan_path), "normalized": plan},
+                  "inputs": built["inputs"], "size": built["size"], "masks": written, "preview": str(preview_path) if preview_path else None,
+                  "counts": numbers, "warnings": built["warnings"],
+                  "engine": {"version": VERSION, "fingerprint": fingerprint(), "opencv": cv2.__version__}}
+        atomic_json(tmp / RECORD_NAME, record)
     return {"masks": {k: v["path"] for k, v in written.items()}, "written": [k for k, v in written.items() if v["written"]],
             "preview": record["preview"], "record": str(out_dir / RECORD_NAME), "size": built["size"],
             "counts": numbers, "warnings": built["warnings"]}

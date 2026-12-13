@@ -2793,6 +2793,43 @@
       "source": "合成した字幕と lyric-motion のコマ、test_subtitles.py。"
     },
     {
+      "id": "eval.fx.mask-outputs.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.fx.masks"
+      ],
+      "question": "複数枚のマスク作成中に止まったとき、前のファイルと新しいファイルが混ざらないか",
+      "design": "Windows で合成した 240×160 の画像を使用。2 枚目の手直しで止まる場合と、マスク 2 枚・確認用の絵・記録がそれぞれ置換できない場合の計 5 例で、全ファイルの SHA-256 と名前を前後で照合した。通常の 3 例では出力 PNG 全体を変更前の実装と比較。",
+      "results": [
+        {
+          "metric": "preserved",
+          "label": "停止した後もファイルの集合と内容が同じだった例（変更前は 1）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 5,
+          "n": 5
+        },
+        {
+          "metric": "same",
+          "label": "通常の処理で PNG が一致した組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "手直し検出と保存失敗の 5 例で全ファイルを保持した。外部の透過画像を模した入力・GrabCut・別フォルダーに同名で出力する 3 例の結果も一致。",
+      "limitations": [
+        "合成素材による一度ずつの置換失敗。空フォルダーの有無は比較しない。"
+      ],
+      "not_measured": [
+        "同時編集、停電・強制終了、実制作でのマスクの出来"
+      ],
+      "source": "test_fx_masks.py の合成画像と計画を使った再試験。"
+    },
+    {
       "id": "eval.sheet.keep-inputs.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",
