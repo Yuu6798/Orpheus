@@ -163,7 +163,7 @@ def _before(earlier: datetime | None, later: datetime | None) -> bool | None:
     return earlier < later
 
 
-def _fps_for(pointer: dict[str, Any], clips: dict[str, float], file_fps: Any) -> float | None:
+def _fps_for(pointer: dict[str, Any], clips: dict[str, float | None], file_fps: Any) -> float | None:
     if pointer.get("clip") is not None:
         return clips.get(pointer["clip"])
     if _number(file_fps) and file_fps > 0:
@@ -282,12 +282,12 @@ def _score_file(pointer_path: Path, report_path: Path | None, tolerance: float, 
             first, last = event["frames"]
             start, end = first / fps, last / fps
             if (start <= window[1] if closed else start < window[1]) and end > window[0]:
+                matched_events.add(index)
                 hits.append({"index": index, "clip": event.get("clip"), "frames": [first, last],
                              "seconds": [round(start, 3), round(end, 3)], "category": event.get("category"),
                              "checks": sorted({s.get("check") for s in event.get("signals", []) if s.get("check")}),
                              "evidence": event.get("evidence"), "cues": bool(event.get("cues")),
                              "kind_matches": _kind_matches(pointer, event)})
-        matched_events.update(hit["index"] for hit in hits)
         chance = coverage["clips"].get(pointer["clip"], {}) if pointer.get("clip") is not None else coverage
         kind_chance = _kind_coverage(report, eligible, tolerance, pointer)
         has_kind = pointer.get("expect") in EXPECT_CHECKS or pointer.get("category") is not None

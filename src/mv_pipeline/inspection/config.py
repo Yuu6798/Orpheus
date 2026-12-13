@@ -10,11 +10,12 @@ clips の代わりに "dance_spec": "spec.json" を書くと、dance の spec �
 （人物の切り抜きは spec の key を使い、見つけた所を performer.clips[i] と出力の秒に結び付ける）。
 """
 import json
+import math
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from ..io import PipelineError, input_error, read_json_file, schema_error, schema_lines, sha256
+from ..io import PipelineError, RecoveryError, input_error, read_json_file, schema_error, schema_lines, sha256
 from . import SCHEMA_VERSION
 
 SCHEMA_PATH = Path(__file__).with_name("inspect.schema.json")
@@ -70,7 +71,7 @@ class Config:
     clips: list = field(default_factory=list)       # clips の書き方のとき: [{id, path, rel, frames, origin, foreground}]
     dance_spec: Path | None = None
     origins: dict = field(default_factory=dict)
-    foreground: object = None                       # 全体の既定（None = 書いていない）
+    foreground: dict | None = None                       # 全体の既定（None = 書いていない）
     vlm: dict = field(default_factory=dict)
     cues: dict | None = None                        # 全体の演出の時刻（cues.load の形。None = 書いていない）
     notes: list = field(default_factory=list)       # 実行中に気づいた注意（報告に残す）
@@ -126,8 +127,12 @@ def load(path):
     if unknown:
         raise PipelineError(f"知らないしきい値です: {unknown}（使える名前は docs/inspect.md の表）")
     for name, value in raw.get("thresholds", {}).items():
-        if not value > 0:
-            raise PipelineError(f"しきい値 {name} は 0 より大きくしてください: {value}")
+        try:
+            valid = math.isfinite(value) and value > 0
+        except OverflowError:
+            valid = False
+        if not valid:
+            raise PipelineError(f"{path.name} のしきい値 {name} は有限の数で、0 より大きくしてください: {value}")
         thresholds[name] = float(value)
     for name in ("plan_pad_frames", "freeze_frames"):
         thresholds[name] = int(round(thresholds[name]))
@@ -136,13 +141,22 @@ def load(path):
     if thresholds["jitter_reversals"] > 1:
         raise PipelineError("しきい値 jitter_reversals は 0 より大きく 1 以下にしてください")
     from . import cues as cue_times
+
+    def read_cues(spec, owner):
+        try:
+            return cue_times.load(spec, resolved.parent)
+        except RecoveryError:
+            raise
+        except PipelineError as error:
+            raise PipelineError(f"{owner}: {error}") from error
+
     resolved = path.resolve()
     config = Config(path=resolved, base=resolved.parent, sha256=sha256(resolved), raw=raw, thresholds=thresholds,
                     checks=tuple(raw["checks"]) if "checks" in raw else ("continuity", "motion", "shape", "costume"),
                     analysis_width=int(raw.get("analysis_width", ANALYSIS_WIDTH)),
                     origins=dict(raw.get("origins", {})), foreground=normalize_foreground(raw.get("foreground")),
                     vlm={**VLM_DEFAULTS, **{k: v for k, v in raw.get("vlm", {}).items() if not k.startswith("x_")}},
-                    cues=cue_times.load(raw.get("cues"), resolved.parent))
+                    cues=read_cues(raw.get("cues"), path.name))
     for box_owner in [config.foreground] + [normalize_foreground(c.get("foreground")) for c in raw.get("clips", [])]:
         if box_owner and box_owner["kind"] == "box" and not _box_ok(box_owner["box"]):
             raise PipelineError(f"foreground の box は [x0, y0, x1, y1] で x0 < x1・y0 < y1 にしてください: {box_owner['box']}")
@@ -178,5 +192,5 @@ def load(path):
             raise PipelineError(f"clips[].frames は [開始, 終了) で開始 < 終了にしてください: {frames}")
         config.clips.append({"id": clip_id, "path": file, "rel": item["path"], "frames": frames, "origin": item.get("origin"),
                              "foreground": normalize_foreground(item.get("foreground")),
-                             "cues": cue_times.load(item["cues"], config.base) if "cues" in item else config.cues})
+                             "cues": read_cues(item["cues"], f"{path.name} ({clip_id})") if "cues" in item else config.cues})
     return config

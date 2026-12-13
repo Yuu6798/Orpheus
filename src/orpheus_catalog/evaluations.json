@@ -2200,6 +2200,43 @@
       "source": "ローカルの 2 つの Git スナップショットから実行した song コマンドの時間、動画のハッシュ、時刻表、行ごとの検査、試写の状態と再利用数。"
     },
     {
+      "id": "eval.inspect.cue-inputs.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.inspect.check"
+      ],
+      "question": "検品で使う演出時刻の資料に読み取れない値や欠落があれば、該当の欄を案内できるか",
+      "design": "Windows で、3D のトラック 8 例、照明の拍の記録 4 例、合成動画を指定した検品設定 6 例を作成。負の fps、座標の欠落、無限大に変換される値などへの読み込み処理を調べた。各種の正常例 1 件ずつも確認。",
+      "results": [
+        {
+          "metric": "actionable",
+          "label": "設定の項目を示すエラーで読み込みを中止した場合（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 18,
+          "n": 18
+        },
+        {
+          "metric": "valid",
+          "label": "正常に読み込めた設定",
+          "unit": "cases",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "変更前は不正な 12 例を受け入れ、6 例で内部の例外。変更後は不正な 18 例を読み込み時に案内し、正常な 3 例は受け入れた。",
+      "limitations": [
+        "演出の記録と設定を読み込むまでの検査。合成したトラックと照明の資料は検品の読み込み関数に直接渡した。"
+      ],
+      "not_measured": [
+        "動画の検出精度、実制作での異常の発生頻度や採否"
+      ],
+      "source": "test_inspect_cues.py の入力試験と短い合成動画。"
+    },
+    {
       "id": "eval.mv.cue-editor-tracks.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",

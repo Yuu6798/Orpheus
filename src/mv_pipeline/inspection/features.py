@@ -282,7 +282,7 @@ def extract(path, info, size, foreground, start, end, palettes=(), thresholds=No
             bands = band_rows(person.bbox, height)
         else:
             inner, bands = None, None
-        if inner is None:
+        if inner is None or bands is None:
             rows["hist"].append(None)
             rows["band_hist"].append([None, None, None])
         else:
@@ -300,12 +300,13 @@ def extract(path, info, size, foreground, start, end, palettes=(), thresholds=No
             rows["flow_box"].append(None)
         else:
             region = None
-            if half_mask is not None:
+            appears = (half_mask is None) != (previous_half_mask is None)
+            if half_mask is not None and previous_half_mask is not None:
+                appears = half_mask.any() != previous_half_mask.any()
                 both = (half_mask | previous_half_mask).astype(np.uint8)
                 region = cv2.dilate(both, np.ones((3, 3), np.uint8)) > 0 if both.any() else None
             scale_px = (rows["body"][-1] if present else 1.0) * flow_size[1]
             # 人物が前後のどちらかにしかいないコマは、動きではなく出入りを測ってしまう（消失は連続性の出来事で見る）
-            appears = half_mask is not None and (half_mask.any() != previous_half_mask.any())
             if (region is None and half_mask is not None) or appears:
                 rows["flow"].append(math.nan)
                 rows["flow_vec"].append([0.0, 0.0])
