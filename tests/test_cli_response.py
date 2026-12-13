@@ -35,6 +35,27 @@ def test_init_names_the_invalid_setting_in_text_and_structured_errors(tmp_path, 
     assert {path.name for path in project.iterdir()} == {".lock"}
 
 
+@pytest.mark.parametrize(("field", "invalid", "hint"), [
+    ("schema_version", "unknown", "計画の版"),
+    ("purpose", "unknown", "mv workflow plan --help"),
+    ("target", " ", "ファイルかフォルダー"),
+    ("lyrics", False, "true に"),
+    ("inspection", "always", "required"),
+])
+def test_bad_plan_identifies_the_field_and_repair(tmp_path, capsys, field, invalid, hint):
+    assert cli.main(["workflow", "plan", str(tmp_path / "song"), "--purpose", "lyric-mv"]) == 0
+    plan = Path(json.loads(capsys.readouterr().out)["plan"])
+    data = json.loads(plan.read_text(encoding="utf-8"))
+    data[field] = invalid
+    plan.write_text(json.dumps(data), encoding="utf-8")
+    assert cli.main(["--response-json", "workflow", "check", str(plan)]) == 1
+    payload = response(capsys.readouterr())
+    assert payload["ok"] is False and payload["error"]["code"] == "PIPELINE_ERROR"
+    message = payload["error"]["message"]
+    assert field in message and hint in message
+    assert json.loads(plan.read_text(encoding="utf-8")) == data
+
+
 def test_incomplete_workflow_keeps_its_result_and_exit_code(tmp_path, capsys):
     plan = tmp_path / "workflow.json"
     assert cli.main(["--response-json", "workflow", "plan", str(tmp_path / "timeline.json"),

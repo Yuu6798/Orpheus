@@ -75,7 +75,7 @@ def test_plan_before_inputs_is_incomplete_and_does_not_trust_edited_requirements
     assert report["overall"] == "incomplete"
     assert {"inputs", "beats", "lyrics", "render", "verification"} <= set(report["missing"])
     assert not report["accepted"]
-    with pytest.raises(PipelineError, match="already exists"):
+    with pytest.raises(PipelineError, match="制作計画があります.*--out"):
         workflow.create_plan(root, "lyric-mv")
 
 
