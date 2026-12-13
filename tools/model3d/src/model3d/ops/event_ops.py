@@ -100,9 +100,20 @@ def motion_marks(inputs, parameters, outputs, context):
     require(inputs, ("path",), "plan.motion_marks")
     if "marks" not in outputs:
         raise ToolError("plan.motion_marks には outputs の marks が要ります")
-    report = build(marks_settings(parameters), contracts.load("bone-path", inputs["path"]))
+    settings = marks_settings(parameters)
+    path = contracts.load("bone-path", inputs["path"])
+    report = build(settings, path)
     atomic_json(outputs["marks"], report)
-    return StepResult(observations=[{"kind": "motion_marks", **report["counts"]}])
+    observations = [{"kind": "motion_marks", **report["counts"]}]
+    rate, source = settings["dance"]["fps"], path.get("fps")
+    if "fps" not in parameters.get("dance", {}) and source is not None and not math.isclose(rate, source):
+        # Scene fps need not be the rate at which the action was authored.
+        observations.append({
+            "kind": "operation_warning",
+            "message": f"骨の通り道は {source} fps、時刻の計算は既定の {rate:g} fps です。"
+                       "コマと秒の対応を確認し、動きのフレームレートを dance.fps に指定してください。",
+        })
+    return StepResult(observations=observations)
 
 
 # ---- check.on_screen ----
