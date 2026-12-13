@@ -34,7 +34,7 @@ def _ffprobe_cached(env_ffprobe, env_node, env_path):
     if not (REPO / "renderer/tool-path.mjs").is_file():
         raise input_error("ffprobe が必要です。PATH に追加するか、ORPHEUS_FFPROBE に実行ファイルを指定してください。",
                           id="ffprobe", kind="dependency", status="missing", code="DEPENDENCY_ERROR")
-    return run([node(), REPO / "renderer/tool-path.mjs", "ffprobe"], cwd=REPO).strip()
+    return run([node(), REPO / "renderer/tool-path.mjs", "ffprobe"], cwd=REPO, default_timeout=30).strip()
 
 
 def ffprobe():
@@ -59,7 +59,7 @@ def normalize(source, output, start, duration):
 
 
 def probe(path):
-    return json.loads(run([ffprobe(), "-v", "error", "-show_streams", "-show_format", "-of", "json", path]))
+    return json.loads(run([ffprobe(), "-v", "error", "-show_streams", "-show_format", "-of", "json", path], default_timeout=120))
 
 
 def verify_video(path, audio_path, render):

@@ -3,11 +3,12 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 import tempfile
 from pathlib import Path, PurePosixPath
 
 from orpheus_catalog.resources import ROOT as REPO
+
+from . import process
 
 
 class PipelineError(Exception):
@@ -216,14 +217,14 @@ def _render_error_summary(stderr):
     return ""
 
 
-def run(args, log=None, cwd=None):
+def run(args, log=None, cwd=None, *, timeout=None, default_timeout=process.DEFAULT_TIMEOUT):
+    limit = process.seconds(timeout, default_timeout)
     # 出力は UTF-8 で読む。Windows の Python の子はパイプへ ANSI コードページ（cp932 など）で書くので、
     # 子の標準入出力を UTF-8 にそろえる（利用者が PYTHONIOENCODING を決めていればそれを使う）。
     env = {**os.environ}
     env.setdefault("PYTHONIOENCODING", "utf-8")
     try:
-        result = subprocess.run([str(a) for a in args], cwd=cwd, capture_output=True, env=env,
-                                text=True, encoding="utf-8", errors="replace", shell=False)
+        result, expired = process.capture([str(a) for a in args], cwd, env, limit)
     except FileNotFoundError as error:
         from .recovery import absolute
         # filename can be an executable searched on PATH, or an absent cwd.
@@ -237,9 +238,23 @@ def run(args, log=None, cwd=None):
             Path(log).parent.mkdir(parents=True, exist_ok=True)
             Path(log).write_text(result.stdout + result.stderr, encoding="utf-8")
         except OSError as error:
-            if not result.returncode:
+            if not result.returncode and not expired:
                 raise
             log_error = f"Could not write log {log}: {error}"
+    if expired:
+        from .recovery import absolute, action
+        evidence = {"executable": Path(args[0]).name, "cwd": absolute(cwd or Path.cwd()),
+                    "timeout_s": limit, "process_ended": result.returncode is not None}
+        if log and not log_error:
+            evidence["log"] = absolute(log)
+        message = f"{Path(args[0]).name} が制限時間（{limit:g} 秒）を超えたため、処理を中断しました。"
+        if result.returncode is None:
+            message += "外部プログラムの終了は確認できていません。"
+        if log_error:
+            message += "\n" + log_error
+        raise RecoveryError(message, code="PROCESS_TIMEOUT", allow_resume=False, retryable=None, details=evidence,
+                            actions=[action("inspect_process", "manual",
+                                "途中のログと出力を確認し、必要なら timeout_s または ORPHEUS_PROCESS_TIMEOUT_S を調整してください。")])
     if result.returncode:
         details = [_render_error_summary(result.stderr), result.stderr[-2500:], log_error]
         from .recovery import action, absolute
