@@ -142,3 +142,21 @@ def test_closing_stops_the_decoder_and_seeking_back_restarts_it(tmp_path):
     current = source.cap.process
     source.close()
     assert current.poll() is not None
+
+
+def test_reading_beyond_end_releases_workers_and_preserves_seek(tmp_path):
+    path = tmp_path / "tail.mp4"
+    images = [np.full((HEIGHT, WIDTH, 3), (i * 40, 0, 0), np.uint8) for i in range(4)]
+    fxrender.write_video(path, images, (WIDTH, HEIGHT), 30, 12, 4)
+    source = clips.Source(path)
+    try:
+        first = source.read(0).copy()
+        last = source.read(3).copy()
+        assert np.array_equal(source.read(4), last)
+        assert source.ended_at(4)
+        assert source.cap.process.poll() is not None
+        assert not source.cap.process._worker.is_alive()
+        assert np.array_equal(source.read(9), last)
+        assert np.array_equal(source.read(0), first)
+    finally:
+        source.close()

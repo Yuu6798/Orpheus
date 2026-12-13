@@ -1783,6 +1783,54 @@
       "source": "既存の合成プロジェクトを使った再出力、動画段階ごとの SHA-256、AAC、時刻表、設定、全コマの照合。"
     },
     {
+      "id": "eval.decode.stalled-pipe.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.fx.compare",
+        "workflow.inspect_and_repair",
+        "workflow.dance_edit"
+      ],
+      "question": "動画の読み込みが止まったら検品や合成を中断できるか。通常のコマは変わらないか",
+      "design": "Windows で 2 秒後に 1 コマを返す代役を使い、上限 0.7 秒で fx の読み込み、dance の BT.709 読み込み、inspect の順読みを変更前後で実行。別に FFmpeg 9.0.2 で 640×360、24 fps、BT.709 の合成動画 1 本を読み、同じ 3 経路の各 120 コマと、番号指定の 2 経路で各 5 コマを RGB にした後、経路とコマごとに変更前後の SHA-256 を比較した。 Linux の CI で停止試験の前に処理スレッドが残ったため、同じ Windows プロセス内で人物動画の行測定と動き解析を先に動かし、読み手が破棄された後に残るスレッドを数えた。",
+      "results": [
+        {
+          "metric": "timeout",
+          "label": "代役の出力を待たず PROCESS_TIMEOUT で中断した経路（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        },
+        {
+          "metric": "same_rgb",
+          "label": "通常の復号で対応する RGB の SHA-256 が一致した組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 370,
+          "n": 370
+        },
+        {
+          "metric": "reader_cleanup",
+          "label": "末尾で測定を終えた後に読み込みスレッドが残らなかった呼び出し（修正前は 4 回とも残留）",
+          "unit": "calls",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        }
+      ],
+      "headline": "停止を模した 3 経路すべてで時間切れを通知。合成動画を読み出した 5 経路で、比較した 370 組の RGB がすべて一致した。",
+      "limitations": [
+        "停止は代役で再現。上限は 1 回の読み込みや終了待ちに適用し、起動や解放の時間を含まない。",
+        "同じ 120 コマの動画を複数の経路で比較した。"
+      ],
+      "not_measured": [
+        "OpenCV 固有の読み込み、実曲や異なる環境での結果、作品の採否"
+      ],
+      "source": "ローカルでの代役による停止試験と、合成素材の復号比較。"
+    },
+    {
       "id": "eval.song.export-cycle.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",
