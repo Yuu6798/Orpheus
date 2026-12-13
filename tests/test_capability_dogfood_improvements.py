@@ -129,6 +129,18 @@ def test_all_synthetic_starters_install_their_optional_extras():
         assert all("--no-sync" in command for command in starter["commands"][1:])
 
 
+def test_visual_repairs_lead_to_the_recipe_in_the_source_tree():
+    catalog = build_catalog(runtime=False)
+    for query in ("閉眼のアイライン", "肩ひも", "手相"):
+        result = search_catalog(catalog, query, limit=1)["results"]
+        assert result[0]["item"]["id"] == "workflow.character_3d"
+    starters = get_item(catalog, "workflow.character_3d")["starters"]
+    demo, = [s for s in starters if s["id"] == "starter.visual_finish"]
+    assert demo["commands"][0] == ["uv", "sync", "--locked", "--extra", "model3d"]
+    for command, action in zip(demo["commands"][1:], ("plan", "run"), strict=True):
+        assert command[:6] == ["uv", "run", "--no-sync", "model3d", action, "examples/model3d_visual_finish/demo.json"]
+
+
 def test_brief_search_and_workflows_are_small_and_follow_their_schema(capsys):
     assert capabilities_cli.main(["search", "一枚の画像から動画を作る", "--limit", "3", "--brief"]) == 0
     text = capsys.readouterr().out

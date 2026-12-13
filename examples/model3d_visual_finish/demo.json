@@ -1,0 +1,82 @@
+{
+  "schema_version": "model3d-recipe/0.1",
+  "name": "visual-finish",
+  "inputs": {},
+  "steps": [
+    {
+      "id": "source",
+      "operation": "blender.run_script",
+      "parameters": {
+        "script": "demo.py",
+        "args": [
+          "{blend}",
+          "{profile}"
+        ]
+      },
+      "outputs": {
+        "blend": "fixture.blend",
+        "profile": "selection.json"
+      }
+    },
+    {
+      "id": "finish",
+      "operation": "blender.run_script",
+      "inputs": {
+        "blend": "$steps.source.blend",
+        "profile": "$steps.source.profile"
+      },
+      "parameters": {
+        "script": "finish.py",
+        "args": [
+          "{profile}",
+          "{result}",
+          "{report}"
+        ]
+      },
+      "outputs": {
+        "result": "finish.blend",
+        "report": "applied.json"
+      }
+    },
+    {
+      "id": "before",
+      "operation": "blender.run_script",
+      "inputs": {
+        "blend": "$steps.source.blend"
+      },
+      "parameters": {
+        "script": "view.py",
+        "args": [
+          "{open}",
+          "{half}",
+          "{closed}"
+        ]
+      },
+      "outputs": {
+        "open": "open.png",
+        "half": "half.png",
+        "closed": "closed.png"
+      }
+    },
+    {
+      "id": "after",
+      "operation": "blender.run_script",
+      "inputs": {
+        "blend": "$steps.finish.result"
+      },
+      "parameters": {
+        "script": "view.py",
+        "args": [
+          "{open}",
+          "{half}",
+          "{closed}"
+        ]
+      },
+      "outputs": {
+        "open": "open.png",
+        "half": "half.png",
+        "closed": "closed.png"
+      }
+    }
+  ]
+}
