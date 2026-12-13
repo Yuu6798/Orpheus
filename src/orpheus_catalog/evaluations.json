@@ -1760,6 +1760,44 @@
       "source": "Windows のデスクトップ画面におけるウィンドウの寸法、各欄とボタンの表示位置と選択範囲の記録。"
     },
     {
+      "id": "eval.workflow.inspection-fields.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.workflow.check",
+        "mv.inspect.check"
+      ],
+      "question": "対象のハッシュだけが一致する壊れた検品記録が、問題なしと扱われないか",
+      "design": "Windows で合成した実行記録に検品を必須とした工程を設定。結果や件数の矛盾と値の欠落 7 例、入れ子の欄の破損 7 例、正常な 3 状態を同じ対象のハッシュで照合。",
+      "results": [
+        {
+          "metric": "invalid",
+          "label": "検品の工程を fail として返した不正な記録（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 14,
+          "n": 14
+        },
+        {
+          "metric": "valid",
+          "label": "検品の状態が保たれた正常例",
+          "unit": "cases",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "変更前は 7 例を clean と扱い 7 例で例外。変更後は不正な 14 例を fail とし、正常な 3 状態を区別した。",
+      "limitations": [
+        "合成した工程記録の読み取り試験。検品記録の真正性を保証するものではない。"
+      ],
+      "not_measured": [
+        "実動画の異常の検出精度、作品の採否"
+      ],
+      "source": "test_workflow.py の合成データを用いた記録照合。"
+    },
+    {
       "id": "eval.catalog.first-run.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",
