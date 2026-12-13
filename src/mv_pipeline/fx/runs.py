@@ -168,9 +168,11 @@ class Run:
         """描画は最後まで終えた run を閉じる。技術検査に通れば succeeded、通らなければ failed（理由は error）。"""
         if error:
             self.log(f"failed: {error}")
-        self.manifest.update(status="succeeded" if technical_pass else "failed", technical_pass=technical_pass,
-                             error=None if technical_pass else error, finished_at=now())
-        self.save()
+        final = dict(self.manifest, status="succeeded" if technical_pass else "failed", technical_pass=technical_pass,
+                     error=None if technical_pass else error, finished_at=now())
+        # Keep the in-memory run active until the final record is durable. Session can then report a save failure.
+        atomic_json(self.dir / "manifest.json", final)
+        self.manifest.update(final)
 
     def fail(self, error):
         """例外で途中で終わった run を failed にする。記録（log・manifest）に失敗しても、元の例外を隠さない。"""
@@ -292,8 +294,12 @@ class Session:
 
     def succeed(self):
         """run を succeeded で閉じ、cache なら index.json に key -> run_id を登録する。"""
+        if self.run is None:
+            raise RuntimeError("No active run to finish")
+        if self.cache and self.index is None:
+            raise RuntimeError("Missing index for an active cache")
         self.run.finish(True)
-        if self.cache:
+        if self.cache and self.index is not None:
             self.index["runs"][self.key] = {"run_id": self.run.run_id, "finished_at": self.run.manifest["finished_at"]}
             self.index["schema_version"] = INDEX_SCHEMA
             atomic_json(self.out / "index.json", self.index)

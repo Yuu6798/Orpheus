@@ -2278,6 +2278,52 @@
       "source": "同じローカル素材を使い、変更前のコミットと変更後の実装で記録した経過時間と出力ファイルの照合。"
     },
     {
+      "id": "eval.fx.complete-segments.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.fx.legacy",
+        "mv.deliver.join"
+      ],
+      "question": "途中で止まった分割描画や区間が欠けたフォルダから、短い納品版を作らずに済むか",
+      "design": "Windows の代役で合成動画を 5・7・8 コマに分割。区間の置換 3 か所と最終記録の保存 2 経路を個別に止めた。成功後にも先頭・末尾の欠落、動画の変更、記録の破損や不一致など 8 通りを検証。",
+      "results": [
+        {
+          "metric": "stopped",
+          "label": "保存失敗が記録に残り完成ファイルが残らなかった例",
+          "unit": "cases",
+          "stat": "count",
+          "value": 5,
+          "n": 5
+        },
+        {
+          "metric": "prevented",
+          "label": "不完全な実行からの納品を止めた例",
+          "unit": "cases",
+          "stat": "count",
+          "value": 8,
+          "n": 8
+        },
+        {
+          "metric": "same",
+          "label": "正常な 20 コマの納品版全体の SHA-256 が一致した組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 1,
+          "n": 1
+        }
+      ],
+      "headline": "以前は 5・12 コマを合格として納品。修正後は保存失敗 5 例で完成ファイルが残らず、不完全な実行 8 例からの納品を停止。",
+      "limitations": [
+        "単一の置換失敗や記録の破損を模擬した試験。フォルダ指定で fx legacy と認識できる場合に記録と照合する。"
+      ],
+      "not_measured": [
+        "停電や同時に書き換える他のプログラム、明示的に選んだファイルの過不足"
+      ],
+      "source": "test_fx_legacy.py の代役と合成動画を使用。"
+    },
+    {
       "id": "eval.deliver.incomplete-video.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",

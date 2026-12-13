@@ -58,7 +58,7 @@ from typing import TypedDict
 
 from . import media
 from .fx import probe
-from .io import PipelineError, atomic_json, run_captured, sha256
+from .io import PipelineError, atomic_json, read_json, run_captured, sha256
 from .io import same_file as _same_file  # 以前の名前
 
 SCHEMA = "deliver-join/0.1"
@@ -215,6 +215,48 @@ class _Segment(TypedDict):
     range: list[int] | None
 
 
+def _check_segment_run(folder: Path, records: list[_Segment]) -> None:
+    """Only a complete legacy run can be delivered by selecting its directory."""
+    marker = (folder / "legacy.log").is_file() and any(folder.glob("seg_*.log"))
+    path = folder / "manifest.json"
+    message = f"{folder.name} の区間が揃っていないか実行記録と一致しません。fx legacy の実行結果を確認してください"
+    if not path.is_file():
+        if marker:
+            raise PipelineError(message)
+        return
+    try:
+        manifest = read_json(path)
+    except (OSError, PipelineError, ValueError) as error:
+        if marker:
+            raise PipelineError(message) from error
+        return  # An unrelated studio can also use manifest.json.
+
+    from .fx.runs import RUN_SCHEMA
+    if (not isinstance(manifest, dict) or manifest.get("kind") != "legacy"
+            or manifest.get("schema_version") != RUN_SCHEMA):
+        if marker:
+            raise PipelineError(message)
+        return
+    if manifest.get("status") != "succeeded" or manifest.get("technical_pass") is not True:
+        raise PipelineError(f"{folder.name} の fx legacy は正常に完了していません。成功した実行のフォルダを指定してください")
+    planned = manifest.get("segments")
+    interval = manifest.get("interval")
+    if not isinstance(planned, list) or len(planned) != len(records) or not isinstance(interval, dict):
+        raise PipelineError(message)
+    cuts = interval.get("cuts")
+    if (not isinstance(cuts, list) or len(cuts) != len(records) + 1
+            or not all(type(cut) is int for cut in cuts)
+            or interval.get("frames") != sum(record["frames"] for record in records)):
+        raise PipelineError(message)
+    for i, (part, actual) in enumerate(zip(planned, records)):
+        filename = Path(actual["path"]).name
+        if (not isinstance(part, dict) or part.get("technical_pass") is not True
+                or part.get("file") != filename or part.get("sha256") != actual["sha256"]
+                or part.get("frames") != actual["frames"] or part.get("frame_range") != actual["range"]
+                or cuts[i:i + 2] != actual["range"]):
+            raise PipelineError(f"{message}（{filename}）")
+
+
 def _decoded_frames(path: Path) -> int:
     """FFmpeg can report partial progress before failing on a damaged frame."""
     decoded = probe.decode(path, "v")
@@ -232,7 +274,8 @@ def _seconds(value, option: str) -> None:
 
 def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out=FADE_OUT_S, force=False, *, progress=None):
     """区間をつないで（音を付けて）元データを書き、結果の辞書を返す。"""
-    segments = _segments(segments)
+    sources = [Path(path) for path in segments]
+    segments = _segments(sources)
     out = Path(out)
     if out.suffix.lower() != ".mp4":
         raise PipelineError(f"--out は .mp4 にしてください: {out.name}")
@@ -269,6 +312,8 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
             raise PipelineError(f"{path.name} のコマ数 {frames} が名前の区間 {ranges[index][0]}〜{ranges[index][1]}（{expected} コマ）と合いません")
         records.append({"path": str(path), "sha256": sha256(path), "frames": frames,
                         "range": None if ranges is None else list(ranges[index])})
+    if len(sources) == 1 and sources[0].is_dir():
+        _check_segment_run(sources[0], records)
     total = sum(r["frames"] for r in records)
     if progress:
         progress("[deliver] 2/4 映像をつなぎ、コマ数を照合")

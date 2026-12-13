@@ -30,13 +30,16 @@ start = round(start秒×fps)、end = start + round(duration×fps)（end のフ�
 - 1 区間でも失敗（終了コード・timeout・出力なし）したら、残りの区間を止めて、まだ始めていない区間は描かない。
   構造検査に 1 区間でも落ちたら、どの区間の動画も最終名にしない（途中の partial_*.mp4 は消す。ログは残す）。
 """
+import math
 import os
 import shlex
 import signal
 import subprocess
 import sys
 import time
+from contextlib import ExitStack
 from pathlib import Path
+from typing import NotRequired, TypedDict
 
 from ..io import PipelineError, sha256
 from ..runner import now
@@ -49,6 +52,24 @@ POLL_S = 0.1
 
 def default_timeout(duration):
     return max(600.0, 120.0 * duration)
+
+
+def _finite(value, option):
+    try:
+        if not isinstance(value, bool):
+            number = float(value)
+            if math.isfinite(number):
+                return number
+    except (TypeError, ValueError, OverflowError):
+        pass
+    raise PipelineError(f"{option} に有限の数を指定してください")
+
+
+def _timeout(timeout, duration):
+    value = _finite(default_timeout(duration) if timeout is None else timeout, "--timeout")
+    if value <= 0:
+        raise PipelineError(f"--timeout は 0 より大きくしてください: {value}")
+    return value
 
 
 def _number(value):
@@ -133,12 +154,16 @@ def run_legacy(renderer, config, start, duration, python=None, width=None, heigh
         raise PipelineError("--units frames には --fps が要ります（秒の区間をフレーム番号に直すため）")
     say = progress or (lambda message: None)
     renderer, config, work_dir, out = _inputs(renderer, config, cwd, out)
-    start, duration = float(start), float(duration)
+    start, duration = _finite(start, "--start"), _finite(duration, "--duration")
+    _finite(start + duration, "--start と --duration の合計")
+    if fps is not None:
+        fps = _finite(fps, "--fps")
+        if fps <= 0:
+            raise PipelineError("--fps は正の数にしてください")
+        _finite((start + duration) * fps, "--fps と区間の積")
     if not start >= 0 or not duration > 0:
         raise PipelineError(f"--start は 0 以上、--duration は 0 より大きくしてください（start={start}, duration={duration}）")
-    timeout = float(timeout) if timeout is not None else default_timeout(duration)
-    if not timeout > 0:
-        raise PipelineError(f"--timeout は 0 より大きくしてください: {timeout}")
+    timeout = _timeout(timeout, duration)
     python = _interpreter(python)
     flags = _flags(python_flags)
     renderer_sha, config_sha = sha256(renderer), sha256(config)
@@ -152,6 +177,7 @@ def run_legacy(renderer, config, start, duration, python=None, width=None, heigh
         partial = run.dir / "legacy.part.mp4"
         final = run.dir / "legacy.mp4"
         argv = [str(python), *flags, str(renderer), str(config), "seg", *bounds, str(partial)]
+        installed = False
         try:
             run.manifest.update(
                 legacy={"renderer": {"name": renderer.name, "sha256": renderer_sha},
@@ -186,6 +212,7 @@ def run_legacy(renderer, config, start, duration, python=None, width=None, heigh
             run.manifest["interval"]["frames"] = checks["frames"]
             if checks["pass"]:
                 os.replace(partial, final)
+                installed = True
             run.manifest["variants"]["legacy"] = {
                 "path": final.name if checks["pass"] else partial.name, "frames": checks["frames"],
                 "sha256": sha256(final if checks["pass"] else partial), "technical_pass": checks["pass"],
@@ -198,6 +225,8 @@ def run_legacy(renderer, config, start, duration, python=None, width=None, heigh
                 raise PipelineError(message)
             session.succeed()
         except BaseException:
+            if installed:
+                final.unlink(missing_ok=True)
             partial.unlink(missing_ok=True)   # 途中までの出力を残さない。run を failed にするのは Session
             raise
     item = run.manifest["variants"]["legacy"]
@@ -226,6 +255,22 @@ def _jobs(jobs, count):
     return min(jobs, count)
 
 
+class _Segment(TypedDict):
+    range: tuple[int, int]
+    name: str
+    partial: Path
+    final: Path
+    log: Path
+    argv: list[str]
+    timeout: float
+    exit_code: int | None
+    seconds: float | None
+    error: str | None
+    started: NotRequired[float]
+    checks: NotRequired[dict]
+    sha256: NotRequired[str]
+
+
 def _segment_record(item):
     checks = item.get("checks")
     return {"file": item["final"].name, "log": item["log"].name, "frame_range": list(item["range"]), "argv": item["argv"],
@@ -240,13 +285,13 @@ def run_segments(renderer, config, cuts, fps, python=None, width=None, height=No
     began = time.monotonic()
     say = progress or (lambda message: None)
     ranges = segment_ranges(cuts)
-    if fps is None or isinstance(fps, bool) or not float(fps) > 0:
+    if fps is None or _finite(fps, "--fps") <= 0:
         raise PipelineError("--cuts には --fps が要ります（区間の長さを秒で記録し、出力の fps を照合するため）")
     fps = float(fps)
     jobs = _jobs(jobs, len(ranges))
     renderer, config, work_dir, out = _inputs(renderer, config, cwd, out)
-    if timeout is not None and not float(timeout) > 0:
-        raise PipelineError(f"--timeout は 0 より大きくしてください: {timeout}")
+    _finite(ranges[-1][1] / fps, "--cuts と --fps の組み合わせ")
+    limits = [_timeout(timeout, (b - a) / fps) for a, b in ranges]
     python = _interpreter(python)
     flags = _flags(python_flags)
     renderer_sha, config_sha = sha256(renderer), sha256(config)
@@ -258,14 +303,14 @@ def run_segments(renderer, config, cuts, fps, python=None, width=None, height=No
                                      **({"python_flags": flags} if flags else {})})
     with Session(out, key, "legacy", "legacy.log", say=say, tag="[fx]", cache=False) as session:
         run = session.run
-        items = []
-        for a, b in ranges:
+        items: list[_Segment] = []
+        for (a, b), limit in zip(ranges, limits):
             span = f"{a:0{digits}d}_{b:0{digits}d}"
             partial = run.dir / f"partial_{span}.mp4"
             items.append({"range": (a, b), "name": f"seg_{span}", "partial": partial, "final": run.dir / f"seg_{span}.mp4",
                           "log": run.dir / f"seg_{span}.log",
                           "argv": [str(python), *flags, str(renderer), str(config), "seg", str(a), str(b), str(partial)],
-                          "timeout": float(timeout) if timeout is not None else default_timeout((b - a) / fps),
+                          "timeout": limit,
                           "exit_code": None, "seconds": None, "error": None})
         try:
             run.manifest.update(
@@ -300,19 +345,23 @@ def run_segments(renderer, config, cuts, fps, python=None, width=None, height=No
                 run.log(f"legacy: {item['name']} {checks['frames']} frames technical_pass={checks['pass']} {checks['failures']}")
                 if not checks["pass"]:
                     failures.append(f"{item['name']}: {'; '.join(checks['failures'])}")
-            if not failures:
-                for item in items:
-                    os.replace(item["partial"], item["final"])
-                    item["sha256"] = sha256(item["final"])
-            run.manifest["segments"] = [_segment_record(item) for item in items]
             run.manifest["interval"]["frames"] = sum(item["checks"]["frames"] for item in items)
-            run.save()
             if failures:
+                run.manifest["segments"] = [_segment_record(item) for item in items]
                 _remove_partials(items)
                 message = f"技術検査に失敗しました（{' / '.join(failures)[:800]}）。詳細: {run.dir / 'manifest.json'}"
                 run.finish(False, message)
                 raise PipelineError(message)
-            session.succeed()
+
+            # All targets are in a new run. A failed switch must not leave a shorter deliverable.
+            with ExitStack() as rollback:
+                for item in items:
+                    os.replace(item["partial"], item["final"])
+                    rollback.callback(item["final"].unlink, missing_ok=True)
+                    item["sha256"] = sha256(item["final"])
+                run.manifest["segments"] = [_segment_record(item) for item in items]
+                session.succeed()
+                rollback.pop_all()
         except BaseException:
             _remove_partials(items)   # 途中までの出力を残さない。run を failed にするのは Session
             raise
@@ -334,7 +383,6 @@ def _run_parallel(items, jobs, cwd, run, say):
     1 本でも失敗（終了コード・timeout・出力なし）したら、動いている区間を子プロセスごと止め、まだの区間は始めずに、
     最初に失敗した区間を返す。全部成功なら None。"""
     environment = {**os.environ, "PYTHONUNBUFFERED": "1"}
-    options = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     pending, running, failed, total = list(items), [], None, len(items)
     try:
         while pending or running:
@@ -345,7 +393,8 @@ def _run_parallel(items, jobs, cwd, run, say):
                     handle.write(f"{now()} $ {' '.join(item['argv'])}\n".encode("utf-8"))
                     handle.flush()
                     process = subprocess.Popen(item["argv"], cwd=str(cwd), env=environment, stdin=subprocess.DEVNULL,
-                                               stdout=handle, stderr=subprocess.STDOUT, **options)
+                                               stdout=handle, stderr=subprocess.STDOUT, start_new_session=os.name != "nt",
+                                               creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0)
                 except OSError as error:
                     handle.close()
                     raise PipelineError(f"レンダラを起動できません（{item['argv'][0]}）: {error}。--python を確認してください") from error
@@ -403,11 +452,11 @@ def _run_parallel(items, jobs, cwd, run, say):
 def _execute(argv, cwd, log_path, timeout):
     """argv を実行し、出力を log_path へ逐次書く。終了コードを返す。timeout は PipelineError。"""
     environment = {**os.environ, "PYTHONUNBUFFERED": "1"}
-    options = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     with open(log_path, "ab") as log:
         try:
             process = subprocess.Popen(argv, cwd=str(cwd), env=environment, stdin=subprocess.DEVNULL,
-                                       stdout=log, stderr=subprocess.STDOUT, **options)
+                                       stdout=log, stderr=subprocess.STDOUT, start_new_session=os.name != "nt",
+                                       creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0)
         except OSError as error:
             raise PipelineError(f"レンダラを起動できません（{argv[0]}）: {error}。--python を確認してください") from error
         try:
