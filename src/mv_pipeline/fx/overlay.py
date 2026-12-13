@@ -37,7 +37,7 @@ from tempfile import SpooledTemporaryFile
 import numpy as np
 from PIL import Image
 
-from ..io import PipelineError, atomic_json, schema_lines, sha256
+from ..io import PipelineError, schema_lines, sha256
 from . import fingerprint, probe, runs
 from .layering import (LAYERS_SCHEMA_PATH, LAYERS_VERSION, PLAIN, STYLE_DEFAULTS, apply_layer, apply_prepared,  # noqa: F401
                        entry_options, natural_key, prepare_layer, validate_entries)

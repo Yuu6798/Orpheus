@@ -1,6 +1,5 @@
 """`mv gate demo`: 正解の分かっている試験素材で、gate lines → gate check を端から端まで通す。"""
 import builtins
-import json
 
 import numpy as np
 import pytest

@@ -131,7 +131,6 @@ def test_parts_in_front_hide_the_projection_and_no_map_keeps_it_unchanged():
 
 
 def _projection_recipe(tmp_path, parameters, occlusion=True):
-    from model3d.mesh import Mesh
     _face_mesh().save(tmp_path / "face.json")
     Image.fromarray(np.full((64, 64, 3), 128, np.uint8)).save(tmp_path / "atlas.png")
     Image.fromarray(_halves().astype(np.uint8)).save(tmp_path / "reference.png")

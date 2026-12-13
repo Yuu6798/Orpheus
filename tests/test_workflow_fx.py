@@ -91,7 +91,7 @@ def build(root, *, beats=True, lyrics=False, invisible=False, fps=10, title=Fals
         sung = confirmed if split_on_gaps else confirmed[:1]
         atomic_json(root / "measured-lines.json", [{**row, "method": "estimate"} for row in sung])
         config.update(confirmed="confirmed.json", measured_lines="measured-lines.json")
-    result = deliver.join([final_video], root / "master.mp4", audio=audio)
+    deliver.join([final_video], root / "master.mp4", audio=audio)
     evidence["deliver"] = "master.deliver.json"
     atomic_json(root / "gate-timeline.json", gate_timeline)
     atomic_json(root / "gate.json", config)

@@ -34,7 +34,7 @@ def _standin_adapter(path: Path) -> Path:
 
 
 def test_build_asset_entry_and_upsert_validates_against_contracts_schema(tmp_path):
-    ref_path = _write_rgb(tmp_path / "ref.png", size=(128, 96))
+    _write_rgb(tmp_path / "ref.png", size=(128, 96))
     job = {
         "schema_version": "image-job/0.1",
         "kind": "generate",
@@ -81,7 +81,7 @@ def test_build_asset_entry_and_upsert_validates_against_contracts_schema(tmp_pat
 
 
 def test_handoff_assets_cli_and_rejects_bad_id_or_path_escape(tmp_path, capsys):
-    base_path = _write_rgb(tmp_path / "base.png")
+    _write_rgb(tmp_path / "base.png")
     job = {
         "schema_version": "image-job/0.1",
         "kind": "cutout",

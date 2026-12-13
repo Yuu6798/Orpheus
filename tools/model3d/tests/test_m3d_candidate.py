@@ -2,7 +2,6 @@
 悪い設定（代役の Blender）を確かめる。3 作目の VRM のダンスの候補での突き合わせ（台本と同じ数・同じ絵）は docs/model3d.md
 （リポジトリ外の素材なので CI には無い）。"""
 import json
-from pathlib import Path
 
 import numpy as np
 import pytest

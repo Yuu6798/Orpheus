@@ -126,11 +126,9 @@ def diagnostics_to_stderr():
 
 def failure(command, error, exit_code=1, *, argv=None, cwd=None):
     details = {"type": type(error).__name__}
-    retryable = None
     if isinstance(error, ArgumentError):
         code, message = "ARGUMENT_ERROR", error.message
         details = {"usage": error.usage}
-        retryable = True  # The caller must first correct the arguments.
     else:
         message = str(error)
         if isinstance(error, RecoveryError):

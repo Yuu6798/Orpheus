@@ -52,14 +52,14 @@ from ..io import PipelineError, read_json, read_json_file, safe_path, schema_lin
 from . import spec as fxspec  # noqa: F401
 from . import timeline as fxtimeline  # noqa: F401
 
-from .sequence_spec import (  # noqa: F401（以前の名前。sequence_spec のもの）
+from .sequence_spec import (  # noqa: F401  # （以前の名前。sequence_spec のもの）
     SCHEMA_VERSION, SCHEMA_V01, RECORD_SCHEMA, _SCHEMAS, FLASH, BURN, BURN_EDGE, OVERLAPS, LOOP, KEEP_SHOTS, KEEP_FRAMES,
     PULSE_DECAY, ease, schema, Timeline, load_timeline, _check_kinds, _check_version, parse_timeline, _without_audio,
     _transition, _video, _camera, _pulse, pulse_at, shot_pulse, snap, shot_name, _overlap_tail, _validate)
-from .sequence_plan import (  # noqa: F401（以前の名前。sequence_plan のもの）
+from .sequence_plan import (  # noqa: F401  # （以前の名前。sequence_plan のもの）
     shot_index, plan_frame, burn_at, video_positions, _loop_once, blend, finish)
-from .sequence_render import (  # noqa: F401（以前の名前。sequence_render のもの）
+from .sequence_render import (  # noqa: F401  # （以前の名前。sequence_render のもの）
     output_size, VideoFrames, VideoShot, Context, timeline_record, _describe_video, plan_text, _meter, _shot_records, render_run,
     _summary)
-from .sequence_demo import (  # noqa: F401（以前の名前。sequence_demo のもの）
+from .sequence_demo import (  # noqa: F401  # （以前の名前。sequence_demo のもの）
     _demo_clip, HEAD, demo)

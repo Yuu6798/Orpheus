@@ -2,7 +2,6 @@
 （代役の Blender）を確かめる。鎖をたどる所と骨に焼き付ける所は本物の Blender が要るので、CI では確かめない
 （docs/model3d.md の手元の確認）。"""
 import json
-import math
 from pathlib import Path
 
 import numpy as np

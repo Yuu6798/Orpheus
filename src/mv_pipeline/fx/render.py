@@ -30,7 +30,7 @@ import PIL
 from PIL import Image
 
 from .. import media
-from ..encode import FADE_IN_S, FADE_OUT_S, audio_filter, ffmpeg_command, partial_path, write_video  # noqa: F401（以前の置き場所）
+from ..encode import FADE_IN_S, FADE_OUT_S, audio_filter, ffmpeg_command, partial_path, write_video  # noqa: F401  # （以前の置き場所）
 from ..io import PipelineError
 from . import VARIANTS, camera, layers, light, spec_layers, timeline
 from . import look as fxlook
@@ -84,7 +84,6 @@ class Context:
 
     def variant_notes(self):
         """版ごとの {features: 有効な機能, empty: その機能が spec に無く base と同じ映像か}（manifest 用）。"""
-        data = self.spec.data
         base = ["camera"] + (["depth_parallax"] if self.assets.depth is not None and self.path.has_depth_motion else [])
         base += ["look"] if self.look is not None else []     # look は全 4 版に同じものが掛かる
         base += ["overlays"] if self.overlays else []          # overlays も全 4 版に同じものを重ねる

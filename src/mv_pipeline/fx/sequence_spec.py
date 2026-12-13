@@ -291,7 +291,7 @@ def _overlap_tail(shots, index):
 
 
 def _validate(data, specs):
-    shots, duration, fps = data["shots"], data["duration_s"], data["output"]["fps"]
+    shots, fps = data["shots"], data["output"]["fps"]
     if shots[0]["start"] > 1e-9:
         raise PipelineError(f"fx timeline: 最初のショットは 0 秒から始めてください（{shots[0]['start']:g} 秒）")
     warnings = []

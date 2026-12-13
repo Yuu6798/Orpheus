@@ -2,7 +2,6 @@
 （代役の Blender）。本物の Blender 5.2.4 での確かめは docs/model3d.md（CI には Blender が無い）。"""
 import json
 import math
-import os
 import struct
 from pathlib import Path
 
@@ -36,7 +35,7 @@ def test_gaussian_kernel_reaches_three_sigmas():
 
 
 def test_smoothing_keeps_what_moves_with_the_bone_and_removes_a_one_frame_jump():
-    frames, count = 12, 3
+    frames = 12
     bones = _bones(frames)
     local = np.tile(np.array([[0.1, 0.0, -0.4], [0.0, 0.15, -0.5], [-0.1, 0.0, -0.6]]), (frames, 1, 1))
     still, summary = cs.smooth_in_bone_space(_world(local, bones), bones, 1.2, 3)

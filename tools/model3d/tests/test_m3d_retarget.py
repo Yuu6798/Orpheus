@@ -1,7 +1,6 @@
 """motion.retarget: Blender の中で動く台本の引数と、工程の受け渡し（代役の Blender）を確かめる。
 骨の向きの計算そのものは本物の Blender が要るので、CI では確かめない（docs/model3d.md の手元の確認）。"""
 import json
-import sys
 from pathlib import Path
 
 import numpy as np

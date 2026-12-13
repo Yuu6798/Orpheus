@@ -1,5 +1,4 @@
 """設定画から初期モデルを作る操作。生成器は別プロセス（backends/）で、この操作は前処理・呼び出し・検査・記録だけを行う。"""
-import shutil
 
 from ..adapters import process
 from ..io import ToolError, atomic_json, read_json, resolve_path

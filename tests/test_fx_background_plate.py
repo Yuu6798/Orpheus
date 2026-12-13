@@ -5,7 +5,6 @@
 - assets.background 指定時は、前景マスクの穴の領域だけ外部板をぼかし合成し、穴の外は元の assets.base をビット単位で残す。
 - 視差移動で前景の裏側が露出した画素に外部板が現れ、manifest とキャッシュ key に background の sha256 が記録される。
 """
-import copy
 
 import jsonschema
 import numpy as np
@@ -113,7 +112,7 @@ def test_v03_and_v04_without_background_are_byte_identical(tmp_path):
 
 
 def test_external_background_fills_hole_and_preserves_outside_pixels_bit_exact(tmp_path):
-    cv2 = pytest.importorskip("cv2")
+    pytest.importorskip("cv2")
     from mv_pipeline.fx import render
 
     proj = tmp_path / "proj"
@@ -136,7 +135,6 @@ def test_external_background_fills_hole_and_preserves_outside_pixels_bit_exact(t
     bg_rgb = np.full((90, 160, 3), [20, 220, 40], dtype=np.uint8)
     _write_png(proj / "bg_clean.png", bg_rgb)
 
-    raw_telea = copy.deepcopy(fxspec.load_spec(base_spec_path).data)
     raw_ext = json_read_and_set_bg(base_spec_path, "bg_clean.png")
 
     ctx_telea = render.prepare(fxspec.load_spec(base_spec_path))

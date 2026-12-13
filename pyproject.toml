@@ -19,7 +19,10 @@ fx = ["opencv-python-headless==5.1.0.95"]
 model3d = ["orpheus-model3d==0.1.0"]
 
 [dependency-groups]
-dev = ["pytest==9.2.0"]
+dev = [
+    "pytest==9.2.0",
+    "ruff==0.17.7",
+]
 audit = ["pip-audit==2.10.1"]
 
 [project.scripts]
@@ -69,3 +72,10 @@ required-version = ">=0.13.5"
 [tool.uv.sources]
 # tools/model3d はパス依存（editable）。workspace member にすると `uv sync --extra analysis …` が member にも extra を求めて止まる。
 orpheus-model3d = { path = "tools/model3d", editable = true }
+
+[tool.ruff]
+target-version = "py311"
+line-length = 116
+
+[tool.ruff.lint]
+select = ["E9", "F"]

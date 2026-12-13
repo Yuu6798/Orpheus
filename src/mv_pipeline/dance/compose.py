@@ -26,7 +26,7 @@ from . import beats as dancebeats
 from . import fit as dancefit
 from . import key as dancekey
 from . import lyrics as dancelyrics
-from .camera import Camera, camera_matrix, is_identity
+from .camera import Camera, camera_matrix as camera_matrix, is_identity
 from .clips import KNOWN_MATRICES, Source, Timeline, check_replacements, smoothstep
 
 FRAME_FIELDS = ["t", "clip", "source_frame", "blend", "zoom", "cx", "cy", "rotate", "shake_x", "shake_y", "blur"]

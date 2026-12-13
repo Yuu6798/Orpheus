@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .io import PipelineError, atomic_json, input_error, read_json, safe_path, sha256
+from .io import atomic_json, input_error, read_json, safe_path, sha256
 
 
 def now():

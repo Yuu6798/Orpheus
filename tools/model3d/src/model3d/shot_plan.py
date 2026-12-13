@@ -35,10 +35,10 @@ import math
 import numpy as np
 
 from . import orbit_plan
-from .blender_adapter.point_track import PathError, Samples  # noqa: F401（以前の名前）
+from .blender_adapter.point_track import PathError, Samples  # noqa: F401  # （以前の名前）
 from .io import ToolError
-from .orbit_plan import EASE, Keyed, blend_keys, check_keys, handheld, lerp, read_points, rotation  # noqa: F401（EASE・lerp・read_points は以前の名前でもある）
-from .stage_plan import EPS, Clock, find, inside, spans  # noqa: F401（Clock・inside は以前の名前）
+from .orbit_plan import EASE, Keyed, blend_keys, check_keys, handheld, lerp, read_points, rotation  # noqa: F401  # （EASE・lerp・read_points は以前の名前でもある）
+from .stage_plan import EPS, Clock, find, inside, spans  # noqa: F401  # （Clock・inside は以前の名前）
 
 DEFAULTS = {
     "time_offset": 0.0, "dancer": "hips",

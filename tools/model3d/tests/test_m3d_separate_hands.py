@@ -1,7 +1,6 @@
 """腕どうしを離す（motion.separate_hands）: 棒の距離・重なり・ならし・向き・腕を回す計算・すれ違いの手当て（Blender なし）、
 工程の受け渡しと悪い設定（代役の Blender）。本物の Blender 5.2.4 での確かめは docs/model3d.md（CI には Blender が無い）。"""
 import json
-import math
 from pathlib import Path
 from types import SimpleNamespace as NS
 

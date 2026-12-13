@@ -506,7 +506,7 @@ def compare_run(run_dir, reference, offset=0.0, label="reference", out=None, pro
     """
     from .. import validate
     from ..inspection import video
-    from . import compare, render
+    from . import compare
 
     began = time.monotonic()
     say = progress or (lambda message: None)
