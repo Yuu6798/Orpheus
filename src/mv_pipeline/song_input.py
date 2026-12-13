@@ -24,7 +24,7 @@ def _check_lrc(text):
 
 def read_lyrics(path, reviewed):
     path = Path(path)
-    require(path.is_file(), f"歌詞ファイルが見つかりません: {path}")
+    validate.input_file(path, "lyrics", "歌詞ファイル", missing_code="PIPELINE_ERROR")
     kind = path.suffix.lower()
     require(kind in (".txt", ".json", ".lrc"), "歌詞は .lrc、.json、または下書き用の .txt を指定してください")
     digest = None

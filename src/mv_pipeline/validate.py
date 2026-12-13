@@ -1,5 +1,6 @@
 """The supplied schemas remain the canonical contract; checks here add semantics."""
 import math
+import stat
 import wave
 from functools import lru_cache
 from pathlib import Path
@@ -26,6 +27,19 @@ def schema(kind, data, path=None):
 def require(condition, message):
     if not condition:
         raise PipelineError(message)
+
+
+def input_file(path, option, label, *, missing_code="FILE_NOT_FOUND"):
+    """Report the original argument even if an OS copy error omits its filename."""
+    try:
+        mode = Path(path).stat().st_mode
+    except (FileNotFoundError, NotADirectoryError) as error:
+        raise input_error(f"{label}が見つかりません。--{option} の場所を確認してください（{path}）。",
+                          id=option, path=path, status="missing", code=missing_code) from error
+    if not stat.S_ISREG(mode):
+        kind = "フォルダー" if stat.S_ISDIR(mode) else "特殊ファイル"
+        raise input_error(f"--{option} に{kind}が指定されています。{label}を選び直してください（{path}）。",
+                          id=option, path=path)
 
 
 def unique(items, key):

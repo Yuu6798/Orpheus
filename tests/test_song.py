@@ -31,6 +31,40 @@ def fixtures(folder):
     return audio, image, text
 
 
+@pytest.mark.parametrize("option", ["audio", "lyrics", "image"])
+@pytest.mark.parametrize("folder", [True, False])
+def test_song_reports_the_selected_file_without_publishing(tmp_path, capsys, option, folder):
+    pytest.importorskip("cv2")
+    audio, image, lyrics = fixtures(tmp_path)
+    paths = {"audio": audio, "lyrics": lyrics, "image": image}
+    bad = paths[option]
+    bad.unlink()
+    if folder:
+        bad.mkdir()
+    project = tmp_path / "初回"
+    reply = invoke(capsys, project, "--audio", audio, "--image", image, "--lyrics", lyrics)
+    error = reply["error"]
+    item, = error["recovery"]["required_inputs"]
+    assert item["id"] == option and item["path"] == str(bad)
+    assert item["status"] == ("invalid" if folder else "missing")
+    assert f"--{option}" in error["message"] and str(bad) in error["message"]
+    assert not error["recovery"]["automatic_retry"]
+    assert not any(p.name != ".lock" for p in project.rglob("*") if p.is_file())
+
+
+def test_bad_image_identifies_the_file_and_retains_diagnostics(tmp_path, capsys):
+    pytest.importorskip("cv2")
+    audio, image, lyrics = fixtures(tmp_path)
+    image.write_bytes(b"not a picture")
+    project = tmp_path / "初回"
+    reply = invoke(capsys, project, "--audio", audio, "--image", image, "--lyrics", lyrics)
+    error = reply["error"]
+    assert error["code"] == "PIPELINE_ERROR" and "画像が読み込めません" in error["message"]
+    item, = error["recovery"]["required_inputs"]
+    assert item["id"] == "image" and item["path"] == str(image) and item["status"] == "invalid"
+    assert image.read_bytes() == b"not a picture"
+
+
 def test_preview_to_checked_video_from_own_audio(tmp_path, capsys):
     pytest.importorskip("cv2")
     audio, image, text = fixtures(tmp_path)
