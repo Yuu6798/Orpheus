@@ -3,6 +3,7 @@ import json
 import re
 from collections import Counter
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 import pytest
 
@@ -351,6 +352,25 @@ def test_github_anchor_matches_the_links_written_in_docs():
     assert docs_reader.github_anchor("timeline（複数のショットをつなぐ・fx-timeline/0.2）") == "timeline複数のショットをつなぐfx-timeline02"
     doc = docs_reader.parse_document("docs/x.md", "# A\n\n## 同じ\n\n## 同じ\n")
     assert doc.anchors["同じ"] == 1 and doc.anchors["同じ-1"] == 2
+
+
+@pytest.mark.parametrize("name", ["README.md", "docs/getting-started.md", "docs/setup.md"])
+def test_starting_points_link_to_existing_files_and_sections(name):
+    """入口から別の資料へ移動する相対リンクも追う。外部ページには接続しない。"""
+    source = ROOT / name
+    doc = docs_reader.parse_document(name, source.read_text(encoding="utf-8"))
+    for row, line in enumerate(doc.lines):
+        if doc.fence_of[row] is not None:
+            continue
+        for href in re.findall(r"\]\(([^)\s]+)\)", line):
+            link = urlsplit(href)
+            if link.scheme or link.netloc:
+                continue
+            path = (source.parent / unquote(link.path)).resolve() if link.path else source
+            assert path.is_relative_to(ROOT) and path.exists(), (name, row + 1, href)
+            if link.fragment and path.suffix == ".md":
+                target = docs_reader.parse_document(path.name, path.read_text(encoding="utf-8"))
+                assert unquote(link.fragment) in target.anchors, (name, row + 1, href)
 
 
 def test_every_link_inside_docs_points_to_a_heading_of_the_same_file():
