@@ -135,18 +135,15 @@ def _world(raw):
     """世界の切り替えの設定（書いたときだけ。既定は試作の値。焼け抜けは fx-timeline の burn と同じ書き方と既定）。"""
     if raw is None:
         return None
-    from ..fx.sequence import BURN, BURN_EDGE
+    from ..fx.sequence_spec import BURN, burn_edge
     halo = {**space.WORLD["halo"], **raw.get("halo", {})}
     out = {"mix": _level(raw["mix"], "world.mix"), "sky": [float(v) for v in raw.get("sky", space.WORLD["sky"])],
            "pool": [float(v) for v in raw.get("pool", space.WORLD["pool"])],
            "halo": {"sigma": float(halo["sigma"]), "color": [float(v) for v in halo["color"]]}}
     burn = raw.get("burn", {})
-    edge = burn.get("edge")
-    if edge is not None:
-        edge = {"color": [float(v) for v in edge.get("color", BURN_EDGE["color"])],
-                **{key: float(edge.get(key, BURN_EDGE[key])) for key in ("width", "gain")}}
+    edge = burn_edge(burn.get("edge"))
     out["burn"] = {"seed": int(burn.get("seed", BURN["seed"])), **{key: float(burn.get(key, BURN[key])) for key in ("scale", "soft")},
-                   "edge": edge if edge and edge["gain"] > 0 else None, "char": float(burn.get("char", BURN["char"])),
+                   "edge": edge, "char": float(burn.get("char", BURN["char"])),
                    "bias": float(burn.get("bias", BURN["bias"]))}
     return out
 
@@ -189,12 +186,14 @@ def _wipes(raw):
     """柱が横切るつなぎの並び（書いたときだけ。柱の既定は試作の値）。"""
     if raw is None:
         return None
-    out = []
-    for n, item in enumerate(raw):
+    out, spans = [], []
+    for item in raw:
+        at, duration = float(item["at"]), float(item["seconds"])
+        spans.append((at - duration / 2, at + duration / 2))
         pillar = {**space.PILLAR, **{k: float(v) for k, v in item["pillar"].items() if k != "image"}, "image": item["pillar"]["image"]}
-        out.append({"at": float(item["at"]), "seconds": float(item["seconds"]), "direction": int(item["direction"]),
+        out.append({"at": at, "seconds": duration, "direction": int(item["direction"]),
                     "passes": item["passes"], "cameras": item.get("cameras"), "pillar": pillar})
-    starts = sorted((w["at"] - w["seconds"] / 2, w["at"] + w["seconds"] / 2) for w in out)
+    starts = sorted(spans)
     if any(b[0] < a[1] for a, b in zip(starts, starts[1:])):
         raise PipelineError("wipes の時間が重なっています")
     return out

@@ -40,6 +40,17 @@ def test_the_other_world_and_the_impact_follow_the_prototype():
     assert space.impact(frame, 0.01) is frame
 
 
+@pytest.mark.parametrize("edge", [{}, {"gain": 0}, {"gain": 0.45, "width": 0.1, "color": [10, 20, 30]}])
+def test_world_burn_uses_the_same_edge_as_shot_transitions(tmp_path, edge):
+    from mv_pipeline.fx import sequence
+
+    _passes(tmp_path)
+    data = passes.load_spec(_spec(tmp_path, world={"mix": 0.5, "burn": {"edge": edge}})).data
+    transition = sequence._transition({"type": "burn", "duration_s": 0.5, "edge": edge})
+    assert data["world"]["burn"]["edge"] == transition["edge"]
+    assert (transition["edge"] is None) == (edge.get("gain") == 0)
+
+
 def test_the_world_switch_burns_out_from_the_dancer():
     room = np.full((H, W, 3), 0.5, np.float32)
     alpha = np.zeros((H, W), np.float32)

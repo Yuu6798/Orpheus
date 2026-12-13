@@ -127,7 +127,7 @@ def afterimage_echo(img, trail_alphas, colors, strength=0.55, sigma=6.0, edge_on
         a = np.clip(np.asarray(a_raw, dtype=np.float32), 0.0, 1.0)
         if a.shape[:2] != (h, w):
             raise ValueError(f"trail_alphas[{idx}] の大きさ {a.shape[:2]} が img {(h, w)} と一致しません")
-        if edge_only:
+        if kernel is not None:
             mask = np.clip(cv2.dilate(a, kernel) - cv2.erode(a, kernel), 0.0, 1.0)
         else:
             mask = a

@@ -15,13 +15,21 @@
     pillar(…)・wipe(old, new, …)                      柱が横切るつなぎ: 柱の位置を境に 2 つの画を入れ替え、柱を重ねる
 """
 import math
+from typing import TypedDict
 
 import cv2
 import numpy as np
 
 from . import finish
 
-RIPPLE = {"px": 3.0, "wave_px": 15.0, "speed": [2.5, 1.7]}
+
+class _Ripple(TypedDict):
+    px: float
+    wave_px: float
+    speed: list[float]
+
+
+RIPPLE: _Ripple = {"px": 3.0, "wave_px": 15.0, "speed": [2.5, 1.7]}
 SECOND_WAVE = {"share": 0.5, "length": 2.7, "slant": 0.004}     # 2 つ目のうねり: 振れ幅の割合・波の間隔の倍率・横へ傾ける量（1 画素あたり）
 
 _grids = {}
@@ -58,7 +66,7 @@ def ripple(image, amount, clock, settings=None, unit=1.0):
     clock は効果の時刻（時間停止でゆっくりになる時計）。"""
     if not amount > 0:
         return image
-    s = {**RIPPLE, **(settings or {})}
+    s: _Ripple = {**RIPPLE, **(settings or {})}
     height, width = image.shape[:2]
     ys, xs = grid((width, height))
     second = SECOND_WAVE
@@ -96,7 +104,24 @@ def phantom_glow(picture, dark, hot):
 
 # ---- 小さな絵を 3D の位置に置く（提灯など） ----------------------------------------------------------
 
-SPRITES = {"gain": 1.05, "glow": 0.45, "glow_blur": 18.0, "focus_blur": 0.10, "max_blur": 5.0, "room_blur": 0.15, "near_clip": 0.3,
+class _Sprites(TypedDict):
+    gain: float
+    glow: float
+    glow_blur: float
+    focus_blur: float
+    max_blur: float
+    room_blur: float
+    near_clip: float
+    margin: float
+    fade: list[float]
+    mirror_blur: float
+    floor: float
+    mirror_mode: str
+    mirror_order: str
+    focus_metric: str
+
+
+SPRITES: _Sprites = {"gain": 1.05, "glow": 0.45, "glow_blur": 18.0, "focus_blur": 0.10, "max_blur": 5.0, "room_blur": 0.15, "near_clip": 0.3,
            "margin": 200.0, "fade": [1.25, 40.0, 0.45, 1.1], "mirror_blur": 2.0, "floor": 0.0, "mirror_mode": "rotate",
            "mirror_order": "source", "focus_metric": "distance"}
 FOCUS_METRICS = ("distance", "depth")    # 踊り手の遠さ: distance は控えの distance_m（直線の距離。試作と同じ）、depth はカメラから見た奥行き
@@ -181,7 +206,7 @@ def sprite_layers(size, camera, items, sprites, settings=None, room_sigma=0.0, u
     踊り手の遠さ focus は、focus_metric が distance なら控えの直線の距離（試作と同じ。踊り手が画面の端にいると、絵の奥行きと測り方が違う）、
     depth なら控えの踊り手の点のカメラから見た奥行き（絵の奥行きと同じ測り方）。奥行き near_clip 以下と、
     画面の外 margin 画素より外と、上端（映り込みは下端）がカメラの後ろ（奥行き 0.05 m 以下）に回る絵は置かない。"""
-    s = {**SPRITES, **(settings or {})}
+    s: _Sprites = {**SPRITES, **(settings or {})}
     width, height = size
     far = np.zeros((height, width, 4), np.float32)
     near = np.zeros((height, width, 4), np.float32)
@@ -246,7 +271,18 @@ def over_glow(image, layer, glow, glow_blur, unit=1.0):
 
 # ---- 世界の切り替え・衝撃 ----------------------------------------------------------------
 
-WORLD = {"sky": [0.012, 0.009, 0.018], "pool": [0.40, 0.15, 0.055], "halo": {"sigma": 110.0, "color": [0.10, 0.04, 0.015]}}
+class _Halo(TypedDict):
+    sigma: float
+    color: list[float]
+
+
+class _World(TypedDict):
+    sky: list[float]
+    pool: list[float]
+    halo: _Halo
+
+
+WORLD: _World = {"sky": [0.012, 0.009, 0.018], "pool": [0.40, 0.15, 0.055], "halo": {"sigma": 110.0, "color": [0.10, 0.04, 0.015]}}
 
 
 EFFECTS = {"gain": 0.9, "glow": 0.32, "blur": 1.0, "glow_blur": 12.0}    # 試作の値
