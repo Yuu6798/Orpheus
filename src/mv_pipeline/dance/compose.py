@@ -9,6 +9,7 @@
 合成は線形光の float32 で行い、最後に 1 回だけ sRGB の uint8 へ戻す。spec に look があれば fx と同じ look.apply で仕上げる。
 """
 import math
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from . import lyrics as dancelyrics
 from .camera import Camera, is_identity
 from .camera import camera_matrix as camera_matrix
 from .clips import KNOWN_MATRICES, Source, Timeline, check_replacements, smoothstep
+from .spec import Spec
 
 FRAME_FIELDS = ["t", "clip", "source_frame", "blend", "zoom", "cx", "cy", "rotate", "shake_x", "shake_y", "blur"]
 PLACEMENT_FIELDS = ["p_a", "p_b", "p_tx", "p_c", "p_d", "p_ty"]
@@ -36,9 +38,9 @@ PLACEMENT_FIELDS = ["p_a", "p_b", "p_tx", "p_c", "p_d", "p_ty"]
 
 @dataclass
 class Context:
-    spec: object
+    spec: Spec
     size: tuple
-    stage: object                    # Stage
+    stage: "Stage"
     clips: Timeline
     place: list                      # clip ごとの配置（_placement）
     lines: list
@@ -50,7 +52,7 @@ class Context:
     text: dict = field(default_factory=dict)         # z -> [(層名, Line の列)]（層を書いた順）
     hooks: object = None             # hooks.Hooks
     look: object = None              # fx.look.Look
-    rows: dict = None                # 動画のパス -> 足元と中心の列（fit.rows_for）。hooks を使うか rows=True のときだけ
+    rows: dict | None = None         # 動画のパス -> 足元と中心の列（fit.rows_for）。hooks を使うか rows=True のときだけ
 
     @property
     def fps(self):
@@ -69,8 +71,10 @@ class Context:
         return self.spec.resolve(audio["path"]) if audio else None
 
     def close(self):
-        self.clips.close()
-        self.stage.close()
+        try:
+            self.clips.close()
+        finally:
+            self.stage.close()
 
 
 def _cover(image, size):
@@ -100,10 +104,16 @@ class Stage:
             if not path.is_file():
                 raise PipelineError(f"ステージの動画が見つかりません: {stage['path']}")
             self.source = Source(path)
-            self.frames = self.source.count()
+            try:
+                self.frames = self.source.count()
+            except BaseException:
+                self.source.close()
+                raise
 
     def frame_number(self, t):
         """ショット時刻 t のステージのフレーム番号。loop なら折り返し、loop でなければ最後を保つ。"""
+        if self.source is None:
+            return 0  # A still stage always shows its only frame.
         number = int(math.floor((self.config["source_start"] + t) * self.source.fps + 1e-6))
         return number % self.frames if self.config["loop"] else max(0, min(number, self.frames - 1))
 
@@ -266,51 +276,46 @@ def prepare(spec, scale=1.0, out=None, hooks=None, rows=None):
     """out は fit の解析のキャッシュを置く場所（既定は spec の隣の dance_runs）。hooks は hooks.Hooks。
     rows は足元と中心の列を作るか（既定は hooks を使うときだけ）。作らなければ描く絵は 0.3 の前と同じ。"""
     size = scaled_size(spec, scale)
-    stage = Stage(spec, size)
-    clips = Timeline(spec)
-    try:
+    with ExitStack() as cleanup:
+        stage = Stage(spec, size)
+        cleanup.callback(stage.close)
+        clips = Timeline(spec)
+        cleanup.callback(clips.close)
         replace_warnings = check_replacements(clips)
         out_dir = Path(out) if out else spec.base_dir / "dance_runs"
         analysis = _fit_analysis(spec, clips, out_dir)
         scaled = [clip["path"] for clip in spec.data["performer"]["clips"] if any(shift["scale"] != 0 for shift in clip["shift"])]
         wanted = (hooks is not None if rows is None else rows) or bool(scaled)            # shift の倍率の中心に足元の列が要る
         body_rows, rows_warnings = _rows(spec, clips, out_dir) if wanted else (None, [])
-        missing = sorted({path for path in scaled if path not in body_rows}) if scaled else []
+        missing = sorted({path for path in scaled if body_rows is None or path not in body_rows})
         if missing:
             raise PipelineError(f"dance spec: shift の scale は足元の点を中心に掛けるので足元の列が要りますが、{missing} はどのコマにも"
                                 "人物を測れません（全部を replace_frames で差し替えたか、key が合わない）")
         place = [_placement(spec, clip, clips.sources[clip["path"]], size, analysis[clip["path"]][0] if clip["fit"] and clip["path"] in analysis else None)
                  for clip in clips.clips]
         lines, text_warnings = dancelyrics.prepare(spec.data, spec.resolve, size)
-    except BaseException:
-        clips.close()
-        stage.close()
-        raise
-    warnings = list(spec.warnings) + replace_warnings + rows_warnings + text_warnings
-    for source in (*clips.sources.values(), stage.source):
-        if isinstance(source, Source) and source.matrix not in KNOWN_MATRICES:
-            warnings.append(f"{source.path.name}: 色の行列のタグ（{source.matrix or 'なし'}）から行列を決められないので BT.601 として読みます。"
-                            "BT.709 で作った動画なら色がずれます")
-    sizes = {(s.width, s.height) for s in clips.sources.values()}
-    if len(sizes) > 1 and not analysis:
-        warnings.append(f"performer: 人物動画の寸法がそろっていません {sorted(sizes)}（切れ目で人物の大きさが変わることがあります）")
-    flashes = [{**f, "linear": color_to_linear(f["color"]), "display": np.asarray(f["color"], dtype=np.float32) / 255.0}
-               for f in spec.data["flashes"]]
-    records = [dancefit.record(path, *found) for path, found in analysis.items()]
-    camera = Camera(spec.data["camera"], size, spec.data["output"]["fps"])
-    layers = spec.data["lyrics"]["layers"]
-    text = {z: [(layer["name"], [line for line in lines if line.layer == layer["name"]]) for layer in layers if layer["z"] == z]
-            for z in ("behind", "front")}
-    look = fxlook.prepare(spec.data["look"], size, spec.data["output"]["fps"]) if spec.data["look"] is not None else None
-    ctx = Context(spec, size, stage, clips, place, lines, warnings, flashes, records, camera=camera, text=text, hooks=hooks, look=look,
-                  rows=body_rows)
-    if hooks is not None:
-        try:
+        warnings = list(spec.warnings) + replace_warnings + rows_warnings + text_warnings
+        for source in (*clips.sources.values(), stage.source):
+            if isinstance(source, Source) and source.matrix not in KNOWN_MATRICES:
+                warnings.append(f"{source.path.name}: 色の行列のタグ（{source.matrix or 'なし'}）から行列を決められないので BT.601 として読みます。"
+                                "BT.709 で作った動画なら色がずれます")
+        sizes = {(s.width, s.height) for s in clips.sources.values()}
+        if len(sizes) > 1 and not analysis:
+            warnings.append(f"performer: 人物動画の寸法がそろっていません {sorted(sizes)}（切れ目で人物の大きさが変わることがあります）")
+        flashes = [{**f, "linear": color_to_linear(f["color"]), "display": np.asarray(f["color"], dtype=np.float32) / 255.0}
+                   for f in spec.data["flashes"]]
+        records = [dancefit.record(path, *found) for path, found in analysis.items()]
+        camera = Camera(spec.data["camera"], size, spec.data["output"]["fps"])
+        layers = spec.data["lyrics"]["layers"]
+        text = {z: [(layer["name"], [line for line in lines if line.layer == layer["name"]]) for layer in layers if layer["z"] == z]
+                for z in ("behind", "front")}
+        look = fxlook.prepare(spec.data["look"], size, spec.data["output"]["fps"]) if spec.data["look"] is not None else None
+        ctx = Context(spec, size, stage, clips, place, lines, warnings, flashes, records, camera=camera, text=text, hooks=hooks, look=look,
+                      rows=body_rows)
+        if hooks is not None:
             hooks.prepare(ctx)
-        except BaseException:
-            ctx.close()
-            raise
-    return ctx
+        cleanup.pop_all()  # The caller now owns the readers via Context.close().
+        return ctx
 
 
 # ---- 1 フレーム ---------------------------------------------------------------
@@ -600,7 +605,7 @@ def _frame_row(ctx, t, fitted):
     view = ctx.camera.view(state)
     last = shown[-1] if shown else None
     row = [round(t, 5), None if last is None else last[0], None if last is None else last[1],
-           None if len(shown) < 2 else round(last[2], 5), round(view.total_zoom, 6), round(view.center[0], 6), round(view.center[1], 6),
+           None if len(shown) < 2 else round(shown[-1][2], 5), round(view.total_zoom, 6), round(view.center[0], 6), round(view.center[1], 6),
            round(view.total_rotate, 5), round(view.shake[0], 3), round(view.shake[1], 3), len(ctx.camera.blur_states(t))]
     if fitted:
         matrix = clip_matrix(ctx, last[0], last[1], t) if last else None
