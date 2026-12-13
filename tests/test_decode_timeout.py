@@ -1,5 +1,6 @@
 """One blocked frame must not hold an entire render or inspection."""
 
+import gc
 import subprocess
 import sys
 import threading
@@ -61,6 +62,26 @@ def test_early_close_does_not_keep_a_decoder(monkeypatch):
     with closing(video.frames("in.mp4", None, _INFO)) as frames:
         assert next(frames)[1].shape == (2, 2, 3)
     assert not any(t.name == "orpheus-pipe" for t in threading.enumerate())
+
+
+def test_wait_releases_the_reader_without_signalling_a_reaped_child(monkeypatch):
+    monkeypatch.setattr(process, "_stop", lambda *args: pytest.fail("already waited"))
+    with process.Stream([sys.executable, "-I", "-c", "pass"], stderr=subprocess.DEVNULL) as reader:
+        assert reader.read(1) == b""
+        assert reader.wait() == 0
+        assert not reader._worker.is_alive()
+    assert reader.poll() == 0
+
+
+def test_abandoned_reader_stops_a_worker_and_child(monkeypatch):
+    _decoder(monkeypatch, "import sys,time;sys.stdout.buffer.write(bytes(12));sys.stdout.flush();time.sleep(10)")
+    monkeypatch.setenv(process.TIMEOUT_ENV, "5")
+    reader = process.Stream(["local-decoder"], stderr=subprocess.DEVNULL)
+    assert reader.read(12) == bytes(12)
+    worker, child = reader._worker, reader._child
+    del reader
+    gc.collect()
+    assert not worker.is_alive() and child.poll() is not None
 
 
 def test_short_and_surplus_data_do_not_make_a_successful_inspection(monkeypatch):

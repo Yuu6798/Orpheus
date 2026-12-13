@@ -10,6 +10,7 @@ from pathlib import Path
 from queue import SimpleQueue
 from threading import Thread
 from typing import NamedTuple
+from weakref import finalize
 
 TIMEOUT_ENV = "ORPHEUS_PROCESS_TIMEOUT_S"
 DEFAULT_TIMEOUT = 7200
@@ -170,6 +171,18 @@ def _pump(requests, pipe):
         _close_pipe(pipe)
 
 
+def _release_stream(child, job, requests, worker):
+    """Release a discarded reader without keeping a reference to its owner."""
+    try:
+        if child is not None:
+            _stop(child, job)
+    finally:
+        requests.put(None)
+        worker.join(timeout=2)
+        if job:
+            job.close()
+
+
 class Stream:
     """Synchronous one-way frames, with a separate time budget for each blocking call.
 
@@ -184,7 +197,6 @@ class Stream:
         self._writing = writing
         self._log_path = log_path
         self._closed = False
-        self._finished = False
         self._requests = SimpleQueue()
         self._child, self._job = _launch(
             argv, stdin=subprocess.PIPE if writing else subprocess.DEVNULL,
@@ -194,8 +206,10 @@ class Stream:
         try:
             self._worker = Thread(target=_pump, args=(self._requests, self._pipe), name="orpheus-pipe", daemon=True)
             self._worker.start()
+            self._release = finalize(self, _release_stream, self._child, self._job, self._requests, self._worker)
         except BaseException:
             _stop(self._child, self._job)
+            self._requests.put(None)
             _close_pipe(self._pipe)
             if self._job:
                 self._job.close()
@@ -204,7 +218,7 @@ class Stream:
     def _call(self, method, *args):
         from .io import process_timeout
 
-        if self._closed or self._finished:
+        if self._closed:
             raise ValueError("Stream is closed")
         result = Future()
         self._requests.put((method, args, result))
@@ -234,21 +248,18 @@ class Stream:
         if self._writing:
             self._call(self._pipe.close)
         code = self._call(self._child.wait)
-        self._finished = True
+        # A successful wait has already reaped the child. Release the pipe and
+        # job now, and never signal a process group whose ID could be reused.
+        self._release.detach()
+        self._closed = True
+        _release_stream(None, self._job, self._requests, self._worker)
         return code
 
     def close(self):
         if self._closed:
             return
         self._closed = True
-        try:
-            if not self._finished:
-                _stop(self._child, self._job)
-        finally:
-            self._requests.put(None)
-            self._worker.join(timeout=2)
-            if self._job:
-                self._job.close()
+        self._release()
 
     def __enter__(self):
         return self

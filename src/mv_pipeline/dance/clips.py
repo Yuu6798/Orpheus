@@ -135,12 +135,16 @@ class Source:
         self.cap.release()
         self._open()
         final = None
-        while True:
-            ok, frame = self.cap.read()
-            if not ok:
-                break
-            final = frame
-            self.next_index += 1
+        try:
+            while True:
+                ok, frame = self.cap.read()
+                if not ok:
+                    break
+                final = frame
+                self.next_index += 1
+        finally:
+            # 末尾は保持済み。前のコマを求められたら read が開き直す。
+            self.cap.release()
         if final is None:
             raise PipelineError(f"人物動画からフレームを読めません: {self.path.name}")
         self.end_index = self.last_index = self.next_index - 1
