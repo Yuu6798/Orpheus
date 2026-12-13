@@ -323,5 +323,5 @@ def run(args, log=None, cwd=None, *, timeout=None, default_timeout=process.DEFAU
                             + "\n".join(detail for detail in details if detail),
                             code="PROCESS_FAILED", allow_resume=False, retryable=None,
                             details=evidence, actions=[action("inspect_process", "manual",
-                            "Inspect the recorded process result before deciding how to recover.")])
+                            "終了コードと出力の詳細を確認し、原因を取り除いてからもう一度実行してください。")])
     return result.stdout

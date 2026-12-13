@@ -34,6 +34,8 @@ def _initialize(root, audio, lyrics, start, duration, fps, width, height):
     validate.require(fps > 0 and width > 0 and height > 0 and width % 2 == height % 2 == 0, "幅と高さは正の偶数、fps は 0 より大きい値にしてください。")
     for folder in ["inputs", "work/audio", "edits", "runs", "images"]:
         (root / folder).mkdir(parents=True, exist_ok=True)
+    validate.input_file(audio, "audio", "音源")
+    validate.input_file(lyrics, "lyrics", "歌詞")
     source = root / "inputs" / ("source" + Path(audio).suffix.lower())
     shutil.copy2(audio, source)
     lyrics_path = root / "inputs/lyrics.txt"
@@ -54,6 +56,16 @@ def _initialize(root, audio, lyrics, start, duration, fps, width, height):
         # and point the caller to the original audio rather than a vanished log.
         error.recovery_details.pop("log", None)
         error.recovery_details["source_audio"] = str(Path(audio).absolute())
+        if error.recovery_code == "PROCESS_FAILED":
+            check = "音源を再生できるか、保存先に空きがあるかを確認してください。"
+            if start or duration is not None:
+                check += "切り出す範囲（--start と --duration）も確認してください。"
+            raise RecoveryError(
+                f"音源を変換できませんでした（{audio}）。{check}\n{error}",
+                code=error.recovery_code, details=error.recovery_details,
+                inputs=error.recovery_inputs, actions=error.recovery_actions,
+                allow_resume=error.allow_resume, retryable=error.recovery_retryable,
+            ) from error
         raise
     atomic_json(root / "project.json", config)
     a = {"schema_version": "0.1", "analysis_id": "analysis-" + uuid.uuid4().hex,

@@ -3177,6 +3177,60 @@
       "source": "合成した字幕と lyric-motion のコマ、test_subtitles.py。"
     },
     {
+      "id": "eval.song.source-inputs.2026-12-14",
+      "date": "2026-12-14",
+      "recorded_on": "2026-12-14",
+      "kind": "records_review",
+      "targets": [
+        "mv.init",
+        "mv.song"
+      ],
+      "question": "音源・歌詞・画像の場所や音源の内容を誤っても、対象を特定して同じ出力先でやり直せるか",
+      "design": "Windows で mv init と mv song を別プロセスから実行。音源と歌詞、song の画像で、存在しないファイルとフォルダーを試した。両コマンドで空の音源と音声以外のデータも使用。失敗した入力を正しいファイルに置き換え、同じ引数で再実行した。",
+      "results": [
+        {
+          "metric": "user_message",
+          "label": "冒頭に日本語と対象のファイルを表示した例（変更前は 4）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 14,
+          "n": 14
+        },
+        {
+          "metric": "located",
+          "label": "パスの誤りを復旧情報の required_inputs に記録した例（変更前は 3）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 10,
+          "n": 10
+        },
+        {
+          "metric": "conversion",
+          "label": "変換の失敗で確認項目と終了コードの案内を表示した例（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        },
+        {
+          "metric": "after_repair",
+          "label": "手動で入力を直して同じ出力先に再実行できた例",
+          "unit": "cases",
+          "stat": "count",
+          "value": 14,
+          "n": 14
+        }
+      ],
+      "headline": "14 例とも本文の冒頭で対象を示した。元のファイルは保持され、入力を直すと init の 6 例で音源の変換、song の 8 例で試写の作成ができた。",
+      "limitations": [
+        "平仮名と入力パスが先頭行に含まれることを検査。変換には FFmpeg、試写には合成音源・画像と 1 行の歌詞を使用した。復旧は手動で入力を差し替えた。"
+      ],
+      "not_measured": [
+        "OS 間の表示の差、利用者がエラーから復旧する時間、楽曲の品質"
+      ],
+      "source": "test_new_project.py と test_song.py でも回帰を検査。"
+    },
+    {
       "id": "eval.fx.timeline-inputs.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",

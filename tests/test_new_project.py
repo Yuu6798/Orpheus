@@ -58,17 +58,44 @@ def test_bad_lyrics_do_not_strand_a_half_created_project(tmp_path, capsys):
     assert (root / "project.json").read_bytes() == original
 
 
+@pytest.mark.parametrize("option", ["audio", "lyrics"])
+@pytest.mark.parametrize("folder", [True, False])
+def test_init_names_the_input_before_copying(tmp_path, capsys, option, folder):
+    root = tmp_path / "project"
+    paths = {"audio": audio(tmp_path), "lyrics": tmp_path / "歌詞.txt"}
+    paths["lyrics"].write_text("line", encoding="utf-8")
+    bad = paths[option]
+    bad.unlink()
+    if folder:
+        bad.mkdir()
+    reply = run(capsys, "init", root, "--audio", paths["audio"], "--lyrics", paths["lyrics"])
+    error = reply["error"]
+    assert error["code"] == ("INVALID_INPUT" if folder else "FILE_NOT_FOUND")
+    item, = error["recovery"]["required_inputs"]
+    assert item["path"] == str(bad) and item["id"] == option
+    assert item["status"] == ("invalid" if folder else "missing")
+    assert f"--{option}" in error["message"] and str(bad) in error["message"]
+    assert {p.name for p in root.iterdir()} == {".lock"}
+
+
 def test_bad_audio_preserves_original_and_allows_retry(tmp_path, capsys):
     root = tmp_path / "project"
     src = tmp_path / "input.wav"
     src.write_bytes(b"not audio")
     lines = tmp_path / "text.txt"
     lines.write_text("test", encoding="utf-8")
-    args = ("init", root, "--audio", src, "--lyrics", lines)
+    args = ("init", root, "--audio", src, "--lyrics", lines, "--start", "0.1", "--duration", "0.5")
     error = run(capsys, *args)["error"]
     assert error["code"] == "PROCESS_FAILED"
     assert error["details"]["source_audio"] == str(src)
     assert "log" not in error["details"]
+    first, diagnostic = error["message"].split("\n", 1)
+    assert str(src) in first and "再生" in first and "空き" in first
+    assert "--start" in first and "--duration" in first
+    assert "exited " + str(error["details"]["returncode"]) in diagnostic
+    action, = error["recovery"]["next_actions"]
+    assert action["id"] == "inspect_process" and "終了コード" in action["description"]
+    assert not action["automatic"] and error["recovery"]["resume"]["argv"] is None
     assert src.read_bytes() == b"not audio"
     assert {p.name for p in root.iterdir()} == {".lock"}
     audio(tmp_path)
