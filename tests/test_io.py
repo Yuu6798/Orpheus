@@ -7,7 +7,6 @@ import pytest
 
 from mv_pipeline.io import PipelineError, run
 
-
 ERROR_PREFIX = "[orpheus-render-error] "
 
 

@@ -6,8 +6,7 @@ VRM の設定を読む工程は、既定で bl_ext.user_default.vrm を有効に
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, read_json
-from . import StepResult, number, register, require
-from . import execution
+from . import StepResult, execution, number, register, require
 from .blender_ops import blender_addons
 from .motion_ops import _blender, _bone_prefix, _timeout
 
@@ -289,6 +288,7 @@ EXPRESSIONS_PARAMETERS = {"blender", "addons", "blender_extensions", "object", "
 def expression_binds(binds):
     """vrm.expressions の binds（{VRM の表情の名前: {形状キー: 重み}}）を確かめる。名前は VRM 1.0 の決まった表情だけ、重みは 0〜1。"""
     import math
+
     from ..blender_adapter.vrm_expressions import PRESETS
     if not isinstance(binds, dict) or not binds:
         raise ToolError(f"binds は {{VRM の表情の名前: {{形状キー: 重み}}}} にしてください: {binds!r}")
@@ -416,10 +416,10 @@ EXPORT_PARAMETERS = {"blender", "addons", "blender_extensions", "jpeg_quality", 
                   "meta_from（元の VRM）があれば、メタの名前・版・作者を写す（.blend に残らないことがあるため）。jpeg_quality（1〜100）で"
                   "材質の画像を JPEG にして埋め込み直す。書き出した VRM は check.vrm と同じ検査にかけ、check に残す。元のファイルは変えない")
 def export(inputs, parameters, outputs, context):
+    from .. import vrm
     from ..blender_adapter import launcher
     from ..blender_adapter.vrm_export import left_out
     from ..io import atomic_json
-    from .. import vrm
     require(inputs, ("blend",), "vrm.export")
     armature = _check(parameters, EXPORT_PARAMETERS, outputs, ("vrm", "blend", "report"), "vrm.export")
     quality = number(parameters, "jpeg_quality", 0, minimum=0, integer=True)

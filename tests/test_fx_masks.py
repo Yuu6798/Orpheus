@@ -9,6 +9,7 @@ from PIL import Image
 cv2 = pytest.importorskip("cv2")
 
 from fx_synth import run_cli  # noqa: E402
+
 from mv_pipeline.fx import masks  # noqa: E402
 from mv_pipeline.io import PipelineError, read_json  # noqa: E402
 

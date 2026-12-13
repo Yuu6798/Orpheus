@@ -2,17 +2,16 @@
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
+from pathlib import Path
 from urllib.parse import unquote
 
 import numpy as np
-from PIL import Image
 import pytest
-
 from model3d.character_review_sheet import VIEW_LABELS
+from PIL import Image
 
 
 @pytest.mark.blender

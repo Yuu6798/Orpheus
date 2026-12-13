@@ -1,7 +1,7 @@
 """順番が大切な歌詞計測。試験用 PNG だけを使う。"""
 import hashlib
-from pathlib import Path
 import threading
+from pathlib import Path
 
 import pytest
 from PIL import Image

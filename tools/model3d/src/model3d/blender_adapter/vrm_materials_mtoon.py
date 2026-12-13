@@ -1,11 +1,11 @@
 """Blender と VRM Add-on で、指定材質を MToon に変換し、同値の材質と画像を統合する。"""
 
 import argparse
-from array import array
 import hashlib
 import json
-from pathlib import Path
 import sys
+from array import array
+from pathlib import Path
 
 
 def mtoon_of(material):

@@ -3,7 +3,6 @@ from itertools import product
 
 import pytest
 from jsonschema import Draft202012Validator
-
 from model3d import ops
 from model3d.io import atomic_json
 

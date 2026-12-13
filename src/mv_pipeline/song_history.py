@@ -1,20 +1,19 @@
 """Portable, content-addressed snapshots of complete, local mv song projects."""
-from contextlib import contextmanager
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import stat
-from tempfile import TemporaryDirectory
 import unicodedata
-from zipfile import BadZipFile, LargeZipFile, ZIP_STORED, ZipFile
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZIP_STORED, BadZipFile, LargeZipFile, ZipFile
 
 from .creation import _install_file, occupied
 from .io import PipelineError
 from .validate import require
-
 
 _FORMAT = "orpheus-song-history/1"
 _INDEX = "history.json"

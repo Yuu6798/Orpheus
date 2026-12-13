@@ -5,7 +5,6 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
-
 from m3d_helpers import stand_in_executable
 from model3d.blender_adapter import cloth_follow as cf
 from model3d.blender_adapter import cloth_over as co

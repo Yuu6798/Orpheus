@@ -4,7 +4,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
 from m3d_helpers import stand_in_executable
 from model3d.blender_adapter.cloth_smooth_weights import smooth_weights
 from model3d.executor import run_recipe

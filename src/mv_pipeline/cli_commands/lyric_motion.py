@@ -1,7 +1,7 @@
 """Transparent RGBA frames driven by individually timed glyphs."""
+import math
 from functools import lru_cache
 from pathlib import Path
-import math
 
 from ..io import atomic_json, read_json
 from ..lyric_motion import LyricMotion

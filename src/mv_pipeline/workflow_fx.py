@@ -30,7 +30,7 @@ def _path(base, value, label):
 
 
 def _run(folder, kind, size, interval):
-    from .workflow import _object, _file_hash
+    from .workflow import _file_hash, _object
     manifest = _object(folder / "manifest.json")
     require(manifest.get("schema_version") == "fx-run/0.1" and manifest.get("kind") == kind,
             f"Not a {kind} run: {folder}")
@@ -60,8 +60,8 @@ def _run(folder, kind, size, interval):
 
 
 def _overlay_inputs(manifest, base, background, size):
-    from .workflow import _file_hash
     from .fx import overlay
+    from .workflow import _file_hash
     record = _mapping(manifest["overlay"], "overlay")
     source = _mapping(record["base"], "overlay.base")
     _file_hash(background, source.get("sha256"))
@@ -95,6 +95,7 @@ def _uncovered_lyrics(layers, measured_indices, base, timeline, fps):
     be baked into and measured as one caption sequence instead.
     """
     import numpy as np
+
     from .fx import overlay
     first = min(measured_indices)
     if first == len(layers) - 1:
@@ -171,9 +172,9 @@ def _uncovered_lyrics(layers, measured_indices, base, timeline, fps):
 
 def _lyrics(timeline, overlay_layers, base, config, config_base, project=None, audio=None, audio_start=0.0, overlay_fps=None, *, check_visibility=True, check_confirmation=True):
     """Rebuild the alpha-derived timing and bind those exact frames to the overlay."""
-    from .workflow import _file_hash
-    from .gate import frames_timeline
     from .fx import overlay
+    from .gate import frames_timeline
+    from .workflow import _file_hash
     measured = _mapping(timeline.get("measured") or {}, "lyrics.measured")
     require(measured.get("tool") == "mv gate timeline", "Lyrics need mv gate timeline's measured alpha evidence")
     require(not measured.get("unseen_lines"), "Some lyric lines were not visible in the measured frames")
@@ -323,8 +324,9 @@ def _face_inputs(config, config_base, layers, record_base, timeline):
 
 
 def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media):
-    from .workflow import _object, _file_hash, _attempt, _set
-    from .fx import sequence_render, sequence_spec, timeline as timing
+    from .fx import sequence_render, sequence_spec
+    from .fx import timeline as timing
+    from .workflow import _attempt, _file_hash, _object, _set
 
     if not target.exists():
         return None

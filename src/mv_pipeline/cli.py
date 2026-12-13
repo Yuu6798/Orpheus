@@ -12,25 +12,25 @@ from orpheus_catalog.console import configure_output, write_stdout
 
 from . import __version__, cli_response
 from .cli_commands import _progress, _require_fx  # noqa: F401  # （以前の名前。各まとまりの処理が使う）
-from .cli_commands.fx import _fx_parser, fx_command
-from .cli_commands.dance import _dance_parser, dance_command
-from .cli_commands.gate import _gate_parser, gate_command
-from .cli_commands.handoff import _handoff_parser, handoff_command
-from .cli_commands.inspection import _inspect_parser, inspect_command
-from .cli_commands.workflow import _workflow_parser, workflow_command
-from .cli_commands.export import _export_parser, export_command
-from .cli_commands.sheet import _sheet_parser, sheet_command
-from .cli_commands.layer import _layer_parser, layer_command
-from .cli_commands.overlay import _overlay_parser, overlay_command
-from .cli_commands.deliver import _deliver_parser, deliver_command
 from .cli_commands.audio import _audio_parser, audio_command
 from .cli_commands.cue_editor import _cue_editor_parser, cue_editor_command
 from .cli_commands.cue_movie import _cue_movie_parser, cue_movie_command
-from .cli_commands.lyric_motion import _lyric_motion_parser, lyric_motion_command
+from .cli_commands.dance import _dance_parser, dance_command
+from .cli_commands.deliver import _deliver_parser, deliver_command
+from .cli_commands.export import _export_parser, export_command
+from .cli_commands.fx import _fx_parser, fx_command
+from .cli_commands.gate import _gate_parser, gate_command
+from .cli_commands.handoff import _handoff_parser, handoff_command
+from .cli_commands.inspection import _inspect_parser, inspect_command
+from .cli_commands.layer import _layer_parser, layer_command
 from .cli_commands.lipsync import _lipsync_parser, lipsync_command
+from .cli_commands.lyric_motion import _lyric_motion_parser, lyric_motion_command
 from .cli_commands.mora_draft import _mora_draft_parser, mora_draft_command
+from .cli_commands.overlay import _overlay_parser, overlay_command
+from .cli_commands.sheet import _sheet_parser, sheet_command
 from .cli_commands.song import _song_parser, song_command
 from .cli_commands.song_history import _song_history_parser, song_history_command
+from .cli_commands.workflow import _workflow_parser, workflow_command
 from .io import PipelineError, atomic_json, read_json
 from .runner import project_lock
 

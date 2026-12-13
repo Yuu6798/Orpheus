@@ -5,10 +5,8 @@ import math
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, read_json
-from . import StepResult, register, require
-from . import plan_parameters
+from . import StepResult, execution, plan_parameters, register, require
 from .parameter_schema import parameters
-from . import execution
 
 MARKS_PARAMETERS = {"dance", "landing", "extremes", "hits"}
 SCREEN_PARAMETERS = {"points", "frames", "margin", "dance", "strict", "report_only"}
@@ -139,7 +137,8 @@ def on_screen(settings, cameras, path=None):
     """コマごと・点ごとの画面の位置（x・y は 0〜1。0 が左・上）と奥行き（m。負はカメラの後ろ）と、画面の中か。"""
     import numpy as np
 
-    from ..blender_adapter.fx_events import EventError, Path as BonePath
+    from ..blender_adapter.fx_events import EventError
+    from ..blender_adapter.fx_events import Path as BonePath
     from ..shot_plan import project
     width, height = (float(v) for v in cameras["resolution"])
     by_T = {frame["T"]: frame for frame in cameras["frames"]}

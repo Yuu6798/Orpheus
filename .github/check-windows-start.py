@@ -1,10 +1,9 @@
 """Exercise the interactive launcher's error routes without opening a browser or pausing."""
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 

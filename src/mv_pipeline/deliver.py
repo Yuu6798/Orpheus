@@ -57,7 +57,7 @@ from pathlib import Path
 from . import media
 from .fx import probe
 from .io import PipelineError, atomic_json, sha256
-from .io import same_file as _same_file   # 以前の名前
+from .io import same_file as _same_file  # 以前の名前
 
 SCHEMA = "deliver-join/0.1"
 REVIEW_SCHEMA = "deliver-review/0.1"

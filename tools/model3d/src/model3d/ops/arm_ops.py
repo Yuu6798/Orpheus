@@ -10,8 +10,7 @@ import math
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, read_json
-from . import StepResult, number, register, require
-from . import execution
+from . import StepResult, execution, number, register, require
 
 BAKE_ROLL_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "bake_roll.py"
 ARM_PINCH_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "arm_pinch.py"

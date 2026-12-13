@@ -20,7 +20,6 @@ from PIL import Image, ImageDraw
 from mv_pipeline import pipeline, validate, workflow
 from mv_pipeline.io import PipelineError, atomic_json, read_json, sha256
 
-
 DURATION = 8.0
 FPS = 30
 RATE = 48000

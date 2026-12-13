@@ -1,10 +1,10 @@
 """Smoke-test an sdist-built wheel without a development install, Node, or private assets."""
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import zipfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 

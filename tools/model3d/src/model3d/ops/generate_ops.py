@@ -2,8 +2,7 @@
 
 from ..adapters import process
 from ..io import ToolError, atomic_json, read_json, resolve_path
-from . import StepResult, number, register, require
-from . import starter_parameters
+from . import StepResult, number, register, require, starter_parameters
 
 
 def _config(parameters, context):

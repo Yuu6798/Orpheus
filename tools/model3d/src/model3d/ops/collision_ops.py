@@ -7,9 +7,7 @@
 from pathlib import Path
 
 from ..io import ToolError, atomic_json
-from . import StepResult, number, register, require, selected
-from . import execution
-from . import starter_parameters
+from . import StepResult, execution, number, register, require, selected, starter_parameters
 
 
 @register("collision.push_out", capability=starter_parameters.PUSH_OUT,
@@ -17,6 +15,7 @@ from . import starter_parameters
           summary="collider の中にある頂点を面の外へ clearance だけ離す（select で役割の面の頂点だけ）。deltas は頂点ごとの移動量（座標系は工程の space。骨で動かす前の形に戻すのは別工程）")
 def push_out(inputs, parameters, outputs, context):
     import numpy as np
+
     from .. import checks, collide
     from ..mesh import Mesh
     require(inputs, ("mesh", "collider"), "collision.push_out")
@@ -113,8 +112,8 @@ def cuff_settings(parameters):
                   "Shrinkwrap（Outside）と、相手の筒から遠い頂点を止める頂点ウェイトの近接（gate_near〜gate_far）を付ける。腕は動かさない。"
                   "筒から離れた点が内側と判定されないかを報告に出す。元のファイルは変えない")
 def cuff_pushout(inputs, parameters, outputs, context):
-    from .arm_ops import _outputs, _run
     from ..io import read_json
+    from .arm_ops import _outputs, _run
     require(inputs, ("blend",), "collision.cuff_pushout")
     _outputs(outputs, ("blend", "report"), "collision.cuff_pushout")
     settings = cuff_settings(parameters)
@@ -155,9 +154,9 @@ def moves_summary(raw):
                   ".blend は変えない）: checks の 1 つごとに、メッシュ mesh の名前が prefix で始まるモディファイアを効かせたときと外したときの"
                   "頂点の位置を比べ、limit_mm を超えて動いた頂点のあるコマを数える。超えたコマがあれば不合格（要確認）。好みは判定しない")
 def check_pushout_moves(inputs, parameters, outputs, context):
+    from ..io import read_json
     from .arm_ops import COMMON, _frames, _name, _real, _refuse_unknown, _run
     from .check_ops import _finish
-    from ..io import read_json
     require(inputs, ("blend",), "check.pushout_moves")
     _refuse_unknown(parameters, COMMON | {"checks", "frames", "step", "space", "strict", "report_only"}, "check.pushout_moves")
     items = parameters.get("checks")

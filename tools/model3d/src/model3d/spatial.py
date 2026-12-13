@@ -2,8 +2,8 @@
 
 格子に点を分け、問いの点の升目とその周りの升目だけを比べる。見つけた点より近い点が、探した升目の外にあり得る問いは、升目を
 1 周ずつ広げて探し直し、それでも残れば全部の点と比べる。距離は float64 で測り、同じ距離なら番号の小さい点を選ぶ。"""
-from functools import lru_cache
 import itertools
+from functools import lru_cache
 
 import numpy as np
 

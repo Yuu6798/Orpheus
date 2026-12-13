@@ -13,7 +13,6 @@ import numpy as np
 from ..io import PipelineError, input_error, read_json_file, safe_path, schema_error, schema_lines, sha256
 from . import spec as fxspec
 
-
 SCHEMA_VERSION = "fx-timeline/0.2"
 
 
@@ -118,7 +117,7 @@ def _timeline_validator(version):
 
 
 def parse_timeline(raw, base_dir, path=None, digest=""):
-    from ..dance import beats as dancebeats            # 拍の格子と時刻の参照は dance と同じ書き方
+    from ..dance import beats as dancebeats  # 拍の格子と時刻の参照は dance と同じ書き方
 
     version = raw.get("schema_version") if isinstance(raw, dict) else None
     if not isinstance(version, str) or version not in _SCHEMAS:

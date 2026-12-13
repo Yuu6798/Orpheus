@@ -7,8 +7,7 @@ import time
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, resolve_path, sha256
-from . import StepResult, number, register
-from . import execution
+from . import StepResult, execution, number, register
 
 ASSEMBLE_PARAMETERS = {"ffmpeg", "frames_dir", "range", "fps", "audio_start", "fade_in", "fade_out", "crf", "preset",
                        "audio_bitrate", "timeout"}

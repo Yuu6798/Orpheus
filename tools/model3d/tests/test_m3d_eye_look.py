@@ -5,7 +5,6 @@ import math
 from pathlib import Path
 
 import pytest
-
 from m3d_helpers import stand_in_executable
 from model3d.blender_adapter import eye_look, eye_math
 from model3d.io import atomic_json

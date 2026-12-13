@@ -9,6 +9,7 @@ import pytest
 cv2 = pytest.importorskip("cv2")
 
 from fx_synth import run_cli  # noqa: E402
+
 from mv_pipeline import dance, media  # noqa: E402
 from mv_pipeline.dance import beats, clips, compose, demo, fit, plan, runs  # noqa: E402
 from mv_pipeline.dance import spec as dancespec  # noqa: E402
@@ -449,9 +450,10 @@ def test_plan_prints_the_resolved_times_as_tables(shot, capsys):
 
 
 def run_cli_text(*args):
-    from mv_pipeline.cli import main
     import contextlib
     import io
+
+    from mv_pipeline.cli import main
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = main([str(a) for a in args])

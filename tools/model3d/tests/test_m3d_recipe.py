@@ -4,7 +4,6 @@ import threading
 from pathlib import Path
 
 import pytest
-
 from m3d_helpers import box
 from model3d import contracts, executor, recipe
 from model3d.io import ToolError, atomic_json, read_json, sha256

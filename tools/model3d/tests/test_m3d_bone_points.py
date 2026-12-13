@@ -6,7 +6,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
 from m3d_helpers import stand_in_executable
 from model3d import contracts
 from model3d.blender_adapter import bone_path

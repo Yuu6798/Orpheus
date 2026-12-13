@@ -5,7 +5,6 @@
 import json
 
 import pytest
-
 from m3d_helpers import box, run_cli
 from model3d import contracts, demo, executor, recipe, semantic
 from model3d.io import ToolError, atomic_json, read_json

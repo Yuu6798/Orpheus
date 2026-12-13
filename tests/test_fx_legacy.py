@@ -6,8 +6,8 @@ import threading
 import time
 
 import pytest
-
 from fx_synth import run_cli
+
 from mv_pipeline.fx import legacy, probe
 from mv_pipeline.io import PipelineError, read_json, sha256
 

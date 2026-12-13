@@ -3,7 +3,6 @@ import math
 
 import numpy as np
 
-
 POINT_ARRAYS = {"pred_keypoints_3d": (70, 3), "pred_cam_t": (3,)}
 CONTINUOUS = {**POINT_ARRAYS, "pred_keypoints_2d": (70, 2), "bbox": (4,)}
 FLAGS = ("valid", "used_full_image_box")

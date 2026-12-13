@@ -2,12 +2,11 @@
 import os
 from pathlib import Path
 
-from PIL import Image
 import pytest
-
 from m3d_helpers import run_cli
 from model3d.blender_adapter.launcher import run_blender
 from model3d.io import atomic_json, read_json
+from PIL import Image
 
 
 @pytest.mark.blender

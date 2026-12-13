@@ -1,7 +1,6 @@
 """工程が実際に読む項目と、目の作り直しに表示する引数の照合。"""
 import pytest
 from jsonschema import Draft202012Validator
-
 from model3d import eye_check, ops
 from model3d.ops import eye_ops, vrm_ops
 

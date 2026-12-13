@@ -242,7 +242,7 @@ def run(args, log=None, cwd=None):
             log_error = f"Could not write log {log}: {error}"
     if result.returncode:
         details = [_render_error_summary(result.stderr), result.stderr[-2500:], log_error]
-        from .recovery import action, absolute
+        from .recovery import absolute, action
         evidence = {"argv": [str(a) for a in args], "cwd": absolute(cwd or Path.cwd()),
                     "returncode": result.returncode}
         if log and not log_error:

@@ -3,12 +3,11 @@ import json
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
 import pytest
-
 from model3d import executor
 from model3d.cylinder_map import coordinate_frame
 from model3d.io import ToolError, atomic_json
+from PIL import Image
 
 
 def test_recipe_unwraps_front_seam_and_preserves_outer_surface(tmp_path):

@@ -1,9 +1,9 @@
 """A local timing editor preserves the original script and hands off to both renderers."""
-from argparse import Namespace
 import json
-from pathlib import Path
 import re
 import wave
+from argparse import Namespace
+from pathlib import Path
 
 import pytest
 
@@ -11,7 +11,6 @@ from mv_pipeline import cli
 from mv_pipeline.cli_commands.cue_editor import cue_editor_command
 from mv_pipeline.io import atomic_json
 from orpheus_catalog.capability_catalog import build_catalog, search_catalog
-
 
 SAMPLE = Path(__file__).parents[1] / "examples/lyric-motion/timing.json"
 

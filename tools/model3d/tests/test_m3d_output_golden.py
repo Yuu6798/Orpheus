@@ -24,7 +24,6 @@ from pathlib import Path
 import numpy as np
 import PIL
 import pytest
-
 from model3d.io import atomic_json, read_json
 
 RECORD = Path(os.environ.get("ORPHEUS_GOLDEN_DIR", Path(__file__).parent / "data")) / "output_golden_model3d.json"

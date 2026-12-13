@@ -43,7 +43,6 @@ import re
 import subprocess
 from pathlib import Path
 
-
 from ..fx.probe import decode
 from ..io import PipelineError, atomic_json, schema_lines, sha256
 from ..media import ffmpeg

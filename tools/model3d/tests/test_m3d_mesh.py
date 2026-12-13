@@ -4,11 +4,20 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
 from m3d_helpers import box, parts_npz
 from model3d.io import ToolError
-from model3d.mesh import (Mesh, canonical_signature, check_profile, extrude_profile, read_obj, read_parts, remap_rig_weights, transform,
-                          weld, write_obj)
+from model3d.mesh import (
+    Mesh,
+    canonical_signature,
+    check_profile,
+    extrude_profile,
+    read_obj,
+    read_parts,
+    remap_rig_weights,
+    transform,
+    weld,
+    write_obj,
+)
 
 FIXTURE = Path(__file__).parent / "data" / "jscad" / "cases.json"
 
@@ -144,6 +153,7 @@ def test_weld_remaps_vertex_colors(tmp_path):
 @pytest.mark.parametrize("center, expected", [("mean", [0.5, 0.5]), ("first", [1.0, 0.0])])
 def test_weld_remaps_bound_rig_weights_with_the_geometry_rule(center, expected):
     import copy
+
     from model3d import checks
     mesh = Mesh([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0]], [[0, 1, 2], [3, 1, 2]])
     rig = {"schema_version": "model3d-rig/0.1", "x_note": "preserve me",
@@ -165,6 +175,7 @@ def test_weld_remaps_bound_rig_weights_with_the_geometry_rule(center, expected):
 
 def test_weight_remapping_rejects_unbound_wrong_or_invalid_source_and_mapping():
     import copy
+
     from model3d import demo
     mesh = demo.sash_mesh()
     welded, report = weld(mesh, 1e-6)

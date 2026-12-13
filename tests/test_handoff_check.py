@@ -3,9 +3,9 @@ import json
 
 import numpy as np
 import pytest
+from fx_synth import run_cli
 from PIL import Image
 
-from fx_synth import run_cli
 from mv_pipeline import handoff
 from mv_pipeline.io import PipelineError
 

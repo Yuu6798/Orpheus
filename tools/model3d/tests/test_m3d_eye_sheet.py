@@ -6,14 +6,13 @@ import math
 from pathlib import Path
 
 import pytest
-from PIL import Image
-
 from m3d_helpers import stand_in_executable
 from model3d import eye_sheet
 from model3d.blender_adapter import eye_math
 from model3d.blender_adapter import eye_sheet as drawer
 from model3d.blender_adapter.face_sheet import image_names
 from model3d.io import atomic_json
+from PIL import Image
 
 
 def test_gaze_turns_the_eye_bones_by_slide_over_radius():

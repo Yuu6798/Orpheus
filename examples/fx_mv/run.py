@@ -20,7 +20,6 @@ from PIL import Image, ImageDraw, ImageFont
 from mv_pipeline import cli, workflow
 from mv_pipeline.io import PipelineError, atomic_json, read_json
 
-
 DURATION = 8
 FPS = 12
 RATE = 48000

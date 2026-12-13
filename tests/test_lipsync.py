@@ -5,7 +5,6 @@ import pytest
 
 from mv_pipeline.lipsync import LipSync
 
-
 REST = dict.fromkeys("AIUEOM", 0.0)
 
 

@@ -3,10 +3,8 @@
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, resolve_path, sha256
-from . import StepResult, number, register, require
-from . import plan_parameters
+from . import StepResult, execution, number, plan_parameters, register, require
 from .parameter_schema import parameters
-from . import execution
 
 
 @register("plan.lights", inputs=("plan", "keys"), outputs=("track", "report"),

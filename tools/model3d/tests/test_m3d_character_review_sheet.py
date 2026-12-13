@@ -2,10 +2,9 @@ from html.parser import HTMLParser
 from urllib.parse import unquote
 
 import pytest
-from PIL import Image
-
 from model3d.character_review_sheet import VIEW_LABELS, write_character_review_sheet
 from model3d.io import ToolError
+from PIL import Image
 
 
 class SheetParser(HTMLParser):

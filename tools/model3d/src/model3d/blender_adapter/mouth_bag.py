@@ -1,12 +1,12 @@
 """唇の裏の開いた輪に、形状キーと骨の重みを引き継ぐ内壁とふたを作る。"""
 
 import argparse
-from itertools import accumulate, pairwise
 import json
 import math
 import os
-from pathlib import Path
 import sys
+from itertools import accumulate, pairwise
+from pathlib import Path
 
 import numpy as np
 

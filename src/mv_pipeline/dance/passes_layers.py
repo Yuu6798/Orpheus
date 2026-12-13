@@ -4,8 +4,8 @@ import numpy as np
 
 from ..io import PipelineError
 from . import space
-from .passes_spec import clock_at, color_at, level_at, segment_value
 from .passes_scene import card_layer, read_image
+from .passes_spec import clock_at, color_at, level_at, segment_value
 
 
 def sprite_layers(data, plan, T, where):

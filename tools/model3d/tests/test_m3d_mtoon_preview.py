@@ -7,7 +7,6 @@ from types import SimpleNamespace as Namespace
 
 import pytest
 from m3d_helpers import stand_in_executable
-
 from model3d import executor
 from model3d.blender_adapter.mtoon_preview import _shape_keys, shading_bounds
 from model3d.io import ToolError, atomic_json

@@ -10,7 +10,7 @@ import numpy as np
 
 from . import checks, spatial
 from .io import ToolError, sha256
-from .mesh import UNIT_FACTORS, Mesh, _npz_arrays, _part_names, _check_part_geometry
+from .mesh import UNIT_FACTORS, Mesh, _check_part_geometry, _npz_arrays, _part_names
 
 
 def face_centroids(vertices, faces):

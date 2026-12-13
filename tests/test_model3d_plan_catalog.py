@@ -4,7 +4,8 @@ from types import ModuleType
 
 import pytest
 
-from orpheus_catalog import capability_catalog as catalog, docs_reader
+from orpheus_catalog import capability_catalog as catalog
+from orpheus_catalog import docs_reader
 
 
 def test_no_plan_advertised_for_older_registry(monkeypatch):

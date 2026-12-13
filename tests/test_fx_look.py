@@ -11,9 +11,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from fx_synth import FULL, make_project, run_cli, spec_dict
 from PIL import Image
 
-from fx_synth import FULL, make_project, run_cli, spec_dict
 from mv_pipeline import fx
 from mv_pipeline.fx import color
 from mv_pipeline.fx import look as fxlook

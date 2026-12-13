@@ -120,6 +120,7 @@ def test_the_gate_reports_how_long_the_picture_stays_after_the_sound(tmp_path):
 def test_a_late_audio_stream_is_measured_on_the_picture_timeline(tmp_path):
     """音の流れが映像より 2 秒遅れて始まる動画（mp4 の編集リスト）: 音の終わりは映像の最初のコマから数える（Codex の指摘）。"""
     import subprocess
+
     from mv_pipeline import media
     song = _wav(tmp_path / "song.wav", [(2.5, 0.5), (2.5, 0.0)])
     aligned = _video(tmp_path, song, 5.0)
@@ -138,6 +139,7 @@ def test_a_late_audio_stream_is_measured_on_the_picture_timeline(tmp_path):
 @pytest.mark.parametrize("parts,expected", [([(2.0, 0.5)], "warn"), ([(1.5, 0.5), (0.5, 0.0)], "pass")])
 def test_system_and_bundled_decoders_agree_on_tail_decision(tmp_path, monkeypatch, parts, expected):
     import shutil
+
     from mv_pipeline.ffmpeg_runtime import bundled_ffmpeg
     bundle, system = bundled_ffmpeg(), shutil.which("ffmpeg")
     if not bundle or not system or bundle == system:

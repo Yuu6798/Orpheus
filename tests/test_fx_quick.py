@@ -11,6 +11,7 @@ import pytest
 cv2 = pytest.importorskip("cv2")
 
 import fx_synth  # noqa: E402
+
 from mv_pipeline.fx import camera, quick, sequence  # noqa: E402
 from mv_pipeline.fx import spec as fxspec  # noqa: E402
 from mv_pipeline.io import PipelineError  # noqa: E402
@@ -316,8 +317,9 @@ def test_cli_quick_prints_a_short_summary(tmp_path):
                                        "--focus", "0.3,0.4", "--zoom", "9", "--json")
     assert code == 0 and result["made"] == "written" and result["size"] == [320, 180]
     assert any("1.5 倍" in w for w in result["warnings"]) and len(json.dumps(result, ensure_ascii=False)) < 2500
-    import io
     import contextlib
+    import io
+
     from mv_pipeline import cli
     stdout = io.StringIO()
     with contextlib.redirect_stdout(stdout):

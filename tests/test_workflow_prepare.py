@@ -1,16 +1,16 @@
 """Preparation has no renderer side effects; supplied records stay content-bound."""
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
+from test_workflow_fx import build
 
 from mv_pipeline import workflow
 from mv_pipeline.io import atomic_json, read_json, sha256
 from mv_pipeline.workflow_prepare import prepare
-from test_workflow_fx import build
 
 
 @pytest.fixture(scope="module")

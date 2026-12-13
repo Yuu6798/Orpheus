@@ -8,6 +8,7 @@ import pytest
 cv2 = pytest.importorskip("cv2")
 
 from fx_synth import make_project, spec_dict, write_spec  # noqa: E402
+
 from mv_pipeline import fx, media  # noqa: E402
 from mv_pipeline.fx import render, timeline  # noqa: E402
 from mv_pipeline.fx import spec as fxspec  # noqa: E402

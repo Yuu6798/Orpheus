@@ -3,14 +3,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 from m3d_helpers import stand_in_executable
-
 from model3d import executor
 from model3d.blender_adapter.eye_emissive_mask import eye_mask
 from model3d.blender_adapter.face_normals import crown_normals
 from model3d.io import ToolError, atomic_json
 from model3d.ops.face_ops import crown_normals_settings
 from model3d.ops.texture_ops import eye_emissive_settings
-
 
 CROWN = {"objects": ["Hair"], "centre": [0, 0, 0], "radii": [1, 2, 2], "height": [0, 2], "weight": 1}
 EYE = {"material": "Eyes", "iris_box": [0, 0, 0.75, 0.5]}

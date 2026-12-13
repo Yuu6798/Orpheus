@@ -7,7 +7,8 @@ import pytest
 
 pytest.importorskip("model3d")
 
-from model3d.blender_adapter import launcher, vrm_avoid_hair_arm as hair
+from model3d.blender_adapter import launcher
+from model3d.blender_adapter import vrm_avoid_hair_arm as hair
 from model3d.io import ToolError
 from model3d.ops import get
 

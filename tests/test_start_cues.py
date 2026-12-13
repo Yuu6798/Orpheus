@@ -1,8 +1,8 @@
 """The desktop timing tool produces a new edit folder, never a reviewed song."""
 import json
-from pathlib import Path
 import threading
 import wave
+from pathlib import Path
 
 import pytest
 

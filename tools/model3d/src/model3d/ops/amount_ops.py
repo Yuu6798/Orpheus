@@ -3,8 +3,7 @@
 import math
 
 from ..io import ToolError
-from . import register, require
-from . import execution
+from . import execution, register, require
 
 PARAMETERS = {"sections", "grid", "marks", "dance", "speeds", "rise", "facing", "holds", "strict", "report_only"}
 

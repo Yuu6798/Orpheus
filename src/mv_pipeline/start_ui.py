@@ -1,10 +1,10 @@
 """The optional single-window file picker for Orpheus. No server, browser plug-in or separate renderer."""
-from pathlib import Path
 import queue
 import threading
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
 import webbrowser
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
 
 from PIL import ImageTk
 

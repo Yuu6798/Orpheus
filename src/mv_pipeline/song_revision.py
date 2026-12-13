@@ -1,12 +1,12 @@
 """Read-only song revisions. Reuse only validated, local artifacts in a new project."""
 
 import hashlib
-from io import BytesIO
 import json
-from pathlib import Path
 import re
 import shutil
 import sys
+from io import BytesIO
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import PIL

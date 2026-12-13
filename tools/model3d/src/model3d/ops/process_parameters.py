@@ -2,7 +2,6 @@
 
 from ..blender_adapter.launcher import ADDON_MODULE
 
-
 _PATH = {"type": "string", "minLength": 1}
 _COMMON = {"cwd": {**_PATH, "description": "実行時の作業フォルダー。"},
            "timeout": {"type": ["number", "null"], "exclusiveMinimum": 0, "description": "実行時間の上限（秒）。"}}

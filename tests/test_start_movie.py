@@ -1,11 +1,11 @@
 """The desktop sends the editor's timing file to a movie without reusing any song confirmation."""
 
-from pathlib import Path
 import threading
 import wave
+from pathlib import Path
 
-from PIL import Image
 import pytest
+from PIL import Image
 
 from mv_pipeline import cli, start
 from mv_pipeline.io import PipelineError, atomic_json, read_json

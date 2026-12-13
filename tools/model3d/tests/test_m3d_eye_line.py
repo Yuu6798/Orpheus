@@ -5,10 +5,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from model3d import eye_line
 from model3d.io import ToolError, atomic_json
+from PIL import Image
 
 SETTINGS = {**eye_line.DEFAULTS, "eyes": [[90, 40], [110, 160]], "end_y": 60.0, "erase_rows": [52, 75], "erase_columns": [30, 170],
             "sag": 8.0, "thickness": 6.0, "wing": {"length": 6.0, "angle_deg": 28.0, "width": 3.0},
@@ -278,6 +277,7 @@ def test_closed_eye_line_rejects_bad_strokes_and_fills(tmp_path, parameters, mes
 
 def test_the_step_with_the_old_settings_writes_the_same_pixels_as_before(tmp_path):
     import hashlib
+
     from model3d.ops import get
     Image.fromarray(skin_with_thin_lines().astype(np.uint8)).save(tmp_path / "closed.png")
     parameters = {k: SETTINGS[k] for k in ("eyes", "end_y", "erase_rows", "erase_columns", "sag", "thickness", "wing", "lashes", "close_px")}

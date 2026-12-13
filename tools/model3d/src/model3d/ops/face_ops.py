@@ -13,8 +13,7 @@ import re
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, read_json, sha256
-from . import StepResult, register, require
-from . import execution
+from . import StepResult, execution, register, require
 
 EXPORT_MESH_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "mesh_export.py"
 MOUTH_BAG_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "mouth_bag.py"
@@ -255,6 +254,7 @@ def face_shapes_settings(parameters):
                   "名前ごとの動き（世界の座標、m）の npz。部品の箱と動かす量に既定は無い（頭ごとに決める）")
 def face_shapes(inputs, parameters, outputs, context):
     import numpy as np
+
     from .. import face_shapes as computed
     from ..mesh import _npz_arrays
     require(inputs, ("mesh",), "model.face_shapes")
@@ -816,6 +816,7 @@ def _read_texture(path, keep_alpha):
 def _head_arrays(path, keys):
     """頭のメッシュの npz（model.export_mesh）の配列を読み、形と番号の範囲を確かめる。"""
     import numpy as np
+
     from ..mesh import _npz_arrays
     arrays = _npz_arrays(path, "頭のメッシュの npz", list(keys))
     co = arrays["co"]
@@ -845,6 +846,7 @@ def _head_arrays(path, keys):
                   "画素を暗い赤に、舌（tongue の島）を明るい赤に塗る。外から見える面が使う画素には触らない。口のまわりの箱と部品の見つけ方に既定は無い")
 def mouth_inside(inputs, parameters, outputs, context):
     from PIL import Image
+
     from .. import mouth
     require(inputs, ("mesh", "texture"), "texture.mouth_inside")
     settings = mouth_inside_settings(parameters)
@@ -907,6 +909,7 @@ def mouth_check_settings(parameters):
                   "真ん中の断面の絵。口を開ける形を作る前に、頭の候補を選ぶため")
 def check_mouth(inputs, parameters, outputs, context):
     from PIL import Image
+
     from .. import mouth
     require(inputs, ("mesh",), "check.mouth")
     settings = mouth_check_settings(parameters)

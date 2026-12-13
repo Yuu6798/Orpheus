@@ -5,7 +5,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
 from model3d import title
 from model3d.io import ToolError, atomic_json, sha256
 
@@ -140,8 +139,8 @@ def test_blit_applies_the_cover_twice_like_the_prototype_unless_blend_is_over():
 
 
 def test_image_layers_get_room_for_the_shadow_and_the_glow(tmp_path):
-    from PIL import Image
     from model3d.ops import title_ops
+    from PIL import Image
     Image.new("RGBA", (8, 8), (255, 40, 40, 255)).save(tmp_path / "opaque.png")    # 透けの無い画像（全面が覆い）
     glow = {"color": [0, 0, 255], "blur": 2, "amount": 0.8}
     layer = title_ops.layer_settings({"image": "opaque.png", "center": [30, 20], "glow": glow}, 0, tmp_path)

@@ -2,7 +2,6 @@
 import json
 
 import pytest
-
 from test_image_gemini_batch import _load_batch_mod, _make_packet, _png_bytes
 
 

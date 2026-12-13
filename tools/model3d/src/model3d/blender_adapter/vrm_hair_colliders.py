@@ -3,9 +3,8 @@
 import argparse
 import json
 import math
-from pathlib import Path
 import sys
-
+from pathlib import Path
 
 SCHEMA = "model3d-vrm-hair-colliders/0.1"
 SHOULDERS = "HairShoulders"

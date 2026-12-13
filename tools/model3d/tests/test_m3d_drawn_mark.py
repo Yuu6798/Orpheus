@@ -4,10 +4,9 @@ import json
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from model3d import color_marks
 from model3d.io import ToolError
+from PIL import Image
 
 SKIN, LINE = [240.0, 200.0, 180.0], [200.0, 90.0, 90.0]
 RULE = {"red_minus_green_above": 45, "red_above": 120, "green_below": 190}

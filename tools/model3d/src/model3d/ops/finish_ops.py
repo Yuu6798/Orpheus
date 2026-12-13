@@ -6,8 +6,7 @@ import time
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, resolve_path, sha256
-from . import StepResult, number, register
-from . import execution
+from . import StepResult, execution, number, register
 
 PANEL_PARAMETERS = {"frames_dir", "range", "fps", "frames_b_dir", "frames_c_dir", "out_dir", "reference_height", "panels", "line"}
 SOURCES = ("main", "b", "c")

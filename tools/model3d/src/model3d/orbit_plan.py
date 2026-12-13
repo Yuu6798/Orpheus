@@ -45,7 +45,8 @@ import numpy as np
 
 from .blender_adapter.point_track import PathError, Samples
 from .io import ToolError
-from .stage_plan import Camera, Clock, _ranges, ease as plan_ease, find, inside, smoothstep, spans  # noqa: F401  # （smoothstep は以前の名前）
+from .stage_plan import Camera, Clock, _ranges, find, inside, smoothstep, spans  # noqa: F401  # （smoothstep は以前の名前）
+from .stage_plan import ease as plan_ease
 
 
 def _clamped(u):

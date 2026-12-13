@@ -6,8 +6,7 @@ import zipfile
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, atomic_npz
-from . import StepResult, number, register, require
-from . import execution
+from . import StepResult, execution, number, register, require
 
 FORMATS = ("sam3d_body",)
 PARAMETERS = {"format", "depth_window", "spike", "pitch_deg", "torso_back_deg", "contact", "contact_height", "step_split",
@@ -68,6 +67,7 @@ def _save_npz(path, **arrays):
           })
 def resample_keypoints(inputs, parameters, outputs, context):
     import numpy as np
+
     from .. import keypoint_resample
     operation = "motion.resample_keypoints"
     require(inputs, ("keypoints",), operation)
@@ -100,6 +100,7 @@ def resample_keypoints(inputs, parameters, outputs, context):
                   "points は x 右・y 奥・z 上・m・床 z=0 の npz（points・stance・focal）")
 def prepare_keypoints(inputs, parameters, outputs, context):
     import numpy as np
+
     from .. import motion
     require(inputs, ("keypoints",), "motion.prepare_keypoints")
     unknown = set(parameters) - PARAMETERS
@@ -196,6 +197,7 @@ def _edit_settings(edit, number_of_frames, position):
                   "区間は frames [開始, 終了) と前後の fade。stance と focal はそのまま引き継ぐ")
 def edit_keypoints(inputs, parameters, outputs, context):
     import numpy as np
+
     from .. import motion, motion_edit
     require(inputs, ("points",), "motion.edit_keypoints")
     unknown = set(parameters) - {"edits"}
@@ -322,7 +324,8 @@ JOIN_PARAMETERS = {"blender", "segments", "fps", "align", "bone_prefix", "armatu
                   "平均を原点（左右・前後）へずらす。最初の区間の本の .blend に全部のコマのキー（直線）を打ち直す。report の cuts は"
                   "切り替えのコマ。Blender は外部の実行ファイルなので再利用しない（毎回実行）")
 def join_clips(inputs, parameters, outputs, context):
-    from ..blender_adapter import join_clips as joiner, launcher
+    from ..blender_adapter import join_clips as joiner
+    from ..blender_adapter import launcher
     from ..io import read_json
     unknown = set(parameters) - JOIN_PARAMETERS
     if unknown:

@@ -6,7 +6,6 @@ from types import SimpleNamespace as N
 
 import numpy as np
 import pytest
-
 from m3d_helpers import stand_in_executable
 from model3d import checks
 from model3d.blender_adapter import jitter_sample

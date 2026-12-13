@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from mv_pipeline import ffmpeg_runtime as runtime, media
+from mv_pipeline import ffmpeg_runtime as runtime
+from mv_pipeline import media
 from mv_pipeline.io import PipelineError
 
 

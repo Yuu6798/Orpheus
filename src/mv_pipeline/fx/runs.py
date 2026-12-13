@@ -26,9 +26,9 @@ import traceback
 from contextlib import ExitStack
 from pathlib import Path
 
+from .. import fx
 from ..io import JsonReadError, PipelineError, RecoveryError, atomic_json, read_json, safe_path, sha256
 from ..runner import now, project_lock
-from .. import fx
 from . import VARIANTS, fingerprint, probe, timeline
 from . import spec as fxspec
 

@@ -1,7 +1,7 @@
 """Desktop handoff between an edited cue sheet and a local MP4."""
 
-from pathlib import Path
 import tkinter as tk
+from pathlib import Path
 from tkinter import filedialog, messagebox
 
 from PIL import Image, ImageTk

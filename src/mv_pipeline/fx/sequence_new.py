@@ -17,7 +17,7 @@
 import json
 from pathlib import Path
 
-from ..io import input_error, PipelineError, atomic_json
+from ..io import PipelineError, atomic_json, input_error
 from . import spec as fxspec
 from .sequence_spec import SCHEMA_VERSION, parse_timeline
 

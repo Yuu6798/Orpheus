@@ -2,7 +2,6 @@
 from types import SimpleNamespace
 
 import pytest
-
 from model3d import character_review
 from model3d.io import read_json
 from model3d.ops.character_review_ops import character_views

@@ -9,9 +9,10 @@ import pytest
 cv2 = pytest.importorskip("cv2")
 
 from fx_synth import make_project, run_cli, spec_dict, write_spec  # noqa: E402
+
 from mv_pipeline import fx, media  # noqa: E402
-from mv_pipeline.fx import compare, probe, render, runs  # noqa: E402
 from mv_pipeline.fx import assets as fxassets  # noqa: E402
+from mv_pipeline.fx import compare, probe, render, runs  # noqa: E402
 from mv_pipeline.fx import spec as fxspec  # noqa: E402
 from mv_pipeline.io import PipelineError, read_json, sha256  # noqa: E402
 

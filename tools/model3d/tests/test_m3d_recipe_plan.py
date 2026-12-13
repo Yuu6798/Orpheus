@@ -3,7 +3,6 @@ import json
 import subprocess
 
 import pytest
-
 from model3d import cli, executor, ops, recipe
 from model3d.io import atomic_json
 

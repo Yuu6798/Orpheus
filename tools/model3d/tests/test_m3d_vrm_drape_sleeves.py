@@ -7,13 +7,11 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from m3d_helpers import stand_in_executable
 from model3d import executor
 from model3d.blender_adapter.vrm_drape_sleeves import DEFAULTS, proximity, smooth_weights
 from model3d.io import ToolError, atomic_json
 from model3d.ops.vrm_ops import drape_settings
-
 
 PARAMETERS = {"chest": "Chest", "head": "Head", "left": [["Sleeve root", "Sleeve end"]], "back_axis": "+Y"}
 

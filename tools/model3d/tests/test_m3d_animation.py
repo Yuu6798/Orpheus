@@ -8,7 +8,6 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-
 from m3d_helpers import stand_in_executable
 from model3d import animation_check as ac
 from model3d.blender_adapter import animation_cloth_hair as cloth_hair

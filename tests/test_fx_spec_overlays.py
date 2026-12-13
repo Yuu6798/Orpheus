@@ -13,8 +13,10 @@ from PIL import Image
 cv2 = pytest.importorskip("cv2")
 
 from fx_synth import make_project, run_cli, spec_dict, write_spec  # noqa: E402
+
 from mv_pipeline import fx  # noqa: E402
-from mv_pipeline.fx import look as fxlook, layering, render, runs, spec_layers  # noqa: E402
+from mv_pipeline.fx import layering, render, runs, spec_layers
+from mv_pipeline.fx import look as fxlook  # noqa: E402
 from mv_pipeline.fx import overlay as fxoverlay  # noqa: E402
 from mv_pipeline.fx import spec as fxspec  # noqa: E402
 from mv_pipeline.io import PipelineError  # noqa: E402

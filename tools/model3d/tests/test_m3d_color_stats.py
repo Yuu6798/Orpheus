@@ -7,10 +7,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from model3d import color_stats
 from model3d.io import ToolError, atomic_json
+from PIL import Image
 
 
 def _save(path, rgb):

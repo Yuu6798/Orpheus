@@ -10,7 +10,8 @@ import pytest
 
 cv2 = pytest.importorskip("cv2")
 
-from mv_pipeline.gate import checks, faces as gatefaces  # noqa: E402
+from mv_pipeline.gate import checks  # noqa: E402
+from mv_pipeline.gate import faces as gatefaces
 from mv_pipeline.io import PipelineError  # noqa: E402
 
 WINDOW = 180 * 9 / 16 / 320          # zoom 1 の窓の幅（元画像の正規化座標）
@@ -175,6 +176,7 @@ def _make_png(path, width, height):
 
 def _make_video(path, width, height, rotation=None):
     import subprocess
+
     from mv_pipeline import media
 
     ff = str(media.ffmpeg())

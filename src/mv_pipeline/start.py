@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
-from datetime import datetime
-from pathlib import Path
 import re
 import secrets
 import sys
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
 
 from orpheus_catalog.console import configure_output
 
@@ -203,6 +203,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         import tkinter as tk
+
         from .start_ui import Window
     except ImportError:
         print("この Python では Tk を使えません。Tk 付きの Python か、画面を使わない orpheus-mv song を利用してください。",

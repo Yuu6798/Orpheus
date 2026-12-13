@@ -17,11 +17,11 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 STAGES = ("rebuild", "project_reference", "apply_texture", "render", "assemble")
 REBUILD_STAGES = ("import_mesh", "import_segmentation", "label_parts", "split_parts", "dump_geometry",
@@ -144,6 +144,7 @@ def face_projection_images(root, reused, atlas, face):
     checks the steps use, so a bad view, landmark, mask or a misspelled key stops here instead of after the long rebuild.
     """
     from PIL import Image
+
     from .io import ToolError, safe_path
     from .ops.texture_ops import color_match_settings, mask_from, projection_settings
     from .texture import check_boxes

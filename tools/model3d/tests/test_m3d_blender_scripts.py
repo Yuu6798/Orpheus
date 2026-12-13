@@ -7,7 +7,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from model3d import blender_adapter
 
 FOLDER = Path(blender_adapter.__file__).resolve().parent

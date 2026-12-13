@@ -6,7 +6,6 @@ from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
-
 from m3d_helpers import stand_in_executable
 from model3d.blender_adapter import separate_hands as sh
 from model3d.io import ToolError, atomic_json

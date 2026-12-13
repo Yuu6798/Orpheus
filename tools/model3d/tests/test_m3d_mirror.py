@@ -2,7 +2,6 @@
 なし）と、工程の受け渡しと要素の一覧（代役の Blender）。本物の Blender 5.2.4 での確かめは docs/model3d.md。"""
 import numpy as np
 import pytest
-
 from m3d_helpers import stand_in_executable
 from model3d import contracts
 from model3d.blender_adapter import pass_render

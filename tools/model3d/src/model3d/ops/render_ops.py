@@ -5,8 +5,7 @@ import math
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, resolve_path, sha256
-from . import StepResult, number, register, require
-from . import execution
+from . import StepResult, execution, number, register, require
 
 RENDER_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "stage_render.py"
 RENDER_PARAMETERS = {"blender", "resolution", "samples", "raytracing", "bloom", "bone_prefix", "fps", "camera", "outline", "stage",
@@ -191,6 +190,7 @@ def _stage_files(track, frames_dir, only):
     """描く工程がとばしうるコマのファイル（フォルダからの相対パス）。トラックがあればその並び（only で絞る）、無ければ並びは .blend の
     シーンで決まるので、フォルダにもうある f<T>.png の全部（only で絞る）。"""
     import re
+
     from ..blender_adapter.stage_render import frame_name
     if track is not None:
         return [frame_name(fr["T"]) for fr in track["frames"] if only is None or fr["T"] in only]
@@ -800,9 +800,8 @@ def _passes_key(inputs, settings, blender, addons, extensions, bones_used):
                   "Blender は外部の実行ファイルなので再利用しない（毎回実行）")
 def render_passes(inputs, parameters, outputs, context):
     from .. import contracts, render_inputs
-    from ..blender_adapter import launcher
+    from ..blender_adapter import launcher, stage_render
     from ..blender_adapter import pass_render as script
-    from ..blender_adapter import stage_render
     from ..io import read_json
     from .blender_ops import blender_addons
     from .motion_ops import _blender, _timeout

@@ -3,9 +3,7 @@
 import math
 
 from ..io import ToolError, atomic_json, read_json
-from . import StepResult, register, require, selected
-from . import execution
-from . import starter_parameters
+from . import StepResult, execution, register, require, selected, starter_parameters
 
 
 def _finish(report, outputs, parameters, label):
@@ -286,6 +284,7 @@ def _jitter_frames(inputs, parameters):
                   "Blender は外部の実行ファイルなので再利用しない")
 def check_jitter(inputs, parameters, outputs, context):
     from pathlib import Path
+
     from .. import checks
     from ..blender_adapter import launcher
     from ..blender_adapter.jitter_sample import SPACES, TOGGLE_TYPES
@@ -356,6 +355,7 @@ _MOTION_BASE = {"fps", "bend_min_deg", "contact_height", "skate_speed", "floor_t
 def check_motion(inputs, parameters, outputs, context):
     require(inputs, ("points",), "check.motion")
     import numpy as np
+
     from .. import checks
     from . import number
     motion_parameters = _MOTION_BASE | set(checks.MOTION_THRESHOLDS)
@@ -452,6 +452,7 @@ def frame_zone(value):
 def frame_sides(inputs, parameters, recipe_dir):
     """左右のコマの並び: 入力 left / right（描いたコマの一覧）か、パラメーター left_dir / right_dir（コマのフォルダ）。range で T を絞る。"""
     from pathlib import Path
+
     from .. import checks
     from ..io import resolve_path
     sides, sources = {}, {}
@@ -518,6 +519,7 @@ DRAWN_MARK_PARAMETERS = {"window", "reference_rule", "mark_rule", "close", "clos
 def drawn_mark_settings(parameters):
     """check.drawn_mark のパラメーターを確かめて、color_marks.mark_shift の設定にする。"""
     import math
+
     from .. import color_marks
     from . import number
     unknown = set(parameters) - DRAWN_MARK_PARAMETERS
@@ -576,6 +578,7 @@ def drawn_mark_settings(parameters):
 def check_drawn_mark(inputs, parameters, outputs, context):
     import numpy as np
     from PIL import Image
+
     from .. import color_marks
     from . import number
     require(inputs, ("reference", "image"), "check.drawn_mark")
@@ -634,6 +637,7 @@ def _int_list(value, key):
                   "matrix・value）を渡せばその中かで、渡さなければ全部が同じかで合否を出す。Blender は外部の実行ファイルなので再利用しない")
 def check_blend_match(inputs, parameters, outputs, context):
     from pathlib import Path
+
     from .. import blend_snapshot
     from ..blender_adapter import launcher
     from . import number
@@ -734,6 +738,7 @@ def _color_spots(value, where):
 def _color_items(value, side, parameters, recipe_dir):
     """left / right の絵の並び: 文字列（絵のパス）か {path | video と at, name, spots, crop}。"""
     from pathlib import Path
+
     from ..io import resolve_path
     if value is None:
         return []

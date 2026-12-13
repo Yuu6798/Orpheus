@@ -20,7 +20,20 @@ import math
 import cv2
 import numpy as np
 
-from .fire import RefGeo, at_reference, blur, ease, lerp_keys, ref_size, resize_to, roi_of, scaled_blade, screen, tex, tex_win
+from .fire import (
+    RefGeo,
+    at_reference,
+    blur,
+    ease,
+    lerp_keys,
+    ref_size,
+    resize_to,
+    roi_of,
+    scaled_blade,
+    screen,
+    tex,
+    tex_win,
+)
 from .sky import flick
 
 

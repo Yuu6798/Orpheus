@@ -12,8 +12,8 @@
 """
 import numpy as np
 
-from .io import ToolError
 from . import spatial
+from .io import ToolError
 
 DIRECTIONS = np.array([[0.3137, 0.7121, 0.6273], [-0.6071, 0.3463, -0.7152], [0.5205, -0.8101, 0.2697]])
 DIRECTIONS = DIRECTIONS / np.linalg.norm(DIRECTIONS, axis=1)[:, None]

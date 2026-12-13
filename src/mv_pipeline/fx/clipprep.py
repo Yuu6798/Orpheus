@@ -33,7 +33,8 @@ import numpy as np
 
 from ..io import PipelineError, atomic_json, read_json, read_json_file, safe_path, same_file, schema_lines, sha256
 from ..runner import now
-from . import VERSION, fingerprint, spec as fxspec
+from . import VERSION, fingerprint
+from . import spec as fxspec
 
 SCHEMA_VERSION = "fx-clips/0.1"
 RECORD_VERSION = "fx-clips-record/0.1"
