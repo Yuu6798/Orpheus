@@ -37,6 +37,7 @@ MV_RUNTIME.update({
     ("lyric-motion",): {},
     ("lipsync",): {},
     ("mora-draft",): {},
+    ("cue-editor",): {},
     ("apply-edits",): {},
     ("export-brief",): {},
     ("import-storyboard",): {},

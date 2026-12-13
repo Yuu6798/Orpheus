@@ -21,6 +21,9 @@ uv run --extra fx mv overlay --base face.png --layer projects/song/mouth --layer
 
 ## 台本と演出
 
+[発音と文字の時刻を直す](cue-editor.md) では、同じ台本から音と文字を別々に選ぶ。
+時刻を直して保存した JSON を、このコマンドの台本に指定できる。
+
 JSON 配列の 1 要素が 1 フレーズ。上に書いた順に重ねる。フレーム n の時刻は n / fps 秒。
 歌い出しの少し前から文字が入り、指定の終了に向かって消える。時刻の自動推定は含まない。
 

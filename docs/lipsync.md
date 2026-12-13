@@ -42,6 +42,9 @@ uv run mv lipsync examples/lipsync/timing.json --fps 24 --frames 54 --out projec
 
 ## 発音を付ける
 
+すでに台本があり、音を聴いて境界を動かす場合は [発音と文字の時刻を直す](cue-editor.md) を使う。
+文字と発音の数が異なる場合も、片方の時刻だけを編集できる。
+
 語ごとの開始秒がある場合は [mv mora-draft](mora-draft.md) で読みを付け、要確認行の音を聴いて直せる。
 
 入力は行の配列。各行の `mora` に `[音, 開始秒, 終了秒]` を時刻順に並べる。行をまたいで補間する。

@@ -38,6 +38,7 @@ Issues = "https://github.com/Yuu6798/Orpheus/issues"
 include = [
     "/src/**/*.py", "/src/**/*.json", "/contracts/*.schema.json", "/prompts/*.md",
     "/src/mv_pipeline/song_review.html", "/src/mv_pipeline/song_review.mjs",
+    "/src/mv_pipeline/cue_editor.html", "/src/mv_pipeline/cue_editor.mjs",
     "/docs/**/*.md", "/tools/model3d/pyproject.toml", "/tools/model3d/src/**/*.py",
     "/tools/model3d/LICENSE", "/tools/model3d/backends/standin_initial_model.py",
     "/tools/model3d/src/**/*.json", "/uv.lock",
