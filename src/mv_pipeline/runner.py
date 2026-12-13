@@ -68,11 +68,8 @@ def valid_run_id(value):
             and not any(char in value for char in "/\\:\0"))
 
 
-def _load_job(path: Path) -> Job:
-    """実行や再開に必要な形を確認する。知らない項目は変更しない。"""
-    if not path.exists():
-        return {"job_id": uuid.uuid4().hex, "input_hashes": {}, "stages": {}, "current_run_id": None}
-
+def read_job(path: Path) -> Job:
+    """実行・再開・工程確認に使う既存の記録を検査する。ファイルは書き換えない。"""
     def invalid(field: str) -> NoReturn:
         raise input_error(
             f"job.json の形式が正しくありません（{field}）。このファイルを保管し、"
@@ -113,7 +110,9 @@ class Runner:
     def __init__(self, root):
         self.root = Path(root)
         self.path = self.root / "job.json"
-        self.job = _load_job(self.path)
+        self.job: Job = read_job(self.path) if self.path.exists() else {
+            "job_id": uuid.uuid4().hex, "input_hashes": {}, "stages": {}, "current_run_id": None,
+        }
 
     def save(self):
         atomic_json(self.path, self.job)

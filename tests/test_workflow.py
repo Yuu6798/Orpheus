@@ -79,6 +79,29 @@ def test_plan_before_inputs_is_incomplete_and_does_not_trust_edited_requirements
         workflow.create_plan(root, "lyric-mv")
 
 
+@pytest.mark.parametrize(("key", "broken"), [
+    ("stages", []), ("stages", {"render": []}), ("stages", {"render": None}),
+    ("current_run_id", ["bad"]), ("current_run_id", "../invalid"), ("current_run_id", "."),
+    ("input_hashes", []), ("job_id", True),
+])
+def test_check_reports_broken_job_as_a_render_problem_and_allows_repair(mv, key, broken):
+    root, plan = mv
+    run = journal_fixture(root)
+    path = root / "job.json"
+    original = path.read_bytes()
+    video = sha256(run / "video.mp4")
+    atomic_json(path, {**read_json(path), key: broken})
+    damaged = path.read_bytes()
+    report = workflow.check(plan)
+    render = rows(report)["render"]
+    assert report["overall"] == "failed" and report["accepted"] is False
+    assert render["status"] == "fail" and key in render["summary"]
+    assert render["required_inputs"][0]["path"] == str(path)
+    assert path.read_bytes() == damaged and sha256(run / "video.mp4") == video
+    path.write_bytes(original)
+    assert workflow.check(plan)["overall"] == "complete"
+
+
 def test_current_hashed_mv_evidence_completes_but_never_accepts_artwork(mv, tmp_path):
     root, plan = mv
     run = journal_fixture(root)

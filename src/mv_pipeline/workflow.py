@@ -11,6 +11,7 @@ from pathlib import Path
 from . import validate
 from .fx.timeline import frame_count
 from .io import PipelineError, atomic_json, read_json, safe_path, sha256
+from .runner import read_job
 from .workflow_inspection import INSPECT_REPORT as INSPECT_REPORT
 from .workflow_inspection import inspect_record
 
@@ -230,7 +231,7 @@ def _inspect_mv(root, rows, run_dir, media):
     if story is None or rows["assets"]["status"] != "pass":
         return
     job_path = root / "job.json"
-    job = _attempt(rows, "render", lambda: _object(job_path)) if job_path.exists() else None
+    job = _attempt(rows, "render", lambda: read_job(job_path)) if job_path.exists() else None
     if job is None:
         return
     current_id = job.get("current_run_id")
