@@ -188,7 +188,7 @@ PROJECT_COMMANDS = {
     "validate": _validate,
     "verify": lambda root, a: _pipeline().verify(root),
     "resume": lambda root, a: _pipeline().resume(root),
-    "status": lambda root, a: read_json(root / "job.json"),
+    "status": lambda root, a: read_json(root / "job.json", finite_floats=True),
     "confirm-assets": _confirm_assets,
     "run-adapter": lambda root, a: _pipeline().run_adapter(root, a.config, a.kind),
 }

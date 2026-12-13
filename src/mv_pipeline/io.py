@@ -1,6 +1,7 @@
 """Atomic files, hashes, and strictly project-relative paths."""
 import hashlib
 import json
+import math
 import os
 import re
 import tempfile
@@ -64,16 +65,35 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def read_json(path):
+def read_json(path, *, finite_floats=False):
     path = Path(path)
+
     def invalid(value):
-        raise JsonReadError(f"Non-finite JSON number: {value}", path=path)
+        raise JsonReadError(f"{path.name} の数値 {value[:40]} を有限の値に直してください。", path=path)
+
+    def number(value):
+        parsed = float(value)
+        if not math.isfinite(parsed):
+            invalid(value)
+        return parsed
+
     try:
-        return json.loads(path.read_text(encoding="utf-8-sig"), parse_constant=invalid)
-    except (json.JSONDecodeError, UnicodeDecodeError) as error:
-        evidence = ({"line": error.lineno, "column": error.colno}
-                    if isinstance(error, json.JSONDecodeError) else {"encoding": error.encoding})
-        raise JsonReadError(str(error), path=path, evidence=evidence) from error
+        text = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise JsonReadError(f"{path.name} を UTF-8 で読み込めません。文字コードを確認してください。",
+                            path=path, evidence={"encoding": error.encoding}) from error
+    try:
+        # Project journals must round-trip through atomic_json. Other readers
+        # can use their own field-specific diagnostics for out-of-range floats.
+        return json.loads(text, parse_constant=invalid, parse_float=number if finite_floats else None)
+    except json.JSONDecodeError as error:
+        message = f"{path.name} の JSON の書き方を確認してください（{error.lineno} 行 {error.colno} 列、{error.msg}）。"
+        raise JsonReadError(message, path=path, evidence={"line": error.lineno, "column": error.colno}) from error
+    except RecursionError as error:
+        raise JsonReadError(f"{path.name} の JSON の入れ子が深すぎます。構造を確認してください。", path=path) from error
+    except ValueError as error:
+        # int() may reject a valid integer token that exceeds Python's digit limit.
+        raise JsonReadError(f"{path.name} の数値を読み込めません。桁数を確認してください。", path=path) from error
 
 
 def read_json_file(path, missing, invalid):

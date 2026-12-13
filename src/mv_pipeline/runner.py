@@ -77,7 +77,7 @@ def read_job(path: Path) -> Job:
             id="job", kind="json", field=field, path=path,
         )
 
-    data = read_json(path)
+    data = read_json(path, finite_floats=True)
     if not isinstance(data, dict):
         invalid("全体")
     if not isinstance(data.get("stages"), dict):

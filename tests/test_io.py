@@ -144,10 +144,10 @@ def test_read_json_file_stops_with_the_given_words(tmp_path):
     with pytest.raises(PipelineError, match="^plan not found: x$"):
         read_json_file(tmp_path / "missing.json", "plan not found: x", "plan is not valid JSON (missing.json)")
     (tmp_path / "bad.json").write_text("{", encoding="utf-8")
-    with pytest.raises(PipelineError, match=r"^plan is not valid JSON \(bad\.json\): Expecting"):
+    with pytest.raises(PipelineError, match=r"^plan is not valid JSON \(bad\.json\): bad\.json.*1 行 2 列.*Expecting"):
         read_json_file(tmp_path / "bad.json", "plan not found", "plan is not valid JSON (bad.json)")
     (tmp_path / "nan.json").write_text('{"a": NaN}', encoding="utf-8")
-    with pytest.raises(PipelineError, match="Non-finite JSON number"):
+    with pytest.raises(PipelineError, match="nan.json.*NaN.*有限"):
         read_json_file(tmp_path / "nan.json", "plan not found", "plan is not valid JSON (nan.json)")
     (tmp_path / "ok.json").write_text('{"a": [1, 2]}', encoding="utf-8")
     assert read_json_file(tmp_path / "ok.json", "plan not found", "plan is not valid JSON") == {"a": [1, 2]}
