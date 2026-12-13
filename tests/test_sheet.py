@@ -1,7 +1,9 @@
 """`mv sheet`: 指定した時刻・等間隔の時刻・timeline の出来事のコマを 1 枚に並べる（閲覧用。合否なし）。合成の連番と動画で確かめる。"""
 import hashlib
 import io
+import os
 import subprocess
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -26,6 +28,77 @@ def _sequence(folder, transparent=True):
         else:
             rgb = np.full((H, W, 3), (i * 10, 20, 60), np.uint8)
             Image.fromarray(rgb, "RGB").save(folder / f"f_{i:04d}.png")
+
+
+@pytest.mark.parametrize("dest_name", ["f_0000.png", "review.png"])
+@pytest.mark.parametrize("multiple", [False, True])
+def test_sheet_cannot_change_any_input_sequence(tmp_path, dest_name, multiple):
+    a, b = tmp_path / "a", tmp_path / "b"
+    _sequence(a, transparent=False)
+    _sequence(b, transparent=False)
+    before = {p.name: p.read_bytes() for p in b.iterdir()}
+    with pytest.raises(PipelineError, match="--out"):
+        if multiple:
+            sheet.build_rows([a, b], b / dest_name, at=[0], fps=FPS)
+        else:
+            sheet.build(b, b / dest_name, at=[0], fps=FPS)
+    assert {p.name: p.read_bytes() for p in b.iterdir()} == before
+
+
+def test_record_cannot_replace_input_timeline(tmp_path):
+    folder = tmp_path / "frames"
+    _sequence(folder)
+    events = tmp_path / "events.json"
+    atomic_json(events, {"fps": FPS, "lyrics": [{"start": 0, "text": "a"}]})
+    original = events.read_bytes()
+    with pytest.raises(PipelineError, match="--out"):
+        sheet.build(folder, tmp_path / "events.jpg", events_path=events)
+    assert events.read_bytes() == original and not (tmp_path / "events.jpg").exists()
+
+
+@pytest.mark.parametrize("fps", [-1, 0, float("inf"), True])
+def test_invalid_frame_rate_stops_even_for_an_explicit_time(tmp_path, fps):
+    _sequence(tmp_path / "frames")
+    with pytest.raises(PipelineError, match="--fps"):
+        sheet.build(tmp_path / "frames", tmp_path / "s.jpg", at=[0], fps=fps)
+    assert not (tmp_path / "s.jpg").exists()
+
+
+@pytest.mark.parametrize("events", [None, {"lyrics": [None]}, {"interval": None}, {"seams": [True]}, {"lyrics": {}}])
+def test_invalid_timeline_identifies_the_input(tmp_path, events):
+    _sequence(tmp_path / "frames")
+    atomic_json(tmp_path / "in.json", events)
+    with pytest.raises(PipelineError, match="--events"):
+        sheet.build(tmp_path / "frames", tmp_path / "s.png", events_path=tmp_path / "in.json", fps=FPS)
+    assert not (tmp_path / "s.png").exists()
+
+
+@pytest.mark.parametrize("multiple", [False, True])
+def test_sheet_keeps_earlier_image_on_record_failure(tmp_path, monkeypatch, multiple):
+    a, b = tmp_path / "a", tmp_path / "b"
+    _sequence(a, transparent=False)
+    _sequence(b, transparent=False)
+    output = tmp_path / "sheet.png"
+    record = tmp_path / "sheet.json"
+    scratch = tmp_path / "sheet.png.tmp"
+    output.write_bytes(b"prior")
+    record.write_bytes(b"metadata")
+    scratch.write_bytes(b"unrelated")
+    original = os.replace
+
+    def locked(src, dst):
+        if Path(dst) == record:
+            raise PermissionError("locked")
+        original(src, dst)
+
+    monkeypatch.setattr(os, "replace", locked)
+    with pytest.raises(PermissionError, match="locked"):
+        if multiple:
+            sheet.build_rows([a, b], output, at=[0], fps=FPS)
+        else:
+            sheet.build(a, output, at=[0], fps=FPS)
+    assert output.read_bytes() == b"prior" and record.read_bytes() == b"metadata"
+    assert scratch.read_bytes() == b"unrelated" and not list(tmp_path.glob(".sheet-*"))
 
 
 def test_transparent_sequence_is_laid_over_each_background_with_labels(tmp_path):

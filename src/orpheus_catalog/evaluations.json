@@ -2680,6 +2680,51 @@
       "source": "合成した字幕と lyric-motion のコマ、test_subtitles.py。"
     },
     {
+      "id": "eval.sheet.keep-inputs.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.sheet"
+      ],
+      "question": "比較表示で入力を上書きしたり、記録の更新に失敗したときに以前の画像・動画を失ったりしないか",
+      "design": "Windows 上の合成連番と 2 本の 5 コマの動画で、出力先の衝突を 4 通り、記録の置換失敗を 3 通り再現。通常設定では単体の PNG・段組みの JPEG・左右比較の MP4 と、場所を除いた各記録を SHA-256 で比較。",
+      "results": [
+        {
+          "metric": "protected",
+          "label": "入力と出力の衝突を止めた例（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        },
+        {
+          "metric": "restored",
+          "label": "置換失敗後も以前の一式を保った例（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        },
+        {
+          "metric": "same",
+          "label": "出力と記録が一致した組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "連番・タイムライン・比較動画に上書きした 4 例を停止。記録が保存できない 3 例で以前の一式を保持。通常出力 3 組が一致。",
+      "limitations": [
+        "記録の比較では一時フォルダのパスを除外。置換失敗は一度ずつ模擬。"
+      ],
+      "not_measured": [
+        "複数プロセスからの同時書き込み、強制終了時の復元"
+      ],
+      "source": "test_sheet.py・test_sheet_compare.py に対応する合成素材の試験。"
+    },
+    {
       "id": "eval.render.recovery.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",
