@@ -1489,6 +1489,45 @@
       "source": "ローカルで新規作成した実曲の透過 PNG 連番を用いた時間の測定と全コマ・全行の照合。"
     },
     {
+      "id": "eval.model3d.plan-examples.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "workflow.character_3d",
+        "model3d.plan"
+      ],
+      "question": "3D 操作が受け取れた設定を、計画時の検査が誤って拒んでいないか",
+      "design": "Windows で登録された操作関数に渡す設定を複製し、関数が例外を出さずに戻った場合、JSON 相当の値にして plan と同じ設定検査に通した。通常テストで 496 回、Blender 対象で 22 回を観察し、145 操作を確認。残る 6 操作は合成レシピ 2 本（4 工程、3 工程）で plan と run を追加実行。Blender 5.2.4 と VRM Add-on 4.10.5 でまばたきと髪の出力を開き直した。",
+      "results": [
+        {
+          "metric": "operations",
+          "label": "正常に戻った設定の例を照合できた操作",
+          "unit": "operations",
+          "stat": "count",
+          "value": 151,
+          "n": 151
+        },
+        {
+          "metric": "inputs",
+          "label": "計画時の検査で拒否されなかった操作呼び出し",
+          "unit": "calls",
+          "stat": "count",
+          "value": 525,
+          "n": 525
+        }
+      ],
+      "headline": "合成テストと追加したレシピで 151 操作の例を照合。関数が戻った 525 回の設定について、計画時の拒否は 0 件。",
+      "limitations": [
+        "実行回数には同じ設定の反復、要確認の結果、テスト用の代役が含まれる。全操作を実際の Blender や外部生成器で動かした結果ではない。",
+        "各操作のすべての入力パターン、無効な値を見逃す割合、出力の品質はこの比較からは分からない。"
+      ],
+      "not_measured": [
+        "実際のキャラクターや商用素材での見え方、作品の採否"
+      ],
+      "source": "ローカルでの合成試験と追加の計画・実行例（test_m3d_planned_operations.py）。"
+    },
+    {
       "id": "eval.song.selected-ffmpeg.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",
