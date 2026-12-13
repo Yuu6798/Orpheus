@@ -22,6 +22,7 @@ model3d = ["orpheus-model3d==0.1.0"]
 dev = [
     "pytest==9.2.0",
     "ruff==0.17.7",
+    "ty==1.4.0",
 ]
 audit = ["pip-audit==2.10.1"]
 
@@ -79,3 +80,26 @@ line-length = 116
 
 [tool.ruff.lint]
 select = ["E9", "F", "I"]
+
+[tool.ty.environment]
+python-version = "3.11"
+
+[tool.ty.src]
+include = [
+    "src/mv_pipeline/cli.py",
+    "src/mv_pipeline/cli_response.py",
+    "src/mv_pipeline/cue_movie.py",
+    "src/mv_pipeline/encode.py",
+    "src/mv_pipeline/ffmpeg_runtime.py",
+    "src/mv_pipeline/io.py",
+    "src/mv_pipeline/pipeline.py",
+    "src/mv_pipeline/process.py",
+    "src/mv_pipeline/recovery.py",
+    "src/mv_pipeline/render_journal.py",
+    "src/mv_pipeline/runner.py",
+    "src/mv_pipeline/song_history.py",
+    "src/mv_pipeline/song_revision.py",
+    "src/mv_pipeline/song_runtime.py",
+    "src/mv_pipeline/start.py",
+    "src/orpheus_catalog",
+]

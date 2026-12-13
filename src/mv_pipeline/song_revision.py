@@ -108,7 +108,7 @@ def normalized_png(source, digest):
         if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
             return None
         with Image.open(BytesIO(data), formats=["PNG"]) as image:
-            if image.mode != "RGB" or image.info or image.is_animated:
+            if image.mode != "RGB" or image.info or getattr(image, "is_animated", False):
                 return None
             image.verify()
         return data

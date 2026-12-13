@@ -5,7 +5,7 @@ import argparse
 import json
 import sys
 from importlib import metadata
-from typing import Any
+from typing import Any, Never
 
 from .capability_catalog import CatalogError, build_catalog, filter_items, get_item, search_catalog
 from .console import configure_output, write_stdout
@@ -25,7 +25,7 @@ RETRYABLE = {"ARGUMENT_ERROR", "EMPTY_QUERY", "BAD_LIMIT", "NOT_FOUND", "BAD_DOC
 class JsonArgumentParser(argparse.ArgumentParser):
     """help 以外の構文エラーを、stderr の自由文でなく構造化エラーへ渡す。"""
 
-    def error(self, message: str) -> None:
+    def error(self, message: str) -> Never:
         raise CatalogError("ARGUMENT_ERROR", message)
 
 

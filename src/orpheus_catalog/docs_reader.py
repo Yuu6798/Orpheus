@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable
@@ -63,7 +63,7 @@ class Document:
     normalized_headings: tuple[str, ...]
     anchors: dict[str, int]             # GitHub の見出しのアンカー → 節の番号（同じ見出しは -1, -2 …）
     line_prefix: tuple[int, ...] = ()   # 各行の長さの累積和（O(1) で連続区間の字数を算出）
-    _norm_cache: list[tuple[str, ...] | None] = None  # type: ignore[assignment]
+    _norm_cache: list[tuple[str, ...] | None] = field(default_factory=lambda: [None], compare=False, repr=False)
 
     @property
     def normalized(self) -> tuple[str, ...]:
@@ -186,7 +186,7 @@ def parse_document(file: str, text: str) -> Document:
         prefix[idx + 1] = total_len
     return Document(file, text, tuple(lines), tuple(fence_of), fence_end, tuple(sections), root, tuple(owner),
                     tuple(normalize(section.heading) for section in sections), _anchors(sections),
-                    tuple(prefix), [None])
+                    tuple(prefix))
 
 
 # ---------------------------------------------------------------- 資料の場所
