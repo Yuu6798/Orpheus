@@ -21,6 +21,13 @@
 | JSON Schema | Draft 2020-12 / jsonschema 4.26.0 |
 | GPUとして検出した機器 | AMD Radeon 840M Graphics |
 
+## 2026-12-13 更新（Python 配布物のビルド）
+
+本体と model3d のビルドには同じ Hatchling 1.33.0 を使います。
+依存の版を変えるときは、両方の `pyproject.toml` の `[build-system]` と
+共有する直接依存がそろっているかをテストします。Git のソースアーカイブでは
+`.claude/` を除外します。wheel とソース配布物は引き続きパッケージ別の対象一覧から作ります。
+
 ## 2026-12-10 更新（Linux CI の出力比較）
 
 同じ Linux x86_64 でも CPU によって描画やカメラ計画のハッシュが変わります。Python 3.11 / 3.13 の CI は各ランナーで、固定コミット `475899a` を専用の仮想環境とその `uv.lock` で実行して比較基準を作ります。PR のテストはその値と出力を完全一致で照合します。[ランナー間で差が出た実行](https://github.com/Yuu6798/Orpheus/actions/runs/48560498836)

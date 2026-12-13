@@ -9,6 +9,18 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def check_source_archive(tmp):
+    if not (ROOT / ".git").exists():
+        return
+    path = tmp / "source.zip"
+    subprocess.run(["git", "archive", "--worktree-attributes", "--format=zip", "-o", str(path), "HEAD"],
+                   cwd=ROOT, check=True)
+    with zipfile.ZipFile(path) as archive:
+        assert "LICENSE" in archive.namelist() and "src/mv_pipeline/start.py" in archive.namelist()
+        if any(name.startswith(".claude/") for name in archive.namelist()):
+            raise RuntimeError("Development notes found in source archive")
+
+
 def check_license(wheel):
     license_file, = (name for name in wheel.namelist() if name.endswith(".dist-info/licenses/LICENSE"))
     if wheel.read(license_file).rstrip(b"\r\n") != (ROOT / "LICENSE").read_bytes().rstrip(b"\r\n"):
@@ -148,4 +160,5 @@ def check(tmp):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="orpheus-") as folder:
+        check_source_archive(Path(folder))
         check(Path(folder))
