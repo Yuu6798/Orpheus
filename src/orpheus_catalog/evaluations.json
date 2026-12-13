@@ -1163,6 +1163,47 @@
       "source": "ローカルの search_catalog による変更前後の順位と該当なしの照合。"
     },
     {
+      "id": "eval.job.invalid-shape.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.verify",
+        "mv.resume",
+        "mv.apply-edits",
+        "mv.import-assets"
+      ],
+      "question": "実行記録の構造が壊れたとき、問題の項目を伝え、以前の記録と素材を保てるか",
+      "design": "Windows で JSON として読めるが、記録全体、現在の実行名、工程、出力、プロファイルなどの形が誤っている例を作り、verify 3 例と resume 4 例を実行。別に合成素材のデモを複製し、stages を配列にした状態で歌詞、時刻、素材、絵コンテ、同期結果の更新を各 1 回試した。排他用の .lock を除く全ファイルの相対パスと SHA-256 を比較した。",
+      "results": [
+        {
+          "metric": "correct_diagnosis",
+          "label": "INVALID_INPUT で項目を示し job.json の内容を保持（変更前は再開の 3 例で記録が変化）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 7,
+          "n": 7
+        },
+        {
+          "metric": "unchanged_inputs",
+          "label": "プロジェクト内にファイルの追加や変更がなかった入力更新（読み込み検査を前倒しする前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 5,
+          "n": 5
+        }
+      ],
+      "headline": "検査と再開の 7 例すべてで記録を保持し、更新を試みた 5 例すべてで以前の素材と設定を保持した。",
+      "limitations": [
+        "合成デモと意図的に壊した記録による。形式を検査する前の変更だけを対象とした。",
+        "status は読み取り用で、構造の正しさを判定しない。"
+      ],
+      "not_measured": [
+        "書き込み中の電源断、記録を失った場合の完全復旧、実際の故障頻度"
+      ],
+      "source": "ローカルで実施した CLI の応答とファイル照合。"
+    },
+    {
       "id": "eval.song.timeline.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",

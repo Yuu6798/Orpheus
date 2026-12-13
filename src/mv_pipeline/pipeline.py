@@ -70,15 +70,16 @@ def _initialize(root, audio, lyrics, start, duration, fps, width, height):
     return root
 
 
-def save_analysis(root, a, raw=False):
+def save_analysis(root, a, raw=False, *, runner=None):
+    if runner is None:
+        runner = Runner(root)
     validate.analysis(a, root)
-    if raw:
-        atomic_json(root / "work/analysis.raw.json", a)
     edits_path = root / "edits/timings.json"
     result = apply_edits(a, read_json(edits_path)) if edits_path.exists() else a
     validate.analysis(result, root)
+    if raw:
+        atomic_json(root / "work/analysis.raw.json", a)
     atomic_json(root / "analysis.json", result)
-    runner = Runner(root)
     runner.record_input("analysis")
     runner.stale("storyboard", "render", "verify")
 
@@ -107,8 +108,9 @@ def import_alignment(root, path):
     imported = read_json(path)
     result = alignment(raw, imported)
     validate.analysis(result, root)
+    runner = Runner(root)
     atomic_json(root / "work/alignment.imported.json", imported)
-    save_analysis(root, result, raw=True)
+    save_analysis(root, result, raw=True, runner=runner)
 
 
 def import_edits(root, path):
@@ -117,11 +119,12 @@ def import_edits(root, path):
     result = apply_edits(raw, edits)
     validate.analysis(result, root)
     validate.require(not any(x["code"].startswith("stale_") for x in result["issues"]), "Edits do not match input; resolve stale edits first")
+    runner = Runner(root)
     old = root / "edits/timings.json"
     if old.exists():
         shutil.copy2(old, root / "edits" / f"timings-{run_id()}.json")
     atomic_json(old, edits)
-    save_analysis(root, raw)
+    save_analysis(root, raw, runner=runner)
 
 
 def update_lyrics(root, path):
@@ -129,6 +132,7 @@ def update_lyrics(root, path):
     raw = read_json(root / "work/analysis.raw.json")
     validate.analysis(raw, root)
     text = Path(path).read_text(encoding="utf-8-sig")
+    runner = Runner(root)
     shutil.copy2(root / "inputs/lyrics.txt", root / "edits" / f"lyrics-{run_id()}.txt")
     (root / "inputs/lyrics.txt").write_text(text, encoding="utf-8")
     config["lyrics_sha256"] = sha256(root / "inputs/lyrics.txt")
@@ -142,8 +146,7 @@ def update_lyrics(root, path):
             new.append({"id": f"lyric-{i:03d}", "text": line, "alignment_text": line, "start_s": None,
                         "end_s": None, "timing_source": "unknown", "review_status": "unreviewed", "confidence": None})
     raw["lyrics"] = new
-    save_analysis(root, raw, raw=True)
-    runner = Runner(root)
+    save_analysis(root, raw, raw=True, runner=runner)
     runner.job["input_hashes"]["lyrics"] = config["lyrics_sha256"]
     runner.stale("alignment", "storyboard", "render", "verify")
 
@@ -193,8 +196,8 @@ def import_storyboard(root, path):
     a = read_json(root / "analysis.json")
     validate.analysis(a, root)
     validate.storyboard(data, a, sha256(root / "analysis.json"))
-    atomic_json(root / "storyboard.json", data)
     runner = Runner(root)
+    atomic_json(root / "storyboard.json", data)
     runner.record_input("storyboard")
     runner.stale("render", "verify")
 
@@ -202,6 +205,7 @@ def import_storyboard(root, path):
 def import_assets(root, path):
     data = read_json(path)
     validate.assets(data, root)
+    runner = Runner(root)
     old_path = root / "assets.json"
     if old_path.exists():
         old = {a["asset_id"]: a for a in read_json(old_path)["assets"]}
@@ -218,7 +222,6 @@ def import_assets(root, path):
         pending &= {a["asset_id"] for a in data["assets"]}
         atomic_json(review_file, {"changed": sorted(changed), "review_required": sorted(pending | (affected - changed))})
     atomic_json(old_path, data)
-    runner = Runner(root)
     runner.record_input("assets")
     runner.stale("render", "verify")
 
@@ -342,8 +345,10 @@ def _current_input_status(root, folder, profile=None):
 
 def verify(root):
     runner = Runner(root)
-    validate.require(bool(runner.job["current_run_id"]), "No render exists")
-    folder = safe_path(root, "runs/" + runner.job["current_run_id"])
+    current = runner.job["current_run_id"]
+    if not current:
+        raise PipelineError("検査する動画がありません。先に mv render で動画を書き出してください。")
+    folder = safe_path(root, "runs/" + current)
     s = read_json(folder / "storyboard.json")
     report = media.verify_video(folder / "video.mp4", folder / "public/audio.wav", s["render"])
     report.update(_current_input_status(root, folder))
@@ -358,7 +363,8 @@ def resume(root):
     runner = Runner(root)
     for name in ["analysis", "storyboard", "assets"]:
         if not (root / f"{name}.json").exists():
-            runner.waiting(name, f"Import {name}.json to continue")
-            raise PipelineError(f"Waiting for {name}.json")
+            message = f"{name}.json が必要です。プロジェクトに取り込んでから mv resume を実行してください。"
+            runner.waiting(name, message)
+            raise PipelineError(message)
     # Never invoke separation, alignment or paid image generation on resume.
     return render(root, runner.job.get("render_profile", "final"))

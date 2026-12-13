@@ -82,7 +82,7 @@ def test_first_failure_does_not_invent_a_result(project):
         pipeline.render(project.root)
     job = Runner(project.root).job
     assert job["current_run_id"] is None and job["last_good_run_id"] is None
-    with pytest.raises(PipelineError, match="No render"):
+    with pytest.raises(PipelineError, match="検査する動画がありません.*mv render"):
         pipeline.verify(project.root)
 
 
