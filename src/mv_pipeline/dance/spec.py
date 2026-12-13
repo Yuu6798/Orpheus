@@ -16,7 +16,7 @@ from pathlib import Path
 
 from ..fx import spec as fxspec
 from ..fx.spec import canonical_json  # noqa: F401  キャッシュ key の正規形は fx と同じ
-from ..io import PipelineError, read_json_file, safe_path, schema_lines, sha256
+from ..io import PipelineError, read_json_file, safe_path, sha256, spec_error, spec_version
 from . import SCHEMA_V01, SCHEMA_V02, SCHEMA_VERSION
 from . import beats as dancebeats
 from . import camera as dancecamera
@@ -87,13 +87,14 @@ def asset_refs(data):
 
 def load_spec(path):
     path = Path(path)
-    raw = read_json_file(path, f"dance spec not found: {path}", f"dance spec is not valid JSON ({path.name})")
+    raw = read_json_file(path, f"ダンスの設定ファイルが見つかりません（{path}）。",
+                         f"ダンスの設定を JSON として読み込めません（{path.name}）")
     return parse_spec(raw, path.resolve().parent, path.resolve(), sha256(path))
 
 
 def parse_spec(raw, base_dir, path=None, digest=""):
     """生の辞書から Spec を作る（テストやメモリ上の spec 用）。"""
-    _validate_schema(raw)
+    _validate_schema(raw, path=path)
     base_dir = Path(base_dir).resolve()
     notes = []
     data = _normalize(raw, base_dir, notes)
@@ -109,17 +110,11 @@ def _validator(version):
     return jsonschema.Draft202012Validator(schema(version))
 
 
-def _validate_schema(raw):
-    if not isinstance(raw, dict):
-        raise PipelineError("dance spec must be a JSON object")
-    version = raw.get("schema_version")
-    if version not in _SCHEMAS:
-        raise PipelineError(f"dance spec schema_version must be {SCHEMA_VERSION!r}, {SCHEMA_V02!r} or {SCHEMA_V01!r}, got {version!r}")
+def _validate_schema(raw, path=None):
+    version = spec_version(raw, _SCHEMAS, "ダンス", path=path)
     errors = sorted(_validator(version).iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
-        lines = schema_lines(errors)
-        more = f"\n  ... and {len(errors) - 8} more" if len(errors) > 8 else ""
-        raise PipelineError("dance spec is invalid:\n" + "\n".join(lines) + more)
+        raise spec_error("ダンス", "dance spec", errors, path=path)
 
 
 def _ext(raw):

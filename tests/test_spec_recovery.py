@@ -9,6 +9,9 @@ from orpheus_catalog.schemas import validation_errors
 SPECS = [
     ("fx render", "fx-shot/0.6"),
     ("fx timeline plan", "fx-timeline/0.2"),
+    ("dance plan", "dance-shot/0.3"),
+    ("dance passes", "dance-passes/0.1"),
+    ("dance finish", "dance-finish/0.1"),
 ]
 
 

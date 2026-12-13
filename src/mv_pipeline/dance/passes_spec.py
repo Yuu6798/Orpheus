@@ -8,7 +8,7 @@ import jsonschema
 import numpy as np
 
 from ..fx import spec as fxspec
-from ..io import PipelineError, read_json_file, schema_lines, sha256
+from ..io import PipelineError, read_json_file, sha256, spec_error, spec_version
 from . import cues as dancecues
 from . import space
 
@@ -289,12 +289,10 @@ def normalize(raw):
 
 
 def parse_spec(raw, base_dir, path=None, digest=""):
-    if not isinstance(raw, dict) or raw.get("schema_version") != SCHEMA_VERSION:
-        raise PipelineError(f"dance passes spec の schema_version は {SCHEMA_VERSION!r} にしてください")
+    spec_version(raw, (SCHEMA_VERSION,), "ダンスの要素別合成", path=path)
     errors = sorted(jsonschema.Draft202012Validator(schema()).iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
-        lines = schema_lines(errors)
-        raise PipelineError("dance passes spec is invalid:\n" + "\n".join(lines))
+        raise spec_error("ダンスの要素別合成", "dance passes spec", errors, path=path)
     base_dir = Path(base_dir).resolve()
     data = normalize(raw)
     warnings = fxspec.look_warnings(data["look"])      # fx・dance と同じ look の確かめ（grade のキーの並びは止め、注意は warnings に）
@@ -314,5 +312,6 @@ def parse_spec(raw, base_dir, path=None, digest=""):
 
 def load_spec(path):
     path = Path(path)
-    raw = read_json_file(path, f"dance passes spec が見つかりません: {path}", f"dance passes spec is not valid JSON ({path.name})")
+    raw = read_json_file(path, f"ダンスの要素別合成の設定ファイルが見つかりません（{path}）。",
+                         f"ダンスの要素別合成の設定を JSON として読み込めません（{path.name}）")
     return parse_spec(raw, path.resolve().parent, path.resolve(), sha256(path))
