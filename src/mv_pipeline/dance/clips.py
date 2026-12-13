@@ -17,7 +17,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from .. import media
+from .. import media, process
 from ..fx import probe
 from ..io import PipelineError
 from .cues import smoothstep  # cues と同じもの（compose もここから読む）
@@ -42,17 +42,17 @@ class _Bt709Capture:
     def __init__(self, path, width, height):
         self.shape = (height, width, 3)
         # 可変フレームレートでも OpenCV と同じ枚数になるよう、コマを足し引きしない（rawvideo の既定は固定レート）
-        self.process = subprocess.Popen(
+        self.process = process.Stream(
             [media.ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "error", "-i", str(path), "-map", "0:v:0",
              "-fps_mode", "passthrough", "-vf", "scale=in_color_matrix=bt709:flags=bicubic+accurate_rnd+full_chroma_int",
-             "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+             "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], stderr=subprocess.DEVNULL)
 
     def isOpened(self):
         return True     # 開けなければ最初の読み出しが空になり、Source が止める
 
     def _next(self):
         size = self.shape[0] * self.shape[1] * 3
-        data = self.process.stdout.read(size)
+        data = self.process.read(size)
         return data if len(data) == size else None
 
     def grab(self):
@@ -63,10 +63,7 @@ class _Bt709Capture:
         return (False, None) if data is None else (True, np.frombuffer(data, np.uint8).reshape(self.shape))
 
     def release(self):
-        if self.process.poll() is None:
-            self.process.kill()
-        self.process.stdout.close()
-        self.process.wait()
+        self.process.close()
 
 
 def _open_cv_header(path):

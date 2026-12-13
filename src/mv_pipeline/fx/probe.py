@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import media
+from .. import media, process
 from ..io import PipelineError
 
 _VIDEO = re.compile(r"Stream #\d+:\d+[^\n]*?: Video: (?P<codec>[\w-]+)[^\n]*?, (?P<pix>[a-z0-9]+)"
@@ -113,15 +113,19 @@ class RawFrames:
     def __init__(self, path, shape, options, vf, pix_fmt, lead=""):
         self.path, self.shape, self.lead = Path(path), shape, lead
         self.bytes_per_frame = shape[0] * shape[1] * shape[2]
+        argv = [media.ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-an", *options,
+                "-vf", vf, "-pix_fmt", pix_fmt, "-f", "rawvideo", "pipe:1"]
         self.errors = tempfile.TemporaryFile()
-        self.proc = subprocess.Popen([media.ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-an", *options,
-                                      "-vf", vf, "-pix_fmt", pix_fmt, "-f", "rawvideo", "pipe:1"],
-                                     stdout=subprocess.PIPE, stderr=self.errors)
+        try:
+            self.proc = process.Stream(argv, stderr=self.errors)
+        except BaseException:
+            self.errors.close()
+            raise
 
     def read(self):
-        data = self.proc.stdout.read(self.bytes_per_frame)
+        data = self.proc.read(self.bytes_per_frame)
         while data is not None and len(data) < self.bytes_per_frame:
-            more = self.proc.stdout.read(self.bytes_per_frame - len(data))
+            more = self.proc.read(self.bytes_per_frame - len(data))
             if not more:
                 break
             data += more
@@ -132,11 +136,10 @@ class RawFrames:
         return np.frombuffer(data, dtype=np.uint8).reshape(self.shape)
 
     def close(self):
-        if self.proc.poll() is None:
-            self.proc.kill()
-        self.proc.stdout.close()
-        self.proc.wait()
-        self.errors.close()
+        try:
+            self.proc.close()
+        finally:
+            self.errors.close()
 
 
 def check_video(path, *, width=None, height=None, fps=None, frames=None, audio=None, audio_s=None, bt709=False,

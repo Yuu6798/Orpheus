@@ -4,14 +4,13 @@ OpenCV の色の読み方は環境で違う（Windows の 5.0.0 はタグを見�
 配色を比べる検品が環境で変わらないよう、タグが bt709 の動画は ffmpeg に行列を指定し、ほかは ffmpeg の既定（BT.601）で読む。
 コマ番号は 0 始まりの復号順で、時刻のシークは使わない（隣のコマを返すことがあるため）。
 """
-import subprocess
 import tempfile
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from .. import media
+from .. import media, process
 from ..fx import probe
 from ..io import PipelineError
 
@@ -54,6 +53,14 @@ def _filters(size, matrix, start, end, fps=None):
     return ",".join(chain)
 
 
+def _reader(path, filters, errors):
+    argv = [
+        media.ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "error", "-i", str(path), "-map", "0:v:0",
+        "-fps_mode", "passthrough", "-vf", filters, "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1",
+    ]
+    return process.Stream(argv, stderr=errors)
+
+
 def frames(path, size, info, start=0, end=None, fps=None):
     """(コマ番号, uint8 RGB (h, w, 3)) を復号順に返す。size=(w, h)（None は元の大きさ）、[start, end) はコマ番号。
 
@@ -61,30 +68,22 @@ def frames(path, size, info, start=0, end=None, fps=None):
     最後まで読んだら ffmpeg のエラー出力を確かめ、壊れていれば PipelineError。"""
     width, height = size or (info["width"], info["height"])
     frame_bytes = width * height * 3
-    errors = tempfile.TemporaryFile()
-    process = subprocess.Popen(
-        [media.ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "error", "-i", str(path), "-map", "0:v:0",
-         "-fps_mode", "passthrough", "-vf", _filters(size, info["matrix"], start, end, fps), "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"],
-        stdout=subprocess.PIPE, stderr=errors)
     index = int(start)
-    try:
+    filters = _filters(size, info["matrix"], start, end, fps)
+    with tempfile.TemporaryFile() as errors, _reader(path, filters, errors) as reader:
         while True:
-            data = process.stdout.read(frame_bytes)
-            if len(data) < frame_bytes:
+            data = reader.read(frame_bytes)
+            if not data:
                 break
+            if len(data) != frame_bytes:
+                raise PipelineError(f"動画のコマが途中で途切れました（{Path(path).name}、コマ {index}）")
             yield index, np.frombuffer(data, np.uint8).reshape(height, width, 3)
             index += 1
-        code = process.wait()
+        code = reader.wait()
         errors.seek(0)
         message = errors.read().decode("utf-8", "replace").strip()
         if code != 0:
             raise PipelineError(f"動画を復号できません（{Path(path).name}、終了コード {code}）: {message[-300:]}")
-    finally:
-        if process.poll() is None:
-            process.kill()
-            process.wait()
-        process.stdout.close()
-        errors.close()
 
 
 SELECT_LIMIT = 200    # これより多いコマは select の式にせず、全部のコマを変換して選ぶ
@@ -116,29 +115,21 @@ def grab(path, indices, info, size=None, total=None, fps=None):
     chosen = "+".join(f"eq(n\\,{i})" for i in wanted)
     chain = (f"fps={fps}," if fps else "") + f"trim=end_frame={wanted[-1] + 1},select='{chosen}',{_scale(size, info['matrix'])}"
     size_bytes = width * height * 3
-    errors = tempfile.TemporaryFile()
-    process = subprocess.Popen([media.ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "error", "-i", str(path), "-map", "0:v:0",
-                                "-fps_mode", "passthrough", "-vf", chain, "-pix_fmt", "rgb24",
-                                "-f", "rawvideo", "pipe:1"], stdout=subprocess.PIPE, stderr=errors)
     out, surplus = {}, b""
-    try:                              # 出力を全部ためずに 1 コマずつ読む（元の大きさのコマを一度に抱えない）
+    # 出力を全部ためずに 1 コマずつ読む。
+    with tempfile.TemporaryFile() as errors, _reader(path, chain, errors) as reader:
         for index in wanted:
-            data = process.stdout.read(size_bytes)
+            data = reader.read(size_bytes)
             if len(data) < size_bytes:
                 break
             out[index] = np.frombuffer(data, np.uint8).reshape(height, width, 3).copy()
         else:
-            surplus = process.stdout.read(1)
-        code = process.wait()
+            surplus = reader.read(1)
+        # 余分な出力を残したまま終了待ちすると、書き手側が詰まる。
+        code = reader.wait() if not surplus else None
         errors.seek(0)
         message = errors.read().decode("utf-8", "replace")
-    finally:
-        if process.poll() is None:
-            process.kill()
-            process.wait()
-        process.stdout.close()
-        errors.close()
-    if code != 0:
+    if code:
         raise PipelineError(f"コマを取り出せません（{Path(path).name}）: {message[-300:]}")
     if len(out) != len(wanted) or surplus:
         return _sequential(path, wanted, info, size, fps)
@@ -176,28 +167,19 @@ def selected_frames(path, indices, info, total=None):
     filters = f"trim=end_frame={wanted[-1] + 1},select='{chosen}',{_scale(None, info['matrix'])}"
     width, height = info["width"], info["height"]
     frame_bytes = width * height * 3
-    errors = tempfile.TemporaryFile()
-    process = subprocess.Popen([media.ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "error", "-i", str(path), "-map", "0:v:0",
-                                "-fps_mode", "passthrough", "-vf", filters, "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"],
-                               stdout=subprocess.PIPE, stderr=errors)
-    try:
+    with tempfile.TemporaryFile() as errors, _reader(path, filters, errors) as reader:
         for index in wanted:
-            data = process.stdout.read(frame_bytes)
+            data = reader.read(frame_bytes)
             if len(data) != frame_bytes:
                 raise PipelineError(f"証拠のコマを取り出せません（{Path(path).name}、コマ {index}）")
             yield index, np.frombuffer(data, np.uint8).reshape(height, width, 3)
-        surplus = process.stdout.read(1)
-        code = process.wait()
+        if reader.read(1):
+            raise PipelineError(f"証拠のコマが指定より多く返りました（{Path(path).name}）")
+        code = reader.wait()
         errors.seek(0)
         message = errors.read().decode("utf-8", "replace").strip()
-        if code or surplus:
+        if code:
             raise PipelineError(f"証拠のコマの復号を確認できません（{Path(path).name}、終了コード {code}）: {message[-300:]}")
-    finally:
-        if process.poll() is None:
-            process.kill()
-            process.wait()
-        process.stdout.close()
-        errors.close()
 
 
 def load_rgba(path):
