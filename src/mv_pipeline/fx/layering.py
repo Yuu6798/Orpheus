@@ -224,8 +224,8 @@ def prepare_layer(rgba, options, scale=1.0):
     sub = rgba[cy0:cy1, cx0:cx1]
     alpha = sub[..., 3:4].astype(np.float32) / 255.0
     plane = alpha[..., 0]
-    backdrop_term = shadow_term = glow_wide = None
-    glow_color = None
+    backdrop_term = shadow_term = None
+    glow_data = None
     if backdrop or shadow or glow:
         import cv2
         plane_c = np.ascontiguousarray(plane)
@@ -238,15 +238,17 @@ def prepare_layer(rgba, options, scale=1.0):
             soft = cv2.GaussianBlur(plane_c, (0, 0), shadow["sigma_px"] * scale)[..., None]
             shadow_term = shadow["amount"] * np.clip(soft * shadow["gain"], 0, 1)
         if glow:
-            glow_wide = cv2.GaussianBlur(plane_c, (0, 0), glow["sigma_px"] * scale)[..., None]
-            glow_color = np.array(glow["color"], np.float32)
+            wide = cv2.GaussianBlur(plane_c, (0, 0), glow["sigma_px"] * scale)[..., None]
+            glow_data = (wide, np.array(glow["color"], np.float32), glow["amount"])
     active = plane > 0
     if backdrop_term is not None:
         active = active | (backdrop_term[..., 0] > 0)
     if shadow_term is not None:
         active = active | (shadow_term[..., 0] > 0)
-    if glow_wide is not None and glow["amount"] != 0 and bool((glow_color != 0).any()):
-        active = active | (glow_wide[..., 0] != 0)
+    if glow_data is not None:
+        wide, glow_color, amount = glow_data
+        if amount != 0 and bool((glow_color != 0).any()):
+            active = active | (wide[..., 0] != 0)
     r2 = np.flatnonzero(active.any(axis=1))
     c2 = np.flatnonzero(active.any(axis=0))
     if r2.size == 0 or c2.size == 0:
@@ -266,7 +268,10 @@ def prepare_layer(rgba, options, scale=1.0):
     else:
         color = rgb
     premul = np.ascontiguousarray(color * a_roi)
-    glow_term = None if glow_wide is None else np.ascontiguousarray(glow_color * glow_wide[ly0:ly1, lx0:lx1] * glow["amount"])
+    glow_term = None
+    if glow_data is not None:
+        wide, glow_color, amount = glow_data
+        glow_term = np.ascontiguousarray(glow_color * wide[ly0:ly1, lx0:lx1] * amount)
     return PreparedLayer(
         y0=cy0 + ly0,
         y1=cy0 + ly1,

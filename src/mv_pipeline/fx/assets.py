@@ -202,6 +202,8 @@ def apply_region(values, quad, mode="plane", value=None, inner=0.92, grow=1.03, 
         yy, xx = np.mgrid[0:height, 0:width]
         target = (coef[0] * xx + coef[1] * yy + coef[2]).astype(np.float32)
     else:
+        if value is None:
+            raise PipelineError("assets.depth.regions: 深度を一定にするには value を指定してください")
         target = float(value)
     weight = np.zeros((height, width), np.uint8)
     cv2.fillConvexPoly(weight, _int_points(center + (quad - center) * grow), 255)

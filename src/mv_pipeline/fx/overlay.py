@@ -407,6 +407,7 @@ def frames(base, layers, n_frames, progress=None):
             if simple:
                 image = under
                 for source in sources:
+                    assert source is not None  # plain() excludes still images.
                     rgba = next(source)
                     if rgba is None:
                         continue

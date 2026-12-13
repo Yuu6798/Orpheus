@@ -1951,6 +1951,35 @@
       "source": "ローカルの search_catalog を同じ質問で呼び出し、各候補の ID を照合。"
     },
     {
+      "id": "eval.fx.typed-frame-render.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.fx.render"
+      ],
+      "question": "カメラや発光を含む合成で型の扱いを明確にしても、同じ入力から同じ画素が出るか",
+      "design": "Windows 上で mv fx demo と同じ生成器から 320×180、24 fps、2 秒の合成素材を作成。base・layers・light・both の 4 つの設定で、各 48 コマの符号化前の RGB を順に連結した SHA-256 を変更前と照合。",
+      "results": [
+        {
+          "metric": "matched",
+          "label": "全コマのハッシュが一致した設定",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        }
+      ],
+      "headline": "4 設定とも各 48 コマの RGB が変更前と一致した。",
+      "limitations": [
+        "デモの画像・カメラ・光とレイヤーを使用。全機能の組み合わせを網羅していない。"
+      ],
+      "not_measured": [
+        "書き出し時間の改善率、実制作での見た目や選好"
+      ],
+      "source": "fx.demo.create と fx.render.frame を利用したローカル試験。"
+    },
+    {
       "id": "eval.gate.threshold-types.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",
