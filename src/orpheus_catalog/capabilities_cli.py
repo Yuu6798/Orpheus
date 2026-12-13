@@ -9,6 +9,14 @@ from typing import Any, Never
 
 from .capability_catalog import CatalogError, build_catalog, filter_items, get_item, search_catalog
 from .console import configure_output, write_stdout
+from .evaluations import (
+    EVALUATION_KINDS,
+    EVALUATIONS_SCHEMA,
+    EvaluationError,
+    brief_evaluations,
+    evaluation_records,
+    is_orpheus_command,
+)
 from .schemas import load_schema
 from .schemas import names as schema_names
 
@@ -91,7 +99,11 @@ def parser() -> argparse.ArgumentParser:
                       help="JSON の代わりに、節ごとに <!-- FILE:LINE 見出しの道筋 --> の 1 行と本文を出す")
 
     evaluations = commands.add_parser("evaluations", help="道具を使うと何が変わったかを測った記録（効果の記録）")
-    evaluations.add_argument("--target", metavar="ID", help="この ID を対象にした記録だけ")
+    evaluations.add_argument("--target", metavar="ID", help="この道具・workflow を対象にした記録だけ")
+    evaluations.add_argument("--kind", choices=EVALUATION_KINDS, help="測り方で絞る。参加者を分けた比較は paired_agent_run")
+    evaluations.add_argument("--id", metavar="EVAL_ID", help="記録の ID で 1 件を開く")
+    evaluations.add_argument("--brief", action="store_true", help="種類別の件数と各種の新しい測定の要点を出す")
+    evaluations.add_argument("--per-kind", type=int, metavar="N", help="--brief で種類ごとに出す上限（既定は 3 件）")
     return p
 
 
@@ -184,14 +196,27 @@ def _docs(args: argparse.Namespace) -> dict[str, Any]:
     return docs_reader.excerpt_for_item(item, max_chars=args.max_chars)
 
 
-def _evaluations(target: str | None) -> dict[str, Any]:
-    from .evaluations import EVALUATIONS_SCHEMA, EvaluationError, evaluation_records, is_orpheus_command
+def _evaluations(args: argparse.Namespace) -> dict[str, Any]:
+    if args.per_kind is not None:
+        if not args.brief:
+            raise CatalogError("ARGUMENT_ERROR", "--per-kind は --brief と一緒に指定してください")
+        if args.per_kind < 1:
+            raise CatalogError("BAD_LIMIT", "--per-kind は 1 以上を指定してください")
+    target = args.target
     try:
         records = evaluation_records(target=target)
     except EvaluationError as error:
         raise CatalogError("INVALID_EVALUATIONS", str(error), errors=error.errors) from error
     if target is not None and not records and not is_orpheus_command(target):
         get_item(_build_static_catalog(), target)  # 知らない ID は NOT_FOUND（記録が無いだけなら count 0）
+    if args.kind is not None:
+        records = [record for record in records if record["kind"] == args.kind]
+    if args.id is not None:
+        records = [record for record in records if record["id"] == args.id]
+        if not records:
+            raise CatalogError("NOT_FOUND", f"指定条件に一致する効果の記録がありません: {args.id}", id=args.id)
+    if args.brief:
+        return brief_evaluations(records, per_kind=args.per_kind if args.per_kind is not None else 3)
     return {"schema_version": EVALUATIONS_SCHEMA, "count": len(records), "evaluations": records}
 
 
@@ -201,7 +226,7 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
     if args.command == "docs":
         return _success(args.command, _docs(args))
     if args.command == "evaluations":
-        return _success(args.command, _evaluations(args.target))
+        return _success(args.command, _evaluations(args))
 
     if args.command == "doctor":
         from .runtime import doctor

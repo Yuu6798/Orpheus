@@ -1,8 +1,15 @@
 # 効果の記録（道具を使うと何が変わったか）
 
 Orpheus を使うと、作業の重さや出来がどう変わったかを測った記録。
-正典は [`src/orpheus_catalog/evaluations.json`](../src/orpheus_catalog/evaluations.json)。読むときは `uv run orpheus evaluations`（道具で絞るなら `--target ID`）。
-`uv run orpheus show ID` にも、その道具を対象にした記録が出る。
+まず `uv run orpheus evaluations --brief` で測り方ごとの件数と新しい要点を確認する。参加者を分けた比較だけなら次の 1 行で読める。
+
+```sh
+uv run orpheus evaluations --brief --kind paired_agent_run
+```
+
+- `paired_agent_run` は課題を別の参加者に依頼した比較。`static_proxy` は出力量などの代替指標、`records_review` は制作ログや不具合の検証記録。件数の増加だけでは制作が速くなったとは言えない。
+- 既定で各種類の最新 3 件。さらに見るなら `--per-kind 10`、前提・組別の数値・限界まで読むなら `uv run orpheus evaluations --id EVAL_ID`。道具で絞る場合は `--target ID` を使う。
+- 全件は `uv run orpheus evaluations`。正典は [`src/orpheus_catalog/evaluations.json`](../src/orpheus_catalog/evaluations.json)。[出力形式と絞り込み](capabilities.md#効果の記録orpheus-evaluations)も参照。
 
 PR の本文だけに書いた結果は、資料を読んで動くエージェントには見えない（2026-11-28 の比較は、2026-12-01 まで PR の本文にしか無く、ロードマップには「未測定」と残っていた）。
 2026-12-01 の比較では、資料の節だけを読む入口は、巨大な資料（docs/model3d.md）を引く調べものでトークンを約 2 割減らし、中くらいの資料の調べものでは小さな差だった。

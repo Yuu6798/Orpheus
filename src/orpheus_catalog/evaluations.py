@@ -14,6 +14,8 @@ from typing import Any
 from .schemas import load_schema
 
 EVALUATIONS_SCHEMA = "orpheus-evaluations/0.2"
+EVALUATIONS_BRIEF_SCHEMA = "orpheus-evaluations-brief/0.1"
+EVALUATION_KINDS = ("paired_agent_run", "static_proxy", "records_review")
 SUMMARY_FIELDS = ("id", "date", "kind", "headline", "source")
 DATE_FIELDS = ("date", "recorded_on")
 RATIO_TOLERANCE = 0.01
@@ -125,6 +127,21 @@ def evaluation_records(document: Any = None, *, target: str | None = None) -> li
     """記録の全項目（記録の順）。target を渡すと、それを targets に含む記録だけ。"""
     index = evaluation_index(load_evaluations() if document is None else document)
     return [copy.deepcopy(record) for record in index.values() if target is None or target in record["targets"]]
+
+
+def brief_evaluations(records: list[dict[str, Any]], *, per_kind: int) -> dict[str, Any]:
+    """種類ごとに新しい測定を抜粋。検証記録の追加で比較結果を押し出さない。"""
+    rows = []
+    counts = {}
+    for kind in EVALUATION_KINDS:
+        group = [record for record in records if record["kind"] == kind]
+        counts[kind] = len(group)
+        # 同じ測定日なら後に記録したものを優先し、同日登録なら末尾から取る。
+        group.sort(key=lambda r: (r["date"], r["recorded_on"]))
+        for record in reversed(group[-per_kind:]):
+            rows.append({key: record[key] for key in ("id", "date", "kind", "headline")})
+    return {"schema_version": EVALUATIONS_BRIEF_SCHEMA, "count": len(rows), "total": len(records),
+            "by_kind": counts, "per_kind": per_kind, "evaluations": rows}
 
 
 def summaries_by_target(document: Any = None) -> dict[str, list[dict[str, Any]]]:

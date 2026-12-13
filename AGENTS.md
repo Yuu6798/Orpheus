@@ -5,7 +5,7 @@
 - 依頼の目的から既存の道具を探すときは、ソースや自前スクリプトへ進む前に `uv run orpheus search "目的" --limit 3 --brief` を実行する（候補ごとの id・成熟度・要約・資料・使えるか・starters だけを出す）。詳しくは `uv run orpheus show ID`（`parameters.status`・`requires.tool_requirements` など）。目的に合う `docs/recipes/` があれば、`docs/` の全体より先にそれを読む（一枚の画像から動画: `docs/recipes/one-image.md`。一枚の画像から短い動画を作るだけなら、MV 用のスキル（orpheus-mv-build）と README は読まなくてよい。複数の静止画から歌詞付きの縦の短い動画: `docs/recipes/stills-shorts.md`）。workflow に `starters` があれば自前スクリプトより先に既存例を使い、`model3d ops` と対応する `docs/` の節は、要る道具の分だけ読む（`docs/capabilities.md`）。
 - 資料はファイル全体を開かない。道具の節は `uv run orpheus docs ID [ID …] --text` で読む（要る道具はまとめて 1 回で。見出しの一覧は `--toc`、節を名指すなら `uv run orpheus docs docs/FILE.md --section 見出し --text`）。
 - 新規の歌詞付き MV は `workflow.lyric_mv_fx` → `docs/recipes/lyric-mv.md` → `examples/fx_mv/run.py` を入口にする。外部スキルなしで辿れる。旧 `workflow.lyric_mv` は安定契約を維持した保守凍結の経路。成熟度と推薦を混同しない。歌詞の透過 PNG は外部で描いたものも使え、Remotion で描く場合はブラウザーだけでなく loopback 通信も要る。
-- 道具の効果（トークン・時間・出来の比較など）を測ったら、PR の本文だけでなく `src/orpheus_catalog/evaluations.json` と `docs/evaluations.md` に記録し、`uv run orpheus validate` を通す。これまでの結果は `uv run orpheus evaluations`。
+- 道具の効果（トークン・時間・出来の比較など）を測ったら、PR の本文だけでなく `src/orpheus_catalog/evaluations.json` と `docs/evaluations.md` に記録し、`uv run orpheus validate` を通す。要点は `uv run orpheus evaluations --brief`、参加者を分けた比較は `--kind paired_agent_run` で絞り、詳細は `uv run orpheus evaluations --id EVAL_ID`。
 - 動く既存ツールを優先する。3D は段ごとに `model3d ops` の一覧を取り直して読み、使わない部品は理由を記録する。
 - contracts/ の入出力契約を無断変更しない。
 - 推定を実測扱いしない。合成素材のテストと実曲の評価を区別する。
