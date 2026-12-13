@@ -4,7 +4,8 @@ import math
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, sha256
-from . import StepResult, execution, number, register, require, selected
+from . import StepResult, execution, number, register, require, selected, texture_parameters
+from .parameter_schema import parameters
 
 EXTRACT_PARAMETERS = ("slot", "material", "decode")
 APPLY_PARAMETERS = ("match", "min_replacements", "image_name", "preserve_image_datablocks", "blender", "timeout")
@@ -36,7 +37,7 @@ def _refuse_unknown(parameters, known, operation):
 @register("texture.cylinder_map", inputs=("mesh", "texture"), outputs=("image", "map", "report"),
           summary="腕や筒のメッシュを展開し、軸に沿う距離と軸まわりの角度の地図に色の絵を載せる。"
                   "見えている元の画素と面、軸からの距離を NPZ、太さと画素の細かさを JSON に出す。Blender 不要",
-          capability={"network_mode": "never", "external_process_mode": "never", "parameters": {"status": "docs", "schema": None}})
+          capability={"network_mode": "never", "external_process_mode": "never", **parameters(texture_parameters.CYLINDER_MAP)})
 def texture_cylinder_map(inputs, parameters, outputs, context):
     import numpy as np
     from PIL import Image
@@ -178,7 +179,7 @@ def mask_from(parameters, size):
 
 
 @register("texture.extract_glb", inputs=("glb",), outputs=("image", "report"),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(texture_parameters.EXTRACT_GLB)},
           summary="GLB（glTF 2.0 のバイナリ）から、材質のテクスチャの画像を取り出す（slot: baseColor・metallicRoughness・normal・"
                   "occlusion・emissive。既定 baseColor）。material（番号か名前）を省くと、全部の材質が同じ画像を指すときだけ取り出す。"
                   "既定は埋め込まれたバイトをそのまま書く（出力の拡張子は画像の種類に合わせる）。decode: true なら Pillow で開いて、"
@@ -246,7 +247,7 @@ def extract_glb(inputs, parameters, outputs, context):
 
 
 @register("texture.apply_to_blend", inputs=("blend", "texture"), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(texture_parameters.APPLY_TO_BLEND)},
           summary=".blend の材質の画像ノードのうち、match（画像の名前かパスのファイル名。大文字と小文字・.001 の印は見ない）に合う画像だけを、"
                   "新しいテクスチャにつなぎ替えて詰め込み、別の .blend に書く（Blender の中で）。合う画像は色空間がそろい、同じ大きさで"
                   "あること。詰め込んだバイトがテクスチャと同じこと・合わない画像ノードが変わらないこと・入力が変わらないことを確かめる。"
@@ -330,7 +331,7 @@ def eye_emissive_settings(parameters):
                   "正規化矩形）を指定する。発光 PNG を詰め、MToon とシェーダーの両方へ設定する。Blender と VRM Add-on が必要",
           capability={"aliases": ["瞳孔を保護した発光マスク", "目の発光テクスチャ", "pupil-safe iris emission mask"],
                       "tools": ["blender"], "network_mode": "never", "external_process_mode": "always",
-                      "parameters": {"status": "docs", "schema": None}})
+                      **parameters(texture_parameters.EYE_EMISSIVE_MASK)})
 def texture_eye_emissive_mask(inputs, parameters, outputs, context):
     from ..blender_adapter import launcher
     from ..io import read_json
@@ -363,7 +364,7 @@ def texture_eye_emissive_mask(inputs, parameters, outputs, context):
 
 
 @register("texture.render_view", inputs=("mesh", "texture"), outputs=("image", "report"),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(texture_parameters.RENDER_VIEW)},
           summary="テクスチャを貼ったメッシュを座標軸に沿った正射影で描く（照明なし。色の確認と目印を読むため）")
 def render_view(inputs, parameters, outputs, context):
     from .. import texture
@@ -383,7 +384,7 @@ def render_view(inputs, parameters, outputs, context):
 
 
 @register("texture.draw_mask", inputs=("like",), outputs=("mask",),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(texture_parameters.DRAW_MASK)},
           summary="多角形・楕円を塗った灰色のマスク画像を描く（大きさは size か入力 like の画像。縁は feather でぼかす）")
 def draw_mask(inputs, parameters, outputs, context):
     from .. import texture
@@ -422,7 +423,7 @@ def _normal_view(view):
 
 
 @register("texture.view_parts", inputs=("parts",), outputs=("occlusion", "preview", "report"),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(texture_parameters.VIEW_PARTS)},
           summary="部品ごとの npz（names と co{i}・f{i}）の部品を、視点（view）の正射影で描き、画素ごとにいちばん手前の部品の地図を作る"
                   "（occlusion: owner・depth・names・view の npz。texture.project_reference の入力 occlusion になり、ほかの部品に隠れた所へ"
                   "写さない）。preview は部品ごとの色の画像、report は部品ごとの三角形・窓にかかる三角形・手前の画素の数。parts で部品を絞れる")
@@ -471,7 +472,7 @@ def view_parts(inputs, parameters, outputs, context):
 @register("texture.project_reference", inputs=("mesh", "texture", "reference", "mask", "occlusion", "keep"),
           outputs=("texture", "weights", "report", "overlay"),
           selectable=("mesh",),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(texture_parameters.PROJECT_REFERENCE)},
           summary="参照画像を、目印で合わせた正射影の視点からテクスチャへ写す（z バッファで見え隠れ、面の向き・マスク・アルファで重み。"
                   "select で役割の面だけ）。occlusion（texture.view_parts の手前の部品の地図）を渡すと、ほかの部品に隠れた所へ写さない"
                   "（自分の部品は occlusion_part、既定はメッシュの名前）。color_match（モデルの描画と参照画像の枠）で、参照画像の色を"
@@ -736,7 +737,7 @@ def eye_line_settings(parameters):
 
 
 @register("texture.closed_eye_line", inputs=("image",), outputs=("image", "report", "mask"),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(texture_parameters.CLOSED_EYE_LINE)},
           summary="目を閉じた顔の絵の、閉じた目の線を 2D の描き方で描き直す（Blender なし）: 消す帯（erase_rows × erase_columns）の中の元の線を"
                   "まわりの肌の色で埋め、目ごと（eyes の [目頭の x, 目尻の x]）に、下にたわんだ太い弧（end_y・sag・thickness。sag が負なら上へ"
                   "たわむ笑顔の弧）・目尻のはね（wing）・下向きのまつ毛（lashes）を color で描く。strokes で点の列に沿って太さの変わる線（しわ・"
@@ -850,7 +851,7 @@ def warp_mouth_settings(parameters):
 
 
 @register("texture.warp_mouth", inputs=("image",), outputs=("image", "mask", "report"),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(texture_parameters.WARP_MOUTH)},
           summary="顔が絵のモデルの正面の描画の上で、口の表情を、もとの口の絵を変形して作る（Blender なし）: もとの口の線を色（line）で測り"
                   "（window の中のいちばん大きいかたまり）、横に scale_x 倍し、線を境に上と下を別々に上下へ動かす（口角 corner_lift・上唇の"
                   "真ん中 upper_sag・upper_arch・開ける量 open。線から離れるほど 0 へ戻す）。すき間は口の中の色（inside_color）と舌"
@@ -998,7 +999,7 @@ def iris_atlas_settings(parameters):
                   "目の UV と採色位置を報告する。Blender 不要",
           capability={"aliases": ["設定画から瞳の色を採る", "瞳と白目のテクスチャを描く", "eye iris texture atlas"],
                       "network_mode": "never", "external_process_mode": "never",
-                      "parameters": {"status": "docs", "schema": None}})
+                      **parameters(texture_parameters.IRIS_ATLAS)})
 def iris_atlas(inputs, parameters, outputs, context):
     import numpy as np
 
