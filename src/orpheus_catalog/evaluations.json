@@ -2964,6 +2964,51 @@
       "source": "合成した字幕と lyric-motion のコマ、test_subtitles.py。"
     },
     {
+      "id": "eval.fx.clip-records.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.fx.clips"
+      ],
+      "question": "クリップの下ごしらえで記録の保存に失敗しても、前の映像と記録を保持できるか",
+      "design": "Windows 上で 6 コマの合成動画を使用。新規・設定変更・手修正した動画の強制更新で、記録の置換をそれぞれ一度止めた。壊れた記録 3 例、通常の手ぶれ補正と人物マスク付き補正 2 例も実行。",
+      "results": [
+        {
+          "metric": "preserved",
+          "label": "動画・記録を処理前の状態に保った例（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        },
+        {
+          "metric": "reported",
+          "label": "壊れた記録のファイル名を案内した例（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        },
+        {
+          "metric": "matched",
+          "label": "補正後の動画の SHA-256 が一致した組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        }
+      ],
+      "headline": "保存に失敗した 3 例でファイルを保持し、壊れた記録 3 例で内部例外の代わりに原因を案内した。通常出力 2 組は変更前と同じで再利用できた。",
+      "limitations": [
+        "完了したクリップは保持し、実行ごとに追記する診断用ログは比較から除いた。"
+      ],
+      "not_measured": [
+        "同時書き込み、強制終了、実素材での補正精度"
+      ],
+      "source": "test_fx_clipprep.py の合成動画と計画で保存失敗を再現。"
+    },
+    {
       "id": "eval.fx.mask-outputs.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",
