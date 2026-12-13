@@ -4,7 +4,6 @@ import math
 import os
 import signal
 import subprocess
-import tempfile
 import time
 from pathlib import Path
 
@@ -28,12 +27,12 @@ def seconds(timeout=None, default=DEFAULT_TIMEOUT):
     return value
 
 
-def _stop(process):
+def _stop(process, job):
     """Target only the process tree launched for this invocation."""
-    if process.poll() is not None:
-        return
     try:
-        if os.name == "nt":
+        if os.name != "nt":
+            os.killpg(process.pid, signal.SIGKILL)
+        elif not (job and job.terminate()) and process.poll() is None:
             taskkill = Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"
             subprocess.run(
                 [taskkill, "/T", "/F", "/PID", str(process.pid)],
@@ -42,8 +41,6 @@ def _stop(process):
                 stderr=subprocess.DEVNULL,
                 timeout=10,
             )
-        else:
-            os.killpg(process.pid, signal.SIGKILL)
     except (KeyError, OSError, subprocess.SubprocessError):
         pass
     if process.poll() is None:
@@ -54,32 +51,56 @@ def _stop(process):
             pass
 
 
-def _wait(process, timeout):
-    # Bound each Windows wait (DWORD milliseconds) even for very long configured jobs.
+def _communicate(process, timeout):
+    # Like subprocess.run(capture_output=True), wait for BOTH inherited output
+    # streams as well as the launcher. Bound each Windows wait (DWORD ms).
     end = time.monotonic() + timeout
     while True:
         try:
-            process.wait(timeout=max(0, min(end - time.monotonic(), 3600)))
-            return True
+            return process.communicate(timeout=max(0, min(end - time.monotonic(), 3600)))
         except subprocess.TimeoutExpired:
             if time.monotonic() >= end:
-                return False
+                raise
+
+
+def _text(data):
+    return (data or b"").decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
 
 
 def capture(argv, cwd, env, timeout):
-    # An inherited pipe could otherwise keep communicate() waiting for a grandchild.
-    with (
-        tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as out,
-        tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as err,
-    ):
+    flags, job = 0, None
+    if os.name == "nt":
+        from .windows_job import CREATE_SUSPENDED, Job
+
+        flags, job = CREATE_SUSPENDED, Job()
+    process = None
+    try:
         process = subprocess.Popen(
-            argv, cwd=cwd, env=env, shell=False, stdout=out, stderr=err, start_new_session=os.name != "nt"
+            argv, cwd=cwd, env=env, shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            start_new_session=os.name != "nt", creationflags=flags,
         )
+        if job:
+            job.start(process)
+        stdout, stderr = _communicate(process, timeout)
+        return subprocess.CompletedProcess(argv, process.returncode, _text(stdout), _text(stderr)), False
+    except subprocess.TimeoutExpired:
+        _stop(process, job)
         try:
-            finished = _wait(process, timeout)
-        finally:
-            if process.returncode is None:
-                _stop(process)
-        out.seek(0)
-        err.seek(0)
-        return subprocess.CompletedProcess(argv, process.returncode, out.read(), err.read()), not finished
+            stdout, stderr = process.communicate(timeout=2)
+            status = process.returncode
+        except subprocess.TimeoutExpired as remaining:
+            # A detached worker may still hold a pipe. Never wait indefinitely
+            # for it or report that we confirmed completion.
+            stdout, stderr = remaining.stdout, remaining.stderr
+            status = None
+        return subprocess.CompletedProcess(argv, status, _text(stdout), _text(stderr)), True
+    except BaseException:
+        if process is not None:
+            _stop(process, job)
+        raise
+    finally:
+        if job:
+            job.close()
+        if process is not None and os.name != "nt":
+            process.stdout.close()
+            process.stderr.close()

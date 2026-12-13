@@ -47,6 +47,9 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - name: Install and run the wheel with locked dependencies
         run: python .github/check-distribution.py
+      - name: Exercise inherited output and adapter timeouts on Windows and macOS
+        if: runner.os != 'Linux'
+        run: uv run --locked pytest -q -rs --tb=short tests/test_process_timeout.py
       - name: Open the Windows launcher without showing a window
         if: runner.os == 'Windows'
         shell: cmd

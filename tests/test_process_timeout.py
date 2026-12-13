@@ -34,7 +34,40 @@ def test_specific_limit_precedes_environment_and_command_default(monkeypatch):
     assert run([sys.executable, "-c", "print('ok')"], timeout=60) == "ok\n"
 
 
-def test_timeout_stops_descendant_and_keeps_log(tmp_path):
+def test_wait_for_output_inherited_by_worker(tmp_path, monkeypatch):
+    worker = """
+import pathlib, sys, time
+time.sleep(0.35)
+pathlib.Path("ready").touch()
+print("worker done")
+print("diagnostic", file=sys.stderr)
+"""
+    parent = """
+import subprocess, sys
+print("parent", flush=True)
+subprocess.Popen([sys.executable, "-c", sys.argv[1]])
+"""
+    if sys.platform == "win32":
+        from mv_pipeline.windows_job import Job
+
+        start = Job.start
+
+        def delayed_start(self, child):
+            # Force the race with a fast launcher. Its worker must not have run yet.
+            time.sleep(0.6)
+            assert child.poll() is None and not (tmp_path / "ready").exists()
+            start(self, child)
+
+        monkeypatch.setattr(Job, "start", delayed_start)
+    log = tmp_path / "worker.log"
+    output = run([sys.executable, "-c", parent, worker], cwd=tmp_path, log=log, timeout=15)
+    assert (tmp_path / "ready").exists()
+    assert output == "parent\nworker done\n"
+    assert log.read_text(encoding="utf-8") == "parent\nworker done\ndiagnostic\n"
+
+
+@pytest.mark.parametrize("hold_parent", [True, False])
+def test_timeout_stops_descendant_and_keeps_log(tmp_path, hold_parent):
     # The nested helper writes a file only if it survives until we release it.
     child = """
 import pathlib,time
@@ -48,11 +81,14 @@ for _ in range(300):
     parent = """
 import subprocess,sys
 print('途中の記録', file=sys.stderr, flush=True)
-subprocess.run([sys.executable, '-u', '-c', sys.argv[1]], check=True)
+child = subprocess.Popen([sys.executable, '-u', '-c', sys.argv[1]])
+if sys.argv[2] == "wait":
+    child.wait()
 """
     log = tmp_path / "出力" / "log.txt"
     with pytest.raises(RecoveryError) as caught:
-        run([sys.executable, "-c", parent, child], cwd=tmp_path, log=log, timeout=2.0)
+        argv = [sys.executable, "-c", parent, child, "wait" if hold_parent else "exit"]
+        run(argv, cwd=tmp_path, log=log, timeout=2.0)
     (tmp_path / "release").touch()
     error = caught.value
     assert error.recovery_code == "PROCESS_TIMEOUT"
@@ -62,6 +98,17 @@ subprocess.run([sys.executable, '-u', '-c', sys.argv[1]], check=True)
     assert log.read_text(encoding="utf-8") == "子を開始\n途中の記録\n"
     time.sleep(0.4)
     assert not (tmp_path / "survived").exists()
+
+
+def test_output_can_exceed_pipe_capacity_and_contain_invalid_utf8(tmp_path):
+    script = r"""
+import sys
+sys.stderr.buffer.write(b'x' * 160000 + b'\r\n')
+sys.stdout.buffer.write(b'\xff\r\nok\r')
+"""
+    log = tmp_path / "large.log"
+    assert run([sys.executable, "-c", script], log=log, timeout=15) == "\ufffd\nok\n"
+    assert log.read_text(encoding="utf-8") == "\ufffd\nok\n" + "x" * 160000 + "\n"
 
 
 def test_log_failure_does_not_hide_timeout(tmp_path):
