@@ -6,7 +6,11 @@ https://learn.microsoft.com/windows/win32/api/processsnapshot/ns-processsnapshot
 """
 
 import ctypes as api
+import sys
 from ctypes import wintypes as win
+
+if sys.platform != "win32":
+    raise ImportError("Windows process jobs are available on Windows only")
 
 CREATE_SUSPENDED = 0x00000004
 PSS_CAPTURE_THREADS = 0x00000080

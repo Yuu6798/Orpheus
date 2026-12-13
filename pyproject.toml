@@ -85,21 +85,4 @@ select = ["E9", "F", "I"]
 python-version = "3.11"
 
 [tool.ty.src]
-include = [
-    "src/mv_pipeline/cli.py",
-    "src/mv_pipeline/cli_response.py",
-    "src/mv_pipeline/cue_movie.py",
-    "src/mv_pipeline/encode.py",
-    "src/mv_pipeline/ffmpeg_runtime.py",
-    "src/mv_pipeline/io.py",
-    "src/mv_pipeline/pipeline.py",
-    "src/mv_pipeline/process.py",
-    "src/mv_pipeline/recovery.py",
-    "src/mv_pipeline/render_journal.py",
-    "src/mv_pipeline/runner.py",
-    "src/mv_pipeline/song_history.py",
-    "src/mv_pipeline/song_revision.py",
-    "src/mv_pipeline/song_runtime.py",
-    "src/mv_pipeline/start.py",
-    "src/orpheus_catalog",
-]
+include = ["src"]
