@@ -2404,6 +2404,53 @@
       "source": "tools/compare_sequences.py と公開の合成例。フォントの SHA-256 は b7e0d299a21bd2009eff27aca5e9508c75ab494de222f96bd0bbe355a8d8ced5。"
     },
     {
+      "id": "eval.subtitles.publish.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.export.subtitles",
+        "mv.lyric-motion",
+        "mv.song"
+      ],
+      "question": "時刻の異常や書き換えの途中でエラーが発生したとき、以前の字幕が残るか",
+      "design": "Windows で合成した歌詞を使用。時刻の異常 8 例、出力 4 種と記録の置換を 1 箇所ずつ止めた 5 例を比較。通常の入力は日英の透過 PNG 計 72 コマ、歌詞 3 形式の読み取り結果、字幕・概要欄 4 ファイルの SHA-256 を修正前後で照合。",
+      "results": [
+        {
+          "metric": "invalid",
+          "label": "原因を示し書き換えなかった時刻の異常",
+          "unit": "cases",
+          "stat": "count",
+          "value": 8,
+          "n": 8
+        },
+        {
+          "metric": "rollback",
+          "label": "以前の一式を維持した置換失敗（修正前は 1）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 5,
+          "n": 5
+        },
+        {
+          "metric": "same",
+          "label": "通常の出力が一致した組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 79,
+          "n": 79
+        }
+      ],
+      "headline": "修正前は異常な時刻 4 例と置換失敗 4 例で前の字幕が変化。修正後は全 13 例で保持、通常の出力 79 組が一致。",
+      "limitations": [
+        "単一の書き手に対し、置換失敗は一度ずつ模擬した。"
+      ],
+      "not_measured": [
+        "強制終了や停電からの復旧、字幕の同期精度"
+      ],
+      "source": "合成した字幕と lyric-motion のコマ、test_subtitles.py。"
+    },
+    {
       "id": "eval.render.recovery.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",

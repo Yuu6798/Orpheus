@@ -28,12 +28,13 @@ def read_lyrics(path, reviewed):
     kind = path.suffix.lower()
     require(kind in (".txt", ".json", ".lrc"), "歌詞は .lrc、.json、または下書き用の .txt を指定してください")
     digest = None
+    rows: list[subtitles.SourceRow]
     try:
         if kind == ".txt":
             require(not reviewed, "時刻のない .txt は試写用です。試写後に timings.json を調整し、--lyrics で渡してください")
             text = path.read_text(encoding="utf-8-sig")
             rows = [{"id": str(i), "text": s.strip(), "start": None, "end": None} for i, s in enumerate(text.splitlines(), 1) if s.strip()]
-            require(not any(subtitles._LRC.match(r["text"]) for r in rows), "時刻のある歌詞は .lrc として保存してください")
+            require(not any(subtitles._LRC.match(r["text"] or "") for r in rows), "時刻のある歌詞は .lrc として保存してください")
         else:
             if kind == ".lrc":
                 _check_lrc(path.read_text(encoding="utf-8-sig"))
@@ -50,13 +51,16 @@ def read_lyrics(path, reviewed):
     except UnicodeDecodeError as exc:
         raise PipelineError(f"歌詞を UTF-8 で保存してください: {path}") from exc
     require(rows, "表示できる歌詞がありません。空白以外の文字を 1 行以上書いてください")
+    previous_start = None
     for i, row in enumerate(rows, 1):
         require(row["text"] and len(row["text"].splitlines()) == 1, f"歌詞 {i} 行目には改行を含まない本文が必要です")
         if kind != ".txt":
-            require(row["start"] is not None and math.isfinite(row["start"]) and
-                    (row["end"] is None or math.isfinite(row["end"])), f"歌詞 {i} 行目の時刻を秒で指定してください")
-            if i > 1:
-                require(row["start"] > rows[i - 2]["start"], f"歌詞 {i} 行目の開始を前の行より遅くしてください")
+            start, end = row["start"], row["end"]
+            if start is None or not math.isfinite(start) or (end is not None and not math.isfinite(end)):
+                raise PipelineError(f"歌詞 {i} 行目の時刻を秒で指定してください")
+            if previous_start is not None:
+                require(start > previous_start, f"歌詞 {i} 行目の開始を前の行より遅くしてください")
+            previous_start = start
     return rows, kind, digest
 
 
