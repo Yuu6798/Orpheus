@@ -63,6 +63,13 @@ STYLE = {"tint": [255, 250, 255], "shadow": {}, "glow": {"color": [150, 70, 230]
 
 # ---- spec ------------------------------------------------------------------------
 
+@pytest.mark.parametrize("paths", [None, []])
+def test_a_sequence_without_any_frames_explains_which_input_to_check(paths):
+    layer = spec_layers.Layer({}, (64, 36), paths=paths)
+    with pytest.raises(PipelineError, match="連番"):
+        layer.rgba_at(0.0)
+
+
 def test_overlays_normalize_and_are_checked(tmp_path):
     spec_path = project(tmp_path, [{"path": "ov", "first_frame": 100, "missing": "transparent", "style": STYLE},
                                    {"image": "card.png", "start_s": 0.5, "end_s": 1.5, "fade_in_s": 0.25}])

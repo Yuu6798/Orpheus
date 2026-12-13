@@ -36,12 +36,12 @@ from . import VARIANTS, camera, layers, light, spec_layers, timeline
 from . import look as fxlook
 from .assets import Assets, load_assets, resolve_pivot
 from .color import soft_add, to_srgb8
-from .spec import scaled_size  # 以前の置き場所（dance の compose と同じもの）
+from .spec import Spec, scaled_size  # 以前の置き場所（dance の compose と同じもの）
 
 
 @dataclass
 class Context:
-    spec: object
+    spec: Spec
     size: tuple
     assets: Assets
     path: camera.CameraPath

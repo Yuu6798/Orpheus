@@ -216,7 +216,7 @@ def run_render(props, entry=None, composition=DEFAULT_COMPOSITION, public=None, 
     # 記録、差分判定、通常描画（--twice の両方）で同じバイト列を使う。独自レンダラーには元のパスを渡す。
     with TemporaryDirectory() if stock else nullcontext() as directory:
         source = props
-        if stock:
+        if directory is not None:
             source = Path(directory) / "props.json"
             source.write_bytes(props.read_bytes())
         return _render(source, props, entry, composition, public, out, twice, force, renderer, concurrency, say, reuse_from, began)
