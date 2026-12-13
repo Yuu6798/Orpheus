@@ -140,13 +140,76 @@ def test_check_animation_is_found_by_its_heading(catalog):
     first = result["sections"][0]
     assert first["heading"] == "動きを検品する（check.animation）"            # 見出しはバッククォートを除いて返す
     assert first["text"].startswith("## 動きを検品する（`check.animation`）")
-    lines = (ROOT / "docs" / "model3d.md").read_text(encoding="utf-8").split("\n")
+    assert result["file"] == "docs/model3d/motion.md"
+    lines = (ROOT / result["file"]).read_text(encoding="utf-8").split("\n")
     assert lines[first["line"] - 1] == "## 動きを検品する（`check.animation`）"
-    assert result["chars_total"] <= docs_reader.DEFAULT_MAX_CHARS < result["file_chars"] / 10   # 資料の全体より、ずっと小さい
+    assert result["chars_total"] <= docs_reader.DEFAULT_MAX_CHARS < result["file_chars"]
+    assert result["file_chars"] == len("\n".join(lines))
+    total = sum(len(p.read_text(encoding="utf-8")) for p in (ROOT / "docs/model3d").glob("*.md"))
+    assert result["chars_total"] < total / 10
+
+
+def test_model3d_guide_lists_all_chapters_and_routes_each_id_once(catalog):
+    _need_model3d(catalog)
+    index = docs_reader.load_document("docs/model3d.md")
+    files = {p.relative_to(ROOT).as_posix() for p in (ROOT / "docs/model3d").glob("*.md")}
+    assert files and set(docs_reader._chapter_paths(index)) == files
+    for item in _items(catalog):
+        if docs_reader.item_docs(item) != index.file:
+            continue
+        key = (item.get("entrypoint") or {}).get("recipe_operation") or item["id"]
+        paths = docs_reader._chapter_paths(index, key)
+        assert len(paths) == 1, item["id"]
+        excerpt = docs_reader.excerpt_for_item(item)
+        assert excerpt["file"] == paths[0] == docs_reader.toc_for_item(item)["file"]
+        assert excerpt["sections"] and excerpt["matched_by"] != "none"
+
+
+def test_model3d_legacy_path_resolves_sections_to_physical_chapters():
+    index = "docs/model3d.md"
+    heading = "動きを検品する（check.animation）"
+    old = docs_reader.section_excerpt(index, heading)
+    current = docs_reader.section_excerpt("docs/model3d/motion.md", heading)
+    assert old == current and old["matched_by"] == "exact"
+    result = docs_reader.toc_for_path(index)
+    row, = (row for row in result["toc"] if row["heading"] == heading)
+    assert row["file"] == current["file"] and row["line"] == current["sections"][0]["line"]
+    assert f'{row["file"]}:{row["line"]} ' in docs_reader.render_text(result)
+
+
+def test_model3d_chapter_links_stay_local_and_ignore_fenced_examples():
+    table = """# Index
+| [x](model3d/body.md) | `check.body` |
+| [y](model3d/other.md) | `check.body_size` |
+| [outside](model3d/../../outside.md) | `check.body` |
+| [not Markdown](model3d/run.py) | `check.body` |
+| [external](https://example.org/model3d/test.md) | `check.body` |
+~~~
+| [example](model3d/example.md) | `check.body` |
+~~~
+"""
+    doc = docs_reader.parse_document("docs/model3d.md", table)
+    assert docs_reader._chapter_paths(doc) == ["docs/model3d/body.md", "docs/model3d/other.md"]
+    assert docs_reader._chapter_paths(doc, "check.body") == ["docs/model3d/body.md"]
+    assert docs_reader._chapter_paths(docs_reader.parse_document("docs/other.md", table)) == []
+
+
+def test_character_guide_explains_how_to_start_and_record_a_decision(catalog):
+    result = docs_reader.excerpt_for_item(get_item(catalog, "workflow.character_3d"))
+    text = result["sections"][0]["text"]
+    assert result["matched_by"] == "heading"
+    assert all(term in text for term in ("model3d semantic check", "model3d plan", "model3d run", "needs_review", "人が判断"))
+
+
+def test_model3d_table_excerpt_does_not_expand_to_unrelated_operations(catalog):
+    _need_model3d(catalog)
+    result = docs_reader.excerpt_for_item(get_item(catalog, "model3d.mesh.import"))
+    text = result["sections"][0]["text"]
+    assert "| `mesh.import` |" in text and "mesh.import_parts" not in text and "mesh.weld" not in text
 
 
 def test_a_table_row_match_carries_the_table_header(catalog):
-    """節が上限を超え、その節の中では表の行でだけ当たる model3d の操作を 1 つ見つけて、表の見出し行と区切り行が付くことを確かめる。"""
+    """表の行で当たる model3d の操作を 1 つ見つけて、表の見出し行と区切り行が付くことを確かめる。"""
     _need_model3d(catalog)
     for item in catalog["capabilities"]:
         operation = (item.get("entrypoint") or {}).get("recipe_operation")
@@ -354,7 +417,10 @@ def test_github_anchor_matches_the_links_written_in_docs():
     assert doc.anchors["同じ"] == 1 and doc.anchors["同じ-1"] == 2
 
 
-@pytest.mark.parametrize("name", ["README.md", "docs/getting-started.md", "docs/setup.md"])
+@pytest.mark.parametrize("name", [
+    "README.md", "docs/getting-started.md", "docs/setup.md", "docs/model3d.md",
+    *(p.relative_to(ROOT).as_posix() for p in sorted((ROOT / "docs/model3d").glob("*.md"))),
+])
 def test_starting_points_link_to_existing_files_and_sections(name):
     """入口から別の資料へ移動する相対リンクも追う。外部ページには接続しない。"""
     source = ROOT / name

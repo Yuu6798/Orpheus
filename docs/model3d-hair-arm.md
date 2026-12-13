@@ -1,6 +1,6 @@
 # 長髪を腕と袖からよける（`vrm.avoid_hair_arm`）
 
-[`vrm.bake_springs`](model3d.md#揺れものを焼くvrmbake_springs) などで動きを焼いた .blend を受け取り、長髪をよける回転を足す。Blender が必要。VRM Add-on の機能を呼ぶ必要がある場合は `addons` と `blender_extensions` を指定できる。
+[`vrm.bake_springs`](model3d/vrm.md#揺れものを焼くvrmbake_springs) などで動きを焼いた .blend を受け取り、長髪をよける回転を足す。Blender が必要。VRM Add-on の機能を呼ぶ必要がある場合は `addons` と `blender_extensions` を指定できる。
 
 ```json
 {

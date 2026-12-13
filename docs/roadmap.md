@@ -67,12 +67,12 @@
 | 当初の優先度 | 取り込んだ機能 | PR |
 |---|---|---|
 | P0 | [`vrm.avoid_hair_arm`](model3d-hair-arm.md)。長髪と腕・袖の交差を世界座標で調べ、髪の回転を焼く | [#308](https://github.com/Yuu6798/Orpheus/pull/308) |
-| P0 | [`vrm.drape_sleeves`](model3d.md#胸や頭に寄った袖を垂らすvrmdrape_sleeves)。顔に寄った広い袖を重力方向へ垂らす | [#312](https://github.com/Yuu6798/Orpheus/pull/312) |
+| P0 | [`vrm.drape_sleeves`](model3d/vrm.md#胸や頭に寄った袖を垂らすvrmdrape_sleeves)。顔に寄った広い袖を重力方向へ垂らす | [#312](https://github.com/Yuu6798/Orpheus/pull/312) |
 | P0 | [`motion.extract_s3d_colab`](model3d-sam3d-colab.md)。SAM 3D Body の抽出用 Colab ノートブックを生成する | [#313](https://github.com/Yuu6798/Orpheus/pull/313) |
 | P1 | [`motion.resample_keypoints`](model3d-keypoint-resampling.md)。抽出した NPZ の fps を変換する | [#314](https://github.com/Yuu6798/Orpheus/pull/314) |
-| P1 | [`check.face_occlusion`](model3d.md#本番カメラから顔の遮りを調べるcheckface_occlusion)。顔の目印を遮る指定メッシュを調べる | [#310](https://github.com/Yuu6798/Orpheus/pull/310) |
+| P1 | [`check.face_occlusion`](model3d/expression.md#本番カメラから顔の遮りを調べるcheckface_occlusion)。顔の目印を遮る指定メッシュを調べる | [#310](https://github.com/Yuu6798/Orpheus/pull/310) |
 | P1 | [動きの監査テンプレート](../examples/model3d_motion_audit/README.md)。参照動画との横並び MP4 と複数方位の下見を作る | [#309](https://github.com/Yuu6798/Orpheus/pull/309) |
-| P2 | [`render.composite_fx`](model3d.md#区間を選んで合成し顔を効果から守るrendercomposite_fx)。再描画したコマの差し替えと区間の再合成、顔のマスクを扱う | [#311](https://github.com/Yuu6798/Orpheus/pull/311) |
+| P2 | [`render.composite_fx`](model3d/finish.md#区間を選んで合成し顔を効果から守るrendercomposite_fx)。再描画したコマの差し替えと区間の再合成、顔のマスクを扱う | [#311](https://github.com/Yuu6798/Orpheus/pull/311) |
 
 ## 段階
 
