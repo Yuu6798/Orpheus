@@ -30,9 +30,56 @@ class Request:
     bpm: str = ""
     reviewed: bool = False
     fps: str = "24"
+    base: str = ""
+    mouth: tuple[str, str, str] = ("", "", "")
+    track: str = ""
+    silent: bool = False
+    frames: str = ""
+    strength: str = ""
+
+    def _movie(self, project, fps):
+        if not self.base:
+            raise PipelineError("口や文字を描く背景の画像か動画を選んでください。")
+        command = ["cue-movie", str(Path(self.lyrics).absolute()), "--base", str(Path(self.base).absolute()),
+                   "--fps", str(fps), "--out", str(project.absolute())]
+        if self.silent:
+            command.append("--silent")
+        elif self.audio:
+            command.extend(("--audio", str(Path(self.audio).absolute())))
+        else:
+            raise PipelineError("PCM WAV を選ぶか「音声なし」を選んでください。")
+        if self.font:
+            command.extend(("--font", str(Path(self.font).absolute())))
+        if self.track:
+            if any(v.strip() for v in self.mouth):
+                raise PipelineError("固定位置と移動台本のどちらか一方を指定してください。")
+            command.extend(("--mouth-track", str(Path(self.track).absolute())))
+        elif any(v.strip() for v in self.mouth):
+            try:
+                x, y, width = map(int, self.mouth)
+            except ValueError as exc:
+                raise PipelineError("口の位置 X、Y と幅をすべて整数で指定してください。") from exc
+            command.extend(("--mouth", str(x), str(y), str(width)))
+        if self.frames.strip():
+            try:
+                frames = int(self.frames)
+            except ValueError as exc:
+                raise PipelineError("長さはコマ数を整数で指定するか、空欄にしてください。") from exc
+            if frames < 1:
+                raise PipelineError("コマ数は 1 以上にしてください。")
+            command.extend(("--frames", str(frames)))
+        if self.strength.strip():
+            try:
+                value = float(self.strength)
+            except ValueError:
+                value = -1
+            if not 0 <= value <= 1:
+                raise PipelineError("発音の強さは 0〜1 の数値にしてください。")
+            command.extend(("--strength", str(value)))
+        return command
 
     def arguments(self, project: Path) -> list[str]:
-        if self.mode == "cues":
+        if self.mode in ("cues", "movie"):
             if not self.lyrics:
                 raise PipelineError("発音の mora または文字の glyphs がある台本 JSON を選んでください。")
             try:
@@ -41,6 +88,8 @@ class Request:
                 fps = 0.0
             if not 1 <= fps <= 240:
                 raise PipelineError("1 コマの基準には 1〜240 の数値を指定してください。通常は 24 fps です。")
+            if self.mode == "movie":
+                return self._movie(project, fps)
             cues = ["cue-editor", str(Path(self.lyrics).absolute()), "--fps", str(fps), "--out", str(project.absolute())]
             if self.audio:
                 cues.extend(("--audio", str(Path(self.audio).absolute())))
@@ -88,7 +137,7 @@ def describe_progress(message):
     step = re.match(r"([1-5])/5  ", message)
     if step:
         return int(step[1]) - 1, message
-    frames = re.match(r"\[(stills|lyrics|lyrics check|fx timeline|overlay)] (\d+)/(\d+) (コマ|枚)(.*)", message)
+    frames = re.match(r"\[(stills|lyrics|lyrics check|fx timeline|overlay|cue movie)] (\d+)/(\d+) (コマ|枚)(.*)", message)
     if frames and int(frames[3]):
         name, done, total, unit, tail = frames.groups()
         phase, action, base, span = {
@@ -97,6 +146,7 @@ def describe_progress(message):
             "lyrics check": (2, "歌詞を読み取り、時刻と照合", 1.5, .5),
             "fx timeline": (3, "背景を描画", 2, 1),
             "overlay": (4, "歌詞を合成", 3, .75),
+            "cue movie": (4, "台本を映像に合成", 3, 1),
         }[name]
         value = base + span * min(1, int(done) / int(total))
         return value, f"{phase}/5  {action}    {done}/{total} {unit}{tail}"
@@ -122,10 +172,15 @@ def run(request, notify, stopped):
 
     def progress(message):
         if stopped.is_set():
+            if request.mode == "movie":
+                raise Cancelled("台本の試写を中止しました。")
             raise Cancelled(f"処理を中止しました。途中までのファイルがある場合は次の場所に残っています。\n{project}")
         notify(message)
 
     progress("準備しています")
+    if request.mode == "movie":
+        from .cli_commands.cue_movie import cue_movie_command
+        return cue_movie_command(args, progress=progress)
     if request.mode == "cues":
         from .cli_commands.cue_editor import cue_editor_command
 

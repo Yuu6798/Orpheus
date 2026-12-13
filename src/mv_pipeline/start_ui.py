@@ -20,6 +20,9 @@ MOTION = {"標準 / 前回のまま": "", "浮き上がる": "float", "強調す
 ANCHOR = {"標準 / 前回のまま": "", "下": "lower", "中央": "center", "上": "upper"}
 FILES = {"audio": ("音源", "*.wav *.mp3 *.m4a *.flac *.ogg *.aac"),
          "cue_sheet": ("発音または文字の台本", "*.json"), "cue_audio": ("試聴用の PCM WAV", "*.wav"),
+         "movie_sheet": ("編集した台本", "*.json"), "movie_audio": ("書き出す PCM WAV", "*.wav"),
+         "movie_base": ("背景の画像・動画", "*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.mp4 *.mov *.mkv *.webm"),
+         "movie_font": ("文字のフォント", "*.ttf *.ttc *.otf"), "movie_track": ("口の移動台本", "*.json"),
          "lyrics": ("歌詞または時刻表", "*.lrc *.txt *.json"), "font": ("フォント", "*.ttf *.ttc *.otf"),
          "images": ("静止画", "*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff")}
 
@@ -40,6 +43,7 @@ class Window:
         self.stop = None
         self.result = None
         self.cue_result = None
+        self.movie_result = None
         self.result_font = ""
         self.history = None
         self.buttons = {}
@@ -93,8 +97,8 @@ class Window:
         for row, key, name, tip in (
             (0, "audio", "音源", "WAV、MP3 など"), (0, "previous", "前の試写", "result.json のあるフォルダー"),
             (1, "lyrics", "歌詞", "LRC、時刻表 JSON、試写用テキスト"),
-            (0, "cue_sheet", "台本", "mora または glyphs がある JSON"),
-            (1, "cue_audio", "試聴用音源", "PCM WAV（任意）"),
+            (1, "cue_sheet", "台本", "mora または glyphs がある JSON"),
+            (2, "cue_audio", "試聴用音源", "PCM WAV（任意）"),
             (3, "font", "フォント", "自動選択  /  任意"), (5, "destination", "保存先", ""),
         ):
             self.rows[key] = self._file_row(key, name, tip, row)
@@ -131,6 +135,9 @@ class Window:
                      "台本の内容と選んだ音源は保存先にコピーされます。"):
             self.label(self.cue_fields, text, MUTED).pack(anchor="w", pady=(0, 3))
 
+        from .start_movie import MovieForm
+        self.movie = MovieForm(self)
+
         settings = self.settings = tk.Frame(self.main, bg=PANEL)
         settings.grid(row=4, column=0, columnspan=4, sticky="ew", pady=(3, 11))
         for i, (label, values) in enumerate((("画面サイズ", SIZES), ("文字の動き", MOTION), ("文字の位置", ANCHOR))):
@@ -161,7 +168,9 @@ class Window:
         self.go = self.button(actions, "", self.begin, primary=True)
         self.go.pack(side="right")
         self.cancel = self.button(actions, "中止", self.cancel_run)
-        self.open_review = self.button(actions, "再生と歌詞編集", lambda: self.open_result("review_page"))
+        self.open_review = self.button(actions, "再生と歌詞編集",
+                                       lambda: self.open_result("video" if self.mode == "movie" else "review_page"))
+        self.to_movie = self.button(actions, "保存した台本を試写", self.movie.from_editor)
         self.open_folder = self.button(actions, "出力先を開く", lambda: self.open_result("project"))
         self.revise = self.button(actions, "この結果を直す", self.revise_result)
         foot = tk.Frame(root, bg=BG)
@@ -175,7 +184,7 @@ class Window:
         body.pack(fill="both", expand=True, padx=24)
         # Keep the navigation, status and actions visible even on short screens.
         heights, widths = [], []
-        for mode in ("new", "revise", "cues", "demo"):
+        for mode in ("new", "revise", "movie", "cues", "demo"):
             self.select(mode)
             root.update_idletasks()
             heights.append(self.main.winfo_reqheight())
@@ -254,8 +263,8 @@ class Window:
             self.controls.append(button)
         return button
 
-    def _file_row(self, key, title, placeholder, row):
-        f = tk.Frame(self.main, bg=PANEL)
+    def _file_row(self, key, title, placeholder, row, *, parent=None):
+        f = tk.Frame(parent if parent is not None else self.main, bg=PANEL)
         f.grid(row=row, column=0, columnspan=4, sticky="ew", pady=3)
         key_label = self.label(f, title, MUTED)
         key_label.configure(width=10)
@@ -309,7 +318,9 @@ class Window:
         self.mode = mode
         self.viewport.yview_moveto(0)
         for name, button in self.buttons.items():
-            button.configure(bg=MINT if mode == name else "#283340", fg=BG if mode == name else INK)
+            active = mode == name or (mode == "movie" and name == "cues")
+            button.configure(bg=MINT if active else "#283340", fg=BG if active else INK)
+        self.movie.select(mode)
         for name in ("audio", "previous", "lyrics", "cue_sheet", "cue_audio"):
             self.rows[name].grid_remove()
         self.cue_fields.grid_remove()
@@ -326,16 +337,18 @@ class Window:
         self.tempo.configure(state="disabled" if mode == "demo" else "normal")
         self.bpm_label.configure(text="BPM（空欄で継続）" if mode == "revise" else "BPM（任意）")
         self.bpm.set("120" if mode == "demo" else bpm)
-        if mode == "cues":
+        if mode in ("cues", "movie"):
             self.settings.grid_remove()
             self.rows["font"].grid_remove()
         else:
             self.settings.grid()
             self.rows["font"].grid()
-        if mode == "cues":
+        if mode == "movie":
+            self.movie.show()
+        elif mode == "cues":
             self.rows["cue_sheet"].grid()
             self.rows["cue_audio"].grid()
-            self.cue_fields.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(3, 12))
+            self.cue_fields.grid(row=3, column=0, columnspan=4, sticky="ew", pady=(3, 12))
         elif mode == "demo":
             self.demo.grid(row=0, column=0, columnspan=4, rowspan=3, sticky="ew", pady=(0, 7))
             if mode not in self.forms:
@@ -350,7 +363,8 @@ class Window:
                 self.set_path("previous", self.result["project"])
         self.root.after_idle(self._fit)
         self.status.configure(text={"demo": "保存先に新しいフォルダーを作成します。完成後に動画の再生と歌詞の編集ができます。",
-                                    "cues": "台本の時刻を調整します。動画の書き出しは lipsync と lyric-motion を使います。",
+                                    "cues": "台本の時刻を調整し、保存した JSON を「動画にする」で試写できます。",
+                                    "movie": "発音がある台本では口の位置を指定します。背景動画の音声は使いません。",
                                     "new": "画像は上から順に表示します。時刻のない歌詞は試写用に仮配置します。",
                                     "revise": "変えたい項目だけ選びます。歌詞と画像を空欄にすると前回の素材を使います。"}[mode], fg=MUTED)
         self.update_action()
@@ -359,7 +373,7 @@ class Window:
 
     def update_action(self):
         title = "デモを作る" if self.mode == "demo" else "確認した時刻で書き出す" if self.reviewed.get() else "試写を作る"
-        self.go.configure(text="編集画面を作る" if self.mode == "cues" else title)
+        self.go.configure(text={"cues": "編集画面を作る", "movie": "台本から試写を作る"}.get(self.mode, title))
 
     def set_path(self, key, path):
         self.paths[key] = path
@@ -407,6 +421,8 @@ class Window:
         self.refresh_images(index + delta)
 
     def request(self):
+        if self.mode == "movie":
+            return self.movie.request()
         if self.mode == "cues":
             return Request(destination=Path(self.paths["destination"]), mode="cues", audio=self.paths["cue_audio"],
                            lyrics=self.paths["cue_sheet"], fps=self.cue_fps.get())
@@ -424,6 +440,7 @@ class Window:
         self.tempo.configure(state="disabled" if active or self.mode == "demo" else "normal")
         if active:
             self.go.pack_forget()
+            self.to_movie.pack_forget()
             self.revise.pack_forget()
             self.open_review.pack_forget()
             self.open_folder.pack_forget()
@@ -475,6 +492,12 @@ class Window:
                 self.progress(0)
                 self.status.configure(fg=GOLD, text="処理は完了していません。" + (" 下のボタンは前回の結果を開きます。" if self.current_result() else ""))
                 messagebox.showwarning("Orpheus", data, parent=self.root)
+            elif self.mode == "movie":
+                self.movie_result = data
+                self.progress(5)
+                sound = "音声あり" if data["audio"] else "無音"
+                self.status.configure(text=f"試写版を保存しました　{data['frames']:,} コマ　{data['mora']} 音　"
+                                      f"{data['glyphs']} 文字　{sound}", fg=MINT)
             elif self.mode == "cues":
                 self.cue_result = data
                 self.progress(5)
@@ -491,6 +514,8 @@ class Window:
             return
 
     def current_result(self):
+        if self.mode == "movie":
+            return self.movie_result
         return self.cue_result if self.mode == "cues" else self.result
 
     def show_result(self):
@@ -499,11 +524,15 @@ class Window:
         self.open_review.pack_forget()
         self.open_folder.pack_forget()
         self.revise.pack_forget()
+        self.to_movie.pack_forget()
         if self.current_result():
-            self.open_review.configure(text="編集画面を開く" if self.mode == "cues" else "再生と歌詞編集")
+            title = {"cues": "編集画面を開く", "movie": "試写を再生"}
+            self.open_review.configure(text=title.get(self.mode, "再生と歌詞編集"))
             self.open_review.pack(side="left")
             self.open_folder.pack(side="left", padx=8)
-            if self.mode != "cues":
+            if self.mode == "cues":
+                self.to_movie.pack(side="left")
+            elif self.mode != "movie":
                 self.revise.pack(side="left")
 
     def open_result(self, key):

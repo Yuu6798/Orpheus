@@ -44,7 +44,8 @@ orpheus-mv cue-editor timing.json --audio song.wav --fps 24 --out projects/liste
 入力は JSON 配列で、各行に [lipsync](lipsync.md) の `mora` または [lyric-motion](lyric-motion.md) の `text` と `glyphs`、`stop`（省略時は `end`）を指定する。両方を同じ行に書ける。文字数は空白を除いた Unicode コードポイントの数。
 編集できる時刻は 0〜86400 秒。`--fps` は 1〜240 の範囲で、1 コマの長さを決める。初期値は 24。
 
-編集後の台本を背景と合わせて一度に MP4 にするには [試写への書き出し](cue-movie.md) を使います。
+編集後の台本を背景と合わせて一度に MP4 にするには「保存した台本を試写」を押し、
+ブラウザーで保存した `cues.edited.json` を選びます。[試写への書き出し](cue-movie.md) を参照してください。
 こちらは発音のみ・文字のみの行が混じった台本も使えます。
 
 口形や文字を別々の素材として描き直すには、それぞれの描画コマンドに `cues.edited.json` のパスを渡す。

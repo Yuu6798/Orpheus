@@ -140,7 +140,7 @@ uv run --no-sync mv song projects/top --from projects/test --anchor upper
 行ごとの時刻を合わせる場合は「再生と歌詞編集」を使います。
 発音と文字の細かい台本を用意している場合は、起動画面の「発音と文字」から
 [専用の編集画面](cue-editor.md) を作れます。行単位の `timings.edited.json` は前の試写の修正に、
-発音や文字の `cues.edited.json` は `lipsync` や `lyric-motion` での描き直しに使います。
+発音や文字の `cues.edited.json` は「動画にする」から[台本の試写](cue-movie.md)に使えます。
 
 | 指定 | 作用 |
 |---|---|
