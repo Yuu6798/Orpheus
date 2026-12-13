@@ -90,6 +90,11 @@ def check(tmp):
         return json.loads(result.stdout)
 
     assert run("orpheus", "validate")["result"]["valid"]
+    brief = run("orpheus", "evaluations", "--brief", "--kind", "paired_agent_run", "--per-kind", "1")["result"]
+    assert brief["count"] == 1 and brief["total"] == brief["by_kind"]["paired_agent_run"]
+    identifier = brief["evaluations"][0]["id"]
+    record, = run("orpheus", "evaluations", "--id", identifier)["result"]["evaluations"]
+    assert record["id"] == identifier and record["headline"] == brief["evaluations"][0]["headline"]
     assert run("orpheus", "docs", "workflow.lyric_mv_fx")["ok"]
     assert run("orpheus", "doctor", "workflow.lyric_mv_fx", "--timeout", "25")["result"]["availability"]["runnable"]
     assert run("orpheus", "doctor", "mv.song", "--timeout", "25")["result"]["availability"]["runnable"]
