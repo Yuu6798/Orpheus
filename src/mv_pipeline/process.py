@@ -33,26 +33,36 @@ def seconds(timeout=None, default=DEFAULT_TIMEOUT):
 
 def _stop(process, job):
     """Target only the process tree launched for this invocation."""
+    signalled = False
     try:
         if os.name != "nt":
             os.killpg(process.pid, signal.SIGKILL)
-        elif not (job and job.terminate()) and process.poll() is None:
+            signalled = True
+        elif job and job.terminate():
+            signalled = True
+        elif process.poll() is None:
             taskkill = Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"
-            subprocess.run(
+            result = subprocess.run(
                 [taskkill, "/T", "/F", "/PID", str(process.pid)],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 timeout=10,
             )
+            signalled = result.returncode == 0
     except (KeyError, OSError, subprocess.SubprocessError):
         pass
-    if process.poll() is None:
+    if not signalled and process.poll() is None:
         try:
             process.kill()
-            process.wait(timeout=10)
-        except (OSError, subprocess.TimeoutExpired):
+        except OSError:
             pass
+    # On Windows a second kill during job termination can cache an exit code
+    # before the process handle signals. Wait for output handles to be released.
+    try:
+        process.wait(timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
 
 
 def _communicate(process, timeout):
