@@ -5,7 +5,6 @@ import wave
 from pathlib import Path
 
 import pytest
-
 from model3d.io import ToolError, atomic_json, sha256
 from model3d.ops import assemble_ops as asm
 
@@ -157,9 +156,10 @@ def test_the_operation_needs_a_video_output_and_one_frame_source(tmp_path):
 
 def _decoded(video, size=(32, 48)):
     """動画のコマを RGB に戻した明るさの平均（コマごと）。"""
+    import subprocess
+
     import imageio_ffmpeg
     import numpy as np
-    import subprocess
     raw = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-i", str(video), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                          capture_output=True, check=True).stdout
     frames = np.frombuffer(raw, np.uint8).reshape(-1, size[1], size[0], 3)
@@ -171,8 +171,8 @@ def _decoded(video, size=(32, 48)):
                                                   ({"start": 0.5, "duration": 0.2}, 0.0)])   # 範囲の後で始まるフェード
 def test_a_later_range_keeps_the_fade_of_the_window(tmp_path, fade_in, first_level):
     pytest.importorskip("imageio_ffmpeg")
-    from PIL import Image
     from model3d import executor
+    from PIL import Image
     (tmp_path / "frames").mkdir()
     for T in range(1, 11):
         Image.new("RGB", (32, 48), (255, 255, 255)).save(tmp_path / "frames" / f"f{T:04d}.png")
@@ -211,8 +211,9 @@ def test_an_audio_shorter_than_the_frames_keeps_every_frame(tmp_path):
 
 def test_the_rendered_frames_stay_the_video_when_the_soundtrack_has_a_bigger_video(tmp_path):
     pytest.importorskip("imageio_ffmpeg")
-    import imageio_ffmpeg
     import subprocess
+
+    import imageio_ffmpeg
     from model3d import executor
     silent = asm.assemble_command("ffmpeg", "frames", 1, 3, 10, "s.mp4")
     assert silent[silent.index("-map") + 1] == "0:v:0" and "1:a:0" not in silent

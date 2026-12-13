@@ -4,7 +4,6 @@ import inspect
 from types import SimpleNamespace as M
 
 import pytest
-
 from model3d.blender_adapter import ground_feet, push_hands, spring_bones, toon_look
 
 SCRIPTS = (ground_feet, push_hands, spring_bones, toon_look)

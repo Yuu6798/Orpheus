@@ -2,7 +2,6 @@
 import sys
 from xml.etree import ElementTree
 
-
 if __name__ == "__main__":
     cases = ElementTree.parse(sys.argv[1]).findall(".//testcase")
     if not cases:

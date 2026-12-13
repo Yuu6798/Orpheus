@@ -3,10 +3,8 @@
 キーから、render.passes が描くコマごとのカメラを作る（plan.orbit）。拍ごとの姿勢を数方向から見る下見のカメラも作る（plan.scout）。
 決めた踊りのコマを 1 つずつ見る見本のカメラと光の値も作る（plan.stills）。どれも計算だけ（Blender は使わない）。"""
 from ..io import ToolError, atomic_json
-from . import StepResult, number, register, require
-from . import plan_parameters
+from . import StepResult, execution, number, plan_parameters, register, require
 from .parameter_schema import parameters
-from . import execution
 
 PLAN_PARAMETERS = {"bone_prefix"}
 

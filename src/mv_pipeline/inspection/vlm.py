@@ -18,7 +18,7 @@ from PIL import Image
 
 from ..io import PipelineError, atomic_json, read_json, schema_lines, sha256
 from . import CATEGORIES, video
-from .detect import SHORT   # この長さ以下の出来事は、分類が違っても同じ時の指摘として添える
+from .detect import SHORT  # この長さ以下の出来事は、分類が違っても同じ時の指摘として添える
 
 REQUEST_SCHEMA = "inspect-vlm-request/0.1"
 RESPONSE_SCHEMA = "inspect-vlm-response/0.1"

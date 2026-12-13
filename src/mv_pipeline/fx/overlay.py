@@ -39,10 +39,25 @@ from PIL import Image
 
 from ..io import PipelineError, schema_lines, sha256
 from . import fingerprint, probe, runs
-from .layering import (LAYERS_SCHEMA_PATH, LAYERS_VERSION, PLAIN, STYLE_DEFAULTS, apply_layer, apply_prepared,  # noqa: F401
-                       entry_options, natural_key, prepare_layer, validate_entries)
-from .layering import check_fit as _check_fit, fit as _fit, frame_number as _frame_number, has_alpha as _has_alpha  # noqa: F401
-from .layering import normalize_style as _normalize_style, opacity as _opacity, read_rgba as _rgba  # noqa: F401
+from .layering import (  # noqa: F401
+    LAYERS_SCHEMA_PATH,
+    LAYERS_VERSION,
+    PLAIN,
+    STYLE_DEFAULTS,
+    apply_layer,
+    apply_prepared,
+    entry_options,
+    natural_key,
+    prepare_layer,
+    validate_entries,
+)
+from .layering import check_fit as _check_fit  # noqa: F401
+from .layering import fit as _fit
+from .layering import frame_number as _frame_number
+from .layering import has_alpha as _has_alpha
+from .layering import normalize_style as _normalize_style  # noqa: F401
+from .layering import opacity as _opacity
+from .layering import read_rgba as _rgba
 
 SCHEMA_VERSION = "fx-overlay/0.2"
 SCHEMA_PATH = Path(__file__).with_name("fx_overlay.schema.json")
@@ -179,6 +194,7 @@ def select_frames(layer, n_frames):
 @lru_cache(maxsize=1)
 def _layers_validator():
     import jsonschema
+
     from .layering import _layers_schema_cached
     return jsonschema.Draft202012Validator(_layers_schema_cached())
 

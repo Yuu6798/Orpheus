@@ -11,6 +11,7 @@ from PIL import Image
 cv2 = pytest.importorskip("cv2")
 
 from fx_synth import run_cli  # noqa: E402
+
 from mv_pipeline.fx import camera, masks, points, sky  # noqa: E402
 from mv_pipeline.fx import spec as fxspec  # noqa: E402
 from mv_pipeline.fx.view import View  # noqa: E402

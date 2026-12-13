@@ -4,7 +4,6 @@
 import math
 
 import pytest
-
 from model3d import contracts, light_plan
 from model3d.io import ToolError, atomic_json
 

@@ -11,7 +11,6 @@ from .io import ToolError
 from .motion_remix import mul_quat
 from .vrm import _dict, _items, _list, _node, _number, _vector
 
-
 DEFAULT_TWISTS = (-120, -60, 0, 60, 120)
 DEFAULT_SWINGS = (0, 30, 60, 90, 120)
 SWING_DIRECTIONS = (0, 90, 180, 270)

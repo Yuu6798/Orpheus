@@ -15,8 +15,7 @@ import math
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, read_json
-from . import StepResult, register, require
-from . import execution
+from . import StepResult, execution, register, require
 
 COLOR_FACTOR_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "color_factor.py"
 COLOR_FACTOR_PARAMETERS = {"materials", "blender", "addons", "blender_extensions", "timeout"}
@@ -83,7 +82,8 @@ MTOON_PARAMS = {"materials", "blender", "addons", "blender_extensions", "timeout
                       "tools": ["blender"], "network_mode": "never", "external_process_mode": "always",
                       "parameters": {"status": "docs", "schema": None}})
 def mtoon_params(inputs, parameters, outputs, context):
-    from ..blender_adapter import launcher, mtoon_params as adapter
+    from ..blender_adapter import launcher
+    from ..blender_adapter import mtoon_params as adapter
     from .blender_ops import blender_addons
     from .motion_ops import _blender, _timeout
     from .vrm_ops import VRM_ADDON
@@ -376,6 +376,7 @@ def _eyes(value, key):
                   "合否は出さない（report_only で要確認にしない）。同じ入力なら再利用する")
 def face_image(inputs, parameters, outputs, context):
     import numpy as np
+
     from .. import checkpoint
     from .check_ops import _finish
     require(inputs, ("reference", "head"), "check.face_image")

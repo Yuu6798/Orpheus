@@ -6,8 +6,7 @@ from pathlib import Path
 
 from .. import contracts
 from ..io import ToolError, atomic_json, resolve_path, safe_path
-from . import StepResult, register, require
-from . import execution
+from . import StepResult, execution, register, require
 from .assemble_ops import consecutive
 from .finish_ops import _real, _span, write_frames
 

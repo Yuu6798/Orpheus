@@ -447,6 +447,7 @@ def frame_files(source):
     古い一覧のまま比べない。render.assemble と同じ決まり）。"""
     import re
     from pathlib import Path
+
     from .io import sha256
     source = Path(source)
     if source.is_dir():
@@ -490,8 +491,9 @@ def compare_frames(left, right, thresholds=None, top=5, bands=FRAME_BANDS, zone=
     そのときは右に無いコマと大きさの違うコマも不合格にする（右にしか無いコマは並べるだけ）。
     zone（任意。zone_counts）を渡すと、コマごとの行に、数える範囲の内と外の数（zone）を足し、まとめに外へはみ出したコマを並べる。
     しきい値 max_outside_pixels は、範囲の外の数の上限（zone と一緒に使う）。"""
-    from .io import sha256
     from PIL import Image
+
+    from .io import sha256
     if thresholds and "max_outside_pixels" in thresholds and zone is None:   # 黙って無視しない
         raise ToolError("max_outside_pixels（数える範囲の外の数の上限）は zone と一緒に使ってください")
     rows, missing_right, size_mismatch = [], [], []

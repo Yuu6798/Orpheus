@@ -3,11 +3,10 @@ import json
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from model3d import executor, semantic, texture
 from model3d.io import ToolError, atomic_json, read_json, sha256
 from model3d.mesh import Mesh
+from PIL import Image
 
 FRONT = {"from": "-Y", "center": [0.0, 0.0], "span": 2.0, "size": [64, 64]}
 IDENTITY = ([[0.0, 0.0], [64.0, 0.0]], [[0.0, 0.0], [64.0, 0.0]])

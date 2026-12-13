@@ -4,11 +4,9 @@ import json
 
 import numpy as np
 import pytest
-
 from model3d import executor
 from model3d.io import ToolError, atomic_json
 from model3d.ops import event_ops
-
 
 FPS = 30
 

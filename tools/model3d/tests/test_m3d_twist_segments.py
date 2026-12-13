@@ -2,13 +2,12 @@
 
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
+from pathlib import Path
 
 import numpy as np
 import pytest
-
 from model3d import executor
 from model3d.blender_adapter.twist_bones import segmented_shares
 from model3d.io import ToolError, atomic_json

@@ -1,6 +1,6 @@
 """Exercise the capability lists locally. No executable or personal media required."""
-from types import SimpleNamespace
 import subprocess
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -8,7 +8,6 @@ import pytest
 from mv_pipeline import encode, media, song_runtime
 from mv_pipeline.io import PipelineError, RecoveryError
 from orpheus_catalog import runtime
-
 
 _TABLES = {
     "formats": """Formats:

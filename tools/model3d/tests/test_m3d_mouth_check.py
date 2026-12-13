@@ -5,10 +5,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from model3d import mouth
 from model3d.io import ToolError, atomic_json
+from PIL import Image
 
 SEAM = 1.45
 # 唇の断面（y, z）の並び: 上唇の外の面（上から合わせ目まで）→ 合わせ目の裏へ折れる面（浅い・深い）→ 口の奥の壁 → 下の折れる面 → 下唇の外の面

@@ -4,8 +4,7 @@ import math
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, sha256
-from . import StepResult, number, register, require, selected
-from . import execution
+from . import StepResult, execution, number, register, require, selected
 
 EXTRACT_PARAMETERS = ("slot", "material", "decode")
 APPLY_PARAMETERS = ("match", "min_replacements", "image_name", "preserve_image_datablocks", "blender", "timeout")
@@ -41,6 +40,7 @@ def _refuse_unknown(parameters, known, operation):
 def texture_cylinder_map(inputs, parameters, outputs, context):
     import numpy as np
     from PIL import Image
+
     from .. import cylinder_map, texture
     from .face_ops import _head_arrays
 
@@ -186,6 +186,7 @@ def mask_from(parameters, size):
 def extract_glb(inputs, parameters, outputs, context):
     import hashlib
     import io
+
     from .. import glb
     require(inputs, ("glb",), "texture.extract_glb")
     _refuse_unknown(parameters, EXTRACT_PARAMETERS, "texture.extract_glb")
@@ -404,6 +405,7 @@ def draw_mask(inputs, parameters, outputs, context):
 def load_occlusion(path, view):
     """texture.view_parts の手前の部品の地図を読む: (owner (H,W) int, depth (H,W), 名前の並び)。視点が違えば止める。"""
     import json
+
     import numpy as np
     try:
         with np.load(path, allow_pickle=False) as data:
@@ -426,7 +428,9 @@ def _normal_view(view):
                   "写さない）。preview は部品ごとの色の画像、report は部品ごとの三角形・窓にかかる三角形・手前の画素の数。parts で部品を絞れる")
 def view_parts(inputs, parameters, outputs, context):
     import json
+
     import numpy as np
+
     from .. import texture
     from ..io import atomic_npz
     from ..mesh import Mesh, read_all_parts
@@ -739,8 +743,9 @@ def eye_line_settings(parameters):
                   "涙袋・半目の縁）を重ね、skin_fill で目の枠をまわりの肌らしい画素から埋める消し方も選べる。mask に描き直した所の重みの PNG。"
                   "長さと位置は幅 base_width（既定は絵の幅）の絵の画素。既定の線の形は試作の値")
 def closed_eye_line(inputs, parameters, outputs, context):
-    from PIL import Image
     import numpy as np
+    from PIL import Image
+
     from .. import eye_line, texture
     require(inputs, ("image",), "texture.closed_eye_line")
     if "image" not in outputs:
@@ -852,8 +857,9 @@ def warp_mouth_settings(parameters):
                   "（tongue_color）で埋め、口角の印（corner_mark）の内側で 0 にする。jaw であごの線の内側に収める。mask に写す範囲。"
                   "texture.project_reference で色の絵へ写す")
 def warp_mouth(inputs, parameters, outputs, context):
-    from PIL import Image
     import numpy as np
+    from PIL import Image
+
     from .. import mouth_warp, texture
     require(inputs, ("image",), "texture.warp_mouth")
     for key in ("image", "mask"):

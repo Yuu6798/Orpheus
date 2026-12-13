@@ -4,7 +4,8 @@
 import os
 import sys
 
-from ..io import PipelineError as PipelineError, RecoveryError
+from ..io import PipelineError as PipelineError
+from ..io import RecoveryError
 
 
 def _progress(message):
@@ -17,10 +18,11 @@ def _require_fx():
     except ModuleNotFoundError as error:
         if error.name != "cv2":
             raise
+        import shutil
+        from pathlib import Path
+
         from ..io import REPO
         from ..recovery import absolute, action, requirement
-        from pathlib import Path
-        import shutil
         uv = shutil.which("uv")
         same_environment = (Path(sys.prefix).resolve() == (REPO / ".venv").resolve()
                             and "UV_PROJECT_ENVIRONMENT" not in os.environ)

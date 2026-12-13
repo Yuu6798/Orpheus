@@ -6,7 +6,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
 from model3d import afterimage as A
 from model3d.io import ToolError, atomic_json, sha256
 

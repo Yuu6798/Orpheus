@@ -1,15 +1,13 @@
 """Private worker connection contracts; fake outputs do not test Blender quality."""
 import json
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
-
 from m3d_helpers import parts_npz, run_cli, stand_in_executable, symlinks_available
 from model3d import dance_recipe as dance
 from model3d import executor
-
 
 # 再利用ファイルの名前は非公開の worker 一式のもので、preset の reused で渡す。ここでは合成の名前を使う。
 REUSED = ("parts_w.npz", "parts_n.npz", "chains.npz", "torso_cut.npy", "atlas.png", "clip/clip_p.blend")

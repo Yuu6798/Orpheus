@@ -1,9 +1,9 @@
 """Real runtime blockers retain protected inputs and permit explicit repairs."""
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -161,6 +161,7 @@ def test_fx_quick_and_timeline_protect_outputs(tmp_path):
 def test_fx_install_action_targets_the_running_environment(tmp_path, environment):
     import site
     import venv
+
     from mv_pipeline.io import REPO
     interpreter = sys.executable
     if environment == "external":

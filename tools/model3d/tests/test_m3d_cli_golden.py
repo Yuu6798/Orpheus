@@ -12,7 +12,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from model3d import cli
 
 GOLDEN = Path(__file__).parent / "data" / "cli_golden_model3d.txt"

@@ -288,7 +288,9 @@ def test_unpack_cli_and_standin_roundtrip_and_invalid_kind_rejection(tmp_path, c
 def test_unpack_outputs_plug_directly_into_fx_masks_and_fx_shot_v04(tmp_path):
     pytest.importorskip("cv2")
     from mv_pipeline import fx
-    from mv_pipeline.fx import masks as fxmasks, render as fxrender, spec as fxspec
+    from mv_pipeline.fx import masks as fxmasks
+    from mv_pipeline.fx import render as fxrender
+    from mv_pipeline.fx import spec as fxspec
 
     h, w = 90, 160
     base = np.full((h, w, 3), [40, 60, 110], dtype=np.uint8)
@@ -487,7 +489,8 @@ def test_unpack_depth_decodes_turbo_rgb_to_16bit_png_and_loads_in_fx(tmp_path):
     except ImportError:
         return
     from mv_pipeline import fx
-    from mv_pipeline.fx import assets as fxassets, spec as fxspec
+    from mv_pipeline.fx import assets as fxassets
+    from mv_pipeline.fx import spec as fxspec
     shot = {
         "schema_version": fx.SCHEMA_VERSION,
         "output": {"width": w, "height": h, "fps": 12},

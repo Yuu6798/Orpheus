@@ -11,8 +11,7 @@ import os
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, read_json
-from . import StepResult, register, require
-from . import execution
+from . import StepResult, execution, register, require
 
 SAMPLE_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "animation_sample.py"
 EVIDENCE_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "animation_evidence.py"

@@ -2,7 +2,6 @@
 外向きの鏡、寿命の外、カメラから見た根もとを止めること、どのコマから作っても同じ形。値は作り物（Blender なし）。"""
 import numpy as np
 import pytest
-
 from model3d.blender_adapter import fx_strips, fx_surface
 from model3d.blender_adapter.fx_events import EventError, Table
 

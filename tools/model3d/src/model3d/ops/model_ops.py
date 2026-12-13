@@ -15,8 +15,7 @@ import math
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, read_json
-from . import StepResult, number, register, require
-from . import execution
+from . import StepResult, execution, number, register, require
 
 BODY_SHAPE_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "body_shape.py"
 BODY_SIZE_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "body_size.py"
@@ -292,7 +291,13 @@ def twist_spring_root_settings(rule, where, last_index):
 
 def twist_bones_settings(parameters):
     """model.twist_bones のパラメーターを確かめ、台本の settings にする。"""
-    from ..blender_adapter.twist_bones import CONSTRAINT_MODES, additional_segment_names, check_roll, segment_fractions, segment_layout
+    from ..blender_adapter.twist_bones import (
+        CONSTRAINT_MODES,
+        additional_segment_names,
+        check_roll,
+        segment_fractions,
+        segment_layout,
+    )
     _refuse_unknown(parameters, COMMON | {"bones", "meshes", "constraint_mode", "rigid_max_verts", "rigid_share", "min_weight", "max_influences"},
                     "model.twist_bones")
     mode = parameters.get("constraint_mode", "aim")

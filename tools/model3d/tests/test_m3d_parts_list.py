@@ -4,9 +4,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
 from m3d_helpers import run_cli
-from model3d import checks, mesh as m3
+from model3d import checks
+from model3d import mesh as m3
 from model3d.io import ToolError, atomic_json
 
 QUAD = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], dtype=np.float32)
@@ -143,8 +143,8 @@ class Context:
 
 
 def test_the_check_takes_the_texture_size_from_an_image_or_a_parameter(tmp_path):
-    from PIL import Image
     from model3d.ops import get
+    from PIL import Image
     _sheet(stretched=True).save(tmp_path / "sheet.json")
     Image.new("RGB", (256, 128)).save(tmp_path / "atlas.png")
     run = get("check.uv_stretch").function

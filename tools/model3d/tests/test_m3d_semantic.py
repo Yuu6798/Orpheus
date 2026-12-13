@@ -1,5 +1,4 @@
 import pytest
-
 from model3d import contracts, demo, manifest, semantic
 from model3d.io import ToolError, atomic_json
 

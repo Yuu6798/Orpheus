@@ -8,9 +8,10 @@ import pytest
 
 cv2 = pytest.importorskip("cv2")
 
+from test_dance_passes import H, W, _passes, _spec, _write  # noqa: E402
+
 from mv_pipeline.dance import passes, space  # noqa: E402
 from mv_pipeline.io import PipelineError  # noqa: E402
-from test_dance_passes import H, W, _passes, _spec, _write  # noqa: E402
 
 
 def _blur(image, sigma):

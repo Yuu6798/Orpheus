@@ -13,9 +13,7 @@ import re
 from pathlib import Path
 
 from ..io import ToolError, atomic_json
-from . import StepResult, register, require
-from . import execution
-from . import eye_parameters
+from . import StepResult, execution, eye_parameters, register, require
 
 EYE_PARAMETERS = {"front_y", "window", "eyes", "resolution", "sections", "top", "bones", "section_pixel", "top_pixel", "margin"}
 IMAGES = ("front", "parts", "sections", "top")

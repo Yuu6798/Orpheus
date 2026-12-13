@@ -1,7 +1,6 @@
 """model3d.spatial のカメラ視線コリドー遮蔽ガードの単体テスト。"""
 import numpy as np
 import pytest
-
 from model3d.io import ToolError
 from model3d.spatial import camera_corridor_attenuation, camera_corridor_mask
 

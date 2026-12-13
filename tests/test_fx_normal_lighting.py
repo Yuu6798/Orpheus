@@ -4,9 +4,9 @@ import json
 import jsonschema
 import numpy as np
 import pytest
+from fx_synth import make_project
 from PIL import Image
 
-from fx_synth import make_project
 from mv_pipeline import fx
 from mv_pipeline.fx import spec as fxspec
 from mv_pipeline.io import PipelineError
@@ -130,7 +130,8 @@ def test_normal_lighting_modulates_diffuse_by_surface_orientation(tmp_path):
 
 def test_unused_normal_is_skipped_and_used_normal_tracked_in_cache_key(tmp_path):
     pytest.importorskip("cv2")
-    from mv_pipeline.fx import assets as fxassets, render, runs
+    from mv_pipeline.fx import assets as fxassets
+    from mv_pipeline.fx import render, runs
 
     _write_rgb(tmp_path / "base.png", np.full((90, 160, 3), 80, dtype=np.uint8))
     _write_l(tmp_path / "mask.png", np.full((90, 160), 255, dtype=np.uint8))

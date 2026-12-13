@@ -1,6 +1,6 @@
 """Prepare a revisable lip-sync draft and optional local listening excerpts."""
-from pathlib import Path
 import wave
+from pathlib import Path
 
 from ..io import atomic_json, read_json
 from ..mora_draft import draft, valid_time

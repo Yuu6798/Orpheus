@@ -5,13 +5,12 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from model3d import executor
 from model3d.blender_adapter import launcher
 from model3d.blender_adapter.eye_math import GeometryError, validate
 from model3d.eye_build import iris_mesh, removal_triangles, validate_settings
 from model3d.io import atomic_json, read_json
+from PIL import Image
 
 
 def eye_config(layout, eyes):

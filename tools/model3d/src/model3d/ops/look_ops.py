@@ -2,8 +2,7 @@
 from pathlib import Path
 
 from ..io import ToolError, atomic_json
-from . import StepResult, number, register, require
-from . import execution
+from . import StepResult, execution, number, register, require
 
 LOOK_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "toon_look.py"
 LOOK_PARAMETERS = {"blender", "meshes", "faces", "toon", "face", "outline", "timeout"}

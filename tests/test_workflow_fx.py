@@ -8,7 +8,8 @@ import pytest
 from PIL import Image
 
 from mv_pipeline import deliver, encode, workflow
-from mv_pipeline.fx import overlay, sequence_render, timeline as timing
+from mv_pipeline.fx import overlay, sequence_render
+from mv_pipeline.fx import timeline as timing
 from mv_pipeline.gate import frames_timeline
 from mv_pipeline.io import atomic_json, read_json, sha256
 

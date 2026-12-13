@@ -6,7 +6,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
 from m3d_helpers import stand_in_executable
 from model3d.blender_adapter import twist_bones as tb
 from model3d.blender_adapter import twist_measure as tm
@@ -64,6 +63,7 @@ def test_dominant_bone_is_chosen_among_deform_groups():
 
 def test_only_meshes_moved_by_the_armature_count():
     from types import SimpleNamespace as NS
+
     from model3d.blender_adapter.model_edit import deformed_by
     rig, other = NS(name="Rig"), NS(name="Other")
     assert deformed_by(NS(modifiers=[NS(type="ARMATURE", object=rig)], parent=None, parent_type="OBJECT"), rig)

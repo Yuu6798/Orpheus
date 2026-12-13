@@ -1,6 +1,5 @@
 import numpy as np
 import pytest
-
 from m3d_helpers import box
 from model3d import collide
 from model3d.io import ToolError

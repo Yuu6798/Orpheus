@@ -8,6 +8,7 @@ import pytest
 cv2 = pytest.importorskip("cv2")
 
 from fx_synth import run_cli  # noqa: E402
+
 from mv_pipeline import dance  # noqa: E402
 from mv_pipeline.dance import camera as dancecamera  # noqa: E402
 from mv_pipeline.dance import compose, plan  # noqa: E402

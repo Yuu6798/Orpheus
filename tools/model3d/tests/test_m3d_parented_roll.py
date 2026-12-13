@@ -6,7 +6,6 @@ import shutil
 import subprocess
 
 import pytest
-
 from model3d import executor
 from model3d.io import ToolError, atomic_json
 from model3d.ops.model_ops import twist_bones_settings

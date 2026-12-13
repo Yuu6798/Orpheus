@@ -3,7 +3,6 @@ import math
 
 import numpy as np
 import pytest
-
 from model3d import motion_remix as mr
 from model3d.io import ToolError
 

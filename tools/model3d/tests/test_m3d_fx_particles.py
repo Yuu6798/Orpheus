@@ -2,7 +2,6 @@
 抵抗なし、カメラから見た出どころと悪い種を止めること。値は作り物（Blender なし）。作品の形の照合は docs/model3d.md。"""
 import numpy as np
 import pytest
-
 from model3d.blender_adapter import fx_particles, fx_strips
 from model3d.blender_adapter.fx_events import EventError, Table
 

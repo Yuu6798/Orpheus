@@ -13,8 +13,8 @@ import time
 from pathlib import Path
 
 from .. import dance
-from ..fx import runs as fxruns
 from ..fx import probe, timeline
+from ..fx import runs as fxruns
 from ..io import PipelineError, atomic_json, sha256
 from . import VARIANT, fingerprint
 from . import spec as dancespec

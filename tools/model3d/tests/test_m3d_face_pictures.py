@@ -4,7 +4,6 @@
 import json
 
 import pytest
-
 from model3d import face_pictures
 from model3d.blender_adapter import show_render
 from model3d.io import ToolError, atomic_json

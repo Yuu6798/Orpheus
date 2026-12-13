@@ -13,8 +13,8 @@ import math
 import os
 from pathlib import Path
 
-from .io import PipelineError, atomic_json, read_json, sha256
 from . import recovery
+from .io import PipelineError, atomic_json, read_json, sha256
 
 SCHEMA = "orpheus-workflow-prepare/0.1"
 STATE_SCHEMA = "orpheus-workflow-prepare-state/0.1"
@@ -323,7 +323,7 @@ class Preparation:
         options.setdefault("record_base", str(Path.cwd()))
 
     def timeline(self):
-        from .fx import sequence_spec, sequence_render
+        from .fx import sequence_render, sequence_spec
         options = self.options
         if not options.get("target"):
             return self.issue("target", "Supply the original timeline path, or --from-plan", kind="argument")

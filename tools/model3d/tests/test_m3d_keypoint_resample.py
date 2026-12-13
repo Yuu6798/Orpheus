@@ -2,7 +2,6 @@ import json
 
 import numpy as np
 import pytest
-
 from model3d import executor, keypoint_resample
 from model3d.io import atomic_json
 from model3d.ops import get

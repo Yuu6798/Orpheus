@@ -12,8 +12,11 @@ from PIL import Image
 cv2 = pytest.importorskip("cv2")
 
 from fx_synth import make_project, spec_dict, write_spec  # noqa: E402
+
 from mv_pipeline import fx  # noqa: E402
-from mv_pipeline.fx import assets as fxassets, camera as fxcamera, render, runs  # noqa: E402
+from mv_pipeline.fx import assets as fxassets  # noqa: E402
+from mv_pipeline.fx import camera as fxcamera
+from mv_pipeline.fx import render, runs
 from mv_pipeline.fx import spec as fxspec  # noqa: E402
 from mv_pipeline.io import PipelineError  # noqa: E402
 

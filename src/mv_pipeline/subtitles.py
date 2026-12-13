@@ -39,7 +39,7 @@ import tempfile
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from .io import PipelineError, atomic_json, read_json, sha256
-from .io import same_file as _same_file   # 以前の名前
+from .io import same_file as _same_file  # 以前の名前
 
 SCHEMA = "subtitles-export/0.1"
 FORMATS = ("srt", "vtt", "lrc", "description")

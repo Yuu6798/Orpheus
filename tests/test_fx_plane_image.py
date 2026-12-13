@@ -4,9 +4,9 @@ import json
 import jsonschema
 import numpy as np
 import pytest
+from fx_synth import make_project, spec_dict
 from PIL import Image
 
-from fx_synth import make_project, spec_dict
 from mv_pipeline import fx
 from mv_pipeline.fx import spec as fxspec
 from mv_pipeline.io import PipelineError
@@ -148,7 +148,8 @@ def test_independent_rgba_planes_reveal_occluded_part_and_preserve_pixels_with_l
 
 def test_plane_image_aspect_mismatch_missing_transparent_warning_and_cache_key(tmp_path):
     pytest.importorskip("cv2")
-    from mv_pipeline.fx import assets as fxassets, render, runs
+    from mv_pipeline.fx import assets as fxassets
+    from mv_pipeline.fx import render, runs
 
     _write_rgb(tmp_path / "base.png", np.full((90, 160, 3), 60, dtype=np.uint8))
     _write_rgba(tmp_path / "empty.png", np.zeros((90, 160, 4), dtype=np.uint8))

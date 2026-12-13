@@ -5,9 +5,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from fx_synth import run_cli
 from PIL import Image, PngImagePlugin
 
-from fx_synth import run_cli
 from mv_pipeline import handoff_job
 from mv_pipeline.io import PipelineError, sha256
 

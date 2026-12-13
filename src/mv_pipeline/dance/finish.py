@@ -27,7 +27,6 @@ import numpy as np
 
 from ..fx.color import from_srgb_float, to_srgb_float
 
-
 # ---- 線形 ↔ 表示 ------------------------------------------------------------------------
 
 def display(img):

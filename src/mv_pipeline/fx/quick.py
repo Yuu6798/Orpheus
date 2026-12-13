@@ -37,7 +37,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..io import PipelineError, input_error, atomic_image, atomic_json, read_json, sha256
+from ..io import PipelineError, atomic_image, atomic_json, input_error, read_json, sha256
 from .timeline import frame_count
 
 RECORD = "quick.json"
@@ -909,6 +909,7 @@ def _sync_preview(out, layout, timeline, record, explicit, progress):
     """下見の入力と画像を照合する。本番の run が再利用でも、直前の下見は別の経路のものかもしれない。"""
     import cv2
     import PIL
+
     from . import fingerprint, runs, sequence
     path = out / PREVIEW
     key = runs.content_key_for("quick-preview", {

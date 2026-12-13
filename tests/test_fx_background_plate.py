@@ -9,9 +9,9 @@
 import jsonschema
 import numpy as np
 import pytest
+from fx_synth import FULL, make_project, spec_dict
 from PIL import Image
 
-from fx_synth import FULL, make_project, spec_dict
 from mv_pipeline import fx
 from mv_pipeline.fx import spec as fxspec
 from mv_pipeline.io import PipelineError
@@ -68,7 +68,8 @@ def test_background_without_planes_emits_warning_and_absence_omits_key(tmp_path)
 @pytest.mark.parametrize("layers", [None, {"effects": FULL["layers"]["effects"]}])
 def test_unused_background_needs_no_file_and_preserves_frames_and_cache(tmp_path, layers):
     pytest.importorskip("cv2")
-    from mv_pipeline.fx import assets as fxassets, render, runs
+    from mv_pipeline.fx import assets as fxassets
+    from mv_pipeline.fx import render, runs
 
     path = make_project(tmp_path, schema_version=fx.SCHEMA_VERSION, layers=layers)
     plain = fxspec.load_spec(path)
@@ -190,7 +191,8 @@ def test_background_rejects_missing_file_and_aspect_mismatch_and_crops_with_cove
 
 def test_manifest_and_cache_key_track_external_background_sha256(tmp_path):
     pytest.importorskip("cv2")
-    from mv_pipeline.fx import assets as fxassets, runs
+    from mv_pipeline.fx import assets as fxassets
+    from mv_pipeline.fx import runs
 
     proj = tmp_path / "proj"
     proj.mkdir()

@@ -3,7 +3,6 @@ import os
 from pathlib import Path
 
 import pytest
-
 from model3d import executor
 from model3d.blender_adapter import launcher
 from model3d.io import ToolError, atomic_json, read_json

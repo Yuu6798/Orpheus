@@ -4,11 +4,11 @@ from __future__ import annotations
 import argparse
 import copy
 import importlib
-from importlib import util as importlib_util
 import json
 import re
 import unicodedata
 from collections import Counter
+from importlib import util as importlib_util
 from pathlib import Path
 from typing import Any
 

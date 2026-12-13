@@ -1,16 +1,15 @@
 """面だけを塗り、別の面も使う画素を探す。"""
 import json
 import os
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 import numpy as np
-from PIL import Image
 import pytest
-
 from model3d.blender_adapter.face_recolor import paint_pixels
 from model3d.io import ToolError, atomic_json
 from model3d.ops.model_ops import recolor_paint, recolor_region
+from PIL import Image
 
 
 def test_paint_keeps_alpha_and_does_not_wrap_the_atlas():

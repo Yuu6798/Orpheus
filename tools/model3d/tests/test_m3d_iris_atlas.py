@@ -3,12 +3,11 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from model3d import executor
 from model3d.io import ToolError, atomic_json
 from model3d.iris_texture import draw_atlas, sample_swatches
 from model3d.ops.texture_ops import iris_atlas_settings
+from PIL import Image
 
 
 def _settings():

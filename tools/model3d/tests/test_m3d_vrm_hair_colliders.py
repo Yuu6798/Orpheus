@@ -1,7 +1,6 @@
 from types import SimpleNamespace
 
 import pytest
-
 from model3d import ops
 from model3d.blender_adapter import vrm_hair_colliders as hair
 from model3d.io import ToolError

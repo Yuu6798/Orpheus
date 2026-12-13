@@ -3,8 +3,8 @@ import json
 
 import jsonschema
 import pytest
-
 from fx_synth import FULL, spec_dict
+
 from mv_pipeline import fx
 from mv_pipeline.fx import spec as fxspec
 from mv_pipeline.io import PipelineError

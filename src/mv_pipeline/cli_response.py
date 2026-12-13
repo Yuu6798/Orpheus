@@ -5,17 +5,17 @@ classified. A generic PipelineError does not establish which input to replace or
 whether repeating a partially completed command would be safe.
 """
 import argparse
-from contextlib import contextmanager, redirect_stdout
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from contextlib import contextmanager, redirect_stdout
+from pathlib import Path
 
 from orpheus_catalog.console import write_stdout
 
-from .io import PipelineError, RecoveryError
 from . import recovery
+from .io import PipelineError, RecoveryError
 
 SCHEMA = "mv-cli-response/0.1"
 

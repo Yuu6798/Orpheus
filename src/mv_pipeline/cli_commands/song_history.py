@@ -1,8 +1,8 @@
 """Pack, inspect and restore local lyric video histories."""
 from pathlib import Path
 
-from . import _progress
 from ..validate import require
+from . import _progress
 
 
 def _song_history_parser(commands):

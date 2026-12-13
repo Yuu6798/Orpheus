@@ -19,14 +19,15 @@ from PIL import Image
 from ..fx import look as fxlook
 from ..fx import timeline
 from ..fx.color import color_to_linear, from_srgb_float, to_linear, to_srgb8, to_srgb_float
-from ..fx.spec import scaled_size   # fx の render と同じもの（runs もここから読む）
+from ..fx.spec import scaled_size  # fx の render と同じもの（runs もここから読む）
 from ..io import PipelineError, sha256
 from . import SCHEMA_V01
 from . import beats as dancebeats
 from . import fit as dancefit
 from . import key as dancekey
 from . import lyrics as dancelyrics
-from .camera import Camera, camera_matrix as camera_matrix, is_identity
+from .camera import Camera, is_identity
+from .camera import camera_matrix as camera_matrix
 from .clips import KNOWN_MATRICES, Source, Timeline, check_replacements, smoothstep
 
 FRAME_FIELDS = ["t", "clip", "source_frame", "blend", "zoom", "cx", "cy", "rotate", "shake_x", "shake_y", "blur"]

@@ -28,8 +28,22 @@ from pathlib import Path
 from ..fx import probe
 from ..io import JsonReadError, PipelineError, atomic_json, read_json, sha256
 from ..runner import project_lock
-from . import CATEGORIES, REPORT_SCHEMA, VERSION, config, cues, detect, evidence, features, fingerprint, reference, report, targets, video, vlm
-
+from . import (
+    CATEGORIES,
+    REPORT_SCHEMA,
+    VERSION,
+    config,
+    cues,
+    detect,
+    evidence,
+    features,
+    fingerprint,
+    reference,
+    report,
+    targets,
+    video,
+    vlm,
+)
 
 MARKER = "inspect_output.txt"     # この印のある出力先だけ、前の実行の stills/ などを入れ替える
 # 1 回の実行で書くもの（入れ替える順。報告の JSON は最後に置き、置いた時には静止画などがそろっている）

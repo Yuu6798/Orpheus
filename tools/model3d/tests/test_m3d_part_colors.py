@@ -3,11 +3,10 @@
 import json
 import math
 import os
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 import pytest
-
 from m3d_helpers import stand_in_executable
 from model3d.blender_adapter import part_colors as pc
 from model3d.io import ToolError, atomic_json
@@ -114,8 +113,8 @@ def test_part_colors_writes_the_frames_list(tmp_path, pose_samples):
 @pytest.mark.blender
 @pytest.mark.skipif(not os.getenv("MODEL3D_BLENDER"), reason="set MODEL3D_BLENDER to the Blender executable")
 def test_blender_part_colors_renders_poses_and_resets(tmp_path):
-    from PIL import Image
     from model3d import contracts, executor
+    from PIL import Image
 
     script = tmp_path / "fixture.py"
     script.write_text("""

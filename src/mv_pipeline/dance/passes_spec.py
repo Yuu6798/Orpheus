@@ -9,8 +9,8 @@ import numpy as np
 
 from ..fx import spec as fxspec
 from ..io import PipelineError, read_json_file, schema_lines, sha256
-from . import cues as dancecues, space
-
+from . import cues as dancecues
+from . import space
 
 SCHEMA_VERSION = "dance-passes/0.1"
 

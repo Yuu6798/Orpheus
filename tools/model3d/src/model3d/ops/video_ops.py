@@ -4,8 +4,7 @@ import math
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, resolve_path, sha256
-from . import register, require
-from . import execution
+from . import execution, register, require
 
 PARAMETERS = {"frames_dir", "range", "at", "count", "offset", "first", "ratio", "still", "max_mean_abs", "ffmpeg", "timeout",
               "strict", "report_only"}

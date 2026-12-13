@@ -5,10 +5,9 @@ import json
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from model3d import checkpoint
 from model3d.io import ToolError
+from PIL import Image
 
 SKIN, PURPLE, BLUE = (230, 200, 190), (150, 30, 160), (40, 90, 220)
 MARK_RULE = {"r": [120, 200], "g": [0, 60], "b": [130, 200]}        # 合成の紫の印

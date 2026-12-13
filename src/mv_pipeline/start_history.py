@@ -1,10 +1,10 @@
 """Pick local song projects, save revisions, or restore one revision for another edit."""
 
-from pathlib import Path
 import queue
 import secrets
 import threading
 import tkinter as tk
+from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from . import song_history

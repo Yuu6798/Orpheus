@@ -2,10 +2,8 @@ import runpy
 from pathlib import Path
 
 import pytest
-
 from model3d import contracts, recipe
 from model3d.io import ToolError, atomic_json
-
 
 EXAMPLE = Path(__file__).resolve().parents[3] / "examples" / "model3d_motion_audit" / "run.py"
 

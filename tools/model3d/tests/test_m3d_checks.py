@@ -2,7 +2,6 @@ import copy
 
 import numpy as np
 import pytest
-
 from m3d_helpers import box
 from model3d import checks, demo, semantic
 from model3d.io import ToolError
@@ -79,6 +78,7 @@ def test_structure_with_mesh_requires_matching_vertex_count_and_recorded_topolog
 
 def test_structure_operation_keeps_used_unconfirmed_bone_roles_for_review(tmp_path):
     from types import SimpleNamespace
+
     from model3d.io import atomic_json
     from model3d.ops import check_ops
     rig = demo.rig_json(demo.sash_mesh().vertex_count)

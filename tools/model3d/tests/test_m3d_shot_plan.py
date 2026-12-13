@@ -5,7 +5,6 @@ import math
 
 import numpy as np
 import pytest
-
 from model3d import contracts
 from model3d.io import ToolError, atomic_json
 from model3d.shot_plan import Room, Shots, build, pchip, project

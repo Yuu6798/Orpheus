@@ -2,14 +2,15 @@
 from __future__ import annotations
 
 import argparse
-from importlib import metadata
 import json
 import sys
+from importlib import metadata
 from typing import Any
 
-from .console import configure_output, write_stdout
 from .capability_catalog import CatalogError, build_catalog, filter_items, get_item, search_catalog
-from .schemas import load_schema, names as schema_names
+from .console import configure_output, write_stdout
+from .schemas import load_schema
+from .schemas import names as schema_names
 
 DEFAULT_DOCS_MAX_CHARS = 8000
 

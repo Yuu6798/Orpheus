@@ -5,8 +5,7 @@ import time
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, resolve_path, sha256
-from . import StepResult, number, register
-from . import execution
+from . import StepResult, execution, number, register
 
 TITLE_PARAMETERS = {"frames_dir", "range", "fps", "out_dir", "start", "fade_in", "reference_width", "shadow", "layers"}
 LAYER_KEYS = {"text", "image", "font", "variation", "size", "color", "stroke", "stroke_color", "tracking", "glow", "center", "rise",
@@ -179,8 +178,8 @@ def _frames(inputs, parameters, context):
                   "frames は書いたコマの一覧（model3d-frames/0.1。render.assemble の入力になる）。"
                   "書体・画像・コマのフォルダは隠れた入力なので再利用しない（毎回実行）")
 def title_frames(inputs, parameters, outputs, context):
-    from PIL import Image
     import numpy as np
+    from PIL import Image
 
     from .. import contracts, title
     unknown = set(parameters) - TITLE_PARAMETERS

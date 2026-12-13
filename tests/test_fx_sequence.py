@@ -8,13 +8,12 @@ import io
 import json
 import math
 
+import fx_synth
 import numpy as np
 import pytest
 
-import fx_synth
 from mv_pipeline.fx import sequence
 from mv_pipeline.io import PipelineError
-
 
 # ---- 実制作のレンダラの式（写し） ----------------------------------------------------------
 

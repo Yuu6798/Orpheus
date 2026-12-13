@@ -1,6 +1,6 @@
 """UV で選んだ画素を塗り、同じ絵を使う別の面を調べる。"""
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import numpy as np
 

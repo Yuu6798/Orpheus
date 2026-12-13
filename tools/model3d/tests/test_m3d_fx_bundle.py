@@ -2,7 +2,6 @@
 寿命の外とそのコマだけに出る出来事、にじみ、光の候補。値は作り物（Blender なし）。作品の形の照合は docs/model3d.md。"""
 import numpy as np
 import pytest
-
 from model3d.blender_adapter import fx_bundle, fx_strips
 from model3d.blender_adapter.fx_events import EventError, Table
 

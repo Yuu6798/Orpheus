@@ -1,9 +1,8 @@
 """歌唱のモーラ時刻から、五母音と閉口の重みを任意の秒で引く。時刻は音声から推定せず、台本から受け取る。"""
-from bisect import bisect_left
 import math
+from bisect import bisect_left
 
 from .dance.cues import smoothstep
-
 
 # 1 モーラを小文字で書く。撥音は n、促音は Q。長音には伸ばす母音を使う。
 _SYLLABLES = frozenset("""

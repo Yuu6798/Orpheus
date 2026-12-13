@@ -5,11 +5,10 @@ import json
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from m3d_helpers import stand_in_executable
 from model3d.blender_adapter import assembly, assembly_measure
 from model3d.io import ToolError
+from PIL import Image
 
 
 def _box(x0, x1, y0, y1, z0, z1):

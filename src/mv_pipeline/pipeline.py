@@ -6,7 +6,18 @@ from pathlib import Path
 
 from . import __version__, media, render_journal, validate
 from .creation import project_build
-from .io import REPO, PipelineError, RecoveryError, atomic_json, input_error, read_json, require_renderer, run, safe_path, sha256
+from .io import (
+    REPO,
+    PipelineError,
+    RecoveryError,
+    atomic_json,
+    input_error,
+    read_json,
+    require_renderer,
+    run,
+    safe_path,
+    sha256,
+)
 from .normalize import alignment, apply_edits
 from .runner import Runner, cache_key, run_id
 
@@ -73,8 +84,9 @@ def save_analysis(root, a, raw=False):
 
 
 def analyze(root):
-    from .adapters.librosa_adapter import analyze_audio
     from importlib.metadata import version
+
+    from .adapters.librosa_adapter import analyze_audio
     a = read_json(root / "work/analysis.raw.json")
     validate.analysis(a, root)
     key = cache_key("analyze", [a["audio"]["sha256"]], version("librosa"))

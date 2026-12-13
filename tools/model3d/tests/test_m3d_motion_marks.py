@@ -2,11 +2,9 @@
 値は作り物（Blender なし）。作品の骨の通り道での照合は docs/model3d.md。"""
 import numpy as np
 import pytest
-
 from model3d import motion_marks
 from model3d.io import ToolError
 from model3d.ops import event_ops
-
 
 FPS = 30
 

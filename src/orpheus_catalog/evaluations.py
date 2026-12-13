@@ -149,7 +149,7 @@ def apply_evaluations(capabilities: list[dict[str, Any]], workflows: list[dict[s
 
 def orpheus_commands() -> set[str]:
     """このカタログの CLI（orpheus）のサブコマンド。記録の targets に orpheus.<コマンド> を書ける（例 orpheus.docs）。"""
-    from .capabilities_cli import parser            # capabilities_cli がこのモジュールを読むので、使うときに読む
+    from .capabilities_cli import parser  # capabilities_cli がこのモジュールを読むので、使うときに読む
     for action in parser()._actions:
         if isinstance(action, argparse._SubParsersAction):
             return set(action.choices)

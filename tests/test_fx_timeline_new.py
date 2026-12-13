@@ -18,6 +18,7 @@ from PIL import Image, ImageDraw
 pytest.importorskip("cv2")
 sys.path.insert(0, str(Path(__file__).parent))
 from fx_synth import run_cli  # noqa: E402
+
 from mv_pipeline.fx import sequence_new  # noqa: E402
 from mv_pipeline.fx.sequence_spec import load_timeline  # noqa: E402
 from mv_pipeline.io import PipelineError  # noqa: E402

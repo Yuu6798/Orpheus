@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from . import _progress, _require_fx
 from ..io import PipelineError
+from . import _progress, _require_fx
 
 
 def _song_parser(commands):

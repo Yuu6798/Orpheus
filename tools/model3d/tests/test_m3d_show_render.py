@@ -6,7 +6,6 @@ from pathlib import Path
 from types import SimpleNamespace as M
 
 import pytest
-
 from m3d_helpers import stand_in_executable
 from model3d import contracts
 from model3d.blender_adapter import show_render
@@ -419,6 +418,7 @@ def test_the_blender_side_reads_a_hook_config_with_a_bom(tmp_path):
     """工程の側（read_json）は BOM つきの JSON を読むので、Blender の側も同じに読む（BOM で止まると、確かめを通った値で描く前に落ちる）。"""
     import codecs
     import hashlib
+
     from model3d.io import read_json
     raw = codecs.BOM_UTF8 + json.dumps({"glow": 2.0}).encode("utf-8")
     (tmp_path / "values.json").write_bytes(raw)
@@ -533,6 +533,7 @@ def test_frames_left_by_an_interrupted_overflowing_render_are_marked_too(tmp_pat
 def test_a_hook_with_a_bom_can_be_fingerprinted_for_resuming(tmp_path):
     """Python は BOM つきの台本を読むので、続きから描く入力のまとまりの台本の sha256 でも読む（隣の台本の import もたどる）。"""
     import codecs
+
     from model3d import render_inputs
     (tmp_path / "helper.py").write_bytes(codecs.BOM_UTF8 + "X = 1\n".encode("utf-8"))
     (tmp_path / "stage.py").write_bytes(codecs.BOM_UTF8 + "# 舞台\nimport helper\n\ndef build(ctx):\n    pass\n".encode("utf-8"))
@@ -542,6 +543,7 @@ def test_a_hook_with_a_bom_can_be_fingerprinted_for_resuming(tmp_path):
 def test_the_overflow_record_is_updated_inside_the_folder_lock(tmp_path):
     """同じフォルダへ同時に描く区切りどうしで、ほかの区切りの控えを消さない（読んで書き換えて書くまでを待ち合わせの中で）。"""
     import threading
+
     from model3d import render_inputs
     from model3d.ops import show_ops
     folder = tmp_path / "frames_all"

@@ -5,7 +5,6 @@ import math
 
 import numpy as np
 import pytest
-
 from model3d.blender_adapter import fx_shapes
 
 

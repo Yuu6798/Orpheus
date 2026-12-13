@@ -5,7 +5,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from m3d_helpers import stand_in_executable
 from model3d import contracts
 from model3d.adapters import process

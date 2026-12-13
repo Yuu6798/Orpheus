@@ -6,6 +6,7 @@ import pytest
 cv2 = pytest.importorskip("cv2")
 
 from fx_synth import make_project, run_cli  # noqa: E402
+
 from mv_pipeline import fx, media  # noqa: E402
 from mv_pipeline.fx import compare, probe, render, runs  # noqa: E402
 from mv_pipeline.io import PipelineError, read_json  # noqa: E402

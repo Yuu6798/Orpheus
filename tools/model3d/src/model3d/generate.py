@@ -14,11 +14,9 @@ from pathlib import Path
 
 import numpy as np
 
-from . import contracts
+from . import PACKAGE_DIR, contracts
 from .io import ToolError, now, sha256
 from .mesh import canonical_signature
-
-from . import PACKAGE_DIR
 
 # wheel はデモの代役だけをパッケージ内に同梱する。作業ディレクトリから実行ファイルを探さない。
 BACKENDS_DIR = PACKAGE_DIR / "backends"
@@ -106,6 +104,7 @@ def save_rgba(array, path):
 def standin_config(python=None):
     """生成器の代役（backends/standin_initial_model.py）を呼ぶ設定。デモとテスト用。"""
     import sys
+
     from . import VERSION
     script = BACKENDS_DIR / "standin_initial_model.py"
     if not script.is_file():

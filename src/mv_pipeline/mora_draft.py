@@ -4,7 +4,6 @@ import unicodedata
 
 from .lipsync import LipSync
 
-
 _KANA = dict(zip(
     "あいうえおかきくけこがぎぐげごさしすせそざじずぜぞたちつてとだぢづでど"
     "なにぬねのはひふへほばびぶべぼぱぴぷぺぽまみむめもやゆよらりるれろわをんっゔ",

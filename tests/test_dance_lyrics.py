@@ -6,9 +6,9 @@ import pytest
 
 cv2 = pytest.importorskip("cv2")
 
+from fx_synth import run_cli  # noqa: E402
 from PIL import ImageFont  # noqa: E402
 
-from fx_synth import run_cli  # noqa: E402
 from mv_pipeline import dance  # noqa: E402
 from mv_pipeline.dance import compose, demo, lyrics  # noqa: E402
 from mv_pipeline.dance import spec as dancespec  # noqa: E402
