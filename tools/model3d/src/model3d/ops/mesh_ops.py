@@ -1,8 +1,7 @@
 """メッシュの操作: 読み込み、押し出し、結合、変形、面領域の切り出し、法線のならし、OBJ 書き出し。"""
 from ..io import ToolError, atomic_json, atomic_npz, read_json
 from . import StepResult, number, register, require, selected
-from . import execution
-from . import starter_parameters
+from . import mesh_parameters, starter_parameters
 
 SMOOTH_PARAMETERS = {"iterations", "weld"}
 FILL_PARAMETERS = {"max_sides", "cap", "orient", "part"}
@@ -14,7 +13,7 @@ def _save(mesh, outputs, name="mesh"):
     mesh.save(outputs[name])
 
 
-@register("mesh.import", inputs=("file",), outputs=("mesh",), capability=execution.LOCAL,
+@register("mesh.import", inputs=("file",), outputs=("mesh",), capability=mesh_parameters.IMPORT,
           summary="JSON か OBJ のメッシュを読み、model3d-mesh/0.1 で書く")
 def mesh_import(inputs, parameters, outputs, context):
     from ..mesh import Mesh
@@ -30,7 +29,7 @@ def mesh_import(inputs, parameters, outputs, context):
 
 
 @register("mesh.import_parts", inputs=("parts", "normals"), outputs=("mesh",),
-          capability=execution.LOCAL,
+          capability=mesh_parameters.IMPORT_PARTS,
           summary="部品ごとの npz（names と co{i}・f{i}・uv{i}。法線は別の npz の n{i}）から part の部品を読み、model3d-mesh/0.1 で書く")
 def mesh_import_parts(inputs, parameters, outputs, context):
     from ..mesh import read_parts
@@ -59,7 +58,7 @@ def _check_smooth(parameters, operation):
 
 
 @register("mesh.smooth_normals", inputs=("mesh",), outputs=("mesh", "report"),
-          capability=execution.LOCAL,
+          capability=mesh_parameters.SMOOTH,
           summary="頂点の法線をならして x_normals に書く（頂点と面は変えない）。格子 weld（既定は 1e-5 m をメッシュの単位に換算）で同じ位置の"
                   "頂点をまとめ（UV の継ぎ目で分かれた頂点も同じ法線になる）、面積の重みの法線から、辺でつながった隣の法線の和を足して長さ 1 に"
                   "戻すことを iterations 回くり返す。法線が 0 のままの頂点（向かい合う面が重なる所・面の無い頂点）は数を報告する")
@@ -80,7 +79,7 @@ def mesh_smooth_normals(inputs, parameters, outputs, context):
 
 
 @register("mesh.smooth_part_normals", inputs=("parts",), outputs=("normals", "report"),
-          capability=execution.LOCAL,
+          capability=mesh_parameters.SMOOTH_PARTS,
           summary="部品ごとの npz（names と co{i}・f{i}）の全部の部品の法線を、mesh.smooth_normals と同じ計算でならし、n{i}（float32、"
                   "頂点ごと）の npz に書く（mesh.import_parts の入力 normals になる）。iterations は全部の部品に同じ整数か、"
                   "{部品の名前: 整数}（全部の部品を書く）。weld は npz の単位（m）で、既定 1e-5")
@@ -120,7 +119,7 @@ def mesh_smooth_part_normals(inputs, parameters, outputs, context):
 
 
 @register("mesh.fill_holes", inputs=("mesh",), outputs=("mesh", "report"),
-          capability=execution.LOCAL,
+          capability=mesh_parameters.FILL,
           summary="穴（1 つの面だけが使う辺の輪）を面でふさぎ、閉じたメッシュにする（collision.push_out の当たりなど）。今の面と頂点の番号は"
                   "変えず、ふさぐ面を後ろに足す。cap: polygon（輪ごとに 1 つの多角形）か fan（輪の平均に頂点を足して三角形の扇。"
                   "足した頂点には輪の uv と頂点色の平均）。orient で、辺でつながった面の集まりごとに、体積が負なら裏返して外向きに。"
@@ -151,7 +150,7 @@ def mesh_fill_holes(inputs, parameters, outputs, context):
 
 
 @register("mesh.list_parts", inputs=("parts", "normals"), outputs=("report",),
-          capability=execution.LOCAL,
+          capability=starter_parameters.NO_PARAMETERS,
           summary="部品ごとの npz（names と co{i}・f{i}・uv{i}）の部品の一覧: 名前・頂点と面と三角形の数・面の角の数・範囲・uv の範囲。"
                   "normals（n{i} の npz）を渡すと、部品ごとに法線があるか・形が合うかも見る。見つけたこと（非有限の頂点・無い頂点を"
                   "指す面・形の合わない uv や法線・どの部品にも当たらない法線）があれば要確認。pickle は読まない")
@@ -173,7 +172,7 @@ TRANSFER_PARAMETERS = {"max_distance", "cell"}
 
 
 @register("mesh.transfer_parts", inputs=("source", "target"), outputs=("labels", "mesh", "report"),
-          capability=execution.LOCAL,
+          capability=mesh_parameters.TRANSFER,
           summary="移し先（1 つのメッシュの npz の co と faces か、model3d のメッシュ）の面ごとに、重心がいちばん近い移し元（部品ごとの npz か、"
                   "parts のあるメッシュ）の面の部品を付ける。labels は names と面ごとの番号（-1 は付けない面）の npz。移し先が model3d の"
                   "メッシュなら、mesh に parts を書ける。max_distance より遠い面は付けずに要確認。最近傍は numpy だけで探す。2 つのメッシュは"
@@ -267,7 +266,7 @@ def mesh_weld(inputs, parameters, outputs, context):
 
 
 @register("mesh.transform", inputs=("mesh",), outputs=("mesh",),
-          capability=execution.LOCAL,
+          capability=mesh_parameters.TRANSFORM,
           summary="to_units（単位の換算）→ to_axes（軸の換算）→ scale → rotate_z_deg → translate の順に当てる")
 def mesh_transform(inputs, parameters, outputs, context):
     from ..mesh import Mesh, transform
@@ -280,7 +279,7 @@ def mesh_transform(inputs, parameters, outputs, context):
 
 
 @register("mesh.extract_region", inputs=("mesh",), outputs=("mesh", "mapping"), selectable=("mesh",),
-          capability=execution.LOCAL,
+          capability=mesh_parameters.EXTRACT,
           summary="工程の select で選んだ役割の面だけのメッシュを書く（使わない頂点は落とす）。mapping は新→旧の頂点・面番号")
 def mesh_extract_region(inputs, parameters, outputs, context):
     from ..mesh import Mesh, submesh

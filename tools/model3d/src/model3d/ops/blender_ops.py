@@ -4,7 +4,7 @@ from ..adapters import process
 from ..blender_adapter import launcher
 from ..io import ToolError, resolve_path
 from . import StepResult, register
-from . import execution
+from . import execution, process_parameters
 
 
 def blender_addons(parameters, context, default=()):
@@ -23,7 +23,7 @@ def blender_addons(parameters, context, default=()):
 
 
 @register("blender.run_script", cacheable=False,
-          capability=execution.BLENDER_SCRIPT,
+          capability={**execution.BLENDER_SCRIPT, "parameters": process_parameters.BLENDER},
           summary="blender --background --factory-startup [blend] --python script -- args… を呼ぶ。{入力名}・{出力名}・{work} を置き換える。"
                   "addons（モジュール名の並び）を挙げると、.blend を読む前にそのアドオンだけを有効にする（拡張機能のフォルダは "
                   "blender_extensions か --tool blender_extensions=DIR）。利用者の設定・アドオンが要るときだけ factory_startup: false。"
