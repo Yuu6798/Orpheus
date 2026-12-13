@@ -31,6 +31,21 @@ def run(capsys, *args):
     return result
 
 
+def test_summary_counts_all_selected_files_before_packing(tmp_path):
+    folder = make(tmp_path / "版")
+    extra = folder / "個人メモ.txt"
+    extra.write_text("private", encoding="utf-8")
+    files = [p for p in folder.rglob("*") if p.is_file()]
+    messages = []
+    summary = history.source_summary(folder, messages.append)
+    assert summary == {"project": str(folder.resolve()), "name": folder.name,
+                       "files": len(files), "bytes": sum(p.stat().st_size for p in files)}
+    assert messages and set(tmp_path.iterdir()) == {folder}
+    (folder / "preview.mp4").unlink()
+    with pytest.raises(PipelineError):
+        history.source_summary(folder)
+
+
 def test_pack_list_verify_restore_and_edit(tmp_path, capsys):
     a = make(tmp_path / "前の版")
     b = make(tmp_path / "修正 1", "second")

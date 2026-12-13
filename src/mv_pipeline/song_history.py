@@ -64,12 +64,14 @@ def _paths(revision, objects):
     return mapping
 
 
-def _inventory(root):
+def _inventory(root, progress=None):
     # Do not follow links (including junctions) or silently skip unreadable directories.
     files, dirs = {}, []
 
     def visit(folder):
         for path in sorted(folder.iterdir()):
+            if progress and (len(files) + len(dirs)) % 128 == 0:
+                progress(f"[history] {len(files)} ファイルを確認")
             info = path.lstat()
             rel = path.relative_to(root).as_posix()
             _component(path.name)
@@ -93,6 +95,28 @@ def _video(data):
             and isinstance(data.get("sha256"), str) and _SHA.fullmatch(data["sha256"]),
             "書き出しを完了した mv song のフォルダーを選んでください")
     return "preview.mp4" if data.get("review") == "unreviewed" else "master.mp4"
+
+
+def _root(project):
+    folder = Path(project)
+    info = folder.lstat()
+    require(stat.S_ISDIR(info.st_mode) and not (getattr(info, "st_file_attributes", 0)
+                                               & stat.FILE_ATTRIBUTE_REPARSE_POINT),
+            "リンク先ではなく試写フォルダーそのものを指定してください")
+    return folder.resolve()
+
+
+def source_summary(project, progress=lambda _: None):
+    """Describe the selected folder. Only pack performs the full content check."""
+    with _errors():
+        root = _root(project)
+        require((root / "result.json").is_file(), "mv song の出力フォルダーを選んでください")
+        _, files = _inventory(root, progress)
+        require(_REQUIRED <= files.keys() and files["result.json"][2] <= _MAX_INDEX, "試写の記録が不足しています")
+        video = _video(json.loads((root / "result.json").read_bytes()))
+        require(video in files, "試写動画が見つかりません")
+        return {"project": str(root), "name": root.name, "files": len(files),
+                "bytes": sum(stamp[2] for stamp in files.values())}
 
 
 def _add(z, root, objects, progress):
@@ -200,14 +224,7 @@ def _new(path):
 
 def pack(archive, projects, progress=lambda _: None):
     with _errors():
-        roots = []
-        for project in projects:
-            folder = Path(project)
-            info = folder.lstat()
-            require(stat.S_ISDIR(info.st_mode) and not (getattr(info, "st_file_attributes", 0)
-                                                       & stat.FILE_ATTRIBUTE_REPARSE_POINT),
-                    "リンク先ではなく試写フォルダーそのものを指定してください")
-            roots.append(folder.resolve())
+        roots = [_root(project) for project in projects]
         require(roots and len(roots) == len(set(roots)), "異なる試写フォルダーを指定してください")
         require(not any(Path(archive).resolve().is_relative_to(r) for r in roots),
                 "試写フォルダーの外に履歴を保存してください")

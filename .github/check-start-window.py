@@ -4,6 +4,66 @@ import tkinter as tk
 from mv_pipeline.start_ui import Window
 
 
+def check_history(app):
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from time import monotonic
+    from unittest.mock import patch
+
+    from mv_pipeline import start_history
+    from mv_pipeline.io import atomic_json, sha256
+
+    root = app.root
+    original = tk.Toplevel
+
+    def transparent(*args, **kwargs):
+        window = original(*args, **kwargs)
+        window.attributes("-alpha", 0.0)
+        return window
+
+    def choose(dialog, path, button):
+        with patch.object(start_history.filedialog, dialog, return_value=str(path)) as pick:
+            button.invoke()
+            assert pick.called
+        until = monotonic() + 25
+        while history.stop is not None:
+            root.update()
+            assert monotonic() < until
+            root.after(10)
+        root.update()
+        assert not warning.called, warning.call_args
+
+    with TemporaryDirectory() as tmp, patch.object(tk, "Toplevel", side_effect=transparent), \
+            patch.object(start_history.messagebox, "showwarning") as warning:
+        folder = Path(tmp) / "試写"
+        (folder / "lyrics").mkdir(parents=True)
+        (folder / "preview.mp4").write_bytes(b"fixture")
+        (folder / "review.html").write_text("local", encoding="utf-8")
+        for name in ("timeline.json", "timings.json", "props.json", "lyrics/project.json", "lyrics/analysis.json"):
+            atomic_json(folder / name, {})
+        atomic_json(folder / "result.json", {"technical_pass": True, "review": "unreviewed",
+                                             "sha256": sha256(folder / "preview.mp4")})
+        assert fits(app.history_button, root)
+        app.history_button.invoke()
+        root.update()
+        history = app.history
+        assert fits(history.action, history.window)
+        choose("askdirectory", folder, history.add)
+        archive = Path(tmp) / "まとめ.orpheus"
+        choose("asksaveasfilename", archive, history.action)
+        assert history.summary["verified"] and archive.is_file()
+        choose("askopenfilename", archive, history.pick)
+        choose("askdirectory", tmp, history.action)
+        assert fits(history.use, history.window) and fits(history.action, history.window)
+        restored = history.restored
+        assert restored != folder and (restored / "preview.mp4").read_bytes() == b"fixture"
+        history.use.invoke()
+        root.update()
+        args = app.request()
+        assert args.mode == "revise" and not args.reviewed and not args.lyrics and args.previous == str(restored)
+        assert app.current_result()["review_page"] == str(restored / "review.html")
+
+
 def fits(widget, area):
     top, left = widget.winfo_rooty() - area.winfo_rooty(), widget.winfo_rootx() - area.winfo_rootx()
     return (widget.winfo_ismapped()
@@ -69,6 +129,7 @@ def check():
         root.update()
         assert app.request().lyrics == "初めての台本.json" and app.cue_rate.get() == "23.976"
         assert app.open_review.winfo_ismapped()
+        check_history(app)
     finally:
         root.destroy()
 
