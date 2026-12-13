@@ -62,7 +62,7 @@ def _initialize(root, audio, lyrics, start, duration, fps, width, height):
          "lyrics": [{"id": f"lyric-{i:03d}", "text": text, "alignment_text": text,
                      "start_s": None, "end_s": None, "timing_source": "unknown", "review_status": "unreviewed", "confidence": None}
                     for i, text in enumerate((t.strip() for t in lines if t.strip()), 1)],
-         "provenance": [{"stage": "normalize", "tool": "ffmpeg", "version": run([media.ffmpeg(), "-version"]).splitlines()[0], "model": None}], "issues": []}
+         "provenance": [{"stage": "normalize", "tool": "ffmpeg", "version": run([media.ffmpeg(), "-version"], default_timeout=30).splitlines()[0], "model": None}], "issues": []}
     save_analysis(root, a, raw=True)
     runner = Runner(root)
     runner.job["input_hashes"] = {"source_audio": config["source_sha256"], "lyrics": config["lyrics_sha256"]}

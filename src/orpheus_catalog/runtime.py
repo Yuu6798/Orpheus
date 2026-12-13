@@ -53,6 +53,13 @@ def loopback_check(timeout: float) -> dict[str, Any]:
         return check_result("loopback", "fail", f"127.0.0.1 の通信が使えません: {type(error).__name__}: {error}")
 
 
+def remotion_probe_env(path: str | Path) -> dict[str, str]:
+    """Use the libraries shipped next to Remotion's macOS binary for this child only."""
+    if platform.system() == "Darwin":
+        return {"DYLD_LIBRARY_PATH": str(Path(path).parent)}
+    return {}
+
+
 class RuntimeProbe:
     def __init__(self, *, active: bool = False, root: Path | None = None, timeout: float = 3.0,
                  tools: dict[str, str] | None = None):
@@ -67,11 +74,11 @@ class RuntimeProbe:
             self.cache[key] = function()
         return copy.deepcopy(self.cache[key])
 
-    def _run(self, argv: list[str]) -> tuple[bool, str]:
+    def _run(self, argv: list[str], *, extra_env=None) -> tuple[bool, str]:
         try:
             result = subprocess.run(argv, cwd=self.root, stdin=subprocess.DEVNULL,
                                     capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                    timeout=self.timeout, check=False)
+                                    timeout=self.timeout, check=False, env={**os.environ, **extra_env} if extra_env else None)
         except subprocess.TimeoutExpired:
             hint = "。初回の読み込みが遅い場合は doctor --timeout 30 で再確認してください" if self.timeout < 30 else ""
             return False, f"timeout ({self.timeout:g} 秒){hint}"
@@ -103,7 +110,8 @@ class RuntimeProbe:
         details = {"path": str(path.resolve()), "source": source}
         if not (self.active if probe is None else probe):
             return check_result(name, "unknown", "実行ファイルはありますが起動は未検査です。doctor で確認できます", **details)
-        passed, output = self._run([str(path), *version_args])
+        env = remotion_probe_env(path) if name == "ffprobe" and source == "remotion" else {}
+        passed, output = self._run([str(path), *version_args], extra_env=env)
         if not passed:
             return check_result(name, "fail", f"{name} の起動に失敗しました: {output}", **details)
         if pattern is not None and not re.search(pattern, output, re.IGNORECASE):

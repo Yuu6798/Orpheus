@@ -54,6 +54,8 @@ def test_python_distribution_explains_source_only_features(monkeypatch, tmp_path
 def test_ffprobe_override_works_without_node(monkeypatch, tmp_path):
     monkeypatch.setattr(media, "REPO", tmp_path)
     monkeypatch.setattr(media.shutil, "which", lambda name: None)
-    assert media._ffprobe_cached("my-ffprobe", None, str(tmp_path)) == "my-ffprobe"
+    assert media._ffprobe_cached("my-ffprobe", None, str(tmp_path)) == ("my-ffprobe", False)
+    monkeypatch.setenv("ORPHEUS_FFPROBE", "my-ffprobe")
+    assert media.ffprobe() == "my-ffprobe"
     with pytest.raises(io.RecoveryError, match="ORPHEUS_FFPROBE"):
         media._ffprobe_cached(None, None, str(tmp_path))

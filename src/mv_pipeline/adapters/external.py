@@ -23,6 +23,6 @@ def invoke(config, *, audio, lyrics, output, log, analysis=None):
         for key, value in values.items():
             part = part.replace(key, value)
         args.append(part)
-    run(args, log=log)
+    run(args, log=log, timeout=config.get("timeout_s"))
     if not Path(output).is_file():
         raise PipelineError("Adapter did not create its declared output")
