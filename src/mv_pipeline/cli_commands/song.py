@@ -53,6 +53,8 @@ def render_song(args, progress):
 
 
 def song_command(args):
+    from ..song_performance import summary
+
     result = render_song(args, (lambda _: None) if args.quiet else _progress)
     if args.json:
         return result
@@ -63,6 +65,7 @@ def song_command(args):
         background = "再利用" if result["reuse"]["background"] else "再描画"
         lines.append(f"背景は{background}、歌詞は {result['reuse']['lyric_frames']}/{result['frames']} コマを再利用しました。")
         lines.append(f"静止画 {result['reused_stills']} 枚は再圧縮を省いてコピーしました。")
+    lines.append(summary(result["performance"]) + "（内訳は result.json）")
     if result["omitted"]:
         lines.append("BPM が未指定のため拍の照合を省略しました。")
     if result.get("next"):

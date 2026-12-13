@@ -15,6 +15,7 @@ from .fx import overlay, quick, sequence_new, sequence_render
 from .gate import frames_timeline, lines
 from .io import PipelineError, atomic_json, read_json
 from .runner import project_lock
+from .song_performance import StageTimes
 from .validate import require
 
 
@@ -167,6 +168,7 @@ def run(args, progress):
 
 
 def _build(root, args, progress):
+    times = StageTimes()
     reviewed = args.reviewed or args.demo
     bpm = 120 if args.demo else args.bpm
     if bpm and int(bpm) == bpm:
@@ -184,13 +186,16 @@ def _build(root, args, progress):
         require(min(size) >= 144 and max(size) <= 4096, "画面の幅と高さは 144〜4096 の偶数にしてください")
         props, timing = song_input.prepare(stage, audio, lyrics, args.fps, size, reviewed)
         draw, font = song_frames.compose(props, args.font, args.motion, args.anchor, bpm)
+        times.mark("inputs", "素材と時刻")
         reused_stills = _timeline(stage, images, props, bpm, progress, getattr(args, "still_hashes", None))
+        times.mark("stills", "静止画と構成")
         options = song_revision.settings(args, bpm, font)
         cache = song_revision.FrameCache(args.from_project, props, options, font)
         song_revision.seed(args.from_project, stage)
     plan = workflow.create_plan(root / "timeline.json", "fx-timeline", lyrics=True)
     if not bpm:
         workflow.omit(plan["plan"], "beats", "歌詞行の時刻に合わせる構成。BPM の指定がなく拍の照合は省略。")
+    times.mark("plan", "再利用の準備と計画")
     progress(f"2/5  歌詞 {len(props['lines'])} 行を {props['duration_frames']} コマに描画")
     total = props["duration_frames"]
     every = max(1, min(args.fps, round(total / 20)))
@@ -202,6 +207,7 @@ def _build(root, args, progress):
 
     draw(root / "frames", cached=reuse)
     progress(f"[lyrics] {total}/{total} コマ")
+    times.mark("lyrics", "歌詞の描画とコピー")
 
     progress(f"[lyrics check] 0/{total} コマ")
 
@@ -214,23 +220,28 @@ def _build(root, args, progress):
     require(not report["unseen_lines"] and not report["differing"], f"歌詞の実表示と時刻が合いません: {report}")
     atomic_json(root / "layers.json", {"schema_version": "fx-overlay-layers/0.1",
                 "layers": [{"path": "frames", "first_frame": 0, "missing": "error"}]})
+    times.mark("lyric_check", "歌詞の照合")
     progress("3/5  背景を描画")
     rendered = sequence_render.render_run(root / "timeline.json", out=root / "fx_runs", progress=progress)
     require(rendered["technical_pass"], f"背景の技術検査に失敗しました: {rendered['run_dir']}")
+    times.mark("background", "背景")
     progress("4/5  歌詞を合成し、音声付きの動画を書き出し")
     overlaid = overlay.run_overlay(Path(rendered["video"]), [], layers_file=root / "layers.json",
                                    out=root / "overlay_runs", crf=18, progress=progress)
     require(overlaid["technical_pass"], f"合成動画の技術検査に失敗しました: {overlaid['run_dir']}")
+    times.mark("overlay", "映像の合成")
     video = root / ("master.mp4" if reviewed else "preview.mp4")
     audio = root / "lyrics/work/audio/clip.wav"
     delivered = deliver.join([Path(overlaid["output"])], video, audio=audio, progress=progress)
     require(delivered["technical_pass"], f"音声付き動画の技術検査に失敗しました: {delivered['failures']}")
+    times.mark("deliver", "音声付き動画の出力")
     progress("5/5  一覧画像を作成")
     spans = props["lines"]
     count = min(8, len(spans))
     cells = [spans[round(i * (len(spans) - 1) / max(1, count - 1))] for i in range(count)]
     at = [(row["start_frame"] + row["end_frame"] - 1) / (2 * args.fps) for row in cells]
     sheet.build(video, root / "sheet.jpg", at=at, columns=min(count, 3 if count in (5, 6) else 4), cell_width=360)
+    times.mark("sheet", "一覧画像")
     progress("[finish] 2/3 時刻と書き出し結果を照合")
     check = _check(root, props, rendered, overlaid, delivered, reviewed, audio)
     result = {"project": str(root), "video": str(video), "sheet": str(root / "sheet.jpg"), "sha256": delivered["sha256"],
@@ -242,8 +253,11 @@ def _build(root, args, progress):
               "review": "synthetic_fixture" if args.demo else "user_confirmed" if reviewed else "unreviewed",
               "technical_pass": True, "accepted": False, "workflow": check["overall"], "omitted": check["omitted"],
               "workflow_report": str(root / "checks/workflow_report.json")}
+    times.mark("workflow", "工程と再利用情報の照合")
     progress("[finish] 3/3 試写ページを保存")
     result["review_page"] = song_review.write(root, result)
+    times.mark("review_page", "試写ページ")
+    result["performance"] = times.report()
     if not reviewed:
         result["next"] = ("試写版です。review.html で音を聴き、時刻表を保存してください。"
                           "次は別の出力先で --lyrics に保存した JSON を渡し、時刻を確認したら --reviewed を付けてください。")
