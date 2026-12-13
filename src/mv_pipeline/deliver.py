@@ -46,12 +46,15 @@ split（受け渡しの片。実制作の受け渡しの道具と同じ形）:
   頭の片を戻してからつなぐ（戻した頭の片は結合の後に消す）。
 """
 import hashlib
+import math
 import os
 import re
 import shutil
+import sys
 import tempfile
 from fractions import Fraction
 from pathlib import Path
+from typing import TypedDict
 
 from . import media
 from .fx import probe
@@ -115,7 +118,8 @@ def certutil_bytes(text):
 def _ffmpeg_info():
     """使う ffmpeg の {path, version, sha256}（実行ファイルが見つからなければ sha256 は None）。"""
     command = media.ffmpeg()
-    path = Path(command) if Path(command).is_file() else (Path(shutil.which(command)) if shutil.which(command) else None)
+    found = str(command) if Path(command).is_file() else shutil.which(str(command))
+    path = Path(found) if found else None
     result = run_captured([command, "-hide_banner", "-version"], default_timeout=30)
     version = (result.stdout.splitlines() or [""])[0].strip()
     return {"path": str(path or command), "version": version, "sha256": sha256(path) if path else None}
@@ -147,10 +151,12 @@ def _segments(paths):
 
 def _ranges(segments):
     """名前が seg_<最初>_<終わり>.mp4 なら [(最初, 終わり)]。すき間・重なりがあれば止める。名前が違う区間があれば None。"""
-    found = [_SEGMENT.fullmatch(p.name) for p in segments]
-    if not all(found):
-        return None
-    ranges = [(int(m[1]), int(m[2])) for m in found]
+    ranges = []
+    for path in segments:
+        match = _SEGMENT.fullmatch(path.name)
+        if match is None:
+            return None
+        ranges.append((int(match[1]), int(match[2])))
     for (name, (a, b)) in zip(segments, ranges):
         if b <= a:
             raise PipelineError(f"{name.name}: 終わりのコマ {b} が最初のコマ {a} 以下です")
@@ -176,7 +182,7 @@ def video_seconds(path):
         pts, length = int(parts[2]), int(parts[3])          # 列は stream, dts, pts, 長さ, 大きさ, crc
         start = pts if start is None else min(start, pts)
         end = pts + length if end is None else max(end, pts + length)
-    if result.returncode != 0 or base is None or start is None:
+    if result.returncode != 0 or base is None or start is None or end is None or int(base[2]) == 0 or end <= start:
         raise PipelineError(f"{Path(path).name} の映像の時刻を読み取れません: {result.stderr.strip()[-300:]}")
     return Fraction(end - start) * Fraction(int(base[1]), int(base[2]))
 
@@ -202,18 +208,39 @@ def _concat_list(segments, path, lengths):
     path.write_bytes("".join(lines).encode("utf-8"))
 
 
+class _Segment(TypedDict):
+    path: str
+    sha256: str
+    frames: int
+    range: list[int] | None
+
+
+def _decoded_frames(path: Path) -> int:
+    """FFmpeg can report partial progress before failing on a damaged frame."""
+    decoded = probe.decode(path, "v")
+    if not decoded["ok"] or decoded["frames"] <= 0:
+        message = decoded["error"] or "映像のコマがありません"
+        raise PipelineError(f"{path.name} を最後まで復号できません。動画を確認して再度書き出してください。{message}")
+    return decoded["frames"]
+
+
+def _seconds(value, option: str) -> None:
+    if (isinstance(value, bool) or not isinstance(value, (int, float))
+            or not 0 <= value <= sys.float_info.max):
+        raise PipelineError(f"{option} に 0 以上の有限の秒数を指定してください")
+
+
 def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out=FADE_OUT_S, force=False, *, progress=None):
     """区間をつないで（音を付けて）元データを書き、結果の辞書を返す。"""
     segments = _segments(segments)
     out = Path(out)
     if out.suffix.lower() != ".mp4":
         raise PipelineError(f"--out は .mp4 にしてください: {out.name}")
-    if not fade_in >= 0 or not fade_out >= 0:
-        raise PipelineError(f"--fade-in と --fade-out は 0 以上にしてください: {fade_in}, {fade_out}")
+    _seconds(fade_in, "--fade-in")
+    _seconds(fade_out, "--fade-out")
     if audio is not None and not Path(audio).is_file():
         raise PipelineError(f"音声が見つかりません: {audio}")
-    if not audio_start >= 0:
-        raise PipelineError(f"--audio-start は 0 以上にしてください: {audio_start}")
+    _seconds(audio_start, "--audio-start")
     inputs = {_same_file(path): path.name for path in segments}
     if audio is not None:
         inputs[_same_file(audio)] = Path(audio).name
@@ -230,13 +257,13 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
                             + "; ".join(f"{p.name} {i['codec']} {i['pix_fmt']} {i['width']}x{i['height']} {i['fps']}fps"
                                         for p, i in zip(segments, infos)))
     fps = infos[0]["fps"]
-    if not fps:
+    if not fps or not math.isfinite(fps) or fps <= 0:
         raise PipelineError(f"{segments[0].name} の fps を読み取れません")
     if progress:
         progress("[deliver] 1/4 元の映像を確認")
-    records = []
+    records: list[_Segment] = []
     for index, path in enumerate(segments):
-        frames = probe.decode(path, "v")["frames"]
+        frames = _decoded_frames(path)
         expected = None if ranges is None else ranges[index][1] - ranges[index][0]
         if expected is not None and frames != expected:
             raise PipelineError(f"{path.name} のコマ数 {frames} が名前の区間 {ranges[index][0]}〜{ranges[index][1]}（{expected} コマ）と合いません")
@@ -257,7 +284,7 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
         _concat_list(segments, listing, lengths)
         video = work / "video.mp4"
         _run(["-f", "concat", "-safe", "0", "-i", listing, "-c", "copy", video], commands)
-        joined = probe.decode(video, "v")["frames"]
+        joined = _decoded_frames(video)
         if joined != total:
             raise PipelineError(f"つないだ映像のコマ数 {joined} が区間の合計 {total} と合いません")
         master = work / "master.mp4"
@@ -381,15 +408,16 @@ def review_copy(master, out, limit=REVIEW_LIMIT, target=REVIEW_TARGET, maxrate="
     record_path = out.with_name(f"{out.stem}.review.json")
     if _same_file(record_path) == _same_file(master):    # 記録を書くと元データが JSON で置き換わる
         raise PipelineError(f"記録 {record_path.name} が元データと同じファイルになります。--out の名前を変えてください")
-    if not target > 0 or not limit > 0:
-        raise PipelineError(f"--target-bytes と --limit-bytes は 0 より大きくしてください: {target}, {limit}")
-    if threads < 0:
+    for option, value in (("--target-bytes", target), ("--limit-bytes", limit)):
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise PipelineError(f"{option} は整数で指定し、0 より大きくしてください")
+    if isinstance(threads, bool) or not isinstance(threads, int) or threads < 0:
         raise PipelineError(f"--threads は 0（ffmpeg に任せる）か 1 以上にしてください: {threads}")
     info = probe.inspect(master)
     fps = info["video"]["fps"]
-    if not fps:
+    if not fps or not math.isfinite(fps) or fps <= 0:
         raise PipelineError(f"{master.name} の fps を読み取れません")
-    frames = probe.decode(master, "v")["frames"]
+    frames = _decoded_frames(master)
     duration = float(video_seconds(master))        # 表示の fps（丸めてある）では割らない。整数の fps ならコマ数 / fps と同じ
     size = master.stat().st_size
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -411,7 +439,7 @@ def review_copy(master, out, limit=REVIEW_LIMIT, target=REVIEW_TARGET, maxrate="
             _run(["-i", master, *encoder, "-pass", "2", "-passlogfile", log, "-c:a", "copy", "-movflags", "+faststart", review], commands)
             ssim = _ssim(review, master)
             method = f"2 パス {rate / 1e6:.2f} Mbps（maxrate {maxrate}）"
-        written = probe.decode(review, "v")["frames"]
+        written = _decoded_frames(review)
         if written != frames:
             raise PipelineError(f"確認用の版のコマ数 {written} が元データの {frames} と合いません")
         check = probe.check_video(review, fps=fps, frames=frames, audio=info["audio"] is not None)
