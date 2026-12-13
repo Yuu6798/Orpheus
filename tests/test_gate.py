@@ -404,6 +404,33 @@ def test_without_vocals_the_table_is_marked_as_an_estimate(tmp_path):
     assert "確認" in (tmp_path / "lines_table.csv").read_text(encoding="utf-8-sig")
 
 
+@pytest.mark.parametrize("changes, field", [
+    ({"beat_farmes": 1}, "beat_farmes"), ({"confirmed_eps_s": True}, "confirmed_eps_s"),
+    ({"confirmed_eps_s": "0.1"}, "confirmed_eps_s"), ({"confirmed_eps_s": float("inf")}, "confirmed_eps_s"),
+    ({"beat_frames": -1}, "beat_frames"), ({"jitter_px": float("nan")}, "jitter_px"),
+    ({"seam_pose": -0.01}, "seam_pose"), ({"hook_overlap_s": -0.1}, "hook_overlap_s"),
+    ({"ssim": 1.1}, "ssim"), ({"lead_max_s": -0.5}, "lead_max_s"), ({"lead_min_s": False}, "lead_min_s"),
+    ({"confirmed_overrides_measured": "false"}, "confirmed_overrides_measured"),
+    ({"overlap_mode": "unknown"}, "overlap_mode"), ([], "thresholds"), (None, "thresholds"),
+])
+def test_reject_invalid_thresholds_before_scoring(changes, field):
+    with pytest.raises(gate.PipelineError, match=field):
+        gate.thresholds({"thresholds": changes})
+
+
+def test_threshold_compatibility_and_boolean_overrides(tmp_path):
+    assert gate.thresholds({"thresholds": {"lead_min_s": -0.1, "lead_max_s": 0}})["lead_min_s"] == -0.1
+    assert gate.thresholds({"confirmed_overrides_measured": False,
+                            "thresholds": {"confirmed_overrides_measured": True}})["confirmed_overrides_measured"] is False
+    assert gate.thresholds({})["confirmed_overrides_measured"] is True
+    (tmp_path / "timeline.json").write_text(json.dumps(timeline()), encoding="utf-8")
+    cfg = tmp_path / "gate.json"
+    cfg.write_text(json.dumps({"timeline": "timeline.json", "confirmed_overrides_measured": "false"}), encoding="utf-8")
+    code, _, err = run_cli("gate", "check", cfg)
+    assert code == 1 and "confirmed_overrides_measured" in err
+    assert not (tmp_path / "gate_report" / "gate_report.json").exists()
+
+
 def test_cli_check_fails_with_exit_code_1_and_reports_the_summary(tmp_path):
     (tmp_path / "timeline.json").write_text(json.dumps(timeline()), encoding="utf-8")
     (tmp_path / "measured.json").write_text(json.dumps([{"start": 3.0}, {"start": 3.1}]), encoding="utf-8")

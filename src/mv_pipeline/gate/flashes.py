@@ -31,6 +31,7 @@ hooks で足した光は timeline に載らないので、描き終えた動画�
 import math
 import re
 from pathlib import Path
+from typing import NotRequired, TypedDict
 
 import numpy as np
 
@@ -126,6 +127,12 @@ def read_levels(path):
     return levels, {**info, "base_fps": base, "read_fps": rate, "resampled": resampled}, size
 
 
+_Change = TypedDict("_Change", {
+    "frame": int, "direction": str, "from": float, "from_frame": int,
+    "to": NotRequired[float], "to_frame": NotRequired[int], "amount": NotRequired[float],
+})
+
+
 def find_changes(levels, delta):
     """変化の一覧 [{"frame", "direction", "from", "from_frame", "to", "to_frame", "amount"}]。上がりと下がりが必ず交互に並ぶ。
 
@@ -135,7 +142,7 @@ def find_changes(levels, delta):
       from, from_frame   離れる前の極値と、そのコマ（同じ値が続くときは最後のコマ）
       to, to_frame       変化の後に着いた極値と、そのコマ（次の変化の from。最後の変化は動画の終わりまでの極値）
       amount      from と to の差（山から谷まで。delta 以上）"""
-    changes = []
+    changes: list[_Change] = []
     low = high = extreme = 0       # 最初の変化まで: これまでの最小・最大のコマ。その後: 追っている極値のコマ
     direction = None
     for index in range(1, len(levels)):

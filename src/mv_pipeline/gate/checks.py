@@ -41,12 +41,27 @@ import json
 import math
 import re
 from pathlib import Path
+from typing import TypedDict
 
 from ..fx.probe import decode
 from ..io import PipelineError, RecoveryError, atomic_json, run_captured, schema_lines, sha256
 from ..media import ffmpeg
 
-THRESHOLDS = {
+
+class _Thresholds(TypedDict):
+    lead_min_s: float
+    lead_max_s: float
+    confirmed_eps_s: float
+    jitter_px: float
+    seam_pose: float
+    hook_overlap_s: float
+    overlap_mode: str
+    beat_frames: float
+    ssim: float
+    confirmed_overrides_measured: bool
+
+
+THRESHOLDS: _Thresholds = {
     "lead_min_s": 0.0,        # 字は歌の 0 秒前より遅れてはいけない
     "lead_max_s": 0.2,        # 字は歌の 0.2 秒前より早く出てはいけない
     "confirmed_eps_s": 0.001,
@@ -258,6 +273,14 @@ def face_cut_settings(value, where):
     return {"min_visible": float(least), "roles": list(dict.fromkeys(roles))}
 
 
+class _FaceCut(TypedDict):
+    key: tuple[str, str]
+    first: float
+    last: float
+    starts: set[float]
+    least: float
+
+
 def check_face_cut(timeline, faces, settings):
     """faces の visible（枠の面積のうち画面に入っている割合。mv gate faces が書く）が min_visible より小さいコマを、
     役（と label）ごとに続いたコマへまとめて数える。描いた区間の外の枠は見ない。切れていても要確認（不合格にしない）。"""
@@ -272,7 +295,7 @@ def check_face_cut(timeline, faces, settings):
     watched = [face for face in marked if face.get("role", "main") in settings["roles"] and first - EPS <= face["start"] < last - EPS]
     cut = sorted((face for face in watched if face["visible"] < settings["min_visible"] - EPS),
                  key=lambda face: (face.get("role", "main"), face.get("label") or "", face["start"]))
-    groups = []
+    groups: list[_FaceCut] = []
     for face in cut:
         key = (face.get("role", "main"), face.get("label") or "")
         if groups and groups[-1]["key"] == key and face["start"] - groups[-1]["last"] <= 1.5 / fps:
@@ -679,10 +702,51 @@ def _validate_timeline(timeline):
         raise PipelineError("timeline の形式が違います:\n" + "\n".join(lines))
 
 
+def thresholds(config) -> _Thresholds:
+    """Validate both gate and workflow inputs before interpreting confirmed lyrics."""
+    if not isinstance(config, dict):
+        raise PipelineError("gate の設定は JSON オブジェクトにしてください")
+    changes = config.get("thresholds", {})
+    if not isinstance(changes, dict):
+        raise PipelineError("thresholds は JSON オブジェクトにしてください")
+    for key, value in changes.items():
+        if key not in THRESHOLDS:
+            raise PipelineError(f"知らない設定 thresholds.{key} です。使える項目: {', '.join(THRESHOLDS)}")
+        if key == "confirmed_overrides_measured":
+            if not isinstance(value, bool):
+                raise PipelineError(f"thresholds.{key} は true か false にしてください（引用符なし）")
+        elif key == "overlap_mode":
+            if value not in OVERLAP_MODES:
+                raise PipelineError(f"thresholds.overlap_mode は {' か '.join(OVERLAP_MODES)} にしてください")
+        else:
+            try:
+                valid = type(value) in (int, float) and math.isfinite(value)
+            except OverflowError:
+                valid = False
+            if not valid:
+                raise PipelineError(f"thresholds.{key} は有限の数にしてください")
+            if key == "ssim":
+                if not -1 <= value <= 1:
+                    raise PipelineError("thresholds.ssim は -1 以上 1 以下にしてください")
+            elif key not in ("lead_min_s", "lead_max_s") and value < 0:
+                raise PipelineError(f"thresholds.{key} は 0 以上にしてください")
+    values = THRESHOLDS.copy()
+    values.update(changes)
+    if values["lead_min_s"] > values["lead_max_s"]:
+        raise PipelineError("thresholds.lead_min_s は lead_max_s 以下にしてください")
+    if "confirmed_overrides_measured" in config:
+        override = config["confirmed_overrides_measured"]
+        if not isinstance(override, bool):
+            raise PipelineError("confirmed_overrides_measured は true か false にしてください（引用符なし）")
+        values["confirmed_overrides_measured"] = override
+    return values
+
+
 def run(config_path, out=None):
     config_path = Path(config_path).resolve()
     base = config_path.parent
     config = json.loads(config_path.read_text(encoding="utf-8-sig"))
+    th = thresholds(config)
     path_of = lambda key: (base / config[key]).resolve() if config.get(key) else None  # noqa: E731
 
     def load(key):
@@ -693,9 +757,6 @@ def run(config_path, out=None):
     if timeline is None:
         raise PipelineError("gate の設定に timeline がありません（mv dance render の run にある timeline.json を指定してください）")
     _validate_timeline(timeline)
-    th = {**THRESHOLDS, **config.get("thresholds", {})}
-    if "confirmed_overrides_measured" in config:
-        th["confirmed_overrides_measured"] = config["confirmed_overrides_measured"]
     flash = config.get("flash")       # 書いたときだけ明滅を測る。書かなければ、下の 9 つの検査も報告も今までどおり
     if flash is not None:
         from . import flashes

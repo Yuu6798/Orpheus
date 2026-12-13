@@ -275,7 +275,7 @@ def _confirmed_lines(timeline, config, config_base):
     wanted = sorted((row["text"], round(float(row["start"]), 6)) for row in lines)
     found = sorted((row["text"], round(float(row["start"]), 6)) for row in confirmed)
     from .gate import checks
-    epsilon = {**checks.THRESHOLDS, **config.get("thresholds", {})}["confirmed_eps_s"]
+    epsilon = checks.thresholds(config)["confirmed_eps_s"]
     require(len(found) == len(wanted) and all(a[0] == b[0] and abs(a[1] - b[1]) <= epsilon for a, b in zip(found, wanted)),
             "Confirmed lyric lines do not cover every displayed line at its current time")
     return [confirmed_path, measured_path]
