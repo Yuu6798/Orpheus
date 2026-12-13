@@ -104,7 +104,7 @@ def write_grid(out_path, sources, notes, size, fps, crf, n_frames, audio=None, l
     """各版の MP4 から grid.mp4 を書く（書式は版の MP4 と同じ。write_video と同じく一時名 → 置き換え）。"""
     unknown = [v for v in sources if v not in SLOTS]
     if unknown:
-        raise PipelineError(f"unknown variant for grid: {unknown}")
+        raise PipelineError(f"一覧に使えない描画の種類です（{unknown}）。{', '.join(VARIANTS)} から選んでください。")
     frames = grid_frames(sources, notes, size, n_frames)
     try:
         return render.write_video(out_path, frames, size, fps, crf, n_frames, audio, log_path)
@@ -204,7 +204,7 @@ def write_compare(out_path, reference, sources, notes, size, fps, crf, n_frames,
     """比較動画を書く（書式は版の MP4 と同じ。一時名 → 置き換え）。"""
     unknown = [v for v in sources if v not in COMPARE_SLOTS or v == "reference"]
     if unknown:
-        raise PipelineError(f"unknown variant for compare: {unknown}")
+        raise PipelineError(f"比較に使えない描画の種類です（{unknown}）。{', '.join(COMPARE_SLOTS[1:])} から選んでください。")
     frames = compare_frames(reference, sources, notes, size, n_frames, reference_label, footer)
     try:
         return render.write_video(out_path, frames, size, fps, crf, n_frames, audio, log_path)

@@ -1951,6 +1951,44 @@
       "source": "ローカルの search_catalog を同じ質問で呼び出し、各候補の ID を照合。"
     },
     {
+      "id": "eval.fx.settings-ja.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.fx.render",
+        "mv.fx.timeline.plan"
+      ],
+      "question": "一枚絵やタイムラインの設定で失敗したときに、どの入力を直すかを日本語で案内できるか",
+      "design": "Windows で fx render と fx timeline plan を別プロセスで実行。各コマンドでファイルなし、構文エラー、配列、版の欠落・配列・オブジェクト・未知の文字列、必須項目不足の 8 通りを試した。終了コードと応答の形式、設定の保全と描画物の有無も照合。",
+      "results": [
+        {
+          "metric": "guided",
+          "label": "エラー本文に日本語を含む例（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 16,
+          "n": 16
+        },
+        {
+          "metric": "located",
+          "label": "入力ファイルを示した例（変更前も 16）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 16,
+          "n": 16
+        }
+      ],
+      "headline": "2 コマンドの 16 例すべてで日本語の案内と入力ファイルが揃った。設定の書き換えや画像・動画の生成はなかった。",
+      "limitations": [
+        "日本語の判定は本文に平仮名があるか、ファイルの判定は復旧情報の入力パスが一致するかを調べた。検証器が返す技術情報には英語も含む。"
+      ],
+      "not_measured": [
+        "第三者が案内に沿って直せるか、全エラーの翻訳率や制作時間"
+      ],
+      "source": "合成した不正な設定を各コマンドに渡し、test_spec_recovery.py でも回帰を検査。"
+    },
+    {
       "id": "eval.fx.quick-updates.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",

@@ -135,7 +135,7 @@ def test_a_source_with_too_few_frames_fails_the_grid(tmp_path):
 
 
 def test_unknown_variant_is_rejected(tmp_path):
-    with pytest.raises(PipelineError, match="unknown variant"):
+    with pytest.raises(PipelineError, match="使えない描画の種類.*both"):
         compare.write_grid(tmp_path / "g.mp4", {"fancy": tmp_path / "x.mp4"}, {}, SIZE, 12, 18, 6)
 
 

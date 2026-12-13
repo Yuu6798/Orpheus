@@ -4,6 +4,7 @@ import json
 import os
 import re
 import tempfile
+from collections.abc import Collection
 from pathlib import Path, PurePosixPath
 
 from orpheus_catalog.resources import ROOT as REPO
@@ -96,6 +97,44 @@ def schema_lines(errors, message=None):
     文言は誤りの message の先頭 200 字（message を渡せば message(誤り)）。"""
     return [f"  {'.'.join(str(p) for p in e.absolute_path) or '(top)'}: {e.message[:200] if message is None else message(e)}"
             for e in errors[:8]]
+
+
+def spec_version(raw: object, versions: Collection[str], label: str, *, path=None) -> str:
+    """受け付ける版を実際の読み込み先と揃え、値が配列や辞書でも修正する欄を返す。"""
+    if not isinstance(raw, dict):
+        raise input_error(f"{label}の設定全体を JSON オブジェクトで指定してください。",
+                          kind="json", path=path, field="", code="SCHEMA_ERROR")
+    version = raw.get("schema_version")
+    if not isinstance(version, str) or version not in versions:
+        choices = list(versions)
+        options = "、".join(repr(v) for v in choices)
+        if len(choices) > 1:
+            options += " のいずれか"
+        raise input_error(
+            f"{label}の schema_version には {options} を指定してください。",
+            kind="json", path=path, field="/schema_version",
+            status="missing" if version is None else "invalid",
+            code="SCHEMA_ERROR", evidence={"choices": choices},
+        )
+    return version
+
+
+def spec_error(label: str, detail: str, errors, *, path=None, message=None) -> RecoveryError:
+    """最初の修正箇所を案内し、検証器の詳細と復旧用の JSON Pointer を残す。"""
+    first = errors[0]
+    location = [str(part) for part in first.absolute_path]
+    if first.validator == "required" and isinstance(first.instance, dict):
+        missing = next((key for key in first.validator_value if key not in first.instance), None)
+        if missing is not None:
+            location.append(missing)
+    where = ".".join(location) or "設定全体"
+    action = "を追加してください" if first.validator == "required" else "を確認してください"
+    lines = schema_lines(errors, message)
+    if len(errors) > len(lines):
+        lines.append(f"  残り {len(errors) - len(lines)} 件")
+    # Retain the original diagnostic heading and validator output for tools that read the log.
+    return schema_error(f"{label}の {where} {action}。\n{detail} is invalid:\n" + "\n".join(lines),
+                        errors, path=path)
 
 
 def atomic_json(path, data):

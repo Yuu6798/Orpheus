@@ -148,7 +148,7 @@ def prepare(spec, scale=1.0, size=None):
 def frame(ctx, t, variant):
     """時刻 t・版 variant の 1 フレームを uint8 (H, W, 3) RGB で返す。ctx は変更しない。"""
     if variant not in VARIANTS:
-        raise PipelineError(f"unknown variant {variant!r}; choose from {', '.join(VARIANTS)}")
+        raise PipelineError(f"描画の種類（variant）に {variant!r} は使えません。{', '.join(VARIANTS)} から選んでください。")
     use_layers = ctx.has_layers and variant in ("layers", "both")
     active = light.levels(ctx.lights, t) if ctx.has_lights and variant in ("light", "both") else []
     linear = _layered(ctx, t, active) if use_layers else _flat(ctx, t, active)

@@ -77,7 +77,7 @@ def test_scale_gives_even_sizes_and_matching_frames(tmp_path):
 
 def test_unknown_variant_and_missing_files_are_reported(tmp_path):
     ctx = render.prepare(fxspec.load_spec(make_project(tmp_path)))
-    with pytest.raises(PipelineError, match="variant"):
+    with pytest.raises(PipelineError, match=r"variant.*fancy.*base.*both"):
         render.frame(ctx, 0.0, "fancy")
     (tmp_path / "mask_subject.png").unlink()
     with pytest.raises(PipelineError, match="mask:subject"):

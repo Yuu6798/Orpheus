@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..io import PipelineError, input_error, read_json_file, safe_path, schema_error, schema_lines, sha256
+from ..io import PipelineError, read_json_file, safe_path, sha256, spec_error, spec_version
 from . import spec as fxspec
 
 SCHEMA_VERSION = "fx-timeline/0.2"
@@ -82,7 +82,8 @@ class Timeline:
 
 def load_timeline(path):
     path = Path(path)
-    raw = read_json_file(path, f"fx timeline not found: {path}", f"fx timeline is not valid JSON ({path.name})")
+    raw = read_json_file(path, f"fx タイムラインの設定ファイルが見つかりません（{path}）。",
+                         f"fx タイムラインの設定を JSON として読み込めません（{path.name}）")
     return parse_timeline(raw, path.resolve().parent, path.resolve(), sha256(path))
 
 
@@ -119,17 +120,12 @@ def _timeline_validator(version):
 def parse_timeline(raw, base_dir, path=None, digest=""):
     from ..dance import beats as dancebeats  # 拍の格子と時刻の参照は dance と同じ書き方
 
-    version = raw.get("schema_version") if isinstance(raw, dict) else None
-    if not isinstance(version, str) or version not in _SCHEMAS:
-        raise input_error(f"fx timeline schema_version must be {SCHEMA_VERSION!r} or {SCHEMA_V01!r}, got {version!r}",
-                          kind="json", path=path, field="/schema_version", code="SCHEMA_ERROR",
-                          status="missing" if version is None else "invalid", evidence={"choices": list(_SCHEMAS)})
+    version = spec_version(raw, _SCHEMAS, "fx タイムライン", path=path)
     _check_kinds(raw)
     _check_version(raw)
     errors = sorted(_timeline_validator(version).iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
-        lines = schema_lines(errors)
-        raise schema_error("fx timeline is invalid:\n" + "\n".join(lines), errors, path=path)
+        raise spec_error("fx タイムライン", "fx timeline", errors, path=path)
     base_dir = Path(base_dir).resolve()
     out = raw["output"]
     fps = float(out.get("fps", 24))
