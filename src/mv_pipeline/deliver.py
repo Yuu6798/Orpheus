@@ -203,7 +203,7 @@ def _concat_list(segments, path, lengths):
     path.write_bytes("".join(lines).encode("utf-8"))
 
 
-def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out=FADE_OUT_S, force=False):
+def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out=FADE_OUT_S, force=False, *, progress=None):
     """区間をつないで（音を付けて）元データを書き、結果の辞書を返す。"""
     segments = _segments(segments)
     out = Path(out)
@@ -233,6 +233,8 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
     fps = infos[0]["fps"]
     if not fps:
         raise PipelineError(f"{segments[0].name} の fps を読み取れません")
+    if progress:
+        progress("[deliver] 1/4 元の映像を確認")
     records = []
     for index, path in enumerate(segments):
         frames = probe.decode(path, "v")["frames"]
@@ -242,6 +244,8 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
         records.append({"path": str(path), "sha256": sha256(path), "frames": frames,
                         "range": None if ranges is None else list(ranges[index])})
     total = sum(r["frames"] for r in records)
+    if progress:
+        progress("[deliver] 2/4 映像をつなぎ、コマ数を照合")
     lengths = [video_seconds(path) for path in segments]
     duration = float(sum(lengths, Fraction(0)))                                    # 表示の fps（丸めてある）では割らない
     if audio is not None and fade_in + fade_out > duration:                        # フェードは音にだけ掛ける
@@ -258,6 +262,8 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
         if joined != total:
             raise PipelineError(f"つないだ映像のコマ数 {joined} が区間の合計 {total} と合いません")
         master = work / "master.mp4"
+        if progress:
+            progress("[deliver] 3/4 " + ("音を付けて動画を作成" if audio is not None else "無音の動画を作成"))
         if audio is not None:
             sound = work / "audio.m4a"
             fades = ([f"afade=t=in:st=0:d={float(fade_in)}"] if fade_in > 0 else []) \
@@ -268,6 +274,8 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
                   master], commands)
         else:
             _run(["-i", video, "-map", "0:v", "-c", "copy", "-t", f"{duration:.6f}", "-movflags", "+faststart", master], commands)
+        if progress:
+            progress("[deliver] 4/4 動画を保存して検査")
         payload_sha = sha256(master)
         state = "written"
         if out.is_file():

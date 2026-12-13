@@ -1,6 +1,10 @@
 """Build a local lyric video with the existing fx, overlay, deliver, gate and workflow tools."""
 
 import math
+import os
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 
 from PIL import Image, ImageOps
@@ -29,7 +33,57 @@ def _image(path):
         raise PipelineError(f"画像が読み込めません: {path}（{exc}）") from exc
 
 
-def _timeline(root, images, props, bpm):
+def _write_shots(images, specs, progress):
+    """元の順に向きと透過を処理しながら、直前の画像を PNG に保存する。"""
+    workers = min(3, len(images), (os.cpu_count() or 1) - 1)
+    pending = deque()
+    remaining = 64 * 1024 * 1024  # 読み込み中の 1 枚に加えて保持する RGB キャンバスの概算
+
+    def save(image, dest):
+        try:
+            image.save(dest)
+        finally:
+            image.close()
+
+    def finish():
+        job, charge, count = pending.popleft()
+        job.result()
+        progress(f"[stills] {count}/{len(images)} 枚")
+        return charge
+
+    if workers > 1:
+        Image.preinit()
+    progress(f"[stills] 0/{len(images)} 枚")
+    with ThreadPoolExecutor(max_workers=workers) if workers > 1 else nullcontext() as pool:
+        for count, (source, spec) in enumerate(zip(images, specs, strict=True), 1):
+            if pending and len(pending) == workers:
+                remaining += finish()
+            dest = spec.with_name("image.png")
+            try:
+                image = _image(source)
+            except PipelineError:
+                while pending:
+                    finish()
+                raise
+            charge = image.width * image.height * 4
+            parallel = pool is not None and charge >= 256 * 256 * 4
+            try:
+                while pending and (not parallel or remaining < charge):
+                    remaining += finish()
+                if parallel and charge <= remaining:
+                    pending.append((pool.submit(save, image, dest), charge, count))
+                    remaining -= charge
+                    continue
+            except BaseException:
+                image.close()
+                raise
+            save(image, dest)
+            progress(f"[stills] {count}/{len(images)} 枚")
+        while pending:
+            finish()
+
+
+def _timeline(root, images, props, bpm, progress):
     fps, frames = props["fps"], props["duration_frames"]
     size = props["width"], props["height"]
     require(frames >= fps, "1 秒以上の音源を指定してください")
@@ -38,11 +92,9 @@ def _timeline(root, images, props, bpm):
     starts = [round(i * frames / len(images)) / fps for i in range(len(images))]
     blend = min(.45, duration / len(images) * .22)
     specs = []
-    for i, (source, start, end) in enumerate(zip(images, starts, starts[1:] + [duration])):
-        image = _image(source)
+    for i, (start, end) in enumerate(zip(starts, starts[1:] + [duration])):
         folder = root / "shots" / f"{i + 1:03d}"
         folder.mkdir(parents=True)
-        image.save(folder / "image.png")
         seconds = end - start + (blend if i + 1 < len(images) else 0)
         count = max(1, round(seconds / 9))
         keys = []
@@ -56,6 +108,7 @@ def _timeline(root, images, props, bpm):
         path = folder / "shot.json"
         atomic_json(path, spec)
         specs.append(path)
+    _write_shots(images, specs, progress)
     out = root / "timeline.json"
     data, _ = sequence_new.build(specs, out, ",".join(map(str, starts)), duration, transition=f"xfade:{blend}", crf=15)
     data["look"] = {"vignette": {"amount": .18}}
@@ -116,7 +169,7 @@ def _build(root, args, progress):
         require(min(size) >= 144 and max(size) <= 4096, "画面の幅と高さは 144〜4096 の偶数にしてください")
         props, timing = song_input.prepare(stage, audio, lyrics, args.fps, size, reviewed)
         draw, font = song_frames.compose(props, args.font, args.motion, args.anchor, bpm)
-        _timeline(stage, images, props, bpm)
+        _timeline(stage, images, props, bpm, progress)
         options = song_revision.settings(args, bpm, font)
         cache = song_revision.FrameCache(args.from_project, props, options, font)
         song_revision.seed(args.from_project, stage)
@@ -134,8 +187,15 @@ def _build(root, args, progress):
 
     draw(root / "frames", cached=reuse)
     progress(f"[lyrics] {total}/{total} コマ")
+
+    progress(f"[lyrics check] 0/{total} コマ")
+
+    def on_read(done):
+        if done and (done % every == 0 or done == total):
+            progress(f"[lyrics check] {done}/{total} コマ")
+
     report = frames_timeline.write([root / "frames"], root / "props.json", "band", root / "lyric-timeline.json",
-                                   split_on_gaps=True)
+                                   split_on_gaps=True, on_split_read=on_read)
     require(not report["unseen_lines"] and not report["differing"], f"歌詞の実表示と時刻が合いません: {report}")
     atomic_json(root / "layers.json", {"schema_version": "fx-overlay-layers/0.1",
                 "layers": [{"path": "frames", "first_frame": 0, "missing": "error"}]})
@@ -148,14 +208,15 @@ def _build(root, args, progress):
     require(overlaid["technical_pass"], f"合成動画の技術検査に失敗しました: {overlaid['run_dir']}")
     video = root / ("master.mp4" if reviewed else "preview.mp4")
     audio = root / "lyrics/work/audio/clip.wav"
-    delivered = deliver.join([Path(overlaid["output"])], video, audio=audio)
+    delivered = deliver.join([Path(overlaid["output"])], video, audio=audio, progress=progress)
     require(delivered["technical_pass"], f"音声付き動画の技術検査に失敗しました: {delivered['failures']}")
-    progress("5/5  一覧画像を作成し、出力を照合")
+    progress("5/5  一覧画像を作成")
     spans = props["lines"]
     count = min(8, len(spans))
     cells = [spans[round(i * (len(spans) - 1) / max(1, count - 1))] for i in range(count)]
     at = [(row["start_frame"] + row["end_frame"] - 1) / (2 * args.fps) for row in cells]
     sheet.build(video, root / "sheet.jpg", at=at, columns=min(count, 3 if count in (5, 6) else 4), cell_width=360)
+    progress("[finish] 2/3 時刻と書き出し結果を照合")
     check = _check(root, props, rendered, overlaid, delivered, reviewed, audio)
     result = {"project": str(root), "video": str(video), "sheet": str(root / "sheet.jpg"), "sha256": delivered["sha256"],
               "size": list(size), "fps": args.fps, "frames": delivered["frames"], "lines": len(spans),
@@ -165,6 +226,7 @@ def _build(root, args, progress):
               "review": "synthetic_fixture" if args.demo else "user_confirmed" if reviewed else "unreviewed",
               "technical_pass": True, "accepted": False, "workflow": check["overall"], "omitted": check["omitted"],
               "workflow_report": str(root / "checks/workflow_report.json")}
+    progress("[finish] 3/3 試写ページを保存")
     result["review_page"] = song_review.write(root, result)
     if not reviewed:
         result["next"] = ("試写版です。review.html で音を聴き、時刻表を保存してください。"
