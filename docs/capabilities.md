@@ -136,6 +136,8 @@ uv run orpheus schema doctor
 
 Chrome は `ORPHEUS_BROWSER` または既存の Remotion 管理 Chrome Headless Shell を調べます。管理版の VERSION が合わない場合は不足として返し、`ensureBrowser`、取得、インストール、描画は行いません。Blender は `--tool blender=PATH` の指定を `--version` で起動するだけで、制作環境の設定は書き換えません。3D の FFmpeg も `--tool ffmpeg=PATH` で検査対象を明示できます。
 
+`mv render`・通常の `preview`・再描画する `resume` では、Remotion が動画の圧縮に使う `remotion-ffmpeg` も必要です。`ORPHEUS_FFMPEG` とは別に選ばれます。`uv run orpheus doctor mv.render` で実際の起動先と終了コードを調べられます。検索時にはこの起動を試さず、`mv layer render` の静止画の出力にも要求しません。`-version` の成功だけで実描画の成功は保証できません。
+
 MV の選択 FFmpeg が同梱版以外なら、`doctor` は同梱版の版も確認して `bundled` に残し、違う版には `warnings` を付けます。同梱版を起動できない場合はその理由を残します。版差の注意だけで、明示して選んだ実行可能な FFmpeg を利用不能にはしません。検索時はこの比較を行いません。
 
 終了コードは必要条件の確認済みが `0`、不足・未確認が `1`、引数の誤りが `2` です。報告が作れた場合の JSON envelope は `ok: true` なので、実行可否は `result.availability.runnable` を読みます。`unshare -n` などのネットワーク名前空間では loopback インターフェース自体の状態でも結果が変わります。テストによる拒否の模擬と、その環境で実際に観測した失敗は区別します。

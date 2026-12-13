@@ -29,6 +29,7 @@ TOOL_RESOLUTION = {
                 "required_on_path": False, "bundled_by": "remotion"},
     "node": {"resolution": "env-or-path", "environment": "ORPHEUS_NODE", "required_on_path": False},
     "remotion": {"resolution": "project-dependency", "required_on_path": False},
+    "remotion-ffmpeg": {"resolution": "project-dependency", "required_on_path": False, "bundled_by": "remotion"},
     "browser": {"resolution": "env-or-managed-download", "environment": "ORPHEUS_BROWSER",
                 "required_on_path": False, "network_on_first_use": True},
     "loopback": {"resolution": "local-bind-and-connect", "required_on_path": False},
