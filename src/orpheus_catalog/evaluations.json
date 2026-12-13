@@ -836,6 +836,44 @@
       "source": "ローカルの旧版と変更版で、実曲の台本と合成入力を再描画し、386コマ分のPNGと2個の重みファイルを各回で比較。"
     },
     {
+      "id": "eval.model3d.mark-rate.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "model3d.plan.motion_marks"
+      ],
+      "question": "打音をコマに換算するとき、記録の fps と既定の fps が違うことに気づけるか",
+      "design": "合成した骨の通り道に 10 fps を記録し、0.5 秒に打音を 1 つ置いた。dance.fps を省略して実行、同じ工程を再利用、10 fps を指定して実行した。変更前後の警告と marks.json の SHA-256 を比較した。",
+      "results": [
+        {
+          "metric": "warned",
+          "label": "既定の 30 fps と記録の 10 fps の違いが警告に出た例（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        },
+        {
+          "metric": "same_marks",
+          "label": "変更前後で marks.json の内容が一致した組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "初回と再利用の両方で相違を通知した。出力は従来どおり既定で 16 コマ目、10 fps 指定で 6 コマ目となり、3 組とも変更前と一致した。",
+      "limitations": [
+        "シーンの fps と動きの基準が違う場合があるため、自動では換算方法を変えない。",
+        "入力の fps が不明な場合や dance.fps を指定した場合は警告しない。"
+      ],
+      "not_measured": [
+        "実曲の同期精度、警告を見た人の操作結果"
+      ],
+      "source": "ローカルでの合成した 20 コマの骨の記録と打音の照合。"
+    },
+    {
       "id": "eval.song.revision.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",

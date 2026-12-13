@@ -463,6 +463,13 @@ def _reuse_or_execute(s, step, entry, step_inputs, hashes, pinned, key, cacheabl
         unresolved.extend(result.unresolved)
         if result.review:
             entry["status"] = "needs_review"
+    # Reuse carries the original observations, including warnings about the input.
+    for note in entry["observations"]:
+        if isinstance(note, dict) and note.get("kind") == "operation_warning" and isinstance(note.get("message"), str):
+            message = f"{step['id']}: {note['message']}"
+            run.record["warnings"].append(message)
+            run.log(f"warning: {message}")
+            s.say(f"[model3d] {message}")
     return outputs, verified
 
 
