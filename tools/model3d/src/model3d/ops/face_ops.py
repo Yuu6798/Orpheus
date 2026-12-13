@@ -13,7 +13,8 @@ import re
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, read_json, sha256
-from . import StepResult, execution, register, require
+from . import StepResult, execution, face_parameters, register, require
+from .parameter_schema import parameters
 
 EXPORT_MESH_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "mesh_export.py"
 MOUTH_BAG_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "mouth_bag.py"
@@ -33,7 +34,7 @@ def _name(value, where):
 
 
 @register("model.export_mesh", inputs=("blend",), outputs=("mesh", "texture", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(face_parameters.EXPORT_MESH)},
           summary="物体（object）のメッシュを、Blender の外で計算するための npz に書き出す（Blender の中で）: 頂点の基本の形の世界の座標（m）・"
                   "辺・三角形とその面の角・uv・法線。texture を挙げると、その物体の材質が使う色の絵（image は名前の一部。省くと使う絵が 1 つの"
                   "ときだけ）を PNG で書く。.blend は変えない")
@@ -247,7 +248,7 @@ def face_shapes_settings(parameters):
 
 
 @register("model.face_shapes", inputs=("mesh",), outputs=("shapes", "report", "debug"),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(face_parameters.FACE_SHAPES)},
           summary="頭のメッシュ（mesh。model.export_mesh の npz）から、表情の形状キーの頂点の動きを計算する（Blender の外。numpy だけ）: "
                   "まばたき（blink_L・blink_R）と笑顔の閉じ目（blink_smile_*。eyes.smile）は、正面から見える目の開きの上下の縁を測って閉じる線へ"
                   "寄せる。眉（brows）は部品をそのまま動かす。口角（mouth_smile。mouth）は口の端のまわりだけに掛かる重みで動かす。shapes は形の"
@@ -296,7 +297,7 @@ SHAPE_KEYS_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "s
 
 
 @register("model.shape_keys", inputs=("blend", "shapes"), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(face_parameters.SHAPE_KEYS)},
           summary="計算した形（shapes。model.face_shapes の npz の、形の名前ごとの世界の座標の動き）を、物体（object）の形状キーとして入れる"
                   "（Blender の中で）。並びは npz の並び、値は 0。同じ名前のキーがあれば止める（replace で入れ直す）。元のファイルは変えない")
 def shape_keys(inputs, parameters, outputs, context):
@@ -380,7 +381,7 @@ def _run_normals(operation, inputs, parameters, outputs, context, settings, args
                   "中心・強さ・首の高さは設定で指定する。頂点位置を動かさない。Blender が必要",
           capability={"aliases": ["顔の影を法線でなめらかにする", "首の法線を筒に沿わせる", "face and neck custom normals"],
                       "tools": ["blender"], "network_mode": "never", "external_process_mode": "always",
-                      "parameters": {"status": "docs", "schema": None}})
+                      **parameters(face_parameters.FACE_NORMALS)})
 def face_normals(inputs, parameters, outputs, context):
     operation = "model.face_normals"
     require(inputs, ("blend",), operation)
@@ -411,7 +412,7 @@ def crown_normals_settings(parameters):
                   "ドームと高さマスクを決める。height の下端から上端にかけて weight（既定 0.7）まで混ぜる。Blender が必要",
           capability={"aliases": ["頭頂のドーム法線を転写", "髪の影をなめらかにする", "crown z-masked hair dome normals"],
                       "tools": ["blender"], "network_mode": "never", "external_process_mode": "always",
-                      "parameters": {"status": "docs", "schema": None}})
+                      **parameters(face_parameters.CROWN_NORMALS)})
 def model_crown_normals(inputs, parameters, outputs, context):
     operation = "model.crown_normals"
     require(inputs, ("blend",), operation)
@@ -506,7 +507,7 @@ def face_sheet_settings(parameters, recipe_dir=None):
 
 
 @register("render.face_sheet", inputs=("blend",), outputs=("sheet", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(face_parameters.FACE_SHEET)},
           summary="表情の一覧の絵: 頭（object）の形状キーの組み合わせ（combos）ごとに、いくつかの向き（views。方位・高さの角・正射影の幅・狙う点）から"
                   "寄りで描き（Blender の中で EEVEE。保存しない）、表情（行）× 向き（列）に並べる（Pillow）。正面だけでは気づけない、斜めから白目が"
                   "のぞくなどを見るため。hide の物体（髪など）は描かない。Blender が要り、再利用しない（毎回実行）")
@@ -639,7 +640,7 @@ def mtoon_preview_settings(parameters):
                   "光は白一灯の方向光で、落ちる影を省く。画像の一覧は JSON に記録する",
           capability={"aliases": ["MToon の影を下見する", "VRM の表情と光の向きを描く", "MToon lighting preview"],
                       "tools": ["blender"], "network_mode": "never", "external_process_mode": "always",
-                      "parameters": {"status": "docs", "schema": None}})
+                      **parameters(face_parameters.MTOON_PREVIEW)})
 def mtoon_preview(inputs, parameters, outputs, context):
     from ..blender_adapter import launcher
     from .blender_ops import blender_addons
@@ -744,7 +745,7 @@ def mouth_bag_settings(parameters):
 
 
 @register("model.mouth_bag", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(face_parameters.MOUTH_BAG)},
           summary="唇の裏の開いた輪から口の奥に向かって面を足し、袋を閉じる（Blender の中で）。"
                   "縁の頂点の重みと形状キーの動きを奥の段へ写す。壁とふたには指定した材質と UV を割り当てる。"
                   "口のまわりの範囲・寸法・色の絵の UV は指定が要る。元の .blend は変えない")
@@ -840,7 +841,7 @@ def _head_arrays(path, keys):
 
 
 @register("texture.mouth_inside", inputs=("mesh", "texture"), outputs=("texture", "report"),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(face_parameters.MOUTH_INSIDE)},
           summary="色の絵（texture）の、口の中の面と部品が使う所だけを塗る（Blender の外。numpy と Pillow）: 頭のメッシュ（mesh。model.export_mesh の"
                   " npz）を正面から描き、口のまわりの肌の三角形のうち 3 頂点とも見えないもの（唇の裏の袋）と、口の中の部品（parts の島）が uv で使う"
                   "画素を暗い赤に、舌（tongue の島）を明るい赤に塗る。外から見える面が使う画素には触らない。口のまわりの箱と部品の見つけ方に既定は無い")
@@ -902,7 +903,7 @@ def mouth_check_settings(parameters):
 
 
 @register("check.mouth", inputs=("mesh", "texture"), outputs=("report", "front", "section"),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(face_parameters.MOUTH)},
           summary="頭の候補の口の作りを数と絵で調べる（Blender の外。numpy と Pillow。合否は決めない）: 上下の唇が別の面か（口の幅の区間ごとに、"
                   "見える面のすぐ裏の浅い所だけで、唇の外の面の合わせ目の上から下へ面のつながりで行けるか＝くっついている所）、口のまわりの 3 枚以上の"
                   "面が集まる辺と穴の縁、口の中の面と部品と奥行き、色の絵（texture）があれば口の中の色と肌の色の差。front は正面の色分け、section は"
