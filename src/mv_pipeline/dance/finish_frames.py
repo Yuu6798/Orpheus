@@ -15,7 +15,7 @@ import jsonschema
 import numpy as np
 
 from ..fx import spec as fxspec
-from ..io import PipelineError, read_json_file, schema_lines, sha256
+from ..io import PipelineError, read_json_file, sha256, spec_error, spec_version
 from . import frame_records
 
 SCHEMA_VERSION = "dance-finish/0.1"
@@ -43,11 +43,10 @@ def normalize(raw):
 
 
 def parse_spec(raw, base_dir, path=None, digest=""):
-    if not isinstance(raw, dict) or raw.get("schema_version") != SCHEMA_VERSION:
-        raise PipelineError(f"dance finish spec の schema_version は {SCHEMA_VERSION!r} にしてください")
+    spec_version(raw, (SCHEMA_VERSION,), "ダンスの仕上げ", path=path)
     errors = sorted(jsonschema.Draft202012Validator(schema()).iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
-        raise PipelineError("dance finish spec is invalid:\n" + "\n".join(schema_lines(errors)))
+        raise spec_error("ダンスの仕上げ", "dance finish spec", errors, path=path)
     data = normalize(raw)
     warnings = fxspec.look_warnings(data["look"])
     spec = fxspec.Spec(data=data, base_dir=Path(base_dir).resolve(), path=path, sha256=digest, warnings=tuple(warnings))
@@ -61,7 +60,8 @@ def parse_spec(raw, base_dir, path=None, digest=""):
 
 def load_spec(path):
     path = Path(path)
-    raw = read_json_file(path, f"dance finish spec が見つかりません: {path}", f"dance finish spec is not valid JSON ({path.name})")
+    raw = read_json_file(path, f"ダンスの仕上げの設定ファイルが見つかりません（{path}）。",
+                         f"ダンスの仕上げの設定を JSON として読み込めません（{path.name}）")
     return parse_spec(raw, path.resolve().parent, path.resolve(), sha256(path))
 
 

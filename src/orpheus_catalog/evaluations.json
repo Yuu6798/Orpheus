@@ -2708,6 +2708,53 @@
       "source": "test_deliver.py と同じ乱数シードによる合成動画の試験。"
     },
     {
+      "id": "eval.dance.settings-ja.2026-12-14",
+      "date": "2026-12-14",
+      "recorded_on": "2026-12-14",
+      "kind": "records_review",
+      "targets": [
+        "mv.dance.plan",
+        "mv.dance.passes",
+        "mv.dance.finish"
+      ],
+      "question": "ダンスの設定形式を誤っても内部エラーを避け、見直すファイルと入力を日本語で案内できるか",
+      "design": "Windows で dance plan、dance passes、dance finish を別プロセスで実行。各コマンドでファイルなし、構文エラー、配列、版の欠落・配列・オブジェクト・未知の文字列、必須項目不足の 8 通りを試した。終了コードと応答の形式、設定の保全と描画物の有無も照合。",
+      "results": [
+        {
+          "metric": "guided",
+          "label": "エラー本文に日本語を含む例（変更前は 12）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 24,
+          "n": 24
+        },
+        {
+          "metric": "located",
+          "label": "入力ファイルを示した例（変更前は 6）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 24,
+          "n": 24
+        },
+        {
+          "metric": "internal",
+          "label": "内部エラーになった例（変更前は 2）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 0,
+          "n": 24
+        }
+      ],
+      "headline": "24 例すべてで入力ファイルを示し、日本語で案内した。版を配列やオブジェクトにした場合も内部エラーがなくなった。",
+      "limitations": [
+        "日本語の判定は本文に平仮名があるか、ファイルの判定は復旧情報の入力パスが一致するかを調べた。検証器が返す技術情報には英語も含む。"
+      ],
+      "not_measured": [
+        "第三者が案内に沿って直せるか、全エラーの翻訳率や制作時間"
+      ],
+      "source": "合成した不正な設定を各コマンドに渡し、test_spec_recovery.py でも回帰を検査。"
+    },
+    {
       "id": "eval.dance.frame-records.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",
