@@ -708,9 +708,17 @@ options:
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--blender"], "dest": "blender", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== model3d ops
-usage: model3d ops [-h]
+usage: model3d ops [-h] [--brief] [name]
+
+3D 操作を探します。例 model3d ops render --brief / model3d ops render.stage
+
+positional arguments:
+  name        操作名（例 render.stage）または分類（例 render）。省略時は全件
 
 options:
   -h, --help  show this help message and exit
+  --brief     操作名と短い説明だけを 1 操作 1 行で表示
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "name", "action": "_StoreAction", "nargs": "?", "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}

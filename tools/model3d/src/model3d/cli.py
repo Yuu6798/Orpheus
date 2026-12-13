@@ -541,12 +541,15 @@ def _frames_command(args):
 
 
 def _ops_parser(commands):
-    commands.add_parser("ops", help="list the registered operations")
+    sub = commands.add_parser("ops", help="list the registered operations",
+                              description="3D 操作を探します。例  model3d ops render --brief / model3d ops render.stage")
+    sub.add_argument("name", nargs="?", help="操作名（例 render.stage）または分類（例 render）。省略時は全件")
+    sub.add_argument("--brief", action="store_true", help="操作名と短い説明だけを 1 操作 1 行で表示")
 
 
 def _ops_command(args):
     from . import ops
-    return ops.describe()
+    return ops.describe(args.name, brief=args.brief)
 
 
 def _character_args(commands, name, description):

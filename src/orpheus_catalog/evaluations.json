@@ -2129,6 +2129,58 @@
       "source": "固定した 2 版で実曲由来の素材を描画し、予行を含む各 14 回の出力を照合。"
     },
     {
+      "id": "eval.model3d.ops-lookup.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "workflow.character_3d",
+        "model3d.plan"
+      ],
+      "question": "3D の操作を選ぶとき、詳細を一括で受け取らずに名称と用途を見渡せるか",
+      "design": "Windows の UTF-8 出力で model3d ops の標準出力を保存。引数なしの変更前後をバイト単位で照合し、--brief の全操作名を詳細の集合と照合。render の短縮一覧と render.stage 単体も全件の対応する部分と比較した。",
+      "results": [
+        {
+          "metric": "full_size",
+          "label": "全操作の詳細版（変更前後で同一）",
+          "unit": "bytes",
+          "stat": "single_run",
+          "value": 932112
+        },
+        {
+          "metric": "brief_size",
+          "label": "操作名と短い説明だけの一覧",
+          "unit": "bytes",
+          "stat": "single_run",
+          "value": 14334
+        },
+        {
+          "metric": "render_group",
+          "label": "render 分類だけの短い一覧",
+          "unit": "bytes",
+          "stat": "single_run",
+          "value": 1448
+        },
+        {
+          "metric": "covered",
+          "label": "短い一覧と詳細で名前が一致した操作",
+          "unit": "operations",
+          "stat": "count",
+          "value": 151,
+          "n": 151
+        }
+      ],
+      "headline": "151 操作の一覧は詳細 932,112 バイト、短縮版 14,334 バイト。描画の 15 操作に絞ると 1,448 バイト。引数なしの出力は変更前後で一致した。",
+      "limitations": [
+        "短縮版には入出力、設定の形式、前提条件を含めない。操作を決めたら名前で詳細を取得する。",
+        "サイズは収録操作と説明、文字コードや改行で変わる。"
+      ],
+      "not_measured": [
+        "実行時間、トークン数、初見の人が目的の操作を見つけるまでの時間"
+      ],
+      "source": "ローカルでの model3d ops の標準出力と、操作名の照合。"
+    },
+    {
       "id": "eval.sequence.fixed-demo.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",
