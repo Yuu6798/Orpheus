@@ -253,6 +253,33 @@ def test_ratio_within_rounding_is_accepted():
     assert evaluations.evaluation_errors(document) == []
 
 
+@pytest.mark.parametrize("date", ["2026-12-08", "2026-12-14"])
+def test_draft_comparison_keeps_raw_pairs_and_only_confirmed_human_choices(date):
+    index = evaluations.evaluation_index(_document())
+    record = index[f"eval.mv_draft.with_without.{date}"]
+    assert record["kind"] == "paired_agent_run"
+    metrics = {row["metric"]: row for row in record["results"]}
+    for name in ("elapsed_seconds", "total_tokens", "new_tokens", "tool_calls", "command_output_chars"):
+        row = metrics[name]
+        assert row["stat"] == "mean" and len(row["pairs"]) == 3
+        for arm in ("with", "without"):
+            assert row[arm] == pytest.approx(sum(pair[arm] for pair in row["pairs"]) / 3, abs=0.0001)
+    assert metrics["technical_pass"]["with"] == metrics["technical_pass"]["without"] == 3
+    if date == "2026-12-08":
+        assert not any(name.startswith("human_") or name == "ai_agreement" for name in metrics)
+        return
+    preferred = metrics["human_preference"]
+    tied = metrics["human_tied"]["value"]
+    unusable = metrics["human_unusable"]["value"]
+    assert preferred["with"] + preferred["without"] + tied + unusable == 3
+    assert unusable == 1
+    assert metrics["human_equal_or_better"]["value"] == preferred["with"] + tied == 2
+    assert all(pair["with"] > pair["without"] for key in ("total_tokens", "elapsed_seconds")
+               for pair in metrics[key]["pairs"])
+    # The command benchmark runs on prepared material after the participants' revision.
+    assert index["eval.mv_draft.render_paths.2026-12-14"]["kind"] == "records_review"
+
+
 def test_docs_table_repeats_each_id_and_headline():
     text = (ROOT / "docs" / "evaluations.md").read_text(encoding="utf-8")
     lines = text.splitlines()
