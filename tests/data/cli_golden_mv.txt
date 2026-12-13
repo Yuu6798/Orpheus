@@ -1,34 +1,67 @@
 ==== mv
-usage: mv [-h] [--version] [--response-json] {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lyric-motion,lipsync,mora-draft,cue-editor,cue-movie,song,song-history} ...
+usage: mv [-h] [--version] [--response-json] COMMAND ...
 
-Orpheus: local reproducible music videos
+Orpheus  手元の曲と歌詞、静止画から MP4 を作ります。
 
-positional arguments:
-  {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lyric-motion,lipsync,mora-draft,cue-editor,cue-movie,song,song-history}
-    fx                  experimental effects engine: camera, layers, local light
-    dance               experimental dance compositor: keyed performer on a stage with vertical lyrics
-    gate                pre-export mechanical checks and the lyric line table
-    handoff             mechanical checks of work delivered by someone else (no taste judgement)
-    inspect             inspect generated video: locate, classify and link anomalies to fixes (no pass/fail)
-    workflow            purpose-based production plans and completion checks
-    export              write files for external renderers (read-only)
-    sheet               contact sheet of frames at given times, even spacing or timeline events (viewing aid, no pass/fail)
-    layer               experimental: render a transparent layer with Remotion and record it as a run
-    overlay             experimental: composite transparent layers (PNG sequences / alpha video) over a base and encode
-    deliver             experimental: join rendered segments and add the audio into a master MP4
-    audio               experimental: records made from the song audio (beat grid, hits), written beside the audio or analysis.json (estimated values), and light keys from the hits
-    lyric-motion        リリックモーション（文字別の透過連番）
-    lipsync             歌唱のリップシンク（口形の重み・透過連番）
-    mora-draft          語時刻を試聴してモーラに分ける
-    cue-editor          発音と文字の時刻を聴きながら別々に編集
-    cue-movie           発音と文字の台本から試写動画を書き出す
-    song                手元の音源・歌詞・画像から MV を作る
-    song-history        試写の履歴をまとめて保管・検査・復元する
+まずは 12 秒の見本を作る（fx が必要です）
+  ソース版    uv run --no-sync mv song projects/first --demo --size 640x360
+  配布版      orpheus-mv song projects/first --demo --size 640x360
+  保存先は新しいフォルダーへ。完成後は review.html で歌い出しを直せます。
+
+各操作の最後に --help を付けると、詳しい使い方が分かります。
+
+試写を作る
+  song                曲・歌詞・静止画から MP4 と時刻の編集ページを作る
+  song-history        試写の履歴を一覧・保管・照合・復元する
+
+発音と歌詞を合わせる
+  mora-draft          語の時刻と読みから発音の下書きを作る
+  cue-editor          音を聴きながら発音と文字の時刻を別々に直す
+  cue-movie           編集した台本から口と文字を重ねた試写を作る
+  lipsync             口の形と開き方を決めて透過画像の連番を作る
+  lyric-motion        歌詞を文字ごとに動かして透過画像の連番を作る
+
+演出を組み立てる
+  workflow            制作に必要な工程を決め、未実施の作業を確認する
+  audio               拍や打音を推定し、音量や低音の変化を調べる
+  fx                  一枚絵を動かし、光やカメラを設定して場面をつなぐ
+  dance               人物の動画と背景・歌詞を音に合わせて合成する
+  handoff             画像編集の依頼を準備し、受け取った絵を照合する
+  layer               Remotion で透過レイヤーを描画する
+  overlay             透過連番やアルファ付き動画を背景に重ねる
+
+仕上げと確認
+  sheet               指定時刻のコマを一覧にして見比べる
+  gate                歌詞の時刻、顔との重なり、動画の終端などを調べる
+  inspect             生成動画の異常を探し、該当箇所を報告する
+  export              字幕や外部レンダラーに渡すファイルを書き出す
+  deliver             動画と音声を結合する、または確認用の縮小版を作る
+
+プロジェクトと絵コンテ
+  init                音源と歌詞からプロジェクトを作る
+  analyze             プロジェクトの音源を解析する
+  update-lyrics       歌詞を差し替える
+  import-alignment    外部で求めた歌詞時刻を取り込む
+  apply-edits         手作業の修正を反映する
+  run-adapter         指定した外部ツールで音源分離や歌詞同期を行う
+  export-brief        絵コンテ作成用の資料を書き出す
+  import-storyboard   絵コンテを取り込む
+  import-assets       画像素材を登録する
+  confirm-assets      参照画像の変更を確認済みにする
+  validate            入力と設定の整合性を調べる
+  status              各工程の実行状況を表示する
+
+従来の Remotion 描画（保守凍結）
+  demo                絵コンテと素材のそろった見本を作る
+  preview             試写を書き出すか Studio を開く
+  render              動画を描画し、技術検査を行う
+  verify              保存済みの動画を再検査する
+  resume              必要な入力を確認し、描画を再開する
 
 options:
-  -h, --help            show this help message and exit
-  --version             show the installed version and exit
-  --response-json       emit one JSON response on stdout (place before the command); result retains production verdicts
+  -h, --help       この案内を表示する
+  --version        インストール済みの版を表示する
+  --response-json  コマンドの前に指定すると、結果を JSON で返す
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--version"], "dest": "version", "action": "_Version", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}

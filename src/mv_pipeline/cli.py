@@ -49,11 +49,17 @@ class _VersionRequested(Exception):
 
 def parser(*, response_json=False):
     parser_class = cli_response.ArgumentParser if response_json else argparse.ArgumentParser
-    p = parser_class(prog="mv", description="Orpheus: local reproducible music videos")
-    p.add_argument("--version", action=_Version, nargs=0, help="show the installed version and exit")
+    from .cli_help import OVERVIEW
+
+    p = parser_class(prog="mv", add_help=False, usage="%(prog)s [-h] [--version] [--response-json] COMMAND ...",
+                     description=OVERVIEW, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("-h", "--help", action="help", help="この案内を表示する")
+    p.add_argument("--version", action=_Version, nargs=0, help="インストール済みの版を表示する")
     p.add_argument("--response-json", action="store_true",
-                   help="emit one JSON response on stdout (place before the command); result retains production verdicts")
-    commands = p.add_subparsers(dest="command", required=True)
+                   help="コマンドの前に指定すると、結果を JSON で返す")
+    # The grouped overview replaces the two unbroken lists of all commands.
+    # Keep subparser registration and individual help for the catalog and CLI.
+    commands = p.add_subparsers(prog=p.prog, dest="command", required=True, help=argparse.SUPPRESS)
     init = commands.add_parser("init")
     init.add_argument("project", type=Path)
     init.add_argument("--audio", type=Path, required=True)

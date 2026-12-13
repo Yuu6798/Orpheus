@@ -43,6 +43,23 @@ def golden_text(parser, name):
                    for path, sub in _parsers(parser, name))
 
 
+def test_overview_lists_each_real_command_once_and_starts_with_a_demo():
+    import unicodedata
+
+    from mv_pipeline.cli_help import OVERVIEW
+
+    parser = cli.parser()
+    assert cli.parser(response_json=True).format_help() == parser.format_help()
+    commands, = (action for action in parser._actions if isinstance(action, argparse._SubParsersAction))
+    lines = OVERVIEW.splitlines()
+    entries = [line.split()[0] for line in lines if line.startswith("  ") and line[2].islower()]
+    assert sorted(entries) == sorted(commands.choices)
+    assert entries[:2] == ["song", "song-history"]
+    assert "--demo" in "\n".join(lines[:5])
+    for line in lines:
+        assert sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in line) <= 80
+
+
 def test_every_mv_command_matches_the_golden(monkeypatch):
     monkeypatch.setenv("COLUMNS", "1000")
     text = golden_text(cli.parser(), "mv")
