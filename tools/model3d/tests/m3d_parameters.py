@@ -6,6 +6,7 @@ import json
 from jsonschema import Draft202012Validator
 from model3d import ops
 from model3d.io import atomic_json
+from model3d.planning import _ParameterValidator
 
 
 def validator(name):
@@ -13,7 +14,7 @@ def validator(name):
     assert metadata["status"] == "schema", name
     schema = metadata["schema"]
     Draft202012Validator.check_schema(schema)
-    return Draft202012Validator(schema)
+    return _ParameterValidator(schema)
 
 
 def check_operations(tmp_path, examples, invalid, keys=None, readers=None):

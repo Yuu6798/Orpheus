@@ -161,7 +161,8 @@ uv run --no-sync model3d plan projects/plan-demo/recipe_generate.json
 
 - `steps` は依存順です。`depends_on` には入力が参照する工程も含みます。操作名や参照先、循環、面選択の宣言に不備があるときはエラーで止まります。
 - `external_process_review` は外部プログラム、`network_review` は通信について確認が必要な工程です。設定によって使う場合や動作が未申告の場合も含みます。2 本目ではどちらにも `generate` が出ます。付属の代役はローカルで動きますが、別の生成器に替えると通信する場合があります。
-- `parameter_issues` は公開済みの引数スキーマと食い違う工程です。各工程の `parameters.issues` で鍵の場所と規則を調べます。終了コードは不一致があれば 1 です。`parameters_unchecked` に出た工程はスキーマがないため、値を人が確認します。この一覧だけでは終了コードを失敗にしません。
+- `parameter_issues` には、設定が定義と合わない工程が並びます。不一致があると終了コードは 1 です。該当工程の `parameters.issues` で場所と規則を、同じ順の `parameters.hints` で直し方を確認してください。たとえば `["push", 0, "groups", 0, "offset_mm"]` は 1 番目の `push` の 1 番目のグループの `offset_mm` です。配列の位置は 0 から数えます。整数は `3` のように小数点なしで指定します。
+- `parameters_unchecked` は設定の形式を自動で確認できなかった工程です。追加した独自操作などで表示される場合は、その設定を個別に確認してください。この一覧にあるだけでは終了コードは 1 になりません。
 - `render.show` は `hooks` で Python を実行できる操作なので、指定がないときも確認対象に含めます。Blender の `addons` を設定に列挙した工程も確認対象です。省略時のアドオン、端末に入れた拡張と実行環境は別に確認してください。
 - `mesh.*` の全 12 操作で引数の形を調べます。例えば `mesh.transform` の拡大率が 0、上下と前の軸が同じ方向、`mesh.fill_holes` の辺数が負なら、その工程を示します。部品名が実際の素材にあるかは別途確認します。
 - `external.run` は `config` に設定そのものを書くと `tool`・`version`・`argv` の形を調べます。パスだけを書くときはファイルの中身を調べません。`blender.run_script` は `script` の指定や `addons` の名前を調べます。どちらも実行ファイル、引数の意味や送信先は確認しません。

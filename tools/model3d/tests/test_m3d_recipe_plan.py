@@ -17,6 +17,56 @@ def _write(path, steps):
     return path
 
 
+def test_plan_shows_enum_choices_without_echoing_the_supplied_value(tmp_path):
+    settings = {"frames": [1], "format": "private-value"}
+    path = _write(tmp_path / "image.json", [_step("img", "render.part_colors", parameters=settings)])
+    report = ops.plan_recipe(path)
+    assert "private-value" not in json.dumps(report)
+    params = report["steps"][0]["parameters"]
+    assert params["issues"] == [{"path": ["format"], "rule": "enum"}]
+    assert params["hints"] == ['"png"、"jpeg" から選んでください。']
+
+
+def test_plan_points_to_the_field_inside_optional_settings(tmp_path, capsys):
+    group = {"name": "private-group-name", "offset_mm": -123.45}
+    push = {"meshes": ["jacket"], "colliders": ["body"], "groups": [group]}
+    path = _write(tmp_path / "push.json", [_step("coat", "render.stage", parameters={"push": [push]})])
+    assert cli.main(["plan", str(path)]) == 1
+    out, err = capsys.readouterr()
+    assert not err and "private-group-name" not in out and "-123.45" not in out
+    report = json.loads(out)
+    assert not report["executed"] and report["parameter_issues"] == ["coat"]
+    params = report["steps"][0]["parameters"]
+    assert params["issues"] == [
+        {"path": ["push", 0, "groups", 0, "offset_mm"], "rule": "exclusiveMinimum"}
+    ]
+    assert len(params["hints"]) == 1 and "0 より大きい" in params["hints"][0]
+
+
+@pytest.mark.parametrize("key, bad, good, location", [
+    ("samples", 4.0, 4, ["samples"]),
+    ("only", [3.0], [3], ["only", 0]),
+])
+def test_plan_checks_integer_inputs_like_the_stage_reader(tmp_path, key, bad, good, location):
+    from model3d.io import ToolError
+    from model3d.ops.render_ops import _render_settings
+
+    with pytest.raises(ToolError):
+        _render_settings({key: bad})
+    _render_settings({key: good})
+    path = _write(tmp_path / "stage.json", [
+        _step("bad", "render.stage", parameters={key: bad}),
+        _step("ok", "render.stage", parameters={key: good, "fps": 30.0}),
+        _step("empty", "render.stage", parameters={"only": None}),
+    ])
+    report = ops.plan_recipe(path)
+    assert report["parameter_issues"] == ["bad"]
+    failed, passed, empty = [item["parameters"] for item in report["steps"]]
+    assert failed["issues"] == [{"path": location, "rule": "type"}]
+    assert "整数" in failed["hints"][0]
+    assert "hints" not in passed and "hints" not in empty
+
+
 def test_plan_reads_neither_inputs_nor_config_and_never_executes_the_recipe(tmp_path, capsys, monkeypatch):
     path = _write(tmp_path / "作業.json", [
         _step("fix", "mesh.weld", inputs={"mesh": "$steps.make.mesh"}, parameters={"distance": 0.01}),
