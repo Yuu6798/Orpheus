@@ -35,7 +35,7 @@ def test_frozen_route_remains_stable_and_explicitly_addressable():
 
 @pytest.mark.parametrize("query", [
     "カット表から歌詞付きMVの下書き", "歌詞時刻とカット表から確認用の動画を作る",
-    "歌詞つきの MV の下書きを作りたい", "lyric MV draft",
+    "歌詞つきの MV の下書きを作りたい", "lyric MV draft", "素材から MV の下書き（確認用の動画）を作る",
 ])
 def test_prepared_draft_request_reaches_the_short_guide(query):
     catalog = build_catalog(runtime=False)
@@ -53,6 +53,11 @@ def test_draft_communicates_dependencies_and_keeps_the_full_workflow_available()
     catalog = build_catalog(runtime=False)
     for query, expected in [("歌詞付きMVの下書きから納品まで", "workflow.lyric_mv_fx"),
                             ("Remotionで歌詞付きMVの下書き", "workflow.lyric_mv"),
+                            ("歌詞の出方を調整したい", "mv.lyric-motion"),
+                            ("字幕の出方", "mv.lyric-motion"),
+                            ("下書きの字幕の出方", "mv.fx.draft"),
+                            ("カットをまたぐ字幕の位置", "mv.fx.draft"),
+                            ("mv fx draft", "mv.fx.draft"),
                             ("口パクの下書き", "mv.mora-draft")]:
         assert search_catalog(catalog, query, limit=1)["results"][0]["item"]["id"] == expected
     workflow = get_item(catalog, "workflow.lyric_mv_draft")

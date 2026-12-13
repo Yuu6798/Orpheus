@@ -1,5 +1,6 @@
-"""Measure actual lyric ink and position it for a whole cut, including entry and exit."""
+"""Measure actual lyric ink and position it across cuts, including entry and exit."""
 import math
+from bisect import bisect_right
 from dataclasses import dataclass
 from functools import lru_cache
 from io import BytesIO
@@ -19,6 +20,19 @@ class Glyph:
     image: Image.Image
     ink: tuple[int, int, int, int]
     min_ink_height: int
+    mask: np.ndarray
+
+
+def _ink_color(line):
+    return np.array((255, 220, 151) if line.chorus else (255, 250, 238), dtype=np.uint16)
+
+
+def _filled(mask, outline, color):
+    rgba = np.empty((*mask.shape, 4), dtype=np.uint8)
+    base = np.array((15, 18, 36), dtype=np.uint16)
+    rgba[:, :, :3] = base + (color - base) * mask[:, :, None] // 255
+    rgba[:, :, 3] = np.asarray(outline)
+    return Image.fromarray(rgba)
 
 
 def _mask(text, font):
@@ -78,16 +92,11 @@ def _glyph(line, load_font, size):
     canvas = np.asarray(caption)
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * stroke + 1, 2 * stroke + 1))
     outline = np.maximum(cv2.dilate(canvas, kernel), canvas)
-    rgba = np.empty((*canvas.shape, 4), dtype=np.uint8)
-    # Match the warm ink and dark outline used for song previews.
-    color = (255, 220, 151) if line.chorus else (255, 250, 238)
-    base = np.array((15, 18, 36), dtype=np.uint16)
-    rgba[:, :, :3] = base + (np.asarray(color, dtype=np.uint16) - base) * canvas[:, :, None] // 255
-    rgba[:, :, 3] = outline
+    image = _filled(canvas, outline, _ink_color(line))
     ink = caption.getbbox()
     if ink is None:
         raise PipelineError(f"{line.id} の文字を描けません。書体と文字を確認してください")
-    return Glyph(Image.fromarray(rgba), ink, min(mask.height for mask in fitted if mask is not None))
+    return Glyph(image, ink, min(mask.height for mask in fitted if mask is not None), canvas)
 
 
 def _margin(height):
@@ -121,51 +130,110 @@ def typesetter(plan):
     return glyph
 
 
-def _origin(placement, glyph, size):
-    width, height = size
+def _origin(placement, glyph, plan):
+    width, height = plan.size
     w, h = glyph.image.size
     x = (width - w) // 2
+    # Reserve the margin at the outside edge of the motion, even on a wide line.
+    margin_x = _side_margin(width) + _travel(width, w) if plan.motion == "flow" else _side_margin(width)
+    margin_y = _margin(height) + (_slide(height) if plan.motion == "flow" else 0)
     if placement.endswith("-left"):
-        x = _side_margin(width)
+        x = margin_x
     elif placement.endswith("-right"):
-        x = width - _side_margin(width) - w
-    return x, _margin(height) if placement.startswith("top") else height - _margin(height) - h
+        x = width - margin_x - w
+    return x, margin_y if placement.startswith("top") else height - margin_y - h
 
 
-def _placement(cut, glyph, size):
-    """Minimise overlap in the *output* frame. No implicit face detection."""
-    width, height = size
+def _travel(width, caption_width):
+    free = max(0, (width - caption_width) // 2 - _side_margin(width))
+    return min(free, max(1, round(width * 0.022)))
 
-    def overlap(placement):
-        x, y = _origin(placement, glyph, size)
-        bottom = y + glyph.image.height
-        if placement.startswith("top"):
-            bottom += _slide(height)
-        else:
-            y -= _slide(height)
-        return sum(max(0, min(x + glyph.image.width, r * width) - max(x, l * width))
-                   * max(0, min(bottom, b * height) - max(y, t * height))
-                   for l, t, r, b in cut.avoid)
 
-    chosen = cut.placement or (min(POSITIONS, key=overlap) if cut.avoid else "bottom")
-    return chosen, overlap(chosen) > 0
+def _overlap(placement, boxes, glyph, plan):
+    """Protect the full path of the outlined text, including the entry and exit."""
+    width, height = plan.size
+    x, y = _origin(placement, glyph, plan)
+    dx = _travel(width, glyph.image.width) if plan.motion == "flow" else 0
+    dy = _slide(height)
+    left, right = x - dx, x + glyph.image.width + dx
+    top, bottom = y, y + glyph.image.height
+    if plan.motion == "flow" or placement.startswith("top"):
+        bottom += dy
+    if plan.motion == "flow" or placement.startswith("bottom"):
+        top -= dy
+    return sum(max(0, min(right, r * width) - max(left, l * width))
+               * max(0, min(bottom, b * height) - max(top, t * height))
+               for l, t, r, b in boxes)
+
+
+def _positions(line, glyph, plan):
+    """Keep one reading position across cuts when safe. Explicit line overrides beat cut overrides."""
+    first = bisect_right(plan.cuts, line.start, key=lambda c: c.end)
+    rows = []
+    for i in range(first, len(plan.cuts)):
+        cut = plan.cuts[i]
+        if cut.start >= line.end:
+            break
+        boxes = cut.avoid
+        if plan.motion == "flow" and cut.fade and i and line.start < cut.start + cut.fade:
+            boxes += plan.cuts[i - 1].avoid
+        costs = {p: _overlap(p, boxes, glyph, plan) for p in POSITIONS}
+        rows.append((cut, costs))
+    common = None
+    if plan.motion == "flow":
+        common = next((p for p in POSITIONS
+                       if all(cut.placement or costs[p] == 0 for cut, costs in rows)), None)
+    for cut, costs in rows:
+        p = line.placement or cut.placement or common or min(POSITIONS, key=costs.__getitem__)
+        yield cut.id, {"placement": p, "overlaps_avoid": costs[p] > 0}
+
+
+def _flow(glyph, line, index, plan):
+    """Ease into a stable baseline. A light sweep follows reading order without cutting glyphs apart."""
+    age, left = index - line.start, line.end - 1 - index
+    span = min(max(1, round(float(plan.fps) * 0.44)), (line.end - line.start) // 2)
+    if not span or min(age, left) >= span:
+        return glyph.image, 0, 0
+    entering = age < span
+    # Ease in from below and the left, then exit up and to the right.
+    progress = min(age, left) / span
+    travel = (1 - progress) ** 2 * (1 + 0.6 * progress)
+    direction = 1 if entering else -1
+    dx = -direction * round(_travel(plan.size[0], glyph.image.width) * travel)
+    dy = direction * round(_slide(plan.size[1]) * travel)
+    # Only adjust the ink. A fully visible rim keeps both endpoints legible.
+    phase = np.linspace(0.0, 1.0, glyph.image.width)
+    if not entering:
+        phase = 1.0 - phase
+    u = np.clip((progress - phase * 0.38) / 0.62, 0.0, 1.0)
+    blend = u * u * (3 - 2 * u)
+    shade = np.array((224, 190, 135) if line.chorus else (220, 207, 230))
+    rest = _ink_color(line)
+    peak = np.array((255, 251, 233) if line.chorus else (255, 255, 255))
+    color = shade + (rest - shade) * blend[:, None]
+    color += (peak - color) * (4 * blend * (1 - blend))[:, None]
+    image = _filled(glyph.mask, glyph.image.getchannel("A"), color.round().astype(np.uint16))
+    return image, dx, dy
 
 
 def paint(frame, index, line, cut, glyph, plan, record):
     positions = record["cuts"]
-    if cut.id not in positions:
-        placement, conflict = _placement(cut, glyph, plan.size)
-        positions[cut.id] = {"placement": placement, "overlaps_avoid": conflict}
+    if not positions:
+        positions.update(_positions(line, glyph, plan))
     entry = positions[cut.id]
-    x, y = _origin(entry["placement"], glyph, plan.size)
-    # Keep full opacity throughout the requested interval. Ease the line in and out.
-    edge = min(max(1, round(float(plan.fps) * .2)), max(1, (line.end - line.start) // 2))
-    distance = min(index - line.start, line.end - index - 1)
-    offset = round(_slide(plan.size[1]) * max(0, 1 - distance / edge) ** 2)
-    y += offset if entry["placement"].startswith("top") else -offset
-    region = frame[y:y + glyph.image.height, x:x + glyph.image.width]
+    x, y = _origin(entry["placement"], glyph, plan)
+    if plan.motion == "flow":
+        image, dx, dy = _flow(glyph, line, index, plan)
+        x, y = x + dx, y + dy
+    else:
+        image = glyph.image
+        edge = min(max(1, round(float(plan.fps) * .2)), max(1, (line.end - line.start) // 2))
+        distance = min(index - line.start, line.end - index - 1)
+        offset = round(_slide(plan.size[1]) * max(0, 1 - distance / edge) ** 2)
+        y += offset if entry["placement"].startswith("top") else -offset
+    region = frame[y:y + image.height, x:x + image.width]
     composed = Image.fromarray(region)
-    composed.paste(glyph.image, (0, 0), glyph.image)
+    composed.paste(image, (0, 0), image)
     region[:] = np.asarray(composed)
     record["ink_height_px"] = glyph.min_ink_height
     record["drawn_frames"] += 1

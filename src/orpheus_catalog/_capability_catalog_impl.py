@@ -79,7 +79,8 @@ MV_OVERRIDES = {
                                "一文字ごとのタイミングを直す", "モーラの試聴", "タイミング編集画面"]},
     "lyric-motion": {"domain": "2d", "maturity": "experimental", "docs": "docs/lyric-motion.md",
                   "aliases": ["リリックモーション", "歌詞を一文字ずつ動かす", "文字別の時刻", "縦書き", "歌詞アニメーション", "キネティックタイポグラフィ",
-                              "lyric motion", "文字の動き", "文字を弾ませる", "歌詞を動かす", "歌詞の再配置", "顔を避ける", "文字と顔の重なり"]},
+                              "lyric motion", "文字の動き", "文字を弾ませる", "歌詞を動かす", "歌詞の再配置", "顔を避ける", "文字と顔の重なり",
+                              "歌詞の出方", "字幕の出方", "歌詞の入りと消え方"]},
     "lipsync": {"domain": "2d", "maturity": "experimental", "docs": "docs/lipsync.md",
                   "aliases": ["リップシンク", "歌唱", "口パク", "口形", "発音", "母音", "viseme", "lip sync", "歌声に合わせて口を動かす",
                               "動く顔に口を追従", "口の位置", "mouth track"]},
@@ -121,7 +122,8 @@ MV_COMMAND_OVERRIDES = {
     },
     ("fx", "draft"): {
         "docs": "docs/recipes/lyric-mv-draft.md",
-        "aliases": ["カット表から下書き", "字幕付きの仮編集"],
+        "aliases": ["mv fx draft", "カット表から下書き", "字幕付きの仮編集", "下書きの字幕の出方", "下書きの歌詞の出方",
+                    "カットをまたぐ字幕の位置", "字幕の位置を行ごとに固定"],
     },
     ("fx", "quick"): {
         "docs": "docs/recipes/one-image.md",

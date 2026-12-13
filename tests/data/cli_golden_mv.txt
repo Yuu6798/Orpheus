@@ -340,27 +340,30 @@ options:
 {"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": 24, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--look"], "dest": "look", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv fx draft
-usage: mv fx draft [-h] [--font FONT] [--layout LAYOUT] [--sheet-only] [--crf CRF] [--force] material out
+usage: mv fx draft [-h] [--font FONT] [--layout LAYOUT] [--lyric-motion {flow,slide}] [--sheet-only] [--crf CRF] [--force] material out
 
 cuts.json・lyrics.json・audio.wav と画像から演出付きの試写を 1 回で書き出す。
 
 positional arguments:
-  material         カット表、歌詞、画像と PCM WAV のあるフォルダー
-  out              素材の外にある出力先
+  material              カット表、歌詞、画像と PCM WAV のあるフォルダー
+  out                   素材の外にある出力先
 
 options:
-  -h, --help       show this help message and exit
-  --font FONT      書体ファイル（省略時は素材内の fonts/ に 1 つ置く）
-  --layout LAYOUT  カットごとの字幕位置を指定する JSON
-  --sheet-only     動画を作らず配置確認用の layout.jpg だけを出す
-  --crf CRF        H.264 の画質（既定 17）
-  --force          正常に作成できたら同名の出力を置き換える
+  -h, --help            show this help message and exit
+  --font FONT           書体ファイル（省略時は素材内の fonts/ に 1 つ置く）
+  --layout LAYOUT       歌詞行・カットごとの字幕位置を指定する JSON
+  --lyric-motion {flow,slide}
+                        全文を表示したまま、読む順に明るくする flow（既定）または上下移動だけの slide
+  --sheet-only          動画を作らず配置確認用の layout.jpg だけを出す
+  --crf CRF             H.264 の画質（既定 17）
+  --force               正常に作成できたら同名の出力を置き換える
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "material", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": [], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--font"], "dest": "font", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--layout"], "dest": "layout", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--lyric-motion"], "dest": "lyric_motion", "action": "_StoreAction", "nargs": null, "const": null, "default": "flow", "type": null, "choices": ["flow", "slide"], "required": false, "metavar": null}
 {"options": ["--sheet-only"], "dest": "sheet_only", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--crf"], "dest": "crf", "action": "_StoreAction", "nargs": null, "const": null, "default": 17, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}

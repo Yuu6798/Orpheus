@@ -3800,6 +3800,7 @@
         "総トークンは turn.completed.usage の input_tokens + output_tokens。cached_input_tokens は入力の内数。操作は完了した command_execution と file_change の合計で、探索の不一致などもコマンド失敗に含む。",
         "出力文字数は command_execution の記録に残る aggregated_output の文字数を足した値。画像やファイル変更は含まない。文脈に渡った文字数や、各処理が使ったトークンの内訳は分からない。",
         "検査は形式・尺、音声相関とずれ、画像と切り替え位置。動きの一致は参考。歌詞は独立した AI セッションが抜粋静止画で確認し、動画の動きや歌唱との同期までは判断しない。",
+        "判定用の一覧のラベルで行頭が隠れた 2 行は一致不明のまま記録。元の動画を再確認し、一覧のラベルは動画にないことを確認。",
         "利用可の 3 組は全員、同梱の制作手順を読み、工程別の描画・合成・結合・完了確認を使った。各手順を単独で切り替える比較はしていない。判定用の表示順は事前に組ごとに無作為化したが、結果的に 3 組とも同じ側に並んだ。",
         "事前の隔離テストで Remotion 専用 FFmpeg の起動失敗を確認。共通 FFmpeg の動作とは切り分けた。新設の一括下書きコマンドは今回の固定版に含まれない。"
       ],
@@ -3807,6 +3808,36 @@
         "全曲の企画・素材作成から採用まで、複数回の修正、3D 制作全体、別の作品での再現性"
       ],
       "source": "非公開の原本から入出力、各組の時計と使用量、固定検査の記録、独立 AI の行別判定を照合。今回の匿名動画に対する人の判定だけを使用。"
+    },
+    {
+      "id": "eval.mv_draft.lyric_position.2026-12-14",
+      "date": "2026-12-14",
+      "recorded_on": "2026-12-14",
+      "kind": "records_review",
+      "question": "同じ歌詞行を読み続ける途中で、字幕の位置が飛ぶのを防げるか",
+      "targets": ["mv.fx.draft", "workflow.lyric_mv_draft"],
+      "design": "同じ 24 カット、歌詞 13 行、960×540、30 fps。横書きの出入り 2 種類（flow・slide）と配置 2 種類を交差。with は歌詞 4 行に固定位置を指定、without はカット 4 箇所に位置を指定。残りは既定。復号した画面から文字と縁の明暗差が最大になる位置を探し、同じ行内の隣接コマで距離を測った。全設定で各 2,172 コマを照合。行別の flow は同じ 2 論理 CPU で 3 回実行。",
+      "results": [
+        {"metric": "flow_jumps", "label": "flow で行の途中に 100 px を超えて移動した回数", "unit": "events", "stat": "count", "with": 0, "without": 3},
+        {"metric": "flow_max_px", "label": "flow で同じ行の隣接コマ間の最大移動距離", "unit": "px", "stat": "max", "with": 3.16, "without": 484.6},
+        {"metric": "slide_jumps", "label": "slide で行の途中に 100 px を超えて移動した回数", "unit": "events", "stat": "count", "with": 0, "without": 3},
+        {"metric": "slide_max_px", "label": "slide で同じ行の隣接コマ間の最大移動距離", "unit": "px", "stat": "max", "with": 3.0, "without": 510.53},
+        {"metric": "caption_frames", "label": "文字と縁を照合した表示コマ（各設定）", "unit": "frames", "stat": "count", "value": 2172},
+        {"metric": "lines", "label": "照合した行（各設定）", "unit": "lines", "stat": "count", "value": 13},
+        {"metric": "face_regions", "label": "顔・目の推定枠との重なりを調べた延べ枠数（各設定）", "unit": "regions", "stat": "count", "value": 1464},
+        {"metric": "overlap", "label": "文字と推定枠の重なり（各設定）", "unit": "regions", "stat": "count", "value": 0},
+        {"metric": "flow_time", "label": "行別の配置を使った flow の書き出しと検査（3 回の平均）", "unit": "seconds", "stat": "mean", "value": 49.951}
+      ],
+      "headline": "同じ行の途中で 100 px を超える移動は、動き 2 種類のどちらでもカット別の指定で 3 回、行別の指定で 0 回。動きの変更だけでは残った。",
+      "limitations": [
+        "100 px は今回の 960×540 の試写用に後から置いた目安。行を切り替える際の視線移動や、動きの好みは判定できない。",
+        "原画上で見積もった顔や目の矩形をカメラに合わせて投影し、溶け込み中は直前の絵も照合。矩形の外にある顔の一部や見せ場までは確認できない。",
+        "字と縁の照合は描画に使った字形を参照した。文の正しさの独立検査、OCR、歌唱時刻の検査はしていない。"
+      ],
+      "not_measured": [
+        "別の素材での再現性、視聴者が感じる読みやすさ、AI 参加者の総作業時間"
+      ],
+      "source": "手元の出力と実行記録から集計。行別の flow は 49.636 / 50.007 / 50.209 秒、動画のハッシュが 3 回一致。代表の 1 本で固定の技術検査に合格。"
     }
   ]
 }
