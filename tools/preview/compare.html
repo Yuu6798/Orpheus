@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' file:; media-src 'self' file:; base-uri 'none'; form-action 'none'">
+<title>Orpheus ｜ 1コマの違いを見比べる</title>
+<style>*{box-sizing:border-box}
+:root{--bg:#0b111d;--surface:#111d2c;--line:#2a3a50;--muted:#acc0d1;--ink:#f1f6ff;--good:#81e7cc;--accent:#ffc67b;color-scheme:dark}
+html{scroll-padding-top:1.25rem}
+body{margin:0;background:var(--bg);font:16px/1.82 system-ui,"Yu Gothic UI","Meiryo",sans-serif;color:var(--ink);overflow-wrap:anywhere}
+a{color:var(--good);text-decoration-thickness:1px;text-underline-offset:4px}a:hover,summary:hover{color:var(--accent)}:focus-visible{outline:3px solid var(--accent);outline-offset:5px}
+main,footer,header{width:min(1160px,90%);margin:auto}
+header,nav,.inline{display:flex;align-items:center;gap:1em;flex-wrap:wrap}
+header{padding:20px 0;justify-content:space-between;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;font-weight:750;font-size:1.13rem;letter-spacing:.03em;gap:.6rem}
+.brand svg{width:28px;color:var(--accent)}
+nav{font-size:.88rem}nav a{color:var(--muted);text-decoration:none}
+h1,h2,h3,p,figure,ul{margin:0}h1,h2,h3{line-height:1.4;letter-spacing:.02em;text-wrap:balance}
+h1{font-size:clamp(1.7rem,3.1vw,2.95rem);margin:.45em 0}h2{font-size:clamp(1.36rem,2.4vw,1.98rem);margin:.5rem 0 .9rem}h3{font-size:1.07rem}p+p{margin-top:.65rem}
+section{padding:48px 0;border-bottom:1px solid var(--line)}
+.tag{font-weight:740;font-size:.82rem;letter-spacing:.085em;color:var(--good)}
+.accent{color:var(--accent)}.muted,figcaption,small,footer{color:var(--muted);font-size:.9rem}
+.hero{display:grid;grid-template-columns:1.05fr 1fr;align-items:center;gap:5%}
+.hero>*,.pair>*,.cards>*,.pr>*{min-width:0}
+.hero .inline{margin-top:22px}
+.cta{display:inline-flex;align-items:center;background:var(--good);color:#081d23;font-weight:750;padding:10px 18px;border-radius:9px;text-decoration:none}
+.cta:hover{color:#081d23;background:var(--accent)}
+video{display:block;border-radius:14px;background:#070b13;width:100%;height:auto;aspect-ratio:16/9;outline:1px solid var(--line)}
+figcaption{margin-top:.6rem;line-height:1.6}
+.pair,.cards{display:grid;gap:16px;margin:24px 0}
+.pair{grid-template-columns:repeat(2,1fr)}
+.cards{grid-template-columns:repeat(3,1fr)}
+article,.panel,.pr{border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:22px}
+.stat{font-weight:700;font-size:1.8rem;letter-spacing:-.025em;color:var(--good);font-variant-numeric:tabular-nums}
+article h3{margin:0 0 .65rem}article p{font-size:.93rem;line-height:1.72}
+article p.muted,.pr p{font-size:.84rem}
+.panel{margin:22px 0}
+.sample{padding:18px 0;border-top:1px solid var(--line)}
+.sample:first-child{padding-top:0;border:0}.sample:last-child{padding-bottom:0}
+.sample header{display:flex;align-items:baseline;width:100%;padding:0 0 6px;border:0;gap:.3rem}
+.sample p{font-size:.88rem;color:var(--muted);margin-top:.4rem}
+.sample b{color:var(--accent);font-variant-numeric:tabular-nums}
+.bar{display:grid;grid-template-columns:4em 1fr 6.5em;gap:.7em;align-items:center;font-size:.92rem;font-variant-numeric:tabular-nums}
+.bar i{height:8px;border-radius:10px;background:#26364a;overflow:hidden}
+.bar i em{display:block;height:100%;border-radius:inherit;background:var(--good)}.bar:first-of-type i em{background:#7893af}
+.bar span:last-of-type{text-align:right}
+code{font-family:Consolas,monospace;font-size:.95em;word-break:break-all}
+details{margin-top:18px}summary{cursor:pointer;font-weight:660;color:var(--good);padding:6px 0}
+.scroll{overflow-x:auto;margin-bottom:.9rem}
+table{width:100%;text-align:left;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.9rem}
+td,th{text-align:right;padding:8px;border-bottom:1px solid var(--line)}td:first-child,th:first-child{text-align:left}
+.pr{margin-top:.55rem;display:grid;grid-template-columns:7fr 2fr;align-items:center;gap:.5rem;padding:15px 18px}
+.pr a{display:inline-block}.pr small{display:block}.pr a:last-child{text-align:right;font-size:.89rem}
+ul{padding-left:1.2rem}li+li{margin-top:.48rem}
+footer{padding:28px 0 48px}
+@media(max-width:880px){.hero{grid-template-columns:1fr;gap:26px}.hero figure{max-width:680px}.cards{grid-template-columns:1fr}.pair{grid-template-columns:1fr}section{padding:34px 0}}
+@media(max-width:580px){body{font-size:15px}nav{font-size:.84rem;gap:1em}header{padding:14px 0;gap:.5rem}.pr{display:block}.pr a:last-child{margin-top:6px}.panel,article{padding:16px}.bar{grid-template-columns:3.7em 1fr 5.6em;gap:.4em;font-size:.87rem}.hero .inline{gap:.8rem}h3{font-size:1rem}.sample header{display:block}.sample b{display:block;margin:.3em 0}.stat{font-size:1.5rem}td,th{padding:7px 4px}table{font-size:.8rem}}
+.comparison {margin:24px 0;padding:20px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink)}
+.comparison button {border:1px solid #42566e;padding:8px 15px;border-radius:9px;color:var(--ink);background:#182738;font:inherit;font-size:.94em;cursor:pointer;min-height:44px}
+.comparison button[aria-pressed=true]{background:var(--good);color:#092326;border-color:var(--good);font-weight:700}
+.comparison button:disabled{opacity:.4;cursor:default}
+.comparison button:hover{border-color:var(--accent)}
+.comparison .controls{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.comparison label{margin-left:auto;display:flex;gap:6px;align-items:center}
+.comparison input{accent-color:var(--good)}
+.comparison input[type=checkbox]{width:18px;height:18px}
+.comparison .pair{margin:10px 0 18px}
+.comparison .window{border-radius:10px;overflow:hidden;aspect-ratio:16/9;background:#0b1320}
+.comparison video{outline:none;border-radius:0}
+.comparison[data-zoom=yes][data-mode=voice] video{transform:scale(3.6);transform-origin:84.5% 65%}
+.comparison[data-zoom=yes][data-mode=word] video{transform:scale(1.63);transform-origin:14% 47%}
+.comparison figcaption{margin-top:.48rem;display:flex;gap:.32em;justify-content:space-between;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.comparison strong{color:var(--ink)}
+.comparison .seek{display:grid;grid-template-columns:2.9rem minmax(0,1fr) 2.9rem auto;gap:10px;align-items:center;margin:.5em 0 .9em}
+.comparison input[type=range]{width:100%;min-width:0;cursor:pointer;height:35px;margin:0}
+.comparison .seek button{padding:0}
+.comparison output{font-weight:650;font-variant-numeric:tabular-nums;color:var(--good)}
+.comparison p{font-size:.9rem;color:var(--muted)}
+.comparison .hint{color:var(--accent)}
+@media(max-width:880px){.comparison .pair{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.comparison figcaption span{font-size:.88rem}.comparison .seek{grid-template-columns:2.7rem minmax(0,1fr) 2.7rem}.comparison output{grid-column:1/-1;text-align:center}.comparison label{margin-left:0}}
+@media(max-width:580px){.comparison .pair{grid-template-columns:1fr;gap:12px}.comparison{padding:13px}.comparison .controls{gap:7px}.comparison .controls button{padding:8px 11px}.comparison p{font-size:.89rem}.comparison figcaption{gap:.5em}}
+main,footer,header{width:min(980px,91%)}section{padding:26px 0}h1{font-size:clamp(1.43rem,3vw,2.12rem)}
+.comparison{margin:20px 0} .steps{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin:1.5rem 0}
+.steps p{margin-top:.7rem}
+@media(max-width:640px){.steps{grid-template-columns:1fr}section{padding:14px 0}header{padding:13px 0}h1{margin:.38em 0}.comparison{margin-top:14px}.comparison .pair{gap:.6rem}.comparison p{line-height:1.65}.comparison figcaption{margin-top:.25rem}}
+</style>
+</head><body>
+<header>
+<div class="brand"><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M3 12v6m6-11v16m6-20v24m6-18v13m6-9v4" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>Orpheus</div>
+<nav aria-label="関連ページ"><a href="../../はじめに.html">← 使い方</a><a href="editor/edit.html">台本を編集する ↗</a></nav>
+</header>
+<main>
+<section>
+<p class="tag">ひらけ、空へ　/　24 FPS</p>
+<h1>「空」のまま、口だけが動く。</h1>
+<p>1 コマは約 0.042 秒。発音か文字の時刻を 1 コマだけ遅らせ、同じ瞬間の変更前と変更後を比べてみましょう。</p>
+<div class="comparison" data-zoom="yes" data-mode="voice" id="compare" aria-label="時刻の変更を同じコマで比較する">
+<div class="controls">
+<button type="button" id="hear" aria-pressed="true">口の変化</button>
+<button type="button" id="read" aria-pressed="false">文字の変化</button>
+<label><input type="checkbox" id="closer" checked>拡大する</label>
+</div>
+<div class="pair">
+<figure><div class="window"><video id="left-view" aria-label="変更前のコマ" playsinline muted preload="auto"></video></div><figcaption><strong>変更前</strong><span id="left-note"></span></figcaption></figure>
+<figure><div class="window"><video id="right-view" aria-label="変更後のコマ" playsinline muted preload="auto"></video></div><figcaption><strong>変更後</strong><span id="right-note"></span></figcaption></figure>
+</div>
+<div class="seek"><button type="button" aria-label="1コマ戻る" id="minus">−</button><input type="range" id="moment" aria-label="同じコマで確認" min="0" max="59" value="37" step="1"><button type="button" aria-label="1コマ進む" id="plus">＋</button><output id="tick" for="moment"></output></div>
+<p id="diff-hint" class="hint"></p>
+<p>24fpsの試写を同じコマで止めています。バーと左右のボタンで移動できます。「お」「あ」の数値は描画に使った口形の重みです。文字は基準の時刻より少し前から現れます。圧縮の影響を避けるため、変化したコマ数は元の透過PNGで数えました。</p></div>
+
+<p>比較に使っているのは、見本の台本であらかじめ書き出した 3 本の動画です。スライダーを選んで左右の矢印キーを押すと、2 本の動画を同時に動かせます。</p>
+<div class="steps">
+<article><h3>「口の変化」を見る</h3><p>「空」は「そ」と「ら」の 2 音です。「ら」だけを遅らせると、変更後は「お」の形が長く残ります。口の形は計 __MOUTH_DIFF__ コマで変わります。文字の画像は全 60 コマで一致しています。</p></article>
+<article><h3>「文字の変化」を見る</h3><p>「ら」を遅らせたまま、次に「空」の文字だけを 1 コマ遅らせました。文字の動きは __GLYPH_DIFF__ コマで変わります。変更前と変更後で口の形は同じです。「拡大する」を外すと両方を一度に見られます。</p></article>
+</div>
+<h2>自分で試す</h2>
+<p>「次 →」で「空へ」を開き、発音の <code>ra</code> を選んで「＋1 コマ」を 1 回押してください。次に、文字の「空」を選んで同じように遅らせます。見本の台本で時刻を保存し、同じ編集画面で開き直せます。</p>
+<p>手元で台本を変更しても、この比較の見本は変わりません。</p>
+<p><a href="editor/edit.html" class="cta">見本の台本を開く　→</a></p>
+</section>
+</main><footer><a href="../../はじめに.html">← 最初の画面に戻る</a></footer>
+<script>
+(() => {
+ const model=__WEIGHTS__;
+ const byId=id=>document.getElementById(id);
+ const root=byId("compare"),left=byId("left-view"),right=byId("right-view"),bar=byId("moment");
+ const src={raw:"open-sky.mp4",voice:"voice.mp4",word:"both.mp4"};
+ function frame(video){
+   if(video.readyState>=1) video.currentTime=(Number(bar.value)+.2)/24;
+ }
+ const weight=pair=>"お "+pair[0].toFixed(2)+"　あ "+pair[1].toFixed(2);
+ function show(){
+   const n=Number(bar.value),voice=root.dataset.mode==="voice";
+   byId("minus").disabled=n===0;
+   byId("plus").disabled=n===59;
+   byId("tick").textContent="F"+String(n).padStart(2,"0")+"　/　"+(n/24).toFixed(3)+" 秒";
+   byId("left-note").textContent=voice?weight(model.raw[n]):"「空」 1.350 秒";
+   byId("right-note").textContent=voice?weight(model.voice[n]):"「空」 1.392 秒";
+   for(const v of [left,right]) frame(v);
+ }
+ function choose(voice){
+    root.dataset.mode=voice?"voice":"word";
+    byId("hear").setAttribute("aria-pressed",String(voice));byId("read").setAttribute("aria-pressed",String(!voice));
+    byId("diff-hint").textContent=voice?"F37では、切り替えを1コマ遅らせた方に「お」の口が残っています。":"F33で「空」の大きさと入り方を見比べてください。口の動きはどちらも同じです。";
+    bar.value=voice?37:33;
+    left.src=voice?src.raw:src.voice;
+    right.src=voice?src.voice:src.word;
+    show();
+ }
+ for(const v of [left,right]){
+    v.addEventListener("loadedmetadata",()=>frame(v));
+    v.addEventListener("error",()=>byId("diff-hint").textContent="動画を開けません。比較用のファイルと同じ場所で開いてください。");
+ }
+ byId("closer").onchange=e=>root.dataset.zoom=e.target.checked?"yes":"no";
+ byId("minus").onclick=()=>{bar.stepDown();show()};
+ byId("plus").onclick=()=>{bar.stepUp();show()};
+ byId("hear").onclick=()=>choose(true);
+ byId("read").onclick=()=>choose(false);
+ bar.oninput=show;
+ choose(true);
+})();
+</script>
+</body></html>
