@@ -13,7 +13,8 @@ import re
 from pathlib import Path
 
 from ..io import ToolError, atomic_json
-from . import StepResult, execution, eye_parameters, register, require
+from . import StepResult, execution, eye_parameters, portrait_parameters, register, require
+from .parameter_schema import parameters
 
 EYE_PARAMETERS = {"front_y", "window", "eyes", "resolution", "sections", "top", "bones", "section_pixel", "top_pixel", "margin"}
 IMAGES = ("front", "parts", "sections", "top")
@@ -155,7 +156,7 @@ BUILD_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "eye_bu
 
 
 @register("model.eye_build", inputs=("blend", "atlas"), outputs=("blend", "geometry", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(portrait_parameters.EYE_BUILD)},
           summary="頭のメッシュから指定した目の部品を外し、まぶたの開きに沿う白目の板と球面の瞳を入れる。"
                   "目の形の値（model3d-eye-geometry/0.1）を出し、頭の .blend は別名で保存する")
 def eye_build(inputs, parameters, outputs, context):
@@ -560,7 +561,7 @@ FPS_MODES = ("set", "keep")      # シーンと台本の fps が違うとき。�
 
 
 @register("motion.eye_plan", inputs=("blend", "geometry", "plan"), outputs=("blend", "timeline", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(portrait_parameters.EYE_PLAN)},
           summary="目の動きの台本（plan。model3d-eye-plan/0.1。視線の飛び・追いかける目・まばたき・驚き・笑顔・視線につられるまぶた・横で瞳が"
                   "伸びる、の時刻と量）を、コマごとの視線とキーの値にし、.blend の動きのキー（頭の形状キーの値と目の骨の回転）にする"
                   "（Blender の中で）。区間（sections）の順に演技の時間をたどり、ゆっくり見せ直す区間もある。timeline にコマごとの値と、区間の"
@@ -619,7 +620,7 @@ CAPTION_PARAMETERS = {"frames_dir", "name", "out_dir", "title", "font", "title_f
 
 
 @register("render.eye_captions", inputs=("timeline",), outputs=("report",), cacheable=False,
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(portrait_parameters.EYE_CAPTIONS)},
           summary="目の動きの台本の区間の説明の字を、描いたコマに入れて別のフォルダへ書く（Pillow。下に半ば透けた黒い帯と区間の説明、左上に題）。"
                   "timeline は motion.eye_plan の出力（コマごとの区間と、区間ごとの説明）。コマは frames_dir の name（既定 f{frame:04d}.png）。"
                   "大きさは基準の幅での画素。書体は font（無ければ Pillow の内蔵の書体。ラテン文字だけ）。元のコマは書き換えない。"
