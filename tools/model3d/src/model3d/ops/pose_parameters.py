@@ -1,7 +1,21 @@
 """レシピから与える骨の回し方を確かめる。"""
+
 import math
 
 from ..io import ToolError
+from .parameter_schema import NAME, NUMBER, array, fields, obj
+
+ROTATION = obj(
+    {
+        "bone": {**NAME, "pattern": r"\S"},
+        "axis": {"enum": ["X", "Y", "Z"]},
+        "degrees": NUMBER,
+        "space": {"enum": ["local", "armature"]},
+    },
+    ("bone", "axis", "degrees"),
+)
+POSE = fields({"name": NAME, "rotations": array(ROTATION)})
+POSES = array(POSE, minItems=1, uniqueItems=True)
 
 
 def named_poses(parameters):
