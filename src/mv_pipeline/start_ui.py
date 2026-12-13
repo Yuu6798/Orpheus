@@ -22,10 +22,6 @@ FILES = {"audio": ("音源", "*.wav *.mp3 *.m4a *.flac *.ogg *.aac"),
          "images": ("静止画", "*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff")}
 
 
-def path_text(value):
-    return value if len(value) < 54 else "…" + value[-52:]
-
-
 class Window:
     def __init__(self, root):
         self.root = root
@@ -68,8 +64,13 @@ class Window:
             b.grid(row=0, column=i, sticky="ew", padx=(0 if not i else 6, 0))
             self.buttons[key] = b
 
-        self.main = tk.Frame(root, bg=PANEL, padx=16, pady=12)
-        self.main.pack(fill="both", expand=True, padx=24)
+        body = tk.Frame(root, bg=PANEL)
+        self.viewport = tk.Canvas(body, bg=PANEL, highlightthickness=0, width=1, height=1, takefocus=False)
+        self.viewport.pack(side="left", fill="both", expand=True)
+        self.scrollbar = ttk.Scrollbar(body, orient="vertical", command=self.viewport.yview)
+        self.viewport.configure(yscrollcommand=self.scrollbar.set)
+        self.main = tk.Frame(self.viewport, bg=PANEL, padx=16, pady=12)
+        self.panel = self.viewport.create_window(0, 0, window=self.main, anchor="nw")
         self.main.columnconfigure(1, weight=1)
         demo = self.demo = tk.Frame(self.main, bg=PANEL)
         self.label(demo, "月から朝へ、12 秒のデモ", INK, 13, True).pack(anchor="w")
@@ -138,18 +139,71 @@ class Window:
         self.open_review = self.button(actions, "再生と歌詞編集", lambda: self.open_result("review_page"))
         self.open_folder = self.button(actions, "出力先を開く", lambda: self.open_result("project"))
         self.revise = self.button(actions, "この結果を直す", self.revise_result)
-        self.status = self.label(root, "", MINT)
+        foot = tk.Frame(root, bg=BG)
+        foot.pack(fill="x", side="bottom")
+        self.status = self.label(foot, "", MINT)
         self.status.pack(anchor="w", padx=24, pady=(11, 0))
-        track = tk.Frame(root, bg=STROKE, height=4)
+        track = tk.Frame(foot, bg=STROKE, height=4)
         track.pack(fill="x", padx=24, pady=(7, 0))
         self.gauge = tk.Frame(track, bg=MINT)
         self.progress(0)
-        self.select("new")
+        body.pack(fill="both", expand=True, padx=24)
+        # Keep the navigation, status and actions visible even on short screens.
+        heights, widths = [], []
+        for mode in ("new", "revise", "demo"):
+            self.select(mode)
+            root.update_idletasks()
+            heights.append(self.main.winfo_reqheight())
+            widths.append(max(root.winfo_reqwidth(), self.main.winfo_reqwidth() + 48))
+        self.viewport.configure(height=max(heights))
         root.update_idletasks()
-        form_height = root.winfo_reqheight()
-        self.select("demo")
-        root.update_idletasks()
-        root.minsize(max(766, root.winfo_reqwidth()), max(root.winfo_reqheight(), form_height))
+        natural = root.winfo_reqheight()
+        available = min(root.maxsize()[1], root.winfo_screenheight() - 112)
+        height = min(natural, max(360, available))
+        width = max(766, max(widths) + self.scrollbar.winfo_reqwidth())
+        root.minsize(width, min(height, natural - max(heights) + 175))
+        root.geometry(f"{width}x{height}")
+        self.viewport.bind("<Configure>", self._fit)
+        root.bind("<MouseWheel>", self._wheel, add="+")
+        if root.tk.call("tk", "windowingsystem") == "x11":
+            root.bind("<Button-4>", self._wheel, add="+")
+            root.bind("<Button-5>", self._wheel, add="+")
+        root.bind("<FocusIn>", self._reveal, add="+")
+        self._fit()
+
+    def _fit(self, event=None):
+        canvas = self.viewport
+        visible = canvas.winfo_height()
+        needed = self.main.winfo_reqheight()
+        height = max(needed, visible)
+        width = canvas.winfo_width()
+        if needed > visible:
+            if not self.scrollbar.winfo_manager():
+                self.scrollbar.pack(side="right", fill="y")
+        elif self.scrollbar.winfo_manager():
+            self.scrollbar.pack_forget()
+        canvas.itemconfigure(self.panel, width=width, height=height)
+        canvas.configure(scrollregion=(0, 0, width, height))
+
+    def _wheel(self, event):
+        if event.widget is self.thumbs or event.widget in self.options:
+            return
+        if self.scrollbar.winfo_manager():
+            up = event.num == 4 or (event.num != 5 and event.delta > 0)
+            self.viewport.yview_scroll(-2 if up else 2, "units")
+
+    def _reveal(self, event):
+        # Tab / Shift-Tab should never leave a focused control outside the viewport.
+        widget = event.widget
+        if not str(widget).startswith(str(self.main) + "."):
+            return
+        top = widget.winfo_rooty() - self.main.winfo_rooty()
+        bottom = top + widget.winfo_height()
+        canvas = self.viewport
+        y, size = canvas.canvasy(0), canvas.winfo_height()
+        if top < y or bottom > y + size:
+            target = top - 6 if top < y else bottom + 6 - size
+            canvas.yview_moveto(target / self.main.winfo_height())
 
     def progress(self, step):
         self.gauge.place(relheight=1, relwidth=step / 5)
@@ -181,10 +235,15 @@ class Window:
         key_label = self.label(f, title, MUTED)
         key_label.configure(width=10)
         key_label.pack(side="left")
-        label = self.label(f, "", INK, 10)
-        label.configure(bg=FIELD, padx=10, width=10)
-        label.pack(side="left", fill="both", expand=True, padx=(12, 8))
-        self.entries[key] = (label, placeholder)
+        field = tk.Frame(f, bg=FIELD, padx=8)
+        field.pack(side="left", fill="both", expand=True, padx=(12, 8))
+        text = tk.StringVar(self.root)
+        entry = tk.Entry(field, state="readonly", readonlybackground=FIELD, font=(self.face, 10), width=10,
+                         bd=0, highlightthickness=1, highlightcolor=MINT, highlightbackground=FIELD,
+                         textvariable=text, exportselection=False)
+        entry.pack(fill="both", expand=True)
+        entry.bind("<Configure>", lambda e: entry.xview_moveto(1 if self.paths[key] else 0))
+        self.entries[key] = (entry, text, placeholder)
         self.pick_buttons[key] = self.button(f, "選ぶ", lambda: self.pick(key))
         self.pick_buttons[key].pack(side="left")
         if key not in ("destination", "previous"):
@@ -211,6 +270,7 @@ class Window:
             self.forms[self.mode] = (self.paths["lyrics"], self.paths["font"], self.images,
                                      [f.current() for f in self.options], self.bpm.get())
         self.mode = mode
+        self.viewport.yview_moveto(0)
         for name, button in self.buttons.items():
             button.configure(bg=MINT if mode == name else "#283340", fg=BG if mode == name else INK)
         for name in ("audio", "previous", "lyrics"):
@@ -240,6 +300,7 @@ class Window:
             self.confirm.grid(row=6, column=0, columnspan=4, sticky="w", pady=(5, 0))
             if mode == "revise" and self.result and not self.paths["previous"]:
                 self.set_path("previous", self.result["project"])
+        self.root.after_idle(self._fit)
         self.status.configure(text={"demo": "保存先に新しいフォルダーを作成します。完成後に動画の再生と歌詞の編集ができます。",
                                     "new": "画像は上から順に表示します。時刻のない歌詞は試写用に仮配置します。",
                                     "revise": "変えたい項目だけ選びます。歌詞と画像を空欄にすると前回の素材を使います。"}[mode], fg=MUTED)
@@ -251,8 +312,10 @@ class Window:
 
     def set_path(self, key, path):
         self.paths[key] = path
-        label, placeholder = self.entries[key]
-        label.configure(text=path_text(path) if path else placeholder, fg=INK if path else MUTED)
+        entry, text, placeholder = self.entries[key]
+        text.set(path or placeholder)
+        entry.configure(fg=INK if path else MUTED, takefocus=bool(path))
+        entry.xview_moveto(1 if path else 0)
         if key in ("audio", "previous", "lyrics"):
             self.reviewed.set(False)
             if hasattr(self, "go"):

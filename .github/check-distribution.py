@@ -94,6 +94,8 @@ def check(tmp):
     assert version == wheel.name.split("-")[1]
     if os.name == "nt":
         subprocess.run([exe("orpheus-start"), "--check"], cwd=tmp, env=env, check=True, timeout=60)
+        subprocess.run([exe("python"), "-I", str(ROOT / ".github/check-start-window.py")],
+                       cwd=tmp, env=env, check=True, timeout=60)
     brief = run("orpheus", "search", "歌詞付きMV", "--limit", "1", "--brief")["result"]["results"][0]
     assert brief["id"] == "workflow.lyric_mv_fx"
     (starter,), = brief["starters"]
