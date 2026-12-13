@@ -4,11 +4,13 @@ from pathlib import Path
 
 from ..io import ToolError, atomic_json, resolve_path, sha256
 from . import StepResult, number, register, require
+from . import plan_parameters
+from .parameter_schema import parameters
 from . import execution
 
 
 @register("plan.lights", inputs=("plan", "keys"), outputs=("track", "report"),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(plan_parameters.LIGHTS)},
           summary="光の段取り表（plan。model3d-light-plan/0.1）と光のキー（keys。model3d-light-keys/0.1。任意）から、コマごとの光の値の"
                   "トラック（track。model3d-light-track/0.1）を作る。コマ T の値は、values の既定を、t を含む区間の let と set で上書きし、"
                   "閃光（flashes。強い方を残す）を重ねたもの。flash・flash_color・fade はどのトラックにもある。値は数・3 つの並び・小さな式"

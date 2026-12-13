@@ -6,6 +6,8 @@ from pathlib import Path
 
 from ..io import ToolError, atomic_json, read_json
 from . import StepResult, register, require
+from . import plan_parameters
+from .parameter_schema import parameters
 from . import execution
 
 MARKS_PARAMETERS = {"dance", "landing", "extremes", "hits"}
@@ -89,7 +91,7 @@ def marks_settings(parameters):
 
 
 @register("plan.motion_marks", inputs=("path",), outputs=("marks",),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(plan_parameters.MOTION_MARKS)},
           summary="出来事の時刻の候補を拾う: 骨の通り道（path。model3d-bone-path/0.1）から、足の着地（landing: 下りて止まる標本）、"
                   "点を向き（axis）に写した値の山か谷（extremes: しゃがみの底・指先がいちばん前など）、曲の打音の秒（hits）が届く最初の動きの"
                   "コマを出す（marks: model3d-motion-marks/0.1）。コマの番号は出来事の表に frame でそのまま書ける。拾うだけで、どれを"
