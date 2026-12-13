@@ -66,8 +66,9 @@ def test_cancel_is_checked_during_progress(tmp_path, monkeypatch):
         start.run(start.Request(tmp_path), lambda message: None, stop)
 
 @pytest.mark.parametrize(("message", "expected"), [
-    ("1/5  確認", 0), ("[lyrics] 10/40 コマ", 1.25),
-    ("[fx timeline] 100/200 コマ 経過 3.0 秒", 2.5), ("[overlay] 40/40 コマ", 4),
+    ("1/5  確認", 0), ("[lyrics] 10/40 コマ", 1.125), ("[stills] 2/4 枚", .5),
+    ("[lyrics check] 10/40 コマ", 1.625), ("[deliver] 1/4 元の映像を確認", 3.75),
+    ("[fx timeline] 100/200 コマ 経過 3.0 秒", 2.5), ("[overlay] 40/40 コマ", 3.75),
     ("5/5  照合", 4), ("[overlay] 0/0 コマ", None), ("[fx] technical_pass=True", None),
 ])
 def test_progress_only_uses_real_steps_and_frame_counts(message, expected):

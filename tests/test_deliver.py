@@ -152,6 +152,22 @@ def test_concat_durations_round_like_ffmpeg():
     assert deliver._microseconds(Fraction(3601, 1)) == "3601.000000"
 
 
+def test_cancel_before_publication_preserves_existing_output_and_cleans_staging(segments, tmp_path):
+    out = tmp_path / "master.mp4"
+    out.write_bytes(b"previous")
+    stages = []
+
+    def progress(message):
+        stages.append(message.split()[1])
+        if message.startswith("[deliver] 4/4 "):
+            raise PipelineError("cancel")
+
+    with pytest.raises(PipelineError, match="cancel"):
+        deliver.join([segments], out, force=True, progress=progress)
+    assert stages == ["1/4", "2/4", "3/4", "4/4"]
+    assert list(tmp_path.iterdir()) == [out] and out.read_bytes() == b"previous"
+
+
 def test_existing_master_is_kept_without_force(segments, tmp_path):
     out = tmp_path / "master.mp4"
     out.write_bytes(b"older master")

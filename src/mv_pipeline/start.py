@@ -68,17 +68,27 @@ class Request:
 
 
 def describe_progress(message):
-    """The same step and frame counters are printed by the CLI."""
+    """工程の区切りと処理済みの枚数を表示する。残り時間は推定しない。"""
     step = re.match(r"([1-5])/5  ", message)
     if step:
         return int(step[1]) - 1, message
-    frames = re.match(r"\[(lyrics|fx timeline|overlay)] (\d+)/(\d+) コマ(.*)", message)
+    frames = re.match(r"\[(stills|lyrics|lyrics check|fx timeline|overlay)] (\d+)/(\d+) (コマ|枚)(.*)", message)
     if frames and int(frames[3]):
-        name, done, total, tail = frames.groups()
-        phase, action = {"lyrics": (2, "歌詞を描画"), "fx timeline": (3, "背景を描画"),
-                         "overlay": (4, "歌詞を合成")}[name]
-        value = phase - 1 + min(1, int(done) / int(total))
-        return value, f"{phase}/5  {action}    {done}/{total} コマ{tail}"
+        name, done, total, unit, tail = frames.groups()
+        phase, action, base, span = {
+            "stills": (1, "画像を準備", 0, 1),
+            "lyrics": (2, "歌詞を描画", 1, .5),
+            "lyrics check": (2, "歌詞を読み取り、時刻と照合", 1.5, .5),
+            "fx timeline": (3, "背景を描画", 2, 1),
+            "overlay": (4, "歌詞を合成", 3, .75),
+        }[name]
+        value = base + span * min(1, int(done) / int(total))
+        return value, f"{phase}/5  {action}    {done}/{total} {unit}{tail}"
+    stage = re.match(r"\[(deliver|finish)] (\d+)/(\d+) (.+)", message)
+    if stage and 1 <= int(stage[2]) <= int(stage[3]):
+        name, index, total, action = stage.groups()
+        phase, base, span = (4, 3.75, .25) if name == "deliver" else (5, 4, 1)
+        return base + span * (int(index) - 1) / int(total), f"{phase}/5  {action}"
     return None, message
 
 

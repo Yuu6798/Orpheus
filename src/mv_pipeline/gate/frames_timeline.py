@@ -92,7 +92,7 @@ def _box_workers(size):
     return max(1, min(4, os.cpu_count() or 1, (96 * 1024 * 1024) // (12 * pixels)))
 
 
-def _frame_boxes(files, size, threshold):
+def _frame_boxes(files, size, threshold, on_read=None):
     """全コマを読み、同じバイト列の箱はこの連番内で一度だけ測る。"""
     digests, boxes = [], {}
     mask = [255 if a > threshold else 0 for a in range(256)]
@@ -109,7 +109,9 @@ def _frame_boxes(files, size, threshold):
     if workers > 1:
         Image.preinit()
     with ThreadPoolExecutor(max_workers=workers) if workers > 1 else nullcontext() as pool:
-        for path in files:
+        for index, path in enumerate(files):
+            if on_read is not None:
+                on_read(index)
             try:
                 data = path.read_bytes()
             except OSError:
@@ -135,10 +137,10 @@ def _frame_boxes(files, size, threshold):
     return digests, boxes
 
 
-def _measure_runs(files, size, threshold, lines):
+def _measure_runs(files, size, threshold, lines, on_read=None):
     """宣言の時刻で切らずに、実際に見える区間を抽出してから行と対応づける。"""
     runs = []
-    digests, boxes = _frame_boxes(files, size, threshold)
+    digests, boxes = _frame_boxes(files, size, threshold, on_read)
     for index, digest in enumerate(digests):
         box = boxes[digest]
         if box is None:
@@ -206,8 +208,12 @@ def _norm(box, size):
     return [round(box[0] / width, 5), round(box[1] / height, 5), round(box[2] / width, 5), round(box[3] / height, 5)]
 
 
-def build(frames_args, props_path, layer, hints_path=None, threshold=DEFAULT_ALPHA_THRESHOLD, flashes=(), *, split_on_gaps=False):
-    """(timeline, measured)。frames_args は 'DIR' / 'DIR:行の id' の list。flashes は秒の list。"""
+def build(frames_args, props_path, layer, hints_path=None, threshold=DEFAULT_ALPHA_THRESHOLD, flashes=(), *,
+          split_on_gaps=False, on_split_read=None):
+    """(timeline, measured)。frames_args は 'DIR' / 'DIR:行の id' の list。flashes は秒の list。
+
+    on_split_read は split_on_gaps の連番で読み取り済みのコマ数を返す。呼び出し元で中止できる。
+    """
     props = load_props(props_path)
     fps, size, total = float(props["fps"]), (int(props["width"]), int(props["height"])), int(props["duration_frames"])
     if split_on_gaps and (not isinstance(props["lines"], list) or any(
@@ -270,7 +276,9 @@ def build(frames_args, props_path, layer, hints_path=None, threshold=DEFAULT_ALP
         if len(files) != total:
             raise PipelineError(f"連番のコマ数 {len(files)} が props の duration_frames {total} と違います: {folder}（途中だけ描いた連番は測れません）")
         if split_on_gaps:
-            measured, digests = _measure_runs(files, size, int(threshold), lines)
+            measured, digests = _measure_runs(files, size, int(threshold), lines, on_split_read)
+            if on_split_read is not None:
+                on_split_read(len(files))
         else:
             measured, digests = measure_sequence(files, size, int(threshold), regions)
         sources.append({"frames": str(folder), "line": line_id, "count": len(files), "sha256": digests})
@@ -334,8 +342,10 @@ def _note(diff, gaps):
     return "、".join(parts) or "宣言と一致"
 
 
-def write(frames_args, props_path, layer, out, hints_path=None, threshold=DEFAULT_ALPHA_THRESHOLD, flashes=(), *, split_on_gaps=False):
-    timeline, measured = build(frames_args, props_path, layer, hints_path, threshold, flashes, split_on_gaps=split_on_gaps)
+def write(frames_args, props_path, layer, out, hints_path=None, threshold=DEFAULT_ALPHA_THRESHOLD, flashes=(), *,
+          split_on_gaps=False, on_split_read=None):
+    timeline, measured = build(frames_args, props_path, layer, hints_path, threshold, flashes,
+                               split_on_gaps=split_on_gaps, on_split_read=on_split_read)
     out = Path(out)
     report = out.with_name(out.stem + "_measured.json")
     atomic_json(out, timeline)
