@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from PIL import ImageFont
 
+from .caption_layout import split_caption as _break
 from .cli_commands._sequence import write_frames
 from .cli_commands.lyric_motion import _painter
 from .io import PipelineError
@@ -15,21 +16,6 @@ EM = 192
 INK = (255, 250, 238)
 ACCENT = (255, 218, 149)
 OUTLINE = (15, 18, 36)
-
-
-def _break(text, measure, available):
-    if measure(text) <= available:
-        return [text]
-    # Prefer word boundaries. Japanese can break between ordinary characters.
-    choices = []
-    for i in range(1, len(text)):
-        first, second = text[:i].rstrip(), text[i:].lstrip()
-        if not first or not second or second[0] in "、。，．）」』？！!?.,;:" or first[-1] in "（「『":
-            continue
-        if first[-1].isascii() and second[0].isascii() and first[-1].isalnum() and second[0].isalnum() and not text[i].isspace():
-            continue
-        choices.append((max(measure(first), measure(second)), first, second))
-    return list(min(choices)[1:]) if choices else [text]
 
 
 def _arrange(line, font, size, anchor):

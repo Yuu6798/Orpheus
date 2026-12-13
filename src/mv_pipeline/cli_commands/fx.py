@@ -6,7 +6,7 @@ from . import _progress, _require_fx
 
 
 def _fx_parser(commands):
-    """実験的な演出エンジン fx（docs/fx.md）。`project` 引数を持たず、project_lock も通らない。"""
+    """実験的な演出エンジン fx（docs/fx.md）。`project` 引数を持たない。draft は出力先をロックする。"""
     fx = commands.add_parser("fx", help="experimental effects engine: camera, layers, local light")
     sub = fx.add_subparsers(dest="fx_command", required=True)
     demo = sub.add_parser("demo", help="write synthetic demo assets and a spec")
@@ -16,6 +16,15 @@ def _fx_parser(commands):
     demo.add_argument("--duration", type=float, default=10.0)
     demo.add_argument("--fps", type=int, default=24)
     demo.add_argument("--look", action="store_true", help="add a night look (grade, vignette, grain) to the demo spec")
+    draft = sub.add_parser("draft", help="カット表と歌詞時刻から音声付きの下書きを作る",
+                           description="cuts.json・lyrics.json・audio.wav と画像から演出付きの試写を 1 回で書き出す。")
+    draft.add_argument("material", type=Path, help="カット表、歌詞、画像と PCM WAV のあるフォルダー")
+    draft.add_argument("out", type=Path, help="素材の外にある出力先")
+    draft.add_argument("--font", type=Path, help="書体ファイル（省略時は素材内の fonts/ に 1 つ置く）")
+    draft.add_argument("--layout", type=Path, help="カットごとの字幕位置を指定する JSON")
+    draft.add_argument("--sheet-only", action="store_true", help="動画を作らず配置確認用の layout.jpg だけを出す")
+    draft.add_argument("--crf", type=int, default=17, help="H.264 の画質（既定 17）")
+    draft.add_argument("--force", action="store_true", help="正常に作成できたら同名の出力を置き換える")
     quick = sub.add_parser("quick", help="one image -> a ready-to-render set: shot spec, timeline, hooks and plan.md "
                                          "(close-up, move along a line, impact, pull back, fade). Experimental")
     quick.add_argument("image", type=Path)
@@ -186,6 +195,14 @@ def fx_command(args):
         return sequence.render_run(args.timeline, args.out, args.start, args.duration, args.scale, args.force, _progress, args.quiet,
                                    args.hooks)
     _require_fx()
+    if command == "draft":
+        from ..fx import draft
+        result = draft.render(args.material, args.out, font=args.font, layout=args.layout, crf=args.crf,
+                              sheet_only=args.sheet_only, force=args.force)
+        if args.sheet_only:
+            return result
+        return {key: result[key] for key in ("video", "sheet", "report", "evidence", "frames", "technical_pass",
+                                             "human_review", "warnings")}
     from ..fx import demo, runs
     if command == "demo":
         return demo.create(args.dir, args.width, args.height, args.duration, args.fps, look=args.look)

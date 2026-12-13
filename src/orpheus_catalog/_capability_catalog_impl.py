@@ -116,6 +116,10 @@ MV_COMMAND_OVERRIDES = {
     ("workflow", "prepare"): {
         "aliases": ["既存runから設定を補完", "実素材の設定を準備", "不足入力と再開方法", "設定の組立て", "prepare"],
     },
+    ("fx", "draft"): {
+        "docs": "docs/recipes/lyric-mv-draft.md",
+        "aliases": ["カット表から下書き", "字幕付きの仮編集"],
+    },
     ("fx", "quick"): {
         "docs": "docs/recipes/one-image.md",
         "aliases": ["一枚の画像から動画", "静止画から動画", "静止画を動画にする", "画像から動画を作る", "1枚の絵を動画にする",
@@ -301,6 +305,8 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
     },
     ("fx", "timeline", "render"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("fx", "timeline", "new"): {},                 # spec を読んで timeline.json を書くだけ（送信・外部プロセスなし）
+    ("fx", "draft"): {"external_process": "always", "tools": ["ffmpeg"],
+                      "external_process_note": "動画の書き出しと復号に FFmpeg を使う。--sheet-only は静止画の確認のみ"},
     ("fx", "quick"): {"external_process": "opt-in", "tools": ["ffmpeg"],
                       "external_process_note": "--render で動画を書き出すときだけFFmpegを使う（一式と--previewの静止画は使わない）"},
     ("dance", "render"): {"external_process": "always", "tools": ["ffmpeg"]},
