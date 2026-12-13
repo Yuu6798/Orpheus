@@ -179,6 +179,20 @@
       ]
     },
     {
+      "ids": ["model3d.check.hand_turn"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-13",
+      "review_basis": "実制作の修正前後を本編と手元の再編集で照合し、合成例でも検証した。",
+      "next_review": "別骨格での実制作か、点の取り方・検出方法を変えるとき。",
+      "reason": "同じ骨格での照合に限り、別骨格での取りこぼしは未確認。",
+      "scope": "骨の点列と透視カメラの記録から曲げ角、掌の向きとその変化、点間距離を記録する。",
+      "evidence": [
+        {"path": "docs/model3d-hand-turn.md", "section": "確かめたこと", "summary": "制作側との曲げ角の差は小数コマを含め 0.032 度未満。修正した区間の甲から掌への変化を確認。"}
+      ],
+      "limitations": ["遮蔽や皮膚の接触を測らない。カットの境界を指定する必要がある。"],
+      "promotion_criteria": ["別の実際の骨格で正面と側面の基準ポーズを確かめ、返しの見落としと誤検出を記録する。"]
+    },
+    {
       "ids": [
         "model3d.check.arm_pinch"
       ],

@@ -313,6 +313,7 @@ uv run model3d run recipe.json [--out DIR] [--force] [--preset P] [--tool blende
 | `model.twist_bones` | blend → blend, report | ねじれを分ける補助の骨を足す（[ねじれを分ける補助の骨](#ねじれを分ける補助の骨modeltwist_bones)）。`segments` で骨に沿った重みの分け方を細かく指定できる。既定の `aim` は Damped Track を使う。`parented_roll` を選ぶと、拘束が無い再生でも補助の骨が元の骨に付いて行く。`roll` で手のねじれを写す骨を足せる。Blender が要り、再利用しない（毎回実行） |
 | `check.twist` | blend → report | 骨が自分の軸のまわりにどれだけねじれているかをコマごとに測る（同じ節）。骨ごとの最小・最大・`over_deg`（既定 60° と 90°）を超えたコマの数・大きいコマ。`max_twist_deg` を渡したときだけ合否を出す。Blender が要り、再利用しない（毎回実行） |
 | `motion.bake_roll` | blend → blend, report | `model.twist_bones` の roll の骨の回転を、拘束に頼らず正確な値でキーに焼き、拘束を止める（[手の回転を写す骨を焼く](#手の回転を写す骨を焼くmotionbake_roll)）。写す骨の軸 Y のまわりのねじれ（VRM の roll と同じ決め方）。踊りの .blend だけ。Blender が要り、再利用しない（毎回実行） |
+| `check.hand_turn` | path, cameras → report | [手首の曲がり・掌と甲の切り替わり](model3d-hand-turn.md)を出力コマと動きのコマで追う。指先どうしの点間距離も測れる。計算だけ |
 | `check.arm_pinch` | blend → report | 腕の関節のまわりのメッシュが、ねじれで絞ったように細くなっていないかをコマごとに測る（[腕の関節の細りを測る](#腕の関節の細りを測るcheckarm_pinch)）。輪ごとの太さの比（初期姿勢で割る）の最小・5% 点・中央値・細いコマの数。`min_ratio` を渡したときだけ合否。Blender が要り、再利用しない（毎回実行） |
 | `model.recolor_part` | blend → blend, texture, report | 1 つの部品（`object`）のメッシュが使う uv の範囲だけ、色の絵に色ごとの倍率 `gain` を掛ける（[色の絵を塗り替える](#色の絵を塗り替えるmodelrecolor_partmodelrecolor)）。`dark_below` を渡すと、それより暗い画素だけ。塗り替えた絵は PNG に書いて詰め込む。Blender が要り、再利用しない（毎回実行） |
 | `model.recolor` | blend → blend, report | 色の絵の、色相の範囲だけを補正する（同じ節）。`rules` ごとに、名前に `image` を含む絵の色相・彩度・明るさを変え、範囲の外は変えない。Blender が要り、再利用しない（毎回実行） |
