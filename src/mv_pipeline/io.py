@@ -226,13 +226,18 @@ def run_captured(args, *, binary=False, default_timeout=process.DEFAULT_TIMEOUT)
     return result
 
 
-def process_timeout(args, limit, returncode, *, cwd=None, log=None, log_error=None):
+def process_timeout(args, limit, returncode, *, cwd=None, log=None, log_error=None, adapter=None):
     from .recovery import absolute, action
     evidence = {"executable": Path(args[0]).name, "cwd": absolute(cwd or Path.cwd()),
                 "timeout_s": limit, "process_ended": returncode is not None}
     if log and not log_error:
         evidence["log"] = absolute(log)
-    message = f"{Path(args[0]).name} が制限時間（{limit:g} 秒）を超えたため、処理を中断しました。"
+    if adapter:
+        message = f"{adapter}が {limit:g} 秒で終わりませんでした。"
+        if "log" in evidence:
+            message += f"ログを確認してください。{evidence['log']}"
+    else:
+        message = f"{Path(args[0]).name} が制限時間（{limit:g} 秒）を超えたため、処理を中断しました。"
     if returncode is None:
         message += "外部プログラムの終了は確認できていません。"
     if log_error:

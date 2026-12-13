@@ -2324,6 +2324,44 @@
       "source": "test_deliver.py と同じ乱数シードによる合成動画の試験。"
     },
     {
+      "id": "eval.adapter.children.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.handoff.run",
+        "mv.inspect.check"
+      ],
+      "question": "手元の外部プログラムを時間切れで止めた後、配下の処理が書き込みを続けないか",
+      "design": "Windows で外部通信しない Python の代役を使用。制限時間は 0.8 秒。標準出力を継承した子プロセスが 1.8 秒後に書き込むファイルの有無と途中のログを 2 経路で確認した。各経路で巨大な整数と無限大の設定も試した。",
+      "results": [
+        {
+          "metric": "stopped",
+          "label": "子プロセスの書き込みが止まり途中のログを保持した経路",
+          "unit": "cases",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        },
+        {
+          "metric": "invalid",
+          "label": "設定の項目を示して止めた不正な値",
+          "unit": "cases",
+          "stat": "count",
+          "value": 4,
+          "n": 4
+        }
+      ],
+      "headline": "変更前は 2 経路で子プロセスが書き込んだ。変更後は 2 経路で書き込みがなく、ログが残った。不正な 4 例は timeout_s を案内。",
+      "limitations": [
+        "Windows のローカルな親子プロセスでの確認。OS やプロセスの分離方法によって停止できない場合がある。"
+      ],
+      "not_measured": [
+        "外部サービス側の処理停止や課金の取り消し"
+      ],
+      "source": "test_adapter_process.py と同種のローカルプログラム。素材の送信なし。"
+    },
+    {
       "id": "eval.deliver.recovery.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",

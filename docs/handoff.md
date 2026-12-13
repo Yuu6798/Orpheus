@@ -49,6 +49,7 @@ uv run mv handoff check 元の絵.png 届いた絵.png --region 390,555,870,700 
      - 同じ束への `request`・`run`・`take` の同時実行は止めます。処理が終わってから再実行するか、別の `--out` を指定してください。
      - 手作業で渡す場合は、現在の `request.json` と、そこに記載された `inputs/` の画像だけを選んでください。`packet_local.json` や `history/` には手元のパスや過去の依頼が含まれます。
   2. `uv run mv handoff run JOB.json --adapter ADAPTER.json [--allow-send] [--force]` — 束を書き、同じ `request_sha256` かつ同じアダプタ設定（`x_adapter_tool`）の控え（`ok`・`blocked`）が既にあれば黙って送り直さず控えを返す（再実行は `--force`）。`--force` や別アダプタで再実行する前には、前回の `result.json`・`outputs/`・`adapter.log`・`response_raw.json` を `history/run_NNN/` へ自動退避し、seed 無しで消えた絵を失わないようにする。
+     - `timeout_s` は正の有限な秒数です（既定 660 秒）。制限時間を超えた場合はアダプタとその子プロセスの停止を試みます。`PROCESS_TIMEOUT` が出たら `adapter.log` と出力を確認してください。外部サービス側の処理が取り消されたかは、再送前に送信先で確認してください。
   3. `uv run mv handoff take JOB.json --from DIR_OR_IMG [--tool manual] [--model ID]` — アプリや手作業で作った画像を取り込み、元のメタデータ（C2PA / SynthID）を保ったまま `result.json` に整える（既存結果があれば `history/run_NNN/` へ退避）。
   - 検査への接続: `uv run mv handoff check --job PACKET_OR_JOB [--restore OUT.png]` — 束から元絵（sha256 を依頼時と照合し、EXIF 向きがある画像は正立化して比較）・`regions`・切り出し枠を読み、切り出して送った絵は元絵へ貼り戻してから第 1 節と同じ検査と範囲外の復元を行う。マスク画像のみを指定した（`regions` の無い）依頼を検査するときは `--region X0,Y0,X1,Y1` の指定が要る。
 - **大きい絵・透過・制約の扱い（`kind: "edit"`）**:
