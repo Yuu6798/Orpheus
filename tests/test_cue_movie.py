@@ -1,0 +1,159 @@
+"""Cues from the browser go straight to one checked, unreviewed movie."""
+
+import json
+from pathlib import Path
+import wave
+
+from PIL import Image
+import pytest
+
+from mv_pipeline import cli, cue_movie
+from mv_pipeline.cli_commands.cue_movie import cue_movie_command
+from mv_pipeline.fx import probe
+from mv_pipeline.io import PipelineError, atomic_json, read_json, sha256
+from orpheus_catalog.capability_catalog import build_catalog, search_catalog
+
+VOICE = {"mora": [["a", .05, .4], ["mi", .4, .8]]}
+WORDS = {"text": "Hi", "glyphs": [.05, .45], "end": .9, "x": 54, "y": 48, "size": 30}
+
+
+def inputs(folder, rows, count=8000):
+    cue = folder / "cues.edited.json"
+    atomic_json(cue, rows)
+    base = folder / "face.png"
+    Image.new("RGB", (192, 108), "#253041").save(base)
+    sound = folder / "phrase.wav"
+    with wave.open(str(sound), "wb") as track:
+        track.setparams((1, 2, 8000, 0, "NONE", ""))
+        track.writeframes(bytes(2 * count))
+    return cue, base, sound
+
+
+def arguments(folder, rows, *options, count=8000):
+    cue, base, _ = inputs(folder, rows, count=count)
+    return cli.parser().parse_args(["cue-movie", str(cue), "--base", str(base), "--fps", "12",
+                                    "--out", str(folder / "result"), *map(str, options)])
+
+
+def test_cli_includes_voice_and_glyphs_without_storing_any_frames(tmp_path, capsys):
+    out = tmp_path / "発音 & 文字"
+    rows = [VOICE, WORDS]
+    cue, base, sound = inputs(tmp_path, rows, count=8001)
+    args = ["--response-json", "cue-movie", str(cue), "--base", str(base), "--audio", str(sound),
+            "--mouth", "142", "58", "26", "--quiet", "--out", str(out)]
+    assert cli.main(args) == 0
+    response = capsys.readouterr()
+    assert not response.err
+    result = json.loads(response.out)["result"]
+    assert read_json(out / "result.json") == result
+    assert (result["fps"], result["frames"], result["audio_seconds"]) == (24, 25, 8001 / 8000)
+    assert (result["rows"], result["mora"], result["glyphs"]) == (2, 2, 2)
+    assert result["audio"] and result["technical_pass"] and not result["accepted"]
+    assert result["review"] == "unreviewed"
+    assert {p.name for p in out.iterdir()} == {"preview.mp4", "result.json", "cues.json"}
+    assert read_json(out / "cues.json") == read_json(cue) == rows
+    video = Path(result["video"])
+    assert video == out / "preview.mp4"
+    assert result["sha256"] == sha256(video)
+    assert probe.inspect(video)["audio"]
+    assert cli.main(args) != 0
+    assert sha256(video) == result["sha256"]
+
+
+def test_video_base_and_moving_mouth_without_inheriting_sound(tmp_path):
+    first = arguments(tmp_path, [WORDS], "--audio", tmp_path / "phrase.wav")
+    original = cue_movie_command(first)
+    assert original["glyphs"] == 2 and original["mora"] == 0
+    track = tmp_path / "movement.json"
+    atomic_json(track, {"size": [192, 108], "fps": 12, "keys": [[0, 91, 70, 15, 4], [11, 140, 85, 26, -6]]})
+    second = arguments(tmp_path, [VOICE], "--mouth-track", track, "--silent")
+    second.base = Path(original["video"])
+    second.fps = None
+    second.out = tmp_path / "second"
+    copy = cue_movie_command(second)
+    assert copy["mora"] == 2 and copy["glyphs"] == 0 and copy["mouth_track"]
+    assert copy["frames"] == 12 and copy["fps"] == 12
+    assert copy["technical_pass"] and not copy["audio"] and not probe.inspect(copy["video"])["audio"]
+    assert sha256(second.base) == original["sha256"]
+    second.out = tmp_path / "other"
+    second.frames = 13
+    with pytest.raises(PipelineError, match="コマ数"):
+        cue_movie_command(second)
+    assert not second.out.exists()
+
+
+def test_same_images_as_lipsync_lyric_motion_and_overlay(tmp_path, capsys):
+    """Both layers overlap. Check the independent alpha blends and final H.264 bytes."""
+    pytest.importorskip("cv2")
+    cue, base, _ = inputs(tmp_path, [{**VOICE, **WORDS}])
+    voice, words = tmp_path / "song", tmp_path / "letters"
+    timing = [str(cue), "--fps", "12", "--frames", "12"]
+    assert cli.main(["lipsync", *timing, "--out", str(voice), "--mouth", "192", "108", "64", "48", "28"]) == 0
+    assert cli.main(["lyric-motion", *timing, "--out", str(words), "--size", "192", "108"]) == 0
+    assert cli.main(["overlay", "--base", str(base), "--layer", str(voice / "mouth"), "--layer", str(words),
+                     "--fps", "12", "--out", str(tmp_path / "old")]) == 0
+    old, = (tmp_path / "old").glob("*/overlay.mp4")
+    args = cli.parser().parse_args(["cue-movie", *timing, "--base", str(base), "--mouth", "64", "48", "28",
+                                    "--out", str(tmp_path / "direct"), "--silent"])
+    assert cue_movie_command(args)["sha256"] == sha256(old)
+
+
+@pytest.mark.parametrize(("rows", "options", "message"), [
+    ([VOICE], [], "口の位置"), ([WORDS], ["--mouth", 20, 2, 8], "発音のない"),
+    ([VOICE], ["--mouth", 192, 4, 6], "中点"), ([VOICE], ["--mouth", 0, 0, 1], "幅"),
+    ([VOICE], ["--mouth", 0, 0, 8, "--strength", "nan"], "強さ"),
+    ([WORDS], ["--fps", "nan"], "コマ数"), ([WORDS], ["--fps", 241], "コマ数"),
+    ([WORDS], ["--frames", 10], "終わり"), ([WORDS], ["--frames", 0], "コマ数"),
+    ([{"text": "a", "start": .1, "end": .4}], [], "cues.edited.json"),
+    ([{"mora": [["a", 0, .7], ["n", .6, 1]]}], [], "mora"),
+    ([dict(WORDS, x=990)], [], "描画範囲"),
+])
+def test_invalid_input_is_never_published(tmp_path, rows, options, message):
+    args = arguments(tmp_path, rows, "--silent", *options)
+    with pytest.raises((PipelineError, ValueError), match=message):
+        cue_movie_command(args)
+    assert not args.out.exists()
+    assert not list(tmp_path.glob(".render-*"))
+
+
+@pytest.mark.parametrize("kind", ["short", "long", "damaged", "late", "odd", "transparent", "track"])
+def test_mismatched_media_fails_before_encoding(tmp_path, kind, monkeypatch):
+    args = arguments(tmp_path, [{**WORDS, **VOICE}], "--mouth", 10, 10, 8, "--audio", tmp_path / "phrase.wav")
+    if kind == "damaged":
+        args.audio.write_bytes(args.audio.read_bytes()[:-2])
+    elif kind == "odd":
+        Image.new("RGB", (81, 100)).save(args.base)
+    elif kind == "transparent":
+        Image.new("RGBA", (192, 108), (240, 160, 90, 0)).save(args.base)
+    elif kind == "late":
+        atomic_json(args.timing, [{**WORDS, "mora": [["a", 0, 1.01]]}])
+    elif kind == "track":
+        args.mouth = None
+        args.mouth_track = tmp_path / "track.json"
+        atomic_json(args.mouth_track, {"size": [96, 54], "fps": 12, "keys": [[0, 30, 12, 8, 0], [11, 42, 30, 8, 0]]})
+    else:
+        args.frames = 11 if kind == "short" else 13
+    monkeypatch.setattr(cue_movie.encode, "write_video", lambda *a, **kw: pytest.fail("started encoding"))
+    with pytest.raises(PipelineError):
+        cue_movie_command(args)
+    assert not args.out.exists()
+
+
+def test_cancellation_midway_can_retry_in_same_folder(tmp_path):
+    args = arguments(tmp_path, [WORDS], "--silent")
+
+    def cancel(message):
+        if message.startswith("[cue movie] 4/"):
+            raise RuntimeError("cancelled")
+
+    with pytest.raises(RuntimeError, match="cancelled"):
+        cue_movie_command(args, progress=cancel)
+    assert not args.out.exists() and not list(tmp_path.glob(".render-*"))
+    assert cue_movie_command(args)["frames"] == 11
+
+
+def test_cue_movie_in_catalog():
+    catalog = build_catalog(runtime=False)
+    item = search_catalog(catalog, "編集した台本からMP4", limit=1)["results"][0]["item"]
+    assert item["id"] == "mv.cue-movie" and item["maturity"] == "experimental"
+    assert item["requires"]["tools"] == ["ffmpeg"]

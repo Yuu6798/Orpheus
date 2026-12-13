@@ -49,6 +49,8 @@ MV_RUNTIME.update({
     ("export", "remotion-props"): {},
     ("demo",): {"external_process": "always", "tools": ["ffmpeg"],
                 "external_process_note": "合成素材の音源を正規化してprojectを初期化する"},
+    ("cue-movie",): {"external_process": "always", "tools": ["ffmpeg"],
+                     "external_process_note": "ローカルで背景と台本を重ねて試写を書き出し、映像と音声を確認する"},
     ("song",): {"external_process": "always", "tools": ["ffmpeg"],
                 "external_process_note": "ローカルで音源を正規化し、動画の書き出しと再検査をする"},
     ("render",): {"network": "environment-dependent", "external_process": "always",
