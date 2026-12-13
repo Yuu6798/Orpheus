@@ -2,7 +2,9 @@
 顔が端で切れる時間・山場の後の引き・閃光と閃きと火の粉の大きさ。"""
 import json
 import math
+import os
 import re
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -105,6 +107,92 @@ def test_arguments_are_checked():
         with pytest.raises(PipelineError):
             call(bad)
     assert quick.default_size((1200, 1800)) == (1080, 1920) and quick.default_size((1024, 1024)) == (1920, 1080)
+
+
+def _project_files(out):
+    return {p.name: p.read_bytes() for p in out.iterdir() if p.is_file()}
+
+
+@pytest.mark.parametrize("name", ["image.png", quick.SPEC, quick.TIMELINE, quick.HOOKS, quick.PLAN, quick.RECORD])
+def test_failed_replacement_keeps_the_previous_project(tmp_path, monkeypatch, name):
+    image = picture(tmp_path / "art.png", 240, 320)
+    other = picture(tmp_path / "new.png", 240, 320, seed=42)
+    out = tmp_path / "out"
+    quick.run(image, out, size=(90, 160), seconds=4, fps=12)
+    prior = _project_files(out)
+    replace = os.replace
+
+    def refuse(src, dst):
+        if Path(dst) == out / name:
+            raise PermissionError("busy")
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", refuse)
+    with pytest.raises(PermissionError, match="busy"):
+        quick.run(other, out, focus=(0.22, 0.48), size=(90, 160), seconds=4, fps=12)
+    assert _project_files(out) == prior
+    assert sorted(prior) == sorted(p.name for p in out.iterdir())
+
+
+def test_preview_and_key_are_restored_together(tmp_path, monkeypatch):
+    image = picture(tmp_path / "art.png", 240, 320)
+    out = tmp_path / "out"
+    quick.run(image, out, size=(90, 160), seconds=4, fps=12, preview=True)
+    (out / quick.PREVIEW).write_bytes(b"prior preview")
+    prior = _project_files(out)
+    replace = os.replace
+
+    def refuse(src, dst):
+        if Path(dst) == out / quick.RECORD:
+            raise PermissionError("busy")
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", refuse)
+    with pytest.raises(PermissionError, match="busy"):
+        quick.run(image, out, preview=True)
+    assert _project_files(out) == prior
+
+
+def test_staging_preserves_unrelated_files_and_checks_the_copy(tmp_path, monkeypatch):
+    image = picture(tmp_path / "art.png", 240, 320)
+    other = picture(tmp_path / "new.png", 240, 320, seed=42)
+    out = tmp_path / "out"
+    out.mkdir()
+    stray = out / "hooks.py.tmp"
+    stray.write_bytes(b"unrelated")
+    (out / quick.PLAN).write_text("user", encoding="utf-8")
+    with pytest.raises(PipelineError, match="plan.md"):
+        quick.run(image, out)
+    quick.run(image, out, size=(90, 160), seconds=4, fps=12, force=True)
+    assert stray.read_bytes() == b"unrelated"
+    previous = _project_files(out)
+    copy = shutil.copyfile
+    monkeypatch.setattr(shutil, "copyfile", lambda src, dst: copy(image, dst))
+    with pytest.raises(PipelineError, match="作業用画像"):
+        quick.run(other, out, size=(90, 160), seconds=4, fps=12)
+    assert _project_files(out) == previous
+
+
+@pytest.mark.parametrize("option, value", [("seconds", 0), ("fps", 0), ("fps", -1), ("fps", 121),
+                                           ("zoom", float("inf")), ("impact_at", float("nan"))])
+def test_rejects_bad_settings_before_writing(tmp_path, option, value):
+    image = picture(tmp_path / "art.png", 240, 320)
+    out = tmp_path / "out"
+    with pytest.raises(PipelineError, match="--" + option.replace("_", "-")):
+        quick.run(image, out, **{option: value})
+    assert not _project_files(out)
+
+
+@pytest.mark.parametrize("bad", [[], None, {"files": {}, "args": []}])
+def test_damaged_quick_record_does_not_overwrite_any_file(tmp_path, bad):
+    image = picture(tmp_path / "art.png", 240, 320)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / quick.RECORD).write_text(json.dumps(bad), encoding="utf-8")
+    previous = _project_files(out)
+    with pytest.raises(PipelineError, match="quick.json"):
+        quick.run(image, out, force=True)
+    assert _project_files(out) == previous
 
 
 def test_the_set_is_one_shot_without_crossfades_and_the_hooks_load(tmp_path):

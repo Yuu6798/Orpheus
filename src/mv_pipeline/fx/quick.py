@@ -34,10 +34,12 @@ import json
 import math
 import shutil
 from pathlib import Path
+from typing import TypedDict
 
 import numpy as np
 
-from ..io import PipelineError, atomic_image, atomic_json, input_error, read_json, sha256
+from ..io import PipelineError, atomic_image, atomic_json, input_error, read_json, read_json_file, sha256
+from ..publish import stage_outputs
 from .timeline import frame_count
 
 RECORD = "quick.json"
@@ -358,7 +360,15 @@ def _pull_plan(before, target, end_t, hit, face, cover, size, image_size, fps):
             best = (cut, keys, share)
         if cut <= PULL_OK:
             break
+    if best is None:
+        raise PipelineError("カメラを引く経路がありません。--seconds を確認してください")
     return best[1], best[2]
+
+
+class _CameraKey(TypedDict):
+    t: float
+    zoom: float
+    center: list[float]
 
 
 def compose(image_size, size, seconds=DEFAULT_SECONDS, focus=None, path=None, impact=None, zoom=None, impact_at=None,
@@ -572,7 +582,7 @@ def _layout(base, image_size, size, share, framing, path, impact, impact_at, ful
     if hit_t is not None and len(pull) > 1:
         recoil_span = [round(pull_start, 3), round(pull[0][0], 3)]
     waypoints += pull
-    keys = []
+    keys: list[_CameraKey] = []
     for t, zoom, center in waypoints:
         zoom = max(1.0, _floor4(zoom))        # 丸めた zoom で視野を数えてから center を寄せる（schema の下限 1 を守る）
         cx, cy = clamp(center, zoom)
@@ -619,7 +629,7 @@ def edge_times(layout, image_size, size, fps=DEFAULT_FPS):
         cut = i < total and _cut((0.0, 0.0, 1.0, 1.0), camera.screen_box(path, t, layout["focus_box"]))
         if cut and run_start is None:
             run_start, run_phase = i, next(name for name, end in bounds if t < end - 1e-9)
-        elif not cut and run_start is not None:
+        elif not cut and run_start is not None and run_phase is not None:
             result[run_phase] = max(result[run_phase], round((i - run_start) / fps, 3))
             run_start = None
     return result
@@ -886,7 +896,7 @@ def contact_sheet(frames, labels, max_width=1600):
     return sheet
 
 
-def write_preview(out, layout, timeline, progress=None):
+def write_preview(out, layout, timeline, progress=None, *, destination=None):
     """半分の大きさで描いたコマ（縦の出力は 10 枚を 5 列、横は 9 枚を 3 列）を、幅 1600 画素までの 1 枚に並べる。"""
     from . import sequence
     from .hooks import Hooks
@@ -899,7 +909,7 @@ def write_preview(out, layout, timeline, progress=None):
     finally:
         ctx.close()
     sheet = contact_sheet(frames, [f"{t:.2f}s {name}" for t, name in times])
-    atomic_image(out / PREVIEW, sheet)
+    atomic_image(out / PREVIEW if destination is None else destination, sheet)
     if progress:
         progress(f"[fx quick] {PREVIEW}: {len(frames)} コマ（半分の大きさ）")
     return {"path": str(out / PREVIEW), "times": [round(t, 3) for t, _ in times]}
@@ -920,10 +930,12 @@ def _sync_preview(out, layout, timeline, record, explicit, progress):
     previous = record.get("preview") or {}
     if not explicit and previous.get("key") == key and path.is_file() and previous.get("sha256") == sha256(path):
         return str(path)
-    write_preview(out, layout, timeline, progress)
-    # 下見は再生成できる出力。手で直した一式を保護する files には入れない。
-    record["preview"] = {"key": key, "sha256": sha256(path)}
-    atomic_json(out / RECORD, record)
+    with stage_outputs([path, out / RECORD], prefix=".quick-preview-") as tmp:
+        write_preview(out, layout, timeline, progress, destination=tmp / PREVIEW)
+        # 下見は再生成できる出力。手で直した一式を保護する files には入れない。
+        preview = {"key": key, "sha256": sha256(tmp / PREVIEW)}
+        atomic_json(tmp / RECORD, {**record, "preview": preview})
+    record["preview"] = preview
     return str(path)
 
 
@@ -931,6 +943,50 @@ def _sync_preview(out, layout, timeline, record, explicit, progress):
 
 def _digest(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _read_record(path):
+    if not path.is_file():
+        return None
+    record = read_json_file(path, f"記録が見つかりません: {path}", f"記録を読めません: {path}")
+    message = f"{RECORD} の形式が正しくありません。今のフォルダーを残して別の出力先を指定してください"
+    if (not isinstance(record, dict) or record.get("schema_version") != RECORD_SCHEMA
+            or not isinstance(record.get("files"), dict) or not isinstance(record.get("args"), dict)
+            or not isinstance(record.get("image_sha256"), str)
+            or record.get("preview") is not None and not isinstance(record["preview"], dict)):
+        raise PipelineError(message)
+    for name, digest in record["files"].items():
+        if Path(name).name != name or not isinstance(digest, str):
+            raise PipelineError(message)
+    return record
+
+
+def _check_args(args):
+    def number(value):
+        try:
+            return type(value) in (int, float) and math.isfinite(value)
+        except OverflowError:
+            return False
+
+    def point(value):
+        return isinstance(value, (list, tuple)) and len(value) == 2 and all(number(v) and 0 <= v <= 1 for v in value)
+
+    for key in ("seconds", "focus_radius", "impact_at", "zoom"):
+        if key in args and not number(args[key]):
+            raise PipelineError(f"--{key.replace('_', '-')} は有限の数にしてください")
+    for key in ("focus", "impact"):
+        if key in args and not point(args[key]):
+            raise PipelineError(f"--{key} は 0..1 の x,y を指定してください")
+    line = args.get("path")
+    if "path" in args and not (isinstance(line, (list, tuple)) and len(line) == 2 and all(point(p) for p in line)):
+        raise PipelineError("--path は x0,y0:x1,y1 の 2 点を指定してください")
+    size = args.get("size")
+    if "size" in args and not (isinstance(size, (list, tuple)) and len(size) == 2
+                               and all(type(v) is int and v >= 64 and v % 2 == 0 for v in size)):
+        raise PipelineError("--size の幅と高さは 64 以上の偶数にしてください")
+    fps = args.get("fps", DEFAULT_FPS)
+    if type(fps) is not int or not 1 <= fps <= 120:
+        raise PipelineError("--fps は 1〜120 の整数にしてください")
 
 
 def _edited(out, record, copies):
@@ -1082,7 +1138,7 @@ def run(image, out, focus=None, path=None, impact=None, size=None, seconds=None,
     out.mkdir(parents=True, exist_ok=True)
     image_digest = sha256(image)
     record_path = out / RECORD
-    record = read_json(record_path) if record_path.is_file() else None
+    record = _read_record(record_path)
     # None は下見を一度も作っていない出力先。同名の画像を勝手に上書きしない。
     # 下見の記録がない旧 quick.json では、既存の画像を初回だけ描いて照合キーを補う。
     prior_preview = record.get("preview", {}) if record is not None else None
@@ -1103,12 +1159,13 @@ def run(image, out, focus=None, path=None, impact=None, size=None, seconds=None,
                 args.pop("impact_at", None)
         else:
             args[name] = [list(v) for v in value] if name == "path" else list(value) if isinstance(value, tuple) else value
+    _check_args(args)
     base = "image" + extension
     if same_image and args == record.get("args") and not force:
         made = "kept"
     else:
         if record is None:
-            stray = [name for name in (SPEC, TIMELINE, HOOKS, base) if (out / name).is_file()]
+            stray = [name for name in (SPEC, TIMELINE, HOOKS, PLAN, base) if (out / name).is_file()]
         else:
             stray = _edited(out, record, [base])
         # PNG → JPEG → 元の PNG など、既存の写しが今回の入力と同じなら上書きは発生しない。
@@ -1125,30 +1182,42 @@ def run(image, out, focus=None, path=None, impact=None, size=None, seconds=None,
     point = lambda name: None if args.get(name) is None else tuple(args[name])  # noqa: E731
     line = None if args.get("path") is None else (tuple(args["path"][0]), tuple(args["path"][1]))
     out_size = tuple(args["size"]) if args.get("size") else default_size(image_size)
-    out_fps = int(args.get("fps") or DEFAULT_FPS)
-    layout = compose(image_size, out_size, float(args.get("seconds") or DEFAULT_SECONDS), point("focus"), line, point("impact"),
+    out_fps = args.get("fps", DEFAULT_FPS)
+    layout = compose(image_size, out_size, float(args.get("seconds", DEFAULT_SECONDS)), point("focus"), line, point("impact"),
                      args.get("zoom"), args.get("impact_at"),
                      FOCUS_RADIUS if args.get("focus_radius") is None else float(args["focus_radius"]), out_fps)
     if made == "written":
-        if not (out / base).is_file() or sha256(out / base) != image_digest:
-            shutil.copyfile(image, out / base)
-        gray = _image_gray(image)
-        luma = view_luma(gray, layout["hit_view"] or [0.0, 0.0, 1.0, 1.0])
-        values = hooks_values(layout, image_size, out_size, luma)
-        texts = {SPEC: json.dumps(spec_data(layout, base, out_size, out_fps, image_size), ensure_ascii=False, indent=2) + "\n",
-                 TIMELINE: json.dumps(timeline_data(layout, out_size, out_fps), ensure_ascii=False, indent=2) + "\n",
-                 HOOKS: hooks_source(layout, image_size, out_size, luma),
-                 PLAN: plan_text(layout, image_size, out_size, out_fps, (image_text or str(image), out_text or str(out)), base,
-                                 values)}
-        for name, text in texts.items():
-            temporary = out / (name + ".tmp")
-            temporary.write_text(text, encoding="utf-8", newline="\n")
-            temporary.replace(out / name)
-        files = {name: _digest(text) for name, text in texts.items()}
-        files[base] = image_digest
-        record = {"schema_version": RECORD_SCHEMA, "image_sha256": image_digest, "args": args, "files": files,
-                  "preview": prior_preview}
-        atomic_json(record_path, record)
+        copy_image = not (out / base).is_file() or sha256(out / base) != image_digest
+        targets = [out / name for name in (SPEC, TIMELINE, HOOKS, PLAN, RECORD)]
+        if copy_image:
+            targets.insert(0, out / base)
+        with stage_outputs(targets, prefix=".quick-") as tmp:
+            work_image = out / base
+            if copy_image:
+                work_image = tmp / base
+                shutil.copyfile(image, work_image)
+            if sha256(work_image) != image_digest:
+                raise PipelineError("作業用画像と元画像が一致しません。保存が終わってからやり直してください")
+            gray = _image_gray(work_image)
+            luma = view_luma(gray, layout["hit_view"] or [0.0, 0.0, 1.0, 1.0])
+            values = hooks_values(layout, image_size, out_size, luma)
+            texts = {SPEC: json.dumps(spec_data(layout, base, out_size, out_fps, image_size), ensure_ascii=False, indent=2) + "\n",
+                     TIMELINE: json.dumps(timeline_data(layout, out_size, out_fps), ensure_ascii=False, indent=2) + "\n",
+                     HOOKS: hooks_source(layout, image_size, out_size, luma),
+                     PLAN: plan_text(layout, image_size, out_size, out_fps, (image_text or str(image), out_text or str(out)), base,
+                                     values)}
+            for name, text in texts.items():
+                (tmp / name).write_text(text, encoding="utf-8", newline="\n")
+            files = {name: _digest(text) for name, text in texts.items()}
+            files[base] = image_digest
+            record = {"schema_version": RECORD_SCHEMA, "image_sha256": image_digest, "args": args, "files": files,
+                      "preview": prior_preview}
+            atomic_json(tmp / RECORD, record)
+            # Validate the files before replacing any part of the last usable project.
+            from .sequence_spec import load_timeline
+            load_timeline(tmp / TIMELINE)
+            if sha256(image) != image_digest:
+                raise PipelineError("作業中に入力画像が変わりました。保存が終わってからやり直してください")
     from . import sequence
     timeline = sequence.load_timeline(out / TIMELINE)
 

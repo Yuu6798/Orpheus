@@ -1951,6 +1951,51 @@
       "source": "ローカルの search_catalog を同じ質問で呼び出し、各候補の ID を照合。"
     },
     {
+      "id": "eval.fx.quick-updates.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.fx.quick"
+      ],
+      "question": "一枚絵の動画を作り直すとき、途中まで書き換わった作業フォルダーを残さずに済むか",
+      "design": "Windows 上で大きさの異なる合成画像 2 枚を入れ替え、ショット・時系列・描画のコード・作業メモ・記録を順に一度ずつ置換できなくした。画像コピーの内容不一致と同名の一時ファイルも試した。通常の 2 経路では画像と設定等（ログを除く）を SHA-256 で照合した。",
+      "results": [
+        {
+          "metric": "preserved",
+          "label": "置換失敗後も以前の一式が保たれた例（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 5,
+          "n": 5
+        },
+        {
+          "metric": "protected",
+          "label": "画像の取り違えと他の一時ファイルの上書きを防いだ例",
+          "unit": "cases",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        },
+        {
+          "metric": "matched",
+          "label": "通常の生成物と設定が変更前と同じだった組",
+          "unit": "pairs",
+          "stat": "count",
+          "value": 2,
+          "n": 2
+        }
+      ],
+      "headline": "置換失敗 5 例で直前の一式を保持。画像の取り違えと一時ファイルの上書きも防いだ。山場あり・なしの通常出力は以前と同じで再利用できた。",
+      "limitations": [
+        "試写と最終動画の書き出しを除く一式の更新。画像の不一致はコピー内容を差し替えて模擬した。"
+      ],
+      "not_measured": [
+        "同時編集・強制終了時の復元、実素材での印象"
+      ],
+      "source": "test_fx_quick.py の合成画像で作成と更新を確認。"
+    },
+    {
       "id": "eval.fx.typed-frame-render.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",
