@@ -176,11 +176,15 @@ def test_gate_on_another_video_or_without_tail_does_not_complete(production):
     config = read_json(path)
     config["video"] = "source.mp4"
     atomic_json(path, config)
-    assert check(production)["overall"] == "failed"
+    wrong_video = check(production)
+    assert wrong_video["overall"] == "failed"
+    assert "納品用の最終動画" in next(row for row in wrong_video["stages"] if row["id"] == "verification")["summary"]
     config["video"] = "master.mp4"
     config.pop("tail")
     atomic_json(path, config)
-    assert check(production)["overall"] == "failed"
+    no_tail = check(production)
+    assert no_tail["overall"] == "failed"
+    assert "終端検査 tail" in next(row for row in no_tail["stages"] if row["id"] == "verification")["summary"]
 
 
 def test_changed_gate_timeline_cannot_be_excused_by_omitting_beats(production):
@@ -251,7 +255,7 @@ def test_transparent_captions_cannot_be_hidden_by_editing_the_summary(tmp_path):
     root = build(tmp_path / "invisible", lyrics=True, invisible=True)
     report = check(root)
     assert report["overall"] == "failed"
-    assert "not visible" in next(row for row in report["stages"] if row["id"] == "lyrics")["summary"]
+    assert "表示されていない歌詞" in next(row for row in report["stages"] if row["id"] == "lyrics")["summary"]
 
 
 @pytest.mark.parametrize("production", ["lyrics"], indirect=True)
@@ -355,4 +359,4 @@ def test_later_layers_cannot_hide_measured_lyrics(production, mode, expected):
     report = check(root)
     assert report["overall"] == expected, report
     if expected == "failed":
-        assert "overlaps measured lyrics" in next(row for row in report["stages"] if row["id"] == "lyrics")["summary"]
+        assert "測定済みの歌詞に重なって" in next(row for row in report["stages"] if row["id"] == "lyrics")["summary"]
