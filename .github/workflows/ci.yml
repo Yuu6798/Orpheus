@@ -115,8 +115,12 @@ jobs:
       - name: Check Python with Ruff
         run: uv run --no-sync ruff check
 
-      - name: Check Python types with ty
-        run: uv run --no-sync ty check --error-on-warning
+      - name: Check src types for Linux, macOS and Windows
+        run: |
+          for platform in linux darwin win32; do
+            echo "ty $platform Python $UV_PYTHON"
+            uv run --no-sync ty check --error-on-warning --python-version "$UV_PYTHON" --python-platform "$platform"
+          done
 
       - name: Test
         run: |
