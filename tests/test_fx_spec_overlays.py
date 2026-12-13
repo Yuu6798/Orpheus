@@ -17,7 +17,6 @@ from mv_pipeline import fx  # noqa: E402
 from mv_pipeline.fx import look as fxlook, layering, render, runs, spec_layers  # noqa: E402
 from mv_pipeline.fx import overlay as fxoverlay  # noqa: E402
 from mv_pipeline.fx import spec as fxspec  # noqa: E402
-from mv_pipeline.fx.color import to_srgb8  # noqa: E402
 from mv_pipeline.io import PipelineError  # noqa: E402
 
 W, H, FPS, FRAMES = 160, 90, 12, 24

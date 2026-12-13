@@ -636,7 +636,7 @@ mv fx quick をやり直して変わるのは定数の値だけで、ほかの�
 演出を戻すなら、同じ行の頭の "# " を外す置き換えをもう一度すればよい（秒と大きさは定数の側にある）。
 部品は mv_pipeline/fx/impact.py（火花・輪・閃光・揺れ・閃き・暗転）と fire・sky・accent（docs/fx.md の hooks の節）。
 """
-from mv_pipeline.fx import accent, fire, impact  # noqa: F401（fire は下の任意の行で使う）
+from mv_pipeline.fx import accent, fire, impact  # noqa: F401  # （fire は下の任意の行で使う）
 
 {constants}
 

@@ -429,7 +429,6 @@ def view_parts(inputs, parameters, outputs, context):
     import numpy as np
     from .. import texture
     from ..io import atomic_npz
-    from ..mesh import Mesh
     from ..mesh import Mesh, read_all_parts
     require(inputs, ("parts",), "texture.view_parts")
     _refuse_unknown(parameters, VIEW_PARTS_PARAMETERS, "texture.view_parts")

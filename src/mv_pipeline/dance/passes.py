@@ -32,13 +32,13 @@ from ..io import PipelineError, read_json, read_json_file, schema_lines, sha256 
 from . import cues as dancecues  # noqa: F401
 from . import space  # noqa: F401
 
-from .passes_spec import (  # noqa: F401（以前の名前。passes_spec のもの）
+from .passes_spec import (  # noqa: F401  # （以前の名前。passes_spec のもの）
     SCHEMA_VERSION, SCHEMA_FILE, SPRITES_SCHEMA, KINDS, PHANTOM_KIND, FLOOR_SHADOW, FLASH_COLOR, schema, _check_keys, _segments,
     segment_value, level_at, clock_at, _level, _signed, _color, _color_cache, color_at, _phantoms, _world, _effects, CARD_KEYS,
     _cards, _wipes, _impact, _sprites, _reflection, normalize, parse_spec, load_spec)
-from .passes_scene import (  # noqa: F401（以前の名前。passes_scene のもの）
+from .passes_scene import (  # noqa: F401  # （以前の名前。passes_scene のもの）
     Space, load_space, Scene, load_scene, card_layer, Plan, load_passes, read_image)
-from .passes_layers import (  # noqa: F401（以前の名前。passes_layers のもの）
+from .passes_layers import (  # noqa: F401  # （以前の名前。passes_layers のもの）
     sprite_layers, reflection_layer, phantom_layer, layers, NEXT, wipe_at, wipe_layer, finish_frame, compose, _same_size)
 
 

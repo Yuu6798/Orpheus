@@ -4,7 +4,7 @@
 import os
 import sys
 
-from ..io import PipelineError, RecoveryError
+from ..io import PipelineError as PipelineError, RecoveryError
 
 
 def _progress(message):

@@ -7,7 +7,7 @@ import wave
 from functools import lru_cache
 from pathlib import Path
 
-from .io import REPO, PipelineError, input_error, run
+from .io import REPO, input_error, run
 from .validate import require
 
 

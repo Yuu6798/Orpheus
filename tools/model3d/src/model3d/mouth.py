@@ -273,7 +273,7 @@ def front_view(head, seam, settings, glued, hidden):
     """正面の色分けの絵: 窓の z バッファのいちばん手前の三角形を、上唇・下唇（合わせ目の上下の、口のまわりの見える肌）・口の中（見えない肌）・
     ほかの肌・ほかの部品で塗り、合わせ目の線とくっついた頂点を重ねる。"""
     owner, res = seam["owner"], settings["resolution"]
-    half, (z0, z1) = settings["window"]["half_width"], settings["window"]["z"]
+    half, (_, z1) = settings["window"]["half_width"], settings["window"]["z"]
     height, width = owner.shape
     centre = head.co[head.tris].mean(axis=1)
     above = centre[:, 2] >= np.interp(centre[:, 0], seam["seam_x"], seam["seam_z"])

@@ -1,7 +1,6 @@
 """Recovery is validated through public envelopes and executable resumptions."""
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 
@@ -9,7 +8,7 @@ import jsonschema
 import pytest
 
 from mv_pipeline import cli, cli_response, recovery
-from mv_pipeline.io import PipelineError, RecoveryError, read_json, run
+from mv_pipeline.io import PipelineError, RecoveryError, run
 from orpheus_catalog.schemas import load_schema, validation_errors
 
 

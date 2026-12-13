@@ -300,7 +300,7 @@ def ref_static_edit(im, spec, base=(1672, 941)):
         if op in ('erase', 'dim', 'specks'):
             reg = ref_poly_mask(im.shape, e['poly'], base, k) > 0
             f = out.astype(np.float32)
-            r, g, b = f[..., 0], f[..., 1], f[..., 2]
+            r, b = f[..., 0], f[..., 2]
             lum = f.mean(-1)
             warm = (r > b + e.get('warm', 25)) & (lum > e.get('lum', 70)) & reg
             m = warm.astype(np.uint8) * 255
@@ -469,7 +469,7 @@ def ref_spread_light(f, geo, t, P):
 def ref_flicker(f, geo, t, P, SC):
     amt = P.get('amt', 0.06)
     H, W = f.shape[:2]
-    r, g, b = f[..., 0], f[..., 1], f[..., 2]
+    r, b = f[..., 0], f[..., 2]
     m = np.clip((r - b - 40) / 80.0, 0, 1) * np.clip((f.mean(-1) - 60) / 80.0, 0, 1)
     if P.get('region'):
         x0, y0 = geo.pt(*P['region'][:2])

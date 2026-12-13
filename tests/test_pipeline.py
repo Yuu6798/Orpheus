@@ -1,13 +1,10 @@
-import json
-from pathlib import Path
 
 import pytest
 
 from mv_pipeline import pipeline, validate
 from mv_pipeline.demo import create
 from mv_pipeline.io import PipelineError, atomic_json, read_json, sha256
-from mv_pipeline.normalize import alignment, apply_edits
-from mv_pipeline.runner import Runner, cache_key, project_lock
+from mv_pipeline.runner import Runner, project_lock
 
 
 @pytest.fixture

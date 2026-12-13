@@ -871,7 +871,6 @@ class Push:
     def apply(self, reset=True):
         """戻り: メッシュの名前 → (動かした頂点の数, 要った最大の量 mm)。reset が false なら、直す前の形へ戻すのは呼ぶ側
         （apply_pushes）がすでにした。骨の動きが潰れて戻せなかった頂点の数は self.unconverted に残す。"""
-        from mathutils import Vector
         from mathutils.bvhtree import BVHTree
         bpy, unit = self.bpy, self.unit
         self.unconverted = {}

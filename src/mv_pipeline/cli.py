@@ -11,7 +11,7 @@ from pathlib import Path
 from orpheus_catalog.console import configure_output, write_stdout
 
 from . import __version__, cli_response
-from .cli_commands import _progress, _require_fx  # noqa: F401（以前の名前。各まとまりの処理が使う）
+from .cli_commands import _progress, _require_fx  # noqa: F401  # （以前の名前。各まとまりの処理が使う）
 from .cli_commands.fx import _fx_parser, fx_command
 from .cli_commands.dance import _dance_parser, dance_command
 from .cli_commands.gate import _gate_parser, gate_command

@@ -23,7 +23,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from .sequence import ease  # noqa: F401（accent が読む。sequence と同じもの。smoothstep とは別物）
+from .sequence import ease  # noqa: F401  # （accent が読む。sequence と同じもの。smoothstep とは別物）
 
 _cache = {}
 TEX_LIMIT = 160            # 作り置くむらの枚数の上限（超えたら作り直す）

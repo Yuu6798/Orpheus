@@ -101,7 +101,9 @@ jobs:
       - name: Build historical output references on this runner
         run: bash .github/prepare-golden-references.sh
 
-      # lint は ruff 設定の導入 (別 PR) 後に追加する。
+      - name: Check Python with Ruff
+        run: uv run --no-sync ruff check
+
       - name: Test
         run: |
           uv run --no-sync pytest -q -rs --tb=short -m "not blender" --junitxml="$RUNNER_TEMP/python-tests.xml"
