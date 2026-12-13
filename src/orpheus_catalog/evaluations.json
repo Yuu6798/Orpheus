@@ -2200,6 +2200,65 @@
       "source": "ローカルの 2 つの Git スナップショットから実行した song コマンドの時間、動画のハッシュ、時刻表、行ごとの検査、試写の状態と再利用数。"
     },
     {
+      "id": "eval.catalog.production-goals.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.handoff.check",
+        "mv.workflow.check",
+        "mv.audio.grid",
+        "mv.audio.lows",
+        "mv.fx.masks",
+        "mv.fx.clips",
+        "mv.fx.timeline.new"
+      ],
+      "question": "日本語で制作の目的を入力したとき、対応する操作を検索の上位 3 件から見つけられるか",
+      "design": "手元のソース版で build_catalog(runtime=False) と search_catalog(limit=3) を使用。作画・音声解析・演出・進捗などの目的文に対し、事前に決めた候補 ID の少なくとも 1 件が出るかを確認した。最初の 23 問、言い換えなどの 25 問、追加した 22 問とも開発中の調整に使用した。同じ語の一部を含む無関係な 13 問も別に試した。",
+      "results": [
+        {
+          "metric": "before",
+          "label": "変更前に上位 3 件で見つかった目的文",
+          "unit": "cases",
+          "stat": "count",
+          "value": 6,
+          "n": 70
+        },
+        {
+          "metric": "after",
+          "label": "変更後に上位 3 件で見つかった目的文",
+          "unit": "cases",
+          "stat": "count",
+          "value": 69,
+          "n": 70
+        },
+        {
+          "metric": "first",
+          "label": "変更後に 1 件目で見つかった目的文",
+          "unit": "cases",
+          "stat": "count",
+          "value": 67,
+          "n": 70
+        },
+        {
+          "metric": "other",
+          "label": "変更後に候補が出なかった無関係な質問（変更前も 11 件）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 11,
+          "n": 13
+        }
+      ],
+      "headline": "上位 3 件に入ったのは 6/70 → 69/70。未解決は「絵コンテを順につなげる」。無関係な質問にも 2/13 件で候補が出た。",
+      "limitations": [
+        "別名を調整した同じ質問での再試験。一般の検索精度を示さず、複数工程が必要な目的では入口や素材を準備する手段が上位にあれば数えた。"
+      ],
+      "not_measured": [
+        "初見の利用者による検索や、見つけた後の作業完了率"
+      ],
+      "source": "tests/test_production_discovery.py に候補を確認できた 69 問を収録。質問と候補 ID の対応を照合。"
+    },
+    {
       "id": "eval.inspect.cue-inputs.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",
