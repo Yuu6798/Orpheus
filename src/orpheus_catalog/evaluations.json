@@ -2524,6 +2524,59 @@
       "source": "同じローカル素材を使い、変更前のコミットと変更後の実装で記録した経過時間と出力ファイルの照合。"
     },
     {
+      "id": "eval.project.json-repair.2026-12-13",
+      "date": "2026-12-13",
+      "recorded_on": "2026-12-13",
+      "kind": "records_review",
+      "targets": [
+        "mv.status"
+      ],
+      "question": "状態を読めなかったとき、直すファイルと再開方法を日本語で案内できるか",
+      "design": "Windows の Python 3.13 から mv --response-json status を別プロセスで実行。構文誤り・不正な UTF-8・NaN・浮動小数点の範囲外 2 例・整数の桁数超過・深い入れ子を試し、job.json を直して応答のコマンドを実行。正常な入力も 3 例照合。",
+      "results": [
+        {
+          "metric": "located",
+          "label": "入力ファイルを示した例（変更前は 3）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 7,
+          "n": 7
+        },
+        {
+          "metric": "guided",
+          "label": "本文と次の操作に日本語を含む例（変更前は 0）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 7,
+          "n": 7
+        },
+        {
+          "metric": "resumed",
+          "label": "手で修復後、案内された手順で再開できた例（変更前は 3）",
+          "unit": "cases",
+          "stat": "count",
+          "value": 7,
+          "n": 7
+        },
+        {
+          "metric": "unchanged",
+          "label": "正常入力で読み取った値が一致した例",
+          "unit": "cases",
+          "stat": "count",
+          "value": 3,
+          "n": 3
+        }
+      ],
+      "headline": "読み込めない 7 例で元のファイルを保持し、該当ファイルと再開手順を表示。修正後に提示されたコマンドで 7 例とも再開できた。",
+      "limitations": [
+        "桁数制限は 4,300 桁。日本語の有無は仮名を含むかを確認した。数値の範囲外は描画記録を対象とし、ほかの設定では項目別の検査を維持。"
+      ],
+      "not_measured": [
+        "自動修復、第三者にとっての分かりやすさ、全コマンドの言語統一"
+      ],
+      "source": "合成した job.json を使い test_recovery.py でも確認。"
+    },
+    {
       "id": "eval.workflow.job-records.2026-12-13",
       "date": "2026-12-13",
       "recorded_on": "2026-12-13",

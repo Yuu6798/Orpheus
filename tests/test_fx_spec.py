@@ -259,7 +259,7 @@ def test_load_spec_reads_file_and_reports_problems(tmp_path):
     with pytest.raises(PipelineError, match=r"JSON として読み込めません.*spec\.json"):
         fxspec.load_spec(path)
     path.write_text('{"schema_version": "fx-shot/0.1", "duration_s": NaN}', encoding="utf-8")
-    with pytest.raises(PipelineError, match="Non-finite"):
+    with pytest.raises(PipelineError, match=r"数値 NaN を有限の値に"):
         fxspec.load_spec(path)
 
 

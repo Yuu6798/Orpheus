@@ -4,12 +4,13 @@ import json
 import os
 import time
 import uuid
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, NoReturn, NotRequired, TypedDict, cast
 
-from .io import atomic_json, input_error, read_json, safe_path, sha256
+from .io import JsonReadError, atomic_json, input_error, read_json, safe_path, sha256
 
 
 def now():
@@ -68,6 +69,31 @@ def valid_run_id(value):
             and not any(char in value for char in "/\\:\0"))
 
 
+MAX_JOB_DEPTH = 256
+
+
+def read_job_json(path: Path):
+    """Read a journal that can be encoded again, including in a CLI envelope."""
+    data = read_json(path, finite_floats=True)
+    # The decoder's recursion limit varies with Python and the platform.
+    # Use one iterator per level, independent of the number of stage outputs.
+    stack: list[Iterator[Any]] = [iter((data,))]
+    while stack:
+        try:
+            value = next(stack[-1])
+        except StopIteration:
+            stack.pop()
+            continue
+        if isinstance(value, (dict, list)):
+            if len(stack) > MAX_JOB_DEPTH:
+                raise JsonReadError(
+                    f"{path.name} の入れ子が深すぎます。配列とオブジェクトは合わせて "
+                    f"{MAX_JOB_DEPTH} 階層以内にしてください。", path=path,
+                )
+            stack.append(iter(value.values() if isinstance(value, dict) else value))
+    return data
+
+
 def read_job(path: Path) -> Job:
     """実行・再開・工程確認に使う既存の記録を検査する。ファイルは書き換えない。"""
     def invalid(field: str) -> NoReturn:
@@ -77,7 +103,7 @@ def read_job(path: Path) -> Job:
             id="job", kind="json", field=field, path=path,
         )
 
-    data = read_json(path)
+    data = read_job_json(path)
     if not isinstance(data, dict):
         invalid("全体")
     if not isinstance(data.get("stages"), dict):
