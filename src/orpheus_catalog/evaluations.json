@@ -3655,6 +3655,158 @@
         "別の OS、異なる FFmpeg の版や実曲での出力一致、映像作品の採否"
       ],
       "source": "ローカルの停止試験 2 組と通常の書き出し 1 組。"
+    },
+    {
+      "id": "eval.catalog.entry_volume.2026-12-14",
+      "date": "2026-12-14",
+      "recorded_on": "2026-12-14",
+      "kind": "static_proxy",
+      "question": "履歴を残したまま評価・3D・現在の課題を読み始める量はどう変わるか",
+      "targets": ["orpheus.evaluations", "orpheus.docs"],
+      "design": "73 件の同じ記録で全件と種類別の最新 3 件、参加者比較に絞った場合を Windows の標準出力（UTF-8）で測定。入口資料は 263a67cc 時点と分冊・整理直後の Git 中のバイト数。with は要約または整理後、without は全件または整理前。",
+      "results": [
+        {"metric": "evaluation_bytes", "label": "全種類の出力", "unit": "bytes", "stat": "total", "with": 4302, "without": 241468, "ratio": 0.02},
+        {"metric": "paired_output_bytes", "label": "参加者比較の出力", "unit": "bytes", "stat": "total", "with": 1522, "without": 24772, "ratio": 0.06},
+        {"metric": "model3d_index_bytes", "label": "3D 入口の本文", "unit": "bytes", "stat": "total", "with": 15058, "without": 978716, "ratio": 0.02},
+        {"metric": "status_bytes", "label": "進行中の課題と直近の記録の入口", "unit": "bytes", "stat": "total", "with": 4081, "without": 32072, "ratio": 0.13},
+        {"metric": "sections_preserved", "label": "引き続き旧パスで参照できる見出し", "unit": "sections", "stat": "count", "value": 156},
+        {"metric": "chapter_count", "label": "目的別ファイル", "unit": "files", "stat": "count", "value": 20},
+        {"metric": "chapter_max_bytes", "label": "分冊で最大のファイル", "unit": "bytes", "stat": "count", "value": 84332},
+        {"metric": "total_3d_bytes", "label": "3D 入口と分冊の合計", "unit": "bytes", "stat": "count", "value": 996660}
+      ],
+      "headline": "既存 73 件の要約は 241,468 → 4,302 バイト。3D の入口を 978,716 → 15,058 バイトに分冊し、旧見出し 156 件を保持。",
+      "limitations": [
+        "評価は当時の 4 件の参加者比較、3 件の代理指標、66 件の検証記録を固定。標準出力のバイト数は改行形式にも依存する。要約から省いた記録は個別に開ける。",
+        "3D は内容を移して導線を足した。合計容量の削減は目的にしていない。状況の詳細は履歴に移動。"
+      ],
+      "not_measured": [
+        "読む時間、エージェントの使用トークン、読んだ人が迷わず操作できる割合"
+      ],
+      "source": "評価 CLI の実行結果、分冊前後の見出しと参照先の照合、Git のファイルサイズ。"
+    },
+    {
+      "id": "eval.mv_draft.with_without.2026-12-08",
+      "date": "2026-12-08",
+      "recorded_on": "2026-12-14",
+      "kind": "paired_agent_run",
+      "question": "本編用の素材から試写を作るとき、Orpheus が使えると作業は軽くなるか（a23b3af5）",
+      "targets": ["workflow.lyric_mv_fx"],
+      "design": "固定版 a23b3af5481b7a4a6e494cfedb5ed64cf398bb1b。Windows、codex-cli 0.174.0-alpha.17、gpt-6.2-sol / low。同じ 89.57 秒、24 カット、歌詞 13 行の課題で新規セッションを 2 本同時に 3 組。開始差 0.57～10.78 ms。with は Orpheus 利用可、without は利用不可。特定の制作経路は強制しない。外部通信を制限し、双方に同じ版の主要 Python 依存と共通の FFmpeg を用意。各 2 論理 CPU、上限 60 分、再試行・時間切れなし。準備・採点・判定を除く 3 組の算術平均。6 本の技術通過、人が利用可側を同等以上とした組が 2 組以上、時間と総トークンがともに平均 20% 以上減る場合に限り支持。両方使えない組と独立 AI の評価を加点しない。",
+      "results": [
+        {"metric": "elapsed_seconds", "label": "起動から終了まで", "unit": "seconds", "stat": "mean", "with": 737.0788, "without": 219.6246, "pairs": [{"with": 293.049, "without": 225.0506}, {"with": 1197.7866, "without": 270.4897}, {"with": 720.4008, "without": 163.3334}], "ratio": 3.36},
+        {"metric": "total_tokens", "label": "総トークン（入力と出力の合計、入力のキャッシュを含む）", "unit": "tokens", "stat": "mean", "with": 6216096.6667, "without": 585865, "pairs": [{"with": 1207993, "without": 610167}, {"with": 14072511, "without": 712373}, {"with": 3367786, "without": 435055}], "ratio": 10.61},
+        {"metric": "new_tokens", "label": "総トークンからキャッシュ入力を引いた値", "unit": "tokens", "stat": "mean", "with": 120950, "without": 61961, "pairs": [{"with": 105145, "without": 36471}, {"with": 145343, "without": 84277}, {"with": 112362, "without": 65135}], "ratio": 1.95},
+        {"metric": "tool_calls", "label": "完了したコマンド実行とファイル変更ツールの合計", "unit": "calls", "stat": "mean", "with": 35.6667, "without": 12.3333, "pairs": [{"with": 21, "without": 14}, {"with": 53, "without": 14}, {"with": 33, "without": 9}], "ratio": 2.89},
+        {"metric": "command_calls", "label": "完了したコマンド実行", "unit": "calls", "stat": "mean", "with": 35.6667, "without": 12.3333, "pairs": [{"with": 21, "without": 14}, {"with": 53, "without": 14}, {"with": 33, "without": 9}], "ratio": 2.89},
+        {"metric": "file_change_calls", "label": "完了したファイル変更ツールの呼び出し", "unit": "calls", "stat": "mean", "with": 0, "without": 0, "pairs": [{"with": 0, "without": 0}, {"with": 0, "without": 0}, {"with": 0, "without": 0}]},
+        {"metric": "failed_command_calls", "label": "失敗したコマンド実行", "unit": "calls", "stat": "mean", "with": 6, "without": 2.6667, "pairs": [{"with": 5, "without": 5}, {"with": 8, "without": 1}, {"with": 5, "without": 2}], "ratio": 2.25},
+        {"metric": "command_output_chars", "label": "完了したコマンドの記録上の出力文字数", "unit": "chars", "stat": "mean", "with": 122405.3333, "without": 19928.3333, "pairs": [{"with": 62713, "without": 24495}, {"with": 173506, "without": 18737}, {"with": 130997, "without": 16553}], "ratio": 6.14},
+        {"metric": "technical_pass", "label": "固定検査の通過（各 3 本）", "unit": "videos", "stat": "count", "with": 3, "without": 3},
+        {"metric": "cut_image", "label": "画像一致（各 72 件）", "unit": "cuts", "stat": "count", "with": 72, "without": 72},
+        {"metric": "cut_boundary", "label": "切り替え位置の一致（各 69 件）", "unit": "boundaries", "stat": "count", "with": 69, "without": 69},
+        {"metric": "cut_motion", "label": "カメラ動作の参考一致（各 72 件、合否外）", "unit": "cuts", "stat": "count", "with": 72, "without": 72},
+        {"metric": "ai_preference", "label": "静止画を見た独立 AI が選んだ組", "unit": "pairs", "stat": "count", "with": 1, "without": 2},
+        {"metric": "ai_tied", "label": "独立 AI が同等とした組", "unit": "pairs", "stat": "count", "value": 0, "n": 3},
+        {"metric": "ai_shown_yes", "label": "各行の中央の静止画で AI が「表示」とした数（各 39 行）", "unit": "lines", "stat": "count", "with": 39, "without": 39},
+        {"metric": "ai_text_ok_yes", "label": "各行の中央の静止画で AI が「文が一致」とした数（各 39 行）", "unit": "lines", "stat": "count", "with": 35, "without": 37},
+        {"metric": "ai_text_ok_unclear", "label": "各行の中央の静止画で AI が「文の一致が不明」とした数（各 39 行）", "unit": "lines", "stat": "count", "with": 4, "without": 2},
+        {"metric": "ai_readable_yes", "label": "各行の中央の静止画で AI が「無理なく読める」とした数（各 39 行）", "unit": "lines", "stat": "count", "with": 35, "without": 37},
+        {"metric": "ai_on_face_yes", "label": "各行の中央の静止画で AI が「顔との重なり」とした数（各 39 行）", "unit": "lines", "stat": "count", "with": 0, "without": 2},
+        {"metric": "ai_on_face_unclear", "label": "各行の中央の静止画で AI が「顔との重なりが不明」とした数（各 39 行）", "unit": "lines", "stat": "count", "with": 0, "without": 0}
+      ],
+      "headline": "本編用の下書き 6/6 本が技術通過。利用可側の平均時間 3.36 倍、総トークン 10.61 倍。人の判定は未確認で除外。効率の事前条件に届かず。",
+      "limitations": [
+        "同じ課題を 3 回。別の曲や依頼への一般化、版間の因果比較はできない。時間とトークンは準備済み素材から開始し、課金額を示さない。",
+        "総トークンは turn.completed.usage の input_tokens + output_tokens。cached_input_tokens は入力の内数。操作は完了した command_execution と file_change の合計で、探索の不一致などもコマンド失敗に含む。",
+        "出力文字数は command_execution の記録に残る aggregated_output の文字数を足した値。画像やファイル変更は含まない。文脈に渡った文字数や、各処理が使ったトークンの内訳は分からない。",
+        "検査は形式・尺、音声相関とずれ、画像と切り替え位置。動きの一致は参考。歌詞は独立した AI セッションが抜粋静止画で確認し、動画の動きや歌唱との同期までは判断しない。",
+        "旧版の人の選択は確認できないため除外し、品質の合否も決めない。"
+      ],
+      "not_measured": [
+        "全曲の企画・素材作成から採用まで、複数回の修正、3D 制作全体、別の作品での再現性"
+      ],
+      "source": "非公開の原本から入出力、各組の時計と使用量、固定検査の記録、独立 AI の行別判定を照合。旧試験の 6 本は再採点した。"
+    },
+    {
+      "id": "eval.mv_draft.render_paths.2026-12-14",
+      "date": "2026-12-14",
+      "recorded_on": "2026-12-14",
+      "kind": "records_review",
+      "question": "準備済みの画像と歌詞を使った試写で、工程別と一括のコマンド実行時間はどう違うか",
+      "targets": ["mv.fx.draft", "workflow.lyric_mv_draft", "mv.fx.timeline.render", "mv.overlay", "mv.deliver.join"],
+      "design": "Windows、同じ 2 論理 CPU と FFmpeg 9.0.2。89.57 秒、960×540、30 fps、24 カット、13 行、最終 CRF 17。without は既存の fx timeline render（背景 CRF 13）、overlay、deliver join。透過 PNG 2,687 枚とカット設定を準備済み。with は fx draft。カット表、時刻付き歌詞、書体、WAV、配置指定から字幕も生成。各コマンドの起動から終了までを足し、個別の検査を含める。工程別・一括・一括・工程別・工程別・一括の順に毎回新しい出力先で逐次実行。固定の外部採点は計測後。",
+      "results": [
+        {"metric": "time_s", "label": "書き出しから各コマンドの検査まで", "unit": "seconds", "stat": "mean", "with": 53.837, "without": 167.332, "ratio": 0.32},
+        {"metric": "median_s", "label": "同じ処理の中央値", "unit": "seconds", "stat": "median", "with": 55.804, "without": 170.157, "ratio": 0.33},
+        {"metric": "cli_steps", "label": "実行するコマンド", "unit": "calls", "stat": "per_run", "with": 1, "without": 3},
+        {"metric": "technical_pass", "label": "固定検査の通過（各 3 本）", "unit": "videos", "stat": "count", "with": 3, "without": 3},
+        {"metric": "unique_hashes", "label": "動画ファイルのハッシュの種類", "unit": "hashes", "stat": "count", "with": 1, "without": 1},
+        {"metric": "cut_image", "label": "画像一致（各 72 件）", "unit": "cuts", "stat": "count", "with": 72, "without": 72},
+        {"metric": "cut_boundary", "label": "境界一致（各 69 件）", "unit": "boundaries", "stat": "count", "with": 69, "without": 69},
+        {"metric": "motion", "label": "カメラ動作の参考一致（各 72 件）", "unit": "cuts", "stat": "count", "with": 72, "without": 72},
+        {"metric": "output_bytes", "label": "動画ファイルのバイト数", "unit": "bytes", "stat": "mean", "with": 56438123, "without": 39796061, "ratio": 1.42},
+        {"metric": "decoded_caption_frames", "label": "一括版で文字と縁の明暗差を検出したコマ", "unit": "frames", "stat": "count", "value": 2172, "n": 2172},
+        {"metric": "entry_exit_motion", "label": "一括版の出始めと終わりに縦の変位を検出した行", "unit": "lines", "stat": "count", "value": 13, "n": 13}
+      ],
+      "headline": "同じ素材で準備後の処理を各 3 回。工程別の平均 167.3 秒、一括の平均 53.8 秒（67.8% 短縮）。技術通過は各 3/3 本、3/3 本。",
+      "limitations": [
+        "同じ素材でもカメラ・字形・つなぎ・検査内容は異なる。カット開始の丸め方に最大 1 コマの差がある。画素一致や知覚品質の優劣は主張しない。",
+        "一括版の字幕は同一ハッシュのうち 1 本を復号。描画予定の字と縁の点で平均輝度差が 90/255 を超える位置を探した。字形の正誤・歌唱同期・読みやすさは判断できない。",
+        "既存経路の字幕素材作成と両側の配置検討を含めない。一括は工程ごとの編集・納品記録まで置き換えない。"
+      ],
+      "not_measured": [
+        "新しいコマンドを使える状態での参加者比較、AI の使用トークン、全曲の制作時間、作品の採否"
+      ],
+      "source": "非公開の同一入力を照合し直して実測。工程別 177.360 / 170.157 / 154.479 秒。一括 55.804 / 56.245 / 49.463 秒。固定の採点は別に実施。"
+    },
+    {
+      "id": "eval.mv_draft.with_without.2026-12-14",
+      "date": "2026-12-14",
+      "recorded_on": "2026-12-14",
+      "kind": "paired_agent_run",
+      "question": "本編用の素材から試写を作るとき、Orpheus が使えると作業は軽くなるか（263a67cc）",
+      "targets": ["workflow.lyric_mv_fx"],
+      "design": "固定版 263a67cc22ff3ac6aae03cfb48ba8734c5472620。Windows、codex-cli 0.177.4、gpt-6.3-astra / persistent。同じ 89.57 秒、24 カット、歌詞 13 行の課題で新規セッションを 2 本同時に 3 組。開始差 3.10～17.07 ms。with は Orpheus 利用可、without は利用不可。特定の制作経路は強制しない。外部通信を制限し、双方に同じ版の主要 Python 依存と共通の FFmpeg を用意。各 2 論理 CPU、上限 60 分、再試行・時間切れなし。準備・採点・判定を除く 3 組の算術平均。6 本の技術通過、人が利用可側を同等以上とした組が 2 組以上、時間と総トークンがともに平均 20% 以上減る場合に限り支持。両方使えない組と独立 AI の評価を加点しない。",
+      "results": [
+        {"metric": "elapsed_seconds", "label": "起動から終了まで", "unit": "seconds", "stat": "mean", "with": 1131.8163, "without": 745.7073, "pairs": [{"with": 1115.7625, "without": 967.3423}, {"with": 1095.4687, "without": 587.0533}, {"with": 1184.2178, "without": 682.7262}], "ratio": 1.52},
+        {"metric": "total_tokens", "label": "総トークン（入力と出力の合計、入力のキャッシュを含む）", "unit": "tokens", "stat": "mean", "with": 10651326.6667, "without": 2078686.6667, "pairs": [{"with": 9086560, "without": 2541209}, {"with": 10928763, "without": 1744113}, {"with": 11938657, "without": 1950738}], "ratio": 5.12},
+        {"metric": "new_tokens", "label": "総トークンからキャッシュ入力を引いた値", "unit": "tokens", "stat": "mean", "with": 166932, "without": 85769.3333, "pairs": [{"with": 156512, "without": 88345}, {"with": 169211, "without": 90097}, {"with": 175073, "without": 78866}], "ratio": 1.95},
+        {"metric": "tool_calls", "label": "完了したコマンド実行とファイル変更ツールの合計", "unit": "calls", "stat": "mean", "with": 62, "without": 26, "pairs": [{"with": 61, "without": 30}, {"with": 67, "without": 20}, {"with": 58, "without": 28}], "ratio": 2.38},
+        {"metric": "command_calls", "label": "完了したコマンド実行", "unit": "calls", "stat": "mean", "with": 53.6667, "without": 17.3333, "pairs": [{"with": 52, "without": 21}, {"with": 60, "without": 14}, {"with": 49, "without": 17}], "ratio": 3.1},
+        {"metric": "file_change_calls", "label": "完了したファイル変更ツールの呼び出し", "unit": "calls", "stat": "mean", "with": 8.3333, "without": 8.6667, "pairs": [{"with": 9, "without": 9}, {"with": 7, "without": 6}, {"with": 9, "without": 11}], "ratio": 0.96},
+        {"metric": "failed_command_calls", "label": "失敗したコマンド実行", "unit": "calls", "stat": "mean", "with": 4.3333, "without": 1, "pairs": [{"with": 3, "without": 2}, {"with": 6, "without": 0}, {"with": 4, "without": 1}], "ratio": 4.33},
+        {"metric": "command_output_chars", "label": "完了したコマンドの記録上の出力文字数", "unit": "chars", "stat": "mean", "with": 254720.6667, "without": 36403.6667, "pairs": [{"with": 239473, "without": 37077}, {"with": 278342, "without": 33990}, {"with": 246347, "without": 38144}], "ratio": 7.0},
+        {"metric": "technical_pass", "label": "固定検査の通過（各 3 本）", "unit": "videos", "stat": "count", "with": 3, "without": 3},
+        {"metric": "cut_image", "label": "画像一致（各 72 件）", "unit": "cuts", "stat": "count", "with": 72, "without": 72},
+        {"metric": "cut_boundary", "label": "切り替え位置の一致（各 69 件）", "unit": "boundaries", "stat": "count", "with": 69, "without": 69},
+        {"metric": "cut_motion", "label": "カメラ動作の参考一致（各 72 件、合否外）", "unit": "cuts", "stat": "count", "with": 72, "without": 72},
+        {"metric": "ai_preference", "label": "静止画を見た独立 AI が選んだ組", "unit": "pairs", "stat": "count", "with": 2, "without": 1},
+        {"metric": "ai_tied", "label": "独立 AI が同等とした組", "unit": "pairs", "stat": "count", "value": 0, "n": 3},
+        {"metric": "ai_shown_yes", "label": "各行の中央の静止画で AI が「表示」とした数（各 39 行）", "unit": "lines", "stat": "count", "with": 39, "without": 39},
+        {"metric": "ai_text_ok_yes", "label": "各行の中央の静止画で AI が「文が一致」とした数（各 39 行）", "unit": "lines", "stat": "count", "with": 37, "without": 39},
+        {"metric": "ai_text_ok_unclear", "label": "各行の中央の静止画で AI が「文の一致が不明」とした数（各 39 行）", "unit": "lines", "stat": "count", "with": 2, "without": 0},
+        {"metric": "ai_readable_yes", "label": "各行の中央の静止画で AI が「無理なく読める」とした数（各 39 行）", "unit": "lines", "stat": "count", "with": 38, "without": 39},
+        {"metric": "ai_on_face_yes", "label": "各行の中央の静止画で AI が「顔との重なり」とした数（各 39 行）", "unit": "lines", "stat": "count", "with": 1, "without": 2},
+        {"metric": "ai_on_face_unclear", "label": "各行の中央の静止画で AI が「顔との重なりが不明」とした数（各 39 行）", "unit": "lines", "stat": "count", "with": 0, "without": 0},
+        {"metric": "human_preference", "label": "匿名動画を見て次の修正に選ばれた組", "unit": "pairs", "stat": "count", "with": 1, "without": 0},
+        {"metric": "human_tied", "label": "人が同等とした組", "unit": "pairs", "stat": "count", "value": 1, "n": 3},
+        {"metric": "human_unusable", "label": "どちらも使えない組", "unit": "pairs", "stat": "count", "value": 1, "n": 3},
+        {"metric": "human_equal_or_better", "label": "利用可側を人が同等以上とした組", "unit": "pairs", "stat": "count", "value": 2, "n": 3},
+        {"metric": "ai_agreement", "label": "独立 AI と人の選択が同じ組", "unit": "pairs", "stat": "count", "value": 0, "n": 3}
+      ],
+      "headline": "本編用の下書き 6/6 本が技術通過。利用可側の平均時間 1.52 倍、総トークン 5.12 倍。人の匿名評価で同等以上 2/3 組。事前条件に届かず。",
+      "limitations": [
+        "同じ課題を 3 回。別の曲や依頼への一般化、版間の因果比較はできない。時間とトークンは準備済み素材から開始し、課金額を示さない。",
+        "総トークンは turn.completed.usage の input_tokens + output_tokens。cached_input_tokens は入力の内数。操作は完了した command_execution と file_change の合計で、探索の不一致などもコマンド失敗に含む。",
+        "出力文字数は command_execution の記録に残る aggregated_output の文字数を足した値。画像やファイル変更は含まない。文脈に渡った文字数や、各処理が使ったトークンの内訳は分からない。",
+        "検査は形式・尺、音声相関とずれ、画像と切り替え位置。動きの一致は参考。歌詞は独立した AI セッションが抜粋静止画で確認し、動画の動きや歌唱との同期までは判断しない。",
+        "利用可の 3 組は全員、同梱の制作手順を読み、工程別の描画・合成・結合・完了確認を使った。各手順を単独で切り替える比較はしていない。判定用の表示順は事前に組ごとに無作為化したが、結果的に 3 組とも同じ側に並んだ。",
+        "事前の隔離テストで Remotion 専用 FFmpeg の起動失敗を確認。共通 FFmpeg の動作とは切り分けた。新設の一括下書きコマンドは今回の固定版に含まれない。"
+      ],
+      "not_measured": [
+        "全曲の企画・素材作成から採用まで、複数回の修正、3D 制作全体、別の作品での再現性"
+      ],
+      "source": "非公開の原本から入出力、各組の時計と使用量、固定検査の記録、独立 AI の行別判定を照合。今回の匿名動画に対する人の判定だけを使用。"
     }
   ]
 }
