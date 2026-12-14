@@ -33,6 +33,7 @@ class Line:
     start: int
     end: int
     chorus: bool
+    placement: str | None = None
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,7 @@ class Plan:
     cuts: list[Cut]
     lines: list[Line]
     inputs: dict[Path, str]
+    motion: str = "flow"
 
 
 def _json(path):
@@ -89,12 +91,15 @@ def _audio(path):
 
 def _placements(path):
     if path is None:
-        return {}
+        return {}, {}
     data = _json(path)
-    placements = data.get("placements")
-    require(set(data) == {"placements"} and isinstance(placements, dict),
-            "--layout には placements を持つ JSON を指定してください")
-    return placements
+    require(data and set(data) <= {"placements", "line_placements"}
+            and all(isinstance(group, dict) for group in data.values()),
+            "--layout には placements または line_placements を持つ JSON を指定してください")
+    for group in data.values():
+        for key, position in group.items():
+            require(position in POSITIONS, f"{key} の字幕位置を確認してください: {', '.join(POSITIONS)}")
+    return data.get("placements", {}), data.get("line_placements", {})
 
 
 def _boxes(row, key):
@@ -137,7 +142,7 @@ def _cuts(data, material, fps, frames, placements):
     return cuts
 
 
-def _lines(data, fps, frames, duration):
+def _lines(data, fps, frames, duration, placements):
     lines = []
     for key, row in _rows(data, "lines"):
         text = row.get("text")
@@ -151,7 +156,10 @@ def _lines(data, fps, frames, duration):
         start = math.ceil(start_s * fps)
         end = min(math.ceil(end_s * fps), frames)
         require(start < end, f"{key} の区間内に表示できるコマがありません")
-        lines.append(Line(key, text, float(start_s), float(end_s), start, end, row.get("section") == "chorus"))
+        lines.append(Line(key, text, float(start_s), float(end_s), start, end,
+                          row.get("section") == "chorus", placements.get(key)))
+    unknown = set(placements) - {line.id for line in lines}
+    require(not unknown, f"配置に未知の歌詞行があります: {', '.join(sorted(unknown))}")
     lines.sort(key=lambda line: line.start)
     for previous, current in zip(lines, lines[1:]):
         require(current.start >= previous.end, f"歌詞の表示区間が重なっています: {previous.id} / {current.id}")
@@ -175,7 +183,8 @@ def fingerprint(path):
         raise PipelineError(f"入力を読めません: {path} ({exc})") from exc
 
 
-def prepare(material, *, font=None, layout=None):
+def prepare(material, *, font=None, layout=None, motion="flow"):
+    require(motion in ("flow", "slide"), "--lyric-motion は flow または slide にしてください")
     material = Path(material).resolve()
     font = _font_path(material, font)
     layout = Path(layout).resolve() if layout is not None else None
@@ -198,7 +207,8 @@ def prepare(material, *, font=None, layout=None):
     if "duration_s" in data:
         require(abs(_seconds(data["duration_s"], "duration_s") - duration) <= 1 / (2 * fps),
                 "cuts.json の duration_s が WAV の尺と一致しません")
-    cuts = _cuts(data, material, fps, frames, _placements(layout))
-    lines = _lines(_json(lyrics), fps, frames, duration)
+    cut_positions, line_positions = _placements(layout)
+    cuts = _cuts(data, material, fps, frames, cut_positions)
+    lines = _lines(_json(lyrics), fps, frames, duration, line_positions)
     inputs.update({p: fingerprint(p) for p in sorted({c.image for c in cuts} - paths)})
-    return Plan(material, audio, font, tuple(size), fps, frames, samples, rate, channels, cuts, lines, inputs)
+    return Plan(material, audio, font, tuple(size), fps, frames, samples, rate, channels, cuts, lines, inputs, motion)

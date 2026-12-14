@@ -188,6 +188,10 @@ def _encode(staged, out, plan, crf, frames, drawn, sheet, started):
     sheet.image.save(staged / SHEET, quality=92)
     warnings = [f"{key}: 字幕が指定した保護領域に掛かります（{cut_id}）"
                 for key, row in drawn.items() for cut_id, loc in row["cuts"].items() if loc["overlaps_avoid"]]
+    moved = [key for key, row in drawn.items() if len({loc["placement"] for loc in row["cuts"].values()}) > 1]
+    if moved:
+        warnings.append("同じ歌詞行の途中で位置が変わります。line_placements で行全体に指定できます（"
+                        + ", ".join(moved) + "）")
     report = {"tools": ["Orpheus mv fx draft", "OpenCV", "Pillow", "FFmpeg"],
               "skipped": ["歌唱との同期、字形の正しさ、読みやすさ、顔との重なりの目視・試聴確認"],
               "notes": [f"映像 {plan.frames} コマと音声が復号でき、{len(plan.lines)} 行の字幕を指定区間に描きました。",
@@ -199,6 +203,7 @@ def _encode(staged, out, plan, crf, frames, drawn, sheet, started):
         "evidence": str(out / EVIDENCE), "sheet": str(out / SHEET), "sample_frames": sorted(sheet.samples),
         "video_sha256": sha256(staged / VIDEO), "report_sha256": sha256(staged / REPORT), "sheet_sha256": sha256(staged / SHEET),
         "technical_pass": True, "human_review": "pending", "warnings": warnings,
+        "lyric_motion": plan.motion, "repositioned_lines": moved,
         "frames": plan.frames, "fps": float(plan.fps), "size": list(plan.size), "crf": crf,
         "seconds": round(time.monotonic() - started, 3), "timing_scope": "through staged video verification and review sheet",
         "encode_seconds": render_log["seconds"], "verify_seconds": verify_seconds, "verification": check,
@@ -212,11 +217,11 @@ def _encode(staged, out, plan, crf, frames, drawn, sheet, started):
     return evidence
 
 
-def render(material, out, *, font=None, layout=None, crf=17, sheet_only=False, force=False):
+def render(material, out, *, font=None, layout=None, crf=17, sheet_only=False, force=False, motion="flow"):
     """Stage and verify privately, then replace only the named outputs under a project lock."""
     started = time.monotonic()
     require(type(crf) is int and 0 <= crf <= 51, "--crf は 0〜51 の整数にしてください")
-    plan = prepare(material, font=font, layout=layout)
+    plan = prepare(material, font=font, layout=layout, motion=motion)
     out = Path(out).resolve()
     names = (PREVIEW,) if sheet_only else OUTPUTS
     _targets(plan, out, names, force)

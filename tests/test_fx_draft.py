@@ -214,7 +214,127 @@ def test_avoid_boxes_move_captions_and_forced_conflicts_are_reported(draft_input
     entries = result["lyrics"][0]["cuts"]
     assert entries["first"]["placement"] == "top" and not entries["first"]["overlaps_avoid"]
     assert entries["second"]["placement"] == "bottom" and entries["second"]["overlaps_avoid"]
-    assert len(result["warnings"]) == 1 and "second" in result["warnings"][0]
+    assert result["repositioned_lines"] == ["line"]
+    assert len(result["warnings"]) == 2 and "second" in result["warnings"][0]
+    assert "line_placements" in result["warnings"][1]
+
+
+def test_draft_groups_all_cuts_of_a_line_including_the_current_fade(draft_inputs):
+    material, out, font = draft_inputs
+    data = json.loads((material / "cuts.json").read_text(encoding="utf-8"))
+    data["cuts"][1]["avoid"] = [[0, 0.5, 1, 1]]
+    atomic_json(material / "cuts.json", data)
+    result = draft.render(material, out, font=font)
+    assert result["lyric_motion"] == "flow"
+    assert result["repositioned_lines"] == [] and not result["warnings"]
+    assert [r["placement"] for r in result["lyrics"][0]["cuts"].values()] == ["top", "top"]
+
+    # A caption starting during a dissolve also needs to protect the outgoing subject.
+    data["cuts"][0]["avoid"] = data["cuts"][1].pop("avoid")
+    atomic_json(material / "cuts.json", data)
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": "in", "text": "A", "start_s": 1.0, "end_s": 1.2},
+        {"id": "after", "text": "B", "start_s": 1.2, "end_s": 2.0}]})
+    second = draft.render(material, out, font=font, force=True)
+    assert [r["cuts"]["second"]["placement"] for r in second["lyrics"]] == ["top", "bottom"]
+
+
+def test_draft_line_position_takes_priority_and_warns_on_actual_conflicts(draft_inputs, tmp_path):
+    material, out, font = draft_inputs
+    data = json.loads((material / "cuts.json").read_text(encoding="utf-8"))
+    data["cuts"][0]["avoid"] = [[0, 0, 1, 0.5]]
+    atomic_json(material / "cuts.json", data)
+    layout = tmp_path / "positions.json"
+    atomic_json(layout, {"placements": {"first": "bottom"}, "line_placements": {"line": "top-left"}})
+    before = sha256(material / "cuts.json")
+    result = draft.render(material, out, font=font, layout=layout)
+    assert [r["placement"] for r in result["lyrics"][0]["cuts"].values()] == ["top-left", "top-left"]
+    assert not result["repositioned_lines"]
+    # The first image remains on screen during the second cut's overlap.
+    assert len(result["warnings"]) == 2
+    assert "first" in result["warnings"][0] and "second" in result["warnings"][1]
+    assert sha256(material / "cuts.json") == before
+
+
+@pytest.mark.parametrize("settings", [
+    {"line_placements": {"absent": "top"}},
+    {"line_placements": {"line": None}},
+    {"line_placements": {"line": "above"}},
+    {"line_placements": []},
+    {"placements": {}, "line_placement": {}},
+])
+def test_draft_checks_the_entire_layout_before_preview(draft_inputs, tmp_path, settings):
+    material, out, font = draft_inputs
+    layout = tmp_path / "positions.json"
+    atomic_json(layout, settings)
+    with pytest.raises(PipelineError):
+        draft.render(material, out, font=font, layout=layout, sheet_only=True)
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("motion", ["flow", "slide"])
+def test_caption_entry_hold_and_exit_preserve_the_entire_drawing(draft_inputs, motion):
+    material, _, font = draft_inputs
+    plan = draft.prepare(material, font=font, motion=motion)
+    line = plan.lines[0]
+    glyph = draft.typesetter(plan)(line)
+    drawn = {"line": {"cuts": {}, "drawn_frames": 0, "first_frame": None, "last_frame": None}}
+    frames = list(draft._frame_stream(plan, draft._Sheet(plan), drawn, False))
+    masks = [(frame[:, :, 0] > 190) & (frame[:, :, 1] > 155) & (frame[:, :, 2] > 110) for frame in frames]
+    assert not masks[line.start - 1].any() and not masks[line.end].any()
+    positions = []
+    interior = np.asarray(glyph.image)[:, :, 0] >= 244
+    for mask in masks[line.start:line.end]:
+        ys, xs = np.nonzero(mask)
+        x, y = min(xs) - glyph.ink[0], min(ys) - glyph.ink[1]
+        positions.append((x, y))
+        assert min(xs) > 0 and max(xs) < plan.size[0] - 1
+        assert min(ys) > 0 and max(ys) < plan.size[1] - 1
+        assert mask.sum() >= interior.sum()
+    if motion == "flow":
+        assert positions[0][0] < positions[5][0] < positions[-1][0]
+        assert positions[0][1] > positions[5][1] > positions[-1][1]
+    else:
+        assert positions[0][0] == positions[5][0] == positions[-1][0]
+        assert positions[0][1] == positions[-1][1] < positions[5][1]
+
+
+@pytest.mark.parametrize("placement", ["top-left", "top-right", "bottom-right", "bottom-left"])
+def test_extreme_positions_keep_the_margin_through_the_whole_move(draft_inputs, tmp_path, placement):
+    from mv_pipeline.fx import draft_captions
+
+    material, _, font = draft_inputs
+    layout = tmp_path / "placement.json"
+    atomic_json(layout, {"line_placements": {"line": placement}})
+    plan = draft.prepare(material, font=font, layout=layout)
+    line = plan.lines[0]
+    stamp = draft.typesetter(plan)(line)
+    record = {"cuts": {}, "drawn_frames": 0, "first_frame": None, "last_frame": None}
+    w, h = plan.size
+    for index in range(line.start, line.end):
+        frame = np.zeros((h, w, 3), np.uint8)
+        cut = next(cut for cut in plan.cuts if cut.start <= index < cut.end)
+        draft_captions.paint(frame, index, line, cut, stamp, plan, record)
+        y, x = np.nonzero(np.any(frame, axis=2))
+        assert x.min() >= round(w * .03) and w - 1 - x.max() >= round(w * .03)
+        assert y.min() >= round(h * .04) and h - 1 - y.max() >= round(h * .04)
+
+
+def test_entrance_keeps_the_outline_and_follows_reading_order(draft_inputs):
+    from mv_pipeline.fx import draft_captions
+
+    material, _, font = draft_inputs
+    plan = draft.prepare(material, font=font)
+    line = plan.lines[0]
+    stamp = draft.typesetter(plan)(line)
+    def intensity(age):
+        image, *_ = draft_captions._flow(stamp, line, line.start + age, plan)
+        mid = np.array(image)
+        assert np.array_equal(mid[:, :, 3], np.asarray(stamp.image)[:, :, 3])
+        left, right = np.array_split(mid[:, :, 1], 2, axis=1)
+        return int(left.max()) - int(right.max())
+
+    assert intensity(1) > 0 > intensity(3)
 
 
 def test_reject_output_inside_material_and_preexisting_files(draft_inputs):
