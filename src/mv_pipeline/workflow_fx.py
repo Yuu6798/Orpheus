@@ -126,7 +126,7 @@ def _uncovered_lyrics(layers, measured_indices, base, timeline, fps):
                 static_masks[offset] = mask if mask is not None and mask[-1].any() else None
                 readers.append(None)
             else:
-                readers.append(overlay._layer_frames(layer, count, size))
+                readers.append(overlay._layer_frames(layer, count, size, skip_clear=True))
         for index in range(count):
             occupied = np.zeros((size[1], size[0]), dtype=bool)
             has_occupied = False

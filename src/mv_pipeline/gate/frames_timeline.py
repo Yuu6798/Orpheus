@@ -196,6 +196,17 @@ def measure_sequence(files, size, threshold, regions):
 
     regions は {名前: 画素の箱 [x0, y0, x1, y1] | None}（None は全面）。箱の端は含まない（x1, y1 は外側）。"""
     width, height = size
+    if len(regions) == 1 and next(iter(regions.values())) is None:
+        # 行別の連番は全画面を測れる。途中の空白もそのまま残し、同じ画像の箱だけ再利用する。
+        digests, boxes = _frame_boxes(files, (width, height), threshold)
+        frames = [i for i, digest in enumerate(digests) if boxes[digest] is not None]
+        visible = [box for box in boxes.values() if box is not None]
+        bounds = None
+        if visible:
+            bounds = [min(b[0] for b in visible), min(b[1] for b in visible),
+                      max(b[2] for b in visible), max(b[3] for b in visible)]
+        return {next(iter(regions)): {"frames": frames, "box_px": bounds}}, digests
+
     found: dict[str, _InkBounds] = {
         name: {"frames": [], "x0": width, "y0": height, "x1": 0, "y1": 0} for name in regions
     }

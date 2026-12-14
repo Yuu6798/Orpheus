@@ -3895,6 +3895,45 @@
         "他の素材での効果、好み、視線の実測、制作全体の短縮"
       ],
       "source": "非公開の試写と実行記録を集計。Windows、2 論理 CPU で一覧を各 1 回（2.34 / 2.36 / 2.38 / 2.35 / 2.44 秒）。2 例は本体の書き出しを再実行し、確認画像と動画のハッシュが従来の同配置のものと一致。"
+    },
+    {
+      "id": "eval.mv_draft.caption_checks.2026-12-14",
+      "date": "2026-12-14",
+      "recorded_on": "2026-12-14",
+      "kind": "records_review",
+      "question": "行別に字幕を描いた 3 件の下書きで、同じ透明画像の再展開を減らすと、確認と合成はどれだけ変わるか",
+      "targets": ["mv.workflow.check", "mv.overlay", "mv.deliver.join", "mv.gate.timeline", "mv.gate.check", "workflow.lyric_mv_fx"],
+      "design": "本編下書きの独立比較で作られた 3 件の入力を再利用。without は開始時の main 263a67cc、with は同じ全透明画像の再展開を減らした実装。Windows、Python 3.13.17、2 論理 CPU に固定、共通の FFmpeg。960×540、30 fps、各 2,687 コマ、歌詞 13 行をそれぞれ全尺の透過 PNG 連番で合成。工程確認は保存済みの計画に workflow check --out を各 1 回、合成は保存済みレイヤーを読み圧縮前の全画面を 1 コマずつハッシュ化。各試験で新旧を直列実行し、組ごとに順番を入れ替えた。別途、各例の背景映像と透過連番がそろった状態から、mv overlay（H.264、CRF 15）と mv deliver join（元の WAV、フェードなし）を毎回新しい出力先で実行。両 CLI の起動から検査完了までの実時間を合計。",
+      "results": [
+        {"metric": "check_1_s", "label": "工程確認（CLI を起動してから終了まで）・制作例 1", "unit": "seconds", "stat": "single_run", "with": 64.672, "without": 237.691, "ratio": 0.27},
+        {"metric": "check_2_s", "label": "工程確認（CLI を起動してから終了まで）・制作例 2", "unit": "seconds", "stat": "single_run", "with": 49.651, "without": 174.341, "ratio": 0.28},
+        {"metric": "check_3_s", "label": "工程確認（CLI を起動してから終了まで）・制作例 3", "unit": "seconds", "stat": "single_run", "with": 65.013, "without": 231.462, "ratio": 0.28},
+        {"metric": "check_s", "label": "工程確認（CLI を起動してから終了まで）・3 件の合計", "unit": "seconds", "stat": "total", "with": 179.336, "without": 643.494, "ratio": 0.28},
+        {"metric": "overlay_1_s", "label": "合成処理（圧縮前の全コマを照合）・制作例 1", "unit": "seconds", "stat": "single_run", "with": 31.819, "without": 123.65, "ratio": 0.26},
+        {"metric": "overlay_2_s", "label": "合成処理（圧縮前の全コマを照合）・制作例 2", "unit": "seconds", "stat": "single_run", "with": 30.642, "without": 116.462, "ratio": 0.26},
+        {"metric": "overlay_3_s", "label": "合成処理（圧縮前の全コマを照合）・制作例 3", "unit": "seconds", "stat": "single_run", "with": 32.169, "without": 122.717, "ratio": 0.26},
+        {"metric": "overlay_s", "label": "合成処理（圧縮前の全コマを照合）・3 件の合計", "unit": "seconds", "stat": "total", "with": 94.63, "without": 362.829, "ratio": 0.26},
+        {"metric": "to_mp4_1_s", "label": "合成と圧縮から音声結合まで・制作例 1", "unit": "seconds", "stat": "single_run", "with": 98.435, "without": 171.134, "ratio": 0.58},
+        {"metric": "to_mp4_2_s", "label": "合成と圧縮から音声結合まで・制作例 2", "unit": "seconds", "stat": "single_run", "with": 96.253, "without": 170.412, "ratio": 0.56},
+        {"metric": "to_mp4_3_s", "label": "合成と圧縮から音声結合まで・制作例 3", "unit": "seconds", "stat": "single_run", "with": 101.0, "without": 174.464, "ratio": 0.58},
+        {"metric": "to_mp4_s", "label": "合成と圧縮から音声結合まで・3 件の合計", "unit": "seconds", "stat": "total", "with": 295.689, "without": 516.009, "ratio": 0.57},
+        {"metric": "mp4_matches", "label": "固定版・改善版ともに匿名判定で使った音付き MP4 と一致した制作例", "stat": "count", "unit": "cases", "value": 3, "n": 3},
+        {"metric": "sources", "label": "1 件あたり照合する画像", "unit": "files", "stat": "count", "value": 34931},
+        {"metric": "duplicates", "label": "同じ全透明画像（1 件あたり）", "unit": "files", "stat": "count", "value": 32759},
+        {"metric": "matching_frames", "label": "合成後、圧縮前の RGB の SHA-256 が一致したコマ", "unit": "frames", "stat": "count", "value": 8061},
+        {"metric": "same_reports", "label": "出力先の表記をそろえて一致した報告ファイル", "unit": "files", "stat": "count", "value": 17},
+        {"metric": "same_images", "label": "バイト列が同じ確認画像", "unit": "files", "stat": "count", "value": 24}
+      ],
+      "headline": "字幕合成から音付き MP4 まで 3 件合計 516.0 → 295.7 秒（42.7% 短縮）。全 3 件で元の MP4 と一致。別に測った工程確認は 72.1% 短縮。",
+      "limitations": [
+        "同じ 1 曲・同じカット表で全透明の画像が約 94% を占めた。短い連番、常に絵が動く素材、装飾、別の機器への一般化はできない。",
+        "各例、各版 1 回。ファイルキャッシュや同時負荷の影響は残る。圧縮前の合成試験と音付き MP4 の試験は処理が重複し、足せない。背景映像と字幕連番の作成は含まない。",
+        "非公開の素材・計画を別の環境からそのまま再実行することはできない。今後の回帰は合成入力でも検証する。"
+      ],
+      "not_measured": [
+        "参加者を新たに分けた制作全体の所要時間やトークン、知覚品質、採否"
+      ],
+      "source": "手元で固定版のコードなど 230 ファイルを Git と照合。JSON 11 件、Markdown 6 件は出力先のみを置換して比較し、JPEG 24 件と合成後の RGB は SHA-256 で照合。比較時の映像と音付き MP4 も、両版で再度書き出したファイルの SHA-256 と照合。"
     }
   ]
 }
