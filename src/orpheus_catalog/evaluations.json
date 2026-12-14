@@ -3862,6 +3862,39 @@
         "参加者の消費トークン、全文を開き直す頻度、理解度、制作時間"
       ],
       "source": "手元で同じ計画を使って両方の表示を照合。入力不足はどちらも終了コード 1。完了した 3 件も作品採用は false。"
+    },
+    {
+      "id": "eval.mv_draft.layout_review.2026-12-14",
+      "date": "2026-12-14",
+      "recorded_on": "2026-12-14",
+      "kind": "records_review",
+      "question": "同じ行の位置をそろえたとき、行をまたぐ上下移動も書き出す前に探せるか",
+      "targets": ["mv.fx.draft", "workflow.lyric_mv_draft"],
+      "design": "同じ素材で 24 カット・歌詞 13 行の下書きを 4 通りに配置。960×540、30 fps、flow。復号した各コマから字と縁の明暗差が最大の位置を求め、100 px 超の上下移動を行内と前の行からの切り替えに分けた。--sheet-only の review_points でコマ番号・区分・空白のコマ数を照合。さらに保護範囲を別ファイルで追加した例も実行。",
+      "results": [
+        {"metric": "captions", "label": "調べた行数（各配置）", "unit": "lines", "stat": "count", "value": 13},
+        {"metric": "frames", "label": "復号して確認した字幕のコマ数（各配置）", "unit": "frames", "stat": "count", "value": 2172},
+        {"metric": "cuts_within", "label": "カット別・行の途中の上下移動", "unit": "events", "stat": "count", "value": 3},
+        {"metric": "cuts_between", "label": "カット別・行の切り替わりの上下移動", "unit": "events", "stat": "count", "value": 0},
+        {"metric": "carry_within", "label": "指定位置を同じ行全体に手で延長・行の途中の上下移動", "unit": "events", "stat": "count", "value": 0},
+        {"metric": "carry_between", "label": "指定位置を同じ行全体に手で延長・行の切り替わりの上下移動", "unit": "events", "stat": "count", "value": 3},
+        {"metric": "fixed_within", "label": "前半の一部を行別に指定・行の途中の上下移動", "unit": "events", "stat": "count", "value": 0},
+        {"metric": "fixed_between", "label": "前半の一部を行別に指定・行の切り替わりの上下移動", "unit": "events", "stat": "count", "value": 1},
+        {"metric": "bottom_within", "label": "全行を下に統一・行の途中の上下移動", "unit": "events", "stat": "count", "value": 0},
+        {"metric": "bottom_between", "label": "全行を下に統一・行の切り替わりの上下移動", "unit": "events", "stat": "count", "value": 0},
+        {"metric": "timings", "label": "実測と事前表示のコマ番号が一致した箇所", "unit": "events", "stat": "count", "value": 7},
+        {"metric": "sheet_seconds", "label": "5 条件各 1 回の一覧作成の中央値", "unit": "seconds", "stat": "median", "value": 2.364}
+      ],
+      "headline": "行内の上下移動が 3 → 0 回でも、指定位置を同じ行全体に延ばすと行間が 0 → 3 回に。下に統一した例は両方 0 回。4 通りの計 7 箇所で事前表示と実測のコマが一致。",
+      "limitations": [
+        "同じ 1 曲で設定を変えた確認。100 px はこの解像度で上下の移動を探すための目安。事前表示は配置の指定から求め、距離で判定しない。",
+        "下に統一した例の推定枠との重なりは延べ 1,464 件中 0 件。人物全体や画面下の見せ場を隠さない保証はない。",
+        "表示する時刻は見直しの手がかり。短い空白がどれだけ必要か、左右の移動や文字数が与える印象は調べていない。"
+      ],
+      "not_measured": [
+        "他の素材での効果、好み、視線の実測、制作全体の短縮"
+      ],
+      "source": "非公開の試写と実行記録を集計。Windows、2 論理 CPU で一覧を各 1 回（2.34 / 2.36 / 2.38 / 2.35 / 2.44 秒）。2 例は本体の書き出しを再実行し、確認画像と動画のハッシュが従来の同配置のものと一致。"
     }
   ]
 }

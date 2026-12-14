@@ -60,6 +60,10 @@ def test_draft_encodes_transitions_painted_captions_and_audio(draft_inputs, tmp_
     assert line["ink_height_px"] >= 12
     assert line["cuts"]["first"]["placement"] == "bottom"
     assert line["cuts"]["second"]["placement"] == "top-right"
+    assert result["review_points"] == [
+        {"kind": "within_line", "frame": 10, "at_s": 1, "blank_frames": 0, "previous_line": "line",
+         "line": "line", "from": "bottom", "to": "top-right"}
+    ]
     assert set(p.name for p in out.iterdir()) == {*draft.OUTPUTS, ".lock"}
 
     raw = subprocess.check_output([media.ffmpeg(), "-v", "error", "-i", out / draft.VIDEO, "-an",
@@ -256,7 +260,75 @@ def test_draft_line_position_takes_priority_and_warns_on_actual_conflicts(draft_
     assert sha256(material / "cuts.json") == before
 
 
+def test_unsampled_line_gets_a_warning_and_actual_switch_times(draft_inputs, tmp_path):
+    material, out, font = draft_inputs
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": "a", "text": "A", "start_s": 0, "end_s": .6},
+        {"id": "b", "text": "B", "start_s": .6, "end_s": .7},
+        {"id": "c", "text": "C", "start_s": .8, "end_s": 1.6},
+        {"id": "d", "text": "D", "start_s": 1.6, "end_s": 2},
+    ]})
+    layout = tmp_path / "positions.json"
+    atomic_json(layout, {"line_placements": {"b": "top", "c": "bottom-right", "d": "bottom-left"},
+                         "avoid": {"first": [[0, 0, 1, 0.45]]}})
+    preview = draft.render(material, out, font=font, layout=layout, sheet_only=True)
+    assert preview["sampled_cuts"] == 2 and preview["checked_lines"] == 4
+    assert preview["warning_count"] == 1 and preview["warnings"][0].startswith("b:")
+    assert not (out / draft.VIDEO).exists() and not (out / draft.EVIDENCE).exists()
+    result = draft.render(material, out, font=font, layout=layout)
+    assert 6 not in result["sample_frames"]
+    assert result["warnings"] == preview["warnings"]
+    assert result["review_points"] == preview["review_points"]
+    assert result["review_points"] == [
+        {"kind": "between_lines", "frame": 6, "at_s": 0.6, "blank_frames": 0, "previous_line": "a",
+         "line": "b", "from": "bottom", "to": "top"},
+        {"kind": "between_lines", "frame": 8, "at_s": 0.8, "blank_frames": 1, "previous_line": "b",
+         "line": "c", "from": "top", "to": "bottom-right"},
+    ]
+    assert not result["repositioned_lines"]  # an edge change between phrases isn't movement within a line
+
+
+def test_extra_avoid_extends_a_frozen_cut_and_covers_the_dissolve(draft_inputs, tmp_path):
+    material, out, font = draft_inputs
+    cuts = material / "cuts.json"
+    data = json.loads(cuts.read_text(encoding="utf-8"))
+    original, extra = [0, 0, 1, 0.5], [0, 0.5, 1, 1]
+    data["cuts"][0]["avoid"] = [original]
+    atomic_json(cuts, data)
+    layout = tmp_path / "positions.json"
+    atomic_json(layout, {"avoid": {"first": [original, extra]}, "line_placements": {"line": "bottom"}})
+    before = (sha256(cuts), sha256(layout))
+    plan = draft.prepare(material, font=font, layout=layout)
+    assert plan.cuts[0].avoid == (tuple(original), tuple(extra))
+    result = draft.render(material, out, font=font, layout=layout, sheet_only=True)
+    assert result["warning_count"] == 2
+    assert all(cut in warning for cut, warning in zip(("first", "second"), result["warnings"], strict=True))
+    assert result["review_point_count"] == 0
+    assert before == (sha256(cuts), sha256(layout))
+
+
+def test_sheet_reports_total_but_limits_examples(draft_inputs, tmp_path):
+    material, out, font = draft_inputs
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": f"l{i}", "text": "a", "start_s": i / 10, "end_s": (i + 1) / 10} for i in range(20)
+    ]})
+    layout = tmp_path / "positions.json"
+    atomic_json(layout, {"line_placements": {f"l{i}": "top" for i in range(1, 20, 2)},
+                         "avoid": {k: [[0, 0, 1, 1]] for k in ("first", "second")}})
+    result = draft.render(material, out, font=font, layout=layout, sheet_only=True)
+    assert result["checked_lines"] == 20
+    assert result["review_point_count"] == 19 and result["warning_count"] == 20
+    assert [p["frame"] for p in result["review_points"]] == list(range(1, 7))
+    assert len(result["warnings"]) == 6
+
+
 @pytest.mark.parametrize("settings", [
+    {"avoid": {"missing": []}},
+    {"avoid": {"first": None}},
+    {"avoid": {"second": [[0, 0, 1, 2]]}},
+    {"avoid": {"second": [[0, 0, True, 1]]}},
+    {"avoid": {"second": [[0.3, 0, 0.3, 0.5]]}},
+    {"avoid": []},
     {"line_placements": {"absent": "top"}},
     {"line_placements": {"line": None}},
     {"line_placements": {"line": "above"}},

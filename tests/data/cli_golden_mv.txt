@@ -351,10 +351,10 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --font FONT           書体ファイル（省略時は素材内の fonts/ に 1 つ置く）
-  --layout LAYOUT       歌詞行・カットごとの字幕位置を指定する JSON
+  --layout LAYOUT       字幕位置や追加の保護範囲を指定する JSON
   --lyric-motion {flow,slide}
                         全文を表示したまま、読む順に明るくする flow（既定）または上下移動だけの slide
-  --sheet-only          動画を作らず配置確認用の layout.jpg だけを出す
+  --sheet-only          全行の配置を確認し、動画を作らず layout.jpg を出す
   --crf CRF             H.264 の画質（既定 17）
   --force               正常に作成できたら同名の出力を置き換える
 ---- arguments

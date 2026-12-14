@@ -21,10 +21,10 @@ def _fx_parser(commands):
     draft.add_argument("material", type=Path, help="カット表、歌詞、画像と PCM WAV のあるフォルダー")
     draft.add_argument("out", type=Path, help="素材の外にある出力先")
     draft.add_argument("--font", type=Path, help="書体ファイル（省略時は素材内の fonts/ に 1 つ置く）")
-    draft.add_argument("--layout", type=Path, help="歌詞行・カットごとの字幕位置を指定する JSON")
+    draft.add_argument("--layout", type=Path, help="字幕位置や追加の保護範囲を指定する JSON")
     draft.add_argument("--lyric-motion", choices=("flow", "slide"), default="flow",
                        help="全文を表示したまま、読む順に明るくする flow（既定）または上下移動だけの slide")
-    draft.add_argument("--sheet-only", action="store_true", help="動画を作らず配置確認用の layout.jpg だけを出す")
+    draft.add_argument("--sheet-only", action="store_true", help="全行の配置を確認し、動画を作らず layout.jpg を出す")
     draft.add_argument("--crf", type=int, default=17, help="H.264 の画質（既定 17）")
     draft.add_argument("--force", action="store_true", help="正常に作成できたら同名の出力を置き換える")
     quick = sub.add_parser("quick", help="one image -> a ready-to-render set: shot spec, timeline, hooks and plan.md "
