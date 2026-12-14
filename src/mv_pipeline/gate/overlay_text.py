@@ -16,7 +16,6 @@ gate.json に `"overlay": {"layers": "layers.json", "alpha": 26, "roles": ["main
   字の読みやすさや置き場の好みは判定しない。
 """
 import math
-from pathlib import Path
 from typing import NotRequired, TypedDict
 
 import numpy as np
@@ -87,22 +86,17 @@ class _Alpha:
 
     def __init__(self, layer, n_frames, size, fps):
         from ..fx import overlay
-        self.layer, self.size, self.fps, self.overlay = layer, size, fps, overlay
+        self.layer, self.fps, self.overlay = layer, fps, overlay
         options = layer["options"]
-        self.first = options["first_frame"]
         self.still = None
         self.stream = None
-        self.names: list[str] = []
-        self.by_number: dict[int, str] = {}
+        self.sequence = None
         self.position = -1
         self.current = None
         if layer["kind"] == "image":
             self.still = overlay._rgba(layer["path"], size, options)[..., 3].astype(np.float32)
         elif layer["kind"] == "frames":
-            if self.first is None:
-                self.names = [item["name"] for item in layer["files"]]
-            else:
-                self.by_number = {item["number"]: item["name"] for item in layer["files"]}
+            self.sequence = overlay._SequenceReader(layer, size, skip_clear=True)
         else:
             self.stream = overlay._layer_frames(layer, n_frames, size)
 
@@ -115,16 +109,13 @@ class _Alpha:
             return None
         if self.still is not None:
             alpha = self.still
-        elif self.stream is not None:
-            rgba = self._advance(index)
+        else:
+            if self.sequence is not None:
+                rgba = self.sequence.read(index)
+            else:
+                rgba = self._advance(index)
             if rgba is None:
                 return None
-            alpha = rgba[..., 3].astype(np.float32)
-        else:
-            name = self.names[index] if self.first is None else self.by_number.get(self.first + index)
-            if name is None:
-                return None
-            rgba = overlay._rgba(Path(layer["path"]) / name, self.size, layer["options"], f"連番のコマ {name}")
             alpha = rgba[..., 3].astype(np.float32)
         return alpha if weight == 1.0 else alpha * np.float32(weight)
 
