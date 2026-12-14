@@ -1424,13 +1424,14 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "workflow_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["plan", "prepare", "check", "omit", "restore"], "required": true, "metavar": null}
 ==== mv workflow plan
-usage: mv workflow plan [-h] --purpose {lyric-mv,dance-edit,fx-timeline} [--out OUT] [--lyrics | --no-lyrics] [--inspection {optional,required}] target
+usage: mv workflow plan [-h] [--brief] --purpose {lyric-mv,dance-edit,fx-timeline} [--out OUT] [--lyrics | --no-lyrics] [--inspection {optional,required}] target
 
 positional arguments:
   target                MV project directory, dance spec, or fx timeline JSON
 
 options:
   -h, --help            show this help message and exit
+  --brief               save the full plan and print only the path and stage names
   --purpose {lyric-mv,dance-edit,fx-timeline}
   --out OUT             workflow JSON path (default: beside the target)
   --lyrics, --no-lyrics
@@ -1440,6 +1441,7 @@ options:
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "target", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--purpose"], "dest": "purpose", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["lyric-mv", "dance-edit", "fx-timeline"], "required": true, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--lyrics", "--no-lyrics"], "dest": "lyrics", "action": "BooleanOptionalAction", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
@@ -1509,13 +1511,14 @@ options:
 {"options": ["--lyrics", "--no-lyrics"], "dest": "lyrics", "action": "BooleanOptionalAction", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--inspection"], "dest": "inspection", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["optional", "required"], "required": false, "metavar": null}
 ==== mv workflow check
-usage: mv workflow check [-h] [--run RUN] [--gate-config GATE_CONFIG] [--fx-evidence FX_EVIDENCE] [--out OUT] [--inspect-report INSPECT_REPORT] plan
+usage: mv workflow check [-h] [--brief] [--run RUN] [--gate-config GATE_CONFIG] [--fx-evidence FX_EVIDENCE] [--out OUT] [--inspect-report INSPECT_REPORT] plan
 
 positional arguments:
   plan
 
 options:
   -h, --help            show this help message and exit
+  --brief               print stage status, gate warnings and next step; --out still saves the full report
   --run RUN             render run directory (required for dance edits)
   --gate-config GATE_CONFIG
                         gate config for this dance run; checks are rerun
@@ -1527,6 +1530,7 @@ options:
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "plan", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--run"], "dest": "run", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--gate-config"], "dest": "gate_config", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--fx-evidence"], "dest": "fx_evidence", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}

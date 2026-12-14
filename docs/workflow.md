@@ -4,6 +4,19 @@
 
 計画は `contracts/` の既存データと別の JSON に保存する。解析・同期・演出・描画は既存コマンドで進める。`workflow check` の結果は工程の充足状況であり、作品の採用や実曲での同期精度の保証ではない。
 
+素材とカット表、歌詞時刻がそろい、目的が[字幕位置や動きの試写](recipes/lyric-mv-draft.md)なら `mv fx draft` で確認できる。この試写の検査は本制作の工程完了には数えない。
+
+### 保存した記録から要点を確認する
+
+`plan --brief` は計画を保存し、必須・任意の工程名と保存先を表示する。`check --brief` は通常どおり検査し、各工程の状態、理由付きの省略、gate の注意や未実施、次の対応を表示する。長い説明は短くなる。詳細を手元に残すには `--out` を併用する。
+
+```sh
+uv run mv workflow plan P/timeline.json --purpose fx-timeline --lyrics --brief
+uv run mv workflow check P/workflow.json --out P/check --brief
+```
+
+`P/check/workflow_report.json` と Markdown は全文。終了コードは通常と同じで、失敗や必須工程の不足なら 1。`--response-json` を付けた場合は他のコマンドと同様、`--brief` を併用しても構造化した全文を返す。
+
 ## 1. 目的を選び、必要な入力と順番を読む
 
 ```sh

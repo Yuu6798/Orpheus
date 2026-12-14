@@ -3838,6 +3838,30 @@
         "別の素材での再現性、視聴者が感じる読みやすさ、AI 参加者の総作業時間"
       ],
       "source": "手元の出力と実行記録から集計。行別の flow は 49.636 / 50.007 / 50.209 秒、動画のハッシュが 3 回一致。代表の 1 本で固定の技術検査に合格。"
+    },
+    {
+      "id": "eval.workflow.brief.2026-12-14",
+      "date": "2026-12-14",
+      "recorded_on": "2026-12-14",
+      "kind": "static_proxy",
+      "question": "工程計画と確認の出力を短くしても、保存した根拠と注意事項を追えるか",
+      "targets": ["mv.workflow.plan", "mv.workflow.check", "workflow.lyric_mv_fx"],
+      "design": "本編用の下書き比較で実際に使われた 3 件の歌詞付き fx-timeline を Windows で再確認。計画と確認それぞれで with は --brief、without は既定の JSON。UTF-8 の標準出力を計測。計画ファイルはバイト列、確認は --out の保存結果と既定出力の JSON 全体を比較。入力を欠いた別の例も実行した。",
+      "results": [
+        {"metric": "plan_bytes", "label": "計画の出力（3 件の合計）", "unit": "bytes", "stat": "total", "with": 1020, "without": 10701, "ratio": 0.1},
+        {"metric": "check_bytes", "label": "完了時の確認出力（3 件の合計）", "unit": "bytes", "stat": "total", "with": 2474, "without": 75679, "ratio": 0.03},
+        {"metric": "incomplete_bytes", "label": "入力が足りないときの確認出力（1 件）", "unit": "bytes", "stat": "total", "with": 955, "without": 8876, "ratio": 0.11},
+        {"metric": "review_checks", "label": "出力に残した警告・未実施の項目（3 件の合計）", "unit": "checks", "stat": "count", "value": 14}
+      ],
+      "headline": "3 件合計で計画 10,701 → 1,020 バイト、工程確認 75,679 → 2,474 バイト。確認用の JSON 全体が一致し、警告・未実施 14 件の項目名と状態を表示。",
+      "limitations": [
+        "表示量はファイル名や絶対パスの長さ、警告の内容で変わる。各説明は 120 字までで、全項目の根拠を見るには詳細の参照が必要。",
+        "同じ楽曲とカット表の 3 例。入力不足の例は合成した 1 件。"
+      ],
+      "not_measured": [
+        "参加者の消費トークン、全文を開き直す頻度、理解度、制作時間"
+      ],
+      "source": "手元で同じ計画を使って両方の表示を照合。入力不足はどちらも終了コード 1。完了した 3 件も作品採用は false。"
     }
   ]
 }
