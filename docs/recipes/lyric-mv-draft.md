@@ -62,4 +62,6 @@ uv run --no-sync mv fx draft MATERIAL OUT
 
 音付きの `draft.mp4`（H.264 / AAC）、確認用の `draft.jpg`、確認と省略事項の `report.json`、入力のハッシュと行ごとの描画範囲を記録した `draft.evidence.json` が出る。`--crf` は 0～51（既定 17）。記録にはローカルのパスを含む。
 
+同じ試写を後で見比べるときは、元の MP4 と記録を残し、別の出力先に書き出す。入力が同じでも、[圧縮に使うスレッド数の違いで MP4 が変わる場合がある](../evaluations.md#本制作の入力を使った処理別の再計測)。
+
 `technical_pass` は復号、形式、コマ数と描画記録などの確認。`warnings` で保護範囲との重なりを確認し、動画を再生して読みやすさ・動き・歌唱との同期を判断する。下書きの採用は `human_review: pending` のまま。工程別の証拠が必要な制作は [fx のレシピ](lyric-mv.md) に進む。
