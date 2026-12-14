@@ -60,7 +60,9 @@ MV_OVERRIDES = {
                          "orpheus-start", "Start-Orpheus.cmd", "起動画面", "制作画面",
                          "Orpheusを初めて使う", "12秒のデモ", "画面でファイルを選ぶ", "パソコンでMVを始める",
                          "GUIで歌詞動画", "動画作成のGUI", "スターターを起動", "コマンドを使わずにMV",
-                         "歌詞のデモ", "素材がなくてもMV", "画面で動画を作る", "MVのデモ動画",
+                         "歌詞のデモ", "歌詞MVのデモ", "歌詞付きMVのデモ", "歌詞つきMVのデモ",
+                         "歌詞付き MV のデモ", "歌詞つき MV のデモ", "MVのデモ", "MV のデモ",
+                         "素材がなくてもMV", "画面で動画を作る", "MVのデモ動画",
                          "Windowsで歌詞動画を作りたい", "初めて歌詞動画", "歌詞動画のデモ", "MVの作成画面",
                          "曲と静止画を選ぶ", "素材を用意せずにMV", "画面を開いて曲を選ぶ", "手元の素材で作る"]},
     "mora-draft": {"domain": "audio", "maturity": "experimental", "docs": "docs/mora-draft.md",
@@ -115,6 +117,10 @@ MV_COMMAND_OVERRIDES = {
     ("inspect", "demo"): {"aliases": ["検品のデモ"]},
     ("workflow", "prepare"): {
         "aliases": ["既存runから設定を補完", "実素材の設定を準備", "不足入力と再開方法", "設定の組立て", "prepare"],
+    },
+    ("fx", "draft"): {
+        "docs": "docs/recipes/lyric-mv-draft.md",
+        "aliases": ["カット表から下書き", "字幕付きの仮編集"],
     },
     ("fx", "quick"): {
         "docs": "docs/recipes/one-image.md",
@@ -301,6 +307,8 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
     },
     ("fx", "timeline", "render"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("fx", "timeline", "new"): {},                 # spec を読んで timeline.json を書くだけ（送信・外部プロセスなし）
+    ("fx", "draft"): {"external_process": "always", "tools": ["ffmpeg"],
+                      "external_process_note": "動画の書き出しと復号に FFmpeg を使う。--sheet-only は静止画の確認のみ"},
     ("fx", "quick"): {"external_process": "opt-in", "tools": ["ffmpeg"],
                       "external_process_note": "--render で動画を書き出すときだけFFmpegを使う（一式と--previewの静止画は使わない）"},
     ("dance", "render"): {"external_process": "always", "tools": ["ffmpeg"]},
@@ -812,11 +820,11 @@ def _ngrams_norm(norm_text: str, n=2) -> frozenset[str]:
     return frozenset(compact[i:i+n] for i in range(max(0, len(compact)-n+1))) if len(compact) >= n else (frozenset((compact,)) if compact else frozenset())
 
 
-# An overlapping Japanese verb alone is not evidence for a specific object.
+# A shared action or the generic request for a demo alone does not identify a specific object.
 # For example, 「歌詞のタイミングを直す」 and 「視線を直す」 only share 「を直す」.
 _ACTION_GRAMS = frozenset().union(*(_ngrams_norm(text) for text in (
     "を直す", "を直したい", "を作る", "を作りたい", "を確認", "を調べる", "を仕上げる", "したい",
-    "に合わせて", "を合わせる", "を合成", "をつなぐ", "を探す", "が消える", "を受け取る", "してほしい",
+    "に合わせて", "を合わせる", "を合成", "をつなぐ", "を探す", "が消える", "を受け取る", "してほしい", "のデモ",
 )))
 
 

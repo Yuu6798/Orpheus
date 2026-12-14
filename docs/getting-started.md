@@ -24,6 +24,7 @@ Windows 制作体験版の初回起動にはインターネット接続と、uv 
 | 口の動きと文字を合わせたい | [発音と文字の台本を調整](cue-editor.md) → [背景に口を置いて試写](cue-movie.md) |
 | 直す前の版を残しておきたい | [試写の履歴](song-history.md) でまとめて保管 → 中身を照合 → 必要な版だけ復元 |
 | 1 枚の絵や数枚の写真を動画にしたい | [1 枚の絵に動きを付ける](recipes/one-image.md) または [歌詞付きの縦動画](recipes/stills-shorts.md) |
+| カット表と歌詞の時刻が決まっている | [下書きの作り方](recipes/lyric-mv-draft.md) → `--sheet-only` で配置を確認 → 音付きで試写 |
 | 場面や演出を自分で組みたい | [歌詞付き MV の通し例](recipes/lyric-mv.md) → [工程の計画と確認](workflow.md) |
 | 歌詞の遅れや顔との重なりを調べたい | [書き出し前の検査](gate.md) → [動画の検品](inspect.md) |
 | 3D の操作を探したい | [追加の準備](setup.md) → `uv run --no-sync model3d ops render --brief` → 必要な操作だけ [詳しく読む](capabilities.md) |
