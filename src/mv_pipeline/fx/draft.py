@@ -16,7 +16,7 @@ from .. import encode
 from ..io import PipelineError, atomic_json, sha256
 from ..runner import project_lock
 from ..validate import require
-from .draft_captions import paint, typesetter
+from .draft_captions import paint, positions, typesetter
 from .draft_input import fingerprint, prepare
 from .probe import check_video
 
@@ -131,6 +131,11 @@ def _frame_stream(plan, sheet, drawn, preview):
             if index in sheet.samples:
                 sheet.add(index, frame, plan.fps)
             yield frame
+    if preview:
+        # A short line or a skipped cut can be absent from every thumbnail.
+        for line in plan.lines:
+            if not drawn[line.id]["cuts"]:
+                drawn[line.id]["cuts"].update(positions(line, glyph(line), plan))
 
 
 def _targets(plan, out, names, force):
@@ -179,6 +184,34 @@ def _verify(video, plan, drawn):
     return check
 
 
+def _layout_review(plan, drawn):
+    """Locate layout changes, without judging the placement or the length of a pause."""
+    warnings = [f"{key}: 字幕が指定した保護領域に掛かります（{cut_id}）"
+                for key, row in drawn.items() for cut_id, loc in row["cuts"].items() if loc["overlaps_avoid"]]
+    moved = [key for key, row in drawn.items() if len({loc["placement"] for loc in row["cuts"].values()}) > 1]
+    if moved:
+        warnings.append("同じ歌詞行の途中で位置が変わります。line_placements で行全体に指定できます（"
+                        + ", ".join(moved) + "）")
+    starts = {cut.id: cut.start for cut in plan.cuts}
+    changes = []
+    previous = None
+    for line in plan.lines:
+        for cut_id, loc in drawn[line.id]["cuts"].items():
+            placement = loc["placement"]
+            if previous is not None:
+                before, origin = previous
+                same = before.id == line.id
+                # Across lines only a change of vertical anchor is reported.
+                if (same and origin != placement) or origin.startswith("top") != placement.startswith("top"):
+                    frame = max(line.start, starts[cut_id])
+                    changes.append({"kind": "within_line" if same else "between_lines",
+                                    "frame": frame, "at_s": round(float(frame / plan.fps), 6),
+                                    "blank_frames": 0 if same else line.start - before.end,
+                                    "previous_line": before.id, "line": line.id, "from": origin, "to": placement})
+            previous = line, placement
+    return warnings, moved, changes
+
+
 def _encode(staged, out, plan, crf, frames, drawn, sheet, started):
     audio = {"path": plan.audio, "start": 0.0, "duration": plan.samples / plan.rate, "fade_in": 0, "fade_out": 0}
     render_log = encode.write_video(staged / VIDEO, frames, plan.size, float(plan.fps), crf, plan.frames, audio)
@@ -186,12 +219,7 @@ def _encode(staged, out, plan, crf, frames, drawn, sheet, started):
     check = _verify(staged / VIDEO, plan, drawn)
     verify_seconds = round(time.monotonic() - verify_started, 3)
     sheet.image.save(staged / SHEET, quality=92)
-    warnings = [f"{key}: 字幕が指定した保護領域に掛かります（{cut_id}）"
-                for key, row in drawn.items() for cut_id, loc in row["cuts"].items() if loc["overlaps_avoid"]]
-    moved = [key for key, row in drawn.items() if len({loc["placement"] for loc in row["cuts"].values()}) > 1]
-    if moved:
-        warnings.append("同じ歌詞行の途中で位置が変わります。line_placements で行全体に指定できます（"
-                        + ", ".join(moved) + "）")
+    warnings, moved, changes = _layout_review(plan, drawn)
     report = {"tools": ["Orpheus mv fx draft", "OpenCV", "Pillow", "FFmpeg"],
               "skipped": ["歌唱との同期、字形の正しさ、読みやすさ、顔との重なりの目視・試聴確認"],
               "notes": [f"映像 {plan.frames} コマと音声が復号でき、{len(plan.lines)} 行の字幕を指定区間に描きました。",
@@ -203,7 +231,7 @@ def _encode(staged, out, plan, crf, frames, drawn, sheet, started):
         "evidence": str(out / EVIDENCE), "sheet": str(out / SHEET), "sample_frames": sorted(sheet.samples),
         "video_sha256": sha256(staged / VIDEO), "report_sha256": sha256(staged / REPORT), "sheet_sha256": sha256(staged / SHEET),
         "technical_pass": True, "human_review": "pending", "warnings": warnings,
-        "lyric_motion": plan.motion, "repositioned_lines": moved,
+        "lyric_motion": plan.motion, "repositioned_lines": moved, "review_points": changes,
         "frames": plan.frames, "fps": float(plan.fps), "size": list(plan.size), "crf": crf,
         "seconds": round(time.monotonic() - started, 3), "timing_scope": "through staged video verification and review sheet",
         "encode_seconds": render_log["seconds"], "verify_seconds": verify_seconds, "verification": check,
@@ -236,8 +264,11 @@ def render(material, out, *, font=None, layout=None, crf=17, sheet_only=False, f
             for _ in frames:
                 pass
             sheet.image.save(staged / PREVIEW, quality=92)
+            warnings, _, changes = _layout_review(plan, drawn)
             result = {"sheet": str(out / PREVIEW), "sampled_cuts": len(sheet.samples), "cuts": len(plan.cuts),
-                      "encoded": False}
+                      "encoded": False, "checked_lines": len(plan.lines),
+                      "warning_count": len(warnings), "warnings": warnings[:6],
+                      "review_point_count": len(changes), "review_points": changes[:6]}
         else:
             result = _encode(staged, out, plan, crf, frames, drawn, sheet, started)
         for path, digest in plan.inputs.items():

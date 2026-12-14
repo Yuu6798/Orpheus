@@ -46,8 +46,8 @@ uv run --no-sync mv fx draft MATERIAL OUT
 
 ## 字幕を直して試写する
 
-1. `--sheet-only` の `OUT/layout.jpg` で配置を見る。最大 36 カットから各 1 コマを選ぶ。全行、切り替えの瞬間、動きの確認には動画も使う。
-2. 隠したくない範囲はカットの `avoid` に、**出力画面**を基準にした 0～1 の `[左, 上, 右, 下]` の配列で指定する。顔の自動検出は行わない。
+1. `--sheet-only` の `OUT/layout.jpg` で配置を見る。最大 36 カットから各 1 コマを選ぶ。表示しきれない歌詞も全行の配置を調べ、保護範囲との重なりと、見直す時刻を標準出力に示す。
+2. 隠したくない範囲はカットの `avoid` に、**出力画面**を基準にした 0～1 の `[左, 上, 右, 下]` の配列で指定する。元のカット表を保つには、次の `positions.json` に `{"avoid":{"room":[[0.2,0.55,0.8,1]]}}` と書く。両方に指定した範囲を合わせて使う。顔の自動検出は行わない。
 3. 同じ行の途中で読む場所を変えたくないときは、`positions.json` に `{"line_placements":{"P02":"top"}}` を保存し、上の両コマンドに `--layout positions.json` を付ける。カット単位なら `{"placements":{"room":"top"}}`。両方を指定でき、優先順は行、カット、素材の `placement`、自動配置の順。位置は `bottom`（既定）、`top`、`bottom-left`、`bottom-right`、`top-left`、`top-right`。
 4. 同じ出力を作り直すときは別の出力先か `--force` を使う。動画の検査に失敗した場合は直前の動画を残す。一覧だけの実行で動画は置き換わらない。
 
@@ -57,7 +57,8 @@ uv run --no-sync mv fx draft MATERIAL OUT
 
 - 自動配置は、同じ行に関わるカットを通じて `avoid` を避けられる位置を優先する。溶け込み中は直前の絵も対象。共通の空きがなければ各カットで重なりが最も小さい位置を選ぶ。
 - 上下移動だけにする場合は `--lyric-motion slide`。従来のカットごとの自動配置を使う。どちらでも行単位で位置を固定できる。
-- `draft.evidence.json` の `repositioned_lines` は、行の途中で表示位置が変わる行の ID。保護範囲との重なりとあわせて `warnings` から見直せる。連続する行の読み始めが遠く離れていないかは動画で確認する。
+- `review_points` は、行の途中で指定位置が変わるコマ（`within_line`）と、次の行で上と下が入れ替わるコマ（`between_lines`）。`at_s` は変更後の最初の秒、`frame` は 0 始まりのコマ、`blank_frames` は直前の空白コマ数。例えば `at_s` が 12 なら 11 秒ごろから再生し、目で追えるかを確かめる。左右だけが変わる行間や、文字の出入りの動きは含まない。
+- `--sheet-only` は `warnings` と `review_points` を各 6 件まで表示し、総数を `warning_count` と `review_point_count` に示す。動画を作ると `draft.evidence.json` に全件と、行内で位置が変わる行の ID（`repositioned_lines`）が残る。
 
 音付きの `draft.mp4`（H.264 / AAC）、確認用の `draft.jpg`、確認と省略事項の `report.json`、入力のハッシュと行ごとの描画範囲を記録した `draft.evidence.json` が出る。`--crf` は 0～51（既定 17）。記録にはローカルのパスを含む。
 

@@ -89,21 +89,20 @@ def _audio(path):
     return samples, rate, channels
 
 
-def _placements(path):
+def _layout(path):
     if path is None:
-        return {}, {}
+        return {}, {}, {}
     data = _json(path)
-    require(data and set(data) <= {"placements", "line_placements"}
+    require(data and set(data) <= {"placements", "line_placements", "avoid"}
             and all(isinstance(group, dict) for group in data.values()),
-            "--layout には placements または line_placements を持つ JSON を指定してください")
-    for group in data.values():
+            "--layout には placements、line_placements、avoid のいずれかを持つ JSON を指定してください")
+    for group in (data.get("placements", {}), data.get("line_placements", {})):
         for key, position in group.items():
             require(position in POSITIONS, f"{key} の字幕位置を確認してください: {', '.join(POSITIONS)}")
-    return data.get("placements", {}), data.get("line_placements", {})
+    return data.get("placements", {}), data.get("line_placements", {}), data.get("avoid", {})
 
 
-def _boxes(row, key):
-    boxes = row.get("avoid", [])
+def _boxes(boxes, key):
     require(isinstance(boxes, list), f"{key}.avoid は矩形の配列にしてください")
     for box in boxes:
         require(isinstance(box, list) and len(box) == 4 and all(type(v) in (int, float) for v in box)
@@ -112,10 +111,10 @@ def _boxes(row, key):
         yield tuple(box)
 
 
-def _cuts(data, material, fps, frames, placements):
+def _cuts(data, material, fps, frames, placements, extra_boxes):
     cuts = []
     rows = list(_rows(data, "cuts"))
-    unknown = set(placements) - {key for key, _ in rows}
+    unknown = (set(placements) | set(extra_boxes)) - {key for key, _ in rows}
     require(not unknown, f"配置に未知のカットがあります: {', '.join(sorted(unknown))}")
     starts = [_seconds(row.get("start_s"), f"{key}.start_s") for key, row in rows]
     require(starts[0] == 0, "最初のカットは 0 秒から始めてください")
@@ -138,7 +137,11 @@ def _cuts(data, material, fps, frames, placements):
         placement = placements.get(key, row.get("placement"))
         require(placement is None or placement in POSITIONS,
                 f"{key} の字幕位置を確認してください: {', '.join(POSITIONS)}")
-        cuts.append(Cut(key, image, start, end, move, fade, placement, tuple(_boxes(row, key))))
+        boxes = tuple(_boxes(row.get("avoid", []), key))
+        if key in extra_boxes:
+            # A sidecar can only add protection. Overlapping input sources may repeat a rectangle.
+            boxes = tuple(dict.fromkeys((*boxes, *_boxes(extra_boxes[key], key))))
+        cuts.append(Cut(key, image, start, end, move, fade, placement, boxes))
     return cuts
 
 
@@ -207,8 +210,8 @@ def prepare(material, *, font=None, layout=None, motion="flow"):
     if "duration_s" in data:
         require(abs(_seconds(data["duration_s"], "duration_s") - duration) <= 1 / (2 * fps),
                 "cuts.json の duration_s が WAV の尺と一致しません")
-    cut_positions, line_positions = _placements(layout)
-    cuts = _cuts(data, material, fps, frames, cut_positions)
+    cut_positions, line_positions, extra_boxes = _layout(layout)
+    cuts = _cuts(data, material, fps, frames, cut_positions, extra_boxes)
     lines = _lines(_json(lyrics), fps, frames, duration, line_positions)
     inputs.update({p: fingerprint(p) for p in sorted({c.image for c in cuts} - paths)})
     return Plan(material, audio, font, tuple(size), fps, frames, samples, rate, channels, cuts, lines, inputs, motion)

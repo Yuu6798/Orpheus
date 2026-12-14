@@ -166,7 +166,7 @@ def _overlap(placement, boxes, glyph, plan):
                for l, t, r, b in boxes)
 
 
-def _positions(line, glyph, plan):
+def positions(line, glyph, plan):
     """Keep one reading position across cuts when safe. Explicit line overrides beat cut overrides."""
     first = bisect_right(plan.cuts, line.start, key=lambda c: c.end)
     rows = []
@@ -217,10 +217,10 @@ def _flow(glyph, line, index, plan):
 
 
 def paint(frame, index, line, cut, glyph, plan, record):
-    positions = record["cuts"]
-    if not positions:
-        positions.update(_positions(line, glyph, plan))
-    entry = positions[cut.id]
+    placements = record["cuts"]
+    if not placements:
+        placements.update(positions(line, glyph, plan))
+    entry = placements[cut.id]
     x, y = _origin(entry["placement"], glyph, plan)
     if plan.motion == "flow":
         image, dx, dy = _flow(glyph, line, index, plan)
