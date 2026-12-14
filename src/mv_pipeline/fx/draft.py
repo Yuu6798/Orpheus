@@ -4,9 +4,11 @@ import os
 import shutil
 import tempfile
 import time
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
+from collections.abc import Sequence
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import cv2
 import numpy as np
@@ -16,8 +18,8 @@ from .. import encode
 from ..io import PipelineError, atomic_json, sha256
 from ..runner import project_lock
 from ..validate import require
-from .draft_captions import paint, positions, typesetter
-from .draft_input import fingerprint, prepare
+from .draft_captions import effective_avoid_boxes, paint, positions, safe_positions, typesetter
+from .draft_input import Plan, camera_matrix, fingerprint, prepare, prepare_candidates
 from .probe import check_video
 
 VIDEO = "draft.mp4"
@@ -46,39 +48,170 @@ def _plate(cut, expected):
 
 
 def _camera(plate, size, move, progress):
-    width, height = size
     source_h, source_w = plate.shape[:2]
-    center_x, center_y = (source_w - 1) / 2, (source_h - 1) / 2
-    scale = max(width / source_w, height / source_h)
-    if move in ("push_in", "pull_out"):
-        scale *= 1 + 0.07 * (progress if move == "push_in" else 1 - progress)
-    elif move in ("pan_left", "pan_right"):
-        scale = max(scale, width / (source_w * 0.95))
-        center_x += source_w * 0.05 * (progress - 0.5) * (1 if move == "pan_right" else -1)
-    elif move in ("pan_up", "pan_down"):
-        scale = max(scale, height / (source_h * 0.95))
-        center_y += source_h * 0.05 * (progress - 0.5) * (1 if move == "pan_down" else -1)
-    matrix = np.array(((scale, 0.0, (width - 1) / 2 - scale * center_x),
-                       (0.0, scale, (height - 1) / 2 - scale * center_y)))
+    scale, tx, ty = camera_matrix((source_w, source_h), size, move, progress)
+    matrix = np.array(((scale, 0.0, tx), (0.0, scale, ty)))
     return cv2.warpAffine(plate, matrix, size, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
 
-def _sample(cut, lines):
-    """Prefer the longest visible lyric span after the transition."""
-    start = cut.start + cut.fade
-    a, b = max(((max(start, line.start), min(cut.end, line.end)) for line in lines),
-               key=lambda span: span[1] - span[0])
-    if a >= b:
-        a, b = start, cut.end
-    return (a + b - 1) // 2
+def _ascii_tag(text: str, prefix: str, index: int) -> str:
+    return text if text.isascii() else f"{prefix}{index + 1:02d}"
+
+
+def _draw_guides(
+    frame: np.ndarray, avoid_boxes: Sequence[tuple[float, float, float, float]], show_grid: bool,
+    fade_boxes: Sequence[tuple[float, float, float, float]] = (),
+) -> np.ndarray:
+    """Overlay output-screen 0..1 coordinate ticks and avoid boxes on a preview copy only."""
+    if not show_grid and not avoid_boxes and not fade_boxes:
+        return frame
+    out = frame.copy()
+    h, w = out.shape[:2]
+    if show_grid:
+        for step in (0.2, 0.4, 0.6, 0.8):
+            gx = min(w - 1, max(0, round(w * step)))
+            gy = min(h - 1, max(0, round(h * step)))
+            out[0:h:4, gx] = (120, 230, 220)
+            out[2:h:4, gx] = (20, 30, 45)
+            out[gy, 0:w:4] = (120, 230, 220)
+            out[gy, 2:w:4] = (20, 30, 45)
+    for left, top, right, bottom in fade_boxes:
+        x0, y0 = max(0, round(left * w)), max(0, round(top * h))
+        x1, y1 = min(w - 1, round(right * w)), min(h - 1, round(bottom * h))
+        cv2.rectangle(out, (x0, y0), (x1, y1), (245, 195, 75), max(1, round(min(w, h) * 0.003)))
+    for left, top, right, bottom in avoid_boxes:
+        x0, y0 = max(0, round(left * w)), max(0, round(top * h))
+        x1, y1 = min(w - 1, round(right * w)), min(h - 1, round(bottom * h))
+        cv2.rectangle(out, (x0, y0), (x1, y1), (255, 132, 96), max(1, round(min(w, h) * 0.004)))
+    if show_grid:
+        pil = Image.fromarray(out)
+        draw = ImageDraw.Draw(pil)
+        font = ImageFont.load_default(size=max(10, round(min(w, h) * 0.026)))
+        for step in (0.2, 0.4, 0.6, 0.8):
+            gx = min(w - 24, max(2, round(w * step) + 3))
+            gy = min(h - 16, max(2, round(h * step) + 2))
+            tag = f"{step:.1f}"
+            draw.text((gx + 1, 3), tag, fill=(15, 20, 30), font=font)
+            draw.text((gx, 2), tag, fill=(140, 245, 230), font=font)
+            draw.text((4, gy + 1), tag, fill=(15, 20, 30), font=font)
+            draw.text((3, gy), tag, fill=(140, 245, 230), font=font)
+        out = np.asarray(pil)
+    return out
+
+
+def _cut_line_samples(plan: Plan) -> list[tuple[int, int, str | None]]:
+    """Sample every (cut, lyric line) span plus lyric-free cuts, capped evenly to 36 frames."""
+    segments: list[tuple[int, int, str | None]] = []
+    seen_frames: set[int] = set()
+    for cut_idx, cut in enumerate(plan.cuts):
+        matched = False
+        first = bisect_right(plan.lines, cut.start, key=lambda ln: ln.end)
+        for line in plan.lines[first:]:
+            if line.start >= cut.end:
+                break
+            a = max(cut.start + cut.fade, line.start)
+            b = min(cut.end, line.end)
+            if a >= b:
+                a, b = max(cut.start, line.start), min(cut.end, line.end)
+            if a < b:
+                matched = True
+                frame_idx = (a + b - 1) // 2
+                if frame_idx not in seen_frames:
+                    seen_frames.add(frame_idx)
+                    segments.append((frame_idx, cut_idx, line.id))
+        if not matched:
+            frame_idx = (cut.start + cut.fade + cut.end - 1) // 2
+            if frame_idx not in seen_frames:
+                seen_frames.add(frame_idx)
+                segments.append((frame_idx, cut_idx, None))
+    segments.sort(key=lambda item: item[0])
+    if len(segments) <= 36:
+        return segments
+    chosen = np.linspace(0, len(segments) - 1, 36, dtype=int)
+    return [segments[int(i)] for i in chosen]
+
+
+def _line_samples(plan: Plan) -> list[tuple[int, int, str | None]]:
+    """Sample every (line, cut) intersection so no short lyric line is hidden from layout review."""
+    return _cut_line_samples(plan)
+
+
+def _background_at(plan: Plan, cut_idx: int, frame_idx: int, plate_cache: dict[Path, np.ndarray]) -> np.ndarray:
+    """Render exact background frame at frame_idx (including xfade from previous cut) without full-stream decode."""
+    cut = plan.cuts[cut_idx]
+    if cut.image not in plate_cache:
+        plate_cache[cut.image] = _plate(cut, plan.inputs[cut.image])
+    plate = plate_cache[cut.image]
+    local = frame_idx - cut.start
+    progress = 0.0 if cut.move == "hold" else local / max(1, cut.end - cut.start - 1)
+    frame = _camera(plate, plan.size, cut.move, progress)
+    if local < cut.fade:
+        if cut_idx == 0:
+            raise PipelineError(f"{cut.id} の xfade に使う前のカットがありません")
+        prev_cut = plan.cuts[cut_idx - 1]
+        if prev_cut.image not in plate_cache:
+            plate_cache[prev_cut.image] = _plate(prev_cut, plan.inputs[prev_cut.image])
+        prev_progress = 0.0 if prev_cut.move == "hold" else 1.0
+        prev_frame = _camera(plate_cache[prev_cut.image], plan.size, prev_cut.move, prev_progress)
+        alpha = local / cut.fade
+        frame = cv2.addWeighted(prev_frame, 1 - alpha, frame, alpha, 0)
+    return frame
+
+
+def _summarize_lines(plan: Plan, drawn: dict[str, dict[str, Any]], glyph_fn) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for line in plan.lines:
+        cuts_map = drawn[line.id]["cuts"]
+        placements = [loc["placement"] for loc in cuts_map.values()]
+        unique = list(dict.fromkeys(placements))
+        overlaps = any(loc["overlaps_avoid"] for loc in cuts_map.values())
+        safe, has_avoid = safe_positions(line, glyph_fn(line), plan)
+        chosen_pos = (
+            unique[0] if len(unique) == 1 else {cid: loc["placement"] for cid, loc in cuts_map.items()}
+        )
+        entry: dict[str, Any] = {
+            "id": line.id,
+            "frames": [line.start, line.end],
+            "cuts": list(cuts_map),
+            "placement": chosen_pos,
+            "overlaps_avoid": overlaps,
+        }
+        if has_avoid:
+            entry["safe_placements"] = safe
+        rows.append(entry)
+    return rows
+
+
+def _sampled_metadata(
+    plan: Plan, samples_map: dict[int, tuple[int, int]], drawn: dict[str, dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    items: list[dict[str, Any]] = []
+    seen_lines: set[str] = set()
+    for frame_idx, (slot, cut_i) in sorted(samples_map.items(), key=lambda kv: kv[1][0]):
+        cut = plan.cuts[cut_i]
+        active = next((ln for ln in plan.lines if ln.start <= frame_idx < ln.end), None)
+        placement = None
+        if active is not None:
+            seen_lines.add(active.id)
+            placement = drawn[active.id]["cuts"].get(cut.id, {}).get("placement")
+        items.append({
+            "tile": slot + 1,
+            "cut": cut.id,
+            "frame": frame_idx,
+            "at_s": round(float(frame_idx / plan.fps), 3),
+            "line": None if active is None else active.id,
+            "placement": placement,
+        })
+    unsampled = [line.id for line in plan.lines if line.id not in seen_lines]
+    return items, unsampled
 
 
 class _Sheet:
-    """Up to 36 review frames. Never keep all full-resolution frames in memory."""
+    """Up to 36 review frames covering all (cut, lyric) spans when <= 36."""
     def __init__(self, plan):
-        count = min(36, len(plan.cuts))
-        chosen = np.linspace(0, len(plan.cuts) - 1, count, dtype=int)
-        self.samples = {_sample(plan.cuts[i], plan.lines): (slot, int(i)) for slot, i in enumerate(chosen)}
+        rows = _cut_line_samples(plan)
+        count = len(rows)
+        self.samples = {frame_idx: (slot, cut_idx) for slot, (frame_idx, cut_idx, _) in enumerate(rows)}
         width, height = plan.size
         ratio = min(352 / width, 300 / height)
         self.width, self.height = round(width * ratio), round(height * ratio)
@@ -102,9 +235,18 @@ def _frame_stream(plan, sheet, drawn, preview):
     previous = None
     active = 0
     samples = sorted(sheet.samples)
-    for cut in plan.cuts:
-        indices = (samples[bisect_left(samples, cut.start):bisect_left(samples, cut.end)]
-                   if preview else range(cut.start, cut.end))
+    for cut_i, cut in enumerate(plan.cuts):
+        if preview:
+            picked = list(samples[bisect_left(samples, cut.start):bisect_left(samples, cut.end)])
+            if cut_i + 1 < len(plan.cuts):
+                nxt = plan.cuts[cut_i + 1]
+                nxt_pos = bisect_left(samples, nxt.start)
+                if nxt.fade and nxt_pos < len(samples) and samples[nxt_pos] < nxt.start + nxt.fade:
+                    if not picked or picked[-1] != cut.end - 1:
+                        picked.append(cut.end - 1)
+            indices = picked
+        else:
+            indices = range(cut.start, cut.end)
         if not indices:
             continue
         plate = _plate(cut, plan.inputs[cut.image])
@@ -121,6 +263,8 @@ def _frame_stream(plan, sheet, drawn, preview):
             # Never blend a subtitle from the old cut into the next background.
             if index == cut.end - 1:
                 previous = frame
+            if preview and index not in sheet.samples:
+                continue
             while active < len(plan.lines) and plan.lines[active].end <= index:
                 active += 1
             if active < len(plan.lines) and plan.lines[active].start <= index:
@@ -138,12 +282,13 @@ def _frame_stream(plan, sheet, drawn, preview):
                 drawn[line.id]["cuts"].update(positions(line, glyph(line), plan))
 
 
-def _targets(plan, out, names, force):
+def _targets(plan, out, names, force, extra_inputs=()):
     require(not out.is_relative_to(plan.material), "出力先は素材フォルダーの外に指定してください")
+    protected = set(plan.inputs) | set(extra_inputs)
     for name in (*names, ".lock"):
         p = out / name
         require(not p.is_symlink(), f"リンクを出力先には使えません: {p}")
-        require(p not in plan.inputs, f"出力先が入力と重なります: {p}")
+        require(p not in protected, f"出力先が入力と重なります: {p}")
         if p.exists():
             require(p.is_file() and p.stat().st_nlink == 1, f"通常ファイルを指定してください: {p}")
             require(force or name == ".lock", f"出力が既にあります: {p}。別の出力先か --force を指定してください")
@@ -212,8 +357,9 @@ def _layout_review(plan, drawn):
     return warnings, moved, changes
 
 
-def _encode(staged, out, plan, crf, frames, drawn, sheet, started):
-    audio = {"path": plan.audio, "start": 0.0, "duration": plan.samples / plan.rate, "fade_in": 0, "fade_out": 0}
+def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started):
+    audio = {"path": plan.audio, "start": 0.0, "duration": plan.samples / plan.rate,
+             "fade_in": 0, "fade_out": 0, "bitrate": audio_bitrate}
     render_log = encode.write_video(staged / VIDEO, frames, plan.size, float(plan.fps), crf, plan.frames, audio)
     verify_started = time.monotonic()
     check = _verify(staged / VIDEO, plan, drawn)
@@ -229,11 +375,14 @@ def _encode(staged, out, plan, crf, frames, drawn, sheet, started):
     evidence = {
         "schema_version": "orpheus-fx-draft/0.1", "video": str(out / VIDEO), "report": str(out / REPORT),
         "evidence": str(out / EVIDENCE), "sheet": str(out / SHEET), "sample_frames": sorted(sheet.samples),
-        "video_sha256": sha256(staged / VIDEO), "report_sha256": sha256(staged / REPORT), "sheet_sha256": sha256(staged / SHEET),
+        "video_sha256": sha256(staged / VIDEO), "report_sha256": sha256(staged / REPORT),
+        "sheet_sha256": sha256(staged / SHEET),
         "technical_pass": True, "human_review": "pending", "warnings": warnings,
         "lyric_motion": plan.motion, "repositioned_lines": moved, "review_points": changes,
-        "frames": plan.frames, "fps": float(plan.fps), "size": list(plan.size), "crf": crf,
-        "seconds": round(time.monotonic() - started, 3), "timing_scope": "through staged video verification and review sheet",
+        "frames": plan.frames, "fps": float(plan.fps), "size": list(plan.size),
+        "crf": crf, "audio_bitrate": audio_bitrate,
+        "seconds": round(time.monotonic() - started, 3),
+        "timing_scope": "through staged video verification and review sheet",
         "encode_seconds": render_log["seconds"], "verify_seconds": verify_seconds, "verification": check,
         "inputs": {str(p): digest for p, digest in plan.inputs.items()}, "audio_source_samples": plan.samples,
         "audio_source_rate": plan.rate, "audio_source_channels": plan.channels, "lyrics": list(drawn.values()),
@@ -245,32 +394,246 @@ def _encode(staged, out, plan, crf, frames, drawn, sheet, started):
     return evidence
 
 
-def render(material, out, *, font=None, layout=None, crf=17, sheet_only=False, force=False, motion="flow"):
+def _render_guided_sheet(plan: Plan, staged_preview: Path) -> dict[str, Any]:
+    """All-lines preview sheet with output-screen 0..1 coordinate guides and cut/line/placement labels."""
+    glyph_fn = typesetter(plan)
+    drawn: dict[str, dict[str, Any]] = {
+        line.id: {"id": line.id, "start_s": line.start_s, "end_s": line.end_s,
+                  "first_frame": None, "last_frame": None, "drawn_frames": 0, "cuts": {}}
+        for line in plan.lines
+    }
+    for line in plan.lines:
+        drawn[line.id]["cuts"].update(positions(line, glyph_fn(line), plan))
+    rows = _line_samples(plan)
+    width, height = plan.size
+    ratio = min(352 / width, 300 / height)
+    tw, th = round(width * ratio), round(height * ratio)
+    cols = min(4, len(rows))
+    grid_rows = (len(rows) + cols - 1) // cols
+    sheet_im = Image.new("RGB", (cols * (tw + 8), grid_rows * (th + 34)), (19, 20, 30))
+    font = ImageFont.load_default(size=13)
+    draw = ImageDraw.Draw(sheet_im)
+    plate_cache: dict[Path, np.ndarray] = {}
+    line_map = {line.id: (idx, line) for idx, line in enumerate(plan.lines)}
+    sampled_items: list[dict[str, Any]] = []
+    seen_lines: set[str] = set()
+    for slot, (frame_idx, cut_idx, line_id) in enumerate(rows):
+        cut = plan.cuts[cut_idx]
+        frame = _background_at(plan, cut_idx, frame_idx, plate_cache)
+        placement = None
+        overlaps = False
+        line_tag = "-"
+        line_obj = None
+        if line_id is not None:
+            seen_lines.add(line_id)
+            line_idx, line_obj = line_map[line_id]
+            frame = frame.copy()
+            paint(frame, frame_idx, line_obj, cut, glyph_fn(line_obj), plan, drawn[line_id])
+            loc = drawn[line_id]["cuts"][cut.id]
+            placement = loc["placement"]
+            overlaps = bool(loc["overlaps_avoid"])
+            line_tag = f"{_ascii_tag(line_id, 'L', line_idx)}:{placement}"
+        active_avoid, fade_avoid = effective_avoid_boxes(plan, cut_idx, line_obj)
+        guided = _draw_guides(frame, active_avoid, show_grid=True, fade_boxes=fade_avoid)
+        tile = Image.fromarray(guided).resize((tw, th), Image.Resampling.LANCZOS)
+        x = (slot % cols) * (tw + 8) + 4
+        y = (slot // cols) * (th + 34) + 4
+        sheet_im.paste(tile, (x, y))
+        cut_tag = _ascii_tag(cut.id, "C", cut_idx)
+        flag = " !AVOID" if overlaps else ""
+        label = f"#{slot + 1:02d} {cut_tag} {line_tag} {frame_idx / float(plan.fps):.2f}s f{frame_idx}{flag}"
+        draw.text((x + 2, y + th + 6), label[:46], fill=(255, 160, 130) if overlaps else (228, 233, 247), font=font)
+        sampled_items.append({
+            "tile": slot + 1, "cut": cut.id, "frame": frame_idx,
+            "at_s": round(float(frame_idx / plan.fps), 3), "line": line_id, "placement": placement,
+        })
+    sheet_im.save(staged_preview, quality=92)
+    warnings, _, changes = _layout_review(plan, drawn)
+    return {
+        "sampled_cuts": len({r[1] for r in rows}),
+        "cuts": len(plan.cuts),
+        "encoded": False,
+        "guides": True,
+        "checked_lines": len(plan.lines),
+        "sample_frames": [r[0] for r in rows],
+        "sampled_items": sampled_items,
+        "unsampled_lines": [ln.id for ln in plan.lines if ln.id not in seen_lines],
+        "line_layouts": _summarize_lines(plan, drawn, glyph_fn),
+        "warning_count": len(warnings),
+        "warnings": warnings[:6],
+        "review_point_count": len(changes),
+        "review_points": changes[:6],
+    }
+
+
+def _render_comparison(
+    candidates: list[tuple[str, Plan]], staged_preview: Path, guides: bool,
+) -> dict[str, Any]:
+    """Evaluate 1..6 layout candidates across all lyric lines in a single background pass."""
+    base_plan = candidates[0][1]
+    rows = _line_samples(base_plan)
+    cols = len(candidates)
+    width, height = base_plan.size
+    max_cell_w = max(220, min(352, 1680 // max(1, cols)))
+    ratio = min(max_cell_w / width, 280 / height)
+    tw, th = round(width * ratio), round(height * ratio)
+    header_h = 34
+    sheet_im = Image.new("RGB", (cols * (tw + 8) + 4, header_h + len(rows) * (th + 34)), (16, 18, 28))
+    draw = ImageDraw.Draw(sheet_im)
+    font = ImageFont.load_default(size=13)
+
+    typesetters = []
+    drawns: list[dict[str, dict[str, Any]]] = []
+    for col_i, (label, c_plan) in enumerate(candidates):
+        gx = col_i * (tw + 8) + 8
+        head = label if label.isascii() else f"cand-{col_i + 1}"
+        draw.text((gx, 9), f"[{col_i + 1}] {head} ({c_plan.motion})", fill=(130, 236, 212), font=font)
+        g_fn = typesetter(c_plan)
+        c_drawn: dict[str, dict[str, Any]] = {
+            ln.id: {"id": ln.id, "start_s": ln.start_s, "end_s": ln.end_s,
+                    "first_frame": None, "last_frame": None, "drawn_frames": 0, "cuts": {}}
+            for ln in c_plan.lines
+        }
+        for ln in c_plan.lines:
+            c_drawn[ln.id]["cuts"].update(positions(ln, g_fn(ln), c_plan))
+        typesetters.append(g_fn)
+        drawns.append(c_drawn)
+
+    plate_cache: dict[Path, np.ndarray] = {}
+    for row_i, (frame_idx, cut_idx, line_id) in enumerate(rows):
+        bg = _background_at(base_plan, cut_idx, frame_idx, plate_cache)
+        y = header_h + row_i * (th + 34) + 2
+        for col_i, (_, c_plan) in enumerate(candidates):
+            cut = c_plan.cuts[cut_idx]
+            frame = bg.copy()
+            placement = "-"
+            overlaps = False
+            l_tag = "-"
+            line_obj = None
+            if line_id is not None:
+                l_idx, line_obj = next((i, ln) for i, ln in enumerate(c_plan.lines) if ln.id == line_id)
+                paint(frame, frame_idx, line_obj, cut, typesetters[col_i](line_obj), c_plan, drawns[col_i][line_id])
+                loc = drawns[col_i][line_id]["cuts"][cut.id]
+                placement = loc["placement"]
+                overlaps = bool(loc["overlaps_avoid"])
+                l_tag = _ascii_tag(line_id, "L", l_idx)
+            active_avoid, fade_avoid = effective_avoid_boxes(c_plan, cut_idx, line_obj)
+            vis = _draw_guides(frame, active_avoid, show_grid=guides, fade_boxes=fade_avoid)
+            tile = Image.fromarray(vis).resize((tw, th), Image.Resampling.LANCZOS)
+            x = col_i * (tw + 8) + 6
+            sheet_im.paste(tile, (x, y))
+            c_tag = _ascii_tag(cut.id, "C", cut_idx)
+            flag = " !AVOID" if overlaps else ""
+            caption = f"#{row_i + 1:02d} {c_tag} {l_tag}:{placement} {frame_idx / float(c_plan.fps):.2f}s{flag}"
+            draw.text((x + 2, y + th + 5), caption[:44],
+                      fill=(255, 160, 130) if overlaps else (228, 233, 247), font=font)
+
+    sheet_im.save(staged_preview, quality=92)
+    summaries: list[dict[str, Any]] = []
+    for (label, c_plan), c_drawn in zip(candidates, drawns):
+        warns, moved, changes = _layout_review(c_plan, c_drawn)
+        overlaps_cnt = sum(1 for row in c_drawn.values() for loc in row["cuts"].values() if loc["overlaps_avoid"])
+        within_cnt = sum(1 for c in changes if c["kind"] == "within_line")
+        between_cnt = sum(1 for c in changes if c["kind"] == "between_lines")
+        line_map_out: dict[str, Any] = {}
+        for ln in c_plan.lines:
+            p_list = list(dict.fromkeys(loc["placement"] for loc in c_drawn[ln.id]["cuts"].values()))
+            line_map_out[ln.id] = p_list[0] if len(p_list) == 1 else {
+                cid: loc["placement"] for cid, loc in c_drawn[ln.id]["cuts"].items()
+            }
+        summaries.append({
+            "candidate": label,
+            "lyric_motion": c_plan.motion,
+            "warning_count": len(warns),
+            "avoid_overlap_count": overlaps_cnt,
+            "repositioned_lines": moved,
+            "within_line_count": within_cnt,
+            "between_lines_count": between_cnt,
+            "review_point_count": len(changes),
+            "line_placements": line_map_out,
+            "warnings": warns[:6],
+            "review_points": changes[:6],
+        })
+    return {
+        "sampled_cuts": len({r[1] for r in rows}),
+        "sampled_segments": len(rows),
+        "sample_frames": [r[0] for r in rows],
+        "cuts": len(base_plan.cuts),
+        "encoded": False,
+        "compared": True,
+        "guides": bool(guides),
+        "checked_lines": len(base_plan.lines),
+        "warning_count": summaries[0]["warning_count"],
+        "review_point_count": summaries[0]["review_point_count"],
+        "candidates": summaries,
+    }
+
+
+def render(
+    material, out, *, font=None, layout=None, crf=17, audio_bitrate="192k", sheet_only=False, force=False,
+    motion="flow", compare_layouts=None, guides=False,
+):
     """Stage and verify privately, then replace only the named outputs under a project lock."""
     started = time.monotonic()
     require(type(crf) is int and 0 <= crf <= 51, "--crf は 0〜51 の整数にしてください")
-    plan = prepare(material, font=font, layout=layout, motion=motion)
+    require(audio_bitrate in encode.AUDIO_BITRATES,
+            f"--audio-bitrate は {', '.join(encode.AUDIO_BITRATES)} から指定してください")
+    require(compare_layouts is None or sheet_only, "--compare-layouts は --sheet-only と一緒に指定してください")
+    require(not guides or sheet_only, "--guides は --sheet-only と一緒に指定してください")
     out = Path(out).resolve()
     names = (PREVIEW,) if sheet_only else OUTPUTS
+
+    if compare_layouts is not None:
+        candidates = prepare_candidates(material, compare_layouts, font=font, layout=layout, motion=motion)
+        base_plan = candidates[0][1]
+        all_inputs = {p: digest for _, cp in candidates for p, digest in cp.inputs.items()}
+        _targets(base_plan, out, names, force, all_inputs)
+        with project_lock(out), tempfile.TemporaryDirectory(prefix=".draft-", dir=out) as directory:
+            staged = Path(directory)
+            result = {"sheet": str(out / PREVIEW), **_render_comparison(candidates, staged / PREVIEW, guides)}
+            for path, digest in all_inputs.items():
+                require(fingerprint(path) == digest, f"描画中に入力が変わりました: {path}")
+            _targets(base_plan, out, names, force, all_inputs)
+            _publish(staged, out, names)
+            return result
+
+    plan = prepare(material, font=font, layout=layout, motion=motion)
     _targets(plan, out, names, force)
     with project_lock(out), tempfile.TemporaryDirectory(prefix=".draft-", dir=out) as directory:
         staged = Path(directory)
-        sheet = _Sheet(plan)
-        drawn = {line.id: {"id": line.id, "start_s": line.start_s, "end_s": line.end_s,
-                           "first_frame": None, "last_frame": None, "drawn_frames": 0, "cuts": {}}
-                 for line in plan.lines}
-        frames = _frame_stream(plan, sheet, drawn, sheet_only)
-        if sheet_only:
-            for _ in frames:
+        if sheet_only and guides:
+            result = {"sheet": str(out / PREVIEW), **_render_guided_sheet(plan, staged / PREVIEW)}
+        elif sheet_only:
+            sheet = _Sheet(plan)
+            drawn: dict[str, dict[str, Any]] = {
+                line.id: {"id": line.id, "start_s": line.start_s, "end_s": line.end_s,
+                          "first_frame": None, "last_frame": None, "drawn_frames": 0, "cuts": {}}
+                for line in plan.lines
+            }
+            glyph_fn = typesetter(plan)
+            for _ in _frame_stream(plan, sheet, drawn, True):
                 pass
+            for path, digest in plan.inputs.items():
+                require(fingerprint(path) == digest, f"描画中に入力が変わりました: {path}")
             sheet.image.save(staged / PREVIEW, quality=92)
             warnings, _, changes = _layout_review(plan, drawn)
-            result = {"sheet": str(out / PREVIEW), "sampled_cuts": len(sheet.samples), "cuts": len(plan.cuts),
+            sampled_items, unsampled_lines = _sampled_metadata(plan, sheet.samples, drawn)
+            sampled_cuts = len({cut_i for _, cut_i in sheet.samples.values()})
+            result = {"sheet": str(out / PREVIEW), "sampled_cuts": sampled_cuts, "cuts": len(plan.cuts),
                       "encoded": False, "checked_lines": len(plan.lines),
+                      "sample_frames": sorted(sheet.samples), "sampled_items": sampled_items,
+                      "unsampled_lines": unsampled_lines, "line_layouts": _summarize_lines(plan, drawn, glyph_fn),
                       "warning_count": len(warnings), "warnings": warnings[:6],
                       "review_point_count": len(changes), "review_points": changes[:6]}
         else:
-            result = _encode(staged, out, plan, crf, frames, drawn, sheet, started)
+            sheet = _Sheet(plan)
+            drawn = {
+                line.id: {"id": line.id, "start_s": line.start_s, "end_s": line.end_s,
+                          "first_frame": None, "last_frame": None, "drawn_frames": 0, "cuts": {}}
+                for line in plan.lines
+            }
+            frames = _frame_stream(plan, sheet, drawn, False)
+            result = _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started)
         for path, digest in plan.inputs.items():
             require(fingerprint(path) == digest, f"描画中に入力が変わりました: {path}")
         _targets(plan, out, names, force)

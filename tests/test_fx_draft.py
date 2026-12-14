@@ -273,10 +273,11 @@ def test_unsampled_line_gets_a_warning_and_actual_switch_times(draft_inputs, tmp
                          "avoid": {"first": [[0, 0, 1, 0.45]]}})
     preview = draft.render(material, out, font=font, layout=layout, sheet_only=True)
     assert preview["sampled_cuts"] == 2 and preview["checked_lines"] == 4
+    assert preview["unsampled_lines"] == [] and 6 in preview["sample_frames"]
     assert preview["warning_count"] == 1 and preview["warnings"][0].startswith("b:")
     assert not (out / draft.VIDEO).exists() and not (out / draft.EVIDENCE).exists()
     result = draft.render(material, out, font=font, layout=layout)
-    assert 6 not in result["sample_frames"]
+    assert 6 in result["sample_frames"]
     assert result["warnings"] == preview["warnings"]
     assert result["review_points"] == preview["review_points"]
     assert result["review_points"] == [
@@ -527,3 +528,328 @@ def test_preview_refuses_to_share_an_output_in_use(draft_inputs):
     with draft.project_lock(out), pytest.raises(PipelineError, match="使用中"):
         draft.render(material, out, font=font, sheet_only=True)
     assert not (out / draft.PREVIEW).exists()
+
+
+def test_unsampled_lines_beyond_36_tile_cap_still_report_warnings_and_switches(draft_inputs, tmp_path):
+    material, out, font = draft_inputs
+    atomic_json(material / "cuts.json", {
+        "size": [144, 96], "fps": 20, "frames": 40,
+        "cuts": [
+            {"id": "first", "image": "images/red.png", "start_s": 0.0},
+            {"id": "second", "image": "images/blue.png", "start_s": 1.0},
+        ],
+    })
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": f"l{i:02d}", "text": "A", "start_s": i / 20, "end_s": (i + 1) / 20}
+        for i in range(40)
+    ]})
+    skipped = sorted(set(range(40)) - set(np.linspace(0, 39, 36, dtype=int).tolist()))
+    assert len(skipped) == 4
+    target_idx = skipped[0]
+    target_id = f"l{target_idx:02d}"
+    target_cut = "first" if target_idx < 20 else "second"
+    layout = tmp_path / "cap_positions.json"
+    atomic_json(layout, {
+        "line_placements": {target_id: "top"},
+        "avoid": {target_cut: [[0, 0, 1, 0.45]]},
+    })
+    preview = draft.render(material, out, font=font, layout=layout, sheet_only=True)
+    assert len(preview["sample_frames"]) == 36 and preview["sampled_cuts"] == 2
+    assert target_idx not in preview["sample_frames"]
+    assert target_id in preview["unsampled_lines"] and len(preview["unsampled_lines"]) == 4
+    assert any(w.startswith(f"{target_id}:") for w in preview["warnings"])
+    by_id = {row["id"]: row for row in preview["line_layouts"]}
+    assert by_id[target_id]["overlaps_avoid"] is True
+
+
+def test_default_sheet_samples_fade_only_lines_and_lyric_free_cuts(draft_inputs):
+    material, out, font = draft_inputs
+    atomic_json(material / "cuts.json", {
+        "size": [144, 96], "fps": 10, "frames": 20,
+        "cuts": [
+            {"id": "intro", "image": "images/red.png", "start_s": 0.0},
+            {"id": "dissolve", "image": "images/blue.png", "start_s": 1.0, "in": "xfade", "in_dur_s": 0.4},
+        ],
+    })
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": "during_fade", "text": "Fade", "start_s": 1.0, "end_s": 1.3},
+    ]})
+    preview = draft.render(material, out, font=font, sheet_only=True)
+    assert preview["sampled_cuts"] == 2 and preview["unsampled_lines"] == []
+    assert [row["line"] for row in preview["sampled_items"]] == [None, "during_fade"]
+    preview_sha = sha256(out / draft.PREVIEW)
+    full = draft.render(material, out, font=font)
+    assert preview_sha == full["sheet_sha256"]
+
+
+def test_source_avoid_projects_aspect_crop_and_ignores_cropped_out_margins(draft_inputs):
+    material, out, font = draft_inputs
+    Image.new("RGB", (200, 200), (145, 25, 25)).save(material / "images/square.png")
+    Image.new("RGB", (300, 96), (25, 25, 145)).save(material / "images/wide.png")
+    # square 200x200 into 144x96 crops top/bottom 33.3px (source y 0.167..0.833 fills screen y 0..1).
+    # Source y 0.62..0.80 maps to screen y ~0.68..0.95 (collides with bottom caption!).
+    # wide 300x96 into 144x96 crops left/right 78px (source x 0..0.26 is completely off-screen!).
+    atomic_json(material / "cuts.json", {
+        "size": [144, 96], "fps": 10, "frames": 20,
+        "cuts": [
+            {"id": "sq", "image": "images/square.png", "start_s": 0.0,
+             "source_avoid": [[0.35, 0.62, 0.65, 0.80]]},
+            {"id": "wd", "image": "images/wide.png", "start_s": 1.0,
+             "source_avoid": [[0.0, 0.65, 0.20, 0.98]]},
+        ],
+    })
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": "l1", "text": "CropA", "start_s": 0.1, "end_s": 0.9},
+        {"id": "l2", "text": "CropB", "start_s": 1.1, "end_s": 1.9},
+    ]})
+    preview = draft.render(material, out, font=font, sheet_only=True)
+    by_id = {row["id"]: row for row in preview["line_layouts"]}
+    assert by_id["l1"]["placement"] == "top" and not by_id["l1"]["overlaps_avoid"]
+    assert by_id["l2"]["placement"] == "bottom" and not by_id["l2"]["overlaps_avoid"]
+
+
+def test_source_avoid_sweeps_camera_pan_zoom_and_outgoing_xfade(draft_inputs, tmp_path):
+    material, out, font = draft_inputs
+    # Tall 144x200 image with pan_up: source y 0.50..0.66 starts mid-screen and sweeps down into bottom zone,
+    # or with push_in zooms outward into bottom zone; also test outgoing xfade projection and EXIF rotation.
+    Image.new("RGB", (144, 240), (90, 40, 40)).save(material / "images/tall.png")
+    exif_im = Image.new("RGB", (200, 144), (40, 40, 90))
+    exif = exif_im.getexif()
+    exif[0x0112] = 6  # 90 deg CW -> post-EXIF dimensions become 144x200
+    exif_im.save(material / "images/rotated.jpg", exif=exif.tobytes())
+
+    atomic_json(material / "cuts.json", {
+        "size": [144, 96], "fps": 10, "frames": 20,
+        "cuts": [
+            {"id": "pan", "image": "images/tall.png", "start_s": 0.0, "move": "pan_up",
+             "source_avoid": [[0.30, 0.56, 0.70, 0.70]]},
+            {"id": "rot", "image": "images/rotated.jpg", "start_s": 1.0, "move": "push_in",
+             "in": "xfade", "in_dur_s": 0.3},
+        ],
+    })
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": "early", "text": "Sweep", "start_s": 0.0, "end_s": 0.9},
+        {"id": "diss", "text": "Xfade", "start_s": 1.0, "end_s": 1.8},
+    ]})
+    sidecar = tmp_path / "sidecar.json"
+    atomic_json(sidecar, {"source_avoid": {"rot": [[0.25, 0.58, 0.75, 0.72]]}})
+    cuts_hash = sha256(material / "cuts.json")
+    side_hash = sha256(sidecar)
+
+    plan = draft.prepare(material, font=font, layout=sidecar)
+    assert plan.cuts[1].source_size == (144, 200)
+    preview = draft.render(material, out, font=font, layout=sidecar, sheet_only=True)
+    by_id = {row["id"]: row for row in preview["line_layouts"]}
+    assert by_id["early"]["placement"] == "top" and not by_id["early"]["overlaps_avoid"]
+    assert by_id["diss"]["placement"] == "top" and not by_id["diss"]["overlaps_avoid"]
+    assert sha256(material / "cuts.json") == cuts_hash and sha256(sidecar) == side_hash
+
+
+@pytest.mark.parametrize("bad_layout", [
+    {"source_avoid": {"unknown_cut": [[0.1, 0.1, 0.5, 0.5]]}},
+    {"source_avoid": {"first": None}},
+    {"source_avoid": {"first": [[0, 0, True, 0.5]]}},
+    {"source_avoid": {"first": [[0, 0, 1.1, 0.5]]}},
+    {"source_avoid": {"first": [[0.6, 0.2, 0.4, 0.8]]}},
+    {"source_avoid": []},
+])
+def test_invalid_source_avoid_is_rejected_before_creating_output(draft_inputs, tmp_path, bad_layout):
+    material, out, font = draft_inputs
+    layout = tmp_path / "bad_source_avoid.json"
+    atomic_json(layout, bad_layout)
+    with pytest.raises(PipelineError):
+        draft.render(material, out, font=font, layout=layout, sheet_only=True)
+    assert not out.exists()
+
+
+def test_compare_layouts_evaluates_all_lines_and_candidates_in_one_pass(
+    draft_inputs, tmp_path, monkeypatch, capsys,
+):
+    from mv_pipeline.cli import main
+
+    material, out, font = draft_inputs
+    cuts = json.loads((material / "cuts.json").read_text(encoding="utf-8"))
+    cuts["cuts"][0]["avoid"] = [[0, 0.5, 1, 1]]
+    atomic_json(material / "cuts.json", cuts)
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": "a", "text": "Open", "start_s": 0.0, "end_s": 0.6},
+        {"id": "b", "text": "Short", "start_s": 0.6, "end_s": 0.7},
+        {"id": "c", "text": "Bridge", "start_s": 0.8, "end_s": 1.6},
+    ]})
+    custom = tmp_path / "custom.json"
+    atomic_json(custom, {"line_placements": {"c": "top-right"}})
+    monkeypatch.setattr(draft.encode, "write_video", lambda *args: pytest.fail("compare encoded video"))
+    monkeypatch.setattr(media, "ffmpeg", lambda: pytest.fail("compare looked up ffmpeg"))
+
+    code = main([
+        "fx", "draft", str(material), str(out), "--font", str(font),
+        "--sheet-only", "--compare-layouts", "auto", "bottom", "top", "slide", str(custom), "--guides",
+    ])
+    assert code == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["compared"] is True and summary["guides"] is True and summary["encoded"] is False
+    assert summary["checked_lines"] == 3 and 6 in summary["sample_frames"]
+    by_name = {row["candidate"]: row for row in summary["candidates"]}
+    assert by_name["auto"]["avoid_overlap_count"] == 0
+    assert by_name["bottom"]["avoid_overlap_count"] >= 3
+    assert by_name["top"]["avoid_overlap_count"] == 0 and by_name["top"]["within_line_count"] == 0
+    assert by_name["slide"]["lyric_motion"] == "slide"
+    assert by_name["custom"]["line_placements"]["c"] == "top-right"
+    assert set(p.name for p in out.iterdir()) == {draft.PREVIEW, ".lock"}
+
+
+def test_compare_layouts_disambiguates_duplicate_labels_and_handles_unicode_ids(draft_inputs, tmp_path):
+    material, out, font = draft_inputs
+    atomic_json(material / "cuts.json", {
+        "size": [144, 96], "fps": 10, "frames": 20,
+        "cuts": [
+            {"id": "導入", "image": "images/red.png", "start_s": 0.0, "avoid": [[0, 0.55, 1, 1]]},
+            {"id": "サビ前", "image": "images/blue.png", "start_s": 1.0, "in": "xfade", "in_dur_s": 0.2},
+        ],
+    })
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": "行1", "text": "Hello", "start_s": 0.1, "end_s": 0.8},
+        {"id": "行2", "text": "World", "start_s": 1.0, "end_s": 1.8},
+    ]})
+    c1 = tmp_path / "sub_a" / "same.json"
+    c2 = tmp_path / "sub_b" / "same.json"
+    c1.parent.mkdir()
+    c2.parent.mkdir()
+    atomic_json(c1, {"line_placements": {"行1": "top"}})
+    atomic_json(c2, {"line_placements": {"行1": "bottom"}})
+
+    result = draft.render(
+        material, out, font=font, sheet_only=True,
+        compare_layouts=["top", "top", str(c1), str(c2)], guides=True,
+    )
+    names = [row["candidate"] for row in result["candidates"]]
+    assert names == ["top", "top#2", "same", "same#2"]
+    assert "行1" in result["candidates"][0]["line_placements"]
+
+
+def test_guided_sheet_draws_grid_and_reports_safe_placements(draft_inputs):
+    material, out, font = draft_inputs
+    cuts = json.loads((material / "cuts.json").read_text(encoding="utf-8"))
+    cuts["cuts"][0]["avoid"] = [[0, 0.5, 1, 1]]
+    atomic_json(material / "cuts.json", cuts)
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": "a", "text": "Open", "start_s": 0.0, "end_s": 0.6},
+        {"id": "b", "text": "Short", "start_s": 0.6, "end_s": 0.7},
+        {"id": "c", "text": "Bridge", "start_s": 0.8, "end_s": 1.6},
+    ]})
+    plain = draft.render(material, out, font=font, sheet_only=True)
+    plain_digest = sha256(out / draft.PREVIEW)
+    assert plain["unsampled_lines"] == [] and 6 in plain["sample_frames"]
+    layouts = {row["id"]: row for row in plain["line_layouts"]}
+    assert set(layouts) == {"a", "b", "c"}
+    assert "top" in layouts["b"]["safe_placements"]
+    assert "bottom" not in layouts["b"]["safe_placements"]
+
+    guided = draft.render(material, out, font=font, sheet_only=True, guides=True, force=True)
+    assert guided["guides"] is True and guided["unsampled_lines"] == []
+    assert sha256(out / draft.PREVIEW) != plain_digest
+    assert {item["line"] for item in guided["sampled_items"]} >= {"a", "b", "c"}
+
+
+def test_compare_and_guided_modes_roll_back_if_inputs_mutate_mid_render(draft_inputs, tmp_path, monkeypatch):
+    material, out, font = draft_inputs
+    out.mkdir()
+    existing = out / draft.PREVIEW
+    existing.write_bytes(b"keep-me")
+    cand = tmp_path / "cand.json"
+    atomic_json(cand, {"placements": {"first": "top"}})
+
+    orig_cmp = draft._render_comparison
+
+    def mutate_during_cmp(candidates, staged_preview, guides):
+        res = orig_cmp(candidates, staged_preview, guides)
+        cand.write_text('{"placements":{"first":"bottom"}}', encoding="utf-8")
+        return res
+
+    monkeypatch.setattr(draft, "_render_comparison", mutate_during_cmp)
+    with pytest.raises(PipelineError, match="入力が変わりました"):
+        draft.render(material, out, font=font, sheet_only=True, compare_layouts=[str(cand)], force=True)
+    assert existing.read_bytes() == b"keep-me"
+
+    orig_guided = draft._render_guided_sheet
+
+    def mutate_during_guided(plan, staged_preview):
+        res = orig_guided(plan, staged_preview)
+        font.write_bytes(b"corrupted")
+        return res
+
+    monkeypatch.setattr(draft, "_render_guided_sheet", mutate_during_guided)
+    with pytest.raises(PipelineError, match="入力が変わりました"):
+        draft.render(material, out, font=font, sheet_only=True, guides=True, force=True)
+    assert existing.read_bytes() == b"keep-me"
+
+
+def test_compare_and_guides_require_sheet_only_and_protect_inputs(draft_inputs):
+    material, out, font = draft_inputs
+    with pytest.raises(PipelineError, match="--sheet-only"):
+        draft.render(material, out, font=font, compare_layouts=["auto", "top"])
+    with pytest.raises(PipelineError, match="--sheet-only"):
+        draft.render(material, out, font=font, guides=True)
+    with pytest.raises(PipelineError, match="1〜6"):
+        draft.render(material, out, font=font, sheet_only=True, compare_layouts=[])
+    with pytest.raises(PipelineError, match="1〜6"):
+        draft.render(material, out, font=font, sheet_only=True, compare_layouts=["auto"] * 7)
+    with pytest.raises(PipelineError, match="空の候補"):
+        draft.render(material, out, font=font, sheet_only=True, compare_layouts=["   "])
+    with pytest.raises(PipelineError, match="配置候補"):
+        draft.render(material, out, font=font, sheet_only=True, compare_layouts=["no-such-layout.json"])
+    out.mkdir()
+    collide = out / draft.PREVIEW
+    atomic_json(collide, {"placements": {"first": "top"}})
+    before = sha256(collide)
+    with pytest.raises(PipelineError, match="入力と重なります"):
+        draft.render(material, out, font=font, sheet_only=True, compare_layouts=[str(collide)], force=True)
+    assert sha256(collide) == before
+
+
+@pytest.mark.parametrize("bad_bitrate", ["64k", "96k", "512k", ""])
+def test_invalid_audio_bitrate_is_rejected_without_touching_output(draft_inputs, bad_bitrate):
+    material, out, font = draft_inputs
+    with pytest.raises(PipelineError, match="--audio-bitrate"):
+        draft.render(material, out, font=font, audio_bitrate=bad_bitrate)
+    assert not out.exists()
+
+
+def test_all_audio_bitrates_encode_monotonically_and_cli_verified_matches_evidence(
+    draft_inputs, tmp_path, capsys,
+):
+    from mv_pipeline.cli import main
+
+    material, _, font = draft_inputs
+    rng = np.random.default_rng(7)
+    noise = rng.integers(-18_000, 18_000, size=(48_000 * 2, 2), dtype="<i2")
+    with wave.open(str(material / "audio.wav"), "wb") as stream:
+        stream.setparams((2, 2, 48_000, 0, "NONE", "not compressed"))
+        stream.writeframes(noise.tobytes())
+    cuts = json.loads((material / "cuts.json").read_text(encoding="utf-8"))
+    cuts["cuts"][0]["avoid"] = [[0, 0.5, 1, 1]]
+    cuts["cuts"][0]["placement"] = "bottom"
+    atomic_json(material / "cuts.json", cuts)
+
+    sizes: dict[str, int] = {}
+    for bitrate in ("128k", "192k", "256k", "320k"):
+        out_dir = tmp_path / f"out_{bitrate}"
+        code = main(["fx", "draft", str(material), str(out_dir), "--font", str(font), "--audio-bitrate", bitrate])
+        assert code == 0
+        summary = json.loads(capsys.readouterr().out)
+        assert summary["audio_bitrate"] == bitrate
+        verified = summary["verified"]
+        assert verified["decode_ok"] is True
+        assert verified["video"].startswith("h264/yuv420p/bt709/")
+        assert verified["audio"] == f"aac/48000Hz/2ch/{bitrate}"
+        assert verified["audio_origin_s"] == 0.0 and verified["audio_fades_added"] is False
+        assert verified["audio_source_s"] == 2.0 and abs(verified["audio_decoded_s"] - 2.0) < 0.1
+        assert verified["cuts"] == 2 and verified["cut_boundaries"] == 1
+        assert verified["lines_drawn"] == 1 and verified["avoid_overlaps"] == 1
+        assert summary["repositioned_lines"] == ["line"]
+        assert set(verified["frame_rounding"]) == {"total_frames", "cut_start", "lyric_span"}
+        evidence = json.loads((out_dir / draft.EVIDENCE).read_text(encoding="utf-8"))
+        assert evidence["audio_bitrate"] == bitrate
+        sizes[bitrate] = (out_dir / draft.VIDEO).stat().st_size
+
+    assert sizes["128k"] < sizes["192k"] < sizes["256k"] < sizes["320k"]
