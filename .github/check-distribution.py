@@ -139,6 +139,10 @@ def check(tmp):
                    cwd=tmp, env=env, check=True)
     subprocess.run(["uv", "pip", "check", "--python", exe("python")], cwd=tmp, env=env, check=True)
     assert run("orpheus", "validate")["result"]["valid"]
+    chapter = run("orpheus", "docs", "model3d.check.animation")["result"]
+    assert chapter["file"].startswith("docs/model3d/") and chapter["matched_by"] == "heading"
+    section = run("orpheus", "docs", "docs/model3d.md", "--section", chapter["sections"][0]["heading"])["result"]
+    assert section["file"] == chapter["file"]
     operations = {op["operation"] for op in run("model3d", "ops")}
     assert {"mesh.weld", "check.penetration", "mesh.export_obj"} <= operations
     # Out-of-process consumers should not need a UTF-8 Python locale to receive UTF-8.

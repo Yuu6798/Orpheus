@@ -245,7 +245,7 @@ uv run --no-sync python examples/fx_mv/run.py PROJECT_DIR
 
 ## 資料の節だけを読む（`orpheus docs`）
 
-道具 1 つを調べるのに、資料の全体（`docs/model3d.md` は約 45 万字）を開かない。`orpheus docs ID` は、その ID の資料（workflow は `docs`、ほかは `entrypoint.docs`）から、その道具に触れる節だけを出す。
+道具 1 つを調べるときは、必要な節から読む。`orpheus docs ID` は、その ID の資料（workflow は `docs`、ほかは `entrypoint.docs`）から、その道具に触れる節だけを出す。
 
 ```sh
 uv run orpheus docs model3d.check.animation --text      # 道具の節だけ
@@ -254,6 +254,7 @@ uv run orpheus docs model3d.check.animation --toc       # その資料の見出�
 uv run orpheus docs docs/model3d.md --section "動きを検品する（check.animation）" --text
 ```
 
+- [model3d の目次](model3d.md) から操作名で分冊を引く。ID と `--toc` を組み合わせるとその章だけ、`docs/model3d.md --toc` は全章の見出しを返す。分冊にある見出しは `file` と `line` で実際の位置が分かる。分冊前のパスから `--section` で見出しを指定できる。分冊内の表だけに当たるときは見出し行と該当行を抜粋する。
 - 探す語: model3d の操作は操作名（例 `check.animation`）。コマンドは argv をつないだ句（例 `mv deliver join`。`RECIPE` のような大文字の置き場所は除く）で、見つからなければ末尾の語を 1 つずつ落とす。ただし 3 語より短くはしない（`mv fx` のような広すぎる句にしない）。workflow は、資料の全体が上限以下なら全体を出し（`matched_by: "whole_file"`）、超えるなら ID の末尾（例 `one_image`）と `aliases` で探す。
 - 当て方の順: (1) 見出しに語を含む節（見出しから、同じか浅い level の次の見出しの前まで）が `heading`。(2) 本文の行に含むなら、その行を囲むいちばん深い節が `body`。節が上限を超えるときは、その節の中で語を含む塊（空行で区切った連続行。表の行なら、表の見出し行と区切り行を付ける）だけを出す。当たった表の行の最初の欄に語があり、その行が同じ資料の節へリンクしていれば（`docs/model3d.md` の操作の表など）、リンク先の節を先に出す（`link`）。(3) どこにも無ければ `none` と、見出しの一覧（`toc`）。
 - workflow は、名前で当たらないか、抜粋が 1000 字に届かなければ、工程（`steps`）の道具の句（`mv.deliver.join` → `mv deliver join`、`model3d.check.eyes` → `check.eyes`）でも探して足す。名前で当たらなかったときの `matched_by` は `steps`。

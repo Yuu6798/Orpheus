@@ -12,7 +12,7 @@ uv run orpheus evaluations --brief --kind paired_agent_run
 - 全件は `uv run orpheus evaluations`。正典は [`src/orpheus_catalog/evaluations.json`](../src/orpheus_catalog/evaluations.json)。[出力形式と絞り込み](capabilities.md#効果の記録orpheus-evaluations)も参照。
 
 PR の本文だけに書いた結果は、資料を読んで動くエージェントには見えない（2026-11-28 の比較は、2026-12-01 まで PR の本文にしか無く、ロードマップには「未測定」と残っていた）。
-2026-12-01 の比較では、資料の節だけを読む入口は、巨大な資料（docs/model3d.md）を引く調べものでトークンを約 2 割減らし、中くらいの資料の調べものでは小さな差だった。
+2026-12-01 の比較では、資料の節だけを読む入口は、当時の分割前の資料（`docs/model3d.md`）を引く調べものでトークンを約 2 割減らし、中くらいの資料の調べものでは小さな差だった。
 同じ日の、歌詞付き Shorts と映像の検品を Orpheus のあり・なしで比べた試験（測った版は orpheus docs より前）では、Orpheus を使う側のトークンが多かった（平均 2.21 倍・1.31 倍。出来の匿名判定はしていない）。
 
 ## 記録の一覧
