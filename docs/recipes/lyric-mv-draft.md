@@ -4,11 +4,15 @@
 
 ```sh
 uv sync --locked --extra fx
-uv run --no-sync mv fx draft MATERIAL OUT --sheet-only --compare-layouts auto bottom top --guides
-uv run --no-sync mv fx draft MATERIAL OUT --audio-bitrate 320k --review
+uv run --no-sync mv fx draft MATERIAL OUT --sheet-only --brief
+uv run --no-sync mv fx draft MATERIAL OUT --audio-bitrate 320k --review --brief
 ```
 
 `OUT` は素材の外に置く。インストール版は `orpheus-mv fx draft`。音源と画像だけなら [mv song](../song.md)、工程別の編集・納品は [本制作](lyric-mv.md) へ。
+
+最初に `layout.jpg` を見る。上下の字幕が顔に重なれば、2 回目に `--place-lines vertical-right P01 P02` のように行全体を縦書きにする。位置だけ変えるなら `--place-lines top P02` でもよい。複数回指定でき、同じ ID の重複は不可。配置 JSON より優先する。`--compare-layouts` とは併用せず、比較の後に選んだ指定を渡す。
+
+`--brief` は標準出力をテキストで短くする。単独のプレビューでは先頭 36 行の表示コマ、カット、実高、縁と動きを含む範囲の上限（右・下は含まない）を表示。書き出しでは検査結果と見直す位置を表示する。機械処理では `--brief` を外して JSON を使う。
 
 ## 出力された MP4 の確認
 

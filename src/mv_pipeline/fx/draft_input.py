@@ -11,6 +11,8 @@ from PIL import Image
 from ..io import PipelineError, read_json_file, safe_path, sha256
 from ..validate import require
 
+ZOOM_DELTA = 0.07
+PAN_TRAVEL = 0.05
 MOVES = ("hold", "push_in", "pull_out", "pan_left", "pan_right", "pan_up", "pan_down")
 POSITIONS = ("bottom", "top", "bottom-left", "bottom-right", "top-left", "top-right")
 VERTICAL = ("vertical-right", "vertical-left")
@@ -39,13 +41,13 @@ def camera_matrix(
     center_x, center_y = (source_w - 1) / 2, (source_h - 1) / 2
     scale = max(width / source_w, height / source_h)
     if move in ("push_in", "pull_out"):
-        scale *= 1 + 0.07 * (progress if move == "push_in" else 1 - progress)
+        scale *= 1 + ZOOM_DELTA * (progress if move == "push_in" else 1 - progress)
     elif move in ("pan_left", "pan_right"):
-        scale = max(scale, width / (source_w * 0.95))
-        center_x += source_w * 0.05 * (progress - 0.5) * (1 if move == "pan_right" else -1)
+        scale = max(scale, width / (source_w * (1 - PAN_TRAVEL)))
+        center_x += source_w * PAN_TRAVEL * (progress - 0.5) * (1 if move == "pan_right" else -1)
     elif move in ("pan_up", "pan_down"):
-        scale = max(scale, height / (source_h * 0.95))
-        center_y += source_h * 0.05 * (progress - 0.5) * (1 if move == "pan_down" else -1)
+        scale = max(scale, height / (source_h * (1 - PAN_TRAVEL)))
+        center_y += source_h * PAN_TRAVEL * (progress - 0.5) * (1 if move == "pan_down" else -1)
     return scale, (width - 1) / 2 - scale * center_x, (height - 1) / 2 - scale * center_y
 
 
@@ -295,7 +297,19 @@ def _build_plan(
                 plan_inputs, motion)
 
 
-def prepare(material, *, font=None, layout=None, motion="flow"):
+def _place_lines(groups):
+    placements = {}
+    for group in groups or ():
+        require(isinstance(group, (list, tuple)) and len(group) >= 2 and group[0] in POSITIONS + VERTICAL,
+                "--place-lines は位置名と歌詞行 ID を指定してください: " + ", ".join(POSITIONS + VERTICAL))
+        for line_id in group[1:]:
+            require(isinstance(line_id, str) and line_id.strip(), "--place-lines に歌詞行 ID が必要です")
+            require(line_id not in placements, f"--place-lines に同じ行が複数あります: {line_id}")
+            placements[line_id] = group[0]
+    return placements
+
+
+def prepare(material, *, font=None, layout=None, motion="flow", place_lines=None):
     require(motion in ("flow", "slide"), "--lyric-motion は flow または slide にしてください")
     material = Path(material).resolve()
     font = _font_path(material, font)
@@ -309,6 +323,7 @@ def prepare(material, *, font=None, layout=None, motion="flow"):
     lyrics_data = _json(lyrics)
     samples, rate, channels = _audio(audio)
     cut_positions, line_positions, extra_boxes, extra_source = _layout(layout)
+    line_positions.update(_place_lines(place_lines))
     return _build_plan(material, data, lyrics_data, (audio, samples, rate, channels), font, inputs,
                        cut_positions, line_positions, extra_boxes, motion, extra_source)
 

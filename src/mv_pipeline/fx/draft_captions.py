@@ -164,8 +164,8 @@ def _travel(width, caption_width):
     return min(free, max(1, round(width * 0.022)))
 
 
-def _overlap(placement, boxes, glyph, plan):
-    """Protect the full path of the outlined text, including the entry and exit."""
+def motion_box(placement, glyph, plan):
+    """Conservative pixel bounds, including the outline and the complete travel in both directions."""
     width, height = plan.size
     x, y = _origin(placement, glyph, plan)
     dx = _travel(width, glyph.image.width) if plan.motion == "flow" and placement not in VERTICAL else 0
@@ -176,6 +176,12 @@ def _overlap(placement, boxes, glyph, plan):
         bottom += dy
     if plan.motion == "flow" or not placement.startswith("top"):
         top -= dy
+    return left, top, right, bottom
+
+
+def _overlap(placement, boxes, glyph, plan):
+    width, height = plan.size
+    left, top, right, bottom = motion_box(placement, glyph, plan)
     return sum(max(0, min(right, r * width) - max(left, l * width))
                * max(0, min(bottom, b * height) - max(top, t * height))
                for l, t, r, b in boxes)

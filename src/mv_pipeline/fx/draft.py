@@ -18,9 +18,9 @@ from .. import encode
 from ..io import PipelineError, atomic_json, sha256
 from ..runner import project_lock
 from ..validate import require
-from .draft_captions import effective_avoid_boxes, paint, positions, safe_positions, typesetter
+from .draft_captions import effective_avoid_boxes, motion_box, paint, positions, safe_positions, typesetter
 from .draft_input import VERTICAL, Plan, camera_matrix, fingerprint, prepare, prepare_candidates
-from .draft_review import LYRIC_SHEET, collect
+from .draft_review import LYRIC_SHEET, collect, label_id
 from .probe import check_video
 
 VIDEO = "draft.mp4"
@@ -53,10 +53,6 @@ def _camera(plate, size, move, progress):
     scale, tx, ty = camera_matrix((source_w, source_h), size, move, progress)
     matrix = np.array(((scale, 0.0, tx), (0.0, scale, ty)))
     return cv2.warpAffine(plate, matrix, size, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-
-
-def _ascii_tag(text: str, prefix: str, index: int) -> str:
-    return text if text.isascii() else f"{prefix}{index + 1:02d}"
 
 
 def _draw_guides(
@@ -166,7 +162,8 @@ def _summarize_lines(plan: Plan, drawn: dict[str, dict[str, Any]], glyph_fn) -> 
         placements = [loc["placement"] for loc in cuts_map.values()]
         unique = list(dict.fromkeys(placements))
         overlaps = any(loc["overlaps_avoid"] for loc in cuts_map.values())
-        safe, has_avoid = safe_positions(line, glyph_fn(line), plan)
+        glyph = glyph_fn(line)
+        safe, has_avoid = safe_positions(line, glyph, plan)
         chosen_pos = (
             unique[0] if len(unique) == 1 else {cid: loc["placement"] for cid, loc in cuts_map.items()}
         )
@@ -176,6 +173,8 @@ def _summarize_lines(plan: Plan, drawn: dict[str, dict[str, Any]], glyph_fn) -> 
             "cuts": list(cuts_map),
             "placement": chosen_pos,
             "overlaps_avoid": overlaps,
+            "ink_height_px": glyph.min_ink_height,
+            "motion_boxes_px": {p: list(motion_box(p, glyph, plan)) for p in unique},
         }
         if has_avoid:
             entry["safe_placements"] = safe
@@ -213,6 +212,9 @@ class _Sheet:
         rows = _cut_line_samples(plan)
         count = len(rows)
         self.samples = {frame_idx: (slot, cut_idx) for slot, (frame_idx, cut_idx, _) in enumerate(rows)}
+        names = {line.id: label_id(line.id, "L", i) for i, line in enumerate(plan.lines)}
+        self.labels = {frame: (label_id(plan.cuts[i].id, "C", i), names.get(key, "-"))
+                       for frame, i, key in rows}
         width, height = plan.size
         ratio = min(352 / width, 300 / height)
         self.width, self.height = round(width * ratio), round(height * ratio)
@@ -222,12 +224,13 @@ class _Sheet:
         self.font = ImageFont.load_default(size=14)
 
     def add(self, index, frame, fps):
-        slot, number = self.samples[index]
+        slot, _ = self.samples[index]
         x = (slot % self.cols) * (self.width + 8) + 4
         y = (slot // self.cols) * (self.height + 32) + 4
         tile = Image.fromarray(frame).resize((self.width, self.height), Image.Resampling.LANCZOS)
         self.image.paste(tile, (x, y))
-        label = f"#{number + 1:02d}    {index / float(fps):.2f} s    /    f{index}"
+        cut_tag, line_tag = self.labels[index]
+        label = f"{cut_tag}  /  {line_tag}    {index / float(fps):.2f}s    f{index}"
         ImageDraw.Draw(self.image).text((x + 2, y + self.height + 5), label, fill=(228, 233, 247), font=self.font)
 
 
@@ -459,14 +462,14 @@ def _render_guided_sheet(plan: Plan, staged_preview: Path) -> dict[str, Any]:
             loc = drawn[line_id]["cuts"][cut.id]
             placement = loc["placement"]
             overlaps = bool(loc["overlaps_avoid"])
-            line_tag = f"{_ascii_tag(line_id, 'L', line_idx)}:{placement}"
+            line_tag = f"{label_id(line_id, 'L', line_idx)}:{placement}"
         active_avoid, fade_avoid = effective_avoid_boxes(plan, cut_idx, line_obj)
         guided = _draw_guides(frame, active_avoid, show_grid=True, fade_boxes=fade_avoid)
         tile = Image.fromarray(guided).resize((tw, th), Image.Resampling.LANCZOS)
         x = (slot % cols) * (tw + 8) + 4
         y = (slot // cols) * (th + 34) + 4
         sheet_im.paste(tile, (x, y))
-        cut_tag = _ascii_tag(cut.id, "C", cut_idx)
+        cut_tag = label_id(cut.id, "C", cut_idx)
         flag = " !AVOID" if overlaps else ""
         label = f"#{slot + 1:02d} {cut_tag} {line_tag} {frame_idx / float(plan.fps):.2f}s f{frame_idx}{flag}"
         draw.text((x + 2, y + th + 6), label[:46], fill=(255, 160, 130) if overlaps else (228, 233, 247), font=font)
@@ -543,13 +546,13 @@ def _render_comparison(
                 loc = drawns[col_i][line_id]["cuts"][cut.id]
                 placement = loc["placement"]
                 overlaps = bool(loc["overlaps_avoid"])
-                l_tag = _ascii_tag(line_id, "L", l_idx)
+                l_tag = label_id(line_id, "L", l_idx)
             active_avoid, fade_avoid = effective_avoid_boxes(c_plan, cut_idx, line_obj)
             vis = _draw_guides(frame, active_avoid, show_grid=guides, fade_boxes=fade_avoid)
             tile = Image.fromarray(vis).resize((tw, th), Image.Resampling.LANCZOS)
             x = col_i * (tw + 8) + 6
             sheet_im.paste(tile, (x, y))
-            c_tag = _ascii_tag(cut.id, "C", cut_idx)
+            c_tag = label_id(cut.id, "C", cut_idx)
             flag = " !AVOID" if overlaps else ""
             caption = f"#{row_i + 1:02d} {c_tag} {l_tag}:{placement} {frame_idx / float(c_plan.fps):.2f}s{flag}"
             draw.text((x + 2, y + th + 5), caption[:44],
@@ -598,7 +601,7 @@ def _render_comparison(
 
 def render(
     material, out, *, font=None, layout=None, crf=17, audio_bitrate="192k", sheet_only=False, force=False,
-    motion="flow", compare_layouts=None, guides=False, review=False,
+    motion="flow", compare_layouts=None, guides=False, review=False, place_lines=None,
 ):
     """Stage and verify privately, then replace only the named outputs under a project lock."""
     started = time.monotonic()
@@ -614,6 +617,7 @@ def render(
         names = (*names, LYRIC_SHEET)
 
     if compare_layouts is not None:
+        require(not place_lines, "--place-lines は候補比較の後に使ってください")
         candidates = prepare_candidates(material, compare_layouts, font=font, layout=layout, motion=motion)
         base_plan = candidates[0][1]
         all_inputs = {p: digest for _, cp in candidates for p, digest in cp.inputs.items()}
@@ -627,7 +631,7 @@ def render(
             _publish(staged, out, names)
             return result
 
-    plan = prepare(material, font=font, layout=layout, motion=motion)
+    plan = prepare(material, font=font, layout=layout, motion=motion, place_lines=place_lines)
     _targets(plan, out, names, force)
     with project_lock(out), tempfile.TemporaryDirectory(prefix=".draft-", dir=out) as directory:
         staged = Path(directory)
@@ -666,6 +670,13 @@ def render(
             result = _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started, review)
         for path, digest in plan.inputs.items():
             require(fingerprint(path) == digest, f"描画中に入力が変わりました: {path}")
+        if sheet_only:
+            result["size"] = list(plan.size)
+            result["fps"] = float(plan.fps)
+            result["frames"] = plan.frames
+            result["xfades"] = sum(cut.fade > 0 for cut in plan.cuts)
+            result["moves"] = sorted({cut.move for cut in plan.cuts})
+            result["lyric_motion"] = plan.motion
         _targets(plan, out, names, force)
         _publish(staged, out, names)
         return result

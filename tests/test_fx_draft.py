@@ -1043,3 +1043,85 @@ def test_vertical_comparison_is_opt_in_and_reports_anchor_changes(draft_inputs, 
     atomic_json(layout, {"placements": {"second": "vertical-right"}})
     with pytest.raises(PipelineError, match="字幕位置"):
         draft.prepare(material, font=font, layout=layout)
+
+
+def test_place_lines_overrides_sidecar_without_editing_material(draft_inputs, tmp_path):
+    material, out, font = draft_inputs
+    layout = tmp_path / "layout.json"
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": "L1", "text": "AB", "start_s": 0.0, "end_s": 0.5},
+        {"id": "L2", "text": "CD", "start_s": 0.6, "end_s": 1.5},
+        {"id": "L3", "text": "EF", "start_s": 1.5, "end_s": 2},
+    ]})
+    atomic_json(layout, {"line_placements": {"L2": "bottom"}, "placements": {"first": "top"},
+                         "avoid": {"second": [[0.6, 0, 1, 1]]}})
+    inputs = {p: sha256(p) for p in (material / "lyrics.json", material / "cuts.json", layout)}
+    result = draft.render(material, out, layout=layout, font=font, sheet_only=True,
+                          place_lines=[["vertical-right", "L1", "L2"], ["top-left", "L3"]])
+    first, second, third = result["line_layouts"]
+    assert first["placement"] == second["placement"] == "vertical-right" and third["placement"] == "top-left"
+    assert not first["overlaps_avoid"] and second["overlaps_avoid"] and not third["overlaps_avoid"]
+    assert second["safe_placements"] == ["vertical-left"]
+    assert all(sha256(p) == digest for p, digest in inputs.items())
+
+
+@pytest.mark.parametrize(("groups", "compare", "error"), [
+    ([["top"]], None, "--place-lines"), ([["no", "line"]], None, "--place-lines"),
+    ([["top", "x"]], None, "未知"), ([["top", "line"], ["bottom", "line"]], None, "同じ行"),
+    ([["top", "line"]], ["top", "bottom"], "候補比較"),
+])
+def test_bad_place_lines_fails_before_staging(draft_inputs, groups, compare, error):
+    material, out, font = draft_inputs
+    with pytest.raises(PipelineError, match=error):
+        draft.render(material, out, font=font, place_lines=groups, compare_layouts=compare, sheet_only=True)
+    assert not out.exists()
+
+
+def test_brief_cli_keeps_review_information_and_does_not_change_preview(draft_inputs, capsys, tmp_path):
+    from mv_pipeline.cli import main
+
+    material, out, font = draft_inputs
+    layout = tmp_path / "layout.json"
+    atomic_json(layout, {"avoid": {"second": [[0.6, 0, 1, 1]]}})
+    args = ["fx", "draft", str(material), str(out), "--font", str(font), "--layout", str(layout)]
+    lines = ["--place-lines", "vertical-right", "line"]
+    assert main([*args, "--sheet-only", *lines]) == 0
+    full = json.loads(capsys.readouterr().out)
+    digest = sha256(out / "layout.jpg")
+    assert main([*args, "--sheet-only", *lines, "--brief", "--force"]) == 0
+    preview = capsys.readouterr().out
+    assert sha256(out / "layout.jpg") == digest
+    assert "line [2,14) first,second vertical-right" in preview
+    assert "保護枠" in preview and "vertical-left" in preview and "注意 1 件" in preview
+    assert ",".join(map(str, full["line_layouts"][0]["motion_boxes_px"]["vertical-right"])) in preview
+    assert main([*args, "--sheet-only", "--compare-layouts", "vertical-right", "bottom", "--brief", "--force"]) == 0
+    compare = capsys.readouterr().out
+    assert "1 vertical-right" in compare and "2 bottom" in compare and "注意" in compare
+    assert main([*args, *lines, "--brief", "--review"]) == 0
+    summary = capsys.readouterr().out
+    assert "全編復号済み" in summary and "波形相関" in summary and "draft.lyrics.jpg" in summary
+    assert "全1行" in summary and "注意 1 件" in summary and "採否未決" in summary
+    evidence = json.loads((out / draft.EVIDENCE).read_bytes())
+    assert evidence["review"]["source"] == "decoded_mp4" and len(evidence["lyrics"]) == 1
+    assert str(evidence["review"]["audio"]["zero_lag_correlation"]) in summary
+
+
+@pytest.mark.parametrize("motion", ["flow", "slide"])
+def test_preview_motion_bounds_cover_every_frame_including_outline(draft_inputs, motion):
+    from mv_pipeline.fx import draft_captions, draft_input
+
+    material, out, font = draft_inputs
+    for place in (*draft_input.POSITIONS, *draft_input.VERTICAL):
+        groups = [[place, "line"]]
+        plan = draft.prepare(material, font=font, motion=motion, place_lines=groups)
+        line = plan.lines[0]
+        glyph = draft.typesetter(plan)(line)
+        left, top, right, bottom = draft_captions.motion_box(place, glyph, plan)
+        assert 0 <= left < right <= plan.size[0] and 0 <= top < bottom <= plan.size[1]
+        row = {"cuts": {}, "first_frame": None, "last_frame": None, "drawn_frames": 0}
+        for i in range(line.start, line.end):
+            canvas = np.zeros((96, 144, 3), np.uint8)
+            cut = plan.cuts[0 if i < 10 else 1]
+            draft_captions.paint(canvas, i, line, cut, glyph, plan, row)
+            y, x = np.nonzero(canvas.any(axis=2))
+            assert left <= x.min() <= x.max() < right and top <= y.min() <= y.max() < bottom

@@ -162,14 +162,14 @@ WORKFLOWS: list[_Workflow] = [{'id': 'workflow.lyric_mv',
   'maturity': 'experimental',
   'route_status': 'active',
   'summary': ('カット表、歌詞の行時刻、静止画、PCM WAV から確認用の歌詞付き MV を一度で書き出す。'
-              '--sheet-only（--compare-layouts / --guides 可）で全行の配置候補を先に比較できる。'),
+              '--sheet-only --brief で配置、--review --brief で MP4 の字幕の出入りと原音との相関を確認。'),
   'aliases': ['歌詞付きMVの下書き', '歌詞つきのMVの下書き', '歌詞つきの MV の下書き', 'MVの下書き', 'MV の下書き', 'MV本編の下書き',
               'カット表と歌詞', 'カット表から確認用の動画', '歌詞MVの仮編集', 'カット表からMV', 'lyric MV draft'],
   'tags': ['draft', 'lyrics', 'stills', '下書き', '仮編集', 'カット表', '試写'],
   'required_inputs': ['cuts.json', '時刻付きのlyrics.json', 'audio.wav', 'カット表で指定した静止画', '使用する書体'],
   'steps': [{'capability': 'mv.fx.draft',
-             'purpose': ('--sheet-only --compare-layouts で複数配置候補を 1 枚で比較し、本番（--audio-bitrate 320k 可）で'
-                         '下書き MP4 と verified 要約を出力する。--review で復号したコマの一覧と原音との相関も出力する'),
+             'purpose': ('配置は --sheet-only --brief。--place-lines で行別の調整後、'
+                         '--review --brief で MP4、復号したコマの一覧、音声の照合結果を出力する'),
              'required': True}],
   'human_decisions': ['歌詞の読みやすさと顔・見せ場との重なり', '実曲を再生したときの歌詞同期', '下書きの採否'],
   'docs': 'docs/recipes/lyric-mv-draft.md',
