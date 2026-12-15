@@ -1289,3 +1289,37 @@ def test_opt_in_x264_presets_keep_default_command_and_verify_each_actual_output(
     with pytest.raises(PipelineError, match="--encode-preset"):
         draft.render(material, out, font=font, encode_preset="unsupported", force=True)
     assert len(calls) == 3
+
+
+def test_sheet_aliases_are_unambiguous_and_labels_fit_narrow_tiles(draft_inputs, tmp_path):
+    from mv_pipeline.fx.draft_review import fit_label, label_id
+
+    material, out, font = draft_inputs
+    assert label_id("L01", "L", 1) == "L01"
+    assert label_id("原文", "L", 0) == "@L01"
+    assert label_id("@L01", "L", 2) == "@L03"
+    assert label_id("-", "C", 1) == "@C02"
+    assert label_id("C01", "C", 0) == "C01"
+    face = ImageFont.load_default(size=14)
+    long = "W" * 12
+    for width in (140, 169, 216, 352):
+        result = fit_label(f"{long}  /  {long}  70.7s   f2121", face, width)
+        assert result.endswith("...") and face.getbbox(result)[2] <= width
+    assert fit_label("a\nb", face, 80) == "a b"
+
+    cuts = json.loads((material / "cuts.json").read_bytes())
+    cuts["size"] = [108, 192]
+    cuts["cuts"][0]["id"] = long
+    atomic_json(material / "cuts.json", cuts)
+    atomic_json(material / "lyrics.json", {"lines": [{"id": long, "text": "OK", "start_s": .1, "end_s": 1.8}]})
+    for options in ({}, {"guides": True}, {"compare_layouts": ["vertical-right", "bottom"]}):
+        result = draft.render(material, out, font=font, sheet_only=True, force=True, **options)
+        assert len(result["sample_frames"]) == 2
+        assert all(row["line"] == long for row in result["sampled_items"])
+        with Image.open(out / draft.PREVIEW) as image:
+            assert image.width >= 2 * 228
+    sheet = draft._Sheet(draft.prepare(material, font=font))
+    canvas = np.zeros((192, 108, 3), dtype=np.uint8)
+    sheet.add(min(sheet.samples), canvas, 10)
+    # Neighbour tile remains empty before it is drawn.
+    assert np.all(np.asarray(sheet.image)[:, sheet.cell:] == (19, 20, 30))
