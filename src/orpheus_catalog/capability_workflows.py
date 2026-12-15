@@ -168,7 +168,7 @@ WORKFLOWS: list[_Workflow] = [{'id': 'workflow.lyric_mv',
   'tags': ['draft', 'lyrics', 'stills', '下書き', '仮編集', 'カット表', '試写'],
   'required_inputs': ['cuts.json', '時刻付きのlyrics.json', 'audio.wav', 'カット表で指定した静止画', '使用する書体'],
   'steps': [{'capability': 'mv.fx.draft',
-             'purpose': ('配置は --sheet-only --placement-map --brief。必要な行を --show-lines で拡大し、--place-lines で調整後、'
+             'purpose': ('配置は --sheet-only --placement-pages --brief（図だけなら --placement-map）。--show-lines で抜粋し、--place-lines で調整後、'
                          '--review --brief で MP4、復号したコマの一覧、音声の照合結果を出力する'),
              'required': True}],
   'human_decisions': ['歌詞の読みやすさと顔・見せ場との重なり', '実曲を再生したときの歌詞同期', '下書きの採否'],

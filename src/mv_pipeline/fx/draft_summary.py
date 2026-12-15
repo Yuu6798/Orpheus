@@ -118,6 +118,11 @@ def preview(result):
             unavailable = [key for key, item in result["placement_map"].items() if pos not in item["boxes_px"]]
             if unavailable:
                 lines.append(f"{label}不可 {len(unavailable)}行: {_ids(unavailable)}（理由は通常出力）")
+    if result.get("placement_pages"):
+        lines.append("実際の配置例（下・上・右縦・左縦） !＝保護枠と重なる / N/A＝描画不可")
+        for page in result["placement_pages"]:
+            ids = list(dict.fromkeys(r["line"] for r in page["rows"]))
+            lines.append(f"{page['file']}  {_ids(ids)}")
     if result.get("compared"):
         for i, candidate in enumerate(result["candidates"], start=1):
             lines.append(f"{i} {_text(candidate['candidate'])}  枠と重なる区間 {candidate['avoid_overlap_count']} / "

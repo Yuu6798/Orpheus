@@ -1413,6 +1413,117 @@ def test_position_map_measures_each_direction_once_per_line(draft_inputs, monkey
     assert len(measured) == len(set(measured)) == 7
 
 
+@pytest.mark.parametrize("motion", ["flow", "slide"])
+def test_placement_pages_match_four_individual_layouts_without_a_second_read(draft_inputs, monkeypatch, motion):
+    from mv_pipeline.fx import draft_pages, draft_summary
+
+    material, out, font = draft_inputs
+    opts = dict(font=font, sheet_only=True, motion=motion)
+    capture = {}
+    paint = draft.paint
+    loads = []
+    plate = draft._plate
+
+    def record(frame, index, line, cut, *args):
+        paint(frame, index, line, cut, *args)
+        capture[index, line.placement] = frame.copy()
+
+    def count(cut, *args):
+        loads.append(cut.id)
+        return plate(cut, *args)
+
+    monkeypatch.setattr(draft, "_plate", count)
+    monkeypatch.setattr(draft_pages, "paint", record)
+    info = draft.render(material, out, placement_pages=True, **opts)
+    calls = loads.copy()
+    loads.clear()
+    plain = out.parent / "plain"
+    other = draft.render(material, plain, placement_map=True, **opts)
+    assert loads == calls and loads
+    assert sha256(out / "layout.jpg") == sha256(plain / "layout.jpg")
+    assert info["placement_map"] == other["placement_map"]
+    assert len(capture) == len(info["sample_frames"]) * 4
+    expected = capture.copy()
+    capture.clear()
+    monkeypatch.setattr(draft, "paint", record)
+    for pos in draft_pages.POSITIONS:
+        draft.render(material, out.parent / pos, place_lines=[[pos, "line"]], **opts)
+    assert capture.keys() == expected.keys()
+    for key in expected:
+        np.testing.assert_array_equal(capture[key], expected[key])
+    assert "layout.01.jpg  line" in draft_summary.preview(info)
+    assert {p.name for p in out.iterdir()} == {"layout.jpg", "layout.01.jpg", ".lock"}
+    with Image.open(out / "layout.01.jpg") as image:
+        image.verify()
+
+
+def test_placement_pages_bound_work_preserve_non_lyrics_and_keep_adjacent_cuts_together(draft_inputs):
+    from mv_pipeline.fx.draft_pages import page_sizes
+
+    material, out, font = draft_inputs
+    assert page_sizes([(0, 0, None)]) == []
+    assert page_sizes([(i, i, i // 4) for i in range(36)]) == [8, 8, 8, 8, 4]
+    assert page_sizes([(i, i, str(i)) for i in range(36)]) == [6] * 6
+    assert page_sizes([(i, i, "held") for i in range(36)]) == [8, 8, 8, 8, 4]
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": f"L{i}", "text": "A", "start_s": i / 10, "end_s": (i + 1) / 10} for i in range(9)
+    ]})
+    result = draft.render(material, out, placement_pages=True, sheet_only=True, font=font)
+    pages = result["placement_pages"]
+    assert [page["file"] for page in pages] == ["layout.01.jpg", "layout.02.jpg"]
+    assert [r["line"] for p in pages for r in p["rows"]] == [f"L{i}" for i in range(9)]
+    assert len(result["sampled_items"]) == 10 and result["sampled_items"][-1]["line"] is None
+    before = {p: sha256(p) for p in out.glob("*.jpg")}
+    for args in ({"placement_pages": True, "show_lines": ["L0"]}, {"placement_map": True}, {}):
+        with pytest.raises(PipelineError, match="以前の比較画像"):
+            draft.render(material, out, sheet_only=True, font=font, force=True, **args)
+    assert before == {p: sha256(p) for p in out.glob("*.jpg")}
+
+
+def test_placement_pages_skip_only_unavailable_orientation_and_warn_on_overlap(draft_inputs, monkeypatch):
+    from mv_pipeline.fx import draft_summary
+
+    material, out, font = draft_inputs
+    real = draft.typesetter
+
+    def horizontal_only(plan):
+        fn = real(plan)
+
+        def glyph(line):
+            if line.placement in draft.VERTICAL:
+                raise PipelineError("too tall")
+            return fn(line)
+        return glyph
+
+    monkeypatch.setattr(draft, "typesetter", horizontal_only)
+    data = json.loads((material / "cuts.json").read_text(encoding="utf-8"))
+    data["cuts"][0]["avoid"] = [[0, .75, 1, 1]]
+    atomic_json(material / "cuts.json", data)
+    info = draft.render(material, out, font=font, sheet_only=True, placement_pages=True, guides=True)
+    assert "縦書き不可" in draft_summary.preview(info)
+    assert info["placement_pages"][0]["rows"][0]["overlaps_avoid"] == ["bottom"]
+    assert (out / "layout.01.jpg").is_file()
+
+
+def test_placement_pages_check_target_and_cli(draft_inputs, capsys):
+    from mv_pipeline.cli import main
+
+    material, out, font = draft_inputs
+    for kwargs in ({}, {"sheet_only": True, "compare_layouts": ["top", "bottom"]}):
+        with pytest.raises(PipelineError, match="placement-pages"):
+            draft.render(material, out, placement_pages=True, font=font, **kwargs)
+        assert not out.exists()
+    out.mkdir()
+    (out / "layout.01.jpg").write_bytes(b"unrelated")
+    with pytest.raises(PipelineError, match="layout.01.jpg"):
+        draft.render(material, out, sheet_only=True, placement_pages=True, font=font)
+    assert (out / "layout.01.jpg").read_bytes() == b"unrelated"
+    assert not (out / "layout.jpg").exists()
+    assert main(["fx", "draft", str(material), str(out), "--font", str(font), "--force", "--brief",
+                 "--sheet-only", "--placement-pages", "--show-lines", "line"]) == 0
+    assert "layout.01.jpg" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("review", [False, True])
 def test_draft_copy_preserves_verified_originals_and_adds_optional_notes(draft_inputs, tmp_path, capsys, review):
     from mv_pipeline.cli import main
