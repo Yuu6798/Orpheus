@@ -24,9 +24,12 @@ from .io import PipelineError
 FADE_IN_S = 0.02
 FADE_OUT_S = 0.25
 AUDIO_BITRATES = ("128k", "192k", "256k", "320k")
+VIDEO_PRESETS = ("medium", "fast", "faster")
 
 
-def ffmpeg_command(out_path, size, fps, crf, n_frames, audio=None):
+def ffmpeg_command(out_path, size, fps, crf, n_frames, audio=None, preset="medium"):
+    if preset not in VIDEO_PRESETS:
+        raise PipelineError(f"映像の圧縮設定は {', '.join(VIDEO_PRESETS)} から指定してください")
     width, height = size
     # -thread_queue_size は付けない。FFmpeg 9.1 で出力（mux）専用のオプションになり、入力 pipe:0 の前に置くと
     # 「cannot be applied to input url pipe:0」で書き出しが止まる（9.0 までは入力にも付けられた。付けても外しても書く中身は同じ）
@@ -42,7 +45,7 @@ def ffmpeg_command(out_path, size, fps, crf, n_frames, audio=None):
     command += ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,"
                 "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
                 "-sws_flags", "accurate_rnd+full_chroma_int",
-                "-c:v", "libx264", "-preset", "medium", "-crf", str(crf),
+                "-c:v", "libx264", "-preset", preset, "-crf", str(crf),
                 "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
     if sys.platform == "win32":
         # 同じ RGB を pipe に送る間隔だけで x264 の結果が揺れた（Windows 同梱 9.0.2）。
@@ -76,7 +79,7 @@ def partial_path(out_path):
     return out_path.with_name(f"{out_path.stem}.part{out_path.suffix}")
 
 
-def write_video(out_path, frames, size, fps, crf, n_frames, audio=None, log_path=None):
+def write_video(out_path, frames, size, fps, crf, n_frames, audio=None, log_path=None, *, preset="medium"):
     """フレーム列 (uint8 H×W×3) を n_frames ちょうど書く。-shortest は使わない。
 
     audio: None または {"path", "start", "duration"}（audio_for が作る）。dance は length・fade_in・fade_out・pad・silent も渡す。
@@ -86,7 +89,7 @@ def write_video(out_path, frames, size, fps, crf, n_frames, audio=None, log_path
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     partial = partial_path(out_path)
-    command = ffmpeg_command(partial, size, fps, crf, n_frames, audio)
+    command = ffmpeg_command(partial, size, fps, crf, n_frames, audio, preset)
     if log_path:
         Path(log_path).parent.mkdir(parents=True, exist_ok=True)
         log = open(log_path, "a+b")

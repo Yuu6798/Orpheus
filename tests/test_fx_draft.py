@@ -142,7 +142,7 @@ def test_draft_rejects_truncated_audio(draft_inputs):
 def test_draft_rejects_image_changed_after_fingerprinting(draft_inputs, monkeypatch):
     material, out, font = draft_inputs
 
-    def replace_still(filename, frames, *args):
+    def replace_still(filename, frames, *args, **kwargs):
         Image.new("RGB", (150, 100), "black").save(material / "images/red.png")
         next(frames)
 
@@ -159,7 +159,7 @@ def test_draft_verification_failure_preserves_existing_draft(draft_inputs, monke
     for name, value in old.items():
         (out / name).write_bytes(value)
 
-    def fake_encode(filename, frames, *args):
+    def fake_encode(filename, frames, *args, **kwargs):
         for _ in frames:
             pass
         Path(filename).write_bytes(b"invalid")
@@ -862,13 +862,13 @@ def test_review_uses_decoded_video_and_never_draws_labels_over_captions(draft_in
     # Only the encoder sees the green strip. Neither sheet can pass with pre-encode RGB.
     original = draft.encode.write_video
 
-    def encode_with_marker(path, frames, *args):
+    def encode_with_marker(path, frames, *args, **kwargs):
         def marked():
             for frame in frames:
                 marked_frame = frame.copy()
                 marked_frame[:16] = (0, 250, 0)
                 yield marked_frame
-        return original(path, marked(), *args)
+        return original(path, marked(), *args, **kwargs)
 
     monkeypatch.setattr(draft.encode, "write_video", encode_with_marker)
     assert main(["fx", "draft", str(material), str(out), "--font", str(font), "--review"]) == 0
@@ -1245,3 +1245,36 @@ def test_review_summary_fits_long_sequences_and_handles_missing_signal(draft_inp
     assert "ほか72区間" in summary and len(summary) < 160
     assert draft_summary._measurement(None) == "算出不可"
     assert draft_summary._height_text({"normal": None, "chorus": 44}) == "サビ 44px"
+
+
+def test_opt_in_x264_presets_keep_default_command_and_verify_each_actual_output(draft_inputs, capsys, monkeypatch):
+    from mv_pipeline.cli import main
+
+    material, out, font = draft_inputs
+    calls = []
+    original = draft.encode.write_video
+
+    def trace(*args, **kwargs):
+        result = original(*args, **kwargs)
+        calls.append(result["command"])
+        return result
+
+    monkeypatch.setattr(draft.encode, "write_video", trace)
+    args = ["fx", "draft", str(material), str(out), "--font", str(font)]
+    for preset in draft.encode.VIDEO_PRESETS:
+        options = [] if preset == "medium" else ["--encode-preset", preset, "--crf", "15"]
+        assert main([*args, "--review", "--force", *options]) == 0
+        cli = json.loads(capsys.readouterr().out)
+        evidence = json.loads((out / draft.EVIDENCE).read_bytes())
+        assert cli["encode_preset"] == evidence["encode_preset"] == preset
+        assert evidence["crf"] == (17 if preset == "medium" else 15)
+        assert calls[-1][calls[-1].index("-preset") + 1] == preset
+        assert evidence["verification"]["frames"] == 20 and evidence["verification"]["pass"]
+    default = draft.encode.ffmpeg_command("clip.mp4", (144, 96), 10, 17, 20)
+    faster = draft.encode.ffmpeg_command("clip.mp4", (144, 96), 10, 17, 20, preset="faster")
+    assert ["faster" if t == "medium" else t for t in default] == faster
+    with pytest.raises(PipelineError, match="圧縮"):
+        draft.encode.ffmpeg_command("clip.mp4", (144, 96), 10, 17, 20, preset="unsupported")
+    with pytest.raises(PipelineError, match="--encode-preset"):
+        draft.render(material, out, font=font, encode_preset="unsupported", force=True)
+    assert len(calls) == 3

@@ -1,6 +1,6 @@
 # 歌詞付き MV の下書き（`mv fx draft`）
 
-カット表と歌詞の時刻がそろったら、配置を試してから音付き MP4 を作る。実験的な機能。Node とブラウザーは不要。
+カット表と歌詞の時刻から音付き MP4 を作る実験的な機能。Node とブラウザーは不要。
 
 ```sh
 uv sync --locked --extra fx
@@ -64,4 +64,4 @@ uv run --no-sync mv fx draft MATERIAL CHECK --sheet-only --brief --show-lines P0
 ### 動き・音声・検査出力
 
 - `--lyric-motion flow`（既定）は全文を見せたまま左下から入り、左から明るくなり右上へ抜ける（各最大約 0.44 秒）。縦書きは上下に動き、読む順に発光する。同じ行では xfade の前の絵も含め保護枠を避ける共通位置を優先。`slide` は上下移動とカット別の配置。`review_points` は行内移動・行間の上下反転の時刻と空白コマ数。
-- `draft.mp4` は H.264 yuv420p BT.709（`--crf` 0～51、既定 17）と 48 kHz 2ch AAC（`--audio-bitrate` 128k / 192k〈既定〉/ 256k / 320k）。原音は先頭から、音量変更・フェードなし。[圧縮時の再現性](../evaluations.md#本制作の入力を使った処理別の再計測)。
+- `draft.mp4` は H.264 yuv420p BT.709（`--crf` 0～51、既定 17）。`--encode-preset` は medium（既定）/ fast / faster。試写は `--encode-preset faster --crf 15` も選べる。画質と容量は変わる。音は 48 kHz 2ch AAC（`--audio-bitrate` 128k / 192k〈既定〉/ 256k / 320k）。原音は先頭から、音量変更・フェードなし。[圧縮時の再現性](../evaluations.md#本制作の入力を使った処理別の再計測)。

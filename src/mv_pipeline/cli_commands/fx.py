@@ -42,6 +42,8 @@ def _fx_parser(commands):
     draft.add_argument("--sheet-only", action="store_true", help="全行の配置を確認し、動画を作らず layout.jpg を出す")
     draft.add_argument("--show-lines", nargs="+", metavar="ID",
                        help="--sheet-only の画像を指定した行とカットに絞る（配置の検査は全行）")
+    draft.add_argument("--encode-preset", choices=("medium", "fast", "faster"), default="medium",
+                       help="H.264 の圧縮速度（既定 medium）。画質・容量も変わるため試写して選ぶ")
     draft.add_argument("--crf", type=int, default=17, help="H.264 の画質（既定 17）")
     draft.add_argument("--audio-bitrate", choices=("128k", "192k", "256k", "320k"), default="192k",
                        help="AAC 音声のビットレート（既定 192k。高音質は 320k）")
@@ -227,7 +229,7 @@ def fx_command(args):
             args.material, args.out, font=args.font, layout=args.layout, crf=args.crf,
             audio_bitrate=args.audio_bitrate, sheet_only=args.sheet_only, force=args.force,
             motion=args.lyric_motion, compare_layouts=args.compare_layouts, guides=args.guides, review=args.review,
-            place_lines=args.place_lines, show_lines=args.show_lines,
+            place_lines=args.place_lines, show_lines=args.show_lines, encode_preset=args.encode_preset,
         )
         if args.brief:
             from ..fx import draft_summary
@@ -242,7 +244,7 @@ def fx_command(args):
         summary = {
             **{key: result[key] for key in (
                 "video", "sheet", "report", "evidence", "frames", "fps", "size",
-                "crf", "audio_bitrate", "technical_pass", "human_review",
+                "crf", "encode_preset", "audio_bitrate", "technical_pass", "human_review",
                 "repositioned_lines", "warnings",
             )},
             "review_point_count": len(result["review_points"]),
