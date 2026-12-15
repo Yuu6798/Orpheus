@@ -400,20 +400,26 @@ options:
 {"options": ["--place-lines"], "dest": "place_lines", "action": "_AppendAction", "nargs": "+", "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "VALUE"}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv fx draft-copy
-usage: mv fx draft-copy [-h] [--note NOTE] work out
+usage: mv fx draft-copy [-h] [--note NOTE] [--tool TOOL] [--skipped SKIPPED] [--receipt] work out
 
 positional arguments:
-  work         mv fx draft で作った動画と記録があるフォルダー
-  out          試写用のコピー先（新規または空のフォルダー）
+  work               mv fx draft で作った動画と記録があるフォルダー
+  out                試写用のコピー先（新規または空のフォルダー）
 
 options:
-  -h, --help   show this help message and exit
-  --note NOTE  コピー側の報告書だけに足す確認メモ。複数回可
+  -h, --help         show this help message and exit
+  --note NOTE        コピー側の報告書だけに足す確認メモ。複数回可
+  --tool TOOL        追加で使った道具をコピーの報告書に追記。複数回可
+  --skipped SKIPPED  作業者の未実施事項をコピーの報告書に追記。複数回可
+  --receipt          報告書に複製操作を追記し、コピー先の2点を再照合。パスを省きハッシュと項目数を表示
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "work", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": [], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--note"], "dest": "note", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--tool"], "dest": "tool", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--skipped"], "dest": "skipped", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--receipt"], "dest": "receipt", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv fx quick
 usage: mv fx quick [-h] [--focus FOCUS] [--focus-radius FOCUS_RADIUS] [--path PATH] [--impact IMPACT] [--impact-at IMPACT_AT] [--zoom ZOOM] [--size SIZE] [--seconds SECONDS] [--fps FPS] [--preview] [--render] [--force] [--json] image out
 

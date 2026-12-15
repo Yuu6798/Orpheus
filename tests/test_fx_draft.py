@@ -1651,6 +1651,90 @@ def test_placement_pages_check_target_and_cli(draft_inputs, capsys):
     assert "layout.01.jpg" in capsys.readouterr().out
 
 
+def test_draft_copy_receipt_matches_the_final_files_and_keeps_operator_details_out_of_stdout(
+    draft_inputs, tmp_path, capsys,
+):
+    from mv_pipeline.cli import main
+
+    material, work, font = draft_inputs
+    origin = draft.render(material, work, font=font, review=True, cut_sheet=True)
+    dest = tmp_path / "receipt"
+    args = ["fx", "draft-copy", str(work), str(dest), "--receipt", "--note", "見本を確認",
+            "--tool", "波形ビューワー", "--tool", "別のプレーヤー",
+            "--skipped", " 端末での再生 ", "--skipped", "会場での試聴"]
+    assert main(args) == 0
+    text = capsys.readouterr().out
+    assert not any(s in text for s in ("見本を確認", "波形ビューワー", "会場での試聴", tmp_path.name))
+    receipt = json.loads(text)
+    assert receipt["matched_output_files"] == ["draft.mp4", "report.json"]
+    assert {p.name for p in dest.iterdir()} == set(receipt["matched_output_files"])
+    assert receipt["video_sha256"] == sha256(dest / draft.VIDEO) == origin["video_sha256"]
+    assert receipt["report_sha256"] == sha256(dest / draft.REPORT) != origin["report_sha256"]
+    assert sha256(work / draft.REPORT) == origin["report_sha256"]
+    expected = json.loads((work / draft.REPORT).read_bytes())
+    expected["tools"] += ["Orpheus mv fx draft-copy", "作業者申告 波形ビューワー", "作業者申告 別のプレーヤー"]
+    expected["skipped"] += ["未実施（作業者） 端末での再生", "未実施（作業者） 会場での試聴"]
+    expected["notes"].append("確認メモ（作業者） 見本を確認")
+    assert json.loads((dest / draft.REPORT).read_bytes()) == expected
+    assert receipt["report_counts"] == {k: len(v) for k, v in expected.items()}
+    assert receipt["notes_added"] == 1 and receipt["matched_review_files"] is True
+    assert receipt["human_review"] == "pending"
+
+
+def test_draft_copy_additions_without_receipt_leave_the_existing_response_intact(draft_inputs, tmp_path):
+    from mv_pipeline.fx.draft_copy import copy_draft
+
+    material, work, font = draft_inputs
+    original = draft.render(material, work, font=font)
+    baseline = tmp_path / "baseline"
+    marked = tmp_path / "marked"
+    a = copy_draft(work, baseline)
+    b = copy_draft(work, marked, tools=["viewer"], skipped=["sync"])
+    assert set(a) == set(b) == {"video", "report", "video_sha256", "notes_added", "matched_review_files",
+                                "human_review"}
+    assert original["report_sha256"] == sha256(baseline / draft.REPORT)
+    expected = json.loads((baseline / draft.REPORT).read_bytes())
+    expected["tools"].append("作業者申告 viewer")
+    expected["skipped"].append("未実施（作業者） sync")
+    assert expected == json.loads((marked / draft.REPORT).read_bytes())
+
+
+@pytest.mark.parametrize("field,bad", [("tools", [" "]), ("tools", "tool"), ("skipped", [1]), ("skipped", [""])])
+def test_draft_copy_rejects_malformed_operator_additions_before_writing(tmp_path, field, bad):
+    from mv_pipeline.fx.draft_copy import copy_draft
+
+    dest = tmp_path / "view"
+    with pytest.raises(PipelineError, match="空でない"):
+        copy_draft(tmp_path / "work", dest, receipt=True, **{field: bad})
+    assert not dest.exists()
+
+
+@pytest.mark.parametrize("changed", ["draft.mp4", "report.json", "unrelated.txt"])
+def test_draft_copy_receipt_checks_the_installed_files_and_leaves_foreign_edits_alone(
+    draft_inputs, tmp_path, monkeypatch, changed,
+):
+    from mv_pipeline import creation
+    from mv_pipeline.fx.draft_copy import copy_draft
+
+    material, work, font = draft_inputs
+    original = draft.render(material, work, font=font)
+    dest = tmp_path / "view"
+    install = creation._install_file
+    marker = b"changed by another writer"
+
+    def install_and_change(src, dst):
+        install(src, dst)
+        if (dest / draft.VIDEO).exists() and (dest / draft.REPORT).exists():
+            (dest / changed).write_bytes(marker)
+
+    monkeypatch.setattr(creation, "_install_file", install_and_change)
+    with pytest.raises(PipelineError, match="コピー先の照合に失敗"):
+        copy_draft(work, dest, receipt=True)
+    assert (dest / changed).read_bytes() == marker
+    assert sha256(work / draft.VIDEO) == original["video_sha256"]
+    assert sha256(work / draft.REPORT) == original["report_sha256"]
+
+
 @pytest.mark.parametrize("review", [False, True])
 def test_draft_copy_preserves_verified_originals_and_adds_optional_notes(draft_inputs, tmp_path, capsys, review):
     from mv_pipeline.cli import main
@@ -1764,6 +1848,7 @@ import sys
 sys.path.insert(0, sys.argv[1])
 from mv_pipeline.cli import main
 assert main(["fx", "draft-copy", sys.argv[2], sys.argv[3]]) == 0
+assert main(["fx", "draft-copy", sys.argv[2], sys.argv[3] + "-receipt", "--receipt", "--tool", "viewer"]) == 0
 assert not {"cv2", "numpy", "PIL"}.intersection(sys.modules)
 """
     subprocess.run([sys.executable, "-IBS", "-X", "utf8", "-c", program,
