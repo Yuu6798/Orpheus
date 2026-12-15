@@ -125,6 +125,10 @@ MV_COMMAND_OVERRIDES = {
         "aliases": ["mv fx draft", "カット表から下書き", "字幕付きの仮編集", "下書きの字幕の出方", "下書きの歌詞の出方",
                     "カットをまたぐ字幕の位置", "字幕の位置を行ごとに固定", "字幕配置の比較", "字幕の候補を比較"],
     },
+    ("fx", "draft-copy"): {
+        "docs": "docs/recipes/lyric-mv-draft.md",
+        "aliases": ["mv fx draft-copy", "試写のコピー", "下書きに確認メモを添える"],
+    },
     ("fx", "quick"): {
         "docs": "docs/recipes/one-image.md",
         "aliases": ["一枚の画像から動画", "静止画から動画", "静止画を動画にする", "画像から動画を作る", "1枚の絵を動画にする",
@@ -310,6 +314,7 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
     },
     ("fx", "timeline", "render"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("fx", "timeline", "new"): {},                 # spec を読んで timeline.json を書くだけ（送信・外部プロセスなし）
+    ("fx", "draft-copy"): {},  # Local checksums and copies, no encoder or network.
     ("fx", "draft"): {"external_process": "always", "tools": ["ffmpeg"],
                       "external_process_note": "動画の書き出しと復号に FFmpeg を使う。--sheet-only は静止画の確認のみ"},
     ("fx", "quick"): {"external_process": "opt-in", "tools": ["ffmpeg"],
@@ -496,7 +501,7 @@ def _mv_extras(path: tuple[str, ...]) -> list[str]:
     if top == "audio":
         return ["analysis"] if len(path) > 1 and path[1] in {"grid", "hits"} else []
     if top == "fx":
-        if len(path) == 1 or path[1] in {"legacy", "accept"}:
+        if len(path) == 1 or path[1] in {"legacy", "accept", "draft-copy"}:
             return []
         if path[1] == "timeline" and (len(path) == 2 or path[2] in {"plan", "new"}):
             return []

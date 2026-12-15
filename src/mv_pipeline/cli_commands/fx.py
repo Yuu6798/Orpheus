@@ -55,6 +55,10 @@ def _fx_parser(commands):
     draft.add_argument("--place-lines", nargs="+", action="append", metavar="VALUE",
                        help="位置名 歌詞行ID… の順に指定。複数回可。例: --place-lines vertical-right P01 P02")
     draft.add_argument("--force", action="store_true", help="正常に作成できたら同名の出力を置き換える")
+    copy = sub.add_parser("draft-copy", help="書き出し記録と照合して、下書きと確認メモを別のフォルダーに複製する")
+    copy.add_argument("work", type=Path, help="mv fx draft で作った動画と記録があるフォルダー")
+    copy.add_argument("out", type=Path, help="試写用のコピー先（新規または空のフォルダー）")
+    copy.add_argument("--note", action="append", default=[], help="コピー側の報告書だけに足す確認メモ。複数回可")
     quick = sub.add_parser("quick", help="one image -> a ready-to-render set: shot spec, timeline, hooks and plan.md "
                                          "(close-up, move along a line, impact, pull back, fade). Experimental")
     quick.add_argument("image", type=Path)
@@ -224,6 +228,9 @@ def fx_command(args):
             return sequence.demo(args.dir, args.width, args.height, args.duration, args.fps)
         return sequence.render_run(args.timeline, args.out, args.start, args.duration, args.scale, args.force, _progress, args.quiet,
                                    args.hooks)
+    if command == "draft-copy":
+        from ..fx.draft_copy import copy_draft
+        return copy_draft(args.work, args.out, notes=args.note)
     _require_fx()
     if command == "draft":
         from ..fx import draft

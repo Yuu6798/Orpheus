@@ -295,12 +295,13 @@ options:
 {"options": [], "dest": "config", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--kind"], "dest": "kind", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["alignment", "separation"], "required": true, "metavar": null}
 ==== mv fx
-usage: mv fx [-h] {demo,draft,quick,render,stills,guides,compare,masks,points,clips,legacy,accept,timeline} ...
+usage: mv fx [-h] {demo,draft,draft-copy,quick,render,stills,guides,compare,masks,points,clips,legacy,accept,timeline} ...
 
 positional arguments:
-  {demo,draft,quick,render,stills,guides,compare,masks,points,clips,legacy,accept,timeline}
+  {demo,draft,draft-copy,quick,render,stills,guides,compare,masks,points,clips,legacy,accept,timeline}
     demo                write synthetic demo assets and a spec
     draft               カット表と歌詞時刻から音声付きの下書きを作る
+    draft-copy          書き出し記録と照合して、下書きと確認メモを別のフォルダーに複製する
     quick               one image -> a ready-to-render set: shot spec, timeline, hooks and plan.md (close-up, move along a line, impact, pull back, fade). Experimental
     render              render variants (base, layers, light, both) and a 2x2 grid
     stills              still sheet: rows = times, columns = variants
@@ -317,7 +318,7 @@ options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "fx_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["demo", "draft", "quick", "render", "stills", "guides", "compare", "masks", "points", "clips", "legacy", "accept", "timeline"], "required": true, "metavar": null}
+{"options": [], "dest": "fx_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["demo", "draft", "draft-copy", "quick", "render", "stills", "guides", "compare", "masks", "points", "clips", "legacy", "accept", "timeline"], "required": true, "metavar": null}
 ==== mv fx demo
 usage: mv fx demo [-h] [--width WIDTH] [--height HEIGHT] [--duration DURATION] [--fps FPS] [--look] dir
 
@@ -390,6 +391,21 @@ options:
 {"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--place-lines"], "dest": "place_lines", "action": "_AppendAction", "nargs": "+", "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "VALUE"}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv fx draft-copy
+usage: mv fx draft-copy [-h] [--note NOTE] work out
+
+positional arguments:
+  work         mv fx draft で作った動画と記録があるフォルダー
+  out          試写用のコピー先（新規または空のフォルダー）
+
+options:
+  -h, --help   show this help message and exit
+  --note NOTE  コピー側の報告書だけに足す確認メモ。複数回可
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "work", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--note"], "dest": "note", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv fx quick
 usage: mv fx quick [-h] [--focus FOCUS] [--focus-radius FOCUS_RADIUS] [--path PATH] [--impact IMPACT] [--impact-at IMPACT_AT] [--zoom ZOOM] [--size SIZE] [--seconds SECONDS] [--fps FPS] [--preview] [--render] [--force] [--json] image out
 
