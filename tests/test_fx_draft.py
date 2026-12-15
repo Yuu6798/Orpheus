@@ -1323,3 +1323,91 @@ def test_sheet_aliases_are_unambiguous_and_labels_fit_narrow_tiles(draft_inputs,
     sheet.add(min(sheet.samples), canvas, 10)
     # Neighbour tile remains empty before it is drawn.
     assert np.all(np.asarray(sheet.image)[:, sheet.cell:] == (19, 20, 30))
+
+
+@pytest.mark.parametrize("motion", ["flow", "slide"])
+def test_position_map_matches_every_real_layout(draft_inputs, motion):
+    from mv_pipeline.fx.draft_summary import preview
+
+    material, out, font = draft_inputs
+    base = dict(font=font, sheet_only=True, motion=motion)
+    check = draft.render(material, out, placement_map=True, **base)
+    actual = check["placement_map"]["line"]
+    assert not actual["unavailable"] and not check["guides"]
+    assert set(actual["boxes_px"]) == {"bottom", "top", "vertical-left", "vertical-right"}
+    assert check["checked_lines"] == 1 and not check["encoded"]
+    assert "太枠" in preview(check) and "不可" not in preview(check)
+    for position, box in actual["boxes_px"].items():
+        trial = draft.render(material, out.parent / position, **base, place_lines=[[position, "line"]])
+        assert trial["line_layouts"][0]["motion_boxes_px"] == {position: box}
+    detail = draft.render(material, out.parent / "選択", placement_map=True, show_lines=["line"],
+                          place_lines=[["top-left", "line"]], guides=True, **base)
+    assert detail["guides"] and "top-left" in detail["placement_map"]["line"]["boxes_px"]
+    assert detail["line_layouts"][0]["placement"] == "top-left"
+
+
+def test_position_map_does_not_paint_lyrics_or_swallow_errors_in_the_selected_layout(draft_inputs, monkeypatch):
+    from mv_pipeline.fx.draft_summary import preview
+
+    material, out, font = draft_inputs
+    real = draft.typesetter
+
+    def no_vertical(plan):
+        glyph = real(plan)
+
+        def horizontal_only(line):
+            if line.placement in draft.VERTICAL:
+                raise PipelineError("vertical too wide")
+            return glyph(line)
+
+        return horizontal_only
+
+    monkeypatch.setattr(draft, "typesetter", no_vertical)
+    monkeypatch.setattr(draft, "paint", lambda *_: pytest.fail("map must leave backgrounds visible"))
+    check = draft.render(material, out, placement_map=True, sheet_only=True, font=font)
+    options = check["placement_map"]["line"]
+    assert "縦書き不可" in preview(check)
+    assert options["unavailable"][0]["reason"] == "vertical too wide"
+    assert set(options["boxes_px"]) == {"top", "bottom"}
+    before = sha256(out / draft.PREVIEW)
+    with pytest.raises(PipelineError, match="vertical too wide"):
+        draft.render(material, out, placement_map=True, sheet_only=True, font=font, force=True,
+                     place_lines=[["vertical-right", "line"]])
+    assert sha256(out / draft.PREVIEW) == before
+
+
+def test_position_map_limits_and_color_contrast(draft_inputs):
+    from mv_pipeline.fx.draft_map import HORIZONTAL_COLOR, VERTICAL_COLOR, draw_map
+
+    material, out, font = draft_inputs
+    for kwargs in ({}, {"sheet_only": True, "compare_layouts": ["top", "bottom"]}):
+        with pytest.raises(PipelineError, match="placement-map"):
+            draft.render(material, out, placement_map=True, font=font, **kwargs)
+        assert not out.exists()
+    image = Image.new("RGB", (50, 50), "white")
+    draw_map(image, (100, 100), {"top": [11, 11, 85, 31], "vertical-right": [71, 40, 94, 87]}, "top")
+    assert image.getpixel((5, 5)) == image.getpixel((6, 6)) == HORIZONTAL_COLOR
+    assert image.getpixel((46, 43)) == VERTICAL_COLOR
+    assert image.getpixel((24, 10)) == (255, 255, 255)
+    assert image.getpixel((24, 4)) == (11, 18, 30)
+
+
+def test_position_map_measures_each_direction_once_per_line(draft_inputs, monkeypatch):
+    from mv_pipeline.fx import draft_captions
+
+    material, out, font = draft_inputs
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": f"L{i}", "text": "Art", "start_s": .4 * i, "end_s": .4 * (i + 1)} for i in range(5)
+    ]})
+    measured = []
+    real = draft_captions._glyph
+
+    def count(line, *args):
+        measured.append((line.id, line.placement in draft.VERTICAL))
+        return real(line, *args)
+
+    monkeypatch.setattr(draft_captions, "_glyph", count)
+    view = draft.render(material, out, placement_map=True, sheet_only=True, font=font, show_lines=["L2", "L4"])
+    assert set(view["placement_map"]) == {"L2", "L4"}
+    assert len(view["line_layouts"]) == 5
+    assert len(measured) == len(set(measured)) == 7

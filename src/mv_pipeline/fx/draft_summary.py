@@ -112,6 +112,12 @@ def preview(result):
     missing = [key for key in result["unsampled_lines"] if not selection or key in selection]
     if missing:
         lines.append(f"一覧にない行 {len(missing)}: {_ids(missing)}（--show-lines 行ID で抜粋）")
+    if "placement_map" in result:
+        lines.append("水色＝横書き（上下） / 黄＝縦書き（左右） / 太枠＝現在位置。縁と動きを含む候補範囲。")
+        for pos, label in (("bottom", "横書き"), ("vertical-right", "縦書き")):
+            unavailable = [key for key, item in result["placement_map"].items() if pos not in item["boxes_px"]]
+            if unavailable:
+                lines.append(f"{label}不可 {len(unavailable)}行: {_ids(unavailable)}（理由は通常出力）")
     if result.get("compared"):
         for i, candidate in enumerate(result["candidates"], start=1):
             lines.append(f"{i} {_text(candidate['candidate'])}  枠と重なる区間 {candidate['avoid_overlap_count']} / "
