@@ -4,10 +4,10 @@
 
 - 対応する手順が分からず依頼の目的から道具を探すときは、ソースや自前スクリプトへ進む前に `uv run orpheus search "目的" --limit 3 --brief` を実行する（候補ごとの id・成熟度・要約・資料・使えるか・starters だけを出す）。詳しくは `uv run orpheus show ID`（`parameters.status`・`requires.tool_requirements` など）。目的に合う `docs/recipes/` があれば、`docs/` の全体より先にそれを読む（一枚の画像から動画: `docs/recipes/one-image.md`。一枚の画像から短い動画を作るだけなら、MV 用のスキル（orpheus-mv-build）と README は読まなくてよい。複数の静止画から歌詞付きの縦の短い動画: `docs/recipes/stills-shorts.md`）。workflow に `starters` があれば自前スクリプトより先に既存例を使い、`model3d ops` と対応する `docs/` の節は、要る道具の分だけ読む（`docs/capabilities.md`）。
 - 資料はファイル全体を開かない。道具の節は `uv run orpheus docs ID [ID …] --text` で読む（要る道具はまとめて 1 回で。見出しの一覧は `--toc`、節を名指すなら `uv run orpheus docs docs/FILE.md --section 見出し --text`）。
-- カット表・歌詞の行時刻・静止画・音源からの下書きは `workflow.lyric_mv_draft`（実験的）。素材の指示と照らして次の順で進める。細部は `docs/recipes/lyric-mv-draft.md`。
-  1. `uv run --no-sync mv fx draft MATERIAL OUT --sheet-only --brief`。配置・実高・動く範囲と `OUT/layout.jpg` を見る。顔の自動検出はない。上下とも狭いアップは `--place-lines vertical-right 行ID 行ID` で行全体を右縦にできる。迷った箇所はこの配置確認コマンドに `--show-lines 行ID --compare-layouts bottom top vertical-right` を追加し、別の出力先で見比べる。保護枠は `--layout` と `--guides`。
-  2. `uv run --no-sync mv fx draft MATERIAL OUT --review --brief --audio-bitrate 320k --encode-preset faster --crf 15` に配置を付けて試写（容量を抑えるなら末尾の圧縮指定2つを省く）。全面に比率維持、寄引 7%、パン 5%、縁付き文字（通常 8%、サビ 12% 以上）、flow は全文表示で出入り。
-  3. 全編復号・原音との相関・行の区間・配置は要約と `report.json` で確認。MP4 の抜粋 `draft.jpg` と `draft.lyrics.jpg`（各行の最初・中央・最後）、警告も見る。警告や違和感があれば該当箇所を調べる。技術記録はそのまま保ち、目視や試聴・採否は別に記す。
+- カット表・時刻付き歌詞・静止画・音源からの下書きは `workflow.lyric_mv_draft`（実験的）。素材側の指示を読み、次の順で進める。詳しくは `docs/recipes/lyric-mv-draft.md`。
+  1. `uv run --no-sync mv fx draft MATERIAL OUT --sheet-only --placement-map --brief` で時刻・位置・字高を確認（表示は36行まで）。`OUT/layout.jpg` の水色は上下の横書き、黄色は左右の縦書き。太枠が現在位置。同じ行の各カットを見て、顔や見せ場を外す。迷う箇所だけ別の出力先で `--placement-map` を `--show-lines 行ID --compare-layouts bottom top vertical-right` に替えて拡大。保護枠は `--layout`。
+  2. `uv run --no-sync mv fx draft MATERIAL OUT --review --brief --audio-bitrate 320k --encode-preset faster --crf 15` に必要な変更（例 `--place-lines top 行ID --place-lines vertical-right 行ID 行ID`）を加えて試写。容量優先なら末尾の圧縮指定2つを外す。
+  3. 全編復号、音源との照合、カット・行の時刻と配置は要約と `report.json` で確認。MP4 の抜粋 `draft.jpg` と `draft.lyrics.jpg`（出入りを含む）を見て、警告・不明点は該当区間を調べる。顔や同期は自動判定しない。技術記録は保ち、目視や試聴・採否は別に残す。
 - 新規の歌詞付き MV の本制作は `workflow.lyric_mv_fx` → `docs/recipes/lyric-mv.md` → `examples/fx_mv/run.py` を入口にする。外部スキルなしで辿れる。旧 `workflow.lyric_mv` は安定契約を維持した保守凍結の経路。成熟度と推薦を混同しない。歌詞の透過 PNG は外部で描いたものも使え、Remotion で描く場合はブラウザーだけでなく loopback 通信も要る。
 - 道具の効果（トークン・時間・出来の比較など）を測ったら、PR の本文だけでなく `src/orpheus_catalog/evaluations.json` と `docs/evaluations.md` に記録し、`uv run orpheus validate` を通す。要点は `uv run orpheus evaluations --brief`、参加者を分けた比較は `--kind paired_agent_run` で絞り、詳細は `uv run orpheus evaluations --id EVAL_ID`。
 - 動く既存ツールを優先する。3D は段ごとに `model3d ops` の一覧を取り直して読み、使わない部品は理由を記録する。

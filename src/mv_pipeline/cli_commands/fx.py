@@ -37,6 +37,8 @@ def _fx_parser(commands):
                        help="--sheet-only と併用: 複数候補（auto/bottom/top/flow/slide または JSON）を全歌詞行で一括比較")
     draft.add_argument("--guides", action="store_true",
                        help="--sheet-only と併用: 全歌詞行を対象に出力画面基準の 0〜1 座標目盛りと avoid 枠を重ねる")
+    draft.add_argument("--placement-map", action="store_true",
+                       help="--sheet-only と併用: 文字の代わりに上下の横書きと左右の縦書きが占める範囲を重ねる")
     draft.add_argument("--lyric-motion", choices=("flow", "slide"), default="flow",
                        help="全文を表示したまま、読む順に明るくする flow（既定）または上下移動だけの slide")
     draft.add_argument("--sheet-only", action="store_true", help="全行の配置を確認し、動画を作らず layout.jpg を出す")
@@ -230,6 +232,7 @@ def fx_command(args):
             audio_bitrate=args.audio_bitrate, sheet_only=args.sheet_only, force=args.force,
             motion=args.lyric_motion, compare_layouts=args.compare_layouts, guides=args.guides, review=args.review,
             place_lines=args.place_lines, show_lines=args.show_lines, encode_preset=args.encode_preset,
+            placement_map=args.placement_map,
         )
         if args.brief:
             from ..fx import draft_summary
