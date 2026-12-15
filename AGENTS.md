@@ -8,7 +8,7 @@
   1. `uv run --no-sync mv fx draft MATERIAL WORK --sheet-only --placement-pages --brief`。カット表・歌詞を初めて確認し、作業ログに残せるときは `--brief` を `--show-cues` に替える。元の秒数と描画区間、動き・見せ場・字高を一度に確認し、省略分や独自欄は元の JSON を参照。既に両表を読んだ場合は `--brief` で配置を確認する。
   2. まず `WORK/layout.jpg` で顔・見せ場を確認（水色は上下、黄は縦書き）。迷う箇所だけ `layout.01.jpg` 等で4配置を比較。図のみなら `--placement-map` に替える。
   3. 出入りを事前に試す場合は `uv run --no-sync mv fx draft MATERIAL CHECK --sheet-only --motion-sheet --brief` に配置を付け、必要な行を `--show-lines 行ID` で指定。`CHECK/layout.jpg` に各行の開始・中央・最後が並ぶ。
-  4. `uv run --no-sync mv fx draft MATERIAL WORK --review --brief --audio-bitrate 320k --encode-preset faster --crf 15` に配置（例 `--place-lines top 行ID --place-lines vertical-right 行ID 行ID`）を追加。容量優先なら末尾の圧縮指定2つを外す。
+  4. `uv run --no-sync mv fx draft MATERIAL WORK --review --brief --audio-bitrate 320k --encode-preset faster --crf 15` に配置（例 `--place-lines top 行ID --place-lines vertical-right 行ID 行ID`）を追加。容量優先なら末尾の圧縮指定2つを外す。カットのつなぎも確かめる場合は `--cut-sheet` を追加（`draft.cuts.jpg` に各カットの先頭・末尾とフェード、最大36カット）。
   5. 全編復号・原音照合・時刻と配置は要約と `report.json`、絵と歌詞の出入りは MP4 の抜粋 `draft.jpg`・`draft.lyrics.jpg` で確認。警告箇所は調べる。顔や歌唱との同期は自動判定しない。
   6. 受け渡す場合は `uv run --no-sync mv fx draft-copy WORK OUT --note "確認した点や未確認の点"` で動画・報告書・一覧を照合し、空の出力先に動画と報告書の2点だけを複製。原本は維持し、採否は人に委ねる。
 - 新規の歌詞付き MV の本制作は `workflow.lyric_mv_fx` → `docs/recipes/lyric-mv.md` → `examples/fx_mv/run.py` を入口にする。外部スキルなしで辿れる。旧 `workflow.lyric_mv` は安定契約を維持した保守凍結の経路。成熟度と推薦を混同しない。歌詞の透過 PNG は外部で描いたものも使え、Remotion で描く場合はブラウザーだけでなく loopback 通信も要る。

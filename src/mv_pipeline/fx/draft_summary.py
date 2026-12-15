@@ -180,6 +180,9 @@ def delivery(result):
             f"開始・中央・最後 {len(data['lyric_samples'])}行（省略{len(data['unsampled_lines'])}行）",
             f"入力{len(result['inputs'])}件のハッシュ再照合済み。配置・動き・実高・音声の測定値は report.json に記録。",
         ])
+        if "cut_sheet" in data:
+            lines.append(f"切り替え {data['cut_sheet']} / カットの先頭・末尾とフェード {len(data['cut_samples'])}コマ"
+                         f"（省略{data['unsampled_cuts']}カット）")
     else:
         lines.append(f"圧縮前の抜粋 {Path(result['sheet']).name}")
     lines.extend(_warnings(result))

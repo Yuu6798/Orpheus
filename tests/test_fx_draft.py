@@ -855,6 +855,133 @@ def test_all_audio_bitrates_encode_monotonically_and_cli_verified_matches_eviden
     assert sizes["128k"] < sizes["192k"] < sizes["256k"] < sizes["320k"]
 
 
+def test_cut_sheet_decodes_the_combined_request_once_and_preserves_original_reviews(draft_inputs, monkeypatch, capsys):
+    from mv_pipeline.cli import main
+    from mv_pipeline.fx import probe
+    from mv_pipeline.fx.draft_review import CutSheet
+
+    material, work, font = draft_inputs
+    args = ["fx", "draft", str(material), str(work), "--font", str(font), "--review"]
+    assert main(args) == 0
+    before = json.loads(capsys.readouterr().out)
+    assert "cut_sheet" not in before["review"] and not (work / draft.CUT_SHEET).exists()
+    kept = {name: sha256(work / name) for name in (draft.SHEET, draft.LYRIC_SHEET, draft.REPORT)}
+    calls = []
+    decode = probe._sampled_decode
+
+    def check_once(path, width, height, picks, collect):
+        seen = []
+        calls.append(seen)
+
+        def capture(index, frame):
+            seen.append(index)
+            collect(index, frame)
+
+        return decode(path, width, height, picks, capture)
+
+    monkeypatch.setattr(probe, "_sampled_decode", check_once)
+    assert main([*args, "--cut-sheet", "--force"]) == 0
+    summary = json.loads(capsys.readouterr().out)["review"]
+    doc = json.loads((work / draft.EVIDENCE).read_bytes())
+    review = doc["review"]
+    assert doc["technical_pass"] and doc["verification"]["frames"] == 20
+    assert review["source"] == "decoded_mp4" and doc["human_review"] == "pending"
+    assert summary["cut_sheet"] == str(work / draft.CUT_SHEET)
+    assert summary["unsampled_cuts"] == review["unsampled_cuts"] == 0
+    assert summary["sampled_cut_frames"] == 6
+    assert sha256(work / draft.CUT_SHEET) == review["cuts_sha256"]
+    assert {name: sha256(work / name) for name in kept} == kept
+    points = review["cut_samples"]
+    assert [(p["frame"], p["points"]) for p in points] == [
+        (0, ["IN"]), (9, ["END"]), (10, ["IN"]), (11, ["MIX", "FADE"]), (12, ["CLEAR"]), (19, ["END"]),
+    ]
+    assert [p["cut"] for p in points] == ["first"] * 2 + ["second"] * 4
+    assert [p["tile"] for p in points] == list(range(1, 7))
+    wanted = set(doc["sample_frames"]) | set(review["lyric_samples"][0]["frames"])
+    assert calls == [sorted(wanted | {p["frame"] for p in points})]
+    sheet = CutSheet(draft.prepare(material, font=font))
+    with Image.open(work / draft.CUT_SHEET) as img:
+        def red_minus_blue(slot):
+            y, x = divmod(slot - 1, sheet.columns)
+            pixel = img.getpixel((x * sheet.cell[0] + sheet.cell[0] // 2, y * sheet.cell[1] + 10))
+            return pixel[0] - pixel[2]
+
+        assert red_minus_blue(2) > 80 and red_minus_blue(3) > 80
+        assert abs(red_minus_blue(4)) < 20
+        assert red_minus_blue(5) < -80 and red_minus_blue(6) < -80
+
+
+def test_cut_sheet_confirms_every_frame_and_limits_only_the_grid(draft_inputs, capsys):
+    from mv_pipeline.cli import main
+
+    material, out, font = draft_inputs
+    data = json.loads((material / "cuts.json").read_bytes())
+    first, fade = data["cuts"]
+    cuts = [first] + [dict(fade, start_s=i / 20, in_dur_s=0.03, id=f"shot-{i}") for i in range(1, 40)]
+    atomic_json(material / "cuts.json", dict(data, fps=100, frames=200, cuts=cuts))
+    args = ["fx", "draft", str(material), str(out), "--font", str(font), "--review", "--cut-sheet", "--brief"]
+    assert main(args) == 0
+    msg = capsys.readouterr().out
+    assert "draft.cuts.jpg" in msg and "省略4カット" in msg
+    data = json.loads((out / draft.EVIDENCE).read_bytes())
+    assert data["technical_pass"] and data["verification"]["frames"] == 200
+    assert len(data["cuts"]) == 40 and data["review"]["unsampled_cuts"] == 4
+    assert any("切り替え" in w for w in data["warnings"])
+    samples = data["review"]["cut_samples"]
+    assert len(samples) == 2 + 35 * 5
+    assert [i["frame"] for i in samples] == sorted({i["frame"] for i in samples})
+    assert len({p["cut"] for p in samples}) == 36
+    assert samples[0]["number"] == 1 and samples[-1]["number"] == 40 and samples[-1]["frame"] == 199
+
+
+def test_cut_sheet_collapses_short_spans_without_claiming_a_blended_frame(draft_inputs):
+    from mv_pipeline.fx.draft_review import CutSheet
+
+    material, _, font = draft_inputs
+    data = json.loads((material / "cuts.json").read_bytes())
+    first, fade = data["cuts"]
+    cuts = [first, dict(fade, start_s=0.1, in_dur_s=0.1), dict(first, start_s=0.3, id="three")]
+    atomic_json(material / "cuts.json", dict(data, cuts=cuts))
+    sheet = CutSheet(draft.prepare(material, font=font))
+    assert list(sheet.samples) == [0, 1, 2, 3, 19]
+    assert sheet.samples[0]["points"] == ["IN", "END"]
+    assert sheet.samples[1]["points"] == ["IN", "FADE"]
+    assert sheet.samples[2]["points"] == ["CLEAR", "END"]
+
+
+@pytest.mark.parametrize("extra", [{}, {"sheet_only": True}, {"review": True, "sheet_only": True}])
+def test_cut_sheet_needs_an_encoded_review(draft_inputs, extra):
+    material, out, font = draft_inputs
+    with pytest.raises(PipelineError, match="--review"):
+        draft.render(material, out, font=font, cut_sheet=True, **extra)
+    assert not out.exists()
+
+
+def test_cut_sheet_refuses_stale_replacement_and_changed_copy(draft_inputs, tmp_path):
+    from mv_pipeline.fx.draft_copy import copy_draft
+
+    material, out, font = draft_inputs
+    record = draft.render(material, out, font=font, review=True, cut_sheet=True)
+    old = {name: sha256(out / name) for name in (*draft.OUTPUTS, draft.LYRIC_SHEET, draft.CUT_SHEET)}
+    with pytest.raises(PipelineError, match="--cut-sheet"):
+        draft.render(material, out, font=font, review=True, force=True)
+    assert old == {name: sha256(out / name) for name in old}
+    copy_draft(out, tmp_path / "view")
+    assert {p.name for p in (tmp_path / "view").iterdir()} == {draft.VIDEO, draft.REPORT}
+    conflict = tmp_path / "conflict"
+    for k in ("cuts_sha256", "cut_sheet"):
+        atomic_json(out / draft.EVIDENCE, {**record, "review": {
+            field: v for field, v in record["review"].items() if field != k
+        }})
+        with pytest.raises(PipelineError):
+            copy_draft(out, conflict)
+    atomic_json(out / draft.EVIDENCE, record)
+    (out / draft.CUT_SHEET).write_bytes(b"changed")
+    with pytest.raises(PipelineError, match="一致しません"):
+        copy_draft(out, conflict)
+    assert not (conflict / draft.VIDEO).exists() and not (conflict / draft.REPORT).exists()
+
+
 def test_review_uses_decoded_video_and_never_draws_labels_over_captions(draft_inputs, capsys, monkeypatch):
     from mv_pipeline.cli import main
 

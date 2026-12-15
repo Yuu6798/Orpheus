@@ -6,7 +6,7 @@ from pathlib import Path
 from ..creation import project_build
 from ..io import PipelineError, atomic_json, read_json, sha256
 from ..validate import require
-from .draft_files import EVIDENCE, LYRIC_SHEET, REPORT, SHEET, VIDEO
+from .draft_files import CUT_SHEET, EVIDENCE, LYRIC_SHEET, REPORT, SHEET, VIDEO
 
 
 def _source(work, name):
@@ -68,6 +68,11 @@ def copy_draft(work, out, *, notes=()):
     if "review" in data:
         require(isinstance(data["review"], dict), "試写の記録を確認してください")
         _check(_source(work, LYRIC_SHEET), data["review"].get("lyrics_sha256"))
+    review = data.get("review", {})
+    if ("cut_sheet" in review or "cuts_sha256" in review or "cut_samples" in review
+            or (work / CUT_SHEET).exists() or (work / CUT_SHEET).is_symlink()):
+        require(review.get("cut_sheet") == CUT_SHEET, "切り替えの一覧と試写の記録を確認してください")
+        _check(_source(work, CUT_SHEET), review.get("cuts_sha256"))
     # Only new files are allowed here. Exclusive installation prevents overwrites
     # without creating, moving or unlinking a project lock in the viewing folder.
     with _copy_folder(out) as staged:

@@ -2,6 +2,7 @@
 import os
 import shutil
 
+CUT_SHEET = "draft.cuts.jpg"
 LYRIC_SHEET = "draft.lyrics.jpg"
 VIDEO = "draft.mp4"
 REPORT = "report.json"

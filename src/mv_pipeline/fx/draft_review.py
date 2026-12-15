@@ -1,9 +1,10 @@
-"""Lyric samples for previews and post-encode verification. No acceptance decision."""
+"""Lyric and cut samples for previews and post-encode verification. No acceptance decision."""
 import math
 import tempfile
 from bisect import bisect_right
 from contextlib import ExitStack
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -11,9 +12,10 @@ from PIL import Image, ImageDraw, ImageFont
 from .. import media, process
 from ..io import PipelineError, sha256
 from ..validate import require
-from .draft_files import LYRIC_SHEET
+from .draft_files import CUT_SHEET, LYRIC_SHEET
 from .draft_input import Plan, requested_line_ids
 
+MAX_CUTS = 36
 MAX_LINES = 36
 
 
@@ -71,10 +73,61 @@ def fit_label(text, font, width):
     return ""
 
 
+def _cut_points(cut):
+    yield cut.start, "IN"
+    if cut.fade:
+        if cut.fade > 1:
+            yield cut.start + cut.fade // 2, "MIX"
+        yield cut.start + cut.fade - 1, "FADE"
+        yield cut.start + cut.fade, "CLEAR"
+    yield cut.end - 1, "END"
+
+
+class CutSheet:
+    """One labelled tile per distinct frame, from up to 36 whole cuts."""
+
+    def __init__(self, plan: Plan):
+        total = len(plan.cuts)
+        chosen = np.linspace(0, total - 1, min(total, MAX_CUTS), dtype=int)
+        self.samples: dict[int, dict[str, Any]] = {}
+        for i in chosen:
+            cut = plan.cuts[i]
+            for frame, point in _cut_points(cut):
+                sample = self.samples.setdefault(frame, {
+                    "frame": frame, "cut": cut.id, "number": int(i) + 1, "points": [], "tile": len(self.samples) + 1,
+                })
+                sample["points"].append(point)
+        self.skipped = total - len(chosen)
+        width, height = plan.size
+        factor = min(300 / width, 240 / height)
+        tw, th = max(1, round(width * factor)), max(1, round(height * factor))
+        count = len(self.samples)
+        self.columns = min(count, 8, math.ceil(math.sqrt(count * (th + 28) / max(212, tw + 8))))
+        self.tile = tw, th
+        self.cell = cw, ch = max(212, tw + 8), th + 28
+        self.image = Image.new("RGB", (cw * self.columns, ch * math.ceil(count / self.columns)), (19, 20, 30))
+        self.font = ImageFont.load_default(size=14)
+        self.draw = ImageDraw.Draw(self.image)
+
+    def add(self, index, frame):
+        if index not in self.samples:
+            return
+        sample = self.samples[index]
+        cw, ch = self.cell
+        row, col = divmod(sample["tile"] - 1, self.columns)
+        x, y = col * cw, row * ch
+        tw, th = self.tile
+        tile = Image.fromarray(frame).resize(self.tile, Image.Resampling.LANCZOS)
+        self.image.paste(tile, (x + (cw - tw) // 2, y + 4))
+        label = f"@C{sample['number']:02d}  f{index}  {'+'.join(sample['points'])}"
+        color = (160, 224, 218) if sample["number"] % 2 else (246, 215, 165)
+        self.draw.text((x + 6, y + th + 6), fit_label(label, self.font, cw - 12), font=self.font, fill=color)
+
+
 class ReviewSheets:
     """Use the same lyric grid before encoding and during verified decode."""
 
-    def __init__(self, plan: Plan, overview, *, show_lines=None):
+    def __init__(self, plan: Plan, overview, *, show_lines=None, cut_sheet=False):
         if show_lines is None:
             indices = range(len(plan.lines))
         else:
@@ -102,13 +155,21 @@ class ReviewSheets:
         self.image, self.draw, self.font = image, draw, font
         self.tile, self.cell = (tw, th), (cell_w, cell_h)
         self.slots, self.samples = slots, samples
-        self.picks = sorted(set(slots) | (set(overview.samples) if overview is not None else set()))
+        self.boundaries = CutSheet(plan) if cut_sheet else None
+        picks = set(slots)
+        if overview is not None:
+            picks.update(overview.samples)
+        if self.boundaries is not None:
+            picks.update(self.boundaries.samples)
+        self.picks = sorted(picks)
 
     def add(self, index, frame):
         plan, overview, slots = self.plan, self.overview, self.slots
         image, draw, font = self.image, self.draw, self.font
         tw, th = self.tile
         cell_w, cell_h = self.cell
+        if self.boundaries is not None:
+            self.boundaries.add(index, frame)
         if overview is not None and index in overview.samples:
             overview.add(index, frame, plan.fps)
         if index in slots:
@@ -147,7 +208,7 @@ def collect(plan: Plan, video: Path, sheets: ReviewSheets, drawn: dict):
     samples = sheets.samples
     sampled = {item["line"] for item in samples}
     heights = {line.id: drawn[line.id]["ink_height_px"] for line in plan.lines}
-    return {
+    result: dict[str, Any] = {
         "source": "decoded_mp4", "lyrics_sheet": LYRIC_SHEET, "lyrics_sha256": sha256(sheet),
         "lyric_samples": samples, "unsampled_lines": [line.id for line in plan.lines if line.id not in sampled],
         "min_ink_height_px": {
@@ -156,3 +217,9 @@ def collect(plan: Plan, video: Path, sheets: ReviewSheets, drawn: dict):
         },
         "audio": _audio_comparison(plan.audio, video),
     }
+    if sheets.boundaries is not None:
+        cuts = video.with_name(CUT_SHEET)
+        sheets.boundaries.image.save(cuts, quality=92, subsampling=0)
+        result.update(cut_sheet=CUT_SHEET, cuts_sha256=sha256(cuts),
+                      cut_samples=list(sheets.boundaries.samples.values()), unsampled_cuts=sheets.boundaries.skipped)
+    return result
