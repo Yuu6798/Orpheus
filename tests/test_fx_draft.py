@@ -1742,7 +1742,102 @@ def test_draft_copy_with_linkless_destination_has_only_two_files(draft_inputs, t
     assert sha256(work / draft.REPORT) == original["report_sha256"]
 
 
-@pytest.mark.parametrize("flags", [[], ["--placement-pages"], ["--compare-layouts", "bottom", "top"]])
+@pytest.mark.parametrize("motion", ["flow", "slide"])
+def test_motion_sheet_matches_full_compositor_before_compression(draft_inputs, motion, monkeypatch):
+    from io import BytesIO
+
+    from mv_pipeline.fx.draft_review import ReviewSheets
+
+    material, out, font = draft_inputs
+    # The middle sample of the first line falls in an incoming dissolve.
+    data = {"lines": [
+        {"id": "a", "text": "Yes", "start_s": 0.8, "end_s": 1.3},
+        {"id": "b", "text": "No", "start_s": 1.3, "end_s": 1.9},
+    ]}
+    atomic_json(material / "lyrics.json", data)
+    positions = [["vertical-right", "b"]]
+    plan = draft.prepare(material, font=font, motion=motion, place_lines=positions)
+    drawn = {line.id: {"cuts": {}, "drawn_frames": 0, "first_frame": None} for line in plan.lines}
+    grid = ReviewSheets(plan, draft._Sheet(plan))
+    for index, frame in enumerate(draft._frame_stream(plan, None, drawn, False)):
+        grid.add(index, frame)
+    expected = BytesIO()
+    grid.image.save(expected, "JPEG", quality=93, subsampling=0)
+    monkeypatch.setattr(draft, "_encode", lambda *args, **kwargs: pytest.fail("preview encoded a movie"))
+    info = draft.render(material, out, font=font, motion=motion, place_lines=positions,
+                        sheet_only=True, motion_sheet=True)
+    assert (out / draft.PREVIEW).read_bytes() == expected.getvalue()
+    assert info["motion_samples"] == grid.samples == [
+        {"line": "a", "frames": [8, 10, 12]},
+        {"line": "b", "frames": [13, 15, 18]},
+    ]
+    assert info["sample_frames"] == [8, 10, 12, 13, 15, 18]
+    assert info["sampled_cuts"] == 2 and not info["encoded"]
+    assert not any((out / name).exists() for name in (draft.VIDEO, draft.REPORT, draft.EVIDENCE, draft.LYRIC_SHEET))
+
+
+def test_motion_sheet_filters_in_timeline_order_before_sampling_and_checks_unseen_lines(draft_inputs):
+    material, out, font = draft_inputs
+    cuts = json.loads((material / "cuts.json").read_bytes())
+    cuts.update(fps=40, frames=80)
+    atomic_json(material / "cuts.json", cuts)
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": f"l{i}", "start_s": i / 40, "end_s": (i + 1) / 40, "text": "A"}
+        for i in range(80)
+    ]})
+    args = dict(font=font, sheet_only=True, motion_sheet=True)
+    info = draft.render(material, out, **args)
+    assert len(info["motion_samples"]) == 36 and len(info["unsampled_lines"]) == 44
+    assert info["motion_samples"][-1] == {"line": "l79", "frames": [79] * 3}
+    assert len(info["line_layouts"]) == 80
+    missed = info["unsampled_lines"][0]
+    subset = draft.render(material, out, **args, show_lines=["l79", missed], force=True)
+    assert [s["line"] for s in subset["motion_samples"]] == [missed, "l79"]
+    assert subset["checked_lines"] == 80 and len(subset["unsampled_lines"]) == 78
+
+
+def test_motion_sheet_samples_one_frame_once_and_keeps_all_checks(draft_inputs, capsys):
+    from mv_pipeline.cli import main
+
+    material, out, font = draft_inputs
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": "one", "start_s": 0, "end_s": 0.1, "text": "A"},
+        {"id": "two", "start_s": 1, "end_s": 1.2, "text": "B"},
+    ]})
+    opts = ["fx", "draft", str(material), str(out), "--font", str(font), "--sheet-only", "--motion-sheet"]
+    assert main(opts) == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["sample_frames"] == [0, 10, 11]
+    assert [s["frames"] for s in doc["motion_samples"]] == [[0, 0, 0], [10, 10, 11]]
+    assert [s["tile"] for s in doc["sampled_items"]] == [1, 4, 6]
+    assert main([*opts, "--show-lines", "two", "--force", "--brief"]) == 0
+    brief = capsys.readouterr().out
+    assert "圧縮前" in brief and "開始・中央・最後 1 行（2 コマ）" in brief
+    assert "全2行" in brief and "未検査" in brief and "全編復号済み" not in brief
+    selected = draft.render(material, out, font=font, sheet_only=True, motion_sheet=True,
+                            show_lines=["two", "two"], force=True)
+    assert selected["motion_samples"] == [{"line": "two", "frames": [10, 10, 11]}]
+    assert selected["unsampled_lines"] == ["one"] and selected["checked_lines"] == 2
+    assert len(selected["line_layouts"]) == 2
+    digest = sha256(out / draft.PREVIEW)
+    for value in (["missing"], []):
+        with pytest.raises(PipelineError, match="--show-lines"):
+            draft.render(material, out, font=font, sheet_only=True, motion_sheet=True, show_lines=value, force=True)
+        assert sha256(out / draft.PREVIEW) == digest
+
+
+@pytest.mark.parametrize("options", [
+    {"sheet_only": False}, {"guides": True}, {"compare_layouts": ["top"]},
+    {"placement_pages": True}, {"placement_map": True}, {"review": True},
+])
+def test_motion_sheet_keeps_previews_separate(draft_inputs, options):
+    material, out, font = draft_inputs
+    with pytest.raises(PipelineError, match="--motion-sheet"):
+        draft.render(material, out, font=font, motion_sheet=True, **{"sheet_only": True, **options})
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("flags", [[], ["--motion-sheet"], ["--placement-pages"], ["--compare-layouts", "bottom", "top"]])
 def test_cue_list_is_opt_in_uses_rendered_intervals_and_preserves_previews(draft_inputs, capsys, flags):
     from mv_pipeline.cli import main
 

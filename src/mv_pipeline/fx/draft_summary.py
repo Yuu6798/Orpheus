@@ -105,7 +105,12 @@ def review_notes(plan, check, drawn, review, bitrate):
 
 def preview(result):
     tiles = len(result["sample_frames"])
-    lines = [f"配置のみ {result['sheet']} / 抜粋 {tiles} 枠 / 確認対象 {result['checked_lines']} 行"]
+    if "motion_samples" in result:
+        count = len(result["motion_samples"])
+        lines = [f"圧縮前 {result['sheet']} / 開始・中央・最後 {count} 行（{tiles} コマ） / "
+                 f"全{result['checked_lines']}行の配置を確認。動画・音声は未検査"]
+    else:
+        lines = [f"配置のみ {result['sheet']} / 抜粋 {tiles} 枠 / 確認対象 {result['checked_lines']} 行"]
     lines.extend(result.get("cue_list", ()))
     selection = set(result.get("show_lines", ()))
     if selection:

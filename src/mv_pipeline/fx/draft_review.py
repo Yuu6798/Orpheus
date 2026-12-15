@@ -1,4 +1,4 @@
-"""Optional review material from the *encoded* draft. No acceptance decision."""
+"""Lyric samples for previews and post-encode verification. No acceptance decision."""
 import math
 import tempfile
 from bisect import bisect_right
@@ -12,7 +12,7 @@ from .. import media, process
 from ..io import PipelineError, sha256
 from ..validate import require
 from .draft_files import LYRIC_SHEET
-from .draft_input import Plan
+from .draft_input import Plan, requested_line_ids
 
 MAX_LINES = 36
 
@@ -72,11 +72,16 @@ def fit_label(text, font, width):
 
 
 class ReviewSheets:
-    """Build two sheets from a single verified decode, with labels outside the picture."""
+    """Use the same lyric grid before encoding and during verified decode."""
 
-    def __init__(self, plan: Plan, overview):
-        count = min(len(plan.lines), MAX_LINES)
-        selected = np.linspace(0, len(plan.lines) - 1, count, dtype=int)
+    def __init__(self, plan: Plan, overview, *, show_lines=None):
+        if show_lines is None:
+            indices = range(len(plan.lines))
+        else:
+            wanted = requested_line_ids(plan, show_lines)
+            indices = [i for i, line in enumerate(plan.lines) if line.id in wanted]
+        count = min(len(indices), MAX_LINES)
+        selected = [indices[i] for i in np.linspace(0, len(indices) - 1, count, dtype=int)]
         width, height = plan.size
         scale = min(416 / width, 270 / height)
         tw, th = max(1, round(width * scale)), max(1, round(height * scale))
@@ -97,14 +102,14 @@ class ReviewSheets:
         self.image, self.draw, self.font = image, draw, font
         self.tile, self.cell = (tw, th), (cell_w, cell_h)
         self.slots, self.samples = slots, samples
-        self.picks = sorted(set(slots) | set(overview.samples))
+        self.picks = sorted(set(slots) | (set(overview.samples) if overview is not None else set()))
 
     def add(self, index, frame):
         plan, overview, slots = self.plan, self.overview, self.slots
         image, draw, font = self.image, self.draw, self.font
         tw, th = self.tile
         cell_w, cell_h = self.cell
-        if index in overview.samples:
+        if overview is not None and index in overview.samples:
             overview.add(index, frame, plan.fps)
         if index in slots:
             tile = Image.fromarray(frame).resize((tw, th), Image.Resampling.LANCZOS)
@@ -117,6 +122,23 @@ class ReviewSheets:
                 note = fit_label(f"{line_tag}  {stage}  /  {cut_tag}  f{index}", font, cell_w - 12)
                 draw.text((x + 6, y + th + 5), note,
                           font=font, fill=(160, 224, 218) if col != 1 else (232, 235, 248))
+
+
+class MotionSheet:
+    """Feed only distinct pre-encode frames into the lyric grid via the sparse renderer."""
+
+    def __init__(self, plan: Plan, show_lines):
+        self.grid = ReviewSheets(plan, None, show_lines=show_lines)
+        self.image = self.grid.image
+        self.samples = {}
+        for index, slots in self.grid.slots.items():
+            # The other labelled cells for a one- or two-frame line reuse the first sample.
+            row, col, _ = slots[0]
+            cut = bisect_right(plan.cuts, index, key=lambda c: c.end)
+            self.samples[index] = (row * 3 + col, cut)
+
+    def add(self, index, frame, fps):
+        self.grid.add(index, frame)
 
 
 def collect(plan: Plan, video: Path, sheets: ReviewSheets, drawn: dict):

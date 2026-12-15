@@ -10,15 +10,17 @@ uv run --no-sync mv fx draft MATERIAL WORK --review --brief --audio-bitrate 320k
 
 `WORK` は素材の外。インストール版は `orpheus-mv fx`。音と絵だけなら [mv song](../song.md)、納品は [本制作](lyric-mv.md)。
 
-1. `layout.jpg` で顔と見せ場を確認。水色は上下、黄は左右の縦書き、太枠は現在位置。迷う行は `layout.01.jpg` 等で同じコマの4配置を比較。`!` は保護枠と重なり、`N/A` は描画不可。
-2. 書き出しに `--place-lines vertical-right P01 P02 --place-lines top P03` などを追加。ID重複不可。配置JSONより優先。標準圧縮なら末尾の2指定を外す。
-3. 比較画像は歌詞のある抜粋のみ、最大6枚。旧ページが残る場合は別の出力先へ。`--placement-pages` を `--placement-map` に替えると図のみ、外すと現在の字幕を表示。別の配置を比べる例（配置図・`--place-lines` 併用不可）。
+1. `layout.jpg` で顔と見せ場を確認。水色は上下、黄は縦書き、太枠は現在位置。図だけなら `--placement-map` に替える。両指定を外すと字幕を合成。
+2. 迷う行は `layout.01.jpg` 等（最大6枚）で4配置を比較。`!` は保護枠に重なる。`N/A` は描画不可。旧ページがあれば別の出力先へ。
+3. 書き出しに `--place-lines vertical-right P01 P02 --place-lines top P03` 等を追加。ID重複不可。配置JSONより優先。標準圧縮なら末尾の2指定を外す。
+
+出入りが気になる行は、圧縮前に開始・中央・最後を `CHECK/layout.jpg` で確認（最大36行、動画・音声は未検査）。
 
 ```sh
-uv run --no-sync mv fx draft MATERIAL CHECK --sheet-only --brief --show-lines P02 --compare-layouts bottom top vertical-right
+uv run --no-sync mv fx draft MATERIAL CHECK --sheet-only --motion-sheet --brief --show-lines P02 --place-lines vertical-right P02
 ```
 
-`--brief` は短文（先頭36行）、通常は JSON。図の `@C`・`@L` はカット・行番号。`--show-lines` に元の行IDを渡すと抜粋（8枠以下は拡大）。検査は全行。
+配置図・候補比較・目盛りは別実行。`--brief` は短文（先頭36行）、通常は JSON。図の `@C`・`@L` はカット・行番号。`--show-lines` は元の行IDで抜粋。配置検査は全行。
 
 **歌詞をログに出せるときだけ**、初見の素材は `--brief` を `--show-cues` に替える。カットと歌詞（＊はサビ）を各36件まで抜粋。区間はコマ、末尾は入力秒（カットは開始と切替長、歌詞は開始から終了未満）。`notes` は各4件、行指定時は省略。`focus` は表示のみ。省略分や独自欄は素材を参照。
 
@@ -61,7 +63,7 @@ uv run --no-sync mv fx draft-copy WORK OUT --note "次の試写で歌との同�
 
 ## 字幕を一括比較して試写する
 
-1. `--sheet-only` で `layout.jpg` にカット×歌詞行の区間を最大 36 枠表示。全行の `line_layouts`（保護枠があれば `safe_placements` 付き）、`unsampled_lines` を返す。`--guides` は目盛りと枠。`--compare-layouts` は 1～6 候補（`auto` / `flow` / `slide` / 位置 / 配置 JSON）を並べ、候補別の重なり・位置変更を `candidates` に返す。
+1. 通常の `--sheet-only` はカット×行の区間を最大36枠表示。全行の `line_layouts`（保護枠があれば `safe_placements` 付き）、`unsampled_lines` を返す。`--guides` は目盛りと枠。`--compare-layouts` は1～6候補（`auto` / `flow` / `slide` / 位置 / 配置 JSON）を並べ、重なりと位置変更を `candidates` に返す。`--place-lines` とは別実行。
 2. 必要なら `--layout positions.json` をプレビューと本番の両方に渡す。例は `{"line_placements":{"P02":"top"},"avoid":{"room":[[0.2,0.55,0.8,1]]}}`。横書きは `bottom`（既定）、`top`、各々に `-left` / `-right` を付けた計 6 種。行 > カット別 `placements` > 素材の `placement` > 自動の順。
 3. 左右の縦書きは `vertical-left` / `vertical-right`。明示改行は次の列へ。日本語向けの簡易組版で、字は上から下、列は右から左。長音・括弧等を回転し小書き仮名は右上へ寄せる。欧文も 1 字ずつ正立。縦書き専用字形や縦中横は未対応。縦書きの実高は行内の最大字高で測る。
 4. 枠は `[左,上,右,下]`（0～1）。`avoid` は出力画面、`source_avoid` は元画像基準で切り抜きとカメラの移動を反映。素材と配置 JSON の枠は合算。

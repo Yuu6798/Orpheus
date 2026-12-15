@@ -37,6 +37,8 @@ def _fx_parser(commands):
                        help="--sheet-only と併用: 複数候補（auto/bottom/top/flow/slide または JSON）を全歌詞行で一括比較")
     draft.add_argument("--guides", action="store_true",
                        help="--sheet-only と併用: 全歌詞行を対象に出力画面基準の 0〜1 座標目盛りと avoid 枠を重ねる")
+    draft.add_argument("--motion-sheet", action="store_true",
+                       help="--sheet-only で各行の開始・中央・最終コマを圧縮前に比較。最大36行、--show-lines で指定可")
     draft.add_argument("--placement-pages", action="store_true",
                        help="--sheet-only と併用: 配置図と、上下・左右の字幕を描いた比較画像を最大6枚作る")
     draft.add_argument("--placement-map", action="store_true",
@@ -244,6 +246,7 @@ def fx_command(args):
             motion=args.lyric_motion, compare_layouts=args.compare_layouts, guides=args.guides, review=args.review,
             place_lines=args.place_lines, show_lines=args.show_lines, encode_preset=args.encode_preset,
             placement_map=args.placement_map, placement_pages=args.placement_pages, show_cues=args.show_cues,
+            motion_sheet=args.motion_sheet,
         )
         if args.brief or args.show_cues:
             from ..fx import draft_summary
