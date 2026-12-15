@@ -135,6 +135,29 @@ def test_sparse_review_counts_the_entire_video_and_reads_audio(good, monkeypatch
         assert frame[40, 130, 0] > 160 and frame[40, 20, 0] < 12
 
 
+def test_full_review_capacity_selects_every_requested_frame_once(tmp_path):
+    # Different colors and noncontiguous picks catch missing or reordered frames.
+    path = tmp_path / "long.mp4"
+    width, height, count = 64, 36, 300
+    images = (np.full((height, width, 3), i % 256, dtype=np.uint8) for i in range(count))
+    render.write_video(path, images, (width, height), 30, 16, count)
+    indices = list(range(1, 289, 2))
+    assert len(indices) == 36 + 3 * 36
+    # Keep exercising the split on installations whose FFmpeg accepts a flat sum.
+    assert ")+(" in probe._select_expression(indices)
+    selected = {}
+    result = probe.check_video(path, width=width, height=height, fps=30, frames=count,
+                               sample_frames=[*reversed(indices), 1], on_frame=selected.__setitem__)
+    assert result["pass"] and result["frames"] == count
+    assert list(selected) == indices
+    decoded = subprocess.run([media.ffmpeg(), "-nostdin", "-v", "error", "-xerror", "-i", str(path),
+                              "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"],
+                             check=True, stdout=subprocess.PIPE, timeout=30)
+    all_frames = np.frombuffer(decoded.stdout, dtype=np.uint8).reshape(count, height, width, 3)
+    for index, frame in selected.items():
+        np.testing.assert_array_equal(frame, all_frames[index])
+
+
 def test_early_review_frame_cannot_hide_a_short_tail_or_missing_sample(good):
     path = good / "good.mp4"
     frames = {}
