@@ -113,6 +113,14 @@ class Plan:
     cue_notes: tuple[tuple[str, str], ...] = field(default=(), repr=False, compare=False)
 
 
+def requested_line_ids(plan: Plan, show_lines) -> set[str]:
+    wanted = set(show_lines)
+    require(bool(wanted), "--show-lines には歌詞行 ID を指定してください")
+    missing = wanted.difference(line.id for line in plan.lines)
+    require(not missing, "--show-lines に未知の歌詞行があります: " + ", ".join(sorted(missing)))
+    return wanted
+
+
 def _cue_notes(source, data):
     notes = data.get("notes", [])
     if isinstance(notes, str):

@@ -341,7 +341,7 @@ options:
 {"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": 24, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--look"], "dest": "look", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv fx draft
-usage: mv fx draft [-h] [--font FONT] [--layout LAYOUT] [--compare-layouts LAYOUT [LAYOUT ...]] [--guides] [--placement-pages] [--placement-map] [--lyric-motion {flow,slide}] [--sheet-only] [--show-lines ID [ID ...]] [--encode-preset {medium,fast,faster}] [--crf CRF] [--audio-bitrate {128k,192k,256k,320k}] [--review] [--brief] [--show-cues] [--place-lines VALUE [VALUE ...]] [--force] material out
+usage: mv fx draft [-h] [--font FONT] [--layout LAYOUT] [--compare-layouts LAYOUT [LAYOUT ...]] [--guides] [--motion-sheet] [--placement-pages] [--placement-map] [--lyric-motion {flow,slide}] [--sheet-only] [--show-lines ID [ID ...]] [--encode-preset {medium,fast,faster}] [--crf CRF] [--audio-bitrate {128k,192k,256k,320k}] [--review] [--brief] [--show-cues] [--place-lines VALUE [VALUE ...]] [--force] material out
 
 cuts.json・lyrics.json・audio.wav と画像から演出付きの試写を 1 回で書き出す。総コマ数は round(samples*fps/rate)、カット開始は round(start_s*fps)、歌詞区間は [ceil(start_s*fps), ceil(end_s*fps))、xfade は字幕合成前の背景同士を混合する。保護枠は出力画面基準の avoid と元画像基準で切り抜き・カメラ移動に追従投影する source_avoid に対応する。映像は H.264 (yuv420p/bt709/tv)、音声は 48kHz 2ch AAC（先頭 0 秒同期・フェード付加なし）。書き出し時に全コマ復号・映像/音声尺・全カット境界・全歌詞区間を自動検証して verified 要約を返す。
 
@@ -356,6 +356,7 @@ options:
   --compare-layouts LAYOUT [LAYOUT ...]
                         --sheet-only と併用: 複数候補（auto/bottom/top/flow/slide または JSON）を全歌詞行で一括比較
   --guides              --sheet-only と併用: 全歌詞行を対象に出力画面基準の 0〜1 座標目盛りと avoid 枠を重ねる
+  --motion-sheet        --sheet-only で各行の開始・中央・最終コマを圧縮前に比較。最大36行、--show-lines で指定可
   --placement-pages     --sheet-only と併用: 配置図と、上下・左右の字幕を描いた比較画像を最大6枚作る
   --placement-map       --sheet-only と併用: 文字の代わりに上下の横書きと左右の縦書きが占める範囲を重ねる
   --lyric-motion {flow,slide}
@@ -382,6 +383,7 @@ options:
 {"options": ["--layout"], "dest": "layout", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--compare-layouts"], "dest": "compare_layouts", "action": "_StoreAction", "nargs": "+", "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "LAYOUT"}
 {"options": ["--guides"], "dest": "guides", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--motion-sheet"], "dest": "motion_sheet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--placement-pages"], "dest": "placement_pages", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--placement-map"], "dest": "placement_map", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--lyric-motion"], "dest": "lyric_motion", "action": "_StoreAction", "nargs": null, "const": null, "default": "flow", "type": null, "choices": ["flow", "slide"], "required": false, "metavar": null}

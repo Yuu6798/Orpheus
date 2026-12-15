@@ -20,10 +20,10 @@ from ..validate import require
 from .draft_captions import effective_avoid_boxes, motion_box, paint, positions, safe_positions, typesetter
 from .draft_cues import cue_list
 from .draft_files import EVIDENCE, LYRIC_SHEET, OUTPUTS, PREVIEW, REPORT, SHEET, VIDEO, _publish
-from .draft_input import VERTICAL, Plan, camera_matrix, fingerprint, prepare, prepare_candidates
+from .draft_input import VERTICAL, Plan, camera_matrix, fingerprint, prepare, prepare_candidates, requested_line_ids
 from .draft_map import draw_map, options
 from .draft_pages import PAGE_NAMES, PlacementPages, page_names
-from .draft_review import ReviewSheets, collect, fit_label, label_id
+from .draft_review import MotionSheet, ReviewSheets, collect, fit_label, label_id
 from .draft_summary import review_notes
 from .probe import check_video
 
@@ -119,11 +119,8 @@ def _cut_line_samples(plan: Plan, show_lines: Sequence[str] | None = None) -> li
                 seen_frames.add(frame_idx)
                 segments.append((frame_idx, cut_idx, None))
     if show_lines is not None:
-        wanted = set(show_lines)
         # Filter before subsampling so even the shortest omitted line can be inspected.
-        known = {line.id for line in plan.lines}
-        require(bool(wanted), "--show-lines には歌詞行 ID を指定してください")
-        require(wanted <= known, "--show-lines に未知の歌詞行があります: " + ", ".join(sorted(wanted - known)))
+        wanted = requested_line_ids(plan, show_lines)
         segments = [row for row in segments if row[2] in wanted]
     segments.sort(key=lambda item: item[0])
     if len(segments) <= 36:
@@ -635,7 +632,7 @@ def _render_comparison(
 def render(
     material, out, *, font=None, layout=None, crf=17, audio_bitrate="192k", sheet_only=False, force=False,
     motion="flow", compare_layouts=None, guides=False, review=False, place_lines=None, show_lines=None,
-    encode_preset="medium", placement_map=False, placement_pages=False, show_cues=False,
+    encode_preset="medium", placement_map=False, placement_pages=False, show_cues=False, motion_sheet=False,
 ):
     """Stage and verify privately, then replace only the named outputs under a project lock."""
     started = time.monotonic()
@@ -644,6 +641,9 @@ def render(
             f"--encode-preset は {', '.join(encode.VIDEO_PRESETS)} から指定してください")
     require(audio_bitrate in encode.AUDIO_BITRATES,
             f"--audio-bitrate は {', '.join(encode.AUDIO_BITRATES)} から指定してください")
+    require(not motion_sheet or (sheet_only and not (review or placement_map or placement_pages or guides)
+                                 and compare_layouts is None),
+            "--motion-sheet は --sheet-only と一緒に使い、配置図・候補比較・目盛り・--review とは別に指定してください")
     require(compare_layouts is None or sheet_only, "--compare-layouts は --sheet-only と一緒に指定してください")
     require(show_lines is None or sheet_only, "--show-lines は --sheet-only と一緒に指定してください")
     require(not show_cues or sheet_only, "--show-cues は --sheet-only と一緒に指定してください")
@@ -689,7 +689,7 @@ def render(
                                            placement_map=placement_map, placement_pages=placement_pages)
             result = {"sheet": str(out / PREVIEW), **preview}
         elif sheet_only:
-            sheet = _Sheet(plan, show_lines)
+            sheet = MotionSheet(plan, show_lines) if motion_sheet else _Sheet(plan, show_lines)
             drawn: dict[str, dict[str, Any]] = {
                 line.id: {"id": line.id, "start_s": line.start_s, "end_s": line.end_s,
                           "first_frame": None, "last_frame": None, "drawn_frames": 0, "cuts": {}}
@@ -700,7 +700,10 @@ def render(
                 pass
             for path, digest in plan.inputs.items():
                 require(fingerprint(path) == digest, f"描画中に入力が変わりました: {path}")
-            sheet.image.save(staged / PREVIEW, quality=92)
+            if isinstance(sheet, MotionSheet):
+                sheet.image.save(staged / PREVIEW, quality=93, subsampling=0)
+            else:
+                sheet.image.save(staged / PREVIEW, quality=92)
             warnings, _, changes = _layout_review(plan, drawn)
             sampled_items, unsampled_lines = _sampled_metadata(plan, sheet.samples, drawn)
             sampled_cuts = len({cut_i for _, cut_i in sheet.samples.values()})
@@ -710,6 +713,8 @@ def render(
                       "unsampled_lines": unsampled_lines, "line_layouts": _summarize_lines(plan, drawn, glyph_fn),
                       "warning_count": len(warnings), "warnings": warnings[:6],
                       "review_point_count": len(changes), "review_points": changes[:6]}
+            if isinstance(sheet, MotionSheet):
+                result["motion_samples"] = sheet.grid.samples
         else:
             sheet = _Sheet(plan)
             drawn = {
