@@ -4244,6 +4244,31 @@
       "limitations": ["入力をすでに読んだ場合、配置要約だけなら1,380バイト。従来の一覧だけより9.1%増。独自の追加欄や長文など省略あり。秒数は読込後の値で、元の文字表現は保持しない。", "時刻と歌詞をログに残せるときだけ使用。入力の再確認が減るか、制作全体のトークンが減るかはこの測定では分からない。"],
       "not_measured": ["本人の採否、ほかの作品での効果、素材の準備や仕上げを含む制作費用"],
       "source": "ローカルの原記録、実測値、成果物のハッシュを照合。素材と個別ログは非公開。"
+    },
+    {
+      "id": "eval.mv_draft.motion_preview.2026-12-16",
+      "date": "2026-12-16",
+      "recorded_on": "2026-12-16",
+      "kind": "records_review",
+      "question": "書き出す前に歌詞の出入りを確認できるまで何秒かかるか",
+      "targets": ["workflow.lyric_mv_draft", "mv.fx.draft"],
+      "design": "61843a1c。同じ89.57秒の課題で再出力された2件を使用。最初の配置を再構成し、全編の --review（faster / CRF 15・AAC 320k）、通常の配置確認、--motion-sheet の13行全体と変更行のみを、準備実行後、順番を入れ替えて各配置3回ずつ。Windowsの2論理CPU、CLI起動から終了まで。別の制作比較も並行。修正後2本は提出したMP4とハッシュ一致。別に標準圧縮で4本を照合。",
+      "results": [
+        {"metric": "preview_seconds", "label": "全行の開始・中央・最後と、全編の検査付き出力", "unit": "秒", "stat": "各6回の平均", "with": 2.7494, "without": 36.9763, "ratio": 0.07, "pairs": [{"with": 3.1979, "without": 36.0492}, {"with": 2.3982, "without": 37.8913}, {"with": 2.7954, "without": 36.8825}, {"with": 2.7243, "without": 36.6991}, {"with": 2.5874, "without": 35.518}, {"with": 2.7934, "without": 38.8176}]},
+        {"metric": "layout_seconds", "label": "全行の開始・中央・最後と、従来の配置確認", "unit": "秒", "stat": "各6回の平均", "with": 2.7494, "without": 2.8311, "ratio": 0.97, "pairs": [{"with": 3.1979, "without": 2.9521}, {"with": 2.3982, "without": 2.8903}, {"with": 2.7954, "without": 3.1272}, {"with": 2.7243, "without": 3.0392}, {"with": 2.5874, "without": 2.5271}, {"with": 2.7934, "without": 2.4509}]},
+        {"metric": "focused_seconds", "label": "変更行の開始・中央・最後と、全行の同じ確認", "unit": "秒", "stat": "各6回の平均", "with": 1.5915, "without": 2.7494, "ratio": 0.58, "pairs": [{"with": 1.4999, "without": 3.1979}, {"with": 1.4128, "without": 2.3982}, {"with": 1.4569, "without": 2.7954}, {"with": 1.9312, "without": 2.7243}, {"with": 1.67, "without": 2.5874}, {"with": 1.5782, "without": 2.7934}]},
+        {"metric": "preview_bytes", "label": "開始・中央・最後の一覧と、従来の配置確認の画像サイズ", "unit": "bytes", "stat": "各6回の平均", "with": 2733233, "without": 1332379, "ratio": 2.05, "pairs": [{"with": 2732989, "without": 1332228}, {"with": 2733477, "without": 1332530}, {"with": 2732989, "without": 1332228}, {"with": 2733477, "without": 1332530}, {"with": 2732989, "without": 1332228}, {"with": 2733477, "without": 1332530}]},
+        {"metric": "focused_bytes", "label": "変更行だけの一覧と、全行の一覧の画像サイズ", "unit": "bytes", "stat": "各6回の平均", "with": 696085, "without": 2733233, "ratio": 0.25, "pairs": [{"with": 440562, "without": 2732989}, {"with": 951608, "without": 2733477}, {"with": 440562, "without": 2732989}, {"with": 951608, "without": 2733477}, {"with": 440562, "without": 2732989}, {"with": 951608, "without": 2733477}]},
+        {"metric": "replayed_videos", "label": "修正後の提出動画と一致した再現出力", "unit": "本", "value": 2, "stat": "合計"},
+        {"metric": "changed_lines", "label": "実際に字幕位置が変わった行", "unit": "行", "value": 7, "stat": "合計"},
+        {"metric": "frame_matches", "label": "全編の圧縮前RGBと一致した抜粋", "unit": "コマ", "value": 156, "stat": "合計"},
+        {"metric": "selected_frame_matches", "label": "うち絞り込みでも一致した抜粋", "unit": "コマ", "value": 42, "stat": "合計"},
+        {"metric": "verified_movies", "label": "別途、同じ設定で 6e9ceca3 と MP4 が一致", "unit": "本", "value": 4, "stat": "合計"}
+      ],
+      "headline": "13行の出入りは圧縮前なら平均2.75秒。全編を書き出して検査後に見る場合は36.98秒、従来の配置確認は2.83秒。修正前後4通りで全編描画と156コマのRGBが一致。",
+      "limitations": ["圧縮前の静止画で確認できるのは動きの一部。全編検査、音声、圧縮画質、本人判定を代替しない。変更がなければ先に見る手間が増える。", "2行または5行だけなら平均1.59秒。修正対象は事後に分かったもの。実際に手戻りや制作時間、トークンをどれだけ減らせたかはこの測定では分からない。", "従来の配置確認はカットごとの抜粋でコマ数・時刻・配置が異なる。静止画には全編の検査と同じコマを使うが、MP4から復号した画素とは異なる。"],
+      "not_measured": ["本人の採否、ほかの作品での効果、素材の準備や仕上げを含む制作費用"],
+      "source": "ローカルの原記録、実測値、成果物のハッシュを照合。素材と個別ログは非公開。"
     }
   ]
 }
