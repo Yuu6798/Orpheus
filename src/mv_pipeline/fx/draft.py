@@ -21,6 +21,7 @@ from ..runner import project_lock
 from ..validate import require
 from .draft_captions import effective_avoid_boxes, motion_box, paint, positions, safe_positions, typesetter
 from .draft_input import VERTICAL, Plan, camera_matrix, fingerprint, prepare, prepare_candidates
+from .draft_map import draw_map, options
 from .draft_review import LYRIC_SHEET, ReviewSheets, collect, fit_label, label_id
 from .draft_summary import review_notes
 from .probe import check_video
@@ -176,14 +177,18 @@ def _background_at(plan: Plan, cut_idx: int, frame_idx: int, plate_cache: dict[P
     return frame
 
 
-def _summarize_lines(plan: Plan, drawn: dict[str, dict[str, Any]], glyph_fn) -> list[dict[str, Any]]:
+def _summarize_lines(plan: Plan, drawn: dict[str, dict[str, Any]], glyph_fn, maps=None) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for line in plan.lines:
+        glyph = glyph_fn(line)
         cuts_map = drawn[line.id]["cuts"]
+        if not cuts_map:
+            cuts_map.update(positions(line, glyph, plan))
         placements = [loc["placement"] for loc in cuts_map.values()]
+        if maps is not None and line.id in maps:
+            maps[line.id] = options(line, plan, glyph_fn, placements)
         unique = list(dict.fromkeys(placements))
         overlaps = any(loc["overlaps_avoid"] for loc in cuts_map.values())
-        glyph = glyph_fn(line)
         safe, has_avoid = safe_positions(line, glyph, plan)
         chosen_pos = (
             unique[0] if len(unique) == 1 else {cid: loc["placement"] for cid, loc in cuts_map.items()}
@@ -445,17 +450,18 @@ def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started
     return evidence
 
 
-def _render_guided_sheet(plan: Plan, staged_preview: Path, show_lines=None) -> dict[str, Any]:
-    """All-lines preview sheet with output-screen 0..1 coordinate guides and cut/line/placement labels."""
+def _render_guided_sheet(plan: Plan, staged_preview: Path, show_lines=None, *, guides=True, placement_map=False) -> dict[str, Any]:
+    """Check every line. Show either painted lyrics or alternative bounds over the same cut samples."""
     glyph_fn = typesetter(plan)
     drawn: dict[str, dict[str, Any]] = {
         line.id: {"id": line.id, "start_s": line.start_s, "end_s": line.end_s,
                   "first_frame": None, "last_frame": None, "drawn_frames": 0, "cuts": {}}
         for line in plan.lines
     }
-    for line in plan.lines:
-        drawn[line.id]["cuts"].update(positions(line, glyph_fn(line), plan))
     rows = _cut_line_samples(plan, show_lines)
+    # Build each orientation once per line while its bitmap is still in the two-entry cache.
+    maps: dict[str, dict] = {key: {} for _, _, key in rows if key is not None} if placement_map else {}
+    summaries = _summarize_lines(plan, drawn, glyph_fn, maps)
     detail = bool(show_lines and len(rows) <= 8)
     tw, th = _tile_size(plan.size, detail=detail)
     cols = min(2 if detail else 4, len(rows))
@@ -478,15 +484,18 @@ def _render_guided_sheet(plan: Plan, staged_preview: Path, show_lines=None) -> d
         if line_id is not None:
             seen_lines.add(line_id)
             line_idx, line_obj = line_map[line_id]
-            frame = frame.copy()
-            paint(frame, frame_idx, line_obj, cut, glyph_fn(line_obj), plan, drawn[line_id])
+            if not placement_map:
+                frame = frame.copy()
+                paint(frame, frame_idx, line_obj, cut, glyph_fn(line_obj), plan, drawn[line_id])
             loc = drawn[line_id]["cuts"][cut.id]
             placement = loc["placement"]
             overlaps = bool(loc["overlaps_avoid"])
             line_tag = f"{label_id(line_id, 'L', line_idx)}:{placement}"
         active_avoid, fade_avoid = effective_avoid_boxes(plan, cut_idx, line_obj)
-        guided = _draw_guides(frame, active_avoid, show_grid=True, fade_boxes=fade_avoid)
+        guided = _draw_guides(frame, active_avoid, show_grid=guides, fade_boxes=fade_avoid)
         tile = Image.fromarray(guided).resize((tw, th), Image.Resampling.LANCZOS)
+        if placement_map and line_id is not None:
+            draw_map(tile, plan.size, maps[line_id]["boxes_px"], placement)
         x = (slot % cols) * cell + 4
         y = (slot // cols) * (th + 34) + 4
         sheet_im.paste(tile, (x + (cell - tw - 8) // 2, y))
@@ -505,12 +514,13 @@ def _render_guided_sheet(plan: Plan, staged_preview: Path, show_lines=None) -> d
         "sampled_cuts": len({r[1] for r in rows}),
         "cuts": len(plan.cuts),
         "encoded": False,
-        "guides": True,
+        "guides": guides,
+        **({"placement_map": maps} if placement_map else {}),
         "checked_lines": len(plan.lines),
         "sample_frames": [r[0] for r in rows],
         "sampled_items": sampled_items,
         "unsampled_lines": [ln.id for ln in plan.lines if ln.id not in seen_lines],
-        "line_layouts": _summarize_lines(plan, drawn, glyph_fn),
+        "line_layouts": summaries,
         "warning_count": len(warnings),
         "warnings": warnings[:6],
         "review_point_count": len(changes),
@@ -640,7 +650,7 @@ def _render_comparison(
 def render(
     material, out, *, font=None, layout=None, crf=17, audio_bitrate="192k", sheet_only=False, force=False,
     motion="flow", compare_layouts=None, guides=False, review=False, place_lines=None, show_lines=None,
-    encode_preset="medium",
+    encode_preset="medium", placement_map=False,
 ):
     """Stage and verify privately, then replace only the named outputs under a project lock."""
     started = time.monotonic()
@@ -652,6 +662,8 @@ def render(
     require(compare_layouts is None or sheet_only, "--compare-layouts は --sheet-only と一緒に指定してください")
     require(show_lines is None or sheet_only, "--show-lines は --sheet-only と一緒に指定してください")
     require(not guides or sheet_only, "--guides は --sheet-only と一緒に指定してください")
+    require(not placement_map or (sheet_only and compare_layouts is None),
+            "--placement-map は --sheet-only と一緒に使い、--compare-layouts とは別に指定してください")
     out = Path(out).resolve()
     require(not (review and sheet_only), "--review は動画を書き出す際に指定してください")
     names = (PREVIEW,) if sheet_only else OUTPUTS
@@ -679,8 +691,9 @@ def render(
     _targets(plan, out, names, force)
     with project_lock(out), tempfile.TemporaryDirectory(prefix=".draft-", dir=out) as directory:
         staged = Path(directory)
-        if sheet_only and guides:
-            result = {"sheet": str(out / PREVIEW), **_render_guided_sheet(plan, staged / PREVIEW, show_lines)}
+        if sheet_only and (guides or placement_map):
+            preview = _render_guided_sheet(plan, staged / PREVIEW, show_lines, guides=guides, placement_map=placement_map)
+            result = {"sheet": str(out / PREVIEW), **preview}
         elif sheet_only:
             sheet = _Sheet(plan, show_lines)
             drawn: dict[str, dict[str, Any]] = {
