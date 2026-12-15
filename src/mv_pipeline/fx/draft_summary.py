@@ -42,6 +42,12 @@ def _camera(cuts, fades, moves):
 def preview(result):
     tiles = len(result["sample_frames"])
     lines = [f"配置のみ {result['sheet']} / 抜粋 {tiles} 枠 / 確認対象 {result['checked_lines']} 行"]
+    selection = set(result.get("show_lines", ()))
+    if selection:
+        lines.append(f"画像の対象 {_ids(result['show_lines'])} / 全行の配置と警告は確認済み")
+    missing = [key for key in result["unsampled_lines"] if not selection or key in selection]
+    if missing:
+        lines.append(f"一覧にない行 {len(missing)}: {_ids(missing)}（--show-lines 行ID で抜粋）")
     if result.get("compared"):
         for i, candidate in enumerate(result["candidates"], start=1):
             lines.append(f"{i} {_text(candidate['candidate'])}  枠と重なる区間 {candidate['avoid_overlap_count']} / "
@@ -50,7 +56,8 @@ def preview(result):
         return "\n".join(lines)
     lines.extend([_geometry(result) + " / " + _camera(result["cuts"], result["xfades"], result["moves"]),
                   f"{result['lyric_motion']} | 行 [開始,終了) カット 位置 字高px 縁・移動込み範囲px(左,上,右,下)"])
-    for row in result["line_layouts"][:36]:
+    rows = [row for row in result["line_layouts"] if not selection or row["id"] in selection]
+    for row in rows[:36]:
         spans = " ".join(f"{key} {row['ink_height_px']} {','.join(map(str, box))}"
                          for key, box in row["motion_boxes_px"].items())
         start, end = row["frames"]
@@ -58,10 +65,8 @@ def preview(result):
         if row["overlaps_avoid"]:
             msg += " ! 保護枠 / 回避候補 " + (_ids(row.get("safe_placements", [])) or "なし")
         lines.append(msg)
-    if result["checked_lines"] > 36:
+    if len(rows) > 36:
         lines.append("行別の表示は先頭36行まで。全行は --brief を外して確認。")
-    if result["unsampled_lines"]:
-        lines.append(f"一覧にない行 {len(result['unsampled_lines'])}: {_ids(result['unsampled_lines'])}")
     lines.extend(_warnings(result))
     lines.append("顔は自動判定しません。行単位の変更例: --place-lines vertical-right 行ID …")
     return "\n".join(lines)
