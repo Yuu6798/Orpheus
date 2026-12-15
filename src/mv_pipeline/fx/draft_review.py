@@ -54,9 +54,22 @@ def _audio_comparison(original: Path, encoded: Path):
 
 
 def label_id(key: str, prefix: str, index: int) -> str:
-    if key.isascii() and key.isprintable() and len(key) <= 12:
+    # Reserve @ for generated aliases; a real L01 must not look like the first unnamed line.
+    if key.isascii() and key.isprintable() and not key.startswith("@") and key != "-" and len(key) <= 12:
         return key
-    return f"{prefix}{index + 1:02d}"
+    return f"@{prefix}{index + 1:02d}"
+
+
+def fit_label(text, font, width):
+    """Bound the footer to its own tile even on narrow, portrait-format sheets."""
+    text = text.replace("\r", " ").replace("\n", " ")[:128]
+    if font.getbbox(text)[2] <= width:
+        return text
+    for n in range(len(text) - 1, -1, -1):
+        value = text[:n].rstrip() + "..."
+        if font.getbbox(value)[2] <= width:
+            return value
+    return ""
 
 
 def _decoded_sheets(plan: Plan, video: Path, overview, dst: Path):
@@ -96,7 +109,8 @@ def _decoded_sheets(plan: Plan, video: Path, overview, dst: Path):
                     x, y = col * cell_w, row * cell_h + 5
                     image.paste(tile, (x + (cell_w - tw) // 2, y))
                     stage = ("IN", "MID", "OUT")[col]
-                    draw.text((x + 6, y + th + 5), f"{line_tag}  {stage}  /  {cut_tag}  f{index}",
+                    note = fit_label(f"{line_tag}  {stage}  /  {cut_tag}  f{index}", font, cell_w - 12)
+                    draw.text((x + 6, y + th + 5), note,
                               font=font, fill=(160, 224, 218) if col != 1 else (232, 235, 248))
         require(not raw.proc.read(1) and raw.proc.wait() == 0, "動画から指定したコマを抽出できません")
     finally:

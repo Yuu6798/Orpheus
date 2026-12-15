@@ -21,7 +21,7 @@ from ..runner import project_lock
 from ..validate import require
 from .draft_captions import effective_avoid_boxes, motion_box, paint, positions, safe_positions, typesetter
 from .draft_input import VERTICAL, Plan, camera_matrix, fingerprint, prepare, prepare_candidates
-from .draft_review import LYRIC_SHEET, collect, label_id
+from .draft_review import LYRIC_SHEET, collect, fit_label, label_id
 from .draft_summary import review_notes
 from .probe import check_video
 
@@ -238,19 +238,21 @@ class _Sheet:
                        for frame, i, key in rows}
         detail = bool(show_lines and count <= 8)
         self.width, self.height = _tile_size(plan.size, detail=detail)
+        self.cell = max(228, self.width + 8)
         self.cols = min(2 if detail else 4, count)
-        self.image = Image.new("RGB", (self.cols * (self.width + 8), ((count + self.cols - 1) // self.cols)
+        self.image = Image.new("RGB", (self.cols * self.cell, ((count + self.cols - 1) // self.cols)
                                       * (self.height + 32)), (19, 20, 30))
         self.font = ImageFont.load_default(size=14)
 
     def add(self, index, frame, fps):
         slot, _ = self.samples[index]
-        x = (slot % self.cols) * (self.width + 8) + 4
+        x = (slot % self.cols) * self.cell + 4
         y = (slot // self.cols) * (self.height + 32) + 4
         tile = Image.fromarray(frame).resize((self.width, self.height), Image.Resampling.LANCZOS)
-        self.image.paste(tile, (x, y))
+        self.image.paste(tile, (x + (self.cell - self.width - 8) // 2, y))
         cut_tag, line_tag = self.labels[index]
         label = f"{cut_tag}  /  {line_tag}    {index / float(fps):.2f}s    f{index}"
+        label = fit_label(label, self.font, self.cell - 12)
         ImageDraw.Draw(self.image).text((x + 2, y + self.height + 5), label, fill=(228, 233, 247), font=self.font)
 
 
@@ -456,7 +458,8 @@ def _render_guided_sheet(plan: Plan, staged_preview: Path, show_lines=None) -> d
     tw, th = _tile_size(plan.size, detail=detail)
     cols = min(2 if detail else 4, len(rows))
     grid_rows = (len(rows) + cols - 1) // cols
-    sheet_im = Image.new("RGB", (cols * (tw + 8), grid_rows * (th + 34)), (19, 20, 30))
+    cell = max(228, tw + 8)
+    sheet_im = Image.new("RGB", (cols * cell, grid_rows * (th + 34)), (19, 20, 30))
     font = ImageFont.load_default(size=13)
     draw = ImageDraw.Draw(sheet_im)
     plate_cache: dict[Path, np.ndarray] = {}
@@ -482,13 +485,14 @@ def _render_guided_sheet(plan: Plan, staged_preview: Path, show_lines=None) -> d
         active_avoid, fade_avoid = effective_avoid_boxes(plan, cut_idx, line_obj)
         guided = _draw_guides(frame, active_avoid, show_grid=True, fade_boxes=fade_avoid)
         tile = Image.fromarray(guided).resize((tw, th), Image.Resampling.LANCZOS)
-        x = (slot % cols) * (tw + 8) + 4
+        x = (slot % cols) * cell + 4
         y = (slot // cols) * (th + 34) + 4
-        sheet_im.paste(tile, (x, y))
+        sheet_im.paste(tile, (x + (cell - tw - 8) // 2, y))
         cut_tag = label_id(cut.id, "C", cut_idx)
-        flag = " !AVOID" if overlaps else ""
-        label = f"#{slot + 1:02d} {cut_tag} {line_tag} {frame_idx / float(plan.fps):.2f}s f{frame_idx}{flag}"
-        draw.text((x + 2, y + th + 6), label[:46], fill=(255, 160, 130) if overlaps else (228, 233, 247), font=font)
+        flag = "! " if overlaps else ""
+        label = f"{flag}#{slot + 1:02d} {cut_tag} {line_tag} {frame_idx / float(plan.fps):.2f}s f{frame_idx}"
+        label = fit_label(label, font, cell - 12)
+        draw.text((x + 2, y + th + 6), label, fill=(255, 160, 130) if overlaps else (228, 233, 247), font=font)
         sampled_items.append({
             "tile": slot + 1, "cut": cut.id, "frame": frame_idx,
             "at_s": round(float(frame_idx / plan.fps), 3), "line": line_id, "placement": placement,
@@ -521,7 +525,8 @@ def _render_comparison(
     cols = len(candidates)
     tw, th = _tile_size(base_plan.size, detail=bool(show_lines and len(rows) <= 8), candidates=cols)
     header_h = 34
-    sheet_im = Image.new("RGB", (cols * (tw + 8) + 4, header_h + len(rows) * (th + 34)), (16, 18, 28))
+    cell = max(228, tw + 8)
+    sheet_im = Image.new("RGB", (cols * cell + 4, header_h + len(rows) * (th + 34)), (16, 18, 28))
     draw = ImageDraw.Draw(sheet_im)
     font = ImageFont.load_default(size=13)
 
@@ -535,9 +540,10 @@ def _render_comparison(
     line_index = {line.id: i for i, line in enumerate(base_plan.lines)}
     drawns: list[dict[str, dict[str, Any]]] = []
     for col_i, (label, c_plan) in enumerate(candidates):
-        gx = col_i * (tw + 8) + 8
+        gx = col_i * cell + 8
         head = label if label.isascii() else f"cand-{col_i + 1}"
-        draw.text((gx, 9), f"[{col_i + 1}] {head} ({c_plan.motion})", fill=(130, 236, 212), font=font)
+        header = fit_label(f"[{col_i + 1}] {head} ({c_plan.motion})", font, cell - 12)
+        draw.text((gx, 9), header, fill=(130, 236, 212), font=font)
         c_drawn: dict[str, dict[str, Any]] = {
             ln.id: {"id": ln.id, "start_s": ln.start_s, "end_s": ln.end_s,
                     "first_frame": None, "last_frame": None, "drawn_frames": 0, "cuts": {}}
@@ -567,12 +573,12 @@ def _render_comparison(
             active_avoid, fade_avoid = effective_avoid_boxes(c_plan, cut_idx, line_obj)
             vis = _draw_guides(frame, active_avoid, show_grid=guides, fade_boxes=fade_avoid)
             tile = Image.fromarray(vis).resize((tw, th), Image.Resampling.LANCZOS)
-            x = col_i * (tw + 8) + 6
-            sheet_im.paste(tile, (x, y))
+            x = col_i * cell + 6
+            sheet_im.paste(tile, (x + (cell - tw - 8) // 2, y))
             c_tag = label_id(cut.id, "C", cut_idx)
-            flag = " !AVOID" if overlaps else ""
-            caption = f"#{row_i + 1:02d} {c_tag} {l_tag}:{placement} {frame_idx / float(c_plan.fps):.2f}s{flag}"
-            draw.text((x + 2, y + th + 5), caption[:44],
+            flag = "! " if overlaps else ""
+            caption = f"{flag}#{row_i + 1:02d} {c_tag} {l_tag}:{placement} {frame_idx / float(c_plan.fps):.2f}s"
+            draw.text((x + 2, y + th + 5), fit_label(caption, font, cell - 12),
                       fill=(255, 160, 130) if overlaps else (228, 233, 247), font=font)
 
     sheet_im.save(staged_preview, quality=92)
