@@ -5,12 +5,12 @@
 ```sh
 uv sync --locked --extra fx
 uv run --no-sync mv fx draft MATERIAL OUT --sheet-only --brief
-uv run --no-sync mv fx draft MATERIAL OUT --audio-bitrate 320k --review --brief
+uv run --no-sync mv fx draft MATERIAL OUT --review --brief --audio-bitrate 320k --encode-preset faster --crf 15
 ```
 
-`OUT` は素材の外。インストール版は `orpheus-mv fx draft`。音源と画像だけなら [mv song](../song.md)、工程別の編集・納品は [本制作](lyric-mv.md) へ。
+試写では速度を優先。標準の圧縮に戻すには `--encode-preset faster --crf 15` を外す。`OUT` は素材の外。インストール版は `orpheus-mv fx draft`。音源と画像だけなら [mv song](../song.md)、工程別の編集・納品は [本制作](lyric-mv.md) へ。
 
-最初に `layout.jpg` を見る。上下の字幕が顔に重なれば、2 回目に `--place-lines vertical-right P01 P02` のように行全体を縦書きにする。位置だけ変えるなら `--place-lines top P02` でもよい。複数回指定でき、同じ ID の重複は不可。配置 JSON より優先する。`--compare-layouts` とは併用せず、比較の後に選んだ指定を渡す。
+`layout.jpg` で上下とも顔に重なれば、書き出し時に `--place-lines vertical-right P01 P02` のように行全体を縦書きにする。上寄せは `--place-lines top P02`。複数指定可、同一 ID は一度だけ。配置 JSON より優先。`--compare-layouts` とは併用しない。
 
 一覧で小さい行や省かれた行は、カットを絞って比べる。最大 36 枠、8 枠以下は拡大。配置の検査は全行。図の略号 `@C`・`@L` は時刻順のカット・行番号。指定には元の ID を使う。
 
@@ -18,7 +18,7 @@ uv run --no-sync mv fx draft MATERIAL OUT --audio-bitrate 320k --review --brief
 uv run --no-sync mv fx draft MATERIAL CHECK --sheet-only --brief --show-lines P02 --compare-layouts bottom top vertical-right
 ```
 
-`--brief` は標準出力をテキストで短くする。単独のプレビューでは対象の先頭 36 行の表示コマ、カット、実高、縁と動きを含む範囲の上限（右・下は含まない）を表示。書き出しでは検査結果と見直す位置を表示する。機械処理では `--brief` を外して JSON を使う。
+`--brief` は確認用の短いテキスト。単独の配置確認は対象の先頭 36 行の表示コマ、カット、実高、縁と動きを含む上限（右・下を含まない）を示す。機械処理は `--brief` を外して JSON を使う。
 
 ## 出力された MP4 の確認
 
@@ -64,4 +64,4 @@ uv run --no-sync mv fx draft MATERIAL CHECK --sheet-only --brief --show-lines P0
 ### 動き・音声・検査出力
 
 - `--lyric-motion flow`（既定）は全文を見せたまま左下から入り、左から明るくなり右上へ抜ける（各最大約 0.44 秒）。縦書きは上下に動き、読む順に発光する。同じ行では xfade の前の絵も含め保護枠を避ける共通位置を優先。`slide` は上下移動とカット別の配置。`review_points` は行内移動・行間の上下反転の時刻と空白コマ数。
-- `draft.mp4` は H.264 yuv420p BT.709（`--crf` 0～51、既定 17）。`--encode-preset` は medium（既定）/ fast / faster。試写は `--encode-preset faster --crf 15` も選べる。画質と容量は変わる。音は 48 kHz 2ch AAC（`--audio-bitrate` 128k / 192k〈既定〉/ 256k / 320k）。原音は先頭から、音量変更・フェードなし。[圧縮時の再現性](../evaluations.md#本制作の入力を使った処理別の再計測)。
+- `draft.mp4` は H.264 yuv420p BT.709（`--crf` 0～51、既定 17）。`--encode-preset` は medium（既定）/ fast / faster。速さに応じて画質と容量も変わる。音は 48 kHz 2ch AAC（`--audio-bitrate` 128k / 192k〈既定〉/ 256k / 320k）。原音は先頭から、音量変更・フェードなし。[圧縮時の再現性](../evaluations.md#本制作の入力を使った処理別の再計測)。
