@@ -96,7 +96,7 @@ def _draw_guides(
     return out
 
 
-def _cut_line_samples(plan: Plan) -> list[tuple[int, int, str | None]]:
+def _cut_line_samples(plan: Plan, show_lines: Sequence[str] | None = None) -> list[tuple[int, int, str | None]]:
     """Sample every (cut, lyric line) span plus lyric-free cuts, capped evenly to 36 frames."""
     segments: list[tuple[int, int, str | None]] = []
     seen_frames: set[int] = set()
@@ -121,6 +121,13 @@ def _cut_line_samples(plan: Plan) -> list[tuple[int, int, str | None]]:
             if frame_idx not in seen_frames:
                 seen_frames.add(frame_idx)
                 segments.append((frame_idx, cut_idx, None))
+    if show_lines is not None:
+        wanted = set(show_lines)
+        # Filter before subsampling so even the shortest omitted line can be inspected.
+        known = {line.id for line in plan.lines}
+        require(bool(wanted), "--show-lines には歌詞行 ID を指定してください")
+        require(wanted <= known, "--show-lines に未知の歌詞行があります: " + ", ".join(sorted(wanted - known)))
+        segments = [row for row in segments if row[2] in wanted]
     segments.sort(key=lambda item: item[0])
     if len(segments) <= 36:
         return segments
@@ -128,9 +135,15 @@ def _cut_line_samples(plan: Plan) -> list[tuple[int, int, str | None]]:
     return [segments[int(i)] for i in chosen]
 
 
-def _line_samples(plan: Plan) -> list[tuple[int, int, str | None]]:
-    """Sample every (line, cut) intersection so no short lyric line is hidden from layout review."""
-    return _cut_line_samples(plan)
+def _tile_size(size, *, detail=False, candidates=0):
+    """Give a short selection more space, keeping a full comparison under 1740 px wide."""
+    width, height = size
+    max_w = 608 if detail else 352
+    if candidates:
+        max_w = min(max_w, 1680 // candidates)
+    max_h = 380 if detail else (280 if candidates else 300)
+    ratio = min(max_w / width, max_h / height)
+    return max(1, round(width * ratio)), max(1, round(height * ratio))
 
 
 def _background_at(plan: Plan, cut_idx: int, frame_idx: int, plate_cache: dict[Path, np.ndarray]) -> np.ndarray:
@@ -208,17 +221,16 @@ def _sampled_metadata(
 
 class _Sheet:
     """Up to 36 review frames covering all (cut, lyric) spans when <= 36."""
-    def __init__(self, plan):
-        rows = _cut_line_samples(plan)
+    def __init__(self, plan, show_lines=None):
+        rows = _cut_line_samples(plan, show_lines)
         count = len(rows)
         self.samples = {frame_idx: (slot, cut_idx) for slot, (frame_idx, cut_idx, _) in enumerate(rows)}
         names = {line.id: label_id(line.id, "L", i) for i, line in enumerate(plan.lines)}
         self.labels = {frame: (label_id(plan.cuts[i].id, "C", i), names.get(key, "-"))
                        for frame, i, key in rows}
-        width, height = plan.size
-        ratio = min(352 / width, 300 / height)
-        self.width, self.height = round(width * ratio), round(height * ratio)
-        self.cols = min(4, count)
+        detail = bool(show_lines and count <= 8)
+        self.width, self.height = _tile_size(plan.size, detail=detail)
+        self.cols = min(2 if detail else 4, count)
         self.image = Image.new("RGB", (self.cols * (self.width + 8), ((count + self.cols - 1) // self.cols)
                                       * (self.height + 32)), (19, 20, 30))
         self.font = ImageFont.load_default(size=14)
@@ -424,7 +436,7 @@ def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started
     return evidence
 
 
-def _render_guided_sheet(plan: Plan, staged_preview: Path) -> dict[str, Any]:
+def _render_guided_sheet(plan: Plan, staged_preview: Path, show_lines=None) -> dict[str, Any]:
     """All-lines preview sheet with output-screen 0..1 coordinate guides and cut/line/placement labels."""
     glyph_fn = typesetter(plan)
     drawn: dict[str, dict[str, Any]] = {
@@ -434,11 +446,10 @@ def _render_guided_sheet(plan: Plan, staged_preview: Path) -> dict[str, Any]:
     }
     for line in plan.lines:
         drawn[line.id]["cuts"].update(positions(line, glyph_fn(line), plan))
-    rows = _line_samples(plan)
-    width, height = plan.size
-    ratio = min(352 / width, 300 / height)
-    tw, th = round(width * ratio), round(height * ratio)
-    cols = min(4, len(rows))
+    rows = _cut_line_samples(plan, show_lines)
+    detail = bool(show_lines and len(rows) <= 8)
+    tw, th = _tile_size(plan.size, detail=detail)
+    cols = min(2 if detail else 4, len(rows))
     grid_rows = (len(rows) + cols - 1) // cols
     sheet_im = Image.new("RGB", (cols * (tw + 8), grid_rows * (th + 34)), (19, 20, 30))
     font = ImageFont.load_default(size=13)
@@ -497,16 +508,13 @@ def _render_guided_sheet(plan: Plan, staged_preview: Path) -> dict[str, Any]:
 
 
 def _render_comparison(
-    candidates: list[tuple[str, Plan]], staged_preview: Path, guides: bool,
+    candidates: list[tuple[str, Plan]], staged_preview: Path, guides: bool, show_lines=None,
 ) -> dict[str, Any]:
     """Evaluate 1..6 layout candidates across all lyric lines in a single background pass."""
     base_plan = candidates[0][1]
-    rows = _line_samples(base_plan)
+    rows = _cut_line_samples(base_plan, show_lines)
     cols = len(candidates)
-    width, height = base_plan.size
-    max_cell_w = max(220, min(352, 1680 // max(1, cols)))
-    ratio = min(max_cell_w / width, 280 / height)
-    tw, th = round(width * ratio), round(height * ratio)
+    tw, th = _tile_size(base_plan.size, detail=bool(show_lines and len(rows) <= 8), candidates=cols)
     header_h = 34
     sheet_im = Image.new("RGB", (cols * (tw + 8) + 4, header_h + len(rows) * (th + 34)), (16, 18, 28))
     draw = ImageDraw.Draw(sheet_im)
@@ -584,9 +592,15 @@ def _render_comparison(
             "warnings": warns[:6],
             "review_points": changes[:6],
         })
+    seen_lines = {r[2] for r in rows}
     return {
         "sampled_cuts": len({r[1] for r in rows}),
         "sampled_segments": len(rows),
+        "unsampled_lines": [ln.id for ln in base_plan.lines if ln.id not in seen_lines],
+        "sampled_items": [
+            {"tile": slot, "cut": base_plan.cuts[cut_i].id, "frame": index, "line": key}
+            for slot, (index, cut_i, key) in enumerate(rows, start=1)
+        ],
         "sample_frames": [r[0] for r in rows],
         "cuts": len(base_plan.cuts),
         "encoded": False,
@@ -601,7 +615,7 @@ def _render_comparison(
 
 def render(
     material, out, *, font=None, layout=None, crf=17, audio_bitrate="192k", sheet_only=False, force=False,
-    motion="flow", compare_layouts=None, guides=False, review=False, place_lines=None,
+    motion="flow", compare_layouts=None, guides=False, review=False, place_lines=None, show_lines=None,
 ):
     """Stage and verify privately, then replace only the named outputs under a project lock."""
     started = time.monotonic()
@@ -609,6 +623,7 @@ def render(
     require(audio_bitrate in encode.AUDIO_BITRATES,
             f"--audio-bitrate は {', '.join(encode.AUDIO_BITRATES)} から指定してください")
     require(compare_layouts is None or sheet_only, "--compare-layouts は --sheet-only と一緒に指定してください")
+    require(show_lines is None or sheet_only, "--show-lines は --sheet-only と一緒に指定してください")
     require(not guides or sheet_only, "--guides は --sheet-only と一緒に指定してください")
     out = Path(out).resolve()
     require(not (review and sheet_only), "--review は動画を書き出す際に指定してください")
@@ -624,7 +639,9 @@ def render(
         _targets(base_plan, out, names, force, all_inputs)
         with project_lock(out), tempfile.TemporaryDirectory(prefix=".draft-", dir=out) as directory:
             staged = Path(directory)
-            result = {"sheet": str(out / PREVIEW), **_render_comparison(candidates, staged / PREVIEW, guides)}
+            result = {"sheet": str(out / PREVIEW), **_render_comparison(candidates, staged / PREVIEW, guides, show_lines)}
+            if show_lines:
+                result["show_lines"] = list(dict.fromkeys(show_lines))
             for path, digest in all_inputs.items():
                 require(fingerprint(path) == digest, f"描画中に入力が変わりました: {path}")
             _targets(base_plan, out, names, force, all_inputs)
@@ -636,9 +653,9 @@ def render(
     with project_lock(out), tempfile.TemporaryDirectory(prefix=".draft-", dir=out) as directory:
         staged = Path(directory)
         if sheet_only and guides:
-            result = {"sheet": str(out / PREVIEW), **_render_guided_sheet(plan, staged / PREVIEW)}
+            result = {"sheet": str(out / PREVIEW), **_render_guided_sheet(plan, staged / PREVIEW, show_lines)}
         elif sheet_only:
-            sheet = _Sheet(plan)
+            sheet = _Sheet(plan, show_lines)
             drawn: dict[str, dict[str, Any]] = {
                 line.id: {"id": line.id, "start_s": line.start_s, "end_s": line.end_s,
                           "first_frame": None, "last_frame": None, "drawn_frames": 0, "cuts": {}}
@@ -671,6 +688,8 @@ def render(
         for path, digest in plan.inputs.items():
             require(fingerprint(path) == digest, f"描画中に入力が変わりました: {path}")
         if sheet_only:
+            if show_lines:
+                result["show_lines"] = list(dict.fromkeys(show_lines))
             result["size"] = list(plan.size)
             result["fps"] = float(plan.fps)
             result["frames"] = plan.frames
