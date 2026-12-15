@@ -12,7 +12,13 @@ uv run --no-sync mv fx draft MATERIAL OUT --audio-bitrate 320k --review --brief
 
 最初に `layout.jpg` を見る。上下の字幕が顔に重なれば、2 回目に `--place-lines vertical-right P01 P02` のように行全体を縦書きにする。位置だけ変えるなら `--place-lines top P02` でもよい。複数回指定でき、同じ ID の重複は不可。配置 JSON より優先する。`--compare-layouts` とは併用せず、比較の後に選んだ指定を渡す。
 
-`--brief` は標準出力をテキストで短くする。単独のプレビューでは先頭 36 行の表示コマ、カット、実高、縁と動きを含む範囲の上限（右・下は含まない）を表示。書き出しでは検査結果と見直す位置を表示する。機械処理では `--brief` を外して JSON を使う。
+一覧で小さい行や 36 枠に入らなかった行は、次のように拡大して比べる。画像を指定行と重なるカットだけに絞り、配置と保護枠は全行で確認する。最大 36 枠。8 枠以下では大きく表示する。
+
+```sh
+uv run --no-sync mv fx draft MATERIAL CHECK --sheet-only --brief --show-lines P02 --compare-layouts bottom top vertical-right
+```
+
+`--brief` は標準出力をテキストで短くする。単独のプレビューでは対象の先頭 36 行の表示コマ、カット、実高、縁と動きを含む範囲の上限（右・下は含まない）を表示。書き出しでは検査結果と見直す位置を表示する。機械処理では `--brief` を外して JSON を使う。
 
 ## 出力された MP4 の確認
 

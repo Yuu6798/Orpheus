@@ -761,8 +761,8 @@ def test_compare_and_guided_modes_roll_back_if_inputs_mutate_mid_render(draft_in
 
     orig_cmp = draft._render_comparison
 
-    def mutate_during_cmp(candidates, staged_preview, guides):
-        res = orig_cmp(candidates, staged_preview, guides)
+    def mutate_during_cmp(*args, **kwargs):
+        res = orig_cmp(*args, **kwargs)
         cand.write_text('{"placements":{"first":"bottom"}}', encoding="utf-8")
         return res
 
@@ -773,8 +773,8 @@ def test_compare_and_guided_modes_roll_back_if_inputs_mutate_mid_render(draft_in
 
     orig_guided = draft._render_guided_sheet
 
-    def mutate_during_guided(plan, staged_preview):
-        res = orig_guided(plan, staged_preview)
+    def mutate_during_guided(*args, **kwargs):
+        res = orig_guided(*args, **kwargs)
         font.write_bytes(b"corrupted")
         return res
 
@@ -1136,3 +1136,47 @@ def test_preview_motion_bounds_cover_every_frame_including_outline(draft_inputs,
             draft_captions.paint(canvas, i, line, cut, glyph, plan, row)
             y, x = np.nonzero(canvas.any(axis=2))
             assert left <= x.min() <= x.max() < right and top <= y.min() <= y.max() < bottom
+
+
+@pytest.mark.parametrize("mode", ["plain", "guides", "compare"])
+def test_focus_before_sampling_reaches_short_omitted_lines_without_hiding_warnings(draft_inputs, tmp_path, mode):
+    from mv_pipeline.fx import draft_summary
+
+    material, out, font = draft_inputs
+    cuts = json.loads((material / "cuts.json").read_bytes())
+    cuts.update(fps=20, frames=40)
+    atomic_json(material / "cuts.json", cuts)
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": f"part{i}", "text": "A", "start_s": i / 20, "end_s": (i + 1) / 20} for i in range(40)
+    ]})
+    layout = tmp_path / "avoid.json"
+    atomic_json(layout, {"avoid": {"first": [[0, 0, 1, 1]]}})
+    options = {"sheet_only": True, "font": font, "layout": layout, "guides": mode != "plain",
+               "compare_layouts": ["bottom", "top"] if mode == "compare" else None}
+    full = draft.render(material, out, **options)
+    omitted = next(key for key in full["unsampled_lines"] if int(key[4:]) > 25)
+    assert len(full["unsampled_lines"]) == 4
+    assert "--show-lines" in draft_summary.preview(full)
+    focused = draft.render(material, out, force=True, show_lines=[omitted], **options)
+    assert focused["show_lines"] == [omitted]
+    assert focused["sample_frames"] == [int(omitted[4:])]
+    assert focused["sampled_items"][0]["line"] == omitted
+    assert focused["checked_lines"] == 40 and len(focused["unsampled_lines"]) == 39
+    assert focused["warning_count"] == full["warning_count"] > 0
+    assert omitted in draft_summary.preview(focused)
+    assert "一覧にない行" not in draft_summary.preview(focused)
+    assert not (out / draft.VIDEO).exists()
+    with Image.open(out / draft.PREVIEW) as single:
+        assert single.width > 500 and single.height > 360
+
+
+def test_show_lines_includes_every_intersecting_cut_and_rejects_typos(draft_inputs):
+    material, out, font = draft_inputs
+    with pytest.raises(PipelineError, match="--sheet-only"):
+        draft.render(material, out, font=font, show_lines=["line"])
+    good = draft.render(material, out, font=font, sheet_only=True, show_lines=["line", "line"])
+    assert [x["cut"] for x in good["sampled_items"]] == ["first", "second"]
+    before = sha256(out / draft.PREVIEW)
+    with pytest.raises(PipelineError, match="unknown"):
+        draft.render(material, out, font=font, sheet_only=True, show_lines=["line", "unknown"], force=True)
+    assert sha256(out / draft.PREVIEW) == before
