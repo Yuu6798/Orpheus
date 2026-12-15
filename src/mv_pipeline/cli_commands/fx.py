@@ -32,7 +32,7 @@ def _fx_parser(commands):
     draft.add_argument("out", type=Path, help="素材の外にある出力先")
     draft.add_argument("--font", type=Path, help="書体ファイル（省略時は素材内の fonts/ に 1 つ置く）")
     draft.add_argument("--layout", type=Path,
-                       help="字幕位置（placements / line_placements）や保護範囲（avoid / source_avoid）を指定する JSON")
+                       help="字幕位置（行別 line_placements は vertical-right/vertical-left も可）、placements、保護枠 avoid/source_avoid の JSON")
     draft.add_argument("--compare-layouts", nargs="+", metavar="LAYOUT",
                        help="--sheet-only と併用: 複数候補（auto/bottom/top/flow/slide または JSON）を全歌詞行で一括比較")
     draft.add_argument("--guides", action="store_true",

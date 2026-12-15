@@ -961,3 +961,85 @@ def test_review_compares_actual_pcm_over_multiple_blocks(draft_inputs, tmp_path)
     metrics = _audio_comparison(original, opposite)
     assert metrics["zero_lag_correlation"] == -1.0 and metrics["rms_ratio"] == 1.0
     assert metrics["compared_samples_per_channel"] == 96_000
+
+
+@pytest.mark.parametrize("side", ["vertical-right", "vertical-left"])
+@pytest.mark.parametrize("motion", ["flow", "slide"])
+def test_vertical_is_an_explicit_line_layout_with_protected_motion(draft_inputs, tmp_path, side, motion):
+    material, out, font = draft_inputs
+    layout = tmp_path / "line.json"
+    atomic_json(layout, {"line_placements": {"line": side}, "placements": {"first": "top"},
+                         "avoid": {"first": [[0, 0, .5, 1]]}})
+    plan = draft.prepare(material, font=font, layout=layout, motion=motion)
+    line = plan.lines[0]
+    glyph = draft.typesetter(plan)(line)
+    assert glyph.order is not None and glyph.min_ink_height >= 12
+    drawn = {"line": {"cuts": {}, "drawn_frames": 0, "first_frame": None, "last_frame": None}}
+    frames = list(draft._frame_stream(plan, draft._Sheet(plan), drawn, False))
+    assert drawn["line"]["drawn_frames"] == line.end - line.start
+    assert {r["placement"] for r in drawn["line"]["cuts"].values()} == {side}
+    assert drawn["line"]["cuts"]["first"]["overlaps_avoid"] == (side == "vertical-left")
+    for i, frame in enumerate(frames):
+        ys, xs = np.nonzero(frame[:, :, 1] > 150)
+        if not line.start <= i < line.end:
+            assert not xs.size
+            continue
+        assert 0 < min(ys) <= max(ys) < 95
+        if side == "vertical-left":
+            assert 0 < min(xs) <= max(xs) < 72
+        else:
+            assert 72 < min(xs) <= max(xs) < 143
+    result = draft.render(material, out, font=font, sheet_only=True, layout=layout, motion=motion)
+    assert result["line_layouts"][0]["safe_placements"] == ["vertical-right"]
+
+
+def test_vertical_reading_order_crosses_columns_right_to_left(draft_inputs, tmp_path):
+    from mv_pipeline.fx import draft_captions
+
+    material, _, font = draft_inputs
+    layout = tmp_path / "layout.json"
+    atomic_json(layout, {"line_placements": {"line": "vertical-right"}})
+    atomic_json(material / "lyrics.json", {"lines": [{"id": "line", "text": "AB\nCD", "start_s": .2, "end_s": 1.9}]})
+    plan = draft.prepare(material, font=font, layout=layout)
+    line = plan.lines[0]
+    glyph = draft.typesetter(plan)(line)
+    ink = glyph.mask > 0
+    centers = [np.nonzero((glyph.order == n) & ink) for n in range(4)]
+    assert centers[0][0].mean() < centers[1][0].mean()
+    assert centers[1][1].mean() > centers[2][1].mean()
+    assert centers[2][0].mean() < centers[3][0].mean()
+    entry, dx, dy = draft_captions._flow(glyph, line, line.start + 1, plan)
+    assert dx == 0 and dy > 0
+    assert np.array_equal(np.asarray(entry)[:, :, 3], np.asarray(glyph.image)[:, :, 3])
+    assert np.asarray(entry)[centers[0]][:, 1].max() > np.asarray(entry)[centers[3]][:, 1].max()
+
+
+def test_vertical_balances_columns_and_keeps_small_marks_with_their_phrase():
+    from mv_pipeline.fx.draft_vertical import _columns
+
+    assert _columns("あいうえおかきくけ", 6) == ["あいうえお", "かきくけ"]
+    for text in ("あい、う", "あいっう", "あ「いう"):
+        right, left = _columns(text, 3)
+        assert right + left == text and left[0] not in "、っ" and right[-1] != "「"
+    assert _columns("あいう\nえお", 4) == ["あいう", "えお"]
+
+
+def test_vertical_comparison_is_opt_in_and_reports_anchor_changes(draft_inputs, tmp_path):
+    material, out, font = draft_inputs
+    layout = tmp_path / "layout.json"
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": "a", "text": "AB", "start_s": 0, "end_s": .6},
+        {"id": "b", "text": "CD", "start_s": .6, "end_s": 1.2},
+        {"id": "c", "text": "EF", "start_s": 1.2, "end_s": 2},
+    ]})
+    atomic_json(layout, {"line_placements": {"a": "vertical-right", "b": "vertical-left"}})
+    rows = draft.render(material, out, font=font, sheet_only=True,
+                        compare_layouts=["auto", "vertical-right", layout])["candidates"]
+    assert set(rows[0]["line_placements"].values()) == {"bottom"}
+    assert set(rows[1]["line_placements"].values()) == {"vertical-right"}
+    assert [r["frame"] for r in rows[2]["review_points"]] == [6, 12]
+    result = draft.render(material, out, font=font, layout=layout, review=True)
+    assert result["technical_pass"] and result["review_points"] == rows[2]["review_points"]
+    atomic_json(layout, {"placements": {"second": "vertical-right"}})
+    with pytest.raises(PipelineError, match="字幕位置"):
+        draft.prepare(material, font=font, layout=layout)

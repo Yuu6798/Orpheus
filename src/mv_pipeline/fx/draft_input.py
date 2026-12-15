@@ -13,6 +13,7 @@ from ..validate import require
 
 MOVES = ("hold", "push_in", "pull_out", "pan_left", "pan_right", "pan_up", "pan_down")
 POSITIONS = ("bottom", "top", "bottom-left", "bottom-right", "top-left", "top-right")
+VERTICAL = ("vertical-right", "vertical-left")
 
 
 @dataclass(frozen=True)
@@ -150,9 +151,9 @@ def _layout(path):
     require(data and set(data) <= allowed
             and all(isinstance(group, dict) for group in data.values()),
             "--layout には placements、line_placements、avoid、source_avoid のいずれかを持つ JSON を指定してください")
-    for group in (data.get("placements", {}), data.get("line_placements", {})):
-        for key, position in group.items():
-            require(position in POSITIONS, f"{key} の字幕位置を確認してください: {', '.join(POSITIONS)}")
+    for group, choices in (("placements", POSITIONS), ("line_placements", POSITIONS + VERTICAL)):
+        for key, position in data.get(group, {}).items():
+            require(position in choices, f"{key} の字幕位置を確認してください: {', '.join(choices)}")
     return (
         data.get("placements", {}),
         data.get("line_placements", {}),
@@ -357,13 +358,13 @@ def prepare_candidates(material, candidates: Sequence[str | Path], *, font=None,
             label = text
             cand_motion = text
             c_pos, l_pos, avoid = base_cuts, base_lines, base_avoid
-        elif text in POSITIONS:
+        elif text in POSITIONS + VERTICAL:
             label = text
             c_pos, l_pos, avoid = {}, {key: text for key in line_ids}, base_avoid
         else:
             cand_path = Path(text).resolve()
             require(cand_path.is_file(),
-                    f"配置候補が見つかりません: {text}（auto / flow / slide / {', '.join(POSITIONS)} または JSON ファイル）")
+                    f"配置候補が見つかりません: {text}（auto / flow / slide / {', '.join(POSITIONS + VERTICAL)} または JSON ファイル）")
             cand_inputs[cand_path] = fingerprint(cand_path)
             c_raw, l_raw, a_raw, sa_raw = _layout(cand_path)
             c_pos = {**base_cuts, **c_raw}

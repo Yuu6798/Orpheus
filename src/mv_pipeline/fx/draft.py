@@ -19,7 +19,7 @@ from ..io import PipelineError, atomic_json, sha256
 from ..runner import project_lock
 from ..validate import require
 from .draft_captions import effective_avoid_boxes, paint, positions, safe_positions, typesetter
-from .draft_input import Plan, camera_matrix, fingerprint, prepare, prepare_candidates
+from .draft_input import VERTICAL, Plan, camera_matrix, fingerprint, prepare, prepare_candidates
 from .draft_review import LYRIC_SHEET, collect
 from .probe import check_video
 
@@ -330,6 +330,10 @@ def _verify(video, plan, drawn):
     return check
 
 
+def _anchor(placement):
+    return placement if placement in VERTICAL else placement.split("-")[0]
+
+
 def _layout_review(plan, drawn):
     """Locate layout changes, without judging the placement or the length of a pause."""
     warnings = [f"{key}: 字幕が指定した保護領域に掛かります（{cut_id}）"
@@ -347,8 +351,8 @@ def _layout_review(plan, drawn):
             if previous is not None:
                 before, origin = previous
                 same = before.id == line.id
-                # Across lines only a change of vertical anchor is reported.
-                if (same and origin != placement) or origin.startswith("top") != placement.startswith("top"):
+                # Horizontal alignment alone does not interrupt the reading direction.
+                if (same and origin != placement) or _anchor(origin) != _anchor(placement):
                     frame = max(line.start, starts[cut_id])
                     changes.append({"kind": "within_line" if same else "between_lines",
                                     "frame": frame, "at_s": round(float(frame / plan.fps), 6),
