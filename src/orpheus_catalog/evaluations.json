@@ -4221,6 +4221,29 @@
       "limitations": ["履歴がない項目では改行なしの --compact と同じ。入力した文脈の再利用、制作の時間や総トークン、料金は測っていない。", "履歴の件数や実行環境により通常の表示量は変わる。非表示にした記録も読み込みと検証は行う。"],
       "not_measured": ["制作の時間や総トークン、費用、使いやすさ"],
       "source": "ローカルの CLI 応答と同じカタログでの全件比較。"
+    },
+    {
+      "id": "eval.mv_draft.source_seconds.2026-12-16",
+      "date": "2026-12-16",
+      "recorded_on": "2026-12-16",
+      "kind": "static_proxy",
+      "question": "入力の秒数と描画区間を同じ一覧で見る場合、表示量はどう変わるか",
+      "targets": ["workflow.lyric_mv_draft", "mv.fx.draft"],
+      "design": "ccb7c3c4。カット開始・切替長を各24件、歌詞開始・終了を各13件、計74個の数値を同じ入力から確認。--sheet-only --placement-pages で出力先を統一した UTF-8 バイト数（改行LF）を2回照合。比較元の一覧は 84d91ffe。別に実素材と縦横正方形の合成素材で計4本を標準圧縮・同じ配置で 6e9ceca3 と照合。",
+      "results": [
+        {"metric": "times_old_cues", "label": "秒付きの一覧と従来の一覧", "unit": "bytes", "stat": "1回の表示", "with": 5582, "without": 5115, "ratio": 1.09},
+        {"metric": "times_raw_plus_brief", "label": "秒付きの一覧と入力の2表と配置要約", "unit": "bytes", "stat": "1回の表示", "with": 5582, "without": 11218, "ratio": 0.5},
+        {"metric": "times_minified_plus_brief", "label": "秒付きの一覧と空白を詰めた2表と配置要約", "unit": "bytes", "stat": "1回の表示", "with": 5582, "without": 9402, "ratio": 0.59},
+        {"metric": "times_selected_plus_brief", "label": "秒付きの一覧と関連欄を抽出した表と配置要約", "unit": "bytes", "stat": "1回の表示", "with": 5582, "without": 7140, "ratio": 0.78},
+        {"metric": "times_brief", "label": "秒付きの一覧と配置要約のみ", "unit": "bytes", "stat": "1回の表示", "with": 5582, "without": 1380, "ratio": 4.04},
+        {"metric": "checked_seconds", "label": "秒数を照合した入力欄", "unit": "個", "value": 74, "stat": "合計"},
+        {"metric": "previews", "label": "従来と同じ配置図と比較画像", "unit": "枚", "value": 6, "stat": "合計"},
+        {"metric": "frames", "label": "同じ設定で従来と同じMP4を得た4本の合計", "unit": "コマ", "value": 4415, "stat": "合計"}
+      ],
+      "headline": "秒数の追加で一覧は5,115→5,582バイト。配置要約と入力2表の11,218バイトに比べ50.2%減。秒数74個、確認画像6枚、動画4本を照合。",
+      "limitations": ["入力をすでに読んだ場合、配置要約だけなら1,380バイト。従来の一覧だけより9.1%増。独自の追加欄や長文など省略あり。秒数は読込後の値で、元の文字表現は保持しない。", "時刻と歌詞をログに残せるときだけ使用。入力の再確認が減るか、制作全体のトークンが減るかはこの測定では分からない。"],
+      "not_measured": ["本人の採否、ほかの作品での効果、素材の準備や仕上げを含む制作費用"],
+      "source": "ローカルの原記録、実測値、成果物のハッシュを照合。素材と個別ログは非公開。"
     }
   ]
 }
