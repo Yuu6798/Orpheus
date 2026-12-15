@@ -20,6 +20,7 @@ from ..runner import project_lock
 from ..validate import require
 from .draft_captions import effective_avoid_boxes, paint, positions, safe_positions, typesetter
 from .draft_input import Plan, camera_matrix, fingerprint, prepare, prepare_candidates
+from .draft_review import LYRIC_SHEET, collect
 from .probe import check_video
 
 VIDEO = "draft.mp4"
@@ -234,7 +235,7 @@ def _frame_stream(plan, sheet, drawn, preview):
     glyph = typesetter(plan)
     previous = None
     active = 0
-    samples = sorted(sheet.samples)
+    samples = sorted(sheet.samples) if sheet is not None else []
     for cut_i, cut in enumerate(plan.cuts):
         if preview:
             picked = list(samples[bisect_left(samples, cut.start):bisect_left(samples, cut.end)])
@@ -272,7 +273,7 @@ def _frame_stream(plan, sheet, drawn, preview):
                 if frame is hold or frame is previous:
                     frame = frame.copy()
                 paint(frame, index, line, cut, glyph(line), plan, drawn[line.id])
-            if index in sheet.samples:
+            if sheet is not None and index in sheet.samples:
                 sheet.add(index, frame, plan.fps)
             yield frame
     if preview:
@@ -357,13 +358,14 @@ def _layout_review(plan, drawn):
     return warnings, moved, changes
 
 
-def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started):
+def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started, review):
     audio = {"path": plan.audio, "start": 0.0, "duration": plan.samples / plan.rate,
              "fade_in": 0, "fade_out": 0, "bitrate": audio_bitrate}
     render_log = encode.write_video(staged / VIDEO, frames, plan.size, float(plan.fps), crf, plan.frames, audio)
     verify_started = time.monotonic()
     check = _verify(staged / VIDEO, plan, drawn)
     verify_seconds = round(time.monotonic() - verify_started, 3)
+    review_data = collect(plan, staged / VIDEO, sheet, drawn) if review else None
     sheet.image.save(staged / SHEET, quality=92)
     warnings, moved, changes = _layout_review(plan, drawn)
     report = {"tools": ["Orpheus mv fx draft", "OpenCV", "Pillow", "FFmpeg"],
@@ -371,6 +373,25 @@ def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started
               "notes": [f"映像 {plan.frames} コマと音声が復号でき、{len(plan.lines)} 行の字幕を指定区間に描きました。",
                         "カットは最も近いコマ、歌詞は開始以上・終了未満のコマです。",
                         "字幕と背景を合成して音付きで一度に書き出しました。下書きの採否は未決です。", *warnings]}
+    if review_data:
+        audio_check = review_data["audio"]
+        correlation = audio_check["zero_lag_correlation"]
+        if correlation is not None and correlation <= 0.85:
+            warnings.append("音源と動画の音声の相関が低いため、時間位置や音源の違いを確認してください")
+        if review_data["unsampled_lines"]:
+            warnings.append(f"出入りの一覧に収まらない行が {len(review_data['unsampled_lines'])} 件あります")
+        video = check["video"]
+        report["notes"] = [
+            f"{video['width']}×{video['height']}、{video['fps']} fps、H.264 yuv420p BT.709。"
+            f"全 {check['frames']} コマと AAC 48 kHz ステレオ（{audio_bitrate} 指定）を復号しました。",
+            "音源は先頭から使用。音量調整・フェードなし。原音との同時刻の波形相関は "
+            + (str(correlation) if correlation is not None else "算出不可") + "。",
+            f"{len(plan.cuts)} カット、背景のクロスフェード {sum(c.fade > 0 for c in plan.cuts)} 箇所。"
+            "カットは最も近いコマ、歌詞は開始以上・終了未満のコマです。",
+            f"全 {len(plan.lines)} 行の描画区間を照合しました。字幕は縁付き、動きは {plan.motion}。"
+            "出力動画からカット一覧と歌詞の開始・中央・最終コマを抜粋しました。採否は未決です。",
+            *warnings,
+        ]
     atomic_json(staged / REPORT, report)
     evidence = {
         "schema_version": "orpheus-fx-draft/0.1", "video": str(out / VIDEO), "report": str(out / REPORT),
@@ -390,6 +411,8 @@ def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started
         "cuts": [{"id": c.id, "image": c.image.relative_to(plan.material).as_posix(), "start_frame": c.start,
                   "end_frame_exclusive": c.end, "move": c.move, "xfade_frames": c.fade} for c in plan.cuts],
     }
+    if review_data:
+        evidence["review"] = review_data
     atomic_json(staged / EVIDENCE, evidence)
     return evidence
 
@@ -571,7 +594,7 @@ def _render_comparison(
 
 def render(
     material, out, *, font=None, layout=None, crf=17, audio_bitrate="192k", sheet_only=False, force=False,
-    motion="flow", compare_layouts=None, guides=False,
+    motion="flow", compare_layouts=None, guides=False, review=False,
 ):
     """Stage and verify privately, then replace only the named outputs under a project lock."""
     started = time.monotonic()
@@ -581,7 +604,10 @@ def render(
     require(compare_layouts is None or sheet_only, "--compare-layouts は --sheet-only と一緒に指定してください")
     require(not guides or sheet_only, "--guides は --sheet-only と一緒に指定してください")
     out = Path(out).resolve()
+    require(not (review and sheet_only), "--review は動画を書き出す際に指定してください")
     names = (PREVIEW,) if sheet_only else OUTPUTS
+    if review:
+        names = (*names, LYRIC_SHEET)
 
     if compare_layouts is not None:
         candidates = prepare_candidates(material, compare_layouts, font=font, layout=layout, motion=motion)
@@ -632,8 +658,8 @@ def render(
                           "first_frame": None, "last_frame": None, "drawn_frames": 0, "cuts": {}}
                 for line in plan.lines
             }
-            frames = _frame_stream(plan, sheet, drawn, False)
-            result = _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started)
+            frames = _frame_stream(plan, None if review else sheet, drawn, False)
+            result = _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started, review)
         for path, digest in plan.inputs.items():
             require(fingerprint(path) == digest, f"描画中に入力が変わりました: {path}")
         _targets(plan, out, names, force)
