@@ -1,12 +1,11 @@
 """Make a local viewing copy of a draft, keeping the original review files intact."""
 import shutil
-import tempfile
 from pathlib import Path
 
+from ..creation import project_build
 from ..io import atomic_json, read_json, sha256
-from ..runner import project_lock
 from ..validate import require
-from .draft_files import EVIDENCE, LYRIC_SHEET, REPORT, SHEET, VIDEO, _publish
+from .draft_files import EVIDENCE, LYRIC_SHEET, REPORT, SHEET, VIDEO
 
 
 def _source(work, name):
@@ -24,11 +23,8 @@ def _destination(out, staged=None):
     if not out.exists():
         return
     require(out.is_dir(), f"出力先はフォルダーにしてください: {out}")
-    for path in out.iterdir():
-        if path == staged:
-            continue
-        require(path.name == ".lock" and not path.is_symlink() and path.is_file() and path.stat().st_nlink == 1,
-                f"コピー先は空のフォルダーにしてください: {out}")
+    require(all(path == staged for path in out.iterdir()),
+            f"コピー先が使用中か、ファイルが残っています。空のフォルダーを指定してください: {out}")
 
 
 def copy_draft(work, out, *, notes=()):
@@ -52,8 +48,9 @@ def copy_draft(work, out, *, notes=()):
     if "review" in data:
         require(isinstance(data["review"], dict), "試写の記録を確認してください")
         _check(_source(work, LYRIC_SHEET), data["review"].get("lyrics_sha256"))
-    with project_lock(out), tempfile.TemporaryDirectory(prefix=".draft-copy-", dir=out) as directory:
-        staged = Path(directory)
+    # Only new files are allowed here. Exclusive installation prevents overwrites
+    # without creating, moving or unlinking a project lock in the viewing folder.
+    with project_build(out) as staged:
         for name, field in ((REPORT, "report_sha256"), (VIDEO, "video_sha256")):
             shutil.copyfile(_source(work, name), staged / name)
             _check(staged / name, data.get(field))
@@ -66,6 +63,6 @@ def copy_draft(work, out, *, notes=()):
             atomic_json(staged / REPORT, report)
         _check(_source(work, EVIDENCE), identity)
         _destination(out, staged)
-        _publish(staged, out, (REPORT, VIDEO))
+        require({p.name for p in staged.iterdir()} == {VIDEO, REPORT}, "コピー対象が変わりました")
     return {"video": str(out / VIDEO), "video_sha256": data["video_sha256"], "report": str(out / REPORT),
             "notes_added": len(notes), "matched_review_files": "review" in data, "human_review": "pending"}

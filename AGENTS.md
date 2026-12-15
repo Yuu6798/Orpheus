@@ -8,7 +8,7 @@
   1. `uv run --no-sync mv fx draft MATERIAL WORK --sheet-only --placement-map --brief` で行の時刻・位置・字高を確認（表示は36行まで）。`WORK/layout.jpg` の水色は上下、黄色は左右の縦書き。太枠が現在位置。全カットで顔や見せ場を外す。迷う行のみ別の出力先で `--placement-map` を `--show-lines 行ID --compare-layouts bottom top vertical-right` に替えて拡大。
   2. `uv run --no-sync mv fx draft MATERIAL WORK --review --brief --audio-bitrate 320k --encode-preset faster --crf 15` に必要な変更（例 `--place-lines top 行ID --place-lines vertical-right 行ID 行ID`）を追加。容量優先なら末尾の圧縮指定2つを外す。
   3. 全編復号・原音照合・時刻と配置は要約と `report.json`、絵と歌詞の出入りは MP4 の抜粋 `draft.jpg`・`draft.lyrics.jpg` で確認。警告・不明点は該当区間を調べる。顔や歌唱との同期は自動判定しない。
-  4. 動画と確認メモを別に渡す場合は `uv run --no-sync mv fx draft-copy WORK OUT --note "作業者が確認した点や未確認の点"`。動画・報告書・一覧のハッシュを照合し空の出力先に複製する。元の技術記録は維持し、採否は人に委ねる。
+  4. 動画と確認メモを別に渡す場合は `uv run --no-sync mv fx draft-copy WORK OUT --note "作業者が確認した点や未確認の点"`。動画・報告書・一覧を照合し、空の出力先には動画と報告書の2点だけを複製する。元の技術記録は維持し、採否は人に委ねる。
 - 新規の歌詞付き MV の本制作は `workflow.lyric_mv_fx` → `docs/recipes/lyric-mv.md` → `examples/fx_mv/run.py` を入口にする。外部スキルなしで辿れる。旧 `workflow.lyric_mv` は安定契約を維持した保守凍結の経路。成熟度と推薦を混同しない。歌詞の透過 PNG は外部で描いたものも使え、Remotion で描く場合はブラウザーだけでなく loopback 通信も要る。
 - 道具の効果（トークン・時間・出来の比較など）を測ったら、PR の本文だけでなく `src/orpheus_catalog/evaluations.json` と `docs/evaluations.md` に記録し、`uv run orpheus validate` を通す。要点は `uv run orpheus evaluations --brief`、参加者を分けた比較は `--kind paired_agent_run` で絞り、詳細は `uv run orpheus evaluations --id EVAL_ID`。
 - 動く既存ツールを優先する。3D は段ごとに `model3d ops` の一覧を取り直して読み、使わない部品は理由を記録する。
