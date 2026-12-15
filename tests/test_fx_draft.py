@@ -1540,7 +1540,7 @@ def test_draft_copy_preserves_verified_originals_and_adds_optional_notes(draft_i
     assert copied["notes_added"] == len(notes) // 2
     assert copied["human_review"] == "pending"
     assert sha256(dest / draft.VIDEO) == copied["video_sha256"] == result["video_sha256"]
-    assert {p.name for p in dest.iterdir()} == {".lock", draft.VIDEO, draft.REPORT}
+    assert {p.name for p in dest.iterdir()} == {draft.VIDEO, draft.REPORT}
     assert (dest / draft.VIDEO).stat().st_nlink == 1
     expected = json.loads((work / draft.REPORT).read_bytes())
     expected["notes"].extend(f"確認メモ（作業者） {note}" for note in notes[1::2])
@@ -1608,15 +1608,19 @@ def test_draft_copy_rolls_back_both_files_on_publish_failure(draft_inputs, tmp_p
     material, work, font = draft_inputs
     result = draft.render(material, work, font=font)
     dest = tmp_path / "view"
-    replace = draft_files.os.replace
+    from mv_pipeline import creation
 
-    def fail_on_video(src, dst):
-        if dst == dest / draft.VIDEO:
-            raise OSError("publish video")
-        return replace(src, dst)
+    install = creation._install_file
+    committed = []
 
-    monkeypatch.setattr(draft_files.os, "replace", fail_on_video)
-    with pytest.raises(OSError, match="publish video"):
+    def fail_on_second(src, dst):
+        if committed:
+            raise OSError("publish second")
+        install(src, dst)
+        committed.append(dst)
+
+    monkeypatch.setattr(creation, "_install_file", fail_on_second)
+    with pytest.raises(OSError, match="publish second"):
         copy_draft(work, dest, notes=["次の試写で確認"])
     assert not (dest / draft.REPORT).exists() and not (dest / draft.VIDEO).exists()
     assert sha256(work / draft.VIDEO) == result["video_sha256"]
@@ -1676,6 +1680,66 @@ def test_draft_copy_does_not_follow_existing_lock_hardlink(draft_inputs, tmp_pat
     with pytest.raises(PipelineError, match="空のフォルダー"):
         copy_draft(work, dest)
     assert marker.read_bytes() == b""
+
+
+@pytest.mark.parametrize("new_name", [draft.REPORT, draft.VIDEO])
+def test_draft_copy_never_replaces_a_file_created_during_publication(draft_inputs, tmp_path, monkeypatch, new_name):
+    from mv_pipeline import creation
+    from mv_pipeline.fx.draft_copy import copy_draft
+
+    material, work, font = draft_inputs
+    draft.render(material, work, font=font, review=True)
+    dest = tmp_path / "view"
+    install = creation._install_file
+
+    def concurrent_create(src, dst):
+        if dst.name == new_name:
+            dst.write_bytes(b"other writer")
+        return install(src, dst)
+
+    monkeypatch.setattr(creation, "_install_file", concurrent_create)
+    with pytest.raises(PipelineError):
+        copy_draft(work, dest)
+    assert list(dest.iterdir()) == [dest / new_name]
+    assert (dest / new_name).read_bytes() == b"other writer"
+
+
+def test_draft_copy_second_writer_cannot_interrupt_the_first(draft_inputs, tmp_path, monkeypatch):
+    from mv_pipeline.fx import draft_copy
+
+    material, work, font = draft_inputs
+    original = draft.render(material, work, font=font)
+    dest = tmp_path / "view"
+    copy = draft_copy.shutil.copyfile
+
+    def compete(src, dst):
+        if Path(src).name == draft.REPORT:
+            with pytest.raises(PipelineError, match="使用中"):
+                draft_copy.copy_draft(work, dest, notes=["別の処理"])
+        return copy(src, dst)
+
+    monkeypatch.setattr(draft_copy.shutil, "copyfile", compete)
+    draft_copy.copy_draft(work, dest)
+    assert {p.name for p in dest.iterdir()} == {draft.VIDEO, draft.REPORT}
+    assert sha256(dest / draft.REPORT) == original["report_sha256"]
+
+
+def test_draft_copy_with_linkless_destination_has_only_two_files(draft_inputs, tmp_path, monkeypatch):
+    from mv_pipeline import creation
+    from mv_pipeline.fx.draft_copy import copy_draft
+
+    material, work, font = draft_inputs
+    original = draft.render(material, work, font=font)
+    dest = tmp_path / "view"
+
+    def unavailable(*args):
+        raise OSError("no hard links")
+
+    monkeypatch.setattr(creation.os, "link", unavailable)
+    copy_draft(work, dest, notes=["手動で同期を確認"])
+    assert {p.name for p in dest.iterdir()} == {draft.VIDEO, draft.REPORT}
+    assert sha256(dest / draft.VIDEO) == original["video_sha256"]
+    assert sha256(work / draft.REPORT) == original["report_sha256"]
 
 
 @pytest.mark.parametrize("flags", [[], ["--placement-pages"], ["--compare-layouts", "bottom", "top"]])

@@ -1,12 +1,12 @@
 """Make a local viewing copy of a draft, keeping the original review files intact."""
 import shutil
-import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
-from ..io import atomic_json, read_json, sha256
-from ..runner import project_lock
+from ..creation import project_build
+from ..io import PipelineError, atomic_json, read_json, sha256
 from ..validate import require
-from .draft_files import EVIDENCE, LYRIC_SHEET, REPORT, SHEET, VIDEO, _publish
+from .draft_files import EVIDENCE, LYRIC_SHEET, REPORT, SHEET, VIDEO
 
 
 def _source(work, name):
@@ -20,15 +20,31 @@ def _check(path, digest):
     require(sha256(path) == digest, f"書き出し時の記録と一致しません: {path.name}")
 
 
-def _destination(out, staged=None):
+def _destination(out, *allowed):
     if not out.exists():
         return
     require(out.is_dir(), f"出力先はフォルダーにしてください: {out}")
-    for path in out.iterdir():
-        if path == staged:
-            continue
-        require(path.name == ".lock" and not path.is_symlink() and path.is_file() and path.stat().st_nlink == 1,
-                f"コピー先は空のフォルダーにしてください: {out}")
+    require(all(path in allowed for path in out.iterdir()),
+            f"コピー先が使用中か、ファイルが残っています。空のフォルダーを指定してください: {out}")
+
+
+@contextmanager
+def _copy_folder(out):
+    # Elect one writer before making a stage. Otherwise two simultaneously
+    # created stages can each make the other's empty-folder check fail.
+    out.mkdir(parents=True, exist_ok=True)
+    reserved = out / ".draft-copy"
+    try:
+        reserved.mkdir()
+    except FileExistsError:
+        raise PipelineError("コピー先は使用中です。空のフォルダーを指定してください") from None
+    try:
+        with project_build(out) as staged:
+            yield staged
+            _destination(out, reserved, staged)
+            require({p.name for p in staged.iterdir()} == {VIDEO, REPORT}, "コピー対象が変わりました")
+    finally:
+        reserved.rmdir()
 
 
 def copy_draft(work, out, *, notes=()):
@@ -52,8 +68,9 @@ def copy_draft(work, out, *, notes=()):
     if "review" in data:
         require(isinstance(data["review"], dict), "試写の記録を確認してください")
         _check(_source(work, LYRIC_SHEET), data["review"].get("lyrics_sha256"))
-    with project_lock(out), tempfile.TemporaryDirectory(prefix=".draft-copy-", dir=out) as directory:
-        staged = Path(directory)
+    # Only new files are allowed here. Exclusive installation prevents overwrites
+    # without creating, moving or unlinking a project lock in the viewing folder.
+    with _copy_folder(out) as staged:
         for name, field in ((REPORT, "report_sha256"), (VIDEO, "video_sha256")):
             shutil.copyfile(_source(work, name), staged / name)
             _check(staged / name, data.get(field))
@@ -65,7 +82,5 @@ def copy_draft(work, out, *, notes=()):
             report["notes"].extend(f"確認メモ（作業者） {n.strip()}" for n in notes)
             atomic_json(staged / REPORT, report)
         _check(_source(work, EVIDENCE), identity)
-        _destination(out, staged)
-        _publish(staged, out, (REPORT, VIDEO))
     return {"video": str(out / VIDEO), "video_sha256": data["video_sha256"], "report": str(out / REPORT),
             "notes_added": len(notes), "matched_review_files": "review" in data, "human_review": "pending"}
