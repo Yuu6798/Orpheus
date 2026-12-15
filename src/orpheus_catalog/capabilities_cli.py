@@ -61,6 +61,7 @@ def parser() -> argparse.ArgumentParser:
 
     show = commands.add_parser("show", help="1 つの能力または workflow の詳細")
     show.add_argument("id")
+    show.add_argument("--brief", action="store_true", help="評価履歴だけを省き、引数・手順・実行条件を含む詳細を1行の JSON で出す")
 
     workflows = commands.add_parser("workflows", help="目的別 workflow の一覧または検索")
     workflows.add_argument("--query", help="workflow だけを目的で検索する")
@@ -250,6 +251,8 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
         item = get_item(catalog, args.id)
         if "runnable" not in (item.get("availability") or {}):
             apply_runtime(catalog, targets=[args.id])
+        if args.brief:
+            item = {key: value for key, value in item.items() if key != "evaluations"}
         return _success(args.command, item)
     catalog = build_catalog()
     if args.command == "capabilities":

@@ -144,6 +144,42 @@ def test_brief_validates_even_records_its_filters_would_hide(monkeypatch, capsys
     assert code == 2 and envelope["error"]["code"] == "INVALID_EVALUATIONS"
 
 
+@pytest.mark.parametrize("target", ["workflow.lyric_mv_draft", "mv.fx.draft", "mv.fx"])
+def test_show_brief_keeps_every_field_except_evaluation_history(capsys, target):
+    code, full = _main(capsys, "--compact", "show", target)
+    assert code == 0
+    if target != "mv.fx":
+        assert full["result"]["evaluations"]
+    full["result"].pop("evaluations", None)
+    assert capabilities_cli.main(["show", target, "--brief"]) == 0
+    captured = capsys.readouterr()
+    assert not captured.err and len(captured.out.splitlines()) == 1
+    assert json.loads(captured.out) == full
+
+
+def test_show_brief_does_not_modify_the_shared_item_or_grow_with_history(capsys, monkeypatch):
+    catalog = build_catalog()
+    target = "workflow.lyric_mv_draft"
+    item = get_item(catalog, target)
+    monkeypatch.setattr(capabilities_cli, "_build_static_catalog", lambda: catalog)
+    code, brief = _main(capsys, "show", "--brief", target)
+    assert code == 0 and "evaluations" not in brief["result"]
+    item["evaluations"] *= 100
+    assert _main(capsys, "show", target, "--brief") == (0, brief)
+    code, full = _main(capsys, "show", target)
+    assert code == 0 and len(full["result"]["evaluations"]) >= 100
+
+
+def test_show_brief_reports_unknown_commands_and_invalid_history(capsys, monkeypatch):
+    code, envelope = _main(capsys, "show", "mv.unknown-tool", "--brief")
+    assert code == 2 and envelope["error"]["code"] == "NOT_FOUND"
+    doc = _document()
+    doc["evaluations"][0]["headline"] = ""
+    _use(monkeypatch, doc)
+    code, envelope = _main(capsys, "show", "workflow.lyric_mv_draft", "--brief")
+    assert code == 2 and envelope["error"]["code"] == "INVALID_EVALUATIONS"
+
+
 def test_show_carries_the_summary_only_on_the_targets(capsys):
     record = evaluations.evaluation_index(_document())[ONE_IMAGE]
     summary = {key: record[key] for key in ("id", "date", "kind", "headline", "source")}
