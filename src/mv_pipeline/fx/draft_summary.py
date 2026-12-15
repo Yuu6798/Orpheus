@@ -30,13 +30,77 @@ def _geometry(result):
     return f"{w}x{h} {result['fps']:g}fps {result['frames']}f"
 
 
-def _camera(cuts, fades, moves):
-    text = f"{cuts} cuts / {fades} xfade | 全面・縦横比維持"
+def _framing(moves):
+    text = "全面・縦横比維持"
     if "push_in" in moves or "pull_out" in moves:
         text += f" / 寄引 {ZOOM_DELTA:.0%}"
     if any(move.startswith("pan_") for move in moves):
         text += f" / パン 元画像辺の {PAN_TRAVEL:.0%}"
     return text
+
+
+def _camera(cuts, fades, moves):
+    return f"{cuts} cuts / {fades} xfade | " + _framing(moves)
+
+
+_POSITIONS = {
+    "bottom": "下中央", "top": "上中央", "bottom-left": "左下", "bottom-right": "右下",
+    "top-left": "左上", "top-right": "右上", "vertical-left": "左縦", "vertical-right": "右縦",
+}
+
+
+def _placement_run(rows):
+    # Use row numbers in time order. Do not copy private captions or file names into the report.
+    parts = []
+    first = 1
+    positions = [tuple(dict.fromkeys(c["placement"] for c in row["cuts"].values())) for row in rows]
+    for i, group in enumerate(positions, 1):
+        if i != len(positions) and group == positions[i]:
+            continue
+        span = str(first) if first == i else f"{first}〜{i}"
+        parts.append(f"{span}行目 " + "・".join(_POSITIONS[p] for p in group))
+        first = i + 1
+    return "時刻順に " + "、".join(parts[:8]) + (f"、ほか{len(parts) - 8}区間" if len(parts) > 8 else "")
+
+
+def _height_text(heights):
+    parts = [f"{label} {heights[key]}px" for key, label in (("normal", "通常"), ("chorus", "サビ"))
+             if heights[key] is not None]
+    return " / ".join(parts)
+
+
+def _measurement(value):
+    return str(value) if value is not None else "算出不可"
+
+
+def _fade_text(fades):
+    if not fades:
+        return "クロスフェードなし"
+    length = f"各{min(fades)}コマ" if min(fades) == max(fades) else f"{min(fades)}〜{max(fades)}コマ"
+    return f"クロスフェード{len(fades)}箇所（{length}）"
+
+
+def review_notes(plan, check, drawn, review, bitrate):
+    video, audio = check["video"], review["audio"]
+    fades = [cut.fade for cut in plan.cuts if cut.fade]
+    moves = {cut.move for cut in plan.cuts}
+    camera = _framing(moves)
+    total = sum(row["drawn_frames"] for row in drawn.values())
+    motion = "移動と明るさの変化" if plan.motion == "flow" else "上下移動"
+    return [
+        f"{video['width']}×{video['height']}、{video['fps']} fps、H.264 yuv420p BT.709。"
+        f"全{check['frames']}コマとAAC 48 kHzステレオ（{bitrate}指定）を復号しました。",
+        f"原音を先頭から{plan.samples / plan.rate:.6f}秒使用。音量調整・フェードなし。"
+        f"48 kHzの共通区間、左右各{audio['compared_samples_per_channel']}サンプルで"
+        f"同時刻の波形相関は{_measurement(audio['zero_lag_correlation'])}、"
+        f"実効値比は{_measurement(audio['rms_ratio'])}です。",
+        f"全{len(plan.cuts)}カットを指定に最も近いコマから描画。{_fade_text(fades)}。{camera}。",
+        f"全{len(plan.lines)}行（計{total}コマ）の描画区間が開始以上、終了未満の指定と一致。"
+        f"縁を除く最小実高は{_height_text(review['min_ink_height_px'])}。"
+        f"縁取りと{motion}を指定しました（{plan.motion}）。",
+        f"配置は{_placement_run(drawn.values())}。"
+        f"MP4からカット一覧と{len(review['lyric_samples'])}行の開始・中央・最終コマを抜粋。採否は未決です。",
+    ]
 
 
 def preview(result):
@@ -92,10 +156,12 @@ def delivery(result):
         data = result["review"]
         audio, heights = data["audio"], data["min_ink_height_px"]
         lines.extend([
-            f"実高px 通常 {heights['normal']} / サビ {heights['chorus']} / 同時刻の波形相関 "
-            f"{audio['zero_lag_correlation']} / 実効値比 {audio['rms_ratio']}",
+            f"{_placement_run(lyrics)} / 字幕計 {sum(row['drawn_frames'] for row in lyrics)} コマ",
+            f"縁を除く実高 {_height_text(heights)} / 同時刻の波形相関 "
+            f"{_measurement(audio['zero_lag_correlation'])} / 実効値比 {_measurement(audio['rms_ratio'])}",
             f"MP4抜粋 {Path(result['sheet']).name} {len(result['sample_frames'])}枠 / {data['lyrics_sheet']} "
             f"開始・中央・最後 {len(data['lyric_samples'])}行（省略{len(data['unsampled_lines'])}行）",
+            f"入力{len(result['inputs'])}件のハッシュ再照合済み。配置・動き・実高・音声の測定値は report.json に記録。",
         ])
     else:
         lines.append(f"圧縮前の抜粋 {Path(result['sheet']).name}")
