@@ -4199,6 +4199,28 @@
       "limitations": ["表は抜粋。元のJSON固有の追加欄などは省き、表示区間はコマ単位に丸める。長文や多数の行には上限がある。", "歌詞本文・見せ場やメモをログに出せる場合だけ選ぶ。標準出力のバイト数と、参加者の時間・トークンは別に測る。", "動画の一致は設定をそろえた標準圧縮での比較。別の配置や高速設定、見た目の良し悪しは対象外。"],
       "not_measured": ["本人の採否、ほかの作品での効果、素材の準備や仕上げを含む制作費用"],
       "source": "ローカルの原記録、実測値、成果物のハッシュを照合。素材と個別ログは非公開。"
+    },
+    {
+      "id": "eval.orpheus.show_brief.2026-12-16",
+      "date": "2026-12-16",
+      "recorded_on": "2026-12-16",
+      "kind": "static_proxy",
+      "question": "機能の詳細と実行条件だけを調べる際に、表示量はどれだけ変わるか",
+      "targets": ["orpheus.show"],
+      "design": "7044e61c。評価記録93件の時点で3つの ID を通常、--compact、show ID --brief でそれぞれ実行。標準出力の改行を LF に統一した UTF-8 のバイト数。同一プロセスでは実行条件を反映したカタログを固定し、道具251件と手順13件（履歴あり70件）を全件照合。",
+      "results": [
+        {"metric": "workflow_lyric_mv_draft_normal", "label": "workflow.lyric_mv_draft の履歴省略と通常表示", "unit": "bytes", "stat": "1回の表示", "with": 3296, "without": 12317, "ratio": 0.27},
+        {"metric": "workflow_lyric_mv_draft_compact", "label": "workflow.lyric_mv_draft の履歴省略と改行なし表示", "unit": "bytes", "stat": "1回の表示", "with": 3296, "without": 9761, "ratio": 0.34},
+        {"metric": "mv_fx_draft_normal", "label": "mv.fx.draft の履歴省略と通常表示", "unit": "bytes", "stat": "1回の表示", "with": 7211, "without": 20690, "ratio": 0.35},
+        {"metric": "mv_fx_draft_compact", "label": "mv.fx.draft の履歴省略と改行なし表示", "unit": "bytes", "stat": "1回の表示", "with": 7211, "without": 13676, "ratio": 0.53},
+        {"metric": "mv_fx_draft_copy_normal", "label": "mv.fx.draft-copy の履歴省略と通常表示", "unit": "bytes", "stat": "1回の表示", "with": 1782, "without": 3087, "ratio": 0.58},
+        {"metric": "mv_fx_draft_copy_compact", "label": "mv.fx.draft-copy の履歴省略と改行なし表示", "unit": "bytes", "stat": "1回の表示", "with": 1782, "without": 1782, "ratio": 1.0},
+        {"metric": "retained", "label": "評価履歴以外の全項目が一致", "unit": "件", "stat": "全登録項目", "value": 264, "n": 264}
+      ],
+      "headline": "下書き手順で12,317から3,296バイト、書き出しの引数を含む説明で20,690から7,211バイト。全264件で評価履歴以外の項目は一致。",
+      "limitations": ["履歴がない項目では改行なしの --compact と同じ。入力した文脈の再利用、制作の時間や総トークン、料金は測っていない。", "履歴の件数や実行環境により通常の表示量は変わる。非表示にした記録も読み込みと検証は行う。"],
+      "not_measured": ["制作の時間や総トークン、費用、使いやすさ"],
+      "source": "ローカルの CLI 応答と同じカタログでの全件比較。"
     }
   ]
 }
