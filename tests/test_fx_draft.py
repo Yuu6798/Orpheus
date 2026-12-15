@@ -1180,3 +1180,37 @@ def test_show_lines_includes_every_intersecting_cut_and_rejects_typos(draft_inpu
     with pytest.raises(PipelineError, match="unknown"):
         draft.render(material, out, font=font, sheet_only=True, show_lines=["line", "unknown"], force=True)
     assert sha256(out / draft.PREVIEW) == before
+
+
+def test_preview_holds_only_current_plate_and_a_live_dissolve(draft_inputs):
+    material, _, font = draft_inputs
+    plan = draft.prepare(material, font=font)
+    first, second = plan.cuts
+    cache = {}
+    a = draft._background_at(plan, 0, 7, cache)
+    assert set(cache) == {first.image}
+    fading = draft._background_at(plan, 1, 11, cache)
+    assert set(cache) == {first.image, second.image}
+    b = draft._background_at(plan, 1, 12, cache)
+    assert set(cache) == {second.image}
+    assert np.array_equal(fading, (a.astype(int) + b.astype(int)) // 2)
+    assert np.array_equal(fading, draft._background_at(plan, 1, 11, {}))
+
+
+def test_preview_reuses_rasterizer_across_placements_and_keeps_directions(draft_inputs, monkeypatch):
+    material, out, font = draft_inputs
+    builds = []
+    original = draft.typesetter
+
+    def count(plan):
+        builds.append(plan.font)
+        return original(plan)
+
+    monkeypatch.setattr(draft, "typesetter", count)
+    for options in ({}, {"guides": True},
+                    {"compare_layouts": ["top", "bottom", "vertical-right", "vertical-left"]}):
+        builds.clear()
+        result = draft.render(material, out, font=font, force=True, sheet_only=True, **options)
+        assert builds == [font]
+        if "compare_layouts" in options:
+            assert [c["line_placements"]["line"] for c in result["candidates"]] == options["compare_layouts"]
