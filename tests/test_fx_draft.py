@@ -1773,6 +1773,27 @@ def test_cue_list_is_opt_in_uses_rendered_intervals_and_preserves_previews(draft
     assert not (out / draft.VIDEO).exists() and not (out / draft.REPORT).exists()
 
 
+def test_cues_pair_source_seconds_with_rounded_frames_without_reopening_files(draft_inputs):
+    from mv_pipeline.fx.draft_cues import cue_list
+
+    material, _, font = draft_inputs
+    cuts, lyrics = material / "cuts.json", material / "lyrics.json"
+    cut_data, lyric_data = json.loads(cuts.read_bytes()), json.loads(lyrics.read_bytes())
+    cut_data["cuts"][1].update(start_s=1.04, in_dur_s=0.25)
+    lyric_data["lines"][0].update(start_s=0.20000000000000004, end_s=1.401)
+    atomic_json(cuts, cut_data)
+    atomic_json(lyrics, lyric_data)
+    plan = draft.prepare(material, font=font)
+
+    # The preview must agree with the inputs already used by the renderer.
+    atomic_json(cuts, {})
+    atomic_json(lyrics, {})
+    table = cue_list(plan, ["line"])
+    assert '"first" [0,10) hold 0 "images/red.png" - 0 0' in table
+    assert '"second" [10,20) hold 2 "images/blue.png" - 1.04 0.25' in table
+    assert '"line" [3,15) ＊"Draft" [0.20000000000000004,1.401)' in table
+
+
 def test_cue_list_follows_selected_intersections_and_escapes_untrusted_text(draft_inputs):
     from dataclasses import replace
 

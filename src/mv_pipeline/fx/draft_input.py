@@ -31,6 +31,8 @@ class Cut:
     source_avoid: tuple[tuple[float, float, float, float], ...] = ()
     source_size: tuple[int, int] = (0, 0)
     focus: str = field(default="", repr=False, compare=False)
+    # Keep the validated source values. A rounded frame does not identify a unique time.
+    source_seconds: tuple[float, float] | None = field(default=None, repr=False, compare=False)
 
 
 def camera_matrix(
@@ -243,7 +245,8 @@ def _cuts(data, material, fps, frames, placements, extra_boxes, extra_source_box
             src_size = size_cache[image]
         focus = row.get("focus")
         cuts.append(Cut(key, image, start, end, move, fade, placement, boxes, src_boxes, src_size,
-                        focus if isinstance(focus, str) else ""))
+                        focus=focus if isinstance(focus, str) else "",
+                        source_seconds=(row["start_s"], row.get("in_dur_s", 0))))
     return cuts
 
 
