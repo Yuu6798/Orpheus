@@ -4025,6 +4025,41 @@
       "limitations": ["複数設定から探索した結果で、全作品の画質・容量を保証しない。実素材の平均SSIMは0.986965→0.987059だが、合成の一部ではわずかに低下。既定値は維持。", "この測定は設定を決めた後の試写だけ。別に測った復号短縮や制作全体の効果との足し算はできない。"],
       "not_measured": ["本人の採否、ほかの作品での効果、素材の準備や仕上げを含む制作費用"],
       "source": "ローカルの原記録、実測値、成果物のハッシュを照合。素材と個別ログは非公開。"
+    },
+    {
+      "id": "eval.mv_draft.encode_with_labels.2026-12-15",
+      "date": "2026-12-15",
+      "recorded_on": "2026-12-15",
+      "kind": "records_review",
+      "question": "試写のラベル調整を含む版でも圧縮ごとの出力は再現できるか",
+      "targets": ["workflow.lyric_mv_draft", "mv.fx.draft"],
+      "design": "7b5d87d8、Windows、2論理CPU、同じ89.57秒・縦書き4行、横書き9行の配置。AAC 320kと試写の検査込み。medium CRF17 と faster CRF15 を先後交互に各3回、uv 起動から測定。各設定の MP4 と記録を 5880d55a と照合。",
+      "results": [
+        {"metric": "elapsed", "label": "起動から検査・試写画像を含む終了まで", "unit": "秒", "stat": "平均", "with": 92.1914, "without": 118.7995, "ratio": 0.78, "pairs": [{"with": 96.1504, "without": 132.6595}, {"with": 99.071, "without": 115.6061}, {"with": 81.353, "without": 108.1329}]},
+        {"metric": "video_bytes", "label": "音声を含むMP4", "unit": "bytes", "stat": "平均", "with": 72425634, "without": 59485560, "ratio": 1.22, "pairs": [{"with": 72425634, "without": 59485560}, {"with": 72425634, "without": 59485560}, {"with": 72425634, "without": 59485560}]}
+      ],
+      "headline": "試写は平均118.8→92.2秒（22.4%減）、MP4は59.5→72.4 MB（21.8%増）。各設定で旧ラベル版と MP4 が一致。",
+      "limitations": ["ラベルは一覧のみに影響。異なる負荷での参考値で、ラベル変更による速度差は分からない。"],
+      "not_measured": ["本人の採否、ほかの作品での効果、素材の準備や仕上げを含む制作費用"],
+      "source": "ローカルの原記録、実測値、成果物のハッシュを照合。素材と個別ログは非公開。"
+    },
+    {
+      "id": "eval.mv_draft.brief_output.2026-12-15",
+      "date": "2026-12-15",
+      "recorded_on": "2026-12-15",
+      "kind": "static_proxy",
+      "question": "配置の要約を使うと、同じ処理の表示量はどう変わるか",
+      "targets": ["workflow.lyric_mv_draft", "mv.fx.draft"],
+      "design": "4862afb7 で同じ素材・出力先の配置確認と3案比較を各1回、通常の JSON と --brief の UTF-8 バイト数で比較（改行は LF）。別に 6e9ceca3 と 4862afb7 の通常描画を比較。",
+      "results": [
+        {"metric": "single_stdout", "label": "通常の配置図の標準出力", "unit": "bytes", "stat": "1実行", "with": 1098, "without": 10539, "ratio": 0.1},
+        {"metric": "compare_stdout", "label": "3案比較の標準出力", "unit": "bytes", "stat": "1実行", "with": 334, "without": 5882, "ratio": 0.06},
+        {"metric": "rgb_identical", "label": "圧縮前のRGBが一致したコマ", "stat": "全編", "unit": "コマ", "value": 2687, "n": 2687}
+      ],
+      "headline": "配置の出力は10,539→1,098バイト、3案比較は5,882→334バイト。要約の有無で各JPEGが一致。旧版との既定の描画も全2,687コマ一致。",
+      "limitations": ["旧版 6e9ceca3 の通常出力は別の出力先で8,341・2,641バイト。詳細 JSON は項目の追加で増加。パス長にも左右される。", "出力量は参加者が使うトークンや作業時間の代用にはならない。映像の一致は既定の配置と動きに限る。"],
+      "not_measured": ["本人の採否、ほかの作品での効果、素材の準備や仕上げを含む制作費用"],
+      "source": "ローカルの原記録、実測値、成果物のハッシュを照合。素材と個別ログは非公開。"
     }
   ]
 }
