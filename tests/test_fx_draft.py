@@ -10,7 +10,7 @@ from PIL import Image, ImageFont
 pytest.importorskip("cv2")
 
 from mv_pipeline import media
-from mv_pipeline.fx import draft
+from mv_pipeline.fx import draft, draft_files
 from mv_pipeline.io import PipelineError, atomic_json, sha256
 
 
@@ -180,14 +180,14 @@ def test_publish_rolls_back_after_partial_replacement(tmp_path, monkeypatch):
     for name in draft.OUTPUTS:
         (out / name).write_bytes(b"previous")
         (staged / name).write_bytes(b"new")
-    replace = draft.os.replace
+    replace = draft_files.os.replace
 
     def locked_report(source, target):
         if source == staged / draft.REPORT:
             raise OSError("report is locked")
         replace(source, target)
 
-    monkeypatch.setattr(draft.os, "replace", locked_report)
+    monkeypatch.setattr(draft_files.os, "replace", locked_report)
     with pytest.raises(OSError, match="locked"):
         draft._publish(staged, out)
     assert all((out / name).read_bytes() == b"previous" for name in draft.OUTPUTS)
@@ -1400,3 +1400,157 @@ def test_position_map_measures_each_direction_once_per_line(draft_inputs, monkey
     assert set(view["placement_map"]) == {"L2", "L4"}
     assert len(view["line_layouts"]) == 5
     assert len(measured) == len(set(measured)) == 7
+
+
+@pytest.mark.parametrize("review", [False, True])
+def test_draft_copy_preserves_verified_originals_and_adds_optional_notes(draft_inputs, tmp_path, capsys, review):
+    from mv_pipeline.cli import main
+
+    material, work, font = draft_inputs
+    result = draft.render(material, work, font=font, review=review)
+    dest = tmp_path / "試写"
+    dest.mkdir()
+    original = {p.name: sha256(p) for p in work.iterdir() if p.name != ".lock"}
+    notes = ["--note", "配置を確認", "--note", "同期は試聴待ち"] if review else []
+    assert main(["fx", "draft-copy", str(work), str(dest), *notes]) == 0
+    copied = json.loads(capsys.readouterr().out)
+    assert copied["matched_review_files"] is review
+    assert copied["notes_added"] == len(notes) // 2
+    assert copied["human_review"] == "pending"
+    assert sha256(dest / draft.VIDEO) == copied["video_sha256"] == result["video_sha256"]
+    assert {p.name for p in dest.iterdir()} == {".lock", draft.VIDEO, draft.REPORT}
+    assert (dest / draft.VIDEO).stat().st_nlink == 1
+    expected = json.loads((work / draft.REPORT).read_bytes())
+    expected["notes"].extend(f"確認メモ（作業者） {note}" for note in notes[1::2])
+    assert json.loads((dest / draft.REPORT).read_bytes()) == expected
+    assert str(work) not in (dest / draft.REPORT).read_text(encoding="utf-8")
+    if not notes:
+        assert sha256(dest / draft.REPORT) == result["report_sha256"]
+    assert original == {p.name: sha256(p) for p in work.iterdir() if p.name != ".lock"}
+    assert main(["fx", "draft-copy", str(work), str(dest)]) != 0
+    assert sha256(dest / draft.VIDEO) == result["video_sha256"]
+
+
+@pytest.mark.parametrize("name", [draft.VIDEO, draft.SHEET, draft.LYRIC_SHEET, draft.REPORT])
+def test_draft_copy_rejects_changed_artifacts(draft_inputs, tmp_path, name):
+    from mv_pipeline.fx.draft_copy import copy_draft
+
+    material, work, font = draft_inputs
+    draft.render(material, work, font=font, review=True)
+    dest = tmp_path / "view"
+    (work / name).write_bytes(b"changed")
+    with pytest.raises(PipelineError, match="一致しません"):
+        copy_draft(work, dest)
+    assert not (dest / draft.VIDEO).exists() and not (dest / draft.REPORT).exists()
+
+
+def test_draft_copy_ignores_evidence_paths_and_refuses_invalid_records(draft_inputs, tmp_path):
+    from mv_pipeline.fx.draft_copy import copy_draft
+
+    material, work, font = draft_inputs
+    original = draft.render(material, work, font=font, review=True)
+    dest = tmp_path / "view"
+    for fields in ({"technical_pass": False}, {"verification": {"pass": False}},
+                   {"review": []}, {"schema_version": "unknown"}):
+        atomic_json(work / draft.EVIDENCE, {**original, **fields})
+        with pytest.raises(PipelineError):
+            copy_draft(work, dest)
+    atomic_json(work / draft.EVIDENCE, {**original, "video": str(material / "audio.wav"), "report": "missing"})
+    copied = copy_draft(work, dest)
+    assert sha256(dest / draft.VIDEO) == copied["video_sha256"] == original["video_sha256"]
+
+
+def test_draft_copy_protects_source_lock_and_destination(draft_inputs, tmp_path):
+    from mv_pipeline.fx.draft_copy import copy_draft
+
+    material, work, font = draft_inputs
+    result = draft.render(material, work, font=font)
+    dest = tmp_path / "view"
+    for output in (work, work / "nested", tmp_path):
+        with pytest.raises(PipelineError, match="重ならない"):
+            copy_draft(work, output)
+    with pytest.raises(PipelineError, match="確認メモ"):
+        copy_draft(work, dest, notes=[" "])
+    with draft.project_lock(dest), pytest.raises(PipelineError, match="使用中"):
+        copy_draft(work, dest)
+    (dest / "unrelated.txt").write_bytes(b"keep")
+    with pytest.raises(PipelineError, match="空のフォルダー"):
+        copy_draft(work, dest)
+    assert (dest / "unrelated.txt").read_bytes() == b"keep"
+    assert sha256(work / draft.VIDEO) == result["video_sha256"]
+
+
+def test_draft_copy_rolls_back_both_files_on_publish_failure(draft_inputs, tmp_path, monkeypatch):
+    from mv_pipeline.fx.draft_copy import copy_draft
+
+    material, work, font = draft_inputs
+    result = draft.render(material, work, font=font)
+    dest = tmp_path / "view"
+    replace = draft_files.os.replace
+
+    def fail_on_video(src, dst):
+        if dst == dest / draft.VIDEO:
+            raise OSError("publish video")
+        return replace(src, dst)
+
+    monkeypatch.setattr(draft_files.os, "replace", fail_on_video)
+    with pytest.raises(OSError, match="publish video"):
+        copy_draft(work, dest, notes=["次の試写で確認"])
+    assert not (dest / draft.REPORT).exists() and not (dest / draft.VIDEO).exists()
+    assert sha256(work / draft.VIDEO) == result["video_sha256"]
+
+
+def test_draft_copy_needs_no_optional_packages_or_subprocesses(draft_inputs, tmp_path):
+    import sys
+
+    material, work, font = draft_inputs
+    draft.render(material, work, font=font, review=True)
+    dest = tmp_path / "without-extras"
+    program = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from mv_pipeline.cli import main
+assert main(["fx", "draft-copy", sys.argv[2], sys.argv[3]]) == 0
+assert not {"cv2", "numpy", "PIL"}.intersection(sys.modules)
+"""
+    subprocess.run([sys.executable, "-IBS", "-X", "utf8", "-c", program,
+                    str(Path(draft.__file__).resolve().parents[2]), str(work), str(dest)],
+                   check=True, capture_output=True, timeout=30)
+    assert sha256(dest / draft.VIDEO) == sha256(work / draft.VIDEO)
+
+
+def test_draft_copy_refuses_changed_evidence_during_copy(draft_inputs, tmp_path, monkeypatch):
+    from mv_pipeline.fx import draft_copy
+
+    material, work, font = draft_inputs
+    result = draft.render(material, work, font=font)
+    dest = tmp_path / "view"
+    copy = draft_copy.shutil.copyfile
+
+    def edit_after_copy(source, output):
+        copy(source, output)
+        if Path(source).name == draft.VIDEO:
+            atomic_json(work / draft.EVIDENCE, {**result, "technical_pass": False})
+
+    monkeypatch.setattr(draft_copy.shutil, "copyfile", edit_after_copy)
+    with pytest.raises(PipelineError, match="一致しません"):
+        draft_copy.copy_draft(work, dest)
+    assert not (dest / draft.REPORT).exists() and not (dest / draft.VIDEO).exists()
+
+
+def test_draft_copy_does_not_follow_existing_lock_hardlink(draft_inputs, tmp_path):
+    from mv_pipeline.fx.draft_copy import copy_draft
+
+    material, work, font = draft_inputs
+    draft.render(material, work, font=font)
+    dest = tmp_path / "view"
+    dest.mkdir()
+    marker = tmp_path / "external"
+    marker.write_bytes(b"")
+    try:
+        (dest / ".lock").hardlink_to(marker)
+    except OSError:
+        pytest.skip("ハードリンクを作れない環境")
+    with pytest.raises(PipelineError, match="空のフォルダー"):
+        copy_draft(work, dest)
+    assert marker.read_bytes() == b""

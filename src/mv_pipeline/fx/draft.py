@@ -1,7 +1,5 @@
 """Single-pass lyric draft with a cheap, non-encoding layout preview."""
 import hashlib
-import os
-import shutil
 import tempfile
 import time
 from bisect import bisect_left, bisect_right
@@ -20,18 +18,12 @@ from ..io import PipelineError, atomic_json, sha256
 from ..runner import project_lock
 from ..validate import require
 from .draft_captions import effective_avoid_boxes, motion_box, paint, positions, safe_positions, typesetter
+from .draft_files import EVIDENCE, LYRIC_SHEET, OUTPUTS, PREVIEW, REPORT, SHEET, VIDEO, _publish
 from .draft_input import VERTICAL, Plan, camera_matrix, fingerprint, prepare, prepare_candidates
 from .draft_map import draw_map, options
-from .draft_review import LYRIC_SHEET, ReviewSheets, collect, fit_label, label_id
+from .draft_review import ReviewSheets, collect, fit_label, label_id
 from .draft_summary import review_notes
 from .probe import check_video
-
-VIDEO = "draft.mp4"
-REPORT = "report.json"
-EVIDENCE = "draft.evidence.json"
-SHEET = "draft.jpg"
-PREVIEW = "layout.jpg"
-OUTPUTS = (VIDEO, SHEET, REPORT, EVIDENCE)
 
 
 def _plate(cut, expected):
@@ -330,26 +322,6 @@ def _targets(plan, out, names, force, extra_inputs=()):
             require(force or name == ".lock", f"出力が既にあります: {p}。別の出力先か --force を指定してください")
 
 
-def _publish(staged, out, names=OUTPUTS):
-    backup = staged / "previous"
-    backup.mkdir()
-    for name in names:
-        if (out / name).exists():
-            shutil.copy2(out / name, backup / name)
-    published = []
-    try:
-        for name in names:
-            os.replace(staged / name, out / name)
-            published.append(name)
-    except OSError:
-        for name in reversed(published):
-            if (backup / name).exists():
-                os.replace(backup / name, out / name)
-            else:
-                (out / name).unlink()
-        raise
-
-
 def _verify(video, plan, drawn, sheets=None):
     check = check_video(video, width=plan.size[0], height=plan.size[1], fps=float(plan.fps), frames=plan.frames,
                         audio=True, audio_s=plan.samples / plan.rate, bt709=True,
@@ -411,7 +383,7 @@ def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started
     sheet.image.save(staged / SHEET, quality=92)
     warnings, moved, changes = _layout_review(plan, drawn)
     report = {"tools": ["Orpheus mv fx draft", "OpenCV", "Pillow", "FFmpeg"],
-              "skipped": ["歌唱との同期、字形の正しさ、読みやすさ、顔との重なりの目視・試聴確認"],
+              "skipped": ["自動処理の対象外（目視・試聴で確認） 歌唱との同期、字形の正しさ、読みやすさ、顔との重なり"],
               "notes": [f"映像 {plan.frames} コマと音声が復号でき、{len(plan.lines)} 行の字幕を指定区間に描きました。",
                         "カットは最も近いコマ、歌詞は開始以上・終了未満のコマです。",
                         "字幕と背景を合成して音付きで一度に書き出しました。下書きの採否は未決です。", *warnings]}

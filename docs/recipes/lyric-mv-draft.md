@@ -4,27 +4,31 @@
 
 ```sh
 uv sync --locked --extra fx
-uv run --no-sync mv fx draft MATERIAL OUT --sheet-only --placement-map --brief
-uv run --no-sync mv fx draft MATERIAL OUT --review --brief --audio-bitrate 320k --encode-preset faster --crf 15
+uv run --no-sync mv fx draft MATERIAL WORK --sheet-only --placement-map --brief
+uv run --no-sync mv fx draft MATERIAL WORK --review --brief --audio-bitrate 320k --encode-preset faster --crf 15
 ```
 
-`OUT` は素材の外。インストール版は `orpheus-mv fx draft`。音と絵だけなら [mv song](../song.md)、納品は [本制作](lyric-mv.md) へ。
+`WORK` は素材の外。インストール版は `orpheus-mv fx`。音と絵だけなら [mv song](../song.md)、納品は [本制作](lyric-mv.md)。
 
-1. `layout.jpg` で各行の顔・見せ場と枠の重なりを見る。水色は横書き（上下）、黄色は縦書き（左右）、太枠は現在位置。縁と動きを含む範囲で、文字は載せない。`--placement-map` を外すと実際の文字を載せる。顔の自動検出はない。
-2. 上下とも狭い行は書き出し時に `--place-lines vertical-right P01 P02`、上寄せは `--place-lines top P02` を足す。複数指定可、同一 ID は一度だけ。配置 JSON より優先。標準の圧縮に戻すには `--encode-preset faster --crf 15` を外す。
-3. 迷う行は別の出力先で候補を拡大比較できる。`--compare-layouts` は `--placement-map`・`--place-lines` と併用しない。
+1. `layout.jpg` で顔・見せ場を確認。縁と動きを含む枠が水色なら横書き、黄なら縦書き、太枠が現在位置。`--placement-map` を外すと文字を描く。
+2. 狭い行には書き出し時に `--place-lines vertical-right P01 P02` や `--place-lines top P03` を追加。同一 ID は一度だけ。配置 JSON より優先。圧縮を標準に戻すなら最後の 2 オプションを外す。
+3. 拡大比較は別の出力先で。`--placement-map`・`--place-lines` と併用しない。
 
 ```sh
 uv run --no-sync mv fx draft MATERIAL CHECK --sheet-only --brief --show-lines P02 --compare-layouts bottom top vertical-right
 ```
 
-`--brief` は短いテキスト（行別は先頭 36 行）。機械処理では指定せず JSON を使う。図の `@C`・`@L` はカット・行番号、指定は元の ID。`--show-lines` で抜粋し 8 枠以下なら拡大。検査は全行。
+`--brief` は短文（先頭 36 行）。通常は JSON。図の `@C`・`@L` はカット・行番号。元の ID を `--show-lines` に渡すと抜粋し 8 枠以下なら拡大。全行を検査する。
 
-## 出力された MP4 の確認
+## 試写の確認とコピー
 
-- `verified` は全編復号、形式、尺、コマ数、カット数、歌詞区間、保護枠との重なり。`report.json` は技術記録。変更するとハッシュが合わなくなる。採否や目視の記録は別に残す。`draft.evidence.json` は行別記録とハッシュ（ローカルパスを含む）。
-- `--review` は全編検査と同時に MP4 から `draft.jpg`（カット一覧）と `draft.lyrics.jpg`（行の最初・中央・最後）を作る。各 36 枠・36 行まで均等抜粋。省略行数も返す。ラベルは絵の外。指定なしなら圧縮前のカット一覧のみ。
-- `review` は実高の最小値（縁を除く）、原音との同時刻の波形相関 `audio.zero_lag_correlation`（無音等は `null`）、実効値の比 `rms_ratio`。48 kHz ステレオの共通区間で測る。音ずれの秒数や歌唱との同期は判定しない。顔との重なりと読みやすさは一覧で、動きと音は動画で確認する。
+- 全編を復号し、形式・尺・コマ数・字幕区間を確認。`--review` は MP4 から `draft.jpg`（カット）、`draft.lyrics.jpg`（行の最初・中央・最後）を均等抜粋（各 36 枠・36 行まで）。指定なしは圧縮前のカット一覧のみ。
+- `review` は最小実高（縁なし）、原音との同時刻の波形相関（無音等は `null`）と実効値比。48 kHz ステレオの共通区間で測る。顔・読みやすさは一覧で、動き・歌との同期は動画で確認する。
+- 確認メモを添える場合は次の 1 行。`WORK` の技術記録と動画・報告書・一覧を照合し、空の `OUT` に `draft.mp4` と `report.json` を複製する。`--note` は複数回可。送信や再圧縮、元素材の再検査はしない。パスを含む `draft.evidence.json` は作業用。共有前にメモと警告も確認する。
+
+```sh
+uv run --no-sync mv fx draft-copy WORK OUT --note "次の試写で歌との同期を確認"
+```
 
 ## 素材をそろえる
 
@@ -57,7 +61,7 @@ uv run --no-sync mv fx draft MATERIAL CHECK --sheet-only --brief --show-lines P0
 
 1. `--sheet-only` で `layout.jpg` にカット×歌詞行の区間を最大 36 枠表示。全行の `line_layouts`（保護枠があれば `safe_placements` 付き）、`unsampled_lines` を返す。`--guides` は目盛りと枠。`--compare-layouts` は 1～6 候補（`auto` / `flow` / `slide` / 位置 / 配置 JSON）を並べ、候補別の重なり・位置変更を `candidates` に返す。
 2. 必要なら `--layout positions.json` をプレビューと本番の両方に渡す。例は `{"line_placements":{"P02":"top"},"avoid":{"room":[[0.2,0.55,0.8,1]]}}`。横書きは `bottom`（既定）、`top`、各々に `-left` / `-right` を付けた計 6 種。行 > カット別 `placements` > 素材の `placement` > 自動の順。
-3. 顔のアップで上下に余白がないときは `{"line_placements":{"P02":"vertical-right"}}` で行全体を右端の縦書きにできる。左端は `vertical-left`。候補比較にも使える。明示改行は次の列へ。日本語向けの簡易組版で、字は上から下、列は右から左。長音・括弧等を回転し小書き仮名は右上へ寄せる。欧文も 1 字ずつ正立。縦書き専用字形や縦中横は未対応。縦書きの実高は行内の最大字高で測る。
+3. 左右の縦書きは `vertical-left` / `vertical-right`。明示改行は次の列へ。日本語向けの簡易組版で、字は上から下、列は右から左。長音・括弧等を回転し小書き仮名は右上へ寄せる。欧文も 1 字ずつ正立。縦書き専用字形や縦中横は未対応。縦書きの実高は行内の最大字高で測る。
 4. 枠は `[左,上,右,下]`（0～1）。`avoid` は出力画面、`source_avoid` は元画像基準で切り抜きとカメラの移動を反映。素材と配置 JSON の枠は合算。
 5. 再出力は別フォルダーか `--force`。`draft.lyrics.jpg` がある出力先では `--review --force` で一緒に更新する。検査失敗時は直前の動画を残す。
 
