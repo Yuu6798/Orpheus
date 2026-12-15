@@ -106,6 +106,7 @@ def review_notes(plan, check, drawn, review, bitrate):
 def preview(result):
     tiles = len(result["sample_frames"])
     lines = [f"配置のみ {result['sheet']} / 抜粋 {tiles} 枠 / 確認対象 {result['checked_lines']} 行"]
+    lines.extend(result.get("cue_list", ()))
     selection = set(result.get("show_lines", ()))
     if selection:
         lines.append(f"画像の対象 {_ids(result['show_lines'])} / 全行の配置と警告は確認済み")

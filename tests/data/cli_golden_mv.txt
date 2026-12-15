@@ -341,7 +341,7 @@ options:
 {"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": 24, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--look"], "dest": "look", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv fx draft
-usage: mv fx draft [-h] [--font FONT] [--layout LAYOUT] [--compare-layouts LAYOUT [LAYOUT ...]] [--guides] [--placement-pages] [--placement-map] [--lyric-motion {flow,slide}] [--sheet-only] [--show-lines ID [ID ...]] [--encode-preset {medium,fast,faster}] [--crf CRF] [--audio-bitrate {128k,192k,256k,320k}] [--review] [--brief] [--place-lines VALUE [VALUE ...]] [--force] material out
+usage: mv fx draft [-h] [--font FONT] [--layout LAYOUT] [--compare-layouts LAYOUT [LAYOUT ...]] [--guides] [--placement-pages] [--placement-map] [--lyric-motion {flow,slide}] [--sheet-only] [--show-lines ID [ID ...]] [--encode-preset {medium,fast,faster}] [--crf CRF] [--audio-bitrate {128k,192k,256k,320k}] [--review] [--brief] [--show-cues] [--place-lines VALUE [VALUE ...]] [--force] material out
 
 cuts.json・lyrics.json・audio.wav と画像から演出付きの試写を 1 回で書き出す。総コマ数は round(samples*fps/rate)、カット開始は round(start_s*fps)、歌詞区間は [ceil(start_s*fps), ceil(end_s*fps))、xfade は字幕合成前の背景同士を混合する。保護枠は出力画面基準の avoid と元画像基準で切り抜き・カメラ移動に追従投影する source_avoid に対応する。映像は H.264 (yuv420p/bt709/tv)、音声は 48kHz 2ch AAC（先頭 0 秒同期・フェード付加なし）。書き出し時に全コマ復号・映像/音声尺・全カット境界・全歌詞区間を自動検証して verified 要約を返す。
 
@@ -370,6 +370,7 @@ options:
                         AAC 音声のビットレート（既定 192k。高音質は 320k）
   --review              MP4 からカット一覧と歌詞の開始・中央・最終コマを抜粋し、原音と波形を照合する
   --brief               配置や書き出し結果と警告を短いテキストで表示する
+  --show-cues           --sheet-only の要約にカットの動き・画像名・focus・歌詞本文を表示する
   --place-lines VALUE [VALUE ...]
                         位置名 歌詞行ID… の順に指定。複数回可。例: --place-lines vertical-right P01 P02
   --force               正常に作成できたら同名の出力を置き換える
@@ -391,6 +392,7 @@ options:
 {"options": ["--audio-bitrate"], "dest": "audio_bitrate", "action": "_StoreAction", "nargs": null, "const": null, "default": "192k", "type": null, "choices": ["128k", "192k", "256k", "320k"], "required": false, "metavar": null}
 {"options": ["--review"], "dest": "review", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--show-cues"], "dest": "show_cues", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--place-lines"], "dest": "place_lines", "action": "_AppendAction", "nargs": "+", "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "VALUE"}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv fx draft-copy

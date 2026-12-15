@@ -10,21 +10,23 @@ uv run --no-sync mv fx draft MATERIAL WORK --review --brief --audio-bitrate 320k
 
 `WORK` は素材の外。インストール版は `orpheus-mv fx`。音と絵だけなら [mv song](../song.md)、納品は [本制作](lyric-mv.md)。
 
-1. `layout.jpg` で顔・見せ場を確認。縁と動きを含む枠が水色なら横書き、黄なら縦書き、太枠が現在位置。迷う行の ID に対応する `layout.01.jpg` などを開く。各段は同じコマに下・上・右縦・左縦の字幕を描いた例。`!` は保護枠との重なり、`N/A` は描画不可。
-2. 狭い行には書き出し時に `--place-lines vertical-right P01 P02` や `--place-lines top P03` を追加。同一 ID は一度だけ。配置 JSON より優先。圧縮を標準に戻すなら最後の 2 オプションを外す。
-3. 図だけなら `--placement-pages` を `--placement-map` に替え、現在の配置で文字を描くなら両方とも外す。例は歌詞のある抜粋だけ、最大 6 枚。以前のページが残るときは別の出力先を使う。特定の行や独自の配置を拡大比較するには次の手順を使う。`--compare-layouts` は配置図や `--place-lines` と併用しない。
+1. `layout.jpg` で顔と見せ場を確認。水色は上下、黄は左右の縦書き、太枠は現在位置。迷う行は `layout.01.jpg` 等で同じコマの4配置を比較。`!` は保護枠と重なり、`N/A` は描画不可。
+2. 書き出しに `--place-lines vertical-right P01 P02 --place-lines top P03` などを追加。ID重複不可。配置JSONより優先。標準圧縮なら末尾の2指定を外す。
+3. 比較画像は歌詞のある抜粋のみ、最大6枚。旧ページが残る場合は別の出力先へ。`--placement-pages` を `--placement-map` に替えると図のみ、外すと現在の字幕を表示。別の配置を比べる例（配置図・`--place-lines` 併用不可）。
 
 ```sh
 uv run --no-sync mv fx draft MATERIAL CHECK --sheet-only --brief --show-lines P02 --compare-layouts bottom top vertical-right
 ```
 
-`--brief` は短文（先頭 36 行）。通常は JSON。図の `@C`・`@L` はカット・行番号。元の ID を `--show-lines` に渡すと抜粋し 8 枠以下なら拡大。全行を検査する。
+`--brief` は短文（先頭36行）、通常は JSON。図の `@C`・`@L` はカット・行番号。`--show-lines` に元の行IDを渡すと抜粋（8枠以下は拡大）。検査は全行。
+
+**歌詞をログに残せるときだけ**、プレビューの `--brief` を `--show-cues` に替える。動き・画像名・見せ場のメモ（`focus`）・歌詞本文（＊はサビ）を各36件まで表示。区間はコマ番号で終端を含まない。`notes` は各4件まで、行指定時は省略。長文の続きや元の時刻は素材を参照。`focus` で自動回避はしない。
 
 ## 試写の確認とコピー
 
-- 全編を復号し、形式・尺・コマ数・字幕区間を確認。`--review` は MP4 から `draft.jpg`（カット）、`draft.lyrics.jpg`（行の最初・中央・最後）を均等抜粋（各 36 枠・36 行まで）。指定なしは圧縮前のカット一覧のみ。
-- `review` は最小実高（縁なし）、原音との同時刻の波形相関（無音等は `null`）と実効値比。48 kHz ステレオの共通区間で測る。顔・読みやすさは一覧で、動き・歌との同期は動画で確認する。
-- 確認メモを添える場合は次の 1 行。`WORK` の技術記録と動画・報告書・一覧を照合し、空の `OUT` に `draft.mp4` と `report.json` を複製する。`--note` は複数回可。送信や再圧縮、元素材の再検査はしない。パスを含む `draft.evidence.json` は作業用。共有前にメモと警告も確認する。
+- 全編復号で形式・尺・コマ数・字幕区間を確認。`--review` は MP4 のカットと歌詞の最初・中央・最後を `draft.jpg`（最大36枠）・`draft.lyrics.jpg`（最大36行）に均等抜粋。指定なしは圧縮前のカット一覧のみ。
+- `review` は縁なし最小字高、原音と同時刻の波形相関（無音等は `null`）と実効値比（48 kHz ステレオ共通区間）。顔・可読性は一覧、動き・同期は再生で確認。
+- 動画・報告書・一覧を技術記録と照合し、空の `OUT` に `draft.mp4` と `report.json` を複製。`--note` は複数可。送信・再圧縮・素材再検査なし。パスを含む `draft.evidence.json` は作業用。共有前にメモと警告も確認。
 
 ```sh
 uv run --no-sync mv fx draft-copy WORK OUT --note "次の試写で歌との同期を確認"

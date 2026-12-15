@@ -2,7 +2,7 @@
 import math
 import wave
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 
@@ -30,6 +30,7 @@ class Cut:
     avoid: tuple[tuple[float, float, float, float], ...]
     source_avoid: tuple[tuple[float, float, float, float], ...] = ()
     source_size: tuple[int, int] = (0, 0)
+    focus: str = field(default="", repr=False, compare=False)
 
 
 def camera_matrix(
@@ -107,6 +108,19 @@ class Plan:
     lines: list[Line]
     inputs: dict[Path, str]
     motion: str = "flow"
+    cue_notes: tuple[tuple[str, str], ...] = field(default=(), repr=False, compare=False)
+
+
+def _cue_notes(source, data):
+    notes = data.get("notes", [])
+    if isinstance(notes, str):
+        notes = [notes]
+    if not isinstance(notes, list):
+        return ((source, "（文字列以外は省略）"),)
+    rows = [(source, text) for text in notes[:4] if isinstance(text, str)]
+    if len(rows) < len(notes):
+        rows.append((source, f"（ほか{len(notes) - len(rows)}件省略）"))
+    return tuple(rows)
 
 
 def _json(path):
@@ -227,7 +241,9 @@ def _cuts(data, material, fps, frames, placements, extra_boxes, extra_source_box
             if image not in size_cache:
                 size_cache[image] = _image_size(image, key)
             src_size = size_cache[image]
-        cuts.append(Cut(key, image, start, end, move, fade, placement, boxes, src_boxes, src_size))
+        focus = row.get("focus")
+        cuts.append(Cut(key, image, start, end, move, fade, placement, boxes, src_boxes, src_size,
+                        focus if isinstance(focus, str) else ""))
     return cuts
 
 
@@ -294,7 +310,7 @@ def _build_plan(
     plan_inputs = dict(inputs)
     plan_inputs.update({p: fingerprint(p) for p in sorted({c.image for c in cuts} - set(plan_inputs))})
     return Plan(material, audio, font, (size[0], size[1]), fps, frames, samples, rate, channels, cuts, lines,
-                plan_inputs, motion)
+                plan_inputs, motion, _cue_notes("cuts", data) + _cue_notes("lyrics", lyrics_data))
 
 
 def _place_lines(groups):
