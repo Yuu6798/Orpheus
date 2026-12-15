@@ -4,15 +4,15 @@
 
 ```sh
 uv sync --locked --extra fx
-uv run --no-sync mv fx draft MATERIAL WORK --sheet-only --placement-map --brief
+uv run --no-sync mv fx draft MATERIAL WORK --sheet-only --placement-pages --brief
 uv run --no-sync mv fx draft MATERIAL WORK --review --brief --audio-bitrate 320k --encode-preset faster --crf 15
 ```
 
 `WORK` は素材の外。インストール版は `orpheus-mv fx`。音と絵だけなら [mv song](../song.md)、納品は [本制作](lyric-mv.md)。
 
-1. `layout.jpg` で顔・見せ場を確認。縁と動きを含む枠が水色なら横書き、黄なら縦書き、太枠が現在位置。`--placement-map` を外すと文字を描く。
+1. `layout.jpg` で顔・見せ場を確認。縁と動きを含む枠が水色なら横書き、黄なら縦書き、太枠が現在位置。迷う行の ID に対応する `layout.01.jpg` などを開く。各段は同じコマに下・上・右縦・左縦の字幕を描いた例。`!` は保護枠との重なり、`N/A` は描画不可。
 2. 狭い行には書き出し時に `--place-lines vertical-right P01 P02` や `--place-lines top P03` を追加。同一 ID は一度だけ。配置 JSON より優先。圧縮を標準に戻すなら最後の 2 オプションを外す。
-3. 拡大比較は別の出力先で。`--placement-map`・`--place-lines` と併用しない。
+3. 図だけなら `--placement-pages` を `--placement-map` に替え、現在の配置で文字を描くなら両方とも外す。例は歌詞のある抜粋だけ、最大 6 枚。以前のページが残るときは別の出力先を使う。特定の行や独自の配置を拡大比較するには次の手順を使う。`--compare-layouts` は配置図や `--place-lines` と併用しない。
 
 ```sh
 uv run --no-sync mv fx draft MATERIAL CHECK --sheet-only --brief --show-lines P02 --compare-layouts bottom top vertical-right

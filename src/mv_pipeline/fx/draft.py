@@ -21,6 +21,7 @@ from .draft_captions import effective_avoid_boxes, motion_box, paint, positions,
 from .draft_files import EVIDENCE, LYRIC_SHEET, OUTPUTS, PREVIEW, REPORT, SHEET, VIDEO, _publish
 from .draft_input import VERTICAL, Plan, camera_matrix, fingerprint, prepare, prepare_candidates
 from .draft_map import draw_map, options
+from .draft_pages import PAGE_NAMES, PlacementPages, page_names
 from .draft_review import ReviewSheets, collect, fit_label, label_id
 from .draft_summary import review_notes
 from .probe import check_video
@@ -312,6 +313,11 @@ def _targets(plan, out, names, force, extra_inputs=()):
     if VIDEO in names and LYRIC_SHEET not in names:
         require(not (out / LYRIC_SHEET).exists() and not (out / LYRIC_SHEET).is_symlink(),
                 f"{LYRIC_SHEET} が残っています。別の出力先か --review --force で一覧も更新してください")
+    if PREVIEW in names:
+        for page in PAGE_NAMES:
+            if page not in names:
+                require(not (out / page).exists() and not (out / page).is_symlink(),
+                        f"{page} が残っています。以前の比較画像と混ざらないように別の出力先を指定してください")
     protected = set(plan.inputs) | set(extra_inputs)
     for name in (*names, ".lock"):
         p = out / name
@@ -422,7 +428,9 @@ def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started
     return evidence
 
 
-def _render_guided_sheet(plan: Plan, staged_preview: Path, show_lines=None, *, guides=True, placement_map=False) -> dict[str, Any]:
+def _render_guided_sheet(
+    plan: Plan, staged_preview: Path, show_lines=None, *, guides=True, placement_map=False, placement_pages=False,
+) -> dict[str, Any]:
     """Check every line. Show either painted lyrics or alternative bounds over the same cut samples."""
     glyph_fn = typesetter(plan)
     drawn: dict[str, dict[str, Any]] = {
@@ -434,6 +442,7 @@ def _render_guided_sheet(plan: Plan, staged_preview: Path, show_lines=None, *, g
     # Build each orientation once per line while its bitmap is still in the two-entry cache.
     maps: dict[str, dict] = {key: {} for _, _, key in rows if key is not None} if placement_map else {}
     summaries = _summarize_lines(plan, drawn, glyph_fn, maps)
+    pages = PlacementPages(plan, staged_preview.parent, rows, glyph_fn) if placement_pages else None
     detail = bool(show_lines and len(rows) <= 8)
     tw, th = _tile_size(plan.size, detail=detail)
     cols = min(2 if detail else 4, len(rows))
@@ -480,6 +489,8 @@ def _render_guided_sheet(plan: Plan, staged_preview: Path, show_lines=None, *, g
             "tile": slot + 1, "cut": cut.id, "frame": frame_idx,
             "at_s": round(float(frame_idx / plan.fps), 3), "line": line_id, "placement": placement,
         })
+        if pages is not None and line_id is not None:
+            pages.add(frame, sampled_items[-1], cut_idx, line_map[line_id][0], maps[line_id]["boxes_px"])
     sheet_im.save(staged_preview, quality=92)
     warnings, _, changes = _layout_review(plan, drawn)
     return {
@@ -488,6 +499,7 @@ def _render_guided_sheet(plan: Plan, staged_preview: Path, show_lines=None, *, g
         "encoded": False,
         "guides": guides,
         **({"placement_map": maps} if placement_map else {}),
+        **({"placement_pages": pages.pages} if pages is not None else {}),
         "checked_lines": len(plan.lines),
         "sample_frames": [r[0] for r in rows],
         "sampled_items": sampled_items,
@@ -622,7 +634,7 @@ def _render_comparison(
 def render(
     material, out, *, font=None, layout=None, crf=17, audio_bitrate="192k", sheet_only=False, force=False,
     motion="flow", compare_layouts=None, guides=False, review=False, place_lines=None, show_lines=None,
-    encode_preset="medium", placement_map=False,
+    encode_preset="medium", placement_map=False, placement_pages=False,
 ):
     """Stage and verify privately, then replace only the named outputs under a project lock."""
     started = time.monotonic()
@@ -634,6 +646,9 @@ def render(
     require(compare_layouts is None or sheet_only, "--compare-layouts は --sheet-only と一緒に指定してください")
     require(show_lines is None or sheet_only, "--show-lines は --sheet-only と一緒に指定してください")
     require(not guides or sheet_only, "--guides は --sheet-only と一緒に指定してください")
+    require(not placement_pages or (sheet_only and compare_layouts is None),
+            "--placement-pages は --sheet-only と一緒に使い、--compare-layouts とは別に指定してください")
+    placement_map = placement_map or placement_pages
     require(not placement_map or (sheet_only and compare_layouts is None),
             "--placement-map は --sheet-only と一緒に使い、--compare-layouts とは別に指定してください")
     out = Path(out).resolve()
@@ -660,11 +675,14 @@ def render(
             return result
 
     plan = prepare(material, font=font, layout=layout, motion=motion, place_lines=place_lines)
+    if placement_pages:
+        names = (*names, *page_names(_cut_line_samples(plan, show_lines)))
     _targets(plan, out, names, force)
     with project_lock(out), tempfile.TemporaryDirectory(prefix=".draft-", dir=out) as directory:
         staged = Path(directory)
         if sheet_only and (guides or placement_map):
-            preview = _render_guided_sheet(plan, staged / PREVIEW, show_lines, guides=guides, placement_map=placement_map)
+            preview = _render_guided_sheet(plan, staged / PREVIEW, show_lines, guides=guides,
+                                           placement_map=placement_map, placement_pages=placement_pages)
             result = {"sheet": str(out / PREVIEW), **preview}
         elif sheet_only:
             sheet = _Sheet(plan, show_lines)
