@@ -1,0 +1,121 @@
+"""Optional review material from the *encoded* draft. No acceptance decision."""
+import math
+import tempfile
+from bisect import bisect_right
+from contextlib import ExitStack
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from .. import media, process
+from ..io import PipelineError, sha256
+from ..validate import require
+from .draft_input import Plan
+from .probe import RawFrames
+
+LYRIC_SHEET = "draft.lyrics.jpg"
+MAX_LINES = 36
+
+
+def _audio_comparison(original: Path, encoded: Path):
+    """Compare the common decoded span in bounded stereo blocks. AAC may pad the last packet."""
+    frames = 0
+    aa = bb = ab = 0.0
+    with ExitStack() as stack:
+        readers = []
+        for path in (original, encoded):
+            log = stack.enter_context(tempfile.TemporaryFile())
+            cmd = [media.ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-i", str(path),
+                   "-map", "0:a:0", "-ac", "2", "-ar", "48000", "-f", "f32le", "pipe:1"]
+            readers.append((stack.enter_context(process.Stream(cmd, stderr=log)), log))
+        while True:
+            blocks = [reader.read(48000 * 8) for reader, _ in readers]
+            if not any(blocks):
+                break
+            n = min(map(len, blocks))
+            if not n:
+                continue
+            require(n % 8 == 0, "音声をステレオのサンプル単位で復号できません")
+            a, b = (np.frombuffer(block, dtype="<f4", count=n // 4) for block in blocks)
+            aa += float(np.sum(a * a, dtype=np.float64))
+            bb += float(np.sum(b * b, dtype=np.float64))
+            ab += float(np.sum(a * b, dtype=np.float64))
+            frames += n // 8
+        for reader, log in readers:
+            if reader.wait():
+                log.seek(0)
+                raise PipelineError(f"音声の照合に失敗しました: {log.read(512).decode('utf-8', 'replace')}")
+    require(frames and math.isfinite(aa + bb + ab), "原音と動画の音声を照合できません")
+    norm = math.sqrt(aa * bb)
+    return {"sample_rate": 48000, "compared_samples_per_channel": frames,
+            "zero_lag_correlation": round(ab / norm, 6) if norm > 1e-8 else None,
+            "rms_ratio": round(math.sqrt(bb / aa), 6) if aa > 1e-8 else None}
+
+
+def _tag(key: str, prefix: str, index: int) -> str:
+    if key.isascii() and key.isprintable() and len(key) <= 12:
+        return key
+    return f"{prefix}{index + 1:02d}"
+
+
+def _decoded_sheets(plan: Plan, video: Path, overview, dst: Path):
+    """Use one sequential decode for both sheets; never put a label on top of lyrics."""
+    count = min(len(plan.lines), MAX_LINES)
+    selected = np.linspace(0, len(plan.lines) - 1, count, dtype=int)
+    width, height = plan.size
+    scale = min(416 / width, 270 / height)
+    tw, th = max(1, round(width * scale)), max(1, round(height * scale))
+    cell_w, cell_h = max(tw + 10, 220), th + 32
+    image = Image.new("RGB", (3 * cell_w, count * cell_h), (19, 20, 30))
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default(size=14)
+    slots: dict[int, list[tuple[int, int, str]]] = {}
+    samples = []
+    for row, i in enumerate(selected):
+        line = plan.lines[i]
+        # A one-frame line still needs three labelled cells, but only one input frame.
+        frames = [line.start, (line.start + line.end - 1) // 2, line.end - 1]
+        samples.append({"line": line.id, "frames": frames})
+        for col, index in enumerate(frames):
+            slots.setdefault(index, []).append((row, col, _tag(line.id, "L", int(i))))
+
+    picks = sorted(set(slots) | set(overview.samples))
+    selection = "+".join(f"eq(n\\,{i})" for i in picks)
+    raw = RawFrames(video, (height, width, 3), ["-fps_mode", "passthrough"], f"select={selection}", "rgb24")
+    try:
+        for index in picks:
+            frame = raw.read()
+            if index in overview.samples:
+                overview.add(index, frame, plan.fps)
+            if index in slots:
+                tile = Image.fromarray(frame).resize((tw, th), Image.Resampling.LANCZOS)
+                cut_i = bisect_right(plan.cuts, index, key=lambda cut: cut.end)
+                cut_tag = _tag(plan.cuts[cut_i].id, "C", cut_i)
+                for row, col, line_tag in slots[index]:
+                    x, y = col * cell_w, row * cell_h + 5
+                    image.paste(tile, (x + (cell_w - tw) // 2, y))
+                    stage = ("IN", "MID", "OUT")[col]
+                    draw.text((x + 6, y + th + 5), f"{line_tag}  {stage}  /  {cut_tag}  f{index}",
+                              font=font, fill=(160, 224, 218) if col != 1 else (232, 235, 248))
+        require(not raw.proc.read(1) and raw.proc.wait() == 0, "動画から指定したコマを抽出できません")
+    finally:
+        raw.close()
+    image.save(dst, quality=93, subsampling=0)
+    return samples
+
+
+def collect(plan: Plan, video: Path, overview, drawn: dict):
+    sheet = video.with_name(LYRIC_SHEET)
+    samples = _decoded_sheets(plan, video, overview, sheet)
+    sampled = {item["line"] for item in samples}
+    heights = {line.id: drawn[line.id]["ink_height_px"] for line in plan.lines}
+    return {
+        "source": "decoded_mp4", "lyrics_sheet": LYRIC_SHEET, "lyrics_sha256": sha256(sheet),
+        "lyric_samples": samples, "unsampled_lines": [line.id for line in plan.lines if line.id not in sampled],
+        "min_ink_height_px": {
+            label: min((heights[line.id] for line in plan.lines if line.chorus == chorus), default=None)
+            for label, chorus in (("normal", False), ("chorus", True))
+        },
+        "audio": _audio_comparison(plan.audio, video),
+    }

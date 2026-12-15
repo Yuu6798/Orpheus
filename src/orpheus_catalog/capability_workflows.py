@@ -169,7 +169,7 @@ WORKFLOWS: list[_Workflow] = [{'id': 'workflow.lyric_mv',
   'required_inputs': ['cuts.json', '時刻付きのlyrics.json', 'audio.wav', 'カット表で指定した静止画', '使用する書体'],
   'steps': [{'capability': 'mv.fx.draft',
              'purpose': ('--sheet-only --compare-layouts で複数配置候補を 1 枚で比較し、本番（--audio-bitrate 320k 可）で'
-                         '下書き MP4 と復号検査済みの verified 要約を出力する'),
+                         '下書き MP4 と verified 要約を出力する。--review で復号したコマの一覧と原音との相関も出力する'),
              'required': True}],
   'human_decisions': ['歌詞の読みやすさと顔・見せ場との重なり', '実曲を再生したときの歌詞同期', '下書きの採否'],
   'docs': 'docs/recipes/lyric-mv-draft.md',

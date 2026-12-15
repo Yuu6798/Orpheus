@@ -43,6 +43,8 @@ def _fx_parser(commands):
     draft.add_argument("--crf", type=int, default=17, help="H.264 の画質（既定 17）")
     draft.add_argument("--audio-bitrate", choices=("128k", "192k", "256k", "320k"), default="192k",
                        help="AAC 音声のビットレート（既定 192k。高音質は 320k）")
+    draft.add_argument("--review", action="store_true",
+                       help="MP4 からカット一覧と歌詞の開始・中央・最終コマを抜粋し、原音と波形を照合する")
     draft.add_argument("--force", action="store_true", help="正常に作成できたら同名の出力を置き換える")
     quick = sub.add_parser("quick", help="one image -> a ready-to-render set: shot spec, timeline, hooks and plan.md "
                                          "(close-up, move along a line, impact, pull back, fade). Experimental")
@@ -219,7 +221,7 @@ def fx_command(args):
         result = draft.render(
             args.material, args.out, font=args.font, layout=args.layout, crf=args.crf,
             audio_bitrate=args.audio_bitrate, sheet_only=args.sheet_only, force=args.force,
-            motion=args.lyric_motion, compare_layouts=args.compare_layouts, guides=args.guides,
+            motion=args.lyric_motion, compare_layouts=args.compare_layouts, guides=args.guides, review=args.review,
         )
         if args.sheet_only:
             return result
@@ -228,7 +230,7 @@ def fx_command(args):
         avoid_overlaps = sum(
             1 for row in result["lyrics"] for loc in row["cuts"].values() if loc["overlaps_avoid"]
         )
-        return {
+        summary = {
             **{key: result[key] for key in (
                 "video", "sheet", "report", "evidence", "frames", "fps", "size",
                 "crf", "audio_bitrate", "technical_pass", "human_review",
@@ -254,6 +256,15 @@ def fx_command(args):
                 },
             },
         }
+        if args.review:
+            review = result["review"]
+            summary["review"] = {
+                "lyrics_sheet": str(Path(result["video"]).with_name(review["lyrics_sheet"])),
+                "source": review["source"], "sampled_overview_frames": len(result["sample_frames"]),
+                "sampled_lyrics": len(review["lyric_samples"]), "unsampled_lines": len(review["unsampled_lines"]),
+                "min_ink_height_px": review["min_ink_height_px"], "audio": review["audio"],
+            }
+        return summary
     from ..fx import demo, runs
     if command == "demo":
         return demo.create(args.dir, args.width, args.height, args.duration, args.fps, look=args.look)

@@ -853,3 +853,122 @@ def test_all_audio_bitrates_encode_monotonically_and_cli_verified_matches_eviden
         sizes[bitrate] = (out_dir / draft.VIDEO).stat().st_size
 
     assert sizes["128k"] < sizes["192k"] < sizes["256k"] < sizes["320k"]
+
+
+def test_review_uses_decoded_video_and_never_draws_labels_over_captions(draft_inputs, capsys, monkeypatch):
+    from mv_pipeline.cli import main
+
+    material, out, font = draft_inputs
+    # Only the encoder sees the green strip. Neither sheet can pass with pre-encode RGB.
+    original = draft.encode.write_video
+
+    def encode_with_marker(path, frames, *args):
+        def marked():
+            for frame in frames:
+                marked_frame = frame.copy()
+                marked_frame[:16] = (0, 250, 0)
+                yield marked_frame
+        return original(path, marked(), *args)
+
+    monkeypatch.setattr(draft.encode, "write_video", encode_with_marker)
+    assert main(["fx", "draft", str(material), str(out), "--font", str(font), "--review"]) == 0
+    summary = json.loads(capsys.readouterr().out)
+    evidence = json.loads((out / draft.EVIDENCE).read_text(encoding="utf-8"))
+    assert evidence["technical_pass"] and summary["human_review"] == "pending"
+    review = evidence["review"]
+    assert review["source"] == "decoded_mp4"
+    assert review["lyric_samples"] == [{"line": "line", "frames": [2, 7, 13]}]
+    assert review["min_ink_height_px"]["normal"] is None and review["min_ink_height_px"]["chorus"] >= 12
+    assert review["audio"]["zero_lag_correlation"] > .99
+    assert review["audio"]["compared_samples_per_channel"] == 96_000
+    assert summary["review"]["audio"] == review["audio"]
+    assert review["lyrics_sha256"] == sha256(out / draft.LYRIC_SHEET)
+    assert Path(summary["review"]["lyrics_sheet"]) == out / draft.LYRIC_SHEET
+    assert sha256(out / draft.SHEET) == evidence["sheet_sha256"]
+    with Image.open(out / draft.LYRIC_SHEET) as image:
+        # Test actual decoded positions (red first cut, blue second cut).
+        assert image.getpixel((35, 20))[1] > 210
+        assert image.getpixel((35, 95))[0] > 115 and image.getpixel((image.width - 35, 95))[2] > 115
+    with Image.open(out / draft.SHEET) as image:
+        assert image.getpixel((15, 10))[1] > 210 and image.getpixel((image.width - 15, 10))[1] > 210
+    report = json.loads((out / draft.REPORT).read_text(encoding="utf-8"))
+    assert set(report) == {"tools", "skipped", "notes"} and report["skipped"]
+    assert not any(str(material) in note for note in report["notes"])
+
+
+def test_review_silence_and_one_frame_keep_all_three_cells(draft_inputs):
+    material, out, font = draft_inputs
+    with wave.open(str(material / "audio.wav"), "wb") as stream:
+        stream.setparams((1, 2, 44100, 0, "NONE", "not compressed"))
+        stream.writeframes(bytes(44100 * 2 * 2))
+    atomic_json(material / "lyrics.json", {"lines": [{"id": "一", "text": "Short", "start_s": .2, "end_s": .3}]})
+    r = draft.render(material, out, font=font, review=True)["review"]
+    assert r["lyric_samples"] == [{"line": "一", "frames": [2, 2, 2]}]
+    assert r["audio"]["zero_lag_correlation"] is None and r["audio"]["rms_ratio"] is None
+    with Image.open(out / draft.LYRIC_SHEET) as image:
+        for x in range(3):
+            assert image.getpixel((image.width * x // 3 + 45, 20))[0] > 115
+
+
+def test_force_does_not_mix_an_earlier_lyric_sheet_with_a_fresh_mp4(draft_inputs):
+    material, out, font = draft_inputs
+    out.mkdir()
+    old = out / draft.LYRIC_SHEET
+    old.write_bytes(b"other draft")
+    with pytest.raises(PipelineError, match="--review"):
+        draft.render(material, out, font=font, force=True)
+    assert not (out / draft.VIDEO).exists()
+    assert old.read_bytes() == b"other draft"
+
+
+def test_review_failure_and_input_protection_are_atomic(draft_inputs, monkeypatch):
+    material, out, font = draft_inputs
+    with pytest.raises(PipelineError, match="review"):
+        draft.render(material, out, font=font, review=True, sheet_only=True)
+    assert not out.exists()
+    out.mkdir()
+    old = {name: name.encode() for name in (*draft.OUTPUTS, draft.LYRIC_SHEET)}
+    for name, value in old.items():
+        (out / name).write_bytes(value)
+    with pytest.raises(PipelineError, match="入力"):
+        draft.render(material, out, font=out / draft.LYRIC_SHEET, review=True, force=True)
+
+    def broken(*args):
+        raise PipelineError("bad review")
+
+    monkeypatch.setattr(draft, "collect", broken)
+    with pytest.raises(PipelineError, match="bad review"):
+        draft.render(material, out, font=font, review=True, force=True)
+    assert {name: (out / name).read_bytes() for name in old} == old
+    assert set(p.name for p in out.iterdir()) == {*old, ".lock"}
+
+
+def test_review_reports_unsampled_rows_without_skipping_verification(draft_inputs):
+    material, out, font = draft_inputs
+    cuts = json.loads((material / "cuts.json").read_bytes())
+    cuts.update(fps=20, frames=40)
+    atomic_json(material / "cuts.json", cuts)
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": f"line-{i}", "text": "OK", "start_s": i / 20, "end_s": (i + 1) / 20} for i in range(40)
+    ]})
+    result = draft.render(material, out, font=font, review=True)
+    assert all(line["drawn_frames"] == 1 for line in result["lyrics"])
+    samples = result["review"]["lyric_samples"]
+    missing = result["review"]["unsampled_lines"]
+    assert len(samples) == 36 and len(missing) == 4 and any("一覧" in w for w in result["warnings"])
+    assert samples[0]["line"] == "line-0" and samples[-1]["line"] == "line-39"
+    assert set(missing).isdisjoint(x["line"] for x in samples)
+
+
+def test_review_compares_actual_pcm_over_multiple_blocks(draft_inputs, tmp_path):
+    from mv_pipeline.fx.draft_review import _audio_comparison
+
+    material, _, _ = draft_inputs
+    original = material / "audio.wav"
+    opposite = tmp_path / "opposite.wav"
+    with wave.open(str(original)) as src, wave.open(str(opposite), "wb") as dst:
+        dst.setparams(src.getparams())
+        dst.writeframes((-np.frombuffer(src.readframes(src.getnframes()), dtype="<i2")).astype("<i2").tobytes())
+    metrics = _audio_comparison(original, opposite)
+    assert metrics["zero_lag_correlation"] == -1.0 and metrics["rms_ratio"] == 1.0
+    assert metrics["compared_samples_per_channel"] == 96_000
