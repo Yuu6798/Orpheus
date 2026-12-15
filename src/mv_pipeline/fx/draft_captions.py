@@ -12,7 +12,8 @@ from PIL import Image, ImageDraw, ImageFont
 from ..caption_layout import check_glyphs, split_caption
 from ..io import PipelineError
 from ..validate import require
-from .draft_input import POSITIONS, Cut, Line, Plan, project_source_boxes
+from .draft_input import POSITIONS, VERTICAL, Cut, Line, Plan, project_source_boxes
+from .draft_vertical import vertical_mask
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,7 @@ class Glyph:
     ink: tuple[int, int, int, int]
     min_ink_height: int
     mask: np.ndarray
+    order: np.ndarray | None = None
 
 
 def _ink_color(line):
@@ -48,8 +50,25 @@ def _glyph(line, load_font, size):
     min_height = math.ceil(height * (0.12 if line.chorus else 0.08))
     stroke = max(1, round(height * 0.007))
     usable = width - 2 * (_side_margin(width) + stroke)
-    text = line.text.expandtabs(4).splitlines()
     require(usable > 0, f"{line.id} の表示幅が足りません。画面の幅を広げてください")
+    order = None
+    if line.placement in VERTICAL:
+        available = height - 2 * (_margin(height) + _slide(height) + stroke)
+        caption, ink_height, order = vertical_mask(line, _mask, load_font, min_height, stroke, usable, available)
+    else:
+        caption, ink_height = _horizontal_mask(line, load_font, height, min_height, stroke, usable)
+    canvas = np.asarray(caption)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * stroke + 1, 2 * stroke + 1))
+    outline = np.maximum(cv2.dilate(canvas, kernel), canvas)
+    image = _filled(canvas, outline, _ink_color(line))
+    ink = caption.getbbox()
+    if ink is None:
+        raise PipelineError(f"{line.id} の文字を描けません。書体と文字を確認してください")
+    return Glyph(image, ink, ink_height, canvas, order)
+
+
+def _horizontal_mask(line, load_font, height, min_height, stroke, usable):
+    text = line.text.expandtabs(4).splitlines()
     for points in range(min_height, 3 * min_height + 1):
         font = load_font(points)
         # Measure before rasterising: never allocate an arbitrarily wide intermediate mask.
@@ -89,14 +108,7 @@ def _glyph(line, load_font, size):
         if mask is not None:
             caption.paste(mask, ((caption.width - mask.width) // 2, y))
         y += row_height + gap
-    canvas = np.asarray(caption)
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * stroke + 1, 2 * stroke + 1))
-    outline = np.maximum(cv2.dilate(canvas, kernel), canvas)
-    image = _filled(canvas, outline, _ink_color(line))
-    ink = caption.getbbox()
-    if ink is None:
-        raise PipelineError(f"{line.id} の文字を描けません。書体と文字を確認してください")
-    return Glyph(image, ink, min(mask.height for mask in fitted if mask is not None), canvas)
+    return caption, min(mask.height for mask in fitted if mask is not None)
 
 
 def _margin(height):
@@ -133,6 +145,9 @@ def typesetter(plan):
 def _origin(placement, glyph, plan):
     width, height = plan.size
     w, h = glyph.image.size
+    if placement in VERTICAL:
+        margin = _side_margin(width)
+        return (margin if placement == "vertical-left" else width - w - margin), (height - h) // 2
     x = (width - w) // 2
     # Reserve the margin at the outside edge of the motion, even on a wide line.
     margin_x = _side_margin(width) + _travel(width, w) if plan.motion == "flow" else _side_margin(width)
@@ -149,18 +164,24 @@ def _travel(width, caption_width):
     return min(free, max(1, round(width * 0.022)))
 
 
-def _overlap(placement, boxes, glyph, plan):
-    """Protect the full path of the outlined text, including the entry and exit."""
+def motion_box(placement, glyph, plan):
+    """Conservative pixel bounds, including the outline and the complete travel in both directions."""
     width, height = plan.size
     x, y = _origin(placement, glyph, plan)
-    dx = _travel(width, glyph.image.width) if plan.motion == "flow" else 0
+    dx = _travel(width, glyph.image.width) if plan.motion == "flow" and placement not in VERTICAL else 0
     dy = _slide(height)
     left, right = x - dx, x + glyph.image.width + dx
     top, bottom = y, y + glyph.image.height
     if plan.motion == "flow" or placement.startswith("top"):
         bottom += dy
-    if plan.motion == "flow" or placement.startswith("bottom"):
+    if plan.motion == "flow" or not placement.startswith("top"):
         top -= dy
+    return left, top, right, bottom
+
+
+def _overlap(placement, boxes, glyph, plan):
+    width, height = plan.size
+    left, top, right, bottom = motion_box(placement, glyph, plan)
     return sum(max(0, min(right, r * width) - max(left, l * width))
                * max(0, min(bottom, b * height) - max(top, t * height))
                for l, t, r, b in boxes)
@@ -197,6 +218,10 @@ def effective_avoid_boxes(
     return active, fade
 
 
+def _choices(line):
+    return VERTICAL if line.placement in VERTICAL else POSITIONS
+
+
 def _line_cut_costs(line, glyph, plan):
     first = bisect_right(plan.cuts, line.start, key=lambda c: c.end)
     rows = []
@@ -209,7 +234,7 @@ def _line_cut_costs(line, glyph, plan):
         boxes = (*active, *fade)
         if boxes:
             has_avoid = True
-        costs = {p: _overlap(p, boxes, glyph, plan) for p in POSITIONS}
+        costs = {p: _overlap(p, boxes, glyph, plan) for p in _choices(line)}
         rows.append((cut, costs))
     return rows, has_avoid
 
@@ -218,8 +243,8 @@ def safe_positions(line, glyph, plan) -> tuple[list[str], bool]:
     """Return placements that have zero avoid-box overlap across every cut touched by line."""
     rows, has_avoid = _line_cut_costs(line, glyph, plan)
     if not rows:
-        return list(POSITIONS), False
-    safe = [p for p in POSITIONS if all(costs[p] == 0 for _, costs in rows)]
+        return list(_choices(line)), False
+    safe = [p for p in _choices(line) if all(costs[p] == 0 for _, costs in rows)]
     return safe, has_avoid
 
 
@@ -228,7 +253,7 @@ def positions(line, glyph, plan):
     rows, _ = _line_cut_costs(line, glyph, plan)
     common = None
     if plan.motion == "flow":
-        common = next((p for p in POSITIONS
+        common = next((p for p in _choices(line)
                        if all(cut.placement or costs[p] == 0 for cut, costs in rows)), None)
     for cut, costs in rows:
         p = line.placement or cut.placement or common or min(POSITIONS, key=costs.__getitem__)
@@ -246,10 +271,11 @@ def _flow(glyph, line, index, plan):
     progress = min(age, left) / span
     travel = (1 - progress) ** 2 * (1 + 0.6 * progress)
     direction = 1 if entering else -1
-    dx = -direction * round(_travel(plan.size[0], glyph.image.width) * travel)
+    dx = 0 if glyph.order is not None else -direction * round(_travel(plan.size[0], glyph.image.width) * travel)
     dy = direction * round(_slide(plan.size[1]) * travel)
     # Only adjust the ink. A fully visible rim keeps both endpoints legible.
-    phase = np.linspace(0.0, 1.0, glyph.image.width)
+    steps = glyph.image.width if glyph.order is None else int(glyph.order.max()) + 1
+    phase = np.linspace(0.0, 1.0, steps)
     if not entering:
         phase = 1.0 - phase
     u = np.clip((progress - phase * 0.38) / 0.62, 0.0, 1.0)
@@ -259,7 +285,8 @@ def _flow(glyph, line, index, plan):
     peak = np.array((255, 251, 233) if line.chorus else (255, 255, 255))
     color = shade + (rest - shade) * blend[:, None]
     color += (peak - color) * (4 * blend * (1 - blend))[:, None]
-    image = _filled(glyph.mask, glyph.image.getchannel("A"), color.round().astype(np.uint16))
+    palette = color.round().astype(np.uint16)
+    image = _filled(glyph.mask, glyph.image.getchannel("A"), palette if glyph.order is None else palette[glyph.order])
     return image, dx, dy
 
 

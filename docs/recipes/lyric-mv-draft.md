@@ -4,11 +4,15 @@
 
 ```sh
 uv sync --locked --extra fx
-uv run --no-sync mv fx draft MATERIAL OUT --sheet-only --compare-layouts auto bottom top --guides
-uv run --no-sync mv fx draft MATERIAL OUT --audio-bitrate 320k --review
+uv run --no-sync mv fx draft MATERIAL OUT --sheet-only --brief
+uv run --no-sync mv fx draft MATERIAL OUT --audio-bitrate 320k --review --brief
 ```
 
 `OUT` は素材の外に置く。インストール版は `orpheus-mv fx draft`。音源と画像だけなら [mv song](../song.md)、工程別の編集・納品は [本制作](lyric-mv.md) へ。
+
+最初に `layout.jpg` を見る。上下の字幕が顔に重なれば、2 回目に `--place-lines vertical-right P01 P02` のように行全体を縦書きにする。位置だけ変えるなら `--place-lines top P02` でもよい。複数回指定でき、同じ ID の重複は不可。配置 JSON より優先する。`--compare-layouts` とは併用せず、比較の後に選んだ指定を渡す。
+
+`--brief` は標準出力をテキストで短くする。単独のプレビューでは先頭 36 行の表示コマ、カット、実高、縁と動きを含む範囲の上限（右・下は含まない）を表示。書き出しでは検査結果と見直す位置を表示する。機械処理では `--brief` を外して JSON を使う。
 
 ## 出力された MP4 の確認
 
@@ -47,10 +51,11 @@ uv run --no-sync mv fx draft MATERIAL OUT --audio-bitrate 320k --review
 
 1. `--sheet-only` で `layout.jpg` にカット×歌詞行の区間を最大 36 枠表示。全行の `line_layouts`（保護枠があれば `safe_placements` 付き）、`unsampled_lines` を返す。`--guides` は目盛りと枠。`--compare-layouts` は 1～6 候補（`auto` / `flow` / `slide` / 位置 / 配置 JSON）を並べ、候補別の重なり・位置変更を `candidates` に返す。
 2. 必要なら `--layout positions.json` をプレビューと本番の両方に渡す。例は `{"line_placements":{"P02":"top"},"avoid":{"room":[[0.2,0.55,0.8,1]]}}`。位置は `bottom`（既定）、`top`、各々に `-left` / `-right` を付けた計 6 種。行 > カット別 `placements` > 素材の `placement` > 自動の順。
-3. 枠は `[左,上,右,下]`（0～1）。`avoid` は出力画面、`source_avoid` は元画像基準で切り抜きとカメラの移動を反映。素材と配置 JSON の枠は合算。顔の自動検出はしない。
-4. 再出力は別フォルダーか `--force`。`draft.lyrics.jpg` がある出力先では `--review --force` で一緒に更新する。検査失敗時は直前の動画を残す。
+3. 顔のアップで上下に余白がないときは `{"line_placements":{"P02":"vertical-right"}}` で行全体を右端の縦書きにできる。左端は `vertical-left`。候補比較にも使える。明示改行は次の列へ。日本語向けの簡易組版で、字は上から下、列は右から左。長音・括弧等を回転し小書き仮名は右上へ寄せる。欧文も 1 字ずつ正立。縦書き専用字形や縦中横は未対応。縦書きの実高は行内の最大字高で測る。
+4. 枠は `[左,上,右,下]`（0～1）。`avoid` は出力画面、`source_avoid` は元画像基準で切り抜きとカメラの移動を反映。素材と配置 JSON の枠は合算。顔の自動検出はしない。
+5. 再出力は別フォルダーか `--force`。`draft.lyrics.jpg` がある出力先では `--review --force` で一緒に更新する。検査失敗時は直前の動画を残す。
 
 ### 動き・音声・検査出力
 
-- `--lyric-motion flow`（既定）は全文を見せたまま左下から入り、左から明るくなり右上へ抜ける（各最大約 0.44 秒）。行をまたがない間は xfade の前の絵も含め保護枠を避ける共通位置を優先。`slide` は上下移動とカット別の配置。`review_points` は行内移動・行間の上下反転の時刻と空白コマ数。
+- `--lyric-motion flow`（既定）は全文を見せたまま左下から入り、左から明るくなり右上へ抜ける（各最大約 0.44 秒）。縦書きは上下に動き、読む順に発光する。同じ行では xfade の前の絵も含め保護枠を避ける共通位置を優先。`slide` は上下移動とカット別の配置。`review_points` は行内移動・行間の上下反転の時刻と空白コマ数。
 - `draft.mp4` は H.264 yuv420p BT.709（`--crf` 0～51、既定 17）と 48 kHz 2ch AAC（`--audio-bitrate` 128k / 192k〈既定〉/ 256k / 320k）。原音は先頭から、音量変更・フェードなし。[圧縮時の再現性](../evaluations.md#本制作の入力を使った処理別の再計測)。
