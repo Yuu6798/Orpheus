@@ -1593,6 +1593,26 @@ def test_draft_copy_never_replaces_a_file_created_during_publication(draft_input
     assert (dest / new_name).read_bytes() == b"other writer"
 
 
+def test_draft_copy_second_writer_cannot_interrupt_the_first(draft_inputs, tmp_path, monkeypatch):
+    from mv_pipeline.fx import draft_copy
+
+    material, work, font = draft_inputs
+    original = draft.render(material, work, font=font)
+    dest = tmp_path / "view"
+    copy = draft_copy.shutil.copyfile
+
+    def compete(src, dst):
+        if Path(src).name == draft.REPORT:
+            with pytest.raises(PipelineError, match="使用中"):
+                draft_copy.copy_draft(work, dest, notes=["別の処理"])
+        return copy(src, dst)
+
+    monkeypatch.setattr(draft_copy.shutil, "copyfile", compete)
+    draft_copy.copy_draft(work, dest)
+    assert {p.name for p in dest.iterdir()} == {draft.VIDEO, draft.REPORT}
+    assert sha256(dest / draft.REPORT) == original["report_sha256"]
+
+
 def test_draft_copy_with_linkless_destination_has_only_two_files(draft_inputs, tmp_path, monkeypatch):
     from mv_pipeline import creation
     from mv_pipeline.fx.draft_copy import copy_draft
