@@ -1203,3 +1203,45 @@ def test_preview_reuses_rasterizer_across_placements_and_keeps_directions(draft_
         assert builds == [font]
         if "compare_layouts" in options:
             assert [c["line_placements"]["line"] for c in result["candidates"]] == options["compare_layouts"]
+
+
+def test_review_report_summarizes_decisions_without_quoting_private_material(draft_inputs):
+    material, out, font = draft_inputs
+    private = "Only"
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": "B", "text": "Now", "start_s": 1.0, "end_s": 1.5, "section": "chorus"},
+        {"id": "private_A", "text": private, "start_s": 0.1, "end_s": 0.5},
+        {"id": "private_B", "text": "We", "start_s": 0.5, "end_s": 1.0},
+    ]})
+    evidence = draft.render(material, out, font=font, review=True, place_lines=[["top", "private_A", "private_B"]])
+    report = json.loads((out / draft.REPORT).read_bytes())
+    text = " ".join(report["notes"])
+    assert "1〜2行目 上中央、3行目 下中央" in text and "計14コマ" in text and "各2コマ" in text
+    assert str(evidence["review"]["audio"]["rms_ratio"]) in text
+    assert "96000サンプル" in text and "サビ" in text and "通常" in text
+    assert all(value not in text for value in (private, "private_A", "private_B", str(material)))
+    assert report["skipped"] and evidence["human_review"] == "pending"
+    assert evidence["report_sha256"] == sha256(out / draft.REPORT)
+
+
+def test_force_never_leaves_a_new_movie_beside_a_stale_review_sheet(draft_inputs):
+    material, out, font = draft_inputs
+    draft.render(material, out, font=font, review=True)
+    old = {name: sha256(out / name) for name in (*draft.OUTPUTS, draft.LYRIC_SHEET)}
+    draft.render(material, out, font=font, force=True, sheet_only=True)
+    with pytest.raises(PipelineError, match="--review"):
+        draft.render(material, out, font=font, force=True)
+    assert old == {name: sha256(out / name) for name in old}
+    updated = draft.render(material, out, font=font, review=True, force=True, place_lines=[["top", "line"]])
+    digest = sha256(out / draft.LYRIC_SHEET)
+    assert digest != old[draft.LYRIC_SHEET] and digest == updated["review"]["lyrics_sha256"]
+
+
+def test_review_summary_fits_long_sequences_and_handles_missing_signal(draft_inputs):
+    from mv_pipeline.fx import draft_summary
+
+    rows = [{"cuts": {"c": {"placement": "bottom" if n % 2 else "top"}}} for n in range(80)]
+    summary = draft_summary._placement_run(rows)
+    assert "ほか72区間" in summary and len(summary) < 160
+    assert draft_summary._measurement(None) == "算出不可"
+    assert draft_summary._height_text({"normal": None, "chorus": 44}) == "サビ 44px"

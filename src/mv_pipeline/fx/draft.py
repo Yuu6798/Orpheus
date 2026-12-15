@@ -22,6 +22,7 @@ from ..validate import require
 from .draft_captions import effective_avoid_boxes, motion_box, paint, positions, safe_positions, typesetter
 from .draft_input import VERTICAL, Plan, camera_matrix, fingerprint, prepare, prepare_candidates
 from .draft_review import LYRIC_SHEET, collect, label_id
+from .draft_summary import review_notes
 from .probe import check_video
 
 VIDEO = "draft.mp4"
@@ -308,6 +309,10 @@ def _frame_stream(plan, sheet, drawn, preview, glyph=None):
 
 def _targets(plan, out, names, force, extra_inputs=()):
     require(not out.is_relative_to(plan.material), "出力先は素材フォルダーの外に指定してください")
+    # A new MP4 must never appear next to another version's decoded lyric sheet.
+    if VIDEO in names and LYRIC_SHEET not in names:
+        require(not (out / LYRIC_SHEET).exists() and not (out / LYRIC_SHEET).is_symlink(),
+                f"{LYRIC_SHEET} が残っています。別の出力先か --review --force で一覧も更新してください")
     protected = set(plan.inputs) | set(extra_inputs)
     for name in (*names, ".lock"):
         p = out / name
@@ -403,22 +408,13 @@ def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started
     if review_data:
         audio_check = review_data["audio"]
         correlation = audio_check["zero_lag_correlation"]
+        if audio_check["rms_ratio"] == 0:
+            warnings.append("原音に音があり、動画の照合区間は無音です。音声を確認してください")
         if correlation is not None and correlation <= 0.85:
             warnings.append("音源と動画の音声の相関が低いため、時間位置や音源の違いを確認してください")
         if review_data["unsampled_lines"]:
             warnings.append(f"出入りの一覧に収まらない行が {len(review_data['unsampled_lines'])} 件あります")
-        video = check["video"]
-        report["notes"] = [
-            f"{video['width']}×{video['height']}、{video['fps']} fps、H.264 yuv420p BT.709。"
-            f"全 {check['frames']} コマと AAC 48 kHz ステレオ（{audio_bitrate} 指定）を復号しました。",
-            "音源は先頭から使用。音量調整・フェードなし。原音との同時刻の波形相関は "
-            + (str(correlation) if correlation is not None else "算出不可") + "。",
-            f"{len(plan.cuts)} カット、背景のクロスフェード {sum(c.fade > 0 for c in plan.cuts)} 箇所。"
-            "カットは最も近いコマ、歌詞は開始以上・終了未満のコマです。",
-            f"全 {len(plan.lines)} 行の描画区間を照合しました。字幕は縁付き、動きは {plan.motion}。"
-            "出力動画からカット一覧と歌詞の開始・中央・最終コマを抜粋しました。採否は未決です。",
-            *warnings,
-        ]
+        report["notes"] = [*review_notes(plan, check, drawn, review_data, audio_bitrate), *warnings]
     atomic_json(staged / REPORT, report)
     evidence = {
         "schema_version": "orpheus-fx-draft/0.1", "video": str(out / VIDEO), "report": str(out / REPORT),
