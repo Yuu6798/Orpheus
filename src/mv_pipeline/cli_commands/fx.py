@@ -54,6 +54,8 @@ def _fx_parser(commands):
     draft.add_argument("--review", action="store_true",
                        help="MP4 からカット一覧と歌詞の開始・中央・最終コマを抜粋し、原音と波形を照合する")
     draft.add_argument("--brief", action="store_true", help="配置や書き出し結果と警告を短いテキストで表示する")
+    draft.add_argument("--show-cues", action="store_true",
+                       help="--sheet-only の要約にカットの動き・画像名・focus・歌詞本文を表示する")
     draft.add_argument("--place-lines", nargs="+", action="append", metavar="VALUE",
                        help="位置名 歌詞行ID… の順に指定。複数回可。例: --place-lines vertical-right P01 P02")
     draft.add_argument("--force", action="store_true", help="正常に作成できたら同名の出力を置き換える")
@@ -241,9 +243,9 @@ def fx_command(args):
             audio_bitrate=args.audio_bitrate, sheet_only=args.sheet_only, force=args.force,
             motion=args.lyric_motion, compare_layouts=args.compare_layouts, guides=args.guides, review=args.review,
             place_lines=args.place_lines, show_lines=args.show_lines, encode_preset=args.encode_preset,
-            placement_map=args.placement_map, placement_pages=args.placement_pages,
+            placement_map=args.placement_map, placement_pages=args.placement_pages, show_cues=args.show_cues,
         )
-        if args.brief:
+        if args.brief or args.show_cues:
             from ..fx import draft_summary
             return draft_summary.preview(result) if args.sheet_only else draft_summary.delivery(result)
         if args.sheet_only:

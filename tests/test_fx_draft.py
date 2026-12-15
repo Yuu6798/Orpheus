@@ -1676,3 +1676,73 @@ def test_draft_copy_does_not_follow_existing_lock_hardlink(draft_inputs, tmp_pat
     with pytest.raises(PipelineError, match="空のフォルダー"):
         copy_draft(work, dest)
     assert marker.read_bytes() == b""
+
+
+@pytest.mark.parametrize("flags", [[], ["--placement-pages"], ["--compare-layouts", "bottom", "top"]])
+def test_cue_list_is_opt_in_uses_rendered_intervals_and_preserves_previews(draft_inputs, capsys, flags):
+    from mv_pipeline.cli import main
+
+    material, out, font = draft_inputs
+    table = json.loads((material / "cuts.json").read_bytes())
+    table["notes"] = ["全体のメモ", 10, "OK", "注意", "長い一覧の最後"]
+    table["cuts"][0]["focus"] = "見せ場は中央"
+    table["cuts"][1]["focus"] = {"unsupported": "隠し情報"}
+    atomic_json(material / "cuts.json", table)
+    args = ["fx", "draft", str(material), str(out), "--font", str(font)]
+    assert main([*args, "--show-cues"]) != 0
+    assert "--sheet-only" in capsys.readouterr().err
+    assert not out.exists()
+    args.extend(["--sheet-only", *flags])
+    assert main([*args, "--brief"]) == 0
+    plain = capsys.readouterr().out
+    assert "見せ場は中央" not in plain and '"Draft"' not in plain and "全体のメモ" not in plain
+    images = {f.name: sha256(f) for f in out.glob("*.jpg")}
+    assert images and main([*args, "--force", "--show-cues"]) == 0
+    cues = capsys.readouterr().out
+    assert '"first" [0,10) hold 0 "images/red.png" "見せ場は中央"' in cues
+    assert '"second" [10,20) hold 2 "images/blue.png" -' in cues
+    assert '"line" [2,14) ＊"Draft"' in cues
+    assert "隠し情報" not in cues and str(material) not in cues
+    assert 'cuts.notes "全体のメモ"' in cues and "ほか2件省略" in cues and "長い一覧の最後" not in cues
+    assert set(plain.splitlines()) <= set(cues.splitlines())
+    assert {f.name: sha256(f) for f in out.glob("*.jpg")} == images
+    assert not (out / draft.VIDEO).exists() and not (out / draft.REPORT).exists()
+
+
+def test_cue_list_follows_selected_intersections_and_escapes_untrusted_text(draft_inputs):
+    from dataclasses import replace
+
+    from mv_pipeline.fx.draft_cues import cue_list
+
+    material, _, font = draft_inputs
+    plan = draft.prepare(material, font=font)
+    text = '改行\n"台詞"\t\x1b[1m\u202e\u2028終わり'
+    first = replace(plan.cuts[0], focus="長" * 200)
+    second = replace(plan.cuts[1], focus="テスト")
+    a = replace(plan.lines[0], id="a", start=0, end=10, text="One")
+    b = replace(plan.lines[0], id="b", start=10, end=20, text=text)
+    plan = replace(plan, cuts=[first, second], lines=[a, b], cue_notes=(("lyrics", "全体のメモ"),))
+    table = "\n".join(cue_list(plan, ["b"]))
+    assert "One" not in table and "red.png" not in table and "テスト" in table
+    assert "全体のメモ" not in table and table.count("\n") == 4
+    assert r'改行\n\"台詞\"\t\u001b[1m\u202e\u2028終わり' in table
+    assert "長" * 63 + "…" in "\n".join(cue_list(plan, ["a"]))
+    assert "テスト" not in "\n".join(cue_list(plan, ["a"]))
+
+
+def test_cue_list_caps_each_section_and_can_select_a_late_line(draft_inputs):
+    from dataclasses import replace
+
+    from mv_pipeline.fx.draft_cues import cue_list
+
+    material, _, font = draft_inputs
+    plan = draft.prepare(material, font=font)
+    cuts = [replace(plan.cuts[0], id=f"c{i}", start=i, end=i+1) for i in range(80)]
+    lines = [replace(plan.lines[0], id=f"l{i}", start=i, end=i+1) for i in range(80)]
+    plan = replace(plan, cuts=cuts, lines=lines)
+    text = "\n".join(cue_list(plan))
+    assert "80カット・80行" in text and "36件" in text
+    assert '"l35"' in text and '"l36"' not in text and '"c36"' not in text
+    brief = "\n".join(cue_list(plan, ["l79"]))
+    assert '"c79"' in brief and '"l79"' in brief and '"l78"' not in brief
+    assert "省略" not in brief

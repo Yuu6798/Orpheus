@@ -18,6 +18,7 @@ from ..io import PipelineError, atomic_json, sha256
 from ..runner import project_lock
 from ..validate import require
 from .draft_captions import effective_avoid_boxes, motion_box, paint, positions, safe_positions, typesetter
+from .draft_cues import cue_list
 from .draft_files import EVIDENCE, LYRIC_SHEET, OUTPUTS, PREVIEW, REPORT, SHEET, VIDEO, _publish
 from .draft_input import VERTICAL, Plan, camera_matrix, fingerprint, prepare, prepare_candidates
 from .draft_map import draw_map, options
@@ -634,7 +635,7 @@ def _render_comparison(
 def render(
     material, out, *, font=None, layout=None, crf=17, audio_bitrate="192k", sheet_only=False, force=False,
     motion="flow", compare_layouts=None, guides=False, review=False, place_lines=None, show_lines=None,
-    encode_preset="medium", placement_map=False, placement_pages=False,
+    encode_preset="medium", placement_map=False, placement_pages=False, show_cues=False,
 ):
     """Stage and verify privately, then replace only the named outputs under a project lock."""
     started = time.monotonic()
@@ -645,6 +646,7 @@ def render(
             f"--audio-bitrate は {', '.join(encode.AUDIO_BITRATES)} から指定してください")
     require(compare_layouts is None or sheet_only, "--compare-layouts は --sheet-only と一緒に指定してください")
     require(show_lines is None or sheet_only, "--show-lines は --sheet-only と一緒に指定してください")
+    require(not show_cues or sheet_only, "--show-cues は --sheet-only と一緒に指定してください")
     require(not guides or sheet_only, "--guides は --sheet-only と一緒に指定してください")
     require(not placement_pages or (sheet_only and compare_layouts is None),
             "--placement-pages は --sheet-only と一緒に使い、--compare-layouts とは別に指定してください")
@@ -668,6 +670,8 @@ def render(
             result = {"sheet": str(out / PREVIEW), **_render_comparison(candidates, staged / PREVIEW, guides, show_lines)}
             if show_lines:
                 result["show_lines"] = list(dict.fromkeys(show_lines))
+            if show_cues:
+                result["cue_list"] = cue_list(base_plan, show_lines)
             for path, digest in all_inputs.items():
                 require(fingerprint(path) == digest, f"描画中に入力が変わりました: {path}")
             _targets(base_plan, out, names, force, all_inputs)
@@ -720,6 +724,8 @@ def render(
         if sheet_only:
             if show_lines:
                 result["show_lines"] = list(dict.fromkeys(show_lines))
+            if show_cues:
+                result["cue_list"] = cue_list(plan, show_lines)
             result["size"] = list(plan.size)
             result["fps"] = float(plan.fps)
             result["frames"] = plan.frames
