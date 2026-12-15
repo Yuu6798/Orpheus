@@ -285,6 +285,10 @@ def _frame_stream(plan, sheet, drawn, preview):
 
 def _targets(plan, out, names, force, extra_inputs=()):
     require(not out.is_relative_to(plan.material), "出力先は素材フォルダーの外に指定してください")
+    # A new MP4 must never appear next to another version's decoded lyric sheet.
+    if VIDEO in names and LYRIC_SHEET not in names:
+        require(not (out / LYRIC_SHEET).exists() and not (out / LYRIC_SHEET).is_symlink(),
+                f"{LYRIC_SHEET} が残っています。別の出力先か --review --force で一覧も更新してください")
     protected = set(plan.inputs) | set(extra_inputs)
     for name in (*names, ".lock"):
         p = out / name
@@ -376,6 +380,8 @@ def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started
     if review_data:
         audio_check = review_data["audio"]
         correlation = audio_check["zero_lag_correlation"]
+        if audio_check["rms_ratio"] == 0:
+            warnings.append("原音に音があり、動画の照合区間は無音です。音声を確認してください")
         if correlation is not None and correlation <= 0.85:
             warnings.append("音源と動画の音声の相関が低いため、時間位置や音源の違いを確認してください")
         if review_data["unsampled_lines"]:

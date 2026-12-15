@@ -48,7 +48,7 @@ uv run --no-sync mv fx draft MATERIAL OUT --audio-bitrate 320k --review
 1. `--sheet-only` で `layout.jpg` にカット×歌詞行の区間を最大 36 枠表示。全行の `line_layouts`（保護枠があれば `safe_placements` 付き）、`unsampled_lines` を返す。`--guides` は目盛りと枠。`--compare-layouts` は 1～6 候補（`auto` / `flow` / `slide` / 位置 / 配置 JSON）を並べ、候補別の重なり・位置変更を `candidates` に返す。
 2. 必要なら `--layout positions.json` をプレビューと本番の両方に渡す。例は `{"line_placements":{"P02":"top"},"avoid":{"room":[[0.2,0.55,0.8,1]]}}`。位置は `bottom`（既定）、`top`、各々に `-left` / `-right` を付けた計 6 種。行 > カット別 `placements` > 素材の `placement` > 自動の順。
 3. 枠は `[左,上,右,下]`（0～1）。`avoid` は出力画面、`source_avoid` は元画像基準で切り抜きとカメラの移動を反映。素材と配置 JSON の枠は合算。顔の自動検出はしない。
-4. 再出力は別フォルダーか `--force`。検査失敗時は直前の動画を残す。
+4. 再出力は別フォルダーか `--force`。`draft.lyrics.jpg` がある出力先では `--review --force` で一緒に更新する。検査失敗時は直前の動画を残す。
 
 ### 動き・音声・検査出力
 

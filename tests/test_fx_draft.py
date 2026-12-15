@@ -910,6 +910,17 @@ def test_review_silence_and_one_frame_keep_all_three_cells(draft_inputs):
             assert image.getpixel((image.width * x // 3 + 45, 20))[0] > 115
 
 
+def test_force_does_not_mix_an_earlier_lyric_sheet_with_a_fresh_mp4(draft_inputs):
+    material, out, font = draft_inputs
+    out.mkdir()
+    old = out / draft.LYRIC_SHEET
+    old.write_bytes(b"other draft")
+    with pytest.raises(PipelineError, match="--review"):
+        draft.render(material, out, font=font, force=True)
+    assert not (out / draft.VIDEO).exists()
+    assert old.read_bytes() == b"other draft"
+
+
 def test_review_failure_and_input_protection_are_atomic(draft_inputs, monkeypatch):
     material, out, font = draft_inputs
     with pytest.raises(PipelineError, match="review"):
