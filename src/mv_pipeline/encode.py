@@ -23,6 +23,7 @@ from .io import PipelineError
 
 FADE_IN_S = 0.02
 FADE_OUT_S = 0.25
+AUDIO_BITRATES = ("128k", "192k", "256k", "320k")
 
 
 def ffmpeg_command(out_path, size, fps, crf, n_frames, audio=None):
@@ -48,7 +49,10 @@ def ffmpeg_command(out_path, size, fps, crf, n_frames, audio=None):
         # スレッド数や特定の命令セットを固定せず、CPU 依存の近似計算を避ける。
         command += ["-x264-params", "cpu-independent=1"]
     if audio:
-        command += ["-af", audio_filter(audio), "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
+        bitrate = str(audio.get("bitrate", "192k"))
+        if bitrate not in AUDIO_BITRATES:
+            raise PipelineError(f"音声ビットレートは {', '.join(AUDIO_BITRATES)} から指定してください: {bitrate}")
+        command += ["-af", audio_filter(audio), "-c:a", "aac", "-b:a", bitrate, "-ar", "48000", "-ac", "2"]
     command += ["-frames:v", str(n_frames), "-movflags", "+faststart", str(out_path)]
     return command
 

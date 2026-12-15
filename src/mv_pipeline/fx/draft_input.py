@@ -1,9 +1,12 @@
 """Read a cut list and confirmed captions. Calculate all frame spans before encoding."""
 import math
 import wave
+from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
+
+from PIL import Image
 
 from ..io import PipelineError, read_json_file, safe_path, sha256
 from ..validate import require
@@ -22,6 +25,56 @@ class Cut:
     fade: int
     placement: str | None
     avoid: tuple[tuple[float, float, float, float], ...]
+    source_avoid: tuple[tuple[float, float, float, float], ...] = ()
+    source_size: tuple[int, int] = (0, 0)
+
+
+def camera_matrix(
+    source_size: tuple[int, int], size: tuple[int, int], move: str, progress: float,
+) -> tuple[float, float, float]:
+    """Return (scale, tx, ty) mapping post-EXIF source pixel (sx, sy) to output pixel (scale*sx+tx, scale*sy+ty)."""
+    width, height = size
+    source_w, source_h = source_size
+    center_x, center_y = (source_w - 1) / 2, (source_h - 1) / 2
+    scale = max(width / source_w, height / source_h)
+    if move in ("push_in", "pull_out"):
+        scale *= 1 + 0.07 * (progress if move == "push_in" else 1 - progress)
+    elif move in ("pan_left", "pan_right"):
+        scale = max(scale, width / (source_w * 0.95))
+        center_x += source_w * 0.05 * (progress - 0.5) * (1 if move == "pan_right" else -1)
+    elif move in ("pan_up", "pan_down"):
+        scale = max(scale, height / (source_h * 0.95))
+        center_y += source_h * 0.05 * (progress - 0.5) * (1 if move == "pan_down" else -1)
+    return scale, (width - 1) / 2 - scale * center_x, (height - 1) / 2 - scale * center_y
+
+
+def project_source_boxes(
+    boxes: Sequence[tuple[float, float, float, float]],
+    source_size: tuple[int, int],
+    size: tuple[int, int],
+    move: str,
+    progress_start: float,
+    progress_end: float,
+) -> tuple[tuple[float, float, float, float], ...]:
+    """Project source-image 0..1 boxes through camera crop and motion over [progress_start, progress_end]."""
+    if not boxes or source_size[0] <= 0 or source_size[1] <= 0:
+        return ()
+    width, height = size
+    source_w, source_h = source_size
+    s0, tx0, ty0 = camera_matrix(source_size, size, move, progress_start)
+    s1, tx1, ty1 = camera_matrix(source_size, size, move, progress_end)
+    projected: list[tuple[float, float, float, float]] = []
+    for sl, st, sr, sb in boxes:
+        sx0, sy0, sx1, sy1 = sl * source_w, st * source_h, sr * source_w, sb * source_h
+        ox0 = min((s0 * sx0 + tx0) / width, (s1 * sx0 + tx1) / width)
+        oy0 = min((s0 * sy0 + ty0) / height, (s1 * sy0 + ty1) / height)
+        ox1 = max((s0 * sx1 + tx0) / width, (s1 * sx1 + tx1) / width)
+        oy1 = max((s0 * sy1 + ty0) / height, (s1 * sy1 + ty1) / height)
+        left, top = max(0.0, min(1.0, ox0)), max(0.0, min(1.0, oy0))
+        right, bottom = max(0.0, min(1.0, ox1)), max(0.0, min(1.0, oy1))
+        if left < right and top < bottom:
+            projected.append((round(left, 6), round(top, 6), round(right, 6), round(bottom, 6)))
+    return tuple(dict.fromkeys(projected))
 
 
 @dataclass(frozen=True)
@@ -91,34 +144,56 @@ def _audio(path):
 
 def _layout(path):
     if path is None:
-        return {}, {}, {}
+        return {}, {}, {}, {}
     data = _json(path)
-    require(data and set(data) <= {"placements", "line_placements", "avoid"}
+    allowed = {"placements", "line_placements", "avoid", "source_avoid"}
+    require(data and set(data) <= allowed
             and all(isinstance(group, dict) for group in data.values()),
-            "--layout には placements、line_placements、avoid のいずれかを持つ JSON を指定してください")
+            "--layout には placements、line_placements、avoid、source_avoid のいずれかを持つ JSON を指定してください")
     for group in (data.get("placements", {}), data.get("line_placements", {})):
         for key, position in group.items():
             require(position in POSITIONS, f"{key} の字幕位置を確認してください: {', '.join(POSITIONS)}")
-    return data.get("placements", {}), data.get("line_placements", {}), data.get("avoid", {})
+    return (
+        data.get("placements", {}),
+        data.get("line_placements", {}),
+        data.get("avoid", {}),
+        data.get("source_avoid", {}),
+    )
 
 
-def _boxes(boxes, key):
-    require(isinstance(boxes, list), f"{key}.avoid は矩形の配列にしてください")
+def _boxes(boxes, key, field="avoid"):
+    require(isinstance(boxes, list), f"{key}.{field} は矩形の配列にしてください")
     for box in boxes:
-        require(isinstance(box, list) and len(box) == 4 and all(type(v) in (int, float) for v in box)
+        require(isinstance(box, list) and len(box) == 4
+                and all(type(v) in (int, float) and math.isfinite(v) for v in box)
                 and 0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1,
-                f"{key}.avoid は画面内の [左, 上, 右, 下] を 0〜1 の比率で指定してください")
-        yield tuple(box)
+                f"{key}.{field} は [左, 上, 右, 下] を 0〜1 の比率で指定してください")
+        yield (float(box[0]), float(box[1]), float(box[2]), float(box[3]))
 
 
-def _cuts(data, material, fps, frames, placements, extra_boxes):
+def _image_size(path: Path, key: str) -> tuple[int, int]:
+    try:
+        with Image.open(path) as image:
+            width, height = image.size
+            orientation = image.getexif().get(0x0112)
+            if orientation in (5, 6, 7, 8):
+                width, height = height, width
+            require(width > 0 and height > 0, f"{key}: 画像サイズが不正です: {path}")
+            return width, height
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise PipelineError(f"{key}: 画像を開けません {path}: {exc}") from exc
+
+
+def _cuts(data, material, fps, frames, placements, extra_boxes, extra_source_boxes=None):
+    extra_source = extra_source_boxes or {}
     cuts = []
     rows = list(_rows(data, "cuts"))
-    unknown = (set(placements) | set(extra_boxes)) - {key for key, _ in rows}
+    unknown = (set(placements) | set(extra_boxes) | set(extra_source)) - {key for key, _ in rows}
     require(not unknown, f"配置に未知のカットがあります: {', '.join(sorted(unknown))}")
     starts = [_seconds(row.get("start_s"), f"{key}.start_s") for key, row in rows]
     require(starts[0] == 0, "最初のカットは 0 秒から始めてください")
     boundaries = [round(s * fps) for s in starts] + [frames]
+    size_cache: dict[Path, tuple[int, int]] = {}
     for (key, row), start, end in zip(rows, boundaries, boundaries[1:]):
         require(start < end, f"{key}.start_s は音声の範囲内で、1 コマ以上の間隔を空けてください")
         move, transition = row.get("move", "hold"), row.get("in", "cut")
@@ -137,11 +212,19 @@ def _cuts(data, material, fps, frames, placements, extra_boxes):
         placement = placements.get(key, row.get("placement"))
         require(placement is None or placement in POSITIONS,
                 f"{key} の字幕位置を確認してください: {', '.join(POSITIONS)}")
-        boxes = tuple(_boxes(row.get("avoid", []), key))
+        boxes = tuple(_boxes(row.get("avoid", []), key, "avoid"))
         if key in extra_boxes:
             # A sidecar can only add protection. Overlapping input sources may repeat a rectangle.
-            boxes = tuple(dict.fromkeys((*boxes, *_boxes(extra_boxes[key], key))))
-        cuts.append(Cut(key, image, start, end, move, fade, placement, boxes))
+            boxes = tuple(dict.fromkeys((*boxes, *_boxes(extra_boxes[key], key, "avoid"))))
+        src_boxes = tuple(_boxes(row.get("source_avoid", []), key, "source_avoid"))
+        if key in extra_source:
+            src_boxes = tuple(dict.fromkeys((*src_boxes, *_boxes(extra_source[key], key, "source_avoid"))))
+        src_size = (0, 0)
+        if src_boxes:
+            if image not in size_cache:
+                size_cache[image] = _image_size(image, key)
+            src_size = size_cache[image]
+        cuts.append(Cut(key, image, start, end, move, fade, placement, boxes, src_boxes, src_size))
     return cuts
 
 
@@ -186,6 +269,31 @@ def fingerprint(path):
         raise PipelineError(f"入力を読めません: {path} ({exc})") from exc
 
 
+def _build_plan(
+    material, data, lyrics_data, audio_meta, font, inputs, cut_positions, line_positions, extra_boxes, motion,
+    extra_source_boxes=None,
+):
+    size = data.get("size")
+    require(isinstance(size, list) and len(size) == 2 and all(type(v) is int and 16 <= v <= 4096 and v % 2 == 0 for v in size),
+            "cuts.json の size は幅と高さを 16〜4096 の偶数で指定してください")
+    fps = _seconds(data.get("fps"), "fps")
+    require(1 <= fps <= 120, "fps は 1〜120 で指定してください")
+    audio, samples, rate, channels = audio_meta
+    duration = Fraction(samples, rate)
+    frames = round(duration * fps)
+    require(frames > 0 and ("frames" not in data or (type(data["frames"]) is int and data["frames"] == frames)),
+            f"音声にコマ数を合わせてください。計算値は {frames} コマです")
+    if "duration_s" in data:
+        require(abs(_seconds(data["duration_s"], "duration_s") - duration) <= 1 / (2 * fps),
+                "cuts.json の duration_s が WAV の尺と一致しません")
+    cuts = _cuts(data, material, fps, frames, cut_positions, extra_boxes, extra_source_boxes)
+    lines = _lines(lyrics_data, fps, frames, duration, line_positions)
+    plan_inputs = dict(inputs)
+    plan_inputs.update({p: fingerprint(p) for p in sorted({c.image for c in cuts} - set(plan_inputs))})
+    return Plan(material, audio, font, (size[0], size[1]), fps, frames, samples, rate, channels, cuts, lines,
+                plan_inputs, motion)
+
+
 def prepare(material, *, font=None, layout=None, motion="flow"):
     require(motion in ("flow", "slide"), "--lyric-motion は flow または slide にしてください")
     material = Path(material).resolve()
@@ -197,21 +305,76 @@ def prepare(material, *, font=None, layout=None, motion="flow"):
         paths.add(layout)
     inputs = {p: fingerprint(p) for p in sorted(paths)}
     data = _json(cuts_path)
-    size = data.get("size")
-    require(isinstance(size, list) and len(size) == 2 and all(type(v) is int and 16 <= v <= 4096 and v % 2 == 0 for v in size),
-            "cuts.json の size は幅と高さを 16〜4096 の偶数で指定してください")
-    fps = _seconds(data.get("fps"), "fps")
-    require(1 <= fps <= 120, "fps は 1〜120 で指定してください")
+    lyrics_data = _json(lyrics)
     samples, rate, channels = _audio(audio)
-    duration = Fraction(samples, rate)
-    frames = round(duration * fps)
-    require(frames > 0 and ("frames" not in data or (type(data["frames"]) is int and data["frames"] == frames)),
-            f"音声にコマ数を合わせてください。計算値は {frames} コマです")
-    if "duration_s" in data:
-        require(abs(_seconds(data["duration_s"], "duration_s") - duration) <= 1 / (2 * fps),
-                "cuts.json の duration_s が WAV の尺と一致しません")
-    cut_positions, line_positions, extra_boxes = _layout(layout)
-    cuts = _cuts(data, material, fps, frames, cut_positions, extra_boxes)
-    lines = _lines(_json(lyrics), fps, frames, duration, line_positions)
-    inputs.update({p: fingerprint(p) for p in sorted({c.image for c in cuts} - paths)})
-    return Plan(material, audio, font, tuple(size), fps, frames, samples, rate, channels, cuts, lines, inputs, motion)
+    cut_positions, line_positions, extra_boxes, extra_source = _layout(layout)
+    return _build_plan(material, data, lyrics_data, (audio, samples, rate, channels), font, inputs,
+                       cut_positions, line_positions, extra_boxes, motion, extra_source)
+
+
+def _merge_avoid(base_boxes, extra_boxes, field="avoid"):
+    merged = dict(base_boxes)
+    for key, rows in extra_boxes.items():
+        if key in merged:
+            require(isinstance(merged[key], list) and isinstance(rows, list), f"{key}.{field} は矩形の配列にしてください")
+            merged[key] = [*merged[key], *rows]
+        else:
+            merged[key] = rows
+    return merged
+
+
+def prepare_candidates(material, candidates: Sequence[str | Path], *, font=None, layout=None, motion="flow"):
+    """Build multiple candidate Plans while fingerprinting shared material and audio once."""
+    require(motion in ("flow", "slide"), "--lyric-motion は flow または slide にしてください")
+    require(isinstance(candidates, Sequence) and 1 <= len(candidates) <= 6,
+            "--compare-layouts は 1〜6 件の配置候補を指定してください")
+    material = Path(material).resolve()
+    font_path = _font_path(material, font)
+    base_layout = Path(layout).resolve() if layout is not None else None
+    cuts_path, lyrics, audio = (safe_path(material, name) for name in ("cuts.json", "lyrics.json", "audio.wav"))
+    paths = {cuts_path, lyrics, audio, font_path}
+    if base_layout:
+        paths.add(base_layout)
+    base_inputs = {p: fingerprint(p) for p in sorted(paths)}
+    data = _json(cuts_path)
+    lyrics_data = _json(lyrics)
+    audio_meta = (audio, *_audio(audio))
+    base_cuts, base_lines, base_avoid, base_src_avoid = _layout(base_layout)
+    line_ids = [key for key, _ in _rows(lyrics_data, "lines")]
+
+    built: list[tuple[str, Plan]] = []
+    used_labels: dict[str, int] = {}
+    for raw_spec in candidates:
+        text = str(raw_spec).strip()
+        require(bool(text), "--compare-layouts に空の候補は指定できません")
+        cand_inputs = dict(base_inputs)
+        cand_motion = motion
+        src_avoid = base_src_avoid
+        if text == "auto":
+            label = "auto"
+            c_pos, l_pos, avoid = {}, {}, base_avoid
+        elif text in ("flow", "slide"):
+            label = text
+            cand_motion = text
+            c_pos, l_pos, avoid = base_cuts, base_lines, base_avoid
+        elif text in POSITIONS:
+            label = text
+            c_pos, l_pos, avoid = {}, {key: text for key in line_ids}, base_avoid
+        else:
+            cand_path = Path(text).resolve()
+            require(cand_path.is_file(),
+                    f"配置候補が見つかりません: {text}（auto / flow / slide / {', '.join(POSITIONS)} または JSON ファイル）")
+            cand_inputs[cand_path] = fingerprint(cand_path)
+            c_raw, l_raw, a_raw, sa_raw = _layout(cand_path)
+            c_pos = {**base_cuts, **c_raw}
+            l_pos = {**base_lines, **l_raw}
+            avoid = _merge_avoid(base_avoid, a_raw, "avoid")
+            src_avoid = _merge_avoid(base_src_avoid, sa_raw, "source_avoid")
+            label = cand_path.stem or cand_path.name
+        count = used_labels.get(label, 0) + 1
+        used_labels[label] = count
+        unique_label = label if count == 1 else f"{label}#{count}"
+        plan = _build_plan(material, data, lyrics_data, audio_meta, font_path, cand_inputs,
+                           c_pos, l_pos, avoid, cand_motion, src_avoid)
+        built.append((unique_label, plan))
+    return built

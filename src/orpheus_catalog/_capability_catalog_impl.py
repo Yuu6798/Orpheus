@@ -123,7 +123,7 @@ MV_COMMAND_OVERRIDES = {
     ("fx", "draft"): {
         "docs": "docs/recipes/lyric-mv-draft.md",
         "aliases": ["mv fx draft", "カット表から下書き", "字幕付きの仮編集", "下書きの字幕の出方", "下書きの歌詞の出方",
-                    "カットをまたぐ字幕の位置", "字幕の位置を行ごとに固定"],
+                    "カットをまたぐ字幕の位置", "字幕の位置を行ごとに固定", "字幕配置の比較", "字幕の候補を比較"],
     },
     ("fx", "quick"): {
         "docs": "docs/recipes/one-image.md",

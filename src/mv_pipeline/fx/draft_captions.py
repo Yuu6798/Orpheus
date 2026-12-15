@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw, ImageFont
 from ..caption_layout import check_glyphs, split_caption
 from ..io import PipelineError
 from ..validate import require
-from .draft_input import POSITIONS
+from .draft_input import POSITIONS, Cut, Line, Plan, project_source_boxes
 
 
 @dataclass(frozen=True)
@@ -166,19 +166,66 @@ def _overlap(placement, boxes, glyph, plan):
                for l, t, r, b in boxes)
 
 
-def positions(line, glyph, plan):
-    """Keep one reading position across cuts when safe. Explicit line overrides beat cut overrides."""
+def effective_avoid_boxes(
+    plan: Plan, cut_idx: int, line: Line | None = None,
+) -> tuple[tuple[tuple[float, float, float, float], ...], tuple[tuple[float, float, float, float], ...]]:
+    """Return (active_screen_boxes, outgoing_xfade_boxes) for cut_idx across line's visible span."""
+    cut: Cut = plan.cuts[cut_idx]
+    active = cut.avoid
+    if cut.source_avoid:
+        if cut.move == "hold":
+            p0 = p1 = 0.0
+        elif line is None:
+            p0, p1 = 0.0, 1.0
+        else:
+            denom = max(1, cut.end - cut.start - 1)
+            fa = max(cut.start, line.start)
+            fb = max(fa + 1, min(cut.end, line.end))
+            p0 = (fa - cut.start) / denom
+            p1 = (fb - 1 - cut.start) / denom
+        active = (*active, *project_source_boxes(cut.source_avoid, cut.source_size, plan.size, cut.move, p0, p1))
+    fade: tuple[tuple[float, float, float, float], ...] = ()
+    if line is not None and plan.motion == "flow" and cut.fade and cut_idx and line.start < cut.start + cut.fade:
+        prev = plan.cuts[cut_idx - 1]
+        fade = prev.avoid
+        if prev.source_avoid:
+            prev_p = 0.0 if prev.move == "hold" else 1.0
+            fade = (
+                *fade,
+                *project_source_boxes(prev.source_avoid, prev.source_size, plan.size, prev.move, prev_p, prev_p),
+            )
+    return active, fade
+
+
+def _line_cut_costs(line, glyph, plan):
     first = bisect_right(plan.cuts, line.start, key=lambda c: c.end)
     rows = []
+    has_avoid = False
     for i in range(first, len(plan.cuts)):
         cut = plan.cuts[i]
         if cut.start >= line.end:
             break
-        boxes = cut.avoid
-        if plan.motion == "flow" and cut.fade and i and line.start < cut.start + cut.fade:
-            boxes += plan.cuts[i - 1].avoid
+        active, fade = effective_avoid_boxes(plan, i, line)
+        boxes = (*active, *fade)
+        if boxes:
+            has_avoid = True
         costs = {p: _overlap(p, boxes, glyph, plan) for p in POSITIONS}
         rows.append((cut, costs))
+    return rows, has_avoid
+
+
+def safe_positions(line, glyph, plan) -> tuple[list[str], bool]:
+    """Return placements that have zero avoid-box overlap across every cut touched by line."""
+    rows, has_avoid = _line_cut_costs(line, glyph, plan)
+    if not rows:
+        return list(POSITIONS), False
+    safe = [p for p in POSITIONS if all(costs[p] == 0 for _, costs in rows)]
+    return safe, has_avoid
+
+
+def positions(line, glyph, plan):
+    """Keep one reading position across cuts when safe. Explicit line overrides beat cut overrides."""
+    rows, _ = _line_cut_costs(line, glyph, plan)
     common = None
     if plan.motion == "flow":
         common = next((p for p in POSITIONS
