@@ -21,7 +21,7 @@ from ..runner import project_lock
 from ..validate import require
 from .draft_captions import effective_avoid_boxes, motion_box, paint, positions, safe_positions, typesetter
 from .draft_input import VERTICAL, Plan, camera_matrix, fingerprint, prepare, prepare_candidates
-from .draft_review import LYRIC_SHEET, collect, fit_label, label_id
+from .draft_review import LYRIC_SHEET, ReviewSheets, collect, fit_label, label_id
 from .draft_summary import review_notes
 from .probe import check_video
 
@@ -345,9 +345,10 @@ def _publish(staged, out, names=OUTPUTS):
         raise
 
 
-def _verify(video, plan, drawn):
+def _verify(video, plan, drawn, sheets=None):
     check = check_video(video, width=plan.size[0], height=plan.size[1], fps=float(plan.fps), frames=plan.frames,
-                        audio=True, audio_s=plan.samples / plan.rate, bt709=True)
+                        audio=True, audio_s=plan.samples / plan.rate, bt709=True,
+                        sample_frames=sheets.picks if sheets else (), on_frame=sheets.add if sheets else None)
     if not check["pass"]:
         raise PipelineError("下書きの検査に失敗しました: " + "、".join(check["failures"]))
     audio = check["audio"]
@@ -398,9 +399,10 @@ def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started
     render_log = encode.write_video(staged / VIDEO, frames, plan.size, float(plan.fps), crf, plan.frames, audio,
                                     preset=encode_preset)
     verify_started = time.monotonic()
-    check = _verify(staged / VIDEO, plan, drawn)
+    sheets = ReviewSheets(plan, sheet) if review else None
+    check = _verify(staged / VIDEO, plan, drawn, sheets)
     verify_seconds = round(time.monotonic() - verify_started, 3)
-    review_data = collect(plan, staged / VIDEO, sheet, drawn) if review else None
+    review_data = collect(plan, staged / VIDEO, sheets, drawn) if sheets else None
     sheet.image.save(staged / SHEET, quality=92)
     warnings, moved, changes = _layout_review(plan, drawn)
     report = {"tools": ["Orpheus mv fx draft", "OpenCV", "Pillow", "FFmpeg"],

@@ -112,3 +112,59 @@ def test_color_tag_parsing_handles_short_and_long_forms():
     assert probe._color(None) == {"range": None, "matrix": None, "primaries": None, "transfer": None}
     assert probe._color("tv, progressive")["matrix"] is None
     assert [probe._channels(x) for x in ("mono", "stereo", "5.1", "6 channels", "weird")] == [1, 2, 6, 6, None]
+
+
+def test_sparse_review_counts_the_entire_video_and_reads_audio(good, monkeypatch):
+    path = good / "good.mp4"
+    expect = dict(width=160, height=90, fps=12, frames=18, audio=True, audio_s=1.5, bt709=True)
+    baseline = probe.check_video(path, **expect)
+    calls = []
+    original = probe.decode
+
+    def track(p, stream):
+        calls.append(stream)
+        return original(p, stream)
+
+    monkeypatch.setattr(probe, "decode", track)
+    frames = {}
+    result = probe.check_video(path, **expect, sample_frames=[9, 1, 1], on_frame=frames.__setitem__)
+    assert result == baseline and result["pass"]
+    assert list(frames) == [1, 9] and calls == ["a"]
+    for frame in frames.values():
+        assert frame.shape == (90, 160, 3)
+        assert frame[40, 130, 0] > 160 and frame[40, 20, 0] < 12
+
+
+def test_early_review_frame_cannot_hide_a_short_tail_or_missing_sample(good):
+    path = good / "good.mp4"
+    frames = {}
+    short = probe.check_video(path, width=160, height=90, frames=19, sample_frames=[0], on_frame=frames.__setitem__)
+    assert not short["pass"] and short["frames"] == 18 and list(frames) == [0]
+    assert "フレーム数" in short["failures"][0]
+    missing = probe.check_video(path, width=160, height=90, frames=18, sample_frames=[18], on_frame=frames.__setitem__)
+    assert not missing["pass"] and not missing["decode_ok"] and list(frames) == [0]
+    mismatch = probe.check_video(path, width=158, height=90, sample_frames=[1], on_frame=frames.__setitem__)
+    assert not mismatch["pass"] and "寸法" in mismatch["failures"][0] and list(frames) == [0]
+
+
+def test_sparse_review_catches_damage_after_the_last_sample(good, tmp_path):
+    data = (good / "good.mp4").read_bytes()
+    # write_video uses faststart. Keep the header and first keyframe but truncate media data.
+    assert data.index(b"moov") < data.index(b"mdat")
+    path = tmp_path / "末尾欠落.mp4"
+    path.write_bytes(data[:int(len(data) * .72)])
+    result = probe.check_video(path, width=160, height=90, frames=18, audio=True,
+                               sample_frames=[0], on_frame=lambda *_: None)
+    assert not result["pass"] and result["failures"]
+
+
+def test_review_failure_propagates_and_releases_the_file(good, tmp_path):
+    path = tmp_path / "sample.mp4"
+    path.write_bytes((good / "good.mp4").read_bytes())
+
+    def broken(*_):
+        raise PipelineError("preview failed")
+
+    with pytest.raises(PipelineError, match="preview failed"):
+        probe.check_video(path, width=160, height=90, sample_frames=[4, 8], on_frame=broken)
+    path.unlink()
