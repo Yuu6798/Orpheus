@@ -4002,6 +4002,29 @@
       "limitations": ["プロセス起動からのピークを Windows の GetProcessMemoryInfo で取得し、MB は10進表記。OS・画像サイズと入力の並びに依存。別の負荷が高い試行では8.37→11.02秒。速度改善は示せない。"],
       "not_measured": ["本人の採否、ほかの作品での効果、素材の準備や仕上げを含む制作費用"],
       "source": "ローカルの原記録、実測値、成果物のハッシュを照合。素材と個別ログは非公開。"
+    },
+    {
+      "id": "eval.mv_draft.encode_choice.2026-12-15",
+      "date": "2026-12-15",
+      "recorded_on": "2026-12-15",
+      "kind": "records_review",
+      "question": "試写用の圧縮選択肢は書き出し時間、容量、数値上の画質をどう変えるか",
+      "targets": ["workflow.lyric_mv_draft", "mv.fx.draft"],
+      "design": "5880d55a、Windows、2論理CPU、同じ89.57秒の配置（縦書き4行・横書き9行）・AAC 320k・検査付き試写。標準の medium CRF17 と任意の faster CRF15 を各3回、先後を交互にして uv 起動から測定。別CPUで制作比較も実行。画質は別途、同じ非圧縮 BT.709 YUV420 を基準に全コマと合成360コマで確認。",
+      "results": [
+        {"metric": "elapsed", "label": "起動から検査・試写画像を含む終了まで", "unit": "秒", "stat": "平均", "with": 57.5764, "without": 84.8091, "ratio": 0.68, "pairs": [{"with": 47.6135, "without": 61.817}, {"with": 55.9052, "without": 92.7754}, {"with": 69.2106, "without": 99.8349}]},
+        {"metric": "video_bytes", "label": "音声を含むMP4", "unit": "bytes", "stat": "平均", "with": 72425634, "without": 59485560, "ratio": 1.22, "pairs": [{"with": 72425634, "without": 59485560}, {"with": 72425634, "without": 59485560}, {"with": 72425634, "without": 59485560}]},
+        {"metric": "source_ssim", "label": "実素材 SSIM", "unit": "指数", "stat": "2687コマ", "with": 0.987059, "without": 0.986965, "ratio": 1.0},
+        {"metric": "source_low_5pct", "label": "実素材 SSIM の下位5%点", "unit": "指数", "stat": "2687コマ", "with": 0.982173, "without": 0.981529, "ratio": 1.0},
+        {"metric": "source_psnr", "label": "実素材 PSNR", "unit": "dB", "stat": "2687コマ", "with": 43.72, "without": 43.124, "ratio": 1.01},
+        {"metric": "stress_ssim", "label": "合成素材 SSIM", "unit": "指数", "stat": "360コマ", "with": 0.990308, "without": 0.987171, "ratio": 1.0},
+        {"metric": "stress_low_5pct", "label": "合成素材 SSIM の下位5%点", "unit": "指数", "stat": "360コマ", "with": 0.974408, "without": 0.964947, "ratio": 1.01},
+        {"metric": "stress_psnr", "label": "合成素材 PSNR", "unit": "dB", "stat": "360コマ", "with": 44.035, "without": 42.75, "ratio": 1.03}
+      ],
+      "headline": "試写は平均84.8→57.6秒（32.1%減）、MP4は59.5→72.4 MB（21.8%増）。音声パケット・描画記録は同一。圧縮後の映像は異なる。",
+      "limitations": ["複数設定から探索した結果で、全作品の画質・容量を保証しない。実素材の平均SSIMは0.986965→0.987059だが、合成の一部ではわずかに低下。既定値は維持。", "この測定は設定を決めた後の試写だけ。別に測った復号短縮や制作全体の効果との足し算はできない。"],
+      "not_measured": ["本人の採否、ほかの作品での効果、素材の準備や仕上げを含む制作費用"],
+      "source": "ローカルの原記録、実測値、成果物のハッシュを照合。素材と個別ログは非公開。"
     }
   ]
 }

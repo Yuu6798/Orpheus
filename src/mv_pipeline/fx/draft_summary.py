@@ -146,7 +146,7 @@ def delivery(result):
     lines = [
         f"全編復号済み {result['video']} / {Path(result['report']).name} / 採否未決",
         f"{_geometry(result)} {vid['codec']} {vid['pix_fmt']} {vid['matrix']}/{vid['range']} "
-        f"CRF {result['crf']} / {aud['codec']} {aud['sample_rate']}Hz {aud['channels']}ch {result['audio_bitrate']}指定",
+        f"{result['encode_preset']} CRF {result['crf']} / {aud['codec']} {aud['sample_rate']}Hz {aud['channels']}ch {result['audio_bitrate']}指定",
         f"音源 {samples}/{rate}={samples / rate:.6f}s → 復号 {aud['decoded_s']}s / 先頭0秒・音量変更とフェードなし",
         _camera(len(cuts), sum(c["xfade_frames"] > 0 for c in cuts), {c["move"] for c in cuts}),
         f"全{len(lyrics)}行 描画区間一致 [ceil(開始×fps),ceil(終了×fps)) / {result['lyric_motion']} / "

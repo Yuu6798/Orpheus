@@ -390,10 +390,11 @@ def _layout_review(plan, drawn):
     return warnings, moved, changes
 
 
-def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started, review):
+def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started, review, encode_preset):
     audio = {"path": plan.audio, "start": 0.0, "duration": plan.samples / plan.rate,
              "fade_in": 0, "fade_out": 0, "bitrate": audio_bitrate}
-    render_log = encode.write_video(staged / VIDEO, frames, plan.size, float(plan.fps), crf, plan.frames, audio)
+    render_log = encode.write_video(staged / VIDEO, frames, plan.size, float(plan.fps), crf, plan.frames, audio,
+                                    preset=encode_preset)
     verify_started = time.monotonic()
     check = _verify(staged / VIDEO, plan, drawn)
     verify_seconds = round(time.monotonic() - verify_started, 3)
@@ -424,7 +425,7 @@ def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started
         "technical_pass": True, "human_review": "pending", "warnings": warnings,
         "lyric_motion": plan.motion, "repositioned_lines": moved, "review_points": changes,
         "frames": plan.frames, "fps": float(plan.fps), "size": list(plan.size),
-        "crf": crf, "audio_bitrate": audio_bitrate,
+        "crf": crf, "audio_bitrate": audio_bitrate, "encode_preset": encode_preset,
         "seconds": round(time.monotonic() - started, 3),
         "timing_scope": "through staged video verification and review sheet",
         "encode_seconds": render_log["seconds"], "verify_seconds": verify_seconds, "verification": check,
@@ -631,10 +632,13 @@ def _render_comparison(
 def render(
     material, out, *, font=None, layout=None, crf=17, audio_bitrate="192k", sheet_only=False, force=False,
     motion="flow", compare_layouts=None, guides=False, review=False, place_lines=None, show_lines=None,
+    encode_preset="medium",
 ):
     """Stage and verify privately, then replace only the named outputs under a project lock."""
     started = time.monotonic()
     require(type(crf) is int and 0 <= crf <= 51, "--crf は 0〜51 の整数にしてください")
+    require(encode_preset in encode.VIDEO_PRESETS,
+            f"--encode-preset は {', '.join(encode.VIDEO_PRESETS)} から指定してください")
     require(audio_bitrate in encode.AUDIO_BITRATES,
             f"--audio-bitrate は {', '.join(encode.AUDIO_BITRATES)} から指定してください")
     require(compare_layouts is None or sheet_only, "--compare-layouts は --sheet-only と一緒に指定してください")
@@ -699,7 +703,7 @@ def render(
                 for line in plan.lines
             }
             frames = _frame_stream(plan, None if review else sheet, drawn, False)
-            result = _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started, review)
+            result = _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started, review, encode_preset)
         for path, digest in plan.inputs.items():
             require(fingerprint(path) == digest, f"描画中に入力が変わりました: {path}")
         if sheet_only:
