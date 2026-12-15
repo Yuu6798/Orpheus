@@ -58,10 +58,16 @@ def test_draft_communicates_dependencies_and_keeps_the_full_workflow_available()
                             ("下書きの字幕の出方", "mv.fx.draft"),
                             ("カットをまたぐ字幕の位置", "mv.fx.draft"),
                             ("mv fx draft", "mv.fx.draft"),
+                            ("試写のコピー", "mv.fx.draft-copy"),
                             ("口パクの下書き", "mv.mora-draft")]:
         assert search_catalog(catalog, query, limit=1)["results"][0]["item"]["id"] == expected
     workflow = get_item(catalog, "workflow.lyric_mv_draft")
     cli = get_item(catalog, "mv.fx.draft")
+    copy = get_item(catalog, "mv.fx.draft-copy")
+    assert copy["entrypoint"]["docs"] == workflow["docs"]
+    assert copy["requires"]["extras"] == []
+    assert copy["requires"]["network"]["mode"] == copy["requires"]["external_process"]["mode"] == "never"
+    assert copy["requires"]["tools"] == []
     assert _installed_starters(workflow)[0]["commands"] == [
         ["orpheus-mv", "fx", "draft", "MATERIAL", "OUT", "--font", "FONT"]]
     assert cli["requires"]["extras"] == ["fx"]

@@ -11,9 +11,9 @@ from PIL import Image, ImageDraw, ImageFont
 from .. import media, process
 from ..io import PipelineError, sha256
 from ..validate import require
+from .draft_files import LYRIC_SHEET
 from .draft_input import Plan
 
-LYRIC_SHEET = "draft.lyrics.jpg"
 MAX_LINES = 36
 
 
