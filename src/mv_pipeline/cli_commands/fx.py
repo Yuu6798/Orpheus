@@ -32,7 +32,7 @@ def _fx_parser(commands):
     draft.add_argument("out", type=Path, help="素材の外にある出力先")
     draft.add_argument("--font", type=Path, help="書体ファイル（省略時は素材内の fonts/ に 1 つ置く）")
     draft.add_argument("--layout", type=Path,
-                       help="字幕位置（placements / line_placements）や保護範囲（avoid / source_avoid）を指定する JSON")
+                       help="字幕位置（行別 line_placements は vertical-right/vertical-left も可）、placements、保護枠 avoid/source_avoid の JSON")
     draft.add_argument("--compare-layouts", nargs="+", metavar="LAYOUT",
                        help="--sheet-only と併用: 複数候補（auto/bottom/top/flow/slide または JSON）を全歌詞行で一括比較")
     draft.add_argument("--guides", action="store_true",
@@ -45,6 +45,9 @@ def _fx_parser(commands):
                        help="AAC 音声のビットレート（既定 192k。高音質は 320k）")
     draft.add_argument("--review", action="store_true",
                        help="MP4 からカット一覧と歌詞の開始・中央・最終コマを抜粋し、原音と波形を照合する")
+    draft.add_argument("--brief", action="store_true", help="配置や書き出し結果と警告を短いテキストで表示する")
+    draft.add_argument("--place-lines", nargs="+", action="append", metavar="VALUE",
+                       help="位置名 歌詞行ID… の順に指定。複数回可。例: --place-lines vertical-right P01 P02")
     draft.add_argument("--force", action="store_true", help="正常に作成できたら同名の出力を置き換える")
     quick = sub.add_parser("quick", help="one image -> a ready-to-render set: shot spec, timeline, hooks and plan.md "
                                          "(close-up, move along a line, impact, pull back, fade). Experimental")
@@ -222,7 +225,11 @@ def fx_command(args):
             args.material, args.out, font=args.font, layout=args.layout, crf=args.crf,
             audio_bitrate=args.audio_bitrate, sheet_only=args.sheet_only, force=args.force,
             motion=args.lyric_motion, compare_layouts=args.compare_layouts, guides=args.guides, review=args.review,
+            place_lines=args.place_lines,
         )
+        if args.brief:
+            from ..fx import draft_summary
+            return draft_summary.preview(result) if args.sheet_only else draft_summary.delivery(result)
         if args.sheet_only:
             return result
         check = result["verification"]

@@ -53,7 +53,7 @@ def _audio_comparison(original: Path, encoded: Path):
             "rms_ratio": round(math.sqrt(bb / aa), 6) if aa > 1e-8 else None}
 
 
-def _tag(key: str, prefix: str, index: int) -> str:
+def label_id(key: str, prefix: str, index: int) -> str:
     if key.isascii() and key.isprintable() and len(key) <= 12:
         return key
     return f"{prefix}{index + 1:02d}"
@@ -78,7 +78,7 @@ def _decoded_sheets(plan: Plan, video: Path, overview, dst: Path):
         frames = [line.start, (line.start + line.end - 1) // 2, line.end - 1]
         samples.append({"line": line.id, "frames": frames})
         for col, index in enumerate(frames):
-            slots.setdefault(index, []).append((row, col, _tag(line.id, "L", int(i))))
+            slots.setdefault(index, []).append((row, col, label_id(line.id, "L", int(i))))
 
     picks = sorted(set(slots) | set(overview.samples))
     selection = "+".join(f"eq(n\\,{i})" for i in picks)
@@ -91,7 +91,7 @@ def _decoded_sheets(plan: Plan, video: Path, overview, dst: Path):
             if index in slots:
                 tile = Image.fromarray(frame).resize((tw, th), Image.Resampling.LANCZOS)
                 cut_i = bisect_right(plan.cuts, index, key=lambda cut: cut.end)
-                cut_tag = _tag(plan.cuts[cut_i].id, "C", cut_i)
+                cut_tag = label_id(plan.cuts[cut_i].id, "C", cut_i)
                 for row, col, line_tag in slots[index]:
                     x, y = col * cell_w, row * cell_h + 5
                     image.paste(tile, (x + (cell_w - tw) // 2, y))
