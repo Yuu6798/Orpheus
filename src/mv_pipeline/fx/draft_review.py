@@ -12,7 +12,6 @@ from .. import media, process
 from ..io import PipelineError, sha256
 from ..validate import require
 from .draft_input import Plan
-from .probe import RawFrames
 
 LYRIC_SHEET = "draft.lyrics.jpg"
 MAX_LINES = 36
@@ -72,56 +71,58 @@ def fit_label(text, font, width):
     return ""
 
 
-def _decoded_sheets(plan: Plan, video: Path, overview, dst: Path):
-    """Use one sequential decode for both sheets; never put a label on top of lyrics."""
-    count = min(len(plan.lines), MAX_LINES)
-    selected = np.linspace(0, len(plan.lines) - 1, count, dtype=int)
-    width, height = plan.size
-    scale = min(416 / width, 270 / height)
-    tw, th = max(1, round(width * scale)), max(1, round(height * scale))
-    cell_w, cell_h = max(tw + 10, 220), th + 32
-    image = Image.new("RGB", (3 * cell_w, count * cell_h), (19, 20, 30))
-    draw = ImageDraw.Draw(image)
-    font = ImageFont.load_default(size=14)
-    slots: dict[int, list[tuple[int, int, str]]] = {}
-    samples = []
-    for row, i in enumerate(selected):
-        line = plan.lines[i]
-        # A one-frame line still needs three labelled cells, but only one input frame.
-        frames = [line.start, (line.start + line.end - 1) // 2, line.end - 1]
-        samples.append({"line": line.id, "frames": frames})
-        for col, index in enumerate(frames):
-            slots.setdefault(index, []).append((row, col, label_id(line.id, "L", int(i))))
+class ReviewSheets:
+    """Build two sheets from a single verified decode, with labels outside the picture."""
 
-    picks = sorted(set(slots) | set(overview.samples))
-    selection = "+".join(f"eq(n\\,{i})" for i in picks)
-    raw = RawFrames(video, (height, width, 3), ["-fps_mode", "passthrough"], f"select={selection}", "rgb24")
-    try:
-        for index in picks:
-            frame = raw.read()
-            if index in overview.samples:
-                overview.add(index, frame, plan.fps)
-            if index in slots:
-                tile = Image.fromarray(frame).resize((tw, th), Image.Resampling.LANCZOS)
-                cut_i = bisect_right(plan.cuts, index, key=lambda cut: cut.end)
-                cut_tag = label_id(plan.cuts[cut_i].id, "C", cut_i)
-                for row, col, line_tag in slots[index]:
-                    x, y = col * cell_w, row * cell_h + 5
-                    image.paste(tile, (x + (cell_w - tw) // 2, y))
-                    stage = ("IN", "MID", "OUT")[col]
-                    note = fit_label(f"{line_tag}  {stage}  /  {cut_tag}  f{index}", font, cell_w - 12)
-                    draw.text((x + 6, y + th + 5), note,
-                              font=font, fill=(160, 224, 218) if col != 1 else (232, 235, 248))
-        require(not raw.proc.read(1) and raw.proc.wait() == 0, "動画から指定したコマを抽出できません")
-    finally:
-        raw.close()
-    image.save(dst, quality=93, subsampling=0)
-    return samples
+    def __init__(self, plan: Plan, overview):
+        count = min(len(plan.lines), MAX_LINES)
+        selected = np.linspace(0, len(plan.lines) - 1, count, dtype=int)
+        width, height = plan.size
+        scale = min(416 / width, 270 / height)
+        tw, th = max(1, round(width * scale)), max(1, round(height * scale))
+        cell_w, cell_h = max(tw + 10, 220), th + 32
+        image = Image.new("RGB", (3 * cell_w, count * cell_h), (19, 20, 30))
+        draw = ImageDraw.Draw(image)
+        font = ImageFont.load_default(size=14)
+        slots: dict[int, list[tuple[int, int, str]]] = {}
+        samples = []
+        for row, i in enumerate(selected):
+            line = plan.lines[i]
+            # A one-frame line still needs three labelled cells, but only one input frame.
+            frames = [line.start, (line.start + line.end - 1) // 2, line.end - 1]
+            samples.append({"line": line.id, "frames": frames})
+            for col, index in enumerate(frames):
+                slots.setdefault(index, []).append((row, col, label_id(line.id, "L", int(i))))
+        self.plan, self.overview = plan, overview
+        self.image, self.draw, self.font = image, draw, font
+        self.tile, self.cell = (tw, th), (cell_w, cell_h)
+        self.slots, self.samples = slots, samples
+        self.picks = sorted(set(slots) | set(overview.samples))
+
+    def add(self, index, frame):
+        plan, overview, slots = self.plan, self.overview, self.slots
+        image, draw, font = self.image, self.draw, self.font
+        tw, th = self.tile
+        cell_w, cell_h = self.cell
+        if index in overview.samples:
+            overview.add(index, frame, plan.fps)
+        if index in slots:
+            tile = Image.fromarray(frame).resize((tw, th), Image.Resampling.LANCZOS)
+            cut_i = bisect_right(plan.cuts, index, key=lambda cut: cut.end)
+            cut_tag = label_id(plan.cuts[cut_i].id, "C", cut_i)
+            for row, col, line_tag in slots[index]:
+                x, y = col * cell_w, row * cell_h + 5
+                image.paste(tile, (x + (cell_w - tw) // 2, y))
+                stage = ("IN", "MID", "OUT")[col]
+                note = fit_label(f"{line_tag}  {stage}  /  {cut_tag}  f{index}", font, cell_w - 12)
+                draw.text((x + 6, y + th + 5), note,
+                          font=font, fill=(160, 224, 218) if col != 1 else (232, 235, 248))
 
 
-def collect(plan: Plan, video: Path, overview, drawn: dict):
+def collect(plan: Plan, video: Path, sheets: ReviewSheets, drawn: dict):
     sheet = video.with_name(LYRIC_SHEET)
-    samples = _decoded_sheets(plan, video, overview, sheet)
+    sheets.image.save(sheet, quality=93, subsampling=0)
+    samples = sheets.samples
     sampled = {item["line"] for item in samples}
     heights = {line.id: drawn[line.id]["ink_height_px"] for line in plan.lines}
     return {

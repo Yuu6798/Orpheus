@@ -94,16 +94,20 @@ def decode(path, stream):
     """stream ('v' | 'a') の最初のストリームを全復号する。{"ok", "frames", "seconds", "error"}。"""
     result = _ffmpeg(["-v", "error", "-xerror", "-progress", "pipe:1", "-nostats", "-i", str(path),
                       "-map", f"0:{stream}:0", "-f", "null", "-"])
-    values = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
-    error = result.stderr.strip()
-    ok = result.returncode == 0 and not error
+    return _decode_status(result.stdout, result.stderr, result.returncode)
+
+
+def _decode_status(progress, stderr, returncode):
+    values = dict(line.split("=", 1) for line in progress.splitlines() if "=" in line)
+    error = stderr.strip()
+    ok = returncode == 0 and not error
     try:
         frames = int(values.get("frame", "0"))
         seconds = int(values.get("out_time_us", "0")) / 1e6
     except ValueError:
         frames, seconds, ok = 0, 0.0, False
     return {"ok": ok, "frames": frames, "seconds": seconds,
-            "error": None if ok else (error[-400:] or f"ffmpeg が終了コード {result.returncode} で失敗しました")}
+            "error": None if ok else (error[-400:] or f"ffmpeg が終了コード {returncode} で失敗しました")}
 
 
 class RawFrames:
@@ -143,8 +147,43 @@ class RawFrames:
             self.errors.close()
 
 
+def _sampled_decode(path, width, height, picks, on_frame):
+    """Count *every* frame on output 0 while tapping a few RGB samples on output 1."""
+    indices = sorted(set(picks))
+    if not all(type(i) is int and i >= 0 for i in indices) or on_frame is None:
+        raise ValueError("抜粋には 0 以上のコマ番号と受取用の関数が必要です")
+    select = "+".join(f"eq(n\\,{i})" for i in indices)
+    # Progress reports the first video output. Keep the null sink first and unfiltered.
+    # A separate progress file avoids mixing text into RGB or masking decoder errors.
+    with tempfile.TemporaryDirectory(prefix="orpheus-decode-") as tmp:
+        progress = Path(tmp) / "progress.txt"
+        options = ["-xerror", "-progress", str(progress), "-nostats", "-map", "0:v:0", "-f", "null", "-",
+                   "-map", "0:v:0", "-fps_mode", "passthrough"]
+        raw = RawFrames(path, (height, width, 3), options, f"select={select}", "rgb24")
+        try:
+            for index in indices:
+                try:
+                    frame = raw.read()
+                except RecoveryError:
+                    raise
+                except PipelineError as error:
+                    return {"ok": False, "frames": 0, "seconds": 0.0, "error": str(error)[:400]}
+                on_frame(index, frame)
+            if raw.proc.read(1):
+                return {"ok": False, "frames": 0, "seconds": 0.0, "error": "指定外のコマを受け取りました"}
+            status = raw.proc.wait()
+            raw.errors.seek(0)
+            errors = raw.errors.read(400).decode("utf-8", "replace")
+            data = progress.read_text(encoding="utf-8") if progress.exists() else ""
+            if not data.rstrip().endswith("progress=end"):
+                errors = errors or "全編の復号完了を確認できません"
+            return _decode_status(data, errors, status)
+        finally:
+            raw.close()
+
+
 def check_video(path, *, width=None, height=None, fps=None, frames=None, audio=None, audio_s=None, bt709=False,
-                fps_unreadable_ok=False):
+                fps_unreadable_ok=False, sample_frames=(), on_frame=None):
     """動画の構造検査。指定した項目だけを照合し、動画の不備は `failures` に集める。処理の時間切れは例外で伝える。
 
     fps:     期待 fps。動画から fps を読めないときは不合格。fps_unreadable_ok=True なら、読めないときだけ
@@ -152,6 +191,7 @@ def check_video(path, *, width=None, height=None, fps=None, frames=None, audio=N
     frames:  期待フレーム数。整数なら一致、(最小, 最大) ならその範囲（legacy の `-shortest` 許容）。
     audio:   True なら音声ストリームが必須、False なら不要、None なら問わない。
     audio_s: 復号した音声の尺（秒）の期待値。許容 = 1 フレーム + AAC の 1 パケット (1024 サンプル)。
+    sample_frames: 抜粋するコマ番号。指定寸法と映像が一致した場合だけ on_frame(番号, RGB) を呼ぶ。
     bt709:   True なら fx の出力契約（bt709・tv・yuv420p のタグ）を要求する。
     """
     failures = []
@@ -162,7 +202,10 @@ def check_video(path, *, width=None, height=None, fps=None, frames=None, audio=N
     except PipelineError as error:  # 壊れた動画は例外でなく不合格として記録する（manifest に残す）
         return {"pass": False, "failures": [str(error)[:400]], "decode_ok": False, "frames": 0, "video": None, "audio": None}
     video, sound = info["video"], info["audio"]
-    run = decode(path, "v")
+    if sample_frames and (video["width"], video["height"]) == (width, height):
+        run = _sampled_decode(path, width, height, sample_frames, on_frame)
+    else:
+        run = decode(path, "v")
     if not run["ok"]:
         failures.append(f"復号エラー: {run['error']}")
     if (width is not None and video["width"] != width) or (height is not None and video["height"] != height):
