@@ -147,12 +147,22 @@ class RawFrames:
             self.errors.close()
 
 
+def _select_expression(indices):
+    # FFmpeg 9 rejects a flat chain of 101 eq() terms. Review sheets can request
+    # 36 cut frames plus 3 frames for each of 36 lines. Limit expression depth
+    # without dropping picks or running another decoder.
+    if len(indices) <= 32:
+        return "+".join(f"eq(n\\,{i})" for i in indices)
+    mid = len(indices) // 2
+    return f"({_select_expression(indices[:mid])})+({_select_expression(indices[mid:])})"
+
+
 def _sampled_decode(path, width, height, picks, on_frame):
     """Count *every* frame on output 0 while tapping a few RGB samples on output 1."""
     indices = sorted(set(picks))
     if not all(type(i) is int and i >= 0 for i in indices) or on_frame is None:
         raise ValueError("抜粋には 0 以上のコマ番号と受取用の関数が必要です")
-    select = "+".join(f"eq(n\\,{i})" for i in indices)
+    select = _select_expression(indices)
     # Progress reports the first video output. Keep the null sink first and unfiltered.
     # A separate progress file avoids mixing text into RGB or masking decoder errors.
     with tempfile.TemporaryDirectory(prefix="orpheus-decode-") as tmp:
