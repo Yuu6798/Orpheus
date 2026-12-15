@@ -6,6 +6,7 @@ import tempfile
 import time
 from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -149,6 +150,12 @@ def _tile_size(size, *, detail=False, candidates=0):
 def _background_at(plan: Plan, cut_idx: int, frame_idx: int, plate_cache: dict[Path, np.ndarray]) -> np.ndarray:
     """Render exact background frame at frame_idx (including xfade from previous cut) without full-stream decode."""
     cut = plan.cuts[cut_idx]
+    # Samples advance in time. Only an active dissolve can still need the previous plate.
+    needed = {cut.image}
+    if cut_idx and frame_idx < cut.start + cut.fade:
+        needed.add(plan.cuts[cut_idx - 1].image)
+    for path in plate_cache.keys() - needed:
+        del plate_cache[path]
     if cut.image not in plate_cache:
         plate_cache[cut.image] = _plate(cut, plan.inputs[cut.image])
     plate = plate_cache[cut.image]
@@ -246,8 +253,9 @@ class _Sheet:
         ImageDraw.Draw(self.image).text((x + 2, y + self.height + 5), label, fill=(228, 233, 247), font=self.font)
 
 
-def _frame_stream(plan, sheet, drawn, preview):
-    glyph = typesetter(plan)
+def _frame_stream(plan, sheet, drawn, preview, glyph=None):
+    if glyph is None:
+        glyph = typesetter(plan)
     previous = None
     active = 0
     samples = sorted(sheet.samples) if sheet is not None else []
@@ -526,21 +534,24 @@ def _render_comparison(
     draw = ImageDraw.Draw(sheet_im)
     font = ImageFont.load_default(size=13)
 
-    typesetters = []
+    # All candidates share one input, font and canvas. Only the writing direction
+    # changes the glyph bitmap. Keep the placement and protection records separate.
+    shared = typesetter(base_plan)
+
+    def glyph(line):
+        return shared(replace(line, placement="vertical-right" if line.placement in VERTICAL else None))
+
+    line_index = {line.id: i for i, line in enumerate(base_plan.lines)}
     drawns: list[dict[str, dict[str, Any]]] = []
     for col_i, (label, c_plan) in enumerate(candidates):
         gx = col_i * (tw + 8) + 8
         head = label if label.isascii() else f"cand-{col_i + 1}"
         draw.text((gx, 9), f"[{col_i + 1}] {head} ({c_plan.motion})", fill=(130, 236, 212), font=font)
-        g_fn = typesetter(c_plan)
         c_drawn: dict[str, dict[str, Any]] = {
             ln.id: {"id": ln.id, "start_s": ln.start_s, "end_s": ln.end_s,
                     "first_frame": None, "last_frame": None, "drawn_frames": 0, "cuts": {}}
             for ln in c_plan.lines
         }
-        for ln in c_plan.lines:
-            c_drawn[ln.id]["cuts"].update(positions(ln, g_fn(ln), c_plan))
-        typesetters.append(g_fn)
         drawns.append(c_drawn)
 
     plate_cache: dict[Path, np.ndarray] = {}
@@ -555,8 +566,9 @@ def _render_comparison(
             l_tag = "-"
             line_obj = None
             if line_id is not None:
-                l_idx, line_obj = next((i, ln) for i, ln in enumerate(c_plan.lines) if ln.id == line_id)
-                paint(frame, frame_idx, line_obj, cut, typesetters[col_i](line_obj), c_plan, drawns[col_i][line_id])
+                l_idx = line_index[line_id]
+                line_obj = c_plan.lines[l_idx]
+                paint(frame, frame_idx, line_obj, cut, glyph(line_obj), c_plan, drawns[col_i][line_id])
                 loc = drawns[col_i][line_id]["cuts"][cut.id]
                 placement = loc["placement"]
                 overlaps = bool(loc["overlaps_avoid"])
@@ -573,6 +585,13 @@ def _render_comparison(
                       fill=(255, 160, 130) if overlaps else (228, 233, 247), font=font)
 
     sheet_im.save(staged_preview, quality=92)
+    # paint() plans every cut of a sampled line. Still check lines with no tile,
+    # in row order so horizontal and vertical candidates can share cached glyphs.
+    for index, ln in enumerate(base_plan.lines):
+        for (_, c_plan), c_drawn in zip(candidates, drawns):
+            if not c_drawn[ln.id]["cuts"]:
+                current = c_plan.lines[index]
+                c_drawn[ln.id]["cuts"].update(positions(current, glyph(current), c_plan))
     summaries: list[dict[str, Any]] = []
     for (label, c_plan), c_drawn in zip(candidates, drawns):
         warns, moved, changes = _layout_review(c_plan, c_drawn)
@@ -668,7 +687,7 @@ def render(
                 for line in plan.lines
             }
             glyph_fn = typesetter(plan)
-            for _ in _frame_stream(plan, sheet, drawn, True):
+            for _ in _frame_stream(plan, sheet, drawn, True, glyph_fn):
                 pass
             for path, digest in plan.inputs.items():
                 require(fingerprint(path) == digest, f"描画中に入力が変わりました: {path}")
