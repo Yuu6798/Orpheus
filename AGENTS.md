@@ -2,10 +2,10 @@
 
 `uv run` が「Required uv version >=0.13.5」で止まったら、`which -a uv` で 0.13.5 以上の uv を探してフルパスで使う（`uv self update` はしない）。
 
-- 対応する手順が分からず依頼の目的から道具を探すときは、ソースや自前スクリプトへ進む前に `uv run orpheus search "目的" --limit 3 --brief` を実行する（候補ごとの id・成熟度・要約・資料・使えるか・starters だけを出す）。詳しくは `uv run orpheus show ID`（`parameters.status`・`requires.tool_requirements` など）。目的に合う `docs/recipes/` があれば、`docs/` の全体より先にそれを読む（一枚の画像から動画: `docs/recipes/one-image.md`。一枚の画像から短い動画を作るだけなら、MV 用のスキル（orpheus-mv-build）と README は読まなくてよい。複数の静止画から歌詞付きの縦の短い動画: `docs/recipes/stills-shorts.md`）。workflow に `starters` があれば自前スクリプトより先に既存例を使い、`model3d ops` と対応する `docs/` の節は、要る道具の分だけ読む（`docs/capabilities.md`）。
+- 対応する手順が分からず依頼の目的から道具を探すときは、ソースや自前スクリプトへ進む前に `uv run orpheus search "目的" --limit 3 --brief` を実行する（候補ごとの id・成熟度・要約・資料・使えるか・starters だけを出す）。引数や前提は `uv run orpheus show ID --brief`（履歴も要るときは `--brief` を外す）。目的に合う `docs/recipes/` があれば、`docs/` の全体より先にそれを読む（一枚の画像から動画: `docs/recipes/one-image.md`。一枚の画像から短い動画を作るだけなら、MV 用のスキル（orpheus-mv-build）と README は読まなくてよい。複数の静止画から歌詞付きの縦の短い動画: `docs/recipes/stills-shorts.md`）。workflow に `starters` があれば自前スクリプトより先に既存例を使い、`model3d ops` と対応する `docs/` の節は、要る道具の分だけ読む（`docs/capabilities.md`）。
 - 資料はファイル全体を開かない。道具の節は `uv run orpheus docs ID [ID …] --text` で読む（要る道具はまとめて 1 回で。見出しの一覧は `--toc`、節を名指すなら `uv run orpheus docs docs/FILE.md --section 見出し --text`）。
 - カット表・時刻付き歌詞・絵・音源からの下書きは `workflow.lyric_mv_draft`（実験的）。まず素材の指示書を読む。入力形式・保護枠は `docs/recipes/lyric-mv-draft.md`。
-  1. `uv run --no-sync mv fx draft MATERIAL WORK --sheet-only --placement-pages --brief`。歌詞を作業ログに出せるときは `--brief` を `--show-cues` に替え、カット表と歌詞の時刻・動き・見せ場・字高をまとめて確認。省略や不明点は元の JSON で確認する。
+  1. `uv run --no-sync mv fx draft MATERIAL WORK --sheet-only --placement-pages --brief`。カット表・歌詞を初めて確認し、作業ログに残せるときは `--brief` を `--show-cues` に替える。元の秒数と描画区間、動き・見せ場・字高を一度に確認し、省略分や独自欄は元の JSON を参照。既に両表を読んだ場合は `--brief` で配置を確認する。
   2. `WORK/layout.jpg` の水色は上下、黄は左右の縦書き。迷う行は対応する `layout.01.jpg` などで4配置を見比べ、顔や見せ場を外す。図だけなら `--placement-map` に替え、特定の行は別の出力先で `--show-lines 行ID`。
   3. `uv run --no-sync mv fx draft MATERIAL WORK --review --brief --audio-bitrate 320k --encode-preset faster --crf 15` に変更点（例 `--place-lines top 行ID --place-lines vertical-right 行ID 行ID`）を追加。容量優先なら末尾の圧縮指定2つを外す。
   4. 全編復号・原音照合・時刻と配置は要約と `report.json`、絵と歌詞の出入りは MP4 の抜粋 `draft.jpg`・`draft.lyrics.jpg` で確認。警告箇所は調べる。顔や歌唱との同期は自動判定しない。
