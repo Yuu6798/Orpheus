@@ -169,6 +169,7 @@ PR の本文だけに書いた結果は、資料を読んで動くエージェ�
 | `eval.mv_draft.caption_checks.2026-12-14` | 2026-12-14 | 行別に字幕を描いた 3 件の下書きで、同じ透明画像の再展開を減らすと、確認と合成はどれだけ変わるか | 字幕合成から音付き MP4 まで 3 件合計 516.0 → 295.7 秒（42.7% 短縮）。全 3 件で元の MP4 と一致。別に測った工程確認は 72.1% 短縮。 | `mv.workflow.check`・`mv.overlay`・`mv.deliver.join`・`mv.gate.timeline`・`mv.gate.check`・`workflow.lyric_mv_fx` |
 | `eval.mv_draft.draft_cli.2026-12-14` | 2026-12-14 | 下書き用コマンドがある版で、Orpheus の有無による制作負荷の差はどれくらいか（819b2bb5） | 技術検査 6/6 本通過。利用不可側に比べ、利用可側の平均時間 38.3%減、平均総トークン 16.8%減。人の判定は未実施。 | `workflow.lyric_mv_draft`・`mv.fx.draft` |
 | `eval.mv_draft.draft_cli.2026-12-15` | 2026-12-15 | 下書き用コマンドがある版で、Orpheus の有無による制作負荷の差はどれくらいか（6e9ceca3） | 技術検査 6/6 本通過。利用不可側に比べ、利用可側の平均時間 38.0%減、平均総トークン 12.2%減。人の判定は未実施。 | `workflow.lyric_mv_draft`・`mv.fx.draft` |
+| `eval.mv_draft.preview_memory.2026-12-15` | 2026-12-15 | 配置の候補比較で、背景の保持と字形の作成を減らすと何が変わるか | 最大ワーキングセットの平均は599→241 MB（59.7%減）。12回のJPEGは同一。実時間は平均8.94→8.97秒。 | `workflow.lyric_mv_draft`・`mv.fx.draft` |
 
 ## 口形と文字の速度を固定した 2 版で比較する（2026-12-13）
 
