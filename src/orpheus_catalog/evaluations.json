@@ -3934,6 +3934,56 @@
         "参加者を新たに分けた制作全体の所要時間やトークン、知覚品質、採否"
       ],
       "source": "手元で固定版のコードなど 230 ファイルを Git と照合。JSON 11 件、Markdown 6 件は出力先のみを置換して比較し、JPEG 24 件と合成後の RGB は SHA-256 で照合。比較時の映像と音付き MP4 も、両版で再度書き出したファイルの SHA-256 と照合。"
+    },
+    {
+      "id": "eval.mv_draft.draft_cli.2026-12-14",
+      "date": "2026-12-14",
+      "recorded_on": "2026-12-15",
+      "kind": "paired_agent_run",
+      "question": "下書き用コマンドがある版で、Orpheus の有無による制作負荷の差はどれくらいか（819b2bb5）",
+      "targets": ["workflow.lyric_mv_draft", "mv.fx.draft"],
+      "design": "固定版 819b2bb51b4a864b22bd3bfcbd3bf45dde8334e6。Windows、codex-cli 0.177.4、gpt-6.3-astra / persistent。同じ素材（89.57 秒、24 カット、歌詞 13 行）と依頼文を使い、新規参加者を 2 者同時に 3 組。開始差は最大 10.49 ms。各 2 論理 CPU、同じ主要依存と FFmpeg、外部通信を制限。利用可側のみ Orpheus を準備し、経路は指定しない。上限各 60 分、再試行なし。起動から検証・報告を含む終了までを計測し、準備と外部採点は除外。時間と総トークンが双方とも利用不可側より平均 20% 以上少なく、技術検査 6/6 本、人の判定で同等以上 2/3 組を満たす場合に限り支持。",
+      "results": [
+        {"metric": "elapsed_seconds", "label": "起動から終了まで", "unit": "seconds", "stat": "mean", "with": 395.6557, "without": 641.2485, "pairs": [{"with": 402.4412, "without": 659.5241}, {"with": 325.3486, "without": 618.3633}, {"with": 459.1775, "without": 645.858}], "ratio": 0.62},
+        {"metric": "total_tokens", "label": "総トークン（入力と出力の合計、入力のキャッシュを含む）", "unit": "tokens", "stat": "mean", "with": 1423869, "without": 1712060.3333, "pairs": [{"with": 1366868, "without": 1639479}, {"with": 1053860, "without": 1887207}, {"with": 1850879, "without": 1609495}], "ratio": 0.83},
+        {"metric": "new_tokens", "label": "総トークンからキャッシュ入力を引いた値", "unit": "tokens", "stat": "mean", "with": 61138.3333, "without": 82791, "pairs": [{"with": 56916, "without": 74039}, {"with": 59044, "without": 85607}, {"with": 67455, "without": 88727}], "ratio": 0.74},
+        {"metric": "command_calls", "label": "完了したコマンド実行", "unit": "calls", "stat": "mean", "with": 23.6667, "without": 15.3333, "pairs": [{"with": 23, "without": 15}, {"with": 20, "without": 15}, {"with": 28, "without": 16}], "ratio": 1.54},
+        {"metric": "file_change_calls", "label": "完了したファイル変更ツールの呼び出し", "unit": "calls", "stat": "mean", "with": 0.3333, "without": 6.6667, "pairs": [{"with": 0, "without": 7}, {"with": 0, "without": 7}, {"with": 1, "without": 6}], "ratio": 0.05},
+        {"metric": "failed_command_calls", "label": "失敗したコマンド実行", "unit": "calls", "stat": "mean", "with": 0.3333, "without": 0.6667, "pairs": [{"with": 0, "without": 0}, {"with": 1, "without": 1}, {"with": 0, "without": 1}], "ratio": 0.5},
+        {"metric": "technical_pass", "label": "固定検査の通過（各 3 本）", "unit": "videos", "stat": "count", "with": 3, "without": 3},
+        {"metric": "cut_image", "label": "画像一致（各 72 件）", "unit": "cuts", "stat": "count", "with": 72, "without": 72},
+        {"metric": "cut_boundary", "label": "切り替え位置の一致（各 69 件）", "unit": "boundaries", "stat": "count", "with": 69, "without": 69},
+        {"metric": "cut_motion", "label": "カメラ動作の参考一致（各 72 件、合否外）", "unit": "cuts", "stat": "count", "with": 72, "without": 72}
+      ],
+      "headline": "技術検査 6/6 本通過。利用不可側に比べ、利用可側の平均時間 38.3%減、平均総トークン 16.8%減。人の判定は未実施。",
+      "limitations": ["同じ 1 課題を繰り返した結果。他の曲への一般化や版間の因果推定はできない。", "総トークンは入力と出力の合計でキャッシュ済み入力を含む。課金額とは異なる。技術通過は字幕品質や作品採用を意味しない。"],
+      "not_measured": ["本人による匿名判定、素材準備から仕上げまでの全工程、他の作品での再現性"],
+      "source": "非公開の実行記録から全セッションの使用量・開始終了時刻・入力と出力のハッシュ・固定採点器の結果を照合。"
+    },
+    {
+      "id": "eval.mv_draft.draft_cli.2026-12-15",
+      "date": "2026-12-15",
+      "recorded_on": "2026-12-15",
+      "kind": "paired_agent_run",
+      "question": "下書き用コマンドがある版で、Orpheus の有無による制作負荷の差はどれくらいか（6e9ceca3）",
+      "targets": ["workflow.lyric_mv_draft", "mv.fx.draft"],
+      "design": "固定版 6e9ceca38c753cf079995b047747623bda237e1b。Windows、codex-cli 0.177.4、gpt-6.3-astra / persistent。同じ素材（89.57 秒、24 カット、歌詞 13 行）と依頼文を使い、新規参加者を 2 者同時に 3 組。開始差は最大 14.52 ms。各 2 論理 CPU、同じ主要依存と FFmpeg、外部通信を制限。利用可側のみ Orpheus を準備し、経路は指定しない。上限各 60 分、再試行なし。起動から検証・報告を含む終了までを計測し、準備と外部採点は除外。時間と総トークンが双方とも利用不可側より平均 20% 以上少なく、技術検査 6/6 本、人の判定で同等以上 2/3 組を満たす場合に限り支持。",
+      "results": [
+        {"metric": "elapsed_seconds", "label": "起動から終了まで", "unit": "seconds", "stat": "mean", "with": 468.0081, "without": 754.9539, "pairs": [{"with": 373.0112, "without": 709.4601}, {"with": 556.7777, "without": 825.2651}, {"with": 474.2354, "without": 730.1366}], "ratio": 0.62},
+        {"metric": "total_tokens", "label": "総トークン（入力と出力の合計、入力のキャッシュを含む）", "unit": "tokens", "stat": "mean", "with": 2035674.6667, "without": 2319183.3333, "pairs": [{"with": 1560233, "without": 2424239}, {"with": 2250216, "without": 2475997}, {"with": 2296575, "without": 2057314}], "ratio": 0.88},
+        {"metric": "new_tokens", "label": "総トークンからキャッシュ入力を引いた値", "unit": "tokens", "stat": "mean", "with": 96321.6667, "without": 109938.3333, "pairs": [{"with": 78057, "without": 105676}, {"with": 95906, "without": 119525}, {"with": 115002, "without": 104614}], "ratio": 0.88},
+        {"metric": "command_calls", "label": "完了したコマンド実行", "unit": "calls", "stat": "mean", "with": 25, "without": 20.6667, "pairs": [{"with": 22, "without": 23}, {"with": 28, "without": 22}, {"with": 25, "without": 17}], "ratio": 1.21},
+        {"metric": "file_change_calls", "label": "完了したファイル変更ツールの呼び出し", "unit": "calls", "stat": "mean", "with": 0.6667, "without": 9.3333, "pairs": [{"with": 0, "without": 8}, {"with": 2, "without": 14}, {"with": 0, "without": 6}], "ratio": 0.07},
+        {"metric": "failed_command_calls", "label": "失敗したコマンド実行", "unit": "calls", "stat": "mean", "with": 1, "without": 0.6667, "pairs": [{"with": 0, "without": 1}, {"with": 0, "without": 0}, {"with": 3, "without": 1}], "ratio": 1.5},
+        {"metric": "technical_pass", "label": "固定検査の通過（各 3 本）", "unit": "videos", "stat": "count", "with": 3, "without": 3},
+        {"metric": "cut_image", "label": "画像一致（各 72 件）", "unit": "cuts", "stat": "count", "with": 72, "without": 72},
+        {"metric": "cut_boundary", "label": "切り替え位置の一致（各 69 件）", "unit": "boundaries", "stat": "count", "with": 69, "without": 69},
+        {"metric": "cut_motion", "label": "カメラ動作の参考一致（各 72 件、合否外）", "unit": "cuts", "stat": "count", "with": 72, "without": 72}
+      ],
+      "headline": "技術検査 6/6 本通過。利用不可側に比べ、利用可側の平均時間 38.0%減、平均総トークン 12.2%減。人の判定は未実施。",
+      "limitations": ["同じ 1 課題を繰り返した結果。他の曲への一般化や版間の因果推定はできない。", "総トークンは入力と出力の合計でキャッシュ済み入力を含む。課金額とは異なる。技術通過は字幕品質や作品採用を意味しない。"],
+      "not_measured": ["本人による匿名判定、素材準備から仕上げまでの全工程、他の作品での再現性"],
+      "source": "非公開の実行記録から全セッションの使用量・開始終了時刻・入力と出力のハッシュ・固定採点器の結果を照合。"
     }
   ]
 }
