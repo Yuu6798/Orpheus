@@ -4095,6 +4095,37 @@
       "limitations": ["この構成での再現試験。256枚はフィルター単体の確認で、試写の一覧は36枠と36行のまま。位置・文字・音楽の好みは測っていない。"],
       "not_measured": ["本人の採否、ほかの作品での効果、素材の準備や仕上げを含む制作費用"],
       "source": "ローカルの原記録、実測値、成果物のハッシュを照合。素材と個別ログは非公開。"
+    },
+    {
+      "id": "eval.mv_draft.fixed_output.2026-12-15",
+      "date": "2026-12-15",
+      "recorded_on": "2026-12-15",
+      "kind": "records_review",
+      "question": "同じ素材・配置・画質で試写確認の負荷を含めるとどう変わるか",
+      "targets": ["workflow.lyric_mv_draft", "mv.fx.draft"],
+      "design": "Windows、2論理CPU、同一 FFmpeg。89.57秒・24カット・13行、標準の配置、AAC 320k。A は 6e9ceca3、B は a283b621 と --brief、C は B に --review、D は C の medium CRF17 を faster CRF15 に変更。ABDC、BCAD、CDBA、DACB の順に実行し、CLI 起動から終了まで測定。試写は MP4 から出入りも一覧にし、音声を照合する。",
+      "results": [
+        {"metric": "b_vs_a_seconds", "label": "新版 対 旧版 終了まで", "unit": "秒", "stat": "平均", "with": 62.3963, "without": 70.3142, "ratio": 0.89, "pairs": [{"with": 50.9163, "without": 53.5304}, {"with": 57.8713, "without": 88.862}, {"with": 83.9294, "without": 82.9544}, {"with": 56.8681, "without": 55.9101}]},
+        {"metric": "b_vs_a_encode", "label": "新版 対 旧版 圧縮を含む描画", "unit": "秒", "stat": "平均", "with": 54.278, "without": 61.942, "ratio": 0.88, "pairs": [{"with": 44.363, "without": 46.626}, {"with": 50.416, "without": 79.028}, {"with": 72.33, "without": 73.482}, {"with": 50.003, "without": 48.632}]},
+        {"metric": "b_vs_a_verification", "label": "新版 対 旧版 全編復号と構成検査", "unit": "秒", "stat": "平均", "with": 6.3027, "without": 6.38, "ratio": 0.99, "pairs": [{"with": 5.046, "without": 4.96}, {"with": 5.843, "without": 7.486}, {"with": 8.913, "without": 7.545}, {"with": 5.409, "without": 5.529}]},
+        {"metric": "c_vs_b_seconds", "label": "新版＋試写 対 新版 終了まで", "unit": "秒", "stat": "平均", "with": 64.6034, "without": 62.3963, "ratio": 1.04, "pairs": [{"with": 56.5812, "without": 50.9163}, {"with": 70.9697, "without": 57.8713}, {"with": 78.6733, "without": 83.9294}, {"with": 52.1894, "without": 56.8681}]},
+        {"metric": "c_vs_b_encode", "label": "新版＋試写 対 新版 圧縮を含む描画", "unit": "秒", "stat": "平均", "with": 55.6547, "without": 54.278, "ratio": 1.03, "pairs": [{"with": 48.652, "without": 44.363}, {"with": 58.743, "without": 50.416}, {"with": 70.348, "without": 72.33}, {"with": 44.876, "without": 50.003}]},
+        {"metric": "c_vs_b_verification", "label": "新版＋試写 対 新版 全編復号と構成検査", "unit": "秒", "stat": "平均", "with": 6.6342, "without": 6.3027, "ratio": 1.05, "pairs": [{"with": 6.024, "without": 5.046}, {"with": 9.246, "without": 5.843}, {"with": 5.705, "without": 8.913}, {"with": 5.562, "without": 5.409}]},
+        {"metric": "d_vs_c_seconds", "label": "新版＋試写・高速 対 新版＋試写 終了まで", "unit": "秒", "stat": "平均", "with": 48.1294, "without": 64.6034, "ratio": 0.74, "pairs": [{"with": 37.6149, "without": 56.5812}, {"with": 64.1751, "without": 70.9697}, {"with": 44.4254, "without": 78.6733}, {"with": 46.302, "without": 52.1894}]},
+        {"metric": "d_vs_c_encode", "label": "新版＋試写・高速 対 新版＋試写 圧縮を含む描画", "unit": "秒", "stat": "平均", "with": 38.2987, "without": 55.6547, "ratio": 0.69, "pairs": [{"with": 30.029, "without": 48.652}, {"with": 51.519, "without": 58.743}, {"with": 34.049, "without": 70.348}, {"with": 37.598, "without": 44.876}]},
+        {"metric": "d_vs_c_verification", "label": "新版＋試写・高速 対 新版＋試写 全編復号と構成検査", "unit": "秒", "stat": "平均", "with": 7.4875, "without": 6.6342, "ratio": 1.13, "pairs": [{"with": 5.697, "without": 6.024}, {"with": 9.927, "without": 9.246}, {"with": 7.947, "without": 5.705}, {"with": 6.379, "without": 5.562}]},
+        {"metric": "d_vs_a_seconds", "label": "新版＋試写・高速 対 旧版 終了まで", "unit": "秒", "stat": "平均", "with": 48.1294, "without": 70.3142, "ratio": 0.68, "pairs": [{"with": 37.6149, "without": 53.5304}, {"with": 64.1751, "without": 88.862}, {"with": 44.4254, "without": 82.9544}, {"with": 46.302, "without": 55.9101}]},
+        {"metric": "d_vs_a_encode", "label": "新版＋試写・高速 対 旧版 圧縮を含む描画", "unit": "秒", "stat": "平均", "with": 38.2987, "without": 61.942, "ratio": 0.62, "pairs": [{"with": 30.029, "without": 46.626}, {"with": 51.519, "without": 79.028}, {"with": 34.049, "without": 73.482}, {"with": 37.598, "without": 48.632}]},
+        {"metric": "d_vs_a_verification", "label": "新版＋試写・高速 対 旧版 全編復号と構成検査", "unit": "秒", "stat": "平均", "with": 7.4875, "without": 6.38, "ratio": 1.17, "pairs": [{"with": 5.697, "without": 4.96}, {"with": 9.927, "without": 7.486}, {"with": 7.947, "without": 7.545}, {"with": 6.379, "without": 5.529}]},
+        {"metric": "mp4_size", "label": "高速設定と標準のファイルサイズ", "unit": "bytes", "stat": "平均", "with": 70877334, "without": 58281817, "ratio": 1.22, "pairs": [{"with": 70877334, "without": 58281817}, {"with": 70877334, "without": 58281817}, {"with": 70877334, "without": 58281817}, {"with": 70877334, "without": 58281817}]},
+        {"metric": "exact_mp4", "label": "標準設定の出力が旧版とバイト単位で一致した本数", "unit": "本", "stat": "新版、試写の有無を合算", "value": 8, "n": 8},
+        {"metric": "audio_equal", "label": "AAC のパケット列が一致した本数", "unit": "本", "stat": "全条件", "value": 16, "n": 16},
+        {"metric": "plan_equal", "label": "時刻・描画・検査の記録が一致した本数", "unit": "本", "stat": "全条件", "value": 16, "n": 16}
+      ],
+      "headline": "平均は旧版70.3秒、新版62.4秒、試写確認込み64.6秒、高速設定で試写48.1秒。標準設定の MP4 は12本すべて同一、音声と時刻・描画の記録は16本で一致。",
+      "limitations": ["別の CPU で制作比較も並行し、所要時間は変動した。順番は各条件が各位置で1回ずつ。実制作の手戻りや参加者の判断時間は含まない。", "D は圧縮後の画と容量が異なる。画質評価ではない。検査時間の内訳には実行後の画像保存や音声照合を含めず、終了までの時間に含めた。"],
+      "not_measured": ["本人の採否、ほかの作品での効果、素材の準備や仕上げを含む制作費用"],
+      "source": "ローカルの原記録、実測値、成果物のハッシュを照合。素材と個別ログは非公開。"
     }
   ]
 }
