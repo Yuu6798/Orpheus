@@ -1,6 +1,6 @@
 # 歌詞付き MV の下書き（`mv fx draft`）
 
-カット表と歌詞の時刻から音付き MP4 を作る実験的な機能。Node とブラウザーは不要。
+カット表と歌詞の時刻から音付き MP4 を作る。実験的。Node・ブラウザー不要。
 
 ```sh
 uv sync --locked --extra fx
@@ -8,11 +8,11 @@ uv run --no-sync mv fx draft MATERIAL OUT --sheet-only --brief
 uv run --no-sync mv fx draft MATERIAL OUT --audio-bitrate 320k --review --brief
 ```
 
-`OUT` は素材の外に置く。インストール版は `orpheus-mv fx draft`。音源と画像だけなら [mv song](../song.md)、工程別の編集・納品は [本制作](lyric-mv.md) へ。
+`OUT` は素材の外。インストール版は `orpheus-mv fx draft`。音源と画像だけなら [mv song](../song.md)、工程別の編集・納品は [本制作](lyric-mv.md) へ。
 
 最初に `layout.jpg` を見る。上下の字幕が顔に重なれば、2 回目に `--place-lines vertical-right P01 P02` のように行全体を縦書きにする。位置だけ変えるなら `--place-lines top P02` でもよい。複数回指定でき、同じ ID の重複は不可。配置 JSON より優先する。`--compare-layouts` とは併用せず、比較の後に選んだ指定を渡す。
 
-一覧で小さい行や 36 枠に入らなかった行は、次のように拡大して比べる。画像を指定行と重なるカットだけに絞り、配置と保護枠は全行で確認する。最大 36 枠。8 枠以下では大きく表示する。
+一覧で小さい行や省かれた行は、カットを絞って比べる。最大 36 枠、8 枠以下は拡大。配置の検査は全行。図の略号 `@C`・`@L` は時刻順のカット・行番号。指定には元の ID を使う。
 
 ```sh
 uv run --no-sync mv fx draft MATERIAL CHECK --sheet-only --brief --show-lines P02 --compare-layouts bottom top vertical-right
