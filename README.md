@@ -67,7 +67,7 @@ uv run --no-sync mv song projects/try --audio song.wav --lyrics words.lrc --imag
 | 目的 | 手順 |
 | --- | --- |
 | 画像から動画を作る | [1 枚の絵](docs/recipes/one-image.md) ・ [複数の絵で縦動画](docs/recipes/stills-shorts.md) ・ [演出と合成](docs/fx.md) |
-| カット表と歌詞時刻から試写する | [字幕位置の確認と下書きの作成](docs/recipes/lyric-mv-draft.md) |
+| カット表と時刻付き歌詞で試写する | [字幕の位置を見比べて下書きを作る](docs/recipes/lyric-mv-draft.md) |
 | 歌詞を演出する | [読みの下書き](docs/mora-draft.md) ・ [リップシンク](docs/lipsync.md) ・ [リリックモーション](docs/lyric-motion.md) ・ [字幕](docs/subtitles.md) |
 | 音と動きを合わせる | [拍・打音・低音](docs/audio.md) ・ [ダンス編集](docs/dance.md) ・ [3D の制作手順](docs/model3d-dance.md) |
 | 編集した絵を受け取る | [画像の依頼と差分の確認](docs/handoff.md) ・ [キャラクターの確認](docs/character-review.md) |
@@ -86,7 +86,10 @@ macOS の `fx` は 15 以降が対象です。Windows ARM64 での OpenCV 利用
 - 制作画面と `mv song` は試験提供中です。デモには歌声がないため、実曲の歌詞の同期は耳で確認してください。
 - 標準の試写は端末内で作ります。初回の環境構築や一部の外部ツールでは通信が発生します。共有前に、試写ページや履歴に含まれる歌詞・音源・パスを確認してください。
 - `technical_pass` は動画の構造などを検査した結果です。作品の採用（`accepted`）は人が決めます。[機能ごとの確認範囲](docs/maturity.md)
-- [同じ曲の下書きで比べた結果](docs/evaluations.md#本編用の下書きを同じ素材で比較した結果)、3 組とも Orpheus を使える側の作業時間と消費トークンが増えました。改修後に同じ入力で字幕の合成と工程確認の短縮を確認しました。制作全体への効果は未確認です。
+- [89.57 秒の下書きでの比較](docs/evaluations.md#本編用の下書きを同じ素材で比較した結果)。1 曲で、独立した AI が自己確認と報告を終えるまでを測りました。
+  - #489 直後と #505 直後の比較（6 組）では、平均時間が 42.8%減、総トークンが 33.7%減。キャッシュ済み入力を除くと 7.3%減でした。
+  - Orpheus を使えない場合と #505 直後の比較（別の 3 組）では、平均時間が 66.4%減、総トークンが 50.9%減でした。
+  - その後のカット一覧とコピー先の照合を含む制作比較、作品の採否は未確認です。
 
 ## 開発
 
