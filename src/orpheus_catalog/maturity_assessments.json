@@ -499,6 +499,27 @@
     },
     {
       "ids": [
+        "model3d.check.face_sections"
+      ],
+      "maturity": "verified",
+      "reason": "実制作の修正前後の頭メッシュについて、同じ高さの断面と奥行きの差を元の記録に、左右の投影端を独立計算に照合した。",
+      "scope": "位置合わせ済みの三角形メッシュの水平断面、指定した X の最前面、正投影の左右端。",
+      "evidence": [
+        {
+          "path": "docs/model3d/face-sections.md",
+          "section": "断面の照合記録",
+          "summary": "実メッシュの23断面で中央の前後差・幅・厚みを照合した。独立計算では最前面270点と9方向の投影端828個を照合し、最大絶対差は10⁻⁹ mm未満。"
+        }
+      ],
+      "limitations": [
+        "全身・髪を含む形や視点の異なる絵の自動位置合わせはしない。目の見え方と修正案の採否は別に確認する。"
+      ],
+      "promotion_criteria": [
+        "stable への条件: 接するだけの面と欠測の扱い、投影の軸、単位と互換方針を固定し、正式契約として承認する。"
+      ]
+    },
+    {
+      "ids": [
         "model3d.check.frames"
       ],
       "maturity": "verified",

@@ -76,6 +76,7 @@ uv run model3d run projects/model3d-demo/recipe_generate.json   # 合成の設�
 | [VRM の動作と出力](model3d/vrm.md)<a id="胸や頭に寄った袖を垂らすvrmdrape_sleeves"></a><a id="揺れものを焼くvrmbake_springs"></a><a id="vrm-を書き出すvrmexportと中身を確かめるcheckvrm"></a> | モーション、揺れもの、袖、VRM への書き出し |
 | [衣装の動き](model3d/cloth.md) | 布のシミュレーションと衣装の動きの検品 |
 | [体形と関節](model3d/shape.md) | モデルの修正方針、体形、補助骨、腕の細り |
+| [斜め顔と横顔](model3d/face-sections.md) | 鼻先と頬を別々に直し、横顔と斜めの輪郭を同じ高さで見比べる |
 | [材質・肌・髪の調整](model3d/surface.md) | 塗り替え、柄のつなぎ、顔の比率と法線 |
 | [表情と口](model3d/expression.md)<a id="本番カメラから顔の遮りを調べるcheckface_occlusion"></a> | 絵の差し替え、閉じ目、表情の形、口の奥、顔の遮り |
 | [目の構造と視線](model3d/eyes.md) | 目の診断、動く瞳、アトラス、台本、通し確認 |
@@ -121,6 +122,7 @@ uv run model3d ops render.stage
 | [VRM の動作と出力](model3d/vrm.md) | `check.vrm`、`check.vrm_roll`、`vrm.apply_motion`、`vrm.bake_springs`、`vrm.drape_sleeves`、`vrm.export`、`vrm.expressions`、`vrm.hair_colliders`、`vrm.motion_rig` |
 | [衣装の動き](model3d/cloth.md) | `check.jitter`、`cloth.skirt_proxy`、`cloth.smooth`、`render.part_colors`、`texture.cylinder_map` |
 | [体形と関節](model3d/shape.md) | `check.arm_pinch`、`check.body_size`、`check.twist`、`model.body_shape`、`model.twist_bones`、`motion.bake_roll` |
+| [斜め顔と横顔](model3d/face-sections.md) | `check.face_sections` |
 | [材質・肌・髪の調整](model3d/surface.md) | `model.clean_skin`、`model.crown_normals`、`model.face_normals`、`model.face_shape`、`model.recolor`、`model.recolor_part`、`model.remove_parts`、`model.smooth_skin`、`model.split_material` |
 | [表情と口](model3d/expression.md) | `check.drawn_mark`、`check.face_occlusion`、`check.mouth`、`check.view_point`、`model.closed_eye_key`、`model.export_mesh`、`model.face_shapes`、`model.mouth_bag`、`model.shape_keys`、`render.face_sheet`、`render.mtoon_preview`、`texture.closed_eye_line`、`texture.mouth_inside`、`texture.warp_mouth` |
 | [目の構造と視線](model3d/eyes.md) | `check.eyes`、`model.eye_build`、`model.eye_keys`、`model.eye_rig`、`motion.eye_plan`、`render.eye_captions`、`render.eye_sheet`、`texture.eye_emissive_mask`、`texture.iris_atlas`、`vrm.look_at`、`workflow.eye_rebuild` |

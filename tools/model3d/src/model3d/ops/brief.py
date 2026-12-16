@@ -19,6 +19,7 @@ SUMMARIES = {
     "check.eyes": "目の構造を数値と画像で示し、頭部の候補を比較しやすくする",
     "check.face_image": "左右の瞳を基準に元絵とモデルの顔をそろえて並べる",
     "check.face_occlusion": "カメラから見て袖や腕が顔を隠すコマを探す",
+    "check.face_sections": "斜め顔と横顔の修正前後で鼻先・頬・顎の奥行きと左右の輪郭を比べる",
     "check.frames": "2組の連番画像をコマごとに比べ、色と透明度の差を測る",
     "check.illustration": "立ち絵やTポーズの画像から人物の体の比率を測る",
     "check.jitter": "布などの頂点の動きから、細かな揺れやちらつきを測る",

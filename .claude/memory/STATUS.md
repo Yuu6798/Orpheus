@@ -37,6 +37,10 @@
 | EXT-3D-1 | ブラウザーの 3D 描画 | P3 | カメラと小節の構図を共通化するか決める。 |
 | TOOLKIT-4 | GPU 作業と受け渡し | P3 | 保留中。 |
 
+## 制作後の還元
+
+- 2026-12-16　[斜め顔と横顔](../../docs/model3d/face-sections.md)に、修正前後の水平断面と投影端を比べる `check.face_sections`、合成例、照合範囲を追加。
+
 ## Recently Merged
 
 日付は UTC。#478 までの直近 5 件。[以前の記録](archive/STATUS_MERGED_LOG.md) / [全マージ履歴](https://github.com/Yuu6798/Orpheus/pulls?q=is%3Apr+is%3Amerged+base%3Amain)
