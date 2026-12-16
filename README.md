@@ -3,64 +3,110 @@
 [![CI](https://github.com/Yuu6798/Orpheus/actions/workflows/ci.yml/badge.svg)](https://github.com/Yuu6798/Orpheus/actions/workflows/ci.yml)
 [![License Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-手元の曲に歌詞と絵を重ね、タイミングを直しながら MP4 を作るローカル制作ツールです。
-行ごとの歌い出しに加え、口の動きと一文字ずつの出現時刻も調整できます。
+**曲・歌詞・1 枚の絵から、手元のパソコンでミュージックビデオ（MP4）を作れます。**
+標準の試写と書き出しは端末内で完結します。未公開の音源・歌詞・イラストをクラウドや生成 AI に自動送信しません。
 
-Orpheus is a local toolkit for making reproducible music videos from audio, lyrics and images. The guides are in Japanese.
+ブラウザーで曲を聴きながら、行ごとの歌い出しを調整できます。口の動き（リップシンク）と一文字ずつの出現時刻も個別に直せます。編集結果は JSON に保存して、同じ素材と設定で何度でも書き出せます。
 
-**[目的別の最短ルート](docs/getting-started.md)** ・ [自分の曲で試す](docs/song.md) ・ [発音と文字を動かす](docs/cue-editor.md) ・ [環境構築と開発](docs/setup.md)
+Orpheus is an open-source local toolkit for making reproducible music videos (MP4) from audio, lyrics and images. It supports line timing, lip-sync and per-character lyric motion. The guides are in Japanese.
+
+**[初めての方へ](#まず試す)** ・ [自分の曲で作る](#自分の曲で作る) ・ [目的別の最短ルート](docs/getting-started.md) ・ [動作環境](#必要なもの) ・ [開発](#開発)
 
 ## まず試す
 
-デモは **12 秒**。風景 3 枚と器楽曲、短い英語の歌詞をこの端末で作ります。自分の素材や API キーは不要です。
+まずは **12 秒のデモを再生**してみましょう。風景 3 枚、器楽曲、短い英語の歌詞をこの端末で作ります。自分の素材も API キーも不要です。
 
-### Windows で画面を開く
+**3 通りのうち、自分に合う手順を 1 つだけ選んでください。**
 
-1. [ソース一式](https://github.com/Yuu6798/Orpheus/archive/refs/heads/main.zip)を展開し、[uv](https://docs.astral.sh/uv/) 0.13.5 以上を用意します。
-2. 展開先の [Start-Orpheus.cmd](Start-Orpheus.cmd) をダブルクリックします。初回はインターネット接続が必要です。
-3. 「デモを試す」で保存先を選び、「デモを作る」を押します。完成したら試写を開きます。
-
-画面には Tk 付きの Python が必要です。起動で止まったら、同じフォルダーの [Windows-Help.html](Windows-Help.html) を開いて表示番号を確認してください。
-Smart App Control がオンの環境は未確認です。ブロックされた場合は保護設定を変えず、通知を確認してください。
-
-**体験版 ZIP を受け取った方**は、全体を展開して `Orpheus/はじめに.html` を開いてください。
-ブラウザー体験版では見本を再生して時刻を編集できます。MP4 の書き出しには Windows 制作体験版かソース版を使います。[体験版の違いと準備](docs/getting-started.md#体験版を受け取ったら)
+- [コマンド 2 行で作る](#コマンドで作る)（Windows・macOS・Linux）
+- [コマンドを使わずに作る](#windows-で画面を開く)（Windows）
+- [配布された体験版 ZIP を開く](#体験版-zip-を使う)
 
 ### コマンドで作る
 
-ソースのルートで実行します。Windows・macOS・Linux で同じ手順です。
+**準備（Windows・macOS 15 以降・Linux のソース版）**　[uv](https://docs.astral.sh/uv/) 0.13.5 以上と Python 3.11〜3.13 を使います。初回はインターネット接続が必要です。Node.js と Blender は不要です。
+
+**実行**　[ソース一式（ZIP）](https://github.com/Yuu6798/Orpheus/archive/refs/heads/main.zip)をすべて展開し、`pyproject.toml` があるフォルダーで実行します。
 
 ```sh
 uv sync --locked --extra fx
 uv run --no-sync mv song projects/first --demo --size 640x360
 ```
 
-`projects/first/` にできるファイルを開きます。再度試すときは、新しい出力先を指定してください。
+**完成したら**　`projects/first/master.mp4` を再生します。もう一度試すときは、`projects/first` を新しい出力先に置き換えてください。
 
-| 開くファイル | できること |
+### Windows で画面を開く
+
+**準備（Windows のソース版）**　[uv](https://docs.astral.sh/uv/) 0.13.5 以上、Tk 付きの Python 3.11〜3.13、初回のインターネット接続が必要です。
+
+1. [ソース一式（ZIP）をダウンロード](https://github.com/Yuu6798/Orpheus/archive/refs/heads/main.zip)し、すべて展開します。
+2. 展開先の [Start-Orpheus.cmd](Start-Orpheus.cmd) をダブルクリックします。
+3. 「デモを試す」で保存先を選び、「デモを作る」を押します。
+
+**完成したら**　試写を開いて再生します。続けて[最初の歌詞を直してみましょう](#最初の歌詞を直す)。
+
+起動で止まったら、同じフォルダーの [Windows-Help.html](Windows-Help.html) を開いて表示番号を確認してください。Smart App Control がオンの環境は未確認です。ブロックされた場合は保護設定を変えず、通知を確認してください。
+
+### 体験版 ZIP を使う
+
+**準備（体験版）**　配布された ZIP をすべて展開し、`Orpheus/はじめに.html` を Edge または Chrome で開きます。GitHub の「Download ZIP」はソース版です。
+
+- **ブラウザー体験版**　インストール不要。見本を再生して時刻を編集・保存できます。MP4 の書き出しには Windows 制作体験版かソース版を使います。
+- **Windows 制作体験版**　案内に従って `Start-Orpheus.cmd` を開き、自分の素材から MP4 を作れます。初回はインターネット接続と、uv 0.13.5 以上または 64 ビットの Python 3.11〜3.13（Tk・venv・pip 付き）が必要です。[体験版の違いと準備](docs/getting-started.md#体験版を受け取ったら)
+
+### 最初の歌詞を直す
+
+ソース版でデモを作ったら、保存先で次の 3 ファイルを開いてみてください。
+
+| ファイル | 試すこと |
 | --- | --- |
-| `master.mp4` | 音と映像を再生する |
-| `review.html` | 曲を聴きながら行の時刻を調整し、JSON を保存する |
-| `sheet.jpg` | 3 場面を並べて確認する |
+| `master.mp4` | 12 秒の映像と音を再生する |
+| `review.html` | 最初の行を選び、「開始」の「＋」を押して歌い出しを 1 コマ遅らせる |
+| `sheet.jpg` | 3 場面を 1 枚で見比べる |
+
+`review.html` の「時刻表を保存」を押すと、調整結果を JSON ファイルに残せます。変更は次の書き出しで反映され、元の動画も残ります。
 
 ## 自分の曲で作る
 
-制作画面の「手元の素材で作る」で音源、歌詞、静止画を選びます。時刻付きの `.lrc` と、時刻のない `.txt` が使えます。
-コマンドの場合は上の手順で `fx` を準備し、次のファイル名を自分の素材に置き換えます。
+### 1. 曲・歌詞・絵を選ぶ
+
+制作画面の「手元の素材で作る」で音源、歌詞、静止画を選びます。歌詞は UTF-8 の時刻付き `.lrc` か、時刻なしの `.txt` です。`.txt` の各行には等間隔で仮の時刻が付きます。
+
+コマンドなら[デモの手順](#コマンドで作る)で `fx` を準備し、3 つのファイル名を自分の素材に置き換えます。
 
 ```sh
 uv run --no-sync mv song projects/try --audio song.wav --lyrics words.lrc --image scene.jpg
 ```
 
-この例で再生するのは **`projects/try/preview.mp4`** です。デモと、歌詞の時刻を確認済みとして書き出した動画は `master.mp4` です。
+この例の試写は **`projects/try/preview.mp4`** です。[自分の曲で試す](docs/song.md)
 
-- **歌い出しを直す**　`review.html` で時刻を保存し、「前の試写を直す」で[新しい版を書き出します](docs/song.md#時刻を直して書き出す)。変更のない静止画は再利用できます。
-- **口と文字を別々に動かす**　「発音と文字」で[見本の台本](examples/lyric-motion/timing.json)を選び、編集ページで時刻を調整して保存します。「動画にする」で背景と口の位置を指定し、[試写を書き出します](docs/cue-movie.md)。
-- **演出や構成を組む**　新規の歌詞付き MV は [fx の制作レシピ](docs/recipes/lyric-mv.md) に進みます。[工程の計画と確認](docs/workflow.md)では、足りない入力や未実施の工程が分かります。
+### 2. 歌い出しを直して書き出す
 
-歌詞の行と発音・文字では、保存した JSON の使い方が異なります。[編集結果の使い分け](docs/getting-started.md#編集した-json-の使い道)
+1. 同じフォルダーの `review.html` をブラウザーで開きます。曲を聴いて波形を見ながら、「現在位置」や「＋」「−」で行の時刻を直します。
+2. 「時刻表を保存」を押し、`timings.edited.json` を保存します。
+3. 制作画面の「前の試写を直す」で試写のフォルダーと時刻表を選び、[新しい版を書き出します](docs/song.md#時刻を直して書き出す)。試聴後に時刻を確認済みとして書き出すと **`master.mp4`** ができます。
 
-試写は版ごとに別のフォルダーに残ります。素材によっては 1 回に数百 MB 必要です。空き容量のある場所を選び、[試写の履歴](docs/song-history.md)からまとめて保管できます。
+コマンドでは、次の `timings.edited.json` を保存したファイルのパスに置き換えます。`--reviewed` は試聴して確認したときだけ付けます。
+
+```sh
+uv run --no-sync mv song projects/final --from projects/try --lyrics timings.edited.json --reviewed
+```
+
+条件が同じなら、変更のない静止画は再利用できます。試写は版ごとに別フォルダーに残り、素材によっては 1 回に数百 MB 必要です。空き容量のある場所を選び、[試写の履歴](docs/song-history.md)からまとめて保管できます。
+
+### 3. 口と文字を別々に動かす
+
+例えば「空へ」なら、「そ・ら・え」の 3 音に口を合わせながら、文字を「空」「へ」の 2 回に分けて表示できます。
+
+1. 制作画面の「発音と文字」で[見本の台本](examples/lyric-motion/timing.json)を選び、[編集ページ](docs/cue-editor.md)を開きます。
+2. 発音と文字の時刻を 1 コマずつ調整し、`cues.edited.json` を保存します。
+3. 「保存した台本を試写」でそのファイルを選び、背景と口の位置を指定して[試写 MP4](docs/cue-movie.md) を作ります。再起動後は「動画にする」から選べます。
+
+行の時刻表と、発音・文字の台本には[別の JSON を使います](docs/getting-started.md#編集した-json-の使い道)。
+
+### 4. 演出を加えて検品する
+
+新規の歌詞付き MV には、[カメラや光を加える制作レシピ（fx）](docs/recipes/lyric-mv.md)が使えます。[工程の計画と確認](docs/workflow.md)で足りない入力や未実施の工程を確認し、[書き出した動画を検品](docs/inspect.md)します。
 
 ## 何ができるか
 
@@ -75,25 +121,49 @@ uv run --no-sync mv song projects/try --audio song.wav --lyrics words.lrc --imag
 
 ## 必要なもの
 
-ソース版は Python 3.11〜3.13 と uv 0.13.5 以上を使います。上のデモには `fx` と imageio-ffmpeg 同梱の FFmpeg を使います。Node.js と Blender は不要です。
-macOS の `fx` は 15 以降が対象です。Windows ARM64 での OpenCV 利用には制限があります。
+- **ソース版**　Python 3.11〜3.13 と uv 0.13.5 以上。デモには `fx` と `imageio-ffmpeg` 同梱の FFmpeg を使います。Node.js と Blender は不要です。
+- **対応環境**　macOS の `fx` は 15 以降が対象です。Windows ARM64 の OpenCV 対応は実験的で、OpenCV 内蔵の FFmpeg はありません。
+- **映像描画ツール Remotion**　MV 本体の描画は保守凍結中です。Remotion で透過レイヤーを描く機能は引き続き利用できます。
 
-既存の Remotion 本体の描画は保守凍結中です。Remotion を透過レイヤーに使う機能は引き続き利用できます。
 [追加の依存関係・Python 配布版・既存の制作手順](docs/setup.md)
 
 ## 範囲と限界
 
-- 制作画面と `mv song` は試験提供中です。デモには歌声がないため、実曲の歌詞の同期は耳で確認してください。
+- 制作画面と `mv song` は試験提供中です。デモには歌声がないため、実曲では歌詞と口の動きが歌声に合うか耳と目で確認してください。
 - 標準の試写は端末内で作ります。初回の環境構築や一部の外部ツールでは通信が発生します。共有前に、試写ページや履歴に含まれる歌詞・音源・パスを確認してください。
 - `technical_pass` は動画の構造などを検査した結果です。作品の採用（`accepted`）は人が決めます。[機能ごとの確認範囲](docs/maturity.md)
-- [89.57 秒の下書きでの比較](docs/evaluations.md#本編用の下書きを同じ素材で比較した結果)。1 曲で、独立した AI が自己確認と報告を終えるまでを測りました。
-  - #489 直後と #505 直後の比較（6 組）では、平均時間が 42.8%減、総トークンが 33.7%減。キャッシュ済み入力を除くと 7.3%減でした。
-  - Orpheus を使えない場合と #505 直後の比較（別の 3 組）では、平均時間が 66.4%減、総トークンが 50.9%減でした。
-  - その後のカット一覧とコピー先の照合を含む制作比較、作品の採否は未確認です。
+
+<details>
+<summary>AI による下書きの比較（所要時間とトークン）</summary>
+
+[89.57 秒の 1 曲](docs/evaluations.md#本編用の下書きを同じ素材で比較した結果)で、独立した AI エージェントが同じ素材から試写を作り、自己確認と報告を終えるまでを測りました。字幕の事前確認を追加した版での結果です。
+
+| 比較元 | 組数 | 平均所要時間 | 平均総トークン | キャッシュ済みの入力を除いた入出力 |
+| --- | ---: | ---: | ---: | ---: |
+| 改善前の版 | 6 組 | 42.8% 減 | 33.7% 減 | 7.3% 減 |
+| Orpheus を使えない場合 | 別の 3 組 | 66.4% 減 | 50.9% 減 | 32.2% 減 |
+
+素材作りと仕上げは対象外です。カット一覧とコピー先の照合を加えた後の制作全体の比較と、人による作品の採否は未確認です。ほかの曲でも同じ効果が出るか、料金が下がるかは確認していません。
+
+</details>
 
 ## 開発
 
-[セットアップと検証](docs/setup.md#開発とテスト) ・ [機能カタログの使い方](docs/capabilities.md) ・ [開発時の決まり](AGENTS.md) ・ [CI](.github/workflows/ci.yml)
+**開発用のセットアップ**　音声解析・映像合成・3D をまとめて準備し、機能カタログと資料の整合性を確認できます。デモだけを試す場合は不要です。
+
+```sh
+uv sync --locked --extra analysis --extra fx --extra model3d
+uv run --no-sync orpheus validate
+```
+
+[セットアップとテスト](docs/setup.md#開発とテスト) ・ [コードの配置](docs/setup.md#ソースの配置) ・ [開発時の決まり](AGENTS.md) ・ [CI の検査項目](.github/workflows/ci.yml)
+
+| コマンド・役割 | 実装と資料 |
+| --- | --- |
+| `mv` で試写・検品・工程管理 | [src/mv_pipeline](src/mv_pipeline/) ・ [入出力の仕様](contracts/) |
+| `orpheus` で目的に合う機能や使い方を検索 | [src/orpheus_catalog](src/orpheus_catalog/) ・ [機能カタログの使い方](docs/capabilities.md) |
+| `model3d` で 3D を扱う | [tools/model3d](tools/model3d/)（独立パッケージ。MV 本体とはファイルで連携） |
+| Remotion で描画 | [renderer](renderer/) ・ [環境構築](docs/setup.md#既存の-remotion-プロジェクト) |
 
 ## ライセンス
 
