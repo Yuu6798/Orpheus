@@ -316,6 +316,95 @@ def test_draft_comparison_keeps_raw_pairs_and_only_confirmed_human_choices(date)
     assert index["eval.mv_draft.render_paths.2026-12-14"]["kind"] == "records_review"
 
 
+@pytest.fixture(scope="module")
+def draft_comparisons():
+    return evaluations.evaluation_index(_document())
+
+
+@pytest.mark.parametrize("name", [
+    "draft_489_direct",
+    "line_layout_direct",
+    "review_options_direct", "review_options_access",
+    "placement_map_direct", "placement_map_access",
+    "draft_copy_step", "draft_copy_direct", "draft_copy_access",
+    "placement_pages_step", "placement_pages_direct", "placement_pages_access",
+    "cue_list_step", "cue_list_direct", "cue_list_access",
+    "integrated_direct_1", "integrated_access", "integrated_direct_2",
+    "source_seconds_step", "motion_preview_step",
+    "preview_direct_1", "preview_access", "preview_direct_2",
+])
+def test_draft_costs_include_cached_inputs_and_only_cohort_statistics(name, draft_comparisons):
+    date = "2026-12-15" if name in {
+        "draft_489_direct", "line_layout_direct", "review_options_direct",
+        "review_options_access", "placement_map_direct",
+    } else "2026-12-16"
+    record = draft_comparisons[f"eval.mv_draft.{name}.{date}"]
+    assert record["kind"] == "paired_agent_run"
+    metrics = {row["metric"]: row for row in record["results"]}
+    assert all("pairs" not in row for row in record["results"])
+    for key in ("elapsed_seconds", "total_tokens", "new_tokens"):
+        assert metrics[key]["stat"] == "3組の平均"
+        assert 0 <= metrics["reduced_" + key]["value"] <= metrics["reduced_" + key]["n"] == 3
+        for side in ("with", "without"):
+            # The sum of three positive observations exceeds twice their median.
+            assert 0 < metrics[key + "_median"][side] * 2 < metrics[key][side] * 3
+    for side in ("with", "without"):
+        cached = metrics["cached_input_tokens"][side]
+        inputs = metrics["uncached_input_tokens"][side]
+        outputs = metrics["output_tokens"][side]
+        assert metrics["new_tokens"][side] == pytest.approx(inputs + outputs, abs=0.0002)
+        assert metrics["total_tokens"][side] == pytest.approx(cached + inputs + outputs, abs=0.0002)
+        assert metrics["technical_pass"][side] == 3
+
+    faster = metrics["reduced_elapsed_seconds"]["value"]
+    smaller = metrics["reduced_total_tokens"]["value"]
+    both = metrics["wins_time_and_tokens"]["value"]
+    assert max(0, faster + smaller - 3) <= both <= min(faster, smaller)
+    if "本人未判定" in record["headline"]:
+        assert not any(key.startswith("human_") for key in metrics)
+
+
+@pytest.mark.parametrize("series", ["integrated", "preview"])
+def test_integration_repeats_pool_the_six_matched_pairs_only(series, draft_comparisons):
+    index = draft_comparisons
+    runs = []
+    for i in (1, 2):
+        record = index[f"eval.mv_draft.{series}_direct_{i}.2026-12-16"]
+        assert ("同版の計6組" in record["headline"]) == (i == 2)
+        runs.append({m["metric"]: m for m in record["results"]})
+    for key in ("elapsed_seconds", "total_tokens", "new_tokens"):
+        pool = runs[1]["replications_" + key]
+        for side in ("with", "without"):
+            assert all(run[key]["stat"] == "3組の平均" for run in runs)
+            means = [run[key][side] for run in runs]
+            assert pool[side] == pytest.approx(sum(means) / 2, abs=0.00011)
+    assert runs[1]["replications_both"]["value"] == sum(
+        run["wins_time_and_tokens"]["value"] for run in runs
+    )
+
+
+def test_draft_preview_usage_distinguishes_available_options_from_observed_actions(draft_comparisons):
+    index = draft_comparisons
+    for name in (
+        "source_seconds_step", "motion_preview_step", "preview_direct_1", "preview_direct_2", "preview_access",
+    ):
+        record = index[f"eval.mv_draft.{name}.2026-12-16"]
+        metrics = {row["metric"]: row for row in record["results"]}
+        assert 0 <= metrics["cues_and_full_focus"]["value"] <= metrics["cues_printed"]["value"] <= 3
+        assert metrics["cues_and_full_focus"]["value"] <= metrics["full_focus"]["value"] <= 3
+        if name in {"source_seconds_step", "motion_preview_step"}:
+            for arm in ("with", "without"):
+                assert metrics["short_full_both"][arm] <= metrics["short_table_both"][arm] <= 3
+                assert metrics["short_full_both"][arm] <= metrics["full_keys_both"][arm] <= 3
+        if name != "source_seconds_step":
+            assert 0 <= metrics["motion_shown"]["value"] <= metrics["motion_requests"]["value"] <= 3
+        arms = ("value",) if name.endswith("_access") else ("with", "without")
+        for arm in arms:
+            assert 0 <= metrics["draft_reran"][arm] <= 3
+            assert metrics["draft_reran"][arm] * 2 <= metrics["draft_ok"][arm]
+            assert 0 <= metrics["draft_matched"][arm] <= 3
+
+
 def test_docs_table_repeats_each_id_and_headline():
     text = (ROOT / "docs" / "evaluations.md").read_text(encoding="utf-8")
     lines = text.splitlines()
