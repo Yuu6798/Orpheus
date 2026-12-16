@@ -41,6 +41,7 @@
 
 - 2026-12-16　[斜め顔と横顔](../../docs/model3d/face-sections.md)に、修正前後の水平断面と投影端を比べる `check.face_sections`、合成例、照合範囲を追加。
 - 2026-12-16　[振付の部分修正](../../docs/model3d/dance-anchors.md)に、接地と決めを残す `motion.smooth_keypoints`、合成例、照合範囲を追加。
+- 2026-12-13　[手の返し](../../docs/model3d/hand-turn.md)の曲げ角と掌の向きを実制作の修正前後で照合。閉眼の線、肩ひも、掌の補正を[合成例](../../examples/model3d_visual_finish/README.md)にまとめた。別の骨格での確認は残る。
 
 ## Recently Merged
 

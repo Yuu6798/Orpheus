@@ -1,0 +1,20 @@
+{
+  "schema_version": "model3d-recipe/0.1",
+  "name": "hand-turn",
+  "scope": "合成した右手の点列。手の甲を見せ、側面を経て手のひらを向ける。最後は別のカット。",
+  "inputs": {
+    "path": {"path": "path.json"},
+    "cameras": {"path": "cameras.json"}
+  },
+  "steps": [{
+    "id": "turn",
+    "operation": "check.hand_turn",
+    "inputs": {"path": "$inputs.path", "cameras": "$inputs.cameras"},
+    "parameters": {
+      "hands": {"right": {"elbow": "forearm", "wrist": "hand", "index_base": "index", "little_base": "little"}},
+      "cuts": [4],
+      "report_only": true
+    },
+    "outputs": {"report": "turn.json"}
+  }]
+}

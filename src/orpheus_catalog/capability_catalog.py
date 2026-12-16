@@ -259,6 +259,8 @@ def _installed_starters(workflow):
     for starter in workflow["starters"]:
         commands = []
         for args in starter["commands"]:
+            if any(arg.startswith("examples/") for arg in args):
+                break  # リポジトリだけにある 3D レシピなどを配布版から案内しない
             if args[:2] == ["uv", "sync"]:
                 continue
             if len(args) < 4 or args[:3] != ["uv", "run", "--no-sync"] or args[3] not in {"mv", "model3d"}:

@@ -1,0 +1,34 @@
+{
+  "schema_version": "model3d-recipe/0.1",
+  "name": "visual-finish-on-copy",
+  "inputs": {
+    "blend": {
+      "path": "source.blend"
+    },
+    "profile": {
+      "path": "selection.json"
+    }
+  },
+  "steps": [
+    {
+      "id": "finish",
+      "operation": "blender.run_script",
+      "inputs": {
+        "blend": "$inputs.blend",
+        "profile": "$inputs.profile"
+      },
+      "parameters": {
+        "script": "finish.py",
+        "args": [
+          "{profile}",
+          "{result}",
+          "{report}"
+        ]
+      },
+      "outputs": {
+        "result": "finish.blend",
+        "report": "applied.json"
+      }
+    }
+  ]
+}
