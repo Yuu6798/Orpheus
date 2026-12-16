@@ -53,6 +53,7 @@ def parse_args(argv):
     ap.add_argument("--skip-vertices", default="", help="胴の面として数えない頂点の真偽の配列の npz")
     ap.add_argument("--resolve", action="store_true")
     ap.add_argument("--smooth-arms", action="store_true")
+    ap.add_argument("--transport-forearm", action="store_true", help="肘の曲げと一緒に前腕のひねりの基準も回す")
     ap.add_argument("--check", action="store_true", help="コマごとの刺さり・頭と胸の角度・腕のひねりの跳びを報告に残す")
     ap.add_argument("--fps", type=int, default=30)
     return ap.parse_args(argv)
@@ -81,6 +82,14 @@ def skip_masks(named, sizes):
     return masks
 
 
+def report_focal(data):
+    """motion.prepare_keypoints は焦点距離の欠測を NaN にする。JSON では配列がないときと同じ null。"""
+    if "focal" not in data:
+        return None
+    value = float(data["focal"])
+    return None if math.isnan(value) else value
+
+
 def frame_list(spec, total):
     if not spec:
         return list(range(total))
@@ -101,7 +110,7 @@ def main(argv=None):
     with np.load(a.points, allow_pickle=False) as data:
         B = data["points"].astype(float)
         STANCE = data["stance"].astype(float) if "stance" in data.files else None
-        focal = float(data["focal"]) if "focal" in data.files else None
+        focal = report_focal(data)
     T = len(B)
     fr = frame_list(a.frames, T)
 
@@ -418,7 +427,12 @@ def main(argv=None):
             w = bendw(dU, dF)
             aim(side + "Arm", dU, nz(nz(perp(dF, dU)) * w + nz(perp(handlat, dU)) * (1 - w)), FWD)
             Rf = cur_rot(side + "ForeArm")
-            pc = perp(Rf @ (REST[N(side + "ForeArm")].transposed() @ FWD), dF)
+            ref = Rf @ (REST[N(side + "ForeArm")].transposed() @ FWD)
+            if a.transport_forearm and dF.length > 1e-9:
+                # 肘が直角をまたぐと、元の基準を新しい前腕に垂直な面へ投影した成分がゼロを通って逆転し得る。
+                # 親から受け継いだ骨の長手方向 (+Y) を目標へ向ける最短回転で、基準も運んでから投影する。
+                ref = (Rf @ EY).rotation_difference(dF) @ ref
+            pc = perp(ref, dF)
             ph = perp(handlat, dF)
             if pc.length < 1e-6:
                 pf = ph
@@ -681,6 +695,8 @@ def main(argv=None):
     report = {"schema_version": "model3d-retarget/0.1", "blender": bpy.app.version_string, "bone_prefix": a.bone_prefix,
               "foot_yaw": a.foot_yaw, "resolve": a.resolve, "smooth_arms": a.smooth_arms, "info": info,
               "check": {"summary": summary, "rows": rows} if a.check else None}
+    if a.transport_forearm:
+        report["transport_forearm"] = True
     with open(a.report, "w", encoding="utf-8") as stream:
         json.dump(report, stream, ensure_ascii=False, indent=1)
     print(json.dumps({"frames": len(fr), "bones": len(names), "out_blend": a.out_blend}))

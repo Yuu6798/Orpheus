@@ -29,6 +29,12 @@ json.dump({"schema_version": "model3d-retarget/0.1", "info": {"frames": 3, "scal
 '''
 
 
+def test_missing_focal_from_preparation_is_null_in_the_report():
+    assert retarget.report_focal({}) is None
+    assert retarget.report_focal({"focal": np.array(np.nan)}) is None
+    assert retarget.report_focal({"focal": np.array(870.5)}) == 870.5
+
+
 def test_frame_list_reads_ranges_steps_and_lists():
     assert retarget.frame_list("", 4) == [0, 1, 2, 3]
     assert retarget.frame_list("1:9:3", 20) == [1, 4, 7]
@@ -79,7 +85,7 @@ def test_the_operation_passes_points_character_and_options_to_blender(tmp_path):
     from model3d import executor
     blender = stand_in_executable(tmp_path, "blender", STAND_IN)
     recipe = make_recipe(tmp_path, {"blender": str(blender), "pitch0_deg": 35, "foot_yaw": "heel", "resolve": True,
-                                    "smooth_arms": True, "check": True, "frames": "0:3"},
+                                    "smooth_arms": True, "transport_forearm": True, "check": True, "frames": "0:3"},
                          extra_inputs={"skip_vertices": "$inputs.skip"})
     result = executor.run_recipe(recipe, tmp_path / "runs")
     assert result["status"] == "succeeded"
@@ -87,7 +93,7 @@ def test_the_operation_passes_points_character_and_options_to_blender(tmp_path):
     report = json.loads(Path(step["artifacts"]["report"]).read_text(encoding="utf-8"))
     argv = report["argv"]
     assert Path(report["script"]).name == "retarget.py"
-    for flag in ("--resolve", "--smooth-arms", "--check"):
+    for flag in ("--resolve", "--smooth-arms", "--transport-forearm", "--check"):
         assert flag in argv
     assert argv[argv.index("--pitch0") + 1] == "35.0" and argv[argv.index("--foot-yaw") + 1] == "heel"
     assert argv[argv.index("--frames") + 1] == "0:3" and argv[argv.index("--bone-prefix") + 1] == "mixamorig:"
@@ -105,6 +111,7 @@ def test_the_operation_passes_points_character_and_options_to_blender(tmp_path):
     ({"foot_yaw": "ankle"}, None, "foot_yaw"),
     ({"frames": "a:b"}, None, "frames"),
     ({"resolve": "yes"}, None, "resolve"),
+    ({"transport_forearm": 1}, None, "transport_forearm"),
     ({}, {"blend": "dance.blend"}, "pose"),
 ])
 def test_the_operation_rejects_bad_settings(tmp_path, parameters, outputs, message):

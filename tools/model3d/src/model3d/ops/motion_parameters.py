@@ -39,6 +39,19 @@ PREPARE_KEYPOINTS = obj(
 )
 
 
+_SMOOTH_SPAN = array(INDEX, 2, description="0始まりの [開始, 終了)。終了コマは含まない")
+_SMOOTH_STRENGTH = {**NONNEGATIVE, "maximum": 1e6, "default": 1}
+SMOOTH_KEYPOINTS = obj({
+    "parts": array({"enum": ["left_arm", "right_arm", "left_leg", "right_leg"]}, minItems=1, uniqueItems=True),
+    "frames": _SMOOTH_SPAN,
+    "anchors": array(INDEX, uniqueItems=True, description="決めの瞬間など、元のままにするコマ番号"),
+    "protect": array(_SMOOTH_SPAN, description="既に良いステップや静止など、触らない区間"),
+    "acceleration": {**_SMOOTH_STRENGTH, "description": "2階差分の重み。0で無効"},
+    "jerk": {**_SMOOTH_STRENGTH, "description": "3階差分の重み。0で無効"},
+    "max_shift_mm": {**POSITIVE, "default": 20, "description": "1コマ内で各関節を元から動かせる距離の上限（mm）"},
+}, required=("parts", "frames"))
+
+
 def edits(kinds, choices):
     """編集ごとに、既存の選択肢・既定値と同じ表を使う。"""
     rules = {
@@ -82,6 +95,7 @@ RETARGET = obj(
         "fps": {**COUNT, "default": 30},
         "resolve": FLAG,
         "smooth_arms": FLAG,
+        "transport_forearm": {**FLAG, "default": False, "description": "肘を曲げるとき、前腕のひねりの基準も一緒に回す。"},
         "check": FLAG,
     }
 )
