@@ -19,7 +19,7 @@ from ..runner import project_lock
 from ..validate import require
 from .draft_captions import effective_avoid_boxes, motion_box, paint, positions, safe_positions, typesetter
 from .draft_cues import cue_list
-from .draft_files import EVIDENCE, LYRIC_SHEET, OUTPUTS, PREVIEW, REPORT, SHEET, VIDEO, _publish
+from .draft_files import CUT_SHEET, EVIDENCE, LYRIC_SHEET, OUTPUTS, PREVIEW, REPORT, SHEET, VIDEO, _publish
 from .draft_input import VERTICAL, Plan, camera_matrix, fingerprint, prepare, prepare_candidates, requested_line_ids
 from .draft_map import draw_map, options
 from .draft_pages import PAGE_NAMES, PlacementPages, page_names
@@ -307,10 +307,13 @@ def _frame_stream(plan, sheet, drawn, preview, glyph=None):
 
 def _targets(plan, out, names, force, extra_inputs=()):
     require(not out.is_relative_to(plan.material), "出力先は素材フォルダーの外に指定してください")
-    # A new MP4 must never appear next to another version's decoded lyric sheet.
+    # A new MP4 must never appear next to another version's review sheets.
     if VIDEO in names and LYRIC_SHEET not in names:
         require(not (out / LYRIC_SHEET).exists() and not (out / LYRIC_SHEET).is_symlink(),
                 f"{LYRIC_SHEET} が残っています。別の出力先か --review --force で一覧も更新してください")
+    if VIDEO in names and CUT_SHEET not in names:
+        require(not (out / CUT_SHEET).exists() and not (out / CUT_SHEET).is_symlink(),
+                f"{CUT_SHEET} が残っています。別の出力先か --review --cut-sheet --force で一覧も更新してください")
     if PREVIEW in names:
         for page in PAGE_NAMES:
             if page not in names:
@@ -374,13 +377,13 @@ def _layout_review(plan, drawn):
     return warnings, moved, changes
 
 
-def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started, review, encode_preset):
+def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started, review, encode_preset, cut_sheet):
     audio = {"path": plan.audio, "start": 0.0, "duration": plan.samples / plan.rate,
              "fade_in": 0, "fade_out": 0, "bitrate": audio_bitrate}
     render_log = encode.write_video(staged / VIDEO, frames, plan.size, float(plan.fps), crf, plan.frames, audio,
                                     preset=encode_preset)
     verify_started = time.monotonic()
-    sheets = ReviewSheets(plan, sheet) if review else None
+    sheets = ReviewSheets(plan, sheet, cut_sheet=cut_sheet) if review else None
     check = _verify(staged / VIDEO, plan, drawn, sheets)
     verify_seconds = round(time.monotonic() - verify_started, 3)
     review_data = collect(plan, staged / VIDEO, sheets, drawn) if sheets else None
@@ -400,6 +403,8 @@ def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started
             warnings.append("音源と動画の音声の相関が低いため、時間位置や音源の違いを確認してください")
         if review_data["unsampled_lines"]:
             warnings.append(f"出入りの一覧に収まらない行が {len(review_data['unsampled_lines'])} 件あります")
+        if review_data.get("unsampled_cuts"):
+            warnings.append(f"切り替えの一覧に収まらないカットが {review_data['unsampled_cuts']} 件あります")
         report["notes"] = [*review_notes(plan, check, drawn, review_data, audio_bitrate), *warnings]
     atomic_json(staged / REPORT, report)
     evidence = {
@@ -633,6 +638,7 @@ def render(
     material, out, *, font=None, layout=None, crf=17, audio_bitrate="192k", sheet_only=False, force=False,
     motion="flow", compare_layouts=None, guides=False, review=False, place_lines=None, show_lines=None,
     encode_preset="medium", placement_map=False, placement_pages=False, show_cues=False, motion_sheet=False,
+    cut_sheet=False,
 ):
     """Stage and verify privately, then replace only the named outputs under a project lock."""
     started = time.monotonic()
@@ -654,10 +660,13 @@ def render(
     require(not placement_map or (sheet_only and compare_layouts is None),
             "--placement-map は --sheet-only と一緒に使い、--compare-layouts とは別に指定してください")
     out = Path(out).resolve()
+    require(not cut_sheet or review, "--cut-sheet は動画の書き出し時に --review と一緒に指定してください")
     require(not (review and sheet_only), "--review は動画を書き出す際に指定してください")
     names = (PREVIEW,) if sheet_only else OUTPUTS
     if review:
         names = (*names, LYRIC_SHEET)
+    if cut_sheet:
+        names = (*names, CUT_SHEET)
 
     if compare_layouts is not None:
         require(not place_lines, "--place-lines は候補比較の後に使ってください")
@@ -723,7 +732,8 @@ def render(
                 for line in plan.lines
             }
             frames = _frame_stream(plan, None if review else sheet, drawn, False)
-            result = _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started, review, encode_preset)
+            result = _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started,
+                             review, encode_preset, cut_sheet)
         for path, digest in plan.inputs.items():
             require(fingerprint(path) == digest, f"描画中に入力が変わりました: {path}")
         if sheet_only:

@@ -53,6 +53,8 @@ def _fx_parser(commands):
     draft.add_argument("--crf", type=int, default=17, help="H.264 の画質（既定 17）")
     draft.add_argument("--audio-bitrate", choices=("128k", "192k", "256k", "320k"), default="192k",
                        help="AAC 音声のビットレート（既定 192k。高音質は 320k）")
+    draft.add_argument("--cut-sheet", action="store_true",
+                       help="--review と併用: カットの先頭・末尾とフェードの抜粋を draft.cuts.jpg に追加（最大36カット）")
     draft.add_argument("--review", action="store_true",
                        help="MP4 からカット一覧と歌詞の開始・中央・最終コマを抜粋し、原音と波形を照合する")
     draft.add_argument("--brief", action="store_true", help="配置や書き出し結果と警告を短いテキストで表示する")
@@ -246,7 +248,7 @@ def fx_command(args):
             motion=args.lyric_motion, compare_layouts=args.compare_layouts, guides=args.guides, review=args.review,
             place_lines=args.place_lines, show_lines=args.show_lines, encode_preset=args.encode_preset,
             placement_map=args.placement_map, placement_pages=args.placement_pages, show_cues=args.show_cues,
-            motion_sheet=args.motion_sheet,
+            motion_sheet=args.motion_sheet, cut_sheet=args.cut_sheet,
         )
         if args.brief or args.show_cues:
             from ..fx import draft_summary
@@ -292,6 +294,11 @@ def fx_command(args):
                 "sampled_lyrics": len(review["lyric_samples"]), "unsampled_lines": len(review["unsampled_lines"]),
                 "min_ink_height_px": review["min_ink_height_px"], "audio": review["audio"],
             }
+            if args.cut_sheet:
+                summary["review"].update(
+                    cut_sheet=str(Path(result["video"]).with_name(review["cut_sheet"])),
+                    sampled_cut_frames=len(review["cut_samples"]), unsampled_cuts=review["unsampled_cuts"],
+                )
         return summary
     from ..fx import demo, runs
     if command == "demo":

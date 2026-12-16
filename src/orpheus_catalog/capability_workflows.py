@@ -170,7 +170,7 @@ WORKFLOWS: list[_Workflow] = [{'id': 'workflow.lyric_mv',
   'steps': [{'capability': 'mv.fx.draft',
              'purpose': ('配置は --sheet-only --placement-pages --brief（図だけなら --placement-map）。歌詞本文も表示するなら --show-cues。'
                          '--place-lines で配置、必要なら --sheet-only --motion-sheet で出入りを事前確認（--show-lines で抜粋）。'
-                         '--review --brief で MP4、復号したコマの一覧、音声の照合結果を出力する'),
+                         '--review --brief で MP4、復号したコマの一覧、音声の照合結果を出力。切り替えも見るなら --cut-sheet を追加'),
              'required': True}],
   'human_decisions': ['歌詞の読みやすさと顔・見せ場との重なり', '実曲を再生したときの歌詞同期', '下書きの採否'],
   'docs': 'docs/recipes/lyric-mv-draft.md',

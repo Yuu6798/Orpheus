@@ -1,6 +1,6 @@
 # 歌詞付き MV の下書き（`mv fx draft`）
 
-カット表・時刻付き歌詞・画像・音源から試写用 MP4 を作る。実験的。Node・ブラウザー不要。
+試写用MP4を作る実験機能。Node・ブラウザー不要。
 
 ```sh
 uv sync --locked --extra fx
@@ -8,27 +8,28 @@ uv run --no-sync mv fx draft MATERIAL WORK --sheet-only --placement-pages --brie
 uv run --no-sync mv fx draft MATERIAL WORK --review --brief --audio-bitrate 320k --encode-preset faster --crf 15
 ```
 
-`WORK` は素材の外。インストール版は `orpheus-mv fx`。音と絵だけなら [mv song](../song.md)、納品は [本制作](lyric-mv.md)。
+`WORK` は素材外。インストール版は `orpheus-mv fx`。音と絵だけなら [mv song](../song.md)、納品は [本制作](lyric-mv.md)。
 
-1. `layout.jpg` で顔と見せ場を確認。水色は上下、黄は縦書き、太枠は現在位置。図だけなら `--placement-map` に替える。両指定を外すと字幕を合成。
-2. 迷う行は `layout.01.jpg` 等（最大6枚）で4配置を比較。`!` は保護枠に重なる。`N/A` は描画不可。旧ページがあれば別の出力先へ。
-3. 書き出しに `--place-lines vertical-right P01 P02 --place-lines top P03` 等を追加。ID重複不可。配置JSONより優先。標準圧縮なら末尾の2指定を外す。
+1. `layout.jpg` で顔と見せ場を確認。水色は上下、黄は縦書き、太枠が現在位置。図のみなら `--placement-map`、両指定なしで字幕を合成。
+2. `layout.01.jpg` 等（最大6枚）で4配置を比較。`!` は保護枠と重複、`N/A` は描画不可。旧ページがあれば別の出力先へ。
+3. 書き出しに `--place-lines vertical-right P01 P02 --place-lines top P03` 等を追加。ID重複不可。配置JSONより優先。標準圧縮なら末尾2指定を外す。
 
-出入りが気になる行は、圧縮前に開始・中央・最後を `CHECK/layout.jpg` で確認（最大36行、動画・音声は未検査）。
+圧縮前の歌詞の出入りを `CHECK/layout.jpg` に抜粋（開始・中央・最後、最大36行。動画・音声は未検査）。
 
 ```sh
 uv run --no-sync mv fx draft MATERIAL CHECK --sheet-only --motion-sheet --brief --show-lines P02 --place-lines vertical-right P02
 ```
 
-配置図・候補比較・目盛りは別実行。`--brief` は短文（先頭36行）、通常は JSON。図の `@C`・`@L` はカット・行番号。`--show-lines` は元の行IDで抜粋。配置検査は全行。
+配置図・比較・目盛りは別実行。`--brief` は短文（先頭36行）、通常は JSON。`@C`・`@L` はカット・行番号。`--show-lines` は元の行IDで抜粋。全行の配置を検査。
 
-**歌詞をログに出せるときだけ**、初見の素材は `--brief` を `--show-cues` に替える。カットと歌詞（＊はサビ）を各36件まで抜粋。区間はコマ、末尾は入力秒（カットは開始と切替長、歌詞は開始から終了未満）。`notes` は各4件、行指定時は省略。`focus` は表示のみ。省略分や独自欄は素材を参照。
+**歌詞をログに出せる初回**は `--brief` を `--show-cues` に替え、カットと歌詞（＊サビ）を各36件まで表示。コマ区間と入力秒（カットは開始と切替長、歌詞は開始以上終了未満）。`notes` は各4件、行指定で省略。`focus` は表示のみ。続きや独自欄は素材を参照。
 
 ## 試写の確認とコピー
 
-- 全編復号で形式・尺・コマ数・字幕区間を確認。`--review` は MP4 のカットと歌詞の最初・中央・最後を `draft.jpg`（最大36枠）・`draft.lyrics.jpg`（最大36行）に均等抜粋。指定なしは圧縮前のカット一覧のみ。
-- `review` は縁なし最小字高、原音と同時刻の波形相関（無音等は `null`）と実効値比（48 kHz ステレオ共通区間）。顔・可読性は一覧、動き・同期は再生で確認。
-- 動画・報告書・一覧を技術記録と照合し、空の `OUT` に `draft.mp4` と `report.json` を複製。`--note` は複数可。送信・再圧縮・素材再検査なし。パスを含む `draft.evidence.json` は作業用。共有前にメモと警告も確認。
+- 全編復号で形式・尺・コマ数を検査。`--review` は MP4 からカットと歌詞の一覧を `draft.jpg`（最大36枠）と `draft.lyrics.jpg`（開始・中央・最後、最大36行）に出す。指定なしは圧縮前のカット一覧のみ。
+- つなぎも見るなら `--review --cut-sheet`。`draft.cuts.jpg` に先頭・末尾（IN・END）とフェードの中間・最終・直後（MIX・FADE・CLEAR）。最大36カットを均等抜粋。`f` は0始まり。同一コマは1枠。1コマのフェードはMIXなし。対応は `review.cut_samples`。
+- `review` は縁なし最小字高、波形相関（無音等は `null`）と実効値比（48 kHz ステレオ共通区間）。顔・可読性は目視、動き・同期は再生で確認。
+- 動画・報告書・一覧を照合し、空の `OUT` に `draft.mp4` と `report.json` を複製。`--note` は複数可。送信・再圧縮・素材再検査なし。パス入りの `draft.evidence.json` は作業用。共有前にメモと警告を確認。
 
 ```sh
 uv run --no-sync mv fx draft-copy WORK OUT --note "次の試写で歌との同期を確認"
@@ -36,7 +37,7 @@ uv run --no-sync mv fx draft-copy WORK OUT --note "次の試写で歌との同�
 
 ## 素材をそろえる
 
-`MATERIAL` に PCM の `audio.wav`、画像、下記 2 ファイル、`fonts/` に書体 1 つ（ttf / otf / ttc）を置く。書体は `--font FONT` でも指定できる。各リスト内の ID は一意にする。
+`MATERIAL` に PCM の `audio.wav`、画像、下記2ファイル、`fonts/` に書体1つ（ttf/otf/ttc）。`--font FONT` でも可。各リスト内のIDは一意。
 
 `cuts.json` は 0 秒始まり。
 
@@ -47,7 +48,7 @@ uv run --no-sync mv fx draft-copy WORK OUT --note "次の試写で歌との同�
 ]}
 ```
 
-- 寸法は 16～4096 の偶数、fps は 1～120。カット開始は `round(start_s * fps)`、総コマ数は `round(WAVサンプル数 * fps / レート)`。任意の `frames`・`duration_s` は音源照合用。
+- 寸法は 16～4096 の偶数、fps は 1～120。開始は `round(start_s * fps)`、総コマ数は `round(WAVサンプル数 * fps / レート)`。`frames`・`duration_s` は照合用（任意）。
 - 比率を保って全面に切り抜き、透明部は黒。`move` は `hold`（既定）、`push_in`・`pull_out`（倍率 1～1.07）、`pan_left`・`pan_right`・`pan_up`・`pan_down`（元画像の該当辺の 5%）。`in` は `cut`（既定）か `xfade`（直前の最終背景と混合、1 コマ以上・カット長未満）。
 
 `lyrics.json` は WAV 先頭からの秒数。
@@ -59,17 +60,17 @@ uv run --no-sync mv fx draft-copy WORK OUT --note "次の試写で歌との同�
 ]}
 ```
 
-表示は `[ceil(start_s * fps), ceil(end_s * fps))`。1 コマ以上、重複なし、180 文字以内。縁付きで文字実高は画面高の 8% 以上、`chorus` は 12% 以上。長い行は自動改行と最大 2 割の横縮小を試す。収まらなければ `\n` か行分割する。
+表示は `[ceil(start_s * fps), ceil(end_s * fps))`。1 コマ以上、重複なし、180 文字以内。縁付きで文字実高は画面高の 8% 以上、`chorus` は 12% 以上。長い行は自動改行と最大 2 割の横縮小を試す。収まらなければ `\n` か行分割。
 
 ## 字幕を一括比較して試写する
 
-1. 通常の `--sheet-only` はカット×行の区間を最大36枠表示。全行の `line_layouts`（保護枠があれば `safe_placements` 付き）、`unsampled_lines` を返す。`--guides` は目盛りと枠。`--compare-layouts` は1～6候補（`auto` / `flow` / `slide` / 位置 / 配置 JSON）を並べ、重なりと位置変更を `candidates` に返す。`--place-lines` とは別実行。
-2. 必要なら `--layout positions.json` をプレビューと本番の両方に渡す。例は `{"line_placements":{"P02":"top"},"avoid":{"room":[[0.2,0.55,0.8,1]]}}`。横書きは `bottom`（既定）、`top`、各々に `-left` / `-right` を付けた計 6 種。行 > カット別 `placements` > 素材の `placement` > 自動の順。
-3. 左右の縦書きは `vertical-left` / `vertical-right`。明示改行は次の列へ。日本語向けの簡易組版で、字は上から下、列は右から左。長音・括弧等を回転し小書き仮名は右上へ寄せる。欧文も 1 字ずつ正立。縦書き専用字形や縦中横は未対応。縦書きの実高は行内の最大字高で測る。
+1. 通常の `--sheet-only` はカット×行を最大36枠表示。全行の `line_layouts`（保護枠があれば `safe_placements`）、`unsampled_lines` を返す。`--guides` は目盛りと枠。`--compare-layouts` は1～6候補（`auto` / `flow` / `slide` / 位置 / 配置JSON）の重なりと移動を `candidates` に返す。`--place-lines` は別実行。
+2. `--layout positions.json` は確認と本番の両方に渡す。例 `{"line_placements":{"P02":"top"},"avoid":{"room":[[0.2,0.55,0.8,1]]}}`。横書きは `bottom`（既定）、`top` と各 `-left` / `-right` の6種。行 > カット別 `placements` > 素材の `placement` > 自動。
+3. 縦書きは `vertical-left` / `vertical-right`。上から下、列は右から左、明示改行で次の列。長音・括弧等を回転、小書き仮名は右上、欧文も1字ずつ正立。縦書き専用字形と縦中横は未対応。実高は行内の最大字高。
 4. 枠は `[左,上,右,下]`（0～1）。`avoid` は出力画面、`source_avoid` は元画像基準で切り抜きとカメラの移動を反映。素材と配置 JSON の枠は合算。
-5. 再出力は別フォルダーか `--force`。`draft.lyrics.jpg` がある出力先では `--review --force` で一緒に更新する。検査失敗時は直前の動画を残す。
+5. 再出力は別フォルダーか `--force`。既存の一覧も同じ指定（`--review`、必要なら `--cut-sheet`）で更新。検査失敗時は直前の動画を保持。
 
 ### 動き・音声・検査出力
 
 - `--lyric-motion flow`（既定）は全文を見せたまま左下から入り、左から明るくなり右上へ抜ける（各最大約 0.44 秒）。縦書きは上下に動き、読む順に発光する。同じ行では xfade の前の絵も含め保護枠を避ける共通位置を優先。`slide` は上下移動とカット別の配置。`review_points` は行内移動・行間の上下反転の時刻と空白コマ数。
-- `draft.mp4` は H.264 yuv420p BT.709（`--crf` 0～51、既定 17）。`--encode-preset` は medium（既定）/ fast / faster。速さに応じて画質と容量も変わる。音は 48 kHz 2ch AAC（`--audio-bitrate` 128k / 192k〈既定〉/ 256k / 320k）。原音は先頭から、音量変更・フェードなし。[圧縮時の再現性](../evaluations.md#本制作の入力を使った処理別の再計測)。
+- `draft.mp4` は H.264 yuv420p BT.709（`--crf` 0～51、既定 17）。`--encode-preset` は medium（既定）/ fast / faster。速さに応じて画質と容量も変わる。音は 48 kHz 2ch AAC（`--audio-bitrate` 128k / 192k〈既定〉/ 256k / 320k）。先頭から音量変更・フェードなし。[圧縮時の再現性](../evaluations.md#本制作の入力を使った処理別の再計測)。
