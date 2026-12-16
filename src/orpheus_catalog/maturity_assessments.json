@@ -103,12 +103,12 @@
       "scope": "RecipeGraph の 1 工程として実 Blender（--background --factory-startup）で任意スクリプトを実行し、引数展開・出力・失敗時ログを記録する。実素材の照合は Blender 5.2.4 LTS。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/setup.md",
           "section": "Blender・生成器・リギング・REA",
           "summary": "実 Blender の CLI 起動・UTF-8・例外終了コードを確認。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "基本操作の実素材確認（2026-11-27）",
           "summary": "2026-11-27、VRM 1.0 実キャラクター .blend へ明示スクリプトと引数（出力パス置換とタグ引数）を実行し、メッシュ 21・アーマチュア 1・頭 18,359 頂点の出力を独立確認。終了コード 2 の失敗スクリプトでは run_record.json に status=failed とログが残ることを確認。"
         }
@@ -129,22 +129,22 @@
       "scope": "VRM 1.0 人型骨の実キャラクター動作に対し、骨・接地・接触・布突き抜け・裾割れ（hem_tear）・髪肩貫通（hair）の数値出来事と表・証拠画像・expected 照合表を出力する（Blender 5.2.4 LTS・VRM Add-on 4.10.5）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/motion.md",
           "section": "動きを検品する（`check.animation`）",
           "summary": "検査する信号と数値条件、証拠の絵と報告の範囲を記載。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/motion.md",
           "section": "正解の分かっている試験の素材（`motion.inject_faults`）",
           "summary": "2026-11-18、2 作目 720 コマ・3 作目 954 コマおよび合成の試験動作 354 コマを試作と照合。報告は丸め境界の 1 件を除き一致し、証拠画像 130 枚中 129 枚が画素一致。合成試験に注入した 9 件も検出したが、しきい値は同じ 3 動作に合わせて調整した値。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/motion.md",
           "section": "動きを検品する（`check.animation`）",
           "summary": "2026-11-27、しきい値調整に用いていない VRM 1.0 実キャラクターと 840 コマの実ダンスの改修前後に cloth・hem_tear・hair を有効にして実行。外側裾の裾割れは 68 件・延べ 893 ヒットコマ（回転区間 700〜760 で 14 件）から 5 件・延べ 22 ヒットコマ（回転区間 0 件）に、長髪の肩貫通は 22 件・延べ 440 ヒットコマから 17 件・延べ 138 ヒットコマになった。各版で検出結果から選ばれた証拠画像 20 枚を目視した。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "実素材による独立照合の確認（2026-11-27）",
           "summary": "2026-11-27、しきい値調整に使っていない実 VRM キャラクターの 120 コマ実ダンスに左手首 +95°・腰 -0.08 m・右前腕 +110° を注入し、注入前と比較。expected 照合で 3/3 を検出し、布以外の出来事は注入前の 3 件に注入由来の 5 件が加わった。非注入の 4 区間では追加検出 0 件。証拠画像を目視確認。"
         }
@@ -168,7 +168,7 @@
       "scope": "指定腕の構造・手直し条件。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/retarget.md",
           "section": "腕どうしの入り込みを測る（`check.arm_overlap`）",
           "summary": "3作目全954コマ計測一致。分離後527Fカーブバイト一致、137骨×954姿勢差0。"
         }
@@ -187,7 +187,7 @@
       "reason": "同じ骨格での照合に限り、別骨格での取りこぼしは未確認。",
       "scope": "骨の点列と透視カメラの記録から曲げ角、掌の向きとその変化、点間距離を記録する。",
       "evidence": [
-        {"path": "docs/model3d-hand-turn.md", "section": "確かめたこと", "summary": "制作側との曲げ角の差は小数コマを含め 0.032 度未満。修正した区間の甲から掌への変化を確認。"}
+        {"path": "docs/model3d/hand-turn.md", "section": "確かめたこと", "summary": "制作側との曲げ角の差は小数コマを含め 0.032 度未満。修正した区間の甲から掌への変化を確認。"}
       ],
       "limitations": ["遮蔽や皮膚の接触を測らない。カットの境界を指定する必要がある。"],
       "promotion_criteria": ["別の実際の骨格で正面と側面の基準ポーズを確かめ、返しの見落としと誤検出を記録する。"]
@@ -201,7 +201,7 @@
       "scope": "指定輪の骨に垂直な太さ測定。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/shape.md",
           "section": "腕の関節の細りを測る（`check.arm_pinch`）",
           "summary": "3作目実12輪、修正前/後954コマの比・統計が台本/記録一致。回転写しでも1e-6以内。"
         }
@@ -220,7 +220,7 @@
       "scope": "体・頭・髪の明示した構成、比率計測と提案。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/character.md",
           "section": "組み立ての頭身を測る（`check.assembly`）",
           "summary": "2026-11-18、実組み立て3回の配置前後の全値が台本・記録一致。図の手先クリップ修正後の差を明記。"
         }
@@ -239,7 +239,7 @@
       "scope": "文書に列挙したメッシュ/骨/姿勢/属性。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/passes.md",
           "section": ".blend どうしを比べる",
           "summary": "2026-11-08、27物体、132骨147コマ、変形162件が実記録と一致、exact=true。2/3作目でも多数の後続照合。"
         }
@@ -260,7 +260,7 @@
       "scope": "指定した元絵と体の正面画像で、足からウエストまでを物差しに幅と高さの比を測る。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/character.md",
           "section": "体の絵と顔の絵を元絵と比べる（`check.body_image`・`check.face_image`）",
           "summary": "2026-11-17、3 作目の元絵と体の絵で、両方の物差しの値・倍率・比較表が試作と制作時の記録に一致。"
         }
@@ -281,7 +281,7 @@
       "scope": "体のメッシュと指定した骨・頂点グループから背の高さ、腕・脚の直径、胴の幅と厚みを数値で測る。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/shape.md",
           "section": "体つきを部位ごとに広げる（`model.body_shape`）",
           "summary": "2026-11-17、2 作目の補正前後の実モデルで check.body_size の背の高さ、腕・脚の 8 か所の直径、胴の 7 つの高さの幅と厚みが、測定用の試作の値（0.1 cm 丸め）とすべて一致。"
         }
@@ -302,7 +302,7 @@
       "scope": "指定した骨のない実候補の形の計測と診断画像。実素材の照合は Blender 5.2.4。2026-11-18 以後の描画は、縦長でも腕の先が切れないよう横幅に合わせる。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/character.md",
           "section": "骨の無い 3D の候補を測る（`check.candidate`）",
           "summary": "2026-11-17、実体候補 4 つの数値・切り口の表・確認用の線の画像が試作と一致。修正前の粘土画像 32 枚は 27 枚が画素一致、残りは 1〜4 画素の描画の揺れ。2026-11-18 の横幅への合わせ方の修正で、体の正面・背面の 8 枚は腕の先まで入るよう意図的に変化し、数値・切り口の表・線の画像と残りの画像は不変。"
         }
@@ -345,7 +345,7 @@
       "scope": "指定した布の層どうしの順番・距離・入れ替わるコマを数える。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/collision.md",
           "section": "布の層の順番を数える（`check.cloth_layers`）",
           "summary": "2026-11-18、3 作目の当て布入りの踊り 954 コマで、内側の裾どうしと当て布を検査。コマごとの数と量、調べた組の数、距離の分布、層ごとの体までの距離が試作の記録とすべて一致。"
         }
@@ -366,7 +366,7 @@
       "scope": "指定した上下の布について、上の布が下の布の内側に入る頂点数・深さをコマごとに測る。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/collision.md",
           "section": "上の布が下の布の内側に入るコマを数える（`check.cloth_over`）",
           "summary": "2026-11-18、3 作目の垂れを裾に付ける前後の実動作 954 コマで、コマごとの数と深さが試作とすべて一致。制作記録とも、補正後の 1 コマの最大深さ 0.1 mm の差を除いて一致。"
         }
@@ -387,7 +387,7 @@
       "scope": "静止画または指定時刻の動画フレーム 2 群について、切り抜き領域の明るさ・色分布と指定スポットの RGB 平均を数値報告する（Blender 不要、動画入力時のみ FFmpeg 使用）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/finish.md",
           "section": "色の数を、絵の組で比べる（`check.colors`）",
           "summary": "2026-11-27、現行 main で実完成 MP4（28.1 秒）と実舞台 PNG 群へ crop・スポット（2,401 画素）を実行。独立 NumPy 平均 RGB [129.44, 119.00, 175.00] が報告と一致。"
         }
@@ -408,12 +408,12 @@
       "scope": "骨トラックの隣接フレーム間移動量をしきい値と比較し、最大移動量と不連続コマ一覧を報告する（Blender 不要）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/setup.md",
           "section": "検査と判断基準（設計 §10 のうち実装したもの）",
           "summary": "連続性の数値検査仕様を記載。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "実素材による独立照合の確認（2026-11-27）",
           "summary": "2026-11-27、実ダンス 918 コマトラックで独立 NumPy と最大移動量 0.305501 m（誤差 0.0 m・pass=true）が一致。100 コマへ +0.50 m 飛び注入では pass=false かつ不連続コマ [100, 101] を厳密一致で検出。"
         }
@@ -434,7 +434,7 @@
       "scope": "参照画像と加工後画像から指定色条件の最大連結成分を計測し、中心横ずれ・上縁縦ずれ・幅比・枠外変化画素数を報告する（Blender 不要）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/expression.md",
           "section": "表情（頭の絵の差し替えと閉じ目の形。`model.closed_eye_key`）",
           "summary": "2026-11-27、現行 main で VRM 実キャラクター正面描画と texture.warp_mouth 出力を比較（close_halo=true）。中心横ずれ 0.0 画素・上縁ずれ −1 画素・幅比 1.10 および枠外変化検出を確認。"
         }
@@ -456,7 +456,7 @@
       "scope": "3 作目由来の実頭の npz と色の絵を、指定した窓で部品・白目の扇・断面として調べる。実行は NumPy/Pillow で、Blender は不要。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/eyes.md",
           "section": "頭の候補の目の作りを調べる（`check.eyes`）",
           "summary": "2026-11-18、3 作目の頭の試験書き出しと同じ npz・色の絵に適用。窓内 14 部品の数・中心・範囲・色、左右の扇（各 26 三角形・26 頂点の輪）、10 部品の UV 範囲が試作記録と一致し、正面画像も画素一致。断面処理の修正後も報告と 4 枚の画像は同じ。"
         }
@@ -478,7 +478,7 @@
       "scope": "指定した顔の画像の両目を自動または手指定で合わせ、目の位置・間隔・傾きを比較する。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/character.md",
           "section": "体の絵と顔の絵を元絵と比べる（`check.body_image`・`check.face_image`）",
           "summary": "2026-11-17、3 作目由来の顔 3 組（手指定の目を含む）で、両目の位置・間隔・傾きが試作と一致。線・字・拡大補間の描き方は試作と異なる。"
         }
@@ -499,7 +499,7 @@
       "scope": "動きの .blend とシーンカメラまたは model3d-cameras/0.1 を使い、指定した顔の目印と遮蔽候補メッシュの交差をコマごとに記録する。実素材の照合は Blender 5.2.4 LTS。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/expression.md",
           "section": "本番カメラから顔の遮りを調べる（`check.face_occlusion`）",
           "summary": "2026-11-27、VRM 1.0 実キャラクターの 840 コマ実ダンスと実カメラ記録に対し、3 目印（鼻・左右目）と 4 遮蔽候補（左右袖・長髪・体）で全 840 コマを検査。全 2,520 件の目印サンプルのうち 2,183 clear・313 occluded（149 コマ）・24 out_of_view を記録。"
         }
@@ -513,6 +513,27 @@
     },
     {
       "ids": [
+        "model3d.check.face_sections"
+      ],
+      "maturity": "verified",
+      "reason": "実制作の修正前後の頭メッシュについて、同じ高さの断面と奥行きの差を元の記録に、左右の投影端を独立計算に照合した。",
+      "scope": "位置合わせ済みの三角形メッシュの水平断面、指定した X の最前面、正投影の左右端。",
+      "evidence": [
+        {
+          "path": "docs/model3d/face-sections.md",
+          "section": "断面の照合記録",
+          "summary": "実メッシュの23断面で中央の前後差・幅・厚みを照合した。独立計算では最前面270点と9方向の投影端828個を照合し、最大絶対差は10⁻⁹ mm未満。"
+        }
+      ],
+      "limitations": [
+        "全身・髪を含む形や視点の異なる絵の自動位置合わせはしない。目の見え方と修正案の採否は別に確認する。"
+      ],
+      "promotion_criteria": [
+        "stable への条件: 接するだけの面と欠測の扱い、投影の軸、単位と互換方針を固定し、正式契約として承認する。"
+      ]
+    },
+    {
+      "ids": [
         "model3d.check.frames"
       ],
       "maturity": "verified",
@@ -520,7 +541,7 @@
       "scope": "比較する画像がある範囲の数値検査。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/passes.md",
           "section": "コマのフォルダを比べる",
           "summary": "2026-11-08、実49コマの比較記録を再現。全行の色差平均までビット一致。"
         }
@@ -539,7 +560,7 @@
       "scope": "手指定の行と人物色/透過を用いる測定。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/character.md",
           "section": "立ち絵と体の絵の比率を測る（`check.illustration`）",
           "summary": "2026-11-17、3作目実立ち絵10行とTポーズの全数値が台本・制作記録一致。"
         }
@@ -558,7 +579,7 @@
       "scope": "指定メッシュの骨相対座標のずれ報告。しきい値は明示。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/cloth.md",
           "section": "ちらつきを測る（`check.jitter`）",
           "summary": "2作目7条件の38コマ数値が丸め前まで一致、720コマも測定。"
         }
@@ -577,12 +598,12 @@
       "scope": "prepare_keypoints 済み MHR70 骨格列に対し、swivel・skate・floor・steps・segments の 5 指標と任意のしきい値判定を報告する（Blender 不要）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/motion.md",
           "section": "整えた点の動きを測る",
           "summary": "32 秒試作クリップでの膝・つま先測定一致および 5 指標の数値報告仕様を記載。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "実素材による独立照合の確認（2026-11-27）",
           "summary": "2026-11-27、実ダンス 300 コマの正常版と 4 種異常（ステップ飛び・床 -0.045 m めり込み・すね長伸縮・接地滑り）注入版で全 5 指標を独立 NumPy と照合。注入版で pass=false（床めり込み 0.045 m 一致、飛びコマ 80、すね伸縮・滑り・膝振りの増加）を確認。"
         }
@@ -603,12 +624,12 @@
       "scope": "骨通り道と区間定義・拍格子から、区間ごとの腰・手・上下動・連続展開ヨー角の向き幅・回転量・停止拍数を報告する（Blender 不要）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/camera.md",
           "section": "区間ごとの動きの量（`check.motion_amount`）",
           "summary": "3作目同じ凍結骨通り道で測定。速さ/高さは境界を合わせると一致、後半向き幅は未一致。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "実素材による独立照合の確認（2026-11-27）",
           "summary": "2026-11-27、実ダンス 918 コマの 3 区間（前半・中盤・後半）で全指標が独立 NumPy 計算と最大誤差 0.0 で一致。facing_range_deg が連続展開ヨー角（前半 68.25°・中盤 843.71°・後半 450.49°）であるため折り返し計算と多回転区間で差が出る理由を確定し、停止拍数がしきい値 0.35 m/s→8 拍・1.20 m/s→30 拍と単調変化することを確認。"
         }
@@ -630,12 +651,12 @@
       "scope": "頭の npz とテクスチャ画像から、指定窓の唇接続・開口辺・3 面以上辺・口内部品・色距離を数値と診断画像で報告する（Blender 不要）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/expression.md",
           "section": "頭の候補の口の作りを調べる（`check.mouth`）",
           "summary": "実頭での 11 区間 7 接続・4 分離および口内構造の検査仕様と制作観察との一致を記載。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "実素材による独立照合の確認（2026-11-27）",
           "summary": "2026-11-27、構造の異なる実頭 2 体で独立配列検査と照合。頭 A（閉口接着）は 7 接続・4 分離・接着 94 頂点・3 面以上辺 1（独立値 1）・口内 7 部品・色距離 60.5、頭 B（開口 26 辺）は 0 接続・7 分離・開口 26 辺・3 面以上辺 0（独立値 0）・口内 0 部品・色距離 10.0 と構造差を明確に識別し、PNG 4 枚を目視確認。"
         }
@@ -656,7 +677,7 @@
       "scope": "カメラ控え（model3d-cameras/0.1）と任意の骨通り道から、指定点群の画面内座標（0〜1）・奥行き・マージン内外を検査する（Blender 不要）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/show.md",
           "section": "画面のどこに映るか（`check.on_screen`）",
           "summary": "2026-11-23 の 8 コマ×5 点照合（40/40 一致）および 2026-11-27 の現行 main 実素材確認（1080×1920・margin=0.05、マージンの外またはカメラ背後 21 点（うち背後 11 点））を確認。"
         }
@@ -677,12 +698,12 @@
       "scope": "対象メッシュの頂点が閉じた collider メッシュの内側に入っていないかを光線交差で検査する（Blender 不要）。頂点が外にあり面だけが交差するケースは対象外。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "基本操作の実素材確認（2026-11-27）",
           "summary": "2026-11-27、実キャラクターの裾メッシュ（622 頂点）と閉じたコライダー（162 頂点）で内側 129 頂点・最大深さ 0.04979 m、押し出し後 0 頂点（pass=true）、面だけ貫通例で inside=0 を実測確認。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "実素材による独立照合の確認（2026-11-27）",
           "summary": "2026-11-27、Blender 5.2.4 BVHTree との独立照合で内側 129 == 129、最大深さの値の差 9.41e-10 m・平均深さの値の差 8.30e-9 m、報告 50 頂点すべて内側一致。面だけ貫通例では頂点内側 0 に対し BVHTree.overlap 76 三角形ペアを確認。"
         }
@@ -704,7 +725,7 @@
       "scope": "指定した押し出しモディファイアが動かした距離を、指定しきい値とコマごとに比較する。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/collision.md",
           "section": "押し出しの動きを測る（`check.pushout_moves`）",
           "summary": "2026-11-18、3 作目の流れの 6 段目の全 954 コマで、袖口・裾・垂れの動いた量の数値としきい値を超えたコマ数が試作とすべて一致。最大は 11.8 mm・66.6 mm・70.0 mm。"
         }
@@ -725,12 +746,12 @@
       "scope": "実リグと対応メッシュの組で、頂点数・topology の整合と、頂点のウェイト割当・正規化を確認した範囲。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/setup.md",
           "section": "検査と判断基準（設計 §10 のうち実装したもの）",
           "summary": "model3d-rig/0.1 の骨・ウェイトと topology の構造検査を記載。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "基本操作の実素材確認（2026-11-27）",
           "summary": "2026-11-27、実キャラクターの外側裾メッシュ（622 頂点・topology 一致）と実リグの組で pass=true を確認。頂点数改変（639）と重み合計 2.5 を入れた不正リグでは pass=false（頂点数不一致・未割当 17 件・合計不整合 1 件）を検出。"
         }
@@ -751,7 +772,7 @@
       "scope": "指定した三面図の行と人物成分から、高さと幅の比を測る。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/character.md",
           "section": "三面図の高さを比べる・頭の絵の目から下を詰める（`check.three_view`・`texture.face_length`）",
           "summary": "2026-11-17、3 作目の補正前後の三面図 2 組で、上下・中央・最大幅・帯の紐・裾の縁の行と割合、頭の成分が試作および制作記録と一致。"
         }
@@ -770,7 +791,7 @@
       "scope": "同じTの台本の値の比較。描画省略の判断は人。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/passes.md",
           "section": "台本の値を比べる（変えたコマだけ描き直す）",
           "summary": "2026-11-18、3作目演出版r1/r3の909コマで同一462/再描画447を確認。"
         }
@@ -789,7 +810,7 @@
       "scope": "指定した骨の初期姿勢からの回転を、骨軸まわりのねじれ角として数値報告する。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/shape.md",
           "section": "ねじれを分ける補助の骨（`model.twist_bones`）",
           "summary": "2026-11-17、2 作目の補助骨を足した .blend と採用した踊りの両方で、上腕・前腕の 4 本 × 720 コマを測定。最小・最大の角度（0.1° 丸め）と 60°・90° を超えたコマ数が測定用の試作とすべて一致。"
         }
@@ -810,7 +831,7 @@
       "scope": "指定したメッシュの UV の伸びの統計を数値で報告し、利用者が指定した数値条件だけを検査する。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/mesh.md",
           "section": "部品の一覧と uv の伸び",
           "summary": "2026-11-08、実素材 1 部品の約 68 万三角形で、UV の伸びの統計が試作と一致。"
         }
@@ -831,7 +852,7 @@
       "scope": "標本画像の同時刻と前後の画素差。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/finish.md",
           "section": "動画の中身を確かめる（`check.video_frames`）",
           "summary": "3作目909コマ動画の8標本で正しい版が一致、カメラ異なる前半3標本を不合格に。"
         }
@@ -852,7 +873,7 @@
       "scope": "指定したメッシュ群と相対形状キーに対し、世界座標の光線交差を手前から並べて面・材質・島頂点数・UV・画素色を報告する。実素材の照合は Blender 5.2.4 LTS。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/expression.md",
           "section": "点の奥にある面を調べる（`check.view_point`）",
           "summary": "2026-11-27、VRM 1.0 実キャラクター（頭・髪・体）へ口開き形状キー付きで 2 光線を適用。頭正面の交点（0.9043 m・面 5816・島 1,352 頂点・UV・sRGB 画素色）と 3 交点の単調昇順を確認。"
         }
@@ -873,7 +894,7 @@
       "scope": "VRM 1.0 ファイルの構造・表情・重み・拘束などを静的に読む。照合した実素材は Blender 5.2.4・VRM Add-on 4.10.5 の書き出しだが、この操作の実行に Blender は不要。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/vrm.md",
           "section": "VRM を書き出す（`vrm.export`）と中身を確かめる（`check.vrm`）",
           "summary": "2作目VRM14.2MBをバイト一致。3作目複数VRMのメッシュ/骨/重み/表情等を照合。新旧拘束の検査も照合。"
         }
@@ -894,7 +915,7 @@
       "scope": "VRM 1.0（GLB）の VRMC_node_constraint roll 拘束を、基本姿勢のローカル回転から 96 姿勢で単独検算する（Blender 不要）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/vrm.md",
           "section": "VRM の roll 拘束を検算する（`check.vrm_roll`）",
           "summary": "2026-11-27、roll 拘束 24 件を持つ VRM 1.0 実キャラクター（独立 GLB JSON 読み出しと 24 件一致）へ tolerance_deg=0.2 で実行。読み飛ばし 0、最大誤差 0.000377°・倒しただけの最大ねじれ 0.000377° で合格。"
         }
@@ -915,17 +936,17 @@
       "scope": "指定した上の布の全体、または exclude_groups で除外したグループ以外の部分へ下の布の骨の重みを移し、既存リグに付いて動くようにする。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/collision.md",
           "section": "上に重なる布を下の布に付ける（`cloth.follow`）",
           "summary": "指定した上下の布の近傍で重みを混ぜ、骨の本数を切る操作の範囲を記載。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/collision.md",
           "section": "上の布が下の布の内側に入るコマを数える（`check.cloth_over`）",
           "summary": "同節の共通実素材確認で、2026-11-18、3 作目の垂れを付ける前のモデルへ cloth.follow を適用。714 頂点の骨の重みが頂点内の並びとバイトまで試作と一致し、check.blend_match も exact。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/collision.md",
           "section": "上に重なる布を下の布に付ける（`cloth.follow`）",
           "summary": "2026-11-27、Blender 5.2.4 LTS で実キャラクターの内側裾（839 頂点）に対し exclude_groups で前スリット 283 頂点を除外して実行。除外頂点は重み差 0.0 で保持され、対象 556 頂点がすべて外側裾の骨へ付け替わった。"
         }
@@ -947,7 +968,7 @@
       "scope": "指定した同一メッシュ内の表の布と裏地を、決めた距離だけ離す静的な形の補正。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/collision.md",
           "section": "裏地を表から離す（`cloth.lining_gap`）",
           "summary": "2026-11-18、3 作目の裏地を離す前の実モデルへ適用し、試作モデルと 8 メッシュの頂点がすべて一致。裾 229 頂点と垂れの裏面 209 頂点の移動量も試作の記録と一致。"
         }
@@ -968,12 +989,12 @@
       "scope": "指定した布の裏から見える面に、当て布の面と頂点・UV・骨の重みを足す。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/collision.md",
           "section": "裏から見える所に当て布を足す（`cloth.patch_lining`）",
           "summary": "明示した布の層と裏地の色に対して当て布を追加する範囲を記載。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/collision.md",
           "section": "布の層の順番を数える（`check.cloth_layers`）",
           "summary": "同節の共通実素材確認で、2026-11-18、3 作目の当て布を足す前のモデルへ適用し、裾の頂点・面・UV と、当て布の目印・骨の重みが試作と一致。足した 320 面・430 頂点を含む報告値も一致。"
         }
@@ -992,12 +1013,12 @@
       "scope": "明示した腰・脚・裾から骨盤と太ももの閉じた筒を作り、裾と垂れの押し出しを .blend に付ける。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/collision.md",
           "section": "布を骨盤と太ももの筒の外へ押し出す（`cloth.pushout`）",
           "summary": "骨盤と太ももの筒、布の層、付け根の指定に対する押し出しの範囲を記載。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/collision.md",
           "section": "裏地を表から離す（`cloth.lining_gap`）",
           "summary": "同節の cloth.pushout・cloth.lining_gap の実素材確認で、2026-11-18、3 作目の流れの 4 段目から押し出した 5 段目が試作と exact。954 コマの骨姿勢、15 コマの変形、筒 3 つ、重み・モディファイア・報告値も一致。"
         }
@@ -1016,12 +1037,12 @@
       "scope": "体と裾が別メッシュの腰巻き形に、身代わりの筒の布を作って動かす。実素材の照合は Blender 5.2.4。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/cloth.md",
           "section": "裾を身代わりの筒の布で動かす（`cloth.skirt_proxy`）",
           "summary": "2026-11-16、2 作目の実素材で 774 コマの布を計算し、筒の形・格子・当たり・助走の報告値と、14 物体および 7 コマの変形が試作と一致。出力を試作のならしへ渡した PC2 も採用素材と SHA-256 一致。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/cloth.md",
           "section": "布の動きをならして頂点の動きのファイルに置き換える（`cloth.smooth`）",
           "summary": "元の VRM モデルから apply_motion → bake_springs → skirt_proxy → smooth を現行操作だけで通し、2 つの PC2 が採用した踊りのものと SHA-256 一致。"
         }
@@ -1043,7 +1064,7 @@
       "scope": "指定した筒と細かい裾の 774 コマの動きを、骨から見た座標でならし、PC2 に置き換える。実素材の照合は Blender 5.2.4。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/cloth.md",
           "section": "布の動きをならして頂点の動きのファイルに置き換える（`cloth.smooth`）",
           "summary": "2026-11-16、2 作目の実素材の布を焼いた .blend に適用し、筒 690 頂点と裾 2,137 頂点の PC2 が採用素材と SHA-256 一致。ならす前後の報告値と 7 コマの変形も試作と一致。元のモデルからの現行 4 工程でも同じ PC2 を得た。"
         }
@@ -1065,7 +1086,7 @@
       "scope": "指定した揺れもの変形骨グループについて、メッシュの辺に沿うラプラシアン平滑化を行い、glTF の 4 本上限と合計 1 を保つ。実素材の照合は Blender 5.2.4 LTS。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/collision.md",
           "section": "裾の鎖どうしの骨の重みをならす（`cloth.smooth_weights`）",
           "summary": "2026-11-27、VRM 1.0 実キャラクターの外側裾（622 頂点・16 揺れもの骨・iterations=16・alpha=0.5）へ適用。対象 600 頂点を更新し、hips 重み増加 0.0（最大差 1.49e−8）、最大 4 本、合計誤差 4.47e−8 以下、辺の L2 不連続を平均 −35.2%・p95 −60.7%・最大 −57.8% 低減。後続の vrm.export・check.vrm も合格。"
         }
@@ -1087,12 +1108,12 @@
       "scope": "指定した袖口と相手の腕に、骨に沿う閉じた筒の押し出しを .blend に付ける。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/collision.md",
           "section": "袖口を相手の腕の外へ押し出す（`collision.cuff_pushout`）",
           "summary": "相手の腕の閉じた筒と袖口の補正を作る操作の範囲を記載。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/collision.md",
           "section": "押し出しの動きを測る（`check.pushout_moves`）",
           "summary": "同節の共通実素材確認で、2026-11-18、3 作目の流れの 3 段目に適用し、試作の 4 段目と exact。筒 2 つ、137 骨 × 954 コマの姿勢、16 コマの変形、重み・モディファイア・報告値が一致。"
         }
@@ -1111,12 +1132,12 @@
       "scope": "閉じたコライダー内の頂点を面の外へ clearance だけ離し、pad_outside・selection に従って更新メッシュと deltas を出力する（Blender 不要、Blender の cloth.pushout とは別実装）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "基本操作の実素材確認（2026-11-27）",
           "summary": "2026-11-27、実キャラクターの裾メッシュ（622 頂点）と閉じたコライダーへ公開 NumPy 操作（clearance=0.005 m）を適用し、153 頂点移動と deltas 誤差 0.0 m を確認。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "実素材による独立照合の確認（2026-11-27）",
           "summary": "2026-11-27、Blender 5.2.4 BVHTree で 3 条件（pad_outside=true: 153 頂点、pad_outside=false: 元内側のみ 129 頂点、selection 130 頂点: 78 頂点・非選択差 0.0 m）を独立照合。全条件で deltas 誤差 0.0 m、処理対象の残留内側 0、移動頂点の最短距離 0.005000 m 以上を確認。部分指定で選ばなかった頂点は変更せず、残留内側の集計から除く。"
         }
@@ -1170,7 +1191,7 @@
       "scope": "既存仕様の範囲。作品素材を通した現行操作の入出力照合を十分に特定できていない。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/setup.md",
           "section": "設定画から初期モデルを生成する",
           "summary": "公開repoの入口から本物TripoSRを動かした照合は未確認。常にneeds_reviewを返す。"
         }
@@ -1191,12 +1212,12 @@
       "scope": "初期モデル OBJ メッシュの幾何・トポロジー・頂点色・ハッシュを検査して構造レポートを返す（Blender 不要）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/setup.md",
           "section": "設定画から初期モデルを生成する",
           "summary": "初期モデルの構造検査仕様を記載。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "実素材による独立照合の確認（2026-11-27）",
           "summary": "2026-11-27、実生成器（TripoSR）出力の OBJ メッシュを現行公開操作へ入力し、8,518 頂点・16,952 三角形・15 連結成分・closed=false・vertex_colors=true・境界座標が独立 OBJ 読み出し（境界辺 72・非多様体辺 0）と一致することを確認。"
         }
@@ -1217,12 +1238,12 @@
       "scope": "RGBA 設定画の前景を切り出し、指定 foreground_ratio と単色背景の正方形 RGB PNG と出典メタデータを出力する（Blender 不要）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/setup.md",
           "section": "設定画から初期モデルを生成する",
           "summary": "前処理仕様と合成 6 件のハッシュ照合を記載。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "実素材による独立照合の確認（2026-11-27）",
           "summary": "2026-11-27、実 RGBA 設定画（1024×1536）を現行公開操作へ入力し、1783×1783 RGB PNG（foreground_ratio=0.85・背景 [127,127,127]）を出力。原本前処理の独立再計算と最大画素差 0 で一致し、出力画像を目視確認。"
         }
@@ -1243,7 +1264,7 @@
       "scope": "Blender5.2.4 EEVEE、明示材質。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/stage.md",
           "section": "舞台の光を受ける塗り（`look.lit`）",
           "summary": "3作目4材質の19ノード/23リンク一致、実6コマ差は再実行揺れ最大1/255。"
         }
@@ -1264,7 +1285,7 @@
       "scope": "Blender4.5.15のセル塗り/輪郭、記載されたmodifier制約。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/stage.md",
           "section": "セル調の塗りと輪郭線を付ける",
           "summary": "実32秒キャラ輪郭11メッシュ変形差0、塗り同一コマ全画素一致、実4条件描画。"
         }
@@ -1290,7 +1311,7 @@
           "summary": "合成 OBJ の往復で形と頂点色を確認。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "基本操作の実素材確認（2026-11-27）",
           "summary": "2026-11-27、実キャラクターの外側裾メッシュ（622 頂点・1,133 面・UV・単位 m・軸 +Z/-Y）を OBJ へ書き出し（v 622・vt 622・f 1133）、再読み込みで頂点誤差 0.0 m・UV 誤差 0.0・面と単位・軸の完全一致を確認。"
         }
@@ -1316,7 +1337,7 @@
           "summary": "選択した面を切り出し、頂点・面の対応と属性・単位・軸を引き継ぐ仕様を記載。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "基本操作の実素材確認（2026-11-27）",
           "summary": "2026-11-27、実キャラクターの外側裾メッシュ（622 頂点・1,133 面）から確認済み面領域（502 面・298 頂点）を切り出し、mapping 経由の頂点誤差 0.0・面の完全一致・単位と軸の保持を独立確認。"
         }
@@ -1342,7 +1363,7 @@
           "summary": "断面押し出しの仕様と合成 6 部品との形状一致を記載。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "実素材による独立照合の確認（2026-11-27）",
           "summary": "2026-11-27、実キャラクター裾の 36 点凸断面（height=0.18 m・twist_deg=24°・steps=12・offset=[0.015,-0.01]）から 468 頂点・932 面を生成。Blender bmesh で境界辺 0・非多様体辺 0・法線不整合辺 0・外向き体積 0.015067 m³（解析値と相対差 0.0019）を独立確認。"
         }
@@ -1363,7 +1384,7 @@
       "scope": "結合した実脚 2 部品の穴の輪を、多角形でふさぐ工程。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/mesh.md",
           "section": "穴をふさぐ",
           "summary": "2026-11-08、実脚 2 部品でふさいだ辺が 453 本・540 本と試作記録に一致し、開いた辺・3 面以上の辺がともに 0。体積 6.48 L・6.14 L は試作 Blender と約 1% 異なるが、非平面の穴の三角形分割の違いとして記録。"
         }
@@ -1390,7 +1411,7 @@
           "summary": "基本入出力と合成デモの検査を記載。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "基本操作の実素材確認（2026-11-27）",
           "summary": "2026-11-27、実キャラクターの外側裾 OBJ（622 頂点・1,133 面・UV）を単独操作で読み込み、元メッシュと頂点誤差 0.0 m・UV 誤差 0.0・面と単位・軸の完全一致を確認。"
         }
@@ -1411,7 +1432,7 @@
       "scope": "実脚 2 部品の npz を後続の結合・穴ふさぎへ渡す形に読み込む工程。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/mesh.md",
           "section": "穴をふさぐ",
           "summary": "2026-11-08、実脚の部品 2 つを現行の mesh.import_parts → mesh.weld（2e-5 m）→ mesh.fill_holes で処理。後続でふさいだ辺 453 本・540 本が試作記録と一致し、両方の開いた辺が 0。取り込みはこの連結工程の範囲で確認。"
         }
@@ -1432,7 +1453,7 @@
       "scope": "部品ごとの npz に入った形状・法線の一覧と数値を報告する。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/mesh.md",
           "section": "部品の一覧と uv の伸び",
           "summary": "2026-11-08、実素材の 11 部品・1,052,420 頂点・1,984,871 三角形の一覧が試作と一致。"
         }
@@ -1451,12 +1472,12 @@
       "scope": "model3d-mesh/0.1 の頂点法線を格子 weld と面積重み近傍和でならし、x_normals へ書き込む。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/mesh.md",
           "section": "部品の法線をならす",
           "summary": "共通の法線計算を実素材 11 部品で照合。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "基本操作の実素材確認（2026-11-27）",
           "summary": "2026-11-27、実キャラクターの外側裾メッシュ（622 頂点・iterations=3・weld=1e-5 m）へ適用。頂点・面は不変（差 0.0）、全 622 法線の単位長誤差 2.22e−16 以下、平均回転 6.137°・ゼロ法線 0 件を確認。"
         }
@@ -1477,7 +1498,7 @@
       "scope": "部品npzを同じ回数・格子でならす。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/mesh.md",
           "section": "部品の法線をならす",
           "summary": "2026-11-08、11部品約105万頂点の法線float32が試作とビット一致。"
         }
@@ -1496,7 +1517,7 @@
       "scope": "同じ座標系の面重心最近傍。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/mesh.md",
           "section": "部位のラベルを移す",
           "summary": "2026-11-08、実1984871面のラベルと最近傍番号・距離がcKDTreeとビット一致。"
         }
@@ -1517,12 +1538,12 @@
       "scope": "model3d-mesh/0.1 の単位換算・Z 軸回転・並進を行い、座標と頂点法線を出力する範囲。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/guide.md",
           "section": "面領域（部位分けの無いメッシュの役割）",
           "summary": "位置だけを変える工程の後も面領域の対応を維持する仕様を記載。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "基本操作の実素材確認（2026-11-27）",
           "summary": "2026-11-27、x_normals を持つ実キャラクターの外側裾メッシュ（622 頂点）へ to_units=mm・rotate_z_deg=90・translate=[10,-20,30] を適用。独立の解析計算と頂点最大誤差 1.42e−14 mm・法線最大誤差 2.22e−16 で一致。"
         }
@@ -1543,7 +1564,7 @@
       "scope": "実脚 2 部品の読み込み後、距離 2e-5 m 以内の頂点を結合して穴ふさぎへ渡す工程。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/mesh.md",
           "section": "穴をふさぐ",
           "summary": "2026-11-08、現行の import_parts → weld（2e-5 m）→ fill_holes を実脚 2 部品で実行し、穴の辺の数が試作記録と一致して両方が閉じた。距離結合はこの工程条件で確認。"
         }
@@ -1565,7 +1586,7 @@
       "scope": "体・頭・髪・衣装が別メッシュのモデルで、島と頂点グループを明示して腕・脚・胴・腕輪の形を変える。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/shape.md",
           "section": "体つきを部位ごとに広げる（`model.body_shape`）",
           "summary": "2026-11-17、2 作目の実モデルに同じ設定を適用し、採用モデルおよび試作の再実行と 11 物体の頂点・面・UV・属性・骨が exact。腕輪の島と継ぎ目の位置・変形量も報告と一致。"
         }
@@ -1586,7 +1607,7 @@
       "scope": "分離した部品/指定した肌・島。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/surface.md",
           "section": "肌の島を塗り直す（`model.smooth_skin`・`model.clean_skin`）",
           "summary": "2026-11-17、2 作目の実モデルへ適用し、PNG が採用モデルの画像と SHA-256 一致し、.blend も一致。対象範囲・しみ・埋めきれない頂点の数と、きれいな肌の色が試作と一致。"
         }
@@ -1605,7 +1626,7 @@
       "scope": "文書の眼球・まつ毛・穴の構造。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/expression.md",
           "section": "表情（頭の絵の差し替えと閉じ目の形。`model.closed_eye_key`）",
           "summary": "2作目3464頂点のBasis/閉じ目キーが採用踊りとfloat32一致。"
         }
@@ -1624,7 +1645,7 @@
       "scope": "指定した髪メッシュの height 下端より上の面の角へ、楕円体の法線を高さマスクで混ぜて書き込む。実素材の照合は Blender 5.2.4 LTS。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/surface.md",
           "section": "髪の頭頂にドームの法線を転写する（`model.crown_normals`）",
           "summary": "2026-11-27、VRM 1.0 実キャラクターの長髪（28,032 コーナー・height=[1.38, 1.48]・weight=0.7）へ適用。頭頂 10,663 コーナー（変更 10,637、中央値 17.36°・p95 63.95°）を更新し、下端以下 17,369 コーナーは最大差 0.0028°（既存カスタム法線での量子化誤差内、反転なし）で報告と一致。後続の vrm.export・check.vrm も合格。"
         }
@@ -1646,7 +1667,7 @@
       "scope": "指定した頭のメッシュを世界座標・m の npz と UV・色の絵へ書き出す。実素材の照合は Blender 5.2.4。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/expression.md",
           "section": "表情を形で作る（VRM に入る表情）",
           "summary": "2026-11-17、3 作目の同じ頭（14,076 頂点・26,270 三角形）を model.export_mesh で書き出し、npz と 4096 × 4096 PNG が試作の書き出しと SHA-256 まで一致。"
         }
@@ -1667,7 +1688,7 @@
       "scope": "指定した目の領域の旧部品を外し、まぶたの開きに沿う白目板と球面の瞳（Material_eye）および model3d-eye-geometry/0.1 を生成する（Blender 5.2.4 LTS）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "実素材による独立照合の確認（2026-11-27）",
           "summary": "2026-11-27、口袋追加後の実頭（14,526 頂点）と実瞳アトラスへ適用。旧目 560 頂点を除去し白目板 1,273+1,272 頂点・球面瞳 361+361 頂点（Material_eye 3,093 面）を追加。独立の世界座標検査で左右各 361 瞳頂点が球半径 0.100400 m 上へ最大誤差 0.0 mm、頭ウェイト最小 1.0 を確認。"
         }
@@ -1688,7 +1709,7 @@
       "scope": "目の板と瞳を入れ替え済みの実頭で、既存のまばたきの相対キーを直し、瞳の変形と見開きのキーを足す。実素材の照合環境は Blender 5.2.4（VRM Add-on 4.10.5）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/eyes.md",
           "section": "まばたきのキーを直し、目の新しいキーを足す（`model.eye_keys`）",
           "summary": "2026-11-18、実頭に eye_rig → eye_keys を適用し、形状キー 20 個を含む 28 配列が試作とビット一致。まばたき 4 つ・新規キー 8 つの報告値も一致し、位置の選び方の修正後も同じ。"
         }
@@ -1710,7 +1731,7 @@
       "scope": "目の板と瞳を入れ替え済みの実頭で、指定した球の中心へ既存の目の骨を置き、重みを付ける。実素材の照合環境は Blender 5.2.4（VRM Add-on 4.10.5）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/eyes.md",
           "section": "目の骨を球の中心へ（`model.eye_rig`）",
           "summary": "2026-11-18、試作の途中の実頭へ model.eye_rig を適用し、頂点・面・UV・頂点グループ・重み・目と頭の骨・色の絵が試作と一致。アーマチュアを回転・拡大した写し、作業用シーンを開いた写しでも骨の位置と向きを照合。"
         }
@@ -1732,7 +1753,7 @@
       "scope": "指定材質の面の角へ顔（縦に伸ばした放射方向）と首（水平の筒軸放射方向）のカスタム法線を混ぜて書き込む。実素材の照合は Blender 5.2.4 LTS・VRM Add-on 4.10.5。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/surface.md",
           "section": "顔と首の法線をならす（`model.face_normals`）",
           "summary": "2026-11-27、VRM 1.0 実キャラクターの頭（18,359 頂点・89,256 コーナー）の顔材質 12,273 コーナーへ face と neck を適用。独立読み出しで頂点移動 0.0 m、対象回転角中央値 17.96°・p95 30.30°・最大 32.76°、対象外最大差 0.0054°、vrm.export・check.vrm 合格を確認。"
         }
@@ -1753,7 +1774,7 @@
       "scope": "手指定目印と形補正。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/surface.md",
           "section": "顔の形を参照の比率へ寄せる（`model.face_shape`）",
           "summary": "2作目採用顔11物体exact、1372頂点/14.3mmなど一致。"
         }
@@ -1772,7 +1793,7 @@
       "scope": "別部品の瞳・眉と、肌につながる扇の白目を持つ実頭。頭ごとに指定した窓と変形量から、NumPy で表情の頂点変位を計算する。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/expression.md",
           "section": "表情を形で作る（VRM に入る表情）",
           "summary": "2026-11-17、3 作目の実頭に model.face_shapes を試作と同じ設定で適用し、11 個の表情形の値を照合。10 個はビットまで一致し、残る 1 個は符号付きゼロだけが異なる。公開操作をつないだ全工程の VRM も制作のアセットと SHA-256 一致。"
         }
@@ -1794,7 +1815,7 @@
       "scope": "開口した唇の輪を持つ頭メッシュに奥行きのある口袋と舌面を追加し、頭ウェイトを割り当てて別 .blend へ保存する（Blender 5.2.4 LTS）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "実素材による独立照合の確認（2026-11-27）",
           "summary": "2026-11-27、実キャラクターの開口頭（14,369 頂点・唇輪 26 頂点）へ適用し、+157 頂点・+182 面・舌 38 面・深さ 0.028 m を生成。Blender bmesh で口輪境界辺 0（完全閉塞）・新規頂点の頭ウェイト最小 1.0 を独立確認。"
         }
@@ -1815,7 +1836,7 @@
       "scope": "手指定した首・頭・材質・重み設定。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/character.md",
           "section": "首と頭のつなぎ目を直す（`model.neck_junction`）",
           "summary": "2026-11-17/18、3作目首補正が採用モデル/台本と8物体exact、VRM SHA256一致。既定修正後も不変。"
         }
@@ -1836,7 +1857,7 @@
       "scope": "名前で指定した画像の色相・彩度の範囲に対して補正規則を適用する。実素材の照合は髪と肌の 2 通り。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/surface.md",
           "section": "色の絵を塗り替える（`model.recolor_part`・`model.recolor`）",
           "summary": "2026-11-17、2 作目の顔の形を直した実モデルへ髪の色相と肌の彩度・明るさの補正を適用。採用モデルとすべての画像の画素、材質の画像参照、11 物体の check.blend_match が一致。"
         }
@@ -1857,7 +1878,7 @@
       "scope": "指定した 1 部品が使用する UV 範囲の画素へ RGB の倍率を掛ける。実素材の照合は裾の暗い布だけを変える設定。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/surface.md",
           "section": "色の絵を塗り替える（`model.recolor_part`・`model.recolor`）",
           "summary": "2026-11-17、2 作目の流れの 5 段目に適用し、裾の PNG が試作と採用した踊りの画像の両方と SHA-256 一致。対象・変更画素数と .blend 内の画像の画素も一致。"
         }
@@ -1878,7 +1899,7 @@
       "scope": "明示した名前の物体を .blend から外す。2 作目の袖の布 2 枚の除去で照合。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/surface.md",
           "section": "色の絵を塗り替える（`model.recolor_part`・`model.recolor`）",
           "summary": "同節は model.remove_parts の仕様と実素材確認も記載。2026-11-17、2 作目の試作の流れの 3 段目から袖の布 2 枚を除去し、試作の 4 段目と check.blend_match で 12 物体がすべて一致。"
         }
@@ -1899,7 +1920,7 @@
       "scope": "基準形で計算された世界座標・m の頂点変位を物体座標へ換算し、相対形状キーとして .blend に書く。実素材の照合は Blender 5.2.4。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/expression.md",
           "section": "表情を形で作る（VRM に入る表情）",
           "summary": "2026-11-17、3 作目で export_mesh → face_shapes → shape_keys → expressions → export を現行操作だけで実行。Basis と 11 個の形状キーの float32 座標・値・範囲・相対の元が制作モデルと一致。踊りの .blend にも適用し、全コマの骨姿勢と 13 コマの変形を含む比較が exact。"
         }
@@ -1920,7 +1941,7 @@
       "scope": "分離した部品/指定した肌・島。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/surface.md",
           "section": "肌の島を塗り直す（`model.smooth_skin`・`model.clean_skin`）",
           "summary": "2026-11-17、2 作目の補正前の実モデルへ適用し、塗り直した PNG が採用モデルと SHA-256 一致。ならした形を含む 11 物体、画像、材質の参照、島・肌・選択頂点数と変形量も試作と一致。"
         }
@@ -1939,12 +1960,12 @@
       "scope": "指定メッシュの 1 材質スロットから、世界座標領域・色条件・箱条件に合う面を複製した新材質スロットへ分離する。実素材の照合は Blender 5.2.4 LTS。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/surface.md",
           "section": "部品の中の面を別の材質に分ける（`model.split_material`）",
           "summary": "2026-11-23、実キャラクターの頭・上半身（345,860 面）で試作と比較し、色で選んだ 25,507 面と箱だけで選んだ 1,655 面を含め、材質番号が全て一致。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/surface.md",
           "section": "部品の中の面を別の材質に分ける（`model.split_material`）",
           "summary": "2026-11-27、VRM 1.0 実キャラクターの頭（28,467 面・source_slot=1）へ領域＋箱指定で適用。再読み込みで頂点数・面数不変と 2,461 面の移動一致を独立確認。"
         }
@@ -1965,7 +1986,7 @@
       "scope": "既定の aim で指定した上腕・前腕へ補助の骨と拘束を足し、既存の頂点グループの重みを分ける。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/shape.md",
           "section": "ねじれを分ける補助の骨（`model.twist_bones`）",
           "summary": "2026-11-17/18、2 作目の 133 骨・12 メッシュ、3 作目の 137 骨・8 メッシュで骨・拘束・重みを試作と照合。3 作目は並びと float32 のバイトまで一致し、書き出した VRM も SHA-256 が一致（41,277,264 バイト）。"
         }
@@ -1988,7 +2009,7 @@
       "scope": "骨のroll拘束を指定の規則で焼く。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/shape.md",
           "section": "手の回転を写す骨を焼く（`motion.bake_roll`）",
           "summary": "3作目535Fカーブ/137骨×954コマ差0。影響の動き/driver写しも全コマ一致。"
         }
@@ -2007,7 +2028,7 @@
       "scope": "指定フレームの評価済みメッシュの代表点（最高点等）を、指定骨のローカル軸基準のオフセット（m）へ変換する。実素材の照合は Blender 5.2.4 LTS。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/camera.md",
           "section": "骨の軸の位置を測る（`motion.bone_offset`）",
           "summary": "2026-11-27、VRM 1.0 実キャラクターの頭メッシュ左右先端 2 点を head 骨基準で計測し、独立の Blender 骨軸投影と最大差 7.1e−8 m で一致。"
         }
@@ -2028,7 +2049,7 @@
       "scope": "指定骨から点/重み平均の計測。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/camera.md",
           "section": "骨から決めた点（`motion.bone_path` の `points`）",
           "summary": "2作目5点×1746標本が台本とbit一致。3作目954標本でも後続plan.orbitを照合。"
         }
@@ -2047,7 +2068,7 @@
       "scope": "指定70点と編集window。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/retarget.md",
           "section": "点を手直しする",
           "summary": "実285コマ3編集で試作と最大0.0002mm差。"
         }
@@ -2087,12 +2108,12 @@
       "scope": "目の動き台本から、XYZ 回転モードの目骨回転キーと相対形状キーを単独頭または既存ダンス .blend へ書き込む（Blender 5.2.4 LTS）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/eyes.md",
           "section": "目の動きの台本（`motion.eye_plan`・`render.eye_captions`）",
           "summary": "実素材単独頭試作725コマの台本値一致、10875キー値と骨回転一致、字入り7コマ全画素一致。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "実素材による独立照合の確認（2026-11-27）",
           "summary": "2026-11-27、単独 VRM（725 コマ）および実ダンス 120 コマ .blend への重ね適用を Blender 5.2.4 で独立照合。既存体骨 7 本の変換行列最大差 0.0、eye.R 回転 [0.0°, 3.5824°]、形状キー最大値（eye_wide_R 1.1772 等）の反映と QUATERNION 目骨ガードを確認。"
         }
@@ -2115,7 +2136,7 @@
       "scope": "推定接地を使った高さ補正。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/retarget.md",
           "section": "足を床に着ける",
           "summary": "実101コマで腰補正高さ差0、実足メッシュ/重み選択一致。1cm超の沈み56→0、残最大6.51mm。"
         }
@@ -2136,12 +2157,12 @@
       "scope": "動きの .blend の指定骨・指定コマへ回転または移動の破綻を注入して別 .blend へ保存し、期待一覧 expected.json を出力する。実素材の照合は Blender 5.2.4 LTS・VRM Add-on 4.10.5。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/motion.md",
           "section": "正解の分かっている試験の素材（`motion.inject_faults`）",
           "summary": "2026-11-18、コードで作ったきれいな試験動作へ同じ 9 件を注入し、試作と骨姿勢・期待一覧を照合。修正後は区間外の 266 コマが元とビット一致し、回したアーマチュアや間引いたキーでも注入量を確認。実作品 2 体は check.animation の入力であり、この注入操作の実素材検証とは区別する。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "基本操作の実素材確認（2026-11-27）",
           "summary": "2026-11-27、VRM 1.0 実キャラクターの 840 コマ実ダンスへ左手首 +95°（100〜108 コマ）と腰 −0.08 m（140〜145 コマ）を注入。独立読み出しで 104 コマ角差 95.0°・142 コマ腰変位 −0.08 m、区間外腰変位 0.0 m・手首差 0.075° 以内を確認し、check.animation の expected 照合で 2/2 検出を確認。"
         }
@@ -2162,7 +2183,7 @@
       "scope": "同じ骨名の既存動作。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/retarget.md",
           "section": "別々に骨へ載せた動きを 1 本に組む",
           "summary": "3作目3本を954コマへ結合、527Fカーブバイト一致、131骨全姿勢差0、Blender4.5/5.2一致。"
         }
@@ -2181,7 +2202,7 @@
       "scope": "70点の推定骨格、明示のmedian端条件。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/motion.md",
           "section": "推定した 3D の点を整える",
           "summary": "32秒試作の3クリップ312/88/101コマを照合。端埋め差/到達不能脚の差は明記。"
         }
@@ -2202,7 +2223,7 @@
       "scope": "近傍体表から手を離す指定条件。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/retarget.md",
           "section": "手を体から浮かせる",
           "summary": "実101コマで試作比較、骨行列/手の押し量を確認。"
         }
@@ -2244,13 +2265,13 @@
       "scope": "Mixamo式骨名。VRMはmotion_rigで作業コピー。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/retarget.md",
           "section": "点をキャラの骨へ移す",
           "summary": "実101コマ65骨で試作との回転1.8e-5/位置4.6µm、別キャラ720コマはBlender4.5/5.2でバイト一致。"
         }
       ],
       "limitations": [
-        "任意骨名/自動リグ生成は対象外。"
+        "任意骨名/自動リグ生成は対象外。transport_forearm は実験的。実写の推定点から転写したときの袖の変形は未確認。"
       ],
       "promotion_criteria": [
         "stable への条件: 確認範囲を明記した上で、入出力・設定の互換方針、対応環境、変更時の移行方法を固定し、正式契約として承認する。"
@@ -2265,12 +2286,12 @@
       "scope": "用意済みの帯鎖と脚カプセル（fitted / colliders）に対し、既定の端解法で帯の揺れを計算して .blend へ焼き付ける（Blender 5.2.4 LTS）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/retarget.md",
           "section": "帯の垂れを揺らす",
           "summary": "実101コマ帯2本で試作差0.0016mm（端の解法同じ条件）。既定球端では帯A最大30mm差を説明。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "実素材による独立照合の確認（2026-11-27）",
           "summary": "2026-11-27、実ダンス 120 コマで前帯 2 鎖（各 4 骨）＋脚フィット 4 カプセル（inelastic=1.0・interp=true・既定端解法）を実行。spring_stretch_mm=0.0・bones_vs_springs_mm=0.0・bake_check（0.00019° / 0.0002 mm）に対し、独立の全 120 コマ読み出しで最大骨長誤差 0.00019 mm・先端移動幅 453.9 / 362.3 mm を確認。"
         }
@@ -2292,7 +2313,7 @@
       "scope": "指定腕の構造・手直し条件。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/retarget.md",
           "section": "腕どうしを離す（`motion.separate_hands`）",
           "summary": "3作目全954コマ計測一致。分離後527Fカーブバイト一致、137骨×954姿勢差0。"
         }
@@ -2311,7 +2332,7 @@
       "scope": "用意済み袖口骨と指定軸。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/retarget.md",
           "section": "袖口を曲げに遅れて付いて行かせる",
           "summary": "実101コマ袖の向き差0.00027°、根元0.75µm。"
         }
@@ -2323,6 +2344,27 @@
     },
     {
       "ids": [
+        "model3d.motion.smooth_keypoints"
+      ],
+      "maturity": "experimental",
+      "reason": "実制作の骨から再構成した点列と合成例で確認した。推定器からの実写点列と骨への転写後の確認が残る。",
+      "scope": "MHR70 の選択区間の腕・脚。決めと接地を残し、2階・3階差分を抑えて関節を解き直す。",
+      "evidence": [
+        {
+          "path": "docs/model3d/dance-anchors.md",
+          "section": "振付の照合記録",
+          "summary": "実制作由来の1,558コマで軌道の解を照合。指定した685コマと接地中の脚を保持し、滑りと床の集計が一致。"
+        }
+      ],
+      "limitations": [
+        "元の姿勢にある滑りや貫通、音のずれ、指の形は直さない。実写の推定点での転写後の見え方は未確認。"
+      ],
+      "promotion_criteria": [
+        "verified への条件: 実写から得た点列を骨に移し、接地、振付の決め、手足の向きと衣装との接触を映像で確認し、適用範囲を記録する。"
+      ]
+    },
+    {
+      "ids": [
         "model3d.motion.spring_bones"
       ],
       "maturity": "verified",
@@ -2330,7 +2372,7 @@
       "scope": "鎖状に用意した骨と、明示した follow・collider による髪などのばねの動き。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/retarget.md",
           "section": "鎖の骨をばねで揺らす",
           "summary": "実101コマ髪8×8節、数値計算差0。Blender骨向き最大0.001°、根元0.0002mm。"
         }
@@ -2351,7 +2393,7 @@
       "scope": "指定前腕/手骨の構造。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/retarget.md",
           "section": "前腕のねじれを分け直す",
           "summary": "実101コマで試作と骨行列差0、手/指の保存量測定。後続3作目連結でもexact。"
         }
@@ -2370,7 +2412,7 @@
       "scope": "指定した実音源の窓と拍格子から、周波数帯の強さと拍のキーを計算する。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/camera.md",
           "section": "動きと違う fps で描く（小数のコマ）",
           "summary": "同節の光のキーの実素材確認で、2026-11-07、32 秒の本番音源（48 kHz・16 bit・ステレオ）から 960 コマの 3 帯と拍を計算し、試作の全値と一致。"
         }
@@ -2389,7 +2431,7 @@
       "scope": "明示した14区間の段取り・安全な式。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/camera.md",
           "section": "光の台本（`plan.lights`）",
           "summary": "3作目909コマ×40値36360が台本関数とbit一致、読み戻して同じ。"
         }
@@ -2408,7 +2450,7 @@
       "scope": "骨の通り道（model3d-bone-path/0.1）と打音秒から、着地・軸方向の極値・打音に対応する動きのコマ候補を抽出する（Blender 不要）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/show.md",
           "section": "出来事の時刻の候補を拾う（`plan.motion_marks`）",
           "summary": "2026-11-23 の 4 作目照合および 2026-11-27 の現行 main 実素材確認（918 コマ骨通り道）で、着地 7 件・極値 22 件・打音 5 件（27.61 秒→コマ 830）の一致を確認。"
         }
@@ -2430,7 +2472,7 @@
       "scope": "明示された段取り/骨通り道/レンダ条件。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/camera.md",
           "section": "踊り手を中心にしたカメラ（`plan.orbit`）",
           "summary": "2作目870カメラ最大2.5e-7差、3作目909位置差1.3e-15m・レンズ/絞り全一致。model3d工程だけでも照合。"
         }
@@ -2449,7 +2491,7 @@
       "scope": "24→30fps等の線形のコマ対応。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/camera.md",
           "section": "動きと違う fps で描く（小数のコマ）",
           "summary": "2作目906コマの小数動作を照合。丸め差1.1e-13の7コマ含む10コマでchar/disc/headファイル一致。"
         }
@@ -2468,7 +2510,7 @@
       "scope": "骨通り道と指定拍/方位の下見カメラ。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/camera.md",
           "section": "向きの下見（`plan.scout`）",
           "summary": "3作目245カメラ倍精度bit一致、21絵を実render.passes→sheetで目視。"
         }
@@ -2487,7 +2529,7 @@
       "scope": "一枚絵の仮の部屋と指定ショット/手直し。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/camera.md",
           "section": "絵コンテのカメラを 3D に写す（`plan.shots`）",
           "summary": "2作目20shot/906カメラとalt18コマ照合。画素投影誤差2.3e-13。実12コマ要素も確認。"
         }
@@ -2508,7 +2550,7 @@
       "scope": "指定した段取り表、光のキーと骨の通り道から、カメラ・舞台・光・塗りのトラックを計算する。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/camera.md",
           "section": "動きと違う fps で描く（小数のコマ）",
           "summary": "同節の段取りの実素材確認で、2026-11-07、5 つの実クリップ計 960 コマを motion.bone_path で測定し、plan.stage の全コマを試作の Blender 内計算と照合。差は float32 丸め内、光と塗りは float32 で全値一致し、カメラ y は 1 ulp の差。"
         }
@@ -2529,7 +2571,7 @@
       "scope": "骨通り道から任意の踊りコマごとの見本カメラ（model3d-cameras/0.1）と光のトラックを生成する（Blender 不要）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/camera.md",
           "section": "見本のコマ（`plan.stills`）",
           "summary": "2026-11-23 の 5 枚照合および 2026-11-27 の現行 main 実素材確認（918 コマ骨通り道から 4 見本、outside=0、独立 focal_px 誤差 0.0）を確認。"
         }
@@ -2550,7 +2592,7 @@
       "scope": "描画済み PNG 連番に対し、指定した 1 コマの明部ぼかしを後続区間へ指数減衰で加算する（Blender 不要）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/finish.md",
           "section": "目の残像を足す（`render.afterimage`）",
           "summary": "2026-11-27、現行 main で実舞台描画 PNG 15 コマ（source=788・span=[789, 802]）へ適用。元コマ 788 のバイト一致、残像加算 RGB 平均の単調減衰（+10.363→+3.678）および描画結果を目視確認。"
         }
@@ -2571,7 +2613,7 @@
       "scope": "BT709 H264/AAC、指定の同じffmpeg。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/finish.md",
           "section": "動画にまとめる",
           "summary": "実32秒960コマ、ffmpeg7.1で試作と動画SHA256一致、映像/音復号一致。"
         }
@@ -2590,7 +2632,7 @@
       "scope": "一枚絵から手指定の床/壁/基準カメラ。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/stage.md",
           "section": "箱の部屋",
           "summary": "実906コマ、部屋888全画素一致/残18最大2、disc/head全一致。"
         }
@@ -2609,12 +2651,12 @@
       "scope": "指定フレーム区間（update_ranges）のみ差し替え・効果合成（over / add）と顔保護（face_passes）を行い、区間外は previous を引き継ぐ（Blender 不要）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/finish.md",
           "section": "区間を選んで合成し、顔を効果から守る（`render.composite_fx`）",
           "summary": "update_ranges・replacement・previous・face_passes による区間限定合成と顔保護の仕様を記載。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "実素材による独立照合の確認（2026-11-27）",
           "summary": "2026-11-27、実舞台 1080×1920 連番（T=1..6・update_ranges=[[3,5]]）で区間外 T=1,2,6 が previous と SHA-256 バイト一致、区間内（T=4 replacement＋over、T=3 add）が独立 NumPy 合成式と最大画素差 0・顔保護領域差 0 で一致し、出力 PNG を目視確認。"
         }
@@ -2635,7 +2677,7 @@
       "scope": "作品由来の単独頭を描いた既存画像へ、指定した説明文・書体・題を重ねる処理。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/eyes.md",
           "section": "目の動きの台本（`motion.eye_plan`・`render.eye_captions`）",
           "summary": "2026-11-18、試作と同じ実素材の 7 コマに同じ書体と題で説明の字を重ね、試作の文字入り画像と絵全体が画素まで一致。"
         }
@@ -2656,7 +2698,7 @@
       "scope": "作品由来の単独頭を指定した姿勢と向きで Workbench 描画し、Pillow で並べる診断画像。実素材の照合は Blender 5.2.4。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/eyes.md",
           "section": "確かめの絵（`render.eye_sheet`）",
           "summary": "2026-11-18、実頭の姿勢 × 向き 60 枚とはみ出し確認 48 枚を試作と画素比較。前者 56〜58 枚、後者 47 枚が一致し、残りも描くたびに変わる 1〜10 画素の差。描画前設定の修正後も 108 枚中 107 枚が一致し、残りは 1 画素の差。"
         }
@@ -2678,7 +2720,7 @@
       "scope": "指定表情と視点、Blender5.2.4。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/expression.md",
           "section": "表情を形で作る（VRM に入る表情）",
           "summary": "3作目21絵は画素一致、一覧JPEGバイト一致。2回再実行でも一致。単位/キー設定罠も実写し検証。"
         }
@@ -2699,7 +2741,7 @@
       "scope": "VRM Add-on の MToon 材質を持つ .blend に対し、白一灯の方向光による直接光の明暗を視点・表情セットごとに PNG 描画する。実素材の照合は Blender 5.2.4 LTS・VRM Add-on 4.10.5。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/expression.md",
           "section": "MToon の下見（`render.mtoon_preview`）",
           "summary": "2026-11-27、VRM 1.0 実キャラクターへ 2 灯り × 2 視点 × 2 表情の計 8 枚（320×320）を描画。全 8 枚の SHA-256 が報告と一致し、灯り差 5.825・表情差 0.947（平均絶対 RGB 差）と目視の明暗・表情変化を確認。"
         }
@@ -2720,7 +2762,7 @@
       "scope": "複数カメラの描画済み PNG 連番から、指定区間で上下 2〜3 段に割った発光境界つきコマ割り PNG 連番を生成する（Blender・OpenCV 不要）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/finish.md",
           "section": "コマを割って同じ瞬間を見せる（`render.panels`）",
           "summary": "2026-11-27、現行 main で 3 カメラの実舞台描画 PNG 20 コマ（1080×1920）から 2 段・3 段のギザギザ発光境界コマ割りを生成し、解像度・一覧・描画を目視確認。"
         }
@@ -2741,7 +2783,7 @@
       "scope": "Blender5.2.4の診断描画。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/cloth.md",
           "section": "色分けの診断の絵（`render.part_colors`）",
           "summary": "2作目4条件×5コマの制作台本と比較、差はWorkbench再実行揺れの範囲。"
         }
@@ -2763,7 +2805,7 @@
       "scope": "Blender5.2.4 Workbench、記載したpass/カメラ/小数フレーム。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/passes.md",
           "section": "要素別に描く",
           "summary": "2作目906コマの要素/870映り込み/218分身/870効果等を照合。カメラやdisc/headが一致、char/shadeなど微差は再実行揺れ範囲。"
         }
@@ -2785,7 +2827,7 @@
       "scope": "分離した帯の構造、閉じた当たり。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/collision.md",
           "section": "押し出しを準備する",
           "summary": "実3クリップで17488選択頂点、当たり写し2つの頂点/面/法線/骨重み等一致。"
         }
@@ -2804,7 +2846,7 @@
       "scope": "Blender5.2.4 EEVEEの試行6コマ。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/show.md",
           "section": "演出版を 1 回で描く（`render.show`）",
           "summary": "3作目実6コマを比較、ノード/光/カメラ停止一致。行列→四元数丸めで最大16/255差。"
         }
@@ -2827,7 +2869,7 @@
       "scope": "Blender4.5.15の記載されたstage/look.toon条件。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/stage.md",
           "section": "舞台で描く",
           "summary": "実4コマ画素一致、緑背景101コマ、押し出し77コマ形差0（recheck:false条件）。単位等の実Blender合成検証もある。"
         }
@@ -2849,7 +2891,7 @@
       "scope": "明示した書体/題字、既定合成。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/finish.md",
           "section": "題字を重ねる",
           "summary": "実960コマ945ファイル一致/残15合計17画素1/255差。既定を修正後54コマ再照合不変。"
         }
@@ -2916,7 +2958,7 @@
       "scope": "名前/パスで明示した画像ノードの差し替え。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/textures.md",
           "section": ".blend の画像を差し替える",
           "summary": "2026-11-08、Blender4.5.15で実制作2記録のノード22/不変22、アトラスとSHA256、個別ノード一致。"
         }
@@ -2935,7 +2977,7 @@
       "scope": "実素材の帯と線の明示設定。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/expression.md",
           "section": "表情（頭の絵の差し替えと閉じ目の形。`model.closed_eye_key`）",
           "summary": "2作目閉じ目実画像で消す帯画素一致、線の縁はAA差。平均1.7/255、最大38。"
         }
@@ -2956,7 +2998,7 @@
       "scope": "model.export_mesh で書き出したメッシュ npz と色画像から、指定軸の区間と半径上限内の面を筒の展開図（PNG・NPZ・JSON）へ投影する（Blender 不要）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/cloth.md",
           "section": "筒に沿った色の地図（`texture.cylinder_map`）",
           "summary": "2026-11-27、VRM 1.0 実キャラクターの体メッシュから書き出した左上腕区間（0.02〜0.24 m・解像度 120×360）を展開。201 三角形・36,029 画素を覆い、独立 NPZ 検査で画素数一致・未覆い黒一致・実測半径 0.0149〜0.0578 m（平均 0.0320 m）と PNG 目視整合を確認。"
         }
@@ -2977,12 +3019,12 @@
       "scope": "指定サイズまたは参照画像と同じ寸法の 8 bit グレースケールマスク PNG を多角形・楕円とガウスぼかしで描画する（Blender 不要）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/textures.md",
           "section": "設定画をテクスチャへ写す",
           "summary": "2026-11-03の実顔投影工程に接続。2026-11-17の表情投影は実素材2表情で比較。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "基本操作の実素材確認（2026-11-27）",
           "summary": "2026-11-27、実キャラクター正面描画（320×320）を like 入力とし、楕円（255）＋口枠くり抜き（0）・feather=3.0 を生成（覆い 14,444 画素・値 255 の画素 7,152）。独立読み出し（内 255・くり抜き中心 4・外 0）と PNG 目視を確認。"
         }
@@ -3003,7 +3045,7 @@
       "scope": "実GLB 1メッシュ・材質1・画像3。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/textures.md",
           "section": "GLB からテクスチャを取り出す",
           "summary": "2026-11-08、実GLBの色JPEGと法線PNGの原バイト一致。PNG再変換も試作再生成とSHA256一致。"
         }
@@ -3022,7 +3064,7 @@
       "scope": "白目と虹彩を含む sRGB の MToon 色アトラスから輝度ベースの瞳孔保護発光マスク PNG を生成し、パックして MToon と Shader ノードへ設定する。実素材の照合は Blender 5.2.4 LTS・VRM Add-on 4.10.5。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/eyes.md",
           "section": "瞳孔を保護して発光マスクを作る（`texture.eye_emissive_mask`）",
           "summary": "2026-11-27、VRM 1.0 実キャラクターの MToon 目材質（1024×1024 アトラス・iris_box=[0, 0, 0.75, 0.75]）へ適用。独立の NumPy 検算と最大画素差 0.00196（0.5/255 以内）、瞳孔保護 310,283/589,824 画素の最大値 0.0、虹彩最大 1.0、白目最大 0.0784。保存済み .blend 再読み込みで MToon と Shader ノードの同一パック参照と SHA-256 一致、vrm.export・check.vrm 合格を確認。"
         }
@@ -3044,7 +3086,7 @@
       "scope": "指定した頭画像の帯から下の長さを詰める。既定の resample と上の画素を残す copy の範囲。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/character.md",
           "section": "三面図の高さを比べる・頭の絵の目から下を詰める（`check.three_view`・`texture.face_length`）",
           "summary": "2026-11-17、3 作目の正面・左右・後ろの頭画像 4 枚で、既定 resample の出力が試作と制作で使った画像の両方に画素一致。copy では帯より上の透明画素に残っていた色だけを保持する差も確認。"
         }
@@ -3063,7 +3105,7 @@
       "scope": "参照画像の指定点から中央値 RGB を採色し、指定レイヤーの瞳とグラデーション白目の RGB アトラス PNG と UV 報告を生成する（Blender 不要）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/eyes.md",
           "section": "瞳と白目のアトラスを描く（`texture.iris_atlas`）",
           "summary": "2026-11-27、実キャラクターの 1024×1024 瞳アートワークから 5 色を採色し、band・ellipse・ring レイヤーとぼかしで 400×264 アトラスを生成。独立 Pillow 検算で全 5 色の RGB 中央値誤差 0.0、出力 PNG の虹彩・瞳孔・白目を目視確認。"
         }
@@ -3084,7 +3126,7 @@
       "scope": "口の奥の部品構造と指定窓が合う実頭の、口内の色を塗る処理。実素材照合済みであり、作品への採用は別に扱う。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/expression.md",
           "section": "表情を形で作る（VRM に入る表情）",
           "summary": "3作目実頭4096²の口内塗りが台本とSHA256一致、報告値一致。ただし作品には未採用。"
         }
@@ -3106,12 +3148,12 @@
       "scope": "軸沿い正射影の手指定の目印・窓・マスクで参照画像を投影し、指定した部品の遮りや色合わせを扱う。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/textures.md",
           "section": "手前の部品の地図と投影の遮り",
           "summary": "2026-11-08、実顔の投影を回し直して色と重みの画像が記録とファイルまで一致。部品地図を渡すと髪に隠れた 1,503 断片を除外。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/textures.md",
           "section": "投影の色合わせ",
           "summary": "同じ実顔に color_match を加えて回し、報告の中央値を 8 bit へ丸めた値が試作と一致。参照画像は CIELAB の丸め方の差で最大 5・平均 1.8 の画素差がある。"
         }
@@ -3132,12 +3174,12 @@
       "scope": "UV 付き model3d-mesh/0.1 とテクスチャ画像を軸沿い正射影（無照明）で PNG 描画し、覆い画素数と三角形数を報告する（Blender 不要）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "基本操作の実素材確認（2026-11-27）",
           "summary": "2026-11-27、実キャラクターの頭メッシュ（2,838 頂点・4,395 三角形）と実頭テクスチャを -Y 正射影（320×320）で描画。報告の covered_pixels=23,634 が独立の非背景画素数と一致し、PNG を目視確認。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/verification.md",
           "section": "実素材による独立照合の確認（2026-11-27）",
           "summary": "2026-11-27、別の描画で Blender 5.2.4 BVHTree.ray_cast 正射影レイトレーサとの独立照合で覆い画素 41,874 == 41,874（シルエット IoU 1.000000）、多層重なり 8,031 画素の奥行き一致、色差 MAE 0.1083/255・p95 0.5535/255（99.15% が 2/255 以内）を確認。"
         }
@@ -3158,7 +3200,7 @@
       "scope": "軸沿い正射影の指定窓で、手前にある部品の地図を作る。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/textures.md",
           "section": "手前の部品の地図と投影の遮り",
           "summary": "2026-11-08、実顔の窓 1000 × 1000 で、作り直した部品と採用版の部品のどちらからも、部品地図の色画像が試作の face_parts.png とファイルまで一致。"
         }
@@ -3179,7 +3221,7 @@
       "scope": "正面顔画像上の閉じた口線を色で検出し、横伸縮・開口・口角上げ・口内/舌塗りと適用マスクを生成する（Blender 不要）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/expression.md",
           "section": "表情（頭の絵の差し替えと閉じ目の形。`model.closed_eye_key`）",
           "summary": "2026-11-23 の 4 作目 7 口照合（最大画素差 1/255）および 2026-11-27 の現行 main 実正面描画（320×320）で頬のチークを誤検出したため window を口元に絞り、口線検出・開口 54 画素・目視整合を確認。"
         }
@@ -3201,12 +3243,12 @@
       "scope": "元の VRM 1.0 の .blend へ、作業コピーの骨名対応と動きの F カーブを戻す工程。実素材の照合環境は Blender 5.2.4・VRM Add-on 4.10.5。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/vrm.md",
           "section": "動きを元の VRM へ戻す（`vrm.apply_motion`）",
           "summary": "対応表の逆引きで骨名を戻し、元の動きを外して新しい動きを付ける操作の範囲を記載。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/vrm.md",
           "section": "揺れものを焼く（`vrm.bake_springs`）",
           "summary": "2026-11-16、2 作目で動きを戻す工程と揺れのベイクを実行し、399 本の F カーブと 7 コマの変形が台本と一致。2026-11-17、3 作目の join_clips → twist_split → apply_motion → bake_springs を現行操作だけで通し、動きを戻した .blend を含む各段が試作と check.blend_match で exact（骨の姿勢は全コマ）。"
         }
@@ -3248,7 +3290,7 @@
       "scope": "VRM 1.0 の既存の揺れものをキーに焼く。no_spring、切り替え、運ぶ区間、壁をゆるめる指定を含み、Blender 5.2.4・VRM Add-on 4.10.5 で照合。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/vrm.md",
           "section": "揺れものを焼く（`vrm.bake_springs`）",
           "summary": "2026-11-16/17、2 作目 720 コマの 399 本、3 作目 954 コマの 527 本の F カーブを試作と照合。切り替え・運ぶ区間・壁の指定を含む出力が一致し、3 作目の骨 137 本 × 954 コマの姿勢差は 0、8 メッシュ × 14 コマの変形も一致。"
         }
@@ -3270,7 +3312,7 @@
       "scope": "Blender5.2.4/VRM Add-on4.10.5のMToon。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/character.md",
           "section": "材質の色の掛け率を戻す（`vrm.color_factor`）",
           "summary": "2026-11-17、実モデル材質/ノード値一致、blend exact、VRM SHA256一致。"
         }
@@ -3291,7 +3333,7 @@
       "scope": "回転を焼いた .blend で胸の高さや頭への近さに応じて広い袖の鎖を下・外・後ろへ垂らし、時間平滑化して回転キーを焼く。実素材の照合は Blender 5.2.4 LTS・VRM Add-on 4.10.5。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/vrm.md",
           "section": "胸や頭に寄った袖を垂らす（`vrm.drape_sleeves`）",
           "summary": "2026-11-27、広い袖 6 鎖（18 骨）を持つ VRM 1.0 実キャラクターの 840 コマ実ダンスの 1〜240 コマへ適用。240 コマ・4,320 キーを書き込み、bake_check_deg=6.13e−5°、左右最大効き目 0.792・0.753。独立読み出しで対象袖の最大 63.40° 回転と、非対象骨（最大 0.033°）・区間外コマ（最大 0.051°）の保持を確認。"
         }
@@ -3312,7 +3354,7 @@
       "scope": "VRM1.0。Blender5.2.4/VRM Add-on4.10.5。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/vrm.md",
           "section": "VRM を書き出す（`vrm.export`）と中身を確かめる（`check.vrm`）",
           "summary": "2作目VRM14.2MBをバイト一致。3作目複数VRMのメッシュ/骨/重み/表情等を照合。新旧拘束の検査も照合。"
         }
@@ -3334,7 +3376,7 @@
       "scope": "既存の相対形状キーを VRM 1.0 の定義済み表情へ割り当てる。実素材の照合環境は Blender 5.2.4・VRM Add-on 4.10.5。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/expression.md",
           "section": "表情を形で作る（VRM に入る表情）",
           "summary": "2026-11-17、3 作目で現行の形状キー書き込みから VRM 書き出しまでを通し、13 の表情の変更後の割り当てと変更しなかった 5 つが制作モデルと一致。VRM ファイルも制作アセットと SHA-256 まで一致。"
         }
@@ -3355,7 +3397,7 @@
       "scope": "VRM 1.0 アーマチュアの肩・上腕・前腕・上胸（または胸）・首へ髪専用コライダー（HairShoulders・HairBackShield）を追加し、指定接頭辞の髪の揺れもの鎖へ接続する。実素材の照合は Blender 5.2.4 LTS・VRM Add-on 4.10.5。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/vrm.md",
           "section": "髪専用の肩の当たりを足す（`vrm.hair_colliders`）",
           "summary": "2026-11-27、40 揺れもの・19 グループの VRM 1.0 実キャラクターへ適用。HairShoulders（8 カプセル）が髪 6 鎖、HairBackShield（3 カプセル）が後ろ髪 4 鎖のみに接続され、髪以外の鎖への接続 0 件を確認。再実行で created=false・attached=0 の冪等性を確認し、後続の vrm.export・check.vrm で全 38 コライダー・21 グループ・40 鎖が合格。"
         }
@@ -3377,7 +3419,7 @@
       "scope": "既存の実頭の VRM 1.0 設定に、目の骨を使う視線と 4 つの角度範囲を設定する。実素材の照合環境は Blender 5.2.4・VRM Add-on 4.10.5。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/eyes.md",
           "section": "VRM の視線を目の骨で（`vrm.look_at`）と、驚きの表情",
           "summary": "2026-11-18、実頭へ eye_rig → eye_keys → look_at → expressions を適用。28 配列、視線の type と 4 つの範囲、驚きの表情の 6 割り当てが試作とすべて一致。VRM 0.x の写しは設定前に拒否することも確認。"
         }
@@ -3398,7 +3440,7 @@
       "scope": "指定した Principled 材質を VRM Add-on で MToon に変換し、指定材質の透過型変更や重複材質・画像の統合を行う。実素材の照合は Blender 5.2.4 LTS・VRM Add-on 4.10.5。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/character.md",
           "section": "指定した材質を MToon にそろえる（`vrm.materials_mtoon`）",
           "summary": "2026-11-27、Principled 材質を含む実キャラクターの .blend で 1 材質の MToon 変換（shade_from_base=true）と別材質の透過型変更（BLEND→OPAQUE）を実行。再読み込みで mtoon1.enabled=true と alpha_mode=OPAQUE を独立確認。"
         }
@@ -3419,7 +3461,7 @@
       "scope": "VRM1.0→Mixamo作業コピー。目2骨はunmapped。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/vrm.md",
           "section": "骨の名前を Mixamo 式に付け替える（`vrm.motion_rig`）",
           "summary": "2026-11-16、実131骨/11meshで対応52骨、髪24943頂点、作業モデル構造一致。"
         }
@@ -3440,7 +3482,7 @@
       "scope": "VRM Add-on の MToon 材質の影色・shading_toony_factor・shading_shift_factor・縁の光・マットキャップ画像を材質ごとに設定する。実素材の照合は Blender 5.2.4 LTS・VRM Add-on 4.10.5。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/character.md",
           "section": "MToon の影・縁の光・マットキャップを設定する（`vrm.mtoon_params`）",
           "summary": "2026-11-27、VRM 1.0 実キャラクターの頭・髪 2 材質へ影色（#RRGGBB 線形変換と配列）・toony・shift・縁の光・マットキャップ PNG パックを適用。再読み込みで全数値とパック済み PNG の SHA-256 一致、vrm.export・check.vrm 合格を確認。"
         }
@@ -4847,7 +4889,7 @@
           "summary": "確認済みの接続は既存原料と採用済み動作の再構築。新しい形状生成・別トポロジーへの汎用リギングは別の課題。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/setup.md",
           "section": "設定画から初期モデルを生成する",
           "summary": "生成器の代役による合成経路と、本物の生成器・実素材の検証範囲を分けている。"
         }
@@ -4944,12 +4986,12 @@
       "scope": "白目板・球面瞳・既存のまばたき相対形状キーを持つ頭部 .blend と eye_geometry.json に対し、構造検査・目骨配置・目キー生成・VRM 視線設定・多視点確認シート生成までを連結実行する（Blender 5.2.4 LTS・VRM Add-on 4.10.5）。",
       "evidence": [
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/eyes.md",
           "section": "目の骨を球の中心へ（`model.eye_rig`）",
           "summary": "目リグ・目キー・VRM 視線・確認シートの各工程仕様を記載。"
         },
         {
-          "path": "docs/model3d.md",
+          "path": "docs/model3d/eyes.md",
           "section": "目の作り直し工程の通し確認（`workflow.eye_rebuild`・2026-11-27）",
           "summary": "2026-11-27、同一の実頭部 .blend と eye_geometry.json へ 6 工程を 1 本の RecipeGraph で通し実行し全工程 succeeded（eye_rig 401 瞳頂点、eye_keys 4 まばたき補正＋8 キー追加、vrm.look_at 2.8648°/1.1459°、eye_sheet 3 姿勢×2 視点 6 面 JPG 目視確認）。入口制約（既存まばたきキー必須・重複キー拒否）も実測固定。"
         }

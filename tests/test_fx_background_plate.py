@@ -5,14 +5,13 @@
 - assets.background 指定時は、前景マスクの穴の領域だけ外部板をぼかし合成し、穴の外は元の assets.base をビット単位で残す。
 - 視差移動で前景の裏側が露出した画素に外部板が現れ、manifest とキャッシュ key に background の sha256 が記録される。
 """
-import copy
 
 import jsonschema
 import numpy as np
 import pytest
+from fx_synth import FULL, make_project, spec_dict
 from PIL import Image
 
-from fx_synth import FULL, make_project, spec_dict
 from mv_pipeline import fx
 from mv_pipeline.fx import spec as fxspec
 from mv_pipeline.io import PipelineError
@@ -69,7 +68,8 @@ def test_background_without_planes_emits_warning_and_absence_omits_key(tmp_path)
 @pytest.mark.parametrize("layers", [None, {"effects": FULL["layers"]["effects"]}])
 def test_unused_background_needs_no_file_and_preserves_frames_and_cache(tmp_path, layers):
     pytest.importorskip("cv2")
-    from mv_pipeline.fx import assets as fxassets, render, runs
+    from mv_pipeline.fx import assets as fxassets
+    from mv_pipeline.fx import render, runs
 
     path = make_project(tmp_path, schema_version=fx.SCHEMA_VERSION, layers=layers)
     plain = fxspec.load_spec(path)
@@ -113,7 +113,7 @@ def test_v03_and_v04_without_background_are_byte_identical(tmp_path):
 
 
 def test_external_background_fills_hole_and_preserves_outside_pixels_bit_exact(tmp_path):
-    cv2 = pytest.importorskip("cv2")
+    pytest.importorskip("cv2")
     from mv_pipeline.fx import render
 
     proj = tmp_path / "proj"
@@ -136,7 +136,6 @@ def test_external_background_fills_hole_and_preserves_outside_pixels_bit_exact(t
     bg_rgb = np.full((90, 160, 3), [20, 220, 40], dtype=np.uint8)
     _write_png(proj / "bg_clean.png", bg_rgb)
 
-    raw_telea = copy.deepcopy(fxspec.load_spec(base_spec_path).data)
     raw_ext = json_read_and_set_bg(base_spec_path, "bg_clean.png")
 
     ctx_telea = render.prepare(fxspec.load_spec(base_spec_path))
@@ -192,7 +191,8 @@ def test_background_rejects_missing_file_and_aspect_mismatch_and_crops_with_cove
 
 def test_manifest_and_cache_key_track_external_background_sha256(tmp_path):
     pytest.importorskip("cv2")
-    from mv_pipeline.fx import assets as fxassets, runs
+    from mv_pipeline.fx import assets as fxassets
+    from mv_pipeline.fx import runs
 
     proj = tmp_path / "proj"
     proj.mkdir()

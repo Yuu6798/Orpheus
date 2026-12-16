@@ -2,13 +2,12 @@
 
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
 from model3d import executor
 from model3d.blender_adapter.twist_bones import check_spring_centers, nearest_chain_index
 from model3d.io import ToolError, atomic_json

@@ -4,13 +4,13 @@ from __future__ import annotations
 import argparse
 import copy
 import importlib
-from importlib import util as importlib_util
 import json
 import re
 import unicodedata
 from collections import Counter
+from importlib import util as importlib_util
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from .capability_workflows import WORKFLOWS
 from .maturity import VALID_MATURITY, MaturityAssessmentError, apply_assessments
@@ -29,6 +29,7 @@ TOOL_RESOLUTION = {
                 "required_on_path": False, "bundled_by": "remotion"},
     "node": {"resolution": "env-or-path", "environment": "ORPHEUS_NODE", "required_on_path": False},
     "remotion": {"resolution": "project-dependency", "required_on_path": False},
+    "remotion-ffmpeg": {"resolution": "project-dependency", "required_on_path": False, "bundled_by": "remotion"},
     "browser": {"resolution": "env-or-managed-download", "environment": "ORPHEUS_BROWSER",
                 "required_on_path": False, "network_on_first_use": True},
     "loopback": {"resolution": "local-bind-and-connect", "required_on_path": False},
@@ -60,7 +61,9 @@ MV_OVERRIDES = {
                          "orpheus-start", "Start-Orpheus.cmd", "起動画面", "制作画面",
                          "Orpheusを初めて使う", "12秒のデモ", "画面でファイルを選ぶ", "パソコンでMVを始める",
                          "GUIで歌詞動画", "動画作成のGUI", "スターターを起動", "コマンドを使わずにMV",
-                         "歌詞のデモ", "素材がなくてもMV", "画面で動画を作る", "MVのデモ動画",
+                         "歌詞のデモ", "歌詞MVのデモ", "歌詞付きMVのデモ", "歌詞つきMVのデモ",
+                         "歌詞付き MV のデモ", "歌詞つき MV のデモ", "MVのデモ", "MV のデモ",
+                         "素材がなくてもMV", "画面で動画を作る", "MVのデモ動画",
                          "Windowsで歌詞動画を作りたい", "初めて歌詞動画", "歌詞動画のデモ", "MVの作成画面",
                          "曲と静止画を選ぶ", "素材を用意せずにMV", "画面を開いて曲を選ぶ", "手元の素材で作る"]},
     "mora-draft": {"domain": "audio", "maturity": "experimental", "docs": "docs/mora-draft.md",
@@ -76,7 +79,8 @@ MV_OVERRIDES = {
                                "一文字ごとのタイミングを直す", "モーラの試聴", "タイミング編集画面"]},
     "lyric-motion": {"domain": "2d", "maturity": "experimental", "docs": "docs/lyric-motion.md",
                   "aliases": ["リリックモーション", "歌詞を一文字ずつ動かす", "文字別の時刻", "縦書き", "歌詞アニメーション", "キネティックタイポグラフィ",
-                              "lyric motion", "文字の動き", "文字を弾ませる", "歌詞を動かす", "歌詞の再配置", "顔を避ける", "文字と顔の重なり"]},
+                              "lyric motion", "文字の動き", "文字を弾ませる", "歌詞を動かす", "歌詞の再配置", "顔を避ける", "文字と顔の重なり",
+                              "歌詞の出方", "字幕の出方", "歌詞の入りと消え方"]},
     "lipsync": {"domain": "2d", "maturity": "experimental", "docs": "docs/lipsync.md",
                   "aliases": ["リップシンク", "歌唱", "口パク", "口形", "発音", "母音", "viseme", "lip sync", "歌声に合わせて口を動かす",
                               "動く顔に口を追従", "口の位置", "mouth track"]},
@@ -116,13 +120,23 @@ MV_COMMAND_OVERRIDES = {
     ("workflow", "prepare"): {
         "aliases": ["既存runから設定を補完", "実素材の設定を準備", "不足入力と再開方法", "設定の組立て", "prepare"],
     },
+    ("fx", "draft"): {
+        "docs": "docs/recipes/lyric-mv-draft.md",
+        "aliases": ["mv fx draft", "カット表から下書き", "字幕付きの仮編集", "下書きの字幕の出方", "下書きの歌詞の出方",
+                    "カットをまたぐ字幕の位置", "字幕の位置を行ごとに固定", "字幕配置の比較", "字幕の候補を比較"],
+    },
+    ("fx", "draft-copy"): {
+        "docs": "docs/recipes/lyric-mv-draft.md",
+        "aliases": ["mv fx draft-copy", "試写のコピー", "下書きに確認メモを添える"],
+    },
     ("fx", "quick"): {
         "docs": "docs/recipes/one-image.md",
-        "aliases": ["一枚の画像から動画", "静止画から動画", "静止画を動画にする", "画像から動画を作る", "1枚の絵を動画にする", "1枚の絵を動かす",
-                    "一枚絵の動画", "絵を動かす", "画像を動かす", "寄りから引きの動画"],
+        "aliases": ["一枚の画像から動画", "静止画から動画", "静止画を動画にする", "画像から動画を作る", "1枚の絵を動画にする",
+                    "1枚の絵を動かす", "一枚絵の動画", "絵を動かす", "画像を動かす", "寄りから引きの動画"],
     },
     ("inspect", "init"): {
-        "aliases": ["自分の動画を検品する", "検品の設定を書く", "inspect.json を作る", "カットを渡して検品する", "設定画と照らして検品する"],
+        "aliases": ["自分の動画を検品する", "検品の設定を書く", "inspect.json を作る", "カットを渡して検品する",
+                    "設定画と照らして検品する"],
     },
     ("handoff", "request"): {
         "aliases": ["画像編集の依頼の束", "マスク編集の準備", "ナノバナナ依頼作成", "送らずに束を書く"],
@@ -130,15 +144,150 @@ MV_COMMAND_OVERRIDES = {
     ("handoff", "run"): {
         "aliases": ["外部画像アダプタ実行", "ナノバナナ接続", "Nano Banana 3", "マスク編集を実行"],
     },
-    ("handoff", "take"): {
-        "aliases": ["外部で作った画像を取り込む", "手作業の編集結果を取り込む", "Geminiアプリ結果の取り込み"],
-    },
     ("handoff", "unpack"): {
         "aliases": ["レイヤー分解の受け取り", "切り抜きの受け取り", "背景の板を作る", "透過マスクを展開"],
     },
+    ("audio", "end"): {
+        "summary": "音量が基準を超える最後の区間と、その後のデジタル無音の長さを測ります。",
+        "aliases": ["音楽が終わる", "曲が終わる", "音の終わり", "末尾の無音", "曲の終端", "無音の長さ", "無音のしっぽ", "末尾の静寂", "曲の終わり",
+                    "音が消える位置"],
+    },
+    ("audio", "features"): {
+        "summary": "各コマの低音・中音・高音の強さ、音量、音の立ち上がりを求めます。",
+        "aliases": ["低音の強さ", "ベースの強さ", "フレームごとの音量", "周波数帯ごとの音量", "音の特徴量", "音量の推移", "帯域別の音量"],
+    },
+    ("audio", "grid"): {
+        "summary": "一定のテンポを仮定し、拍と小節の頭が来る時刻や、実際の音とのずれを推定します。",
+        "aliases": ["拍の格子", "ビートグリッド", "拍を推定", "テンポを推定", "小節の頭", "拍のずれ", "ビートと小節", "拍を取る",
+                    "BPMを計測", "曲のBPM", "BPMの推定", "一定のBPM", "テンポ解析", "拍の位置", "拍の時刻"],
+    },
+    ("audio", "hits"): {
+        "summary": "強い打音と、音の立ち上がりの時刻や強さを推定します。個別の楽器の識別は行いません。",
+        "aliases": ["打音", "強い打音", "アタックの検出", "打点を探す", "バスドラ", "音の立ち上がり"],
+    },
+    ("audio", "keys"): {
+        "summary": "打音に合わせて光の強さを変えるキーを付けた、fx 用のショット設定のコピーを作ります。",
+        "aliases": ["打音に合わせて光らせる", "ライトを点滅", "音に合わせてライト", "強打で発光", "照明のキー", "明かりを変える"],
+    },
+    ("audio", "lows"): {
+        "summary": "音が続く中で低音だけが弱くなる区間を探します。拍の格子があると拍単位でも調べられます。",
+        "aliases": ["低音の抜け", "低音が抜ける", "ベースが消える", "低音が弱い", "低域が消える", "ベースの抜け", "低音が弱い部分",
+                    "低音の弱い所"],
+    },
+    ("dance", "plan"): {
+        "summary": "ダンスの台本を読み、決まった時刻を表にして表示します。",
+        "aliases": ["ダンス編集の計画", "ダンスの時刻表"],
+    },
+    ("dance", "render"): {
+        "summary": "ダンスの台本から動画とタイムラインを描画します。",
+        "aliases": ["踊りの動画", "ダンス動画を作る"],
+    },
+    ("deliver", "join"): {
+        "summary": "描画済みの区間を順に連結し、音声を付けた MP4 を作ります。",
+        "aliases": ["BGMを付ける", "BGMを重ねる", "映像と音声を結合"],
+    },
+    ("fx", "clips"): {
+        "summary": "生成動画の揺れを先頭のコマに合わせて抑え、色を基準の静止画に合わせます。",
+        "aliases": ["クリップの準備", "手ブレ補正", "手ぶれを補正", "動画の色を合わせる", "動画を安定化", "色合わせ", "動画の揺れ",
+                    "クリップの揺れ", "映像の色調", "色を元画像に合わせる", "手ぶれ補正", "手振れ補正", "色味を直す"],
+    },
+    ("fx", "compare"): {
+        "summary": "基準の動画と描画済みの 4 通りの演出を一画面に並べた動画を作ります。",
+        "aliases": ["4パターンの比較", "演出を見比べる", "基準動画と比較", "動画を比較", "動画の見比べ"],
+    },
+    ("fx", "masks"): {
+        "summary": "アルファ画像や多角形、GrabCut などの指定から切り抜き用のマスクを作ります。",
+        "aliases": ["マスクを作る", "マスクを作成", "複数のマスク", "切り抜きマスク", "GrabCut", "白黒マスク"],
+    },
+    ("fx", "render"): {
+        "summary": "1 ショットをカメラ・レイヤー・光の組み合わせで描き、4 通りの映像を並べて比較できます。",
+        "aliases": ["演出を描く", "演出の描画", "カメラと光", "演出を比較"],
+    },
+    ("fx", "stills"): {
+        "summary": "時刻と演出の組み合わせごとに静止画を並べます。基準動画と比較できます。",
+        "aliases": ["演出の静止画", "静止画で比較", "照明の違い", "演出の一覧画像", "ショットの一覧"],
+    },
+    ("fx", "timeline"): {
+        "summary": "複数のショットをカット、クロスフェード、暗転、フラッシュ、焼け抜けでつなぐためのコマンド群です。",
+        "aliases": ["カットをつなぐ", "ショットをつなぐ", "シーンのつなぎ", "場面転換", "クロスフェード", "暗転", "焼け抜け"],
+    },
+    ("fx", "timeline", "new"): {
+        "summary": "ショットの設定ファイルと開始時刻からタイムラインを作ります。動画の描画は別の操作です。",
+        "aliases": ["時刻でつなぐ", "シーンをつなぐ", "開始時刻で並べる", "タイムラインを作る", "カットをつなぐ", "ショットを配置",
+                    "ショットの順番"],
+    },
+    ("fx", "timeline", "plan"): {
+        "summary": "ショットと場面転換の時刻や、最も近い拍を表にします。",
+        "aliases": ["切替時刻", "切り替えと拍", "ショットの時刻", "場面転換と拍", "ショットの一覧"],
+    },
+    ("fx", "timeline", "render"): {
+        "summary": "タイムラインに沿って複数のショットを描画し、動画と検査用の記録を残します。",
+        "aliases": ["タイムラインを描画", "つないだ映像を書き出す"],
+    },
+    ("handoff", "check"): {
+        "summary": "受け取った絵を元画像と照らし合わせ、サイズとマスクの外側に変更がないかを確認します。必要なら範囲外を復元できます。",
+        "aliases": ["作画の受け渡し", "受け取った絵を検査", "指定範囲外の変更", "画像の変更箇所", "作画の差分", "許可した範囲だけ",
+                    "修正された絵", "マスクの外", "はみ出しの検査", "元の絵と比較", "元画像と比較"],
+    },
+    ("handoff", "take"): {
+        "summary": "外部で編集した画像を受け取り、依頼と対応付けて保存します。",
+        "aliases": ["外部で作った画像を取り込む", "手作業の編集結果を取り込む", "Geminiアプリ結果の取り込み", "画像を受け取る",
+                    "修正画像の受け取り"],
+    },
+    ("overlay",): {
+        "summary": "透過 PNG の連番やアルファ付き動画を背景に重ねます。歌詞や題字に影や光彩も付けられます。",
+        "aliases": ["歌詞を合成", "背景に歌詞", "透過PNG", "字を動画に載せる"],
+    },
+    ("resume",): {
+        "summary": "保存済みのプロジェクトで必要な解析・絵コンテ・素材の有無を調べ、前回の設定で描画します。足りないファイルは手動で取り込みます。",
+        "aliases": ["制作を再開", "途中から再開", "続きから", "中断した作業"],
+    },
+    ("status",): {
+        "summary": "プロジェクトの job.json を開き、工程ごとの状態や失敗の記録を表示します。",
+        "aliases": ["制作の状態", "描画の失敗", "書き出し途中", "エラーの確認", "作業の状態", "作業が済んだか", "失敗した工程",
+                    "失敗した箇所"],
+    },
+    ("workflow", "check"): {
+        "summary": "保存された計画と作業記録を照合し、残りの工程や検査に失敗した箇所を示します。",
+        "aliases": ["ワークフローを確認", "工程の確認", "未完了の工程", "制作の進捗", "不足している工程", "ワークフローの検査",
+                    "残りの工程", "作業の進み具合", "進捗確認", "作業の進捗", "未実施の工程", "作業の完了",
+                    "どこまで済んだか", "工程の抜け", "作業の抜け"],
+    },
+    ("workflow", "omit"): {
+        "summary": "意図して省略する工程と理由を記録します。検査の失敗は残ります。",
+        "aliases": ["工程を省略", "省略理由の記録"],
+    },
+    ("workflow", "plan"): {
+        "summary": "制作の目的に沿って、必要な入力と実行手順、工程間で渡すファイルを計画に保存します。",
+        "aliases": ["制作の手順", "工程の計画", "ワークフローを作る", "制作に必要な工程", "制作を始める", "作業の順番", "何から始める",
+                    "制作の流れ", "新曲の制作", "何から手をつける"],
+    },
+    ("workflow", "restore"): {
+        "summary": "省略した工程を再び必須に戻します。",
+        "aliases": ["省略を取り消す", "工程を復活"],
+    },
 }
 
-MV_RUNTIME = {
+class _Runtime(TypedDict, total=False):
+    external_process: str
+    external_process_note: str
+    network: str
+    network_note: str
+    tools: list[str]
+
+
+class _ModelOverride(TypedDict, total=False):
+    aliases: list[str]
+    summary: str
+    network_mode: str
+    network_note: str
+    external_process_mode: str
+    external_process_note: str
+    tools: list[str]
+    tool_requirements: list[dict[str, str | bool]]
+
+
+MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
     ("workflow", "prepare"): {"network": "never", "external_process": "never",
                               "external_process_note": "選択したローカル記録と素材を照合し設定を書く。描画・検品は次の操作として返す"},
     ("init",): {"external_process": "always", "tools": ["ffmpeg"],
@@ -165,6 +314,9 @@ MV_RUNTIME = {
     },
     ("fx", "timeline", "render"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("fx", "timeline", "new"): {},                 # spec を読んで timeline.json を書くだけ（送信・外部プロセスなし）
+    ("fx", "draft-copy"): {},  # Local checksums and copies, no encoder or network.
+    ("fx", "draft"): {"external_process": "always", "tools": ["ffmpeg"],
+                      "external_process_note": "動画の書き出しと復号に FFmpeg を使う。--sheet-only は静止画の確認のみ"},
     ("fx", "quick"): {"external_process": "opt-in", "tools": ["ffmpeg"],
                       "external_process_note": "--render で動画を書き出すときだけFFmpegを使う（一式と--previewの静止画は使わない）"},
     ("dance", "render"): {"external_process": "always", "tools": ["ffmpeg"]},
@@ -200,7 +352,7 @@ MV_RUNTIME = {
     ("deliver", "split"): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
 }
 
-MODEL3D_OVERRIDES = {
+MODEL3D_OVERRIDES: dict[str, _ModelOverride] = {
     "check.eyes": {"summary": "頭候補の目の構造を数値と確認画像で調べる。",
                    "aliases": ["目の構造検査", "白目", "瞳", "まぶた", "目の候補を調べる"]},
     "model.eye_rig": {"summary": "目の骨を眼球中心へ置き、瞳のウェイトを左右の目の骨へ割り当てる。",
@@ -278,8 +430,14 @@ def _mode(value: Any, default: str = "never") -> str:
 
 
 def _component_failure(error: Exception, missing_modules: set[str]) -> tuple[str, str]:
-    state = "missing" if isinstance(error, ModuleNotFoundError) and error.name in missing_modules else "broken"
-    return state, f"{type(error).__name__}: {error}"
+    """トップレベルのoptional package自体が無いときだけ ``missing`` にする。
+
+    ``model3d`` はあるが ``model3d.ops`` が無い、または依存moduleが無い場合は、
+    導入済みcomponentが不完全なので ``broken`` とする。
+    """
+    roots = {name.split(".", 1)[0] for name in missing_modules}
+    missing = isinstance(error, ModuleNotFoundError) and error.name in roots
+    return ("missing" if missing else "broken"), f"{type(error).__name__}: {error}"
 
 
 def _argument(action: argparse.Action) -> dict[str, Any]:
@@ -343,7 +501,7 @@ def _mv_extras(path: tuple[str, ...]) -> list[str]:
     if top == "audio":
         return ["analysis"] if len(path) > 1 and path[1] in {"grid", "hits"} else []
     if top == "fx":
-        if len(path) == 1 or path[1] in {"legacy", "accept"}:
+        if len(path) == 1 or path[1] in {"legacy", "accept", "draft-copy"}:
             return []
         if path[1] == "timeline" and (len(path) == 2 or path[2] in {"plan", "new"}):
             return []
@@ -396,15 +554,15 @@ def _mv_capabilities() -> tuple[dict[str, Any], list[dict[str, Any]]]:
     spec_cache: dict[str, bool] = {}
     for path, parser, help_text in _walk_parser(root):
         top = path[0]
-        meta = dict(MV_OVERRIDES.get(top, {}))
+        meta: dict[str, Any] = dict(MV_OVERRIDES.get(top, {}))
         command = MV_COMMAND_OVERRIDES.get(path, {})
         if command:
-            meta.update(docs=command.get("docs", meta.get("docs")),
+            meta.update(docs=command.get("docs", meta.get("docs", "docs/runbook.md")),
                         aliases=list(dict.fromkeys([*command.get("aliases", []), *meta.get("aliases", [])])))
         actions = [a for a in parser._actions if not isinstance(a, argparse._HelpAction | argparse._SubParsersAction)]
         arguments = [_argument(action) for action in actions]
         has_children = any(isinstance(a, argparse._SubParsersAction) for a in parser._actions)
-        summary = parser.description or help_text or f"mv {' '.join(path)}"
+        summary = command.get("summary") or parser.description or help_text or f"mv {' '.join(path)}"
         extras = _mv_extras(path)
         runtime = MV_RUNTIME.get(path, {})
         capabilities.append({
@@ -534,9 +692,9 @@ def build_catalog() -> dict[str, Any]:
                 capabilities.append(item)
                 by_id[item["id"]] = item
     capabilities.sort(key=lambda item: item["id"])
-    workflows = []
+    workflows: list[dict[str, Any]] = []
     for raw in WORKFLOWS:
-        item = copy.deepcopy(raw)
+        item = copy.deepcopy(dict(raw))
         item["availability"] = _workflow_availability(item, by_id)
         item["parameter_readiness"] = _workflow_parameter_readiness(item, by_id)
         workflows.append(item)
@@ -670,14 +828,15 @@ def _ngrams_norm(norm_text: str, n=2) -> frozenset[str]:
     return frozenset(compact[i:i+n] for i in range(max(0, len(compact)-n+1))) if len(compact) >= n else (frozenset((compact,)) if compact else frozenset())
 
 
-# An overlapping Japanese verb alone is not evidence for a specific object.
+# A shared action or the generic request for a demo alone does not identify a specific object.
 # For example, 「歌詞のタイミングを直す」 and 「視線を直す」 only share 「を直す」.
 _ACTION_GRAMS = frozenset().union(*(_ngrams_norm(text) for text in (
     "を直す", "を直したい", "を作る", "を作りたい", "を確認", "を調べる", "を仕上げる", "したい",
+    "に合わせて", "を合わせる", "を合成", "をつなぐ", "を探す", "が消える", "を受け取る", "してほしい", "のデモ",
 )))
 
 
-def _prepare_query(query: str) -> tuple[str, list[str], set[str], bool]:
+def _prepare_query(query: str) -> tuple[str, list[str], frozenset[str], bool]:
     q = _normal(query)
     terms = [term for term in _TERM_SPLIT.split(q) if len(term) >= 2]
     qgrams = _ngrams_norm(q)
@@ -685,7 +844,7 @@ def _prepare_query(query: str) -> tuple[str, list[str], set[str], bool]:
     return q, terms, qgrams, has_intent
 
 
-def _score(query: str, item: dict[str, Any], _prepared: tuple[str, list[str], set[str], bool] | None = None) -> tuple[float, list[str]]:
+def _score(query: str, item: dict[str, Any], _prepared: tuple[str, list[str], frozenset[str], bool] | None = None) -> tuple[float, list[str]]:
     q, terms, qgrams, has_intent = _prepare_query(query) if _prepared is None else _prepared
     reasons: list[str] = []
     score = 0.0
@@ -730,6 +889,7 @@ def _score(query: str, item: dict[str, Any], _prepared: tuple[str, list[str], se
     if qgrams and aliases:
         best_cov = 0.0
         best_alias = ""
+        max_shared_grams = 0
         for alias in aliases:
             grams = _ngrams_norm(alias)
             if grams:
@@ -737,10 +897,15 @@ def _score(query: str, item: dict[str, Any], _prepared: tuple[str, list[str], se
                 if not common or (common <= _ACTION_GRAMS and alias not in q and q not in alias):
                     continue
                 coverage = len(common) / len(grams)
-                if coverage >= 0.45 and (coverage > best_cov or (coverage == best_cov and alias > best_alias)):
+                if coverage < 0.45:
+                    continue
+                max_shared_grams = max(max_shared_grams, len(common - _ACTION_GRAMS))
+                if coverage > best_cov or (coverage == best_cov and alias > best_alias):
                     best_cov, best_alias = coverage, alias
         if best_alias:
-            score += best_cov * 125
+            # 同じ組の各命令が継承する「低音」との一致だけで並ぶ場合は「低音の弱い所」のように
+            # 共通する文字の組が多い命令を優先する。加点は 1 未満に抑える。
+            score += best_cov * 125 + min(max_shared_grams, 8) / 10
             reasons.append(f"目的の別名に近い: {best_alias} ({best_cov:.2f})")
     semantic = score
     if semantic < 10:
@@ -764,7 +929,7 @@ def search_catalog(catalog: dict[str, Any], query: str, *, domain=None, kind=Non
     candidates = filter_items(catalog, domain=domain, kind=kind, maturity=maturity, available_only=available_only,
                               parameter_status=parameter_status, machine_readable_only=machine_readable_only)
     prepared = _prepare_query(query)
-    ranked = []
+    ranked: list[dict[str, Any]] = []
     for item in candidates:
         score, reasons = _score(query, item, prepared)
         if score >= 10:

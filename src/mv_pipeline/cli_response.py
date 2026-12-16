@@ -5,17 +5,17 @@ classified. A generic PipelineError does not establish which input to replace or
 whether repeating a partially completed command would be safe.
 """
 import argparse
-from contextlib import contextmanager, redirect_stdout
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from contextlib import contextmanager, redirect_stdout
+from pathlib import Path
 
 from orpheus_catalog.console import write_stdout
 
-from .io import PipelineError, RecoveryError
 from . import recovery
+from .io import PipelineError, RecoveryError
 
 SCHEMA = "mv-cli-response/0.1"
 
@@ -126,11 +126,9 @@ def diagnostics_to_stderr():
 
 def failure(command, error, exit_code=1, *, argv=None, cwd=None):
     details = {"type": type(error).__name__}
-    retryable = None
     if isinstance(error, ArgumentError):
         code, message = "ARGUMENT_ERROR", error.message
         details = {"usage": error.usage}
-        retryable = True  # The caller must first correct the arguments.
     else:
         message = str(error)
         if isinstance(error, RecoveryError):
@@ -159,7 +157,7 @@ def failure(command, error, exit_code=1, *, argv=None, cwd=None):
         elif isinstance(error, (ValueError, KeyError)):
             code = "INVALID_INPUT"
         elif isinstance(error, KeyboardInterrupt):
-            code, message = "INTERRUPTED", "Interrupted by user"
+            code, message = "INTERRUPTED", "操作を中断しました。"
         else:
             code = "INTERNAL_ERROR"
         if isinstance(error, OSError):
@@ -179,7 +177,7 @@ def failure_recovery(command, error, *, argv=None, cwd=None):
     if isinstance(error, ArgumentError):
         inputs = error.required_inputs
         actions = [recovery.action("correct_arguments", "manual",
-                   "Supply or correct the indicated arguments, then invoke the command again.",
+                   "表示された引数を追加または修正し、もう一度実行してください。",
                    requires=[])]
         retryable = True
     elif isinstance(error, RecoveryError):
@@ -201,11 +199,11 @@ def failure_recovery(command, error, *, argv=None, cwd=None):
         resume, retryable = argv, True
     if inputs and not actions:
         if any(item["kind"] == "output" for item in inputs):
-            description = "Choose a different output destination, or review the existing output before invoking again."
+            description = "別の保存先を選ぶか、既存のファイルを確認してからもう一度実行してください。"
         elif any(item["kind"] == "lock" for item in inputs):
-            description = "Wait for the existing project operation to finish before resuming."
+            description = "このプロジェクトで実行中の処理が終わってから再開してください。"
         else:
-            description = "Supply or repair the indicated inputs before resuming."
+            description = "表示された入力を用意するか、内容を直してから再開してください。"
         actions = [recovery.action("repair_inputs", "manual",
                    description,
                    requires=[])]

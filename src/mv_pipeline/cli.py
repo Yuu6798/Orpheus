@@ -11,28 +11,28 @@ from pathlib import Path
 from orpheus_catalog.console import configure_output, write_stdout
 
 from . import __version__, cli_response
-from .cli_commands import _progress, _require_fx  # noqa: F401（以前の名前。各まとまりの処理が使う）
-from .cli_commands.fx import _fx_parser, fx_command
-from .cli_commands.dance import _dance_parser, dance_command
-from .cli_commands.gate import _gate_parser, gate_command
-from .cli_commands.handoff import _handoff_parser, handoff_command
-from .cli_commands.inspection import _inspect_parser, inspect_command
-from .cli_commands.workflow import _workflow_parser, workflow_command
-from .cli_commands.export import _export_parser, export_command
-from .cli_commands.sheet import _sheet_parser, sheet_command
-from .cli_commands.layer import _layer_parser, layer_command
-from .cli_commands.overlay import _overlay_parser, overlay_command
-from .cli_commands.deliver import _deliver_parser, deliver_command
+from .cli_commands import _progress, _require_fx  # noqa: F401  # （以前の名前。各まとまりの処理が使う）
 from .cli_commands.audio import _audio_parser, audio_command
 from .cli_commands.cue_editor import _cue_editor_parser, cue_editor_command
 from .cli_commands.cue_movie import _cue_movie_parser, cue_movie_command
-from .cli_commands.lyric_motion import _lyric_motion_parser, lyric_motion_command
+from .cli_commands.dance import _dance_parser, dance_command
+from .cli_commands.deliver import _deliver_parser, deliver_command
+from .cli_commands.export import _export_parser, export_command
+from .cli_commands.fx import _fx_parser, fx_command
+from .cli_commands.gate import _gate_parser, gate_command
+from .cli_commands.handoff import _handoff_parser, handoff_command
+from .cli_commands.inspection import _inspect_parser, inspect_command
+from .cli_commands.layer import _layer_parser, layer_command
 from .cli_commands.lipsync import _lipsync_parser, lipsync_command
+from .cli_commands.lyric_motion import _lyric_motion_parser, lyric_motion_command
 from .cli_commands.mora_draft import _mora_draft_parser, mora_draft_command
+from .cli_commands.overlay import _overlay_parser, overlay_command
+from .cli_commands.sheet import _sheet_parser, sheet_command
 from .cli_commands.song import _song_parser, song_command
 from .cli_commands.song_history import _song_history_parser, song_history_command
-from .io import PipelineError, atomic_json, read_json
-from .runner import project_lock
+from .cli_commands.workflow import _workflow_parser, workflow_command
+from .io import PipelineError, atomic_json
+from .runner import project_lock, read_job_json
 
 
 class _Version(argparse.Action):
@@ -49,11 +49,17 @@ class _VersionRequested(Exception):
 
 def parser(*, response_json=False):
     parser_class = cli_response.ArgumentParser if response_json else argparse.ArgumentParser
-    p = parser_class(prog="mv", description="Orpheus: local reproducible music videos")
-    p.add_argument("--version", action=_Version, nargs=0, help="show the installed version and exit")
+    from .cli_help import OVERVIEW
+
+    p = parser_class(prog="mv", add_help=False, usage="%(prog)s [-h] [--version] [--response-json] COMMAND ...",
+                     description=OVERVIEW, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("-h", "--help", action="help", help="この案内を表示する")
+    p.add_argument("--version", action=_Version, nargs=0, help="インストール済みの版を表示する")
     p.add_argument("--response-json", action="store_true",
-                   help="emit one JSON response on stdout (place before the command); result retains production verdicts")
-    commands = p.add_subparsers(dest="command", required=True)
+                   help="コマンドの前に指定すると、結果を JSON で返す")
+    # The grouped overview replaces the two unbroken lists of all commands.
+    # Keep subparser registration and individual help for the catalog and CLI.
+    commands = p.add_subparsers(prog=p.prog, dest="command", required=True, help=argparse.SUPPRESS)
     init = commands.add_parser("init")
     init.add_argument("project", type=Path)
     init.add_argument("--audio", type=Path, required=True)
@@ -188,7 +194,7 @@ PROJECT_COMMANDS = {
     "validate": _validate,
     "verify": lambda root, a: _pipeline().verify(root),
     "resume": lambda root, a: _pipeline().resume(root),
-    "status": lambda root, a: read_json(root / "job.json"),
+    "status": lambda root, a: read_job_json(root / "job.json"),
     "confirm-assets": _confirm_assets,
     "run-adapter": lambda root, a: _pipeline().run_adapter(root, a.config, a.kind),
 }

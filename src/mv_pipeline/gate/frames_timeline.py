@@ -28,11 +28,12 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
+from typing import TypedDict
 
 import numpy as np
 from PIL import Image
 
-from ..fx.layering import natural_key  # noqa: F401（以前の名前。fx の overlay・sheet と同じもの）
+from ..fx.layering import natural_key  # noqa: F401  # （以前の名前。fx の overlay・sheet と同じもの）
 from ..io import PipelineError, atomic_json, read_json, sha256
 
 FRAME_SUFFIXES = (".png", ".webp", ".tif", ".tiff")
@@ -182,12 +183,33 @@ def _measure_runs(files, size, threshold, lines, on_read=None):
     return dict(zip(lines, runs)), digests
 
 
+class _InkBounds(TypedDict):
+    frames: list[int]
+    x0: int
+    y0: int
+    x1: int
+    y1: int
+
+
 def measure_sequence(files, size, threshold, regions):
     """連番を 1 回読み、(領域ごとの {"frames": 見えているコマの番号の list, "box_px": [x0, y0, x1, y1] | None}, 各コマの sha256) を返す。
 
     regions は {名前: 画素の箱 [x0, y0, x1, y1] | None}（None は全面）。箱の端は含まない（x1, y1 は外側）。"""
     width, height = size
-    found = {name: {"frames": [], "x0": width, "y0": height, "x1": 0, "y1": 0} for name in regions}
+    if len(regions) == 1 and next(iter(regions.values())) is None:
+        # 行別の連番は全画面を測れる。途中の空白もそのまま残し、同じ画像の箱だけ再利用する。
+        digests, boxes = _frame_boxes(files, (width, height), threshold)
+        frames = [i for i, digest in enumerate(digests) if boxes[digest] is not None]
+        visible = [box for box in boxes.values() if box is not None]
+        bounds = None
+        if visible:
+            bounds = [min(b[0] for b in visible), min(b[1] for b in visible),
+                      max(b[2] for b in visible), max(b[3] for b in visible)]
+        return {next(iter(regions)): {"frames": frames, "box_px": bounds}}, digests
+
+    found: dict[str, _InkBounds] = {
+        name: {"frames": [], "x0": width, "y0": height, "x1": 0, "y1": 0} for name in regions
+    }
     digests = []
     for index, path in enumerate(files):
         data = path.read_bytes()

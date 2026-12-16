@@ -6,8 +6,8 @@ import zipfile
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, atomic_npz
-from . import StepResult, number, register, require
-from . import execution
+from . import StepResult, execution, motion_parameters, number, register, require
+from .parameter_schema import parameters
 
 FORMATS = ("sam3d_body",)
 PARAMETERS = {"format", "depth_window", "spike", "pitch_deg", "torso_back_deg", "contact", "contact_height", "step_split",
@@ -68,6 +68,7 @@ def _save_npz(path, **arrays):
           })
 def resample_keypoints(inputs, parameters, outputs, context):
     import numpy as np
+
     from .. import keypoint_resample
     operation = "motion.resample_keypoints"
     require(inputs, ("keypoints",), operation)
@@ -94,12 +95,13 @@ def resample_keypoints(inputs, parameters, outputs, context):
 
 
 @register("motion.prepare_keypoints", inputs=("keypoints",), outputs=("points", "report"),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(motion_parameters.PREPARE_KEYPOINTS)},
           summary="SAM 3D Body の 70 点（npz の pred_keypoints_3d + pred_cam_t）を整える: 1 コマの跳ねの除去、平滑化（奥行きは窓を広く）、"
                   "床の水平化（pitch_deg で上書き可）、上体を起こす（torso_back_deg）、接地の区間で足を止める（contact・step_split）。"
                   "points は x 右・y 奥・z 上・m・床 z=0 の npz（points・stance・focal）")
 def prepare_keypoints(inputs, parameters, outputs, context):
     import numpy as np
+
     from .. import motion
     require(inputs, ("keypoints",), "motion.prepare_keypoints")
     unknown = set(parameters) - PARAMETERS
@@ -147,6 +149,53 @@ def prepare_keypoints(inputs, parameters, outputs, context):
     return StepResult(observations=[observation])
 
 
+@register("motion.smooth_keypoints", inputs=("points",), outputs=("points", "report"),
+          capability={**execution.LOCAL,
+                      "aliases": ["ダンスモーション", "振付", "振り付け", "ダンスの動きを滑らかに", "ぎこちない",
+                                  "接地", "足滑り", "ツーステップ", "決めポーズ", "遊脚", "手振り"],
+                      **parameters(motion_parameters.SMOOTH_KEYPOINTS)},
+          summary="ダンスの振付を区間ごとに滑らかにする。motion.prepare_keypoints の70点から腕・脚を選び、"
+                  "指定したポーズと区間、接地中の脚を保って肘・手首と膝・足首の動きを整える。")
+def smooth_keypoints(inputs, parameters, outputs, context):
+    import numpy as np
+    from jsonschema import Draft202012Validator
+
+    from ..motion_smooth import smooth
+
+    require(inputs, ("points",), "motion.smooth_keypoints")
+    if "points" not in outputs:
+        raise ToolError("motion.smooth_keypoints には points の出力が要ります")
+    error = next(Draft202012Validator(motion_parameters.SMOOTH_KEYPOINTS).iter_errors(parameters), None)
+    if error:
+        raise ToolError(f"motion.smooth_keypoints の設定 {error.json_path}: {error.message[:200]}")
+    indices = [*parameters["frames"], *parameters.get("anchors", ())]
+    for span in parameters.get("protect", ()):
+        indices.extend(span)
+    if any(type(i) is not int for i in indices):
+        raise ToolError("frames・anchors・protect は整数のコマ番号で指定してください")
+    try:
+        if not all(math.isfinite(parameters.get(k, 0)) for k in ("acceleration", "jerk", "max_shift_mm")):
+            raise ValueError("acceleration・jerk・max_shift_mm は有限な数が要ります")
+        data = np.load(inputs["points"], allow_pickle=False)
+        if not isinstance(data, np.lib.npyio.NpzFile):
+            raise ValueError("points と stance を含む npz を渡してください")
+        with data:
+            if not {"points", "stance"}.issubset(data.files):
+                raise ValueError("motion.prepare_keypoints の points と stance が要ります")
+            if (len(data.files) != len(set(data.files))
+                    or any(Path(k).name != k or k in {"file", "path", "allow_pickle"} for k in data.files)):
+                raise ValueError("npz の配列名を確認してください")
+            arrays = dict(data)
+        with np.errstate(over="raise", invalid="raise", divide="raise"):
+            arrays["points"], report = smooth(arrays["points"], arrays["stance"], **parameters)
+    except (OSError, ValueError, KeyError, TypeError, ArithmeticError, EOFError, zipfile.BadZipFile) as error:
+        raise ToolError(f"motion.smooth_keypoints: {error}") from error
+    atomic_npz(outputs["points"], **arrays)
+    if "report" in outputs:
+        atomic_json(outputs["report"], {"schema_version": "model3d-smoothed-keypoints/0.1", **report})
+    return StepResult(observations=[{"kind": "smooth_keypoints", **report}])
+
+
 # 手直しの種類ごとのパラメーター: 名前 → (既定、検査)。None の既定は必須
 _EDITS = {
     "head_turn": {"degrees": (None, "angle"), "fade_in": (0, "count"), "fade_out": (0, "count")},
@@ -190,12 +239,13 @@ def _edit_settings(edit, number_of_frames, position):
 
 
 @register("motion.edit_keypoints", inputs=("points",), outputs=("points", "report"),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(motion_parameters.edits(_EDITS, _CHOICES))},
           summary="整えた 70 点（motion.prepare_keypoints の points）を区間ごとに手直しする。edits に順に並べる: head_turn（顔の向きを足す）、"
                   "fist（片手を握りに）、forearm_roll（両の拳が胸の前で回り合う動きを作り直す。elbows fixed で上腕を止める）。"
                   "区間は frames [開始, 終了) と前後の fade。stance と focal はそのまま引き継ぐ")
 def edit_keypoints(inputs, parameters, outputs, context):
     import numpy as np
+
     from .. import motion, motion_edit
     require(inputs, ("points",), "motion.edit_keypoints")
     unknown = set(parameters) - {"edits"}
@@ -254,13 +304,14 @@ def _timeout(parameters):
 
 
 RETARGET_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "retarget.py"
-RETARGET_PARAMETERS = {"blender", "frames", "bone_prefix", "pitch0_deg", "foot_yaw", "resolve", "smooth_arms", "check", "fps",
-                       "timeout"}
+RETARGET_PARAMETERS = {"blender", "frames", "bone_prefix", "pitch0_deg", "foot_yaw", "resolve", "smooth_arms",
+                       "transport_forearm", "check", "fps", "timeout"}
 
 
 @register("motion.retarget", inputs=("points", "character", "skip_vertices", "head_dpitch"), outputs=("blend", "pose", "report"),
           cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, "aliases": ["前腕の反転", "肘のねじれ", "前腕のひねり"],
+                      **parameters(motion_parameters.RETARGET)},
           summary="整えた 70 点（points）を、Mixamo 式の骨のキャラ（character の .blend）へ Blender の中で移す。骨を点へ向け、脚は IK、"
                   "接地中は足を平らに。resolve で手・前腕の胴への刺さりを直し、smooth_arms でその前後をならす。出力は動きを打った .blend・"
                   "コマごとの骨の行列（pose の npz）・報告。Blender は外部の実行ファイルなので再利用しない（毎回実行）")
@@ -291,7 +342,8 @@ def retarget(inputs, parameters, outputs, context):
     for name, flag in (("skip_vertices", "--skip-vertices"), ("head_dpitch", "--head-dpitch")):
         if name in inputs:
             args += [flag, inputs[name]]
-    for name, flag in (("resolve", "--resolve"), ("smooth_arms", "--smooth-arms"), ("check", "--check")):
+    for name, flag in (("resolve", "--resolve"), ("smooth_arms", "--smooth-arms"),
+                       ("transport_forearm", "--transport-forearm"), ("check", "--check")):
         value = parameters.get(name, False)
         if not isinstance(value, bool):
             raise ToolError(f"{name} は true か false: {value!r}")
@@ -315,14 +367,15 @@ JOIN_PARAMETERS = {"blender", "segments", "fps", "align", "bone_prefix", "armatu
 
 
 @register("motion.join_clips", outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(motion_parameters.JOIN_CLIPS)},
           summary="別々に骨へ載せた何本かの動き（motion.retarget などの .blend。入力の名前は自由）を、切り替えのコマの表つきで 1 本の並びに"
                   "組む（Blender の中で）。segments の区間ごとに、使う本（clip。入力の名前）と、その本の 0 秒目を出力の何秒目に置くか"
                   "（offset_s）を決める。範囲の外のコマは最初か最後の姿勢で止まる。align が mean なら、本ごとに使うコマの腰の位置の"
                   "平均を原点（左右・前後）へずらす。最初の区間の本の .blend に全部のコマのキー（直線）を打ち直す。report の cuts は"
                   "切り替えのコマ。Blender は外部の実行ファイルなので再利用しない（毎回実行）")
 def join_clips(inputs, parameters, outputs, context):
-    from ..blender_adapter import join_clips as joiner, launcher
+    from ..blender_adapter import join_clips as joiner
+    from ..blender_adapter import launcher
     from ..io import read_json
     unknown = set(parameters) - JOIN_PARAMETERS
     if unknown:
@@ -368,7 +421,7 @@ TWIST_TOLERANCE = {"hand_turn_deg": 0.01, "forearm_direction_deg": 0.01, "finger
 
 
 @register("motion.twist_split", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(motion_parameters.TWIST_SPLIT)},
           summary="骨へ移した動き（blend）の前腕のねじれを、肘と手首に半分ずつ持たせ直す（Blender の中で）。手の向き・前腕の向き・"
                   "指先の位置は変えず、変わっていないことを確かめて報告に残す（許容を超えたら止まる）。frames は a:b（b を含む）で、"
                   "既定はシーンの開始〜終了。Blender は外部の実行ファイルなので再利用しない（毎回実行）")
@@ -415,7 +468,7 @@ GROUND_TOLERANCE_MM = 0.1
 
 
 @register("motion.ground_feet", inputs=("blend", "points"), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(motion_parameters.GROUND_FEET)},
           summary="骨へ移した動き（blend）で、接地のコマ（points の stance）に足の一番低い点が床（z=0）に着くよう、腰の高さを足す"
                   "（Blender の中で）。足の点は foot_objects のメッシュか、足の骨の重みがいちばん大きい頂点。接地の無いコマは前後から"
                   "つなぎ、ガウスでならす。直した後に測り直し、腰を動かした量だけ足が動かなければ止まる。Blender は外部の実行ファイル"
@@ -463,7 +516,7 @@ PUSH_PARAMETERS = {"blender", "bone_prefix", "body_objects", "passes", "gap_mm",
 
 
 @register("motion.push_hands", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(motion_parameters.PUSH_HANDS)},
           summary="骨へ移した動き（blend）で、手が体（胴・腰まわり・脚）に沈むコマに、二の腕を肩のまわりに少し回して、手を体の面から"
                   "浮かせる（Blender の中で）。肘から先の曲げと手の形は変えない。手と体の点は骨の重みで選ぶ（体は body_objects でも）。"
                   "passes 回くり返し、体の面の内側に入った手の点を直す前・後で数えて報告に残す。Blender は外部の実行ファイルなので"
@@ -640,7 +693,7 @@ def _run_chain_bones(operation, allowed, make_settings, inputs, parameters, outp
 
 
 @register("motion.spring_bones", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(motion_parameters.SPRING_BONES)},
           summary="骨へ移した動き（blend）で、鎖の骨（髪など。chains に根元の骨）を、ばねで体の動きに遅れて揺らし、回転のキーに"
                   "焼き付ける（Blender の中で）。狙いは、親に固く付いた形（rest。follow で骨と高さの並びに沿わせる）か、鎖にある動き"
                   "（animation）。根元ほどばねが強く毛先ほど弱い。節の間の長さを保ち、隣の鎖（links）と離れすぎず、"
@@ -660,7 +713,7 @@ RIBBON_PARAMETERS = {"blender", "chains", "colliders", "target", "follow", "thig
 
 
 @register("motion.ribbon_bones", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(motion_parameters.RIBBON_BONES)},
           summary="骨へ移した動き（blend）で、帯の垂れの鎖の骨（chains に根元の骨。長さは鎖ごとに違ってよい）を、重力で垂れて"
                   "太ももの上を前へ乗り越えるように揺らし、回転のキーに焼き付ける（Blender の中で）。各節は、ひとつ上の節から狙いの形の"
                   "向きへ元の長さだけ下へばねで引かれる。狙いは follow（骨と高さの並び）に thigh（下ほど太ももの動き）を混ぜられる。"
@@ -697,7 +750,7 @@ def _sleeve_settings(parameters):
 
 
 @register("motion.sleeve_bones", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(motion_parameters.SLEEVE_BONES)},
           summary="骨へ移した動き（blend）で、袖口の骨（sleeves の bone）を、関節（follow の骨。前腕など）の曲げの ratio 倍に、"
                   "減衰つきのばねで少し遅れて付いて行かせ、回転のキーに焼き付ける（Blender の中で）。ねじれは入れない。焼き付けた後に"
                   "向きを測り直し、狙いと合わなければ止まる。Blender は外部の実行ファイルなので再利用しない（毎回実行）")
@@ -824,7 +877,7 @@ def _bone_path_settings(parameters, track):
 
 
 @register("motion.bone_path", inputs=("blend", "track"), outputs=("path",), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(motion_parameters.BONE_PATH)},
           summary="動きのコマごとに、骨（既定は腰と頭）の付け根の位置（世界の座標、m）を測る（Blender の中で）。points を書くと、"
                   "骨の付け根から先への割合・骨の軸に沿ったずらし・重みつきの平均で決めた点（顔・胸・手の先など）も測る。track（描くコマの"
                   "並び。model3d-stage-track/0.1）があればその動きのコマを重ねず小さい順に、無ければ frame_range か .blend のシーンの"

@@ -6,10 +6,10 @@ VRM の設定を読む工程は、既定で bl_ext.user_default.vrm を有効に
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, read_json
-from . import StepResult, number, register, require
-from . import execution
+from . import StepResult, execution, number, register, require, vrm_parameters
 from .blender_ops import blender_addons
 from .motion_ops import _blender, _bone_prefix, _timeout
+from .parameter_schema import parameters
 
 VRM_ADDON = "bl_ext.user_default.vrm"
 MOTION_RIG_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "vrm_motion_rig.py"
@@ -39,7 +39,7 @@ def _check(parameters, allowed, outputs, required, operation):
 
 
 @register("vrm.motion_rig", inputs=("character",), outputs=("blend", "bone_map", "report", "skip"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(vrm_parameters.MOTION_RIG)},
           summary="VRM のキャラの .blend（VRM Add-on の人型の骨の割り当て入り）から、骨の名前を Mixamo 式（bone_prefix）に付け替えた"
                   "作業コピー（blend）と、元の名前 → 付け替えた名前の対応表（bone_map）を作る（Blender の中で）。付け替えるのは "
                   "model3d が役割を知っている骨だけで、目・あごは付け替えない。motion.retarget が要る骨が無ければ止まる。"
@@ -74,7 +74,7 @@ APPLY_PARAMETERS = {"blender", "addons", "blender_extensions", "fps", "armature"
 
 
 @register("vrm.apply_motion", inputs=("character", "motion", "bone_map"), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(vrm_parameters.APPLY_MOTION)},
           summary="作業コピー（vrm.motion_rig）で付けた動き（motion の .blend。motion.retarget などの出力）を、元の VRM のキャラの "
                   ".blend（character）へ戻す（Blender の中で）。骨の名前は bone_map の逆で元へ戻し、キャラに無い骨の動きがあれば止まる。"
                   "コマの範囲は動きのキーの範囲、fps は motion の .blend のシーン（fps で上書き可）。VRM の設定と材質はキャラのまま")
@@ -146,7 +146,7 @@ def _cuts(parameters, inputs):
 
 
 @register("vrm.bake_springs", inputs=("blend", "overrides", "joined"), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(vrm_parameters.BAKE_SPRINGS)},
           summary="動きを付けた VRM のキャラ（blend）の揺れもの（VRM 1.0 のばね）を、VRM Add-on の計算を 1/rate 秒（既定 1/60）刻みで"
                   "進めて、コマごとの骨の回転のキーに焼く（Blender の中で）。最初のコマで settle_s 秒（既定 2）落ち着かせる。"
                   "切り替えのコマ（cuts か、joined＝motion.join_clips の report の cuts）では、揺れものを初期に戻し、そのコマの姿勢で"
@@ -256,7 +256,7 @@ def drape_settings(parameters, armature):
                   "左右の鎖と胸・頭の骨を名前で指定する。時間方向にならして回転のキーに焼く。Blender が要る",
           capability={"aliases": ["振袖", "袖を重力で垂らす", "gravity sleeve drape"],
                       "tools": ["blender"], "network_mode": "never", "external_process_mode": "always",
-                      "parameters": {"status": "docs", "schema": None}})
+                      **parameters(vrm_parameters.DRAPE_SLEEVES)})
 def drape_sleeves(inputs, parameters, outputs, context):
     from ..blender_adapter import launcher
     from ..blender_adapter.vrm_drape_sleeves import DEFAULTS
@@ -289,6 +289,7 @@ EXPRESSIONS_PARAMETERS = {"blender", "addons", "blender_extensions", "object", "
 def expression_binds(binds):
     """vrm.expressions の binds（{VRM の表情の名前: {形状キー: 重み}}）を確かめる。名前は VRM 1.0 の決まった表情だけ、重みは 0〜1。"""
     import math
+
     from ..blender_adapter.vrm_expressions import PRESETS
     if not isinstance(binds, dict) or not binds:
         raise ToolError(f"binds は {{VRM の表情の名前: {{形状キー: 重み}}}} にしてください: {binds!r}")
@@ -308,7 +309,7 @@ def expression_binds(binds):
 
 
 @register("vrm.expressions", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(vrm_parameters.EXPRESSIONS)},
           summary="VRM の表情（VRM 1.0 の決まった表情。happy・blink・blinkLeft など）に、物体（object）の形状キーを割り当てる（Blender の中で"
                   " VRM Add-on で）: binds の表情ごとに今の割り当てを外し、{形状キー: 重み} を挙げた順に割り当てる（空の {} は外すだけ）。"
                   "挙げない表情は変えない。元のファイルは変えない")
@@ -379,7 +380,7 @@ def mtoon_material_settings(parameters):
 
 
 @register("vrm.materials_mtoon", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(vrm_parameters.MATERIALS_MTOON)},
           summary="指定した Principled 材質を VRM Add-on で MToon に変換し、指定した材質の透過型を変える。"
                   "名前で示した材質や画像の対は、設定・つなぎ方や画素が同じことを確かめてから統合する。元の .blend は変えない")
 def materials_mtoon(inputs, parameters, outputs, context):
@@ -411,15 +412,15 @@ EXPORT_PARAMETERS = {"blender", "addons", "blender_extensions", "jpeg_quality", 
 
 
 @register("vrm.export", inputs=("blend", "meta_from"), outputs=("vrm", "blend", "report", "check"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(vrm_parameters.EXPORT)},
           summary="VRM のキャラの .blend（blend）を、骨を基本の姿勢に戻して VRM 1.0 として書き出す（Blender の中で VRM Add-on で）。"
                   "meta_from（元の VRM）があれば、メタの名前・版・作者を写す（.blend に残らないことがあるため）。jpeg_quality（1〜100）で"
                   "材質の画像を JPEG にして埋め込み直す。書き出した VRM は check.vrm と同じ検査にかけ、check に残す。元のファイルは変えない")
 def export(inputs, parameters, outputs, context):
+    from .. import vrm
     from ..blender_adapter import launcher
     from ..blender_adapter.vrm_export import left_out
     from ..io import atomic_json
-    from .. import vrm
     require(inputs, ("blend",), "vrm.export")
     armature = _check(parameters, EXPORT_PARAMETERS, outputs, ("vrm", "blend", "report"), "vrm.export")
     quality = number(parameters, "jpeg_quality", 0, minimum=0, integer=True)
@@ -466,7 +467,7 @@ def export(inputs, parameters, outputs, context):
 
 
 @register("check.vrm", inputs=("vrm",), outputs=("report",),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(vrm_parameters.VRM)},
           summary="VRM 1.0 のファイルの中身を読む（Blender なし）: メタ・人型の骨の数と必須の骨・メッシュ・材質（MToon の数）・画像・"
                   "揺れもの・当たり判定・表情の割り当て（メッシュごとの形の名前と、表情ごとの形と重み）。作りの一覧 structure（primitive ごとの"
                   "頂点と材質・骨の拘束・人型でない関節・ねじれらしい骨・揺れものの鎖ごとの値・当たり判定・材質の色の掛け率と MToon の値・画像の"
@@ -487,7 +488,7 @@ def check_vrm(inputs, parameters, outputs, context):
                   "元 node の軸まわりの回転と倒しを組み合わせ、重みを掛けたねじれからの最大のずれと、倒しただけのねじれを測る",
           capability={"aliases": ["VRM roll 拘束", "ねじれの検算"],
                       "network_mode": "never", "external_process_mode": "never",
-                      "parameters": {"status": "docs", "schema": None}})
+                      **parameters(vrm_parameters.VRM_ROLL)})
 def check_vrm_roll(inputs, parameters, outputs, context):
     from .. import vrm_roll
     from .check_ops import _finish
@@ -505,7 +506,7 @@ def check_vrm_roll(inputs, parameters, outputs, context):
           summary="腕や袖と交差する長髪をよけ、先の骨を重力方向へ戻す補正を焼く。"
                   "評価済みメッシュの世界座標で調べ、平滑化と焼き付けの後の交差も全コマで数える",
           capability={**execution.BLENDER, "aliases": ["長髪と腕や袖の衝突回避", "hair arm sleeve collision"],
-                      "docs": "docs/model3d-hair-arm.md", "parameters": {"status": "docs", "schema": None}})
+                      "docs": "docs/model3d-hair-arm.md", **parameters(vrm_parameters.AVOID_HAIR_ARM)})
 def avoid_hair_arm(inputs, parameters, outputs, context):
     from ..blender_adapter import launcher, vrm_avoid_hair_arm
     from ..io import atomic_json
@@ -543,7 +544,7 @@ def avoid_hair_arm(inputs, parameters, outputs, context):
           summary="VRM 1.0 の肩・上腕と胸の周辺に、髪の揺れもの専用のカプセルを足す。"
                   "HairShoulders は髪の鎖へ、HairBackShield は後ろ髪または指定したすべての髪の鎖へ接続する",
           capability={"aliases": ["髪専用の肩コライダー", "hair shoulder spring bone collider"],
-                      **execution.BLENDER, "parameters": {"status": "docs", "schema": None}})
+                      **execution.BLENDER, **parameters(vrm_parameters.HAIR_COLLIDERS)})
 def hair_colliders(inputs, parameters, outputs, context):
     from ..blender_adapter import launcher, vrm_hair_colliders
 

@@ -73,7 +73,7 @@ def resolve_ffmpeg(*, probe=False, timeout=3.0):
             version, error = _probe(path, timeout)
         else:
             error = None
-        if error is None:
+        if error is None and path:
             return {"path": str(Path(path).resolve()), "source": source, "version": version,
                     "runnable": True if probe else None, "fallbacks": failures, "error": None}
         failures.append({"path": path, "source": source, "reason": error})

@@ -3,10 +3,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from .capability_catalog import build_catalog, validate_catalog as validate_shape
+from .capability_catalog import build_catalog
+from .capability_catalog import validate_catalog as validate_shape
 from .evaluations import evaluation_reference_errors
-from .schemas import validation_errors
 from .maturity import assessment_reference_errors
+from .schemas import validation_errors
 
 
 def validate_catalog(catalog: dict[str, Any] | None = None) -> dict[str, Any]:

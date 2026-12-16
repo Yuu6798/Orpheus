@@ -10,7 +10,10 @@ from PIL import Image
 cv2 = pytest.importorskip("cv2")
 
 from fx_synth import make_project  # noqa: E402
-from mv_pipeline.fx import VARIANTS, camera as fxcamera, layers as fxlayers, render  # noqa: E402
+
+from mv_pipeline.fx import VARIANTS, render  # noqa: E402
+from mv_pipeline.fx import camera as fxcamera
+from mv_pipeline.fx import layers as fxlayers
 from mv_pipeline.fx import spec as fxspec  # noqa: E402
 
 ZOOM_OUT = {"keys": [{"t": 0.0, "zoom": 2.0, "center": [0.5, 0.5]},

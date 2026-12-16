@@ -2,7 +2,6 @@
 出来事を notes に書くこと）、効く間、そのコマだけに出る出来事、点の 3 通りの書き方、悪い表。値は作り物（Blender なし）。"""
 import numpy as np
 import pytest
-
 from model3d.blender_adapter import fx_events
 from model3d.blender_adapter.fx_events import EventError, Table
 

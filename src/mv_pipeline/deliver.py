@@ -46,18 +46,20 @@ split（受け渡しの片。実制作の受け渡しの道具と同じ形）:
   頭の片を戻してからつなぐ（戻した頭の片は結合の後に消す）。
 """
 import hashlib
+import math
 import os
 import re
 import shutil
-import subprocess
+import sys
 import tempfile
 from fractions import Fraction
 from pathlib import Path
+from typing import TypedDict
 
 from . import media
 from .fx import probe
-from .io import PipelineError, atomic_json, sha256
-from .io import same_file as _same_file   # 以前の名前
+from .io import PipelineError, atomic_json, read_json, run_captured, sha256
+from .io import same_file as _same_file  # 以前の名前
 
 SCHEMA = "deliver-join/0.1"
 REVIEW_SCHEMA = "deliver-review/0.1"
@@ -116,8 +118,9 @@ def certutil_bytes(text):
 def _ffmpeg_info():
     """使う ffmpeg の {path, version, sha256}（実行ファイルが見つからなければ sha256 は None）。"""
     command = media.ffmpeg()
-    path = Path(command) if Path(command).is_file() else (Path(shutil.which(command)) if shutil.which(command) else None)
-    result = subprocess.run([command, "-hide_banner", "-version"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    found = str(command) if Path(command).is_file() else shutil.which(str(command))
+    path = Path(found) if found else None
+    result = run_captured([command, "-hide_banner", "-version"], default_timeout=30)
     version = (result.stdout.splitlines() or [""])[0].strip()
     return {"path": str(path or command), "version": version, "sha256": sha256(path) if path else None}
 
@@ -126,7 +129,7 @@ def _run(args, log):
     """実制作の仕上げと同じ前置き（-y -hide_banner -loglevel error）で ffmpeg を動かす。失敗したら出力の終わりを添えて止める。"""
     command = [media.ffmpeg(), "-y", "-hide_banner", "-nostdin", "-loglevel", "error", *[str(a) for a in args]]
     log.append(command)
-    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    result = run_captured(command)
     if result.returncode != 0:
         raise PipelineError(f"ffmpeg が終了コード {result.returncode} で失敗しました: {result.stderr.strip()[-800:]}")
     return command
@@ -148,10 +151,12 @@ def _segments(paths):
 
 def _ranges(segments):
     """名前が seg_<最初>_<終わり>.mp4 なら [(最初, 終わり)]。すき間・重なりがあれば止める。名前が違う区間があれば None。"""
-    found = [_SEGMENT.fullmatch(p.name) for p in segments]
-    if not all(found):
-        return None
-    ranges = [(int(m[1]), int(m[2])) for m in found]
+    ranges = []
+    for path in segments:
+        match = _SEGMENT.fullmatch(path.name)
+        if match is None:
+            return None
+        ranges.append((int(match[1]), int(match[2])))
     for (name, (a, b)) in zip(segments, ranges):
         if b <= a:
             raise PipelineError(f"{name.name}: 終わりのコマ {b} が最初のコマ {a} 以下です")
@@ -166,8 +171,8 @@ def video_seconds(path):
 
     ffmpeg が表示する fps は 23.98 のように丸めてあるので、コマ数 / fps では端数のある fps（24000/1001 など）の長さがずれる
     （14,400 コマで 600.6 秒のところが 600.5004 秒）。整数の fps なら、コマ数 / fps とまったく同じ値になる。"""
-    result = subprocess.run([media.ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:v:0",
-                             "-c", "copy", "-f", "framecrc", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    result = run_captured([media.ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:v:0",
+                             "-c", "copy", "-f", "framecrc", "-"])
     base = re.search(r"^#tb 0: (\d+)/(\d+)", result.stdout, re.MULTILINE)
     start = end = None
     for line in result.stdout.splitlines():
@@ -177,7 +182,7 @@ def video_seconds(path):
         pts, length = int(parts[2]), int(parts[3])          # 列は stream, dts, pts, 長さ, 大きさ, crc
         start = pts if start is None else min(start, pts)
         end = pts + length if end is None else max(end, pts + length)
-    if result.returncode != 0 or base is None or start is None:
+    if result.returncode != 0 or base is None or start is None or end is None or int(base[2]) == 0 or end <= start:
         raise PipelineError(f"{Path(path).name} の映像の時刻を読み取れません: {result.stderr.strip()[-300:]}")
     return Fraction(end - start) * Fraction(int(base[1]), int(base[2]))
 
@@ -203,18 +208,82 @@ def _concat_list(segments, path, lengths):
     path.write_bytes("".join(lines).encode("utf-8"))
 
 
+class _Segment(TypedDict):
+    path: str
+    sha256: str
+    frames: int
+    range: list[int] | None
+
+
+def _check_segment_run(folder: Path, records: list[_Segment]) -> None:
+    """Only a complete legacy run can be delivered by selecting its directory."""
+    marker = (folder / "legacy.log").is_file() and any(folder.glob("seg_*.log"))
+    path = folder / "manifest.json"
+    message = f"{folder.name} の区間が揃っていないか実行記録と一致しません。fx legacy の実行結果を確認してください"
+    if not path.is_file():
+        if marker:
+            raise PipelineError(message)
+        return
+    try:
+        manifest = read_json(path)
+    except (OSError, PipelineError, ValueError) as error:
+        if marker:
+            raise PipelineError(message) from error
+        return  # An unrelated studio can also use manifest.json.
+
+    from .fx.runs import RUN_SCHEMA
+    if (not isinstance(manifest, dict) or manifest.get("kind") != "legacy"
+            or manifest.get("schema_version") != RUN_SCHEMA):
+        if marker:
+            raise PipelineError(message)
+        return
+    if manifest.get("status") != "succeeded" or manifest.get("technical_pass") is not True:
+        raise PipelineError(f"{folder.name} の fx legacy は正常に完了していません。成功した実行のフォルダを指定してください")
+    planned = manifest.get("segments")
+    interval = manifest.get("interval")
+    if not isinstance(planned, list) or len(planned) != len(records) or not isinstance(interval, dict):
+        raise PipelineError(message)
+    cuts = interval.get("cuts")
+    if (not isinstance(cuts, list) or len(cuts) != len(records) + 1
+            or not all(type(cut) is int for cut in cuts)
+            or interval.get("frames") != sum(record["frames"] for record in records)):
+        raise PipelineError(message)
+    for i, (part, actual) in enumerate(zip(planned, records)):
+        filename = Path(actual["path"]).name
+        if (not isinstance(part, dict) or part.get("technical_pass") is not True
+                or part.get("file") != filename or part.get("sha256") != actual["sha256"]
+                or part.get("frames") != actual["frames"] or part.get("frame_range") != actual["range"]
+                or cuts[i:i + 2] != actual["range"]):
+            raise PipelineError(f"{message}（{filename}）")
+
+
+def _decoded_frames(path: Path) -> int:
+    """FFmpeg can report partial progress before failing on a damaged frame."""
+    decoded = probe.decode(path, "v")
+    if not decoded["ok"] or decoded["frames"] <= 0:
+        message = decoded["error"] or "映像のコマがありません"
+        raise PipelineError(f"{path.name} を最後まで復号できません。動画を確認して再度書き出してください。{message}")
+    return decoded["frames"]
+
+
+def _seconds(value, option: str) -> None:
+    if (isinstance(value, bool) or not isinstance(value, (int, float))
+            or not 0 <= value <= sys.float_info.max):
+        raise PipelineError(f"{option} に 0 以上の有限の秒数を指定してください")
+
+
 def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out=FADE_OUT_S, force=False, *, progress=None):
     """区間をつないで（音を付けて）元データを書き、結果の辞書を返す。"""
-    segments = _segments(segments)
+    sources = [Path(path) for path in segments]
+    segments = _segments(sources)
     out = Path(out)
     if out.suffix.lower() != ".mp4":
         raise PipelineError(f"--out は .mp4 にしてください: {out.name}")
-    if not fade_in >= 0 or not fade_out >= 0:
-        raise PipelineError(f"--fade-in と --fade-out は 0 以上にしてください: {fade_in}, {fade_out}")
+    _seconds(fade_in, "--fade-in")
+    _seconds(fade_out, "--fade-out")
     if audio is not None and not Path(audio).is_file():
         raise PipelineError(f"音声が見つかりません: {audio}")
-    if not audio_start >= 0:
-        raise PipelineError(f"--audio-start は 0 以上にしてください: {audio_start}")
+    _seconds(audio_start, "--audio-start")
     inputs = {_same_file(path): path.name for path in segments}
     if audio is not None:
         inputs[_same_file(audio)] = Path(audio).name
@@ -231,18 +300,20 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
                             + "; ".join(f"{p.name} {i['codec']} {i['pix_fmt']} {i['width']}x{i['height']} {i['fps']}fps"
                                         for p, i in zip(segments, infos)))
     fps = infos[0]["fps"]
-    if not fps:
+    if not fps or not math.isfinite(fps) or fps <= 0:
         raise PipelineError(f"{segments[0].name} の fps を読み取れません")
     if progress:
         progress("[deliver] 1/4 元の映像を確認")
-    records = []
+    records: list[_Segment] = []
     for index, path in enumerate(segments):
-        frames = probe.decode(path, "v")["frames"]
+        frames = _decoded_frames(path)
         expected = None if ranges is None else ranges[index][1] - ranges[index][0]
         if expected is not None and frames != expected:
             raise PipelineError(f"{path.name} のコマ数 {frames} が名前の区間 {ranges[index][0]}〜{ranges[index][1]}（{expected} コマ）と合いません")
         records.append({"path": str(path), "sha256": sha256(path), "frames": frames,
                         "range": None if ranges is None else list(ranges[index])})
+    if len(sources) == 1 and sources[0].is_dir():
+        _check_segment_run(sources[0], records)
     total = sum(r["frames"] for r in records)
     if progress:
         progress("[deliver] 2/4 映像をつなぎ、コマ数を照合")
@@ -258,7 +329,7 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
         _concat_list(segments, listing, lengths)
         video = work / "video.mp4"
         _run(["-f", "concat", "-safe", "0", "-i", listing, "-c", "copy", video], commands)
-        joined = probe.decode(video, "v")["frames"]
+        joined = _decoded_frames(video)
         if joined != total:
             raise PipelineError(f"つないだ映像のコマ数 {joined} が区間の合計 {total} と合いません")
         master = work / "master.mp4"
@@ -275,27 +346,19 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
         else:
             _run(["-i", video, "-map", "0:v", "-c", "copy", "-t", f"{duration:.6f}", "-movflags", "+faststart", master], commands)
         if progress:
-            progress("[deliver] 4/4 動画を保存して検査")
+            progress("[deliver] 4/4 動画を検査して保存")
         payload_sha = sha256(master)
-        state = "written"
-        if out.is_file():
-            if sha256(out) == payload_sha:
-                state = "unchanged"
-            elif not force:
-                raise PipelineError(f"中身の違う {out.name} が既にあります（上書きするなら --force）")
-        if state == "written":
-            os.replace(master, out)
+        check = probe.check_video(master, fps=fps, frames=total, audio=audio is not None, audio_s=duration if audio is not None else None)
+        record = {"schema_version": SCHEMA, "segments": records, "fps": fps, "frames": total, "duration_s": round(duration, 6),
+                  "audio": None if audio is None else {"path": str(audio), "sha256": sha256(audio), "start_s": audio_start,
+                                                       "duration_s": round(duration, 6), "fade_in_s": fade_in, "fade_out_s": fade_out,
+                                                       "codec": "aac 192k 48000Hz"},
+                  "ffmpeg": _ffmpeg_info(), "commands": [[str(part) for part in command[1:]] for command in commands],
+                  "master": {"path": str(out), "bytes": master.stat().st_size, "sha256": payload_sha},
+                  "check": check, "technical_pass": check["pass"]}
+        state = _publish(master, out, force, record_path, record, "master")
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    check = probe.check_video(out, fps=fps, frames=total, audio=audio is not None, audio_s=duration if audio is not None else None)
-    record = {"schema_version": SCHEMA, "segments": records, "fps": fps, "frames": total, "duration_s": round(duration, 6),
-              "audio": None if audio is None else {"path": str(audio), "sha256": sha256(audio), "start_s": audio_start,
-                                                   "duration_s": round(duration, 6), "fade_in_s": fade_in, "fade_out_s": fade_out,
-                                                   "codec": "aac 192k 48000Hz"},
-              "ffmpeg": _ffmpeg_info(), "commands": [[str(part) for part in command[1:]] for command in commands],
-              "master": {"path": str(out), "bytes": out.stat().st_size, "sha256": sha256(out), "state": state},
-              "check": check, "technical_pass": check["pass"]}
-    atomic_json(record_path, record)
     return {"master": str(out), "sha256": record["master"]["sha256"], "bytes": record["master"]["bytes"], "state": state,
             "frames": total, "fps": fps, "duration_s": record["duration_s"], "segments": len(records),
             "audio": None if audio is None else str(audio), "technical_pass": check["pass"], "failures": check["failures"],
@@ -307,20 +370,74 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
 def _ssim(review, master):
     """ffmpeg の ssim（All）。読めなければ None。"""
     command = [media.ffmpeg(), "-hide_banner", "-nostdin", "-i", str(review), "-i", str(master), "-lavfi", "[0:v][1:v]ssim", "-f", "null", "-"]
-    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    result = run_captured(command)
     found = re.search(r"All:([0-9.]+)", result.stderr)
     return float(found.group(1)) if found else None
 
 
-def _place(produced, out, force):
-    """作ったファイルを out へ置く。同じ中身なら unchanged、違えば --force が要る。"""
-    if out.is_file():
-        if sha256(out) == sha256(produced):
-            return "unchanged"
-        if not force:
-            raise PipelineError(f"中身の違う {out.name} が既にあります（上書きするなら --force）")
-    os.replace(produced, out)
-    return "written"
+def _publishing_dir(out):
+    # 同じ出力を同時に差し替えない。長いファイル名をそのまま伸ばさない。
+    key = hashlib.sha256(os.fsencode(out.name.casefold())).hexdigest()[:24]
+    return out.parent / f".deliver-{key}.pending"
+
+
+def _publish(produced, out, force, record_path, record, entry):
+    """検査と記録の作成を先に終え、動画は最後の 1 操作で置き換える。"""
+    dest = record[entry]
+    pending = _publishing_dir(out)
+    try:
+        pending.mkdir()
+    except FileExistsError as exc:
+        raise PipelineError(
+            f"{out.name} は保存中か、前の保存が途中で止まりました。"
+            f"処理中なら終了を待ってください。中断後は動画・記録と {pending} を保管し、別名で保存してください。"
+        ) from exc
+    try:
+        if os.path.lexists(record_path) and not (record_path.is_file() or record_path.is_symlink()):
+            raise PipelineError(f"記録の保存先がファイルではありません。{record_path}")
+        if out.is_file():
+            if not record["technical_pass"]:
+                raise PipelineError(f"構造検査を通らないため {out.name} を置き換えません。"
+                                    + " / ".join(record["check"]["failures"][:3]))
+            if sha256(out) == dest["sha256"]:
+                dest["state"] = "unchanged"
+                atomic_json(record_path, record)
+                return "unchanged"
+            if not force:
+                raise PipelineError(f"中身の違う {out.name} が既にあります（上書きするなら --force）")
+        dest["state"] = "written"
+        temporary = produced.parent / "record.json"
+        atomic_json(temporary, record)
+        previous = pending / "previous.json"
+        had_record = record_path.is_file() or record_path.is_symlink()
+        if had_record:
+            os.replace(record_path, previous)
+        installed = False
+        try:
+            os.replace(temporary, record_path)
+            installed = True
+            os.replace(produced, out)
+        except BaseException:
+            try:
+                if had_record:
+                    os.replace(previous, record_path)
+                elif installed:
+                    record_path.unlink()
+            except OSError as restore:
+                raise PipelineError(f"{out.name} の記録を戻せません。{record_path} と {pending} を確認してください。") from restore
+            raise
+        if had_record:
+            try:
+                previous.unlink()
+            except OSError as error:
+                raise PipelineError(f"{out.name} と記録は保存済みです。前の記録が {pending} に残っています。") from error
+        return "written"
+    finally:
+        # 復元に失敗したときは、前の記録ごと残す。内容のある場所を削除しない。
+        try:
+            pending.rmdir()
+        except OSError:
+            pass
 
 
 def review_copy(master, out, limit=REVIEW_LIMIT, target=REVIEW_TARGET, maxrate="11M", bufsize="22M", preset="slow", threads=1,
@@ -336,15 +453,16 @@ def review_copy(master, out, limit=REVIEW_LIMIT, target=REVIEW_TARGET, maxrate="
     record_path = out.with_name(f"{out.stem}.review.json")
     if _same_file(record_path) == _same_file(master):    # 記録を書くと元データが JSON で置き換わる
         raise PipelineError(f"記録 {record_path.name} が元データと同じファイルになります。--out の名前を変えてください")
-    if not target > 0 or not limit > 0:
-        raise PipelineError(f"--target-bytes と --limit-bytes は 0 より大きくしてください: {target}, {limit}")
-    if threads < 0:
+    for option, value in (("--target-bytes", target), ("--limit-bytes", limit)):
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise PipelineError(f"{option} は整数で指定し、0 より大きくしてください")
+    if isinstance(threads, bool) or not isinstance(threads, int) or threads < 0:
         raise PipelineError(f"--threads は 0（ffmpeg に任せる）か 1 以上にしてください: {threads}")
     info = probe.inspect(master)
     fps = info["video"]["fps"]
-    if not fps:
+    if not fps or not math.isfinite(fps) or fps <= 0:
         raise PipelineError(f"{master.name} の fps を読み取れません")
-    frames = probe.decode(master, "v")["frames"]
+    frames = _decoded_frames(master)
     duration = float(video_seconds(master))        # 表示の fps（丸めてある）では割らない。整数の fps ならコマ数 / fps と同じ
     size = master.stat().st_size
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -366,22 +484,21 @@ def review_copy(master, out, limit=REVIEW_LIMIT, target=REVIEW_TARGET, maxrate="
             _run(["-i", master, *encoder, "-pass", "2", "-passlogfile", log, "-c:a", "copy", "-movflags", "+faststart", review], commands)
             ssim = _ssim(review, master)
             method = f"2 パス {rate / 1e6:.2f} Mbps（maxrate {maxrate}）"
-        written = probe.decode(review, "v")["frames"]
+        written = _decoded_frames(review)
         if written != frames:
             raise PipelineError(f"確認用の版のコマ数 {written} が元データの {frames} と合いません")
-        state = _place(review, out, force)
+        check = probe.check_video(review, fps=fps, frames=frames, audio=info["audio"] is not None)
+        record = {"schema_version": REVIEW_SCHEMA,
+                  "master": {"path": str(master), "bytes": size, "sha256": sha256(master), "frames": frames, "fps": fps},
+                  "method": method, "settings": {"limit_bytes": limit, "target_bytes": target, "video_bitrate": rate, "maxrate": maxrate,
+                                                 "bufsize": bufsize, "preset": preset, "threads": threads},
+                  "repeatable": rate is None or threads == 1,
+                  "ffmpeg": _ffmpeg_info(), "commands": [[str(part) for part in command[1:]] for command in commands],
+                  "review": {"path": str(out), "bytes": review.stat().st_size, "sha256": sha256(review)},
+                  "ssim_vs_master": ssim, "check": check, "technical_pass": check["pass"]}
+        state = _publish(review, out, force, record_path, record, "review")
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    check = probe.check_video(out, fps=fps, frames=frames, audio=info["audio"] is not None)
-    record = {"schema_version": REVIEW_SCHEMA,
-              "master": {"path": str(master), "bytes": size, "sha256": sha256(master), "frames": frames, "fps": fps},
-              "method": method, "settings": {"limit_bytes": limit, "target_bytes": target, "video_bitrate": rate, "maxrate": maxrate,
-                                             "bufsize": bufsize, "preset": preset, "threads": threads},
-              "repeatable": rate is None or threads == 1,
-              "ffmpeg": _ffmpeg_info(), "commands": [[str(part) for part in command[1:]] for command in commands],
-              "review": {"path": str(out), "bytes": out.stat().st_size, "sha256": sha256(out), "state": state},
-              "ssim_vs_master": ssim, "check": check, "technical_pass": check["pass"]}
-    atomic_json(record_path, record)
     return {"review": str(out), "bytes": record["review"]["bytes"], "sha256": record["review"]["sha256"], "state": state,
             "method": method, "ssim_vs_master": ssim, "repeatable": record["repeatable"], "frames": frames,
             "technical_pass": check["pass"], "failures": check["failures"], "record": str(record_path)}

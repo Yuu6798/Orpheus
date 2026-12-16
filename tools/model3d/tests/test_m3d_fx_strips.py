@@ -2,7 +2,6 @@
 床に寝た帯、頂点の並びと UV、強さ、ねじれを返すこと、道のりで切ること。値は作り物（Blender なし）。"""
 import numpy as np
 import pytest
-
 from model3d.blender_adapter import fx_strips
 from model3d.bone_ribbon import build_ribbon_topology, polyline_ribbon_vertices
 from model3d.io import ToolError

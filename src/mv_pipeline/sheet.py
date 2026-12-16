@@ -23,14 +23,16 @@ cv2 は使わない（Pillow・numpy・ffmpeg）。
 import hashlib
 import math
 from pathlib import Path
+from typing import TypedDict
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from . import validate
-from .fx.layering import natural_key  # noqa: F401（以前の名前。fx の overlay と同じもの）
+from .fx.layering import natural_key  # noqa: F401  # （以前の名前。fx の overlay と同じもの）
 from .inspection import video
-from .io import PipelineError, atomic_image, atomic_json, image_format, read_json, sha256
+from .io import PipelineError, atomic_image, atomic_json, image_format, read_json, same_file, sha256
+from .publish import stage_outputs
 
 FRAME_SUFFIXES = (".png", ".webp", ".tif", ".tiff")
 BACKGROUNDS = {"white": (255, 255, 255), "black": (0, 0, 0), "gray": (128, 128, 128)}
@@ -49,6 +51,56 @@ FONT_CANDIDATES = (
 
 # ---- 入力 -----------------------------------------------------------------------
 
+class _Entry(TypedDict):
+    t: float
+    frame: int
+    event: str
+    event_ascii: str
+    missing: bool
+
+
+def _check_output(out: Path, sources, *extras) -> None:
+    """Do not replace inputs or add the sheet to a sequence read on the next run."""
+    destinations = {same_file(out), same_file(out.with_suffix(".json"))}
+    for path in (*sources, *extras):
+        if path is None:
+            continue
+        if same_file(path) in destinations:
+            raise PipelineError(f"入力と出力が重なります。別の --out を指定してください: {path}")
+        if Path(path).is_dir() and out.suffix.lower() in FRAME_SUFFIXES and same_file(out.parent) == same_file(path):
+            raise PipelineError(f"連番に一覧画像が混ざります。入力フォルダの外に --out を指定してください: {path}")
+
+
+def _save_sheet(out: Path, image, record) -> None:
+    meta = out.with_suffix(".json")
+    with stage_outputs([out, meta], prefix=".sheet-") as temp:
+        atomic_image(temp / out.name, image)
+        atomic_json(temp / meta.name, record)
+
+
+def _number(value, where: str) -> float:
+    try:
+        if not isinstance(value, bool):
+            result = float(value)
+            if math.isfinite(result):
+                return result
+    except (TypeError, ValueError, OverflowError):
+        pass
+    raise PipelineError(f"{where} に有限の数値を指定してください")
+
+
+def _event_time(value, where: str) -> float:
+    # Keep integer JSON times as integers so existing review records stay byte-compatible.
+    seconds = _number(value, where)
+    return value if isinstance(value, int) else seconds
+
+
+def _frame_index(t: float, fps: float) -> int:
+    if not math.isfinite(t * fps):
+        raise PipelineError("--at または --events の時刻をコマ番号に換算できません。時刻と fps を確認してください")
+    return validate.frame_at(t, fps)
+
+
 def _frame_files(folder):
     files = sorted((p for p in Path(folder).iterdir() if p.is_file() and p.suffix.lower() in FRAME_SUFFIXES), key=natural_key)
     if not files:
@@ -64,6 +116,10 @@ def _has_alpha(image):
 def describe_source(path, fps=None, fps_origin="--fps"):
     """{kind: frames|video, path, fps, frames, size, transparent, files? | info}。"""
     path = Path(path)
+    if fps is not None:
+        fps = _number(fps, fps_origin)
+        if fps <= 0:
+            raise PipelineError(f"{fps_origin} に正の fps を指定してください")
     if path.is_dir():
         files = _frame_files(path)
         if fps is None:
@@ -88,12 +144,19 @@ def describe_source(path, fps=None, fps_origin="--fps"):
 def events_from_timeline(timeline, kinds=KINDS):
     """timeline の出来事 [(秒, 名前, ASCII の略記)]（行の開始・フラッシュ・切れ目）。時刻順。"""
     items = []
+    for kind in kinds:
+        if not isinstance(timeline.get(kind, []), list):
+            raise PipelineError(f"--events の {kind} は配列にしてください")
     if "lyrics" in kinds:
-        items += [(line["start"], f"行の開始: {line['text']}", f"line {i}") for i, line in enumerate(timeline.get("lyrics", []), 1)]
+        for i, line in enumerate(timeline.get("lyrics", []), 1):
+            if not isinstance(line, dict) or not isinstance(line.get("text"), str):
+                raise PipelineError(f"--events の lyrics[{i - 1}] に本文が必要です")
+            t = _event_time(line.get("start"), f"--events の lyrics[{i - 1}].start")
+            items.append((t, f"行の開始: {line['text']}", f"line {i}"))
     if "flashes" in kinds:
-        items += [(t, "フラッシュ", "flash") for t in timeline.get("flashes", [])]
+        items += [(_event_time(t, "--events の flashes"), "フラッシュ", "flash") for t in timeline.get("flashes", [])]
     if "seams" in kinds:
-        items += [(t, "切れ目", "seam") for t in timeline.get("seams", [])]
+        items += [(_event_time(t, "--events の seams"), "切れ目", "seam") for t in timeline.get("seams", [])]
     return sorted(items, key=lambda item: item[0])
 
 
@@ -270,11 +333,15 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
         raise PipelineError(f"--backgrounds は {', '.join(BACKGROUNDS)} から 1 つ以上選んでください（不明: {bad}）")
     if (cell_width is not None and cell_width < 32) or columns < 1:
         raise PipelineError("--cell-width は 32 以上、--columns は 1 以上にしてください")
-    timeline, fps_origin = None, "--fps"
+    _check_output(out, [source_path], events_path, font)
+    timeline, fps_origin, offset = None, "--fps", 0.0
     if events_path is not None:
         timeline = read_json(events_path)
-        if fps is None and timeline.get("fps"):
+        if not isinstance(timeline, dict) or not isinstance(timeline.get("interval", {}), dict):
+            raise PipelineError("--events に timeline.json を指定し、interval の形を確認してください")
+        if fps is None and timeline.get("fps") is not None:
             fps, fps_origin = timeline["fps"], "timeline"
+        offset = _number(timeline.get("interval", {}).get("start", 0.0), "--events の interval.start")
     source = describe_source(source_path, fps, fps_origin)
     fps = source["fps"]
     box = None if crop is None else crop_box(crop, units, source["size"])
@@ -282,14 +349,15 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
     font_path = find_font(font)
     wanted = []
     if has_at:
-        wanted = [(float(t), "指定", "given") for t in at]
+        wanted = [(_number(t, "--at"), "指定", "given") for t in at]
     elif events_path is not None:
         wanted = events_from_timeline(timeline, kinds)
     # timeline の時刻はショットの時刻。一部の区間だけ描いた run の動画は interval.start から始まるので、その分を引いてコマにする
-    offset = float((timeline or {}).get("interval", {}).get("start", 0.0)) if events_path is not None else 0.0
-    entries = [{"t": t, "frame": validate.frame_at(t - offset, fps), "event": name, "event_ascii": short} for t, name, short in wanted]
-    for entry in entries:
-        entry["missing"] = not 0 <= entry["frame"] < source["frames"]
+    entries: list[_Entry] = []
+    for t, name, short in wanted:
+        frame = _frame_index(t - offset, fps)
+        entries.append({"t": t, "frame": frame, "event": name, "event_ascii": short,
+                        "missing": not 0 <= frame < source["frames"]})
     if every is not None or count is not None:
         if not (math.isfinite(fps) and fps > 0):
             raise PipelineError(f"--every・--count には正の fps が要ります: {fps:g}")
@@ -327,7 +395,6 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
         raise PipelineError(f"どの時刻も動画の中にありません（コマ数 {source['frames']}、fps {fps:g}）")
     per_row = len(backgrounds) if source["transparent"] else columns
     sheet = _grid(cells, per_row)
-    atomic_image(out, sheet)
     record = {"schema_version": "sheet/0.1", "sheet": str(out), "format": kind.lower(), "size": [sheet.shape[1], sheet.shape[0]], "columns": per_row,
               "cell_width": cells[0].shape[1], "fps": fps, "fps_origin": fps_origin if source["kind"] == "frames" else "video",
               "label_font": font_path, "labels": "full" if font_path else "ascii",
@@ -335,11 +402,11 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
               "events": None if events_path is None else {"path": str(events_path), "sha256": sha256(events_path), "kinds": list(kinds),
                                                           "interval_start": offset},
               "every": every, "count": count,
-              "crop": None if box is None else {"units": units, "box": [float(v) for v in crop], "pixels": list(box), "native": width is None},
+              "crop": None if crop is None or box is None else {"units": units, "box": [float(v) for v in crop], "pixels": list(box), "native": width is None},
               "backgrounds": list(backgrounds) if source["transparent"] else [],
               "cells": layout, "missing": [{k: e[k] for k in ("t", "frame", "event")} for e in entries if e["missing"]],
               "note": "閲覧用。合否は出さない。cells[*].sha256 はそのコマの画素（連番はファイル）の sha256（crop の前のコマ全体）。cells[*].crop は切り出した画素の範囲"}
-    atomic_json(out.with_suffix(".json"), record)
+    _save_sheet(out, sheet, record)
     return {"sheet": str(out), "json": str(out.with_suffix(".json")), "format": record["format"], "cells": len(cells), "rows": -(-len(cells) // per_row),
             "size": record["size"], "missing": len(record["missing"]), "transparent": source["transparent"], "labels": record["labels"]}
 
@@ -368,6 +435,7 @@ def build_rows(sources, out, at=None, every=None, count=None, fps=None, labels=N
         raise PipelineError("--cell-width は 32 以上にしてください")
     out = Path(out)
     kind = image_format(out)
+    _check_output(out, sources, font)
     names = _source_labels(sources, labels)
     described = [describe_source(path, fps) for path in sources]
     clear = [str(s["path"]) for s in described if s["transparent"]]
@@ -375,7 +443,7 @@ def build_rows(sources, out, at=None, every=None, count=None, fps=None, labels=N
         raise PipelineError(f"段で並べるのは不透明な動画・連番だけです（透過: {clear}。先に背景へ重ねてください）")
     timed = [_at_rate(s, f"{s['fps']:g}") for s in described]
     first = timed[0]
-    times = [float(t) for t in at] if has_at else []
+    times = [_number(t, "--at") for t in at] if has_at else []
     if every is not None or count is not None:
         times += [t for t, _, _, _ in spaced_times(first["fps"], first["frames"], every, count)]
         times = sorted(set(times))
@@ -401,7 +469,6 @@ def build_rows(sources, out, at=None, every=None, count=None, fps=None, labels=N
     shape = (max(c.shape[0] for c in shown), width, 3)
     grid = [np.zeros(shape, np.uint8) if c is None else _fit(c, shape) for r in rows for c in r]
     sheet = _grid(grid, len(times))
-    atomic_image(out, sheet)
     record = {"schema_version": "sheet-rows/0.1", "sheet": str(out), "format": kind.lower(), "size": [sheet.shape[1], sheet.shape[0]],
               "columns": len(times),
               "rows": [{"label": n, "source": {k: v for k, v in s.items() if k not in ("files", "info")},
@@ -410,14 +477,14 @@ def build_rows(sources, out, at=None, every=None, count=None, fps=None, labels=N
               "times": times, "label_font": font_path, "cells": layout, "missing": missing,
               "note": "閲覧用。合否は出さない。段は動画（並べた順）、列は時刻。どの段も同じ時刻のいちばん近いコマ"
                       "（動画は ffmpeg の fps フィルタでその動画の fps の一定の間隔のコマに揃えてから選ぶ。コマ番号は揃えた後の番号）"}
-    atomic_json(out.with_suffix(".json"), record)
+    _save_sheet(out, sheet, record)
     return {"sheet": str(out), "json": str(out.with_suffix(".json")), "format": record["format"], "rows": len(described),
             "columns": len(times), "size": record["size"], "missing": len(missing)}
 
 
 def _frame_in(source, t):
     """時刻 t のいちばん近いコマ。動画の中の時刻（最後の半コマも）は、最後のコマを越えないようにする（--every・--count の時刻と同じ）。"""
-    index = validate.frame_at(t, source["fps"])
+    index = _frame_index(t, source["fps"])
     if index >= source["frames"] and 0 <= t < source["frames"] / source["fps"]:
         index = source["frames"] - 1
     return index
@@ -447,16 +514,17 @@ def side_by_side(sources, out, height=None, audio=1, labels=None, crf=20, fps=No
         raise PipelineError(f"並べた動画の --out は .mp4 にしてください: {out}")
     if len(sources) < 2:
         raise PipelineError("左右に並べるには、動画を 2 本以上渡してください（--with）")
+    _check_output(out, sources, font)
     names = _source_labels(sources, labels) if labels else None
     described = [describe_source(path) for path in sources]
     if any(s["kind"] != "video" for s in described):
         raise PipelineError("左右に並べるのは動画だけです（連番は先に動画にしてください）")
-    fps = float(fps or described[0]["fps"])
+    fps = _number(fps if fps is not None else described[0]["fps"], "--fps")
     if not (math.isfinite(fps) and fps > 0):
         raise PipelineError(f"--fps は正の数にしてください: {fps:g}")
     rate = f"{fps:g}"                 # 書き出し（encode.write_video の -framerate）と同じ表記で、どの動画も揃える
     fps = float(rate)
-    target = int(height or min(s["size"][1] for s in described))
+    target = int(height if height is not None else min(s["size"][1] for s in described))
     target -= target % 2
     if target < 2:
         raise PipelineError(f"--height は 2 以上にしてください: {height}")
@@ -502,14 +570,17 @@ def side_by_side(sources, out, height=None, audio=1, labels=None, crf=20, fps=No
             for reader in readers:
                 reader.close()
 
-    result = encode.write_video(out, frames(), (total_width, target), fps, crf, n_frames, audio_plan)
-    record = {"schema_version": "side-by-side/0.1", "video": str(out), "sha256": sha256(out), "size": [total_width, target], "fps": fps,
-              "frames": n_frames, "seconds": n_frames / fps, "crf": crf,
-              "audio": None if audio_plan is None else {"from": audio, "path": str(audio_plan["path"])},
-              "panels": [{"label": None if names is None else names[k], "source": s["path"], "fps": s["fps"], "frames": s["frames"],
-                          "read_frames": timed[k]["frames"], "size": list(sizes[k])} for k, s in enumerate(described)],
-              "note": "閲覧用。合否は出さない。どの動画も ffmpeg の fps フィルタで出力の fps の一定の間隔のコマに揃え、コマ i にはそれぞれの "
-                      "i 番目のコマ（可変フレームレートの動画も時刻で合う）。長さはいちばん短い動画（揃えた後のコマ数 read_frames）"}
-    atomic_json(out.with_suffix(".json"), record)
+    meta = out.with_suffix(".json")
+    with stage_outputs([out, meta], prefix=".sheet-") as temp:
+        movie = temp / out.name
+        result = encode.write_video(movie, frames(), (total_width, target), fps, crf, n_frames, audio_plan)
+        record = {"schema_version": "side-by-side/0.1", "video": str(out), "sha256": sha256(movie), "size": [total_width, target], "fps": fps,
+                  "frames": n_frames, "seconds": n_frames / fps, "crf": crf,
+                  "audio": None if audio_plan is None else {"from": audio, "path": str(audio_plan["path"])},
+                  "panels": [{"label": None if names is None else names[k], "source": s["path"], "fps": s["fps"], "frames": s["frames"],
+                              "read_frames": timed[k]["frames"], "size": list(sizes[k])} for k, s in enumerate(described)],
+                  "note": "閲覧用。合否は出さない。どの動画も ffmpeg の fps フィルタで出力の fps の一定の間隔のコマに揃え、コマ i にはそれぞれの "
+                          "i 番目のコマ（可変フレームレートの動画も時刻で合う）。長さはいちばん短い動画（揃えた後のコマ数 read_frames）"}
+        atomic_json(temp / meta.name, record)
     return {"video": str(out), "json": str(out.with_suffix(".json")), "size": record["size"], "frames": n_frames, "fps": fps,
             "seconds": round(n_frames / fps, 3), "audio": audio if audio_plan else 0, "write_seconds": result["seconds"]}

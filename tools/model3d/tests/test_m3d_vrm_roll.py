@@ -6,7 +6,6 @@ import struct
 from pathlib import Path
 
 import pytest
-
 from model3d import executor, vrm_roll
 from model3d.io import ToolError, atomic_json
 

@@ -4,10 +4,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from model3d import texture
 from model3d.io import ToolError, atomic_json
+from PIL import Image
 
 FRONT = {"from": "-Y", "center": [0.0, 0.0], "span": 2.0, "size": [64, 64]}
 IDENTITY = ([[0.0, 0.0], [64.0, 0.0]], [[0.0, 0.0], [64.0, 0.0]])
@@ -131,7 +130,6 @@ def test_parts_in_front_hide_the_projection_and_no_map_keeps_it_unchanged():
 
 
 def _projection_recipe(tmp_path, parameters, occlusion=True):
-    from model3d.mesh import Mesh
     _face_mesh().save(tmp_path / "face.json")
     Image.fromarray(np.full((64, 64, 3), 128, np.uint8)).save(tmp_path / "atlas.png")
     Image.fromarray(_halves().astype(np.uint8)).save(tmp_path / "reference.png")

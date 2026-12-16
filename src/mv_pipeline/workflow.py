@@ -11,6 +11,9 @@ from pathlib import Path
 from . import validate
 from .fx.timeline import frame_count
 from .io import PipelineError, atomic_json, read_json, safe_path, sha256
+from .runner import read_job
+from .workflow_inspection import INSPECT_REPORT as INSPECT_REPORT
+from .workflow_inspection import inspect_record
 
 SCHEMA = "orpheus-workflow/0.1"
 PURPOSES = ("lyric-mv", "dance-edit", "fx-timeline")
@@ -18,13 +21,12 @@ OMITTABLE = {"beats", "lyrics"}
 STAGES = ("inputs", "beats", "lyrics", "direction", "assets", "render", "verification")
 INSPECTION = "inspection"          # 検品（mv inspect）の行。計画の inspection か --inspect-report があるときだけ出す
 INSPECTION_MODES = ("optional", "required")
-INSPECT_REPORT = "inspect-report/0.1"
 SCOPE = "必要工程と現在の入力・出力の証拠を照合します。演出の良し悪し、実曲の同期精度、作品採用は判定しません。"
 
 
 def _object(path):
     value = read_json(path)
-    validate.require(isinstance(value, dict), f"JSON object required: {path}")
+    validate.require(isinstance(value, dict), f"JSON オブジェクトを読み込めません。ファイルの先頭と構造を確認してください（{path}）。")
     return value
 
 
@@ -36,19 +38,19 @@ def _reason(reason):
 def _load(path):
     path = Path(path).resolve()
     plan = _object(path)
-    validate.require(plan.get("schema_version") == SCHEMA, "Unknown workflow schema_version")
-    validate.require(plan.get("purpose") in PURPOSES, "Unknown workflow purpose")
-    validate.require(isinstance(plan.get("target"), str) and bool(plan["target"].strip()), "workflow target is required")
-    validate.require(plan.get("lyrics") is None or isinstance(plan["lyrics"], bool), "lyrics must be true, false, or null")
+    validate.require(plan.get("schema_version") == SCHEMA, "制作計画の schema_version に対応していません。計画の版を確認してください。")
+    validate.require(plan.get("purpose") in PURPOSES, "制作計画の purpose が不明です。mv workflow plan --help で選べる用途を確認してください。")
+    validate.require(isinstance(plan.get("target"), str) and bool(plan["target"].strip()), "制作計画の target に対象のファイルかフォルダーを指定してください。")
+    validate.require(plan.get("lyrics") is None or isinstance(plan["lyrics"], bool), "lyrics には true、false、null のいずれかを指定してください。")
     validate.require(plan.get("inspection") is None or plan["inspection"] in INSPECTION_MODES,
-                     f"inspection must be one of {INSPECTION_MODES} or absent")
-    validate.require(plan["purpose"] != "lyric-mv" or plan.get("lyrics") is True, "lyric-mv requires lyrics")
+                     f"inspection は {INSPECTION_MODES} から選ぶか、項目を省いてください。")
+    validate.require(plan["purpose"] != "lyric-mv" or plan.get("lyrics") is True, "lyric-mv の計画には歌詞が必要です。lyrics を true にしてください。")
     validate.require("fx_evidence" not in plan or isinstance(plan["fx_evidence"], str) and bool(plan["fx_evidence"].strip()),
-                     "fx_evidence must be a nonempty path")
+                     "fx_evidence に工程記録のパスを指定してください。")
     validate.require("prepare_state" not in plan or plan["prepare_state"] == "prepare-state.json",
-                     "prepare_state must refer to prepare-state.json")
+                     "prepare_state には prepare-state.json を指定してください。")
     omissions = plan.get("omissions", {})
-    validate.require(isinstance(omissions, dict), "omissions must be an object")
+    validate.require(isinstance(omissions, dict), "省略する工程を omissions に JSON オブジェクトとして指定してください。")
     for stage, reason in omissions.items():
         validate.require(stage in OMITTABLE, f"工程 {stage!r} は省略できません")
         _reason(reason)
@@ -110,19 +112,19 @@ def _inspection_row(mode):
 
 
 def create_plan(target, purpose, out=None, lyrics=None, inspection=None):
-    validate.require(purpose in PURPOSES, f"purpose must be one of {PURPOSES}")
-    validate.require(inspection is None or inspection in INSPECTION_MODES, f"inspection must be one of {INSPECTION_MODES}")
-    validate.require(lyrics is None or isinstance(lyrics, bool), "lyrics must be a boolean")
+    validate.require(purpose in PURPOSES, f"purpose で指定する制作の用途は {PURPOSES} から選んでください。")
+    validate.require(inspection is None or inspection in INSPECTION_MODES, f"inspection は {INSPECTION_MODES} から選んでください。")
+    validate.require(lyrics is None or isinstance(lyrics, bool), "lyrics は true または false で指定してください。")
     target = Path(target).resolve()
     if purpose == "lyric-mv":
-        validate.require(lyrics is not False, "lyric-mv requires lyrics")
-        validate.require(not target.exists() or target.is_dir(), "lyric-mv target must be a project directory")
+        validate.require(lyrics is not False, "lyric-mv では歌詞が必要です。--no-lyrics を外してください。")
+        validate.require(not target.exists() or target.is_dir(), "lyric-mv の対象にはプロジェクトのフォルダーを指定してください。")
         lyrics = True
     elif purpose == "dance-edit" and lyrics is None and target.is_file():
         from .dance.spec import load_spec
         lyrics = bool(_sung_lines(load_spec(target).data))
     path = Path(out).resolve() if out is not None else (target if purpose == "lyric-mv" else target.parent) / "workflow.json"
-    validate.require(not path.exists(), f"Workflow plan already exists: {path}")
+    validate.require(not path.exists(), f"同じ場所に制作計画があります。別の保存先を --out で指定してください（{path}）。")
     try:
         relative = os.path.relpath(target, path.parent).replace(os.sep, "/")
     except ValueError:  # Different Windows drives.
@@ -153,7 +155,7 @@ def omit(plan_path, stage, reason):
 
 def restore(plan_path, stage):
     path, plan, _ = _load(plan_path)
-    validate.require(stage in OMITTABLE, f"Unknown omittable stage: {stage}")
+    validate.require(stage in OMITTABLE, f"工程 {stage} は省略対象に指定できません。対象の工程名を確認してください。")
     if plan.get("prepare_state") == "prepare-state.json":
         from .workflow_prepare import update_prepared_policy
         plan = update_prepared_policy(path, stage, None)
@@ -173,15 +175,16 @@ def _attempt(rows, stage, action):
         return action()
     except (PipelineError, OSError, ValueError, KeyError, TypeError) as error:
         _set(rows, stage, "fail", str(error))
-        if getattr(error, "recovery_inputs", None):
-            rows[stage]["required_inputs"] = error.recovery_inputs
+        required = getattr(error, "recovery_inputs", None)
+        if required:
+            rows[stage]["required_inputs"] = required
         return None
 
 
 def _file_hash(path, expected):
-    validate.require(isinstance(expected, str) and len(expected) == 64, f"Missing SHA-256: {path}")
-    validate.require(Path(path).is_file(), f"Missing referenced file: {path}")
-    validate.require(sha256(path) == expected, f"File hash mismatch: {path}")
+    validate.require(isinstance(expected, str) and len(expected) == 64, f"照合用の SHA-256 がないか長さが不正です。ファイルの記録を確認してください（{path}）。")
+    validate.require(Path(path).is_file(), f"参照先のファイルが見つかりません（{path}）。")
+    validate.require(sha256(path) == expected, f"ファイルが記録時から変わっています。同じ版の記録とファイルを指定してください（{path}）。")
 
 
 def _inspect_mv(root, rows, run_dir, media):
@@ -211,7 +214,7 @@ def _inspect_mv(root, rows, run_dir, media):
         def direction():
             s = _object(root / "storyboard.json")
             validate.storyboard(s, a, sha256(root / "analysis.json"))
-            validate.require(s["render"]["show_lyrics"], "lyric-mv requires storyboard.render.show_lyrics=true")
+            validate.require(s["render"]["show_lyrics"], "lyric-mv の絵コンテでは render.show_lyrics を true にしてください。")
             _set(rows, "direction", "pass", "現在の解析に対応する演出と歌詞表示を確認。演出の採否は別", [root / "storyboard.json"])
             return s
         story = _attempt(rows, "direction", direction)
@@ -228,7 +231,7 @@ def _inspect_mv(root, rows, run_dir, media):
     if story is None or rows["assets"]["status"] != "pass":
         return
     job_path = root / "job.json"
-    job = _attempt(rows, "render", lambda: _object(job_path)) if job_path.exists() else None
+    job = _attempt(rows, "render", lambda: read_job(job_path)) if job_path.exists() else None
     if job is None:
         return
     current_id = job.get("current_run_id")
@@ -238,12 +241,12 @@ def _inspect_mv(root, rows, run_dir, media):
 
     def rendered():
         stage = job.get("stages", {}).get("render", {})
-        validate.require(stage.get("status") != "failed", "The recorded render failed")
+        validate.require(stage.get("status") != "failed", "記録された描画が失敗しています。描画ログを確認してください。")
         if stage.get("status") != "succeeded":
             _set(rows, "render", "pending", "成功した最終描画の記録がありません")
             return None
         manifest = _object(chosen / "manifest.json")
-        validate.require(manifest.get("profile") == "final", "A preview render cannot complete the final workflow")
+        validate.require(manifest.get("profile") == "final", "試写用の描画です。最終版を確認するには final で書き出してください。")
         for name in ("project", "analysis", "storyboard", "assets"):
             _file_hash(chosen / f"{name}.json", sha256(root / f"{name}.json"))
         _file_hash(chosen / "public/audio.wav", a["audio"]["sha256"])
@@ -254,9 +257,9 @@ def _inspect_mv(root, rows, run_dir, media):
         outputs = stage.get("outputs", {})
         prefix = f"runs/{current_id}/"
         validate.require(prefix + "video.mp4" in outputs and prefix + "verification.json" in outputs,
-                         "Render journal does not bind the video and verification to this run")
+                         "この描画の記録に動画または検証結果がありません。書き出し先を確認してください。")
         for relative, expected in outputs.items():
-            validate.require(relative.startswith(prefix), "Render journal contains a different run")
+            validate.require(relative.startswith(prefix), "描画の記録に別の実行結果が混ざっています。同じ回に書き出したファイルを指定してください。")
             _file_hash(safe_path(chosen, relative[len(prefix):]), expected)
         _set(rows, "render", "pass", "現在の入力に一致する最終runと出力ハッシュを確認", [chosen / "video.mp4"])
         media["final_video"] = chosen / "video.mp4"
@@ -269,8 +272,8 @@ def _inspect_mv(root, rows, run_dir, media):
     def verified():
         report = _object(chosen / "verification.json")
         expected = {name: sha256(root / f"{name}.json") for name in ("analysis", "storyboard", "assets")}
-        validate.require(report.get("technical_pass") is True and report.get("profile") == "final", "Final technical verification has not passed")
-        validate.require(report.get("input_hashes") == expected, "Verification refers to different inputs")
+        validate.require(report.get("technical_pass") is True and report.get("profile") == "final", "最終版の技術検査を通過していません。verification.json を確認してください。")
+        validate.require(report.get("input_hashes") == expected, "検証結果が現在の入力と一致しません。対象の版と素材を確認してください。")
         _set(rows, "verification", "pass", "技術検証の記録と現在の入力・出力を照合。試聴・作品採用は別", [chosen / "verification.json"])
     _attempt(rows, "verification", verified)
 
@@ -283,7 +286,10 @@ def _timeline_matches(sp, record, manifest):
     data = sp.data
     _validate_timeline(record)
     # align は後から足した任意の欄。無い timeline（前の版の run）は "beat" として比べる
-    record = {**record, **{key: [{"align": "beat", **item} for item in record[key]] for key in ("seam_info", "flash_info") if key in record}}
+    record = dict(record)
+    for name in ("seam_info", "flash_info"):
+        if name in record:
+            record[name] = [{"align": "beat", **item} for item in record[name]]
     size = [data["output"]["width"], data["output"]["height"]]
     fps, duration = data["output"]["fps"], data["duration_s"]
     interval = {"start": 0.0, "duration": duration, "frames": frame_count(duration, fps)}
@@ -304,11 +310,11 @@ def _timeline_matches(sp, record, manifest):
             camera_seams=[{key: s[key] for key in ("t", "span_s", "pre_s", "post_s", "zoom", "rotate_deg", "rotate_post_deg", "pivot", "blur")} for s in data["camera"]["seams"]],
         )
     for key, value in expected.items():
-        validate.require(record.get(key) == value, f"timeline {key} does not match the current full-size/full-duration spec")
+        validate.require(record.get(key) == value, f"タイムラインの {key} が現在の設定と一致しません。原寸・全尺での書き出しを確認してください。")
     # dance は end の前でフェードアウトを終える。lyric_fade の無い前の版の run は通すが、after と書いた timeline は dance の描画ではない
-    validate.require(record.get("lyric_fade", "inside") == "inside", "timeline lyric_fade must be inside for a dance render")
+    validate.require(record.get("lyric_fade", "inside") == "inside", "ダンスのタイムラインでは lyric_fade に inside が必要です。")
     lines, _ = dance_lyrics.prepare(data, sp.resolve, size)
-    validate.require(len(record["lyrics"]) == len(lines), "timeline lyric count differs from spec")
+    validate.require(len(record["lyrics"]) == len(lines), "タイムラインの歌詞の行数が台本と一致しません。")
     for row, line in zip(record["lyrics"], lines):
         box = [round(value / size[i % 2], 5) for i, value in enumerate(line.box_px)]
         expected_line = {"layer": line.layer, "text": line.text, "start": line.start, "end": line.end,
@@ -318,14 +324,14 @@ def _timeline_matches(sp, record, manifest):
                                  fade_in_s=max(line.style["fade_in_s"], line.style["enter"]["dur_s"] if line.style["enter"] else 0.0),
                                  fade_out_s=line.fall_s)
         for key, value in expected_line.items():
-            validate.require(row.get(key) == value, f"timeline lyric {key} differs from spec: {line.text}")
+            validate.require(row.get(key) == value, f"タイムラインの歌詞の {key} が台本と一致しません（該当行 {line.text}）。")
     if manifest.get("hooks"):
         finished = record.get("finished")
-        validate.require(isinstance(finished, dict) and isinstance(finished.get("hooks"), dict),
-                         "timeline is missing the recorded finishing hook")
-        validate.require(finished["hooks"].get("sha256") == manifest["hooks"]["sha256"], "timeline finishing hook differs from render")
+        if not isinstance(finished, dict) or not isinstance(finished.get("hooks"), dict):
+            raise PipelineError("描画に使った仕上げ用フックがタイムラインに記録されていません。")
+        validate.require(finished["hooks"].get("sha256") == manifest["hooks"]["sha256"], "タイムラインの仕上げ用フックが描画時のものと異なります。")
     else:
-        validate.require(record.get("finished") is None, "timeline contains an unrecorded finishing hook")
+        validate.require(record.get("finished") is None, "タイムラインに描画記録にない仕上げ用フックがあります。")
 
 
 def _inspect_dance(target, plan, rows, run_dir, gate_config, out, media):
@@ -358,7 +364,7 @@ def _inspect_dance(target, plan, rows, run_dir, gate_config, out, media):
         result = {}
         for role, relative in refs.items():
             path = sp.resolve(relative)
-            validate.require(path.is_file(), f"Missing referenced asset ({role}): {path}")
+            validate.require(path.is_file(), f"素材 {role} が見つかりません。参照先を確認してください（{path}）。")
             result[role] = {"path": relative, "sha256": sha256(path)}
         _set(rows, "assets", "pass", "素材の存在と現在のハッシュを取得", [sp.resolve(path) for path in refs.values()])
         media["assets"] = {item["sha256"] for item in result.values()}
@@ -370,20 +376,20 @@ def _inspect_dance(target, plan, rows, run_dir, gate_config, out, media):
         return None
     run = Path(run_dir).resolve()
     if not run.is_dir():
-        _set(rows, "render", "fail", f"Run directory does not exist: {run}")
+        _set(rows, "render", "fail", f"描画結果のフォルダーが見つかりません（{run}）。")
         return None
 
     def rendered():
         m = _object(run / "manifest.json")
-        validate.require(m.get("kind") == "dance-render", "This is not a dance render")
-        validate.require(m.get("status") != "failed", "Dance render failed")
+        validate.require(m.get("kind") == "dance-render", "ダンスの描画結果を指定してください。")
+        validate.require(m.get("status") != "failed", "ダンスの描画が失敗しています。描画ログを確認してください。")
         if m.get("status") != "succeeded":
             _set(rows, "render", "pending", "描画が完了していません")
             return None
-        validate.require(m.get("technical_pass") is True, "Dance technical verification failed")
+        validate.require(m.get("technical_pass") is True, "ダンス描画の技術検査を通過していません。描画記録を確認してください。")
         _file_hash(run / "spec.json", sp.sha256)
-        validate.require(m.get("spec", {}).get("sha256") == sp.sha256, "Render uses a different spec")
-        validate.require(m.get("assets") == current_assets, "Render uses different or stale assets")
+        validate.require(m.get("spec", {}).get("sha256") == sp.sha256, "描画に使った台本が現在のものと異なります。")
+        validate.require(m.get("assets") == current_assets, "描画したときから素材が変わっています。台本の参照先と素材の版を確認してください。")
         if m.get("hooks"):
             hook_path = Path(m["hooks"]["path"])
             if not hook_path.is_absolute() and not hook_path.is_file():
@@ -391,11 +397,11 @@ def _inspect_dance(target, plan, rows, run_dir, gate_config, out, media):
             _file_hash(hook_path, m["hooks"].get("sha256"))
         fps, duration = data["output"]["fps"], data["duration_s"]
         wanted = {"start": 0.0, "duration": duration, "fps": fps, "frames": frame_count(duration, fps)}
-        validate.require(m.get("interval") == wanted, "A partial render cannot complete this workflow")
+        validate.require(m.get("interval") == wanted, "一部の区間だけの描画です。工程の確認には全尺で書き出した動画が必要です。")
         output = m.get("output", {})
-        validate.require(output.get("scale") == 1.0 and output.get("size") == [data["output"]["width"], data["output"]["height"]], "A scaled preview cannot complete this workflow")
+        validate.require(output.get("scale") == 1.0 and output.get("size") == [data["output"]["width"], data["output"]["height"]], "拡大または縮小した試写です。工程の確認には台本どおりの原寸で書き出した動画が必要です。")
         variant = m.get("variants", {}).get("dance", {})
-        validate.require(variant.get("technical_pass") is True, "Dance output verification did not pass")
+        validate.require(variant.get("technical_pass") is True, "ダンス動画の検証結果を確認してください。技術検査の通過記録がありません。")
         video = safe_path(run, variant.get("path"))
         _file_hash(video, variant.get("sha256"))
         record = _object(run / "timeline.json")
@@ -418,24 +424,24 @@ def _inspect_dance(target, plan, rows, run_dir, gate_config, out, media):
         def path_of(key):
             return (config_path.parent / config[key]).resolve() if config.get(key) else None
         validate.require(path_of("timeline") == run / "timeline.json" and path_of("video") == video,
-                         "gate config must reference the selected run's timeline and video")
+                         "gate の設定で、選んだ描画のタイムラインと動画を指定してください。")
         if config.get("spec"):
-            validate.require(path_of("spec") == sp.path, "gate spec must be the current spec")
+            validate.require(path_of("spec") == sp.path, "gate では現在の台本を指定してください。")
         if config.get("beats"):
             external = _object(path_of("beats"))
             beats = external.get("beats") or external.get("beats_s") or []
             downbeats = external.get("downbeats") or []
             validate.require(data["beats"] is not None and beats == data["beats"]["beats"]
                              and downbeats == data["beats"]["downbeats"],
-                             "gate beats must match the grid connected to the current spec")
+                             "gate の拍データに、現在の台本と同じ拍の格子を指定してください。")
         if plan["lyrics"] is not False and sung and config.get("measured_lines"):
             layers = config.get("lyric_layers") or config.get("lyric_layer", "band")
             layers = [layers] if isinstance(layers, str) else layers
-            validate.require({line["layer"] for line in sung} <= set(layers), "gate lyric layers do not cover every sung layer")
+            validate.require({line["layer"] for line in sung} <= set(layers), "歌唱する行のレイヤーが gate の検査対象から漏れています。検査の設定を確認してください。")
             shown = [line for line in record["lyrics"] if line["layer"] in layers and line.get("sung", True)]
             measured = read_json(path_of("measured_lines"))
             validate.require(isinstance(measured, list) and [line["text"] for line in shown] == [line["text"] for line in measured],
-                             "Measured lyric text/order does not match the selected sung lines")
+                             "測定した歌詞の本文か順序が、選んだ歌唱行と一致しません。")
         if out is None:
             with tempfile.TemporaryDirectory(prefix="orpheus-workflow-gate-") as temporary:
                 report, _ = checks.run(config_path, Path(temporary))
@@ -466,27 +472,7 @@ def _inspection(rows, reports, media):
     entries = []
     for report_path in reports:
         report_path = Path(report_path).resolve()
-        data = _object(report_path)
-        validate.require(data.get("schema_version") == INSPECT_REPORT, f"Not an mv inspect report ({INSPECT_REPORT}): {report_path}")
-        seen = {clip.get("sha256") for clip in data.get("clips", [])}
-        run = data.get("run") or {}
-        spec = next((item.get("sha256") for item in run.get("inputs", []) if item.get("role") == "dance_spec"), None)
-        current = bool(seen) and bool(media.get("assets")) and seen <= media["assets"]   # 見た動画がどれも今の素材
-        if final and final in seen:
-            target = "final_video"
-        elif spec and spec == media.get("spec_sha256") and current:     # spec の JSON は素材をパスで指すだけ。同じパスで差し替えた
-            target = "spec_sources"                                     # 素材は spec の sha256 では分からないので、見た動画も照らす
-        elif current:
-            target = "assets"
-        else:
-            target = None
-        summary = data.get("summary", {})
-        frames = (data.get("vlm") or {}).get("frames") or {}
-        entries.append({"report": str(report_path), "run_id": run.get("id"), "finished_at": run.get("finished_at"),
-                        "overall": data.get("overall"), "target": target, "events": summary.get("events"),
-                        "events_without_cue": (summary.get("cues") or {}).get("events_without_cue"),
-                        "skipped": len(data.get("skipped", [])), "vlm": (data.get("vlm") or {}).get("status"),
-                        "vlm_unsent": frames.get("events_unsent")})
+        entries.append(inspect_record(_object(report_path), report_path, final, media))
     rows[INSPECTION]["inspections"] = entries
     matched = [entry for entry in entries if entry["target"]]
     if not matched:
@@ -503,7 +489,9 @@ def _inspection(rows, reports, media):
     labels = {"final_video": "最終動画", "spec_sources": "spec の素材", "assets": "素材"}
     parts = []
     for entry in matched:
-        detail = (f"{labels[entry['target']]}を検品（{entry['run_id'] or '記録なし'}・{entry['finished_at'] or '時刻なし'}）: "
+        target = entry["target"]
+        assert target is not None  # Filtered when matching the supplied reports.
+        detail = (f"{labels[target]}を検品（{entry['run_id'] or '記録なし'}・{entry['finished_at'] or '時刻なし'}）: "
                   f"{entry['overall']}・要確認 {entry['events']} 件")
         if entry["events_without_cue"] is not None:
             detail += f"（演出と重ならない {entry['events_without_cue']} 件）"
@@ -552,21 +540,23 @@ def check(plan_path, run_dir=None, gate_config=None, out=None, inspect_reports=(
               "failed": failed, "missing": missing, "omitted": omitted, "stages": list(rows.values())}
     report["recovery"] = _recovery(path, plan, target, rows, media, run_dir=run_dir, gate_config=gate_config,
                                     fx_evidence=fx_evidence, out=out, inspect_reports=inspect_reports)
+    review_checks = []
     if gate is not None:
         report["gate"] = gate
-        report["review_checks"] = [row for row in gate["checks"] if row["status"] != "pass"]
+        review_checks = [row for row in gate["checks"] if row["status"] != "pass"]
+        report["review_checks"] = review_checks
     if out is not None:
         folder = Path(out).resolve()
         report["report"] = str(folder / "workflow_report.json")
         atomic_json(folder / "workflow_report.json", report)
         text = [f"# 制作工程: {overall}", "", SCOPE, "", f"対象: `{target}`", "", "| 工程 | 状態 | 確認結果 |", "| --- | --- | --- |"]
         for row in rows.values():
-            detail = row["summary"] + (f" / 省略理由: {row['omission_reason']}" if row.get("omission_reason") else "")
+            detail = str(row["summary"]) + (f" / 省略理由: {row['omission_reason']}" if row.get("omission_reason") else "")
             detail = detail.replace("|", "\\|").replace("\n", " ")
             text.append(f"| {row['title']} | {row['status']} | {detail} |")
-        if report.get("review_checks"):
+        if review_checks:
             text.extend(["", "## 未検査・要確認・不合格", ""])
-            for item in report["review_checks"]:
+            for item in review_checks:
                 text.append(f"- {item['check']} ({item['status']}) — {item['summary']}")
         (folder / "workflow_report.md").write_text("\n".join(text) + "\n", encoding="utf-8")
     return report
@@ -603,7 +593,7 @@ def _recovery(path, plan, target, rows, media, *, run_dir=None, gate_config=None
         if _state_problem(folder):
             folder = _new_output(folder)
         if plan.get("prepare_state") != "prepare-state.json":
-            actions.append(recovery.action("prepare", "command", "Reuse selected records and identify the exact missing settings",
+            actions.append(recovery.action("prepare", "command", "選んだ記録を再利用し、不足している設定を確認します。",
                                            argv=_argv(options, folder), cwd=Path.cwd()))
         else:
             # Preparation has already supplied the settings. A failed gate or
@@ -616,7 +606,7 @@ def _recovery(path, plan, target, rows, media, *, run_dir=None, gate_config=None
             except (PipelineError, OSError, ValueError, TypeError):
                 state = {}
             if state.get("status") in {"partial", "blocked"} and not _state_problem(path.parent):
-                actions.append(recovery.action("resume_prepare", "command", "After repairing the recorded prerequisites, refresh the prepared settings",
+                actions.append(recovery.action("resume_prepare", "command", "不足していた入力を直してから設定を更新してください。",
                     argv=_argv(state.get("options", {}), path.parent), cwd=Path.cwd(), requires=sorted(ids - {INSPECTION})))
     elif plan["purpose"] != "fx-timeline":
         commands = {"beats": ["analyze", str(target)], "verification": ["verify", str(target)]} if plan["purpose"] == "lyric-mv" else {"direction": ["dance", "plan", str(target)]}
@@ -645,9 +635,9 @@ def _recovery(path, plan, target, rows, media, *, run_dir=None, gate_config=None
                 config_path, exists = folder / "inspect.json", False
         report_path = folder / "inspect_report" / "inspect_report.json"
         inputs.append(recovery.requirement("inspection_config", "file", "satisfied" if exists else "missing",
-                                          "Inspection settings for the selected master", path=config_path))
+                                          "選択した最終動画の検品設定です。", path=config_path))
         inputs.append(recovery.requirement("inspection_report", "file", "missing",
-                                          "Run local inspection and attach its report; inspection does not approve the artwork", path=report_path))
+                                          "手元で検品し、報告を添付してください。作品の採否は人が判断します。", path=report_path))
         if not exists:
             init = recovery.cli_argv("inspect", "init", master, "--out", folder)
             if plan["purpose"] == "fx-timeline":
@@ -658,12 +648,12 @@ def _recovery(path, plan, target, rows, media, *, run_dir=None, gate_config=None
                     init.extend(["--timeline", str(selected / "timeline.json")])
                 except (PipelineError, OSError, ValueError, TypeError, KeyError):
                     pass
-            actions.append(recovery.action("inspect_init", "command", "Create inspection settings for the selected final video",
+            actions.append(recovery.action("inspect_init", "command", "選択した最終動画に対する検品の設定を作ります。",
                                            argv=init, cwd=Path.cwd()))
-        actions.append(recovery.action("inspect_check", "command", "Inspect the current video locally",
+        actions.append(recovery.action("inspect_check", "command", "現在の動画を手元で検品します。",
                                        argv=recovery.cli_argv("inspect", "check", config_path), cwd=Path.cwd(), requires=["inspection_config"]))
         attach = [*check_base, "--inspect-report", str(report_path)]
-        actions.append(recovery.action("attach_inspection", "command", "Attach the produced report to the same workflow check",
+        actions.append(recovery.action("attach_inspection", "command", "作成した検品報告を同じ工程の確認に添付してください。",
                                        argv=attach, cwd=Path.cwd(), requires=["inspection_report"]))
     if unresolved and not actions:
         actions = [recovery.action("repair_" + row["id"], "manual", row["summary"]) for row in unresolved]

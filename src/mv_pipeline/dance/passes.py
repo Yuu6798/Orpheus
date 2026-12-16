@@ -31,15 +31,51 @@ from ..fx import spec as fxspec  # noqa: F401
 from ..io import PipelineError, read_json, read_json_file, schema_lines, sha256  # noqa: F401
 from . import cues as dancecues  # noqa: F401
 from . import space  # noqa: F401
-
-from .passes_spec import (  # noqa: F401（以前の名前。passes_spec のもの）
-    SCHEMA_VERSION, SCHEMA_FILE, SPRITES_SCHEMA, KINDS, PHANTOM_KIND, FLOOR_SHADOW, FLASH_COLOR, schema, _check_keys, _segments,
-    segment_value, level_at, clock_at, _level, _signed, _color, _color_cache, color_at, _phantoms, _world, _effects, CARD_KEYS,
-    _cards, _wipes, _impact, _sprites, _reflection, normalize, parse_spec, load_spec)
-from .passes_scene import (  # noqa: F401（以前の名前。passes_scene のもの）
-    Space, load_space, Scene, load_scene, card_layer, Plan, load_passes, read_image)
-from .passes_layers import (  # noqa: F401（以前の名前。passes_layers のもの）
-    sprite_layers, reflection_layer, phantom_layer, layers, NEXT, wipe_at, wipe_layer, finish_frame, compose, _same_size)
+from .passes_layers import (  # noqa: F401  # （以前の名前。passes_layers のもの）
+    NEXT,
+    _same_size,
+    compose,
+    finish_frame,
+    layers,
+    phantom_layer,
+    reflection_layer,
+    sprite_layers,
+    wipe_at,
+    wipe_layer,
+)
+from .passes_scene import Plan, Scene, Space, card_layer, load_passes, load_scene, load_space, read_image  # noqa: F401  # （以前の名前。passes_scene のもの）
+from .passes_spec import (  # noqa: F401  # （以前の名前。passes_spec のもの）
+    CARD_KEYS,
+    FLASH_COLOR,
+    FLOOR_SHADOW,
+    KINDS,
+    PHANTOM_KIND,
+    SCHEMA_FILE,
+    SCHEMA_VERSION,
+    SPRITES_SCHEMA,
+    _cards,
+    _check_keys,
+    _color,
+    _color_cache,
+    _effects,
+    _impact,
+    _level,
+    _phantoms,
+    _reflection,
+    _segments,
+    _signed,
+    _sprites,
+    _wipes,
+    _world,
+    clock_at,
+    color_at,
+    level_at,
+    load_spec,
+    normalize,
+    parse_spec,
+    schema,
+    segment_value,
+)
 
 
 def audio_plan(path, offset, seconds, warnings):

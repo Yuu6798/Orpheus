@@ -8,7 +8,10 @@ import pytest
 
 cv2 = pytest.importorskip("cv2")
 
+from pathlib import Path  # noqa: E402
+
 from fx_synth import run_cli  # noqa: E402
+
 from mv_pipeline import dance  # noqa: E402
 from mv_pipeline.dance import api, compose  # noqa: E402
 from mv_pipeline.dance import spec as dancespec  # noqa: E402
@@ -16,7 +19,6 @@ from mv_pipeline.fx import look as fxlook  # noqa: E402
 from mv_pipeline.fx import spec as fxspec  # noqa: E402
 from mv_pipeline.fx.color import to_srgb8  # noqa: E402
 from mv_pipeline.io import PipelineError, read_json  # noqa: E402
-from pathlib import Path  # noqa: E402
 
 TIMELINE_SCHEMA = Path(dance.__file__).with_name("dance_timeline.schema.json")
 TIMES = (0.3, 1.0, 1.02, 2.0, 2.5, 2.8)

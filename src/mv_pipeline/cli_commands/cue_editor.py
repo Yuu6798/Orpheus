@@ -1,8 +1,8 @@
 """Build a local editor for separately timed mora and glyphs."""
 import json
 import math
-from pathlib import Path
 import wave
+from pathlib import Path
 
 from ..io import read_json
 from ..lipsync import LipSync

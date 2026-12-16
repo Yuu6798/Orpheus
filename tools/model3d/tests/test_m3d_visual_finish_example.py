@@ -5,10 +5,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from model3d import executor, ops
 from model3d.io import read_json
+from PIL import Image
 
 EXAMPLE = Path(__file__).resolve().parents[3] / "examples" / "model3d_visual_finish"
 finish = runpy.run_path(str(EXAMPLE / "finish.py"))

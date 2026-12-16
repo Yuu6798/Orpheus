@@ -31,9 +31,18 @@ from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import media, shorts_reuse
+from . import media, process, shorts_reuse
 from .fx import runs
-from .io import REPO, JsonReadError, PipelineError, atomic_json, read_json, require_renderer, sha256
+from .io import (
+    REPO,
+    JsonReadError,
+    PipelineError,
+    atomic_json,
+    process_timeout,
+    read_json,
+    require_renderer,
+    sha256,
+)
 
 DEFAULT_ENTRY = REPO / "renderer/src/layer-index.tsx"
 DEFAULT_COMPOSITION = "LyricLayer"
@@ -169,12 +178,15 @@ def _run_renderer(renderer, entry, composition, props, out_dir, public, concurre
     # 子の標準入出力を UTF-8 にそろえる（利用者が PYTHONIOENCODING を決めていればそれを使う。io.run と同じ）
     env = {**os.environ}
     env.setdefault("PYTHONIOENCODING", "utf-8")
+    limit = process.seconds()
     with open(log_path, "a", encoding="utf-8", newline="\n") as log:
         log.write(f"$ {' '.join(argv)}\n")
         started = time.monotonic()
-        run = subprocess.run(argv, cwd=REPO, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        run, expired = process.capture(argv, REPO, env, limit)
         log.write(run.stdout)       # 標準出力も残す（Remotion の情報や代役の診断はこちらに出る）
         log.write(run.stderr)
+        if expired:
+            raise process_timeout(argv, limit, run.returncode, cwd=REPO, log=log_path)
         if run.returncode != 0:
             raise PipelineError(f"描画スクリプトが終了コード {run.returncode} で失敗しました。ログ: {log_path}\n{(run.stdout + run.stderr)[-1500:]}")
     lines = [line for line in run.stdout.strip().splitlines() if line.strip()]
@@ -204,7 +216,7 @@ def run_render(props, entry=None, composition=DEFAULT_COMPOSITION, public=None, 
     # 記録、差分判定、通常描画（--twice の両方）で同じバイト列を使う。独自レンダラーには元のパスを渡す。
     with TemporaryDirectory() if stock else nullcontext() as directory:
         source = props
-        if stock:
+        if directory is not None:
             source = Path(directory) / "props.json"
             source.write_bytes(props.read_bytes())
         return _render(source, props, entry, composition, public, out, twice, force, renderer, concurrency, say, reuse_from, began)

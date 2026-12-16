@@ -3,6 +3,8 @@
 字幕の出入りと書き方は、実制作の公開準備のスクリプトを写した関数（ref_*）と、同じ入力で文字列が同じかを比べる。
 """
 import json
+import os
+from pathlib import Path
 
 import pytest
 from fx_synth import run_cli
@@ -307,6 +309,109 @@ def test_existing_files_are_not_overwritten_without_force(tmp_path):
     assert (tmp_path / "out" / "lines.srt").read_text(encoding="utf-8") == "手で直した字幕\n"
     subtitles.export(source, tmp_path / "out", formats=("srt",), force=True)
     assert (tmp_path / "out" / "lines.srt").read_text(encoding="utf-8").startswith("1\n")
+
+
+@pytest.mark.parametrize("option,value", [
+    ("duration", float("inf")), ("lead", float("inf")), ("tail", float("inf")),
+    ("lead", float("nan")), ("tail", 10 ** 350), ("duration", True),
+])
+def test_invalid_settings_never_replace_an_existing_subtitle(tmp_path, option, value):
+    source = write_lines(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "lines.lrc").write_bytes(b"keep")
+    with pytest.raises(PipelineError, match="--" + option):
+        subtitles.export(source, out, formats=("lrc",), force=True, **{option: value})
+    assert {p.name: p.read_bytes() for p in out.iterdir()} == {"lines.lrc": b"keep"}
+
+
+@pytest.mark.parametrize("suffix,content", [
+    (".json", '[{"text":"A","start":0.25,"end":1e999}]'),
+    (".json", '[{"text":"A","start":0.25,"end":1e307}]'),
+    (".json", '{"lyrics":[null]}'),
+    (".lrc", "[00:00.05]A\n[" + "9" * 350 + ":00.00]\n"),
+])
+def test_invalid_input_times_have_actionable_errors(tmp_path, suffix, content):
+    source = tmp_path / ("lines" + suffix)
+    source.write_text(content, encoding="utf-8")
+    with pytest.raises(PipelineError, match="時刻|lyrics"):
+        subtitles.export(source, tmp_path / "out", force=True)
+    assert not (tmp_path / "out").exists()
+
+
+def test_check_the_combined_end_and_tail_when_rounding(tmp_path):
+    source = write_lines(tmp_path, [{"text": "A", "start": 0.25, "end": 1e305}])
+    with pytest.raises(PipelineError, match="時刻"):
+        subtitles.export(source, tmp_path / "out", tail=1e305)
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("ext", [".srt", ".vtt", ".lrc", ".txt", ".json"])
+@pytest.mark.parametrize("existing", [True, False])
+def test_publication_failure_restores_entire_export(tmp_path, monkeypatch, ext, existing):
+    source = write_lines(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "keep.txt").write_bytes(b"other")
+    if existing:
+        subtitles.export(source, out, formats=subtitles.FORMATS)
+        write_lines(tmp_path, [{"start": 1.0, "end": 2.0, "text": "new"}])
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    replace = os.replace
+
+    def fail_once(src, dst):
+        if Path(dst).parent == out and Path(dst).suffix == ext:
+            raise PermissionError("locked")
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", fail_once)
+    with pytest.raises(PermissionError, match="locked"):
+        subtitles.export(source, out, force=True, formats=subtitles.FORMATS)
+    assert {p.name: p.read_bytes() for p in out.iterdir()} == before
+
+
+def test_a_second_failure_during_rollback_retains_backup(tmp_path, monkeypatch):
+    source = write_lines(tmp_path)
+    out = tmp_path / "out"
+    subtitles.export(source, out)
+    prior = (out / "lines.srt").read_bytes()
+    write_lines(tmp_path, [{"start": 1.0, "end": 2.0, "text": "new"}])
+    replace = os.replace
+
+    def two_failures(src, dst):
+        if Path(dst).parent == out and (Path(dst).suffix == ".json" or
+                                       (Path(src).parent.name == "old" and Path(dst).suffix == ".srt")):
+            raise PermissionError("locked")
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", two_failures)
+    with pytest.raises(PipelineError, match="退避先") as exc:
+        subtitles.export(source, out, force=True)
+    [backup] = out.glob(".subtitles-*")
+    assert str(backup) in str(exc.value) and (backup / "old" / "lines.srt").read_bytes() == prior
+
+
+def test_unavailable_hard_links_use_independent_backups(tmp_path, monkeypatch):
+    def no_links(*args):
+        raise OSError("unsupported")
+
+    source = write_lines(tmp_path)
+    out = tmp_path / "out"
+    subtitles.export(source, out)
+    previous = {p.name: p.read_bytes() for p in out.iterdir()}
+    monkeypatch.setattr(os, "link", no_links)
+    write_lines(tmp_path, [{"start": 1.0, "end": 2.0, "text": "new"}])
+    replace = os.replace
+
+    def reject_record(src, dst):
+        if Path(dst) == out / "lines_subtitles.json":
+            raise PermissionError("locked")
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", reject_record)
+    with pytest.raises(PermissionError, match="locked"):
+        subtitles.export(source, out, force=True)
+    assert {p.name: p.read_bytes() for p in out.iterdir()} == previous
 
 
 def test_cli_writes_the_files_and_a_summary(tmp_path):

@@ -15,6 +15,7 @@ SCHEMA_FILES = {
     "response": "response.schema.json",
     "brief": "brief.schema.json",
     "evaluations": "evaluations.schema.json",
+    "evaluations-brief": "evaluations-brief.schema.json",
     "doctor": "doctor.schema.json",
     "mv-response": "mv-response.schema.json",
     "mv-recovery": "mv-recovery.schema.json",
@@ -29,7 +30,7 @@ def names() -> tuple[str, ...]:
 def _schema_text(name: str) -> str:
     if name not in SCHEMA_FILES:
         raise KeyError(name)
-    resource = files(__package__).joinpath(SCHEMA_FILES[name])
+    resource = files("orpheus_catalog.schemas").joinpath(SCHEMA_FILES[name])
     return resource.read_text(encoding="utf-8")
 
 

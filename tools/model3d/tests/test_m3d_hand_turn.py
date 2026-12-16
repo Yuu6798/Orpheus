@@ -3,7 +3,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
 from model3d import executor, ops
 from model3d.hand_turn import measure
 from model3d.io import ToolError, atomic_json, read_json

@@ -4,11 +4,11 @@
 指定外の骨を優先して残し、空いた枠に指定骨の重みを大きい順に入れる。対象頂点の変形骨は 4 本まで、合計は 1。
 """
 import argparse
-from collections import defaultdict
 import json
 import math
 import os
 import sys
+from collections import defaultdict
 
 import numpy as np
 

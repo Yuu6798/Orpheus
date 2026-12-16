@@ -1,11 +1,12 @@
 """Keep the latest attempt and the last verified render for each profile separate."""
 
 from .io import PipelineError, read_json, safe_path
+from .runner import valid_run_id
 
 
 def _record(stage, profile, run_id):
     """Accept a previous record only if its outputs all belong to one frozen run."""
-    if not run_id or not isinstance(run_id, str) or run_id in (".", "..") or any(c in run_id for c in "/\\:"):
+    if not valid_run_id(run_id):
         return None
     if stage.get("status") not in {"succeeded", "stale"}:
         return None

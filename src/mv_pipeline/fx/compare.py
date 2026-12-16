@@ -7,6 +7,7 @@
 比較動画（`mv fx compare`）は、上の段に基準の動画と both（W/2×H/2）、下の段に base・layers・light（W/3×H/3）、
 最下段にコマ番号と時刻を置く（実制作の比較の台本と同じ並び）。どれも見るための道具で、絵の差を数で出さない。
 """
+import math
 import os
 import tempfile
 from pathlib import Path
@@ -40,7 +41,7 @@ def label_patch(text, height):
     probe = ImageDraw.Draw(Image.new("L", (1, 1)))
     left, top, right, bottom = probe.textbbox((0, 0), text, font=font)
     pad = 4
-    canvas = Image.new("RGBA", (right - left + 2 * pad, bottom - top + 2 * pad), (0, 0, 0, 150))
+    canvas = Image.new("RGBA", (math.ceil(right - left) + 2 * pad, math.ceil(bottom - top) + 2 * pad), (0, 0, 0, 150))
     ImageDraw.Draw(canvas).text((pad - left, pad - top), text, font=font, fill=(255, 255, 255, 255))
     data = np.asarray(canvas, dtype=np.float32)
     alpha = data[..., 3:4] / 255.0
@@ -103,7 +104,7 @@ def write_grid(out_path, sources, notes, size, fps, crf, n_frames, audio=None, l
     """各版の MP4 から grid.mp4 を書く（書式は版の MP4 と同じ。write_video と同じく一時名 → 置き換え）。"""
     unknown = [v for v in sources if v not in SLOTS]
     if unknown:
-        raise PipelineError(f"unknown variant for grid: {unknown}")
+        raise PipelineError(f"一覧に使えない描画の種類です（{unknown}）。{', '.join(VARIANTS)} から選んでください。")
     frames = grid_frames(sources, notes, size, n_frames)
     try:
         return render.write_video(out_path, frames, size, fps, crf, n_frames, audio, log_path)
@@ -127,6 +128,8 @@ def stills_sheet(ctx, times, variants, notes, guides=(), grid_step=None, referen
         for c, column in enumerate(columns):
             y, x = GAP + r * (height + GAP), GAP + c * (width + GAP)
             if column == "reference":
+                if reference is None:
+                    raise PipelineError("基準のコマがありません。比較する動画を指定してください")
                 cell = reference["frames"][r]
                 text = f"{reference['label']}  t={t:.2f}s  ref {reference['times'][r]:.3f}s"
             else:
@@ -201,7 +204,7 @@ def write_compare(out_path, reference, sources, notes, size, fps, crf, n_frames,
     """比較動画を書く（書式は版の MP4 と同じ。一時名 → 置き換え）。"""
     unknown = [v for v in sources if v not in COMPARE_SLOTS or v == "reference"]
     if unknown:
-        raise PipelineError(f"unknown variant for compare: {unknown}")
+        raise PipelineError(f"比較に使えない描画の種類です（{unknown}）。{', '.join(COMPARE_SLOTS[1:])} から選んでください。")
     frames = compare_frames(reference, sources, notes, size, n_frames, reference_label, footer)
     try:
         return render.write_video(out_path, frames, size, fps, crf, n_frames, audio, log_path)

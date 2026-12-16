@@ -20,7 +20,20 @@ import math
 import cv2
 import numpy as np
 
-from .fire import RefGeo, at_reference, blur, ease, lerp_keys, ref_size, resize_to, roi_of, scaled_blade, screen, tex, tex_win
+from .fire import (
+    RefGeo,
+    at_reference,
+    blur,
+    ease,
+    lerp_keys,
+    ref_size,
+    resize_to,
+    roi_of,
+    scaled_blade,
+    screen,
+    tex,
+    tex_win,
+)
 from .sky import flick
 
 
@@ -154,7 +167,7 @@ def flicker(f, geo, t, P, sc=None):
     高さ / 1080）。ref_h があるときは、基準の高さへ同じ割合で直す（sc × 基準の高さ / 画の高さ。sc が無ければ基準の高さ / 1080）。"""
     amt = P.get("amt", 0.06)
     H, W = f.shape[:2]
-    r, g, b = f[..., 0], f[..., 1], f[..., 2]
+    r, b = f[..., 0], f[..., 2]
     m = np.clip((r - b - 40) / 80.0, 0, 1) * np.clip((f.mean(-1) - 60) / 80.0, 0, 1)
     ref = ref_size(f, P.get("ref_h"))
     if ref is None:

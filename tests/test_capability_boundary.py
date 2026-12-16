@@ -40,7 +40,8 @@ def test_orpheus_entrypoint_and_wheel_include_the_neutral_package():
 def test_previous_mv_pipeline_imports_remain_compatible():
     from mv_pipeline import capability_catalog as legacy_catalog
     from mv_pipeline import capability_validation as legacy_validation
-    from orpheus_catalog import capability_catalog as catalog, capability_validation as validation
+    from orpheus_catalog import capability_catalog as catalog
+    from orpheus_catalog import capability_validation as validation
 
     assert legacy_catalog.build_catalog is catalog.build_catalog
     assert legacy_validation.validate_catalog is validation.validate_catalog

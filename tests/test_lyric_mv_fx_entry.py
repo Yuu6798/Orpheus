@@ -33,6 +33,54 @@ def test_frozen_route_remains_stable_and_explicitly_addressable():
     assert requested_engine["id"] == old["id"]
 
 
+@pytest.mark.parametrize("query", [
+    "カット表から歌詞付きMVの下書き", "歌詞時刻とカット表から確認用の動画を作る",
+    "歌詞つきの MV の下書きを作りたい", "lyric MV draft", "素材から MV の下書き（確認用の動画）を作る",
+])
+def test_prepared_draft_request_reaches_the_short_guide(query):
+    catalog = build_catalog(runtime=False)
+    workflow = search_catalog(catalog, query, limit=1)["results"][0]["item"]
+    assert workflow["id"] == "workflow.lyric_mv_draft"
+    assert workflow["route_status"] == "active" and workflow["maturity"] == "experimental"
+    assert workflow["steps"][0]["capability"] == "mv.fx.draft"
+    assert workflow["starters"][0]["commands"][-1][3:6] == ["mv", "fx", "draft"]
+    assert "OUT/draft.mp4" in workflow["starters"][0]["expected_outputs"]
+
+
+def test_draft_communicates_dependencies_and_keeps_the_full_workflow_available():
+    from orpheus_catalog.capability_catalog import _installed_starters
+
+    catalog = build_catalog(runtime=False)
+    for query, expected in [("歌詞付きMVの下書きから納品まで", "workflow.lyric_mv_fx"),
+                            ("Remotionで歌詞付きMVの下書き", "workflow.lyric_mv"),
+                            ("歌詞の出方を調整したい", "mv.lyric-motion"),
+                            ("字幕の出方", "mv.lyric-motion"),
+                            ("下書きの字幕の出方", "mv.fx.draft"),
+                            ("カットをまたぐ字幕の位置", "mv.fx.draft"),
+                            ("mv fx draft", "mv.fx.draft"),
+                            ("試写のコピー", "mv.fx.draft-copy"),
+                            ("口パクの下書き", "mv.mora-draft")]:
+        assert search_catalog(catalog, query, limit=1)["results"][0]["item"]["id"] == expected
+    workflow = get_item(catalog, "workflow.lyric_mv_draft")
+    cli = get_item(catalog, "mv.fx.draft")
+    copy = get_item(catalog, "mv.fx.draft-copy")
+    assert copy["entrypoint"]["docs"] == workflow["docs"]
+    assert copy["requires"]["extras"] == []
+    assert copy["requires"]["network"]["mode"] == copy["requires"]["external_process"]["mode"] == "never"
+    assert copy["requires"]["tools"] == []
+    assert _installed_starters(workflow)[0]["commands"] == [
+        ["orpheus-mv", "fx", "draft", "MATERIAL", "OUT", "--font", "FONT"]]
+    assert cli["requires"]["extras"] == ["fx"]
+    assert cli["requires"]["tools"] == ["ffmpeg"]
+    assert cli["requires"]["network"]["mode"] == "never"
+    effect = cli["requires"]["external_process"]
+    assert effect["mode"] == "always" and "--sheet-only" in effect["note"]
+    root = Path(__file__).resolve().parents[1]
+    assert workflow["docs"] == "docs/recipes/lyric-mv-draft.md"
+    assert len((root / workflow["docs"]).read_text(encoding="utf-8")) <= 4000
+    assert excerpt_for_item(workflow, root=root)["matched_by"] == "whole_file"
+
+
 def test_route_preference_needs_an_explicit_link_and_keeps_unrelated_order():
     catalog = deepcopy(build_catalog())
     old = get_item(catalog, "workflow.lyric_mv")

@@ -8,10 +8,11 @@ import pytest
 
 cv2 = pytest.importorskip("cv2")
 
+from test_dance_passes import H, W, _passes, _spec, _write  # noqa: E402
+
 from mv_pipeline.dance import passes, space  # noqa: E402
 from mv_pipeline.fx import burn as fxburn  # noqa: E402
 from mv_pipeline.io import PipelineError  # noqa: E402
-from test_dance_passes import H, W, _passes, _spec, _write  # noqa: E402
 
 
 def _blur(image, sigma):
@@ -37,6 +38,17 @@ def test_the_other_world_and_the_impact_follow_the_prototype():
         total += cv2.warpAffine(frame, move, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
     assert np.array_equal(space.impact(frame, 0.6), total / 4)
     assert space.impact(frame, 0.01) is frame
+
+
+@pytest.mark.parametrize("edge", [{}, {"gain": 0}, {"gain": 0.45, "width": 0.1, "color": [10, 20, 30]}])
+def test_world_burn_uses_the_same_edge_as_shot_transitions(tmp_path, edge):
+    from mv_pipeline.fx import sequence
+
+    _passes(tmp_path)
+    data = passes.load_spec(_spec(tmp_path, world={"mix": 0.5, "burn": {"edge": edge}})).data
+    transition = sequence._transition({"type": "burn", "duration_s": 0.5, "edge": edge})
+    assert data["world"]["burn"]["edge"] == transition["edge"]
+    assert (transition["edge"] is None) == (edge.get("gain") == 0)
 
 
 def test_the_world_switch_burns_out_from_the_dancer():

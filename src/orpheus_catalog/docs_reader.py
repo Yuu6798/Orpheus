@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable
@@ -63,7 +63,7 @@ class Document:
     normalized_headings: tuple[str, ...]
     anchors: dict[str, int]             # GitHub の見出しのアンカー → 節の番号（同じ見出しは -1, -2 …）
     line_prefix: tuple[int, ...] = ()   # 各行の長さの累積和（O(1) で連続区間の字数を算出）
-    _norm_cache: list[tuple[str, ...] | None] = None  # type: ignore[assignment]
+    _norm_cache: list[tuple[str, ...] | None] = field(default_factory=lambda: [None], compare=False, repr=False)
 
     @property
     def normalized(self) -> tuple[str, ...]:
@@ -186,7 +186,7 @@ def parse_document(file: str, text: str) -> Document:
         prefix[idx + 1] = total_len
     return Document(file, text, tuple(lines), tuple(fence_of), fence_end, tuple(sections), root, tuple(owner),
                     tuple(normalize(section.heading) for section in sections), _anchors(sections),
-                    tuple(prefix), [None])
+                    tuple(prefix))
 
 
 # ---------------------------------------------------------------- 資料の場所
@@ -245,6 +245,32 @@ def load_document(path: str, root: str | os.PathLike[str] | None = None) -> Docu
 def item_docs(item: dict[str, Any]) -> str | None:
     """workflow は docs、ほかは entrypoint.docs（search --brief の docs と同じ）。"""
     return item.get("docs") if item.get("kind") == "workflow" else (item.get("entrypoint") or {}).get("docs")
+
+
+# 分冊への入口は model3d.md の表だけ。操作名はコード表記と完全一致させる。
+_CHAPTER = re.compile(r"^\|\s*\[[^\]]+\]\((model3d/[a-z0-9-]+\.md)\)")
+
+
+def _chapter_paths(doc: Document, operation: str | None = None) -> list[str]:
+    if doc.file != "docs/model3d.md":
+        return []
+    paths: dict[str, None] = {}
+    for row, line in enumerate(doc.lines):
+        if doc.fence_of[row] is not None or not (match := _CHAPTER.match(line)):
+            continue
+        if operation is None or f"`{operation}`" in line[match.end():]:
+            paths["docs/" + match[1]] = None
+    return list(paths)
+
+
+def _document_for_item(item: dict[str, Any], root: str | os.PathLike[str] | None) -> Document:
+    file = item_docs(item)
+    if not file:
+        raise CatalogError("NO_DOCS", f"この項目には資料がありません: {item.get('id')}", id=item.get("id"))
+    index = load_document(file, root)
+    operation = (item.get("entrypoint") or {}).get("recipe_operation") or item["id"]
+    paths = _chapter_paths(index, operation)
+    return load_document(paths[0], root) if paths else index
 
 
 def term_groups(item: dict[str, Any]) -> list[list[str]]:
@@ -362,7 +388,10 @@ def _body_pieces(doc: Document, hits: set[int], max_chars: int) -> list[_Piece]:
         if any(_inside(section, outer) for outer in covered):
             continue
         rows = _section_rows(doc, section)
-        if _chars(doc, rows) <= max_chars:
+        # 分冊で表が小さくなっても、操作の入出力を引くときに他の行を混ぜない。
+        in_chapter_table = (doc.file.startswith("docs/model3d/")
+                            and all(_table_row(doc, row) for row in by_owner[index]))
+        if not in_chapter_table and _chars(doc, rows) <= max_chars:
             pieces.append(_Piece(section, rows, section.line, True))
             covered.append(section)
         else:
@@ -518,10 +547,7 @@ def excerpt_for_item(item: dict[str, Any], *, max_chars: int = DEFAULT_MAX_CHARS
                      root: str | os.PathLike[str] | None = None) -> dict[str, Any]:
     """カタログの項目の資料から、その道具に触れる節だけを出す。"""
     _check_max_chars(max_chars)
-    file = item_docs(item)
-    if not file:
-        raise CatalogError("NO_DOCS", f"この項目には資料がありません: {item.get('id')}", id=item.get("id"))
-    doc = load_document(file, root)
+    doc = _document_for_item(item, root)
     base = {"schema_version": EXCERPT_SCHEMA, "id": item["id"]}
     if item.get("kind") == "workflow" and doc.chars <= max_chars:
         return _result(base, doc, [], "whole_file", [_Piece(doc.root, _section_rows(doc, doc.root), 1, True)], max_chars)
@@ -581,19 +607,22 @@ def section_excerpt(path: str, heading: str, *, max_chars: int = DEFAULT_MAX_CHA
     query = str(heading).replace("`", "").strip()
     if not query:
         raise CatalogError("ARGUMENT_ERROR", "--section の見出しを空にできません")
-    doc = load_document(path, root)
-    exact = [section for section in doc.sections if section.heading == query]
+    index = load_document(path, root)
+    # 分冊前のパスでも見出しを指定できる。行番号は実ファイル内のもの。
+    docs = [index, *(load_document(file, root) for file in _chapter_paths(index))]
+    exact = [(doc, section) for doc in docs for section in doc.sections if section.heading == query]
     loose = normalize(query)
-    candidates = exact or [section for section, normalized in zip(doc.sections, doc.normalized_headings)
-                           if loose in normalized]
+    candidates = exact or [(doc, section) for doc in docs
+                           for section, normalized in zip(doc.sections, doc.normalized_headings) if loose in normalized]
     if not candidates:
-        raise CatalogError("NOT_FOUND", f"見出しが見つかりません: {query}", path=doc.file, section=query)
+        raise CatalogError("NOT_FOUND", f"見出しが見つかりません: {query}", path=index.file, section=query)
     if len(candidates) > 1:
         raise CatalogError("AMBIGUOUS_SECTION", f"見出しが {len(candidates)} 個に当たります。候補から 1 つを選んでください",
-                           path=doc.file, section=query, count=len(candidates),
-                           candidates=[{"heading": section.heading, "level": section.level, "line": section.line}
-                                       for section in candidates[:MAX_CANDIDATES]])
-    section = candidates[0]
+                           path=index.file, section=query, count=len(candidates),
+                           candidates=[{"heading": section.heading, "level": section.level, "line": section.line,
+                                        **({"file": doc.file} if doc is not index else {})}
+                                       for doc, section in candidates[:MAX_CANDIDATES]])
+    doc, section = candidates[0]
     base = {"schema_version": EXCERPT_SCHEMA, "section": query}
     return _result(base, doc, [query], "exact" if exact else "partial",
                    [_Piece(section, _section_rows(doc, section), section.line, True)], max_chars)
@@ -607,14 +636,15 @@ def toc_result(doc: Document, *, identifier: str | None = None) -> dict[str, Any
 
 
 def toc_for_item(item: dict[str, Any], *, root: str | os.PathLike[str] | None = None) -> dict[str, Any]:
-    file = item_docs(item)
-    if not file:
-        raise CatalogError("NO_DOCS", f"この項目には資料がありません: {item.get('id')}", id=item.get("id"))
-    return toc_result(load_document(file, root), identifier=item["id"])
+    return toc_result(_document_for_item(item, root), identifier=item["id"])
 
 
 def toc_for_path(path: str, *, root: str | os.PathLike[str] | None = None) -> dict[str, Any]:
-    return toc_result(load_document(path, root))
+    doc = load_document(path, root)
+    result = toc_result(doc)
+    for file in _chapter_paths(doc):
+        result["toc"].extend({**row, "file": file} for row in toc(load_document(file, root)))
+    return result
 
 
 def _comment(text: str) -> str:
@@ -636,7 +666,7 @@ def render_text(result: dict[str, Any]) -> str:
     out: list[str] = []
     if "sections" not in result:                     # --toc
         for row in result["toc"]:
-            out.append(f"{'#' * row['level']} {row['heading']}  <!-- {_comment(file)}:{row['line']} {row['chars']} chars -->")
+            out.append(f"{'#' * row['level']} {row['heading']}  <!-- {_comment(row.get('file', file))}:{row['line']} {row['chars']} chars -->")
         return "\n".join(out) + "\n"
     for section in result["sections"]:
         path = " > ".join(section["heading_path"])

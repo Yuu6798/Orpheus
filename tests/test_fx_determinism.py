@@ -8,6 +8,7 @@ import pytest
 cv2 = pytest.importorskip("cv2")
 
 from fx_synth import make_project, spec_dict, write_spec  # noqa: E402
+
 from mv_pipeline import fx, media  # noqa: E402
 from mv_pipeline.fx import render, timeline  # noqa: E402
 from mv_pipeline.fx import spec as fxspec  # noqa: E402
@@ -76,7 +77,7 @@ def test_scale_gives_even_sizes_and_matching_frames(tmp_path):
 
 def test_unknown_variant_and_missing_files_are_reported(tmp_path):
     ctx = render.prepare(fxspec.load_spec(make_project(tmp_path)))
-    with pytest.raises(PipelineError, match="variant"):
+    with pytest.raises(PipelineError, match=r"variant.*fancy.*base.*both"):
         render.frame(ctx, 0.0, "fancy")
     (tmp_path / "mask_subject.png").unlink()
     with pytest.raises(PipelineError, match="mask:subject"):

@@ -58,7 +58,7 @@ def test_digital_silence_is_never_sounding(tmp_path):
                for r in m["rows"])
     m = lows.measure(_song(SONG), window_s=0.5)                                       # 終わりの完全な無音の窓も dB は null
     assert [r["total_db"] is None for r in m["rows"]] == [False] * 10 + [True] * 2 and m["sounding_windows"] == 10
-    from mv_pipeline import cli                                                        # CLI でも（音の読み込みを通して）同じ
+    from mv_pipeline import cli  # CLI でも（音の読み込みを通して）同じ
     audio = _wav(tmp_path / "silence.wav", np.zeros(int(3 * lows.RATE), dtype=np.float32))
     assert cli.main(["audio", "lows", str(audio), "--out", str(tmp_path / "silence.lows.json")]) == 0
     record = json.loads((tmp_path / "silence.lows.json").read_text(encoding="utf-8"))["measure"]
@@ -70,7 +70,9 @@ def test_a_wider_band_or_a_deeper_drop_changes_what_counts():
     assert lows.measure(song, window_s=0.5, band=(1000.0, 3000.0))["drops"] == []   # 高い帯は抜けない
     assert len(lows.measure(song, window_s=0.5, drop_db=200.0)["drops"]) == 0
     for kwargs, word in (({"window_s": 0}, "window"), ({"band": (150.0, 20.0)}, "band"), ({"drop_db": 0}, "drop-db"),
-                         ({"floor_db": 1}, "floor-db")):
+                         ({"floor_db": 1}, "floor-db"), ({"floor_db": float("-inf")}, "floor-db"),
+                         ({"window_s": float("inf")}, "window"), ({"band": (20, float("inf"))}, "band"),
+                         ({"drop_db": float("inf")}, "drop-db")):
         with pytest.raises(PipelineError, match=word):
             lows.measure(song, **kwargs)
 

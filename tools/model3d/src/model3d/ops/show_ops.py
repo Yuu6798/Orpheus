@@ -3,10 +3,8 @@
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, resolve_path, sha256
-from . import StepResult, number, register, require
-from . import plan_parameters
+from . import StepResult, execution, lighting_parameters, number, plan_parameters, register, require
 from .parameter_schema import parameters
-from . import execution
 
 
 @register("plan.lights", inputs=("plan", "keys"), outputs=("track", "report"),
@@ -388,7 +386,7 @@ def show_manifest(report, frames_dir):
 
 
 @register("render.show", inputs=("blend", "cameras", "lights", "hooks", "hook_config"), outputs=("frames", "report"), cacheable=False,
-          capability=execution.BLENDER_SHOW,
+          capability={**execution.BLENDER_SHOW, **parameters(lighting_parameters.SHOW)},
           summary="演出版を、Blender 5.x の EEVEE で 1 回でコマごとに PNG に描く（3 作目の VRM のダンスの演出版の描き方）。カメラ"
                   "（cameras。model3d-cameras/0.1）は全部のコマをキーにして置き、カットの最後のキー（cuts の 1 つ前のコマ）を止めるので、"
                   "動きのぶれ（motion_blur。コマから後ろ）がカットをまたがない。fstop と focus_m のコマは被写界深度。光の値"

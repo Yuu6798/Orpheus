@@ -31,16 +31,32 @@ try:   # パッケージとして読むとき（テスト）
     from .animation_sample import humanoid_map, pick_armature
     from .eye_keys import absolute_keys_problem
     from .eye_rig import eye_bones
-    from .face_sheet import (DISPLAY_FIXED, IMAGE_FIXED, RENDER_FIXED, VIEW_FIXED, hidden_paths, image_names, key_changes,
-                             setting_changes)
+    from .face_sheet import (
+        DISPLAY_FIXED,
+        IMAGE_FIXED,
+        RENDER_FIXED,
+        VIEW_FIXED,
+        hidden_paths,
+        image_names,
+        key_changes,
+        setting_changes,
+    )
     from .vrm_apply_motion import use_scene_of
 except ImportError:   # Blender が台本として動かすとき
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from animation_sample import humanoid_map, pick_armature
     from eye_keys import absolute_keys_problem
     from eye_rig import eye_bones
-    from face_sheet import (DISPLAY_FIXED, IMAGE_FIXED, RENDER_FIXED, VIEW_FIXED, hidden_paths, image_names, key_changes,
-                            setting_changes)
+    from face_sheet import (
+        DISPLAY_FIXED,
+        IMAGE_FIXED,
+        RENDER_FIXED,
+        VIEW_FIXED,
+        hidden_paths,
+        image_names,
+        key_changes,
+        setting_changes,
+    )
     from vrm_apply_motion import use_scene_of
 
 

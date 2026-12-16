@@ -58,6 +58,12 @@ uv run mv gate check gate.json [--out DIR]
 }
 ```
 
+`thresholds` は省略できます。指定するときは変えたい項目だけを JSON オブジェクトに書きます。項目名の誤り、文字列の数値、無限大は検査の前にエラーになります。
+
+- 歌詞の先行時間は `lead_min_s` から `lead_max_s` まで。負の値は歌い出しより後を表します。
+- `confirmed_eps_s`、`jitter_px`、`seam_pose`、`hook_overlap_s`、`beat_frames` は 0 以上、`ssim` は −1〜1。重なりの `overlap_mode` は `time` または `time_and_box`。
+- 確定した行のずれも不合格にしたいときは `"confirmed_overrides_measured": false` と書きます。`"false"` のように値を引用符で囲むとエラーです。設定の最上位と `thresholds` の両方に書いた場合は最上位の指定が優先されます。
+
 | 検査 | 要るもの | 合格の条件（仮） |
 |---|---|---|
 | 歌詞の時刻 | `measured_lines`（`mv gate lines` の出力。層 `lyric_layer`（複数なら `lyric_layers`）の、`sung` が false でない行と順に照合） | 字が歌の 0〜0.2 秒前に出る。推定のままの行は見ず、一部なら要確認、全部なら未実施。`confirmed` に一致する行の外れは「要確認（試聴で確定済み）」で不合格にしない（`confirmed_overrides_measured`。既定 true） |

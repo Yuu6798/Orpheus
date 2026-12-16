@@ -18,6 +18,7 @@ import shutil
 import socket
 import subprocess
 import sys
+from collections.abc import Hashable
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,13 @@ def loopback_check(timeout: float) -> dict[str, Any]:
         return check_result("loopback", "fail", f"127.0.0.1 の通信が使えません: {type(error).__name__}: {error}")
 
 
+def remotion_probe_env(path: str | Path) -> dict[str, str]:
+    """Use the libraries shipped next to Remotion's macOS binary for this child only."""
+    if platform.system() == "Darwin":
+        return {"DYLD_LIBRARY_PATH": str(Path(path).parent)}
+    return {}
+
+
 class RuntimeProbe:
     def __init__(self, *, active: bool = False, root: Path | None = None, timeout: float = 3.0,
                  tools: dict[str, str] | None = None):
@@ -60,18 +68,18 @@ class RuntimeProbe:
             raise ValueError("timeout は 0 より大きく 30 秒以下にしてください")
         self.active, self.root, self.timeout = active, Path(root or ROOT).resolve(), float(timeout)
         self.tools = dict(tools or {})
-        self.cache: dict[str, dict[str, Any]] = {}
+        self.cache: dict[Hashable, dict[str, Any]] = {}
 
-    def _cached(self, key: str, function):
+    def _cached(self, key: Hashable, function):
         if key not in self.cache:
             self.cache[key] = function()
         return copy.deepcopy(self.cache[key])
 
-    def _run(self, argv: list[str]) -> tuple[bool, str]:
+    def _run(self, argv: list[str], *, extra_env=None) -> tuple[bool, str]:
         try:
             result = subprocess.run(argv, cwd=self.root, stdin=subprocess.DEVNULL,
                                     capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                    timeout=self.timeout, check=False)
+                                    timeout=self.timeout, check=False, env={**os.environ, **extra_env} if extra_env else None)
         except subprocess.TimeoutExpired:
             hint = "。初回の読み込みが遅い場合は doctor --timeout 30 で再確認してください" if self.timeout < 30 else ""
             return False, f"timeout ({self.timeout:g} 秒){hint}"
@@ -103,7 +111,8 @@ class RuntimeProbe:
         details = {"path": str(path.resolve()), "source": source}
         if not (self.active if probe is None else probe):
             return check_result(name, "unknown", "実行ファイルはありますが起動は未検査です。doctor で確認できます", **details)
-        passed, output = self._run([str(path), *version_args])
+        env = remotion_probe_env(path) if source == "remotion" else {}
+        passed, output = self._run([str(path), *version_args], extra_env=env)
         if not passed:
             return check_result(name, "fail", f"{name} の起動に失敗しました: {output}", **details)
         if pattern is not None and not re.search(pattern, output, re.IGNORECASE):
@@ -250,7 +259,11 @@ class RuntimeProbe:
             bundled = self._executable("ffmpeg-bundled", candidate, "bundled", version_args=("-version",),
                                        pattern=r"^ffmpeg version\s+\S+")
             if bundled["status"] == "pass":
-                bundled["version"] = re.search(r"ffmpeg version\s+(\S+)", bundled["version"])[1]
+                match = re.search(r"ffmpeg version\s+(\S+)", bundled["version"])
+                if match is None:
+                    bundled.update(status="fail", reason="同梱 FFmpeg のバージョンを読み取れません")
+                else:
+                    bundled["version"] = match[1]
         warnings = []
         if bundled["status"] != "pass":
             warnings.append("同梱 FFmpeg の版を比較できません。bundled の理由を確認してください")
@@ -258,23 +271,31 @@ class RuntimeProbe:
             warnings.append(f"選択版 {selected['version']} は同梱版 {bundled['version']} と異なります。版差によって描画・解析の結果が変わる可能性があります")
         return {"bundled": bundled, "warnings": warnings}
 
+    def _renderer_binary(self, binary: str):
+        # renderMedia starts its own FFmpeg even with ORPHEUS_FFMPEG set. Do not
+        # substitute the shared Python-side selection for this prerequisite.
+        name = "remotion-ffmpeg" if binary == "ffmpeg" else "ffprobe"
+        title = "FFmpeg" if binary == "ffmpeg" else "FFprobe"
+        if not self.active:
+            return check_result(name, "unknown", f"Remotion 同梱 {title} の解決と起動は doctor で確認します")
+        node = self.tool({"name": "node"})
+        if node["status"] != "pass":
+            return check_result(name, node["status"], f"Remotion 同梱 {title} を解決する Node が使えません")
+        script = self.root / "renderer/tool-path.mjs"
+        if not script.is_file():
+            return check_result(name, "fail", "Remotion の tool-path.mjs がありません")
+        passed, path = self._run([node["path"], str(script), binary])
+        if not passed or not Path(path).is_absolute():
+            return check_result(name, "fail", f"Remotion 同梱 {title} を解決できません: {path[:500]}")
+        return self._executable(name, path, "remotion", version_args=("-version",), exact_path=True,
+                                pattern=rf"^{binary} version\s+\S+")
+
     def _ffprobe(self):
         configured = os.environ.get("ORPHEUS_FFPROBE")
         path = configured or shutil.which("ffprobe")
         source = "ORPHEUS_FFPROBE" if configured else "PATH"
         if not path:
-            if not self.active:
-                return check_result("ffprobe", "unknown", "PATH に FFprobe がなく、Remotion 同梱版の解決は doctor で確認します")
-            node = self.tool({"name": "node"})
-            if node["status"] != "pass":
-                return check_result("ffprobe", node["status"], "FFprobe を解決する Node が使えません")
-            script = self.root / "renderer/tool-path.mjs"
-            if not script.is_file():
-                return check_result("ffprobe", "fail", "Remotion の tool-path.mjs がありません")
-            passed, output = self._run([node["path"], str(script), "ffprobe"])
-            if not passed:
-                return check_result("ffprobe", "fail", f"Remotion 同梱 FFprobe を解決できません: {output}")
-            path, source = output, "remotion"
+            return self._renderer_binary("ffprobe")
         # media.probe invokes the selected FFprobe from the caller's cwd; Node
         # and Remotion are instead launched with cwd=REPO.
         return self._executable("ffprobe", path, source, version_args=("-version",),
@@ -289,6 +310,8 @@ class RuntimeProbe:
                 return self._ffmpeg(requirement)
             if name == "ffprobe":
                 return self._ffprobe()
+            if name == "remotion-ffmpeg":
+                return self._renderer_binary("ffmpeg")
             if name == "node":
                 return self._node()
             if name == "remotion":
@@ -404,7 +427,7 @@ def doctor(catalog, *, target=None, timeout=3.0, tools=None, root=None):
     else:
         from .capability_catalog import TOOL_RESOLUTION
         checks = [probe.tool({"name": name, **TOOL_RESOLUTION[name]})
-                  for name in ("ffmpeg", "ffprobe", "node", "remotion", "browser", "loopback", "blender")]
+                  for name in ("ffmpeg", "ffprobe", "node", "remotion", "remotion-ffmpeg", "browser", "loopback", "blender")]
         checks += [probe.extra(extra) for extra in EXTRAS]
         availability = {"runnable": _state(checks), "blocked_by": _blocked(checks), "runtime_check": "probe"}
     unique = {json.dumps(check, sort_keys=True): check for check in checks}

@@ -9,6 +9,7 @@ def _workflow_parser(commands):
     sub = workflow.add_subparsers(dest="workflow_command", required=True)
     plan = sub.add_parser("plan", help="save the required inputs, commands and handoffs for a production")
     plan.add_argument("target", type=Path, help="MV project directory, dance spec, or fx timeline JSON")
+    plan.add_argument("--brief", action="store_true", help="save the full plan and print only the path and stage names")
     plan.add_argument("--purpose", choices=["lyric-mv", "dance-edit", "fx-timeline"], required=True)
     plan.add_argument("--out", type=Path, help="workflow JSON path (default: beside the target)")
     plan.add_argument("--lyrics", action=argparse.BooleanOptionalAction, default=None,
@@ -42,6 +43,7 @@ def _workflow_parser(commands):
     prepare.add_argument("--inspection", choices=["optional", "required"], help="preserve or set the inspection requirement")
     check = sub.add_parser("check", help="check current evidence; exit 1 for missing or failed requirements")
     check.add_argument("plan", type=Path)
+    check.add_argument("--brief", action="store_true", help="print stage status, gate warnings and next step; --out still saves the full report")
     check.add_argument("--run", type=Path, help="render run directory (required for dance edits)")
     check.add_argument("--gate-config", type=Path, help="gate config for this dance run; checks are rerun")
     check.add_argument("--fx-evidence", type=Path, help="fx-timeline evidence JSON (default: plan's fx_evidence, beside the plan)")
@@ -57,6 +59,49 @@ def _workflow_parser(commands):
     restore.add_argument("stage", choices=["beats", "lyrics"])
 
 
+def _compact(value):
+    """Keep a single line of diagnostic text. The report retains every character."""
+    text = " ".join(str(value).split())
+    return text if len(text) <= 120 else text[:119] + "…"
+
+
+def _plan_brief(plan):
+    lines = [f"{plan['purpose']}  計画を保存しました（工程は未実行）", f"計画  {plan['plan']}"]
+    for required, title in ((True, "必須"), (False, "任意")):
+        group = [row["id"] for row in plan["stages"] if row["required"] == required]
+        if group:
+            lines.append(f"{title}  {', '.join(group)}")
+    lines.append("各工程の入力・コマンド・成果物は保存した計画の stages を参照してください。")
+    return "\n".join(lines)
+
+
+def _check_brief(report):
+    """Summarize the complete check, including omissions and gate warnings on successful runs."""
+    met = str(report["requirements_met"]).lower()
+    accepted = str(report["accepted"]).lower()
+    lines = [f"{report['purpose']}  {report['overall']}  requirements_met={met}  accepted={accepted}",
+             f"計画  {report['plan']}"]
+    passed = [row["id"] for row in report["stages"] if row["status"] == "pass"]
+    if passed:
+        lines.append("pass  " + ", ".join(passed))
+    for row in report["stages"]:
+        if row["status"] == "pass":
+            continue
+        requirement = "必須" if row["required"] else "任意"
+        detail = row["omission_reason"] if row["status"] == "omitted" else row["summary"]
+        lines.append(f"{row['status']}  {row['id']}（{requirement}）  {_compact(detail)}")
+    for check in report.get("review_checks", ()):
+        lines.append(f"gate {check['status']}  {_compact(check['check'])}  {_compact(check['summary'])}")
+    actions = report["recovery"]["next_actions"]
+    if actions:
+        lines.append("次の対応  " + _compact(actions[0]["description"]))
+    if "report" in report:
+        lines.append(f"詳細  {report['report']}")
+    else:
+        lines.append("詳細は --brief を外して確認できます。--out DIR で全文を保存できます。")
+    return "\n".join(lines)
+
+
 def workflow_command(args):
     """workflow サブコマンド。check で必須工程が未実施・未確認なら args.failed=1。"""
     from .. import workflow
@@ -68,7 +113,8 @@ def workflow_command(args):
         args.failed = 0 if result["requirements_met"] else 1
         return result
     if args.workflow_command == "plan":
-        return workflow.create_plan(args.target, args.purpose, args.out, args.lyrics, args.inspection)
+        plan = workflow.create_plan(args.target, args.purpose, args.out, args.lyrics, args.inspection)
+        return _plan_brief(plan) if args.brief else plan
     if args.workflow_command == "omit":
         return workflow.omit(args.plan, args.stage, args.reason)
     if args.workflow_command == "restore":
@@ -76,4 +122,4 @@ def workflow_command(args):
     report = workflow.check(args.plan, args.run, args.gate_config, args.out, args.inspect_report,
                             fx_evidence=args.fx_evidence)
     args.failed = 0 if report["requirements_met"] else 1
-    return report
+    return _check_brief(report) if args.brief else report

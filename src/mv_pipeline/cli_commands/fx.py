@@ -6,7 +6,7 @@ from . import _progress, _require_fx
 
 
 def _fx_parser(commands):
-    """実験的な演出エンジン fx（docs/fx.md）。`project` 引数を持たず、project_lock も通らない。"""
+    """実験的な演出エンジン fx（docs/fx.md）。`project` 引数を持たない。draft は出力先をロックする。"""
     fx = commands.add_parser("fx", help="experimental effects engine: camera, layers, local light")
     sub = fx.add_subparsers(dest="fx_command", required=True)
     demo = sub.add_parser("demo", help="write synthetic demo assets and a spec")
@@ -16,6 +16,61 @@ def _fx_parser(commands):
     demo.add_argument("--duration", type=float, default=10.0)
     demo.add_argument("--fps", type=int, default=24)
     demo.add_argument("--look", action="store_true", help="add a night look (grade, vignette, grain) to the demo spec")
+    draft = sub.add_parser(
+        "draft",
+        help="カット表と歌詞時刻から音声付きの下書きを作る",
+        description=(
+            "cuts.json・lyrics.json・audio.wav と画像から演出付きの試写を 1 回で書き出す。"
+            "総コマ数は round(samples*fps/rate)、カット開始は round(start_s*fps)、"
+            "歌詞区間は [ceil(start_s*fps), ceil(end_s*fps))、xfade は字幕合成前の背景同士を混合する。"
+            "保護枠は出力画面基準の avoid と元画像基準で切り抜き・カメラ移動に追従投影する source_avoid に対応する。"
+            "映像は H.264 (yuv420p/bt709/tv)、音声は 48kHz 2ch AAC（先頭 0 秒同期・フェード付加なし）。"
+            "書き出し時に全コマ復号・映像/音声尺・全カット境界・全歌詞区間を自動検証して verified 要約を返す。"
+        ),
+    )
+    draft.add_argument("material", type=Path, help="カット表、歌詞、画像と PCM WAV のあるフォルダー")
+    draft.add_argument("out", type=Path, help="素材の外にある出力先")
+    draft.add_argument("--font", type=Path, help="書体ファイル（省略時は素材内の fonts/ に 1 つ置く）")
+    draft.add_argument("--layout", type=Path,
+                       help="字幕位置（行別 line_placements は vertical-right/vertical-left も可）、placements、保護枠 avoid/source_avoid の JSON")
+    draft.add_argument("--compare-layouts", nargs="+", metavar="LAYOUT",
+                       help="--sheet-only と併用: 複数候補（auto/bottom/top/flow/slide または JSON）を全歌詞行で一括比較")
+    draft.add_argument("--guides", action="store_true",
+                       help="--sheet-only と併用: 全歌詞行を対象に出力画面基準の 0〜1 座標目盛りと avoid 枠を重ねる")
+    draft.add_argument("--motion-sheet", action="store_true",
+                       help="--sheet-only で各行の開始・中央・最終コマを圧縮前に比較。最大36行、--show-lines で指定可")
+    draft.add_argument("--placement-pages", action="store_true",
+                       help="--sheet-only と併用: 配置図と、上下・左右の字幕を描いた比較画像を最大6枚作る")
+    draft.add_argument("--placement-map", action="store_true",
+                       help="--sheet-only と併用: 文字の代わりに上下の横書きと左右の縦書きが占める範囲を重ねる")
+    draft.add_argument("--lyric-motion", choices=("flow", "slide"), default="flow",
+                       help="全文を表示したまま、読む順に明るくする flow（既定）または上下移動だけの slide")
+    draft.add_argument("--sheet-only", action="store_true", help="全行の配置を確認し、動画を作らず layout.jpg を出す")
+    draft.add_argument("--show-lines", nargs="+", metavar="ID",
+                       help="--sheet-only の画像を指定した行とカットに絞る（配置の検査は全行）")
+    draft.add_argument("--encode-preset", choices=("medium", "fast", "faster"), default="medium",
+                       help="H.264 の圧縮速度（既定 medium）。画質・容量も変わるため試写して選ぶ")
+    draft.add_argument("--crf", type=int, default=17, help="H.264 の画質（既定 17）")
+    draft.add_argument("--audio-bitrate", choices=("128k", "192k", "256k", "320k"), default="192k",
+                       help="AAC 音声のビットレート（既定 192k。高音質は 320k）")
+    draft.add_argument("--cut-sheet", action="store_true",
+                       help="--review と併用: カットの先頭・末尾とフェードの抜粋を draft.cuts.jpg に追加（最大36カット）")
+    draft.add_argument("--review", action="store_true",
+                       help="MP4 からカット一覧と歌詞の開始・中央・最終コマを抜粋し、原音と波形を照合する")
+    draft.add_argument("--brief", action="store_true", help="配置や書き出し結果と警告を短いテキストで表示する")
+    draft.add_argument("--show-cues", action="store_true",
+                       help="--sheet-only の要約にカットの動き・画像名・focus・歌詞本文を表示する")
+    draft.add_argument("--place-lines", nargs="+", action="append", metavar="VALUE",
+                       help="位置名 歌詞行ID… の順に指定。複数回可。例: --place-lines vertical-right P01 P02")
+    draft.add_argument("--force", action="store_true", help="正常に作成できたら同名の出力を置き換える")
+    copy = sub.add_parser("draft-copy", help="書き出し記録と照合して、下書きと確認メモを別のフォルダーに複製する")
+    copy.add_argument("work", type=Path, help="mv fx draft で作った動画と記録があるフォルダー")
+    copy.add_argument("out", type=Path, help="試写用のコピー先（新規または空のフォルダー）")
+    copy.add_argument("--note", action="append", default=[], help="コピー側の報告書だけに足す確認メモ。複数回可")
+    copy.add_argument("--tool", action="append", default=[], help="追加で使った道具をコピーの報告書に追記。複数回可")
+    copy.add_argument("--skipped", action="append", default=[], help="作業者の未実施事項をコピーの報告書に追記。複数回可")
+    copy.add_argument("--receipt", action="store_true",
+                      help="報告書に複製操作を追記し、コピー先の2点を再照合。パスを省きハッシュと項目数を表示")
     quick = sub.add_parser("quick", help="one image -> a ready-to-render set: shot spec, timeline, hooks and plan.md "
                                          "(close-up, move along a line, impact, pull back, fade). Experimental")
     quick.add_argument("image", type=Path)
@@ -185,7 +240,71 @@ def fx_command(args):
             return sequence.demo(args.dir, args.width, args.height, args.duration, args.fps)
         return sequence.render_run(args.timeline, args.out, args.start, args.duration, args.scale, args.force, _progress, args.quiet,
                                    args.hooks)
+    if command == "draft-copy":
+        from ..fx.draft_copy import copy_draft
+        return copy_draft(args.work, args.out, notes=args.note, tools=args.tool, skipped=args.skipped,
+                          receipt=args.receipt)
     _require_fx()
+    if command == "draft":
+        from ..fx import draft
+        result = draft.render(
+            args.material, args.out, font=args.font, layout=args.layout, crf=args.crf,
+            audio_bitrate=args.audio_bitrate, sheet_only=args.sheet_only, force=args.force,
+            motion=args.lyric_motion, compare_layouts=args.compare_layouts, guides=args.guides, review=args.review,
+            place_lines=args.place_lines, show_lines=args.show_lines, encode_preset=args.encode_preset,
+            placement_map=args.placement_map, placement_pages=args.placement_pages, show_cues=args.show_cues,
+            motion_sheet=args.motion_sheet, cut_sheet=args.cut_sheet,
+        )
+        if args.brief or args.show_cues:
+            from ..fx import draft_summary
+            return draft_summary.preview(result) if args.sheet_only else draft_summary.delivery(result)
+        if args.sheet_only:
+            return result
+        check = result["verification"]
+        vid, aud = check["video"], check["audio"]
+        avoid_overlaps = sum(
+            1 for row in result["lyrics"] for loc in row["cuts"].values() if loc["overlaps_avoid"]
+        )
+        summary = {
+            **{key: result[key] for key in (
+                "video", "sheet", "report", "evidence", "frames", "fps", "size",
+                "crf", "encode_preset", "audio_bitrate", "technical_pass", "human_review",
+                "repositioned_lines", "warnings",
+            )},
+            "review_point_count": len(result["review_points"]),
+            "verified": {
+                "decode_ok": check["decode_ok"],
+                "video": f"{vid['codec']}/{vid['pix_fmt']}/{vid['matrix']}/{vid['range']}",
+                "audio": f"{aud['codec']}/{aud['sample_rate']}Hz/{aud['channels']}ch/{result['audio_bitrate']}",
+                "audio_origin_s": 0.0,
+                "audio_fades_added": False,
+                "audio_source_s": round(result["audio_source_samples"] / result["audio_source_rate"], 6),
+                "audio_decoded_s": aud["decoded_s"],
+                "cuts": len(result["cuts"]),
+                "cut_boundaries": max(0, len(result["cuts"]) - 1),
+                "lines_drawn": len(result["lyrics"]),
+                "avoid_overlaps": avoid_overlaps,
+                "frame_rounding": {
+                    "total_frames": "round(samples*fps/rate)",
+                    "cut_start": "round(start_s*fps)",
+                    "lyric_span": "[ceil(start_s*fps), ceil(end_s*fps))",
+                },
+            },
+        }
+        if args.review:
+            review = result["review"]
+            summary["review"] = {
+                "lyrics_sheet": str(Path(result["video"]).with_name(review["lyrics_sheet"])),
+                "source": review["source"], "sampled_overview_frames": len(result["sample_frames"]),
+                "sampled_lyrics": len(review["lyric_samples"]), "unsampled_lines": len(review["unsampled_lines"]),
+                "min_ink_height_px": review["min_ink_height_px"], "audio": review["audio"],
+            }
+            if args.cut_sheet:
+                summary["review"].update(
+                    cut_sheet=str(Path(result["video"]).with_name(review["cut_sheet"])),
+                    sampled_cut_frames=len(review["cut_samples"]), unsampled_cuts=review["unsampled_cuts"],
+                )
+        return summary
     from ..fx import demo, runs
     if command == "demo":
         return demo.create(args.dir, args.width, args.height, args.duration, args.fps, look=args.look)

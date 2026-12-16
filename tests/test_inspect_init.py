@@ -12,6 +12,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent))
 from fx_synth import run_cli  # noqa: E402
+
 from mv_pipeline import encode  # noqa: E402
 from mv_pipeline.inspection import config as inspect_config  # noqa: E402
 from mv_pipeline.inspection import init_config  # noqa: E402

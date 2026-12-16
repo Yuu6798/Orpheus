@@ -1,15 +1,14 @@
 """Bake S-shaped corrections to side hair and audit mesh overlap in Blender."""
 
 import argparse
-from collections import defaultdict
-from contextlib import contextmanager
 import json
 import math
-from pathlib import Path
 import sys
+from collections import defaultdict
+from contextlib import contextmanager
+from pathlib import Path
 
 import numpy as np
-
 
 SCHEMA = "model3d-hair-arm/0.1"
 OUTLINE_NODE_GROUP = "VRM Add-on MToon 1.0 Outline Geometry Revision 1"

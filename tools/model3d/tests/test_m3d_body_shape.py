@@ -5,7 +5,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
 from m3d_helpers import stand_in_executable
 from model3d.blender_adapter import body_shape as bs
 from model3d.blender_adapter import body_size as bz

@@ -7,7 +7,6 @@ import numpy as np
 from .blender_adapter.eye_math import GeometryError, _indices, _vector, sphere_y
 from .face_shapes import raster_front
 
-
 DISTANCES = {"resolution", "grid", "clearance", "plate_margin", "behind_skin", "wall_margin", "rim_search",
              "shade_depth", "iris_lift"}
 BUILD_KEYS = DISTANCES | {"object", "head_group", "material", "front_y", "eyes", "plate_uv", "iris_uv", "iris_rings",

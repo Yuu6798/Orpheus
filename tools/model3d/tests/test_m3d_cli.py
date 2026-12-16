@@ -1,7 +1,5 @@
 """CLI: デモ → 実行 → 受け渡し → 判定、契約の検証、検査、メッシュの変換。"""
-import json
 
-import pytest
 
 from m3d_helpers import run_cli
 from model3d import contracts

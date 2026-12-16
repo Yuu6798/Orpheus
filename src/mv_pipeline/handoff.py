@@ -122,7 +122,7 @@ def check(base_path, delivered_path, regions, regions_width=None, tolerance=8.0,
                       "delivered": {"name": Path(delivered_path).name, "sha256": sha256(delivered_path)}}
             return report, base, None, None, scale
         with Image.open(delivered_path) as image:
-            delivered = np.asarray(image.convert("RGB").resize((width, height), Image.BOX), dtype=np.float32)
+            delivered = np.asarray(image.convert("RGB").resize((width, height), Image.Resampling.BOX), dtype=np.float32)
         size["resized"] = True
         status = "warn"
         reasons.append("大きさが違うので、届いた絵を元の大きさへ面積の平均で縮めて比べました（位置が合っている前提）")

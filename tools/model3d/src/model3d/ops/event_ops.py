@@ -5,10 +5,8 @@ import math
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, read_json
-from . import StepResult, register, require
-from . import plan_parameters
+from . import StepResult, execution, gesture_parameters, plan_parameters, register, require
 from .parameter_schema import parameters
-from . import execution
 
 MARKS_PARAMETERS = {"dance", "landing", "extremes", "hits"}
 SCREEN_PARAMETERS = {"points", "frames", "margin", "dance", "strict", "report_only"}
@@ -102,9 +100,20 @@ def motion_marks(inputs, parameters, outputs, context):
     require(inputs, ("path",), "plan.motion_marks")
     if "marks" not in outputs:
         raise ToolError("plan.motion_marks には outputs の marks が要ります")
-    report = build(marks_settings(parameters), contracts.load("bone-path", inputs["path"]))
+    settings = marks_settings(parameters)
+    path = contracts.load("bone-path", inputs["path"])
+    report = build(settings, path)
     atomic_json(outputs["marks"], report)
-    return StepResult(observations=[{"kind": "motion_marks", **report["counts"]}])
+    observations = [{"kind": "motion_marks", **report["counts"]}]
+    rate, source = settings["dance"]["fps"], path.get("fps")
+    if "fps" not in parameters.get("dance", {}) and source is not None and not math.isclose(rate, source):
+        # Scene fps need not be the rate at which the action was authored.
+        observations.append({
+            "kind": "operation_warning",
+            "message": f"骨の通り道は {source} fps、時刻の計算は既定の {rate:g} fps です。"
+                       "コマと秒の対応を確認し、動きのフレームレートを dance.fps に指定してください。",
+        })
+    return StepResult(observations=observations)
 
 
 # ---- check.on_screen ----
@@ -139,7 +148,8 @@ def on_screen(settings, cameras, path=None):
     """コマごと・点ごとの画面の位置（x・y は 0〜1。0 が左・上）と奥行き（m。負はカメラの後ろ）と、画面の中か。"""
     import numpy as np
 
-    from ..blender_adapter.fx_events import EventError, Path as BonePath
+    from ..blender_adapter.fx_events import EventError
+    from ..blender_adapter.fx_events import Path as BonePath
     from ..shot_plan import project
     width, height = (float(v) for v in cameras["resolution"])
     by_T = {frame["T"]: frame for frame in cameras["frames"]}
@@ -190,7 +200,7 @@ def on_screen(settings, cameras, path=None):
 
 
 @register("check.on_screen", inputs=("cameras", "path"), outputs=("report",),
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(gesture_parameters.ON_SCREEN)},
           summary="世界の点（points。[x, y, z] か骨の通り道の点 + offset）が、カメラの控え（cameras。model3d-cameras/0.1）のコマ（frames。"
                   "省くと全部）の画面のどこに映るかを出す（x・y は 0〜1、0 が左・上。奥行き m）。margin（割合）の内側に無い点・カメラの"
                   "後ろの点を数える（全部が内側なら合格。report_only で数を出すだけ）。縦長の画面は横が狭いので、出来事を置く前に使う。"
@@ -256,7 +266,7 @@ def offset_settings(parameters):
 
 
 @register("motion.bone_offset", inputs=("blend",), outputs=("offsets",), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(gesture_parameters.BONE_OFFSET)},
           summary="メッシュの決まった所（targets: 物体 object の、箱 box の中でいちばん高い・低い頂点、点 near にいちばん近い頂点、頂点の"
                   "番号 index）を、決めた姿勢（frame）で、骨（bone）の付け根から先へ at の割合の所から見た骨の軸（x・y・z。長さ 1）の位置"
                   "（m）に直す（Blender の中で。変形した後のメッシュ）。offsets（model3d-bone-offset/0.1）の points は、motion.bone_path の"

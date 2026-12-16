@@ -30,14 +30,14 @@ hooks で足した光は timeline に載らないので、描き終えた動画�
 """
 import math
 import re
-import subprocess
 from pathlib import Path
+from typing import NotRequired, TypedDict
 
 import numpy as np
 
 from ..fx.color import to_linear
 from ..inspection import video
-from ..io import PipelineError, atomic_json, sha256
+from ..io import PipelineError, atomic_json, run_captured, sha256
 from ..media import ffmpeg
 
 SCHEMA = "gate-flash-report/0.1"
@@ -81,7 +81,7 @@ def settings(value=None, where="flash"):
 def base_rate(path):
     """基準のフレームレート（ffmpeg の情報の出力の、最初の映像の行の tbr）。全部のコマの時刻を表せるいちばん低いフレームレートの見積もりで、
     コマの間隔が一定の動画では平均（fps）と同じになる。読めなければ None。"""
-    run = subprocess.run([ffmpeg(), "-hide_banner", "-nostdin", "-i", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    run = run_captured([ffmpeg(), "-hide_banner", "-nostdin", "-i", str(path)], default_timeout=120)
     line = _VIDEO_LINE.search(run.stderr)
     found = _BASE_RATE.search(line[0]) if line else None
     return float(found[1]) * (1000.0 if found[2] else 1.0) if found else None
@@ -127,6 +127,12 @@ def read_levels(path):
     return levels, {**info, "base_fps": base, "read_fps": rate, "resampled": resampled}, size
 
 
+_Change = TypedDict("_Change", {
+    "frame": int, "direction": str, "from": float, "from_frame": int,
+    "to": NotRequired[float], "to_frame": NotRequired[int], "amount": NotRequired[float],
+})
+
+
 def find_changes(levels, delta):
     """変化の一覧 [{"frame", "direction", "from", "from_frame", "to", "to_frame", "amount"}]。上がりと下がりが必ず交互に並ぶ。
 
@@ -136,7 +142,7 @@ def find_changes(levels, delta):
       from, from_frame   離れる前の極値と、そのコマ（同じ値が続くときは最後のコマ）
       to, to_frame       変化の後に着いた極値と、そのコマ（次の変化の from。最後の変化は動画の終わりまでの極値）
       amount      from と to の差（山から谷まで。delta 以上）"""
-    changes = []
+    changes: list[_Change] = []
     low = high = extreme = 0       # 最初の変化まで: これまでの最小・最大のコマ。その後: 追っている極値のコマ
     direction = None
     for index in range(1, len(levels)):

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from ..io import ToolError
 
 OPERATIONS = {}
-MODULES = ("mesh_ops", "collision_ops", "check_ops", "external_ops", "blender_ops", "generate_ops", "texture_ops",
+MODULES = ("mesh_ops", "collision_ops", "check_ops", "section_ops", "external_ops", "blender_ops", "generate_ops", "texture_ops",
            "motion_ops", "look_ops", "render_ops", "plan_ops", "assemble_ops", "title_ops", "vrm_ops", "cloth_ops", "model_ops",
            "face_ops", "checkpoint_ops", "video_ops", "show_ops", "animation_ops", "arm_ops", "hand_turn_ops", "eye_ops", "amount_ops", "match_ops",
            "character_review_ops", "event_ops", "finish_ops", "composite_ops")
@@ -74,10 +74,25 @@ def plan_recipe(path):
     return build_plan(path)
 
 
-def describe():
-    load_all()
+def describe(name=None, *, brief=False):
+    """既定は従来どおり詳細の配列。短縮時は操作名から説明への表だけを作る。"""
+    operations = load_all()
+    if name is None:
+        names = sorted(operations)
+    elif name in operations:
+        names = [name]
+    else:
+        group = name.removesuffix(".")
+        names = sorted(key for key in operations if key.partition(".")[0] == group)
+        if not names:
+            raise ToolError(f"操作名または分類が見つかりません。model3d ops --brief で一覧を確認してください（指定 {name!r}）")
+    if brief:
+        from .brief import SUMMARIES
+
+        return {key: SUMMARIES.get(key, operations[key].summary) for key in names}
     rows = []
-    for op in sorted(OPERATIONS.values(), key=lambda o: o.name):
+    for key in names:
+        op = operations[key]
         row = {"operation": op.name, "inputs": list(op.inputs), "outputs": list(op.outputs), "summary": op.summary,
                "cacheable": op.cacheable, "selectable": list(op.selectable)}
         if op.capability:

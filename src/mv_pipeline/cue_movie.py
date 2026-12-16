@@ -1,8 +1,8 @@
 """Stream one checked cue sheet to a preview. No intermediate PNG sequences."""
 
-from contextlib import closing
 import math
 import wave
+from contextlib import closing
 
 import numpy as np
 from PIL import Image

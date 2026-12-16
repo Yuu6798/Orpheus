@@ -47,6 +47,7 @@ def test_validate_rejects_a_broken_component(monkeypatch):
 
 def test_current_catalog_passes_strict_validation():
     from pathlib import Path
+
     import pytest
 
     if not Path("tools/model3d/src/model3d/ops/__init__.py").is_file():

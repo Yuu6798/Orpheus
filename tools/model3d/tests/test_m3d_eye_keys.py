@@ -4,12 +4,11 @@
 import json
 import math
 import os
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 import numpy as np
 import pytest
-
 from m3d_helpers import stand_in_executable
 from model3d.blender_adapter import eye_keys, eye_math
 from model3d.io import atomic_json

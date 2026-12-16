@@ -67,12 +67,12 @@
 | 当初の優先度 | 取り込んだ機能 | PR |
 |---|---|---|
 | P0 | [`vrm.avoid_hair_arm`](model3d-hair-arm.md)。長髪と腕・袖の交差を世界座標で調べ、髪の回転を焼く | [#308](https://github.com/Yuu6798/Orpheus/pull/308) |
-| P0 | [`vrm.drape_sleeves`](model3d.md#胸や頭に寄った袖を垂らすvrmdrape_sleeves)。顔に寄った広い袖を重力方向へ垂らす | [#312](https://github.com/Yuu6798/Orpheus/pull/312) |
+| P0 | [`vrm.drape_sleeves`](model3d/vrm.md#胸や頭に寄った袖を垂らすvrmdrape_sleeves)。顔に寄った広い袖を重力方向へ垂らす | [#312](https://github.com/Yuu6798/Orpheus/pull/312) |
 | P0 | [`motion.extract_s3d_colab`](model3d-sam3d-colab.md)。SAM 3D Body の抽出用 Colab ノートブックを生成する | [#313](https://github.com/Yuu6798/Orpheus/pull/313) |
 | P1 | [`motion.resample_keypoints`](model3d-keypoint-resampling.md)。抽出した NPZ の fps を変換する | [#314](https://github.com/Yuu6798/Orpheus/pull/314) |
-| P1 | [`check.face_occlusion`](model3d.md#本番カメラから顔の遮りを調べるcheckface_occlusion)。顔の目印を遮る指定メッシュを調べる | [#310](https://github.com/Yuu6798/Orpheus/pull/310) |
+| P1 | [`check.face_occlusion`](model3d/expression.md#本番カメラから顔の遮りを調べるcheckface_occlusion)。顔の目印を遮る指定メッシュを調べる | [#310](https://github.com/Yuu6798/Orpheus/pull/310) |
 | P1 | [動きの監査テンプレート](../examples/model3d_motion_audit/README.md)。参照動画との横並び MP4 と複数方位の下見を作る | [#309](https://github.com/Yuu6798/Orpheus/pull/309) |
-| P2 | [`render.composite_fx`](model3d.md#区間を選んで合成し顔を効果から守るrendercomposite_fx)。再描画したコマの差し替えと区間の再合成、顔のマスクを扱う | [#311](https://github.com/Yuu6798/Orpheus/pull/311) |
+| P2 | [`render.composite_fx`](model3d/finish.md#区間を選んで合成し顔を効果から守るrendercomposite_fx)。再描画したコマの差し替えと区間の再合成、顔のマスクを扱う | [#311](https://github.com/Yuu6798/Orpheus/pull/311) |
 
 ## 段階
 
@@ -156,7 +156,8 @@
 
 - 映像: 同じ素材・区間・音声・解像度・fps・seed で比べる。光が全体の明るさ変更でなく対象物への当たり方に見えるか、マスクの境界・欠け・ちらつき・字幕の読みやすさ、意図しない変化が無いか。
 - 作業: 同じ修正作業を従来方式と比べ、ソース閲覧・コード生成の有無、入出力トークン数、修正版が出るまでの時間、再試行回数、別カットへの適用可否を記録する。トークン数が取れない場合は断定しない。
-- 測った結果は [効果の記録](evaluations.md)（正典は `src/orpheus_catalog/evaluations.json`。`uv run orpheus evaluations` で読む）に置き、PR の本文だけに残さない。2026-11-28 に、一枚の画像から短い動画を作る道筋で、Orpheus を使う側と使わない側を比べた。2026-12-01 に、資料の節だけを読む入口（orpheus docs）を、MV と 3D の調べもので比べた。2026-12-01 に、検品の見落としを制作記録から数えた（ユウの指摘は 2 件だけで率は言えない。止まったコマは拾えるが、切り抜き無しでは形の崩れを拾えない）。同日の旧版による Shorts と検品・修正の探索比較も記録済みで、事前の効率改善条件には届かなかった（FFmpeg の不具合、実行資源の共有、出来の匿名判定未実施などの限界を併記）。MV 本編・3D の全工程と、更新後の版での比較は未測定。fx の公開レシピと合成の通し例を加えても、制作効率の実証とは扱わない。
+- 測った結果は [効果の記録](evaluations.md)（正典は `src/orpheus_catalog/evaluations.json`。`uv run orpheus evaluations` で読む）に置き、PR の本文だけに残さない。2026-11-28 に、一枚の画像から短い動画を作る道筋で、Orpheus を使う側と使わない側を比べた。2026-12-01 に、資料の節だけを読む入口（orpheus docs）を、MV と 3D の調べもので比べた。2026-12-01 に、検品の見落としを制作記録から数えた（ユウの指摘は 2 件だけで率は言えない。止まったコマは拾えるが、切り抜き無しでは形の崩れを拾えない）。同日の旧版による Shorts と検品・修正の探索比較も記録済みで、事前の効率改善条件には届かなかった（FFmpeg の不具合、実行資源の共有、出来の匿名判定未実施などの限界を併記）。
+- 本編用の下書きは [同一課題の 3 組比較](evaluations.md#本編用の下書きを同じ素材で比較した結果) で、一括下書きの導入前後を記録した。導入後は利用可否の比較に加え、異なる版を同時に使って確認と報告までの時間とトークンを測った。別の曲での再現性や、作品の採択・仕上げを含む制作全体、3D の全工程には広げていない。
 
 ## やらないこと（当面）
 

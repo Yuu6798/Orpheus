@@ -26,6 +26,7 @@
 記録（audio-grid/0.1。contracts/ の外）は、dance・fx-timeline の beats（{"path": …}）がそのまま読める形にする:
 beats_s（拍の時刻）と downbeats（小節の頭の時刻）を持つ。
 """
+import math
 from pathlib import Path
 
 import numpy as np
@@ -197,19 +198,21 @@ def chroma_downbeat(path, period, phase, beats_per_bar, duration, librosa):
 def estimate(path, bpm_min=None, bpm_max=None, beats_per_bar=4, fair_refine=False, bpm=None, phase=None, downbeat="onset"):
     """音源 path の拍の格子（bpm_min〜bpm_max で探す。bpm と phase を渡せば、その格子をそのまま使う）の記録の本体。"""
     librosa = _librosa()
-    fixed = bpm is not None or phase is not None
-    if fixed:
+    fixed = None
+    if bpm is not None or phase is not None:
         if bpm is None or phase is None or bpm_min is not None or bpm_max is not None or fair_refine:
             raise PipelineError("決めた格子を使うなら --bpm と --phase の両方を渡し、--bpm-min・--bpm-max・--fair-refine は付けないでください")
-        if not float(bpm) > 0 or not 0 <= float(phase):
-            raise PipelineError(f"--bpm は 0 より大きく、--phase は 0 以上にしてください（{bpm}, {phase}）")
-        shortest = 60 / float(bpm)
+        bpm, phase = float(bpm), float(phase)
+        if not math.isfinite(bpm) or not math.isfinite(phase) or bpm <= 0 or phase < 0:
+            raise PipelineError(f"--bpm は 0 より大きい有限の数、--phase は 0 以上の有限の秒数にしてください（{bpm}, {phase}）")
+        fixed = bpm, phase
+        shortest = 60 / bpm
     else:
         if bpm_min is None or bpm_max is None:
             raise PipelineError("--bpm-min と --bpm-max で探す範囲を渡してください（決めた格子なら --bpm と --phase）")
         bpm_min, bpm_max = float(bpm_min), float(bpm_max)
-        if not 0 < bpm_min < bpm_max:
-            raise PipelineError(f"--bpm-min と --bpm-max は 0 < 最小 < 最大 にしてください（{bpm_min}, {bpm_max}）")
+        if not 0 < bpm_min < bpm_max or not math.isfinite(bpm_max):
+            raise PipelineError(f"--bpm-min と --bpm-max は 0 < 最小 < 最大 を満たす有限の数にしてください（{bpm_min}, {bpm_max}）")
         shortest = 60 / bpm_min
     if isinstance(beats_per_bar, bool) or not isinstance(beats_per_bar, int) or beats_per_bar < 1:
         raise PipelineError(f"--beats-per-bar は 1 以上の整数にしてください: {beats_per_bar!r}")
@@ -223,8 +226,8 @@ def estimate(path, bpm_min=None, bpm_max=None, beats_per_bar=4, fair_refine=Fals
     frame_times = librosa.frames_to_time(np.arange(len(onset)), sr=rate, hop_length=HOP)
     o = onset / (onset.max() + 1e-9)
     scorer = Scorer(o, frame_times, rate, duration)
-    if fixed:
-        bpm, phase = float(bpm), float(phase)
+    if fixed is not None:
+        bpm, phase = fixed
         fit = {"mode": "fixed", "score": float(scorer.score(60 / bpm, phase, TOL_S)), "tol_s": TOL_S}
     else:
         bpm, phase, score, coarse = search(scorer, bpm_min, bpm_max, fair_refine)
@@ -240,7 +243,7 @@ def estimate(path, bpm_min=None, bpm_max=None, beats_per_bar=4, fair_refine=Fals
         phase_of_bar, downbeat_info = chroma_downbeat(path, period, phase, beats_per_bar, duration, librosa)
     import soundfile
     settings = {"hop": HOP, "tol_s": TOL_S, "peaks": {**PEAKS, "delta": "0.3 * std"}}
-    if not fixed:
+    if fixed is None:
         settings.update(bpm_min=bpm_min, bpm_max=bpm_max, bpm_step=BPM_STEP, phase_step_s=PHASE_STEP_S,
                         refine={"bpm": REFINE_BPM, "bpm_step": REFINE_BPM_STEP, "phase_s": REFINE_PHASE_S,
                                 "phase_step_s": REFINE_PHASE_STEP_S, "tol_s": REFINE_TOL_S})

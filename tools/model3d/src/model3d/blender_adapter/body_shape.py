@@ -32,13 +32,35 @@ import sys
 import numpy as np
 
 try:   # パッケージとして読むとき（テスト）
-    from .model_edit import (bone_axis, bone_world, deform_names, group_weights, ignored_groups, islands, mesh_edges, profile,
-                             top_groups, world_points, write_points)
+    from .model_edit import (
+        bone_axis,
+        bone_world,
+        deform_names,
+        group_weights,
+        ignored_groups,
+        islands,
+        mesh_edges,
+        profile,
+        top_groups,
+        world_points,
+        write_points,
+    )
     from .vrm_apply_motion import use_scene_of
 except ImportError:   # Blender が台本として動かすとき
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from model_edit import (bone_axis, bone_world, deform_names, group_weights, ignored_groups, islands, mesh_edges, profile,
-                            top_groups, world_points, write_points)
+    from model_edit import (
+        bone_axis,
+        bone_world,
+        deform_names,
+        group_weights,
+        ignored_groups,
+        islands,
+        mesh_edges,
+        profile,
+        top_groups,
+        world_points,
+        write_points,
+    )
     from vrm_apply_motion import use_scene_of
 
 TORSO = {"bones": [], "band": 0.015, "half_width": 0.25, "min_points": 7, "step": 0.02}

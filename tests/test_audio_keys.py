@@ -8,9 +8,9 @@ import math
 import wave
 
 import pytest
+from fx_synth import make_project, run_cli
 from PIL import Image
 
-from fx_synth import make_project, run_cli
 from mv_pipeline.audio import keys
 from mv_pipeline.fx import spec as fxspec
 from mv_pipeline.fx import timeline

@@ -1,12 +1,12 @@
 """Read-only song revisions. Reuse only validated, local artifacts in a new project."""
 
 import hashlib
-from io import BytesIO
 import json
-from pathlib import Path
 import re
 import shutil
 import sys
+from io import BytesIO
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import PIL
@@ -74,10 +74,10 @@ def inherit(args):
 
 def _manifest(base):
     source = read_json(safe_path(base, "fx-evidence.json"))["timeline_run"]
-    require(re.fullmatch(r"fx_runs/[0-9A-Za-z_-]+", source), "Invalid previous timeline")
+    require(re.fullmatch(r"fx_runs/[0-9A-Za-z_-]+", source), "前の試写のタイムラインを参照できません。試写フォルダーの fx-evidence.json と fx_runs を確認してください。")
     directory = safe_path(base, source)
     manifest = read_json(safe_path(directory, "manifest.json"))
-    require(manifest["run_id"] == directory.name and manifest["kind"] == "timeline", "Invalid previous run")
+    require(manifest["run_id"] == directory.name and manifest["kind"] == "timeline", "前の試写の描画記録がフォルダーと一致しません。試写のファイル一式を確認してください。")
     return directory, manifest
 
 
@@ -108,7 +108,7 @@ def normalized_png(source, digest):
         if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
             return None
         with Image.open(BytesIO(data), formats=["PNG"]) as image:
-            if image.mode != "RGB" or image.info or image.is_animated:
+            if image.mode != "RGB" or image.info or getattr(image, "is_animated", False):
                 return None
             image.verify()
         return data
@@ -165,7 +165,7 @@ def _span_keys(props):
     keys = [None] * props["duration_frames"]
     for row in props["lines"]:
         begin, end = row["start_frame"], row["end_frame"]
-        require(0 <= begin < end <= len(keys), "Invalid cached lyric span")
+        require(0 <= begin < end <= len(keys), "再利用する歌詞のコマ範囲が不正です。台本の時刻と映像の長さを確認してください。")
         key = (begin, end, row["display"])
         for i in range(begin, end):
             keys[i] = key

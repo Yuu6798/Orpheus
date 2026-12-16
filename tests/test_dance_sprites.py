@@ -1,6 +1,5 @@
 """mv dance passes の小さな絵（sprites）: 絵の読み方（8・16 ビット、前乗算、縮めた絵）、1 つの置き方、3D の位置からの 3 枚（遠い・近い・
 映り込み）、カメラの控えと位置の読み方、人物の前後の重ね順、spec の確かめ。実作品の要素との比べは docs/dance.md。"""
-import hashlib
 import json
 import math
 
@@ -9,9 +8,10 @@ import pytest
 
 cv2 = pytest.importorskip("cv2")
 
+from test_dance_passes import H, W, _passes, _spec  # noqa: E402
+
 from mv_pipeline.dance import passes, space  # noqa: E402
 from mv_pipeline.io import PipelineError  # noqa: E402
-from test_dance_passes import H, W, _passes, _spec  # noqa: E402
 
 
 def _sprite(path, size=(40, 20), depth=np.uint8, color=(255, 0, 0)):

@@ -165,7 +165,7 @@ def test_an_offset_moves_the_performer_on_the_screen(media):
     plain, info = _alpha(media, two(), 0.5, "plain")
     moved, moved_info = _alpha(media, two(a=[{"t": 1.0, "ease": 0.2, "offset": [0.1, -0.05]}]), 0.5, "moved")
     w = compose.smoothstep((0.5 - 0.2) / (1.0 - 0.2))
-    (x0, x1, y0, y1), (u0, u1, v0, v1) = _box(plain), _box(moved)
+    (x0, _, _, y1), (u0, _, _, v1) = _box(plain), _box(moved)
     assert abs((u0 - x0) - 0.1 * 180 * w) <= 1 and abs((v1 - y1) + 0.05 * 320 * w) <= 1
     assert moved_info["placement"][0][2] == pytest.approx(info["placement"][0][2] + 0.1 * 180 * w)
 

@@ -8,17 +8,16 @@ Orpheus はネットワークを呼ばない。依頼の束（request.json と�
 返答の指摘は推定（evidence: estimated）で、合否にも数値の検査にも使わない。同じクリップの近いコマ（1 コマ以内）に数値の出来事があれば
 その出来事に添え、無ければ VLM だけの出来事にする。
 """
-import os
-import subprocess
 from pathlib import Path
 
 import jsonschema
 import numpy as np
 from PIL import Image
 
+from .. import adapter_process
 from ..io import PipelineError, atomic_json, read_json, schema_lines, sha256
 from . import CATEGORIES, video
-from .detect import SHORT   # この長さ以下の出来事は、分類が違っても同じ時の指摘として添える
+from .detect import SHORT  # この長さ以下の出来事は、分類が違っても同じ時の指摘として添える
 
 REQUEST_SCHEMA = "inspect-vlm-request/0.1"
 RESPONSE_SCHEMA = "inspect-vlm-response/0.1"
@@ -197,9 +196,8 @@ def load_adapter(path):
     if not isinstance(config.get("sends_data"), bool):
         raise PipelineError("VLM の設定に sends_data（素材を外部へ送るなら true、手元で動くなら false）を書いてください")
     timeout = config.get("timeout_s", 900)
-    if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not timeout > 0:
-        raise PipelineError(f"VLM の設定の timeout_s は正の秒にしてください: {timeout!r}")
-    return {**config, "path": str(path.resolve()), "sha256": sha256(path), "timeout_s": float(timeout)}
+    return {**config, "path": str(path.resolve()), "sha256": sha256(path),
+            "timeout_s": adapter_process.timeout_seconds(timeout)}
 
 
 def run_adapter(adapter, request_path, output_path, log_path, allow_send):
@@ -214,16 +212,7 @@ def run_adapter(adapter, request_path, output_path, log_path, allow_send):
             part = part.replace(key, value)
         args.append(part)
     Path(output_path).unlink(missing_ok=True)      # 古い返答を新しい結果として読まない
-    env = {**os.environ}
-    env.setdefault("PYTHONIOENCODING", "utf-8")
-    try:
-        result = subprocess.run(args, capture_output=True, env=env, text=True, encoding="utf-8", errors="replace",
-                                timeout=adapter["timeout_s"], shell=False)
-    except subprocess.TimeoutExpired as error:
-        text = lambda value: value.decode("utf-8", "replace") if isinstance(value, bytes) else (value or "")  # noqa: E731  POSIX では bytes
-        Path(log_path).write_text(f"timeout after {adapter['timeout_s']} s\n{text(error.stdout)}{text(error.stderr)}", encoding="utf-8")
-        raise PipelineError(f"VLM のプログラムが {adapter['timeout_s']:g} 秒で終わりませんでした（ログ: {log_path}）") from error
-    Path(log_path).write_text(result.stdout + result.stderr, encoding="utf-8")
+    result = adapter_process.run(args, adapter["timeout_s"], Path(log_path), "VLM のプログラム")
     if result.returncode:
         raise PipelineError(f"VLM のプログラムが終了コード {result.returncode} で失敗しました（ログ: {log_path}）: {result.stderr[-600:]}")
     if not Path(output_path).is_file():

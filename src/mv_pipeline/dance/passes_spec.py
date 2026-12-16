@@ -8,9 +8,9 @@ import jsonschema
 import numpy as np
 
 from ..fx import spec as fxspec
-from ..io import PipelineError, read_json_file, schema_lines, sha256
-from . import cues as dancecues, space
-
+from ..io import PipelineError, read_json_file, sha256, spec_error, spec_version
+from . import cues as dancecues
+from . import space
 
 SCHEMA_VERSION = "dance-passes/0.1"
 
@@ -135,18 +135,15 @@ def _world(raw):
     """世界の切り替えの設定（書いたときだけ。既定は試作の値。焼け抜けは fx-timeline の burn と同じ書き方と既定）。"""
     if raw is None:
         return None
-    from ..fx.sequence import BURN, BURN_EDGE
+    from ..fx.sequence_spec import BURN, burn_edge
     halo = {**space.WORLD["halo"], **raw.get("halo", {})}
     out = {"mix": _level(raw["mix"], "world.mix"), "sky": [float(v) for v in raw.get("sky", space.WORLD["sky"])],
            "pool": [float(v) for v in raw.get("pool", space.WORLD["pool"])],
            "halo": {"sigma": float(halo["sigma"]), "color": [float(v) for v in halo["color"]]}}
     burn = raw.get("burn", {})
-    edge = burn.get("edge")
-    if edge is not None:
-        edge = {"color": [float(v) for v in edge.get("color", BURN_EDGE["color"])],
-                **{key: float(edge.get(key, BURN_EDGE[key])) for key in ("width", "gain")}}
+    edge = burn_edge(burn.get("edge"))
     out["burn"] = {"seed": int(burn.get("seed", BURN["seed"])), **{key: float(burn.get(key, BURN[key])) for key in ("scale", "soft")},
-                   "edge": edge if edge and edge["gain"] > 0 else None, "char": float(burn.get("char", BURN["char"])),
+                   "edge": edge, "char": float(burn.get("char", BURN["char"])),
                    "bias": float(burn.get("bias", BURN["bias"]))}
     return out
 
@@ -189,12 +186,14 @@ def _wipes(raw):
     """柱が横切るつなぎの並び（書いたときだけ。柱の既定は試作の値）。"""
     if raw is None:
         return None
-    out = []
-    for n, item in enumerate(raw):
+    out, spans = [], []
+    for item in raw:
+        at, duration = float(item["at"]), float(item["seconds"])
+        spans.append((at - duration / 2, at + duration / 2))
         pillar = {**space.PILLAR, **{k: float(v) for k, v in item["pillar"].items() if k != "image"}, "image": item["pillar"]["image"]}
-        out.append({"at": float(item["at"]), "seconds": float(item["seconds"]), "direction": int(item["direction"]),
+        out.append({"at": at, "seconds": duration, "direction": int(item["direction"]),
                     "passes": item["passes"], "cameras": item.get("cameras"), "pillar": pillar})
-    starts = sorted((w["at"] - w["seconds"] / 2, w["at"] + w["seconds"] / 2) for w in out)
+    starts = sorted(spans)
     if any(b[0] < a[1] for a, b in zip(starts, starts[1:])):
         raise PipelineError("wipes の時間が重なっています")
     return out
@@ -290,12 +289,10 @@ def normalize(raw):
 
 
 def parse_spec(raw, base_dir, path=None, digest=""):
-    if not isinstance(raw, dict) or raw.get("schema_version") != SCHEMA_VERSION:
-        raise PipelineError(f"dance passes spec の schema_version は {SCHEMA_VERSION!r} にしてください")
+    spec_version(raw, (SCHEMA_VERSION,), "ダンスの要素別合成", path=path)
     errors = sorted(jsonschema.Draft202012Validator(schema()).iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
-        lines = schema_lines(errors)
-        raise PipelineError("dance passes spec is invalid:\n" + "\n".join(lines))
+        raise spec_error("ダンスの要素別合成", "dance passes spec", errors, path=path)
     base_dir = Path(base_dir).resolve()
     data = normalize(raw)
     warnings = fxspec.look_warnings(data["look"])      # fx・dance と同じ look の確かめ（grade のキーの並びは止め、注意は warnings に）
@@ -315,5 +312,6 @@ def parse_spec(raw, base_dir, path=None, digest=""):
 
 def load_spec(path):
     path = Path(path)
-    raw = read_json_file(path, f"dance passes spec が見つかりません: {path}", f"dance passes spec is not valid JSON ({path.name})")
+    raw = read_json_file(path, f"ダンスの要素別合成の設定ファイルが見つかりません（{path}）。",
+                         f"ダンスの要素別合成の設定を JSON として読み込めません（{path.name}）")
     return parse_spec(raw, path.resolve().parent, path.resolve(), sha256(path))

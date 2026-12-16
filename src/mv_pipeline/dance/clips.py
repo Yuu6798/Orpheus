@@ -10,6 +10,7 @@ OpenCV のまま BT.601 として読む（compose.prepare が warnings に残す
 """
 import math
 import subprocess
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,10 +18,10 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from .. import media
+from .. import media, process
 from ..fx import probe
 from ..io import PipelineError
-from .cues import smoothstep   # cues と同じもの（compose もここから読む）
+from .cues import smoothstep  # cues と同じもの（compose もここから読む）
 
 KNOWN_MATRICES = ("bt709", "smpte170m", "bt470bg")   # 正しく読める行列。bt709 以外の 2 つは BT.601 と同じ行列
 
@@ -42,17 +43,17 @@ class _Bt709Capture:
     def __init__(self, path, width, height):
         self.shape = (height, width, 3)
         # 可変フレームレートでも OpenCV と同じ枚数になるよう、コマを足し引きしない（rawvideo の既定は固定レート）
-        self.process = subprocess.Popen(
+        self.process = process.Stream(
             [media.ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "error", "-i", str(path), "-map", "0:v:0",
              "-fps_mode", "passthrough", "-vf", "scale=in_color_matrix=bt709:flags=bicubic+accurate_rnd+full_chroma_int",
-             "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+             "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], stderr=subprocess.DEVNULL)
 
     def isOpened(self):
         return True     # 開けなければ最初の読み出しが空になり、Source が止める
 
     def _next(self):
         size = self.shape[0] * self.shape[1] * 3
-        data = self.process.stdout.read(size)
+        data = self.process.read(size)
         return data if len(data) == size else None
 
     def grab(self):
@@ -63,10 +64,7 @@ class _Bt709Capture:
         return (False, None) if data is None else (True, np.frombuffer(data, np.uint8).reshape(self.shape))
 
     def release(self):
-        if self.process.poll() is None:
-            self.process.kill()
-        self.process.stdout.close()
-        self.process.wait()
+        self.process.close()
 
 
 def _open_cv_header(path):
@@ -102,10 +100,14 @@ class Source:
         self.cap, self.fps, self.width, self.height = _open_cv_header(self.path)
         self.next_index = 0
         self.last_index, self.last, self.end_index = -1, None, None
-        self.matrix = _matrix(self.path)
-        if self.matrix == "bt709":
+        try:
+            self.matrix = _matrix(self.path)
+            if self.matrix == "bt709":
+                self.cap.release()
+                self._open()
+        except BaseException:
             self.cap.release()
-            self._open()
+            raise
 
     def _open(self):
         self.cap = _Bt709Capture(self.path, self.width, self.height) if self.matrix == "bt709" else cv2.VideoCapture(str(self.path))
@@ -138,12 +140,16 @@ class Source:
         self.cap.release()
         self._open()
         final = None
-        while True:
-            ok, frame = self.cap.read()
-            if not ok:
-                break
-            final = frame
-            self.next_index += 1
+        try:
+            while True:
+                ok, frame = self.cap.read()
+                if not ok:
+                    break
+                final = frame
+                self.next_index += 1
+        finally:
+            # 末尾は保持済み。前のコマを求められたら read が開き直す。
+            self.cap.release()
         if final is None:
             raise PipelineError(f"人物動画からフレームを読めません: {self.path.name}")
         self.end_index = self.last_index = self.next_index - 1
@@ -157,9 +163,11 @@ class Source:
     def count(self):
         """全フレーム数。CAP_PROP_FRAME_COUNT は環境で変わるので数える。読み位置は変えない。"""
         cap, frames = cv2.VideoCapture(str(self.path)), 0
-        while cap.grab():
-            frames += 1
-        cap.release()
+        try:
+            while cap.grab():
+                frames += 1
+        finally:
+            cap.release()
         if not frames:
             raise PipelineError(f"動画からフレームを読めません: {self.path.name}")
         return frames
@@ -283,11 +291,15 @@ class Timeline:
         self.sources = {}
         self.frame_counts = {}     # replace_frames のある動画のコマ数（末尾を越えた番号の差し替えに使う。数えるのは 1 回）
         self.outgoing = {}     # blend の前のクリップ用。同じ動画を切れ目の前後で使うと 1 本の読み手が行き来して遅い
-        for index, clip in enumerate(self.clips):
-            if clip["path"] not in self.sources:
-                self.sources[clip["path"]] = self._source(spec, clip)
-            if clip["transition_in"]["type"] in ("blend", "dissolve") and self.clips[index - 1]["path"] not in self.outgoing:
-                self.outgoing[self.clips[index - 1]["path"]] = self._source(spec, self.clips[index - 1])
+        try:
+            for index, clip in enumerate(self.clips):
+                if clip["path"] not in self.sources:
+                    self.sources[clip["path"]] = self._source(spec, clip)
+                if clip["transition_in"]["type"] in ("blend", "dissolve") and self.clips[index - 1]["path"] not in self.outgoing:
+                    self.outgoing[self.clips[index - 1]["path"]] = self._source(spec, self.clips[index - 1])
+        except BaseException:
+            self.close()
+            raise
 
     @staticmethod
     def _source(spec, clip):
@@ -391,6 +403,7 @@ class Timeline:
         return [seam[0] for seam in self.seam_list()]
 
     def close(self):
-        for source in (*self.sources.values(), *self.outgoing.values()):
-            source.close()
-        self.replacements.close()
+        with ExitStack() as cleanup:
+            cleanup.callback(self.replacements.close)
+            for source in (*self.sources.values(), *self.outgoing.values()):
+                cleanup.callback(source.close)

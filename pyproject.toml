@@ -19,7 +19,11 @@ fx = ["opencv-python-headless==5.1.0.95"]
 model3d = ["orpheus-model3d==0.1.0"]
 
 [dependency-groups]
-dev = ["pytest==9.2.0"]
+dev = [
+    "pytest==9.2.0",
+    "ruff==0.17.7",
+    "ty==1.4.0",
+]
 audit = ["pip-audit==2.10.1"]
 
 [project.scripts]
@@ -56,6 +60,7 @@ exclude = ["*.env", ".env*", "*.wav", "*.mp3", "*.mp4", "*.mov", "*.png", "*.jpg
 "prompts" = "orpheus_catalog/_resources/prompts"
 
 [tool.pytest.ini_options]
+addopts = "-rs"
 # tools/model3d のテストは model3d extra が無いと skip される（conftest の importorskip）。CI は --extra model3d で同期する。
 testpaths = ["tests", "tools/model3d/tests"]
 markers = ["blender: runs an installed Blender executable in background mode"]
@@ -68,3 +73,16 @@ required-version = ">=0.13.5"
 [tool.uv.sources]
 # tools/model3d はパス依存（editable）。workspace member にすると `uv sync --extra analysis …` が member にも extra を求めて止まる。
 orpheus-model3d = { path = "tools/model3d", editable = true }
+
+[tool.ruff]
+target-version = "py311"
+line-length = 116
+
+[tool.ruff.lint]
+select = ["E9", "F", "I"]
+
+[tool.ty.environment]
+python-version = "3.11"
+
+[tool.ty.src]
+include = ["src"]

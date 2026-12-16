@@ -6,7 +6,9 @@ import contextlib
 import io
 import json
 import math
+import os
 import re
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -260,6 +262,89 @@ def run_cli(*argv):
 
 def write_clip(path, frames, fps=16):
     render.write_video(path, iter(frames), (frames[0].shape[1], frames[0].shape[0]), fps, 14, len(frames))
+
+
+@pytest.mark.parametrize("mode", ["new", "update", "force"])
+def test_a_busy_record_cannot_leave_a_new_clip_with_an_old_record(tmp_path, monkeypatch, mode):
+    write_clip(tmp_path / "clip.mp4", shaky_frames(6))
+    path = tmp_path / "plan.json"
+    plan = plan_dict()
+    path.write_text(json.dumps(plan), encoding="utf-8")
+    out = tmp_path / "result"
+    target, record = out / "out/a.mp4", out / "clips_record.json"
+    if mode == "update":
+        clipprep.make_clips(path, out)
+        plan["crf"] = 30
+        path.write_text(json.dumps(plan), encoding="utf-8")
+    if mode == "force":
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b"hand-edited")
+
+    def outputs():
+        return {p: p.read_bytes() for p in out.rglob("*") if p.is_file() and p.name != "clips.log"}
+
+    before = outputs()
+    replace = os.replace
+
+    def refuse(src, dst):
+        if Path(dst) == record:
+            raise PermissionError("busy")
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", refuse)
+    with pytest.raises(PermissionError, match="busy"):
+        clipprep.make_clips(path, out, force=(mode == "force"))
+    assert outputs() == before
+
+
+def test_each_finished_clip_remains_reusable_after_a_later_failure(tmp_path, monkeypatch):
+    write_clip(tmp_path / "clip.mp4", shaky_frames(6))
+    path = tmp_path / "plan.json"
+    plan = plan_dict()
+    plan["clips"].append({**plan["clips"][0], "id": "b", "out": "other/a.mp4"})
+    path.write_text(json.dumps(plan), encoding="utf-8")
+    replace = os.replace
+    record = tmp_path / "clips_record.json"
+
+    def refuse_second(src, dst):
+        if Path(dst) == record and record.exists():
+            raise PermissionError("busy")
+        replace(src, dst)
+
+    with monkeypatch.context() as change:
+        change.setattr(os, "replace", refuse_second)
+        with pytest.raises(PermissionError, match="busy"):
+            clipprep.make_clips(path)
+    assert not (tmp_path / "other/a.mp4").exists()
+    clips = json.loads(record.read_text(encoding="utf-8"))["clips"]
+    assert list(clips) == ["a"]
+    assert Path(clips["a"]["out"]["path"]) == (tmp_path / "out/a.mp4").resolve()
+    result = clipprep.make_clips(path)
+    assert result["written"] == ["b"]
+    assert clipprep.make_clips(path)["written"] == []
+
+
+@pytest.mark.parametrize("clips", [[], {"a": {"out": None}}, {"a": {"out": {}, "warnings": None}}])
+def test_invalid_clip_record_stops_before_replacement(tmp_path, clips):
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(plan_dict()), encoding="utf-8")
+    (tmp_path / "clip.mp4").write_bytes(b"never decoded")
+    record = tmp_path / "clips_record.json"
+    raw = json.dumps({"schema_version": clipprep.RECORD_VERSION, "clips": clips})
+    record.write_text(raw, encoding="utf-8")
+    with pytest.raises(PipelineError, match="clips_record"):
+        clipprep.make_clips(path, force=True)
+    assert record.read_text(encoding="utf-8") == raw
+
+
+@pytest.mark.parametrize("changes, field", [
+    ({"stabilize": {"smooth_frames": float("inf")}}, "smooth_frames"),
+    ({"color": {"reference": "still.png", "gain_range": [1, float("inf")]}}, "gain_range"),
+    ({"color": {"reference": "still.png", "min_improvement": 10**400}}, "min_improvement"),
+])
+def test_clip_numbers_must_be_finite(tmp_path, changes, field):
+    with pytest.raises(PipelineError, match=field):
+        clipprep.parse_plan(plan_dict(**changes), tmp_path)
 
 
 def test_cli_prepares_records_reuses_and_protects(tmp_path):

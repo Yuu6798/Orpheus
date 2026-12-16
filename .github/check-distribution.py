@@ -1,12 +1,24 @@
 """Smoke-test an sdist-built wheel without a development install, Node, or private assets."""
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import zipfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def check_source_archive(tmp):
+    if not (ROOT / ".git").exists():
+        return
+    path = tmp / "source.zip"
+    subprocess.run(["git", "archive", "--worktree-attributes", "--format=zip", "-o", str(path), "HEAD"],
+                   cwd=ROOT, check=True)
+    with zipfile.ZipFile(path) as archive:
+        assert "LICENSE" in archive.namelist() and "src/mv_pipeline/start.py" in archive.namelist()
+        if any(name.startswith(".claude/") for name in archive.namelist()):
+            raise RuntimeError("Development notes found in source archive")
 
 
 def check_license(wheel):
@@ -78,6 +90,11 @@ def check(tmp):
         return json.loads(result.stdout)
 
     assert run("orpheus", "validate")["result"]["valid"]
+    brief = run("orpheus", "evaluations", "--brief", "--kind", "paired_agent_run", "--per-kind", "1")["result"]
+    assert brief["count"] == 1 and brief["total"] == brief["by_kind"]["paired_agent_run"]
+    identifier = brief["evaluations"][0]["id"]
+    record, = run("orpheus", "evaluations", "--id", identifier)["result"]["evaluations"]
+    assert record["id"] == identifier and record["headline"] == brief["evaluations"][0]["headline"]
     assert run("orpheus", "docs", "workflow.lyric_mv_fx")["ok"]
     assert run("orpheus", "doctor", "workflow.lyric_mv_fx", "--timeout", "25")["result"]["availability"]["runnable"]
     assert run("orpheus", "doctor", "mv.song", "--timeout", "25")["result"]["availability"]["runnable"]
@@ -101,6 +118,12 @@ def check(tmp):
         subprocess.run([exe("orpheus-start"), "--check"], cwd=tmp, env=env, check=True, timeout=60)
         subprocess.run([exe("python"), "-I", str(ROOT / ".github/check-start-window.py")],
                        cwd=tmp, env=env, check=True, timeout=60)
+    route = run("orpheus", "search", "カット表から歌詞付きMVの下書き", "--limit", "1", "--brief")["result"]["results"][0]
+    assert route["id"] == "workflow.lyric_mv_draft"
+    (draft,), = route["starters"]
+    assert draft == ["orpheus-mv", "fx", "draft", "MATERIAL", "OUT", "--font", "FONT"]
+    assert run("orpheus", "docs", route["id"])["result"]["file"] == "docs/recipes/lyric-mv-draft.md"
+    assert run("orpheus", "doctor", route["id"], "--timeout", "25")["result"]["availability"]["runnable"]
     brief = run("orpheus", "search", "歌詞付きMV", "--limit", "1", "--brief")["result"]["results"][0]
     assert brief["id"] == "workflow.lyric_mv_fx"
     (starter,), = brief["starters"]
@@ -122,6 +145,10 @@ def check(tmp):
                    cwd=tmp, env=env, check=True)
     subprocess.run(["uv", "pip", "check", "--python", exe("python")], cwd=tmp, env=env, check=True)
     assert run("orpheus", "validate")["result"]["valid"]
+    chapter = run("orpheus", "docs", "model3d.check.animation")["result"]
+    assert chapter["file"].startswith("docs/model3d/") and chapter["matched_by"] == "heading"
+    section = run("orpheus", "docs", "docs/model3d.md", "--section", chapter["sections"][0]["heading"])["result"]
+    assert section["file"] == chapter["file"]
     operations = {op["operation"] for op in run("model3d", "ops")}
     assert {"mesh.weld", "check.penetration", "mesh.export_obj"} <= operations
     # Out-of-process consumers should not need a UTF-8 Python locale to receive UTF-8.
@@ -148,4 +175,5 @@ def check(tmp):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="orpheus-") as folder:
+        check_source_archive(Path(folder))
         check(Path(folder))

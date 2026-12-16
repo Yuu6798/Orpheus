@@ -363,7 +363,7 @@ hooks から使う仕上げの部品。どれも**表示の値**（sRGB に符�
 
 ## 要素別の描画を重ねる（`mv dance passes`）
 
-model3d の `render.passes`（[model3d › 要素別に描く](model3d.md#要素別に描く)）が描いた要素（部屋・人物・陰影・足もとの円・顔の範囲）を重ねて、1 本の動画にする。リポジトリ外の 2 作目の VRM のダンスで、2D の再現版の仕上げを重ねた台本の手順を、既存の部品を呼ぶ形に組み直した（model3d は mv_pipeline を import しないので、重ねる側は dance に置く）。
+model3d の `render.passes`（[model3d › 要素別に描く](model3d/passes.md#要素別に描く)）が描いた要素（部屋・人物・陰影・足もとの円・顔の範囲）を重ねて、1 本の動画にする。リポジトリ外の 2 作目の VRM のダンスで、2D の再現版の仕上げを重ねた台本の手順を、既存の部品を呼ぶ形に組み直した（model3d は mv_pipeline を import しないので、重ねる側は dance に置く）。
 
 ```sh
 uv run mv dance passes spec.json            # dance.mp4 を run として出す（mv dance render と同じ形。mv dance accept もそのまま使える）
@@ -420,7 +420,7 @@ uv run mv dance passes spec.json            # dance.mp4 を run として出す�
 
 **床への映り込み**（`reflection`。リポジトリ外の 2 作目の VRM のダンスの演出版で、床に踊り手が映る場面と、炎の世界の水鏡を重ねた式を移した）:
 
-- 要素は、model3d の `render.passes` の `mirror` で、カメラを床の面で反転して描いた `rchar`（[model3d › 要素別に描く](model3d.md#要素別に描く)）。`reflection.char` には要素の一覧に `rchar` が要る（無ければ描く前に止める）。
+- 要素は、model3d の `render.passes` の `mirror` で、カメラを床の面で反転して描いた `rchar`（[model3d › 要素別に描く](model3d/passes.md#要素別に描く)）。`reflection.char` には要素の一覧に `rchar` が要る（無ければ描く前に止める）。
 - `char`: `rchar` の前乗算の色（色 × アルファ）を σ `blur`（既定 2.5）でぼかし、色の倍率 `tint`（既定 [1, 1, 1]）と強さ `strength`（既定 0.16）をこの順に掛ける。
 - 映り込みは 0 から足し合わせた画で、部屋（ぼかし・明るさ・足もとの影の後）に**足す**（重ねるのではなく、光として）。
 - `ripple`（水鏡）: 映り込みを行ごとに横へずらして読む（線形補間、端は端の画素）。ずれ = `px` × unit × `amount` × sin(y ÷ (`wave_px` × unit) + 効果の時刻 × `speed[0]`) + 0.5 × `px` × unit × `amount` × sin(y ÷ (`wave_px` × unit × 2.7) − 効果の時刻 × `speed[1]` + x × 0.004)。既定は試作の `px` 3・`wave_px` 15・`speed` [2.5, 1.7]・`amount` 1。`amount` が 0 のコマはずらさない。
@@ -460,14 +460,14 @@ uv run mv dance passes spec.json            # dance.mp4 を run として出す�
 
 **効果**（`effects`。リポジトリ外の 2 作目の VRM のダンスの演出版で、3D の形として描いた炎の効果を光として足した式を移した）:
 
-- 要素は、model3d の `render.passes` の `fx`（効果の形を、人物のメッシュと一緒に黒い人物で描いたもの。[model3d › 要素別に描く](model3d.md#要素別に描く)）。要素の一覧に `fx` が要る（無ければ描く前に止める）。描く時間の外のコマ（`outside`）は足さない。
+- 要素は、model3d の `render.passes` の `fx`（効果の形を、人物のメッシュと一緒に黒い人物で描いたもの。[model3d › 要素別に描く](model3d/passes.md#要素別に描く)）。要素の一覧に `fx` が要る（無ければ描く前に止める）。描く時間の外のコマ（`outside`）は足さない。
 - 足し方: 要素を σ `blur`（既定 1）でぼかして `gain`（既定 0.9。数か時刻のキー）倍、さらにそれを σ `glow_blur`（既定 12）でぼかして `glow`（既定 0.32。数か時刻のキー）倍、足す（重ねるのではなく光として。既定は試作の値）。
 - 近い小さな絵の後、衝撃の前に足す（効果も衝撃の筋になる）。人物の奥の効果は、描くときに人物の黒で隠れているので、人物の上に光が乗らない。
 
 **手前の板**（`cards`。リポジトリ外の 2 作目の VRM のダンスの 2D の再現版で、2D の完成版と同じ位置に置いた客の頭の影と吊り提灯のぼけを、そのコマのカメラで写して重ねた方法を移した）:
 
 - 入力: 板の絵（`image`。RGBA の PNG。8 か 16 ビット、アルファは前乗算でない）、コマごとのカメラ（spec の `cameras`。要る）。
-- 置き方: `corners`（板の 4 隅。m。絵の左上・右上・右下・左下）か、`place`（基準のカメラから置く）。`place` は、`references`（spec の上の階。`plan.shots` の report。[model3d › 絵コンテのカメラを 3D に写す](model3d.md#絵コンテのカメラを-3d-に写すplanshots)）の名前 `reference` のカメラから見て、画面の画素 `at` の向き・奥行き `depth`（m）の所に、幅 `width_px` 画素ぶんの板（絵の縦横比）を、絵の `anchor`（既定 [0.5, 0.5]）の所を `at` に合わせて置く。板の向きは基準のカメラの面にそろえ、世界に固定する（カメラが動くと、手前の物として動いて見える）。
+- 置き方: `corners`（板の 4 隅。m。絵の左上・右上・右下・左下）か、`place`（基準のカメラから置く）。`place` は、`references`（spec の上の階。`plan.shots` の report。[model3d › 絵コンテのカメラを 3D に写す](model3d/camera.md#絵コンテのカメラを-3d-に写すplanshots)）の名前 `reference` のカメラから見て、画面の画素 `at` の向き・奥行き `depth`（m）の所に、幅 `width_px` 画素ぶんの板（絵の縦横比）を、絵の `anchor`（既定 [0.5, 0.5]）の所を `at` に合わせて置く。板の向きは基準のカメラの面にそろえ、世界に固定する（カメラが動くと、手前の物として動いて見える）。
 - 写し方: 4 隅をそのコマのカメラで写し、前乗算の色と不透明度を射影で写して、σ = `blur` × そのコマの焦点距離 ÷ `focal_ref` × unit でぼかし（寄るほどぼける）、over で重ねる（色は `gain` 倍。数か時刻のキー）。板がカメラの後ろへ回る（奥行き 0.05 m 未満）か、画面から大きく外れるコマは重ねない。
 - `wave`: 列ごとに上下へゆらす（shift = `amount` × sin(`speed` × (t − `start`) + 列 ÷ `wavelength`)。絵の画素。試作は客の頭の影を拍に合わせて上下させた）。`amount` は数か時刻のキー。
 - `during`: 出す時間（コマの時刻。省くといつも）。つなぎの相手の画では、相手のショットの側の時刻で選ぶ（柱の後ろで、相手のショットの板が見える）。

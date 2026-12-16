@@ -21,8 +21,17 @@ import cv2
 import jsonschema
 import numpy as np
 
-from ..io import (JPEG_MAX_SIDE, PipelineError, atomic_image, atomic_json, read_json_file, safe_path, same_file, schema_lines,
-                  sha256)
+from ..io import (
+    JPEG_MAX_SIDE,
+    PipelineError,
+    atomic_image,
+    atomic_json,
+    read_json_file,
+    safe_path,
+    same_file,
+    schema_lines,
+    sha256,
+)
 from . import VERSION, fingerprint
 
 SCHEMA_VERSION = "fx-points/0.1"

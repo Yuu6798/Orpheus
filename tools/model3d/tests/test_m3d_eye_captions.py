@@ -5,10 +5,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from model3d import eye_captions
 from model3d.io import atomic_json
+from PIL import Image
 
 TIMELINE = {"schema_version": "model3d-eye-timeline/0.1", "fps": 24, "count": 4,
             "frames": [{"frame": f, "tau": 0.1 * f, "section": 0 if f < 3 else 1, "gaze": [0.0, 0.0], "keys": {}} for f in (1, 2, 3, 4)],

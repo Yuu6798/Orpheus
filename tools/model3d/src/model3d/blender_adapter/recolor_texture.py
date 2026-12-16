@@ -268,8 +268,9 @@ def recolor_selected_faces(bpy, obj, image, settings):
 
 
 def main(argv=None):
-    import bpy  # Blender の中でだけ使える
     from pathlib import Path
+
+    import bpy  # Blender の中でだけ使える
 
     if argv is None:
         argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

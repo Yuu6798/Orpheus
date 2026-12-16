@@ -75,8 +75,31 @@ def test_plan_before_inputs_is_incomplete_and_does_not_trust_edited_requirements
     assert report["overall"] == "incomplete"
     assert {"inputs", "beats", "lyrics", "render", "verification"} <= set(report["missing"])
     assert not report["accepted"]
-    with pytest.raises(PipelineError, match="already exists"):
+    with pytest.raises(PipelineError, match="制作計画があります.*--out"):
         workflow.create_plan(root, "lyric-mv")
+
+
+@pytest.mark.parametrize(("key", "broken"), [
+    ("stages", []), ("stages", {"render": []}), ("stages", {"render": None}),
+    ("current_run_id", ["bad"]), ("current_run_id", "../invalid"), ("current_run_id", "."),
+    ("input_hashes", []), ("job_id", True),
+])
+def test_check_reports_broken_job_as_a_render_problem_and_allows_repair(mv, key, broken):
+    root, plan = mv
+    run = journal_fixture(root)
+    path = root / "job.json"
+    original = path.read_bytes()
+    video = sha256(run / "video.mp4")
+    atomic_json(path, {**read_json(path), key: broken})
+    damaged = path.read_bytes()
+    report = workflow.check(plan)
+    render = rows(report)["render"]
+    assert report["overall"] == "failed" and report["accepted"] is False
+    assert render["status"] == "fail" and key in render["summary"]
+    assert render["required_inputs"][0]["path"] == str(path)
+    assert path.read_bytes() == damaged and sha256(run / "video.mp4") == video
+    path.write_bytes(original)
+    assert workflow.check(plan)["overall"] == "complete"
 
 
 def test_current_hashed_mv_evidence_completes_but_never_accepts_artwork(mv, tmp_path):
@@ -343,6 +366,42 @@ def test_the_inspection_stage_appears_only_when_planned_or_given(mv, tmp_path):
     report = inspect_report(tmp_path / "inspect.json", ["0" * 64])
     row = rows(workflow.check(plan, inspect_reports=[report]))["inspection"]
     assert row["required"] is False and row["status"] == "pending" and row["inspection_state"] == "stale"
+
+
+def test_matching_hash_cannot_make_an_invalid_inspection_clean(mv, tmp_path):
+    root, _ = mv
+    plan = workflow.create_plan(root, "lyric-mv", out=tmp_path / "plan.json", inspection="required")["plan"]
+    digest = sha256(journal_fixture(root) / "video.mp4")
+    path = inspect_report(tmp_path / "seen.json", [digest], overall="clean", events=0)
+    good = read_json(path)
+    cases = [
+        {"overall": "unknown"}, {"overall": None}, {"summary": {}}, {"summary": {"events": 1}},
+        {"summary": {"events": False}}, {"summary": {"events": -1}}, {"events": [{}]}, {"skipped": [{}]},
+        {"overall": "clean_with_skips"}, {"clips": [None]}, {"clips": [{"sha256": digest, "decode": {"ok": False}}]},
+        {"clips": [{"sha256": digest}, {"sha256": "broken"}]}, {"clips": []}, {"skipped": None},
+        {"summary": None}, {"run": "bad"}, {"run": {"inputs": [None]}}, {"vlm": "bad"},
+        {"summary": {"events": 0, "cues": "bad"}}, {"vlm": {"frames": "bad"}},
+        {"summary": {"events": 0, "cues": {"events_without_cue": 1}}},
+    ]
+    for changes in cases:
+        atomic_json(path, {**good, **changes})
+        report = workflow.check(plan, inspect_reports=[path])
+        row = rows(report)["inspection"]
+        assert report["overall"] == "failed" and row["status"] == "fail", changes
+        assert not report["requirements_met"] and not report["accepted"]
+        assert "検品記録" in row["summary"] and path.name in row["summary"]
+        assert row.get("inspection_state") != "clean"
+
+    # Decoder errors are review items even when no events were detected.
+    for status, fields in [
+        ("review", {"clips": [{"sha256": digest, "decode": {"ok": False}}]}),
+        ("clean_with_skips", {"skipped": [{"check": "motion"}]}),
+        ("clean", {}),
+    ]:
+        atomic_json(path, {**good, **fields, "overall": status})
+        report = workflow.check(plan, inspect_reports=[path])
+        assert report["overall"] == "complete" and not report["accepted"]
+        assert rows(report)["inspection"]["inspection_state"] == status
 
 
 def test_a_required_inspection_needs_a_report_of_the_final_video(mv, tmp_path):

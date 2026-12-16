@@ -8,7 +8,8 @@ import pytest
 from PIL import Image
 
 from mv_pipeline import deliver, encode, workflow
-from mv_pipeline.fx import overlay, sequence_render, timeline as timing
+from mv_pipeline.fx import overlay, sequence_render
+from mv_pipeline.fx import timeline as timing
 from mv_pipeline.gate import frames_timeline
 from mv_pipeline.io import atomic_json, read_json, sha256
 
@@ -91,7 +92,7 @@ def build(root, *, beats=True, lyrics=False, invisible=False, fps=10, title=Fals
         sung = confirmed if split_on_gaps else confirmed[:1]
         atomic_json(root / "measured-lines.json", [{**row, "method": "estimate"} for row in sung])
         config.update(confirmed="confirmed.json", measured_lines="measured-lines.json")
-    result = deliver.join([final_video], root / "master.mp4", audio=audio)
+    deliver.join([final_video], root / "master.mp4", audio=audio)
     evidence["deliver"] = "master.deliver.json"
     atomic_json(root / "gate-timeline.json", gate_timeline)
     atomic_json(root / "gate.json", config)
@@ -175,11 +176,15 @@ def test_gate_on_another_video_or_without_tail_does_not_complete(production):
     config = read_json(path)
     config["video"] = "source.mp4"
     atomic_json(path, config)
-    assert check(production)["overall"] == "failed"
+    wrong_video = check(production)
+    assert wrong_video["overall"] == "failed"
+    assert "納品用の最終動画" in next(row for row in wrong_video["stages"] if row["id"] == "verification")["summary"]
     config["video"] = "master.mp4"
     config.pop("tail")
     atomic_json(path, config)
-    assert check(production)["overall"] == "failed"
+    no_tail = check(production)
+    assert no_tail["overall"] == "failed"
+    assert "終端検査 tail" in next(row for row in no_tail["stages"] if row["id"] == "verification")["summary"]
 
 
 def test_changed_gate_timeline_cannot_be_excused_by_omitting_beats(production):
@@ -250,7 +255,7 @@ def test_transparent_captions_cannot_be_hidden_by_editing_the_summary(tmp_path):
     root = build(tmp_path / "invisible", lyrics=True, invisible=True)
     report = check(root)
     assert report["overall"] == "failed"
-    assert "not visible" in next(row for row in report["stages"] if row["id"] == "lyrics")["summary"]
+    assert "表示されていない歌詞" in next(row for row in report["stages"] if row["id"] == "lyrics")["summary"]
 
 
 @pytest.mark.parametrize("production", ["lyrics"], indirect=True)
@@ -321,22 +326,26 @@ def test_required_inspection_matches_current_fx_shot_source_assets(tmp_path):
 @pytest.mark.parametrize("mode,expected", [
     ("under", "complete"), ("after", "failed"), ("disjoint", "complete"),
     ("inactive", "complete"), ("sequence", "failed"),
+    ("transparent", "complete"), ("styled", "failed"), ("styled_sequence", "failed"),
+    ("invisible_shadow", "complete"), ("invisible_sequence", "complete"),
 ])
 def test_later_layers_cannot_hide_measured_lyrics(production, mode, expected):
     root = production
     rgba = np.zeros((48, 64, 4), dtype=np.uint8)
     if mode == "disjoint":
         rgba[:8, :8] = [30, 40, 50, 255]
-    else:
+    elif mode not in ("transparent", "invisible_shadow", "invisible_sequence"):
         rgba[:] = [30, 40, 50, 255]
     Image.fromarray(rgba).save(root / "title.png")
     title = {"image": "title.png", "start_s": 1.5 if mode == "inactive" else 0, "end_s": 2}
-    if mode == "sequence":
+    if mode in ("sequence", "styled_sequence", "invisible_sequence"):
         folder = root / "occluder"
         folder.mkdir()
         for index in range(20):
             Image.fromarray(rgba).save(folder / f"frame_{index:04d}.png")
         title = {"path": "occluder"}
+    if mode in ("styled", "styled_sequence", "invisible_shadow", "invisible_sequence"):
+        title["style"] = {"shadow": {}}
     captions = {"path": "captions", "first_frame": 0}
     layers = [title, captions] if mode == "under" else [captions, title]
     atomic_json(root / "layers.json", {"schema_version": "fx-overlay-layers/0.1", "layers": layers})
@@ -350,4 +359,4 @@ def test_later_layers_cannot_hide_measured_lyrics(production, mode, expected):
     report = check(root)
     assert report["overall"] == expected, report
     if expected == "failed":
-        assert "overlaps measured lyrics" in next(row for row in report["stages"] if row["id"] == "lyrics")["summary"]
+        assert "測定済みの歌詞に重なって" in next(row for row in report["stages"] if row["id"] == "lyrics")["summary"]

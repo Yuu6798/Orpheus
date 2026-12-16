@@ -1,6 +1,8 @@
 """マスク作り（`mv fx masks`）。実制作の 2 つのマスク作りの台本（外の切り抜き + 多角形 + 飛び地消し、GrabCut + 多角形）を
 書き写した参照実装と、合成の画像で画素まで照らし合わせる。素材はすべてプログラムで作る。"""
 import json
+import os
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -9,8 +11,9 @@ from PIL import Image
 cv2 = pytest.importorskip("cv2")
 
 from fx_synth import run_cli  # noqa: E402
+
 from mv_pipeline.fx import masks  # noqa: E402
-from mv_pipeline.io import PipelineError, read_json  # noqa: E402
+from mv_pipeline.io import PipelineError, read_json, sha256  # noqa: E402
 
 W, H = 240, 160
 
@@ -223,6 +226,75 @@ def test_existing_masks_are_kept_unless_forced(tmp_path):
         masks.make_masks(plan)
     assert png(tmp_path / "mask_ground.png").max() == 0
     assert masks.make_masks(plan, force=True)["written"] == ["ground"]
+
+
+def test_a_later_hand_edited_mask_stops_the_entire_batch(tmp_path):
+    write_scene(tmp_path)
+    plan = write_plan(tmp_path, ALPHA_PLAN)
+    out = tmp_path / "out"
+    out.mkdir()
+    edited = out / "mask_ground.png"
+    Image.new("L", (W, H), 10).save(edited)
+    saved = edited.read_bytes()
+    with pytest.raises(PipelineError, match="--force"):
+        masks.make_masks(plan, out)
+    assert list(out.iterdir()) == [edited]
+    assert edited.read_bytes() == saved
+
+
+@pytest.mark.parametrize("locked", ["mask_subject.png", "mask_ground.png", "masks_preview.png", "masks_record.json"])
+def test_failed_publication_restores_every_output(tmp_path, monkeypatch, locked):
+    write_scene(tmp_path)
+    plan = write_plan(tmp_path, ALPHA_PLAN)
+    out = tmp_path / "out"
+    out.mkdir()
+    for name in ("mask_subject.png", "mask_ground.png", "masks_preview.png"):
+        Image.new("L", (W, H), 10).save(out / name)
+    (out / "masks_record.json").write_bytes(b'{"prior":1}')
+    previous = {p.name: p.read_bytes() for p in out.iterdir()}
+    replace = os.replace
+
+    def refuse(src, dst):
+        if Path(dst) == out / locked:
+            raise PermissionError("busy")
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", refuse)
+    with pytest.raises(PermissionError, match="busy"):
+        masks.make_masks(plan, out, force=True)
+    assert {p.name: p.read_bytes() for p in out.iterdir()} == previous
+
+
+def test_separate_folders_can_use_the_same_filename(tmp_path, monkeypatch):
+    write_scene(tmp_path)
+    raw = json.loads(json.dumps(ALPHA_PLAN))
+    raw["masks"][0]["out"] = "old/a.png"
+    raw["masks"][1]["out"] = "new/a.png"
+    plan = write_plan(tmp_path, raw)
+    out = tmp_path / "out"
+    result = masks.make_masks(plan, out)
+    assert result["written"] == ["subject", "ground"]
+    record = read_json(out / "masks_record.json")
+    for folder, key in [("old", "subject"), ("new", "ground")]:
+        target = out / folder / "a.png"
+        assert record["masks"][key]["path"] == str(target.resolve())
+        assert record["masks"][key]["sha256"] == sha256(target)
+    assert masks.make_masks(plan, out)["written"] == []
+
+    original = out / "old" / "a.png"
+    Image.new("L", (W, H), 10).save(original)
+    previous = {p: p.read_bytes() for p in out.rglob("*") if p.is_file()}
+    replace = os.replace
+
+    def refuse(src, dst):
+        if Path(dst) == out / "masks_record.json":
+            raise PermissionError("busy")
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", refuse)
+    with pytest.raises(PermissionError, match="busy"):
+        masks.make_masks(plan, out, force=True)
+    assert {p: p.read_bytes() for p in out.rglob("*") if p.is_file()} == previous
 
 
 def test_the_base_is_resized_to_the_mask_size_with_a_note(tmp_path):

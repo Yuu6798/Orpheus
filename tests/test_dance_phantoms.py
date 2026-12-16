@@ -8,9 +8,10 @@ import pytest
 
 cv2 = pytest.importorskip("cv2")
 
+from test_dance_passes import H, W, _passes, _spec, _write  # noqa: E402
+
 from mv_pipeline.dance import passes, space  # noqa: E402
 from mv_pipeline.io import PipelineError  # noqa: E402
-from test_dance_passes import H, W, _passes, _spec, _write  # noqa: E402
 
 
 def _blur(image, sigma):
@@ -55,6 +56,11 @@ def _with_phantoms(tmp_path, near):
         manifest["passes"][kind] = {"format": "png", "alpha": True, "frames": rows, "missing": [], "outside": [1]}
     path.write_text(json.dumps(manifest), encoding="utf-8")
     return path
+
+
+def test_quoted_false_is_not_a_foreground_flag(tmp_path):
+    with pytest.raises(PipelineError, match="near"):
+        passes.load_passes(_with_phantoms(tmp_path, near="false"))
 
 
 def test_the_list_keeps_the_window_and_the_near_flags(tmp_path):

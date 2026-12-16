@@ -7,7 +7,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
 from m3d_helpers import stand_in_executable
 from model3d.blender_adapter import apply_texture
 from model3d.io import ToolError, atomic_json

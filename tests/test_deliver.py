@@ -235,6 +235,65 @@ def test_fractional_fps_segments_use_the_exact_duration(tmp_path):
     assert deliver.video_seconds(folder / "seg_00000_00024.mp4") == Fraction(1001, 1000)
 
 
+def test_partly_decodable_video_is_not_a_shorter_delivery(tmp_path):
+    # A fast-start MP4 still advertises its streams when a later sample is cut short.
+    source = tmp_path / "broken.mp4"
+    rand = np.random.default_rng(45)
+    frames = (rand.integers(0, 256, (96, 160, 3), dtype="uint8") for _ in range(24))
+    encode.write_video(source, frames, (160, 96), 12, 18, 24)
+    data = source.read_bytes()
+    source.write_bytes(data[:int(len(data) * 0.92)])
+    assert not probe.decode(source, "v")["ok"]
+    for name, action in [("join", lambda out: deliver.join([source], out)),
+                         ("review", lambda out: deliver.review_copy(source, out))]:
+        out = tmp_path / f"{name}.mp4"
+        with pytest.raises(PipelineError, match="broken.mp4.*復号"):
+            action(out)
+        assert not out.exists() and not list(tmp_path.glob(f"{name}.*.json"))
+
+
+@pytest.mark.parametrize("step", [1, 2])
+@pytest.mark.parametrize("mode", ["join", "review"])
+def test_matching_frame_counts_do_not_hide_decode_failure(tmp_path, monkeypatch, mode, step):
+    source = segment(tmp_path / "film.mp4", 0, 6)
+    out = tmp_path / "old.mp4"
+    record = tmp_path / ("old.deliver.json" if mode == "join" else "old.review.json")
+    out.write_bytes(b"keep")
+    record.write_bytes(b"metadata")
+    decode = probe.decode
+    calls = 0
+
+    def failed(path, stream):
+        nonlocal calls
+        calls += 1
+        status = decode(path, stream)
+        return {**status, "ok": False, "error": "sample lost"} if calls == step else status
+
+    monkeypatch.setattr(probe, "decode", failed)
+    with pytest.raises(PipelineError, match="復号.*sample lost"):
+        if mode == "join":
+            deliver.join([source], out, force=True)
+        else:
+            deliver.review_copy(source, out, force=True)
+    assert calls == step
+    assert out.read_bytes() == b"keep" and record.read_bytes() == b"metadata"
+    assert not list(tmp_path.glob(".deliver-*"))
+
+
+def test_invalid_delivery_settings_fail_before_decoding(tmp_path, monkeypatch):
+    source = tmp_path / "segment.mp4"
+    source.write_bytes(b"unused")
+    out = tmp_path / "out.mp4"
+    monkeypatch.setattr(probe, "inspect", lambda _: pytest.fail("unexpected decoder"))
+    for option in ("audio_start", "fade_in", "fade_out"):
+        with pytest.raises(PipelineError, match="--" + option.replace("_", "-")):
+            deliver.join([source], out, **{option: math.inf})
+    for option in ("limit", "target", "threads"):
+        with pytest.raises(PipelineError, match="--" + option):
+            deliver.review_copy(source, out, **{option: math.inf})
+    assert not out.exists()
+
+
 def test_a_video_only_join_does_not_check_the_audio_fades(tmp_path):
     # フェードは音にだけ掛ける。1 コマ（12 fps で 0.083 秒）の区間も、音を付けなければつなげる
     one = segment(tmp_path / "one.mp4", 0, 1)
@@ -337,6 +396,100 @@ def master(segments, tmp_path_factory):
     out = folder / "master.mp4"
     deliver.join([segments], out, tone(folder / "song.wav"))
     return out
+
+
+@pytest.mark.parametrize("route", ["join", "review"])
+@pytest.mark.parametrize("failure", ["check_video", "_ffmpeg_info", "atomic_json", "invalid"])
+def test_failed_finish_keeps_previous_movie_and_record(segments, master, tmp_path, monkeypatch, route, failure):
+    movie = tmp_path / "movie.mp4"
+    record = movie.with_suffix(".deliver.json" if route == "join" else ".review.json")
+    movie.write_bytes(b"previous")
+    record.write_bytes(b"old record")
+
+    def fail(*args, **kwargs):
+        raise OSError("interrupted")
+
+    if failure == "invalid":
+        monkeypatch.setattr(probe, "check_video", lambda *a, **kw: {"pass": False, "failures": ["invalid"]})
+    else:
+        monkeypatch.setattr(probe if failure == "check_video" else deliver, failure, fail)
+    with pytest.raises((OSError, PipelineError), match="interrupted|invalid"):
+        if route == "join":
+            deliver.join([segments], movie, force=True)
+        else:
+            deliver.review_copy(master, movie, force=True)
+    assert movie.read_bytes() == b"previous" and record.read_bytes() == b"old record"
+    assert set(tmp_path.iterdir()) == {movie, record}
+
+
+@pytest.mark.parametrize("had_record", [True, False])
+def test_locked_movie_restores_the_record_and_allows_retry(tmp_path, monkeypatch, had_record):
+    out = tmp_path / "out.mp4"
+    record = out.with_suffix(".deliver.json")
+    out.write_bytes(b"previous")
+    if had_record:
+        record.write_bytes(b"old record")
+    folder = tmp_path / "staging"
+    folder.mkdir()
+    source = folder / "source.mp4"
+    source.write_bytes(b"new")
+    info = {"technical_pass": True, "master": {"sha256": sha256(source)}}
+    replace = os.replace
+
+    def locked(src, dst):
+        if dst == out:
+            assert read_json(record)["master"]["sha256"] == sha256(source)
+            raise PermissionError("in use")
+        replace(src, dst)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", locked)
+        with pytest.raises(PermissionError, match="in use"):
+            deliver._publish(source, out, True, record, info, "master")
+    assert out.read_bytes() == b"previous" and source.is_file()
+    assert record.exists() == had_record
+    if had_record:
+        assert record.read_bytes() == b"old record"
+    assert not deliver._publishing_dir(out).exists()
+    assert deliver._publish(source, out, True, record, info, "master") == "written"
+    assert read_json(record)["master"]["sha256"] == sha256(out)
+    assert not deliver._publishing_dir(out).exists()
+
+
+def test_concurrent_or_interrupted_save_keeps_the_recovery_directory(tmp_path):
+    out = tmp_path / "out.mp4"
+    record = out.with_suffix(".deliver.json")
+    out.write_bytes(b"previous")
+    pending = deliver._publishing_dir(out)
+    pending.mkdir()
+    saved = pending / "previous.json"
+    saved.write_bytes(b"recover")
+    with pytest.raises(PipelineError, match="保存中"):
+        deliver._publish(tmp_path / "new.mp4", out, True, record, {"master": {}}, "master")
+    assert saved.read_bytes() == b"recover" and out.read_bytes() == b"previous" and not record.exists()
+
+
+def test_recovery_record_survives_a_second_filesystem_error(tmp_path, monkeypatch):
+    out = tmp_path / "out.mp4"
+    record = out.with_suffix(".deliver.json")
+    out.write_bytes(b"previous")
+    record.write_bytes(b"old record")
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"new")
+    pending = deliver._publishing_dir(out)
+    info = {"technical_pass": True, "master": {"sha256": sha256(source)}}
+    replace = os.replace
+
+    def locked(src, dst):
+        if dst == out or src == pending / "previous.json":
+            raise PermissionError("in use")
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", locked)
+    with pytest.raises(PipelineError, match="記録を戻せません"):
+        deliver._publish(source, out, True, record, info, "master")
+    assert out.read_bytes() == b"previous"
+    assert (pending / "previous.json").read_bytes() == b"old record"
 
 
 def test_review_copy_under_the_limit_is_the_master_itself(master, tmp_path):

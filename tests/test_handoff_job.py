@@ -5,9 +5,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from fx_synth import run_cli
 from PIL import Image, PngImagePlugin
 
-from fx_synth import run_cli
 from mv_pipeline import handoff_job
 from mv_pipeline.io import PipelineError, sha256
 
@@ -385,6 +385,95 @@ def test_edit_rejects_multiple_masks(tmp_path):
     job_path.write_text(json.dumps(job))
     with pytest.raises(PipelineError, match="role='mask'"):
         handoff_job.write_packet(job_path)
+
+
+def _packet_versions(root):
+    base = _write_rgb(root / "a.png", np.full((512, 512, 3), 56, dtype=np.uint8))
+    other = _write_rgb(root / "b.png", np.full((512, 512, 3), 215, dtype=np.uint8))
+    first = _write_edit_job(root / "a.json", base, [[20, 20, 120, 120]])
+    data = json.loads(first.read_text("utf-8"))
+    data["inputs"].append({"role": "reference", "path": other.name})
+    first.write_text(json.dumps(data), encoding="utf-8")
+    later = _write_edit_job(root / "b.json", other, [[120, 120, 220, 220]])
+    out = root / "packet"
+    handoff_job.write_packet(first, out)
+    return first, later, out
+
+
+def _packet_hashes(root):
+    return {p.relative_to(root).as_posix(): sha256(p) for p in root.rglob("*") if p.is_file() and p.name != ".lock"}
+
+
+def test_request_only_switches_inputs_after_validating_the_entire_packet(tmp_path):
+    first, later, out = _packet_versions(tmp_path)
+    before = _packet_hashes(out)
+    handoff_job.write_packet(first, out)
+    assert not (out / "history").exists()
+    black = _write_gray(tmp_path / "black.png", np.zeros((512, 512), dtype=np.uint8))
+    bad = _write_edit_job(tmp_path / "bad.json", tmp_path / "b.png", mask_path=black)
+    with pytest.raises(PipelineError, match="白い画素"):
+        handoff_job.write_packet(bad, out)
+    assert _packet_hashes(out) == before
+    path, request, digest = handoff_job.write_packet(later, out)
+    assert digest == sha256(path)
+    assert {p.name for p in (out / "inputs").iterdir()} == {"mask.png", "base.png"}
+    assert all(sha256(out / row["file"]) == row["sha256"] for row in request["inputs"])
+    assert _packet_hashes(out / "history" / "request_001") == before
+    handoff_job.write_packet(later, out)
+    assert not (out / "history" / "request_002").exists()
+
+
+@pytest.mark.parametrize("at", range(1, 7))
+def test_request_replacement_failure_restores_previous_inputs(tmp_path, monkeypatch, at):
+    _, later, out = _packet_versions(tmp_path)
+    previous = _packet_hashes(out)
+    original, calls = Path.replace, []
+
+    def interrupt(source, target):
+        if source.parent == out or Path(target).parent == out:
+            calls.append(source.name)
+            if len(calls) == at:
+                raise OSError("failed to move packet file")
+        return original(source, target)
+
+    monkeypatch.setattr(Path, "replace", interrupt)
+    with pytest.raises(OSError, match="failed to move"):
+        handoff_job.write_packet(later, out)
+    assert _packet_hashes(out) == previous
+    assert not (out / "history").exists()
+
+
+def test_request_detects_an_image_changed_after_inspection(tmp_path, monkeypatch):
+    _, later, out = _packet_versions(tmp_path)
+    previous = _packet_hashes(out)
+    original = handoff_job._inspect_image
+
+    def change_after_read(path):
+        info = original(path)
+        Image.new("RGB", (512, 512), "red").save(path)
+        return info
+
+    monkeypatch.setattr(handoff_job, "_inspect_image", change_after_read)
+    with pytest.raises(PipelineError, match="準備中"):
+        handoff_job.write_packet(later, out)
+    assert _packet_hashes(out) == previous
+
+
+def test_locked_or_unrelated_packet_is_left_alone(tmp_path):
+    from mv_pipeline.runner import project_lock
+
+    _, later, out = _packet_versions(tmp_path)
+    previous = _packet_hashes(out)
+    with project_lock(out), pytest.raises(PipelineError):
+        handoff_job.write_packet(later, out)
+    assert _packet_hashes(out) == previous
+    elsewhere = tmp_path / "another"
+    (elsewhere / "inputs").mkdir(parents=True)
+    original = elsewhere / "inputs" / "drawing.txt"
+    original.write_text("keep", encoding="utf-8")
+    with pytest.raises(PipelineError, match="--out"):
+        handoff_job.write_packet(later, elsewhere)
+    assert original.read_text("utf-8") == "keep" and not (elsewhere / "request.json").exists()
 
 
 def test_validation_guards_and_base_sha256_check(tmp_path):

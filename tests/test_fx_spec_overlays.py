@@ -13,11 +13,12 @@ from PIL import Image
 cv2 = pytest.importorskip("cv2")
 
 from fx_synth import make_project, run_cli, spec_dict, write_spec  # noqa: E402
+
 from mv_pipeline import fx  # noqa: E402
-from mv_pipeline.fx import look as fxlook, layering, render, runs, spec_layers  # noqa: E402
+from mv_pipeline.fx import layering, render, runs, spec_layers
+from mv_pipeline.fx import look as fxlook  # noqa: E402
 from mv_pipeline.fx import overlay as fxoverlay  # noqa: E402
 from mv_pipeline.fx import spec as fxspec  # noqa: E402
-from mv_pipeline.fx.color import to_srgb8  # noqa: E402
 from mv_pipeline.io import PipelineError  # noqa: E402
 
 W, H, FPS, FRAMES = 160, 90, 12, 24
@@ -62,6 +63,13 @@ STYLE = {"tint": [255, 250, 255], "shadow": {}, "glow": {"color": [150, 70, 230]
 
 # ---- spec ------------------------------------------------------------------------
 
+@pytest.mark.parametrize("paths", [None, []])
+def test_a_sequence_without_any_frames_explains_which_input_to_check(paths):
+    layer = spec_layers.Layer({}, (64, 36), paths=paths)
+    with pytest.raises(PipelineError, match="連番"):
+        layer.rgba_at(0.0)
+
+
 def test_overlays_normalize_and_are_checked(tmp_path):
     spec_path = project(tmp_path, [{"path": "ov", "first_frame": 100, "missing": "transparent", "style": STYLE},
                                    {"image": "card.png", "start_s": 0.5, "end_s": 1.5, "fade_in_s": 0.25}])
@@ -71,7 +79,7 @@ def test_overlays_normalize_and_are_checked(tmp_path):
     assert second["kind"] == "image" and second["start_s"] == 0.5 and second["fade_out_s"] == 0.0
     assert fxspec.load_spec(project(tmp_path, [])).data["overlays"] == []
     for bad, message in [([{"path": "ov", "start_s": 0}], "start_s"), ([{"image": "c.png", "start_s": 1}], "正しくありません"),
-                         ([{"path": "../ov"}], "escapes"), ([{"path": "ov", "missing": "transparent"}], "first_frame と一緒")]:
+                         ([{"path": "../ov"}], "プロジェクトの中にある"), ([{"path": "ov", "missing": "transparent"}], "first_frame と一緒")]:
         data = spec_dict(overlays=bad)
         data["schema_version"] = fx.SCHEMA_VERSION
         with pytest.raises(PipelineError, match=message):

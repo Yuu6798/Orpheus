@@ -137,6 +137,8 @@ class Layer:
         """時刻 t の uint8 RGBA（描画サイズ）。無いコマは None。"""
         if self.still is not None:
             return self.still
+        if not self.paths:
+            raise PipelineError("レイヤーの連番が空です。画像のあるフォルダを指定してください")
         from .look import grain_index
         n = min(max(grain_index(t, self.fps), 0), len(self.paths) - 1)
         path = self.paths[n]

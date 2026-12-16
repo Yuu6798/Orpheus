@@ -2,10 +2,11 @@
 
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import numpy as np
+
 
 def add_material(bpy, mesh, image_path, name):
     image = bpy.data.images.load(str(image_path), check_existing=False)
@@ -49,7 +50,7 @@ def add_surface(bm, attribute, marker, material, data, matrix, shapes, basis, uv
 
 
 def build(bpy, bmesh, ob, atlas, config):
-    from model3d.blender_adapter.eye_math import GeometryError, SCHEMA, SIDES, validate
+    from model3d.blender_adapter.eye_math import SCHEMA, SIDES, GeometryError, validate
     from model3d.blender_adapter.model_edit import world_points
     from model3d.eye_build import make_eye
     from model3d.face_shapes import Head

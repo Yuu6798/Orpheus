@@ -6,6 +6,7 @@ import pytest
 cv2 = pytest.importorskip("cv2")
 
 from fx_synth import make_project, run_cli  # noqa: E402
+
 from mv_pipeline import fx, media  # noqa: E402
 from mv_pipeline.fx import compare, probe, render, runs  # noqa: E402
 from mv_pipeline.io import PipelineError, read_json  # noqa: E402
@@ -134,7 +135,7 @@ def test_a_source_with_too_few_frames_fails_the_grid(tmp_path):
 
 
 def test_unknown_variant_is_rejected(tmp_path):
-    with pytest.raises(PipelineError, match="unknown variant"):
+    with pytest.raises(PipelineError, match="使えない描画の種類.*both"):
         compare.write_grid(tmp_path / "g.mp4", {"fancy": tmp_path / "x.mp4"}, {}, SIZE, 12, 18, 6)
 
 

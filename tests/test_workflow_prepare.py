@@ -1,17 +1,32 @@
 """Preparation has no renderer side effects; supplied records stay content-bound."""
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
-import sys
+from pathlib import Path
 
 import pytest
+from test_workflow_fx import build
 
-from mv_pipeline import workflow
+from mv_pipeline import cli, workflow
 from mv_pipeline.io import atomic_json, read_json, sha256
 from mv_pipeline.workflow_prepare import prepare
-from test_workflow_fx import build
+
+
+def test_empty_request_lists_inputs_and_their_flags_without_starting_render(tmp_path, capsys):
+    out = tmp_path / "prepared"
+    assert cli.main(["--response-json", "workflow", "prepare", "--out", str(out)]) == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] is True and payload["exit_code"] == 1
+    result = payload["result"]
+    assert result["status"] == "partial" and result["accepted"] is False
+    reasons = {item["id"]: item["reason"] for item in result["recovery"]["required_inputs"]}
+    assert "タイムライン" in reasons["target"] and "--from-plan" in reasons["target"]
+    assert "原寸" in reasons["run"] and "--run" in reasons["run"]
+    assert "--audio" in reasons["audio"] and "--audio-start" in reasons["audio_start"]
+    assert "--deliver" in reasons["audio"] and "--no-lyrics" in reasons["lyrics"]
+    assert all(action["automatic"] is False for action in result["recovery"]["next_actions"])
+    assert result["generated"] == []
 
 
 @pytest.fixture(scope="module")
@@ -703,7 +718,7 @@ def test_copied_prepared_plan_cannot_use_another_files_journal(production, tmp_p
     atomic_json(alias, copied)
     checked = run_action({"argv": cli_argv("workflow", "check", alias), "cwd": str(tmp_path), "automatic": False}, expected=1)
     assert checked["overall"] == "incomplete"
-    assert "does not own" in next(row for row in checked["stages"] if row["id"] == "inputs")["summary"]
+    assert "準備記録の対象外" in next(row for row in checked["stages"] if row["id"] == "inputs")["summary"]
     standalone = production / "standalone.json"
     atomic_json(standalone, read_json(production / "workflow.json"))
     assert run_action({"argv": cli_argv("workflow", "check", standalone), "cwd": str(tmp_path), "automatic": False})["overall"] == "complete"

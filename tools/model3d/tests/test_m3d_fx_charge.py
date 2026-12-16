@@ -2,7 +2,6 @@
 作らないこと、同じコマなら同じ形。値は作り物（Blender なし）。作品の形の照合は docs/model3d.md。"""
 import numpy as np
 import pytest
-
 from model3d.blender_adapter import fx_charge, fx_strips
 from model3d.blender_adapter.fx_events import EventError, Table
 

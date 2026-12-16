@@ -15,8 +15,8 @@ import math
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, read_json
-from . import StepResult, number, register, require
-from . import execution
+from . import StepResult, cloth_parameters, execution, number, register, require
+from .parameter_schema import parameters
 
 SKIRT_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "skirt_proxy.py"
 SKIRT_PARAMETERS = {"blender", "addons", "blender_extensions", "timeout", "armature", "skirt", "body", "hips_bone", "leg_groups",
@@ -106,7 +106,7 @@ def skirt_settings(parameters):
 
 
 @register("cloth.skirt_proxy", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(cloth_parameters.skirt(SKIRT_NUMBERS, SKIRT_FLAGS, FLOORS))},
           summary="脚に当たる裾（skirt）を、裾の内側の面をなぞった目の粗い筒（身代わり）の布の計算で動かし、細かい裾は Surface Deform で"
                   "筒に貼り付けて付いて行かせる（Blender の中で）。当たりの相手は体（body）から脚の頂点グループ（leg_groups）の頂点を持つ"
                   "大きな島だけを取り出して面を減らしたもの。切れ目の延長（extend_slit）・追加の切り込み・丈の切り落とし（hem_cut_z）・"
@@ -144,7 +144,7 @@ SMOOTH_PARAMETERS = {"blender", "addons", "blender_extensions", "timeout", "arma
 
 
 @register("cloth.smooth", inputs=("blend",), outputs=("blend", "report", "proxy_cache", "cache"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(cloth_parameters.SMOOTH)},
           summary="布の計算を焼いた筒（proxy。既定 skirt_proxy）の動きを、骨（bone）から見た座標で時間方向にならし（1 コマだけの飛びを"
                   "median コマの中央値で消してから σ sigma コマのガウス）、頂点の動きのファイル（proxy_cache の .pc2）に置き換える（Blender の"
                   "中で）。detail（細かい裾）も、ならした筒に付いて行く動きを σ detail_sigma でならして cache に置き換える。ファイルは "
@@ -310,7 +310,7 @@ def _run_pushout(inputs, parameters, outputs, context, settings, operation):
 
 
 @register("cloth.pushout", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(cloth_parameters.PUSHOUT)},
           summary="衣装（裾・腰の垂れなど）が体に入った分を、体の外へ押し出す補正（Shrinkwrap の Outside）を付ける（Blender の中で）: 当たりの"
                   "相手は、初期姿勢の体を輪切りにして作った、骨盤と左右の太ももの閉じた筒（16 方向の太さ。両端を丸める。骨で動き、描かない）。"
                   "offsets を [内, 外] にした布は、同じメッシュの重なり（表・ひだ・裏地・当て布）を層に分け、層ごとの距離へ押し出す。初期姿勢で"
@@ -329,7 +329,7 @@ def cloth_pushout(inputs, parameters, outputs, context):
 
 
 @register("cloth.lining_gap", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(cloth_parameters.LINING_GAP)},
           summary="重なった布の裏地（いちばん内の層）が表から lining_gap（m）より近い所を、見えない内側（縦の軸の向き）へ寄せて、その距離まで"
                   "離す（Blender の中で。形を書き換える。モデルの .blend 用。当たりも押し出しの補正も付けない）。層の分け方は cloth.pushout と同じ"
                   "（offsets を [内, 外] にした布だけ）。元のファイルは変えない")
@@ -355,7 +355,7 @@ def _positive(parameters, key, default, integer=False, exclusive=True):
 
 
 @register("cloth.follow", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(cloth_parameters.FOLLOW)},
           summary="上に重なる布（follower。腰の垂れなど）を、下の布（leader。裾など）の表面と同じ動きにする（Blender の中で）: 初期姿勢で、"
                   "上の布の頂点ごとに、下の布のいちばん外の面の頂点を k 個さがし、その骨の重みを距離で混ぜた値で、上の布の骨の重みを置きかえる"
                   "（上の布自身の揺れものの骨は使わなくなる）。include_groups / exclude_groups で追従させる頂点を選べる。"
@@ -405,7 +405,7 @@ def cloth_follow(inputs, parameters, outputs, context):
           summary="裾などの揺れものの骨の重みを、メッシュの辺に沿ってならす（Blender の中で）。groups で揺れものの変形骨を指定する。"
                   "腰など範囲外の骨の重みを増やさず、対象頂点の骨を 4 本までにして合計を 1 にする。元のファイルは変えない",
           capability={"aliases": ["裾 割れ ウェイト 平滑化", "SpringBone Laplacian skin weights"],
-                      **execution.BLENDER, "parameters": {"status": "docs", "schema": None}})
+                      **execution.BLENDER, **parameters(cloth_parameters.SMOOTH_WEIGHTS)})
 def cloth_smooth_weights(inputs, parameters, outputs, context):
     from ..blender_adapter import launcher
     from .blender_ops import blender_addons
@@ -479,7 +479,7 @@ def over_summary(raw, min_verts=3, max_frames=None, max_mean_verts=None):
 
 
 @register("check.cloth_over", inputs=("blend",), outputs=("report",), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(cloth_parameters.CLOTH_OVER)},
           summary="上に重なる布（over。腰の垂れなど）が、下の布（under。裾など）の内側へ入っているコマを数える（Blender の中で。.blend は変えない）:"
                   "コマごとに、上の布の頂点から縦の軸（axis_bone）の外向きに depth まで線を伸ばし、下の布の面（当て布は数えない）に当たれば"
                   "入り込み（初期姿勢で内側の頂点は除く）。入り込んだ頂点の数の 1 コマ平均・最大・コマの数と区間。max_frames・max_mean_verts を"
@@ -541,7 +541,7 @@ def _lining_color(value):
 
 
 @register("cloth.patch_lining", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(cloth_parameters.PATCH_LINING)},
           summary="布（裾など）の内側から見て、裏地の色（lining_color）でなく見える面のすぐ内側に、裏地の色の当て布（面）を足す（Blender の中で）:"
                   "布の内側の何か所かから見えて、色の絵を読むと裏地の色でない点が min_dark 以上ある面を選び、頂点を内側へ offset 寄せた面を張る"
                   "（骨の重みは元の頂点と同じ。uv は裏地の色の 1 点。色の絵と材質は変えない）。外（cover_reach 以内で布にも cover_objects にも"
@@ -621,7 +621,7 @@ def layers_summary(raw, min_verts=3, max_frames=None):
 
 
 @register("check.cloth_layers", inputs=("blend",), outputs=("report",), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(cloth_parameters.CLOTH_LAYERS)},
           summary="重なった布（裾の表と裏地、その上の垂れなど）の順番が入れ替わっているコマを数える（Blender の中で。.blend は変えない）: 初期姿勢で"
                   "縦の軸から各頂点へ水平に引いた線で、すぐ外の層の面と面の中の位置を覚え、コマごとに頂点がその面の外向きの側へ tol より出ていれば"
                   "入れ替わり。いちばん内の層だけ（only_innermost）・メッシュの組（pair_from・pair_to）・当て布だけ（patches: only）・補正を外して"

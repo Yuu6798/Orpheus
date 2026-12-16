@@ -26,21 +26,40 @@
 """
 import hashlib
 import json
+import math
 from functools import lru_cache
 from pathlib import Path
+from typing import TypedDict
 
 import numpy as np
 
-from ..io import PipelineError, atomic_json, read_json, read_json_file, safe_path, same_file, schema_lines, sha256
+from ..io import PipelineError, atomic_json, read_json_file, safe_path, same_file, schema_lines, sha256
+from ..publish import stage_outputs
 from ..runner import now
-from . import VERSION, fingerprint, spec as fxspec
+from . import VERSION, fingerprint
+from . import spec as fxspec
 
 SCHEMA_VERSION = "fx-clips/0.1"
 RECORD_VERSION = "fx-clips-record/0.1"
 RECORD_NAME = "clips_record.json"
 LOG_NAME = "clips.log"          # ffmpeg の警告と実行行（書き足す）
 _SCHEMA_PATH = Path(__file__).with_name("fx_clips.schema.json")
-STABILIZE = {"mask": None, "dilate_px": 25, "smooth_frames": 1.5, "measure_width": 640}
+
+
+class _Stabilize(TypedDict):
+    mask: str | None
+    dilate_px: int
+    smooth_frames: float
+    measure_width: int
+
+
+class _Color(TypedDict):
+    reference: str
+    gain_range: list[float]
+    min_improvement: float
+
+
+STABILIZE: _Stabilize = {"mask": None, "dilate_px": 25, "smooth_frames": 1.5, "measure_width": 640}
 COLOR = {"gain_range": [0.85, 1.15], "min_improvement": 0.5}
 ECC_ITERATIONS, ECC_EPS, ECC_GAUSS = 200, 1e-6, 5
 MEASURE_BLUR = 1.0          # 測る前のぼかし（σ、測る大きさの画素）
@@ -72,6 +91,16 @@ def load_plan(path):
     return parse_plan(raw, path.resolve().parent), path.resolve().parent
 
 
+def _number(value, label):
+    try:
+        value = float(value)
+    except OverflowError:
+        raise PipelineError(f"{label} は有限の数にしてください") from None
+    if not math.isfinite(value):
+        raise PipelineError(f"{label} は有限の数にしてください")
+    return value
+
+
 def parse_plan(raw, base_dir):
     if not isinstance(raw, dict) or raw.get("schema_version") != SCHEMA_VERSION:
         raise PipelineError(f"下ごしらえの計画の schema_version は {SCHEMA_VERSION!r} にしてください")
@@ -89,14 +118,20 @@ def parse_plan(raw, base_dir):
         if stabilize is None and color is None:
             raise PipelineError(f"クリップ {clip['id']!r} は stabilize も color もありません（何もしないなら下ごしらえは要りません）")
         if stabilize is not None:
-            stabilize = {**STABILIZE, **{k: v for k, v in stabilize.items() if not k.startswith("x_")}}
-            stabilize["smooth_frames"] = float(stabilize["smooth_frames"])
+            options: _Stabilize = {
+                "mask": stabilize.get("mask", STABILIZE["mask"]),
+                "dilate_px": stabilize.get("dilate_px", STABILIZE["dilate_px"]),
+                "measure_width": stabilize.get("measure_width", STABILIZE["measure_width"]),
+                "smooth_frames": _number(stabilize.get("smooth_frames", STABILIZE["smooth_frames"]), "stabilize.smooth_frames"),
+            }
+            stabilize = options
         if color is not None:
-            color = {**COLOR, **{k: v for k, v in color.items() if not k.startswith("x_")}}
-            low, high = (float(v) for v in color["gain_range"])
+            low, high = (_number(v, "color.gain_range") for v in color.get("gain_range", COLOR["gain_range"]))
             if not low < high:
                 raise PipelineError(f"クリップ {clip['id']!r} の color.gain_range は [小, 大] にしてください: {color['gain_range']}")
-            color.update(gain_range=[low, high], min_improvement=float(color["min_improvement"]))
+            improvement = _number(color.get("min_improvement", COLOR["min_improvement"]), "color.min_improvement")
+            fit: _Color = {"reference": color["reference"], "gain_range": [low, high], "min_improvement": improvement}
+            color = fit
         plan["clips"].append({"id": clip["id"], "source": clip["source"], "out": clip["out"], "measure_from": clip.get("measure_from"),
                               "stabilize": stabilize, "color": color})
         if clip.get("measure_from") is not None and stabilize is None:
@@ -205,11 +240,16 @@ def measure(grays, background=None):
     grays = iter(grays)
     template = next(grays)
     warp = np.eye(2, 3, dtype=np.float32)
-    warps, failed = [warp.copy()], []
+    warps: list[np.ndarray] = [warp.copy()]
+    failed = []
     criteria = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, ECC_ITERATIONS, ECC_EPS)
     for index, gray in enumerate(grays, start=1):
         try:
-            _, warp = cv2.findTransformECC(template, gray, warp.copy(), cv2.MOTION_EUCLIDEAN, criteria, background, ECC_GAUSS)
+            if background is None:
+                # OpenCV defaults to a 5-pixel Gaussian when no input mask is supplied.
+                _, warp = cv2.findTransformECC(template, gray, warp.copy(), cv2.MOTION_EUCLIDEAN, criteria)
+            else:
+                _, warp = cv2.findTransformECC(template, gray, warp.copy(), cv2.MOTION_EUCLIDEAN, criteria, background, ECC_GAUSS)
         except cv2.error:
             failed.append(index)                 # 前のコマの値のまま
         warps.append(warp.copy())
@@ -248,7 +288,7 @@ def smooth(tx, ty, theta, sigma):
 def matrix(tx, ty, theta, scale):
     """出力の座標 → 元のコマの座標（WARP_INVERSE_MAP で掛ける 2×3）。移動は scale 倍（出力の幅 / 測る幅）。"""
     c, s = np.cos(theta), np.sin(theta)
-    return np.float32([[c, -s, tx * scale], [s, c, ty * scale]])
+    return np.asarray([[c, -s, tx * scale], [s, c, ty * scale]], dtype=np.float32)
 
 
 def inner_rect(m, width, height):
@@ -406,6 +446,22 @@ def _clip_key(clip, base_dir, crf, libraries, engine_fp=None):
     return hashlib.sha256(fxspec.canonical_json(payload).encode("utf-8")).hexdigest()
 
 
+def _previous_clips(path):
+    if not path.is_file():
+        return {}
+    record = read_json_file(path, f"記録が見つかりません: {path}", f"記録を読み取れません: {path}")
+    problem = f"{path.name} の形式が正しくありません。前の出力を確認し、別の --out を指定してください"
+    if not isinstance(record, dict) or record.get("schema_version") != RECORD_VERSION or not isinstance(record.get("clips"), dict):
+        raise PipelineError(problem)
+    for key, clip in record["clips"].items():
+        if not isinstance(clip, dict) or not isinstance(clip.get("out"), dict):
+            raise PipelineError(f"{problem} (clips.{key}.out)")
+        notes = clip.get("warnings", [])
+        if not isinstance(notes, list) or not all(isinstance(note, str) for note in notes):
+            raise PipelineError(f"{problem} (clips.{key}.warnings)")
+    return record["clips"]
+
+
 def make_clips(plan_path, out=None, force=False, only=None, progress=None):
     """`mv fx clips`: 計画のクリップを下ごしらえして書き、記録（clips_record.json）を残す。結果の要約を返す。
 
@@ -425,8 +481,7 @@ def make_clips(plan_path, out=None, force=False, only=None, progress=None):
             if not safe_path(base_dir, rel).is_file():
                 raise PipelineError(f"クリップ {clip['id']!r} の入力が見つかりません: {rel}")
     record_path = out_dir / RECORD_NAME
-    previous = read_json(record_path) if record_path.is_file() else {}
-    previous_clips = previous.get("clips", {}) if isinstance(previous, dict) else {}
+    previous_clips = _previous_clips(record_path)
     libraries = render.library_versions()
     engine_fp = fingerprint()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -445,13 +500,19 @@ def make_clips(plan_path, out=None, force=False, only=None, progress=None):
             raise PipelineError(f"{target.name} が既にあり、記録に無いか中身が違います（手で直したクリップかもしれません）。"
                                 "上書きするなら --force を付けてください")
         say(f"[fx clips] {clip['id']}: {clip['source']} → {clip['out']}")
-        record, notes = prepare_clip(clip, base_dir, target, plan["crf"], log_path=out_dir / LOG_NAME)
-        record["key"] = key
-        record["warnings"] = notes          # クリップごとに残す（作り直さない次の実行でも、記録と結果に同じ注意を出す）
-        results[clip["id"]] = record
+        # Keep checkpoints per clip. A later failure need not discard hours of completed work.
+        with stage_outputs([target, record_path], prefix=".clips-", root=out_dir) as tmp:
+            staged = tmp / target.relative_to(out_dir)
+            staged.parent.mkdir(parents=True, exist_ok=True)
+            record, notes = prepare_clip(clip, base_dir, staged, plan["crf"], log_path=out_dir / LOG_NAME)
+            record["out"]["path"] = str(target)
+            record["key"] = key
+            record["warnings"] = notes
+            results[clip["id"]] = record
+            atomic_json(tmp / RECORD_NAME, _record(plan_path, plan, results, libraries, engine_fp))
         written.append(clip["id"])
+    if not written:
         atomic_json(record_path, _record(plan_path, plan, results, libraries, engine_fp))
-    atomic_json(record_path, _record(plan_path, plan, results, libraries, engine_fp))
     picked = {clip["id"] for clip in chosen}
     return {"clips": {k: v["out"]["path"] for k, v in results.items() if k in picked}, "written": written,
             "record": str(record_path), "warnings": _clip_warnings(plan, results, picked)}

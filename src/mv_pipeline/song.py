@@ -13,10 +13,10 @@ from . import deliver, sheet, song_frames, song_input, song_review, song_revisio
 from .creation import demo_directory, project_build
 from .fx import overlay, quick, sequence_new, sequence_render
 from .gate import frames_timeline, lines
-from .io import PipelineError, atomic_json, read_json
+from .io import PipelineError, atomic_json, input_error, read_json
 from .runner import project_lock
 from .song_performance import StageTimes
-from .validate import require
+from .validate import input_file, require
 
 
 def _image(path):
@@ -31,7 +31,8 @@ def _image(path):
                 return base
             return im.convert("RGB")
     except (Image.DecompressionBombError, OSError, ValueError) as exc:
-        raise PipelineError(f"画像が読み込めません: {path}（{exc}）") from exc
+        raise input_error(f"画像が読み込めません。--image のファイルを確認してください（{path}）。詳細: {exc}", id="image", path=path,
+                          code="PIPELINE_ERROR") from exc
 
 
 def _write_shots(images, specs, progress, still_hashes=None):
@@ -180,6 +181,8 @@ def _build(root, args, progress):
         if args.demo:
             from .song_demo import fixtures
             audio, lyrics, images = fixtures(stage, size or (1280, 720))
+        for image in images:
+            input_file(image, "image", "画像", missing_code="PIPELINE_ERROR")
         if size is None:
             w, h = _image(images[0]).size
             size = (720, 1280) if h > w else (1280, 720)

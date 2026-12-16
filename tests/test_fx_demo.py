@@ -9,6 +9,7 @@ from PIL import Image
 cv2 = pytest.importorskip("cv2")
 
 from fx_synth import run_cli  # noqa: E402
+
 from mv_pipeline.fx import assets as fxassets  # noqa: E402
 from mv_pipeline.fx import camera as fxcamera  # noqa: E402
 from mv_pipeline.fx import demo, render  # noqa: E402

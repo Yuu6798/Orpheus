@@ -115,10 +115,11 @@ class CameraPath:
         """時刻 t のカメラ (zoom, cx, cy)。cx, cy は切った後の画面の正規化座標（keys は元画像の座標）。pulsed=False なら拍の脈を入れない。"""
         if self.curve is not None:
             u, ux, uy = self.curve(t)
-            state = {"zoom": math.exp(u), "center": [float(ux), float(uy)]}
+            zoom = math.exp(u)
+            center = (float(ux), float(uy))
         else:
             state = timeline.interp(self.keys, t, ["zoom", "center"])
-        zoom = state["zoom"]
+            zoom, center = state["zoom"], state["center"]
         pulse = self.pulse if pulsed else None
         factor = 1.0 if pulse is None else 1.0 + pulse(t)
         if self.punch is not None:              # 実制作と同じ: zoom·(1 + 脈)·押し込み を 1 で止める
@@ -126,7 +127,7 @@ class CameraPath:
             zoom = max(1.0, zoom * factor)
         elif pulse is not None:
             zoom = zoom * factor
-        cx, cy = to_screen(self.box, *state["center"])
+        cx, cy = to_screen(self.box, *center)
         if self.clamp:
             half_w, half_h = self.half_view(zoom)
             cx, cy = min(max(cx, half_w), 1.0 - half_w), min(max(cy, half_h), 1.0 - half_h)

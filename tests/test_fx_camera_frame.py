@@ -11,12 +11,12 @@ import pytest
 cv2 = pytest.importorskip("cv2")
 
 import fx_synth  # noqa: E402
+
 from mv_pipeline import fx  # noqa: E402
 from mv_pipeline.fx import camera, render, sequence  # noqa: E402
 from mv_pipeline.fx import spec as fxspec  # noqa: E402
 from mv_pipeline.fx.color import to_srgb8  # noqa: E402
 from mv_pipeline.io import PipelineError  # noqa: E402
-
 
 # ---- 実制作の縦のレンダラ（写し。拍の脈 beat_pulse は 0） ---------------------------------------
 

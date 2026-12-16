@@ -18,7 +18,9 @@ uv run orpheus evaluations --target workflow.one_image
 
 出力は成功・失敗ともJSONです。成功は `{"ok": true, ...}`、失敗は次の形です。
 
-`search` と `workflows` に `--brief` を付けると、`id`・`kind`・`maturity`・`score`（検索のみ）・`summary`・`docs`・登録状態（`available`、欠落時の `reason` と `missing`）・実行前提（`runnable`、検査範囲 `runtime_check`、不足時の `blocked_by`）・workflow の `starters` のコマンドを字下げなしの JSON で返します（`orpheus schema brief`）。必要条件を確認済みの明示代替は `alternative` に 1 件だけ出ます。引数・工程・成熟度の根拠は `uv run orpheus show ID` で読みます。
+`search` と `workflows` に `--brief` を付けると、`id`・`kind`・`maturity`・`score`（検索のみ）・`summary`・`docs`・登録状態（`available`、欠落時の `reason` と `missing`）・実行前提（`runnable`、検査範囲 `runtime_check`、不足時の `blocked_by`）・workflow の `starters` のコマンドを字下げなしの JSON で返します（`orpheus schema brief`）。必要条件を確認済みの明示代替は `alternative` に 1 件だけ出ます。引数・工程・成熟度の根拠は `uv run orpheus show ID --brief` で読みます。
+
+`show ID --brief` は通常の詳細から評価履歴（`evaluations`）だけを省き、1行の JSON にします。表示を省いても記録の検証は行います。履歴の要点は `uv run orpheus evaluations --target ID --brief`、全履歴の見出しも一緒に読むときは `uv run orpheus show ID` を使います。
 
 ```json
 {
@@ -136,6 +138,8 @@ uv run orpheus schema doctor
 
 Chrome は `ORPHEUS_BROWSER` または既存の Remotion 管理 Chrome Headless Shell を調べます。管理版の VERSION が合わない場合は不足として返し、`ensureBrowser`、取得、インストール、描画は行いません。Blender は `--tool blender=PATH` の指定を `--version` で起動するだけで、制作環境の設定は書き換えません。3D の FFmpeg も `--tool ffmpeg=PATH` で検査対象を明示できます。
 
+`mv render`・通常の `preview`・再描画する `resume` では、Remotion が動画の圧縮に使う `remotion-ffmpeg` も必要です。`ORPHEUS_FFMPEG` とは別に選ばれます。`uv run orpheus doctor mv.render` で実際の起動先と終了コードを調べられます。検索時にはこの起動を試さず、`mv layer render` の静止画の出力にも要求しません。`-version` の成功だけで実描画の成功は保証できません。
+
 MV の選択 FFmpeg が同梱版以外なら、`doctor` は同梱版の版も確認して `bundled` に残し、違う版には `warnings` を付けます。同梱版を起動できない場合はその理由を残します。版差の注意だけで、明示して選んだ実行可能な FFmpeg を利用不能にはしません。検索時はこの比較を行いません。
 
 終了コードは必要条件の確認済みが `0`、不足・未確認が `1`、引数の誤りが `2` です。報告が作れた場合の JSON envelope は `ok: true` なので、実行可否は `result.availability.runnable` を読みます。`unshare -n` などのネットワーク名前空間では loopback インターフェース自体の状態でも結果が変わります。テストによる拒否の模擬と、その環境で実際に観測した失敗は区別します。
@@ -245,7 +249,7 @@ uv run --no-sync python examples/fx_mv/run.py PROJECT_DIR
 
 ## 資料の節だけを読む（`orpheus docs`）
 
-道具 1 つを調べるのに、資料の全体（`docs/model3d.md` は約 45 万字）を開かない。`orpheus docs ID` は、その ID の資料（workflow は `docs`、ほかは `entrypoint.docs`）から、その道具に触れる節だけを出す。
+道具 1 つを調べるときは、必要な節から読む。`orpheus docs ID` は、その ID の資料（workflow は `docs`、ほかは `entrypoint.docs`）から、その道具に触れる節だけを出す。
 
 ```sh
 uv run orpheus docs model3d.check.animation --text      # 道具の節だけ
@@ -254,6 +258,7 @@ uv run orpheus docs model3d.check.animation --toc       # その資料の見出�
 uv run orpheus docs docs/model3d.md --section "動きを検品する（check.animation）" --text
 ```
 
+- [model3d の目次](model3d.md) から操作名で分冊を引く。ID と `--toc` を組み合わせるとその章だけ、`docs/model3d.md --toc` は全章の見出しを返す。分冊にある見出しは `file` と `line` で実際の位置が分かる。分冊前のパスから `--section` で見出しを指定できる。分冊内の表だけに当たるときは見出し行と該当行を抜粋する。
 - 探す語: model3d の操作は操作名（例 `check.animation`）。コマンドは argv をつないだ句（例 `mv deliver join`。`RECIPE` のような大文字の置き場所は除く）で、見つからなければ末尾の語を 1 つずつ落とす。ただし 3 語より短くはしない（`mv fx` のような広すぎる句にしない）。workflow は、資料の全体が上限以下なら全体を出し（`matched_by: "whole_file"`）、超えるなら ID の末尾（例 `one_image`）と `aliases` で探す。
 - 当て方の順: (1) 見出しに語を含む節（見出しから、同じか浅い level の次の見出しの前まで）が `heading`。(2) 本文の行に含むなら、その行を囲むいちばん深い節が `body`。節が上限を超えるときは、その節の中で語を含む塊（空行で区切った連続行。表の行なら、表の見出し行と区切り行を付ける）だけを出す。当たった表の行の最初の欄に語があり、その行が同じ資料の節へリンクしていれば（`docs/model3d.md` の操作の表など）、リンク先の節を先に出す（`link`）。(3) どこにも無ければ `none` と、見出しの一覧（`toc`）。
 - workflow は、名前で当たらないか、抜粋が 1000 字に届かなければ、工程（`steps`）の道具の句（`mv.deliver.join` → `mv deliver join`、`model3d.check.eyes` → `check.eyes`）でも探して足す。名前で当たらなかったときの `matched_by` は `steps`。
@@ -272,11 +277,15 @@ uv run orpheus docs docs/model3d.md --section "動きを検品する（check.ani
 道具を使うと、作業の重さや出来がどう変わったかを測った記録。正典は `src/orpheus_catalog/evaluations.json`（形は `orpheus schema evaluations`）、一覧と測り方は [効果の記録](evaluations.md)。
 
 ```sh
-uv run orpheus evaluations
+uv run orpheus evaluations --brief
+uv run orpheus evaluations --kind paired_agent_run --brief --per-kind 5
+uv run orpheus evaluations --id eval.one_image.with_without.2026-11-28
 uv run orpheus evaluations --target workflow.one_image
 ```
 
-- 出力は `{"schema_version": "orpheus-evaluations/0.2", "count": n, "evaluations": [記録の全項目]}`。`--target ID` は、その ID を `targets` に含む記録だけ（記録が無ければ 0 件。カタログに無い ID は `NOT_FOUND`）。
+- `--brief` は種類ごとの総数と最新の要点（`id`・`date`・`kind`・`headline`）を返す。各種類 3 件まで。`--per-kind N` で 1 以上を指定できる。測定日→記録日→登録順の降順。`total` は絞り込み後の総数、`by_kind` はその内訳、`count` は表示件数。形は `orpheus schema evaluations-brief`。
+- `--kind` で測り方を絞る。`--id` には要約の記録 ID を渡す。条件はすべて同時に適用され、指定の記録 ID が該当しないときは `NOT_FOUND`。
+- `--brief` を付けないときの出力は `{"schema_version": "orpheus-evaluations/0.2", "count": n, "evaluations": [記録の全項目]}`。`--target ID` は、その ID を `targets` に含む記録だけ（記録が無ければ 0 件。カタログに無い ID は `NOT_FOUND`）。
 - 記録の `targets` に当たる道具と workflow には、`orpheus show ID` で `evaluations`（`id`・`date`・`kind`・`headline`・`source`）が付く。親や兄弟の道具、`search --brief` には広げない。
 - `kind` は `paired_agent_run`（Orpheus を使う側と使わない側のエージェントを走らせて比べた実測）か `static_proxy`（エージェントを走らせずに数えた代理の指標）、または `records_review`（過去の制作記録から数えた実測）。結果の行は、比べた値（`with`・`without`）か、数えた値（`value`・`n`・`ci95`・`chance`）。
 - `orpheus validate` は、記録の schema 違反・id の重複・日付の形（YYYY-MM-DD）・`ratio` と「`with / without` を小数 2 桁に丸めた値」の 0.01 を超える差・カタログに無い `targets` を拾う（optional component が未導入なら、その ID は不存在と断定しない）。記録が壊れているときは、カタログを読む命令がどれも `INVALID_EVALUATIONS` で止まる（一部だけ通したり、推測で直したりしない）。
@@ -290,5 +299,5 @@ uv run orpheus evaluations --target workflow.one_image
 - `model3d`の操作は登録表から自動収集される。検索語を補う必要がある重要操作だけ `MODEL3D_OVERRIDES` に別名と説明を置く。
 - 操作は `model3d.ops.register(..., capability={...})` で任意の検索語、資料、必要ツール、parameter schema、通信・外部プロセスのmodeを公開できる。仕様が無い間は `undocumented` のままにする。
 - 道具の効果を測ったら `src/orpheus_catalog/evaluations.json` に記録し、[効果の記録](evaluations.md) の表にも 1 行足す。
-- 公開schemaは `src/orpheus_catalog/schemas/` に置き、`uv run orpheus schema NAME`で返す（`catalog`・`search`・`response`・`brief`・`evaluations`・`doctor`・`mv-response`）。
+- 公開schemaは `src/orpheus_catalog/schemas/` に置き、`uv run orpheus schema NAME`で返す（`catalog`・`search`・`response`・`brief`・`evaluations`・`evaluations-brief`・`doctor`・`mv-response`・`mv-recovery`）。
 - `uv run orpheus validate` と能力カタログのテストで、JSON Schema、IDの重複、workflowの参照切れ、スターターのargv、tool解決情報、コンポーネント破損、実行効果のmode、効果の記録を確認する。

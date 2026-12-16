@@ -6,12 +6,10 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
 from m3d_helpers import stand_in_executable
 from model3d import render_inputs
 from model3d.io import ToolError, atomic_json
 from model3d.ops import render_ops
-
 
 # ---------- 控えの読み書き ----------
 

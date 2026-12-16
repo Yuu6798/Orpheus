@@ -1,1 +1,4 @@
 * text=auto eol=lf
+
+# Public development notes and assistant configuration are not runtime files.
+/.claude export-ignore

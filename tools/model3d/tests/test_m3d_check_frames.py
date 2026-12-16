@@ -5,11 +5,10 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from m3d_helpers import run_cli
 from model3d import checks
 from model3d.io import ToolError, atomic_json, sha256
+from PIL import Image
 
 
 def _frames(directory, count=3, size=(8, 6), mode="RGB", start=1):

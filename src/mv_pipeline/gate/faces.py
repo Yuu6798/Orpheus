@@ -99,6 +99,7 @@ def _cut_sides(box):
 def _shot_camera_path(timeline, index, size):
     """描画素材を復号せず、描画と同じ寸法取得・板計算関数からショット index の CameraPath を組む。"""
     from PIL import Image
+
     from ..dance.clips import video_size
     from ..fx import camera
     from ..fx.assets import plate_geometry

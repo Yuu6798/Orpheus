@@ -15,13 +15,24 @@
 - 手で直した timeline は守る: 同じ中身なら unchanged、違えば止まる（`--force` で上書き）。
 """
 import json
+import math
 from pathlib import Path
 
-from ..io import input_error, PipelineError, atomic_json
+from ..io import PipelineError, atomic_json, input_error, same_file
 from . import spec as fxspec
 from .sequence_spec import SCHEMA_VERSION, parse_timeline
 
 TRANSITIONS = {"cut": None, "xfade": 0.3, "black": 0.5}     # 名前 → 秒の既定（cut は秒なし）
+
+
+def _finite(value, option):
+    try:
+        result = float(value)
+    except (TypeError, ValueError, OverflowError):
+        raise PipelineError(f"{option} には有限の数を指定してください: {value!r}") from None
+    if not math.isfinite(result):
+        raise PipelineError(f"{option} には有限の数を指定してください: {value!r}")
+    return result
 
 
 def _seconds_list(text, what):
@@ -31,7 +42,7 @@ def _seconds_list(text, what):
         if not part:
             continue
         try:
-            values.append(float(part))
+            values.append(_finite(float(part), what))
         except ValueError:
             raise PipelineError(f"{what} は秒をカンマで区切って書いてください: {text!r}") from None
     return values
@@ -55,7 +66,9 @@ def _transition(text, where, first):
         seconds = float(value) if value.strip() else TRANSITIONS[name]
     except ValueError:
         raise PipelineError(f"{where} の秒が数ではありません: {text!r}") from None
-    if not seconds > 0:
+    if seconds is None or not math.isfinite(seconds):
+        raise PipelineError(f"{where} は有限の秒数にしてください: {text!r}")
+    if seconds <= 0:
         raise PipelineError(f"{where} の秒は 0 より大きくしてください: {text!r}")
     return {"type": name, "duration_s": seconds}
 
@@ -101,12 +114,13 @@ def build(specs, out, starts, duration, *, size=None, fps=None, crf=None, first=
         raise PipelineError(f"最初のショットは 0 秒から始めてください（--starts の最初が {times[0]:g}）")
     if any(b <= a for a, b in zip(times, times[1:])):
         raise PipelineError(f"--starts は小さい順にし、同じ秒を重ねないでください: {starts!r}")
+    duration = _finite(duration, "--duration")
     if not duration > times[-1]:
         raise PipelineError(f"--duration（{duration:g} 秒）は最後のショットの始まり（{times[-1]:g} 秒）より後にしてください")
     rels = [_inside(path, base, "spec ") for path in specs]
     output = fxspec.load_spec(base / rels[0]).data["output"]
     width, height = _size(size) if size else (int(output["width"]), int(output["height"]))
-    rate = float(fps) if fps is not None else float(output["fps"])
+    rate = _finite(fps if fps is not None else output["fps"], "--fps")
     if not rate > 0:
         raise PipelineError(f"--fps は 0 より大きくしてください: {fps!r}")
     shots = []
@@ -122,10 +136,35 @@ def build(specs, out, starts, duration, *, size=None, fps=None, crf=None, first=
     if audio is not None:
         raw["audio"] = {"path": _inside(audio, base, "音 ")}
         if audio_offset:
-            raw["audio"]["offset_s"] = float(audio_offset)
+            raw["audio"]["offset_s"] = _finite(audio_offset, "--audio-offset")
     raw["x_new"] = "mv fx timeline new が書いた。ショットごとのつなぎ・look・pulse・hooks の秒は、この timeline を直して足す"
     timeline = parse_timeline(raw, base)             # render と同じ確かめ（spec を読み、長さ・つなぎ・fps を見る）
     return raw, timeline
+
+
+def _protect_inputs(out, raw, timeline):
+    target = same_file(out)
+
+    def check(path):
+        if target == same_file(path):
+            raise input_error(f"入力を上書きできません。別の --out を指定してください: {path}",
+                              id="output", kind="output", status="blocked", path=out, field="--out",
+                              code="OUTPUT_CONFLICT", allow_resume=False)
+
+    if "audio" in raw:
+        check(timeline.base_dir / raw["audio"]["path"])
+    for shot in raw["shots"]:
+        source = timeline.base_dir / shot["spec"]
+        check(source)
+        # The timeline drops each shot's own soundtrack. Protect that input as well.
+        spec = fxspec.load_spec(source)
+        for rel in fxspec.asset_refs(spec.data).values():
+            check(spec.resolve(rel))
+        for entry in spec.data["overlays"]:
+            overlay = spec.resolve(entry["source"])
+            check(overlay)
+            if overlay.is_dir() and out.suffix.lower() == ".png":
+                check(overlay / out.name)
 
 
 def create(specs, out, starts, duration, *, force=False, **options):
@@ -134,6 +173,8 @@ def create(specs, out, starts, duration, *, force=False, **options):
     raw, timeline = build(specs, out, starts, duration, **options)
     status = "written"
     if out.exists():
+        if force:
+            _protect_inputs(out, raw, timeline)
         try:
             current = json.loads(out.read_text(encoding="utf-8"))
         except (OSError, ValueError):

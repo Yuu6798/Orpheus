@@ -2,18 +2,16 @@
 
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
+from pathlib import Path
 
 import numpy as np
 import pytest
-
 from model3d import executor
 from model3d.blender_adapter.mouth_bag import rim_cycle
 from model3d.io import ToolError, atomic_json
 from model3d.ops.face_ops import mouth_bag_settings
-
 
 SETTINGS = {
     "object": "Fixture Face", "material": "Fixture Atlas", "uv_inside": [.7, .25], "uv_tongue": [.6, .3],

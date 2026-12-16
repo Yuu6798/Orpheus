@@ -6,8 +6,8 @@ import threading
 import time
 
 import pytest
-
 from fx_synth import run_cli
+
 from mv_pipeline.fx import legacy, probe
 from mv_pipeline.io import PipelineError, read_json, sha256
 
@@ -340,6 +340,97 @@ def test_numbers_are_passed_without_float_noise():
 def cuts_cli(studio, *cuts, extra=(), out=None):
     return run_cli("fx", "legacy", "--renderer", studio / "render_fake.py", "--config", studio / "config.json",
                    "--fps", "12", "--units", "frames", "--cuts", *[str(c) for c in cuts], "--out", out or studio / "runs", *extra)
+
+
+@pytest.mark.parametrize("failed_move", [1, 2, 3])
+def test_segment_switch_never_leaves_a_shorter_deliverable(work, monkeypatch, failed_move):
+    studio, config = work
+    config(fps=12, units="frames")
+    replace = os.replace
+    published = []
+
+    def fail(src, dst):
+        if str(dst).endswith(".mp4") and os.path.basename(dst).startswith("seg_"):
+            published.append(dst)
+            if len(published) == failed_move:
+                raise PermissionError("locked segment")
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", fail)
+    code, _, err = cuts_cli(studio, 0, 5, 12, 20, extra=("--jobs", "2"))
+    assert code == 1 and "locked segment" in err
+    [record] = (studio / "runs").glob("*/manifest.json")
+    assert read_json(record)["status"] == "failed"
+    assert not list(record.parent.glob("*.mp4"))
+
+
+@pytest.mark.parametrize("parallel", [True, False])
+def test_final_manifest_failure_is_recorded_and_removes_finished_clips(work, monkeypatch, parallel):
+    from mv_pipeline.fx import runs
+
+    studio, config = work
+    config(fps=12, units="frames" if parallel else "seconds")
+    write = runs.atomic_json
+
+    def fail(path, data):
+        if path.name == "manifest.json" and data.get("status") == "succeeded":
+            raise PermissionError("locked manifest")
+        write(path, data)
+
+    monkeypatch.setattr(runs, "atomic_json", fail)
+    code, _, err = cuts_cli(studio, 0, 4, 8) if parallel else legacy_cli(studio)
+    assert code == 1 and "locked manifest" in err
+    [record] = (studio / "runs").glob("*/manifest.json")
+    assert read_json(record)["status"] == "failed"
+    assert not list(record.parent.glob("*.mp4"))
+
+
+def test_join_folder_requires_the_complete_set_from_the_successful_legacy_run(work, tmp_path):
+    from mv_pipeline import deliver
+
+    studio, config = work
+    config(fps=12, units="frames")
+    code, result, err = cuts_cli(studio, 0, 5, 12, 20)
+    assert code == 0, err
+    folder = studio / "runs" / result["run_id"]
+    manifest = folder / "manifest.json"
+    data = read_json(manifest)
+    first, _, last = sorted(folder.glob("seg_*.mp4"))
+    out = tmp_path / "shorter.mp4"
+    changes = [
+        (first, None), (last, None), (last, last.read_bytes() + b"edited"),
+        (manifest, None), (manifest, b"{"),
+        (manifest, json.dumps({**data, "segments": data["segments"][:-1]}).encode()),
+        (manifest, json.dumps({**data, "status": "running"}).encode()),
+        (manifest, json.dumps({**data, "status": "failed"}).encode()),
+    ]
+    for path, replacement in changes:
+        original = path.read_bytes()
+        if replacement is None:
+            path.unlink()
+        else:
+            path.write_bytes(replacement)
+        with pytest.raises(PipelineError, match="fx legacy"):
+            deliver.join([folder], out)
+        assert not out.exists() and not out.with_suffix(".deliver.json").exists()
+        path.write_bytes(original)
+
+    # Explicit file selection is still available. A non-Orpheus folder can also have a manifest.
+    assert deliver.join([first], out)["frames"] == 5
+    (folder / "legacy.log").unlink()
+    manifest.write_text('{"schema_version": "other/1"}', encoding="utf-8")
+    assert deliver.join([folder], tmp_path / "all.mp4")["frames"] == 20
+
+
+def test_nonfinite_settings_do_not_start_a_run(work):
+    studio, _ = work
+    for flag in ("--start", "--duration", "--fps", "--timeout"):
+        code, _, err = legacy_cli(studio, flag, "inf")
+        assert code == 1 and flag in err
+    for flag in ("--timeout", "--fps"):
+        code, _, err = cuts_cli(studio, 0, 6, extra=(flag, "inf"))
+        assert code == 1 and flag in err
+    assert not (studio / "runs").exists()
 
 
 def test_cuts_render_every_segment_in_one_run_and_the_folder_joins(work, tmp_path):

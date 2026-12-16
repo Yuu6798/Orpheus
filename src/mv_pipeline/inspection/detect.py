@@ -12,6 +12,7 @@
 数値は測った値（evidence: measured）。異常かどうかは人が見て決める（status: review = 要確認）。
 """
 import math
+from typing import TypedDict
 
 import numpy as np
 
@@ -55,7 +56,7 @@ def make_signal(check, category, features, a, b, kind, peak, value, baseline, th
 def runs(flags, minimum=1, gap=0):
     """True の続き [(a, b)]。gap コマ以下のすき間はつなぎ、minimum コマより短い続きは捨てる。"""
     out = []
-    start, last = None, None
+    start, last = None, -1
     for i, flag in enumerate(flags):
         if not flag:
             continue
@@ -496,6 +497,21 @@ def classify(signals):
     return primary, [c for c in PRIORITY if c in present]
 
 
+class _Event(TypedDict):
+    clip: str
+    frames: list[int]
+    peak: int
+    t: list[float] | None
+    category: str
+    categories: list[str]
+    label: str
+    summary: str
+    region: object
+    evidence: str
+    status: str
+    signals: list[dict]
+
+
 def events(signals, clip, fps):
     """信号を出来事にまとめる（Union-Find）。番号は付けない（targets が付ける）。"""
     signals = sorted(signals, key=lambda s: (s["frames"][0], s["frames"][1], s["check"]))
@@ -514,7 +530,7 @@ def events(signals, clip, fps):
     groups = {}
     for i, signal in enumerate(signals):
         groups.setdefault(root(i), []).append(signal)
-    out = []
+    out: list[_Event] = []
     for members in groups.values():
         primary, categories = classify(members)
         lead = max((s for s in members if s["category"] == primary), key=lambda s: (s["kind"] != "step", _strength(s)))

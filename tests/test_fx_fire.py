@@ -10,7 +10,6 @@ import pytest
 
 cv2 = pytest.importorskip("cv2")
 
-import fx_synth  # noqa: E402
 from mv_pipeline.fx import camera, fire, sequence  # noqa: E402
 from mv_pipeline.fx.hooks import Hooks  # noqa: E402
 from mv_pipeline.io import PipelineError  # noqa: E402

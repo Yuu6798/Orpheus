@@ -78,14 +78,14 @@ def levels(samples, rate, start, end, band):
 
 def measure(samples, rate=RATE, grid=None, window_s=WINDOW_S, band=BAND, drop_db=DROP_DB, floor_db=FLOOR_DB):
     """窓ごとの表と抜けの区間（記録の measure の欄）。"""
-    if not window_s > 0:
-        raise PipelineError(f"--window は 0 より大きい秒にしてください: {window_s}")
-    if not 0 <= band[0] < band[1]:
-        raise PipelineError(f"--band は 低い Hz < 高い Hz（0 以上）にしてください: {list(band)}")
-    if not drop_db > 0:
-        raise PipelineError(f"--drop-db は正の dB（中央値からの下がり幅）にしてください: {drop_db}")
-    if not floor_db < 0:
-        raise PipelineError(f"--floor-db は負の dB（いちばん大きい窓からの下がり幅）にしてください: {floor_db}")
+    if not math.isfinite(window_s) or window_s <= 0:
+        raise PipelineError(f"--window は 0 より大きい有限の秒数にしてください: {window_s}")
+    if not 0 <= band[0] < band[1] or not math.isfinite(band[1]):
+        raise PipelineError(f"--band は 低い Hz < 高い Hz（0 以上の有限の数）にしてください: {list(band)}")
+    if not math.isfinite(drop_db) or drop_db <= 0:
+        raise PipelineError(f"--drop-db は正の有限な dB 値（中央値からの下がり幅）にしてください: {drop_db}")
+    if not math.isfinite(floor_db) or floor_db >= 0:
+        raise PipelineError(f"--floor-db は負の有限な dB 値（いちばん大きい窓からの下がり幅）にしてください: {floor_db}")
     seconds = len(samples) / rate
     spans = windows(seconds, grid, window_s)
     if not spans:
@@ -101,12 +101,12 @@ def measure(samples, rate=RATE, grid=None, window_s=WINDOW_S, band=BAND, drop_db
     loudest = max(measured) if measured else None
     for r in rows:
         r["sounding"] = loudest is not None and r["total_db"] is not None and r["total_db"] >= loudest + floor_db
-    sounding = [r["low_db"] for r in rows if r["sounding"]]
+    sounding = [low for r in rows if r["sounding"] and (low := r["low_db"]) is not None]
     median = float(np.median(sounding)) if sounding else None
     groups, current = [], []
     for r in rows:
         r["low_rel_db"] = None if median is None or r["low_db"] is None else round(r["low_db"] - median, 3)
-        r["drop"] = bool(r["sounding"] and median is not None and r["low_db"] <= median - drop_db)
+        r["drop"] = bool(r["sounding"] and median is not None and r["low_db"] is not None and r["low_db"] <= median - drop_db)
         if r["drop"]:
             current.append(r)
             continue

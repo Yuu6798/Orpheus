@@ -5,12 +5,11 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from m3d_helpers import stand_in_executable
 from model3d import face_sheet
 from model3d.blender_adapter import face_sheet as render_side
 from model3d.io import ToolError, atomic_json
+from PIL import Image
 
 
 def test_camera_offset_turns_to_the_characters_left_and_up():

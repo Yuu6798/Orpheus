@@ -5,7 +5,6 @@ import struct
 from pathlib import Path
 
 import pytest
-
 from model3d.blender_adapter.launcher import run_blender
 from model3d.character_roundtrip import _delivery_info, _settings, compare, run
 from model3d.io import ToolError

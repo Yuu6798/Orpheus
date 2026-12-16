@@ -46,7 +46,7 @@ def static_edit(im, ops, base=(1672, 941)):
             warm = (r > b + e.get("warm", 25)) & (lum > e.get("lum", 70)) & reg
             m = warm.astype(np.uint8) * 255
             if op == "specks":
-                n, lab, st, _ = cv2.connectedComponentsWithStats(m, 8)
+                n, lab, st, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
                 keep = np.zeros_like(m)
                 for i in range(1, n):
                     if st[i, cv2.CC_STAT_AREA] <= e.get("max_area", 120) * k * k:

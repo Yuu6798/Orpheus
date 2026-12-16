@@ -3,8 +3,7 @@
 from ..adapters import process
 from ..blender_adapter import launcher
 from ..io import ToolError, resolve_path
-from . import StepResult, register
-from . import execution, process_parameters
+from . import StepResult, execution, process_parameters, register
 
 
 def blender_addons(parameters, context, default=()):

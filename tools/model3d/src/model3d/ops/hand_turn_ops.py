@@ -29,7 +29,7 @@ PARAMETERS = obj(
 
 
 @register("check.hand_turn", inputs=("path", "cameras"), outputs=("report",),
-          capability={**execution.LOCAL, "docs": "docs/model3d-hand-turn.md",
+          capability={**execution.LOCAL,
                       "aliases": ["手の返し", "手首の返し", "手の表裏", "手のひらの向き", "掌と甲", "指先の間隔", "palm facing"],
                       **parameters(PARAMETERS)},
           summary="手首の曲がりと、カメラに手のひら・手の甲のどちらが向くかを調べる。骨の通り道とカメラを動きのコマで照合し、"

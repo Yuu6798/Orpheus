@@ -2,7 +2,6 @@ import copy
 import json
 import subprocess
 import sys
-from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 import pytest
@@ -341,3 +340,103 @@ def test_remotion_entrypoints_require_loopback():
     for path in (("render",), ("preview",), ("resume",), ("layer", "render")):
         assert "loopback" in MV_RUNTIME[path]["tools"]
     assert TOOL_RESOLUTION["loopback"]["resolution"] == "local-bind-and-connect"
+
+
+def test_only_media_rendering_declares_the_renderer_encoder():
+    from orpheus_catalog.capability_catalog import MV_RUNTIME, TOOL_RESOLUTION
+
+    targets = {path for path, meta in MV_RUNTIME.items() if "remotion-ffmpeg" in meta.get("tools", [])}
+    assert targets == {("render",), ("preview",), ("resume",)}
+    assert TOOL_RESOLUTION["remotion-ffmpeg"]["bundled_by"] == "remotion"
+
+
+def test_search_never_starts_the_encoder_or_resolves_node_for_it(tmp_path, monkeypatch):
+    probe = runtime.RuntimeProbe(root=tmp_path)
+    monkeypatch.setattr(probe, "_run", lambda *a, **k: pytest.fail("discovery must not launch the compositor"))
+    check = probe.tool({"name": "remotion-ffmpeg"})
+    assert check["status"] == "unknown" and "doctor" in check["reason"]
+
+
+@pytest.mark.parametrize("returncode, version, status", [
+    (0, "ffmpeg version n7.1", "pass"),
+    (0, "different binary", "unknown"),
+    (3221225477, "", "fail"),
+])
+def test_render_doctor_probes_real_renderer_path_even_with_an_override(
+        tmp_path, monkeypatch, returncode, version, status):
+    node = executable(tmp_path, "node")
+    (tmp_path / "renderer").mkdir()
+    script = executable(tmp_path / "renderer", "tool-path.mjs")
+    bundled = executable(tmp_path, "renderer ffmpeg")
+    other = executable(tmp_path, "system-ffmpeg")
+    monkeypatch.setenv("ORPHEUS_NODE", str(node))
+    monkeypatch.setenv("ORPHEUS_FFMPEG", str(other))
+    calls = []
+
+    def run(argv, **kwargs):
+        assert kwargs["timeout"] == 0.75
+        calls.append(argv)
+        if argv == [str(node), "--version"]:
+            return SimpleNamespace(returncode=0, stdout="v24.0.0", stderr="")
+        if argv == [str(node), str(script), "ffmpeg"]:
+            return SimpleNamespace(returncode=0, stdout=str(bundled), stderr="")
+        assert argv == [str(bundled), "-version"]
+        return SimpleNamespace(returncode=returncode, stdout=version, stderr="")
+
+    monkeypatch.setattr(runtime.subprocess, "run", run)
+    catalog = {"capabilities": [capability("mv.render", ["remotion-ffmpeg"])], "workflows": []}
+    report = runtime.doctor(catalog, target="mv.render", timeout=0.75, root=tmp_path)
+    assert len(calls) == 3
+    check, = report["checks"]
+    assert check["id"] == "remotion-ffmpeg" and check["source"] == "remotion"
+    assert check["status"] == status and check["path"] == str(bundled.resolve())
+    assert report["availability"]["runnable"] is {"pass": True, "fail": False, "unknown": None}[status]
+    assert validation_errors("doctor", report) == []
+    if returncode:
+        assert str(returncode) in check["reason"]
+
+
+@pytest.mark.parametrize("binary, check_id", [("ffmpeg", "remotion-ffmpeg"), ("ffprobe", "ffprobe")])
+def test_renderer_tool_resolution_failure_never_runs_a_path_fallback(tmp_path, monkeypatch, binary, check_id):
+    monkeypatch.delenv("ORPHEUS_FFPROBE", raising=False)
+    monkeypatch.setattr(runtime.shutil, "which", lambda name: None)
+    probe = runtime.RuntimeProbe(active=True, root=tmp_path)
+    (tmp_path / "renderer").mkdir()
+    script = executable(tmp_path / "renderer", "tool-path.mjs")
+    node = executable(tmp_path, "node")
+    monkeypatch.setenv("ORPHEUS_NODE", str(node))
+
+    def run(argv, **kwargs):
+        if argv == [str(node), "--version"]:
+            return True, "v24.0.0"
+        assert argv == [str(node), str(script), binary]
+        return True, "relative-untrusted-name"
+
+    monkeypatch.setattr(probe, "_run", run)
+    check = probe.tool({"name": check_id})
+    assert check["status"] == "fail" and "解決できません" in check["reason"]
+
+
+def test_renderer_ffprobe_fallback_uses_bundled_libraries(tmp_path, monkeypatch):
+    monkeypatch.delenv("ORPHEUS_FFPROBE", raising=False)
+    monkeypatch.setattr(runtime.shutil, "which", lambda name: None)
+    monkeypatch.setattr(runtime.platform, "system", lambda: "Darwin")
+    probe = runtime.RuntimeProbe(active=True, root=tmp_path)
+    (tmp_path / "renderer").mkdir()
+    script = executable(tmp_path / "renderer", "tool-path.mjs")
+    node = executable(tmp_path, "node")
+    bundled = executable(tmp_path / "renderer", "ffprobe")
+    monkeypatch.setenv("ORPHEUS_NODE", str(node))
+
+    def run(argv, **kwargs):
+        if argv == [str(node), "--version"]:
+            return True, "v24.0.0"
+        if argv == [str(node), str(script), "ffprobe"]:
+            return True, str(bundled)
+        assert argv == [str(bundled), "-version"]
+        assert kwargs["extra_env"] == {"DYLD_LIBRARY_PATH": str(bundled.parent)}
+        return True, "ffprobe version n7.1"
+
+    monkeypatch.setattr(probe, "_run", run)
+    check = probe.tool({"name": "ffprobe"})
+    assert check["status"] == "pass" and check["source"] == "remotion"

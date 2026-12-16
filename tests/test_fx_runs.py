@@ -9,9 +9,10 @@ import pytest
 cv2 = pytest.importorskip("cv2")
 
 from fx_synth import make_project, run_cli, spec_dict, write_spec  # noqa: E402
+
 from mv_pipeline import fx, media  # noqa: E402
-from mv_pipeline.fx import compare, probe, render, runs  # noqa: E402
 from mv_pipeline.fx import assets as fxassets  # noqa: E402
+from mv_pipeline.fx import compare, probe, render, runs  # noqa: E402
 from mv_pipeline.fx import spec as fxspec  # noqa: E402
 from mv_pipeline.io import PipelineError, read_json, sha256  # noqa: E402
 
@@ -233,7 +234,7 @@ def test_two_renders_into_one_out_dir_cannot_overlap(small):
     out = small / "runs"
     with project_lock(out):
         code, _, err = run_cli("fx", "render", small / "spec.json", "--out", out)
-    assert code == 1 and "already running" in err
+    assert code == 1 and "使用中" in err and "終了を待って" in err
 
 
 # ---- 版の部分指定・機能なし・区間 ---------------------------------------------
@@ -404,7 +405,7 @@ def test_fx_commands_take_no_project_and_report_errors_with_exit_code_1(tmp_path
     args = cli.parser().parse_args(["fx", "render", str(tmp_path / "spec.json")])
     assert args.command == "fx" and not hasattr(args, "project")
     code, result, err = run_cli("fx", "render", tmp_path / "missing.json")
-    assert code == 1 and result is None and err.startswith("Error:") and "spec not found" in err
+    assert code == 1 and result is None and err.startswith("Error:") and "設定ファイルが見つかりません" in err
     assert not (tmp_path / "fx_runs").exists() and not (tmp_path / "missing.json").exists()
     with pytest.raises(SystemExit):
         run_cli("fx", "render", tmp_path / "x.json", "--bogus")

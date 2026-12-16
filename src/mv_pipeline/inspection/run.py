@@ -26,10 +26,24 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ..fx import probe
-from ..io import JsonReadError, PipelineError, atomic_json, read_json, sha256
+from ..io import JsonReadError, PipelineError, RecoveryError, atomic_json, read_json, sha256
 from ..runner import project_lock
-from . import CATEGORIES, REPORT_SCHEMA, VERSION, config, cues, detect, evidence, features, fingerprint, reference, report, targets, video, vlm
-
+from . import (
+    CATEGORIES,
+    REPORT_SCHEMA,
+    VERSION,
+    config,
+    cues,
+    detect,
+    evidence,
+    features,
+    fingerprint,
+    reference,
+    report,
+    targets,
+    video,
+    vlm,
+)
 
 MARKER = "inspect_output.txt"     # この印のある出力先だけ、前の実行の stills/ などを入れ替える
 # 1 回の実行で書くもの（入れ替える順。報告の JSON は最後に置き、置いた時には静止画などがそろっている）
@@ -411,7 +425,12 @@ def run(config_path, out=None, vlm_config=None, allow_send=False, vlm_packet=Fal
                 message = message.replace(old_path, new_path)
             detail = " ".join([f"{type(error).__name__}: {message}", *getattr(error, "__notes__", [])])   # 注は前の結果へ戻せなかったときなど
             _record_run(out, {**record, "status": "failed", "finished_at": _now(), "error": detail[:600], "kept": sorted(kept.values())})
-            if isinstance(error, PipelineError) and message != str(error):
+            if isinstance(error, RecoveryError):
+                error.args = (message,)
+                log = error.recovery_details.get("log")
+                if isinstance(log, str) and log in kept:
+                    error.recovery_details["log"] = kept[log]
+            elif isinstance(error, PipelineError) and message != str(error):
                 raise PipelineError(message) from error
             raise
         _record_run(out, {**record, "status": "succeeded", "finished_at": result["run"]["finished_at"], "overall": result["overall"],

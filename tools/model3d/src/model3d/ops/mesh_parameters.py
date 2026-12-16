@@ -2,7 +2,6 @@
 
 from .starter_parameters import _local
 
-
 _NAME = {"type": "string", "minLength": 1}
 _ITERATIONS = {"type": "integer", "minimum": 0}
 _WELD = {"type": "number", "exclusiveMinimum": 0}

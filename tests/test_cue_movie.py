@@ -1,11 +1,11 @@
 """Cues from the browser go straight to one checked, unreviewed movie."""
 
 import json
-from pathlib import Path
 import wave
+from pathlib import Path
 
-from PIL import Image
 import pytest
+from PIL import Image
 
 from mv_pipeline import cli, cue_movie
 from mv_pipeline.cli_commands.cue_movie import cue_movie_command

@@ -1,7 +1,6 @@
 """順番に点く部品（blender_adapter/fx_sequence.py）: 順番と間隔、点きはじめのちらつき、点いた直後の明るすぎ、後の出来事の上書き、
 出来事の無い並び。値は作り物（Blender なし）。作品の形の照合は docs/model3d.md。"""
 import pytest
-
 from model3d.blender_adapter import fx_sequence
 from model3d.blender_adapter.fx_events import EventError, Table
 

@@ -51,15 +51,50 @@ import numpy as np  # noqa: F401
 from ..io import PipelineError, read_json, read_json_file, safe_path, schema_lines, sha256  # noqa: F401
 from . import spec as fxspec  # noqa: F401
 from . import timeline as fxtimeline  # noqa: F401
-
-from .sequence_spec import (  # noqa: F401（以前の名前。sequence_spec のもの）
-    SCHEMA_VERSION, SCHEMA_V01, RECORD_SCHEMA, _SCHEMAS, FLASH, BURN, BURN_EDGE, OVERLAPS, LOOP, KEEP_SHOTS, KEEP_FRAMES,
-    PULSE_DECAY, ease, schema, Timeline, load_timeline, _check_kinds, _check_version, parse_timeline, _without_audio,
-    _transition, _video, _camera, _pulse, pulse_at, shot_pulse, snap, shot_name, _overlap_tail, _validate)
-from .sequence_plan import (  # noqa: F401（以前の名前。sequence_plan のもの）
-    shot_index, plan_frame, burn_at, video_positions, _loop_once, blend, finish)
-from .sequence_render import (  # noqa: F401（以前の名前。sequence_render のもの）
-    output_size, VideoFrames, VideoShot, Context, timeline_record, _describe_video, plan_text, _meter, _shot_records, render_run,
-    _summary)
-from .sequence_demo import (  # noqa: F401（以前の名前。sequence_demo のもの）
-    _demo_clip, HEAD, demo)
+from .sequence_demo import HEAD, _demo_clip, demo  # noqa: F401  # （以前の名前。sequence_demo のもの）
+from .sequence_plan import _loop_once, blend, burn_at, finish, plan_frame, shot_index, video_positions  # noqa: F401  # （以前の名前。sequence_plan のもの）
+from .sequence_render import (  # noqa: F401  # （以前の名前。sequence_render のもの）
+    Context,
+    VideoFrames,
+    VideoShot,
+    _describe_video,
+    _meter,
+    _shot_records,
+    _summary,
+    output_size,
+    plan_text,
+    render_run,
+    timeline_record,
+)
+from .sequence_spec import (  # noqa: F401  # （以前の名前。sequence_spec のもの）
+    _SCHEMAS,
+    BURN,
+    BURN_EDGE,
+    FLASH,
+    KEEP_FRAMES,
+    KEEP_SHOTS,
+    LOOP,
+    OVERLAPS,
+    PULSE_DECAY,
+    RECORD_SCHEMA,
+    SCHEMA_V01,
+    SCHEMA_VERSION,
+    Timeline,
+    _camera,
+    _check_kinds,
+    _check_version,
+    _overlap_tail,
+    _pulse,
+    _transition,
+    _validate,
+    _video,
+    _without_audio,
+    ease,
+    load_timeline,
+    parse_timeline,
+    pulse_at,
+    schema,
+    shot_name,
+    shot_pulse,
+    snap,
+)

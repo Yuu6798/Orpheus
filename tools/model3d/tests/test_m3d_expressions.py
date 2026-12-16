@@ -5,12 +5,11 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from m3d_helpers import stand_in_executable
 from model3d.blender_adapter import closed_eye_key as ce
 from model3d.blender_adapter import pass_render
 from model3d.io import ToolError, atomic_json
+from PIL import Image
 
 EYE = {"eye_x": [0.008, 0.062], "eye_z": [1.47, 1.525], "front_y": -0.05}
 

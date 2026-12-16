@@ -1,8 +1,9 @@
 """Transparent RGBA frames driven by individually timed glyphs."""
+import math
 from functools import lru_cache
 from pathlib import Path
-import math
 
+from ..caption_layout import check_glyphs
 from ..io import atomic_json, read_json
 from ..lyric_motion import LyricMotion
 from ._sequence import add_frame_args, new_sequence, write_frames
@@ -69,17 +70,12 @@ def _painter(font_path, characters, *, stroke_width=4):
     em = 192
     font = ImageFont.truetype(str(font_path), em) if font_path else ImageFont.load_default(size=em)
 
-    # A missing glyph often has a nonempty bounding box (the .notdef rectangle).
-    missing = font.getmask(chr(0x10FFFF))
-    for char in sorted(characters):
-        mask = font.getmask(char)
-        if not mask.getbbox() or (mask.size == missing.size and bytes(mask) == bytes(missing)):
-            raise ValueError(f"font has no distinct glyph for {char!r} (U+{ord(char):04X})")
+    check_glyphs(font, characters)
 
     @lru_cache(maxsize=256)
     def stamp(char, rgb, outline):
         left, top, right, bottom = font.getbbox(char, stroke_width=stroke_width)
-        cel = Image.new("RGBA", (right - left + 2, bottom - top + 2))
+        cel = Image.new("RGBA", (math.ceil(right - left) + 2, math.ceil(bottom - top) + 2))
         ImageDraw.Draw(cel).text((1 - left, 1 - top), char, fill=rgb, font=font,
                                  stroke_width=stroke_width, stroke_fill=outline)
         bbox = cel.getbbox()

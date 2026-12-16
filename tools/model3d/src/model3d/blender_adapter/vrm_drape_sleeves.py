@@ -6,7 +6,6 @@ import math
 import sys
 from pathlib import Path
 
-
 DEFAULTS = {"strength": 1.0, "smooth_s": 0.15, "lead_s": 0.13, "height_m": 0.18,
             "distance_m": 0.42, "max_angle_deg": 105.0, "left_axis": "+X", "back_axis": "-Z"}
 AXES = {sign + axis: tuple((1 if sign == "+" else -1) if component == axis else 0 for component in "XYZ")

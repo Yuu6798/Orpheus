@@ -2,8 +2,8 @@
 from pathlib import Path
 
 import pytest
-
 from fx_synth import run_cli
+
 from mv_pipeline import layer, shorts_reuse
 from mv_pipeline.io import PipelineError, atomic_json, read_json, sha256
 

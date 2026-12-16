@@ -18,6 +18,7 @@ from PIL import Image, ImageDraw
 pytest.importorskip("cv2")
 sys.path.insert(0, str(Path(__file__).parent))
 from fx_synth import run_cli  # noqa: E402
+
 from mv_pipeline.fx import sequence_new  # noqa: E402
 from mv_pipeline.fx.sequence_spec import load_timeline  # noqa: E402
 from mv_pipeline.io import PipelineError  # noqa: E402
@@ -131,6 +132,35 @@ def test_new_stops_on_timelines_it_cannot_write(project, starts, duration, optio
     out = project / "bad.json"
     with pytest.raises(PipelineError, match=message):
         sequence_new.create(specs(project), out, starts, duration, **options)
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("filename", ["shot.json", "image.png", "music.wav"])
+def test_force_does_not_replace_a_source(project, tmp_path, filename):
+    root = tmp_path / "shot"
+    shutil.copytree(specs(project)[0].parent, root)
+    song = root / "music.wav"
+    song.write_bytes(b"placeholder")
+    out = root / filename
+    before = out.read_bytes()
+    with pytest.raises(PipelineError, match="--out"):
+        sequence_new.create([root / "shot.json"], out, "0", 1.0, audio=song, force=True)
+    assert out.read_bytes() == before
+
+
+@pytest.mark.parametrize("starts, duration, options, option", [
+    ("0,nan,2.4", DURATION, {}, "--starts"),
+    (STARTS, float("inf"), {}, "--duration"),
+    (STARTS, DURATION, {"fps": float("inf")}, "--fps"),
+    (STARTS, DURATION, {"transition": "xfade:inf"}, "--transition"),
+    (STARTS, DURATION, {"audio_offset": float("inf")}, "--audio-offset"),
+])
+def test_nonfinite_times_are_rejected_at_the_option(project, starts, duration, options, option):
+    song = project / "placeholder.wav"
+    song.write_bytes(b"placeholder")
+    out = project / "nonfinite.json"
+    with pytest.raises(PipelineError, match=option):
+        sequence_new.create(specs(project), out, starts, duration, audio=song, **options)
     assert not out.exists()
 
 

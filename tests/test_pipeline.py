@@ -1,13 +1,10 @@
-import json
-from pathlib import Path
 
 import pytest
 
 from mv_pipeline import pipeline, validate
 from mv_pipeline.demo import create
 from mv_pipeline.io import PipelineError, atomic_json, read_json, sha256
-from mv_pipeline.normalize import alignment, apply_edits
-from mv_pipeline.runner import Runner, cache_key, project_lock
+from mv_pipeline.runner import Runner, project_lock
 
 
 @pytest.fixture
@@ -29,7 +26,7 @@ def test_final_blocks_interpolated_unreviewed(project):
     s = read_json(project / "storyboard.json")
     s["analysis_sha256"] = sha256(project / "analysis.json")
     atomic_json(project / "storyboard.json", s)
-    with pytest.raises(PipelineError, match="Unresolved"):
+    with pytest.raises(PipelineError, match="未確認の歌詞時刻"):
         validate.bundle(project)
     assert validate.bundle(project, "preview")[-1]
     s["render"]["show_lyrics"] = False
@@ -61,7 +58,7 @@ def test_lyrics_change_does_not_reuse_wrong_manual_time(project):
 def test_source_change_rejected(project):
     source = project / read_json(project / "project.json")["source_audio"]
     source.write_bytes(source.read_bytes() + b"changed")
-    with pytest.raises(PipelineError, match="Source audio changed"):
+    with pytest.raises(PipelineError, match="元の音源が変わって"):
         validate.bundle(project)
 
 
@@ -103,7 +100,7 @@ def test_cache_rejects_changed_output(tmp_path):
 
 def test_double_lock_fails(tmp_path):
     with project_lock(tmp_path):
-        with pytest.raises(PipelineError, match="already running"):
+        with pytest.raises(PipelineError, match="プロジェクトを使用中"):
             with project_lock(tmp_path):
                 pass
 
@@ -112,14 +109,14 @@ def test_analysis_hash_invalidates_storyboard(project):
     a = read_json(project / "analysis.json")
     a["bpm"] = 120
     atomic_json(project / "analysis.json", a)
-    with pytest.raises(PipelineError, match="Analysis hash mismatch"):
+    with pytest.raises(PipelineError, match="解析結果が絵コンテの作成時から"):
         validate.bundle(project)
 
 
 def test_image_change_requires_reregistration(project):
     image = project / "images/fixture-1.png"
     image.write_bytes(image.read_bytes() + b"changed")
-    with pytest.raises(PipelineError, match="Image hash mismatch"):
+    with pytest.raises(PipelineError, match="画像 .* が登録時から"):
         validate.bundle(project)
 
 
@@ -150,7 +147,7 @@ def test_run_adapter_alignment_imports_model_timings_and_caches(project, tmp_pat
     assert read_json(project / "job.json")["stages"]["alignment"]["status"] == "succeeded"
     pipeline.run_adapter(project, config, "alignment")
     assert calls.read_text() == "x"
-    with pytest.raises(PipelineError, match="Unsupported adapter kind"):
+    with pytest.raises(PipelineError, match="アダプターの種類"):
         pipeline.run_adapter(project, config, "vocals")
 
 

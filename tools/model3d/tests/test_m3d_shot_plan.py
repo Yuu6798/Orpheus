@@ -1,12 +1,10 @@
 """plan.shots（2D の絵コンテのショット表 → 3D のカメラ）: 仮の部屋の置き方（render.box_room と同じ式）、追う点がちょうど狙いの画素に
 来ること（主点を解く）、追う点の追い方、キーと手直しの混ぜ方、回り込み（行き過ぎない補間・注視点・画角）、踊りの時刻の止め、
 つなぎの相手のカメラと揺れなしの基準のカメラ、悪い表、工程の受け渡し（Blender なし）。"""
-import json
 import math
 
 import numpy as np
 import pytest
-
 from model3d import contracts
 from model3d.io import ToolError, atomic_json
 from model3d.shot_plan import Room, Shots, build, pchip, project

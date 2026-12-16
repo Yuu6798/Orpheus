@@ -1,12 +1,10 @@
 """レシピの実行器: 依存順・参照・key・再利用・失敗・needs_review・記録。"""
-import json
 import sys
 import threading
 from pathlib import Path
 
 import pytest
-
-from m3d_helpers import box, run_cli
+from m3d_helpers import box
 from model3d import contracts, executor, recipe
 from model3d.io import ToolError, atomic_json, read_json, sha256
 

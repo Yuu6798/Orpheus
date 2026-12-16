@@ -16,6 +16,7 @@
 """
 import math
 from pathlib import Path
+from typing import NotRequired, TypedDict
 
 import numpy as np
 from jsonschema import Draft202012Validator
@@ -43,20 +44,92 @@ KIND_CHECKS = {
 KIND_TEXT = {"cut": "カット", "move": "カメラの動き", "beat": "拍", "light": "照明", "still": "明示した静止"}
 
 
-def _numbers(value, where):
+class _Grid(TypedDict):
+    period: float
+    k0_time: float
+
+
+class _Still(TypedDict):
+    span: list[float]
+    fps: float | None
+
+
+class _Cues(TypedDict):
+    cuts: list[float]
+    moves: list[list[float]]
+    lights: list[list[float]]
+    stills: list[list[float]]
+    still_timing: NotRequired[list[_Still]]
+    beats: list[float]
+    grid: _Grid | None
+    sources: list[dict[str, object]]
+    tolerance_s: float
+    beat_tolerance: float
+
+
+def _finite(value, where) -> float:
+    if type(value) in (int, float):
+        try:
+            if math.isfinite(value):
+                return float(value)
+        except OverflowError:
+            pass
+    raise PipelineError(f"{where} は有限の数にしてください")
+
+
+def _grid(value, where) -> _Grid:
+    if not isinstance(value, dict):
+        raise PipelineError(f"{where} に period と k0_time を指定してください")
+    period = _finite(value.get("period"), f"{where}.period")
+    if period <= 0:
+        raise PipelineError(f"{where}.period は正の秒にしてください")
+    return {"period": period, "k0_time": _finite(value.get("k0_time"), f"{where}.k0_time")}
+
+
+def _track(data, rel):
+    where = f"cues.track（{rel}）"
+    if not isinstance(data, dict) or data.get("schema_version") != "model3d-stage-track/0.1":
+        raise PipelineError(f"{where} は model3d-stage-track/0.1 にしてください")
+    rate = _finite(data.get("fps"), f"{where}.fps")
+    if rate <= 0:
+        raise PipelineError(f"{where}.fps は正の数にしてください")
+    frames = data.get("frames")
+    if not isinstance(frames, list) or not frames:
+        raise PipelineError(f"{where}.frames には 1 コマ以上の記録が必要です")
+    for index, frame in enumerate(frames):
+        field = f"{where}.frames[{index}]"
+        if not isinstance(frame, dict) or type(frame.get("T")) is not int or frame["T"] < 1:
+            raise PipelineError(f"{field}.T は 1 以上の整数にしてください")
+        camera = frame.get("camera")
+        if camera is None:
+            continue
+        if not isinstance(camera, dict):
+            raise PipelineError(f"{field}.camera は JSON オブジェクトにしてください")
+        for key in ("location", "target"):
+            xyz = camera.get(key)
+            if not isinstance(xyz, list) or len(xyz) != 3:
+                raise PipelineError(f"{field}.camera.{key} には 3 つの座標が必要です")
+            for v in xyz:
+                _finite(v, f"{field}.camera.{key}")
+        if camera.get("lens") is not None:
+            _finite(camera["lens"], f"{field}.camera.lens")
+    return frames, rate
+
+
+def _numbers(value, where) -> list[float]:
     if not isinstance(value, list) or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in value):
         raise PipelineError(f"{where} は秒の並びにしてください: {value!r}")
-    return [float(v) for v in value]
+    return [_finite(v, where) for v in value]
 
 
-def _intervals(value, where):
+def _intervals(value, where) -> list[list[float]]:
     out = []
     for item in value if isinstance(value, list) else [None]:
         if isinstance(item, (int, float)) and not isinstance(item, bool):
-            out.append([float(item), float(item)])
+            out.append([_finite(item, where)] * 2)
         elif isinstance(item, list) and len(item) == 2 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in item) \
                 and item[0] <= item[1]:
-            out.append([float(item[0]), float(item[1])])
+            out.append([_finite(item[0], where), _finite(item[1], where)])
         else:
             raise PipelineError(f"{where} は秒か [始め, 終わり]（始め ≤ 終わり）の並びにしてください: {value!r}")
     return out
@@ -198,9 +271,12 @@ def load(spec, base):
     "beat_tolerance", "sources"}。無ければ None。"""
     if spec is None:
         return None
-    offset = float(spec.get("offset_s", 0.0))
-    cues = {"cuts": [], "moves": [], "lights": [], "stills": [], "beats": [], "grid": None, "sources": [],
-            "tolerance_s": float(spec.get("tolerance_s", TOLERANCE_S)), "beat_tolerance": float(spec.get("beat_tolerance", BEAT_TOLERANCE))}
+    offset = _finite(spec.get("offset_s", 0.0), "cues.offset_s")
+    cues: _Cues = {
+        "cuts": [], "moves": [], "lights": [], "stills": [], "beats": [], "grid": None, "sources": [],
+        "tolerance_s": _finite(spec.get("tolerance_s", TOLERANCE_S), "cues.tolerance_s"),
+        "beat_tolerance": _finite(spec.get("beat_tolerance", BEAT_TOLERANCE), "cues.beat_tolerance"),
+    }
     if "cuts" in spec:
         cues["cuts"] += _numbers(spec["cuts"], "cues.cuts")
     if "moves" in spec:
@@ -217,12 +293,13 @@ def load(spec, base):
         # while render-record seconds use that record's exact (possibly fractional) rate.
         cues["still_timing"] = [{"span": span, "fps": None} for span in cues["stills"]] + [
             {"span": span, "fps": source["fps"]} for span in derived["stills"]]
-        for key in ("cuts", "lights", "stills"):
-            cues[key] += derived[key]
+        cues["cuts"].extend(derived["cuts"])
+        cues["lights"].extend(derived["lights"])
+        cues["stills"].extend(derived["stills"])
         cues["sources"].append({**source, "path": str(spec["timeline"])})
     beats = spec.get("beats")
     if isinstance(beats, dict):
-        cues["grid"] = {"period": float(beats["period"]), "k0_time": float(beats["k0_time"])}
+        cues["grid"] = _grid(beats, "cues.beats")
     elif beats is not None:
         cues["beats"] = _numbers(beats, "cues.beats")
     tracks = spec.get("track")
@@ -233,17 +310,18 @@ def load(spec, base):
             path = (Path(base) / rel).resolve()
             if not path.is_file():
                 raise PipelineError(f"cues.track が見つかりません: {rel}")
-            data = read_json(path)
-            if not isinstance(data, dict) or data.get("schema_version") != "model3d-stage-track/0.1" or not data.get("fps"):
-                raise PipelineError(f"cues.track は model3d-stage-track/0.1（fps のあるもの）にしてください: {rel}")
-            frames += data["frames"]
-            rates.add(float(data["fps"]))
+            extra, fps = _track(read_json(path), rel)
+            frames.extend(extra)
+            rates.add(fps)
             digests.append(sha256(path))               # 報告の run.inputs に入れる（その場で書き換えたトラックを見分ける）
         if len(rates) != 1:
             raise PipelineError(f"cues.track の fps がそろっていません: {sorted(rates)}")
         if len({f["T"] for f in frames}) != len(frames):
             raise PipelineError("cues.track の並びで、同じコマ T が重なっています")
-        cuts, moves, light_times = from_track(frames, rates.pop())
+        try:
+            cuts, moves, light_times = from_track(frames, rates.pop())
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError) as error:
+            raise PipelineError(f"cues.track のカメラや照明の値を確認してください（{tracks}）: {error}") from error
         cues["cuts"] += cuts
         cues["moves"] += moves
         cues["lights"] += [[t, t] for t in light_times]
@@ -257,10 +335,8 @@ def load(spec, base):
         data = read_json(path)
         if not isinstance(data, dict) or data.get("schema_version") != "model3d-light-keys/0.1":
             raise PipelineError(f"cues.light_keys は model3d-light-keys/0.1 にしてください: {spec['light_keys']}")
-        cues["grid"] = {"period": float(data["grid"]["period"]), "k0_time": float(data["grid"]["k0_time"])}
+        cues["grid"] = _grid(data.get("grid"), f"cues.light_keys（{spec['light_keys']}）.grid")
         cues["sources"].append({"kind": "light_keys", "path": str(spec["light_keys"]), "sha256": sha256(path)})
-    if cues["grid"] is not None and not cues["grid"]["period"] > 0:
-        raise PipelineError("cues の拍の period は正の秒にしてください")
     if offset:                                         # cue の時刻 → クリップの時刻
         cues["cuts"] = [t - offset for t in cues["cuts"]]
         cues["moves"] = [[a - offset, b - offset] for a, b in cues["moves"]]

@@ -5,8 +5,8 @@ import time
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, resolve_path, sha256
-from . import StepResult, number, register
-from . import execution
+from . import StepResult, execution, finish_parameters, number, register
+from .parameter_schema import parameters
 
 TITLE_PARAMETERS = {"frames_dir", "range", "fps", "out_dir", "start", "fade_in", "reference_width", "shadow", "layers"}
 LAYER_KEYS = {"text", "image", "font", "variation", "size", "color", "stroke", "stroke_color", "tracking", "glow", "center", "rise",
@@ -169,7 +169,7 @@ def _frames(inputs, parameters, context):
 
 
 @register("render.title", inputs=("frames",), outputs=("frames", "report"), cacheable=False,
-          capability=execution.LOCAL,
+          capability={**execution.LOCAL, **parameters(finish_parameters.TITLE)},
           summary="描いたコマ（frames の model3d-frames/0.1 か、frames_dir と range の T）に、題字の層（文字か画像）を重ねて、別のフォルダへ書く。"
                   "窓の秒（T = 1 が 0 秒）の start から fade_in 秒で、なめらかに浮かび上がる（rise 画素ぶん上がりながら）。文字は書体と形（可変の書体）・"
                   "大きさ・色・縁取り・字送り、層ごとに光り（glow）、全体に影。画像の層には、影と光りが広がる透けた余白を足す。"
@@ -179,8 +179,8 @@ def _frames(inputs, parameters, context):
                   "frames は書いたコマの一覧（model3d-frames/0.1。render.assemble の入力になる）。"
                   "書体・画像・コマのフォルダは隠れた入力なので再利用しない（毎回実行）")
 def title_frames(inputs, parameters, outputs, context):
-    from PIL import Image
     import numpy as np
+    from PIL import Image
 
     from .. import contracts, title
     unknown = set(parameters) - TITLE_PARAMETERS

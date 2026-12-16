@@ -6,10 +6,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from model3d import eye_check
 from model3d.io import atomic_json
+from PIL import Image
 
 EYES = (-0.035, 0.035)
 EYE_Z = 1.30

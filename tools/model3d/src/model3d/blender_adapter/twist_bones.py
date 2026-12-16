@@ -31,10 +31,10 @@ VRMC_node_constraint に対応しないアプリでは、足した骨が動か�
 なることを確かめた（docs/model3d.md）。CI には Blender が無い（重みの分け方はテストする）。
 """
 import argparse
-from dataclasses import dataclass
 import json
 import os
 import sys
+from dataclasses import dataclass
 
 import numpy as np
 

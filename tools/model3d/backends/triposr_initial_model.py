@@ -124,7 +124,7 @@ def main(argv=None):
     from PIL import Image
     from torchmcubes import marching_cubes
     sys.path.insert(0, str(args.source.resolve()))
-    from tsr.system import TSR   # noqa: E402 - 固定 commit の TripoSR
+    from tsr.system import TSR  # noqa: E402 - 固定 commit の TripoSR
 
     started = time.perf_counter()
     torch.set_num_threads(args.threads)

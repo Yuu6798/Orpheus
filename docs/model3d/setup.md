@@ -1,0 +1,146 @@
+# 初期モデルと外部ツール
+
+[model3d の目次](../model3d.md#目的別の分冊)  /  [操作の索引](../model3d.md#操作の索引)
+
+初期生成、Blender・VRM Add-on の準備、検査の前提。
+
+## 入出力の一覧
+
+| 操作 | 入力 → 出力 | 内容 |
+|---|---|---|
+| `generate.prepare_reference` | image → prepared, metadata | 設定画（RGBA）を前景の矩形で切り出し（互換のため最後の行と列は含まない）、正方形の中央に置き、`foreground_ratio`（既定 0.85）で余白を足し、アルファを灰色 0.5 に合成した RGB の PNG にする |
+| `generate.initial_model` | image → mesh, record, prepared | 前処理 → `backend`（生成器の設定）の別プロセス → OBJ を読む → 検査 → 記録。`resolution`・`density_threshold`・`seed` を渡す。**常に needs_review**。再利用しない |
+| `generate.inspect_initial_model` | mesh → report | 頂点・三角形・有限・bounds・連結成分・閉じているか・巻き方・頂点色・実寸の校正。[独立照合の条件](verification.md#実素材による独立照合の確認2026-11-27)を参照。 |
+
+## 設定画から初期モデルを生成する
+
+設定画（RGBA 1 枚）から初期モデルを作る工程。2026-11-03 の検証（ユーザーの環境、CPU。Drive の検証記録と再現 zip）で、固定した
+公開 TripoSR（MIT）のネットワークと重みを使い、**前処理・ジョブの入出力・密度場からメッシュへの処理の再構成・元の実装との比較・
+記録を自作**した構成に実行上の裏付けが得られた。前処理は実設定画 1 件と合成 6 件で原本の関数と画素単位で一致し、形状は元の抽出と
+座標・向き付き三角形・RGBA が許容差 0 で一致した（記録の値）。この repo に入れたのはその自作の部分で、ニューラルネットと重みは入れない。
+合成 6 件の記録（sha256）は `tools/model3d/tests/data/prepare_reference_cases.json` に取り込み、移植した前処理をテストで照合している。
+
+```
+設定画 (RGBA) → generate.prepare_reference（自作）→ 生成器（別プロセス。backends/）→ OBJ → generate.initial_model が検査して記録
+```
+
+- **入力**: RGBA の設定画 1 枚、`foreground_ratio`、生成器の設定（`backend`: `tool`・`version`・`argv`・`outputs.obj`、任意で
+  `license`・`weights`・`kind`）、`density_threshold`（既定 25.0）、`resolution`（既定 128）、`seed`。
+- **出力**: 頂点色付きの mesh（JSON）と OBJ（生成器が書けば GLB も）、入力と前処理済み PNG の sha256、前処理の条件、幾何と構造の検査、
+  生成器の素性（版・重みの sha256・ライセンス・実行ファイルの sha256・argv・終了コード・秒）、`model3d-initial-model/0.1` の記録。
+- **採用の条件**: 生成が終わっただけでは採用しない。工程は常に `needs_review` で、正面・側面・背面を人が見てから、分離・形状修正・
+  リトポロジーへ渡す（`model3d accept` は run 全体の判定）。
+- **座標**: 生成器の正規化した空間のまま（実寸は未校正。`checks.scale_calibrated` が false）。preset の身長に合わせる換算は
+  `mesh.transform` で別工程として行う。
+- **生成器は別プロセスの交換可能な部品**: まず TripoSR（単一視点）で動く入口を保つ。多視点の生成器（Hunyuan3D-2mv は Tencent の
+  community license なので任意の追加）も同じ設定・検査の契約（`kind: multi_view`）で足す。InstantMesh の既定カメラ（6 視点・仰角 ±）に
+  直交三面図をそのまま差し替えられるとは判定しない。
+- **環境**: TripoSR の環境（Python 3.12・torch CPU・trimesh・torchmcubes MPL-2.0・重み約 1.68 GB）は別の仮想環境に作る。手順と固定した
+  版・sha256 は `tools/model3d/backends/README.md`。この環境（CI）では代役の生成器だけが動き、本物の生成器は**未検証**。
+
+```sh
+uv run model3d generate prepare 設定画.png prepared.png            # 前処理だけ（人が見る）
+uv run model3d generate inspect initial_model.obj --out report.json  # 生成物の検査だけ
+uv run model3d mesh compare a.obj b.obj                            # 頂点番号と面の列挙順の違いを除いて同じか
+uv run model3d mesh parts parts.npz --normals normals.npz          # 部品ごとの npz の一覧と法線の確かめ（見つけたことがあれば終了コード 1）
+uv run model3d frames compare 左のフォルダ 右のフォルダ --view view.png  # 2 つのコマの並びの画素の違い（--max-differing-pixels 0 などで合否）
+```
+
+実証したのは正面 1 枚で、背面・側面は入力から拘束していない。記録の生成物は顔・指・衣装の模様が粗く、連結成分が複数で閉じていない
+（記録の値）。リグ・ウェイト・表情・衣装物理は無い。
+
+## 検査と判断基準（設計 §10 のうち実装したもの）
+
+| 検査 | 実装 |
+|---|---|
+| 構造 | `check.structure`: 必須骨・循環・非有限値・ウェイトの正規化。mesh 入力ありの場合は頂点数・topology との整合も必須。rig だけの検査ではメッシュとの対応を保証しない |
+| 衝突 | `check.penetration` / `collision.push_out`: 貫通の数と深さ。許容値超過は `needs_review` か `failed` で、未解決のまま成功にしない |
+| 連続性 | `check.continuity`: 急跳び。点の列は外部（Blender や姿勢の推定）が書く |
+| ちらつき | `check.jitter`: 布などの頂点が前後のコマの中間からずれる量（骨から見た座標）。Blender で読む |
+| 体の太さ | `check.body_size`: 腕・脚の直径と胴の幅・厚み（初期姿勢）。測るだけで合否は出さない。Blender で読む |
+| ねじれ | `check.twist`: 骨の軸のまわりのねじれの角（コマごと）。`max_twist_deg` を渡したときだけ合否。Blender で読む |
+| 再実行 | 同じ資産・設定・環境なら同じ key で再利用され、違えば再実行される（RunRecord で比べる） |
+| 作業量 | `model3d edit` で手修正の内容・回数・時間を残す |
+| 外見・動作・書き出し（再読み込み） | 外見の採否は人（`accept`）。合成の OBJ の形状・頂点色の読み戻しは確認済み。骨・材質・アニメの往復は未実装。別試作の採用区間は 147 フレーム／30 fps（4.9 秒）で、30 秒の動作検査は未実施 |
+
+数値のしきい値は基準ケースで校正してから別メッシュに使う。点の検査の結果を全表面の無貫通へ広げない。
+
+## Blender・生成器・リギング・REA
+
+- **Blender**（`model3d blender observe --blender EXE --blend FILE --out obs.json`）: `blender_adapter/observe.py` を Blender の中で動かし、
+  オブジェクト・骨・ウェイトの要約・modifier・シェイプキーを Observation3D に書く。`model3d blender script` で任意のスクリプトを呼ぶ。
+  観測の `space` は `rest` のみ。骨は armature-local の rest 座標、`matrix_world` は現在の object-local→world 変換として意味を分けて記録する。
+  world／pose の骨座標や動作フレームは評価しない。
+  起動では、次の 2 つを渡す。
+  - `--factory-startup`: 利用者の設定・アドオン・起動用 .blend を読まず、PC ごとの差を結果に入れない。
+  - `--python-exit-code 1`: `--python` より前に置く。
+
+  起動の argv・版の記録・観測の整形は、代役のプロセスでテストした。
+  アドオン（VRM Add-on など）が要るときは `--addon` と `--extensions`（下の「Blender 5.2 と VRM Add-on」）。
+
+  2026-11-06 に、Windows の Blender 4.5.15 で次を確かめた（実測）。
+  - スクリプトの実行（終了コード 0）、例外での終了コード 1、UTF-8 のログ（日本語も）、版の記録。
+  - 既定のシーン（Camera・Cube・Light）の観測。
+  - Blender の Python は環境変数を見ない（ignore_environment）。Windows でも UTF-8 モードで動く。
+
+  2026-11-06 時点では、骨やウェイトのあるキャラの観測は未確認だった。後述の 2026-11-16 の実 VRM の観測では、131 骨を含む 242 件を契約に通している。確認範囲は各日付の記録を読む。
+  Windows で `model3d` の CLI の出力をファイルへ回すと、cp932 で書かれる（別件）。
+- **生成器・リギング**（`external.run`）: 設定 JSON（`docs/adapters.md` と同じ約束。`tool`・`version`・`argv`、任意で `license`・`weights`）。
+  **設定の argv はローカルで実行するプログラム**なので、recipe が参照する設定は自分で中身を確かめたものだけを使う（シェルは通さず、
+  実行ファイルは存在する絶対パスに限る）。Hunyuan3D-2mv・TRELLIS.2・SkinTokens などの候補は、この接続口で別プロセスとして呼ぶ想定。
+  本体はこのリポジトリに入れない。timeout で止めたときも、そこまでの出力は `external.log` に残る。
+- **REA**（`model3d rea report analysis_report.json out.json` / `model3d rea summary summary.json out.json` /
+  `model3d rea pyc evidence-summary.json out.json`）: REA 6.4.0（commit `a56f7bb6…`）の解析報告と実験の集計、6.8 系の
+  parsePythonPyc の根拠（TripoSR の 8 ファイル・84 code object の記号と位置）を、工程の `evidence`（observed / inferred / unknown /
+  unavailable）に写す。pyc の根拠は、REA が確かめた記号（rea）と人が原本を読んだ契約（oss）を分けて写す。
+  coverage が unknown のグラフは unknown のまま。集計に比較の結果（`final_all_pass` か `passed`/`total`）が無いツールの比較は
+  unknown にし、観測にしない。REA の JS/TS 意味解析と 6.8 系 Python code object の構造解析は区別する。3D 専用の provider は無く、
+  この CLI は保存済みの解析結果を変換する入口であり、REA 本体の解析実行や制作工程の自動回復は行わない。
+- 2026-11-03 の再構成の実験一式（Blockbench の原本・再構成コード・REA の生出力）は**リポジトリに入れない**。Blockbench 由来の部分が
+  GPL-3.0-or-later で、このリポジトリの LICENSE（Apache-2.0、2026-11-06 に決定）での配布と両立しないため。JSCAD（MIT）の原本出力の合成部品だけをテストに取り込んだ。
+
+## Blender 5.2 と VRM Add-on
+
+2026-11-16 に、ユウが 3D の道筋の基準を **VRM と Blender 5.2** に決めた（これまでの制作で、VRM と Blender 5.2 で作った 2 作目の
+VRM のダンスの成果物がいちばんよかったため）。キャラは VRM（人型の骨の割り当て・MToon の材質・揺れもの）で持ち、Blender 5.2 と
+VRM Add-on で動かす。今ある Blender の工程は 4.5.15 で確かめたもので、5.2 で確かめたものは下に書いたものだけ。
+
+**アドオンを有効にして起動する**:
+- CLI は `model3d blender observe|script` の `--addon MODULE`（くり返し可）と `--extensions DIR`。
+- 工程は `blender.run_script` の `addons`（モジュール名の並び）と `blender_extensions`（recipe からの相対パスも可。
+  `model3d run --tool blender_extensions=DIR` でも渡せる）。
+- 利用者の設定は読まない（`--factory-startup` のまま）。.blend を読む前に、前置き（`--python-expr`）で挙げたアドオンだけを有効にする。
+  有効にならなければ、.blend を読む前に終了コード 1 で止まり、工程は失敗する。
+- 拡張機能（Blender 4.2 以降）のモジュール名は `bl_ext.<リポジトリ>.<id>`。手元のフォルダに入れた VRM Add-on は `bl_ext.user_default.vrm`
+  （`<フォルダ>/user_default/vrm/`）。フォルダは環境変数 `BLENDER_USER_EXTENSIONS` で Blender に渡す。
+- 記録（工程の観測と CLI の出力）に、アドオンのモジュール名・版・ライセンス（拡張機能の `blender_manifest.toml` から読む）と、
+  拡張機能のフォルダが残る。
+
+**確かめたこと**（Windows の Blender 5.2.4 LTS と VRM Add-on 4.10.5、2026-11-16。実測）:
+- 前置きで VRM Add-on が有効になり、VRM のキャラの .blend（骨 131 本）で人型の骨の割り当て（`vrm_addon_extension.vrm1.humanoid`）が
+  読めた。同じ .blend の観測（`model3d blender observe`。骨とウェイトのあるキャラを本物の Blender で観測したのは初めて）は 242 件の事実で、
+  Observation3D の契約に通った。
+- 無いアドオンを挙げると、.blend を読む前に終了コード 1 で止まった。
+- 利用者の設定のファイル（userpref.blend）は書かれなかった。拡張機能のフォルダには、Blender が `.cache/compat.dat` を書く。
+  共有の設定のフォルダを指さず、写しを指す。
+- Blender の起動引数 `--addons` でも有効にはなるが、利用者の設定の一覧に載らないので、VRM Add-on の読み込みの後の処理が
+  「No add-on preferences for bl_ext.user_default.vrm」のエラーを出した。前置きで有効にするのはそのため。
+- `motion.retarget` を、2 作目の VRM のダンスと同じ入力（720 コマ・骨 131 本。骨の名前を Mixamo 式に付け替えた作業コピー）と
+  同じ設定で、Blender 5.2.4 で回した。Blender 4.5.15 で作った採用版と、pose の npz の骨の行列（全コマ・全部の骨）と基本の姿勢
+  （rest・tail）はバイト単位で同じ、直したコマ（27）と検査の要約も同じだった。world と frames は値が同じで型だけが違う
+  （5.2.4 では float32 と int64。4.5.15 では float64 と int32。Blender に入っている numpy の版の違い）。アドオンは要らない。
+  かかった時間は約 9 分（同時に別の検査を回していたので、4.5.15 と速さは比べていない）。
+
+**版の違い**（Blender 5.2.4 で確かめた）:
+- EEVEE の名前は `BLENDER_EEVEE`（4.2〜4.5 は `BLENDER_EEVEE_NEXT`。5.2.4 で `BLENDER_EEVEE_NEXT` を入れると TypeError）。
+- 合成は `scene.compositing_node_group`（`scene.node_tree` は無い）。
+- アクションの F カーブは層（`layers` → `strips` → `channelbags`）からだけ読める（`Action.fcurves` は無い）。
+- `render.stage` は、5.x では舞台を組む前に止まる（EEVEE の名前と合成の API が変わったため。描き方は 4.5.15 でだけ確かめた）。
+  5.2 で舞台ごと描くときは `render.show`（[演出版を 1 回で描く](show.md#演出版を-1-回で描くrendershow)）、要素別に描くときは簡易描画の `render.passes`（[要素別に描く](passes.md#要素別に描く)）を使う（どちらも 5.2.4 で確かめた）。
+
+短尺の VRM ダンス制作では、`motion.retarget`・`motion.ground_feet`・`motion.push_hands`・`motion.twist_split` に 4.5.15 を使い、
+`vrm.apply_motion` と `vrm.bake_springs` は VRM Add-on 用の拡張機能フォルダを渡して 5.2.4 で実行した。段ごとに実行ファイルを指定できるので、
+前半で作った .blend を後半に渡せる。版を変える場合は、各工程の実行記録と下見で確認する。
+
+**ライセンス**: VRM Add-on 4.10.5 のライセンス表記は MIT と GPL-3.0-or-later の両方（`blender_manifest.toml`）。model3d は外の道具として
+Blender の中で呼ぶだけで、アドオンのコードは写さない（このリポジトリは Apache-2.0）。アドオン本体もリポジトリに入れない。

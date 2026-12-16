@@ -1,8 +1,8 @@
 """能力カタログの公開入口。
 
-実装本体は ``_capability_catalog_impl`` に置き、この入口で optional component の
-未導入と、導入済みパッケージの破損を厳密に区別する。テストや既存利用者が
-差し替えてきた内部フックも、この入口を通して実装本体へ渡す。
+実装本体は ``_capability_catalog_impl`` に置く。任意のパッケージが未導入か、
+導入済みで一部が欠けているかの区別も実装本体と共用する。テストや既存の
+利用者が差し替えてきた内部フックは引き続きこの入口から使える。
 """
 from __future__ import annotations
 
@@ -54,15 +54,15 @@ MV_RUNTIME.update({
     ("song",): {"external_process": "always", "tools": ["ffmpeg"],
                 "external_process_note": "ローカルで音源を正規化し、動画の書き出しと再検査をする"},
     ("render",): {"network": "environment-dependent", "external_process": "always",
-                  "tools": ["node", "remotion", "browser", "ffmpeg", "ffprobe"],
+                  "tools": ["node", "remotion", "remotion-ffmpeg", "browser", "ffmpeg", "ffprobe"],
                   "network_note": "Chrome Headless Shellが未取得でORPHEUS_BROWSERも未指定の初回はRemotionがブラウザーを取得し得る",
                   "external_process_note": "Node/Remotionで描画し、FFmpeg/FFprobeで動画と音声を検証する"},
     ("preview",): {"network": "environment-dependent", "external_process": "always",
-                   "tools": ["node", "remotion", "browser", "ffmpeg", "ffprobe"],
+                   "tools": ["node", "remotion", "remotion-ffmpeg", "browser", "ffmpeg", "ffprobe"],
                    "network_note": "管理ブラウザーが未取得でORPHEUS_BROWSERも未指定の初回はRemotionがブラウザーを取得し得る",
                    "external_process_note": "--studioではRemotion Studioとbrowser、通常previewでは描画とFFmpeg/FFprobe検証を使う"},
     ("resume",): {"network": "environment-dependent", "external_process": "opt-in",
-                  "tools": ["node", "remotion", "browser", "ffmpeg", "ffprobe"],
+                  "tools": ["node", "remotion", "remotion-ffmpeg", "browser", "ffmpeg", "ffprobe"],
                   "network_note": "再描画が必要で管理ブラウザーが未取得の場合はRemotionがブラウザーを取得し得る",
                   "external_process_note": "必要入力が揃い、同一renderのcacheが無いか無効な場合に描画と検証を再開する"},
     ("run-adapter",): {"network": "recipe-defined", "external_process": "always",
@@ -136,20 +136,7 @@ _score = _impl._score
 _ORIGINAL_MV_CAPABILITIES = _impl._mv_capabilities
 
 
-def _component_failure(error: Exception, missing_modules: set[str]) -> tuple[str, str]:
-    """トップレベルのoptional package自体が無いときだけ ``missing`` にする。
-
-    ``model3d`` はあるが ``model3d.ops`` が無い、または依存moduleが無い場合は、
-    導入済みcomponentが不完全なので ``broken`` とする。
-    """
-    roots = {name.split(".", 1)[0] for name in missing_modules}
-    missing = isinstance(error, ModuleNotFoundError) and error.name in roots
-    return ("missing" if missing else "broken"), f"{type(error).__name__}: {error}"
-
-
-# private実装はこの公開入口専用なので、一時差し替えではなく安定した判定関数を設定する。
-# これにより複数threadから同時にカタログを作っても、復元順で判定が変わらない。
-_impl._component_failure = _component_failure
+_component_failure = _impl._component_failure
 
 
 def _unknown_effects(item, *, domain):
@@ -300,9 +287,9 @@ def build_catalog(*, runtime: bool = True) -> dict[str, Any]:
                 capabilities.append(item)
                 by_id[item["id"]] = item
     capabilities.sort(key=lambda item: item["id"])
-    workflows = []
+    workflows: list[dict[str, Any]] = []
     for raw in WORKFLOWS:
-        item = copy.deepcopy(raw)
+        item = copy.deepcopy(dict(raw))
         item["availability"] = _workflow_availability(item, by_id)
         if not resources.SOURCE_TREE:
             item["starters"] = _installed_starters(item) if item["availability"]["available"] else []

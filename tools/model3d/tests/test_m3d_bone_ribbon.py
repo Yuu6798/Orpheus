@@ -1,7 +1,6 @@
 """model3d.bone_ribbon（骨格軌跡連動 3D 光リボン生成）の単体テスト。"""
 import numpy as np
 import pytest
-
 from model3d.bone_ribbon import build_ribbon_topology, compute_ribbon_vertices
 from model3d.io import ToolError
 

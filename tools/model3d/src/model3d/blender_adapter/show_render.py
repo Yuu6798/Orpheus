@@ -40,7 +40,6 @@ PNG の RGB 8 ビット。.blend から引き継ぐと絵をすり替えうる�
 import argparse
 import importlib.util
 import json
-import math
 import os
 import re
 import sys
@@ -342,7 +341,7 @@ def version_problem(version):
 
 def main(argv=None):
     import bpy  # Blender の中でだけ使える
-    from mathutils import Matrix, Vector
+    from mathutils import Matrix
 
     problem = version_problem(bpy.app.version)
     if problem:

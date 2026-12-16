@@ -6,10 +6,9 @@ import subprocess
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from model3d.io import ToolError, atomic_json, sha256
 from model3d.ops import assemble_ops, video_ops
+from PIL import Image
 
 imageio_ffmpeg = pytest.importorskip("imageio_ffmpeg")
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()

@@ -78,7 +78,8 @@ def test_quiet_tails_below_the_floor_do_not_count():
     assert audio_end.measure(loud)["cut_while_sounding"]                           # 最後の窓まで鳴っている
     silent = audio_end.measure(np.zeros(rate, np.float32))
     assert silent["end_s"] == 0.0 and silent["peak_dbfs"] is None and silent["digital_silence_from_s"] == 0.0
-    for kwargs, word in (({"window_s": 0}, "window"), ({"floor_db": 3}, "floor-db")):
+    for kwargs, word in (({"window_s": 0}, "window"), ({"floor_db": 3}, "floor-db"),
+                         ({"window_s": float("inf")}, "window"), ({"floor_db": float("-inf")}, "floor-db")):
         with pytest.raises(PipelineError, match=word):
             audio_end.measure(loud, **kwargs)
 
@@ -120,6 +121,7 @@ def test_the_gate_reports_how_long_the_picture_stays_after_the_sound(tmp_path):
 def test_a_late_audio_stream_is_measured_on_the_picture_timeline(tmp_path):
     """音の流れが映像より 2 秒遅れて始まる動画（mp4 の編集リスト）: 音の終わりは映像の最初のコマから数える（Codex の指摘）。"""
     import subprocess
+
     from mv_pipeline import media
     song = _wav(tmp_path / "song.wav", [(2.5, 0.5), (2.5, 0.0)])
     aligned = _video(tmp_path, song, 5.0)
@@ -138,6 +140,7 @@ def test_a_late_audio_stream_is_measured_on_the_picture_timeline(tmp_path):
 @pytest.mark.parametrize("parts,expected", [([(2.0, 0.5)], "warn"), ([(1.5, 0.5), (0.5, 0.0)], "pass")])
 def test_system_and_bundled_decoders_agree_on_tail_decision(tmp_path, monkeypatch, parts, expected):
     import shutil
+
     from mv_pipeline.ffmpeg_runtime import bundled_ffmpeg
     bundle, system = bundled_ffmpeg(), shutil.which("ffmpeg")
     if not bundle or not system or bundle == system:

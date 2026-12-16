@@ -1,7 +1,6 @@
 """メッシュの操作: 読み込み、押し出し、結合、変形、面領域の切り出し、法線のならし、OBJ 書き出し。"""
 from ..io import ToolError, atomic_json, atomic_npz, read_json
-from . import StepResult, number, register, require, selected
-from . import mesh_parameters, starter_parameters
+from . import StepResult, mesh_parameters, number, register, require, selected, starter_parameters
 
 SMOOTH_PARAMETERS = {"iterations", "weld"}
 FILL_PARAMETERS = {"max_sides", "cap", "orient", "part"}
@@ -85,6 +84,7 @@ def mesh_smooth_normals(inputs, parameters, outputs, context):
                   "{部品の名前: 整数}（全部の部品を書く）。weld は npz の単位（m）で、既定 1e-5")
 def mesh_smooth_part_normals(inputs, parameters, outputs, context):
     import numpy as np
+
     from ..mesh import Mesh, face_edges, read_all_parts, smooth_normals
     require(inputs, ("parts",), "mesh.smooth_part_normals")
     _check_smooth(parameters, "mesh.smooth_part_normals")
@@ -179,6 +179,7 @@ TRANSFER_PARAMETERS = {"max_distance", "cell"}
                   "同じ座標にあるものとし、合わせ直さない")
 def mesh_transfer_parts(inputs, parameters, outputs, context):
     import numpy as np
+
     from .. import transfer
     require(inputs, ("source", "target"), "mesh.transfer_parts")
     unknown = set(parameters) - TRANSFER_PARAMETERS

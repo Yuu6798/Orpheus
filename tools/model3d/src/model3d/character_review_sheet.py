@@ -1,12 +1,11 @@
 """Six body-relative views of each event, with local links to the unscaled evidence."""
+import math
 from collections.abc import Mapping, Sequence
 from html import escape
-import math
 from pathlib import Path
 from urllib.parse import quote
 
 from .io import ToolError
-
 
 VIEW_LABELS = {
     "left-front": "左斜め前 45°", "left": "左真横 90°", "left-back": "左斜め後ろ 135°",

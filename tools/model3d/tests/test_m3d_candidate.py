@@ -2,15 +2,13 @@
 悪い設定（代役の Blender）を確かめる。3 作目の VRM のダンスの候補での突き合わせ（台本と同じ数・同じ絵）は docs/model3d.md
 （リポジトリ外の素材なので CI には無い）。"""
 import json
-from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from m3d_helpers import stand_in_executable
 from model3d import mesh_slices
 from model3d.io import ToolError
+from PIL import Image
 
 
 def _box(x0, x1, y0, y1, z0, z1):

@@ -30,18 +30,18 @@ import PIL
 from PIL import Image
 
 from .. import media
-from ..encode import FADE_IN_S, FADE_OUT_S, audio_filter, ffmpeg_command, partial_path, write_video  # noqa: F401（以前の置き場所）
+from ..encode import FADE_IN_S, FADE_OUT_S, audio_filter, ffmpeg_command, partial_path, write_video  # noqa: F401  # （以前の置き場所）
 from ..io import PipelineError
 from . import VARIANTS, camera, layers, light, spec_layers, timeline
 from . import look as fxlook
 from .assets import Assets, load_assets, resolve_pivot
 from .color import soft_add, to_srgb8
-from .spec import scaled_size   # 以前の置き場所（dance の compose と同じもの）
+from .spec import Spec, scaled_size  # 以前の置き場所（dance の compose と同じもの）
 
 
 @dataclass
 class Context:
-    spec: object
+    spec: Spec
     size: tuple
     assets: Assets
     path: camera.CameraPath
@@ -84,7 +84,6 @@ class Context:
 
     def variant_notes(self):
         """版ごとの {features: 有効な機能, empty: その機能が spec に無く base と同じ映像か}（manifest 用）。"""
-        data = self.spec.data
         base = ["camera"] + (["depth_parallax"] if self.assets.depth is not None and self.path.has_depth_motion else [])
         base += ["look"] if self.look is not None else []     # look は全 4 版に同じものが掛かる
         base += ["overlays"] if self.overlays else []          # overlays も全 4 版に同じものを重ねる
@@ -149,7 +148,7 @@ def prepare(spec, scale=1.0, size=None):
 def frame(ctx, t, variant):
     """時刻 t・版 variant の 1 フレームを uint8 (H, W, 3) RGB で返す。ctx は変更しない。"""
     if variant not in VARIANTS:
-        raise PipelineError(f"unknown variant {variant!r}; choose from {', '.join(VARIANTS)}")
+        raise PipelineError(f"描画の種類（variant）に {variant!r} は使えません。{', '.join(VARIANTS)} から選んでください。")
     use_layers = ctx.has_layers and variant in ("layers", "both")
     active = light.levels(ctx.lights, t) if ctx.has_lights and variant in ("light", "both") else []
     linear = _layered(ctx, t, active) if use_layers else _flat(ctx, t, active)

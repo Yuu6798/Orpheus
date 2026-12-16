@@ -10,16 +10,13 @@
   記録の review は常に needs_review で、正面・側面・背面を人が見てから、分離・形状修正・リトポロジーへ渡す。
 - 座標の実寸は未校正（生成器の正規化した空間）。units の欄は仮で、checks.scale_calibrated が false のまま。
 """
-import math
 from pathlib import Path
 
 import numpy as np
 
-from . import contracts
+from . import PACKAGE_DIR, contracts
 from .io import ToolError, now, sha256
-from .mesh import Mesh, canonical_signature
-
-from . import PACKAGE_DIR
+from .mesh import canonical_signature
 
 # wheel はデモの代役だけをパッケージ内に同梱する。作業ディレクトリから実行ファイルを探さない。
 BACKENDS_DIR = PACKAGE_DIR / "backends"
@@ -107,6 +104,7 @@ def save_rgba(array, path):
 def standin_config(python=None):
     """生成器の代役（backends/standin_initial_model.py）を呼ぶ設定。デモとテスト用。"""
     import sys
+
     from . import VERSION
     script = BACKENDS_DIR / "standin_initial_model.py"
     if not script.is_file():

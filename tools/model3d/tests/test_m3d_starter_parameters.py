@@ -1,9 +1,8 @@
 """利用者が手にする 2 種のデモと、カタログに渡す引数の記述を照合する。"""
 import json
 
-from jsonschema import Draft202012Validator
 import pytest
-
+from jsonschema import Draft202012Validator
 from model3d import demo, generate, ops
 
 

@@ -3,10 +3,9 @@ import hashlib
 from pathlib import Path
 
 import pytest
-from PIL import Image
-
 from model3d import executor
 from model3d.io import atomic_json, read_json
+from PIL import Image
 
 
 def manifest(tmp_path, name, colors, *, face=False):

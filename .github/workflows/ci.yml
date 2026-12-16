@@ -47,6 +47,18 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - name: Install and run the wheel with locked dependencies
         run: python .github/check-distribution.py
+      # The adapter's retry validates the audio using the platform ffprobe from Remotion.
+      - name: Set up Node.js 22 for the audio adapter
+        if: runner.os != 'Linux'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Install the locked platform tools for the audio adapter
+        if: runner.os != 'Linux'
+        run: corepack pnpm install --frozen-lockfile
+      - name: Exercise adapter and encoder timeouts on Windows and macOS
+        if: runner.os != 'Linux'
+        run: uv run --locked pytest -q -rs --tb=short tests/test_process_timeout.py tests/test_encode_timeout.py
       - name: Open the Windows launcher without showing a window
         if: runner.os == 'Windows'
         shell: cmd
@@ -85,7 +97,7 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
 
-      # --locked: uv.lock が pyproject.toml と食い違えば更新せず失敗する。dev group (pytest) は既定で入る。
+      # --locked は依存関係のずれを検出する。dev グループには pytest・Ruff・ty を含む。
       - name: Install (locked)
         run: uv sync --locked --extra analysis --extra fx --extra model3d
 
@@ -93,15 +105,23 @@ jobs:
       - name: Install system FFmpeg
         run: |
           if ! command -v ffmpeg; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends ffmpeg
+            bash .github/install-ubuntu-packages.sh ffmpeg
           fi
           ffmpeg -version
 
       - name: Build historical output references on this runner
         run: bash .github/prepare-golden-references.sh
 
-      # lint は ruff 設定の導入 (別 PR) 後に追加する。
+      - name: Check Python with Ruff
+        run: uv run --no-sync ruff check
+
+      - name: Check src types for Linux, macOS and Windows
+        run: |
+          for platform in linux darwin win32; do
+            echo "ty $platform Python $UV_PYTHON"
+            uv run --no-sync ty check --error-on-warning --python-version "$UV_PYTHON" --python-platform "$platform"
+          done
+
       - name: Test
         run: |
           uv run --no-sync pytest -q -rs --tb=short -m "not blender" --junitxml="$RUNNER_TEMP/python-tests.xml"
@@ -233,11 +253,10 @@ jobs:
   render-smoke:
     # 合成素材 (mv demo) で Python -> Remotion -> MP4 -> verify の一気通貫を実描画する。
     # 画素/フォント一致は検証しない (technical_pass = 構造検査のみ)。
-    # 初回 runner で Chrome Headless Shell が起動するか未確認のため、結果は失敗しても CI 全体を落とさない。
+    # Chrome の取得、描画、再検査、完了確認のいずれの失敗も CI の失敗にする。
     needs: [python, node]
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    continue-on-error: true
     env:
       UV_PYTHON: '3.12'
       UV_PYTHON_DOWNLOADS: never
@@ -358,9 +377,7 @@ jobs:
         run: uv sync --locked --extra model3d
 
       - name: Install headless graphics support
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends xvfb xauth libegl1 libgl1-mesa-dri mesa-vulkan-drivers
+        run: bash .github/install-ubuntu-packages.sh xvfb xauth libegl1 libgl1-mesa-dri mesa-vulkan-drivers
 
       - name: Cache Blender and VRM release archives
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

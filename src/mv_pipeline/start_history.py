@@ -1,10 +1,10 @@
 """Pick local song projects, save revisions, or restore one revision for another edit."""
 
-from pathlib import Path
 import queue
 import secrets
 import threading
 import tkinter as tk
+from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from . import song_history
@@ -179,7 +179,8 @@ class HistoryDialog:
         self.field.xview_moveto(1)
 
     def latest(self):
-        self.add_project(Path(self.app.result["project"]))
+        if self.stop is None and self.app.result:
+            self.add_project(Path(self.app.result["project"]))
 
     def choose(self):
         folder = filedialog.askdirectory(parent=self.window, title="保管する試写フォルダー", mustexist=True)
@@ -190,7 +191,10 @@ class HistoryDialog:
         self.start("add", lambda progress: song_history.source_summary(folder, progress))
 
     def discard(self):
-        index = self.items.curselection()[0]
+        selection = self.items.curselection()
+        if self.stop is not None or self.mode != "pack" or not selection:
+            return
+        index = selection[0]
         del self.sources[index]
         self.refresh(index)
 
@@ -203,7 +207,11 @@ class HistoryDialog:
             self.start("open", lambda progress: _verified(Path(selected), progress))
 
     def perform(self):
+        if self.stop is not None:
+            return
         if self.mode == "pack":
+            if not self.sources:
+                return
             path = filedialog.asksaveasfilename(parent=self.window, title="新しい履歴ファイルの保存先",
                                                defaultextension=".orpheus", filetypes=[("試写の履歴", "*.orpheus")],
                                                confirmoverwrite=False)
@@ -216,16 +224,25 @@ class HistoryDialog:
 
                 self.start("pack", save)
         else:
-            dest = filedialog.askdirectory(parent=self.window, title="復元先の新しいフォルダーを作る場所", mustexist=True)
-            if not dest:
+            selection = self.items.curselection()
+            summary = self.summary
+            if not selection or summary is None:
                 return
-            archive = Path(self.summary["archive"])
-            revision = self.items.curselection()[0] + 1
+            archive = Path(summary["archive"])
+            stamp = self.stamp
+            dest = filedialog.askdirectory(parent=self.window, title="復元先の新しいフォルダーを作る場所", mustexist=True)
+            if not dest or self.stop is not None:
+                return
+            if self.mode != "restore" or self.summary is not summary or self.items.curselection() != selection:
+                self.changed()
+                self.status.configure(text="選択が変わりました。復元する版を確認し、もう一度復元してください。", fg=GOLD)
+                return
+            revision = selection[0] + 1
             out = Path(dest) / f"Orpheus-{revision:02}-{secrets.token_hex(3)}"
             self.restored = None
 
             def restore(progress):
-                if _stamp(archive) != self.stamp:
+                if _stamp(archive) != stamp:
                     raise PipelineError("検査後に履歴が変わりました。もう一度開いてください。")
                 return song_history.restore(archive, revision, out, progress)
 
@@ -233,10 +250,14 @@ class HistoryDialog:
 
     def open_folder(self):
         import webbrowser
+        if self.stop is not None or self.restored is None:
+            return
         if not webbrowser.open(self.restored.as_uri()):
             messagebox.showinfo("復元先", str(self.restored), parent=self.window)
 
     def edit(self):
+        if self.stop is not None or self.restored is None:
+            return
         self.close()
         self.app.result = {"project": str(self.restored), "review_page": str(self.restored / "review.html")}
         self.app.result_font = ""
@@ -246,7 +267,7 @@ class HistoryDialog:
     def start(self, action, operation):
         if self.stop is not None:
             return
-        self.stop = threading.Event()
+        stop = self.stop = threading.Event()
         for control in self.controls:
             control.configure(state="disabled")
         self.items.configure(state="disabled")
@@ -257,7 +278,7 @@ class HistoryDialog:
         self.status.configure(text="ファイルを確認しています", fg=MINT)
 
         def progress(message):
-            if self.stop.is_set():
+            if stop.is_set():
                 raise PipelineError("中止しました。")
             self.queue.put(("progress", message.removeprefix("[history] ")))
 
@@ -280,10 +301,11 @@ class HistoryDialog:
                 self.window.after(60, self.poll)
                 return
             if event == "progress":
-                if not self.stop.is_set():
+                if self.stop is not None and not self.stop.is_set():
                     self.status.configure(text=data)
                 continue
             self.stop = None
+            self.cancel.configure(state="disabled")
             self.cancel.pack_forget()
             for control in self.controls:
                 control.configure(state="normal")
@@ -310,6 +332,8 @@ class HistoryDialog:
             return
 
     def cancel_run(self):
+        if self.stop is None:
+            return
         self.stop.set()
         self.cancel.configure(state="disabled")
         self.status.configure(text="中止を受け付けました。次の確認までお待ちください。", fg=GOLD)

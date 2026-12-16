@@ -11,8 +11,8 @@ import os
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, read_json
-from . import StepResult, register, require
-from . import execution
+from . import StepResult, execution, gesture_parameters, register, require
+from .parameter_schema import parameters
 
 SAMPLE_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "animation_sample.py"
 EVIDENCE_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "animation_evidence.py"
@@ -27,7 +27,7 @@ def _parameters():
 
 
 @register("check.animation", inputs=("blend", "expected"), outputs=("report", "table", "sheet", "expected_table"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(gesture_parameters.ANIMATION)},
           summary="動きを付けた .blend（VRM の人型の骨）を全コマ調べて、破綻の候補を出来事（信号・場所・最初と最後のコマと秒・いちばん大きい"
                   "コマと値と位置）にまとめる。静的: 腕が胴・頭・脚に入る、腕どうし・脚どうしの重なり、体が布（揺れものの骨で動くメッシュ）を"
                   "突き抜ける、兄弟鎖の布の辺が伸びる、髪が肩・上腕・胸上部に入る（hair: true）、足が床より下、手首の曲げとねじれ・"
@@ -221,7 +221,7 @@ def _fault(fault, k):
 
 
 @register("motion.inject_faults", inputs=("blend",), outputs=("blend", "expected", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(gesture_parameters.INJECT_FAULTS)},
           summary="きれいな動きの .blend に、決まったコマでわざと破綻を入れて別の .blend に書き、入れた物の一覧（expected）を書く。"
                   "check.animation が入れた破綻を入れたコマで見つけるかを確かめる、正解の分かっている試験の素材を作る。破綻ごとに、骨"
                   "（bone か人型の役割 role）・コマ・入れ方（local: 骨の中の軸の回り、world: 付け根のまわりの世界の軸の回り、shift: 付け根を"

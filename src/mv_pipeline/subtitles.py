@@ -33,13 +33,16 @@ SRT・WebVTT を書くときだけ（LRC は歌い出し・歌い終わりのま
 
 形式 subtitles-export/0.1 の記録は contracts/ の外（この module が正）。
 """
+import hashlib
 import os
 import re
-import tempfile
+import sys
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import NotRequired, TypedDict
 
 from .io import PipelineError, atomic_json, read_json, sha256
-from .io import same_file as _same_file   # 以前の名前
+from .io import same_file as _same_file  # 以前の名前
+from .publish import stage_outputs
 
 SCHEMA = "subtitles-export/0.1"
 FORMATS = ("srt", "vtt", "lrc", "description")
@@ -51,7 +54,18 @@ _LRC = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\](.*)")
 
 # ---- 読み込み -----------------------------------------------------------------------------------
 
-def _text(value, where):
+class SourceRow(TypedDict):
+    """プレーンテキストには時刻がなく、分析中の行には本文がない場合もある。"""
+
+    id: str
+    text: str | None
+    start: float | None
+    end: float | None
+    section: NotRequired[object]
+    timing: NotRequired[str]
+
+
+def _text(value, where) -> str | None:
     """本文を 1 行ずつの空白を除いた形にする（空の行は除く）。空なら None。"""
     if value is None:
         return None
@@ -62,19 +76,24 @@ def _text(value, where):
     return text or None
 
 
-def _seconds(value, where):
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not value >= 0:
-        raise PipelineError(f"{where} の時刻は 0 以上の秒にしてください: {value!r}")
+def _time(value, where: str) -> float:
+    # Check before conversion, including integers too large for a float.
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= sys.float_info.max / 1000:
+        raise PipelineError(f"{where} を確認してください。0 以上でミリ秒に変換できる有限の秒数を指定します")
     return float(value)
+
+
+def _seconds(value, where) -> float | None:
+    return None if value is None else _time(value, where + "の時刻")
 
 
 def _from_analysis(data, field):
     if field not in ("text", "alignment_text"):
         raise PipelineError(f"analysis.json の lyrics の本文は text か alignment_text です（--field {field}）")
-    lines = []
+    lines: list[SourceRow] = []
     for number, row in enumerate(data["lyrics"]):
+        if not isinstance(row, dict):
+            raise PipelineError(f"lyrics[{number}] に本文と時刻の欄がありません")
         where = f"lyrics[{number}]（{row.get('id', number)}）"
         lines.append({"id": str(row.get("id", number + 1)), "text": _text(row.get(field), where), "section": None,
                       "start": _seconds(row.get("start_s"), where), "end": _seconds(row.get("end_s"), where),
@@ -83,7 +102,7 @@ def _from_analysis(data, field):
 
 
 def _from_lines(rows, field):
-    lines = []
+    lines: list[SourceRow] = []
     for number, row in enumerate(rows):
         if not isinstance(row, dict):
             raise PipelineError(f"行の JSON の {number} 番目が {{\"start\", \"end\", \"text\"}} の形ではありません")
@@ -105,12 +124,16 @@ def _from_lines(rows, field):
 
 
 def _from_lrc(text):
-    lines = []
-    for raw in text.splitlines():
+    lines: list[SourceRow] = []
+    for number, raw in enumerate(text.splitlines(), 1):
         found = _LRC.match(raw.strip())
         if not found:
             continue
-        t = int(found[1]) * 60 + float(found[2])
+        try:
+            seconds = int(found[1]) * 60 + float(found[2])
+        except (OverflowError, ValueError) as error:
+            raise PipelineError(f"LRC の {number} 行目の時刻が大きすぎます") from error
+        t = _time(seconds, f"LRC の {number} 行目の時刻")
         words = _text(found[3], f"LRC の [{found[1]}:{found[2]}]")
         if words is None:                    # 終わりの印（空の行）
             if lines and lines[-1]["end"] is None:
@@ -120,7 +143,7 @@ def _from_lrc(text):
     return lines
 
 
-def read_source(path, field="text"):
+def read_source(path, field="text") -> tuple[list[SourceRow], str, Path]:
     """(行の並び, 入力の種類, 読んだファイル)。行は {id, text, section, start, end, timing}（end は None のことがある）。"""
     path = Path(path)
     if path.is_dir():
@@ -158,10 +181,16 @@ def timed(lines, duration=None):
     return out, untimed
 
 
+def _check_settings(lead, tail, duration) -> None:
+    _time(lead, "--lead")
+    _time(tail, "--tail")
+    if duration is not None and _time(duration, "--duration") == 0:
+        raise PipelineError("--duration は 0 より大きい秒にしてください")
+
+
 def cues(rows, lead=LEAD_S, tail=TAIL_S, duration=None):
     """[(出る, 消える, 本文)] と注意の文。式は実制作の公開準備の字幕と同じ（重ねない。消える時刻は次の字幕の出る時刻まで）。"""
-    if not lead >= 0 or not tail >= 0:
-        raise PipelineError(f"--lead と --tail は 0 以上にしてください: {lead}, {tail}")
+    _check_settings(lead, tail, duration)
     out, warnings = [], []
     for index, row in enumerate(rows):
         a = row["start"] - lead
@@ -187,7 +216,7 @@ def cues(rows, lead=LEAD_S, tail=TAIL_S, duration=None):
 # ---- 書き出しの形 ---------------------------------------------------------------------------------
 
 def _milliseconds(t):
-    return int(round(t * 1000))
+    return round(_time(t, "字幕の時刻") * 1000)
 
 
 def srt_time(t):
@@ -203,7 +232,7 @@ def vtt_time(t):
 
 
 def _centiseconds(t):
-    return int(round(t * 100))
+    return round(_time(t, "LRC の時刻") * 100)
 
 
 def lrc_time(t):
@@ -265,17 +294,14 @@ def description(lines, heading=DESCRIPTION_HEADING):
 
 # ---- 実行 ------------------------------------------------------------------------------------------
 
-def _write_bytes(path, data):
-    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+def _publish(record_path: Path, record: dict, changes: dict[Path, bytes]) -> None:
+    with stage_outputs([*changes, record_path], prefix=".subtitles-") as tmp:
+        for target, payload in changes.items():
+            with (tmp / target.name).open("xb") as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+        atomic_json(tmp / record_path.name, record)
 
 
 def _stem(name, path, kind):
@@ -293,8 +319,7 @@ def export(source, out, name=None, formats=("srt", "vtt", "lrc"), field="text", 
     unknown = [f for f in formats if f not in FORMATS]
     if unknown or not formats:
         raise PipelineError(f"--formats は {', '.join(FORMATS)} から選んでください: {', '.join(unknown) or '（空）'}")
-    if duration is not None and not duration > 0:
-        raise PipelineError(f"--duration は 0 より大きい秒にしてください: {duration}")
+    _check_settings(lead, tail, duration)
     if vtt_settings and ("\n" in vtt_settings or "\r" in vtt_settings or "-->" in vtt_settings):
         raise PipelineError(f"--vtt-settings は 1 行の設定にしてください（改行と --> は WebVTT の字幕の区切りを壊します）: {vtt_settings!r}")
     lines, kind, path = read_source(source, field)
@@ -346,13 +371,14 @@ def export(source, out, name=None, formats=("srt", "vtt", "lrc"), field="text", 
     timing = {}
     for row in rows:
         timing[row["timing"]] = timing.get(row["timing"], 0) + 1
-    out.mkdir(parents=True, exist_ok=True)
     outputs = {}
+    changes: dict[Path, bytes] = {}
     for key, (target, payload) in data.items():
         state = "unchanged" if target.is_file() and target.read_bytes() == payload else "written"
         if state == "written":
-            _write_bytes(target, payload)
-        outputs[key] = {"path": target.name, "sha256": sha256(target), "bytes": len(payload), "state": state}
+            changes[target] = payload
+        outputs[key] = {"path": target.name, "sha256": hashlib.sha256(payload).hexdigest(),
+                        "bytes": len(payload), "state": state}
     record = {"schema_version": SCHEMA, "source": {"path": str(path), "kind": kind, "sha256": sha256(path)}, "field": field,
               "settings": {"lead_s": lead, "tail_s": tail, "duration_s": duration, "vtt_settings": vtt_settings.strip(),
                            "description_heading": description_heading if "description" in formats else None},
@@ -360,7 +386,7 @@ def export(source, out, name=None, formats=("srt", "vtt", "lrc"), field="text", 
               "first": srt_time(cue_list[0][0]) if cue_list else None, "last": srt_time(cue_list[-1][1]) if cue_list else None,
               "description": fit,
               "outputs": outputs, "warnings": warnings}
-    atomic_json(record_path, record)
-    return {"record": str(record_path), "outputs": {key: str(out / value["path"]) for key, value in outputs.items()},
+    _publish(record_path, record, changes)
+    return {"record": str(record_path), "outputs": {key: str(target) for key, (target, _) in data.items()},
             "cues": len(cue_list), "untimed": len(untimed), "timing": timing, "first": record["first"], "last": record["last"],
             "description": fit, "warnings": warnings}

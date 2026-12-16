@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
+from ..io import PipelineError
 from . import timeline
 from .assets import to_screen, width_scale
 from .color import color_to_linear, soft_add
@@ -304,6 +305,8 @@ def hosted_glow(active, plate, size, light_ids, lit_add=None, lit_roi=None, plat
         return None
     base, roi = plate, glow_roi
     if lit_add is not None:
+        if lit_roi is None or plate_lit is None:
+            raise PipelineError("受光を合成するには、受光範囲と受光済みの画像が必要です")
         y0, y1, x0, x1 = lit_roi
         glow[y0:y1, x0:x1] += lit_add[y0:y1, x0:x1]       # glow は compose が作った新しい配列。受光の加算量を足し込む
         base, roi = plate_lit, _union(glow_roi, lit_roi)

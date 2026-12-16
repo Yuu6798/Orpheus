@@ -4,10 +4,9 @@ import json
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from model3d import checkpoint
 from model3d.io import ToolError
+from PIL import Image
 
 GREEN = (0, 255, 0)
 

@@ -1,7 +1,7 @@
 """Frame-accurate placement of a mouth cel from an existing animation track."""
+import math
 from bisect import bisect_right
 from dataclasses import dataclass
-import math
 
 
 @dataclass(frozen=True, slots=True)

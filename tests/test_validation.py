@@ -30,7 +30,7 @@ def test_unsafe_paths(path, tmp_path):
 
 def test_beat_order(a):
     a["beats_s"] = [1, 1]
-    with pytest.raises(PipelineError, match="strictly"):
+    with pytest.raises(PipelineError, match="拍の時刻は重複"):
         validate.analysis(a)
 
 
@@ -62,7 +62,7 @@ def test_rounding_overlap_prefers_next(a):
 
 def test_actual_singing_overlap_is_rejected(a):
     a["lyrics"][1]["start_s"] = 3
-    with pytest.raises(PipelineError, match="Overlapping"):
+    with pytest.raises(PipelineError, match="表示時間が重なって"):
         validate.captions(a, 30, 300)
 
 
@@ -73,7 +73,7 @@ def test_missing_image(tmp_path):
 
 def test_duplicate_lyrics(a):
     a["lyrics"].append(copy.deepcopy(a["lyrics"][0]))
-    with pytest.raises(PipelineError, match="Duplicate"):
+    with pytest.raises(PipelineError, match="重複"):
         validate.analysis(a)
 
 
@@ -94,5 +94,5 @@ def test_assets_cycle_check_handles_deep_diamond_dag_linearly():
     ids = validate.assets(dag)
     assert len(ids) == layers * 2
     dag["assets"][0]["reference_asset_ids"] = [f"n{layers - 1}a"]
-    with pytest.raises(PipelineError, match="Cyclic"):
+    with pytest.raises(PipelineError, match="循環"):
         validate.assets(dag)

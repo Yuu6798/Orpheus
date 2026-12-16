@@ -9,7 +9,7 @@
   パスとハッシュが入るので比べない。
 
 浮動小数の最後のビットは環境（OS・Python・numpy・Pillow。CPU の命令でも変わりうる）で変わりうるので、記録は環境ごとに持つ。記録の
-無い環境では飛ばす（理由に値を出す）。意図して出力を変えたときは ORPHEUS_UPDATE_GOLDEN=1 で走らせて、
+無い環境では飛ばす（理由に環境と比較方法を出す）。意図して出力を変えたときは ORPHEUS_UPDATE_GOLDEN=1 で走らせて、
 この環境の記録を書き直す。"""
 import hashlib
 import json
@@ -24,7 +24,6 @@ from pathlib import Path
 import numpy as np
 import PIL
 import pytest
-
 from model3d.io import atomic_json, read_json
 
 RECORD = Path(os.environ.get("ORPHEUS_GOLDEN_DIR", Path(__file__).parent / "data")) / "output_golden_model3d.json"
@@ -52,7 +51,7 @@ def check(name, values):
         return
     expected = records.get(env, {}).get(name)
     if expected is None:
-        pytest.skip(f"出力の金型の記録が無い環境です（比べていない）: {json.dumps({env: {name: values}}, sort_keys=True)}")
+        pytest.skip(f"出力を未比較（{env}, {name}）。同じ PC での比較は uv run --no-sync python tools/check_golden.py")
     assert values == expected, f"{name} の出力が金型と違います（{env}）: {sorted(k for k in values if values[k] != expected.get(k))}"
 
 

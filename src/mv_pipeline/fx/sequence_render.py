@@ -11,9 +11,18 @@ from pathlib import Path
 import numpy as np
 
 from ..io import PipelineError, sha256
-from . import spec as fxspec, timeline as fxtimeline
-from .sequence_spec import KEEP_FRAMES, KEEP_SHOTS, RECORD_SCHEMA, _overlap_tail, load_timeline, shot_name, shot_pulse
+from . import spec as fxspec
+from . import timeline as fxtimeline
 from .sequence_plan import blend, burn_at, finish, plan_frame, shot_index, video_positions
+from .sequence_spec import (
+    KEEP_FRAMES,
+    KEEP_SHOTS,
+    RECORD_SCHEMA,
+    _overlap_tail,
+    load_timeline,
+    shot_name,
+    shot_pulse,
+)
 
 
 def output_size(data, scale=1.0):
@@ -115,6 +124,8 @@ class VideoShot:
         for pos, weight in positions:
             part = self.frames.at(pos).astype(np.float32)
             total = part * weight if total is None else total + part * weight
+        if total is None:
+            raise PipelineError("ループ動画の参照先が空です。video.loop の範囲を確認してください")
         return np.clip(total, 0, 255).astype(np.uint8)
 
     def frame(self, local_t):

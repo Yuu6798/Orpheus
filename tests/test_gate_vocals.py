@@ -12,6 +12,7 @@ librosa = pytest.importorskip("librosa")
 soundfile = pytest.importorskip("soundfile")
 
 from fx_synth import run_cli  # noqa: E402
+
 from mv_pipeline.gate import vocals  # noqa: E402
 from mv_pipeline.io import PipelineError  # noqa: E402
 

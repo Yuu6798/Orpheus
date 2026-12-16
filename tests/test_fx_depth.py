@@ -12,8 +12,11 @@ from PIL import Image
 cv2 = pytest.importorskip("cv2")
 
 from fx_synth import make_project, spec_dict, write_spec  # noqa: E402
+
 from mv_pipeline import fx  # noqa: E402
-from mv_pipeline.fx import assets as fxassets, camera as fxcamera, render, runs  # noqa: E402
+from mv_pipeline.fx import assets as fxassets  # noqa: E402
+from mv_pipeline.fx import camera as fxcamera
+from mv_pipeline.fx import render, runs
 from mv_pipeline.fx import spec as fxspec  # noqa: E402
 from mv_pipeline.io import PipelineError  # noqa: E402
 
@@ -301,6 +304,8 @@ def test_a_value_region_sets_the_depth_and_a_box_equals_its_quad(tmp_path):
     size = (160, 90)
     values = noisy_depth(size)
     box = {"box": [0.25, 0.2, 0.5, 0.6], "mode": "value", "value": 0.0, "inner": 0.92, "grow": 1.0, "blur_px": 0.0}
+    with pytest.raises(PipelineError, match="value"):
+        fxassets.apply_region(values, fxassets.region_quad(box, size), "value")
     out = fxassets.apply_region(values, fxassets.region_quad(box, size), "value", 0.0, 0.92, 1.0, 0.0)
     assert out[30, 60] == 0.0 and out[5, 5] == values[5, 5]
     quad = {**box, "quad": [[0.25, 0.2], [0.5, 0.2], [0.5, 0.6], [0.25, 0.6]]}

@@ -37,12 +37,27 @@ from tempfile import SpooledTemporaryFile
 import numpy as np
 from PIL import Image
 
-from ..io import PipelineError, atomic_json, schema_lines, sha256
+from ..io import PipelineError, schema_lines, sha256
 from . import fingerprint, probe, runs
-from .layering import (LAYERS_SCHEMA_PATH, LAYERS_VERSION, PLAIN, STYLE_DEFAULTS, apply_layer, apply_prepared,  # noqa: F401
-                       entry_options, natural_key, prepare_layer, validate_entries)
-from .layering import check_fit as _check_fit, fit as _fit, frame_number as _frame_number, has_alpha as _has_alpha  # noqa: F401
-from .layering import normalize_style as _normalize_style, opacity as _opacity, read_rgba as _rgba  # noqa: F401
+from .layering import (  # noqa: F401
+    LAYERS_SCHEMA_PATH,
+    LAYERS_VERSION,
+    PLAIN,
+    STYLE_DEFAULTS,
+    apply_layer,
+    apply_prepared,
+    entry_options,
+    natural_key,
+    prepare_layer,
+    validate_entries,
+)
+from .layering import check_fit as _check_fit  # noqa: F401
+from .layering import fit as _fit
+from .layering import frame_number as _frame_number
+from .layering import has_alpha as _has_alpha
+from .layering import normalize_style as _normalize_style  # noqa: F401
+from .layering import opacity as _opacity
+from .layering import read_rgba as _rgba
 
 SCHEMA_VERSION = "fx-overlay/0.2"
 SCHEMA_PATH = Path(__file__).with_name("fx_overlay.schema.json")
@@ -179,6 +194,7 @@ def select_frames(layer, n_frames):
 @lru_cache(maxsize=1)
 def _layers_validator():
     import jsonschema
+
     from .layering import _layers_schema_cached
     return jsonschema.Draft202012Validator(_layers_schema_cached())
 
@@ -263,9 +279,7 @@ def _base_frames(base, n_frames):
         reader.close()
 
 
-def _read_frame(folder, item, size, options):
-    if item is None:
-        return None
+def _read_frame(folder, item, size, options, *, clear_digest=None):
     name = item["name"]
     # 合成に使うバイト列そのものを照合する。大きなファイルはメモリに全て保持しない。
     digest = hashlib.sha256()
@@ -276,6 +290,9 @@ def _read_frame(folder, item, size, options):
                 snapshot.write(block)
         if digest.hexdigest() != item["sha256"]:
             raise PipelineError(f"連番のコマが入力の記録と違います: {name}。画像を確認してから再実行してください")
+        # 記録が同じでも必ず実ファイルを照合してから、全透明なら展開を省く。
+        if clear_digest is not None and item["sha256"] == clear_digest:
+            return None
         snapshot.seek(0)
         try:
             return _rgba(snapshot, size, options, f"連番のコマ {name}")
@@ -292,33 +309,53 @@ def _prefetch_limit(size):
     return max(1, min(4, os.cpu_count() or 1, budget))
 
 
-def _sequence_frames(layer, n_frames, size, prefetch):
-    folder = Path(layer["path"])
-    options = layer["options"]
-    first = options["first_frame"]
-    if first is None:
-        items = iter(layer["files"])
-    else:
-        by_number = {item["number"]: item for item in layer["files"]}
-        items = (by_number.get(n) for n in range(first, first + n_frames))
-    workers = min(n_frames, _prefetch_limit(size)) if prefetch and not options["resize"] else 1
+class _SequenceReader:
+    """連番の番号解決と読み込み。直列で読む間だけ、検証済みの全透明な画像のハッシュを 1 件覚える。"""
+
+    def __init__(self, layer, size, *, skip_clear=False):
+        self.folder = Path(layer["path"])
+        self.size = size
+        self.options = layer["options"]
+        self.first = self.options["first_frame"]
+        self.files = layer["files"]
+        self.by_number = {} if self.first is None else {item["number"]: item for item in self.files}
+        self.skip_clear = skip_clear and plain(layer) and not self.options["resize"]
+        self.clear_digest: str | None = None
+
+    def read(self, index):
+        item = self.files[index] if self.first is None else self.by_number.get(self.first + index)
+        if item is None:
+            return None
+        if self.clear_digest is not None:
+            return _read_frame(self.folder, item, self.size, self.options, clear_digest=self.clear_digest)
+        rgba = _read_frame(self.folder, item, self.size, self.options)
+        if self.skip_clear and not rgba[..., 3].any():
+            self.clear_digest = item["sha256"]
+            return None
+        return rgba
+
+
+def _sequence_frames(layer, n_frames, size, prefetch, skip_clear):
+    workers = min(n_frames, _prefetch_limit(size)) if prefetch and not layer["options"]["resize"] else 1
     if workers <= 1 or any(not item["name"].lower().endswith(".png") for item in layer["files"]):
-        for item in items:
-            yield _read_frame(folder, item, size, options)
+        reader = _SequenceReader(layer, size, skip_clear=skip_clear)
+        for index in range(n_frames):
+            yield reader.read(index)
         return
+    reader = _SequenceReader(layer, size)
     Image.preinit()
     pending = deque()
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        for item in items:
-            pending.append(pool.submit(_read_frame, folder, item, size, options))
+        for index in range(n_frames):
+            pending.append(pool.submit(reader.read, index))
             if len(pending) == workers:
                 yield pending.popleft().result()
         while pending:
             yield pending.popleft().result()
 
 
-def _layer_frames(layer, n_frames, size=None, *, prefetch=False):
-    """レイヤーのコマ（uint8 RGBA）を n_frames 枚返す。first_frame で無いコマ（missing: transparent）は None。"""
+def _layer_frames(layer, n_frames, size=None, *, prefetch=False, skip_clear=False):
+    """レイヤーのコマ（uint8 RGBA）を n_frames 枚返す。欠番は None。skip_clear なら全透明のコマも None にできる。"""
     size = size or layer["size"]
     options = layer["options"]
     first = options["first_frame"]
@@ -328,7 +365,7 @@ def _layer_frames(layer, n_frames, size=None, *, prefetch=False):
             yield still
         return
     if layer["kind"] == "frames":
-        yield from _sequence_frames(layer, n_frames, size, prefetch)
+        yield from _sequence_frames(layer, n_frames, size, prefetch, skip_clear)
         return
     available = layer["frames"] if first is None else layer["available"] - first
     reader = _VideoReader(layer["path"], layer["size"], "rgba", layer.get("matrix"), start=first or 0)
@@ -384,20 +421,22 @@ def frames(base, layers, n_frames, progress=None):
             prepared[i] = prepare_layer(still, layer["options"], scale)
             sources.append(None)
         else:
-            sources.append(_layer_frames(layer, n_frames, size, prefetch=len(layers) == 1))
+            sources.append(_layer_frames(layer, n_frames, size, prefetch=len(layers) == 1, skip_clear=simple))
     under_frames = _base_frames(base, n_frames)
     try:
         for index, under in enumerate(under_frames):
             if simple:
                 image = under
                 for source in sources:
+                    assert source is not None  # plain() excludes still images.
                     rgba = next(source)
                     if rgba is None:
                         continue
                     if rgba.shape[:2] != under.shape[:2]:
                         raise PipelineError(f"コマ {index} の寸法が違います: {rgba.shape[1]}x{rgba.shape[0]}（期待 {under.shape[1]}x{under.shape[0]}）")
                     image = composite(image, rgba)
-                yield image
+                # 全レイヤーが透明でも、次のコマと土台の配列を共有しない。
+                yield image.copy() if image is under else image
             else:
                 active = []
                 for i, (layer, source) in enumerate(zip(layers, sources)):

@@ -12,6 +12,7 @@ librosa = pytest.importorskip("librosa")
 soundfile = pytest.importorskip("soundfile")
 
 from fx_synth import run_cli  # noqa: E402
+
 from mv_pipeline.audio import grid  # noqa: E402
 from mv_pipeline.dance.beats import load_grid  # noqa: E402
 from mv_pipeline.io import PipelineError, sha256  # noqa: E402
@@ -234,6 +235,9 @@ def test_the_record_loads_as_dance_and_timeline_beats(tmp_path):
     (("--bpm", "120", "--phase", "0.25", "--fair-refine"), "--fair-refine"),
     (("--bpm", "120", "--phase", "0.25", "--beats-per-bar", "0"), "--beats-per-bar"),
     (("--bpm", "0", "--phase", "0.25"), "--bpm"),
+    (("--bpm", "inf", "--phase", "0"), "--bpm"),
+    (("--bpm", "120", "--phase", "inf"), "--phase"),
+    (("--bpm-min", "120", "--bpm-max", "inf"), "--bpm-max"),
 ])
 def test_bad_arguments_are_refused(tmp_path, args, message):
     audio = clicks(tmp_path / "song.wav")

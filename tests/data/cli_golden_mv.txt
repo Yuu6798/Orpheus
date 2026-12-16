@@ -1,34 +1,67 @@
 ==== mv
-usage: mv [-h] [--version] [--response-json] {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lyric-motion,lipsync,mora-draft,cue-editor,cue-movie,song,song-history} ...
+usage: mv [-h] [--version] [--response-json] COMMAND ...
 
-Orpheus: local reproducible music videos
+Orpheus  手元の曲と歌詞、静止画から MP4 を作ります。
 
-positional arguments:
-  {init,analyze,export-brief,verify,resume,status,confirm-assets,import-storyboard,import-assets,import-alignment,apply-edits,update-lyrics,render,preview,validate,demo,run-adapter,fx,dance,gate,handoff,inspect,workflow,export,sheet,layer,overlay,deliver,audio,lyric-motion,lipsync,mora-draft,cue-editor,cue-movie,song,song-history}
-    fx                  experimental effects engine: camera, layers, local light
-    dance               experimental dance compositor: keyed performer on a stage with vertical lyrics
-    gate                pre-export mechanical checks and the lyric line table
-    handoff             mechanical checks of work delivered by someone else (no taste judgement)
-    inspect             inspect generated video: locate, classify and link anomalies to fixes (no pass/fail)
-    workflow            purpose-based production plans and completion checks
-    export              write files for external renderers (read-only)
-    sheet               contact sheet of frames at given times, even spacing or timeline events (viewing aid, no pass/fail)
-    layer               experimental: render a transparent layer with Remotion and record it as a run
-    overlay             experimental: composite transparent layers (PNG sequences / alpha video) over a base and encode
-    deliver             experimental: join rendered segments and add the audio into a master MP4
-    audio               experimental: records made from the song audio (beat grid, hits), written beside the audio or analysis.json (estimated values), and light keys from the hits
-    lyric-motion        リリックモーション（文字別の透過連番）
-    lipsync             歌唱のリップシンク（口形の重み・透過連番）
-    mora-draft          語時刻を試聴してモーラに分ける
-    cue-editor          発音と文字の時刻を聴きながら別々に編集
-    cue-movie           発音と文字の台本から試写動画を書き出す
-    song                手元の音源・歌詞・画像から MV を作る
-    song-history        試写の履歴をまとめて保管・検査・復元する
+まずは 12 秒の見本を作る（fx が必要です）
+  ソース版    uv run --no-sync mv song projects/first --demo --size 640x360
+  配布版      orpheus-mv song projects/first --demo --size 640x360
+  保存先は新しいフォルダーへ。完成後は review.html で歌い出しを直せます。
+
+各操作の最後に --help を付けると、詳しい使い方が分かります。
+
+試写を作る
+  song                曲・歌詞・静止画から MP4 と時刻の編集ページを作る
+  song-history        試写の履歴を一覧・保管・照合・復元する
+
+発音と歌詞を合わせる
+  mora-draft          語の時刻と読みから発音の下書きを作る
+  cue-editor          音を聴きながら発音と文字の時刻を別々に直す
+  cue-movie           編集した台本から口と文字を重ねた試写を作る
+  lipsync             口の形と開き方を決めて透過画像の連番を作る
+  lyric-motion        歌詞を文字ごとに動かして透過画像の連番を作る
+
+演出を組み立てる
+  workflow            制作に必要な工程を決め、未実施の作業を確認する
+  audio               拍や打音を推定し、音量や低音の変化を調べる
+  fx                  一枚絵を動かし、光やカメラを設定して場面をつなぐ
+  dance               人物の動画と背景・歌詞を音に合わせて合成する
+  handoff             画像編集の依頼を準備し、受け取った絵を照合する
+  layer               Remotion で透過レイヤーを描画する
+  overlay             透過連番やアルファ付き動画を背景に重ねる
+
+仕上げと確認
+  sheet               指定時刻のコマを一覧にして見比べる
+  gate                歌詞の時刻、顔との重なり、動画の終端などを調べる
+  inspect             生成動画の異常を探し、該当箇所を報告する
+  export              字幕や外部レンダラーに渡すファイルを書き出す
+  deliver             動画と音声を結合する、または確認用の縮小版を作る
+
+プロジェクトと絵コンテ
+  init                音源と歌詞からプロジェクトを作る
+  analyze             プロジェクトの音源を解析する
+  update-lyrics       歌詞を差し替える
+  import-alignment    外部で求めた歌詞時刻を取り込む
+  apply-edits         手作業の修正を反映する
+  run-adapter         指定した外部ツールで音源分離や歌詞同期を行う
+  export-brief        絵コンテ作成用の資料を書き出す
+  import-storyboard   絵コンテを取り込む
+  import-assets       画像素材を登録する
+  confirm-assets      参照画像の変更を確認済みにする
+  validate            入力と設定の整合性を調べる
+  status              各工程の実行状況を表示する
+
+従来の Remotion 描画（保守凍結）
+  demo                絵コンテと素材のそろった見本を作る
+  preview             試写を書き出すか Studio を開く
+  render              動画を描画し、技術検査を行う
+  verify              保存済みの動画を再検査する
+  resume              必要な入力を確認し、描画を再開する
 
 options:
-  -h, --help            show this help message and exit
-  --version             show the installed version and exit
-  --response-json       emit one JSON response on stdout (place before the command); result retains production verdicts
+  -h, --help       この案内を表示する
+  --version        インストール済みの版を表示する
+  --response-json  コマンドの前に指定すると、結果を JSON で返す
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--version"], "dest": "version", "action": "_Version", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
@@ -262,11 +295,13 @@ options:
 {"options": [], "dest": "config", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--kind"], "dest": "kind", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["alignment", "separation"], "required": true, "metavar": null}
 ==== mv fx
-usage: mv fx [-h] {demo,quick,render,stills,guides,compare,masks,points,clips,legacy,accept,timeline} ...
+usage: mv fx [-h] {demo,draft,draft-copy,quick,render,stills,guides,compare,masks,points,clips,legacy,accept,timeline} ...
 
 positional arguments:
-  {demo,quick,render,stills,guides,compare,masks,points,clips,legacy,accept,timeline}
+  {demo,draft,draft-copy,quick,render,stills,guides,compare,masks,points,clips,legacy,accept,timeline}
     demo                write synthetic demo assets and a spec
+    draft               カット表と歌詞時刻から音声付きの下書きを作る
+    draft-copy          書き出し記録と照合して、下書きと確認メモを別のフォルダーに複製する
     quick               one image -> a ready-to-render set: shot spec, timeline, hooks and plan.md (close-up, move along a line, impact, pull back, fade). Experimental
     render              render variants (base, layers, light, both) and a 2x2 grid
     stills              still sheet: rows = times, columns = variants
@@ -283,7 +318,7 @@ options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "fx_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["demo", "quick", "render", "stills", "guides", "compare", "masks", "points", "clips", "legacy", "accept", "timeline"], "required": true, "metavar": null}
+{"options": [], "dest": "fx_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["demo", "draft", "draft-copy", "quick", "render", "stills", "guides", "compare", "masks", "points", "clips", "legacy", "accept", "timeline"], "required": true, "metavar": null}
 ==== mv fx demo
 usage: mv fx demo [-h] [--width WIDTH] [--height HEIGHT] [--duration DURATION] [--fps FPS] [--look] dir
 
@@ -305,6 +340,86 @@ options:
 {"options": ["--duration"], "dest": "duration", "action": "_StoreAction", "nargs": null, "const": null, "default": 10.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": 24, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--look"], "dest": "look", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv fx draft
+usage: mv fx draft [-h] [--font FONT] [--layout LAYOUT] [--compare-layouts LAYOUT [LAYOUT ...]] [--guides] [--motion-sheet] [--placement-pages] [--placement-map] [--lyric-motion {flow,slide}] [--sheet-only] [--show-lines ID [ID ...]] [--encode-preset {medium,fast,faster}] [--crf CRF] [--audio-bitrate {128k,192k,256k,320k}] [--cut-sheet] [--review] [--brief] [--show-cues] [--place-lines VALUE [VALUE ...]] [--force] material out
+
+cuts.json・lyrics.json・audio.wav と画像から演出付きの試写を 1 回で書き出す。総コマ数は round(samples*fps/rate)、カット開始は round(start_s*fps)、歌詞区間は [ceil(start_s*fps), ceil(end_s*fps))、xfade は字幕合成前の背景同士を混合する。保護枠は出力画面基準の avoid と元画像基準で切り抜き・カメラ移動に追従投影する source_avoid に対応する。映像は H.264 (yuv420p/bt709/tv)、音声は 48kHz 2ch AAC（先頭 0 秒同期・フェード付加なし）。書き出し時に全コマ復号・映像/音声尺・全カット境界・全歌詞区間を自動検証して verified 要約を返す。
+
+positional arguments:
+  material              カット表、歌詞、画像と PCM WAV のあるフォルダー
+  out                   素材の外にある出力先
+
+options:
+  -h, --help            show this help message and exit
+  --font FONT           書体ファイル（省略時は素材内の fonts/ に 1 つ置く）
+  --layout LAYOUT       字幕位置（行別 line_placements は vertical-right/vertical-left も可）、placements、保護枠 avoid/source_avoid の JSON
+  --compare-layouts LAYOUT [LAYOUT ...]
+                        --sheet-only と併用: 複数候補（auto/bottom/top/flow/slide または JSON）を全歌詞行で一括比較
+  --guides              --sheet-only と併用: 全歌詞行を対象に出力画面基準の 0〜1 座標目盛りと avoid 枠を重ねる
+  --motion-sheet        --sheet-only で各行の開始・中央・最終コマを圧縮前に比較。最大36行、--show-lines で指定可
+  --placement-pages     --sheet-only と併用: 配置図と、上下・左右の字幕を描いた比較画像を最大6枚作る
+  --placement-map       --sheet-only と併用: 文字の代わりに上下の横書きと左右の縦書きが占める範囲を重ねる
+  --lyric-motion {flow,slide}
+                        全文を表示したまま、読む順に明るくする flow（既定）または上下移動だけの slide
+  --sheet-only          全行の配置を確認し、動画を作らず layout.jpg を出す
+  --show-lines ID [ID ...]
+                        --sheet-only の画像を指定した行とカットに絞る（配置の検査は全行）
+  --encode-preset {medium,fast,faster}
+                        H.264 の圧縮速度（既定 medium）。画質・容量も変わるため試写して選ぶ
+  --crf CRF             H.264 の画質（既定 17）
+  --audio-bitrate {128k,192k,256k,320k}
+                        AAC 音声のビットレート（既定 192k。高音質は 320k）
+  --cut-sheet           --review と併用: カットの先頭・末尾とフェードの抜粋を draft.cuts.jpg に追加（最大36カット）
+  --review              MP4 からカット一覧と歌詞の開始・中央・最終コマを抜粋し、原音と波形を照合する
+  --brief               配置や書き出し結果と警告を短いテキストで表示する
+  --show-cues           --sheet-only の要約にカットの動き・画像名・focus・歌詞本文を表示する
+  --place-lines VALUE [VALUE ...]
+                        位置名 歌詞行ID… の順に指定。複数回可。例: --place-lines vertical-right P01 P02
+  --force               正常に作成できたら同名の出力を置き換える
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "material", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--font"], "dest": "font", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--layout"], "dest": "layout", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--compare-layouts"], "dest": "compare_layouts", "action": "_StoreAction", "nargs": "+", "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "LAYOUT"}
+{"options": ["--guides"], "dest": "guides", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--motion-sheet"], "dest": "motion_sheet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--placement-pages"], "dest": "placement_pages", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--placement-map"], "dest": "placement_map", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--lyric-motion"], "dest": "lyric_motion", "action": "_StoreAction", "nargs": null, "const": null, "default": "flow", "type": null, "choices": ["flow", "slide"], "required": false, "metavar": null}
+{"options": ["--sheet-only"], "dest": "sheet_only", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--show-lines"], "dest": "show_lines", "action": "_StoreAction", "nargs": "+", "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "ID"}
+{"options": ["--encode-preset"], "dest": "encode_preset", "action": "_StoreAction", "nargs": null, "const": null, "default": "medium", "type": null, "choices": ["medium", "fast", "faster"], "required": false, "metavar": null}
+{"options": ["--crf"], "dest": "crf", "action": "_StoreAction", "nargs": null, "const": null, "default": 17, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--audio-bitrate"], "dest": "audio_bitrate", "action": "_StoreAction", "nargs": null, "const": null, "default": "192k", "type": null, "choices": ["128k", "192k", "256k", "320k"], "required": false, "metavar": null}
+{"options": ["--cut-sheet"], "dest": "cut_sheet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--review"], "dest": "review", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--show-cues"], "dest": "show_cues", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--place-lines"], "dest": "place_lines", "action": "_AppendAction", "nargs": "+", "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "VALUE"}
+{"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv fx draft-copy
+usage: mv fx draft-copy [-h] [--note NOTE] [--tool TOOL] [--skipped SKIPPED] [--receipt] work out
+
+positional arguments:
+  work               mv fx draft で作った動画と記録があるフォルダー
+  out                試写用のコピー先（新規または空のフォルダー）
+
+options:
+  -h, --help         show this help message and exit
+  --note NOTE        コピー側の報告書だけに足す確認メモ。複数回可
+  --tool TOOL        追加で使った道具をコピーの報告書に追記。複数回可
+  --skipped SKIPPED  作業者の未実施事項をコピーの報告書に追記。複数回可
+  --receipt          報告書に複製操作を追記し、コピー先の2点を再照合。パスを省きハッシュと項目数を表示
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "work", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--note"], "dest": "note", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--tool"], "dest": "tool", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--skipped"], "dest": "skipped", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--receipt"], "dest": "receipt", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv fx quick
 usage: mv fx quick [-h] [--focus FOCUS] [--focus-radius FOCUS_RADIUS] [--path PATH] [--impact IMPACT] [--impact-at IMPACT_AT] [--zoom ZOOM] [--size SIZE] [--seconds SECONDS] [--fps FPS] [--preview] [--render] [--force] [--json] image out
 
@@ -1362,13 +1477,14 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "workflow_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["plan", "prepare", "check", "omit", "restore"], "required": true, "metavar": null}
 ==== mv workflow plan
-usage: mv workflow plan [-h] --purpose {lyric-mv,dance-edit,fx-timeline} [--out OUT] [--lyrics | --no-lyrics] [--inspection {optional,required}] target
+usage: mv workflow plan [-h] [--brief] --purpose {lyric-mv,dance-edit,fx-timeline} [--out OUT] [--lyrics | --no-lyrics] [--inspection {optional,required}] target
 
 positional arguments:
   target                MV project directory, dance spec, or fx timeline JSON
 
 options:
   -h, --help            show this help message and exit
+  --brief               save the full plan and print only the path and stage names
   --purpose {lyric-mv,dance-edit,fx-timeline}
   --out OUT             workflow JSON path (default: beside the target)
   --lyrics, --no-lyrics
@@ -1378,6 +1494,7 @@ options:
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "target", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--purpose"], "dest": "purpose", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["lyric-mv", "dance-edit", "fx-timeline"], "required": true, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--lyrics", "--no-lyrics"], "dest": "lyrics", "action": "BooleanOptionalAction", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
@@ -1447,13 +1564,14 @@ options:
 {"options": ["--lyrics", "--no-lyrics"], "dest": "lyrics", "action": "BooleanOptionalAction", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--inspection"], "dest": "inspection", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["optional", "required"], "required": false, "metavar": null}
 ==== mv workflow check
-usage: mv workflow check [-h] [--run RUN] [--gate-config GATE_CONFIG] [--fx-evidence FX_EVIDENCE] [--out OUT] [--inspect-report INSPECT_REPORT] plan
+usage: mv workflow check [-h] [--brief] [--run RUN] [--gate-config GATE_CONFIG] [--fx-evidence FX_EVIDENCE] [--out OUT] [--inspect-report INSPECT_REPORT] plan
 
 positional arguments:
   plan
 
 options:
   -h, --help            show this help message and exit
+  --brief               print stage status, gate warnings and next step; --out still saves the full report
   --run RUN             render run directory (required for dance edits)
   --gate-config GATE_CONFIG
                         gate config for this dance run; checks are rerun
@@ -1465,6 +1583,7 @@ options:
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "plan", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--run"], "dest": "run", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--gate-config"], "dest": "gate_config", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--fx-evidence"], "dest": "fx_evidence", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}

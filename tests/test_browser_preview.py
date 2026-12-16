@@ -1,8 +1,8 @@
 """The browser-only ZIP is a fixed inventory of regenerated examples."""
 
 import json
-from pathlib import Path
 import wave
+from pathlib import Path
 from zipfile import ZipFile
 
 import pytest

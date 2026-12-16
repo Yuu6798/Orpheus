@@ -10,9 +10,8 @@ from pathlib import Path
 
 import numpy as np
 
-from ..io import PipelineError, input_error, read_json_file, safe_path, schema_error, schema_lines, sha256
+from ..io import PipelineError, read_json_file, safe_path, sha256, spec_error, spec_version
 from . import spec as fxspec
-
 
 SCHEMA_VERSION = "fx-timeline/0.2"
 
@@ -83,7 +82,8 @@ class Timeline:
 
 def load_timeline(path):
     path = Path(path)
-    raw = read_json_file(path, f"fx timeline not found: {path}", f"fx timeline is not valid JSON ({path.name})")
+    raw = read_json_file(path, f"fx タイムラインの設定ファイルが見つかりません（{path}）。",
+                         f"fx タイムラインの設定を JSON として読み込めません（{path.name}）")
     return parse_timeline(raw, path.resolve().parent, path.resolve(), sha256(path))
 
 
@@ -118,19 +118,14 @@ def _timeline_validator(version):
 
 
 def parse_timeline(raw, base_dir, path=None, digest=""):
-    from ..dance import beats as dancebeats            # 拍の格子と時刻の参照は dance と同じ書き方
+    from ..dance import beats as dancebeats  # 拍の格子と時刻の参照は dance と同じ書き方
 
-    version = raw.get("schema_version") if isinstance(raw, dict) else None
-    if not isinstance(version, str) or version not in _SCHEMAS:
-        raise input_error(f"fx timeline schema_version must be {SCHEMA_VERSION!r} or {SCHEMA_V01!r}, got {version!r}",
-                          kind="json", path=path, field="/schema_version", code="SCHEMA_ERROR",
-                          status="missing" if version is None else "invalid", evidence={"choices": list(_SCHEMAS)})
+    version = spec_version(raw, _SCHEMAS, "fx タイムライン", path=path)
     _check_kinds(raw)
     _check_version(raw)
     errors = sorted(_timeline_validator(version).iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
-        lines = schema_lines(errors)
-        raise schema_error("fx timeline is invalid:\n" + "\n".join(lines), errors, path=path)
+        raise spec_error("fx タイムライン", "fx timeline", errors, path=path)
     base_dir = Path(base_dir).resolve()
     out = raw["output"]
     fps = float(out.get("fps", 24))
@@ -180,6 +175,17 @@ def _without_audio(sp):
     return replace(sp, data={**sp.data, "audio": None}) if sp.data["audio"] else sp
 
 
+def burn_edge(settings):
+    """fx のつなぎと dance の世界切り替えで共通。gain が 0 なら描画範囲も縁なしと同じ。"""
+    if settings is None:
+        return None
+    gain = float(settings.get("gain", BURN_EDGE["gain"]))
+    if gain <= 0:
+        return None
+    return {"color": [float(v) for v in settings.get("color", BURN_EDGE["color"])],
+            "width": float(settings.get("width", BURN_EDGE["width"])), "gain": gain}
+
+
 def _transition(raw):
     kind = raw["type"]
     if kind == "flash":
@@ -189,13 +195,10 @@ def _transition(raw):
     if kind in ("xfade", "black"):
         return {"type": kind, "duration_s": float(raw["duration_s"])}
     if kind == "burn":
-        edge = raw.get("edge")
-        if edge is not None:
-            edge = {"color": [float(v) for v in edge.get("color", BURN_EDGE["color"])],
-                    **{key: float(edge.get(key, BURN_EDGE[key])) for key in ("width", "gain")}}
+        edge = burn_edge(raw.get("edge"))
         return {"type": "burn", "duration_s": float(raw["duration_s"]), "seed": int(raw.get("seed", BURN["seed"])),
                 **{key: float(raw.get(key, BURN[key])) for key in ("scale", "soft")},
-                "edge": edge if edge and edge["gain"] > 0 else None,          # gain 0 は縁なしと同じ絵（しきい値の余白も縁なしと同じ）
+                "edge": edge,
                 "char": float(raw.get("char", BURN["char"])), "from": [float(v) for v in raw.get("from", BURN["from"])],
                 "bias": float(raw.get("bias", BURN["bias"]))}
     return {"type": "cut"}
@@ -291,7 +294,7 @@ def _overlap_tail(shots, index):
 
 
 def _validate(data, specs):
-    shots, duration, fps = data["shots"], data["duration_s"], data["output"]["fps"]
+    shots, fps = data["shots"], data["output"]["fps"]
     if shots[0]["start"] > 1e-9:
         raise PipelineError(f"fx timeline: 最初のショットは 0 秒から始めてください（{shots[0]['start']:g} 秒）")
     warnings = []

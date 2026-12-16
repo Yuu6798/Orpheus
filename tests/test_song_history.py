@@ -5,7 +5,8 @@ from zipfile import ZipFile
 
 import pytest
 
-from mv_pipeline import cli, song_history as history
+from mv_pipeline import cli
+from mv_pipeline import song_history as history
 from mv_pipeline.io import PipelineError, atomic_json, sha256
 
 

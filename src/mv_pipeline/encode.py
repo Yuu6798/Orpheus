@@ -11,7 +11,6 @@ fx/render.py からも同じ名前で使える（以前の置き場所）。
 """
 import os
 import shlex
-import subprocess
 import sys
 import tempfile
 import time
@@ -19,14 +18,18 @@ from pathlib import Path
 
 import numpy as np
 
-from . import media
+from . import media, process
 from .io import PipelineError
 
 FADE_IN_S = 0.02
 FADE_OUT_S = 0.25
+AUDIO_BITRATES = ("128k", "192k", "256k", "320k")
+VIDEO_PRESETS = ("medium", "fast", "faster")
 
 
-def ffmpeg_command(out_path, size, fps, crf, n_frames, audio=None):
+def ffmpeg_command(out_path, size, fps, crf, n_frames, audio=None, preset="medium"):
+    if preset not in VIDEO_PRESETS:
+        raise PipelineError(f"映像の圧縮設定は {', '.join(VIDEO_PRESETS)} から指定してください")
     width, height = size
     # -thread_queue_size は付けない。FFmpeg 9.1 で出力（mux）専用のオプションになり、入力 pipe:0 の前に置くと
     # 「cannot be applied to input url pipe:0」で書き出しが止まる（9.0 までは入力にも付けられた。付けても外しても書く中身は同じ）
@@ -42,14 +45,17 @@ def ffmpeg_command(out_path, size, fps, crf, n_frames, audio=None):
     command += ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,"
                 "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
                 "-sws_flags", "accurate_rnd+full_chroma_int",
-                "-c:v", "libx264", "-preset", "medium", "-crf", str(crf),
+                "-c:v", "libx264", "-preset", preset, "-crf", str(crf),
                 "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
     if sys.platform == "win32":
         # 同じ RGB を pipe に送る間隔だけで x264 の結果が揺れた（Windows 同梱 9.0.2）。
         # スレッド数や特定の命令セットを固定せず、CPU 依存の近似計算を避ける。
         command += ["-x264-params", "cpu-independent=1"]
     if audio:
-        command += ["-af", audio_filter(audio), "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
+        bitrate = str(audio.get("bitrate", "192k"))
+        if bitrate not in AUDIO_BITRATES:
+            raise PipelineError(f"音声ビットレートは {', '.join(AUDIO_BITRATES)} から指定してください: {bitrate}")
+        command += ["-af", audio_filter(audio), "-c:a", "aac", "-b:a", bitrate, "-ar", "48000", "-ac", "2"]
     command += ["-frames:v", str(n_frames), "-movflags", "+faststart", str(out_path)]
     return command
 
@@ -67,20 +73,13 @@ def audio_filter(audio):
     return ",".join(steps) or "anull"
 
 
-def _close(stream):
-    try:
-        stream.close()
-    except OSError:  # ffmpeg が先に終了していると、残りの書き込みの flush が BrokenPipeError になる
-        pass
-
-
 def partial_path(out_path):
     """write_video が書き出しの間に使う一時ファイル（<stem>.part<suffix>）。書き終えると out_path へ移し、失敗すると消す。"""
     out_path = Path(out_path)
     return out_path.with_name(f"{out_path.stem}.part{out_path.suffix}")
 
 
-def write_video(out_path, frames, size, fps, crf, n_frames, audio=None, log_path=None):
+def write_video(out_path, frames, size, fps, crf, n_frames, audio=None, log_path=None, *, preset="medium"):
     """フレーム列 (uint8 H×W×3) を n_frames ちょうど書く。-shortest は使わない。
 
     audio: None または {"path", "start", "duration"}（audio_for が作る）。dance は length・fade_in・fade_out・pad・silent も渡す。
@@ -90,7 +89,7 @@ def write_video(out_path, frames, size, fps, crf, n_frames, audio=None, log_path
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     partial = partial_path(out_path)
-    command = ffmpeg_command(partial, size, fps, crf, n_frames, audio)
+    command = ffmpeg_command(partial, size, fps, crf, n_frames, audio, preset)
     if log_path:
         Path(log_path).parent.mkdir(parents=True, exist_ok=True)
         log = open(log_path, "a+b")
@@ -102,26 +101,24 @@ def write_video(out_path, frames, size, fps, crf, n_frames, audio=None, log_path
     try:
         log.write(f"$ {shlex.join(command)}\n".encode())
         log.flush()
-        proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log)
-        try:
+        with process.Stream(command, stderr=log, writing=True, log_path=log_path) as proc:
             for image in frames:
                 if image.shape != (size[1], size[0], 3) or image.dtype != np.uint8:
                     raise PipelineError(f"frame {written}: expected uint8 {size[1]}x{size[0]}x3, got {image.dtype} {image.shape}")
                 buf = image if image.flags.c_contiguous else np.ascontiguousarray(image)
                 try:
-                    proc.stdin.write(buf.data)
+                    proc.write(buf.data)
                 except OSError as exc:
                     # Windows ではパイプの書き込み先が閉じたときに OSError(22) になる場合もある。
                     error = f"ffmpeg へ {written + 1} 枚目を送れませんでした（{exc}）"
                     break
                 written += 1
-        except BaseException:
-            proc.kill()
-            _close(proc.stdin)
-            proc.wait()
-            raise
-        _close(proc.stdin)
-        code = proc.wait()
+            try:
+                code = proc.wait()
+            except OSError as exc:
+                # 小さな動画では最後の flush で初めて切断に気付くことがある。
+                error = error or f"ffmpeg への送信を完了できませんでした（{exc}）"
+                code = None
         if error is None and code != 0:
             error = f"ffmpeg が終了コード {code} で失敗しました"
         if error is None and written != n_frames:

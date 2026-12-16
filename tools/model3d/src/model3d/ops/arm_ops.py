@@ -10,8 +10,8 @@ import math
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, read_json
-from . import StepResult, number, register, require
-from . import execution
+from . import StepResult, execution, gesture_parameters, number, register, require
+from .parameter_schema import parameters
 
 BAKE_ROLL_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "bake_roll.py"
 ARM_PINCH_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "arm_pinch.py"
@@ -84,7 +84,7 @@ def _run(script, inputs, parameters, outputs, context, settings, operation, extr
 
 
 @register("motion.bake_roll", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(gesture_parameters.BAKE_ROLL)},
           summary="手の回転の一部を写す骨（model.twist_bones の roll。Copy Rotation の Y だけ・Add・ローカルどうし）の回転を、拘束に頼らず"
                   "正確な値でコマごとのキーに焼く（Blender の中で）: 写す骨の回転の、軸 Y のまわりのねじれ（VRM の roll と同じ決め方）に"
                   "影響を掛けて打ち、拘束は止める。bones を省くと、止めていない roll の形の Copy Rotation がある骨を全部。止める前の拘束との"
@@ -172,7 +172,7 @@ def pinch_summary(raw, thin=0.75, min_ratio=None):
 
 
 @register("check.arm_pinch", inputs=("blend",), outputs=("report",), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(gesture_parameters.ARM_PINCH)},
           summary="腕の関節のまわり（肩の付け根・肘・手首など）のメッシュが、ねじれで絞ったように細くなっていないかをコマごとに測る（Blender の"
                   "中で。.blend は変えない）: rings の輪ごとに、初期姿勢で骨に沿った帯の頂点を選び、コマごとの太さ（骨の軸に垂直な、重心からの"
                   "距離の平均）を初期姿勢で割った比。輪ごとの最小・5% 点・中央値・thin（既定 0.75）より細いコマの数・半分より細いコマの数。"
@@ -262,7 +262,7 @@ def overlap_summary(raw, min_verts=3, min_depth_mm=3.0, max_frames=None):
 
 
 @register("check.arm_overlap", inputs=("blend",), outputs=("report",), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(gesture_parameters.ARM_OVERLAP)},
           summary="左右の腕（前腕・袖口・手・指）のメッシュが互いの中に入り込んでいるコマを、変形した後の形（体のモディファイアも効かせる）で"
                   "調べる（Blender の中で。.blend は変えない）: 体の頂点をいちばん重い骨（変形に使う骨の頂点グループで比べる。all_groups で"
                   "全部のグループ）で 2 本の腕に分け（aliases でねじれの骨を元の骨の仲間に）、前腕の頂点は肘から sleeve_until までを袖にする。いちばん近い面の裏側にあり、14 の向きの線が面を奇数回横切る向きが"
@@ -371,7 +371,7 @@ def separate_settings(parameters, inputs):
 
 
 @register("motion.separate_hands", inputs=("blend", "joined"), outputs=("blend", "report"), cacheable=False,
-          capability=execution.BLENDER,
+          capability={**execution.BLENDER, **parameters(gesture_parameters.separate_hands(SEPARATE_NUMBERS, SEPARATE_SIZES, DETOUR_SIZES))},
           summary="左右の腕・手・指が互いを通り抜けているコマを測り、上腕を肩のまわりに少し回して離す（Blender の中で）: 腕を太さのある棒の"
                   "集まり（前腕は体のメッシュから測った区切りごとの太さ、手のひら・指）とみなし、左右の棒の重なりを、前腕の両方に垂直な向きへ、"
                   "区間ごとに側を決めて離す（上へ動くほうの腕に up_share。量は前後に広げてならす。切り替えのコマ cuts か joined はまたがない）。"

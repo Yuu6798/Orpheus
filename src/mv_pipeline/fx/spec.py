@@ -20,7 +20,7 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
-from ..io import PipelineError, RecoveryError, input_error, read_json_file, safe_path, schema_lines, sha256
+from ..io import PipelineError, read_json_file, safe_path, sha256, spec_error, spec_version
 from . import SCHEMA_V01, SCHEMA_V02, SCHEMA_V03, SCHEMA_V04, SCHEMA_V05, SCHEMA_VERSION, spec_layers
 
 _SCHEMAS = {SCHEMA_VERSION: Path(__file__).with_name("fx_shot.schema.json"),
@@ -98,7 +98,8 @@ def asset_refs(data):
 
 def load_spec(path):
     path = Path(path)
-    raw = read_json_file(path, f"fx spec not found: {path}", f"fx spec is not valid JSON ({path.name})")
+    raw = read_json_file(path, f"fx ショットの設定ファイルが見つかりません（{path}）。",
+                         f"fx ショットの設定を JSON として読み込めません（{path.name}）")
     return parse_spec(raw, path.resolve().parent, path.resolve(), sha256(path))
 
 
@@ -120,22 +121,10 @@ def _validator(version):
 
 
 def _validate_schema(raw, path=None):
-    if not isinstance(raw, dict):
-        raise input_error("fx spec must be a JSON object", kind="json", path=path, field="", code="SCHEMA_ERROR")
-    version = raw.get("schema_version")
-    if not isinstance(version, str) or version not in _SCHEMAS:
-        raise input_error(
-            f"fx spec schema_version must be {SCHEMA_VERSION!r}, {SCHEMA_V05!r}, {SCHEMA_V04!r}, {SCHEMA_V03!r}, {SCHEMA_V02!r} or {SCHEMA_V01!r}, got {version!r}",
-            kind="json", path=path, field="/schema_version", status="missing" if version is None else "invalid",
-            code="SCHEMA_ERROR", evidence={"choices": list(_SCHEMAS)},
-        )
+    version = spec_version(raw, _SCHEMAS, "fx ショット", path=path)
     errors = sorted(_validator(version).iter_errors(raw), key=lambda e: [str(p) for p in e.absolute_path])
     if errors:
-        lines = schema_lines(errors, _message)
-        more = f"\n  ... and {len(errors) - 8} more" if len(errors) > 8 else ""
-        from ..recovery import schema_requirements
-        raise RecoveryError("fx spec is invalid:\n" + "\n".join(lines) + more,
-                            inputs=schema_requirements(errors, path=path), code="SCHEMA_ERROR")
+        raise spec_error("fx ショット", "fx spec", errors, path=path, message=_message)
 
 
 def _message(error):

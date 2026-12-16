@@ -5,7 +5,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
 from m3d_helpers import stand_in_executable
 from model3d.blender_adapter import cloth_layer_check as cpl
 from model3d.blender_adapter import cloth_patch as cp

@@ -14,6 +14,8 @@ from typing import Any
 from .schemas import load_schema
 
 EVALUATIONS_SCHEMA = "orpheus-evaluations/0.2"
+EVALUATIONS_BRIEF_SCHEMA = "orpheus-evaluations-brief/0.1"
+EVALUATION_KINDS = ("paired_agent_run", "static_proxy", "records_review")
 SUMMARY_FIELDS = ("id", "date", "kind", "headline", "source")
 DATE_FIELDS = ("date", "recorded_on")
 RATIO_TOLERANCE = 0.01
@@ -28,7 +30,7 @@ class EvaluationError(ValueError):
 
 def load_evaluations() -> dict[str, Any]:
     """配布物に同梱した効果の記録を読む。素材・外部サービスにはアクセスしない。"""
-    resource = files(__package__).joinpath("evaluations.json")
+    resource = files("orpheus_catalog").joinpath("evaluations.json")
     try:
         return json.loads(resource.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
@@ -127,6 +129,21 @@ def evaluation_records(document: Any = None, *, target: str | None = None) -> li
     return [copy.deepcopy(record) for record in index.values() if target is None or target in record["targets"]]
 
 
+def brief_evaluations(records: list[dict[str, Any]], *, per_kind: int) -> dict[str, Any]:
+    """種類ごとに新しい測定を抜粋。検証記録の追加で比較結果を押し出さない。"""
+    rows = []
+    counts = {}
+    for kind in EVALUATION_KINDS:
+        group = [record for record in records if record["kind"] == kind]
+        counts[kind] = len(group)
+        # 同じ測定日なら後に記録したものを優先し、同日登録なら末尾から取る。
+        group.sort(key=lambda r: (r["date"], r["recorded_on"]))
+        for record in reversed(group[-per_kind:]):
+            rows.append({key: record[key] for key in ("id", "date", "kind", "headline")})
+    return {"schema_version": EVALUATIONS_BRIEF_SCHEMA, "count": len(rows), "total": len(records),
+            "by_kind": counts, "per_kind": per_kind, "evaluations": rows}
+
+
 def summaries_by_target(document: Any = None) -> dict[str, list[dict[str, Any]]]:
     """カタログの ID ごとの要約（id・date・kind・headline・source）。"""
     out: dict[str, list[dict[str, Any]]] = {}
@@ -149,7 +166,7 @@ def apply_evaluations(capabilities: list[dict[str, Any]], workflows: list[dict[s
 
 def orpheus_commands() -> set[str]:
     """このカタログの CLI（orpheus）のサブコマンド。記録の targets に orpheus.<コマンド> を書ける（例 orpheus.docs）。"""
-    from .capabilities_cli import parser            # capabilities_cli がこのモジュールを読むので、使うときに読む
+    from .capabilities_cli import parser  # capabilities_cli がこのモジュールを読むので、使うときに読む
     for action in parser()._actions:
         if isinstance(action, argparse._SubParsersAction):
             return set(action.choices)

@@ -1,13 +1,16 @@
 """Atomic files, hashes, and strictly project-relative paths."""
 import hashlib
 import json
+import math
 import os
 import re
-import subprocess
 import tempfile
+from collections.abc import Collection
 from pathlib import Path, PurePosixPath
 
 from orpheus_catalog.resources import ROOT as REPO
+
+from . import process
 
 
 class PipelineError(Exception):
@@ -63,16 +66,35 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def read_json(path):
+def read_json(path, *, finite_floats=False):
     path = Path(path)
+
     def invalid(value):
-        raise JsonReadError(f"Non-finite JSON number: {value}", path=path)
+        raise JsonReadError(f"{path.name} の数値 {value[:40]} を有限の値に直してください。", path=path)
+
+    def number(value):
+        parsed = float(value)
+        if not math.isfinite(parsed):
+            invalid(value)
+        return parsed
+
     try:
-        return json.loads(path.read_text(encoding="utf-8-sig"), parse_constant=invalid)
-    except (json.JSONDecodeError, UnicodeDecodeError) as error:
-        evidence = ({"line": error.lineno, "column": error.colno}
-                    if isinstance(error, json.JSONDecodeError) else {"encoding": error.encoding})
-        raise JsonReadError(str(error), path=path, evidence=evidence) from error
+        text = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise JsonReadError(f"{path.name} を UTF-8 で読み込めません。文字コードを確認してください。",
+                            path=path, evidence={"encoding": error.encoding}) from error
+    try:
+        # Project journals must round-trip through atomic_json. Other readers
+        # can use their own field-specific diagnostics for out-of-range floats.
+        return json.loads(text, parse_constant=invalid, parse_float=number if finite_floats else None)
+    except json.JSONDecodeError as error:
+        message = f"{path.name} の JSON の書き方を確認してください（{error.lineno} 行 {error.colno} 列、{error.msg}）。"
+        raise JsonReadError(message, path=path, evidence={"line": error.lineno, "column": error.colno}) from error
+    except RecursionError as error:
+        raise JsonReadError(f"{path.name} の JSON の入れ子が深すぎます。構造を確認してください。", path=path) from error
+    except ValueError as error:
+        # int() may reject a valid integer token that exceeds Python's digit limit.
+        raise JsonReadError(f"{path.name} の数値を読み込めません。桁数を確認してください。", path=path) from error
 
 
 def read_json_file(path, missing, invalid):
@@ -95,6 +117,44 @@ def schema_lines(errors, message=None):
     文言は誤りの message の先頭 200 字（message を渡せば message(誤り)）。"""
     return [f"  {'.'.join(str(p) for p in e.absolute_path) or '(top)'}: {e.message[:200] if message is None else message(e)}"
             for e in errors[:8]]
+
+
+def spec_version(raw: object, versions: Collection[str], label: str, *, path=None) -> str:
+    """受け付ける版を実際の読み込み先と揃え、値が配列や辞書でも修正する欄を返す。"""
+    if not isinstance(raw, dict):
+        raise input_error(f"{label}の設定全体を JSON オブジェクトで指定してください。",
+                          kind="json", path=path, field="", code="SCHEMA_ERROR")
+    version = raw.get("schema_version")
+    if not isinstance(version, str) or version not in versions:
+        choices = list(versions)
+        options = "、".join(repr(v) for v in choices)
+        if len(choices) > 1:
+            options += " のいずれか"
+        raise input_error(
+            f"{label}の schema_version には {options} を指定してください。",
+            kind="json", path=path, field="/schema_version",
+            status="missing" if version is None else "invalid",
+            code="SCHEMA_ERROR", evidence={"choices": choices},
+        )
+    return version
+
+
+def spec_error(label: str, detail: str, errors, *, path=None, message=None) -> RecoveryError:
+    """最初の修正箇所を案内し、検証器の詳細と復旧用の JSON Pointer を残す。"""
+    first = errors[0]
+    location = [str(part) for part in first.absolute_path]
+    if first.validator == "required" and isinstance(first.instance, dict):
+        missing = next((key for key in first.validator_value if key not in first.instance), None)
+        if missing is not None:
+            location.append(missing)
+    where = ".".join(location) or "設定全体"
+    action = "を追加してください" if first.validator == "required" else "を確認してください"
+    lines = schema_lines(errors, message)
+    if len(errors) > len(lines):
+        lines.append(f"  残り {len(errors) - len(lines)} 件")
+    # Retain the original diagnostic heading and validator output for tools that read the log.
+    return schema_error(f"{label}の {where} {action}。\n{detail} is invalid:\n" + "\n".join(lines),
+                        errors, path=path)
 
 
 def atomic_json(path, data):
@@ -152,14 +212,14 @@ def atomic_image(path, image, option="--out"):
 
 def safe_path(root, value):
     if not isinstance(value, str) or not value or "\\" in value or ":" in value:
-        raise PipelineError(f"Invalid relative path: {value!r}")
+        raise PipelineError(f"プロジェクト内の相対パスを / 区切りで指定してください（指定値 {value!r}）")
     rel = PurePosixPath(value)
     if rel.is_absolute() or ".." in rel.parts:
-        raise PipelineError(f"Path escapes project: {value!r}")
+        raise PipelineError(f"プロジェクトの中にあるファイルかフォルダーを指定してください（指定値 {value!r}）")
     root = Path(root).resolve()
     result = (root / value).resolve()
     if not result.is_relative_to(root) or result == root:
-        raise PipelineError(f"Path escapes project: {value!r}")
+        raise PipelineError(f"プロジェクトの中にあるファイルかフォルダーを指定してください（指定値 {value!r}）")
     return result
 
 
@@ -216,14 +276,44 @@ def _render_error_summary(stderr):
     return ""
 
 
-def run(args, log=None, cwd=None):
+def run_captured(args, *, binary=False, default_timeout=process.DEFAULT_TIMEOUT):
+    """FFmpeg の情報照会は終了コードが 0 以外でも stderr に情報を返す。"""
+    limit = process.seconds(default=default_timeout)
+    result, expired = process.capture([str(a) for a in args], None, None, limit, binary=binary)
+    if expired:
+        raise process_timeout(args, limit, result.returncode)
+    return result
+
+
+def process_timeout(args, limit, returncode, *, cwd=None, log=None, log_error=None, adapter=None):
+    from .recovery import absolute, action
+    evidence = {"executable": Path(args[0]).name, "cwd": absolute(cwd or Path.cwd()),
+                "timeout_s": limit, "process_ended": returncode is not None}
+    if log and not log_error:
+        evidence["log"] = absolute(log)
+    if adapter:
+        message = f"{adapter}が {limit:g} 秒で終わりませんでした。"
+        if "log" in evidence:
+            message += f"ログを確認してください。{evidence['log']}"
+    else:
+        message = f"{Path(args[0]).name} が制限時間（{limit:g} 秒）を超えたため、処理を中断しました。"
+    if returncode is None:
+        message += "外部プログラムの終了は確認できていません。"
+    if log_error:
+        message += "\n" + log_error
+    return RecoveryError(message, code="PROCESS_TIMEOUT", allow_resume=False, retryable=None, details=evidence,
+                        actions=[action("inspect_process", "manual",
+                            "ログと出力を確認し、必要なら環境変数 ORPHEUS_PROCESS_TIMEOUT_S を調整してください。アダプターの timeout_s があればそちらが優先です。")])
+
+
+def run(args, log=None, cwd=None, *, timeout=None, default_timeout=process.DEFAULT_TIMEOUT, extra_env=None):
+    limit = process.seconds(timeout, default_timeout)
     # 出力は UTF-8 で読む。Windows の Python の子はパイプへ ANSI コードページ（cp932 など）で書くので、
     # 子の標準入出力を UTF-8 にそろえる（利用者が PYTHONIOENCODING を決めていればそれを使う）。
-    env = {**os.environ}
+    env = {**os.environ, **(extra_env or {})}
     env.setdefault("PYTHONIOENCODING", "utf-8")
     try:
-        result = subprocess.run([str(a) for a in args], cwd=cwd, capture_output=True, env=env,
-                                text=True, encoding="utf-8", errors="replace", shell=False)
+        result, expired = process.capture([str(a) for a in args], cwd, env, limit)
     except FileNotFoundError as error:
         from .recovery import absolute
         # filename can be an executable searched on PATH, or an absent cwd.
@@ -237,12 +327,14 @@ def run(args, log=None, cwd=None):
             Path(log).parent.mkdir(parents=True, exist_ok=True)
             Path(log).write_text(result.stdout + result.stderr, encoding="utf-8")
         except OSError as error:
-            if not result.returncode:
+            if not result.returncode and not expired:
                 raise
             log_error = f"Could not write log {log}: {error}"
+    if expired:
+        raise process_timeout(args, limit, result.returncode, cwd=cwd, log=log, log_error=log_error)
     if result.returncode:
         details = [_render_error_summary(result.stderr), result.stderr[-2500:], log_error]
-        from .recovery import action, absolute
+        from .recovery import absolute, action
         evidence = {"argv": [str(a) for a in args], "cwd": absolute(cwd or Path.cwd()),
                     "returncode": result.returncode}
         if log and not log_error:
@@ -251,5 +343,5 @@ def run(args, log=None, cwd=None):
                             + "\n".join(detail for detail in details if detail),
                             code="PROCESS_FAILED", allow_resume=False, retryable=None,
                             details=evidence, actions=[action("inspect_process", "manual",
-                            "Inspect the recorded process result before deciding how to recover.")])
+                            "終了コードと出力の詳細を確認し、原因を取り除いてからもう一度実行してください。")])
     return result.stdout

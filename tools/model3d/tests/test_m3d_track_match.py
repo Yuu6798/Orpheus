@@ -5,7 +5,6 @@ import json
 
 import numpy as np
 import pytest
-
 from model3d import track_match
 from model3d.io import ToolError, atomic_json
 

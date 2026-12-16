@@ -15,4 +15,8 @@
 
 ## STATUS_MERGED_LOG.md
 
-`STATUS.md ## Recently Merged` の 5 件 cap 溢れ分（まだ移送なし）。
+[直近 5 件より前のマージ記録](STATUS_MERGED_LOG.md)
+
+## 状況と検証の経緯
+
+- [2026-12-13 までの進捗・対応済み項目と残件の背景](STATUS_CONTEXT_2026-12-13.md)
