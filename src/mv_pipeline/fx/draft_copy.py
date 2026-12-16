@@ -47,15 +47,31 @@ def _copy_folder(out):
         reserved.rmdir()
 
 
-def copy_draft(work, out, *, notes=()):
-    """Check the footage and review artifacts against local records, without another encode or decode."""
+def _annotations(items, flag):
+    require(isinstance(items, (list, tuple)) and all(isinstance(s, str) and s.strip() for s in items),
+            f"{flag} には空でない文字列を指定してください")
+
+
+def _receipt(out, video_hash, report_hash, report):
+    """Verify the two installed files, including any notes added to the report."""
+    _check(_source(out, VIDEO), video_hash)
+    _check(_source(out, REPORT), report_hash)
+    require(read_json(_source(out, REPORT)) == report, "コピー先の報告書の内容が一致しません")
+    require({p.name for p in out.iterdir()} == {VIDEO, REPORT}, "コピー先のファイルが変わりました")
+    return {"matched_output_files": [VIDEO, REPORT], "report_sha256": report_hash,
+            "report_counts": {key: len(report[key]) for key in ("tools", "skipped", "notes")}}
+
+
+def copy_draft(work, out, *, notes=(), tools=(), skipped=(), receipt=False):
+    """Check local records and optionally recheck the installed copy without decoding."""
     work = Path(work).resolve()
     require(not Path(out).is_symlink(), "コピー先にリンクは使えません")
     out = Path(out).resolve()
     require(not out.is_relative_to(work) and not work.is_relative_to(out),
             "作業用とコピー先は重ならないフォルダーを指定してください")
-    require(isinstance(notes, (list, tuple)) and all(isinstance(n, str) and n.strip() for n in notes),
-            "--note に確認メモを指定してください")
+    _annotations(notes, "確認メモ --note")
+    _annotations(tools, "--tool")
+    _annotations(skipped, "--skipped")
     _destination(out)
     evidence = _source(work, EVIDENCE)
     identity = sha256(evidence)
@@ -83,9 +99,23 @@ def copy_draft(work, out, *, notes=()):
         require(isinstance(report, dict) and set(report) == {"tools", "skipped", "notes"}
                 and all(isinstance(v, list) and all(isinstance(s, str) for s in v) for v in report.values()),
                 "下書きの報告書を確認してください")
-        if notes:
+        if receipt or tools or skipped or notes:
+            if receipt:
+                report["tools"].append("Orpheus mv fx draft-copy")
+            report["tools"].extend(f"作業者申告 {name.strip()}" for name in tools)
+            report["skipped"].extend(f"未実施（作業者） {s.strip()}" for s in skipped)
             report["notes"].extend(f"確認メモ（作業者） {n.strip()}" for n in notes)
             atomic_json(staged / REPORT, report)
+        report_hash = sha256(staged / REPORT) if receipt else None
         _check(_source(work, EVIDENCE), identity)
+    if receipt:
+        # External changes after installation may be someone else's files.
+        # Fail the check without deleting or rolling back those files.
+        try:
+            checked = _receipt(out, data["video_sha256"], report_hash, report)
+        except (OSError, ValueError, PipelineError) as exc:
+            raise PipelineError(f"コピー先の照合に失敗しました。ファイルを確認してください: {exc}") from exc
+        return {**checked, "video_sha256": data["video_sha256"], "notes_added": len(notes),
+                "matched_review_files": "review" in data, "human_review": "pending"}
     return {"video": str(out / VIDEO), "video_sha256": data["video_sha256"], "report": str(out / REPORT),
             "notes_added": len(notes), "matched_review_files": "review" in data, "human_review": "pending"}

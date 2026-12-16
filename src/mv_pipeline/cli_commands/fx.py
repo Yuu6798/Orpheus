@@ -67,6 +67,10 @@ def _fx_parser(commands):
     copy.add_argument("work", type=Path, help="mv fx draft で作った動画と記録があるフォルダー")
     copy.add_argument("out", type=Path, help="試写用のコピー先（新規または空のフォルダー）")
     copy.add_argument("--note", action="append", default=[], help="コピー側の報告書だけに足す確認メモ。複数回可")
+    copy.add_argument("--tool", action="append", default=[], help="追加で使った道具をコピーの報告書に追記。複数回可")
+    copy.add_argument("--skipped", action="append", default=[], help="作業者の未実施事項をコピーの報告書に追記。複数回可")
+    copy.add_argument("--receipt", action="store_true",
+                      help="報告書に複製操作を追記し、コピー先の2点を再照合。パスを省きハッシュと項目数を表示")
     quick = sub.add_parser("quick", help="one image -> a ready-to-render set: shot spec, timeline, hooks and plan.md "
                                          "(close-up, move along a line, impact, pull back, fade). Experimental")
     quick.add_argument("image", type=Path)
@@ -238,7 +242,8 @@ def fx_command(args):
                                    args.hooks)
     if command == "draft-copy":
         from ..fx.draft_copy import copy_draft
-        return copy_draft(args.work, args.out, notes=args.note)
+        return copy_draft(args.work, args.out, notes=args.note, tools=args.tool, skipped=args.skipped,
+                          receipt=args.receipt)
     _require_fx()
     if command == "draft":
         from ..fx import draft
