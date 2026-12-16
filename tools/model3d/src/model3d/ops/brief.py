@@ -101,6 +101,7 @@ SUMMARIES = {
     "motion.ribbon_bones": "帯の垂れが太ももの動きに合わせて揺れるようにする",
     "motion.separate_hands": "左右の腕や指が食い込むコマで上腕を回して引き離す",
     "motion.sleeve_bones": "腕の曲げ伸ばしに少し遅れて袖口を動かす",
+    "motion.smooth_keypoints": "決めポーズや接地を保ち、選んだ区間の腕・脚の振付を滑らかにする",
     "motion.spring_bones": "髪などの連なる骨にばねのような揺れを付ける",
     "motion.twist_split": "前腕のねじれを肘と手首に分ける",
     "plan.light_keys": "曲の帯域ごとの強さや拍から照明用のキーを作る",

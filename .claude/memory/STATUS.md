@@ -40,6 +40,7 @@
 ## 制作後の還元
 
 - 2026-12-16　[斜め顔と横顔](../../docs/model3d/face-sections.md)に、修正前後の水平断面と投影端を比べる `check.face_sections`、合成例、照合範囲を追加。
+- 2026-12-16　[振付の部分修正](../../docs/model3d/dance-anchors.md)に、接地と決めを残す `motion.smooth_keypoints`、合成例、照合範囲を追加。
 
 ## Recently Merged
 

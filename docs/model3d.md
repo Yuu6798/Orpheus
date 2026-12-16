@@ -81,6 +81,7 @@ uv run model3d run projects/model3d-demo/recipe_generate.json   # 合成の設�
 | [表情と口](model3d/expression.md)<a id="本番カメラから顔の遮りを調べるcheckface_occlusion"></a> | 絵の差し替え、閉じ目、表情の形、口の奥、顔の遮り |
 | [目の構造と視線](model3d/eyes.md) | 目の診断、動く瞳、アトラス、台本、通し確認 |
 | [動きの計測と検品](model3d/motion.md)<a id="推定した-3d-の点を整える"></a> | 点の前処理、動きの量、姿勢の破綻と直すコマの特定 |
+| [振付の部分修正](model3d/dance-anchors.md) | 決めと接地を残し、指定した区間の腕・脚だけを滑らかにする |
 | [骨への転写と接触](model3d/retarget.md) | 動きの接続、ねじれ、接地、腕の干渉、骨の揺れ |
 | [舞台と照明](model3d/stage.md) | セル画調、照明を受ける塗り、舞台、部屋とカメラ |
 | [衣装の貫通補正](model3d/collision.md) | 押し出しの準備、骨に沿った補正、布の重なりの測定 |
@@ -127,6 +128,7 @@ uv run model3d ops render.stage
 | [表情と口](model3d/expression.md) | `check.drawn_mark`、`check.face_occlusion`、`check.mouth`、`check.view_point`、`model.closed_eye_key`、`model.export_mesh`、`model.face_shapes`、`model.mouth_bag`、`model.shape_keys`、`render.face_sheet`、`render.mtoon_preview`、`texture.closed_eye_line`、`texture.mouth_inside`、`texture.warp_mouth` |
 | [目の構造と視線](model3d/eyes.md) | `check.eyes`、`model.eye_build`、`model.eye_keys`、`model.eye_rig`、`motion.eye_plan`、`render.eye_captions`、`render.eye_sheet`、`texture.eye_emissive_mask`、`texture.iris_atlas`、`vrm.look_at`、`workflow.eye_rebuild` |
 | [動きの計測と検品](model3d/motion.md) | `check.animation`、`check.motion`、`motion.inject_faults`、`motion.prepare_keypoints` |
+| [振付の部分修正](model3d/dance-anchors.md) | `motion.smooth_keypoints` |
 | [骨への転写と接触](model3d/retarget.md) | `check.arm_overlap`、`motion.edit_keypoints`、`motion.ground_feet`、`motion.join_clips`、`motion.push_hands`、`motion.retarget`、`motion.ribbon_bones`、`motion.separate_hands`、`motion.sleeve_bones`、`motion.spring_bones`、`motion.twist_split` |
 | [舞台と照明](model3d/stage.md) | `look.lit`、`look.toon`、`render.box_room`、`render.stage` |
 | [衣装の貫通補正](model3d/collision.md) | `check.cloth_layers`、`check.cloth_over`、`check.pushout_moves`、`cloth.follow`、`cloth.lining_gap`、`cloth.patch_lining`、`cloth.pushout`、`cloth.smooth_weights`、`collision.cuff_pushout`、`render.prepare_push` |

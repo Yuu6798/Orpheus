@@ -149,6 +149,53 @@ def prepare_keypoints(inputs, parameters, outputs, context):
     return StepResult(observations=[observation])
 
 
+@register("motion.smooth_keypoints", inputs=("points",), outputs=("points", "report"),
+          capability={**execution.LOCAL,
+                      "aliases": ["ダンスモーション", "振付", "振り付け", "ダンスの動きを滑らかに", "ぎこちない",
+                                  "接地", "足滑り", "ツーステップ", "決めポーズ", "遊脚", "手振り"],
+                      **parameters(motion_parameters.SMOOTH_KEYPOINTS)},
+          summary="ダンスの振付を区間ごとに滑らかにする。motion.prepare_keypoints の70点から腕・脚を選び、"
+                  "指定したポーズと区間、接地中の脚を保って肘・手首と膝・足首の動きを整える。")
+def smooth_keypoints(inputs, parameters, outputs, context):
+    import numpy as np
+    from jsonschema import Draft202012Validator
+
+    from ..motion_smooth import smooth
+
+    require(inputs, ("points",), "motion.smooth_keypoints")
+    if "points" not in outputs:
+        raise ToolError("motion.smooth_keypoints には points の出力が要ります")
+    error = next(Draft202012Validator(motion_parameters.SMOOTH_KEYPOINTS).iter_errors(parameters), None)
+    if error:
+        raise ToolError(f"motion.smooth_keypoints の設定 {error.json_path}: {error.message[:200]}")
+    indices = [*parameters["frames"], *parameters.get("anchors", ())]
+    for span in parameters.get("protect", ()):
+        indices.extend(span)
+    if any(type(i) is not int for i in indices):
+        raise ToolError("frames・anchors・protect は整数のコマ番号で指定してください")
+    try:
+        if not all(math.isfinite(parameters.get(k, 0)) for k in ("acceleration", "jerk", "max_shift_mm")):
+            raise ValueError("acceleration・jerk・max_shift_mm は有限な数が要ります")
+        data = np.load(inputs["points"], allow_pickle=False)
+        if not isinstance(data, np.lib.npyio.NpzFile):
+            raise ValueError("points と stance を含む npz を渡してください")
+        with data:
+            if not {"points", "stance"}.issubset(data.files):
+                raise ValueError("motion.prepare_keypoints の points と stance が要ります")
+            if (len(data.files) != len(set(data.files))
+                    or any(Path(k).name != k or k in {"file", "path", "allow_pickle"} for k in data.files)):
+                raise ValueError("npz の配列名を確認してください")
+            arrays = dict(data)
+        with np.errstate(over="raise", invalid="raise", divide="raise"):
+            arrays["points"], report = smooth(arrays["points"], arrays["stance"], **parameters)
+    except (OSError, ValueError, KeyError, TypeError, ArithmeticError, EOFError, zipfile.BadZipFile) as error:
+        raise ToolError(f"motion.smooth_keypoints: {error}") from error
+    atomic_npz(outputs["points"], **arrays)
+    if "report" in outputs:
+        atomic_json(outputs["report"], {"schema_version": "model3d-smoothed-keypoints/0.1", **report})
+    return StepResult(observations=[{"kind": "smooth_keypoints", **report}])
+
+
 # 手直しの種類ごとのパラメーター: 名前 → (既定、検査)。None の既定は必須
 _EDITS = {
     "head_turn": {"degrees": (None, "angle"), "fade_in": (0, "count"), "fade_out": (0, "count")},
@@ -257,13 +304,14 @@ def _timeout(parameters):
 
 
 RETARGET_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "retarget.py"
-RETARGET_PARAMETERS = {"blender", "frames", "bone_prefix", "pitch0_deg", "foot_yaw", "resolve", "smooth_arms", "check", "fps",
-                       "timeout"}
+RETARGET_PARAMETERS = {"blender", "frames", "bone_prefix", "pitch0_deg", "foot_yaw", "resolve", "smooth_arms",
+                       "transport_forearm", "check", "fps", "timeout"}
 
 
 @register("motion.retarget", inputs=("points", "character", "skip_vertices", "head_dpitch"), outputs=("blend", "pose", "report"),
           cacheable=False,
-          capability={**execution.BLENDER, **parameters(motion_parameters.RETARGET)},
+          capability={**execution.BLENDER, "aliases": ["前腕の反転", "肘のねじれ", "前腕のひねり"],
+                      **parameters(motion_parameters.RETARGET)},
           summary="整えた 70 点（points）を、Mixamo 式の骨のキャラ（character の .blend）へ Blender の中で移す。骨を点へ向け、脚は IK、"
                   "接地中は足を平らに。resolve で手・前腕の胴への刺さりを直し、smooth_arms でその前後をならす。出力は動きを打った .blend・"
                   "コマごとの骨の行列（pose の npz）・報告。Blender は外部の実行ファイルなので再利用しない（毎回実行）")
@@ -294,7 +342,8 @@ def retarget(inputs, parameters, outputs, context):
     for name, flag in (("skip_vertices", "--skip-vertices"), ("head_dpitch", "--head-dpitch")):
         if name in inputs:
             args += [flag, inputs[name]]
-    for name, flag in (("resolve", "--resolve"), ("smooth_arms", "--smooth-arms"), ("check", "--check")):
+    for name, flag in (("resolve", "--resolve"), ("smooth_arms", "--smooth-arms"),
+                       ("transport_forearm", "--transport-forearm"), ("check", "--check")):
         value = parameters.get(name, False)
         if not isinstance(value, bool):
             raise ToolError(f"{name} は true か false: {value!r}")

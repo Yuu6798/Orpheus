@@ -5478,6 +5478,43 @@
       "limitations": ["総トークンはキャッシュ済みの入力を含み、課金額を示さない。同じ素材の3組で、別の作品への一般化はできない。", "両者とも Orpheus を使用できる版間比較。各版の同梱手順も含むため個別の機能には効果を帰せない。", "AI の確認は匿名の抜粋静止画のみ。判定用の画像のラベルが文字の一部を隠す場合がある。個人の好み、全編の動き、歌唱との同期は判定していない。", "一括比較の利用はコマンドと比較画像を確認した件数。画像を見て判断したかは数えていない。", "表の表示は正常終了と標準出力の見出しを確認。focus の出現はコマンドの出力記録にあるJSONキーで数えた。元の資料を見たか、どう読み取ったかは確定できない。", "出入りの事前確認は --motion-sheet を含むコマンドの正常終了と、コマンド出力に確認の表示がある場合を分けて集計。実際に画像を見たかは分からない。", "参考集計。コマンド出力は記録中の文字数（画像や対話全体は含まない）。書き出し指示は正常終了したコマンド内で、素材を指定した mv fx draft のうち --sheet-only を除くもの。複合コマンドで各回の成否は分からない。提出動画の一致は書き出し記録と MP4 の SHA-256 を照合。", "入力時刻と圧縮前の字幕確認を追加した後、統合した版を固定して別途比較。61843a1c との差は評価記録のみ。主比較や前の統合版の追試には含めない。", "再確認1・2の各6本の平均も別記。1素材・1課題で参加者を替えた際のばらつきを含む。"],
       "not_measured": ["本人の匿名判定、別作品、素材作り・仕上げを含む全工程"],
       "source": "非公開の実行記録。CLI 使用量、開始終了時刻、入力と提出映像のハッシュ、固定の技術検査を照合。 各組の対応は非公開で保持し、集計値のみ掲載。"
+    },
+    {
+      "id": "eval.model3d.dance_anchors.2026-12-16",
+      "date": "2026-12-16",
+      "recorded_on": "2026-12-16",
+      "kind": "static_proxy",
+      "question": "合成した振付で、接地と決めを残す処理により手首・足首の3階差分がどう変わるか",
+      "targets": ["model3d.motion.smooth_keypoints"],
+      "design": "examples/model3d_dance_anchors/demo.py の120コマのうち [4, 116) の112コマを比較。保護区間も含め、手首・足首の位置の3階差分ベクトルの長さの二乗平均平方根を、元の点列と関節を解き直した出力点列の両方で計算。指定は同梱の作例どおり。",
+      "results": [
+        {"metric": "left_wrist_d3", "label": "左手首", "unit": "mm/frame³", "stat": "rms", "with": 20.58387, "without": 33.525835, "ratio": 0.61},
+        {"metric": "right_wrist_d3", "label": "右手首", "unit": "mm/frame³", "stat": "rms", "with": 20.58387, "without": 33.525835, "ratio": 0.61},
+        {"metric": "left_ankle_d3", "label": "左足首", "unit": "mm/frame³", "stat": "rms", "with": 9.721619, "without": 16.504906, "ratio": 0.59},
+        {"metric": "right_ankle_d3", "label": "右足首", "unit": "mm/frame³", "stat": "rms", "with": 10.823414, "without": 16.394016, "ratio": 0.66}
+      ],
+      "headline": "合成例で位置の3階差分の実効値は左右の手首で各0.61倍、左足首で0.59倍、右足首で0.66倍。接地中の滑りと床の集計は前後で同じ。",
+      "limitations": ["細かな揺れを足した合成例1件。骨の長さの制約や元の姿勢によっては、この指標が増えることもある。"],
+      "not_measured": ["実写、音と振付の同期、転写後の見た目、人の好み、制作時間"],
+      "source": "examples/model3d_dance_anchors/demo.py の出力レシピを実行した changes.json、before.json、after.json。"
+    },
+    {
+      "id": "eval.model3d.forearm_transfer.2026-12-16",
+      "date": "2026-12-16",
+      "recorded_on": "2026-12-16",
+      "kind": "static_proxy",
+      "question": "肘が直角をまたぐとき、前腕の基準を一緒に回す設定で転写後の急な回転はどう変わるか",
+      "targets": ["model3d.motion.retarget"],
+      "design": "Blender 5.2.4 で同じ点列を同じ52本の合成骨格に転写。transport_forearm の有効・無効だけを変え、左右の前腕の連続する姿勢の相対回転角を測った。合成作例の120コマと、制作時の骨から得た1,558コマを分けた。後者は前腕ごとに45度を超えた回数も集計。",
+      "results": [
+        {"metric": "synthetic_max_turn", "label": "合成例の左右の前腕の最大回転角", "unit": "degrees/frame", "stat": "max", "with": 7.324, "without": 178.687},
+        {"metric": "derived_left_turns", "label": "制作由来の左前腕の45度超", "unit": "intervals", "stat": "count", "with": 0, "without": 30},
+        {"metric": "derived_right_turns", "label": "制作由来の右前腕の45度超", "unit": "intervals", "stat": "count", "with": 0, "without": 36}
+      ],
+      "headline": "合成例の最大回転が178.69度から7.32度に下がった。制作由来の点列で45度を超えた回数は左30回・右36回から両側とも0回になった。",
+      "limitations": ["いずれも同じ合成骨格。45度は調査用の目安で、振付や速さに応じて見直す。"],
+      "not_measured": ["実写からの推定点、布や肌の変形、完成映像の品質、制作時間"],
+      "source": "examples/model3d_dance_anchors/rig.py で再現できる合成例と、制作時の骨から点を取り出した非公開の比較記録。"
     }
   ]
 }
