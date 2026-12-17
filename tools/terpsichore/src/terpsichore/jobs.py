@@ -1,0 +1,284 @@
+"""File boundary for the standalone CLI. No imports from the parent MV application."""
+
+import hashlib
+import json
+import platform
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import scipy
+from PIL import __version__ as pillow_version
+
+from . import __version__
+from .camera import Camera
+from .motion import arrays, number, rate, require, sha256
+from .skeleton import Body
+
+JOB = "terpsichore-job/0.1"
+RUN = "terpsichore-run/0.1"
+MODES = {
+    "generate": (set(), set()),
+    "capture": ({"fit", "arms", "marks"}, {"controls", "observations"}),
+    "solve": ({"marks"}, {"priors", "controls", "observations"}),
+    "replay": ({"actor"}, set()),
+}
+BASIC = {
+    "motion": "motion.npz",
+    "bvh": "motion.bvh",
+    "joints": "joints.csv",
+    "review": "review.html",
+    "report": "report.json",
+    "manifest": "run.json",
+}
+EXTRA = {
+    "fit": "fit.npz",
+    "arms": "arms.npz",
+    "target": "target.npz",
+    "audit": "markers.csv",
+    "tracking": "tracking.csv",
+    "balance": "dynamics.npz",
+    "frames": "frames.json",
+}
+TABLES = ("bvh", "joints", "tracking", "audit")
+
+
+def digest_json(data):
+    value = json.dumps(data, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    return hashlib.sha256(value.encode("utf8")).hexdigest()
+
+
+def check_digest(value):
+    if not isinstance(value, str) or not re.fullmatch("[a-f0-9]{64}", value):
+        raise ValueError("SHA-256 must have 64 lowercase hexadecimal digits")
+    return value
+
+
+def read(path):
+    def check_unique(items):
+        result = {}
+        for key, value in items:
+            if key in result:
+                raise ValueError(f"duplicate JSON key: {key}")
+            result[key] = value
+        return result
+
+    def reject_constant(value):
+        raise ValueError(f"invalid JSON number: {value}")
+
+    data = json.loads(path.read_text("utf-8-sig"), object_pairs_hook=check_unique, parse_constant=reject_constant)
+    if not isinstance(data, dict):
+        raise ValueError(f"{path.name} must contain a JSON object")
+    return data
+
+
+def write(path, data):
+    with path.open("x", encoding="utf8", newline="\n") as stream:
+        json.dump(data, stream, indent=2, ensure_ascii=False, allow_nan=False)
+        stream.write("\n")
+
+
+def new_output(out):
+    out = out.resolve()
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+        raise ValueError(f"choose a new or empty output folder: {out}")
+    return out
+
+
+def version():
+    files = sorted(p for p in Path(__file__).parent.iterdir() if p.suffix in (".py", ".html"))
+    digest = hashlib.sha256()
+    for p in files:
+        digest.update(p.name.encode() + bytes.fromhex(sha256(p)))
+    return {
+        "terpsichore": __version__,
+        "code_sha256": digest.hexdigest(),
+        "python": platform.python_version(),
+        "numpy": np.__version__,
+        "scipy": scipy.__version__,
+        "pillow": pillow_version,
+        "platform": platform.platform(),
+    }
+
+
+@dataclass
+class Job:
+    file: Path
+
+    def __post_init__(self):
+        self.file = self.file.resolve(strict=True)
+        self.spec = read(self.file)
+        require(self.spec, "schema_version", "mode", "fps")
+        allowed = {
+            "schema_version",
+            "mode",
+            "fps",
+            "body",
+            "score",
+            "inputs",
+            "camera",
+            "pixels",
+            "mass_kg",
+            "source_sha256",
+            "expected_states",
+            "frozen",
+            "loop",
+            "strength",
+            "friction",
+        }
+        if unknown := set(self.spec) - allowed:
+            raise ValueError(f"unknown job fields: {sorted(unknown)}")
+        if self.spec["schema_version"] != JOB:
+            raise ValueError("unsupported job schema")
+        self.mode = self.spec["mode"]
+        if not isinstance(self.mode, str) or self.mode not in MODES:
+            raise ValueError("mode must be generate, solve, capture or replay")
+        self.fps = rate(self.spec["fps"])
+        if "score" in self.spec and self.mode != "generate":
+            raise ValueError("only generate accepts a score")
+        if "body" in self.spec and self.mode == "replay":
+            raise ValueError("replay uses the original body")
+        self.body = Body(**self.spec.get("body", {}))
+        self.score = self.spec.get("score", {})
+        if not isinstance(self.score, dict) or set(self.score) - {"bpm", "beats", "travel_m", "reach"}:
+            raise ValueError("invalid score fields")
+        self.mass = self.spec.get("mass_kg")
+        if self.mass is not None:
+            number(self.mass, "mass_kg", 1, 1000)
+        self.loop = self.spec.get("loop", False)
+        if not isinstance(self.loop, bool):
+            raise ValueError("loop must be boolean")
+        inputs = self.spec.get("inputs", {})
+        if not isinstance(inputs, dict):
+            raise ValueError("inputs must be a mapping of names to files")
+        needed, optional = MODES[self.mode]
+        require(inputs, *needed)
+        unknown = set(inputs) - needed - optional - {"audit", "bind", "profile", "contacts"}
+        if unknown:
+            raise ValueError(f"unknown inputs for {self.mode}: {sorted(unknown)}")
+        if "contacts" in inputs and self.mass is None:
+            raise ValueError("contacts require mass_kg")
+        if ("strength" in self.spec or "friction" in self.spec) and "contacts" not in inputs:
+            raise ValueError("strength and friction require explicit foot contacts")
+        if "profile" in inputs and "bind" not in inputs:
+            raise ValueError("a retarget profile requires a bind file")
+        self.files = {"job": self.file}
+        for key, value in inputs.items():
+            if not isinstance(value, str) or not value:
+                raise ValueError(f"expected a path for {key}")
+            p = (self.file.parent / value).resolve(strict=True)
+            if not p.is_file():
+                raise ValueError(f"expected a file for {key}")
+            self.files[key] = p
+        self.hashes = self.inventory()
+        self.frozen = self.spec.get("frozen")
+        if "frozen" in self.spec:
+            fields = {"reference", "inputs", "settings", "arrays", "tables"}
+            if not isinstance(self.frozen, dict) or set(self.frozen) != fields:
+                raise ValueError("invalid frozen job")
+            check_digest(self.frozen["reference"])
+            if self.frozen["inputs"] != self.data_hashes():
+                raise ValueError("frozen input hashes changed")
+            if self.frozen["settings"] != digest_json({k: v for k, v in self.spec.items() if k != "frozen"}):
+                raise ValueError("frozen job settings changed")
+        self.expected = self.spec.get("expected_states", {})
+        if not isinstance(self.expected, dict) or set(self.expected) - (
+            {"actor", "target"} if "bind" in inputs else {"actor"}
+        ):
+            raise ValueError("unexpected reference state")
+        for value in [
+            *self.expected.values(),
+            *([self.spec["source_sha256"]] if "source_sha256" in self.spec else []),
+        ]:
+            check_digest(value)
+        if "camera" in self.spec or "audit" in inputs or self.mode in ("capture", "solve"):
+            require(self.spec, "pixels")
+        if self.mode in ("capture", "solve"):
+            require(self.spec, "camera")
+            if self.body.ankle_height != 0.112:
+                raise ValueError("the fitted foot profile currently requires an ankle height of 0.112 m")
+        self.camera = Camera(*self.spec["camera"], self.spec["pixels"]) if "camera" in self.spec else None
+
+    def inventory(self):
+        return {name: sha256(file) for name, file in self.files.items()}
+
+    def data_hashes(self):
+        return {k: v for k, v in self.hashes.items() if k != "job"}
+
+    def context(self):
+        return digest_json({"inputs": self.hashes, "environment": version()})
+
+    def load(self, key):
+        return arrays(self.files[key])
+
+    def outputs(self, frames=False):
+        out = BASIC.copy()
+        if "bind" in self.files:
+            out["target"] = EXTRA["target"]
+        if "audit" in self.files:
+            out["audit"] = EXTRA["audit"]
+        if self.mode == "solve":
+            out.update(fit=EXTRA["fit"], arms=EXTRA["arms"])
+        if self.mode in ("capture", "solve"):
+            out["tracking"] = EXTRA["tracking"]
+        if self.mass is not None:
+            out["balance"] = EXTRA["balance"]
+        if frames:
+            out["frames"] = EXTRA["frames"]
+        return out
+
+
+def recipe(job: Job, path: Path, audio=None):
+    """Use an existing model3d worker boundary. Never read the executable from a job."""
+    inputs = {k: {"path": str(p), "sha256": job.hashes[k]} for k, p in job.files.items()}
+    params = {
+        "config": {
+            "tool": "terpsichore",
+            "version": __version__,
+            "license": "Apache-2.0",
+            "environment": version(),
+            "argv": [
+                str(Path(sys.executable).absolute()),
+                "-I",
+                "-X",
+                "utf8",
+                "-m",
+                "terpsichore",
+                "run",
+                "{job}",
+                "{work}",
+                "--frames",
+                "--expected-context",
+                job.context(),
+            ],
+        },
+        "timeout": 3600,
+    }
+    step = {
+        "id": "motion",
+        "operation": "external.run",
+        "inputs": {k: "$inputs." + k for k in inputs},
+        "parameters": params,
+        "outputs": job.outputs(True),
+    }
+    assembly = {
+        "id": "assemble",
+        "operation": "render.assemble",
+        "inputs": {"frames": "$steps.motion.frames"},
+        "parameters": {"preset": "veryfast"},
+        "outputs": {"video": "preview.mp4", "report": "video.json"},
+    }
+    if audio is not None:
+        inputs["audio"] = {"path": str(audio.resolve(strict=True)), "sha256": sha256(audio)}
+        assembly["inputs"]["audio"] = "$inputs.audio"
+    write(
+        path,
+        {
+            "schema_version": "model3d-recipe/0.1",
+            "name": "terpsichore-" + job.mode,
+            "inputs": inputs,
+            "steps": [step, assembly],
+        },
+    )
