@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 import time
+from fractions import Fraction
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, resolve_path, sha256
@@ -27,6 +28,16 @@ def seconds(value):
     return "0" if text in ("", "-0") else text
 
 
+def frame_rate(fps):
+    """60000/1001 などの正確なコマ間隔を、秒数の小数 6 桁丸めで変えない。"""
+    decimal = seconds(fps)
+    if float(decimal) != fps:
+        rate = Fraction(fps).limit_denominator(1001)
+        if float(rate) == fps:
+            return str(rate)
+    return decimal
+
+
 def fade_filters(fade_in, fade_out, first, fps):
     """窓の秒（T = 1 が 0 秒）で書いたフェードの、ffmpeg の fade の並び。まとめる最初のコマが T = first（> 1）なら、時刻を
     first - 1 コマぶん進めてから窓の秒のままフェードを掛け、元に戻す（コマの列の時刻は 1 コマに 1 ずつ進む）。fade の st は
@@ -38,7 +49,7 @@ def fade_filters(fade_in, fade_out, first, fps):
     if fade_out:
         out.append(f"fade=t=out:st={seconds(fade_out['start'])}:d={seconds(fade_out['duration'])}")
     if out and first > 1:
-        out = [f"setpts=PTS+{first - 1}", *out, f"setpts=PTS-{first - 1}", f"fps={seconds(fps)}"]
+        out = [f"setpts=PTS+{first - 1}", *out, f"setpts=PTS-{first - 1}", f"fps={frame_rate(fps)}"]
     return out
 
 
@@ -47,7 +58,7 @@ def assemble_command(ffmpeg, frames_dir, first, count, fps, out, audio=None, aud
     """コマ f<first>.png から count コマと、音（audio を audio_offset 秒から）を、1 本の動画にする ffmpeg の引数。
     -shortest は短い方の流れで書き終えるので、音が映像より短いときは pad_audio で音の後ろを映像の長さまで無音で足す（映像のコマを
     落とさない）。ただの apad は終わりが無く、ffmpeg 7 では -shortest でも音が映像の後ろまで続いたので、whole_dur で長さを決める。"""
-    argv = [str(ffmpeg), "-y", "-v", "error", "-framerate", seconds(fps), "-start_number", str(first),
+    argv = [str(ffmpeg), "-y", "-v", "error", "-framerate", frame_rate(fps), "-start_number", str(first),
             "-i", str(Path(frames_dir) / "f%04d.png")]
     if audio is not None:
         if audio_offset > 0:
