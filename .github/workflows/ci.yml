@@ -203,6 +203,23 @@ jobs:
           assert any(e["evidence"] == "measured+estimated" for e in events), "代役の指摘が短い出来事に添えられていません"
           PY
 
+      - name: Terpsichore (isolated package, reproducible motion and model3d handoff)
+        if: matrix.python-version == '3.13'
+        run: |
+          uv sync --locked --project tools/terpsichore
+          uv run --no-sync --project tools/terpsichore pytest -q tools/terpsichore/tests
+          demo="$RUNNER_TEMP/terpsichore"
+          uv run --no-sync --project tools/terpsichore terpsichore demo "$demo" --beats 2 --fps 60000/1001
+            uv run --no-sync --project tools/terpsichore terpsichore freeze "$demo/job.json" "$demo/take" "$demo/frozen"
+            uv run --no-sync --project tools/terpsichore terpsichore run "$demo/frozen/job.json" "$demo/rebuilt"
+          uv run --no-sync model3d run "$demo/recipe.json" --quiet > "$demo/model3d.json"
+          run=$(uv run --no-sync python -c "import json,sys; r=json.load(open(sys.argv[1])); assert r['status']=='succeeded', r; print(r['run_dir'])" "$demo/model3d.json")
+          uv run --no-sync --project tools/terpsichore terpsichore verify "$run/motion"
+          uv run --no-sync model3d handoff "$run" assemble/video "$demo/handoff.json"
+            uv sync --locked --project tools/terpsichore --group video
+            uv run --no-sync --project tools/terpsichore pytest -q tools/terpsichore/tests_video
+            uv run --no-sync --project tools/terpsichore ruff check tools/terpsichore
+
       # model3d (自作 3D ツール) の一気通貫: 合成素材 -> 押し出し・結合・貫通の補正・検査・OBJ -> run の status。
       # status は構造と数値の検査であり、見た目の採否や実キャラの資産での成立ではない。Blender や生成器は呼ばない。
       - name: model3d smoke (demo -> run -> succeeded)
@@ -350,6 +367,12 @@ jobs:
       - name: pip-audit
         run: uv run --no-sync pip-audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/audit-requirements.txt"
 
+      - name: Audit the separate Terpsichore lock including optional video dependencies
+        if: matrix.python-version == '3.13'
+        run: |
+          uv export --project tools/terpsichore --locked --all-groups --no-emit-project --no-emit-local --no-hashes -o "$RUNNER_TEMP/terpsichore-requirements.txt"
+          uv run --no-sync pip-audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/terpsichore-requirements.txt"
+
   blender-vrm:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -429,3 +452,12 @@ jobs:
           xvfb-run -a uv run --no-sync pytest -m blender --strict-markers -ra --tb=short \
             --junitxml="$RUNNER_TEMP/blender-tests.xml" tools/model3d/tests
           python .github/assert-no-pytest-skips.py "$RUNNER_TEMP/blender-tests.xml"
+
+      - name: Round-trip the generated Terpsichore armature through Blender
+        run: |
+          uv sync --locked --project tools/terpsichore
+          demo="$RUNNER_TEMP/terpsichore-blender"
+          uv run --no-sync --project tools/terpsichore terpsichore demo "$demo" --beats 2 --fps 60000/1001
+          xvfb-run -a uv run --no-sync --project tools/terpsichore terpsichore blender "$demo/take" "$demo/bake" --executable "$MODEL3D_TEST_BLENDER"
+          uv run --no-sync --project tools/terpsichore terpsichore run "$demo/bake/job.json" "$demo/extracted"
+          uv run --no-sync --project tools/terpsichore terpsichore verify "$demo/extracted"

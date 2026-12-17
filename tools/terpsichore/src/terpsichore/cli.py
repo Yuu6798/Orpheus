@@ -1,0 +1,129 @@
+"""CLI for both human use and model3d external.run."""
+
+import argparse
+import json
+import subprocess
+import sys
+import zipfile
+from fractions import Fraction
+from pathlib import Path
+
+from . import __version__
+from .blender import bake
+from .jobs import JOB, Job, recipe, write
+from .observe import observe, verify_observations
+from .pipeline import freeze, replay, run, verify
+
+
+def parser():
+    p = argparse.ArgumentParser(prog="terpsichore", description="ローカルの振付生成、動作復元、移植と再現照合")
+    p.add_argument("--version", action="version", version=__version__)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    demo = sub.add_parser("demo", help="素材不要の振付と model3d レシピを作る")
+    demo.add_argument("directory", type=Path)
+    demo.add_argument("--bpm", type=float, default=120)
+    demo.add_argument("--beats", type=int, default=8)
+    demo.add_argument("--fps", default="60")
+    compute = sub.add_parser("run", help="ジョブから動作を作る")
+    compute.add_argument("job", type=Path)
+    compute.add_argument("directory", type=Path)
+    compute.add_argument("--frames", action="store_true", help="model3d 用の確認連番も出す")
+    compute.add_argument("--expected-context", help="工程表に記録した入力・実行環境と照合する")
+    track = sub.add_parser("observe", help="動画と手元のモデル、または検出済みの配列から観測点を統合する")
+    track.add_argument("job", type=Path)
+    track.add_argument("directory", type=Path)
+    track.add_argument("--keep-cache", action="store_true", help="検出配列と双方向の移動量を保存する")
+    check = sub.add_parser("verify", help="出力のハッシュ、関節、BVH を検査する")
+    check.add_argument("directory", type=Path)
+    again = sub.add_parser("replay", help="入力を照合して再計算し基準と比較する")
+    again.add_argument("job", type=Path)
+    again.add_argument("reference", type=Path)
+    again.add_argument("directory", type=Path)
+    frozen = sub.add_parser("freeze", help="照合済みの設定と入力を持ち運べるフォルダーに固定する")
+    frozen.add_argument("job", type=Path)
+    frozen.add_argument("reference", type=Path)
+    frozen.add_argument("directory", type=Path)
+    blender = sub.add_parser("blender", help="中立骨格を Blender に焼き込み、保存後に全コマを読み戻す")
+    blender.add_argument("take", type=Path)
+    blender.add_argument("directory", type=Path)
+    blender.add_argument("--executable", type=Path, required=True, help="Blender 5.2 の実行ファイル")
+    connection = sub.add_parser("recipe", help="model3d が別プロセスで呼ぶ工程表を作る")
+    connection.add_argument("job", type=Path)
+    connection.add_argument("output", type=Path)
+    connection.add_argument("--audio", type=Path, help="確認動画に使う手元の音声")
+    return p
+
+
+def execute(a):
+    if a.cmd == "recipe":
+        recipe(Job(a.job), a.output, a.audio)
+        return {"recipe": str(a.output.resolve())}
+    directory = a.directory.resolve()
+    if a.cmd == "observe":
+        return observe(a.job, directory, keep_cache=a.keep_cache)
+    if a.cmd == "blender":
+        return bake(a.take, directory, a.executable)
+    if a.cmd == "freeze":
+        job = freeze(Job(a.job), a.reference, directory)
+        return {"job": str(job.file), "expected_states": job.expected, "inputs": sorted(job.data_hashes())}
+    if a.cmd == "demo":
+        fps = Fraction(a.fps)
+        directory.mkdir(parents=True, exist_ok=True)
+        if any(directory.iterdir()):
+            raise ValueError("choose an empty demo folder")
+        path = directory / "job.json"
+        write(
+            path,
+            {
+                "schema_version": JOB,
+                "mode": "generate",
+                "fps": [fps.numerator, fps.denominator],
+                "score": {"bpm": a.bpm, "beats": a.beats},
+                "mass_kg": 60,
+            },
+        )
+        job = Job(path)
+        recipe(job, directory / "recipe.json")
+        directory = directory / "take"
+        record = run(job, directory)
+    elif a.cmd == "run":
+        job = Job(a.job)
+        if a.expected_context is not None and job.context() != a.expected_context:
+            raise ValueError("recipe inputs or environment changed, regenerate the recipe")
+        record = run(job, directory, frames=a.frames)
+    elif a.cmd == "verify":
+        if not (directory / "run.json").exists() and (directory / "observations.json").exists():
+            observation = verify_observations(directory)
+            return {
+                "report": str(directory / "observations.json"),
+                **{k: observation[k] for k in ("frames", "fps", "state_sha256")},
+            }
+        record = verify(directory)
+    else:
+        record = replay(Job(a.job), a.reference, directory)
+    return {
+        "run": str(directory / "run.json"),
+        "review": str(directory / "review.html"),
+        **{k: record[k] for k in ("mode", "frames", "fps", "joints", "state_sha256", "reference_matches")},
+    }
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    try:
+        result = execute(args)
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        IndexError,
+        ArithmeticError,
+        RuntimeError,
+        subprocess.TimeoutExpired,
+        zipfile.BadZipFile,
+    ) as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        return 1
+    print(json.dumps({"ok": True, "command": args.cmd, **result}, ensure_ascii=False))
+    return 0

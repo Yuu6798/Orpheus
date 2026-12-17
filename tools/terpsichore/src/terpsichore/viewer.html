@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:">
+<title>Terpsichore ｜ 動作の確認</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b101b;color:#ebf3ff;font:14px/1.6 system-ui,sans-serif;accent-color:#64efce}
+main{display:grid;grid-template-columns:minmax(310px,1fr) 350px;max-width:1100px;width:96%;margin:auto;gap:24px;align-items:center;min-height:100vh}
+canvas{display:block;width:100%;height:min(95vh,950px);background:radial-gradient(ellipse at 50% 51%,#1d314b,#090e18);border:1px solid #253952;border-radius:14px;touch-action:none;cursor:grab}
+h1{font-size:22px;margin:0}strong{font:700 15px monospace;letter-spacing:.16em;color:#68edd5}
+header,section{display:grid;gap:12px;padding:16px 0}section{border-top:1px solid #29374a}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+button,select,.file{background:#182436;color:inherit;border:1px solid #374960;padding:9px 13px;cursor:pointer;font:inherit;border-radius:7px;text-align:center}
+button:hover,.file:hover,select:hover{border-color:#8bffde}button[aria-pressed=true],#play{color:#092a25;background:#68edd5}
+#play{min-width:100px;font-weight:700}small,footer{color:#b2c2d5;font-size:13px}
+#status{font:15px monospace}input[type=range]{width:100%;min-width:0;margin:0}
+label{cursor:pointer}label:first-child{color:#73f4e2}label:nth-child(2){color:#ffbc69}input{vertical-align:middle}
+#message{color:#ffd185;overflow-wrap:anywhere}#message:empty,[hidden]{display:none!important}
+@media(max-width:750px){main{display:block;max-width:470px}canvas{height:55vh}header,section{gap:6px;padding:8px 0}button,select{padding:6px}}
+</style>
+<main>
+<canvas aria-label="関節の動き"></canvas>
+<aside>
+<header><strong>TERPSICHORE</strong><h1>動作の確認</h1><small id="info"></small></header>
+<section>
+<div class="row"><label><input type="checkbox" id="actor" checked> 仮想ダンサー</label><label id="targetLabel"><input type="checkbox" id="target" checked> 移植先</label><label><input type="checkbox" id="trail" checked> 軌跡</label></div>
+<div class="row"><button id="front">正面</button><button id="side">側面</button><button id="lens">推定カメラ</button></div>
+<small id="hint">ドラッグで回転、ホイールで拡大します。</small>
+<div id="reference" hidden><label class="file" style="display:block">元動画を選んで重ねる<input type="file" id="file" accept="video/*" hidden></label></div>
+<small id="message"></small>
+<label id="opacityLabel" hidden>関節の濃さ<input id="opacity" type="range" min="0" max="100" value="86"></label>
+</section>
+<section>
+<output id="status"></output><input type="range" id="seek" value="0" aria-label="フレーム">
+<div class="row"><button id="prev">−1 コマ</button><button id="play">▶ 再生</button><button id="next">＋1 コマ</button></div>
+<div class="row"><select id="rate" aria-label="再生速度"><option value="1">1×</option><option value=".5">0.5×</option><option value=".25">0.25×</option></select>
+<button id="repeat" aria-pressed="false">前後1秒を反復</button><button id="sound" hidden>音声 ON</button></div>
+<small id="support"></small>
+</section>
+<footer>Space で再生・停止、左右キーでコマ送り。<br>足の固定区間は設定値です。足圧や動作の正確さは測定していません。映像はこの端末内だけで再生します。</footer>
+</aside>
+</main>
+<video playsinline hidden></video>
+<script>
+"use strict";
+const take=__TAKE__;
+const $=s=>document.querySelector(s),canvas=$("canvas"),ctx=canvas.getContext("2d"),video=$("video")
+const dt=take.fps[1]/take.fps[0],last=take.points[0].length-1,layers=take.points
+let index=0,angle=0,zoom=1,camera=!!take.cam,reference=false,playing=false,anchor=null,start=0,startAt=0,drag=null
+const seek=$("#seek"), rate=$("#rate"), pressed=(el,b)=>el.setAttribute("aria-pressed",b)
+const bound=x=>Math.min(last,Math.max(0,x))
+const width=()=>canvas.width,height=()=>canvas.height
+seek.max=last
+$("#info").textContent=({generate:"オリジナル振付",solve:"単眼推定",capture:"姿勢復元",replay:"保存データ"})[take.mode]+"　／　"+(1/dt).toFixed(3)+" fps"
+$("#targetLabel").hidden=layers.length<2
+$("#lens").hidden=$("#reference").hidden=!take.cam
+let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity,minZ=0,maxZ=0
+for(const layer of layers)for(const frame of layer)for(const [x,y,z] of frame){
+ minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y)
+ minZ=Math.min(z,minZ);maxZ=Math.max(z,maxZ)
+}
+function draw(){
+ const W=width(),H=height(),unit=Math.min(W/560,H/720)
+ ctx.clearRect(0,0,W,H)
+ const scale=zoom*.85*Math.min(W/Math.hypot(maxX-minX,maxY-minY),H/(maxZ-minZ))
+ let project=([x,y,z])=>[W/2+scale*((x-(maxX+minX)/2)*Math.cos(angle)+(y-(maxY+minY)/2)*Math.sin(angle)),H/2-scale*(z-(maxZ+minZ)/2)]
+ if(camera){
+  const [w,h]=take.pixels,s=Math.min(W/w,H/h),u=(W-w*s)/2,v=(H-h*s)/2
+  if(reference&&video.readyState>=2)ctx.drawImage(video,u,v,w*s,h*s)
+  const [f,h0,cy,cx,d]=take.cam,t=(cy-(h-1)/2)/f,c=(1+t*t)**-.5
+  project=([x,y,z])=>{const dz=h0-z/10000,r=f/(y/10000+d-t*dz);return [u+s*(cx+x/10000*r/c),v+s*(cy+dz*r/(c*c))]}
+ }else{
+  const [x,y]=project([(maxX+minX)/2,(maxY+minY)/2,0])
+  ctx.beginPath();ctx.ellipse(x,y,W*.35,unit*20,0,0,Math.PI*2);ctx.strokeStyle="#42607a";ctx.lineWidth=unit;ctx.stroke()
+ }
+ ctx.lineCap="round";ctx.lineJoin="round"
+ const opacity=reference&&camera?$("#opacity").value/100:1
+ for(let k=0;k<layers.length;k++){
+  if(!$(k?"#target":"#actor").checked)continue
+  const layer=layers[k],points=layer[index].map(project),color=k?"#ffbc60":"#59f5d3"
+  if($("#trail").checked)for(const j of [8,18]){
+   ctx.beginPath();ctx.strokeStyle=color;ctx.globalAlpha=.55*opacity;ctx.lineWidth=unit*2
+   for(let i=Math.max(0,index-Math.round(.32/dt));i<=index;i++)ctx.lineTo(...project(layer[i][j]))
+   ctx.stroke()
+  }
+  ctx.globalAlpha=.88*opacity
+  for(const outline of [true,false]){
+   ctx.beginPath()
+   take.parent.forEach((p,j)=>{if(p>=0){ctx.moveTo(...points[p]);ctx.lineTo(...points[j])}})
+   ctx.strokeStyle=outline?"#061223":color;ctx.lineWidth=unit*((k?3.5:5)+(outline?2.8:0));ctx.stroke()
+  }
+  for(let j=0;j<points.length;j++){
+   ctx.beginPath();ctx.arc(...points[j],unit*(j===4?10:k?4:5),0,2*Math.PI);ctx.fillStyle="#0b1b2c";ctx.fill()
+   ctx.lineWidth=unit*2;ctx.strokeStyle=color;ctx.stroke()
+  }
+ }
+ ctx.globalAlpha=1
+ $("#status").textContent=(index*dt).toFixed(3)+" s   ·   F "+(index+1)+" / "+(last+1)
+ const [r,l]=take.support[index]
+ $("#support").textContent="足の固定区間　右 "+(r||"—")+"　左 "+(l||"—")
+ seek.value=index
+}
+function view(a,cam=false){
+ angle=a;camera=cam;zoom=1
+ $("#hint").textContent=cam?"解析した画角で投影します。画面上の補正は加えていません。":"ドラッグで回転、ホイールで拡大します。"
+ $("#opacityLabel").hidden=!(reference&&camera)
+ pressed($("#front"),!cam&&a===0);pressed($("#side"),!cam&&a===Math.PI/2);pressed($("#lens"),cam);draw()
+}
+function pause(){
+ playing=false;video.pause();$("#play").textContent="▶ 再生"
+}
+function jump(i){
+ index=bound(i);start=index;startAt=performance.now()
+ if(reference)video.currentTime=(index+.14)*dt
+ draw()
+}
+function go(i){
+ pause();if(anchor!==null)anchor=bound(i);jump(i)
+}
+function play(){
+ if(playing){pause();return}
+ if(index===last)jump(anchor===null?0:Math.max(0,anchor-Math.round(1/dt)))
+ playing=true;$("#play").textContent="Ⅱ 一時停止";start=index;startAt=performance.now()
+ if(reference)video.play().catch(error=>{if(error.name!=="AbortError"){pause();$("#message").textContent="動画を再生できません。"}})
+}
+function tick(t){
+ if(playing&&!reference)update(start+Math.floor(Math.max(0,t-startAt)*rate.value/(dt*1000)))
+ requestAnimationFrame(tick)
+}
+function update(i){
+ if(anchor!==null&&i>=Math.min(last+1,anchor+Math.round(1/dt)+1)){jump(anchor-Math.round(1/dt));return}
+ if(i>last){pause();index=last;draw();return}
+ if(index!==i){index=bound(i);draw()}
+}
+function frame(_,meta){
+ if(reference&&playing&&!video.seeking){update(Math.round(meta.mediaTime/dt));draw()}
+ video.requestVideoFrameCallback(frame)
+}
+if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(frame)
+else video.ontimeupdate=()=>{if(playing&&reference)update(Math.floor(video.currentTime/dt))}
+video.onseeked=draw
+video.onended=()=>{pause();if(anchor!==null){jump(anchor-Math.round(1/dt));play()}else{index=last;draw()}}
+let url,sourceFile
+$("#file").onchange=e=>{
+ const file=e.target.files[0];if(!file)return
+ pause();reference=false;sourceFile=file;$("#sound").hidden=true;$("#opacityLabel").hidden=true
+ $("#message").textContent="映像を確認しています。";draw()
+ if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(file);video.src=url
+}
+video.onloadeddata=async()=>{
+ const [w,h]=take.pixels
+ if(!Number.isFinite(video.duration)||Math.abs(video.videoWidth/video.videoHeight-w/h)>.001||Math.abs(video.duration-(last+1)*dt)>Math.max(.12,dt)){
+  $("#message").textContent="長さや縦横比が違います。解析時と同じ映像を選んでください。";return
+ }
+ const file=sourceFile
+ let message="先頭を合わせて表示します。映像の同一性は未確認です。"
+ if(take.source_sha256&&file.size<=256*1024**2&&window.crypto?.subtle){
+  try{
+   const bytes=await crypto.subtle.digest("SHA-256",await file.arrayBuffer())
+   const hash=Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,"0")).join("")
+   message=hash===take.source_sha256?"解析時の映像と SHA-256 が一致しました。":"指定した映像は解析時と異なります。時刻と画角を確認してください。"
+  }catch{message="映像の SHA-256 を確認できませんでした。"}
+ }
+ if(file!==sourceFile||video.error)return
+ pause()
+ reference=true;video.playbackRate=+rate.value;video.volume=.65;$("#sound").hidden=false
+ $("#message").textContent=message;view(0,true);jump(index)
+}
+video.onerror=()=>{pause();reference=false;$("#message").textContent="この映像を読み込めません。";draw()}
+$("#sound").onclick=()=>{video.muted=!video.muted;$("#sound").textContent=video.muted?"音声 OFF":"音声 ON"}
+$("#front").onclick=()=>view(0);$("#side").onclick=()=>view(Math.PI/2);$("#lens").onclick=()=>view(0,true)
+for(const s of ["#actor","#target","#trail","#opacity"])$(s).oninput=draw
+$("#prev").onclick=()=>go(index-1);$("#next").onclick=()=>go(index+1);$("#play").onclick=play
+seek.oninput=()=>go(+seek.value)
+rate.onchange=()=>{start=index;startAt=performance.now();video.playbackRate=+rate.value}
+$("#repeat").onclick=()=>{anchor=anchor===null?index:null;pressed($("#repeat"),anchor!==null)}
+canvas.onpointerdown=e=>{if(!camera){canvas.setPointerCapture(e.pointerId);drag=[e.clientX,angle]}}
+canvas.onpointermove=e=>{if(drag){angle=drag[1]+(e.clientX-drag[0])*.01;pressed($("#front"),false);pressed($("#side"),false);draw()}}
+canvas.onlostpointercapture=()=>drag=null
+canvas.onwheel=e=>{if(!camera){e.preventDefault();zoom=Math.max(.35,Math.min(3,zoom*Math.exp(-e.deltaY*.001)));draw()}}
+document.onkeydown=e=>{
+ if(e.target===rate||e.altKey||e.ctrlKey||e.metaKey)return
+ if(e.code==="Space"){if(!e.repeat)play()}
+ else if(e.key==="ArrowLeft")go(index-1)
+ else if(e.key==="ArrowRight")go(index+1)
+ else return
+ e.preventDefault()
+}
+new ResizeObserver(()=>{canvas.width=Math.round(canvas.clientWidth*devicePixelRatio);canvas.height=Math.round(canvas.clientHeight*devicePixelRatio);draw()}).observe(canvas)
+view(0,camera);requestAnimationFrame(tick)
+</script>
+</html>

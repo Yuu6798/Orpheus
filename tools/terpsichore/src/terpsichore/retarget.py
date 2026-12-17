@@ -1,0 +1,214 @@
+"""Retarget a motion to a humanoid bind pose, separating timed edits from the solver."""
+
+import numpy as np
+
+from .kinematics import X, Y, Z, blend, blur, ease, fraction, leg, norm, smooth_rotation, swing, turn, unit, window
+from .motion import BODY, DIGITS, LIMB, SIDES, Motion, labels, mv, number, numeric, require
+
+
+def sole_depth(samples, foot, toe, offset):
+    """Height at which the lowest skinned sole sample touches the floor.
+
+    Input columns are forward coordinate Y, height Z (both ankle-relative),
+    and toe weight. The sagittal approximation assumes zero lateral roll.
+    """
+    y, z, w = samples.T
+    y0, z0 = offset[1:]
+    ankle_angle = np.arctan2(foot[:, 2, 1], foot[:, 2, 2])
+    toe_angle = np.arctan2(toe[:, 2, 1], toe[:, 2, 2])
+    angles, inverse = np.unique(np.round(np.stack([ankle_angle, toe_angle], 1), 5), axis=0, return_inverse=True)
+    depths = []
+    for a, b in angles:
+        half = (b - a) * 0.5
+        theta = a + 2.0 * np.arctan2(w * np.sin(half), 1.0 - w + w * np.cos(half))
+        depths.append(
+            -(y0 * np.sin(a) + z0 * np.cos(a) + (y - y0) * np.sin(theta) + (z - z0) * np.cos(theta)).min()
+        )
+    return np.array(depths)[inverse.ravel()]
+
+
+def adjust_arms(directions, frames, edits):
+    for edit in edits:
+        if set(edit) != {"bone", "axis", "angle", "frames"}:
+            raise ValueError("a swing edit needs bone, axis, angle and frames")
+        bone = edit["bone"]
+        if bone not in directions or edit["axis"] not in ("x", "y", "z"):
+            raise ValueError("unsupported arm correction")
+        axis = {"x": X, "y": Y, "z": Z}[edit["axis"]]
+        angle = number(edit["angle"], "angle", -180, 180)
+        w = window(frames, edit["frames"])
+        directions[bone] = turn(axis, angle * w) @ directions[bone]
+    return directions
+
+
+def retarget(m: Motion, bind: dict, profile: dict):
+    """FK for the torso and hands, two-link knee solve with corrected pelvis height."""
+    allowed = {"followers", "panels", "pivot", "arm_edits", "pelvis_lift_m", "clearance_m"}
+    if unknown := set(profile) - allowed:
+        raise ValueError(f"unknown profile keys: {sorted(unknown)}")
+    require(bind, "names", "rest", "R", "L")
+    require(m.data, "height")
+    names = labels(bind)
+    idx = {name: i for i, name in enumerate(names)}
+    rest = numeric(bind, "rest", (len(names), 3))
+    followers = profile.get("followers", {})
+    panels = profile.get("panels", [])
+    hands = [f"{finger}{i}" for finger in DIGITS for i in (1, 2)]
+    anatomical = [f"{part}.{side}" for side in SIDES for part in (*LIMB, *hands)]
+    require(m.index, *anatomical)
+    core = ["Root", *(b for b in BODY if b != "UpperChest"), *anatomical]
+    all_names = [*core, *followers, *panels]
+    if len(all_names) != len(idx) or set(all_names) != set(idx):
+        raise ValueError("bind must contain the required body and only the declared followers and panels")
+    frames = np.arange(m.count)
+    matrices = np.broadcast_to(np.eye(4), (m.count, len(names), 4, 4)).copy()
+    points = np.zeros((m.count, len(names), 3))
+    pos = m.point
+    rot = m.rotation
+
+    def bp(name):
+        return rest[idx[name]]
+
+    def rel(start, end):
+        return bp(end) - bp(start)
+
+    def at(name):
+        return points[:, idx[name]]
+
+    def rotation(name):
+        return matrices[:, idx[name], :3, :3]
+
+    def put(name, p, q):
+        i = idx[name]
+        points[:, i] = p
+        matrices[:, i, :3, :3] = q
+        matrices[:, i, :3, 3] = p - mv(q, bp(name))
+
+    def child(name, parent):
+        return at(parent) + mv(rotation(parent), rel(parent, name))
+
+    def pivot(name, parent, q):
+        put(name, child(name, parent), q)
+
+    def adapt(offset, reference, q):
+        return q @ swing(unit(offset), unit(reference))
+
+    put("Root", np.zeros((m.count, 3)), np.eye(3))
+    base = rot("Hips")
+    center = 0.5 * (bp("Thigh.L") + bp("Thigh.R"))
+    lift = number(profile.get("pelvis_lift_m", 0), "pelvis_lift_m", -0.2, 0.2)
+    clearance = number(profile.get("clearance_m", 0.0003), "clearance_m", 0, 0.05)
+    pelvis = pos("Spine") - mv(base, center - bp("Hips")) + lift * Z
+    legs = []
+    gaps = []
+    pivots = profile.get("pivot", {})
+    if not set(pivots) <= set(SIDES):
+        raise ValueError("foot pivots must be keyed by R or L")
+    for k, side in enumerate(SIDES):
+        b, c, e, f = [name + "." + side for name in ("Thigh", "Shin", "Foot", "Toe")]
+        upper, lower = norm(rel(b, c)), norm(rel(c, e))
+        target = pos(e).copy()
+        if side in pivots:
+            entry = pivots[side]
+            start, stop = entry["frames"]
+            if not 0 <= start < stop < m.count:
+                raise ValueError("forefoot pivot outside motion")
+            delta = m.rest[m.index[f]] - m.rest[m.index[e]] - rel(e, f)
+            correction = number(entry.get("y_m", 0), "y_m", -0.2, 0.2)
+            plate = mv(rot(e), delta) + correction * Y
+            target[:, :2] += ease((frames - start) / (stop - start))[:, None] * plate[:, :2]
+        samples = numeric(bind, side, (len(bind[side]), 3))
+        if not len(samples) or np.any((samples[:, 2] < 0) | (samples[:, 2] > 1)):
+            raise ValueError("expected sole samples with toe weights in [0,1]")
+        floor = sole_depth(samples, rot(e), rot(f), rel(e, f)) + clearance
+        target[:, 2] = floor + np.maximum(0.0, pos(e)[:, 2] - m.data["height"][:, k])
+        offset = mv(base, rel("Hips", b))
+        radius2 = (upper + lower - 0.00065) ** 2 - norm((target - (pelvis + offset))[:, :2]) ** 2
+        gaps.append(target[:, 2] + np.sqrt(np.maximum(0.001, radius2)) - (pelvis + offset)[:, 2])
+        legs.append((b, c, e, f, offset, target, upper, lower))
+
+    # Lower only as much as the tighter leg needs, smoothing before and after a reach.
+    limit = -0.001 * np.logaddexp(0, -np.stack(gaps, 1).min(1) / 0.001)
+    pelvis += Z * np.minimum(limit, blur(limit, 2.0))[:, None]
+    if "pelvis_edits" in bind:
+        edits = numeric(bind, "pelvis_edits", (len(bind["pelvis_edits"]), 4))
+        ids = edits[:, 0].astype(int)
+        if np.any(ids != edits[:, 0]) or np.any((ids < 0) | (ids >= m.count)) or len(np.unique(ids)) != len(ids):
+            raise ValueError("invalid pelvis edit frames")
+        pelvis[ids] += edits[:, 1:]
+    put("Hips", pelvis, base)
+    miss = []
+    for b, c, e, f, _, target, upper, lower in legs:
+        start = child(b, "Hips")
+        knee, ankle, q1, q2 = leg(start, pos(e), rot(b), rot(c), target, upper, lower)
+        put(b, start, adapt(rel(b, c), -Z, q1))
+        put(c, knee, adapt(rel(c, e), -Z, q2))
+        put(e, ankle, rot(e))
+        pivot(f, e, rot(f))
+        miss.append(norm(target - ankle))
+
+    spine = rot("Spine")
+    chest = rot("UpperChest")
+    line = (
+        mv(base, bp("Spine") - center)
+        + mv(spine, rel("Spine", "Chest"))
+        + mv(chest, 0.5 * (bp("UpperArm.L") + bp("UpperArm.R")) - bp("Chest"))
+    )
+    correction = fraction(swing(unit(line), unit(pos("UpperChest") - pos("Spine"))), 0.66)
+    spine = correction @ spine
+    chest = correction @ chest
+    pivot("Spine", "Hips", spine)
+    pivot("Chest", "Spine", chest)
+    head = rot("Head")
+    pivot("Neck", "Chest", blend(chest, head, 0.55))
+    pivot("Head", "Neck", head)
+    for name, delay in followers.items():
+        if type(delay) is not int or not 0 <= delay < m.count:
+            raise ValueError("head follower delay must be an integer frame count")
+        delayed = head[np.maximum(0, frames - delay)]
+        pivot(name, "Head", blend(head, smooth_rotation(delayed, 1.8), 0.83))
+
+    directions = {
+        f"{part}.{side}": np.broadcast_to(np.eye(3), (m.count, 3, 3))
+        for side in SIDES
+        for part in ("UpperArm", "Forearm")
+    }
+    adjust_arms(directions, frames, profile.get("arm_edits", []))
+    for side, sign in zip(SIDES, (-1, 1)):
+        b, c, e, f = [name + "." + side for name in ("Clavicle", "UpperArm", "Forearm", "Hand")]
+        pivot(b, "Chest", blend(chest, rot(b), 0.86))
+        for key, end in ((c, e), (e, f)):
+            axis = unit(pos(end) - pos(key))
+            orientation = swing(axis, mv(directions[key], axis))
+            pivot(key, b if key == c else c, orientation @ adapt(rel(key, end), sign * X, rot(key)))
+            if key == e:
+                pivot(f, e, orientation @ rot(f))
+        for finger in DIGITS:
+            parent = f
+            for i in (1, 2):
+                key = f"{finger}{i}.{side}"
+                pivot(key, parent, rotation(f) @ rot(f).swapaxes(-1, -2) @ rot(key))
+                parent = key
+
+    for i, name in enumerate(panels):
+        theta = i * np.pi / (len(panels) / 2.0)
+        radial = np.array([np.sin(theta), -np.cos(theta), 0.0])
+        angle = np.zeros(m.count)
+        for side, sign in zip(SIDES, (-1, 1)):
+            thigh = mv(base.swapaxes(-1, -2), at("Shin." + side) - at("Thigh." + side))
+            elevation = np.rad2deg(np.arccos(np.clip(unit(thigh) @ (-Z), -1, 1)))
+            direction = unit(thigh * [1, 1, 0] + X * sign * 0.184)
+            sector = np.maximum(0, ((direction * radial).sum(-1) + 0.36) / 1.36) ** 2.28
+            angle = np.maximum(angle, sector * np.maximum(elevation - 19.0, 0) * 0.937)
+        tilt = np.minimum(86.0, blur(angle, 1.86) + 0.75 * blur(np.gradient(angle), 2))
+        pivot(name, "Hips", base @ turn(np.cross(-Z, radial), tilt))
+    if not np.isfinite(matrices).all() or not np.isfinite(points).all():
+        raise ValueError("non-finite retarget result")
+    result = dict(
+        mat=matrices.astype("f"),
+        points=points.astype("f"),
+        names=bind["names"],
+        src=m.points.astype("f"),
+        snames=m.data["names"],
+    )
+    return result, {"max_ankle_goal_error_m": float(np.max(miss))}

@@ -1,0 +1,53 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "orpheus-terpsichore"
+version = "0.1.0"
+description = "Local motion generation, reconstruction, retargeting and replay for Orpheus"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.13,<3.14"
+dependencies = ["numpy==2.5.5", "scipy==1.18.1", "Pillow==13.0.0"]
+
+[project.scripts]
+terpsichore = "terpsichore.cli:main"
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "ruff==0.17.7"]
+video = [
+  "rtmlib==0.0.16",
+  "onnxruntime==1.32.0",
+  "opencv-python-headless==5.1.0.95",
+  "imageio-ffmpeg==0.8.2",
+  "tqdm==4.70.1",
+]
+
+[tool.uv]
+required-version = ">=0.13.5"
+
+# The upstream package lists two conflicting distributions of cv2. Only the regular
+# headless API is used in this local CPU adapter. Keep a single provider in the lock.
+[[tool.uv.dependency-metadata]]
+name = "rtmlib"
+version = "0.0.16"
+requires-dist = ["numpy", "onnxruntime", "opencv-python-headless", "tqdm"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src/terpsichore/**/*.py", "/src/terpsichore/*.html", "/README.md", "/LICENSE", "/uv.lock"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/terpsichore"]
+only-include = ["src/terpsichore"]
+include = ["/src/terpsichore/**/*.py", "/src/terpsichore/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 116
+
+[tool.ruff.lint]
+select = ["E9", "F", "I"]

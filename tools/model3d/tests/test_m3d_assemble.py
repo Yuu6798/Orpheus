@@ -14,6 +14,15 @@ def test_seconds_are_written_short_and_exact_enough():
     assert asm.seconds(10 / 3) == "3.333333" and asm.seconds(-0.0) == "0"
 
 
+def test_preserve_exact_fractional_rate_in_input_and_shifted_fade():
+    fps = 60000 / 1001
+    argv = asm.assemble_command("ffmpeg", "frames", 4, 8, fps, "out.mp4", fade_in={"start": 0, "duration": .1})
+    assert argv[argv.index("-framerate") + 1] == "60000/1001"
+    assert ",fps=60000/1001," in argv[argv.index("-vf") + 1]
+    assert asm.frame_rate(59.94) == "59.94" and asm.frame_rate(30) == "30"
+    assert asm.frame_rate(24000 / 1001) == "24000/1001"
+
+
 def test_fades_are_written_in_window_seconds_and_shifted_to_the_first_frame():
     out = {"start": 31.4, "duration": 0.6}
     assert asm.fade_filters(None, out, 1, 30) == ["fade=t=out:st=31.4:d=0.6"]

@@ -11,6 +11,8 @@ Orpheus（`mv dance` など）とは**出力ファイルと制作記録（RunRec
 
 ## どこから読むか
 
+- [Terpsichore で拍から振付を作る・関節の動きを復元する](terpsichore.md) は別環境の CLI。動きは BVH として保存し、既存の `external.run` と `render.assemble` で関節の試写を作る。
+
 - 初めて使うときは [準備](#準備) を済ませ、[合成素材のデモ](#5-分で試す合成素材) を試す。
 - 持ち込み素材なら [3D キャラクターを作る](model3d/guide.md#3d-キャラクターを作るworkflowcharacter_3d) で、必要なものと判断する順番を確認する。見た目の採否は人が決める。
 - 操作名が分かるときは `uv run orpheus docs model3d.check.animation --text` のように指定すると、該当する説明だけを読める。設定の形式は `uv run model3d ops check.animation` で調べる。
