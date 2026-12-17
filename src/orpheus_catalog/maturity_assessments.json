@@ -4903,6 +4903,27 @@
     },
     {
       "ids": [
+        "workflow.terpsichore"
+      ],
+      "maturity": "experimental",
+      "reason": "単一の制作例の復元と合成振付の連携は確認したが、別の撮影条件や体格での再現性は未確認。",
+      "scope": "拍からの生成、単眼の観測点の統合と姿勢推定、対応する骨格への移植、Blender への書き戻しと試写。",
+      "evidence": [
+        {
+          "path": "docs/terpsichore.md",
+          "section": "確かめたこと",
+          "summary": "保存した動きと移植結果を再計算し、BVH と関節表、試写の受け渡しを照合した。"
+        }
+      ],
+      "limitations": [
+        "単眼映像の奥行きは推定。撮影ごとの前処理、補正、素材は含まない。"
+      ],
+      "promotion_criteria": [
+        "別の映像と別の体格で入力、補正、接地、投影、書き戻しを再検証する。"
+      ]
+    },
+    {
+      "ids": [
         "workflow.dance_edit"
       ],
       "maturity": "experimental",
