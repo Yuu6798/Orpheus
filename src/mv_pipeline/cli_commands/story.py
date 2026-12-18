@@ -1,0 +1,222 @@
+"""Parser and dispatch for local story development. Keep optional libraries lazy."""
+
+from pathlib import Path
+
+from ..validate import require
+
+
+def _story_parser(commands):
+    parser = commands.add_parser("story", help="世界観・制作資産と音楽に合わせた絵コンテ（実験的）")
+    actions = parser.add_subparsers(dest="story_action", required=True)
+
+    def add(name, description, *inputs, revision=False, note=False):
+        p = actions.add_parser(name, help=description, description=description)
+        for key in inputs:
+            p.add_argument(key, type=Path)
+        if revision:
+            p.add_argument("--revision", type=int, help="世界設定の採用版（省略時は最新）")
+        if note:
+            p.add_argument("--note", required=True, help="変更・判断の理由と出典")
+        return p
+
+    add("propose", "原典・時代・人物・制作資産の変更を台帳に提案する", "ledger", "world", note=True)
+    review = add("review", "世界設定の提案を採用または棄却する", "ledger", note=True)
+    review.add_argument("proposal", type=int)
+    review.add_argument("decision", choices=("accept", "reject"))
+    add("history", "世界の版・提案・棄却・復元・作品での使用履歴を一覧する", "ledger")
+    diff = add("diff", "世界設定と素材の変更を比較する", "ledger")
+    diff.add_argument("--base", type=int, help="比較元の採用版（0 は空）")
+    group = diff.add_mutually_exclusive_group(required=True)
+    group.add_argument("--proposal", type=int)
+    group.add_argument("--revision", type=int)
+    restore = add("restore", "過去の世界設定と制作資産を新しい版として復元する", "ledger", note=True)
+    restore.add_argument("revision", type=int)
+    add("export", "世界設定を JSON と素材に書き出す", "ledger", "out", revision=True)
+    analyze = add("analyze", "PCM WAV の拍・音量・立ち上がりを解析し再利用可能な記録を作る", "audio", "out")
+    analyze.add_argument("--fps", type=int, default=30)
+    analyze.add_argument("--grid", type=Path, help="同一音源の mv audio grid 記録")
+    analyze.add_argument("--bpm-min", type=float, default=60)
+    analyze.add_argument("--bpm-max", type=float, default=180)
+    analyze.add_argument("--structure", action="store_true", help="和声・音色・楽曲の転換と反復の候補を併記する")
+    analyze.add_argument("--passages", action="store_true", help="構造解析付きで16拍ごとの類似候補を要約にも出す")
+    plan = add(
+        "plan",
+        "楽曲解析と演出意図から絵コンテ・自動カット割り・カメラとFX候補を作る",
+        "ledger",
+        "brief",
+        "analysis",
+        "out",
+        revision=True,
+    )
+    plan.add_argument("--keep", type=Path, help="同一案件・音源・台帳版の採用ショットを保持する")
+    compare = add(
+        "compare",
+        "同じ原音と指定で標準・余韻・律動の3案を作り、検査と比較を行う",
+        "ledger",
+        "brief",
+        "analysis",
+        "out",
+        revision=True,
+    )
+    compare.add_argument("--keep", type=Path, help="採用ショットを3案すべてで保持する")
+    replan = add(
+        "replan",
+        "既存の指示・採用・手動修正・範囲外のカットを保持して部分再計画する",
+        "ledger",
+        "board",
+        "brief",
+        "out",
+        note=True,
+    )
+    replan.add_argument("--start", type=int, required=True, help="再計画の開始コマ")
+    replan.add_argument("--end", type=int, required=True, help="再計画の終了コマ（含まない）")
+    for action in (plan, replan):
+        action.add_argument("--profile", choices=("balanced", "linger", "pulse"), help="構造解析を使う演出案")
+    for action in (plan, compare, replan):
+        action.add_argument("--timing", type=Path, help="保存済みの外部時刻記録。接続は行わない")
+        action.add_argument("--gain", type=float, help="外部の候補に与える加点（既定 0.23、範囲 0〜0.46）")
+    add(
+        "revise",
+        "指定ショットの素材・テイク・カメラ・採用状態を別の版に反映する",
+        "ledger",
+        "board",
+        "edits",
+        "out",
+        note=True,
+    )
+    check = add("check", "絵コンテと演出意図、時代・人物・素材・静止・原音の整合性を検査する", "ledger", "board")
+    check.add_argument("--out", type=Path, help="新規の詳細 JSON ファイル")
+    check.add_argument("--strict", action="store_true", help="未確認や仮割りも終了コード1にする")
+    detail = check.add_mutually_exclusive_group()
+    detail.add_argument("--brief", action="store_true", help="全体を検査し、集計だけを表示する")
+    detail.add_argument(
+        "--window",
+        type=int,
+        nargs=2,
+        metavar=("START", "END"),
+        help="全体を検査し、指定したコマの範囲に重なるカットと問題だけを表示する",
+    )
+    draft = add(
+        "draft",
+        "検査済み絵コンテを mv fx draft 用の素材・カット表・歌詞表に変換する",
+        "ledger",
+        "board",
+        "audio",
+        "out",
+    )
+    draft.add_argument("--provisional", action="store_true", help="未確認や仮割りを含む試写を明示的に許可する")
+    draft.add_argument("--font", type=Path, required=True)
+    evidence = add(
+        "evidence", "既存の映像に対して指定静止区間の画面差と時刻を測る", "ledger", "board", "video", "out"
+    )
+    evidence.add_argument(
+        "--scope",
+        choices=("reference", "render"),
+        required=True,
+        help="別作品・既存版の参照か、この計画から描画した動画か",
+    )
+    add("record", "絵コンテの採用版と素材・テイクの使用履歴を台帳に追記する", "ledger", "board", note=True)
+
+
+def story_command(a):
+    from ..story import world
+    from ..story.common import load, write_new
+
+    action = a.story_action
+    if action == "analyze":
+        from ..story.music import analyze
+
+        result = analyze(a.audio, a.out, a.fps, a.grid, a.bpm_min, a.bpm_max, structure=a.structure or a.passages)
+        if a.passages:
+            from ..story.structure import similar_passages
+
+            result["passage_candidates"] = similar_passages(load(a.out))
+        return result
+    root = a.ledger
+    if action == "propose":
+        return world.propose(root, a.world, a.note)
+    require((root / "events").is_dir(), f"台帳がありません: {root}")
+    if action == "review":
+        return world.decide(root, a.proposal, a.decision, a.note)
+    if action == "restore":
+        return world.restore(root, a.revision, a.note)
+    if action == "export":
+        return world.export_world(root, a.revision, a.out)
+    ledger = world.Ledger(root)
+    if action == "history":
+        return {
+            "head": ledger.pin() if ledger.head else None,
+            "pending": list(ledger.pending),
+            "events": [
+                {
+                    **{k: v for k, v in item.items() if k != "world"},
+                    **({"revision": item["base"] + 1} if item["action"] in ("accept", "restore") else {}),
+                }
+                for item in ledger.entries
+            ],
+        }
+    if action == "diff":
+        if a.proposal is not None:
+            require(1 <= a.proposal <= len(ledger.entries), "提案番号が不正です")
+            row = ledger.entries[a.proposal - 1]
+            require(row["action"] == "propose", "指定したイベントは提案ではありません")
+            target, base = row["world"], row["base"]
+        else:
+            target, base = ledger.world(a.revision), a.revision - 1
+        if a.base is not None:
+            base = a.base
+        return {"base": base, "changes": world.changes(ledger.world(base) if base else {}, target)}
+
+    from ..story import boards
+
+    advice = None
+    if action in ("plan", "compare", "replan"):
+        require(a.gain is None or a.timing, "--gain には --timing が必要です")
+        if a.timing:
+            from ..story.timing import Advice
+
+            advice = Advice(load(a.timing), 0.23 if a.gain is None else a.gain)
+    if action == "compare":
+        from ..story.compare import compare
+
+        result = compare(ledger, load(a.brief), load(a.analysis), a.out, a.revision, a.keep, advice=advice)
+        a.failed = int(not result["unique_valid"])
+        return result
+    if action == "plan":
+        result = boards.plan(
+            ledger, load(a.brief), load(a.analysis), a.out, a.revision, a.keep, advice=advice, profile=a.profile
+        )
+        a.failed = int(bool(result["errors"]))
+        return result
+    board = boards.read_board(a.board)
+    if action == "replan":
+        from ..story.replan import replan
+
+        return replan(ledger, board, load(a.brief), a.out, a.start, a.end, a.note, profile=a.profile, advice=advice)
+    if action == "check":
+        report = boards.check(ledger, board)
+        view = {}
+        if a.window is not None:
+            from ..story.changes import excerpt
+
+            view = excerpt(board, report, *a.window)
+        if a.out:
+            write_new(a.out, report)
+            view["report"] = str(a.out)
+        a.failed = int(bool(report["errors"] or (a.strict and not report["ready"])))
+        return {**boards.summary(report), **view} if view or a.brief else report
+    if action == "revise":
+        result = boards.revise(ledger, board, load(a.edits), a.out, a.note)
+        a.failed = int(bool(result["errors"] or result["deferred"]))
+        return result
+    if action == "record":
+        return boards.record(ledger, board, a.note)
+    if action == "draft":
+        from ..story.delivery import draft
+
+        return draft(ledger, board, a.audio, a.out, a.font, a.provisional)
+    if action == "evidence":
+        from ..story.evidence import measure
+
+        return measure(ledger, board, a.video, a.out, a.scope)
+    raise ValueError(action)

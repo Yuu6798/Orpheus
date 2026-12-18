@@ -30,6 +30,7 @@ from .cli_commands.overlay import _overlay_parser, overlay_command
 from .cli_commands.sheet import _sheet_parser, sheet_command
 from .cli_commands.song import _song_parser, song_command
 from .cli_commands.song_history import _song_history_parser, song_history_command
+from .cli_commands.story import _story_parser, story_command
 from .cli_commands.workflow import _workflow_parser, workflow_command
 from .io import PipelineError, atomic_json
 from .runner import project_lock, read_job_json
@@ -109,6 +110,7 @@ def parser(*, response_json=False):
     _cue_movie_parser(commands)
     _song_parser(commands)
     _song_history_parser(commands)
+    _story_parser(commands)
     return p
 
 
@@ -150,6 +152,7 @@ GROUP_COMMANDS = {"fx": fx_command, "dance": dance_command, "gate": gate_command
                   "cue-movie": cue_movie_command,
                   "song": song_command,
                   "song-history": song_history_command,
+                  "story": story_command,
                   "inspect": inspect_command, "workflow": workflow_command, "export": export_command, "overlay": overlay_command,
                   "sheet": sheet_command, "layer": layer_command, "deliver": deliver_command, "audio": audio_command}
 
