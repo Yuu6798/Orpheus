@@ -39,6 +39,12 @@ MV_RUNTIME.update({
     ("mora-draft",): {},
     ("cue-editor",): {},
     ("song-history",): {},
+    **{("story", action): {} for action in (
+        "propose", "review", "history", "diff", "restore", "export", "analyze", "plan",
+        "revise", "check", "record", "draft",
+    )},
+    ("story", "evidence"): {"external_process": "always", "tools": ["ffmpeg"],
+                            "external_process_note": "参照動画の検査区間をローカルで復号する"},
     ("apply-edits",): {},
     ("export-brief",): {},
     ("import-storyboard",): {},

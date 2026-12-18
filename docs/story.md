@@ -1,0 +1,386 @@
+# 世界観と演出から絵コンテを作る（`mv story`）
+
+実験的なローカル機能です。作品ごとの作業フォルダーと、複数作品にまたがる世界の台帳を分けます。演出の原文、台帳の版、曲の解析記録を絵コンテに残し、画像・カメラ・テイクをショット単位で直せます。利用に外部サービスやAPIキーは要りません。
+
+## 8秒の合成例を試す
+
+リポジトリ直下で実行します。出力先には存在しないフォルダーを指定してください。`uv sync` はこの作業用環境を同期します。ほかの extra を併用中ならそれも指定します。
+
+```sh
+uv sync --locked --extra analysis --extra fx
+uv run --no-sync python examples/story/run.py projects/light
+uv run --no-sync mv story check projects/light/ledger projects/light/board
+uv run --no-sync mv fx draft projects/light/material projects/light/sheet --sheet-only --brief
+```
+
+`projects/light/board/index.html` をブラウザーで開くと、消灯、1秒の静止、点灯の順で確認できます。合成した原画・音・台本・台帳・下書き用素材も同じフォルダーに残ります。次の例では合図の前に点灯した原画を選び、変更版の `bad/check.json` に時期と点灯状態の矛盾が出て終了コード1になります。
+
+```sh
+uv run --no-sync mv story revise projects/light/ledger projects/light/board projects/light/wrong.json projects/light/bad --note "点灯時刻の負例"
+```
+
+## 世界と素材を登録する（`mv story propose`）
+
+`world.json` は世界全体のスナップショットです。画像はJSONの置き場所からの相対パスで指定します。以下の `night.png` は上の合成例にもあります。
+
+```json
+{
+  "id": "station",
+  "title": "夜の停留所",
+  "source": "設定集 第1版",
+  "entities": [
+    {"id":"lamp","kind":"item","name":"灯り","status":"confirmed","description":"合図で点灯する","source":"設定集 p.4"}
+  ],
+  "rules": [
+    {"id":"off","subject":"lamp","era":"before","field":"lit","op":"is","value":false,"source":"設定集 p.4"}
+  ],
+  "assets": [
+    {"id":"night","kind":"image","path":"night.png","eras":["before"],"subjects":["lamp"],"features":{"lamp":{"lit":false}},"verified":true,"source":"原画01"}
+  ]
+}
+```
+
+- `entities` の種別は `law character place ritual custom item faction thread event work state` です。人物の知識は項目IDの配列 `knowledge`、出現時期は `era` で記録できます。確定 `confirmed`、未決 `open`、仮説 `hypothesis` を分けます。未決や仮説を必須の設定規則にすることはできません。
+- `rules` は時期ごとの必須値 `is` または禁止値 `not` を指定します。`*` は全時期です。値には真偽値・整数・文字列が使えます。`false` と `0` を区別します。根拠のない値は素材の `features` に書きません。
+- `assets` は `image sheet costume palette expression model rig motion recipe clip reference` に対応します。原画はPNG・JPEG・WebPです。`depends` に依存素材のIDを並べます。たとえば画像→モデル→リグとたどって時期と登録属性を検査します。モデルやリグを実行する処理はありません。`verified` は登録者による確認の記録です。
+- ID は1〜100文字で、文字と数字、`_`、`-`、`.` が使えます。単独の `.` と `..` は予約済みです。入力の未知のキー・同じキーの重複・台帳外の参照・依存の循環は拒否します。
+
+```sh
+uv run --no-sync mv story propose ledger world.json --note "設定集の改訂を反映"
+```
+
+素材の実体を内容のSHA-256ごとにローカル保管し、提案イベント番号と変更項目を返します。未決の提案や棄却した素材も残るので、空き容量と権限に注意してください。
+
+### 隠れている特徴の根拠
+
+見えているものを記録する `features` とは別に、確認済み原画の `depictions` に制作指示と可視範囲を記録できます。
+同じ人物の同じ属性を両方に重ねられません。各要素の `subject, era, field, value` は指示した人物・時代・特徴・値です。
+`image_sha256` を原画に、`record` と `record_sha256` を同じ人物・時代の確認済み `reference` に対応させ、
+`quote` で指示本文の一部を引用します。画像や指示書のSHA-256、引用、指示の対象を照合します。
+指示書は4 MiB以下のUTF-8で、JSONなら原画の `id`、本文の `prompt`、派生元があれば `refs` が必要です。
+
+`reviewer`、`note` に観察者と見えた範囲を記入します。`visibility` が `partial` なら `observation` は
+`consistent` または `conflict`、`hidden` なら `unseen` だけを受け付けます。派生元を示す `parent` には
+原画の `id`、`image_sha256`、その根拠の `claim_sha256` が必要です。参照元も依存資料として検査します。
+
+世界設定と制作指示が一致しても、見えない特徴の `actual` は `null` です。承認がなければ
+`depiction_review` として残り、採用への変更は保留されます。矛盾はエラーで、承認では打ち消せません。
+人が根拠を確認した場合のみ、新しい台帳案に `approval` として `by`、`note`、対象の `claim_sha256` を加えます。
+指紋は `depictions.claim_hash` で承認欄を除いて計算します。指紋照合が証明するのは内容の対応で、
+承認者の本人性や隠れた形状は別途確認が必要です。合成例は `tests/test_story_depictions.py` にあります。
+
+## 差分・承認・履歴（`mv story diff`、`mv story review`、`mv story history`）
+
+```sh
+uv run --no-sync mv story diff ledger --proposal 1
+uv run --no-sync mv story review ledger 1 accept --note "設定集と原画を照合"
+uv run --no-sync mv story history ledger
+uv run --no-sync mv story diff ledger --base 0 --revision 1
+```
+
+`review` の番号は提案イベントです。採用に `accept`、棄却に `reject` を使います。提案後に別の版が採用された場合は最新の設定に変更を反映し直してください。採用・復元のたびに世界の版が進みます。履歴には変更理由、前のイベントの指紋、提案・棄却・使用記録が残ります。ハッシュは変更検出のためのもので、電子署名や外部バックアップの機能はありません。
+
+## 復元と持ち出し（`mv story restore`、`mv story export`）
+
+```sh
+uv run --no-sync mv story export ledger copy --revision 1
+uv run --no-sync mv story restore ledger 1 --note "前の設定に戻す"
+```
+
+復元は過去の設定を新しい版として追加します。書き出しは指定版の `world.json`、`revision.json`、`assets/` です。再登録は `propose` に `copy/world.json` を渡します。素材を差し替える際は別の相対パスを用意し、その項目の古い `sha256` を外します。台帳を丸ごと引き継ぐ場合はイベントと保管素材を一緒に保全してください。
+
+## 音を解析する（`mv story analyze`）
+
+```sh
+uv run --no-sync mv story analyze song.wav music.json --fps 30
+```
+
+8 kHz以上のPCM WAV、1〜120の整数fpsを使います。サンプル数とサンプルレートから映像尺を一度だけ四捨五入（ちょうど中間は偶数へ）し、端数も記録します。最後のサンプル位置は原音の末尾です。既存の `mv audio grid` の結果を使うには `--grid grid.json` を指定します。音源のSHA-256が違う格子は使えません。
+
+格子がない場合の探索は初期値60〜180 BPMです。上下限は `--bpm-min` と `--bpm-max` で指定できます。無音・短い音では推定を省きます。拍は切替候補です。原音や指定済みのコマは動かしません。以後の修正は `music.json` の拍・小節頭・フレームごとの音量と立ち上がりを再利用できます。
+
+### 楽曲の転換と三つの演出案（`mv story compare`）
+
+```sh
+uv run --no-sync mv story analyze song.wav rich.json --structure
+uv run --no-sync mv story plan ledger brief.json rich.json balanced --profile balanced
+uv run --no-sync mv story compare ledger brief.json rich.json alternatives
+```
+
+`--structure` は拍・小節頭に加え、最大毎秒4点の短時間スペクトルから12音の強さ、長短三和音候補、
+分離の度合い、音量、重心、250 Hz・2 kHzで分けた帯域の比率、平坦度を記録します。三和音の根拠が
+弱いときは `N` とします。`confidence` は候補間の差による目安で、正答確率ではありません。
+`transitions` は前後約1秒の変化、`sections` は約4秒の変化も加味した区間です。
+`repeat_of` は区間を4分割して音色・和声などの推移が似た先行区間の番号（0始まり）です。
+`--passages` を指定すると構造解析に加え、16拍ずつ比較した別の類似候補が要約に出ます。
+1拍単位で循環させた場合より元の順序で近いものを最大3組示します。構造区間やカットを動かしません。
+反復が不明なら `null`。歌詞の区分名や物語の意味は推定しません。従来方式では構造解析も重要度も省略でき、既存の
+`music.json` を使う計画と修正はそのまま実行できます。
+
+`--profile` を指定すると場面の目標尺・累積位置・楽曲の転換・拍を一緒に評価します。
+固定した開始の間ごとに順序を守って候補を絞り、合法な経路を動的計画法で比較します。
+1境界あたり上位24候補と実現可能な両端を残し、歌詞照合があればその近傍も補います。
+保護範囲の内側に切替は入れません。候補を絞るため、全コマの組合せでの最適性は保証しません。
+
+| パネルの任意項目 | 解釈 |
+|---|---|
+| `start` | 指定コマを固定。同じ区間の他の場面だけを再配分します。 |
+| `weight` | 既存の相対重み。目標尺に対する比で、重要度より優先します。 |
+| `importance` | 整数1〜5。既定は比率です。演出表の `importance_mode` を `"soft"` にすると3を基準に ±20% の範囲で調整します。 |
+| `role` | `setup / bridge / build / reveal / turn / climax / resolution` のいずれか。比率や重要度のない場面で使います。 |
+
+未指定なら場面を示す語、文節、動作の種類を小さな補正として使います。判定理由と目標尺・実際の尺は
+`panels[].allocation` に残します。単位は重みの100分の1です。役割は作者の指定を優先します。
+配分をそのまま固定したい場合は `start` を使ってください。
+
+時刻付き `lyrics` のある演出表で `"link_lyrics": true` を指定すると、演出文のかぎ括弧・引用符内の
+文言が一つの歌詞行と一つの場面に絞れる場合に、その行が当該場面に収まる候補を優先します。
+文字種・空白と記号を正規化し、日本語2文字・ASCII3文字未満、重複、該当なしは保留。
+行の時刻を使い、単語の発音時刻は推測しません。固定指定を優先し、外れた引用は
+`lyric_outside` として未確認にします。この機能と重要度・役割の指定には構造解析を使います。
+
+`compare` の出力先で `index.html` を開きます。`balanced`（標準）、`linger`（余韻）、
+`pulse`（律動）は間隔・カメラの動きをつける音量変化・アクセントのしきい値が異なります。
+各候補は絵コンテ・素材・時代・固定条件を検査します。内容の重複は除き、違反のない案のうち未確認の
+種類と対象の組が少ない案を優先します。次に音楽との一致40%、目標場面尺25%、共通の基準間隔20%、
+急な寄り引きや連続アクセントの少なさ15%で比較します。測れない軸は配点の半分です。
+`comparison.json` に全案と仮推薦を記録します。完成版を参照せず、自動採用しません。
+適合案がなければ仮推薦を空にして終了コード1を返します。
+
+## 自動カット割りと演出（`mv story plan`）
+
+```sh
+uv run --no-sync mv story plan ledger brief.json music.json board --revision 1
+```
+
+`brief.json` の最小例です。上の台帳と30 fps、8秒の音を想定しています。`--revision` を省くと最新の採用版を固定します。
+
+```json
+{
+  "id":"evening","world_id":"station","title":"合図を待つ",
+  "size":[1280,720],"cadence_s":3,
+  "panels":[
+    {"id":"wait","intent":"静かに明かりを待つ","era":"before","subjects":["lamp"],"required":["lamp"],"assets":["night"],"tags":["寄り","無発光"]}
+  ],
+  "anchors":[{"id":"first","frame":30,"intent":"一拍置いて寄る","panel":"wait","asset":"night","move":"push_in"}],
+  "ranges":[{"id":"pause","kind":"still","start":90,"end":120,"intent":"光も止める","panel":"wait","expect":{"lamp":{"lit":false}}}],
+  "lyrics":[{"id":"line","start_s":0.5,"end_s":2.75,"text":"Wait"}]
+}
+```
+
+- コマ番号は0始まりで、終了は含みません。`panels` は物語の順です。`start` で開始コマを固定できます。未指定部分では正整数の `weight` を長さの比に使い、固定点に入るパネルを確保してから曲に合わせます。`subjects` は登場してよい対象、`required` は画に必要な対象です。`expect` に書いた対象も必須です。`refs` にはモデル等の参照素材IDを指定します。
+- 1パネルに複数ショットを置けます。`cadence_s` は目安の秒数です。音量が上がると目標間隔が短くなり、目標からの距離、拍、小節頭、歌い出し、低音の立ち上がりから切替位置を選びます。各区間の中点がパネルのどの位置にあるかで順序付き `assets` から原画を仮選択します。素材がなければ未選択です。
+- `anchors` は必ずカットを始めるコマ、`ranges` は両端を固定する区間です。`still` は区間全体を静止・FXなしの1ショットにし、`lock` は1ショットに固定、`state` は指定した状態のまま分割を許します。`panel asset move expect` で対象も固定できます。区間・時点の指定をパネル全体の候補より優先します。分割禁止区間内の切替や同時刻に両立しない指定は拒否します。
+- `intent` の日本語原文はそのまま残します。明示した `tags` または原文全体が「静止」「寄り」「引き」「左へ」「右へ」「上へ」「下へ」「発光」「無発光」「余韻」の場合に対応します。未知のタグは未確認です。動きの明示がなければ音量から静止・寄り・引きを提案します。文章の解釈や演技の採点は行いません。
+- 歌詞は秒で指定し、各端点以降の最初のコマから表示・非表示にします。重なる行は受け付けません。サビには `"section":"chorus"` が使えます。
+- 指定点のすぐ隣に短いカットを作らないように、自動の境界は指定点に重ねるか、原則として目安の4分の1（最大0.5秒）以上離します。この間隔より指定位置を優先します。固定の原画を早めに使うときは、前後の自動選択が順序を逆にたどらないようにします。明示された同じ絵への戻りは残します。
+- カメラの自動案は冒頭と末尾の各3分の1の平均音量を比べます。上昇は寄り、下降は引き、変化が小さい・静か・極端に短いときは静止です。自動の強調候補はカット冒頭約0.12秒の強い立ち上がりに、拍・歌い出し・音量上昇のいずれかが重なった場合に絞ります。閾値は提案用で、曲ごとに確認してください。
+- 切替を発生させずに目線や字幕などのメモを付けるには `"notes":[{"id":"gaze","start":94,"end":102,"text":"目線を確かめる","source":"台本 p.2"}]` を使います。終了を省くとそのコマのみです。画面の「演出メモから探す」で重なるショットを表示します。該当する固定点・区間と目視が必要な内容を `check.json` の `notes` に記録します。
+
+### 場面の長さと切替の密度を分ける
+
+最初に合成例を試す場合は `uv run --no-sync python examples/story/run.py trial --adaptive` を実行し、
+`trial/adaptive/index.html` で推定時刻の差と `trial/adaptive/board/index.html` で仮割りを確認します。
+`trial` は新しい出力先です。元の8秒の例も同じフォルダーに残ります。
+
+`--structure` で解析して `--profile balanced` などを選んだ場合は、演出表の最上位に `pacing` を追加できます。
+省略時は従来の処理です。全体の再計画を始める前に、採用済みの版を残してください。
+
+| `pacing` | 対象 | 使いどころ |
+|---|---|---|
+| `scenes` | 場面の開始だけを再配分 | 台本と曲の構成を合わせたいとき |
+| `cuts` | 従来の場面境界を保って間のカットを再配分 | 場面の長さがすでに決まっているとき |
+| `adaptive` | 両方を順に再配分 | 長さも切替も試すとき |
+
+`cuts` と `adaptive` は `shot_count` で全体のカット数を指定できます。開始位置の個数に先頭を含みます。
+省略時は同じ解析とプロファイルで従来の分割数を求め、必須境界と分割可能な範囲に収めます。明示した本数が
+両立しないときはエラーです。明示があれば元の本数を推定する処理も省略します。固定開始、指定点、保護区間、
+採用済みカットを優先し、間隔のばらつきと音の立ち上がり、拍、小節、フレーズの変化を合わせて評価します。
+候補を絞るため全配置の最適性は保証しません。部分再計画は範囲外を固定する従来の方法が優先です。
+
+```json
+{
+  "id": "evening", "world_id": "station", "title": "合図を待つ",
+  "pacing": "adaptive", "shot_count": 6, "importance_mode": "accent",
+  "section_cues": true, "lyric_cuts": false,
+  "panels": [
+    {"id":"wait","intent":"灯りを待つ\n楽節　A1","era":"before","subjects":["lamp"],"assets":["night"],"importance":2},
+    {"id":"answer","intent":"合図で点灯\n楽節　サビ1","era":"after","subjects":["lamp"],"assets":["light"],"importance":4}
+  ],
+  "lyrics": [
+    {"id":"a","section":"Verse 1","start_s":0.5,"end_s":2.75,"text":"Wait"},
+    {"id":"b","section":"Chorus 1","start_s":4,"end_s":7.75,"text":"The light"}
+  ]
+}
+```
+
+- `intent` の独立した行を `楽節　Intro／A1／B1` などとすると、各部分の一般的な長さを目安に使います。
+  実際の小節数は曲ごとに違います。比率が決まっていれば `weight`、開始が決まっていれば `start` を指定します。
+- `importance_mode: "accent"` は `adaptive` 専用です。`weight` がないときに重要度3を基準に、
+  1段階ごとにカット配分の重みを8％、尺の重みを楽節名ありで1％、なしで2.5％だけ変えます。
+  実際の本数・秒数は他の場面と固定点にも依存します。従来の `ratio` と `soft` も選べます。
+- `section_cues: true` は時刻付き歌詞と `scenes` または `adaptive` が必要です。
+  台本の先頭の楽節と、歌詞の `section` が同じ連続区間の先頭を照合します。`A1` と `Verse 1`、
+  `B1` と `Pre-Chorus 1`、`ラスサビ` と `Final Chorus` は同義とします。番号の不足、重複、逆順、
+  前半・後半などの曖昧な記述には対応を強制しません。対応時も軟らかい目安で、時刻を固定しません。
+  `panels[].allocation.section_cue` に行IDと候補のコマを、`start` に実際の開始を記録します。
+- `lyric_cuts: false` は時刻付き歌詞と `cuts` または `adaptive` が必要です。カットの行頭加点だけを外します。
+  歌詞の時刻と字幕、`link_lyrics` の引用照合、場面の候補は維持します。省略時は行頭も加点します。
+
+### 任意の拍を別案として検証する
+
+```sh
+uv run --no-sync mv story analyze song.wav base.json --structure
+uv run --no-sync python examples/story/pulse_grid.py song.wav base.json local
+uv run --no-sync python examples/story/pulse_grid.py song.wav base.json guided --bpm 120 --beats-per-bar 4 --downbeat 2.0
+uv run --no-sync mv story plan ledger brief.json guided/music.json proposed --profile balanced
+uv run --no-sync python examples/story/pulse_compare.py ledger brief.json base.json review --grid local/grid.json --grid guided/grid.json
+```
+
+`pulse_grid.py` は元の解析と同一のPCMを確認し、20ミリ秒ごとの帯域変化から拍の揺れと原速・倍速・半速の
+候補を比較します。`--bpm` は50〜220で既存候補の速度を絞るヒントです。候補の速さは指定値の前後10％、
+小節の拍数は2〜12で既定は4です。任意の `--downbeat` は既知の小節頭1個の秒位置です。最寄りの拍まで
+80ミリ秒以内かつ隣接間隔の20％以内のときだけ、小節頭の割当を変更します。拍を増やしたり音を伸縮したりしません。
+原音の根拠が弱い場合や指定に合わない場合は `summary.json` の `source` が `unchanged` となり、元の
+`music.json` だけを解析結果として残します。その場合は存在しない `grid.json` を比較に渡さないでください。
+手動の拍や他の候補を入れた解析は上書きできません。
+
+`pulse_compare.py` は `adaptive` または `cuts` を指定した同じ台本、同一の台帳版と本数で各候補を別に計画し、
+`index.html`、絵コンテJSON、`times.csv` と `report.json` を新しいフォルダーに作ります。
+差が大きい拍や小節を確認する目安です。候補の優劣や実際の編集との一致は判定しません。
+Mondoの候補を用意済みなら `--grid` で加えます。比較コマンドはMondoを起動しません。
+
+### Mondo の予定時刻を候補にする（任意）
+
+[接続例](../examples/story/mondo_timing.py)は、ローカルに保存した Mondo v1.12.6 の
+`preview_production` の応答を使います。通常の `mv story plan` に外部サービスやモデルは要りません。
+ここでは Mondo の実行、生成、送信は行いません。
+
+1. プレビューに使った原音の SHA-256 を、そのときの実行記録から取り出してください。
+   プレビュー応答だけから音源の同一性を判別することはできません。
+2. `quote.json` に、`segments` と `storyboard` を持つ応答本体を保存します。
+   各パネルの `direction` と Orpheus の `intent` は、改行も含めて同じ文を同じ順に並べます。
+3. `AUDIO_SHA256` を記録した64桁の小文字の値に置き換えて実行します。
+
+```sh
+uv run --no-sync python examples/story/mondo_timing.py --pack quote.json AUDIO_SHA256 timing.json --fps 24
+uv run --no-sync python examples/story/mondo_timing.py ledger brief.json music.json timing.json with-advice --gain 0.23
+uv run --no-sync mv story check ledger with-advice
+```
+
+記録には絵コンテと予定ショットの記述も含みます。素材と同じ扱いで保管してください。
+`trim_frames` で使われる長さを積み、絵コンテの割り当てと照合します。
+音源のハッシュ、尺、パネル文、順番、境界の連続性が合わない場合は止まります。
+時刻は計画側のコマに最も近い位置へ丸めます。同距離では偶数のコマを選びます。
+
+元の自動分割が選んだ位置から、両時計で前後0.25秒以内にある同じパネルの候補だけを加点します。
+`--gain` は0〜0.46です。同じコマに重なっても加点は1回です。0なら単体と同じ絵コンテを出します。
+固定点、保護範囲、パネルの開始、`--keep` の採用ショットは動かしません。
+外部のカメラ文や素材を自動で使うこともありません。`--revision` と `--keep` は通常の計画と同じです。
+
+`board.json` の `timing_advice` に元記録のハッシュと候補の採否が残ります。
+`native_here` は、その段階で加点しない場合の位置です。前の変更が後続に及ぶことがあるため、
+絵コンテ全体の差は別の出力先で単体版を作って照合します。
+[実曲1曲での測定](evaluations.md#絵コンテの時刻候補の比較)では、連携による主要境界の一致数の増加は確認できませんでした。
+
+`examples/story/mondo_live.py` で `--repair-clock` を明示すると、24 fpsのプレビューで短い欠落があったとき、
+Mondoに楽節の先頭だけを変えて最大2回再照会します。元の入力に `score_edits` がある場合は使えません。
+原音の長さ、演出、分析結果、各カット、継ぎ目を検査します。通常は欠落1個が24コマ未満のときだけです。
+末尾に限り、もとの楽節の終了、拍列、分割候補が一つに絞れる場合に、連続した2個の短い欠落も扱えます。
+返ってきた全尺の計画を使います。足りない絵やコマの補間は行いません。
+
+保存済みのプレビューから拍だけを検討できます。フォルダーには `session.json`、`preview.json`、`verified.json`、
+再照会した場合の `request-1.json`、`retry-1.json` 等を保存します。`storyboard` の元入力も照合します。
+
+```sh
+uv run --no-sync python examples/story/pulse_grid.py song.wav base.json from_mondo --saved preview --request request.json
+```
+
+実際にローカルのMondoを起動する場合は `--saved preview` の代わりに
+`--mondo REPO --python PYTHON --laya LAYA --writer GGUF` を指定します。
+`--request` は時刻が未指定で同じ音源のリクエストです。実接続の制約と再利用は
+[ローカル接続の手順](../examples/story/MONDO.md)を確認してください。
+拍だけの比較には `--probe` を使いません。`--probe` が省けるのはカット位置の小さな補正だけです。
+
+### 照合済みの時刻を再利用する
+
+```sh
+uv run --no-sync python examples/story/mondo_timing.py --pack quote.json AUDIO_SHA256 ticks.json --compact
+uv run --no-sync mv story compare ledger brief.json rich.json assisted --timing ticks.json --gain 0.23
+```
+
+`--compact` は応答を検証した後、場面番号・使用コマ数・照合用指紋だけを残します。外部時刻は
+`plan`、`compare`、`replan` の `--timing` で使えます。これらのコマンドは保存済みの時刻だけを読みます。
+元の応答、指示の原文、認証情報をAIに渡す必要はありません。ローカル接続と一括処理の条件は
+[Mondo の限定プレビュー](../examples/story/MONDO.md)を参照してください。
+
+## 部分再計画（`mv story replan`）
+
+```sh
+uv run --no-sync mv story replan ledger balanced revised-brief.json patch-1 --start 60 --end 120 --note "この区間だけ間を広げる" --profile linger
+uv run --no-sync mv story check ledger patch-1
+```
+
+開始は含み、終了は含みません。指定範囲に重なる元カットの両端まで一度だけ広げ、
+`change.requested` と `change.expanded` に両方を記録します。元の演出表を渡せば同じ範囲でカット間隔や動きを
+変えられます。指示を追加する場合は、元の表を複製し、指定範囲内の `anchors`、`ranges`、`notes` を
+足してください。元の文・歌詞・素材候補・時代・指示の変更や削除はできません。
+範囲外の仮割り、範囲内の採用済み・手動編集・テイクのあるカットは行全体を維持します。
+場面の境界をまたいだ追加が難しい場合は競合を返し、範囲を勝手に広げません。
+外部時刻を使うときは改めて `--timing` を指定します。親の証跡は旧版に残ります。
+
+`board.json` に変更理由、親の指紋、追加・削除・変更行と範囲外の指紋を記録します。
+`changes.json` はカット列向けの小さい差分です。`story.changes.restore(projection(parent), patch)`
+で時刻・場面・素材・動き・効果・状態・テイクの列に戻せます。採用記録には完全な絵コンテが必要です。
+
+必要なカットだけを確認するには `mv story check ledger patch-1 --window 60 120` を使います。
+`--brief` は全体の集計のみ、`--out details.json` は全件の検査記録を新規ファイルに出します。
+表示範囲を絞っても台帳・全カットの検査と終了判定は省きません。
+
+## 絵コンテの修正（`mv story revise`）
+
+`board/index.html` はオフラインで使えます。候補画像の縮小見本、歌詞、演出、判定理由を含むため共有範囲に注意してください。変更案を保存すると、ブラウザーが `edits.json` をダウンロードします。原案の検査結果は再検査まで変わりません。
+
+```sh
+uv run --no-sync mv story revise ledger board edits.json board2 --note "原画の時期とカメラを再確認"
+uv run --no-sync mv story plan ledger brief.json music.json board3 --keep board2
+```
+
+変更案は `{"base":"元のboard.jsonのdigest","changes":[{"id":"s00000000","asset":"night","take":"T01","status":"accepted"}]}` の形です。`move`、`fx` も個別変更できます。採用にはテイク名と変更理由が必要です。矛盾・未確認のあるショットの採用は保留され、`deferred` と終了コード1が返ります。ほかの正常な変更は新しい版に残ります。採用を明示しない再変更は仮割りに戻ります。
+
+`--keep` は台帳版・案件・解析記録・パネル順と境界を保ち、採用済みのショットを固定して残りを再計画します。採用部分にかかる歌詞・指示・画面サイズ・パネル内容が変わる場合は保持を中止します。
+
+## 照合と採用記録（`mv story check`、`mv story record`）
+
+```sh
+uv run --no-sync mv story check ledger board2 --out findings.json --strict
+uv run --no-sync mv story record ledger board2 --note "採用済みの素材とテイクを記録"
+```
+
+通常の `check` は矛盾があれば終了コード1になります。`--strict` では未確認・仮割り・未選択も1になります。`check.json` の `findings` で対象、コマ、期待値、実際の登録値、出典を追えます。画像に写らない特徴を参照資料だけで確定することはできません。`ready` は明示採用と登録情報の照合の結果です。映像の品質や物語の伝わり方は人が確認します。`record` は全カット採用かつ矛盾・未確認ゼロの版のみ、台帳に使用素材・依存先・カメラ・提案FX・テイクを記録します。
+
+`mv --response-json story check` を呼ぶ場合、`ok` は処理を実行できたかを示します。終了コードは `exit_code`、採用状態は `result.ready` を確認します。
+
+## 既存の下書きへ渡す（`mv story draft`）
+
+```sh
+uv run --no-sync mv story draft ledger board2 song.wav material --font caption.ttf --provisional
+uv run --no-sync mv fx draft material layout --sheet-only --placement-pages --brief
+```
+
+原音と画像の指紋を照合し、音源・フォント・原画をコピーします。`cuts.json` と `lyrics.json` を既存の読み手に戻し、コマ境界とカメラを照合します。歌詞と全ショットの画像指定が必要です。仮割りや未確認を含めた試写に限って `--provisional` を明示します。矛盾はこの指定でも通りません。FX候補は `story-receipt.json` に残り、自動適用しません。
+
+## 映像を測る（`mv story evidence`）
+
+```sh
+uv run --no-sync mv story evidence ledger board reference.mp4 observations.json --scope reference
+```
+
+比較用の既存版は `reference`、この計画から描いた映像は `render` と明示します。全コマを復号して公称fpsと総コマ数を確認し、静止指定区間で隣接コマのRGB絶対差の平均を記録します。圧縮の影響や可変フレームレート、人物、演出意図、同期の判断は別途必要です。
+
+## 確かめたこと
+
+合成例で登録・提案・差し戻し・版の復元、カット割り、矛盾検出、下書きへの受け渡しを検証できます。非公開の1曲でも演出位置と原画を指定した計画、既存の下書き形式への再読込、既存映像の指定区間の測定を確認しました。追加の比較では、最初の試験で参照位置のある3曲の場面境界の平均ずれが13.62秒から8.26秒に縮まりました。
+別の3曲でも台本ありで6.10秒から4.84秒に縮まりました。細部の切替は曲により悪化し、原音から拍を
+追跡した案は追加3曲で1勝1分1敗でした。原画の確認資料は発行できますが、見えない特徴の承認は人が行います。
+[比較条件と限界](evaluations.md#楽節と拍を使った場面配分と切替の比較)を参照してください。

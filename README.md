@@ -108,6 +108,8 @@ uv run --no-sync mv song projects/final --from projects/try --lyrics timings.edi
 
 新規の歌詞付き MV には、[カメラや光を加える制作レシピ（fx）](docs/recipes/lyric-mv.md)が使えます。[工程の計画と確認](docs/workflow.md)で足りない入力や未実施の工程を確認し、[書き出した動画を検品](docs/inspect.md)します。
 
+複数の作品で設定や素材を共有する場合、[世界観と演出から絵コンテを作る（`mv story`、実験的）](docs/story.md)で、時期に合う原画の確認、曲に合わせたカット割り、テイクの採用記録を試せます。8秒の合成例もあります。
+
 ## 何ができるか
 
 | 目的 | 手順 |

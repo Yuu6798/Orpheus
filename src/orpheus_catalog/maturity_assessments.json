@@ -5,6 +5,25 @@
   "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
   "assessments": [
     {
+      "ids": [
+        "mv.story", "mv.story.propose", "mv.story.review", "mv.story.diff", "mv.story.history",
+        "mv.story.restore", "mv.story.export", "mv.story.analyze", "mv.story.plan", "mv.story.revise",
+        "mv.story.compare", "mv.story.replan",
+        "mv.story.check", "mv.story.draft", "mv.story.evidence", "mv.story.record"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-19",
+      "review_basis": "合成例・回帰テスト、複数の非公開実曲での計画と照合、既存1曲での下書き入力の確認。",
+      "next_review": "異なる実曲での採用履歴の再利用または台帳・計画方式の変更時。",
+      "reason": "場面配分と切替の照合には曲ごとの差があり、複数作品の全工程での再利用は未確認。",
+      "scope": "設定と素材の履歴、音の特徴と演出指定による仮割り、照合、修正、下書きの入力と使用記録。",
+      "evidence": [
+        {"path": "docs/story.md", "section": "確かめたこと", "summary": "合成例、複数の実曲での場面配分・切替・参照位置の比較、1曲での下書き入力と原画の確認。"}
+      ],
+      "limitations": ["登録情報に基づく機械的な整合性を確認する。演技や画面上の人物、作品の採否は目視で判断する。"],
+      "promotion_criteria": ["複数の作品で採用履歴を再利用し、原典の改訂、誤った素材の検出、下書きの再読込を第三者が再現できること。"]
+    },
+    {
       "ids": ["mv.cue-editor"],
       "maturity": "experimental",
       "reviewed_on": "2026-12-13",

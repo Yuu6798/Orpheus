@@ -5599,6 +5599,327 @@
       "limitations": ["特定の間隔で抽出を避けるように配置した合成例。実際の映像における検出率を示さない。"],
       "not_measured": ["実衣装での検出率、コマ間だけの通過、見た目や演技の良し悪し"],
       "source": "tools/terpsichore/tests/test_garment.py の test_brief_intersections_between_preview_frames。"
+    },
+    {
+      "id": "eval.story.timing_advice.2026-12-18",
+      "date": "2026-12-18",
+      "recorded_on": "2026-12-18",
+      "kind": "static_proxy",
+      "question": "外部の予定ショットを補助に使うと、音から割り出した切り替え位置、指定の保持、計画の所要時間はどう変わるか",
+      "targets": ["mv.story.plan", "mv.story.check"],
+      "design": "既知の実曲218秒。時刻なしの同じ6場面で、Orpheus、Mondo v1.12.6 のローカル MCP プレビュー、両方の処理を含む直列連携を順序を替えて計測。解析から各3回、解析の再利用で各6回。起動・音源搬入・台帳の作成は除外。48 kHz 上で前後250 ms 以内の主要境界を重複なく対応。別に24パネルの指定を渡した。with は連携、without は Orpheus 単体。",
+      "results": [
+        {"metric": "plan_seconds", "label": "解析込みの計画", "unit": "seconds", "stat": "median", "with": 13.355925, "without": 4.627669},
+        {"metric": "external_seconds", "label": "外部プレビュー単体の解析込みの計画", "unit": "seconds", "stat": "median", "value": 8.278605},
+        {"metric": "replan_seconds", "label": "解析再利用時の計画", "unit": "seconds", "stat": "median", "with": 0.596815, "without": 0.031353},
+        {"metric": "boundary_hits", "label": "主要23境界との一致数", "unit": "matches", "stat": "count", "with": 3, "without": 3},
+        {"metric": "detail_hits", "label": "細部163境界との一致数", "unit": "matches", "stat": "count", "with": 16, "without": 16},
+        {"metric": "specified_spans", "label": "両端とパネルが指定に合う9区間", "unit": "spans", "stat": "count", "with": 9, "without": 9},
+        {"metric": "time_table_tokens", "label": "番号、パネル、始終サンプルの全件 JSON を o200k_base で数えた量", "unit": "tokens", "stat": "count", "with": 1090, "without": 1090}
+      ],
+      "headline": "既知の実曲1曲で、解析込みの計画は Orpheus 単体4.63秒、Mondo 単体8.28秒、直列連携13.36秒。連携で自動境界が2点動き、主要23境界との一致は単体の3件から増えなかった。",
+      "limitations": [
+        "同じ曲の反復。外部は211ショット、単体と連携は各55ショット。外部の12件の一致は、同密度で時刻をずらした中央値11件に近い。指定版の構造化入力と外部の文章入力は用途が異なる。",
+        "連携では同じパネル内で近い候補に0.23加点した。通常の計画は変更しない。時刻表に内部受け渡しは含まれない。"
+      ],
+      "not_measured": ["未知曲での再現、映像生成の品質、制作者の作業時間、エージェントの総トークン"],
+      "source": "docs/evaluations.md の「絵コンテの時刻候補の比較」。接続例は examples/story/mondo_timing.py。非公開の実験入力と原記録はリポジトリ外に保管。"
+    },
+    {
+      "id": "eval.story.structure_and_replan.2026-12-18",
+      "date": "2026-12-18",
+      "recorded_on": "2026-12-18",
+      "kind": "static_proxy",
+      "question": "構造解析、重要度、複数の演出案、局所修正と外部接続の簡略化は計画と修正の負担をどう変えるか",
+      "targets": [
+        "mv.story.analyze",
+        "mv.story.plan",
+        "mv.story.compare",
+        "mv.story.replan",
+        "mv.story.check"
+      ],
+      "design": "1曲218秒の時刻指定なし6場面。旧方式、構造解析付き標準、Mondo v1.12.6ローカルMCP、直列・並列・並列圧縮を解析込みで各5回、解析再利用を各14回。起動・原音搬入を除く。最終実装の再確認は各3回と8回。主要23点・細部163点を48 kHz上で前後250 ms以内に重複なく対応。別に20コマ静止を追加し範囲外を照合。with は各指標の前者。",
+      "results": [
+        {
+          "metric": "retained_outside",
+          "label": "範囲外の元カットの完全一致。部分対全体",
+          "unit": "shots",
+          "stat": "count",
+          "with": 51,
+          "without": 18
+        },
+        {
+          "metric": "cold_joint",
+          "label": "初回。並列と圧縮対直列",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 15.030743,
+          "without": 21.905812
+        },
+        {
+          "metric": "warm_joint",
+          "label": "解析済み。保存時刻の照合対プレビュー再実行",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 0.153879,
+          "without": 0.867434
+        },
+        {
+          "metric": "cold_single",
+          "label": "解析込みの単体。構造あり対従来",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 8.01834,
+          "without": 7.256499
+        },
+        {
+          "metric": "cold_external",
+          "label": "解析込みの外部プレビュー",
+          "unit": "seconds",
+          "stat": "median",
+          "value": 14.490153
+        },
+        {
+          "metric": "scene_error_ms",
+          "label": "場面境界5点の絶対誤差の合計。標準対従来",
+          "unit": "milliseconds",
+          "stat": "count",
+          "with": 50167,
+          "without": 51733
+        },
+        {
+          "metric": "major_hits",
+          "label": "主要23境界との一致。標準対従来",
+          "unit": "matches",
+          "stat": "count",
+          "with": 3,
+          "without": 3
+        },
+        {
+          "metric": "detail_hits",
+          "label": "細部163境界との一致。標準対従来",
+          "unit": "matches",
+          "stat": "count",
+          "with": 12,
+          "without": 16
+        },
+        {
+          "metric": "confirmed_spans",
+          "label": "時刻・場面・素材指定に適合した区間",
+          "unit": "spans",
+          "stat": "count",
+          "value": 9,
+          "n": 9
+        },
+        {
+          "metric": "review_seconds",
+          "label": "原画付き3案。サムネイル共有対個別作成",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 11.306039,
+          "without": 28.290819
+        },
+        {
+          "metric": "bridge_bytes",
+          "label": "ローカル受け渡しの応答本体。圧縮対全文",
+          "unit": "bytes",
+          "stat": "count",
+          "with": 1919,
+          "without": 318582
+        },
+        {
+          "metric": "tick_tokens",
+          "label": "ローカルの圧縮時刻対プレビュー全文の o200k_base 計数",
+          "unit": "tokens",
+          "stat": "count",
+          "with": 1064,
+          "without": 96731
+        },
+        {
+          "metric": "patch_tokens",
+          "label": "部分修正のカット列。復元差分対全行の o200k_base 計数",
+          "unit": "tokens",
+          "stat": "count",
+          "with": 543,
+          "without": 2484
+        },
+        {
+          "metric": "release_comparison",
+          "label": "最終実装の再確認。並列連携対単体",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 15.721508,
+          "without": 8.930081
+        },
+        {
+          "metric": "release_warm",
+          "label": "最終実装の再確認。照合済み時刻対単体",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 0.130567,
+          "without": 0.114355
+        }
+      ],
+      "headline": "既知の実曲1曲で、部分再計画は範囲外51カットを全て保持。全体の再計画では18カット。初回の連携は直列21.91秒から並列・時刻圧縮15.03秒に短縮。単体と連携の差は1か所で1コマ。",
+      "limitations": [
+        "既知の実曲1曲。回数は同じ曲の反復。単体と連携54カット、外部211カット。指定あり24場面は時刻の推定試験に含めない。",
+        "内部の仮推薦に完成版は使わない。長短三和音と区間・類似の候補に実曲の正解ラベルはない。変更1か所は同じ場面内の自動切替。細部の一致数は減少した。",
+        "時間は負荷によって変動。主実験と最終版は別時点。圧縮はMCP応答を受けた後のローカル転送で、再利用は条件が同一の場合に限る。"
+      ],
+      "not_measured": [
+        "未知の曲での再現性、演出の芸術的な評価、完成動画の生成・品質、制作者の作業時間、実際の総トークン消費"
+      ],
+      "source": "docs/evaluations.md の「音楽の構造と演出案の再比較」。実装は src/mv_pipeline/story と examples/story。非公開の試験記録はリポジトリ外。"
+    },
+    {
+      "id": "eval.story.pacing_and_pulses.2026-12-19",
+      "date": "2026-12-19",
+      "recorded_on": "2026-12-19",
+      "kind": "static_proxy",
+      "question": "場面の配分とカット数を分離し、台本と歌の手掛かりを使うと編集位置にどこまで近づくか",
+      "targets": [
+        "mv.story.analyze",
+        "mv.story.plan",
+        "mv.story.check",
+        "mv.story.compare",
+        "mv.story.propose"
+      ],
+      "design": "最初の比較では4曲の時刻なし台本を同じ本数で計画し、うち3曲に場面境界の参照値あり。追加の3曲は1場面の自由案で細部を、台本ありで場面を別々に評価。曲ごとに前後250ミリ秒で順序を保った1対1の一致を求め、F1を等重みで平均。with は各指標の前者。",
+      "results": [
+        {
+          "metric": "panel_error_first",
+          "label": "時刻なしの台本。場面境界の平均絶対誤差",
+          "unit": "seconds",
+          "stat": "mean",
+          "with": 8.2592778,
+          "without": 13.6197222,
+          "n": 3
+        },
+        {
+          "metric": "panel_error_later",
+          "label": "追加3曲の台本。原音追跡と従来の境界誤差",
+          "unit": "seconds",
+          "stat": "mean",
+          "with": 4.8377315,
+          "without": 6.0997377,
+          "n": 3
+        },
+        {
+          "metric": "panel_duration_later",
+          "label": "追加3曲の場面尺の平均絶対誤差",
+          "unit": "seconds",
+          "stat": "mean",
+          "with": 5.9963973,
+          "without": 7.9881818,
+          "n": 3
+        },
+        {
+          "metric": "same_panel",
+          "label": "同じ場面が占める時間の割合",
+          "unit": "fraction",
+          "stat": "mean",
+          "with": 0.8204312,
+          "without": 0.7643719,
+          "n": 3
+        },
+        {
+          "metric": "timed_section",
+          "label": "事後試験。時刻付き歌詞の見出しあり対同じ歌詞で見出し無効",
+          "unit": "seconds",
+          "stat": "mean",
+          "with": 1.7739969,
+          "without": 2.844213,
+          "n": 3
+        },
+        {
+          "metric": "fine_first",
+          "label": "初回4曲での細部のF1",
+          "unit": "fraction",
+          "stat": "mean",
+          "with": 0.2869547,
+          "without": 0.3020442,
+          "n": 4
+        },
+        {
+          "metric": "fine_replication",
+          "label": "追加3曲。原音追跡と従来の細部のF1",
+          "unit": "fraction",
+          "stat": "mean",
+          "with": 0.2504291,
+          "without": 0.1321334,
+          "n": 3
+        },
+        {
+          "metric": "fine_bpm",
+          "label": "追加3曲。BPM・拍数指定と自動推定の細部のF1",
+          "unit": "fraction",
+          "stat": "mean",
+          "with": 0.3306296,
+          "without": 0.2504291,
+          "n": 3
+        },
+        {
+          "metric": "directed_primary",
+          "label": "固定時刻ありの主要23点と一致した点数",
+          "unit": "matches",
+          "stat": "count",
+          "with": 23,
+          "without": 21,
+          "n": 23
+        },
+        {
+          "metric": "manual_review",
+          "label": "固定時刻ありの未承認属性",
+          "unit": "cases",
+          "stat": "count",
+          "value": 2
+        },
+        {
+          "metric": "prepare",
+          "label": "解析済み。原音追跡後の仮割りと検査対従来",
+          "unit": "seconds",
+          "stat": "median",
+          "with": 0.0395921,
+          "without": 0.0325048,
+          "n": 7
+        },
+        {
+          "metric": "follow",
+          "label": "原音からの拍候補の作成",
+          "unit": "seconds",
+          "stat": "median",
+          "value": 0.5024856,
+          "n": 7
+        },
+        {
+          "metric": "payload",
+          "label": "拍だけの受渡しと最終プレビューの全文",
+          "unit": "bytes",
+          "stat": "sum",
+          "with": 39328,
+          "without": 5492263,
+          "n": 25
+        },
+        {
+          "metric": "text_proxy",
+          "label": "同じJSONのo200k_base計数",
+          "unit": "tokens",
+          "stat": "sum",
+          "with": 25008,
+          "without": 1639660,
+          "n": 25
+        }
+      ],
+      "headline": "最初の3曲で場面境界のずれが13.62秒から8.26秒、追加3曲は6.10秒から4.84秒。追加3曲で原音から拍を追った案は細部の一致が1勝1分1敗。",
+      "limitations": [
+        "既存の編集との時刻の一致。新作での一般化や芸術的評価は未確認。原音追跡と楽節名照合は別条件で、後者は事後検討。",
+        "拍子・BPM・時刻付き歌詞と固定点を渡した条件は別枠。見えない部位の制作指示は観測値にならず、2原画は人による確認が必要。",
+        "速度は同一環境で解析3回、追跡5回、計画と検査9回の各曲中央値の中央値。JSON量はMCPの後のローカル転送を対象とする。"
+      ],
+      "not_measured": [
+        "映像の仕上がり、作者の採否、総作業時間、実際のエージェントの総トークン、未知曲への一般化"
+      ],
+      "source": "docs/evaluations.md の「楽節と拍を使った場面配分と切替の比較」。実装は src/mv_pipeline/story と examples/story。個別作品の記録はリポジトリ外。"
     }
   ]
 }

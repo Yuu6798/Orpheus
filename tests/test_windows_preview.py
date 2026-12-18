@@ -49,7 +49,7 @@ def test_only_the_runtime_and_editable_inputs_are_added(kit):
     assert b"\n" not in kit._launcher().replace(b"\r\n", b"")
 
 
-def fake_wheel(kit, *more):
+def fake_wheel(kit, *more, omit=None):
     data = io.BytesIO()
     with ZipFile(data, "w") as z:
         for name in (
@@ -61,8 +61,14 @@ def fake_wheel(kit, *more):
             kit.DIST + "RECORD",
             *more,
         ):
-            z.writestr(name, b"bytes")
+            if name != omit:
+                z.writestr(name, b"bytes")
     return data.getvalue()
+
+
+def test_story_viewer_is_required_in_the_windows_wheel(kit):
+    with pytest.raises(PipelineError, match="必要なファイルが足りません"):
+        kit.inspect_wheel(fake_wheel(kit, omit="mv_pipeline/story/review.html"))
 
 
 @pytest.mark.parametrize(
@@ -71,6 +77,7 @@ def fake_wheel(kit, *more):
         "../secret.key",
         "tests/test_private.py",
         "mv_pipeline/a.wav",
+        "mv_pipeline/story/other.html",
         "mv_pipeline/../private.py",
         "mv_pipeline/START.PY",
         "orpheus_catalog/_resources/.claude/note.md",
