@@ -92,7 +92,7 @@ def allocation(data, rhythm):
     if len(lyrics) < 4 or len(rows) < 2:
         return rows
     lead = math.ceil(Fraction(str(lyrics[0]["start_s"])) * rhythm.fps)
-    tail = rhythm.n - math.ceil(Fraction(str(lyrics[-1]["end_s"])) * rhythm.fps)
+    tail = rhythm.n - lyric_evidence.end_frame(lyrics[-1], rhythm.fps, rhythm.n)
     # Intro/outro names describe instrumental spans only if supplied on
     # their own. Partial transcripts cannot justify a very large correction.
     if (lead + tail) > 0.45 * rhythm.n:
@@ -163,9 +163,7 @@ class Evidence:
         )
         self.benefit = MUSIC * rhythm.style["music"] * base
         self.lines = np.array(sorted(rhythm.lines), dtype=int)
-        self.ends = np.array(
-            [math.ceil(Fraction(str(line["end_s"])) * fps) for line in data.get("lyrics", [])], dtype=int
-        )
+        self.ends = np.array([lyric_evidence.end_frame(line, fps, n) for line in data.get("lyrics", [])], dtype=int)
         self.cues = section_cues.match(data, self.lines) if data.get("section_cues") else {}
         self.limits = rhythm.limits
         self.forms = [row.get("form", []) for row in prior]

@@ -111,6 +111,29 @@ def test_form_is_an_explicit_heading_and_not_an_arbitrary_word(ledger):
     assert _plan(ledger, data)["panels"][0]["end"] > 120
 
 
+@pytest.mark.parametrize("pacing", [None, "adaptive"])
+def test_last_lyric_uses_the_rendered_end_even_if_audio_extends_past_it(ledger, tmp_path, pacing):
+    # 8.01 seconds at 30 fps rounds to 240 frames. The exclusive lyric end would be 241.
+    clock = reseal(timing(samples=64080, rate=8000), structure=detailed()["structure"])
+    data = scene()
+    data.update(link_lyrics=True, lyrics=[dict(id="tail", text="月明かり", start_s=7.95, end_s=8.01)])
+    data["panels"][-1]["intent"] = "「月明かり」を待つ"
+    if pacing:
+        data["pacing"] = pacing
+    board = _plan(ledger, data, clock)
+    (link,) = board["panels"][-1]["lyric_links"]
+    assert (link["start"], link["end"], link["status"]) == (239, 240, "covered")
+    check = boards.check(ledger, board)
+    assert not check["unknown"] and not check["errors"]
+    ops = [dict(id=s["id"], status="accepted", take="ok") for s in board["shots"]]
+    result = boards.revise(ledger, board, dict(base=board["digest"], changes=ops), tmp_path / "ok", "合成例")
+    assert result["ready"] and not result["deferred"]
+    for start, end in ((8, 8.01), (7.95, 8.02)):
+        data["lyrics"][0].update(start_s=start, end_s=end)
+        with pytest.raises(PipelineError, match="表示コマ"):
+            _plan(ledger, data, clock)
+
+
 def test_quote_repetition_requires_unique_ordered_evidence():
     def try_lines(words, panels):
         data = dict(

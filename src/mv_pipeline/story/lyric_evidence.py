@@ -12,7 +12,13 @@ def normalize(text):
     return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
 
 
-def collect(data, fps):
+def end_frame(line, fps, frames):
+    """Clip the exclusive end to the rendered clock after validating the source time."""
+    end = math.ceil(Fraction(str(line["end_s"])) * fps)
+    return min(frames, end) if frames is not None else end
+
+
+def collect(data, fps, frames=None):
     if not data.get("link_lyrics"):
         return {}
     owners = {}
@@ -40,7 +46,7 @@ def collect(data, fps):
                 row.update(
                     status="candidate",
                     start=math.ceil(Fraction(str(song["start_s"])) * fps),
-                    end=math.ceil(Fraction(str(song["end_s"])) * fps),
+                    end=end_frame(song, fps, frames),
                 )
             evidence.append(row)
         result[i] = evidence
@@ -55,11 +61,11 @@ def collect(data, fps):
             if row["status"] == "candidate" and len(used[row["line_ids"][0]]) > 1:
                 row["status"] = "ambiguous"
     if data.get("pacing") in ("adaptive", "scenes"):
-        _ordered(result, owners, lines, fps)
+        _ordered(result, owners, lines, fps, frames)
     return result
 
 
-def _ordered(result, owners, lines, fps):
+def _ordered(result, owners, lines, fps, frames):
     """Resolve a refrain only between two independently identified, ordered neighbours."""
     order = {line["id"]: i for i, (line, _) in enumerate(lines)}
     anchors = [
@@ -98,7 +104,7 @@ def _ordered(result, owners, lines, fps):
                 alternatives=row["line_ids"],
                 line_ids=[song["id"]],
                 start=math.ceil(Fraction(str(song["start_s"])) * fps),
-                end=math.ceil(Fraction(str(song["end_s"])) * fps),
+                end=end_frame(song, fps, frames),
             )
 
 

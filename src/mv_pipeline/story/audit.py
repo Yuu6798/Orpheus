@@ -150,7 +150,7 @@ def check(ledger, board):
     if data.get("pacing") and board.get("profile") not in planner.pacing.PROFILES:
         add("error", "pacing_profile")
     previous = 0
-    linked = lyric_evidence.collect(data, timing["fps"])
+    linked = lyric_evidence.collect(data, timing["fps"], n)
     for index, (key, span) in enumerate(allocation.items()):
         p = panels[key]
         left, right = integer(span.get("start"), key), integer(span.get("end"), key)

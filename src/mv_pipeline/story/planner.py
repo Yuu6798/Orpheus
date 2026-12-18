@@ -31,7 +31,7 @@ class Rhythm:
             from .metre import Metre
 
             self.metre = Metre(music)
-        self.links = lyric_evidence.collect(data, self.fps)
+        self.links = lyric_evidence.collect(data, self.fps, self.n)
         self.limits = lyric_evidence.bounds(self.links)
         require(not self.links or self.style, "歌詞引用の照合には --profile を指定してください")
         self.period = self.cadence
