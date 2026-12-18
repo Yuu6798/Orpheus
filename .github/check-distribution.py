@@ -47,13 +47,18 @@ def check_model_wheel(path):
 def check_wheel(path):
     with zipfile.ZipFile(path) as wheel:
         check_license(wheel)
+        pages = {
+            "mv_pipeline/song_review.html", "mv_pipeline/song_review.mjs",
+            "mv_pipeline/cue_editor.html", "mv_pipeline/cue_editor.mjs",
+            "mv_pipeline/story/review.html",
+        }
+        # Check the required resources even if the build omitted a page entirely.
+        for entry in sorted(pages):
+            if wheel.read(entry) != (ROOT / "src" / entry).read_bytes():
+                raise RuntimeError(f"Resource mismatch: {entry}")
         for entry in wheel.namelist():
             package, _, rest = entry.partition("/")
-            if package.endswith(".dist-info"):
-                continue
-            if entry in {"mv_pipeline/song_review.html", "mv_pipeline/song_review.mjs",
-                         "mv_pipeline/cue_editor.html", "mv_pipeline/cue_editor.mjs"}:
-                assert wheel.read(entry) == (ROOT / "src" / entry).read_bytes()
+            if package.endswith(".dist-info") or entry in pages:
                 continue
             if package not in {"mv_pipeline", "orpheus_catalog"} or Path(rest).suffix not in {".json", ".md", ".py"}:
                 raise RuntimeError(f"Unexpected wheel content: {entry}")
