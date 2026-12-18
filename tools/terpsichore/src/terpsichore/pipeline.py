@@ -28,7 +28,8 @@ def solve(job, marks):
     xy = numeric(marks, "xy", (n, 17, 2))
     quality = numeric(marks, "quality", (n, 17))
     weight = getattr(job, "quality_weight", 1)
-    xy, precision = observations(xy, quality, weight, job.fps)
+    mode = getattr(job, "quality_mode", "flow")
+    xy, precision = observations(xy, quality, weight, job.fps, mode=mode, image_width=job.camera.pixels[0])
     priors = job.load("priors") if "priors" in job.files else {}
     config = prepare(xy, job.body, job.camera, job.fps, priors, precision=precision)
     fit, body_history = solve_body(xy, job.body, job.camera, config)
@@ -40,6 +41,8 @@ def solve(job, marks):
         "warm_started": [k for k in ("initial_body", "initial_arms") if k in priors],
         "depth": "estimated_single_camera",
         "quality_weight": weight,
+        "quality_mode": mode,
+        "adjusted_landmarks": int(np.count_nonzero(np.any(xy != marks["xy"], axis=-1))),
         # Slots 1..4 are face landmarks unused by either solver.
         "weak_landmarks": int(np.count_nonzero(quality[:, 0] < 0.5) + np.count_nonzero(quality[:, 5:] < 0.5)),
     }
@@ -68,7 +71,10 @@ def source(job):
             fit, arms = solved["fit"], solved["arms"]
         else:
             fit, arms = job.load("fit"), job.load("arms")
-        m = capture(fit, arms, marks, edits, job.body, job.fps, camera)
+        reach = {}
+        m = capture(fit, arms, marks, edits, job.body, job.fps, camera, diagnostics=reach)
+        if reach:
+            info["reach_recovery"] = reach
     elif job.mode == "generate":
         m = generate(job.body, job.fps, **job.score, legacy=job.legacy)
     else:
@@ -168,6 +174,8 @@ def run(job: Job, out: Path, *, frames=False, reference=None):
             raise ValueError(f"reference state mismatch for {k}: {hashes[k]}")
     out.mkdir(parents=True, exist_ok=True)
     paths = job.outputs(frames)
+    if "reach_recovery" in info:
+        report["reach_recovery"] = info.pop("reach_recovery")
     if solved:
         report["solve"] = info
         for key, values in solved.items():

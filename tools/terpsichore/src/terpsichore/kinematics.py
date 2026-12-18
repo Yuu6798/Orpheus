@@ -1,12 +1,13 @@
 """Vectorized swing/twist and fixed-length inverse kinematics."""
 
 import numpy as np
-from scipy.ndimage import gaussian_filter1d
+from scipy.ndimage import convolve1d, gaussian_filter1d, minimum_filter1d
 from scipy.spatial.transform import Rotation
 
 from .motion import mv
 
 X, Y, Z = np.eye(3)
+IK_MARGIN = 0.00042
 
 
 def norm(x):
@@ -67,7 +68,13 @@ def smooth_rotation(q, sigma):
     return u @ v
 
 
-def two_link(start, target, upper, lower, pole, margin=0.00042):
+def smooth_upper_bound(values, kernel, mode):
+    """Each minimum contributing at i includes values[i], so the mean cannot exceed it."""
+    lower = minimum_filter1d(values, size=len(kernel), mode=mode)
+    return convolve1d(lower, kernel, mode=mode)
+
+
+def two_link(start, target, upper, lower, pole, margin=IK_MARGIN):
     """Clamp unreachable goals, bend in the given pole plane, never stretch a segment."""
     if min(upper, lower) < 0.003 or max(upper, lower) > 3:
         raise ValueError("limb length outside usable range, check bind pose units")

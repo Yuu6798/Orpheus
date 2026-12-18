@@ -97,7 +97,18 @@ def defaults(xy, body, camera, fps):
     }
 
 
-def observations(xy, quality, weight, fps):
+def discontinuities(xy, fps, image_width):
+    """Look for abrupt changes of image velocity, independent of optical flow."""
+    # At a width of 540 px allow a 4 px noise floor plus the displacement
+    # expected under acceleration. This is a heuristic in the image plane.
+    threshold = image_width / 540 * (4 + 6 * (60 / float(fps)) ** 2)
+    jump = norm(np.diff(xy, n=2, axis=0))
+    gate = np.zeros(xy.shape[:2])
+    gate[1:-1] = np.clip((jump - threshold) / threshold, 0, 1)
+    return gate
+
+
+def observations(xy, quality, weight, fps, *, mode="flow", image_width=540):
     """Limit the leverage of inconsistent two-way flow, including on seeds and motion priors."""
     if not weight:
         return xy, None
@@ -107,6 +118,7 @@ def observations(xy, quality, weight, fps):
     # even when the entire track is weak and there are no neighbours to bridge.
     reliability = 1 - weight * (1 - quality.astype(float))
     cleaned = xy.astype(float, copy=True)
+    gate = discontinuities(cleaned, fps, image_width) if mode == "discontinuity" else None
     for j in (0, *range(5, 17)):
         good = np.flatnonzero(quality[:, j] >= 0.5)
         weak = np.flatnonzero(quality[:, j] < 0.5)
@@ -117,6 +129,13 @@ def observations(xy, quality, weight, fps):
         right = np.searchsorted(good, weak)
         short = good[right] - good[right - 1] - 1 <= float(fps) / 4
         weak, right = weak[short], right[short]
+        if gate is not None:
+            # A smooth fast swing can have low flow consistency throughout.
+            # Bridge a short excursion only when both boundaries show a break.
+            a, b = good[right - 1], good[right]
+            entry = np.maximum(gate[a, j], gate[a + 1, j])
+            exit_ = np.maximum(gate[b - 1, j], gate[b, j])
+            gate[weak, j] = np.minimum(entry, exit_)
         # A short bridge is a useful but weaker constraint than direct tracking.
         # Give it half the precision scale of the two bracketing observations.
         support = np.minimum(quality[good[right], j], quality[good[right - 1], j])
@@ -125,7 +144,11 @@ def observations(xy, quality, weight, fps):
             track = cleaned[:, j, k]
             bridge = np.interp(weak, good, track[good])
             track[weak] += weight * (1 - 2 * quality[weak, j]) * (bridge - track[weak])
-    return cleaned, 0.1 + 0.9 * reliability
+    precision = 0.1 + 0.9 * reliability
+    if gate is not None:
+        cleaned = xy + gate[..., None] * (cleaned - xy)
+        precision = 1 - gate * (1 - precision)
+    return cleaned, precision
 
 
 def prepare(xy, body, camera, fps, overrides, *, precision=None):

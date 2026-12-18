@@ -5549,6 +5549,23 @@
       "limitations": ["足首が届く合成条件での比較。元の骨格の質量配分、接地区間を仮定。"],
       "not_measured": ["実測の床反力、衣装の変形、着地の印象"],
       "source": "tools/terpsichore/tests/test_support_transfer.py の test_support_reaches_shorter_legs_without_knee_snap。"
+    },
+    {
+      "id": "eval.terpsichore.fast_arc.2026-12-18",
+      "date": "2026-12-18",
+      "recorded_on": "2026-12-18",
+      "kind": "static_proxy",
+      "question": "速く動く点と突然ずれた点がともに低品質の場合、速度の変化も使うと補正はどう変わるか",
+      "targets": ["workflow.terpsichore"],
+      "design": "画像幅540 px、60 fpsの41コマ。片手を半径130 pxで1コマ0.2 rad動かし、もう一方は静止させる。14～24コマは両方の品質を0にして、静止側を80 px横にずらし、discontinuityとflowの座標補正後の最大誤差を比較。",
+      "results": [
+        {"metric": "arc_shift", "label": "円弧の最大変位", "unit": "px", "stat": "max", "with": 0, "without": 82.89349},
+        {"metric": "offset_error", "label": "意図的なずれの残り", "unit": "px", "stat": "max", "with": 0, "without": 0}
+      ],
+      "headline": "合成した手首の円弧で補間による最大変位が82.89 pxから0 pxになり、別の手首の80 pxのずれは両方式とも解消した。",
+      "limitations": ["合成した画像上の点のみ。両端とも速度の変化が小さい誤検出は見落とし得る。"],
+      "not_measured": ["実写での精度、奥行き、骨格転写後の誤差"],
+      "source": "tools/terpsichore/tests/test_reach_and_flow.py の test_fast_continuous_arc_and_mistracked_wrist。"
     }
   ]
 }

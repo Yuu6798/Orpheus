@@ -4,9 +4,11 @@ import numpy as np
 
 from .camera import Camera
 from .hands import arm, euler, fingers, mix
-from .kinematics import Z, blend, blur, ease, leg, norm, swing, unit
+from .kinematics import IK_MARGIN, Z, blend, blur, ease, leg, norm, smooth_upper_bound, swing, unit
 from .motion import MAX_FRAMES, SIDES, numeric, require
 from .skeleton import Body, assemble
+
+ANKLE_TOLERANCE = 0.0002
 
 
 def feet(angles, markers, stamps):
@@ -78,7 +80,36 @@ def check_tracks(fit, arms, marks, edits):
     return n
 
 
-def capture(fit, arms, marks, edits, body: Body, fps, camera: Camera):
+def recover_reach(starts, target, body, fps, edits, diagnostics):
+    """Repair residual overextension after fixing the ankle to a contact group."""
+    span = body.thigh + body.shank - IK_MARGIN
+    delta = target - starts
+    excess = norm(delta) - span
+    failed = excess > ANKLE_TOLERANCE
+    if not np.any(failed):
+        return None  # Existing successful captures must remain bit-identical.
+
+    # Lowering changes neither horizontal target. Only try it when both
+    # feet can be reached vertically, and never undo an explicit pelvis edit.
+    reach2 = span**2 - norm(delta[..., :2]) ** 2
+    ceiling = delta[..., 2] + np.sqrt(np.maximum(0, reach2))
+    explicit = np.any(edits["pelvis"] != 0, axis=1) if "pelvis" in edits else np.zeros(len(excess), bool)
+    allowed = (reach2 >= 0).all(axis=1) & ~explicit
+    required = np.where(allowed & failed.any(axis=1), np.minimum(ceiling.min(axis=1), 0), 0)
+    radius = max(1, round(0.05 * float(fps)))
+    kernel = np.hanning(2 * radius + 3)[1:-1]
+    dz = smooth_upper_bound(required, kernel / kernel.sum(), "nearest")
+    dz[~allowed] = 0
+    if diagnostics is not None:
+        diagnostics.update(
+            overextended_frames=(np.flatnonzero(failed.any(axis=1)) + 1).tolist(),
+            max_excess_mm=float(excess.max() * 1000),
+            max_additional_drop_mm=float(-dz.min() * 1000),
+        )
+    return dz[:, None] * Z
+
+
+def capture(fit, arms, marks, edits, body: Body, fps, camera: Camera, *, diagnostics=None):
     n = check_tracks(fit, arms, marks, edits)
     hip, head, chest = fit["hip"], fit["head"], fit["chest"]
     torso = unit(fit["S"] - fit["P"])
@@ -109,8 +140,12 @@ def capture(fit, arms, marks, edits, body: Body, fps, camera: Camera):
     correction = np.minimum(change, blur(change, 2.3))[:, None] * Z
     if "pelvis" in edits:
         correction += edits["pelvis"]
-    center = fit["P"] + correction
     starts = fit["H"] + correction[:, None, :]
+    repair = recover_reach(starts, target, body, fps, edits, diagnostics)
+    if repair is not None:
+        correction += repair
+        starts = fit["H"] + correction[:, None, :]
+    center = fit["P"] + correction
     spine = blend(hip, chest, 0.42)
     upper = swing(chest[:, :, 2], torso) @ chest
     poses.update(
@@ -145,8 +180,12 @@ def capture(fit, arms, marks, edits, body: Body, fps, camera: Camera):
             body.thigh,
             body.shank,
         )
-        if norm(ankle - target[:, k]).max() > 0.0002:
-            raise ValueError("ankle outside leg reach, check fitted proportions and anchors")
+        error = norm(ankle - target[:, k])
+        if error.max() > ANKLE_TOLERANCE:
+            raise ValueError(
+                f"ankle outside leg reach at frame {error.argmax() + 1}, side {side} "
+                f"({error.max() * 1000:.3f} mm), check fitted proportions, pelvis edits and anchors"
+            )
         for name, rotation in dict(
             Clavicle=clav, UpperArm=u, Forearm=v, Hand=w, Thigh=thigh, Shin=shin, **tips
         ).items():
@@ -163,7 +202,7 @@ def capture(fit, arms, marks, edits, body: Body, fps, camera: Camera):
         cam=camera.parameters,
     )
     for k, side in enumerate(SIDES):
-        if norm(actor.point("Foot." + side) - target[:, k]).max() > 0.0002:
+        if norm(actor.point("Foot." + side) - target[:, k]).max() > ANKLE_TOLERANCE:
             raise ValueError("fit and actor leg lengths disagree")
         for field, name in (("E", "Forearm"), ("W", "Hand")):
             if (
