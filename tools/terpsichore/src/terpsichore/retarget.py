@@ -1,9 +1,25 @@
 """Retarget a motion to a humanoid bind pose, separating timed edits from the solver."""
 
 import numpy as np
-from scipy.ndimage import convolve1d, minimum_filter1d
+from scipy.ndimage import convolve1d
 
-from .kinematics import X, Y, Z, blend, blur, ease, fraction, leg, norm, smooth_rotation, swing, turn, unit, window
+from .kinematics import (
+    X,
+    Y,
+    Z,
+    blend,
+    blur,
+    ease,
+    fraction,
+    leg,
+    norm,
+    smooth_rotation,
+    smooth_upper_bound,
+    swing,
+    turn,
+    unit,
+    window,
+)
 from .motion import BODY, DIGITS, LIMB, SIDES, Motion, labels, mv, number, numeric, require
 
 
@@ -58,8 +74,7 @@ def pelvis_correction(gaps, fps, loop=False):
     # convolution at i includes residual[i], so their weighted mean cannot
     # exceed it. A final per-frame clamp would reintroduce the sharp corner.
     residual = np.minimum(0, limits.min(axis=1) - 0.009 - base)
-    lower = minimum_filter1d(residual, size=len(kernel), mode=mode)
-    return base + convolve1d(lower, kernel, mode=mode)
+    return base + smooth_upper_bound(residual, kernel, mode)
 
 
 def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=False):

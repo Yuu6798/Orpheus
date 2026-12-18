@@ -78,6 +78,7 @@ uv run --no-sync pytest -q
   "schema_version": "terpsichore-job/0.3",
   "mode": "solve",
   "quality_weight": 1,
+  "quality_mode": "discontinuity",
   "fps": [30, 1],
   "pixels": [360, 640],
   "camera": [390, 0.85, 319, 179.5, 2.0],
@@ -88,6 +89,8 @@ uv run --no-sync pytest -q
 `run solve.json take` で動作を作る。`camera` は解析画面での焦点距離 px、カメラの高さ m、地平線 y px、光軸中心 x px、原点までの奥行き m。値は例なので映像ごとに合わせる。初期値なしでは正面向きの姿勢を出発点にする。単眼では奥行き、手首のひねり、隠れた指、支持点が一意に決まらない。旋回、床に膝をつく動き、遮蔽は特にガイドと人の確認が必要。
 
 ## 配列と単位
+
+速い動きでは `quality_mode` を `discontinuity` にすると、画像上の速度変化が大きい点に品質補正を絞る。画像幅とフレームレートから決めた目安を用い、短い補間区間では両端の変化を見る。滑らかに続く誤検出は見落とし得る。省略時は `flow` で、従来の補正を再現する。`solve.adjusted_landmarks` は画像座標を変更した延べ点数で、重みだけの変更を含まない。
 
 `solve` では `quality_weight`（0～1、既定 1）で双方向フローの一致度を反映する。0 で従来の当てはめに戻せる。品質 0.5 未満で前後を品質 0.5 以上の観測が挟む 0.25 秒以内の区間は、線形補間と観測を混ぜる。長い欠落と両端は外挿せず、重みだけを落とす。`priors` の明示的な `image_sigma`、`elbow_sigma`、`wrist_sigma` はそれぞれ自動設定より優先する。元の観測値は `tracking.csv` に残る。
 
@@ -110,6 +113,8 @@ N はコマ数、J は関節数。数値は有限値で、名前は固定長 Uni
 `solve` の調整は `inputs.priors` の NPZ で指定する。`terpsichore.priors.defaults(xy, body, camera, fps)` が体格・カメラごとの出発点。変更する配列だけ渡す。`angles[N,9]` は腰のヨー・ロール、胸のヨー、体幹の横傾きと前傾、肩のロール、頭の Z,Y,X 角（rad）。`root_depth[N]` と `foot_depth[N,2]` は奥行き m。`stamps[N,2]` の 0 は固定なし、正の整数は区間ごとに固有とする。`contact[N,2]` は重み、`anchors[N,2,3]` は固定位置 m。`initial_body[N,20]` と `initial_arms[N,16]` は同一テイクの以前の解を初期値に使うときだけ渡す。測った関節と人が指定した制約を混同しない。
 
 ## 移植と力学
+
+`capture` と `solve` で足首の固定後に脚が伸び切る場合は、腰の追加補正を前後に分散する。足首の位置の許容誤差は 0.2 mm。腰の明示的な変位があるコマは変更しない。`report.json` の `reach_recovery` に `overextended_frames`（追加補正前に届かなかったコマ、1 始まり）、`max_excess_mm`（超過量）、`max_additional_drop_mm`（追加で下げた量の最大値）が出る。水平方向に届かない配置はエラーになる。
 
 `0.3` の移植では脚が届く範囲を前後約 0.1 秒で見積もり、伸び切る手前で腰を下げる。旧形式のジョブは従来の補正を使う。`report.json` の `retarget.pelvis` はそれぞれ `anticipated`、`legacy`。`mass_kg` も指定した場合は `dynamics.target` で移植先に必要な鉛直成分を確認できる。質量配分と接地の区間は元の骨格と共通。足裏の荷重配分は移植先には流用しない。
 

@@ -130,6 +130,7 @@ class Job:
             "strength",
             "friction",
             "quality_weight",
+            "quality_mode",
         }
         if unknown := set(self.spec) - allowed:
             raise ValueError(f"unknown job fields: {sorted(unknown)}")
@@ -159,6 +160,11 @@ class Job:
         self.quality_weight = number(
             self.spec.get("quality_weight", 0 if self.legacy else 1), "quality_weight", 0, 1
         )
+        self.quality_mode = self.spec.get("quality_mode", "flow")
+        if "quality_mode" in self.spec and (
+            self.mode != "solve" or self.legacy or self.quality_mode not in ("flow", "discontinuity")
+        ):
+            raise ValueError("quality_mode requires flow or discontinuity on a solve job in version 0.2 or later")
         self.mass = self.spec.get("mass_kg")
         if self.mass is not None:
             number(self.mass, "mass_kg", 1, 1000)
