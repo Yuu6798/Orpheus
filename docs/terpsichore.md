@@ -100,6 +100,17 @@ uv run --no-sync --project tools/terpsichore terpsichore run projects/shot/froze
 
 `report.json` の `retarget.wrist_alignment.from_actor` で左右別のずれと最大のコマを調べる。腕を伸ばし切っても届かないコマの数は三次元目標が `beyond_reach_frames`、撮影画角での目標が `beyond_ray_reach_frames`。原本の推定がずれていれば補正後もずれるため、目視記録との比較には別に `audit` を使う。手の重なり、肘と衣装の干渉も確認する。
 
+### 手が衣装に入る
+
+カメラから見ると手首が合っていても、奥行きが違えば指先が裾を通り抜ける。骨格の `verify` が成功しても衣装は未検査（`garment_status: not_checked`）。`camera`、`world`、`none` のすべてで、衣装付きの MP4 を渡す前に次の手順を使う。
+
+1. 描画側で、指先を含む両手と袖、上着、ベルト、裾などを選ぶ。骨の回転、布の変形、手直しを反映した最終頂点を、出力順に全コマ分記録する。[描画側の接続例と配列](../tools/terpsichore/README.md#手と衣装の全コマ検査) を参照。
+2. `tools/terpsichore` で `uv run --group video terpsichore handoff TAKE MESHES CLIP.mp4 OUT` を実行する。同期時に依存を固定する場合は先に `uv sync --locked --group video`、以降は `uv run --no-sync` を使う。出力先は新しいディレクトリにする。
+3. 交差が1コマでもあれば終了コードは1。動画は複製されない。`OUT/contacts.json` の `pairs` で部位、`intervals` で区間（1始まり、両端を含む）、`hits` で該当コマと三角形番号を確認する。欠番、片腕の欠落、動画・頂点・動作記録の取り違えも停止の対象。古い結果は流用しない。
+4. 該当コマを正面と斜めから確認する。手がどちらを通るかを先に決め、前後の肩・肘・手首の向きを連続させる。描画と頂点記録をやり直し、同じ範囲を再検査する。全コマで該当がなければ `checked.mp4` と記録が残る。
+
+判定範囲は申告した面と各コマの時刻。接触だけでも確認対象になる。面の選び忘れ、コマ間だけの通過、開いた布の奥に交差せず隠れた手、距離の余裕、演技の良し悪しは判定しない。映像と頂点の対応は描画側で保証する。検査は自動修正や作品の採用を行わない。
+
 ### 速い手振りと観測の途切れ
 
 `solve` で速い腕の軌道が直線になったら、ジョブ直下に `"quality_mode": "discontinuity"` を指定して、同じ観測点をもう一度解く。`0.2` 以降で使用できる。追跡の前後が一致しにくい区間で、画像上の速度の変化も大きい点に補正を絞る。短い区間の補間は入口と出口の両方に急変がある場合に使う。既定の `flow` は従来どおり追跡の一致度を使う。`report.json` の `solve.adjusted_landmarks` は座標を変えた点の延べ数。再投影の誤差と実演の軌道を併せて比べる。

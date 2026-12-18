@@ -27,7 +27,8 @@ uv run --no-sync pytest -q
 | `demo DIR` | 8 拍または 16 拍を基に `job.json`、`take`、`recipe.json` を作る。任意の `--audio` で拍の強弱を読む |
 | `observe OBS.json DIR [--keep-cache]` | ローカル動画または検出配列から `marks.npz` と `observations.json` を作る |
 | `run JOB.json DIR [--frames]` | 動作を計算する。`--frames` は model3d 形式の連番を追加 |
-| `verify DIR` | 観測結果、または動作と対応する報告書・出力の整合性を検査 |
+| `verify DIR` | 観測結果、または動作と対応する報告書・出力の整合性を検査。衣装は未検査 |
+| `handoff TAKE MESHES CLIP.mp4 OUT` | 移植後の両腕と衣装を全コマで検査する。交差がある場合は記録だけを残し、終了コード1を返す（実験的、video グループ） |
 | `replay JOB.json REFERENCE DIR` | 入力を全照合し、再計算した配列・BVH・CSV を基準と比較 |
 | `freeze JOB.json REFERENCE DIR` | 照合済みの入力、移動可能な `job.json`、環境情報をまとめる |
 | `blender TAKE DIR --executable PATH` | Blender 5.2 で中立骨格を保存、再読込し `extracted.npz` と再生用 `job.json` を作る |
@@ -143,6 +144,38 @@ N はコマ数、J は関節数。数値は有限値で、名前は固定長 Uni
 肩の位置と腕の長さを固定し、上腕と前腕の補正量の時間差分を抑えながら両者の向きを求める。各骨の自動補正は元の向きから 45 度未満。肘が逆に折れる向きに罰則を与える。周期運動では `loop` が有効なら両端の近傍も使う。手指定の `arm_edits` はこの後で適用し、手と指も前腕の補正に追従する。視線方向のずれを許す `camera` では別角度からも確認する。指先の接触や衝突の回避は解いていない。
 
 補正時の `report.json` の `retarget.wrist_alignment.from_actor.R` と `.L` は、手指定も含む最終位置と動作原本の距離の中央値・最大値（mm と、カメラがある場合は px）、最大のフレーム番号（1 始まり）を記録する。`beyond_reach_frames` と `beyond_ray_reach_frames` は肩から目標点、または目標の視線までの距離が上腕と前腕の長さの和を超えるフレーム数。関節可動域を加味しないため、範囲内でも完全に一致するとは限らない。`audit` の点は補正に使わない。
+
+## 手と衣装の全コマ検査
+
+`run` と `verify` の動作確認では `garment_status` は `not_checked`。骨格だけでは指と袖の厚み、揺れる布の位置が分からない。衣装付きの映像は `inputs.bind` を使った動作から描画し、次の手順でローカルの確認用コピーを作る。検査は実験段階。
+
+描画時に物理計算、補正、スキニングを反映した同じ頂点を保存する。下記の `faces` と `world_frames` は描画側で用意する。カメラ座標へ投影する前の共通のワールド座標を m 単位で渡す。
+
+```python
+from pathlib import Path
+from terpsichore.garment import record_surfaces
+
+# faces[name] は部位ごとの (三角形数, 3) の整数配列。全体の頂点番号は 0 始まり。
+topology = {
+    "arm_L": faces["left_hand_fingers_and_sleeve"],
+    "arm_R": faces["right_hand_fingers_and_sleeve"],
+    "cloth_jacket": faces["jacket"],
+    "cloth_hem": faces["hem"],
+}
+# world_frames は (1 始まりのコマ番号, そのコマの全頂点 V × 3) を順に渡す。
+record_surfaces(Path("take"), Path("clip.mp4"), Path("meshes"), topology, world_frames)
+```
+
+両腕と少なくとも1組の `cloth_英数字` が必須。対象の全パーツを列挙し、腕と胴が縫い合わさる部分は比較範囲から切り分ける。意図した接触も検出する。頂点の並びと三角形の接続は全編で固定し、使わない頂点は除く。頂点は float32 または float64。新しい `meshes` に `topology.npz`（三角形と連続した `frames`）、`poses.npy`（コマ数 × V × 3）、最後に `surfaces.json`（フレームレート、コマ数、動作記録・動画・配列の SHA-256）を書く。NPY の容量は float32 なら約 12 × V × コマ数バイト。
+
+```sh
+uv sync --locked --group video
+uv run --no-sync terpsichore handoff take meshes clip.mp4 checked
+```
+
+出力先は毎回新しくする。動画を復号して提示時刻とコマ数を照合し、全コマで左右それぞれと各衣装、左右の腕同士を調べる。開いた布の両面、同一平面の重なり、閉じた成分への包含を調べ、1組につき各コマで最初の接触例を記録する。`contacts.json` の `intervals` は両端を含む。三角形番号はそれぞれの面配列の行番号。交差や欠落があれば動画は出力しない。`clear` のときだけ `checked.mp4` ができる。`accepted` は常に false。
+
+画像から自動でメッシュを復元する機能はない。描画側の部位分けや動画と頂点の意味上の対応、コマ間の動き、面と交差せず開いた布の裏にある手、同じ腕の中での接触は判定範囲外。正面・斜めからの確認と直し方は[利用ガイド](../../docs/terpsichore.md#手が衣装に入る)を参照。
 
 ## 移植で生じた差を調べる
 

@@ -1,0 +1,235 @@
+"""Entirely synthetic: no performer, private model or production correction curve."""
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from terpsichore import garment
+from terpsichore.cli import main
+from terpsichore.garment import handoff, inspect, record_surfaces
+from terpsichore.intersections import Patch, overlap
+from terpsichore.jobs import Job, read, write
+from terpsichore.motion import sha256
+from terpsichore.pipeline import run
+
+PANEL = np.array([[0, 0, 0], [2, 0, 0], [0, 2, 0]], float)
+FINGER = np.array([[0.3, 0.4, -1.0], [0.3, 0.4, 1.0], [0.6, 0.4, 0.3]], float)
+FACES = {"arm_L": np.array([[0, 1, 2]]), "arm_R": np.array([[3, 4, 5]]), "cloth_panel": np.array([[6, 7, 8]])}
+
+
+def stream(n, left=(), right=()):
+    for i in range(1, n + 1):
+        yield (
+            i,
+            np.concatenate(
+                [FINGER + [0 if i in left else 5, 0, 0], FINGER + [0.4 if i in right else -5, 0, 0], PANEL]
+            ),
+        )
+
+
+def pair(a, b):
+    v = np.vstack([a, b])
+    f = np.array([[0, 1, 2]])
+    p, q = Patch(f, v), Patch(f + 3, v)
+    p.refit(v)
+    q.refit(v)
+    return p.contact(q)
+
+
+def test_open_surfaces_reverse_edge_coplanar_and_grazing():
+    # None of the vertices lie inside a volume. Either mesh can supply the crossing edge.
+    assert pair(FINGER, PANEL)["kind"] == "surface"
+    assert pair(PANEL, FINGER[::-1])["kind"] == "surface"
+    assert pair(PANEL, PANEL + [0.2, 0.3, 0])
+    assert pair(PANEL, PANEL + [2, 0, 0])
+    assert not pair(PANEL, PANEL + [1.1, 1.1, 0])  # overlapping boxes, disjoint coplanar faces
+    assert not pair(PANEL, PANEL + [0, 0, 0.0001])
+
+
+def test_closed_surface_can_completely_enclose_a_disconnected_component():
+    xyz = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]])
+    faces = np.array([[2, 1, 0], [1, 2, 3], [3, 2, 0], [3, 0, 1]])
+    vertices = np.concatenate([xyz, FINGER + 5, FINGER * 0.1 + 0.2])
+    outer = Patch(faces, vertices)
+    inner = Patch(np.array([[4, 5, 6], [7, 8, 9]]), vertices)
+    for obj in (outer, inner):
+        obj.refit(vertices)
+    assert inner.contact(outer) == outer.contact(inner) == {"kind": "containment"}
+
+
+def test_refit_matches_all_pairs_even_after_large_motion():
+    rng = np.random.default_rng(793)
+    f = np.arange(231).reshape(-1, 3)
+    indices = np.arange(231, 336).reshape(-1, 3)
+    xyz = rng.normal(size=(336, 3))
+    p, q = Patch(f, xyz), Patch(indices, xyz)
+    for delta in (10.0, 4.0, 0.0, -3.5, -9.0):
+        v = rng.normal(size=xyz.shape)
+        v[:231, 1] += delta
+        p.refit(v)
+        q.refit(v)
+        a, b = np.repeat(f, len(indices), axis=0), np.tile(indices, (len(f), 1))
+        expected = overlap(v[a], v[b])
+        hit = p.contact(q)
+        assert bool(hit) == bool(expected.any())
+        if hit:
+            i, j = hit["triangles"]
+            assert expected[i * len(indices) + j]
+
+
+@pytest.fixture
+def bundle(tmp_path, fitted, monkeypatch):
+    take = tmp_path / "take"
+    n = run(Job(fitted), take)["frames"]
+    movie = tmp_path / "export.mp4"
+    movie.write_bytes(b"synthetic adapter test; real clock tested in tests_video")
+    monkeypatch.setattr(garment, "_clock", lambda *a: {"stub": True})
+    return take, movie, tmp_path / "geometry", tmp_path / "out", n
+
+
+def test_single_bad_frame_each_side_and_blocked_delivery(bundle, capsys):
+    take, movie, folder, out, n = bundle
+    assert main(["verify", str(take)]) == 0
+    assert json.loads(capsys.readouterr().out)["garment_status"] == "not_checked"
+    assert read(take / "report.json")["garment_status"] == "not_checked"
+    assert "未検査" in (take / "review.html").read_text("utf8")
+    record_surfaces(take, movie, folder, FACES, stream(n, left=[2, 3, n], right=[n // 2]))
+    assert main(["handoff", *map(str, (take, folder, movie, out))]) == 1
+    error = json.loads(capsys.readouterr().err)
+    assert error["garment_status"] == "intersections"
+    assert error["first_frame"] == 2 and error["affected_frames"] == 4
+    assert error["report"] == str(out / "contacts.json")
+    assert not (out / "checked.mp4").exists()
+    record = read(out / "contacts.json")
+    assert not record["accepted"]
+    assert record["frames_checked"] == n
+    assert record["affected_frames"] == 4
+    assert record["intervals"] == [[2, 3], [n // 2, n // 2], [n, n]]
+    assert record["pairs"][1]["hits"][0] == {"frame": n // 2, "kind": "surface", "triangles": [0, 0]}
+
+
+def test_good_copy_has_no_artistic_approval_and_is_not_reused(bundle):
+    take, movie, folder, out, n = bundle
+    record_surfaces(take, movie, folder, FACES, stream(n))
+    result = handoff(take, folder, movie, out)
+    assert not result["accepted"] and result["garment_status"] == "clear"
+    assert sha256(Path(result["video"])) == sha256(movie)
+    with pytest.raises(ValueError, match="new handoff"):
+        handoff(take, folder, movie, out)
+    for src in (movie, folder / "poses.npy", folder / "topology.npz"):
+        original = src.read_bytes()
+        src.write_bytes(original + b"x")
+        with pytest.raises(ValueError, match="does not match"):
+            handoff(take, folder, movie, out.parent / "different")
+        src.write_bytes(original)
+    assert not (out.parent / "different").exists()
+
+
+def test_missing_out_of_order_and_nonfinite_frames_are_not_proof(bundle):
+    take, movie, folder, out, n = bundle
+    for i, seq in enumerate((list(stream(n - 1)), list(stream(n))[::-1], list(stream(n)))):
+        if i == 2:
+            seq[-1][1][0] = np.nan
+        dest = folder / str(i)
+        with pytest.raises(ValueError):
+            record_surfaces(take, movie, dest, FACES, seq)
+        assert not (dest / "surfaces.json").exists()
+    record_surfaces(take, movie, folder / "ok", FACES, stream(n))
+    proof = folder / "ok" / "surfaces.json"
+    manifest = read(proof)
+    for field, bad in (("fps", [1, 1]), ("frames", n + 1)):
+        proof.unlink()
+        write(proof, {**manifest, field: bad})
+        with pytest.raises(ValueError, match="version, frame count or frame rate"):
+            handoff(take, folder / "ok", movie, out)
+    assert not out.exists()
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("arm_L", None),
+        ("arm_R", None),
+        ("cloth_panel", None),
+        ("arm_L", np.empty((0, 3), int)),
+        ("arm_R", np.array([[3, 4, 99]])),
+        ("cloth_panel", np.array([[6, 7, 7]])),
+        ("arm_L", np.array([[1.0, 2.0, 3.0]])),
+        ("frames", np.array([2, 1])),
+    ],
+)
+def test_never_skip_missing_or_invalid_surface(tmp_path, key, value):
+    arrays = {**FACES, "frames": np.arange(1, 3)}
+    if value is None:
+        del arrays[key]
+    else:
+        arrays[key] = value
+    np.savez(tmp_path / "topology.npz", **arrays)
+    np.save(tmp_path / "poses.npy", np.stack([v for _, v in stream(2)]))
+    with pytest.raises(ValueError):
+        inspect(tmp_path, 2)
+
+
+def test_brief_intersections_between_preview_frames(tmp_path):
+    frames = list(stream(24, left=(4, 16), right=(10, 24)))
+    for label, seq, expected in [("all", frames, 4), ("preview", frames[::4], 0)]:
+        folder = tmp_path / label
+        folder.mkdir()
+        np.savez(folder / "topology.npz", frames=np.arange(1, len(seq) + 1), **FACES)
+        np.save(folder / "poses.npy", np.stack([x[1] for x in seq]))
+        result = inspect(folder, len(seq))
+        assert result["affected_frames"] == expected
+        if expected:
+            assert result["intervals"] == [[4, 4], [10, 10], [16, 16], [24, 24]]
+
+
+def test_unchecked_and_stale_evidence_do_not_produce_a_copy(bundle):
+    take, movie, folder, out, n = bundle
+    assert main(["handoff", *map(str, (take, folder, movie, out))]) == 1
+    assert not out.exists()
+    record_surfaces(take, movie, folder, FACES, stream(n))
+    marker = take / "run.json"
+    marker.write_bytes(marker.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="does not match"):
+        handoff(take, folder, movie, out)
+    assert not out.exists()
+
+
+def test_changes_during_inspection_block_copy(bundle, monkeypatch):
+    take, movie, folder, out, n = bundle
+    record_surfaces(take, movie, folder, FACES, stream(n))
+
+    def swap(*args):
+        movie.write_bytes(b"substitute")
+        return {"affected_frames": 0}
+
+    monkeypatch.setattr(garment, "inspect", swap)
+    with pytest.raises(ValueError, match="changed"):
+        handoff(take, folder, movie, out)
+    assert not out.exists()
+
+
+def test_collapsed_distant_finger_never_passes(bundle, capsys):
+    take, movie, folder, out, n = bundle
+    poses = list(stream(n))
+    poses[-1][1][2] = poses[-1][1][0]
+    record_surfaces(take, movie, folder, FACES, poses)
+    assert main(["handoff", *map(str, (take, folder, movie, out))]) == 1
+    error = json.loads(capsys.readouterr().err)
+    assert error["garment_status"] == "not_checked"
+    assert f"frame {n}, arm_L" in error["error"]
+    assert not out.exists()
+
+
+def test_clip_replaced_during_capture(bundle):
+    take, movie, folder, _, n = bundle
+
+    def poses():
+        yield from stream(n)
+        movie.write_bytes(b"different frames")
+
+    with pytest.raises(ValueError, match="changed while recording"):
+        record_surfaces(take, movie, folder, FACES, poses())
+    assert not (folder / "surfaces.json").exists()

@@ -160,6 +160,7 @@ def run(job: Job, out: Path, *, frames=False, reference=None):
     m, marks, camera, solved, info, source_hash = source(job)
     target = None
     report = {"fk_error_m": m.fk_error_m, "actor_anchors": anchors(m, m.points, m.names)}
+    report["garment_status"] = "not_checked"
     hashes = {"actor": state_hash(m.data)}
     if "bind" in job.files:
         profile = read(job.files["profile"]) if "profile" in job.files else {}
