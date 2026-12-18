@@ -17,7 +17,8 @@ from .camera import Camera
 from .motion import arrays, number, rate, require, sha256
 from .skeleton import Body
 
-JOB = "terpsichore-job/0.1"
+LEGACY_JOB = "terpsichore-job/0.1"
+JOB = "terpsichore-job/0.2"
 RUN = "terpsichore-run/0.1"
 MODES = {
     "generate": (set(), set()),
@@ -127,11 +128,13 @@ class Job:
             "loop",
             "strength",
             "friction",
+            "quality_weight",
         }
         if unknown := set(self.spec) - allowed:
             raise ValueError(f"unknown job fields: {sorted(unknown)}")
-        if self.spec["schema_version"] != JOB:
+        if self.spec["schema_version"] not in (JOB, LEGACY_JOB):
             raise ValueError("unsupported job schema")
+        self.legacy = self.spec["schema_version"] == LEGACY_JOB
         self.mode = self.spec["mode"]
         if not isinstance(self.mode, str) or self.mode not in MODES:
             raise ValueError("mode must be generate, solve, capture or replay")
@@ -142,8 +145,18 @@ class Job:
             raise ValueError("replay uses the original body")
         self.body = Body(**self.spec.get("body", {}))
         self.score = self.spec.get("score", {})
-        if not isinstance(self.score, dict) or set(self.score) - {"bpm", "beats", "travel_m", "reach"}:
+        fields = {"bpm", "beats", "travel_m", "reach"}
+        if not self.legacy:
+            fields.update(("arrangement", "accents"))
+        if not isinstance(self.score, dict) or set(self.score) - fields:
             raise ValueError("invalid score fields")
+        if any(value is None for value in self.score.values()):
+            raise ValueError("score fields may not be null")
+        if "quality_weight" in self.spec and (self.mode != "solve" or self.legacy):
+            raise ValueError("quality_weight requires a 0.2 solve job")
+        self.quality_weight = number(
+            self.spec.get("quality_weight", 0 if self.legacy else 1), "quality_weight", 0, 1
+        )
         self.mass = self.spec.get("mass_kg")
         if self.mass is not None:
             number(self.mass, "mass_kg", 1, 1000)

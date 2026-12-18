@@ -12,6 +12,7 @@ from . import __version__
 from .blender import bake
 from .jobs import JOB, Job, recipe, write
 from .observe import observe, verify_observations
+from .phrasing import wav_accents
 from .pipeline import freeze, replay, run, verify
 
 
@@ -24,6 +25,8 @@ def parser():
     demo.add_argument("--bpm", type=float, default=120)
     demo.add_argument("--beats", type=int, default=8)
     demo.add_argument("--fps", default="60")
+    demo.add_argument("--arrangement", choices=("study", "phrase"), help="8 拍の反復または 16 拍の応答")
+    demo.add_argument("--audio", type=Path, help="1 拍目から始まる整数 PCM WAV の強弱を使う")
     compute = sub.add_parser("run", help="ジョブから動作を作る")
     compute.add_argument("job", type=Path)
     compute.add_argument("directory", type=Path)
@@ -68,6 +71,11 @@ def execute(a):
         return {"job": str(job.file), "expected_states": job.expected, "inputs": sorted(job.data_hashes())}
     if a.cmd == "demo":
         fps = Fraction(a.fps)
+        score = {"bpm": a.bpm, "beats": a.beats}
+        if a.arrangement is not None:
+            score["arrangement"] = a.arrangement
+        if a.audio is not None:
+            score["accents"] = wav_accents(a.audio, a.bpm, a.beats)
         directory.mkdir(parents=True, exist_ok=True)
         if any(directory.iterdir()):
             raise ValueError("choose an empty demo folder")
@@ -78,12 +86,12 @@ def execute(a):
                 "schema_version": JOB,
                 "mode": "generate",
                 "fps": [fps.numerator, fps.denominator],
-                "score": {"bpm": a.bpm, "beats": a.beats},
+                "score": score,
                 "mass_kg": 60,
             },
         )
         job = Job(path)
-        recipe(job, directory / "recipe.json")
+        recipe(job, directory / "recipe.json", a.audio)
         directory = directory / "take"
         record = run(job, directory)
     elif a.cmd == "run":

@@ -97,8 +97,47 @@ def defaults(xy, body, camera, fps):
     }
 
 
-def prepare(xy, body, camera, fps, overrides):
+def observations(xy, quality, weight, fps):
+    """Limit the leverage of inconsistent two-way flow, including on seeds and motion priors."""
+    if not weight:
+        return xy, None
+    if quality.min() < 0 or quality.max() > 1:
+        raise ValueError("quality must be in [0,1]")
+    # Confidence in flow is not a visibility probability. Keep a finite data term
+    # even when the entire track is weak and there are no neighbours to bridge.
+    reliability = 1 - weight * (1 - quality.astype(float))
+    cleaned = xy.astype(float, copy=True)
+    for j in (0, *range(5, 17)):
+        good = np.flatnonzero(quality[:, j] >= 0.5)
+        weak = np.flatnonzero(quality[:, j] < 0.5)
+        if len(good) < 2 or not len(weak):
+            continue
+        # Avoid holding the first/last sample or inventing long straight paths.
+        weak = weak[(weak > good[0]) & (weak < good[-1])]
+        right = np.searchsorted(good, weak)
+        short = good[right] - good[right - 1] - 1 <= float(fps) / 4
+        weak, right = weak[short], right[short]
+        # A short bridge is a useful but weaker constraint than direct tracking.
+        # Give it half the precision scale of the two bracketing observations.
+        support = np.minimum(quality[good[right], j], quality[good[right - 1], j])
+        reliability[weak, j] = np.maximum(reliability[weak, j], 0.5 * support)
+        for k in range(2):
+            track = cleaned[:, j, k]
+            bridge = np.interp(weak, good, track[good])
+            track[weak] += weight * (1 - 2 * quality[weak, j]) * (bridge - track[weak])
+    return cleaned, 0.1 + 0.9 * reliability
+
+
+def prepare(xy, body, camera, fps, overrides, *, precision=None):
     tracks = defaults(xy, body, camera, fps)
+    if precision is not None:
+        # Match the columns in bodyfit.solve_body. Explicit per-track sigmas below win.
+        hips, shoulders, knees, ankles = (pair(precision, i) for i in (11, 5, 13, 15))
+        tracks["image_sigma"] /= np.column_stack(
+            (hips, shoulders, knees, ankles, precision[:, 0], hips.min(1), shoulders.min(1))
+        )
+        tracks["elbow_sigma"] /= pair(precision, 7)
+        tracks["wrist_sigma"] /= pair(precision, 9)
     n = len(xy)
     groups = {"goal_indices", "goals", "goal_weight", "goal_sigma"}
     extra = set(overrides) - set(tracks) - groups - {"initial_body", "initial_arms"}
@@ -132,4 +171,6 @@ def prepare(xy, body, camera, fps, overrides):
             tracks[k] = numeric(overrides, k, (n, m))
         if np.any(tracks["goal_sigma"] <= 0) or np.any(tracks["goal_weight"] < 0):
             raise ValueError("invalid goal precision")
+    if precision is not None:
+        tracks["arm_shoulder_sigma"] = 10.6 * (camera.pixels[0] / 540) / shoulders
     return tracks

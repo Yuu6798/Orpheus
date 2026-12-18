@@ -24,7 +24,7 @@ uv run --no-sync pytest -q
 
 | コマンド | 用途 |
 | --- | --- |
-| `demo DIR` | 素材不要の 8 拍を基に `job.json`、`take`、`recipe.json` を作る |
+| `demo DIR` | 8 拍または 16 拍を基に `job.json`、`take`、`recipe.json` を作る。任意の `--audio` で拍の強弱を読む |
 | `observe OBS.json DIR [--keep-cache]` | ローカル動画または検出配列から `marks.npz` と `observations.json` を作る |
 | `run JOB.json DIR [--frames]` | 動作を計算する。`--frames` は model3d 形式の連番を追加 |
 | `verify DIR` | 観測結果、または動作と対応する報告書・出力の整合性を検査 |
@@ -39,7 +39,7 @@ uv run --no-sync pytest -q
 
 ```json
 {
-  "schema_version": "terpsichore-job/0.1",
+  "schema_version": "terpsichore-job/0.2",
   "mode": "generate",
   "fps": [60, 1],
   "score": {"bpm": 120, "beats": 8, "travel_m": 0.105, "reach": 0.96},
@@ -48,7 +48,8 @@ uv run --no-sync pytest -q
 ```
 
 - `fps` は正の整数 2 個からなる分数で、範囲は 1～240 fps。外向きのフレーム番号は 1 始まり。フレーム T の時刻は `(T - 1) × 分母 / 分子` 秒。NPZ の配列添字と補正トラック内のキーは 0 始まり。1 テイク 3～36,000 コマ、`solve` は区間全体の最適化のため 6,000 コマまで。
-- `generate` は 40～220 BPM、正の整数拍。左右の移動量は 0～0.22 m、腕の伸ばし方は 0.55～1.10。モチーフは 8 拍。体格と合わせて届かない場合はエラーにする。
+- `generate` は 40～220 BPM、正の整数拍。左右の移動量は 0～0.22 m、腕の伸ばし方は 0.55～1.10。体格と合わせて届かない場合はエラーにする。`score.arrangement` は `study`（8 拍の反復）、`phrase`（16 拍で左右が応答）から選ぶ。省略時は 16 拍以上で `phrase`。以前の `terpsichore-job/0.1` は旧計算のまま再計算できる。
+- `score.accents` は拍ごとの 0～1 のリスト。`demo --audio hits.wav --bpm 130 --beats 16` で 1 拍目から始まる 16/24/32-bit 整数 PCM WAV の直前 40 ms の平均と冒頭 100 ms のピーク（20 ms ごとの実効値）の増分を最強拍で正規化する。腕の伸びと腰の沈みに反映し、試写には同じ音声を使う。テンポと拍数を指定し、先頭の無音は事前に取り除く。
 - `solve` は観測点、カメラと体格から体幹・脚と腕を順に解き、`fit.npz` と `arms.npz` を追加する。`capture` はその 2 点を `inputs.fit` と `inputs.arms` で渡して最適化を省く。どちらも `inputs.marks`、`camera`、`pixels` が必要。`inputs.observations` を渡すと元の観測記録も照合する。`inputs.controls` は手足や骨盤の補正。
 - `replay` モードは `inputs.actor` に `motion.npz` を指定する。同じ時刻を使い、体格を変更しない。既存の動きに他の `bind` を試すときにも使う。`replay` コマンドはどのモードでも使える。
 - `body` の長さは m。`hip_radius`、`thigh`、`shank`、`ankle_height`、`trunk`、`sternum`、`collar`、`upper_arm`、`forearm` を指定できる。撮影からの復元は足裏の近似に合わせ `ankle_height` を 0.112 m に固定。体格が異なるモデルの靴底は移植時に指定する。
@@ -74,8 +75,9 @@ uv run --no-sync pytest -q
 
 ```json
 {
-  "schema_version": "terpsichore-job/0.1",
+  "schema_version": "terpsichore-job/0.2",
   "mode": "solve",
+  "quality_weight": 1,
   "fps": [30, 1],
   "pixels": [360, 640],
   "camera": [390, 0.85, 319, 179.5, 2.0],
@@ -87,6 +89,8 @@ uv run --no-sync pytest -q
 
 ## 配列と単位
 
+`solve` では `quality_weight`（0～1、既定 1）で双方向フローの一致度を反映する。0 で従来の当てはめに戻せる。品質 0.5 未満で前後を品質 0.5 以上の観測が挟む 0.25 秒以内の区間は、線形補間と観測を混ぜる。長い欠落と両端は外挿せず、重みだけを落とす。`priors` の明示的な `image_sigma`、`elbow_sigma`、`wrist_sigma` はそれぞれ自動設定より優先する。元の観測値は `tracking.csv` に残る。
+
 N はコマ数、J は関節数。数値は有限値で、名前は固定長 Unicode。NPZ は `allow_pickle=False` で読む。骨格は右手系で Z 上向き、画面右が +X、カメラから遠ざかる向きが +Y。正面を向くとき演者の右は −X。通常の左右順は **R, L**。COCO の左右順と、力学の足裏の左右順は **L, R**。
 
 | 入力 | 主な配列 |
@@ -95,7 +99,7 @@ N はコマ数、J は関節数。数値は有限値で、名前は固定長 Uni
 | `flow` | NPY の int16、形は `[N-1,2,H/4,W/4,2]`。順方向・逆方向の x,y 変位を 1/32 px 単位で保存 |
 | `guides` | `observe` の任意入力。`boxes[N,2,4]` は通常・反転画像上の矩形 x0,y0,x1,y1。`bias[4,17,2]` はパスごとの観測補正 px。`confidence[N,17]` は信頼度の倍率 0～1 |
 | `guides` の手動キー | `upper` は添字、右手首・左手首・右肘・左肘の順に x,y。`lower` は同様に足首と膝。`body` は添字と両目の中点 x,y。各表は 2 行以上で先頭列は昇順の整数。補間は PCHIP。任意の末尾列は補助情報として保持 |
-| `marks` | `xy[N,17,2]` は COCO 順の画像位置。0 番は両目の中点。`quality[N,17]` は前後の移動量の整合。`full[P,N,133,4]` は 1～8 パスの手を含む推定。いずれも実測の 3D 正解ではない |
+| `marks` | `xy[N,17,2]` は COCO 順の画像位置。0 番は両目の中点。`quality[N,17]` は前後の移動量の整合（0～1）。`full[P,N,133,4]` は 1～8 パスの手を含む推定。いずれも実測の 3D 正解ではない |
 | `fit` | `P,S[N,3]` は骨盤と上体の基準点。`H,A[N,2,3]` は股関節と足首。`hip,chest,head[N,3,3]` と `Q,R[N,2,3,3]` は体幹・頭と大腿・下腿の回転。`foot[N,2,2]` はヨーとピッチ rad、`stamps[N,2]` は足首の固定 ID |
 | `arms` | `clav[N,2,3,3]`、`u,v[N,2,3]` は鎖骨の回転、上腕と前腕の単位方向。任意で `E,W[N,2,3]` に肘と手首の照合点 |
 | `controls` | `pelvis[N,3]` の変位 m、`palm,pointing[N,2,4]` の方向と重み、`directions[K,N,2,4]` の手の補正、`curl,foot_lock[N,2]` の曲げと固定の比率。各配列は省略可。重みは 0～1 |
@@ -106,6 +110,8 @@ N はコマ数、J は関節数。数値は有限値で、名前は固定長 Uni
 `solve` の調整は `inputs.priors` の NPZ で指定する。`terpsichore.priors.defaults(xy, body, camera, fps)` が体格・カメラごとの出発点。変更する配列だけ渡す。`angles[N,9]` は腰のヨー・ロール、胸のヨー、体幹の横傾きと前傾、肩のロール、頭の Z,Y,X 角（rad）。`root_depth[N]` と `foot_depth[N,2]` は奥行き m。`stamps[N,2]` の 0 は固定なし、正の整数は区間ごとに固有とする。`contact[N,2]` は重み、`anchors[N,2,3]` は固定位置 m。`initial_body[N,20]` と `initial_arms[N,16]` は同一テイクの以前の解を初期値に使うときだけ渡す。測った関節と人が指定した制約を混同しない。
 
 ## 移植と力学
+
+`report.json` の `dynamics` で `min_vertical_N` と `min_vertical_frame` を確認する。`negative_vertical_frames` は下向きの外力を必要とするコマ、`negative_supported_frames` はそのうち足に接地記録があるコマ。いずれも先頭は 1。質量や支持条件、他の外力と併せて見直す。
 
 - 対応する骨の定義は `skeleton.Body.bones`。移植先は `UpperChest` を除いて `Root` を足す。肘と膝の骨長、靴底と爪先の重みを個別に使う。`profile` は JSON で、`followers` は頭の追従骨名と遅延コマ数、`panels` は腰回りの順序付き骨名、`pivot` は足ごとの `frames` 2 点と `y_m`、`arm_edits` は `bone,axis,angle,frames` の配列。角度は度、`frames` は入り・保持開始・保持終了・戻りの 4 添字。補正は当該テイクのデータに保管する。
 - `target.npz` の `mat[N,J,4,4]` は静止時の点をワールド空間の姿勢へ写す変換。`points` は移植後の関節。Blender のローカル回転へ直接代入できない。リグごとのレスト変換、制約、シェイプキーを考慮して書き戻す。衣服・手指の干渉や表情は別途確認する。
