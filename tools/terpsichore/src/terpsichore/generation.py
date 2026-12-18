@@ -1,4 +1,4 @@
-"""An original eight-beat study for testing the whole pipeline without source assets."""
+"""Generate a rehearsal study or a two-part phrase with fixed-length limbs."""
 
 from fractions import Fraction
 
@@ -8,10 +8,11 @@ from scipy.interpolate import CubicSpline
 from .hands import euler, fingers
 from .kinematics import X, Y, Z, ease, norm, swing, turn, two_link, unit
 from .motion import MAX_FRAMES, SIDES, mv, number
+from .phrasing import accent_curve, arm_path
 from .skeleton import Body, assemble
 
 
-def score_leg(beat, sign, body, travel):
+def score_leg(beat, sign, body, travel, arrangement):
     # Move only one foot at a time. Both heel and toe are stationary on the support intervals.
     phase = (beat - (0 if sign > 0 else 2)) % 8
     out = np.clip((phase - 0.2) / 1.2, 0, 1)
@@ -23,6 +24,12 @@ def score_leg(beat, sign, body, travel):
     x = sign * (body.hip_radius + 0.042 * pace + travel * change)
     y = pace * (-0.113 * lift_a - 0.26 * lift_b)
     z = body.ankle_height + pace * (0.095 * lift_a + 0.225 * lift_b)
+    if arrangement == "phrase":
+        # Answer the high return with a forward knee on the way out and
+        # a low recovery. Blend only the swing arc, never the planted foot.
+        answer = (beat % 16 >= 8).astype(float)
+        y += answer * pace * (-0.075 * lift_a + 0.135 * lift_b)
+        z += answer * pace * (0.071 * lift_a - 0.13 * lift_b)
     foot = np.stack((x, y, z), axis=-1)
     planted = (lift_a + lift_b) < 1e-12
     groups = np.cumsum(planted & ~np.r_[False, planted[:-1]])
@@ -33,9 +40,7 @@ def score_leg(beat, sign, body, travel):
     )
 
 
-def score_arm(beat, sign, body, torso, reach):
-    # Wrist path relative to the shoulder. A delayed hand follows the leading clavicle.
-    phase = (beat + (0 if sign > 0 else 4)) % 8
+def study_path(phase):
     keys = np.array(
         [
             [0.50, -0.20, -0.73],
@@ -50,18 +55,45 @@ def score_arm(beat, sign, body, torso, reach):
         ]
     )
     path = CubicSpline(np.arange(9), keys, bc_type="periodic")
-    wrist = path((phase - 0.07) % 8)
+    return path(phase), path((phase - 0.07) % 8)
+
+
+def score_arm(beat, sign, body, torso, reach, arrangement, accent, legacy):
+    phase = (beat + (0 if sign > 0 else 4)) % 8
+    if arrangement == "phrase":
+        # Clavicle anticipates; the wrist arrives on the beat and the fingers settle last.
+        lead = arm_path(beat + 0.09, sign)
+        wrist = arm_path(beat, sign)
+    else:
+        lead, wrist = study_path(phase)
+    if not legacy:
+        wrist *= 1 + 0.07 * accent[:, None]
     axis = sign * X
-    clavicle = torso @ turn(Y, -sign * 16 * path(phase)[:, 2]) @ turn(Z, sign * 14 * path(phase)[:, 1])
+    clavicle = torso @ turn(Y, -sign * 16 * lead[:, 2]) @ turn(Z, sign * 14 * lead[:, 1])
     target = mv(torso, wrist * [sign, 1, 1]) * (body.upper_arm + body.forearm) * reach
+    if not legacy:
+        # Avoid snapping through the elbow's fully extended IK limit.
+        span = body.upper_arm + body.forearm
+        distance = norm(target)
+        cap = span - 0.0005
+        width = span * 0.035
+        target = unit(target) * (cap - width * np.logaddexp(0, (cap - distance) / width))[:, None]
     pole = mv(torso, [sign * 0.60, 0.24, -1.0])
     elbow, end = two_link(np.zeros_like(target), target, body.upper_arm, body.forearm, pole)
     upper = swing(mv(clavicle, axis), unit(elbow)) @ clavicle
     fore = swing(unit(elbow), unit(end - elbow)) @ upper
-    curl = 0.19 + 0.16 * np.sin(np.pi * (phase - 0.23)) + 0.24 * np.sin(np.pi * phase / 2) ** 2
-    hand = (
-        fore @ turn(Y, sign * 15 * np.sin(np.pi * (phase - 0.14))) @ turn(X, sign * 21 * np.cos(phase * np.pi / 2))
-    )
+    if arrangement == "phrase":
+        # Follow the held gesture instead of adding a separate finger and wrist cycle.
+        trailing = arm_path(beat - 0.11, sign)
+        curl = np.clip(0.53 - 0.4 * trailing[:, 0] - 0.18 * trailing[:, 2], 0.06, 0.8)
+        hand = fore @ turn(Y, sign * 17 * trailing[:, 2]) @ turn(X, sign * 20 * trailing[:, 0])
+    else:
+        curl = 0.19 + 0.16 * np.sin(np.pi * (phase - 0.23)) + 0.24 * np.sin(np.pi * phase / 2) ** 2
+        hand = (
+            fore
+            @ turn(Y, sign * 15 * np.sin(np.pi * (phase - 0.14)))
+            @ turn(X, sign * 21 * np.cos(phase * np.pi / 2))
+        )
     return {
         "Clavicle": clavicle,
         "UpperArm": upper,
@@ -71,7 +103,18 @@ def score_arm(beat, sign, body, torso, reach):
     }, curl
 
 
-def generate(body: Body, fps: Fraction, *, bpm=120, beats=8, travel_m=0.105, reach=0.96):
+def generate(
+    body: Body,
+    fps: Fraction,
+    *,
+    bpm=120,
+    beats=8,
+    travel_m=0.105,
+    reach=0.96,
+    arrangement=None,
+    accents=None,
+    legacy=False,
+):
     """Generate a neutral rig from a musical clock, rounded to the nearest complete frame."""
     number(bpm, "bpm", 40, 220)
     if type(beats) is not int or beats < 1:
@@ -82,6 +125,11 @@ def generate(body: Body, fps: Fraction, *, bpm=120, beats=8, travel_m=0.105, rea
     if not 3 <= count <= MAX_FRAMES:
         raise ValueError("score frame count outside supported range")
     beat = np.arange(count) * fps.denominator / fps.numerator * bpm / 60
+    if arrangement is None:
+        arrangement = "phrase" if beats >= 16 and not legacy else "study"
+    if arrangement not in ("study", "phrase"):
+        raise ValueError("arrangement must be study or phrase")
+    accent = accent_curve(beat, beats, accents)
     phase = (beat - 0.82) * np.pi / 2
     hip = euler(0.15 * np.sin(phase), -0.088 * np.cos(phase), 0.036 * np.sin(2 * phase))
     spine = euler(
@@ -98,13 +146,13 @@ def generate(body: Body, fps: Fraction, *, bpm=120, beats=8, travel_m=0.105, rea
     support = []
     curls = []
     for side, sign in zip(SIDES, (-1, 1)):
-        foot, stamp, q = score_leg(beat, sign, body, travel_m)
+        foot, stamp, q = score_leg(beat, sign, body, travel_m, arrangement)
         targets.append(foot)
         offsets.append(mv(hip, X * (body.hip_radius * sign)))
         support.append(stamp)
         poses["Foot." + side] = q
         poses["Toe." + side] = q
-        arm, curl = score_arm(beat, sign, body, chest, reach)
+        arm, curl = score_arm(beat, sign, body, chest, reach, arrangement, accent, legacy)
         curls.append(curl)
         for name, value in arm.items():
             poses[name + "." + side] = value
@@ -113,16 +161,31 @@ def generate(body: Body, fps: Fraction, *, bpm=120, beats=8, travel_m=0.105, rea
     center = np.column_stack(
         (-0.147 * span * np.cos(phase + 0.12), 0.026 * span * np.sin(2 * phase), np.zeros(count))
     )
-    reach2 = [
-        (0.993 * span) ** 2 - norm((target - offset - center)[:, :2]) ** 2
-        for target, offset in zip(targets, offsets)
-    ]
-    if np.min(reach2) <= 0:
-        raise ValueError("reduce travel for the specified leg lengths")
-    z = [target[:, 2] - off[:, 2] + np.sqrt(r) for target, off, r in zip(targets, offsets, reach2)]
-    center[:, 2] = -0.008 * np.logaddexp(-z[0] / 0.008, -z[1] / 0.008) - span * (
-        0.025 + 0.04 * np.cos(beat * np.pi + 0.36) ** 2
-    )
+    if legacy:
+        reach2 = [
+            (0.993 * span) ** 2 - norm((target - offset - center)[:, :2]) ** 2
+            for target, offset in zip(targets, offsets)
+        ]
+        if np.min(reach2) <= 0:
+            raise ValueError("reduce travel for the specified leg lengths")
+        z = [target[:, 2] - off[:, 2] + np.sqrt(r) for target, off, r in zip(targets, offsets, reach2)]
+        center[:, 2] = -0.008 * np.logaddexp(-z[0] / 0.008, -z[1] / 0.008) - span * (
+            0.025 + 0.04 * np.cos(beat * np.pi + 0.36) ** 2
+        )
+    else:
+        # Plan against the projected stance, not the height of a rapidly swinging
+        # ankle. Keep a smooth lower envelope and reduce bounce at high tempos.
+        ground = []
+        for target, off in zip(targets, offsets):
+            xy = target[:, :2] * [1, 0] - off[:, :2] - center[:, :2]
+            limit = (0.993 * span) ** 2 - norm(xy) ** 2
+            if np.min(limit) <= 0:
+                raise ValueError("reduce travel for the specified leg lengths")
+            ground.append(body.ankle_height - off[:, 2] + np.sqrt(limit))
+        width = 0.025 * span
+        envelope = -width * np.logaddexp(-ground[0] / width, -ground[1] / width)
+        bounce = 0.04 * np.cos(beat * np.pi + 0.36) ** 2 + 0.008 * accent
+        center[:, 2] = envelope - span * (0.025 + min(1, (130 / bpm) ** 2) * bounce)
     for k, (side, sign) in enumerate(zip(SIDES, (-1, 1))):
         start = center + offsets[k]
         pole = mv(hip, [0.18 * sign, -1.0, 0])

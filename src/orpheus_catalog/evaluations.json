@@ -5515,6 +5515,23 @@
       "limitations": ["いずれも同じ合成骨格。45度は調査用の目安で、振付や速さに応じて見直す。"],
       "not_measured": ["実写からの推定点、布や肌の変形、完成映像の品質、制作時間"],
       "source": "examples/model3d_dance_anchors/rig.py で再現できる合成例と、制作時の骨から点を取り出した非公開の比較記録。"
+    },
+    {
+      "id": "eval.terpsichore.transfer.2026-12-18",
+      "date": "2026-12-18",
+      "recorded_on": "2026-12-18",
+      "kind": "static_proxy",
+      "question": "踏み替えの腰高と観測品質の扱いを変えると、合成例の必要外力と手首推定の乱れはどう変わるか",
+      "targets": ["workflow.terpsichore"],
+      "design": "60 kg、130 BPM、16拍、60 fpsでstudyの新旧を比較。別途30 fpsの旧版3拍を投影し、左手首を6コマだけ右へ85 pxずらして品質0を設定。元の無補正推定に対する両手首の最大距離をquality_weightの1と0で比較。",
+      "results": [
+        {"metric": "negative_vertical", "label": "鉛直成分が負のコマ", "unit": "frames", "stat": "count", "with": 0, "without": 8},
+        {"metric": "wrist_delta", "label": "手首の推定位置の最大変化", "unit": "mm", "stat": "max", "with": 4.529, "without": 5.43}
+      ],
+      "headline": "130 BPMの合成例で負の鉛直力が8コマから0コマに減り、別の合成例で手首推定の最大変化が5.43 mmから4.53 mmに減った。",
+      "limitations": ["単一の体格と合成観測。必要外力は質量モデルによる推定。手首の比較基準も推定位置。"],
+      "not_measured": ["実演の床反力、実写の奥行き精度、踊りの印象"],
+      "source": "tools/terpsichore/tests/test_phrasing.py の test_grounded_transfer と test_wrist_outlier_has_less_influence_on_same_synthetic_track。"
     }
   ]
 }

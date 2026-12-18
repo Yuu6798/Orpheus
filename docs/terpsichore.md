@@ -17,7 +17,20 @@ uv run --no-sync --project tools/terpsichore terpsichore replay projects/step/jo
 2. `motion.bvh` は Blender の BVH インポート用。長さを cm で出すので、1 単位を 1 m とする場合の倍率は 0.01。時間を合わせる際はシーンのフレームレートも確認する。原本は `motion.npz`。
 3. `job.json` のコピーで `score.bpm` か `score.travel_m` を変え、`terpsichore run コピー先.json projects/variant` を試す。再計算の比較用に最初の設定は残す。
 
-`demo` は左右の踏み出し、戻し、腕の通り道と指の開閉を組んだ 8 拍の練習用振付を繰り返す。テンポの自動検出や任意の曲に合わせた振付の選択は行わない。
+`demo` は 16 拍未満では 8 拍の練習用振付（`study`）、16 拍以上では左右の腕が交代し、後半で膝の上げ方も変わる振付（`phrase`）を使う。同じ長さで比較するには `--arrangement study` または `--arrangement phrase` を付ける。
+
+## 16 拍に強弱を付ける
+
+```sh
+uv run --no-sync --project tools/terpsichore terpsichore demo projects/phrase --beats 16 --bpm 130 --fps 60
+uv run --no-sync --project tools/terpsichore terpsichore demo projects/hits --beats 16 --bpm 130 --fps 60 --audio hits.wav
+```
+
+2 行目では 1 拍目から始まる手元の 16/24/32-bit 整数 PCM WAV（モノラルまたはステレオ、8～192 kHz）を使う。先頭から指定拍数分の長さが必要。各拍の直前と出だしの音量差を相対値にして腕の伸びと腰の沈みに反映する。テンポと拍頭は自分で合わせる。試写のレシピは音声を参照し、動きの再計算には `job.json` の `score.accents` だけを使う。手で指定する場合は拍数と同じ個数の 0～1 の値を並べる。
+
+新規ジョブの形式は `terpsichore-job/0.2`。旧版の `0.1` は固定済みの動きを復元するため従来の計算を使う。旧版を試し直すときは、固定前のジョブのコピーで形式を変更し、出力先を分ける。
+
+`mass_kg` があるとき、`report.json` の `dynamics` に必要外力の鉛直成分の最小値（`min_vertical_N`）、そのコマ、負値の全コマと接地中の該当コマ（`negative_supported_frames`）を 1 始まりで記録する。接地中の負値は、通常の床だけでその姿勢を支えられるか調べる手掛かりになる。力は重心加速度からの推定値で、他の接触や外力も含み得る。
 
 ## Blender で編集可能な動きにする
 
@@ -78,6 +91,8 @@ uv run --no-sync --project tools/terpsichore terpsichore run projects/shot/froze
 `freeze` は指定したジョブと基準出力を照合し、再計算に必要な入力だけを相対パスでまとめる。実行環境、入力、設定、数値配列、BVH と CSV のハッシュを記録する。`solve` からの再現では元動画・音源・重みがなくてもよい。検出からやり直すには別途、解析設定、元動画、同じモデル、切り抜き、ガイドも保管する。固定した一式には動作や手作業の補正が含まれるので非公開で保管する。元映像・音源・重み・個別の補正・キャラクターデータは Git や配布物に含めない。
 
 ## 誤差を切り分ける
+
+`0.2` の `solve` は双方向の追跡が一致しない点の影響を弱める。前後に手掛かりのある 0.25 秒以内の短い区間だけ補間も使う。ジョブ直下の `quality_weight` は 0～1（既定 1）。同じ入力で 0 を指定すると品質による補正を止められる。`tracking.csv` は補正前の観測と投影結果を比較する。追跡の一致度が高くても別の人や別の関節を追っている可能性はある。
 
 - **同じ時刻で見る。** 先頭はフレーム 1 の 0 秒。`60000/1001` のような時刻は分数で保持する。映像の先頭、末尾、方向転換の前後で同期を確認する。可変フレームレートの素材は上流で対応表を作る。
 - **同じカメラで見る。** 解析時の画角に固定し、見える関節だけを `audit` に登録する。`markers.csv` で動作原本と移植後を別々に測る。フレームごとの位置合わせで誤差を消さない。`tracking.csv` は推定器との整合で、手で確認した位置とは別の指標。

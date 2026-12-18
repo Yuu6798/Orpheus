@@ -15,7 +15,7 @@ from .generation import generate
 from .jobs import BASIC, EXTRA, MODES, RUN, TABLES, Job, check_digest, digest_json, new_output, read, version, write
 from .motion import Motion, arrays, fingerprint, numeric, rate, require, sha256, state_hash
 from .observe import check_observations
-from .priors import prepare
+from .priors import observations, prepare
 from .retarget import retarget
 from .validation import anchors, audit, reprojection
 
@@ -26,8 +26,11 @@ def solve(job, marks):
     if not 3 <= n <= 6000:
         raise ValueError("solve expects 3 to 6000 frames per shot")
     xy = numeric(marks, "xy", (n, 17, 2))
+    quality = numeric(marks, "quality", (n, 17))
+    weight = getattr(job, "quality_weight", 1)
+    xy, precision = observations(xy, quality, weight, job.fps)
     priors = job.load("priors") if "priors" in job.files else {}
-    config = prepare(xy, job.body, job.camera, job.fps, priors)
+    config = prepare(xy, job.body, job.camera, job.fps, priors, precision=precision)
     fit, body_history = solve_body(xy, job.body, job.camera, config)
     arms, arm_history = solve_arms(xy, fit, job.body, job.camera, config)
     info = {
@@ -36,6 +39,9 @@ def solve(job, marks):
         "supplied_priors": sorted(priors),
         "warm_started": [k for k in ("initial_body", "initial_arms") if k in priors],
         "depth": "estimated_single_camera",
+        "quality_weight": weight,
+        # Slots 1..4 are face landmarks unused by either solver.
+        "weak_landmarks": int(np.count_nonzero(quality[:, 0] < 0.5) + np.count_nonzero(quality[:, 5:] < 0.5)),
     }
     return {"fit": fit, "arms": arms}, info
 
@@ -64,7 +70,7 @@ def source(job):
             fit, arms = job.load("fit"), job.load("arms")
         m = capture(fit, arms, marks, edits, job.body, job.fps, camera)
     elif job.mode == "generate":
-        m = generate(job.body, job.fps, **job.score)
+        m = generate(job.body, job.fps, **job.score, legacy=job.legacy)
     else:
         m = Motion(job.load("actor"))
         if m.fps != job.fps:
@@ -84,6 +90,14 @@ def dynamics(job, m, output):
     d = biomechanics.balance(m.points, m.rotations, m.names, float(m.fps), job.mass, loop=job.loop)
     result = {"com_m": d.com, "required_N": d.force, "required_Nm": d.moment}
     report = {"mass_kg": job.mass, "loop": job.loop, "basis": "estimated_net_wrench", "feet_only": False}
+    vertical = d.force[:, 2]
+    negative = np.flatnonzero(vertical < 0)
+    report.update(
+        min_vertical_N=float(vertical.min()),
+        min_vertical_frame=int(vertical.argmin()) + 1,
+        negative_vertical_frames=(negative + 1).tolist(),
+        negative_supported_frames=(negative[np.any(m.support[negative] > 0, axis=1)] + 1).tolist(),
+    )
     if "contacts" in job.files:
         contact = job.load("contacts")
         require(contact, "points", "shares")

@@ -103,7 +103,7 @@ def solve_arms(xy, fit, body, camera, p):
             softplus(-0.67 - dot(u, front[:, None]), 0.040) / 0.102,
         )
         image = columns(
-            image_error(camera, shoulders, sh, 10.6 * scale),
+            image_error(camera, shoulders, sh, p.get("arm_shoulder_sigma", 10.6 * scale)),
             image_error(camera, elbows, el, p["elbow_sigma"]),
             image_error(camera, wrists, wr, p["wrist_sigma"]),
         )
