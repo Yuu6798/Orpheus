@@ -86,18 +86,37 @@ def source(job):
     return m, marks, camera, solved, info, source_hash
 
 
-def dynamics(job, m, output):
-    d = biomechanics.balance(m.points, m.rotations, m.names, float(m.fps), job.mass, loop=job.loop)
-    result = {"com_m": d.com, "required_N": d.force, "required_Nm": d.moment}
-    report = {"mass_kg": job.mass, "loop": job.loop, "basis": "estimated_net_wrench", "feet_only": False}
-    vertical = d.force[:, 2]
+def vertical_summary(vertical, support):
     negative = np.flatnonzero(vertical < 0)
-    report.update(
+    return dict(
         min_vertical_N=float(vertical.min()),
         min_vertical_frame=int(vertical.argmin()) + 1,
         negative_vertical_frames=(negative + 1).tolist(),
-        negative_supported_frames=(negative[np.any(m.support[negative] > 0, axis=1)] + 1).tolist(),
+        negative_supported_frames=(negative[np.any(support[negative] > 0, axis=1)] + 1).tolist(),
     )
+
+
+def dynamics(job, m, output, target=None):
+    d = biomechanics.balance(m.points, m.rotations, m.names, float(m.fps), job.mass, loop=job.loop)
+    result = {"com_m": d.com, "required_N": d.force, "required_Nm": d.moment}
+    report = {"mass_kg": job.mass, "loop": job.loop, "basis": "estimated_net_wrench", "feet_only": False}
+    report.update(vertical_summary(d.force[:, 2], m.support))
+    if target is not None:
+        # The actor's sole patches need not fit another skeleton. Only report
+        # the estimated net requirement on the target, with the same mass model.
+        adapted = biomechanics.balance(
+            target["points"].astype(float),
+            target["mat"][:, :, :3, :3].astype(float),
+            target["names"].tolist(),
+            float(m.fps),
+            job.mass,
+            loop=job.loop,
+        )
+        report["target"] = {
+            "basis": "estimated_net_wrench",
+            "support": "actor_intervals",
+            **vertical_summary(adapted.force[:, 2], m.support),
+        }
     if "contacts" in job.files:
         contact = job.load("contacts")
         require(contact, "points", "shares")
@@ -138,7 +157,10 @@ def run(job: Job, out: Path, *, frames=False, reference=None):
     hashes = {"actor": state_hash(m.data)}
     if "bind" in job.files:
         profile = read(job.files["profile"]) if "profile" in job.files else {}
-        target, report["retarget"] = retarget(m, job.load("bind"), profile)
+        target, report["retarget"] = retarget(
+            m, job.load("bind"), profile, anticipate=job.anticipate, loop=job.loop
+        )
+        report["retarget"]["pelvis"] = "anticipated" if job.anticipate else "legacy"
         hashes["target"] = state_hash(target)
         report["target_anchors"] = anchors(m, target["points"], target["names"].tolist())
     for k, v in job.expected.items():
@@ -158,7 +180,7 @@ def run(job: Job, out: Path, *, frames=False, reference=None):
     if "audit" in job.files:
         report["audit"] = audit(m, camera, job.files["audit"], out / paths["audit"], target)
     if job.mass is not None:
-        report["dynamics"] = dynamics(job, m, out / paths["balance"])
+        report["dynamics"] = dynamics(job, m, out / paths["balance"], target)
     report["bvh"] = write_bvh(m, out / paths["bvh"])
     write_joints(m, out / paths["joints"])
     review.review(out / paths["review"], m, target, camera, job.mode, source_hash)
