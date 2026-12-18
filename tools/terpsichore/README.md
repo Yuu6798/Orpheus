@@ -39,7 +39,7 @@ uv run --no-sync pytest -q
 
 ```json
 {
-  "schema_version": "terpsichore-job/0.2",
+  "schema_version": "terpsichore-job/0.3",
   "mode": "generate",
   "fps": [60, 1],
   "score": {"bpm": 120, "beats": 8, "travel_m": 0.105, "reach": 0.96},
@@ -48,7 +48,7 @@ uv run --no-sync pytest -q
 ```
 
 - `fps` は正の整数 2 個からなる分数で、範囲は 1～240 fps。外向きのフレーム番号は 1 始まり。フレーム T の時刻は `(T - 1) × 分母 / 分子` 秒。NPZ の配列添字と補正トラック内のキーは 0 始まり。1 テイク 3～36,000 コマ、`solve` は区間全体の最適化のため 6,000 コマまで。
-- `generate` は 40～220 BPM、正の整数拍。左右の移動量は 0～0.22 m、腕の伸ばし方は 0.55～1.10。体格と合わせて届かない場合はエラーにする。`score.arrangement` は `study`（8 拍の反復）、`phrase`（16 拍で左右が応答）から選ぶ。省略時は 16 拍以上で `phrase`。以前の `terpsichore-job/0.1` は旧計算のまま再計算できる。
+- `generate` は 40～220 BPM、正の整数拍。左右の移動量は 0～0.22 m、腕の伸ばし方は 0.55～1.10。体格と合わせて届かない場合はエラーにする。`score.arrangement` は `study`（8 拍の反復）、`phrase`（16 拍で左右が応答）から選ぶ。省略時は 16 拍以上で `phrase`。以前の `terpsichore-job/0.1` と `terpsichore-job/0.2` は旧計算のまま再計算できる。
 - `score.accents` は拍ごとの 0～1 のリスト。`demo --audio hits.wav --bpm 130 --beats 16` で 1 拍目から始まる 16/24/32-bit 整数 PCM WAV の直前 40 ms の平均と冒頭 100 ms のピーク（20 ms ごとの実効値）の増分を最強拍で正規化する。腕の伸びと腰の沈みに反映し、試写には同じ音声を使う。テンポと拍数を指定し、先頭の無音は事前に取り除く。
 - `solve` は観測点、カメラと体格から体幹・脚と腕を順に解き、`fit.npz` と `arms.npz` を追加する。`capture` はその 2 点を `inputs.fit` と `inputs.arms` で渡して最適化を省く。どちらも `inputs.marks`、`camera`、`pixels` が必要。`inputs.observations` を渡すと元の観測記録も照合する。`inputs.controls` は手足や骨盤の補正。
 - `replay` モードは `inputs.actor` に `motion.npz` を指定する。同じ時刻を使い、体格を変更しない。既存の動きに他の `bind` を試すときにも使う。`replay` コマンドはどのモードでも使える。
@@ -75,7 +75,7 @@ uv run --no-sync pytest -q
 
 ```json
 {
-  "schema_version": "terpsichore-job/0.2",
+  "schema_version": "terpsichore-job/0.3",
   "mode": "solve",
   "quality_weight": 1,
   "fps": [30, 1],
@@ -110,6 +110,8 @@ N はコマ数、J は関節数。数値は有限値で、名前は固定長 Uni
 `solve` の調整は `inputs.priors` の NPZ で指定する。`terpsichore.priors.defaults(xy, body, camera, fps)` が体格・カメラごとの出発点。変更する配列だけ渡す。`angles[N,9]` は腰のヨー・ロール、胸のヨー、体幹の横傾きと前傾、肩のロール、頭の Z,Y,X 角（rad）。`root_depth[N]` と `foot_depth[N,2]` は奥行き m。`stamps[N,2]` の 0 は固定なし、正の整数は区間ごとに固有とする。`contact[N,2]` は重み、`anchors[N,2,3]` は固定位置 m。`initial_body[N,20]` と `initial_arms[N,16]` は同一テイクの以前の解を初期値に使うときだけ渡す。測った関節と人が指定した制約を混同しない。
 
 ## 移植と力学
+
+`0.3` の移植では脚が届く範囲を前後約 0.1 秒で見積もり、伸び切る手前で腰を下げる。旧形式のジョブは従来の補正を使う。`report.json` の `retarget.pelvis` はそれぞれ `anticipated`、`legacy`。`mass_kg` も指定した場合は `dynamics.target` で移植先に必要な鉛直成分を確認できる。質量配分と接地の区間は元の骨格と共通。足裏の荷重配分は移植先には流用しない。
 
 `report.json` の `dynamics` で `min_vertical_N` と `min_vertical_frame` を確認する。`negative_vertical_frames` は下向きの外力を必要とするコマ、`negative_supported_frames` はそのうち足に接地記録があるコマ。いずれも先頭は 1。質量や支持条件、他の外力と併せて見直す。
 

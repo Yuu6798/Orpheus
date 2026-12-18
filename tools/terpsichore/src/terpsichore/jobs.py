@@ -18,7 +18,8 @@ from .motion import arrays, number, rate, require, sha256
 from .skeleton import Body
 
 LEGACY_JOB = "terpsichore-job/0.1"
-JOB = "terpsichore-job/0.2"
+PHRASE_JOB = "terpsichore-job/0.2"
+JOB = "terpsichore-job/0.3"
 RUN = "terpsichore-run/0.1"
 MODES = {
     "generate": (set(), set()),
@@ -132,9 +133,10 @@ class Job:
         }
         if unknown := set(self.spec) - allowed:
             raise ValueError(f"unknown job fields: {sorted(unknown)}")
-        if self.spec["schema_version"] not in (JOB, LEGACY_JOB):
+        if self.spec["schema_version"] not in (JOB, PHRASE_JOB, LEGACY_JOB):
             raise ValueError("unsupported job schema")
         self.legacy = self.spec["schema_version"] == LEGACY_JOB
+        self.anticipate = self.spec["schema_version"] == JOB
         self.mode = self.spec["mode"]
         if not isinstance(self.mode, str) or self.mode not in MODES:
             raise ValueError("mode must be generate, solve, capture or replay")
@@ -153,7 +155,7 @@ class Job:
         if any(value is None for value in self.score.values()):
             raise ValueError("score fields may not be null")
         if "quality_weight" in self.spec and (self.mode != "solve" or self.legacy):
-            raise ValueError("quality_weight requires a 0.2 solve job")
+            raise ValueError("quality_weight requires a solve job in version 0.2 or later")
         self.quality_weight = number(
             self.spec.get("quality_weight", 0 if self.legacy else 1), "quality_weight", 0, 1
         )

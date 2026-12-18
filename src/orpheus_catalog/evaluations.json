@@ -5532,6 +5532,23 @@
       "limitations": ["単一の体格と合成観測。必要外力は質量モデルによる推定。手首の比較基準も推定位置。"],
       "not_measured": ["実演の床反力、実写の奥行き精度、踊りの印象"],
       "source": "tools/terpsichore/tests/test_phrasing.py の test_grounded_transfer と test_wrist_outlier_has_less_influence_on_same_synthetic_track。"
+    },
+    {
+      "id": "eval.terpsichore.support.2026-12-18",
+      "date": "2026-12-18",
+      "recorded_on": "2026-12-18",
+      "kind": "static_proxy",
+      "question": "脚の長さの違いを前後のコマから補うと、膝の急な伸びと必要な鉛直成分はどう変わるか",
+      "targets": ["workflow.terpsichore"],
+      "design": "130 BPM、16拍、60 fpsの同一の合成振付を大腿と下腿が各0.37 mの骨格に移植。60 kgで鉛直成分を計算し、左右の膝位置の2階差分を秒単位に換算して大きさの最大値を比較。",
+      "results": [
+        {"metric": "negative_target", "label": "移植後の鉛直成分が負のコマ", "unit": "frames", "stat": "count", "with": 0, "without": 6},
+        {"metric": "knee_acceleration", "label": "膝の最大加速度", "unit": "m/s²", "stat": "max", "with": 51.1, "without": 148.7}
+      ],
+      "headline": "脚を短くした合成骨格で、移植後に下向きの外力が必要なコマが6から0に減った。",
+      "limitations": ["足首が届く合成条件での比較。元の骨格の質量配分、接地区間を仮定。"],
+      "not_measured": ["実測の床反力、衣装の変形、着地の印象"],
+      "source": "tools/terpsichore/tests/test_support_transfer.py の test_support_reaches_shorter_legs_without_knee_snap。"
     }
   ]
 }

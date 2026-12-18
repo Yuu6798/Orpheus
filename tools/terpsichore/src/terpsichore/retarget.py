@@ -1,6 +1,7 @@
 """Retarget a motion to a humanoid bind pose, separating timed edits from the solver."""
 
 import numpy as np
+from scipy.ndimage import convolve1d, minimum_filter1d
 
 from .kinematics import X, Y, Z, blend, blur, ease, fraction, leg, norm, smooth_rotation, swing, turn, unit, window
 from .motion import BODY, DIGITS, LIMB, SIDES, Motion, labels, mv, number, numeric, require
@@ -41,7 +42,27 @@ def adjust_arms(directions, frames, edits):
     return directions
 
 
-def retarget(m: Motion, bind: dict, profile: dict):
+def pelvis_correction(gaps, fps, loop=False):
+    """Smooth the vertical correction without overshooting either leg's reach limit."""
+    # A soft lower envelope across the legs avoids a cusp when support changes.
+    # Filter in seconds, keeping the first and last poses independent unless looped.
+    radius = max(1, round(0.10 * float(fps)))
+    kernel = np.hanning(2 * radius + 3)[1:-1]
+    kernel /= kernel.sum()
+    mode = "wrap" if loop else "nearest"
+    limits = np.stack(gaps, axis=1)
+    width = 0.012
+    soft = -width * np.logaddexp.reduce(np.column_stack((np.zeros(len(limits)), -limits / width)), axis=1)
+    base = convolve1d(soft, kernel, mode=mode)
+    # Leave 9 mm of vertical slack near extension. Each minimum entering the
+    # convolution at i includes residual[i], so their weighted mean cannot
+    # exceed it. A final per-frame clamp would reintroduce the sharp corner.
+    residual = np.minimum(0, limits.min(axis=1) - 0.009 - base)
+    lower = minimum_filter1d(residual, size=len(kernel), mode=mode)
+    return base + convolve1d(lower, kernel, mode=mode)
+
+
+def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=False):
     """FK for the torso and hands, two-link knee solve with corrected pelvis height."""
     allowed = {"followers", "panels", "pivot", "arm_edits", "pelvis_lift_m", "clearance_m"}
     if unknown := set(profile) - allowed:
@@ -127,9 +148,12 @@ def retarget(m: Motion, bind: dict, profile: dict):
         gaps.append(target[:, 2] + np.sqrt(np.maximum(0.001, radius2)) - (pelvis + offset)[:, 2])
         legs.append((b, c, e, f, offset, target, upper, lower))
 
-    # Lower only as much as the tighter leg needs, smoothing before and after a reach.
-    limit = -0.001 * np.logaddexp(0, -np.stack(gaps, 1).min(1) / 0.001)
-    pelvis += Z * np.minimum(limit, blur(limit, 2.0))[:, None]
+    if anticipate:
+        pelvis += Z * pelvis_correction(gaps, m.fps, loop)[:, None]
+    else:
+        # Preserve already frozen 0.1 and 0.2 target states.
+        limit = -0.001 * np.logaddexp(0, -np.stack(gaps, 1).min(1) / 0.001)
+        pelvis += Z * np.minimum(limit, blur(limit, 2.0))[:, None]
     if "pelvis_edits" in bind:
         edits = numeric(bind, "pelvis_edits", (len(bind["pelvis_edits"]), 4))
         ids = edits[:, 0].astype(int)
