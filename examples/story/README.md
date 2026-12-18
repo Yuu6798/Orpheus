@@ -1,14 +1,16 @@
 # 絵コンテを確認し、別案を作る
 
-リポジトリ直下で、`analysis` と `fx` を導入した環境を使います。以下は合成した8秒の作例です。保存先は毎回新しいフォルダーにします。いずれも実験用で、既存作品への反映や外部サービスへの送信は行いません。
+リポジトリ直下で、`analysis` と `fx` を使います。ほかの追加機能を併用中なら、最初の行にその `--extra` も指定します。以下は合成した8秒の作例です。保存先は毎回新しいフォルダーにします。いずれも実験用で、既存作品への反映や外部サービスへの送信は行いません。
 
 ```sh
+uv sync --locked --extra analysis --extra fx
 uv run --no-sync python examples/story/run.py projects/light --adaptive
-uv run --no-sync mv story check projects/light/ledger projects/light/adaptive/board
+uv run --no-sync mv story check projects/light/ledger projects/light/adaptive/board --brief
 uv run --no-sync mv fx draft projects/light/material projects/light/sheet --sheet-only --brief
 ```
 
-- `projects/light/board/index.html` で元の絵コンテ、`projects/light/adaptive/index.html` で同じカット数の別案を比較できます。
+- `projects/light/board/index.html` で元の絵コンテ、`projects/light/adaptive/index.html` で同じカット数の別案を比較できます。カット数も変えて比べるには [標準・余韻・律動の 3 案を試す](../../README.md#絵コンテを比べる) を参照してください。
+- `check` の `errors` は矛盾、`unknown` は確認が必要な項目の数です。未採用のカットがあると `ready` は `false` です。時期や人物の特徴は、台帳に登録した情報をもとに照合します。
 - 作例の `material` には元の絵コンテから作った仮のカット表や歌詞、音声、画像があります。`adaptive/board` の内容で試写する場合は、そちらを `mv story draft` に渡し別の場所へ出力します。
 - 旧設定の動作は維持しています。曲の構造・場面配分、演出指定、台帳、部分修正については [mv story の手順](../../docs/story.md) を参照してください。Mondo との照合は任意です。[接続の手順](MONDO.md)もあります。
 
