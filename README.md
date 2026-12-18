@@ -10,7 +10,7 @@
 
 Orpheus is an open-source local toolkit for making reproducible music videos (MP4) from audio, lyrics and images. It supports line timing, lip-sync and per-character lyric motion. The guides are in Japanese.
 
-**[初めての方へ](#まず試す)** ・ [自分の曲で作る](#自分の曲で作る) ・ [目的別の最短ルート](docs/getting-started.md) ・ [動作環境](#必要なもの) ・ [開発](#開発)
+**[初めての方へ](#まず試す)** ・ [自分の曲で作る](#自分の曲で作る) ・ [絵コンテを比べる](#絵コンテを比べる) ・ [目的別の最短ルート](docs/getting-started.md) ・ [動作環境](#必要なもの) ・ [開発](#開発)
 
 ## まず試す
 
@@ -108,7 +108,24 @@ uv run --no-sync mv song projects/final --from projects/try --lyrics timings.edi
 
 新規の歌詞付き MV には、[カメラや光を加える制作レシピ（fx）](docs/recipes/lyric-mv.md)が使えます。[工程の計画と確認](docs/workflow.md)で足りない入力や未実施の工程を確認し、[書き出した動画を検品](docs/inspect.md)します。
 
-複数の作品で設定や素材を共有する場合、[世界観と演出から絵コンテを作る（`mv story`、実験的）](docs/story.md)で、時期に合う原画の確認、曲に合わせたカット割り、テイクの採用記録を試せます。8秒の合成例もあります。
+## 絵コンテを比べる
+
+**`mv story`（実験的）** は、同じ曲と台本からカットの長さや切替位置が異なる案を作ります。8 秒の作例では、停留所の灯りがつく瞬間と、その前後の「間」を見比べられます。手持ちの素材や Mondo は不要です。
+
+ソース版のルートで実行します。`projects/story` には新しいフォルダー名を使ってください。ほかの追加機能を併用中なら、最初の行にその `--extra` も指定します。
+
+```sh
+uv sync --locked --extra analysis --extra fx
+uv run --no-sync python examples/story/run.py projects/story --adaptive
+uv run --no-sync mv story compare projects/story/ledger projects/story/brief.json projects/story/adaptive/analysis.json projects/story/compare
+uv run --no-sync mv story check projects/story/ledger projects/story/compare/balanced --brief
+```
+
+`projects/story/compare/index.html` をブラウザーで開くと、**標準・余韻・律動** の 3 案から各絵コンテに進めます。比較には `--adaptive` で作った楽曲構造付きの解析を使います。
+
+最後のコマンドは標準案の検品です。`errors: 0` でも、カットが提案の段階なら `ready: false` です。採用するテイクは人が決めます。
+
+[世界観と素材の登録・部分修正・採用記録](docs/story.md) ・ [拍を変える作例と中間画の補い方](examples/story/README.md) ・ [Mondo のローカルプレビューを使う場合](examples/story/MONDO.md)
 
 ## 何ができるか
 
@@ -116,6 +133,7 @@ uv run --no-sync mv song projects/final --from projects/try --lyrics timings.edi
 | --- | --- |
 | 画像から動画を作る | [1 枚の絵](docs/recipes/one-image.md) ・ [複数の絵で縦動画](docs/recipes/stills-shorts.md) ・ [演出と合成](docs/fx.md) |
 | カット表と時刻付き歌詞で試写する | [字幕の位置を見比べて下書きを作る](docs/recipes/lyric-mv-draft.md) |
+| 世界観と原画を共有して絵コンテを作る | [曲に合わせたカット割りと設定の照合](docs/story.md) ・ [3 案を試す](#絵コンテを比べる) |
 | 歌詞を演出する | [読みの下書き](docs/mora-draft.md) ・ [リップシンク](docs/lipsync.md) ・ [リリックモーション](docs/lyric-motion.md) ・ [字幕](docs/subtitles.md) |
 | 音と動きを合わせる | [拍・打音・低音](docs/audio.md) ・ [ダンス編集](docs/dance.md) ・ [3D の制作手順](docs/model3d-dance.md) |
 | 編集した絵を受け取る | [画像の依頼と差分の確認](docs/handoff.md) ・ [キャラクターの確認](docs/character-review.md) |
