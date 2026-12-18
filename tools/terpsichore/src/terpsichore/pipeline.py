@@ -164,7 +164,7 @@ def run(job: Job, out: Path, *, frames=False, reference=None):
     if "bind" in job.files:
         profile = read(job.files["profile"]) if "profile" in job.files else {}
         target, report["retarget"] = retarget(
-            m, job.load("bind"), profile, anticipate=job.anticipate, loop=job.loop
+            m, job.load("bind"), profile, anticipate=job.anticipate, loop=job.loop, camera=camera
         )
         report["retarget"]["pelvis"] = "anticipated" if job.anticipate else "legacy"
         hashes["target"] = state_hash(target)

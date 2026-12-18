@@ -3,6 +3,7 @@
 import numpy as np
 from scipy.ndimage import convolve1d
 
+from . import wrist
 from .kinematics import (
     X,
     Y,
@@ -77,11 +78,16 @@ def pelvis_correction(gaps, fps, loop=False):
     return base + smooth_upper_bound(residual, kernel, mode)
 
 
-def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=False):
+def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=False, camera=None):
     """FK for the torso and hands, two-link knee solve with corrected pelvis height."""
-    allowed = {"followers", "panels", "pivot", "arm_edits", "pelvis_lift_m", "clearance_m"}
+    allowed = {"followers", "panels", "pivot", "arm_edits", "pelvis_lift_m", "clearance_m", "wrist_alignment"}
     if unknown := set(profile) - allowed:
         raise ValueError(f"unknown profile keys: {sorted(unknown)}")
+    alignment = profile.get("wrist_alignment", "none")
+    if alignment not in ("none", "world", "camera"):
+        raise ValueError("wrist_alignment must be none, world or camera")
+    if alignment == "camera" and camera is None:
+        raise ValueError("camera wrist_alignment requires a calibrated camera")
     require(bind, "names", "rest", "R", "L")
     require(m.data, "height")
     names = labels(bind)
@@ -213,15 +219,30 @@ def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=Fals
         for part in ("UpperArm", "Forearm")
     }
     adjust_arms(directions, frames, profile.get("arm_edits", []))
+    wrist_report = {}
     for side, sign in zip(SIDES, (-1, 1)):
         b, c, e, f = [name + "." + side for name in ("Clavicle", "UpperArm", "Forearm", "Hand")]
         pivot(b, "Chest", blend(chest, rot(b), 0.86))
-        for key, end in ((c, e), (e, f)):
-            axis = unit(pos(end) - pos(key))
-            orientation = swing(axis, mv(directions[key], axis))
+        original = (unit(pos(e) - pos(c)), unit(pos(f) - pos(e)))
+        aligned = original
+        if alignment != "none":
+            lengths = (norm(rel(c, e)), norm(rel(e, f)))
+            aligned = wrist.align(
+                child(c, b),
+                original,
+                lengths,
+                pos(f),
+                float(m.fps),
+                camera=camera if alignment == "camera" else None,
+                loop=loop,
+            )
+        for key, end, axis, aim in zip((c, e), (e, f), original, aligned):
+            orientation = swing(axis, mv(directions[key], aim))
             pivot(key, b if key == c else c, orientation @ adapt(rel(key, end), sign * X, rot(key)))
             if key == e:
                 pivot(f, e, orientation @ rot(f))
+        if alignment != "none":
+            wrist_report[side] = wrist.distances(at(f), pos(f), at(c), sum(lengths), camera)
         for finger in DIGITS:
             parent = f
             for i in (1, 2):
@@ -250,4 +271,7 @@ def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=Fals
         src=m.points.astype("f"),
         snames=m.data["names"],
     )
-    return result, {"max_ankle_goal_error_m": float(np.max(miss))}
+    report = {"max_ankle_goal_error_m": float(np.max(miss))}
+    if wrist_report:
+        report["wrist_alignment"] = {"mode": alignment, "from_actor": wrist_report}
+    return result, report

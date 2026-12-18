@@ -5566,6 +5566,23 @@
       "limitations": ["合成した画像上の点のみ。両端とも速度の変化が小さい誤検出は見落とし得る。"],
       "not_measured": ["実写での精度、奥行き、骨格転写後の誤差"],
       "source": "tools/terpsichore/tests/test_reach_and_flow.py の test_fast_continuous_arc_and_mistracked_wrist。"
+    },
+    {
+      "id": "eval.terpsichore.wrist.2026-12-18",
+      "date": "2026-12-18",
+      "recorded_on": "2026-12-18",
+      "kind": "static_proxy",
+      "question": "肩の位置と移植先の骨長を保ったまま、原本の手首の位置にどこまで近づけられるか",
+      "targets": ["workflow.terpsichore"],
+      "design": "120 BPM、16拍、60 fpsの合成振付を上腕0.22 m、前腕0.18 mの骨格に移植。360×640の固定画角で撮影。左右の手首と原本の同じ手首の距離を全480コマで集計。cameraとworldをそれぞれnoneと比較。",
+      "results": [
+        {"metric": "camera_shift", "label": "cameraでの投影位置の差", "unit": "px", "stat": "median", "with": 0.6175, "without": 15.5663},
+        {"metric": "world_shift", "label": "worldでの三次元位置の差", "unit": "mm", "stat": "median", "with": 6.519, "without": 79.6224}
+      ],
+      "headline": "腕を短くした合成例で、手首のずれの中央値が撮影画角優先で15.57 pxから0.62 px、三次元位置優先で79.62 mmから6.52 mmに減った。",
+      "limitations": ["単一の体格と固定カメラの合成例。撮影画角での一致と三次元位置の一致は別の目標。"],
+      "not_measured": ["実演者との一致、手指の接触、衣装との干渉、見た目の自然さ"],
+      "source": "tools/terpsichore/tests/test_wrist_alignment.py の test_different_arm_lengths_in_world_and_image。"
     }
   ]
 }
