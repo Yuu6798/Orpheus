@@ -5583,6 +5583,22 @@
       "limitations": ["単一の体格と固定カメラの合成例。撮影画角での一致と三次元位置の一致は別の目標。"],
       "not_measured": ["実演者との一致、手指の接触、衣装との干渉、見た目の自然さ"],
       "source": "tools/terpsichore/tests/test_wrist_alignment.py の test_different_arm_lengths_in_world_and_image。"
+    },
+    {
+      "id": "eval.terpsichore.garment.2026-12-18",
+      "date": "2026-12-18",
+      "recorded_on": "2026-12-18",
+      "kind": "static_proxy",
+      "question": "試写を間引くと見落とす1コマの交差を、全コマ検査で拾えるか",
+      "targets": ["workflow.terpsichore"],
+      "design": "24コマの合成列で左右各2回、指先を表す三角形と開いた布の三角形を交差させた。1コマ目から4コマごとの抽出と全コマで同じ検査を行った。",
+      "results": [
+        {"metric": "crossing_frames", "label": "交差を検出したコマ", "unit": "frames", "stat": "count", "with": 4, "without": 0}
+      ],
+      "headline": "合成した24コマ中の交差4コマを全コマ検査で検出した。4コマごとの抽出ではすべて見落とした。",
+      "limitations": ["特定の間隔で抽出を避けるように配置した合成例。実際の映像における検出率を示さない。"],
+      "not_measured": ["実衣装での検出率、コマ間だけの通過、見た目や演技の良し悪し"],
+      "source": "tools/terpsichore/tests/test_garment.py の test_brief_intersections_between_preview_frames。"
     }
   ]
 }

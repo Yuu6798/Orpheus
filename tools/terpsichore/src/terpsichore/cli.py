@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import __version__
 from .blender import bake
+from .garment import GarmentContact, handoff
 from .jobs import JOB, Job, recipe, write
 from .observe import observe, verify_observations
 from .phrasing import wav_accents
@@ -36,8 +37,13 @@ def parser():
     track.add_argument("job", type=Path)
     track.add_argument("directory", type=Path)
     track.add_argument("--keep-cache", action="store_true", help="検出配列と双方向の移動量を保存する")
-    check = sub.add_parser("verify", help="出力のハッシュ、関節、BVH を検査する")
+    check = sub.add_parser("verify", help="出力のハッシュ、関節、BVH を検査する。衣装は handoff で検査")
     check.add_argument("directory", type=Path)
+    delivery = sub.add_parser("handoff", help="描画時の両腕と衣装を全コマで検査し、交差がなければ MP4 を複製する")
+    delivery.add_argument("take", type=Path)
+    delivery.add_argument("meshes", type=Path)
+    delivery.add_argument("clip", type=Path)
+    delivery.add_argument("directory", type=Path)
     again = sub.add_parser("replay", help="入力を照合して再計算し基準と比較する")
     again.add_argument("job", type=Path)
     again.add_argument("reference", type=Path)
@@ -62,6 +68,8 @@ def execute(a):
         recipe(Job(a.job), a.output, a.audio)
         return {"recipe": str(a.output.resolve())}
     directory = a.directory.resolve()
+    if a.cmd == "handoff":
+        return handoff(a.take.resolve(), a.meshes.resolve(), a.clip.resolve(), directory)
     if a.cmd == "observe":
         return observe(a.job, directory, keep_cache=a.keep_cache)
     if a.cmd == "blender":
@@ -111,6 +119,9 @@ def execute(a):
         record = replay(Job(a.job), a.reference, directory)
     return {
         "run": str(directory / "run.json"),
+        "scope": "local_review",
+        "accepted": False,
+        "garment_status": "not_checked",
         "review": str(directory / "review.html"),
         **{k: record[k] for k in ("mode", "frames", "fps", "joints", "state_sha256", "reference_matches")},
     }
@@ -121,6 +132,7 @@ def main(argv=None):
     try:
         result = execute(args)
     except (
+        EOFError,
         OSError,
         ValueError,
         TypeError,
@@ -131,7 +143,12 @@ def main(argv=None):
         subprocess.TimeoutExpired,
         zipfile.BadZipFile,
     ) as exc:
-        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        error = {"ok": False, "error": str(exc)}
+        if args.cmd == "handoff":
+            error.update(accepted=False, garment_status="not_checked")
+            if isinstance(exc, GarmentContact):
+                error.update(exc.summary)
+        print(json.dumps(error, ensure_ascii=False), file=sys.stderr)
         return 1
     print(json.dumps({"ok": True, "command": args.cmd, **result}, ensure_ascii=False))
     return 0
