@@ -36,7 +36,13 @@ SOURCE = (
     "prompts",
     "tools/model3d/pyproject.toml",
 )
-PAGES = {f"mv_pipeline/{name}.{ext}" for name in ("song_review", "cue_editor") for ext in ("html", "mjs")}
+PAGES = {
+    "mv_pipeline/song_review.html",
+    "mv_pipeline/song_review.mjs",
+    "mv_pipeline/cue_editor.html",
+    "mv_pipeline/cue_editor.mjs",
+    "mv_pipeline/story/review.html",
+}
 RESOURCES = "orpheus_catalog/_resources/"
 
 
