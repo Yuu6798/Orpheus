@@ -160,3 +160,184 @@ def test_reject_unknown_mode_missing_camera_and_degenerate_arm(dancer):
     bind["rest"][ix("Hand.R")] = bind["rest"][ix("Forearm.R")]
     with pytest.raises(ValueError, match="nonzero arm lengths"):
         retarget(dancer, bind, {"wrist_alignment": "world"})
+
+
+@pytest.mark.parametrize("mode,anticipate", [("camera", True), ("world", False)])
+def test_clavicle_assist_preserves_lengths_limbs_and_uncorrected_modes(mode, anticipate):
+    m = generate(Body(), Fraction(30), beats=4)
+    bind = arm_bind(upper=0.205, lower=0.17)
+    before = state_hash(m.data), state_hash(bind)
+    opts = dict(camera=CAMERA, anticipate=anticipate)
+    settings = {"wrist_alignment": mode}
+    old, old_report = retarget(m, bind, settings, **opts)
+    unchanged, identical = retarget(m, bind, dict(settings, clavicle_limit_deg=0), **opts)
+    assert state_hash(old) == state_hash(unchanged) and identical == old_report
+    profile = dict(settings, clavicle_limit_deg=12)
+    new, report = retarget(m, bind, profile, **opts)
+    assert state_hash(retarget(m, bind, profile, **opts)[0]) == state_hash(new)
+    assert before == (state_hash(m.data), state_hash(bind))
+    joint = bind["names"].tolist().index
+    fixed = [joint(part + "." + side) for side in SIDES for part in ("Thigh", "Shin", "Foot", "Toe")]
+    fixed.extend(joint(b) for b in ("Hips", "Chest", "Head"))
+    np.testing.assert_array_equal(new["mat"][:, fixed], old["mat"][:, fixed])
+    metric = "median_px" if mode == "camera" else "median_mm"
+    assert report["wrist_alignment"]["clearance_guides"] == {}
+    for side in SIDES:
+        info = report["wrist_alignment"]["from_actor"][side]
+        assert 0 < info["max_clavicle_deg"] <= 12.00001
+        assert info[metric] < old_report["wrist_alignment"]["from_actor"][side][metric]
+        chain = [joint(f"{k}.{side}") for k in ("Clavicle", "UpperArm", "Forearm", "Hand", "Middle1", "Middle2")]
+        points = new["points"][:, chain].astype(float)
+        old_points = old["points"][:, chain].astype(float)
+        actual = np.diff(points, axis=1)
+        rest = np.diff(bind["rest"][chain], axis=0)
+        np.testing.assert_allclose(actual, mv(new["mat"][:, chain[:-1], :3, :3], rest), atol=3e-7)
+        np.testing.assert_allclose(norm(actual) - norm(rest), 0, atol=3e-7)
+        assert dot(unit(actual[:, 0]), unit(old_points[:, 1] - old_points[:, 0])).min() >= np.cos(np.deg2rad(12.01))
+
+
+def test_assisted_clearance_uses_both_hands_and_measures_after_edits():
+    from terpsichore.reach import clearance_report, guides
+
+    m = generate(Body(), Fraction(30), beats=3)
+    bind = arm_bind()
+    profile = {
+        "wrist_alignment": "camera",
+        "clavicle_limit_deg": 10,
+        "arm_clearance": {
+            "chest_spheres": [[0.0, 0.0, 0.14, 0.20]],
+            "upper_start": 0.5,
+            "hand_radius_m": 0.07,
+        },
+    }
+    regular, _ = retarget(m, bind, profile, loop=True, camera=CAMERA)
+    edit = {"bone": "Forearm.R", "axis": "z", "angle": 25, "frames": [0, 2, 6, 9]}
+    result, report = retarget(m, bind, dict(profile, arm_edits=[edit]), loop=True, camera=CAMERA)
+    joint = result["names"].tolist().index
+
+    def point(name):
+        return result["points"][:, joint(name)].astype(float)
+
+    delta = norm(point("Hand.R") - regular["points"][:, joint("Hand.R")])
+    np.testing.assert_array_equal(np.flatnonzero(delta), np.arange(1, 9))
+    np.testing.assert_array_equal(point("Hand.L"), regular["points"][:, joint("Hand.L")])
+    guards = guides(profile, point("Chest"), result["mat"][:, joint("Chest"), :3, :3])
+    gaps = clearance_report(point, guards)
+    recorded = report["wrist_alignment"]["clearance_guides"]
+    assert set(gaps) == set(recorded) == {"hands", "upper", "lower"}
+    for key in gaps:
+        assert gaps[key]["minimum_gap_mm"] == pytest.approx(recorded[key]["minimum_gap_mm"], abs=0.001)
+        assert gaps[key]["negative_frames"] == recorded[key]["negative_frames"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {},
+        {"chest_spheres": [[0, 0, 1, 0]]},
+        {"chest_spheres": [[0, 0, 1, 0.1]] * 17},
+        {"upper_start": 0.5, "hand_radius_m": 0.03},
+        {"hand_radius_m": True},
+        {"hand_radius_m": float("nan")},
+        {"chest_spheres": [[0, 0, 1]]},
+        {"clipping": False},
+    ],
+)
+def test_clearance_requires_explicit_rig_geometry(value):
+    from terpsichore.reach import guides
+
+    with pytest.raises(ValueError):
+        guides({"arm_clearance": value}, np.zeros((3, 3)), np.tile(np.eye(3), (3, 1, 1)))
+
+
+def test_clavicle_limit_is_explicit_and_requires_a_real_link(dancer):
+    settings = {"wrist_alignment": "world", "clavicle_limit_deg": 5}
+    bind = arm_bind()
+    for profile in (
+        {"clavicle_limit_deg": 1},
+        dict(settings, clavicle_limit_deg=16),
+        dict(settings, clavicle_limit_deg=0.001),
+        {"arm_clearance": {"hand_radius_m": 0.01}},
+    ):
+        with pytest.raises(ValueError, match="clavicle_limit_deg"):
+            retarget(dancer, bind, profile)
+    idx = bind["names"].tolist().index
+    bind["rest"][idx("UpperArm.R")] = bind["rest"][idx("Clavicle.R")]
+    with pytest.raises(ValueError, match="nonzero clavicle"):
+        retarget(dancer, bind, settings)
+
+
+@pytest.mark.parametrize("guards", [
+    None,
+    {"hand_radius_m": 0.18},
+    {"chest_spheres": [[0.1, -0.05, 0.13, 0.25], [-0.05, 0.09, 0.05, 0.14]], "upper_start": 0.25},
+    {"chest_spheres": [[0.0, 0.0, 0.14, 0.23]], "hand_radius_m": 0.2},
+])
+def test_paired_differences_equal_independent_columns_including_hand_contacts(guards, monkeypatch):
+    from terpsichore import reach, temporal
+
+    checks = []
+
+    def checked(initial, terms, steps, limits, *, derivatives):
+        def compare(x, values, epsilon):
+            paired = derivatives(x, values, epsilon)
+            original = temporal.differences(x, terms, values, epsilon)
+            for actual, expected in zip(paired, original, strict=True):
+                np.testing.assert_array_equal(actual, expected)
+            if guards and "hand_radius_m" in guards:
+                assert np.count_nonzero(paired[0][:, -25:, :9])
+                assert np.count_nonzero(paired[0][:, -25:, 9:])
+            checks.append(True)
+            return paired
+
+        return temporal.optimize(initial, terms, steps, limits, derivatives=compare)
+
+    monkeypatch.setattr(reach, "optimize", checked)
+    profile = {"wrist_alignment": "camera", "clavicle_limit_deg": 11}
+    if guards:
+        profile["arm_clearance"] = guards
+    m = generate(Body(), Fraction(24), bpm=120, beats=4)
+    retarget(m, arm_bind(0.25, 0.215), profile, camera=CAMERA, loop=True)
+    assert checks
+
+
+def test_framing_checks_each_group_in_pixel_center_coordinates():
+    from terpsichore.reach import framing
+
+    # At depth one and focal length one, x is already in pixels.
+    camera = Camera(1.0, 0.0, 0.5, 0.0, 1.0, (100, 2))
+    base = np.array([[-0.5, 0.0, 0.0], [99.499, 0.0, 0.0], [0.0, 0.0, 0.0]])
+    tip = base.copy()
+    tip[1:, 0] = [99.5, -2.25]
+    report = framing(camera, lambda key: tip if key in ("Little2.L", "Index1.R") else base)
+    assert report["wrists"] == {"first_frame": None, "outside_frames": 0, "max_overflow_px": 0.0}
+    assert report["fingers"] == {"first_frame": 2, "outside_frames": 2, "max_overflow_px": 1.75}
+    tip[0, 1] = -1
+    report = framing(camera, lambda key: tip if key == "Index1.R" else base)
+    assert report["fingers"] == {"unavailable": "projection_plane"}
+    assert report["wrists"]["outside_frames"] == 0
+
+
+def test_assist_framing_keeps_source_target_and_camera_separate():
+    m = generate(Body(), Fraction(24), beats=4)
+    bind = arm_bind()
+    settings = {"wrist_alignment": "camera", "clavicle_limit_deg": 10}
+    narrow = Camera(1700, 0.85, 319, 179.5, 2, (360, 640))
+    source = state_hash(m.data)
+    projected = []
+    for camera in (narrow, CAMERA):
+        out, report = retarget(m, bind, settings, camera=camera)
+        projected.append(state_hash(out))
+        counts = report["wrist_alignment"]["framing"]
+        for part, pts, names in (("actor", "src", "snames"), ("target", "points", "names")):
+            for group in ("wrists", "fingers"):
+                keys = ("Hand.",) if group == "wrists" else tuple(DIGITS)
+                idx = [i for i, name in enumerate(out[names]) if name.startswith(keys)]
+                xy = camera.project(out[pts][:, idx].astype(float))
+                outside = np.any((xy < -0.5) | (xy >= np.array(camera.pixels) - 0.5), axis=(1, 2))
+                assert counts[part][group]["outside_frames"] == np.sum(outside)
+                assert bool(np.any(outside)) == (camera == narrow)
+    assert projected[0] == projected[1]
+    assert source == state_hash(m.data)
+    _, legacy = retarget(m, bind, {"wrist_alignment": "camera"}, camera=CAMERA)
+    assert "framing" not in legacy["wrist_alignment"]

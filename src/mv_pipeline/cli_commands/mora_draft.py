@@ -11,10 +11,14 @@ from ._sequence import new_directory
 def _mora_draft_parser(commands):
     parser = commands.add_parser("mora-draft", help="語時刻を試聴してモーラに分ける",
                                  description="歌詞の語時刻と読みをモーラに分け、要修正箇所とリップシンクの下書きを作る。")
-    parser.add_argument("words", type=Path, help="--words-output JSON, lines array or edited review.json")
+    parser.add_argument("words", type=Path, help="--words-output JSON, lines array or edited review.json"
+                        "（音価が既知の語は mora_weights に長さの比を指定可）")
     parser.add_argument("--audio", type=Path, help="project PCM WAV (same clock) for flagged lines")
-    parser.add_argument("--acoustic-snap", action="store_true",
-                        help="--audio の発音候補・閉鎖候補で語内の等分時刻を微調整し、差分を残す")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--acoustic-snap", action="store_true",
+                       help="--audio の発音候補・閉鎖候補で語内の等分時刻を微調整し、差分を残す")
+    modes.add_argument("--singing-snap", action="store_true",
+                       help="--audio の子音の始まりと後続音の持続を調べる歌唱用の試案。差分は要試聴")
     parser.add_argument("--out", required=True, type=Path, help="new output directory")
 
 
@@ -76,14 +80,15 @@ def mora_draft_command(args):
     source = read_json(args.words)
     lines = source.get("lines") if isinstance(source, dict) else source
     summary = {}
-    if args.acoustic_snap:
+    if args.acoustic_snap or args.singing_snap:
         from ..mora_snap import Snap
 
-        require(args.audio, "--acoustic-snap には --audio が必要です")
+        flag = "--singing-snap" if args.singing_snap else "--acoustic-snap"
+        require(args.audio, f"{flag} には --audio が必要です")
         audio_hash = sha256(args.audio)
         try:
             with wave.open(str(args.audio), "rb") as src:
-                snap = Snap(src)
+                snap = Snap(src, singing=args.singing_snap)
                 report, timing = draft(lines, snap=snap)
         except EOFError as exc:
             raise ValueError("invalid PCM WAV") from exc
@@ -91,13 +96,15 @@ def mora_draft_command(args):
         summary = {"acoustic_snap": snap.summary()}
     else:
         report, timing = draft(lines)
+    if "weighted_words" in report:
+        summary["weighted_words"] = report["weighted_words"]
     with new_directory(args.out) as out:
         if args.audio:
             try:
                 report["clips"] = _excerpts(args.audio, report, out)
             except EOFError as exc:
                 raise ValueError("invalid PCM WAV") from exc
-        if args.acoustic_snap:
+        if args.acoustic_snap or args.singing_snap:
             require(sha256(args.audio) == audio_hash, "処理中に音源が変更されました")
         atomic_json(out / "review.json", report)
         if timing:

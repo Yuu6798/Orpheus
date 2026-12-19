@@ -1,9 +1,12 @@
 """Read a cut list and confirmed captions. Calculate all frame spans before encoding."""
 import math
+import os
 import wave
-from collections.abc import Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from fractions import Fraction
+from itertools import islice
 from pathlib import Path
 
 from PIL import Image, ImageFont, ImageOps
@@ -17,6 +20,11 @@ PAN_TRAVEL = 0.05
 MOVES = ("hold", "push_in", "pull_out", "pan_left", "pan_right", "pan_up", "pan_down")
 POSITIONS = ("bottom", "top", "bottom-left", "bottom-right", "top-left", "top-right")
 VERTICAL = ("vertical-right", "vertical-left")
+PAIR_RIGHT = ("top-pair", "bottom-pair")
+PAIR_LEFT = ("top-pair-left", "bottom-pair-left")
+PAIRS = PAIR_RIGHT + PAIR_LEFT
+THIRDS = ("third", "third-panel")
+CAPTION_STYLES = ("portrait", "panel", "portrait-panel", *THIRDS)
 
 
 @dataclass(frozen=True)
@@ -95,6 +103,7 @@ class Line:
     end: int
     chorus: bool
     placement: str | None = None
+    style: str | None = None
 
 
 @dataclass(frozen=True)
@@ -174,20 +183,29 @@ def _audio(path):
 
 def _layout(path):
     if path is None:
-        return {}, {}, {}, {}
+        return {}, {}, {}, {}, {}
     data = _json(path)
-    allowed = {"placements", "line_placements", "avoid", "source_avoid"}
+    allowed = {"placements", "line_placements", "avoid", "source_avoid", "line_styles"}
     require(data and set(data) <= allowed
             and all(isinstance(group, dict) for group in data.values()),
-            "--layout には placements、line_placements、avoid、source_avoid のいずれかを持つ JSON を指定してください")
-    for group, choices in (("placements", POSITIONS), ("line_placements", POSITIONS + VERTICAL)):
+            "--layout には placements、line_placements、avoid、source_avoid、line_styles のいずれかを持つ JSON を指定してください")
+    for group, choices in (("placements", POSITIONS), ("line_placements", POSITIONS + VERTICAL + PAIRS)):
         for key, position in data.get(group, {}).items():
             require(position in choices, f"{key} の字幕位置を確認してください: {', '.join(choices)}")
+    styles = data.get("line_styles", {})
+    for key, position in data.get("line_placements", {}).items():
+        if position in PAIRS:
+            require(styles.get(key) in ("portrait", "portrait-panel"),
+                    f"{key} の左右分割は portrait または portrait-panel で指定してください")
+    for key, style in styles.items():
+        require(key in data.get("line_placements", {}) and style in CAPTION_STYLES,
+                f"{key} の line_styles には行ごとの位置指定と {' / '.join(CAPTION_STYLES)} のいずれかが必要です")
     return (
         data.get("placements", {}),
         data.get("line_placements", {}),
         data.get("avoid", {}),
         data.get("source_avoid", {}),
+        styles,
     )
 
 
@@ -216,12 +234,12 @@ def draft_plate(image):
     return image if image.mode == "RGB" else image.convert("RGB")
 
 
-def _image_size(path: Path, key: str) -> tuple[int, int]:
+def _image_size(path: Path, key: str, *, oriented=True) -> tuple[int, int]:
     try:
         with Image.open(path) as image:
             width, height = image.size
-            orientation = image.getexif().get(0x0112)
-            if orientation in (5, 6, 7, 8):
+            # PNG EXIF can follow the pixel stream. Counting pixels need not decode it.
+            if oriented and image.getexif().get(0x0112) in (5, 6, 7, 8):
                 width, height = height, width
             require(width > 0 and height > 0, f"{key}: 画像サイズが不正です: {path}")
             return width, height
@@ -279,7 +297,7 @@ def _cuts(data, material, fps, frames, placements, extra_boxes, extra_source_box
     return cuts
 
 
-def _lines(data, fps, frames, duration, placements):
+def _lines(data, fps, frames, duration, placements, styles=None):
     lines = []
     for key, row in _rows(data, "lines"):
         text = row.get("text")
@@ -294,7 +312,7 @@ def _lines(data, fps, frames, duration, placements):
         end = min(math.ceil(end_s * fps), frames)
         require(start < end, f"{key} の区間内に表示できるコマがありません")
         lines.append(Line(key, text, float(start_s), float(end_s), start, end,
-                          row.get("section") == "chorus", placements.get(key)))
+                          row.get("section") == "chorus", placements.get(key), (styles or {}).get(key)))
     unknown = set(placements) - {line.id for line in lines}
     require(not unknown, f"配置に未知の歌詞行があります: {', '.join(sorted(unknown))}")
     lines.sort(key=lambda line: line.start)
@@ -320,6 +338,24 @@ def fingerprint(path):
         raise PipelineError(f"入力を読めません: {path} ({exc})") from exc
 
 
+def _fingerprints(paths: Collection[Path]) -> Iterator[tuple[Path, str]]:
+    """Read long image sequences in bounded batches, reporting results and errors in input order."""
+    workers = min(4, os.cpu_count() or 1) if len(paths) >= 64 else 1
+    if workers == 1:
+        for path in paths:
+            yield path, fingerprint(path)
+        return
+    remaining = iter(paths)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        while batch := list(islice(remaining, 64)):
+            yield from zip(batch, pool.map(fingerprint, batch), strict=True)
+
+
+def verify_inputs(inputs: Mapping[Path, str]) -> None:
+    for path, digest in _fingerprints(inputs):
+        require(digest == inputs[path], f"描画中に入力が変わりました: {path}")
+
+
 def review_font(path, lines):
     try:
         font = ImageFont.truetype(str(path), 96)
@@ -332,7 +368,7 @@ def review_font(path, lines):
 
 def _build_plan(
     material, data, lyrics_data, audio_meta, font, inputs, cut_positions, line_positions, extra_boxes, motion,
-    extra_source_boxes=None,
+    extra_source_boxes=None, styles=None,
 ):
     size = data.get("size")
     require(isinstance(size, list) and len(size) == 2 and all(type(v) is int and 16 <= v <= 4096 and v % 2 == 0 for v in size),
@@ -348,7 +384,14 @@ def _build_plan(
         require(abs(_seconds(data["duration_s"], "duration_s") - duration) <= 1 / (2 * fps),
                 "cuts.json の duration_s が WAV の尺と一致しません")
     cuts = _cuts(data, material, fps, frames, cut_positions, extra_boxes, extra_source_boxes)
-    lines = _lines(lyrics_data, fps, frames, duration, line_positions)
+    lines = _lines(lyrics_data, fps, frames, duration, line_positions, styles)
+    require(size[1] >= size[0] or not any((line.style or "").startswith("portrait") for line in lines),
+            "portrait の字高は縦画面と正方形でのみ指定できます")
+    for line in lines:
+        if line.style in THIRDS:
+            require(size[0] >= size[1] and line.placement in POSITIONS
+                    and len(line.text.splitlines()) == 1 and len(line.text.split()) == 2,
+                    f"{line.id} の third は横長か正方形の横書きで、改行せず空白で区切った2句に使います")
     for cut in cuts:
         if cut.freeze_frame:
             for line in lines:
@@ -356,7 +399,7 @@ def _build_plan(
                     require(line.start <= cut.start and line.end >= cut.end,
                             f"{cut.id}: 全画面静止の途中に字幕 {line.id} の出入りがあります")
     plan_inputs = dict(inputs)
-    plan_inputs.update({p: fingerprint(p) for p in sorted({c.image for c in cuts} - set(plan_inputs))})
+    plan_inputs.update(_fingerprints(sorted({c.image for c in cuts} - set(plan_inputs))))
     return Plan(material, audio, font, (size[0], size[1]), fps, frames, samples, rate, channels, cuts, lines,
                 plan_inputs, motion, _cue_notes("cuts", data) + _cue_notes("lyrics", lyrics_data))
 
@@ -373,6 +416,16 @@ def _place_lines(groups):
     return placements
 
 
+def _reorient(styles, changes):
+    """Thirds wrap horizontal ink. A vertical override retains only its backing."""
+    adjusted = styles.copy()
+    for key, position in changes.items():
+        if position in VERTICAL and adjusted.get(key) in THIRDS:
+            if adjusted.pop(key) == "third-panel":
+                adjusted[key] = "panel"
+    return adjusted
+
+
 def prepare(material, *, font=None, layout=None, motion="flow", place_lines=None):
     require(motion in ("flow", "slide"), "--lyric-motion は flow または slide にしてください")
     material = Path(material).resolve()
@@ -386,10 +439,13 @@ def prepare(material, *, font=None, layout=None, motion="flow", place_lines=None
     data = _json(cuts_path)
     lyrics_data = _json(lyrics)
     samples, rate, channels = _audio(audio)
-    cut_positions, line_positions, extra_boxes, extra_source = _layout(layout)
-    line_positions.update(_place_lines(place_lines))
+    cut_positions, line_positions, extra_boxes, extra_source, styles = _layout(layout)
+    changes = _place_lines(place_lines)
+    if changes:
+        line_positions.update(changes)
+        styles = _reorient(styles, changes)
     return _build_plan(material, data, lyrics_data, (audio, samples, rate, channels), font, inputs,
-                       cut_positions, line_positions, extra_boxes, motion, extra_source)
+                       cut_positions, line_positions, extra_boxes, motion, extra_source, styles)
 
 
 def _merge_avoid(base_boxes, extra_boxes, field="avoid"):
@@ -419,7 +475,7 @@ def prepare_candidates(material, candidates: Sequence[str | Path], *, font=None,
     data = _json(cuts_path)
     lyrics_data = _json(lyrics)
     audio_meta = (audio, *_audio(audio))
-    base_cuts, base_lines, base_avoid, base_src_avoid = _layout(base_layout)
+    base_cuts, base_lines, base_avoid, base_src_avoid, base_styles = _layout(base_layout)
     line_ids = [key for key, _ in _rows(lyrics_data, "lines")]
 
     built: list[tuple[str, Plan]] = []
@@ -429,9 +485,11 @@ def prepare_candidates(material, candidates: Sequence[str | Path], *, font=None,
         require(bool(text), "--compare-layouts に空の候補は指定できません")
         cand_inputs = dict(base_inputs)
         cand_motion = motion
+        styles = base_styles
         src_avoid = base_src_avoid
         if text == "auto":
             label = "auto"
+            styles = {}
             c_pos, l_pos, avoid = {}, {}, base_avoid
         elif text in ("flow", "slide"):
             label = text
@@ -440,12 +498,14 @@ def prepare_candidates(material, candidates: Sequence[str | Path], *, font=None,
         elif text in POSITIONS + VERTICAL:
             label = text
             c_pos, l_pos, avoid = {}, {key: text for key in line_ids}, base_avoid
+            styles = _reorient(styles, l_pos)
         else:
             cand_path = Path(text).resolve()
             require(cand_path.is_file(),
                     f"配置候補が見つかりません: {text}（auto / flow / slide / {', '.join(POSITIONS + VERTICAL)} または JSON ファイル）")
             cand_inputs[cand_path] = fingerprint(cand_path)
-            c_raw, l_raw, a_raw, sa_raw = _layout(cand_path)
+            c_raw, l_raw, a_raw, sa_raw, s_raw = _layout(cand_path)
+            styles = {**{k: v for k, v in base_styles.items() if k not in l_raw}, **s_raw}
             c_pos = {**base_cuts, **c_raw}
             l_pos = {**base_lines, **l_raw}
             avoid = _merge_avoid(base_avoid, a_raw, "avoid")
@@ -455,6 +515,6 @@ def prepare_candidates(material, candidates: Sequence[str | Path], *, font=None,
         used_labels[label] = count
         unique_label = label if count == 1 else f"{label}#{count}"
         plan = _build_plan(material, data, lyrics_data, audio_meta, font_path, cand_inputs,
-                           c_pos, l_pos, avoid, cand_motion, src_avoid)
+                           c_pos, l_pos, avoid, cand_motion, src_avoid, styles)
         built.append((unique_label, plan))
     return built

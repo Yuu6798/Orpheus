@@ -47,6 +47,8 @@ def _camera(cuts, fades, moves):
 _POSITIONS = {
     "bottom": "下中央", "top": "上中央", "bottom-left": "左下", "bottom-right": "右下",
     "top-left": "左上", "top-right": "右上", "vertical-left": "左縦", "vertical-right": "右縦",
+    "top-pair": "左右分割・上", "bottom-pair": "左右分割・下",
+    "top-pair-left": "左二列・上", "bottom-pair-left": "左二列・下",
 }
 
 
@@ -129,6 +131,8 @@ def preview(result):
                 lines.append(f"{label}不可 {len(unavailable)}行: {_ids(unavailable)}（理由は通常出力）")
     if result.get("placement_pages"):
         lines.append("実際の配置例（下・上・右縦・左縦） !＝保護枠と重なる / N/A＝描画不可")
+        if any("selected_column" in row for page in result["placement_pages"] for row in page["rows"]):
+            lines.append("四隅・左右分割を使ったページは5列目に現在の配置を表示。")
         for page in result["placement_pages"]:
             ids = list(dict.fromkeys(r["line"] for r in page["rows"]))
             lines.append(f"{page['file']}  {_ids(ids)}")
@@ -144,8 +148,14 @@ def preview(result):
     for row in rows[:36]:
         spans = " ".join(f"{key} {row['ink_height_px']} {','.join(map(str, box))}"
                          for key, box in row["motion_boxes_px"].items())
+        if "motion_regions_px" in row:
+            spans = f"{row['placement']} {row['ink_height_px']} " + " / ".join(
+                ",".join(map(str, box)) for box in row["motion_regions_px"]
+            )
         start, end = row["frames"]
         msg = f"{_text(row['id'], 24)} [{start},{end}) {_ids(row['cuts'])} {spans}"
+        if row.get("style"):
+            msg += f" {row['style']}"
         if row["overlaps_avoid"]:
             msg += " ! 保護枠 / 回避候補 " + (_ids(row.get("safe_placements", [])) or "なし")
         lines.append(msg)

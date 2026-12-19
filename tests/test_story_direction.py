@@ -352,3 +352,125 @@ def test_compile_refuses_mismatched_inputs_and_partial_outputs(rehearsal, ledger
     with pytest.raises(PipelineError, match="--grid"):
         compile_board(ledger, b, wav, out, provisional=True, hits_path=h, grid_path=g)
     assert not out.exists()
+
+
+def _local_target(tmp_path):
+    import numpy as np
+
+    folder = tmp_path / "target_rig"
+    folder.mkdir()
+    limbs = "Clavicle UpperArm Forearm Hand Thigh Shin Foot Toe".split()
+    fingers = [f"{digit}{n}" for digit in "Thumb Index Middle Ring Little".split() for n in (1, 2)]
+    names = ["Root", "Hips", "Spine", "Chest", "Neck", "Head"]
+    names.extend(f"{part}.{side}" for side in ("R", "L") for part in [*limbs, *fingers])
+    names.extend(["Cloth.00", "Ribbon"])
+    sole = np.array([[0, -0.1, 0], [-0.11, -0.1, 1]])
+    bind = dict(names=np.array(names), rest=np.arange(len(names) * 3).reshape(-1, 3) / 100, L=sole, R=sole)
+    profile = dict(
+        wrist_alignment="camera", clavicle_limit_deg=9, arm_clearance={"hand_radius_m": 0.02},
+        panels=["Cloth.00"], followers={"Ribbon": 1},
+    )
+    np.savez_compressed(folder / "body.npz", **bind)
+    atomic_json(folder / "tune.json", profile)
+    spec = dict(bind="body.npz", profile="tune.json", pixels=[320, 180], camera=[300, 1, 89.5, 159.5, 2.8])
+    source = folder / "target.json"
+    atomic_json(source, spec)
+    return source, spec, bind, profile
+
+
+def test_story_compile_stages_a_relocatable_dance_target_or_nothing(rehearsal, ledger, tmp_path, capsys):
+    import shutil
+
+    wav, g = tmp_path / "song.wav", tmp_path / "grid.json"
+    board, out = tmp_path / "board", tmp_path / "out"
+    build(ledger, board, analysis=load(tmp_path / "track.json"))
+    beats = [0.25 + i / 2 for i in range(16)]
+    atomic_json(g, {"schema_version": grid.SCHEMA, "audio": {"sha256": sha256(wav)}, "beats_s": beats,
+                    "downbeats": beats[::4], "bpm": 120})
+    spec, target, _, _ = _local_target(tmp_path)
+    settings = {k: sha256(spec.parent / target[k]) for k in ("bind", "profile")}
+    target.update({f"{k}_sha256": v for k, v in settings.items()})
+    args = ["--response-json", "story", "compile", *map(str, (ledger.root, board, wav, out)),
+            "--provisional", "--grid", str(g), "--dance-target", str(spec)]
+    for broken in [
+        {"profile": "../brief.json"}, {"bind": "tune.json"}, {"profile_sha256": None},
+        {"bind_sha256": "0" * 64}, {"camera": [1, 1, 1, 1, False]}, {"camera": [0, 1, 1, 1, 1]},
+        {"camera": [10**400, 1, 1, 1, 1]}, {"pixels": [180, 320]}, {"pixels": [320.0, 180]}, {"send": 1},
+    ]:
+        atomic_json(spec, {**target, **broken})
+        assert cli.main(args) == 1
+        assert not out.exists()
+        capsys.readouterr()
+    atomic_json(spec, target)
+    assert cli.main(args) == 0
+    assert json.loads(capsys.readouterr().out)["result"]["dance"] == "job.json"
+    copy = tmp_path / "moved"
+    shutil.copytree(out, copy)
+    job, sync = load(copy / "job.json"), load(copy / "sync.json")["dance"]
+    assert job["camera"] == target["camera"] and job["pixels"] == [320, 180]
+    assert job["inputs"] == {"bind": "target/bind.npz", "profile": "target/profile.json"}
+    assert sync["target"] == {
+        "inputs_sha256": settings,
+        "settings_sha256": sha256(spec),
+        "wrist_alignment": "camera",
+        "clavicle_limit_deg": 9,
+        "executed": False,
+        "joints": 44,
+    }
+    receipt = load(copy / "compile.json")
+    for key, name in job["inputs"].items():
+        assert settings[key] == sha256(copy / name) == receipt["files"][name]
+    assert str(tmp_path) not in str(job)
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["object", "duplicate", "shape", "nan", "missing", "collapsed", "bad_sole", "unknown", "unused",
+     "bad_pivot", "edits", "guide", "guard_off", "repeat", "bad_follow", "zero_arm", "bad_ids", "bad_zip"],
+)
+def test_target_rejects_incompatible_bind_and_profiles(tmp_path, case):
+    import numpy as np
+
+    from mv_pipeline.story.dance_target import attach
+
+    source, _, bind, profile = _local_target(tmp_path)
+    if case == "object":
+        bind["extra"] = np.array([None])
+    if case == "duplicate":
+        bind["names"][0] = bind["names"][1]
+    if case == "shape":
+        bind["rest"] = bind["rest"][:-1]
+    if case == "nan":
+        bind["rest"][2, 0] = np.nan
+    if case == "missing":
+        del bind["names"]
+    if case == "collapsed":
+        bind["rest"][7] = bind["rest"][6]
+    if case == "zero_arm":
+        bind["rest"][8] = bind["rest"][7]
+    if case == "bad_sole":
+        bind["L"][0, 2] = -1
+    if case == "bad_ids":
+        bind["pelvis_edits"] = np.array([[81, 0, 0, 0]])
+    if case == "unknown":
+        profile["extra"] = True
+    if case == "unused":
+        profile["panels"] = []
+    if case == "bad_pivot":
+        profile["pivot"] = {"L": {"frames": [0, 100]}}
+    if case == "edits":
+        profile["arm_edits"] = [{"axis": "x", "bone": "Head", "angle": 0, "frames": [1, 2, 4, 7]}]
+    if case == "guide":
+        profile["arm_clearance"] = {"chest_spheres": [[0, 0, 1, -0.1]]}
+    if case == "guard_off":
+        profile["clavicle_limit_deg"] = 0
+    if case == "repeat":
+        profile["panels"] = ["Cloth.00", "Cloth.00"]
+    if case == "bad_follow":
+        profile["followers"] = {"Ribbon": 99}
+    np.savez(source.parent / "body.npz", **bind)
+    if case == "bad_zip":
+        (source.parent / "body.npz").write_bytes(b"not a zip")
+    atomic_json(source.parent / "tune.json", profile)
+    with pytest.raises(PipelineError):
+        attach({}, source, [320, 180], tmp_path, 80)

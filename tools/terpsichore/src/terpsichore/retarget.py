@@ -80,7 +80,8 @@ def pelvis_correction(gaps, fps, loop=False):
 
 def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=False, camera=None):
     """FK for the torso and hands, two-link knee solve with corrected pelvis height."""
-    allowed = {"followers", "panels", "pivot", "arm_edits", "pelvis_lift_m", "clearance_m", "wrist_alignment"}
+    allowed = {"followers", "panels", "pivot", "arm_edits", "pelvis_lift_m", "clearance_m", "wrist_alignment",
+               "clavicle_limit_deg", "arm_clearance"}
     if unknown := set(profile) - allowed:
         raise ValueError(f"unknown profile keys: {sorted(unknown)}")
     alignment = profile.get("wrist_alignment", "none")
@@ -88,6 +89,11 @@ def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=Fals
         raise ValueError("wrist_alignment must be none, world or camera")
     if alignment == "camera" and camera is None:
         raise ValueError("camera wrist_alignment requires a calibrated camera")
+    limit = number(profile.get("clavicle_limit_deg", 0), "clavicle_limit_deg", 0, 15)
+    if limit and (alignment == "none" or limit < 0.01):
+        raise ValueError("clavicle_limit_deg requires wrist_alignment and a limit of at least 0.01 degrees")
+    if not limit and "arm_clearance" in profile:
+        raise ValueError("arm_clearance requires a positive clavicle_limit_deg")
     require(bind, "names", "rest", "R", "L")
     require(m.data, "height")
     names = labels(bind)
@@ -173,8 +179,8 @@ def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=Fals
         pelvis += Z * pelvis_correction(gaps, m.fps, loop)[:, None]
     else:
         # Preserve already frozen 0.1 and 0.2 target states.
-        limit = -0.001 * np.logaddexp(0, -np.stack(gaps, 1).min(1) / 0.001)
-        pelvis += Z * np.minimum(limit, blur(limit, 2.0))[:, None]
+        ceiling = -0.001 * np.logaddexp(0, -np.stack(gaps, 1).min(1) / 0.001)
+        pelvis += Z * np.minimum(ceiling, blur(ceiling, 2.0))[:, None]
     if "pelvis_edits" in bind:
         edits = numeric(bind, "pelvis_edits", (len(bind["pelvis_edits"]), 4))
         ids = edits[:, 0].astype(int)
@@ -220,12 +226,37 @@ def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=Fals
     }
     adjust_arms(directions, frames, profile.get("arm_edits", []))
     wrist_report = {}
-    for side, sign in zip(SIDES, (-1, 1)):
+    arms, links, goals, offsets = [], [], [], []
+    for side in SIDES:
         b, c, e, f = [name + "." + side for name in ("Clavicle", "UpperArm", "Forearm", "Hand")]
         pivot(b, "Chest", blend(chest, rot(b), 0.86))
+        if limit:
+            arms.append(np.stack([at(b), child(c, b), unit(pos(e) - pos(c)), unit(pos(f) - pos(e))], axis=1))
+            links.append([norm(rel(b, c)), norm(rel(c, e)), norm(rel(e, f))])
+            goals.append(pos(f))
+            tips = []
+            for digit in DIGITS:
+                one, two = f"{digit}1.{side}", f"{digit}2.{side}"
+                tips.append(mv(rot(f), rel(f, one)) + mv(rot(one), rel(one, two)))
+            offsets.append(np.stack(tips, axis=1))
+    if limit:
+        from . import reach
+
+        guards = reach.guides(profile, at("Chest"), chest)
+        solved = reach.fit(
+            np.stack(arms, axis=1), np.array(links), np.stack(goals, axis=1), np.stack(offsets, axis=1),
+            guards, float(m.fps), limit, camera if alignment == "camera" else None, loop,
+        )
+    for index, (side, sign) in enumerate(zip(SIDES, (-1, 1))):
+        b, c, e, f = [name + "." + side for name in ("Clavicle", "UpperArm", "Forearm", "Hand")]
         original = (unit(pos(e) - pos(c)), unit(pos(f) - pos(e)))
         aligned = original
-        if alignment != "none":
+        if limit:
+            lengths = links[index][1:]
+            direction = unit(child(c, b) - at(b))
+            pivot(b, "Chest", swing(direction, solved[:, index, 0]) @ rotation(b))
+            aligned = (solved[:, index, 1], solved[:, index, 2])
+        elif alignment != "none":
             lengths = (norm(rel(c, e)), norm(rel(e, f)))
             aligned = wrist.align(
                 child(c, b),
@@ -243,6 +274,10 @@ def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=Fals
                 pivot(f, e, orientation @ rot(f))
         if alignment != "none":
             wrist_report[side] = wrist.distances(at(f), pos(f), at(c), sum(lengths), camera)
+            if limit:
+                source = unit(arms[index][:, 1] - arms[index][:, 0])
+                angle = np.arccos(np.clip((source * unit(at(c) - at(b))).sum(axis=-1), -1, 1))
+                wrist_report[side]["max_clavicle_deg"] = float(np.rad2deg(angle.max()))
         for finger in DIGITS:
             parent = f
             for i in (1, 2):
@@ -274,4 +309,12 @@ def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=Fals
     report = {"max_ankle_goal_error_m": float(np.max(miss))}
     if wrist_report:
         report["wrist_alignment"] = {"mode": alignment, "from_actor": wrist_report}
+        if limit:
+            report["wrist_alignment"].update(
+                clavicle_limit_deg=limit, clearance_guides=reach.clearance_report(at, guards)
+            )
+            if camera is not None:
+                report["wrist_alignment"]["framing"] = {
+                    "actor": reach.framing(camera, pos), "target": reach.framing(camera, at)
+                }
     return result, report

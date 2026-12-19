@@ -1,10 +1,10 @@
-"""Write four painted alternatives per lyric sample, one bounded JPEG page at a time."""
+"""Write the four standard alternatives plus any selected nonstandard layout."""
 from dataclasses import replace
 
 from PIL import Image, ImageDraw, ImageFont
 
 from .draft_captions import paint
-from .draft_input import VERTICAL
+from .draft_input import PAIRS, VERTICAL
 from .draft_review import fit_label, label_id
 
 POSITIONS = ("bottom", "top", *VERTICAL)
@@ -43,6 +43,11 @@ class PlacementPages:
         self.folder = folder
         self.glyph = glyph
         self.sizes = page_sizes(samples)
+        # A transient corner chosen by the legacy per-cut fallback is not a
+        # saved line choice. Keep its four-column comparison byte-for-byte.
+        selected = {line.id for line in plan.lines if line.placement and line.placement not in POSITIONS}
+        keys = iter(key for _, _, key in samples if key is not None)
+        self.extra = [not selected.isdisjoint([next(keys) for _ in range(n)]) for n in self.sizes]
         self.pages: list[dict] = []
         self.row = 0
         self.font = ImageFont.load_default(size=14)
@@ -57,7 +62,7 @@ class PlacementPages:
         if self.row == 0:
             page = len(self.pages)
             self.pages.append({"file": PAGE_NAMES[page], "rows": []})
-            size = (len(POSITIONS) * self.cell, self.sizes[page] * self.row_height)
+            size = ((len(POSITIONS) + self.extra[page]) * self.cell, self.sizes[page] * self.row_height)
             self.image = Image.new("RGB", size, (19, 20, 30))
         y = self.row * self.row_height + 3
         line = self.plan.lines[line_idx]
@@ -66,14 +71,22 @@ class PlacementPages:
         draw = ImageDraw.Draw(self.image)
         overlaps = []
         pending = []
-        for col, pos in enumerate(POSITIONS):
+        chosen = item["placement"]
+        extra = self.extra[len(self.pages) - 1]
+        positions = (*POSITIONS, chosen) if extra and chosen not in POSITIONS else POSITIONS
+        for col, pos in enumerate(positions):
             x = col * self.cell
             caption = f"{pos}  {tag}"
             warning = False
-            if pos in choices:
+            if pos in choices or pos in PAIRS:
+                if col == len(POSITIONS):
+                    caption = f"Selected {pos}"
+                    if pending:
+                        # Bound in-flight full-size copies to the original four.
+                        tile, position = pending.pop(0)
+                        self.image.paste(tile.result(), position)
                 option = replace(line, placement=pos)
-                # A left/right pair shares its ink, as does a top/bottom pair.
-                key = VERTICAL[0] if pos in VERTICAL else "bottom"
+                key = pos if pos in PAIRS else VERTICAL[0] if pos in VERTICAL else "bottom"
                 glyph = self.glyph(replace(line, placement=key))
                 record = self.records.setdefault((line.id, pos), {
                     "cuts": {}, "drawn_frames": 0, "first_frame": None,
@@ -95,7 +108,18 @@ class PlacementPages:
         # Only independent copies are resized concurrently. Mutate the page on the caller thread.
         for tile, position in pending:
             self.image.paste(tile.result(), position)
-        self.pages[-1]["rows"].append({"tile": item["tile"], "line": line.id, "overlaps_avoid": overlaps})
+        if extra and chosen in POSITIONS:
+            # Reuse the exact thumbnail, without another typeset or background read.
+            left = POSITIONS.index(chosen) * self.cell
+            crop = self.image.crop((left, y, left + self.cell, y + self.size[1]))
+            self.image.paste(crop, (len(POSITIONS) * self.cell, y))
+            color = (255, 160, 130) if chosen in overlaps else (228, 233, 247)
+            draw.text((len(POSITIONS) * self.cell + 5, y + self.size[1] + 4),
+                      ("! " if chosen in overlaps else "") + f"Selected {chosen}", fill=color, font=self.font)
+        self.pages[-1]["rows"].append({
+            "tile": item["tile"], "line": line.id, "overlaps_avoid": overlaps,
+            **({"selected_column": chosen} if extra else {}),
+        })
         self.row += 1
         if self.row == self.sizes[len(self.pages) - 1]:
             self.image.save(self.folder / self.pages[-1]["file"], quality=92)

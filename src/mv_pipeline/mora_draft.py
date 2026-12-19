@@ -1,6 +1,8 @@
 """語時刻と読みから、試聴して直すためのモーラ列を作る。音声や漢字から読みを推定しない。"""
 import math
+import sys
 import unicodedata
+from itertools import accumulate
 
 from .lipsync import LipSync
 
@@ -58,6 +60,19 @@ def valid_time(value):
     return type(value) in (int, float) and 0 <= value <= 1e12 and math.isfinite(value)
 
 
+def _weighted_edges(weights, count, start, end):
+    """Apportion an existing word interval by relative note lengths."""
+    if (not isinstance(weights, list) or len(weights) != count
+            or not all(type(v) in (float, int) and 0 < v <= sys.float_info.max for v in weights)):
+        raise ValueError("mora_weights needs one finite positive number per mora")
+    scale = max(weights)
+    sums = list(accumulate(v / scale for v in weights))
+    edges = [start, *(start + (end - start) * (v / sums[-1]) for v in sums[:-1]), end]
+    if any(b <= a for a, b in zip(edges, edges[1:])):
+        raise ValueError("mora_weights would collapse a mora at this time resolution")
+    return edges
+
+
 def draft(lines, *, snap=None):
     """Return editable rows and issues. A missing word must never turn into a silent gap."""
     if not isinstance(lines, list) or not lines:
@@ -65,6 +80,7 @@ def draft(lines, *, snap=None):
     review, issues, timing = [], [], []
     previous_end = 0.0
     inferred_ends = 0
+    weighted = 0
     for i, row in enumerate(lines, 1):
         if not isinstance(row, dict) or not isinstance(row.get("text"), str):
             raise ValueError(f"line {i}: expected a text field")
@@ -118,15 +134,26 @@ def draft(lines, *, snap=None):
                 elif start >= end:
                     flag("zero_duration" if start == end else "reversed", j)
                 elif sounds:
-                    step = (end - start) / len(sounds)
-                    if step > 2:
-                        flag("long_hold", j, blocking=False)
                     if notes and start < notes[-1][2]:
                         flag("overlap", j)
-                    edges = [start + k * step for k in range(len(sounds))] + [end]
-                    if snap is not None:
-                        edges = snap.align(i, j, sounds, edges, j - 1 in interpolated or
-                                           ("end" not in word and j in interpolated))
+                    if "mora_weights" in word:
+                        try:
+                            edges = _weighted_edges(word["mora_weights"], len(sounds), start, end)
+                        except ValueError as exc:
+                            raise ValueError(f"line {i}, word {j}: {exc}") from exc
+                        weighted += 1
+                        if any(b - a > 2 for a, b in zip(edges, edges[1:])):
+                            flag("long_hold", j, blocking=False)
+                        if snap is not None and len(sounds) > 1:
+                            snap.counts["mora_weights"] += len(sounds) - 1
+                    else:
+                        step = (end - start) / len(sounds)
+                        if step > 2:
+                            flag("long_hold", j, blocking=False)
+                        edges = [start + k * step for k in range(len(sounds))] + [end]
+                        if snap is not None:
+                            edges = snap.align(i, j, sounds, edges, j - 1 in interpolated or
+                                               ("end" not in word and j in interpolated))
                     notes.extend([[s, edges[k], edges[k + 1]] for k, s in enumerate(sounds)])
             item["suggestion"] = notes
         if notes:
@@ -143,4 +170,5 @@ def draft(lines, *, snap=None):
         LipSync(flat)
     issues.sort(key=lambda issue: not issue["blocking"])
     return {"review_status": "unreviewed", "inferred_ends": inferred_ends,
+            **({"weighted_words": weighted} if weighted else {}),
             "issues": issues, "lines": review}, timing

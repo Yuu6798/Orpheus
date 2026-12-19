@@ -144,12 +144,15 @@ def _story_parser(commands, *, expand=True):
     compile_cmd.add_argument("--grid", type=Path, help="同じ音源の mv audio grid")
     compile_cmd.add_argument("--hits", type=Path, help="同じ音源の mv audio hits")
     compile_cmd.add_argument("--dance", action="store_true", help="一定 BPM の Terpsichore 振付生成ジョブも作る")
+    compile_cmd.add_argument("--dance-target", type=Path, help="実リグの bind・profile・校正カメラのローカル設定。--dance を兼ねる")
     compile_cmd.add_argument("--provisional", action="store_true", help="未確認や仮割りを含む試写を明示的に許可する")
     compile_cmd.add_argument("--xfade-frames", type=int, default=0, help="固定区間を除くつなぎの重なり（既定 0）")
     compile_cmd.add_argument("--accent-pulse", type=float, help="accent の拍に加える FX の寄り（0超〜0.2。hits 指定時は強打の近傍だけ）")
     compile_cmd.add_argument("--render-seed", type=int, default=0, help="描画用の基準シード。構成と配役には影響しない")
     for cmd in (prepare, compile_cmd):
         cmd.add_argument("--auto-place", action="store_true", help="保護枠・前景アルファと背景のコントラストで字幕位置を下書き")
+        cmd.add_argument("--caption-rescue", choices=("fit", "panel", "fit-panel"),
+                         help="--auto-place で残った行に四隅と、画面に応じた字組み（fit）・背景帯（panel）または両方を試す")
         cmd.add_argument("--min-contrast", type=float, help="--auto-place の最小コントラスト比（既定 4.5）")
     draft = add(
         "draft",
@@ -314,8 +317,10 @@ def story_command(a):
         from ..story.compiler import compile_board
 
         return compile_board(ledger, board, a.audio, a.out, font=a.font, provisional=a.provisional, grid_path=a.grid,
-                             hits_path=a.hits, dance=a.dance, render_seed=a.render_seed, xfade_frames=a.xfade_frames,
-                             auto_place=a.auto_place, min_contrast=a.min_contrast, accent_pulse=a.accent_pulse)
+                             hits_path=a.hits, dance=a.dance, dance_target=a.dance_target, render_seed=a.render_seed,
+                             xfade_frames=a.xfade_frames,
+                             auto_place=a.auto_place, min_contrast=a.min_contrast, accent_pulse=a.accent_pulse,
+                             caption_rescue=a.caption_rescue)
     if action == "draft":
         from ..story.delivery import draft
 

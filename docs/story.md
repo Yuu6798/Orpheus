@@ -522,7 +522,7 @@ uv run --no-sync mv fx draft projects/story/jobs/material projects/story/caption
 | `material/` | 原音・画像・カット表。`--font` と時刻付き歌詞があれば、字幕付きの `mv fx draft` 用に書体と歌詞表も加えます。 |
 | `sync.json` | カットと拍、小節頭、指定した打点、振付の切出し区間。開始を含み終了を含みません。 |
 | `compile.json` | 絵コンテと世界設定の版、仮割りの有無、警告、出力の SHA-256。 |
-| `job.json` | `--dance` を指定したときだけ作る Terpsichore の振付生成ジョブ。 |
+| `job.json` | `--dance` または `--dance-target` を指定したときだけ作る Terpsichore の振付生成ジョブ。 |
 
 原音・画像の指紋が違う、未選択の画像がある、矛盾が残る場合は出力しません。未確認の試写に限って `--provisional` を指定します。
 同じ出力先の上書きや、レンダリング、外部への送信は行いません。境界を拍に丸め直したり、仮割りを採用したりしません。
@@ -531,7 +531,7 @@ uv run --no-sync mv fx draft projects/story/jobs/material projects/story/caption
 - 拍は絵コンテにある解析を使います。`--grid` と `--hits` は同じ音源の `mv audio grid` と `mv audio hits` の記録です。打点ファイルに格子の指紋があればその `--grid` も必要です。補正で曲末を越えた打点は記録された補正量の範囲内に限り `excluded` に分けます。
 - `--render-seed 7` は描画用のシードだけを変えます。`--xfade-frames 3` は固定区間に触れないつなぎで、次のカットの先頭から3コマだけ直前の最終姿勢を重ねます。
 - `--accent-pulse 0.01` を付けると、強調候補の拍に FX タイムラインで最大1%のズームを加えます。打点ファイルも指定した場合は、前後100ミリ秒以内かつ同じカット内の重なりが終わった後に強打がある拍だけです。静止指定、固定区間、重なり中、口の座標がある画像、寄りが許可されていない箇所を除きます。結果は `sync.json` の `pulses` で確認できます。字幕下書きは元のカメラを使います。発光などの意味が一意に決まらない FX は提案として残します。
-- `--font` と `--auto-place` を併用すると [保護枠と明るさによる字幕配置](recipes/auto-place.md)の `auto-layout.json` と `placement.json` を出力します。`mv fx draft` に `--layout projects/story/jobs/auto-layout.json` を渡して試写します。`mv story prepare --auto-place` の場合は従来の `layout.json` に反映し、`sheet/placement.json` に測定値を残します。
+- `--font` と `--auto-place` を併用すると [保護枠と明るさによる字幕配置](recipes/auto-place.md)の `auto-layout.json` と `placement.json` を出力します。`mv fx draft` に `--layout projects/story/jobs/auto-layout.json` を渡して試写します。`mv story prepare --auto-place` の場合は従来の `layout.json` に反映し、`sheet/placement.json` に測定値を残します。どちらも `--caption-rescue fit` で四隅と画面に合わせた字組み（縦長画面での縮小や横長画面での2段組みなど）、`panel` で四隅と暗い帯、`fit-panel` で両方を許可できます。
 
 ### 振付の生成と切出し
 
@@ -540,7 +540,30 @@ uv run --project tools/terpsichore terpsichore run projects/story/jobs/job.json 
 uv run --project tools/terpsichore terpsichore verify projects/story/take
 ```
 
-`--dance` には 40〜220 BPM の一定テンポと拍が必要です。小節頭があればその位相を使い、拍ごとの立ち上がりや近くの打点から強度を置きます。整数拍の全体を生成し、`sync.json` の `dance.take_frames` にある開始コマ以上・終了コマ未満を元映像と対応させます。拍のずれが半コマを超える場合や全体が 3〜36,000 コマに収まらない場合は変換を中止します。FX だけ作るときは `--dance` を省けます。[Terpsichore](terpsichore.md) は別環境です。人物ごとの演技、衣装、カメラで観測した手首位置の補正は生成ジョブの対象外です。
+`--dance` には 40〜220 BPM の一定テンポと拍が必要です。小節頭があればその位相を使い、拍ごとの立ち上がりや近くの打点から強度を置きます。整数拍の全体を生成し、`sync.json` の `dance.take_frames` にある開始コマ以上・終了コマ未満を元映像と対応させます。拍のずれが半コマを超える場合や全体が 3〜36,000 コマに収まらない場合は変換を中止します。FX だけ作るときは `--dance` を省けます。[Terpsichore](terpsichore.md) は別環境です。実写の観測や衣装の検査は別工程です。
+
+移植先のリグが用意できているときは `--dance-target` を使います。`--dance` を含む指定です。
+
+```sh
+uv run --no-sync mv story compile projects/story/ledger projects/story/board projects/story/song.wav projects/story/rig-job --grid projects/story/grid.json --dance-target projects/story/rig/target.json --provisional
+uv run --project tools/terpsichore terpsichore run projects/story/rig-job/job.json projects/story/rig-take
+uv run --project tools/terpsichore terpsichore verify projects/story/rig-take
+```
+
+`target.json` の例です。数値は作例です。対象のリグと画角に合わせて設定してください。
+
+```json
+{
+  "bind": "bind.npz",
+  "profile": "profile.json",
+  "camera": [2900, 0.87, 959.5, 539.5, 3.65],
+  "pixels": [1080, 1920]
+}
+```
+
+- `bind` と `profile` はこの設定ファイルのあるフォルダーからの相対パスです。`bind_sha256` と `profile_sha256` でファイルを固定できます。基本42骨と `followers`・`panels` の追加骨、静止位置、足裏、プロファイルを確認します。[移植の入力仕様](../tools/terpsichore/README.md)を参照してください。
+- `profile.json` の `wrist_alignment` を `camera` にした場合は `camera` と `pixels` が必須です。画角は焦点距離（px）、高さ（m）、地平線 y（px）、光軸中心 x（px）、距離（m）の順です。`pixels` は絵コンテと同じ幅・高さです。映像からの推定は行いません。`world` と `none` では両方省略できます。
+- `target/bind.npz` と `target/profile.json` をジョブの横に複製し、`sync.json` の `dance.target` に指紋を記録します。リグを含む出力一式は非公開で保管します。変換はここまでで `executed` は `false` です。実行後の数値は移植先の `report.json`、衣装は[別の全コマ検査](terpsichore.md)で確かめます。
 
 ## 映像を測る（`mv story evidence`）
 

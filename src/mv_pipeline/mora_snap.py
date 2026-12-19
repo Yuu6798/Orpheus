@@ -89,7 +89,73 @@ def _attacks(frames, power, level, rate, after_q):
     return signal, sustained
 
 
-def _peaks(src, start, end, center, radius, close, after_q):
+def _consonants(frames, power, level, rate, close, after_q):
+    """Prefer the start of the consonant to the louder return of voicing."""
+    before, after = power[:-4], power[4:]
+    index = np.arange(len(before))
+    early = power[np.maximum(index - 6, 0)]
+    follow = np.minimum(index + 7, len(power) - 1)
+    late = power[follow]
+    width = frames.shape[-1]
+    spectra = np.abs(np.fft.rfft(frames * np.hanning(width), axis=-1))
+    band = spectra[:, :, : round(8000 * width / rate) + 1]
+    left, right = band[:-4], band[4:]
+
+    def rms(s):
+        return np.sqrt(np.sum(s * s, axis=(1, 2)))
+
+    scale = max(1e-9, float(rms(band).max()))
+    lost = rms(np.maximum(0, left - right)) / scale
+    drop = np.maximum(0, before - after) / level
+    prior = np.minimum(early, before)
+    # Over accompaniment the low frequencies can remain almost unchanged
+    # through closure. Give disappearing vocal harmonics a second vote.
+    onset = np.maximum(drop, 0.35 * drop + 0.75 * lost)
+    stable = (prior >= 0.35 * level) & (after < 0.82 * prior) & (late < 0.90 * prior)
+    onset[~stable] = 0
+    noisy = _noise_like((band**2).sum(axis=1) + 1e-15)
+    # On stationary noise a short spectral fluctuation can look like
+    # the change of a fricative. Require a tonal side or an energy gap.
+    if noisy.mean() > 0.80 and power.min() > 0.33 * level:
+        return np.zeros_like(before), np.zeros_like(before, dtype=bool)
+    if close:
+        return onset, stable
+
+    # A broad fricative may replace a vowel at comparable loudness.
+    hiss = ~noisy[:-4] & ~noisy[np.maximum(index - 4, 0)] & noisy[4:] & noisy[follow]
+    onset = np.maximum(onset, np.where(hiss & (early > 0.45 * level), lost, 0))
+    rise = np.maximum(0, after - before) / level
+    change = rms(np.maximum(0, right - left)) / scale
+    sustained = (late > 0.4 * level) & (late > 0.65 * after)
+    rise = np.maximum(rise, 0.6 * rise + 0.4 * change)
+    if after_q:
+        return np.maximum(rise, change), sustained
+    # Only infer an independent release if the consonant did not start
+    # earlier in the same window. Reject coincident beats and short clicks.
+    rise[(early > 0.33 * level) | (before > 0.4 * level)] = 0
+    for i in np.flatnonzero(onset > 0.32):
+        rise[i + 1 : i + 30] = 0
+    # An abrupt, sustained change of voicing with no intervening gap.
+    swap = (prior > 0.45 * level) & ~noisy[:-4] & ~noisy[4:]
+    swap &= (lost > 0.64) & (change > 0.64) & (late > 0.55 * level)
+    later = rms(np.maximum(0, left - band[follow])) / scale
+    shift = np.where(swap & (later > 0.6), np.minimum(lost, change), 0)
+    evidence = np.maximum(onset, shift)
+    return np.maximum(evidence, rise), (evidence >= rise) | sustained
+
+
+def _voicing_returns(power, level, count):
+    """Require a sustained sound after a consonant. Exclude isolated pulses and terminal fades."""
+    # A 36 ms run starting 24..148 ms after the candidate. Search
+    # only inside the supplied word, never in the following word.
+    if len(power) < 10:
+        return np.zeros(count, dtype=bool)
+    steady = np.lib.stride_tricks.sliding_window_view(power, 10).min(axis=1)
+    possible = np.lib.stride_tricks.sliding_window_view(np.pad(steady, (0, 48)), 32)
+    return possible[10 : 10 + count].max(axis=1) >= 0.45 * level
+
+
+def _peaks(src, start, end, center, radius, close, after_q, singing=False, expect_voice=True):
     """Measure a local fall into closure, or a sharp positive spectral change at release."""
     rate = src.getframerate()
     hop = round(rate * HOP)
@@ -98,16 +164,26 @@ def _peaks(src, start, end, center, radius, close, after_q):
     right = min(math.floor(end * rate), round((center + radius) * rate) + 2 * width)
     if right - left < width * 3:
         return []
-    data = _read(src, left, right)
+    # Additional context only confirms candidates. It must not change
+    # the peak threshold, its local normalization, or the search radius.
+    stop = min(math.floor(end * rate), right + 42 * hop) if singing and expect_voice else right
+    data = _read(src, left, stop)
     frames = np.lib.stride_tricks.sliding_window_view(data, width, axis=0)[::hop]
     power = np.sqrt(np.mean(frames**2, axis=(1, 2)))
+    context = power
+    count = (right - left - width) // hop + 1
+    frames, power = frames[:count], power[:count]
     level = float(power.max())
     if level < 0.001:
         return []
     # Compare windows 16 ms apart, stamped at the shared edge. A sustained
     # vowel should not produce a new boundary just because it has a high RMS.
     before, after = power[:-4], power[4:]
-    if close:
+    if singing:
+        signal, sustained = _consonants(frames, power, level, rate, close, after_q)
+        if expect_voice:
+            sustained &= _voicing_returns(context, level, len(signal))
+    elif close:
         signal = np.maximum(0, before - after) / level
         signal[after > 0.55 * level] = 0
         # The tail of a click in silence is not closure of a sustained sound.
@@ -153,14 +229,15 @@ def _path(layers, step):
 
 
 class Snap:
-    def __init__(self, src):
+    def __init__(self, src, *, singing=False):
         self.src = src
+        self.singing = singing
         require(
             4000 <= src.getframerate() <= 384000
             and src.getnchannels() in (1, 2)
             and src.getsampwidth() in (1, 2, 3, 4)
             and src.getnframes() > 0,
-            "--acoustic-snap にはモノラルかステレオの PCM WAV が必要です",
+            ("--singing-snap" if singing else "--acoustic-snap") + " にはモノラルかステレオの PCM WAV が必要です",
         )
         _read(src, src.getnframes() - 1, src.getnframes())
         self.counts = Counter()
@@ -186,7 +263,10 @@ class Snap:
             if not after_q and sound in ("a", "i", "u", "e", "o", "n"):
                 labels.append("vowel_or_n")
             else:
-                peaks = _peaks(self.src, start, end, center, radius, close, after_q)
+                peaks = _peaks(
+                    self.src, start, end, center, radius, close, after_q,
+                    singing=self.singing, expect_voice=sound != "Q",
+                )
                 if not peaks or peaks[0][1] < 0.28:
                     labels.append("weak")
                 # Two hops cover alignment uncertainty in the adjacent FFT windows.
@@ -197,7 +277,8 @@ class Snap:
                 elif not peaks[0][2]:
                     labels.append("transient")
                 else:
-                    labels.append("closure" if close else "attack")
+                    kind = "consonant" if self.singing and not after_q else "attack"
+                    labels.append("closure" if close else kind)
                     options.extend(
                         (t, score - 0.20)
                         for t, score, keep in peaks[:3]
@@ -219,11 +300,12 @@ class Snap:
                     }
                 )
             else:
-                self.counts["spacing" if kind in ("closure", "attack") else kind] += 1
+                self.counts["spacing" if kind in ("closure", "attack", "consonant") else kind] += 1
         return path
 
     def summary(self):
         return {
+            **({"mode": "singing"} if self.singing else {}),
             "moved": len(self.moves),
             "retained": sum(self.counts.values()),
             "reasons": dict(self.counts),
