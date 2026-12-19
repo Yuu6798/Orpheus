@@ -5920,6 +5920,95 @@
         "映像の仕上がり、作者の採否、総作業時間、実際のエージェントの総トークン、未知曲への一般化"
       ],
       "source": "docs/evaluations.md の「楽節と拍を使った場面配分と切替の比較」。実装は src/mv_pipeline/story と examples/story。個別作品の記録はリポジトリ外。"
+    },
+    {
+      "id": "eval.story.dogfood.2026-12-19",
+      "date": "2026-12-19",
+      "recorded_on": "2026-12-19",
+      "kind": "records_review",
+      "question": "同じ2曲から初稿を作り、見せ場を指定し、部分修正して試写すると、従来の手順とどこに差が出るか。",
+      "targets": [
+        "mv.story.plan",
+        "mv.story.check",
+        "mv.story.revise",
+        "mv.story.replan",
+        "mv.fx.draft",
+        "workflow.lyric_mv_draft"
+      ],
+      "design": "同一のAI作業者。音源・時刻付き歌詞・原画候補を曲ごとにそろえ、主比較は55カットと69カット。各曲で5か所の場面転換を指定。手組みは自動案を見る前に用意。見せ場は事前に選んだ原画または静止の照合。各対の with はラベルの前者。速度はカット表の用意後、同じ機材で順番を入れ替え、各方式3回の中央値。追加の外部時刻の比較は保存済みプレビューを再使用した計画だけの追試。",
+      "results": [
+        {
+          "metric": "directed_examples",
+          "label": "見せ場指定後と自動初稿で事前に選んだ条件と一致",
+          "unit": "checks",
+          "stat": "count",
+          "n": 15,
+          "with": 15,
+          "without": 6
+        },
+        {
+          "metric": "authored_examples",
+          "label": "手組みで事前に選んだ条件と一致",
+          "unit": "checks",
+          "stat": "count",
+          "n": 15,
+          "value": 15
+        },
+        {
+          "metric": "untouched_shots",
+          "label": "部分再計画と手組みで範囲外の原画・時刻・カメラを維持",
+          "unit": "shots",
+          "stat": "count",
+          "n": 113,
+          "with": 113,
+          "without": 113
+        },
+        {
+          "metric": "linked_same_files",
+          "label": "初稿と見せ場指定で接続の有無にかかわらず動画のハッシュが同じ組",
+          "unit": "pairs",
+          "stat": "count",
+          "n": 4,
+          "value": 4
+        },
+        {
+          "metric": "different_plans",
+          "label": "総数自動で楽曲に合わせる方式と既定方式。外部時刻で切替が動いた音源",
+          "unit": "件",
+          "stat": "count",
+          "n": 15,
+          "with": 0,
+          "without": 9
+        },
+        {
+          "metric": "draft_55",
+          "label": "55カットの試写と検査。mv fx draft と FFmpeg 直組み",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 3,
+          "with": 30.35,
+          "without": 41.203
+        },
+        {
+          "metric": "draft_69",
+          "label": "69カットの試写と検査。mv fx draft と FFmpeg 直組み",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 3,
+          "with": 40.256,
+          "without": 60.397
+        }
+      ],
+      "headline": "事前に選んだ15例の一致は初稿6、見せ場の指定後15、手組み15。範囲外の113カットは手組みと部分再計画でどちらも維持。",
+      "limitations": [
+        "同一の作業者が手組みと照合条件を決めた。指定後の一致は条件の再現性を示し、演出の独立評価には使えない。未確認の原画を含む試写。部分修正は同じ自動初稿から開始。",
+        "試写は1280×720、30 fps。字幕とカメラの描画手順や検査範囲は異なる。初回に目視で全角空白の欠けを発見し、書体を替えて出し直した後の値。",
+        "15音源は2作品を含む14作品分で別音源が1つある。内蔵の拍推定を使用し、主比較の共通の拍とは分けた。時刻の変化が演出の改善を示すとは限らない。"
+      ],
+      "not_measured": [
+        "独立した制作担当者の比較、習熟を含む制作総時間、実消費トークン、歌唱の聴感同期、作品の採否、3D・最終合成、他の作品への一般化"
+      ],
+      "source": "docs/evaluations.md の「実曲2作品の絵コンテ・修正・試写と外部の時刻候補」。本番版 ebb30244。個別の入力、試写、計測記録はリポジトリ外。"
     }
   ]
 }
