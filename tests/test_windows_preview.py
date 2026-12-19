@@ -66,9 +66,10 @@ def fake_wheel(kit, *more, omit=None):
     return data.getvalue()
 
 
-def test_story_viewer_is_required_in_the_windows_wheel(kit):
+@pytest.mark.parametrize("page", ["review", "kanji"])
+def test_story_viewer_is_required_in_the_windows_wheel(kit, page):
     with pytest.raises(PipelineError, match="必要なファイルが足りません"):
-        kit.inspect_wheel(fake_wheel(kit, omit="mv_pipeline/story/review.html"))
+        kit.inspect_wheel(fake_wheel(kit, omit=f"mv_pipeline/story/{page}.html"))
 
 
 @pytest.mark.parametrize(

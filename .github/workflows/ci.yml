@@ -99,7 +99,7 @@ jobs:
 
       # --locked は依存関係のずれを検出する。dev グループには pytest・Ruff・ty を含む。
       - name: Install (locked)
-        run: uv sync --locked --extra analysis --extra fx --extra model3d
+        run: uv sync --locked --extra analysis --extra fx --extra model3d --extra japanese
 
       # 音声終端のテストは同じ動画を imageio-ffmpeg 同梱版とシステム版で復号する。
       - name: Install system FFmpeg
