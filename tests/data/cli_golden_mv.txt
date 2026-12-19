@@ -13,6 +13,7 @@ Orpheus  手元の曲と歌詞、静止画から MP4 を作ります。
 試写を作る
   song                曲・歌詞・静止画から MP4 と時刻の編集ページを作る
   song-history        試写の履歴を一覧・保管・照合・復元する
+  archive             作業データの整理・Google Drive 退避・復元
   story               世界観と素材を管理し、曲から絵コンテを作る
 
 発音と歌詞を合わせる
@@ -67,7 +68,7 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--version"], "dest": "version", "action": "_Version", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--response-json"], "dest": "response_json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lipsync", "mora-draft", "cue-editor", "cue-movie", "song", "song-history", "story"], "required": true, "metavar": null}
+{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lipsync", "mora-draft", "cue-editor", "cue-movie", "song", "archive", "song-history", "story"], "required": true, "metavar": null}
 ==== mv init
 usage: mv init [-h] --audio AUDIO --lyrics LYRICS [--start START] [--duration DURATION] [--fps FPS] [--width WIDTH] [--height HEIGHT] project
 
@@ -2252,6 +2253,215 @@ options:
 {"options": ["--reviewed"], "dest": "reviewed", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--json"], "dest": "json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv archive
+usage: mv archive [-h] {plan,pack,list,restore,verify,bind,send,check-drive,release} ...
+
+positional arguments:
+  {plan,pack,list,restore,verify,bind,send,check-drive,release}
+    plan                中間ファイルの整理候補を調べ、削除せずに計画を保存する
+    pack                計画を照合し重複をまとめて分割 ZIP と検索ページを作る
+    list                元の相対パスまたは文字列から退避先を探す
+    restore             選択したデータを新しいフォルダーに復元・照合する
+    verify              ローカルの索引と ZIP の全内容を照合する
+    bind                Google Drive の空の同期フォルダーに確認ファイルを置く
+    send                本人専用の同期先を照合してコピーする（同期完了は別途確認）
+    check-drive         Drive 上の権限・親・容量・ハッシュと ZIP の内容を照合する
+    release             Drive と原本を再照合し、承認した計画の中間ファイルを削除する
+
+options:
+  -h, --help            show this help message and exit
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "archive_action", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["plan", "pack", "list", "restore", "verify", "bind", "send", "check-drive", "release"], "required": true, "metavar": null}
+==== mv archive plan
+usage: mv archive plan [-h] [--scope SCOPE] [--keep KEEP] [--protect PROTECT] [--hours HOURS] --out OUT root
+
+中間ファイルの整理候補を調べ、削除せずに計画を保存する
+
+positional arguments:
+  root
+
+options:
+  -h, --help         show this help message and exit
+  --scope SCOPE      作業元からの相対フォルダー（複数可）
+  --keep KEEP        退避のみ行う素材や資料（複数可）
+  --protect PROTECT  除外する相対パス（複数可）
+  --hours HOURS      最終更新からの最低経過時間（既定24時間）
+  --out OUT          新規の計画 JSON
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "root", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--scope"], "dest": "scope", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--keep"], "dest": "keep", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--protect"], "dest": "protect", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--hours"], "dest": "hours", "action": "_StoreAction", "nargs": null, "const": null, "default": 24, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+==== mv archive pack
+usage: mv archive pack [-h] --out OUT [--part-mib PART_MIB] root plan
+
+計画を照合し重複をまとめて分割 ZIP と検索ページを作る
+
+positional arguments:
+  root
+  plan
+
+options:
+  -h, --help           show this help message and exit
+  --out OUT
+  --part-mib PART_MIB  分割の目安（元サイズ、MiB）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "root", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "plan", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--part-mib"], "dest": "part_mib", "action": "_StoreAction", "nargs": null, "const": null, "default": 1024, "type": "int", "choices": null, "required": false, "metavar": null}
+==== mv archive list
+usage: mv archive list [-h] [--legacy-csv LEGACY_CSV] [--path PATH] [--query QUERY] folder
+
+元の相対パスまたは文字列から退避先を探す
+
+positional arguments:
+  folder                ZIP があるフォルダー
+
+options:
+  -h, --help            show this help message and exit
+  --legacy-csv LEGACY_CSV
+                        旧形式の「退避と整理の一覧.csv」
+  --path PATH           復元対象のファイルまたはフォルダーの相対パス
+  --query QUERY         元のパスの部分一致
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--legacy-csv"], "dest": "legacy_csv", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--path"], "dest": "path", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--query"], "dest": "query", "action": "_StoreAction", "nargs": null, "const": null, "default": "", "type": null, "choices": null, "required": false, "metavar": null}
+==== mv archive restore
+usage: mv archive restore [-h] [--legacy-csv LEGACY_CSV] [--path PATH] --out OUT folder
+
+選択したデータを新しいフォルダーに復元・照合する
+
+positional arguments:
+  folder                ZIP があるフォルダー
+
+options:
+  -h, --help            show this help message and exit
+  --legacy-csv LEGACY_CSV
+                        旧形式の「退避と整理の一覧.csv」
+  --path PATH           復元対象のファイルまたはフォルダーの相対パス
+  --out OUT
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--legacy-csv"], "dest": "legacy_csv", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--path"], "dest": "path", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+==== mv archive verify
+usage: mv archive verify [-h] folder
+
+ローカルの索引と ZIP の全内容を照合する
+
+positional arguments:
+  folder
+
+options:
+  -h, --help  show this help message and exit
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+==== mv archive bind
+usage: mv archive bind [-h] --allow-send folder
+
+Google Drive の空の同期フォルダーに確認ファイルを置く
+
+positional arguments:
+  folder
+
+options:
+  -h, --help    show this help message and exit
+  --allow-send
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--allow-send"], "dest": "allow_send", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": true, "metavar": null}
+==== mv archive send
+usage: mv archive send [-h] --allow-send --folder-id FOLDER_ID (--live | --evidence EVIDENCE) [--wait WAIT] bundle folder
+
+本人専用の同期先を照合してコピーする（同期完了は別途確認）
+
+positional arguments:
+  bundle
+  folder                Google Drive の同期フォルダー
+
+options:
+  -h, --help            show this help message and exit
+  --allow-send
+  --folder-id FOLDER_ID
+                        Drive 側のフォルダー ID
+  --live                Drive API を読み取り専用で照会する
+  --evidence EVIDENCE   信頼できる Drive コネクタの直近の照合 JSON
+  --wait WAIT           --live の同期待機上限（秒）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "bundle", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--allow-send"], "dest": "allow_send", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--folder-id"], "dest": "folder_id", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": ["--live"], "dest": "live", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--evidence"], "dest": "evidence", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--wait"], "dest": "wait", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
+==== mv archive check-drive
+usage: mv archive check-drive [-h] --folder-id FOLDER_ID (--live | --evidence EVIDENCE) [--wait WAIT] folder
+
+Drive 上の権限・親・容量・ハッシュと ZIP の内容を照合する
+
+positional arguments:
+  folder                Google Drive の同期フォルダー
+
+options:
+  -h, --help            show this help message and exit
+  --folder-id FOLDER_ID
+                        Drive 側のフォルダー ID
+  --live                Drive API を読み取り専用で照会する
+  --evidence EVIDENCE   信頼できる Drive コネクタの直近の照合 JSON
+  --wait WAIT           --live の同期待機上限（秒）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--folder-id"], "dest": "folder_id", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": ["--live"], "dest": "live", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--evidence"], "dest": "evidence", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--wait"], "dest": "wait", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
+==== mv archive release
+usage: mv archive release [-h] --folder-id FOLDER_ID (--live | --evidence EVIDENCE) [--wait WAIT] --confirm CONFIRM --receipt RECEIPT [--drop-parts DROP_PARTS] folder root
+
+Drive と原本を再照合し、承認した計画の中間ファイルを削除する
+
+positional arguments:
+  folder                Google Drive の同期フォルダー
+  root
+
+options:
+  -h, --help            show this help message and exit
+  --folder-id FOLDER_ID
+                        Drive 側のフォルダー ID
+  --live                Drive API を読み取り専用で照会する
+  --evidence EVIDENCE   信頼できる Drive コネクタの直近の照合 JSON
+  --wait WAIT           --live の同期待機上限（秒）
+  --confirm CONFIRM     承認した pack の index_sha256
+  --receipt RECEIPT     処理を記録する新規 JSONL
+  --drop-parts DROP_PARTS
+                        照合済みローカル ZIP も取り除く場合に pack の出力先を指定
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--folder-id"], "dest": "folder_id", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": ["--live"], "dest": "live", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--evidence"], "dest": "evidence", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--wait"], "dest": "wait", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "root", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--confirm"], "dest": "confirm", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": ["--receipt"], "dest": "receipt", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--drop-parts"], "dest": "drop_parts", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 ==== mv song-history
 usage: mv song-history [-h] [--revision REVISION] [--out OUT] [--json] [--quiet] {pack,list,verify,restore} archive [projects ...]
 

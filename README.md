@@ -94,6 +94,8 @@ uv run --no-sync mv song projects/final --from projects/try --lyrics timings.edi
 
 条件が同じなら、変更のない静止画は再利用できます。試写は版ごとに別フォルダーに残り、素材によっては 1 回に数百 MB 必要です。空き容量のある場所を選び、[試写の履歴](docs/song-history.md)からまとめて保管できます。
 
+複数の作業フォルダーに試写や検品画像が増えたときは、[作業データの整理・Google Drive への退避と復元](docs/archive.md)を使えます。`uv run mv archive plan studio --scope work/trial --out plan.json` で、削除せずに候補を確認できます。
+
 ### 3. 口と文字を別々に動かす
 
 例えば「空へ」なら、「そ・ら・え」の 3 音に口を合わせながら、文字を「空」「へ」の 2 回に分けて表示できます。

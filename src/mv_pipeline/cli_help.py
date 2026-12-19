@@ -12,6 +12,7 @@ OVERVIEW = """Orpheus  手元の曲と歌詞、静止画から MP4 を作りま�
 試写を作る
   song                曲・歌詞・静止画から MP4 と時刻の編集ページを作る
   song-history        試写の履歴を一覧・保管・照合・復元する
+  archive             作業データの整理・Google Drive 退避・復元
   story               世界観と素材を管理し、曲から絵コンテを作る
 
 発音と歌詞を合わせる
