@@ -9,10 +9,10 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from ..caption_layout import check_glyphs, split_caption
+from ..caption_layout import split_caption
 from ..io import PipelineError
 from ..validate import require
-from .draft_input import POSITIONS, VERTICAL, Cut, Line, Plan, project_source_boxes
+from .draft_input import POSITIONS, VERTICAL, Cut, Line, Plan, project_source_boxes, review_font
 from .draft_vertical import vertical_mask
 
 
@@ -37,7 +37,41 @@ def _filled(mask, outline, color):
     return Image.fromarray(rgba)
 
 
+def _needs_gap(text, font):
+    return "\u3000" in text and (font.getmask("\u3000").getbbox() or font.getlength("\u3000") <= 0)
+
+
+def _advance(text, font):
+    if not _needs_gap(text, font):
+        return font.getlength(text)
+    parts = text.split("\u3000")
+    return sum(font.getlength(s) for s in parts) + (len(parts) - 1) * font.size
+
+
+def _spaced_mask(text, font):
+    # Use one baseline across all runs, including ascenders, descenders and overhangs.
+    x = 0.0
+    runs = []
+    for part in text.split("\u3000"):
+        if part.strip():
+            l, t, r, b = font.getbbox(part)
+            runs.append((part, round(x), round(x) + l, t, round(x) + r, b))
+        x += font.getlength(part) + font.size
+    if not runs:
+        return None
+    left, top = min(row[2] for row in runs), min(row[3] for row in runs)
+    right, bottom = max(row[4] for row in runs), max(row[5] for row in runs)
+    mask = Image.new("L", (right - left, bottom - top))
+    draw = ImageDraw.Draw(mask)
+    for part, offset, *_ in runs:
+        draw.text((offset - left, -top), part, font=font, fill=255)
+    ink = mask.getbbox()
+    return mask.crop(ink) if ink else None
+
+
 def _mask(text, font):
+    if _needs_gap(text, font):
+        return _spaced_mask(text, font)
     left, top, right, bottom = font.getbbox(text)
     mask = Image.new("L", (max(1, right - left), max(1, bottom - top)))
     ImageDraw.Draw(mask).text((-left, -top), text, font=font, fill=255)
@@ -72,9 +106,9 @@ def _horizontal_mask(line, load_font, height, min_height, stroke, usable):
     for points in range(min_height, 3 * min_height + 1):
         font = load_font(points)
         # Measure before rasterising: never allocate an arbitrarily wide intermediate mask.
-        if len(text) == 1 and font.getlength(text[0]) > usable * 1.2:
-            text = split_caption(text[0], font.getlength, usable)
-        require(all(font.getlength(part) <= usable * 1.25 for part in text),
+        if len(text) == 1 and _advance(text[0], font) > usable * 1.2:
+            text = split_caption(text[0], lambda s: _advance(s, font), usable)
+        require(all(_advance(part, font) <= usable * 1.25 for part in text),
                 f"{line.id} の幅が画面に収まりません。改行するか歌詞を分けてください")
         require(len(text) * min_height <= height, f"{line.id} の行数を減らしてください")
         masks = [(_mask(part, font) if part.strip() else None) for part in text]
@@ -131,7 +165,8 @@ def typesetter(plan):
         def font(points):
             return ImageFont.truetype(BytesIO(raw), points)
 
-        check_glyphs(font(96), {c for line in plan.lines for c in line.text if not c.isspace()})
+        if plan.font_review is None:
+            review_font(plan.font, plan.lines)
     except (ValueError, OSError) as exc:
         raise PipelineError(f"歌詞を表示できる書体を --font で指定してください: {plan.font.name} ({exc})") from exc
 
@@ -296,7 +331,9 @@ def paint(frame, index, line, cut, glyph, plan, record):
         placements.update(positions(line, glyph, plan))
     entry = placements[cut.id]
     x, y = _origin(entry["placement"], glyph, plan)
-    if plan.motion == "flow":
+    if cut.freeze_frame:
+        image = glyph.image
+    elif plan.motion == "flow":
         image, dx, dy = _flow(glyph, line, index, plan)
         x, y = x + dx, y + dy
     else:

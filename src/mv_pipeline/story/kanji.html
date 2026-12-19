@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>歌詞の表記を確認 · Orpheus</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:"Yu Gothic UI","Hiragino Sans",sans-serif;color:#173436;background:#f6f5f0;line-height:1.65;--teal:#0d625f;--dim:#526966;--line:#cdd9d4;--serif:"Yu Mincho","Hiragino Mincho ProN",serif}
+body{margin:0}main,header>div,footer>div{max-width:1120px;padding:0 32px;margin:auto}header{color:#fff;background:#123c3d;padding:28px 0 24px}
+header>div{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+.brand{letter-spacing:.17em;font-size:12px;font-weight:bold;color:#b5e2d2}
+h1{font:600 30px/1.45 var(--serif);margin:6px 0}.meta{color:#d5e8e5;font-size:14px;overflow-wrap:anywhere}
+#stats{display:flex;gap:28px;font-size:13px;color:#d5e8e5}
+#stats strong{display:block;color:white;font:600 26px/1.3 Georgia,serif;font-variant-numeric:tabular-nums}
+main{margin-top:24px;padding-bottom:130px}
+#intro{font-size:15px;margin:12px 0}#fonts{font-size:13px;color:var(--dim)}
+nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:24px 0 14px}
+nav div,.choices{display:flex;flex-wrap:wrap;gap:7px}
+input,button,select{border:1px solid #b6c9c5;border-radius:8px;padding:8px 14px;background:white;color:#163d3b;font:inherit;font-size:14px;max-width:100%}
+button{cursor:pointer;font-weight:600}button:disabled{opacity:.55;cursor:default}button:hover:not(:disabled){border-color:#17625f}
+button[aria-pressed=true],#export{background:var(--teal);color:white;border-color:var(--teal)}
+button.keep[aria-pressed=true]{background:#ebf0ec;color:#173636;border-color:#94b3ab}
+:focus-visible{outline:3px solid #cb8d2f;outline-offset:3px}
+article{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;margin:0 0 14px}
+article.chosen{border-color:var(--teal)}
+article>div{padding:15px 22px}article .tag{color:var(--dim);font:600 13px/1.5 "Yu Gothic UI",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.01em;margin-bottom:9px}
+.tag span{background:#e9f3ef;color:var(--teal);padding:3px 9px;margin-right:12px;border-radius:4px}
+.lyrics{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.lyrics small{font-size:12px;color:var(--dim)}.lyrics p{font:600 20px/1.75 var(--serif);white-space:pre-wrap;overflow-wrap:anywhere;margin:.12em 0}
+mark{background:#f9e7bd;color:inherit;border-radius:4px}ins{text-decoration:none;background:#d9f1e6;color:#08534b;border-radius:4px}
+.proposal{border-top:1px solid #edf0ed;display:grid;grid-template-columns:minmax(170px,1fr) minmax(210px,1.7fr);gap:12px;align-items:center}
+.proposal small{display:block;color:var(--dim);font-size:12px}.proposal strong{font-size:16px}.reason{font-size:12px;letter-spacing:.04em;color:#785018;background:#faf0d9;padding:2px 7px;border-radius:4px;margin-left:9px}
+.note{font-size:13px;color:#894420;margin-top:5px;overflow-wrap:anywhere}
+footer{position:fixed;bottom:0;width:100%;z-index:2;background:#fff;border-top:1px solid var(--line);padding:14px 0;box-shadow:0 -4px 18px #17363609}
+footer>div{display:flex;align-items:center;gap:8px}footer section{margin-right:auto;font-size:13px}footer button{white-space:nowrap}
+#state{color:var(--teal);font-weight:700;font-size:16px}#issues{max-height:54px;overflow:auto}
+summary{cursor:pointer;color:var(--teal);font-weight:600}details{margin:12px 0;overflow-wrap:anywhere;font-size:14px}
+#links{margin:18px 0;padding:14px 18px;border-left:4px solid #ae6c27;background:#fff7e5;overflow-wrap:anywhere}#links p{margin:.35em 0}#links b{color:#885120}#links small{display:block;color:#654624}#issues{max-height:5em;overflow:auto;overflow-wrap:anywhere}
+#empty{border:1px dashed #aabdb5;padding:25px;text-align:center;border-radius:9px;color:var(--dim)}
+@media(max-width:670px){main,header>div,footer>div{padding-left:15px;padding-right:15px}header{padding:16px 0}header>div{gap:10px}h1{font-size:25px}#stats strong{font-size:21px}main{padding-bottom:210px}nav{margin-top:12px}article>div{padding:12px 15px}.lyrics,.proposal{grid-template-columns:1fr;gap:8px}.lyrics p{font-size:18px}footer>div{flex-wrap:wrap}footer section{flex-basis:100%}button,input,select{padding:8px 11px}input{width:100%}footer button{flex-grow:1}#export{flex-grow:2}}
+</style>
+<header><div><section><div class="brand">ORPHEUS　/　LYRICS</div><h1>歌詞の表記を確認</h1><div class="meta" id="source"></div></section><div id="stats"></div></div></header>
+<main>
+<p id="intro">初期状態はすべて原文のままです。候補を選ぶと、その行の反映案を確認できます。ひらがなを残したいときは「原文」を選んでください。</p>
+<div id="fonts"></div>
+<details><summary>選択をファイルに反映するには</summary><p>「選択を保存」で選んだ箇所だけを <code>kanji-choices.json</code> に保存します。原文や台帳は変更されません。次のコマンドで元の歌詞と提案の版を照合し、新しい歌詞を作成できます。</p>
+<code>mv story apply-kanji 元の歌詞 report.json kanji-choices.json 新しい歌詞</code>
+<p>「同期保留」のときは、選択だけを保存して引用を見直してください。対応を確認できた引用も演出表に反映する場合は、末尾に <code>--sync-quotes</code> を追加してください。適用は同じ行の同じ箇所を特定できる引用だけに限ります。競合があればファイルを保存しません。</p>
+<p>候補は辞書や周囲の語による提案です。歌唱の読みや作者の意図を保証しません。反映後は、演出文の引用や字幕の幅をもう一度確認してください。</p></details>
+<nav><div><button data-filter="all" aria-pressed="true">候補のある行</button><button data-filter="selected" aria-pressed="false">選択済み</button><button data-filter="lyrics" aria-pressed="false">歌詞全体</button></div><input id="search" type="search" placeholder="行 ID・歌詞・候補を検索" aria-label="行 ID・歌詞・候補を検索"></nav>
+<section id="links" hidden aria-live="polite"></section><div id="empty" hidden>該当する行はありません。</div><div id="list"></div>
+</main>
+<footer><div><section aria-live="polite"><div id="state"></div><div id="issues"></div></section><button id="clear">すべて原文に戻す</button><button id="export" disabled>選択を保存</button></div></footer>
+<script type="application/json" id="data">__KANJI_DATA__</script>
+<script id="quote-check">
+'use strict';
+// Preview only. The CLI verifies the pinned draft and the full set of references again.
+function quoteReview(report, groups, picks, outputs){
+ if(!picks.size || !report.quotes.length)return [];
+ const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/[^\p{Letter}\p{Number}]/gu,'');
+ const unique=(s,part)=>s.includes(part)&&s.indexOf(part)===s.lastIndexOf(part);
+ const tooShort=s=>Array.from(s).length<(/^[\x00-\x7f]*$/.test(s)?3:2);
+ const source=new Map(report.lines.map(row=>[row.id,row.text]));
+ const changed=new Map(Array.from(outputs,([id,s])=>[id,normalize(s)]));
+ const refs=word=>Array.from(changed).filter(([,s])=>s.includes(word)).map(([id])=>id);
+ const collisions=new Map(),results=[];
+ function preview(q,original,after){
+  if(q.lines.length!==1||after.length||!q.panel||typeof q.panel!=='string'){
+   return {reason:'引用元を1行に特定できません'};
+  }
+  const key=q.lines[0],line=source.get(key),final=outputs.get(key);
+  if(!unique(line,q.quote))return {reason:'元の引用が行内で一意に決まりません'};
+  const start=Array.from(line.slice(0,line.indexOf(q.quote))).length;
+  const text=Array.from(q.quote),end=start+text.length;
+  for(const c of [...(groups.get(key)||[])].sort((a,b)=>b.start-a.start)){
+   if(!picks.has(c.id)||c.start>=end||c.end<=start)continue;
+   if(c.start<start||c.end>end)return {reason:'選択した語が引用の端をまたぎます'};
+   text.splice(c.start-start,c.end-c.start,picks.get(c.id));
+  }
+  const next=text.join(''),fragment=normalize(next);
+  if(next===q.quote||tooShort(original)||tooShort(fragment)||/[「」『』“”"\r\n]/u.test(next)){
+   return {reason:'引用の長さと区切りを確認してください'};
+  }
+  const matches=refs(fragment);
+  if(matches.length>1)return {reason:'変更後の引用が複数の行にあります（'+matches.join('・')+'）'};
+  if(matches.length!==1||matches[0]!==key||!unique(final,next)||!unique(changed.get(key),fragment)){
+   return {reason:'変更後の引用が行内で一意に決まりません'};
+  }
+  if(report.quotes.some(other=>other!==q&&(
+   (other.lines.includes(key)&&other.panel!==q.panel)||[original,fragment].includes(normalize(other.quote))
+  )))return {reason:'別の場面または別の引用と重なります'};
+  collisions.set(fragment,(collisions.get(fragment)||0)+1);
+  return {next};
+ }
+ for(const q of report.quotes){
+  const original=normalize(q.quote),after=refs(original);
+  if(q.lines.length===after.length&&q.lines.every((id,i)=>id===after[i]))continue;
+  results.push({panel:q.panel,quote:q.quote,...preview(q,original,after)});
+ }
+ return results.map(item=>item.next&&collisions.get(normalize(item.next))>1
+  ?{panel:item.panel,quote:item.quote,reason:'変更後の複数の引用が重なります'}:item);
+}
+</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), r=JSON.parse($('data').textContent), picks=new Map(), groups=new Map(), cards=[];
+const names={kana:'漢字候補',homophone:'同音語',variant:'表記揺れ',reference:'原稿照合'};
+let filter='all';
+function add(parent,tag,s='',cls=''){
+ const el=document.createElement(tag);el.textContent=s;if(cls)el.className=cls;parent.append(el);return el;
+}
+function clock(n){return Math.floor(n/60)+'分'+(n%60).toFixed(3).padStart(6,'0')+'秒'}
+$('source').textContent=r.input+'　／　'+(r.extended?'拡張辞書':'標準')+(r.reference_sha256?' ・ 原稿照合':'')+'　／　原文 '+r.source_sha256.slice(0,10);
+for(const c of r.candidates){if(!groups.has(c.line))groups.set(c.line,[]);groups.get(c.line).push(c)}
+for(const [title,num] of [['歌詞行',r.lines.length],['対象の行',groups.size],['提案',r.candidates.length]]){
+ const stat=add($('stats'),'div');add(stat,'strong',num);stat.append(title)
+}
+for(const f of r.fonts){
+ const box=add($('fonts'),'details');
+ add(box,'summary',f.name+'　原文の欠字 '+f.missing.length+' 箇所　全角空白の補正 '+f.transparent_em.length+' 箇所　表示できない候補 '+f.unsupported.length+' 件');
+ for(const m of f.missing)add(box,'div',m.line+' ・ '+m.column+' 文字目 ・ '+m.code);
+ if(f.unsupported.length)add(box,'div','表示できない候補　'+f.unsupported.join('、'));
+}
+function wording(parent,line,options,after){
+ let k=0;parent.replaceChildren();
+ for(const c of options){
+   parent.append(line.slice(k,c.start).join(''));
+   if(after&&picks.has(c.id))add(parent,'ins',picks.get(c.id));
+   else if(after)parent.append(c.source);
+   else add(parent,'mark',c.source);
+   k=c.end;
+ }
+ parent.append(line.slice(k).join(''));return parent.textContent;
+}
+for(const line of r.lines){
+ const options=groups.get(line.id)||[],el=add($('list'),'article'),head=add(el,'div');
+ const tag=add(head,'div','','tag');add(tag,'span',line.id);
+ if(line.start_s!=null)tag.append(clock(line.start_s)+(line.end_s==null?'':' 〜 '+clock(line.end_s)));
+ const lyrics=add(head,'div','','lyrics'),before=add(lyrics,'div'),after=add(lyrics,'div');
+ add(before,'small','原文');wording(add(before,'p'),Array.from(line.text),options,false);
+ add(after,'small','反映案');const preview=add(after,'p');
+ const controls=[];
+ if(line.blocked)add(head,'div',line.blocked,'note');
+ for(const c of options){
+  const pane=add(el,'div','','proposal'),lhs=add(pane,'div'),rhs=add(pane,'div','','choices');
+  const title=add(lhs,'strong',c.source+(c.suffix||''));add(lhs,'span',names[c.kind],'reason');
+  add(lhs,'small',(c.start+1)+' 文字目　読み '+c.reading+(c.suffix||'')+'　'+c.reason);
+  for(const v of [null,...c.options]){
+    const b=add(rhs,'button',v?v+(c.suffix||''):'原文',v?'':'keep');
+    b.setAttribute('aria-label',line.id+' '+c.source+' '+(v?'を '+v+' に変更':'は原文を維持'));
+    const missing=v?r.fonts.filter(f=>f.unsupported.includes(v)):[];
+    if(v&&(line.blocked||missing.length&&missing.length===r.fonts.length)){b.disabled=true;b.append('（保留）')}
+    if(missing.length)b.title='欠字　'+missing.map(f=>f.name).join('、');
+    controls.push([c,v,b]);
+    b.addEventListener('click',()=>{if(v)picks.set(c.id,v);else picks.delete(c.id);update()});
+  }
+ }
+ cards.push({line,el,options,preview,controls,lookup:[line.id,line.text,...options.flatMap(x=>[x.reading,...x.options])].join(' ')});
+}
+function update(){
+ const outputs=new Map();let visible=0,changed=0;
+ for(const {line,el,options,preview,controls,lookup} of cards){
+  const altered=options.some(x=>picks.has(x.id));changed+=Number(altered);
+  el.hidden=!(filter==='lyrics'||(filter==='all'?options.length:altered))||!lookup.includes($('search').value.trim());
+  if(!el.hidden)visible++;el.classList.toggle('chosen',altered);
+  outputs.set(line.id,wording(preview,Array.from(line.text),options,true));
+  for(const [c,v,b] of controls)b.setAttribute('aria-pressed',String((picks.get(c.id)||null)===v));
+ }
+ const risks=quoteReview(r,groups,picks,outputs),blocked=risks.some(q=>q.reason);
+ const summary=q=>(q.panel||'場面未指定')+'「'+q.quote+'」'+(q.reason?'　同期保留・'+q.reason:' → 「'+q.next+'」');
+ const links=$('links');links.replaceChildren();links.hidden=!risks.length;
+ if(risks.length){
+  add(links,'b',blocked?'引用の同期を保留します':'演出文と歌詞の対応を確認');
+  for(const q of risks)add(links,'p',summary(q));
+  add(links,'small',blocked
+   ?'選択は保存できます。歌詞だけを別の原稿に反映し、引用は個別に見直してください。自動同期を実行すると原稿の保存を中止します。'
+   :'歌詞だけを変更すると引用先が変わります。演出表にもこの案を反映するときは apply-kanji に --sync-quotes を追加してください。適用時にもう一度対応を確認します。');
+ }
+ $('empty').hidden=visible>0;$('state').textContent=changed+' 行 ・ '+picks.size+' 箇所を選択';
+ const usable=r.fonts.filter(f=>!Array.from(picks.values()).some(v=>f.unsupported.includes(v))&&!f.missing.some(m=>Array.from(outputs.values()).some(s=>s.includes(String.fromCodePoint(parseInt(m.code.slice(2),16))))));
+ const stop=r.fonts.length&&!usable.length;
+ $('issues').textContent=(stop?'全文を表示できる書体がありません。':r.fonts.length?'表示可　'+usable.map(f=>f.name).join('、')+'　':'')+(risks.length?(blocked?'引用の同期を保留　':'演出文の引用を要確認　')+risks.map(summary).join('、'):'');
+ $('issues').className=stop||risks.length?'note':'';
+ $('export').disabled=!picks.size||!!stop;$('clear').disabled=!picks.size;
+}
+$('search').oninput=update;
+for(const b of document.querySelectorAll('[data-filter]'))b.onclick=()=>{filter=b.dataset.filter;for(const x of document.querySelectorAll('[data-filter]'))x.setAttribute('aria-pressed',String(x===b));update()};
+$('clear').onclick=()=>{picks.clear();update()};
+$('export').onclick=()=>{
+ const value={report:r.digest,selected:Array.from(picks,([id,text])=>({id,text}))};
+ const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
+ a.href=url;a.download='kanji-choices.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000)
+};
+update();
+</script>
+</html>

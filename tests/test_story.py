@@ -195,6 +195,34 @@ def build(ledger, path, data=None, analysis=None, keep=None):
     return boards.read_board(path)
 
 
+def test_refine_preserves_pin_and_protected_material(ledger, tmp_path):
+    from mv_pipeline.story import changes, refine
+
+    data = scene()
+    data["panels"][0]["intent"] = "「Look」の語尾で静止"
+    board = build(ledger, tmp_path / "p", data)
+    original = boards.read_board(tmp_path / "p")
+    dest = tmp_path / "improved"
+    result = refine.refine(ledger, board, dest, end=120)
+    child = boards.read_board(dest)
+    assert load(dest / "before.json") == original
+    assert not result["errors"] and child["parent"] == original["digest"] and board == original
+    assert child["music"] == original["music"] and child["world"] == original["world"]
+    assert changes.restore(changes.projection(original), load(dest / "changes.json")) == changes.projection(child)
+    assert child["change"]["cues"][0]["frame"] == 59
+    for before, after in zip(original["shots"], child["shots"]):
+        if before["ranges"] or before["anchors"] or before["start"] >= 120:
+            assert before == after
+    boards.plan(ledger, data, timing(), tmp_path / "inline", refine="both")
+    full, _ = refine.prepare(ledger, original)
+    assert full == boards.read_board(tmp_path / "inline")
+    assert refine.prepare(ledger, full)[0]["shots"] == full["shots"]
+    with pytest.raises(PipelineError):
+        refine.prepare(ledger, {**original, "parent": "bad"})
+    with pytest.raises(PipelineError):
+        refine.prepare(ledger, original, start=240)
+
+
 def patch(ledger, board, out, *changes):
     return boards.revise(ledger, board, {"base": board["digest"], "changes": list(changes)}, out, "test review")
 

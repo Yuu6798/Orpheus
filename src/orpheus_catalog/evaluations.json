@@ -5920,6 +5920,327 @@
         "映像の仕上がり、作者の採否、総作業時間、実際のエージェントの総トークン、未知曲への一般化"
       ],
       "source": "docs/evaluations.md の「楽節と拍を使った場面配分と切替の比較」。実装は src/mv_pipeline/story と examples/story。個別作品の記録はリポジトリ外。"
+    },
+    {
+      "id": "eval.story.dogfood.2026-12-19",
+      "date": "2026-12-19",
+      "recorded_on": "2026-12-19",
+      "kind": "records_review",
+      "question": "同じ2曲から初稿を作り、見せ場を指定し、部分修正して試写すると、従来の手順とどこに差が出るか。",
+      "targets": [
+        "mv.story.plan",
+        "mv.story.check",
+        "mv.story.revise",
+        "mv.story.replan",
+        "mv.fx.draft",
+        "workflow.lyric_mv_draft"
+      ],
+      "design": "同一のAI作業者。音源・時刻付き歌詞・原画候補を曲ごとにそろえ、主比較は55カットと69カット。各曲で5か所の場面転換を指定。手組みは自動案を見る前に用意。見せ場は事前に選んだ原画または静止の照合。各対の with はラベルの前者。速度はカット表の用意後、同じ機材で順番を入れ替え、各方式3回の中央値。追加の外部時刻の比較は保存済みプレビューを再使用した計画だけの追試。",
+      "results": [
+        {
+          "metric": "directed_examples",
+          "label": "見せ場指定後と自動初稿で事前に選んだ条件と一致",
+          "unit": "checks",
+          "stat": "count",
+          "n": 15,
+          "with": 15,
+          "without": 6
+        },
+        {
+          "metric": "authored_examples",
+          "label": "手組みで事前に選んだ条件と一致",
+          "unit": "checks",
+          "stat": "count",
+          "n": 15,
+          "value": 15
+        },
+        {
+          "metric": "untouched_shots",
+          "label": "部分再計画と手組みで範囲外の原画・時刻・カメラを維持",
+          "unit": "shots",
+          "stat": "count",
+          "n": 113,
+          "with": 113,
+          "without": 113
+        },
+        {
+          "metric": "linked_same_files",
+          "label": "初稿と見せ場指定で接続の有無にかかわらず動画のハッシュが同じ組",
+          "unit": "pairs",
+          "stat": "count",
+          "n": 4,
+          "value": 4
+        },
+        {
+          "metric": "different_plans",
+          "label": "総数自動で楽曲に合わせる方式と既定方式。外部時刻で切替が動いた音源",
+          "unit": "件",
+          "stat": "count",
+          "n": 15,
+          "with": 0,
+          "without": 9
+        },
+        {
+          "metric": "draft_55",
+          "label": "55カットの試写と検査。mv fx draft と FFmpeg 直組み",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 3,
+          "with": 30.35,
+          "without": 41.203
+        },
+        {
+          "metric": "draft_69",
+          "label": "69カットの試写と検査。mv fx draft と FFmpeg 直組み",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 3,
+          "with": 40.256,
+          "without": 60.397
+        }
+      ],
+      "headline": "事前に選んだ15例の一致は初稿6、見せ場の指定後15、手組み15。範囲外の113カットは手組みと部分再計画でどちらも維持。",
+      "limitations": [
+        "同一の作業者が手組みと照合条件を決めた。指定後の一致は条件の再現性を示し、演出の独立評価には使えない。未確認の原画を含む試写。部分修正は同じ自動初稿から開始。",
+        "試写は1280×720、30 fps。字幕とカメラの描画手順や検査範囲は異なる。初回に目視で全角空白の欠けを発見し、書体を替えて出し直した後の値。",
+        "15音源は2作品を含む14作品分で別音源が1つある。内蔵の拍推定を使用し、主比較の共通の拍とは分けた。時刻の変化が演出の改善を示すとは限らない。"
+      ],
+      "not_measured": [
+        "独立した制作担当者の比較、習熟を含む制作総時間、実消費トークン、歌唱の聴感同期、作品の採否、3D・最終合成、他の作品への一般化"
+      ],
+      "source": "docs/evaluations.md の「実曲2作品の絵コンテ・修正・試写と外部の時刻候補」。本番版 ebb30244。個別の入力、試写、計測記録はリポジトリ外。"
+    },
+    {
+      "id": "eval.story.retake.2026-12-19",
+      "date": "2026-12-19",
+      "recorded_on": "2026-12-19",
+      "kind": "records_review",
+      "question": "既存のカット時刻を保ったまま演出と連続静止をどこまで直せるか。字幕の全角空白を補正し、歌詞の表記を選択した後にも演出の対応を保てるか。",
+      "targets": [
+        "mv.story.plan",
+        "mv.story.refine",
+        "mv.story.kanji",
+        "mv.story.apply-kanji",
+        "mv.story.draft",
+        "mv.fx.draft"
+      ],
+      "design": "同一のAI作業者。前回のドッグフーディングで使用した2作品の音源、時刻付き歌詞、原画候補と15照合点を再使用。既存の実装と見直しなし、演出のみ、連続静止のみ、両方を比較。with は各ラベルの前者。空白は実際の字幕マスクで各幅中央の66%に画素があるか調べた。速度は手組みの同一カット表から試写と検証まで、同一機材で順序を替え各3回。表記は別原稿なし、他行から独立に1語ずつかなに戻し元の1行と一致するかを測定。",
+      "results": [
+        {
+          "metric": "initial_success",
+          "label": "自動初稿の見直しありとなし。見せ場の一致",
+          "unit": "checks",
+          "stat": "count",
+          "n": 15,
+          "with": 12,
+          "without": 6
+        },
+        {
+          "metric": "initial_held",
+          "label": "自動初稿の見直しありとなし。同じ絵の連続静止",
+          "unit": "件",
+          "stat": "count",
+          "n": 122,
+          "with": 0,
+          "without": 11
+        },
+        {
+          "metric": "initial_jump",
+          "label": "自動初稿の見直しありとなし。同じ絵で倍率が飛ぶ境界",
+          "unit": "件",
+          "stat": "count",
+          "n": 122,
+          "with": 0,
+          "without": 4
+        },
+        {
+          "metric": "initial_repeated",
+          "label": "自動初稿の見直しありとなし。同一原画が連続する境界",
+          "unit": "件",
+          "stat": "count",
+          "n": 122,
+          "with": 19,
+          "without": 19
+        },
+        {
+          "metric": "directed_success",
+          "label": "見せ場の指定後の見直しありとなし。見せ場の一致",
+          "unit": "checks",
+          "stat": "count",
+          "n": 15,
+          "with": 15,
+          "without": 15
+        },
+        {
+          "metric": "directed_held",
+          "label": "見せ場の指定後の見直しありとなし。同じ絵の連続静止",
+          "unit": "件",
+          "stat": "count",
+          "n": 122,
+          "with": 0,
+          "without": 14
+        },
+        {
+          "metric": "directed_jump",
+          "label": "見せ場の指定後の見直しありとなし。同じ絵で倍率が飛ぶ境界",
+          "unit": "件",
+          "stat": "count",
+          "n": 122,
+          "with": 0,
+          "without": 7
+        },
+        {
+          "metric": "directed_repeated",
+          "label": "見せ場の指定後の見直しありとなし。同一原画が連続する境界",
+          "unit": "件",
+          "stat": "count",
+          "n": 122,
+          "with": 21,
+          "without": 26
+        },
+        {
+          "metric": "intent_only",
+          "label": "演出見直しだけの場合の見せ場の一致",
+          "unit": "checks",
+          "stat": "count",
+          "n": 15,
+          "value": 12
+        },
+        {
+          "metric": "three_pins",
+          "label": "外れた3点を追加指定した追試の一致",
+          "unit": "checks",
+          "stat": "count",
+          "n": 15,
+          "value": 15
+        },
+        {
+          "metric": "ink_in_space",
+          "label": "空白幅の中央に描画あり。補正後と元の書体",
+          "unit": "件",
+          "stat": "count",
+          "n": 72,
+          "with": 0,
+          "without": 72
+        },
+        {
+          "metric": "intact_font",
+          "label": "全角空白を表示できる書体で同一の字形マスク",
+          "unit": "件",
+          "stat": "count",
+          "n": 69,
+          "value": 69
+        },
+        {
+          "metric": "still_1",
+          "label": "静止区間1。全画面指定とカメラのみで圧縮前に異なる画面の数",
+          "unit": "frames",
+          "stat": "count",
+          "n": 30,
+          "with": 1,
+          "without": 14
+        },
+        {
+          "metric": "still_2",
+          "label": "静止区間2。全画面指定とカメラのみで圧縮前に異なる画面の数",
+          "unit": "frames",
+          "stat": "count",
+          "n": 30,
+          "with": 1,
+          "without": 6
+        },
+        {
+          "metric": "proposed",
+          "label": "実曲の原文69行に拡張版と標準版が提示した箇所数",
+          "unit": "件",
+          "stat": "count",
+          "n": 69,
+          "with": 37,
+          "without": 27
+        },
+        {
+          "metric": "new_terms_five",
+          "label": "本編2曲71語での拡張最終版と初版。上位5件での元表記の復元",
+          "unit": "件",
+          "stat": "count",
+          "n": 71,
+          "with": 60,
+          "without": 60
+        },
+        {
+          "metric": "new_terms_top",
+          "label": "本編2曲71語での拡張最終版と初版。先頭候補での元表記の復元",
+          "unit": "件",
+          "stat": "count",
+          "n": 71,
+          "with": 52,
+          "without": 53
+        },
+        {
+          "metric": "quote_sync",
+          "label": "引用を合わせた案と歌詞だけを変更した案。1曲の見せ場の一致",
+          "unit": "checks",
+          "stat": "count",
+          "n": 7,
+          "with": 6,
+          "without": 4
+        },
+        {
+          "metric": "draft_v_55",
+          "label": "55カットの試写と検証。見直し導入後と導入前の同一手組み",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 3,
+          "with": 38.6611,
+          "without": 39.8943
+        },
+        {
+          "metric": "draft_b_55",
+          "label": "55カットの試写と検証。Orpheus 利用と FFmpeg 直組み",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 3,
+          "with": 38.6611,
+          "without": 67.2157
+        },
+        {
+          "metric": "draft_v_69",
+          "label": "69カットの試写と検証。見直し導入後と導入前の同一手組み",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 3,
+          "with": 50.3957,
+          "without": 50.1854
+        },
+        {
+          "metric": "draft_b_69",
+          "label": "69カットの試写と検証。Orpheus 利用と FFmpeg 直組み",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 3,
+          "with": 50.3957,
+          "without": 89.3246
+        },
+        {
+          "metric": "other_tracks",
+          "label": "原画未指定の追加音源でカットを変更しなかった件数。各音源で保存済み外部時刻ありとなしを合計",
+          "unit": "件",
+          "stat": "count",
+          "n": 1232,
+          "value": 1232
+        }
+      ],
+      "headline": "同じ初稿で見せ場は6/15から12/15、同じ絵で続く静止は11境界から0。全角空白72か所を補正。歌詞表記は人が選択。",
+      "limitations": [
+        "前回の比較を見て開発しており、15点は回帰確認。原画のIDまたはその瞬間のカメラが条件に合うかを比較した。演技・絵の内容、停止の長さや完成度はこれだけでは評価できない。",
+        "残り3点の時刻と絵を入力した追試と全点を指定した試写の一致は自動の結果と分けた。未確認素材の使用は試写に限定した。Mondoは保存済みの時刻だけを使用。",
+        "読みは辞書を使った機械的な加工で、表記は作者の選択。追加の2作品71語は原稿を既に見た上で、先行する301例とは表記・読みの重ならない語を選んだ追試。追加候補の初版と最終版で上位5件は横ばい。",
+        "速度の記録はカット表の用意後に限る。FFmpegの直接利用は字幕・カメラの描画や証跡の範囲が異なる。"
+      ],
+      "not_measured": [
+        "独立した制作者の評価、実消費トークン、修正を含めた制作総時間、歌唱の発音と同期、作品の最終採否、外部サービスの最新応答"
+      ],
+      "source": "docs/evaluations.md の「実曲2作品の演出と連続静止の見直しと字幕表記」。前回の計画は ebb30244。実作品の個別記録・映像はリポジトリ外。"
     }
   ]
 }

@@ -30,6 +30,9 @@ article.edited{border-color:#b97b21}.fields label{min-width:0}.fields input:inva
 #memo{width:min(28vw,380px)}#memoInfo{font-size:14px;padding:10px 14px;background:#f2e5cc;overflow-wrap:anywhere}
 #total{display:flex;flex-wrap:wrap;column-gap:1.1em}#total span{white-space:nowrap}
 @media(max-width:680px){#tools{gap:7px}#save{margin:0}#tools>select{width:100%}#timeline{height:40px}#timeline button{font-size:11px}input,select{font-size:16px}#pin{font-size:11px;letter-spacing:.05em}#total{font-size:13px}}
+#retakes{margin:12px 0;padding:14px;background:#f6f2e8;border-left:3px solid #9d7930;border-radius:4px;overflow-wrap:anywhere}
+#retakes summary{cursor:pointer;font-weight:700;font-size:15px}#retakes p{margin:.55em 0;font-size:14px}
+#retakes a{color:#245268}#retakes details{margin-top:10px}#retakes .sub{margin-top:12px}
 </style>
 </head>
 <body>
@@ -42,6 +45,7 @@ article.edited{border-color:#b97b21}.fields label{min-width:0}.fields input:inva
 <button id="save" disabled>変更案を保存</button></div>
 <div id="timeline" aria-label="パネルの長さ"></div>
 <p id="help">番号で場面を選べます。画像は原画の縮小見本です。照合は原案の登録情報に基づきます。人物の見た目や演技は目視で確認してください。変更案を edits.json に保存し、mv story revise で新しい版に反映して再検査します。採用にはテイク名が必要です。</p>
+<details id="retakes" hidden><summary></summary></details>
 <div id="notice" role="status" class="bad"></div>
 <div id="memoInfo" hidden></div>
 <p id="warnings" class="bad"></p><div id="empty" hidden>この条件に合うショットはありません。</div>
@@ -70,6 +74,33 @@ function issue(f){
  return [result,labels[f.code]||f.code,f.rule,f.asset,f.subject,f.field,f.tag,
   f.expected!==undefined?'指定 '+(f.op==='not'?'禁止 ':'')+display(f.expected):'',
   f.actual!==undefined?'実際 '+display(f.actual):'',f.source,f.asset_source,f.other_source].filter(Boolean).join(' · ');
+}
+const proposed=new Map();
+if(data.refinement){
+ const p=data.refinement,r=$('retakes'),wait=p.cues.filter(v=>v.defer);
+ r.hidden=false;
+ r.querySelector('summary').textContent='見直し案　'+p.edits.length+' カット変更　／　'+wait.length+' 件保留';
+ add(r,'p','時刻・採用は維持。同じ絵の連続静止 '+p.before.static+' → '+p.after.static+'　倍率の飛び '+p.before.zoom_jumps+' → '+p.after.zoom_jumps+'　同じ絵の境界 '+p.before.repeats+' → '+p.after.repeats);
+ for(const item of p.edits){
+   const parts=Object.entries(item.edits).map(([k,[x,y]])=>k==='move'?moves[x]+' → '+moves[y]:x+' → '+y);
+   const note=item.reason+'　'+parts.join(' / ');
+   proposed.set(item.shot,note);
+   const a=add(add(r,'p'),'a',item.panel+'　'+stamp(item.frame)+'秒　'+note);a.href='#'+item.shot;
+ }
+ if(p.cues.length)add(r,'h3','演出の根拠と保留');
+ for(const c of p.cues){
+   const label=c.defer?'保留　'+c.defer:(c.status==='matched'?'一致　':'提案　')+c.reason;
+   const where=c.lines?.length?'　歌詞 '+c.lines.join(' / '):'';
+   const span=c.span?'　目標 f'+c.frame+'　カット f'+c.span[0]+'〜'+(c.span[1]-1):'';
+   add(r,'p',c.panel+'　'+c.source+'　／　'+label+where+span+(c.scope?'　'+c.scope:''),c.defer?'pending':'');
+ }
+ if(p.remaining.length)add(r,'p','連続の目視確認　'+p.remaining.map(x=>'f'+x.frame).join('、'));
+ const todo=Object.entries(p.unverified);
+ if(todo.length){
+   const box=add(r,'details');
+   add(box,'summary','台帳で未確認の原画 '+todo.length+' 点　／　重複する使用先をまとめて表示');
+   for(const [name,shots] of todo)add(box,'p',name+'　'+shots.join(' / '));
+ }
 }
 $('title').textContent=brief.title;
 $('pin').textContent='ORPHEUS   /   STORYBOARD     '+pin.id+'   ·   世界設定 第'+pin.revision+'版';
@@ -101,6 +132,7 @@ function card(root,x){
  add(top,'span',status[x.status]+' ・ '+x.id);
  add(box,'div','f'+x.start+' - '+(x.end-1)+'　／　'+({panel:'場面開始',fixed:'固定時刻',music:'楽曲から提案'}[x.basis]),'sub');
  const marks=[...(brief.ranges||[]).filter(r=>x.ranges.includes(r.id)),...(brief.anchors||[]).filter(r=>x.anchors.includes(r.id))];
+ if(proposed.has(x.id))add(box,'div','見直し案　'+proposed.get(x.id),'notes');
  if(marks.length)add(box,'div',marks.map(r=>r.intent).join('\n'),'notes');
  for(const l of brief.lyrics||[])if(data.lines[x.id].includes(l.id))add(box,'div',l.text,'lyric');
  if(data.deferred[x.id])add(box,'p','採用保留　照合欄を確認してください','pending');

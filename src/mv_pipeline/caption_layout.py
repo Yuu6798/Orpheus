@@ -3,7 +3,8 @@ from collections.abc import Iterable
 from typing import cast
 
 
-def check_glyphs(font, characters):
+def _glyph_problems(font, characters, *, draft=False):
+    """Check the painted mask. A font can map a space to an inked .notdef box."""
     # A missing glyph often has a nonempty bounding box (the .notdef rectangle).
     def mask_bytes(mask) -> bytes:
         # Pillow exposes single-channel glyphs as an indexed sequence of bytes.
@@ -12,8 +13,48 @@ def check_glyphs(font, characters):
     missing = font.getmask(chr(0x10FFFF))
     for char in sorted(characters):
         mask = font.getmask(char)
-        if not mask.getbbox() or (mask.size == missing.size and mask_bytes(mask) == mask_bytes(missing)):
-            raise ValueError(f"font has no distinct glyph for {char!r} (U+{ord(char):04X})")
+        if draft and char.isspace():
+            if mask.getbbox() or font.getlength(char) <= 0:
+                yield char, "transparent_em" if char == "\u3000" else "unsupported_space"
+        elif not mask.getbbox() or (mask.size == missing.size and mask_bytes(mask) == mask_bytes(missing)):
+            yield char, "missing"
+
+
+def check_glyphs(font, characters):
+    for char, _ in _glyph_problems(font, characters):
+        raise ValueError(f"font has no distinct glyph for {char!r} (U+{ord(char):04X})")
+
+
+def glyph_audit(font, lines):
+    """Report positions in the source string, before line wrapping or tab expansion."""
+    lines = list(lines)
+    chars = {c for _, text in lines for c in text if c.splitlines() == [c]}
+    if any("\t" in text for _, text in lines):
+        chars.discard("\t")
+        chars.add(" ")
+    problems = dict(_glyph_problems(font, chars, draft=True))
+    report: dict = {"checked": len(chars), "missing": [], "transparent_em": []}
+    for key, text in lines:
+        for column, c in enumerate(text, 1):
+            actual = " " if c == "\t" else c
+            reason = problems.get(actual)
+            if reason:
+                entry = {"line": key, "column": column, "code": f"U+{ord(actual):04X}", "reason": reason}
+                report["transparent_em" if reason == "transparent_em" else "missing"].append(entry)
+    return report
+
+
+def require_glyphs(report):
+    if missing := report["missing"]:
+        where = "、".join(f"{r['line']} の {r['column']} 文字目 ({r['code']})" for r in missing[:5])
+        raise ValueError(f"字形または空白幅が不正です。{len(missing)} 箇所。{where}")
+
+
+def gap_note(report):
+    if not report or not report["transparent_em"]:
+        return ""
+    count = len(report["transparent_em"])
+    return f"全角空白 U+3000 を {count} 箇所検出。横書きは 1 字幅の透明な余白、縦書きは空きマスで表示。原文は維持。"
 
 
 def split_caption(text, measure, available):

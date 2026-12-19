@@ -31,7 +31,7 @@ def _rules(world, panel, ranges):
                 }
 
 
-def _character_checks(report, world, entities, panel, primary, selected, ranges):
+def character_checks(report, world, entities, panel, primary, selected, ranges):
     subjects = set(panel["subjects"])
     required = set(panel.get("required", []))
     for source in [panel, *ranges]:
@@ -270,7 +270,7 @@ def check(ledger, board):
             if not files[asset_id]:
                 note("error", "asset_digest", asset=asset_id)
         selected = ([primary] if primary else []) + [assets[i] for i in refs if i != aid or not primary]
-        _character_checks(note, world, entities, panel, primary, selected, ranges)
+        character_checks(note, world, entities, panel, primary, selected, ranges)
     if previous != n:
         add("error", "song_end", expected=n, actual=previous)
     for frame in sorted(planner.mandatory(data) - (starts | {n})):

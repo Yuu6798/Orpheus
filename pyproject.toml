@@ -15,6 +15,8 @@ dependencies = ["jsonschema==4.26.0", "Pillow==13.0.0", "numpy==2.3.5", "imageio
 [project.optional-dependencies]
 analysis = ["librosa==0.11.0", "numba==0.63.1", "llvmlite==0.46.0"]
 fx = ["opencv-python-headless==5.1.0.95"]
+# ローカルの日本語表記候補。通常の計画・作画・字幕出力には不要。
+japanese = ["Janome==0.5.0", "wordfreq==3.1.1"]
 # 自作の 3D モデリングツール（tools/model3d。Orpheus とはファイルと記録で接続する外部ツール。docs/model3d.md）
 model3d = ["orpheus-model3d==0.1.0"]
 
@@ -43,7 +45,7 @@ include = [
     "/src/**/*.py", "/src/**/*.json", "/contracts/*.schema.json", "/prompts/*.md",
     "/src/mv_pipeline/song_review.html", "/src/mv_pipeline/song_review.mjs",
     "/src/mv_pipeline/cue_editor.html", "/src/mv_pipeline/cue_editor.mjs",
-    "/src/mv_pipeline/story/review.html",
+    "/src/mv_pipeline/story/review.html", "/src/mv_pipeline/story/kanji.html",
     "/docs/**/*.md", "/tools/model3d/pyproject.toml", "/tools/model3d/src/**/*.py",
     "/tools/model3d/LICENSE", "/tools/model3d/backends/standin_initial_model.py",
     "/tools/model3d/src/**/*.json", "/uv.lock",

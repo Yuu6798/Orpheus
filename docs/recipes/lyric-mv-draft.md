@@ -1,6 +1,6 @@
 # 歌詞付き MV の下書き（`mv fx draft`）
 
-試写用MP4（実験機能）。Node・ブラウザー不要。
+試写MP4（実験）。Node・ブラウザー不要。
 
 ```sh
 uv sync --locked --extra fx
@@ -8,13 +8,13 @@ uv run --no-sync mv fx draft MATERIAL WORK --sheet-only --placement-pages --brie
 uv run --no-sync mv fx draft MATERIAL WORK --review --brief --audio-bitrate 320k --encode-preset faster --crf 15
 ```
 
-`WORK` は素材外。配布版は `orpheus-mv fx`。音と絵なら [mv song](../song.md)、納品は [本制作](lyric-mv.md)。
+`WORK` は素材外。配布版 `orpheus-mv fx`。音と絵は [mv song](../song.md)、納品は [本制作](lyric-mv.md)。
 
-1. `layout.jpg` で顔と見せ場を確認。水色は上下、黄は縦書き、太枠が現在位置。図のみは `--placement-map`、両指定なしは字幕入り。
-2. `layout.01.jpg` 等（最大6枚）で4配置。`!` は保護枠と重複、`N/A` は描画不可。旧ページがあれば別の出力先へ。
-3. 書き出しに `--place-lines vertical-right P01 P02 --place-lines top P03` 等を追加。ID重複不可、配置JSONより優先。標準圧縮は末尾2指定を外す。
+1. `layout.jpg` で顔・見せ場を確認。水色は上下、黄は縦書き、太枠が現在位置。図のみは `--placement-map`、両指定なしで字幕。
+2. `layout.01.jpg` 等（最大6枚）で4配置。`!` は保護枠と重複、`N/A` は描画不可。既存時は別の出力先へ。
+3. 出力時に `--place-lines vertical-right P01 P02 --place-lines top P03` 等を追加。IDは一意、配置JSONより優先。標準圧縮は末尾2指定を外す。
 
-圧縮前の出入りは `CHECK/layout.jpg`（開始・中央・最後、最大36行。動画・音声は未検査）。
+圧縮前の出入り `CHECK/layout.jpg`（開始・中央・最後、最大36行。動画・音声は未検査）。
 
 ```sh
 uv run --no-sync mv fx draft MATERIAL CHECK --sheet-only --motion-sheet --brief --show-lines P02 --place-lines vertical-right P02
@@ -22,11 +22,11 @@ uv run --no-sync mv fx draft MATERIAL CHECK --sheet-only --motion-sheet --brief 
 
 配置図・比較・目盛りは別実行。通常はJSON、`--brief` は短文（先頭36行）。`@C`・`@L` はカット・行番号。`--show-lines` は行IDで抜粋。全行検査。
 
-**歌詞をログに出せる場合**は配置確認に `--show-cues`。カット・歌詞（＊サビ）各36件。コマ区間と入力秒（カットは開始と切替長、歌詞は開始以上終了未満）。`notes` は各4件、行指定で省略。`focus` は表示のみ。続きや独自欄は素材を参照。
+**歌詞のログ可なら**配置確認に `--show-cues`。カット・歌詞（＊サビ）各36件。コマ区間と入力秒（カットは開始と切替長、歌詞は開始以上終了未満）。`notes` は各4件、行指定で省略。`focus` は表示のみ。続き・独自欄は素材に記載。
 
 ## 試写の確認とコピー
 
-- 全編復号で形式・尺・コマ数を検査。`--review` は MP4 からカット `draft.jpg`（最大36枠）、歌詞 `draft.lyrics.jpg`（開始・中央・最後、最大36行）を抜粋。指定なしは圧縮前のカット一覧のみ。
+- 全編復号で形式・尺・コマ数を検査。`--review` は MP4 からカット `draft.jpg`（最大36枠）、歌詞 `draft.lyrics.jpg`（開始・中央・最後、最大36行）を抜粋。既定は圧縮前のカット一覧。
 - つなぎは `--review --cut-sheet`。`draft.cuts.jpg` に先頭・末尾（IN・END）とフェードの中間・最終・直後（MIX・FADE・CLEAR）。最大36カットを均等抜粋。`f` は0始まり。同じコマは1枠。1コマのフェードはMIXなし。対応は `review.cut_samples`。
 - `review` は縁なし最小字高、波形相関（無音等は `null`）と実効値比（48 kHz ステレオ共通区間）。顔・可読性は目視、動き・同期は再生で確認。
 - 動画・報告書・一覧を照合、空の `OUT` に `draft.mp4` と `report.json` を複製。送信・再圧縮・素材再検査なし。パス入りの `draft.evidence.json` は作業用。
@@ -39,9 +39,9 @@ uv run --no-sync mv fx draft-copy WORK OUT --receipt --note "同期は試聴待�
 
 ## 素材をそろえる
 
-`MATERIAL` に `audio.wav`（PCM）、画像、下記2表、`fonts/` に書体1つ（ttf/otf/ttc）。`--font FONT` も可。各表のIDは一意。
+`MATERIAL` に `audio.wav`（PCM）、画像、下記2表、`fonts/` に書体1つ（ttf/otf/ttc）。`--font FONT` も可。IDは各表で一意。[漢字と静止](../story.md)
 
-`cuts.json` は 0 秒始まり。
+`cuts.json`は0秒始まり。
 
 ```json
 {"size":[1280,720],"fps":24,"cuts":[

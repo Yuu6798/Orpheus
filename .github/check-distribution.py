@@ -50,7 +50,7 @@ def check_wheel(path):
         pages = {
             "mv_pipeline/song_review.html", "mv_pipeline/song_review.mjs",
             "mv_pipeline/cue_editor.html", "mv_pipeline/cue_editor.mjs",
-            "mv_pipeline/story/review.html",
+            "mv_pipeline/story/review.html", "mv_pipeline/story/kanji.html",
         }
         # Check the required resources even if the build omitted a page entirely.
         for entry in sorted(pages):
@@ -107,6 +107,17 @@ def check(tmp):
                "--out", "発音と文字")["result"]
     assert (cues["mora"], cues["glyphs"]) == (6, 5)
     assert "function mount(" in (tmp / cues["editor"]).read_text(encoding="utf-8")
+    lyrics = ROOT / "examples/story/spelling.txt"
+    words = run("mv", "--response-json", "story", "kanji", str(lyrics), "表記確認")["result"]
+    report = json.loads((tmp / words["report"]).read_text(encoding="utf-8"))
+    assert [r["options"][0] for r in report["candidates"][:3]] == ["橋", "端", "箸"]
+    assert "歌詞の表記を確認" in (tmp / words["review"]).read_text(encoding="utf-8")
+    choices = {"report": report["digest"], "selected": [{"id": report["candidates"][0]["id"], "text": "橋"}]}
+    (tmp / "choices.json").write_text(json.dumps(choices), encoding="utf-8")
+    edited = run("mv", "--response-json", "story", "apply-kanji", str(lyrics), words["report"],
+                 "choices.json", "selected.txt")["result"]
+    assert edited["applied"] == 1
+    assert (tmp / "selected.txt").read_text(encoding="utf-8") == lyrics.read_text(encoding="utf-8").replace("はし", "橋", 1)
     project = "合成 Demo"
     assert run("mv", "--response-json", "demo", project, "--width", "640", "--height", "360")["ok"]
     assert run("mv", "--response-json", "validate", project)["result"]["valid"]

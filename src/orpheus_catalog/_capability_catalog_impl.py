@@ -115,6 +115,9 @@ MV_OVERRIDES = {
 
 # まとまりの見出しの別名に足す、命令ごとの別名と入口の資料（目的の言い方から、その命令とレシピを先に引けるように）
 MV_COMMAND_OVERRIDES = {
+    ("story", "refine"): {"aliases": ["同じ絵の連続静止", "絵コンテの見直し", "演出意図の反映", "歌詞と原画の対応"]},
+    ("story", "kanji"): {"aliases": ["漢字変換", "漢字候補", "歌詞の表記揺れ", "同音異義語", "かな漢字変換", "誤変換の検出"]},
+    ("story", "apply-kanji"): {"aliases": ["選択した漢字を反映", "歌詞の表記変更を適用"]},
     ("fx", "demo"): {"aliases": ["FXのデモ素材"]},
     ("dance", "demo"): {"aliases": ["ダンスのデモ"]},
     ("gate", "demo"): {"aliases": ["gateのデモ"]},
@@ -290,6 +293,10 @@ class _ModelOverride(TypedDict, total=False):
 
 
 MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
+    ("story", "refine"): {"network": "never", "external_process": "never"},
+    ("story", "kanji"): {"network": "never", "external_process": "never",
+                         "network_note": "拡張候補を使う場合だけ japanese extra を事前に導入。原稿と辞書は端末で照合する"},
+    ("story", "apply-kanji"): {"network": "never", "external_process": "never"},
     ("workflow", "prepare"): {"network": "never", "external_process": "never",
                               "external_process_note": "選択したローカル記録と素材を照合し設定を書く。描画・検品は次の操作として返す"},
     ("init",): {"external_process": "always", "tools": ["ffmpeg"],

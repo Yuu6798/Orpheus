@@ -20,7 +20,7 @@ def read_board(path):
     return load(path / "board.json" if path.is_dir() else path)
 
 
-def _store(ledger, board, report, out, thumbnails=None, *, patch=None):
+def _store(ledger, board, report, out, thumbnails=None, *, patch=None, original=None):
     from .viewer import render
 
     with new_directory(out) as tmp:
@@ -33,6 +33,10 @@ def _store(ledger, board, report, out, thumbnails=None, *, patch=None):
         else:
             atomic_json(tmp / "board.json", board)
         atomic_json(tmp / "check.json", report)
+        if original is not None:
+            from .common import write_new
+
+            write_new(tmp / "before.json", original, compact=True)
         if patch is not None:
             atomic_json(tmp / "changes.json", patch)
         render(ledger, board, report, tmp, thumbnails=thumbnails)
@@ -95,8 +99,14 @@ def prepare(ledger, data, analysis, revision=None, keep=None, *, advice=None, pr
     return seal(board)
 
 
-def plan(ledger, data, analysis, out, revision=None, keep=None, *, advice=None, profile=None, thumbnails=None):
+def plan(ledger, data, analysis, out, revision=None, keep=None, *, advice=None, profile=None, thumbnails=None,
+         refine=None, hints=None):
+    require(refine is not None or hints is None, "--hints には --refine intent または both が必要です")
     board = prepare(ledger, data, analysis, revision, keep, advice=advice, profile=profile)
+    if refine is not None:
+        from .refine import refine as suggest
+
+        return suggest(ledger, board, out, only=refine, hints=hints, thumbnails=thumbnails)
     return _store(ledger, board, check(ledger, board), out, thumbnails)
 
 

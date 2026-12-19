@@ -1,6 +1,7 @@
 """Bounded text views of the draft command. The full JSON evidence stays on disk."""
 from pathlib import Path
 
+from ..caption_layout import gap_note
 from .draft_input import PAN_TRAVEL, ZOOM_DELTA
 
 
@@ -111,6 +112,8 @@ def preview(result):
                  f"全{result['checked_lines']}行の配置を確認。動画・音声は未検査"]
     else:
         lines = [f"配置のみ {result['sheet']} / 抜粋 {tiles} 枠 / 確認対象 {result['checked_lines']} 行"]
+    if note := gap_note(result.get("font_review")):
+        lines.append(note)
     lines.extend(result.get("cue_list", ()))
     selection = set(result.get("show_lines", ()))
     if selection:
@@ -169,6 +172,8 @@ def delivery(result):
         f"全{len(lyrics)}行 描画区間一致 [ceil(開始×fps),ceil(終了×fps)) / {result['lyric_motion']} / "
         f"保護枠と重なる区間 {overlaps} / 顔・同期は要確認",
     ]
+    if note := gap_note(result.get("font_review")):
+        lines.append(note)
     if "review" in result:
         data = result["review"]
         audio, heights = data["audio"], data["min_ink_height_px"]
