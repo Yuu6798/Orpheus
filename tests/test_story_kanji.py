@@ -172,6 +172,7 @@ def test_local_dictionary_and_inflection():
     pytest.importorskip("wordfreq")
     rows = answers("扉をひらいて　はしる　走れはしない", extended=True)
     assert any(r["options"][0] == "走る" for r in rows)
+    assert not any("性" in r["options"] for r in answers("君のせいじゃない", extended=True))
     assert all("飛来" not in r["options"] and "市内" not in r["options"] for r in rows)
 
 
@@ -179,6 +180,12 @@ def test_single_character_context_does_not_split_longer_reading():
     assert [(r["source"], r["options"][0]) for r in answers("あのひとを")] == [("ひと", "人")]
     assert not any(r["source"] == "ひと" for r in answers("ひととき"))
     assert answers("あのひの空")[0]["options"][0] == "日"
+
+
+def test_first_person_and_modifier_boundaries():
+    assert [r["options"][0] for r in answers("ぼくたちの　ほんとうの声")] == ["僕たち", "本当"]
+    assert [r["options"][0] for r in answers("わたしたちの　おれない花")] == ["私たち"]
+    assert answers("すこしずつ")[0]["options"][0] == "少し"
 
 
 def test_extended_preserves_pronouns_and_grammatical_endings():

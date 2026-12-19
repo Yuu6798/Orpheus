@@ -77,6 +77,14 @@ def _path(s, direct, reverse, connect, freq):
                     # Avoid rare homophones splitting a longer, common reading.
                     frequency = max(freq.get(word, 0), freq.get(base, 0))
                     v += 500 if frequency >= 1e-6 else 1200 if frequency >= 1e-8 else 3800
+                    if (
+                        len(part) >= 4
+                        and frequency >= 1e-7
+                        and len(KANJI.findall(word)) >= 2
+                        and (not i or s[i - 1] in "のはがとをにもでへや")
+                    ):
+                        # A compound reading should not become a short noun plus a stray particle.
+                        v -= 1800
                     if pos.startswith("名詞") and re.match(r"れる|せる|ました|ます|ない|たい|ずに", s[j:]):
                         v += 4200
                 if right not in states[j] or v < states[j][right][0]:
@@ -107,7 +115,7 @@ def _conflict(chunk, start, end, tokens):
         if (lo, hi) == (start, end):
             if pos.startswith("名詞,代名詞") and not before.endswith("の"):
                 return True
-            if pos.startswith(("接続詞", "助詞", "助動詞", "連体詞")):
+            if pos.startswith(("接続詞", "助詞", "助動詞", "連体詞")) and not after.startswith(("を", "が", "の")):
                 return True
         elif hi == end and len(word) <= 4:
             if pos.startswith("助動詞") and word.endswith("たい"):
@@ -117,6 +125,8 @@ def _conflict(chunk, start, end, tokens):
             if (
                 pos.startswith("助詞")
                 and other[0] in ("ね", "か", "は")
+                and not after.startswith(("を", "が", "の"))
+                and not (len(word) == 2 and after)
                 and any(
                     a == start and b == lo and v[4].startswith(("副詞", "助詞", "助動詞", "名詞,代名詞"))
                     for a, b, v, _ in tokens
@@ -129,6 +139,8 @@ def _conflict(chunk, start, end, tokens):
 def _safe(chunk, lo, hi, direct):
     word = chunk[lo:hi]
     if word == "いま" and chunk[hi:].startswith(("さら", "まで", "すぐ", "すこし")):
+        return False
+    if word == "そう" and chunk[hi:].startswith(("だ", "な", "に")):
         return False
     if word == "たま" and chunk[hi:].startswith("に"):
         return False
@@ -146,6 +158,12 @@ def _safe(chunk, lo, hi, direct):
         "もの",
         "ため",
         "よう",
+        "せい",
+        "わけ",
+        "まま",
+        "つもり",
+        "ほど",
+        "いまさら",
     ):
         return False
     if word == "ひと" and hi < len(chunk) and KANJI.match(chunk[hi]):
@@ -165,7 +183,14 @@ def _candidates(chunk, offset, resources, known):
         word = chunk[i:j]
         if not converted and (
             word not in reverse
-            or not entry[4].startswith(_CONTENT)
+            or not (
+                entry[4].startswith(_CONTENT)
+                or entry[4].startswith("副詞")
+                and len(word) >= 3
+                or entry[4].startswith("名詞,非自立")
+                and i > 0
+                and chunk[i - 1] == "の"
+            )
             or len(word) < 3
             and entry[4].startswith("副詞")
         ):
@@ -204,7 +229,7 @@ def _candidates(chunk, offset, resources, known):
             minimum = 1e-7
             # Inflected hiragana forms often outnumber any individual spelling.
             if not entry[4].startswith(("動詞,自立", "形容詞,自立")):
-                minimum = max(minimum, 1.5 * freq.get(word, 0))
+                minimum = max(minimum, (0.7 if i and chunk[i - 1] == "の" else 1.5) * freq.get(word, 0))
             elif entry[6] not in ("基本形", "仮定形"):
                 minimum = max(minimum, freq.get(word, 0))
             if freq.get(top, 0) <= minimum:
