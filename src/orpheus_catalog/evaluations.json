@@ -6241,6 +6241,330 @@
         "独立した制作者の評価、実消費トークン、修正を含めた制作総時間、歌唱の発音と同期、作品の最終採否、外部サービスの最新応答"
       ],
       "source": "docs/evaluations.md の「実曲2作品の演出と連続静止の見直しと字幕表記」。前回の計画は ebb30244。実作品の個別記録・映像はリポジトリ外。"
+    },
+    {
+      "id": "eval.story.prepare.2026-12-19",
+      "date": "2026-12-19",
+      "recorded_on": "2026-12-19",
+      "kind": "records_review",
+      "question": "通常の下書きで絵コンテ処理は走るか。音源・台本・台帳から初稿を作るとき、同じ出力と検査を保ち、配置確認までと試写までの処理時間や入力・出力を減らせるか。",
+      "targets": [
+        "mv.story.prepare",
+        "mv.story.analyze",
+        "mv.story.plan",
+        "mv.story.draft",
+        "mv.fx.draft"
+      ],
+      "design": "同じ Windows PC 上で既存の実曲2曲。現行版 666d6fa1 の story analyze、plan、draft、fx draft の配置確認と動画を、改善版の story prepare と fx draft に変更。with は改善版、without は現行版。各曲で拍情報ありと WAV からの解析を各4組、先行する版を交互に変更。出力先は毎回新規。秒は各 CLI の起動から正常終了までの実時間を合計。公表する短縮率は組ごとの比率の中央値。コマンド文字列、標準出力と標準エラーを o200k_base で個別に数えた。既存カット表から配置と動画だけの場合は導入前・現行・改善版の3版を同じ回で比較。初回と追試はそれぞれ各曲6組。補足で、改善版を既存のカット表、台本と拍情報、台本と解析結果から配置まで全6順で実行。追加秒は同じ回のカット表からの直接利用との差。",
+      "results": [
+        {
+          "metric": "existing_first_pre_55",
+          "label": "カット表あり・初回・55カット。導入前から改善版への短縮秒数",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 2.9979
+        },
+        {
+          "metric": "existing_first_base_55",
+          "label": "カット表あり・初回・55カット。現行版から改善版への短縮秒数",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 2.4629
+        },
+        {
+          "metric": "existing_first_pre_69",
+          "label": "カット表あり・初回・69カット。導入前から改善版への短縮秒数",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 4.6911
+        },
+        {
+          "metric": "existing_first_base_69",
+          "label": "カット表あり・初回・69カット。現行版から改善版への短縮秒数",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 4.7375
+        },
+        {
+          "metric": "existing_follow_pre_55",
+          "label": "カット表あり・追試・55カット。導入前から改善版への短縮秒数",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 2.6771
+        },
+        {
+          "metric": "existing_follow_base_55",
+          "label": "カット表あり・追試・55カット。現行版から改善版への短縮秒数",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 2.5507
+        },
+        {
+          "metric": "existing_follow_pre_69",
+          "label": "カット表あり・追試・69カット。導入前から改善版への短縮秒数",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 2.32
+        },
+        {
+          "metric": "existing_follow_base_69",
+          "label": "カット表あり・追試・69カット。現行版から改善版への短縮秒数",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 2.2355
+        },
+        {
+          "metric": "overhead_grid_55",
+          "label": "55カット。台本と拍情報から始めた場合に既存カット表からの直接利用より増えた時間",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 2.5932
+        },
+        {
+          "metric": "overhead_analysis_55",
+          "label": "55カット。台本と解析結果から始めた場合に既存カット表からの直接利用より増えた時間",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 1.6663
+        },
+        {
+          "metric": "overhead_grid_69",
+          "label": "69カット。台本と拍情報から始めた場合に既存カット表からの直接利用より増えた時間",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 2.561
+        },
+        {
+          "metric": "overhead_analysis_69",
+          "label": "69カット。台本と解析結果から始めた場合に既存カット表からの直接利用より増えた時間",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 6,
+          "value": 1.4358
+        },
+        {
+          "metric": "grid_prepare_55",
+          "label": "拍情報あり・55カット。配置まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 5.8937,
+          "without": 13.4702
+        },
+        {
+          "metric": "grid_full_55",
+          "label": "拍情報あり・55カット。動画検査まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 40.7799,
+          "without": 48.8911
+        },
+        {
+          "metric": "grid_cli_55",
+          "label": "拍情報あり・55カット。コマンドと出力",
+          "unit": "tokens",
+          "stat": "median",
+          "n": 4,
+          "with": 822.0,
+          "without": 2477.0
+        },
+        {
+          "metric": "grid_prepare_69",
+          "label": "拍情報あり・69カット。配置まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 6.1159,
+          "without": 11.6393
+        },
+        {
+          "metric": "grid_full_69",
+          "label": "拍情報あり・69カット。動画検査まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 43.3466,
+          "without": 51.3407
+        },
+        {
+          "metric": "grid_cli_69",
+          "label": "拍情報あり・69カット。コマンドと出力",
+          "unit": "tokens",
+          "stat": "median",
+          "n": 4,
+          "with": 882.0,
+          "without": 2554.0
+        },
+        {
+          "metric": "wav_prepare_55",
+          "label": "WAV から・55カット。配置まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 12.3802,
+          "without": 19.9039
+        },
+        {
+          "metric": "wav_full_55",
+          "label": "WAV から・55カット。動画検査まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 45.5577,
+          "without": 54.844
+        },
+        {
+          "metric": "wav_cli_55",
+          "label": "WAV から・55カット。コマンドと出力",
+          "unit": "tokens",
+          "stat": "median",
+          "n": 4,
+          "with": 829.0,
+          "without": 2488.0
+        },
+        {
+          "metric": "wav_prepare_69",
+          "label": "WAV から・69カット。配置まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 13.67,
+          "without": 19.4179
+        },
+        {
+          "metric": "wav_full_69",
+          "label": "WAV から・69カット。動画検査まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 49.5843,
+          "without": 56.9277
+        },
+        {
+          "metric": "wav_cli_69",
+          "label": "WAV から・69カット。コマンドと出力",
+          "unit": "tokens",
+          "stat": "median",
+          "n": 4,
+          "with": 884.0,
+          "without": 2581.0
+        },
+        {
+          "metric": "reuse_prepare_55",
+          "label": "解析再利用・55カット。配置まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 4.6856,
+          "without": 11.731
+        },
+        {
+          "metric": "reuse_cli_55",
+          "label": "解析再利用・55カット。コマンドと出力",
+          "unit": "tokens",
+          "stat": "median",
+          "n": 4,
+          "with": 304.0,
+          "without": 1775.0
+        },
+        {
+          "metric": "reuse_prepare_69",
+          "label": "解析再利用・69カット。配置まで",
+          "unit": "seconds",
+          "stat": "median",
+          "n": 4,
+          "with": 5.09,
+          "without": 10.1507
+        },
+        {
+          "metric": "reuse_cli_69",
+          "label": "解析再利用・69カット。コマンドと出力",
+          "unit": "tokens",
+          "stat": "median",
+          "n": 4,
+          "with": 344.0,
+          "without": 1827.0
+        },
+        {
+          "metric": "prepare_time_reduction",
+          "label": "配置までの時間。各組の減少率（0〜1）",
+          "unit": "ratio",
+          "stat": "median",
+          "n": 16,
+          "value": 0.433268
+        },
+        {
+          "metric": "draft_time_reduction",
+          "label": "動画検査までの時間。各組の減少率（0〜1）",
+          "unit": "ratio",
+          "stat": "median",
+          "n": 16,
+          "value": 0.141165
+        },
+        {
+          "metric": "io_tokens_reduction",
+          "label": "動画検査までの入出力量。各組の減少率（0〜1）",
+          "unit": "ratio",
+          "stat": "median",
+          "n": 16,
+          "value": 0.662149
+        },
+        {
+          "metric": "readback_tokens_reduction",
+          "label": "改善版で配置一覧を再読込した場合の入出力量。各組の減少率（0〜1）",
+          "unit": "ratio",
+          "stat": "median",
+          "n": 16,
+          "value": 0.147277
+        },
+        {
+          "metric": "elapsed_wins",
+          "label": "動画検査までの実時間で短縮",
+          "unit": "組",
+          "stat": "count",
+          "n": 16,
+          "value": 16
+        },
+        {
+          "metric": "unchanged_movies",
+          "label": "MP4、絵コンテ、素材、配置見本と検査項目が一致",
+          "unit": "組",
+          "stat": "count",
+          "n": 16,
+          "value": 16
+        },
+        {
+          "metric": "unchanged_plans",
+          "label": "追加音源で計画・見直し・検査が一致した条件数",
+          "unit": "件",
+          "stat": "count",
+          "n": 26,
+          "value": 26
+        }
+      ],
+      "headline": "実曲2曲で台本から試写・全編検査までの操作を5回から2回に集約。16組中16組で短縮。各組の変化率の中央値で所要時間は14.1%減、CLI のテキスト量は66.2%減。",
+      "limitations": [
+        "2曲とも以前の評価に使用した素材。独立した制作者の比較ではない。既知の見せ場の照合は回帰確認。未確認の素材を試写に限定して扱った。",
+        "CPU負荷、実行順、OSのキャッシュで時間が変わる。出力の使い回しはせず、初回のライブラリ導入と一度だけ行われるコンパイルは対象外。通常の下書きはカット表が既にある。",
+        "トークンは CLI のテキスト量。出力の格納先や読む範囲に依存する。現行版の配置一覧を改善版でも読み直す感度分析は本測定と分けた。",
+        "準備だけを別途 Windows で各条件1回測定すると、6条件のいずれでも Python のピークメモリが約5〜25 MiB、合計 CPU 時間が約6〜25％増えた。ピークは各プロセスの最大ワーキングセットのうち最大の値。動画の生成や外部プロセスは含めていない。"
+      ],
+      "not_measured": [
+        "モデルの請求トークン、画像の読込費、操作間の思考・人による修正、台帳と台本の準備や作品採用を含む総制作時間、歌唱との同期と作品の評価"
+      ],
+      "source": "docs/evaluations.md の「台本からの試写と既存カット表での下書きにかかる時間と入出力」。実素材・個別ログ・試写はリポジトリ外。"
     }
   ]
 }

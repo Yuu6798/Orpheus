@@ -131,7 +131,7 @@ uv run --no-sync mv story check projects/story/ledger projects/story/compare/bal
 uv run --no-sync mv story prepare projects/story/ledger projects/story/brief.json projects/story/song.wav projects/story/first --analysis projects/story/adaptive/analysis.json --profile balanced --refine both --font projects/story/caption.ttf --provisional
 ```
 
-`projects/story/first/board/index.html` と `projects/story/first/sheet/layout.jpg` を確認します。[新しい曲での使い方と試写への進み方](docs/story.md#mv-story-prepare-で初稿を字幕配置まで作る)も参照してください。
+`projects/story/first/board/index.html` と `projects/story/first/sheet/layout.jpg` を確認します。[新しい曲での使い方と試写への進み方](docs/story.md#mv-story-prepare-で初稿を字幕配置まで作る)と[実曲2曲での時間・入出力の比較](docs/evaluations.md#台本からの試写と既存カット表での下書きにかかる時間と入出力)を参照できます。
 
 `story check` と `story prepare` は、`errors: 0` でもカットが提案の段階なら `ready: false` を返します。採用するテイクは人が決めます。
 
