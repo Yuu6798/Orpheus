@@ -49,6 +49,14 @@ def _story_parser(commands):
         revision=True,
     )
     plan.add_argument("--keep", type=Path, help="同一案件・音源・台帳版の採用ショットを保持する")
+    modes = ("intent", "continuity", "both")
+    plan.add_argument("--refine", choices=modes, help="演出文・連続静止・両方の見直しを別版で提案")
+    refine = add("refine", "絵コンテの歌詞と演出の対応、同じ絵の連続静止を見直す", "ledger", "board", "out")
+    refine.add_argument("--only", choices=modes, default="both", help="演出文、連続、両方を選択")
+    refine.add_argument("--start", type=int, default=0, help="変更対象の開始コマ")
+    refine.add_argument("--end", type=int, help="変更対象の終了コマ（含まない）")
+    for cmd in (plan, refine):
+        cmd.add_argument("--hints", type=Path, help="演出提案に使う画像ラベルと引用の歌詞行の補足 JSON")
     compare = add(
         "compare",
         "同じ原音と指定で標準・余韻・律動の3案を作り、検査と比較を行う",
@@ -106,8 +114,13 @@ def _story_parser(commands):
     )
     draft.add_argument("--provisional", action="store_true", help="未確認や仮割りを含む試写を明示的に許可する")
     draft.add_argument("--font", type=Path, required=True)
-    draft.add_argument("--freeze-frame", action="append", default=[], metavar="STILL_ID",
-                       help="指定した静止範囲で字幕も固定。端の重なりは試写の表示時刻を調整（反復可）")
+    draft.add_argument(
+        "--freeze-frame",
+        action="append",
+        default=[],
+        metavar="STILL_ID",
+        help="指定した静止範囲で字幕も固定。端の重なりは試写の表示時刻を調整（反復可）",
+    )
     evidence = add(
         "evidence", "既存の映像に対して指定静止区間の画面差と時刻を測る", "ledger", "board", "video", "out"
     )
@@ -186,11 +199,26 @@ def story_command(a):
         return result
     if action == "plan":
         result = boards.plan(
-            ledger, load(a.brief), load(a.analysis), a.out, a.revision, a.keep, advice=advice, profile=a.profile
+            ledger,
+            load(a.brief),
+            load(a.analysis),
+            a.out,
+            a.revision,
+            a.keep,
+            advice=advice,
+            profile=a.profile,
+            refine=a.refine,
+            hints=load(a.hints) if a.hints else None,
         )
         a.failed = int(bool(result["errors"]))
         return result
     board = boards.read_board(a.board)
+    if action == "refine":
+        from ..story.refine import refine
+
+        return refine(
+            ledger, board, a.out, only=a.only, start=a.start, end=a.end, hints=load(a.hints) if a.hints else None
+        )
     if action == "replan":
         from ..story.replan import replan
 

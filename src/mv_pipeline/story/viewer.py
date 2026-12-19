@@ -63,6 +63,7 @@ def render(ledger, board, report, out, *, thumbnails=None):
             for shot in board["shots"]
         },
         "deferred": board["change"].get("deferred", {}),
+        "refinement": board["change"] if board["operation"] == "refine" else None,
         "report": report,
         "moves": MOVES,
         "effects": FX,
