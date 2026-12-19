@@ -104,6 +104,24 @@ def _story_parser(commands):
         metavar=("START", "END"),
         help="全体を検査し、指定したコマの範囲に重なるカットと問題だけを表示する",
     )
+    kanji = add("kanji", "歌詞のかな・同音語・表記揺れを調べ、原文を残して漢字候補を提案する", "input", "out")
+    kanji.add_argument("--dictionary", type=Path, help="作品の読みと表記、保護語の JSON")
+    kanji.add_argument("--protect", action="append", default=[], help="変えない表記（反復可）")
+    kanji.add_argument("--reference", type=Path, help="別原稿を行 ID またはテキストの行順で照合")
+    kanji.add_argument(
+        "--font", type=Path, action="append", default=[], help="元の歌詞と候補の字形を調べる書体（反復可）"
+    )
+    kanji.add_argument(
+        "--extended", action="store_true", help="日本語辞書で活用と読みの候補を追加（japanese extra）"
+    )
+    add(
+        "apply-kanji",
+        "確認した歌詞の表記だけを原本照合後に新しいファイルへ出力する",
+        "input",
+        "report",
+        "choices",
+        "out",
+    )
     draft = add(
         "draft",
         "検査済み絵コンテを mv fx draft 用の素材・カット表・歌詞表に変換する",
@@ -138,6 +156,20 @@ def story_command(a):
     from ..story.common import load, write_new
 
     action = a.story_action
+    if action in ("kanji", "apply-kanji"):
+        from ..story import kanji
+
+        if action == "apply-kanji":
+            return kanji.apply(a.input, a.report, a.choices, a.out)
+        return kanji.review(
+            a.input,
+            a.out,
+            dictionary=a.dictionary,
+            reference=a.reference,
+            fonts=a.font,
+            extended=a.extended,
+            protect=a.protect,
+        )
     if action == "analyze":
         from ..story.music import analyze
 

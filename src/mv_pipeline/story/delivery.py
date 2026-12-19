@@ -8,7 +8,7 @@ from PIL import ImageFont
 from ..fx import draft_input
 from ..io import atomic_json, safe_path, sha256
 from ..validate import require
-from . import stills
+from . import spelling, stills
 from .audit import check
 from .common import indexed, new_directory
 from .world import blob_path
@@ -28,6 +28,7 @@ def draft(ledger, board, audio, out, font, provisional=False, *, freeze_frame=()
     require(font.suffix.lower() in (".ttf", ".ttc", ".otf"), "フォントファイルを指定してください")
     ImageFont.truetype(str(font), 24)
     assets = indexed(ledger.snapshot(board["world"])["assets"], "assets")
+    proposals = spelling.suggest(brief["lyrics"], {})
     receipt = {
         "schema": "story-draft/0.1",
         "board": board["digest"],
@@ -39,6 +40,7 @@ def draft(ledger, board, audio, out, font, provisional=False, *, freeze_frame=()
         "lines": len(brief["lyrics"]),
         "effects_applied": False,
         "effect_suggestions": [],
+        "spelling_review": {"suggestions": len(proposals), "applied": 0},
         **timing_notes,
     }
     with new_directory(out) as tmp:
@@ -91,6 +93,7 @@ def draft(ledger, board, audio, out, font, provisional=False, *, freeze_frame=()
         "provisional": receipt["provisional"],
         "effects_applied": False,
         "round_trip": True,
+        "spelling_review": {**receipt["spelling_review"], "review_with": "mv story kanji <lyrics.json> <out>"},
         "stills": timing_notes["stills"],
         "rounding_differences": len(timing_notes["rounding_offsets"]),
         "transparent_spaces": len(receipt["font_review"]["transparent_em"]),
