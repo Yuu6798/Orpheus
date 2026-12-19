@@ -12,6 +12,7 @@ from orpheus_catalog.console import configure_output, write_stdout
 
 from . import __version__, cli_response
 from .cli_commands import _progress, _require_fx  # noqa: F401  # （以前の名前。各まとまりの処理が使う）
+from .cli_commands.archive import _archive_parser, archive_command
 from .cli_commands.audio import _audio_parser, audio_command
 from .cli_commands.cue_editor import _cue_editor_parser, cue_editor_command
 from .cli_commands.cue_movie import _cue_movie_parser, cue_movie_command
@@ -109,6 +110,7 @@ def parser(*, response_json=False):
     _cue_editor_parser(commands)
     _cue_movie_parser(commands)
     _song_parser(commands)
+    _archive_parser(commands)
     _song_history_parser(commands)
     _story_parser(commands)
     return p
@@ -151,6 +153,7 @@ GROUP_COMMANDS = {"fx": fx_command, "dance": dance_command, "gate": gate_command
                   "cue-editor": cue_editor_command,
                   "cue-movie": cue_movie_command,
                   "song": song_command,
+                  "archive": archive_command,
                   "song-history": song_history_command,
                   "story": story_command,
                   "inspect": inspect_command, "workflow": workflow_command, "export": export_command, "overlay": overlay_command,

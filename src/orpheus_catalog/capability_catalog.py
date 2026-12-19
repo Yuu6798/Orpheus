@@ -38,6 +38,10 @@ MV_RUNTIME.update({
     ("lipsync",): {},
     ("mora-draft",): {},
     ("cue-editor",): {},
+    **{("archive", action): {} for action in ("plan", "pack", "list", "restore", "verify")},
+    **{("archive", action): {"network": "opt-in",
+                            "network_note": "Google Drive の同期フォルダーへの明示的な書き出し、または --live での照会"}
+       for action in ("bind", "send", "check-drive", "release")},
     ("song-history",): {},
     **{("story", action): {} for action in (
         "propose", "review", "history", "diff", "restore", "export", "analyze", "plan",

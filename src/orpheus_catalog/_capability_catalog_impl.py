@@ -52,6 +52,8 @@ class CatalogError(ValueError):
 MV_OVERRIDES = {
     "story": {"domain": "2d", "maturity": "experimental", "docs": "docs/story.md",
               "aliases": ["世界観台帳", "制作資産管理", "時期別の人物設定", "絵コンテ", "演出意図", "自動カット割り"]},
+    "archive": {"domain": "2d", "maturity": "experimental", "docs": "docs/archive.md",
+                "aliases": ["作業フォルダーの自動整理", "Google Drive", "Googleドライブへ退避", "空き容量", "バックアップと復元"]},
     "song-history": {"domain": "2d", "maturity": "experimental", "docs": "docs/song-history.md",
                      "aliases": ["試写をまとめて保管", "編集履歴を復元", "試写のバックアップ", "重複ファイルをまとめる",
                                  "試写の履歴を保管", "制作フォルダーを復元", "試写の保管容量", "song archive"]},
