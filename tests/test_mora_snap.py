@@ -1,0 +1,140 @@
+"""Known PCM edges are test fixtures, not annotations of real singers."""
+
+import io
+import json
+import wave
+
+import numpy as np
+import pytest
+
+from mv_pipeline import cli
+from mv_pipeline.io import atomic_json, read_json, sha256
+from mv_pipeline.mora_draft import draft
+from mv_pipeline.mora_snap import Snap, _path
+
+
+def _wav(signal, rate=16000, width=2, channels=1):
+    out = io.BytesIO()
+    if channels == 2:
+        signal = np.column_stack([signal, -signal])
+    with wave.open(out, "wb") as stream:
+        stream.setparams((channels, width, rate, 0, "NONE", "none"))
+        quantized = np.rint(signal * ((1 << (8 * width - 1)) - 1)).astype("<i4")
+        if width == 1:
+            stream.writeframes((quantized + 128).astype("u1").tobytes())
+        else:
+            stream.writeframes(quantized.view("u1").reshape(-1, 4)[:, :width].tobytes())
+    return out.getvalue()
+
+
+def _word(text, end=0.6):
+    return {"text": text, "words": [{"text": text, "t": 0, "end": end}]}
+
+
+def _closure(rate):
+    t = np.arange(round(rate * 0.6)) / rate
+    return np.where(
+        t < 0.165, 0.5 * np.sin(2 * np.pi * 300 * t), np.where(t < 0.45, 0, 0.55 * np.sin(2 * np.pi * 525 * t))
+    )
+
+
+@pytest.mark.parametrize(("rate", "width", "channels"), [(8000, 1, 1), (16000, 2, 1), (44100, 3, 2), (48000, 4, 2)])
+def test_local_snap_tracks_closure_and_release_without_moving_endpoints(rate, width, channels):
+    row = _word("きって")
+    signal = _closure(rate)
+    with wave.open(io.BytesIO(_wav(signal, rate, width, channels)), "rb") as source:
+        snap = Snap(source)
+        report, timing = draft([row], snap=snap)
+    assert report["issues"] == []
+    assert [edit["kind"] for edit in snap.moves] == ["closure", "attack"]
+    assert snap.summary()["moved"] == 2
+    first, pause, last = timing[0]["mora"]
+    assert first[1] == 0 and last[2] == 0.6
+    assert first[2] == pause[1] == pytest.approx(0.165, abs=0.006)
+    assert pause[2] == last[1] == pytest.approx(0.45, abs=0.006)
+    assert report["lines"][0]["suggestion"] == timing[0]["mora"]
+    assert draft([row])[1][0]["mora"][0][2] == pytest.approx(0.2)
+
+
+@pytest.mark.parametrize("rate", [8000, 16000, 44100, 48000])
+def test_band_limited_consonant_precedes_vowel_return(rate):
+    t = np.arange(round(rate * 0.6)) / rate
+    rng = np.random.default_rng(903)
+    # Same band-limited onset at every sample rate, followed by a stronger vowel.
+    noise = rng.normal(0, 0.15, 4800)
+    hiss = np.interp(8000 * t, np.arange(noise.size), noise)
+    tone = 0.48 * np.sin(2 * np.pi * 275 * t)
+    samples = np.where(t < 0.255, tone, np.where(t < 0.295, hiss, tone))
+    with wave.open(io.BytesIO(_wav(samples, rate)), "rb") as wav:
+        _, notes = draft([_word("あさ")], snap=Snap(wav))
+    assert notes[0]["mora"][0][2] == pytest.approx(0.255, abs=0.009)
+
+
+def test_no_evidence_preserves_equal_split_and_protected_inputs():
+    rng = np.random.default_rng(1901)
+    t = np.arange(9600) / 16000
+    for data in (np.zeros_like(t), 0.55 * np.sin(2 * np.pi * 240 * t), rng.normal(0, 0.05, t.size)):
+        with wave.open(io.BytesIO(_wav(data)), "rb") as source:
+            snap = Snap(source)
+            rows = [_word("かた")]
+            assert draft(rows, snap=snap) == draft(rows)
+            assert not snap.moves
+    with wave.open(io.BytesIO(_wav(_closure(16000))), "rb") as source:
+        for line in [
+            {**_word("きって"), "interpolated_words": [0]},
+            {"text": "きって", "mora": [["ki", 0, 0.217], ["Q", 0.217, 0.4], ["te", 0.4, 0.6]]},
+            _word("キー", 0.32),
+            _word("きって", 0.12),
+            _word("きって", 0.8),
+            _word("謎"),
+        ]:
+            snap = Snap(source)
+            assert draft([line], snap=snap) == draft([line])
+            assert not snap.moves
+
+
+@pytest.mark.parametrize("text", ["かた", "かま", "かっ"])
+def test_isolated_click_is_neither_an_attack_nor_a_closure(text):
+    rate = 16000
+    t = np.arange(round(rate * 0.6)) / rate
+    rng = np.random.default_rng(8359)
+    click = rng.normal(0, 0.3, t.size).clip(-0.7, 0.7) * ((t >= 0.334) & (t < 0.340))
+    for data in [click, 0.2 * np.sin(2 * np.pi * 250 * t) + click]:
+        with wave.open(io.BytesIO(_wav(data)), "rb") as wav:
+            snap = Snap(wav)
+            assert draft([_word(text)], snap=snap) == draft([_word(text)])
+            assert not snap.moves and snap.summary()["retained"] == 1
+
+
+def test_dp_rejects_competing_peaks_that_collapse_a_mora():
+    path = _path([[(0, 0)], [(0.1, 0), (0.14, 0.8)], [(0.16, 0.7), (0.2, 0)], [(0.3, 0)]], 0.1)
+    assert path == [0, 0.14, 0.2, 0.3]
+
+
+def test_snap_cli_records_hash_preserves_review_and_drives_lipsync(tmp_path, capsys):
+    words = tmp_path / "words.json"
+    wav = tmp_path / "sound.wav"
+    out = tmp_path / "proposal"
+    atomic_json(words, [_word("きって")])
+    wav.write_bytes(_wav(_closure(16000)))
+    args = ["--response-json", "mora-draft", str(words), "--acoustic-snap", "--out", str(out)]
+    assert cli.main(args) == 1
+    assert not out.exists()
+    capsys.readouterr()
+    assert cli.main([*args, "--audio", str(wav)]) == 0
+    answer = json.loads(capsys.readouterr().out)["result"]
+    assert answer["acoustic_snap"]["moved"] == 2
+    review = read_json(out / "review.json")
+    assert review["review_status"] == "unreviewed"
+    assert review["acoustic_snap"]["audio_sha256"] == sha256(wav)
+    assert all(8 < abs(m["delta_ms"]) <= 80 for m in review["acoustic_snap"]["changes"])
+    assert (
+        cli.main(
+            ["lipsync", str(out / "timing.json"), "--out", str(tmp_path / "lip"), "--fps", "30", "--frames", "18"]
+        )
+        == 0
+    )
+    bad = tmp_path / "bad"
+    wav.write_bytes(wav.read_bytes()[:-12])
+    assert cli.main(["mora-draft", str(words), "--out", str(bad), "--acoustic-snap", "--audio", str(wav)]) == 1
+    assert not bad.exists()

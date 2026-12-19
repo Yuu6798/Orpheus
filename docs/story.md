@@ -200,6 +200,45 @@ uv run --no-sync mv story plan ledger brief.json music.json board --revision 1
 - カメラの自動案は冒頭と末尾の各3分の1の平均音量を比べます。上昇は寄り、下降は引き、変化が小さい・静か・極端に短いときは静止です。自動の強調候補はカット冒頭約0.12秒の強い立ち上がりに、拍・歌い出し・音量上昇のいずれかが重なった場合に絞ります。閾値は提案用で、曲ごとに確認してください。
 - 切替を発生させずに目線や字幕などのメモを付けるには `"notes":[{"id":"gaze","start":94,"end":102,"text":"目線を確かめる","source":"台本 p.2"}]` を使います。終了を省くとそのコマのみです。画面の「演出メモから探す」で重なるショットを表示します。該当する固定点・区間と目視が必要な内容を `check.json` の `notes` に記録します。
 
+### 演出と配役の指定
+
+既定の計画方法は変わりません。下の例では `brief.json` に `director` を置き、パネルごとに `cast` を指定します。
+台帳に登録済みの ID に置き換えてください。場面の時期、登場可能な対象、必要な対象、衣装や表情の特徴は、既存の
+`era`、`subjects`、`required`、`expect`、台帳の `rules` で照合します。
+
+```json
+{
+  "id": "evening", "title": "夜の駅", "world_id": "station",
+  "director": {"eras": {"before": {"moves": ["hold", "push_in"], "hooks": []}}},
+  "panels": [{
+    "id": "wait", "intent": "駅に立つ二人を交互に映す", "era": "before",
+    "subjects": ["a", "b"], "assets": ["a_coat", "b_coat"],
+    "cast": {"mode": "rotate", "references": "all",
+             "refs": {"a_coat": ["a_sheet"], "b_coat": ["b_sheet"]}}
+  }],
+  "geometry": {
+    "a_coat": {"faces": [[0.32, 0.10, 0.61, 0.42]], "mouth": [0.47, 0.35, 0.07, 0]},
+    "b_coat": {"source_avoid": [[0.26, 0.40, 0.70, 0.72]]}
+  }
+}
+```
+
+`"director": {}` で次の上限を使います。音量帯は解析済みの各コマの `rms` のショット平均です。
+
+| 音量帯 | 平均値 | カメラ | FX 候補 | 許可する部品名 |
+|---|---|---|---|---|
+| low | 0.20 未満 | hold | none | なし |
+| mid | 0.20 以上 0.55 未満 | hold・push_in・pull_out | none・fade | sky |
+| high | 0.55 以上 0.85 未満 | 上記と上下左右のパン | none・fade・glow・accent | sky・accent・particles |
+| peak | 0.85 以上 | high と同じ | high と同じ | high に fire を追加 |
+
+- `director.bands.low` などの音量帯と `director.eras.before` などの時期で `moves`、`fx`、`hooks` をさらに絞れます。指定した全条件の共通部分を使います。`hold` と `none` は残してください。パネルの `hooks` は部品名の照合用です。Python ファイルの読込み・実行や自由文の意味検査は行いません。
+- 範囲外の自動提案を静止・効果なしに戻します。タグ、固定点、手修正による違反はエラーとして残ります。`check.json` の `directions`、絵コンテの画面、`mv story check ledger board --window 0 90` で対象カットだけを確認できます。
+- `cast.mode` の `fixed` は候補の先頭、`rotate` はパネル内の順番、`section` はカット開始時の楽曲区間番号で候補を循環し、同じ区間の同じ候補列を固定します。`story prepare` は `section` があれば初回に区間も解析します。解析記録を渡すときは `story analyze --structure` で作成してください。区間境界でカットを増やす操作はしません。`{"mode":"seeded","seed":7}` はパネル ID と開始コマと整数シードで選びます。
+- 固定点や区間の原画指定が優先です。候補外の画像は使えません。`rotate` と `seeded` では候補内の手修正も可能です。`refine` は宣言した配役を並べ替えません。共通資料はパネルの `refs`、衣装・表情別の資料は `cast.refs` に画像 ID ごとに書きます。`references` は既定で `selected` です。`all` では全候補についてキャラクターごとの参照資料を求めます。未確認の原画は参照資料を付けても未確認のままです。
+- `geometry` は EXIF 回転後の原画を基準にした任意の座標です。`faces` と `source_avoid` は左・上・右・下を 0〜1 で表した矩形の配列です。両方を字幕から保護し、顔だけを FX の推定顔枠にも渡します。`sha256` を指定すると原画との一致も必須です。`mouth` は横位置・縦位置・原画幅に対する口幅・角度（度）です。顔の位置を自動推定しません。
+- これらの設定を使うと `draft` の素材に `bindings.json` が加わり、各カットの画像 ID と参照先を確認できます。口の座標が全カットで使えるときだけカメラを反映した `mouth-track.json` を出力します。口元が画面外、幅が範囲外、座標が不足、クロスフェードで重なる場合には `mouth.review` に理由を残します。
+
 ### 場面の長さと切替の密度を分ける
 
 最初に合成例を試す場合は `uv run --no-sync python examples/story/run.py trial --adaptive` を実行し、
@@ -465,6 +504,43 @@ uv run --no-sync mv fx draft material layout --sheet-only --placement-pages --br
 `still` は通常、カメラを止めます。字幕も含めた静止が必要な場合は、1 カット全体に一致する `still` の ID ごとに `--freeze-frame ID` を追加します。全区間に掛かる字幕は動きを止め、一部だけ掛かる字幕は下書きの表示区間を境界まで短くします。字幕全体が消える設定は拒否します。変更前の歌詞、区間の重なり、秒からコマへの丸めの違いは出力の記録で確認できます。
 
 `cuts.json` を直接書く場合は、`move` が `hold` でフェードのないカットに `"freeze_frame": true` を指定します。字幕の開始や終了がその途中にある場合は、先に表示区間をそろえます。
+
+## `mv story compile` で実行用ファイルを作る
+
+採用版または試写用の仮割りを新規フォルダーに書き出す実験的な変換です。以下は冒頭の合成例を `projects/story` に作成した場合の例です。
+
+```sh
+uv run --no-sync mv story compile projects/story/ledger projects/story/board projects/story/song.wav projects/story/jobs --grid projects/story/grid.json --font projects/story/caption.ttf --dance --xfade-frames 3 --provisional
+uv run --no-sync mv fx timeline plan projects/story/jobs/timeline.json
+uv run --no-sync mv fx timeline render projects/story/jobs/timeline.json
+uv run --no-sync mv fx draft projects/story/jobs/material projects/story/captioned --sheet-only --placement-pages --brief
+```
+
+| 出力 | 役割 |
+|---|---|
+| `timeline.json` と `shot-*.json` | 原音と画像を参照する FX 用のカメラ・つなぎ。字幕は含めません。元のカット境界をコマ単位で再読込して照合します。 |
+| `material/` | 原音・画像・カット表。`--font` と時刻付き歌詞があれば、字幕付きの `mv fx draft` 用に書体と歌詞表も加えます。 |
+| `sync.json` | カットと拍、小節頭、指定した打点、振付の切出し区間。開始を含み終了を含みません。 |
+| `compile.json` | 絵コンテと世界設定の版、仮割りの有無、警告、出力の SHA-256。 |
+| `job.json` | `--dance` を指定したときだけ作る Terpsichore の振付生成ジョブ。 |
+
+原音・画像の指紋が違う、未選択の画像がある、矛盾が残る場合は出力しません。未確認の試写に限って `--provisional` を指定します。
+同じ出力先の上書きや、レンダリング、外部への送信は行いません。境界を拍に丸め直したり、仮割りを採用したりしません。
+
+- EXIF の回転や透過がある画像は、字幕下書きと同じ向きと黒背景の `plate-*.png` を FX 用に用意します。`material` には登録した元の画像をそのまま残します。
+- 拍は絵コンテにある解析を使います。`--grid` と `--hits` は同じ音源の `mv audio grid` と `mv audio hits` の記録です。打点ファイルに格子の指紋があればその `--grid` も必要です。補正で曲末を越えた打点は記録された補正量の範囲内に限り `excluded` に分けます。
+- `--render-seed 7` は描画用のシードだけを変えます。`--xfade-frames 3` は固定区間に触れないつなぎで、次のカットの先頭から3コマだけ直前の最終姿勢を重ねます。
+- `--accent-pulse 0.01` を付けると、強調候補の拍に FX タイムラインで最大1%のズームを加えます。打点ファイルも指定した場合は、前後100ミリ秒以内かつ同じカット内の重なりが終わった後に強打がある拍だけです。静止指定、固定区間、重なり中、口の座標がある画像、寄りが許可されていない箇所を除きます。結果は `sync.json` の `pulses` で確認できます。字幕下書きは元のカメラを使います。発光などの意味が一意に決まらない FX は提案として残します。
+- `--font` と `--auto-place` を併用すると [保護枠と明るさによる字幕配置](recipes/auto-place.md)の `auto-layout.json` と `placement.json` を出力します。`mv fx draft` に `--layout projects/story/jobs/auto-layout.json` を渡して試写します。`mv story prepare --auto-place` の場合は従来の `layout.json` に反映し、`sheet/placement.json` に測定値を残します。
+
+### 振付の生成と切出し
+
+```sh
+uv run --project tools/terpsichore terpsichore run projects/story/jobs/job.json projects/story/take
+uv run --project tools/terpsichore terpsichore verify projects/story/take
+```
+
+`--dance` には 40〜220 BPM の一定テンポと拍が必要です。小節頭があればその位相を使い、拍ごとの立ち上がりや近くの打点から強度を置きます。整数拍の全体を生成し、`sync.json` の `dance.take_frames` にある開始コマ以上・終了コマ未満を元映像と対応させます。拍のずれが半コマを超える場合や全体が 3〜36,000 コマに収まらない場合は変換を中止します。FX だけ作るときは `--dance` を省けます。[Terpsichore](terpsichore.md) は別環境です。人物ごとの演技、衣装、カメラで観測した手首位置の補正は生成ジョブの対象外です。
 
 ## 映像を測る（`mv story evidence`）
 

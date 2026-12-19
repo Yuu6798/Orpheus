@@ -58,7 +58,7 @@ def valid_time(value):
     return type(value) in (int, float) and 0 <= value <= 1e12 and math.isfinite(value)
 
 
-def draft(lines):
+def draft(lines, *, snap=None):
     """Return editable rows and issues. A missing word must never turn into a silent gap."""
     if not isinstance(lines, list) or not lines:
         raise ValueError("expected a non-empty lines array from --words-output")
@@ -124,6 +124,9 @@ def draft(lines):
                     if notes and start < notes[-1][2]:
                         flag("overlap", j)
                     edges = [start + k * step for k in range(len(sounds))] + [end]
+                    if snap is not None:
+                        edges = snap.align(i, j, sounds, edges, j - 1 in interpolated or
+                                           ("end" not in word and j in interpolated))
                     notes.extend([[s, edges[k], edges[k + 1]] for k, s in enumerate(sounds)])
             item["suggestion"] = notes
         if notes:

@@ -11,10 +11,10 @@ uv run --no-sync mv fx draft MATERIAL WORK --review --brief --audio-bitrate 320k
 `WORK` は素材外。配布版 `orpheus-mv fx`。音と絵は [mv song](../song.md)、納品は [本制作](lyric-mv.md)。
 
 1. `layout.jpg` で顔・見せ場を確認。水色は上下、黄は縦書き、太枠が現在位置。図のみは `--placement-map`、両指定なしで字幕。
-2. `layout.01.jpg` 等（最大6枚）で4配置。`!` は保護枠と重複、`N/A` は描画不可。既存時は別の出力先へ。
+2. `layout.01.jpg` 等で4配置（最大6枚）。`!` は保護枠と重複、`N/A` は描画不可。既存時は別の出力先へ。
 3. 出力時に `--place-lines vertical-right P01 P02 --place-lines top P03` 等を追加。IDは一意、配置JSONより優先。標準圧縮は末尾2指定を外す。
 
-圧縮前の出入り `CHECK/layout.jpg`（開始・中央・最後、最大36行。動画・音声は未検査）。
+圧縮前の `CHECK/layout.jpg`（開始・中央・末尾、最大36行。映像・音声は未検査）。
 
 ```sh
 uv run --no-sync mv fx draft MATERIAL CHECK --sheet-only --motion-sheet --brief --show-lines P02 --place-lines vertical-right P02
@@ -64,15 +64,15 @@ uv run --no-sync mv fx draft-copy WORK OUT --receipt --note "同期は試聴待�
 
 表示は `[ceil(start_s * fps), ceil(end_s * fps))`。1 コマ以上、重複なし、180 文字以内。縁付き。文字実高は画面高の8%以上、`chorus` は12%以上。自動改行・最大2割の横縮小で収まらなければ `\n` か行分割。
 
-## 字幕を一括比較して試写する
+## 字幕の比較と試写
 
-1. 通常の `--sheet-only` はカット×行を最大36枠表示。全行の `line_layouts`（保護枠があれば `safe_placements`）、`unsampled_lines` を返す。`--guides` は目盛りと枠。`--compare-layouts` は1～6候補（`auto` / `flow` / `slide` / 位置 / 配置JSON）の重なりと移動を `candidates` に返す。`--place-lines` は別実行。
-2. `--layout positions.json` は確認と本番に指定。例 `{"line_placements":{"P02":"top"},"avoid":{"room":[[0.2,0.55,0.8,1]]}}`。横書きは `bottom`（既定）、`top` と各 `-left` / `-right` の6種。行 > カット別 `placements` > 素材の `placement` > 自動。
-3. 縦書きは `vertical-left` / `vertical-right`。上から下、列は右から左、明示改行で次の列。長音・括弧等を回転、小書き仮名は右上、欧文も1字ずつ正立。縦書き専用字形と縦中横は未対応。実高は行内の最大字高。
-4. 枠は `[左,上,右,下]`（0～1）。`avoid` は出力画面、`source_avoid` は元画像基準で切り抜きとカメラの移動を反映。素材と配置 JSON の枠は合算。
+1. `--sheet-only` は最大36枠（カット×行）。`line_layouts` は全行の配置（枠ありなら `safe_placements` も）、`unsampled_lines` は未掲載行。`--guides` で目盛りと枠。`--compare-layouts` は1～6候補（`auto` / `flow` / `slide` / 位置 / 配置JSON）の重なり・移動を `candidates` に返す。`--place-lines` は別実行。
+2. `--layout positions.json` は試写・本番共通。例 `{"line_placements":{"P02":"top"},"avoid":{"room":[[0.2,0.55,0.8,1]]}}`。横は `bottom`（既定）、`top` と各 `-left` / `-right`。行 > カット別 `placements` > 素材の `placement` > 自動。
+3. 縦は `vertical-left` / `vertical-right`。上→下、列は右→左。改行で次列へ。長音・括弧等を回転、小書き仮名は右上、欧文は1字ずつ正立。縦専用字形・縦中横は未対応。実高は行内の最大字高。
+4. 枠は `[左,上,右,下]`（0～1）。`avoid` は画面、`source_avoid` は原画基準（カメラ・切り抜き反映）。素材と配置の枠を合算。[`--auto-place`](auto-place.md) で初期配置。
 5. 再出力は別フォルダーか `--force`。既存の一覧も同じ指定（`--review`、必要なら `--cut-sheet`）で更新。検査失敗時は直前の動画を保持。
 
 ### 動き・音声・検査出力
 
-- `--lyric-motion flow`（既定）は全文を見せたまま左下から入り、左から明るくなり右上へ抜ける（各最大約 0.44 秒）。縦書きは上下に動き、読む順に発光する。同じ行では xfade の前の絵も含め保護枠を避ける共通位置を優先。`slide` は上下移動とカット別の配置。`review_points` は行内移動・行間の上下反転の時刻と空白コマ数。
+- `--lyric-motion flow`（既定）は全文を見せたまま左下から入り、左から明るくなり右上へ抜ける（各最大約 0.44 秒）。縦書きは上下に動き、読む順に発光する。行内は xfade 前の絵も含め保護枠を避ける共通位置を優先。`slide` は上下移動とカット別の配置。`review_points` は行内移動・行間の上下反転の時刻と空白コマ数。
 - `draft.mp4` は H.264 yuv420p BT.709（`--crf` 0～51、既定 17）。`--encode-preset` は medium（既定）/ fast / faster。速さに応じて画質と容量も変わる。音は 48 kHz 2ch AAC（`--audio-bitrate` 128k / 192k〈既定〉/ 256k / 320k）。先頭から音量変更・フェードなし。[圧縮時の再現性](../evaluations.md#本制作の入力を使った処理別の再計測)。

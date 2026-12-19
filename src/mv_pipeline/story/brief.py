@@ -5,6 +5,8 @@ from fractions import Fraction
 
 from ..fx.draft_input import MOVES
 from ..validate import require
+from . import direction as policy
+from . import geometry
 from .common import attributes, fields, ident, indexed, integer, strings, text
 from .pacing import ROLES
 
@@ -45,7 +47,7 @@ def _image(key, assets):
 def validate(brief, world, timing):
     fields(
         brief,
-        "id title world_id panels anchors ranges lyrics size cadence_s notes link_lyrics importance_mode pacing shot_count lyric_cuts section_cues",
+        "id title world_id panels anchors ranges lyrics size cadence_s notes link_lyrics importance_mode pacing shot_count lyric_cuts section_cues director geometry",
         "brief",
     )
     mode = brief.get("pacing")
@@ -90,11 +92,14 @@ def validate(brief, world, timing):
     require(type(cadence) in (int, float) and 0.25 <= cadence <= 120, "cadence_sは0.25〜120秒")
     entities = indexed(world["entities"], "entities")
     assets = indexed(world["assets"], "assets")
+    if "geometry" in brief:
+        geometry.validate(brief["geometry"], assets)
     panels = indexed(brief.get("panels"), "panels")
+    characters = {k for k, e in entities.items() if e["kind"] == "character"}
     require(0 < len(panels) <= frames, "パネル数は1以上、原音のコマ数以下です")
     for i, (key, panel) in enumerate(panels.items()):
         fields(
-            panel, "id intent era start weight importance role subjects required assets refs expect tags move", key
+            panel, "id intent era start weight importance role subjects required assets refs expect tags move cast hooks", key
         )
         require(integer(panel.get("importance", 1), key + ".importance", 1) <= 5, f"{key}: 重要度は 1〜5 です")
         if "role" in panel:
@@ -120,6 +125,9 @@ def validate(brief, world, timing):
         strings(panel.get("tags", []), key + ".tags")
         require(panel.get("move", "hold") in MOVES, f"{key}: カメラ指定が不正です")
         direction(panel)
+        policy.validate_panel(panel, brief, assets, timing, characters)
+
+    policy.validate(brief, panels)
 
     for key, row in indexed(brief.get("anchors", []), "anchors").items():
         fields(row, "id frame intent panel asset move expect", key)

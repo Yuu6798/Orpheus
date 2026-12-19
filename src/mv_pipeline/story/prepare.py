@@ -11,10 +11,15 @@ from . import boards, delivery, music
 from .common import load, new_directory, write_new
 
 
-def _analysis(options, path):
+def _analysis(options, path, script):
     if options.analysis is None:
         fps = 30 if options.fps is None else options.fps
-        music.analyze(options.audio, path, fps, options.grid, structure=bool(options.profile))
+        panels = script.get("panels")
+        section_cast = isinstance(panels, list) and any(
+            isinstance(p, dict) and isinstance(p.get("cast"), dict) and p["cast"].get("mode") == "section"
+            for p in panels
+        )
+        music.analyze(options.audio, path, fps, options.grid, structure=bool(options.profile or section_cast))
         return load(path)
     require(options.fps is None, "--analysis と --fps は併用できません。記録の fps が使われます")
     data = load(options.analysis)
@@ -32,7 +37,7 @@ def prepare(ledger, options, advice=None):
     script = load(options.brief)
     require(script.get("lyrics"), "歌詞付き下書きには時刻付きの歌詞が必要です")
     with new_directory(options.out) as tmp:
-        track = _analysis(options, tmp / "music.json")
+        track = _analysis(options, tmp / "music.json", script)
         board = tmp / "board"
         plan = boards.plan(
             ledger, script, track, board, options.revision, options.keep, advice=advice,
@@ -49,7 +54,12 @@ def prepare(ledger, options, advice=None):
                                freeze_frame=options.freeze_frame)
         positions = tmp / "layout.json"
         atomic_json(positions, layout)
-        sheet = fx.render(material, tmp / "sheet", sheet_only=True, placement_pages=True, layout=positions)
+        sheet = fx.render(material, tmp / "sheet", sheet_only=True, placement_pages=True, layout=positions,
+                          auto_place=options.auto_place, min_contrast=options.min_contrast)
+        if "auto_placement" in sheet:
+            choice = sheet["auto_placement"]
+            atomic_json(positions, load(tmp / "sheet" / choice["layout"]))
+            choice.update(layout="layout.json", report="sheet/" + choice["report"])
         sheet["sheet"] = "sheet/" + Path(sheet["sheet"]).name
         # Keep per-line geometry, warnings and placement samples available off the console.
         atomic_json(tmp / "sheet.json", sheet)
@@ -80,6 +90,7 @@ def prepare(ledger, options, advice=None):
             "review": ["board/index.html", "board/check.json", "material/story-receipt.json",
                        sheet["sheet"], "sheet.txt", "sheet.json"],
             "layout": "layout.json",
+            **({"auto_placement": sheet["auto_placement"]} if "auto_placement" in sheet else {}),
             "encoded": False,
         }
     return result

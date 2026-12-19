@@ -228,6 +228,111 @@ def test_sheet_only_uses_same_pixels_without_encoding_or_requiring_ffmpeg(draft_
     assert sha256(out / draft.VIDEO) == result["video_sha256"]
 
 
+def test_auto_place_minimizes_changes_without_crossing_manual_or_review_rows():
+    from mv_pipeline.fx.draft_placement import _join
+
+    rows = [
+        {"status": "manual", "first": "bottom", "last": "top"},
+        {"status": "selected", "eligible": ["bottom", "top"]},
+        {"status": "selected", "eligible": ["bottom", "top"]},
+        {"status": "review", "first": "top", "last": "vertical-left"},
+        {"status": "selected", "eligible": ["top", "vertical-left"]},
+    ]
+    _join(rows)
+    assert [r.get("placement") for r in rows] == [None, "top", "top", None, "vertical-left"]
+
+
+def test_auto_place_prefetch_matches_serial_and_propagates_read_errors(draft_inputs, tmp_path, monkeypatch):
+    from mv_pipeline.fx import draft_placement
+
+    material, out, font = draft_inputs
+    layout = tmp_path / "marked.json"
+    atomic_json(layout, {"source_avoid": {k: [[0.4, 0.5, 0.7, 0.8]] for k in ("first", "second")}})
+    opts = dict(font=font, layout=layout, auto_place=True, sheet_only=True)
+    monkeypatch.setattr(draft_placement.os, "cpu_count", lambda: 1)
+    draft.render(material, out, **opts)
+    other = tmp_path / "parallel"
+    monkeypatch.setattr(draft_placement.os, "cpu_count", lambda: 4)
+    draft.render(material, other, **opts)
+    for name in ("placement.json", "auto-layout.json", draft.PREVIEW):
+        assert sha256(out / name) == sha256(other / name)
+
+    def broken(cut, expected):
+        raise PipelineError("test decode error")
+
+    monkeypatch.setattr(draft, "_plate", broken)
+    with pytest.raises(PipelineError, match="test decode error"):
+        draft.render(material, tmp_path / "bad", **opts)
+    assert not (tmp_path / "bad/auto-layout.json").exists()
+
+
+def test_auto_place_preserves_manual_layout_and_requires_evidence(draft_inputs, tmp_path):
+    material, out, font = draft_inputs
+    result = draft.render(material, out, font=font, auto_place=True, sheet_only=True)
+    report = json.loads((out / "placement.json").read_text("utf8"))
+    assert result["auto_placement"]["review"] == 1
+    assert result["auto_placement"]["review_ids"] == ["line"]
+    assert report["lines"][0]["missing"] == ["first", "second"]
+    assert report["lines"][0]["reason"] == "missing_geometry"
+    layout = tmp_path / "base.json"
+    pinned = {"placements": {"first": "bottom-left"}, "avoid": {"second": [[0, 0, 1, 1]]}}
+    atomic_json(layout, pinned)
+    second = tmp_path / "manual"
+    res = draft.render(material, second, font=font, auto_place=True, sheet_only=True,
+                       layout=layout, place_lines=[["top", "line"]])
+    assert res["auto_placement"]["manual"] == 1
+    data = json.loads((second / "auto-layout.json").read_text("utf8"))
+    assert data == {**pinned, "source_avoid": {}, "line_placements": {"line": "top"}}
+    with pytest.raises(PipelineError, match="コントラスト"):
+        draft.render(material, tmp_path / "bad", font=font, auto_place=True, sheet_only=True, min_contrast=22)
+    assert not (tmp_path / "bad/auto-layout.json").exists()
+
+
+@pytest.mark.parametrize("motion", ["flow", "slide"])
+def test_auto_place_respects_source_alpha_outgoing_fade_and_contrast(draft_inputs, tmp_path, motion):
+    material, out, font = draft_inputs
+    # The line starts inside the dissolve. The outgoing plate still covers the bottom.
+    plate = Image.new("RGBA", (144, 96))
+    plate.paste((45, 20, 80, 1), (0, 57, 144, 96))
+    plate.save(material / "images/red.png")
+    atomic_json(material / "lyrics.json", {"lines": [{"id": "line", "text": "D", "start_s": 1, "end_s": 1.8}]})
+    layout = tmp_path / "layout.json"
+    atomic_json(layout, {"source_avoid": {"second": [[0.0, 0.4, 0.2, 0.6]]}})
+    result = draft.render(material, out, font=font, auto_place=True, layout=layout, motion=motion,
+                          placement_pages=True, sheet_only=True)
+    info = result["auto_placement"]
+    assert info["selected"] == 1 and result["line_layouts"][0]["placement"] == "top"
+    detail = json.loads((out / info["report"]).read_text("utf8"))["lines"][0]
+    assert 10 in detail["samples"]
+    assert detail["candidates"]["bottom"]["max_overlap"] > 0
+    assert detail["candidates"]["top"]["max_overlap"] == 0
+    assert detail["candidates"]["top"]["min_contrast"] >= 4.5
+    again = draft.prepare(material, font=font, layout=out / info["layout"], motion=motion)
+    assert again.lines[0].placement == "top" and again.cuts[1].source_avoid
+    white = tmp_path / "bright"
+    Image.new("RGB", (144, 96), "white").save(material / "images/blue.png")
+    result = draft.render(material, white, font=font, auto_place=True, layout=layout, motion=motion, sheet_only=True)
+    assert result["auto_placement"]["review"] == 1
+    detail = json.loads((white / "placement.json").read_text("utf8"))["lines"][0]
+    assert detail["reason"] == "no_candidate" and detail["candidates"]["top"]["min_contrast"] < 2
+
+
+def test_auto_place_measurement_and_encoder_use_same_layout(draft_inputs, tmp_path):
+    from mv_pipeline.fx.draft_placement import _luminance
+
+    material, out, font = draft_inputs
+    assert _luminance(np.array([[[0, 0, 0], [255, 255, 255]]])) == pytest.approx(0.5)
+    assert _luminance(np.array([[[128, 128, 128]]])) == pytest.approx(0.21586, abs=1e-5)
+    layout = tmp_path / "faces.json"
+    atomic_json(layout, {"avoid": {k: [[0, 0.65, 1, 1], [0, 0.65, 1, 1]] for k in ("first", "second")}})
+    result = draft.render(material, out, font=font, auto_place=True, layout=layout)
+    assert result["technical_pass"] and result["auto_placement"]["selected"] == 1
+    assert all(x["placement"] == "top" for x in result["lyrics"][0]["cuts"].values())
+    info = json.loads((out / "placement.json").read_text("utf8"))
+    assert 0 < info["lines"][0]["candidates"]["bottom"]["max_overlap"] <= 1
+    assert json.loads((out / draft.EVIDENCE).read_text("utf8")) == result
+
+
 def test_avoid_boxes_move_captions_and_forced_conflicts_are_reported(draft_inputs):
     material, out, font = draft_inputs
     data = json.loads((material / "cuts.json").read_text(encoding="utf-8"))
@@ -465,6 +570,17 @@ def test_sheet_only_cli_accepts_project_without_node(draft_inputs, capsys):
     summary = json.loads(capsys.readouterr().out)
     assert summary["encoded"] is False and Path(summary["sheet"]).is_file()
     assert not (out / draft.VIDEO).exists()
+
+
+def test_normal_rgb_can_be_sampled_directly_while_other_formats_are_normalized():
+    from mv_pipeline.fx.draft_input import draft_plate
+
+    rgb = Image.new("RGB", (12, 8), (23, 45, 67))
+    assert draft_plate(rgb) is rgb
+    gray = Image.new("L", (12, 8), 42)
+    assert draft_plate(gray).getpixel((0, 0)) == (42, 42, 42)
+    rgb.info["transparency"] = (23, 45, 67)
+    assert draft_plate(rgb).getpixel((0, 0)) == (0, 0, 0)
 
 
 def test_transparent_source_has_no_colour_from_hidden_pixels(draft_inputs):

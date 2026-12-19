@@ -1,0 +1,232 @@
+"""Conservative local acoustic proposals for a word with known reading and times."""
+
+import math
+from collections import Counter
+
+import numpy as np
+
+from .validate import require
+
+MAX_SHIFT = 0.080
+HOP = 0.004
+NEAR = 2 * HOP + 1e-9  # Include the exact 8 ms endpoint despite binary round-off.
+
+
+def _read(src, start, stop):
+    """Read just the search window. Keep channels separate, including opposite phase pairs."""
+    channels, width = src.getnchannels(), src.getsampwidth()
+    src.setpos(start)
+    raw = src.readframes(stop - start)
+    require(len(raw) == (stop - start) * channels * width, "incomplete PCM WAV")
+    if width == 1:
+        data = np.frombuffer(raw, dtype=np.uint8).astype(float) - 128
+    elif width == 3:
+        octets = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3)
+        top = octets[:, 2].view(np.int8).astype(np.int32)
+        data = ((top * 256 + octets[:, 1]) * 256 + octets[:, 0]).astype(float)
+    else:
+        data = np.frombuffer(raw, dtype=f"<i{width}").astype(float)
+    return data.reshape(-1, channels) / (1 << (8 * width - 1))
+
+
+def _noise_like(energy):
+    return np.exp(np.log(energy).mean(axis=1)) / energy.mean(axis=1) > 0.30
+
+
+def _attacks(frames, power, level, rate, after_q):
+    """Return onset strength and independent support for a lasting change."""
+    before, after = power[:-4], power[4:]
+    width = frames.shape[-1]
+    spectra = np.abs(np.fft.rfft(frames * np.hanning(width), axis=-1))
+    rise = np.maximum(0, spectra[4:] - spectra[:-4])
+    flux = np.sqrt((rise**2).sum(axis=(1, 2)))
+    norm = float(np.sqrt((spectra**2).sum(axis=(1, 2))).max())
+    if norm <= 0:
+        return np.zeros_like(before), np.zeros_like(before, dtype=bool)
+    signal = np.maximum(flux / norm, np.maximum(0, after - before) / level)
+    signal[after < 0.18 * level] = 0
+    # Stationary broadband noise has a large positive flux even without
+    # a transient. Require an energy step if both sides are noise-like.
+    # Use the same band up to 8 kHz at higher sample rates. Empty upper
+    # bins of a band-limited source would otherwise mask a noisy consonant.
+    ceiling = round(8000 * width / rate) + 1
+    energy = (spectra[:, :, :ceiling] ** 2).sum(axis=1) + 1e-15
+    flat = _noise_like(energy)
+    signal[flat[:-4] & flat[4:] & (after - before < 0.5 * level)] = 0
+    # A transient over a sustained note can dominate spectral flux. Check
+    # whether the earlier spectrum gives way or the new level persists.
+    late = np.minimum(np.arange(len(signal)) + 10, len(power) - 1)
+    prior, follow = spectra[:-4], spectra[late]
+    lost = np.sum(np.maximum(0, prior - follow) ** 2, axis=(1, 2))
+    original = np.sum(prior**2, axis=(1, 2))
+    sustained = (power[late] >= 0.55 * after) & ((power[late] >= 1.75 * before) | (lost >= 0.35**2 * original))
+    if not after_q:
+        # If a voiced sound gives way to new broadband energy, time its
+        # onset, not the following return to a vowel within 64 ms.
+        narrow = energy[:, : round(4000 * width / rate) + 1]
+        noisy = flat | _noise_like(narrow)
+        high = energy[:, round(1250 * width / rate) :].sum(axis=1)
+        fall = np.sqrt(np.sum(np.maximum(0, prior - spectra[4:]) ** 2, axis=(1, 2)))
+        # A single discontinuity at the edge of silence also creates a brief
+        # burst of high frequencies. Look again two hops (8 ms) later.
+        second = np.minimum(np.arange(len(signal)) + 6, len(power) - 1)
+        switch = (
+            ~noisy[:-4]
+            & noisy[4:]
+            & (high[4:] > 3 * high[:-4])
+            & (high[second] > 0.2 * high[4:])
+            & (fall > 0.5 * norm)
+            & (after > 0.16 * before)
+            & (power[late] > 0.15 * level)
+        )
+        if switch.any():
+            signal[switch] = np.maximum(signal[switch], fall[switch] / norm)
+            sustained[switch] = True
+            following = np.zeros_like(switch)
+            for j in np.flatnonzero(switch):
+                following[j + 2 : j + 17] = True
+            signal[following & noisy[:-4] & ~noisy[4:]] = 0
+    return signal, sustained
+
+
+def _peaks(src, start, end, center, radius, close, after_q):
+    """Measure a local fall into closure, or a sharp positive spectral change at release."""
+    rate = src.getframerate()
+    hop = round(rate * HOP)
+    width = 4 * hop
+    left = max(math.ceil(start * rate), round((center - radius) * rate) - 2 * width)
+    right = min(math.floor(end * rate), round((center + radius) * rate) + 2 * width)
+    if right - left < width * 3:
+        return []
+    data = _read(src, left, right)
+    frames = np.lib.stride_tricks.sliding_window_view(data, width, axis=0)[::hop]
+    power = np.sqrt(np.mean(frames**2, axis=(1, 2)))
+    level = float(power.max())
+    if level < 0.001:
+        return []
+    # Compare windows 16 ms apart, stamped at the shared edge. A sustained
+    # vowel should not produce a new boundary just because it has a high RMS.
+    before, after = power[:-4], power[4:]
+    if close:
+        signal = np.maximum(0, before - after) / level
+        signal[after > 0.55 * level] = 0
+        # The tail of a click in silence is not closure of a sustained sound.
+        early = power[np.maximum(np.arange(len(signal)) - 6, 0)]
+        sustained = (early >= 0.5 * before) & (after < 0.65 * early)
+    else:
+        signal, sustained = _attacks(frames, power, level, rate, after_q)
+    median = float(np.median(signal))
+    floor = max(0.42, median + max(0.16, 4 * float(np.median(np.abs(signal - median)))))
+    peaks = []
+    for i in range(1, len(signal) - 1):
+        if signal[i] < floor or not signal[i - 1] < signal[i] >= signal[i + 1]:
+            continue
+        seconds = (left + width + i * hop) / rate
+        delta = abs(seconds - center)
+        if delta <= radius:
+            peaks.append((seconds, float(signal[i]) - 0.32 * (delta / radius) ** 2, bool(sustained[i])))
+    return sorted(peaks, key=lambda e: -e[1])
+
+
+def _path(layers, step):
+    """Shortest path on a word. Preserve exact endpoints and at least 45% of each equal duration."""
+    previous = {layers[0][0][0]: 0.0}
+    links = []
+    for layer in layers[1:]:
+        back, scores = {}, {}
+        for time, evidence in layer:
+            options = [
+                (cost + 0.45 * ((time - prior) / step - 1) ** 2 - evidence, prior)
+                for prior, cost in previous.items()
+                if time - prior >= step * 0.45
+            ]
+            if options:
+                scores[time], back[time] = min(options)
+        previous = scores
+        links.append(back)
+    value = layers[-1][0][0]
+    path = [value]
+    for back in reversed(links):
+        value = back[value]
+        path.append(value)
+    return list(reversed(path))
+
+
+class Snap:
+    def __init__(self, src):
+        self.src = src
+        require(
+            4000 <= src.getframerate() <= 384000
+            and src.getnchannels() in (1, 2)
+            and src.getsampwidth() in (1, 2, 3, 4)
+            and src.getnframes() > 0,
+            "--acoustic-snap にはモノラルかステレオの PCM WAV が必要です",
+        )
+        _read(src, src.getnframes() - 1, src.getnframes())
+        self.counts = Counter()
+        self.moves = []
+
+    def align(self, line, word, sounds, edges, interpolated):
+        if len(sounds) < 2:
+            return edges
+        start, end = edges[0], edges[-1]
+        step = (end - start) / len(sounds)
+        radius = min(MAX_SHIFT, 0.4 * step)
+        if interpolated or end * self.src.getframerate() > self.src.getnframes() + 0.5 or step < 0.060:
+            kind = "interpolated" if interpolated else "short" if step < 0.060 else "outside_audio"
+            self.counts[kind] += len(sounds) - 1
+            return edges
+        layers = [[(start, 0.0)]]
+        labels = []
+        for i, center in enumerate(edges[1:-1], 1):
+            sound = sounds[i]
+            after_q = sounds[i - 1] == "Q"
+            close = not after_q and (sound == "Q" or sound.startswith(("m", "b", "p")))
+            options = [(center, 0.0)]
+            if not after_q and sound in ("a", "i", "u", "e", "o", "n"):
+                labels.append("vowel_or_n")
+            else:
+                peaks = _peaks(self.src, start, end, center, radius, close, after_q)
+                if not peaks or peaks[0][1] < 0.28:
+                    labels.append("weak")
+                # Two hops cover alignment uncertainty in the adjacent FFT windows.
+                elif abs(peaks[0][0] - center) <= NEAR:
+                    labels.append("already_near")
+                elif any(abs(t - peaks[0][0]) > 0.016 and score > peaks[0][1] - 0.10 for t, score, _ in peaks[1:]):
+                    labels.append("ambiguous")
+                elif not peaks[0][2]:
+                    labels.append("transient")
+                else:
+                    labels.append("closure" if close else "attack")
+                    options.extend(
+                        (t, score - 0.20)
+                        for t, score, keep in peaks[:3]
+                        if keep and score >= 0.28 and abs(t - center) > NEAR
+                    )
+            layers.append(options)
+        path = _path([*layers, [(end, 0.0)]], step)
+        for i, kind in enumerate(labels, 1):
+            if path[i] != edges[i]:
+                self.moves.append(
+                    {
+                        "line": line,
+                        "word": word,
+                        "boundary": i,
+                        "kind": kind,
+                        "from": edges[i],
+                        "to": path[i],
+                        "delta_ms": round(1000 * (path[i] - edges[i]), 3),
+                    }
+                )
+            else:
+                self.counts["spacing" if kind in ("closure", "attack") else kind] += 1
+        return path
+
+    def summary(self):
+        return {
+            "moved": len(self.moves),
+            "retained": sum(self.counts.values()),
+            "reasons": dict(self.counts),
+            "max_shift_ms": int(MAX_SHIFT * 1000),
+            "hop_ms": int(HOP * 1000),
+        }

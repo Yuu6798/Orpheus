@@ -6565,6 +6565,215 @@
         "モデルの請求トークン、画像の読込費、操作間の思考・人による修正、台帳と台本の準備や作品採用を含む総制作時間、歌唱との同期と作品の評価"
       ],
       "source": "docs/evaluations.md の「台本からの試写と既存カット表での下書きにかかる時間と入出力」。実素材・個別ログ・試写はリポジトリ外。"
+    },
+    {
+      "id": "eval.story.direction.2026-12-20",
+      "date": "2026-12-20",
+      "recorded_on": "2026-12-20",
+      "kind": "records_review",
+      "question": "提案段階の絵コンテを再入力せずに実行用設定へ渡せるか。字幕と発音時刻をどこまで機械的に下書きできるか。",
+      "targets": [
+        "mv.story.compile",
+        "mv.story.plan",
+        "mv.story.prepare",
+        "mv.fx.draft",
+        "mv.fx.timeline.render",
+        "mv.mora-draft"
+      ],
+      "design": "Windows で2曲の同じ素材を使い、30 fps のカット・試写・字幕コマと振付の再生成を照合。演出制約・配役・拍の強調、字幕配置、音響補正は別々に比較。保存済みの解析から配置図までの通常の準備は 412dea2b と今回の版を順序を入れ替えて計12組、枠付きの自動配置は今回の版だけで有無を計4組測定。出力先は毎回新規。補正の時刻誤差は4種類の標本化周波数で生成した合成音を使い、等分と比較した。",
+      "results": [
+        {
+          "metric": "compiled_shots",
+          "label": "カットの開始と終了が FX の再読込後に一致",
+          "unit": "カット",
+          "stat": "count",
+          "n": 124,
+          "value": 124
+        },
+        {
+          "metric": "verified_frames",
+          "label": "2曲の FX と字幕試写がそれぞれ全編復号でき、原音の尺に一致",
+          "unit": "コマ",
+          "stat": "count",
+          "n": 14855,
+          "value": 14855
+        },
+        {
+          "metric": "replayed_takes",
+          "label": "振付の再実行で関節状態の指紋と切出し尺が一致",
+          "unit": "曲",
+          "stat": "count",
+          "n": 2,
+          "value": 2
+        },
+        {
+          "metric": "unchanged_drafts",
+          "label": "追加指定のない準備で成果物の指紋と CLI 応答が既存版と一致",
+          "unit": "組",
+          "stat": "count",
+          "n": 12,
+          "value": 12
+        },
+        {
+          "metric": "prepare_default_seconds",
+          "label": "通常の story prepare。without は統合前、with は今回の実装",
+          "unit": "秒",
+          "stat": "median",
+          "without": 8.84819,
+          "pairs": [
+            {
+              "without": 8.62092,
+              "with": 8.41629
+            },
+            {
+              "without": 9.46921,
+              "with": 8.76556
+            },
+            {
+              "without": 9.16012,
+              "with": 8.71459
+            },
+            {
+              "without": 8.41355,
+              "with": 8.38735
+            },
+            {
+              "without": 9.84179,
+              "with": 10.39529
+            },
+            {
+              "without": 10.32663,
+              "with": 12.12256
+            },
+            {
+              "without": 9.22464,
+              "with": 8.22721
+            },
+            {
+              "without": 8.04411,
+              "with": 8.22113
+            },
+            {
+              "without": 8.09455,
+              "with": 8.00361
+            },
+            {
+              "without": 8.59303,
+              "with": 8.71323
+            },
+            {
+              "without": 9.07545,
+              "with": 8.74133
+            },
+            {
+              "without": 8.17095,
+              "with": 7.98653
+            }
+          ],
+          "with": 8.56476
+        },
+        {
+          "metric": "prepare_autoplace_seconds",
+          "label": "保護枠付きの準備。今回の実装で without は自動配置なし、with は自動配置あり",
+          "unit": "秒",
+          "stat": "median",
+          "without": 12.95336,
+          "pairs": [
+            {
+              "without": 12.26148,
+              "with": 14.63762
+            },
+            {
+              "without": 12.93182,
+              "with": 13.80048
+            },
+            {
+              "without": 12.97491,
+              "with": 14.79814
+            },
+            {
+              "without": 14.42516,
+              "with": 14.8496
+            }
+          ],
+          "with": 14.71788
+        },
+        {
+          "metric": "eligible_lyrics",
+          "label": "保護枠と背景輝度の条件を満たす初期配置",
+          "unit": "行",
+          "stat": "count",
+          "n": 69,
+          "value": 55
+        },
+        {
+          "metric": "selected_overlap",
+          "label": "自動選択した配置に残る保護枠との重なり",
+          "unit": "行",
+          "stat": "count",
+          "n": 55,
+          "value": 0
+        },
+        {
+          "metric": "review_overlap",
+          "label": "元の配置を保った行に残る保護枠との重なり",
+          "unit": "行",
+          "stat": "count",
+          "n": 14,
+          "value": 3
+        },
+        {
+          "metric": "proposed_mora_moves",
+          "label": "実曲の仮読みに対して提案された移動。正誤は未測定",
+          "unit": "境界",
+          "stat": "count",
+          "n": 840,
+          "value": 186
+        },
+        {
+          "metric": "synthetic_step_mae",
+          "label": "合成音の変化点 2,000 境界。without は等分、with は音響補正",
+          "unit": "ms",
+          "stat": "mean_absolute_error",
+          "without": 37.544,
+          "with": 1.631
+        },
+        {
+          "metric": "synthetic_consonant_mae",
+          "label": "付加音を含む合成音の子音 2,400 境界。without は等分、with は音響補正",
+          "unit": "ms",
+          "stat": "mean_absolute_error",
+          "without": 38.58,
+          "with": 6.8
+        },
+        {
+          "metric": "synthetic_consonant_worse",
+          "label": "付加音を含む合成子音のうち等分より誤差が増えた境界",
+          "unit": "境界",
+          "stat": "count",
+          "n": 2400,
+          "value": 48
+        },
+        {
+          "metric": "synthetic_controls_moved",
+          "label": "打音などを重ね、境界が等分どおりの対照で生じた誤移動",
+          "unit": "境界",
+          "stat": "count",
+          "n": 5600,
+          "value": 31
+        }
+      ],
+      "headline": "実曲2曲124カットの境界を保って FX・振付へ変換。手で保護枠を付けた条件で字幕69行中55行に初期位置を選び、14行を要確認とした。",
+      "limitations": [
+        "2曲とも既存の試写素材。未確認の素材も仮割りとして使用。顔や見せ場の枠は目視による概算。枠外の被写体と、サンプル間の背景輝度は未確認。",
+        "計時は同一端末の少数試行で、ディスクと負荷の影響を受ける。CLI は入出力の文字列だけを換算した。設定ファイルの大きさと節約したトークン数は区別する。",
+        "合成音の正解は既知の信号変化点。実曲では行を一つの語と仮定した動作確認で、正解のモーラ時刻はない。"
+      ],
+      "not_measured": [
+        "制作者の修正時間・総制作時間・エージェント全体の課金トークン",
+        "振付の演技や手首補正、歌声への同期精度、作品の採否"
+      ],
+      "source": "docs/evaluations.md の「絵コンテからの実行設定と字幕配置と発音時刻の下書き」。原画・原音・字幕・個別の作業記録はリポジトリ外。"
     }
   ]
 }

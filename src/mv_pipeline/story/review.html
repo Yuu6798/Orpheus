@@ -68,6 +68,8 @@ function add(parent,tag,txt='',cls=''){
 }
 const stamp=f=>(f/fps).toFixed(3);
 const labels={attribute:'特徴',asset_era:'素材の時期',subject_era:'人物の時期',cue_panel:'場面指定',directive:'演出指定',missing_image:'原画未選択',subject_unconfirmed:'必須の対象を確認できません',unlisted_subject:'場面外の対象',world_open:'未確定の設定',unknown_image:'未登録の原画',no_evidence:'特徴の記録なし',asset_unverified:'未確認の素材',unsupported_tag:'未対応のタグ',intent_conflict:'設定と演出の競合',asset_digest:'素材の破損・欠落'};
+labels.director_limit='演出の許可範囲外';
+labels.cast_binding='配役と原画が不一致';
 function display(value){return value===null?'記録なし':value===true?'あり':value===false?'なし':Array.isArray(value)?value.join(' / '):String(value)}
 function issue(f){
  const result={error:'矛盾',unknown:'未確認',match:'一致'}[f.status];
@@ -123,7 +125,8 @@ function filter(){
  for(const g of groups)g.hidden=!g.querySelector('article:not([hidden])');
  $('empty').hidden=groups.some(g=>!g.hidden);
 }
-function card(root,x){
+reasons.director='演出の許可範囲に調整';
+function card(root,x,panel){
  const a=add(root,'article'),fig=add(a,'figure'),box=add(a,'div'),top=add(box,'div','','clock');
  a.id=x.id;
  const flags=findings.get(x.id)||[];
@@ -136,15 +139,30 @@ function card(root,x){
  if(marks.length)add(box,'div',marks.map(r=>r.intent).join('\n'),'notes');
  for(const l of brief.lyrics||[])if(data.lines[x.id].includes(l.id))add(box,'div',l.text,'lyric');
  if(data.deferred[x.id])add(box,'p','採用保留　照合欄を確認してください','pending');
+ const policy=report.directions?.[x.id],cast=policy?.cast;
+ if(policy?.allowed){
+  const band={low:'低',mid:'中',high:'高',peak:'ピーク'}[policy.band];
+  add(box,'div','音量帯 '+band+'　許可した効果部品 '+(policy.allowed.hooks.join('、')||'なし'),'sub');
+ }
+ if(cast){
+  const mode={fixed:'固定',rotate:'順番',section:'楽曲の区間',seeded:'シード抽選'}[cast.mode];
+  add(box,'div','配役 '+mode+'　'+(cast.fixed?'指定 ':'自動案 ')+cast.expected,'sub');
+ }
  const form=add(box,'div','','fields');
- function choice(label,entries,value){
+ function choice(label,entries,value,allowed){
   const elem=add(add(form,'label',label),'select');
-  for(const [id,name] of entries)elem.add(new Option(name,id));
+  for(const [id,name] of entries){
+    const blocked=allowed&&id&&!allowed.includes(id);
+    if(blocked&&id!==value)continue;
+    const item=new Option(blocked?name+'（許可外）':name,id);
+    item.disabled=!!blocked;elem.add(item);
+  }
   elem.value=value??'';return elem;
  }
- const img=choice('画像',[['','未選択'],...data.assets.map(v=>[v.id,v.id+'　'+v.source])],x.asset);
- const move=choice('カメラ',data.moves.map(k=>[k,moves[k]]),x.move);
- const fx=choice('FX 候補',data.effects.map(k=>[k,effects[k]]),x.fx);
+ const pool=cast&&(cast.fixed||['fixed','section'].includes(cast.mode)?[cast.expected]:panel.assets);
+ const img=choice('画像',[['','未選択'],...data.assets.map(v=>[v.id,v.id+'　'+v.source])],x.asset,pool);
+ const move=choice('カメラ',data.moves.map(k=>[k,moves[k]]),x.move,policy?.allowed?.moves);
+ const fx=choice('FX 候補',data.effects.map(k=>[k,effects[k]]),x.fx,policy?.allowed?.fx);
  const state=choice('採用状態',Object.entries(status),x.status);
  const take=add(add(form,'label','テイク'),'input');take.value=x.take||'';
  const view=add(box,'details');
@@ -198,7 +216,7 @@ for(const [i,p] of brief.panels.entries()){
  add(el,'div',[p.era,stamp(span.start)+' - '+stamp(span.end)+' 秒',(p.tags||[]).join('　')].filter(Boolean).join('　／　'),'sub');
  const det=add(el,'details');add(det,'summary','演出原文と指定');add(det,'p',p.intent);
  if(p.expect)add(det,'p',JSON.stringify(p.expect));
- const g=add(el,'div','','group');for(const x of data.shots)if(x.panel===p.id)card(g,x);
+ const g=add(el,'div','','group');for(const x of data.shots)if(x.panel===p.id)card(g,x,p);
 }
 $('memo').onchange=()=>{$('scene').value='';$('filter').value='';filter()};
 $('scene').onchange=()=>{$('memo').value='';filter()};
