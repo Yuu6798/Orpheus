@@ -433,9 +433,13 @@ uv run --no-sync mv fx draft material layout --sheet-only --placement-pages --br
 
 原音と画像の指紋を照合し、音源・フォント・原画をコピーします。`cuts.json` と `lyrics.json` を既存の読み手に戻し、コマ境界とカメラを照合します。歌詞と全ショットの画像指定が必要です。仮割りや未確認を含めた試写に限って `--provisional` を明示します。矛盾はこの指定でも通りません。FX候補は `story-receipt.json` に残り、自動適用しません。
 
+`mv fx draft` から始める場合は、素材の歌詞表を直接確認できます。`uv run --no-sync mv story kanji MATERIAL/lyrics.json words --font MATERIAL/fonts/caption.ttf` の書体名は手元のファイル名に合わせてください。演出表があれば、先に演出表から歌詞と引用を確認します。
+
 `story-receipt.json` の `spelling_review` に標準の表記候補数を記録します。表示の際に字形が欠ける全角空白は、横書きでは 1 字幅の透明な余白、縦書きでは空きマスにします。他の欠けは行と位置を確認して、対応する書体に替えてください。
 
 `still` は通常、カメラを止めます。字幕も含めた静止が必要な場合は、1 カット全体に一致する `still` の ID ごとに `--freeze-frame ID` を追加します。全区間に掛かる字幕は動きを止め、一部だけ掛かる字幕は下書きの表示区間を境界まで短くします。字幕全体が消える設定は拒否します。変更前の歌詞、区間の重なり、秒からコマへの丸めの違いは出力の記録で確認できます。
+
+`cuts.json` を直接書く場合は、`move` が `hold` でフェードのないカットに `"freeze_frame": true` を指定します。字幕の開始や終了がその途中にある場合は、先に表示区間をそろえます。
 
 ## 映像を測る（`mv story evidence`）
 
