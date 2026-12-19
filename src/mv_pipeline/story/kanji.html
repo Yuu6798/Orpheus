@@ -46,13 +46,62 @@ summary{cursor:pointer;color:var(--teal);font-weight:600}details{margin:12px 0;o
 <div id="fonts"></div>
 <details><summary>選択をファイルに反映するには</summary><p>「選択を保存」で選んだ箇所だけを <code>kanji-choices.json</code> に保存します。原文や台帳は変更されません。次のコマンドで元の歌詞と提案の版を照合し、新しい歌詞を作成できます。</p>
 <code>mv story apply-kanji 元の歌詞 report.json kanji-choices.json 新しい歌詞</code>
-<p>演出表の引用にも反映する場合は、下の対応を確認して末尾に <code>--sync-quotes</code> を追加してください。適用は同じ行の同じ箇所を特定できる引用だけに限ります。競合があればファイルを保存しません。</p>
+<p>「同期保留」のときは、選択だけを保存して引用を見直してください。対応を確認できた引用も演出表に反映する場合は、末尾に <code>--sync-quotes</code> を追加してください。適用は同じ行の同じ箇所を特定できる引用だけに限ります。競合があればファイルを保存しません。</p>
 <p>候補は辞書や周囲の語による提案です。歌唱の読みや作者の意図を保証しません。反映後は、演出文の引用や字幕の幅をもう一度確認してください。</p></details>
 <nav><div><button data-filter="all" aria-pressed="true">候補のある行</button><button data-filter="selected" aria-pressed="false">選択済み</button><button data-filter="lyrics" aria-pressed="false">歌詞全体</button></div><input id="search" type="search" placeholder="行 ID・歌詞・候補を検索" aria-label="行 ID・歌詞・候補を検索"></nav>
 <section id="links" hidden aria-live="polite"></section><div id="empty" hidden>該当する行はありません。</div><div id="list"></div>
 </main>
 <footer><div><section aria-live="polite"><div id="state"></div><div id="issues"></div></section><button id="clear">すべて原文に戻す</button><button id="export" disabled>選択を保存</button></div></footer>
 <script type="application/json" id="data">__KANJI_DATA__</script>
+<script id="quote-check">
+'use strict';
+// Preview only. The CLI verifies the pinned draft and the full set of references again.
+function quoteReview(report, groups, picks, outputs){
+ if(!picks.size || !report.quotes.length)return [];
+ const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/[^\p{Letter}\p{Number}]/gu,'');
+ const unique=(s,part)=>s.includes(part)&&s.indexOf(part)===s.lastIndexOf(part);
+ const tooShort=s=>Array.from(s).length<(/^[\x00-\x7f]*$/.test(s)?3:2);
+ const source=new Map(report.lines.map(row=>[row.id,row.text]));
+ const changed=new Map(Array.from(outputs,([id,s])=>[id,normalize(s)]));
+ const refs=word=>Array.from(changed).filter(([,s])=>s.includes(word)).map(([id])=>id);
+ const collisions=new Map(),results=[];
+ function preview(q,original,after){
+  if(q.lines.length!==1||after.length||!q.panel||typeof q.panel!=='string'){
+   return {reason:'引用元を1行に特定できません'};
+  }
+  const key=q.lines[0],line=source.get(key),final=outputs.get(key);
+  if(!unique(line,q.quote))return {reason:'元の引用が行内で一意に決まりません'};
+  const start=Array.from(line.slice(0,line.indexOf(q.quote))).length;
+  const text=Array.from(q.quote),end=start+text.length;
+  for(const c of [...(groups.get(key)||[])].sort((a,b)=>b.start-a.start)){
+   if(!picks.has(c.id)||c.start>=end||c.end<=start)continue;
+   if(c.start<start||c.end>end)return {reason:'選択した語が引用の端をまたぎます'};
+   text.splice(c.start-start,c.end-c.start,picks.get(c.id));
+  }
+  const next=text.join(''),fragment=normalize(next);
+  if(next===q.quote||tooShort(original)||tooShort(fragment)||/[「」『』“”"\r\n]/u.test(next)){
+   return {reason:'引用の長さと区切りを確認してください'};
+  }
+  const matches=refs(fragment);
+  if(matches.length>1)return {reason:'変更後の引用が複数の行にあります（'+matches.join('・')+'）'};
+  if(matches.length!==1||matches[0]!==key||!unique(final,next)||!unique(changed.get(key),fragment)){
+   return {reason:'変更後の引用が行内で一意に決まりません'};
+  }
+  if(report.quotes.some(other=>other!==q&&(
+   (other.lines.includes(key)&&other.panel!==q.panel)||[original,fragment].includes(normalize(other.quote))
+  )))return {reason:'別の場面または別の引用と重なります'};
+  collisions.set(fragment,(collisions.get(fragment)||0)+1);
+  return {next};
+ }
+ for(const q of report.quotes){
+  const original=normalize(q.quote),after=refs(original);
+  if(q.lines.length===after.length&&q.lines.every((id,i)=>id===after[i]))continue;
+  results.push({panel:q.panel,quote:q.quote,...preview(q,original,after)});
+ }
+ return results.map(item=>item.next&&collisions.get(normalize(item.next))>1
+  ?{panel:item.panel,quote:item.quote,reason:'変更後の複数の引用が重なります'}:item);
+}
+</script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), r=JSON.parse($('data').textContent), picks=new Map(), groups=new Map(), cards=[];
@@ -61,7 +110,6 @@ let filter='all';
 function add(parent,tag,s='',cls=''){
  const el=document.createElement(tag);el.textContent=s;if(cls)el.className=cls;parent.append(el);return el;
 }
-function same(line,s){return line.normalize('NFKC').toLowerCase().replace(/[^\p{Letter}\p{Number}]/gu,'').includes(s.normalize('NFKC').toLowerCase().replace(/[^\p{Letter}\p{Number}]/gu,''))}
 function clock(n){return Math.floor(n/60)+'分'+(n%60).toFixed(3).padStart(6,'0')+'秒'}
 $('source').textContent=r.input+'　／　'+(r.extended?'拡張辞書':'標準')+(r.reference_sha256?' ・ 原稿照合':'')+'　／　原文 '+r.source_sha256.slice(0,10);
 for(const c of r.candidates){if(!groups.has(c.line))groups.set(c.line,[]);groups.get(c.line).push(c)}
@@ -110,21 +158,6 @@ for(const line of r.lines){
  }
  cards.push({line,el,options,preview,controls,lookup:[line.id,line.text,...options.flatMap(x=>[x.reading,...x.options])].join(' ')});
 }
-function previewQuote(q){
- if(q.lines.length!==1)return '';
- const row=r.lines.find(l=>l.id===q.lines[0]);
- const at=row.text.indexOf(q.quote);
- if(at<0||row.text.indexOf(q.quote,at+1)>=0)return '';
- const start=Array.from(row.text.slice(0,at)).length,end=start+Array.from(q.quote).length;
- const text=Array.from(q.quote);
- for(const c of [...(groups.get(row.id)||[])].reverse()){
-  if(!picks.has(c.id)||c.start>=end||c.end<=start)continue;
-  if(c.start<start||c.end>end)return '';
-  text.splice(c.start-start,c.end-c.start,picks.get(c.id));
- }
- const next=text.join('');
- return next!==q.quote?next:'';
-}
 function update(){
  const outputs=new Map();let visible=0,changed=0;
  for(const {line,el,options,preview,controls,lookup} of cards){
@@ -134,20 +167,20 @@ function update(){
   outputs.set(line.id,wording(preview,Array.from(line.text),options,true));
   for(const [c,v,b] of controls)b.setAttribute('aria-pressed',String((picks.get(c.id)||null)===v));
  }
- const risks=r.quotes.filter(q=>r.lines.some(l=>q.lines.includes(l.id)!==same(outputs.get(l.id),q.quote)));
+ const risks=quoteReview(r,groups,picks,outputs),blocked=risks.some(q=>q.reason);
+ const summary=q=>(q.panel||'場面未指定')+'「'+q.quote+'」'+(q.reason?'　同期保留・'+q.reason:' → 「'+q.next+'」');
  const links=$('links');links.replaceChildren();links.hidden=!risks.length;
  if(risks.length){
-  add(links,'b','演出文と歌詞の対応を確認');
-  for(const q of risks){
-   const next=previewQuote(q);
-   add(links,'p',(q.panel||'場面未指定')+'　「'+q.quote+'」'+(next?' → 「'+next+'」':'　行を特定できません'));
-  }
-  add(links,'small','歌詞だけを変更すると引用先が変わります。演出表にもこの案を反映するときは apply-kanji に --sync-quotes を追加します。引用の対応が曖昧なら保存を中止します。');
+  add(links,'b',blocked?'引用の同期を保留します':'演出文と歌詞の対応を確認');
+  for(const q of risks)add(links,'p',summary(q));
+  add(links,'small',blocked
+   ?'選択は保存できます。歌詞だけを別の原稿に反映し、引用は個別に見直してください。自動同期を実行すると原稿の保存を中止します。'
+   :'歌詞だけを変更すると引用先が変わります。演出表にもこの案を反映するときは apply-kanji に --sync-quotes を追加してください。適用時にもう一度対応を確認します。');
  }
  $('empty').hidden=visible>0;$('state').textContent=changed+' 行 ・ '+picks.size+' 箇所を選択';
  const usable=r.fonts.filter(f=>!Array.from(picks.values()).some(v=>f.unsupported.includes(v))&&!f.missing.some(m=>Array.from(outputs.values()).some(s=>s.includes(String.fromCodePoint(parseInt(m.code.slice(2),16))))));
  const stop=r.fonts.length&&!usable.length;
- $('issues').textContent=(stop?'全文を表示できる書体がありません。':r.fonts.length?'表示可　'+usable.map(f=>f.name).join('、')+'　':'')+(risks.length?'演出文の引用を要確認　'+risks.map(q=>q.panel+'「'+q.quote+'」'+(previewQuote(q)?' → 「'+previewQuote(q)+'」':'')).join('、'):'');
+ $('issues').textContent=(stop?'全文を表示できる書体がありません。':r.fonts.length?'表示可　'+usable.map(f=>f.name).join('、')+'　':'')+(risks.length?(blocked?'引用の同期を保留　':'演出文の引用を要確認　')+risks.map(summary).join('、'):'');
  $('issues').className=stop||risks.length?'note':'';
  $('export').disabled=!picks.size||!!stop;$('clear').disabled=!picks.size;
 }
