@@ -14,13 +14,23 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from .. import encode
+from ..caption_layout import gap_note
 from ..io import PipelineError, atomic_json, sha256
 from ..runner import project_lock
 from ..validate import require
 from .draft_captions import effective_avoid_boxes, motion_box, paint, positions, safe_positions, typesetter
 from .draft_cues import cue_list
 from .draft_files import CUT_SHEET, EVIDENCE, LYRIC_SHEET, OUTPUTS, PREVIEW, REPORT, SHEET, VIDEO, _publish
-from .draft_input import VERTICAL, Plan, camera_matrix, fingerprint, prepare, prepare_candidates, requested_line_ids
+from .draft_input import (
+    VERTICAL,
+    Plan,
+    camera_matrix,
+    fingerprint,
+    prepare,
+    prepare_candidates,
+    requested_line_ids,
+    review_font,
+)
 from .draft_map import draw_map, options
 from .draft_pages import PAGE_NAMES, PlacementPages, page_names
 from .draft_review import MotionSheet, ReviewSheets, collect, fit_label, label_id
@@ -406,6 +416,11 @@ def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started
         if review_data.get("unsampled_cuts"):
             warnings.append(f"切り替えの一覧に収まらないカットが {review_data['unsampled_cuts']} 件あります")
         report["notes"] = [*review_notes(plan, check, drawn, review_data, audio_bitrate), *warnings]
+    freezes = [cut.id for cut in plan.cuts if cut.freeze_frame]
+    if freezes:
+        report["notes"].append(f"字幕を含めて全画面を静止したカットは {len(freezes)} 件です。")
+    if note := gap_note(plan.font_review):
+        report["notes"].append(note)
     atomic_json(staged / REPORT, report)
     evidence = {
         "schema_version": "orpheus-fx-draft/0.1", "video": str(out / VIDEO), "report": str(out / REPORT),
@@ -413,6 +428,7 @@ def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started
         "video_sha256": sha256(staged / VIDEO), "report_sha256": sha256(staged / REPORT),
         "sheet_sha256": sha256(staged / SHEET),
         "technical_pass": True, "human_review": "pending", "warnings": warnings,
+        "font_review": plan.font_review, "frozen_cuts": freezes,
         "lyric_motion": plan.motion, "repositioned_lines": moved, "review_points": changes,
         "frames": plan.frames, "fps": float(plan.fps), "size": list(plan.size),
         "crf": crf, "audio_bitrate": audio_bitrate, "encode_preset": encode_preset,
@@ -674,9 +690,13 @@ def render(
         base_plan = candidates[0][1]
         all_inputs = {p: digest for _, cp in candidates for p, digest in cp.inputs.items()}
         _targets(base_plan, out, names, force, all_inputs)
+        font_review = review_font(base_plan.font, base_plan.lines)
+        candidates = [(label, replace(p, font_review=font_review)) for label, p in candidates]
+        base_plan = candidates[0][1]
         with project_lock(out), tempfile.TemporaryDirectory(prefix=".draft-", dir=out) as directory:
             staged = Path(directory)
             result = {"sheet": str(out / PREVIEW), **_render_comparison(candidates, staged / PREVIEW, guides, show_lines)}
+            result["font_review"] = base_plan.font_review
             if show_lines:
                 result["show_lines"] = list(dict.fromkeys(show_lines))
             if show_cues:
@@ -691,6 +711,7 @@ def render(
     if placement_pages:
         names = (*names, *page_names(_cut_line_samples(plan, show_lines)))
     _targets(plan, out, names, force)
+    plan = replace(plan, font_review=review_font(plan.font, plan.lines))
     with project_lock(out), tempfile.TemporaryDirectory(prefix=".draft-", dir=out) as directory:
         staged = Path(directory)
         if sheet_only and (guides or placement_map):
@@ -741,6 +762,7 @@ def render(
                 result["show_lines"] = list(dict.fromkeys(show_lines))
             if show_cues:
                 result["cue_list"] = cue_list(plan, show_lines)
+            result["font_review"] = plan.font_review
             result["size"] = list(plan.size)
             result["fps"] = float(plan.fps)
             result["frames"] = plan.frames

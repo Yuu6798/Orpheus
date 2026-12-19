@@ -42,6 +42,27 @@ def draft_inputs(tmp_path):
     return material, out, font
 
 
+@pytest.mark.parametrize("motion", ["flow", "slide"])
+def test_explicit_full_frame_hold_keeps_drawn_caption_still(draft_inputs, motion):
+    material, _, font = draft_inputs
+    cuts = json.loads((material / "cuts.json").read_text())
+    cuts["cuts"][0]["freeze_frame"] = True
+    atomic_json(material / "cuts.json", cuts)
+    with pytest.raises(PipelineError, match="字幕 line"):
+        draft.prepare(material, font=font, motion=motion)
+    atomic_json(material / "lyrics.json", {"lines": [{"id": "line", "text": "Draft", "start_s": 0, "end_s": 1}]})
+    plan = draft.prepare(material, font=font, motion=motion)
+    drawn = {"line": {"cuts": {}, "drawn_frames": 0, "first_frame": None}}
+    frames = list(draft._frame_stream(plan, None, drawn, False))
+    assert len(frames) == 20 and drawn["line"]["drawn_frames"] == 10
+    assert all(np.array_equal(frame, frames[0]) for frame in frames[1:10])
+    assert not np.array_equal(frames[0], frames[10])
+    cuts["cuts"][0]["move"] = "push_in"
+    atomic_json(material / "cuts.json", cuts)
+    with pytest.raises(PipelineError, match="freeze_frame"):
+        draft.prepare(material, font=font)
+
+
 def test_draft_encodes_transitions_painted_captions_and_audio(draft_inputs, tmp_path):
     material, out, font = draft_inputs
     layout = tmp_path / "layout.json"

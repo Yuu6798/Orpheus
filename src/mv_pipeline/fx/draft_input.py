@@ -6,8 +6,9 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageFont
 
+from ..caption_layout import glyph_audit, require_glyphs
 from ..io import PipelineError, read_json_file, safe_path, sha256
 from ..validate import require
 
@@ -33,6 +34,7 @@ class Cut:
     focus: str = field(default="", repr=False, compare=False)
     # Keep the validated source values. A rounded frame does not identify a unique time.
     source_seconds: tuple[float, float] | None = field(default=None, repr=False, compare=False)
+    freeze_frame: bool = False
 
 
 def camera_matrix(
@@ -111,6 +113,7 @@ class Plan:
     inputs: dict[Path, str]
     motion: str = "flow"
     cue_notes: tuple[tuple[str, str], ...] = field(default=(), repr=False, compare=False)
+    font_review: dict | None = field(default=None, repr=False, compare=False)
 
 
 def requested_line_ids(plan: Plan, show_lines) -> set[str]:
@@ -251,9 +254,12 @@ def _cuts(data, material, fps, frames, placements, extra_boxes, extra_source_box
             if image not in size_cache:
                 size_cache[image] = _image_size(image, key)
             src_size = size_cache[image]
+        freeze = row.get("freeze_frame", False)
+        require(type(freeze) is bool and (not freeze or (move == "hold" and not fade)),
+                f"{key}: freeze_frame には hold と cut が必要です")
         focus = row.get("focus")
         cuts.append(Cut(key, image, start, end, move, fade, placement, boxes, src_boxes, src_size,
-                        focus=focus if isinstance(focus, str) else "",
+                        focus=focus if isinstance(focus, str) else "", freeze_frame=freeze,
                         source_seconds=(row["start_s"], row.get("in_dur_s", 0))))
     return cuts
 
@@ -299,6 +305,16 @@ def fingerprint(path):
         raise PipelineError(f"入力を読めません: {path} ({exc})") from exc
 
 
+def review_font(path, lines):
+    try:
+        font = ImageFont.truetype(str(path), 96)
+        report = glyph_audit(font, [(line.id, line.text) for line in lines])
+        require_glyphs(report)
+        return report
+    except (ValueError, OSError) as exc:
+        raise PipelineError(f"歌詞を表示できる書体を --font で指定してください: {path.name} ({exc})") from exc
+
+
 def _build_plan(
     material, data, lyrics_data, audio_meta, font, inputs, cut_positions, line_positions, extra_boxes, motion,
     extra_source_boxes=None,
@@ -318,6 +334,12 @@ def _build_plan(
                 "cuts.json の duration_s が WAV の尺と一致しません")
     cuts = _cuts(data, material, fps, frames, cut_positions, extra_boxes, extra_source_boxes)
     lines = _lines(lyrics_data, fps, frames, duration, line_positions)
+    for cut in cuts:
+        if cut.freeze_frame:
+            for line in lines:
+                if line.start < cut.end and line.end > cut.start:
+                    require(line.start <= cut.start and line.end >= cut.end,
+                            f"{cut.id}: 全画面静止の途中に字幕 {line.id} の出入りがあります")
     plan_inputs = dict(inputs)
     plan_inputs.update({p: fingerprint(p) for p in sorted({c.image for c in cuts} - set(plan_inputs))})
     return Plan(material, audio, font, (size[0], size[1]), fps, frames, samples, rate, channels, cuts, lines,

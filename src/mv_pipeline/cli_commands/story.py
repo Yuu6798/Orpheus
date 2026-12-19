@@ -106,6 +106,8 @@ def _story_parser(commands):
     )
     draft.add_argument("--provisional", action="store_true", help="未確認や仮割りを含む試写を明示的に許可する")
     draft.add_argument("--font", type=Path, required=True)
+    draft.add_argument("--freeze-frame", action="append", default=[], metavar="STILL_ID",
+                       help="指定した静止範囲で字幕も固定。端の重なりは試写の表示時刻を調整（反復可）")
     evidence = add(
         "evidence", "既存の映像に対して指定静止区間の画面差と時刻を測る", "ledger", "board", "video", "out"
     )
@@ -214,7 +216,7 @@ def story_command(a):
     if action == "draft":
         from ..story.delivery import draft
 
-        return draft(ledger, board, a.audio, a.out, a.font, a.provisional)
+        return draft(ledger, board, a.audio, a.out, a.font, a.provisional, freeze_frame=a.freeze_frame)
     if action == "evidence":
         from ..story.evidence import measure
 

@@ -8,12 +8,13 @@ from PIL import ImageFont
 from ..fx import draft_input
 from ..io import atomic_json, safe_path, sha256
 from ..validate import require
+from . import stills
 from .audit import check
 from .common import indexed, new_directory
 from .world import blob_path
 
 
-def draft(ledger, board, audio, out, font, provisional=False):
+def draft(ledger, board, audio, out, font, provisional=False, *, freeze_frame=()):
     report = check(ledger, board)
     require(not report["errors"], "矛盾が残っています。check の結果を確認してください")
     require(not report["statuses"].get("unselected"), "全ショットに画像を選んでください")
@@ -22,6 +23,7 @@ def draft(ledger, board, audio, out, font, provisional=False):
     require(brief.get("lyrics"), "歌詞付き下書きには時刻付きの歌詞が必要です")
     music = board["music"]
     require(sha256(audio) == music["audio_sha256"], "解析した原音のSHA-256が異なります")
+    display, frozen, timing_notes = stills.prepare(board, freeze_frame)
     font = Path(font)
     require(font.suffix.lower() in (".ttf", ".ttc", ".otf"), "フォントファイルを指定してください")
     ImageFont.truetype(str(font), 24)
@@ -37,6 +39,7 @@ def draft(ledger, board, audio, out, font, provisional=False):
         "lines": len(brief["lyrics"]),
         "effects_applied": False,
         "effect_suggestions": [],
+        **timing_notes,
     }
     with new_directory(out) as tmp:
         shutil.copyfile(audio, tmp / "audio.wav")
@@ -58,6 +61,7 @@ def draft(ledger, board, audio, out, font, provisional=False):
                     "start_s": shot["start"] / music["fps"],
                     "move": shot["move"],
                     "in": "cut",
+                    **({"freeze_frame": True} if shot["id"] in frozen else {}),
                 }
             )
             if shot["fx"] != "none":
@@ -66,7 +70,7 @@ def draft(ledger, board, audio, out, font, provisional=False):
             tmp / "cuts.json",
             {"size": brief.get("size", [1280, 720]), "fps": music["fps"], "frames": music["frames"], "cuts": rows},
         )
-        atomic_json(tmp / "lyrics.json", {"lines": brief["lyrics"]})
+        atomic_json(tmp / "lyrics.json", {"lines": display})
         parsed = draft_input.prepare(tmp)
         require(
             parsed.frames == music["frames"]
@@ -76,6 +80,7 @@ def draft(ledger, board, audio, out, font, provisional=False):
             == [(s["id"], s["start"], s["end"], s["move"]) for s in board["shots"]],
             "fx draft で再読込したカットの境界・尺が一致しません",
         )
+        receipt["font_review"] = draft_input.review_font(parsed.font, parsed.lines)
         receipt["files"] = {p.relative_to(tmp.resolve()).as_posix(): h for p, h in parsed.inputs.items()}
         atomic_json(tmp / "story-receipt.json", receipt)
     return {
@@ -86,4 +91,7 @@ def draft(ledger, board, audio, out, font, provisional=False):
         "provisional": receipt["provisional"],
         "effects_applied": False,
         "round_trip": True,
+        "stills": timing_notes["stills"],
+        "rounding_differences": len(timing_notes["rounding_offsets"]),
+        "transparent_spaces": len(receipt["font_review"]["transparent_em"]),
     }
