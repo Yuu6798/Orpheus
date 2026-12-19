@@ -71,7 +71,7 @@ MV_OVERRIDES = {
                          "Windowsで歌詞動画を作りたい", "初めて歌詞動画", "歌詞動画のデモ", "MVの作成画面",
                          "曲と静止画を選ぶ", "素材を用意せずにMV", "画面を開いて曲を選ぶ", "手元の素材で作る"]},
     "mora-draft": {"domain": "audio", "maturity": "experimental", "docs": "docs/mora-draft.md",
-                   "aliases": ["発音時刻の補正", "モーラ変換", "Suno語タイミング", "リップシンクの下書き", "口パクの下書き", "モーラの下書き",
+                   "aliases": ["発音時刻の補正", "音響補正", "モーラ変換", "Suno語タイミング", "リップシンクの下書き", "口パクの下書き", "モーラの下書き",
                                "読み仮名", "歌詞の試聴", "読みをモーラに分ける", "歌詞をモーラに分ける"]},
     "cue-movie": {"domain": "2d", "maturity": "experimental", "docs": "docs/cue-movie.md",
                   "aliases": ["発音と文字の試写", "口パクと文字を動画にする", "編集した台本からMP4", "口と歌詞を合成",
@@ -117,7 +117,9 @@ MV_OVERRIDES = {
 
 # まとまりの見出しの別名に足す、命令ごとの別名と入口の資料（目的の言い方から、その命令とレシピを先に引けるように）
 MV_COMMAND_OVERRIDES = {
+    ("story", "plan"): {"aliases": ["配役の固定", "演出の許可範囲", "参照画像の割当"]},
     ("story", "prepare"): {"aliases": ["台本から下書き", "台本から字幕配置見本", "story 初稿"]},
+    ("story", "compile"): {"aliases": ["絵コンテをタイムラインに変換", "振付ジョブ", "story to fx"]},
     ("story", "refine"): {"aliases": ["同じ絵の連続静止", "絵コンテの見直し", "演出意図の反映", "歌詞と原画の対応"]},
     ("story", "kanji"): {"aliases": ["漢字変換", "漢字候補", "歌詞の表記揺れ", "同音異義語", "かな漢字変換", "誤変換の検出"]},
     ("story", "apply-kanji"): {"aliases": ["選択した漢字を反映", "歌詞の表記変更を適用"]},
@@ -131,7 +133,7 @@ MV_COMMAND_OVERRIDES = {
     ("fx", "draft"): {
         "docs": "docs/recipes/lyric-mv-draft.md",
         "aliases": ["mv fx draft", "カット表から下書き", "字幕付きの仮編集", "下書きの字幕の出方", "下書きの歌詞の出方",
-                    "カットをまたぐ字幕の位置", "字幕の位置を行ごとに固定", "字幕配置の比較", "字幕の候補を比較"],
+                    "カットをまたぐ字幕の位置", "字幕の位置を行ごとに固定", "字幕配置の比較", "字幕の候補を比較", "字幕の初期配置"],
     },
     ("fx", "draft-copy"): {
         "docs": "docs/recipes/lyric-mv-draft.md",
@@ -506,6 +508,8 @@ def _walk_parser(parser: argparse.ArgumentParser, path: tuple[str, ...] = (), he
 
 def _mv_extras(path: tuple[str, ...]) -> list[str]:
     top = path[0]
+    if path == ("story", "compile"):
+        return ["fx"]
     if path == ("story", "prepare"):
         return ["analysis", "fx"]
     if path == ("story", "analyze"):

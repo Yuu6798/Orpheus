@@ -6,12 +6,12 @@ from fractions import Fraction
 from ..fx.draft_input import MOVES
 from ..io import PipelineError
 from ..validate import require
-from . import brief, depictions, lyric_evidence, music, planner
+from . import brief, depictions, direction, lyric_evidence, music, planner
 from .common import digest, ident, indexed, intact, integer, map_assets
 from .world import blob_path, closure
 
 SCHEMA = "story-board/0.1"
-FX = ("none", "glow", "fade", "accent")
+FX = direction.FX
 
 
 def _rules(world, panel, ranges):
@@ -190,6 +190,7 @@ def check(ledger, board):
     previous = 0
     starts = set()
     statuses = Counter()
+    directions, ordinals = {}, Counter()
     for key, shot in shots.items():
         lo = integer(shot.get("start"), key + ".start")
         hi = integer(shot.get("end"), key + ".end")
@@ -230,6 +231,9 @@ def check(ledger, board):
                     source=rule["intent"],
                 )
         fixed_asset, move, fx = brief.constraints(panel, ranges)
+        if "director" in data or "cast" in panel:
+            directions[key] = direction.inspect(note, data, timing, panel, shot, ordinals[pid], fixed_asset)
+            ordinals[pid] += 1
         if shot.get("move") not in MOVES or (hi - lo < 2 and shot.get("move") != "hold"):
             note("error", "invalid_move")
         if shot.get("fx") not in FX:
@@ -261,7 +265,7 @@ def check(ledger, board):
             note("error", "acceptance_record")
         if (aid is None) != (status == "unselected"):
             note("error", "selection_status")
-        roots = list(panel.get("refs", []))
+        roots = direction.references(panel, aid) if isinstance(aid, str) else list(panel.get("refs", []))
         primary = None
         if aid is None:
             note("unknown", "missing_image")
@@ -312,6 +316,7 @@ def check(ledger, board):
         "ready": ready,
         "findings": findings,
         "dependencies": used,
+        **({"directions": directions} if directions else {}),
         **({"notes": _review_notes(data, shots, starts)} if data.get("notes") else {}),
         "visual_review": [
             {"panel": p["id"], "intent": p["intent"], "status": "unmeasured"} for p in panels.values()

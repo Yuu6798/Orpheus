@@ -13,7 +13,7 @@ from typing import Any
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFont
 
 from .. import encode
 from ..caption_layout import gap_note
@@ -27,6 +27,7 @@ from .draft_input import (
     VERTICAL,
     Plan,
     camera_matrix,
+    draft_plate,
     fingerprint,
     prepare,
     prepare_candidates,
@@ -46,13 +47,7 @@ def _plate(cut, expected):
         if hashlib.sha256(content).hexdigest() != expected:
             raise PipelineError(f"{cut.id}: 描画中に入力画像が変わりました: {cut.image}")
         with Image.open(BytesIO(content)) as image:
-            image = ImageOps.exif_transpose(image)
-            if "A" in image.getbands() or "transparency" in image.info:
-                rgba = image.convert("RGBA")
-                plate = Image.new("RGB", rgba.size, "black")
-                plate.paste(rgba, mask=rgba.getchannel("A"))
-                return np.array(plate)
-            return np.array(image.convert("RGB"))
+            return np.asarray(draft_plate(image))
     except (OSError, ValueError, Image.DecompressionBombError) as error:
         raise PipelineError(f"{cut.id}: 画像を開けません {cut.image}: {error}") from error
 
@@ -687,7 +682,7 @@ def render(
     material, out, *, font=None, layout=None, crf=17, audio_bitrate="192k", sheet_only=False, force=False,
     motion="flow", compare_layouts=None, guides=False, review=False, place_lines=None, show_lines=None,
     encode_preset="medium", placement_map=False, placement_pages=False, show_cues=False, motion_sheet=False,
-    cut_sheet=False,
+    cut_sheet=False, auto_place=False, min_contrast=None,
 ):
     """Stage and verify privately, then replace only the named outputs under a project lock."""
     started = time.monotonic()
@@ -716,6 +711,11 @@ def render(
         names = (*names, LYRIC_SHEET)
     if cut_sheet:
         names = (*names, CUT_SHEET)
+    require(min_contrast is None or auto_place, "--min-contrast には --auto-place が必要です")
+    if auto_place:
+        from . import draft_placement
+        require(compare_layouts is None, "--auto-place と --compare-layouts は別に指定してください")
+        names = (*names, draft_placement.LAYOUT, draft_placement.REPORT)
 
     if compare_layouts is not None:
         require(not place_lines, "--place-lines は候補比較の後に使ってください")
@@ -747,6 +747,10 @@ def render(
     plan = replace(plan, font_review=review_font(plan.font, plan.lines))
     with project_lock(out), tempfile.TemporaryDirectory(prefix=".draft-", dir=out) as directory:
         staged = Path(directory)
+        placement = None
+        if auto_place:
+            plan, placement = draft_placement.apply(plan, staged, layout=layout,
+                                                   threshold=4.5 if min_contrast is None else min_contrast)
         if sheet_only and (guides or placement_map):
             with _placement_pool(plan, placement_pages) as pool:
                 preview = _render_guided_sheet(
@@ -791,6 +795,10 @@ def render(
             frames = _frame_stream(plan, None if review else sheet, drawn, False)
             result = _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started,
                              review, encode_preset, cut_sheet)
+        if placement:
+            result["auto_placement"] = placement
+            if not sheet_only:
+                atomic_json(staged / EVIDENCE, result)
         for path, digest in plan.inputs.items():
             require(fingerprint(path) == digest, f"描画中に入力が変わりました: {path}")
         if sheet_only:

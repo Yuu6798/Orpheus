@@ -7,7 +7,7 @@ from itertools import groupby
 from statistics import fmean
 
 from ..validate import require
-from . import brief, lyric_evidence, pacing
+from . import brief, direction, lyric_evidence, pacing
 from .common import digest
 
 
@@ -447,4 +447,5 @@ def generate(data, music, previous=None, *, advice=None, profile=None, window=No
             }
             shots.append(shot)
     _ordered_art(data, shots, pinned)
+    direction.propose(data, music, shots, keep, pinned)
     return panels, shots

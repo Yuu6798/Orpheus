@@ -343,7 +343,7 @@ options:
 {"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": 24, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--look"], "dest": "look", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv fx draft
-usage: mv fx draft [-h] [--font FONT] [--layout LAYOUT] [--compare-layouts LAYOUT [LAYOUT ...]] [--guides] [--motion-sheet] [--placement-pages] [--placement-map] [--lyric-motion {flow,slide}] [--sheet-only] [--show-lines ID [ID ...]] [--encode-preset {medium,fast,faster}] [--crf CRF] [--audio-bitrate {128k,192k,256k,320k}] [--cut-sheet] [--review] [--brief] [--show-cues] [--place-lines VALUE [VALUE ...]] [--force] material out
+usage: mv fx draft [-h] [--font FONT] [--auto-place] [--min-contrast MIN_CONTRAST] [--layout LAYOUT] [--compare-layouts LAYOUT [LAYOUT ...]] [--guides] [--motion-sheet] [--placement-pages] [--placement-map] [--lyric-motion {flow,slide}] [--sheet-only] [--show-lines ID [ID ...]] [--encode-preset {medium,fast,faster}] [--crf CRF] [--audio-bitrate {128k,192k,256k,320k}] [--cut-sheet] [--review] [--brief] [--show-cues] [--place-lines VALUE [VALUE ...]] [--force] material out
 
 cuts.json・lyrics.json・audio.wav と画像から演出付きの試写を 1 回で書き出す。総コマ数は round(samples*fps/rate)、カット開始は round(start_s*fps)、歌詞区間は [ceil(start_s*fps), ceil(end_s*fps))、xfade は字幕合成前の背景同士を混合する。保護枠は出力画面基準の avoid と元画像基準で切り抜き・カメラ移動に追従投影する source_avoid に対応する。映像は H.264 (yuv420p/bt709/tv)、音声は 48kHz 2ch AAC（先頭 0 秒同期・フェード付加なし）。書き出し時に全コマ復号・映像/音声尺・全カット境界・全歌詞区間を自動検証して verified 要約を返す。
 
@@ -354,6 +354,9 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --font FONT           書体ファイル（省略時は素材内の fonts/ に 1 つ置く）
+  --auto-place          保護枠・前景アルファと背景のコントラストから未指定行の字幕位置を下書きする
+  --min-contrast MIN_CONTRAST
+                        --auto-place の最小コントラスト比（既定 4.5）
   --layout LAYOUT       字幕位置（行別 line_placements は vertical-right/vertical-left も可）、placements、保護枠 avoid/source_avoid の JSON
   --compare-layouts LAYOUT [LAYOUT ...]
                         --sheet-only と併用: 複数候補（auto/bottom/top/flow/slide または JSON）を全歌詞行で一括比較
@@ -383,6 +386,8 @@ options:
 {"options": [], "dest": "material", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": [], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--font"], "dest": "font", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--auto-place"], "dest": "auto_place", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--min-contrast"], "dest": "min_contrast", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--layout"], "dest": "layout", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--compare-layouts"], "dest": "compare_layouts", "action": "_StoreAction", "nargs": "+", "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "LAYOUT"}
 {"options": ["--guides"], "dest": "guides", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
@@ -2139,21 +2144,23 @@ options:
 {"options": ["--mouth"], "dest": "mouth", "action": "_StoreAction", "nargs": 5, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": ["W", "H", "X", "Y", "SIZE"]}
 {"options": ["--mouth-track"], "dest": "mouth_track", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 ==== mv mora-draft
-usage: mv mora-draft [-h] [--audio AUDIO] --out OUT words
+usage: mv mora-draft [-h] [--audio AUDIO] [--acoustic-snap] --out OUT words
 
 歌詞の語時刻と読みをモーラに分け、要修正箇所とリップシンクの下書きを作る。
 
 positional arguments:
-  words          --words-output JSON, lines array or edited review.json
+  words            --words-output JSON, lines array or edited review.json
 
 options:
-  -h, --help     show this help message and exit
-  --audio AUDIO  project PCM WAV (same clock) for flagged lines
-  --out OUT      new output directory
+  -h, --help       show this help message and exit
+  --audio AUDIO    project PCM WAV (same clock) for flagged lines
+  --acoustic-snap  --audio の発音候補・閉鎖候補で語内の等分時刻を微調整し、差分を残す
+  --out OUT        new output directory
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "words", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--audio"], "dest": "audio", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--acoustic-snap"], "dest": "acoustic_snap", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv cue-editor
 usage: mv cue-editor [-h] [--fps FPS] [--audio AUDIO] --out OUT timing
@@ -2489,10 +2496,10 @@ options:
 {"options": ["--json"], "dest": "json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv story
-usage: mv story [-h] {propose,review,history,diff,restore,export,analyze,plan,prepare,refine,compare,replan,revise,check,kanji,apply-kanji,draft,evidence,record} ...
+usage: mv story [-h] {propose,review,history,diff,restore,export,analyze,plan,prepare,refine,compare,replan,revise,check,kanji,apply-kanji,compile,draft,evidence,record} ...
 
 positional arguments:
-  {propose,review,history,diff,restore,export,analyze,plan,prepare,refine,compare,replan,revise,check,kanji,apply-kanji,draft,evidence,record}
+  {propose,review,history,diff,restore,export,analyze,plan,prepare,refine,compare,replan,revise,check,kanji,apply-kanji,compile,draft,evidence,record}
     propose             原典・時代・人物・制作資産の変更を台帳に提案する
     review              世界設定の提案を採用または棄却する
     history             世界の版・提案・棄却・復元・作品での使用履歴を一覧する
@@ -2509,6 +2516,7 @@ positional arguments:
     check               絵コンテと演出意図、時代・人物・素材・静止・原音の整合性を検査する
     kanji               歌詞のかな・同音語・表記揺れを調べ、原文を残して漢字候補を提案する
     apply-kanji         確認した歌詞の表記だけを原本照合後に新しいファイルへ出力する
+    compile             検査済み絵コンテを fx timeline・歌詞下書き・振付ジョブに変換する
     draft               検査済み絵コンテを mv fx draft 用の素材・カット表・歌詞表に変換する
     evidence            既存の映像に対して指定静止区間の画面差と時刻を測る
     record              絵コンテの採用版と素材・テイクの使用履歴を台帳に追記する
@@ -2517,7 +2525,7 @@ options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "story_action", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["propose", "review", "history", "diff", "restore", "export", "analyze", "plan", "prepare", "refine", "compare", "replan", "revise", "check", "kanji", "apply-kanji", "draft", "evidence", "record"], "required": true, "metavar": null}
+{"options": [], "dest": "story_action", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["propose", "review", "history", "diff", "restore", "export", "analyze", "plan", "prepare", "refine", "compare", "replan", "revise", "check", "kanji", "apply-kanji", "compile", "draft", "evidence", "record"], "required": true, "metavar": null}
 ==== mv story propose
 usage: mv story propose [-h] --note NOTE ledger world
 
@@ -2683,7 +2691,7 @@ options:
 {"options": ["--timing"], "dest": "timing", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--gain"], "dest": "gain", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 ==== mv story prepare
-usage: mv story prepare [-h] [--revision REVISION] [--grid GRID | --analysis ANALYSIS] [--fps FPS] [--place-lines VALUE [VALUE ...]] [--keep KEEP] [--refine {intent,continuity,both}] [--hints HINTS] [--profile {balanced,linger,pulse}] [--timing TIMING] [--gain GAIN] [--provisional] --font FONT [--freeze-frame STILL_ID] ledger brief audio out
+usage: mv story prepare [-h] [--revision REVISION] [--grid GRID | --analysis ANALYSIS] [--fps FPS] [--place-lines VALUE [VALUE ...]] [--keep KEEP] [--refine {intent,continuity,both}] [--hints HINTS] [--profile {balanced,linger,pulse}] [--timing TIMING] [--gain GAIN] [--auto-place] [--min-contrast MIN_CONTRAST] [--provisional] --font FONT [--freeze-frame STILL_ID] ledger brief audio out
 
 音源と台本から絵コンテ・素材・字幕配置見本をまとめて作り、要点を返す
 
@@ -2709,6 +2717,9 @@ options:
                         構造解析を使う演出案
   --timing TIMING       保存済みの外部時刻記録。接続は行わない
   --gain GAIN           外部の候補に与える加点（既定 0.23、範囲 0〜0.46）
+  --auto-place          保護枠・前景アルファと背景のコントラストで字幕位置を下書き
+  --min-contrast MIN_CONTRAST
+                        --auto-place の最小コントラスト比（既定 4.5）
   --provisional         未確認や仮割りを含む試写を明示的に許可する
   --font FONT
   --freeze-frame STILL_ID
@@ -2730,6 +2741,8 @@ options:
 {"options": ["--profile"], "dest": "profile", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["balanced", "linger", "pulse"], "required": false, "metavar": null}
 {"options": ["--timing"], "dest": "timing", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--gain"], "dest": "gain", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--auto-place"], "dest": "auto_place", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--min-contrast"], "dest": "min_contrast", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--provisional"], "dest": "provisional", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--font"], "dest": "font", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--freeze-frame"], "dest": "freeze_frame", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": "STILL_ID"}
@@ -2910,6 +2923,49 @@ options:
 {"options": [], "dest": "choices", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": [], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--sync-quotes"], "dest": "sync_quotes", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv story compile
+usage: mv story compile [-h] [--font FONT] [--grid GRID] [--hits HITS] [--dance] [--provisional] [--xfade-frames XFADE_FRAMES] [--accent-pulse ACCENT_PULSE] [--render-seed RENDER_SEED] [--auto-place] [--min-contrast MIN_CONTRAST] ledger board audio out
+
+検査済み絵コンテを fx timeline・歌詞下書き・振付ジョブに変換する
+
+positional arguments:
+  ledger
+  board
+  audio
+  out
+
+options:
+  -h, --help            show this help message and exit
+  --font FONT           時刻付き歌詞を含めた fx draft 用素材も作る
+  --grid GRID           同じ音源の mv audio grid
+  --hits HITS           同じ音源の mv audio hits
+  --dance               一定 BPM の Terpsichore 振付生成ジョブも作る
+  --provisional         未確認や仮割りを含む試写を明示的に許可する
+  --xfade-frames XFADE_FRAMES
+                        固定区間を除くつなぎの重なり（既定 0）
+  --accent-pulse ACCENT_PULSE
+                        accent の拍に加える FX の寄り（0超〜0.2。hits 指定時は強打の近傍だけ）
+  --render-seed RENDER_SEED
+                        描画用の基準シード。構成と配役には影響しない
+  --auto-place          保護枠・前景アルファと背景のコントラストで字幕位置を下書き
+  --min-contrast MIN_CONTRAST
+                        --auto-place の最小コントラスト比（既定 4.5）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "ledger", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "board", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "audio", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--font"], "dest": "font", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--grid"], "dest": "grid", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--hits"], "dest": "hits", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--dance"], "dest": "dance", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--provisional"], "dest": "provisional", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--xfade-frames"], "dest": "xfade_frames", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--accent-pulse"], "dest": "accent_pulse", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--render-seed"], "dest": "render_seed", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--auto-place"], "dest": "auto_place", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--min-contrast"], "dest": "min_contrast", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 ==== mv story draft
 usage: mv story draft [-h] [--provisional] --font FONT [--freeze-frame STILL_ID] ledger board audio out
 

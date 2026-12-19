@@ -31,6 +31,9 @@ def _fx_parser(commands):
     draft.add_argument("material", type=Path, help="カット表、歌詞、画像と PCM WAV のあるフォルダー")
     draft.add_argument("out", type=Path, help="素材の外にある出力先")
     draft.add_argument("--font", type=Path, help="書体ファイル（省略時は素材内の fonts/ に 1 つ置く）")
+    draft.add_argument("--auto-place", action="store_true",
+                       help="保護枠・前景アルファと背景のコントラストから未指定行の字幕位置を下書きする")
+    draft.add_argument("--min-contrast", type=float, help="--auto-place の最小コントラスト比（既定 4.5）")
     draft.add_argument("--layout", type=Path,
                        help="字幕位置（行別 line_placements は vertical-right/vertical-left も可）、placements、保護枠 avoid/source_avoid の JSON")
     draft.add_argument("--compare-layouts", nargs="+", metavar="LAYOUT",
@@ -254,10 +257,20 @@ def fx_command(args):
             place_lines=args.place_lines, show_lines=args.show_lines, encode_preset=args.encode_preset,
             placement_map=args.placement_map, placement_pages=args.placement_pages, show_cues=args.show_cues,
             motion_sheet=args.motion_sheet, cut_sheet=args.cut_sheet,
+            auto_place=args.auto_place, min_contrast=args.min_contrast,
         )
         if args.brief or args.show_cues:
             from ..fx import draft_summary
-            return draft_summary.preview(result) if args.sheet_only else draft_summary.delivery(result)
+            brief = draft_summary.preview(result) if args.sheet_only else draft_summary.delivery(result)
+            if args.auto_place:
+                choice = result["auto_placement"]
+                brief += (f"\n字幕の初期配置 {choice['selected']} 行・手動 {choice['manual']} 行・要確認 {choice['review']} 行"
+                          f"（{choice['layout']} / {choice['report']}）")
+                if choice["review_ids"]:
+                    brief += "\n要確認の行 " + " ".join(choice["review_ids"])
+                    if choice["review"] > len(choice["review_ids"]):
+                        brief += " …（続きは placement.json）"
+            return brief
         if args.sheet_only:
             return result
         check = result["verification"]
@@ -272,6 +285,7 @@ def fx_command(args):
                 "repositioned_lines", "warnings",
             )},
             "review_point_count": len(result["review_points"]),
+            **({"auto_placement": result["auto_placement"]} if args.auto_place else {}),
             "verified": {
                 "decode_ok": check["decode_ok"],
                 "video": f"{vid['codec']}/{vid['pix_fmt']}/{vid['matrix']}/{vid['range']}",

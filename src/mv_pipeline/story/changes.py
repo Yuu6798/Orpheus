@@ -23,7 +23,9 @@ def excerpt(board, report, start, end):
         and ("shot" not in r or r["shot"] in keys)
         and ("panel" not in r or r["panel"] in panels)
     ]
-    return {"window": [start, end], "fps": board["music"]["fps"], "cuts": shots, "issues": issues}
+    directions = {k: v for k, v in report.get("directions", {}).items() if k in keys}
+    return {"window": [start, end], "fps": board["music"]["fps"], "cuts": shots, "issues": issues,
+            **({"directions": directions} if directions else {})}
 
 
 def restore(base, patch):

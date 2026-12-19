@@ -150,6 +150,20 @@ uv run --no-sync mv story apply-kanji examples/story/spelling.txt projects/story
 
 歌詞を含む演出表を入力している場合は、`--sync-quotes` で引用も同じ行を指すように更新できます。
 
+### 既存の絵コンテから試写と振付へ
+
+合成例の `projects/story` で試せます。原音、画像、絵コンテの指紋とカット境界を照合し、ローカルに設定を書き出します。
+
+```sh
+uv run --no-sync mv story compile projects/story/ledger projects/story/board projects/story/song.wav projects/story/jobs --grid projects/story/grid.json --font projects/story/caption.ttf --dance --xfade-frames 3 --provisional
+uv run --no-sync mv fx timeline plan projects/story/jobs/timeline.json
+```
+
+[配役・演出の制限](docs/story.md#演出と配役の指定)と[実行用ファイルへの変換](docs/story.md#mv-story-compile-で実行用ファイルを作る)は任意です。
+原画の保護枠や透過素材がある場合は [字幕の初期配置](docs/recipes/auto-place.md)を使えます。
+語ごとの読みと時刻がある場合は、[モーラ境界の微調整](docs/mora-draft.md#音声から語内の境界を微調整する)を試せます。いずれも実験段階です。
+[2曲での変換と配置の実測結果](docs/evaluations.md#絵コンテからの実行設定と字幕配置と発音時刻の下書き)も確認できます。
+
 [世界観と素材の登録・部分修正・採用記録](docs/story.md) ・ [拍を変える作例と中間画の補い方](examples/story/README.md) ・ [Mondo のローカルプレビューを使う場合](examples/story/MONDO.md)
 
 ## 何ができるか

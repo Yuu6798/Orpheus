@@ -12,7 +12,7 @@ from .world import Ledger
 
 
 def summary(report):
-    return {k: v for k, v in report.items() if k not in ("findings", "dependencies", "visual_review", "notes")}
+    return {k: v for k, v in report.items() if k not in ("findings", "dependencies", "visual_review", "notes", "directions")}
 
 
 def read_board(path):
@@ -74,6 +74,8 @@ def prepare(ledger, data, analysis, revision=None, keep=None, *, advice=None, pr
                         "lyrics": brief.lyrics_in(source, shot["start"], shot["end"], analysis["fps"]),
                         "notes": brief.notes_in(source, shot["start"], shot["end"]),
                         "size": source.get("size", [1280, 720]),
+                        "director": source.get("director"),
+                        "geometry": source.get("geometry", {}).get(shot["asset"]),
                     }
 
                 require(

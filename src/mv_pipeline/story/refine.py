@@ -58,7 +58,8 @@ def _target(proposal, rows, window, fixed_move):
     return demands, {}
 
 
-def _scene(panel, rows, assets, available, proposals, window, smooth):
+def _scene(panel, rows, assets, available, proposals, window, smooth, limits=None):
+    limits = limits or {}
     requested = defaultdict(set)
     locked = set()
     camera, _ = brief.direction(panel)
@@ -68,6 +69,13 @@ def _scene(panel, rows, assets, available, proposals, window, smooth):
     groups = []
     for row in proposals:
         demands, notes = _target(row, rows, window, camera)
+        if any(
+            (field == "asset" and "cast" in panel and rows[i][field] != value)
+            or (field == "move" and rows[i]["id"] in limits and value not in limits[rows[i]["id"]])
+            for i, field, value in demands
+        ):
+            row["defer"] = "配役または演出の許可範囲と競合"
+            continue
         row.update(notes)
         if demands:
             groups.append((row, demands))
@@ -87,6 +95,7 @@ def _scene(panel, rows, assets, available, proposals, window, smooth):
         shot = rows[i]
         return (
             not keep_still
+            and "cast" not in panel
             and i not in locked
             and not continuity.protected(shot, window)
             and not shot.get("intent_lock")
@@ -96,7 +105,7 @@ def _scene(panel, rows, assets, available, proposals, window, smooth):
     order = panel.get("assets", [])
     before = [s["asset"] for s in rows]
     result = None
-    if smooth or any(before[i] != key for i, key in goals.items()):
+    if "cast" not in panel and (smooth or any(before[i] != key for i, key in goals.items())):
         result = continuity.align(rows, order, assets, goals, can_use, continuity=smooth)
     for row, demands in groups:
         if "defer" in row:
@@ -159,6 +168,7 @@ def prepare(ledger, board, *, only="both", start=0, end=None, hints=None):
     spans = indexed(board["panels"], "panels")
     smooth = only != "intent"
     review, adjustable = [], set()
+    limits = {k: set(v["allowed"]["moves"]) for k, v in source.get("directions", {}).items() if "allowed" in v}
     for i, (key, group) in enumerate(groupby(rows, lambda s: s["panel"])):
         panel, span, shots = scenes[key], spans[key], list(group)
         if span["start"] >= end or span["end"] <= start:
@@ -178,9 +188,10 @@ def prepare(ledger, board, *, only="both", start=0, end=None, hints=None):
             ]
         else:
             proposals = directions
-        adjustable.update(_scene(panel, shots, assets, allowed, proposals, window, smooth))
+        adjustable.update(_scene(panel, shots, assets, allowed, proposals, window, smooth, limits))
         review.extend({"panel": key, **p} for p in proposals)
     if smooth:
+        adjustable.difference_update(k for k, moves in limits.items() if not {"push_in", "pull_out"} <= moves)
         continuity.join(rows, assets, lambda r: r["id"] in adjustable, music["fps"])
     edits = list(_changes(board["shots"], rows))
     pending = defaultdict(list)

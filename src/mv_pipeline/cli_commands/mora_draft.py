@@ -2,8 +2,9 @@
 import wave
 from pathlib import Path
 
-from ..io import atomic_json, read_json
+from ..io import atomic_json, read_json, sha256
 from ..mora_draft import draft, valid_time
+from ..validate import require
 from ._sequence import new_directory
 
 
@@ -12,6 +13,8 @@ def _mora_draft_parser(commands):
                                  description="歌詞の語時刻と読みをモーラに分け、要修正箇所とリップシンクの下書きを作る。")
     parser.add_argument("words", type=Path, help="--words-output JSON, lines array or edited review.json")
     parser.add_argument("--audio", type=Path, help="project PCM WAV (same clock) for flagged lines")
+    parser.add_argument("--acoustic-snap", action="store_true",
+                        help="--audio の発音候補・閉鎖候補で語内の等分時刻を微調整し、差分を残す")
     parser.add_argument("--out", required=True, type=Path, help="new output directory")
 
 
@@ -71,17 +74,35 @@ def _excerpts(audio, report, out):
 
 def mora_draft_command(args):
     source = read_json(args.words)
-    report, timing = draft(source.get("lines") if isinstance(source, dict) else source)
+    lines = source.get("lines") if isinstance(source, dict) else source
+    summary = {}
+    if args.acoustic_snap:
+        from ..mora_snap import Snap
+
+        require(args.audio, "--acoustic-snap には --audio が必要です")
+        audio_hash = sha256(args.audio)
+        try:
+            with wave.open(str(args.audio), "rb") as src:
+                snap = Snap(src)
+                report, timing = draft(lines, snap=snap)
+        except EOFError as exc:
+            raise ValueError("invalid PCM WAV") from exc
+        report["acoustic_snap"] = {**snap.summary(), "audio_sha256": audio_hash, "changes": snap.moves}
+        summary = {"acoustic_snap": snap.summary()}
+    else:
+        report, timing = draft(lines)
     with new_directory(args.out) as out:
         if args.audio:
             try:
                 report["clips"] = _excerpts(args.audio, report, out)
             except EOFError as exc:
                 raise ValueError("invalid PCM WAV") from exc
+        if args.acoustic_snap:
+            require(sha256(args.audio) == audio_hash, "処理中に音源が変更されました")
         atomic_json(out / "review.json", report)
         if timing:
             atomic_json(out / "timing.json", timing)
-    return {"status": "draft" if timing else "needs_edits",
+    return {"status": "draft" if timing else "needs_edits", **summary,
             "review": str(args.out / "review.json"), "lines": len(report["lines"]),
             "inferred_ends": report["inferred_ends"],
             "issues": len(report["issues"]), "blocking": sum(v["blocking"] for v in report["issues"]),

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 
-from PIL import Image, ImageFont
+from PIL import Image, ImageFont, ImageOps
 
 from ..caption_layout import glyph_audit, require_glyphs
 from ..io import PipelineError, read_json_file, safe_path, sha256
@@ -199,6 +199,21 @@ def _boxes(boxes, key, field="avoid"):
                 and 0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1,
                 f"{key}.{field} は [左, 上, 右, 下] を 0〜1 の比率で指定してください")
         yield (float(box[0]), float(box[1]), float(box[2]), float(box[3]))
+
+
+def draft_plate(image):
+    """Match the lyric preview's post-EXIF coordinates and black matte."""
+    # Pillow copies even when EXIF or convert("RGB") would do nothing.
+    # Only read this plate during the lifetime of the open source.
+    image.load()
+    if image.getexif().get(0x0112, 1) != 1:
+        image = ImageOps.exif_transpose(image)
+    if "A" in image.getbands() or "transparency" in image.info:
+        rgba = image.convert("RGBA")
+        plate = Image.new("RGB", rgba.size, "black")
+        plate.paste(rgba, mask=rgba.getchannel("A"))
+        return plate
+    return image if image.mode == "RGB" else image.convert("RGB")
 
 
 def _image_size(path: Path, key: str) -> tuple[int, int]:
