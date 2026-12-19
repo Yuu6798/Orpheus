@@ -1330,6 +1330,65 @@ def test_show_lines_includes_every_intersecting_cut_and_rejects_typos(draft_inpu
     assert sha256(out / draft.PREVIEW) == before
 
 
+def test_placement_prefetch_keeps_sample_order_pixels_and_errors(draft_inputs, monkeypatch):
+    material, _, font = draft_inputs
+    plan = draft.prepare(material, font=font)
+    rows = [(7, 0, None), (11, 1, "line"), (12, 1, "line")]
+    normal = list(draft._sheet_backgrounds(plan, rows))
+    monkeypatch.setattr(draft.os, "cpu_count", lambda: 4)
+    with draft._placement_pool(plan, True) as pool:
+        assert pool is not None
+        early = list(draft._sheet_backgrounds(plan, rows, pool))
+    assert [row for row, _ in early] == rows
+    for (_, expected), (_, actual) in zip(normal, early, strict=True):
+        assert np.array_equal(actual, expected)
+
+    original = draft._background_at
+    visited = []
+
+    def broken(plan, cut, frame, cache):
+        visited.append(frame)
+        if frame == 11:
+            raise PipelineError("source changed")
+        return original(plan, cut, frame, cache)
+
+    monkeypatch.setattr(draft, "_background_at", broken)
+    with draft._placement_pool(plan, True) as pool, pytest.raises(PipelineError, match="source changed"):
+        list(draft._sheet_backgrounds(plan, rows, pool))
+    assert visited == [7, 11]
+
+
+def test_placement_workers_match_serial_pages_and_propagate_tile_errors(draft_inputs, monkeypatch):
+    from dataclasses import replace
+
+    from mv_pipeline.fx import draft_pages
+
+    material, out, font = draft_inputs
+    plan = draft.prepare(material, font=font)
+    monkeypatch.setattr(draft.os, "cpu_count", lambda: 1)
+    with draft._placement_pool(plan, True) as pool:
+        assert pool is None
+    opts = dict(font=font, sheet_only=True, placement_pages=True)
+    serial = draft.render(material, out, **opts)
+    monkeypatch.setattr(draft.os, "cpu_count", lambda: 8)
+    with draft._placement_pool(replace(plan, size=(3840, 2160)), True) as pool:
+        assert pool is None
+    other = out.with_name("parallel")
+    parallel = draft.render(material, other, **opts)
+    assert serial["placement_pages"] and {**serial, "sheet": parallel["sheet"]} == parallel
+    for path in out.glob("*.jpg"):
+        assert sha256(path) == sha256(other / path.name)
+
+    def broken(*_args):
+        raise PipelineError("resize failed")
+
+    monkeypatch.setattr(draft_pages, "_resize", broken)
+    failed = out.with_name("failed")
+    with pytest.raises(PipelineError, match="resize failed"):
+        draft.render(material, failed, **opts)
+    assert not list(failed.glob("*.jpg")) and not list(failed.glob(".draft-*"))
+
+
 def test_preview_holds_only_current_plate_and_a_live_dissolve(draft_inputs):
     material, _, font = draft_inputs
     plan = draft.prepare(material, font=font)

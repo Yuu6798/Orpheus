@@ -528,6 +528,226 @@ def test_analysis_grid_identity_silence_and_fingerprints(tmp_path):
     assert load(out)["beat_source"] == "grid"
 
 
+def test_story_parsers_are_only_built_when_used(monkeypatch, capsys):
+    seen = []
+    original = cli._story_parser
+
+    def observe(commands, *, expand=True):
+        seen.append(expand)
+        return original(commands, expand=expand)
+
+    monkeypatch.setattr(cli, "_story_parser", observe)
+    assert cli.main(["--response-json", "--version"]) == 0
+    assert cli.main(["--response-json", "fx", "draft", "--help"]) == 0
+    assert cli.main(["--response-json", "story", "prepare", "--help"]) == 0
+    cli.parser()
+    assert seen == [False, False, True, True]
+    assert "--analysis" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("mode", ["locked", "busy", "blocked", "occupied", "unrelated"])
+def test_story_publish_rechecks_destination_and_bounds_windows_retries(tmp_path, monkeypatch, mode):
+    from mv_pipeline.story import common
+
+    out = tmp_path / "result"
+    original = common.os.rename
+    delays = []
+
+    def rename(src, dest):
+        if mode in ("locked", "busy") and delays:
+            return original(src, dest)
+        if mode == "occupied":
+            out.mkdir()
+            (out / "keep").write_bytes(b"existing")
+        error = PermissionError("locked")
+        error.winerror = {"busy": 32, "unrelated": 87}.get(mode, 5)
+        raise error
+
+    def write():
+        with common.new_directory(out) as path:
+            (path / "done").write_bytes(b"verified")
+
+    monkeypatch.setattr(common, "sleep", delays.append)
+    monkeypatch.setattr(common.os, "rename", rename)
+    if mode in ("locked", "busy"):
+        write()
+        assert len(delays) == 1 and (out / "done").read_bytes() == b"verified"
+    elif mode == "occupied":
+        with pytest.raises(PipelineError, match="既に"):
+            write()
+        assert (out / "keep").read_bytes() == b"existing" and not (out / "done").exists()
+    else:
+        with pytest.raises(PermissionError):
+            write()
+        assert not out.exists()
+        if mode == "blocked":
+            assert 0 < sum(delays) < 2
+        else:
+            assert not delays
+    assert not list(tmp_path.glob(".story-*"))
+
+
+def test_story_asset_workers_preserve_order_and_errors(ledger, tmp_path, monkeypatch):
+    from mv_pipeline.story import common, viewer
+
+    data = scene()
+    data["panels"][0]["assets"].extend(["crop", "untested"])
+    board = build(ledger, tmp_path / "board", data)
+    report = boards.check(ledger, board)
+    monkeypatch.setattr(common.os, "cpu_count", lambda: 1)
+    viewer.render(ledger, board, report, tmp_path)
+    expected = (tmp_path / "index.html").read_bytes()
+    monkeypatch.setattr(common.os, "cpu_count", lambda: 4)
+    cache = {}
+    viewer.render(ledger, board, report, tmp_path, thumbnails=cache)
+    assert len(cache) == 4 and (tmp_path / "index.html").read_bytes() == expected
+    (ledger.root / "objects" / next(iter(cache))).write_bytes(b"changed")
+    viewer.render(ledger, board, report, tmp_path, thumbnails=cache)
+    assert b'"thumbnail":null' in (tmp_path / "index.html").read_bytes()
+    with pytest.raises(ValueError):
+        common.map_assets(int, ["1", "2", "bad", "4"])
+
+
+def test_story_batch_checks_find_later_damage_in_shot_order(ledger, tmp_path, monkeypatch):
+    from mv_pipeline.story import common
+
+    board = build(ledger, tmp_path / "board")
+    names = ["past", "untested", "crop", "now"]
+    assert len(board["shots"]) >= len(names)
+    for shot, name in zip(board["shots"][:len(names)], names, strict=True):
+        shot["asset"] = name
+    board = reseal(board)
+    monkeypatch.setattr(common.os, "cpu_count", lambda: 4)
+    good = boards.check(ledger, board)
+    assert not any(r["code"] == "asset_digest" for r in good["findings"])
+    for name in ("crop", "past"):
+        (ledger.root / "objects" / sha256(tmp_path / f"{name}.png")).write_bytes(b"changed")
+    parallel = boards.check(ledger, board)
+    monkeypatch.setattr(common.os, "cpu_count", lambda: 1)
+    assert parallel == boards.check(ledger, board)
+    errors = [r["asset"] for r in parallel["findings"] if r["code"] == "asset_digest"]
+    assert errors[:2] == ["past", "crop"]
+
+
+@pytest.fixture
+def rehearsal(tmp_path, ledger):
+    pytest.importorskip("cv2")
+    font = ImageFont.load_default()
+    assert isinstance(font, ImageFont.FreeTypeFont) and isinstance(font.path, BytesIO)
+    (tmp_path / "font.ttf").write_bytes(font.path.getvalue())
+    audio(tmp_path / "song.wav")
+    atomic_json(tmp_path / "brief.json", scene())
+    track = reseal(timing(8 * 24000, 24000), audio_sha256=sha256(tmp_path / "song.wav"))
+    atomic_json(tmp_path / "track.json", track)
+
+    def args(out, *flags):
+        return list(map(str, [
+            "--response-json", "story", "prepare", ledger.root, tmp_path / "brief.json",
+            tmp_path / "song.wav", tmp_path / out, "--font", tmp_path / "font.ttf", *flags,
+        ]))
+
+    return args
+
+
+def test_json_preserves_story_script_path(ledger, tmp_path, capsys):
+    atomic_json(tmp_path / "brief.json", scene())
+    atomic_json(tmp_path / "track.json", timing())
+    args = [ledger.root, tmp_path / "brief.json", tmp_path / "track.json", tmp_path / "board"]
+    assert cli.main(["--response-json", "story", "plan", *map(str, args)]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] and payload["result"]["board"] == boards.read_board(args[-1])["digest"]
+
+
+def test_prepare_matches_separate_commands_and_can_reuse_analysis(rehearsal, tmp_path, ledger, capsys, monkeypatch):
+    from mv_pipeline.fx import draft
+
+    pytest.importorskip("soundfile")
+    wav = tmp_path / "song.wav"
+    beats = tmp_path / "grid.json"
+    atomic_json(beats, {"schema_version": grid.SCHEMA, "audio": {"sha256": sha256(wav)},
+                        "beats_s": [0.5, 1, 1.5, 2], "downbeats": [1], "bpm": 120})
+    opts = ["--refine", "both", "--provisional", "--place-lines", "top", "first"]
+    assert cli.main(rehearsal("fresh", "--grid", beats, *opts)) == 0
+    view = json.loads(capsys.readouterr().out)["result"]
+    assert view["provisional"] and not view["encoded"] and not view["ready"]
+    assert view["round_trip"] and not view["effects_applied"]
+    assert view["errors"] == 0 and view["lines"] == 2 and "line_layouts" not in view
+    out = tmp_path / "fresh"
+    assert all((out / name).is_file() for name in view["review"])
+    assert load(out / "layout.json") == {"line_placements": {"first": "top"}}
+    assert load(out / "sheet.json")["sheet"] == "sheet/layout.jpg"
+    assert len(load(out / "sheet.json")["line_layouts"]) == 2
+    detail = (out / "sheet.txt").read_text(encoding="utf-8")
+    assert "first [" in detail and "second [" in detail and ".story-" not in detail
+    music.analyze(wav, tmp_path / "music.json", grid_path=beats)
+    separate = tmp_path / "standalone"
+    boards.plan(ledger, scene(), load(tmp_path / "music.json"), separate / "board", refine="both")
+    delivery.draft(ledger, boards.read_board(separate / "board"), wav, separate / "material",
+                   tmp_path / "font.ttf", True)
+    draft.render(separate / "material", separate / "sheet", sheet_only=True, placement_pages=True,
+                 place_lines=[["top", "first"]])
+    monkeypatch.setattr(music, "analyze", lambda *_a, **_kw: pytest.fail("unexpected reanalysis"))
+    assert cli.main(rehearsal("reuse", "--analysis", out / "music.json", *opts)) == 0
+    for folder in ["board", "material", "sheet"]:
+        for file in (separate / folder).rglob("*"):
+            if file.is_file() and file.name != ".lock":
+                rel = file.relative_to(separate)
+                assert sha256(file) == sha256(out / rel) == sha256(tmp_path / "reuse" / rel)
+
+
+def test_prepare_preserves_approved_shots_without_recording_usage(rehearsal, tmp_path, ledger, capsys):
+    track = tmp_path / "track.json"
+    original = build(ledger, tmp_path / "original", analysis=load(track))
+    keep = tmp_path / "accepted"
+    changes = [{"id": shot["id"], "take": "v2", "status": "accepted"} for shot in original["shots"]]
+    assert patch(ledger, original, keep, *changes)["ready"]
+    assert cli.main(rehearsal("again", "--analysis", track, "--keep", keep)) == 0
+    result = json.loads(capsys.readouterr().out)["result"]
+    assert result["ready"] and not result["provisional"] and not result["encoded"]
+    assert boards.read_board(tmp_path / "again/board")["shots"] == boards.read_board(keep)["shots"]
+    assert world.Ledger(ledger.root).entries == ledger.entries
+
+
+@pytest.mark.parametrize(
+    "reason", ["approval", "track", "audio", "missing", "placement", "fps", "existing", "conflict", "asset", "profile"]
+)
+def test_prepare_never_publishes_incomplete_draft(rehearsal, tmp_path, ledger, reason, capsys):
+    track = tmp_path / "track.json"
+    out = tmp_path / "draft"
+    args = ["--analysis", track]
+    if reason != "approval":
+        args.append("--provisional")
+    if reason == "track":
+        atomic_json(track, {**load(track), "fps": 60})
+    if reason == "audio":
+        audio(tmp_path / "song.wav", silent=True)
+    if reason == "missing":
+        (tmp_path / "font.ttf").unlink()
+    if reason == "placement":
+        args.extend(["--place-lines", "bottom", "unknown_line"])
+    if reason == "fps":
+        args.extend(["--fps", "25"])
+    if reason == "conflict":
+        data = scene()
+        data["anchors"][0]["expect"]["m"]["lit"] = False
+        atomic_json(tmp_path / "brief.json", data)
+    if reason == "asset":
+        (ledger.root / "objects" / sha256(tmp_path / "now.png")).write_bytes(b"wrong")
+    if reason == "profile":
+        args.extend(["--profile", "balanced"])
+    if reason == "existing":
+        out.mkdir()
+        (out / "keep").write_bytes(b"keep")
+    assert cli.main(rehearsal("draft", *args)) == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert not payload["ok"] and payload["error"]["code"] != "INTERNAL_ERROR"
+    assert not list(tmp_path.glob(".story-*"))
+    if reason == "existing":
+        assert (out / "keep").read_bytes() == b"keep"
+    else:
+        assert not out.exists()
+
+
 def test_draft_is_gated_verified_and_roundtripped(ledger, tmp_path):
     wav = tmp_path / "song.wav"
     font = tmp_path / "font.ttf"
