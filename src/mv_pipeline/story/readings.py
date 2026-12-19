@@ -12,7 +12,7 @@ from .spelling import _STOP, KANA, KANJI, item
 
 _CHUNKS = re.compile(r"[一-龯々ぁ-ゖァ-ヶー]+")
 _TRANSLATE = str.maketrans({i: i - 96 for i in range(0x30A1, 0x30F7)})
-_CONTENT = ("名詞,一般", "名詞,サ変", "名詞,形容動詞", "動詞,自立", "形容詞,自立", "副詞,一般")
+_CONTENT = ("名詞,一般", "名詞,サ変", "名詞,形容動詞", "名詞,副詞可能", "動詞,自立", "形容詞,自立", "副詞,一般")
 _MAX = 12
 
 
@@ -51,7 +51,7 @@ def _index(texts):
     return direct, reverse, readings, connections, freq
 
 
-def _path(s, direct, reverse, connect):
+def _path(s, direct, reverse, connect, freq):
     """Lowest-cost segmentation over literal and kana-to-kanji edges."""
     states = [{} for _ in range(len(s) + 1)]
     states[0][0] = (0, None)
@@ -65,14 +65,20 @@ def _path(s, direct, reverse, connect):
             if j == i + 1:
                 options.append(((part, 0, 0, 13250, "unknown", "", "*"), False))
             for entry, replaced in options:
-                _, left, right, cost, _, _, _ = entry
+                word, left, right, cost, pos, base, _ = entry
                 if left not in transitions:
                     transitions[left] = min(
                         ((v + connect[prior][left], p) for prior, (v, p) in states[i].items()),
                         key=lambda row: row[0],
                     )
                 v, parent = transitions[left]
-                v += cost + (800 if replaced else 0)
+                v += cost
+                if replaced:
+                    # Avoid rare homophones splitting a longer, common reading.
+                    frequency = max(freq.get(word, 0), freq.get(base, 0))
+                    v += 500 if frequency >= 1e-6 else 1200 if frequency >= 1e-8 else 3800
+                    if pos.startswith("名詞") and re.match(r"れる|せる|ました|ます|ない|たい|ずに", s[j:]):
+                        v += 4200
                 if right not in states[j] or v < states[j][right][0]:
                     states[j][right] = (v, (i, j, entry, replaced, parent))
     _, node = min(((v + connect[r][0], p) for r, (v, p) in states[-1].items()), key=lambda row: row[0])
@@ -83,8 +89,47 @@ def _path(s, direct, reverse, connect):
     return found[::-1]
 
 
+def _conflict(chunk, start, end, tokens):
+    """Retain common grammatical readings if a homophone would break them up."""
+    word, before, after = chunk[start:end], chunk[:start], chunk[end:]
+    if word == "そば" and after.startswith(("に", "で", "から", "まで")):
+        return True
+    if word == "はね" and not after and before.endswith(("に", "で", "と", "から", "の", "まで")):
+        return True
+    if word == "くれ" and not before.endswith(("日が", "陽が", "年が", "日は")):
+        return True
+    if word == "しれ" and before.endswith("かも"):
+        return True
+    for lo, hi, other, _ in tokens:
+        if not start <= lo < hi <= end:
+            continue
+        pos = other[4]
+        if (lo, hi) == (start, end):
+            if pos.startswith("名詞,代名詞") and not before.endswith("の"):
+                return True
+            if pos.startswith(("接続詞", "助詞", "助動詞", "連体詞")):
+                return True
+        elif hi == end and len(word) <= 4:
+            if pos.startswith("助動詞") and word.endswith("たい"):
+                # 身体がいたい vs ここにいたい
+                if word != "いたい" or not before.endswith(("が", "は", "も")):
+                    return True
+            if (
+                pos.startswith("助詞")
+                and other[0] in ("ね", "か", "は")
+                and any(
+                    a == start and b == lo and v[4].startswith(("副詞", "助詞", "助動詞", "名詞,代名詞"))
+                    for a, b, v, _ in tokens
+                )
+            ):
+                return True
+    return False
+
+
 def _safe(chunk, lo, hi, direct):
     word = chunk[lo:hi]
+    if word == "いま" and chunk[hi:].startswith(("さら", "まで", "すぐ", "すこし")):
+        return False
     if word == "たま" and chunk[hi:].startswith("に"):
         return False
     if _STOP.fullmatch(word) or word in (
@@ -114,10 +159,18 @@ def _safe(chunk, lo, hi, direct):
 
 def _candidates(chunk, offset, resources, known):
     direct, reverse, _, connect, freq = resources
-    path = _path(chunk, direct, reverse, connect)
+    path = _path(chunk, direct, reverse, connect, freq)
+    literal = _path(chunk, direct, {}, connect, freq)
     for n, (i, j, entry, converted) in enumerate(path):
         word = chunk[i:j]
-        if not converted or not _safe(chunk, i, j, direct):
+        if not converted and (
+            word not in reverse
+            or not entry[4].startswith(_CONTENT)
+            or len(word) < 3
+            and entry[4].startswith("副詞")
+        ):
+            continue
+        if not _safe(chunk, i, j, direct) or _conflict(chunk, i, j, literal):
             continue
         left = path[n - 1][2][2] if n else 0
         right = path[n + 1][2][1] if n + 1 < len(path) else 0
@@ -129,7 +182,9 @@ def _candidates(chunk, offset, resources, known):
                 if pos.split(",")[0] != entry[4].split(",")[0] or form != entry[6]:
                     continue
             if entry[4].startswith("名詞") and form not in ("*", "基本形"):
-                continue
+                # A nominalised verb can preserve additional okurigana in a noun.
+                if form != "連用形" or w[0] != entry[0][0] or w[-1] != entry[0][-1]:
+                    continue
             if entry[6] == "連用タ接続" and entry[2] != r:
                 continue
             # Suppress rare dictionary-only spellings and nonstandard inflections in secondary choices.
@@ -140,10 +195,21 @@ def _candidates(chunk, offset, resources, known):
             # Word frequency is a ranking hint, never an acceptance probability.
             score = language - 3000 * math.log10(max(1, weight * 1e9)) - (4800 if w in known else 0)
             costs[w] = min(costs.get(w, math.inf), score)
+        if not costs:
+            continue
         ranked = sorted(costs, key=lambda word: costs[word])
         top = ranked[0]
         ranked = [w for w in ranked if w == top or (w in common and costs[w] - costs[top] <= 9000)]
-        if top not in known and not freq.get(top) and len(word) < 3:
+        if not converted and top not in known:
+            minimum = 1e-7
+            # Inflected hiragana forms often outnumber any individual spelling.
+            if not entry[4].startswith(("動詞,自立", "形容詞,自立")):
+                minimum = max(minimum, 1.5 * freq.get(word, 0))
+            elif entry[6] not in ("基本形", "仮定形"):
+                minimum = max(minimum, freq.get(word, 0))
+            if freq.get(top, 0) <= minimum:
+                continue
+        if top not in known and top not in common and len(word) < 3:
             continue
         reason = "同じ原稿の表記と読みが一致" if top in known else "辞書の読み・前後の品詞接続・日本語の使用頻度"
         row = item(offset + i, word, word, ranked, reason, "kana", basis="extended", priority=2)

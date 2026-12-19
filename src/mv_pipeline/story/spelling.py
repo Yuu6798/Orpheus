@@ -178,7 +178,7 @@ _PREFIX = re.compile(
     r"[がのをにへでとやはも]|から|まで|同じ|こんな|そんな|あんな|より|この|あの|その|どの|もう|まだ|一緒に|いつか|また|ずっと|いま|きっと|そっと|[あ青赤白黒高広寒暑暗遠近長深強眩]い|あおい|あかい|しろい|ひろい|くろい"
 )
 _POST = re.compile(
-    r"(?:まで|まま|から|でも|だけ|だけど|より|ごと|です|だよ|でした|じゃ|なら|のに|こそ|だっ|[がのをにはとへでやもねよだかさな])"
+    r"(?:まで|まま|から|でも|だけ|だけど|より|ごと|です|だよ|でした|じゃ|なら|のに|こそ|だっ|かな|かも|[かさな](?![ぁ-ゖ])|[がのをにはとへでやもねよだ])"
 )
 
 
@@ -186,8 +186,10 @@ def boundary(line, lo, hi):
     """Avoid matches inside longer kana words and negated predicates."""
     if line[lo:hi] == "いま" and line[hi:].startswith(("さら", "まで", "すぐ", "すこし")):
         return False
+    if line[lo:hi] == "ひ" and line[hi:].startswith("と"):
+        return False
     if line[lo:hi] == "ひと" and re.match(
-        r"(?:休|打|息|音|目|言|晩|夜|人|口|粒|筋|皿|段|組|仕事|つ|り|こま|すじ|たび)", line[hi:]
+        r"(?:休|打|息|音|目|言|晩|夜|人|口|粒|筋|皿|段|組|仕事|つ|り|こま|すじ|たび|とき)", line[hi:]
     ):
         return False
     if line[lo:hi] in ("ぶん", "ふく", "はり") and _nearby(line, lo, hi, line[lo:hi]):
@@ -376,9 +378,17 @@ def suggest(lines, dictionary, *, reference=None, extended=False):
         options = [
             p
             for p in options
-            if p["basis"] != "word"
+            if p["basis"] not in ("word", "variant")
+            or p["kind"] != "kana"
             or not any(a <= p["start"] and b >= p["end"] and b - a > len(p["source"]) for a, b in spans)
         ]
+        alternatives = {(p["start"], p["end"]): p for p in options if p["basis"] == "extended"}
+        for p in options:
+            if p["basis"] != "word":
+                continue
+            other = alternatives.get((p["start"], p["end"]))
+            if other and other["options"] != p["options"]:
+                p["options"] = list(dict.fromkeys([*p["options"], *other["options"]]))[:5]
         options.sort(key=lambda r: (-r["priority"], r["start"] - r["end"], r["start"]))
         accepted = []
         for row in options:

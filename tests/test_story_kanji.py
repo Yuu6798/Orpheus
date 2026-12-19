@@ -1,5 +1,5 @@
 import codecs
-import copy
+import io
 import json
 
 import pytest
@@ -120,7 +120,7 @@ def test_timed_json_selected_only_and_report_quotations(tmp_path):
     new = tmp_path / "other.json"
     done = kanji.apply(path, out / "report.json", pick, new)
     assert done["quotes_to_review"] == [{"panel": "intro", "quote": "あめが", "lines": []}]
-    expected = copy.deepcopy(body)
+    expected = load(path)
     expected["lyrics"][0]["text"] = "雨が降る"
     assert load(new) == expected and load(path) == body
 
@@ -133,7 +133,9 @@ def test_refuse_stale_unseen_or_undrawable_edits(tmp_path, fault):
         row["moras"] = [{"text": "き", "frame": 1}]
     write_new(path, {"lines": [row]})
     font = tmp_path / "small.ttf"
-    font.write_bytes(ImageFont.load_default().path.getvalue())
+    small = ImageFont.load_default()
+    assert isinstance(small, ImageFont.FreeTypeFont) and isinstance(small.path, io.BytesIO)
+    font.write_bytes(small.path.getvalue())
     out = tmp_path / "check"
     kanji.review(path, out, fonts=[font] if fault == "font" else [])
     report = out / "report.json"
@@ -171,3 +173,37 @@ def test_local_dictionary_and_inflection():
     rows = answers("扉をひらいて　はしる　走れはしない", extended=True)
     assert any(r["options"][0] == "走る" for r in rows)
     assert all("飛来" not in r["options"] and "市内" not in r["options"] for r in rows)
+
+
+def test_single_character_context_does_not_split_longer_reading():
+    assert [(r["source"], r["options"][0]) for r in answers("あのひとを")] == [("ひと", "人")]
+    assert not any(r["source"] == "ひと" for r in answers("ひととき"))
+    assert answers("あのひの空")[0]["options"][0] == "日"
+
+
+def test_extended_preserves_pronouns_and_grammatical_endings():
+    pytest.importorskip("janome")
+    pytest.importorskip("wordfreq")
+    lyrics = [
+        "そばにいて",
+        "そこへ向かう",
+        "どうか",
+        "ここにいたい",
+        "君といたい",
+        "したいこと",
+        "くれないか",
+        "たまにはね",
+        "照れはしない",
+        "そばを食べる",
+        "足がいたい",
+        "あのひと",
+        "星をとる",
+        "このひとつだけ",
+    ]
+    rows = spelling.suggest([{"id": str(i), "text": line} for i, line in enumerate(lyrics)], {}, extended=True)
+    for i, line in enumerate(lyrics):
+        offered = {option for row in rows if row["line"] == str(i) for option in row["options"]}
+        if i < 9:
+            assert not offered & {"蕎麦", "底", "死体", "痛い", "同化", "暮れ", "羽", "市内"}, line
+        else:
+            assert ["蕎麦", "痛い", "人", "取る", "一つ"][i - 9] in offered, (line, offered)
