@@ -2489,10 +2489,10 @@ options:
 {"options": ["--json"], "dest": "json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv story
-usage: mv story [-h] {propose,review,history,diff,restore,export,analyze,plan,refine,compare,replan,revise,check,kanji,apply-kanji,draft,evidence,record} ...
+usage: mv story [-h] {propose,review,history,diff,restore,export,analyze,plan,prepare,refine,compare,replan,revise,check,kanji,apply-kanji,draft,evidence,record} ...
 
 positional arguments:
-  {propose,review,history,diff,restore,export,analyze,plan,refine,compare,replan,revise,check,kanji,apply-kanji,draft,evidence,record}
+  {propose,review,history,diff,restore,export,analyze,plan,prepare,refine,compare,replan,revise,check,kanji,apply-kanji,draft,evidence,record}
     propose             原典・時代・人物・制作資産の変更を台帳に提案する
     review              世界設定の提案を採用または棄却する
     history             世界の版・提案・棄却・復元・作品での使用履歴を一覧する
@@ -2501,6 +2501,7 @@ positional arguments:
     export              世界設定を JSON と素材に書き出す
     analyze             PCM WAV の拍・音量・立ち上がりを解析し再利用可能な記録を作る
     plan                楽曲解析と演出意図から絵コンテ・自動カット割り・カメラとFX候補を作る
+    prepare             音源と台本から絵コンテ・素材・字幕配置見本をまとめて作り、要点を返す
     refine              絵コンテの歌詞と演出の対応、同じ絵の連続静止を見直す
     compare             同じ原音と指定で標準・余韻・律動の3案を作り、検査と比較を行う
     replan              既存の指示・採用・手動修正・範囲外のカットを保持して部分再計画する
@@ -2516,7 +2517,7 @@ options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "story_action", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["propose", "review", "history", "diff", "restore", "export", "analyze", "plan", "refine", "compare", "replan", "revise", "check", "kanji", "apply-kanji", "draft", "evidence", "record"], "required": true, "metavar": null}
+{"options": [], "dest": "story_action", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["propose", "review", "history", "diff", "restore", "export", "analyze", "plan", "prepare", "refine", "compare", "replan", "revise", "check", "kanji", "apply-kanji", "draft", "evidence", "record"], "required": true, "metavar": null}
 ==== mv story propose
 usage: mv story propose [-h] --note NOTE ledger world
 
@@ -2681,6 +2682,57 @@ options:
 {"options": ["--profile"], "dest": "profile", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["balanced", "linger", "pulse"], "required": false, "metavar": null}
 {"options": ["--timing"], "dest": "timing", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--gain"], "dest": "gain", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+==== mv story prepare
+usage: mv story prepare [-h] [--revision REVISION] [--grid GRID | --analysis ANALYSIS] [--fps FPS] [--place-lines VALUE [VALUE ...]] [--keep KEEP] [--refine {intent,continuity,both}] [--hints HINTS] [--profile {balanced,linger,pulse}] [--timing TIMING] [--gain GAIN] [--provisional] --font FONT [--freeze-frame STILL_ID] ledger brief audio out
+
+音源と台本から絵コンテ・素材・字幕配置見本をまとめて作り、要点を返す
+
+positional arguments:
+  ledger
+  brief
+  audio
+  out
+
+options:
+  -h, --help            show this help message and exit
+  --revision REVISION   世界設定の採用版（省略時は最新）
+  --grid GRID           既存の mv audio grid 記録を使って解析する
+  --analysis ANALYSIS   同じ WAV の story analyze 記録を再利用する
+  --fps FPS             新規解析時の fps（既定30）
+  --place-lines VALUE [VALUE ...]
+                        位置名 歌詞行ID…（反復可）。配置を layout.json に保存
+  --keep KEEP           同一案件・音源・台帳版の採用ショットを保持する
+  --refine {intent,continuity,both}
+                        演出文・連続静止・両方の見直しを別版で提案
+  --hints HINTS         演出提案に使う画像ラベルと引用の歌詞行の補足 JSON
+  --profile {balanced,linger,pulse}
+                        構造解析を使う演出案
+  --timing TIMING       保存済みの外部時刻記録。接続は行わない
+  --gain GAIN           外部の候補に与える加点（既定 0.23、範囲 0〜0.46）
+  --provisional         未確認や仮割りを含む試写を明示的に許可する
+  --font FONT
+  --freeze-frame STILL_ID
+                        指定した静止範囲で字幕も固定。端の重なりは試写の表示時刻を調整（反復可）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "ledger", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "brief", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "audio", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--revision"], "dest": "revision", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--grid"], "dest": "grid", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--analysis"], "dest": "analysis", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--place-lines"], "dest": "place_lines", "action": "_AppendAction", "nargs": "+", "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "VALUE"}
+{"options": ["--keep"], "dest": "keep", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--refine"], "dest": "refine", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["intent", "continuity", "both"], "required": false, "metavar": null}
+{"options": ["--hints"], "dest": "hints", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--profile"], "dest": "profile", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["balanced", "linger", "pulse"], "required": false, "metavar": null}
+{"options": ["--timing"], "dest": "timing", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--gain"], "dest": "gain", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--provisional"], "dest": "provisional", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--font"], "dest": "font", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--freeze-frame"], "dest": "freeze_frame", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": "STILL_ID"}
 ==== mv story refine
 usage: mv story refine [-h] [--only {intent,continuity,both}] [--start START] [--end END] [--hints HINTS] ledger board out
 

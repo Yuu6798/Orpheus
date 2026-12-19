@@ -191,6 +191,8 @@ def test_optional_extras_follow_the_actual_subcommand():
     assert catalog_module._mv_extras(("analyze",)) == ["analysis"]
     assert catalog_module._mv_extras(("audio", "grid")) == ["analysis"]
     assert catalog_module._mv_extras(("audio", "keys")) == []
+    assert catalog_module._mv_extras(("story", "prepare")) == ["analysis", "fx"]
+    assert catalog_module._mv_extras(("story", "plan")) == []
     assert catalog_module._mv_extras(("audio", "end")) == []
     assert catalog_module._mv_extras(("fx", "legacy")) == []
     assert catalog_module._mv_extras(("fx", "timeline", "plan")) == []

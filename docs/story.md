@@ -19,6 +19,27 @@ uv run --no-sync mv fx draft projects/light/material projects/light/sheet --shee
 uv run --no-sync mv story revise projects/light/ledger projects/light/board projects/light/wrong.json projects/light/bad --note "点灯時刻の負例"
 ```
 
+## `mv story prepare` で初稿を字幕配置まで作る
+
+採用済みの世界設定、原画候補と時刻付き歌詞を持つ台本、PCM WAV、書体から1案を作ります。必要な追加機能は `analysis` と `fx` です。ひとつ上の合成例を作った後なら次の2段階で試せます。出力先は毎回新しい名前にしてください。
+
+```sh
+uv run --no-sync mv story prepare projects/light/ledger projects/light/brief.json projects/light/song.wav projects/first --grid projects/light/grid.json --font projects/light/caption.ttf --refine both --place-lines top a --provisional
+```
+
+- 新しい曲では `--grid` を外すと曲の解析から始めます。既定は30 fps。構造に沿ったカット割りを使うなら `--profile balanced` を加えます。音源が同じ2回目からは `--analysis projects/first/music.json` で解析を再利用できます。`--grid` や `--fps` との併用はできません。構造が必要な場合は構造を含む解析を指定します。
+- `--refine both` で演出文と連続静止を見直します。必要なら `--hints`、採用済みショットの維持には `--keep`、静止区間で字幕も固定する場合は `--freeze-frame` を指定できます。未確認や仮割りを含む初稿には `--provisional` を明示します。設定矛盾や原音・素材の不一致は許可できません。
+- `board/index.html` で演出と選択を見て、`board/check.json` で未確認箇所を確認します。`unknown` は検査の未確認件数、`deferred` は保留した演出の件数です。`material/story-receipt.json` に元の台帳版、カットの再読込結果、静止や歌詞の丸めの記録が残ります。漢字候補の採用、FX の適用、採否の決定は行いません。
+- `sheet/layout.jpg` と `sheet/layout.*.jpg` は配置の抜粋です。`unsampled_count` がある場合、端末には省略した行の先頭12件までを返します。`sheet.txt` に `fx draft --brief` 相当の一覧（先頭36行）、`sheet.json` に全行の区間と配置、抜粋から漏れた行を保存します。顔の位置や歌唱との同期は目で確認します。処理が失敗すると、途中まで作った一式は出力先に残りません。詳しく調べる場合は `story plan` と `story check` を個別に使えます。
+
+配置を確認したら、次のコマンドで初めて動画を書き出します。`--place-lines` の指定は `layout.json` に保存されます。配置だけ変える場合は、同じ `material` を使って `mv fx draft` を実行できます。
+
+```sh
+uv run --no-sync mv fx draft projects/first/material projects/first-video --layout projects/first/layout.json --review --cut-sheet --brief
+```
+
+カット表と歌詞表がすでにある場合は直接 [mv fx draft](recipes/lyric-mv-draft.md) から始められます。
+
 ## 世界と素材を登録する（`mv story propose`）
 
 `world.json` は世界全体のスナップショットです。画像はJSONの置き場所からの相対パスで指定します。以下の `night.png` は上の合成例にもあります。

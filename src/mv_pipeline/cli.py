@@ -49,7 +49,7 @@ class _VersionRequested(Exception):
     pass
 
 
-def parser(*, response_json=False):
+def parser(*, response_json=False, expand_story=True):
     parser_class = cli_response.ArgumentParser if response_json else argparse.ArgumentParser
     from .cli_help import OVERVIEW
 
@@ -112,7 +112,7 @@ def parser(*, response_json=False):
     _song_parser(commands)
     _archive_parser(commands)
     _song_history_parser(commands)
-    _story_parser(commands)
+    _story_parser(commands, expand=expand_story)
     return p
 
 
@@ -227,7 +227,9 @@ def main(argv=None):
     raw = list(sys.argv[1:] if argv is None else argv)
     actual_argv = cli_response.recovery.invocation(None if argv is None else raw)
     invocation_cwd = str(Path.cwd())
-    command_parser = parser(response_json=cli_response.requested(raw))
+    # The catalog uses parser() to inspect the entire tree. Other commands only
+    # need the group name in the choice list, never its nested parsers.
+    command_parser = parser(response_json=cli_response.requested(raw), expand_story="story" in raw)
     try:
         args = command_parser.parse_args(raw)
     except _VersionRequested:

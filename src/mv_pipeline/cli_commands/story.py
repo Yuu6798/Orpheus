@@ -5,8 +5,10 @@ from pathlib import Path
 from ..validate import require
 
 
-def _story_parser(commands):
+def _story_parser(commands, *, expand=True):
     parser = commands.add_parser("story", help="世界観・制作資産と音楽に合わせた絵コンテ（実験的）")
+    if not expand:
+        return
     actions = parser.add_subparsers(dest="story_action", required=True)
 
     def add(name, description, *inputs, revision=False, note=False):
@@ -48,14 +50,25 @@ def _story_parser(commands):
         "out",
         revision=True,
     )
-    plan.add_argument("--keep", type=Path, help="同一案件・音源・台帳版の採用ショットを保持する")
+    prepare = add(
+        "prepare", "音源と台本から絵コンテ・素材・字幕配置見本をまとめて作り、要点を返す",
+        "ledger", "brief", "audio", "out", revision=True,
+    )
+    source = prepare.add_mutually_exclusive_group()
+    source.add_argument("--grid", type=Path, help="既存の mv audio grid 記録を使って解析する")
+    source.add_argument("--analysis", type=Path, help="同じ WAV の story analyze 記録を再利用する")
+    prepare.add_argument("--fps", type=int, help="新規解析時の fps（既定30）")
+    prepare.add_argument("--place-lines", nargs="+", action="append", metavar="VALUE",
+                         help="位置名 歌詞行ID…（反復可）。配置を layout.json に保存")
     modes = ("intent", "continuity", "both")
-    plan.add_argument("--refine", choices=modes, help="演出文・連続静止・両方の見直しを別版で提案")
+    for cmd in (plan, prepare):
+        cmd.add_argument("--keep", type=Path, help="同一案件・音源・台帳版の採用ショットを保持する")
+        cmd.add_argument("--refine", choices=modes, help="演出文・連続静止・両方の見直しを別版で提案")
     refine = add("refine", "絵コンテの歌詞と演出の対応、同じ絵の連続静止を見直す", "ledger", "board", "out")
     refine.add_argument("--only", choices=modes, default="both", help="演出文、連続、両方を選択")
     refine.add_argument("--start", type=int, default=0, help="変更対象の開始コマ")
     refine.add_argument("--end", type=int, help="変更対象の終了コマ（含まない）")
-    for cmd in (plan, refine):
+    for cmd in (plan, prepare, refine):
         cmd.add_argument("--hints", type=Path, help="演出提案に使う画像ラベルと引用の歌詞行の補足 JSON")
     compare = add(
         "compare",
@@ -78,9 +91,9 @@ def _story_parser(commands):
     )
     replan.add_argument("--start", type=int, required=True, help="再計画の開始コマ")
     replan.add_argument("--end", type=int, required=True, help="再計画の終了コマ（含まない）")
-    for action in (plan, replan):
+    for action in (plan, prepare, replan):
         action.add_argument("--profile", choices=("balanced", "linger", "pulse"), help="構造解析を使う演出案")
-    for action in (plan, compare, replan):
+    for action in (plan, prepare, compare, replan):
         action.add_argument("--timing", type=Path, help="保存済みの外部時刻記録。接続は行わない")
         action.add_argument("--gain", type=float, help="外部の候補に与える加点（既定 0.23、範囲 0〜0.46）")
     add(
@@ -133,15 +146,16 @@ def _story_parser(commands):
         "audio",
         "out",
     )
-    draft.add_argument("--provisional", action="store_true", help="未確認や仮割りを含む試写を明示的に許可する")
-    draft.add_argument("--font", type=Path, required=True)
-    draft.add_argument(
-        "--freeze-frame",
-        action="append",
-        default=[],
-        metavar="STILL_ID",
-        help="指定した静止範囲で字幕も固定。端の重なりは試写の表示時刻を調整（反復可）",
-    )
+    for cmd in (draft, prepare):
+        cmd.add_argument("--provisional", action="store_true", help="未確認や仮割りを含む試写を明示的に許可する")
+        cmd.add_argument("--font", type=Path, required=True)
+        cmd.add_argument(
+            "--freeze-frame",
+            action="append",
+            default=[],
+            metavar="STILL_ID",
+            help="指定した静止範囲で字幕も固定。端の重なりは試写の表示時刻を調整（反復可）",
+        )
     evidence = add(
         "evidence", "既存の映像に対して指定静止区間の画面差と時刻を測る", "ledger", "board", "video", "out"
     )
@@ -220,7 +234,7 @@ def story_command(a):
     from ..story import boards
 
     advice = None
-    if action in ("plan", "compare", "replan"):
+    if action in ("plan", "prepare", "compare", "replan"):
         require(a.gain is None or a.timing, "--gain には --timing が必要です")
         if a.timing:
             from ..story.timing import Advice
@@ -232,6 +246,13 @@ def story_command(a):
         result = compare(ledger, load(a.brief), load(a.analysis), a.out, a.revision, a.keep, advice=advice)
         a.failed = int(not result["unique_valid"])
         return result
+    if action == "prepare":
+        from . import _require_fx
+
+        _require_fx()
+        from ..story.prepare import prepare
+
+        return prepare(ledger, a, advice)
     if action == "plan":
         result = boards.plan(
             ledger,

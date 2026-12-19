@@ -8,9 +8,22 @@ import re
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
+from time import sleep
 
 from ..io import PipelineError
 from ..validate import require
+
+
+def map_assets(function, items):
+    """Bound independent per-object I/O and return results in ledger order."""
+    items = list(items)
+    workers = min(len(items), os.cpu_count() or 1, 12)
+    if workers < 2 or len(items) < 4:
+        return list(map(function, items))
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(function, items))
 
 
 def digest(value):
@@ -128,5 +141,14 @@ def new_directory(destination):
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".story-", dir=out.parent) as tmp:
         yield Path(tmp)
-        require(not out.exists(), f"出力先が既にあります: {out}")
-        os.rename(tmp, out)
+        # Windows can temporarily deny a rename just after files were closed.
+        # Retry the final rename only. Never replace a destination that appeared.
+        for attempt in range(7):
+            require(not out.exists() and not out.is_symlink(), f"出力先が既にあります: {out}")
+            try:
+                os.rename(tmp, out)
+                return
+            except OSError as exc:
+                if attempt == 6 or getattr(exc, "winerror", None) not in (5, 32, 33):
+                    raise
+                sleep(0.02 * 2**attempt)

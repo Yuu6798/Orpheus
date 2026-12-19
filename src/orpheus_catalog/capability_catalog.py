@@ -45,7 +45,7 @@ MV_RUNTIME.update({
     ("song-history",): {},
     **{("story", action): {} for action in (
         "propose", "review", "history", "diff", "restore", "export", "analyze", "plan",
-        "revise", "check", "record", "draft",
+        "revise", "check", "record", "draft", "prepare",
     )},
     ("story", "evidence"): {"external_process": "always", "tools": ["ffmpeg"],
                             "external_process_note": "参照動画の検査区間をローカルで復号する"},
