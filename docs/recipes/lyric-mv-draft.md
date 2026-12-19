@@ -41,6 +41,10 @@ uv run --no-sync mv fx draft-copy WORK OUT --receipt --note "同期は試聴待�
 
 `MATERIAL` に `audio.wav`（PCM）、画像、下記2表、`fonts/` に書体1つ（ttf/otf/ttc）。`--font FONT` も可。各表のIDは一意。
 
+歌詞の漢字や表記を見直すときは `uv run --no-sync mv story kanji MATERIAL/lyrics.json words --font MATERIAL/fonts/caption.ttf` で候補を出します。書体名は実ファイルに合わせます。`words/index.html` で選び、`mv story apply-kanji` で別名に保存します。演出表を使っている場合は元の演出表から見直すと、引用とのずれも確認できます。[表記と引用の確認手順](../story.md)
+
+全角空白が四角い字になる書体では、横 1 字幅の透明な余白か縦の空きマスを使い、補正した位置を記録します。ほかの文字の欠けは行と位置を確認して書体を替えます。静止画に重なる字幕を動かさないときは、`move` が `hold` でフェードのないカットに `"freeze_frame": true` を指定します。字幕の開始や終了がその途中にある場合は、先に表示区間をそろえます。
+
 `cuts.json` は 0 秒始まり。
 
 ```json

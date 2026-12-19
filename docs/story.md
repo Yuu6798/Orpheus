@@ -153,6 +153,8 @@ uv run --no-sync mv story compare ledger brief.json rich.json alternatives
 uv run --no-sync mv story plan ledger brief.json music.json board --revision 1
 ```
 
+作成時に `--refine both` を加えると、最初の割りを残したうえで演出文と連続静止の両方を見直せます。`--refine intent` と `--refine continuity` で片方だけを試せます。指定を省くと従来の割りです。
+
 `brief.json` の最小例です。上の台帳と30 fps、8秒の音を想定しています。`--revision` を省くと最新の採用版を固定します。
 
 ```json
@@ -314,6 +316,67 @@ uv run --no-sync mv story compare ledger brief.json rich.json assisted --timing 
 元の応答、指示の原文、認証情報をAIに渡す必要はありません。ローカル接続と一括処理の条件は
 [Mondo の限定プレビュー](../examples/story/MONDO.md)を参照してください。
 
+## 演出と連続静止の見直し（`mv story refine`）
+
+```sh
+uv run --no-sync mv story refine ledger board retake
+uv run --no-sync mv story check ledger retake --brief
+```
+
+元の絵コンテと同じフレーム境界で、原画とカメラの変更案を別のフォルダーに作ります。`retake/index.html` で変更理由と保留を開き、該当カットに移動できます。変更前は `before.json`、提案後は `board.json`、差分は `changes.json`、検査結果は `check.json` です。手動修正済み、採用済み、アンカーや範囲指定があるカットは維持します。記録や採用は自動では行いません。
+
+- `--only intent` は、冒頭や終幕の指示、演出文に引用した歌詞の頭と語尾を手掛かりにします。人物、時期、特徴と確認状況を台帳で照合し、候補が絞れないときは保留します。画像の内容そのものは判読しません。「語尾で止める」はそのコマを含むカット全体を止めます。正確な長さが必要なら `still` の範囲を指定してください。
+- `--only continuity` は、同じ画像が続く所で条件と順序を保てる別の原画を探します。適した候補がないときは、ゆっくり引いてから静止する、静止から寄るなど、境界で倍率の合う動きを検討します。明示した静止は尊重します。原画の反復自体が残る場合があります。
+- 既定の `--only both` はこの順で両方を実行します。`--start 90 --end 210` とすると、90 コマ目以上 210 コマ目未満に全体が収まるカットだけが変更対象です。
+
+`--hints hints.json` は演出の見直し用です。`plan --refine intent` と `plan --refine both` でも使えます。確認済み原画の手掛かりを `labels` に書き、繰り返す引用については候補として挙がった行から `links` で選びます。ID と引用は手元の設定に合わせてください。
+
+```json
+{
+  "labels": {"art-2": ["草原"]},
+  "links": [{"panel": "p2", "quote": "白い夜", "line": "l4"}]
+}
+```
+
+## 歌詞の表記と漢字候補（`mv story kanji`）
+
+```sh
+uv run --no-sync mv story kanji lyrics.txt words
+uv run --no-sync mv story kanji brief.json review --font caption.ttf --protect なまえ
+```
+
+UTF-8 のテキスト、`lines` を含む歌詞表、`lyrics` を含む演出表を渡します。JSON は各行の `text` が必要です。出力先には新しいフォルダーを指定してください。台帳や音源は不要です。
+
+`index.html` を開き、原文と反映案を見比べてください。初期状態では一文字も変わりません。時間、行 ID、読みと候補の根拠を確認し、採用する箇所だけを選んで「選択を保存」を押します。`report.json` には元の歌詞も入ります。どちらもローカルで保管してください。
+
+標準は小さな内蔵語彙で、かな、漢字かな交じり、同音語や表記の揺れを探します。幅広い日本語の候補が必要なときは、既存の追加機能も指定して任意の辞書を導入します。
+
+```sh
+uv sync --locked --extra analysis --extra fx --extra japanese
+uv run --no-sync mv story kanji brief.json review-jp --extended --reference reference.txt --font caption.ttf
+```
+
+- `--extended` は Janome の単語と品詞のつながり、wordfreq の日本語の頻度、同じ原稿での表記を組み合わせ、最大 5 候補を表示します。導入後の解析は端末内で完結します。歌唱の読みや作者の意図は確認が必要です。
+- `--reference` は別の正書がある場合だけ指定します。JSON 同士では行 ID、それ以外では空でない行の順で比べ、読みが一致する表記を優先します。
+- `--protect` と `--font` は繰り返せます。残したいかなや固有名詞は保護します。書体を渡すと、原文の字形、補正する全角空白、候補の欠けを調べ、変更後の全文を表示できる書体を示します。
+- `--dictionary words.json` で作品の読み、優先する表記、保護する語句を指定できます。
+
+```json
+{"entries":{"あると":["或人","有都"]},"preferred":{"あると":"有都","うた":"唄"},"protect":["きみの街"]}
+```
+
+## 選んだ表記の適用（`mv story apply-kanji`）
+
+選択ファイルを作業ディレクトリに置きます。最初の引数には一覧を作ったときと同じ原稿を、出力には未使用のファイル名を指定してください。
+
+```sh
+uv run --no-sync mv story apply-kanji brief.json review/report.json kanji-choices.json proposed.json
+```
+
+原稿の指紋と提案の版、位置、候補、書体を照合します。JSON の時刻や他の項目は保持し、整形は書き直します。テキストの空行、元の改行と BOM は保持します。語や文字の区切りと時刻を含む行は、元の編集ツールで調整してください。
+
+通常は歌詞だけを変更します。歌詞と演出文の引用がずれるときは `quotes_to_review` と `quote_updates` を確認してください。対応する演出文も変更したい場合は、同じ入力に別の出力名と `--sync-quotes` を渡します。完全一致する元の引用が一意で、変更後も同じ行を指せる場合に限り、引用符の内側だけを変更します。競合があれば保存を中止します。元の原稿と台帳はどちらの場合も維持します。反映後は演出表から計画を作り直し、字幕の幅や歌詞の照合結果も見直してください。
+
 ## 部分再計画（`mv story replan`）
 
 ```sh
@@ -369,6 +432,10 @@ uv run --no-sync mv fx draft material layout --sheet-only --placement-pages --br
 ```
 
 原音と画像の指紋を照合し、音源・フォント・原画をコピーします。`cuts.json` と `lyrics.json` を既存の読み手に戻し、コマ境界とカメラを照合します。歌詞と全ショットの画像指定が必要です。仮割りや未確認を含めた試写に限って `--provisional` を明示します。矛盾はこの指定でも通りません。FX候補は `story-receipt.json` に残り、自動適用しません。
+
+`story-receipt.json` の `spelling_review` に標準の表記候補数を記録します。表示の際に字形が欠ける全角空白は、横書きでは 1 字幅の透明な余白、縦書きでは空きマスにします。他の欠けは行と位置を確認して、対応する書体に替えてください。
+
+`still` は通常、カメラを止めます。字幕も含めた静止が必要な場合は、1 カット全体に一致する `still` の ID ごとに `--freeze-frame ID` を追加します。全区間に掛かる字幕は動きを止め、一部だけ掛かる字幕は下書きの表示区間を境界まで短くします。字幕全体が消える設定は拒否します。変更前の歌詞、区間の重なり、秒からコマへの丸めの違いは出力の記録で確認できます。
 
 ## 映像を測る（`mv story evidence`）
 

@@ -125,6 +125,21 @@ uv run --no-sync mv story check projects/story/ledger projects/story/compare/bal
 
 最後のコマンドは標準案の検品です。`errors: 0` でも、カットが提案の段階なら `ready: false` です。採用するテイクは人が決めます。
 
+演出文と原画の取り違えや、同じ絵の静止が続く箇所を確認するには、上の標準案から見直し用の絵コンテを作ります。歌詞の漢字変換は、原文を隣に表示して選んだ箇所だけを新しいファイルに反映できます。
+
+```sh
+uv run --no-sync mv story refine projects/story/ledger projects/story/compare/balanced projects/story/retake
+uv run --no-sync mv story kanji examples/story/spelling.txt projects/story/words
+```
+
+`projects/story/retake/index.html` で変更と保留、`projects/story/words/index.html` で表記の候補を確認します。別添の短い歌詞例では、同じ「はし」が前後の語に応じて「橋」「端」「箸」の順に変わります。日本語の活用・複合語も調べる場合は、最初の `uv sync` に `--extra japanese` を加え、`kanji` で `--extended` と新しい出力先を指定してください。「選択を保存」で作成した `kanji-choices.json` をリポジトリのルートに置いた場合は、次のコマンドで反映できます。
+
+```sh
+uv run --no-sync mv story apply-kanji examples/story/spelling.txt projects/story/words/report.json kanji-choices.json projects/story/selected.txt
+```
+
+歌詞を含む演出表を入力している場合は、`--sync-quotes` で引用も同じ行を指すように更新できます。
+
 [世界観と素材の登録・部分修正・採用記録](docs/story.md) ・ [拍を変える作例と中間画の補い方](examples/story/README.md) ・ [Mondo のローカルプレビューを使う場合](examples/story/MONDO.md)
 
 ## 何ができるか
