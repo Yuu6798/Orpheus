@@ -11,7 +11,7 @@ from PIL import ImageFont
 from ..caption_layout import glyph_audit
 from ..io import PipelineError, sha256
 from ..validate import require
-from . import lyric_evidence, spelling
+from . import lyric_evidence, quote_sync, spelling
 from .common import fields, indexed, intact, load, new_directory, seal, text, write_new
 
 SCHEMA = "story-kanji/1"
@@ -204,7 +204,7 @@ def _select(lines, review, decision):
             v = v[:lo] + value + v[hi:]
             stop = lo
         result.append({**line, "text": v})
-    return result
+    return result, replacements
 
 
 def _encode(original, source, lines):
@@ -226,7 +226,7 @@ def _encode(original, source, lines):
     return (b"\xef\xbb\xbf" if original.startswith(b"\xef\xbb\xbf") else b"") + output.encode("utf-8")
 
 
-def apply(path, report, choices, out):
+def apply(path, report, choices, out, *, sync_quotes=False):
     lines, source, checksum, raw = _input(path)
     review = load(report)
     require(review.get("schema") == SCHEMA and intact(review), "提案の形式か指紋を確認してください")
@@ -235,7 +235,7 @@ def apply(path, report, choices, out):
         "歌詞の原本が異なります。再度提案を作ってください",
     )
     decision = load(choices)
-    result = _select(lines, review, decision)
+    result, replacements = _select(lines, review, decision)
     usable = []
     for font in review["fonts"]:
         # Coverage is recorded at review time so no font path from JSON is ever opened.
@@ -249,7 +249,23 @@ def apply(path, report, choices, out):
         not review["fonts"] or usable,
         "選択後の全文を表示できる書体がありません。--font を追加して再確認してください",
     )
-    risks = [after for before, after in zip(review["quotes"], _quotes(source, result)) if before != after]
+    before = _quotes(source, lines)
+    require(before == review["quotes"], "原稿と確認した演出文の引用が一致しません")
+    after = _quotes(source, result)
+    risks = [post for pre, post in zip(before, after, strict=True) if pre != post]
+    updates, skipped = quote_sync.preview(before, after, lines, result, replacements)
+    if sync_quotes and risks:
+        require(
+            not skipped and len(updates) == len(risks),
+            "引用の対応が曖昧なため保存しません。演出文を確認してください",
+        )
+        quote_sync.amend(source, updates)
+        restored = _quotes(source, result)
+        require(
+            [(row["panel"], row["lines"]) for row in restored] == [(row["panel"], row["lines"]) for row in before],
+            "変更後に引用先が変わるため保存しません",
+        )
+        risks = []
     encoded = _encode(raw, source, result)
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -262,5 +278,8 @@ def apply(path, report, choices, out):
         "applied": len(decision["selected"]),
         "affected_lines": sum(a["text"] != b["text"] for a, b in zip(lines, result)),
         "quotes_to_review": risks,
+        "quote_updates": updates,
+        "quote_conflicts": skipped,
+        "quotes_applied": len(updates) if sync_quotes else 0,
         "compatible_fonts": usable,
     }

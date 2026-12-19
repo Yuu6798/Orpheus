@@ -114,13 +114,16 @@ def _story_parser(commands):
     kanji.add_argument(
         "--extended", action="store_true", help="日本語辞書で活用と読みの候補を追加（japanese extra）"
     )
-    add(
+    apply_kanji = add(
         "apply-kanji",
         "確認した歌詞の表記だけを原本照合後に新しいファイルへ出力する",
         "input",
         "report",
         "choices",
         "out",
+    )
+    apply_kanji.add_argument(
+        "--sync-quotes", action="store_true", help="引用元が一意な演出文も合わせて更新。競合時は保存を中止"
     )
     draft = add(
         "draft",
@@ -160,7 +163,7 @@ def story_command(a):
         from ..story import kanji
 
         if action == "apply-kanji":
-            return kanji.apply(a.input, a.report, a.choices, a.out)
+            return kanji.apply(a.input, a.report, a.choices, a.out, sync_quotes=a.sync_quotes)
         return kanji.review(
             a.input,
             a.out,

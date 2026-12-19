@@ -125,6 +125,72 @@ def test_timed_json_selected_only_and_report_quotations(tmp_path):
     assert load(new) == expected and load(path) == body
 
 
+def test_explicit_quote_sync_changes_only_the_exact_fragment(tmp_path):
+    path = tmp_path / "story.json"
+    body = {
+        "lyrics": [{"id": "v", "text": "きみと　🌠　あめが降る　そらを見た", "start_s": 1, "end_s": 3}],
+        "panels": [{"id": "scene", "intent": "あめが降る。『あめが降る』から「そらを」で寄る"}],
+        "title": "そらを見た",
+    }
+    write_new(path, body)
+    dest = tmp_path / "list"
+    kanji.review(path, dest)
+    report = load(dest / "report.json")
+    choices = _selection(tmp_path, report, [{"id": r["id"], "text": r["options"][0]} for r in report["candidates"]])
+    target = tmp_path / "synced.json"
+    assert (
+        main(
+            [
+                "story",
+                "apply-kanji",
+                str(path),
+                str(dest / "report.json"),
+                str(choices),
+                str(target),
+                "--sync-quotes",
+            ]
+        )
+        == 0
+    )
+    assert load(path) == body
+    body["lyrics"][0]["text"] = "君と　🌠　雨が降る　空を見た"
+    body["panels"][0]["intent"] = "あめが降る。『雨が降る』から「空を」で寄る"
+    assert load(target) == body
+
+
+@pytest.mark.parametrize(
+    "quote,other,second",
+    [
+        ("あめが", "あめが降る", ""),
+        ("あめが", "雨が降る", ""),
+        ("あめが", "遠い町", "「あめが」"),
+        ("あめが", "遠い町", "「降る」"),
+        ("あめが", "遠い町", "「雨が」"),
+        ("めが", "遠い町", ""),
+        ("あめ", "遠い町", ""),
+        ("あ めが", "遠い町", ""),
+    ],
+)
+def test_unsafe_quote_sync_fails_before_creating_output(tmp_path, quote, other, second):
+    path = tmp_path / "source.json"
+    body = {
+        "lyrics": [{"id": "v", "text": "あめが降る"}, {"id": "w", "text": other}],
+        "panels": [{"id": "a", "intent": f"「{quote}」"}, {"id": "b", "intent": second}],
+    }
+    write_new(path, body)
+    dest = tmp_path / "list"
+    kanji.review(path, dest)
+    report = load(dest / "report.json")
+    choices = _selection(tmp_path, report, [{"id": report["candidates"][0]["id"], "text": "雨"}])
+    target = tmp_path / "out.json"
+    with pytest.raises(PipelineError, match="引用"):
+        kanji.apply(path, dest / "report.json", choices, target, sync_quotes=True)
+    assert not target.exists() and load(path) == body
+    result = kanji.apply(path, dest / "report.json", choices, target)
+    assert result["quotes_applied"] == 0 and result["quote_conflicts"]
+    assert load(target)["panels"] == body["panels"]
+
+
 @pytest.mark.parametrize("fault", ["report", "source", "option", "duplicate", "stale", "mora", "font"])
 def test_refuse_stale_unseen_or_undrawable_edits(tmp_path, fault):
     path = tmp_path / "raw.json"

@@ -36,6 +36,7 @@ footer{position:fixed;bottom:0;width:100%;z-index:2;background:#fff;border-top:1
 footer>div{display:flex;align-items:center;gap:8px}footer section{margin-right:auto;font-size:13px}footer button{white-space:nowrap}
 #state{color:var(--teal);font-weight:700;font-size:16px}#issues{max-height:54px;overflow:auto}
 summary{cursor:pointer;color:var(--teal);font-weight:600}details{margin:12px 0;overflow-wrap:anywhere;font-size:14px}
+#links{margin:18px 0;padding:14px 18px;border-left:4px solid #ae6c27;background:#fff7e5;overflow-wrap:anywhere}#links p{margin:.35em 0}#links b{color:#885120}#links small{display:block;color:#654624}#issues{max-height:5em;overflow:auto;overflow-wrap:anywhere}
 #empty{border:1px dashed #aabdb5;padding:25px;text-align:center;border-radius:9px;color:var(--dim)}
 @media(max-width:670px){main,header>div,footer>div{padding-left:15px;padding-right:15px}header{padding:16px 0}header>div{gap:10px}h1{font-size:25px}#stats strong{font-size:21px}main{padding-bottom:210px}nav{margin-top:12px}article>div{padding:12px 15px}.lyrics,.proposal{grid-template-columns:1fr;gap:8px}.lyrics p{font-size:18px}footer>div{flex-wrap:wrap}footer section{flex-basis:100%}button,input,select{padding:8px 11px}input{width:100%}footer button{flex-grow:1}#export{flex-grow:2}}
 </style>
@@ -45,9 +46,10 @@ summary{cursor:pointer;color:var(--teal);font-weight:600}details{margin:12px 0;o
 <div id="fonts"></div>
 <details><summary>選択をファイルに反映するには</summary><p>「選択を保存」で選んだ箇所だけを <code>kanji-choices.json</code> に保存します。原文や台帳は変更されません。次のコマンドで元の歌詞と提案の版を照合し、新しい歌詞を作成できます。</p>
 <code>mv story apply-kanji 元の歌詞 report.json kanji-choices.json 新しい歌詞</code>
+<p>演出表の引用にも反映する場合は、下の対応を確認して末尾に <code>--sync-quotes</code> を追加してください。適用は同じ行の同じ箇所を特定できる引用だけに限ります。競合があればファイルを保存しません。</p>
 <p>候補は辞書や周囲の語による提案です。歌唱の読みや作者の意図を保証しません。反映後は、演出文の引用や字幕の幅をもう一度確認してください。</p></details>
 <nav><div><button data-filter="all" aria-pressed="true">候補のある行</button><button data-filter="selected" aria-pressed="false">選択済み</button><button data-filter="lyrics" aria-pressed="false">歌詞全体</button></div><input id="search" type="search" placeholder="行 ID・歌詞・候補を検索" aria-label="行 ID・歌詞・候補を検索"></nav>
-<div id="empty" hidden>該当する行はありません。</div><div id="list"></div>
+<section id="links" hidden aria-live="polite"></section><div id="empty" hidden>該当する行はありません。</div><div id="list"></div>
 </main>
 <footer><div><section aria-live="polite"><div id="state"></div><div id="issues"></div></section><button id="clear">すべて原文に戻す</button><button id="export" disabled>選択を保存</button></div></footer>
 <script type="application/json" id="data">__KANJI_DATA__</script>
@@ -108,6 +110,21 @@ for(const line of r.lines){
  }
  cards.push({line,el,options,preview,controls,lookup:[line.id,line.text,...options.flatMap(x=>[x.reading,...x.options])].join(' ')});
 }
+function previewQuote(q){
+ if(q.lines.length!==1)return '';
+ const row=r.lines.find(l=>l.id===q.lines[0]);
+ const at=row.text.indexOf(q.quote);
+ if(at<0||row.text.indexOf(q.quote,at+1)>=0)return '';
+ const start=Array.from(row.text.slice(0,at)).length,end=start+Array.from(q.quote).length;
+ const text=Array.from(q.quote);
+ for(const c of [...(groups.get(row.id)||[])].reverse()){
+  if(!picks.has(c.id)||c.start>=end||c.end<=start)continue;
+  if(c.start<start||c.end>end)return '';
+  text.splice(c.start-start,c.end-c.start,picks.get(c.id));
+ }
+ const next=text.join('');
+ return next!==q.quote?next:'';
+}
 function update(){
  const outputs=new Map();let visible=0,changed=0;
  for(const {line,el,options,preview,controls,lookup} of cards){
@@ -118,10 +135,19 @@ function update(){
   for(const [c,v,b] of controls)b.setAttribute('aria-pressed',String((picks.get(c.id)||null)===v));
  }
  const risks=r.quotes.filter(q=>r.lines.some(l=>q.lines.includes(l.id)!==same(outputs.get(l.id),q.quote)));
+ const links=$('links');links.replaceChildren();links.hidden=!risks.length;
+ if(risks.length){
+  add(links,'b','演出文と歌詞の対応を確認');
+  for(const q of risks){
+   const next=previewQuote(q);
+   add(links,'p',(q.panel||'場面未指定')+'　「'+q.quote+'」'+(next?' → 「'+next+'」':'　行を特定できません'));
+  }
+  add(links,'small','歌詞だけを変更すると引用先が変わります。演出表にもこの案を反映するときは apply-kanji に --sync-quotes を追加します。引用の対応が曖昧なら保存を中止します。');
+ }
  $('empty').hidden=visible>0;$('state').textContent=changed+' 行 ・ '+picks.size+' 箇所を選択';
  const usable=r.fonts.filter(f=>!Array.from(picks.values()).some(v=>f.unsupported.includes(v))&&!f.missing.some(m=>Array.from(outputs.values()).some(s=>s.includes(String.fromCodePoint(parseInt(m.code.slice(2),16))))));
  const stop=r.fonts.length&&!usable.length;
- $('issues').textContent=(stop?'全文を表示できる書体がありません。':r.fonts.length?'表示可　'+usable.map(f=>f.name).join('、')+'　':'')+(risks.length?'演出文の引用を要確認　'+risks.map(q=>q.panel+'「'+q.quote+'」').join('、'):'');
+ $('issues').textContent=(stop?'全文を表示できる書体がありません。':r.fonts.length?'表示可　'+usable.map(f=>f.name).join('、')+'　':'')+(risks.length?'演出文の引用を要確認　'+risks.map(q=>q.panel+'「'+q.quote+'」'+(previewQuote(q)?' → 「'+previewQuote(q)+'」':'')).join('、'):'');
  $('issues').className=stop||risks.length?'note':'';
  $('export').disabled=!picks.size||!!stop;$('clear').disabled=!picks.size;
 }
