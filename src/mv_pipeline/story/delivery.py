@@ -10,7 +10,7 @@ from ..io import atomic_json, safe_path, sha256
 from ..validate import require
 from . import spelling, stills
 from .audit import check
-from .common import indexed, new_directory
+from .common import indexed, map_assets, new_directory
 from .world import blob_path
 
 
@@ -48,14 +48,24 @@ def draft(ledger, board, audio, out, font, provisional=False, *, freeze_frame=()
         require(sha256(tmp / "audio.wav") == music["audio_sha256"], "原音のコピーに失敗しました")
         (tmp / "fonts").mkdir()
         shutil.copyfile(font, tmp / "fonts" / ("draft" + font.suffix.lower()))
-        rows = []
-        for shot in board["shots"]:
-            asset = assets[shot["asset"]]
+
+        def copy_image(item):
+            dest, asset = item
+            shutil.copyfile(blob_path(ledger.root, asset), dest)
+            require(sha256(dest) == asset["sha256"], "画像のコピーに失敗しました")
+
+        # Resolve paths before starting the copies. Creating a directory during
+        # a concurrent realpath lookup can give inconsistent results on Windows.
+        selected = [assets[s["asset"]] for s in board["shots"]]
+        copies = {}
+        for asset in selected:
             dest = safe_path(tmp, asset["path"])
             dest.parent.mkdir(exist_ok=True)
-            if not dest.exists():
-                shutil.copyfile(blob_path(ledger.root, asset), dest)
-                require(sha256(dest) == asset["sha256"], "画像のコピーに失敗しました")
+            previous = copies.setdefault(dest, asset)
+            require(not dest.exists() and previous["sha256"] == asset["sha256"], "画像の保存先が競合しています")
+        map_assets(copy_image, copies.items())
+        rows = []
+        for shot, asset in zip(board["shots"], selected, strict=True):
             rows.append(
                 {
                     "id": shot["id"],

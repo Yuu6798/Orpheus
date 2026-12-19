@@ -240,7 +240,8 @@ def emit(payload):
 def run(function, args, command, *, argv=None, cwd=None):
     # --brief / command-local --json select representation only. Keep the full
     # structured result when opting into a structured response.
-    if hasattr(args, "brief"):
+    # story plan/compare/replan/prepare use "brief" for a positional script path.
+    if getattr(args, "brief", None) is True:
         args.brief = False
     if hasattr(args, "json"):
         args.json = True

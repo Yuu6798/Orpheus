@@ -1330,6 +1330,31 @@ def test_show_lines_includes_every_intersecting_cut_and_rejects_typos(draft_inpu
     assert sha256(out / draft.PREVIEW) == before
 
 
+def test_placement_prefetch_keeps_sample_order_pixels_and_errors(draft_inputs, monkeypatch):
+    material, _, font = draft_inputs
+    plan = draft.prepare(material, font=font)
+    rows = [(7, 0, None), (11, 1, "line"), (12, 1, "line")]
+    normal = list(draft._sheet_backgrounds(plan, rows, prefetch=False))
+    early = list(draft._sheet_backgrounds(plan, rows, prefetch=True))
+    assert [row for row, _ in early] == rows
+    for (_, expected), (_, actual) in zip(normal, early, strict=True):
+        assert np.array_equal(actual, expected)
+
+    original = draft._background_at
+    visited = []
+
+    def broken(plan, cut, frame, cache):
+        visited.append(frame)
+        if frame == 11:
+            raise PipelineError("source changed")
+        return original(plan, cut, frame, cache)
+
+    monkeypatch.setattr(draft, "_background_at", broken)
+    with pytest.raises(PipelineError, match="source changed"):
+        list(draft._sheet_backgrounds(plan, rows, prefetch=True))
+    assert visited == [7, 11]
+
+
 def test_preview_holds_only_current_plate_and_a_live_dissolve(draft_inputs):
     material, _, font = draft_inputs
     plan = draft.prepare(material, font=font)

@@ -447,6 +447,30 @@ def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started
     return evidence
 
 
+def _sheet_backgrounds(plan, rows, *, prefetch):
+    """Keep the plate cache in one thread, at most one sample ahead of painting."""
+    cache = {}
+
+    def background(row):
+        frame, cut, _ = row
+        return _background_at(plan, cut, frame, cache)
+
+    if not prefetch or len(rows) < 2 or plan.size[0] * plan.size[1] > 1920 * 1080:
+        for row in rows:
+            yield row, background(row)
+        return
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        pending = worker.submit(background, rows[0])
+        for i, row in enumerate(rows):
+            frame = pending.result()
+            if i + 1 < len(rows):
+                pending = worker.submit(background, rows[i + 1])
+            yield row, frame
+
+
 def _render_guided_sheet(
     plan: Plan, staged_preview: Path, show_lines=None, *, guides=True, placement_map=False, placement_pages=False,
 ) -> dict[str, Any]:
@@ -470,13 +494,12 @@ def _render_guided_sheet(
     sheet_im = Image.new("RGB", (cols * cell, grid_rows * (th + 34)), (19, 20, 30))
     font = ImageFont.load_default(size=13)
     draw = ImageDraw.Draw(sheet_im)
-    plate_cache: dict[Path, np.ndarray] = {}
     line_map = {line.id: (idx, line) for idx, line in enumerate(plan.lines)}
     sampled_items: list[dict[str, Any]] = []
     seen_lines: set[str] = set()
-    for slot, (frame_idx, cut_idx, line_id) in enumerate(rows):
+    backgrounds = _sheet_backgrounds(plan, rows, prefetch=placement_pages)
+    for slot, ((frame_idx, cut_idx, line_id), frame) in enumerate(backgrounds):
         cut = plan.cuts[cut_idx]
-        frame = _background_at(plan, cut_idx, frame_idx, plate_cache)
         placement = None
         overlaps = False
         line_tag = "-"

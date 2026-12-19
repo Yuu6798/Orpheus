@@ -125,7 +125,15 @@ uv run --no-sync mv story check projects/story/ledger projects/story/compare/bal
 
 `projects/story/compare/index.html` をブラウザーで開くと、**標準・余韻・律動** の 3 案から各絵コンテに進めます。比較には `--adaptive` で作った楽曲構造付きの解析を使います。
 
-最後のコマンドは標準案の検品です。`errors: 0` でも、カットが提案の段階なら `ready: false` です。採用するテイクは人が決めます。
+**1案を字幕配置まで確認する**ときは、同じ作例で次を実行できます。配置一覧は `sheet.txt`、全行の詳細は `sheet.json` に残し、端末には未確認件数や警告などを返します。
+
+```sh
+uv run --no-sync mv story prepare projects/story/ledger projects/story/brief.json projects/story/song.wav projects/story/first --analysis projects/story/adaptive/analysis.json --profile balanced --refine both --font projects/story/caption.ttf --provisional
+```
+
+`projects/story/first/board/index.html` と `projects/story/first/sheet/layout.jpg` を確認します。[新しい曲での使い方と試写への進み方](docs/story.md#mv-story-prepare-で初稿を字幕配置まで作る)も参照してください。
+
+`story check` と `story prepare` は、`errors: 0` でもカットが提案の段階なら `ready: false` を返します。採用するテイクは人が決めます。
 
 演出文と原画の取り違えや、同じ絵の静止が続く箇所を確認するには、上の標準案から見直し用の絵コンテを作ります。歌詞の漢字変換は、原文を隣に表示して選んだ箇所だけを新しいファイルに反映できます。
 

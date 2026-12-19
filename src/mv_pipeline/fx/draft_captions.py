@@ -343,7 +343,8 @@ def paint(frame, index, line, cut, glyph, plan, record):
         offset = round(_slide(plan.size[1]) * max(0, 1 - distance / edge) ** 2)
         y += offset if entry["placement"].startswith("top") else -offset
     region = frame[y:y + image.height, x:x + image.width]
-    composed = Image.fromarray(region)
+    # Pack strided subtitle rows in NumPy before giving them to Pillow.
+    composed = Image.fromarray(np.ascontiguousarray(region))
     composed.paste(image, (0, 0), image)
     region[:] = np.asarray(composed)
     record["ink_height_px"] = glyph.min_ink_height

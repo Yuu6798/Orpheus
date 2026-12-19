@@ -117,6 +117,7 @@ MV_OVERRIDES = {
 
 # まとまりの見出しの別名に足す、命令ごとの別名と入口の資料（目的の言い方から、その命令とレシピを先に引けるように）
 MV_COMMAND_OVERRIDES = {
+    ("story", "prepare"): {"aliases": ["台本から下書き", "台本から字幕配置見本", "story 初稿"]},
     ("story", "refine"): {"aliases": ["同じ絵の連続静止", "絵コンテの見直し", "演出意図の反映", "歌詞と原画の対応"]},
     ("story", "kanji"): {"aliases": ["漢字変換", "漢字候補", "歌詞の表記揺れ", "同音異義語", "かな漢字変換", "誤変換の検出"]},
     ("story", "apply-kanji"): {"aliases": ["選択した漢字を反映", "歌詞の表記変更を適用"]},
@@ -505,6 +506,8 @@ def _walk_parser(parser: argparse.ArgumentParser, path: tuple[str, ...] = (), he
 
 def _mv_extras(path: tuple[str, ...]) -> list[str]:
     top = path[0]
+    if path == ("story", "prepare"):
+        return ["analysis", "fx"]
     if path == ("story", "analyze"):
         return ["analysis"]
     if path == ("workflow", "prepare"):
