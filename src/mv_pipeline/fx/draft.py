@@ -1,9 +1,11 @@
 """Single-pass lyric draft with a cheap, non-encoding layout preview."""
 import hashlib
+import os
 import tempfile
 import time
 from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
+from contextlib import nullcontext
 from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
@@ -447,32 +449,40 @@ def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started
     return evidence
 
 
-def _sheet_backgrounds(plan, rows, *, prefetch):
-    """Keep the plate cache in one thread, at most one sample ahead of painting."""
+def _placement_pool(plan, enabled):
+    # Bound memory to four placement alternatives and a single background lookahead.
+    workers = min(os.cpu_count() or 1, 5) if enabled else 0
+    if workers < 2 or plan.size[0] * plan.size[1] > 1920 * 1080:
+        return nullcontext()
+    from concurrent.futures import ThreadPoolExecutor
+
+    return ThreadPoolExecutor(max_workers=workers)
+
+
+def _sheet_backgrounds(plan, rows, pool=None):
+    """Access the plate cache sequentially, at most one sample ahead of painting."""
     cache = {}
 
     def background(row):
         frame, cut, _ = row
         return _background_at(plan, cut, frame, cache)
 
-    if not prefetch or len(rows) < 2 or plan.size[0] * plan.size[1] > 1920 * 1080:
+    if pool is None or len(rows) < 2:
         for row in rows:
             yield row, background(row)
         return
 
-    from concurrent.futures import ThreadPoolExecutor
-
-    with ThreadPoolExecutor(max_workers=1) as worker:
-        pending = worker.submit(background, rows[0])
-        for i, row in enumerate(rows):
-            frame = pending.result()
-            if i + 1 < len(rows):
-                pending = worker.submit(background, rows[i + 1])
-            yield row, frame
+    pending = pool.submit(background, rows[0])
+    for i, row in enumerate(rows):
+        frame = pending.result()
+        if i + 1 < len(rows):
+            pending = pool.submit(background, rows[i + 1])
+        yield row, frame
 
 
 def _render_guided_sheet(
     plan: Plan, staged_preview: Path, show_lines=None, *, guides=True, placement_map=False, placement_pages=False,
+    pool=None,
 ) -> dict[str, Any]:
     """Check every line. Show either painted lyrics or alternative bounds over the same cut samples."""
     glyph_fn = typesetter(plan)
@@ -485,7 +495,7 @@ def _render_guided_sheet(
     # Build each orientation once per line while its bitmap is still in the two-entry cache.
     maps: dict[str, dict] = {key: {} for _, _, key in rows if key is not None} if placement_map else {}
     summaries = _summarize_lines(plan, drawn, glyph_fn, maps)
-    pages = PlacementPages(plan, staged_preview.parent, rows, glyph_fn) if placement_pages else None
+    pages = PlacementPages(plan, staged_preview.parent, rows, glyph_fn, pool) if placement_pages else None
     detail = bool(show_lines and len(rows) <= 8)
     tw, th = _tile_size(plan.size, detail=detail)
     cols = min(2 if detail else 4, len(rows))
@@ -497,7 +507,7 @@ def _render_guided_sheet(
     line_map = {line.id: (idx, line) for idx, line in enumerate(plan.lines)}
     sampled_items: list[dict[str, Any]] = []
     seen_lines: set[str] = set()
-    backgrounds = _sheet_backgrounds(plan, rows, prefetch=placement_pages)
+    backgrounds = _sheet_backgrounds(plan, rows, pool)
     for slot, ((frame_idx, cut_idx, line_id), frame) in enumerate(backgrounds):
         cut = plan.cuts[cut_idx]
         placement = None
@@ -738,8 +748,11 @@ def render(
     with project_lock(out), tempfile.TemporaryDirectory(prefix=".draft-", dir=out) as directory:
         staged = Path(directory)
         if sheet_only and (guides or placement_map):
-            preview = _render_guided_sheet(plan, staged / PREVIEW, show_lines, guides=guides,
-                                           placement_map=placement_map, placement_pages=placement_pages)
+            with _placement_pool(plan, placement_pages) as pool:
+                preview = _render_guided_sheet(
+                    plan, staged / PREVIEW, show_lines, guides=guides, placement_map=placement_map,
+                    placement_pages=placement_pages, pool=pool,
+                )
             result = {"sheet": str(out / PREVIEW), **preview}
         elif sheet_only:
             sheet = MotionSheet(plan, show_lines) if motion_sheet else _Sheet(plan, show_lines)

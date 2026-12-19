@@ -30,10 +30,15 @@ def page_names(samples):
     return PAGE_NAMES[:len(page_sizes(samples))]
 
 
-class PlacementPages:
-    """Use identical frames and the same typesetter as the placement map. Never retain full frames."""
+def _resize(painted, size):
+    return Image.fromarray(painted).resize(size, Image.Resampling.LANCZOS)
 
-    def __init__(self, plan, folder, samples, glyph):
+
+class PlacementPages:
+    """Share the placement map's typesetter and retain at most one row of alternatives."""
+
+    def __init__(self, plan, folder, samples, glyph, pool=None):
+        self.pool = pool
         self.plan = plan
         self.folder = folder
         self.glyph = glyph
@@ -60,6 +65,7 @@ class PlacementPages:
         tag = f"#{item['tile']:02d} {label_id(cut.id, 'C', cut_idx)} {label_id(line.id, 'L', line_idx)}"
         draw = ImageDraw.Draw(self.image)
         overlaps = []
+        pending = []
         for col, pos in enumerate(POSITIONS):
             x = col * self.cell
             caption = f"{pos}  {tag}"
@@ -74,8 +80,11 @@ class PlacementPages:
                 })
                 painted = frame.copy()
                 paint(painted, item["frame"], option, cut, glyph, self.plan, record)
-                tile = Image.fromarray(painted).resize(self.size, Image.Resampling.LANCZOS)
-                self.image.paste(tile, (x + (self.cell - self.size[0]) // 2, y))
+                position = (x + (self.cell - self.size[0]) // 2, y)
+                if self.pool is None:
+                    self.image.paste(_resize(painted, self.size), position)
+                else:
+                    pending.append((self.pool.submit(_resize, painted, self.size), position))
                 if record["cuts"][cut.id]["overlaps_avoid"]:
                     overlaps.append(pos)
                     warning, caption = True, "! " + caption
@@ -83,6 +92,9 @@ class PlacementPages:
                 warning, caption = True, "N/A " + caption
             color = (255, 160, 130) if warning else (228, 233, 247)
             draw.text((x + 5, y + self.size[1] + 4), fit_label(caption, self.font, self.cell - 10), fill=color, font=self.font)
+        # Only independent copies are resized concurrently. Mutate the page on the caller thread.
+        for tile, position in pending:
+            self.image.paste(tile.result(), position)
         self.pages[-1]["rows"].append({"tile": item["tile"], "line": line.id, "overlaps_avoid": overlaps})
         self.row += 1
         if self.row == self.sizes[len(self.pages) - 1]:

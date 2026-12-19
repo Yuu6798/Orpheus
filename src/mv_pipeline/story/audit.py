@@ -7,7 +7,7 @@ from ..fx.draft_input import MOVES
 from ..io import PipelineError
 from ..validate import require
 from . import brief, depictions, lyric_evidence, music, planner
-from .common import digest, ident, indexed, intact, integer
+from .common import digest, ident, indexed, intact, integer, map_assets
 from .world import blob_path, closure
 
 SCHEMA = "story-board/0.1"
@@ -138,7 +138,21 @@ def check(ledger, board):
     require(list(allocation) == list(panels), "パネル順や件数が元の指定と異なります")
     findings = []
     used = {}
-    files = {}
+
+    def present(key):
+        try:
+            blob_path(ledger.root, assets[key])
+            return True
+        except (PipelineError, OSError):
+            return False
+
+    # Batch the selected images, never all assets in the ledger. Keep these
+    # checks local to this invocation and emit any errors in shot order below.
+    shot_assets = (shot.get("asset") for shot in shots.values())
+    selected_ids = dict.fromkeys(
+        key for key in shot_assets if isinstance(key, str) and key in assets and assets[key]["kind"] == "image"
+    )
+    files = dict(zip(selected_ids, map_assets(present, selected_ids), strict=True))
 
     def add(status, code, **details):
         findings.append({"status": status, "code": code, **details})
@@ -262,11 +276,7 @@ def check(ledger, board):
         )
         for asset_id in used[key]:
             if asset_id not in files:
-                try:
-                    blob_path(ledger.root, assets[asset_id])
-                    files[asset_id] = True
-                except (PipelineError, OSError):
-                    files[asset_id] = False
+                files[asset_id] = present(asset_id)
             if not files[asset_id]:
                 note("error", "asset_digest", asset=asset_id)
         selected = ([primary] if primary else []) + [assets[i] for i in refs if i != aid or not primary]

@@ -580,7 +580,10 @@ def test_story_publish_rechecks_destination_and_bounds_windows_retries(tmp_path,
         with pytest.raises(PermissionError):
             write()
         assert not out.exists()
-        assert (0 < sum(delays) < 2) if mode == "blocked" else not delays
+        if mode == "blocked":
+            assert 0 < sum(delays) < 2
+        else:
+            assert not delays
     assert not list(tmp_path.glob(".story-*"))
 
 
@@ -603,6 +606,27 @@ def test_story_asset_workers_preserve_order_and_errors(ledger, tmp_path, monkeyp
     assert b'"thumbnail":null' in (tmp_path / "index.html").read_bytes()
     with pytest.raises(ValueError):
         common.map_assets(int, ["1", "2", "bad", "4"])
+
+
+def test_story_batch_checks_find_later_damage_in_shot_order(ledger, tmp_path, monkeypatch):
+    from mv_pipeline.story import common
+
+    board = build(ledger, tmp_path / "board")
+    names = ["past", "untested", "crop", "now"]
+    assert len(board["shots"]) >= len(names)
+    for shot, name in zip(board["shots"][:len(names)], names, strict=True):
+        shot["asset"] = name
+    board = reseal(board)
+    monkeypatch.setattr(common.os, "cpu_count", lambda: 4)
+    good = boards.check(ledger, board)
+    assert not any(r["code"] == "asset_digest" for r in good["findings"])
+    for name in ("crop", "past"):
+        (ledger.root / "objects" / sha256(tmp_path / f"{name}.png")).write_bytes(b"changed")
+    parallel = boards.check(ledger, board)
+    monkeypatch.setattr(common.os, "cpu_count", lambda: 1)
+    assert parallel == boards.check(ledger, board)
+    errors = [r["asset"] for r in parallel["findings"] if r["code"] == "asset_digest"]
+    assert errors[:2] == ["past", "crop"]
 
 
 @pytest.fixture
