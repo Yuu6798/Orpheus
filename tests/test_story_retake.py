@@ -163,3 +163,118 @@ def test_alternates_must_match_cast_and_state(b):
     rows = [shot(0), shot(1)]
     assets = {"a": image("a"), "b": b}
     assert continuity.align(rows, list(assets), assets, {}, lambda *_: True, continuity=True) == ["a", "a"]
+
+
+@pytest.mark.parametrize(
+    "clause",
+    [
+        "二人を別々に映す",
+        "二人を交互に映す",
+        "二人が一人ずつ同じ画面に現れる",
+        "二人を別の画面で見せる",
+        "二人を映すか迷う",
+        "二人を映すとしたら",
+        "二人を映すな",
+        "引くな",
+        "寄るなよ",
+        "カメラを引くかも",
+        "トキが立ち止まる",
+        "トキが近寄る",
+        "トキが寄り道をする",
+        "二人が寄り添う",
+        "最寄りの駅へ",
+        "ナギが弓を引く",
+        "ナギがトキに寄る",
+        "画面に線を引く",
+        "ナギに寄ってから引く",
+        "二人を見せてから静止し、さらに寄る",
+        "遠景へ引くか二人を映す",
+        "カメラを固定するのは禁止",
+    ],
+)
+def test_no_camera_from_actor_motion_or_ambiguous_montage(clause):
+    art = {"a": image("a"), "b": image("b", ["t", "n"]), "c": image("c", ["n"])}
+    (request,) = directions("「白い夜」で" + clause, art)
+    assert "defer" in request and "assets" not in request
+
+
+def test_label_never_overrides_the_named_subject_or_only_looks_at_available_images():
+    art = {"a": image("a"), "b": image("b", ["n", "t"]), "c": image("c", ["n"])}
+    hints = {"labels": {"a": ["草原"]}}
+    for phrase in ("草原に二人を一緒に映す", "ナギを草原に映す", "草原で翼を見せる"):
+        (request,) = directions("「白い夜」で" + phrase, art, hints=hints)
+        assert "defer" in request
+    (missing,) = directions("「白い夜」で草原のナギを映す", art, hints=hints, gate={"c": art["c"]})
+    assert "defer" in missing
+    (positive,) = directions("「白い夜」で草原のトキを映す", art, hints=hints)
+    assert positive["assets"] == ["a"]
+    (not_first,) = directions("冒頭で二人を一緒に映す。", art)
+    assert "defer" in not_first
+    (not_last,) = directions("最後に草原を見せる。", art, hints=hints)
+    assert "defer" in not_last
+
+
+def test_labels_cannot_skip_a_feature_change_or_invent_a_second_attribute():
+    art = {"a": image("a", flag=False), "b": image("b", flag=True)}
+    cue = "「白い夜」で草原のトキの翼を見せる"
+    (no,) = directions(cue, art, hints={"labels": {"a": ["草原"]}})
+    assert "defer" in no
+    (yes,) = directions(cue, art, hints={"labels": {"b": ["草原"]}})
+    assert yes["assets"] == ["a", "b"]
+    (two,) = directions("「白い夜」で翼と仮面を見せる", art, hints={"labels": {"b": ["仮面"]}})
+    assert "defer" in two
+    (wrong_person,) = directions("「白い夜」でナギの翼を見せる", art)
+    assert "defer" in wrong_person
+
+
+@pytest.mark.parametrize(
+    ("clause", "expected"),
+    [
+        ("でカメラを動かさない", "hold"),
+        ("で画面を固定する", "hold"),
+        ("でカメラを引く", "pull_out"),
+        ("でカメラがゆっくり寄る", "push_in"),
+        ("でトキに寄る", "push_in"),
+        ("で寄り、", "push_in"),
+        ("でゆっくりズームアウト", "pull_out"),
+        ("の最後で動きを止める", "hold"),
+    ],
+)
+def test_clear_camera_language_still_produces_usable_instructions(clause, expected):
+    (request,) = directions("「白い夜」" + clause, {"a": image("a")})
+    assert request.get("move") == expected
+
+
+def test_lyric_limits_are_not_song_limits_or_a_direction_for_the_entire_scene():
+    art = {"a": image("a"), "b": image("b")}
+    for phrase, frame in (("の冒頭で", 30), ("の最後で", 59)):
+        script = "「白い夜」" + phrase + "カメラを動かさない。"
+        (req,) = directions(script, art)
+        assert req["frame"] == frame and req["move"] == "hold" and req["assets"] == []
+        panel = {"id": "p", "intent": script, "assets": ["a", "b"]}
+        rows = [shot(i, move="push_in") for i in range(3)]
+        refine._scene(panel, rows, art, art, [req], (0, 90), False)
+        assert [s["move"] for s in rows] == ["push_in", "hold", "push_in"]
+    assert not intent.fixed_camera("「カメラは静止」で寄る。")
+    assert intent.fixed_camera("「白い夜」で二人を映す。画面は固定。")
+
+
+def test_scene_description_and_direction_use_different_evidence():
+    art = {"a": image("a"), "b": image("b")}
+    descriptive = "鳥が最後に飛び立つ。最後は全景へ戻らない。"
+    imperative = "最後の音が途切れるまでカメラを寄りにする。"
+    for script in (descriptive + imperative, imperative + descriptive):
+        (req,) = directions(script, art)
+        assert req["assets"] == ["b"] and req["frame"] == 89 and req["move"] == "push_in"
+    (final,) = directions("最後にゆっくり引く。", art)
+    assert final["move"] == "pull_out" and final["frame"] == 89
+    for suffix in (
+        "最後は引く。",
+        "最後は寄らない。",
+        "最後は寄るな。",
+        "最後は静止。",
+        "終幕でトキを映さない。",
+    ):
+        for script in (imperative + suffix, suffix + imperative):
+            (req,) = directions(script, art)
+            assert "defer" in req and "assets" not in req
