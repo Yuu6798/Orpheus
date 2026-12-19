@@ -138,3 +138,96 @@ def test_snap_cli_records_hash_preserves_review_and_drives_lipsync(tmp_path, cap
     wav.write_bytes(wav.read_bytes()[:-12])
     assert cli.main(["mora-draft", str(words), "--out", str(bad), "--acoustic-snap", "--audio", str(wav)]) == 1
     assert not bad.exists()
+
+
+@pytest.mark.parametrize(("rate", "width", "channels"), [(4000, 1, 1), (16000, 2, 1), (44100, 3, 2), (48000, 4, 2)])
+def test_singing_marks_stop_closure_before_the_louder_return(rate, width, channels):
+    t = np.arange(round(rate * 0.6)) / rate
+    a = 0.5 * np.sin(2 * np.pi * 312 * t)
+    mix = np.where(t < 0.255, a, np.where(t < 0.341, 0, 0.87 * a)) + 0.055 * np.cos(2 * np.pi * 147 * t)
+    with wave.open(io.BytesIO(_wav(mix, rate, width, channels)), "rb") as source:
+        previous, singing = Snap(source), Snap(source, singing=True)
+        for engine in (previous, singing):
+            _, timing = draft([_word("あか")], snap=engine)
+            assert timing[0]["mora"][0][1] == 0 and timing[0]["mora"][-1][2] == 0.6
+        assert previous.moves[0]["to"] == pytest.approx(0.341, abs=0.005)
+        assert singing.moves[0]["to"] == pytest.approx(0.255, abs=0.005)
+        assert singing.moves[0]["kind"] == "consonant"
+        assert "mode" not in previous.summary()
+
+
+def test_singing_requires_a_following_sound_in_the_same_word():
+    t = np.arange(16000) / 16000
+    a = 0.5 * np.sin(2 * np.pi * 240 * t)
+    # A voice beyond the word end must not validate a terminal drop.
+    events = (t < 0.24) | (t > 0.40)
+    ambiguous = ((t > 0.24) & (t < 0.26)) | ((t > 0.29) & (t < 0.31))
+    for data, end in (
+        (a * events, 0.4), (a * ambiguous, 0.6), (a * (t < 0.25), 0.6), (a, 0.6),
+        (np.random.default_rng(118).normal(0, 0.08, len(t)), 0.6),
+    ):
+        rows = [_word("あか", end)]
+        with wave.open(io.BytesIO(_wav(data)), "rb") as source:
+            snap = Snap(source, singing=True)
+            assert draft(rows, snap=snap) == draft(rows)
+            assert not snap.moves and snap.summary()["retained"] == 1
+
+
+def test_singing_cli_stays_opt_in_and_preserves_human_edits(tmp_path, capsys):
+    path, wav, out = tmp_path / "words.json", tmp_path / "sound.wav", tmp_path / "out"
+    wav.write_bytes(_wav(np.tile(_closure(16000), 2)))
+    manual = [["ki", 0.6, 0.799], ["Q", 0.799, 1.01], ["te", 1.01, 1.2]]
+    atomic_json(path, [_word("きって"), {"text": "きって", "mora": manual}])
+    args = ["--response-json", "mora-draft", str(path), "--singing-snap", "--out", str(out)]
+    assert cli.main(args) == 1 and not out.exists()
+    capsys.readouterr()
+    assert cli.main([*args, "--audio", str(wav)]) == 0
+    assert json.loads(capsys.readouterr().out)["result"]["acoustic_snap"]["mode"] == "singing"
+    report = read_json(out / "review.json")
+    assert report["review_status"] == "unreviewed"
+    assert report["acoustic_snap"]["audio_sha256"] == sha256(wav)
+    assert [m["kind"] for m in report["acoustic_snap"]["changes"]] == ["closure", "attack"]
+    assert read_json(out / "timing.json")[1]["mora"] == manual
+
+
+@pytest.mark.parametrize("singing", [True, False])
+def test_explicit_note_ratios_split_only_the_declared_word_and_take_priority(singing):
+    row = {"text": "きってきって", "words": [
+        {"text": "きって", "mora_weights": [3, 1, 1], "t": 0},
+        {"text": "きって", "t": 0.6, "end": 1.2},
+    ]}
+    with wave.open(io.BytesIO(_wav(np.tile(_closure(16000), 2))), "rb") as source:
+        snap = Snap(source, singing=singing)
+        report, notes = draft([row], snap=snap)
+        assert report["weighted_words"] == 1 and report["review_status"] == "unreviewed"
+        assert not report["issues"] and report["inferred_ends"] == 1
+        assert [v[2] for v in notes[0]["mora"]] == pytest.approx([0.36, 0.48, 0.6, 0.765, 1.05, 1.2], abs=0.006)
+        assert snap.summary()["reasons"] == {"mora_weights": 2} and len(snap.moves) == 2
+        assert all(move["word"] == 2 for move in snap.moves)
+        assert draft(report["lines"])[1][0]["mora"][:3] == notes[0]["mora"][:3]
+        assert draft([_word("きって")])[1][0]["mora"][0][2] == pytest.approx(0.2)
+
+
+@pytest.mark.parametrize("weights", [[], [1], [1, 1, 2], "1,2", [None, 3], [True, 1], [0, 5],
+                                     [-1, 3], [1, float("nan")], [float("inf"), 1], [10**500, 2],
+                                     [1e308, 1e-300], None])
+def test_invalid_note_ratios_never_silently_fall_back(weights):
+    row = _word("かま")
+    row["words"][0]["mora_weights"] = weights
+    with pytest.raises(ValueError, match="line 1, word 1: mora_weights"):
+        draft([row])
+
+
+def test_weighted_cli_scales_notes_keeps_hold_warning_and_manual_mora(tmp_path, capsys):
+    path, out = tmp_path / "words.json", tmp_path / "out"
+    row = _word("あお", 3.0)
+    row["words"][0]["mora_weights"] = [1.5e308, 5e307]
+    manual = {"text": "あ", "mora": [["a", 3.1, 3.5]], "words": row["words"]}
+    atomic_json(path, [row, manual])
+    assert cli.main(["--response-json", "mora-draft", str(path), "--out", str(out)]) == 0
+    info = json.loads(capsys.readouterr().out)["result"]
+    assert info["weighted_words"] == 1 and info["issues"] == 1 and info["blocking"] == 0
+    notes = read_json(out / "timing.json")
+    assert notes[0]["mora"] == [["a", 0, 2.25], ["o", 2.25, 3.0]]
+    assert notes[1]["mora"] == manual["mora"]
+    assert read_json(out / "review.json")["issues"][0]["code"] == "long_hold"

@@ -55,7 +55,8 @@ def prepare(ledger, options, advice=None):
         positions = tmp / "layout.json"
         atomic_json(positions, layout)
         sheet = fx.render(material, tmp / "sheet", sheet_only=True, placement_pages=True, layout=positions,
-                          auto_place=options.auto_place, min_contrast=options.min_contrast)
+                          auto_place=options.auto_place, min_contrast=options.min_contrast,
+                          caption_rescue=options.caption_rescue)
         if "auto_placement" in sheet:
             choice = sheet["auto_placement"]
             atomic_json(positions, load(tmp / "sheet" / choice["layout"]))

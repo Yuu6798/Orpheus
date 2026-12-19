@@ -160,8 +160,12 @@ uv run --no-sync mv fx timeline plan projects/story/jobs/timeline.json
 ```
 
 [配役・演出の制限](docs/story.md#演出と配役の指定)と[実行用ファイルへの変換](docs/story.md#mv-story-compile-で実行用ファイルを作る)は任意です。
-原画の保護枠や透過素材がある場合は [字幕の初期配置](docs/recipes/auto-place.md)を使えます。
-語ごとの読みと時刻がある場合は、[モーラ境界の微調整](docs/mora-draft.md#音声から語内の境界を微調整する)を試せます。いずれも実験段階です。
+次の機能は必要な場合だけ指定します。どれも実験段階で、手元の素材と設定で動きます。
+
+- 人物や題字を避ける [字幕の初期配置](docs/recipes/auto-place.md)には `--auto-place` を使います。`--caption-rescue fit-panel` を足すと四隅、縦長画面の小さめの文字、空白を使った2段組みや左右に分けた縦書き、暗い帯も候補に入ります。
+- 語の読みと時刻から作る[発音の下書き](docs/mora-draft.md#歌声と音価を使う場合)は、`--singing-snap` で歌声の変化を探せます。音の長さが分かる語は `mora_weights` で比率を渡せます。
+- `story compile --dance-target` に[移植先の設定](docs/story.md#振付の生成と切出し)を渡すと、別環境の Terpsichore で実行できるジョブを作れます。手首が届かないときは鎖骨の動きと衣装を避ける範囲も指定できます。
+
 [2曲での変換と配置の実測結果](docs/evaluations.md#絵コンテからの実行設定と字幕配置と発音時刻の下書き)も確認できます。
 
 [世界観と素材の登録・部分修正・採用記録](docs/story.md) ・ [拍を変える作例と中間画の補い方](examples/story/README.md) ・ [Mondo のローカルプレビューを使う場合](examples/story/MONDO.md)

@@ -173,6 +173,56 @@ def test_draft_rejects_image_changed_after_fingerprinting(draft_inputs, monkeypa
     assert not (out / draft.VIDEO).exists()
 
 
+def test_sequence_checks_keep_input_and_error_order(tmp_path, monkeypatch):
+    from mv_pipeline.fx import draft_input
+
+    paths = [tmp_path / f"{i}.png" for i in reversed(range(129))]
+    for i, path in enumerate(paths):
+        path.write_bytes(bytes([i]))
+    expected = {p: sha256(p) for p in paths}
+    monkeypatch.setattr(draft_input.os, "cpu_count", lambda: 8)
+    assert list(draft_input._fingerprints(paths)) == list(expected.items())
+    draft_input.verify_inputs(expected)
+    paths[65].write_bytes(b"changed")
+    paths[66].unlink()
+    with pytest.raises(PipelineError, match=r"描画中に入力が変わりました.*63\.png"):
+        draft_input.verify_inputs(expected)
+    paths[65].write_bytes(bytes([65]))
+    with pytest.raises(PipelineError, match=r"入力ファイルがありません.*62\.png"):
+        draft_input.verify_inputs(expected)
+
+    def unexpected_pool(**kwargs):
+        pytest.fail("small sets and single-core runs must use the serial path")
+
+    monkeypatch.setattr(draft_input, "ThreadPoolExecutor", unexpected_pool)
+    assert list(draft_input._fingerprints(paths[:8])) == list(expected.items())[:8]
+    monkeypatch.setattr(draft_input.os, "cpu_count", lambda: 1)
+    assert list(draft_input._fingerprints(paths[:64])) == list(expected.items())[:64]
+
+
+def test_sequence_recheck_prevents_publishing_changed_preview(draft_inputs, monkeypatch):
+    material, out, font = draft_inputs
+    cuts = []
+    for i in range(80):
+        image = f"images/{i:02}.png"
+        Image.new("RGB", (150, 100), (i, 30, 60)).save(material / image)
+        cuts.append({"id": f"C{i}", "image": image, "start_s": i / 40})
+    atomic_json(material / "cuts.json", {"size": [144, 96], "fps": 40, "frames": 80, "cuts": cuts})
+    original = draft.verify_inputs
+
+    def change_before_recheck(inputs):
+        (material / cuts[-1]["image"]).write_bytes(b"changed")
+        original(inputs)
+
+    monkeypatch.setattr(draft, "verify_inputs", change_before_recheck)
+    out.mkdir()
+    previous = out / draft.PREVIEW
+    previous.write_bytes(b"keep me")
+    with pytest.raises(PipelineError, match=r"描画中に入力が変わりました.*79\.png"):
+        draft.render(material, out, font=font, sheet_only=True, force=True)
+    assert previous.read_bytes() == b"keep me"
+
+
 def test_draft_verification_failure_preserves_existing_draft(draft_inputs, monkeypatch):
     material, out, font = draft_inputs
     out.mkdir()
@@ -240,6 +290,49 @@ def test_auto_place_minimizes_changes_without_crossing_manual_or_review_rows():
     ]
     _join(rows)
     assert [r.get("placement") for r in rows] == [None, "top", "top", None, "vertical-left"]
+
+
+def test_corner_fallback_preserves_the_reported_reading_direction():
+    from mv_pipeline.fx.draft_placement import _join
+
+    rows = [
+        {"status": "manual", "first": "bottom", "last": "top"},
+        {"status": "selected", "eligible": ["bottom-left", "top-left"]},
+        {"status": "selected", "eligible": ["top"]},
+    ]
+    _join(rows)
+    assert rows[1]["placement"] == "top-left"
+
+
+def test_corner_join_matches_exhaustive_small_sequences():
+    from itertools import pairwise, product
+
+    from mv_pipeline.fx.draft_placement import ORDER, _join
+
+    def cost(layout):
+        adjacent = [(left[1], right[0]) for left, right in pairwise(layout)]
+        return (
+            sum(draft._anchor(a) != draft._anchor(b) for a, b in adjacent),
+            sum(a != b for a, b in adjacent),
+            sum(ORDER.index(start) for start, _ in layout),
+        )
+
+    choices = [
+        {"status": "manual", "first": "bottom", "last": "top"},
+        {"status": "review", "first": "top", "last": "vertical-right"},
+        {"status": "selected", "eligible": ["bottom", "top", "vertical-right"]},
+        {"status": "selected", "eligible": ["bottom-left", "top-right"]},
+        {"status": "selected", "eligible": ["bottom-right", "top-left", "top-right"]},
+        {"status": "selected", "eligible": ["top-pair", "bottom-pair-left"]},
+    ]
+    for sequence in product(choices, repeat=3):
+        rows = [row.copy() for row in sequence]
+        options = [[(p, p) for p in row["eligible"]] if "eligible" in row
+                   else [(row["first"], row["last"])] for row in rows]
+        _join(rows)
+        actual = [(r["placement"], r["placement"]) if "eligible" in r else (r["first"], r["last"]) for r in rows]
+        assert all(pair in possible for pair, possible in zip(actual, options, strict=True))
+        assert cost(actual) == min(map(cost, product(*options)))
 
 
 def test_auto_place_prefetch_matches_serial_and_propagates_read_errors(draft_inputs, tmp_path, monkeypatch):
@@ -331,6 +424,240 @@ def test_auto_place_measurement_and_encoder_use_same_layout(draft_inputs, tmp_pa
     info = json.loads((out / "placement.json").read_text("utf8"))
     assert 0 < info["lines"][0]["candidates"]["bottom"]["max_overlap"] <= 1
     assert json.loads((out / draft.EVIDENCE).read_text("utf8")) == result
+
+
+@pytest.mark.parametrize("motion", ["flow", "slide"])
+def test_rescue_panel_replays_only_inside_protected_geometry(draft_inputs, tmp_path, motion):
+    from mv_pipeline.fx.draft_captions import motion_box, paint, typesetter
+    from mv_pipeline.fx.draft_placement import _luminance, _panel, _shade
+
+    material, out, font = draft_inputs
+    for name in ("red", "blue"):
+        Image.new("RGB", (144, 96), "white").save(material / f"images/{name}.png")
+    layout = tmp_path / "faces.json"
+    atomic_json(layout, {"avoid": {key: [[0, 0.43, 1, 1]] for key in ("first", "second")}})
+    opts = dict(font=font, layout=layout, motion=motion, auto_place=True)
+    old = draft.render(material, tmp_path / "plain", **opts, sheet_only=True)
+    assert old["auto_placement"]["review"] == 1
+    blocked = json.loads((tmp_path / "plain/placement.json").read_text("utf8"))["lines"][0]
+    where = blocked["candidates"]["top"]["review_at"]["contrast"]
+    assert where["cut"] == "first" and where["frame"] in blocked["samples"]
+    result = draft.render(material, out, **opts, caption_rescue="panel")
+    assert result["technical_pass"] and result["auto_placement"]["selected"] == 1
+    row = json.loads((out / "placement.json").read_text("utf8"))["lines"][0]
+    assert row["style"] == "panel" and row["panel_contrast_floor"] >= 4.5
+    assert row["candidates"][row["placement"]]["min_contrast"] < 2
+    plan = draft.prepare(material, font=font, layout=out / "auto-layout.json", motion=motion)
+    line = plan.lines[0]
+    assert line.style == "panel" and line.placement.startswith("top")
+    glyph = typesetter(plan)(line)
+    l, t, r, b = motion_box(line.placement, glyph, plan)
+    record = {"cuts": {}, "drawn_frames": 0, "first_frame": None}
+    white = np.full((96, 144, 3), 255, np.uint8)
+    for index in range(line.start, line.end):
+        frame = white.copy()
+        paint(frame, index, line, plan.cuts[int(index >= 10)], glyph, plan, record)
+        assert np.all(frame[int(0.43 * 96):] == 255)
+        assert np.any(frame[t:b, l:r] < 100)
+        frame[t:b, l:r] = 255
+        assert np.array_equal(frame, white)
+    assert (_luminance(_shade(line)) + 0.05) / (_luminance(_panel(white)) + 0.05) >= 4.5
+    again = tmp_path / "replay"
+    draft.render(material, again, font=font, layout=out / "auto-layout.json", motion=motion)
+    assert sha256(out / draft.VIDEO) == sha256(again / draft.VIDEO)
+    high = draft.render(material, tmp_path / "high", **opts, caption_rescue="fit-panel", min_contrast=21, sheet_only=True)
+    assert high["auto_placement"]["review"] == 1
+
+
+@pytest.mark.parametrize("mode", ["manual", "missing", "blocked", "plain"])
+def test_rescue_does_not_overrule_the_author_or_invent_geometry(draft_inputs, tmp_path, mode):
+    material, out, font = draft_inputs
+    if mode == "manual":
+        data = {"line_placements": {"line": "bottom-right"}, "line_styles": {"line": "panel"}}
+    else:
+        area = [] if mode == "missing" else [[0, 0, 1, 1]] if mode == "blocked" else [[0, 0.46, 1, 0.54]]
+        data = {"avoid": {k: area for k in ("first", "second")}}
+    layout = tmp_path / "protected.json"
+    atomic_json(layout, data)
+    result = draft.render(material, out, font=font, layout=layout, sheet_only=True, auto_place=True, caption_rescue="fit-panel")
+    key = {"manual": "manual", "plain": "selected"}.get(mode, "review")
+    assert result["auto_placement"][key] == 1
+    replay = json.loads((out / "auto-layout.json").read_text("utf8"))
+    if mode == "manual":
+        assert replay["line_styles"] == data["line_styles"] and replay["line_placements"] == data["line_placements"]
+    else:
+        assert "line_styles" not in replay
+
+
+def test_rescue_corner_is_only_used_after_all_four_anchors_fail(draft_inputs, tmp_path):
+    material, out, font = draft_inputs
+    layout = tmp_path / "corner.json"
+    atomic_json(layout, {"avoid": {k: [[0.4, 0, 1, 1], [0, 0.3, 1, 1]] for k in ("first", "second")}})
+    opts = dict(layout=layout, font=font, sheet_only=True, auto_place=True)
+    assert draft.render(material, tmp_path / "normal", **opts)["auto_placement"]["review"] == 1
+    result = draft.render(material, out, **opts, caption_rescue="fit")
+    assert result["auto_placement"]["selected"] == 1
+    replay = json.loads((out / "auto-layout.json").read_text("utf8"))
+    assert replay["line_placements"] == {"line": "top-left"} and "line_styles" not in replay
+
+
+def test_rescue_portrait_short_edge_is_opt_in_and_round_trips(draft_inputs, tmp_path):
+    material, out, font = draft_inputs
+    cuts = json.loads((material / "cuts.json").read_text("utf8"))
+    cuts["size"] = [144, 320]
+    for cut in cuts["cuts"]:
+        cut["avoid"] = [[0, 0.17, 1, 1]]
+    atomic_json(material / "cuts.json", cuts)
+    options = dict(font=font, auto_place=True, sheet_only=True)
+    plain = draft.render(material, tmp_path / "plain", **options)
+    assert plain["auto_placement"]["review"] == 1
+    fit = draft.render(material, out, **options, caption_rescue="fit", placement_pages=True)
+    assert fit["auto_placement"]["selected"] == 1
+    placement = json.loads((out / "auto-layout.json").read_text("utf8"))
+    assert placement["line_styles"] == {"line": "portrait"}
+    replay = draft.render(material, tmp_path / "replay", font=font, sheet_only=True, layout=out / "auto-layout.json")
+    actual = replay["line_layouts"][0]
+    assert not actual["overlaps_avoid"] and actual["style"] == "portrait"
+    assert 144 * 0.12 <= actual["ink_height_px"] < 320 * 0.12
+    assert actual["motion_boxes_px"][actual["placement"]][3] <= 320 * 0.17
+    cuts["size"] = [320, 144]
+    atomic_json(material / "cuts.json", cuts)
+    with pytest.raises(PipelineError, match="縦画面"):
+        draft.prepare(material, font=font, layout=out / "auto-layout.json")
+
+
+def test_rescue_requires_explicit_selection_and_known_styles(draft_inputs, tmp_path):
+    material, out, font = draft_inputs
+    with pytest.raises(PipelineError, match="--auto-place"):
+        draft.render(material, out, font=font, caption_rescue="fit")
+    for data in ({"line_styles": {"line": "panel"}},
+                 {"line_styles": {"line": "bad"}, "line_placements": {"line": "top"}}):
+        atomic_json(tmp_path / "layout.json", data)
+        with pytest.raises(PipelineError, match="line_styles"):
+            draft.prepare(material, font=font, layout=tmp_path / "layout.json")
+
+
+@pytest.mark.parametrize("motion", ["flow", "slide"])
+def test_rescue_uses_two_explicit_phrases_and_protects_the_middle_on_every_frame(draft_inputs, tmp_path, motion):
+    from mv_pipeline.fx.draft_captions import motion_regions, paint, typesetter
+
+    material, out, font = draft_inputs
+    for name in ("red", "blue"):
+        Image.new("RGB", (180, 320), "white").save(material / f"images/{name}.png")
+    cuts = json.loads((material / "cuts.json").read_text("utf8"))
+    cuts["size"] = [180, 320]
+    for cut in cuts["cuts"]:
+        cut["avoid"] = [[0.35, 0, 0.65, 1], [0, 0.52, 1, 1]]
+    atomic_json(material / "cuts.json", cuts)
+    lyrics = {"lines": [{"id": "line", "text": "BOOK TEST", "start_s": 0.15, "end_s": 1.4}]}
+    atomic_json(material / "lyrics.json", lyrics)
+    opts = dict(font=font, auto_place=True, motion=motion, caption_rescue="fit-panel")
+    trial = tmp_path / "trial"
+    sheet = draft.render(material, trial, sheet_only=True, placement_pages=True, **opts)
+    assert sheet["auto_placement"]["selected"] == 1
+    row = sheet["line_layouts"][0]
+    assert row["placement"] == "top-pair" and row["style"] == "portrait-panel" and not row["overlaps_avoid"]
+    assert sheet["placement_map"]["line"]["pair_boxes_px"]["top-pair"] == row["motion_regions_px"]
+    assert sheet["placement_pages"][0]["rows"][0]["selected_column"] == "top-pair"
+    with Image.open(trial / "layout.01.jpg") as page:
+        assert page.width == 5 * 236
+        assert np.std(np.asarray(page)[:288, -180:-48]) > 15
+    movie = draft.render(material, out, review=True, **opts)
+    assert movie["technical_pass"] and movie["lyrics"][0]["drawn_frames"] == 12
+    assert movie["lyrics"][0]["style"] == "portrait-panel"
+    assert all(v["motion_regions_px"] == row["motion_regions_px"] for v in movie["lyrics"][0]["cuts"].values())
+    placement = json.loads((out / "placement.json").read_text("utf8"))["lines"][0]
+    columns = placement["candidates"]["top-pair"]["columns"]
+    assert len(columns) == 2 and all(c["max_overlap"] == 0 and c["min_contrast"] < 2 for c in columns)
+    assert sha256(out / "auto-layout.json") == sha256(trial / "auto-layout.json")
+    plan = draft.prepare(material, font=font, layout=out / "auto-layout.json", motion=motion)
+    line = plan.lines[0]
+    glyph = typesetter(plan)(line)
+    boxes = motion_regions(line.placement, glyph, plan)
+    assert [list(r) for r in boxes] == row["motion_regions_px"]
+    record = {"cuts": {}, "drawn_frames": 0, "first_frame": None}
+    for i in range(line.start, line.end):
+        frame = np.full((320, 180, 3), 255, np.uint8)
+        paint(frame, i, line, plan.cuts[int(i >= 10)], glyph, plan, record)
+        assert np.all(frame[:, 63:117] == 255) and np.all(frame[166:] == 255)
+        for l, t, r, b in boxes:
+            assert np.any(frame[t:b, l:r] < 120)
+    # One covered column rules out the entire pair, even on the outgoing plate.
+    cuts["cuts"][0]["avoid"].append([0, 0, 0.32, 0.48])
+    atomic_json(material / "cuts.json", cuts)
+    blocked = draft.render(material, tmp_path / "blocked", sheet_only=True, **opts)
+    assert blocked["auto_placement"]["review"] == 1
+    detail = json.loads((tmp_path / "blocked/placement.json").read_text("utf8"))["lines"][0]
+    left, right = detail["portrait_candidates"]["top-pair"]["columns"]
+    assert left["review_at"]["overlap"]["cut"] == "first" and "overlap" not in right["review_at"]
+    lyrics["lines"][0]["text"] = "BOOKTEST"
+    atomic_json(material / "lyrics.json", lyrics)
+    with pytest.raises(PipelineError, match="2句"):
+        draft.render(material, tmp_path / "invalid", layout=out / "auto-layout.json", font=font, sheet_only=True)
+
+
+@pytest.mark.parametrize("motion", ["flow", "slide"])
+@pytest.mark.parametrize("shade", [10, 255])
+@pytest.mark.parametrize("wide_left", [False, True])
+def test_three_phrases_keep_order_and_the_middle_column(draft_inputs, tmp_path, motion, shade, wide_left):
+    from mv_pipeline.fx.draft_captions import motion_regions, paint, typesetter
+
+    material, out, font = draft_inputs
+    cuts = json.loads((material / "cuts.json").read_text("utf8"))
+    cuts["size"] = [180, 320]
+    for cut in cuts["cuts"]:
+        l, r = (0.4, 0.8) if wide_left else (0.35, 0.65)
+        cut["avoid"] = [[l, 0, r, 1], [0, 0.52, 1, 1]]
+        Image.new("RGB", (180, 320), (shade,) * 3).save(material / cut["image"])
+    atomic_json(material / "cuts.json", cuts)
+    words = {"id": "line", "text": "BOOK TEST MOON", "start_s": 0.15, "end_s": 1.4}
+    atomic_json(material / "lyrics.json", {"lines": [words]})
+    opts = dict(font=font, motion=motion, sheet_only=True, auto_place=True, caption_rescue="fit-panel")
+    preview = draft.render(material, out, placement_pages=True, **opts)
+    assert preview["auto_placement"]["selected"] == 1
+    plan = draft.prepare(material, font=font, motion=motion, layout=out / "auto-layout.json")
+    line = plan.lines[0]
+    assert line.text == words["text"] and line.placement == ("top-pair-left" if wide_left else "top-pair")
+    assert preview["placement_pages"][0]["rows"][0]["selected_column"] == line.placement
+    assert line.style == ("portrait" if shade == 10 else "portrait-panel")
+    glyph = typesetter(plan)(line)
+    left, right = motion_regions(line.placement, glyph, plan)
+    assert (left[2] - left[0] > right[2] - right[0]) == wide_left
+    assert preview["line_layouts"][0]["motion_regions_px"] == [list(left), list(right)]
+    letters = glyph.mask > 0
+    boundary = 4 if wide_left else 8
+    assert set(glyph.order[:, :glyph.split][letters[:, :glyph.split]]) == set(range(boundary, 12))
+    assert set(glyph.order[:, glyph.split:][letters[:, glyph.split:]]) == set(range(boundary))
+    centers = [np.where(letters & (glyph.order == k))[1].mean() for k in (0, 4, 8)]
+    assert centers[0] > centers[1] > centers[2]
+    alpha = np.asarray(glyph.image)[:, :, 3]
+    start, end = (centers[2], centers[1]) if wide_left else (centers[1], centers[0])
+    assert (~alpha[:, int(start):int(end)].any(axis=0)).any()  # Clear space between the two outlines.
+    record = {"cuts": {}, "drawn_frames": 0, "first_frame": None}
+    for i in range(line.start, line.end):
+        frame = np.full((320, 180, 3), shade, np.uint8)
+        paint(frame, i, line, plan.cuts[int(i >= 10)], glyph, plan, record)
+        protected = frame[:, 72:144] if wide_left else frame[:, 63:117]
+        assert np.all(protected == shade) and np.all(frame[166:] == shade)
+        for x, y, r, b in (left, right):
+            assert np.any(frame[y:b, x:r] != shade)
+    # Never reinterpret an explicit line break as an extra column.
+    words["text"] = "BOOK TEST\nMOON"
+    atomic_json(material / "lyrics.json", {"lines": [words]})
+    with pytest.raises(PipelineError, match="3句"):
+        draft.render(material, tmp_path / "break", layout=out / "auto-layout.json", font=font, sheet_only=True)
+
+
+def test_histogram_contrast_matches_direct_calculation_and_threshold_ties():
+    from mv_pipeline.fx.draft_placement import _contrast, _luminance
+
+    pixels = np.random.default_rng(45).integers(0, 256, size=(270, 320, 3), dtype=np.uint8)
+    for patch in (pixels, pixels[2:227, 4:301], pixels[:10, :20]):
+        bg = _luminance(patch)
+        for fg in (0.03, 0.97):
+            expected = float((max(bg, fg) + 0.05) / (min(bg, fg) + 0.05))
+            assert _contrast(patch, fg, 4.5) == pytest.approx(expected, abs=1e-12)
+            assert _contrast(patch, fg, expected) == expected
 
 
 def test_avoid_boxes_move_captions_and_forced_conflicts_are_reported(draft_inputs):
@@ -2334,3 +2661,218 @@ def test_cue_list_caps_each_section_and_can_select_a_late_line(draft_inputs):
     brief = "\n".join(cue_list(plan, ["l79"]))
     assert '"c79"' in brief and '"l79"' in brief and '"l78"' not in brief
     assert "省略" not in brief
+
+
+@pytest.mark.parametrize("position", ["top-pair", "bottom-pair"])
+@pytest.mark.parametrize("motion", ["flow", "slide"])
+def test_unequal_lyric_columns_protect_only_ink_and_full_motion(draft_inputs, tmp_path, position, motion):
+    from mv_pipeline.fx.draft_captions import motion_regions, paint, typesetter
+
+    material, out, font = draft_inputs
+    cuts = json.loads((material / "cuts.json").read_text("utf8"))
+    cuts["size"] = [180, 320]
+    atomic_json(material / "cuts.json", cuts)
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": "line", "text": "CANDLE UP", "start_s": 0.15, "end_s": 1.4},
+    ]})
+    layout = tmp_path / "layout.json"
+    atomic_json(layout, {"line_placements": {"line": position}, "line_styles": {"line": "portrait-panel"}})
+    plan = draft.prepare(material, layout=layout, font=font, motion=motion)
+    line = plan.lines[0]
+    glyph = typesetter(plan)(line)
+    boxes = motion_regions(position, glyph, plan)
+    assert boxes[0][3] < boxes[1][3]
+    covered = np.zeros((320, 180), dtype=bool)
+    for x, y, r, b in boxes:
+        covered[y:b, x:r] = True
+    record = {"cuts": {}, "drawn_frames": 0, "first_frame": None}
+    for i in range(line.start, line.end):
+        frame = np.full((320, 180, 3), 242, np.uint8)
+        paint(frame, i, line, plan.cuts[int(i >= 10)], glyph, plan, record)
+        assert (frame[~covered] == 242).all()
+    # A protected area below the shorter column must stay untouched.
+    x, y, r, b = boxes[0]
+    zone = [x / 180, (b + 1) / 320, r / 180, boxes[1][3] / 320]
+    atomic_json(layout, {**json.loads(layout.read_text("utf8")), "avoid": {k: [zone] for k in ("first", "second")}})
+    sheet = draft.render(material, out, sheet_only=True, placement_pages=True, font=font, layout=layout, motion=motion)
+    assert not sheet["line_layouts"][0]["overlaps_avoid"]
+    assert sheet["placement_pages"][0]["rows"][0]["selected_column"] == position
+
+
+def test_portrait_only_prefers_a_fitting_phrase_break_then_avoids_leading_small_kana():
+    from mv_pipeline.caption_layout import split_caption
+
+    assert split_caption("カメラ カメラ 光る道へ", len, 8, prefer_phrases=True) == ["カメラ カメラ", "光る道へ"]
+    assert split_caption("花が咲くっぽい朝", len, 5, prefer_phrases=True)[1][0] != "っ"
+    assert split_caption("花が咲くっぽい朝", len, 5)[1][0] == "っ"
+    assert split_caption("あ あいうえおかきくけ", len, 6, prefer_phrases=True)[0] != "あ"
+
+
+@pytest.mark.parametrize("motion", ["flow", "slide"])
+def test_portrait_travel_uses_the_same_short_edge_as_ink(draft_inputs, tmp_path, motion):
+    from dataclasses import replace
+
+    from mv_pipeline.fx.draft_captions import motion_regions, paint, typesetter
+
+    material, _, font = draft_inputs
+    cuts = json.loads((material / "cuts.json").read_text("utf8"))
+    cuts["size"] = [180, 480]
+    atomic_json(material / "cuts.json", cuts)
+    plan = draft.prepare(material, font=font, motion=motion)
+    glyph = typesetter(plan)
+    line = replace(plan.lines[0], placement="top", style="portrait")
+    compact = glyph(line)
+    assert compact.slide == 3
+    assert glyph(replace(line, style=None)).slide == 8
+    x, y, r, b = motion_regions("top", compact, plan)[0]
+    assert y == round(0.04 * 480)
+    record = {"cuts": {}, "drawn_frames": 0, "first_frame": None}
+    for i in range(line.start, line.end):
+        frame = np.zeros((480, 180, 3), np.uint8)
+        paint(frame, i, line, plan.cuts[int(i >= 10)], compact, plan, record)
+        assert np.any(frame[y:b, x:r])
+        frame[y:b, x:r] = 0
+        assert not np.any(frame)
+
+
+@pytest.mark.parametrize("protected", [None, [0, 0, 1, 1], [0.4, 0.47, 0.61, 0.53]])
+def test_fit_tries_other_sizes_when_standard_ink_cannot_render(draft_inputs, tmp_path, protected):
+    material, out, font = draft_inputs
+    cuts = json.loads((material / "cuts.json").read_text("utf8"))
+    cuts["size"] = [180, 320]
+    if protected:
+        for cut in cuts["cuts"]:
+            cut["avoid"] = [protected]
+    atomic_json(material / "cuts.json", cuts)
+    line = {"id": "line", "text": "Draft your own story today", "start_s": 0, "end_s": 1.4, "section": "chorus"}
+    atomic_json(material / "lyrics.json", {"lines": [line]})
+    opts = dict(font=font, sheet_only=True, placement_pages=True, auto_place=True)
+    for forbidden in ({}, {"caption_rescue": "panel"}, {"caption_rescue": "fit", "place_lines": [["top", "line"]]}):
+        with pytest.raises(PipelineError, match="line"):
+            draft.render(material, out, **opts, **forbidden)
+    sheet = draft.render(material, out, caption_rescue="fit", **opts)
+    row = json.loads((out / "placement.json").read_text("utf8"))["lines"][0]
+    layout = out / "auto-layout.json"
+    assert json.loads(layout.read_text("utf8"))["line_styles"] == {"line": "portrait"}
+    if protected and protected[0] > 0:
+        assert row["status"] == "selected" and "preview" not in row
+        assert sheet["auto_placement"]["selected"] == 1
+    else:
+        assert row["status"] == "review" and row["placement"] is None
+        assert row["reason"] == ("no_candidate" if protected else "missing_geometry")
+        assert row["preview"] == {"placement": "bottom", "style": "portrait"}
+        assert sheet["auto_placement"]["review_ids"] == ["line"]
+    replay = draft.render(material, tmp_path / "replay", font=font, layout=layout, sheet_only=True, placement_pages=True)
+    assert replay["line_layouts"] == sheet["line_layouts"]
+
+
+def test_fit_cannot_turn_unrenderable_text_into_a_preview(draft_inputs):
+    material, out, font = draft_inputs
+    cuts = json.loads((material / "cuts.json").read_text("utf8"))
+    atomic_json(material / "cuts.json", {**cuts, "size": [180, 320]})
+    line = {"id": "line", "text": "W" * 110, "start_s": 0, "end_s": 1.4, "section": "chorus"}
+    atomic_json(material / "lyrics.json", {"lines": [line]})
+    with pytest.raises(PipelineError, match="line"):
+        draft.render(material, out, font=font, sheet_only=True, auto_place=True, caption_rescue="fit-panel")
+    assert not (out / "auto-layout.json").exists()
+
+
+def test_extra_placement_column_only_for_saved_line_choices(draft_inputs, tmp_path):
+    material, out, font = draft_inputs
+    layout = tmp_path / "corners.json"
+    # An implicit corner while avoiding a centre strip, and the same corner
+    # saved explicitly on the entire line. Only the second needs a new column.
+    area = [[0.45, 0.0, 0.55, 1.0]]
+    atomic_json(layout, {"avoid": {k: area for k in ("first", "second")}})
+    params = dict(font=font, layout=layout, sheet_only=True, placement_pages=True)
+    preview = draft.render(material, out, **params)
+    position = preview["line_layouts"][0]["placement"]
+    assert position in ("bottom-left", "bottom-right", "top-left", "top-right")
+    assert all("selected_column" not in row for row in preview["placement_pages"][0]["rows"])
+    target = tmp_path / "saved"
+    explicit = draft.render(material, target, place_lines=[[position, "line"]], **params)
+    assert all(row["selected_column"] == position for row in explicit["placement_pages"][0]["rows"])
+    with Image.open(out / "layout.01.jpg") as before, Image.open(target / "layout.01.jpg") as after:
+        assert before.width * 5 == after.width * 4
+
+
+@pytest.mark.parametrize("motion", ["flow", "slide"])
+@pytest.mark.parametrize("color,style", [("black", "third"), ("white", "third-panel")])
+def test_last_resort_two_phrases_replay_at_full_height(draft_inputs, tmp_path, motion, color, style):
+    from mv_pipeline.fx.draft_captions import typesetter
+
+    material, out, font = draft_inputs
+    cuts = json.loads((material / "cuts.json").read_text("utf8"))
+    cuts["size"] = [400, 224]
+    for cut in cuts["cuts"]:
+        cut["avoid"] = [[0.41, 0, 1, 1], [0, 0, 1, 0.64]]
+        Image.new("RGB", (400, 224), color).save(material / cut["image"])
+    atomic_json(material / "cuts.json", cuts)
+    lyrics = {"lines": [{"id": "line", "text": "SMOOTH VOCAL", "start_s": 0.15, "end_s": 1.4}]}
+    atomic_json(material / "lyrics.json", lyrics)
+    opts = dict(font=font, motion=motion, sheet_only=True, auto_place=True)
+    assert draft.render(material, tmp_path / "ordinary", **opts)["auto_placement"]["review"] == 1
+    assert draft.render(material, tmp_path / "backing", **opts, caption_rescue="panel")["auto_placement"]["review"] == 1
+    fit = draft.render(material, out, **opts, caption_rescue="fit-panel", placement_pages=True)
+    assert fit["auto_placement"]["selected"] == 1
+    layout = out / "auto-layout.json"
+    plan = draft.prepare(material, layout=layout, font=font, motion=motion)
+    line, = plan.lines
+    assert (line.placement, line.style, line.text) == ("bottom-left", style, "SMOOTH VOCAL")
+    assert (line.start, line.end) == (2, 14)
+    glyph = typesetter(plan)(line)
+    assert glyph.min_ink_height >= 224 * 0.08 and glyph.image.width <= 400 // 3
+    replay = draft.render(material, tmp_path / "replay", layout=layout, **opts, placement_pages=True)
+    assert replay["auto_placement"]["manual"] == 1 and replay["line_layouts"] == fit["line_layouts"]
+    assert sha256(out / "layout.01.jpg") == sha256(tmp_path / "replay/layout.01.jpg")
+    record = {"line": {"cuts": {}, "drawn_frames": 0, "first_frame": None}}
+    for index, frame in enumerate(draft._frame_stream(plan, None, record, False)):
+        changed = np.any(frame != (0 if color == "black" else 255), axis=2)
+        assert changed.any() == (line.start <= index < line.end)
+        assert not changed[:, 164:].any() and not changed[:144].any()
+    vertical = draft.prepare(material, font=font, layout=layout, place_lines=[("vertical-left", "line")])
+    assert vertical.lines[0].style == ("panel" if color == "white" else None)
+    candidates = draft.prepare_candidates(material, ["top-left", "vertical-left"], font=font, layout=layout)
+    assert candidates[0][1].lines[0].style == style and candidates[1][1].lines == vertical.lines
+
+
+def test_two_row_style_requires_two_horizontal_phrases_and_keeps_author_breaks(draft_inputs, tmp_path):
+    material, out, font = draft_inputs
+    layout = tmp_path / "layout.json"
+    lyrics = material / "lyrics.json"
+    for text, pos in [("BLUE", "bottom"), ("A B C", "bottom"), ("A\nB", "bottom"), ("A B", "vertical-left")]:
+        atomic_json(lyrics, {"lines": [{"id": "line", "text": text, "start_s": 0, "end_s": 1}]})
+        atomic_json(layout, {"line_placements": {"line": pos}, "line_styles": {"line": "third"}})
+        with pytest.raises(PipelineError, match="third"):
+            draft.prepare(material, font=font, layout=layout)
+    # No geometry. Even a valid two-phrase split must remain unresolved.
+    trial = draft.render(material, out, font=font, auto_place=True, caption_rescue="fit-panel", sheet_only=True)
+    assert trial["auto_placement"]["review"] == 1
+    row = json.loads((out / "placement.json").read_text("utf8"))["lines"][0]
+    assert row["missing"] and "third_candidates" not in row
+
+
+@pytest.mark.parametrize("width,expected", [(0.23, "portrait"), (0.35, "third")])
+def test_square_keeps_height_and_prefers_one_corner_before_separate_columns(draft_inputs, width, expected):
+    from mv_pipeline.fx.draft_captions import motion_regions, typesetter
+
+    material, out, font = draft_inputs
+    cuts = json.loads((material / "cuts.json").read_text("utf8"))
+    cuts["size"] = [224, 224]
+    for cut in cuts["cuts"]:
+        cut["avoid"] = [[width, 0, 1 - width, 1], [0, 0.42, 1, 0.58]]
+    atomic_json(material / "cuts.json", cuts)
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": "line", "text": "AA BB", "start_s": 0, "end_s": 2, "section": "chorus"}
+    ]})
+    report = draft.render(material, out, font=font, auto_place=True, caption_rescue="fit", sheet_only=True)
+    assert report["auto_placement"]["selected"] == 1
+    plan = draft.prepare(material, layout=out / "auto-layout.json", font=font)
+    line, = plan.lines
+    assert line.style == expected
+    glyph = typesetter(plan)(line)
+    assert glyph.min_ink_height >= 224 * 0.12
+    regions = motion_regions(line.placement, glyph, plan)
+    assert len(regions) == (2 if expected == "portrait" else 1)
+    for x, y, r, b in regions:
+        assert (r <= width * 224 or x >= (1 - width) * 224) and (b <= 0.42 * 224 or y >= 0.58 * 224)

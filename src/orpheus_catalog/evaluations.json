@@ -6774,6 +6774,616 @@
         "振付の演技や手首補正、歌声への同期精度、作品の採否"
       ],
       "source": "docs/evaluations.md の「絵コンテからの実行設定と字幕配置と発音時刻の下書き」。原画・原音・字幕・個別の作業記録はリポジトリ外。"
+    },
+    {
+      "id": "eval.story.placement.2026-12-20",
+      "date": "2026-12-20",
+      "recorded_on": "2026-12-20",
+      "kind": "records_review",
+      "question": "前の2曲とは別の縦型素材で、保護領域との重なりを避けられるか。歌声向けの下書きと振付の移植にどこまで効果があるか。",
+      "targets": [
+        "mv.story.prepare",
+        "mv.story.compile",
+        "mv.fx.draft",
+        "mv.mora-draft",
+        "workflow.terpsichore"
+      ],
+      "design": "同じ32秒・1080×1920・30 fps の歌入り素材で字幕を3条件比較。同曲の別テイクで配置を追加し、保存済みの2曲でも再検査。発音は合成音で境界を比較し、実曲は時刻と口形の出力を確認。振付は各テイクの生成動作を実リグ1体に移植し、各960コマを比較した。",
+      "results": [
+        {
+          "metric": "portrait_overlaps",
+          "label": "歌詞の描画が人物か他の文字に重なったコマ。従来の自動配置と追加候補",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 425,
+          "with": 0
+        },
+        {
+          "metric": "portrait_reviews",
+          "label": "1行を通して条件に合う配置がない行。従来の自動配置と追加候補",
+          "unit": "行",
+          "stat": "count",
+          "without": 4,
+          "with": 0
+        },
+        {
+          "metric": "portrait_changes",
+          "label": "位置変更の確認箇所。従来の自動配置と追加候補",
+          "unit": "箇所",
+          "stat": "count",
+          "without": 1,
+          "with": 2
+        },
+        {
+          "metric": "portrait_active",
+          "label": "960コマ中の歌詞を表示したコマ",
+          "unit": "コマ",
+          "stat": "count",
+          "n": 960,
+          "value": 867
+        },
+        {
+          "metric": "portrait_compact",
+          "label": "短辺基準の字高に切り替えた行",
+          "unit": "行",
+          "stat": "count",
+          "n": 7,
+          "value": 4
+        },
+        {
+          "metric": "earlier_reviews",
+          "label": "前の2曲の保護枠と明暗の条件を満たす固定配置がない行",
+          "unit": "行",
+          "stat": "count",
+          "without": 14,
+          "with": 0
+        },
+        {
+          "metric": "earlier_overlaps",
+          "label": "前の2曲で指定した保護枠に重なる行",
+          "unit": "行",
+          "stat": "count",
+          "without": 3,
+          "with": 0
+        },
+        {
+          "metric": "earlier_tested",
+          "label": "要確認だった14行のうち保護枠と重なる描画コマ",
+          "unit": "コマ",
+          "stat": "count",
+          "n": 1828,
+          "value": 0
+        },
+        {
+          "metric": "synthetic_layout",
+          "label": "生成した648条件で適合した行。四隅・縦長・帯の試作と、2段組み・正方形も含む版",
+          "unit": "行",
+          "stat": "count",
+          "without": 468,
+          "with": 504
+        },
+        {
+          "metric": "synthetic_protection",
+          "label": "生成した別の正方形288条件。選択した配置が保護範囲に重なるコマ",
+          "unit": "コマ",
+          "stat": "count",
+          "n": 3584,
+          "value": 0
+        },
+        {
+          "metric": "second_overlaps",
+          "label": "同じ曲の別テイクで人物か題字枠に重なるコマ。従来の自動配置と追加候補",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 246,
+          "with": 0
+        },
+        {
+          "metric": "second_reviews",
+          "label": "別テイクの静止画6枚で適合する固定配置がない行。従来の自動配置と追加候補",
+          "unit": "行",
+          "stat": "count",
+          "without": 3,
+          "with": 0
+        },
+        {
+          "metric": "three_groups",
+          "label": "合成した3句の648条件で選択した行。右2列の試作と左右に対応した版",
+          "unit": "行",
+          "stat": "count",
+          "without": 332,
+          "with": 450
+        },
+        {
+          "metric": "tested_selected_frames",
+          "label": "合成1,872条件のうち自動で選択したコマでの保護範囲との重なり",
+          "unit": "コマ",
+          "stat": "count",
+          "n": 21856,
+          "value": 0
+        },
+        {
+          "metric": "optimal_transitions",
+          "label": "4行の候補の組合せで切替最小化の結果が全探索の最小値と一致した件数",
+          "unit": "件",
+          "stat": "count",
+          "n": 20736,
+          "value": 20736
+        },
+        {
+          "metric": "moved_second",
+          "label": "別テイクで歌声向け補正が動かした境界",
+          "unit": "境界",
+          "stat": "count",
+          "n": 36,
+          "value": 6
+        },
+        {
+          "metric": "synthetic_singing_mae",
+          "label": "合成音1,120境界。等分と歌声向け補正",
+          "unit": "ms",
+          "stat": "mean_absolute_error",
+          "without": 23.09,
+          "with": 4.771
+        },
+        {
+          "metric": "moved_boundaries",
+          "label": "歌入りの抜粋。手で読みを入れた語の内部で歌声向け補正が動かした境界",
+          "unit": "境界",
+          "stat": "count",
+          "n": 33,
+          "value": 3
+        },
+        {
+          "metric": "wrist_projection_mean",
+          "label": "1体の左右1,920点。従来のカメラ補正と鎖骨・間隔の補助付き",
+          "unit": "px",
+          "stat": "mean",
+          "without": 20.986,
+          "with": 15.615
+        },
+        {
+          "metric": "mesh_contacts",
+          "label": "腕・衣装など17組のいずれかで干渉を検出したコマ。従来のカメラ補正と補助付き",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 288,
+          "with": 0
+        },
+        {
+          "metric": "mesh_outside",
+          "label": "元の画角で腕・袖の対象頂点が見切れたコマ。従来のカメラ補正と補助付き",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 200,
+          "with": 228
+        },
+        {
+          "metric": "wider_mesh_outside",
+          "label": "別の広い画角で補助付きの腕・袖の対象頂点が見切れたコマ",
+          "unit": "コマ",
+          "stat": "count",
+          "n": 960,
+          "value": 0
+        },
+        {
+          "metric": "second_wrist_mean",
+          "label": "別テイクで同一の設定を使用。従来のカメラ補正と鎖骨・間隔の補助付きの平均投影誤差",
+          "unit": "px",
+          "stat": "mean",
+          "without": 21.709,
+          "with": 16.639
+        },
+        {
+          "metric": "second_mesh_contacts",
+          "label": "別テイクの17組のいずれかで干渉を検出したコマ。従来のカメラ補正と補助付き",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 275,
+          "with": 0
+        },
+        {
+          "metric": "second_mesh_outside",
+          "label": "別テイクの元の画角で腕・袖の対象頂点が見切れたコマ。従来のカメラ補正と補助付き",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 216,
+          "with": 243
+        },
+        {
+          "metric": "second_wider_mesh",
+          "label": "別テイクの広い画角で補助付きの腕・袖の対象頂点が見切れたコマ",
+          "unit": "コマ",
+          "stat": "count",
+          "n": 960,
+          "value": 0
+        },
+        {
+          "metric": "mesh_linear_midpoints",
+          "label": "2テイクの変形済み頂点を線形補間した中点1,918点のうち、17組のいずれかが交差した時点。従来のカメラ補正と補助付き",
+          "unit": "時点",
+          "stat": "count",
+          "without": 563,
+          "with": 0
+        },
+        {
+          "metric": "stress_px_mean",
+          "label": "独立した合成条件で従来のカメラ補正から平均投影誤差が減った条件",
+          "unit": "条件",
+          "stat": "count",
+          "n": 48,
+          "value": 48
+        },
+        {
+          "metric": "stress_acceleration",
+          "label": "合成条件で手首の加速度の95パーセンタイルが増えた条件",
+          "unit": "条件",
+          "stat": "count",
+          "n": 48,
+          "value": 12
+        },
+        {
+          "metric": "prepare_compat_seconds",
+          "label": "静止画6枚の準備。従来版と今回の版の自動配置",
+          "unit": "秒",
+          "stat": "median",
+          "without": 4.1620349999999995,
+          "pairs": [
+            {
+              "without": 4.22241,
+              "with": 3.53096
+            },
+            {
+              "without": 4.0166,
+              "with": 3.57021
+            },
+            {
+              "without": 4.07247,
+              "with": 3.59998
+            },
+            {
+              "without": 4.13587,
+              "with": 3.58836
+            },
+            {
+              "without": 4.1578,
+              "with": 3.58257
+            },
+            {
+              "without": 4.16627,
+              "with": 3.58294
+            },
+            {
+              "without": 3.93859,
+              "with": 3.60137
+            },
+            {
+              "without": 4.14028,
+              "with": 3.56844
+            },
+            {
+              "without": 4.20102,
+              "with": 3.63107
+            },
+            {
+              "without": 4.17257,
+              "with": 4.89255
+            },
+            {
+              "without": 7.4194,
+              "with": 6.37258
+            },
+            {
+              "without": 6.78751,
+              "with": 6.15675
+            }
+          ],
+          "with": 3.59417
+        },
+        {
+          "metric": "prepare_compat_tokens",
+          "label": "静止画6枚の準備。従来版と今回の版の自動配置。コマンドと標準出力・標準エラー",
+          "unit": "トークン",
+          "stat": "median",
+          "without": 451.0,
+          "with": 451.0
+        },
+        {
+          "metric": "prepare_rescue_seconds",
+          "label": "静止画6枚の準備。今回の版での追加候補の有無",
+          "unit": "秒",
+          "stat": "median",
+          "without": 3.59417,
+          "pairs": [
+            {
+              "without": 3.53096,
+              "with": 3.73895
+            },
+            {
+              "without": 3.57021,
+              "with": 3.74284
+            },
+            {
+              "without": 3.59998,
+              "with": 3.77064
+            },
+            {
+              "without": 3.58836,
+              "with": 3.72345
+            },
+            {
+              "without": 3.58257,
+              "with": 3.60323
+            },
+            {
+              "without": 3.58294,
+              "with": 3.76199
+            },
+            {
+              "without": 3.60137,
+              "with": 3.71313
+            },
+            {
+              "without": 3.56844,
+              "with": 3.71681
+            },
+            {
+              "without": 3.63107,
+              "with": 3.74546
+            },
+            {
+              "without": 4.89255,
+              "with": 7.02428
+            },
+            {
+              "without": 6.37258,
+              "with": 6.68596
+            },
+            {
+              "without": 6.15675,
+              "with": 6.19524
+            }
+          ],
+          "with": 3.7441500000000003
+        },
+        {
+          "metric": "prepare_rescue_tokens",
+          "label": "静止画6枚の準備。今回の版での追加候補の有無。コマンドと標準出力・標準エラー",
+          "unit": "トークン",
+          "stat": "median",
+          "without": 451.0,
+          "with": 336.0
+        },
+        {
+          "metric": "video_compat_seconds",
+          "label": "動画背景960枚の配置表。従来版と今回の版の自動配置",
+          "unit": "秒",
+          "stat": "median",
+          "without": 103.82728499999999,
+          "pairs": [
+            {
+              "without": 107.74501,
+              "with": 31.43405
+            },
+            {
+              "without": 103.33806,
+              "with": 36.17265
+            },
+            {
+              "without": 100.3755,
+              "with": 32.75477
+            },
+            {
+              "without": 104.19833,
+              "with": 38.28203
+            },
+            {
+              "without": 112.17717,
+              "with": 33.74791
+            },
+            {
+              "without": 103.45624,
+              "with": 39.12023
+            }
+          ],
+          "with": 34.96028
+        },
+        {
+          "metric": "video_compat_tokens",
+          "label": "動画背景960枚の配置表。従来版と今回の版の自動配置。コマンドと標準出力・標準エラー",
+          "unit": "トークン",
+          "stat": "median",
+          "without": 844.0,
+          "with": 844.0
+        },
+        {
+          "metric": "video_rescue_seconds",
+          "label": "動画背景960枚の配置表。今回の版での追加候補の有無",
+          "unit": "秒",
+          "stat": "median",
+          "without": 34.96028,
+          "pairs": [
+            {
+              "without": 31.43405,
+              "with": 32.48817
+            },
+            {
+              "without": 36.17265,
+              "with": 33.46193
+            },
+            {
+              "without": 32.75477,
+              "with": 33.81
+            },
+            {
+              "without": 38.28203,
+              "with": 35.75414
+            },
+            {
+              "without": 33.74791,
+              "with": 36.13547
+            },
+            {
+              "without": 39.12023,
+              "with": 37.75886
+            }
+          ],
+          "with": 34.782070000000004
+        },
+        {
+          "metric": "video_rescue_tokens",
+          "label": "動画背景960枚の配置表。今回の版での追加候補の有無。コマンドと標準出力・標準エラー",
+          "unit": "トークン",
+          "stat": "median",
+          "without": 844.0,
+          "with": 698.0
+        },
+        {
+          "metric": "input_check",
+          "label": "背景960枚の内容照合1回。逐次と4並列",
+          "unit": "秒",
+          "stat": "median",
+          "without": 1.6816275,
+          "pairs": [
+            {
+              "without": 1.681526,
+              "with": 0.547014
+            },
+            {
+              "without": 1.707792,
+              "with": 0.519376
+            },
+            {
+              "without": 1.589358,
+              "with": 0.518772
+            },
+            {
+              "without": 1.570838,
+              "with": 0.50455
+            },
+            {
+              "without": 1.681729,
+              "with": 0.544242
+            },
+            {
+              "without": 1.69719,
+              "with": 0.552878
+            },
+            {
+              "without": 1.686565,
+              "with": 0.561301
+            },
+            {
+              "without": 1.657624,
+              "with": 0.545375
+            }
+          ],
+          "with": 0.5448085
+        },
+        {
+          "metric": "retarget_speed",
+          "label": "1,014コマの移植計算。鎖骨と間隔を補助する試作と同じ計算をまとめた版",
+          "unit": "秒",
+          "stat": "median",
+          "without": 1.6320895,
+          "pairs": [
+            {
+              "without": 1.611586,
+              "with": 1.243477
+            },
+            {
+              "without": 1.650769,
+              "with": 1.216206
+            },
+            {
+              "without": 1.631702,
+              "with": 1.224303
+            },
+            {
+              "without": 1.597324,
+              "with": 1.203361
+            },
+            {
+              "without": 1.642835,
+              "with": 1.185075
+            },
+            {
+              "without": 1.647462,
+              "with": 1.246373
+            },
+            {
+              "without": 1.632477,
+              "with": 1.215722
+            },
+            {
+              "without": 1.558632,
+              "with": 1.143911
+            }
+          ],
+          "with": 1.215964
+        },
+        {
+          "metric": "retarget_extra",
+          "label": "1,014コマの移植計算。従来のカメラ補正と鎖骨・間隔の補助付き",
+          "unit": "秒",
+          "stat": "median",
+          "without": 0.180349,
+          "pairs": [
+            {
+              "without": 0.1976,
+              "with": 1.243477
+            },
+            {
+              "without": 0.180379,
+              "with": 1.216206
+            },
+            {
+              "without": 0.179043,
+              "with": 1.224303
+            },
+            {
+              "without": 0.180319,
+              "with": 1.203361
+            },
+            {
+              "without": 0.184057,
+              "with": 1.185075
+            },
+            {
+              "without": 0.180712,
+              "with": 1.246373
+            },
+            {
+              "without": 0.169015,
+              "with": 1.215722
+            },
+            {
+              "without": 0.178228,
+              "with": 1.143911
+            }
+          ],
+          "with": 1.215964
+        },
+        {
+          "metric": "weighted_json_delta",
+          "label": "仮の音価を1語ずつ与えたときに増える入力全体の量。行の全時刻と語の音価比",
+          "unit": "トークン",
+          "stat": "median",
+          "without": 158,
+          "with": 9
+        }
+      ],
+      "headline": "縦型の歌詞と人物・既存文字との重なりは425コマから0コマ。4行で文字が小さくなり、位置変更は1回増えた。1体での手首の平均ずれは20.99 px から15.62 px。",
+      "limitations": [
+        "全コマに素材由来の保護枠を与えた条件。指定しない装飾は保護されない。静止画の条件は別集計。",
+        "歌声の例は推定時刻。合成音の誤差は歌唱の正解とのずれに換算できない。",
+        "振付の目標は生成した動作の関節位置。実際の被写体の観測値とは異なる。間隔の設定は対象リグ用。検査は指定17組の各コマと線形補間した中点のみ。"
+      ],
+      "not_measured": [
+        "制作者の修正時間・全工程のトークン・作品採否",
+        "全身の接触・全時刻を対象にした連続衝突判定・他の実リグでの精度"
+      ],
+      "source": "docs/evaluations.md の「縦型動画で字幕と発音と振付を合わせる」。非公開素材・歌詞・リグ・試写ファイル・個別の記録はリポジトリ外。"
     }
   ]
 }

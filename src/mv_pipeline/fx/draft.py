@@ -20,19 +20,28 @@ from ..caption_layout import gap_note
 from ..io import PipelineError, atomic_json, sha256
 from ..runner import project_lock
 from ..validate import require
-from .draft_captions import effective_avoid_boxes, motion_box, paint, positions, safe_positions, typesetter
+from .draft_captions import (
+    effective_avoid_boxes,
+    motion_box,
+    motion_regions,
+    paint,
+    positions,
+    safe_positions,
+    typesetter,
+)
 from .draft_cues import cue_list
 from .draft_files import CUT_SHEET, EVIDENCE, LYRIC_SHEET, OUTPUTS, PREVIEW, REPORT, SHEET, VIDEO, _publish
 from .draft_input import (
+    PAIRS,
     VERTICAL,
     Plan,
     camera_matrix,
     draft_plate,
-    fingerprint,
     prepare,
     prepare_candidates,
     requested_line_ids,
     review_font,
+    verify_inputs,
 )
 from .draft_map import draw_map, options
 from .draft_pages import PAGE_NAMES, PlacementPages, page_names
@@ -198,10 +207,13 @@ def _summarize_lines(plan: Plan, drawn: dict[str, dict[str, Any]], glyph_fn, map
             "placement": chosen_pos,
             "overlaps_avoid": overlaps,
             "ink_height_px": glyph.min_ink_height,
+            **({"style": line.style} if line.style else {}),
             "motion_boxes_px": {p: list(motion_box(p, glyph, plan)) for p in unique},
         }
         if has_avoid:
             entry["safe_placements"] = safe
+        if line.placement in PAIRS:
+            entry["motion_regions_px"] = [list(r) for r in motion_regions(line.placement, glyph, plan)]
         rows.append(entry)
     return rows
 
@@ -353,7 +365,7 @@ def _verify(video, plan, drawn, sheets=None):
 
 
 def _anchor(placement):
-    return placement if placement in VERTICAL else placement.split("-")[0]
+    return placement if placement in VERTICAL + PAIRS else placement.split("-")[0]
 
 
 def _layout_review(plan, drawn):
@@ -523,7 +535,7 @@ def _render_guided_sheet(
         guided = _draw_guides(frame, active_avoid, show_grid=guides, fade_boxes=fade_avoid)
         tile = Image.fromarray(guided).resize((tw, th), Image.Resampling.LANCZOS)
         if placement_map and line_id is not None:
-            draw_map(tile, plan.size, maps[line_id]["boxes_px"], placement)
+            draw_map(tile, plan.size, maps[line_id]["boxes_px"], placement, maps[line_id].get("pair_boxes_px"))
         x = (slot % cols) * cell + 4
         y = (slot // cols) * (th + 34) + 4
         sheet_im.paste(tile, (x + (cell - tw - 8) // 2, y))
@@ -578,6 +590,8 @@ def _render_comparison(
     shared = typesetter(base_plan)
 
     def glyph(line):
+        if line.placement in PAIRS:
+            return shared(line)
         return shared(replace(line, placement="vertical-right" if line.placement in VERTICAL else None))
 
     line_index = {line.id: i for i, line in enumerate(base_plan.lines)}
@@ -682,7 +696,7 @@ def render(
     material, out, *, font=None, layout=None, crf=17, audio_bitrate="192k", sheet_only=False, force=False,
     motion="flow", compare_layouts=None, guides=False, review=False, place_lines=None, show_lines=None,
     encode_preset="medium", placement_map=False, placement_pages=False, show_cues=False, motion_sheet=False,
-    cut_sheet=False, auto_place=False, min_contrast=None,
+    cut_sheet=False, auto_place=False, min_contrast=None, caption_rescue=None,
 ):
     """Stage and verify privately, then replace only the named outputs under a project lock."""
     started = time.monotonic()
@@ -712,6 +726,7 @@ def render(
     if cut_sheet:
         names = (*names, CUT_SHEET)
     require(min_contrast is None or auto_place, "--min-contrast には --auto-place が必要です")
+    require(caption_rescue is None or auto_place, "--caption-rescue には --auto-place が必要です")
     if auto_place:
         from . import draft_placement
         require(compare_layouts is None, "--auto-place と --compare-layouts は別に指定してください")
@@ -734,8 +749,7 @@ def render(
                 result["show_lines"] = list(dict.fromkeys(show_lines))
             if show_cues:
                 result["cue_list"] = cue_list(base_plan, show_lines)
-            for path, digest in all_inputs.items():
-                require(fingerprint(path) == digest, f"描画中に入力が変わりました: {path}")
+            verify_inputs(all_inputs)
             _targets(base_plan, out, names, force, all_inputs)
             _publish(staged, out, names)
             return result
@@ -750,7 +764,8 @@ def render(
         placement = None
         if auto_place:
             plan, placement = draft_placement.apply(plan, staged, layout=layout,
-                                                   threshold=4.5 if min_contrast is None else min_contrast)
+                                                   threshold=4.5 if min_contrast is None else min_contrast,
+                                                   rescue=caption_rescue)
         if sheet_only and (guides or placement_map):
             with _placement_pool(plan, placement_pages) as pool:
                 preview = _render_guided_sheet(
@@ -768,8 +783,7 @@ def render(
             glyph_fn = typesetter(plan)
             for _ in _frame_stream(plan, sheet, drawn, True, glyph_fn):
                 pass
-            for path, digest in plan.inputs.items():
-                require(fingerprint(path) == digest, f"描画中に入力が変わりました: {path}")
+            verify_inputs(plan.inputs)
             if isinstance(sheet, MotionSheet):
                 sheet.image.save(staged / PREVIEW, quality=93, subsampling=0)
             else:
@@ -799,8 +813,7 @@ def render(
             result["auto_placement"] = placement
             if not sheet_only:
                 atomic_json(staged / EVIDENCE, result)
-        for path, digest in plan.inputs.items():
-            require(fingerprint(path) == digest, f"描画中に入力が変わりました: {path}")
+        verify_inputs(plan.inputs)
         if sheet_only:
             if show_lines:
                 result["show_lines"] = list(dict.fromkeys(show_lines))

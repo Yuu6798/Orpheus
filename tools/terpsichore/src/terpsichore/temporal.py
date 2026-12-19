@@ -50,7 +50,18 @@ def lower_band(matrix):
     return band
 
 
-def optimize(initial, terms, steps, limits, *, velocity=1.0, curvature=1.0):
+def differences(x, terms, values, epsilon):
+    n, d = x.shape
+    jacobian = [np.empty((n, t.shape[1], d)) for t in values]
+    for j in range(d):
+        perturbed = x.copy()
+        perturbed[:, j] += epsilon
+        for derivative, test, base in zip(jacobian, terms(perturbed), values):
+            derivative[:, :, j] = (test - base) / epsilon
+    return jacobian
+
+
+def optimize(initial, terms, steps, limits, *, velocity=1.0, curvature=1.0, derivatives=None):
     """Differentiate frame-local terms by column and account for time in the band solve."""
     x = initial.copy().astype(float)
     n, d = x.shape
@@ -64,12 +75,7 @@ def optimize(initial, terms, steps, limits, *, velocity=1.0, curvature=1.0):
     for _ in range(steps):
         if loss == 0:
             break
-        jacobian = [np.empty((n, t.shape[1], d)) for t in values]
-        for j in range(d):
-            perturbed = x.copy()
-            perturbed[:, j] += epsilon
-            for derivative, test, base in zip(jacobian, terms(perturbed), values):
-                derivative[:, :, j] = (test - base) / epsilon
+        jacobian = differences(x, terms, values, epsilon) if derivatives is None else derivatives(x, values, epsilon)
         matrix, rhs = normal(values, jacobian, velocity, curvature)
         band = lower_band(matrix)
         diagonal = band[0].copy()

@@ -54,10 +54,10 @@ def gap_note(report):
     if not report or not report["transparent_em"]:
         return ""
     count = len(report["transparent_em"])
-    return f"全角空白 U+3000 を {count} 箇所検出。横書きは 1 字幅の透明な余白、縦書きは空きマスで表示。原文は維持。"
+    return f"全角空白 U+3000 を {count} 箇所検出。折り返し・左右分割の区切りを除き、横書きは 1 字幅の透明な余白、縦書きは空きマスで表示。原文は維持。"
 
 
-def split_caption(text, measure, available):
+def split_caption(text, measure, available, *, prefer_phrases=False):
     if measure(text) <= available:
         return [text]
     # Prefer word boundaries. Japanese can break between ordinary characters.
@@ -68,5 +68,16 @@ def split_caption(text, measure, available):
             continue
         if first[-1].isascii() and second[0].isascii() and first[-1].isalnum() and second[0].isalnum() and not text[i].isspace():
             continue
-        choices.append((max(measure(first), measure(second)), first, second))
-    return list(min(choices)[1:]) if choices else [text]
+        width = max(measure(first), measure(second))
+        # Only the compact portrait fallback opts into phrase-first wrapping.
+        # Do not turn a fitting line into one that would need extra squeezing.
+        priority = 0
+        if prefer_phrases:
+            if second[0] in "ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶー":
+                priority = 2
+            elif width > available or not (text[i].isspace() or text[i - 1].isspace()):
+                priority = 1
+            if width > available * 1.25:
+                priority = 3
+        choices.append((priority, width, first, second))
+    return list(min(choices)[2:]) if choices else [text]

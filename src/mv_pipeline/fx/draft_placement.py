@@ -8,18 +8,22 @@ from contextlib import nullcontext
 from dataclasses import replace
 from functools import lru_cache
 
+import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
 from ..io import PipelineError, atomic_json
 from ..validate import require
-from .draft_captions import _ink_color, effective_avoid_boxes, positions, typesetter
-from .draft_input import _layout, camera_matrix
+from .draft_captions import _ink_color, _panel, _shade, effective_avoid_boxes, positions, typesetter
+from .draft_input import PAIR_RIGHT, PAIRS, _image_size, _layout, camera_matrix
+from .draft_input import POSITIONS as HORIZONTAL
 from .draft_map import options
 from .draft_pages import POSITIONS
 
 LAYOUT = "auto-layout.json"
 REPORT = "placement.json"
+CORNERS = HORIZONTAL[2:]
+ORDER = (*POSITIONS, *CORNERS, *PAIRS)
 
 # W3C relative luminance. Linearize each pixel before averaging the caption region.
 _SRGB = np.arange(256) / 255
@@ -28,6 +32,22 @@ _LINEAR = np.where(_SRGB <= 0.04045, _SRGB / 12.92, ((_SRGB + 0.055) / 1.055) **
 
 def _luminance(rgb):
     return sum(c * _LINEAR[rgb[..., i]].mean() for i, c in enumerate((0.2126, 0.7152, 0.0722)))
+
+
+def _contrast(rgb, fg, threshold):
+    # Per-channel counts are exact up to the largest allowed plate (4096²).
+    # Avoid materializing three dense float64 arrays for every rectangle.
+    if rgb.size >= 3 * 16384:
+        bg = sum(
+            c * (cv2.calcHist([rgb], [i], None, [256], [0, 256]).ravel() @ _LINEAR)
+            for i, c in enumerate((0.2126, 0.7152, 0.0722))
+        ) / (rgb.shape[0] * rgb.shape[1])
+        ratio = float((max(fg, bg) + 0.05) / (min(fg, bg) + 0.05))
+        if abs(ratio - threshold) > 1e-10:
+            return ratio
+    # Preserve the decision at a floating-point tie with the original pixel sum.
+    bg = float(_luminance(rgb))
+    return (max(fg, bg) + 0.05) / (min(fg, bg) + 0.05)
 
 
 def _alpha(path):
@@ -79,20 +99,134 @@ def _intersections(plan, line):
         yield i
 
 
-def _measure(plan, line, cuts, glyph, alpha, background, threshold):
-    from .draft import _anchor, _camera
+def _available(stats, order, threshold):
+    return [
+        p
+        for p in order
+        if p in stats
+        and stats[p]["max_overlap"] == 0
+        and not stats[p]["swept_overlap"]
+        and stats[p]["min_contrast"] >= threshold
+    ]
 
-    defaults = [_anchor(v["placement"]) for _, v in positions(line, glyph(line), plan)]
-    base = {"id": line.id, "first": defaults[0], "last": defaults[-1]}
+
+def _panel_floor(line, motion):
+    # A white source and the darkest ink in the entire sweep bound every measured frame.
+    brightest = _panel(np.full((1, 1, 3), 255, np.uint8))
+    ink = _shade(line) if motion == "flow" else _ink_color(line)
+    return float((_luminance(ink) + 0.05) / (_luminance(brightest) + 0.05))
+
+
+def _bounds(line, plan, glyph, regions, extended, *, allow_unavailable=False, pairs_only=False):
+    extra = CORNERS if extended else ()
+    if pairs_only:
+        extra = PAIRS if len(line.text.split()) == 3 else PAIR_RIGHT
+    elif line.style == "portrait" and len(line.text.split()) == 2:
+        extra += PAIR_RIGHT
+    choices = options(line, plan, glyph, extra, allow_unavailable=allow_unavailable,
+                      horizontal_only=line.style == "third", pairs_only=pairs_only)
+    boxes = {p: [rect] for p, rect in choices["boxes_px"].items()}
+    w, h = plan.size
+    boxes.update(choices.get("pair_boxes_px", {}))
+    stats = {}
+    for p, parts in boxes.items():
+        if all(0 <= x < r <= w and 0 <= y < b <= h for x, y, r, b in parts):
+            stats[p] = [
+                regions.setdefault(
+                    tuple(rect), {"box": rect, "max_overlap": 0.0, "min_contrast": 21.0, "swept_overlap": False}
+                )
+                for rect in parts
+            ]
+    return stats, choices["unavailable"]
+
+
+def _combine(parts):
+    if len(parts) == 1:
+        return parts[0]
+    return {
+        "columns": parts,
+        "max_overlap": max(c["max_overlap"] for c in parts),
+        "min_contrast": min(c["min_contrast"] for c in parts),
+        "swept_overlap": any(c["swept_overlap"] for c in parts),
+    }
+
+
+def _fallbacks(line, size):
+    if len(line.text.splitlines()) != 1:
+        return
+    w, h = size
+    phrases = len(line.text.split())
+    if w >= h and phrases == 2:
+        yield "third"
+    # Squares already used the short edge for the regular size. On tall
+    # frames try three phrases only after the regular and compact options fail.
+    if (w == h and phrases == 2) or (w <= h and phrases == 3):
+        yield "portrait"
+
+
+def _measure(plan, line, cuts, glyph, alpha, background, threshold, rescue):
+    from .draft import _anchor
+
+    fit = cuts is not None and rescue in ("fit", "fit-panel") and plan.size[1] > plan.size[0]
+    regions: dict[tuple, dict] = {}
+    trials = {}
+    preview = None
+    if cuts is not None:
+        trials[None] = _bounds(line, plan, glyph, regions, bool(rescue), allow_unavailable=fit)
+    # Save the ordinary glyph before measuring the smaller alternatives evicts
+    # it from the typesetter's two-orientation cache.
+    ordinary = glyph(line) if not fit or "bottom" in trials[None][0] else None
+    if fit:
+        compact = replace(line, style="portrait")
+        trials["portrait"] = _bounds(compact, plan, glyph, regions, True, allow_unavailable=True)
+    if ordinary is None:
+        # Long lines that only fit rotated or smaller still need a reviewable
+        # preview if none of those alternatives pass the protection checks.
+        for style, (stats, _) in trials.items():
+            if stats:
+                preview = {"placement": next(iter(stats)), "style": style}
+                break
+        if preview is None:
+            raise PipelineError(f"{line.id} の字幕が画面に収まりません。改行するか歌詞を分けてください")
+        anchors = [_anchor(preview["placement"])]
+    else:
+        anchors = [_anchor(v["placement"]) for _, v in positions(line, ordinary, plan)]
+    base = {"id": line.id, "first": anchors[0], "last": anchors[-1]}
     if cuts is None:
         return {**base, "status": "manual"}
-    choices = options(line, plan, glyph, ())
+    samples, missing, where = _inspect(plan, line, cuts, regions, alpha, background, threshold)
+    result = _select(base, trials, samples, missing, threshold, rescue, line, plan.motion)
+    # Do not re-rank a placement that already passes or re-read a cut with no geometry.
+    if result["status"] == "review" and not missing and rescue in ("fit", "fit-panel"):
+        for style in _fallbacks(line, plan.size):
+            narrow = {}
+            extra, unavailable = _bounds(replace(line, style=style), plan, glyph, narrow, True,
+                                         allow_unavailable=True, pairs_only=style == "portrait")
+            previous, failures = trials.get(style, ({}, []))
+            trials[style] = ({**previous, **extra}, [*failures, *unavailable])
+            if narrow:
+                _, extra_missing, extra_where = _inspect(plan, line, cuts, narrow, alpha, background, threshold)
+                regions.update(narrow)
+                missing.update(extra_missing)
+                where.update(extra_where)
+            result = _select(base, trials, samples, missing, threshold, rescue, line, plan.motion)
+            if result["status"] == "selected" or missing:
+                break
+    if result["status"] == "review":
+        if preview:
+            result["preview"] = preview
+        for rect, causes in where.items():
+            regions[rect]["review_at"] = causes
+    return result
+
+
+def _inspect(plan, line, cuts, regions, alpha, background, threshold):
+    from .draft import _camera
+
     w, h = plan.size
-    stats: dict[str, dict] = {
-        p: {"box": box, "max_overlap": 0.0, "min_contrast": 21.0, "swept_overlap": False}
-        for p, box in choices["boxes_px"].items()
-        if 0 <= box[0] < box[2] <= w and 0 <= box[1] < box[3] <= h
-    }
+    # Keep the worst sample for each distinct box, even across repeated
+    # frames of a long line. Only unresolved lines need these diagnostics.
+    where: dict[tuple, dict] = {}
     fg = float(_luminance(_ink_color(line)))
     missing, samples = set(), []
     for i in cuts:
@@ -110,9 +244,10 @@ def _measure(plan, line, cuts, glyph, alpha, background, threshold):
             if mask is None and not (item.avoid or item.source_avoid):
                 missing.add(item.id)
             if mask is not None:
-                for row in stats.values():
-                    if _sweep(mask, plan.size, item, start, end, row["box"]):
+                for rect, row in regions.items():
+                    if not row["swept_overlap"] and _sweep(mask, plan.size, item, start, end, row["box"]):
                         row["swept_overlap"] = True
+                        where.setdefault(rect, {})["sweep"] = {"cut": cut.id, "source": item.id}
             rects = [
                 (math.floor(x * w), math.floor(y * h), math.ceil(r * w), math.ceil(b * h)) for x, y, r, b in boxes
             ]
@@ -129,36 +264,58 @@ def _measure(plan, line, cuts, glyph, alpha, background, threshold):
                 if mask is not None:
                     progress = (frame - cut.start) / length if item is cut else 1.0
                     occupied |= _camera(mask, plan.size, item.move, progress)
-            for row in stats.values():
-                x, y, r, b = row["box"]
-                region = occupied[y:b, x:r]
-                bg = float(_luminance(pixels[y:b, x:r]))
-                ratio = (max(fg, bg) + 0.05) / (min(fg, bg) + 0.05)
-                row["min_contrast"] = min(row["min_contrast"], ratio)
-                row["max_overlap"] = max(row["max_overlap"], np.count_nonzero(region) / region.size)
-    eligible = [
-        p
-        for p in POSITIONS
-        if p in stats
-        and stats[p]["max_overlap"] == 0
-        and not stats[p]["swept_overlap"]
-        and stats[p]["min_contrast"] >= threshold
-    ]
-    chosen = eligible[0] if not missing and eligible else None
-    return {
+            for rect, region in regions.items():
+                x, y, r, b = rect
+                patch = occupied[y:b, x:r]
+                ratio = _contrast(pixels[y:b, x:r], fg, threshold)
+                overlap = np.count_nonzero(patch) / patch.size
+                if ratio < region["min_contrast"]:
+                    region["min_contrast"] = ratio
+                    if ratio < threshold:
+                        where.setdefault(rect, {})["contrast"] = {"cut": cut.id, "frame": frame}
+                if overlap > region["max_overlap"]:
+                    region["max_overlap"] = overlap
+                    where.setdefault(rect, {})["overlap"] = {"cut": cut.id, "frame": frame}
+    return samples, missing, where
+
+
+def _select(base, trials, samples, missing, threshold, rescue, line, motion):
+    measured = {style: {p: _combine(cols) for p, cols in bounds.items()} for style, (bounds, _) in trials.items()}
+    result = {
         **base,
-        "eligible": eligible if not missing else [],
-        "status": "selected" if chosen else "review",
-        "placement": chosen,
         "samples": samples,
-        "reason": "missing_geometry" if missing else None if chosen else "no_candidate",
         "missing": sorted(missing),
-        "candidates": stats,
-        "unavailable": choices["unavailable"],
+        "candidates": measured[None],
+        "unavailable": trials[None][1],
     }
+    if not missing:
+        floors = [None]
+        if rescue in ("panel", "fit-panel"):
+            floor = _panel_floor(line, motion)
+            if floor >= threshold:
+                floors.append(floor)
+        for panel in floors:
+            for style, stats in measured.items():
+                for order in (POSITIONS, CORNERS, PAIRS):
+                    eligible = _available(stats, order, threshold if panel is None else 1)
+                    if not eligible:
+                        continue
+                    if style:
+                        result.update(style=style, standard_candidates=measured[None],
+                                      candidates=stats, unavailable=trials[style][1])
+                    if panel is not None:
+                        result.update(style=f"{style}-panel" if style else "panel", panel_contrast_floor=panel)
+                    return dict(result, eligible=eligible, placement=eligible[0], status="selected", reason=None)
+    for style in ("portrait", "third"):
+        if style in measured:
+            result[f"{style}_candidates"] = measured[style]
+            if trials[style][1]:
+                result[f"{style}_unavailable"] = trials[style][1]
+    return dict(result, eligible=[], status="review", placement=None,
+                reason="missing_geometry" if missing else "no_candidate")
 
 
-def _rows(plan, threshold):
+def _rows(plan, threshold, rescue):
     """Overlap decoding with measurement, keeping font, mask and motion caches sequential."""
     from .draft import _background_at, _plate
 
@@ -175,11 +332,18 @@ def _rows(plan, threshold):
             if not order or plan.cuts[i].image != plan.cuts[order[-1]].image:
                 order.append(i)
 
-    # Source dimensions are already known for registered rectangles. Avoid
-    # speculative decoding of unknown or large inputs, including unmarked art.
+    # Bound outstanding decodes. A screen-space protection box does not imply a
+    # known image size, so inspect its header before launching workers.
     workers = min(3, os.cpu_count() or 1, len(order))
-    if any(not 0 < math.prod(plan.cuts[i].source_size) <= 2048**2 for i in order):
-        workers = 0
+    if workers > 1:
+        for i in order:
+            item = plan.cuts[i]
+            size = item.source_size
+            if size == (0, 0) and item.avoid:
+                size = _image_size(item.image, item.id, oriented=False)
+            if not 0 < math.prod(size) <= 2048**2:
+                workers = 0
+                break
     queue = iter(order)
     pending = {}
     with ThreadPoolExecutor(max_workers=workers) if workers > 1 else nullcontext() as pool:
@@ -199,12 +363,16 @@ def _rows(plan, threshold):
                 prime()
             return _background_at(plan, i, frame, plates)
 
-        return [_measure(plan, line, cuts, glyph, alpha, background, threshold) for line, cuts in work]
+        return [_measure(plan, line, cuts, glyph, alpha, background, threshold, rescue) for line, cuts in work]
 
 
 def _join(rows):
-    """Minimize position changes among strictly eligible options. Fixed rows keep both edges."""
-    previous = {None: (0, 0)}
+    """Minimize reported direction changes, then exact moves, then candidate rank."""
+    from .draft import _anchor
+
+    # The layout review groups horizontal corners with the same top or bottom edge.
+    anchors = {p: _anchor(p) for p in ORDER}
+    previous = {None: (0, 0, 0)}
     links = []
     for row in rows:
         choices = [(p, p) for p in row.get("eligible", [])] or [(row["first"], row["last"])]
@@ -212,12 +380,16 @@ def _join(rows):
         for start, end in choices:
             step, prior = min(
                 (
-                    ((changes + int(key is not None and key != start), rank), key)
-                    for key, (changes, rank) in previous.items()
+                    ((
+                        changes + int(key is not None and anchors[key] != anchors[start]),
+                        moves + int(key is not None and key != start),
+                        rank + ORDER.index(start),
+                    ), key)
+                    for key, (changes, moves, rank) in previous.items()
                 ),
                 key=lambda item: item[0],
             )
-            current[end] = (step[0], step[1] + POSITIONS.index(start))
+            current[end] = step
             back[end] = prior
         links.append(back)
         previous = current
@@ -228,18 +400,28 @@ def _join(rows):
         key = back[key]
 
 
-def apply(plan, out, *, layout=None, threshold=4.5):
+def apply(plan, out, *, layout=None, threshold=4.5, rescue=None):
     """Write an ordinary editable --layout; do not override a line or cut chosen by the author."""
     require(type(threshold) in (float, int) and 1 <= threshold <= 21, "コントラスト比は 1〜21 で指定してください")
-    rows = _rows(plan, threshold)
+    require(rescue in (None, "fit", "panel", "fit-panel"), "--caption-rescue の指定を確認してください")
+    rows = _rows(plan, threshold, rescue)
     _join(rows)
-    chosen = {row["id"]: row["placement"] for row in rows if row["status"] == "selected"}
-    lines = [replace(line, placement=chosen[line.id]) if line.id in chosen else line for line in plan.lines]
-    cuts, _, avoid, source = _layout(layout)
+    lines = []
+    for line, row in zip(plan.lines, rows, strict=True):
+        if row["status"] == "selected":
+            line = replace(line, placement=row["placement"], style=row.get("style"))
+        elif "preview" in row:
+            line = replace(line, **row["preview"])
+        lines.append(line)
+    cuts, _, avoid, source, _ = _layout(layout)
     pos = {line.id: line.placement for line in lines if line.placement}
     data = {"line_placements": pos, "placements": cuts, "avoid": avoid, "source_avoid": source}
+    styles = {line.id: line.style for line in lines if line.style}
+    if styles:
+        data["line_styles"] = styles
     atomic_json(out / LAYOUT, data)
     counts = {key: sum(r["status"] == key for r in rows) for key in ("selected", "manual", "review")}
-    atomic_json(out / REPORT, {"threshold": threshold, "counts": counts, "order": list(POSITIONS), "lines": rows})
+    extra = {"rescue": rescue} if rescue else {}
+    atomic_json(out / REPORT, {"threshold": threshold, "counts": counts, "order": list(ORDER if rescue else POSITIONS), "lines": rows, **extra})
     review_ids = [r["id"] for r in rows if r["status"] == "review"]
     return replace(plan, lines=lines), {"layout": LAYOUT, "report": REPORT, **counts, "review_ids": review_ids[:36]}

@@ -130,12 +130,15 @@ def compile_board(
     grid_path=None,
     hits_path=None,
     dance=False,
+    dance_target=None,
     render_seed=0,
     xfade_frames=0,
     accent_pulse=None,
     auto_place=False,
     min_contrast=None,
+    caption_rescue=None,
 ):
+    require(caption_rescue is None or auto_place, "--caption-rescue には --auto-place が必要です")
     require(font or not auto_place, "--auto-place には --font が必要です")
     require(min_contrast is None or auto_place, "--min-contrast には --auto-place が必要です")
     require(integer(render_seed, "--render-seed") < 2**32, "--render-seed は32ビットの符号なし整数です")
@@ -165,11 +168,18 @@ def compile_board(
             from ..fx.draft_placement import apply
 
             _, placement = apply(
-                draft_input.prepare(material), tmp, threshold=4.5 if min_contrast is None else min_contrast
+                draft_input.prepare(material), tmp, threshold=4.5 if min_contrast is None else min_contrast,
+                rescue=caption_rescue,
             )
         music = board["music"]
-        if dance:
+        if dance or dance_target is not None:
             job, sync["dance"] = score.dance_job(music, grid, sync["events"])
+            if dance_target is not None:
+                from .dance_target import attach
+
+                sync["dance"]["target"] = attach(
+                    job, dance_target, board["brief"].get("size", [1280, 720]), tmp, sync["dance"]["frames"]
+                )
             atomic_json(tmp / "job.json", job)
         atomic_json(tmp / "sync.json", {"fps": music["fps"], "frames": music["frames"], "shots": shots, **sync})
         receipt = {
@@ -192,7 +202,7 @@ def compile_board(
         "sync": "sync.json",
         "receipt": "compile.json",
         "draft": "material" if font else None,
-        "dance": "job.json" if dance else None,
+        "dance": "job.json" if dance or dance_target is not None else None,
         "bindings": "material/bindings.json" if "material/bindings.json" in receipt["files"] else None,
         "mouth_track": "material/mouth-track.json" if "material/mouth-track.json" in receipt["files"] else None,
         "shots": len(shots),

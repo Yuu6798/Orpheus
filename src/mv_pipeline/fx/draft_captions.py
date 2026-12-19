@@ -1,8 +1,8 @@
 """Measure actual lyric ink and position it across cuts, including entry and exit."""
 import math
 from bisect import bisect_right
-from dataclasses import dataclass
-from functools import lru_cache
+from dataclasses import dataclass, replace
+from functools import cached_property, lru_cache
 from io import BytesIO
 
 import cv2
@@ -12,7 +12,19 @@ from PIL import Image, ImageDraw, ImageFont
 from ..caption_layout import split_caption
 from ..io import PipelineError
 from ..validate import require
-from .draft_input import POSITIONS, VERTICAL, Cut, Line, Plan, project_source_boxes, review_font
+from .draft_input import (
+    PAIR_LEFT,
+    PAIR_RIGHT,
+    PAIRS,
+    POSITIONS,
+    THIRDS,
+    VERTICAL,
+    Cut,
+    Line,
+    Plan,
+    project_source_boxes,
+    review_font,
+)
 from .draft_vertical import vertical_mask
 
 
@@ -22,11 +34,36 @@ class Glyph:
     ink: tuple[int, int, int, int]
     min_ink_height: int
     mask: np.ndarray
+    slide: int
     order: np.ndarray | None = None
+    split: int = 0
+
+    @cached_property
+    def column_ends(self):
+        # Flow changes the ink colour but keeps this exact alpha, including
+        # the stroke. A shorter phrase has no ink below its own last row.
+        alpha = self.image.getchannel("A")
+        w, h = alpha.size
+        ends = []
+        for left, right in ((0, self.split), (self.split, w)):
+            box = alpha.crop((left, 0, right, h)).getbbox()
+            if box is None:
+                raise PipelineError("左右分割の片方に表示できる文字がありません")
+            ends.append(box[3])
+        return ends
 
 
 def _ink_color(line):
     return np.array((255, 220, 151) if line.chorus else (255, 250, 238), dtype=np.uint16)
+
+
+def _shade(line):
+    return np.array((224, 190, 135) if line.chorus else (220, 207, 230))
+
+
+def _panel(region):
+    """Keep a fifth of the plate inside the measured envelope, including entry and exit."""
+    return cv2.convertScaleAbs(region, alpha=0.20, beta=12.0)
 
 
 def _filled(mask, outline, color):
@@ -81,16 +118,26 @@ def _mask(text, font):
 
 def _glyph(line, load_font, size):
     width, height = size
-    min_height = math.ceil(height * (0.12 if line.chorus else 0.08))
+    basis = width if (line.style or "").startswith("portrait") else height
+    slide = _slide(basis)
+    min_height = math.ceil(basis * (0.12 if line.chorus else 0.08))
     stroke = max(1, round(height * 0.007))
     usable = width - 2 * (_side_margin(width) + stroke)
     require(usable > 0, f"{line.id} の表示幅が足りません。画面の幅を広げてください")
     order = None
-    if line.placement in VERTICAL:
-        available = height - 2 * (_margin(height) + _slide(height) + stroke)
-        caption, ink_height, order = vertical_mask(line, _mask, load_font, min_height, stroke, usable, available)
+    split = 0
+    if line.placement in VERTICAL + PAIRS:
+        available = height - 2 * (_margin(height) + slide + stroke)
+        caption, ink_height, order, split = vertical_mask(
+            line, _mask, load_font, min_height, stroke, usable, available, pair=line.placement in PAIRS
+        )
     else:
-        caption, ink_height = _horizontal_mask(line, load_font, height, min_height, stroke, usable)
+        if line.style in THIRDS:
+            # Wrap only at the existing phrase break. Keep the original height,
+            # motion and horizontal fit limit. This never changes the source text.
+            line = replace(line, text="\n".join(line.text.split()))
+            usable = width // 3 - 2 * stroke
+        caption, ink_height = _horizontal_mask(line, load_font, height, min_height, stroke, usable, slide)
     canvas = np.asarray(caption)
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * stroke + 1, 2 * stroke + 1))
     outline = np.maximum(cv2.dilate(canvas, kernel), canvas)
@@ -98,16 +145,17 @@ def _glyph(line, load_font, size):
     ink = caption.getbbox()
     if ink is None:
         raise PipelineError(f"{line.id} の文字を描けません。書体と文字を確認してください")
-    return Glyph(image, ink, ink_height, canvas, order)
+    return Glyph(image, ink, ink_height, canvas, slide, order, split)
 
 
-def _horizontal_mask(line, load_font, height, min_height, stroke, usable):
+def _horizontal_mask(line, load_font, height, min_height, stroke, usable, slide):
     text = line.text.expandtabs(4).splitlines()
     for points in range(min_height, 3 * min_height + 1):
         font = load_font(points)
         # Measure before rasterising: never allocate an arbitrarily wide intermediate mask.
         if len(text) == 1 and _advance(text[0], font) > usable * 1.2:
-            text = split_caption(text[0], lambda s: _advance(s, font), usable)
+            text = split_caption(text[0], lambda s: _advance(s, font), usable,
+                                 prefer_phrases=(line.style or "").startswith("portrait"))
         require(all(_advance(part, font) <= usable * 1.25 for part in text),
                 f"{line.id} の幅が画面に収まりません。改行するか歌詞を分けてください")
         require(len(text) * min_height <= height, f"{line.id} の行数を減らしてください")
@@ -133,7 +181,7 @@ def _horizontal_mask(line, load_font, height, min_height, stroke, usable):
     gap = max(stroke * 2, min_height // 4)
     heights = [mask.height if mask is not None else min_height // 2 for mask in fitted]
     caption_h = sum(heights) + gap * (len(fitted) - 1)
-    if caption_h + 2 * stroke > height - 2 * (_margin(height) + _slide(height)):
+    if caption_h + 2 * stroke > height - 2 * (_margin(height) + slide):
         raise PipelineError(f"{line.id} の字幕が縦に収まりません。行数を減らしてください")
     caption_w = max(mask.width for mask in fitted if mask is not None)
     caption = Image.new("L", (caption_w + 2 * stroke, caption_h + 2 * stroke))
@@ -180,13 +228,16 @@ def typesetter(plan):
 def _origin(placement, glyph, plan):
     width, height = plan.size
     w, h = glyph.image.size
+    if placement in PAIRS:
+        margin = _margin(height) + (glyph.slide if plan.motion == "flow" else 0)
+        return _side_margin(width), margin if placement.startswith("top") else height - margin - h
     if placement in VERTICAL:
         margin = _side_margin(width)
         return (margin if placement == "vertical-left" else width - w - margin), (height - h) // 2
     x = (width - w) // 2
     # Reserve the margin at the outside edge of the motion, even on a wide line.
     margin_x = _side_margin(width) + _travel(width, w) if plan.motion == "flow" else _side_margin(width)
-    margin_y = _margin(height) + (_slide(height) if plan.motion == "flow" else 0)
+    margin_y = _margin(height) + (glyph.slide if plan.motion == "flow" else 0)
     if placement.endswith("-left"):
         x = margin_x
     elif placement.endswith("-right"):
@@ -201,11 +252,13 @@ def _travel(width, caption_width):
 
 def motion_box(placement, glyph, plan):
     """Conservative pixel bounds, including the outline and the complete travel in both directions."""
-    width, height = plan.size
+    width = plan.size[0]
     x, y = _origin(placement, glyph, plan)
-    dx = _travel(width, glyph.image.width) if plan.motion == "flow" and placement not in VERTICAL else 0
-    dy = _slide(height)
+    dx = _travel(width, glyph.image.width) if plan.motion == "flow" and placement not in VERTICAL + PAIRS else 0
+    dy = glyph.slide
     left, right = x - dx, x + glyph.image.width + dx
+    if placement in PAIRS:
+        right = width - x
     top, bottom = y, y + glyph.image.height
     if plan.motion == "flow" or placement.startswith("top"):
         bottom += dy
@@ -214,11 +267,22 @@ def motion_box(placement, glyph, plan):
     return left, top, right, bottom
 
 
+def motion_regions(placement, glyph, plan):
+    """The two groups have separate travel bounds. The space between them stays untouched."""
+    left, top, right, bottom = motion_box(placement, glyph, plan)
+    if placement not in PAIRS:
+        return [(left, top, right, bottom)]
+    split = glyph.split
+    y = bottom - glyph.image.height
+    a, b = glyph.column_ends
+    return [(left, top, left + split, y + a), (right - (glyph.image.width - split), top, right, y + b)]
+
+
 def _overlap(placement, boxes, glyph, plan):
     width, height = plan.size
-    left, top, right, bottom = motion_box(placement, glyph, plan)
     return sum(max(0, min(right, r * width) - max(left, l * width))
                * max(0, min(bottom, b * height) - max(top, t * height))
+               for left, top, right, bottom in motion_regions(placement, glyph, plan)
                for l, t, r, b in boxes)
 
 
@@ -254,6 +318,8 @@ def effective_avoid_boxes(
 
 
 def _choices(line):
+    if line.placement in PAIRS:
+        return PAIR_LEFT if line.placement in PAIR_LEFT else PAIR_RIGHT
     return VERTICAL if line.placement in VERTICAL else POSITIONS
 
 
@@ -307,7 +373,7 @@ def _flow(glyph, line, index, plan):
     travel = (1 - progress) ** 2 * (1 + 0.6 * progress)
     direction = 1 if entering else -1
     dx = 0 if glyph.order is not None else -direction * round(_travel(plan.size[0], glyph.image.width) * travel)
-    dy = direction * round(_slide(plan.size[1]) * travel)
+    dy = direction * round(glyph.slide * travel)
     # Only adjust the ink. A fully visible rim keeps both endpoints legible.
     steps = glyph.image.width if glyph.order is None else int(glyph.order.max()) + 1
     phase = np.linspace(0.0, 1.0, steps)
@@ -315,7 +381,7 @@ def _flow(glyph, line, index, plan):
         phase = 1.0 - phase
     u = np.clip((progress - phase * 0.38) / 0.62, 0.0, 1.0)
     blend = u * u * (3 - 2 * u)
-    shade = np.array((224, 190, 135) if line.chorus else (220, 207, 230))
+    shade = _shade(line)
     rest = _ink_color(line)
     peak = np.array((255, 251, 233) if line.chorus else (255, 255, 255))
     color = shade + (rest - shade) * blend[:, None]
@@ -325,11 +391,25 @@ def _flow(glyph, line, index, plan):
     return image, dx, dy
 
 
+def _paste(frame, image, x, y):
+    region = frame[y:y + image.height, x:x + image.width]
+    composed = Image.fromarray(np.ascontiguousarray(region))
+    composed.paste(image, (0, 0), image)
+    region[:] = np.asarray(composed)
+
+
 def paint(frame, index, line, cut, glyph, plan, record):
     placements = record["cuts"]
     if not placements:
         placements.update(positions(line, glyph, plan))
     entry = placements[cut.id]
+    if line.style:
+        record["style"] = line.style
+    if entry["placement"] in PAIRS and "motion_regions_px" not in entry:
+        entry["motion_regions_px"] = [list(r) for r in motion_regions(entry["placement"], glyph, plan)]
+    if (line.style or "").endswith("panel"):
+        for l, t, r, b in motion_regions(entry["placement"], glyph, plan):
+            frame[t:b, l:r] = _panel(frame[t:b, l:r])
     x, y = _origin(entry["placement"], glyph, plan)
     if cut.freeze_frame:
         image = glyph.image
@@ -340,19 +420,24 @@ def paint(frame, index, line, cut, glyph, plan, record):
         image = glyph.image
         edge = min(max(1, round(float(plan.fps) * .2)), max(1, (line.end - line.start) // 2))
         distance = min(index - line.start, line.end - index - 1)
-        offset = round(_slide(plan.size[1]) * max(0, 1 - distance / edge) ** 2)
+        offset = round(glyph.slide * max(0, 1 - distance / edge) ** 2)
         y += offset if entry["placement"].startswith("top") else -offset
-    region = frame[y:y + image.height, x:x + image.width]
-    # Pack strided subtitle rows in NumPy before giving them to Pillow.
-    composed = Image.fromarray(np.ascontiguousarray(region))
-    composed.paste(image, (0, 0), image)
-    region[:] = np.asarray(composed)
+    gap = 0
+    if entry["placement"] in PAIRS:
+        # The vertical raster already orders the first phrase on the right and reserves
+        # at least two stroke widths between columns. Split in that gutter after shading.
+        split = glyph.split
+        gap = plan.size[0] - 2 * x - image.width
+        _paste(frame, image.crop((0, 0, split, image.height)), x, y)
+        _paste(frame, image.crop((split, 0, image.width, image.height)), x + split + gap, y)
+    else:
+        _paste(frame, image, x, y)
     record["ink_height_px"] = glyph.min_ink_height
     record["drawn_frames"] += 1
     if record["first_frame"] is None:
         record["first_frame"] = index
     record["last_frame"] = index
-    box = [x + glyph.ink[0], y + glyph.ink[1], x + glyph.ink[2], y + glyph.ink[3]]
+    box = [x + glyph.ink[0], y + glyph.ink[1], x + gap + glyph.ink[2], y + glyph.ink[3]]
     if "ink_box" in entry:
         left, top, right, bottom = entry["ink_box"]
         box = [min(left, box[0]), min(top, box[1]), max(right, box[2]), max(bottom, box[3])]
