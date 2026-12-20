@@ -37,7 +37,7 @@ from .publish import stage_outputs
 FRAME_SUFFIXES = (".png", ".webp", ".tif", ".tiff")
 BACKGROUNDS = {"white": (255, 255, 255), "black": (0, 0, 0), "gray": (128, 128, 128)}
 DEFAULT_BACKGROUNDS = ("white", "black", "gray")
-KINDS = ("lyrics", "flashes", "seams")
+KINDS = ("lyrics", "flashes", "seams", "cues")
 LABEL_HEIGHT_SHARE = 0.11
 DEFAULT_CELL_WIDTH = 320
 CROP_UNITS = ("norm", "px")
@@ -157,6 +157,24 @@ def events_from_timeline(timeline, kinds=KINDS):
         items += [(_event_time(t, "--events の flashes"), "フラッシュ", "flash") for t in timeline.get("flashes", [])]
     if "seams" in kinds:
         items += [(_event_time(t, "--events の seams"), "切れ目", "seam") for t in timeline.get("seams", [])]
+    if "cues" in kinds and timeline.get("cues"):
+        from .fx.sequence_cues import DURATIONS
+        by_frame = {}
+        fps = _number(timeline.get("fps"), "--events の fps")
+        if fps <= 0:
+            raise PipelineError("--events の cues には正の fps が必要です")
+        start = _number(timeline.get("interval", {}).get("start", 0), "--events の interval.start")
+        for i, cue in enumerate(timeline["cues"]):
+            if (not isinstance(cue, dict) or not isinstance(cue.get("kind"), str) or cue["kind"] not in DURATIONS
+                    or type(cue.get("frame")) is not int or cue["frame"] < 0):
+                raise PipelineError(f"--events の cues[{i}] に発火コマと種類が必要です")
+            t = _number(cue.get("time_s"), f"--events の cues[{i}].time_s")
+            if _frame_index(t - start, fps) != cue["frame"]:
+                raise PipelineError(f"--events の cues[{i}] の発火コマと時刻が違います")
+            by_frame.setdefault(cue["frame"], []).append(cue["kind"])
+        for frame, names in by_frame.items():
+            label = "VFX " + "+".join(names)
+            items.append((start + frame / fps, label, label))
     return sorted(items, key=lambda item: item[0])
 
 
@@ -371,6 +389,10 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
         timeline = read_json(events_path)
         if not isinstance(timeline, dict) or not isinstance(timeline.get("interval", {}), dict):
             raise PipelineError("--events に timeline.json を指定し、interval の形を確認してください")
+        if timeline.get("schema_version") in ("fx-timeline/0.1", "fx-timeline/0.2"):
+            from .fx import sequence_render, sequence_spec
+            plan = sequence_spec.parse_timeline(timeline, Path(events_path).resolve().parent)
+            timeline = sequence_render.timeline_record(plan, sequence_render.output_size(plan.data))
         if fps is None and timeline.get("fps") is not None:
             fps, fps_origin = timeline["fps"], "timeline"
         offset = _number(timeline.get("interval", {}).get("start", 0.0), "--events の interval.start")
@@ -401,8 +423,14 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
         for i, shot in enumerate(report["shots"], 1):
             entries.append({"t": shot["center_s"], "frame": shot["center_frame"], "event": f"カット {i}",
                             "event_ascii": f"shot {i}", "missing": False})
+    # 長尺・端数 fps の発火コマは、動画の表示用 fps（例 23.98）に丸めてから引き直さない。
+    event_fps = fps
+    if timeline and "cues" in kinds and timeline.get("cues"):
+        event_fps = _number(timeline["fps"], "--events の fps")
+        if not math.isclose(fps, event_fps, rel_tol=1e-2):
+            raise PipelineError("--events の cues の fps と素材が合いません")
     for t, name, short in wanted:
-        frame = _frame_index(t - offset, fps)
+        frame = _frame_index(t - offset, event_fps)
         entries.append({"t": t, "frame": frame, "event": name, "event_ascii": short,
                         "missing": not 0 <= frame < source["frames"]})
     if every is not None or count is not None:
@@ -419,7 +447,7 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
                 entries.append({"t": offset + t, "frame": frame, "event": name, "event_ascii": short, "missing": False})
         entries.sort(key=lambda entry: entry["t"])       # 併用したら時刻順（--events があれば、等間隔・等分の時刻も timeline の時刻で書く）
     if not entries:
-        raise PipelineError("並べる時刻がありません" + ("（timeline に行・フラッシュ・切れ目が無い）" if events_path is not None else ""))
+        raise PipelineError("並べる時刻がありません" + ("（timeline に行・フラッシュ・切れ目・打点が無い）" if events_path is not None else ""))
     frames = _load_frames(source, [e["frame"] for e in entries if not e["missing"]])
     grid = (source["size"], box, units) if guides else None
     if guides:

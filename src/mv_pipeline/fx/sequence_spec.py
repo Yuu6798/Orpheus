@@ -170,6 +170,9 @@ def parse_timeline(raw, base_dir, path=None, digest=""):
             **({"x_inspect_stills": copy.deepcopy(raw["x_inspect_stills"])} if "x_inspect_stills" in raw else {})}
     warnings = _validate(data, specs) + fxspec.look_warnings(look)
     warnings.extend(_xfade_warnings(data, base_dir))
+    if raw.get("cues"):
+        from . import sequence_cues
+        data["cues"] = sequence_cues.normalize(raw["cues"], grid, data["output"], duration)
     if data["audio"]:
         safe_path(base_dir, data["audio"]["path"])
     features = None

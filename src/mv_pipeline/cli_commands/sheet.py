@@ -14,14 +14,14 @@ def _sheet_parser(commands):
     sheet.add_argument("--at", type=float, nargs="+", help="times in seconds (not together with --events)")
     sheet.add_argument("--cuts", metavar="JSON|auto", help="show shot centers from inspect cuts JSON or detect them in this video")
     sheet.add_argument("--guides", action="store_true", help="overlay a 10 percent grid in original frame coordinates (see --units)")
-    sheet.add_argument("--events", type=Path, help="timeline.json; frames at line starts, flashes and seams (not together with --at)")
+    sheet.add_argument("--events", type=Path, help="timeline.json; frames at line starts, flashes, seams and VFX cues (not with --at)")
     sheet.add_argument("--every", type=float, metavar="S", help="add a frame every S seconds from 0 (alone, or with --at / --events / --count)")
     sheet.add_argument("--count", type=int, metavar="N",
                        help="add the middle frame of each of N equal parts of the whole length (alone, or with --at / --events / --every)")
     sheet.add_argument("--crop", type=float, nargs=4, metavar=("X0", "Y0", "X1", "Y1"),
                        help="region of each frame to show (in --units), at its native size unless --cell-width is given")
     sheet.add_argument("--units", choices=["norm", "px"], default="norm", help="units of --crop and --guides: norm (0..1, default) or px")
-    sheet.add_argument("--kinds", default="lyrics,flashes,seams", help="comma-separated event kinds to take from --events")
+    sheet.add_argument("--kinds", default="lyrics,flashes,seams,cues", help="comma-separated event kinds to take from --events")
     sheet.add_argument("--fps", type=float, help="fps of a PNG sequence (default: the timeline's fps)")
     sheet.add_argument("--backgrounds", default="white,black,gray", help="comma-separated backgrounds for transparent frames")
     sheet.add_argument("--cell-width", type=int, help="cell width in pixels (default 320; with --crop, the region's own width)")

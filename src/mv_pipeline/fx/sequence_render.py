@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from ..io import PipelineError, sha256
+from . import sequence_cues
 from . import spec as fxspec
 from . import timeline as fxtimeline
 from .sequence_plan import blend, burn_at, finish, plan_frame, shot_index, video_positions
@@ -151,6 +152,7 @@ class Context:
         self.fps = self.data["output"]["fps"]
         self.look = None if self.data["look"] is None else fxlook.prepare(self.data["look"], self.size, self.fps)
         self.warnings = list(timeline.warnings)
+        self.cues = self.data.get("cues", ())
         self._render, self._contexts, self._warned = render, OrderedDict(), set()
         self._pulsed = OrderedDict()           # 拍の脈があるとき、spec のショットごとの写し（camera だけ違い、素材は共有）
         self._burns = OrderedDict()            # burn の場（ショットの番号 → 出力の大きさの N）。設定と大きさだけで決まる作り置き
@@ -241,12 +243,15 @@ class Context:
         burning = burn_at(self.data, t)
         burn = None if burning is None else (burning[1], burning[2], self.burn_field(burning[0]))
         images = [(self.image(i, local, t), weight) for i, local, weight in layers]
-        if (len(images) == 1 and dim == 1.0 and flash is None and self.hooks is None
+        active = self.cues and [c for c in self.cues if c["at"] <= t < c["at"] + c["duration_s"]]
+        if (len(images) == 1 and dim == 1.0 and flash is None and self.hooks is None and not active
                 and images[0][0].dtype == np.uint8
                 and (self.look is None or (self.look.grade is None and self.look.grain is None))):
             return _single_rgb8(images[0][0], self.look)
         image = blend(images, dim, flash, burn)
         del images   # 合成した後は各ショットの画を保持しない
+        if active:
+            image = sequence_cues.apply(image, active, t)
         if self.hooks is not None and self.hooks.has("final"):
             image = self.hooks.final(image, t, self)
         return finish(image, self.look, t)
@@ -308,6 +313,7 @@ def timeline_record(timeline, size, start=0.0, duration=None, frames=None):
             "flash_info": [{"t": shot["start"], "strength": shot["transition_in"]["strength"], "decay_s": 1 / shot["transition_in"]["rate"],
                             "window_s": shot["transition_in"]["window_s"], "mode": "lerp_display", "beat_exempt": shot["beat_exempt"],
                             "align": shot["align"]} for shot in flashes],
+            **({"cues": sequence_cues.events(data["cues"], start, count, fps)} if "cues" in data else {}),
             **({"x_inspect_stills": data["x_inspect_stills"]} if "x_inspect_stills" in data else {})}
 
 
@@ -351,6 +357,8 @@ def plan_text(path):
         lines.append(f"{index:<3} {shot['start']:>8.3f} {shot['end']:>8.3f} {beat_of(shot['start']):>10}  {text:<18} "
                      f"{shot['offset_s']:>7.3f}  {name}{moved}")
     lines += [f"注意: {w}" for w in timeline.warnings]
+    for c in data.get("cues", []):
+        lines.append(f"cue {c['kind']}  {c['at']:g} 秒（f{sequence_cues.first_frame(c['at'], 0, out['fps'])}）から {c['duration_s']:g} 秒")
     return "\n".join(lines)
 
 
