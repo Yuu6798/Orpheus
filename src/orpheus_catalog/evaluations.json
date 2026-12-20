@@ -7802,6 +7802,96 @@
         "実作品での検出精度、見た目の好み、手直し時間、トークン消費量"
       ],
       "source": "docs/evaluations.md の「動画の仕上げと打点の受け渡し」。合成動画・音声は同梱しない。"
+    },
+    {
+      "id": "eval.video.refinish.2026-12-20",
+      "date": "2026-12-20",
+      "recorded_on": "2026-12-20",
+      "kind": "records_review",
+      "question": "目的検索から既存動画を直接使って演出を直せるか。どこまで画素を保てるか。",
+      "targets": [
+        "workflow.video_refinish",
+        "mv.inspect.cuts",
+        "mv.sheet",
+        "mv.fx.clips",
+        "mv.fx.timeline.plan",
+        "mv.fx.timeline.render",
+        "mv.deliver.join"
+      ],
+      "design": "cd94799e と変更後で同じ検索を比較。合成動画と手元の既存作品で、検索結果の手順から背景を直接読み、5.2〜5.6 秒の輪の位置を変更。通しの再符号化と、同じ分割で 5〜6 秒だけを差し替えた場合の復号画素を全コマ照合した。",
+      "results": [
+        {
+          "metric": "top1_reported",
+          "label": "報告された3文で目的の機能が先頭",
+          "unit": "件",
+          "stat": "count",
+          "without": 0,
+          "with": 3
+        },
+        {
+          "metric": "top1_related",
+          "label": "関連27文で目的の機能が先頭",
+          "unit": "件",
+          "stat": "count",
+          "without": 5,
+          "with": 27
+        },
+        {
+          "metric": "top1_followup",
+          "label": "追加18文で目的の機能が先頭（初回14件を追加修正）",
+          "unit": "件",
+          "stat": "count",
+          "without": 5,
+          "with": 18
+        },
+        {
+          "metric": "direct_vs_converted_crf12",
+          "label": "合成素材の直読とBT.709変換経由のRGB平均絶対差（CRF 12）",
+          "unit": "階調（8 bit）",
+          "stat": "mean",
+          "value": 1.356565
+        },
+        {
+          "metric": "direct_vs_converted_crf0",
+          "label": "合成素材の直読とBT.709変換経由のRGB平均絶対差（CRF 0）",
+          "unit": "階調（8 bit）",
+          "stat": "mean",
+          "value": 1.328169
+        },
+        {
+          "metric": "converted_crf0_vs_crf12",
+          "label": "同じ変換後のCRF 0と12のRGB平均絶対差",
+          "unit": "階調（8 bit）",
+          "stat": "mean",
+          "value": 0.125874
+        },
+        {
+          "metric": "outside_segment_synthetic",
+          "label": "合成動画で5〜6秒の外の420コマに生じた差（通し→区間を再利用）",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 10,
+          "with": 0
+        },
+        {
+          "metric": "outside_segment_production",
+          "label": "既存作品で5〜6秒の外の383コマに生じた差（通し→区間を再利用）",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 96,
+          "with": 0
+        }
+      ],
+      "headline": "報告された3文の先頭一致が0件から3件。既存作品で手直し区間の外に差が出たのは通しで96コマ、前後を再利用すると0コマ。",
+      "limitations": [
+        "検索語は改善に使った確認例。未知の問い合わせへの正答率ではない。",
+        "色は合成のSDR動画1本。行列変換・量子化・復号処理の差を含む。",
+        "同じ区切りで独立に符号化しておいた映像同士の比較。任意の完成動画・音声・ファイル全体の同一性は保証しない。"
+      ],
+      "not_measured": [
+        "作品採用、主観画質、制作時間とトークン消費量の変化"
+      ],
+      "source": "docs/evaluations.md の「既存動画の再仕上げ」。映像・音声は同梱しない。"
     }
   ]
 }

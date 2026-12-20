@@ -22,11 +22,11 @@ def is_image(path):
 
 
 def describe(path):
-    """{"width", "height", "fps", "matrix", "codec"}。映像が読めなければ PipelineError。"""
+    """復号後の寸法と元の映像のタグ。欠けた色情報は推測で埋めない。"""
     info = probe.inspect(path, decoded_size=True)["video"]  # FFmpeg が回転して返す画素に合わせる
     if not info["fps"]:
         raise PipelineError(f"動画の fps を読めません: {Path(path).name}")
-    return {"width": info["width"], "height": info["height"], "fps": info["fps"], "matrix": info["matrix"], "codec": info["codec"]}
+    return info
 
 
 def even_size(width, height, target_width):

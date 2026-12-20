@@ -557,6 +557,11 @@ def shot(img, t, view):
 
 ## クリップの下ごしらえ（`mv fx clips`）
 
+**既存の動画を背景に使うだけなら、まず元動画を直接読む。** 一定 fps の通常の SDR で行列が正しい
+`smpte170m`・`bt470bg`（BT.601 系）や `bt709` なら、色タグを揃えるだけの前処理は要らない。
+`normalize_bt709` は画素を変換して再符号化するため、中間素材の仕様を変える必要がある場合に使う。
+元のタグと寸法は `mv inspect cuts` で調べられる。[既存動画の再仕上げ](recipes/video-refinish.md)に手順をまとめた。
+
 **色空間と fps だけを揃える場合**は次の計画を `mv fx clips clips.json` に渡す。
 
 ```json
@@ -667,8 +672,8 @@ uv run mv fx legacy  --renderer /path/to/renderer.py --config /path/to/config.js
 | `mv fx legacy --renderer PATH --config CFG --units frames --fps F --cuts N0 N1 … Nk [--jobs J] […]` | 区間 [N0, N1)・[N1, N2) … を同時に描き、1 つの run に `seg_<最初>_<終わり>.mp4` として並べる（[区間を並べて描く](#区間を並べて描く--cuts)） |
 | `mv fx accept RUN_DIR --variant V --decision accepted\|rejected\|hold --by NAME [--note TEXT]` | 人間の判定を `acceptance.jsonl` に追記する（timeline の run は `--variant timeline`） |
 | `mv fx timeline demo DIR [--width 320 --height 180 --duration 6 --fps 24]` | spec のショット 3 つ・動画のショット 1 つ（合成の動画をループ）と、black・xfade・flash でつなぐ timeline.json（fx-timeline/0.1）を作る（[timeline](#timeline複数のショットをつなぐfx-timeline02)） |
-| `mv fx timeline plan TIMELINE` | ショット・つなぎ・秒・いちばん近い拍の表（描かない。fx extra なしで動く） |
-| `mv fx timeline render TIMELINE [--start S] [--duration D] [--out DIR] [--scale 1.0] [--force] [--quiet] [--hooks PY]` | `timeline.mp4` と `timeline.json`（`mv gate check` 用）を run として出す。`--hooks` で作品ごとの演出（[hooks](#演出の-hooks火空と天気明かり)） |
+| `mv fx timeline plan TIMELINE` | ショット・つなぎ・秒・いちばん近い拍を[確認する](#タイムラインの確認と部分描画)（描かない。fx extra なしで動く） |
+| `mv fx timeline render TIMELINE [--start S] [--duration D] [--out DIR] [--scale 1.0] [--force] [--quiet] [--hooks PY]` | [全編または区間を描画](#タイムラインの確認と部分描画)し、`timeline.mp4` と `timeline.json`（`mv gate check` 用）を run として出す |
 
 stdout は短い JSON、進捗は stderr に 1 版 1 行、詳細は run の `render.log`。エラーは `Error: …`（原因と直し方）で終了コード 1。
 `--scale` は出力寸法を偶数に丸めて縮尺する（下見用。key に入る）。`--start/--duration` はショットの長さに収まること。
@@ -900,6 +905,9 @@ uv run mv overlay --base title_bg.png --fps 30 --frames 300 --layers cards.json 
 
 ## timeline（複数のショットをつなぐ・fx-timeline/0.2）
 
+手元の動画に演出を足すだけなら、[既存動画の再仕上げ](recipes/video-refinish.md)の `video.path` で直接読み込める。
+通常の SDR で行列が正しい BT.601 系・BT.709 の動画に事前変換は不要。手直しの区間外を保ちたい場合は初版から区間ごとに描く。
+
 いくつものショット（fx-shot の spec か、動画）を時刻順に並べ、カット・クロスフェード・黒から上げる・フラッシュ・焼け抜けでつないで 1 本にする。
 設定は `fx-timeline/0.2`（`src/mv_pipeline/fx/fx_timeline.schema.json`。実験的で、`contracts/` の外）。
 
@@ -1030,6 +1038,22 @@ cv2 は使わない。複数の静止画から歌詞付きの縦の短い動画�
   - gate の設定に `beats` が無ければ、timeline の拍で照合する。
 - **字幕**は描かない。歌詞は書き出した `timeline.mp4` に `mv overlay` で重ねる（実制作と同じく、仕上げの後に字が来る）。
 - 前処理したショットはメモリに 2 つまで持つ。順に描くので、古いものから捨てる。同じ spec のショットは前処理を共有する。
+
+### タイムラインの確認と部分描画
+
+動画を背景にするなら、[既存動画の再仕上げ](recipes/video-refinish.md)に `video.path` を使った設定例がある。
+先に `plan` でショットの境界・演出の時刻と警告を確かめる。描画には `fx` が必要。
+
+```sh
+uv run --no-sync mv fx timeline plan P/timeline.json
+uv run --no-sync mv fx timeline render P/timeline.json --quiet
+uv run --no-sync mv fx timeline render P/timeline.json --start 5 --duration 1 --quiet
+```
+
+2 行目は全編、3 行目は本編の 5 秒から 1 秒間だけ描く。目的に合わせて片方を使う。
+演出の時刻は本編のまま、出力動画は 0 秒から始まる。結果の `technical_pass`・`warnings` と `video` の保存先を確認する。
+部分修正で前後の画素を保つには初版から区間ごとに描き、修正しない区間は [mv deliver join](deliver.md) でそのままつなぐ。
+光の輪などは [cues](#打点に輪火花閃き揺れを置くcues) で指定でき、独自の演出には [`--hooks`](#演出の-hooks火空と天気明かり) を使える。
 
 ### 本編の timeline から縦の Shorts を作る
 

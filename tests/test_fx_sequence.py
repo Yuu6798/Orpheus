@@ -625,12 +625,30 @@ def test_a_loop_beyond_the_video_stops_at_render(tmp_path):
     ctx.close()
 
 
+def test_background_duration_uses_the_exclusive_end(tmp_path):
+    """等尺と 1 コマ延長。開始オフセット・再生速度・端数 fps も素材のコマに換算する。"""
+    pytest.importorskip("cv2")
+    write_clip(tmp_path / "clip.mp4", [np.full((36, 64, 3), 100, np.uint8) for _ in range(12)], fps=10)
+    for fps, offset_frames, speed in ((10, 0, 1), (24000 / 1001, 1, 0.5), (30, 2, 2)):
+        for extra in (0, 1):
+            clip = {"path": "clip.mp4", "fps": fps, "offset_s": offset_frames / fps, "speed": speed}
+            raw = timeline_dict([{"video": clip, "start": 0}], duration_s=(12 - offset_frames + extra) / fps / speed,
+                                output={"width": 64, "height": 36, "fps": fps * speed})
+            ctx = sequence.Context(parse(tmp_path, raw))
+            try:
+                notes = ctx.shot(0).warnings
+                assert any("最後のコマ 11 を越えて描く" in w for w in notes) == bool(extra), (clip, extra, notes)
+            finally:
+                ctx.close()
+
+
 def test_the_video_end_warning_counts_the_next_xfade(tmp_path):
     """次のショットが xfade なら、動画のショットはその間も描くので、動画の最後のコマを越える注意にその分も数える。"""
     pytest.importorskip("cv2")
     write_clip(tmp_path / "clip.mp4", [np.full((36, 64, 3), 100, np.uint8) for _ in range(12)], fps=10)   # 最後のコマ 11（1.1 秒）
     write_shots(tmp_path, names=("a",))
-    for transition, warned in (({"type": "xfade", "duration_s": 0.3}, True), ({"type": "cut"}, False)):
+    for transition, warned in (({"type": "xfade", "duration_s": 0.3}, True),
+                               ({"type": "xfade", "duration_s": 0.2}, False), ({"type": "cut"}, False)):
         raw = timeline_dict([{"video": {"path": "clip.mp4"}, "start": 0}, {"spec": "a.json", "start": 1.0, "transition_in": transition}],
                             duration_s=2.0, output={"width": 64, "height": 36, "fps": 10})
         ctx = sequence.Context(parse(tmp_path, raw))

@@ -96,6 +96,34 @@ def test_goal_search_prefers_workflow_then_specific_tool(monkeypatch):
     assert "model3d.render.eye_sheet" in ids
 
 
+def test_refinish_goals_find_the_recipe_or_the_specific_tool_first():
+    catalog = build_catalog()
+    pairs = {
+        "既存の動画を背景にして仕上げ直す": ["workflow.video_refinish", "mv.fx.timeline.render"],
+        "色タグを揃える": ["mv.fx.clips", "mv.inspect.cuts"],
+        "カットの位置を出す": ["mv.inspect.cuts", "mv.sheet"],
+    }
+    for query, expected in pairs.items():
+        ids = [row["item"]["id"] for row in search_catalog(catalog, query, limit=2)["results"]]
+        assert ids == expected, (query, ids)
+    goals = {
+        "workflow.video_refinish": ["完成した動画を部分的に直したい", "手元のMP4にエフェクトを足したい"],
+        "mv.fx.clips": ["動画の色タグの統一", "色空間タグを統一したい"],
+        "mv.inspect.cuts": ["動画の切り替わりを調べたい", "動画の色タグを調べたい", "カットが変わる秒数を一覧にしたい"],
+        "mv.sheet": ["カットの中央を一覧にしたい", "動画のピクセル座標を調べる"],
+        "mv.fx.timeline.render": ["区間だけ再描画したい"],
+        "mv.deliver.join": ["動画を再圧縮せずに結合したい"],
+        "mv.fx.timeline.plan": ["ショットの時刻"],
+        "mv.overlay": ["背景に歌詞"],
+    }
+    for wanted, queries in goals.items():
+        for query in queries:
+            ids = [row["item"]["id"] for row in search_catalog(catalog, query, limit=3)["results"]]
+            assert ids[:1] == [wanted], (query, ids)
+    assert "直接" in get_item(catalog, "mv.fx.clips")["summary"]
+    assert "mv.inspect.cuts" not in [row["item"]["id"] for row in search_catalog(catalog, "カット表と歌詞", limit=3)["results"]]
+
+
 def test_delivery_workflow_names_each_output_stage():
     workflow = next(item for item in WORKFLOWS if item["id"] == "workflow.delivery")
     ids = [step["capability"] for step in workflow["steps"]]
