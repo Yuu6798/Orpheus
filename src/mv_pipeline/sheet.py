@@ -71,9 +71,17 @@ def _check_output(out: Path, sources, *extras) -> None:
             raise PipelineError(f"連番に一覧画像が混ざります。入力フォルダの外に --out を指定してください: {path}")
 
 
-def _save_sheet(out: Path, image, record) -> None:
+def _save_sheet(out: Path, image, record, *, cuts_out: str | Path | None = None) -> None:
     meta = out.with_suffix(".json")
-    with stage_outputs([out, meta], prefix=".sheet-") as temp:
+    targets = [out, meta]
+    if cuts_out is not None:
+        targets.insert(0, out.with_name(Path(cuts_out).name))
+    with stage_outputs(targets, prefix=".sheet-") as temp:
+        if cuts_out is not None:
+            # 後から --cuts で読み直したときと同じ参照を残し、3 点をまとめて差し替える。
+            report = temp / Path(cuts_out).name
+            atomic_json(report, record["cuts"])
+            record = {**record, "cuts": {"path": str(cuts_out), "sha256": sha256(report)}}
         atomic_image(temp / out.name, image)
         atomic_json(temp / meta.name, record)
 
@@ -372,7 +380,7 @@ def _grid(cells, columns):
 
 
 def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEFAULT_BACKGROUNDS, cell_width=None, columns=4, kinds=KINDS, font=None,
-          every=None, count=None, crop=None, units="norm", *, cuts=None, guides=False):
+          every=None, count=None, crop=None, units="norm", *, cuts=None, guides=False, cuts_out=None):
     """シート（--out の拡張子で PNG か JPEG）と sheet.json を書く。要約を返す。
 
     cell_width を省くと 320（crop があれば、切り出した範囲の原寸）。"""
@@ -381,6 +389,8 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
         raise PipelineError("--at（秒の並び）と --events（timeline.json）はどちらか一方にしてください（--every・--count はどちらとも併用できます）")
     if cuts is not None and (has_at or events_path is not None):
         raise PipelineError("--cuts は --at・--events と併用できません")
+    if cuts_out is not None and cuts != "auto":
+        raise PipelineError("--cuts-out は --cuts auto と一緒に指定してください")
     if not has_at and events_path is None and every is None and count is None and cuts is None:
         raise PipelineError("並べる時刻を --at（秒の並び）・--events（timeline.json）・--every（S 秒おき）・--count（N 等分）のどれかで指定してください")
     if every is not None and not (math.isfinite(every) and every > 0):
@@ -398,6 +408,14 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
     if (cell_width is not None and cell_width < 32) or columns < 1:
         raise PipelineError("--cell-width は 32 以上、--columns は 1 以上にしてください")
     _check_output(out, [source_path], events_path, font, cuts if cuts != "auto" else None)
+    if cuts_out is not None:
+        target = Path(cuts_out)
+        if same_file(target.parent) != same_file(out.parent) or target.suffix.lower() != ".json":
+            raise PipelineError("--cuts-out は一覧画像と同じフォルダの .json にしてください")
+        meta = out.with_suffix(".json")
+        paths = (source_path, font, out, meta)
+        if target.name.casefold() == meta.name.casefold() or same_file(target) in {same_file(p) for p in paths if p is not None}:
+            raise PipelineError("--cuts-out が入力、一覧画像またはその記録と重なります")
     timeline, fps_origin, offset = None, "--fps", 0.0
     if events_path is not None:
         timeline = read_json(events_path)
@@ -423,6 +441,7 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
     # timeline の時刻はショットの時刻。一部の区間だけ描いた run の動画は interval.start から始まるので、その分を引いてコマにする
     entries: list[_Entry] = []
     extras = {}
+    saved = {}
     if cuts is not None:
         from .inspection import cuts as cut_list
         if source["kind"] != "video":
@@ -430,6 +449,8 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
         if cuts == "auto":
             report = source.pop("cuts")
             extras["cuts"] = report
+            if cuts_out is not None:
+                saved["cut_report"] = cut_list.summary(report, Path(cuts_out))
         else:
             report = cut_list.load(cuts, source_path, digest=source["sha256"], frames=source["frames"])
             extras["cuts"] = {"path": str(cuts), "sha256": sha256(cuts)}
@@ -504,9 +525,9 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
               "backgrounds": list(backgrounds) if source["transparent"] else [],
               "cells": layout, "missing": [{k: e[k] for k in ("t", "frame", "event")} for e in entries if e["missing"]],
               "note": "閲覧用。合否は出さない。cells[*].sha256 はそのコマの画素（連番はファイル）の sha256（crop の前のコマ全体）。cells[*].crop は切り出した画素の範囲"}
-    _save_sheet(out, sheet, record)
+    _save_sheet(out, sheet, record, cuts_out=cuts_out)
     return {"sheet": str(out), "json": str(out.with_suffix(".json")), "format": record["format"], "cells": len(cells), "rows": -(-len(cells) // per_row),
-            "size": record["size"], "missing": len(record["missing"]), "transparent": source["transparent"], "labels": record["labels"]}
+            "size": record["size"], "missing": len(record["missing"]), "transparent": source["transparent"], "labels": record["labels"], **saved}
 
 
 # ---- 並べる（版どうし） ------------------------------------------------------------
@@ -516,6 +537,15 @@ def _source_labels(sources, labels):
     if len(names) != len(sources):
         raise PipelineError(f"--labels の数（{len(names)}）が並べる動画・連番の数（{len(sources)}）と違います")
     return names
+
+
+def _read_rows(function, inputs, parallel):
+    """比較する動画 2 本の検査・計数だけを重ねる。結果・エラーの順は指定順のまま。"""
+    if not parallel:
+        return list(map(function, inputs))
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        return list(pool.map(function, inputs))
 
 
 def build_rows(sources, out, at=None, every=None, count=None, fps=None, labels=None, cell_width=None, font=None, crop=None, units="norm", *, guides=False):
@@ -538,12 +568,13 @@ def build_rows(sources, out, at=None, every=None, count=None, fps=None, labels=N
     kind = image_format(out)
     _check_output(out, sources, font)
     names = _source_labels(sources, labels)
-    described = [describe_source(path, fps) for path in sources]
+    pair = len(sources) == 2 and all(Path(path).is_file() for path in sources)
+    described = _read_rows(lambda path: describe_source(path, fps), sources, pair)
     clear = [str(s["path"]) for s in described if s["transparent"]]
     if clear:
         raise PipelineError(f"段で並べるのは不透明な動画・連番だけです（透過: {clear}。先に背景へ重ねてください）")
     boxes = None if crop is None else [crop_box(crop, units, s["size"]) for s in described]      # コマを読む前に、全部の段で確かめる
-    timed = [_at_rate(s, f"{s['fps']:g}") for s in described]
+    timed = _read_rows(lambda s: _at_rate(s, f"{s['fps']:g}"), described, pair)
     first = timed[0]
     times = [_number(t, "--at") for t in at] if has_at else []
     if every is not None or count is not None:

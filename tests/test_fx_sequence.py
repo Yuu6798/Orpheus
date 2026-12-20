@@ -587,6 +587,37 @@ def test_a_still_video_shot_is_the_fx_still_of_its_frame(tmp_path):
         ctx.close()
 
 
+def test_video_skips_color_roundtrip_only_for_an_unchanged_plate(tmp_path, monkeypatch):
+    pytest.importorskip("cv2")
+    from mv_pipeline.fx import camera, color
+
+    # 全 256 階調を含む、書き換えられない復号済みのコマ。開始時だけカメラが動いていない。
+    rgb = np.arange(90 * 160 * 3, dtype=np.uint8).reshape(90, 160, 3)
+    rgb.setflags(write=False)
+    write_clip(tmp_path / "clip.mp4", [rgb] * 3)
+    keys = [{"t": 0}, {"t": 1, "zoom": 1.1, "center": [.51, .5]}]
+    raw = timeline_dict([{"video": {"path": "clip.mp4"}, "start": 0, "camera": {"keys": keys}}])
+    ctx = sequence.Context(parse(tmp_path, raw))
+    try:
+        shot = ctx.shot(0)
+        monkeypatch.setattr(shot, "source_frame", lambda t: rgb)
+        linear = color.to_linear(rgb)
+        np.testing.assert_array_equal(color.video_to_linear(rgb), linear)
+        np.testing.assert_array_equal(color.to_srgb8(linear), rgb)
+        assert not camera.can_skip_warp(rgb, shot.path.matrix(0, 1.), (159, 90))
+        with monkeypatch.context() as guard:
+            guard.setattr(color, "video_to_linear", lambda _: pytest.fail("unnecessary color conversion"))
+            first = shot.frame(0)
+        assert not np.shares_memory(first, rgb)
+        first.fill(0)
+        np.testing.assert_array_equal(shot.frame(0), rgb)
+        expected = color.to_srgb8(camera.warp(linear, shot.path.matrix(.5, 1.), ctx.size))
+        assert not np.array_equal(expected, rgb)
+        np.testing.assert_array_equal(shot.frame(.5), expected)
+    finally:
+        ctx.close()
+
+
 def test_video_shot_reads_speed_offset_and_loop_positions(tmp_path):
     """平らな色のコマ（コマ k の値は 20k + 10）で、speed・offset・loop が選ぶコマを確かめる（圧縮の誤差は ±2 まで）。"""
     pytest.importorskip("cv2")

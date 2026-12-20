@@ -726,7 +726,7 @@ options:
 {"options": ["--duration"], "dest": "duration", "action": "_StoreAction", "nargs": null, "const": null, "default": 6.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": 24, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv fx timeline render
-usage: mv fx timeline render [-h] [--start START] [--duration DURATION] [--out OUT] [--scale SCALE] [--force] [--quiet] [--hooks HOOKS] timeline
+usage: mv fx timeline render [-h] [--start START] [--duration DURATION] [--out OUT] [--scale SCALE] [--force] [--quiet] [--hooks HOOKS] [--brief] timeline
 
 positional arguments:
   timeline
@@ -740,6 +740,7 @@ options:
   --force              render again even if an identical run exists
   --quiet              do not report progress on stderr
   --hooks HOOKS        effects hooks (Python: prepare, shot, final). Runs only when given here
+  --brief              print compact JSON with the video, interval, status and all warnings, without progress
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "timeline", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -750,6 +751,7 @@ options:
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--hooks"], "dest": "hooks", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv fx timeline plan
 usage: mv fx timeline plan [-h] timeline
 
@@ -1725,7 +1727,7 @@ options:
 {"options": ["--description-body"], "dest": "description_body", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv sheet
-usage: mv sheet [-h] --out OUT [--at AT [AT ...]] [--cuts JSON|auto] [--guides] [--events EVENTS] [--every S] [--count N] [--crop X0 Y0 X1 Y1] [--units {norm,px}] [--kinds KINDS] [--fps FPS] [--backgrounds BACKGROUNDS] [--cell-width CELL_WIDTH] [--columns COLUMNS] [--font FONT] [--with ALSO] [--labels LABELS] [--height HEIGHT] [--audio AUDIO] [--crf CRF] [--brief] source
+usage: mv sheet [-h] --out OUT [--at AT [AT ...]] [--cuts JSON|auto] [--cuts-out JSON] [--guides] [--events EVENTS] [--every S] [--count N] [--crop X0 Y0 X1 Y1] [--units {norm,px}] [--kinds KINDS] [--fps FPS] [--backgrounds BACKGROUNDS] [--cell-width CELL_WIDTH] [--columns COLUMNS] [--font FONT] [--with ALSO] [--labels LABELS] [--height HEIGHT] [--audio AUDIO] [--crf CRF] [--brief] source
 
 positional arguments:
   source                video file or PNG sequence folder
@@ -1735,6 +1737,7 @@ options:
   --out OUT             sheet image to write; the extension picks the format (.png, or .jpg/.jpeg at quality 90). A .json with the cells is written beside it
   --at AT [AT ...]      times in seconds (not together with --events)
   --cuts JSON|auto      show shot centers from inspect cuts JSON or detect them in this video
+  --cuts-out JSON       with --cuts auto, also save an inspect cuts report beside the sheet
   --guides              overlay a 10 percent grid in original frame coordinates (see --units)
   --events EVENTS       timeline.json; frames at line starts, flashes, seams and VFX cues (not with --at)
   --every S             add a frame every S seconds from 0 (alone, or with --at / --events / --count)
@@ -1761,6 +1764,7 @@ options:
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--at"], "dest": "at", "action": "_StoreAction", "nargs": "+", "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--cuts"], "dest": "cuts", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "JSON|auto"}
+{"options": ["--cuts-out"], "dest": "cuts_out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "JSON"}
 {"options": ["--guides"], "dest": "guides", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--events"], "dest": "events", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--every"], "dest": "every", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": "S"}

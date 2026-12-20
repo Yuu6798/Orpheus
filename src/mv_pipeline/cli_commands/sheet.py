@@ -13,6 +13,7 @@ def _sheet_parser(commands):
                             "A .json with the cells is written beside it")
     sheet.add_argument("--at", type=float, nargs="+", help="times in seconds (not together with --events)")
     sheet.add_argument("--cuts", metavar="JSON|auto", help="show shot centers from inspect cuts JSON or detect them in this video")
+    sheet.add_argument("--cuts-out", metavar="JSON", help="with --cuts auto, also save an inspect cuts report beside the sheet")
     sheet.add_argument("--guides", action="store_true", help="overlay a 10 percent grid in original frame coordinates (see --units)")
     sheet.add_argument("--events", type=Path, help="timeline.json; frames at line starts, flashes, seams and VFX cues (not with --at)")
     sheet.add_argument("--every", type=float, metavar="S", help="add a frame every S seconds from 0 (alone, or with --at / --events / --count)")
@@ -42,7 +43,13 @@ def sheet_command(args):
     if getattr(args, "brief", False) and isinstance(result, dict):
         made = result.get("sheet") or result.get("video") or result.get("path")
         size = result.get("size")
-        return f"{made}" + (f"（{result['cells']} コマ・{size[0]}x{size[1]}）" if "cells" in result and size else "")
+        text = f"{made}" + (f"（{result['cells']} コマ・{size[0]}x{size[1]}）" if "cells" in result and size else "")
+        if "cut_report" in result:
+            cuts = result["cut_report"]
+            tags = " ".join(f"{k}={cuts[k] or 'unknown'}" for k in ("pix_fmt", "range", "matrix", "primaries", "transfer"))
+            text += (f" {cuts['json']}（{cuts['shots']} ショット・元 {cuts['width']}x{cuts['height']} "
+                     f"{cuts['frames']} コマ {cuts['fps']} fps {tags}）")
+        return text
     return result
 
 
@@ -51,7 +58,7 @@ def _sheet(args):
     split = lambda value: tuple(v.strip() for v in value.split(",") if v.strip())  # noqa: E731
     labels = split(args.labels) if args.labels else None
     if args.out.suffix.lower() == ".mp4":
-        if args.guides or args.cuts:
+        if args.guides or args.cuts or args.cuts_out is not None:
             raise PipelineError("--guides・--cuts は一覧画像のときだけ使えます")
         if args.at or args.events or args.every is not None or args.count is not None or args.crop:
             raise PipelineError("並べた動画（.mp4 の --out）には --at・--events・--every・--count・--crop は使えません")
@@ -59,7 +66,7 @@ def _sheet(args):
     if args.height is not None or args.audio != 1 or args.crf != 20:
         raise PipelineError("--height・--audio・--crf は並べた動画（.mp4 の --out）だけで使えます")
     if args.also:
-        if args.cuts is not None:
+        if args.cuts is not None or args.cuts_out is not None:
             raise PipelineError("--cuts は動画 1 本のときだけ使えます")
         if args.events:
             raise PipelineError("段で並べるシート（--with）には --events は使えません")
@@ -69,4 +76,4 @@ def _sheet(args):
         raise PipelineError("--labels は --with と一緒に使ってください")
     return sheet.build(args.source, args.out, args.at, args.events, args.fps, split(args.backgrounds), args.cell_width, args.columns,
                        split(args.kinds), args.font, every=args.every, count=args.count, crop=args.crop, units=args.units,
-                       cuts=args.cuts, guides=args.guides)
+                       cuts=args.cuts, guides=args.guides, cuts_out=args.cuts_out)

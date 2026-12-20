@@ -133,9 +133,13 @@ class VideoShot:
     def frame(self, local_t):
         from . import camera
         from .assets import _crop_resize
-        from .color import to_linear, to_srgb8
-        plate = to_linear(_crop_resize(self.source_frame(local_t), self.box, self.plate_size or self.size))
-        return to_srgb8(camera.warp_with_depth(plate, self.path.matrix(local_t, 1.0), self.size, None, None))
+        from .color import to_srgb8, video_to_linear
+        plate = _crop_resize(self.source_frame(local_t), self.box, self.plate_size or self.size)
+        matrix = self.path.matrix(local_t, 1.0)
+        # 補間が無いコマでは RGB8 の全階調が往復しても変わらない。復号キャッシュは渡さない。
+        if camera.can_skip_warp(plate, matrix, self.size):
+            return plate.copy()
+        return to_srgb8(camera.warp(video_to_linear(plate), matrix, self.size))
 
     def close(self):
         self.frames.close()

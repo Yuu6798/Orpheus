@@ -117,10 +117,10 @@ uv run --no-sync mv song projects/final --from projects/try --lyrics timings.edi
 既存作品 1 本で演出の位置を変えたとき、修正した 1 秒の外で差が出たのは、全編の再符号化で 96 コマ、前後の区間を再利用すると 0 コマでした。[比較条件と結果](docs/evaluations.md#既存動画の再仕上げ)
 
 ```sh
-uv run mv sheet pv.mp4 --cuts auto --guides --units px --out centers.png
+uv run mv sheet pv.mp4 --cuts auto --cuts-out cuts.json --guides --units px --out centers.png --brief
 ```
 
-各ショットの中央を元の画素座標で確認できます。途中の処理を個別に使う場合は次の入口があります。
+カット表と中央コマの座標一覧を一度に保存し、元の色タグも確認できます。`mv fx timeline render` も `--brief` で警告を全件残したまま出力を短くできます。[作成時間と入出力の実測](docs/evaluations.md#既存動画の再仕上げにかかる時間と入出力)
 
 | やりたいこと | 使う機能 | 合成素材で確認した範囲 |
 |---|---|---|

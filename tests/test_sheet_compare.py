@@ -58,6 +58,24 @@ def test_comparison_does_not_replace_the_input_or_lose_the_previous_video(tmp_pa
     assert not list(tmp_path.glob(".sheet-*"))
 
 
+def test_video_pair_reports_errors_in_input_order(tmp_path, monkeypatch):
+    paths = [tmp_path / name for name in ("a.mp4", "b.mp4")]
+    for path in paths:
+        path.touch()
+    out = tmp_path / "rows.png"
+    out.write_bytes(b"previous")
+
+    def reject(path, fps):
+        raise PipelineError(f"cannot read {path.name}")
+
+    monkeypatch.setattr(sheet, "describe_source", reject)
+    for first, second in (paths, paths[::-1]):
+        with pytest.raises(PipelineError, match=f"cannot read {first.name}"):
+            sheet.build_rows([first, second], out, at=[0])
+        assert out.read_bytes() == b"previous"
+        assert not out.with_suffix(".json").exists()
+
+
 def test_rows_put_each_video_on_its_own_row(tmp_path):
     a = _clip(tmp_path / "before.mp4", 12, 12, (64, 48), 200)
     b = _clip(tmp_path / "after.mp4", 12, 12, (64, 48), 40)
