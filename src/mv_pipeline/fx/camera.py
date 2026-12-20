@@ -39,6 +39,7 @@ import numpy as np
 
 from . import timeline
 from .assets import to_screen
+from .coordinates import project_edge
 
 
 @dataclass(frozen=True)
@@ -235,8 +236,13 @@ def screen_box(path, t, box):
     matrix = path.matrix(t, 1.0).astype(np.float64)
     plate_w, plate_h = path.plate or path.size
     (u0, v0), (u1, v1) = to_screen(path.box, box[0], box[1]), to_screen(path.box, box[2], box[3])
-    x = lambda u: (matrix[0, 0] * (u * plate_w - 0.5) + matrix[0, 2] + 0.5) / path.size[0]  # noqa: E731
-    y = lambda v: (matrix[1, 1] * (v * plate_h - 0.5) + matrix[1, 2] + 0.5) / path.size[1]  # noqa: E731
+
+    def x(u):
+        return project_edge(u, plate_w, path.size[0], matrix[0, 0], matrix[0, 2])
+
+    def y(v):
+        return project_edge(v, plate_h, path.size[1], matrix[1, 1], matrix[1, 2])
+
     return [x(u0), y(v0), x(u1), y(v1)]
 
 

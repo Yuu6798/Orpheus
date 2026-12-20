@@ -3,6 +3,7 @@
 from PIL import Image
 
 from ..fx import draft_input
+from ..fx.coordinates import ratio
 from ..fx.sequence_spec import load_timeline
 from ..io import PipelineError, atomic_json, sha256
 from ..validate import require
@@ -18,7 +19,7 @@ def _keys(source, size, move, length, fps):
     require(length > 1 or move == "hold", "1コマのカットでは hold を指定してください")
     for p in (0,) if move == "hold" else (0, 1):
         scale, tx, ty = draft_input.camera_matrix(source, size, move, p)
-        center = [(((width - 1) / 2 - tx) / scale + 0.5) / sw, (((height - 1) / 2 - ty) / scale + 0.5) / sh]
+        center = [ratio(((width - 1) / 2 - tx) / scale, sw), ratio(((height - 1) / 2 - ty) / scale, sh)]
         keys.append({"t": p * (length - 1) / fps, "center": center, "zoom": scale / max(width / sw, height / sh)})
     return keys
 
@@ -137,23 +138,29 @@ def compile_board(
     auto_place=False,
     min_contrast=None,
     caption_rescue=None,
+    panel_section=False,
+    panel_gap_s=None,
 ):
-    require(caption_rescue is None or auto_place, "--caption-rescue には --auto-place が必要です")
+    draft_input.check_placement(auto_place, min_contrast, caption_rescue, panel_section, panel_gap_s)
     require(font or not auto_place, "--auto-place には --font が必要です")
-    require(min_contrast is None or auto_place, "--min-contrast には --auto-place が必要です")
     require(integer(render_seed, "--render-seed") < 2**32, "--render-seed は32ビットの符号なし整数です")
     with new_directory(out) as tmp:
         material = tmp / "material"
         fades = _transitions(board, xfade_frames)
+        report = delivery.preflight(ledger, board, audio, provisional)
+        pending = not report["ready"]
+        grid, sync = score.bind(board, grid_path, hits_path)
+        music = board["music"]
+        dance_notes = []
+        job = None
+        if dance or dance_target is not None:
+            # Fail before staging images or measuring captions on an unusable clock.
+            job, sync["dance"] = score.dance_job(music, grid, sync["events"], dance_notes)
         if font:
-            result = delivery.draft(ledger, board, audio, material, font, provisional, fades=fades)
-            pending = result["provisional"]
+            delivery.write_draft(ledger, board, audio, material, font, report, fades=fades)
         else:
-            report = delivery.preflight(ledger, board, audio, provisional)
-            pending = not report["ready"]
             material.mkdir()
             delivery.write_cuts(ledger, board, audio, material, report, fades=fades)
-        grid, sync = score.bind(board, grid_path, hits_path)
         pulses = []
         if accent_pulse is not None:
             pulses = score.pulse_sections(board, sync["events"], fades, accent_pulse)
@@ -169,16 +176,16 @@ def compile_board(
 
             _, placement = apply(
                 draft_input.prepare(material), tmp, threshold=4.5 if min_contrast is None else min_contrast,
-                rescue=caption_rescue,
+                rescue=caption_rescue, panel_section=panel_section, panel_gap_s=panel_gap_s,
             )
-        music = board["music"]
-        if dance or dance_target is not None:
-            job, sync["dance"] = score.dance_job(music, grid, sync["events"])
+        if job is not None:
+            warnings.extend(dance_notes)
             if dance_target is not None:
                 from .dance_target import attach
 
                 sync["dance"]["target"] = attach(
-                    job, dance_target, board["brief"].get("size", [1280, 720]), tmp, sync["dance"]["frames"]
+                    job, dance_target, board["brief"].get("size", [1280, 720]), tmp, sync["dance"]["frames"],
+                    shots=shots, take_frames=sync["dance"]["take_frames"],
                 )
             atomic_json(tmp / "job.json", job)
         atomic_json(tmp / "sync.json", {"fps": music["fps"], "frames": music["frames"], "shots": shots, **sync})
@@ -210,6 +217,7 @@ def compile_board(
         "xfades": len(fades),
         "provisional": pending,
         "warnings": len(warnings),
+        **({"dance_notes": dance_notes} if dance_notes else {}),
         "excluded_hits": len(sync["excluded"]),
         "round_trip": True,
         "suggested_fx_applied": bool(pulses),

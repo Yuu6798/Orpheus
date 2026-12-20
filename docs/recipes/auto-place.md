@@ -39,3 +39,30 @@ uv run --no-sync mv fx draft MATERIAL VIDEO --layout CHOICES/auto-layout.json --
 - `review` の行は `placement.json` で `missing` と各候補の `review_at` を調べます。`overlap` と `contrast` は問題が大きいサンプルのカットとコマ（0始まり）、`sweep` は前景の通過範囲に入ったカットと原画です。左右分割では `columns` に左側・右側の順に記録します。通常サイズの横書きが収まらない場合に限り、試写用の代替位置が `preview` に残ることがあります。`review` のままなので必ず見直します。どの文字組みでも描けない場合は歌詞を分けてください。
 
 **保護範囲を作るときは**、人物に加えて、残したい題字や発光文字も含めます。題字が途中で消えるなら、その時刻でカットを区切り、題字のない絵に切り替えます。顔の推定や装飾の自動認識はしません。
+
+## 連続する歌詞の暗帯を揃える
+
+暗い帯が1行だけ現れるのを避けたいときに使います。`--auto-place` と `--caption-rescue panel` または `fit-panel` を指定したうえで、次のどちらかを選びます。`mv story prepare` と `mv story compile` でも同じ指定ができます。
+
+| 指定 | まとめる条件 |
+| --- | --- |
+| `--panel-section` | 歌詞の `section` が同じ名前で連続する行。空欄や名前のない行は除く |
+| `--panel-gap-s 1.5` | 前の字幕の終了から次の字幕の開始までの空きが、表示コマに換算して1.5秒以内の行。名前のない行同士も対象。0なら空白コマがない行のみ |
+
+```sh
+uv run --no-sync mv fx draft MATERIAL GROUPED --sheet-only --placement-pages --auto-place --caption-rescue fit-panel --panel-gap-s 1.5 --brief
+uv run --no-sync mv fx draft MATERIAL VIDEO --layout GROUPED/auto-layout.json --review --brief
+```
+
+同じ組で1行でも帯が必要なら、ほかの行にも帯を敷きます。楽節名の変化、手動の指定、要確認行、帯を敷いたときのコントラスト下限が不足する行で区切ります。位置や改行、2段組み、文字の大きさは変えません。行の隙間には帯を描きません。指定がなければ従来どおり行ごとに決めます。
+
+`placement.json` の `panel_grouping` で統一した組数 `groups` と追加行数 `added` を確認できます。追加した行の `panel_from` は帯が必要だった最初の行 ID、`panel_skip` は楽節名なしやコントラスト不足で対象外にした理由です。空きの上限を広げると長い区間がつながります。[33行の実曲での比較](../evaluations.md#字幕と振付と時刻の受け渡し)では、帯を増やす量と、切り替えを減らす効果に差がありました。
+
+| まとめ方 | 帯付きの行 | 曲全体で帯の有無が変わった回数 |
+| --- | ---: | ---: |
+| 指定なし | 12 | 7 |
+| `--panel-section`（推定した区間名を仮に入力） | 13 | 6 |
+| `--panel-gap-s 1.5` | 25 | 2 |
+| `--panel-gap-s 2` | 33 | 0 |
+
+楽節単位で揃えると、この例では帯を1行追加して同じ楽節内の切り替えがなくなりました。曲全体で帯の出入りを減らしたければ、空き時間を少しずつ広げて比較します。

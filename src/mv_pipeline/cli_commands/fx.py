@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from ..io import PipelineError
-from . import _progress, _require_fx
+from . import _caption_placement_args, _progress, _require_fx
 
 
 def _fx_parser(commands):
@@ -31,11 +31,7 @@ def _fx_parser(commands):
     draft.add_argument("material", type=Path, help="カット表、歌詞、画像と PCM WAV のあるフォルダー")
     draft.add_argument("out", type=Path, help="素材の外にある出力先")
     draft.add_argument("--font", type=Path, help="書体ファイル（省略時は素材内の fonts/ に 1 つ置く）")
-    draft.add_argument("--auto-place", action="store_true",
-                       help="保護枠・前景アルファと背景のコントラストから未指定行の字幕位置を下書きする")
-    draft.add_argument("--caption-rescue", choices=("fit", "panel", "fit-panel"),
-                       help="--auto-place で残った行に四隅と、画面に応じた字組み（fit）・背景帯（panel）または両方を試す")
-    draft.add_argument("--min-contrast", type=float, help="--auto-place の最小コントラスト比（既定 4.5）")
+    _caption_placement_args(draft)
     draft.add_argument("--layout", type=Path,
                        help="字幕位置（行別 line_placements は vertical-right/vertical-left も可）、placements、保護枠 avoid/source_avoid の JSON")
     draft.add_argument("--compare-layouts", nargs="+", metavar="LAYOUT",
@@ -260,6 +256,7 @@ def fx_command(args):
             placement_map=args.placement_map, placement_pages=args.placement_pages, show_cues=args.show_cues,
             motion_sheet=args.motion_sheet, cut_sheet=args.cut_sheet,
             auto_place=args.auto_place, min_contrast=args.min_contrast, caption_rescue=args.caption_rescue,
+            panel_section=args.panel_section, panel_gap_s=args.panel_gap_s,
         )
         if args.brief or args.show_cues:
             from ..fx import draft_summary
@@ -268,6 +265,10 @@ def fx_command(args):
                 choice = result["auto_placement"]
                 brief += (f"\n字幕の初期配置 {choice['selected']} 行・手動 {choice['manual']} 行・要確認 {choice['review']} 行"
                           f"（{choice['layout']} / {choice['report']}）")
+                if grouping := choice.get("panel_grouping"):
+                    brief += f"\n暗帯を {grouping['groups']} 区間で統一し、{grouping['added']} 行に追加"
+                    if grouping["unlabelled"]:
+                        brief += f"（楽節名なし {grouping['unlabelled']} 行は対象外）"
                 if choice["review_ids"]:
                     brief += "\n要確認の行 " + " ".join(choice["review_ids"])
                     if choice["review"] > len(choice["review_ids"]):

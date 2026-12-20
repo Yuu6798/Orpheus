@@ -131,6 +131,7 @@ class Job:
             "friction",
             "quality_weight",
             "quality_mode",
+            "framing",
         }
         if unknown := set(self.spec) - allowed:
             raise ValueError(f"unknown job fields: {sorted(unknown)}")
@@ -221,6 +222,12 @@ class Job:
             if self.body.ankle_height != 0.112:
                 raise ValueError("the fitted foot profile currently requires an ankle height of 0.112 m")
         self.camera = Camera(*self.spec["camera"], self.spec["pixels"]) if "camera" in self.spec else None
+        if "framing" in self.spec:
+            if not self.anticipate or self.mode != "generate" or not self.camera or "profile" not in inputs:
+                raise ValueError("framing requires a 0.3 generate job with camera and target profile")
+            from .framing import validate
+
+            validate(self.spec["framing"], self.camera)
 
     def inventory(self):
         return {name: sha256(file) for name, file in self.files.items()}

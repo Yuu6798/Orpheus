@@ -175,6 +175,13 @@ def run(job: Job, out: Path, *, frames=False, reference=None):
         target, report["retarget"] = retarget(
             m, job.load("bind"), profile, anticipate=job.anticipate, loop=job.loop, camera=camera
         )
+        if "framing" in job.spec:
+            from .framing import advise
+
+            framing = report["retarget"].get("wrist_alignment", {}).get("framing")
+            if framing is None:
+                raise ValueError("framing requires wrist and clavicle alignment")
+            framing["advice"] = advise(job.spec["framing"], camera, target)
         report["retarget"]["pelvis"] = "anticipated" if job.anticipate else "legacy"
         hashes["target"] = state_hash(target)
         report["target_anchors"] = anchors(m, target["points"], target["names"].tolist())

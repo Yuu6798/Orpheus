@@ -1,5 +1,6 @@
 """Audio records are reusable without loading librosa during story edits."""
 
+import math
 from fractions import Fraction
 
 from ..audio import features, grid
@@ -27,6 +28,21 @@ def clock(samples, rate, fps):
     }
 
 
+def beat_frame(t, fps):
+    """Nearest frame to a JSON second, with the same decimal ties-to-even rule as FX."""
+    value = t * fps
+    # Only near a tie can parsing and multiplying a float change the rounded result.
+    if abs(value % 1 - 0.5) <= 2 * math.ulp(value):
+        return round(Fraction(str(t)) * fps)
+    return round(value)
+
+
+def beat_frames(times, timing, *, marker=beat_frame):
+    """Nearest on-frame markers. Events use their containing frame instead."""
+    rounded = (marker(t, timing["fps"]) for t in times)
+    return sorted({frame for frame in rounded if frame < timing["frames"]})
+
+
 def _beats(record, h, length):
     require(
         record.get("schema_version") == grid.SCHEMA
@@ -43,7 +59,12 @@ def _beats(record, h, length):
         "拍は音源内の昇順で指定してください",
     )
     down = record.get("downbeats")
-    require(isinstance(down, list) and all(t in beats for t in down), "小節頭の記録を確認してください")
+    positions = set(beats)
+    require(
+        isinstance(down, list) and all(type(t) in (int, float) and t in positions for t in down)
+        and all(a < b for a, b in zip(down, down[1:])),
+        "小節頭の記録を確認してください。拍時刻を重複なく昇順で指定します",
+    )
     return beats, down
 
 
@@ -77,8 +98,8 @@ def analyze(audio, out, fps=30, grid_path=None, bpm_min=60, bpm_max=180, *, stru
             "channels": channels,
             "beat_source": "grid" if grid_path else ("estimated" if record else "unavailable"),
             "grid": record,
-            "beat_frames": sorted({round(t * fps) for t in beats if round(t * fps) < timing["frames"]}),
-            "downbeat_frames": sorted({round(t * fps) for t in down if round(t * fps) < timing["frames"]}),
+            "beat_frames": beat_frames(beats, timing),
+            "downbeat_frames": beat_frames(down, timing),
             "onset": values["onset"],
             "rms": values["rms"],
             "high_band_hz": [min(4000, high * 0.75), high],

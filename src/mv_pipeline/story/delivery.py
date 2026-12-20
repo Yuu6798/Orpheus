@@ -74,6 +74,11 @@ def write_cuts(ledger, board, audio, tmp, report, *, frozen=(), fades=None):
 
 def draft(ledger, board, audio, out, font, provisional=False, *, freeze_frame=(), fades=None):
     report = preflight(ledger, board, audio, provisional)
+    return write_draft(ledger, board, audio, out, font, report, freeze_frame=freeze_frame, fades=fades)
+
+
+def write_draft(ledger, board, audio, out, font, report, *, freeze_frame=(), fades=None):
+    """Like write_cuts, consume the check performed on the same inputs by preflight."""
     brief = board["brief"]
     music = board["music"]
     require(brief.get("lyrics"), "歌詞付き下書きには時刻付きの歌詞が必要です")

@@ -190,6 +190,57 @@ def test_singing_cli_stays_opt_in_and_preserves_human_edits(tmp_path, capsys):
     assert read_json(out / "timing.json")[1]["mora"] == manual
 
 
+def test_vowel_review_locates_unweighted_boundaries_without_changes_or_extra_clips(tmp_path, capsys):
+    wav, path, out = tmp_path / "mix.wav", tmp_path / "words.json", tmp_path / "out"
+    wav.write_bytes(_wav(np.zeros(16000 * 3)))
+    words = [
+        {"text": "青い", "reading": "あおい", "t": 0},
+        {"text": "キー", "t": 0.6},
+        {"text": "声", "reading": ["ko", "e", "e"], "t": 1.0},
+        {"text": "おう", "mora_weights": [2, 1], "t": 1.6, "end": 2.2},
+    ]
+    rows = [{"text": "青いキー声おう", "words": words},
+            {"text": "あお", "words": words, "mora": [["a", 2.2, 2.4], ["o", 2.4, 3]]}]
+    atomic_json(path, rows)
+
+    def run(source, dest, flag="--singing-snap"):
+        assert cli.main(["--response-json", "mora-draft", str(source), "--audio", str(wav),
+                         flag, "--out", str(dest)]) == 0
+        return json.loads(capsys.readouterr().out)["result"], read_json(dest / "review.json")
+
+    result, report = run(path, out)
+    info = result["acoustic_snap"]
+    assert info["vowel_words"] == 3 and info["vowel_boundaries"] == 5
+    assert info["moved"] == 0 and info["retained"] == 6 and "vowel_review" not in info
+    assert not report["clips"] and not report["issues"] and not list(out.glob("*.wav"))
+    assert report["acoustic_snap"]["vowel_review"] == [
+        {"line": 1, "word": 1, "different": [1, 2]},
+        {"line": 1, "word": 2, "same": [1]},
+        {"line": 1, "word": 3, "different": [1], "same": [2]},
+    ]
+    assert read_json(out / "timing.json") == draft(rows)[1]
+    other, plain = run(path, tmp_path / "acoustic", "--acoustic-snap")
+    assert "vowel_words" not in other["acoustic_snap"] and "vowel_review" not in plain["acoustic_snap"]
+    for word in report["lines"][0]["words"][:3]:
+        word["mora_weights"] = [1, 2] if word["text"] == "キー" else [1, 2, 1]
+    edited, again = tmp_path / "edited.json", tmp_path / "rerun"
+    atomic_json(edited, report)
+    fixed, reread = run(edited, again)
+    assert "vowel_review" not in reread["acoustic_snap"]
+    assert fixed["weighted_words"] == 4 and fixed["acoustic_snap"]["reasons"] == {"mora_weights": 6}
+    assert [m[2] for m in read_json(again / "timing.json")[0]["mora"][:3]] == pytest.approx([0.15, 0.45, 0.6])
+
+
+def test_vowel_check_is_word_local_even_if_too_short_to_snap():
+    with wave.open(io.BytesIO(_wav(np.zeros(16000))), "rb") as source:
+        engine = Snap(source, singing=True)
+        sounds = ["a", "n", "i", "Q", "u", "ko", "u", "se", "i", "kya", "a"]
+        edges = [i / 20 for i in range(len(sounds) + 1)]
+        assert engine.align(2, 4, sounds, edges, False) == edges
+        assert engine.vowel_review == [{"line": 2, "word": 4, "different": [6, 8], "same": [10]}]
+        assert engine.summary()["reasons"] == {"short": 10}
+
+
 @pytest.mark.parametrize("singing", [True, False])
 def test_explicit_note_ratios_split_only_the_declared_word_and_take_priority(singing):
     row = {"text": "きってきって", "words": [

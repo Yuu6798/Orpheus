@@ -14,6 +14,7 @@ from PIL import Image, ImageFont, ImageOps
 from ..caption_layout import glyph_audit, require_glyphs
 from ..io import PipelineError, read_json_file, safe_path, sha256
 from ..validate import require
+from .coordinates import project_edge
 
 ZOOM_DELTA = 0.07
 PAN_TRAVEL = 0.05
@@ -79,13 +80,17 @@ def project_source_boxes(
     source_w, source_h = source_size
     s0, tx0, ty0 = camera_matrix(source_size, size, move, progress_start)
     s1, tx1, ty1 = camera_matrix(source_size, size, move, progress_end)
+
+    def x(u):
+        return project_edge(u, source_w, width, s0, tx0), project_edge(u, source_w, width, s1, tx1)
+
+    def y(v):
+        return project_edge(v, source_h, height, s0, ty0), project_edge(v, source_h, height, s1, ty1)
+
     projected: list[tuple[float, float, float, float]] = []
     for sl, st, sr, sb in boxes:
-        sx0, sy0, sx1, sy1 = sl * source_w, st * source_h, sr * source_w, sb * source_h
-        ox0 = min((s0 * sx0 + tx0) / width, (s1 * sx0 + tx1) / width)
-        oy0 = min((s0 * sy0 + ty0) / height, (s1 * sy0 + ty1) / height)
-        ox1 = max((s0 * sx1 + tx0) / width, (s1 * sx1 + tx1) / width)
-        oy1 = max((s0 * sy1 + ty0) / height, (s1 * sy1 + ty1) / height)
+        ox0, oy0 = min(x(sl)), min(y(st))
+        ox1, oy1 = max(x(sr)), max(y(sb))
         left, top = max(0.0, min(1.0, ox0)), max(0.0, min(1.0, oy0))
         right, bottom = max(0.0, min(1.0, ox1)), max(0.0, min(1.0, oy1))
         if left < right and top < bottom:
@@ -104,6 +109,7 @@ class Line:
     chorus: bool
     placement: str | None = None
     style: str | None = None
+    section: str | None = None
 
 
 @dataclass(frozen=True)
@@ -155,6 +161,18 @@ def _seconds(value, field):
     require(type(value) in (int, float) and value >= 0 and (type(value) is int or math.isfinite(value)),
             f"{field} は 0 以上の有限の数値で指定してください")
     return Fraction(str(value))
+
+
+def check_placement(auto, threshold, rescue, panel_section, panel_gap_s):
+    require(threshold is None or auto, "--min-contrast には --auto-place が必要です")
+    require(rescue is None or auto, "--caption-rescue には --auto-place が必要です")
+    require(rescue in (None, "fit", "panel", "fit-panel"), "--caption-rescue の指定を確認してください")
+    if panel_section or panel_gap_s is not None:
+        require(rescue in ("panel", "fit-panel"),
+                "暗帯の統一には --auto-place と --caption-rescue panel または fit-panel が必要です")
+    if panel_gap_s is not None:
+        require(not panel_section, "--panel-section と --panel-gap-s は別々に指定してください")
+        _seconds(panel_gap_s, "--panel-gap-s")
 
 
 def _rows(data, field):
@@ -311,8 +329,10 @@ def _lines(data, fps, frames, duration, placements, styles=None):
         start = math.ceil(start_s * fps)
         end = min(math.ceil(end_s * fps), frames)
         require(start < end, f"{key} の区間内に表示できるコマがありません")
+        section = row.get("section")
         lines.append(Line(key, text, float(start_s), float(end_s), start, end,
-                          row.get("section") == "chorus", placements.get(key), (styles or {}).get(key)))
+                          section == "chorus", placements.get(key), (styles or {}).get(key),
+                          (section.strip() or None) if isinstance(section, str) else None))
     unknown = set(placements) - {line.id for line in lines}
     require(not unknown, f"配置に未知の歌詞行があります: {', '.join(sorted(unknown))}")
     lines.sort(key=lambda line: line.start)

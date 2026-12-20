@@ -526,6 +526,79 @@ def test_rescue_portrait_short_edge_is_opt_in_and_round_trips(draft_inputs, tmp_
         draft.prepare(material, font=font, layout=out / "auto-layout.json")
 
 
+@pytest.mark.parametrize("opts,added", [
+    ({"panel_section": True}, 1), ({"panel_gap_s": 0.2}, 1), ({"panel_gap_s": 0.1999}, 0), ({}, 0),
+])
+def test_panel_grouping_uses_display_gaps_and_round_trips(draft_inputs, tmp_path, opts, added):
+    material, out, font = draft_inputs
+    Image.new("RGB", (144, 96), "white").save(material / "images/blue.png")
+    layout = tmp_path / "faces.json"
+    atomic_json(layout, {"avoid": {key: [[0, 0.43, 1, 1]] for key in ("first", "second")}})
+    # 10 fps. 0.21 seconds of input gap leave exactly two blank frames.
+    atomic_json(material / "lyrics.json", {"lines": [
+        {"id": "a", "text": "Hi", "start_s": 0, "end_s": 0.5, "section": "verse"},
+        {"id": "b", "text": "Hi", "start_s": 0.51, "end_s": 0.99, "section": "hook"},
+        {"id": "c", "text": "Hi", "start_s": 1.2, "end_s": 2, "section": "hook"},
+    ]})
+    result = draft.render(material, out, font=font, layout=layout, auto_place=True,
+                          caption_rescue="fit-panel", sheet_only=True, **opts)
+    report = json.loads((out / "placement.json").read_text("utf8"))
+    assert report["counts"] == {"selected": 3, "manual": 0, "review": 0}
+    if opts:
+        assert result["auto_placement"]["panel_grouping"] == report["panel_grouping"]
+        assert report["panel_grouping"]["added"] == added
+    else:
+        assert "panel_grouping" not in report and "panel_grouping" not in result["auto_placement"]
+    assert report["lines"][1].get("panel_from") == ("c" if added else None)
+    plan = draft.prepare(material, font=font, layout=out / "auto-layout.json")
+    assert [line.style for line in plan.lines] == [None, "panel" if added else None, "panel"]
+    assert [line.placement for line in plan.lines] == ["top"] * 3
+    assert [(line.start, line.end) for line in plan.lines] == [(0, 5), (6, 10), (12, 20)]
+
+
+def test_grouping_is_local_and_retains_typesetting_across_repeated_names():
+    from fractions import Fraction
+    from types import SimpleNamespace
+
+    from mv_pipeline.fx.draft_input import Line
+    from mv_pipeline.fx.draft_placement import _unify_panels
+
+    def run(gap):
+        names = ["s", "s", "s", "s", "s", "s", "s", "s", "s", None, None, "s"]
+        lines = [Line(str(i), "Test", 0, 1, 2 * i, 2 * i + 1, i == 7, section=name) for i, name in enumerate(names)]
+        rows = [dict(id=line.id, status="selected") for line in lines]
+        for i in (1, 6, 9):
+            rows[i].update(style="panel", panel_contrast_floor=7.07)
+        rows[0].update(style="third")
+        rows[2].update(status="manual", style="panel")
+        rows[4].update(status="review")
+        rows[5].update(style="portrait")
+        plan = SimpleNamespace(lines=lines, motion="flow", fps=Fraction(30000, 1001))
+        return rows, _unify_panels(plan, rows, 6, gap)
+
+    rows, stats = run(None)
+    assert stats == {"mode": "section", "groups": 2, "added": 2, "unlabelled": 2, "low_contrast": 1}
+    assert [r.get("style") for r in rows] == [
+        "third-panel", "panel", "panel", None, None, "portrait-panel", "panel", None, None, "panel", None, None,
+    ]
+    assert rows[7]["panel_skip"] == "low_contrast" and rows[9]["panel_skip"] == "unlabelled"
+    assert run(0.03336)[1]["added"] == 0
+    rows, stats = run(0.03337)
+    assert stats["added"] == 3 and rows[10]["panel_from"] == "9"
+    assert "style" not in rows[11]
+
+
+@pytest.mark.parametrize("opts", [
+    {"panel_section": True, "caption_rescue": "fit"}, {"panel_section": True, "panel_gap_s": 1},
+    {"panel_gap_s": -0.1}, {"panel_gap_s": float("nan")}, {"panel_gap_s": float("inf")}, {"panel_gap_s": True},
+])
+def test_panel_grouping_rejects_invalid_options_before_publication(draft_inputs, opts):
+    material, out, font = draft_inputs
+    with pytest.raises(PipelineError, match="--panel-|--caption-rescue"):
+        draft.render(material, out, font=font, auto_place=True, **{"caption_rescue": "panel", **opts})
+    assert not (out / "placement.json").exists()
+
+
 def test_rescue_requires_explicit_selection_and_known_styles(draft_inputs, tmp_path):
     material, out, font = draft_inputs
     with pytest.raises(PipelineError, match="--auto-place"):
