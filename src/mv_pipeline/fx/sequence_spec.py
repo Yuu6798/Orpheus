@@ -7,11 +7,15 @@ import math
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..io import PipelineError, read_json_file, safe_path, sha256, spec_error, spec_version
 from . import spec as fxspec
+
+if TYPE_CHECKING:
+    from .sequence_audio import AudioFeatures
 
 SCHEMA_VERSION = "fx-timeline/0.2"
 
@@ -75,6 +79,7 @@ class Timeline:
     warnings: tuple
     specs: tuple           # ショットごとの fx の Spec（data["shots"] と同じ順。動画のショットは None）
     source_schema: str = SCHEMA_VERSION    # ファイルに書いてあった版（data の schema_version は読んだ後の正規形の版）
+    features: "AudioFeatures | None" = None
 
     def resolve(self, rel):
         return safe_path(self.base_dir, rel)
@@ -166,7 +171,13 @@ def parse_timeline(raw, base_dir, path=None, digest=""):
     warnings = _validate(data, specs) + fxspec.look_warnings(look)
     if data["audio"]:
         safe_path(base_dir, data["audio"]["path"])
-    return Timeline(data=data, base_dir=base_dir, path=path, sha256=digest, warnings=tuple(warnings), specs=specs, source_schema=version)
+    features = None
+    if "features" in raw:
+        from . import sequence_audio
+        features = sequence_audio.load(raw["features"], base_dir, data["audio"], duration)
+        data["features"] = features.record
+    return Timeline(data=data, base_dir=base_dir, path=path, sha256=digest, warnings=tuple(warnings), specs=specs,
+                    source_schema=version, features=features)
 
 
 def _without_audio(sp):

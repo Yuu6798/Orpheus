@@ -97,6 +97,16 @@
         }
       ]
     },
+    "features": {
+      "description": "mv audio features の JSON。offset_s は音声の中で timeline の 0 秒に当たる位置（既定は audio.offset_s、音声なしは 0）",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "offset_s": {"type": "number", "minimum": 0}
+      }
+    },
     "audio": {
       "type": "object",
       "required": [

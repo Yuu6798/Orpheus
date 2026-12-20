@@ -230,6 +230,12 @@ class Context:
         shot = self.data["shots"][index]
         return self.view(index, shot["offset_s"] + (t - shot["start"]))
 
+    def audio_at(self, t):
+        """timeline の秒 → 結び付けた音の bass・mid・high・rms・onset の辞書。"""
+        if self.timeline.features is None:
+            raise PipelineError("ctx.audio_at には timeline の features.path が必要です")
+        return self.timeline.features.at(t)
+
     def frame(self, t):
         layers, dim, flash = plan_frame(self.data, t)
         burning = burn_at(self.data, t)
@@ -329,6 +335,9 @@ def plan_text(path):
     out, pulse = data["output"], data["pulse"]
     lines = [f"# {timeline.source_schema}  {out['width']}x{out['height']} {out['fps']:g}fps {data['duration_s']:g} 秒  ショット {len(data['shots'])}"
              f"  look {'あり' if data['look'] else 'なし'}  音声 {data['audio']['path'] if data['audio'] else 'なし'}"]
+    if timeline.features is not None:
+        ref = timeline.features.record
+        lines.append(f"features: {ref['path']} {ref['fps']:g}fps {ref['frames']} コマ offset {ref['offset_s']:g} 秒")
     if pulse is not None:
         where = "全体" if pulse["sections"] is None else "、".join(f"{a:.3f}-{b:.3f}" for a, b in pulse["sections"])
         lines.append(f"拍の脈: zoom +{pulse['amount'] * 100:g}%（減り方 {pulse['decay']:g}/秒）  区間 {where}")
@@ -400,6 +409,8 @@ def render_run(path, out=None, start=0.0, duration=None, scale=1.0, force=False,
                "start": start, "duration": length, "frames": n_frames, "size": list(size), "scale": float(scale), "libraries": libraries}
     if effects is not None:
         payload["hooks"] = effects.record["sha256"]
+    if timeline.features is not None and audio_path is not None and payload["audio"] != timeline.features.record["source_sha256"]:
+        raise PipelineError("fx timeline: features の検証後に元音源が変わりました")
     key = runs.content_key_for("timeline", payload)
     out = (Path(out) if out else timeline.base_dir / "fx_runs").resolve()
     has_faces = any((sp.data["faces"] if sp is not None else shot["faces"]) for shot, sp in zip(data["shots"], timeline.specs))
@@ -420,7 +431,7 @@ def render_run(path, out=None, start=0.0, duration=None, scale=1.0, force=False,
             interval={"start": start, "duration": length, "fps": fps, "frames": n_frames},
             output={"size": list(size), "scale": float(scale), "crf": data["output"]["crf"]},
             look="applied" if data["look"] else "absent", faces=None, hooks=None if effects is None else effects.record,
-            variants={}, grid=None, warnings=[])
+            variants={}, grid=None, warnings=[], **({"features": data["features"]} if "features" in data else {}))
         run.save()
         run.log(f"timeline start key={key} shots={len(data['shots'])} start={start:g} duration={length:g} frames={n_frames} "
                 f"size={size[0]}x{size[1]}" + (f" hooks={effects.record['path']}" if effects else ""))

@@ -1103,6 +1103,25 @@ cv2 は使わない。複数の静止画から歌詞付きの縦の短い動画�
 
 ### 演出の hooks（火・空と天気・明かり）
 
+音に合わせるときは `mv audio features song.wav --fps 24 --out features.json` を実行し、
+timeline のトップに `"features": {"path": "features.json"}` を加える（0.1・0.2）。
+`prepare(ctx)` と `final(img, t, ctx)` の `ctx.audio_at(t)` は `bass`・`mid`・`high`・`rms`（0〜1.35）と
+`onset`（0〜1）を返す。例は低音で赤、高音で青を足すフック。
+
+```python
+def final(img, t, ctx):
+    sound = ctx.audio_at(t)
+    img[..., 0] += 12 * sound["bass"]
+    img[..., 2] += 18 * sound["high"]
+    return img
+```
+
+`t` は部分描画でも timeline 全体の秒。音源の `audio.offset_s` を自動で足し、特徴量の fps で線形補間する。
+最終標本から音源の終端までは最後の値を使う。音声を後で付けるなら `audio` を省略し、
+`features.offset_s` で開始位置を指定できる（既定 0）。両方あるときは開始位置と音源の SHA-256 を照合する。
+全尺を覆わない配列や異常値は plan で止める。特徴量ファイルの SHA-256 は再利用のキーと manifest に入る。
+フックに配列を写したり、フックの中でファイルを読み込んだりする必要はない。
+
 作品ごとの演出（炎・火の粉・刃の火・灯・稲光・雨など）は、timeline のスキーマには入れず、Python の hooks で掛ける（dance の仕上げの hooks と同じ考え。
 演出の値は作品ごとで、種類も多いため）。部品は公開の `mv_pipeline.fx.fire`・`sky`・`accent`・`particles`。
 見本は `examples/fx/fire_hooks.py`（火）・`examples/fx/sky_hooks.py`（空と天気・明かり）・`examples/fx/particles_hooks.py`（粒）で、どれもデモの timeline 用。
