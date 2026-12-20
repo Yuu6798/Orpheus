@@ -34,6 +34,7 @@ from .draft_input import (
     VERTICAL,
     Plan,
     camera_matrix,
+    check_placement,
     prepare,
     prepare_candidates,
     requested_line_ids,
@@ -743,6 +744,7 @@ def render(
     motion="flow", compare_layouts=None, guides=False, review=False, place_lines=None, show_lines=None,
     encode_preset="medium", placement_map=False, placement_pages=False, show_cues=False, motion_sheet=False,
     cut_sheet=False, auto_place=False, min_contrast=None, caption_rescue=None,
+    panel_section=False, panel_gap_s=None,
 ):
     """Stage and verify privately, then replace only the named outputs under a project lock."""
     started = time.monotonic()
@@ -771,8 +773,7 @@ def render(
         names = (*names, LYRIC_SHEET)
     if cut_sheet:
         names = (*names, CUT_SHEET)
-    require(min_contrast is None or auto_place, "--min-contrast には --auto-place が必要です")
-    require(caption_rescue is None or auto_place, "--caption-rescue には --auto-place が必要です")
+    check_placement(auto_place, min_contrast, caption_rescue, panel_section, panel_gap_s)
     if auto_place:
         from . import draft_placement
         require(compare_layouts is None, "--auto-place と --compare-layouts は別に指定してください")
@@ -809,9 +810,10 @@ def render(
         staged = Path(directory)
         placement = None
         if auto_place:
-            plan, placement = draft_placement.apply(plan, staged, layout=layout,
-                                                   threshold=4.5 if min_contrast is None else min_contrast,
-                                                   rescue=caption_rescue)
+            plan, placement = draft_placement.apply(
+                plan, staged, layout=layout, threshold=4.5 if min_contrast is None else min_contrast,
+                rescue=caption_rescue, panel_section=panel_section, panel_gap_s=panel_gap_s,
+            )
         if sheet_only and (guides or placement_map):
             with _placement_pool(plan, placement_pages) as pool:
                 preview = _render_guided_sheet(

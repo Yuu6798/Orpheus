@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from ..validate import require
+from . import _caption_placement_args
 
 
 def _story_parser(commands, *, expand=True):
@@ -150,10 +151,7 @@ def _story_parser(commands, *, expand=True):
     compile_cmd.add_argument("--accent-pulse", type=float, help="accent の拍に加える FX の寄り（0超〜0.2。hits 指定時は強打の近傍だけ）")
     compile_cmd.add_argument("--render-seed", type=int, default=0, help="描画用の基準シード。構成と配役には影響しない")
     for cmd in (prepare, compile_cmd):
-        cmd.add_argument("--auto-place", action="store_true", help="保護枠・前景アルファと背景のコントラストで字幕位置を下書き")
-        cmd.add_argument("--caption-rescue", choices=("fit", "panel", "fit-panel"),
-                         help="--auto-place で残った行に四隅と、画面に応じた字組み（fit）・背景帯（panel）または両方を試す")
-        cmd.add_argument("--min-contrast", type=float, help="--auto-place の最小コントラスト比（既定 4.5）")
+        _caption_placement_args(cmd)
     draft = add(
         "draft",
         "検査済み絵コンテを mv fx draft 用の素材・カット表・歌詞表に変換する",
@@ -320,7 +318,7 @@ def story_command(a):
                              hits_path=a.hits, dance=a.dance, dance_target=a.dance_target, render_seed=a.render_seed,
                              xfade_frames=a.xfade_frames,
                              auto_place=a.auto_place, min_contrast=a.min_contrast, accent_pulse=a.accent_pulse,
-                             caption_rescue=a.caption_rescue)
+                             caption_rescue=a.caption_rescue, panel_section=a.panel_section, panel_gap_s=a.panel_gap_s)
     if action == "draft":
         from ..story.delivery import draft
 

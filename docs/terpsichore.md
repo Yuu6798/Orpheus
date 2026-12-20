@@ -141,6 +141,19 @@ uv run --no-sync --project tools/terpsichore terpsichore verify projects/shot/b
 
 `report.json` の `retarget.wrist_alignment.from_actor` で左右別のずれと最大のコマを調べる。腕を伸ばし切っても届かないコマの数は三次元目標が `beyond_reach_frames`、撮影画角での目標が `beyond_ray_reach_frames`。原本の推定がずれていれば補正後もずれるため、目視記録との比較には別に `audit` を使う。手の重なり、肘と衣装の干渉も確認する。
 
+### 画角を変えて試す
+
+`mv story compile --dance-target` の [`framing` 設定](story.md#腕や袖が見切れるとき)を使うと、移植後の `report.json` に `retarget.wrist_alignment.framing.advice` が加わる。`take_frames` は元の振付の先頭を0とする半開区間。曲の前後の余りを除いた範囲だけで求める。`whole_edit` を使えばカットごとの急な画角の変化を避けられる。`shots` は変更が必要な箇所を探すときに使う。
+
+既存の `framing.target.wrists.first_frame` などは、余りを含むテイク全体で1から数えた位置。編集上のコマ番号は `first_frame − 1 − take_frames[0]` で求める。例えば `[52, 292)` を切り出す場合、テイクの53コマ目が編集の0コマ目、292コマ目が239コマ目。最初の見切れが切り出しの外にあれば、編集範囲での見切れは `advice.whole_edit` で確認する。
+
+| 試す案 | `target.json` の `camera` に入れる値 | 注意点 |
+| --- | --- | --- |
+| `zoom_out` | 1番目の焦点距離を `focal_px`、3番目の地平線を `horizon_px` に置き換える | カメラの傾きを保つため、両方を一緒に変更する。`percent` は焦点距離の短縮率 |
+| `move_back` | 5番目の距離を `distance_m` に置き換える | `extra_m` は元の位置からの後退量。距離の変更で手首の目標線が変わり、再計算すると姿勢も変わり得る |
+
+片方ずつ別の出力先で再変換・実行し、画面端と衣装を確認する。`outside_frames` は画面外、`unsafe_frames` は指定余白への侵入も含む。`max_excess_px` がしきい値以下なら調整案は出ない（しきい値0のときは右端・下端ちょうどの点も調整対象）。`unavailable` があれば中心位置や投影面を確認する。計算対象は移植した上腕・前腕・手と指の関節中心のみ。画角を決めたら背景、字幕、袖、ほかの人物を含めて試写する。
+
 ### 手が衣装に入る
 
 カメラから見ると手首が合っていても、奥行きが違えば指先が裾を通り抜ける。骨格の `verify` が成功しても衣装は未検査（`garment_status: not_checked`）。`camera`、`world`、`none` のすべてで、衣装付きの MP4 を渡す前に次の手順を使う。

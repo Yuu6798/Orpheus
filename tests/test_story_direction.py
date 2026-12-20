@@ -1,6 +1,7 @@
 """Local director, cast references, source geometry and executable handoffs."""
 
 import json
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -243,7 +244,14 @@ def test_compile_replays_boundaries_clocks_and_assets(rehearsal, ledger, tmp_pat
     assert receipt["board"] == b["digest"] and not receipt["suggested_fx_applied"]
     assert all(sha256(out / p) == h for p, h in receipt["files"].items())
     sync = load(out / "sync.json")
-    assert sync["dance"]["take_frames"] == [52, 292]
+    # The first beat at 0.25 s belongs to frame 7, with nearest marker 8. Generation
+    # backfills a whole bar, then trims [52,292) out of a 20-beat, 300-frame take.
+    assert sync["dance"] == {"frames": 300, "take_frames": [52, 292], "max_beat_error_frames": 0.5}
+    assert sync["events"]["beats"][0] == {"t": 0.25, "frame": 7, "shot": b["shots"][0]["id"]}
+    assert load(out / "beats.json") == {"beats_s": beats, "downbeats": beats[::4]}
+    job = load(out / result["dance"])
+    assert job["fps"] == [30, 1] and job["score"]["beats"] == len(job["score"]["accents"]) == 20
+    assert job["score"]["bpm"] == 120
     assert [x["frame"] for x in sync["events"]["onsets"]] == [119, 120]
     assert result["excluded_hits"] == 1 and sync["excluded"][0]["reason"] == "shift_past_end"
     assert sync["events"]["onsets"][0]["shot"] != sync["events"]["onsets"][1]["shot"]
@@ -396,6 +404,8 @@ def test_story_compile_stages_a_relocatable_dance_target_or_nothing(rehearsal, l
         {"profile": "../brief.json"}, {"bind": "tune.json"}, {"profile_sha256": None},
         {"bind_sha256": "0" * 64}, {"camera": [1, 1, 1, 1, False]}, {"camera": [0, 1, 1, 1, 1]},
         {"camera": [10**400, 1, 1, 1, 1]}, {"pixels": [180, 320]}, {"pixels": [320.0, 180]}, {"send": 1},
+        {"framing": None}, {"framing": {"margin_px": 90}}, {"framing": {"margin_px": -1}},
+        {"framing": {"margin_px": 4, "threshold_px": False}}, {"framing": {"margin": 0.1}},
     ]:
         atomic_json(spec, {**target, **broken})
         assert cli.main(args) == 1
@@ -421,6 +431,29 @@ def test_story_compile_stages_a_relocatable_dance_target_or_nothing(rehearsal, l
     for key, name in job["inputs"].items():
         assert settings[key] == sha256(copy / name) == receipt["files"][name]
     assert str(tmp_path) not in str(job)
+    assert "framing" not in job
+
+    # One job with trim and shot durations, without a second cut list or an extra sidecar.
+    atomic_json(spec, {**target, "framing": {"margin_px": 8}})
+    hinted = tmp_path / "hinted"
+    compile_board(ledger, boards.read_board(board), wav, hinted, grid_path=g, dance_target=spec, provisional=True)
+    updated = load(hinted / "job.json")
+    # The separate Terpsichore suite executes this exact contract with a synthetic bind.
+    golden = Path(__file__).resolve().parents[1] / "tools/terpsichore/tests/data/story_job.json"
+    assert updated == load(golden)
+    framing = updated.pop("framing")
+    assert updated == job
+    assert framing["offset_frames"] == 52 and framing["threshold_px"] == 0 and framing["margin_px"] == 8
+    assert [v["id"] for v in framing["shots"]] == [s["id"] for s in load(copy / "sync.json")["shots"]]
+    assert [v["frames"] for v in framing["shots"][:2]] == [90, 30]
+    cursor = framing["offset_frames"]
+    for piece, cut in zip(framing["shots"], load(copy / "sync.json")["shots"], strict=True):
+        assert cursor == 52 + cut["start"]
+        cursor += piece["frames"]
+        assert cursor == 52 + cut["end"]
+    assert cursor == 292
+    assert load(hinted / "sync.json")["dance"]["take_frames"] == [52, 292]
+    assert load(hinted / "compile.json")["files"].keys() == receipt["files"].keys()
 
 
 @pytest.mark.parametrize(

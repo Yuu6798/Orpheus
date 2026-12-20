@@ -533,6 +533,23 @@ uv run --no-sync mv fx draft projects/story/jobs/material projects/story/caption
 - `--accent-pulse 0.01` を付けると、強調候補の拍に FX タイムラインで最大1%のズームを加えます。打点ファイルも指定した場合は、前後100ミリ秒以内かつ同じカット内の重なりが終わった後に強打がある拍だけです。静止指定、固定区間、重なり中、口の座標がある画像、寄りが許可されていない箇所を除きます。結果は `sync.json` の `pulses` で確認できます。字幕下書きは元のカメラを使います。発光などの意味が一意に決まらない FX は提案として残します。
 - `--font` と `--auto-place` を併用すると [保護枠と明るさによる字幕配置](recipes/auto-place.md)の `auto-layout.json` と `placement.json` を出力します。`mv fx draft` に `--layout projects/story/jobs/auto-layout.json` を渡して試写します。`mv story prepare --auto-place` の場合は従来の `layout.json` に反映し、`sheet/placement.json` に測定値を残します。どちらも `--caption-rescue fit` で四隅と画面に合わせた字組み（縦長画面での縮小や横長画面での2段組みなど）、`panel` で四隅と暗い帯、`fit-panel` で両方を許可できます。
 
+### 編集するファイルと単位
+
+配置を微調整したいときは、採用する配置を `--layout` に渡します。`prepare` は配置案を `layout.json` 一つにまとめます。従来の保存済み `sheet/auto-layout.json` もそのまま読めます。`compile` の出力は `compile.json` に指紋が残るため、手直しする配置は出力先の外へコピーして使います。
+
+| 直したいもの | 編集する入力 | 出力で確認するもの |
+| --- | --- | --- |
+| 登場人物・画像の取り違え | `world.json` の修正を台帳に提案し、採用する版を選ぶ | `material/bindings.json` のカット ID、画像 ID と依存先。参照情報がある場合に出力 |
+| 演出・カット・歌詞の時刻 | `brief.json` または `edits.json` で計画を作り直す | `sync.json` の `shots` と `events`、`material/cuts.json` と `timeline.json` |
+| 字幕の位置と暗帯 | `prepare` の `layout.json`、`compile` と `fx draft` の `auto-layout.json`。`line_placements` と `line_styles` は一緒に扱う | `placement.json` の測定値と未決定の理由。`prepare` では `sheet/placement.json` |
+| 振付と画角 | 拍表や `target.json` を修正して別の場所へ再変換 | `job.json` は振付の実行用。`sync.json` の `dance.take_frames` は編集に使う区間。`compile.json` は変換時の入力と出力の照合用 |
+
+- **時間**　`beats_s` と `downbeats` は原音の先頭からの秒。映像は0始まりで開始を含み終了を含みません。カットや拍の目印は最近接コマに丸め、ちょうど中間なら偶数側を選びます。`events` はその時刻を含むコマに記録します。例えば30 fps の2.05秒は61.5コマなので、目印は62、所属は61です。新しい拍の目印と振付の強調位置には JSON から読み込んだ秒の十進表記を使います。保存済みの拍と小節頭が両方とも旧版の丸めにだけ一致する場合は、旧版の位置で再現します。字幕は開始秒・終了秒の両方をコマに換算して切り上げます。曲末で目印が映像尺を越える場合は採用せず、端数部分のイベントは最終コマに対応させます。
+- **画像**　`faces` と `source_avoid` は EXIF 回転後の原画、`avoid` は出力画面の左・上・右・下を0〜1で示します。原画幅 `W` に対する比率 `u` は、画素中心が整数の座標で `u × W − 0.5` です。`mouth-track.json` の先頭列は出力コマ番号、その後は出力の中心 x・y と幅（px）、角度（度）です。正規化した幅に0.5画素の補正は加えません。
+- **暗帯**　`--caption-rescue panel` または `fit-panel` と一緒に、同名の楽節で揃える `--panel-section` か、表示の空きで区切る `--panel-gap-s` を指定できます。[暗帯を揃える手順](recipes/auto-place.md#連続する歌詞の暗帯を揃える)を参照してください。
+
+[境界の回帰テスト](../tests/test_story_boundaries.py)で、回転原画からの字幕・FX・口元の位置、秒からコマへの変換、出力を読み直した配置を照合します。振付の[合成ジョブ](../tools/terpsichore/tests/data/story_job.json)は、書き出す側で値を比較し、受け取る側で実行します。
+
 ### 振付の生成と切出し
 
 ```sh
@@ -541,6 +558,12 @@ uv run --project tools/terpsichore terpsichore verify projects/story/take
 ```
 
 `--dance` には 40〜220 BPM の一定テンポと拍が必要です。小節頭があればその位相を使い、拍ごとの立ち上がりや近くの打点から強度を置きます。整数拍の全体を生成し、`sync.json` の `dance.take_frames` にある開始コマ以上・終了コマ未満を元映像と対応させます。拍のずれが半コマを超える場合や全体が 3〜36,000 コマに収まらない場合は変換を中止します。FX だけ作るときは `--dance` を省けます。[Terpsichore](terpsichore.md) は別環境です。実写の観測や衣装の検査は別工程です。
+
+**曲末の減速や拍子変更がある場合**　振付では一定の時計で再現できる範囲を先に確認します。生成側の `job.json` は整数拍です。例えば30 fps、120 BPM、240コマ、先頭の小節頭が0.25秒なら、20拍分の300コマを生成し、`[52, 292)` を使います。
+
+- 拍が半コマを超えてずれると、最初の拍番号（1始まり）、原音の秒、カット ID、最大のずれを表示します。小節頭の位置が拍子に合わない場合は、最初に矛盾する小節頭を示します。どちらも画像の複製や字幕配置の前に停止します。
+- 任意の `period_s` は1拍の秒数、`phase_s` は最初の拍の秒数です。BPM からの周期、先頭の拍とのずれをそれぞれ半コマ以内にします。`downbeat_phase` は拍番号を0から数え、`beats_per_bar` で割った余りです。小節頭を毎小節記録できない場合は、その区間の拍子変更を検証できません。
+- 等間隔で生成した推定格子では実演の速度変化が分かりません。`estimated: true` や小節頭が疎な場合の注意点は CLI の `dance_notes` と `compile.json` の `warnings` に残ります。変化がある箇所は音源を一定テンポ・同じ拍子の区間に分け、各区間の先頭から測った拍表と絵コンテで再変換します。FX を先に作る場合は `--dance` と `--dance-target` を省きます。自動分割や音源の伸縮はしません。
 
 移植先のリグが用意できているときは `--dance-target` を使います。`--dance` を含む指定です。
 
@@ -564,6 +587,18 @@ uv run --project tools/terpsichore terpsichore verify projects/story/rig-take
 - `bind` と `profile` はこの設定ファイルのあるフォルダーからの相対パスです。`bind_sha256` と `profile_sha256` でファイルを固定できます。基本42骨と `followers`・`panels` の追加骨、静止位置、足裏、プロファイルを確認します。[移植の入力仕様](../tools/terpsichore/README.md)を参照してください。
 - `profile.json` の `wrist_alignment` を `camera` にした場合は `camera` と `pixels` が必須です。画角は焦点距離（px）、高さ（m）、地平線 y（px）、光軸中心 x（px）、距離（m）の順です。`pixels` は絵コンテと同じ幅・高さです。映像からの推定は行いません。`world` と `none` では両方省略できます。
 - `target/bind.npz` と `target/profile.json` をジョブの横に複製し、`sync.json` の `dance.target` に指紋を記録します。リグを含む出力一式は非公開で保管します。変換はここまでで `executed` は `false` です。実行後の数値は移植先の `report.json`、衣装は[別の全コマ検査](terpsichore.md)で確かめます。
+
+### 腕や袖が見切れるとき
+
+鎖骨の補正を有効にし、校正済みのカメラを使うときは、`target.json` に次のような `framing` を加えると、移植後にカメラの調整案が出ます。
+
+```json
+{"framing": {"margin_px": 27, "threshold_px": 1}}
+```
+
+`margin_px` は関節中心と画面端の間に残したい余白です。`threshold_px` はその余白を何 px 超過したら提案を出すかを表します。省略すると0です。上の値は[1体で試した例](evaluations.md#字幕と振付と時刻の受け渡し)です。衣装に合わせて調整してください。
+
+実行後に `report.json` の `retarget.wrist_alignment.framing.advice` を開きます。`whole_edit` は曲の範囲に共通の案、`shots` は調整や確認が必要なカットです。`zoom_out` の焦点距離と地平線を組で使うか、`move_back` の距離に変更するかを選びます。自動適用はありません。袖や指先の外形は画角の計算に含まれません。[再計算と確認の手順](terpsichore.md#画角を変えて試す)に従って実際のモデルでも確認してください。
 
 ## 映像を測る（`mv story evidence`）
 

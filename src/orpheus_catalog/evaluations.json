@@ -7401,6 +7401,265 @@
         "全身の接触・全時刻を対象にした連続衝突判定・他の実リグでの精度"
       ],
       "source": "docs/evaluations.md の「縦型動画で字幕と発音と振付を合わせる」。非公開素材・歌詞・リグ・試写ファイル・個別の記録はリポジトリ外。"
+    },
+    {
+      "id": "eval.story.boundaries.2026-12-20",
+      "date": "2026-12-20",
+      "recorded_on": "2026-12-20",
+      "kind": "records_review",
+      "question": "カット・字幕・口元は同じ座標や時刻を使うか。暗帯を揃えるとき、振付で画角を変えるときの効果と限界は何か。",
+      "targets": [
+        "mv.story.prepare",
+        "mv.story.compile",
+        "mv.fx.draft",
+        "mv.mora-draft",
+        "workflow.terpsichore"
+      ],
+      "design": "変更前 c4ad9fe2 と比較。保護枠は合成条件で原画の寸法、表示寸法、移動を変更。保存済みの3曲4テイクで字幕と発音時刻を再計算し、同じリグ1体の2テイクで余白と画角を変更した。別に実演の小節頭を使った減速と拍子変更の2区間で変換を試した。合成の一定速度3,264入力も、分数で計算した切り出しと整数拍に照合した。1ミリ秒刻みの時刻と半コマの近傍で拍の目印を十進数の偶数丸めと比べた。",
+      "results": [
+        {
+          "metric": "box_max",
+          "label": "合成条件で画面内の字幕保護枠と FX 顔枠の最大座標差",
+          "unit": "px",
+          "stat": "max",
+          "without": 10.913597163,
+          "with": 0.001011433
+        },
+        {
+          "metric": "box_half",
+          "label": "画面内の22,098件のうち枠の座標差が0.5 px を超えた件数",
+          "unit": "件",
+          "stat": "count",
+          "without": 9982,
+          "with": 0
+        },
+        {
+          "metric": "box_visibility",
+          "label": "合成26,040件で画面内外が独立した計算と一致しない件数",
+          "unit": "件",
+          "stat": "count",
+          "without": 4,
+          "with": 0
+        },
+        {
+          "metric": "panel_switch",
+          "label": "33行の曲で隣接行の暗帯の有無が変わる回数。未指定と空き1.5秒以内での統一",
+          "unit": "回",
+          "stat": "count",
+          "without": 7,
+          "with": 2
+        },
+        {
+          "metric": "panel_added",
+          "label": "同じ曲で帯を付けた行",
+          "unit": "行",
+          "stat": "count",
+          "without": 12,
+          "with": 25
+        },
+        {
+          "metric": "panel_in_run",
+          "label": "同じ曲で空き1.5秒以内の切り替え",
+          "unit": "回",
+          "stat": "count",
+          "without": 5,
+          "with": 0
+        },
+        {
+          "metric": "panel_geometry",
+          "label": "3曲4テイクで暗帯統一後も位置と字組みを保った行",
+          "unit": "行",
+          "stat": "count",
+          "n": 83,
+          "value": 83
+        },
+        {
+          "metric": "panel_in_section",
+          "label": "33行の曲で仮の楽節名が同じ隣接行の切り替え。指定なしと楽節ごとの統一",
+          "unit": "回",
+          "stat": "count",
+          "without": 1,
+          "with": 0
+        },
+        {
+          "metric": "panel_all_sections",
+          "label": "同じ仮の楽節名を使ったときの曲全体の切り替え",
+          "unit": "回",
+          "stat": "count",
+          "without": 7,
+          "with": 6
+        },
+        {
+          "metric": "panel_section_lines",
+          "label": "同じ仮の楽節名を使ったときの帯付きの行",
+          "unit": "行",
+          "stat": "count",
+          "without": 12,
+          "with": 13
+        },
+        {
+          "metric": "vowel_edges",
+          "label": "仮の読みを含む4テイクで表示した語内の連母音候補",
+          "unit": "境界",
+          "stat": "count",
+          "value": 126
+        },
+        {
+          "metric": "retained_mora",
+          "label": "同じ試験で時刻を保ったモーラ",
+          "unit": "モーラ",
+          "stat": "count",
+          "n": 1077,
+          "value": 1077
+        },
+        {
+          "metric": "lip_frames",
+          "label": "各テイクで口形配列が一致した出力の総コマ数",
+          "unit": "コマ",
+          "stat": "count",
+          "value": 16775
+        },
+        {
+          "metric": "outside_a",
+          "label": "腕・袖の対象頂点が画面外に出たコマ。元の画角と関節の余白27 px の焦点距離案",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 228,
+          "with": 0
+        },
+        {
+          "metric": "outside_b",
+          "label": "別テイクで同じ比較",
+          "unit": "コマ",
+          "stat": "count",
+          "without": 243,
+          "with": 0
+        },
+        {
+          "metric": "outside_zero_a",
+          "label": "同じ姿勢で余白0 px の焦点距離案を採用したときの見切れ",
+          "unit": "コマ",
+          "stat": "count",
+          "n": 960,
+          "value": 47
+        },
+        {
+          "metric": "outside_zero_b",
+          "label": "別テイクで同じ余白0 px の見切れ",
+          "unit": "コマ",
+          "stat": "count",
+          "n": 960,
+          "value": 53
+        },
+        {
+          "metric": "dance_rejected",
+          "label": "小節頭に基づく減速または拍子変更の2区間で振付変換を中止した区間",
+          "unit": "区間",
+          "stat": "count",
+          "without": 2,
+          "with": 2
+        },
+        {
+          "metric": "dance_location",
+          "label": "中止時に矛盾する拍の番号・秒・カットを返した区間",
+          "unit": "区間",
+          "stat": "count",
+          "without": 0,
+          "with": 2
+        },
+        {
+          "metric": "fx_without_dance",
+          "label": "同じ2区間で振付を省き FX を変換できた区間",
+          "unit": "区間",
+          "stat": "count",
+          "without": 2,
+          "with": 2
+        },
+        {
+          "metric": "clock_rejections",
+          "label": "一定速度3,264入力のうち、220 BPM を推定時に誤って拒否した件数",
+          "unit": "件",
+          "stat": "count",
+          "without": 8,
+          "with": 0
+        },
+        {
+          "metric": "sparse_clock",
+          "label": "同じ拍列で最初の小節頭の有無を変えた組のうち、両方変換できて切り出しや尺に差が出た組数",
+          "unit": "件",
+          "stat": "count",
+          "without": 154,
+          "with": 0
+        },
+        {
+          "metric": "bpm_clock",
+          "label": "BPM 明記と両端推定の組のうち、両方変換できて切り出しや尺に差が出た組数",
+          "unit": "件",
+          "stat": "count",
+          "without": 49,
+          "with": 0
+        },
+        {
+          "metric": "skipped_stage",
+          "label": "振付の変換を止めた2区間で素材の複製・タイムライン作成・字幕配置まで進んだ区間",
+          "unit": "件",
+          "stat": "count",
+          "without": 2,
+          "with": 0
+        },
+        {
+          "metric": "retained_clock",
+          "label": "元の同期表とジョブを維持した既存2曲のカット",
+          "unit": "カット",
+          "stat": "count",
+          "n": 124,
+          "value": 124
+        },
+        {
+          "metric": "event_mapping",
+          "label": "カット ID・コマを含む拍・小節頭・打点の記録が一致した件数",
+          "unit": "件",
+          "stat": "count",
+          "n": 4033,
+          "value": 4033
+        },
+        {
+          "metric": "take_examples",
+          "label": "振付側でも実行し総コマ数を確認した合成ジョブ",
+          "unit": "件",
+          "stat": "count",
+          "n": 20,
+          "value": 20
+        },
+        {
+          "metric": "decimal_clock",
+          "label": "1ミリ秒刻み、8通りの fps の80万件で拍の目印が十進数の最近接コマと異なる件数",
+          "unit": "件",
+          "stat": "count",
+          "without": 1058,
+          "with": 0
+        },
+        {
+          "metric": "half_clock",
+          "label": "半コマ近傍の9,000件で拍の目印が十進数の最近接コマと異なる件数",
+          "unit": "件",
+          "stat": "count",
+          "without": 1425,
+          "with": 0
+        }
+      ],
+      "headline": "合成条件で字幕と FX の枠の最大差は10.914 px から0.0011 px 未満。33行の1曲で帯の切り替えは7回から2回、帯付きは12行から25行。実リグ1体の2テイクで画角を広げると対象頂点の見切れはともに0コマ。",
+      "limitations": [
+        "暗帯が必要な行は1曲に集中。楽節名は2曲で推定区間を仮に使用。切り替え回数は隣接行の比較。演出の良し悪しは測っていない。",
+        "連母音は入力した読みから探す。909モーラは1行を1語とみなした試験。歌声との同期精度は測っていない。",
+        "画角は対象リグの関節を基準に求め、腕・袖の頂点で別途確認した。他のモデルや衣装、全身の見切れには一般化できない。",
+        "実演の注釈は小節頭。小節内は等分した。自動推定した等間隔の格子から実演の変速は判定できない。"
+      ],
+      "not_measured": [
+        "作品の採否、手直し時間、全工程のトークン数",
+        "実歌の発音正解との誤差、音源からの変拍子の自動検出、別のリグでの見切れ"
+      ],
+      "source": "docs/evaluations.md の「字幕と振付と時刻の受け渡し」。Schubert Winterreise Dataset 2.0 の出典と利用区間は同節。音源、歌詞、試写、リグは同梱しない。"
     }
   ]
 }

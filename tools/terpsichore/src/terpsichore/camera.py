@@ -31,6 +31,10 @@ class Camera:
         return np.array([self.focal, self.height, self.horizon, self.center, self.distance], float)
 
     def project(self, points):
+        return self.project_with_depth(points)[0]
+
+    def project_with_depth(self, points):
+        """Depth is the projection denominator. Moving back along Y adds the same distance to it."""
         tilt = (self.horizon - (self.pixels[1] - 1) * 0.5) / self.focal
         cos = (1 + tilt * tilt) ** -0.5
         x, y, z = np.moveaxis(points, -1, 0)
@@ -39,7 +43,7 @@ class Camera:
         if np.any(depth <= 1.0e-8):
             raise ValueError("joint at or behind the projection plane")
         ratio = self.focal / depth
-        return np.stack([self.center + x * ratio / cos, self.horizon + v * ratio / cos**2], -1)
+        return np.stack([self.center + x * ratio / cos, self.horizon + v * ratio / cos**2], -1), depth
 
     def inverse(self, xy, depth):
         """Unproject into a known Y plane. Depth must be provided or estimated separately."""

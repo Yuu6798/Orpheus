@@ -6,10 +6,26 @@ from fractions import Fraction
 
 from ..audio.hits import MAX_SHIFT_MS
 from ..audio.hits import SCHEMA as HITS
-from ..io import sha256
+from ..io import PipelineError, sha256
 from ..validate import require
 from .common import load
-from .music import _beats
+from .music import _beats, beat_frame, beat_frames
+
+
+def _legacy_frame(t, fps):
+    return round(t * fps)
+
+
+def _marker_clock(music, grid):
+    """Respect sealed analyses. Both marker tracks must match one and the same clock."""
+    tracks = (("beat_frames", "beats_s"), ("downbeat_frames", "downbeats"))
+    for marker in (beat_frame, _legacy_frame):
+        if all(
+            music[name] == beat_frames(grid[times], music, marker=marker)
+            for name, times in tracks if music.get("grid") is not None or music.get(name)
+        ):
+            return marker
+    raise PipelineError("絵コンテの beat_frames / downbeat_frames と一致しません")
 
 
 def _grid(music, grid_path):
@@ -19,16 +35,12 @@ def _grid(music, grid_path):
         return None
     require(isinstance(grid, dict), "grid の形式が不正です")
     beats, down = _beats(grid, music["audio_sha256"], music["samples"] / music["rate"])
-    require(all(type(t) in (int, float) for t in down) and down == sorted(set(down)), "小節頭は昇順にしてください")
     if original is not None:
         require(
             isinstance(original, dict) and beats == original.get("beats_s") and down == original.get("downbeats"),
             "絵コンテと異なる拍・小節頭です。採用した grid を指定してください",
         )
-    for name, times in (("beat_frames", beats), ("downbeat_frames", down)):
-        frames = sorted({round(t * music["fps"]) for t in times if round(t * music["fps"]) < music["frames"]})
-        if original is not None or music[name]:
-            require(music[name] == frames, f"絵コンテの {name} と一致しません")
+    _marker_clock(music, grid)
     return grid
 
 
@@ -151,7 +163,73 @@ def pulse_sections(board, events, fades, amount):
     return selected
 
 
-def dance_job(music, grid, events):
+_DANCE_HINT = (
+    "一定テンポ・同じ拍子の区間を音源と拍表ごと切り出すか、"
+    "--dance / --dance-target を外して FX だけ作成してください"
+)
+
+
+_HALF_FRAME = 0.500001  # Tolerance used to reject actual drift.
+_CLOCK_EPS = Fraction(1, 10**9)  # In frames, only for rounding serialized clock boundaries.
+
+
+def _whole_steps(frames, step_frames):
+    """An exact beat/bar must not acquire a whole extra interval from JSON float noise."""
+    return math.ceil((frames - _CLOCK_EPS) / step_frames)
+
+
+def _crop_frame(frames):
+    half = Fraction(round(2 * frames), 2)
+    return round(half if abs(frames - half) <= _CLOCK_EPS else frames)
+
+
+def _dance_start(grid, period, fps, events, notes):
+    beats, down = grid["beats_s"], grid["downbeats"]
+    bar = grid.get("beats_per_bar", 4)
+    require(type(bar) is int and 1 <= bar <= 32, "--dance の拍子を確認してください")
+    phase = grid.get("downbeat_phase", bisect_left(beats, down[0]) % bar if down else 0)
+    require(type(phase) is int and 0 <= phase < bar, "--dance の downbeat_phase は0始まりの小節内の拍番号です")
+    if not down:
+        notes.append("小節頭がないため拍子の変化は未確認です")
+        start = Fraction(str(beats[0]))
+        return start - _whole_steps(start * fps, period * fps) * period
+
+    # Sparse annotations can agree in phase without proving that the meter is constant.
+    for t in down:
+        index = bisect_left(beats, t)
+        if index % bar != phase:
+            raise PipelineError(
+                f"--dance の小節頭が拍子と一致しません。{bar}拍子、downbeat_phase={phase}（0始まり）、第{index + 1}拍"
+                f"（{t:.6f}秒、{events['beats'][index]['shot']}）が小節の途中です。{_DANCE_HINT}"
+            )
+    if len(down) < 2 or len(down) != len(range(phase, len(beats), bar)):
+        notes.append("小節頭が少ないため、記録のない区間の拍子は未確認です")
+    start = Fraction(str(down[0]))
+    return start - _whole_steps(start * fps, period * bar * fps) * period * bar
+
+
+def _dance_drift(grid, events, period, fps, first, offset):
+    beats = grid["beats_s"]
+    # Measure the actual generated take after the integer frame crop, including its phase error.
+    # One exact frame step for every beat. Divide once per observation, with no cumulative drift.
+    step = period * fps
+    num, den = step.numerator, step.denominator
+    origin = first * num - offset * den
+    errors = [abs((origin + i * num) / den - t * fps) for i, t in enumerate(beats)]
+    peak = max(errors)
+    if peak > _HALF_FRAME:
+        bad = next(i for i, error in enumerate(errors) if error > _HALF_FRAME)
+        worst = errors.index(peak)
+        basis = "指定BPM" if grid.get("bpm") is not None else "両端の拍から求めた平均BPM"
+        raise PipelineError(
+            f"--dance では{basis}と拍のずれが半コマを超えます。最初は第{bad + 1}拍"
+            f"（{beats[bad]:.6f}秒、{events['beats'][bad]['shot']}）で{errors[bad]:.6f}コマ、"
+            f"最大は第{worst + 1}拍（{beats[worst]:.6f}秒）で{peak:.6f}コマです。{_DANCE_HINT}"
+        )
+    return peak
+
+
+def dance_job(music, grid, events, notes):
     """Generate a whole-beat take, then identify the exact frame slice to use in the edit."""
     require(grid is not None, "--dance には一定テンポの grid が必要です")
     beats = grid["beats_s"]
@@ -159,35 +237,35 @@ def dance_job(music, grid, events):
     bpm = grid.get("bpm")
     if bpm is None:
         bpm = 60 * (len(beats) - 1) / (beats[-1] - beats[0])
-    require(type(bpm) in (int, float) and 40 <= bpm <= 220, "--dance は BPM 40〜220 に対応します")
+        # 143.99999999999997 would give the runner 163 frames instead of 162
+        # at a 162.5-frame tie. Preserve explicit BPM and genuine fractional tempi.
+        clean = round(bpm, 9)
+        if abs(bpm - clean) <= 1e-10:
+            bpm = clean
+    require(type(bpm) in (int, float) and 40 <= bpm <= 220, f"--dance は BPM 40〜220 に対応します。{_DANCE_HINT}")
+    if grid.get("estimated") is True:
+        notes.append("推定した一定間隔の拍と照合しました。実演のテンポ変化は未確認です")
     period = Fraction(60) / Fraction(str(bpm))
-    start = Fraction(str(beats[0]))
-    # Backfill to a bar start where possible. Never re-time the source audio.
-    if grid["downbeats"]:
-        start = Fraction(str(grid["downbeats"][0]))
-        bar = grid.get("beats_per_bar", 4)
-        require(type(bar) is int and 1 <= bar <= 32, "--dance の拍子を確認してください")
-        phase = bisect_left(beats, grid["downbeats"][0])
-        require(
-            all((bisect_left(beats, t) - phase) % bar == 0 for t in grid["downbeats"]),
-            "--dance の小節頭が拍子と一致しません",
-        )
-        start -= math.ceil(start / (period * bar)) * period * bar
-    else:
-        start -= math.ceil(start / period) * period
-    offset = round(-start * fps)
+    for key, ref, unit in (("period_s", float(period), "1拍の秒数"), ("phase_s", beats[0], "先頭拍の秒数")):
+        if key in grid:
+            value = grid[key]
+            require(type(value) in (int, float) and 0 <= value < math.inf
+                    and (key != "period_s" or value > 0) and ref - _HALF_FRAME / fps <= value <= ref + _HALF_FRAME / fps,
+                    f"--dance の {key}（{unit}）が拍表と一致しません。{ref:.6f}秒から半コマ以内で指定してください。{_DANCE_HINT}")
+    start = _dance_start(grid, period, fps, events, notes)
+    offset = _crop_frame(-start * fps)
     first = round((Fraction(str(beats[0])) - start) / period)
-    drift = max(abs(float((i + first) * period * fps - offset) - t * fps) for i, t in enumerate(beats))
-    require(drift <= 0.500001, "--dance では一定 BPM と拍のずれが半コマを超えます。grid を確認してください")
+    drift = _dance_drift(grid, events, period, fps, first, offset)
     stop = offset + music["frames"]
-    count = math.ceil(stop / (period * fps))
+    count = _whole_steps(stop, period * fps)
     frames = round(count * period * fps)
     require(3 <= frames <= 36000, "--dance の生成尺は 3〜36000 コマにしてください")
     accents = [0.0] * count
     downbeats = set(grid["downbeats"])
+    marker = _marker_clock(music, grid)
     for i, t in enumerate(beats, first):
         if 0 <= i < count:
-            frame = min(music["frames"] - 1, round(t * fps))
+            frame = min(music["frames"] - 1, marker(t, fps))
             accents[i] = min(1, max(music["onset"][frame], 0.75 if t in downbeats else 0))
     for key in ("strong", "onsets"):
         for hit in events.get(key, []):

@@ -56,10 +56,12 @@ def prepare(ledger, options, advice=None):
         atomic_json(positions, layout)
         sheet = fx.render(material, tmp / "sheet", sheet_only=True, placement_pages=True, layout=positions,
                           auto_place=options.auto_place, min_contrast=options.min_contrast,
-                          caption_rescue=options.caption_rescue)
+                          caption_rescue=options.caption_rescue, panel_section=options.panel_section,
+                          panel_gap_s=options.panel_gap_s)
         if "auto_placement" in sheet:
             choice = sheet["auto_placement"]
-            atomic_json(positions, load(tmp / "sheet" / choice["layout"]))
+            # A rehearsal has one editable layout. Keep only the measurement report under sheet/.
+            (tmp / "sheet" / choice["layout"]).replace(positions)
             choice.update(layout="layout.json", report="sheet/" + choice["report"])
         sheet["sheet"] = "sheet/" + Path(sheet["sheet"]).name
         # Keep per-line geometry, warnings and placement samples available off the console.
