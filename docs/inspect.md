@@ -90,6 +90,8 @@ uv run mv inspect init pv.mp4 --cuts cuts.json --out inspect
 `time_s`、`difference`。`shots` の範囲は `[start_frame, end_frame)`、`center_frame` は両端の平均の切り捨て。
 `start_s`・`end_s`・`center_s` は先頭からの秒。境界がなくても 1 ショットを返す。
 `--cuts cuts.json` は動画の SHA-256、コマ時刻、境界と中央の整合を照合する。手で修正する場合は従来の秒列・コマ列を渡す。
+カット候補は意図した編集かどうかを目で確認して使う。検品で 3 コマ以上続く異常候補はカットに重なっても要確認のまま残る。
+[合成素材での照合例](evaluations.md#動画の仕上げと打点の受け渡し)も参照。
 
 ## 設定（`inspect/0.1`）
 
