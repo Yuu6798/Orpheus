@@ -56,7 +56,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import TypedDict
 
-from . import media
+from . import media, process
 from .fx import probe
 from .io import PipelineError, atomic_json, read_json, run_captured, sha256
 from .io import same_file as _same_file  # 以前の名前
@@ -65,6 +65,7 @@ SCHEMA = "deliver-join/0.1"
 REVIEW_SCHEMA = "deliver-review/0.1"
 SPLIT_SCHEMA = "deliver-split/0.1"
 FADE_IN_S, FADE_OUT_S = 0.02, 0.25          # 実制作の仕上げと fx の書き出しの既定
+AAC_RATE, AAC_BLOCK = 48000, 1024
 REVIEW_LIMIT, REVIEW_TARGET = 28_000_000, 27_000_000      # 確認用: これ未満ならそのまま / 2 パスの目標（バイト）
 PART_BYTES = 25_000_000
 CMD_LINE_LIMIT = 8191                     # Windows の cmd が 1 行に読める字数（bat の行にも掛かる）
@@ -261,11 +262,44 @@ def _seconds(value, option: str) -> None:
         raise PipelineError(f"{option} に 0 以上の有限の秒数を指定してください")
 
 
-def _audio_filters(duration, fade_in, fade_out, tail_silence):
+def _fade_end(duration, fade_in, fade_out, tail_silence):
+    """指定は復号後の最小無音長。AAC の重なる 1 ブロックと MP4 の時刻丸め（1 ms）を見込む。"""
+    last = round(duration * AAC_RATE) - math.ceil(tail_silence * AAC_RATE)
+    end = max(0, ((last - AAC_RATE // 1000) // AAC_BLOCK - 1) * AAC_BLOCK)
+    if end < round(fade_in * AAC_RATE) + round(fade_out * AAC_RATE) or (not end and last > 0):
+        raise PipelineError("フェードと --tail-silence に AAC 用の余白を確保できません。合計を映像より 0.044 秒以上短くしてください")
+    return end
+
+
+def _silent_tail(master, channels, duration, fade_end, requested):
+    """全チャンネルが厳密にゼロの連続標本を数える。映像終端後の AAC の埋め草は含めない。"""
+    import numpy as np
+
+    if not channels:
+        raise PipelineError("--tail-silence の検証に必要な音声のチャンネル数を読めません")
+    total = round(duration * AAC_RATE)
+    args = [media.ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-i", str(master), "-map", "0:a:0",
+            "-af", f"atrim=start_sample={fade_end}:end_sample={total}", "-f", "f32le", "pipe:1"]
+    zeros = 0
+    with tempfile.TemporaryFile() as errors, process.Stream(args, stderr=errors) as reader:
+        while chunk := reader.read(8192 * channels * 4):
+            if len(chunk) % (channels * 4):
+                raise PipelineError("--tail-silence の復号標本が途中で途切れました")
+            samples = np.frombuffer(chunk, dtype="<f4").reshape(-1, channels)
+            active = np.flatnonzero(np.any(samples != 0, axis=1))
+            zeros = len(samples) - int(active[-1]) - 1 if active.size else zeros + len(samples)
+        if reader.wait():
+            errors.seek(0)
+            raise PipelineError(f"--tail-silence の復号に失敗しました: {errors.read().decode('utf-8', 'replace')[-300:]}")
+    if zeros < math.ceil(requested * AAC_RATE):
+        raise PipelineError(f"--tail-silence {requested:g} 秒に対し復号後の無音は {zeros / AAC_RATE:g} 秒です。音源の長さを確認してください")
+    return {"tail_silence_s": requested, "fade_end_s": fade_end / AAC_RATE, "verified_silence_s": zeros / AAC_RATE}
+
+
+def _audio_filters(duration, fade_in, fade_out, end):
     fades = [f"afade=t=in:st=0:d={float(fade_in)}"] if fade_in > 0 else []
-    if tail_silence:
+    if end is not None:
         # 出力の標本単位で指定する。ns=1 は直前の 1 標本を等倍で残し、指定位置から 0 にする。
-        end = round((duration - tail_silence) * 48000)
         length = min(end, max(1, round(fade_out * 48000)))
         fades.extend(["aresample=48000", "asetpts=N/SR/TB",
                       f"afade=t=out:ss={end - length}:ns={length}" if end else "volume=0"])
@@ -329,6 +363,7 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
         raise PipelineError(f"フェード（{fade_in:g} + {fade_out:g} 秒）が長さ {duration:g} 秒より長いです")
     if tail_silence and fade_in + fade_out + tail_silence > duration + 1e-9:
         raise PipelineError(f"フェードと --tail-silence の合計が映像の長さ {duration:g} 秒より長いです")
+    fade_end = _fade_end(duration, fade_in, fade_out, tail_silence) if tail_silence else None
     out.parent.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=".deliver-", dir=out.parent))       # 置き換えを同じドライブで行うため、出力の隣に作る
     commands = []
@@ -345,7 +380,7 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
             progress("[deliver] 3/4 " + ("音を付けて動画を作成" if audio is not None else "無音の動画を作成"))
         if audio is not None:
             sound = work / "audio.m4a"
-            fades = _audio_filters(duration, fade_in, fade_out, tail_silence)
+            fades = _audio_filters(duration, fade_in, fade_out, fade_end)
             _run(["-ss", f"{audio_start:.6f}", "-t", f"{duration:.6f}", "-i", Path(audio), *(["-af", ",".join(fades)] if fades else []),
                   "-c:a", "aac", "-b:a", "192k", "-ar", "48000", sound], commands)
             _run(["-i", video, "-i", sound, "-map", "0:v", "-map", "1:a", "-c", "copy", "-t", f"{duration:.6f}", "-movflags", "+faststart",
@@ -356,10 +391,13 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
             progress("[deliver] 4/4 動画を検査して保存")
         payload_sha = sha256(master)
         check = probe.check_video(master, fps=fps, frames=total, audio=audio is not None, audio_s=duration if audio is not None else None)
+        margin = {}
+        if fade_end is not None:
+            margin = _silent_tail(master, (check["audio"] or {}).get("channels"), duration, fade_end, tail_silence)
         record = {"schema_version": SCHEMA, "segments": records, "fps": fps, "frames": total, "duration_s": round(duration, 6),
                   "audio": None if audio is None else {"path": str(audio), "sha256": sha256(audio), "start_s": audio_start,
                                                        "duration_s": round(duration, 6), "fade_in_s": fade_in, "fade_out_s": fade_out,
-                                                       **({"tail_silence_s": tail_silence} if tail_silence else {}),
+                                                       **margin,
                                                        "codec": "aac 192k 48000Hz"},
                   "ffmpeg": _ffmpeg_info(), "commands": [[str(part) for part in command[1:]] for command in commands],
                   "master": {"path": str(out), "bytes": master.stat().st_size, "sha256": payload_sha},

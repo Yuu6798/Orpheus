@@ -16,7 +16,7 @@ def _deliver_parser(commands):
     join.add_argument("--fade-in", type=float, default=0.02, help="audio fade-in seconds (default 0.02)")
     join.add_argument("--fade-out", type=float, default=0.25, help="audio fade-out seconds (default 0.25)")
     join.add_argument("--tail-silence", type=float, default=0.0,
-                      help="seconds of silence after the fade, inside the video duration (requires --audio, default 0)")
+                      help="minimum seconds of digital silence after AAC decoding (allow 44 ms extra for fades, requires --audio, default 0)")
     join.add_argument("--force", action="store_true", help="overwrite a master whose contents differ")
     review = sub.add_parser("review-copy", help="small review copy: the master itself under the limit, else a 2-pass H.264 near the target")
     review.add_argument("master", type=Path)
