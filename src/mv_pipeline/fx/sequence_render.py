@@ -108,7 +108,8 @@ class VideoShot:
             raise PipelineError(f"fx timeline: shots[{index}].video.loop の終わり {loop['frames'][1]} が、動画の最後のコマ {last} を越えています")
         if loop is None:
             end = (video["offset_s"] + (length + tail) * video["speed"]) * self.fps
-            if end > last:
+            # end は描画範囲に含まない。等尺なら最後のコマ番号 + 1 で、素材不足ではない。
+            if end > self.frames.count + 1e-6:
                 held = (last / self.fps - video["offset_s"]) / video["speed"]
                 self.warnings.append(f"動画の最後のコマ {last} を越えて描くため、ショットの {max(held, 0.0):.2f} 秒から後は最後のコマのままです"
                                      + (f"（次のショットの {kind} の間も描く分を含む）" if tail else ""))
