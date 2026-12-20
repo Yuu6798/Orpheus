@@ -126,6 +126,37 @@ def test_join_equals_the_private_finish_and_records_it(segments, tmp_path):
     assert not [p for p in (tmp_path / "out").iterdir() if p.name.startswith(".deliver-")]       # 作業フォルダは残さない
 
 
+@pytest.mark.parametrize("fade", [0.0, 0.25])
+def test_join_tail_silence_after_aac(segments, tmp_path, fade):
+    from mv_pipeline.audio import end
+    from mv_pipeline.gate import tail
+
+    wav = tone(tmp_path / "song.wav", rate=44100)
+    out = tmp_path / "silent-end.mp4"
+    code, result, err = run_cli("deliver", "join", segments, "--out", out, "--audio", wav, "--audio-start", "0.4",
+                                "--fade-out", str(fade), "--tail-silence", "0.12")
+    assert code == 0 and result["technical_pass"], err
+    assert result["duration_s"] == 1.5 and result["frames"] == 18
+    assert read_json(result["record"])["audio"]["tail_silence_s"] == 0.12
+    report = tail.measure(out, tail.settings())
+    assert report["status"] == "pass" and not report["measure"]["cut_while_sounding"]
+    samples = end.decode(out)
+    assert np.max(np.abs(samples[int(1.4 * end.RATE):])) < 0.0001
+    peak = np.max(np.abs(samples[int(1.28 * end.RATE):int(1.30 * end.RATE)]))
+    ratio = peak / np.max(np.abs(samples[end.RATE // 2:end.RATE]))
+    assert (0.30 < ratio < 0.50) if fade else ratio > 0.9
+
+
+def test_join_tail_silence_invalid(segments, tmp_path):
+    out = tmp_path / "master.mp4"
+    for value in (-0.1, math.nan, math.inf, True, 1.4):
+        with pytest.raises(PipelineError, match="tail-silence"):
+            deliver.join([segments], out, tone(tmp_path / "song.wav"), tail_silence=value)
+    with pytest.raises(PipelineError, match="--audio"):
+        deliver.join([segments], out, tail_silence=0.1)
+    assert not out.exists()
+
+
 def test_join_keeps_the_frame_grid_when_a_segment_container_is_cut_short(segments, tmp_path):
     # ffmpeg 9.0.2 は区間の edit list の長さのミリ秒に満たない分を落とすことがあり、concat がその長さで次の区間の時刻を決めると、
     # 後の区間が前にずれる（12 fps の 5 コマの区間の後が 8/12288 秒）。join は区間の正確な長さを一覧に添えるので、コマの格子に乗る

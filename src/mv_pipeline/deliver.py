@@ -272,7 +272,21 @@ def _seconds(value, option: str) -> None:
         raise PipelineError(f"{option} に 0 以上の有限の秒数を指定してください")
 
 
-def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out=FADE_OUT_S, force=False, *, progress=None):
+def _audio_filters(duration, fade_in, fade_out, tail_silence):
+    fades = [f"afade=t=in:st=0:d={float(fade_in)}"] if fade_in > 0 else []
+    if tail_silence:
+        # 出力の標本単位で指定する。ns=1 は直前の 1 標本を等倍で残し、指定位置から 0 にする。
+        end = round((duration - tail_silence) * 48000)
+        length = min(end, max(1, round(fade_out * 48000)))
+        fades.extend(["aresample=48000", "asetpts=N/SR/TB",
+                      f"afade=t=out:ss={end - length}:ns={length}" if end else "volume=0"])
+    elif fade_out > 0:
+        fades.append(f"afade=t=out:st={duration - fade_out:.6f}:d={float(fade_out)}")
+    return fades
+
+
+def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out=FADE_OUT_S, force=False, *,
+         tail_silence=0.0, progress=None):
     """区間をつないで（音を付けて）元データを書き、結果の辞書を返す。"""
     sources = [Path(path) for path in segments]
     segments = _segments(sources)
@@ -281,6 +295,9 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
         raise PipelineError(f"--out は .mp4 にしてください: {out.name}")
     _seconds(fade_in, "--fade-in")
     _seconds(fade_out, "--fade-out")
+    _seconds(tail_silence, "--tail-silence")
+    if tail_silence and audio is None:
+        raise PipelineError("--tail-silence には --audio が必要です")
     if audio is not None and not Path(audio).is_file():
         raise PipelineError(f"音声が見つかりません: {audio}")
     _seconds(audio_start, "--audio-start")
@@ -321,6 +338,8 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
     duration = float(sum(lengths, Fraction(0)))                                    # 表示の fps（丸めてある）では割らない
     if audio is not None and fade_in + fade_out > duration:                        # フェードは音にだけ掛ける
         raise PipelineError(f"フェード（{fade_in:g} + {fade_out:g} 秒）が長さ {duration:g} 秒より長いです")
+    if tail_silence and fade_in + fade_out + tail_silence > duration + 1e-9:
+        raise PipelineError(f"フェードと --tail-silence の合計が映像の長さ {duration:g} 秒より長いです")
     out.parent.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=".deliver-", dir=out.parent))       # 置き換えを同じドライブで行うため、出力の隣に作る
     commands = []
@@ -337,8 +356,7 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
             progress("[deliver] 3/4 " + ("音を付けて動画を作成" if audio is not None else "無音の動画を作成"))
         if audio is not None:
             sound = work / "audio.m4a"
-            fades = ([f"afade=t=in:st=0:d={float(fade_in)}"] if fade_in > 0 else []) \
-                + ([f"afade=t=out:st={duration - fade_out:.6f}:d={float(fade_out)}"] if fade_out > 0 else [])
+            fades = _audio_filters(duration, fade_in, fade_out, tail_silence)
             _run(["-ss", f"{audio_start:.6f}", "-t", f"{duration:.6f}", "-i", Path(audio), *(["-af", ",".join(fades)] if fades else []),
                   "-c:a", "aac", "-b:a", "192k", "-ar", "48000", sound], commands)
             _run(["-i", video, "-i", sound, "-map", "0:v", "-map", "1:a", "-c", "copy", "-t", f"{duration:.6f}", "-movflags", "+faststart",
@@ -352,6 +370,7 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
         record = {"schema_version": SCHEMA, "segments": records, "fps": fps, "frames": total, "duration_s": round(duration, 6),
                   "audio": None if audio is None else {"path": str(audio), "sha256": sha256(audio), "start_s": audio_start,
                                                        "duration_s": round(duration, 6), "fade_in_s": fade_in, "fade_out_s": fade_out,
+                                                       **({"tail_silence_s": tail_silence} if tail_silence else {}),
                                                        "codec": "aac 192k 48000Hz"},
                   "ffmpeg": _ffmpeg_info(), "commands": [[str(part) for part in command[1:]] for command in commands],
                   "master": {"path": str(out), "bytes": master.stat().st_size, "sha256": payload_sha},
