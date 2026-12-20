@@ -7,6 +7,28 @@ import numpy as np
 EASES = ("linear", "in", "out", "in_out")
 
 
+def ease_out(x):
+    """1 − (1 − x)³（x は 0..1 に切る）。punch の戻り方（実制作の縦のレンダラと同じ）。"""
+    x = min(max(x, 0.0), 1.0)
+    return 1 - (1 - x) ** 3
+
+
+def punch_factor(punch, t):
+    """押し込みの zoom の倍率。t < duration_s の間 1 − amount·(1 − ease_out(t/duration_s))、その後は 1。"""
+    if punch is None:
+        return 1.0
+    v = t / punch["duration_s"]
+    return 1 - punch["amount"] * (1 - ease_out(v)) if v < 1 else 1.0
+
+
+def camera_zoom(zoom, punch, pulse, t):
+    """拍の脈と押し込みを含めた倍率。計画の境界検査と描画の両方で使う。"""
+    factor = 1.0 if pulse is None else 1.0 + pulse(t)
+    if punch is not None:
+        return max(1.0, zoom * (factor * punch_factor(punch, t)))
+    return zoom if pulse is None else zoom * factor
+
+
 def _smooth(u):
     return u * u * (3.0 - 2.0 * u)
 
