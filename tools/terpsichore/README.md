@@ -27,7 +27,8 @@ uv run --no-sync pytest -q
 | `demo DIR` | 8 拍または 16 拍を基に `job.json`、`take`、`recipe.json` を作る。任意の `--audio` で拍の強弱を読む |
 | `observe OBS.json DIR [--keep-cache]` | ローカル動画または検出配列から `marks.npz` と `observations.json` を作る |
 | `run JOB.json DIR [--frames]` | 動作を計算する。`--frames` は model3d 形式の連番を追加 |
-| `verify DIR` | 観測結果、または動作と対応する報告書・出力の整合性を検査。衣装は未検査 |
+| `match JOB.json DIR [--movie] [--edits FILE]` | 指定区間の復元と同期比較。保存済みの観測点や別の描画からでも使える |
+| `verify DIR` | 観測結果、動作、同期比較と対応する報告書・出力の整合性を検査。衣装は未検査 |
 | `handoff TAKE MESHES CLIP.mp4 OUT` | 移植後の両腕と衣装を全コマで検査する。交差がある場合は記録だけを残し、終了コード1を返す（実験的、video グループ） |
 | `replay JOB.json REFERENCE DIR` | 入力を全照合し、再計算した配列・BVH・CSV を基準と比較 |
 | `freeze JOB.json REFERENCE DIR` | 照合済みの入力、移動可能な `job.json`、環境情報をまとめる |
@@ -89,6 +90,72 @@ uv run --no-sync pytest -q
 
 `run solve.json take` で動作を作る。`camera` は解析画面での焦点距離 px、カメラの高さ m、地平線 y px、光軸中心 x px、原点までの奥行き m。値は例なので映像ごとに合わせる。初期値なしでは正面向きの姿勢を出発点にする。単眼では奥行き、手首のひねり、隠れた指、支持点が一意に決まらない。旋回、床に膝をつく動き、遮蔽は特にガイドと人の確認が必要。
 
+## 参照区間の照合
+
+`match` は実験的な端末内処理。原本を残して、新規または空の出力先を渡す。[最小例と再計算の手順](../../docs/terpsichore.md#参照と同じ動きを比較する) も参照。次は 30 fps の動画の 1 秒地点を第 3 拍とし、そこから 4 拍を取り出す書式例。ファイルは設定からの相対パスか絶対パスで指定する。映像の利用範囲を確認し、出力フォルダーごと非公開で扱う。
+
+```json
+{
+  "schema_version": "terpsichore-match/0.1",
+  "inputs": {"video":"dance.mp4", "body_model":"body.onnx", "whole_model":"whole.onnx"},
+  "source": {
+    "url":"https://example.org/reference",
+    "fps":[30,1], "pixels":[360,640],
+    "beats":{"first":3, "count":4, "bpm":120, "start_s":1.0}
+  },
+  "camera":[390,0.85,319,179.5,2.0],
+  "stage":"actor",
+  "calibration":[30,36],
+  "events":[
+    {"id":"step", "signal":"ankle.L.y", "kind":"return", "window":[36,49], "min_excursion_px":7},
+    {"id":"knee", "signal":"knee.R", "kind":"min", "window":[46,61], "tolerance":3},
+    {"id":"reach", "signal":"wrist.R.x", "kind":"max", "window":[58,78], "tolerance":2}
+  ]
+}
+```
+
+**時刻と画角**　`source.url` は記録だけに使い、外部にアクセスしない。動画の先頭表示コマを 0 とする。`beats` の `start_s` は選んだ最初の拍の時刻で、`first` は表示上の拍番号。開始・終了境界を個別に最近傍フレームへ丸め、等距離なら後を取る。拍を使わない場合は `beats` の代わりに `"window":[30,90]` を指定する。すべての窓は参照の絶対フレーム番号で、先頭を含み終端を除く。3～6000 コマ、固定画角、正方画素、一定 fps の一人分。解析用の幅・高さは元の縦横比を保ち、8～4096 の 4 の倍数にする。映像を読むときは先頭から指定区間末までの表示時刻を検査する。可変 fps や別の縦横比は拒否する。切り出し前の全編を推定する必要はない。
+
+**復元の入力**　前節の動画用依存と同じ 2 種の推定器、通常・反転の計 4 パス、双方向フローを使う。`camera` と必要な `body` は `solve` と同じ。任意の `inputs.guides`、`inputs.priors`、`inputs.controls` は選択区間に合わせた配列を渡す。元動画の絶対番号は CSV 側で使い、これらの配列は区間内の 0 番から始まる。途中から実行する場合は以下の入力を選べる。
+
+| 入力 | 使い方 |
+| --- | --- |
+| `inputs.marks` | `marks.npz` とカメラから解く。重み、`guides` は不要。任意の `inputs.observations` でハッシュ・fps・画面サイズを検証。動画検出の記録と映像を両方使う場合は、検出した映像全体を 0 番から指定する。記録がないとき、ファイルと区間の対応は利用者の申告。 |
+| `inputs.marks` と `inputs.take` | その観測ファイルを使った `solve` または `capture` の `run.json` を指定。復元済みのカメラを使うため `camera`、`body`、編集用の入力は外す。元の出力と観測点のハッシュを検査する。 |
+| `inputs.bind` と任意の `inputs.profile` | 復元と移植を一緒に実行。`stage` は既定の `actor` が復元直後、`target` が移植後。指定がなければ目は Head から頭部ローカル座標の `[0,-0.087,0.098]` m。リグに合わせて `eye_offset_m` を設定する。 |
+
+**外部の対応点同士**　`inputs` に `{"reference":"observed.csv","model":"projected.csv"}` を使えば、手作業で確認した点や外部の描画に合わせた点からも比較できる。`camera`、`stage` など復元用の設定は外す。必要なら最上位に `"model":{"first_frame":0,"fps":[60,1],"pixels":[720,1280]}` を追加する。モデルの fps は参照と同じか整数倍に限る。既定は 0 番からで参照と同じ fps・寸法。参照区間の先頭から i コマ目に対応するモデルの番号は `first_frame + i × (モデル fps / 参照 fps)`。モデル表にはこの番号の行だけを渡す。間のフレームは採点や補間に使わない。`--movie` には `inputs.video` を追加し、描画済みの右側を使う場合は `inputs.render` も追加する。
+
+```csv
+frame,landmark,method,x_px,y_px,reason
+30,eye,visible,166.2,103.6,
+30,ankle.R,visible,140,550,
+30,ankle.L,visible,186,551,
+30,sole.R,proxy,,578,shoe_edge
+30,wrist.L,occluded,,,sleeve
+```
+
+- 座標は左上画素の中心が (0,0) で右が +x、下が +y。L/R は演者の左右。重複行、区間外、非有限値を拒否する。省略した点は欠測。両目の中点 `eye`、左右の `shoulder`、`elbow`、`wrist`、`hip`、`knee`、`ankle` を使える。外部表では `neck` と左右の `toe`、`sole`、`thigh` も使える。靴底 `sole` は y のみでもよく、動作時刻にだけ使う。股関節の代わりに腿の輪郭を使う場合は両側で同じ定義にして `"leg_root":"thigh"` を指定する。
+- `visible` は人が確認した点、`proxy` は袖口などの代用点、`tracked` は追跡値、`projected` はモデルの投影。いずれも画面上の比較用。`occluded`、`missing`、`inferred`、`weak`、`outside` は数値が残っていても集計から外す。末尾に `quality,confidence` が付く場合はそれぞれ元のフロー整合度と検出の信頼度。可視性を保証しない。
+- 復元時の自動点は `min_quality`（既定 0.5）、記録があれば `min_confidence`（既定 0.25）未満の点を比較から外す。手修正は `inputs.edits` または `--edits` で上の CSV のうち修正行だけを指定。`visible` は当てはめ前に座標を差し替える。`occluded`、`missing`、`inferred` は座標を空にし、解く際の重みを下げ、比較対象から除く。推定器は前後の観測や姿勢の制約を使って動きをつなぐ。手修正を含む入力に対する残差から独立の推定精度は分からない。
+
+**手修正の感度を確かめる**　任意で最上位に `"sensitivity":{"jitter_px":2,"trials":128,"seed":17}` を付ける。参照側の各座標を独立に ±2 px の一様乱数で動かす例。必要ならこのオブジェクトに `"landmarks":["wrist.L","wrist.R"]` のように対象を指定する。基準の点も動かす場合は毎回 O と B を求め直す。可視範囲、時刻、モデルを固定し、位置差と角度の絶対差の中央値を試行ごとに計算する。`metrics.json` の `sensitivity.median_p05_p50_p95` は試行間の 5、50、95 パーセンタイル。手で置いた点のずれへの感度を見る目安で、実際の誤差分布や信頼区間を示さない。推定器の再実行やイベント判定の変更はしない。
+
+**読み出す数値**
+
+| 出力 | 単位・意味 |
+| --- | --- |
+| `match.json`、`sync.csv` | 由来、ハッシュ、選んだ区間、実際の開始・終了秒、参照・モデルの 0 始まりのコマ番号と各映像上の時刻。BVH と Blender の区間内の先頭は 1。 |
+| `reference.csv`、`model.csv` | 対応点、手法、除外理由と各解析面上の座標。画面サイズが違えば別々の画素単位。 |
+| `positions.csv` | `calibration` で目と両足首が双方に揃う 2 コマ以上を使用。左右の足首の中点の平均 O と、中点 y から目 y を引いた値の中央値 B を参照とモデルで別々に固定する。`100 × (点 − O) / B` の差と距離を %B で記録。基準には直立に近い姿勢を選ぶ。各コマで追い直さない。 |
+| `angles.csv` | 膝・肘の投影内角、下向き鉛直からのすね、上向き鉛直からの腰の中点→目の傾き。画面右を正として傾きの差は ±180° に折り返す。投影長が消えた角は欠測。 |
+| `events.csv`、`signals.csv` | 動作窓と時系列、参照とモデルの検出時刻・コマ、モデル − 参照の差（参照コマ、ms）。`model_on_source_frame` は参照の番号、`model_frame` はモデル固有の番号。差の分解能は参照 1 コマ。 |
+| `metrics.json`、`comparison.html` | 比較できた件数、誤差の中央値・90 パーセンタイル・最大と該当コマ、除外情報、時系列グラフ。採否は人が決める。 |
+
+`events` の `id` は一意にし、項目ごとに `window` を指定する。`min` と `max` は `wrist.R.x` のような座標、左右の足首の x 差（L − R）`spread`、または `knee.R`、`elbow.L`、`shin.R`、`torso` の投影角に使う。同値なら最初のコマを採り、極値から `tolerance` 以内の連続範囲を併記する。閾値の単位は参照画素または度。モデルの座標系列は参照の画素格子に換算する。
+
+`return` は足首か靴底の y の最小から末尾 3 点の中央値までが `min_excursion_px` 以上のとき、変位の 80% に連続 2 コマ以上達した最初のコマを拾う。65% と 90% に変えたときの候補も記録する。幅の両端は参照のコマ番号で、両端を含む。動作窓に欠測があるとき、変位不足、角度の折り返しなどでは時差を空欄にする。画面上の足の戻りから実際の荷重・接地力・奥行きは決められない。
+
 ## 配列と単位
 
 速い動きでは `quality_mode` を `discontinuity` にすると、画像上の速度変化が大きい点に品質補正を絞る。画像幅とフレームレートから決めた目安を用い、短い補間区間では両端の変化を見る。滑らかに続く誤検出は見落とし得る。省略時は `flow` で、従来の補正を再現する。`solve.adjusted_landmarks` は画像座標を変更した延べ点数で、重みだけの変更を含まない。
@@ -104,6 +171,7 @@ N はコマ数、J は関節数。数値は有限値で、名前は固定長 Uni
 | `guides` | `observe` の任意入力。`boxes[N,2,4]` は通常・反転画像上の矩形 x0,y0,x1,y1。`bias[4,17,2]` はパスごとの観測補正 px。`confidence[N,17]` は信頼度の倍率 0～1 |
 | `guides` の手動キー | `upper` は添字、右手首・左手首・右肘・左肘の順に x,y。`lower` は同様に足首と膝。`body` は添字と両目の中点 x,y。各表は 2 行以上で先頭列は昇順の整数。補間は PCHIP。任意の末尾列は補助情報として保持 |
 | `marks` | `xy[N,17,2]` は COCO 順の画像位置。0 番は両目の中点。`quality[N,17]` は前後の移動量の整合（0～1）。`full[P,N,133,4]` は 1～8 パスの手を含む推定。いずれも実測の 3D 正解ではない |
+| `marks` の手修正 | 任意の `manual_visibility[N,17]` は 0 が未指定、1 が手修正、−1 が集計外。1 は当てはめ用の `quality` を 1、−1 は 0 にする。−1 は軌道が滑らかなときも弱い手掛かりにする。元の品質と除外理由は `reference.csv` に残る。 |
 | `fit` | `P,S[N,3]` は骨盤と上体の基準点。`H,A[N,2,3]` は股関節と足首。`hip,chest,head[N,3,3]` と `Q,R[N,2,3,3]` は体幹・頭と大腿・下腿の回転。`foot[N,2,2]` はヨーとピッチ rad、`stamps[N,2]` は足首の固定 ID |
 | `arms` | `clav[N,2,3,3]`、`u,v[N,2,3]` は鎖骨の回転、上腕と前腕の単位方向。任意で `E,W[N,2,3]` に肘と手首の照合点 |
 | `controls` | `pelvis[N,3]` の変位 m、`palm,pointing[N,2,4]` の方向と重み、`directions[K,N,2,4]` の手の補正、`curl,foot_lock[N,2]` の曲げと固定の比率。各配列は省略可。重みは 0～1 |

@@ -108,7 +108,22 @@ def discontinuities(xy, fps, image_width):
     return gate
 
 
-def observations(xy, quality, weight, fps, *, mode="flow", image_width=540):
+def manual_visibility(marks, quality):
+    """An explicit mask survives a re-solve even when a hidden trajectory looks smooth."""
+    if "manual_visibility" not in marks:
+        return None
+    state = numeric(marks, "manual_visibility", quality.shape, integral=True)
+    if (
+        not np.isin(state, (-1, 0, 1)).all()
+        or np.any(state[:, 1:5])
+        or np.any(quality[state == -1] != 0)
+        or np.any(quality[state == 1] != 1)
+    ):
+        raise ValueError("manual_visibility must agree with the fitted landmark weights")
+    return state
+
+
+def observations(xy, quality, weight, fps, *, mode="flow", image_width=540, visibility=None):
     """Limit the leverage of inconsistent two-way flow, including on seeds and motion priors."""
     if not weight:
         return xy, None
@@ -146,6 +161,9 @@ def observations(xy, quality, weight, fps, *, mode="flow", image_width=540):
             track[weak] += weight * (1 - 2 * quality[weak, j]) * (bridge - track[weak])
     precision = 0.1 + 0.9 * reliability
     if gate is not None:
+        if visibility is not None:
+            # An operator's explicit exclusion takes priority over the detector's continuity heuristic.
+            gate[visibility == -1] = 1
         cleaned = xy + gate[..., None] * (cleaned - xy)
         precision = 1 - gate * (1 - precision)
     return cleaned, precision

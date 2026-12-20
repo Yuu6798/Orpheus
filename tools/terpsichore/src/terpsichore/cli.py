@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import __version__
 from .blender import bake
+from .comparison import match_job, verify_match
 from .garment import GarmentContact, handoff
 from .jobs import JOB, Job, recipe, write
 from .observe import observe, verify_observations
@@ -37,6 +38,11 @@ def parser():
     track.add_argument("job", type=Path)
     track.add_argument("directory", type=Path)
     track.add_argument("--keep-cache", action="store_true", help="検出配列と双方向の移動量を保存する")
+    match = sub.add_parser("match", help="参照の指定区間を動作復元し、同時刻の投影・角度・動作時刻を照合する")
+    match.add_argument("job", type=Path)
+    match.add_argument("directory", type=Path)
+    match.add_argument("--edits", type=Path, help="参照の手修正と除外を CSV から読み込み、再推定する")
+    match.add_argument("--movie", action="store_true", help="ローカル映像から比較用 MP4 も作る")
     check = sub.add_parser("verify", help="出力のハッシュ、関節、BVH を検査する。衣装は handoff で検査")
     check.add_argument("directory", type=Path)
     delivery = sub.add_parser("handoff", help="描画時の両腕と衣装を全コマで検査し、交差がなければ MP4 を複製する")
@@ -70,6 +76,8 @@ def execute(a):
     directory = a.directory.resolve()
     if a.cmd == "handoff":
         return handoff(a.take.resolve(), a.meshes.resolve(), a.clip.resolve(), directory)
+    if a.cmd == "match":
+        return match_job(a.job, directory, movie=a.movie, edits=a.edits)
     if a.cmd == "observe":
         return observe(a.job, directory, keep_cache=a.keep_cache)
     if a.cmd == "blender":
@@ -108,6 +116,8 @@ def execute(a):
             raise ValueError("recipe inputs or environment changed, regenerate the recipe")
         record = run(job, directory, frames=a.frames)
     elif a.cmd == "verify":
+        if (directory / "match.json").exists():
+            return verify_match(directory)
         if not (directory / "run.json").exists() and (directory / "observations.json").exists():
             observation = verify_observations(directory)
             return {
