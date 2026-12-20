@@ -55,10 +55,10 @@ def _sheet(args):
     if args.height is not None or args.audio != 1 or args.crf != 20:
         raise PipelineError("--height・--audio・--crf は並べた動画（.mp4 の --out）だけで使えます")
     if args.also:
-        if args.events or args.crop:
-            raise PipelineError("段で並べるシート（--with）には --events・--crop は使えません")
+        if args.events:
+            raise PipelineError("段で並べるシート（--with）には --events は使えません")
         return sheet.build_rows([args.source, *args.also], args.out, args.at, args.every, args.count, args.fps, labels,
-                                args.cell_width, args.font)
+                                args.cell_width, args.font, crop=args.crop, units=args.units)
     if labels:
         raise PipelineError("--labels は --with と一緒に使ってください")
     return sheet.build(args.source, args.out, args.at, args.events, args.fps, split(args.backgrounds), args.cell_width, args.columns,

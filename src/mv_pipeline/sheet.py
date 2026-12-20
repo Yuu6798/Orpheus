@@ -420,10 +420,13 @@ def _source_labels(sources, labels):
     return names
 
 
-def build_rows(sources, out, at=None, every=None, count=None, fps=None, labels=None, cell_width=None, font=None):
+def build_rows(sources, out, at=None, every=None, count=None, fps=None, labels=None, cell_width=None, font=None, crop=None, units="norm"):
     """複数の動画（か不透明な連番）を、同じ時刻のコマで 1 段ずつ並べたシート（段 = 動画、列 = 時刻）と sheet.json を書く。
     直す前後・参照と完成版と新しい版を見比べるため。時刻は --at と、1 本目の長さで数えた --every・--count。
-    動画は、その動画の fps の一定の間隔のコマに揃えてから時刻でコマを選ぶ（_at_rate。可変フレームレートの動画も時刻で合う）。"""
+    動画は、その動画の fps の一定の間隔のコマに揃えてから時刻でコマを選ぶ（_at_rate。可変フレームレートの動画も時刻で合う）。
+
+    crop（[x0, y0, x1, y1]。units は "norm" か "px"）があれば、どの段もその範囲で切り出す（build と同じ切り方。cell_width を省くと原寸）。
+    範囲は段ごとにその動画・連番の大きさで画素にし、どれか 1 段でも範囲が合わなければ、コマを読む前に止める。"""
     has_at = at is not None and len(at) > 0
     if not has_at and every is None and count is None:
         raise PipelineError("並べる時刻を --at・--every・--count のどれかで指定してください（--events は 1 本のときだけ）")
@@ -441,6 +444,7 @@ def build_rows(sources, out, at=None, every=None, count=None, fps=None, labels=N
     clear = [str(s["path"]) for s in described if s["transparent"]]
     if clear:
         raise PipelineError(f"段で並べるのは不透明な動画・連番だけです（透過: {clear}。先に背景へ重ねてください）")
+    boxes = None if crop is None else [crop_box(crop, units, s["size"]) for s in described]      # コマを読む前に、全部の段で確かめる
     timed = [_at_rate(s, f"{s['fps']:g}") for s in described]
     first = timed[0]
     times = [_number(t, "--at") for t in at] if has_at else []
@@ -448,17 +452,22 @@ def build_rows(sources, out, at=None, every=None, count=None, fps=None, labels=N
         times += [t for t, _, _, _ in spaced_times(first["fps"], first["frames"], every, count)]
         times = sorted(set(times))
     font_path = find_font(font)
-    width = DEFAULT_CELL_WIDTH if cell_width is None else cell_width
+    width = DEFAULT_CELL_WIDTH if cell_width is None and boxes is None else cell_width     # None: 切り出した範囲を縮めず原寸で並べる
     rows, layout, missing = [], [], []
     for row, (source, name) in enumerate(zip(timed, names)):
         indices = [_frame_in(source, t) for t in times]
         frames = _load_frames(source, [i for i in indices if 0 <= i < source["frames"]])
+        box = None if boxes is None else boxes[row]
         cells = []
         for t, index in zip(times, indices):
             if index in frames:
                 image, digest = frames[index]
-                cells.append(cell(image[..., :3], width, f"{name} f{index} {t:.3f}s", font_path))
-                layout.append({"row": row, "label": name, "t": t, "frame": index, "sha256": digest})
+                image = image[..., :3]
+                if box is not None:
+                    image = image[box[1]:box[3], box[0]:box[2]]
+                cells.append(cell(image, width, f"{name} f{index} {t:.3f}s", font_path, keep_picture=box is not None))
+                layout.append({"row": row, "label": name, "t": t, "frame": index, "sha256": digest,
+                               **({} if box is None else {"crop": list(box)})})
             else:
                 missing.append({"row": row, "label": name, "t": t, "frame": index})
                 cells.append(None)
@@ -466,17 +475,21 @@ def build_rows(sources, out, at=None, every=None, count=None, fps=None, labels=N
     shown = [c for r in rows for c in r if c is not None]
     if not shown:
         raise PipelineError("どの時刻も、どの動画の中にもありません")
-    shape = (max(c.shape[0] for c in shown), width, 3)
+    shape = (max(c.shape[0] for c in shown), max(c.shape[1] for c in shown), 3)       # 原寸の切り出しは、段ごとに幅が違うことがある
     grid = [np.zeros(shape, np.uint8) if c is None else _fit(c, shape) for r in rows for c in r]
     sheet = _grid(grid, len(times))
+    note = ("閲覧用。合否は出さない。段は動画（並べた順）、列は時刻。どの段も同じ時刻のいちばん近いコマ"
+            "（動画は ffmpeg の fps フィルタでその動画の fps の一定の間隔のコマに揃えてから選ぶ。コマ番号は揃えた後の番号）")
+    cropped = {}                                      # crop を使わない呼び出しの JSON は、今までと同じ（crop の項目を足さない）
+    if crop is not None and boxes is not None:
+        cropped = {"crop": {"units": units, "box": [float(v) for v in crop], "pixels": [list(b) for b in boxes], "native": width is None}}
+        note += "。crop.pixels は段ごとに切り出した画素の範囲（cells[*].crop と同じ）。cells[*].sha256 は切り出す前のコマ全体"
     record = {"schema_version": "sheet-rows/0.1", "sheet": str(out), "format": kind.lower(), "size": [sheet.shape[1], sheet.shape[0]],
               "columns": len(times),
               "rows": [{"label": n, "source": {k: v for k, v in s.items() if k not in ("files", "info")},
                         "read": {"rate": t["rate"], "frames": t["frames"]} if "rate" in t else None}
                        for n, s, t in zip(names, described, timed)],
-              "times": times, "label_font": font_path, "cells": layout, "missing": missing,
-              "note": "閲覧用。合否は出さない。段は動画（並べた順）、列は時刻。どの段も同じ時刻のいちばん近いコマ"
-                      "（動画は ffmpeg の fps フィルタでその動画の fps の一定の間隔のコマに揃えてから選ぶ。コマ番号は揃えた後の番号）"}
+              "times": times, "label_font": font_path, "cells": layout, "missing": missing, "note": note, **cropped}
     _save_sheet(out, sheet, record)
     return {"sheet": str(out), "json": str(out.with_suffix(".json")), "format": record["format"], "rows": len(described),
             "columns": len(times), "size": record["size"], "missing": len(missing)}

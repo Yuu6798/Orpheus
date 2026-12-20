@@ -8,6 +8,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from fx_synth import run_cli
+from PIL import Image
 
 from mv_pipeline import encode, media, sheet
 from mv_pipeline.inspection import video
@@ -163,3 +165,118 @@ def test_variable_frame_rate_videos_line_up_by_time(tmp_path):
     cells = [c for c in record["cells"] if c["row"] == 1]
     assert [c["sha256"] for c in cells] == [hashlib.sha256(np.ascontiguousarray(raw[k]).tobytes()).hexdigest() for k in (5, 25)]
     assert record["rows"][1]["read"]["frames"] >= 37 and record["rows"][0]["read"] == {"rate": "30", "frames": 60}
+
+
+# ---- 段で並べたシートの切り出し（--with と --crop） ------------------------------------------------
+
+def _plane(size, i, tag):
+    """画素 (x, y) の値が (x, y, tag + 16·i) のコマ。場所もコマ番号も、どの段かも画素値で読める（幅・高さは 256 未満）。"""
+    width, height = size
+    y, x = np.mgrid[0:height, 0:width]
+    return np.stack([x, y, np.full_like(x, tag + 16 * i)], axis=2).astype(np.uint8)
+
+
+def _planes(folder, size, tag, frames=4):
+    """_plane の不透明な連番（PNG。符号化で画素が変わらない）。"""
+    folder.mkdir(parents=True, exist_ok=True)
+    for i in range(frames):
+        Image.fromarray(_plane(size, i, tag), "RGB").save(folder / f"f_{i:04d}.png")
+    return folder
+
+
+def _row_pictures(path, record, sizes):
+    """段で並べたシートの各セルの絵（字の帯の下）を、cells の順に返す。sizes は段ごとの絵の (幅, 高さ)。
+    セルは左上に寄せて置かれ、字の帯の高さは絵の大きさで変わるので、帯の高さはセルの中から絵の高さを引いて求めずに探す。"""
+    with Image.open(path) as image:
+        pixels = np.asarray(image.convert("RGB"))
+    rows, columns = len(record["rows"]), record["columns"]
+    cell_h, cell_w = pixels.shape[0] // rows, pixels.shape[1] // columns
+    column = {t: k for k, t in enumerate(record["times"])}
+    found = []
+    for item in record["cells"]:
+        width, height = sizes[item["row"]]
+        top, left = item["row"] * cell_h, column[item["t"]] * cell_w
+        found.append((pixels[top:top + cell_h, left:left + width], height))
+    return found
+
+
+def _band_of(cell, height, expected):
+    """セルの上から、絵が 1 画素も違わずに始まる行（= 字の帯の高さ）。見つからなければ None。"""
+    for band in range(1, cell.shape[0] - height + 1):
+        if np.array_equal(cell[band:band + height], expected):
+            return band
+    return None
+
+
+def test_rows_crop_keeps_every_pixel_of_the_region(tmp_path):
+    a = _planes(tmp_path / "a", (64, 48), 0)
+    b = _planes(tmp_path / "b", (64, 48), 100)
+    box = [16, 12, 48, 36]
+    result = sheet.build_rows([a, b], tmp_path / "rows.png", at=[0.25, 0.5], fps=4, labels=["a", "b"], crop=(0.25, 0.25, 0.75, 0.75))
+    record = json.loads((tmp_path / "rows.json").read_text(encoding="utf-8"))
+    assert result["rows"] == 2 and result["columns"] == 2 and result["missing"] == 0 and result["size"][0] == 2 * 32     # 縮めない（絵の幅 32）
+    assert record["crop"] == {"units": "norm", "box": [0.25, 0.25, 0.75, 0.75], "pixels": [box, box], "native": True}
+    assert [(c["row"], c["frame"], c["crop"]) for c in record["cells"]] == [(0, 1, box), (0, 2, box), (1, 1, box), (1, 2, box)]
+    bands = set()
+    for (cell, height), item in zip(_row_pictures(tmp_path / "rows.png", record, [(32, 24), (32, 24)]), record["cells"]):
+        expected = _plane((64, 48), item["frame"], 100 * item["row"])[12:36, 16:48]
+        band = _band_of(cell, height, expected)
+        assert band is not None, item                                   # 上の段も下の段も、元のコマの同じ範囲と 1 画素も違わない（字が掛からない）
+        assert band + height == cell.shape[0]                           # 絵はセルの下の端まで（帯の下がそのまま絵）
+        bands.add(band)
+    assert len(bands) == 1
+    # コマの sha256 は切り出す前のコマ全体（連番はファイル）。crop を使わない呼び出しは、今までどおり crop の項目を足さない
+    files = {(row, i): hashlib.sha256((folder / f"f_{i:04d}.png").read_bytes()).hexdigest() for row, folder in enumerate((a, b)) for i in (1, 2)}
+    assert [c["sha256"] for c in record["cells"]] == [files[c["row"], c["frame"]] for c in record["cells"]]
+    sheet.build_rows([a, b], tmp_path / "plain.png", at=[0.25, 0.5], fps=4, labels=["a", "b"], cell_width=64)
+    plain = json.loads((tmp_path / "plain.json").read_text(encoding="utf-8"))
+    assert "crop" not in plain and all("crop" not in c for c in plain["cells"]) and "crop" not in plain["note"]
+    assert [c["sha256"] for c in plain["cells"]] == [c["sha256"] for c in record["cells"]]
+
+
+def test_rows_crop_compares_sources_of_different_sizes(tmp_path):
+    small = _planes(tmp_path / "small", (64, 48), 0)
+    large = _planes(tmp_path / "large", (96, 72), 100)
+    result = sheet.build_rows([small, large], tmp_path / "rows.png", at=[0.5], fps=4, crop=(0.25, 0.25, 0.75, 0.75), units="norm")
+    record = json.loads((tmp_path / "rows.json").read_text(encoding="utf-8"))
+    boxes = [[16, 12, 48, 36], [24, 18, 72, 54]]                        # 同じ割合の範囲を、段ごとの大きさで画素にする
+    assert record["crop"]["pixels"] == boxes and record["crop"]["native"] is True and [c["crop"] for c in record["cells"]] == boxes
+    assert result["size"][0] == 48                                      # 幅は広い方の段（狭い段は左に寄せ、右は黒）
+    pictures = _row_pictures(tmp_path / "rows.png", record, [(32, 24), (48, 36)])
+    for (cell, height), item, size, box in zip(pictures, record["cells"], ((64, 48), (96, 72)), boxes):
+        expected = _plane(size, 2, 100 * item["row"])[box[1]:box[3], box[0]:box[2]]
+        assert _band_of(cell, height, expected) is not None, item       # 大きさの違う段も、それぞれ原寸で 1 画素も違わない
+    with Image.open(tmp_path / "rows.png") as image:
+        pixels = np.asarray(image.convert("RGB"))
+    assert not pixels[:pixels.shape[0] // 2, 32:].any()                  # 狭い段の右の余白は黒
+    # 画素で指定して、小さい方の外に出る範囲は、何も書く前に止める
+    before = sorted(p.name for p in tmp_path.iterdir())
+    with pytest.raises(PipelineError, match="--crop"):
+        sheet.build_rows([small, large], tmp_path / "bad.png", at=[0.5], fps=4, crop=(0, 0, 80, 40), units="px")
+    with pytest.raises(PipelineError, match="--crop"):
+        sheet.build_rows([large, small], tmp_path / "bad.png", at=[0.5], fps=4, crop=(0, 0, 80, 40), units="px")     # 2 段目だけ外でも止める
+    with pytest.raises(PipelineError, match="--units"):
+        sheet.build_rows([small, large], tmp_path / "bad.png", at=[0.5], fps=4, crop=(0, 0, 1, 1), units="percent")
+    assert sorted(p.name for p in tmp_path.iterdir()) == before
+    sheet.build_rows([small, large], tmp_path / "px.png", at=[0.5], fps=4, crop=(0, 0, 64, 40), units="px")          # どちらにも入る画素の範囲は通る
+    assert json.loads((tmp_path / "px.json").read_text(encoding="utf-8"))["crop"]["pixels"] == [[0, 0, 64, 40]] * 2
+
+
+def test_cli_rows_take_the_crop_but_not_the_events(tmp_path):
+    a = _planes(tmp_path / "a", (64, 48), 0)
+    b = _planes(tmp_path / "b", (64, 48), 100)
+    code, result, err = run_cli("sheet", a, "--with", b, "--out", tmp_path / "rows.png", "--at", "0.25", "--fps", "4", "--labels", "a,b",
+                                "--crop", "16", "12", "48", "36", "--units", "px", "--cell-width", "64")
+    assert code == 0, err
+    record = json.loads((tmp_path / "rows.json").read_text(encoding="utf-8"))
+    assert result["rows"] == 2 and result["size"][0] == 64
+    assert record["crop"] == {"units": "px", "box": [16.0, 12.0, 48.0, 36.0], "pixels": [[16, 12, 48, 36]] * 2, "native": False}
+    for (cell, height), item in zip(_row_pictures(tmp_path / "rows.png", record, [(64, 48), (64, 48)]), record["cells"]):
+        expected = np.repeat(np.repeat(_plane((64, 48), 1, 100 * item["row"])[12:36, 16:48], 2, axis=0), 2, axis=1)
+        assert _band_of(cell, height, expected) is not None, item       # --cell-width で 2 倍に広げた同じ範囲（字は掛からない）
+    events = tmp_path / "timeline.json"
+    events.write_text(json.dumps({"fps": 4, "lyrics": [{"start": 0.25, "text": "a"}]}), encoding="utf-8")
+    code, _, err = run_cli("sheet", a, "--with", b, "--out", tmp_path / "events.png", "--events", events, "--fps", "4")
+    assert code == 1 and "--events" in err and "--crop" not in err and not (tmp_path / "events.png").exists()
+    code, _, err = run_cli("sheet", a, "--with", b, "--out", tmp_path / "side.mp4", "--crop", "0", "0", "1", "1", "--fps", "4")
+    assert code == 1 and "--crop" in err and not (tmp_path / "side.mp4").exists()                    # 並べた動画では今までどおり使えない
