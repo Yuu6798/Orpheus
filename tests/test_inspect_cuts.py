@@ -10,7 +10,7 @@ from fx_synth import run_cli
 from PIL import Image
 
 from mv_pipeline import encode, media, sheet
-from mv_pipeline.inspection import cuts, init_config
+from mv_pipeline.inspection import cuts, init_config, video
 from mv_pipeline.io import PipelineError, atomic_json, read_json
 
 
@@ -49,6 +49,51 @@ def test_cuts_into_sheet_and_inspect(pv, tmp_path):
         assert [c["frame"] for c in record["cells"]] == centers
         assert record["guides"]["units"] == "px"
     assert (tmp_path / "reuse.png").read_bytes() == (tmp_path / "detect.png").read_bytes()
+
+
+def test_many_shot_centers_keep_their_frame_numbers_and_pixels(tmp_path):
+    path = tmp_path / "source.mp4"
+    starts = [i * 220 // 105 for i in range(106)]
+    spans = list(zip(starts, starts[1:]))
+    # 2〜3 コマのショット。中央の代わりに隣のコマを読んでも区別できるよう明度を少し変える。
+    frames = (np.full((36, 64, 3), (190 if i % 2 else 18) + 12 * (j - a), np.uint8)
+              for i, (a, b) in enumerate(spans) for j in range(a, b))
+    encode.write_video(path, frames, (64, 36), 24, 12, 220)
+    centers = [(a + b) // 2 for a, b in spans]
+    info = video.describe(path)
+    reference = dict(video.frames(path, None, info))
+    grabbed = video.grab(path, centers, info)
+    selected = list(video.selected_frames(path, centers, info))
+    assert list(grabbed) == [index for index, _ in selected] == centers
+    for index, image in selected:
+        np.testing.assert_array_equal(grabbed[index], reference[index])
+        np.testing.assert_array_equal(image, reference[index])
+
+    report = tmp_path / "cuts.json"
+    code, result, err = run_cli("inspect", "cuts", path, "--out", report)
+    assert code == 0 and result["shots"] == 105, err
+    for name, mode in (("centers", report), ("automatic", "auto")):
+        out = tmp_path / f"{name}.png"
+        code, result, err = run_cli("sheet", path, "--cuts", mode, "--guides", "--cell-width", "96", "--out", out)
+        assert code == 0 and result["cells"] == 105, err
+        assert [cell["frame"] for cell in read_json(out.with_suffix(".json"))["cells"]] == centers
+
+
+@pytest.mark.parametrize("count", [80, 81])
+def test_both_readers_bound_the_select_expression(pv, monkeypatch, count):
+    path, _ = pv
+    info = video.describe(path)
+    reader = video._reader
+    filters_used = []
+
+    def record(path, filters, errors, **options):
+        filters_used.append("select=" in filters)
+        return reader(path, filters, errors, **options)
+
+    monkeypatch.setattr(video, "_reader", record)
+    assert len(video.grab(path, range(count), info)) == count
+    assert len(list(video.selected_frames(path, range(count), info))) == count
+    assert filters_used == [count == 80, count == 80]
 
 
 def test_refinish_recipe_renders_the_cut_report_source(pv, tmp_path):

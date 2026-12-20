@@ -87,7 +87,9 @@ def frames(path, size, info, start=0, end=None, fps=None, *, strict=False):
             raise PipelineError(f"動画を復号できません（{Path(path).name}、終了コード {code}）: {message[-300:]}")
 
 
-SELECT_LIMIT = 200    # これより多いコマは select の式にせず、全部のコマを変換して選ぶ
+# FFmpeg の一部の版では select の加算式が 100 項を超えると式パーサーの再帰上限に達する。
+# grab と selected_frames は余裕を持って 80 コマを超えたら順読みに切り替える。
+SELECT_LIMIT = 80
 
 
 def _sequential(path, wanted, info, size, fps=None):
