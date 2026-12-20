@@ -15,6 +15,8 @@ def _deliver_parser(commands):
     join.add_argument("--audio-start", type=float, default=0.0, help="seconds into the audio where the video starts (default 0)")
     join.add_argument("--fade-in", type=float, default=0.02, help="audio fade-in seconds (default 0.02)")
     join.add_argument("--fade-out", type=float, default=0.25, help="audio fade-out seconds (default 0.25)")
+    join.add_argument("--tail-silence", type=float, default=0.0,
+                      help="minimum seconds of digital silence after AAC decoding (allow 44 ms extra for fades, requires --audio, default 0)")
     join.add_argument("--force", action="store_true", help="overwrite a master whose contents differ")
     review = sub.add_parser("review-copy", help="small review copy: the master itself under the limit, else a 2-pass H.264 near the target")
     review.add_argument("master", type=Path)
@@ -41,7 +43,8 @@ def _deliver_parser(commands):
 def deliver_command(args):
     from .. import deliver
     if args.deliver_command == "join":
-        return deliver.join(args.segments, args.out, args.audio, args.audio_start, args.fade_in, args.fade_out, args.force)
+        return deliver.join(args.segments, args.out, args.audio, args.audio_start, args.fade_in, args.fade_out, args.force,
+                            tail_silence=args.tail_silence)
     if args.deliver_command == "review-copy":
         return deliver.review_copy(args.master, args.out, args.limit_bytes, args.target_bytes, args.maxrate, args.bufsize, args.preset,
                                    args.threads, args.force)

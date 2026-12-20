@@ -1,7 +1,7 @@
-"""生成した動画の下ごしらえ（`mv fx clips PLAN.json`）: 揺れ止めと色のゲイン（実験的。docs/fx.md）。
+"""生成した動画の下ごしらえ（`mv fx clips PLAN.json`）: 色空間と fps の正規化・揺れ止め・色のゲイン（実験的。docs/fx.md）。
 
 計画の書式は fx-clips/0.1（fx_clips.schema.json。contracts/ の外）。clips の順に source を読み、out に書き、記録
-（clips_record.json）を残す。どの手順も実制作の 2 つの下ごしらえの台本と同じ OpenCV の演算（同じ順・同じ型）。
+（clips_record.json）を残す。正規化は FFmpeg、揺れ止めと色のゲインは実制作と同じ OpenCV の演算。
 
 揺れ止め（stabilize）: 1 コマ目に合わせて、カメラの流れを打ち消す。
 
@@ -30,12 +30,14 @@
 import hashlib
 import json
 import math
+import tempfile
 from functools import lru_cache
 from pathlib import Path
 from typing import TypedDict
 
 import numpy as np
 
+from .. import media
 from ..io import PipelineError, atomic_json, read_json_file, safe_path, same_file, schema_lines, sha256
 from ..publish import stage_outputs
 from ..runner import now
@@ -119,7 +121,14 @@ def parse_plan(raw, base_dir):
             raise PipelineError(f"下ごしらえの id が重複しています: {clip['id']!r}")
         seen.add(clip["id"])
         stabilize, color = clip.get("stabilize"), clip.get("color")
-        if stabilize is None and color is None:
+        norm = clip.get("normalize_bt709", False)
+        normalize = {}
+        if norm is not False:
+            norm_options = {} if norm is True else norm
+            if Path(clip["out"]).suffix.lower() != ".mp4":
+                raise PipelineError("normalize_bt709 の out は .mp4 にしてください")
+            normalize["normalize_bt709"] = {**norm_options, "fps": _number(norm_options.get("fps", 24), "normalize_bt709.fps")}
+        if stabilize is None and color is None and not normalize:
             raise PipelineError(f"クリップ {clip['id']!r} は stabilize も color もありません（何もしないなら下ごしらえは要りません）")
         if stabilize is not None:
             min_valid = stabilize.get("min_valid", STABILIZE["min_valid"])
@@ -143,7 +152,7 @@ def parse_plan(raw, base_dir):
             fit: _Color = {"reference": color["reference"], "gain_range": [low, high], "min_improvement": improvement}
             color = fit
         plan["clips"].append({"id": clip["id"], "source": clip["source"], "out": clip["out"], "measure_from": clip.get("measure_from"),
-                              "stabilize": stabilize, "color": color})
+                              "stabilize": stabilize, "color": color, **normalize})
         if clip.get("measure_from") is not None and stabilize is None:
             raise PipelineError(f"クリップ {clip['id']!r} の measure_from は stabilize と一緒に使います")
     base_dir = Path(base_dir)
@@ -375,20 +384,55 @@ def _file(path, rel):
 
 def prepare_clip(clip, base_dir, target, crf, log_path=None):
     """1 本を下ごしらえして target に書き、記録の 1 項目を返す。"""
+    if "normalize_bt709" not in clip:
+        return _correct(clip, base_dir, target, crf, log_path)
+    from . import clipnorm
+
+    options = clip["normalize_bt709"]
+    source = safe_path(base_dir, clip["source"])
+    target.parent.mkdir(parents=True, exist_ok=True)
+    warnings = []
+    if clip["stabilize"] or clip["color"]:
+        # 測定も補正も変換後の時間軸で行う。ここでだけ、補正前の YUV を可逆で一時保存する。
+        with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+            intermediate = Path(tmp) / "source.mp4"
+            details = clipnorm.convert(source, intermediate, options, 0, log_path)
+            measured = None
+            if clip["measure_from"]:
+                measured = Path(tmp) / "measure.mp4"
+                details["measure_from"] = clipnorm.convert(safe_path(base_dir, clip["measure_from"]), measured, options, 0, log_path)
+            record, warnings = _correct(clip, base_dir, target, crf, log_path, intermediate, measured)
+    else:
+        details = clipnorm.convert(source, target, options, crf, log_path)
+        record = {"id": clip["id"], "measure_from": None, "stabilize": None, "color": None}
+    info = details["input"]
+    if details["assumed"]:
+        warnings.append(f"{clip['id']}: 不明な色タグを補いました {details['assumed']}")
+    record["source"] = {**_file(source, clip["source"]), "fps": info["fps"], "size": [info["width"], info["height"]],
+                        "frames": len(media.video_packets(source)[1])}
+    record["normalize_bt709"] = details
+    record["out"] = {"path": str(target), "sha256": sha256(target), "crf": crf, **clipnorm.verify(target, details)}
+    return record, warnings
+
+
+def _correct(clip, base_dir, target, crf, log_path, intermediate=None, measured_path=None):
     from . import render
 
     resolve = lambda rel: safe_path(base_dir, rel)  # noqa: E731
-    source, count = _reader(resolve(clip["source"]), "source")
+    source, count = _reader(intermediate or resolve(clip["source"]), "source")
     warnings = []
     try:
         width, height, fps = source.width, source.height, source.fps
+        if intermediate is not None:
+            fps = clip["normalize_bt709"]["fps"]  # 中間動画の読取値で指定した周期を丸め直さない
         record = {"id": clip["id"], "source": {**_file(resolve(clip["source"]), clip["source"]), "frames": count, "fps": fps,
                                                "size": [width, height]},
                   "measure_from": None, "stabilize": None, "color": None}
         matrices = None
         if clip["stabilize"]:
             options = clip["stabilize"]
-            measured, measured_count = (source, count) if not clip["measure_from"] else _reader(resolve(clip["measure_from"]), "measure_from")
+            measured, measured_count = ((source, count) if not clip["measure_from"] else
+                                        _reader(measured_path or resolve(clip["measure_from"]), "measure_from"))
             try:
                 if measured_count != count:
                     raise PipelineError(f"クリップ {clip['id']!r} の measure_from のコマ数 {measured_count} が source の {count} と違います")

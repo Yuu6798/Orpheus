@@ -97,6 +97,16 @@
         }
       ]
     },
+    "features": {
+      "description": "mv audio features の JSON。offset_s は音声の中で timeline の 0 秒に当たる位置（既定は audio.offset_s、音声なしは 0）",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "offset_s": {"type": "number", "minimum": 0}
+      }
+    },
     "audio": {
       "type": "object",
       "required": [
@@ -150,6 +160,37 @@
               "$ref": "#/$defs/time"
             }
           }
+        }
+      }
+    },
+    "cues": {
+      "type": "array",
+      "description": "つないだ後、final hook の前に配列順で掛ける単発の効果。at は timeline 全体の秒か拍・コマの参照",
+      "items": {
+        "type": "object",
+        "required": ["at", "kind"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {"enum": ["ring", "burst", "glint", "shake"]},
+          "at": {"$ref": "#/$defs/time"},
+          "duration_s": {"type": "number", "exclusiveMinimum": 0},
+          "pos": {"type": "array", "items": {"type": "number", "minimum": 0}, "minItems": 2, "maxItems": 2},
+          "units": {"enum": ["norm", "px"]},
+          "color": {"$ref": "#/$defs/rgb"},
+          "amt": {"type": "number", "minimum": 0, "maximum": 10},
+          "seed": {"type": "integer", "minimum": 0},
+          "n": {"type": "integer", "minimum": 1, "maximum": 10000},
+          "amp": {"type": "number", "minimum": 0, "maximum": 1},
+          "hz": {"type": "number", "exclusiveMinimum": 0, "maximum": 240},
+          "punch": {"type": "number", "minimum": 0, "maximum": 1}
+        },
+        "if": {"properties": {"kind": {"const": "shake"}}},
+        "then": {"properties": {"pos": false, "units": false, "color": false, "amt": false, "n": false}},
+        "else": {
+          "required": ["pos"],
+          "properties": {"amp": false, "hz": false, "punch": false},
+          "if": {"properties": {"kind": {"enum": ["ring", "glint"]}}},
+          "then": {"properties": {"seed": false, "n": false}}
         }
       }
     },

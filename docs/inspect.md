@@ -73,6 +73,26 @@ Windows 11・Blender 4.5.15 で通した（INSPECT-6）。素材と出力はリ�
     - **人物が戻ったコマに動きの急変が出た**（消失の次のコマ）: 人物のいないコマとの間で動きを測っていた → 人物が前後のどちらかにしかいないコマは、動きを測らない（出入りは消失の出来事で見る）。
     - 直した後は、7 つとも入れたコマで見つかり、ほかの出来事は 0。分類は 6 つが合い、別の画 1 コマは形状（ほかに衣装）になった（2 回目と同じ理由）。
 
+## 動画からカットの候補を取り出す（`mv inspect cuts`）
+
+```sh
+uv run mv inspect cuts pv.mp4 --out cuts.json
+uv run mv sheet pv.mp4 --cuts cuts.json --guides --units px --out centers.png
+uv run mv inspect init pv.mp4 --cuts cuts.json --out inspect
+```
+
+一定 fps の動画を表示順に復号し、幅 192 px 以下に縮めた隣接コマの RGB 平均絶対差（0〜1）を測る。
+`--threshold` 以上（既定 0.16）を候補にする。`--min-frames`（既定 1）は直前の境界または先頭からの最小間隔で、
+末尾にもそのコマ数を残す。短いフラッシュや急な移動も拾い、緩やかなディゾルブは見逃しうる。意図した境界かは一覧で確認する。
+時刻が不均一なら `mv fx clips` の `normalize_bt709` で先に一定 fps にする。
+
+`--out` を省くと標準出力に全結果。`inspect-cuts/0.1` の `cuts` は次のショットの最初の `frame`（0 始まり）と
+`time_s`、`difference`。`shots` の範囲は `[start_frame, end_frame)`、`center_frame` は両端の平均の切り捨て。
+`start_s`・`end_s`・`center_s` は先頭からの秒。境界がなくても 1 ショットを返す。
+`--cuts cuts.json` は動画の SHA-256、コマ時刻、境界と中央の整合を照合する。手で修正する場合は従来の秒列・コマ列を渡す。
+カット候補は意図した編集かどうかを目で確認して使う。検品で 3 コマ以上続く異常候補はカットに重なっても要確認のまま残る。
+[合成素材での照合例](evaluations.md#動画の仕上げと打点の受け渡し)も参照。
+
 ## 設定（`inspect/0.1`）
 
 自分の動画（生成した動画・Blender の描画・fx の書き出しなど）から始めるときは、`mv inspect init` で設定を書いてから `mv inspect check` に渡す（全部を手で書かなくてよい）。

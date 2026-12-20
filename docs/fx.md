@@ -557,6 +557,24 @@ def shot(img, t, view):
 
 ## クリップの下ごしらえ（`mv fx clips`）
 
+**色空間と fps だけを揃える場合**は次の計画を `mv fx clips clips.json` に渡す。
+
+```json
+{"schema_version":"fx-clips/0.1","clips":[
+  {"id":"intro","source":"pv.mp4","out":"prepared/pv.mp4","normalize_bt709":{"fps":24}}
+]}
+```
+
+- `normalize_bt709: true` も 24 fps。SDR の YUV 動画を FFmpeg で BT.709（行列・原色・伝達特性）、tv、yuv420p に変換する。
+  24000/1001 fps に合わせる例は `"normalize_bt709":{"fps":23.976023976023978}`。短い表記の `23.976` とは周期が異なる。
+  揺れ止め・色合わせを重ねても同じ指定値で書き出し、出力のコマ時刻を照合する。
+  先頭を 0 秒とし、表示時刻で複製・間引きして一定 fps（1〜240）にする。奇数寸法は右・下に 1 px 足す。音声は付けない。
+- 読めたタグを優先する。行列は欠落時だけ既存の無印動画と同じ SMPTE 170M、原色・伝達特性の欠落は BT.709 と仮定する。
+  `"assume":"bt709"`（または `smpte170m`・`bt470bg`）で欠けた色タグを指定できる。範囲の欠落は yuvj が pc、それ以外は tv。
+  仮定は警告と `clips_record.json` に残す。HDR 等の未対応タグはエラー。色の見え方は最終的に原画と見比べる。
+- 単独なら 1 回の変換で出力する。揺れ止め・色合わせと併用する場合だけ変換後を可逆圧縮で一時保存し、補正する。
+  `measure_from` も同じ fps に変換し、補正用のコマ数を照合する。出力は全コマを復号し、表示時刻・寸法・画素形式・色タグを照合してから保存する。
+
 生成した動画（静止画から作った動画など）を、使う前に整える。**揺れ止め**（1 コマ目に合わせてカメラの流れを打ち消す）と、
 **色のゲイン**（1 コマ目を元の静止画の色に合わせる）。どちらも実制作の 2 つの下ごしらえの台本と同じ OpenCV の演算（同じ順・同じ型）。
 出来たクリップは、fx-timeline の動画のショットなどで使う。
@@ -595,7 +613,7 @@ uv run mv fx clips projects/xxx/clips.json --only V01,V05  # 一部だけ
   - 次の 2 つを満たすときだけ、全コマに掛ける（0..255 に切って切り捨てた表を引く）。使わなかったときも、求めた値と理由を記録する。
     - 合わせた後の平均の差が `min_improvement`（既定 0.5）より縮む。
     - 倍率がどれも `gain_range`（既定 0.85〜1.15）に入る。
-- 順番は 揺れ止め → 色。書き出しは fx と同じ（libx264・BT.709 のタグ・`crf` 既定 12）で、コマ数・fps・大きさは `source` と同じ。音は書かない。
+- 順番は正規化（指定時）→ 揺れ止め → 色。書き出しは fx と同じ（libx264・BT.709 のタグ・`crf` 既定 12）。正規化を省くとコマ数・fps・大きさは `source` と同じ。音は書かない。
   読み方は dance と同じ読み手（タグが bt709 なら行列を指定して ffmpeg、タグが無ければ OpenCV）。
 - **記録**（`clips_record.json`、`fx-clips-record/0.1`）には、クリップごとに次を残す。数は残すだけで、合否は出さない。揺れ止めの後の揺れの測り直しはしない。
   - 入力と出力の sha256。
@@ -644,7 +662,7 @@ uv run mv fx legacy  --renderer /path/to/renderer.py --config /path/to/config.js
 | `mv fx compare RUN_DIR --reference VIDEO [--reference-offset S] [--reference-label TEXT] [--out OUT.mp4]` | 成功した render の run の各版と基準の動画を 1 本に並べる（再描画しない） |
 | `mv fx masks PLAN.json [--out DIR] [--force]` | 計画（fx-masks/0.1）からマスク・確認用の絵・記録を作る（[マスク作り](#マスク作りmv-fx-masks)） |
 | `mv fx points PLAN.json [--out DIR]` | 計画（fx-points/0.1）から、同じ形の小物の位置を種の型紙の照合で拾い、位置の表・閲覧用の絵・型紙を書く（[繰り返し物の位置](#繰り返し物の位置mv-fx-points)） |
-| `mv fx clips PLAN.json [--out DIR] [--only ID,…] [--force]` | 計画（fx-clips/0.1）から、生成した動画に揺れ止めと色のゲインを掛けて書き、記録を残す（[クリップの下ごしらえ](#クリップの下ごしらえmv-fx-clips)） |
+| `mv fx clips PLAN.json [--out DIR] [--only ID,…] [--force]` | 計画（fx-clips/0.1）で BT.709・固定 fps への正規化、揺れ止め、色合わせを選ぶ（[クリップの下ごしらえ](#クリップの下ごしらえmv-fx-clips)） |
 | `mv fx legacy --renderer PATH --config CFG --duration D [--start S] [--python EXE] [--python-flags "…"] [--width W --height H --fps F] [--out DIR] [--timeout SEC] [--cwd DIR]` | 外部の実制作レンダラを呼んで run として記録する |
 | `mv fx legacy --renderer PATH --config CFG --units frames --fps F --cuts N0 N1 … Nk [--jobs J] […]` | 区間 [N0, N1)・[N1, N2) … を同時に描き、1 つの run に `seg_<最初>_<終わり>.mp4` として並べる（[区間を並べて描く](#区間を並べて描く--cuts)） |
 | `mv fx accept RUN_DIR --variant V --decision accepted\|rejected\|hold --by NAME [--note TEXT]` | 人間の判定を `acceptance.jsonl` に追記する（timeline の run は `--variant timeline`） |
@@ -990,6 +1008,11 @@ cv2 は使わない。複数の静止画から歌詞付きの縦の短い動画�
   - spec の長さを超えて描く。カメラは終わりの値のままになる。次のショットが xfade か burn なら、その間も前のショットを描くので、その分も数える。
   - spec の fps が timeline の fps と違う。
   - snap で start が 0.25 秒より大きく動いた。
+  - `xfade_camera_mismatch` は同じ動画を続けて再生しながら、違う中心・ズームで重ねるときの注意。
+    `plan` と `render` の記録・ログに、ショット番号、境界秒、重ねる長さ、`center`・`zoom` と位置差の目安を出す。
+    例えば幅 1280 で x が 0.52 → 0.51 なら出力寸法換算で −12.8 px。境界で前後のカメラを揃えるか、`cut` を試す。
+    判定は `offset_s`、速度、キーの補間、拍の脈と押し込みを使う。素材を復号しないため、実際の画角や clamp 後の移動量、
+    重ね始めた後にだけ起こるずれや顔の二重像自体は測らない。警告で描画は止まらない。
   - 動画のショットが動画の最後のコマを越えて描く（その秒から後は最後のコマのまま。次のショットの xfade・burn の間の分も数える）。動画の縦横比が出力と違い、cover で切った。カメラの視野が動画の外へ出る（これも次のショットの xfade・burn の間まで見る）。
 - **run**は `<timeline のフォルダ>/fx_runs/<run_id>/` にできる。
   - 中身は `fx_timeline.json`（写し）・`timeline.mp4`・`timeline.json`・`manifest.json`・`render.log`。
@@ -1101,7 +1124,50 @@ cv2 は使わない。複数の静止画から歌詞付きの縦の短い動画�
     ノイズは、試作と同じ 2 つのむら（重み 0.7・0.3、升目は画面の幅の 1/48 と 1/192。`scale` 0.083 に当たる）を、解像度に依らない形に作り直した
     （乱数の並びが違うので、模様そのものは同じにならない）。
 
+### 打点に輪・火花・閃き・揺れを置く（`cues`）
+
+fx-timeline/0.1・0.2 のトップに次の配列を加える。Python ファイルは不要。
+
+```json
+{"cues":[
+  {"at":5.17,"kind":"ring","pos":[0.52,0.60],"color":[210,240,255],"duration_s":0.55},
+  {"at":5.17,"kind":"burst","pos":[0.52,0.60],"n":120,"seed":42},
+  {"at":5.17,"kind":"shake","amp":0.008,"duration_s":0.3,"seed":42},
+  {"at":{"frame":144},"kind":"glint","units":"px","pos":[640,300],"amt":0.8}
+]}
+```
+
+- `at` は全体の秒、またはショット開始と同じコマ・拍・小節の参照。`duration_s` は秒で、既定は輪・揺れ 0.5、火花 1.48、閃き 0.7。
+  1 コマも含まない打点は計画時に止める。火花は寿命と発生のばらつきを長さに比例させる。
+- 光の 3 種は `pos` が必須。出力左上が原点で、既定の `norm` は 0〜1、`px` は `output` の原寸。縮小試写でも追従する。
+  `color` は RGB の順で各 0〜255、`amt` は光の強さ（0〜10）。火花の `n` は本数（1〜10000）。火花と揺れに `seed` を使える。
+  揺れは画面全体に掛かる。`amp` は短辺比、`hz` は周波数、`punch` は追加のズーム量。
+  `faces.json` の検品用の顔枠にも同じ揺れを反映する。任意の Python フックで行った変形は追跡しない。
+- ショットをつないだ後、配列順に `impact` を呼び、`final` フック、全体の `look` の順で仕上げる。宣言から外部コードを実行する機能はない。
+- `mv fx timeline plan timeline.json` と描画後の `timeline.json` で発火コマを確認する。
+  `mv sheet RUN/timeline.mp4 --events RUN/timeline.json --kinds cues --out hits.png` で発火時だけ並べる。
+  発火は指定秒以上の最初のコマで、輝きの最大時刻とは異なる。火花・閃きは開始直後にまだ見えないことがある。
+
 ### 演出の hooks（火・空と天気・明かり）
+
+音に合わせるときは `mv audio features song.wav --fps 24 --out features.json` を実行し、
+timeline のトップに `"features": {"path": "features.json"}` を加える（0.1・0.2）。
+`prepare(ctx)` と `final(img, t, ctx)` の `ctx.audio_at(t)` は `bass`・`mid`・`high`・`rms`（0〜1.35）と
+`onset`（0〜1）を返す。例は低音で赤、高音で青を足すフック。
+
+```python
+def final(img, t, ctx):
+    sound = ctx.audio_at(t)
+    img[..., 0] += 12 * sound["bass"]
+    img[..., 2] += 18 * sound["high"]
+    return img
+```
+
+`t` は部分描画でも timeline 全体の秒。音源の `audio.offset_s` を自動で足し、特徴量の fps で線形補間する。
+最終標本から音源の終端までは最後の値を使う。音声を後で付けるなら `audio` を省略し、
+`features.offset_s` で開始位置を指定できる（既定 0）。両方あるときは開始位置と音源の SHA-256 を照合する。
+全尺を覆わない配列や異常値は plan で止める。特徴量ファイルの SHA-256 は再利用のキーと manifest に入る。
+フックに配列を写したり、フックの中でファイルを読み込んだりする必要はない。
 
 作品ごとの演出（炎・火の粉・刃の火・灯・稲光・雨など）は、timeline のスキーマには入れず、Python の hooks で掛ける（dance の仕上げの hooks と同じ考え。
 演出の値は作品ごとで、種類も多いため）。部品は公開の `mv_pipeline.fx.fire`・`sky`・`accent`・`particles`。

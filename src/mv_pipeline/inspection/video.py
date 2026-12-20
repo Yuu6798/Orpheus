@@ -23,7 +23,7 @@ def is_image(path):
 
 def describe(path):
     """{"width", "height", "fps", "matrix", "codec"}。映像が読めなければ PipelineError。"""
-    info = probe.inspect(path)["video"]
+    info = probe.inspect(path, decoded_size=True)["video"]  # FFmpeg が回転して返す画素に合わせる
     if not info["fps"]:
         raise PipelineError(f"動画の fps を読めません: {Path(path).name}")
     return {"width": info["width"], "height": info["height"], "fps": info["fps"], "matrix": info["matrix"], "codec": info["codec"]}
@@ -53,15 +53,16 @@ def _filters(size, matrix, start, end, fps=None):
     return ",".join(chain)
 
 
-def _reader(path, filters, errors):
+def _reader(path, filters, errors, *, strict=False):
     argv = [
-        media.ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "error", "-i", str(path), "-map", "0:v:0",
+        media.ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "error", *(["-xerror"] if strict else []),
+        "-i", str(path), "-map", "0:v:0",
         "-fps_mode", "passthrough", "-vf", filters, "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1",
     ]
     return process.Stream(argv, stderr=errors)
 
 
-def frames(path, size, info, start=0, end=None, fps=None):
+def frames(path, size, info, start=0, end=None, fps=None, *, strict=False):
     """(コマ番号, uint8 RGB (h, w, 3)) を復号順に返す。size=(w, h)（None は元の大きさ）、[start, end) はコマ番号。
 
     fps（"30" や "30000/1001"）を渡すと、ffmpeg の fps フィルタでその間隔のコマに揃えてから返す（渡さなければ復号したコマをそのまま）。
@@ -70,7 +71,7 @@ def frames(path, size, info, start=0, end=None, fps=None):
     frame_bytes = width * height * 3
     index = int(start)
     filters = _filters(size, info["matrix"], start, end, fps)
-    with tempfile.TemporaryFile() as errors, _reader(path, filters, errors) as reader:
+    with tempfile.TemporaryFile() as errors, _reader(path, filters, errors, strict=strict) as reader:
         while True:
             data = reader.read(frame_bytes)
             if not data:

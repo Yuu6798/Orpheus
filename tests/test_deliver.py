@@ -126,6 +126,49 @@ def test_join_equals_the_private_finish_and_records_it(segments, tmp_path):
     assert not [p for p in (tmp_path / "out").iterdir() if p.name.startswith(".deliver-")]       # 作業フォルダは残さない
 
 
+@pytest.mark.parametrize("fade", [0.0, 0.25])
+def test_join_tail_silence_after_aac(segments, tmp_path, fade):
+    from mv_pipeline.audio import end
+    from mv_pipeline.gate import tail
+
+    wav = tone(tmp_path / "song.wav", rate=44100)
+    out = tmp_path / "silent-end.mp4"
+    code, result, err = run_cli("deliver", "join", segments, "--out", out, "--audio", wav, "--audio-start", "0.4",
+                                "--fade-out", str(fade), "--tail-silence", "0.12")
+    assert code == 0 and result["technical_pass"], err
+    assert result["duration_s"] == 1.5 and result["frames"] == 18
+    audio = read_json(result["record"])["audio"]
+    assert audio["tail_silence_s"] == 0.12
+    assert 0.12 <= audio["verified_silence_s"] <= 0.165
+    assert 1.5 - .165 <= audio["fade_end_s"] < 1.5 - .12
+    report = tail.measure(out, tail.settings())
+    assert report["status"] == "pass" and not report["measure"]["cut_while_sounding"]
+    samples = end.decode(out, 48000)
+    assert not samples[66240:72000].any()
+    i = round((audio["fade_end_s"] - 0.1) * 48000)
+    peak = np.max(np.abs(samples[i:i + 960]))
+    ratio = peak / np.max(np.abs(samples[24000:48000]))
+    assert (0.30 < ratio < 0.50) if fade else ratio > 0.9
+
+
+def test_join_tail_silence_invalid(segments, tmp_path):
+    out = tmp_path / "master.mp4"
+    for value in (-0.1, math.nan, math.inf, True, 1.4, 1.23):
+        with pytest.raises(PipelineError, match="tail-silence"):
+            deliver.join([segments], out, tone(tmp_path / "song.wav"), tail_silence=value)
+    with pytest.raises(PipelineError, match="--audio"):
+        deliver.join([segments], out, tail_silence=0.1)
+    assert not out.exists()
+
+
+def test_short_audio_cannot_claim_a_silent_tail_or_replace_a_master(segments, tmp_path):
+    out = tmp_path / "master.mp4"
+    out.write_bytes(b"previous export")
+    with pytest.raises(PipelineError, match="tail-silence"):
+        deliver.join([segments], out, tone(tmp_path / "short.wav", seconds=.75), tail_silence=.12, force=True)
+    assert out.read_bytes() == b"previous export"
+
+
 def test_join_keeps_the_frame_grid_when_a_segment_container_is_cut_short(segments, tmp_path):
     # ffmpeg 9.0.2 は区間の edit list の長さのミリ秒に満たない分を落とすことがあり、concat がその長さで次の区間の時刻を決めると、
     # 後の区間が前にずれる（12 fps の 5 コマの区間の後が 8/12288 秒）。join は区間の正確な長さを一覧に添えるので、コマの格子に乗る
@@ -335,6 +378,15 @@ def test_encode_is_the_fx_writer_and_needs_no_cv2():
     code = "import sys, mv_pipeline.encode, mv_pipeline.deliver; print(json.dumps(['cv2' in sys.modules]))"
     out = subprocess.run([sys.executable, "-c", "import json; " + code], capture_output=True, text=True, check=True).stdout
     assert json.loads(out) == [False]
+
+
+@pytest.mark.parametrize("fps", [24, 24.0, 23.976, 24000 / 1001, 30000 / 1001, 60000 / 1001])
+def test_encoder_keeps_fractional_frame_rates(fps):
+    command = encode.ffmpeg_command("o.mp4", (64, 36), fps, 18, 48)
+    value = command[command.index("-framerate") + 1]
+    assert float(value) == fps
+    if fps == 24:
+        assert value == "24"
 
 
 def test_ffmpeg_command_has_no_thread_queue_size():

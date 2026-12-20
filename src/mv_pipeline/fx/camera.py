@@ -40,6 +40,8 @@ import numpy as np
 from . import timeline
 from .assets import to_screen
 from .coordinates import project_edge
+from .timeline import ease_out as ease_out
+from .timeline import punch_factor as punch_factor
 
 
 @dataclass(frozen=True)
@@ -50,20 +52,6 @@ class DepthMotion:
     shift: tuple = (0.0, 0.0)
     dolly: float = 0.0
     legacy: tuple | None = None
-
-
-def ease_out(x):
-    """1 − (1 − x)³（x は 0..1 に切る）。punch の戻り方（実制作の縦のレンダラと同じ）。"""
-    x = min(max(x, 0.0), 1.0)
-    return 1 - (1 - x) ** 3
-
-
-def punch_factor(punch, t):
-    """押し込みの zoom の倍率。t < duration_s の間 1 − amount·(1 − ease_out(t/duration_s))、その後は 1。"""
-    if punch is None:
-        return 1.0
-    v = t / punch["duration_s"]
-    return 1 - punch["amount"] * (1 - ease_out(v)) if v < 1 else 1.0
 
 
 class CameraPath:
@@ -122,12 +110,7 @@ class CameraPath:
             state = timeline.interp(self.keys, t, ["zoom", "center"])
             zoom, center = state["zoom"], state["center"]
         pulse = self.pulse if pulsed else None
-        factor = 1.0 if pulse is None else 1.0 + pulse(t)
-        if self.punch is not None:              # 実制作と同じ: zoom·(1 + 脈)·押し込み を 1 で止める
-            factor *= punch_factor(self.punch, t)
-            zoom = max(1.0, zoom * factor)
-        elif pulse is not None:
-            zoom = zoom * factor
+        zoom = timeline.camera_zoom(zoom, self.punch, pulse, t)
         cx, cy = to_screen(self.box, *center)
         if self.clamp:
             half_w, half_h = self.half_view(zoom)

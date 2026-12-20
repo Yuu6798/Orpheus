@@ -19,7 +19,7 @@ import re
 from pathlib import Path
 
 from ..fx import probe
-from ..io import PipelineError, atomic_json, input_error
+from ..io import PipelineError, atomic_json, input_error, same_file
 from . import SCHEMA_VERSION, config, cues, video
 
 CONFIG_NAME = "inspect.json"
@@ -143,6 +143,13 @@ def build(video_path, out_dir, *, cuts=None, cut_frames=None, frames=None, clip_
         raise PipelineError(f"--id は英数と _ . - の 64 字までにしてください: {clip_id!r}")
     base = Path(out_dir).resolve()
     info = _describe(video_path)
+    if cuts is not None and str(cuts).lower().endswith(".json"):
+        from .cuts import load
+        if info["kind"] != "video" or same_file(cuts) == same_file(base / CONFIG_NAME):
+            raise PipelineError("--cuts の JSON には動画が必要です。出力の inspect.json と別の名前にしてください")
+        report = load(cuts, video_path)
+        info["fps"] = report["video"]["fps"]  # --cut-frames と併用しても表示用に丸めた値で割らない
+        cuts = ",".join(str(c["time_s"]) for c in report["cuts"]) or None
     cut_seconds = _cuts(cuts, cut_frames, info)
     window = _frames(frames)
     if window is not None and info["kind"] != "video":

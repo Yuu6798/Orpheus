@@ -311,7 +311,7 @@ positional arguments:
     compare             one video: a reference next to the variants of a finished render run
     masks               make masks from a plan (external alpha, polygons, GrabCut, islands, cuts)
     points              find repeated small objects from a few seed examples (template matching; a table of positions)
-    clips               prepare generated clips from a plan (stabilise to the first frame, match colour to a still)
+    clips               prepare clips (normalise to BT.709 and constant fps, stabilise, match colour to a still)
     legacy              run an external production renderer and record it as a run
     accept              append a human decision to acceptance.jsonl
     timeline            fx-timeline: several fx shots joined by cut, xfade, black, flash and burn
@@ -1351,10 +1351,11 @@ options:
 {"options": ["--hole-margin"], "dest": "hole_margin", "action": "_StoreAction", "nargs": null, "const": null, "default": 12, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--shift-radius"], "dest": "shift_radius", "action": "_StoreAction", "nargs": null, "const": null, "default": 3, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv inspect
-usage: mv inspect [-h] {init,check,demo,recall} ...
+usage: mv inspect [-h] {cuts,init,check,demo,recall} ...
 
 positional arguments:
-  {init,check,demo,recall}
+  {cuts,init,check,demo,recall}
+    cuts                find hard cut candidates and middle frames in a constant-rate video
     init                write inspect.json (inspect/0.1) for one video: intended cuts, design sheets and the cut-out. Reads the video only; run check next
     check               measure every frame and write the report, stills and fix plan
     demo                write a synthetic clip with known anomalies, a design sheet and inspect.json
@@ -1364,7 +1365,26 @@ options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "inspect_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "check", "demo", "recall"], "required": true, "metavar": null}
+{"options": [], "dest": "inspect_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["cuts", "init", "check", "demo", "recall"], "required": true, "metavar": null}
+==== mv inspect cuts
+usage: mv inspect cuts [-h] [--out OUT] [--threshold THRESHOLD] [--min-frames MIN_FRAMES] video
+
+positional arguments:
+  video
+
+options:
+  -h, --help            show this help message and exit
+  --out OUT             write JSON for sheet --cuts and inspect init --cuts (default: stdout)
+  --threshold THRESHOLD
+                        mean absolute RGB change in (0,1] (default 0.16)
+  --min-frames MIN_FRAMES
+                        minimum frames on each side of a cut (default 1)
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "video", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--threshold"], "dest": "threshold", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.16, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--min-frames"], "dest": "min_frames", "action": "_StoreAction", "nargs": null, "const": null, "default": 1, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv inspect init
 usage: mv inspect init [-h] --out OUT [--cuts CUTS] [--cut-frames CUT_FRAMES] [--timeline TIMELINE] [--frames FRAMES] [--id ID] [--reference REFERENCE] [--key KEY] [--box BOX] [--checks CHECKS] [--force] [--brief] video
 
@@ -1374,7 +1394,7 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --out OUT             folder for inspect.json (its paths are relative to this folder)
-  --cuts CUTS           intended cuts in seconds from the head of the video, comma-separated (e.g. 2.5,6.1)
+  --cuts CUTS           intended cuts in seconds, comma-separated (e.g. 2.5,6.1), or an inspect cuts .json
   --cut-frames CUT_FRAMES
                         intended cuts as the first frame of each new shot (0-based), comma-separated
   --timeline TIMELINE   fx run timeline.json: import cut/flash cues and explicitly declared still intervals
@@ -1705,7 +1725,7 @@ options:
 {"options": ["--description-body"], "dest": "description_body", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv sheet
-usage: mv sheet [-h] --out OUT [--at AT [AT ...]] [--events EVENTS] [--every S] [--count N] [--crop X0 Y0 X1 Y1] [--units {norm,px}] [--kinds KINDS] [--fps FPS] [--backgrounds BACKGROUNDS] [--cell-width CELL_WIDTH] [--columns COLUMNS] [--font FONT] [--with ALSO] [--labels LABELS] [--height HEIGHT] [--audio AUDIO] [--crf CRF] [--brief] source
+usage: mv sheet [-h] --out OUT [--at AT [AT ...]] [--cuts JSON|auto] [--guides] [--events EVENTS] [--every S] [--count N] [--crop X0 Y0 X1 Y1] [--units {norm,px}] [--kinds KINDS] [--fps FPS] [--backgrounds BACKGROUNDS] [--cell-width CELL_WIDTH] [--columns COLUMNS] [--font FONT] [--with ALSO] [--labels LABELS] [--height HEIGHT] [--audio AUDIO] [--crf CRF] [--brief] source
 
 positional arguments:
   source                video file or PNG sequence folder
@@ -1714,11 +1734,13 @@ options:
   -h, --help            show this help message and exit
   --out OUT             sheet image to write; the extension picks the format (.png, or .jpg/.jpeg at quality 90). A .json with the cells is written beside it
   --at AT [AT ...]      times in seconds (not together with --events)
-  --events EVENTS       timeline.json; frames at line starts, flashes and seams (not together with --at)
+  --cuts JSON|auto      show shot centers from inspect cuts JSON or detect them in this video
+  --guides              overlay a 10 percent grid in original frame coordinates (see --units)
+  --events EVENTS       timeline.json; frames at line starts, flashes, seams and VFX cues (not with --at)
   --every S             add a frame every S seconds from 0 (alone, or with --at / --events / --count)
   --count N             add the middle frame of each of N equal parts of the whole length (alone, or with --at / --events / --every)
   --crop X0 Y0 X1 Y1    region of each frame to show (in --units), at its native size unless --cell-width is given
-  --units {norm,px}     units of --crop. norm: 0..1 of the frame (default), px: frame pixels
+  --units {norm,px}     units of --crop and --guides: norm (0..1, default) or px
   --kinds KINDS         comma-separated event kinds to take from --events
   --fps FPS             fps of a PNG sequence (default: the timeline's fps)
   --backgrounds BACKGROUNDS
@@ -1738,12 +1760,14 @@ options:
 {"options": [], "dest": "source", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--at"], "dest": "at", "action": "_StoreAction", "nargs": "+", "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--cuts"], "dest": "cuts", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "JSON|auto"}
+{"options": ["--guides"], "dest": "guides", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--events"], "dest": "events", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--every"], "dest": "every", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": "S"}
 {"options": ["--count"], "dest": "count", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": "N"}
 {"options": ["--crop"], "dest": "crop", "action": "_StoreAction", "nargs": 4, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": ["X0", "Y0", "X1", "Y1"]}
 {"options": ["--units"], "dest": "units", "action": "_StoreAction", "nargs": null, "const": null, "default": "norm", "type": null, "choices": ["norm", "px"], "required": false, "metavar": null}
-{"options": ["--kinds"], "dest": "kinds", "action": "_StoreAction", "nargs": null, "const": null, "default": "lyrics,flashes,seams", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--kinds"], "dest": "kinds", "action": "_StoreAction", "nargs": null, "const": null, "default": "lyrics,flashes,seams,cues", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--backgrounds"], "dest": "backgrounds", "action": "_StoreAction", "nargs": null, "const": null, "default": "white,black,gray", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--cell-width"], "dest": "cell_width", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
@@ -1836,7 +1860,7 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "deliver_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["join", "review-copy", "split"], "required": true, "metavar": null}
 ==== mv deliver join
-usage: mv deliver join [-h] --out OUT [--audio AUDIO] [--audio-start AUDIO_START] [--fade-in FADE_IN] [--fade-out FADE_OUT] [--force] segments [segments ...]
+usage: mv deliver join [-h] --out OUT [--audio AUDIO] [--audio-start AUDIO_START] [--fade-in FADE_IN] [--fade-out FADE_OUT] [--tail-silence TAIL_SILENCE] [--force] segments [segments ...]
 
 positional arguments:
   segments              segment videos in order, or one folder of seg_<first>_<end>.mp4
@@ -1849,6 +1873,8 @@ options:
                         seconds into the audio where the video starts (default 0)
   --fade-in FADE_IN     audio fade-in seconds (default 0.02)
   --fade-out FADE_OUT   audio fade-out seconds (default 0.25)
+  --tail-silence TAIL_SILENCE
+                        minimum seconds of digital silence after AAC decoding (allow 44 ms extra for fades, requires --audio, default 0)
   --force               overwrite a master whose contents differ
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
@@ -1858,6 +1884,7 @@ options:
 {"options": ["--audio-start"], "dest": "audio_start", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--fade-in"], "dest": "fade_in", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.02, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--fade-out"], "dest": "fade_out", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.25, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--tail-silence"], "dest": "tail_silence", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv deliver review-copy
 usage: mv deliver review-copy [-h] --out OUT [--limit-bytes LIMIT_BYTES] [--target-bytes TARGET_BYTES] [--maxrate MAXRATE] [--bufsize BUFSIZE] [--preset PRESET] [--threads THREADS] [--force] master

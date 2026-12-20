@@ -1,13 +1,15 @@
 import json
 import math
 import os
+import re
 import shutil
 import tempfile
 import wave
+from fractions import Fraction
 from functools import lru_cache
 from pathlib import Path
 
-from .io import REPO, input_error, run
+from .io import REPO, PipelineError, input_error, run, run_captured
 from .validate import require
 
 
@@ -19,6 +21,35 @@ def ffmpeg():
                           kind="dependency", status="blocked", code="DEPENDENCY_ERROR",
                           evidence=resolution)
     return resolution["path"]
+
+
+def video_packets(path):
+    """最初の映像の time base と各パケットの (pts, 長さ)。B フレームのある映像では表示順とは限らない。"""
+    result = run_captured([ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:v:0",
+                           "-c", "copy", "-f", "framecrc", "-"])
+    base = re.search(r"^#tb 0: (\d+)/(\d+)", result.stdout, re.MULTILINE)
+    try:
+        packets = [(int(row[2]), int(row[3])) for line in result.stdout.splitlines()
+                   if line and not line.startswith("#") for row in [line.split(",")]]
+        if (result.returncode or base is None or not packets or int(base[1]) == 0
+                or max(t + n for t, n in packets) <= min(t for t, _ in packets)):
+            raise ValueError
+        return Fraction(int(base[1]), int(base[2])), packets
+    except (ValueError, IndexError, ZeroDivisionError):
+        raise PipelineError(f"{Path(path).name} の映像の時刻を読み取れません: {result.stderr.strip()[-300:]}") from None
+
+
+def constant_frame_rate(path):
+    """1 コマ 1 パケットで一定間隔の動画の (コマ数, fps)。表示用に丸められた fps は使わない。"""
+    unit, packets = video_packets(path)
+    times = sorted(t for t, _ in packets)
+    span = max(t + length for t, length in packets) - times[0]
+    # 1 ms など粗い time base で丸められる一定 fps も受け付ける。半コマのずれは許さない。
+    step = span / len(times)
+    if (any(b <= a for a, b in zip(times, times[1:]))
+            or any(abs((t - times[0]) - i * step) > min(1, step * 0.49) for i, t in enumerate(times))):
+        raise PipelineError("一定 fps の動画が必要です。mv fx clips の normalize_bt709 で一定 fps に揃えてください")
+    return len(times), float(len(times) / (unit * span))
 
 
 def node():

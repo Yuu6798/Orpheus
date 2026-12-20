@@ -7,11 +7,15 @@ import math
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..io import PipelineError, read_json_file, safe_path, sha256, spec_error, spec_version
 from . import spec as fxspec
+
+if TYPE_CHECKING:
+    from .sequence_audio import AudioFeatures
 
 SCHEMA_VERSION = "fx-timeline/0.2"
 
@@ -75,6 +79,7 @@ class Timeline:
     warnings: tuple
     specs: tuple           # ショットごとの fx の Spec（data["shots"] と同じ順。動画のショットは None）
     source_schema: str = SCHEMA_VERSION    # ファイルに書いてあった版（data の schema_version は読んだ後の正規形の版）
+    features: "AudioFeatures | None" = None
 
     def resolve(self, rel):
         return safe_path(self.base_dir, rel)
@@ -164,9 +169,19 @@ def parse_timeline(raw, base_dir, path=None, digest=""):
             "look": look, "pulse": _pulse(raw.get("pulse"), grid, fps), "shots": shots,
             **({"x_inspect_stills": copy.deepcopy(raw["x_inspect_stills"])} if "x_inspect_stills" in raw else {})}
     warnings = _validate(data, specs) + fxspec.look_warnings(look)
+    warnings.extend(_xfade_warnings(data, base_dir))
+    if raw.get("cues"):
+        from . import sequence_cues
+        data["cues"] = sequence_cues.normalize(raw["cues"], grid, data["output"], duration)
     if data["audio"]:
         safe_path(base_dir, data["audio"]["path"])
-    return Timeline(data=data, base_dir=base_dir, path=path, sha256=digest, warnings=tuple(warnings), specs=specs, source_schema=version)
+    features = None
+    if "features" in raw:
+        from . import sequence_audio
+        features = sequence_audio.load(raw["features"], base_dir, data["audio"], duration)
+        data["features"] = features.record
+    return Timeline(data=data, base_dir=base_dir, path=path, sha256=digest, warnings=tuple(warnings), specs=specs,
+                    source_schema=version, features=features)
 
 
 def _without_audio(sp):
@@ -291,6 +306,49 @@ def _overlap_tail(shots, index):
     """次のショットが xfade か burn なら (その長さ, つなぎの種類)（その間もショット index を描き続ける）。それ以外は (0, None)。"""
     following = shots[index + 1]["transition_in"] if index + 1 < len(shots) else {"type": "cut"}
     return (following["duration_s"], following["type"]) if following["type"] in OVERLAPS else (0.0, None)
+
+
+def _continuous(left, right, elapsed):
+    """重ね始めの素材の時刻を照合。明示した fps が異なる場合は素材のコマ位置で比べる。"""
+    if left["loop"] or right["loop"]:
+        a, b = left["loop"], right["loop"]
+        return (a is not None and b is not None and left["speed"] == right["speed"] and left["fps"] == right["fps"]
+                and {**a, "start_s": b["start_s"]} == b
+                and abs(a["start_s"] + elapsed - b["start_s"]) <= 1e-6)
+    a = left["offset_s"] + elapsed * left["speed"]
+    b = right["offset_s"]
+    if left["fps"] is not None and right["fps"] is not None:
+        a, b = a * left["fps"], b * right["fps"]
+        return abs(a - b) <= 1e-6 * max(left["fps"], right["fps"])
+    return abs(a - b) <= 1e-6
+
+
+def _xfade_warnings(data, base):
+    """同じ素材の同じ時刻で違うカメラを重ねる場合だけ、設定上のずれを伝える。復号はしない。"""
+    from . import timeline
+
+    def state(i, t):
+        camera = data["shots"][i]["camera"]
+        at = timeline.interp(camera["keys"], t, ["center", "zoom"])
+        return (*at["center"], timeline.camera_zoom(at["zoom"], camera["punch"], shot_pulse(data, i), t))
+
+    shots = data["shots"]
+    for i, (left, right) in enumerate(zip(shots, shots[1:]), 1):
+        if right["transition_in"]["type"] != "xfade" or left["kind"] != "video" or right["kind"] != "video":
+            continue
+        a, b = left["video"], right["video"]
+        elapsed = right["start"] - left["start"]
+        if safe_path(base, a["path"]) != safe_path(base, b["path"]) or not _continuous(a, b, elapsed):
+            continue
+        x, y, z = state(i - 1, elapsed)
+        u, v, w = state(i, 0.0)
+        if max(abs(x - u), abs(y - v), abs(z - w)) <= 1e-9:
+            continue
+        dx, dy = (u - x) * data["output"]["width"], (v - y) * data["output"]["height"]
+        yield (f"xfade_camera_mismatch: shots[{i-1}] → shots[{i}] {right['start']:g} 秒から "
+               f"{right['transition_in']['duration_s']:g} 秒、同一動画の連続再生で二重像の可能性。"
+               f"center ({x:g}, {y:g}) → ({u:g}, {v:g})（出力寸法換算 Δ {dx:+.2f}, {dy:+.2f} px）、"
+               f"zoom {z:g} → {w:g}。カメラを揃えるか cut を検討してください")
 
 
 def _validate(data, specs):

@@ -3,6 +3,7 @@
 timeline からは読み込まない。明示したときだけ Python を実行する。関数はどれも任意で、渡した画を書き換えてよく、同じ形の画を返す:
 
     prepare(ctx)              描画の最初に 1 回（作り置きなど）。ctx は sequence.Context
+                              prepare・final の ctx.audio_at(t) で features.path の 5 列を全体の秒で引ける
     shot(img, t, view)        ショットの画（つなぎの前）。t は timeline の時刻、view はそのショットの見え方（fx/view.py）
     final(img, t, ctx)        つないだ後、timeline の look の前。ctx.view_at(t) はその時刻のショットの見え方（深度は view.depth()）
 

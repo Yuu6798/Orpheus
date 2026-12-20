@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from ..io import PipelineError, sha256
+from . import sequence_cues
 from . import spec as fxspec
 from . import timeline as fxtimeline
 from .sequence_plan import blend, burn_at, finish, plan_frame, shot_index, video_positions
@@ -230,17 +231,27 @@ class Context:
         shot = self.data["shots"][index]
         return self.view(index, shot["offset_s"] + (t - shot["start"]))
 
+    def audio_at(self, t):
+        """timeline の秒 → 結び付けた音の bass・mid・high・rms・onset の辞書。"""
+        if self.timeline.features is None:
+            raise PipelineError("ctx.audio_at には timeline の features.path が必要です")
+        return self.timeline.features.at(t)
+
     def frame(self, t):
         layers, dim, flash = plan_frame(self.data, t)
         burning = burn_at(self.data, t)
         burn = None if burning is None else (burning[1], burning[2], self.burn_field(burning[0]))
         images = [(self.image(i, local, t), weight) for i, local, weight in layers]
-        if (len(images) == 1 and dim == 1.0 and flash is None and self.hooks is None
+        cues = self.data.get("cues")
+        active = cues and sequence_cues.active_at(cues, t)
+        if (len(images) == 1 and dim == 1.0 and flash is None and self.hooks is None and not active
                 and images[0][0].dtype == np.uint8
                 and (self.look is None or (self.look.grade is None and self.look.grain is None))):
             return _single_rgb8(images[0][0], self.look)
         image = blend(images, dim, flash, burn)
         del images   # 合成した後は各ショットの画を保持しない
+        if active:
+            image = sequence_cues.apply(image, active, t)
         if self.hooks is not None and self.hooks.has("final"):
             image = self.hooks.final(image, t, self)
         return finish(image, self.look, t)
@@ -255,8 +266,11 @@ class Context:
         if not faces:
             return []
         local, path, out = shot["offset_s"] + (t - shot["start"]), self.shot(index).path, []
-        for face in faces:
-            box = [min(max(v, 0.0), 1.0) for v in camera.screen_box(path, local, face["box"])]
+        boxes = [camera.screen_box(path, local, face["box"]) for face in faces]
+        if self.data.get("cues"):
+            boxes = sequence_cues.move_boxes(boxes, self.data["cues"], self.size, t)
+        for face, box in zip(faces, boxes):
+            box = [min(max(v, 0.0), 1.0) for v in box]
             if box[2] > box[0] and box[3] > box[1]:
                 out.append({"box": [round(v, 5) for v in box], "role": face["role"], "estimated": face["estimated"]})
         return out
@@ -302,6 +316,7 @@ def timeline_record(timeline, size, start=0.0, duration=None, frames=None):
             "flash_info": [{"t": shot["start"], "strength": shot["transition_in"]["strength"], "decay_s": 1 / shot["transition_in"]["rate"],
                             "window_s": shot["transition_in"]["window_s"], "mode": "lerp_display", "beat_exempt": shot["beat_exempt"],
                             "align": shot["align"]} for shot in flashes],
+            **({"cues": sequence_cues.events(data["cues"], start, count, fps)} if "cues" in data else {}),
             **({"x_inspect_stills": data["x_inspect_stills"]} if "x_inspect_stills" in data else {})}
 
 
@@ -329,6 +344,9 @@ def plan_text(path):
     out, pulse = data["output"], data["pulse"]
     lines = [f"# {timeline.source_schema}  {out['width']}x{out['height']} {out['fps']:g}fps {data['duration_s']:g} 秒  ショット {len(data['shots'])}"
              f"  look {'あり' if data['look'] else 'なし'}  音声 {data['audio']['path'] if data['audio'] else 'なし'}"]
+    if timeline.features is not None:
+        ref = timeline.features.record
+        lines.append(f"features: {ref['path']} {ref['fps']:g}fps {ref['frames']} コマ offset {ref['offset_s']:g} 秒")
     if pulse is not None:
         where = "全体" if pulse["sections"] is None else "、".join(f"{a:.3f}-{b:.3f}" for a, b in pulse["sections"])
         lines.append(f"拍の脈: zoom +{pulse['amount'] * 100:g}%（減り方 {pulse['decay']:g}/秒）  区間 {where}")
@@ -342,6 +360,8 @@ def plan_text(path):
         lines.append(f"{index:<3} {shot['start']:>8.3f} {shot['end']:>8.3f} {beat_of(shot['start']):>10}  {text:<18} "
                      f"{shot['offset_s']:>7.3f}  {name}{moved}")
     lines += [f"注意: {w}" for w in timeline.warnings]
+    for c in data.get("cues", []):
+        lines.append(f"cue {c['kind']}  {c['at']:g} 秒（f{sequence_cues.first_frame(c['at'], 0, out['fps'])}）から {c['duration_s']:g} 秒")
     return "\n".join(lines)
 
 
@@ -400,6 +420,8 @@ def render_run(path, out=None, start=0.0, duration=None, scale=1.0, force=False,
                "start": start, "duration": length, "frames": n_frames, "size": list(size), "scale": float(scale), "libraries": libraries}
     if effects is not None:
         payload["hooks"] = effects.record["sha256"]
+    if timeline.features is not None and audio_path is not None and payload["audio"] != timeline.features.record["source_sha256"]:
+        raise PipelineError("fx timeline: features の検証後に元音源が変わりました")
     key = runs.content_key_for("timeline", payload)
     out = (Path(out) if out else timeline.base_dir / "fx_runs").resolve()
     has_faces = any((sp.data["faces"] if sp is not None else shot["faces"]) for shot, sp in zip(data["shots"], timeline.specs))
@@ -420,7 +442,7 @@ def render_run(path, out=None, start=0.0, duration=None, scale=1.0, force=False,
             interval={"start": start, "duration": length, "fps": fps, "frames": n_frames},
             output={"size": list(size), "scale": float(scale), "crf": data["output"]["crf"]},
             look="applied" if data["look"] else "absent", faces=None, hooks=None if effects is None else effects.record,
-            variants={}, grid=None, warnings=[])
+            variants={}, grid=None, warnings=[], **({"features": data["features"]} if "features" in data else {}))
         run.save()
         run.log(f"timeline start key={key} shots={len(data['shots'])} start={start:g} duration={length:g} frames={n_frames} "
                 f"size={size[0]}x{size[1]}" + (f" hooks={effects.record['path']}" if effects else ""))
