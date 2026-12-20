@@ -18,7 +18,7 @@ def _mora_draft_parser(commands):
     modes.add_argument("--acoustic-snap", action="store_true",
                        help="--audio の発音候補・閉鎖候補で語内の等分時刻を微調整し、差分を残す")
     modes.add_argument("--singing-snap", action="store_true",
-                       help="--audio の子音の始まりと後続音の持続を調べる歌唱用の試案。差分は要試聴")
+                       help="--audio の子音の始まりと後続音の持続を調べる歌唱用の試案。連母音の確認箇所を review.json に記録。差分は要試聴")
     parser.add_argument("--out", required=True, type=Path, help="new output directory")
 
 
@@ -92,8 +92,10 @@ def mora_draft_command(args):
                 report, timing = draft(lines, snap=snap)
         except EOFError as exc:
             raise ValueError("invalid PCM WAV") from exc
-        report["acoustic_snap"] = {**snap.summary(), "audio_sha256": audio_hash, "changes": snap.moves}
         summary = {"acoustic_snap": snap.summary()}
+        report["acoustic_snap"] = {**summary["acoustic_snap"], "audio_sha256": audio_hash, "changes": snap.moves}
+        if snap.vowel_review:
+            report["acoustic_snap"]["vowel_review"] = snap.vowel_review
     else:
         report, timing = draft(lines)
     if "weighted_words" in report:

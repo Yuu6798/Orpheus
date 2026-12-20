@@ -228,6 +228,16 @@ def _path(layers, step):
     return list(reversed(path))
 
 
+def _vowel_pairs(sounds):
+    """A bare vowel after a vowel nucleus. Equal vowels do not imply equal note lengths."""
+    pairs = {}
+    for i, (left, right) in enumerate(zip(sounds, sounds[1:]), 1):
+        if left[-1] in "aiueo" and right in ("a", "i", "u", "e", "o"):
+            kind = "same" if left[-1] == right else "different"
+            pairs.setdefault(kind, []).append(i)
+    return pairs
+
+
 class Snap:
     def __init__(self, src, *, singing=False):
         self.src = src
@@ -242,10 +252,13 @@ class Snap:
         _read(src, src.getnframes() - 1, src.getnframes())
         self.counts = Counter()
         self.moves = []
+        self.vowel_review = []
 
     def align(self, line, word, sounds, edges, interpolated):
         if len(sounds) < 2:
             return edges
+        if self.singing and (pairs := _vowel_pairs(sounds)):
+            self.vowel_review.append({"line": line, "word": word, **pairs})
         start, end = edges[0], edges[-1]
         step = (end - start) / len(sounds)
         radius = min(MAX_SHIFT, 0.4 * step)
@@ -304,8 +317,15 @@ class Snap:
         return path
 
     def summary(self):
+        review = {}
+        if self.vowel_review:
+            review["vowel_words"] = len(self.vowel_review)
+            review["vowel_boundaries"] = sum(
+                len(word.get(key, ())) for word in self.vowel_review for key in ("same", "different")
+            )
         return {
             **({"mode": "singing"} if self.singing else {}),
+            **review,
             "moved": len(self.moves),
             "retained": sum(self.counts.values()),
             "reasons": dict(self.counts),

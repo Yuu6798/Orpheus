@@ -8,6 +8,19 @@ from ..io import PipelineError as PipelineError
 from ..io import RecoveryError
 
 
+def _caption_placement_args(cmd):
+    cmd.add_argument("--auto-place", action="store_true",
+                     help="保護枠・前景アルファと背景のコントラストから未指定行の字幕位置を下書きする")
+    cmd.add_argument("--caption-rescue", choices=("fit", "panel", "fit-panel"),
+                     help="--auto-place で残った行に四隅と、画面に応じた字組み（fit）・背景帯（panel）または両方を試す")
+    cmd.add_argument("--min-contrast", type=float, help="--auto-place の最小コントラスト比（既定 4.5）")
+    panels = cmd.add_mutually_exclusive_group()
+    panels.add_argument("--panel-section", action="store_true",
+                        help="panel / fit-panel で同じ section 名が続く自動配置行の暗帯を揃える")
+    panels.add_argument("--panel-gap-s", type=float, metavar="SECONDS",
+                        help="panel / fit-panel で空きが指定秒以内の連続行に暗帯を揃える。楽節名の違いはまたがない")
+
+
 def _progress(message):
     print(message, file=sys.stderr, flush=True)
 

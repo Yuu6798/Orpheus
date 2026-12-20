@@ -155,12 +155,28 @@ def _profile(profile, frames):
     return alignment, limit
 
 
-def attach(job, path, size, destination, frames):
+def _framing(options, size, shots, take_frames):
+    fields(options, "margin_px threshold_px", "framing")
+    margin = options.get("margin_px")
+    threshold = options.get("threshold_px", 0)
+    require(_number(margin, 0, (min(size) - 1) / 2), "framing.margin_px は短辺の半分未満で指定してください")
+    require(_number(threshold, 0, 65536), "framing.threshold_px は0〜65536で指定してください")
+    # The standalone runner needs only lengths (no second copy of absolute cut times).
+    offset, stop = take_frames
+    require(shots and shots[0]["start"] == 0 and shots[-1]["end"] == stop - offset
+            and all(a["end"] == b["start"] for a, b in zip(shots, shots[1:])), "振付とカットの尺が異なります")
+    return {
+        "margin_px": margin, "threshold_px": threshold, "offset_frames": offset,
+        "shots": [{"id": s["id"], "frames": s["end"] - s["start"]} for s in shots],
+    }
+
+
+def attach(job, path, size, destination, frames, *, shots=(), take_frames=None):
     path = Path(path)
     require(path.is_file(), "--dance-target の設定ファイルがありません")
     before = sha256(path)
     spec = load(path)
-    fields(spec, "bind profile bind_sha256 profile_sha256 camera pixels", "--dance-target")
+    fields(spec, "bind profile bind_sha256 profile_sha256 camera pixels framing", "--dance-target")
     target = destination / "target"
     target.mkdir()
     hashes = {}
@@ -184,6 +200,9 @@ def attach(job, path, size, destination, frames):
         require(pixels == size and all(type(v) is int and 1 < v <= 65536 for v in pixels),
                 "pixels と絵コンテの画面サイズが異なります")
         job.update(camera=camera, pixels=pixels)
+    if "framing" in spec:
+        require(limit and "camera" in job and take_frames, "framing にはカメラと鎖骨補正、振付の切出し区間が必要です")
+        job["framing"] = _framing(spec["framing"], size, shots, take_frames)
     joints = _bind(target / "bind.npz", profile, frames)
     require(before == sha256(path), "--dance-target が読み取り中に変わりました")
     job["inputs"] = inputs

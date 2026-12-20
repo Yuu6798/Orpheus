@@ -234,6 +234,25 @@ N はコマ数、J は関節数。数値は有限値で、名前は固定長 Uni
 
 `clavicle_limit_deg` が正でカメラがある場合は `retarget.wrist_alignment.framing` も確認する。動作原本（`actor`）と移植後（`target`）それぞれに、両手首（`wrists`）と左右各指の2関節（`fingers`）を分けて記録する。画面外に出たコマ数 `outside_frames` は同じコマの複数の点を1回と数える。`first_frame` は最初のコマ（1始まり、該当なしは null）、`max_overflow_px` は縦横で最も大きいはみ出し量。各画素の中心が整数座標で、範囲は横が [-0.5, 幅−0.5)、縦が [-0.5, 高さ−0.5)。投影できない点を含む組は `unavailable` とする。カメラは書き換えない。関節が収まっても、指先や袖の外形が切れることがある。最終画角でメッシュを確認する。
 
+### 編集範囲に対する画角の提案
+
+`terpsichore-job/0.3` の `generate` で、カメラと移植先を指定し、手首と鎖骨の補正を有効にした場合だけ使える。`mv story compile --dance-target` では [移植先の設定](../../docs/story.md#腕や袖が見切れるとき)に余白としきい値を渡せば、残りをカットから埋める。単独で使うときは `job.json` の最上位に次のような `framing` を追加する。
+
+```json
+{
+  "framing": {
+    "margin_px": 12,
+    "threshold_px": 1,
+    "offset_frames": 4,
+    "shots": [{"id": "verse", "frames": 48}, {"id": "hook", "frames": 24}]
+  }
+}
+```
+
+例の2カットは生成テイクの `[4,52)` と `[52,76)`。`offset_frames` は0始まり、`frames` は正の整数の長さで、ID は一意にする。全カットの終端が生成コマ数を超えると停止する。`margin_px` は0以上、短辺の画素数から1を引いた値の半分以下。`threshold_px` は0〜65,536。
+
+移植先の上腕・前腕・手・指の計26関節中心を全コマ再投影し、指定した余白を `threshold_px` より深く侵すと `report.json` の `retarget.wrist_alignment.framing.advice` に提案を残す。`threshold_px` が0なら開区間側の端に触れた場合も含む。全体は `whole_edit`、該当カットは `shots`。`zoom_out` は傾きを維持して焦点距離を短くする案、`move_back` は関節ごとの奥行きから求めた後退案。姿勢は固定した試算で、自動適用しない。投影できない場合や中心が余白の中にある場合は該当案を省く。両案が出ない場合は `unavailable` を確認する。[別案として再実行する手順](../../docs/terpsichore.md#画角を変えて試す)も参照。
+
 ## 手と衣装の全コマ検査
 
 `run` と `verify` の動作確認では `garment_status` は `not_checked`。骨格だけでは指と袖の厚み、揺れる布の位置が分からない。衣装付きの映像は `inputs.bind` を使った動作から描画し、次の手順でローカルの確認用コピーを作る。検査は実験段階。

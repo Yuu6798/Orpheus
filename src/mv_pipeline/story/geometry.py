@@ -1,6 +1,7 @@
 """Project registered source-image boxes and mouth anchors, without inferring faces."""
 
 from ..fx import draft_input
+from ..fx.coordinates import pixel
 from ..io import atomic_json
 from ..validate import require
 from .common import fields
@@ -48,7 +49,7 @@ def _mouth(board, tmp, assets, fades, cache):
         x, y, width, angle = anchor
         for p in (0,) if shot["end"] == shot["start"] + 1 else (0, 1):
             s, dx, dy = draft_input.camera_matrix((sw, sh), tuple(size), shot["move"], p)
-            px, py, span = s * (x * sw - 0.5) + dx, s * (y * sh - 0.5) + dy, s * width * sw
+            px, py, span = s * pixel(x, sw) + dx, s * pixel(y, sh) + dy, s * width * sw
             if not (0 <= px < size[0] and 0 <= py < size[1] and 4 <= span <= max(size)):
                 missing.append({"shot": shot["id"], "reason": "outside_or_width"})
                 break

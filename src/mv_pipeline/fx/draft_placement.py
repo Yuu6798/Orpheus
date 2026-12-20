@@ -15,7 +15,7 @@ from PIL import Image, ImageOps
 from ..io import PipelineError, atomic_json
 from ..validate import require
 from .draft_captions import _ink_color, _panel, _shade, effective_avoid_boxes, positions, typesetter
-from .draft_input import PAIR_RIGHT, PAIRS, _image_size, _layout, camera_matrix
+from .draft_input import PAIR_RIGHT, PAIRS, _image_size, _layout, _seconds, camera_matrix, check_placement
 from .draft_input import POSITIONS as HORIZONTAL
 from .draft_map import options
 from .draft_pages import POSITIONS
@@ -279,6 +279,11 @@ def _inspect(plan, line, cuts, regions, alpha, background, threshold):
     return samples, missing, where
 
 
+def _add_panel(row, floor):
+    style = row.get("style")
+    row.update(style=f"{style}-panel" if style else "panel", panel_contrast_floor=floor)
+
+
 def _select(base, trials, samples, missing, threshold, rescue, line, motion):
     measured = {style: {p: _combine(cols) for p, cols in bounds.items()} for style, (bounds, _) in trials.items()}
     result = {
@@ -304,7 +309,7 @@ def _select(base, trials, samples, missing, threshold, rescue, line, motion):
                         result.update(style=style, standard_candidates=measured[None],
                                       candidates=stats, unavailable=trials[style][1])
                     if panel is not None:
-                        result.update(style=f"{style}-panel" if style else "panel", panel_contrast_floor=panel)
+                        _add_panel(result, panel)
                     return dict(result, eligible=eligible, placement=eligible[0], status="selected", reason=None)
     for style in ("portrait", "third"):
         if style in measured:
@@ -400,12 +405,60 @@ def _join(rows):
         key = back[key]
 
 
-def apply(plan, out, *, layout=None, threshold=4.5, rescue=None):
+def _unify_panels(plan, rows, threshold, gap_s):
+    """Spread only the backing, never the placement or the glyph geometry."""
+    stats = {"groups": 0, "added": 0, "unlabelled": 0, "low_contrast": 0}
+    max_gap = None if gap_s is None else _seconds(gap_s, "--panel-gap-s") * plan.fps
+
+    run = []
+
+    def finish():
+        source = next((row["id"] for row, _ in run if "panel_contrast_floor" in row), None)
+        if source is not None:
+            extra = [item for item in run if "panel_contrast_floor" not in item[0]]
+            if extra:
+                stats["groups"] += 1
+                stats["added"] += len(extra)
+                for row, floor in extra:
+                    _add_panel(row, floor)
+                    row["panel_from"] = source
+        run.clear()
+
+    previous = None
+    for line, row in zip(plan.lines, rows, strict=True):
+        if previous is not None:
+            gap = line.start - previous.end
+            if line.section != previous.section or (max_gap is not None and gap > max_gap):
+                finish()
+        previous = line
+        if row["status"] != "selected":
+            finish()
+            continue
+        if max_gap is None and not line.section:
+            row["panel_skip"] = "unlabelled"
+        else:
+            floor = _panel_floor(line, plan.motion)
+            if floor >= threshold:
+                run.append((row, floor))
+                continue
+            row["panel_skip"] = "low_contrast"
+        stats[row["panel_skip"]] += 1
+        finish()
+    finish()
+    if gap_s is None:
+        return {"mode": "section", **stats}
+    return {"mode": "gap", "gap_s": gap_s, **stats}
+
+
+def apply(plan, out, *, layout=None, threshold=4.5, rescue=None, panel_section=False, panel_gap_s=None):
     """Write an ordinary editable --layout; do not override a line or cut chosen by the author."""
     require(type(threshold) in (float, int) and 1 <= threshold <= 21, "コントラスト比は 1〜21 で指定してください")
-    require(rescue in (None, "fit", "panel", "fit-panel"), "--caption-rescue の指定を確認してください")
+    check_placement(True, threshold, rescue, panel_section, panel_gap_s)
     rows = _rows(plan, threshold, rescue)
     _join(rows)
+    grouping = {}
+    if panel_section or panel_gap_s is not None:
+        grouping["panel_grouping"] = _unify_panels(plan, rows, threshold, panel_gap_s)
     lines = []
     for line, row in zip(plan.lines, rows, strict=True):
         if row["status"] == "selected":
@@ -422,6 +475,9 @@ def apply(plan, out, *, layout=None, threshold=4.5, rescue=None):
     atomic_json(out / LAYOUT, data)
     counts = {key: sum(r["status"] == key for r in rows) for key in ("selected", "manual", "review")}
     extra = {"rescue": rescue} if rescue else {}
-    atomic_json(out / REPORT, {"threshold": threshold, "counts": counts, "order": list(ORDER if rescue else POSITIONS), "lines": rows, **extra})
+    atomic_json(out / REPORT, {
+        "threshold": threshold, "counts": counts, "order": list(ORDER if rescue else POSITIONS),
+        "lines": rows, **extra, **grouping,
+    })
     review_ids = [r["id"] for r in rows if r["status"] == "review"]
-    return replace(plan, lines=lines), {"layout": LAYOUT, "report": REPORT, **counts, "review_ids": review_ids[:36]}
+    return replace(plan, lines=lines), {"layout": LAYOUT, "report": REPORT, **counts, "review_ids": review_ids[:36], **grouping}
