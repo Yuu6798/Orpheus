@@ -557,6 +557,11 @@ def shot(img, t, view):
 
 ## クリップの下ごしらえ（`mv fx clips`）
 
+**既存の動画を背景に使うだけなら、まず元動画を直接読む。** 一定 fps の通常の SDR で行列が正しい
+`smpte170m`・`bt470bg`（BT.601 系）や `bt709` なら、色タグを揃えるだけの前処理は要らない。
+`normalize_bt709` は画素を変換して再符号化するため、中間素材の仕様を変える必要がある場合に使う。
+元のタグと寸法は `mv inspect cuts` で調べられる。[既存動画の再仕上げ](recipes/video-refinish.md)に手順をまとめた。
+
 **色空間と fps だけを揃える場合**は次の計画を `mv fx clips clips.json` に渡す。
 
 ```json
@@ -899,6 +904,9 @@ uv run mv overlay --base title_bg.png --fps 30 --frames 300 --layers cards.json 
 - 段階 1 の 0.2 の spec に見本の字の連番を overlays として重ねた描画は、書き出した版に `mv overlay` で重ねたものと平均 1.3〜2.6/255 の差だった（向こうは圧縮が 2 度掛かる分）。
 
 ## timeline（複数のショットをつなぐ・fx-timeline/0.2）
+
+手元の動画に演出を足すだけなら、[既存動画の再仕上げ](recipes/video-refinish.md)の `video.path` で直接読み込める。
+通常の SDR で行列が正しい BT.601 系・BT.709 の動画に事前変換は不要。手直しの区間外を保ちたい場合は初版から区間ごとに描く。
 
 いくつものショット（fx-shot の spec か、動画）を時刻順に並べ、カット・クロスフェード・黒から上げる・フラッシュ・焼け抜けでつないで 1 本にする。
 設定は `fx-timeline/0.2`（`src/mv_pipeline/fx/fx_timeline.schema.json`。実験的で、`contracts/` の外）。

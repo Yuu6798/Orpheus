@@ -1,5 +1,8 @@
 """検出→同じ素材の検品とシート。合成のハードカットを使い、意図や画質は採点しない。"""
+import json
+import re
 import subprocess
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -29,6 +32,9 @@ def test_cuts_into_sheet_and_inspect(pv, tmp_path):
     code, result, err = run_cli("inspect", "cuts", path, "--out", report)
     assert code == 0 and result["shots"] == 37, err
     data = read_json(report)
+    for field, expected in {"width": 160, "height": 90, "fps": 24, "frames": 360, "pix_fmt": "yuv420p",
+                            "matrix": "bt709", "primaries": "bt709", "transfer": "bt709", "range": "tv"}.items():
+        assert result[field] == data["video"][field] == expected
     assert [item["frame"] for item in data["cuts"]] == starts[1:-1]
     assert [item["time_s"] for item in data["cuts"]] == [i / 24 for i in starts[1:-1]]
     centers = [(a + b) // 2 for a, b in zip(starts, starts[1:])]
@@ -43,6 +49,24 @@ def test_cuts_into_sheet_and_inspect(pv, tmp_path):
         assert [c["frame"] for c in record["cells"]] == centers
         assert record["guides"]["units"] == "px"
     assert (tmp_path / "reuse.png").read_bytes() == (tmp_path / "detect.png").read_bytes()
+
+
+def test_refinish_recipe_renders_the_cut_report_source(pv, tmp_path):
+    pytest.importorskip("cv2")
+    path, _ = pv
+    recipe = Path(__file__).resolve().parents[1] / "docs/recipes/video-refinish.md"
+    raw = json.loads(re.findall(r"```json\n(.*?)\n```", recipe.read_text(encoding="utf-8"), re.S)[0])
+    source = tmp_path / raw["shots"][0]["video"]["path"]
+    source.write_bytes(path.read_bytes())
+    report = cuts.detect(source)
+    raw["output"].update({field: report["video"][field] for field in ("width", "height", "fps")})
+    raw["duration_s"] = report["shots"][-1]["end_s"]
+    timeline = tmp_path / "timeline.json"
+    atomic_json(timeline, raw)
+    code, result, err = run_cli("fx", "timeline", "render", timeline, "--start", "5", "--duration", "1", "--quiet")
+    assert code == 0 and result["technical_pass"], err
+    assert result["interval"]["frames"] == 24 and not result["warnings"]
+    assert read_json(result["timeline"])["cues"][0]["frame"] == 5  # 5.2 秒以降の最初のコマ、区間内で 0 始まり
 
 
 def test_auto_shares_one_strict_full_scan(pv, tmp_path, monkeypatch):
@@ -61,7 +85,25 @@ def test_auto_shares_one_strict_full_scan(pv, tmp_path, monkeypatch):
     assert calls == [((160, 90), {"strict": True})]
     record = read_json(result["json"])
     assert record["source"]["sha256"] == record["cuts"]["video"]["sha256"]
+    assert record["cuts"]["video"]["matrix"] == "bt709"
     assert len(record["cells"]) == 37
+
+
+def test_cut_metadata_uses_decoded_size_and_exact_rate_and_old_reports_still_load(pv, tmp_path, monkeypatch):
+    path, _ = pv
+    rate = 24000 / 1001
+    monkeypatch.setattr(media, "constant_frame_rate", lambda path: (360, rate))
+    monkeypatch.setattr(cuts.video, "frames", lambda *a, **kw: ((i, np.zeros((2, 2, 3), np.uint8)) for i in range(360)))
+    data = cuts.detect(path, info={"width": 720, "height": 1280, "fps": 23.98, "matrix": "smpte170m"})
+    info = data["video"]
+    assert (info["width"], info["height"]) == (720, 1280)
+    assert data["method"]["size"] != [720, 1280]
+    assert info["matrix"] == "smpte170m" and info["transfer"] is None
+    assert info["fps"] == rate and data["shots"][-1]["end_s"] == 360 / rate
+    data["video"] = {key: info[key] for key in ("name", "sha256", "frames", "fps")}
+    report = tmp_path / "old.json"
+    atomic_json(report, data)
+    assert cuts.load(report, path) == data
 
 
 def test_cuts_guard_inputs_and_grid(pv, tmp_path):
@@ -120,6 +162,7 @@ def test_rotation_is_applied_before_guides_and_detection(pv, tmp_path):
                     "-c", "copy", str(rotated)], check=True)
     report = cuts.detect(rotated)
     assert report["method"]["size"] == [90, 160] and len(report["shots"]) == 37
+    assert [report["video"][axis] for axis in ("width", "height")] == [90, 160]
     assert sheet.describe_source(rotated)["size"] == [90, 160]
     result = sheet.build(rotated, tmp_path / "sheet.png", at=[.2], units="px", guides=True, crop=[0, 100, 90, 160])
     assert read_json(result["json"])["cells"][0]["crop"] == [0, 100, 90, 160]

@@ -247,6 +247,14 @@ uv run --no-sync python examples/fx_mv/run.py PROJECT_DIR
 2. `mv fx quick`: spec・timeline・hooks・plan.md を組み、`--preview`で下見の一覧、`--render`で本番と確認（`check.jpg`と要約: 寄りの最大・明滅・顔の切れ・元画像との差・止まったコマ）を出す。実行のたびに`log.md`へ記録を足す。
 3. `mv inspect check --brief`: 検品（任意。`mv gate flashes`は quick の確認が同じ測り方で済ませる）。
 
+手元の動画に演出を足す場合は `workflow.video_refinish` が[既存動画の再仕上げ](recipes/video-refinish.md)を案内します。
+最初の 2 コマンドで色タグ・カット位置・座標を確認できます。元動画を直接使う場合、中間変換は不要です。
+
+```sh
+uv run orpheus search "既存の動画を背景にして仕上げ直す" --limit 3 --brief
+uv run orpheus docs workflow.video_refinish --text
+```
+
 ## 資料の節だけを読む（`orpheus docs`）
 
 道具 1 つを調べるときは、必要な節から読む。`orpheus docs ID` は、その ID の資料（workflow は `docs`、ほかは `entrypoint.docs`）から、その道具に触れる節だけを出す。

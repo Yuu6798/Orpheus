@@ -1355,7 +1355,7 @@ usage: mv inspect [-h] {cuts,init,check,demo,recall} ...
 
 positional arguments:
   {cuts,init,check,demo,recall}
-    cuts                find hard cut candidates and middle frames in a constant-rate video
+    cuts                find hard cut candidates and middle frames, dimensions and color tags in a constant-rate video
     init                write inspect.json (inspect/0.1) for one video: intended cuts, design sheets and the cut-out. Reads the video only; run check next
     check               measure every frame and write the report, stills and fix plan
     demo                write a synthetic clip with known anomalies, a design sheet and inspect.json

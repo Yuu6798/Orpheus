@@ -75,6 +75,8 @@ Windows 11・Blender 4.5.15 で通した（INSPECT-6）。素材と出力はリ�
 
 ## 動画からカットの候補を取り出す（`mv inspect cuts`）
 
+背景に使う動画の色タグや元の寸法も確認できる。[既存動画の再仕上げ](recipes/video-refinish.md)ではこの結果を使って演出を配置する。
+
 ```sh
 uv run mv inspect cuts pv.mp4 --out cuts.json
 uv run mv sheet pv.mp4 --cuts cuts.json --guides --units px --out centers.png
@@ -86,7 +88,11 @@ uv run mv inspect init pv.mp4 --cuts cuts.json --out inspect
 末尾にもそのコマ数を残す。短いフラッシュや急な移動も拾い、緩やかなディゾルブは見逃しうる。意図した境界かは一覧で確認する。
 時刻が不均一なら `mv fx clips` の `normalize_bt709` で先に一定 fps にする。
 
-`--out` を省くと標準出力に全結果。`inspect-cuts/0.1` の `cuts` は次のショットの最初の `frame`（0 始まり）と
+`--out` を省くと標準出力に全結果。`inspect-cuts/0.1` の `video` に、回転を反映した `width`・`height` と
+元の `pix_fmt`・`range`・`matrix`・`primaries`・`transfer` を記録する。読めない色指定は `null` や `unknown` のまま。
+これらを持たない従来のファイルも読める。`method.size` は検出用の縮小寸法。
+
+`cuts` は次のショットの最初の `frame`（0 始まり）と
 `time_s`、`difference`。`shots` の範囲は `[start_frame, end_frame)`、`center_frame` は両端の平均の切り捨て。
 `start_s`・`end_s`・`center_s` は先頭からの秒。境界がなくても 1 ショットを返す。
 `--cuts cuts.json` は動画の SHA-256、コマ時刻、境界と中央の整合を照合する。手で修正する場合は従来の秒列・コマ列を渡す。

@@ -258,6 +258,23 @@ def test_mv_commands_use_the_argv_phrase_and_workflows_fit_whole_files(catalog):
     assert one_image["sections"][0]["line"] == 1 and one_image["sections"][0]["heading_path"] == []
 
 
+def test_refinish_starter_and_recipe_fit_one_lookup(catalog, monkeypatch, capsys):
+    monkeypatch.setattr(capabilities_cli, "build_catalog", lambda: catalog)
+    code, output = _main(capsys, "search", "既存の動画を背景にして仕上げ直す", "--brief", "--limit", "3")
+    assert code == 0
+    goal = json.loads(output.out)["result"]["results"][0]
+    assert goal["id"] == "workflow.video_refinish"
+    assert goal["docs"] == "docs/recipes/video-refinish.md"
+    code, output = _main(capsys, "docs", goal["id"], "--text")
+    assert code == 0
+    text = output.out
+    assert (ROOT / goal["docs"]).read_text(encoding="utf-8").strip() in text
+    for command in goal["starters"][0]:
+        assert " ".join(command).replace("PROJECT_DIR/", "P/") in text
+    for term in ("BT.601", "normalize_bt709", "mv deliver join", "H.264"):
+        assert term in text
+
+
 def test_text_output_for_a_real_command(catalog, monkeypatch, capsys):
     monkeypatch.setattr(capabilities_cli, "build_catalog", lambda: catalog)
     code, captured = _main(capsys, "docs", "mv.deliver.join", "--text")

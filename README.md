@@ -112,6 +112,10 @@ uv run --no-sync mv song projects/final --from projects/try --lyrics timings.edi
 
 ### 5. 手元の動画に打点を置く
 
+[既存動画の再仕上げ](docs/recipes/video-refinish.md)では、元の MP4 を背景に使い、座標を読んで光を足し、必要な区間だけを差し替えます。
+**正しい BT.601 系・BT.709 の行列で記録された通常の SDR 動画は、そのまま読めます。** 色タグを揃えるためだけの再圧縮は省けます。
+既存作品 1 本で演出の位置を変えたとき、修正した 1 秒の外で差が出たのは、全編の再符号化で 96 コマ、前後の区間を再利用すると 0 コマでした。[比較条件と結果](docs/evaluations.md#既存動画の再仕上げ)
+
 ```sh
 uv run mv sheet pv.mp4 --cuts auto --guides --units px --out centers.png
 ```
@@ -121,7 +125,7 @@ uv run mv sheet pv.mp4 --cuts auto --guides --units px --out centers.png
 | やりたいこと | 使う機能 | 合成素材で確認した範囲 |
 |---|---|---|
 | カットと座標を調べる | [`mv inspect cuts`](docs/inspect.md) → [`mv sheet --cuts`](docs/sheet.md)・`mv inspect init --cuts` | 15 秒・37 ショットの境界 36 か所と中央 37 枚。実写の急な動きは要確認 |
-| 動画の規格を揃える | [`mv fx clips`](docs/fx.md) の `normalize_bt709` | 色行列とタグの変換、可変 fps から 24 fps、yuv420p。SDR の YUV 動画が対象 |
+| 中間素材の規格を変える必要がある | [`mv fx clips`](docs/fx.md#クリップの下ごしらえmv-fx-clips) の `normalize_bt709` | 色行列とタグの変換、可変 fps から 24 fps、yuv420p。SDR の YUV 動画が対象 |
 | 音に合わせて演出する | [fx-timeline の `features`](docs/fx.md) と `ctx.audio_at(t)` | 5 列を部分描画でも参照。入力変更時にキャッシュを更新 |
 | 同じ動画を重ねるときのずれを探す | [`mv fx timeline plan`](docs/fx.md) と描画ログ | 8 秒地点、0.55 秒の重なり、中心差 0.01 の警告。画面上のぼけ自体は測らない |
 | Python なしで効果を重ねる | [`cues`](docs/fx.md) → `mv sheet --events` | 輪・火花・閃き・揺れと、部分描画の発火コマ |
@@ -202,6 +206,7 @@ uv run --no-sync mv fx timeline plan projects/story/jobs/timeline.json
 | 目的 | 手順 |
 | --- | --- |
 | 画像から動画を作る | [1 枚の絵](docs/recipes/one-image.md) ・ [複数の絵で縦動画](docs/recipes/stills-shorts.md) ・ [演出と合成](docs/fx.md) |
+| 既存動画に演出を足す・部分修正する | [元動画の色タグとカット位置を調べ、背景に使って仕上げ直す](docs/recipes/video-refinish.md) |
 | カット表と時刻付き歌詞で試写する | [字幕の位置を見比べて下書きを作る](docs/recipes/lyric-mv-draft.md) |
 | 世界観と原画を共有して絵コンテを作る | [曲に合わせたカット割りと設定の照合](docs/story.md) ・ [3 案を試す](#絵コンテを比べる) |
 | 歌詞を演出する | [読みの下書き](docs/mora-draft.md) ・ [リップシンク](docs/lipsync.md) ・ [リリックモーション](docs/lyric-motion.md) ・ [字幕](docs/subtitles.md) |
@@ -268,13 +273,13 @@ uv run --no-sync mv fx timeline plan projects/story/jobs/timeline.json
 
 ### カタログ全体の成熟度
 
-2026-12-20 時点の[機能カタログ](docs/maturity.md#確認方法)から、3D を含む **286 操作・14 ワークフロー** を集計しました。
+2026-12-20 時点の[機能カタログ](docs/maturity.md#確認方法)から、3D を含む **286 操作・15 ワークフロー** を集計しました。
 
 | [成熟度](docs/maturity.md#状態の意味) | 操作 | ワークフロー |
 | --- | ---: | ---: |
 | 本体・安定契約 | 22 | 1 |
 | 実制作検証済み | 177 | 3 |
-| 実験的 | 87 | 9 |
+| 実験的 | 87 | 10 |
 | 外部実装 | 0 | 1 |
 
 例えば、絵コンテの変換（`mv story compile`）は実験的、タイムラインの描画（`mv fx timeline render`）は[記録した素材と環境の範囲](docs/maturity.md#操作ごとの見直し)で実制作検証済みです。手元の版では `uv run --no-sync orpheus show mv.story.compile --brief` の `maturity` で区分を確認できます。

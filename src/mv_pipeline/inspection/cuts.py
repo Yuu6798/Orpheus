@@ -47,7 +47,11 @@ def detect(path, threshold=DEFAULT_THRESHOLD, min_frames=1, *, info=None):
         seen += 1
     if count != seen:
         raise PipelineError(f"映像の時刻と復号コマ数が合いません（{count} と {seen}）。一定 fps に変換してください")
-    return {"schema_version": SCHEMA, "video": {"name": path.name, "sha256": sha256(path), "frames": count, "fps": fps},
+    # method.size は差分検出用の縮小寸法。背景に使うのは回転後の元寸法と表示時刻から求めた fps。
+    source = {"name": path.name, "sha256": sha256(path), "frames": count, "fps": fps,
+              "width": info["width"], "height": info["height"],
+              **{key: info.get(key) for key in ("pix_fmt", "range", "matrix", "primaries", "transfer")}}
+    return {"schema_version": SCHEMA, "video": source,
             "method": {"metric": "rgb_mean_absolute_difference", "threshold": threshold,
                        "size": list(size), "min_frames": min_frames},
             "cuts": cuts, "shots": _shots([c["frame"] for c in cuts], count, fps)}

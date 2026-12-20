@@ -8,7 +8,7 @@ def _inspect_parser(commands):
     """生成動画の検品（docs/inspect.md）。`project` 引数を持たず、project_lock も通らない。合否は出さない。"""
     inspect = commands.add_parser("inspect", help="inspect generated video: locate, classify and link anomalies to fixes (no pass/fail)")
     sub = inspect.add_subparsers(dest="inspect_command", required=True)
-    cuts = sub.add_parser("cuts", help="find hard cut candidates and middle frames in a constant-rate video")
+    cuts = sub.add_parser("cuts", help="find hard cut candidates and middle frames, dimensions and color tags in a constant-rate video")
     cuts.add_argument("video", type=Path)
     cuts.add_argument("--out", type=Path, help="write JSON for sheet --cuts and inspect init --cuts (default: stdout)")
     cuts.add_argument("--threshold", type=float, default=0.16, help="mean absolute RGB change in (0,1] (default 0.16)")
