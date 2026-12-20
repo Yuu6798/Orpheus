@@ -127,7 +127,8 @@ MV_COMMAND_OVERRIDES = {
     ("dance", "demo"): {"aliases": ["ダンスのデモ"]},
     ("gate", "demo"): {"aliases": ["gateのデモ"]},
     ("inspect", "demo"): {"aliases": ["検品のデモ"]},
-    ("inspect", "cuts"): {"aliases": ["動画のカット境界抽出", "ショットの中央コマ", "フレーム差分でカット割りを検出"]},
+    ("inspect", "cuts"): {"summary": "一定 fps の動画でカット候補と各ショット中央のコマ番号・秒を求めます。",
+                          "aliases": ["動画のカット境界抽出", "ショットの中央コマ", "フレーム差分でカット割りを検出"]},
     ("workflow", "prepare"): {
         "aliases": ["既存runから設定を補完", "実素材の設定を準備", "不足入力と再開方法", "設定の組立て", "prepare"],
     },

@@ -7660,6 +7660,123 @@
         "実歌の発音正解との誤差、音源からの変拍子の自動検出、別のリグでの見切れ"
       ],
       "source": "docs/evaluations.md の「字幕と振付と時刻の受け渡し」。Schubert Winterreise Dataset 2.0 の出典と利用区間は同節。音源、歌詞、試写、リグは同梱しない。"
+    },
+    {
+      "id": "eval.video.finishing.2026-12-20",
+      "date": "2026-12-20",
+      "recorded_on": "2026-12-20",
+      "kind": "records_review",
+      "question": "合成の短編で色とコマ時刻を揃えた後、カット・音・打点を各工程で共有できるか。連続する映像をずらして重ねた場合と、音が末尾まで続く場合にどう変わるか。",
+      "targets": [
+        "mv.fx.clips",
+        "mv.inspect.cuts",
+        "mv.inspect.init",
+        "mv.sheet",
+        "mv.audio.features",
+        "mv.fx.timeline.plan",
+        "mv.fx.timeline.render",
+        "mv.deliver.join",
+        "mv.gate.tail"
+      ],
+      "design": "色と番号の違う37ショットに動く円を重ねた15秒の合成動画を30 fpsから24 fpsに変換。元のカット時刻から期待コマを求めた。8秒から同じ動画を0.55秒重ね、中心を揃える前後を比較した。終端まで続く合成音でフェードだけと無音0.12秒を比較し、別に20条件で無音を0.12秒と0.16秒の2通り指定した。",
+      "results": [
+        {
+          "metric": "cut_boundaries",
+          "label": "期待した先頭コマと一致した内部の境界",
+          "unit": "か所",
+          "stat": "count",
+          "n": 36,
+          "value": 36
+        },
+        {
+          "metric": "middle_frames",
+          "label": "中央コマの一致したショット",
+          "unit": "枚",
+          "stat": "count",
+          "n": 37,
+          "value": 37
+        },
+        {
+          "metric": "sheet_processes",
+          "label": "自動抽出と目盛り付きシート作成で使う FFmpeg の呼び出し（実行環境の検出を除く）",
+          "unit": "回",
+          "stat": "count",
+          "without": 6,
+          "with": 4
+        },
+        {
+          "metric": "source_hashes",
+          "label": "同じシート作成で動画全体の SHA-256 を計算する回数",
+          "unit": "回",
+          "stat": "count",
+          "without": 2,
+          "with": 1
+        },
+        {
+          "metric": "color_inputs",
+          "label": "7条件を FFmpeg 2版で試し、規定の色タグ・寸法・コマ数・一定 fps で出力できた動画",
+          "unit": "本",
+          "stat": "count",
+          "n": 14,
+          "value": 14
+        },
+        {
+          "metric": "feature_values",
+          "label": "5系列各360コマの入力値の個数",
+          "unit": "個",
+          "stat": "count",
+          "value": 1800
+        },
+        {
+          "metric": "camera_warning",
+          "label": "同一動画の中心を揃える前後のカメラずれの警告",
+          "unit": "件",
+          "stat": "count",
+          "without": 1,
+          "with": 0
+        },
+        {
+          "metric": "cue_frames",
+          "label": "同時発火をまとめてシートに載った打点コマ",
+          "unit": "枚",
+          "stat": "count",
+          "n": 2,
+          "value": 2
+        },
+        {
+          "metric": "last_peak",
+          "label": "15秒の書き出しを復号した末尾100ミリ秒の絶対ピーク",
+          "unit": "振幅",
+          "stat": "max",
+          "without": 0.10702559,
+          "with": 0.0
+        },
+        {
+          "metric": "verified_tail",
+          "label": "0.12秒の指定で15秒の動画の末尾に確認できた無音長",
+          "unit": "秒",
+          "stat": "single",
+          "value": 0.13066667
+        },
+        {
+          "metric": "tail_checks",
+          "label": "20条件の各2通りで復号後の無音が指定以上かつ gate tail を通った動画",
+          "unit": "本",
+          "stat": "count",
+          "n": 40,
+          "value": 40
+        }
+      ],
+      "headline": "合成動画の境界36か所と中央37枚が一致。8秒地点のカメラのずれを警告。15秒の書き出しで無音0.12秒を指定すると、復号後の最後の100ミリ秒の絶対ピークは0.1070から0になった。",
+      "limitations": [
+        "カットごとの色差が大きい合成素材。明滅・速い動きによる誤検出や緩い切り替えの見落としはあり得る。",
+        "カメラ警告は入力設定の比較。顔のぼけや二重像の強さは測らない。",
+        "無音は使用した AAC エンコーダーとデコーダーで確認した。検査窓の設定や端数により必要な長さは変わる。"
+      ],
+      "not_measured": [
+        "実作品での検出精度、見た目の好み、手直し時間、トークン消費量"
+      ],
+      "source": "docs/evaluations.md の「動画の仕上げと打点の受け渡し」。合成動画・音声は同梱しない。"
     }
   ]
 }

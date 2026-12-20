@@ -4752,12 +4752,12 @@
       ],
       "maturity": "experimental",
       "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
-      "scope": "現在の既知 leaf: mv.inspect.check, mv.inspect.demo",
+      "scope": "カット抽出・検品・初期設定・指摘との照合・合成デモ",
       "evidence": [
         {
           "path": "src/orpheus_catalog/_capability_catalog_impl.py",
           "section": "def _mv_capabilities()",
-          "summary": "現在はグループ単位で experimental が既定設定される。今回の個別評価では検証済み 0 / その他 2。"
+          "summary": "検品の操作は個別の根拠を確認し、グループの既定を experimental とする。"
         }
       ],
       "limitations": [
@@ -4765,6 +4765,27 @@
       ],
       "promotion_criteria": [
         "グループ表示を変える場合も、各 leaf の登録済み評価と実際の範囲から集計し、未登録の新機能を自動昇格させない。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.inspect.cuts"
+      ],
+      "maturity": "experimental",
+      "reason": "合成のハードカットで確認。実作品での見落とし率と誤検出率は未測定。",
+      "scope": "一定 fps の動画で隣り合うコマの差からカット候補と各ショットの中央を求め、シートと検品に渡す。",
+      "evidence": [
+        {
+          "path": "docs/evaluations.md",
+          "section": "動画の仕上げと打点の受け渡し",
+          "summary": "合成の15秒・37ショットで内部境界36か所と中央37枚を照合。"
+        }
+      ],
+      "limitations": [
+        "急な明滅や動きも候補になる。ディゾルブや絵が似ている切り替えを見落とすことがある。"
+      ],
+      "promotion_criteria": [
+        "実作品の編集記録と照らし、明滅・動き・色差の小さい切り替えを含めて誤検出と見落としを記録する。"
       ]
     },
     {
