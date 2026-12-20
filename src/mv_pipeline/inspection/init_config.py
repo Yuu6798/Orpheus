@@ -147,8 +147,9 @@ def build(video_path, out_dir, *, cuts=None, cut_frames=None, frames=None, clip_
         from .cuts import load
         if info["kind"] != "video" or same_file(cuts) == same_file(base / CONFIG_NAME):
             raise PipelineError("--cuts の JSON には動画が必要です。出力の inspect.json と別の名前にしてください")
-        boundaries = load(cuts, video_path)["cuts"]
-        cuts = ",".join(str(c["time_s"]) for c in boundaries) or None
+        report = load(cuts, video_path)
+        info["fps"] = report["video"]["fps"]  # --cut-frames と併用しても表示用に丸めた値で割らない
+        cuts = ",".join(str(c["time_s"]) for c in report["cuts"]) or None
     cut_seconds = _cuts(cuts, cut_frames, info)
     window = _frames(frames)
     if window is not None and info["kind"] != "video":

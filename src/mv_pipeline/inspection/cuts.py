@@ -21,7 +21,7 @@ def _shots(boundaries, frames, fps):
     return result
 
 
-def detect(path, threshold=DEFAULT_THRESHOLD, min_frames=1):
+def detect(path, threshold=DEFAULT_THRESHOLD, min_frames=1, *, info=None):
     """新しいショットの最初のコマを境界とする。秒は先頭の映像コマから数える。"""
     path = Path(path)
     if not path.is_file() or video.is_image(path):
@@ -30,13 +30,13 @@ def detect(path, threshold=DEFAULT_THRESHOLD, min_frames=1):
         raise PipelineError("--threshold は 0 より大きく 1 以下の値にしてください")
     if isinstance(min_frames, bool) or not isinstance(min_frames, int) or min_frames < 1:
         raise PipelineError("--min-frames は 1 以上の整数にしてください")
-    info = video.describe(path)
+    info = info or video.describe(path)
     count, fps = media.constant_frame_rate(path)
     size = video.even_size(info["width"], info["height"], 192)
     prev = None
     seen = last = 0
     cuts = []
-    for i, rgb in video.frames(path, size, info):
+    for i, rgb in video.frames(path, size, info, strict=True):
         current = rgb.astype(np.int16)
         if prev is not None and i - last >= min_frames and count - i >= min_frames:
             difference = float(np.abs(current - prev).mean() / 255)
@@ -86,4 +86,3 @@ def run(path, out=None, **options):
         return result
     atomic_json(out, result)
     return {"json": str(out), "cuts": len(result["cuts"]), "shots": len(result["shots"]), **result["video"]}
-

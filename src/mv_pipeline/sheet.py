@@ -1,6 +1,6 @@
 """見るためのシート（`mv sheet`）。動画か透過の連番から、指定した時刻・等間隔の時刻・timeline の出来事のコマを 1 枚に並べる。
 
-    mv sheet 動画か連番のフォルダ --out sheet.png|.jpg [--at 秒 … | --events timeline.json [--kinds lyrics,flashes,seams]] [--every 秒] [--count N]
+    mv sheet 動画か連番のフォルダ --out sheet.png|.jpg [--at 秒 … | --events timeline.json [--kinds lyrics,flashes,seams,cues]] [--every 秒] [--count N]
              [--crop X0 Y0 X1 Y1 [--units norm|px]] [--fps 30] [--backgrounds white,black,gray] [--cell-width 320] [--columns 4] [--font PATH]
 
 - 時刻は --at か --events（どちらか一方）に、--every（0 秒から S 秒おき。長さ未満）と --count（全体を N 等分した各区間の中央）を足せる
@@ -113,7 +113,7 @@ def _has_alpha(image):
     return "A" in image.getbands() or "transparency" in image.info
 
 
-def describe_source(path, fps=None, fps_origin="--fps"):
+def describe_source(path, fps=None, fps_origin="--fps", *, auto_cuts=False):
     """{kind: frames|video, path, fps, frames, size, transparent, files? | info}。"""
     path = Path(path)
     if fps is not None:
@@ -130,22 +130,36 @@ def describe_source(path, fps=None, fps_origin="--fps"):
                 "transparent": transparent, "files": files}
     if not path.is_file():
         raise PipelineError(f"動画か連番のフォルダが見つかりません: {path}")
-    info = video.describe(path)                      # ffmpeg の情報（1 回）
-    from .fx import probe
-    decoded = probe.decode(path, "v")                # コマ数は全部復号して数える（probe.check_video と同じ）
-    if not decoded["ok"]:
-        raise PipelineError(f"動画を復号できません: {decoded['error']}")
+    info = video.describe(path)
     if fps is not None and not math.isclose(float(fps), info["fps"], rel_tol=1e-2):
         raise PipelineError(f"{fps_origin} の fps {float(fps):g} が動画の fps {info['fps']:g} と違います（動画の fps を使います）")
-    return {"kind": "video", "path": str(path), "fps": info["fps"], "frames": decoded["frames"], "size": [info["width"], info["height"]],
-            "transparent": False, "info": info, "sha256": sha256(path)}
+    source = {"kind": "video", "path": str(path), "fps": info["fps"], "size": [info["width"], info["height"]],
+              "transparent": False, "info": info}
+    if auto_cuts:
+        # カット抽出で全コマを -xerror で復号し、表示時刻の数と照合する。計数だけの再復号は要らない。
+        from .inspection import cuts
+        report = cuts.detect(path, info=info)
+        return {**source, "frames": report["video"]["frames"], "sha256": report["video"]["sha256"], "cuts": report}
+    from .fx import probe
+    decoded = probe.decode(path, "v")
+    if not decoded["ok"]:
+        raise PipelineError(f"動画を復号できません: {decoded['error']}")
+    return {**source, "frames": decoded["frames"], "sha256": sha256(path)}
+
+
+def _fx_cues(timeline):
+    # dance の曲中の目印（名前 → 秒の配列）は fx の打点一覧とは別の欄。
+    raw = timeline.get("cues", [])
+    if timeline.get("schema_version") == "dance-timeline/0.2" and isinstance(raw, dict):
+        return []
+    return raw
 
 
 def events_from_timeline(timeline, kinds=KINDS):
-    """timeline の出来事 [(秒, 名前, ASCII の略記)]（行の開始・フラッシュ・切れ目）。時刻順。"""
+    """timeline の出来事 [(秒, 名前, ASCII の略記)]（行の開始・フラッシュ・切れ目・打点）。時刻順。"""
     items = []
     for kind in kinds:
-        if not isinstance(timeline.get(kind, []), list):
+        if not isinstance(_fx_cues(timeline) if kind == "cues" else timeline.get(kind, []), list):
             raise PipelineError(f"--events の {kind} は配列にしてください")
     if "lyrics" in kinds:
         for i, line in enumerate(timeline.get("lyrics", []), 1):
@@ -157,7 +171,7 @@ def events_from_timeline(timeline, kinds=KINDS):
         items += [(_event_time(t, "--events の flashes"), "フラッシュ", "flash") for t in timeline.get("flashes", [])]
     if "seams" in kinds:
         items += [(_event_time(t, "--events の seams"), "切れ目", "seam") for t in timeline.get("seams", [])]
-    if "cues" in kinds and timeline.get("cues"):
+    if "cues" in kinds and _fx_cues(timeline):
         from .fx.sequence_cues import DURATIONS
         by_frame = {}
         fps = _number(timeline.get("fps"), "--events の fps")
@@ -396,7 +410,7 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
         if fps is None and timeline.get("fps") is not None:
             fps, fps_origin = timeline["fps"], "timeline"
         offset = _number(timeline.get("interval", {}).get("start", 0.0), "--events の interval.start")
-    source = describe_source(source_path, fps, fps_origin)
+    source = describe_source(source_path, fps, fps_origin, auto_cuts=cuts == "auto")
     fps = source["fps"]
     box = None if crop is None else crop_box(crop, units, source["size"])
     width = DEFAULT_CELL_WIDTH if cell_width is None and box is None else cell_width      # None: 切り出した範囲を縮めず原寸で並べる
@@ -414,7 +428,7 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
         if source["kind"] != "video":
             raise PipelineError("--cuts には動画を指定してください")
         if cuts == "auto":
-            report = cut_list.detect(source_path)
+            report = source.pop("cuts")
             extras["cuts"] = report
         else:
             report = cut_list.load(cuts, source_path, digest=source["sha256"], frames=source["frames"])
@@ -425,9 +439,15 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
                             "event_ascii": f"shot {i}", "missing": False})
     # 長尺・端数 fps の発火コマは、動画の表示用 fps（例 23.98）に丸めてから引き直さない。
     event_fps = fps
-    if timeline and "cues" in kinds and timeline.get("cues"):
+    if timeline and "cues" in kinds and _fx_cues(timeline):
+        from . import media
         event_fps = _number(timeline["fps"], "--events の fps")
-        if not math.isclose(fps, event_fps, rel_tol=1e-2):
+        if source["kind"] == "video":
+            frames_count, fps = media.constant_frame_rate(source_path)
+            if frames_count != source["frames"]:
+                raise PipelineError("--events の動画の時刻と復号コマ数が合いません")
+            source["fps"] = fps
+        if not math.isclose(fps, event_fps, rel_tol=1.1e-6):
             raise PipelineError("--events の cues の fps と素材が合いません")
     for t, name, short in wanted:
         frame = _frame_index(t - offset, event_fps)

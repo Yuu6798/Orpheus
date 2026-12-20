@@ -1,10 +1,12 @@
 """検出→同じ素材の検品とシート。合成のハードカットを使い、意図や画質は採点しない。"""
+import subprocess
+
 import numpy as np
 import pytest
 from fx_synth import run_cli
 from PIL import Image
 
-from mv_pipeline import encode, sheet
+from mv_pipeline import encode, media, sheet
 from mv_pipeline.inspection import cuts, init_config
 from mv_pipeline.io import PipelineError, atomic_json, read_json
 
@@ -41,6 +43,25 @@ def test_cuts_into_sheet_and_inspect(pv, tmp_path):
         assert [c["frame"] for c in record["cells"]] == centers
         assert record["guides"]["units"] == "px"
     assert (tmp_path / "reuse.png").read_bytes() == (tmp_path / "detect.png").read_bytes()
+
+
+def test_auto_shares_one_strict_full_scan(pv, tmp_path, monkeypatch):
+    from mv_pipeline.fx import probe
+
+    frames = cuts.video.frames
+    calls = []
+
+    def scan(path, size, info, **options):
+        calls.append((size, options))
+        yield from frames(path, size, info, **options)
+
+    monkeypatch.setattr(cuts.video, "frames", scan)
+    monkeypatch.setattr(probe, "decode", lambda *args: pytest.fail("redundant count-only decode"))
+    result = sheet.build(pv[0], tmp_path / "sheet.png", cuts="auto", guides=True)
+    assert calls == [((160, 90), {"strict": True})]
+    record = read_json(result["json"])
+    assert record["source"]["sha256"] == record["cuts"]["video"]["sha256"]
+    assert len(record["cells"]) == 37
 
 
 def test_cuts_guard_inputs_and_grid(pv, tmp_path):
@@ -81,9 +102,31 @@ def test_grid_after_crop_and_resize(tmp_path):
     assert (tmp_path / "px.png").read_bytes() != (tmp_path / "norm.png").read_bytes()
 
 
+def test_fractional_cuts_and_manual_frames_share_the_same_clock(tmp_path):
+    path = tmp_path / "fractional.mp4"
+    frames = (np.full((36, 64, 3), 255 if i >= 7 else 0, np.uint8) for i in range(13))
+    encode.write_video(path, frames, (64, 36), 23.976, 18, 13)
+    out = tmp_path / "cuts.json"
+    cuts.run(path, out)
+    config, info = init_config.build(path, tmp_path, cuts=out, cut_frames="7")
+    assert info["fps"] == pytest.approx(23.976)
+    assert config["clips"][0]["cues"]["cuts"] == [round(7 / info["fps"], 6)]
+
+
+def test_rotation_is_applied_before_guides_and_detection(pv, tmp_path):
+    path, _ = pv
+    rotated = tmp_path / "portrait.mp4"
+    subprocess.run([media.ffmpeg(), "-v", "error", "-display_rotation", "90", "-i", str(path),
+                    "-c", "copy", str(rotated)], check=True)
+    report = cuts.detect(rotated)
+    assert report["method"]["size"] == [90, 160] and len(report["shots"]) == 37
+    assert sheet.describe_source(rotated)["size"] == [90, 160]
+    result = sheet.build(rotated, tmp_path / "sheet.png", at=[.2], units="px", guides=True, crop=[0, 100, 90, 160])
+    assert read_json(result["json"])["cells"][0]["crop"] == [0, 100, 90, 160]
+
+
 def test_cuts_reject_nonuniform_pts(monkeypatch, pv):
     path, _ = pv
     monkeypatch.setattr(cuts.media, "video_packets", lambda _: (1, [(0, 10), (10, 10), (30, 10)]))
     with pytest.raises(PipelineError, match="一定 fps"):
         cuts.detect(path)
-
