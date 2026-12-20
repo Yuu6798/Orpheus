@@ -380,6 +380,15 @@ def test_encode_is_the_fx_writer_and_needs_no_cv2():
     assert json.loads(out) == [False]
 
 
+@pytest.mark.parametrize("fps", [24, 24.0, 23.976, 24000 / 1001, 30000 / 1001, 60000 / 1001])
+def test_encoder_keeps_fractional_frame_rates(fps):
+    command = encode.ffmpeg_command("o.mp4", (64, 36), fps, 18, 48)
+    value = command[command.index("-framerate") + 1]
+    assert float(value) == fps
+    if fps == 24:
+        assert value == "24"
+
+
 def test_ffmpeg_command_has_no_thread_queue_size():
     """FFmpeg 9.1 では -thread_queue_size が出力専用になり、入力 pipe:0 の前に置くと ffmpeg が引数の読み取りで止まる。"""
     audios = (None, {"path": "song.wav", "start": 1.0, "duration": 2.0}, {"silent": True, "duration": 2.0})

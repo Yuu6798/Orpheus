@@ -423,6 +423,8 @@ def _correct(clip, base_dir, target, crf, log_path, intermediate=None, measured_
     warnings = []
     try:
         width, height, fps = source.width, source.height, source.fps
+        if intermediate is not None:
+            fps = clip["normalize_bt709"]["fps"]  # 中間動画の読取値で指定した周期を丸め直さない
         record = {"id": clip["id"], "source": {**_file(resolve(clip["source"]), clip["source"]), "frames": count, "fps": fps,
                                                "size": [width, height]},
                   "measure_from": None, "stabilize": None, "color": None}

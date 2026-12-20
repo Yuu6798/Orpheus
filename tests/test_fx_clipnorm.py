@@ -75,6 +75,24 @@ def test_normalize_then_stabilize_and_color(tmp_path):
     assert any("色タグ" in w for w in result["warnings"])
 
 
+@pytest.mark.parametrize("fps", [24000 / 1001, 30000 / 1001])
+@pytest.mark.parametrize("correction", [None, "stabilize", "color"])
+def test_fractional_normalization_keeps_the_same_frame_clock(tmp_path, fps, correction):
+    _source(tmp_path / "red.mp4")
+    config = {}
+    if correction == "color":
+        Image.new("RGB", (160, 90), "red").save(tmp_path / "still.png")
+        config["color"] = {"reference": "still.png"}
+    if correction == "stabilize":
+        config["stabilize"] = {}
+    plan = _plan(tmp_path, normalize_bt709={"fps": fps}, **config)
+    result = clipprep.make_clips(plan)
+    frames, actual = media.constant_frame_rate(tmp_path / "ready.mp4")
+    assert frames == round(fps)
+    assert actual == pytest.approx(fps, rel=1e-10)
+    assert read_json(result["record"])["clips"]["test"]["out"]["fps"] == actual
+
+
 def test_invalid_and_unsupported_source(tmp_path):
     partial = {"pix_fmt": "yuv420p", "matrix": "smpte170m", "primaries": "unknown", "transfer": None, "range": "tv"}
     assert clipnorm._input(partial, {})[1] == {"primaries": "bt709", "transfer": "bt709"}

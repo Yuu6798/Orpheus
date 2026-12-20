@@ -31,11 +31,13 @@ def ffmpeg_command(out_path, size, fps, crf, n_frames, audio=None, preset="mediu
     if preset not in VIDEO_PRESETS:
         raise PipelineError(f"映像の圧縮設定は {', '.join(VIDEO_PRESETS)} から指定してください")
     width, height = size
+    # :g の既定 6 桁では 24000/1001 が 23.976 になる。整数表記は保ち、小数は往復できる桁で渡す。
+    rate = str(float(fps)).removesuffix(".0")
     # -thread_queue_size は付けない。FFmpeg 9.1 で出力（mux）専用のオプションになり、入力 pipe:0 の前に置くと
     # 「cannot be applied to input url pipe:0」で書き出しが止まる（9.0 までは入力にも付けられた。付けても外しても書く中身は同じ）
     command = [media.ffmpeg(), "-y", "-hide_banner", "-nostdin", "-loglevel", "warning",
                "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
-               "-framerate", f"{fps:g}", "-i", "pipe:0"]
+               "-framerate", rate, "-i", "pipe:0"]
     if audio and audio.get("silent"):
         command += ["-f", "lavfi", "-t", f"{audio['duration']:.6f}", "-i", "anullsrc=r=48000:cl=stereo"]
     elif audio:

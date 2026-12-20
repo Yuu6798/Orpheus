@@ -7737,6 +7737,14 @@
           "value": 14
         },
         {
+          "metric": "fractional_correction_failures",
+          "label": "24000/1001・30000/1001 fps の揺れ止め・色合わせ併用4条件でコマ時刻の検証が失敗した件数",
+          "unit": "件",
+          "stat": "count",
+          "without": 4,
+          "with": 0
+        },
+        {
           "metric": "feature_values",
           "label": "5系列各360コマの入力値の個数",
           "unit": "個",

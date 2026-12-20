@@ -66,5 +66,5 @@ def verify(target, details):
         raise PipelineError(f"normalize_bt709 の出力を確認できません: {check['failures'] or '映像が空です'}")
     n, rate = media.constant_frame_rate(target)
     if n != check["frames"] or not math.isclose(rate, fps, rel_tol=1e-6):
-        raise PipelineError(f"normalize_bt709 のコマ時刻が {fps:g} fps と合いません")
+        raise PipelineError(f"normalize_bt709 のコマ時刻が {fps} fps と合いません（実測 {rate} fps）")
     return {"frames": n, "fps": rate, "video": check["video"]}
