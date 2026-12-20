@@ -1016,11 +1016,12 @@ cv2 は使わない。複数の静止画から歌詞付きの縦の短い動画�
   - spec の長さを超えて描く。カメラは終わりの値のままになる。次のショットが xfade か burn なら、その間も前のショットを描くので、その分も数える。
   - spec の fps が timeline の fps と違う。
   - snap で start が 0.25 秒より大きく動いた。
-  - `xfade_camera_mismatch` は同じ動画を続けて再生しながら、違う中心・ズームで重ねるときの注意。
-    `plan` と `render` の記録・ログに、ショット番号、境界秒、重ねる長さ、`center`・`zoom` と位置差の目安を出す。
-    例えば幅 1280 で x が 0.52 → 0.51 なら出力寸法換算で −12.8 px。境界で前後のカメラを揃えるか、`cut` を試す。
-    判定は `offset_s`、速度、キーの補間、拍の脈と押し込みを使う。素材を復号しないため、実際の画角や clamp 後の移動量、
-    重ね始めた後にだけ起こるずれや顔の二重像自体は測らない。警告で描画は止まらない。
+  - `xfade_camera_mismatch` は同じ動画の連続再生で、重なり中のカメラの軌道や `camera.frame`・`camera.clamp` が異なるときの注意。
+    `offset_s` と速度から素材の連続性を調べ、重ね始め、そこから出力 fps の 1 コマ刻み、重なりの終端で前後の
+    `center`・`zoom` を比べる。キーの補間、拍の脈、押し込みの戻りも含む。
+    `plan` と `render` の記録・ログには開始時点で違えばその値を、途中からずれるときは正規化した中心の x・y と倍率の
+    各絶対差のうち最大の差が最初に出た時刻（本編の秒）と値を出す。例えば幅 1280 で x が 0.52 → 0.51 なら出力寸法換算で −12.8 px。
+    素材は復号せず、実際の画角、clamp 後の移動量や二重像自体は測らない。警告で描画は止まらない。重なり全体でカメラを揃えるか、`cut` を試す。
   - 動画のショットが動画の最後のコマを越えて描く（その秒から後は最後のコマのまま。次のショットの xfade・burn の間の分も数える）。動画の縦横比が出力と違い、cover で切った。カメラの視野が動画の外へ出る（これも次のショットの xfade・burn の間まで見る）。
 - **run**は `<timeline のフォルダ>/fx_runs/<run_id>/` にできる。
   - 中身は `fx_timeline.json`（写し）・`timeline.mp4`・`timeline.json`・`manifest.json`・`render.log`。
@@ -1177,7 +1178,8 @@ fx-timeline/0.1・0.2 のトップに次の配列を加える。Python ファイ
 音に合わせるときは `mv audio features song.wav --fps 24 --out features.json` を実行し、
 timeline のトップに `"features": {"path": "features.json"}` を加える（0.1・0.2）。
 `prepare(ctx)` と `final(img, t, ctx)` の `ctx.audio_at(t)` は `bass`・`mid`・`high`・`rms`（0〜1.35）と
-`onset`（0〜1）を返す。例は低音で赤、高音で青を足すフック。
+`onset`（0〜1）を返す。`shot(img, t, view)` では `view.audio_at(t)` に本編の秒 `t` をそのまま渡すと、部分描画や重なり中も同じ辞書を引ける。
+例は低音で赤、高音で青を足すフック。
 
 ```python
 def final(img, t, ctx):

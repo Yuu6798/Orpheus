@@ -28,7 +28,7 @@ class View:
     """ショット index の、ショットの中の時刻 t の見え方。kind は spec か video、name は spec か動画のパス。
     depth は板の大きさの深度（spec の assets.depth。無ければ None）。"""
 
-    def __init__(self, path, box, plate, size, t, index=0, kind="spec", name="", depth=None):
+    def __init__(self, path, box, plate, size, t, index=0, kind="spec", name="", depth=None, *, features=None):
         self.path, self.box, self.size, self.t = path, tuple(box), tuple(size), t
         self.plate = tuple(plate) if plate is not None else tuple(size)
         self.index, self.kind, self.name = index, kind, name
@@ -36,6 +36,12 @@ class View:
         self.scale = float(self.matrix[0, 0] * self.plate[0] / (self.box[2] - self.box[0]))
         self.px = self.scale / NOMINAL_WIDTH                        # 素材の幅を 1920 とした 1 画素 → 画面の画素
         self._depth, self._screen_depth = depth, None
+        self._features = features
+
+    def audio_at(self, t):
+        """shot に渡されたタイムライン全体の秒 t で、ctx.audio_at(t) と同じ音響特徴量を引く。"""
+        from .sequence_audio import audio_at
+        return audio_at(self._features, t)
 
     def point(self, u, v):
         """素材の正規化座標 (u, v) → 画面の画素の座標 (X, Y)（Python の float）。"""
