@@ -109,8 +109,15 @@ def mora_draft_command(args):
         atomic_json(out / "review.json", report)
         if timing:
             atomic_json(out / "timing.json", timing)
-    return {"status": "draft" if timing else "needs_edits", **summary,
-            "review": str(args.out / "review.json"), "lines": len(report["lines"]),
-            "inferred_ends": report["inferred_ends"],
-            "issues": len(report["issues"]), "blocking": sum(v["blocking"] for v in report["issues"]),
-            "timing": str(args.out / "timing.json") if timing else None}
+    blocking = [issue for issue in report["issues"] if issue["blocking"]]
+    status = "draft" if timing else "needs_edits"
+    result = {"status": status, **summary,
+              "review": str(args.out / "review.json"), "lines": len(report["lines"]),
+              "inferred_ends": report["inferred_ends"],
+              "issues": len(report["issues"]), "blocking": len(blocking),
+              "timing": str(args.out / "timing.json") if timing else None,
+              "timing_written": bool(timing),
+              "blocking_codes": sorted({issue["code"] for issue in blocking})}
+    if not timing:
+        result["note"] = "要修正のため timing.json は書いていません。review.json の blocking な issues を直してください。"
+    return result

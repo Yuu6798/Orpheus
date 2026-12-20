@@ -152,6 +152,56 @@ def test_cancellation_midway_can_retry_in_same_folder(tmp_path):
     assert cue_movie_command(args)["frames"] == 11
 
 
+def test_one_frame_audio_overhang_holds_last_video_frame(tmp_path):
+    pytest.importorskip("cv2")
+    from mv_pipeline import encode
+
+    cue, _, sound = inputs(tmp_path, [WORDS], count=8000)
+    frames = [np_frame(i) for i in range(12)]
+    video = tmp_path / "base.mp4"
+    encode.write_video(video, iter(frames), (192, 108), 12, 18, 12)
+    # 12 frames at 12 fps = 1.0 s. Add just under one extra frame of audio.
+    with wave.open(str(sound), "wb") as track:
+        track.setparams((1, 2, 8000, 0, "NONE", ""))
+        track.writeframes(bytes(2 * 8600))
+    args = cli.parser().parse_args(["cue-movie", str(cue), "--base", str(video), "--audio", str(sound),
+                                    "--out", str(tmp_path / "held"), "--quiet"])
+    result = cue_movie_command(args)
+    assert result["frames"] == 13
+    assert result["length_adjust"]["held_frames"] == 1
+    assert result["length_adjust"]["video_frames"] == 12
+    assert result["length_adjust"]["tolerance_frames"] == 1
+    assert result["length_adjust"]["method"] == "hold_last_frame"
+    assert result["technical_pass"] and not result["accepted"]
+    info = probe.inspect(result["video"])
+    assert info["video"]["fps"] == 12
+
+
+def test_two_frame_mismatch_still_fails(tmp_path, monkeypatch):
+    pytest.importorskip("cv2")
+    from mv_pipeline import encode
+
+    cue, _, sound = inputs(tmp_path, [WORDS], count=8000)
+    video = tmp_path / "base.mp4"
+    encode.write_video(video, iter(np_frame(i) for i in range(12)), (192, 108), 12, 18, 12)
+    with wave.open(str(sound), "wb") as track:
+        track.setparams((1, 2, 8000, 0, "NONE", ""))
+        track.writeframes(bytes(2 * 9800))
+    args = cli.parser().parse_args(["cue-movie", str(cue), "--base", str(video), "--audio", str(sound),
+                                    "--out", str(tmp_path / "bad"), "--quiet"])
+    monkeypatch.setattr(cue_movie.encode, "write_video", lambda *a, **kw: pytest.fail("started encoding"))
+    with pytest.raises(PipelineError, match="音源"):
+        cue_movie_command(args)
+    assert not args.out.exists()
+
+
+def np_frame(index):
+    import numpy as np
+    frame = np.zeros((108, 192, 3), np.uint8)
+    frame[:] = (20 + index, 40, 80)
+    return frame
+
+
 def test_cue_movie_in_catalog():
     catalog = build_catalog(runtime=False)
     item = search_catalog(catalog, "編集した台本からMP4", limit=1)["results"][0]["item"]

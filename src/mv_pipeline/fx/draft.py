@@ -1,5 +1,4 @@
 """Single-pass lyric draft with a cheap, non-encoding layout preview."""
-import hashlib
 import os
 import tempfile
 import time
@@ -7,7 +6,6 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from contextlib import nullcontext
 from dataclasses import replace
-from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -36,7 +34,6 @@ from .draft_input import (
     VERTICAL,
     Plan,
     camera_matrix,
-    draft_plate,
     prepare,
     prepare_candidates,
     requested_line_ids,
@@ -50,15 +47,20 @@ from .draft_summary import review_notes
 from .probe import check_video
 
 
-def _plate(cut, expected):
-    try:
-        content = cut.image.read_bytes()
-        if hashlib.sha256(content).hexdigest() != expected:
-            raise PipelineError(f"{cut.id}: 描画中に入力画像が変わりました: {cut.image}")
-        with Image.open(BytesIO(content)) as image:
-            return np.asarray(draft_plate(image))
-    except (OSError, ValueError, Image.DecompressionBombError) as error:
-        raise PipelineError(f"{cut.id}: 画像を開けません {cut.image}: {error}") from error
+def _plate(cut, expected, frame_idx=None):
+    from .draft_media import MediaBank, load_still
+
+    if getattr(cut, "kind", "image") == "video":
+        class _Plan:
+            inputs = {cut.image: expected}
+
+        bank = MediaBank(_Plan())
+        try:
+            index = cut.start if frame_idx is None else frame_idx
+            return bank.frame(cut, index).copy()
+        finally:
+            bank.close()
+    return load_still(cut, expected)
 
 
 def _camera(plate, size, move, progress):
@@ -156,18 +158,25 @@ def _tile_size(size, *, detail=False, candidates=0):
     return max(1, round(width * ratio)), max(1, round(height * ratio))
 
 
-def _background_at(plan: Plan, cut_idx: int, frame_idx: int, plate_cache: dict[Path, np.ndarray]) -> np.ndarray:
+def _background_at(plan: Plan, cut_idx: int, frame_idx: int, plate_cache) -> np.ndarray:
     """Render exact background frame at frame_idx (including xfade from previous cut) without full-stream decode."""
+    from .draft_media import MediaBank
+
+    bank = plate_cache if isinstance(plate_cache, MediaBank) else None
     cut = plan.cuts[cut_idx]
     # Samples advance in time. Only an active dissolve can still need the previous plate.
     needed = {cut.image}
     if cut_idx and frame_idx < cut.start + cut.fade:
         needed.add(plan.cuts[cut_idx - 1].image)
-    for path in plate_cache.keys() - needed:
-        del plate_cache[path]
-    if cut.image not in plate_cache:
-        plate_cache[cut.image] = _plate(cut, plan.inputs[cut.image])
-    plate = plate_cache[cut.image]
+    if bank is not None:
+        bank.retain(needed)
+        plate = bank.frame(cut, frame_idx)
+    else:
+        for path in plate_cache.keys() - needed:
+            del plate_cache[path]
+        if cut.image not in plate_cache or cut.kind == "video":
+            plate_cache[cut.image] = _plate(cut, plan.inputs[cut.image], frame_idx)
+        plate = plate_cache[cut.image]
     local = frame_idx - cut.start
     progress = 0.0 if cut.move == "hold" else local / max(1, cut.end - cut.start - 1)
     frame = _camera(plate, plan.size, cut.move, progress)
@@ -175,10 +184,15 @@ def _background_at(plan: Plan, cut_idx: int, frame_idx: int, plate_cache: dict[P
         if cut_idx == 0:
             raise PipelineError(f"{cut.id} の xfade に使う前のカットがありません")
         prev_cut = plan.cuts[cut_idx - 1]
-        if prev_cut.image not in plate_cache:
-            plate_cache[prev_cut.image] = _plate(prev_cut, plan.inputs[prev_cut.image])
+        prev_index = prev_cut.end - 1
+        if bank is not None:
+            prev_plate = bank.frame(prev_cut, prev_index)
+        else:
+            if prev_cut.image not in plate_cache or prev_cut.kind == "video":
+                plate_cache[prev_cut.image] = _plate(prev_cut, plan.inputs[prev_cut.image], prev_index)
+            prev_plate = plate_cache[prev_cut.image]
         prev_progress = 0.0 if prev_cut.move == "hold" else 1.0
-        prev_frame = _camera(plate_cache[prev_cut.image], plan.size, prev_cut.move, prev_progress)
+        prev_frame = _camera(prev_plate, plan.size, prev_cut.move, prev_progress)
         alpha = local / cut.fade
         frame = cv2.addWeighted(prev_frame, 1 - alpha, frame, alpha, 0)
     return frame
@@ -272,11 +286,21 @@ class _Sheet:
 
 
 def _frame_stream(plan, sheet, drawn, preview, glyph=None):
+    from .draft_media import MediaBank
+
     if glyph is None:
         glyph = typesetter(plan)
     previous = None
     active = 0
     samples = sorted(sheet.samples) if sheet is not None else []
+    bank = MediaBank(plan)
+    try:
+        yield from _frame_stream_bank(plan, sheet, drawn, preview, glyph, bank, previous, active, samples)
+    finally:
+        bank.close()
+
+
+def _frame_stream_bank(plan, sheet, drawn, preview, glyph, bank, previous, active, samples):
     for cut_i, cut in enumerate(plan.cuts):
         if preview:
             picked = list(samples[bisect_left(samples, cut.start):bisect_left(samples, cut.end)])
@@ -291,12 +315,19 @@ def _frame_stream(plan, sheet, drawn, preview, glyph=None):
             indices = range(cut.start, cut.end)
         if not indices:
             continue
-        plate = _plate(cut, plan.inputs[cut.image])
-        hold = _camera(plate, plan.size, cut.move, 0) if cut.move == "hold" else None
+        still_hold = cut.kind != "video" and cut.move == "hold" and not cut.freeze_frame
+        hold = None
+        if still_hold:
+            hold = _camera(bank.frame(cut, cut.start), plan.size, cut.move, 0)
         for index in indices:
             local = index - cut.start
             progress = local / max(1, cut.end - cut.start - 1)
-            frame = hold if hold is not None else _camera(plate, plan.size, cut.move, progress)
+            if hold is not None:
+                frame = hold
+            else:
+                plate = bank.frame(cut, index)
+                move_progress = 0.0 if cut.move == "hold" else progress
+                frame = _camera(plate, plan.size, cut.move, move_progress)
             if local < cut.fade:
                 if previous is None:
                     raise PipelineError(f"{cut.id} の xfade に使う前のカットがありません")
@@ -448,7 +479,10 @@ def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started
         "audio_source_rate": plan.rate, "audio_source_channels": plan.channels, "lyrics": list(drawn.values()),
         "lyrics_evidence": "Pre-encode frames and glyph bounds. No OCR, face detection or audio alignment assessment.",
         "cuts": [{"id": c.id, "image": c.image.relative_to(plan.material).as_posix(), "start_frame": c.start,
-                  "end_frame_exclusive": c.end, "move": c.move, "xfade_frames": c.fade} for c in plan.cuts],
+                  "end_frame_exclusive": c.end, "move": c.move, "xfade_frames": c.fade,
+                  "kind": c.kind, "source_frames": c.source_frames,
+                  **({"source_avoid_origin": c.source_avoid_origin} if c.source_avoid else {})}
+                 for c in plan.cuts],
     }
     if review_data:
         evidence["review"] = review_data
@@ -468,23 +502,28 @@ def _placement_pool(plan, enabled):
 
 def _sheet_backgrounds(plan, rows, pool=None):
     """Access the plate cache sequentially, at most one sample ahead of painting."""
-    cache = {}
+    from .draft_media import MediaBank
+
+    cache = MediaBank(plan)
 
     def background(row):
         frame, cut, _ = row
         return _background_at(plan, cut, frame, cache)
 
-    if pool is None or len(rows) < 2:
-        for row in rows:
-            yield row, background(row)
-        return
+    try:
+        if pool is None or len(rows) < 2:
+            for row in rows:
+                yield row, background(row)
+            return
 
-    pending = pool.submit(background, rows[0])
-    for i, row in enumerate(rows):
-        frame = pending.result()
-        if i + 1 < len(rows):
-            pending = pool.submit(background, rows[i + 1])
-        yield row, frame
+        pending = pool.submit(background, rows[0])
+        for i, row in enumerate(rows):
+            frame = pending.result()
+            if i + 1 < len(rows):
+                pending = pool.submit(background, rows[i + 1])
+            yield row, frame
+    finally:
+        cache.close()
 
 
 def _render_guided_sheet(
@@ -608,35 +647,40 @@ def _render_comparison(
         }
         drawns.append(c_drawn)
 
-    plate_cache: dict[Path, np.ndarray] = {}
-    for row_i, (frame_idx, cut_idx, line_id) in enumerate(rows):
-        bg = _background_at(base_plan, cut_idx, frame_idx, plate_cache)
-        y = header_h + row_i * (th + 34) + 2
-        for col_i, (_, c_plan) in enumerate(candidates):
-            cut = c_plan.cuts[cut_idx]
-            frame = bg.copy()
-            placement = "-"
-            overlaps = False
-            l_tag = "-"
-            line_obj = None
-            if line_id is not None:
-                l_idx = line_index[line_id]
-                line_obj = c_plan.lines[l_idx]
-                paint(frame, frame_idx, line_obj, cut, glyph(line_obj), c_plan, drawns[col_i][line_id])
-                loc = drawns[col_i][line_id]["cuts"][cut.id]
-                placement = loc["placement"]
-                overlaps = bool(loc["overlaps_avoid"])
-                l_tag = label_id(line_id, "L", l_idx)
-            active_avoid, fade_avoid = effective_avoid_boxes(c_plan, cut_idx, line_obj)
-            vis = _draw_guides(frame, active_avoid, show_grid=guides, fade_boxes=fade_avoid)
-            tile = Image.fromarray(vis).resize((tw, th), Image.Resampling.LANCZOS)
-            x = col_i * cell + 6
-            sheet_im.paste(tile, (x + (cell - tw - 8) // 2, y))
-            c_tag = label_id(cut.id, "C", cut_idx)
-            flag = "! " if overlaps else ""
-            caption = f"{flag}#{row_i + 1:02d} {c_tag} {l_tag}:{placement} {frame_idx / float(c_plan.fps):.2f}s"
-            draw.text((x + 2, y + th + 5), fit_label(caption, font, cell - 12),
-                      fill=(255, 160, 130) if overlaps else (228, 233, 247), font=font)
+    from .draft_media import MediaBank
+
+    plate_cache = MediaBank(base_plan)
+    try:
+        for row_i, (frame_idx, cut_idx, line_id) in enumerate(rows):
+            bg = _background_at(base_plan, cut_idx, frame_idx, plate_cache)
+            y = header_h + row_i * (th + 34) + 2
+            for col_i, (_, c_plan) in enumerate(candidates):
+                cut = c_plan.cuts[cut_idx]
+                frame = bg.copy()
+                placement = "-"
+                overlaps = False
+                l_tag = "-"
+                line_obj = None
+                if line_id is not None:
+                    l_idx = line_index[line_id]
+                    line_obj = c_plan.lines[l_idx]
+                    paint(frame, frame_idx, line_obj, cut, glyph(line_obj), c_plan, drawns[col_i][line_id])
+                    loc = drawns[col_i][line_id]["cuts"][cut.id]
+                    placement = loc["placement"]
+                    overlaps = bool(loc["overlaps_avoid"])
+                    l_tag = label_id(line_id, "L", l_idx)
+                active_avoid, fade_avoid = effective_avoid_boxes(c_plan, cut_idx, line_obj)
+                vis = _draw_guides(frame, active_avoid, show_grid=guides, fade_boxes=fade_avoid)
+                tile = Image.fromarray(vis).resize((tw, th), Image.Resampling.LANCZOS)
+                x = col_i * cell + 6
+                sheet_im.paste(tile, (x + (cell - tw - 8) // 2, y))
+                c_tag = label_id(cut.id, "C", cut_idx)
+                flag = "! " if overlaps else ""
+                caption = f"{flag}#{row_i + 1:02d} {c_tag} {l_tag}:{placement} {frame_idx / float(c_plan.fps):.2f}s"
+                draw.text((x + 2, y + th + 5), fit_label(caption, font, cell - 12),
+                          fill=(255, 160, 130) if overlaps else (228, 233, 247), font=font)
+    finally:
+        plate_cache.close()
 
     sheet_im.save(staged_preview, quality=92)
     # paint() plans every cut of a sampled line. Still check lines with no tile,
@@ -811,6 +855,13 @@ def render(
                              review, encode_preset, cut_sheet)
         if placement:
             result["auto_placement"] = placement
+            if placement.get("estimated_cuts"):
+                note = "自動推定の保護枠を使いました。人の確認前の推定です。"
+                warnings = result.get("warnings")
+                if isinstance(warnings, list):
+                    result["warnings"] = [*warnings, note]
+                    count = result.get("warning_count", 0)
+                    result["warning_count"] = (count if isinstance(count, int) else 0) + 1
             if not sheet_only:
                 atomic_json(staged / EVIDENCE, result)
         verify_inputs(plan.inputs)

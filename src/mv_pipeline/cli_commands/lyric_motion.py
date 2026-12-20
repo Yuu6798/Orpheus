@@ -1,5 +1,6 @@
 """Transparent RGBA frames driven by individually timed glyphs."""
 import math
+import sys
 from functools import lru_cache
 from pathlib import Path
 
@@ -122,6 +123,70 @@ def _tiles(phrase, paint, t):
             yield tile
 
 
+def _placed_ink(tile, x, y):
+    """Ink bounds after the same integer placement used when compositing."""
+    box = tile.getbbox()
+    if not box:
+        return None
+    left, top = round(x), round(y)
+    return left + box[0], top + box[1], left + box[2], top + box[3]
+
+
+def _clip_edges(bounds, size):
+    left, top, right, bottom = bounds
+    width, height = size
+    edges = []
+    if left < 0:
+        edges.append("left")
+    if top < 0:
+        edges.append("top")
+    if right > width:
+        edges.append("right")
+    if bottom > height:
+        edges.append("bottom")
+    return edges
+
+
+def _clipping_report(phrases, paint, frames, fps, size):
+    """Record glyphs whose painted ink leaves the canvas. Does not judge readability."""
+    hits = []
+    union = None
+    clipped_frames = set()
+    for index in range(frames):
+        t = index / fps
+        for row, phrase in enumerate(phrases):
+            motion, colors, echo, outline = phrase
+            for glyph in motion.sample(t):
+                painted = paint(glyph, echo if glyph.trail else colors[glyph.index], outline)
+                if not painted:
+                    continue
+                tile, x, y = painted
+                bounds = _placed_ink(tile, x, y)
+                if bounds is None:
+                    continue
+                edges = _clip_edges(bounds, size)
+                if not edges:
+                    continue
+                clipped_frames.add(index)
+                hits.append({
+                    "frame": index, "row": row, "index": glyph.index, "char": glyph.char,
+                    "trail": bool(glyph.trail), "bounds_px": list(bounds), "edges": edges,
+                })
+                union = bounds if union is None else (
+                    min(union[0], bounds[0]), min(union[1], bounds[1]),
+                    max(union[2], bounds[2]), max(union[3], bounds[3]),
+                )
+    return {
+        "clipped": bool(hits),
+        "frame_count": len(clipped_frames),
+        "glyph_count": len(hits),
+        "bounds_px": None if union is None else list(union),
+        "glyphs": hits[:240],
+        "truncated": len(hits) > 240,
+        "note": "画面外にはみ出した字形の機械的な記録です。読みやすさや採否は判定しません。",
+    }
+
+
 def _ink(phrase, paint, frames, fps):
     """Measure the actual glyphs, strokes, trails and motion before any canvas clipping."""
     bounds = ({}, {})
@@ -225,4 +290,16 @@ def lyric_motion_command(args):
                     canvas.alpha_composite(tile, (round(x), round(y)))
 
         write_frames(output, (width, height), args.frames, draw)
+        clipping = _clipping_report(phrases, paint, args.frames, args.fps, (width, height))
+        atomic_json(output / "clipping.json", clipping)
+        result["clipping"] = {k: clipping[k] for k in ("clipped", "frame_count", "glyph_count", "bounds_px", "truncated")}
+        result["clipping"]["report"] = str(args.out / "clipping.json")
+        if clipping["clipped"]:
+            edges = sorted({edge for hit in clipping["glyphs"] for edge in hit["edges"]})
+            print(
+                f"警告: 字幕の字形が画面外にはみ出しています"
+                f"（{clipping['glyph_count']} 件、辺 {', '.join(edges)}）。"
+                f"詳細は {args.out / 'clipping.json'} を確認してください。",
+                file=sys.stderr,
+            )
     return result

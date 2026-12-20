@@ -3,8 +3,6 @@
 import math
 import os
 from bisect import bisect_right
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
 from dataclasses import replace
 from functools import lru_cache
 
@@ -51,6 +49,10 @@ def _contrast(rgb, fg, threshold):
 
 
 def _alpha(path):
+    from .draft_media import is_video
+
+    if is_video(path):
+        return None
     try:
         with Image.open(path) as image:
             if "A" not in image.getbands() and "transparency" not in image.info:
@@ -85,7 +87,7 @@ def _samples(cut, line):
     for a, b in ((start, split), (split, stop)):
         if b <= a:
             continue
-        if a >= split and cut.move == "hold":
+        if a >= split and cut.move == "hold" and getattr(cut, "kind", "image") != "video":
             yield a
         else:
             yield from sorted({a, (a + b - 1) // 2, b - 1})
@@ -315,13 +317,50 @@ def _select(base, trials, samples, missing, threshold, rescue, line, motion):
                 reason="missing_geometry" if missing else "no_candidate")
 
 
+def _estimate_missing(plan):
+    """Fill empty protection with automatic estimates. Human boxes stay untouched."""
+    from .draft_media import MediaBank
+    from .draft_protect import estimate_cut
+
+    estimates = {}
+    cuts = []
+    bank = MediaBank(plan)
+    try:
+        for cut in plan.cuts:
+            if cut.avoid or cut.source_avoid or _alpha(cut.image) is not None:
+                cuts.append(cut)
+                continue
+            samples = [cut.start]
+            if cut.end - cut.start > 2:
+                samples.extend(((cut.start + cut.end - 1) // 2, cut.end - 1))
+            elif cut.end - cut.start > 1:
+                samples.append(cut.end - 1)
+            frames = [bank.frame(cut, index) for index in dict.fromkeys(samples)]
+            report = estimate_cut(frames)
+            if report["boxes"]:
+                boxes = tuple(tuple(box) for box in report["boxes"])
+                cut = replace(cut, source_avoid=boxes, source_avoid_origin="automatic_estimate",
+                              source_size=cut.source_size if cut.source_size != (0, 0) else (frames[0].shape[1], frames[0].shape[0]))
+                estimates[cut.id] = {
+                    **report,
+                    "boxes": [list(box) for box in boxes],
+                    "frames": list(dict.fromkeys(samples)),
+                    "origin": "automatic_estimate",
+                }
+            cuts.append(cut)
+    finally:
+        bank.close()
+    return replace(plan, cuts=cuts), estimates
+
+
 def _rows(plan, threshold, rescue):
     """Overlap decoding with measurement, keeping font, mask and motion caches sequential."""
-    from .draft import _background_at, _plate
+    from .draft import _background_at
+    from .draft_media import MediaBank
 
     glyph = typesetter(plan)
     alpha = lru_cache(maxsize=2)(_alpha)
-    plates, work, order = {}, [], []
+    work, order = [], []
     for line in plan.lines:
         indices = list(_intersections(plan, line))
         if line.placement or any(plan.cuts[i].placement for i in indices):
@@ -335,6 +374,8 @@ def _rows(plan, threshold, rescue):
     # Bound outstanding decodes. A screen-space protection box does not imply a
     # known image size, so inspect its header before launching workers.
     workers = min(3, os.cpu_count() or 1, len(order))
+    if any(plan.cuts[i].kind == "video" for i in order):
+        workers = 0
     if workers > 1:
         for i in order:
             item = plan.cuts[i]
@@ -344,26 +385,14 @@ def _rows(plan, threshold, rescue):
             if not 0 < math.prod(size) <= 2048**2:
                 workers = 0
                 break
-    queue = iter(order)
-    pending = {}
-    with ThreadPoolExecutor(max_workers=workers) if workers > 1 else nullcontext() as pool:
-
-        def prime():
-            i = next(queue, None)
-            if pool is not None and i is not None:
-                cut = plan.cuts[i]
-                pending[i] = pool.submit(_plate, cut, plan.inputs[cut.image])
-
-        for _ in range(workers):
-            prime()
-
+    bank = MediaBank(plan)
+    try:
         def background(i, frame):
-            if i in pending:
-                plates[plan.cuts[i].image] = pending.pop(i).result()
-                prime()
-            return _background_at(plan, i, frame, plates)
+            return _background_at(plan, i, frame, bank)
 
         return [_measure(plan, line, cuts, glyph, alpha, background, threshold, rescue) for line, cuts in work]
+    finally:
+        bank.close()
 
 
 def _join(rows):
@@ -404,6 +433,7 @@ def apply(plan, out, *, layout=None, threshold=4.5, rescue=None):
     """Write an ordinary editable --layout; do not override a line or cut chosen by the author."""
     require(type(threshold) in (float, int) and 1 <= threshold <= 21, "コントラスト比は 1〜21 で指定してください")
     require(rescue in (None, "fit", "panel", "fit-panel"), "--caption-rescue の指定を確認してください")
+    plan, estimates = _estimate_missing(plan)
     rows = _rows(plan, threshold, rescue)
     _join(rows)
     lines = []
@@ -414,6 +444,9 @@ def apply(plan, out, *, layout=None, threshold=4.5, rescue=None):
             line = replace(line, **row["preview"])
         lines.append(line)
     cuts, _, avoid, source, _ = _layout(layout)
+    source = dict(source)
+    for cut_id, report in estimates.items():
+        source[cut_id] = report["boxes"]
     pos = {line.id: line.placement for line in lines if line.placement}
     data = {"line_placements": pos, "placements": cuts, "avoid": avoid, "source_avoid": source}
     styles = {line.id: line.style for line in lines if line.style}
@@ -422,6 +455,15 @@ def apply(plan, out, *, layout=None, threshold=4.5, rescue=None):
     atomic_json(out / LAYOUT, data)
     counts = {key: sum(r["status"] == key for r in rows) for key in ("selected", "manual", "review")}
     extra = {"rescue": rescue} if rescue else {}
+    if estimates:
+        extra["estimated_source_avoid"] = estimates
+        extra["estimated_source_avoid_note"] = (
+            "自動推定の保護枠です。人の確認前の推定であり、手で確定した枠とは区別します。"
+        )
     atomic_json(out / REPORT, {"threshold": threshold, "counts": counts, "order": list(ORDER if rescue else POSITIONS), "lines": rows, **extra})
     review_ids = [r["id"] for r in rows if r["status"] == "review"]
-    return replace(plan, lines=lines), {"layout": LAYOUT, "report": REPORT, **counts, "review_ids": review_ids[:36]}
+    summary = {"layout": LAYOUT, "report": REPORT, **counts, "review_ids": review_ids[:36]}
+    if estimates:
+        summary["estimated_cuts"] = sorted(estimates)
+        summary["estimated_source_avoid"] = estimates
+    return replace(plan, lines=lines), summary

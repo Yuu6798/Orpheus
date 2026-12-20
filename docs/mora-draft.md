@@ -32,7 +32,8 @@ uv run mv mora-draft projects/listen/review.json --out projects/corrected
 ```
 
 終了コード0は確認用の出力に成功したことを示す。`status` が `needs_edits` なら要修正箇所があり、
-部分的な `timing.json` は出さない。`draft` なら全行の `timing.json` を試聴と照合し、[mv lipsync](lipsync.md) へ渡す。
+部分的な `timing.json` は出さない。このとき `timing_written` は偽、`timing` は null、`blocking_codes` に理由が並び、
+`note` に `timing.json` を書いていないことを明示する。`draft` なら全行の `timing.json` を試聴と照合し、[mv lipsync](lipsync.md) へ渡す。
 歌詞の確認状態は変更しない。既存の出力先には上書きしない。
 
 ## 音声から語内の境界を微調整する
@@ -68,7 +69,7 @@ uv run --no-sync mv mora-draft words.json --audio song.wav --singing-snap --out 
 
 ## 入力と注意点
 
-- `lines` または配列そのものを使う。各行の `words` の `text` をつなぐと元の `text` になること。
+- `lines` または配列そのものを使う。各行の `words` の `text` をつなぐと元の `text` になること。行や語の空白は照合時に無視する。空白だけの語は休符として扱い、読みや長さゼロでは止めない。
   既に切り出し後の秒なので `offset_s` は再適用しない。`--word-ends` を使わず語の `end` を省いた場合は
   次の語の開始か行の `end` で仮に埋め、件数を `inferred_ends` に出す。休符が長音になり得るので要確認。明示的な null は補わない。
 - かなは語ごとに変換する。拗音は1音、撥音は `n`、促音は `Q`、長音符は直前の母音として1音に数える。空白と句読点は除く。

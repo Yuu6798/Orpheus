@@ -43,6 +43,11 @@ class Cut:
     # Keep the validated source values. A rounded frame does not identify a unique time.
     source_seconds: tuple[float, float] | None = field(default=None, repr=False, compare=False)
     freeze_frame: bool = False
+    kind: str = "image"
+    source_frames: int = 1
+    source_fps: float | None = None
+    matrix: str | None = None
+    source_avoid_origin: str = "none"
 
 
 def camera_matrix(
@@ -235,16 +240,9 @@ def draft_plate(image):
 
 
 def _image_size(path: Path, key: str, *, oriented=True) -> tuple[int, int]:
-    try:
-        with Image.open(path) as image:
-            width, height = image.size
-            # PNG EXIF can follow the pixel stream. Counting pixels need not decode it.
-            if oriented and image.getexif().get(0x0112) in (5, 6, 7, 8):
-                width, height = height, width
-            require(width > 0 and height > 0, f"{key}: 画像サイズが不正です: {path}")
-            return width, height
-    except (OSError, ValueError, Image.DecompressionBombError) as exc:
-        raise PipelineError(f"{key}: 画像を開けません {path}: {exc}") from exc
+    from .draft_media import media_size
+
+    return media_size(path, key, oriented=oriented)
 
 
 def _cuts(data, material, fps, frames, placements, extra_boxes, extra_source_boxes=None):
@@ -257,6 +255,9 @@ def _cuts(data, material, fps, frames, placements, extra_boxes, extra_source_box
     require(starts[0] == 0, "最初のカットは 0 秒から始めてください")
     boundaries = [round(s * fps) for s in starts] + [frames]
     size_cache: dict[Path, tuple[int, int]] = {}
+    video_cache: dict[Path, dict] = {}
+    from .draft_media import describe_video, is_video
+
     for (key, row), start, end in zip(rows, boundaries, boundaries[1:]):
         require(start < end, f"{key}.start_s は音声の範囲内で、1 コマ以上の間隔を空けてください")
         move, transition = row.get("move", "hold"), row.get("in", "cut")
@@ -271,7 +272,7 @@ def _cuts(data, material, fps, frames, placements, extra_boxes, extra_source_box
                     f"{key} の xfade は 2 カット目以降で 1 コマ以上、カットの長さ未満にしてください")
         require(move == "hold" or end - start >= 2, f"{key} の動きには 2 コマ以上必要です")
         image = safe_path(material, row.get("image"))
-        require(image.is_file(), f"{key} の画像がありません: {image}")
+        require(image.is_file(), f"{key} の背景がありません: {image}")
         placement = placements.get(key, row.get("placement"))
         require(placement is None or placement in POSITIONS,
                 f"{key} の字幕位置を確認してください: {', '.join(POSITIONS)}")
@@ -282,8 +283,16 @@ def _cuts(data, material, fps, frames, placements, extra_boxes, extra_source_box
         src_boxes = tuple(_boxes(row.get("source_avoid", []), key, "source_avoid"))
         if key in extra_source:
             src_boxes = tuple(dict.fromkeys((*src_boxes, *_boxes(extra_source[key], key, "source_avoid"))))
-        src_size = (0, 0)
-        if src_boxes:
+        kind = "video" if is_video(image) else "image"
+        source_frames, source_fps, matrix = 1, None, None
+        if kind == "video":
+            if image not in video_cache:
+                video_cache[image] = describe_video(image, key, fps=fps)
+            info = video_cache[image]
+            src_size = info["size"]
+            source_frames, source_fps, matrix = info["frames"], info["fps"], info["matrix"]
+            size_cache[image] = src_size
+        else:
             if image not in size_cache:
                 size_cache[image] = _image_size(image, key)
             src_size = size_cache[image]
@@ -291,9 +300,12 @@ def _cuts(data, material, fps, frames, placements, extra_boxes, extra_source_box
         require(type(freeze) is bool and (not freeze or (move == "hold" and not fade)),
                 f"{key}: freeze_frame には hold と cut が必要です")
         focus = row.get("focus")
+        origin = "input" if src_boxes else "none"
         cuts.append(Cut(key, image, start, end, move, fade, placement, boxes, src_boxes, src_size,
                         focus=focus if isinstance(focus, str) else "", freeze_frame=freeze,
-                        source_seconds=(row["start_s"], row.get("in_dur_s", 0))))
+                        source_seconds=(row["start_s"], row.get("in_dur_s", 0)),
+                        kind=kind, source_frames=source_frames, source_fps=source_fps, matrix=matrix,
+                        source_avoid_origin=origin))
     return cuts
 
 
