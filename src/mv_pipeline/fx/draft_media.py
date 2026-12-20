@@ -94,6 +94,9 @@ class _VideoCursor:
 
     def get(self, index: int) -> np.ndarray:
         require(0 <= index < self.frames, f"{self.path.name} にコマ {index} がありません")
+        # Holding the last source frame, or freeze_frame, asks for the same index again.
+        if self.last is not None and self.next == index + 1:
+            return self.last
         if self.reader is None or index < self.next:
             self._open(index)
         reader = self.reader
@@ -110,6 +113,8 @@ class _VideoCursor:
         if self.reader is not None:
             self.reader.close()
             self.reader = None
+        self.next = 0
+        self.last = None
 
 
 class MediaBank:

@@ -315,6 +315,8 @@ def _frame_stream_bank(plan, sheet, drawn, preview, glyph, bank, previous, activ
             indices = range(cut.start, cut.end)
         if not indices:
             continue
+        # The previous cut's last warped frame is already kept in `previous` for xfade.
+        bank.retain({cut.image})
         still_hold = cut.kind != "video" and cut.move == "hold" and not cut.freeze_frame
         hold = None
         if still_hold:

@@ -157,6 +157,62 @@ def test_auto_place_video_estimates_and_keeps_manual_boxes(tmp_path):
     assert manual["auto_placement"].get("estimated_cuts") in (None, [])
 
 
+def test_held_video_frames_reuse_the_last_decoded_plate(video_material, monkeypatch):
+    from mv_pipeline.fx import draft_media
+
+    material, _, font = video_material
+    plan = draft.prepare(material, font=font)
+    opens = []
+    original = draft_media._VideoCursor._open
+
+    def count(self, start):
+        opens.append(start)
+        return original(self, start)
+
+    monkeypatch.setattr(draft_media._VideoCursor, "_open", count)
+    cursor = draft_media._VideoCursor(plan.cuts[0].image, plan.cuts[0].source_size, plan.cuts[0].matrix, 20)
+    try:
+        first = cursor.get(19)
+        again = cursor.get(19)
+        assert np.array_equal(first, again)
+        assert opens == [19]
+    finally:
+        cursor.close()
+
+
+def test_streaming_releases_finished_cut_media(tmp_path, monkeypatch):
+    from mv_pipeline.fx.draft_media import MediaBank
+
+    material = tmp_path / "material"
+    images = material / "images"
+    images.mkdir(parents=True)
+    Image.new("RGB", (150, 100), (145, 25, 25)).save(images / "red.png")
+    Image.new("RGB", (150, 100), (25, 25, 145)).save(images / "blue.png")
+    cuts = {"size": [144, 96], "fps": 10, "frames": 20,
+            "cuts": [{"id": "first", "image": "images/red.png", "start_s": 0, "move": "hold", "in": "cut"},
+                     {"id": "second", "image": "images/blue.png", "start_s": 1, "move": "hold", "in": "cut"}]}
+    atomic_json(material / "cuts.json", cuts)
+    atomic_json(material / "lyrics.json", {"lines": [{"id": "line", "text": "Draft", "start_s": 0.15, "end_s": 1.4}]})
+    _write_audio(material / "audio.wav")
+    font = material / "caption.ttf"
+    font.write_bytes(ImageFont.load_default().path.getvalue())
+    plan = draft.prepare(material, font=font)
+    seen = []
+    original = MediaBank.retain
+
+    def record(self, paths):
+        seen.append({path.name for path in paths})
+        return original(self, paths)
+
+    monkeypatch.setattr(MediaBank, "retain", record)
+    drawn = {"line": {"cuts": {}, "drawn_frames": 0, "first_frame": None}}
+    frames = list(draft._frame_stream(plan, None, drawn, False))
+    assert len(frames) == 20
+    assert seen[0] == {"red.png"}
+    assert seen[-1] == {"blue.png"}
+    assert {"red.png", "blue.png"} not in seen
+
+
 def test_video_fps_mismatch_is_rejected(video_material):
     material, _, font = video_material
     cuts = json.loads((material / "cuts.json").read_text())
