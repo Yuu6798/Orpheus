@@ -47,7 +47,9 @@ def describe_video(path: Path, key: str, *, fps=None) -> dict:
     require(decoded["frames"] > 0, f"{key}: 動画にコマがありません: {path}")
     require(info["fps"] is not None, f"{key}: 動画から fps を読めません: {path}")
     if fps is not None:
-        require(abs(float(info["fps"]) - float(fps)) <= 1e-3,
+        from .runs import same_fps
+
+        require(same_fps(info["fps"], fps),
                 f"{key}: 動画の fps {info['fps']:g} がカット表の fps {float(fps):g} と違います")
     width, height = int(info["width"]), int(info["height"])
     require(width > 0 and height > 0, f"{key}: 動画サイズが不正です: {path}")

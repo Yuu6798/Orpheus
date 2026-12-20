@@ -297,6 +297,23 @@ def test_auto_place_releases_finished_cut_media(video_material, monkeypatch):
     assert seen == {"first", "middle", "last"}
 
 
+def test_video_fps_allows_probe_rounding_but_not_a_different_clock(video_material):
+    material, out, font = video_material
+    rate = 24000 / 1001
+    _video(material / "clips/singer.mp4", _color_frames(48, (40, 80, 120)), fps=rate)
+    cuts = json.loads((material / "cuts.json").read_text(encoding="utf-8"))
+    cuts.update(fps=rate, frames=48)
+    atomic_json(material / "cuts.json", cuts)
+    result = draft.render(material, out, font=font)
+    assert result["technical_pass"] and result["frames"] == 48
+    assert result["fps"] == rate
+
+    cuts["fps"] = 24
+    atomic_json(material / "cuts.json", cuts)
+    with pytest.raises(PipelineError, match="fps"):
+        draft.prepare(material, font=font)
+
+
 def test_video_fps_mismatch_is_rejected(video_material):
     material, _, font = video_material
     cuts = json.loads((material / "cuts.json").read_text())
