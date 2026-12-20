@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "fx-clips/0.1",
-  "description": "生成した動画の下ごしらえ（揺れ止め・色のゲイン）。clips の順に source を読んで out に書き、clips_record.json に記録する。パスは計画のファイルからの相対パス（out は --out のフォルダーから）",
+  "description": "生成した動画の下ごしらえ（BT.709 と一定 fps への変換・揺れ止め・色のゲイン）。clips の順に source を読んで out に書き、clips_record.json に記録する。パスは計画のファイルからの相対パス（out は --out のフォルダーから）",
   "type": "object",
   "required": [
     "schema_version",
@@ -51,6 +51,20 @@
           "measure_from": {
             "type": "string",
             "description": "揺れを測る動画（source と同じコマ数。例えば超解像の前の元の動画）。既定は source"
+          },
+          "normalize_bt709": {
+            "description": "SDR YUV の画素とタグを BT.709・tv・yuv420p に揃え、一定 fps にする。true は 24 fps",
+            "oneOf": [
+              {"type": "boolean"},
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "fps": {"type": "number", "minimum": 1, "maximum": 240, "default": 24},
+                  "assume": {"enum": ["bt709", "smpte170m", "bt470bg"], "description": "欠けた色タグを補うときの値"}
+                }
+              }
+            ]
           },
           "stabilize": {
             "description": "1 コマ目に合わせてカメラの流れを打ち消す（背景で ECC を測り、ならして逆に掛ける）",

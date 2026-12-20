@@ -138,7 +138,7 @@ def _fx_parser(commands):
     points = sub.add_parser("points", help="find repeated small objects from a few seed examples (template matching; a table of positions)")
     points.add_argument("plan", type=Path, help="fx-points/0.1 plan (JSON)")
     points.add_argument("--out", type=Path, help="output folder (default: the plan's folder)")
-    clips = sub.add_parser("clips", help="prepare generated clips from a plan (stabilise to the first frame, match colour to a still)")
+    clips = sub.add_parser("clips", help="prepare clips (normalise to BT.709 and constant fps, stabilise, match colour to a still)")
     clips.add_argument("plan", type=Path, help="fx-clips/0.1 plan (JSON)")
     clips.add_argument("--out", type=Path, help="output folder (default: the plan's folder)")
     clips.add_argument("--only", help="comma-separated clip ids to prepare (default: all)")

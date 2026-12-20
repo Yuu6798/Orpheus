@@ -39,6 +39,19 @@ def video_packets(path):
         raise PipelineError(f"{Path(path).name} の映像の時刻を読み取れません: {result.stderr.strip()[-300:]}") from None
 
 
+def constant_frame_rate(path):
+    """1 コマ 1 パケットで一定間隔の動画の (コマ数, fps)。表示用に丸められた fps は使わない。"""
+    unit, packets = video_packets(path)
+    times = sorted(t for t, _ in packets)
+    span = max(t + length for t, length in packets) - times[0]
+    # 1 ms など粗い time base で丸められる一定 fps も受け付ける。半コマのずれは許さない。
+    step = span / len(times)
+    if (any(b <= a for a, b in zip(times, times[1:]))
+            or any(abs((t - times[0]) - i * step) > min(1, step * 0.49) for i, t in enumerate(times))):
+        raise PipelineError("一定 fps の動画が必要です。mv fx clips の normalize_bt709 で一定 fps に揃えてください")
+    return len(times), float(len(times) / (unit * span))
+
+
 def node():
     return os.environ.get("ORPHEUS_NODE") or shutil.which("node") or "node"
 

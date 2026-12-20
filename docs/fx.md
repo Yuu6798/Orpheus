@@ -557,6 +557,22 @@ def shot(img, t, view):
 
 ## クリップの下ごしらえ（`mv fx clips`）
 
+**色空間と fps だけを揃える場合**は次の計画を `mv fx clips clips.json` に渡す。
+
+```json
+{"schema_version":"fx-clips/0.1","clips":[
+  {"id":"intro","source":"pv.mp4","out":"prepared/pv.mp4","normalize_bt709":{"fps":24}}
+]}
+```
+
+- `normalize_bt709: true` も 24 fps。SDR の YUV 動画を FFmpeg で BT.709（行列・原色・伝達特性）、tv、yuv420p に変換する。
+  先頭を 0 秒とし、表示時刻で複製・間引きして一定 fps（1〜240）にする。奇数寸法は右・下に 1 px 足す。音声は付けない。
+- 読めたタグを優先する。行列は欠落時だけ既存の無印動画と同じ SMPTE 170M、原色・伝達特性の欠落は BT.709 と仮定する。
+  `"assume":"bt709"`（または `smpte170m`・`bt470bg`）で欠けた色タグを指定できる。範囲の欠落は yuvj が pc、それ以外は tv。
+  仮定は警告と `clips_record.json` に残す。HDR 等の未対応タグはエラー。色の見え方は最終的に原画と見比べる。
+- 単独なら 1 回の変換で出力する。揺れ止め・色合わせと併用する場合だけ変換後を可逆圧縮で一時保存し、補正する。
+  `measure_from` も同じ fps に変換し、補正用のコマ数を照合する。出力は全コマを復号し、表示時刻・寸法・画素形式・色タグを照合してから保存する。
+
 生成した動画（静止画から作った動画など）を、使う前に整える。**揺れ止め**（1 コマ目に合わせてカメラの流れを打ち消す）と、
 **色のゲイン**（1 コマ目を元の静止画の色に合わせる）。どちらも実制作の 2 つの下ごしらえの台本と同じ OpenCV の演算（同じ順・同じ型）。
 出来たクリップは、fx-timeline の動画のショットなどで使う。
@@ -595,7 +611,7 @@ uv run mv fx clips projects/xxx/clips.json --only V01,V05  # 一部だけ
   - 次の 2 つを満たすときだけ、全コマに掛ける（0..255 に切って切り捨てた表を引く）。使わなかったときも、求めた値と理由を記録する。
     - 合わせた後の平均の差が `min_improvement`（既定 0.5）より縮む。
     - 倍率がどれも `gain_range`（既定 0.85〜1.15）に入る。
-- 順番は 揺れ止め → 色。書き出しは fx と同じ（libx264・BT.709 のタグ・`crf` 既定 12）で、コマ数・fps・大きさは `source` と同じ。音は書かない。
+- 順番は正規化（指定時）→ 揺れ止め → 色。書き出しは fx と同じ（libx264・BT.709 のタグ・`crf` 既定 12）。正規化を省くとコマ数・fps・大きさは `source` と同じ。音は書かない。
   読み方は dance と同じ読み手（タグが bt709 なら行列を指定して ffmpeg、タグが無ければ OpenCV）。
 - **記録**（`clips_record.json`、`fx-clips-record/0.1`）には、クリップごとに次を残す。数は残すだけで、合否は出さない。揺れ止めの後の揺れの測り直しはしない。
   - 入力と出力の sha256。
@@ -644,7 +660,7 @@ uv run mv fx legacy  --renderer /path/to/renderer.py --config /path/to/config.js
 | `mv fx compare RUN_DIR --reference VIDEO [--reference-offset S] [--reference-label TEXT] [--out OUT.mp4]` | 成功した render の run の各版と基準の動画を 1 本に並べる（再描画しない） |
 | `mv fx masks PLAN.json [--out DIR] [--force]` | 計画（fx-masks/0.1）からマスク・確認用の絵・記録を作る（[マスク作り](#マスク作りmv-fx-masks)） |
 | `mv fx points PLAN.json [--out DIR]` | 計画（fx-points/0.1）から、同じ形の小物の位置を種の型紙の照合で拾い、位置の表・閲覧用の絵・型紙を書く（[繰り返し物の位置](#繰り返し物の位置mv-fx-points)） |
-| `mv fx clips PLAN.json [--out DIR] [--only ID,…] [--force]` | 計画（fx-clips/0.1）から、生成した動画に揺れ止めと色のゲインを掛けて書き、記録を残す（[クリップの下ごしらえ](#クリップの下ごしらえmv-fx-clips)） |
+| `mv fx clips PLAN.json [--out DIR] [--only ID,…] [--force]` | 計画（fx-clips/0.1）で BT.709・固定 fps への正規化、揺れ止め、色合わせを選ぶ（[クリップの下ごしらえ](#クリップの下ごしらえmv-fx-clips)） |
 | `mv fx legacy --renderer PATH --config CFG --duration D [--start S] [--python EXE] [--python-flags "…"] [--width W --height H --fps F] [--out DIR] [--timeout SEC] [--cwd DIR]` | 外部の実制作レンダラを呼んで run として記録する |
 | `mv fx legacy --renderer PATH --config CFG --units frames --fps F --cuts N0 N1 … Nk [--jobs J] […]` | 区間 [N0, N1)・[N1, N2) … を同時に描き、1 つの run に `seg_<最初>_<終わり>.mp4` として並べる（[区間を並べて描く](#区間を並べて描く--cuts)） |
 | `mv fx accept RUN_DIR --variant V --decision accepted\|rejected\|hold --by NAME [--note TEXT]` | 人間の判定を `acceptance.jsonl` に追記する（timeline の run は `--variant timeline`） |
