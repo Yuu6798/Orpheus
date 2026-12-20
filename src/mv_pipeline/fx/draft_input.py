@@ -48,7 +48,16 @@ class Cut:
     source_frames: int = 1
     source_fps: float | None = None
     matrix: str | None = None
-    source_avoid_origin: str = "none"
+    estimated_boxes: tuple[tuple[float, float, float, float], ...] = ()
+
+    @property
+    def source_avoid_origin(self) -> str:
+        if not self.estimated_boxes:
+            return "input" if self.source_avoid else "none"
+        return "mixed" if set(self.source_avoid) - set(self.estimated_boxes) else "automatic_estimate"
+
+    def estimate_record(self) -> dict:
+        return {"kind": "automatic_estimate", "confirmed": False, "boxes": [list(b) for b in self.estimated_boxes]}
 
 
 def camera_matrix(
@@ -206,10 +215,10 @@ def _audio(path):
 
 def _layout(path):
     if path is None:
-        return {}, {}, {}, {}, {}
+        return {}, {}, {}, {}, {}, {}
     data = _json(path)
     allowed = {"placements", "line_placements", "avoid", "source_avoid", "line_styles"}
-    require(data and set(data) <= allowed
+    require(set(data) & allowed and set(data) <= allowed | {"estimated_source_avoid"}
             and all(isinstance(group, dict) for group in data.values()),
             "--layout には placements、line_placements、avoid、source_avoid、line_styles のいずれかを持つ JSON を指定してください")
     for group, choices in (("placements", POSITIONS), ("line_placements", POSITIONS + VERTICAL + PAIRS)):
@@ -223,12 +232,23 @@ def _layout(path):
     for key, style in styles.items():
         require(key in data.get("line_placements", {}) and style in CAPTION_STYLES,
                 f"{key} の line_styles には行ごとの位置指定と {' / '.join(CAPTION_STYLES)} のいずれかが必要です")
+    # Only the coordinates still present in this layout retain their estimated origin.
+    source = data.get("source_avoid", {})
+    estimates = {}
+    for key, record in data.get("estimated_source_avoid", {}).items():
+        require(isinstance(record, dict) and record.get("kind") == "automatic_estimate"
+                and record.get("confirmed") is False, f"{key}.estimated_source_avoid は未確認の自動推定枠に限ります")
+        current = set(_boxes(source.get(key, []), key, "source_avoid"))
+        matching = [b for b in _boxes(record.get("boxes"), key, "estimated_source_avoid") if b in current]
+        if matching:
+            estimates[key] = matching
     return (
         data.get("placements", {}),
         data.get("line_placements", {}),
         data.get("avoid", {}),
-        data.get("source_avoid", {}),
+        source,
         styles,
+        estimates,
     )
 
 
@@ -263,7 +283,7 @@ def _image_size(path: Path, key: str, *, oriented=True) -> tuple[int, int]:
     return media_size(path, key, oriented=oriented)
 
 
-def _cuts(data, material, fps, frames, placements, extra_boxes, extra_source_boxes=None):
+def _cuts(data, material, fps, frames, placements, extra_boxes, extra_source_boxes=None, estimates=None):
     extra_source = extra_source_boxes or {}
     cuts = []
     rows = list(_rows(data, "cuts"))
@@ -318,12 +338,12 @@ def _cuts(data, material, fps, frames, placements, extra_boxes, extra_source_box
         require(type(freeze) is bool and (not freeze or (move == "hold" and not fade)),
                 f"{key}: freeze_frame には hold と cut が必要です")
         focus = row.get("focus")
-        origin = "input" if src_boxes else "none"
+        estimated = tuple(dict.fromkeys((estimates or {}).get(key, ())))
         cuts.append(Cut(key, image, start, end, move, fade, placement, boxes, src_boxes, src_size,
                         focus=focus if isinstance(focus, str) else "", freeze_frame=freeze,
                         source_seconds=(row["start_s"], row.get("in_dur_s", 0)),
                         kind=kind, source_frames=source_frames, source_fps=source_fps, matrix=matrix,
-                        source_avoid_origin=origin))
+                        estimated_boxes=estimated))
     return cuts
 
 
@@ -400,7 +420,7 @@ def review_font(path, lines):
 
 def _build_plan(
     material, data, lyrics_data, audio_meta, font, inputs, cut_positions, line_positions, extra_boxes, motion,
-    extra_source_boxes=None, styles=None,
+    extra_source_boxes=None, styles=None, estimates=None,
 ):
     size = data.get("size")
     require(isinstance(size, list) and len(size) == 2 and all(type(v) is int and 16 <= v <= 4096 and v % 2 == 0 for v in size),
@@ -415,7 +435,7 @@ def _build_plan(
     if "duration_s" in data:
         require(abs(_seconds(data["duration_s"], "duration_s") - duration) <= 1 / (2 * fps),
                 "cuts.json の duration_s が WAV の尺と一致しません")
-    cuts = _cuts(data, material, fps, frames, cut_positions, extra_boxes, extra_source_boxes)
+    cuts = _cuts(data, material, fps, frames, cut_positions, extra_boxes, extra_source_boxes, estimates)
     lines = _lines(lyrics_data, fps, frames, duration, line_positions, styles)
     require(size[1] >= size[0] or not any((line.style or "").startswith("portrait") for line in lines),
             "portrait の字高は縦画面と正方形でのみ指定できます")
@@ -471,13 +491,13 @@ def prepare(material, *, font=None, layout=None, motion="flow", place_lines=None
     data = _json(cuts_path)
     lyrics_data = _json(lyrics)
     samples, rate, channels = _audio(audio)
-    cut_positions, line_positions, extra_boxes, extra_source, styles = _layout(layout)
+    cut_positions, line_positions, extra_boxes, extra_source, styles, estimates = _layout(layout)
     changes = _place_lines(place_lines)
     if changes:
         line_positions.update(changes)
         styles = _reorient(styles, changes)
     return _build_plan(material, data, lyrics_data, (audio, samples, rate, channels), font, inputs,
-                       cut_positions, line_positions, extra_boxes, motion, extra_source, styles)
+                       cut_positions, line_positions, extra_boxes, motion, extra_source, styles, estimates)
 
 
 def _merge_avoid(base_boxes, extra_boxes, field="avoid"):
@@ -507,7 +527,7 @@ def prepare_candidates(material, candidates: Sequence[str | Path], *, font=None,
     data = _json(cuts_path)
     lyrics_data = _json(lyrics)
     audio_meta = (audio, *_audio(audio))
-    base_cuts, base_lines, base_avoid, base_src_avoid, base_styles = _layout(base_layout)
+    base_cuts, base_lines, base_avoid, base_src_avoid, base_styles, base_estimates = _layout(base_layout)
     line_ids = [key for key, _ in _rows(lyrics_data, "lines")]
 
     built: list[tuple[str, Plan]] = []
@@ -519,6 +539,7 @@ def prepare_candidates(material, candidates: Sequence[str | Path], *, font=None,
         cand_motion = motion
         styles = base_styles
         src_avoid = base_src_avoid
+        estimates = base_estimates
         if text == "auto":
             label = "auto"
             styles = {}
@@ -536,17 +557,18 @@ def prepare_candidates(material, candidates: Sequence[str | Path], *, font=None,
             require(cand_path.is_file(),
                     f"配置候補が見つかりません: {text}（auto / flow / slide / {', '.join(POSITIONS + VERTICAL)} または JSON ファイル）")
             cand_inputs[cand_path] = fingerprint(cand_path)
-            c_raw, l_raw, a_raw, sa_raw, s_raw = _layout(cand_path)
+            c_raw, l_raw, a_raw, sa_raw, s_raw, e_raw = _layout(cand_path)
             styles = {**{k: v for k, v in base_styles.items() if k not in l_raw}, **s_raw}
             c_pos = {**base_cuts, **c_raw}
             l_pos = {**base_lines, **l_raw}
             avoid = _merge_avoid(base_avoid, a_raw, "avoid")
             src_avoid = _merge_avoid(base_src_avoid, sa_raw, "source_avoid")
+            estimates = _merge_avoid(base_estimates, e_raw, "estimated_source_avoid")
             label = cand_path.stem or cand_path.name
         count = used_labels.get(label, 0) + 1
         used_labels[label] = count
         unique_label = label if count == 1 else f"{label}#{count}"
         plan = _build_plan(material, data, lyrics_data, audio_meta, font_path, cand_inputs,
-                           c_pos, l_pos, avoid, cand_motion, src_avoid, styles)
+                           c_pos, l_pos, avoid, cand_motion, src_avoid, styles, estimates)
         built.append((unique_label, plan))
     return built

@@ -130,6 +130,62 @@ def test_auto_place_estimates_source_avoid_and_selects_a_side(tmp_path):
     assert report["lines"][0]["reason"] != "missing_geometry"
 
 
+def test_saved_layout_retains_only_unchanged_estimates(video_material, tmp_path):
+    material, out, font = video_material
+    _video(material / "clips/singer.mp4", _skin_frames(20))
+    draft.render(material, out, font=font, auto_place=True, sheet_only=True)
+    layout = json.loads((out / "auto-layout.json").read_text("utf-8"))
+
+    # A standalone copy must work without placement.json or the original filename.
+    saved = tmp_path / "saved.json"
+    atomic_json(saved, layout)
+    video = draft.render(material, tmp_path / "reuse", font=font, layout=saved, review=True)
+    evidence = json.loads((tmp_path / "reuse" / draft.EVIDENCE).read_text("utf-8"))
+    assert evidence["cuts"][0]["source_avoid_origin"] == "automatic_estimate"
+    estimate = layout["estimated_source_avoid"]["shot"]
+    assert estimate["confirmed"] is False and estimate["kind"] == "automatic_estimate"
+    assert estimate["boxes"] == layout["source_avoid"]["shot"]
+    assert evidence["cuts"][0]["estimated_source_avoid"] == estimate
+    assert video["warnings"] == evidence["warnings"]
+    assert sum("人の確認前" in w for w in video["warnings"]) == 1
+    assert video["technical_pass"] and video["human_review"] == "pending"
+
+    # New manual boxes must survive a second automatic pass alongside estimates.
+    manual = [0.01, 0.02, 0.05, 0.06]
+    layout["source_avoid"]["shot"].append(manual)
+    atomic_json(saved, layout)
+    again = tmp_path / "again"
+    draft.render(material, again, font=font, layout=saved, sheet_only=True, auto_place=True)
+    second = json.loads((again / "auto-layout.json").read_text("utf-8"))
+    assert second["source_avoid"] == layout["source_avoid"]
+    assert second["estimated_source_avoid"] == layout["estimated_source_avoid"]
+    assert draft.prepare(material, font=font, layout=saved).cuts[0].source_avoid_origin == "mixed"
+
+    # Replacing all estimated coordinates must not mislabel the editor's own box.
+    layout["source_avoid"]["shot"] = [manual]
+    atomic_json(saved, layout)
+    assert draft.prepare(material, font=font, layout=saved).cuts[0].source_avoid_origin == "input"
+    edited = draft.render(material, tmp_path / "edited", font=font, layout=saved, sheet_only=True)
+    assert not any("人の確認前" in w for w in edited["warnings"])
+
+    estimate["confirmed"] = True
+    atomic_json(saved, layout)
+    with pytest.raises(PipelineError, match="estimated_source_avoid"):
+        draft.prepare(material, font=font, layout=saved)
+
+
+def test_estimate_warning_stays_with_its_layout_candidate(video_material, tmp_path):
+    material, out, font = video_material
+    box = [0.25, 0.2, 0.75, 0.7]
+    saved = tmp_path / "saved.json"
+    atomic_json(saved, {
+        "source_avoid": {"shot": [box]},
+        "estimated_source_avoid": {"shot": {"kind": "automatic_estimate", "confirmed": False, "boxes": [box]}},
+    })
+    preview = draft.render(material, out, font=font, sheet_only=True, compare_layouts=[saved, "flow"])
+    assert [any("人の確認前" in w for w in c["warnings"]) for c in preview["candidates"]] == [True, False]
+
+
 def test_auto_place_video_estimates_and_keeps_manual_boxes(tmp_path):
     material = tmp_path / "material"
     clips = material / "clips"

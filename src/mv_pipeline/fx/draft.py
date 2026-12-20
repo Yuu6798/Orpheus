@@ -406,6 +406,8 @@ def _layout_review(plan, drawn):
     """Locate layout changes, without judging the placement or the length of a pause."""
     warnings = [f"{key}: 字幕が指定した保護領域に掛かります（{cut_id}）"
                 for key, row in drawn.items() for cut_id, loc in row["cuts"].items() if loc["overlaps_avoid"]]
+    if any(c.estimated_boxes for c in plan.cuts):
+        warnings.insert(0, "自動推定の保護枠を使いました。人の確認前の推定です。")
     moved = [key for key, row in drawn.items() if len({loc["placement"] for loc in row["cuts"].values()}) > 1]
     if moved:
         warnings.append("同じ歌詞行の途中で位置が変わります。line_placements で行全体に指定できます（"
@@ -484,7 +486,8 @@ def _encode(staged, out, plan, crf, audio_bitrate, frames, drawn, sheet, started
         "cuts": [{"id": c.id, "image": c.image.relative_to(plan.material).as_posix(), "start_frame": c.start,
                   "end_frame_exclusive": c.end, "move": c.move, "xfade_frames": c.fade,
                   "kind": c.kind, "source_frames": c.source_frames,
-                  **({"source_avoid_origin": c.source_avoid_origin} if c.source_avoid else {})}
+                  **({"source_avoid_origin": c.source_avoid_origin} if c.source_avoid else {}),
+                  **({"estimated_source_avoid": c.estimate_record()} if c.estimated_boxes else {})}
                  for c in plan.cuts],
     }
     if review_data:
@@ -859,13 +862,6 @@ def render(
                              review, encode_preset, cut_sheet)
         if placement:
             result["auto_placement"] = placement
-            if placement.get("estimated_cuts"):
-                note = "自動推定の保護枠を使いました。人の確認前の推定です。"
-                warnings = result.get("warnings")
-                if isinstance(warnings, list):
-                    result["warnings"] = [*warnings, note]
-                    count = result.get("warning_count", 0)
-                    result["warning_count"] = (count if isinstance(count, int) else 0) + 1
             if not sheet_only:
                 atomic_json(staged / EVIDENCE, result)
         verify_inputs(plan.inputs)

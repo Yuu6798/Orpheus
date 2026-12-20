@@ -327,7 +327,7 @@ def _estimate_missing(plan):
     from .draft_media import MediaBank
     from .draft_protect import estimate_cut
 
-    estimates = {}
+    estimates = {cut.id: cut.estimate_record() for cut in plan.cuts if cut.estimated_boxes}
     cuts = []
     bank = MediaBank(plan)
     try:
@@ -345,7 +345,7 @@ def _estimate_missing(plan):
             report = estimate_cut(frames)
             if report["boxes"]:
                 boxes = tuple(tuple(box) for box in report["boxes"])
-                cut = replace(cut, source_avoid=boxes, source_avoid_origin="automatic_estimate",
+                cut = replace(cut, source_avoid=boxes, estimated_boxes=boxes,
                               source_size=cut.source_size if cut.source_size != (0, 0) else (frames[0].shape[1], frames[0].shape[0]))
                 estimates[cut.id] = {
                     **report,
@@ -497,12 +497,15 @@ def apply(plan, out, *, layout=None, threshold=4.5, rescue=None, panel_section=F
         elif "preview" in row:
             line = replace(line, **row["preview"])
         lines.append(line)
-    cuts, _, avoid, source, _ = _layout(layout)
+    cuts, _, avoid, source, _, _ = _layout(layout)
     source = dict(source)
     for cut_id, report in estimates.items():
-        source[cut_id] = report["boxes"]
+        if not source.get(cut_id):
+            source[cut_id] = report["boxes"]
     pos = {line.id: line.placement for line in lines if line.placement}
     data = {"line_placements": pos, "placements": cuts, "avoid": avoid, "source_avoid": source}
+    if estimates:
+        data["estimated_source_avoid"] = {cut.id: cut.estimate_record() for cut in plan.cuts if cut.estimated_boxes}
     styles = {line.id: line.style for line in lines if line.style}
     if styles:
         data["line_styles"] = styles

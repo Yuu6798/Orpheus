@@ -16,6 +16,12 @@ uv run --no-sync mv fx draft MATERIAL VIDEO --layout CHOICES/auto-layout.json --
 - `placement.json` に行ごとの `samples`（コマ番号）、`max_overlap`（字幕矩形に対する重なり面積の最大比）、`swept_overlap`（前景の通過）、`min_contrast`（最小比）、候補と理由が残ります。`selected` は初期選択、`manual` は指定を保持、`review` は要確認です。要約の `auto_placement.review_ids` と `--brief` に要確認の行 ID を先頭36件まで表示します。`--sheet-only --placement-pages --show-lines 行ID …` で抜粋できます。
 - 不透明な原画に枠がない場合、`--auto-place` は手元の OpenCV だけで人物・顔らしい範囲を自動推定し、`source_avoid` の候補にします。`placement.json` の `estimated_source_avoid` に `kind: automatic_estimate` と `confirmed: false` を残します。これは人の確認前の推定で、手で描いた枠とは区別します。推定できない不透明な原画、透明なだけで前景がない場合、条件に合う候補がない場合は従来の配置を保ちます。保護枠に重なる場合もあるため `review` と警告を確認してください。原画単位の枠を [story の台本](../story.md#演出と配役の指定) に登録しておくと、同じ原画を使うカットに引き継げます。
 
+### 保存した保護枠を使い直す
+
+`auto-layout.json` には、未確認の枠があるときだけ `estimated_source_avoid` が付きます。`--layout` で読み直すと、同じカットの `source_avoid` に同じ座標が残っている枠について、未確認の警告が再び出ます。別の場所にコピーしても `placement.json` は不要です。
+
+手で追加した枠と推定枠が混在するカットは `draft.evidence.json` の `source_avoid_origin` が `mixed` になります。枠を描き直すと、古い座標の推定情報は新しい枠には付きません。確認のうえ元の座標をそのまま使う場合は、`source_avoid` の座標を残し、`estimated_source_avoid` から該当するカットの記録を削除します。推定情報のない従来の配置ファイルは引き続き入力指定として扱います。
+
 ## 画面の形や明るさに合わせて候補を増やす
 
 ```sh
@@ -66,4 +72,3 @@ uv run --no-sync mv fx draft MATERIAL VIDEO --layout GROUPED/auto-layout.json --
 | `--panel-gap-s 2` | 33 | 0 |
 
 楽節単位で揃えると、この例では帯を1行追加して同じ楽節内の切り替えがなくなりました。曲全体で帯の出入りを減らしたければ、空き時間を少しずつ広げて比較します。
-
