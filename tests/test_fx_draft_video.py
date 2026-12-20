@@ -1,5 +1,6 @@
 """Video cut backgrounds and automatic protection estimates for mv fx draft."""
 import json
+import subprocess
 import wave
 
 import numpy as np
@@ -8,7 +9,7 @@ from PIL import Image, ImageFont
 
 pytest.importorskip("cv2")
 
-from mv_pipeline import encode
+from mv_pipeline import encode, media
 from mv_pipeline.fx import draft
 from mv_pipeline.io import PipelineError, atomic_json, sha256
 
@@ -295,6 +296,32 @@ def test_auto_place_releases_finished_cut_media(video_material, monkeypatch):
     monkeypatch.setattr(MediaBank, "frame", check_cache)
     draft_placement._estimate_missing(plan)
     assert seen == {"first", "middle", "last"}
+
+
+@pytest.mark.parametrize("angle", [90, 270])
+def test_video_background_uses_displayed_pixels(video_material, angle):
+    from mv_pipeline.fx import probe
+
+    material, out, font = video_material
+    plain = material / "clips/singer.mp4"
+    rotated = material / "clips/upright.mp4"
+    subprocess.run([media.ffmpeg(), "-v", "error", "-display_rotation", str(angle), "-i", str(plain),
+                    "-c", "copy", str(rotated)], check=True)
+    cuts = json.loads((material / "cuts.json").read_text(encoding="utf-8"))
+    cuts["size"] = [96, 144]
+    cuts["cuts"][0]["image"] = "clips/upright.mp4"
+    atomic_json(material / "cuts.json", cuts)
+    plan = draft.prepare(material, font=font)
+    assert probe.inspect(rotated)["video"]["width"] == 144  # Header dimensions remain available.
+    assert plan.cuts[0].source_size == (96, 144)
+    plate = draft._plate(plan.cuts[0], plan.inputs[rotated])
+    assert plate.shape == (144, 96, 3)
+    # The white mark on the left of the top edge rotates with the pixels.
+    y, x = np.where(plate.min(axis=2) > 200)
+    assert len(y) > 0
+    assert (y.mean() > 120 and x.mean() < 25) if angle == 90 else (y.mean() < 25 and x.mean() > 70)
+    result = draft.render(material, out, font=font, review=True)
+    assert result["technical_pass"] and result["size"] == [96, 144]
 
 
 def test_video_fps_allows_probe_rounding_but_not_a_different_clock(video_material):

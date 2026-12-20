@@ -52,7 +52,7 @@ uv run --no-sync mv fx draft-copy WORK OUT --receipt --note "同期は試聴待�
 
 - 寸法は 16～4096 の偶数、fps は 1～120。開始は `round(start_s * fps)`、総コマ数は `round(WAVサンプル数 * fps / レート)`。`frames`・`duration_s` は照合用（任意）。
 - 比率維持で全面表示。透明部は黒。`move` は `hold`（既定）、`push_in`・`pull_out`（倍率 1～1.07）、`pan_left`・`pan_right`・`pan_up`・`pan_down`（元画像の該当辺の 5%）。`in` は `cut`（既定）か `xfade`（直前の最終背景と混合、1 コマ以上・カット長未満）。
-- `image` は静止画か同fps動画。全編復号。コマnは動画nコマ目。不足は最終コマ保持。
+- `image` は静止画か同fps動画。回転後の寸法で全編復号。先頭から1対1、不足は最終コマ保持。
 
 `lyrics.json` はWAV先頭からの秒数。
 

@@ -38,7 +38,7 @@ def media_size(path: Path, key: str, *, oriented=True) -> tuple[int, int]:
 def describe_video(path: Path, key: str, *, fps=None) -> dict:
     """Inspect structure and fully decode. Does not judge picture quality."""
     try:
-        info = inspect(path)["video"]
+        info = inspect(path, decoded_size=True)["video"]
     except PipelineError as exc:
         raise PipelineError(f"{key}: 動画を開けません {path}: {exc}") from exc
     decoded = decode(path, "v")
@@ -91,7 +91,7 @@ class _VideoCursor:
 
     def _open(self, start: int) -> None:
         self.close()
-        self.reader = _VideoReader(self.path, self.size, "rgb24", self.matrix, start=start)
+        self.reader = _VideoReader(self.path, self.size, "rgb24", self.matrix, start=start, first_video=True)
         self.next = start
 
     def get(self, index: int) -> np.ndarray:
