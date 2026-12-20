@@ -275,6 +275,15 @@ def test_refinish_starter_and_recipe_fit_one_lookup(catalog, monkeypatch, capsys
         assert term in text
 
 
+def test_timeline_lookup_starts_with_the_render_steps_before_optional_hooks(catalog):
+    for command in ("mv.fx.timeline.plan", "mv.fx.timeline.render"):
+        result = docs_reader.excerpt_for_item(get_item(catalog, command), max_chars=850)
+        first = result["sections"][0]["text"]
+        assert "recipes/video-refinish.md" in first
+        assert "mv fx timeline plan" in first and "--start 5 --duration 1" in first
+        assert "mv deliver join" in first and "--hooks" in first
+
+
 def test_text_output_for_a_real_command(catalog, monkeypatch, capsys):
     monkeypatch.setattr(capabilities_cli, "build_catalog", lambda: catalog)
     code, captured = _main(capsys, "docs", "mv.deliver.join", "--text")
