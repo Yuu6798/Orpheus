@@ -213,6 +213,34 @@ def test_streaming_releases_finished_cut_media(tmp_path, monkeypatch):
     assert {"red.png", "blue.png"} not in seen
 
 
+def test_auto_place_releases_finished_cut_media(video_material, monkeypatch):
+    from mv_pipeline.fx import draft_placement
+    from mv_pipeline.fx.draft_media import MediaBank
+
+    material, _, font = video_material
+    Image.new("RGB", (144, 96), (18, 22, 36)).save(material / "still.png")
+    cuts = json.loads((material / "cuts.json").read_text())
+    cuts["cuts"] = [
+        {"id": "first", "image": "clips/singer.mp4", "start_s": 0},
+        {"id": "middle", "image": "still.png", "start_s": 0.5},
+        {"id": "last", "image": "clips/singer.mp4", "start_s": 1},
+    ]
+    atomic_json(material / "cuts.json", cuts)
+    plan = draft.prepare(material, font=font)
+    seen = set()
+    original = MediaBank.frame
+
+    def check_cache(self, cut, index):
+        frame = original(self, cut, index)
+        assert set(self.stills) | set(self.videos) == {cut.image}
+        seen.add(cut.id)
+        return frame
+
+    monkeypatch.setattr(MediaBank, "frame", check_cache)
+    draft_placement._estimate_missing(plan)
+    assert seen == {"first", "middle", "last"}
+
+
 def test_video_fps_mismatch_is_rejected(video_material):
     material, _, font = video_material
     cuts = json.loads((material / "cuts.json").read_text())

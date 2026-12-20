@@ -332,6 +332,7 @@ def _estimate_missing(plan):
     bank = MediaBank(plan)
     try:
         for cut in plan.cuts:
+            bank.retain({cut.image})
             if cut.avoid or cut.source_avoid or _alpha(cut.image) is not None:
                 cuts.append(cut)
                 continue
