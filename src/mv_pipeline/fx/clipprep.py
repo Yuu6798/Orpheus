@@ -12,6 +12,9 @@
        1 コマ目の値を引く（1 コマ目は生成したままで、静止画とつながる）
     4. 2 コマ目からは、ならした動きを逆に掛ける（INTER_CUBIC・端の画素を伸ばす）。移動は 出力の幅 / 測る幅 倍
     5. コマごとに「元の絵が届いている内側の矩形」を記録する（寄りの範囲を決める手がかり）
+    6. min_valid（0〜1。省くと常に掛ける）を書くと、最も狭いコマの内側の矩形の幅・高さの割合がどちらもそれ以上のときだけ 4. を掛ける。
+       下回れば逆の動きを掛けず、元のコマのまま書く（固定カメラで照明や粒子だけが動く動画で、背景の動きに引かれて絵が崩れるのを防ぐ）。
+       掛けなかったときも、測った動き・内側の矩形と理由を記録する
 
   measure_from を書くと、その動画（同じコマ数。例えば超解像の前の元の動画）で測り、source に掛ける。
 
@@ -51,6 +54,7 @@ class _Stabilize(TypedDict):
     dilate_px: int
     smooth_frames: float
     measure_width: int
+    min_valid: float | None
 
 
 class _Color(TypedDict):
@@ -59,7 +63,7 @@ class _Color(TypedDict):
     min_improvement: float
 
 
-STABILIZE: _Stabilize = {"mask": None, "dilate_px": 25, "smooth_frames": 1.5, "measure_width": 640}
+STABILIZE: _Stabilize = {"mask": None, "dilate_px": 25, "smooth_frames": 1.5, "measure_width": 640, "min_valid": None}
 COLOR = {"gain_range": [0.85, 1.15], "min_improvement": 0.5}
 ECC_ITERATIONS, ECC_EPS, ECC_GAUSS = 200, 1e-6, 5
 MEASURE_BLUR = 1.0          # 測る前のぼかし（σ、測る大きさの画素）
@@ -118,11 +122,17 @@ def parse_plan(raw, base_dir):
         if stabilize is None and color is None:
             raise PipelineError(f"クリップ {clip['id']!r} は stabilize も color もありません（何もしないなら下ごしらえは要りません）")
         if stabilize is not None:
+            min_valid = stabilize.get("min_valid", STABILIZE["min_valid"])
+            if min_valid is not None:
+                min_valid = _number(min_valid, "stabilize.min_valid")
+                if not 0.0 <= min_valid <= 1.0:
+                    raise PipelineError(f"クリップ {clip['id']!r} の stabilize.min_valid は 0〜1 にしてください: {min_valid:g}")
             options: _Stabilize = {
                 "mask": stabilize.get("mask", STABILIZE["mask"]),
                 "dilate_px": stabilize.get("dilate_px", STABILIZE["dilate_px"]),
                 "measure_width": stabilize.get("measure_width", STABILIZE["measure_width"]),
                 "smooth_frames": _number(stabilize.get("smooth_frames", STABILIZE["smooth_frames"]), "stabilize.smooth_frames"),
+                "min_valid": min_valid,
             }
             stabilize = options
         if color is not None:
@@ -398,6 +408,10 @@ def prepare_clip(clip, base_dir, target, crf, log_path=None):
             matrices = [matrix(sx[i], sy[i], sth[i], scale) for i in range(count)]
             valid = [inner_rect(m, width, height) for m in matrices]
             narrowest = min((r[2] - r[0]) / width for r in valid), min((r[3] - r[1]) / height for r in valid)
+            min_valid = options["min_valid"]
+            use_stab = min_valid is None or min(narrowest) >= min_valid
+            guard = {} if min_valid is None else {            # min_valid を書いたときだけ、下限と理由を残す
+                "min_valid": min_valid, "reason": "使った" if use_stab else f"内側の矩形が min_valid（{min_valid * 100:.1f}%）未満"}
             record["stabilize"] = {
                 "measure_size": list(size), "scale": scale, "mask": _file(resolve(options["mask"]), options["mask"]) if options["mask"] else None,
                 "dilate_px": int(options["dilate_px"]), "smooth_frames": options["smooth_frames"], "ecc_failed": failed,
@@ -405,10 +419,14 @@ def prepare_clip(clip, base_dir, target, crf, log_path=None):
                 "raw_tx": [round(float(v), 3) for v in tx], "raw_ty": [round(float(v), 3) for v in ty],
                 "raw_th_deg": [round(float(np.degrees(v)), 4) for v in theta], "valid": valid,
                 "end_px": {"x": round(float(sx[-1] * scale), 2), "y": round(float(sy[-1] * scale), 2), "th_deg": round(float(np.degrees(sth[-1])), 4)},
-                "narrowest_valid": [round(float(narrowest[0]), 4), round(float(narrowest[1]), 4)]}
+                "narrowest_valid": [round(float(narrowest[0]), 4), round(float(narrowest[1]), 4)], "used": use_stab, **guard}
             if failed:
                 warnings.append(f"{clip['id']}: ECC が {len(failed)} コマで収束せず、前のコマの動きのままにしました（コマ {failed[:8]}）")
-            if min(narrowest) < 0.9:
+            if min_valid is not None and not use_stab:
+                matrices = None                       # 逆の動きを掛けず、元のコマのまま書く（測った値は記録に残す）
+                warnings.append(f"{clip['id']}: 揺れ止めの後、絵の届く内側の矩形が最も狭いコマで 幅 {narrowest[0] * 100:.1f}%・高さ {narrowest[1] * 100:.1f}% と"
+                                f" min_valid（{min_valid * 100:.1f}%）を下回るため、揺れ止めを掛けませんでした")
+            elif min(narrowest) < 0.9:
                 warnings.append(f"{clip['id']}: 揺れ止めの後、絵の届く内側の矩形が最も狭いコマで 幅 {narrowest[0] * 100:.1f}%・高さ {narrowest[1] * 100:.1f}% です"
                                 "（外側は端の画素を伸ばしています。寄りで隠すか、smooth_frames を上げてください）")
         lut = None
