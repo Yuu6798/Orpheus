@@ -16,7 +16,7 @@ import pytest
 cv2 = pytest.importorskip("cv2")
 
 from mv_pipeline.fx import clipprep, render  # noqa: E402
-from mv_pipeline.io import PipelineError  # noqa: E402
+from mv_pipeline.io import PipelineError, sha256  # noqa: E402
 
 MW, MH = 640, 360
 
@@ -204,6 +204,9 @@ def plan_dict(**clip):
     (lambda p: p["clips"][0].update(color={"reference": "still.png", "gain_range": [1.1, 0.9]}), "gain_range"),
     (lambda p: p["clips"][0].update(id="a b"), "正しくありません"),
     (lambda p: p["clips"][0]["stabilize"].update(dilate_px=-1), "正しくありません"),
+    (lambda p: p["clips"][0]["stabilize"].update(min_valid=1.5), "正しくありません"),
+    (lambda p: p["clips"][0]["stabilize"].update(min_valid=-0.1), "正しくありません"),
+    (lambda p: p["clips"][0]["stabilize"].update(min_valid="0.9"), "正しくありません"),
 ])
 def test_plan_errors_name_the_cause(tmp_path, change, message):
     plan = plan_dict()
@@ -339,6 +342,7 @@ def test_invalid_clip_record_stops_before_replacement(tmp_path, clips):
 
 @pytest.mark.parametrize("changes, field", [
     ({"stabilize": {"smooth_frames": float("inf")}}, "smooth_frames"),
+    ({"stabilize": {"min_valid": float("nan")}}, "min_valid"),
     ({"color": {"reference": "still.png", "gain_range": [1, float("inf")]}}, "gain_range"),
     ({"color": {"reference": "still.png", "min_improvement": 10**400}}, "min_improvement"),
 ])
@@ -418,3 +422,65 @@ def test_measure_from_needs_the_same_frame_count(tmp_path):
     result = clipprep.make_clips(tmp_path / "plan.json")
     record = json.loads((tmp_path / "clips_record.json").read_text(encoding="utf-8"))["clips"]["a"]
     assert result["written"] == ["a"] and record["measure_from"]["path"] == "small.mp4" and record["stabilize"]["scale"] == W / 640
+
+
+# ---- 内側の矩形の下限（stabilize.min_valid） ----------------------------------------------------------
+
+def test_min_valid_is_optional_and_stays_between_zero_and_one(tmp_path):
+    assert clipprep.parse_plan(plan_dict(), tmp_path)["clips"][0]["stabilize"]["min_valid"] is None          # 省くと下限なし（常に掛ける）
+    for value in (0, 0.9, 1):
+        assert clipprep.parse_plan(plan_dict(stabilize={"min_valid": value}), tmp_path)["clips"][0]["stabilize"]["min_valid"] == value
+
+
+def test_min_valid_leaves_a_clip_untouched_when_the_inner_rect_gets_too_narrow(tmp_path):
+    # 大きく揺れる合成の動画（a）は内側の矩形が 90% を切り、小さく揺れる動画（b）は切らない。min_valid 0.9 で a だけ掛けない
+    write_clip(tmp_path / "wide.mp4", shaky_frames(12, amplitude=20))
+    write_clip(tmp_path / "small.mp4", shaky_frames(12))
+    still = np.clip(shaky_frames(12, amplitude=20)[0].astype(np.float32) * 1.07 + 3, 0, 255).astype(np.uint8)
+    cv2.imencode(".png", cv2.cvtColor(still, cv2.COLOR_RGB2BGR))[1].tofile(str(tmp_path / "still.png"))
+    plan = {"schema_version": "fx-clips/0.1", "clips": [
+        {"id": "a", "source": "wide.mp4", "out": "out/a.mp4", "stabilize": {"min_valid": 0.9}},
+        {"id": "b", "source": "small.mp4", "out": "out/b.mp4", "stabilize": {"min_valid": 0.9}},
+        {"id": "a_plain", "source": "wide.mp4", "out": "out/a_plain.mp4", "stabilize": {}},
+        {"id": "b_plain", "source": "small.mp4", "out": "out/b_plain.mp4", "stabilize": {}},
+        {"id": "a_zero", "source": "wide.mp4", "out": "out/a_zero.mp4", "stabilize": {"min_valid": 0}},
+        {"id": "a_color", "source": "wide.mp4", "out": "out/a_color.mp4", "stabilize": {"min_valid": 0.9}, "color": {"reference": "still.png"}}]}
+    (tmp_path / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    result = clipprep.make_clips(tmp_path / "plan.json")
+    assert result["written"] == [clip["id"] for clip in plan["clips"]]
+    clips = json.loads((tmp_path / "clips_record.json").read_text(encoding="utf-8"))["clips"]
+    a, b, a_plain, b_plain = (clips[k] for k in ("a", "b", "a_plain", "b_plain"))
+
+    # a: 掛けない。理由と注意を残し、測った値は掛けたときと同じものを残す
+    assert a["stabilize"]["used"] is False and a["stabilize"]["min_valid"] == 0.9 and a["stabilize"]["reason"] == "内側の矩形が min_valid（90.0%）未満"
+    assert min(a["stabilize"]["narrowest_valid"]) < 0.9
+    measured = ("tx", "ty", "th_deg", "raw_tx", "raw_ty", "raw_th_deg", "valid", "narrowest_valid", "end_px", "ecc_failed")
+    assert all(a["stabilize"][k] == a_plain["stabilize"][k] for k in measured) and len(a["stabilize"]["valid"]) == 12
+    width, height = (v * 100 for v in a["stabilize"]["narrowest_valid"])
+    assert a["warnings"] == [f"a: 揺れ止めの後、絵の届く内側の矩形が最も狭いコマで 幅 {width:.1f}%・高さ {height:.1f}% と min_valid（90.0%）を下回るため、"
+                             "揺れ止めを掛けませんでした"]
+    # 出力は、source のコマを変形せずにそのまま書いた動画と同じ（掛けた a_plain とは違う）
+    source, count = clipprep._reader(tmp_path / "wide.mp4", "source")
+    try:
+        frames = [np.ascontiguousarray(frame) for _, frame in clipprep._frames(source, count)]
+        fps = source.fps
+    finally:
+        source.close()
+    render.write_video(tmp_path / "untouched.mp4", iter(frames), (W, H), fps, clipprep.CRF, count)
+    assert a["out"]["sha256"] == sha256(tmp_path / "untouched.mp4") != a_plain["out"]["sha256"]
+
+    # b: 下限以上なので掛ける。出力は min_valid を書かないときと同じ
+    assert b["stabilize"]["used"] is True and b["stabilize"]["reason"] == "使った" and min(b["stabilize"]["narrowest_valid"]) >= 0.9
+    assert b["out"]["sha256"] == b_plain["out"]["sha256"] and b["warnings"] == []
+
+    # min_valid を書かないクリップは今までどおり: 常に掛け、下限と理由は残さず、90% を切る注意の文も同じ
+    for plain in (a_plain, b_plain):
+        assert plain["stabilize"]["used"] is True and "min_valid" not in plain["stabilize"] and "reason" not in plain["stabilize"]
+    assert len(a_plain["warnings"]) == 1 and "外側は端の画素を伸ばしています" in a_plain["warnings"][0] and b_plain["warnings"] == []
+    # 下限を満たして掛けたクリップは、90% を切る注意も今までどおり出す（下限 0 は常に掛ける）
+    assert clips["a_zero"]["stabilize"]["used"] is True and clips["a_zero"]["out"]["sha256"] == a_plain["out"]["sha256"]
+    assert clips["a_zero"]["warnings"] == [note.replace("a_plain: ", "a_zero: ") for note in a_plain["warnings"]]
+    # 揺れ止めを掛けなくても、色は今までどおり評価して掛ける
+    assert clips["a_color"]["stabilize"]["used"] is False and clips["a_color"]["color"]["used"] is True
+    assert clips["a_color"]["out"]["sha256"] not in (a["out"]["sha256"], a_plain["out"]["sha256"])
+    assert result["warnings"] == [note for clip in plan["clips"] for note in clips[clip["id"]]["warnings"]]

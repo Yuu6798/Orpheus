@@ -78,6 +78,12 @@
                 "type": "integer",
                 "minimum": 64,
                 "description": "測る大きさの幅（既定 640）"
+              },
+              "min_valid": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "最も狭いコマの内側の矩形（幅・高さの割合）がこれ以上のときだけ揺れ止めを掛ける（省くと常に掛ける）"
               }
             }
           },
