@@ -127,6 +127,7 @@ MV_COMMAND_OVERRIDES = {
     ("dance", "demo"): {"aliases": ["ダンスのデモ"]},
     ("gate", "demo"): {"aliases": ["gateのデモ"]},
     ("inspect", "demo"): {"aliases": ["検品のデモ"]},
+    ("inspect", "cuts"): {"aliases": ["動画のカット境界抽出", "ショットの中央コマ", "フレーム差分でカット割りを検出"]},
     ("workflow", "prepare"): {
         "aliases": ["既存runから設定を補完", "実素材の設定を準備", "不足入力と再開方法", "設定の組立て", "prepare"],
     },
@@ -337,6 +338,8 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
     ("dance", "stills"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("dance", "passes"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("dance", "finish"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("inspect", "cuts"): {"external_process": "always", "tools": ["ffmpeg"],
+                          "external_process_note": "最初の映像のコマ時刻と画素を FFmpeg で読む"},
     ("inspect", "check"): {
         "network": "opt-in", "external_process": "always", "tools": ["ffmpeg", "optional-vlm-adapter"],
         "network_note": "--vlmと--allow-sendを明示した場合だけ、設定がsends_data=trueのVLMアダプターが送信できる",
@@ -529,7 +532,7 @@ def _mv_extras(path: tuple[str, ...]) -> list[str]:
     if top == "dance":
         return [] if len(path) == 1 or path[1] in {"plan", "accept"} else ["fx"]
     if top == "inspect":
-        return [] if len(path) == 1 or path[1] in {"recall", "init"} else ["fx"]   # recall は JSON を読むだけ、init は ffmpeg で読むだけ
+        return [] if len(path) == 1 or path[1] in {"recall", "init", "cuts"} else ["fx"]
     if top == "gate" and len(path) > 1 and path[1] in {"voice", "notes", "repeat"}:
         return ["analysis"]
     if top == "gate" and len(path) > 1 and path[1] == "faces":

@@ -171,20 +171,9 @@ def video_seconds(path):
 
     ffmpeg が表示する fps は 23.98 のように丸めてあるので、コマ数 / fps では端数のある fps（24000/1001 など）の長さがずれる
     （14,400 コマで 600.6 秒のところが 600.5004 秒）。整数の fps なら、コマ数 / fps とまったく同じ値になる。"""
-    result = run_captured([media.ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:v:0",
-                             "-c", "copy", "-f", "framecrc", "-"])
-    base = re.search(r"^#tb 0: (\d+)/(\d+)", result.stdout, re.MULTILINE)
-    start = end = None
-    for line in result.stdout.splitlines():
-        parts = [part.strip() for part in line.split(",")]
-        if line.startswith("#") or len(parts) < 4:
-            continue
-        pts, length = int(parts[2]), int(parts[3])          # 列は stream, dts, pts, 長さ, 大きさ, crc
-        start = pts if start is None else min(start, pts)
-        end = pts + length if end is None else max(end, pts + length)
-    if result.returncode != 0 or base is None or start is None or end is None or int(base[2]) == 0 or end <= start:
-        raise PipelineError(f"{Path(path).name} の映像の時刻を読み取れません: {result.stderr.strip()[-300:]}")
-    return Fraction(end - start) * Fraction(int(base[1]), int(base[2]))
+    unit, packets = media.video_packets(path)
+    start = min(pts for pts, _ in packets)
+    return (max(pts + length for pts, length in packets) - start) * unit
 
 
 def _microseconds(seconds):

@@ -12,13 +12,15 @@ def _sheet_parser(commands):
                        help="sheet image to write; the extension picks the format (.png, or .jpg/.jpeg at quality 90). "
                             "A .json with the cells is written beside it")
     sheet.add_argument("--at", type=float, nargs="+", help="times in seconds (not together with --events)")
+    sheet.add_argument("--cuts", metavar="JSON|auto", help="show shot centers from inspect cuts JSON or detect them in this video")
+    sheet.add_argument("--guides", action="store_true", help="overlay a 10 percent grid in original frame coordinates (see --units)")
     sheet.add_argument("--events", type=Path, help="timeline.json; frames at line starts, flashes and seams (not together with --at)")
     sheet.add_argument("--every", type=float, metavar="S", help="add a frame every S seconds from 0 (alone, or with --at / --events / --count)")
     sheet.add_argument("--count", type=int, metavar="N",
                        help="add the middle frame of each of N equal parts of the whole length (alone, or with --at / --events / --every)")
     sheet.add_argument("--crop", type=float, nargs=4, metavar=("X0", "Y0", "X1", "Y1"),
                        help="region of each frame to show (in --units), at its native size unless --cell-width is given")
-    sheet.add_argument("--units", choices=["norm", "px"], default="norm", help="units of --crop. norm: 0..1 of the frame (default), px: frame pixels")
+    sheet.add_argument("--units", choices=["norm", "px"], default="norm", help="units of --crop and --guides: norm (0..1, default) or px")
     sheet.add_argument("--kinds", default="lyrics,flashes,seams", help="comma-separated event kinds to take from --events")
     sheet.add_argument("--fps", type=float, help="fps of a PNG sequence (default: the timeline's fps)")
     sheet.add_argument("--backgrounds", default="white,black,gray", help="comma-separated backgrounds for transparent frames")
@@ -49,17 +51,22 @@ def _sheet(args):
     split = lambda value: tuple(v.strip() for v in value.split(",") if v.strip())  # noqa: E731
     labels = split(args.labels) if args.labels else None
     if args.out.suffix.lower() == ".mp4":
+        if args.guides or args.cuts:
+            raise PipelineError("--guides・--cuts は一覧画像のときだけ使えます")
         if args.at or args.events or args.every is not None or args.count is not None or args.crop:
             raise PipelineError("並べた動画（.mp4 の --out）には --at・--events・--every・--count・--crop は使えません")
         return sheet.side_by_side([args.source, *args.also], args.out, args.height, args.audio, labels, args.crf, args.fps, args.font)
     if args.height is not None or args.audio != 1 or args.crf != 20:
         raise PipelineError("--height・--audio・--crf は並べた動画（.mp4 の --out）だけで使えます")
     if args.also:
+        if args.cuts is not None:
+            raise PipelineError("--cuts は動画 1 本のときだけ使えます")
         if args.events:
             raise PipelineError("段で並べるシート（--with）には --events は使えません")
         return sheet.build_rows([args.source, *args.also], args.out, args.at, args.every, args.count, args.fps, labels,
-                                args.cell_width, args.font, crop=args.crop, units=args.units)
+                                args.cell_width, args.font, crop=args.crop, units=args.units, guides=args.guides)
     if labels:
         raise PipelineError("--labels は --with と一緒に使ってください")
     return sheet.build(args.source, args.out, args.at, args.events, args.fps, split(args.backgrounds), args.cell_width, args.columns,
-                       split(args.kinds), args.font, every=args.every, count=args.count, crop=args.crop, units=args.units)
+                       split(args.kinds), args.font, every=args.every, count=args.count, crop=args.crop, units=args.units,
+                       cuts=args.cuts, guides=args.guides)

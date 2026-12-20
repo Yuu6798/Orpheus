@@ -8,11 +8,16 @@ def _inspect_parser(commands):
     """生成動画の検品（docs/inspect.md）。`project` 引数を持たず、project_lock も通らない。合否は出さない。"""
     inspect = commands.add_parser("inspect", help="inspect generated video: locate, classify and link anomalies to fixes (no pass/fail)")
     sub = inspect.add_subparsers(dest="inspect_command", required=True)
+    cuts = sub.add_parser("cuts", help="find hard cut candidates and middle frames in a constant-rate video")
+    cuts.add_argument("video", type=Path)
+    cuts.add_argument("--out", type=Path, help="write JSON for sheet --cuts and inspect init --cuts (default: stdout)")
+    cuts.add_argument("--threshold", type=float, default=0.16, help="mean absolute RGB change in (0,1] (default 0.16)")
+    cuts.add_argument("--min-frames", type=int, default=1, help="minimum frames on each side of a cut (default 1)")
     init = sub.add_parser("init", help="write inspect.json (inspect/0.1) for one video: intended cuts, design sheets and the "
                                        "cut-out. Reads the video only; run check next")
     init.add_argument("video", type=Path, help="video (or still image) to inspect")
     init.add_argument("--out", type=Path, required=True, help="folder for inspect.json (its paths are relative to this folder)")
-    init.add_argument("--cuts", help="intended cuts in seconds from the head of the video, comma-separated (e.g. 2.5,6.1)")
+    init.add_argument("--cuts", help="intended cuts in seconds, comma-separated (e.g. 2.5,6.1), or an inspect cuts .json")
     init.add_argument("--cut-frames", help="intended cuts as the first frame of each new shot (0-based), comma-separated")
     init.add_argument("--timeline", type=Path, help="fx run timeline.json: import cut/flash cues and explicitly declared still intervals")
     init.add_argument("--frames", help="START,END: inspect frames [START, END) only (cuts stay seconds from the head)")
@@ -77,6 +82,9 @@ def inspect_command(args):
     """inspect サブコマンド。check と demo は cv2 を使うので fx extra が要る（init と recall は要らない）。"""
     if args.inspect_command == "init":
         return _init(args)
+    if args.inspect_command == "cuts":
+        from ..inspection import cuts
+        return cuts.run(args.video, args.out, threshold=args.threshold, min_frames=args.min_frames)
     if args.inspect_command == "recall":
         return _recall(args)
     _require_fx()
