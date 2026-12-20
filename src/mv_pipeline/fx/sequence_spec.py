@@ -323,15 +323,37 @@ def _continuous(left, right, elapsed):
     return abs(a - b) <= 1e-6
 
 
-def _xfade_warnings(data, base):
-    """同じ素材の同じ時刻で違うカメラを重ねる場合だけ、設定上のずれを伝える。復号はしない。"""
+def _xfade_offsets(right, fps):
+    """重ね始めからの秒。1 コマ未満の窓や端数のある窓でも両端を含める。"""
+    start, duration = right["start"], right["transition_in"]["duration_s"]
+    end = min(right["end"], start + duration)
+    yield 0.0
+    for k in range(1, math.ceil(duration * fps)):
+        tau = k / fps
+        if start + tau >= end:
+            break
+        yield tau
+    yield duration
+
+
+def _xfade_sample(data, left, right, elapsed, tau):
     from . import timeline
 
-    def state(i, t):
-        camera = data["shots"][i]["camera"]
-        at = timeline.interp(camera["keys"], t, ["center", "zoom"])
-        return (*at["center"], timeline.camera_zoom(at["zoom"], camera["punch"], shot_pulse(data, i), t))
+    # 拍の境界で左右の時刻の丸めが異ならないよう、脈は共通の本編時刻で引く。
+    pulse = data["pulse"]
+    amount = 0.0 if pulse is None else pulse_at(pulse, data["beats"]["beats"], right["start"] + tau)
 
+    def state(camera, t):
+        at = timeline.interp(camera["keys"], t, ["center", "zoom"])
+        return (*at["center"], timeline.camera_zoom(at["zoom"], camera["punch"], lambda _: amount, t))
+
+    before = state(left["camera"], elapsed + tau)
+    after = state(right["camera"], tau)
+    return max(abs(a - b) for a, b in zip(before, after)), tau, before, after
+
+
+def _xfade_warnings(data, base):
+    """同じ素材を連続再生しながら重ねる場合だけ、カメラ設定と軌道のずれを伝える。復号はしない。"""
     shots = data["shots"]
     for i, (left, right) in enumerate(zip(shots, shots[1:]), 1):
         if right["transition_in"]["type"] != "xfade" or left["kind"] != "video" or right["kind"] != "video":
@@ -340,13 +362,25 @@ def _xfade_warnings(data, base):
         elapsed = right["start"] - left["start"]
         if safe_path(base, a["path"]) != safe_path(base, b["path"]) or not _continuous(a, b, elapsed):
             continue
-        x, y, z = state(i - 1, elapsed)
-        u, v, w = state(i, 0.0)
-        if max(abs(x - u), abs(y - v), abs(z - w)) <= 1e-9:
-            continue
+        settings = "".join(f"camera.{key} {str(left['camera'][key]).lower()} → {str(right['camera'][key]).lower()}。"
+                           for key in ("frame", "clamp") if left["camera"][key] != right["camera"][key])
+        offsets = _xfade_offsets(right, data["output"]["fps"])
+        samples = (_xfade_sample(data, left, right, elapsed, tau) for tau in offsets)
+        # 開始時にずれていれば従来の表示を保つ。途中からずれるときは同じ最大差の最初の時刻。
+        sample = next(samples)
+        when = ""
+        if sample[0] <= 1e-9:
+            peak = max(samples, key=lambda s: s[0])
+            if peak[0] > 1e-9:
+                sample = peak
+                when = f"最大差は {right['start'] + peak[1]:.9g} 秒。"
+            elif not settings:
+                continue
+        _, _, (x, y, z), (u, v, w) = sample
         dx, dy = (u - x) * data["output"]["width"], (v - y) * data["output"]["height"]
         yield (f"xfade_camera_mismatch: shots[{i-1}] → shots[{i}] {right['start']:g} 秒から "
                f"{right['transition_in']['duration_s']:g} 秒、同一動画の連続再生で二重像の可能性。"
+               f"{settings}{when}"
                f"center ({x:g}, {y:g}) → ({u:g}, {v:g})（出力寸法換算 Δ {dx:+.2f}, {dy:+.2f} px）、"
                f"zoom {z:g} → {w:g}。カメラを揃えるか cut を検討してください")
 

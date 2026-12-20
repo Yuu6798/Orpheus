@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from fx_synth import make_project, run_cli
 
+from mv_pipeline import encode
 from mv_pipeline.fx import sequence
 from mv_pipeline.io import PipelineError, atomic_json, read_json, sha256
 
@@ -67,6 +68,54 @@ def final(img, t, ctx):
     second = render()
     assert second["technical_pass"] and not second["reused"]
     assert sha256(first["video"]) != sha256(second["video"])
+
+
+def test_shot_and_view_at_share_global_audio_during_full_and_partial_renders(timeline, tmp_path):
+    pytest.importorskip("cv2")
+    frame = np.zeros((90, 160, 3), np.uint8)
+    encode.write_video(tmp_path / "source.mp4", (frame for _ in range(24)), (160, 90), 24, 18, 24)
+    timeline["shots"].append({"video": {"path": "source.mp4"}, "start": .5,
+                              "transition_in": {"type": "xfade", "duration_s": .25}})
+    path = tmp_path / "timeline.json"
+    atomic_json(path, timeline)
+    hooks = tmp_path / "hooks.py"
+    hooks.write_text("""
+def prepare(ctx):
+    global reference
+    reference = ctx.audio_at
+
+def shot(img, t, view):
+    sound = view.audio_at(t)
+    assert sound == reference(t)
+    if view.index == 1:
+        assert abs(t - view.t - .5) < 1e-9
+    img[..., 0] = sound["bass"] * 100
+    return img
+
+def final(img, t, ctx):
+    expected = ctx.audio_at(t)
+    assert ctx.view_at(t).audio_at(t) == expected
+    assert abs(img[0, 0, 0] - expected["bass"] * 100) < 1e-4
+    return img
+""", encoding="utf-8")
+    for extra, count in [((), 36), (("--start", ".5", "--duration", ".5"), 12)]:
+        code, result, err = run_cli("fx", "timeline", "render", path, "--hooks", hooks, "--quiet", *extra)
+        assert code == 0 and result["technical_pass"], err
+        assert result["interval"]["frames"] == count
+
+
+def test_view_without_features_raises_the_context_error(timeline, tmp_path):
+    pytest.importorskip("cv2")
+    del timeline["features"]
+    ctx = sequence.Context(sequence.parse_timeline(timeline, tmp_path))
+    try:
+        with pytest.raises(PipelineError, match="features.path") as expected:
+            ctx.audio_at(.5)
+        with pytest.raises(PipelineError) as actual:
+            ctx.view_at(.5).audio_at(.5)
+        assert str(actual.value) == str(expected.value)
+    finally:
+        ctx.close()
 
 
 def test_feature_source_guards_and_audio_free_legacy(timeline, tmp_path):

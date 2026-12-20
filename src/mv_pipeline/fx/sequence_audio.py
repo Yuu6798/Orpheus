@@ -37,6 +37,13 @@ class AudioFeatures:
                 for name, values in zip(CHANNELS, self.channels)}
 
 
+def audio_at(features, t):
+    """Context と View が共通で使う。t はショット内の秒ではなくタイムラインの秒。"""
+    if features is None:
+        raise PipelineError("ctx.audio_at には timeline の features.path が必要です")
+    return features.at(t)
+
+
 def load(binding, base, audio, duration):
     path = safe_path(base, binding["path"])
     try:

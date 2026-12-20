@@ -211,8 +211,10 @@ class Context:
         from .view import View
         shot, ctx = self.data["shots"][index], self.shot(index)
         if shot["kind"] == "video":
-            return View(ctx.path, ctx.box, ctx.plate_size, self.size, local, index, "video", shot["video"]["path"])
-        return View(ctx.path, ctx.assets.box, ctx.assets.plate_size, self.size, local, index, "spec", shot["spec"], ctx.assets.depth)
+            return View(ctx.path, ctx.box, ctx.plate_size, self.size, local, index, "video", shot["video"]["path"],
+                        features=self.timeline.features)
+        return View(ctx.path, ctx.assets.box, ctx.assets.plate_size, self.size, local, index, "spec", shot["spec"],
+                    ctx.assets.depth, features=self.timeline.features)
 
     def burn_field(self, index):
         """ショット index の burn の場（float32 (H, W)、0..1）。初めて使うときに作り、新しい順に KEEP_SHOTS 個まで持つ。"""
@@ -234,9 +236,8 @@ class Context:
 
     def audio_at(self, t):
         """timeline の秒 → 結び付けた音の bass・mid・high・rms・onset の辞書。"""
-        if self.timeline.features is None:
-            raise PipelineError("ctx.audio_at には timeline の features.path が必要です")
-        return self.timeline.features.at(t)
+        from .sequence_audio import audio_at
+        return audio_at(self.timeline.features, t)
 
     def frame(self, t):
         layers, dim, flash = plan_frame(self.data, t)
