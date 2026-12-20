@@ -80,12 +80,57 @@ def models(files, ort, rtm):
         return rtm.RTMPose(str(files["body_model"])), rtm.RTMPose3d(str(files["whole_model"]))
 
 
-def images(decoder, n, pixels, log):
+def checked_decoder(ffmpeg, path, n, pixels, fps, *, first=None):
+    """Check every PTS up to the end of a cut. Without a cut, require the exact file length."""
+    stop = n if first is None else first + n
+    prefix = "" if first is None else f"trim=end_frame={stop},"
+    decoder = [
+        str(ffmpeg),
+        "-nostdin",
+        "-hide_banner",
+        "-nostats",
+        "-threads",
+        "3",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        str(path),
+        "-map",
+        "0:v:0",
+    ]
+    with tempfile.TemporaryFile("w+", encoding="utf8", errors="replace") as log:
+        checked = subprocess.run(
+            [
+                *decoder,
+                "-vf",
+                prefix + "showinfo=checksum=0",
+                "-fps_mode",
+                "passthrough",
+                "-frames:v",
+                str(stop + 1),
+                "-f",
+                "null",
+                "-",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=log,
+            timeout=900,
+            check=False,
+        )
+        if checked.returncode:
+            raise ValueError("could not decode the supplied video")
+        log.seek(0)
+        clock = check_clock(log, stop, pixels, fps)
+    return decoder, clock
+
+
+def images(decoder, n, pixels, log, *, first=None):
+    prefix = "" if first is None else f"trim=start_frame={first}:end_frame={first + n},"
     w, h = pixels
     args = [
         *decoder,
         "-vf",
-        f"scale={w}:{h}:flags=lanczos",
+        prefix + f"scale={w}:{h}:flags=lanczos",
         "-fps_mode",
         "passthrough",
         "-f",
@@ -110,7 +155,7 @@ def images(decoder, n, pixels, log):
                 proc.terminate()
 
 
-def observe_video(files, n, pixels, fps, guides, flow_path):
+def observe_video(files, n, pixels, fps, guides, flow_path, *, first=None):
     try:
         import cv2
         import imageio_ffmpeg
@@ -131,43 +176,7 @@ def observe_video(files, n, pixels, fps, guides, flow_path):
         ):
             raise ValueError("crops must be inside the analysis image")
     ffmpeg = Path(imageio_ffmpeg.get_ffmpeg_exe()).resolve(strict=True)
-    decoder = [
-        str(ffmpeg),
-        "-nostdin",
-        "-hide_banner",
-        "-nostats",
-        "-threads",
-        "3",
-        "-protocol_whitelist",
-        "file,pipe",
-        "-i",
-        str(files["video"]),
-        "-map",
-        "0:v:0",
-    ]
-    with tempfile.TemporaryFile("w+", encoding="utf8", errors="replace") as log:
-        checked = subprocess.run(
-            [
-                *decoder,
-                "-vf",
-                "showinfo=checksum=0",
-                "-fps_mode",
-                "passthrough",
-                "-frames:v",
-                str(n + 1),
-                "-f",
-                "null",
-                "-",
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=log,
-            timeout=900,
-            check=False,
-        )
-        if checked.returncode:
-            raise ValueError("could not decode the supplied video")
-        log.seek(0)
-        clock = check_clock(log, n, pixels, fps)
+    decoder, clock = checked_decoder(ffmpeg, files["video"], n, pixels, fps, first=first)
     cv2.setNumThreads(2)
     body, whole = models(files, onnxruntime, rtmlib)
     dis = cv2.DISOpticalFlow.create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
@@ -178,7 +187,10 @@ def observe_video(files, n, pixels, fps, guides, flow_path):
     raw = np.empty((4, n, 17, 4))
     full = np.empty((2, n, 133, 4))
     previous = None
-    with tempfile.TemporaryFile() as log, contextlib.closing(images(decoder, n, pixels, log)) as frames:
+    with (
+        tempfile.TemporaryFile() as log,
+        contextlib.closing(images(decoder, n, pixels, log, first=first)) as frames,
+    ):
         for i, frame in frames:
             for flip, view in enumerate((frame, np.ascontiguousarray(frame[:, ::-1]))):
                 half = predict(body, view, boxes[i, flip], False)

@@ -90,6 +90,43 @@ uv run --no-sync --project tools/terpsichore terpsichore run projects/shot/froze
 
 `freeze` は指定したジョブと基準出力を照合し、再計算に必要な入力だけを相対パスでまとめる。実行環境、入力、設定、数値配列、BVH と CSV のハッシュを記録する。`solve` からの再現では元動画・音源・重みがなくてもよい。検出からやり直すには別途、解析設定、元動画、同じモデル、切り抜き、ガイドも保管する。固定した一式には動作や手作業の補正が含まれるので非公開で保管する。元映像・音源・重み・個別の補正・キャラクターデータは Git や配布物に含めない。
 
+## 参照と同じ動きを比較する
+
+`match` は固定カメラで撮った一人の連続区間を扱う実験的なコマンド。復元した骨格と、別の体格に移植した骨格を分けて確認できる。振付や画角が違うと、ずれの原因を動作だけに絞れない。先に左右、向き、開始コマを目で合わせておく。
+
+### 素材なしで試す
+
+リポジトリのルートから次を実行する。重み・映像・ネット接続は計算に不要。合成した 4 拍を投影し、左手首の 3 コマを意図的に不確かにした例で、推定・集計外の点・再計算を試せる。
+
+```sh
+uv sync --locked --project tools/terpsichore
+uv run --no-sync --project tools/terpsichore python tools/terpsichore/examples/reference_match.py projects/match-example
+uv run --no-sync --project tools/terpsichore terpsichore match projects/match-example/match.json projects/match-example/review
+uv run --no-sync --project tools/terpsichore terpsichore verify projects/match-example/review
+uv run --no-sync --project tools/terpsichore terpsichore match projects/match-example/review/recompare.json projects/match-example/recalculated
+```
+
+`review/comparison.html` を開き、左右キーで 1 コマずつ、スペースで再生・停止する。関節を選んでグラフを押すと両側が同時に移動する。動作の行を押すと、その判定に使った系列、区間とピークを見られる。`swing` の比較欄が空くのは、判定区間で左手首の観測が欠けているため。ピークが判定窓の端にある場合は、前後の映像も見て窓を決め直す。
+
+### 別の動画を取り込む
+
+1. 手元の動画と 2 種の ONNX を用意する。解析サイズ、カメラ、拍の境界、基準姿勢、動作ごとの判定窓を映像ごとに設定する。[設定例とデータ形式](../tools/terpsichore/README.md#参照区間の照合) を参照。
+2. まず `stage` を `actor` にして下のコマンドを実行する。新規の出力先を使う。`--movie` を指定した場合だけ、元映像の該当区間と、あればその音声を含む `comparison.mp4` を作る。右側は骨格の投影。対応する描画済み映像を `inputs.render` に指定すれば右側にその映像を使う。映像と座標が同じカメラ・動作に由来するかは目で確かめる。
+3. `comparison.html` の「参照点を確認・修正する」で追跡の弱いコマに移動できる。停止して関節を選び、参照側の位置を押すか、見えない箇所を「遮蔽」にする。「修正を保存」で得た `edits.csv` を手元に置き、別の出力先に再計算する。修正前の動画と数値は変わらない。
+4. 移植も調べる場合、同じ観測点・修正・区間で `inputs.bind`、必要な `inputs.profile`、頭部に合わせた `eye_offset_m` と `stage: "target"` を指定する。両段階で差の大きいコマは観測点とカメラから、移植後だけ増えたコマは骨の対応や腕の長さから調べる。体格ごとに基準高が異なるので、両段階の数値を単純に引いて原因の大きさとはしない。
+5. `take/motion.bvh` と `take/motion.npz` は編集用の復元骨格。`take/target.npz` は移植を指定した場合の出力。Blender への書き戻しには `take` を使う。衣装との干渉は別途、描画時のメッシュで `handoff` を実施する。
+
+```sh
+uv sync --locked --project tools/terpsichore --group video
+uv run --no-sync --project tools/terpsichore terpsichore match projects/shot/match.json projects/shot/a --movie
+uv run --no-sync --project tools/terpsichore terpsichore match projects/shot/a/refit.json projects/shot/b --edits projects/shot/edits.csv --movie
+uv run --no-sync --project tools/terpsichore terpsichore verify projects/shot/b
+```
+
+`refit.json` は元の観測と動画等のハッシュを固定し、再検出を省いて骨格を解き直す。修正ファイルは差分の追加ではなく、その時点で使う修正の全件を渡す。前回の修正を含む場合、画面で取り消した点は元の追跡結果に戻る。新しく解いた動きに古い描画を重ねないよう、再推定用設定に `render` は引き継がない。
+
+`recompare.json` は保存済みの対応点から数値表だけを再計算し、比較結果のハッシュを照合する。再検出・再推定・動画の再生成は行わない。入力、映像、補正、出典 URL、HTML、再計算用の設定も制作資料として非公開で扱う。
+
 ## 誤差を切り分ける
 
 ### 移植すると手が顔や胸から離れる
@@ -137,6 +174,10 @@ uv run --no-sync --project tools/terpsichore terpsichore run projects/shot/froze
 `audit` と `bind` を渡した場合、ソース一式から `uv run --no-sync --project tools/terpsichore python tools/terpsichore/examples/retarget_delta.py TAKE delta.json` で移植前後の位置の差を調べられる。手首なら肩の位置、上腕、前腕の投影の違いに分け、足首なら股関節、大腿、下腿に分ける。観測点からの誤差同士を引いただけではこの差は分からない。
 
 ## 確かめたこと
+
+参照との同期比較は、保存済みの対応点を使い、従来の試作と位置・投影角の差を全行で照合した。数値のある行の最大差は基準高を 100 とした位置で 2 × 10⁻¹⁴ 未満、角度で 7 × 10⁻¹³ 度未満。集計外の行、踏み替え候補とピーク計 11 項目のコマ番号・判定不能・幅も一致した。参照点の置き方に対する感度も同じ乱数条件で照合し、比較した 36 個の分位点の差はそれぞれの単位で 4 × 10⁻¹³ 未満。これは同じ点からの計算の再現性を示す。
+
+別の振付の描画済み映像では、指定区間の検出、骨格の復元と移植、修正後の再推定、比較表の再計算と復元骨格の Blender 読み戻しを確認した。合成動画では識別模様で別 fps の左右の対応を、短い音で区間の切り出しを検査した。実写の別撮影での精度、実際の床反力や運動の質は未評価。
 
 合成振付で生成、順運動学、BVH の読み戻し、観測点の統合、初期値なしの当てはめ、再計算、改変検知、Blender の保存と再抽出、別プロセスからの試写と受け渡しを検査する。テストには個別の制作素材を使わない。
 

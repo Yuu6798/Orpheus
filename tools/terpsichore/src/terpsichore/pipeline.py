@@ -15,7 +15,7 @@ from .generation import generate
 from .jobs import BASIC, EXTRA, MODES, RUN, TABLES, Job, check_digest, digest_json, new_output, read, version, write
 from .motion import Motion, arrays, fingerprint, numeric, rate, require, sha256, state_hash
 from .observe import check_observations
-from .priors import observations, prepare
+from .priors import manual_visibility, observations, prepare
 from .retarget import retarget
 from .validation import anchors, audit, reprojection
 
@@ -29,7 +29,15 @@ def solve(job, marks):
     quality = numeric(marks, "quality", (n, 17))
     weight = getattr(job, "quality_weight", 1)
     mode = getattr(job, "quality_mode", "flow")
-    xy, precision = observations(xy, quality, weight, job.fps, mode=mode, image_width=job.camera.pixels[0])
+    xy, precision = observations(
+        xy,
+        quality,
+        weight,
+        job.fps,
+        mode=mode,
+        image_width=job.camera.pixels[0],
+        visibility=manual_visibility(marks, quality),
+    )
     priors = job.load("priors") if "priors" in job.files else {}
     config = prepare(xy, job.body, job.camera, job.fps, priors, precision=precision)
     fit, body_history = solve_body(xy, job.body, job.camera, config)

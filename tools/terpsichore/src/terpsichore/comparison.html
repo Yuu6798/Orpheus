@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src 'self' file:">
+<title>参照との同期比較 · Terpsichore</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--a:#60e1cc;--b:#ffc47b;--line:#304155;--dim:#a3b4c9;--bg:#101824}
+body{margin:0;background:#090f19;color:#eef5ff;font:14px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1320px;margin:auto;padding:20px clamp(10px,3vw,38px)}
+header,.row,.between{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.between,header{justify-content:space-between}
+header{margin-bottom:17px}h1,h2,p{margin:0}h1{font-size:clamp(18px,2.1vw,26px);letter-spacing:.03em}h2{font-size:16px}
+small,.muted,footer{color:var(--dim);font-size:12px}.brand{color:var(--a);font-size:11px;font-weight:700;letter-spacing:.19em}
+.layout{display:grid;grid-template-columns:minmax(0,1.28fr) minmax(340px,1fr);gap:16px;align-items:start}
+section{background:var(--bg);border:1px solid var(--line);border-radius:15px;padding:15px;min-width:0}
+section+section{margin-top:13px}.a{color:var(--a)}.b{color:var(--b)}.em{font-size:20px;font-weight:600}
+button,select{padding:7px 11px;border-radius:7px;border:1px solid #3c5068;background:#1b293b;color:inherit;font:inherit;cursor:pointer;max-width:100%}
+button:hover,select:hover,button[aria-pressed=true]{border-color:var(--a);color:var(--a)}
+#play{color:#09241f;background:var(--a);border:0;font-weight:650;min-width:78px}#stage{padding:10px}
+#scene{position:relative;margin:0 auto 10px;overflow:hidden;border-radius:8px;background:#141e2b}
+video,#overlay{position:absolute;inset:0;display:block;width:100%;height:100%}video[hidden]{display:none}
+#time{padding:0 5px}#scrub{display:block;accent-color:var(--a);width:100%;margin:11px 0;cursor:pointer}
+#controls{justify-content:center;gap:6px}#controls button{white-space:nowrap}
+#plot{display:block;width:100%;height:174px;cursor:crosshair;touch-action:none}
+#feature{width:100%;margin:11px 0 4px}#value{min-height:30px}.key{padding:2px 5px;border:1px solid #465772;border-radius:4px}
+table{width:100%;border-collapse:collapse;text-align:right;font-size:13px}th{color:var(--dim);font-weight:500}
+td,th{padding:5px 3px;border-bottom:1px solid #253245}td:first-child,th:first-child{text-align:left}
+td button{border:0;background:none;padding:2px;color:var(--a);text-align:left}
+tr.active{background:#1c3242}#info{min-height:38px;margin-top:6px}
+#edit{border-top:1px solid var(--line);padding-top:9px}#edit .row{margin-top:8px}#edit p{margin:7px 0}
+#edit .warn{color:var(--b)}
+#list{max-height:240px;overflow:auto;margin-top:7px}
+details{margin-top:12px}summary{cursor:pointer;color:#c5d6ed}footer{margin-top:15px}code{color:#c5d6ed}
+@media(max-width:830px){.layout{grid-template-columns:1fr}section{padding:11px}#plot{height:145px}}
+</style>
+<main>
+<header><div><div class="brand">TERPSICHORE &nbsp; / &nbsp; MOTION REVIEW</div><h1>参照との同期比較</h1></div>
+<div><div id="clock"></div><small id="stamp"></small></div></header>
+<div class="layout">
+<section id="stage">
+<div id="scene"><video playsinline preload="auto" hidden></video><canvas id="overlay" aria-label="参照とモデルの対応点"></canvas></div>
+<div id="time" class="between"><strong class="a" id="source"></strong><span id="local"></span><strong class="b" id="model"></strong></div>
+<input type="range" id="scrub" min="0" value="0" aria-label="比較コマ">
+<div class="row" id="controls">
+<button id="prev" aria-label="前のコマ">❮</button><button id="play">再生</button><button id="next" aria-label="次のコマ">❯</button>
+<select id="speed" aria-label="速度"><option value=".25">×0.25</option><option value=".5">×0.5</option><option selected value="1">×1.0</option></select>
+<button id="points" aria-pressed="true">対応点</button><button id="sound">音声 オフ</button></div>
+<div class="muted" id="info"></div><small><span class="key">←</span> <span class="key">→</span> コマ送り　<span class="key">Space</span> 再生・停止</small>
+<details id="edit" hidden><summary>参照点を確認・修正する</summary>
+<p class="muted">一時停止し、関節を選んで左の映像上の位置をクリックしてください。隠れている場合は「遮蔽」を選びます。修正候補は再計算後にグラフに反映されます。</p>
+<div class="row"><select id="joint" aria-label="修正する点"></select><button id="weak">次の要確認</button>
+<button id="hide">遮蔽</button><button id="undo">修正を取り消す</button></div>
+<p class="warn" id="status"></p>
+<div class="row"><button id="export">修正を保存</button><small>edits.csv を refit.json と一緒に再計算に使用</small></div>
+</details>
+</section>
+<div>
+<section>
+<div class="between"><h2>動きの推移</h2><small>グラフを押して移動</small></div>
+<select id="feature" aria-label="表示する系列"></select>
+<div class="between" id="value"></div>
+<canvas id="plot" aria-label="選んだ関節や動作の推移"></canvas>
+<div class="muted" id="stats"></div>
+</section>
+<section id="timing">
+<div class="between"><h2>動作の時差</h2><small>モデル − 参照</small></div>
+<div id="list"><table><thead><tr><th>動作</th><th>参照 F</th><th>モデル F*</th><th>差 ms</th></tr></thead><tbody></tbody></table></div>
+<small>* 両側とも参照のコマ番号で表示。項目を選んで波形を確認。</small>
+</section>
+<section>
+<h2>読み方</h2>
+<p class="muted" id="origin"></p>
+<p class="muted">位置差は両足首の中点から目までの基準高 B に対する割合。角度は画面上の投影角です。線が途切れたところは欠測または集計外です。</p>
+<details><summary>基準・注意点</summary><p class="muted" id="cal"></p>
+<p class="muted">左上が原点。右向きが +x、下向きが +y。L と R は演者の左右。足の戻りは画面上の高さから見た候補です。奥行き・接地力・作品の採否を示しません。手修正・除外の理由は reference.csv、対応時刻は sync.csv を参照してください。</p></details>
+</section>
+</div>
+</div>
+<footer>端末内での確認用 ｜ コマ番号は 0 始まり ｜ 数値は各コマでの比較。動作を揃える時間伸縮は行っていません。</footer>
+</main>
+<script id="landmark-coordinates">
+"use strict";
+// The movie can be letterboxed and CSS-scaled. Both directions use pixel centres.
+function canvasPoint(layout,side,pixels,[x,y]){
+  const [pw,ph]=layout.panel, [w,h]=layout.images[side];
+  return [side*pw+(pw-w)/2+(x+.5)*w/pixels[0],layout.top+(ph-h)/2+(y+.5)*h/pixels[1]];
+}
+function referenceClick(layout,pixels,rect,clientX,clientY){
+  const [pw,ph]=layout.panel,[w,h]=layout.images[0];
+  const x=((clientX-rect.left)*layout.size[0]/rect.width-(pw-w)/2)/w;
+  const y=((clientY-rect.top)*layout.size[1]/rect.height-layout.top-(ph-h)/2)/h;
+  if(x<0||x>=1||y<0||y>=1)return null;
+  return [x,y].map((v,j)=>Math.round(Math.max(0,v*pixels[j]-.5)*1000)/1000);
+}
+</script>
+<script>
+"use strict";
+const d=__COMPARISON__;
+const $=s=>document.querySelector(s), video=$("video"), layer=$("#overlay"), pen=layer.getContext("2d");
+const plot=$("#plot"), sel=$("#feature"), slider=$("#scrub"), play=$("#play"), fps=d.fps, last=d.frames-1;
+const a="#60e1cc", b="#ffc47b", time=i=>(i/fps).toFixed(3), missing="—";
+const jp={eye:"両目の中点",knee:"膝",hip:"股関節",ankle:"足首",shoulder:"肩",wrist:"手首",elbow:"肘",thigh:"太もも",toe:"靴先",neck:"首元",shin:"すね",torso:"上体",sole:"靴底",spread:"足首の開き"};
+function label(k){
+  const [joint,side]=k.split(".");
+  return (side==="L"?"左":side==="R"?"右":"")+(jp[joint]||joint);
+}
+const events=d.report.events, cal=d.report.calibration, colors=[a,b], stages={external:"外部の対応点",actor:"復元骨格",target:"移植後の骨格"};
+const movie=d.movie, layout=movie||{size:[1000,760],panel:[500,760],top:0,images:[d.pixels,d.model.pixels].map(([w,h])=>{const s=Math.min(460/w,710/h);return [w*s,h*s]})};
+let i=0, running=false, media=false, markers=true, rate=1, startAt=0, base=0, token=0;
+layer.width=layout.size[0];layer.height=layout.size[1];
+$("#scene").style.aspectRatio=layout.size.join("/");
+$("#scene").style.maxWidth=(62*layer.width/layer.height)+"vh";
+$("#clock").textContent="F "+d.first+" – "+(d.first+last)+"　/　"+d.frames+" コマ　/　"+(+fps.toFixed(5))+" fps";
+if(d.beats)$("#clock").prepend("第"+d.beats.first+"拍から "+d.beats.count+" 拍　/　");
+$("#stamp").textContent=time(d.first)+" – "+time(d.first+d.frames)+" s（終端を除く） · 1 コマ "+(1000/fps).toFixed(2)+" ms";
+$("#origin").textContent=stages[d.stage]+"。"+(d.stage==="external"?"対応点の由来は入力表を参照。":"推定に使った観測点との残差を含みます。独立した正解との比較ではありません。");
+$("#cal").textContent="基準 "+cal.used.length+" コマ。B は参照 "+cal.reference.body_px.toFixed(1)+" px、モデル "+cal.model.body_px.toFixed(1)+" px。脚の上端は "+label(d.report.leg_root)+"。";
+slider.max=last;
+const edit=$("#edit"), joint=$("#joint"), pending=new Map(), flagged=new Map();
+const flagNames={weak:"追跡不安定",outside:"画角外",occluded:"遮蔽",missing:"欠測",inferred:"推測",visible:"手修正"};
+const tag=(t,key)=>String(t)+"/"+key;
+function updateEditor(){
+  if(!edit.open||!media)return;
+  const key=tag(i,joint.value), entry=pending.get(key), original=flagged.get(key);
+  $("#undo").disabled=!entry;
+  $("#export").disabled=!pending.size;
+  $("#export").textContent="修正を保存（"+pending.size+" 件）";
+  const status=entry?flagNames[entry[2]]:original?flagNames[original[2]]:"自動追跡";
+  $("#status").textContent="F "+(d.first+i)+"　"+label(joint.value)+" ・ "+status+
+    (original?"　フロー "+(original[6]?.toFixed(2)??missing)+" / 検出 "+(original[7]?.toFixed(2)??missing):"");
+  const point=entry||original;
+  if(!point||!["visible","weak"].includes(point[2]))return;
+  const [x,y]=canvasPoint(layout,0,d.pixels,point.slice(3,5));
+  pen.strokeStyle=entry?a:b;pen.lineWidth=3;pen.setLineDash(entry?[]:[6,4]);
+  pen.beginPath();pen.arc(x,y,17,0,Math.PI*2);pen.stroke();pen.setLineDash([]);
+}
+function pose(){
+  pen.clearRect(0,0,layer.width,layer.height);
+  if(media&&!markers){updateEditor();return}
+  d.tracks.forEach((tracks,side)=>{
+    const pixels=side?d.model.pixels:d.pixels, p={};
+    for(const [key,track] of Object.entries(tracks)){
+      const update=side===0&&edit.open&&pending.get(tag(i,key));
+      if(update&&update[2]!=="visible")continue;
+      const v=update?update.slice(3,5):track[i];
+      if(v)p[key]=canvasPoint(layout,side,pixels,v);
+    }
+    const root=d.report.leg_root, color=colors[side];
+    function chain(keys){
+      for(let j=1;j<keys.length;j++){
+        let u=p[keys[j-1]],v=p[keys[j]];
+        if(!u||!v)continue;
+        pen.beginPath();pen.moveTo(...u);pen.lineTo(...v);pen.stroke();
+      }
+    }
+    pen.strokeStyle=color;pen.lineWidth=media?2.4:7;pen.globalAlpha=media ? .7 : .85;
+    chain([root+".L",root+".R"]);chain(["shoulder.L","shoulder.R"]);
+    for(const s of [".L",".R"]){
+      chain(["eye","shoulder"+s]);chain(["wrist","elbow","shoulder",root,"knee","ankle","toe"].map(j=>j+s));
+    }
+    pen.globalAlpha=1;pen.lineWidth=2;
+    for(const [k,xy] of Object.entries(p)){
+      pen.beginPath();pen.arc(...xy,k===sel.value.split(" ")[0]?9:5,0,Math.PI*2);
+      pen.fillStyle=color;pen.fill();pen.strokeStyle="#162638";pen.stroke();
+    }
+  });
+  updateEditor();
+}
+function graph(){
+  const width=plot.clientWidth,height=plot.clientHeight, scale=devicePixelRatio||1;
+  plot.width=width*scale;plot.height=height*scale;
+  const c=plot.getContext("2d");c.scale(scale,scale);
+  const parts=d.charts[sel.value], vals=parts.flat().filter(x=>x!==null);
+  let lo=vals.length?Math.min(...vals):0, hi=vals.length?Math.max(...vals):1;
+  if(parts.length===1)lo=0;
+  if(hi-lo<.001){lo-=.5;hi+=.5}
+  const x=j=>47+(width-57)*j/last, y=v=>13+(height-39)*(hi-v)/(hi-lo);
+  const line=(x1,y1,x2,y2)=>{c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke()};
+  c.font="11px system-ui";c.fillStyle="#a3b4c9";c.textAlign="right";c.strokeStyle="#304155";
+  for(const z of [lo,(hi+lo)/2,hi]){line(x(0),y(z),x(last),y(z));c.fillText(z.toFixed(1),42,y(z)+4)}
+  for(const j of [0,Math.floor(last/2),last])c.fillText("F"+(j+d.first),x(j)+6,height-6);
+  if(d.beats){
+    c.strokeStyle="#49677d85";c.setLineDash([2,4]);
+    for(let j=1;j<d.beats.count;j++){
+      const f=Math.round((d.beats.start_s+60*j/d.beats.bpm)*fps)-d.first;
+      if(f>0&&f<last)line(x(f),8,x(f),height-23);
+    }
+    c.setLineDash([]);
+  }
+  const event=events.find(e=>"@"+e.id===sel.value);
+  if(event){
+    c.fillStyle="#ffffff0b";c.fillRect(x(event.window[0]-d.first),8,x(event.window[1]-1-d.first)-x(event.window[0]-d.first),height-30);
+    for(const [j,side] of [event.reference,event.model].entries()){
+      if(side.frame===null)continue;
+      const f=x(side.frame-d.first);
+      c.strokeStyle=colors[j];c.setLineDash([3,4]);line(f,8,f,height-23);c.setLineDash([]);
+    }
+  }
+  c.strokeStyle="#dce6ff88";line(x(i),4,x(i),height-22);
+  parts.forEach((series,k)=>{
+    c.strokeStyle=c.fillStyle=colors[k];c.lineWidth=2;c.beginPath();
+    series.forEach((v,j)=>{if(v!==null){if(j===0||series[j-1]===null)c.moveTo(x(j),y(v));else c.lineTo(x(j),y(v))}});
+    c.stroke();
+    series.forEach((v,j)=>{if(v!==null&&(j===i||(series[j-1]==null&&series[j+1]==null))){c.beginPath();c.arc(x(j),y(v),j===i?4:2,0,7);c.fill()}});
+  });
+  const box=$("#value");box.replaceChildren();
+  parts.forEach((v,j)=>{
+    const span=document.createElement("span");span.className=j?"b":"a";
+    span.textContent=(parts.length===1?"距離差":j?"モデル":"参照")+"　"+(v[i]===null?missing:v[i].toFixed(2));box.append(span);
+  });
+  const name=sel.value.split(" ")[0], stats=(parts.length===1?d.report.positions_pct:d.report.angles_deg)[name];
+  if(!event&&parts.length===2&&parts[0][i]!==null&&parts[1][i]!==null){
+    let diff=parts[1][i]-parts[0][i];
+    if(name==="torso"||name.startsWith("shin."))diff=(diff+540)%360-180;
+    const delta=document.createElement("span");delta.textContent="差 "+(diff>0?"+":"")+diff.toFixed(2)+"°";box.append(delta);
+  }
+  const why={no_visible_signal:"観測点なし",angular_wrap:"角度の折り返し",flat:"振幅なし",incomplete_window:"区間内に欠測",small_excursion:"変位不足",no_sustained_return:"連続条件を満たさず"};
+  const reason=t=>t.reason?why[t.reason]:"F "+t.frame+(t.at_boundary?"（窓端）":"");
+  $("#stats").textContent=event?event.signal+" ("+event.unit+") ｜ 参照 "+reason(event.reference)+"、モデル "+reason(event.model):
+    stats.n?("比較 "+stats.n+" / "+d.frames+" コマ　｜　絶対差の中央値 "+stats.median.toFixed(2)+"　最大 "+stats.maximum.toFixed(2)+"（F "+stats.peak_frame+"）"):"比較できる点がありません";
+  const jitter=d.report.sensitivity;
+  if(!event&&jitter){
+    const range=jitter.median_p05_p50_p95[parts.length===1?"positions_pct":"angles_deg"][name];
+    if(range)$("#stats").append(" ｜ 参照点 ±"+jitter.jitter_px+" px の試行で中央値の 5–95% 点 "+range[0].toFixed(2)+"–"+range[2].toFixed(2)+"（感度の目安）");
+  }
+}
+function draw(n){
+  i=Math.min(last,Math.max(0,n));slider.value=i;
+  $("#source").textContent="参照　F "+(i+d.first);
+  $("#model").textContent="モデル　F "+(d.model.first_frame+i*d.step);
+  $("#local").textContent=time(d.first+i)+" s";
+  pose();graph();
+}
+function stop(){
+  running=false;token++;video.pause();play.textContent=i===last?"先頭から":"再生";
+}
+function jump(n){
+  stop();draw(n);play.textContent=i===last?"先頭から":"再生";
+  if(media)video.currentTime=(i+.15)/fps;
+}
+function tick(id,now){
+  if(!running||id!==token)return;
+  const f=media?Math.floor(video.currentTime*fps):base+Math.floor((now-startAt)*rate*fps/1000);
+  if(f>last){jump(last);return}
+  if(i!==f)draw(f);
+  requestAnimationFrame(t=>tick(id,t));
+}
+function toggle(){
+  if(running){jump(i);return}
+  if(i===last)jump(0);
+  running=true;play.textContent="停止";const id=++token;
+  base=i;startAt=performance.now();
+  if(media)video.play().catch(e=>{if(id===token){stop();$("#info").textContent="再生を開始できません。"}});
+  if(!media||!video.requestVideoFrameCallback)requestAnimationFrame(t=>tick(id,t));
+}
+if(video.requestVideoFrameCallback){
+  const frame=(_,meta)=>{if(media&&running&&!video.seeking)draw(Math.round(meta.mediaTime*fps));video.requestVideoFrameCallback(frame)};
+  video.requestVideoFrameCallback(frame);
+}
+function buttons(){
+  $("#points").hidden=$("#sound").hidden=!media;video.hidden=!media;
+  edit.hidden=!media||!d.review;
+  $("#info").textContent=media?"左が参照、右が"+(movie.right==="render"?"モデル映像":"骨格の投影")+"。":"対応点のみ表示中。比較動画がある場合は同じフォルダーに置いてください。";
+}
+if(movie){
+  video.muted=true;
+  video.onloadeddata=()=>{media=true;buttons();jump(i)};
+  video.onended=()=>jump(last);video.onerror=()=>{media=false;buttons();jump(i)};
+  video.src="comparison.mp4";
+}
+$("#points").onclick=()=>{markers=!markers;$("#points").setAttribute("aria-pressed",String(markers));pose()};
+$("#sound").onclick=()=>{video.muted=!video.muted;$("#sound").textContent=video.muted?"音声 オフ":"音声 オン"};
+$("#speed").onchange=e=>{base=i;startAt=performance.now();video.playbackRate=rate=+e.target.value};
+$("#prev").onclick=()=>jump(i-1);$("#next").onclick=()=>jump(i+1);play.onclick=toggle;
+slider.oninput=()=>jump(+slider.value);
+function seek(e){jump(Math.round((e.clientX-plot.getBoundingClientRect().left-47)*last/(plot.clientWidth-57)))}
+plot.onpointerdown=e=>{plot.setPointerCapture(e.pointerId);seek(e)};
+plot.onpointermove=e=>{if(plot.hasPointerCapture(e.pointerId))seek(e)};
+document.onkeydown=e=>{
+  if(e.target.tagName==="SELECT"||e.altKey||e.metaKey||e.ctrlKey)return;
+  if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();jump(i+(e.key==="ArrowRight"?1:-1))}
+  if(e.code==="Space"){e.preventDefault();toggle()}
+};
+function feature(){
+  for(const tr of document.querySelectorAll("tbody tr"))tr.classList.toggle("active",tr.dataset.id===sel.value);
+  const event=events.find(e=>"@"+e.id===sel.value);
+  if(event)jump((event.reference.frame??event.model.frame??event.window[0])-d.first);
+  else draw(i);
+}
+sel.onchange=feature;
+for(const key of Object.keys(d.charts)){
+  if(key.startsWith("@"))continue;
+  const [part,unit]=key.split(" · ");
+  sel.add(new Option((unit==="°"?"投影角":"位置差")+"　"+label(part)+"　"+unit,key));
+}
+for(const event of events){
+  const key="@"+event.id, tr=document.createElement("tr"), button=document.createElement("button");
+  const axis=event.signal.match(/\.[xy]$/)?.[0].slice(1)||"";
+  const title=event.id+"　"+label(event.signal)+" "+axis+({min:"最小",max:"最大",return:"戻り"})[event.kind];
+  sel.add(new Option("動作　"+title+"　"+event.unit,key));
+  tr.dataset.id=key;button.textContent=title;button.onclick=()=>{sel.value=key;feature()};
+  const td=document.createElement("td");td.append(button);tr.append(td);
+  for(const v of [event.reference.frame,event.model.frame,event.delta_ms?.toFixed(1)]){
+    const cell=document.createElement("td");cell.textContent=v??missing;tr.append(cell);
+  }
+  $("tbody").append(tr);
+}
+$("#timing").hidden=!events.length;
+if(d.review){
+  for(const k of Object.keys(d.tracks[0]))joint.add(new Option(label(k),k));
+  const queue=[];
+  for(const row of d.review){
+    const [t,k,method]=row;
+    if(method==="weak"||method==="outside"){flagged.set(tag(t,k),row);queue.push(row)}
+    else pending.set(tag(t,k),row);
+  }
+  queue.sort((x,y)=>x[0]-y[0]);
+  edit.ontoggle=()=>{layer.style.cursor=edit.open?"crosshair":"auto";jump(i)};
+  joint.onchange=pose;
+  $("#weak").onclick=()=>{
+    const available=queue.filter(r=>!pending.has(tag(r[0],r[1])));
+    if(!available.length){$("#status").textContent="要確認の点は残っていません。";return}
+    const here=available.findIndex(r=>r[0]===i&&r[1]===joint.value);
+    const row=here<0?(available.find(r=>r[0]>=i)||available[0]):available[(here+1)%available.length];
+    joint.value=row[1];jump(row[0]);
+  };
+  layer.onclick=e=>{
+    if(!edit.open||running||video.seeking||!media)return;
+    const pt=referenceClick(layout,d.pixels,layer.getBoundingClientRect(),e.clientX,e.clientY);
+    if(!pt)return;
+    pending.set(tag(i,joint.value),[i,joint.value,"visible",...pt,"viewer"]);pose();
+  };
+  $("#hide").onclick=()=>{
+    if(running||video.seeking)return;
+    pending.set(tag(i,joint.value),[i,joint.value,"occluded",null,null,"viewer"]);pose();
+  };
+  $("#undo").onclick=()=>{if(!running){pending.delete(tag(i,joint.value));pose()}};
+  $("#export").onclick=()=>{
+    const rows=["frame,landmark,method,x_px,y_px,reason"];
+    for(const [t,k,method,x,y,reason] of [...pending.values()].sort((u,v)=>u[0]-v[0]||u[1].localeCompare(v[1]))){
+      const xy=method==="visible"?[x,y]:["",""];
+      rows.push([t+d.first,k,method,...xy,'"'+reason.replaceAll('"','""')+'"'].join(","));
+    }
+    const url=URL.createObjectURL(new Blob([rows.join("\n")+"\n"],{type:"text/csv;charset=utf-8"}));
+    const link=document.createElement("a");link.href=url;link.download="edits.csv";link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
+}
+buttons();draw(0);window.onresize=graph;
+</script>
+</html>

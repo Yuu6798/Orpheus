@@ -5568,6 +5568,23 @@
       "source": "tools/terpsichore/tests/test_reach_and_flow.py の test_fast_continuous_arc_and_mistracked_wrist。"
     },
     {
+      "id": "eval.terpsichore.visibility.2026-12-20",
+      "date": "2026-12-20",
+      "recorded_on": "2026-12-20",
+      "kind": "static_proxy",
+      "question": "速度変化が小さい誤検出でも、手動で遮蔽を指定した点だけを弱い手掛かりにできるか",
+      "targets": ["workflow.terpsichore"],
+      "design": "30 fps の静止点列 11 コマの中央で左右の手首を 2 px 横にずらし、両方の品質を 0 にした。discontinuity の入力補正を、手動指定なしと左手首のみ遮蔽の 2 条件で比較した。",
+      "results": [
+        {"metric": "hidden_residual", "label": "左手首の最大残差", "unit": "px", "stat": "max", "with": 0, "without": 2},
+        {"metric": "control_residual", "label": "指定外の右手首の最大残差", "unit": "px", "stat": "max", "with": 2, "without": 2}
+      ],
+      "headline": "合成例で遮蔽を指定した左手首は前後から補間され、残差が 2 px から 0 px になった。指定外の座標と重みは変わらなかった。",
+      "limitations": ["静止した合成点の短い欠落。前後に十分な観測がない区間の復元は確認していない。"],
+      "not_measured": ["実写での遮蔽判定、奥行き、骨格全体の精度"],
+      "source": "tools/terpsichore/tests/test_comparison.py の test_manual_occlusion_overrides_smooth_flow_only_at_the_reviewed_sample。"
+    },
+    {
       "id": "eval.terpsichore.wrist.2026-12-18",
       "date": "2026-12-18",
       "recorded_on": "2026-12-18",
