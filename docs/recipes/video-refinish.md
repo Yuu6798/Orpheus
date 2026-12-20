@@ -16,6 +16,7 @@ uv run --no-sync mv sheet P/source.mp4 --cuts P/cuts.json --guides --units norm 
 ```
 
 - `cuts.json` の `video` に元の `width`・`height`（回転後）、表示時刻から求めた `fps` と `frames`、色タグがある。`method.size` は検出用の縮小寸法。`cuts[].frame` は次のカットの最初のコマ（0 始まり）、`time_s` は秒。候補は `centers.png` で確かめる。緩い切り替えは見逃し、閃光も拾う。
+- 明滅や激しい動きで 1〜2 コマの候補が多すぎるときは、`uv run --no-sync mv inspect cuts P/source.mp4 --min-frames 6 --out P/cuts.json` で最小ショット長を 6 コマにしてから、上の `mv sheet` に `--cuts P/cuts.json` を渡す。意図した短いカットも省かれうるので、絞り込んだ候補を一覧で確認する。
 - 座標だけ見たい場合は `uv run --no-sync mv sheet P/source.mp4 --cuts auto --guides --out P/centers.png` でもよい。中央と演出の時刻で被写体が動くときは `--cuts auto` を `--at 5.2 5.4` に替える。
 - `video.matrix` が `smpte170m` / `bt470bg` は BT.601 系、`bt709` は BT.709。前者は OpenCV、後者は FFmpeg に行列を指定して読む。行列と原色・伝達特性は別。タグなし・誤記・HDR などは見た目や素材の仕様を先に確認する。`null` や `unknown` は判定できなかった値。
 - 可変 fps で抽出できない、または別途 BT.709・固定 fps の中間素材が必要な場合は [mv fx clips](../fx.md#クリップの下ごしらえmv-fx-clips) の `normalize_bt709` を検討する。SDR の YUV 用で映像だけを変換する。**変換後の動画でカットを取り直す**。元と同じ秒でもコマ番号や SHA-256 は変わりうる。
