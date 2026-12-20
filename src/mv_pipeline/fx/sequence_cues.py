@@ -8,10 +8,15 @@ from .timeline import frame_count, frame_time
 DURATIONS = {"ring": 0.5, "burst": 1.48, "glint": 0.7, "shake": 0.5}
 
 
+def _before(t, at):
+    # 部分描画の start + i / fps と全体の j / fps の差が浮動小数の丸め 1 単位なら同じ時刻。
+    return math.nextafter(t, math.inf) < at
+
+
 def first_frame(at, start, fps):
     """開始前のコマは選ばない。部分描画も描画時と同じ浮動小数の順序で照合する。"""
-    i = max(0, math.floor((at - start) * fps))
-    return i + 1 if frame_time(i, fps, start) < at else i
+    i = max(0, round((at - start) * fps))
+    return i + 1 if _before(frame_time(i, fps, start), at) else i
 
 
 def normalize(cues, grid, output, seconds):
@@ -29,7 +34,7 @@ def normalize(cues, grid, output, seconds):
         if not 0 <= at < seconds or not math.isfinite(duration) or duration <= 0:
             raise PipelineError(f"{where} の at は映像の中、duration_s は正の有限の秒にしてください")
         frame = first_frame(at, 0.0, fps)
-        if frame >= count or frame_time(frame, fps) >= at + duration:
+        if frame >= count or not _before(frame_time(frame, fps), at + duration):
             raise PipelineError(f"{where} を描けるコマがありません。at または duration_s を確認してください")
         cue = {"kind": kind, "at": at, "duration_s": duration}
         if kind != "shake":
@@ -50,13 +55,33 @@ def events(cues, start, count, fps):
     """指定秒と、指定秒以降の最初のコマ（描画区間の先頭が 0）を区別して残す。"""
     result = []
     for cue in cues:
-        if cue["at"] < start:
+        if _before(cue["at"], start):
             continue
         index = first_frame(cue["at"], start, fps)
         t = frame_time(index, fps, start)
-        if index < count and t < cue["at"] + cue["duration_s"]:
+        if index < count and _before(t, cue["at"] + cue["duration_s"]):
             result.append({"kind": cue["kind"], "at": cue["at"], "frame": index, "time_s": t})
     return result
+
+
+def active_at(cues, t):
+    return [c for c in cues if not _before(t, c["at"]) and _before(t, c["at"] + c["duration_s"])]
+
+
+def move_boxes(boxes, cues, size, t):
+    """正規化した画素端を、全画面の揺れと同じ順で写す。"""
+    from . import impact
+    from .coordinates import project_edge
+
+    for cue in active_at(cues, t):
+        if cue["kind"] != "shake":
+            continue
+        matrix = impact.shake_matrix(size, t, min(t, cue["at"]), duration=cue["duration_s"], **cue["options"])
+        if matrix is not None:
+            scale, dx, dy = float(matrix[0, 0]), float(matrix[0, 2]), float(matrix[1, 2])
+            boxes = [[project_edge(v, side, side, scale, shift)
+                      for v, side, shift in zip(box, size * 2, (dx, dy, dx, dy))] for box in boxes]
+    return boxes
 
 
 def apply(image, active, t):
@@ -64,7 +89,7 @@ def apply(image, active, t):
 
     h, w = image.shape[:2]
     for cue in active:
-        at, kind, duration, options = cue["at"], cue["kind"], cue["duration_s"], cue["options"]
+        at, kind, duration, options = min(t, cue["at"]), cue["kind"], cue["duration_s"], cue["options"]
         if kind == "shake":
             image = impact.shake(image, t, at, duration=duration, **options)
             continue

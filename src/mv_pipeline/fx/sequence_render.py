@@ -152,7 +152,6 @@ class Context:
         self.fps = self.data["output"]["fps"]
         self.look = None if self.data["look"] is None else fxlook.prepare(self.data["look"], self.size, self.fps)
         self.warnings = list(timeline.warnings)
-        self.cues = self.data.get("cues", ())
         self._render, self._contexts, self._warned = render, OrderedDict(), set()
         self._pulsed = OrderedDict()           # 拍の脈があるとき、spec のショットごとの写し（camera だけ違い、素材は共有）
         self._burns = OrderedDict()            # burn の場（ショットの番号 → 出力の大きさの N）。設定と大きさだけで決まる作り置き
@@ -243,7 +242,8 @@ class Context:
         burning = burn_at(self.data, t)
         burn = None if burning is None else (burning[1], burning[2], self.burn_field(burning[0]))
         images = [(self.image(i, local, t), weight) for i, local, weight in layers]
-        active = self.cues and [c for c in self.cues if c["at"] <= t < c["at"] + c["duration_s"]]
+        cues = self.data.get("cues")
+        active = cues and sequence_cues.active_at(cues, t)
         if (len(images) == 1 and dim == 1.0 and flash is None and self.hooks is None and not active
                 and images[0][0].dtype == np.uint8
                 and (self.look is None or (self.look.grade is None and self.look.grain is None))):
@@ -266,8 +266,11 @@ class Context:
         if not faces:
             return []
         local, path, out = shot["offset_s"] + (t - shot["start"]), self.shot(index).path, []
-        for face in faces:
-            box = [min(max(v, 0.0), 1.0) for v in camera.screen_box(path, local, face["box"])]
+        boxes = [camera.screen_box(path, local, face["box"]) for face in faces]
+        if self.data.get("cues"):
+            boxes = sequence_cues.move_boxes(boxes, self.data["cues"], self.size, t)
+        for face, box in zip(faces, boxes):
+            box = [min(max(v, 0.0), 1.0) for v in box]
             if box[2] > box[0] and box[3] > box[1]:
                 out.append({"box": [round(v, 5) for v in box], "role": face["role"], "estimated": face["estimated"]})
         return out

@@ -155,10 +155,19 @@ def shake(f, t, t0, amp=0.012, duration=0.5, hz=14.0, seed=0, punch=0.0):
     揺れの向きは周波数の違う 2 つの正弦の和（位相は seed から。なめらかで、同じ t なら同じ揺れ）。端が見えないように、
     揺れ幅の分だけ画面の中心で拡大して写す（最大 1 + 2·amp 倍）。punch を書くと、さらに (1 + punch·(1 − x)²) 倍に押し込む。
     **新しい画を返す**（窓の外は f をそのまま返す）。shot で絵に付けた火花や輪も一緒に揺らすなら、hooks の final で掛ける。"""
+    size = f.shape[1], f.shape[0]
+    matrix = shake_matrix(size, t, t0, amp, duration, hz, seed, punch)
+    if matrix is None:
+        return f
+    return cv2.warpAffine(f, matrix, size, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+
+
+def shake_matrix(size, t, t0, amp=0.012, duration=0.5, hz=14.0, seed=0, punch=0.0):
+    """画と検品用の枠に共通の変換（画素中心。揺れのない時刻は None）。"""
     x = (t - t0) / duration if duration > 0 else 1.0
     if x < 0 or x >= 1 or (amp <= 0 and punch <= 0):
-        return f
-    height, width = f.shape[:2]
+        return None
+    width, height = size
     env = (1.0 - x) ** 2
     phase = seeded_rng(seed, "impact.shake").uniform(0.0, 2.0 * math.pi, 4)
     elapsed = t - t0
@@ -168,8 +177,7 @@ def shake(f, t, t0, amp=0.012, duration=0.5, hz=14.0, seed=0, punch=0.0):
     dx, dy = amp * side * env * nx, amp * side * env * ny
     zoom = (1.0 + 2.0 * max(amp, 0.0) * env) * (1.0 + max(punch, 0.0) * env)
     cx, cy = (width - 1) / 2.0, (height - 1) / 2.0
-    matrix = np.array([[zoom, 0.0, (1.0 - zoom) * cx + dx], [0.0, zoom, (1.0 - zoom) * cy + dy]], np.float32)
-    return cv2.warpAffine(f, matrix, (width, height), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    return np.array([[zoom, 0.0, (1.0 - zoom) * cx + dx], [0.0, zoom, (1.0 - zoom) * cy + dy]], np.float32)
 
 
 def glint(f, X, Y, t, t0, k=1.0, duration=0.7, length=24.0, thick=2.2, core=6.0, color=GLINT, amt=0.9):

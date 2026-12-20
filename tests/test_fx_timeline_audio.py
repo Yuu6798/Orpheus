@@ -73,7 +73,7 @@ def test_feature_source_guards_and_audio_free_legacy(timeline, tmp_path):
     power = tmp_path / "power.json"
     original = read_json(power)
     for key, value in [("mid", [1.0]), ("high", [False] * 60), ("onset", [1.1] * 60), ("rms", [-0.5] * 60),
-                       ("fps", 0), ("frames", 59), ("seconds", 3)]:
+                       ("fps", 0), ("frames", 59), ("seconds", 3), ("frames", 10**400), ("fps", 10**400)]:
         atomic_json(power, {**original, "features": {**original["features"], key: value}})
         with pytest.raises(PipelineError, match="features"):
             sequence.parse_timeline(timeline, tmp_path)
@@ -93,3 +93,15 @@ def test_feature_source_guards_and_audio_free_legacy(timeline, tmp_path):
     assert loaded.features.at(0.25)["bass"] == original["features"]["bass"][15]
     assert "bass" not in loaded.data["features"]
 
+
+def test_audio_at_exact_frame_does_not_mix_adjacent_samples(timeline, tmp_path):
+    path = tmp_path / "power.json"
+    samples = read_json(path)
+    bass = [float(i % 2) for i in range(60)]
+    samples["features"]["bass"] = bass
+    atomic_json(path, samples)
+    timeline["audio"]["offset_s"] = 0
+    binding = sequence.parse_timeline(timeline, tmp_path).features
+    assert [binding.at(i / 30)["bass"] for i in range(60)] == bass
+    assert binding.at(1 / 60)["bass"] == .5
+    assert binding.at(2)["bass"] == bass[-1]

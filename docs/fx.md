@@ -1140,6 +1140,7 @@ fx-timeline/0.1・0.2 のトップに次の配列を加える。Python ファイ
 - 光の 3 種は `pos` が必須。出力左上が原点で、既定の `norm` は 0〜1、`px` は `output` の原寸。縮小試写でも追従する。
   `color` は RGB の順で各 0〜255、`amt` は光の強さ（0〜10）。火花の `n` は本数（1〜10000）。火花と揺れに `seed` を使える。
   揺れは画面全体に掛かる。`amp` は短辺比、`hz` は周波数、`punch` は追加のズーム量。
+  `faces.json` の検品用の顔枠にも同じ揺れを反映する。任意の Python フックで行った変形は追跡しない。
 - ショットをつないだ後、配列順に `impact` を呼び、`final` フック、全体の `look` の順で仕上げる。宣言から外部コードを実行する機能はない。
 - `mv fx timeline plan timeline.json` と描画後の `timeline.json` で発火コマを確認する。
   `mv sheet RUN/timeline.mp4 --events RUN/timeline.json --kinds cues --out hits.png` で発火時だけ並べる。
