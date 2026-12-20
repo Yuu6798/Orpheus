@@ -82,6 +82,11 @@ def load(report, path, *, digest=None, frames=None):
     return {**raw, "shots": shots}
 
 
+def summary(result, out):
+    """単体で検出した場合と一覧と一緒に保存した場合で、同じ素材情報を返す。"""
+    return {"json": str(out), "cuts": len(result["cuts"]), "shots": len(result["shots"]), **result["video"]}
+
+
 def run(path, out=None, **options):
     if out is not None and (Path(out).suffix.lower() != ".json" or same_file(path) == same_file(out)):
         raise PipelineError("--out は入力と別の .json にしてください")
@@ -89,4 +94,4 @@ def run(path, out=None, **options):
     if out is None:
         return result
     atomic_json(out, result)
-    return {"json": str(out), "cuts": len(result["cuts"]), "shots": len(result["shots"]), **result["video"]}
+    return summary(result, out)

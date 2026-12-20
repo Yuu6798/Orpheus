@@ -923,6 +923,9 @@ uv run mv fx timeline render projects/fxtimeline/timeline.json     # timeline.mp
 uv run mv fx timeline new shots/01/shot.json shots/02/shot.json --starts 0,3.2 --duration 6.4 --out timeline.json   # spec の並びと始まりの秒から書く（描かない）
 ```
 
+`mv fx timeline render … --brief` は進捗を省き、`video`（作業フォルダー内なら相対パス）、`technical_pass`、`reused`、`interval`、`size` と **全件の** `warnings` を 1 行の JSON で返す。
+動画・記録・キャッシュの扱いは同じ。`run_dir` などが必要なときは `--brief` を外す。`mv --response-json` でも全項目を返す。
+
 `mv fx timeline new` は、ショットの spec（`mv fx quick` の shot.json など）を渡した順に、`--starts` の秒から次の始まりまで並べた timeline.json を書く（最後のショットは `--duration` まで）。
 spec と音（`--audio`）のパスは timeline.json のフォルダからの相対にする（フォルダの外は止める）。大きさ・fps の既定は最初の spec の output、crf の既定は 18。
 つなぎは、最初のショットが `--first`（cut か `black:秒`）、2 つ目からが `--transition`（cut・`xfade:秒`・`black:秒`）。

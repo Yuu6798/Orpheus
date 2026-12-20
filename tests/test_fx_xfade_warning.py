@@ -3,6 +3,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from fx_synth import run_cli
 
 from mv_pipeline import encode
 from mv_pipeline.fx import sequence
@@ -37,6 +38,30 @@ def test_eight_second_warning_in_plan_render_manifest_and_log(tmp_path):
     folder = Path(result["run_dir"])
     assert warning in read_json(folder / "manifest.json")["warnings"]
     assert warning in (folder / "render.log").read_text(encoding="utf-8")
+
+
+def test_brief_render_keeps_interval_video_and_warnings_on_reuse(tmp_path, monkeypatch):
+    pytest.importorskip("cv2")
+    monkeypatch.chdir(tmp_path)
+    frame = np.zeros((90, 160, 3), np.uint8)
+    encode.write_video(Path("source.mp4"), (frame for _ in range(216)), (160, 90), 24, 18, 216)
+    atomic_json(Path("timeline.json"), _timeline())
+    args = ("fx", "timeline", "render", "timeline.json", "--start", "7.9", "--duration", ".75", "--scale", ".125", "--brief")
+    code, brief, err = run_cli(*args)
+    assert code == 0 and not err, err
+    video = Path(brief["video"])
+    assert video.is_file() and not video.is_absolute()
+    assert brief["technical_pass"] and not brief["reused"] and brief["interval"]["frames"] == 18
+    assert any("xfade_camera_mismatch" in line for line in brief["warnings"])
+    code, cached, err = run_cli(*args)
+    assert code == 0 and not err and cached == {**brief, "reused": True}
+    code, response, err = run_cli("--response-json", *args)
+    assert code == 0, err
+    full = response["result"]
+    assert Path(full["run_dir"]).resolve() == video.parent.resolve()
+    assert Path(full["video"]).resolve() == video.resolve()
+    for key in ("technical_pass", "reused", "interval", "size", "warnings"):
+        assert full[key] == cached[key]
 
 
 def test_only_continuous_video_and_different_cameras(tmp_path):

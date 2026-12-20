@@ -3,6 +3,8 @@
 未知の動画は `mv sheet pv.mp4 --cuts auto --guides --units px --out centers.png` で各カットの中央を並べる。
 `--cuts auto` は [mv inspect cuts](inspect.md) の既定値で候補を抽出し、シートの JSON にも残す。
 この場合は `cuts.video` に元の寸法と色タグも残る。[既存動画の再仕上げ](recipes/video-refinish.md)で演出の位置を決めるときに使える。
+カット表も使うなら `--cuts auto --cuts-out cuts.json` で同時に保存する。検出は 1 回。`--out` と同じフォルダーで、一覧の記録（上の例では `centers.json`）とは別の名前にする。
+この場合、一覧の `cuts` には別ファイルのパスと SHA-256 が入り、端末では `cut_report` に素材情報が出る。`--brief` でも元の寸法・コマ数・fps・色タグを確認できる。
 別途抽出した `--cuts cuts.json` も使える。動画 1 本用で `--at`・`--events` と併用しない。
 `--guides` は一覧画像（比較・連番も可）に元のコマの 10% 刻みで座標を重ねる。`--units norm`（既定）は 0〜1、
 `--units px` は元の画素。`--crop` や縮小をしても左上の原点と目盛りは元のコマを基準にする。

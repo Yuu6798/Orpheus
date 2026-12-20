@@ -29,6 +29,12 @@ def to_linear(u8):
     return _DECODE_LUT[u8]
 
 
+def video_to_linear(rgb):
+    """動画の板（uint8 RGB）専用。to_linear と同じ表を、カメラ補間で使う OpenCV で引く。"""
+    import cv2
+    return cv2.LUT(rgb, _DECODE_LUT)
+
+
 def color_to_linear(rgb255):
     """[r, g, b] (0-255 sRGB) → float32 線形 (3,)。"""
     return _srgb_to_linear(np.asarray(rgb255, dtype=np.float64) / 255.0).astype(np.float32)

@@ -1,29 +1,34 @@
 # 既存の動画を背景にして仕上げ直す
 
-**正しい BT.601 系または BT.709 の行列で記録された通常の SDR 映像なら、元の MP4 を直接使う。** 色タグを統一するためだけの中間 MP4 を作ると、余計に一度圧縮される。
+**行列が正しい BT.601 系・BT.709 の SDR 動画は直接使う。** 色タグを揃えるだけの再圧縮を省ける。
 
-この例は既存の映像に 5.2 秒から 0.4 秒だけ光の輪を足す。カットが多くても、再生順を変えなければ動画は **1 ショット** でよい。全編を仕上げるときと、変更区間の外を保つときの手順を下で分けた。
+例では 5.2 秒から 0.4 秒間、光の輪を足す。再生順が同じなら、何カットあっても **1 ショット** でよい。
 
 ## 1. カットの位置と色タグを調べる
 
-作業フォルダー `P` に元動画のコピー `source.mp4` を置く。動画は設定ファイルと同じフォルダーか、その下に置く。カット抽出と座標一覧は基本環境だけで使える。
-描画や色変換には `fx` が必要。未導入ならリポジトリのルートで `uv sync --locked --inexact --extra fx` を実行する。`--inexact` で他の用途のパッケージを残す。
+動画を設定と同じフォルダーかその下にコピーする（例 `P/source.mp4`）。カット抽出と一覧作成は基本環境で動く。
+描画・色変換用の `fx` がなければルートで `uv sync --locked --inexact --extra fx` を実行する（他のパッケージも残る）。
 配布版では `uv run --no-sync mv` を `orpheus-mv` に読み替える。
 
 ```sh
-uv run --no-sync mv inspect cuts P/source.mp4 --out P/cuts.json
-uv run --no-sync mv sheet P/source.mp4 --cuts P/cuts.json --guides --units norm --out P/centers.png
+uv run --no-sync mv sheet P/source.mp4 --cuts auto --cuts-out P/cuts.json --guides --out P/centers.png --brief
 ```
 
-- `cuts.json` の `video` に元の `width`・`height`（回転後）、表示時刻から求めた `fps` と `frames`、色タグがある。`method.size` は検出用の縮小寸法。`cuts[].frame` は次のカットの最初のコマ（0 始まり）、`time_s` は秒。候補は `centers.png` で確かめる。緩い切り替えは見逃し、閃光も拾う。
-- 明滅や激しい動きで 1〜2 コマの候補が多すぎるときは、`uv run --no-sync mv inspect cuts P/source.mp4 --min-frames 6 --out P/cuts.json` で最小ショット長を 6 コマにしてから、上の `mv sheet` に `--cuts P/cuts.json` を渡す。意図した短いカットも省かれうるので、絞り込んだ候補を一覧で確認する。
-- 座標だけ見たい場合は `uv run --no-sync mv sheet P/source.mp4 --cuts auto --guides --out P/centers.png` でもよい。中央と演出の時刻で被写体が動くときは `--cuts auto` を `--at 5.2 5.4` に替える。
-- `video.matrix` が `smpte170m` / `bt470bg` は BT.601 系、`bt709` は BT.709。前者は OpenCV、後者は FFmpeg に行列を指定して読む。行列と原色・伝達特性は別。タグなし・誤記・HDR などは見た目や素材の仕様を先に確認する。`null` や `unknown` は判定できなかった値。
-- 可変 fps で抽出できない、または別途 BT.709・固定 fps の中間素材が必要な場合は [mv fx clips](../fx.md#クリップの下ごしらえmv-fx-clips) の `normalize_bt709` を検討する。SDR の YUV 用で映像だけを変換する。**変換後の動画でカットを取り直す**。元と同じ秒でもコマ番号や SHA-256 は変わりうる。
+- カット表と一覧は同じフォルダーに別名で保存。`--brief` と `cuts.json` の `video` に回転後の元寸法、fps、コマ数、色タグが出る。`method.size` は検出用の縮小寸法。
+- `cuts[].frame` は次のカットの先頭（0 始まり）、`time_s` は秒。閃光の誤検出や緩い切り替えの見逃しは `centers.png` で確認。被写体が動くなら `--cuts auto --cuts-out P/cuts.json` を `--at 5.2 5.4` に替える。
+- `video.matrix` の `smpte170m` / `bt470bg` は BT.601 系（OpenCV）、`bt709` は BT.709（FFmpeg で行列指定）。原色・伝達特性は別。未判定（`null`、`unknown`）、誤記、HDR は素材の仕様と見た目を確認する。
+- 可変 fps で抽出できない場合や規格統一が必要な場合は [mv fx clips](../fx.md#クリップの下ごしらえmv-fx-clips) の `normalize_bt709` を検討する（SDR の YUV 映像のみ）。コマ番号や SHA-256 が変わりうるので **変換後にカットを取り直す**。
+
+明滅や激しい動きで 1〜2 コマの候補が多い場合だけ、最小ショット長で絞る（例は 6 コマ）。意図した短いカットも省かれうるので一覧で確認する。
+
+```sh
+uv run --no-sync mv inspect cuts P/source.mp4 --min-frames 6 --out P/cuts.json
+uv run --no-sync mv sheet P/source.mp4 --cuts P/cuts.json --guides --out P/centers.png
+```
 
 ## 2. 動画を直接指定する
 
-次を `P/timeline.json` として保存。例は 1280 × 720、30 fps、450 コマ。`output` の寸法と fps は `video` から、`duration_s` は `shots` の最後の `end_s`（コマ数 ÷ fps）から写す。端数を丸めず、効果は尺の中に置く。
+次を `P/timeline.json` に保存。`output` に `video` の寸法と fps、`duration_s` に最後の `shots[].end_s`（コマ数 ÷ fps）を丸めず写す。演出は尺内に収める。
 
 ```json
 {
@@ -35,7 +40,7 @@ uv run --no-sync mv sheet P/source.mp4 --cuts P/cuts.json --guides --units norm 
 }
 ```
 
-`pos` は出力画面の左上が [0, 0]、右下が [1, 1]。この例は拡縮・移動なしなので元の目盛りを使える。パンやズームを掛けたら、描画後の座標で合わせ直す。`mv fx timeline new` は静止画用のショット設定を受け取るため、ここでは使わない。
+`pos` は出力の左上が [0, 0]、右下が [1, 1]。元の目盛りを使い、パンやズーム時は描画後に合わせ直す。静止画用の `mv fx timeline new` は不要。
 
 ```sh
 uv run --no-sync mv fx timeline plan P/timeline.json
@@ -43,14 +48,14 @@ uv run --no-sync mv fx timeline plan P/timeline.json
 
 ## 3. 全編を書き出すか、区間で保存するかを選ぶ
 
-**A. 全編をまとめて仕上げる**。描画結果の `technical_pass` と `warnings` を読み、`video` に表示されたファイルを下の `FULL/timeline.mp4` に当てる。比較用の `--at` は動画内の秒。`timeline.json` は入力と描画先で役割が違うので上書きしない。
+**A. 全編を仕上げる**。`technical_pass` と `warnings` を確認し、`FULL/timeline.mp4` に `video` の値を使う。`--at` は動画内の秒。出力の `timeline.json` で入力を上書きしない。
 
 ```sh
-uv run --no-sync mv fx timeline render P/timeline.json --quiet
+uv run --no-sync mv fx timeline render P/timeline.json --brief
 uv run --no-sync mv sheet P/source.mp4 --with FULL/timeline.mp4 --at 5.1 5.3 5.5 5.7 --out P/check.png
 ```
 
-**B. 後から 5〜6 秒だけ差し替えたい**。初版から同じ境界で別々に描き、3 本と設定を保存する。例は 30 fps で [0, 150)、[150, 180)、[180, 450)。境界はコマに合わせ、`--start` は先頭コマ ÷ fps、`--duration` は区間のコマ数 ÷ fps。最後は `--duration` を省くと曲末まで。演出の `at` は全編での秒のまま。
+**B. 5〜6 秒だけ差し替える**。初版から 3 区間と設定を保存する。境界はコマに合わせる（例は 30 fps、450 コマ）。`--start` は先頭コマ ÷ fps、`--duration` はコマ数 ÷ fps（省略で曲末まで）。演出の `at` は全編の秒を保つ。
 
 ```sh
 uv run --no-sync mv fx timeline render P/timeline.json --start 0 --duration 5 --quiet
@@ -58,7 +63,7 @@ uv run --no-sync mv fx timeline render P/timeline.json --start 5 --duration 1 --
 uv run --no-sync mv fx timeline render P/timeline.json --start 6 --quiet
 ```
 
-修正時は入力を `P/revised.json` に複製して `pos` などを変更し、中央の 1 本だけ描き直す。`HEAD` と `TAIL` は初版の前後、`MID` は描き直した区間の `run_dir` に置き換える。パスに空白があれば引用符で囲む。
+入力を `P/revised.json` に複製して `pos` を直す。`HEAD` と `TAIL` には初版の前後、`MID` には修正版の `run_dir` を使う。空白を含むパスは引用符で囲む。
 
 ```sh
 uv run --no-sync mv fx timeline render P/revised.json --start 5 --duration 1 --quiet
@@ -66,16 +71,16 @@ uv run --no-sync mv deliver join HEAD/timeline.mp4 MID/timeline.mp4 TAIL/timelin
 uv run --no-sync mv sheet P/revised.mp4 --at 4.97 5 5.3 5.97 6 --out P/seams.png
 ```
 
-この例のように個別の `timeline.mp4` を渡すときは、前後の順序、寸法、fps、符号化条件、各区間と合計のコマ数を自分でも確認する。ファイル名による連続範囲の検査は `seg_最初_終わり.mp4` 用。余韻やフェード、カメラ移動が境界をまたぐなら、影響する区間をすべて描き直す。
+順序、寸法、fps、符号化条件、各区間と全体のコマ数を確認する。名前からの連続性検査は `seg_最初_終わり.mp4` 用。余韻・フェード・カメラ移動が境界をまたげば、影響する全区間を描き直す。
 
 ## 4. 音と比較の基準を確認する
 
-`video.path` は映像だけを使う。音も必要なら A の映像 1 本または B の 3 本を [mv deliver join](../deliver.md) に渡すときに `--audio P/music.wav` を付け、全体に一度だけ音を付ける。元動画に音声があれば `--audio P/source.mp4` も使える。音は AAC で再符号化され、既定では頭と末尾にフェードが掛かる。既に音を処理済みなら `--fade-in 0 --fade-out 0` を検討する。
+`video.path` は映像のみ。音は [mv deliver join](../deliver.md) で A の 1 本か B の 3 本にまとめて付ける。`--audio P/music.wav`（元の音なら `--audio P/source.mp4`）で AAC に再符号化する。既定の前後フェードが不要なら `--fade-in 0 --fade-out 0`。
 
 | 比較するもの | 変わる範囲 |
 | --- | --- |
-| 符号化前の同じタイムラインで、この輪だけを変更 | 効果の有効範囲内。例では 156〜167 コマ。光量や丸めにより差がないコマもありうる |
-| A の変更前後を H.264 にして復号した画素 | 予測や圧縮量の配分で、変更した範囲の前後にも差が出うる。差の広さは映像と設定次第 |
-| B の同じ分割で中央を交換し、映像を再符号化せず結合した前後の復号画素 | 独立に符号化した互換な前後の区間をそのまま再利用すれば、その区間の画素を保持できる。中央の同じ区間内では輪の外にも差が出うる |
+| 符号化前に輪だけを変更 | 156〜167 コマの範囲内。光量や丸めで差がないコマもある |
+| A を H.264 で再符号化して復号 | 予測や圧縮量の配分で前後にも差が出うる。広さは映像と設定次第 |
+| B の中央を交換し、再符号化せず結合して復号 | 独立に符号化した互換な前後の区間を再利用すれば、その画素を保てる。中央の区間内は輪の外にも差が出うる |
 
-比較元は **同じ分割で作った初版**。任意の完成 MP4 を秒で切るだけでは独立に復号できるとは限らない。元動画そのもの、通しで作った版、音声やコンテナを含むファイル全体の一致は保証しない。目視用の一覧だけでは全コマ一致の証明にもならない。
+B の比較元は **同じ分割で作った初版**。完成 MP4 の秒指定の切り出しは独立に復号できないことがある。元動画や通し版、音声・コンテナまでの一致は保証しない。一覧だけでは全コマ一致も証明できない。

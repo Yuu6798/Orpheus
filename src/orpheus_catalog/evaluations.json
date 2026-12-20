@@ -7892,6 +7892,240 @@
         "作品採用、主観画質、制作時間とトークン消費量の変化"
       ],
       "source": "docs/evaluations.md の「既存動画の再仕上げ」。映像・音声は同梱しない。"
+    },
+    {
+      "id": "eval.video.refinish_efficiency.2026-12-21",
+      "date": "2026-12-21",
+      "recorded_on": "2026-12-21",
+      "kind": "static_proxy",
+      "question": "既存動画のカット確認から描画後の比較表まで、同じ成果物と注意を保って処理時間とテキストの入出力を減らせるか。",
+      "targets": [
+        "workflow.video_refinish",
+        "mv.inspect.cuts",
+        "mv.sheet",
+        "mv.fx.timeline.plan",
+        "mv.fx.timeline.render"
+      ],
+      "design": "02a3f786 の5コマンドと、同じ素材・設定でカット表同時保存と描画の --brief を使う4コマンド。Windows、同じ Python 環境、各条件1組の予備運転後に8組。順序を交替し毎回新しい場所へ出力。秒はプロセス起動込みの合計。トークンは作業パスと実行IDを揃えた mv コマンド・標準出力・標準エラーを o200k_base で数えた。",
+      "results": [
+        {
+          "metric": "standard_seconds",
+          "label": "固定カメラ。作成時間",
+          "unit": "秒",
+          "stat": "median",
+          "n": 8,
+          "without": 20.140279,
+          "with": 9.9299605,
+          "pairs": [
+            {
+              "without": 18.336687,
+              "with": 9.540158
+            },
+            {
+              "without": 20.984531,
+              "with": 10.958407
+            },
+            {
+              "without": 19.733,
+              "with": 10.209675
+            },
+            {
+              "without": 19.252435,
+              "with": 9.605853
+            },
+            {
+              "without": 21.035028,
+              "with": 9.911501
+            },
+            {
+              "without": 21.432856,
+              "with": 10.450013
+            },
+            {
+              "without": 20.547558,
+              "with": 9.94842
+            },
+            {
+              "without": 18.659815,
+              "with": 9.187273
+            }
+          ]
+        },
+        {
+          "metric": "standard_short_path_text",
+          "label": "固定カメラ。コマンドと応答の文字量",
+          "unit": "トークン",
+          "stat": "median",
+          "n": 8,
+          "without": 692.0,
+          "with": 380.0
+        },
+        {
+          "metric": "pan_seconds",
+          "label": "パンとズーム。作成時間",
+          "unit": "秒",
+          "stat": "median",
+          "n": 8,
+          "without": 22.1467595,
+          "with": 17.550432,
+          "pairs": [
+            {
+              "without": 22.721236,
+              "with": 16.685523
+            },
+            {
+              "without": 23.504058,
+              "with": 17.896823
+            },
+            {
+              "without": 21.151024,
+              "with": 18.359509
+            },
+            {
+              "without": 20.352426,
+              "with": 15.469546
+            },
+            {
+              "without": 20.348172,
+              "with": 18.493633
+            },
+            {
+              "without": 21.924733,
+              "with": 17.324979
+            },
+            {
+              "without": 22.530724,
+              "with": 16.989032
+            },
+            {
+              "without": 22.368786,
+              "with": 17.775885
+            }
+          ]
+        },
+        {
+          "metric": "pan_short_path_text",
+          "label": "パンとズーム。コマンドと応答の文字量",
+          "unit": "トークン",
+          "stat": "median",
+          "n": 8,
+          "without": 692.0,
+          "with": 380.0
+        },
+        {
+          "metric": "flash_seconds",
+          "label": "短いカット。作成時間",
+          "unit": "秒",
+          "stat": "median",
+          "n": 8,
+          "without": 8.5633235,
+          "with": 6.862949,
+          "pairs": [
+            {
+              "without": 8.352229,
+              "with": 6.214018
+            },
+            {
+              "without": 9.604007,
+              "with": 8.043819
+            },
+            {
+              "without": 8.039114,
+              "with": 7.387843
+            },
+            {
+              "without": 7.546855,
+              "with": 6.233985
+            },
+            {
+              "without": 9.575657,
+              "with": 7.248999
+            },
+            {
+              "without": 8.774418,
+              "with": 6.893931
+            },
+            {
+              "without": 9.681613,
+              "with": 6.831967
+            },
+            {
+              "without": 6.900003,
+              "with": 5.885744
+            }
+          ]
+        },
+        {
+          "metric": "flash_short_path_text",
+          "label": "短いカット。コマンドと応答の文字量",
+          "unit": "トークン",
+          "stat": "median",
+          "n": 8,
+          "without": 690.0,
+          "with": 384.0
+        },
+        {
+          "metric": "hook_seconds",
+          "label": "音連動とクロスフェード。作成時間",
+          "unit": "秒",
+          "stat": "median",
+          "n": 8,
+          "without": 10.143205,
+          "with": 7.711114,
+          "pairs": [
+            {
+              "without": 10.275773,
+              "with": 7.903295
+            },
+            {
+              "without": 10.010637,
+              "with": 8.253121
+            },
+            {
+              "without": 10.520072,
+              "with": 7.794636
+            },
+            {
+              "without": 9.436685,
+              "with": 7.162468
+            },
+            {
+              "without": 9.593906,
+              "with": 7.627592
+            },
+            {
+              "without": 10.304361,
+              "with": 7.607481
+            },
+            {
+              "without": 10.326531,
+              "with": 9.02831
+            },
+            {
+              "without": 9.801524,
+              "with": 7.01799
+            }
+          ]
+        },
+        {
+          "metric": "hook_short_path_text",
+          "label": "音連動とクロスフェード。コマンドと応答の文字量",
+          "unit": "トークン",
+          "stat": "median",
+          "n": 8,
+          "without": 1081.0,
+          "with": 711.0
+        }
+      ],
+      "headline": "合成動画の4条件で作成時間の中央値が19.9〜50.7%、作業パスと実行IDを揃えたコマンド・応答が34.2〜45.1%減少。動画と一覧は全32組で一致。",
+      "limitations": [
+        "合成のSDR動画3本、設定4通り。同じ端末でも負荷により逆転することがある。",
+        "短い応答は明示指定時の値。従来の引数のままでは端末出力は短くならない。"
+      ],
+      "not_measured": [
+        "素材や設定の作成時間、目視や判断の時間、モデルの実トークン消費、主観画質"
+      ],
+      "source": "docs/evaluations.md の「既存動画の再仕上げにかかる時間と入出力」。"
     }
   ]
 }

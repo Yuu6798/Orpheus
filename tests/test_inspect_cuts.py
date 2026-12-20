@@ -134,6 +134,64 @@ def test_auto_shares_one_strict_full_scan(pv, tmp_path, monkeypatch):
     assert len(record["cells"]) == 37
 
 
+def test_save_auto_report_matches_separate_commands(pv, tmp_path, monkeypatch, capsys):
+    from mv_pipeline import cli
+    from mv_pipeline.fx import probe
+
+    monkeypatch.chdir(tmp_path)
+    path = pv[0]
+    report = "P/cuts.json"  # Windows でも --cuts で渡したときと同じ区切りを残す
+    out = Path("P/centers.png")
+    args = ["sheet", str(path), "--guides", "--out", str(out), "--cuts"]
+    code, separate, err = run_cli("inspect", "cuts", path, "--out", report)
+    assert code == 0, err
+    code, sheet_info, err = run_cli(*args, report)
+    assert code == 0, err
+    files = [Path(report), out, out.with_suffix(".json")]
+    expected = [p.read_bytes() for p in files]
+    for p in files:
+        p.unlink()
+    monkeypatch.setattr(probe, "decode", lambda *args: pytest.fail("redundant count-only decode"))
+    both = [*args, "auto", "--cuts-out", report, "--brief"]
+    assert cli.main(both) == 0
+    text = capsys.readouterr().out
+    assert all(s in text for s in ("centers.png", "cuts.json", "37 ショット", "160x90", "360 コマ", "24", "matrix=bt709"))
+    assert [p.read_bytes() for p in files] == expected
+    assert len(cuts.load(report, path)["shots"]) == 37
+    code, response, err = run_cli("--response-json", *both)
+    assert code == 0 and response["result"] == {**sheet_info, "cut_report": separate}, err
+    assert [p.read_bytes() for p in files] == expected
+
+
+def test_save_auto_rejects_conflicts_and_restores_all_outputs(pv, tmp_path, monkeypatch):
+    from mv_pipeline import publish
+
+    out = tmp_path / "centers.png"
+    meta, report = out.with_suffix(".json"), tmp_path / "cuts.json"
+    original = {path: path.name.encode() for path in (out, meta, report)}
+    for path, data in original.items():
+        path.write_bytes(data)
+    for cuts_arg, dest in (("auto", meta), ("auto", tmp_path / "CENTERS.JSON"),
+                           ("auto", tmp_path / "data.txt"), ("auto", tmp_path / "sub/cuts.json"),
+                           (str(report), report), (None, report)):
+        with pytest.raises(PipelineError, match="--cuts-out"):
+            sheet.build(pv[0], out, cuts=cuts_arg, cuts_out=dest)
+    for args in (("--out", out, "--with", pv[0]), ("--out", tmp_path / "rows.mp4")):
+        code, _, err = run_cli("sheet", pv[0], "--cuts-out", report, *args)
+        assert code != 0 and "--cuts" in err
+    replace = publish.os.replace
+
+    def fail_last(src, dst):
+        if Path(dst) == meta:
+            raise OSError("cannot publish sheet record")
+        replace(src, dst)
+
+    monkeypatch.setattr(publish.os, "replace", fail_last)
+    with pytest.raises(OSError, match="cannot publish"):
+        sheet.build(pv[0], out, cuts="auto", cuts_out=report)
+    assert {p: p.read_bytes() for p in original} == original
+
+
 def test_cut_metadata_uses_decoded_size_and_exact_rate_and_old_reports_still_load(pv, tmp_path, monkeypatch):
     path, _ = pv
     rate = 24000 / 1001

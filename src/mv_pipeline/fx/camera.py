@@ -233,9 +233,14 @@ def is_identity(matrix, tolerance=1e-6):
     return bool(np.all(np.abs(matrix - np.array([[1, 0, 0], [0, 1, 0]], dtype=np.float32)) < tolerance))
 
 
+def can_skip_warp(img, matrix, size):
+    """source の板は恒等行列でも出力と大きさが違うことがある。"""
+    return img.shape[1] == size[0] and img.shape[0] == size[1] and is_identity(matrix)
+
+
 def warp(img, matrix, size, border=cv2.BORDER_REPLICATE):
     """img を matrix で変換する。恒等で大きさも同じならコピーせずそのまま返す（ビット単位で同じ。source の板は出力と大きさが違う）。"""
-    if is_identity(matrix) and img.shape[1] == size[0] and img.shape[0] == size[1]:
+    if can_skip_warp(img, matrix, size):
         return img
     return cv2.warpAffine(img, matrix, size, flags=cv2.INTER_LINEAR, borderMode=border)
 

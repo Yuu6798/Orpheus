@@ -1,4 +1,5 @@
 """mv fx（実験的な演出エンジン。docs/fx.md）の組み立てと処理。"""
+import json
 from pathlib import Path
 
 from ..io import PipelineError
@@ -185,6 +186,7 @@ def _fx_parser(commands):
     render.add_argument("--force", action="store_true", help="render again even if an identical run exists")
     render.add_argument("--quiet", action="store_true", help="do not report progress on stderr")
     render.add_argument("--hooks", type=Path, help="effects hooks (Python: prepare, shot, final). Runs only when given here")
+    render.add_argument("--brief", action="store_true", help="print compact JSON with the video, interval, status and all warnings, without progress")
     plan = steps.add_parser("plan", help="print the shots and transitions with their times and nearest beats")
     plan.add_argument("timeline", type=Path)
     new = steps.add_parser("new", help="write an fx-timeline/0.2 from shot specs (for example mv fx quick's shot.json) and their "
@@ -202,6 +204,15 @@ def _fx_parser(commands):
     new.add_argument("--audio-offset", type=float, help="second in the audio that plays at the timeline's 0 second")
     new.add_argument("--force", action="store_true", help="overwrite a timeline.json that differs (for example one edited by hand)")
     new.add_argument("--json", action="store_true", help="print the full summary as JSON (default: a few lines)")
+
+
+def _brief_timeline(result):
+    """動画の場所は一度だけ示す。検査結果と注意は省かない。"""
+    video = Path(result["video"])
+    cwd = Path.cwd()
+    path = video.relative_to(cwd) if video.is_relative_to(cwd) else video
+    summary = {k: result[k] for k in ("technical_pass", "reused", "interval", "size", "warnings")}
+    return json.dumps({"video": str(path), **summary}, ensure_ascii=False, separators=(",", ":"))
 
 
 def fx_command(args):
@@ -239,8 +250,9 @@ def fx_command(args):
         _require_fx()
         if args.timeline_command == "demo":
             return sequence.demo(args.dir, args.width, args.height, args.duration, args.fps)
-        return sequence.render_run(args.timeline, args.out, args.start, args.duration, args.scale, args.force, _progress, args.quiet,
-                                   args.hooks)
+        result = sequence.render_run(args.timeline, args.out, args.start, args.duration, args.scale, args.force,
+                                     None if args.brief else _progress, args.quiet or args.brief, args.hooks)
+        return _brief_timeline(result) if args.brief else result
     if command == "draft-copy":
         from ..fx.draft_copy import copy_draft
         return copy_draft(args.work, args.out, notes=args.note, tools=args.tool, skipped=args.skipped,
