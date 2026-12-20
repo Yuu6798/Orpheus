@@ -79,6 +79,21 @@ details{margin-top:12px}summary{cursor:pointer;color:#c5d6ed}footer{margin-top:1
 </div>
 <footer>端末内での確認用 ｜ コマ番号は 0 始まり ｜ 数値は各コマでの比較。動作を揃える時間伸縮は行っていません。</footer>
 </main>
+<script id="landmark-coordinates">
+"use strict";
+// The movie can be letterboxed and CSS-scaled. Both directions use pixel centres.
+function canvasPoint(layout,side,pixels,[x,y]){
+  const [pw,ph]=layout.panel, [w,h]=layout.images[side];
+  return [side*pw+(pw-w)/2+(x+.5)*w/pixels[0],layout.top+(ph-h)/2+(y+.5)*h/pixels[1]];
+}
+function referenceClick(layout,pixels,rect,clientX,clientY){
+  const [pw,ph]=layout.panel,[w,h]=layout.images[0];
+  const x=((clientX-rect.left)*layout.size[0]/rect.width-(pw-w)/2)/w;
+  const y=((clientY-rect.top)*layout.size[1]/rect.height-layout.top-(ph-h)/2)/h;
+  if(x<0||x>=1||y<0||y>=1)return null;
+  return [x,y].map((v,j)=>Math.round(Math.max(0,v*pixels[j]-.5)*1000)/1000);
+}
+</script>
 <script>
 "use strict";
 const d=__COMPARISON__;
@@ -116,8 +131,7 @@ function updateEditor(){
     (original?"　フロー "+(original[6]?.toFixed(2)??missing)+" / 検出 "+(original[7]?.toFixed(2)??missing):"");
   const point=entry||original;
   if(!point||!["visible","weak"].includes(point[2]))return;
-  const [pw,ph]=layout.panel,[w,h]=layout.images[0];
-  const x=(pw-w)/2+(point[3]+.5)*w/d.pixels[0],y=layout.top+(ph-h)/2+(point[4]+.5)*h/d.pixels[1];
+  const [x,y]=canvasPoint(layout,0,d.pixels,point.slice(3,5));
   pen.strokeStyle=entry?a:b;pen.lineWidth=3;pen.setLineDash(entry?[]:[6,4]);
   pen.beginPath();pen.arc(x,y,17,0,Math.PI*2);pen.stroke();pen.setLineDash([]);
 }
@@ -125,12 +139,12 @@ function pose(){
   pen.clearRect(0,0,layer.width,layer.height);
   if(media&&!markers){updateEditor();return}
   d.tracks.forEach((tracks,side)=>{
-    const [pw,ph]=layout.panel,[w,h]=layout.images[side], [nx,ny]=side?d.model.pixels:d.pixels;
-    const left=side*pw+(pw-w)/2, top=layout.top+(ph-h)/2, p={};
+    const pixels=side?d.model.pixels:d.pixels, p={};
     for(const [key,track] of Object.entries(tracks)){
-      const v=track[i];
-      if(side===0&&edit.open&&pending.has(tag(i,key)))continue;
-      if(v)p[key]=[left+(v[0]+.5)*w/nx,top+(v[1]+.5)*h/ny];
+      const update=side===0&&edit.open&&pending.get(tag(i,key));
+      if(update&&update[2]!=="visible")continue;
+      const v=update?update.slice(3,5):track[i];
+      if(v)p[key]=canvasPoint(layout,side,pixels,v);
     }
     const root=d.report.leg_root, color=colors[side];
     function chain(keys){
@@ -313,11 +327,8 @@ if(d.review){
   };
   layer.onclick=e=>{
     if(!edit.open||running||video.seeking||!media)return;
-    const rect=layer.getBoundingClientRect(),[pw,ph]=layout.panel,[w,h]=layout.images[0];
-    const x=((e.clientX-rect.left)*layer.width/rect.width-(pw-w)/2)/w;
-    const y=((e.clientY-rect.top)*layer.height/rect.height-layout.top-(ph-h)/2)/h;
-    if(x<0||x>=1||y<0||y>=1)return;
-    const pt=[x,y].map((v,j)=>Math.max(0,v*d.pixels[j]-.5).toFixed(3));
+    const pt=referenceClick(layout,d.pixels,layer.getBoundingClientRect(),e.clientX,e.clientY);
+    if(!pt)return;
     pending.set(tag(i,joint.value),[i,joint.value,"visible",...pt,"viewer"]);pose();
   };
   $("#hide").onclick=()=>{
