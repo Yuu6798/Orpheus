@@ -60,6 +60,21 @@ def valid_time(value):
     return type(value) in (int, float) and 0 <= value <= 1e12 and math.isfinite(value)
 
 
+def _compact(text):
+    """Ignore spacing when matching a lyric line to its word tokens."""
+    return "".join(ch for ch in text if not ch.isspace())
+
+
+def _silent_token(word):
+    """Space-only tokens are rests. They do not need a reading or a positive duration."""
+    reading = word.get("reading", word["text"])
+    if isinstance(reading, list):
+        return not reading
+    if reading is None:
+        return not _compact(word["text"])
+    return isinstance(reading, str) and not _compact(reading) and not _compact(word["text"])
+
+
 def _weighted_edges(weights, count, start, end):
     """Apportion an existing word interval by relative note lengths."""
     if (not isinstance(weights, list) or len(weights) != count
@@ -108,7 +123,7 @@ def draft(lines, *, snap=None):
             if not isinstance(words, list) or not all(
                     isinstance(w, dict) and isinstance(w.get("text"), str) for w in words):
                 raise ValueError(f"line {i}: invalid words")
-            if "".join(w["text"] for w in words) != row["text"]:
+            if _compact("".join(w["text"] for w in words)) != _compact(row["text"]):
                 flag("text_mismatch")
             interpolated = row.get("interpolated_words", [])
             if not isinstance(interpolated, list):
@@ -118,6 +133,9 @@ def draft(lines, *, snap=None):
                 start = word.get("t")
                 next_t = words[j].get("t") if j < len(words) else row.get("end")
                 end = word.get("end", next_t)
+                if _silent_token(word):
+                    # Keep the token in review, but do not invent mora or block on a rest.
+                    continue
                 if j - 1 in interpolated:
                     flag("interpolated", j, blocking=False)
                 if "end" not in word:

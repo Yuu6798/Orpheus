@@ -256,12 +256,13 @@ class _VideoReader(probe.RawFrames):
     コマは復号順にそのまま（-fps_mode passthrough。probe.decode の数え方と同じ）。タグが bt709 の動画は行列を指定して読む
     （dance / inspection と同じ。指定しないと swscale の既定の BT.601 で色が変わる）。"""
 
-    def __init__(self, path, size, pix_fmt, matrix=None, start=0):
+    def __init__(self, path, size, pix_fmt, matrix=None, start=0, *, first_video=False):
         width, height = size
         channels = 4 if pix_fmt == "rgba" else 3
         scale = ((f"trim=start_frame={int(start)}," if start else "")      # first_frame: 復号順の start コマ目から
                  + "scale=iw:ih:flags=bicubic+accurate_rnd+full_chroma_int" + (":in_color_matrix=bt709" if matrix == "bt709" else ""))
-        super().__init__(path, (height, width, channels), ["-fps_mode", "passthrough"], scale, pix_fmt)
+        mapping = ["-map", "0:v:0"] if first_video else []
+        super().__init__(path, (height, width, channels), [*mapping, "-fps_mode", "passthrough"], scale, pix_fmt)
 
 
 def _base_frames(base, n_frames):

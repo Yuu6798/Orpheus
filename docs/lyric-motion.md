@@ -70,6 +70,10 @@ uv run mv lyric-motion examples/lyric-motion/timing.json --font path/to/Japanese
   返り値の `layout.moves` に変更した行（0始まり）と移動量、新しい組み方向を残す。`protected_frames` は有効な枠があったコマ数。
   PNG を `mv overlay` で重ね、`mv gate check` と目視で確認する。配信画面の操作ボタンや文字の読みやすさは別途確認する。
 
+## 画面外にはみ出した字形
+
+描画後に、縁と残像を含む各字形の外接枠がキャンバスの上下左右からはみ出していないかを機械的に調べます。はみ出しがあれば標準エラーに警告を出し、`clipping.json` と返り値の `clipping` にコマ・行・文字・外接枠・はみ出した辺を残します。連番の書き出し自体は続けます。`overlay` の `technical_pass` は形式の検査であり、このはみ出しの有無とは別です。読みやすさや採否は判定しません。
+
 ## 別の描画へ渡す
 
 ```python

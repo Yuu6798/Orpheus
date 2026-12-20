@@ -63,20 +63,32 @@ def _ffmpeg(arguments):
     return run_captured(argv)
 
 
-def inspect(path):
-    """ストリームの構造 {"video": {…} | None, "audio": {…} | None}。映像が読めなければ PipelineError。"""
+def inspect(path, *, decoded_size=False):
+    """ストリームの構造。decoded_size は先頭映像の自動回転を反映した復号後の寸法を返す。"""
     path = Path(path)
     if not path.is_file():
         raise PipelineError(f"動画が見つかりません: {path.name}")
-    text = _ffmpeg(["-i", str(path)]).stderr  # 出力先なしの -i は終了コード 1 で、構造だけを stderr に出す
+    args = ["-i", str(path)]
+    if decoded_size:
+        args.extend(["-map", "0:v:0", "-frames:v", "1", "-f", "null", "-"])
+    result = _ffmpeg(args)
+    text = result.stderr  # 出力先なしの -i は終了コード 1 で、構造だけを stderr に出す
+    displayed = None
+    if decoded_size:
+        # Read FFmpeg's output dimensions, not the encoded size or a version-specific rotation tag.
+        text, _, output = text.rpartition("\nOutput #0,")
+        displayed = _VIDEO.search(output)
+        if result.returncode or not text or not displayed:
+            raise PipelineError(f"復号後の動画サイズを確認できません。回転を画素に反映して書き出してください: {path.name}")
     video, audio = _VIDEO.search(text), _AUDIO.search(text)
     if not video:
         streams = [ln.strip() for ln in text.splitlines() if "Stream #" in ln]
         raise PipelineError(f"映像ストリームを読み取れません ({path.name}): {'; '.join(streams) or text.strip()[-300:]}")
     line = text[video.start():text.find("\n", video.start())]
     rate = _FPS.search(line) or _TBR.search(line)
-    info = {"video": {"codec": video["codec"], "pix_fmt": video["pix"], "width": int(video["w"]),
-                      "height": int(video["h"]), "fps": float(rate["fps"]) if rate else None,
+    size = displayed or video
+    info = {"video": {"codec": video["codec"], "pix_fmt": video["pix"], "width": int(size["w"]),
+                      "height": int(size["h"]), "fps": float(rate["fps"]) if rate else None,
                       **_color(video["tags"])},
             "audio": None}
     if audio:

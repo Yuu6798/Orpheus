@@ -127,3 +127,43 @@ def test_listening_gap_groups_untimed_lines_without_guessing_times():
     report, timing = draft(rows)
     assert timing is None and list(_windows(report)) == [(2, 3, 1, 4)]
     assert report["lines"][1:3] == rows[1:3]
+
+
+def test_spaces_in_lines_and_space_tokens_do_not_block_timing():
+    row = {
+        "text": "そら うみ",
+        "words": [
+            {"text": "そら", "t": 0.0, "end": 0.8, "reading": "そら"},
+            {"text": " ", "t": 0.8, "end": 0.8},
+            {"text": "うみ", "t": 1.0, "end": 1.8, "reading": "うみ"},
+        ],
+    }
+    review, timing = draft([row])
+    assert review["issues"] == []
+    assert timing == [{"text": "そら うみ", "mora": [
+        ["so", 0.0, 0.4], ["ra", 0.4, 0.8], ["u", 1.0, 1.4], ["mi", 1.4, 1.8]]}]
+
+    omitted = {
+        "text": "よぞらにひびく このめろでぃ",
+        "words": [
+            {"text": "よぞらにひびく", "t": 0.0, "end": 1.2, "reading": "よぞらにひびく"},
+            {"text": "このめろでぃ", "t": 1.4, "end": 2.6, "reading": "このめろでぃ"},
+        ],
+    }
+    review, timing = draft([omitted])
+    assert review["issues"] == [] and timing is not None
+    assert [note[0] for note in timing[0]["mora"][:3]] == ["yo", "zo", "ra"]
+
+
+def test_needs_edits_cli_says_timing_was_not_written(tmp_path, capsys):
+    source = tmp_path / "words.json"
+    atomic_json(source, [{"text": "花", "words": [{"text": "風", "t": 0, "end": 1, "reading": "かぜ"}]}])
+    out = tmp_path / "draft"
+    assert cli.main(["--response-json", "mora-draft", str(source), "--out", str(out)]) == 0
+    result = json.loads(capsys.readouterr().out)["result"]
+    assert result["status"] == "needs_edits"
+    assert result["timing"] is None and result["timing_written"] is False
+    assert "text_mismatch" in result["blocking_codes"]
+    assert "timing.json" in result["note"]
+    assert not (out / "timing.json").exists()
+    assert (out / "review.json").is_file()

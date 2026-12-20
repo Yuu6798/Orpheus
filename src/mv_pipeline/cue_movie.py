@@ -36,12 +36,17 @@ def _seconds(path):
         raise PipelineError("音源を 16・24・32 bit PCM WAV で開けません") from exc
 
 
+# Generated previews often differ by about one frame after muxing. Larger gaps stay errors.
+LENGTH_TOLERANCE_FRAMES = 1
+
+
 def _clock(args, base, end):
     fps = args.fps if args.fps is not None else base["fps"]
     require(1 <= fps <= 240, "1 秒あたりのコマ数を 1〜240 の範囲で指定してください")
     audio_s = _seconds(args.audio) if args.audio else None
     # Floating point products just above an integer must not add a blank frame.
     wanted = max(1, math.ceil(math.nextafter((audio_s or end) * fps, 0)))
+    adjust = None
     if args.frames is not None:
         require(1 <= args.frames <= 86400 * fps, "コマ数は 1 コマ以上、86400 秒以内で指定してください")
         if base["frames"] is not None:
@@ -49,17 +54,32 @@ def _clock(args, base, end):
         frames = args.frames
     elif base["frames"] is not None:
         frames = base["frames"]
+        if audio_s is not None:
+            delta = wanted - frames
+            if delta and abs(delta) <= LENGTH_TOLERANCE_FRAMES:
+                output = max(frames, wanted)
+                adjust = {
+                    "video_frames": frames,
+                    "audio_frames": wanted,
+                    "output_frames": output,
+                    "held_frames": max(0, output - frames),
+                    "video_seconds": frames / fps,
+                    "audio_seconds": audio_s,
+                    "tolerance_frames": LENGTH_TOLERANCE_FRAMES,
+                    "method": "hold_last_frame" if output > frames else "keep_video_pad_audio",
+                }
+                frames = output
     else:
         frames = wanted
     require(1 <= frames <= 86400 * fps, "書き出す範囲は 1 コマ以上、86400 秒以内にしてください")
     duration = frames / fps
     if audio_s is not None:
-        require(frames == wanted,
+        require(frames == wanted or (adjust is not None and frames == adjust["output_frames"] and frames >= wanted),
                 "音源に合わせて動画の長さを確認してください。音源の終わりを含む最後のコマまでが必要です。"
                 f"（音源 {audio_s:.6f} 秒、映像 {duration:.6f} 秒）")
     limit = audio_s if audio_s is not None else duration
     require(end <= limit + 1e-8, f"台本の最後（{end:.6f} 秒）が音源または映像の終わり（{limit:.6f} 秒）を超えています")
-    return fps, frames, audio_s
+    return fps, frames, audio_s, adjust
 
 
 def _pose(args, size, fps, frames, notes):
@@ -95,12 +115,31 @@ def _letters(rows, size, font):
         raise PipelineError(f"歌詞を表示できるフォントを指定してください（{exc}）") from exc
 
 
+def _held_base_frames(base, frames):
+    """Read the base, then hold the last decoded frame when a 1-frame pad was recorded."""
+    available = base["frames"]
+    if available is None or frames <= available:
+        with closing(overlay._base_frames(base, frames)) as stream:
+            yield from stream
+        return
+    last = None
+    with closing(overlay._base_frames(base, available)) as stream:
+        for frame in stream:
+            last = frame
+            yield frame
+    if last is None:
+        raise PipelineError("背景動画の最終コマを読めません")
+    held = last.copy()
+    for _ in range(frames - available):
+        yield held.copy()
+
+
 def _preview(base, frames, fps, voice, pose_at, strength, phrases, paint, progress):
     """Match the separate PNG layers, including rounding after each blend."""
     size = tuple(base["size"])
     every = max(1, min(round(fps), frames // 40))
     unseen = set(range(len(phrases)))
-    with closing(overlay._base_frames(base, frames)) as stream:
+    with closing(_held_base_frames(base, frames)) as stream:
         for i, under in enumerate(stream):
             if i % every == 0:
                 progress(f"[cue movie] {i}/{frames} コマ")
@@ -152,7 +191,7 @@ def run(args, progress):
                     require(still.convert("RGBA").getchannel("A").getextrema()[0] == 255,
                             "透過部分のある背景は、不透明な静止画にしてから指定してください")
                 require(still.getexif().get(274, 1) == 1, "背景の回転情報を画像に反映してから指定してください")
-        fps, frames, audio_s = _clock(args, base, end)
+        fps, frames, audio_s, length_adjust = _clock(args, base, end)
         progress("3/5  口の位置と文字を準備")
         pose_at = _pose(args, size, fps, frames, notes)
         phrases, paint, font = _letters(rows, size, args.font)
@@ -176,6 +215,7 @@ def run(args, progress):
             "rows": len(rows), "mora": count, "glyphs": sum(map(len, letters)), "font": font,
             "mouth": args.mouth, "mouth_track": bool(args.mouth_track), "strength": args.strength,
             "base_sha256": base["sha256"], "review": "unreviewed", "technical_pass": True, "accepted": False,
+            "length_adjust": length_adjust,
         }
         atomic_json(root / "result.json", result)
         progress("[finish] 3/3 試写版を保存")

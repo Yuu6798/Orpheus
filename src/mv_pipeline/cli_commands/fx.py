@@ -20,7 +20,7 @@ def _fx_parser(commands):
         "draft",
         help="カット表と歌詞時刻から音声付きの下書きを作る",
         description=(
-            "cuts.json・lyrics.json・audio.wav と画像から演出付きの試写を 1 回で書き出す。"
+            "cuts.json・lyrics.json・audio.wav と静止画または動画から演出付きの試写を 1 回で書き出す。"
             "総コマ数は round(samples*fps/rate)、カット開始は round(start_s*fps)、"
             "歌詞区間は [ceil(start_s*fps), ceil(end_s*fps))、xfade は字幕合成前の背景同士を混合する。"
             "保護枠は出力画面基準の avoid と元画像基準で切り抜き・カメラ移動に追従投影する source_avoid に対応する。"
@@ -28,7 +28,7 @@ def _fx_parser(commands):
             "書き出し時に全コマ復号・映像/音声尺・全カット境界・全歌詞区間を自動検証して verified 要約を返す。"
         ),
     )
-    draft.add_argument("material", type=Path, help="カット表、歌詞、画像と PCM WAV のあるフォルダー")
+    draft.add_argument("material", type=Path, help="カット表、歌詞、静止画または動画と PCM WAV のあるフォルダー")
     draft.add_argument("out", type=Path, help="素材の外にある出力先")
     draft.add_argument("--font", type=Path, help="書体ファイル（省略時は素材内の fonts/ に 1 つ置く）")
     _caption_placement_args(draft)
