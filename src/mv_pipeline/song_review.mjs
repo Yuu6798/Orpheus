@@ -541,7 +541,7 @@ if (typeof document !== "undefined") {
       "保存先の timings.edited.json を次の --lyrics に指定してください。");
     if (!error) {
       saved = body;
-      dirty = false;
+      dirty = saved !== save();      // it may have changed while the workbench was saving
     }
     $("message").classList.toggle("error", error);
     $("message").textContent = message;

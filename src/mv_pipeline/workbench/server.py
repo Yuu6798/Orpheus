@@ -33,7 +33,11 @@ _BRIDGE = """<script>(()=>{"use strict";
 const made=new Map(),create=URL.createObjectURL;
 URL.createObjectURL=function(value){const url=create.call(URL,value);if(value instanceof Blob&&/json|text/.test(value.type))made.set(url,value);return url};
 const view=location.pathname.split("/")[2]??null,tell=data=>parent.postMessage({orpheus:"page",view,...data},"*");
-const pass=async link=>tell({type:"save",id:0,name:link.download,text:await made.get(link.href).text()});
+const waiting=new Map();let number=0;
+const save=(name,text)=>new Promise(done=>{const id=++number;waiting.set(id,done);tell({type:"save",id,name,text})});
+// 画面が結果を待つときに使う。残せたら true
+window.orpheusSave=save;
+const pass=async link=>save(link.download,await made.get(link.href).text());
 const click=HTMLAnchorElement.prototype.click;
 HTMLAnchorElement.prototype.click=function(){if(this.download&&made.has(this.href))pass(this);else click.call(this)};
 document.addEventListener("click",event=>{const link=event.target.closest?.("a[download]");
@@ -42,7 +46,8 @@ let leaving=false;addEventListener("beforeunload",event=>{if(leaving)event.stopI
 const unsaved=()=>{const event=document.createEvent("BeforeUnloadEvent");event.initEvent("beforeunload",false,true);dispatchEvent(event);
 return event.defaultPrevented||event.returnValue!==""};
 addEventListener("message",({source,data})=>{if(source!==parent||data?.orpheus!=="workbench")return;
-if(data.type==="flush")tell({type:"flushed",id:data.id,safe:!unsaved()});
+if(data.type==="saved"){waiting.get(data.id)?.(!data.error);waiting.delete(data.id)}
+if(data.type==="flush"){const answer=()=>waiting.size?setTimeout(answer,20):tell({type:"flushed",id:data.id,safe:!unsaved()});answer()}
 if(data.type==="leave"){leaving=true;tell({type:"left",id:data.id})}});
 tell({type:"here",answers:true});
 })()</script>"""

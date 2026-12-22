@@ -205,11 +205,34 @@ test("the motion comparison plays here, and asks before unsaved points are lost"
   const leave = () => page.run(`[...document.querySelectorAll(".card")].find(x => x.textContent.includes("board.html")).click()`);
   await leave();
   await until(() => page.dialogs.length === 1, "確かめの窓");
-  await page.run(`document.querySelector("#export").click()`, frame);
-  await until(() => edits().some(name => /edits\.\d{4}\.csv$/.test(name)), "点の保存");
+  // A save that the workbench refuses leaves the points unsaved.
+  const save = () => page.run(`document.querySelector("#export").click()`, frame);
+  await page.run(`window.realFetch = window.fetch; window.fetch = (path, options) => path === "/api/save" ?
+    Promise.resolve(new Response(JSON.stringify({ok: false, error: {message: "保存の断り"}}))) : realFetch(path, options)`);
+  await save();
+  await until(() => page.run(`document.querySelector("#notice").textContent.includes("保存の断り")`), "失敗の知らせ");
   await leave();
+  await until(() => page.dialogs.length === 2, "失敗した後の確かめ");
+  // So does a point that changes while the save is on its way.
+  await page.run(`window.fetch = async (path, options) => {
+    if (path === "/api/save") await new Promise(resolve => { window.release = resolve; });
+    return realFetch(path, options); }`);
+  await save();
+  await until(() => page.run(`Boolean(window.release)`), "保存の途中");
+  await page.run(`document.querySelector("#next").click()`, frame);
+  await until(() => page.run(`!document.querySelector("video").seeking`, frame), "次のコマ");
+  await mark();
+  await page.run(`release()`);
+  await until(() => edits().some(name => /edits\.0001\.csv$/.test(name)), "途中の点の保存");
+  await leave();
+  await until(() => page.dialogs.length === 3, "保存の途中で直した後の確かめ");
+  await page.run(`window.fetch = realFetch`);
+  await save();
+  // Leaving at once waits for the answer instead of asking.
+  await leave();
+  await until(() => edits().some(name => /edits\.0002\.csv$/.test(name)), "点の保存");
   await until(async () => /board\.html$/.test(await page.text("#deskPath")), "保存した後の切り替え");
-  assert.equal(page.dialogs.length, 1);
+  assert.equal(page.dialogs.length, 3);
   assert.deepEqual(page.problems, []);
 });
 
