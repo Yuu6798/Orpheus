@@ -104,5 +104,8 @@ def secret_values(names):
 
 
 def say(message):
-    """途中経過は標準エラーへ。標準出力は最後の JSON だけにする。"""
-    print(message, file=sys.stderr, flush=True)
+    """途中経過は標準エラーへ。標準出力は最後の JSON だけにする。端末が閉じて書けなくても、止める作業は続ける。"""
+    try:
+        print(message, file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        pass

@@ -76,6 +76,12 @@ def alive(pid):
         return False
 
 
+def enter(driver, job):
+    """run を通さずに 1 回だけ起動する試験で、担当になる。"""
+    driver.enter(driver.ledger.open_run(job.id))
+    return driver
+
+
 class Case:
     def __init__(self, folder):
         self.folder = folder
@@ -232,7 +238,7 @@ def test_recover_after_the_driver_dies(case):
     job = case.job("slow")
     tag = crash_while_running(case, job, case.local())
     row = case.ledger.get(tag)
-    assert row["state"] == "active" and row["driver"]
+    assert row["state"] == "active" and row["run"] in case.ledger.live_runs()
     with pytest.raises(JobError, match="recover か reconcile"):  # 二重に始めない
         case.run(job)
     with pytest.raises(JobError, match="ほかの道具"):
@@ -251,7 +257,7 @@ def test_lease_ends_the_job_when_nobody_watches(case, quick):
     driver.monitor = lambda: (_ for _ in ()).throw(SystemExit("driver died"))
     driver.close = lambda *_: None
     with pytest.raises(SystemExit):
-        driver.attempt(case.out)
+        enter(driver, job).attempt(case.out)
     driver.keeper.done.set()
     row = case.ledger.rows()[0]
     limit = time.monotonic() + 30
@@ -445,6 +451,8 @@ def cloud(case, host, quick, monkeypatch):
     with runpod_server(fake) as base:
         fake.config = {"provider": "runpod", "api": base, "root": "/srv/jobs", "programs": programs()}
         yield fake
+    for room in (host / "jobs").glob("*"):  # 止まらない Pod を装った試験でも、命令は残さない
+        (room / "stop").touch()
 
 
 def paid(case, mode="ok", name="job", **more):
@@ -578,10 +586,10 @@ def test_reconcile_touches_only_this_ledgers_labels(case, cloud):
     assert len(cloud.running()) == 4  # 一覧を出すだけでは止めない
     with pytest.raises(JobError, match="digest"):
         stopping.reconcile(case.ledger, apply=True, confirm="0" * 64)
-    case.ledger.update(tag, driver="someone", driver_ms=now_ms())
+    run, _ = case.ledger.take(tag)
     busy = stopping.reconcile(case.ledger)
     assert busy["being_driven"] == [tag] and [t["tag"] for t in busy["targets"]] == [lost]
-    case.ledger.update(tag, driver=None)
+    case.ledger.close_run(run)
     done = stopping.reconcile(case.ledger, apply=True, confirm=seen["digest"], poll=0.05)
     assert sorted(done["stopped"]) == [tag, lost] and cloud.running() == ["pod003", "pod004"]
 
@@ -602,7 +610,7 @@ def test_recover_continues_on_the_same_pod(case, cloud):
     driver.collect = lambda *_: (_ for _ in ()).throw(SystemExit("driver died"))
     driver.close = lambda *_: None
     with pytest.raises(SystemExit):
-        driver.attempt(case.out)
+        enter(driver, job).attempt(case.out)
     driver.keeper.done.set()
     tag = case.ledger.rows()[0]["tag"]
     summary = recover(job, case.ledger, tag, case.out, takeover=True, poll_seconds=0.05)
@@ -617,7 +625,7 @@ def test_recover_a_pod_that_already_ended(case, cloud):
     driver.monitor = lambda: (_ for _ in ()).throw(SystemExit("driver died"))
     driver.close = lambda *_: None
     with pytest.raises(SystemExit):
-        driver.attempt(case.out)
+        enter(driver, job).attempt(case.out)
     driver.keeper.done.set()
     cloud.end("pod001")  # 期限（stopAt）が来て、提供元の側で終わった
     tag = case.ledger.rows()[0]["tag"]

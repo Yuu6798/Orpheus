@@ -1,6 +1,6 @@
 """実際の GPU ジョブ（gpu-job/0.1）を、上限・再開・停止の確認つきで動かす。
 
-終了コード: 0 成功 / 1 ジョブが成功しなかった / 2 始める前に断った / 3 止まったことを確かめられない
+終了コード: 0 成功 / 1 ジョブが成功しなかった / 2 始める前に断った / 3 止まったことを確かめられないか、台帳に残せなかった
 """
 
 import argparse
@@ -12,10 +12,10 @@ from pathlib import Path
 from . import colab, contract
 from .agent import JobError, encode, require
 from .bundle import Bundle, pack
-from .common import document, now_ms, stamp
+from .common import StopUnconfirmed, document, now_ms, say, stamp
 from .driver import Driver, recover
 from .guard import Guard
-from .ledger import Ledger, cost_of
+from .ledger import Ledger, LedgerError, cost_of
 from .relay import load_relay
 from .stopping import reconcile, stop
 
@@ -152,11 +152,10 @@ def described(bundle):
 
 
 def finished(summary):
-    return summary, 3 if not summary["stopped"] else 0 if summary["state"] == "completed" else 1
+    return summary, 3 if not (summary["stopped"] and summary["ledger_written"]) else 0 if summary["state"] == "completed" else 1
 
 
 def main(argv=None):
-    from .common import StopUnconfirmed
     for stream in (sys.stdout, sys.stderr):
         change = getattr(stream, "reconfigure", None)
         if change:
@@ -168,13 +167,21 @@ def main(argv=None):
                 signal.signal(getattr(signal, name), signal.default_int_handler)
             except ValueError:  # 主スレッドでない（テスト）
                 pass
+    halting = ns.command == "stop" or getattr(ns, "stop", False)
     try:
         result, code = dispatch(ns)
-    except StopUnconfirmed as error:
-        print(f"job.py: {error}", file=sys.stderr)
-        return 3
-    except (JobError, OSError) as error:
-        print(f"job.py: {error}", file=sys.stderr)
-        return 2
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    except (Exception, KeyboardInterrupt) as error:
+        # 止める道具の故障は「止められていない」。run と recover は、始めたあとの失敗を自分で StopUnconfirmed にして出す
+        unsure = isinstance(error, StopUnconfirmed) or (halting and (type(error) is LedgerError or not isinstance(error, JobError)))
+        if not unsure and not isinstance(error, (JobError, OSError, KeyboardInterrupt)):
+            raise
+        reason = str(error) or "中断しました"
+        say(f"job.py: {reason}")
+        if not unsure:
+            return 2
+        result, code = {"stopped": False, "reason": reason}, 3
+    try:
+        print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
+    except OSError:  # 受け手が閉じていても、終了コードは変えない
+        pass
     return code

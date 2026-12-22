@@ -15,6 +15,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import quote as urlquote
 from urllib.parse import urlencode, urlsplit
+from uuid import uuid4
 
 from .agent import JobError, Redactor, direct_opener, require
 from .common import TransportError, fields, money, stamp
@@ -100,6 +101,7 @@ class RunPodProvider(Provider):
     min_lease = 180  # stopAt は 90 秒ほど遅れて効くと文書にある
     stopped = ("gone",)  # EXITED は計算の課金だけが止まった状態。消えたことまで確かめる
     capacity_wait = 30.0
+    settle = 240.0  # 切れた作成の要求が遅れて通るまでの長さは文書に無い。手元の待ち（60 秒）より十分長く選んだ値
 
     def __init__(self, config):
         fields(config, "提供元の設定", ["provider"],
@@ -174,12 +176,18 @@ class RunPodProvider(Provider):
         return body
 
     def create(self, tag, label, contract, quote, until_ms):
-        """候補を順に 1 回ずつ試す。空きが無いだけなら NotReady（呼ぶ側が queue_seconds まで待つ）。"""
+        """候補を順に 1 回ずつ試す。空きが無いだけなら NotReady（呼ぶ側が queue_seconds まで待つ）。
+
+        次へ進むのは、確かに断られたときだけ。返事が分からなければ、そこで例外にする。
+        Idempotency-Key は要求ごとに新しくする。同じ値で本文（期限の stopAt など）が違うと 409 になる。通信のやり直しでは変えない。
+        """
         refused = []
         for i, row in enumerate(quote["gpu"]):
             body = self.body(label, contract, row["type"], until_ms)
+            if i:
+                self.before_post()
             try:
-                status, pod = self.api("POST", "/pods", body, {"Idempotency-Key": f"{tag}-{i}"})
+                status, pod = self.api("POST", "/pods", body, {"Idempotency-Key": f"{tag}-{uuid4().hex}"})
             except ApiError as exc:
                 if exc.unsure:
                     raise
