@@ -123,6 +123,19 @@ def test_remotion_frames_use_the_shared_rounding(tmp_path, doc, props):
     assert report["max_time_shift_ms"] == pytest.approx(10, abs=.001)
 
 
+def test_remotion_shows_one_line_at_a_time(tmp_path, doc, props):
+    """Remotion は同時に 1 行しか出さないので、重なる歌詞を「変換できた」と言わない。"""
+    first, second = doc["lines"][:2]
+    first.update(start_s=1.0, end_s=2.01, words=None)
+    second.update(start_s=2.02, end_s=3.0, words=None)
+    text, _ = lyric_timing.render(doc, "remotion-props", {"base": props}, tmp_path)
+    rows = json.loads(text)["lines"]                                 # 同じコマに掛かる隣の行は、次の行の始まりで切る
+    assert [(row["start_frame"], row["end_frame"]) for row in rows[:2]] == [(24, 48), (48, 72)]
+    second["start_s"] = 1.5
+    with pytest.raises(PipelineError, match="--track"):
+        lyric_timing.render(doc, "remotion-props", {"base": props}, tmp_path)
+
+
 def test_cues_need_glyphs_or_an_explicit_estimate(tmp_path, doc):
     with pytest.raises(PipelineError, match="estimate-glyphs"):
         again(tmp_path, doc, "cues")

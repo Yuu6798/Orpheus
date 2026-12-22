@@ -59,7 +59,7 @@ LRC・ASS・行の JSON などには、時刻が実測か推定かが書かれ�
 
 - ASS はパートごとに Style と Layer を分ける。SRT・WebVTT は `mv export subtitles` に `timing` か `lines` の JSON を渡すと、違うパートの行を重ねて書く。LRC は重ねられないので止まる。
 - 動画では `mv song --harmony-lyrics`（[手順](song.md)）か、[dance](dance.md) の別々の層に書く。
-- `analysis.json` と Remotion の字幕は、重なる行を受け付けない（契約のまま）。
+- `analysis.json` と Remotion の字幕は、重なる行を受け付けない（契約のまま）。`--to remotion-props` は、歌が重なっていれば止まる。丸めて同じコマに掛かるだけの隣の行は、前の行を次の始まりで切る。
 
 ## 確かめたこと
 
