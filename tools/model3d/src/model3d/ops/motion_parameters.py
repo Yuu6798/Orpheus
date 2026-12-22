@@ -150,6 +150,7 @@ _CHAIN = {
     "damping": NONNEGATIVE,
     "substeps": {**COUNT, "default": 8},
     "settle_s": {**NONNEGATIVE, "default": 1},
+    "resume_from": {**INTEGER, "description": "入力 resume の、このコマの状態から先を計算し直す。省くと残した最後のコマから。"},
 }
 _ANIMATION = when(has("target", {"const": "animation"}), {"properties": {"follow": {"maxItems": 0}}})
 SPRING_BONES = obj(
@@ -158,6 +159,7 @@ SPRING_BONES = obj(
         "links": array(array(INDEX, 2, uniqueItems=True)),
         "bend": {**UNIT, "default": 0.12},
         "push": {**POSITIVE, "maximum": 1, "default": 0.3},
+        "self_gap_mm": {**NONNEGATIVE, "description": "違う鎖どうしの線分を離す距離。省くか 0 なら見ない。"},
     },
     ("chains",),
     **_ANIMATION,

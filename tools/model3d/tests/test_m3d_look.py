@@ -37,6 +37,18 @@ def test_bound_modifiers_names_the_ones_an_outline_copy_cannot_keep():
     assert toon_look.bound_modifiers(M(modifiers=[])) == []
 
 
+def test_kept_vertices_allow_binding_but_not_a_second_simulation():
+    from types import SimpleNamespace as M
+
+    def cloth(*types, attributes=()):
+        return M(modifiers=[M(name=t.title(), type=t) for t in types], data=M(attributes=attributes))
+    assert toon_look.kept_problem(cloth("ARMATURE", "SURFACE_DEFORM", "MESH_CACHE"), 1.0, "hand") is None
+    assert "Cloth" in toon_look.kept_problem(cloth("SURFACE_DEFORM", "CLOTH"), 1.0, "hand")
+    assert "ratio" in toon_look.kept_problem(cloth("MESH_CACHE"), 0.5, "hand")
+    assert "hand" in toon_look.kept_problem(cloth("MESH_CACHE", attributes=("hand",)), 1.0, "hand")
+    assert toon_look.kept_problem(cloth("MESH_CACHE", attributes=("hand",)), 1.0, None) is None
+
+
 def test_line_sources_take_the_base_color_and_alpha_of_the_principled_bsdf():
     from types import SimpleNamespace as M
 
@@ -154,6 +166,8 @@ def call(tmp_path, parameters, outputs=None):
     ({"face": {"glow": 1}}, "知らない鍵"),
     ({"face": {"emit": -1}}, "emit"),
     ({"outline": {"enabled": "yes"}}, "outline.enabled"),
+    ({"outline": {"keep_vertices": "skirt"}}, "outline.keep_vertices"),
+    ({"outline": {"keep_vertices": None}}, "outline.keep_vertices"),
     ({"outline": {"ratio": {"body": 0}}}, "outline.ratio"),
     ({"outline": {"ratio": {"body": 1.5}}}, "outline.ratio"),
     ({"outline": {"width_mm": 0}}, "width_mm"),

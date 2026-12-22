@@ -48,6 +48,8 @@ import os
 import sys
 import time
 
+import numpy as np
+
 IDENTITY = (1.0, 0.0, 0.0, 0.0)
 RELEASE_KEYS = {"springs", "group", "bones", "frames", "reference", "on_deg", "off_deg", "radius_to", "ease_in_s", "ease_out_s",
                 "guard_bone", "guard_radius_from", "guard_radius_scale"}
@@ -71,6 +73,9 @@ def parse_args(argv):
     ap.add_argument("--joined-frames", default="", help="切り替えのコマを読んだ、組んだ動きのコマの範囲（a:b。シーンの範囲と同じかを確かめる）")
     ap.add_argument("--carry", default="", help="揺れものの節を --carry-bone の動きで運ぶ区間（a:b。b を含む。カンマ区切り）")
     ap.add_argument("--carry-bone", default="", help="運ぶ骨（既定は VRM の人型の hips の骨）")
+    ap.add_argument("--state", default="", help="コマごとの揺れものの状態を残す .npz（途中のコマから計算し直すため）")
+    ap.add_argument("--resume", default="", help="前の計算の --state の .npz。最初から落ち着かせず、この続きから計算する")
+    ap.add_argument("--resume-from", type=int, default=None, help="--resume の、このコマの状態から先を計算し直す（既定は残した最後のコマ）")
     ap.add_argument("--carry-skip", default="", help="運ばない揺れもの（名前に含まれる文字。カンマ区切り）")
     return ap.parse_args(argv)
 
@@ -314,6 +319,45 @@ def fcurve_bags(action):
     if not bags and hasattr(action, "fcurves"):
         bags = [action]
     return bags
+
+
+class SpringState:
+    """コマごとの揺れものの状態（骨の回転・節が覚えている位置・壁のゆるみ）。npz に残し、途中のコマから計算し直せるようにする。"""
+
+    def __init__(self, bones, joints, releases, fps, rate):
+        self.key = {"bones": list(bones), "joints": list(joints), "releases": releases, "fps": float(fps), "rate": float(rate)}
+        self.frames, self.steps, self.base, self.turns, self.places, self.known, self.loose = [], [], [], [], [], [], []
+
+    def add(self, frame, steps, base, turns, places, known, loose):
+        self.frames.append(frame)
+        self.steps.append(steps)
+        self.base.append(base)
+        self.turns.append(turns)
+        self.places.append(places)
+        self.known.append(known)
+        self.loose.append(loose)
+
+    def save(self, path):
+        with open(path, "wb") as stream:
+            np.savez_compressed(
+                stream, key=json.dumps(self.key, ensure_ascii=False), frames=np.array(self.frames), steps=np.array(self.steps),
+                base=np.array(self.base), turns=np.array(self.turns, float).reshape(len(self.frames), -1, 4),
+                places=np.array(self.places, float).reshape(len(self.frames), -1, 2, 3),
+                known=np.array(self.known, bool).reshape(len(self.frames), -1), loose=np.array(self.loose, float).reshape(len(self.frames), -1, 2))
+
+    def load(self, path, first, begin=None):
+        """path の、最初のコマ first から begin（省くと残した最後のコマ）までを読み込む。揺れものと刻みが違えば止める。"""
+        with np.load(path, allow_pickle=False) as data:
+            if json.loads(str(data["key"])) != self.key or int(data["frames"][0]) != first:
+                raise ValueError("続きの状態（resume）の、揺れものの骨・壁の数・1 秒あたりのコマ・rate・最初のコマが今の設定と違います")
+            last = int(data["frames"][-1])
+            begin = last if begin is None else begin
+            if not first <= begin <= last:
+                raise ValueError(f"続きの状態（resume）にコマ {begin} がありません（{first}〜{last}）")
+            count = begin - first + 1
+            for name in ("frames", "steps", "base", "turns", "places", "known", "loose"):
+                setattr(self, name, data[name][:count].tolist())
+        return begin
 
 
 def main(argv=None):
@@ -578,9 +622,43 @@ def main(argv=None):
     if releases:                                          # 最初のコマの姿勢で、壁の大きさを一度に合わせる
         update_releases(None, first)
     bpy.ops.vrm.reset_spring_bone1_animation_state(armature_object_name=armature.name)
+    state_joints = [joint for item in spring.springs for joint in item.joints]
+    state = SpringState(joint_names, [joint.node.bone_name for joint in state_joints], len(releases), fps, a.rate)
+
+    def remember(frame, steps, base):
+        states = [joint.animation_state for joint in state_joints]
+        state.add(frame, steps, base, [list(bone.rotation_quaternion) for bone in joints],
+                  [[list(s.previous_world_translation), list(s.current_world_translation)] for s in states],
+                  [s.initialized_as_tail for s in states], [[float(r["on"]), r["amount"]] for r in releases])
+
+    begin = None
+    if a.resume:                                          # 前の計算の、コマ begin が終わった所の状態に合わせる
+        try:
+            begin = state.load(a.resume, first, a.resume_from)
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
+        if begin > last:
+            raise SystemExit(f"続きのコマ {begin} が、シーンの終わり {last} の後です")
+        for frame, turns in zip(state.frames, state.turns):       # 前のコマは、残した回転のままキーにする
+            for bone, turn in zip(joints, turns):
+                bone.rotation_quaternion = turn
+                if bone.name not in still_names:
+                    bone.keyframe_insert("rotation_quaternion", frame=frame)
+        scene.frame_set(begin)
+        for bone, turn in zip(joints, state.turns[-1]):
+            bone.rotation_quaternion = turn
+        for release, (on, amount) in zip(releases, state.loose[-1]):
+            release["on"], release["amount"] = bool(on), amount
+        if releases:
+            update_releases(0.0, begin)
+        for joint, (before, now), known in zip(state_joints, state.places[-1], state.known[-1]):
+            joint.animation_state.initialized_as_tail = known
+            joint.animation_state.previous_world_translation = before
+            joint.animation_state.current_world_translation = now
+        bpy.context.view_layer.update()
     started = time.time()
     # 刻みの間は画面の更新をしない（アドオンがコマ送りのときに進めるのと同じ。メッシュの計算を避けて速くする）
-    for _ in range(int(round(a.settle / step))):
+    for _ in range(int(round(a.settle / step)) if begin is None else 0):
         handler.update_pose_bone_rotations(bpy.context, step)
 
     def settle_again(frame):
@@ -615,7 +693,9 @@ def main(argv=None):
 
     carrier_before = carrier_matrix() if carry_set else None
     steps_done, base_frame, total_steps = 0, first, 0
-    for frame in range(first, last + 1):
+    if begin is not None:
+        steps_done, base_frame = state.steps[-1], state.base[-1]
+    for frame in range(first if begin is None else begin + 1, last + 1):
         if frame in cuts:                                 # 新しい本が始まるコマ: 落ち着かせ直し、刻みはここから数え直す
             settle_again(frame)
             steps_done, base_frame = 0, frame
@@ -639,6 +719,11 @@ def main(argv=None):
         for bone in joints:
             if bone.name not in still_names:
                 bone.keyframe_insert("rotation_quaternion", frame=frame)
+        if a.state:
+            remember(frame, steps_done, base_frame)
+    if a.state:
+        os.makedirs(os.path.dirname(os.path.abspath(a.state)), exist_ok=True)
+        state.save(a.state)
     spring.enable_animation = False                       # 以後は焼いたキーで動く
     release_report = []
     for release in releases:                              # 保存する .blend では、球を元の大きさに戻しておく
@@ -680,6 +765,7 @@ def main(argv=None):
               "cut_settle_s": cut_settle if cuts else None,
               "carried_frames": [carried[0], carried[-1], len(carried)] if carried else [], "carry_bone": carry_bone or None,
               "carry_skip": carry_skip, "released_walls": release_report,
+              **({"resumed_from": begin} if begin is not None else {}),
               "colliders": [colliders_at_start, len(spring.colliders)], "bake_seconds": round(time.time() - started, 1)}
     os.makedirs(os.path.dirname(os.path.abspath(a.report)), exist_ok=True)
     with open(a.report, "w", encoding="utf-8") as stream:

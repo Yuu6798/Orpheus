@@ -556,7 +556,7 @@ def push_hands(inputs, parameters, outputs, context):
 
 SPRING_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "spring_bones.py"
 SPRING_PARAMETERS = {"blender", "armature", "chains", "colliders", "links", "target", "follow", "f_root_hz", "f_tip_hz", "damping", "bend",
-                     "substeps", "push", "settle_s", "timeout"}
+                     "substeps", "push", "settle_s", "timeout", "resume_from", "self_gap_mm"}
 # 焼き付けた骨の向きとばねの節の向きの差、根元の head と根元の節の差の許容。単精度の誤差より十分大きく、目に見える差より十分小さい
 SPRING_TOLERANCE = {"direction_deg": 0.01, "root_mm": 0.1}
 
@@ -621,7 +621,8 @@ def _spring_settings(parameters):
     push = float(number(parameters, "push", 0.3, minimum=0, exclusive=True))
     if bend > 1 or push > 1:
         raise ToolError(f"bend と push は 1 以下にしてください: bend {bend!r}, push {push!r}")
-    return {**settings, "links": links, "bend": bend, "push": push}
+    gap = {"self_gap_mm": float(number(parameters, "self_gap_mm", minimum=0))} if "self_gap_mm" in parameters else {}
+    return {**settings, "links": links, "bend": bend, "push": push, **gap}
 
 
 def _fraction(parameters, key, default):
@@ -686,8 +687,16 @@ def _run_chain_bones(operation, allowed, make_settings, inputs, parameters, outp
     if missing:
         raise ToolError(f"{operation} には outputs の {', '.join(missing)} が要ります")
     blender = _blender(parameters, context, operation)
-    settings_path = Path(context.step_dir) / "spring_settings.json"
-    atomic_json(settings_path, make_settings(parameters))
+    settings_path, settings = Path(context.step_dir) / "spring_settings.json", make_settings(parameters)
+    if inputs.get("resume") is not None:                             # 前の計算のコマごとの状態から続ける（落ち着かせない）
+        settings["resume"] = str(inputs["resume"])
+        if "resume_from" in parameters:
+            settings["resume_from"] = number(parameters, "resume_from", integer=True)
+    elif "resume_from" in parameters:
+        raise ToolError(f"{operation} の resume_from は、入力 resume（前の計算の state）と一緒に使ってください")
+    if "state" in outputs:
+        settings["state"] = str(outputs["state"])
+    atomic_json(settings_path, settings)
     args = ["--blend", inputs["blend"], "--out-blend", outputs["blend"], "--report", outputs["report"],
             "--settings", str(settings_path)]
     record = launcher.run_blender(blender, SPRING_SCRIPT, None, args, log=Path(context.step_dir) / "blender.log",
@@ -707,27 +716,29 @@ def _run_chain_bones(operation, allowed, make_settings, inputs, parameters, outp
     return report, common
 
 
-@register("motion.spring_bones", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
+@register("motion.spring_bones", inputs=("blend", "resume"), outputs=("blend", "report", "state"), cacheable=False,
           capability={**execution.BLENDER, **parameters(motion_parameters.SPRING_BONES)},
           summary="骨へ移した動き（blend）で、鎖の骨（髪など。chains に根元の骨）を、ばねで体の動きに遅れて揺らし、回転のキーに"
                   "焼き付ける（Blender の中で）。狙いは、親に固く付いた形（rest。follow で骨と高さの並びに沿わせる）か、鎖にある動き"
                   "（animation）。根元ほどばねが強く毛先ほど弱い。節の間の長さを保ち、隣の鎖（links）と離れすぎず、"
-                  "当たりのカプセル（colliders）の外へ押し出す。焼き付けた後に骨を測り直し、骨の向きと根元がばねの節と合わなければ止まる。"
+                  "当たりのカプセル（colliders）の外へ押し出す。self_gap_mm で違う鎖どうしの重なりも避ける。state（コマごとの状態）を"
+                  "残すと、resume と resume_from で途中のコマから計算し直せる。焼き付けた後に骨を測り直し、骨の向きと根元がばねの節と合わなければ止まる。"
                   "Blender は外部の実行ファイルなので再利用しない（毎回実行）")
 def spring_bones(inputs, parameters, outputs, context):
     report, common = _run_chain_bones("motion.spring_bones", SPRING_PARAMETERS, _spring_settings, inputs, parameters, outputs,
                                       context)
     return StepResult(observations=[{"kind": "spring_bones", **common,
                                      "bones_per_chain": (report.get("chains") or [{}])[0].get("bones"),
-                                     "collision_pushes": report.get("collision_pushes"), "motion": report.get("motion")}])
+                                     "collision_pushes": report.get("collision_pushes"), "motion": report.get("motion"),
+                                     **({"self_gap": report["self_gap"]} if report.get("self_gap") else {})}])
 
 
 RIBBON_PARAMETERS = {"blender", "armature", "chains", "colliders", "target", "follow", "thigh", "fitted", "fit_margin_mm", "hips", "f_root_hz",
                      "f_tip_hz", "damping", "gravity", "lane", "over", "root_move_mm", "inelastic", "interp", "substeps", "settle_s",
-                     "timeout"}
+                     "timeout", "resume_from"}
 
 
-@register("motion.ribbon_bones", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
+@register("motion.ribbon_bones", inputs=("blend", "resume"), outputs=("blend", "report", "state"), cacheable=False,
           capability={**execution.BLENDER, **parameters(motion_parameters.RIBBON_BONES)},
           summary="骨へ移した動き（blend）で、帯の垂れの鎖の骨（chains に根元の骨。長さは鎖ごとに違ってよい）を、重力で垂れて"
                   "太ももの上を前へ乗り越えるように揺らし、回転のキーに焼き付ける（Blender の中で）。各節は、ひとつ上の節から狙いの形の"

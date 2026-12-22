@@ -77,6 +77,7 @@ OUTLINE = obj(
         "enabled": FLAG,
         "meshes": nullable(MESHES),
         "ratio": _mapping(FRACTION),
+        "keep_vertices": {**MESHES, "description": "頂点の並びを変えずに線を付けるメッシュ（貼り付け・動きのファイルで動く布）。"},
         "width_mm": POSITIVE,
         "dark": NONNEGATIVE,
         "saturation": NONNEGATIVE,

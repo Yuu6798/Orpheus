@@ -55,9 +55,10 @@
   - 並びの後ろ（骨の変形と、Mirror や Subdivision Surface のような形を変えるモディファイアの後）で、面を裏返す。これはジオメトリノードの共有のグループ `model3d_flip_faces` で、写しの `model3d_outline_flip` に名前を残す。元の面のままモディファイアを通すので、Solidify のように面の向きで形が変わるモディファイアも元と同じ向きで働く。
   - 並びの最後に、法線の向きへ `width_mm`（既定 3 mm）だけ太らせる。これは Displace で、名前は写しの `model3d_outline_modifier` に残す（ふつうは `out`）。描く工程が、カメラの距離に合わせて太さを書き換える。Displace は物体の中の単位で押すので、物体の拡大とシーンの単位（`scale_length`）で直した強さにし、その換算を写しの `model3d_outline_m_per_local` に残す（拡大が軸ごとに違えば平均）。写しは影を落とさず、`model3d_outline` の印を持つ。印のある .blend にもう一度当てると止める。
   - 写しは元と同じコレクションに入る。コレクションでレンダーから隠したメッシュの写しも隠れ、ビューレイヤーでの除外も元と同じになる。
-  - 次のモディファイアは元の頂点の並びに結び付いている。写しの頂点を溶かし面を減らすと働かないので、これらのあるメッシュに輪郭線を付けようとすると止める。先にモディファイアを当てるか、`outline.meshes` から外す。
+  - 次のモディファイアは元の頂点の並びに結び付いている。写しの頂点を溶かし面を減らすと働かないので、これらのあるメッシュに輪郭線を付けようとすると止める。`outline.keep_vertices` に挙げるか、先にモディファイアを当てるか、`outline.meshes` から外す。
     - Surface Deform・Mesh Deform・Laplacian Deform・Multires・Mesh Cache・Mesh Sequence Cache・Soft Body・Cloth
     - 結び付けた形で戻す Corrective Smooth
+  - `outline.keep_vertices`（メッシュの名前の並び）に挙げたメッシュは、頂点の並びを変えずに写す。重なる頂点は、結び付いたモディファイアの後で Weld により溶かす（継ぎ目で線が開かないように）。面を減らす `ratio` と、手のならし（`hand_attribute` のあるメッシュ）は使えない。Multires・Soft Body・Cloth は、写しで別に計算されるので、挙げても止める。
   - 形状キーのあるメッシュは面を減らせない。`ratio` を 1 未満にすると止める。
 - **共有のノードグループ** `model3d_stage_tone`（`a`・`b`・`gain`）に、縁の色と強さを置く。描く工程がコマごとに書き換える。
 

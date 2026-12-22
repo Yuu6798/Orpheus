@@ -37,6 +37,7 @@ BAKE_SPRINGS = obj(
         "carry": array(array(COUNT, 2, description="両端を含むコマ区間。最初のコマは 1。")),
         "carry_bone": TEXT,
         "carry_skip": CSV_NAMES,
+        "resume_from": {**INTEGER, "description": "入力 resume の、このコマの状態から先を計算し直す。省くと残した最後のコマから。"},
     },
     **when({"anyOf": [has("carry_bone", NAME), has("carry_skip", {"minItems": 1})]}, has("carry", {"minItems": 1})),
 )
