@@ -303,10 +303,12 @@ def build_catalog(*, runtime: bool = True) -> dict[str, Any]:
         item["availability"] = _workflow_availability(item, by_id)
         if not resources.SOURCE_TREE:
             item["starters"] = _installed_starters(item) if item["availability"]["available"] else []
-        elif any(s["id"] == "starter.gpu_rehearsal" for s in item["starters"]):
+        elif any(s["id"] == "starter.gpu_rehearsal" for s in raw["starters"]):
             # The local rehearsal is only distributed in the source tree.
-            item["aliases"].extend(["GPUジョブ管理", "GPUの仕事", "外部GPU", "GPUの起動承認", "GPUの模擬実行",
-                                    "GPUに渡すファイル", "GPUで使うファイル", "予算と荷造り", "GPUの荷造り"])
+            item["aliases"] = [
+                *raw["aliases"], "GPUジョブ管理", "GPUの仕事", "外部GPU", "GPUの起動承認", "GPUの模擬実行",
+                "GPUに渡すファイル", "GPUで使うファイル", "予算と荷造り", "GPUの荷造り",
+            ]
         item["parameter_readiness"] = _workflow_parameter_readiness(item, by_id)
         workflows.append(item)
     workflows.sort(key=lambda item: item["id"])

@@ -136,8 +136,10 @@ def test_local_gpu_rehearsal_is_only_offered_in_the_source_tree(monkeypatch):
     for query in ("GPUジョブ管理", "予算と荷造り", "GPUの仕事を模擬実行", "外部GPUへ送る前に必要な予算を知りたい"):
         result = search_catalog(catalog, query, limit=1)["results"]
         assert result[0]["item"]["id"] == "workflow.character_3d"
-    starters = get_item(catalog, "workflow.character_3d")["starters"]
-    item, = [s for s in starters if s["id"] == "starter.gpu_rehearsal"]
+    source = get_item(catalog, "workflow.character_3d")
+    assert source["aliases"].count("GPUジョブ管理") == 1
+    assert get_item(build_catalog(runtime=False), source["id"])["aliases"] == source["aliases"]
+    item, = [s for s in source["starters"] if s["id"] == "starter.gpu_rehearsal"]
     assert [c[5] for c in item["commands"]] == ["pack", "status"]
     assert (resources.ROOT / item["docs"]).is_file()
     monkeypatch.setattr(resources, "SOURCE_TREE", False)
