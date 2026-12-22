@@ -32,6 +32,8 @@ def validate(data, panels):
             fields(values, "moves fx hooks", label)
             for key, items in values.items():
                 vocab = LIMITS[name if field == "bands" else "peak"][key]
+                if key == "fx" and (field == "eras" or name in ("high", "peak")):
+                    vocab = (*vocab, *data.get("effects", {}))
                 require(set(strings(items, label)) <= set(vocab), f"{label}.{key}: 許可範囲を超えています")
                 if key != "hooks":
                     fallback = "hold" if key == "moves" else "none"
@@ -94,14 +96,17 @@ def references(panel, asset):
     return [*panel.get("refs", []), *panel.get("cast", {}).get("refs", {}).get(asset, [])]
 
 
-def limits(config, era, rms, start, end):
+def limits(config, era, rms, start, end, effects=()):
     # Recompute from the immutable analysis; a cached level on a shot is not evidence.
     strength = fmean(rms[start:end])
     band = BANDS[bisect_right((0.20, 0.55, 0.85), strength)]
+    ranges: dict[str, tuple[str, ...]] = dict(LIMITS[band])
+    if band in ("high", "peak"):
+        ranges["fx"] = (*FX, *(name for name in effects if name not in FX))
     constraints = (config.get("bands", {}).get(band, {}), config.get("eras", {}).get(era, {}))
     allowed = {
         k: [v for v in values if all(v in c.get(k, values) for c in constraints)]
-        for k, values in LIMITS[band].items()
+        for k, values in ranges.items()
     }
     if end - start == 1:
         allowed["moves"] = ["hold"]
@@ -140,7 +145,8 @@ def propose(data, music, shots, keep, pinned):
         if "cast" in panel and start not in pinned:
             shot["asset"] = bind(panel, music, start, ordinal)
         if "director" in data:
-            rules = limits(data["director"], panel["era"], music["rms"], start, shot["end"])["allowed"]
+            effects = data.get("effects", ())
+            rules = limits(data["director"], panel["era"], music["rms"], start, shot["end"], effects)["allowed"]
             if shot["move"] not in rules["moves"] and shot["direction_basis"] == "music":
                 shot.update(move="hold", camera_reason="director")
             if shot["fx"] not in rules["fx"] and shot["effect_reason"] != "instruction":
@@ -150,7 +156,8 @@ def propose(data, music, shots, keep, pinned):
 def inspect(note, data, music, panel, shot, ordinal, fixed):
     result: dict = {}
     if "director" in data and 0 <= shot["start"] < shot["end"] <= music["frames"]:
-        result.update(limits(data["director"], panel["era"], music["rms"], shot["start"], shot["end"]))
+        effects = data.get("effects", ())
+        result.update(limits(data["director"], panel["era"], music["rms"], shot["start"], shot["end"], effects))
         result["hooks"] = panel.get("hooks", [])
         for key, values in (("moves", [shot.get("move")]), ("fx", [shot.get("fx")]), ("hooks", result["hooks"])):
             allowed = result["allowed"][key]

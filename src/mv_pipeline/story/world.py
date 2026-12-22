@@ -10,7 +10,7 @@ from PIL import Image
 from ..io import PipelineError, atomic_json, safe_path, sha256
 from ..runner import now, project_lock
 from ..validate import require
-from . import depictions
+from . import clips, depictions
 from .common import (
     attributes,
     digest,
@@ -38,6 +38,10 @@ ASSETS = {
     "motion",
     "recipe",
     "clip",
+    "depth",
+    "normal",
+    "mask",
+    "plate",
     "reference",
 }
 IMAGE_TYPES = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP"}
@@ -110,7 +114,7 @@ def validate_world(world):
 
     assets = indexed(world.get("assets"), "assets")
     for key, asset in assets.items():
-        fields(asset, "id kind path source subjects eras features verified depends sha256 depictions", key)
+        fields(asset, "id kind path source subjects eras features verified depends sha256 depictions media", key)
         require(asset.get("kind") in sorted(ASSETS), f"{key}: 素材種別を確認してください")
         text(asset.get("path"), key + ".path")
         text(asset.get("source"), key + ".source")
@@ -120,14 +124,31 @@ def validate_world(world):
         require(type(asset.get("verified")) is bool, f"{key}: 特徴の確認状態を指定してください")
         attributes(asset.get("features", {}), subjects, key)
         strings(asset.get("depends", []), key + ".depends")
+        if "media" in asset:
+            clips.validate_media(asset, key)
     depictions.validate(assets)
     closure(assets, list(assets), proofs=True)
+
+
+def _measure(root, asset, known, requested):
+    """Attach or re-verify measured frame counts. A known fingerprint needs no second decode."""
+    if asset["kind"] != "clip" or not clips.is_video(asset["path"]):
+        require("media" not in asset, f"{asset['id']}: media は動画ファイル専用です")
+        return
+    given, recorded = asset.get("media"), known.get(asset["sha256"])
+    if recorded is not None:
+        require(given in (None, recorded), f"{asset['id']}: 動画の計測値が台帳の記録と異なります")
+        asset["media"] = recorded
+    elif requested or given is not None:
+        actual = clips.measure(blob_path(root, asset), asset["id"])
+        require(given in (None, actual), f"{asset['id']}: 動画の計測値が実際のファイルと異なります")
+        asset["media"] = actual
 
 
 def _store(root, base, asset):
     path = safe_path(base, asset["path"])
     require(path.is_file() and path.stat().st_size, f"素材が空または存在しません: {path}")
-    if asset["kind"] == "image":
+    if asset["kind"] in ("image", "depth", "normal", "mask", "plate"):
         try:
             with Image.open(path) as image:
                 require(
@@ -252,7 +273,7 @@ class Ledger:
         }
 
 
-def propose(root, source, note):
+def propose(root, source, note, *, measure_clips=False):
     source = Path(source)
     w = load(source)
     validate_world(w)
@@ -260,8 +281,10 @@ def propose(root, source, note):
         ledger = Ledger(root)
         before = ledger.world() if ledger.head else {}
         require(not before or before["id"] == w["id"], "異なる世界のIDは別の台帳へ登録してください")
+        known = {a["sha256"]: a["media"] for a in before.get("assets", []) if "media" in a}
         for item in w["assets"]:
             _store(ledger.root, source.parent, item)
+            _measure(ledger.root, item, known, measure_clips)
         depictions.validate(indexed(w["assets"], "assets"), lambda asset: blob_path(ledger.root, asset))
         delta = changes(before, w)
         require(delta, "設定・素材に変更がありません")

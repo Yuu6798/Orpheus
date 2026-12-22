@@ -5,7 +5,7 @@ from pathlib import Path
 from ..io import atomic_json
 from ..runner import project_lock
 from ..validate import require
-from . import brief, music, planner
+from . import brief, clips, music, planner
 from .audit import SCHEMA, check
 from .common import digest, fields, indexed, intact, load, new_directory, seal, text
 from .world import Ledger
@@ -76,6 +76,7 @@ def prepare(ledger, data, analysis, revision=None, keep=None, *, advice=None, pr
                         "size": source.get("size", [1280, 720]),
                         "director": source.get("director"),
                         "geometry": source.get("geometry", {}).get(shot["asset"]),
+                        "clip": source.get("clips", {}).get(shot["asset"]),
                     }
 
                 require(
@@ -94,6 +95,9 @@ def prepare(ledger, data, analysis, revision=None, keep=None, *, advice=None, pr
         "operation": "replan" if previous else "plan",
         "change": {"kept": [s["id"] for s in shots if s["status"] == "accepted"]},
     }
+    if previous:
+        assets = indexed(ledger.snapshot(pin)["assets"], "assets")
+        clips.require_kept(previous, board, assets, board["change"]["kept"])
     if advice is not None and advice.gain:
         board["timing_advice"] = advice.receipt()
     if profile is not None:
@@ -123,12 +127,15 @@ def revise(ledger, board, edits, out, note):
     note = text(note, "変更理由")
     diff = []
     for key, patch in changes.items():
-        fields(patch, "id asset status take move fx", key)
+        fields(patch, "id asset status take move fx clip", key)
         require(key in by_key and len(patch) > 1, f"ショットまたは変更内容を確認: {key}")
         before = by_key[key]
         new = {**before, **patch, "note": note}
         if "asset" in patch and patch["asset"] != before["asset"] and "take" not in patch:
             new["take"] = None
+        # A frame range belongs to one clip. null returns to the setting in the brief.
+        if new.get("clip") is None or ("asset" in patch and patch["asset"] != before["asset"] and "clip" not in patch):
+            new.pop("clip", None)
         if new["take"] is not None:
             text(new["take"], "take")
         if "status" not in patch:
@@ -161,6 +168,13 @@ def revise(ledger, board, edits, out, note):
             for key in sorted(affected):
                 deferred.setdefault(key, []).append(finding["code"])
                 by_key[key]["status"] = "proposed" if by_key[key]["asset"] else "unselected"
+    # play: continue starts where the previous shot stopped. An acceptance covers those exact frames.
+    others = [s["id"] for s in board["shots"] if s["status"] == "accepted" and s["id"] not in changes]
+    assets = indexed(ledger.snapshot(board["world"])["assets"], "assets")
+    for key in clips.moved(board, updated, assets, others):
+        deferred[key] = ["clip_range_moved"]
+        by_key[key] = {**by_key[key], "status": "proposed"}
+        updated["shots"] = [by_key[s["id"]] for s in updated["shots"]]
     if deferred:
         updated["change"]["deferred"] = deferred
     for item in diff:

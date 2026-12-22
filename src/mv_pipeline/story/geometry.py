@@ -4,13 +4,14 @@ from ..fx import draft_input
 from ..fx.coordinates import pixel
 from ..io import atomic_json
 from ..validate import require
+from .clips import usable
 from .common import fields
 
 
 def validate(cache, assets):
     require(isinstance(cache, dict), "geometry は登録画像 ID ごとに指定してください")
     for key, entry in cache.items():
-        require(key in assets and assets[key]["kind"] == "image", f"geometry: 画像 ID を確認してください {key}")
+        require(key in assets and usable(assets[key]), f"geometry: 画像 ID を確認してください {key}")
         fields(entry, "sha256 faces source_avoid mouth", key)
         if "sha256" in entry:
             require(entry["sha256"] == assets[key]["sha256"], f"{key}: 座標を測った画像とSHA-256が異なります")
@@ -19,6 +20,8 @@ def validate(cache, assets):
             if field in entry:
                 list(draft_input._boxes(entry[field], key, field))
         if "mouth" in entry:
+            # One anchor describes one drawing. A moving clip has no single mouth position.
+            require(assets[key]["kind"] == "image", f"{key}: mouth は画像専用です")
             anchor = entry["mouth"]
             require(
                 isinstance(anchor, list)

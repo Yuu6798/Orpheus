@@ -35,6 +35,7 @@ class Rhythm:
         self.limits = lyric_evidence.bounds(self.links)
         require(not self.links or self.style, "歌詞引用の照合には --profile を指定してください")
         self.period = self.cadence
+        self.auto_moves = data.get("auto_moves", ("hold", "push_in", "pull_out"))
         if self.style:
             self.period = max(1, round(self.cadence * self.style["period"]))
         else:
@@ -276,6 +277,14 @@ def panel_spans(data, rhythm, previous=None, *, window=None, frozen=()):
     return spans
 
 
+def _pan(rhythm, panel, start, end):
+    """音量の変化が小さい区間。auto_moves にパンがあるときだけ、向きを場面と開始コマから決めて添える。"""
+    pans = [m for m in rhythm.auto_moves if m.startswith("pan_")]
+    if not pans or end - start < rhythm.fps:
+        return "hold", "steady"
+    return pans[int(digest([panel["id"], start])[:8], 16) % len(pans)], "steady_pan"
+
+
 def _choice(rhythm, panel, spans, start, end, span):
     fixed_asset, move, effect = brief.constraints(panel, spans)
     candidates = panel.get("assets", [])
@@ -298,11 +307,13 @@ def _choice(rhythm, panel, spans, start, end, span):
         elif strength < 0.20:
             move, camera_reason = "hold", "quiet"
         elif abs(trend) < (rhythm.style["trend"] if rhythm.style else 0.07):
-            move, camera_reason = "hold", "steady"
+            move, camera_reason = _pan(rhythm, panel, start, end)
         elif trend > 0:
             move, camera_reason = "push_in", "rising"
         else:
             move, camera_reason = "pull_out", "falling"
+        if move not in rhythm.auto_moves:
+            move, camera_reason = "hold", "auto_moves"
         move_reason = "music"
     else:
         move_reason = "instruction"

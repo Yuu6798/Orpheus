@@ -22,7 +22,9 @@ def _story_parser(commands, *, expand=True):
             p.add_argument("--note", required=True, help="変更・判断の理由と出典")
         return p
 
-    add("propose", "原典・時代・人物・制作資産の変更を台帳に提案する", "ledger", "world", note=True)
+    proposal = add("propose", "原典・時代・人物・制作資産の変更を台帳に提案する", "ledger", "world", note=True)
+    proposal.add_argument("--measure-clips", action="store_true",
+                          help="動画クリップを全編復号し、カットに使える fps・コマ数・寸法を台帳に記録する")
     review = add("review", "世界設定の提案を採用または棄却する", "ledger", note=True)
     review.add_argument("proposal", type=int)
     review.add_argument("decision", choices=("accept", "reject"))
@@ -149,6 +151,9 @@ def _story_parser(commands, *, expand=True):
     compile_cmd.add_argument("--provisional", action="store_true", help="未確認や仮割りを含む試写を明示的に許可する")
     compile_cmd.add_argument("--xfade-frames", type=int, default=0, help="固定区間を除くつなぎの重なり（既定 0）")
     compile_cmd.add_argument("--accent-pulse", type=float, help="accent の拍に加える FX の寄り（0超〜0.2。hits 指定時は強打の近傍だけ）")
+    compile_cmd.add_argument("--fx-version", default="0.3", metavar="VERSION",
+                             help="書き出す fx-shot の版（既定 0.3。auto はショットごとに書ける最も古い版）")
+    compile_cmd.add_argument("--crf", type=int, default=18, help="timeline と各ショットの既定の crf（0〜51。既定 18）")
     compile_cmd.add_argument("--render-seed", type=int, default=0, help="描画用の基準シード。構成と配役には影響しない")
     for cmd in (prepare, compile_cmd):
         _caption_placement_args(cmd)
@@ -212,7 +217,7 @@ def story_command(a):
         return result
     root = a.ledger
     if action == "propose":
-        return world.propose(root, a.world, a.note)
+        return world.propose(root, a.world, a.note, measure_clips=a.measure_clips)
     require((root / "events").is_dir(), f"台帳がありません: {root}")
     if action == "review":
         return world.decide(root, a.proposal, a.decision, a.note)
@@ -316,7 +321,7 @@ def story_command(a):
 
         return compile_board(ledger, board, a.audio, a.out, font=a.font, provisional=a.provisional, grid_path=a.grid,
                              hits_path=a.hits, dance=a.dance, dance_target=a.dance_target, render_seed=a.render_seed,
-                             xfade_frames=a.xfade_frames,
+                             xfade_frames=a.xfade_frames, fx_version=a.fx_version, crf=a.crf,
                              auto_place=a.auto_place, min_contrast=a.min_contrast, accent_pulse=a.accent_pulse,
                              caption_rescue=a.caption_rescue, panel_section=a.panel_section, panel_gap_s=a.panel_gap_s)
     if action == "draft":
