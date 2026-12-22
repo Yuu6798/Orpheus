@@ -22,7 +22,7 @@ fx の共通の書き出し（render.write_video。BT.709・tv・yuv420p の式�
   manifest の overlay の欄は fx_overlay.schema.json（fx-overlay/0.2。contracts/ の外）で検証してから書く。
 - 土台なし（transparent）: 背景を透明のまま、アルファつきの形式（prores-4444・vp9-alpha）へ書く。同じ重ねを黒と白の上で計算し、
   その差からアルファを、黒の上の値から色を求める（別の画の上に straight α で重ねると、直に重ねたものと同じになる。光彩のように
-  下の画を明るくする仕上げは、下の画に依らない 1 つのアルファで近似する）。
+  下の画を明るくする仕上げは、下の画に依らない 1 つのアルファで近似する。黒の上は同じで、明るい画の上では足した光の分まで暗くなり得る）。
 - 最後に probe.check_video（technical_pass）を通す。通らなければ run は failed。
 
 書き出しは fx の render（cv2 を import する）にあるので fx extra が要る。style と resize も cv2 を使う。
@@ -424,11 +424,16 @@ def opacity_at(layer, index, fps):
 
 
 def _transparent(active, shape):
-    """重ねるものだけの (H, W, 4)（uint16、straight α）。黒の上 B = α·色、白の上 W = B + 255·(1 − α) から α と色を解く。"""
+    """重ねるものだけの (H, W, 4)（uint16、straight α）。黒の上 B = α·色、白の上 W = B + 255·(1 − α) から α と色を解く。
+
+    光彩（glow）は下を隠さずに光だけを足すので、この式では α が 0 になり、色に入り切らない光が消える。足した光が黒の上でそのまま残る、
+    いちばん小さい α（B の最大の成分 ÷ 255）まで上げる。黒の上は元と同じ、明るい土台の上では上げた α の分だけ暗くなる。"""
     black, white = np.zeros(shape, np.float32), np.full(shape, 255, np.float32)
     for item, opacity in active:
         black, white = apply_prepared(black, item, opacity, inplace=True), apply_prepared(white, item, opacity, inplace=True)
     alpha = np.clip(1.0 - (white - black).mean(-1, keepdims=True) / 255.0, 0.0, 1.0)
+    if any(item is not None and item.glow is not None for item, _ in active):
+        alpha = np.maximum(alpha, np.clip(black.max(-1, keepdims=True) / 255.0, 0.0, 1.0))
     alpha = np.where(alpha < 1.0 / 65535.0, np.float32(0), alpha)
     color = np.clip(black / np.maximum(alpha, np.float32(1.0 / 65535.0)), 0, 255) * (alpha > 0)
     return (np.concatenate([color / 255.0, alpha], -1) * np.float32(65535.0) + np.float32(0.5)).astype(np.uint16)
