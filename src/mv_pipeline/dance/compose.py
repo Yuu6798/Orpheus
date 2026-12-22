@@ -309,7 +309,7 @@ def prepare(spec, scale=1.0, out=None, hooks=None, rows=None):
         layers = spec.data["lyrics"]["layers"]
         text = {z: [(layer["name"], [line for line in lines if line.layer == layer["name"]]) for layer in layers if layer["z"] == z]
                 for z in ("behind", "front")}
-        look = fxlook.prepare(spec.data["look"], size, spec.data["output"]["fps"]) if spec.data["look"] is not None else None
+        look = fxlook.prepare(spec.data["look"], size, spec.data["output"]["fps"], spec.resolve) if spec.data["look"] is not None else None
         ctx = Context(spec, size, stage, clips, place, lines, warnings, flashes, records, camera=camera, text=text, hooks=hooks, look=look,
                       rows=body_rows)
         if hooks is not None:

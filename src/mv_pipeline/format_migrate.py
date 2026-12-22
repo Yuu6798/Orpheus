@@ -35,9 +35,8 @@ def _dance_01(data, target):
     data = _plain(data, target)
     lyrics = dict(data.get("lyrics", {}))
     layers = {name: lyrics.pop(name) for name in ("back", "band") if name in lyrics}
-    if layers:
-        lyrics["layers"] = layers
-    if lyrics:
+    if layers:                                                              # 0.1 は書いた順によらず back → band の順に描く
+        lyrics["layers"] = {name: layers.get(name, {}) for name in ("back", "band")}
         data["lyrics"] = lyrics
     data["camera"] = {"cover_rotation": False, **data.get("camera", {})}
     return data
@@ -83,7 +82,8 @@ def _upgrade(family, name, data, base):
     changed = [path for path in _differences(before, after) if path != "source_schema"]     # 元の版の控えは変わって当然
     if changed:
         raise PipelineError(f"{current} へ移すと、読んだ後の値が変わる欄があります: {changed[:12]}。元の版のまま使うか、該当の欄を直してください")
-    return migrated, current, [{"field": KEY, "before": name, "after": current}], []
+    lost = ["描画の記録 timeline.json が dance-timeline/0.2 になる（0.1 の設定では 0.1）"] if name == "dance-shot/0.1" else []
+    return migrated, current, [{"field": KEY, "before": name, "after": current}], lost
 
 
 def _rename(key, name, data):

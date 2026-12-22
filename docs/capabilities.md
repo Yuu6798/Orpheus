@@ -308,14 +308,21 @@ uv run orpheus evaluations --brief
 uv run orpheus evaluations --kind paired_agent_run --brief --per-kind 5
 uv run orpheus evaluations --id eval.one_image.with_without.2026-11-28
 uv run orpheus evaluations --target workflow.one_image
+uv run orpheus evaluations --coverage          # 記録の無い所を数える
 ```
 
 - `--brief` は種類ごとの総数と最新の要点（`id`・`date`・`kind`・`headline`）を返す。各種類 3 件まで。`--per-kind N` で 1 以上を指定できる。測定日→記録日→登録順の降順。`total` は絞り込み後の総数、`by_kind` はその内訳、`count` は表示件数。形は `orpheus schema evaluations-brief`。
+- `--coverage` は記録の件数を数える。記録の無い workflow、測り方の偏り、成熟度ごとの記録の有無が出る。記録が無いことは、道具が悪いという意味ではない。
 - `--kind` で測り方を絞る。`--id` には要約の記録 ID を渡す。条件はすべて同時に適用され、指定の記録 ID が該当しないときは `NOT_FOUND`。
 - `--brief` を付けないときの出力は `{"schema_version": "orpheus-evaluations/0.2", "count": n, "evaluations": [記録の全項目]}`。`--target ID` は、その ID を `targets` に含む記録だけ（記録が無ければ 0 件。カタログに無い ID は `NOT_FOUND`）。
 - 記録の `targets` に当たる道具と workflow には、`orpheus show ID` で `evaluations`（`id`・`date`・`kind`・`headline`・`source`）が付く。親や兄弟の道具、`search --brief` には広げない。
 - `kind` は `paired_agent_run`（Orpheus を使う側と使わない側のエージェントを走らせて比べた実測）か `static_proxy`（エージェントを走らせずに数えた代理の指標）、または `records_review`（過去の制作記録から数えた実測）。結果の行は、比べた値（`with`・`without`）か、数えた値（`value`・`n`・`ci95`・`chance`）。
 - `orpheus validate` は、記録の schema 違反・id の重複・日付の形（YYYY-MM-DD）・`ratio` と「`with / without` を小数 2 桁に丸めた値」の 0.01 を超える差・カタログに無い `targets` を拾う（optional component が未導入なら、その ID は不存在と断定しない）。記録が壊れているときは、カタログを読む命令がどれも `INVALID_EVALUATIONS` で止まる（一部だけ通したり、推測で直したりしない）。
+
+## 形式と昇格の準備（`orpheus formats`・`orpheus readiness`）
+
+- `uv run orpheus formats [NAME]`: JSON の形式の版・名乗る欄・書く所・読む所・JSON Schema。古い設定の写しを作るのは `mv formats migrate`（[形式の一覧と移し方](formats.md)）。
+- `uv run orpheus readiness [ID]`: 実制作検証済みの操作を安定契約へ上げる条件のうち、何が残っているか。成熟度は書き換えない（[昇格の準備状況](maturity.md#昇格の準備状況を確かめる)）。
 
 ## 追加・更新
 
@@ -326,6 +333,7 @@ uv run orpheus evaluations --target workflow.one_image
 - `scripts/`・`tools/`・Terpsichore・起動画面は `src/orpheus_catalog/catalog_tools.py` の `ITEMS` に 1 行ずつ足す。単独で使わない部品は `NOT_ENTRYPOINTS` に理由を書く。引数は `ORPHEUS_UPDATE_GOLDEN=1` を付けて `tests/test_catalog_tools.py` を流すと写し直せる。登録漏れ・引数の違い・送信の宣言漏れは、同じテストで落ちる。
 - `model3d`の操作は登録表から自動収集される。検索語を補う必要がある重要操作だけ `MODEL3D_OVERRIDES` に別名と説明を置く。
 - 操作は `model3d.ops.register(..., capability={...})` で任意の検索語、資料、必要ツール、parameter schema、通信・外部プロセスのmodeを公開できる。仕様が無い間は `undocumented` のままにする。
+- 版の付いた JSON の形式を足したら `src/orpheus_catalog/formats.json` に 1 行足す（[新しい形式を足す](formats.md#新しい形式を足す)）。登録が無いとテストが落ちる。
 - 道具の効果を測ったら `src/orpheus_catalog/evaluations.json` に記録し、[効果の記録](evaluations.md) の表にも 1 行足す。
 - 公開schemaは `src/orpheus_catalog/schemas/` に置き、`uv run orpheus schema NAME`で返す（`catalog`・`search`・`response`・`brief`・`evaluations`・`evaluations-brief`・`doctor`・`mv-response`・`mv-recovery`）。
 - `uv run orpheus validate` と能力カタログのテストで、JSON Schema、IDの重複、workflowの参照切れ、スターターのargv、tool解決情報、コンポーネント破損、実行効果のmode、効果の記録を確認する。

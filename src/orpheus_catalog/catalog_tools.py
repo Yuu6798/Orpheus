@@ -32,6 +32,7 @@ _TERPSICHORE = ["uv", "run", "--no-sync", "--project", "tools/terpsichore", "ter
 
 # 入口に見えるが、単独では使わないファイル。理由を書かずに外さない
 NOT_ENTRYPOINTS = {
+    "scripts/vlm_common.py": "検品のアダプタ（vlm_*.py）が共有する部品",
     "tools/measure_dance_reference.py": "check_golden.py が、固定版の写しの中で呼ぶ部品",
     "tools/preview/prepare.py": "体験版の ZIP に入り、展開先の起動ファイルが呼ぶ部品",
 }
@@ -97,8 +98,22 @@ ITEMS: list[dict[str, Any]] = [
     _script("vlm_claude", "検品の依頼にあるコマと設定画を Claude へ送り、指摘を推定として返します。mv inspect check --vlm から呼びます。",
             "docs/inspect.md", aliases=["Claude の検品アダプタ"], outputs=["inspect-vlm-response/0.1"], tools=["separate-python"],
             network="always", network_note="Anthropic の API へ画像を送る。--dry-run だけは送らない。送信の許可は、呼び出し元の --allow-send で確かめる"),
+    _script("vlm_gemini", "検品の依頼にあるコマと設定画を Gemini へ送り、指摘を推定として返します。mv inspect check --vlm から呼びます。",
+            "docs/inspect.md", aliases=["Gemini の検品アダプタ"], outputs=["inspect-vlm-response/0.1"], network="always",
+            network_note=_KEY_NOTE + "--dry-run だけは送らない。送信の許可は、呼び出し元の --allow-send で確かめる"),
+    _script("vlm_openai_compat", "検品の依頼を、手元で動かしている OpenAI 互換のモデルのサーバーへ渡し、指摘を推定として返します。",
+            "docs/inspect.md", aliases=["手元のモデルで検品"], outputs=["inspect-vlm-response/0.1"], network="opt-in",
+            network_note="既定の相手はこの PC（127.0.0.1）だけ。--allow-remote を付けたときだけ、ほかの相手へ画像を送る"),
     _script("vlm_standin", "画像を見ずに、指定した指摘だけを返す検品の代役です。受け渡しの確認に使います。", "docs/inspect.md",
             aliases=["検品アダプタの代役"], outputs=["inspect-vlm-response/0.1"]),
+
+    _script("segment_rembg", "別に入れた rembg で、コマごとの人物の切り抜きを作ります。mv inspect check --segmenter から呼びます。",
+            "docs/inspect.md", aliases=["rembg で切り抜き"], outputs=["マスクの PNG"], tools=["separate-python"],
+            network="environment-dependent", network_note="モデルが手元に無いと、rembg が取得し得る。コマは送らない"),
+    _script("segment_standin", "モデルを使わずに、背景の色から離れた画素だけを切り抜く代役です。受け渡しの確認に使います。", "docs/inspect.md",
+            aliases=["切り抜きの代役"], outputs=["マスクの PNG"]),
+    _script("repair_standin", "モデルを使わずに、前後のコマを混ぜて区間を埋める代役です。mv inspect repair の受け渡しの確認に使います。",
+            "docs/inspect.md", aliases=["コマの補修の代役"], outputs=["PNG の連番"]),
 
     *[_item(f"tool.gpu_job.{command}", ["python", "tools/gpu_job/run.py", command], summary, "docs/recipes/gpu-rehearsal.md",
             domain="integration", source="tools/gpu_job/run.py", **options) for command, summary, options in (
@@ -112,6 +127,12 @@ ITEMS: list[dict[str, Any]] = [
           outputs=["ZIP"], extras=["fx"], tools=["ffmpeg", "uv", "git"], network="environment-dependent",
           network_note="--windows は配布物を作り直す。組み立て用のパッケージが手元に無いと uv が取得し得る", external="opt-in",
           external_note="ZIP を作るときに使う。--verify だけなら起動しない"),
+    *[_item(f"tool.blind_review.{command}", ["python", "tools/blind_review.py", command], summary, "docs/evaluations.md",
+            domain="development", source="tools/blind_review.py", aliases=aliases, outputs=outputs) for command, summary, aliases, outputs in (
+        ("make", "作り手を伏せて 2 つの出力を人が見比べる一式（確認ページ・記録用紙）と、別に保管する鍵を作ります。",
+         ["盲検の一式を作る", "人が見比べる"], ["blind-review-key/0.1", "blind-review-answers/0.1", "review.html"]),
+        ("score", "盲検の鍵と回答を照らして、問いごとに票を数えます。どちらが良いかは決めません。",
+         ["盲検の集計"], ["blind-review-score/0.1"]))],
     _item("tool.check_golden", ["python", "tools/check_golden.py"], "この PC で基準の版と今の版を描き、出力と全コマを照合します。",
           "docs/setup.md", domain="development", source="tools/check_golden.py", aliases=["基準の版と描画を照合"],
           tools=["git", "uv", "ffmpeg"], external="always", external_note="基準の版を別の環境で動かす",
@@ -141,7 +162,7 @@ _READS = {"external": "environment-dependent",
           "external_note": "実行前提を付けるとき、FFmpeg・Node の版と端末内の接続だけを調べる"}
 ORPHEUS_RUNTIME: dict[str, dict[str, Any]] = {
     "capabilities": _READS, "search": _READS, "show": _READS, "workflows": _READS, "validate": _READS,
-    "schema": {}, "docs": {}, "evaluations": {}, "formats": {},
+    "schema": {}, "docs": {}, "evaluations": {}, "formats": {}, "readiness": {},
     "doctor": {"external": "always", "external_note": "FFmpeg・Node・ブラウザー・指定した Blender の版を調べる。取得や描画はしない"},
 }
 

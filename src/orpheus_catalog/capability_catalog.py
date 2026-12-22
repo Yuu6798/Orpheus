@@ -37,6 +37,7 @@ _DECLARED: dict[tuple[str, ...], _impl._Runtime] = {
     # These entrypoints only validate/read/write local JSON, images or audio in
     # Python. Keep them explicit so complete MV routes do not inherit unknown.
     **{("workflow", action): {} for action in ("plan", "omit", "restore")},
+    **{("formats", action): {} for action in ("identify", "migrate")},
     ("lyric-motion",): {},
     ("lyrics", "convert"): {},
     ("lyrics", "merge"): {},

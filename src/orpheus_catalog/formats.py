@@ -27,7 +27,7 @@ _NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 
 @lru_cache(maxsize=1)
 def _document() -> dict[str, Any]:
-    return json.loads(files("orpheus_catalog").joinpath("formats.json").read_text(encoding="utf-8"))
+    return resources.parse_record(files("orpheus_catalog").joinpath("formats.json").read_text(encoding="utf-8"))
 
 
 def load() -> dict[str, Any]:

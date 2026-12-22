@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import copy
-import json
 import re
 from datetime import date
 from functools import lru_cache
 from importlib.resources import files
 from typing import Any
 
+from .resources import parse_record
 from .schemas import load_schema
 
 VALID_MATURITY = {"stable", "verified", "experimental", "external"}
@@ -29,7 +29,7 @@ def load_assessments() -> dict[str, Any]:
     """配布物に同梱した評価記録を読む。素材・外部サービスにはアクセスしない。"""
     resource = files("orpheus_catalog").joinpath("maturity_assessments.json")
     try:
-        return json.loads(resource.read_text(encoding="utf-8"))
+        return parse_record(resource.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise MaturityAssessmentError([{"code": "UNREADABLE_MATURITY_ASSESSMENTS",
                                         "reason": str(error)}]) from error

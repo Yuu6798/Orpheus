@@ -18,6 +18,7 @@ from .evaluations import (
     is_orpheus_command,
 )
 from .formats import ROLES
+from .promotion import CHECKS as PROMOTION_CHECKS
 from .resources import SOURCE_TREE
 from .schemas import load_schema
 from .schemas import names as schema_names
@@ -108,6 +109,7 @@ def parser() -> argparse.ArgumentParser:
     evaluations.add_argument("--id", metavar="EVAL_ID", help="記録の ID で 1 件を開く")
     evaluations.add_argument("--brief", action="store_true", help="種類別の件数と各種の新しい測定の要点を出す")
     evaluations.add_argument("--per-kind", type=int, metavar="N", help="--brief で種類ごとに出す上限（既定は 3 件）")
+    evaluations.add_argument("--coverage", action="store_true", help="記録の無い操作・工程と、対象や測り方の偏りを数える")
 
     formats = commands.add_parser("formats", help="JSON の形式の一覧（名前・版・名乗る欄・JSON Schema・書く所と読む所・互換の扱い）")
     formats.add_argument("name", nargs="?", metavar="NAME", help="1 つの形式を開く（例 fx-shot、fx-shot/0.4）")
@@ -116,6 +118,11 @@ def parser() -> argparse.ArgumentParser:
     formats.add_argument("--key", choices=FORMAT_KEYS, help="形式を名乗る欄で絞る")
     formats.add_argument("--without-schema", action="store_true", help="JSON Schema の無い形式だけ")
     formats.add_argument("--check", action="store_true", help="登録簿と、ソースが使う形式名を突き合わせる（ソース一式だけ。数秒かかる）")
+
+    readiness = commands.add_parser("readiness", help="安定契約（stable）へ上げる準備の過不足を出す（上げる判断はしない）",
+                                    description="実制作で確認済みの操作について、安定契約へ上げる条件の過不足を記録から調べる。成熟度は変えない。")
+    readiness.add_argument("id", nargs="?", metavar="ID", help="1 つの操作か workflow を詳しく見る（省くと確認済みの全部）")
+    readiness.add_argument("--check", choices=list(PROMOTION_CHECKS), help="この条件で止まっているものだけ")
     return p
 
 
@@ -209,6 +216,11 @@ def _docs(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _evaluations(args: argparse.Namespace) -> dict[str, Any]:
+    if args.coverage:
+        from .evaluation_coverage import coverage
+        if args.brief or args.per_kind is not None or args.target is not None or args.kind is not None or args.id is not None:
+            raise CatalogError("ARGUMENT_ERROR", "--coverage はほかの指定と一緒に使えません")
+        return coverage(_build_static_catalog())
     if args.per_kind is not None:
         if not args.brief:
             raise CatalogError("ARGUMENT_ERROR", "--per-kind は --brief と一緒に指定してください")
@@ -251,6 +263,16 @@ def _formats(args: argparse.Namespace) -> dict[str, Any]:
     return formats.schema(args.name) if args.schema else formats.show(args.name)
 
 
+def _readiness(args: argparse.Namespace) -> dict[str, Any]:
+    from . import promotion
+    if args.id is not None and args.check is not None:
+        raise CatalogError("ARGUMENT_ERROR", "ID と --check は一緒に使えません")
+    catalog = _build_static_catalog()
+    if args.id is not None:
+        get_item(catalog, args.id)
+    return promotion.report(catalog, target=args.id, check=args.check)
+
+
 def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
     if args.command == "schema":
         return _success(args.command, {"name": args.name, "schema": load_schema(args.name)})
@@ -260,6 +282,8 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
         return _success(args.command, _evaluations(args))
     if args.command == "formats":
         return _success(args.command, _formats(args))
+    if args.command == "readiness":
+        return _success(args.command, _readiness(args))
 
     if args.command == "doctor":
         from .runtime import doctor

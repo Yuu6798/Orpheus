@@ -26,6 +26,10 @@ class Plane:
     drift_px: tuple
     alpha: np.ndarray        # float32 (H, W)
     premult: np.ndarray      # float32 (H, W, 4) = [線形乗算済み RGB, alpha]
+    blend: str = "normal"    # 描画モード（0.7。blendmode.MODES）
+    blend_space: str = "display"
+    matte: dict | None = None        # トラックマット {mask, invert, space}（0.7）
+    depth: float | None = None       # camera.focus でぼかすときの深さ。None はぼかさない
 
 
 def make_plane(spec_plane, alpha, plate):
@@ -45,7 +49,7 @@ def make_image_plane(spec_plane, premult_rgb, alpha):
                  tuple(spec_plane["drift_px"]), alpha, premult)
 
 
-def build_background(plate_u8, plate, alphas, inpaint_px, kpx, external_bg=None):
+def build_background(plate_u8, plate, alphas, inpaint_px, kpx, external_bg=None, max_side=INPAINT_MAX_SIDE):
     """全 plane マスクの和集合（inpaint_px だけ膨らませる）を穴として埋めた背景の板を返す。
 
     external_bg（assets.background の線形 float32 板）が渡されたときは TELEA を呼ばず、
@@ -68,7 +72,7 @@ def build_background(plate_u8, plate, alphas, inpaint_px, kpx, external_bg=None)
     if external_bg is not None:
         fill_linear = external_bg
     else:
-        shrink = min(1.0, INPAINT_MAX_SIDE / max(width, height))
+        shrink = min(1.0, max_side / max(width, height))
         small = (max(8, int(round(width * shrink))), max(8, int(round(height * shrink))))
         small_img = cv2.resize(plate_u8, small, interpolation=cv2.INTER_AREA)
         small_mask = (cv2.resize(solid * 255, small, interpolation=cv2.INTER_AREA) > 0).astype(np.uint8) * 255

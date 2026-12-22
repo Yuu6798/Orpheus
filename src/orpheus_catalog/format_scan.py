@@ -17,6 +17,11 @@ ROOTS = ("src/mv_pipeline", "src/orpheus_catalog", "scripts", "tools/model3d/src
 NAMERS = {"format_name", "identify"}        # 形式を読む共通の関数
 
 
+def _files(root: Path, pattern: str) -> list[Path]:
+    """形式を探すファイル。tools/ の直下は、フォルダーに分けていない道具。"""
+    return sorted({*(root / "tools").glob(pattern), *(path for base in ROOTS for path in (root / base).rglob(pattern))})
+
+
 def _module(path: Path, root: Path) -> str:
     parts = list(path.relative_to(root).with_suffix("").parts)
     for prefix in (("src",), ("tools", "model3d", "src"), ("tools", "terpsichore", "src")):
@@ -137,10 +142,9 @@ def scan(root: str | Path) -> dict[str, dict[str, set[str]]]:
     """{形式名: {files, writers, readers, keys, schemas}}。files は形式名の字が出るファイル、schemas は JSON Schema の場所。"""
     root = Path(root)
     trees = {}
-    for base in ROOTS:
-        for path in sorted((root / base).rglob("*.py")):
-            if "tests" not in path.relative_to(root).parts:
-                trees[path] = ast.parse(path.read_text(encoding="utf-8"))
+    for path in _files(root, "*.py"):
+        if "tests" not in path.relative_to(root).parts:
+            trees[path] = ast.parse(path.read_text(encoding="utf-8"))
     nodes = {path: list(ast.walk(tree)) for path, tree in trees.items()}
     imported = {path: [node for node in found if isinstance(node, (ast.Import, ast.ImportFrom))] for path, found in nodes.items()}
     exported = {_module(path, root): _constants(tree) for path, tree in trees.items()}
@@ -155,9 +159,8 @@ def scan(root: str | Path) -> dict[str, dict[str, set[str]]]:
         for name in names:
             result.setdefault(name, {field: set() for field in ("files", "writers", "readers", "keys", "schemas")})[field].add(value)
 
-    for base in ROOTS:
-        for path in sorted((root / base).rglob("*.schema.json")):
-            add(_const(json.loads(path.read_text(encoding="utf-8"))), "schemas", path.relative_to(root).as_posix())
+    for path in _files(root, "*.schema.json"):
+        add(_const(json.loads(path.read_text(encoding="utf-8"))), "schemas", path.relative_to(root).as_posix())
     kinds = exported.get("model3d", {})
     for path, tree in trees.items():
         name, where = _module(path, root), path.relative_to(root).as_posix()

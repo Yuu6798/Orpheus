@@ -1,0 +1,268 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "story-board/0.1",
+  "title": "絵コンテ",
+  "description": "mv story が作る絵コンテの形。設定資料・曲との食い違い、コマの並び、素材の有無、digest の照合は mv story check が見る。",
+  "type": "object",
+  "required": [
+    "world",
+    "music",
+    "brief",
+    "panels",
+    "shots",
+    "digest"
+  ],
+  "properties": {
+    "schema": {
+      "const": "story-board/0.1"
+    },
+    "schema_version": {
+      "const": "story-board/0.1"
+    },
+    "world": {
+      "type": "object",
+      "description": "使った設定資料の版"
+    },
+    "music": {
+      "type": "object",
+      "description": "曲の解析（story-music）",
+      "required": [
+        "fps",
+        "frames",
+        "samples",
+        "rate"
+      ]
+    },
+    "brief": {
+      "type": "object",
+      "description": "元の指定",
+      "required": [
+        "panels"
+      ]
+    },
+    "panels": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "start",
+          "end"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "始まりのコマ"
+          },
+          "end": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "終わりのコマ（含まない）"
+          }
+        }
+      }
+    },
+    "shots": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/shot"
+      }
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "digest 以外の中身の指紋"
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "schema"
+      ]
+    },
+    {
+      "required": [
+        "schema_version"
+      ]
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[\\w.-]{1,100}$",
+      "not": {
+        "enum": [
+          ".",
+          ".."
+        ]
+      }
+    },
+    "shot": {
+      "type": "object",
+      "required": [
+        "id",
+        "start",
+        "end",
+        "panel",
+        "panel_digest",
+        "start_sample",
+        "end_sample",
+        "ranges",
+        "anchors",
+        "asset",
+        "move",
+        "fx",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "start": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "始まりのコマ"
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "終わりのコマ（含まない）"
+        },
+        "panel": {
+          "$ref": "#/$defs/id"
+        },
+        "panel_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "元の指定のパネルの指紋"
+        },
+        "start_sample": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "始まりの音のサンプル"
+        },
+        "end_sample": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "終わりの音のサンプル"
+        },
+        "ranges": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "anchors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "asset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "move": {
+          "enum": [
+            "hold",
+            "push_in",
+            "pull_out",
+            "pan_left",
+            "pan_right",
+            "pan_up",
+            "pan_down"
+          ]
+        },
+        "fx": {
+          "enum": [
+            "none",
+            "glow",
+            "fade",
+            "accent"
+          ]
+        },
+        "status": {
+          "enum": [
+            "accepted",
+            "proposed",
+            "unselected"
+          ]
+        },
+        "take": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "unselected"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "asset": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "asset": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "accepted"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "take",
+              "note"
+            ],
+            "properties": {
+              "take": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "note": {
+                "type": "string",
+                "pattern": "\\S"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

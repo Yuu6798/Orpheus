@@ -18,7 +18,7 @@ VIDEO_SUFFIXES = (".mp4", ".mov", ".mkv", ".webm")
 UNSUPPORTED = {
     "render": "1 ショットの版を見比べる描画（mv fx render）です。timeline にまとめて mv fx timeline render で描いてください",
     "compare": "比較用の並べた動画です。制作の工程には使えません",
-    "legacy": "外部の描画をつないだ旧来の経路（mv fx legacy）です。素材と設定の sha256 が記録に無いので照合できません",
+    "legacy": "外部の描画をつないだ旧来の経路（mv fx legacy）です。設定の先の素材が記録に無いので照合できません。描いた動画を timeline の素材にしてください",
     "deliver-review": "閲覧用に縮めた動画の記録です。元の master の記録（deliver join）を渡してください",
     "deliver-split": "容量で分割した記録です。元の master の記録（deliver join）を渡してください",
     "fx-quick": "一式の記録です。中の timeline.json を対象に、描いた run の記録を渡してください",

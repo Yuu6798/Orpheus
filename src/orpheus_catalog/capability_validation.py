@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import formats
+from . import formats, promotion
 from .capability_catalog import build_catalog
 from .capability_catalog import validate_catalog as validate_shape
 from .evaluations import evaluation_reference_errors
@@ -27,6 +27,7 @@ def validate_catalog(catalog: dict[str, Any] | None = None) -> dict[str, Any]:
     report = validate_shape(data)
     errors = [*report["errors"], *assessment_reference_errors(data), *evaluation_reference_errors(data)]
     errors += formats.shape_errors()
+    errors += promotion.errors(data)
     seen = {(error.get("code"), error.get("id"), error.get("component")) for error in errors}
 
     for failure in validation_errors("catalog", data):

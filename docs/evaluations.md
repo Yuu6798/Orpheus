@@ -482,6 +482,8 @@ AI が見た縮小画像では、左上の番号が字幕の一部を隠すこ�
 | `eval.production.lyrics.2026-12-22` | 2026-12-22 | [表示と口形の受け渡し](production-checks.md#発音と口形) | 21行の最終配置で指定保護枠との重なり0/2,779コマ。274モーラの時刻を試写で確認した。 | `mv.story.prepare`・`mv.fx.draft`・`mv.fx.draft-copy`・`mv.mora-draft`・`mv.lipsync`・`mv.lyric-motion`・`mv.cue-movie`・`workflow.lyric_mv_draft` |
 | `eval.production.motion.2026-12-22` | 2026-12-22 | [体格と画角を変えた移植](production-checks.md#振付と実モデルの受け渡し) | 縦の手・袖などの見切れは2体で222→0、284→0コマ。保存後6,672コマの関節始点の差は0.001mm未満。 | `mv.story.compile`・`model3d.plan`・`model3d.run`・`workflow.terpsichore` |
 | `eval.production.cuts.2026-12-22` | 2026-12-22 | [切り替え候補の見落とし](production-checks.md#カット候補の限界) | 既定で拾ったハードカットは17/53件。設定を変えると42件に増え、無編集3本で余計な候補も1→21件に増えた。 | `mv.inspect.cuts`・`mv.inspect.init`・`mv.sheet` |
+| `eval.inspect.cut-context.2026-12-23` | 2026-12-23 | [前後の文脈を見るカット検出](inspect.md#前後の文脈を見る方式--method-context) | 合成の 10 本 130 境界で、検出は既定の 60 件から 128 件に増え、余計な候補は 85 件から 2 件に減った。 | `mv.inspect.cuts` |
+| `eval.inspect.foreground-ghost.2026-12-23` | 2026-12-23 | [緑背景でない動画の人物と二重写し](inspect.md#緑背景でない動画人物の切り抜き) | 推定の切り抜きは動きと背景しだいで IoU 0〜0.94 と大きく揺れ、本番には外部の切り抜きかマスクが要る。二重写しは速い動きでだけ見つかり、混ぜていない 12 本で誤検出は 0。 | `mv.inspect.check`・`mv.inspect.init` |
 | `eval.production.revisions.2026-12-22` | 2026-12-22 | [修正前後の表示と復元](production-checks.md#試写履歴とローカル退避) | 6版7,017ファイルの復元が一致。別の縦編集では6行の改行変更が指定した652コマに収まった。 | `mv.song`・`mv.song-history`・`mv.archive.restore`・`mv.archive.verify`・`mv.layer.render`・`workflow.stills_lyric_shorts` |
 | `eval.production.reassemble.2026-12-22` | 2026-12-22 | [既存動画を部分修正](production-checks.md#既存動画の再仕上げ) | 3本で再利用した前後の全3,156コマが一致。再描画した180コマ中171コマには差が出た。 | `workflow.video_refinish`・`mv.fx.timeline.render`・`mv.deliver.join`・`mv.sheet` |
 | `eval.production.reference.2026-12-22` | 2026-12-22 | [発音の補正を歌唱例で再検査](production-checks.md#発音と口形) | 歌唱例1曲の内部25境界で等分130.61ms、歌声向け補正128.61ms。80ms超はどちらも15件。 | `mv.mora-draft` |
@@ -599,6 +601,9 @@ uv run --no-sync python tools/compare_sequences.py --font PATH_TO_JAPANESE_FONT 
 
 ## まだ測っていないこと
 
+どの道具と workflow に記録が無いか、測り方が偏っていないかは `uv run orpheus evaluations --coverage` で数える。
+2026-12-23 の時点で、記録が 1 件も無い workflow は `delivery`・`eye_rebuild`・`longform_narration`・`shorts_from_timeline` の 4 つ。下の一覧は、件数では分からない残りを書く。
+
 - 全曲の企画・素材作りから採用、修正までを含む比較、3D の全工程
 - 検品（`mv inspect`）の見落とし率の、母数のある値（2026-12-01 に記録から数えたユウの指摘は 2 件だけ。これからの制作で、指摘を `inspect-pointers/0.1` で残して `mv inspect recall` で数える）と、人物の切り抜きを渡したときの形・衣装の傷の値。絵の傷を絵で確かめた二段目の値（2026-12-01 は、報告の絵が残っていないか小さくて、1 件も決められなかった。報告を `stills/`・`evidence/`・`manual/` ごと残す）
 - 手戻り 1 回あたりの重さ（時間・トークン）
@@ -617,6 +622,34 @@ setup と Codex 依頼文を更新後に再取得し、本文と SHA-256 が保�
 4. 出来を比べるときは、作り手を伏せ、組ごとに A・B を入れ替える。
 5. トークン・時間・ツール呼び出し・不具合を測り、平均だけでなく組ごとの値も残す。
 6. 限界（素材の数、判定役が何を見たか）と、測っていないことを書く。
+
+## 人が見比べる盲検（`tools/blind_review.py`）
+
+作り手を伏せて、2 つの出力（動画・画像・音）を人が見比べるための一式。標準ライブラリだけで動き、通信しない。人が見比べた記録は、まだ無い。
+
+1. 比べる前に、組・問い・見る人数を決めて `review.json` に書く。結果を見てから問いを足さない。
+
+   ```json
+   {"schema_version": "blind-review/0.1", "title": "字幕の見比べ", "question": "字幕の置き場は、どちらが見やすいか",
+    "questions": [{"id": "read", "text": "字が読みやすいのは"}],
+    "pairs": [{"id": "cut-1", "with": "a/cut-1.mp4", "without": "b/cut-1.mp4"}]}
+   ```
+
+2. 一式を作る。左右は組ごとに無作為に入れ替わる。鍵は配るフォルダーの外にしか書けない。
+
+   ```sh
+   python tools/blind_review.py make review.json --out 配る用 --key 鍵.json
+   ```
+
+3. 確認する人へ `配る用` だけを渡す。`review.html` を開いて答え、保存した `answers.json` を返してもらう。
+4. 数える。
+
+   ```sh
+   python tools/blind_review.py score 鍵.json 回答-1.json 回答-2.json --out score.json
+   ```
+
+集計は問いごとに、`with`・`without`・同じ・分からない、の数を出す。どちらが良いかの結論は出さない。
+ファイル名は伏せるが、絵柄・字の癖・尺・音量の違いは残る。作った本人は見る人に入れない。記録するときは `evaluations.json` に、人数と組の数、見た人が作り手を知っていたかを書く。
 
 ## 測る前に決めたこと（2026-12-01。検品の見落とし率）
 

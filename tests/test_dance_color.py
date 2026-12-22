@@ -116,6 +116,22 @@ def test_a_variable_frame_rate_bt709_clip_gets_no_extra_frames(tmp_path):
     source.close()
 
 
+def test_jumps_in_a_bt709_clip_show_the_same_frames_as_reading_in_order(tmp_path):
+    """遠いコマへ飛ぶ・戻る・末尾を越える読み出しは、途中のコマを受け取らないだけで、順に読んだコマとビット単位で同じ。"""
+    path = tmp_path / "clip.mp4"
+    images = [np.full((HEIGHT, WIDTH, 3), (i * 3, 255 - i * 3, 90), np.uint8) for i in range(70)]
+    fxrender.write_video(path, images, (WIDTH, HEIGHT), 30, 12, 70)
+    source = clips.Source(path)
+    ordered = [source.read(i).copy() for i in range(70)]
+    source.close()
+    for order in ([60, 20, 45, 45, 3, 69, 0], [90, 10, 200, 69], [5, 65, 64]):
+        source = clips.Source(path)
+        for index in order:
+            assert np.array_equal(source.read(index), ordered[min(index, 69)]), (order, index)
+            assert source.ended_at(index) == (index > 69)
+        source.close()
+
+
 def test_a_rotated_bt709_clip_comes_out_like_opencv(tmp_path):
     base, rotated = tmp_path / "base.mp4", tmp_path / "rotated.mp4"
     image = np.zeros((HEIGHT, WIDTH, 3), np.uint8)

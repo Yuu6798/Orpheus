@@ -7,8 +7,9 @@ from pathlib import Path
 import jsonschema
 import numpy as np
 
+from ..fx import grading
 from ..fx import spec as fxspec
-from ..io import PipelineError, read_json_file, sha256, spec_error, spec_version
+from ..io import PipelineError, read_json_file, safe_path, sha256, spec_error, spec_version
 from . import cues as dancecues
 from . import space
 
@@ -295,6 +296,7 @@ def parse_spec(raw, base_dir, path=None, digest=""):
         raise spec_error("ダンスの要素別合成", "dance passes spec", errors, path=path)
     base_dir = Path(base_dir).resolve()
     data = normalize(raw)
+    grading.pin(data["look"], lambda rel: safe_path(base_dir, rel))
     warnings = fxspec.look_warnings(data["look"])      # fx・dance と同じ look の確かめ（grade のキーの並びは止め、注意は warnings に）
     spec = fxspec.Spec(data=data, base_dir=base_dir, path=path, sha256=digest, warnings=tuple(warnings))
     spec.resolve(spec.data["passes"])

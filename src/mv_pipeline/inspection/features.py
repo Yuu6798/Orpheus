@@ -18,6 +18,7 @@ import numpy as np
 from ..dance import key as dancekey
 from . import reference, video
 from .detect import BANDS, bhattacharyya
+from .masks import PERSON_KINDS
 
 SMALL = 4                 # 差分を比べる小さな画は解析の大きさの 1/SMALL
 SHAPE = 32                # 輪郭を囲みにそろえて比べる大きさ
@@ -158,7 +159,7 @@ class Features:
 
     @property
     def has_person_mask(self):
-        return self.has_foreground and self.foreground_kind == "key"
+        return self.has_foreground and self.foreground_kind in PERSON_KINDS
 
     @property
     def count(self):
@@ -243,8 +244,9 @@ def _flow(previous, gray, region, scale_px):
     return float(p95) / scale_px, vector, box
 
 
-def extract(path, info, size, foreground, start, end, palettes=(), thresholds=None, progress=None):
-    """[start, end) のコマを読んで Features を返す。palettes は reference.prepare の設定画（無ければ設定画の照合をしない）。"""
+def extract(path, info, size, foreground, start, end, palettes=(), thresholds=None, progress=None, mask_at=None):
+    """[start, end) のコマを読んで Features を返す。palettes は reference.prepare の設定画（無ければ設定画の照合をしない）。
+    mask_at（コマ番号, RGB → bool）があれば、人物の切り抜きはそこから取る（masks.py）。"""
     width, height = size
     small = (max(8, width // SMALL), max(8, height // SMALL))
     rows = {name: [] for name in ("luma", "fdiff", "gray", "mask", "present", "area", "bbox", "centroid", "body", "components",
@@ -260,7 +262,7 @@ def extract(path, info, size, foreground, start, end, palettes=(), thresholds=No
         rows["luma"].append(float(gray.mean()) / 255.0)
         rows["fdiff"].append(math.nan if previous_gray is None else float(np.mean(np.abs(gray.astype(np.int16) - previous_gray))) / 255.0)
         rows["gray"].append(cv2.resize(gray, small, interpolation=cv2.INTER_AREA))
-        raw = mask_of(rgb, foreground)
+        raw = mask_at(index, rgb) if mask_at else mask_of(rgb, foreground)
         person = silhouette(raw) if raw is not None else None
         present = person is not None and person.area >= MIN_PRESENT
         mask = person.mask if person is not None else (np.zeros((height, width), bool) if raw is not None else None)

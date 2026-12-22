@@ -1,6 +1,6 @@
 """人物のタイムライン: ショット時刻 → どの素材のどのフレームか。動画の読み手はステージの動画にも使う。
 
-読み出しは前方向だけに進め、戻るときは開き直して先頭から数える。コーデックのシークは環境によって隣のフレームを
+読み出しは前方向だけに進め、戻るときは開き直して先頭から数える（どのコマも復号して番号を数える）。コーデックのシークは環境によって隣のフレームを
 返すことがあり、それだと同じ t で違う絵になるため（決定論を優先。静止画シートは遅いが本番の描画は順に読むので速い）。
 
 OpenCV の色の読み方は環境で違う。Windows の OpenCV 5.0.0 はタグを見ず、いつも BT.601 の行列で RGB に直す（BT.709 の緑
@@ -23,6 +23,7 @@ from ..fx import probe
 from ..io import PipelineError
 from .cues import smoothstep  # cues と同じもの（compose もここから読む）
 
+FAR = 30        # 最初の読み出しがこれより先のコマなら、開き直して前のコマを飛ばす
 KNOWN_MATRICES = ("bt709", "smpte170m", "bt470bg")   # 正しく読める行列。bt709 以外の 2 つは BT.601 と同じ行列
 
 
@@ -36,16 +37,17 @@ def _matrix(path):
 
 
 class _Bt709Capture:
-    """タグが bt709 の動画を ffmpeg で先頭から順に読む。cv2.VideoCapture と同じ grab・read・release を持つ。"""
+    """タグが bt709 の動画を ffmpeg で first コマ目（0 始まり）から順に読む。cv2.VideoCapture と同じ grab・read・release を持つ。
+    first より前のコマも復号はする（シークで隣のコマになるのを避ける）が、色の変換と受け渡しを省くので、戻る読み出しが速い。"""
 
     is_rgb = True
 
-    def __init__(self, path, width, height):
+    def __init__(self, path, width, height, first=0):
         self.shape = (height, width, 3)
         # 可変フレームレートでも OpenCV と同じ枚数になるよう、コマを足し引きしない（rawvideo の既定は固定レート）
         self.process = process.Stream(
             [media.ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "error", "-i", str(path), "-map", "0:v:0",
-             "-fps_mode", "passthrough", "-vf", "scale=in_color_matrix=bt709:flags=bicubic+accurate_rnd+full_chroma_int",
+             "-fps_mode", "passthrough", "-vf", (f"select=gte(n\\,{first})," if first else "") + "scale=in_color_matrix=bt709:flags=bicubic+accurate_rnd+full_chroma_int",
              "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], stderr=subprocess.DEVNULL)
 
     def isOpened(self):
@@ -109,9 +111,11 @@ class Source:
             self.cap.release()
             raise
 
-    def _open(self):
-        self.cap = _Bt709Capture(self.path, self.width, self.height) if self.matrix == "bt709" else cv2.VideoCapture(str(self.path))
-        self.next_index = 0
+    def _open(self, index=0):
+        """先頭から読み直す（bt709 の動画は、index より前のコマを受け取らずに飛ばす）。"""
+        fast = self.matrix == "bt709"
+        self.cap = _Bt709Capture(self.path, self.width, self.height, index) if fast else cv2.VideoCapture(str(self.path))
+        self.next_index = index if fast else 0
         if not self.cap.isOpened():
             raise PipelineError(f"人物動画を開けません: {self.path.name}")
 
@@ -121,9 +125,10 @@ class Source:
             index = min(index, self.end_index)
         if index == self.last_index:
             return self.last
-        if index < self.next_index:
+        far = self.matrix == "bt709" and self.last_index < 0 and index > self.next_index + FAR
+        if index < self.next_index or far:           # 初めから遠いコマを読むときも、途中のコマを受け取らない
             self.cap.release()
-            self._open()
+            self._open(index)
         while self.next_index < index:
             if not self.cap.grab():
                 return self._tail()

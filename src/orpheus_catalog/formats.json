@@ -149,6 +149,72 @@
    "readers": []
   },
   {
+   "name": "blind-review",
+   "role": "input",
+   "summary": "作り手を伏せて見比べる組と問い",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/blind_review.schema.json"
+   },
+   "writers": [],
+   "readers": [
+    "tools/blind_review.py"
+   ]
+  },
+  {
+   "name": "blind-review-answers",
+   "role": "data",
+   "summary": "見比べた人の回答の記録用紙",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/blind_review.py"
+   ],
+   "readers": [
+    "tools/blind_review.py"
+   ]
+  },
+  {
+   "name": "blind-review-key",
+   "role": "record",
+   "summary": "見比べる一式の、どちらがどちらかの鍵",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/blind_review.py"
+   ],
+   "readers": [
+    "tools/blind_review.py"
+   ]
+  },
+  {
+   "name": "blind-review-score",
+   "role": "report",
+   "summary": "見比べた回答の集計",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/blind_review.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "dance-analysis",
    "role": "report",
    "summary": "踊り手の動画を測った位置・大きさ",
@@ -234,10 +300,12 @@
    },
    "writers": [
     "src/mv_pipeline/dance/demo.py",
-    "src/mv_pipeline/dance/spec.py"
+    "src/mv_pipeline/dance/spec.py",
+    "src/mv_pipeline/inspection/repair.py"
    ],
    "readers": [
-    "src/mv_pipeline/dance/spec.py"
+    "src/mv_pipeline/dance/spec.py",
+    "src/mv_pipeline/inspection/repair.py"
    ],
    "note": "0.1・0.2 も読める。0.1 は、歌詞の層の書き方と、回転で縁が見えるときの既定が違う"
   },
@@ -400,6 +468,21 @@
    "readers": []
   },
   {
+   "name": "fx-frames",
+   "role": "record",
+   "summary": "連番だけを書き出したときの、コマの一覧と SHA-256",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/fx/outputs.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "fx-index",
    "role": "record",
    "summary": "同じ出力先の描画の一覧（index.json）",
@@ -446,6 +529,38 @@
    "schemas": {},
    "writers": [
     "src/mv_pipeline/fx/masks.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "fx-mix",
+   "role": "input",
+   "summary": "複数の音を混ぜる設定（音量の鍵・声に合わせた下げ・EQ・残響・音量の目標）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/mv_pipeline/fx/fx_mix.schema.json"
+   },
+   "writers": [],
+   "readers": [
+    "src/mv_pipeline/fx/mixdown.py"
+   ]
+  },
+  {
+   "name": "fx-mix-record",
+   "role": "record",
+   "summary": "音を混ぜたときの入力と測定の記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/fx/mixdown.py"
    ],
    "readers": []
   },
@@ -557,6 +672,26 @@
    ]
   },
   {
+   "name": "fx-segment",
+   "role": "cache",
+   "summary": "分けて描いた区間の控え。描き直すときに使い回す",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": [
+    "schema",
+    "schema_version"
+   ],
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/fx/segments.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/fx/segments.py"
+   ]
+  },
+  {
    "name": "fx-shot",
    "role": "input",
    "summary": "一枚の絵の動き・深度・光の設定",
@@ -566,9 +701,10 @@
     "0.3",
     "0.4",
     "0.5",
-    "0.6"
+    "0.6",
+    "0.7"
    ],
-   "current": "0.6",
+   "current": "0.7",
    "key": "schema_version",
    "schemas": {
     "0.1": "src/mv_pipeline/fx/fx_shot_0_1.schema.json",
@@ -576,7 +712,8 @@
     "0.3": "src/mv_pipeline/fx/fx_shot_0_3.schema.json",
     "0.4": "src/mv_pipeline/fx/fx_shot_0_4.schema.json",
     "0.5": "src/mv_pipeline/fx/fx_shot_0_5.schema.json",
-    "0.6": "src/mv_pipeline/fx/fx_shot.schema.json"
+    "0.6": "src/mv_pipeline/fx/fx_shot_0_6.schema.json",
+    "0.7": "src/mv_pipeline/fx/fx_shot.schema.json"
    },
    "writers": [
     "src/mv_pipeline/fx/demo.py",
@@ -596,13 +733,15 @@
    "summary": "ショットのつなぎと音の設定",
    "versions": [
     "0.1",
-    "0.2"
+    "0.2",
+    "0.3"
    ],
-   "current": "0.2",
+   "current": "0.3",
    "key": "schema_version",
    "schemas": {
     "0.1": "src/mv_pipeline/fx/fx_timeline_0_1.schema.json",
-    "0.2": "src/mv_pipeline/fx/fx_timeline.schema.json"
+    "0.2": "src/mv_pipeline/fx/fx_timeline_0_2.schema.json",
+    "0.3": "src/mv_pipeline/fx/fx_timeline.schema.json"
    },
    "writers": [
     "src/mv_pipeline/fx/quick.py",
@@ -986,6 +1125,23 @@
    ]
   },
   {
+   "name": "inspect-cuts-truth",
+   "role": "input",
+   "summary": "カット検出の再現率を測るための、正解の境目",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/inspection/cut_demo.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/inspection/cuts.py"
+   ]
+  },
+  {
    "name": "inspect-fix-plan",
    "role": "report",
    "summary": "直す場所の計画（fix_plan.json）",
@@ -998,7 +1154,39 @@
    "writers": [
     "src/mv_pipeline/inspection/targets.py"
    ],
+   "readers": [
+    "src/mv_pipeline/inspection/repair.py"
+   ]
+  },
+  {
+   "name": "inspect-mask-request",
+   "role": "data",
+   "summary": "外部の切り抜きの道具へ渡す一式の目録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/inspection/segment.py"
+   ],
    "readers": []
+  },
+  {
+   "name": "inspect-part-track",
+   "role": "input",
+   "summary": "手や顔など、部位のコマごとの箱",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "src/mv_pipeline/inspection/part_specs.py"
+   ]
   },
   {
    "name": "inspect-pointers",
@@ -1029,6 +1217,36 @@
    "schemas": {},
    "writers": [
     "src/mv_pipeline/inspection/recall.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "inspect-repair",
+   "role": "record",
+   "summary": "修正計画を実行した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/inspection/repair.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "inspect-repair-request",
+   "role": "data",
+   "summary": "外部の補間・生成の道具へ渡す一式の目録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/inspection/repair_frames.py"
    ],
    "readers": []
   },
@@ -1066,6 +1284,23 @@
    "readers": []
   },
   {
+   "name": "inspect-vlm-cache",
+   "role": "cache",
+   "summary": "画像認識の返答の控え",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "scripts/vlm_common.py"
+   ],
+   "readers": [
+    "scripts/vlm_common.py"
+   ]
+  },
+  {
    "name": "inspect-vlm-request",
    "role": "data",
    "summary": "外部の画像認識へ渡す一式の目録",
@@ -1093,7 +1328,7 @@
     "0.1": "src/mv_pipeline/inspection/vlm.py:RESPONSE_JSON_SCHEMA"
    },
    "writers": [
-    "scripts/vlm_claude.py",
+    "scripts/vlm_common.py",
     "scripts/vlm_standin.py"
    ],
    "readers": [
@@ -3677,6 +3912,21 @@
    "readers": []
   },
   {
+   "name": "orpheus-evaluations-coverage",
+   "role": "response",
+   "summary": "効果の記録が無い所と偏り",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/orpheus_catalog/evaluation_coverage.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "orpheus-format-migration",
    "role": "response",
    "summary": "形式を移したときの報告",
@@ -3733,7 +3983,9 @@
    ],
    "current": "0.1",
    "key": "schema_version",
-   "schemas": {},
+   "schemas": {
+    "0.1": "src/mv_pipeline/workflow_fx_evidence.schema.json"
+   },
    "writers": [
     "src/mv_pipeline/song.py",
     "src/mv_pipeline/workflow_prepare.py"
@@ -3774,6 +4026,34 @@
    "readers": [
     "src/mv_pipeline/archive_paths.py"
    ]
+  },
+  {
+   "name": "orpheus-promotion",
+   "role": "data",
+   "summary": "安定契約へ上げる条件の台帳",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": []
+  },
+  {
+   "name": "orpheus-readiness",
+   "role": "response",
+   "summary": "安定契約へ上げる準備の過不足",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/orpheus_catalog/promotion.py"
+   ],
+   "readers": []
   },
   {
    "name": "orpheus-sealed",
@@ -3833,13 +4113,34 @@
    ],
    "current": "0.1",
    "key": "schema_version",
-   "schemas": {},
+   "schemas": {
+    "0.1": "src/mv_pipeline/workflow.schema.json"
+   },
    "writers": [
     "src/mv_pipeline/workflow.py",
     "src/mv_pipeline/workflow_prepare.py"
    ],
    "readers": [
     "src/mv_pipeline/workflow.py"
+   ]
+  },
+  {
+   "name": "orpheus-workflow-chain",
+   "role": "input",
+   "summary": "mv workflow で確かめる記録の並び",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/mv_pipeline/workflow_chain.schema.json"
+   },
+   "writers": [
+    "src/mv_pipeline/workflow_chain.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/workflow_chain.py"
    ]
   },
   {
@@ -4044,13 +4345,16 @@
    ],
    "current": "0.1",
    "key": "schema",
-   "schemas": {},
+   "schemas": {
+    "0.1": "src/mv_pipeline/story/story_board.schema.json"
+   },
    "writers": [
     "src/mv_pipeline/story/boards.py",
     "src/mv_pipeline/story/replan.py"
    ],
    "readers": [
-    "src/mv_pipeline/story/audit.py"
+    "src/mv_pipeline/story/audit.py",
+    "src/mv_pipeline/workflow_chain.py"
    ],
    "note": "digest で封をしてある。欄の名前をそろえた写し（schema_version）も読める"
   },

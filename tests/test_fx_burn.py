@@ -318,7 +318,7 @@ def test_the_record_and_the_plan_name_the_burn(tmp_path):
     path = tmp_path / "timeline.json"
     path.write_text(json.dumps(raw), encoding="utf-8")
     text = sequence.plan_text(path)
-    assert text.startswith("# fx-timeline/0.2 ") and "burn 0.5s" in text
+    assert text.startswith("# fx-timeline/0.3 ") and "burn 0.5s" in text
 
 
 # ---- 版（0.1 と 0.2） ---------------------------------------------------------------------------
@@ -350,9 +350,9 @@ def test_a_0_1_timeline_reads_as_before(tmp_path):
     write_shots(tmp_path)
     old = sequence.parse_timeline(timeline_dict(OLD_SHOTS, version="fx-timeline/0.1", look={"grain": {"sigma": 2.0}}), tmp_path)
     new = sequence.parse_timeline(timeline_dict(OLD_SHOTS, look={"grain": {"sigma": 2.0}}), tmp_path)
-    assert sequence.SCHEMA_VERSION == "fx-timeline/0.2" and sequence.SCHEMA_V01 == "fx-timeline/0.1"
-    assert (old.source_schema, new.source_schema) == ("fx-timeline/0.1", "fx-timeline/0.2")
-    assert old.data == new.data and old.data["schema_version"] == "fx-timeline/0.2" and old.warnings == new.warnings
+    assert sequence.SCHEMA_VERSION == "fx-timeline/0.3" and sequence.SCHEMA_V01 == "fx-timeline/0.1"
+    assert (old.source_schema, new.source_schema) == ("fx-timeline/0.1", "fx-timeline/0.3")
+    assert old.data == new.data and old.data["schema_version"] == "fx-timeline/0.3" and old.warnings == new.warnings
     images = planes(13)
     for n in range(36):
         t = n / 12
@@ -363,7 +363,7 @@ def test_a_0_1_timeline_reads_as_before(tmp_path):
 
 def test_the_0_1_schema_is_the_schema_before_burn():
     """0.1 の schema は burn を知らない（0.2 の schema だけが持つ）。ほかの定義は同じ。"""
-    old, new = sequence.schema(sequence.SCHEMA_V01), sequence.schema()
+    old, new = sequence.schema(sequence.SCHEMA_V01), sequence.schema(sequence.SCHEMA_V02)
     kinds = lambda data: [item["properties"]["type"]["const"] for item in data["properties"]["shots"]["items"]["properties"]["transition_in"]["oneOf"]]  # noqa: E731
     assert kinds(old) == ["cut", "xfade", "black", "flash"] and kinds(new) == ["cut", "xfade", "black", "flash", "burn"]
     assert old["properties"]["schema_version"] == {"const": "fx-timeline/0.1"} and new["properties"]["schema_version"] == {"const": "fx-timeline/0.2"}
@@ -377,12 +377,12 @@ def test_burn_in_a_0_1_timeline_is_refused(tmp_path):
     import jsonschema
     write_shots(tmp_path)
     raw = timeline_dict(burn_shots(), version="fx-timeline/0.1")
-    with pytest.raises(PipelineError, match="burn（焼け抜け）は fx-timeline/0.2 のつなぎ"):
+    with pytest.raises(PipelineError, match="burn（焼け抜け）は fx-timeline/0.2 からのつなぎ"):
         sequence.parse_timeline(raw, tmp_path)
     assert list(jsonschema.Draft202012Validator(sequence.schema(sequence.SCHEMA_V01)).iter_errors(raw))       # 0.1 の schema でも通らない
-    assert not list(jsonschema.Draft202012Validator(sequence.schema()).iter_errors({**raw, "schema_version": "fx-timeline/0.2"}))
-    for version in ("fx-timeline/0.3", None, 0.2):
-        with pytest.raises(PipelineError, match="schema_version には 'fx-timeline/0.2'、'fx-timeline/0.1' のいずれか"):
+    assert not list(jsonschema.Draft202012Validator(sequence.schema()).iter_errors({**raw, "schema_version": "fx-timeline/0.3"}))
+    for version in ("fx-timeline/0.4", None, 0.2):
+        with pytest.raises(PipelineError, match="schema_version には 'fx-timeline/0.3'、'fx-timeline/0.2'、'fx-timeline/0.1' のいずれか"):
             sequence.parse_timeline({**raw, "schema_version": version}, tmp_path)
 
 
@@ -493,7 +493,7 @@ def test_run_with_a_burn_and_a_section_of_it(scene):
     assert [(s["t"], s["kind"]) for s in record["seam_info"]] == [(0.5, "burn")]
     manifest = json.loads((scene / "fx_runs" / whole["run_id"] / "manifest.json").read_text(encoding="utf-8"))
     copied = json.loads((scene / "fx_runs" / whole["run_id"] / manifest["timeline"]["file"]).read_text(encoding="utf-8"))
-    assert copied["schema_version"] == "fx-timeline/0.2" and copied["shots"][1]["transition_in"]["type"] == "burn"
+    assert copied["schema_version"] == "fx-timeline/0.3" and copied["shots"][1]["transition_in"]["type"] == "burn"
     assert sequence.render_run(path, quiet=True)["reused"]
     part = sequence.render_run(path, start=8 / 12, duration=0.5, quiet=True)
     assert part["technical_pass"] and not part["reused"] and part["interval"]["frames"] == 6

@@ -294,3 +294,10 @@ def test_packaged_assessments_reference_existing_evidence_and_registered_ids():
     catalog = build_catalog()
     assert maturity.assessment_reference_errors(catalog) == []
     assert validate_catalog(catalog)["valid"] is True
+
+
+def test_a_record_with_a_repeated_field_is_refused():
+    """枝の取り込みで 1 件に 2 つの版が混ざっても、後の値で黙って上書きしない。"""
+    from orpheus_catalog.resources import parse_record
+    with pytest.raises(ValueError, match="reason"):
+        parse_record('{"ids": ["mv.a"], "reason": "1", "scope": "x", "reason": "2"}')

@@ -140,8 +140,8 @@ def test_programs_that_send_data_say_so():
         mode = items[item["id"]]["requires"]["network"]["mode"]
         if sends:
             assert mode in ("always", "opt-in"), item["id"]
-            has_gate = "--allow-send" in {o for a in catalog_tools.recorded_parameters()[item["id"]] for o in a["options"]}
-            assert (mode == "opt-in") == has_gate, item["id"]
+            options = {o for a in catalog_tools.recorded_parameters()[item["id"]] for o in a["options"]}
+            assert (mode == "opt-in") == bool(options & {"--allow-send", "--allow-remote"}), item["id"]
         else:
             assert mode in ("never", "environment-dependent"), item["id"]
 

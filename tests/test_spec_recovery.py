@@ -7,7 +7,7 @@ from mv_pipeline import cli
 from orpheus_catalog.schemas import validation_errors
 
 SPECS = [
-    ("fx render", "fx-shot/0.6"),
+    ("fx render", "fx-shot/0.7"),
     ("fx timeline plan", "fx-timeline/0.2"),
     ("dance plan", "dance-shot/0.3"),
     ("dance passes", "dance-passes/0.1"),

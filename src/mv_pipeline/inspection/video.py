@@ -29,6 +29,38 @@ def describe(path):
     return info
 
 
+def frame_times(path):
+    """(一定 fps か, コマの表示時刻（先頭が 0 秒）の列と最後のコマの終わり)。時刻は動画のパケットから読む（復号しない）。"""
+    unit, packets = media.video_packets(path)
+    ordered = sorted(packets)
+    first = ordered[0][0]
+    times = [float((t - first) * unit) for t, _ in ordered] + [float((max(t + n for t, n in ordered) - first) * unit)]
+    try:
+        media.constant_frame_rate(path)
+    except PipelineError:
+        if any(b <= a for a, b in zip(times, times[1:])):
+            raise PipelineError(f"{Path(path).name}: 同じ表示時刻のコマがあります。mv fx clips の normalize_bt709 で一定 fps に揃えてください") from None
+        return False, times
+    return True, times
+
+
+def uneven_times(path):
+    """時刻の不均一な動画だけ、frame_times の時刻の列。一定 fps なら None。"""
+    try:
+        media.constant_frame_rate(path)
+        return None
+    except PipelineError:
+        constant, times = frame_times(path)
+        return None if constant else times
+
+
+def seconds(frame, fps, times=None):
+    """コマの始まりの秒。times（時刻の不均一な動画だけ）があればその表示時刻、無ければコマ番号 ÷ fps。"""
+    if times:
+        return times[min(max(int(frame), 0), len(times) - 1)]
+    return frame / fps
+
+
 def even_size(width, height, target_width):
     """縦横比を保って幅 target_width（元より大きくしない）に縮めた偶数の (幅, 高さ)。"""
     w = min(int(target_width), int(width))

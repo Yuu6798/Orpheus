@@ -14,13 +14,13 @@ import jsonschema
 import numpy as np
 from PIL import Image
 
-from .. import adapter_process
 from ..io import PipelineError, atomic_json, read_json, schema_lines, sha256
-from . import CATEGORIES, video
+from . import CATEGORIES, external, strip, video
 from .detect import SHORT  # この長さ以下の出来事は、分類が違っても同じ時の指摘として添える
 
 REQUEST_SCHEMA = "inspect-vlm-request/0.1"
 RESPONSE_SCHEMA = "inspect-vlm-response/0.1"
+PACKET_HINT = "。送らずに確かめるなら --vlm-packet で依頼の束だけを書けます"
 VLM_CATEGORIES = CATEGORIES + ("other",)
 CATEGORY_TEXT = {
     "shape": "形状: 手足・指・顔・体の形の崩れ、部位の増減や溶け、ありえない曲がり",
@@ -111,7 +111,7 @@ def select(clips, events, settings):
     def add(clip, frame, why):
         fps = clip["fps"]
         chosen.append({"id": frame_id(clip["id"], frame), "clip": clip["id"], "frame": frame,
-                       "t": round(frame / fps, 4) if fps else None, "why": why})
+                       "t": round(video.seconds(frame, fps, clip.get("times")), 4) if fps else None, "why": why})
 
     for clip, queue, count in zip(clips, queues, quota):
         for frame, event_id in spread(queue, count):
@@ -126,6 +126,15 @@ def select(clips, events, settings):
         for frame in spread(frames, count):
             add(clip, frame, "sample")
     return sorted(chosen, key=lambda item: ([c["id"] for c in clips].index(item["clip"]), item["frame"]))
+
+
+def add_strips(selection, clips, settings):
+    """layout: strip のとき、選んだコマごとに並べるコマの番号を書き足す。"""
+    if settings.get("layout") == "strip":
+        by_id = {clip["id"]: clip for clip in clips}
+        for item in selection:
+            item["strip"] = strip.frames_for(item, by_id[item["clip"]], settings)
+    return selection
 
 
 def _save_jpeg(image, path, max_side):
@@ -149,7 +158,15 @@ def write_packet(out, selection, grabbed, references, settings):
         if image is None:
             continue
         name = f"frames/{item['clip']}_f{item['frame']:06d}.jpg"
-        _save_jpeg(image, packet / name, settings["max_side"])
+        if settings.get("layout") == "strip" and len(item.get("strip", ())) > 1:
+            pictures = [(n, grabbed[item["clip"]][n]) for n in item["strip"] if n in grabbed[item["clip"]]]
+            sheet, panels = strip.compose(pictures, settings["max_side"])
+            (packet / name).parent.mkdir(parents=True, exist_ok=True)
+            sheet.save(packet / name, format="JPEG", quality=90)
+            item = {**{k: v for k, v in item.items() if k != "strip"}, "panels": panels}
+        else:
+            item = {k: v for k, v in item.items() if k != "strip"}
+            _save_jpeg(image, packet / name, settings["max_side"])
         frames.append({**item, "file": name, "sha256": sha256(packet / name)})    # 依頼の sha256 を画の中身に結び付ける
     refs = []
     for index, entry in enumerate(references):
@@ -168,7 +185,7 @@ def write_packet(out, selection, grabbed, references, settings):
         refs.append({"file": name, "path": entry["rel"], "view": entry.get("view"), "box": entry.get("box"), "sha256": sha256(packet / name)})
     language = settings.get("language", "ja")
     request = {"schema_version": REQUEST_SCHEMA, "language": language,
-               "instructions": INSTRUCTIONS.get(language, INSTRUCTIONS["en"]),
+               "instructions": INSTRUCTIONS.get(language, INSTRUCTIONS["en"]) + (strip.NOTE.get(language, strip.NOTE["en"]) if any("panels" in f for f in frames) else ""),
                "categories": {name: CATEGORY_TEXT[name] for name in VLM_CATEGORIES},
                "reference": refs, "frames": frames, "response_schema": RESPONSE_JSON_SCHEMA}
     path = packet / "request.json"
@@ -177,46 +194,15 @@ def write_packet(out, selection, grabbed, references, settings):
 
 
 def load_adapter(path):
-    """--vlm の設定。{"tool", "version", "argv", "sends_data"} は必須。argv[0] は存在する絶対パス（シェルは使わない）。"""
-    path = Path(path)
-    if not path.is_file():
-        raise PipelineError(f"VLM の設定が見つかりません: {path}")
-    config = read_json(path)
-    if not isinstance(config, dict):
-        raise PipelineError("VLM の設定は JSON のオブジェクトにしてください")
-    for key in ("tool", "version"):
-        if not isinstance(config.get(key), str) or not config[key]:
-            raise PipelineError(f"VLM の設定に {key} がありません（docs/inspect.md の VLM 節）")
-    argv = config.get("argv")
-    if not isinstance(argv, list) or not argv or not all(isinstance(part, str) for part in argv):
-        raise PipelineError("VLM の設定の argv は文字列の配列にしてください")
-    executable = Path(argv[0])
-    if not executable.is_absolute() or not executable.is_file():
-        raise PipelineError(f"VLM の設定の argv[0] は存在する実行ファイルの絶対パスにしてください: {argv[0]}")
-    if not isinstance(config.get("sends_data"), bool):
-        raise PipelineError("VLM の設定に sends_data（素材を外部へ送るなら true、手元で動くなら false）を書いてください")
-    timeout = config.get("timeout_s", 900)
-    return {**config, "path": str(path.resolve()), "sha256": sha256(path),
-            "timeout_s": adapter_process.timeout_seconds(timeout)}
+    """--vlm の設定（external.load）。"""
+    return external.load(path)
 
 
 def run_adapter(adapter, request_path, output_path, log_path, allow_send):
     """設定の argv を実行する（{request}・{output}・{packet} を置き換える）。sends_data なのに allow_send が無ければ実行しない。"""
-    if adapter["sends_data"] and not allow_send:
-        raise PipelineError(f"VLM の設定 {Path(adapter['path']).name} は素材（コマと設定画）を外部へ送ります（sends_data: true）。"
-                            "送ってよいときだけ --allow-send を付けてください。送らずに確かめるなら --vlm-packet で依頼の束だけを書けます")
-    values = {"{request}": str(request_path), "{output}": str(output_path), "{packet}": str(Path(request_path).parent)}
-    args = []
-    for part in adapter["argv"]:
-        for key, value in values.items():
-            part = part.replace(key, value)
-        args.append(part)
+    external.require_send(adapter, allow_send, instead=PACKET_HINT)
     Path(output_path).unlink(missing_ok=True)      # 古い返答を新しい結果として読まない
-    result = adapter_process.run(args, adapter["timeout_s"], Path(log_path), "VLM のプログラム")
-    if result.returncode:
-        raise PipelineError(f"VLM のプログラムが終了コード {result.returncode} で失敗しました（ログ: {log_path}）: {result.stderr[-600:]}")
-    if not Path(output_path).is_file():
-        raise PipelineError(f"VLM のプログラムが返答 {output_path} を書きませんでした（ログ: {log_path}）")
+    external.run(adapter, {"request": request_path, "output": output_path, "packet": Path(request_path).parent}, output_path, log_path)
 
 
 def read_response(path, request, request_sha, legacy=False):
@@ -305,9 +291,11 @@ def attach(events, response, request, clips):
     added = []
     for finding in response["findings"]:
         item = frames[finding["frame_id"]]
+        frame, box = strip.locate(item, finding.get("box"))       # 並べた画像なら、場所のある区画のコマに直す
+        item = {**item, "frame": frame}
         signal = {"check": "vlm", "category": finding["category"], "label": "VLM の指摘", "kind": "point",
                   "frames": [item["frame"], item["frame"] + 1], "peak": item["frame"], "value": None, "baseline": None, "threshold": None,
-                  "unit": None, "z": None, "region": finding.get("box"), "detail": finding["description"],
+                  "unit": None, "z": None, "region": box, "detail": finding["description"],
                   "tool": tool.get("name"), "model": tool.get("model"), "frame_id": finding["frame_id"]}
         host = next((e for e in events + added if _hosts(e, item, finding["category"])), None)
         if host is not None:
@@ -323,7 +311,7 @@ def attach(events, response, request, clips):
         added.append({"clip": item["clip"], "frames": list(signal["frames"]), "peak": item["frame"],
                       "t": [round(item["frame"] / rate, 4), round((item["frame"] + 1) / rate, 4)] if rate else None,
                       "category": finding["category"], "categories": [finding["category"]], "label": "VLM の指摘",
-                      "summary": finding["description"], "region": finding.get("box"), "evidence": "estimated", "status": "review",
+                      "summary": finding["description"], "region": box, "evidence": "estimated", "status": "review",
                       "signals": [signal]})
     return added
 
@@ -342,6 +330,6 @@ def describe_selection(selection, events=(), clips=()):
         per_clip.append({"clip": clip["id"], "frames": len(frames),
                          "events": sum(1 for e in events if e["clip"] == clip["id"]),
                          "events_sent": sum(1 for e in events if e["clip"] == clip["id"] and (e["clip"], e["peak"]) in sent),
-                         "span_t": [round(frames[0] / fps, 3), round(frames[-1] / fps, 3)] if frames and fps else None})
+                         "span_t": [round(video.seconds(k, fps, clip.get("times")), 3) for k in (frames[0], frames[-1])] if frames and fps else None})
     return {"frames": len(selection), "event_peaks": peaks, "samples": len(selection) - peaks,
             "events_total": len(events), "events_unsent": len(unsent), "unsent": unsent, "clips": per_clip}
