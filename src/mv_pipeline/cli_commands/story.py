@@ -61,6 +61,11 @@ def _story_parser(commands, *, expand=True):
     analyze.add_argument("--bpm-max", type=float, default=180)
     analyze.add_argument("--structure", action="store_true", help="和声・音色・楽曲の転換と反復の候補を併記する")
     analyze.add_argument("--passages", action="store_true", help="構造解析付きで16拍ごとの類似候補を要約にも出す")
+    harmony = add(
+        "harmony", "解析記録に 7 度・転回形・転調・区間名の候補を別ファイルで添える（推定）", "audio", "analysis", "out"
+    )
+    harmony.add_argument("--lyrics", type=Path, help="時刻付き歌詞 JSON。歌の有無と section の名前を使う")
+    harmony.add_argument("--labels", type=Path, help="人が決めた区間名の JSON。推定と歌詞の section より優先する")
     plan = add(
         "plan",
         "楽曲解析と演出意図から絵コンテ・自動カット割り・カメラとFX候補を作る",
@@ -232,6 +237,10 @@ def story_command(a):
 
             result["passage_candidates"] = similar_passages(load(a.out))
         return result
+    if action == "harmony":
+        from ..story import harmony
+
+        return harmony.analyze(a.audio, a.analysis, a.out, lyrics=a.lyrics, labels=a.labels)
     root = a.ledger
     if action == "propose":
         return world.propose(root, a.world, a.note, measure_clips=a.measure_clips, branch=a.branch,
