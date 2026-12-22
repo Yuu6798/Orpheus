@@ -106,6 +106,10 @@ def _fx_parser(commands):
     render.add_argument("--no-overlays", action="store_true", help="ignore spec.overlays (render without lyrics and cards)")
     _render_options(render)
     sub.add_parser("encoders", help="test which output formats and hardware encoders work on this computer (real small encodes)")
+    mix = sub.add_parser("mix", help="mix several audio files into one (volume keys, ducking, EQ, reverb, loudness target; fx-mix/0.1)")
+    mix.add_argument("spec", type=Path)
+    mix.add_argument("out", type=Path, help=".wav (24 bit) or .flac")
+    mix.add_argument("--report", type=Path, help="where to write the record (default: next to the output, .json)")
     stills = sub.add_parser("stills", help="still sheet: rows = times, columns = variants")
     stills.add_argument("spec", type=Path)
     stills.add_argument("--times", type=float, nargs="+", required=True)
@@ -274,6 +278,9 @@ def fx_command(args):
     if command == "encoders":
         from .. import encode_formats
         return encode_formats.survey()
+    if command == "mix":
+        from ..fx import mixdown
+        return mixdown.run(args.spec, args.out, args.report)
     if command == "draft-copy":
         from ..fx.draft_copy import copy_draft
         return copy_draft(args.work, args.out, notes=args.note, tools=args.tool, skipped=args.skipped,
