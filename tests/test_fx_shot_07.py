@@ -1,5 +1,6 @@
 """fx-shot/0.7 で足した項目: 色の仕上げ・描画モード・動く素材・カメラの回転と揺れ・被写界深度・ぶれ・残像・放出する粒・ICC。合成素材だけ。"""
 import json
+import subprocess
 
 import numpy as np
 import pytest
@@ -9,6 +10,7 @@ pytest.importorskip("cv2")
 from fx_synth import make_scene, spec_dict  # noqa: E402
 from PIL import Image  # noqa: E402
 
+from mv_pipeline import media  # noqa: E402
 from mv_pipeline.encode import write_video  # noqa: E402
 from mv_pipeline.fx import blendmode, camera, color, emitters, grading, mattes, optics, render, retime  # noqa: E402
 from mv_pipeline.fx import spec as fxspec  # noqa: E402
@@ -180,6 +182,51 @@ def test_video_base_warns_about_times_that_do_not_line_up(tmp_path, monkeypatch)
     assert "mask" in notes({"speed": 0.5}, {}) and notes({"speed": 0.5}, {"fps": 6}) == ""     # 下地だけ遅いと、マスクがずれる
     monkeypatch.setattr(clipread.VideoFrames, "steady", lambda self: False)
     assert "可変フレームレート" in notes({"loop": True})
+
+
+def _alpha_video(path, encoder):
+    """左の 1/4 だけ見える 6 コマ（コマ 2 は全部透明、コマ 4 は全部見える）。絵の色はどこも白なので、明るさで読むと全面になる。"""
+    frames = np.full((6, 48, 64, 4), 255, np.uint8)
+    frames[..., 3] = 0
+    frames[:, :, :16, 3] = 255
+    frames[2, ..., 3], frames[4, ..., 3] = 0, 255
+    subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "64x48", "-r", "12", "-i", "pipe:0",
+                    *encoder, str(path)], input=frames.tobytes(), check=True)
+
+
+@pytest.mark.parametrize("name, encoder", [
+    ("m.mov", ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"]),
+    ("m.webm", ["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-lossless", "1", "-auto-alt-ref", "0"])])
+def test_a_video_mask_keeps_its_alpha(tmp_path, name, encoder):
+    _alpha_video(tmp_path / name, encoder)
+
+    def shares(channel, order=range(6)):
+        item = {"video": name, "fps": None, "offset_s": 0.0, "feather_px": 0, **({} if channel is None else {"channel": channel})}
+        source = mattes.open_source(item, lambda p: tmp_path / p, 12, "mask:m")
+        try:
+            return [float(mattes.at(item, source, i / 12, (0, 0, 1, 1), (64, 48), 1).mean()) for i in order]
+        finally:
+            source.close()
+    expected = [0.25, 0.25, 0, 0.25, 1, 0.25]
+    assert shares("alpha") == pytest.approx(expected, abs=0.02) and shares("auto") == pytest.approx(expected, abs=0.02)
+    assert shares(None, (5, 0, 4, 1)) == pytest.approx([0.25, 0.25, 1, 0.25], abs=0.02)          # 戻って読んでも同じコマ
+    assert shares("luma") == pytest.approx([1] * 6, abs=0.03)
+
+
+def test_an_opaque_video_mask_is_read_by_brightness(tmp_path):
+    frames = np.zeros((3, 48, 64, 4), np.uint8)
+    frames[..., 3] = 255
+    frames[:, :, 32:, :3] = 255
+    subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "64x48", "-r", "12", "-i", "pipe:0",
+                    "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", str(tmp_path / "m.mov")], input=frames.tobytes(), check=True)
+    item = {"video": "m.mov", "fps": None, "offset_s": 0.0, "feather_px": 0, "channel": "auto"}
+    source = mattes.open_source(item, lambda p: tmp_path / p, 12, "mask:m")
+    assert float(mattes.at(item, source, 0, (0, 0, 1, 1), (64, 48), 1).mean()) == pytest.approx(0.5, abs=0.03)
+    source.close()
+    clip(tmp_path / "plain.mp4")
+    item = {**item, "video": "plain.mp4", "channel": "alpha"}
+    with pytest.raises(PipelineError, match="アルファがありません"):
+        mattes.open_source(item, lambda p: tmp_path / p, 12, "mask:m")
 
 
 def test_moving_masks_from_video_and_frames(tmp_path):
