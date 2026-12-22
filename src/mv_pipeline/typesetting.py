@@ -172,7 +172,8 @@ def break_lines(text, measure, width, *, max_lines=None, prefer="phrase", keep=(
     """
     if prefer not in ("phrase", "char"):
         raise PipelineError("改行の方法は phrase か char を指定してください")
-    text = text.strip()
+    lead, text = len(text) - len(text.lstrip()), text.strip()
+    keep = [(a - lead, b - lead) for a, b in keep]
     if not text or measure(text) <= width:
         return [text] if text else []
     units = graphemes(text)
@@ -189,10 +190,12 @@ def break_lines(text, measure, width, *, max_lines=None, prefer="phrase", keep=(
     allowed = {0, count} | {i for i in range(1, count) if may_break(units[i - 1], units[i])
                             and not any(a < at[i] < b for a, b in keep)
                             and (not strict or at[i] in seams or units[i].isspace() or units[i - 1].isspace())}
-    best = {0: (0, 0.0, None)}  # 位置 → (行数の費用, 費用, 前の位置)
+    # (位置, 行数) → (費用, 前の行数, 前の位置)。上限があるときだけ行数を分け、安い途中経路が行数を使い切らないようにする
+    best = {(0, 0): (0.0, 0, 0)}
+    at_line = {0: [0]}
     order = sorted(allowed)
     for index, end in enumerate(order[1:], 1):
-        options = []
+        options = {}
         for start in reversed(order[:index]):
             line = text[at[start]:at[end]].strip()
             if not line:
@@ -200,27 +203,29 @@ def break_lines(text, measure, width, *, max_lines=None, prefer="phrase", keep=(
             size = measure(line)
             if size > width:
                 break
-            if start not in best:
-                continue
-            lines, cost, _ = best[start]
-            if max_lines is not None and lines + 1 > max_lines:
-                continue
             slack = 1 - size / width
             penalty = 1.0 + slack * slack
             if end != count and at[end] not in seams and not units[end - 1].isspace() and not units[end].isspace():
                 penalty += 1.5 if prefer == "phrase" else 0
-            options.append((cost + penalty, lines + 1, start))
-        if options:
-            cost, lines, start = min(options)
-            best[end] = (lines, cost, start)
-    if count not in best:
+            for used in at_line.get(start, ()):
+                lines = used + 1
+                if max_lines is None or lines <= max_lines:
+                    options.setdefault(lines, []).append((best[start, used][0] + penalty, used, start))
+        found = {lines: min(ways) for lines, ways in options.items()}
+        if max_lines is None and found:
+            lines = min(found, key=lambda n: (found[n][0], n))
+            found = {lines: found[lines]}
+        at_line[end] = list(found)
+        best.update({(end, lines): way for lines, way in found.items()})
+    if not at_line.get(count):
         limit = f"{max_lines} 行以内で" if max_lines is not None else ""
         raise PipelineError(f"「{text}」を禁則を守って{limit}画面の幅に分けられません。改行を入れるか、字を小さくしてください")
     out, end = [], count
+    lines = min(at_line[count], key=lambda n: (best[count, n][0], n))
     while end:
-        start = best[end][2]
+        _, before, start = best[end, lines]
         out.append(text[at[start]:at[end]].strip())
-        end = start
+        end, lines = start, before
     return out[::-1]
 
 
