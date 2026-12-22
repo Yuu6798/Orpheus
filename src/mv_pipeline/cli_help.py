@@ -16,6 +16,7 @@ OVERVIEW = """Orpheus  手元の曲と歌詞、静止画から MP4 を作りま�
   story               世界観と素材を管理し、曲から絵コンテを作る
 
 発音と歌詞を合わせる
+  lyrics              歌詞の時刻を analysis・台本・LRC・ASS などの形式の間で変換する
   mora-draft          語の時刻と読みから発音の下書きを作る
   cue-editor          音を聴きながら発音と文字の時刻を別々に直す
   cue-movie           編集した台本から口と文字を重ねた試写を作る

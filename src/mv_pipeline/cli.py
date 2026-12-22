@@ -26,6 +26,7 @@ from .cli_commands.inspection import _inspect_parser, inspect_command
 from .cli_commands.layer import _layer_parser, layer_command
 from .cli_commands.lipsync import _lipsync_parser, lipsync_command
 from .cli_commands.lyric_motion import _lyric_motion_parser, lyric_motion_command
+from .cli_commands.lyrics import _lyrics_parser, lyrics_command
 from .cli_commands.mora_draft import _mora_draft_parser, mora_draft_command
 from .cli_commands.overlay import _overlay_parser, overlay_command
 from .cli_commands.sheet import _sheet_parser, sheet_command
@@ -105,6 +106,7 @@ def parser(*, response_json=False, expand_story=True):
     _deliver_parser(commands)
     _audio_parser(commands)
     _lyric_motion_parser(commands)
+    _lyrics_parser(commands)
     _lipsync_parser(commands)
     _mora_draft_parser(commands)
     _cue_editor_parser(commands)
@@ -148,6 +150,7 @@ def _run(function, args):
 
 GROUP_COMMANDS = {"fx": fx_command, "dance": dance_command, "gate": gate_command, "handoff": handoff_command,
                   "lyric-motion": lyric_motion_command,
+                  "lyrics": lyrics_command,
                   "lipsync": lipsync_command,
                   "mora-draft": mora_draft_command,
                   "cue-editor": cue_editor_command,

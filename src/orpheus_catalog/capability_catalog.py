@@ -35,6 +35,8 @@ MV_RUNTIME.update({
     # Python. Keep them explicit so complete MV routes do not inherit unknown.
     ("workflow", "plan"): {},
     ("lyric-motion",): {},
+    ("lyrics", "convert"): {},
+    ("lyrics", "merge"): {},
     ("lipsync",): {},
     ("mora-draft",): {},
     ("cue-editor",): {},

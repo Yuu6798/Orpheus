@@ -256,6 +256,20 @@
       "promotion_criteria": ["語内境界と休符の互換性を固定する。自動補正は独立した発音ラベルで再検証する。"]
     },
     {
+      "ids": ["mv.lyrics.convert", "mv.lyrics.merge"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "合成の歌詞で現行実装を実行し、書いたファイルを読み直して照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "全形式の書き出しと読み直し、語の時刻、丸め、出所、別のパートを合成の歌詞で確認した。",
+      "scope": "歌詞の時刻のJSON・LRC・ASSの間の変換と、別のパートのまとめ。",
+      "evidence": [
+        {"path": "docs/lyrics.md", "section": "確かめたこと", "summary": "全形式の書き出しと読み直し、語の時刻、丸め、出所、別のパートを合成の歌詞で確認した。"}
+      ],
+      "limitations": ["ほかの再生ソフトでの表示と実曲の歌詞ファイルでの往復は未確認。時刻の正確さは扱わない。"],
+      "promotion_criteria": ["実制作の歌詞で2つ以上の道具の間を往復し、失われる欄と表示を照合する。"]
+    },
+    {
       "ids": ["mv.lipsync"],
       "maturity": "verified",
       "reviewed_on": "2026-12-22",
