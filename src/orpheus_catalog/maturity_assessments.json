@@ -179,6 +179,20 @@
       "promotion_criteria": ["原画の解像度と座標の扱い、設定再利用時の互換性を固定する。"]
     },
     {
+      "ids": ["mv.fx.timeline.camera3d"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windows で実素材を 2D と 3D の両方で描画し、時刻表と描画結果を独立に照合。",
+      "next_review": "次の実制作、カメラ・座標変換の変更、次回リリース前のうち最初の機会。",
+      "reason": "3 作品で計 2,701 コマと、同じ作品の 30 fps 版 3,336 コマを確認。描画時の行列を使った基準面の再投影差は最大 0.000152 px。",
+      "scope": "同一静止画の 2 カットのパン・ズームと切替時刻を model3d の plan.shots へ渡す。縦横の 24・30 fps と横の 25 fps、動き 30 fps。",
+      "evidence": [
+        {"path": "docs/recipes/image-to-stage.md", "section": "実素材での確認", "summary": "3 枚の背景と 2 体のモデルで 111.2 秒。全コマの表示時刻・動き・再投影と、実際の部屋の絵を照合。"}
+      ],
+      "limitations": ["同じ基準画像の単一投影が対象。異なる背景、動画、重なり、深度変形、衣装や手足の形の評価は含めない。"],
+      "promotion_criteria": ["対応する版と環境、画素の原点、端数 fps と切替時刻の丸め、互換性と移行手順を固定して別環境でも照合する。"]
+    },
+    {
       "ids": ["mv.fx.timeline.new"],
       "maturity": "verified",
       "reviewed_on": "2026-12-22",

@@ -692,20 +692,21 @@ options:
 {"options": ["--by"], "dest": "by", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
 {"options": ["--note"], "dest": "note", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv fx timeline
-usage: mv fx timeline [-h] {demo,render,plan,new} ...
+usage: mv fx timeline [-h] {demo,render,plan,camera3d,new} ...
 
 positional arguments:
-  {demo,render,plan,new}
+  {demo,render,plan,camera3d,new}
     demo                write three demo shot specs and an fx-timeline/0.1 timeline that uses black, xfade and flash
     render              render timeline.mp4 and timeline.json (for mv gate check) as a run
     plan                print the shots and transitions with their times and nearest beats
+    camera3d            export the camera of still-image cuts to model3d plan.shots
     new                 write an fx-timeline/0.2 from shot specs (for example mv fx quick's shot.json) and their start seconds. Does not render
 
 options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "timeline_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["demo", "render", "plan", "new"], "required": true, "metavar": null}
+{"options": [], "dest": "timeline_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["demo", "render", "plan", "camera3d", "new"], "required": true, "metavar": null}
 ==== mv fx timeline demo
 usage: mv fx timeline demo [-h] [--width WIDTH] [--height HEIGHT] [--duration DURATION] [--fps FPS] dir
 
@@ -763,6 +764,32 @@ options:
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "timeline", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+==== mv fx timeline camera3d
+usage: mv fx timeline camera3d [-h] --out OUT [--focal-px FOCAL_PX] [--center-px X Y] [--origin-px X Y] [--height-m HEIGHT_M] [--motion-fps MOTION_FPS] [--frame0 FRAME0] timeline
+
+positional arguments:
+  timeline
+
+options:
+  -h, --help            show this help message and exit
+  --out OUT             new model3d-shot-plan/0.1 JSON
+  --focal-px FOCAL_PX   reference focal length in source pixels (default: longer edge)
+  --center-px X Y       source vanishing point (default: centre)
+  --origin-px X Y       floor origin in source pixels (default: 50%, 90%)
+  --height-m HEIGHT_M   reference camera height in metres (default: 1)
+  --motion-fps MOTION_FPS
+                        motion rate (default: timeline fps)
+  --frame0 FRAME0       first motion frame (default: 1)
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "timeline", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--focal-px"], "dest": "focal_px", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--center-px"], "dest": "center_px", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": ["X", "Y"]}
+{"options": ["--origin-px"], "dest": "origin_px", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": ["X", "Y"]}
+{"options": ["--height-m"], "dest": "height_m", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--motion-fps"], "dest": "motion_fps", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--frame0"], "dest": "frame0", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
 ==== mv fx timeline new
 usage: mv fx timeline new [-h] --starts STARTS --duration DURATION --out OUT [--size SIZE] [--fps FPS] [--crf CRF] [--first FIRST] [--transition TRANSITION] [--audio AUDIO] [--audio-offset AUDIO_OFFSET] [--force] [--json] specs [specs ...]
 

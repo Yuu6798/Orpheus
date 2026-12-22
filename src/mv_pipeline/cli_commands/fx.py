@@ -189,6 +189,15 @@ def _fx_parser(commands):
     render.add_argument("--brief", action="store_true", help="print compact JSON with the video, interval, status and all warnings, without progress")
     plan = steps.add_parser("plan", help="print the shots and transitions with their times and nearest beats")
     plan.add_argument("timeline", type=Path)
+    camera3d = steps.add_parser("camera3d", help="export the camera of still-image cuts to model3d plan.shots")
+    camera3d.add_argument("timeline", type=Path)
+    camera3d.add_argument("--out", type=Path, required=True, help="new model3d-shot-plan/0.1 JSON")
+    camera3d.add_argument("--focal-px", type=float, help="reference focal length in source pixels (default: longer edge)")
+    camera3d.add_argument("--center-px", nargs=2, type=float, metavar=("X", "Y"), help="source vanishing point (default: centre)")
+    camera3d.add_argument("--origin-px", nargs=2, type=float, metavar=("X", "Y"), help="floor origin in source pixels (default: 50%%, 90%%)")
+    camera3d.add_argument("--height-m", type=float, default=1.0, help="reference camera height in metres (default: 1)")
+    camera3d.add_argument("--motion-fps", type=float, help="motion rate (default: timeline fps)")
+    camera3d.add_argument("--frame0", type=float, default=1.0, help="first motion frame (default: 1)")
     new = steps.add_parser("new", help="write an fx-timeline/0.2 from shot specs (for example mv fx quick's shot.json) and their "
                                        "start seconds. Does not render")
     new.add_argument("specs", type=Path, nargs="+", help="shot specs in order; they must sit inside the timeline's folder")
@@ -248,6 +257,11 @@ def fx_command(args):
                                           audio=args.audio, audio_offset=args.audio_offset)
             return summary if args.json else sequence_new.summary_text(summary)
         _require_fx()
+        if args.timeline_command == "camera3d":
+            from ..fx import sequence_camera3d
+            return sequence_camera3d.create(args.timeline, args.out, focal_px=args.focal_px, center_px=args.center_px,
+                                             origin_px=args.origin_px, height_m=args.height_m,
+                                             motion_fps=args.motion_fps, frame0=args.frame0)
         if args.timeline_command == "demo":
             return sequence.demo(args.dir, args.width, args.height, args.duration, args.fps)
         result = sequence.render_run(args.timeline, args.out, args.start, args.duration, args.scale, args.force,

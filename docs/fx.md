@@ -1043,6 +1043,13 @@ cv2 は使わない。複数の静止画から歌詞付きの縦の短い動画�
 - **字幕**は描かない。歌詞は書き出した `timeline.mp4` に `mv overlay` で重ねる（実制作と同じく、仕上げの後に字が来る）。
 - 前処理したショットはメモリに 2 つまで持つ。順に描くので、古いものから捨てる。同じ spec のショットは前処理を共有する。
 
+### 同じ絵のカメラを 3D へ渡す
+
+`mv fx timeline camera3d timeline.json --out shots.json` は、静止画を共有するカットから
+[3D のショット表を作る](recipes/image-to-stage.md)。2D の全出力コマで基準画像の位置と倍率を取り、
+`model3d` の `plan.shots` が読む `model3d-shot-plan/0.1` に写す。
+動画と、カメラが重なる `xfade`・`burn` は別に扱う。送信や Blender の起動は行わない。
+
 ### タイムラインの確認と部分描画
 
 動画を背景にするなら、[既存動画の再仕上げ](recipes/video-refinish.md)に `video.path` を使った設定例がある。

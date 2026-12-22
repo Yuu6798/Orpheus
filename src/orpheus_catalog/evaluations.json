@@ -8359,6 +8359,35 @@
       "limitations": ["見出し自体を別名に加えた。対象を決めた検索例の回帰検査。"],
       "not_measured": ["未知の表現での検索性能、制作時間やトークン消費量。"],
       "source": "docs/production-checks.md の「見出しからの逆引き」。"
+    },
+    {
+      "id": "eval.production.camera3d.2026-12-22",
+      "date": "2026-12-22",
+      "recorded_on": "2026-12-22",
+      "kind": "records_review",
+      "question": "同一静止画のカメラを 2D から 3D に移し、時刻と画角を保てるか。",
+      "targets": ["mv.fx.timeline.camera3d", "model3d.plan.shots", "model3d.check.on_screen", "model3d.render.passes", "mv.dance.passes"],
+      "design": "3 作品の短い区間を 3 条件で描画。別に全尺 111.2 秒で各コマの時刻、再投影、人物の端接触、背景の対応点を照合。同じ 3 作品を 30 fps で再描画し、字幕と保護枠も確認。逆引きはカメラ・画角 5 件と各段の 13 件を比較。",
+      "results": [
+        {"metric": "contact", "label": "調整前後の短い区間で人物が端に触れたコマ", "unit": "コマ", "stat": "count", "without": 90, "with": 0, "n": 216},
+        {"metric": "floor", "label": "床の分割変更前後の背景 3 例でずれの 95% 点が最大の値", "unit": "px", "stat": "max", "without": 1.172, "with": 0.259, "pairs": [{"without": 1.172, "with": 0.255}, {"without": 0.539, "with": 0.250}, {"without": 0.855, "with": 0.259}]},
+        {"metric": "times", "label": "全尺で時刻が一致したコマ", "unit": "コマ", "stat": "count", "value": 2701, "n": 2701},
+        {"metric": "projection", "label": "基準面の再投影の最大差", "unit": "px", "stat": "max", "value": 0.000152, "n": 67525},
+        {"metric": "flow", "label": "全尺で画像上の追跡距離が 1 px を超えた点", "unit": "点", "stat": "count", "value": 1, "n": 324120},
+        {"metric": "lookup", "label": "カメラ・画角の逆引きで目的の操作が先頭", "unit": "件", "stat": "count", "without": 0, "with": 5, "n": 5},
+        {"metric": "tools", "label": "各段の逆引きで目的の操作が先頭", "unit": "件", "stat": "count", "without": 2, "with": 13, "n": 13},
+        {"metric": "cuts", "label": "カメラの切替を画像から正しく検出した境界", "unit": "件", "stat": "count", "without": 0, "with": 3, "n": 3},
+        {"metric": "unreviewed", "label": "ローカルの受け渡し試験で未確認のまま残ったコマ", "unit": "コマ", "stat": "count", "value": 9, "n": 9},
+        {"metric": "retimed", "label": "同じ作品の 30 fps 版で時刻が一致したコマ", "unit": "コマ", "stat": "count", "value": 3336, "n": 3336},
+        {"metric": "caption", "label": "字幕の表示開始と確認済みの時刻の最大差", "unit": "ms", "stat": "max", "value": 0.01, "n": 21},
+        {"metric": "overlap", "label": "字幕と人物の交差があった表示中のコマ", "unit": "コマ", "stat": "count", "value": 0, "n": 2779},
+        {"metric": "offset", "label": "背景 B の 4 枠で中心の変更前後に欠けたコマ", "unit": "コマ", "stat": "count", "without": 650, "with": 0, "n": 966},
+        {"metric": "margin", "label": "背景 C の保護枠が欠けたコマ", "unit": "コマ", "stat": "count", "without": 358, "with": 0, "n": 1410}
+      ],
+      "headline": "3 作品 2,701 コマで時刻が一致。短い比較で端接触が 90 から 0 コマに減った。",
+      "limitations": ["背景 3 枚、既存のモデル 2 体。追跡距離が最大 5.37 px の点は別の方法でも照合。逆引きは登録した表現に限る。"],
+      "not_measured": ["別環境での再現、異なる絵を重ねた変形、発音時刻、作品の採否。"],
+      "source": "docs/evaluations.md の「静止画のカメラを舞台で再利用」。"
     }
   ]
 }
