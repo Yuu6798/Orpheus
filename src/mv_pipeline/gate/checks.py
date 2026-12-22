@@ -683,7 +683,7 @@ def check_flashes(timeline, video, master, limits):
         return skip(name, "master か video"), None
     from . import flashes
     try:
-        measured = flashes.measure(target, limits["delta"], limits["max_per_s"])
+        measured = flashes.measure(target, **limits)
     except RecoveryError:
         raise
     except PipelineError as error:
@@ -693,7 +693,17 @@ def check_flashes(timeline, video, master, limits):
     summary = (f"{label} を測定、動画全体で変化 {counts['changes']}（上がり {counts['up']}・下がり {counts['down']}）・明滅 {counts['flashes']} 回、"
                f"1 秒の窓ごとに数え直して最大 {top} 回（上限 {limits['max_per_s']:g}、変化は相対輝度で {limits['delta']:g} 以上）")
     problems = []
-    if measured["status"] == "fail":
+    area = measured.get("area")
+    if area is not None:
+        summary += f"。画面の一部の明滅は最大 {area['brightness']['max_per_window']} 回、赤の明滅は最大 {area['red']['max_per_window']} 回"
+        for key, label in (("brightness", "画面の一部の明滅"), ("red", "赤の明滅")):
+            if area[key]["status"] == "fail":
+                busy = area[key]["busiest"]
+                at = math.floor(busy["start_frame"] / measured["read"]["fps"] * 1000) / 1000
+                problems.append({"t": _window(timeline)[0] + at, "text": "",
+                                 "detail": f"動画のコマ {busy['start_frame']} からの 1 秒に{label} {busy['flashes']} 回"
+                                           f"（上限 {limits['max_per_s']:g}。画面の正規化座標 {busy['box']} の枠）"})
+    if top > limits["max_per_s"]:
         frames = "・".join(f"{a}-{b}" for a, b in window["pairs"])
         # 時刻はミリ秒に切り捨てる。静止画は「この時刻以降の最初のコマ」を取るので、四捨五入で 1 コマ先（光った次のコマ）へずれないように
         at = math.floor(window["start_frame"] / measured["read"]["fps"] * 1000) / 1000     # read.fps: 測ったコマのフレームレート

@@ -60,6 +60,13 @@ def _gate_parser(commands):
     flashes.add_argument("--out", type=Path, help="default: <video stem>_flash_report next to the video")
     flashes.add_argument("--delta", type=float, default=0.10, help="a change is a rise or fall of at least this from the last peak or valley (linear relative luminance 0-1)")
     flashes.add_argument("--max-per-s", type=float, default=3, help="most flashes allowed in any one-second window")
+    flashes.add_argument("--area", action="store_true",
+                         help="also count flashes in part of the picture, saturated red flashes and the dark-side condition (experimental; "
+                              "uses the WCAG 2.2 numbers, not a compliance judgment)")
+    flashes.add_argument("--dark-below", type=float, default=0.80, help="with --area: count a change only when its darker side is below this (default 0.80)")
+    flashes.add_argument("--read", choices=["shrunk", "native"], default="shrunk",
+                         help="native: linearize every full-size pixel before averaging (slower); default: shrink to 320 px first")
+    flashes.add_argument("--matrix", choices=["bt709", "tag"], default="bt709", help="tag: follow the video's colour matrix tag (default: always BT.709)")
     flashes.add_argument("--brief", action="store_true", help="print one line instead of the JSON summary")
     tail = sub.add_parser("tail", help="when the sound of a finished video ends and how long the picture goes on after it (no "
                                        "timeline); warns above --max-tail-s or when the sound is still on at the end. Numbers only")
@@ -135,7 +142,8 @@ def gate_command(args):
                                      split_on_gaps=args.split_on_gaps)
     if args.gate_command == "flashes":
         from ..gate import flashes
-        report, out = flashes.run(args.video, args.out, args.delta, args.max_per_s)
+        report, out = flashes.run(args.video, args.out, args.delta, args.max_per_s, area=args.area, dark_below=args.dark_below,
+                                    read=args.read, matrix=args.matrix)
         args.failed = 1 if report["status"] == "fail" else 0
         return flashes.brief(report, out) if args.brief else flashes.summary(report, out)
     if args.gate_command == "tail":
