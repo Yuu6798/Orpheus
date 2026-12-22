@@ -123,6 +123,33 @@ def test_remotion_frames_use_the_shared_rounding(tmp_path, doc, props):
     assert report["max_time_shift_ms"] == pytest.approx(10, abs=.001)
 
 
+def test_cues_keep_the_part_so_that_one_singer_can_be_chosen(tmp_path):
+    note = lambda text, start: [[text, start, start + .5]]  # noqa: E731
+    rows = [{"text": "空", "track": "main", "section": "A", "mora": note("so", 1.0), "mode": "rain"},
+            {"text": "海", "track": "harmony", "mora": note("u", 1.2)}]
+    doc, _, _ = lyric_timing.load(save(tmp_path / "cues.json", rows))
+    text, report = lyric_timing.render(doc, "cues", {}, tmp_path)
+    assert [(row.get("track"), row.get("section")) for row in json.loads(text)] == [("main", "A"), ("harmony", None)]
+    assert "track" not in report["lost_fields"] and "section" not in report["lost_fields"]
+    both = save(tmp_path / "both.json", text)
+    command = ["lipsync", str(both), "--out", str(tmp_path / "mouth"), "--fps", "24", "--frames", "48"]
+    assert cli.main(command) != 0                                  # 重なる 2 人の口は 1 つにできない
+    assert cli.main([*command, "--track", "main"]) == 0
+
+
+def test_remotion_shows_one_line_at_a_time(tmp_path, doc, props):
+    """Remotion は同時に 1 行しか出さないので、重なる歌詞を「変換できた」と言わない。"""
+    first, second = doc["lines"][:2]
+    first.update(start_s=1.0, end_s=2.01, words=None)
+    second.update(start_s=2.02, end_s=3.0, words=None)
+    text, _ = lyric_timing.render(doc, "remotion-props", {"base": props}, tmp_path)
+    rows = json.loads(text)["lines"]                                 # 同じコマに掛かる隣の行は、次の行の始まりで切る
+    assert [(row["start_frame"], row["end_frame"]) for row in rows[:2]] == [(24, 48), (48, 72)]
+    second["start_s"] = 1.5
+    with pytest.raises(PipelineError, match="--track"):
+        lyric_timing.render(doc, "remotion-props", {"base": props}, tmp_path)
+
+
 def test_cues_need_glyphs_or_an_explicit_estimate(tmp_path, doc):
     with pytest.raises(PipelineError, match="estimate-glyphs"):
         again(tmp_path, doc, "cues")

@@ -8,8 +8,8 @@ from fx_synth import run_cli
 from test_gate import TH, timeline
 from test_gate_flashes import _video as make_video
 
-from mv_pipeline.gate import beat_sync, checks, coverage
-from mv_pipeline.io import PipelineError
+from mv_pipeline.gate import beat_sync, checks, coverage, flashes
+from mv_pipeline.io import PipelineError, RecoveryError
 
 
 def write_gate(folder, line=None, **config):
@@ -106,6 +106,19 @@ def test_lines_are_matched_by_id_even_when_the_order_or_count_differs():
     assert "（a）" in details[0] and "（c）" in details[1] and "字が歌の" in details[2]
 
 
+def test_complete_ids_without_a_common_one_are_not_matched_by_position():
+    line = timeline()
+    line["lyrics"][2]["lyric_id"], line["lyrics"][3]["lyric_id"] = "a", "b"
+    other = [{"id": "c", "text": "three", "start": 0.6}, {"id": "d", "text": "four", "start": 3.1}]
+    check = checks.check_lyric_time(line, other, "band", TH)
+    assert check["status"] == "fail"
+    assert [p["detail"][-3:] for p in check["problems"]] == ["（a）", "（b）", "（c）", "（d）"]
+    # 歌詞が 1 行ずつ同じなら、ID の付け方だけの違いなので、順番で合わせる
+    same = [{**row, "text": text} for row, text in zip(other, ("one", "two"), strict=True)]
+    check = checks.check_lyric_time(line, same, "band", TH)
+    assert check["status"] == "pass" and "ID で" not in check["summary"]
+
+
 def test_a_count_mismatch_without_ids_names_the_extra_line():
     check = checks.check_lyric_time(timeline(), [{"text": "one", "start": 0.6}], "band", TH)
     assert check["status"] == "fail" and [p["text"] for p in check["problems"]] == ["two"]
@@ -154,6 +167,27 @@ def test_beat_sync_counts_a_line_that_starts_exactly_where_the_interval_does(fir
     line["lyrics"][0]["start"] = first - 0.4
     row = beat_sync.check(checks._scoped(line), None, None, None, opts, base["layer"])
     assert row["status"] == "pass" and "歌詞 1 件" in row["summary"]
+
+
+@pytest.mark.parametrize("flash", [None, {}])
+def test_beat_sync_keeps_the_other_checks_when_the_video_cannot_be_read(tmp_path, monkeypatch, flash):
+    (tmp_path / "v.mp4").write_bytes(b"not a video")
+    line = timeline(beats={"beats": [0.5, 3.0], "downbeats": []})
+    where = write_gate(tmp_path, line, video="v.mp4", beat_sync={}, **({} if flash is None else {"flash": flash}))
+    report, out = checks.run(where)
+    row = report["checks"][-1]
+    assert row["check"] == beat_sync.NAME and row["status"] == "fail" and report["overall"] == "fail"
+    assert "歌詞 2 件" in row["summary"] and "明滅を測れません" in row["summary"] and row["problems"][-1]["detail"]
+    assert (out / "gate_report.json").is_file()
+    silent = write_gate(tmp_path, {**line, "lyrics": []}, video="v.mp4", beat_sync={})      # 歌う行が無くても、測れないことを未実施にしない
+    assert checks.run(silent)[0]["checks"][-1]["status"] == "fail"
+
+    def broken(*_, **__):
+        raise RecoveryError("直す手順のある失敗")
+
+    monkeypatch.setattr(flashes, "measure", broken)
+    with pytest.raises(RecoveryError):
+        checks.run(where)
 
 
 def test_beat_sync_reads_the_finished_video_through_the_gate(tmp_path):
