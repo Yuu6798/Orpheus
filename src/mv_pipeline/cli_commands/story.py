@@ -152,6 +152,17 @@ def _story_parser(commands, *, expand=True):
     kanji.add_argument(
         "--extended", action="store_true", help="日本語辞書で活用と読みの候補を追加（japanese extra）"
     )
+    kanji.add_argument(
+        "--user-dictionary",
+        type=Path,
+        action="append",
+        default=[],
+        help="自分の辞書（反復可）。IPADIC 形式の 13 列 CSV、表記,品詞,よみ の CSV、よみ<TAB>表記[<TAB>品詞] の TSV",
+    )
+    kanji.add_argument(
+        "--max-span", type=int, help="1 語として探す文字数（12〜60。省略時は 12 か、自分の辞書の最長のよみ）"
+    )
+    kanji.add_argument("--record-versions", action="store_true", help="使った辞書の版を記録に残す")
     apply_kanji = add(
         "apply-kanji",
         "確認した歌詞の表記だけを原本照合後に新しいファイルへ出力する",
@@ -227,6 +238,9 @@ def story_command(a):
             fonts=a.font,
             extended=a.extended,
             protect=a.protect,
+            user=a.user_dictionary,
+            max_span=a.max_span,
+            record_versions=a.record_versions,
         )
     if action == "analyze":
         from ..story.music import analyze

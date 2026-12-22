@@ -116,6 +116,7 @@ for(const c of r.candidates){if(!groups.has(c.line))groups.set(c.line,[]);groups
 for(const [title,num] of [['歌詞行',r.lines.length],['対象の行',groups.size],['提案',r.candidates.length]]){
  const stat=add($('stats'),'div');add(stat,'strong',num);stat.append(title)
 }
+for(const d of (r.dictionaries||{user:[]}).user)add($('fonts'),'div','自分の辞書　'+d.file+'　'+d.entries+' 語 ・ '+d.sha256.slice(0,10));
 for(const f of r.fonts){
  const box=add($('fonts'),'details');
  add(box,'summary',f.name+'　原文の欠字 '+f.missing.length+' 箇所　全角空白の補正 '+f.transparent_em.length+' 箇所　表示できない候補 '+f.unsupported.length+' 件');

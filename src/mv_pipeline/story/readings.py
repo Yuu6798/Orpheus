@@ -2,7 +2,7 @@
 
 import math
 import re
-from collections import defaultdict
+from collections import ChainMap, Counter, defaultdict
 from difflib import SequenceMatcher
 from functools import lru_cache
 from importlib import import_module
@@ -28,17 +28,37 @@ def _resources():
     return sysdic.entries(), sysdic.connections, freq
 
 
-def _index(texts):
+def _merge(words, needed, direct, reverse, readings, common, freq):
+    """利用者の辞書を足す。文脈 ID の無い語は、同じ品詞で最も多い ID を使う。"""
+    boost = {}
+    for word, left, right, cost, pos, base, form, reading in words.rows:
+        if word not in needed and reading not in needed:
+            continue
+        usual = common.get(pos) or common["名詞,一般,*,*"]
+        row = (word, usual[0] if left is None else left, usual[1] if right is None else right, cost, pos, base, form)
+        if word in needed:
+            direct[word].append(row)
+            readings[word].add(reading)
+        if reading in needed and len(reading) > 1 and KANJI.search(word) and KANA.fullmatch(reading):
+            reverse[reading].append(row)
+            boost[word] = max(freq.get(word, 0), 1e-6)
+    return ChainMap(boost, freq)
+
+
+def _index(texts, words=None, limit=_MAX):
     """Index only spans present in this review, not the entire reverse dictionary."""
     dictionary, connections, freq = _resources()
     needed = set()
     for line in texts:
         for word in _CHUNKS.findall(line):
             for i in range(len(word)):
-                needed.update(word[i:j] for j in range(i + 1, min(i + _MAX, len(word)) + 1))
+                needed.update(word[i:j] for j in range(i + 1, min(i + limit, len(word)) + 1))
     direct, reverse = defaultdict(list), defaultdict(list)
     readings = defaultdict(set)
+    seen = Counter()
     for w, left, right, cost, pos, _, form, base, kana, _ in dictionary.values():
+        if words is not None:
+            seen[pos, left, right] += 1
         if w in needed:
             direct[w].append((w, left, right, cost, pos, base, form))
             if kana != "*":
@@ -48,16 +68,21 @@ def _index(texts):
         reading = kana.translate(_TRANSLATE)
         if reading in needed and KANA.fullmatch(reading):
             reverse[reading].append((w, left, right, cost, pos, base, form))
+    if words is not None:
+        common = {}
+        for (pos, left, right), _ in seen.most_common():
+            common.setdefault(pos, (left, right))
+        freq = _merge(words, needed, direct, reverse, readings, common, freq)
     return direct, reverse, readings, connections, freq
 
 
-def _path(s, direct, reverse, connect, freq):
+def _path(s, direct, reverse, connect, freq, limit=_MAX):
     """Lowest-cost segmentation over literal and kana-to-kanji edges."""
     states = [{} for _ in range(len(s) + 1)]
     states[0][0] = (0, None)
     for i in range(len(s)):
         transitions = {}
-        for j in range(i + 1, min(i + _MAX, len(s)) + 1):
+        for j in range(i + 1, min(i + limit, len(s)) + 1):
             part = s[i:j]
             options = [(a, False) for a in direct.get(part, ())]
             if part in reverse:
@@ -175,10 +200,10 @@ def _safe(chunk, lo, hi, direct):
     return True
 
 
-def _candidates(chunk, offset, resources, known):
+def _candidates(chunk, offset, resources, known, listed=frozenset(), limit=_MAX):
     direct, reverse, _, connect, freq = resources
-    path = _path(chunk, direct, reverse, connect, freq)
-    literal = _path(chunk, direct, {}, connect, freq)
+    path = _path(chunk, direct, reverse, connect, freq, limit)
+    literal = _path(chunk, direct, {}, connect, freq, limit)
     for n, (i, j, entry, converted) in enumerate(path):
         word = chunk[i:j]
         if not converted and (
@@ -225,7 +250,7 @@ def _candidates(chunk, offset, resources, known):
         ranked = sorted(costs, key=lambda word: costs[word])
         top = ranked[0]
         ranked = [w for w in ranked if w == top or (w in common and costs[w] - costs[top] <= 9000)]
-        if not converted and top not in known:
+        if not converted and top not in known and top not in listed:
             minimum = 1e-7
             # Inflected hiragana forms often outnumber any individual spelling.
             if not entry[4].startswith(("動詞,自立", "形容詞,自立")):
@@ -237,6 +262,8 @@ def _candidates(chunk, offset, resources, known):
         if top not in known and top not in common and len(word) < 3:
             continue
         reason = "同じ原稿の表記と読みが一致" if top in known else "辞書の読み・前後の品詞接続・日本語の使用頻度"
+        if top in listed and top not in known:
+            reason = "利用者の辞書の読み"
         row = item(offset + i, word, word, ranked, reason, "kana", basis="extended", priority=2)
         suffix = re.match(r"ない|たい|ます|ました|れる|られる|て|た|で|だ|ず", chunk[j:])
         if suffix and entry[4].startswith(("動詞", "形容詞")):
@@ -244,7 +271,7 @@ def _candidates(chunk, offset, resources, known):
         yield row
 
 
-def _reference(actual, ref, yomi):
+def _reference(actual, ref, yomi, limit=_MAX):
     """A different lyric is not evidence of a spelling change. Require a shared reading."""
     diffs = SequenceMatcher(None, actual, ref, autojunk=False).get_opcodes()
     for op, left, end, a, b in diffs:
@@ -256,7 +283,7 @@ def _reference(actual, ref, yomi):
             ref_start = a - (left - start)
             if ref_start < 0 or actual[start:left] != ref[ref_start:a]:
                 continue
-            for stop in range(end, min(len(actual), start + _MAX) + 1):
+            for stop in range(end, min(len(actual), start + limit) + 1):
                 other_end = len(ref) - (len(actual) - stop)
                 if other_end >= b:
                     spans.append((start, stop, ref_start, other_end))
@@ -283,7 +310,7 @@ def _reference(actual, ref, yomi):
                 break
 
 
-def analyze(lines, table, reference, extended):
+def analyze(lines, table, reference, extended, *, words=None, limit=_MAX):
     texts = [x["text"] for x in lines]
     reference = reference or {}
     yomi = defaultdict(set)
@@ -293,21 +320,21 @@ def analyze(lines, table, reference, extended):
     lib = None
     known = set()
     if extended:
-        lib = _index([*texts, *reference.values()])
+        lib = _index([*texts, *reference.values()], words, limit)
         for w, values in lib[2].items():
             yomi[w].update(values)
         for s in texts:
             for chunk in _CHUNKS.findall(s):
                 for i in range(len(chunk)):
                     known.update(
-                        chunk[i:j] for j in range(i + 1, min(i + _MAX, len(chunk)) + 1) if KANJI.search(chunk[i:j])
+                        chunk[i:j] for j in range(i + 1, min(i + limit, len(chunk)) + 1) if KANJI.search(chunk[i:j])
                     )
     found = defaultdict(list)
     for line in lines:
         key, s = line["id"], line["text"]
         if key in reference:
-            found[key].extend(_reference(s, reference[key], yomi))
+            found[key].extend(_reference(s, reference[key], yomi, limit))
         if lib:
             for chunk in _CHUNKS.finditer(s):
-                found[key].extend(_candidates(chunk[0], chunk.start(), lib, known))
+                found[key].extend(_candidates(chunk[0], chunk.start(), lib, known, words.names if words else frozenset(), limit))
     return found
