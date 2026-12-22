@@ -19,7 +19,8 @@ GAP = 6
 BACKGROUND = 24
 RED, YELLOW = (255, 60, 60), (255, 220, 40)
 SKIP_LABELS = {**CATEGORY_LABELS, "motion.position": "動作（位置の飛び・揺れ）", "continuity.vanish": "連続性（人物の消失）",
-               "reference": "設定画との照合", "vlm": "VLM（選択コマの未確認）"}
+               "reference": "設定画との照合", "vlm": "VLM（選択コマの未確認）",
+               "ghost": "二重写し", "parts": "部位の拡大", "reference_shape": "設定画との頭身・輪郭"}
 EVIDENCE = {"measured": "実測", "estimated": "推定（VLM）", "measured+estimated": "実測＋推定（VLM）"}
 OVERALL = {"review": "要確認あり", "clean": "検出なし", "clean_with_skips": "検出なし（見ていない検査あり）"}
 REVIEW_FIRST_LIMIT = 30
@@ -400,6 +401,9 @@ def markdown(report, plan):
     if report["skipped"]:
         lines += ["", "## 見ていない検査（未実施は合格ではありません）", ""]
         lines += [f"- {s['clip']}: {SKIP_LABELS.get(s['check'], s['check'])} — {s['reason']}" for s in report["skipped"]]
+    missing = report.get("extras", {}).get("not_run", [])
+    if missing:
+        lines += ["", f"任意の検査のうち、設定の `extras` に無い {'・'.join(SKIP_LABELS[name] for name in missing)} は動かしていません。"]
     if report.get("notes"):
         lines += ["", "## 注意", ""] + [f"- {note}" for note in report["notes"]]
     vlm = report["vlm"]
@@ -437,4 +441,8 @@ def markdown(report, plan):
             note = "（縁の色から切り抜いた推定）" if ref["estimated"] else ""
             image = f"・`{ref['cutout']}`" if ref.get("cutout") else ""
             lines.append(f"- {ref['label']}{note}{image}: 人物として使った画素 {ref['foreground_share']:.0%}。主な色 {colors}")
+        for clip in report["clips"]:
+            if (clip.get("extras") or {}).get("reference_shape"):
+                from .reference_shape import text as shape_text
+                lines.append(f"- {clip['id']} の形: {shape_text(clip['extras']['reference_shape'])}")
     return "\n".join(lines) + "\n"

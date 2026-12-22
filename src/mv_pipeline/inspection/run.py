@@ -38,6 +38,7 @@ from . import (
     detect,
     evidence,
     external,
+    extras,
     features,
     fingerprint,
     reference,
@@ -212,6 +213,8 @@ def _measure(clip, cfg, palettes, skipped, say, out, segmenter):
             clip["reference"] = reference.summary(found, palettes)
         else:
             skipped.append({"clip": clip["id"], "check": "reference", "reason": "設定画と比べていません（" + no_foreground + "）"})
+    if cfg.extras:
+        signals += extras.measure(clip, cfg, found, palettes, skipped, out, say, no_person_mask)
     return found, signals
 
 
@@ -237,6 +240,8 @@ def _clip_report(clip, events, unused):
     out = {key: clip.get(key) for key in keys}
     if clip.get("cues") or clip.get("output_cues"):
         out["cues"] = cues.describe(clip.get("cues") or clip["output_cues"])
+    if clip.get("extras"):
+        out["extras"] = clip["extras"]
     if clip.get("mask"):
         out["mask"] = clip["mask"]
     if clip.get("times"):
@@ -389,6 +394,8 @@ def _inputs(cfg, result, adapter, vlm_response, segmenter=None):
         items.append({"role": "dance_spec", "path": str(cfg.dance_spec), "sha256": sha256(cfg.dance_spec)})
     items += [{"role": "clip", "id": clip["id"], "path": clip["path"], "sha256": clip["sha256"]} for clip in result["clips"]]
     items += [{"role": "reference", "path": entry["rel"], "sha256": sha256(entry["path"])} for entry in cfg.references]
+    items += [{"role": "reference_mask", "path": str(entry["mask"]), "sha256": sha256(entry["mask"])} for entry in cfg.references if entry["mask"]]
+    items += [{"role": "part_track", "path": spec["track"], "sha256": spec["sha256"]} for spec in cfg.parts or [] if "track" in spec]
     for clip in result["clips"]:                     # 演出の時刻のファイル（cues.track・cues.light_keys。全体の cues はクリップごとに同じ）
         for source in (clip.get("cues") or {}).get("sources", []):
             files = zip(source["paths"], source["sha256"]) if source["kind"] == "track" else [(source["path"], source["sha256"])]
@@ -499,6 +506,7 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
         warning = features.key_warning(key, where)
         if warning and warning not in cfg.notes:
             cfg.notes.append(warning)
+    cfg.notes += [f"設定画 {p['label']}: {p['warning']}" for p in palettes if p.get("warning")]
     skipped, events, unused, samples = [], [], [], {}
     for clip in clips:
         found, signals = _measure(clip, cfg, palettes, skipped, say, out, segmenter)
@@ -597,6 +605,7 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
         "schema_version": REPORT_SCHEMA, "overall": overall, "config": str(cfg.path), "config_sha256": cfg.sha256,
         "engine": {"name": "inspect", "version": VERSION, "fingerprint": fingerprint(), "libraries": _libraries()},
         "thresholds": cfg.thresholds, "checks": list(cfg.checks),
+        "extras": {"run": list(cfg.extras), "not_run": [name for name in config.EXTRAS if name not in cfg.extras]},
         "references": [reference.describe(p, cutout) for p, cutout in zip(palettes, cutouts)],
         "clips": [_clip_report(c, [e for e in events if e["clip"] == c["id"]], [e for e in unused if e["clip"] == c["id"]]) for c in clips],
         "summary": {"events": len(events), "by_category": by_category, "unused": len(unused),
