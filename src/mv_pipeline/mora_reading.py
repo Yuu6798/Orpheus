@@ -72,6 +72,8 @@ def hangul_sounds(text):
 
 def spelled_sounds(text):
     """英語のつづりの母音の並びを 1 音ずつ数え、近い口の形にする。発音辞書は使わないので外れることがある。"""
+    if re.search(r"\d", text):
+        return None     # 数字の読みは決められない。綴りの所だけの短い読みにしない
     sounds = []
     for word in _LATIN.findall(text.lower()):
         word = word.replace("'", "")
@@ -105,7 +107,7 @@ def _split(surface, reading):
         at = 0
         for n, (part, kanji) in enumerate(parts, 1):
             for k in range(1 if kanji else 0, 1 if kanji else len(part) + 1):
-                places[at + k] = match.start(n) + k
+                places[at + k] = match.start(n) + (0 if kanji else len(hiragana(part[:k])))      # 空白・約物・半角の濁点は読みに数えない
             places[at], places[at + len(part)] = match.start(n), match.end(n)
             at += len(part)
         places = {k: v for k, v in places.items() if k in (0, len(surface)) or not _inside_kanji(surface, k)}
@@ -124,6 +126,11 @@ def _japanese(texts):
     for token in _tokenizer().tokenize(line):
         surface, spoken = token.surface, token.phonetic
         size = len(surface)
+        # Janome は行の頭と終わりの空白を落とす。位置を数えるだけだと、読みが隣の語へずれる
+        found_at = line.index(surface, at)
+        for k in range(at, found_at + 1):
+            places[k] = len(readings)
+        at = found_at
         if spoken == "*":
             plain = hiragana(surface)
             spoken = plain if kana_sounds(surface) is not None else ""
@@ -136,12 +143,15 @@ def _japanese(texts):
             places[at + k] = len(readings) + v
         readings, at = readings + spoken, at + size
         places[at] = len(readings)
+    for k in range(at, len(line) + 1):
+        places[k] = len(readings)
     found, at = [], 0
     for text in texts:
         end = at + len(text)
         lost = any(a < end and at < b for a, b in broken)
         reading = readings[places[at]:places[end]] if at in places and end in places and not lost else None
-        found.append((reading, len(text) == 1 and at in particles))
+        head = at + len(text) - len(text.lstrip())
+        found.append((reading, len(text.strip()) == 1 and head in particles))
         at = end
     return found
 

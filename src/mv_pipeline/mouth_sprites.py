@@ -53,7 +53,8 @@ def _load(folder):
 class Sprites:
     """コマの順に pick を呼ぶ。行の expression があれば、その名前の下位フォルダの絵を使う。"""
 
-    def __init__(self, folder, rows, *, hold=2):
+    def __init__(self, folder, rows, *, hold=2, strength=1.0):
+        require(strength == 1, "口の絵は大きさを変えずに選ぶので、--strength では弱められません。弱い口の絵は expression の下位フォルダに置いてください")
         require(folder.is_dir(), f"口の絵のフォルダがありません: {folder}")
         require(type(hold) is int and 1 <= hold <= 24, "--sprite-hold は 1〜24 コマの整数です")
         self.sets, self.missing = {}, {}

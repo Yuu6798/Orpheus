@@ -202,7 +202,8 @@ def run(args, progress):
         sprites = None
         if folder := getattr(args, "sprites", None):
             require(pose_at, "口の絵を使うには、発音のある台本と口の位置が必要です")
-            sprites = Sprites(folder, [row for row in rows if row.get("mora")], hold=args.sprite_hold)
+            sprites = Sprites(folder, [row for row in rows if row.get("mora")], hold=args.sprite_hold,
+                              strength=args.strength)
         sound = None
         if args.audio:
             sound = {"path": args.audio.resolve(), "start": 0, "duration": frames / fps, "length": audio_s,

@@ -54,7 +54,7 @@ def _call(method, url, *, headers=None, body=None, accept=(200, 201)):
         status, received = error.code, error.headers
         try:
             content = error.read()
-        except OSError:
+        except (OSError, HTTPException):
             content = b""
     except (OSError, HTTPException) as error:
         raise _Retry from error
@@ -111,8 +111,10 @@ def _put(session, content_range, body):
     return _received(headers) if status == 308 else -1
 
 
-def _send_file(path: Path, size: int, session, open_session, save, chunk: int):
-    """1 ファイルを送り終えるまで続ける。session があれば、受け取られた位置を問い合わせて再開する。"""
+def _send_file(path: Path, size: int, session, open_session, save, arrived, chunk: int):
+    """1 ファイルを送り終えるまで続ける。session があれば、受け取られた位置を問い合わせて再開する。
+
+    セッションが無くなっていたら、完了の返事だけを受け取り損ねたのかもしれないので、初めから送る前に arrived で確かめる。"""
     offset = None if session else 0
     tries, restarts = 0, 0
     if not session:
@@ -139,6 +141,8 @@ def _send_file(path: Path, size: int, session, open_session, save, chunk: int):
             if position is None:
                 return
             if position < 0:                  # 期限切れなど。新しいセッションで初めから
+                if arrived():
+                    return
                 restarts += 1
                 require(restarts <= 3, f"Drive のアップロードを始め直せません {path.name}")
                 session = open_session()
@@ -223,7 +227,7 @@ def upload(bundle, folder_id, state_path, *, drive_id=None, chunk_mib=32, wait=1
             atomic_json(state_path, state)
 
         _send_file(bundle / name, size, state["sessions"].get(name), lambda n=name, s=size: _open_session(n, s, folder_id, shared), save,
-                   chunk_mib * 1024 * 1024 // CHUNK_UNIT * CHUNK_UNIT)
+                   lambda n=name: n in _existing(folder_id, drive_id, files), chunk_mib * 1024 * 1024 // CHUNK_UNIT * CHUNK_UNIT)
         state["sessions"].pop(name, None)
         atomic_json(state_path, state)
     cloud = drive.check_cloud(bundle, folder_id, {k: v for k, v in files.items() if k != drive.MARKER}, wait=wait, drive_id=drive_id)
@@ -274,7 +278,10 @@ def _receive(url, partial, have, size):
                     require(stream.tell() + len(block) <= size, "Drive の内容が一覧の大きさを超えています")
                     stream.write(block)
     except HTTPError as error:
-        body = error.read()
+        try:
+            body = error.read()
+        except (OSError, HTTPException):
+            body = b""
         if error.code in (429, 500, 502, 503, 504) or (error.code == 403 and b"ateLimitExceeded" in body):
             raise _Retry from error
         raise PipelineError(f"Drive からダウンロードできません（HTTP {error.code}）。トークンと権限を確認してください") from error

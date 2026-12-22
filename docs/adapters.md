@@ -89,7 +89,7 @@ Qwenの文字・単語結果を歌詞行へ順に対応付けます。照合は�
 - 頭か終わりの字が食い違う行は、その位置の語から推した秒なので interpolated。
 - 一致が6割（`--threshold`）に満たない行、省かれた繰り返しのように複数の場所へ当てられる行、1つの語が行の境目をまたぐ行だけを unknown・null にします。合った行の時刻は残ります。
 - `--words-output words.json` で語・字ごとの秒（`t`・`end`）を別ファイルに残します。`mv import-alignment` は行の秒だけを取り込むので、[mv mora-draft](mora-draft.md) や [mv lyrics convert](lyrics.md) に使う秒はこのファイルを渡してください。
-- 長い曲は `--chunk-s 120` で区間に分けます。切るのは analysis に前後の行の秒がある境目だけで、音から行の位置を推しません。秒が無ければ `--segments segments.json`（`[{"start_s": 0, "end_s": 95.5, "ids": ["lyric-001"], "language": "Japanese"}]`。全行を順に1回ずつ）を渡します。
+- 長い曲は `--chunk-s 120` で区間に分けます。切るのは analysis に前後の行の秒がある境目だけで、音から行の位置を推しません。行の秒は `--offset-s` で分離後の音声の時計に直してから切り、音声の外に出る行があれば止めます。秒が無ければ `--segments segments.json`（`[{"start_s": 0, "end_s": 95.5, "ids": ["lyric-001"], "language": "Japanese"}]`。全行を順に1回ずつ。秒は `--audio` に渡す分離後の音声の時計）を渡します。
 - `--language auto` は区間ごとに字の種類（かな・ハングル・ラテン文字）から言語を選びます。漢字だけの行は区別できないので日本語とします。
 
 区間分け・照合は合成の入力と代役の同期器で確かめた範囲です。

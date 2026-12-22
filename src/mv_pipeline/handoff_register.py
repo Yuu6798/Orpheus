@@ -115,6 +115,9 @@ def _fx_files(root, request, result, unpacked) -> tuple[dict, dict]:
     report = read_json(folder / "unpack_report.json")
     if report.get("request_sha256") != result["request_sha256"]:
         raise PipelineError("展開した結果が別の依頼のものです。mv handoff unpack をやり直してください")
+    current = [item["sha256"] for item in result["outputs"]]
+    if report.get("result_outputs_sha256", current) != current:
+        raise PipelineError("展開した後に絵が作り直されています。mv handoff unpack をやり直してください")
     files = {item["role"]: folder / item["file"] for item in report["outputs"]}
     for item in report["outputs"]:
         if not (folder / item["file"]).is_file() or sha256(folder / item["file"]) != item["sha256"]:

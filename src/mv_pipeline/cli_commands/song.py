@@ -80,6 +80,7 @@ def song_command(args):
         lines.append(f"背景は{background}、歌詞は {result['reuse']['lyric_frames']}/{result['frames']} コマを再利用しました。")
         lines.append(f"静止画 {result['reused_stills']} 枚は再圧縮を省いてコピーしました。")
     lines.append(summary(result["performance"]) + "（内訳は result.json）")
+    lines += [f"注意  {note}" for part in (result["timing"], result.get("harmony", {})) for note in part.get("notes", [])]
     if result["omitted"]:
         lines.append("BPM が未指定のため拍の照合を省略しました。")
     if result.get("next"):
