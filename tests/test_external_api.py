@@ -116,6 +116,18 @@ def test_settling_an_unknown_ticket_is_an_error(tmp_path):
     assert budget.totals()["tokens"] == 9 and budget.note_fields(ticket) and not ext.Budget().note_fields("x")
 
 
+def test_refusal_tells_apart_waiting_and_lost_usage():
+    budget = ext.Budget(max_tokens=100)
+    ticket = budget.reserve(tool="t", model="m")
+    with pytest.raises(ext.BudgetExceeded, match="送信中 1"):
+        budget.reserve(tool="t", model="m")
+    budget.settle(ticket, "unknown")
+    with pytest.raises(ext.BudgetExceeded, match="受付不明 1.*待っても台帳に入りません"):
+        budget.reserve(tool="t", model="m")
+    with pytest.raises(ValueError, match="同じ --ledger"):
+        ext.Budget().finish(ticket)
+
+
 def test_parallel_processes_never_pass_the_limit(tmp_path):
     ledger = tmp_path / "ledger.sqlite"
     code = (f"import sys; sys.path.insert(0, {str(SCRIPT.parent)!r})\nimport external_api as e\n"

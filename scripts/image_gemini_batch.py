@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -149,6 +150,15 @@ def _verified_result(packet_dir: Path, req_sha: str) -> dict | None:
         return None
 
 
+def _new_run_dir(packet_dir: Path) -> Path:
+    idx = 1
+    while (packet_dir / HISTORY_DIR / f"run_{idx:03d}").exists():
+        idx += 1
+    run_dir = packet_dir / HISTORY_DIR / f"run_{idx:03d}"
+    run_dir.mkdir(parents=True, exist_ok=False)
+    return run_dir
+
+
 def _archive_existing_packet_outputs(packet_dir: Path) -> str | None:
     """既存の result.json / outputs/ / adapter.log / response_raw.json を history/run_NNN/ へ退避する。"""
     targets = [
@@ -160,13 +170,7 @@ def _archive_existing_packet_outputs(packet_dir: Path) -> str | None:
     existing = [p for p in targets if p.exists()]
     if not existing:
         return None
-    hist_root = packet_dir / HISTORY_DIR
-    hist_root.mkdir(parents=True, exist_ok=True)
-    idx = 1
-    while (hist_root / f"run_{idx:03d}").exists():
-        idx += 1
-    run_dir = hist_root / f"run_{idx:03d}"
-    run_dir.mkdir(parents=True, exist_ok=False)
+    run_dir = _new_run_dir(packet_dir)
     try:
         for item in existing:
             item.replace(run_dir / item.name)
@@ -318,17 +322,19 @@ def _name_marks(items: list[dict], state_path: Path, batch_name: str) -> None:
     """受付の直後に止まって Batch の番号を書き損ねた控えに、状態ファイルの番号を書き足す。"""
     for item in items:
         note = ext.JobNote(Path(item["packet_dir"]) / NOTE_NAME)
-        found = note.load() or {}
-        if found.get("batch_state") == str(state_path.resolve()) and not found.get("batch_name"):
-            note.accepted(batch_name=batch_name)
+        with contextlib.suppress(OSError, ValueError):       # 1 つの束の控えが壊れていても、ほかの束は続ける
+            found = note.load() or {}
+            if found.get("batch_state") == str(state_path.resolve()) and not found.get("batch_name"):
+                note.accepted(batch_name=batch_name)
 
 
 def _clear_marks(items: list[dict], batch_name: str) -> None:
-    """結末の分かった束から、この Batch の控えを消す（別の送信の控えは残す）。"""
+    """結末の分かった束から、この Batch の控えを消す（別の送信の控えと、読めない控えは残す）。"""
     for item in items:
         note = ext.JobNote(Path(item["packet_dir"]) / NOTE_NAME)
-        if (note.load() or {}).get("batch_name") == batch_name:
-            note.clear()
+        with contextlib.suppress(OSError, ValueError):
+            if (note.load() or {}).get("batch_name") == batch_name:
+                note.clear()
 
 
 def submit_batch(
@@ -633,21 +639,46 @@ def _write_packet_result(item, entry, batch_name, model, api_key, elapsed):
         return _install_packet_result(packet_dir, item, entry, batch_name, model, api_key, elapsed)
 
 
+class _Replaced(ValueError):
+    """送信した後で、束の依頼か結果が別のものに替わった。Batch の結果は束へ入れず、履歴に残す。"""
+
+
+def _from_batch(result_file: Path, batch_name: str, key: str) -> bool:
+    try:
+        data = json.loads(result_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and data.get("x_batch_name") == batch_name and data.get("x_batch_key") == key
+
+
+def _why_replaced(packet_dir: Path, item: dict, batch_name: str) -> str | None:
+    """この Batch の結果を束へ入れてはいけない理由。入れてよければ None。"""
+    if hashlib.sha256((packet_dir / REQUEST_NAME).read_bytes()).hexdigest() != item["request_sha256"]:
+        return "送信後に依頼が変更されています"
+    note = ext.JobNote(packet_dir / NOTE_NAME).load()
+    if note:
+        # この Batch の控えが残っている間の単発の実行は、送らずに断られただけなので、書かれた結果は退避してよい。
+        return None if note.get("batch_name") == batch_name else "送信後に別の送信が始まっています"
+    digest = _result_digest(packet_dir)
+    if digest is None or digest == item.get("previous_result_sha256", digest) or _from_batch(packet_dir / RESULT_NAME, batch_name, item["key"]):
+        return None
+    current = json.loads((packet_dir / RESULT_NAME).read_text(encoding="utf-8"))
+    # 失敗の記録だけなら、課金した絵を入れて直せる（前の記録は退避する）
+    return "送信後に別の結果が登録されています" if isinstance(current, dict) and current.get("status") == "ok" else None
+
+
 def _install_packet_result(packet_dir, item, entry, batch_name, model, api_key, elapsed):
-    current_req = hashlib.sha256((packet_dir / REQUEST_NAME).read_bytes()).hexdigest()
-    if current_req != item["request_sha256"]:
-        raise ValueError(f"送信後に依頼が変更されています: {packet_dir}")
-    existing = _verified_result(packet_dir, current_req)
+    why = _why_replaced(packet_dir, item, batch_name)
+    if why:
+        kept = next((path.parent for path in (packet_dir / RESULT_NAME, *sorted((packet_dir / HISTORY_DIR).glob(f"run_*/{RESULT_NAME}")))
+                     if _from_batch(path, batch_name, item["key"])), None)
+        if kept is None:
+            kept = _new_run_dir(packet_dir)
+            _stage_packet_result(item, entry, batch_name, model, api_key, elapsed, kept)
+        raise _Replaced(f"{why}。束は変えず、この Batch の結果は {kept.relative_to(packet_dir).as_posix()} に残しました: {packet_dir}")
+    existing = _verified_result(packet_dir, item["request_sha256"])
     if existing and existing.get("x_batch_name") == batch_name and existing.get("x_batch_key") == item["key"]:
         return existing
-    # 途中まで回収済みの結果が破損していた場合は、同じバッチの結果で修復できる。
-    current_digest = _result_digest(packet_dir)
-    # この Batch の控えが残っていれば、その間の単発の実行は送らずに断られただけなので、書かれた結果は退避してよい。
-    ours = (ext.JobNote(packet_dir / NOTE_NAME).load() or {}).get("batch_name") == batch_name
-    if not ours and "previous_result_sha256" in item and current_digest != item["previous_result_sha256"]:
-        current = json.loads((packet_dir / RESULT_NAME).read_text(encoding="utf-8")) if current_digest else {}
-        if current.get("x_batch_name") != batch_name or current.get("x_batch_key") != item["key"]:
-            raise ValueError(f"送信後に別の結果が登録されています: {packet_dir}")
     with tempfile.TemporaryDirectory(dir=packet_dir) as dirname:
         stage = Path(dirname)
         result = _stage_packet_result(item, entry, batch_name, model, api_key, elapsed, stage)
@@ -672,10 +703,11 @@ def _install_packet_result(packet_dir, item, entry, batch_name, model, api_key, 
         return result
 
 
-def _batch_usage(rows) -> dict | None:
-    """全項目の使用量の合計。応答があるのに使用量の無い項目が混じれば、少なく数えないよう None（台帳では見込みのまま）。"""
-    usages = [_extract_gc_usage(row["response"]) or {} for row in rows if isinstance(row.get("response"), dict)]
-    return _sum_usage(usages) if all("total_tokens" in usage for usage in usages) else None
+def _batch_usage(rows) -> tuple[dict, int]:
+    """→ (使用量の分かった項目の合計, その項目数)。誤りの項目と使用量の無い項目は、0 と決めずに項目数から外す。"""
+    usages = [usage for row in rows if isinstance(row.get("response"), dict)
+              if ext.token_counts(usage := _extract_gc_usage(row["response"]))[2] is not None]
+    return {**_sum_usage(usages), "total_tokens": sum(ext.token_counts(usage)[2] or 0 for usage in usages)}, len(usages)
 
 
 def collect_batch(
@@ -725,6 +757,8 @@ def collect_batch(
         reason = f"Batch ジョブが {state_str} で終了しました: {detail}"
         state_doc["error"] = reason
         _write_state(state_path, state_doc)
+        if ticket:                 # 失敗・取り消し・期限切れの Batch が課金されないとは公式文書に無いので、0 にせず不明のまま数える
+            budget.finish(ticket)
         _clear_marks(items, batch_name)
         return {
             "collected": False,
@@ -765,14 +799,21 @@ def collect_batch(
         raise ValueError("Batch 応答を送信時の各項目に対応付けられません")
 
     if ticket:                                     # 束へ書けなくても、使った分は台帳に残す
-        budget.settle(ticket, "done", _batch_usage(by_key.values()))
+        budget.finish(ticket, *_batch_usage(by_key.values()))
     elapsed = time.monotonic() - started
     per_item_summary = []
     ok_count = 0
     for item in items:
         entry = by_key[item["key"]]
-        res = _write_packet_result(item, entry, batch_name, model, api_key, elapsed)
-        _clear_marks([item], batch_name)
+        # 1 つの束へ書けなくても、残りの束の回収は続ける
+        try:
+            res = _write_packet_result(item, entry, batch_name, model, api_key, elapsed)
+            _clear_marks([item], batch_name)
+        except _Replaced as error:                       # この束の結末は決まったので、この Batch の控えは要らない
+            res = {"status": "failed", "outputs": [], "reason": str(error)}
+            _clear_marks([item], batch_name)
+        except (OSError, ValueError, RuntimeError) as error:
+            res = {"status": "failed", "outputs": [], "reason": f"束へ書けませんでした: {error}。原因を直してもう一度 collect してください（送信はしません）"}
         if res["status"] == "ok":
             ok_count += 1
         per_item_summary.append({

@@ -312,11 +312,50 @@ class Budget:
                                              f"今回を足すと {after[key]:g} の見込み。予算 {self.name}）")
                 blind = sum(r["calls"] for r in rows if not r["guessed"] and self._by_tokens(r["model"]))
                 if blind > 1:
-                    raise BudgetExceeded(f"使用量の見込みが立たない送信が {blind} 回分になり、トークンと費用の上限を確かめられないため送信しません。"
-                                         "前の送信の使用量が台帳に入る（Batch は collect）のを待つか、1 回あたりのトークン数の最大を "
-                                         f"--tokens-per-call で指定してください（予算 {self.name}）")
+                    raise BudgetExceeded(self._blind_reason(rows[:-1], blind))
                 self._db.execute("COMMIT")
                 return ticket
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
+
+    def _blind_reason(self, before, blind: int) -> str:
+        """見込みが立たずに断る理由と、待てばよいのか、待っても使用量が入らないのか。before は今回の予約より前の行。"""
+        left = {state: sum(r["calls"] for r in before if r["state"] == state and not r["guessed"] and self._by_tokens(r["model"]))
+                for state in ("reserved", "done", "unknown", "no_usage")}
+        parts = [f"{label} {left[state]}" for state, label in (("reserved", "送信中"), ("done", "使用量待ち"), ("unknown", "受付不明"),
+                                                                ("no_usage", "使用量が返らずに終わった")) if left[state]]
+        text = (f"使用量の見込みが立たない送信が {blind} 回分になり、トークンと費用の上限を確かめられないため送信しません"
+                f"（予算 {self.name}。これまでの内訳: {'・'.join(parts) or 'なし'}）。")
+        if left["reserved"] or left["done"]:
+            text += "送信中と使用量待ちの分は、終わるか、Batch を collect すれば台帳に入ります。"
+        if left["unknown"] or left["no_usage"]:
+            text += "受付不明と、使用量が返らずに終わった分は、待っても台帳に入りません（課金されたかは送信先の利用状況で確かめてください）。"
+        return text + "先に進めるには、1 回あたりのトークン数の最大を --tokens-per-call で指定してください"
+
+    def finish(self, ticket: str, usage=None, measured: int | None = None) -> None:
+        """送信の結末が分かり、使用量がもう増えないときに書く。usage が無ければ no_usage（数える。課金の有無は不明のまま）。
+
+        一括の一部（measured 回分）だけ使用量が分かれば、残りの回数を使用量の無い行に分ける（分かった分だけを全体の使用量にしない）。"""
+        given, made, total = token_counts(usage)
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute("SELECT calls FROM calls WHERE ticket = ?", (ticket,)).fetchone()
+                if row is None:
+                    raise ValueError(self._missing(ticket))
+                known = 0 if total is None else row[0] if measured is None else min(measured, row[0])
+                if not known:
+                    self._db.execute("UPDATE calls SET state = 'no_usage' WHERE ticket = ? AND total_tokens IS NULL", (ticket,))
+                else:
+                    if known < row[0]:
+                        self._db.execute(
+                            "INSERT INTO calls (ticket, budget, at, tool, model, request_sha256, calls, state)"
+                            " SELECT ticket || '-rest', budget, at, tool, model, request_sha256, ?, 'no_usage' FROM calls WHERE ticket = ?",
+                            (row[0] - known, ticket))
+                    self._db.execute("UPDATE calls SET state = 'done', calls = ?, input_tokens = ?, output_tokens = ?, total_tokens = ?"
+                                     " WHERE ticket = ?", (known, given, made, total, ticket))
+                self._db.execute("COMMIT")
             except BaseException:
                 self._db.execute("ROLLBACK")
                 raise
