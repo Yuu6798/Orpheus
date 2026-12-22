@@ -150,7 +150,8 @@ def render_run(spec_path, start=0.0, duration=None, out=None, scale=1.0, force=F
                 opener = ("mv_pipeline.dance.segments", "open_source", {
                     "path": str(sp.path), "digest": sp.sha256, "scale": scale, "out": str(out),
                     "hooks": None if hooks is None else str(hooks), "start": start})
-                drawer = fxsegments.Segments(opener, chunks, keys, size, out, jobs=jobs, reuse=reuse_shots, say=lambda text: say(f"[dance] {text}"))
+                drawer = fxsegments.Segments(opener, chunks, keys, size, out, f"dance:{sp.path.name}", jobs=jobs, reuse=reuse_shots,
+                                             say=lambda text: say(f"[dance] {text}"))
             stream = frames() if drawer is None else fxsegments.metered(drawer.frames(), meter)
             item, _ = outputs.write(run, VARIANT, stream, size, fps, ctx.crf, n_frames, audio, output)
             if drawer is not None:

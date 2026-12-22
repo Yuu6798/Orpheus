@@ -171,6 +171,17 @@ def test_mix_becomes_the_sound_of_the_video(scene, tmp_path):
     assert sequence.render_run(path, tmp_path / "out")["run_dir"] != before                    # 素材が変われば作り直す
 
 
+@pytest.mark.parametrize("reuse", [False, True])
+def test_warnings_of_the_mix_reach_the_summary_and_the_manifest(scene, tmp_path, reuse):
+    tone(scene / "loud.wav", 440, 2.0, 0.9)
+    raw = timeline_dict([{"spec": "a.json", "start": 0}], duration_s=1.0, mix={"tracks": [{"id": "m", "path": "loud.wav"}], "master": {"true_peak_db": -6}})
+    (scene / "timeline.json").write_text(json.dumps(raw), encoding="utf-8")
+    run = sequence.render_run(scene / "timeline.json", tmp_path / "out", reuse_shots=reuse)
+    manifest = json.loads((sequence.Path(run["run_dir"]) / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["mix"]["warnings"] and run["warnings"] == manifest["warnings"]
+    assert [w for w in run["warnings"] if w.startswith("mix: ")] == [f"mix: {w}" for w in manifest["mix"]["warnings"]]
+
+
 @pytest.mark.parametrize("change, message", [
     (lambda r: r.update(audio={"path": "music.wav"}), "audio"),
     (lambda r: r["mix"]["tracks"].append({"id": "b", "shot": 0}), "動画のショットではありません"),

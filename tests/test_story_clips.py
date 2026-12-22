@@ -295,3 +295,41 @@ def test_still_range_holds_one_frame(setup):
     spec = load(out / timeline["shots"][2]["spec"])
     with Image.open(out / spec["assets"]["base"]) as image:
         assert index_of(np.asarray(image)) == pytest.approx(25, abs=0.6)
+
+
+# Source frames of the first shot (30 frames from the start) for each setting.
+DRAWN = {
+    "hold": ({"start": 5, "end": 15, "fit": "hold"}, lambda i: min(5 + i, 14)),
+    "slow": ({"start": 5, "speed": 0.5, "fit": "hold"}, lambda i: 5 + i / 2),
+    "slow-hold": ({"start": 5, "end": 15, "speed": 0.5, "fit": "hold"}, lambda i: min(5 + i / 2, 14)),
+    "fast-hold": ({"start": 5, "end": 15, "speed": 2, "fit": "hold"}, lambda i: min(5 + i * 2, 14)),
+    "loop": ({"start": 5, "end": 15, "fit": "loop"}, lambda i: 5 + i % 10),
+    "slow-loop": ({"start": 5, "end": 15, "speed": 0.5, "fit": "loop"}, lambda i: 5 + (i / 2) % 10),
+    "whole": ({"fit": "hold"}, lambda i: i),
+}
+
+
+@pytest.mark.parametrize("name", DRAWN)
+@pytest.mark.parametrize("lyrics", [False, True])
+def test_rendered_frames_are_the_chosen_source_frames(setup, name, lyrics):
+    from pathlib import Path
+
+    from PIL import ImageFont
+
+    from mv_pipeline.fx import sequence
+
+    row, expected = DRAWN[name]
+    tmp = setup[2]
+    board = plan(setup, name, clips={"take": row},
+                 lyrics=[{"id": "a", "start_s": 0.2, "end_s": 1.0, "text": "Light"}])
+    options = {}
+    if lyrics:
+        face = ImageFont.load_default(12)
+        if not hasattr(face, "font_bytes"):
+            pytest.skip("Pillow に内蔵の書体がありません")
+        (tmp / "test.ttf").write_bytes(face.font_bytes)
+        options["font"] = tmp / "test.ttf"
+    _, _, out = compiled(setup, board, "out", **options)
+    run = Path(sequence.render_run(out / "timeline.json", tmp / "render")["run_dir"])
+    found, _ = read(next(run.glob("*.mp4")), 30)
+    assert found == pytest.approx([expected(i) for i in range(30)], abs=0.8)

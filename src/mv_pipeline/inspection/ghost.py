@@ -81,10 +81,13 @@ def series(path, info, start, end):
     return [out[i] for i in range(start, start + len(out))]
 
 
-def signals(clip, features, th, fps):
-    """混ぜた絵に近いコマの信号。一定の間隔で続くなら（fps の変換の混ぜ込み）1 つにまとめる。"""
-    first, last = clip["inspected"]
-    rows = series(clip["path"], clip["info"], first, last)
+def measured(rows):
+    """動きが足りて、残差を測れたコマの数。"""
+    return sum(math.isfinite(row[0]) for row in rows)
+
+
+def signals(rows, features, th, fps):
+    """series の結果 → 混ぜた絵に近いコマの信号。一定の間隔で続くなら（fps の変換の混ぜ込み）1 つにまとめる。"""
     residual = np.array([r[0] for r in rows])
     window = max(4, int(round(th["window_s"] * fps)))
     flags = np.array([math.isfinite(r[0]) and r[0] <= th["ghost_max"] and MIX[0] <= r[1] <= MIX[1] for r in rows], bool)

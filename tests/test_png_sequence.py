@@ -96,7 +96,7 @@ def test_same_cli_files_serial_and_concurrent(tmp_path, monkeypatch, kind):
             args.size, args.face_margin, args.avoid_faces, args.font = (320, 240), None, None, None
             lyric_motion.lyric_motion_command(args)
         else:
-            args.mouth, args.mouth_track, args.strength = (320, 240, 130, 140, 48), None, 1
+            args.mouth, args.mouth_track, args.strength, args.track, args.sprites = (320, 240, 130, 140, 48), None, 1, None, None
             lipsync.lipsync_command(args)
             voice = LipSync(read_json(timing)[0]["mora"])
             assert read_json(out / "weights.json")["frames"] == [voice.weights(i / 24) for i in range(24)]

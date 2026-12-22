@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import test from "node:test";
-import {at, clipTime, fingerprint, history, player, shelf} from "../../src/mv_pipeline/story/page.mjs";
+import {at, clipTime, editing, fingerprint, history, player, shelf} from "../../src/mv_pipeline/story/page.mjs";
 
 class Storage {
   constructor(limit = Infinity) { this.map = new Map(); this.limit = limit; }
@@ -73,6 +73,61 @@ test("old kept edits make room, and unrelated entries stay", () => {
   assert.throws(() => shelf(small, "k", "d").write("x".repeat(500)), /full/);
 });
 
+test("a write that cannot succeed leaves the edits of other versions", () => {
+  const storage = new Storage(400);
+  for (const name of ["a", "b"]) shelf(storage, "k", name).write("x".repeat(80));
+  assert.throws(() => shelf(storage, "k", "c").write("x".repeat(500)), /full/);
+  assert.ok(shelf(storage, "k", "a").read() && shelf(storage, "k", "b").read());
+});
+
+test("typing that ends where it began leaves nothing to undo", () => {
+  const steps = history("");
+  steps.record("a", "take:1");
+  steps.record("", "take:1");
+  assert.equal(steps.canUndo, false);
+  assert.equal(steps.undo(), null);
+});
+
+function desk(t, storage, changes = {}) {
+  globalThis.window = Object.assign(new EventTarget(), {localStorage: storage});
+  t.after(() => { delete globalThis.window; });
+  const seen = {state: [], notices: []};
+  const edits = editing({kind: "k", input: "v", initial: [], empty: v => !v.length, adopt: v => { seen.state = v; }, changed() {},
+    notice: (message, bad) => seen.notices.push([message, Boolean(bad)]), ...changes});
+  return {edits, seen};
+}
+
+test("damaged or blocked kept edits do not stop the page, and are said out loud", t => {
+  const storage = new Storage();
+  storage.setItem("orpheus-edit:k:v", "{broken");
+  const first = desk(t, storage);
+  first.edits.restore();
+  assert.match(first.seen.notices[0][0], /読めなかった/);
+  storage.setItem("orpheus-edit:k:v", "{broken");
+  storage.removeItem = () => { throw new Error("blocked"); };
+  const second = desk(t, storage);
+  second.edits.restore();
+  assert.equal(second.seen.notices.length, 1);
+});
+
+test("an edit that cannot be kept warns, and closing the page asks", t => {
+  const {edits, seen} = desk(t, new Storage(10));
+  const close = () => { const e = new Event("beforeunload", {cancelable: true}); window.dispatchEvent(e); return e.defaultPrevented; };
+  assert.equal(close(), false);
+  edits.record([1]);
+  assert.match(seen.notices[0][0], /残せません/);
+  assert.equal(close(), true);
+});
+
+test("another tab with the same version is reported", t => {
+  const {seen} = desk(t, new Storage());
+  const tell = key => window.dispatchEvent(Object.assign(new Event("storage"), {key, oldValue: null, newValue: "x"}));
+  tell("orpheus-edit:k:other");
+  assert.equal(seen.notices.length, 0);
+  tell("orpheus-edit:k:v");
+  assert.match(seen.notices[0][0], /別のタブ/);
+});
+
 test("a frame belongs to one cut", () => {
   const spans = [{id: "a", start: 0, end: 10}, {id: "b", start: 10, end: 20}];
   assert.deepEqual([at(spans, 9).id, at(spans, 10).id, at(spans, 20)], ["a", "b", null]);
@@ -127,6 +182,20 @@ test("the silent clock stops at the end of a cut, and sound takes over the clock
   parts.slider.value = "7.5";
   parts.slider.dispatchEvent(new Event("input"));
   assert.deepEqual(seen.at(-1), [7.5, false]);
+});
+
+test("sound that cannot be decoded goes back to the silent clock and says so", t => {
+  globalThis.requestAnimationFrame = () => 0;
+  globalThis.cancelAnimationFrame = () => {};
+  t.after(() => { delete globalThis.requestAnimationFrame; delete globalThis.cancelAnimationFrame; });
+  const parts = stage();
+  let failures = 0;
+  const play = player({...parts, seconds: 10, tick() {}, failed: () => failures++});
+  play.stop(4);
+  play.use("blob:bad");
+  parts.audio.currentTime = 0;
+  parts.audio.dispatchEvent(new Event("error"));
+  assert.deepEqual([failures, play.now(), play.playing], [1, 4, false]);
 });
 
 test("both pages take the shared script and allow no outside source", () => {

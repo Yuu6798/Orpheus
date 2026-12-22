@@ -1,6 +1,6 @@
 """実際の GPU ジョブ（gpu-job/0.1）を、上限・再開・停止の確認つきで動かす。
 
-終了コード: 0 成功 / 1 ジョブが成功しなかった / 2 始める前に断った / 3 止まったことを確かめられない
+終了コード: 0 成功 / 1 ジョブが成功しなかった / 2 始める前に断った / 3 止まったことを確かめられないか、台帳に残せなかった
 """
 
 import argparse
@@ -12,12 +12,12 @@ from pathlib import Path
 from . import colab, contract
 from .agent import JobError, encode, require
 from .bundle import Bundle, pack
-from .common import document, now_ms, stamp
+from .common import StopUnconfirmed, document, moment, now_ms, say, stamp
 from .driver import Driver, recover
 from .guard import Guard
-from .ledger import Ledger, cost_of
+from .ledger import OPEN, Ledger, LedgerError, cost_of
 from .relay import load_relay
-from .stopping import reconcile, stop
+from .stopping import close_by_hand, reconcile, stop
 
 
 def settings(word):
@@ -47,6 +47,7 @@ def listed(row):
     return {"tag": row["tag"], "provider": row["provider"], "state": row["state"], "outcome": row["outcome"],
             "instance": row["instance"], "job": row["job_dir"], "created_at": stamp(row["created_ms"]),
             "hard_stop_at": stamp(row["hard_stop_ms"]), "past_hard_stop": now_ms() > row["hard_stop_ms"],
+            "out": row["out"], "checked_by": {"stopped": "道具", "never_created": "道具", "closed_by_hand": "人"}.get(row["state"]),
             "per_hour": row["per_hour"], "cost_estimate": format(cost_of(row), ".4f")}
 
 
@@ -95,6 +96,10 @@ def build_parser():
     one.add_argument("--open", action="store_true", help="止めたと確かめていないものだけ")
     one = sub.add_parser("stop", help="1 つの起動を止めて確かめる")
     one.add_argument("tag")
+    one = sub.add_parser("close-by-hand", help="stop で確かめられなかった起動を、人が提供元の画面で確かめて閉じる（道具は確かめない）")
+    one.add_argument("tag")
+    one.add_argument("--confirm", metavar="DIGEST", help="付けなければ、画面で探すものと digest を出すだけ")
+    one.add_argument("--stopped-at", metavar="TIME", help="画面で読めた停止の時刻（UTC、2026-12-23T10:00:00Z の形）。無ければ今まで動いたとして費用を数える")
     one = sub.add_parser("reconcile", help="台帳と提供元の一覧を突き合わせる。--stop を付けるまで何も止めない")
     one.add_argument("--provider", metavar="FILE", help="台帳に無い提供元も調べるとき")
     one.add_argument("--stop", action="store_true")
@@ -138,9 +143,11 @@ def dispatch(ns):
                                 poll_seconds=ns.poll_seconds, accept_unsigned=ns.accept_unsigned))
     if ns.command == "list":
         rows = [listed(r) for r in ledger.rows()]
-        return {"ledger": ledger.id, "launches": [r for r in rows if not ns.open or r["state"] not in ("stopped", "never_created")]}, 0
+        return {"ledger": ledger.id, "launches": [r for r in rows if not ns.open or r["state"] in OPEN]}, 0
     if ns.command == "stop":
         return stop(ledger, ns.tag), 0
+    if ns.command == "close-by-hand":
+        return close_by_hand(ledger, ns.tag, ns.confirm, ns.stopped_at and moment(ns.stopped_at)), 0
     report = reconcile(ledger, settings(ns.provider), ns.stop, ns.confirm, ns.include_active)
     return report, 3 if report["unconfirmed"] else 1 if report["unreadable"] else 0
 
@@ -152,11 +159,10 @@ def described(bundle):
 
 
 def finished(summary):
-    return summary, 3 if not summary["stopped"] else 0 if summary["state"] == "completed" else 1
+    return summary, 3 if not (summary["stopped"] and summary["ledger_written"]) else 0 if summary["state"] == "completed" else 1
 
 
 def main(argv=None):
-    from .common import StopUnconfirmed
     for stream in (sys.stdout, sys.stderr):
         change = getattr(stream, "reconfigure", None)
         if change:
@@ -168,13 +174,21 @@ def main(argv=None):
                 signal.signal(getattr(signal, name), signal.default_int_handler)
             except ValueError:  # 主スレッドでない（テスト）
                 pass
+    halting = ns.command == "stop" or getattr(ns, "stop", False)
     try:
         result, code = dispatch(ns)
-    except StopUnconfirmed as error:
-        print(f"job.py: {error}", file=sys.stderr)
-        return 3
-    except (JobError, OSError) as error:
-        print(f"job.py: {error}", file=sys.stderr)
-        return 2
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    except (Exception, KeyboardInterrupt) as error:
+        # 止める道具の故障は「止められていない」。run と recover は、始めたあとの失敗を自分で StopUnconfirmed にして出す
+        unsure = isinstance(error, StopUnconfirmed) or (halting and (type(error) is LedgerError or not isinstance(error, JobError)))
+        if not unsure and not isinstance(error, (JobError, OSError, KeyboardInterrupt)):
+            raise
+        reason = str(error) or "中断しました"
+        say(f"job.py: {reason}")
+        if not unsure:
+            return 2
+        result, code = {"stopped": False, "reason": reason}, 3
+    try:
+        print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
+    except OSError:  # 受け手が閉じていても、終了コードは変えない
+        pass
     return code

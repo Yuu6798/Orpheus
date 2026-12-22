@@ -15,6 +15,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import quote as urlquote
 from urllib.parse import urlencode, urlsplit
+from uuid import uuid4
 
 from .agent import JobError, Redactor, direct_opener, require
 from .common import TransportError, fields, money, stamp
@@ -68,13 +69,16 @@ class Api:
         except (OSError, http.client.HTTPException, ValueError) as exc:
             raise TransportError(f"RunPod と通信できません（{type(exc).__name__}）") from None
 
-    def __call__(self, method, path, body=None, headers=None, tries=4):
+    def __call__(self, method, path, body=None, headers=None, tries=4, before=None):
         """429 は指示どおり待つ。5xx と通信断は、繰り返しても二重にならない呼び出しだけをここへ渡す。
 
         途中で返事を失ったことがあれば、最後の失敗に unsure を付ける（前の依頼が通ったかもしれない）。
+        before は、送り直しも含めて送る直前に毎回呼ぶ。例外を出せば、その回は送らない。
         """
         unsure = False
         for attempt in range(tries):
+            if before:
+                before(unsure)
             try:
                 return self.once(method, path, body, headers or {})
             except ApiError as exc:
@@ -100,6 +104,7 @@ class RunPodProvider(Provider):
     min_lease = 180  # stopAt は 90 秒ほど遅れて効くと文書にある
     stopped = ("gone",)  # EXITED は計算の課金だけが止まった状態。消えたことまで確かめる
     capacity_wait = 30.0
+    settle = 240.0  # 切れた作成の要求が遅れて通るまでの長さは文書に無い。手元の待ち（60 秒）より十分長く選んだ値
 
     def __init__(self, config):
         fields(config, "提供元の設定", ["provider"],
@@ -174,12 +179,16 @@ class RunPodProvider(Provider):
         return body
 
     def create(self, tag, label, contract, quote, until_ms):
-        """候補を順に 1 回ずつ試す。空きが無いだけなら NotReady（呼ぶ側が queue_seconds まで待つ）。"""
+        """候補を順に 1 回ずつ試す。空きが無いだけなら NotReady（呼ぶ側が queue_seconds まで待つ）。
+
+        次へ進むのは、確かに断られたときだけ。返事が分からなければ、そこで例外にする。
+        Idempotency-Key は要求ごとに新しくする。同じ値で本文（期限の stopAt など）が違うと 409 になる。通信のやり直しでは変えない。
+        """
         refused = []
-        for i, row in enumerate(quote["gpu"]):
+        for row in quote["gpu"]:
             body = self.body(label, contract, row["type"], until_ms)
             try:
-                status, pod = self.api("POST", "/pods", body, {"Idempotency-Key": f"{tag}-{i}"})
+                status, pod = self.api("POST", "/pods", body, {"Idempotency-Key": f"{tag}-{uuid4().hex}"}, before=self.before_post)
             except ApiError as exc:
                 if exc.unsure:
                     raise

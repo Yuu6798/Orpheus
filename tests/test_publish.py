@@ -26,6 +26,8 @@ with publish.stage_outputs(targets, prefix=".t-") as new:
     for t in targets:
         (new / t.name).write_text("new " + t.name)
     publish.os.replace = replace
+    if stop == 3:                                  # 全部を置き換えた後、控えを消す直前
+        publish.Path.unlink = lambda *_, **__: os._exit(9)
 """
 
 
@@ -57,6 +59,22 @@ def test_killed_group_is_put_back_by_the_next_run(tmp_path, stop, existing):
             assert _state(tmp_path) == before
             raise RuntimeError
     assert _state(tmp_path) == before and not list(tmp_path.glob(".t-*"))
+
+
+@pytest.mark.parametrize("existing", [NAMES, ("b.txt",), ()])
+@pytest.mark.parametrize("removed", [False, True])
+def test_a_group_replaced_completely_before_the_kill_is_kept(tmp_path, existing, removed):
+    for name in existing:
+        (tmp_path / name).write_text(f"old {name}")
+    _kill(tmp_path, 3)
+    if removed:                                                # 次の実行の前に、利用者が 1 つ消した
+        (tmp_path / "a.txt").unlink()
+    after = _state(tmp_path)
+    assert all(text.startswith("new ") for text in after.values()) and len(after) == 3 - removed
+    with pytest.raises(RuntimeError):
+        with stage_outputs([tmp_path / name for name in NAMES], prefix=".t-"):
+            raise RuntimeError
+    assert _state(tmp_path) == after and not list(tmp_path.glob(".t-*"))
 
 
 def test_later_edits_are_kept_with_the_backups(tmp_path):

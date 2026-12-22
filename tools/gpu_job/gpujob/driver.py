@@ -6,6 +6,7 @@ import re
 import shutil
 import threading
 import time
+import traceback
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -13,9 +14,9 @@ from uuid import uuid4
 
 from .agent import LIVE, JobError, digest_of, encode, missing, move_all, read_json, require, run_key
 from .common import StopUnconfirmed, TransportError, now_ms, say, secret_values
-from .contract import STOP_WHEN
+from .contract import RETRY_ON, STOP_WHEN
 from .cost import STOP_MARGIN, check_budget, cost_of_rate, estimate, paid_seconds, show
-from .ledger import OPEN, cost_of
+from .ledger import OPEN, LedgerError, StopRequested, cost_of
 from .providers import NotCreated, NotReady, build
 from .receive import deliver, read_result
 from .stopping import shut_down
@@ -25,33 +26,38 @@ BATCH = 8
 
 
 class Outcome(Exception):
-    """1 回の起動の終わり方。"""
+    """1 回の起動の終わり方。hands_off は、ほかの道具が同じ実行先を引き取って動かしているので止めないとき。"""
 
-    def __init__(self, state, *problems):
+    def __init__(self, state, *problems, hands_off=False):
         super().__init__(state)
-        self.state, self.problems = state, [str(p) for p in problems]
+        self.state, self.problems, self.hands_off = state, [str(p) for p in problems], hands_off
 
 
 class Keeper(threading.Thread):
-    """手元が動いている間だけ、提供元の自動停止の期限を延ばす。手元が落ちれば、延びずに止まる。"""
+    """run の間（空き待ちや再試行の待ち時間も）、担当が生きている印を台帳に付け続ける。
 
-    def __init__(self, driver, row):
+    実行先がある間は、提供元の自動停止の期限も延ばす。手元が落ちれば、延びずに止まる。
+    """
+
+    def __init__(self, driver):
         super().__init__(daemon=True)
-        self.driver, self.row = driver, row
+        self.driver, self.row, self.renewed = driver, None, 0.0
         self.done = threading.Event()
-        self.owner = True
+
+    def watch(self, row):
+        """row の期限を延ばし始める。None なら延ばすのをやめる。"""
+        self.renewed, self.row = time.monotonic(), row
 
     def run(self):
         driver, lease = self.driver, self.driver.contract["stop"]["lease_seconds"]
-        renewed = time.monotonic()
         while not self.done.wait(min(15.0, lease / 6)):
             try:
-                self.owner = driver.ledger.beat(self.row["tag"], driver.name)
-                if not self.owner:
+                if not driver.ledger.beat(driver.run_id):
                     return
-                if time.monotonic() - renewed >= lease / 3:
-                    driver.provider.renew(self.row["instance"], min(self.row["hard_stop_ms"], now_ms() + lease * 1000))
-                    renewed = time.monotonic()
+                row = self.row
+                if row and time.monotonic() - self.renewed >= lease / 3:
+                    driver.provider.renew(row["instance"], min(row["hard_stop_ms"], now_ms() + lease * 1000))
+                    self.renewed = time.monotonic()
             except Exception as exc:  # 延ばせなければ提供元が止める。安全な側なので続ける
                 say(f"[見張り] 期限を延ばせません（{type(exc).__name__}）")
 
@@ -62,7 +68,8 @@ class Driver:
         self.provider = build(config, per_hour)
         self.config, self.relay = self.provider.config, relay
         self.poll, self.accept_unsigned = poll_seconds, accept_unsigned
-        self.name = f"{os.getpid()}-{uuid4().hex[:8]}"
+        self.run_id: Any = None
+        self.row: Any = None  # 今の起動。台帳を読み書きできなくなっても止められるように、手元でも覚えておく
         self.keeper: Any = None
         self.link: Any = None
 
@@ -90,98 +97,194 @@ class Driver:
 
     # ---- 起動の繰り返し ----
 
+    def enter(self, run):
+        """run の担当になる。leave するまで、生きている印を付け続ける。"""
+        self.run_id, self.keeper = run, Keeper(self)
+        self.keeper.start()
+
+    def leave(self):
+        self.keeper.done.set()
+        try:
+            self.ledger.close_run(self.run_id)
+        except LedgerError as exc:  # 印が途絶えるので、90 秒で担当なしになる
+            say(f"[台帳] {exc}")
+
     def run(self, out, confirm=None, allow_spend=False):
         self.bundle.check_payload()
         self.secrets()
         require(not os.path.lexists(out), "出力先が既にあります")
-        left = self.ledger.rows(self.bundle.id, states=OPEN)
-        require(not left, f"この束の前の起動が残っています（{', '.join(r['tag'] for r in left)}）。recover か reconcile で片付けてください")
         self.approve(self.plan(), confirm, allow_spend)
+        self.enter(self.ledger.open_run(self.bundle.id))  # 前の起動が残っていれば、ここで断る
+        return self.guard(lambda: self.tries(out))
+
+    def guard(self, work):
+        """始めたあとの失敗を「始める前に断った」にしない。止めたかどうかが残らない終わり方は StopUnconfirmed にする。"""
+        try:
+            return self.summary(work())
+        except (Exception, KeyboardInterrupt) as exc:
+            if self.row is None:
+                raise
+            raise StopUnconfirmed(f"後片付けの途中で終わりました（{type(exc).__name__}: {exc}）。{self.ledger.label(self.row['tag'])} が"
+                                  "残っているおそれがあります。reconcile で確かめてください") from exc
+        finally:
+            self.leave()
+
+    def tries(self, out):
         attempts, retry = [], self.contract["retry"]
-        for number in range(1, retry["max_attempts"] + 1):
-            if number > 1:  # 前の起動が止まったことは確認済み
-                say(f"[再試行] {retry['wait_seconds']} 秒待って {number} 回目を始めます")
-                try:
-                    time.sleep(retry["wait_seconds"])
-                    if self.provider.paid:
-                        check_budget(self.contract, self.quote["per_hour"], self.ledger.spent(self.bundle.id))
-                except (JobError, KeyboardInterrupt) as exc:
-                    attempts[-1]["problems"].append(f"再試行しません: {exc or '中断しました'}")
-                    break
-            attempts.append(self.attempt(out))
+        while True:
+            try:
+                attempts.append(self.attempt(out))
+            except (JobError, OSError, KeyboardInterrupt) as exc:  # 次の起動を記入する前に断られた
+                if not attempts:
+                    raise
+                attempts[-1]["problems"].append(f"再試行しません: {exc or '中断しました'}")
+                return attempts
             last = attempts[-1]
-            if last["state"] == "completed" or not last["stopped"] or last["state"] not in retry["on"]:
-                break
-        return self.summary(attempts)
+            if last["state"] not in retry["on"] or not last["stopped"] or not last["ledger_written"] or len(attempts) >= retry["max_attempts"]:
+                return attempts
+            if last["creation_unanswered"]:  # 後から出てくれば 2 台になる。人が見て run し直すのを待つ
+                last["problems"].append("再試行しません: 作成の要求の返事が無く、今の一覧に無いことしか確かめられていません")
+                return attempts
+            say(f"[再試行] {retry['wait_seconds']} 秒待って {len(attempts) + 1} 回目を始めます")  # 前の起動が止まったことは確認済み
+            try:
+                self.pause(retry["wait_seconds"])
+            except (JobError, KeyboardInterrupt) as exc:
+                last["problems"].append(f"再試行しません: {exc or '中断しました'}")
+                return attempts
+
+    def pause(self, seconds):
+        """待っている間も、停止の指示と担当の交代を見る。"""
+        limit = time.monotonic() + seconds
+        while (left := limit - time.monotonic()) > 0:
+            time.sleep(min(left, 1.0))
+            self.ledger.go_on(self.run_id)
 
     def summary(self, attempts):
         last = attempts[-1]
+        try:
+            spent = show(self.ledger.spent(self.bundle.id))
+        except LedgerError:
+            spent = None
         return {"schema_version": RUN_VERSION, "job_id": self.bundle.id, "provider": self.provider.name, "state": last["state"],
-                "stopped": last["stopped"], "attempts": attempts, "currency": self.contract["currency"],
-                "cost_estimate": show(self.ledger.spent(self.bundle.id)),
+                "stopped": last["stopped"], "ledger_written": all(a["ledger_written"] for a in attempts), "attempts": attempts,
+                "currency": self.contract["currency"], "cost_estimate": spent,
                 "cost_basis": "単価 × 時間の推定。請求額は提供元の画面で確かめてください" if self.provider.paid else "課金の扱いなし"}
 
     def attempt(self, out):
-        tag = uuid4().hex[:16]
+        """1 回分。台帳に記入できるまでは例外、記入したあとは、どう終わっても止めてから報告を返す。"""
+        tag, rate = uuid4().hex[:16], self.quote["per_hour"]
         folder = self.folder(tag)
-        rate = self.quote["per_hour"]
-        self.ledger.begin(tag=tag, job_id=self.bundle.id, job_dir=str(self.bundle.folder), provider=self.provider.name,
-                          config=self.config, key_id=self.provider.key_id, currency=self.contract["currency"],
-                          per_hour=None if rate is None else str(rate), driver=self.name,
-                          hard_stop_ms=now_ms() + paid_seconds(self.contract) * 1000)
+        row = {"tag": tag, "job_id": self.bundle.id, "job_dir": str(self.bundle.folder), "provider": self.provider.name,
+               "config": self.config, "key_id": self.provider.key_id, "currency": self.contract["currency"],
+               "per_hour": None if rate is None else str(rate), "created_ms": now_ms(),
+               "hard_stop_ms": now_ms() + paid_seconds(self.contract) * 1000, "out": os.path.abspath(out)}
+        self.ledger.begin(run=self.run_id, budget=self.within_budget, **row)
+        self.row = {**row, "state": "creating", "instance": None, "posted_ms": None, "outcome": None, "ready_ms": None, "stopped_ms": None}
         self.provider.known_key = self.provider.key_id
         say(f"[起動] {tag}")
+        return self.finish(tag, lambda: self.launch(tag, folder, out))
+
+    def within_budget(self, spent):
+        if self.provider.paid:
+            check_budget(self.contract, self.quote["per_hour"], spent)
+
+    def finish(self, tag, work):
+        """work の終わり方を 1 つの形にそろえ、必ず止める。"""
         try:
-            made = self.create(tag)
+            outcome = work()
+        except Outcome as exc:
+            outcome = exc
+        except KeyboardInterrupt:
+            outcome = Outcome("interrupted", "手元で中断しました")
+        except StopRequested as exc:
+            outcome = Outcome(exc.found, exc)
         except NotCreated as exc:
-            self.ledger.update(tag, state="never_created", outcome="not_created", driver=None)
-            return self.report(tag, "not_created", [str(exc)], True)
-        except (JobError, KeyboardInterrupt) as exc:
-            say("[起動] 作成の返事を確かめられません。名前で探して、あれば止めます")
-            state = "interrupted" if isinstance(exc, KeyboardInterrupt) else "start_failed"
-            return self.close(tag, Outcome(state, exc or "手元で中断しました"))
-        self.ledger.update(tag, instance=made["id"], state="active",
-                           per_hour=None if made["per_hour"] is None else str(made["per_hour"]))
-        if made.get("problem"):
-            return self.close(tag, Outcome("cost_limit", made["problem"]))
-        return self.close(tag, self.drive(tag, folder, out))
+            outcome = Outcome("not_created", exc)
+        except (JobError, OSError) as exc:
+            outcome = Outcome("start_failed", exc)
+        except Exception as exc:
+            say(traceback.format_exc())
+            outcome = Outcome("failed", f"道具の中で予期しない失敗がありました（{type(exc).__name__}: {exc}）")
+        except BaseException:
+            self.close(tag, Outcome("failed", "道具が途中で終わりました"))
+            raise
+        return self.close(tag, outcome)
 
     def folder(self, tag):
         path = self.bundle.folder / "runs" / tag
         path.mkdir(parents=True, exist_ok=True)
         return path
 
+    def launch(self, tag, folder, out):
+        made = self.create(tag)
+        rate = None if made["per_hour"] is None else str(made["per_hour"])
+        self.row.update(instance=made["id"], per_hour=rate)
+        if not self.ledger.adopt(tag, self.run_id, made["id"], rate):  # 作っている間に、続けてはいけなくなった
+            self.ledger.go_on(self.run_id)
+            raise StopRequested("stopped", "ほかの道具がこの起動を終わらせました")
+        self.row["state"] = "active"
+        if made.get("problem"):
+            return Outcome("cost_limit", made["problem"])
+        return self.drive(tag, folder, out)
+
     def create(self, tag):
-        """空きを queue_seconds まで待つ。機械が無い間は課金されないので、時計は作る直前に合わせ直す。"""
+        """空きを queue_seconds まで待つ。機械が無い間は課金されないので、時計は作る直前に合わせ直す。
+
+        row の posted_ms は「返事の分からない作成の要求があるか」。確かに断られたら None に戻す。
+        """
         limit = time.monotonic() + self.contract["limits"]["queue_seconds"]
         lease = self.contract["stop"]["lease_seconds"] * 1000
+
+        def before_post(unsure=False):
+            now = now_ms()
+            if not unsure:
+                self.row["posted_ms"] = None  # 前の要求は全部、確かに断られている
+            # 送り直しのとき、前の要求でもう出来ているかもしれないので、課金の始まりは動かさない
+            times = {"created_ms": self.row["created_ms"] if unsure else now, "posted_ms": now, "hard_stop_ms": hard}
+            self.ledger.may_post(tag, self.run_id, **times)
+            self.row.update(times)
+
+        self.provider.before_post = before_post
         while True:
             start = now_ms()
             hard = start + (paid_seconds(self.contract) - STOP_MARGIN) * 1000
-            self.ledger.update(tag, created_ms=start, driver_ms=start, hard_stop_ms=hard)
             try:
+                before_post()
                 return self.provider.create(tag, self.ledger.label(tag), self.contract, self.quote, min(hard, start + lease))
             except NotReady as exc:
+                self.row["posted_ms"] = None
+                self.ledger.update(tag, posted_ms=None)
                 pause = self.provider.capacity_wait
                 if time.monotonic() + pause > limit:
                     raise NotCreated(f"{exc}（queue_seconds まで待ちました）") from None
                 say(f"[空き待ち] {exc}")
-                try:
-                    time.sleep(pause)
-                except KeyboardInterrupt:
-                    raise NotCreated("空きを待っている間に中断しました") from None
+            except NotCreated:
+                self.row["posted_ms"] = None
+                raise
+            except BaseException:
+                self.lost_reply(tag)
+                raise
+            self.pause(pause)
+
+    def lost_reply(self, tag):
+        """返事を失ったと分かった時点に、「最後の要求」の時刻を合わせ直す。要求はこの瞬間まで飛んでいたかもしれない。"""
+        if self.row["posted_ms"] is None:
+            return
+        self.row["posted_ms"] = now_ms()
+        try:
+            self.ledger.update(tag, posted_ms=self.row["posted_ms"])
+        except LedgerError as exc:
+            say(f"[台帳] {exc}")
 
     # ---- 1 回の起動 ----
 
     def drive(self, tag, folder, out, resumed=False):
         """作られた実行先で最後まで進める。復旧のときも同じ道を通り、済んだ段は飛ばす。"""
-        self.row = self.ledger.get(tag)
         self.tag, self.run_dir, self.link = tag, folder, None
-        self.spent_before = self.ledger.spent(self.bundle.id) - cost_of(self.row)
-        self.keeper = Keeper(self, self.row)
-        self.keeper.start()
         phase = "start_failed"
         try:
+            self.spent_before = self.ledger.spent(self.bundle.id) - cost_of(self.row)
+            self.keeper.watch(self.row)
             limits = self.contract["limits"]
             setup = limits["setup_seconds"] - (now_ms() - self.row["created_ms"]) / 1000
             setup = time.monotonic() + (max(setup, 60) if resumed else setup)
@@ -202,21 +305,16 @@ class Driver:
             return Outcome("completed")
         except Outcome as outcome:
             return outcome
-        except KeyboardInterrupt:
-            return Outcome("interrupted", "手元で中断しました")
         except (JobError, OSError) as exc:
             return Outcome(phase, exc)
-        except BaseException:
-            self.close(tag, Outcome("failed", "道具の中で予期しない失敗がありました"))
-            raise
 
     def check(self):
         """待つたびに見る、続けてよいかの条件。"""
-        if not self.keeper.owner:
-            raise Outcome("taken_over", "別の道具がこの起動を引き取りました")
-        row = self.ledger.get(self.tag)
-        if row["stop_requested"]:
-            raise Outcome("stopped", "停止の指示を受けました")
+        found, row = self.ledger.orders(self.run_id), self.row
+        if found == "taken_over":
+            raise Outcome(found, "別の道具がこの起動を引き取りました", hands_off=True)
+        if found:
+            raise Outcome(found, "停止の指示を受けました")
         if self.provider.paid:
             if now_ms() >= row["hard_stop_ms"]:
                 raise Outcome("timed_out", "全体の時間の上限に達しました")
@@ -353,31 +451,67 @@ class Driver:
     # ---- 終わり ----
 
     def close(self, tag, outcome):
-        """必ず通る終わり。止めて、状態を読み直して、台帳に書く。"""
-        stopped = False
-        try:
-            if outcome.state != "taken_over":
-                shut_down(self.provider, self.ledger, tag, outcome.state, self.contract["stop"]["verify_seconds"], self.poll)
-                stopped = True
-        except StopUnconfirmed as exc:
-            outcome.problems.append(str(exc))
-        finally:
-            if self.keeper:
-                self.keeper.done.set()
-        row = self.ledger.get(tag)
-        if stopped and outcome.state == "completed" and row["instance"]:
-            self.provider.cleanup(row["instance"], tag)
-        return self.report(tag, outcome.state, outcome.problems, stopped)
+        """必ず通る終わり。止めて、状態を読み直して、台帳に書く。どの段が壊れても次の段へ進む。"""
+        self.keeper.watch(None)
+        stopped, faults, problems, unanswered = False, [], outcome.problems, False
+        for again in (True, False):
+            if outcome.hands_off:
+                break
+            try:
+                ended = shut_down(self.provider, self.ledger, tag, outcome.state, self.contract["stop"]["verify_seconds"], self.poll, self.row)
+                stopped, faults = True, ended["faults"]
+                unanswered = ended["state"] == "never_created" and self.row["posted_ms"] is not None and self.provider.settle > 0
+                self.row.update(state=ended["state"], instance=ended["instance"], stopped_ms=now_ms())
+                break
+            except StopUnconfirmed as exc:
+                problems.append(str(exc))
+                break
+            except KeyboardInterrupt:
+                if not again:
+                    problems.append("止まったことを確かめる前に中断しました。課金が続いているおそれがあります。reconcile で確かめてください")
+            except Exception as exc:
+                problems.append(f"止まったことを確かめられません（{type(exc).__name__}: {exc}）。reconcile で確かめてください")
+                break
+        if not stopped:
+            self.row["state"] = "stop_unconfirmed"
+        if outcome.state in RETRY_ON:  # 止められたために失敗したように見えることがある
+            try:
+                self.ledger.go_on(self.run_id)
+            except StopRequested as exc:
+                outcome.state = exc.found
+                problems.append(str(exc))
+            except LedgerError as exc:
+                faults.append(str(exc))
+        if stopped and outcome.state == "completed" and self.row["instance"]:
+            try:
+                self.provider.cleanup(self.row["instance"], tag)
+            except Exception as exc:
+                say(f"[片付け] 作業場所を消せません（{type(exc).__name__}）")
+        return self.report(tag, outcome.state, problems, stopped, faults, unanswered)
 
-    def report(self, tag, state, problems, stopped):
-        row = self.ledger.get(tag)
+    def report(self, tag, state, problems, stopped, faults, unanswered):
+        try:
+            row = self.row if faults else self.ledger.get(tag)
+        except LedgerError as exc:
+            row = self.row
+            faults.append(str(exc))
+        problems += [f"台帳に残せませんでした（{f}）。直してから reconcile を実行してください" for f in dict.fromkeys(faults)]
         end = row["stopped_ms"] or now_ms()
-        seconds = 0 if row["state"] == "never_created" else round((end - row["created_ms"]) / 1000, 1)
-        result = {"tag": tag, "state": state, "stopped": stopped, "problems": problems, "instance": row["instance"],
-                  "per_hour": row["per_hour"], "seconds": seconds, "cost_estimate": show(cost_of(row)),
-                  "log": str(self.folder(tag) / "log.txt")}
-        (self.folder(tag) / "run.json").write_bytes(encode(result))
+        folder = self.bundle.folder / "runs" / tag
+        result = {"tag": tag, "state": state, "stopped": stopped, "ledger_written": not faults, "creation_unanswered": unanswered, "problems": problems,
+                  "instance": row["instance"], "per_hour": row["per_hour"],
+                  "seconds": 0 if row["state"] == "never_created" else round((end - row["created_ms"]) / 1000, 1),
+                  "cost_estimate": show(cost_of(row)), "log": str(folder / "log.txt")}
+        try:
+            (self.folder(tag) / "run.json").write_bytes(encode(result))
+        except OSError as exc:
+            problems.append(f"run.json を書けません（{type(exc).__name__}）")
         return result
+
+
+def receipt_of(out):
+    """出力先に受け取った起動の札。無ければ None。"""
+    return read_json(Path(out) / "receipt.json", {}).get("tag") if out else None
 
 
 def recover(bundle, ledger, tag, out, takeover=False, **options):
@@ -386,20 +520,32 @@ def recover(bundle, ledger, tag, out, takeover=False, **options):
     require(row["job_id"] == bundle.id, "この束の起動ではありません")
     require(row["state"] in OPEN, f"この起動は終わっています（{row['state']}）")
     # 受け取った直後、止める前に落ちた場合。あとは止めるだけでよい
-    received = read_json(Path(out) / "receipt.json", {}).get("tag") == tag
+    received = receipt_of(out) == tag
     require(received or not os.path.lexists(out), "出力先が既にあります")
     driver = Driver(bundle, row["config"], ledger, **options)
     driver.provider.known_key = row["key_id"]
-    ledger.take(tag, driver.name, takeover)
-    if received:
-        return driver.summary([driver.close(tag, Outcome("completed"))])
-    if row["instance"] is None or row["state"] == "stop_unconfirmed":
-        note = "作成の途中か停止の途中で切れていたので、続けずに止めました"
-        return driver.summary([driver.close(tag, Outcome(row["outcome"] or "lost", note))])
-    if driver.provider.machine:
-        try:
-            if driver.provider.state(row["instance"]) in ("stopped", "gone"):
-                return driver.summary([driver.close(tag, Outcome("lost", "実行先は既に止まっていました"))])
-        except TransportError as exc:
-            say(f"[復旧] 状態を読めません（{exc}）")
-    return driver.summary([driver.close(tag, driver.drive(tag, driver.folder(tag), out, resumed=True))])
+    run, ordered = ledger.take(tag, takeover)
+    driver.row = ledger.get(tag)
+    driver.enter(run)
+
+    def work():
+        row = driver.row
+        if received:
+            return Outcome("completed")
+        if row["outcome"] == "completed" or receipt_of(row["out"]) == tag:  # 回収まで済んでいる。残っているのは止めることだけ
+            there = f"{row['out']} にあります" if receipt_of(row["out"]) == tag else f"{row['out']} に作りましたが、今はありません"
+            return Outcome("output_elsewhere", f"この起動の出力は回収済みで、{there}。今回の --out には作っていません")
+        if ordered:
+            return Outcome("stopped", "前の道具に停止の指示が出ていたので、続けずに止めました")
+        if row["instance"] is None or row["state"] == "stop_unconfirmed":
+            return Outcome(row["outcome"] or "lost", "作成の途中か停止の途中で切れていたので、続けずに止めました")
+        if driver.provider.machine:
+            try:
+                if driver.provider.state(row["instance"]) in ("stopped", "gone"):
+                    return Outcome("lost", "実行先は既に止まっていました")
+            except TransportError as exc:
+                say(f"[復旧] 状態を読めません（{exc}）")
+        ledger.update(tag, out=os.path.abspath(out))
+        return driver.drive(tag, driver.folder(tag), out, resumed=True)
+
+    return driver.guard(lambda: [driver.finish(tag, work)])

@@ -57,6 +57,15 @@ def test_estimates_are_marked_never_replace_written_readings_and_do_not_block():
     assert [i["code"] for i in draft([rows[0]])[0]["issues"]] == ["missing_reading"] * 2
 
 
+def test_spaces_do_not_shift_a_reading_and_digits_are_not_skipped():
+    pytest.importorskip("janome")
+    plain = [w["reading"] for w in estimate([_row("夜", "は", "空", "へ")])[0][0]["words"] if "reading" in w]
+    for texts in ((" 夜", "は", "空", "へ"), ("夜", "は ", " 空", "へ  "), ("\u3000", "夜", "は", "空", "へ")):
+        words = estimate([_row(*texts)])[0][0]["words"]
+        assert [w["reading"] for w in words if "reading" in w] == plain and len(plain) == 4 and plain[-1] == ["e"]
+    assert spelled_sounds("route 66") is None
+
+
 def test_cli_option_is_off_by_default_and_reports_a_missing_dictionary(tmp_path, capsys, monkeypatch):
     pytest.importorskip("janome")
     from mv_pipeline import typesetting

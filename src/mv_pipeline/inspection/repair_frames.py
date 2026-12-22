@@ -10,7 +10,7 @@ from PIL import Image
 from .. import encode
 from ..fx import probe
 from ..fx.layering import natural_key
-from ..io import PipelineError, atomic_json, read_json, sha256
+from ..io import PipelineError, atomic_json, sha256
 from . import external, video
 
 REQUEST_SCHEMA = "inspect-repair-request/0.1"
@@ -91,6 +91,18 @@ def png(path, image):
     return path
 
 
+def references(report):
+    """検品に使った設定画 [(ファイル, 報告の項目)]。無いものや、検品した時と中身の違うものがあれば止める（黙って抜かない）。"""
+    digests = {item["path"]: item["sha256"] for item in report["run"]["inputs"] if item.get("role") == "reference"}
+    out = []
+    for item in report.get("references", ()):
+        source = Path(report["config"]).parent / item["path"]
+        if not source.is_file() or sha256(source) != digests.get(item["path"]):
+            raise PipelineError(f"設定画 {item['path']} が、検品した時と違うか、ありません。mv inspect check をやり直してください")
+        out.append((source, item))
+    return out
+
+
 def run_program(adapter, folder, segment, clip, report, info, allow_send):
     """外部のプログラムに、区間の前後のコマ・元のコマ・設定画・素性を渡し、直したコマを受け取る → {番号: 画}。"""
     a, b = segment["source_frames"]
@@ -100,19 +112,17 @@ def run_program(adapter, folder, segment, clip, report, info, allow_send):
         png(folder / f"{side}.png", grabbed[frame])
     for frame in range(a, b):
         png(folder / "source" / f"{frame:06d}.png", grabbed[frame])
-    config, references = Path(report["config"]), []
-    for number, item in enumerate(read_json(config).get("reference", []) if config.is_file() else []):
-        source = config.parent / item["path"]
-        if source.is_file():
-            name = f"reference/{number:02d}{source.suffix}"
-            (folder / "reference").mkdir(exist_ok=True)
-            shutil.copyfile(source, folder / name)
-            references.append({"file": name, "view": item.get("view"), "box": item.get("box")})
+    sheets = []
+    for number, (source, item) in enumerate(references(report)):
+        name = f"reference/{number:02d}{source.suffix}"
+        (folder / "reference").mkdir(exist_ok=True)
+        shutil.copyfile(source, folder / name)
+        sheets.append({"file": name, "view": item.get("view"), "box": item.get("box")})
     events = [{k: event.get(k) for k in ("id", "frames", "category", "label")} for event in report["events"] if event["id"] in segment["events"]]
     atomic_json(folder / "request.json", {
         "schema_version": REQUEST_SCHEMA, "segment": segment["id"], "clip": clip["id"], "frames": [a, b], "count": b - a, "fps": clip["fps"],
         "size": clip["size"], "before": "before.png" if "before" in sides else None, "after": "after.png" if "after" in sides else None,
-        "source_frames": [f"source/{frame:06d}.png" for frame in range(a, b)], "references": references, "origin": segment.get("origin"),
+        "source_frames": [f"source/{frame:06d}.png" for frame in range(a, b)], "references": sheets, "origin": segment.get("origin"),
         "actions": [action["kind"] for action in segment["actions"]], "events": events})
     output = folder / "output"
     output.mkdir()

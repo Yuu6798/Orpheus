@@ -9,7 +9,6 @@ from .validate import require
 
 
 def _check_lrc(text):
-    previous = -1.0
     for number, line in enumerate(text.splitlines(), 1):
         line = line.strip()
         if not line or re.fullmatch(r"\[(?:ar|al|ti|au|by|length|re|ve|tool|lang):[^\]]*\]", line, re.I):
@@ -19,12 +18,15 @@ def _check_lrc(text):
         m = subtitles._LRC.fullmatch(line)
         if not m or float(m[2]) >= 60 or subtitles._LRC.match(m[3].lstrip()):
             raise PipelineError(f"LRC の {number} 行目を [00:01.50]歌詞 の形にし、1 行に時刻を 1 つだけ指定してください")
-        start = int(m[1]) * 60 + float(m[2])
-        require(start >= previous, f"LRC の {number} 行目の時刻が前の行より早くなっています")
-        previous = start
 
 
-def read_lyrics(path, reviewed):
+def _estimated(row):
+    """モデルの推定と補間の時刻は、そう書いてある歌詞ファイルなら手直し（manual）として記録しない。"""
+    source = str(row.get("timing", "")).split("/")[0]
+    return source if source in ("model", "interpolated") else "manual"
+
+
+def read_lyrics(path, reviewed, notes=None):
     path = Path(path)
     validate.input_file(path, "lyrics", "歌詞ファイル", missing_code="PIPELINE_ERROR")
     kind = path.suffix.lower()
@@ -48,7 +50,8 @@ def read_lyrics(path, reviewed):
                     require(len({line.get("track") for line in doc["lines"]}) == 1,
                             "パートが 2 つ以上あります。mv lyrics convert --track で主旋律を選び、もう一方は --harmony-lyrics に渡してください")
                     data = {"audio_sha256": doc["audio_sha256"], "lyrics": doc["lines"]}
-                    rows = [{"id": line["id"], "text": line["text"], "start": line["start_s"], "end": line["end_s"]} for line in doc["lines"]]
+                    rows = [{"id": line["id"], "text": line["text"], "start": line["start_s"], "end": line["end_s"],
+                             "timing": line["timing_source"]} for line in doc["lines"]]
                 if isinstance(data, dict):
                     digest = data.get("audio_sha256")
                     if digest is None and isinstance(data.get("audio"), dict):
@@ -57,7 +60,7 @@ def read_lyrics(path, reviewed):
                 require(isinstance(data, list) and all(isinstance(r, dict) and isinstance(r.get("text"), str) for r in data),
                         '歌詞の JSON は [{"text": "…", "start": 1.2, "end": 3.4}, …] または timings.json の形です')
             if not rows:
-                rows, _, _ = subtitles.read_source(path)
+                rows, _, _ = subtitles.read_source(path, notes=notes)
     except UnicodeDecodeError as exc:
         raise PipelineError(f"歌詞を UTF-8 で保存してください: {path}") from exc
     require(rows, "表示できる歌詞がありません。空白以外の文字を 1 行以上書いてください")
@@ -114,20 +117,25 @@ def _word_times(lyrics, rows, before):
                             for word in known["words"]]
     missing = [str(i) for i, words in enumerate(found, 1) if not words]
     require(not missing, f"--karaoke には全部の行に語の時刻が必要です。{', '.join(missing[:8])} 行目にありません")
+    for i, (row, words) in enumerate(zip(rows, found, strict=True), 1):
+        times = [word[key] for word in words for key in ("start_s", "end_s") if word.get(key) is not None]
+        require(times, f"歌詞 {i} 行目の語に時刻がありません")
+        end = row["end"] if row["end"] is not None else rows[i]["start"] if i < len(rows) else math.inf
+        require(min(times) < end and max(times) >= row["start"], f"歌詞 {i} 行目の語の時刻が、行の時刻の外です。どちらかを直してください")
     return found
 
 
-def harmony(root, path, props, duration, digest):
+def harmony(root, path, props, duration, digest, notes=None):
     """同時に歌う別のパートを、主旋律とは別の表示の表にする。"""
     require(path.suffix.lower() != ".txt", "--harmony-lyrics には時刻のある歌詞（.lrc か .json）が必要です")
-    rows, _, own = read_lyrics(path, False)
+    rows, _, own = read_lyrics(path, False, notes)
     require(own is None or own == digest, "ハモリの歌詞の時刻表と音源が一致しません")
     material, _ = display_rows(rows, duration, props["fps"], False)
     lines = []
-    for i, row in enumerate(material, 1):
+    for i, (row, source) in enumerate(zip(material, rows, strict=True), 1):
         start, end = validate.frame_span(row["start_s"], row["end_s"], props["fps"], props["duration_frames"])
         lines.append({"id": f"harmony-{i:03d}", "text": row["text"], "display": row["text"], "sung": True, "start_frame": start,
-                      "end_frame": end, "timing_source": "manual", "review_status": "unreviewed", "confidence": None})
+                      "end_frame": end, "timing_source": _estimated(source), "review_status": "unreviewed", "confidence": None})
     atomic_json(root / "harmony-timings.json", {"audio_sha256": digest, "lyrics": [
         {"id": line["id"], **row} for line, row in zip(lines, material, strict=True)]})
     result = {**props, "lines": lines, "untimed": []}
@@ -136,7 +144,8 @@ def harmony(root, path, props, duration, digest):
 
 
 def prepare(root, audio, lyrics, fps, size, reviewed, *, karaoke=False, word_times=None):
-    rows, kind, digest = read_lyrics(lyrics, reviewed)
+    notes: list[str] = []
+    rows, kind, digest = read_lyrics(lyrics, reviewed, notes)
     source = root / "lyrics.txt"
     source.write_text("".join(r["text"] + "\n" for r in rows), encoding="utf-8")
     project = root / "lyrics"
@@ -150,8 +159,8 @@ def prepare(root, audio, lyrics, fps, size, reviewed, *, karaoke=False, word_tim
     if reviewed:
         pipeline.import_edits(project, root / "timings.json")
     else:
-        for row, edit in zip(a["lyrics"], edits, strict=True):
-            row.update(edit, timing_source="interpolated" if kind == ".txt" else "manual")
+        for row, edit, source in zip(a["lyrics"], edits, rows, strict=True):
+            row.update(edit, timing_source="interpolated" if kind == ".txt" else _estimated(source))
         pipeline.save_analysis(project, a)
     remotion_props.export(project, root / "props.json", storyboard=False)
     props = read_json(root / "props.json")
@@ -161,4 +170,5 @@ def prepare(root, audio, lyrics, fps, size, reviewed, *, karaoke=False, word_tim
                                                for line, row, found in zip(props["lines"], rows, words, strict=True)])
         for line, found in zip(props["lines"], words, strict=True):
             line["words"] = found
-    return props, {"format": kind[1:], "blank_before_next": shortened, "audio_seconds": sound["duration_s"]}
+    timing = {"format": kind[1:], "blank_before_next": shortened, "audio_seconds": sound["duration_s"]}
+    return props, {**timing, "notes": notes} if notes else timing

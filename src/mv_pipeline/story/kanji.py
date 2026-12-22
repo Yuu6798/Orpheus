@@ -134,11 +134,12 @@ def review(path, out, *, dictionary=None, reference=None, fonts=(), extended=Fal
             other = {r["id"]: r["text"] for r in refs}
             require(other.keys() == {r["id"] for r in lines}, "照合原稿の行 ID が一致しません")
     words = word_lists.Words(user) if user else None
+    require(max_span is None or extended or reference, "--max-span は --extended か --reference と一緒に使います")
     limit = word_lists.span(max_span, words or word_lists.Words())
     candidates = spelling.suggest(lines, rules, reference=other, extended=extended, words=words, limit=limit)
     versions = {}
     if user or max_span is not None or record_versions:
-        versions["dictionaries"] = word_lists.versions(words or word_lists.Words(), limit, extended)
+        versions["dictionaries"] = word_lists.versions(words or word_lists.Words(), limit if extended or reference else None, extended)
     report = seal(
         {
             "schema": SCHEMA,

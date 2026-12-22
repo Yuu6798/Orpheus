@@ -7,7 +7,7 @@ import を静的にたどり（関数の中の import も含む）、届いた .
     drawing("timeline")   → 16 進 64 桁。種類は KINDS（render・timeline・overlay・dance・dance-passes・clips）
 
 manifest の engine.fingerprint（記録用。どの版の fx で描いたか）は fx.fingerprint() のまま。
-NEUTRAL は画素を決めない共通の入出力（JSON・ロック・子プロセス）で、数えない。数えないものを増やすときは、画素に関わらないことを確かめる。
+NEUTRAL は画素を決めない共通の入出力（JSON・ロック・子プロセス・run の記録）で、数えない（区間の描き方と key の作り方は数える）。数えないものを増やすときは、画素に関わらないことを確かめる。
 """
 import ast
 import hashlib
@@ -17,11 +17,10 @@ from pathlib import Path
 from ..import_reach import imports, module_file
 
 ROOT = Path(__file__).resolve().parents[1]           # src/mv_pipeline
-KINDS = {"render": ("fx.render", "encode"), "timeline": ("fx.sequence_render", "fx.render", "encode"),
-         "overlay": ("fx.overlay", "encode"), "dance": ("dance.compose", "dance.hooks", "encode"),
+KINDS = {"render": ("fx.render", "fx.render_segments", "fx.outputs", "encode"), "timeline": ("fx.sequence_render", "fx.render", "encode"),
+         "overlay": ("fx.overlay", "encode"), "dance": ("dance.compose", "dance.hooks", "dance.segments", "fx.outputs", "encode"),
          "dance-passes": ("dance.passes", "dance.finish_frames", "encode"), "clips": ("fx.clipprep", "encode")}
-NEUTRAL = frozenset({"io", "process", "windows_job", "runner", "validate", "fx.runs", "fx.outputs", "fx.segments", "fx.codeprint",
-                     "fx.sequence_segments", "fx.render_segments", "fx.overlay_segments", "dance.segments", "dance.runs"})
+NEUTRAL = frozenset({"io", "process", "windows_job", "runner", "validate", "fx.runs", "fx.codeprint", "dance.runs"})
 
 
 @lru_cache(maxsize=None)

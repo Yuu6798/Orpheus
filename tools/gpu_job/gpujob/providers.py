@@ -36,6 +36,7 @@ class Provider:
     can_list = False   # 提供元に一覧を聞けるか
     machine = False    # state が機械そのものの状態か（False なら命令の状態）
     capacity_wait = 5.0
+    settle = 0.0       # 返事の無い作成の要求が、あとから通るかもしれない秒数。0 なら、返事が無ければ作られていない
     stopped = ("stopped", "gone")  # 止まったと認める状態
     key_id = known_key = None
     image_used = False
@@ -48,6 +49,12 @@ class Provider:
 
     def check(self, contract):
         require(not self.container or contract["image"], "container を使うには契約の image が要ります")
+
+    def before_post(self, unsure=False):
+        """作成の要求を送る直前に、送り直しも含めて毎回呼ぶ。止めるべきなら例外を出す（呼ぶ側が差し替える）。
+
+        unsure は、返事の分からない要求が前にあるか。False なら、ここまでの要求は全部、確かに断られている。
+        """
 
     def connect(self, ident, folder) -> Any:
         raise NotImplementedError

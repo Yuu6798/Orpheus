@@ -52,7 +52,7 @@ article.now{box-shadow:0 0 0 3px #2b8a80}#timeline button.now{outline:3px solid 
 <div id="timeline" aria-label="パネルの長さ"></div>
 <section id="play" aria-label="再生"><div id="screen"></div><div>
 <div class="row"><button id="toggle">再生</button><input id="seek" type="range" min="0" value="0" aria-label="再生位置"><span id="clock"></span></div>
-<div id="now"></div><div id="sung" class="lyric"></div>
+<div id="now"></div><div id="sung" class="lyric"></div><div id="moved" class="pending" hidden>画像を変えたカットがあるため、動画の使う範囲は反映後に変わることがあります。</div>
 <div class="row"><label>原音と動画を開く<input id="media" type="file" accept="audio/*,video/*" multiple></label><button id="follow" aria-pressed="false">カットの一覧も動かす</button></div>
 <div id="heard" class="sub" role="status">原音を開くまでは無音で進みます。ファイルはこのページの中だけで使い、送信も保存もしません。</div>
 </div><audio id="audio" hidden></audio></section>
@@ -175,7 +175,7 @@ function card(root,x,panel){
  const pool=cast&&(cast.fixed||['fixed','section'].includes(cast.mode)?[cast.expected]:panel.assets);
  const img=choice('画像',[['','未選択'],...data.assets.map(v=>[v.id,v.id+'　'+v.source])],x.asset,pool);
  const move=choice('カメラ',data.moves.map(k=>[k,moves[k]]),x.move,policy?.allowed?.moves);
- const fx=choice('FX 候補',data.effects.map(k=>[k,effects[k]]),x.fx,policy?.allowed?.fx);
+ const fx=choice('FX 候補',data.effects.map(k=>[k,Object.hasOwn(effects,k)?effects[k]:k]),x.fx,policy?.allowed?.fx);
  const state=choice('採用状態',Object.entries(status),x.status);
  const take=add(add(form,'label','テイク'),'input');take.value=x.take||'';
  const view=add(box,'details');
@@ -194,7 +194,7 @@ function card(root,x,panel){
   for(const m of related)add(notes,'p','f'+m.start+(m.end?' - '+(m.end-1):'')+'　'+m.text+'\n'+m.source);
  }
  const foot=add(box,'footer'),change=add(foot,'span'),listen=add(foot,'button','再生'),reset=add(foot,'button','元に戻す');
- listen.setAttribute('aria-label',x.id+' を再生');listen.onclick=()=>sound.play(x.start/fps,x.end/fps);
+ listen.setAttribute('aria-label',x.id+' を再生');listen.onclick=()=>sound.play(x.start/fps,(x.end-.5)/fps);
  function showImage(){
    const src=pictures.get(img.value)?.thumbnail;fig.replaceChildren();
    if(src){const item=add(fig,'img');item.src=src;item.alt=img.value}
@@ -253,7 +253,9 @@ function screen(shot){
  film=null;box.replaceChildren();
  if(item?.media&&files.has(asset)){
   film=add(box,'video');film.muted=true;film.playsInline=true;film.src=files.get(asset);
-  film.range=range?.asset===asset?range:{mode:'video',fit:'hold',start:0,end:item.media.frames,step:item.media.fps/fps,source_fps:item.media.fps};
+  film.onerror=()=>{if(film?.src===files.get(asset)){files.delete(asset);$('heard').textContent=asset+'　この動画をこのブラウザでは再生できません。見本の画像を出します';screen(shot)}};
+  const own={start:0,end:item.media.frames,speed:1,fit:'hold',...(brief.clips||{})[asset]};
+  film.range=range?.asset===asset?range:{mode:'video',...own,step:own.speed*item.media.fps/fps,source_fps:item.media.fps};
   film.total=item.media.frames;
  }else if(item?.thumbnail){const p=add(box,'img');p.src=item.thumbnail;p.alt=asset}
  else box.textContent=shot?'画像未選択':'';
@@ -270,6 +272,7 @@ function tick(t,playing){
   $('now').textContent=(brief.panels[panel]?.id??'')+'　'+(shot?.id??'')+'　f'+shot?.start+' - '+(shot?.end-1);
   screen(shot);
  }
+  $('moved').hidden=!(film&&[...changes.values()].some(c=>'asset' in c));
  $('sung').textContent=(brief.lyrics||[]).filter(l=>l.start_s<=t&&t<l.end_s).map(l=>l.text).join('　');
  if(film&&shot){
   const goal=clipTime(film.range,frame-shot.start,film.total);
@@ -281,15 +284,15 @@ function tick(t,playing){
   }
  }
 }
-const sound=player({audio:$('audio'),button:$('toggle'),slider:$('seek'),seconds:frames/fps,tick});
+const sound=player({audio:$('audio'),button:$('toggle'),slider:$('seek'),seconds:frames/fps,tick,failed(){$('heard').textContent='原音と一致しましたが、このブラウザでは再生できません。無音で進みます。'}});
 $('follow').onclick=()=>{follow=!follow;$('follow').setAttribute('aria-pressed',String(follow))};
 $('media').onchange=async()=>{
  const notes=[],picked=[...$('media').files];
  for(const file of picked){
   $('heard').textContent=file.name+' を照合しています';
-  const mark=await fingerprint(file),clip=data.assets.find(a=>a.media&&a.sha256===mark);
+  const mark=await fingerprint(file),clips=mark?data.assets.filter(a=>a.media&&a.sha256===mark):[];
   if(mark===data.audio_sha256){sound.use(URL.createObjectURL(file));notes.push(file.name+'　原音と一致')}
-  else if(clip){if(files.has(clip.id))URL.revokeObjectURL(files.get(clip.id));files.set(clip.id,URL.createObjectURL(file));notes.push(file.name+'　'+clip.id+' と一致')}
+  else if(clips.length){for(const clip of clips){if(files.has(clip.id))URL.revokeObjectURL(files.get(clip.id));files.set(clip.id,URL.createObjectURL(file))}notes.push(file.name+'　'+clips.map(c=>c.id).join('・')+' と一致')}
   else notes.push(file.name+(mark?'　この絵コンテの原音にも動画にも一致しないため使いません':'　このブラウザでは照合できないため使いません'));
  }
  if(notes.length)$('heard').textContent=notes.join('　／　');

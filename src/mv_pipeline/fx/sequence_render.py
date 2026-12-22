@@ -136,7 +136,7 @@ class Context:
         self.effects = sequence_effects.prepare(self.data, self.size, timeline.features) if self.data.get("effects") else None
         self.floating = self.data.get("precision") == "float"       # ショットの画を 8 bit に丸めずにつなぐ
         self.warnings = list(timeline.warnings)
-        self._render, self._contexts, self._warned = render, OrderedDict(), set()
+        self._render, self._contexts, self._notes = render, OrderedDict(), {}      # _notes: ショットの名前 → その描き手の注意
         self._pulsed = OrderedDict()           # 拍の脈があるとき、spec のショットごとの写し（camera だけ違い、素材は共有）
         self._burns = OrderedDict()            # burn の場（ショットの番号 → 出力の大きさの N）。設定と大きさだけで決まる作り置き
         self.hooks = hooks                     # fx/hooks.py の Hooks か None（--hooks を渡したときだけ）
@@ -157,9 +157,12 @@ class Context:
             return self._pulsed[index]
         return self._shared(index)
 
-    def _shared(self, index):
+    def _name(self, index):
         shot = self.data["shots"][index]
-        name = shot["spec"] if shot["kind"] == "spec" else f"video:{index}"
+        return shot["spec"] if shot["kind"] == "spec" else f"video:{index}"
+
+    def _shared(self, index):
+        shot, name = self.data["shots"][index], self._name(index)
         if name in self._contexts:
             self._contexts.move_to_end(name)
             return self._contexts[name]
@@ -167,14 +170,20 @@ class Context:
             ctx = self._render.prepare(self.timeline.specs[index], size=self.size)
         else:
             ctx = VideoShot(self.timeline, index, self.size)
-        if name not in self._warned:
-            self._warned.add(name)
-            self.warnings += [f"{shot_name(shot)}: {w}" for w in ctx.warnings]
+        if name not in self._notes:
+            self._notes[name] = [f"{shot_name(shot)}: {w}" for w in ctx.warnings]
+            self.warnings += self._notes[name]
         self._contexts[name] = ctx
         while len(self._contexts) > KEEP_SHOTS:
             _, old = self._contexts.popitem(last=False)
             old.close()
         return ctx
+
+    def notes(self, indexes):
+        """ショット（番号の列）の注意と、hooks が足した注意。timeline の注意とほかのショットの注意は含まない。"""
+        names = dict.fromkeys(self._name(index) for index in indexes)
+        known = {*self.timeline.warnings, *(w for notes in self._notes.values() for w in notes)}
+        return [w for name in names for w in self._notes.get(name, [])] + [w for w in self.warnings if w not in known]
 
     def image(self, index, local, t=None, deep=False):
         """ショット index の、ショットの中の時刻 local の画（出力の大きさ）。hooks の shot が無ければ uint8 RGB、あれば
@@ -184,7 +193,7 @@ class Context:
             image = self.shot(index).frame(local, deep)
         else:
             ctx = self.shot(index)
-            if self.timeline.features is not None and any(e["type"] == "emitter" for e in (ctx.spec.data["layers"] or {}).get("effects", [])):
+            if self.timeline.features is not None and sequence_audio.listens(ctx.spec.data):
                 ctx = replace(ctx, signals=sequence_audio.signals(self.timeline.features, shot["start"] - shot["offset_s"]))
             image = self._render.frame(ctx, local, shot["variant"], deep=deep)
         if self.hooks is not None and self.hooks.has("shot"):
@@ -480,7 +489,7 @@ def render_run(path, out=None, start=0.0, duration=None, scale=1.0, force=False,
             opener = ("mv_pipeline.fx.sequence_segments", "open_source",
                       {"path": str(timeline.path), "digests": sequence_segments.digests_of(timeline), "scale": scale,
                        "hooks": None if hooks is None else str(hooks), "start": start, "faces": has_faces, "deep": deep})
-            drawer = segments.Segments(opener, chunks, keys, size, out, jobs=jobs, reuse=reuse_shots, deep=deep,
+            drawer = segments.Segments(opener, chunks, keys, size, out, f"timeline:{timeline.path.name}", jobs=jobs, reuse=reuse_shots, deep=deep,
                                        say=lambda message: say(f"[fx timeline] {message}"))
         ctx = Context(timeline, scale, effects) if drawer is None else None
         audio = None if audio_path is None else {"path": audio_path, "start": data["audio"]["offset_s"] + start, "duration": n_frames / fps}
@@ -488,7 +497,6 @@ def render_run(path, out=None, start=0.0, duration=None, scale=1.0, force=False,
             record = mixdown.render(mixed, timeline.resolve, run.dir / "mix.wav", total)
             audio = {"path": run.dir / "mix.wav", "start": start, "duration": n_frames / fps}
             run.manifest["mix"] = {**{k: v for k, v in record.items() if k != "path"}, "file": "mix.wav"}
-            timeline = replace(timeline, warnings=(*timeline.warnings, *(f"mix: {w}" for w in record["warnings"])))
             say(f"[fx timeline] mix {record['measured']['lufs']} LUFS / {record['measured']['true_peak_db']} dBTP")
         meter = _meter(None if quiet else say, n_frames)
 
@@ -511,10 +519,11 @@ def render_run(path, out=None, start=0.0, duration=None, scale=1.0, force=False,
         checks = item["checks"]
         warnings = [] if ctx is None else list(ctx.warnings)
         if drawer is not None:
-            warnings = drawer.warnings
+            warnings = [*timeline.warnings, *drawer.warnings]
             run.manifest["segments"] = drawer.report
             if faces is not None:
                 faces = [row for rows in drawer.extra for row in rows]
+        warnings += [f"mix: {w}" for w in run.manifest.get("mix", {}).get("warnings", [])]
         record = timeline_record(timeline, size, start, length, n_frames)
         if faces is not None:
             (run.dir / "faces.json").write_text(json.dumps(faces, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

@@ -128,6 +128,7 @@ class Track:
     spec: dict
     samples: np.ndarray                 # (標本数, 1 か 2)
     begin: int
+    stop: int                           # 書き出す範囲での終わり（響きの余りが全体より後ろへ延びたら、全体の終わり）
     level: np.ndarray                   # 10 ms ごとの実効値（下げる前。全体の長さ）
     drop: np.ndarray | None = None      # ダッキングの dB（10 ms ごと）
 
@@ -136,10 +137,9 @@ class Track:
         return self.begin + len(self.samples)
 
 
-def _decode(track, source, folder, total):
+def _decode(track, source, target, total):
     room = total / RATE - track["start_s"] if total is not None else None
     length = min((x for x in (track["duration_s"], room) if x is not None), default=None)
-    target = folder / f"{track['id']}.wav"
     trim = f"atrim=start={track['offset_s']:.9g}" + (f":duration={length:.9g}" if length is not None else "")
     chain = [trim, "asetpts=PTS-STARTPTS", "aformat=sample_fmts=fltp:channel_layouts=mono|stereo", f"aresample={RATE}",
              *_filters(track["eq"], track["compressor"])]
@@ -188,7 +188,7 @@ def _gain(track, first, last):
     if spec["fade_in_s"]:
         gain = gain * np.clip((t - track.begin / RATE) / spec["fade_in_s"], 0, 1)
     if spec["fade_out_s"]:
-        gain = gain * np.clip((track.end / RATE - t) / spec["fade_out_s"], 0, 1)
+        gain = gain * np.clip((track.stop / RATE - t) / spec["fade_out_s"], 0, 1)
     return gain[:, None] * np.array([min(1.0, 1 - spec["pan"]), min(1.0, 1 + spec["pan"])])
 
 
@@ -251,17 +251,20 @@ def _load(tracks, sources, folder, total):
     def endless(track):
         return track["loop"] and track["duration_s"] is None
     loaded = []
-    for track in sorted(tracks, key=endless):
+    for number, track in enumerate(sorted(tracks, key=endless)):       # 途中のファイルの名前は番号（id は Windows の予約名でもよい）
         if total is None and endless(track):
             total = max(t.end for t in loaded)
         begin = int(round(track["start_s"] * RATE))
         if total is not None and begin >= total:
             raise PipelineError(f"mix: トラック {track['id']!r} の start_s {track['start_s']:g} 秒が全体の終わりより後です")
-        samples = _decode(track, sources[track["id"]], folder, total)
+        samples = _decode(track, sources[track["id"]], folder / f"{number}.wav", total)
         if track["reverb"]:
-            samples = _wet(samples, track["reverb"], folder / f"{track['id']}_wet.npy")        # 響きの余りの分だけ長くなる
-        loaded.append(Track(track, samples, begin, np.zeros(0)))
-    return loaded, max(t.end for t in loaded) if total is None else total
+            samples = _wet(samples, track["reverb"], folder / f"{number}_wet.npy")        # 響きの余りの分だけ長くなる
+        loaded.append(Track(track, samples, begin, 0, np.zeros(0)))
+    total = max(t.end for t in loaded) if total is None else total
+    for item in loaded:
+        item.stop = min(item.end, total)
+    return loaded, total
 
 
 def _wet(samples, settings, target):
@@ -332,7 +335,7 @@ def render(mix, resolve, out, duration=None):
         _duck(loaded, total)
         _write_wav(folder / "_bus.wav", _bus(loaded, total), total)
         rows = {t.spec["id"]: {"id": t.spec["id"], "path": t.spec["path"], "sha256": sha256(sources[t.spec["id"]]), "start_s": t.begin / RATE,
-                               "end_s": round(min(t.end, total) / RATE, 6),
+                               "end_s": round(t.stop / RATE, 6),
                                **({} if t.drop is None else {"ducked_s": round(float((t.drop < 0).sum()) * HOP / RATE, 3)})} for t in loaded}
         loaded.clear()             # Windows では memmap を開いたまま消せない
         report = _master(folder / "_bus.wav", mix["master"], out, folder, warnings)

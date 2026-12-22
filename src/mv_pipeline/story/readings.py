@@ -238,7 +238,7 @@ def _candidates(chunk, offset, resources, known, listed=frozenset(), limit=_MAX)
             if entry[6] == "連用タ接続" and entry[2] != r:
                 continue
             # Suppress rare dictionary-only spellings and nonstandard inflections in secondary choices.
-            if w in known or freq.get(base, 0) >= 1e-8:
+            if w in known or w in listed or freq.get(base, 0) >= 1e-8:
                 common.add(w)
             weight = max(freq.get(w, 0), freq.get(base, 0) * 0.4)
             language = c + connect[left][l] + connect[r][right]

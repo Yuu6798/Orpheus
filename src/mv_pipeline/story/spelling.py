@@ -376,18 +376,19 @@ def _simple(line, vocab, used, listed=None):
                     )
 
 
-def _listed(table, words, lines):
-    """作品辞書と既定の例に、利用者の辞書の表記を後ろから足す。"""
+def _listed(table, entries, words, lines):
+    """利用者の辞書の表記を足す。候補は 5 件までなので、作品辞書の後、既定の例の前に置く。"""
     listed = words.table([x["text"] for x in lines])
-    return {**table, **{k: list(dict.fromkeys([*table.get(k, []), *v])) for k, v in listed.items()}}, listed
+    merged = {k: [*table[k], *v] if k in entries else [*v, *table.get(k, [])] for k, v in listed.items()}
+    return {**table, **{k: list(dict.fromkeys(v)) for k, v in merged.items()}}, listed
 
 
 def suggest(lines, dictionary, *, reference=None, extended=False, words=None, limit=12):
     vocab = glossary(dictionary)
-    table, _, _, protect = vocab
+    table, entries, _, protect = vocab
     listed = None
     if words is not None:
-        table, listed = _listed(table, words, lines)
+        table, listed = _listed(table, entries, words, lines)
         vocab = (table, *vocab[1:])
     used = _known(lines, table)
     extra = {}

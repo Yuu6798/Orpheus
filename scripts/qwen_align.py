@@ -78,14 +78,27 @@ def language_of(text, default="Japanese"):
     return name if counts[name] else default
 
 
-def plan_chunks(lyrics, duration_s, chunk_s, *, by_language=False):
-    """行のおおよその秒から、chunk_s 秒以内の区間に分ける。切るのは前の行の終わりと次の行の頭が分かる所だけ。"""
+def plan_chunks(lyrics, duration_s, chunk_s, *, by_language=False, offset_s=0.0):
+    """行のおおよその秒から、chunk_s 秒以内の区間に分ける。切るのは前の行の終わりと次の行の頭が分かる所だけ。
+
+    行の秒は解析の時計、duration_s と返す区間は同期器に渡す音声の時計（解析の秒 = 音声の秒 + offset_s）。"""
     if not 5 <= chunk_s <= 3600:
         raise ValueError("--chunk-s は 5〜3600 秒にしてください")
+    if not math.isfinite(offset_s):
+        raise ValueError("--offset-s は有限の秒にしてください")
+    starts, ends = ([None if row.get(key) is None else row[key] - offset_s for row in lyrics] for key in ("start_s", "end_s"))
+    outside = [row["id"] for row, start, end in zip(lyrics, starts, ends, strict=True)
+               if (start is not None and start >= duration_s) or (end is not None and end <= 0)]
+    if outside:
+        raise ValueError(f"--offset-s {offset_s:g} では --audio（{duration_s:g} 秒）の外に出る行があります: {', '.join(outside)}。"
+                         "解析の秒 = 分離後の秒 + offset_s です。符号と値を確かめてください")
     cuts = {}
     for i in range(1, len(lyrics)):
-        before, after = lyrics[i - 1].get("end_s"), lyrics[i].get("start_s")
-        if before is not None and after is not None and before <= after:
+        if ends[i - 1] is None or starts[i] is None:
+            continue
+        # 秒が前後する行（重なるパートなど）があっても、どの行も切らない境目だけを使う
+        before, after = max(t for t in ends[:i] if t is not None), min(t for t in starts[i:] if t is not None)
+        if before <= after:
             cuts[i] = (before + after) / 2
     chunks, begin, start = [], 0, 0.0
     while begin < len(lyrics):
@@ -181,7 +194,7 @@ def main(argv=None, align=None):
     p.add_argument('--words-output', help="語ごとの秒も書き出す（mv mora-draft・mv lyrics convert に渡せる形）")
     split = p.add_mutually_exclusive_group()
     split.add_argument('--chunk-s', type=float, help="長い曲を、この秒以内の区間に分ける。行のおおよその秒が analysis に要る")
-    split.add_argument('--segments', help='区間の JSON [{"start_s", "end_s", "ids", "language"}]')
+    split.add_argument('--segments', help='区間の JSON [{"start_s", "end_s", "ids", "language"}]。秒は --audio（分離後）の時計')
     args = p.parse_args(argv)
     if not Path(args.model_dir).is_dir():
         p.error('--model-dir must be a previously downloaded local model directory')
@@ -193,7 +206,8 @@ def main(argv=None, align=None):
         if args.segments:
             chunks = check_segments(json.loads(Path(args.segments).read_text(encoding='utf-8-sig')), lyrics, _duration(args.audio))
         elif args.chunk_s:
-            chunks = plan_chunks(lyrics, _duration(args.audio), args.chunk_s, by_language=args.language == "auto")
+            chunks = plan_chunks(lyrics, _duration(args.audio), args.chunk_s, by_language=args.language == "auto",
+                                 offset_s=args.offset_s)
         else:
             chunks = [{"start_s": None, "end_s": None, "ids": [row["id"] for row in lyrics]}]
     except ValueError as error:

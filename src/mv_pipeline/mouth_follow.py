@@ -9,6 +9,7 @@ from .validate import require
 MIN_POINTS = 8          # これより少ない点では動きを決めない
 MAX_BACK_ERROR = 1.0    # 行って戻った位置のずれ（画素）
 MIN_INLIERS = 0.5       # 同じ動き（移動・拡縮・回転）に合う点の割合
+LARGE_DRIFT = 0.25      # 次の印とのずれを確認する目安（口幅の比）
 CUT_LEVEL = 0.18        # 縮めた画面の明るさの平均の差（0〜1）。これを超えたらカットとみなす
 
 
@@ -93,4 +94,7 @@ def follow(frames, keys, *, size, fps, count, cuts=()):
     track = {"size": list(size), "fps": fps, "keys": rows, **({"gaps": gaps} if gaps else {}),
              "source": "optical_flow_estimate", "marked_frames": sorted(keys)}
     MouthTrack(track, fps=fps, frames=count)
-    return track, {"tracked": len(rows), "marked": len(keys), "gaps": gaps, "lost": lost, "drift": drift}
+    # 印とのずれが口幅の LARGE_DRIFT を超えた区間は、時間の比で配っても途中の位置が合うとは限らない
+    far = [row["frame"] for row in drift if max(row["px"], abs(row["width_px"])) > LARGE_DRIFT * keys[row["frame"]][2]]
+    return track, {"tracked": len(rows), "marked": len(keys), "gaps": gaps, "lost": lost, "drift": drift,
+                   **({"large_drift": far} if far else {})}
