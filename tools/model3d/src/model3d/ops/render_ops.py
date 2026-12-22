@@ -10,7 +10,7 @@ from .parameter_schema import parameters
 
 RENDER_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "stage_render.py"
 RENDER_PARAMETERS = {"blender", "resolution", "samples", "raytracing", "bloom", "bone_prefix", "fps", "camera", "outline", "stage",
-                     "background", "push", "frames_dir", "only", "timeout"} | output_settings.KEYS
+                     "background", "push", "frames_dir", "only", "timeout", "armature", "hips_bone"} | output_settings.KEYS
 PUSH_KEYS = {"meshes", "colliders", "groups", "smooth", "outlines", "recheck"}
 CAMERA_KEYS = {"sensor_height", "lens", "az", "dist", "height", "aim", "follow", "follow_sigma"}
 OUTLINE_KEYS = {"line_px", "reference_height", "scale"}
@@ -51,6 +51,9 @@ def _render_settings(parameters):
         if not isinstance(parameters["bone_prefix"], str):
             raise ToolError(f"bone_prefix は文字列にしてください: {parameters['bone_prefix']!r}")
         s["bone_prefix"] = parameters["bone_prefix"]
+    for key in ("armature", "hips_bone"):                # カメラが追う人と、その腰の骨
+        if parameters.get(key) is not None:
+            s[key] = _name(parameters[key], key)
     if parameters.get("fps") is not None:
         s["fps"] = float(number(parameters, "fps", minimum=0, exclusive=True))
     camera = _section(parameters, "camera", CAMERA_KEYS)

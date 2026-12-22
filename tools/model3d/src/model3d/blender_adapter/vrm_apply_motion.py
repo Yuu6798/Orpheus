@@ -28,6 +28,7 @@ def parse_args(argv):
     ap.add_argument("--out-blend", required=True)
     ap.add_argument("--report", required=True)
     ap.add_argument("--fps", type=float, default=None, help="動きの fps（既定は motion の .blend のシーンの fps）")
+    ap.add_argument("--source-armature", default="", help="motion の .blend で動きを読むアーマチュアの名前（省くと最初の 1 つと、いちばん曲線の多いアクション）")
     ap.add_argument("--armature", default="", help="キャラのアーマチュアの名前（1 つだけなら省ける）")
     return ap.parse_args(argv)
 
@@ -144,6 +145,13 @@ def main(argv=None):
     motion_fps = source.render.fps / source.render.fps_base
     points_frames = list(source["model3d_points_frames"]) if "model3d_points_frames" in source else None
     source_armatures = [obj for obj in bpy.data.objects if obj.type == "ARMATURE"]
+    wanted = ""
+    if a.source_armature:                                # 何人もいる motion では、選んだ人のアクションだけを読む
+        source_armatures = [obj for obj in source_armatures if obj.name == a.source_armature]
+        action = source_armatures[0].animation_data.action if source_armatures and source_armatures[0].animation_data else None
+        if action is None:
+            raise SystemExit(f"motion の .blend に、動きのあるアーマチュア {a.source_armature} がありません")
+        wanted = action.name
     # motion.retarget はファイルの最初のアーマチュアを動かし、骨をクォータニオンの回転にする。骨ごとの回転の持ち方を控えておく
     modes = {bone.name: bone.rotation_mode for bone in source_armatures[0].pose.bones} if source_armatures else {}
 
@@ -156,7 +164,7 @@ def main(argv=None):
 
     before = set(bpy.data.actions.keys())
     with bpy.data.libraries.load(os.path.abspath(a.motion), link=False) as (data_from, data_to):
-        data_to.actions = list(data_from.actions)
+        data_to.actions = [name for name in data_from.actions if not wanted or name == wanted]
     loaded = [action for action in bpy.data.actions if action.name not in before]
     if not loaded:
         raise SystemExit(f"motion の .blend にアクションがありません: {a.motion}")

@@ -24,7 +24,7 @@ NONBLANK = {**NAME, "pattern": r"\S"}
 CSV_NAMES = array({**NONBLANK, "not": {"pattern": ","}}, uniqueItems=True)
 RIG = {**EXTENSIONS, "armature": TEXT}
 MOTION_RIG = obj({**RIG, "bone_prefix": TEXT, "skip_meshes": CSV_NAMES})
-APPLY_MOTION = obj({**RIG, "fps": nullable(POSITIVE)})
+APPLY_MOTION = obj({**RIG, "fps": nullable(POSITIVE), "source_armature": nullable(NAME)})
 # joined の入力から cuts を受け取ることもできる。
 BAKE_SPRINGS = obj(
     {

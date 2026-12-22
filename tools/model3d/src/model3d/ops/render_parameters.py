@@ -59,6 +59,8 @@ STAGE = obj(
         "samples": COUNT,
         "raytracing": FLAG,
         "bloom": FLAG,
+        "armature": {**nullable(NAME), "description": "カメラが追う人のアーマチュア。省くと最初の 1 つ。"},
+        "hips_bone": {**nullable(NAME), "description": "腰の骨の名前。省くと bone_prefix + Hips。"},
         "frames_dir": nullable(TEXT),
         "camera": obj(
             {

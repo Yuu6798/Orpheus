@@ -118,8 +118,12 @@ uv run model3d frames compare 左のフォルダ 右のフォルダ --view view.
 - fps が違うキャラは混ぜずに止まる（`plan.retime` などでそろえる）。コマの範囲は全員の範囲を合わせたもの。
 - `scale` を 1 以外にすると、m で測る検査（`check.animation` など）は止まる。大きさは先に `mesh.transform` などで直す。
 
-合成の人型 2 人（同じ .blend を 2 回）で、Blender 4.5.15 と 5.2.4 LTS の両方を通した。VRM の設定（表情・揺れもの）を持つキャラでの確認は
-下の「確認の記録」を参照。
+合成の人型 2 人（同じ .blend を 2 回）で、Blender 4.5.15 と 5.2.4 LTS の両方を通した。合成の VRM 1.0（人型の骨 54 本・表情 5 つ・
+揺れもの 2 本と当たり 1 つ。Blender 5.2.4 と VRM Add-on 4.10.5）を 2 人にしたときは、人型の割り当て・表情の結び先・当たりが 1 人ずつの物に付いたまま残り、
+`vrm.bake_springs` を `armature` で 1 人ずつ焼いた結果も、1 人だけの .blend で焼いたものと骨の行列の差が 0.006 mm 以下だった（向きを 180° 変えた人も同じ）。
+実際のキャラ 2 人の踊りではまだ確かめていない。
+
+描く工程は、`render.stage` の `armature` と `hips_bone` で、カメラが追う人を選ぶ（省くと最初の 1 人）。`look.toon`・`look.lit` は、1 人ずつ集める前に当てるか、`meshes` に全員のメッシュを挙げる。
 
 ## Blender 5.2 と VRM Add-on
 

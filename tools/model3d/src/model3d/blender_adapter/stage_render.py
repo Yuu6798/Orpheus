@@ -499,10 +499,12 @@ def main(argv=None):
     armatures = [o for o in bpy.data.objects if o.type == "ARMATURE"]
     if not armatures:
         raise SystemExit("アーマチュアがありません")
-    arm = armatures[0]
-    hips_name = settings["bone_prefix"] + "Hips"
+    arm = armatures[0] if not settings.get("armature") else next((o for o in armatures if o.name == settings["armature"]), None)
+    if arm is None:
+        raise SystemExit(f"アーマチュア {settings['armature']} がありません（ある物: {sorted(o.name for o in armatures)}）")
+    hips_name = settings.get("hips_bone") or settings["bone_prefix"] + "Hips"
     if hips_name not in arm.pose.bones:
-        raise SystemExit(f"腰の骨がありません（bone_prefix を確かめてください）: {hips_name}")
+        raise SystemExit(f"腰の骨がありません（bone_prefix か hips_bone を確かめてください）: {hips_name}")
     hips = arm.pose.bones[hips_name]
     plan = frame_plan(track, sc.frame_start, sc.frame_end)
     fps = settings["fps"] or (track or {}).get("fps") or sc.render.fps / sc.render.fps_base

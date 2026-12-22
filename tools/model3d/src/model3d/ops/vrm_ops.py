@@ -70,7 +70,7 @@ def motion_rig(inputs, parameters, outputs, context):
 
 
 APPLY_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "vrm_apply_motion.py"
-APPLY_PARAMETERS = {"blender", "addons", "blender_extensions", "fps", "armature", "timeout"}
+APPLY_PARAMETERS = {"blender", "addons", "blender_extensions", "fps", "armature", "source_armature", "timeout"}
 
 
 @register("vrm.apply_motion", inputs=("character", "motion", "bone_map"), outputs=("blend", "report"), cacheable=False,
@@ -91,6 +91,10 @@ def apply_motion(inputs, parameters, outputs, context):
         args += ["--fps", repr(float(fps))]
     if armature:
         args += ["--armature", armature]
+    if parameters.get("source_armature") is not None:
+        if not isinstance(parameters["source_armature"], str) or not parameters["source_armature"]:
+            raise ToolError(f"vrm.apply_motion の source_armature は名前（空でない文字列）にしてください: {parameters['source_armature']!r}")
+        args += ["--source-armature", parameters["source_armature"]]
     record = launcher.run_blender(blender, APPLY_SCRIPT, None, args, log=Path(context.step_dir) / "blender.log",
                                   timeout=_timeout(parameters), addons=addons, extensions=extensions)
     report = read_json(outputs["report"])
