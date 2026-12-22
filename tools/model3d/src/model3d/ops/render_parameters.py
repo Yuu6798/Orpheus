@@ -1,5 +1,6 @@
 """ステージとパス別描画。セクション間の依存を検出し、ファイル・時系列の整合は操作側で検証する。"""
 
+from .output_settings import schemas as output_schemas
 from .parameter_schema import (
     BLENDER,
     COUNT,
@@ -76,6 +77,7 @@ STAGE = obj(
         ),
         "background": nullable(BACKGROUND),
         "push": nullable(array(PUSH, minItems=1, uniqueItems=True)),
+        **output_schemas(),
     },
     **when(has("background"), has("stage", has("enabled", {"const": False}))),
 )

@@ -135,7 +135,8 @@ VRM Add-on で動かす。今ある Blender の工程は 4.5.15 で確かめた�
 - EEVEE の名前は `BLENDER_EEVEE`（4.2〜4.5 は `BLENDER_EEVEE_NEXT`。5.2.4 で `BLENDER_EEVEE_NEXT` を入れると TypeError）。
 - 合成は `scene.compositing_node_group`（`scene.node_tree` は無い）。
 - アクションの F カーブは層（`layers` → `strips` → `channelbags`）からだけ読める（`Action.fcurves` は無い）。
-- `render.stage` は、5.x では舞台を組む前に止まる（EEVEE の名前と合成の API が変わったため。描き方は 4.5.15 でだけ確かめた）。
+- `render.stage` は、4.5 と 5.x のどちらでも描ける（EEVEE の名前と合成の API の違いは工程が吸収する）。ただし同じ .blend でも、床の反射などで
+  絵は変わる（[版による絵の差](stage.md#blender-の版エンジン書き出し)）。1 つの作品の中では版を替えない。
   5.2 で舞台ごと描くときは `render.show`（[演出版を 1 回で描く](show.md#演出版を-1-回で描くrendershow)）、要素別に描くときは簡易描画の `render.passes`（[要素別に描く](passes.md#要素別に描く)）を使う（どちらも 5.2.4 で確かめた）。
 
 短尺の VRM ダンス制作では、`motion.retarget`・`motion.ground_feet`・`motion.push_hands`・`motion.twist_split` に 4.5.15 を使い、

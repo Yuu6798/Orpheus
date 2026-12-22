@@ -254,10 +254,10 @@ def test_blender_script_command_takes_addon_and_extensions(tmp_path):
     assert code == 0 and result["addons"][0]["version"] == "4.10.5" and result["extensions"] == str(extensions.resolve())
 
 
-def test_stage_render_stops_on_blender_5_before_building_the_stage():
+def test_stage_render_accepts_4_5_and_5_x_and_stops_before_eevee_next():
     from model3d.blender_adapter import stage_render
     assert stage_render.version_problem((4, 5, 15)) is None
-    assert "5.2.4" in stage_render.version_problem((5, 2, 4)) and "4.5.15" in stage_render.version_problem((5, 0, 0))
+    assert stage_render.version_problem((5, 2, 4)) is None and "4.1.1" in stage_render.version_problem((4, 1, 1))
 
 
 def test_blender_launcher_runs_a_stand_in_and_records_version(tmp_path):

@@ -3,7 +3,16 @@
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, resolve_path, sha256
-from . import StepResult, execution, lighting_parameters, number, plan_parameters, register, require
+from . import (
+    StepResult,
+    execution,
+    lighting_parameters,
+    number,
+    output_settings,
+    plan_parameters,
+    register,
+    require,
+)
 from .parameter_schema import parameters
 
 
@@ -37,7 +46,7 @@ def plan_lights(inputs, parameters, outputs, context):
 
 SHOW_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "show_render.py"
 SHOW_PARAMETERS = {"blender", "timeout", "resolution", "samples", "raytracing", "shadows", "view_transform", "camera", "motion_blur",
-                   "cuts", "lights", "ambient", "world", "bloom", "expressions", "only", "links", "shadow", "exposure", "volumetric", "frames_dir"}
+                   "cuts", "lights", "ambient", "world", "bloom", "expressions", "only", "links", "shadow", "exposure", "volumetric", "frames_dir"} | output_settings.KEYS
 CAMERA_KEYS = {"sensor_height", "clip"}
 SHADOW_KEYS = {"pool_size", "resolution_scale", "overflow"}
 OVERFLOW = ("fail", "warn")
@@ -73,7 +82,7 @@ def _section(parameters, key, allowed):
 
 def _show_settings(parameters, recipe_dir=None):
     """render.show の設定を確かめる。省いたものは書かない（Blender の側の既定で埋める）。"""
-    s = {}
+    s = output_settings.read(parameters)
     if "resolution" in parameters:
         res = parameters["resolution"]
         if not isinstance(res, list) or len(res) != 2 or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 1 for v in res):
@@ -387,7 +396,7 @@ def show_manifest(report, frames_dir):
 
 @register("render.show", inputs=("blend", "cameras", "lights", "hooks", "hook_config"), outputs=("frames", "report"), cacheable=False,
           capability={**execution.BLENDER_SHOW, **parameters(lighting_parameters.SHOW)},
-          summary="演出版を、Blender 5.x の EEVEE で 1 回でコマごとに PNG に描く（3 作目の VRM のダンスの演出版の描き方）。カメラ"
+          summary="演出版を、Blender 5.x の EEVEE（engine で Cycles）で 1 回でコマごとに PNG に描く（3 作目の VRM のダンスの演出版の描き方）。output で 16 bit の PNG と、パス・AOV・Cryptomatte 入りの多層の EXR も書く。カメラ"
                   "（cameras。model3d-cameras/0.1）は全部のコマをキーにして置き、カットの最後のキー（cuts の 1 つ前のコマ）を止めるので、"
                   "動きのぶれ（motion_blur。コマから後ろ）がカットをまたがない。fstop と focus_m のコマは被写界深度。光の値"
                   "（lights。plan.lights の model3d-light-track/0.1）で、名前で指した光の強さと色、look.lit の塗りのまわりの明るさ"
@@ -501,8 +510,11 @@ def show_render(inputs, parameters, outputs, context):
         _update_overflow_marks(frames_dir, rewrite)
         overflow["reused"] = resume["reused_overflow"]   # 前の描画であふれたまま、とばしたコマの数（warn のときだけ 0 でない）
     report["shadow_overflow"] = overflow
-    atomic_json(outputs["report"], report)
     manifest = show_manifest(report, frames_dir)
+    exr = (settings.get("output") or {}).get("exr")
+    if exr is not None:
+        report["exr"] = output_settings.exr_manifest(manifest["frames"], frames_dir, exr)
+    atomic_json(outputs["report"], report)
     atomic_json(outputs["frames"], manifest)
     if overflow["lines"] and overflow["action"] == "fail":
         worst = f"（いちばん大きい 必要 / 上限: {overflow['worst'][0]} / {overflow['worst'][1]}）" if overflow["worst"] else ""

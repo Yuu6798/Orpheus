@@ -1,5 +1,6 @@
 """トゥーン、照明とショーの描画。材質・画像の実在は描画前の個別検査に任せる。"""
 
+from .output_settings import schemas as output_schemas
 from .parameter_schema import (
     BLENDER,
     COUNT,
@@ -221,5 +222,6 @@ SHOW = obj(
         "only": nullable(FRAMES),
         "links": nullable(array(LINK, uniqueItems=True)),
         "frames_dir": nullable(TEXT),
+        **output_schemas(),
     }
 )

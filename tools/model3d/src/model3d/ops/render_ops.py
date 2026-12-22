@@ -5,12 +5,12 @@ import math
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, resolve_path, sha256
-from . import StepResult, execution, number, register, render_parameters, require
+from . import StepResult, execution, number, output_settings, register, render_parameters, require
 from .parameter_schema import parameters
 
 RENDER_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "stage_render.py"
 RENDER_PARAMETERS = {"blender", "resolution", "samples", "raytracing", "bloom", "bone_prefix", "fps", "camera", "outline", "stage",
-                     "background", "push", "frames_dir", "only", "timeout"}
+                     "background", "push", "frames_dir", "only", "timeout"} | output_settings.KEYS
 PUSH_KEYS = {"meshes", "colliders", "groups", "smooth", "outlines", "recheck"}
 CAMERA_KEYS = {"sensor_height", "lens", "az", "dist", "height", "aim", "follow", "follow_sigma"}
 OUTLINE_KEYS = {"line_px", "reference_height", "scale"}
@@ -102,7 +102,7 @@ def _render_settings(parameters):
                 or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 1 for v in only)):
             raise ToolError(f"only は描くコマの T（1 以上の整数、重ならない）の並びにしてください: {only!r}")
         s["only"] = only
-    return {**s, "camera": c, "outline": o, "stage": st}
+    return {**s, **output_settings.read(parameters), "camera": c, "outline": o, "stage": st}
 
 
 def _names(value, key):
@@ -206,7 +206,7 @@ def _stage_files(track, frames_dir, only):
 @register("render.stage", inputs=("blend", "track"), outputs=("frames", "report"), cacheable=False,
           capability={**execution.BLENDER, **parameters(render_parameters.STAGE)},
           summary="塗りと輪郭線を付けたキャラ（blend）を、舞台（床・LED の壁・トラス・光の柱）と 4 つのスポットの中で、コマごとに "
-                  "PNG に描く（Blender の EEVEE）。トラック（model3d-stage-track/0.1）があれば、そのコマの並びとカメラ・舞台・光・"
+                  "PNG に描く（Blender の EEVEE。4.5 と 5.x。engine で Cycles）。output で 16 bit の PNG と、パス・AOV・Cryptomatte 入りの多層の EXR も書く。トラック（model3d-stage-track/0.1）があれば、そのコマの並びとカメラ・舞台・光・"
                   "塗りの値で、無ければシーンの全コマを腰を追う正面のカメラと動かない光で描く。輪郭線の太さはカメラの距離で"
                   "画面の上の太さにそろえる。舞台を切って background で緑背景か透けにも描ける。push で、描く直前に帯などの頂点を"
                   "当たり（閉じたメッシュ）の外へ出す。描いたコマはとばす（続きから描ける）。とばせるのは、フォルダの入力の控え"
@@ -259,6 +259,10 @@ def stage_render(inputs, parameters, outputs, context):
         render_inputs.claim(frames_dir, key, [frame_name(T) for T in report.get("rendered") or []])
     manifest = frames_manifest(report, frames_dir)
     atomic_json(outputs["frames"], manifest)
+    exr = (settings.get("output") or {}).get("exr")
+    if exr is not None:
+        report["exr"] = output_settings.exr_manifest(manifest["frames"], frames_dir, exr)
+        atomic_json(outputs["report"], report)
     observation = {"kind": "stage_render", "exit_code": record["exit_code"], "seconds": record["seconds"],
                    "blender_version": record["blender_version"], "planned": len(report["planned"]),
                    "rendered": len(report.get("rendered") or []), "skipped_existing": len(report.get("skipped_existing") or []),
@@ -266,6 +270,8 @@ def stage_render(inputs, parameters, outputs, context):
                    "inputs": {"key": render_inputs.key_id(key), "kept": kept}}
     if report.get("push"):
         observation["push_max_mm"] = report["push"].get("max_mm")
+    if exr is not None:
+        observation["exr"] = {"frames": len(report["exr"]["frames"]), "missing": report["exr"]["missing"], "layers": report["exr"]["layers"]}
     return StepResult(observations=[observation])
 
 

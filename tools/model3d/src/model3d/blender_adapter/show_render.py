@@ -46,11 +46,12 @@ import sys
 import time
 
 try:   # パッケージとして読むとき（テスト）
-    from . import face_sheet, pass_render, toon_look
+    from . import face_sheet, pass_render, render_output, toon_look
 except ImportError:   # Blender が台本として動かすとき
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import face_sheet
     import pass_render
+    import render_output
     import toon_look
 
 DEFAULTS = {
@@ -64,6 +65,7 @@ DEFAULTS = {
     "exposure": None,
     "volumetric": {"tile_size": None, "samples": None, "start": None, "end": None, "shadows": None, "shadow_samples": None},
     "cuts": [], "lights": {}, "ambient": None, "world": None, "bloom": None, "expressions": None, "only": None, "links": [],
+    "engine": "eevee", "cycles": None, "output": None,
 }
 CHARACTER = "character"                                  # links で、踊り手（.blend にもとからある、描画に出るメッシュ）を指す名前
 LINK_KEYS = {"lights", "receivers", "exclude", "blockers"}
@@ -102,6 +104,7 @@ def merged(settings):
     out = {**DEFAULTS, **{k: v for k, v in settings.items() if k not in SECTIONS}}
     for key in SECTIONS:
         out[key] = {**DEFAULTS[key], **settings.get(key, {})}
+    out["output"] = render_output.merged_output(out["output"])
     return out
 
 
@@ -335,7 +338,7 @@ def version_problem(version):
     """この描き方が動かない Blender の版なら、その理由（5.x の EEVEE の名前と合成の API で書いた。5.2.4 で確かめた）。"""
     if tuple(version[:2]) < (5, 0):
         return (f"render.show は Blender 5.x の描き方で、Blender {'.'.join(str(v) for v in version[:3])} では動きません"
-                "（4.x の描き方は render.stage）")
+                "（4.x で描けるのは render.stage）")
     return None
 
 
@@ -385,6 +388,7 @@ def main(argv=None):
     sc = bpy.context.scene
     unit = float(sc.unit_settings.scale_length)
     width, height = settings["resolution"]
+    engine = {"engine": "BLENDER_EEVEE"}
     sc.render.engine = "BLENDER_EEVEE"
     sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = width, height, 100
     groups = (("display", sc.display_settings, DISPLAY_FIXED), ("render", sc.render, RENDER_FIXED),
@@ -394,6 +398,8 @@ def main(argv=None):
     for key, target, _ in groups:
         for name, (_, value) in render_changes[key].items():
             setattr(target, name, value)
+    if settings["output"]["png_depth"] != 8:
+        sc.render.image_settings.color_depth = str(settings["output"]["png_depth"])
     sc.view_settings.view_transform = settings["view_transform"]
     render_changes["view"] = face_sheet.setting_changes({name: getattr(sc.view_settings, name) for name in VIEW_FIXED}, VIEW_FIXED)
     for name, (_, value) in render_changes["view"].items():
@@ -451,6 +457,8 @@ def main(argv=None):
             raise SystemExit(f"lights の光の物体がありません: {name}")
         lights[name] = ob
     links = apply_links(bpy, settings["links"], character) if settings["links"] else []
+    if settings["engine"] == "cycles":                   # 舞台の材質も、Cycles で描けるかを確かめる（build の後）
+        engine = render_output.use_engine(bpy, sc, "cycles", settings["cycles"])
     expressions = settings["expressions"]
     fps = record.get("fps") or sc.render.fps / sc.render.fps_base
     shape_targets, key_report = [], {}
@@ -562,30 +570,29 @@ def main(argv=None):
 
     # ---- にじみ（合成。Blender 5.x は scene.compositing_node_group） ----
     if settings["bloom"] is not None:
-        comp = bpy.data.node_groups.new("model3d_show_bloom", "CompositorNodeTree")
-        comp.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
-        layers = comp.nodes.new("CompositorNodeRLayers")
+        comp, layers, finish = render_output.start_compositor(bpy, sc, "model3d_show_bloom")
         glare = comp.nodes.new("CompositorNodeGlare")
-        out = comp.nodes.new("NodeGroupOutput")
         glare.inputs["Type"].default_value = "Bloom"
         for key, socket in BLOOM.items():
             if key in settings["bloom"]:
                 glare.inputs[socket].default_value = settings["bloom"][key]
         comp.links.new(layers.outputs["Image"], glare.inputs["Image"])
-        comp.links.new(glare.outputs["Image"], out.inputs[0])
-        sc.compositing_node_group = comp
-        sc.render.use_compositing = True
+        finish(glare.outputs["Image"])
     else:
         render_changes["render"].update(face_sheet.setting_changes({"use_compositing": sc.render.use_compositing},
                                                                     {"use_compositing": False}))
         sc.render.use_compositing = False
+    exr = settings["output"]["exr"]
+    if exr is not None:
+        engine["exr"] = render_output.prepare_exr(bpy, sc, exr)
 
     os.makedirs(a.frames_dir, exist_ok=True)
     off = set(blur["off"])
     rendered, blurred, dof_frames, existing = [], [], [], []
     began = time.time()
     for T, f in plan:
-        if a.skip_existing and os.path.exists(os.path.join(a.frames_dir, frame_name(T))):
+        target = os.path.join(a.frames_dir, frame_name(T))
+        if a.skip_existing and os.path.exists(target) and (exr is None or os.path.exists(render_output.exr_name(target))):
             existing.append(T)                           # 続きから描く: もうあるコマはとばす（フックの frame も呼ばない）
             continue
         sc.frame_set(f)
@@ -625,14 +632,14 @@ def main(argv=None):
             ctx.T, ctx.f, ctx.t, ctx.values = T, f, (T - 1) / fps, values
             ctx.camera = {**frame, "position": [M[0][3], M[1][3], M[2][3]]}
             hooks.frame(ctx)
-        sc.render.filepath = os.path.join(a.frames_dir, frame_name(T))
-        bpy.ops.render.render(write_still=True)
+        sc.render.filepath = target
+        render_output.write_frame(bpy, sc, target, exr)
         rendered.append(T)
         print(f"T {T} f {f} {time.time() - began:.1f}s", flush=True)
     seconds = time.time() - began
     report = {"schema_version": "model3d-show-render/0.1", "blender": bpy.app.version_string,
               "planned": [{"T": T, "f": f} for T, f in plan], "rendered": rendered, "skipped_existing": existing, "fps": fps, "resolution": [width, height],
-              "scale_length": unit, "engine": sc.render.engine, "samples": settings["samples"],
+              "scale_length": unit, "engine": sc.render.engine, "engine_settings": engine, "samples": settings["samples"],
               "camera": {"keys": len(rows), "curves": curves, "held": sorted(held), "sensor_height_mm": sensor, "shift_keys": shifts,
                          "dof_frames": len(dof_frames)},
               "motion_blur": {"shutter": blur["shutter"], "steps": blur["steps"], "position": "START", "frames": len(blurred),

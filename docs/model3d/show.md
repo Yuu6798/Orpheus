@@ -14,7 +14,7 @@
 
 ## 演出版を 1 回で描く（`render.show`）
 
-`render.show`（blend, cameras [, lights, hooks] → frames, report）は、演出版を Blender 5.x の EEVEE で 1 回でコマごとに PNG に描く。3 作目の VRM のダンスの演出版（リポジトリ外の台本。Blender 5.2 の EEVEE で、舞台・光・カメラ・塗りを 1 回で描いた）の描き方を移した。2 作目の演出版の、要素に分けて描いて外で重ねる描き方（`render.passes` と `mv dance passes`）と並ぶ、もう 1 つの描き方。`render.stage`（4.5 の LED の舞台）は 5.x では止まるので、5.2 で舞台ごと描くときはこちらを使う。
+`render.show`（blend, cameras [, lights, hooks] → frames, report）は、演出版を Blender 5.x の EEVEE で 1 回でコマごとに PNG に描く。3 作目の VRM のダンスの演出版（リポジトリ外の台本。Blender 5.2 の EEVEE で、舞台・光・カメラ・塗りを 1 回で描いた）の描き方を移した。2 作目の演出版の、要素に分けて描いて外で重ねる描き方（`render.passes` と `mv dance passes`）と並ぶ、もう 1 つの描き方。`render.stage`（LED の決まった舞台）は 4.5 と 5.x で描ける。作品ごとの舞台・動きのぶれ・被写界深度が要るときはこちらを使う。フックは任意で、.blend に舞台と光があれば渡さなくてよい。
 
 **流れ**（レシピの工程）:
 1. `look.lit`: キャラの材質を、舞台の光の向きと色を受ける塗りに差し替える（[舞台の光を受ける塗り](stage.md#舞台の光を受ける塗りlooklit)）。

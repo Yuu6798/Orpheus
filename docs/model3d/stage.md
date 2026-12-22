@@ -344,6 +344,30 @@
     - 重み 1 の写しの頂点のうち脚の当たりの中にあるか離す量より近いものは、`recheck: false`（試作と同じ）の 0・108・35 から、0・11・12 に減った。
     - `recheck: false` は、今も試作の帯の直しと同じだった（シェイプキーの差 0）。
 
+## Blender の版・エンジン・書き出し
+
+`render.stage` と `render.show` に共通の設定。どれも省けば、これまでと同じ（EEVEE・8 bit の PNG）。
+
+- **版**: `render.stage` は Blender 4.2 以降（4.5.15 と 5.2.4 で描いて確かめた）、`render.show` は 5.x。
+- `engine`: `"eevee"`（既定）か `"cycles"`。Cycles は CPU で描く。`cycles` に `samples`（既定 128）・`denoise`（既定 false）・`seed`（既定 0。全コマ同じ種）・`max_bounces`（既定 12）。
+  - `look.toon`・`look.lit` の塗りは Shader to RGB を使い、Cycles では黒くなる。描く物の材質（入れ子のグループの中も）にあれば、描く前に止める。承知で描くなら `cycles.shader_to_rgb` を `"warn"` にする。
+- `output.png_depth`: 8（既定）か 16。
+- `output.exr`: コマごとに、PNG と同じ描画の結果から多層の OpenEXR（`f0001.exr`。線形）も書く。
+  - `depth`（16 が half、32 が float）、`codec`（ZIP・ZIPS・PIZ・RLE・NONE）。
+  - `passes`: z・normal・position・vector・mist・emit・environment・shadow・ambient_occlusion・diffuse_direct・diffuse_color・glossy_direct・glossy_color。transparent は EEVEE だけ、uv は Cycles だけ。
+  - `aovs`: `[{"name", "type": "color" か "value"}]`。材質の AOV Output の節の名前。どの材質にも書く節が無い名前は、黒い層になるので止める。
+  - `cryptomatte`: object・material・asset。`cryptomatte_levels` は 2〜16 の偶数（既定 6）。
+  - 書いた後、EXR の頭を読み、頼んだ層が無ければ工程を失敗にする。一覧（sha256・層の名前）は報告の `exr`。
+  - 続きから描くとき、PNG と EXR の両方があるコマだけをとばす。
+
+例: `{"output": {"png_depth": 16, "exr": {"passes": ["z", "normal"], "cryptomatte": ["object"]}}}`
+
+**確かめたこと**（2026-12-22、Windows、合成の人型、270×480・16 標本。実測）:
+- 4.5.15 では、版の対応を入れる前の台本と 2 コマが画素まで同じ。
+- 4.5.15 と 5.2.4 の差は、舞台ありで平均 1.8/255・最大 73/255（約 2 割の画素が 4/255 を超える）。差は床の反射に集まり（床の側の平均 3.6/255）、壁と人物の側は平均 0.24/255・最大 27/255。版をまたいだ再現一致はしない。
+- 両方の版で、16 bit の PNG、EXR（z・normal・emit・AOV・Cryptomatte）、Cycles、Shader to RGB の停止、書く節の無い AOV の停止を確かめた。
+- `render.show` は、フックなしで合成の 24 コマを通して描いた（動きのぶれあり）。2 回描くと 22 コマは同じ、2 コマは最大 1/255 違った。実際の作品の全尺では測っていない。
+
 ## 箱の部屋
 
 `render.box_room` は、1 枚の背景の絵を、基準のカメラから床と奥の壁に投影して張った「箱の部屋」をキャラの .blend に足す。基準のカメラから見ると絵と同じ画になり、カメラが動くと床と壁がずれて奥行きが出る。リポジトリ外の 2 作目の VRM のダンスで、2D の再現版の部屋（2D の完成版と同じ横長の背景の絵）を作った台本を移した。
