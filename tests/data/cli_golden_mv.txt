@@ -2416,7 +2416,7 @@ options:
   -h, --help            show this help message and exit
   --key FRAME X Y WIDTH ANGLE
                         印。コマ番号（0 始まり）、口角の中点、口幅（画素）、反時計回りの角度。複数可
-  --keys KEYS           印の JSON（[[コマ, x, y, 幅, 角度], …] か、既にある track）
+  --keys KEYS           印の JSON（[[コマ, x, y, 幅, 角度], …] か、既にある track。この道具の track は人の印 marked_frames のコマだけを使う）
   --cut FRAME           カットの最初のコマ（明るさの近いカットは自動では切れない）
   --out OUT             書き出す track の JSON（新しいファイル）
 ---- arguments
