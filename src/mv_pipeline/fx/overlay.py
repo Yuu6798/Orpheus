@@ -20,6 +20,9 @@ fx の共通の書き出し（render.write_video。BT.709・tv・yuv420p の式�
 - run（<out>/<run_id>/）に overlay.mp4・manifest.json・render.log を残し、index.json（台帳）に key → run_id を登録する。
   key は土台・各レイヤーの全コマ・音声の sha256 と設定から作る。同じ入力で成功済みなら再利用する（--force で作り直す）。
   manifest の overlay の欄は fx_overlay.schema.json（fx-overlay/0.2。contracts/ の外）で検証してから書く。
+- 土台なし（transparent）: 背景を透明のまま、アルファつきの形式（prores-4444・vp9-alpha）へ書く。同じ重ねを黒と白の上で計算し、
+  その差からアルファを、黒の上の値から色を求める（別の画の上に straight α で重ねると、直に重ねたものと同じになる。光彩のように
+  下の画を明るくする仕上げは、下の画に依らない 1 つのアルファで近似する）。
 - 最後に probe.check_video（technical_pass）を通す。通らなければ run は failed。
 
 書き出しは fx の render（cv2 を import する）にあるので fx extra が要る。style と resize も cv2 を使う。
@@ -77,6 +80,13 @@ def _is_image(path):
 def _image_size(path):
     with Image.open(path) as image:
         return image.size
+
+
+def transparent_base(size, fps):
+    """土台なし（背景は透明のまま）の土台の記録。"""
+    if fps is None:
+        raise PipelineError("--transparent のときは --fps を指定してください")
+    return {"kind": "transparent", "path": "", "sha256": hashlib.sha256(b"").hexdigest(), "size": [int(v) for v in size], "fps": float(fps), "frames": None}
 
 
 def describe_base(path, fps=None):
@@ -273,6 +283,10 @@ def _base_frames(base, n_frames, first=0):
         for _ in range(n_frames):
             yield still
         return
+    if base["kind"] == "transparent":
+        for _ in range(n_frames):
+            yield np.zeros((base["size"][1], base["size"][0], 3), np.uint8)
+        return
     reader = _VideoReader(base["path"], base["size"], "rgb24", base.get("matrix"), start=first)
     try:
         for _ in range(n_frames):
@@ -407,13 +421,25 @@ def opacity_at(layer, index, fps):
     return _opacity(layer["kind"], layer["options"], index / fps if layer["kind"] == "image" else 0.0)
 
 
+def _transparent(active, shape):
+    """重ねるものだけの (H, W, 4)（uint16、straight α）。黒の上 B = α·色、白の上 W = B + 255·(1 − α) から α と色を解く。"""
+    black, white = np.zeros(shape, np.float32), np.full(shape, 255, np.float32)
+    for item, opacity in active:
+        black, white = apply_prepared(black, item, opacity, inplace=True), apply_prepared(white, item, opacity, inplace=True)
+    alpha = np.clip(1.0 - (white - black).mean(-1, keepdims=True) / 255.0, 0.0, 1.0)
+    alpha = np.where(alpha < 1.0 / 65535.0, np.float32(0), alpha)
+    color = np.clip(black / np.maximum(alpha, np.float32(1.0 / 65535.0)), 0, 255) * (alpha > 0)
+    return (np.concatenate([color / 255.0, alpha], -1) * np.float32(65535.0) + np.float32(0.5)).astype(np.uint16)
+
+
 def frames(base, layers, n_frames, progress=None, first=0):
     """合成したコマを first コマ目から順に返す（n_frames は全体のコマ数）。仕上げ・不透明度・premultiplied・画像のレイヤーが無ければ 0.1 と同じ式で、
     あれば表示用の値の float で全部のレイヤーを重ねてから 1 回だけ四捨五入する。
 
     1 枚の画像（image）レイヤーは描画前に仕上げと有効範囲（ROI）を 1 回だけ事前計算して使い回す。"""
     size, fps = base["size"], base.get("fps")         # fps は 1 枚の画像のレイヤーの時刻にだけ使う
-    simple = all(plain(layer) for layer in layers)
+    clear = base["kind"] == "transparent"
+    simple = not clear and all(plain(layer) for layer in layers)
     scale = min(size) / 1080.0                       # 長さは出力の短い辺を 1080 としたときの画素
     prepared = [None] * len(layers)
     sources = []
@@ -455,7 +481,9 @@ def frames(base, layers, n_frames, progress=None, first=0):
                         item = prepare_layer(rgba, layer["options"], scale)
                         if item is not None:
                             active.append((item, opacity))
-                if not active:
+                if clear:
+                    yield _transparent(active, under.shape)
+                elif not active:
                     yield under
                 else:
                     image = under.astype(np.float32)
@@ -499,11 +527,12 @@ def _meter(say, total):
 
 
 def run_overlay(base_path, layer_paths, audio_path=None, out=None, fps=None, crf=DEFAULT_CRF, force=False, progress=None, quiet=False,
-                layers_file=None, frames_count=None, *, jobs=1, reuse_shots=False, encoding=None):
+                layers_file=None, frames_count=None, *, jobs=1, reuse_shots=False, encoding=None, transparent=False, size=None):
     """土台にレイヤーを重ねて overlay.mp4 を書き、run と index に記録する。CLI が stdout に出す要約を返す。
 
     layer_paths（`--layer`。設定なし）か layers_file（`--layers`。fx-overlay-layers/0.1）のどちらか。frames_count は `--frames`。
-    jobs・reuse_shots は segments.py（画素は変わらない）、encoding は encode_formats の設定。"""
+    jobs・reuse_shots は segments.py（画素は変わらない）、encoding は encode_formats の設定。
+    transparent なら土台なし（base_path は None、size は出力の (幅, 高さ)。既定は最初のレイヤーの寸法）で、アルファつきの形式へ書く。"""
     from .. import encode_formats
     from . import outputs, overlay_segments, segments
     began = time.monotonic()
@@ -513,8 +542,17 @@ def run_overlay(base_path, layer_paths, audio_path=None, out=None, fps=None, crf
     entries = load_layers(layers_file) if layers_file is not None else [(p, None) for p in layer_paths]
     if not entries:
         raise PipelineError("--layer か --layers を指定してください")
-    base = describe_base(base_path, fps)
+    if transparent == (base_path is not None):
+        raise PipelineError("--base か --transparent のどちらか 1 つを指定してください")
+    output = encode_formats.resolve(encoding)
+    if transparent and (output is None or not output.form.alpha):
+        raise PipelineError("--transparent はアルファつきの形式が要ります。--format prores-4444 か --format vp9-alpha を指定してください")
+    if transparent and (jobs not in (None, 1) or reuse_shots):
+        raise PipelineError("--transparent は --jobs・--reuse-shots と一緒に使えません")
+    if size is not None and not transparent:
+        raise PipelineError("--size は --transparent のときだけ使えます（土台があるときは土台の寸法）")
     layers = [describe_layer(p, options) for p, options in entries]
+    base = transparent_base(size or layers[0]["size"], fps) if transparent else describe_base(base_path, fps)
     audio = describe_audio(audio_path)
     size, fps, n_frames = resolve(base, layers, base["fps"], frames_count)
     layers = [select_frames(layer, n_frames) for layer in layers]
@@ -524,11 +562,10 @@ def run_overlay(base_path, layer_paths, audio_path=None, out=None, fps=None, crf
     record = {"schema_version": SCHEMA_VERSION, "base": base, "layers": layers, "audio": audio,
               "settings": {"fps": fps, "crf": crf, "size": list(size), "frames": n_frames, "blend": "srgb"}}
     _validate(record)
-    output = encode_formats.resolve(encoding)
     # 重ねる式や読み方（この package のコード）が変われば key も変わる（古い絵を再利用しない）
     key = runs.content_key_for("overlay", {"record": record, "engine": {"version": SCHEMA_VERSION, "fingerprint": drawing("overlay")},
                                            "libraries": _libraries(), **({} if output is None else {"encoding": output.record()})})
-    out = (Path(out) if out else Path(base_path).resolve().parent / "overlay_runs").resolve()
+    out = (Path(out) if out else Path(base_path or entries[0][0]).resolve().parent / "overlay_runs").resolve()
     with runs.Session(out, key, "overlay", "render.log", say=say, tag="[overlay]", force=force) as session:
         if session.reused:
             return _summarize(session.reused_dir, session.reused, reused=True, began=began)

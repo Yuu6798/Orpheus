@@ -7,7 +7,9 @@ from . import _encoding, _progress, _render_options, _require_fx
 def _overlay_parser(commands):
     """透過レイヤーの重ね合わせ（docs/fx.md の overlay）。`project` 引数を持たず、project_lock も通らない。書き出しが fx の render にあるので fx extra が要る。"""
     overlay = commands.add_parser("overlay", help="experimental: composite transparent layers (PNG sequences / alpha video) over a base and encode")
-    overlay.add_argument("--base", type=Path, required=True, help="base image or video")
+    overlay.add_argument("--base", type=Path, help="base image or video (or --transparent)")
+    overlay.add_argument("--transparent", action="store_true", help="no base: keep the background transparent (needs --fps and an alpha --format)")
+    overlay.add_argument("--size", type=int, nargs=2, metavar=("W", "H"), help="output size with --transparent (default: the first layer's size)")
     overlay.add_argument("--layer", type=Path, action="append", default=[],
                          help="PNG sequence folder or alpha video; repeatable, bottom to top")
     overlay.add_argument("--layers", type=Path,
@@ -27,4 +29,5 @@ def overlay_command(args):
     from ..fx import overlay
     return overlay.run_overlay(args.base, args.layer, args.audio, args.out, args.fps, args.crf, args.force, _progress, args.quiet,
                                layers_file=args.layers, frames_count=args.frames,
-                               jobs=args.jobs, reuse_shots=args.reuse_shots, encoding=_encoding(args))
+                               jobs=args.jobs, reuse_shots=args.reuse_shots, encoding=_encoding(args),
+                               transparent=args.transparent, size=args.size)

@@ -373,7 +373,7 @@
     },
     "color_three": {"oneOf": [{"type": "number", "minimum": -4, "maximum": 8}, {"type": "array", "items": {"type": "number", "minimum": -4, "maximum": 8}, "minItems": 3, "maxItems": 3}]},
     "color_positive": {"oneOf": [{"type": "number", "minimum": 0.05, "maximum": 8}, {"type": "array", "items": {"type": "number", "minimum": 0.05, "maximum": 8}, "minItems": 3, "maxItems": 3}]},
-    "color_points": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/point"}},
+    "color_points": {"type": "array", "minItems": 2, "items": {"type": "array", "prefixItems": [{"$ref": "#/$defs/unit"}, {"$ref": "#/$defs/unit"}], "minItems": 2, "maxItems": 2}},
     "look_color": {
       "type": "object",
       "required": ["op"],

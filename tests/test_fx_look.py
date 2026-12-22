@@ -778,3 +778,21 @@ def test_e2e_demo_look_renders_with_technical_pass_and_records_the_look(tmp_path
     assert manifest["look"] == "applied" and manifest["warnings"] == []
     assert all("look" in item["features"] for item in manifest["variants"].values())
     assert manifest["variants"]["both"]["checks"]["failures"] == [] and manifest["grid"]["technical_pass"] is True
+
+
+def test_look_definitions_do_not_replace_the_definitions_of_the_other_schemas():
+    """dance と fx-timeline は look の $defs を自分のスキーマへ足す。同じ名前の別の定義があると、ほかの欄の検証まで変わってしまう。"""
+    import json
+    from pathlib import Path
+
+    from mv_pipeline.fx import mixdown
+    from mv_pipeline.fx import spec as fxspec
+    source = Path(fxspec.__file__).parents[1]
+    look = fxspec.look_schema()["defs"]
+    timeline = {**fxspec.shared_defs(("emitter", "bloom", "echo", "interpolate", "ease", "vec2", "keyed_value")), **mixdown.schema()["$defs"]}
+    paths = [*(source / "dance").glob("*.schema.json"), *(source / "fx").glob("fx_timeline*.schema.json")]
+    assert len(paths) > 5
+    for path in paths:
+        own = json.loads(path.read_text(encoding="utf-8")).get("$defs", {})
+        added = look if path.parent.name == "dance" else {**look, **timeline}
+        assert [name for name in own if name in added and own[name] != added[name]] == [], path.name
