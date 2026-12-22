@@ -51,11 +51,32 @@ def test_python_distribution_explains_source_only_features(monkeypatch, tmp_path
     assert result["status"] == "fail" and "pnpm" in result["reason"]
 
 
-def test_ffprobe_override_works_without_node(monkeypatch, tmp_path):
-    monkeypatch.setattr(media, "REPO", tmp_path)
-    monkeypatch.setattr(media.shutil, "which", lambda name: None)
-    assert media._ffprobe_cached("my-ffprobe", None, str(tmp_path)) == ("my-ffprobe", False)
+def test_media_probe_needs_neither_node_nor_ffprobe(monkeypatch, tmp_path):
+    monkeypatch.delenv("ORPHEUS_FFPROBE", raising=False)
+    monkeypatch.setenv("ORPHEUS_NODE", str(tmp_path / "no-node"))
+    video = tmp_path / "a.mp4"
+    media.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "testsrc=s=64x48:r=30000/1001:d=2", "-f", "lavfi",
+               "-i", "sine=r=44100:d=2.013", "-ac", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", video])
+    monkeypatch.setenv("PATH", str(tmp_path))
+    picture, sound = media.probe(video)["streams"]
+    # ffprobe 7.1 で同じ作り方の動画を調べた値
+    assert {k: picture[k] for k in ("codec_name", "width", "height", "avg_frame_rate", "nb_frames", "start_time", "duration", "pix_fmt")} == {
+        "codec_name": "h264", "width": 64, "height": 48, "avg_frame_rate": "30000/1001", "nb_frames": "60",
+        "start_time": "0.000000", "duration": "2.002000", "pix_fmt": "yuv420p"}
+    assert {k: sound[k] for k in ("codec_name", "sample_rate", "channels", "start_time", "duration")} == {
+        "codec_name": "aac", "sample_rate": "44100", "channels": 2, "start_time": "0.000000", "duration": "2.012993"}
+
+
+def test_ffprobe_is_used_only_when_named(monkeypatch):
+    calls = []
     monkeypatch.setenv("ORPHEUS_FFPROBE", "my-ffprobe")
-    assert media.ffprobe() == "my-ffprobe"
-    with pytest.raises(io.RecoveryError, match="ORPHEUS_FFPROBE"):
-        media._ffprobe_cached(None, None, str(tmp_path))
+    monkeypatch.setattr(media, "run", lambda argv, **kw: calls.append(argv[0]) or "{}")
+    assert media.probe("demo.wav") == {} and calls == ["my-ffprobe"]
+
+
+def test_media_probe_explains_an_unreadable_file(monkeypatch, tmp_path):
+    monkeypatch.delenv("ORPHEUS_FFPROBE", raising=False)
+    (tmp_path / "broken.mp4").write_bytes(b"not a movie")
+    with pytest.raises(io.RecoveryError, match="broken.mp4") as error:
+        media.probe(tmp_path / "broken.mp4")
+    assert error.value.recovery_inputs[0]["id"] == "media"
