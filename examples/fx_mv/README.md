@@ -16,7 +16,7 @@ uv run --no-sync python examples/fx_mv/run.py projects/fx-mv-example
 
 依存の導入後、例の実行には外部スキル・Node・ブラウザー・ネットワークは不要です。Remotion で歌詞層を描く場合はNode・Remotionの依存・ブラウザーとloopback通信を別途用意します。実素材での作り方は [公開レシピ](../../docs/recipes/lyric-mv.md) を参照してください。
 
-縦の同じ接続を確かめるには、別の出力先で `--width 180 --height 320` を付けます。全尺・原寸・欠番なしの外部PNGを無変形で重ねる範囲です。影・帯などはPNGに焼き、overlay側のstyle・拡縮・不透明度・時刻移動を使う経路まで確認済みとはしません。
+縦の同じ接続を確かめるには、別の出力先で `--width 180 --height 320` を付けます。全尺・原寸・欠番なしの外部PNGを無変形で重ねる範囲です。overlay 側で足す影・縁・光・板と一定の不透明度は `workflow check` でも使えますが、この例では通していません。拡縮・時刻移動・フェードは完了になりません。
 
 ## 出力
 
