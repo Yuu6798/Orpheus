@@ -7,6 +7,7 @@ from fx_synth import run_cli
 
 from mv_pipeline import media
 from mv_pipeline.audio import pcm
+from mv_pipeline.gate import lines
 from mv_pipeline.io import PipelineError, run_captured, sha256
 
 RATE = 48000
@@ -91,6 +92,19 @@ def test_the_grid_and_hits_read_compressed_sources(tmp_path, suffix, codec):
     # 圧縮は弱い打点を増減させるので、はっきりした打点だけを比べる
     a, b = ([hit["t"] for hit in hits.estimate(p)["onsets"] if hit["strength"] > 0.5] for p in (wav, encoded))
     assert len(a) == len(b) >= 14 and max(abs(x - y) for x, y in zip(a, b)) < 0.006
+
+
+@pytest.mark.parametrize("bits", [16, 24, 32])
+def test_the_written_wav_is_the_same_sound_for_gate_lines_without_soundfile(tmp_path, monkeypatch, bits):
+    """`mv audio wav` の既定は 24 bit。soundfile の無い環境でも `mv gate lines --vocals` がそのまま読める。"""
+    wav = source_wav(tmp_path / "a.wav")
+    pcm.run(wav, tmp_path / "b.wav", bits=bits)
+    direct = lines._read_audio(tmp_path / "b.wav") if pcm._soundfile() is not None else None
+    monkeypatch.setattr(pcm, "_soundfile", lambda: None)
+    samples, rate = lines._read_audio(tmp_path / "b.wav")
+    assert samples.dtype == np.float32 and samples.min() < -0.1 and samples.max() > 0.1
+    if direct is not None:
+        assert rate == direct[1] and np.array_equal(samples, direct[0])
 
 
 def test_the_standard_reader_path_does_not_need_soundfile(tmp_path, monkeypatch):
