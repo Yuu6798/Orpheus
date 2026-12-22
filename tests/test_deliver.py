@@ -835,8 +835,8 @@ def test_split_scripts_put_the_master_back(master, tmp_path, name, part, text_he
         commands.append([shell, "join_master.sh"])
     for command in commands:
         code, output = _run_script(command, parts)
-        assert (parts / name).read_bytes() == master.read_bytes(), output.decode("utf-8", "replace")
-        assert code == 0
+        assert code == 0, output.decode("utf-8", "replace")          # 落ちた理由は、スクリプトの出力にしか出ない
+        assert (parts / name).read_bytes() == master.read_bytes()
         (parts / name).unlink()
         assert {p.name for p in parts.iterdir()} == before          # 途中のファイルを残さない
     # 欠けた片と、書き換わった片

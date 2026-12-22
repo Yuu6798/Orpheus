@@ -38,7 +38,7 @@ uv run mv handoff check 元の絵.png 届いた絵.png --region 390,555,870,700 
 
 別の担当（Nano Banana 3 などの外部画像エンジン、または Gemini アプリ・Flow 等での手作業）へ依頼を渡し、返ってきた絵を同じ検査へ通すための入口。
 
-- **Orpheus 本体はネットワークを呼ばない**: 送るのは CLI の `--adapter` で明示した外部プログラムだけ。設定 JSON の `"sends_data": true` のときは `--allow-send` が無ければ起動しない（`mv inspect --vlm` と同じ決まり）。
+- **Orpheus 本体はネットワークを呼ばない**: 送るのは CLI の `--adapter` で明示した外部プログラムだけ。設定 JSON の `"sends_data": true` のときは `--allow-send` が無ければ起動しない（`mv inspect --vlm` と同じ決まり）。同梱の送信プログラム（`image_gemini.py`・`video_gemini_omni.py`）を `"sends_data": false` と書いた設定は断る。
 - **型**: `contracts/` の外（`image-job/0.1`・`image-job-request/0.1`・`image-job-result/0.1`）。
   - `request.json` には手元の絶対パスを入れない（ローカル元絵パスは `packet_local.json` に分離し、`request_sha256` がフォルダ移動に左右されないようにする）。
   - 入力 PNG はすべての仕事種別で画素データだけ書き直し、元画像の `tEXt` 等のメタデータを外へ出さない。
