@@ -43,6 +43,12 @@ import sys
 
 import numpy as np
 
+if __package__:
+    from . import secondary_rig
+else:  # Blender evaluates the adapter as a script.
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import secondary_rig
+
 DEFAULTS = {"f_root_hz": 3.2, "f_tip_hz": 1.1, "damping": 0.30, "bend": 0.12, "substeps": 8, "push": 0.3, "settle_s": 1.0,
             "target": "rest", "follow": [], "colliders": [], "links": []}
 
@@ -462,10 +468,8 @@ def main(argv=None):
         raise SystemExit(f"model は hair か ribbon: {model!r}")
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
     sc, vl = bpy.context.scene, bpy.context.view_layer
-    armatures = [o for o in bpy.data.objects if o.type == "ARMATURE"]
-    if not armatures:
-        raise SystemExit("アーマチュアがありません")
-    arm = armatures[0]
+    arm = secondary_rig.select_armature(vl, settings.get("armature"))
+    secondary_rig.check_action(arm, bpy.data.objects)
     bones, pb = arm.data.bones, arm.pose.bones
     frames = list(range(sc.frame_start, sc.frame_end + 1))
     fps = sc.render.fps / sc.render.fps_base
@@ -530,17 +534,17 @@ def main(argv=None):
         out = []
         if spec.get("objects"):
             for name in spec["objects"]:
-                o = bpy.data.objects.get(name)
-                if o is None or o.type != "MESH":
-                    raise SystemExit(f"当たりを作るメッシュがありません: {name}")
+                o = vl.objects.get(name)
+                if o is None or o.type != "MESH" or secondary_rig.other_rig(o, arm):
+                    raise SystemExit(f"対象の当たりを作るメッシュがありません: {name}")
                 co = np.zeros(len(o.data.vertices) * 3)
                 o.data.vertices.foreach_get("co", co)
                 m = to_arm @ np.array(o.matrix_world)
                 out.append(co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3])
         else:
             wanted = set(spec["bones"])
-            for o in bpy.data.objects:
-                if o.type != "MESH" or not rendered(o, sc.view_layers):   # レンダーに出さないメッシュ（コレクションで隠した衣装など）は選ばない
+            for o in vl.objects:
+                if o.type != "MESH" or secondary_rig.other_rig(o, arm) or not rendered(o, sc.view_layers):   # レンダーに出さないメッシュ（コレクションで隠した衣装など）は選ばない
                     continue
                 groups = {g.index: g.name for g in o.vertex_groups if g.name in bones}
                 if not groups:
@@ -701,7 +705,7 @@ def main(argv=None):
     keys = ["model", "target", "follow", "f_root_hz", "f_tip_hz", "damping", "substeps", "settle_s", "colliders"]
     keys += (["bend", "push", "links"] if model == "hair" else
              ["thigh", "fitted", "fit_margin_mm", "hips", "gravity", "lane", "over", "root_move_mm", "inelastic", "interp"])
-    report = {"schema_version": "model3d-spring-bones/0.1", "blender": bpy.app.version_string,
+    report = {"schema_version": "model3d-spring-bones/0.1", "blender": bpy.app.version_string, "armature": arm.name,
               "frames": [frames[0], frames[-1]], "fps": fps,
               "chains": [{"root": c[0], "bones": len(c), "parent": p} for c, p in zip(chains, parents)],
               "settings": {k: settings.get(k, model if k == "model" else None) for k in keys}, **extra_report,

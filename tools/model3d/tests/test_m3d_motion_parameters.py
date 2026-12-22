@@ -26,14 +26,15 @@ VALID = {
     "twist_split": {"frames": "-1:12"},
     "ground_feet": {"foot_objects": ["shoe"], "first_points_frame": 0},
     "push_hands": {"body_objects": ["body"], "gap_mm": 0},
-    "spring_bones": {**CHAIN, "links": [[0, 1]]},
+    "spring_bones": {**CHAIN, "armature": "Dancer", "links": [[0, 1]]},
     "ribbon_bones": {
         **CHAIN,
+        "armature": "Dancer",
         "follow": [{"bone": "Hips", "height_m": 0.2}],
         "thigh": THIGH,
         "fitted": [{"bones": ["a", "b"], "slices": [[0, 0.3, 1]]}],
     },
-    "sleeve_bones": {"sleeves": [{"bone": "sleeve", "follow": "hand"}]},
+    "sleeve_bones": {"armature": "Dancer", "sleeves": [{"bone": "sleeve", "follow": "hand"}]},
     "bone_path": {"bones": [], "points": POINTS, "frame_range": [2, 6]},
 }
 BAD = {
@@ -52,9 +53,9 @@ BAD = {
     "twist_split": [{"frames": "1,4"}, {"frames": "0:1:2"}],
     "ground_feet": [{"smooth_sigma_frames": 0}, {"foot_objects": []}],
     "push_hands": [{"passes": 0}, {"cap_mm": 0}],
-    "spring_bones": [{"chains": ["A", "A"]}, {"links": [[0, 0]]}, {"push": 0}],
-    "ribbon_bones": [{"target": "animation"}, {"follow": []}, {"thigh": {**THIGH, "span_m": 0}}],
-    "sleeve_bones": [{"sleeves": [{"bone": "hand"}]}, {"ratio": 1.1}],
+    "spring_bones": [{"armature": ""}, {"chains": ["A", "A"]}, {"links": [[0, 0]]}, {"push": 0}],
+    "ribbon_bones": [{"armature": None}, {"target": "animation"}, {"follow": []}, {"thigh": {**THIGH, "span_m": 0}}],
+    "sleeve_bones": [{"armature": 2}, {"sleeves": [{"bone": "hand"}]}, {"ratio": 1.1}],
     "bone_path": [{"points": None}, {"points": {"a": [{"bone": "Head", "point": "nose"}]}}, {"frame_range": [1]}],
 }
 KEYS = {

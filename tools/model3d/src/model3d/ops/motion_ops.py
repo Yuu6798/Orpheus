@@ -555,10 +555,24 @@ def push_hands(inputs, parameters, outputs, context):
 
 
 SPRING_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "spring_bones.py"
-SPRING_PARAMETERS = {"blender", "chains", "colliders", "links", "target", "follow", "f_root_hz", "f_tip_hz", "damping", "bend",
+SPRING_PARAMETERS = {"blender", "armature", "chains", "colliders", "links", "target", "follow", "f_root_hz", "f_tip_hz", "damping", "bend",
                      "substeps", "push", "settle_s", "timeout"}
 # 焼き付けた骨の向きとばねの節の向きの差、根元の head と根元の節の差の許容。単精度の誤差より十分大きく、目に見える差より十分小さい
 SPRING_TOLERANCE = {"direction_deg": 0.01, "root_mm": 0.1}
+
+
+def _secondary_armature(parameters):
+    if "armature" not in parameters:
+        return {}
+    name = parameters["armature"]
+    if not isinstance(name, str) or not name:
+        raise ToolError("armature はアーマチュアの物体の名前にしてください")
+    return {"armature": name}
+
+
+def _check_armature(report, parameters):
+    if "armature" in parameters and report.get("armature") != parameters["armature"]:
+        raise ToolError("処理したアーマチュアが armature の指定と一致しません")
 
 
 def _chain_settings(parameters, f_root, f_tip, damping):
@@ -587,7 +601,7 @@ def _chain_settings(parameters, f_root, f_tip, damping):
         raise ToolError(f"follow の height_m は、骨ごとに違う高さにしてください: {follow!r}")
     if follow and target != "rest":
         raise ToolError("follow は target が rest のときだけ使えます")
-    return {"chains": chains, "colliders": checked, "target": target, "follow": follow,
+    return {**_secondary_armature(parameters), "chains": chains, "colliders": checked, "target": target, "follow": follow,
             "f_root_hz": float(number(parameters, "f_root_hz", f_root, minimum=0, exclusive=True)),
             "f_tip_hz": float(number(parameters, "f_tip_hz", f_tip, minimum=0, exclusive=True)),
             "damping": float(number(parameters, "damping", damping, minimum=0)),
@@ -679,6 +693,7 @@ def _run_chain_bones(operation, allowed, make_settings, inputs, parameters, outp
     record = launcher.run_blender(blender, SPRING_SCRIPT, None, args, log=Path(context.step_dir) / "blender.log",
                                   timeout=_timeout(parameters))
     report = read_json(outputs["report"])
+    _check_armature(report, parameters)
     check = report.get("bake_check") or {}
     over = {name: check.get(name) for name, limit in SPRING_TOLERANCE.items()
             if isinstance(check.get(name), bool) or not isinstance(check.get(name), (int, float)) or not check[name] <= limit}
@@ -686,7 +701,7 @@ def _run_chain_bones(operation, allowed, make_settings, inputs, parameters, outp
         raise ToolError(f"{operation} で、焼き付けた骨がばねの節と合いません: {over}（許容 {SPRING_TOLERANCE}）。"
                         "鎖や親の骨の拡大が 1 でない・拘束が掛かっているリグは扱えません")
     common = {"exit_code": record["exit_code"], "seconds": record["seconds"], "blender_version": record["blender_version"],
-              "frames": report.get("frames"), "chains": len(report.get("chains") or []),
+              "armature": report.get("armature"), "frames": report.get("frames"), "chains": len(report.get("chains") or []),
               "spring_stretch_mm": report.get("spring_stretch_mm"), "bones_vs_springs_mm": report.get("bones_vs_springs_mm"),
               "bake_check": {name: round(float(value), 5) for name, value in check.items()}}
     return report, common
@@ -707,7 +722,7 @@ def spring_bones(inputs, parameters, outputs, context):
                                      "collision_pushes": report.get("collision_pushes"), "motion": report.get("motion")}])
 
 
-RIBBON_PARAMETERS = {"blender", "chains", "colliders", "target", "follow", "thigh", "fitted", "fit_margin_mm", "hips", "f_root_hz",
+RIBBON_PARAMETERS = {"blender", "armature", "chains", "colliders", "target", "follow", "thigh", "fitted", "fit_margin_mm", "hips", "f_root_hz",
                      "f_tip_hz", "damping", "gravity", "lane", "over", "root_move_mm", "inelastic", "interp", "substeps", "settle_s",
                      "timeout"}
 
@@ -728,7 +743,7 @@ def ribbon_bones(inputs, parameters, outputs, context):
 
 
 SLEEVE_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "sleeve_bones.py"
-SLEEVE_PARAMETERS = {"blender", "sleeves", "ratio", "f_hz", "damping", "substeps", "timeout"}
+SLEEVE_PARAMETERS = {"blender", "armature", "sleeves", "ratio", "f_hz", "damping", "substeps", "timeout"}
 SLEEVE_TOLERANCE_DEG = 0.01   # 焼き付けた袖口の向きと狙いの差の許容（単精度の誤差より十分大きく、目に見える差より十分小さい）
 
 
@@ -743,7 +758,7 @@ def _sleeve_settings(parameters):
     ratio = float(number(parameters, "ratio", 0.75, minimum=0))
     if ratio > 1:
         raise ToolError(f"ratio は 0〜1 にしてください: {ratio!r}")
-    return {"sleeves": [{"bone": s["bone"], "follow": s["follow"]} for s in sleeves], "ratio": ratio,
+    return {**_secondary_armature(parameters), "sleeves": [{"bone": s["bone"], "follow": s["follow"]} for s in sleeves], "ratio": ratio,
             "f_hz": float(number(parameters, "f_hz", 4.0, minimum=0, exclusive=True)),
             "damping": float(number(parameters, "damping", 0.45, minimum=0)),
             "substeps": number(parameters, "substeps", 8, minimum=1, integer=True)}
@@ -772,11 +787,13 @@ def sleeve_bones(inputs, parameters, outputs, context):
     record = launcher.run_blender(blender, SLEEVE_SCRIPT, None, args, log=Path(context.step_dir) / "blender.log",
                                   timeout=_timeout(parameters))
     report = read_json(outputs["report"])
+    _check_armature(report, parameters)
     check = report.get("bake_check_deg")
     if isinstance(check, bool) or not isinstance(check, (int, float)) or not check <= SLEEVE_TOLERANCE_DEG:
         raise ToolError(f"motion.sleeve_bones で、焼き付けた袖口の向きが狙いと合いません（差 {check}°、許容 {SLEEVE_TOLERANCE_DEG}°）。"
                         "袖口の骨や親の骨の拡大が 1 でない・拘束が掛かっているリグは扱えません")
-    observation = {"kind": "sleeve_bones", "exit_code": record["exit_code"], "seconds": record["seconds"],
+    observation = {"kind": "sleeve_bones", "armature": report.get("armature"),
+                   "exit_code": record["exit_code"], "seconds": record["seconds"],
                    "blender_version": record["blender_version"], "frames": report.get("frames"), "sleeves": report.get("sleeves"),
                    "bake_check_deg": round(float(check), 5)}
     return StepResult(observations=[observation])
