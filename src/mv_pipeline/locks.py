@@ -175,6 +175,16 @@ def project_lock(root):
         yield leftover
 
 
+def _output_folder():
+    uid = getattr(os, "getuid", lambda: "")()
+    return Path(tempfile.gettempdir()) / f"orpheus-locks{f'-{uid}' if uid != '' else ''}"
+
+
+def output_domain():
+    """output_lock が排他できる範囲。これが同じ処理どうしなら、ロックを取れた時点で相手はもう動いていない。"""
+    return {"host": socket.gethostname(), "locks": str(_output_folder().absolute())}
+
+
 @contextmanager
 def output_lock(target):
     """target（書き出すファイルかフォルダー）を持つ。同じ処理の中で重ねて取ってもよい。"""
@@ -184,8 +194,7 @@ def output_lock(target):
     if nested:
         yield None
         return
-    uid = getattr(os, "getuid", lambda: "")()
-    folder = Path(tempfile.gettempdir()) / f"orpheus-locks{f'-{uid}' if uid != '' else ''}"
+    folder = _output_folder()
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = folder / (hashlib.sha256(os.fsencode(key)).hexdigest()[:32] + ".lock")
 

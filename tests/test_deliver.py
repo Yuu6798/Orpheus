@@ -9,6 +9,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import threading
 import wave
 from fractions import Fraction
 
@@ -16,9 +17,9 @@ import numpy as np
 import pytest
 from fx_synth import run_cli
 
-from mv_pipeline import deliver, encode, media
+from mv_pipeline import deliver, encode, locks, media
 from mv_pipeline.fx import probe
-from mv_pipeline.io import PipelineError, read_json, sha256
+from mv_pipeline.io import PipelineError, atomic_json, read_json, sha256
 
 SIZE, FPS = (64, 36), 12
 
@@ -534,6 +535,78 @@ def test_concurrent_or_interrupted_save_keeps_the_recovery_directory(tmp_path):
     with pytest.raises(PipelineError, match="保存中"):
         deliver._publish(tmp_path / "new.mp4", out, True, record, {"master": {}}, "master")
     assert saved.read_bytes() == b"recover" and out.read_bytes() == b"previous" and not record.exists()
+
+
+KILLED_SAVE = """
+import json, os, sys
+from pathlib import Path
+from mv_pipeline import deliver
+root, stop = Path(sys.argv[1]), int(sys.argv[2])
+replace, count = os.replace, 0
+def killed(src, dst):
+    global count
+    if Path(dst).name in ("previous.json", "out.deliver.json", "out.mp4"):
+        if count == stop:
+            os._exit(9)
+        count += 1
+    replace(src, dst)
+os.replace = killed
+info = {"technical_pass": True, "master": {"sha256": deliver.sha256(root / "new.mp4")}}
+deliver._publish(root / "new.mp4", root / "out.mp4", True, root / "out.deliver.json", info, "master")
+"""
+
+
+@pytest.mark.parametrize("stop", [0, 1, 2, 3])
+def test_a_killed_save_is_finished_or_undone_by_the_next_one(tmp_path, capsys, stop):
+    out, record, new = tmp_path / "out.mp4", tmp_path / "out.deliver.json", tmp_path / "new.mp4"
+    out.write_bytes(b"previous")
+    record.write_text(json.dumps({"master": {"sha256": sha256(out)}}), encoding="utf-8")
+    old = record.read_bytes()
+    new.write_bytes(b"new")
+    if stop == 3:         # 動画の置き換えまで済み、前の記録を消す前に止まった
+        script = KILLED_SAVE.replace("os.replace = killed", "Path.unlink = lambda *a, **k: os._exit(9)")
+    else:
+        script = KILLED_SAVE
+    assert subprocess.run([sys.executable, "-c", script, str(tmp_path), str(stop)]).returncode == 9
+    pending = deliver._publishing_dir(out)
+    assert pending.is_dir()
+    with locks.session(wait=10), locks.output_lock(out):
+        assert deliver._recover(pending, out, record, "master")
+    assert not pending.exists() and "片付けて" in capsys.readouterr().err
+    assert out.read_bytes() == (b"new" if stop == 3 else b"previous")
+    assert read_json(record)["master"]["sha256"] == sha256(out)
+    assert stop == 3 or record.read_bytes() == old
+    if stop != 3:
+        info = {"technical_pass": True, "master": {"sha256": sha256(new)}}
+        assert deliver._publish(new, out, True, record, info, "master") == "written"
+        assert not pending.exists() and read_json(record)["master"]["sha256"] == sha256(out)
+
+
+def test_a_save_left_by_another_computer_is_not_touched(tmp_path):
+    out, record = tmp_path / "out.mp4", tmp_path / "out.deliver.json"
+    pending = deliver._publishing_dir(out)
+    pending.mkdir()
+    atomic_json(pending / "owner.json", {**locks.output_domain(), "host": "elsewhere"})
+    with pytest.raises(PipelineError, match="保存中"):
+        deliver._publish(tmp_path / "new.mp4", out, True, record, {"master": {}}, "master")
+    assert (pending / "owner.json").is_file()
+
+
+def test_two_saves_of_one_file_do_not_mix(tmp_path):
+    out = tmp_path / "out.mp4"
+    errors = []
+
+    def other():
+        try:
+            deliver._publish(tmp_path / "new.mp4", out, True, tmp_path / "out.deliver.json", {"master": {}}, "master")
+        except PipelineError as error:
+            errors.append(str(error))
+
+    with locks.output_lock(out):
+        thread = threading.Thread(target=other)
+        thread.start()
+        thread.join()
+    assert len(errors) == 1 and "保存中" in errors[0] and not list(tmp_path.iterdir())
 
 
 def test_recovery_record_survives_a_second_filesystem_error(tmp_path, monkeypatch):
