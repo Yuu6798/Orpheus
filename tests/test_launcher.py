@@ -116,6 +116,18 @@ def test_repair_only_its_own_broken_environment(pack):
     assert (module.ENV / "keep").read_bytes() == b"unchanged"
 
 
+def test_a_failed_reinstall_after_a_move_asks_for_the_repair(pack):
+    body(pack).prepare(None)
+    moved = pack.with_name("移した先")
+    pack.rename(moved)
+    main = next((moved / ".venv-orpheus").rglob("site-packages/pip/__main__.py"))
+    main.write_text("raise SystemExit(5)\n", encoding="utf-8")
+    module = body(moved)
+    assert verified(moved) == module.REPAIR        # 1（直せない問題）では、起動用スクリプトが修理へ進まない
+    module.prepare(None)
+    assert verified(moved) == 0
+
+
 def test_offline_folder_never_falls_back_to_the_network(pack, capfd):
     data = (pack / "wheels/demo-1.0-py3-none-any.whl").read_bytes()
     (pack / "wheels/demo-1.0-py3-none-any.whl").rename(pack / "wheels/other-1.0-py3-none-any.whl")

@@ -74,7 +74,7 @@ def verify(key):
         __import__("tkinter")
         __import__("mv_pipeline")
         return True
-    except (ImportError, OSError):
+    except (ImportError, OSError, subprocess.SubprocessError):      # 入れ直しの失敗も、環境を作り直す修理で直す
         return False
 
 
