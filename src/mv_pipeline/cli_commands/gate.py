@@ -4,6 +4,11 @@ from pathlib import Path
 from ..io import PipelineError
 
 
+def _pitch_arguments(parser):
+    parser.add_argument("--fmin-hz", type=float, default=150, help="lowest pitch to look for (default 150; try 65 for a low voice)")
+    parser.add_argument("--fmax-hz", type=float, default=1000, help="highest pitch to look for (default 1000)")
+
+
 def _gate_parser(commands):
     """書き出し前の機械的な検査と行・秒の確認表（docs/gate.md）。`project` 引数を持たず、project_lock も通らない。"""
     gate = commands.add_parser("gate", help="pre-export mechanical checks and the lyric line table")
@@ -22,6 +27,12 @@ def _gate_parser(commands):
     lines.add_argument("--vocals", type=Path, help="vocal stem; measures each line start near the estimate")
     lines.add_argument("--window", type=float, default=0.8)
     lines.add_argument("--offset", type=float, default=0.0, help="seconds added to every estimate")
+    lines.add_argument("--onset-shift-ms", type=lambda text: "auto" if text == "auto" else float(text), default=0.0, metavar="MS|auto",
+                       help="added to every measured onset (default 0; the method reads about 20 ms early on synthetic voice; auto: measure "
+                            "and cancel that bias on synthetic voice)")
+    lines.add_argument("--reference", choices=["p95", "peak"], default="p95",
+                       help="level that counts as 0 dB: 95th percentile (default) or the loudest frame (when the voice fills under 5%% of the file)")
+    lines.add_argument("--candidates", type=int, default=0, metavar="N", help="list up to N other onsets for lines that are not found or ambiguous")
     demo = sub.add_parser("demo", help="write synthetic test material with known answers (vocals stand-in, lyrics, timeline, beats, expected.json)")
     demo.add_argument("dir", type=Path)
     demo.add_argument("--duration", type=float, default=10.0)
@@ -116,12 +127,16 @@ def _gate_parser(commands):
     voice.add_argument("--threshold-db", type=float, default=-32.0, help="voice when the level is above this, relative to the 95th percentile")
     voice.add_argument("--gap-s", type=float, default=0.14, help="join segments closer than this")
     voice.add_argument("--min-s", type=float, default=0.08, help="drop segments shorter than this")
+    voice.add_argument("--reference", choices=["p95", "peak"], default="p95",
+                       help="level that counts as 0 dB: 95th percentile (default) or the loudest frame (when the voice fills under 5%% of the range)")
+    voice.add_argument("--above-noise-db", type=float, help="also require this many dB above the noise floor (10th percentile)")
     voice.add_argument("--out", type=Path, help="also write the record (JSON) here")
     voice.add_argument("--force", action="store_true", help="overwrite an --out whose contents differ")
     notes = sub.add_parser("notes", help="numbers only: sung notes (pYIN, semitones), onsets and level dips in a range")
     notes.add_argument("vocals", type=Path)
     notes.add_argument("--from", dest="start", type=float, required=True)
     notes.add_argument("--to", dest="stop", type=float, required=True)
+    _pitch_arguments(notes)
     notes.add_argument("--out", type=Path, help="also write the record (JSON) here")
     notes.add_argument("--force", action="store_true", help="overwrite an --out whose contents differ")
     repeat = sub.add_parser("repeat", help="numbers only: where the melody of --ref repeats inside --search (offset in seconds, match rate)")
@@ -131,6 +146,7 @@ def _gate_parser(commands):
     repeat.add_argument("--top", type=int, default=3, help="how many best offsets to list (default 3)")
     repeat.add_argument("--include-end", action="store_true",
                         help="also compare the alignment that ends exactly at the end of --search (the production script skips it)")
+    _pitch_arguments(repeat)
     repeat.add_argument("--out", type=Path, help="also write the record (JSON) here")
     repeat.add_argument("--force", action="store_true", help="overwrite an --out whose contents differ")
 
@@ -139,7 +155,7 @@ def gate_command(args):
     """gate サブコマンドを実行して結果の辞書を返す。check の不合格と、flashes の上限の超過と、final の不合格は args.failed=1。"""
     if args.gate_command == "lines":
         from ..gate import lines
-        return lines.make_table(args.lines, args.out, args.vocals, args.window, args.offset)
+        return lines.make_table(args.lines, args.out, args.vocals, args.window, args.offset, args.onset_shift_ms, args.reference, args.candidates)
     if args.gate_command == "demo":
         from ..gate import demo
         return demo.create(args.dir, args.duration, args.fps, args.bpm, args.beats_per_bar, not args.no_downbeats, args.shifts,
@@ -185,11 +201,12 @@ def gate_command(args):
     if args.gate_command in ("voice", "notes", "repeat"):
         from ..gate import vocals
         if args.gate_command == "voice":
-            record = vocals.voice(args.vocals, args.start, args.stop, args.threshold_db, args.gap_s, args.min_s)
+            record = vocals.voice(args.vocals, args.start, args.stop, args.threshold_db, args.gap_s, args.min_s, args.reference,
+                                  args.above_noise_db)
         elif args.gate_command == "notes":
-            record = vocals.notes(args.vocals, args.start, args.stop)
+            record = vocals.notes(args.vocals, args.start, args.stop, args.fmin_hz, args.fmax_hz)
         else:
-            record = vocals.repeat(args.vocals, tuple(args.ref), tuple(args.search), args.top, args.include_end)
+            record = vocals.repeat(args.vocals, tuple(args.ref), tuple(args.search), args.top, args.include_end, args.fmin_hz, args.fmax_hz)
         return vocals.summary(record, vocals.save(record, args.out, args.vocals, args.force), args.out)
     from ..gate import checks
     report, out = checks.run(args.config, args.out, args.strict, args.require, args.fail_on_warn)

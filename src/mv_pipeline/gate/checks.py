@@ -163,7 +163,7 @@ def _match_lines(lines, measured):
     両方の全部の行に重複のない ID（timeline は lyric_id か id、実測は id）があれば ID で合わせる。無ければ今までどおり順に合わせ、
     行数が違えば組を作らない（どの行が余るかは、歌詞の文字の並びを比べて問題に書く）。"""
     ids = [_line_id(row) for row in lines], [_line_id(row) for row in measured]
-    if lines and measured and all(None not in side and len(set(side)) == len(side) for side in ids):
+    if lines and measured and all(None not in side and len(set(side)) == len(side) for side in ids) and set(ids[0]) & set(ids[1]):
         found = dict(zip(ids[1], measured))
         problems = [{"t": row["start"], "text": row["text"], "detail": f"実測に同じ ID の行がありません（{key}）"}
                     for key, row in zip(ids[0], lines) if key not in found]
