@@ -1,10 +1,12 @@
 """歌詞の時刻の形式の変換（mv lyrics）。入力はすべて合成。"""
+import itertools
 import json
 import math
+import re
 
 import pytest
 
-from mv_pipeline import cli, lyric_text_formats, lyric_timing, validate
+from mv_pipeline import cli, lyric_text_formats, lyric_timing, subtitles, validate
 from mv_pipeline.io import PipelineError, read_json
 
 SHA = "a" * 64
@@ -204,6 +206,80 @@ Dialogue: 0:00:01.00,0:00:02.00,B,ハモリ
 def test_text_that_ass_would_execute_is_refused():
     with pytest.raises(PipelineError, match="区別できない"):
         lyric_text_formats.write_ass([{"id": "a", "text": "{\\b1}x", "start_s": 0, "end_s": 1}], {})
+
+
+# ---- 形式をまたぐ往復 ---------------------------------------------------------------------------
+
+def _part(track, shift):
+    """隙間なく続く行・間のある行・行の途中の休み・行より早く終わる語を持つ 1 つのパート。"""
+    def line(name, *sung, end=None):
+        return {"id": f"{track}-{name}", "text": "".join(row[0] for row in sung), "start_s": sung[0][1], "end_s": end or sung[-1][2],
+                "track": track, "timing_source": "unstated", "words": words(*sung)}
+    s = shift
+    return [line("a", ("窓の", 1 + s, 1.4 + s), ("向こう", 1.4 + s, 2 + s)), line("b", ("sing ", 2 + s, 2.35 + s), ("along", 2.5 + s, 3 + s)),
+            line("c", ("空へ", 3 + s, 3.6 + s), end=4.5 + s), line("d", ("また", 4.5 + s, 5 + s)), line("e", ("歌う", 6 + s, 6.5 + s))]
+
+
+def _spans(doc):
+    return [(line["track"], line["text"], round(line["start_s"], 6), round(line["end_s"], 6)) for line in doc["lines"]]
+
+
+def _sung(doc):
+    return [(w["text"], round(w["start_s"], 6), round(w["end_s"], 6)) for line in doc["lines"] for w in line.get("words", [])]
+
+
+def _through(tmp_path, doc, kind):
+    """1 つの形式に書いて読み直す。LRC はパートごとに書き、merge で戻す。"""
+    if kind == "ass":
+        return again(tmp_path, doc, kind)[0]
+    names = list(dict.fromkeys(line["track"] for line in doc["lines"]))
+    return lyric_timing.merge([(name, again(tmp_path, lyric_timing.select(doc, name), kind)[0]) for name in names])
+
+
+def _srt(path, out):
+    subtitles.export(path, out, formats=("srt",), lead=0, tail=0, duration=20.0)
+    found = re.findall(r"\n(\S+) --> (\S+)\n(.+)\n", next(out.glob("*.srt")).read_text(encoding="utf-8"))
+    seconds = [[sum(float(v) * k for v, k in zip(re.split("[:]", t.replace(",", ".")), (3600, 60, 1))) for t in row[:2]] for row in found]
+    return [(text, *map(lambda t: round(t, 6), times)) for (*_, text), times in zip(found, seconds)]
+
+
+@pytest.mark.parametrize("parts", [1, 2])
+@pytest.mark.parametrize("route", itertools.product(["lrc", "elrc", "ass"], repeat=2))
+def test_times_text_and_parts_survive_every_route(tmp_path, route, parts):
+    rows = [*_part("main", 0), *(_part("harmony", .25) if parts == 2 else [])]
+    doc = {"schema_version": lyric_timing.SCHEMA, "audio_sha256": None, "tags": {},
+           "lines": sorted(rows, key=lambda line: line["start_s"])}
+    now = doc
+    for kind in route:
+        now = _through(tmp_path, now, kind)
+        assert _spans(now) == _spans(doc)
+    if "lrc" not in route:
+        assert _sung(now) == _sung(doc)
+    save(tmp_path / "before.json", doc)
+    save(tmp_path / "after.json", now)
+    srt = _srt(tmp_path / "after.json", tmp_path / "after")
+    assert srt == _srt(tmp_path / "before.json", tmp_path / "before") == [span[1:] for span in _spans(doc)]
+    if parts == 1:       # LRC のファイルからそのまま SRT にしても同じ
+        for kind in ("lrc", "elrc"):
+            save(tmp_path / f"{kind}.lrc", lyric_timing.render(now, kind, {}, tmp_path)[0])
+            assert _srt(tmp_path / f"{kind}.lrc", tmp_path / kind) == srt
+
+
+def test_lrc_from_the_subtitle_export_and_plain_lrc_become_ass(tmp_path):
+    """mv export subtitles と普通の LRC は、続く行の間に終わりの印を書かない。次の行の頭で補い、補ったことを残す。"""
+    doc = {"schema_version": lyric_timing.SCHEMA, "audio_sha256": None, "tags": {}, "lines": _part("main", 0)}
+    subtitles.export(save(tmp_path / "a.json", doc), tmp_path / "out", formats=("lrc",))
+    read, _, notes = lyric_timing.load(tmp_path / "out/a.lrc")
+    assert [(line["start_s"], line["end_s"]) for line in read["lines"]] == [(1, 2), (2, 3), (3, 4.5), (4.5, 5), (6, 6.5)]
+    assert any("3 行" in note for note in notes)
+    back, _ = again(tmp_path, read, "ass")
+    assert [(line["start_s"], line["end_s"]) for line in back["lines"]] == [(1, 2), (2, 3), (3, 4.5), (4.5, 5), (6, 6.5)]
+    # 明示の印と語の終わりは補わない。最後の行の終わりは分からないまま
+    text = "[00:01.00]a\n[00:01.50]\n[00:02.00]<00:02.00>b<00:02.40>\n[00:03.00]c\n[00:04.00]d\n"
+    read, _, notes = lyric_timing.load(save(tmp_path / "p.lrc", text))
+    assert [line["end_s"] for line in read["lines"]] == [1.5, 2.4, 4.0, None] and any("1 行" in note for note in notes)
+    with pytest.raises(PipelineError, match="終わりの時刻がありません"):
+        again(tmp_path, read, "ass")
 
 
 # ---- CLI ------------------------------------------------------------------------------------
