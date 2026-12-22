@@ -122,6 +122,29 @@ def test_an_old_draft_cannot_undo_newer_corrections(tmp_path):
     assert read_json(root / "analysis.json")["lyrics"][0]["start_s"] == edits["lyrics"][0]["start_s"]
 
 
+def test_an_applied_draft_cannot_undo_corrections_made_from_the_edits(tmp_path):
+    """下書きを入れた後、手直しの写しを直して入れたら、元の下書きはもう古い。"""
+    root = demo.create(tmp_path / "song", 320, 180)
+    pipeline.analyze(root, structure=True)
+    draft = root / "work/sections.edits.json"
+    pipeline.import_edits(root, draft)
+    changed = read_json(draft)
+    changed["sections"][0]["label"] = "前奏"
+    atomic_json(draft, changed)
+    pipeline.import_edits(root, draft)                       # 同じファイルの続き
+    edits = read_json(root / "edits/timings.json")
+    edits["sections"][0]["label"] = "導入"
+    for _ in range(2):                                       # 写しも、続けて直せる
+        edits["lyrics"][0]["start_s"] += .05
+        atomic_json(root / "new.json", edits)
+        pipeline.import_edits(root, root / "new.json")
+    before = (root / "analysis.json").read_bytes()
+    with pytest.raises(PipelineError, match="作り直して"):
+        pipeline.import_edits(root, draft)
+    assert (root / "analysis.json").read_bytes() == before
+    assert read_json(root / "edits/timings.json")["sections"][0]["label"] == "導入"
+
+
 def test_confirmed_sections_are_not_replaced_without_a_word(tmp_path, monkeypatch, capsys):
     root = demo.create(tmp_path / "song", 320, 180)
     pipeline.analyze(root, structure=True)
