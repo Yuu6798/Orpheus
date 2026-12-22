@@ -326,6 +326,26 @@ def test_cli_convert_and_merge(tmp_path, capsys):
     assert sorted(p.name for p in tmp_path.iterdir()) == ["duet.ass", "duet.json", "h.lrc", "main.lrc"]
 
 
+@pytest.mark.parametrize("tracks, expected", [
+    # 付け直した名前が、もともとある id と同じになる
+    ({"main": ["lyric-001"], "harmony": ["lyric-001", "main-lyric-001"]}, ["main-lyric-001-2", "harmony-lyric-001", "main-lyric-001"]),
+    # 付け直した名前どうしが同じになる（a + b-x と a-b + x）
+    ({"a": ["b-x", "x"], "a-b": ["x", "b-x"]}, ["a-b-x", "a-x", "a-b-x-2", "a-b-b-x"]),
+    ({"main": ["one"], "harmony": ["two"]}, ["one", "two"])])
+def test_merged_ids_never_collide_and_can_be_read_again(tmp_path, tracks, expected):
+    run, start = ["lyrics", "merge"], 0
+    for name, ids in tracks.items():
+        rows = []
+        for key in ids:
+            start += 1
+            rows.append({"id": key, "text": key, "start_s": start, "end_s": start + .5, "timing_source": "model"})
+        path = save(tmp_path / f"{name}.json", json.dumps({"schema_version": lyric_timing.SCHEMA, "audio_sha256": None, "tags": {}, "lines": rows}))
+        run += ["--track", f"{name}={path}"]
+    assert cli.main([*run, "--out", str(tmp_path / "all.json")]) == 0
+    assert [line["id"] for line in read_json(tmp_path / "all.json")["lines"]] == expected
+    assert cli.main(["lyrics", "convert", str(tmp_path / "all.json"), "--to", "cues", "--estimate-glyphs", "--out", str(tmp_path / "cues.json")]) == 0
+
+
 def test_usual_enhanced_lrc_without_word_ends_becomes_karaoke(tmp_path):
     """語の終わりを持たない普通の拡張 LRC。次の語の頭か行の終わりまでを歌う長さとし、補った数を返す。"""
     source = tmp_path / "a.lrc"
