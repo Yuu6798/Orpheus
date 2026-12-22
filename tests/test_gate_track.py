@@ -1,6 +1,7 @@
 """枠の追跡と、外の検出器の受け取り。動きを決めて描いた合成の動画の、正解の位置と比べる。"""
 import json
 import math
+import subprocess
 import sys
 
 import numpy as np
@@ -9,7 +10,7 @@ from fx_synth import run_cli
 
 pytest.importorskip("cv2")
 
-from mv_pipeline import encode
+from mv_pipeline import encode, media
 from mv_pipeline.gate import checks, track
 from mv_pipeline.io import PipelineError
 
@@ -118,6 +119,68 @@ Path(sys.argv[2]).write_text(json.dumps({"schema_version": "gate-detections/0.1"
     script.write_text(script.read_text(encoding="utf-8").replace("[[0.3 +", "[[0.1, 0.1]] * int(p.stem) + [[0.3 +"), encoding="utf-8")
     with pytest.raises(PipelineError, match="points の数"):
         track.detect(video, tmp_path, [sys.executable, str(script)])
+
+
+BOXES = """
+import json, sys
+from pathlib import Path
+item = {"box": [0.2, 0.2, 0.4, 0.6], **({"points": [[0.3, 0.3]]} if sys.argv[1] == "pose" else {})}
+Path(sys.argv[3]).write_text(json.dumps({"schema_version": "gate-detections/0.1", "frames": {p.name: [item] for p in Path(sys.argv[2]).glob("*.png")}}))
+"""
+
+
+def test_a_rerun_leaves_no_poses_of_the_previous_video(tmp_path):
+    script, out = tmp_path / "d.py", tmp_path / "out"
+    script.write_text(BOXES, encoding="utf-8")
+    first, second = write(tmp_path / "a.mp4", 20), write(tmp_path / "b.mp4", 12)
+    track.detect(first, out, [sys.executable, str(script), "pose"], every=1)
+    assert len(json.loads((out / "poses.json").read_text(encoding="utf-8"))) == 20
+    track.detect(second, out, [sys.executable, str(script), "box"], every=1)
+    assert json.loads((out / "poses.json").read_text(encoding="utf-8")) == []
+    data = {"fps": FPS, "duration_s": 12 / FPS, "lyrics": [], "ui_regions": [], "seams": [5 / FPS]}
+    (out / "timeline.json").write_text(json.dumps(data), encoding="utf-8")
+    (out / "gate.json").write_text(json.dumps({"timeline": "timeline.json", "poses": "poses.json"}), encoding="utf-8")
+    row = next(row for row in checks.run(out / "gate.json")[0]["checks"] if row["check"] == "つなぎ目")
+    assert row["status"] == "warn" and "骨格がなく" in row["problems"][0]["detail"]
+    track.detect(second, tmp_path / "new", [sys.executable, str(script), "box"])       # 姿勢の無い推定器だけなら poses.json は作らない
+    assert not (tmp_path / "new" / "poses.json").exists()
+
+
+def test_results_of_two_videos_do_not_share_a_folder(tmp_path):
+    script, out = tmp_path / "d.py", tmp_path / "out"
+    script.write_text(BOXES, encoding="utf-8")
+    first, second = write(tmp_path / "a.mp4", 20), write(tmp_path / "b.mp4", 12)
+    track.track(first, out, 0.1, box(3))
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    with pytest.raises(PipelineError, match="別の動画"):            # 残る tracks.json は a.mp4 のもの
+        track.detect(second, out, [sys.executable, str(script), "box"])
+    assert {p.name: p.read_bytes() for p in out.iterdir()} == before
+    track.detect(first, out, [sys.executable, str(script), "pose"])
+    with pytest.raises(PipelineError, match="別の動画"):
+        track.track(second, out, 0.1, box(3))
+    track.track(first, out, 0.2, box(6))
+
+
+def _uneven(path):
+    """はじめの 30 コマは 1/30 秒おき、残りの 30 コマは 0.5 秒おき（平均は 4 fps ほど）。"""
+    even = write(path.with_name("even.mp4"), 60)
+    subprocess.run([media.ffmpeg(), "-y", "-loglevel", "error", "-i", str(even), "-vf", "setpts='if(lt(N,30),N,30+(N-30)*15)/30/TB'",
+                    "-fps_mode", "vfr", "-crf", "10", "-video_track_timescale", "30000", str(path)], check=True)
+    return path
+
+
+def test_uneven_frames_get_the_times_at_which_they_are_shown(tmp_path):
+    video, script = _uneven(tmp_path / "v.mp4"), tmp_path / "detector.py"
+    script.write_text(DETECTOR, encoding="utf-8")
+    result = track.track(video, tmp_path / "track", 0.5, box(15), end=1.0)
+    assert result["tracked"] == 30 and json.loads((tmp_path / "track/track_report.json").read_text(encoding="utf-8"))["video"]["resampled"]
+    points = json.loads((tmp_path / "track/tracks.json").read_text(encoding="utf-8"))["face"]
+    assert max(math.dist(p[1:], (where(round(p[0] * 30))[0] + SIDE / 2, where(round(p[0] * 30))[1] + SIDE / 2)) for p in points) < 2.5
+    track.detect(video, tmp_path / "detect", [sys.executable, str(script)], every=10)
+    faces = [f for f in json.loads((tmp_path / "detect/faces.json").read_text(encoding="utf-8")) if f["role"] == "main"]
+    assert faces[2]["start"] == pytest.approx(20 / 30, abs=1e-5) and faces[2]["box"] == pytest.approx(box(20), abs=0.06)
+    late = next(f for f in faces if f["start"] == pytest.approx(4.0, abs=1e-5))                 # 1 + (n - 30) / 2 = 4 秒の n = 36
+    assert late["box"] == pytest.approx(box(36), abs=0.06)
 
 
 def test_a_failing_or_malformed_detector_is_an_error(tmp_path):

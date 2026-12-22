@@ -1,4 +1,6 @@
-"""実行先で動く側。この 1 ファイルだけを送るので、標準ライブラリだけ・Python 3.8 以上で書く。
+"""実行先で動く側。標準ライブラリだけ・Python 3.8 以上で書く。
+
+送るときは、下の processes の import を processes.py の中身に置き換えて 1 ファイルにする（bundle.agent_bytes）。
 
 手元の側も、分割・照合・署名・伏せ字の部品をここから import する（両側で食い違わせない）。
 """
@@ -11,7 +13,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import stat
 import subprocess
 import sys
@@ -22,11 +23,15 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+if __package__:
+    from .processes import ROOM_ENV, WINDOWS, WindowsJob, end_tree, kill_tree, pid_mark, remove_container
+else:
+    from processes import ROOM_ENV, WINDOWS, WindowsJob, end_tree, kill_tree, pid_mark, remove_container
+
 MARK = "@@GPUJOB "
 RESULT_VERSION = "gpu-job-result/0.1"
 CHUNK = 1024 * 1024
 LOG_LIMIT = 50 * CHUNK
-WINDOWS = os.name == "nt"
 RESERVED = {"con", "prn", "aux", "nul"} | {f"{n}{i}" for n in ("com", "lpt") for i in range(1, 10)}
 LIVE = ("running", "sealing")
 
@@ -305,18 +310,72 @@ def checked_url(url):
     return url
 
 
-def move_part(leg, index, file, upload, env=None, timeout=1800):
+class Halted(JobError):
+    """やり直しても無駄な終わり（期限・停止の指示）。"""
+
+
+class Watch:
+    """転送の途中で、期限と停止の指示を 1 秒に 1 回まで見る。check は、止めるべきなら例外を出す。"""
+
+    def __init__(self, limit=None, check=None):
+        self.limit, self.check, self.next = limit, check, 0.0
+
+    def __call__(self):
+        now = time.monotonic()
+        if self.limit is not None and now >= self.limit:
+            raise Halted("転送が時間内に終わりません")
+        if self.check and now >= self.next:
+            self.check()
+            self.next = time.monotonic() + 1
+
+    def left(self, most):
+        return most if self.limit is None else max(0.1, min(most, self.limit - time.monotonic()))
+
+    def sleep(self, seconds):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            self()
+            time.sleep(self.left(max(0.0, min(0.5, until - time.monotonic()))))
+        self()
+
+
+class Watched:
+    """送る中身を読むたびに watch を呼ぶ。"""
+
+    def __init__(self, stream, watch):
+        self.stream, self.watch = stream, watch
+
+    def read(self, size=-1):
+        self.watch()
+        return self.stream.read(size)
+
+
+def run_mover(argv, env, watch, timeout=1800):
+    until = time.monotonic() + timeout
+    group: dict = {} if WINDOWS else {"start_new_session": True}
+    try:
+        done = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, **group)
+    except OSError as exc:
+        raise JobError(f"転送の外部プログラムを実行できません（{type(exc).__name__}）") from None
+    try:
+        while done.poll() is None:
+            watch()
+            require(time.monotonic() < until, "転送の外部プログラムが時間内に終わりません")
+            try:
+                done.wait(0.2)
+            except subprocess.TimeoutExpired:
+                pass
+    finally:
+        if done.poll() is None:
+            end_tree(done)
+    require(done.returncode == 0, f"転送の外部プログラムが終了コード {done.returncode} で終わりました")
+
+
+def move_part(leg, index, file, upload, env=None, watch=None):
     """1 断片を送る・受け取る。leg は {"urls": [...]} か {"command": [...]}。URL は署名を含むので表示しない。"""
-    file = Path(file)
+    file, watch = Path(file), watch or Watch()
     if "command" in leg:
-        argv = [a.replace("{file}", str(file)).replace("{name}", file.name) for a in leg["command"]]
-        try:
-            done = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                  env=env, timeout=timeout, check=False)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise JobError(f"転送の外部プログラムを実行できません（{type(exc).__name__}）") from None
-        require(done.returncode == 0, f"転送の外部プログラムが終了コード {done.returncode} で終わりました")
-        return
+        return run_mover([a.replace("{file}", str(file)).replace("{name}", file.name) for a in leg["command"]], env, watch)
     require(index < len(leg["urls"]), f"事前署名 URL が足りません（断片 {index + 1} 個目が無い）")
     url = checked_url(leg["urls"][index])
     import http.client
@@ -325,18 +384,21 @@ def move_part(leg, index, file, upload, env=None, timeout=1800):
     opener = direct_opener()
     try:
         if upload:
-            with open(file, "rb") as body:
+            with open(file, "rb") as stream:
+                body: Any = Watched(stream, watch)
                 request = urllib.request.Request(url, data=body, method="PUT", headers={
                     "Content-Length": str(file.stat().st_size), "Content-Type": "application/octet-stream"})
-                opener.open(request, timeout=timeout).close()
+                opener.open(request, timeout=watch.left(300)).close()
             return
         # 途中まで届いていれば続きから。範囲指定を無視する相手なら最初から書き直す。
         have = file.stat().st_size if file.is_file() else 0
         headers = {"Range": f"bytes={have}-"} if have else {}
-        with opener.open(urllib.request.Request(url, headers=headers), timeout=timeout) as reply:
+        with opener.open(urllib.request.Request(url, headers=headers), timeout=watch.left(300)) as reply:
             with open(file, "ab" if have and reply.status == 206 else "wb") as out:
-                for block in iter(lambda: reply.read(CHUNK), b""):
+                for block in iter(lambda: reply.read1(CHUNK), b""):  # 届いた分ずつ。遅い相手でも途中で見られる
                     out.write(block)
+                    watch()
+        require(reply.length in (None, 0), "物置きからの受け取りが途中で切れました")
     except urllib.error.HTTPError as exc:
         if exc.code == 416 and file.is_file():
             file.unlink()
@@ -345,9 +407,12 @@ def move_part(leg, index, file, upload, env=None, timeout=1800):
         raise JobError(f"物置きと通信できません（{type(exc).__name__}）") from None
 
 
-def move_all(leg, rows, folder, ready, upload, env=None, tries=3, wait=1.0, sent=None):
-    """全断片を運ぶ。受け取る側は sha256 が合ったものだけを ready へ移し、合わないものだけをやり直す。"""
-    folder = Path(folder)
+def move_all(leg, rows, folder, ready, upload, env=None, tries=3, wait=1.0, sent=None, limit=None, check=None):
+    """全断片を運ぶ。受け取る側は sha256 が合ったものだけを ready へ移し、合わないものだけをやり直す。
+
+    limit（monotonic の時刻）と check は、断片の間・やり直しの待ち・1 断片の途中で見る。
+    """
+    folder, watch = Path(folder), Watch(limit, check)
     order = {row["name"]: i for i, row in enumerate(rows)}
     if upload:
         sent = Path(sent or folder / "sent.json")
@@ -356,13 +421,16 @@ def move_all(leg, rows, folder, ready, upload, env=None, tries=3, wait=1.0, sent
             if row["name"] in done:
                 continue
             for attempt in range(tries):
+                watch()
                 try:
-                    move_part(leg, order[row["name"]], folder / row["name"], True, env)
+                    move_part(leg, order[row["name"]], folder / row["name"], True, env, watch)
                     break
+                except Halted:
+                    raise
                 except JobError:
                     if attempt == tries - 1:
                         raise
-                    time.sleep(wait * 2 ** attempt)
+                    watch.sleep(wait * 2 ** attempt)
             done.add(row["name"])
             write_file(sent, encode(sorted(done)))
         return
@@ -373,14 +441,17 @@ def move_all(leg, rows, folder, ready, upload, env=None, tries=3, wait=1.0, sent
         if not left:
             return
         if attempt:
-            time.sleep(wait * 2 ** (attempt - 1))
+            watch.sleep(wait * 2 ** (attempt - 1))
         size = {row["name"]: row["bytes"] for row in rows}
         for name in left:
+            watch()
             path = folder / name
             if path.is_file() and path.stat().st_size >= size[name]:
                 path.unlink()  # 大きさは足りるのに中身が違う。続きからでは直らない
             try:
-                move_part(leg, order[name], path, False, env)
+                move_part(leg, order[name], path, False, env, watch)
+            except Halted:
+                raise
             except JobError as exc:
                 error = exc
     left = missing(rows, folder, ready)
@@ -413,37 +484,6 @@ class Room:
 
     def lease(self, seconds):
         write_file(self.root / "lease.json", encode({"until": time.time() + seconds}))
-
-
-def pid_mark(pid):
-    """同じ番号の別のプロセスを間違えて止めないための、開始時刻（Linux だけ）。"""
-    try:
-        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[19]
-    except (OSError, IndexError):
-        return None
-
-
-def kill_tree(pid, grace=5.0):
-    if WINDOWS:
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], check=False, stdin=subprocess.DEVNULL,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
-        return
-    for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, 1.0)):
-        try:
-            os.killpg(pid, sig)
-        except (ProcessLookupError, PermissionError):
-            return
-        limit = time.monotonic() + wait
-        while time.monotonic() < limit:
-            try:
-                os.waitpid(pid, os.WNOHANG)  # 自分の子なら、終わったものを片付ける
-            except ChildProcessError:
-                pass
-            try:
-                os.killpg(pid, 0)
-            except (ProcessLookupError, PermissionError):
-                return
-            time.sleep(0.05)
 
 
 def gpus(program=("nvidia-smi",)):
@@ -530,11 +570,14 @@ class Supervisor:
         self.last_output = time.monotonic()
         self.child: Any = None
         self.container: Any = None
+        self.mark: Any = None
+        self.job: Any = None
 
     def environment(self):
         env = {**os.environ, "PYTHONUNBUFFERED": "1", **self.contract["env"], **self.secrets}
         env["JOB_INPUTS"], env["JOB_OUTPUTS"] = str(self.room.work / "inputs"), str(self.room.work / "outputs")
         env["JOB_PROGRESS"] = str(self.room.work / "progress.json")
+        env[ROOM_ENV] = str(self.room.root)
         return env
 
     def command(self, env):
@@ -596,12 +639,14 @@ class Supervisor:
         require(not (self.room.root / "stop").exists(), "停止の指示を受けました")
 
     def end_child(self):
+        """命令と子孫とコンテナを止める。全部終わったと確かめたかを cleared に残す（do_stop と、手元の停止の確認が見る）。"""
+        if WINDOWS:
+            clear = bool(self.job and self.job.clear())
+        else:
+            clear = kill_tree(self.child.pid, self.mark, self.room.root, sure=True)
         if self.container:
-            for word in ("kill", "rm"):
-                subprocess.run([*self.config["container"], word, *(["-f"] if word == "rm" else []), self.container],
-                               check=False, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, timeout=60)
-        kill_tree(self.child.pid)
+            clear = remove_container(self.config["container"], self.container) and clear
+        self.room.put(cleared=clear)
 
     def run(self):
         room, contract = self.room, self.contract
@@ -615,12 +660,15 @@ class Supervisor:
         argv = self.command(env)
         group: dict = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
         started = time.monotonic()
+        room.put(cleared=False, container=self.container and [self.config["container"], self.container])
         try:
             self.child = subprocess.Popen(argv, cwd=room.work, env=env, stdin=subprocess.DEVNULL,
                                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **group)
         except OSError as exc:
+            room.put(cleared=True)
             return self.finish("failed", None, info, [f"命令を始められません（{type(exc).__name__}）"])
-        room.put(child=self.child.pid, child_mark=pid_mark(self.child.pid))
+        self.mark = pid_mark(self.child.pid)
+        room.put(child=self.child.pid, child_mark=self.mark)
         reader = threading.Thread(target=self.pump, args=(self.child.stdout,), daemon=True)
         reader.start()
         cause, beat, scan = None, 0.0, started
@@ -698,11 +746,19 @@ def do_have(room, ns, _):
     return {"missing": missing(manifest["parts"], room.root / "incoming", room.root / "parts")}
 
 
+def watching(room, ns):
+    """手元の接続が切れても、期限と停止の指示で転送をやめる。"""
+    def check():
+        if (room.root / "stop").exists():
+            raise Halted("停止の指示を受けました")
+    return {"limit": time.monotonic() + ns.limit if ns.limit > 0 else None, "check": check}
+
+
 def do_fetch(room, ns, config):
     manifest, _ = room.manifest()
     if not (room.root / "unpacked").exists():
         move_all(config["leg"], manifest["parts"], room.root / "incoming", room.root / "parts", False,
-                 {**os.environ, **config.get("secrets", {})})
+                 {**os.environ, **config.get("secrets", {})}, **watching(room, ns))
     return {}
 
 
@@ -751,6 +807,8 @@ def do_supervise(room, ns, config):
     room.put(state="running", supervisor=os.getpid(), beat=time.time(), started=time.time())
     boss = Supervisor(room, config)
     try:
+        if WINDOWS:
+            boss.job = WindowsJob()
         boss.run()
     except BaseException as exc:
         if boss.child is not None:
@@ -781,7 +839,7 @@ def do_poll(room, ns, _):
         progress = None
     else:
         progress = {k: progress[k] for k in ("done", "total") if type(progress.get(k)) in (int, float)}
-    keep = {k: state[k] for k in ("state", "exit_code", "problems") if k in state}
+    keep = {k: state[k] for k in ("state", "exit_code", "problems", "cleared") if k in state}
     began = state.get("started")
     return {**keep, "progress": progress, "log": base64.b64encode(data).decode(),
             "log_bytes": room.log.stat().st_size if room.log.exists() else 0,
@@ -798,30 +856,33 @@ def do_stop(room, ns, _):
             if state["state"] == "new" and (room.root / "started").exists():
                 time.sleep(0.1)
                 continue
-            return {"stopped": True, "state": state["state"]}
+            if state.get("cleared", True):
+                return {"stopped": True, "state": state["state"]}
+            break  # 命令は終わったが、子孫かコンテナが残っている
         if time.time() - state.get("beat", 0) > 30:
             break
         time.sleep(0.1)
+    # 見張り役が落ちたか、止め切れなかった。命令・子孫・コンテナを自分で止め、誰も残っていないと確かめたときだけ「止まった」
     state = room.state()
-    pid, mark = state.get("child"), state.get("child_mark")
-    if pid and mark and pid_mark(pid) == mark:  # 見張り役だけが落ちた。開始時刻まで同じときだけ止める
-        kill_tree(pid)
-    gone = bool(pid and mark and pid_mark(pid) != mark)
-    if gone:
-        room.put(state="stopped", ended=time.time())
-    return {"stopped": gone, "state": room.state()["state"]}
+    clear = state.get("cleared", not state.get("child")) or kill_tree(state.get("child"), state.get("child_mark"), room.root)
+    if state.get("container"):
+        clear = remove_container(*state["container"]) and clear
+    if clear:
+        room.put(cleared=True, **({"state": "stopped", "ended": time.time()} if state["state"] in LIVE else {}))
+    return {"stopped": clear, "state": room.state()["state"]}
 
 
 def do_push(room, ns, config):
     result = read_json(room.out / "result.json")
     require(result, "結果がありません")
-    move_all(config["leg"], result["parts"], room.out / "parts", None, True, {**os.environ, **config.get("secrets", {})})
+    move_all(config["leg"], result["parts"], room.out / "parts", None, True, {**os.environ, **config.get("secrets", {})},
+             **watching(room, ns))
     return {"parts": len(result["parts"])}
 
 
 def do_clean(room, ns, _):
     require((room.root / ".gpujob").read_text() == ns.tag, "別のジョブの作業場所です")
-    require(room.state()["state"] not in LIVE, "動作中の作業場所は消せません")
+    require(room.state()["state"] not in LIVE and room.state().get("cleared", True), "動作中の作業場所は消せません")
     for path in room.root.iterdir():
         if path.name != Path(__file__).name:
             shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink()
@@ -837,6 +898,7 @@ def main(argv=None):
     parser.add_argument("--offset", type=int, default=-1)
     parser.add_argument("--max", type=int, default=256 * 1024)
     parser.add_argument("--wait", type=float, default=30)
+    parser.add_argument("--limit", type=float, default=0)
     parser.add_argument("--stdin", action="store_true")
     table = {"init": do_init, "have": do_have, "fetch": do_fetch, "unpack": do_unpack, "start": do_start,
              "supervise": do_supervise, "poll": do_poll, "stop": do_stop, "push": do_push, "clean": do_clean}

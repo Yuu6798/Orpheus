@@ -27,11 +27,9 @@ def preflight(ledger, board, audio, provisional):
 def _clip_files(ledger, board, assets, tmp, tails, *, draft):
     """動画のカットごとに、そのまま使えるファイルか、使うコマだけのファイルを用意する。"""
     fps = board["music"]["fps"]
-    rows = clips.plan(board, assets, tails)
+    rows = clips.complete(board, assets, tails)
     for key, row in rows.items():
         media = assets[row["asset"]]["media"]
-        require(not row.get("missing_frames"),
-                f"{key}: 動画 {row['asset']} が {row.get('missing_frames')} コマ足りません（つなぎの尾を含む）。範囲・速さ・fit を確認してください")
         source = blob_path(ledger.root, assets[row["asset"]])
         name = clips.stage(source, row, media, fps, tmp, f"clip-{key}", draft=draft)
         row["draft" if draft else "file"] = name or assets[row["asset"]]["path"]

@@ -51,6 +51,19 @@ def test_a_lossless_source_comes_back_sample_for_sample(tmp_path):
     assert code == 1 and "--force" in str(error)
 
 
+@pytest.mark.parametrize("bits", [16, 24, 32])
+def test_the_written_wav_has_the_plain_header_python_311_can_read(tmp_path, bits):
+    """FFmpeg は 24・32 bit を拡張形式の見出しで書き、Python 3.11 の wave はそれを読めない。音は変えずに見出しだけ直す。"""
+    wav = source_wav(tmp_path / "a.wav")
+    pcm.run(encode(wav, tmp_path / "a.flac", ["flac"]), tmp_path / "b.wav", bits=bits)
+    assert (tmp_path / "b.wav").read_bytes()[20:22] == b"\x01\x00"
+    with wave.open(str(tmp_path / "b.wav"), "rb") as stream:
+        raw = np.frombuffer(stream.readframes(stream.getnframes()), np.uint8).reshape(-1, bits // 8)
+    assert np.array_equal(raw[:, -2:].copy().view("<i2").reshape(-1, 2) / 32768, samples(wav))
+    if (soundfile := pcm._soundfile()) is not None:                    # soundfile でも同じ音として読める
+        assert np.array_equal(soundfile.read(tmp_path / "b.wav")[0], samples(wav))
+
+
 @pytest.mark.parametrize(("suffix", "codec"), [(".mp3", ["libmp3lame", "-b:a", "192k"]), (".m4a", ["aac", "-b:a", "192k"]),
                                               (".opus", ["libopus", "-b:a", "160k"])])
 def test_compressed_sources_keep_their_time(tmp_path, suffix, codec):

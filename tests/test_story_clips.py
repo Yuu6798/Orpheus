@@ -333,3 +333,37 @@ def test_rendered_frames_are_the_chosen_source_frames(setup, name, lyrics):
     run = Path(sequence.render_run(out / "timeline.json", tmp / "render")["run_dir"])
     found, _ = read(next(run.glob("*.mp4")), 30)
     assert found == pytest.approx([expected(i) for i in range(30)], abs=0.8)
+
+
+@pytest.mark.parametrize("lyrics", [False, True])
+def test_burn_tail_needs_real_frames_with_and_without_a_font(setup, lyrics):
+    """strict の動画がカットの境目で終わると、焼き込みの間に描くコマが無い。"""
+    ledger, analysis, tmp = setup
+    options = {}
+    if lyrics:
+        from PIL import ImageFont
+
+        face = ImageFont.load_default(12)
+        if not hasattr(face, "font_bytes"):
+            pytest.skip("FreeType のない Pillow")
+        (tmp / "test.ttf").write_bytes(face.font_bytes)
+        options["font"] = tmp / "test.ttf"
+
+    def board(name, start):
+        data = story(
+            clips={"take": {"start": start}},
+            effects={"burnt": {"transition": {"type": "burn", "duration_s": 0.1}}},
+            lyrics=[{"id": "a", "start_s": 0.2, "end_s": 0.9, "text": "Light"}],
+        )
+        data["panels"][1]["fx"] = "burnt"
+        data["panels"][2]["assets"] = ["still"]
+        boards.plan(ledger, data, analysis, tmp / name)
+        return boards.read_board(tmp / name)
+
+    edge = board("edge", 10)
+    assert boards.check(ledger, edge)["errors"] == 0
+    with pytest.raises(PipelineError, match="3 コマ足りません"):
+        compiled(setup, edge, "edge-out", **options)
+    assert not (tmp / "edge-out").exists()
+    _, timeline, _ = compiled(setup, board("room", 7), "room-out", **options)
+    assert timeline["shots"][1]["transition_in"]["type"] == "burn"

@@ -49,6 +49,20 @@ def test_float_wav_and_mp3_reach_the_wave_only_tools(wav, tmp_path):
         assert clips == [] and sha256(path) == before
 
 
+def test_decoded_audio_opens_with_the_wave_module_of_python_311(wav, tmp_path, monkeypatch):
+    """3.11 の wave は拡張形式の見出しを読めない。FFmpeg は 24 bit をその形で書く。"""
+    paths = [encoded(wav, ".mp3"), encoded(wav, ".flac"), encoded(wav, ".24.wav", "-c:a", "pcm_s24le")]
+    before = [sha256(path) for path in paths]
+    monkeypatch.setattr(wave, "WAVE_FORMAT_EXTENSIBLE", -1, raising=False)
+    for path in paths:
+        with media.pcm_wav(path) as pcm:
+            assert pcm.read_bytes()[20:22] == b"\x01\x00"
+            assert cue_editor._copy_audio(pcm, tmp_path / "copy.wav", None)["duration"] == pytest.approx(3, abs=.1)
+            assert mora_draft._excerpts(pcm, {"lines": [], "issues": []}, tmp_path) == []
+        assert cue_movie._seconds(path) == pytest.approx(3, abs=.1)
+    assert [sha256(path) for path in paths] == before
+
+
 def test_not_audio_is_still_refused(tmp_path):
     (tmp_path / "text.mp3").write_text("not audio", encoding="utf-8")
     with pytest.raises(PipelineError, match="音源を読み取れません"):

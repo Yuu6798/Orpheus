@@ -162,10 +162,10 @@ def handoff_command(args):
         return handoff.summary(report, out)
 
     if args.handoff_command == "request":
-        from .. import handoff_job
-        req_path, req, req_sha = _packet_module(args.job).write_packet(args.job, out=args.out)
+        module = _packet_module(args.job)
+        req_path, req, req_sha = module.write_packet(args.job, out=args.out)
         args.failed = 0
-        return handoff_job.request_summary(req_path, req, req_sha)
+        return module.request_summary(req_path, req, req_sha)
 
     if args.handoff_command == "run":
         module = _packet_module(args.job)

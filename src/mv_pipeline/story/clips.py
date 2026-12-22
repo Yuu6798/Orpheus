@@ -190,6 +190,15 @@ def plan(board, assets, tails=None):
     return result
 
 
+def complete(board, assets, tails):
+    """plan と同じ範囲。描くコマが足りないカットがあれば、書き出す前に断る。"""
+    rows = plan(board, assets, tails)
+    for key, row in rows.items():
+        require(not row.get("missing_frames"),
+                f"{key}: 動画 {row['asset']} が {row.get('missing_frames')} コマ足りません（つなぎの尾を含む）。範囲・速さ・fit を確認してください")
+    return rows
+
+
 def inspect(note, row, asset):
     """Report range and rate problems in the shot's own findings."""
     if not asset["media"]["constant_rate"]:
