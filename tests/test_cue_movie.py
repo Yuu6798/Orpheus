@@ -205,5 +205,5 @@ def np_frame(index):
 def test_cue_movie_in_catalog():
     catalog = build_catalog(runtime=False)
     item = search_catalog(catalog, "編集した台本からMP4", limit=1)["results"][0]["item"]
-    assert item["id"] == "mv.cue-movie" and item["maturity"] == "experimental"
+    assert item["id"] == "mv.cue-movie" and item["maturity"] == "verified"
     assert item["requires"]["tools"] == ["ffmpeg"]

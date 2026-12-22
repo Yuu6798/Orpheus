@@ -5,23 +5,510 @@
   "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
   "assessments": [
     {
-      "ids": [
-        "mv.story", "mv.story.propose", "mv.story.review", "mv.story.diff", "mv.story.history",
-        "mv.story.restore", "mv.story.export", "mv.story.analyze", "mv.story.plan", "mv.story.revise",
-        "mv.story.compare", "mv.story.replan", "mv.story.refine", "mv.story.kanji", "mv.story.apply-kanji",
-        "mv.story.check", "mv.story.draft", "mv.story.evidence", "mv.story.record"
-      ],
-      "maturity": "experimental",
-      "reviewed_on": "2026-12-19",
-      "review_basis": "合成例・回帰テスト、複数の非公開実曲での計画と照合、2曲での演出・連続静止・字幕の比較試写と日本語歌詞の表記候補の再現確認。",
-      "next_review": "異なる実曲での採用履歴の再利用または台帳・計画方式の変更時。",
-      "reason": "場面配分と切替の照合には曲ごとの差があり、複数作品の全工程での再利用は未確認。",
-      "scope": "設定と素材の履歴、音の特徴と演出指定による仮割り、照合、演出と連続静止の見直し、歌詞表記の提案と選択適用、下書きの入力と使用記録。",
+      "ids": ["mv.story"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3曲で使用記録を再利用し、別の場所で132ファイルを同じ指紋で再生成した。",
+      "scope": "版を固定した台帳・絵コンテ・使用記録から試写と実行用ファイルまで。",
       "evidence": [
+        {"path": "docs/production-checks.md", "section": "原典の改訂と再使用", "summary": "3曲で使用記録を再利用し、別の場所で132ファイルを同じ指紋で再生成した。"},
         {"path": "docs/story.md", "section": "確かめたこと", "summary": "合成例、複数の実曲での場面配分・切替・参照位置の比較、1曲での下書き入力と原画の確認。"}
       ],
-      "limitations": ["登録情報に基づく機械的な整合性を確認する。演技や画面上の人物、歌詞表記や作品の採否は人が判断する。"],
-      "promotion_criteria": ["複数の作品で採用履歴を再利用し、原典の改訂、誤った素材の検出、下書きの再読込を第三者が再現できること。"]
+      "limitations": ["個別操作の記載範囲に限る。作品の採否を決めず、未登録の機能にも引き継がない。"],
+      "promotion_criteria": ["台帳・絵コンテ・下流入力の版をまたぐ再現と互換性を固定する。"]
+    },
+    {
+      "ids": ["mv.story.propose", "mv.story.review", "mv.story.diff", "mv.story.history", "mv.story.restore", "mv.story.export", "mv.story.record"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "原典3版の素材照合、提案の棄却、2回の復元で使用記録7件の保持を確認した。",
+      "scope": "提案、差分、採否、履歴、復元、原画の書き出しとショットの使用記録。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "原典の改訂と再使用", "summary": "原典3版の素材照合、提案の棄却、2回の復元で使用記録7件の保持を確認した。"}
+      ],
+      "limitations": ["登録された原典と素材のみ。台帳の複製は外部バックアップや電子署名ではない。"],
+      "promotion_criteria": ["台帳の版と保管形式の互換性、旧記録の移行と障害時の復元手順を固定する。"]
+    },
+    {
+      "ids": ["mv.story.analyze", "mv.story.plan", "mv.story.compare", "mv.story.replan", "mv.story.refine", "mv.story.revise", "mv.story.check"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3曲の初回57カットで4方式の配役と許可表を照合。時代違い、許可外の動き、参照不足を拒否した。",
+      "scope": "固定格子を使う曲の区間解析、案の比較、部分修正、配役と演出の静的検査。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "演出と配役", "summary": "3曲の初回57カットで4方式の配役と許可表を照合。時代違い、許可外の動き、参照不足を拒否した。"}
+      ],
+      "limitations": ["全4強度帯のうち、低強度は別編集の冒頭24コマのみ。楽節推定、演技の適否や人物の外見は保証しない。"],
+      "promotion_criteria": ["区間・境界の丸めと再計画で維持する項目を固定する。"]
+    },
+    {
+      "ids": ["mv.story.kanji", "mv.story.apply-kanji"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "各曲1件の表記を選んで反映し、入力が変わった3件の再適用を拒否した。",
+      "scope": "照合用原文と辞書を指定した日本語表記の候補と選択適用。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "原典の改訂と再使用", "summary": "各曲1件の表記を選んで反映し、入力が変わった3件の再適用を拒否した。"}
+      ],
+      "limitations": ["用意した表記違いの確認。正しい読みや表記の自動判定は含まない。"],
+      "promotion_criteria": ["異なる辞書と未登録語で候補表示の限界を確認し、適用前後の互換性を固定する。"]
+    },
+    {
+      "ids": ["mv.story.draft"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "復元後の台帳から3曲の素材を再生成し、試写側でカットと原画の指紋を照合した。",
+      "scope": "音源と原画の照合、歌詞・カット表の受け渡しと再読込。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "原典の改訂と再使用", "summary": "復元後の台帳から3曲の素材を再生成し、試写側でカットと原画の指紋を照合した。"},
+        {"path": "docs/story.md", "section": "確かめたこと", "summary": "合成例、複数の実曲での場面配分・切替・参照位置の比較、1曲での下書き入力と原画の確認。"}
+      ],
+      "limitations": ["確認した画像とフォントに限る。演出の候補を自動で適用しない。"],
+      "promotion_criteria": ["カット表と素材の参照規則を固定し、旧版からの再読込を維持する。"]
+    },
+    {
+      "ids": ["mv.story.evidence"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3本で計画と尺を、1本の80コマで隣接差79組を別計算と照合した。",
+      "scope": "計画と描画の対応、全尺復号、指定した静止区間のRGB隣接差。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "絵コンテと拍の変換", "summary": "3本で計画と尺を、1本の80コマで隣接差79組を別計算と照合した。"},
+        {"path": "docs/story.md", "section": "確かめたこと", "summary": "合成例、複数の実曲での場面配分・切替・参照位置の比較、1曲での下書き入力と原画の確認。"}
+      ],
+      "limitations": ["静止の意図や画面上の人物は測れない。BT.709の試写を使用。"],
+      "promotion_criteria": ["復号条件と許容差を別環境で照合して固定する。"]
+    },
+    {
+      "ids": ["mv.story.prepare"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3曲で仮割りの再読込に成功し、保護枠と要確認行を試写と照合した。",
+      "scope": "既存解析と台帳からの仮割り、保護枠付きの字幕候補、下書き素材と確認用の一覧。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "字幕配置と試写", "summary": "3曲で仮割りの再読込に成功し、保護枠と要確認行を試写と照合した。"}
+      ],
+      "limitations": ["明示した保護枠が対象。読みやすさや連続画面での配置は目で見直す。"],
+      "promotion_criteria": ["確認用ファイルと既存解析の対応、手動指定の優先順を固定する。"]
+    },
+    {
+      "ids": ["mv.story.compile"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3曲56カットと957件の所属・時刻が一致し、2体への移植を再計算した。",
+      "scope": "絵コンテからFX・素材・同期表への変換、保護枠による字幕候補、一定テンポの振付と既存モデルへの移植。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "絵コンテと拍の変換", "summary": "3曲56カットと957件の所属・時刻が一致し、2体への移植を再計算した。"},
+        {"path": "docs/production-checks.md", "section": "振付と実モデルの受け渡し", "summary": "2体×3曲の切り出し、投影、保存後の関節位置を確認。"}
+      ],
+      "limitations": ["固定テンポと登録済みの骨対応に限る。自動同期の精度、単眼復元、衣装の無干渉は含まない。"],
+      "promotion_criteria": ["版別の秒・コマ・拍・投影座標の互換性と再生成条件を固定する。"]
+    },
+    {
+      "ids": ["mv.audio.grid"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3曲208拍を入力値から別計算し、小節頭52件の格子上の位置を照合した。",
+      "scope": "--bpm と --phase の両方を明示した固定格子の記録。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "絵コンテと拍の変換", "summary": "3曲208拍を入力値から別計算し、小節頭52件の格子上の位置を照合した。"},
+        {"path": "docs/audio.md", "section": "実制作との比較", "summary": "2026-11-27の実曲2本の確認。自動推定の聴取確認は未実施。"},
+        {"path": "docs/audio.md", "section": "実素材確認（2026-11-27）", "summary": "2026-11-27の実曲2本の確認。自動推定の聴取確認は未実施。"}
+      ],
+      "limitations": ["テンポと小節頭の推定、半倍速、演奏の変速は未検証。"],
+      "promotion_criteria": ["固定指定の精度・丸めと版の互換性を固定する。自動探索は別に正解付き実演で検証する。"]
+    },
+    {
+      "ids": ["mv.fx.draft"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3本の試写で56カットと全尺の再読込を確認。最終編集では字幕表示2,779コマを別途照合した。",
+      "scope": "画像のカット表、歌詞、音源、保護枠のある試写とカット・歌詞一覧。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "字幕配置と試写", "summary": "3本の試写で56カットと全尺の再読込を確認。最終編集では字幕表示2,779コマを別途照合した。"}
+      ],
+      "limitations": ["動画素材の全経路や自動配置単独の精度は含まない。改行と保護対象の設定は要確認。"],
+      "promotion_criteria": ["素材・配置・出力形式の互換性と試写の再現条件を固定する。"]
+    },
+    {
+      "ids": ["mv.fx.draft-copy"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3曲で試写と複製した映像の指紋を照合した。",
+      "scope": "試写記録に対応したMP4と確認メモのローカル複製。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "字幕配置と試写", "summary": "3曲で試写と複製した映像の指紋を照合した。"}
+      ],
+      "limitations": ["確認メモは作品の採用を意味しない。"],
+      "promotion_criteria": ["旧試写記録の再読込と不一致時の扱いを固定する。"]
+    },
+    {
+      "ids": ["mv.fx.quick"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "横2本と縦1本で各180コマを描画し、別編集でもカメラを利用した。",
+      "scope": "原画1枚と注視点からの試写、描画、確認画像。静かな型と打点付き。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "静止画と縦型の別編集", "summary": "横2本と縦1本で各180コマを描画し、別編集でもカメラを利用した。"}
+      ],
+      "limitations": ["注視点は手で指定。任意の構図での見切れや好みは保証しない。"],
+      "promotion_criteria": ["原画の解像度と座標の扱い、設定再利用時の互換性を固定する。"]
+    },
+    {
+      "ids": ["mv.fx.timeline.new"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3曲のカット版と縦型9カットを描画し、開始コマと尺を照合した。",
+      "scope": "画像用ショットと開始秒からのタイムライン作成と描画側への受け渡し。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "静止画と縦型の別編集", "summary": "3曲のカット版と縦型9カットを描画し、開始コマと尺を照合した。"}
+      ],
+      "limitations": ["静止画のショットを使用。動画ソースのあらゆる接続条件は対象外。"],
+      "promotion_criteria": ["異なるfpsや時間単位の変換と旧形式の読み取りを固定する。"]
+    },
+    {
+      "ids": ["mv.gate.flashes"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "17本・輝度差2通りで変化142件と往復7組、窓の最大値が別計算と一致した。上限変更10件の終了状態も照合した。",
+      "scope": "BT.709・30 fpsの動画を幅320画素に縮め、全画面の相対輝度の往復と1秒窓の上限を調べる。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "全画面の明滅の計数", "summary": "17本・輝度差2通りで変化142件と往復7組、窓の最大値が別計算と一致した。上限変更10件の終了状態も照合した。"},
+        {"path": "docs/gate.md", "section": "完成動画の明滅を測る（`mv gate flashes`）", "summary": "2026-11-12、92.3 秒・2769 コマの 2 本を比較。既定 delta=0.10 では明滅過多とされた版も pass。delta=0.02 ではその版が最大 6 回/秒、修正版は最大 2 回/秒。"},
+        {"path": "docs/gate.md", "section": "実素材確認（2026-11-27）", "summary": "2026-11-27、31 秒の実完成ダンス MV へ既定 delta=0.10 と delta=0.08 で実行し、両条件で明滅 4 件・status=pass と報告された。独立した計数との照合結果は未記録。"}
+      ],
+      "limitations": ["原寸では2本で位置が最大6コマずれた。部分的な光と色だけの変化、規格適合と安全性の判断は含めない。"],
+      "promotion_criteria": ["別のfps・変動間隔の入力で再検証し、縮小方法と1秒窓の互換性を固定する。"]
+    },
+    {
+      "ids": ["mv.gate.check"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "拍の許容幅を1コマに固定し、初稿のずれ27件と再編集後0件を照合。確認済み21行も照合した。",
+      "scope": "確認済み行、指定した拍、UI枠、文字同士の重なり、末尾音の機械検査。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "歌詞付き映像の仕上げ", "summary": "拍の許容幅を1コマに固定し、初稿のずれ27件と再編集後0件を照合。確認済み21行も照合した。"},
+        {"path": "docs/gate.md", "section": "gate（書き出し前の検査と、歌詞の行・秒の確認表・実験的）", "summary": "しきい値は仮、最初の 1 作で確かめると記載。"},
+        {"path": "docs/dance.md", "section": "dance（ダンス合成）", "summary": "歌詞のない緑背景動画で gate を通した記録があるため、合成素材だけという gate 冒頭の一括記述は過去状態。"},
+        {"path": "docs/gate.md", "section": "重ねの字と顔（検査の `overlay`）", "summary": "2026-11-21、実作品の本編（5,544 コマ）の歌詞の連番と制作の検査の枠 76 個で、採用版は重なり 0、直す前の版は手の枠 1 件・最大 1,003 画素で制作の検査と同じ。同じショットを見るコマ・枠の組 3,967 で字の画素の数が一致（違う 1 コマは制作の台本のショットの割り当ての丸め）。"},
+        {"path": "docs/gate.md", "section": "実素材確認（2026-11-27）", "summary": "2026-11-27、実プロジェクトでの現行 CLI 実行を確認（gate check pass_with_skips・gate lines 7 行出力）。人の試聴で確定した歌唱時刻との照合運用が残るため実験的を維持。"}
+      ],
+      "limitations": ["未入力の検査はスキップのまま。自動歌唱推定・あらゆる異常の検出・安全認証は対象外。"],
+      "promotion_criteria": ["用途別の必須入力としきい値、未計測と警告の互換性を固定する。"]
+    },
+    {
+      "ids": ["mv.mora-draft"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3曲70語の読みと休符を修正し、音価指定25語の時間比、全274モーラの受け渡しを確認した。",
+      "scope": "読みと発音区間の入力、休符の反映、指定した音価による時刻の下書き。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "発音と口形", "summary": "3曲70語の読みと休符を修正し、音価指定25語の時間比、全274モーラの受け渡しを確認した。"},
+        {"path": "docs/mora-draft.md", "section": "確かめたこと", "summary": "実曲の手直し後に223音を口形へ渡し、2テイクで同じ語尾の長さゼロを確認。"}
+      ],
+      "limitations": ["実歌の自動補正精度や読みの推定は対象外。連母音や長音は聴き直す。"],
+      "promotion_criteria": ["語内境界と休符の互換性を固定する。自動補正は独立した発音ラベルで再検証する。"]
+    },
+    {
+      "ids": ["mv.lipsync"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3曲3,336コマで重みと口形を出し、発音を割り当てていない区間の内側436コマの閉口を確認した。",
+      "scope": "指定時刻から口形の重みと固定位置の透過画像を作る。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "発音と口形", "summary": "3曲3,336コマで重みと口形を出し、発音を割り当てていない区間の内側436コマの閉口を確認した。"},
+        {"path": "docs/lipsync.md", "section": "確かめたこと", "summary": "223発音で試作の重みと一致。動く顔5カット471コマで入力した座標を使って合成。"}
+      ],
+      "limitations": ["伴奏や合いの手を含む。声の自動認識・顔の追跡・口形の自然さは対象外。"],
+      "promotion_criteria": ["口形と時刻の対応、補間と重みの互換性を固定する。"]
+    },
+    {
+      "ids": ["mv.lyric-motion"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3曲21行、3種類の動きで全コマの文字領域と各行の表示を確認した。",
+      "scope": "文字別に時刻を与えた横画面の歌詞連番。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "発音と口形", "summary": "3曲21行、3種類の動きで全コマの文字領域と各行の表示を確認した。"},
+        {"path": "docs/lyric-motion.md", "section": "確かめたこと", "summary": "19行182文字の試作と9,083指示で一致。縦の1構図で目の推定枠との重なりが93コマから0コマに減った。"}
+      ],
+      "limitations": ["位置・フォントと時刻は指定済み。全画面比率や自動的な顔回避は対象外。"],
+      "promotion_criteria": ["描画と文字時刻の版別互換性を、異なるフォントと構図でも固定する。"]
+    },
+    {
+      "ids": ["mv.cue-movie"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3本で241文字と274モーラの再読込、尺と試写画像を確認した。",
+      "scope": "発音と文字の台本、背景動画、明示音源からの試写。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "発音と口形", "summary": "3本で241文字と274モーラの再読込、尺と試写画像を確認した。"}
+      ],
+      "limitations": ["エディターの他端末での操作や実歌の推定精度は含まない。"],
+      "promotion_criteria": ["台本と書き出しの版、背景音声の扱いを固定する。"]
+    },
+    {
+      "ids": ["mv.song"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3曲で初稿から21行を修正し、表示時刻を照合。次の行のために2行が1コマ早く終了した。",
+      "scope": "静止画と確認済み歌詞、時刻修正後の再出力。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "試写履歴とローカル退避", "summary": "3曲で初稿から21行を修正し、表示時刻を照合。次の行のために2行が1コマ早く終了した。"},
+        {"path": "docs/song.md", "section": "確かめたこと", "summary": "合成素材で試写から縦の出力までと実曲 19 行の試写を確認。"}
+      ],
+      "limitations": ["歌唱時刻は入力。拍は省略し、縦版には単語の途中での改行が残る。"],
+      "promotion_criteria": ["時刻調整、再利用、確認記録の旧版互換を固定する。"]
+    },
+    {
+      "ids": ["mv.song-history"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3組6版の7,017ファイルのパスと指紋が一致し、壊れた3件を拒否した。",
+      "scope": "試写2版の保管、一覧、検証、版別の復元。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "試写履歴とローカル退避", "summary": "3組6版の7,017ファイルのパスと指紋が一致し、壊れた3件を拒否した。"}
+      ],
+      "limitations": ["同一端末のローカル履歴。異なる端末への移行や外部保管は含まない。"],
+      "promotion_criteria": ["版の互換性と別環境での復元条件を確定する。"]
+    },
+    {
+      "ids": ["mv.archive.plan", "mv.archive.pack", "mv.archive.list", "mv.archive.verify", "mv.archive.restore"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "実制作物の複製18件から6件を3分割し、復元の一致、既存先と分割欠落の拒否を確認した。",
+      "scope": "指定したローカル範囲の計画、分割保管、一覧、検証、選択・全体復元。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "試写履歴とローカル退避", "summary": "実制作物の複製18件から6件を3分割し、復元の一致、既存先と分割欠落の拒否を確認した。"}
+      ],
+      "limitations": ["送信・外部保管先の検証・原本の削除は行っていない。"],
+      "promotion_criteria": ["保管形式の旧版互換と別環境への復元条件を固定する。"]
+    },
+    {
+      "ids": ["mv.inspect.init"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3曲の切り替え違いと無編集の計12本で動画と候補の時刻を照合した。",
+      "scope": "動画1本とカット候補JSONからの検品設定の作成。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "カット候補の限界", "summary": "3曲の切り替え違いと無編集の計12本で動画と候補の時刻を照合した。"}
+      ],
+      "limitations": ["設定への受け渡しのみ。検出漏れと誤検出は引き継ぐ。"],
+      "promotion_criteria": ["秒・コマと入力動画の対応、検品設定の互換性を固定する。"]
+    },
+    {
+      "ids": ["mv.inspect.cuts"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "既定値では53境界中ハードカット17件、重なりのある完成版1件を検出。感度を上げると無編集3本で余計な候補21件。",
+      "scope": "フレーム差からのカット候補の抽出。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "カット候補の限界", "summary": "既定値では53境界中ハードカット17件、重なりのある完成版1件を検出。感度を上げると無編集3本で余計な候補21件。"},
+        {"path": "docs/evaluations.md", "section": "動画の仕上げと打点の受け渡し", "summary": "合成の15秒・37ショットで内部境界36か所と中央37枚を照合。"}
+      ],
+      "limitations": ["色差が少ない境界や重なりは見落とし、画面移動や打点で誤検出する。"],
+      "promotion_criteria": ["独立した編集票で低色差・明滅・移動・重なりを分類し、用途ごとに使える範囲を定める。"]
+    },
+    {
+      "ids": ["model3d.plan"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "2体で外部プロセスと通信の要確認表示、設定検査、計画と実行記録の工程を照合した。",
+      "scope": "既存モデルへの書き戻しを行う単一工程の実行前確認。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "振付と実モデルの受け渡し", "summary": "2体で外部プロセスと通信の要確認表示、設定検査、計画と実行記録の工程を照合した。"}
+      ],
+      "limitations": ["実行を伴わない計画。スクリプトの挙動や全操作の成功を保証しない。"],
+      "promotion_criteria": ["複数工程と別ツールの計画・実行照合を追加し、確認項目の互換性を固定する。"]
+    },
+    {
+      "ids": ["mv.dance.render"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "全960コマを復号し、歌詞7行と拍、音声の試聴、再結合前後の映像の一致を確認した。",
+      "scope": "人物3クリップと舞台、固定格子、歌詞を使った縦型6カットの描画。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "ダンス編集", "summary": "全960コマを復号し、歌詞7行と拍、音声の試聴、再結合前後の映像の一致を確認した。"},
+        {"path": "docs/dance.md", "section": "dance（ダンス合成）", "summary": "生成 AI の緑背景動画 1 本、歌詞なしで technical_pass と音ずれ +0.0 ms。コマ画像の確認のみで、通し再生・試聴と文字は未確認。"},
+        {"path": "docs/inspect.md", "section": "実素材での確かめ（2026-11-07）", "summary": "生成 AI の実動画 2 本を 10 秒・240 コマの dance render に通して technical_pass。検品・修正計画と出力位置の関係を確認。"},
+        {"path": "docs/dance.md", "section": "実素材確認（2026-11-27）", "summary": "2026-11-27、実プロジェクト由来の 6 秒部分描画と、4 秒版の全尺・原寸描画で dance.mp4・timeline.json・manifest.json・technical_pass=true を確認。通し試聴は未実施。"}
+      ],
+      "limitations": ["1つの縦型編集。衣装や姿勢の連続性と揺れの検査は未実施。"],
+      "promotion_criteria": ["入力形式、映像の範囲、再利用と出力の互換性を固定する。"]
+    },
+    {
+      "ids": ["workflow.dance_edit"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "推定だけの行では未完了。試聴した語頭と表示時刻を渡して7工程が完了した。",
+      "scope": "歌詞付きの縦型ダンス編集の計画から描画と工程検査まで。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "ダンス編集", "summary": "推定だけの行では未完了。試聴した語頭と表示時刻を渡して7工程が完了した。"},
+        {"path": "docs/dance.md", "section": "dance（ダンス合成）", "summary": "歌詞なしの実素材確認のみと明記。"},
+        {"path": "docs/workflow.md", "section": "5. 検品（mv inspect）の記録をつなぐ", "summary": "inspect を制作工程に結び付ける仕組みはある。テストの接続成功を全体の実曲検証に置き換えない。"},
+        {"path": "docs/workflow.md", "section": "実素材確認（2026-11-27）", "summary": "2026-11-27、実プロジェクト凍結コピーで plan→dance plan/render→gate→workflow check を通し実行。部分描画の拒否と全尺版での 6/7 工程 pass（未試聴の lyrics のみ pending・failed 0）を確認。人の試聴確定が残るため実験的を維持。"}
+      ],
+      "limitations": ["1曲の緑背景の人物動画を使用。揺れと継ぎ目の入力はない。"],
+      "promotion_criteria": ["別の映像とカメラで同じ工程と再検査を維持し、記録の互換性を固定する。"]
+    },
+    {
+      "ids": ["workflow.lyric_mv_draft"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3本で試写とカット一覧、歌詞一覧、書き出し記録を照合した。",
+      "scope": "画像カット表、歌詞と音源からの配置確認と試写。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "字幕配置と試写", "summary": "3本で試写とカット一覧、歌詞一覧、書き出し記録を照合した。"}
+      ],
+      "limitations": ["最終納品や作品採用の判定は含まない。"],
+      "promotion_criteria": ["再開手順、入力・出力の版と互換性を固定する。"]
+    },
+    {
+      "ids": ["workflow.lyric_mv_fx"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "3曲を試聴して再編集し、各工程が完了。21行と53境界を照合した。",
+      "scope": "画像のFX描画、確認済み歌詞の透過連番、重ね合わせ、音声付き書き出しと工程検査。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "歌詞付き映像の仕上げ", "summary": "3曲を試聴して再編集し、各工程が完了。21行と53境界を照合した。"},
+        {"path": "examples/fx_mv/README.md", "section": "fx の歌詞付き MV を最後まで通す例", "summary": "合成音と画像から外部PNGの歌詞を重ね、納品動画とworkflow checkまで進む公開例。Node・ブラウザーを使わない。"},
+        {"path": "docs/recipes/lyric-mv.md", "section": "画像と歌詞から fx で MV を作る", "summary": "歌詞時刻の確認、既存spec、外部PNGとRemotion層の環境差、工程記録の指定を説明する。"}
+      ],
+      "limitations": ["全尺・原寸の行別PNGを使用。未入力の検査や自動同期精度は対象外。"],
+      "promotion_criteria": ["旧設定の読込と再生成時に維持する工程・確認項目を固定する。"]
+    },
+    {
+      "ids": ["mv.dance.passes"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "9秒の基本版と演出版が技術検査に合格。相手の19コマを使用し、効果を戻した8枚が通し描画と一致した。",
+      "scope": "実モデルの要素別画像、カメラと音からの基本合成、反射・分身など8部品と切替相手を使った演出合成。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "既存モデルから舞台映像まで", "summary": "9秒の基本版と演出版が技術検査に合格。相手の19コマを使用し、効果を戻した8枚が通し描画と一致した。"},
+        {"path": "docs/dance.md", "section": "要素別の描画を重ねる（`mv dance passes`）", "summary": "2026-11-16〜17、906 コマの基本合成、870 コマの反射・効果、218 コマの分身、板と柱等を制作関数と比較。多くの部品は float32 一致。"},
+        {"path": "docs/dance.md", "section": "限界", "summary": "従来の試作との差異と、今回の全編比較の範囲。"}
+      ],
+      "limitations": ["1体・縦型の2視点。dance-editの工程検査はこの形式を受け付けない。過去の試作の全画素再現は対象外。"],
+      "promotion_criteria": ["カメラ・時間と色の互換性、別環境で再確認する条件を固定する。"]
+    },
+    {
+      "ids": ["workflow.character_3d"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "同じモデルと振付で19本の骨の始点を再測定し、5点の投影と切り替えを確認。演出版の音の終わりを試聴で直した。",
+      "scope": "指定済みの骨対応を持つ既存モデルから、振付の反映、保存後の照合、カメラと要素別描画、音声付き動画まで。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "既存モデルから舞台映像まで", "summary": "同じモデルと振付で19本の骨の始点を再測定し、5点の投影と切り替えを確認。演出版の音の終わりを試聴で直した。"},
+        {"path": "docs/production-checks.md", "section": "振付と実モデルの受け渡し", "summary": "既存の2体に3曲の振付を載せ、全6,672コマで保存後に照合した。"},
+        {"path": "docs/model3d-dance.md", "section": "範囲", "summary": "確認済みの接続は既存原料と採用済み動作の再構築。新しい形状生成・別トポロジーへの汎用リギングは別の課題。"},
+        {"path": "docs/model3d/setup.md", "section": "設定画から初期モデルを生成する", "summary": "生成器の代役による合成経路と、本物の生成器・実素材の検証範囲を分けている。"}
+      ],
+      "limitations": ["既存モデルのうち1体で最終描画。原画からの生成や汎用リギング、自動的な対応付け、採用は対象外。"],
+      "promotion_criteria": ["同じ受け渡しで別の骨格を確認し、入力と出力の互換性を固定する。新規生成経路は独立に検証する。"]
+    },
+    {
+      "ids": ["workflow.video_refinish"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "横2本・縦1本で全編の工程が完了。別に各2秒の区間だけを差し替え、区間外の全3,156コマの復号結果が一致した。",
+      "scope": "通常のBT.709・30 fpsの既存動画を直接読み、位置の確認、FXの追加、全編または区間描画、音声の結合まで。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "既存動画の再仕上げ", "summary": "横2本・縦1本で全編の工程が完了。別に各2秒の区間だけを差し替え、区間外の全3,156コマの復号結果が一致した。"}
+      ],
+      "limitations": ["編集位置は既知。自動カット検出の正しさ、HDR、可変フレームレート、全編再符号化での区間外の一致は対象外。"],
+      "promotion_criteria": ["異なる入力形式で再確認し、時刻・色と区間結合の互換条件を固定する。"]
+    },
+    {
+      "ids": ["workflow.one_image"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "横2本・縦1本で試写と描画、確認用の画像まで通した。",
+      "scope": "画像1枚と指定座標からの短い単独動画。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "静止画と縦型の別編集", "summary": "横2本・縦1本で試写と描画、確認用の画像まで通した。"}
+      ],
+      "limitations": ["6秒、30 fps。自動的な座標の判断や作品の採否は含まない。"],
+      "promotion_criteria": ["設定・確認画像・書き出しの互換性を固定する。"]
+    },
+    {
+      "ids": ["workflow.stills_lyric_shorts"],
+      "maturity": "verified",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "1曲2版で7行の実表示が一致し、指定した6行の652コマのみ連番が変わった。",
+      "scope": "静止画4枚、歌詞付きの縦型9カット。計画から描画、字の修正と再検査まで。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "静止画と縦型の別編集", "summary": "1曲2版で7行の実表示が一致し、指定した6行の652コマのみ連番が変わった。"}
+      ],
+      "limitations": ["720×1280の原寸連番を使用。実端末の操作部品や改行の良否は別に確認する。"],
+      "promotion_criteria": ["異なる原寸・表示端末と版の互換性を確認し、再描画条件を固定する。"]
     },
     {
       "ids": ["mv.cue-editor"],
@@ -36,82 +523,6 @@
       ],
       "limitations": ["音源から発音を抽出しない。画面上では台本の時刻を示し、描画結果は別に確認する。"],
       "promotion_criteria": ["複数の実曲で第三者が発音と文字のズレを直して描画し、別の端末でも再開できることを確認する。"]
-    },
-    {
-      "ids": ["mv.song"],
-      "maturity": "experimental",
-      "reviewed_on": "2026-12-13",
-      "review_basis": "合成素材の通し試験と実曲 1 曲の全尺試写。",
-      "next_review": "次の実曲の確認済み時刻での書き出しまたは工程変更時。",
-      "reason": "他の楽曲や文字組みの異なる言語で試写から確認まで進めるかを継続確認する。",
-      "scope": "歌詞、静止画、音源を使うローカルの fx 動画作成。試写と確認済みの時刻を区別する。",
-      "evidence": [
-        {"path": "docs/song.md", "section": "確かめたこと", "summary": "合成素材で試写から縦の出力までと実曲 19 行の試写を確認。"}
-      ],
-      "limitations": ["歌唱時刻を音源から推定しない。プレーンテキストは下書き専用。"],
-      "promotion_criteria": ["異なる実曲で文字の欠けと時刻の修正を確認し、確認済み時刻で書き出す。"]
-    },
-    {
-      "ids": ["mv.mora-draft"],
-      "maturity": "experimental",
-      "reviewed_on": "2026-12-13",
-      "review_basis": "合成語の回帰テストと手元の1曲2テイクの語時刻での試行。",
-      "next_review": "別の実曲での試行時または変換方法の変更時。",
-      "reason": "区間内の等分は仮の時刻で、実際の歌い方と読みの確認が必要。",
-      "scope": "語時刻を読みのモーラ数で分け、要修正箇所と試聴用の抜粋を出す。",
-      "evidence": [
-        {"path": "docs/mora-draft.md", "section": "確かめたこと", "summary": "実曲の手直し後に223音を口形へ渡し、2テイクで同じ語尾の長さゼロを確認。"}
-      ],
-      "limitations": ["漢字の読みと発音時刻は自動推定しない。"],
-      "promotion_criteria": ["異なる実曲で読みと休符を修正して出力できることを確認する。"]
-    },
-    {
-      "ids": [
-        "mv.lyric-motion"
-      ],
-      "maturity": "experimental",
-      "reviewed_on": "2026-12-13",
-      "review_basis": "制作時の発音・文字時刻を使った試作との直接照合と、合成素材での動作確認。",
-      "next_review": "次の実制作完了時または補間処理の変更時。",
-      "reason": "試作との照合は1作品に限られ、別の素材での再現性は未確認。",
-      "scope": "歌詞の文字別の変形と描画順、指定した顔の枠から行を離す再配置。",
-      "evidence": [
-        {
-          "path": "docs/lyric-motion.md",
-          "section": "確かめたこと",
-          "summary": "19行182文字の試作と9,083指示で一致。縦の1構図で目の推定枠との重なりが93コマから0コマに減った。"
-        }
-      ],
-      "limitations": [
-        "自動採時と顔検出は対象外。再配置の実素材での比較は静止した1構図のみ。"
-      ],
-      "promotion_criteria": [
-        "別の実曲の出力で文字の収まりと可読性を確認する。"
-      ]
-    },
-    {
-      "ids": [
-        "mv.lipsync"
-      ],
-      "maturity": "experimental",
-      "reviewed_on": "2026-12-13",
-      "review_basis": "制作時の発音・文字時刻を使った試作との直接照合と、合成素材での動作確認。",
-      "next_review": "次の実制作完了時または補間処理の変更時。",
-      "reason": "試作との照合は1作品に限られ、別の素材での再現性は未確認。",
-      "scope": "確認した発音時刻から口形の重みを作り、指定した位置・幅・角度に簡易口形を描く。",
-      "evidence": [
-        {
-          "path": "docs/lipsync.md",
-          "section": "確かめたこと",
-          "summary": "223発音で試作の重みと一致。動く顔5カット471コマで入力した座標を使って合成。"
-        }
-      ],
-      "limitations": [
-        "時刻の推定と顔追跡は対象外。"
-      ],
-      "promotion_criteria": [
-        "別の実曲で口形と息継ぎを確認する。"
-      ]
     },
     {
       "ids": [
@@ -3519,12 +3930,12 @@
       ],
       "maturity": "experimental",
       "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
-      "scope": "現在の既知 leaf: mv.audio.end, mv.audio.features, mv.audio.grid, mv.audio.hits, mv.audio.keys, mv.audio.lows",
+      "scope": "mv.audio 以下の操作を探す入口。",
       "evidence": [
         {
           "path": "src/orpheus_catalog/_capability_catalog_impl.py",
           "section": "def _mv_capabilities()",
-          "summary": "現在はグループ単位で experimental が既定設定される。今回の個別評価では検証済み 3 / その他 3。"
+          "summary": "個別の操作の状態と確認範囲は、完全な識別子で orpheus show を実行して確認する。"
         }
       ],
       "limitations": [
@@ -3584,34 +3995,6 @@
       ],
       "promotion_criteria": [
         "stable への条件: 確認範囲を明記した上で、入出力・設定の互換方針、対応環境、変更時の移行方法を固定し、正式契約として承認する。"
-      ]
-    },
-    {
-      "ids": [
-        "mv.audio.grid"
-      ],
-      "maturity": "experimental",
-      "reason": "実曲で制作台本との一致はあるが、広範囲のテンポ探索で半速を選び、小節頭と位相に未解決のずれがある。",
-      "scope": "一定テンポの拍・小節頭の推定と、手で決めた格子の記録。",
-      "evidence": [
-        {
-          "path": "docs/audio.md",
-          "section": "実制作との比較",
-          "summary": "4 分弱の曲で 343 拍・86 小節を台本と一致。Shorts の固定格子を記録できる一方、2026-11-12 の曲は探索範囲 80〜180 で半速を選択、別に決めた位相と 0.04 秒差で正解未確定。"
-        },
-        {
-          "path": "docs/audio.md",
-          "section": "実素材確認（2026-11-27）",
-          "summary": "2026-11-27、実曲 2 本での現行 CLI 実行を確認。聴取確認済みの正解基準との照合が残るため実験的を維持。"
-        }
-      ],
-      "limitations": [
-        "値は推定。既定の onset 小節頭は制作採用と異なる例がある。",
-        "変動テンポと一般曲での精度は保証しない。"
-      ],
-      "promotion_criteria": [
-        "実曲の拍・小節頭を聴取確認した基準に照合し、使用を認めるテンポ探索範囲・位相誤差・半倍速の扱いを明示する。",
-        "固定した格子を書くだけの経路を独立して verified にする場合は、CLI leaf か保証範囲を明示して自動探索と混同させない。"
       ]
     },
     {
@@ -3702,12 +4085,12 @@
       ],
       "maturity": "experimental",
       "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
-      "scope": "現在の既知 leaf: mv.dance.accept, mv.dance.demo, mv.dance.finish, mv.dance.passes, mv.dance.plan, mv.dance.render, mv.dance.stills",
+      "scope": "mv.dance 以下の操作を探す入口。",
       "evidence": [
         {
           "path": "src/orpheus_catalog/_capability_catalog_impl.py",
           "section": "def _mv_capabilities()",
-          "summary": "現在はグループ単位で experimental が既定設定される。今回の個別評価では検証済み 4 / その他 3。"
+          "summary": "個別の操作の状態と確認範囲は、完全な識別子で orpheus show を実行して確認する。"
         }
       ],
       "limitations": [
@@ -3743,33 +4126,6 @@
     },
     {
       "ids": [
-        "mv.dance.passes"
-      ],
-      "maturity": "experimental",
-      "reason": "部品ごとの実素材一致と一部の合成全体はあるが、全演出を有効にした完成版と alt のつなぎを含む全体比較が未実施。",
-      "scope": "VRM/3D の要素列を重ねる。反射・分身・提灯・別世界・効果・板・柱は実素材で個別照合済み。",
-      "evidence": [
-        {
-          "path": "docs/dance.md",
-          "section": "要素別の描画を重ねる（`mv dance passes`）",
-          "summary": "2026-11-16〜17、906 コマの基本合成、870 コマの反射・効果、218 コマの分身、板と柱等を制作関数と比較。多くの部品は float32 一致。"
-        },
-        {
-          "path": "docs/dance.md",
-          "section": "限界",
-          "summary": "全部品を入れた演出版の全体合成と、plan.shots の alt で描いたつなぎ全体は比較していない。焼け抜け模様も試作と異なる。"
-        }
-      ],
-      "limitations": [
-        "個々の一致を全部品統合の実測と合算しない。",
-        "burn の模様・進み方や look の丸めに設計上の差がある。"
-      ],
-      "promotion_criteria": [
-        "同一の凍結した実素材で、対象とする全部品と alt を含む全体合成を通し、寸法・時刻・技術検査と目視上の意図した差を確認する。"
-      ]
-    },
-    {
-      "ids": [
         "mv.dance.plan",
         "mv.dance.stills"
       ],
@@ -3797,49 +4153,16 @@
     },
     {
       "ids": [
-        "mv.dance.render"
-      ],
-      "maturity": "experimental",
-      "reason": "歌詞・拍付き実プロジェクトでの描画と technical_pass=true は確認したが、完成動画の通し再生と人による試聴確認が未実施のため。",
-      "scope": "緑背景の人物動画・背景・カメラ・歌詞・音声を合成し dance.mp4・timeline.json・manifest.json を生成する。",
-      "evidence": [
-        {
-          "path": "docs/dance.md",
-          "section": "dance（ダンス合成）",
-          "summary": "生成 AI の緑背景動画 1 本、歌詞なしで technical_pass と音ずれ +0.0 ms。コマ画像の確認のみで、通し再生・試聴と文字は未確認。"
-        },
-        {
-          "path": "docs/inspect.md",
-          "section": "実素材での確かめ（2026-11-07）",
-          "summary": "生成 AI の実動画 2 本を 10 秒・240 コマの dance render に通して technical_pass。検品・修正計画と出力位置の関係を確認。"
-        },
-        {
-          "path": "docs/dance.md",
-          "section": "実素材確認（2026-11-27）",
-          "summary": "2026-11-27、実プロジェクト由来の 6 秒部分描画と、4 秒版の全尺・原寸描画で dance.mp4・timeline.json・manifest.json・technical_pass=true を確認。通し試聴は未実施。"
-        }
-      ],
-      "limitations": [
-        "緑抜き品質は素材次第であり、人物の明るさ・色合わせは含まない。歌詞と音の同期は人の試聴確認が要る。",
-        "docs/dance.md 冒頭の「1 本まで」は inspect.md の後続記録で補う必要がある。",
-        "実写素材、細い髪や半透明衣装、複数歌詞レイヤーの実制作確認はない。"
-      ],
-      "promotion_criteria": [
-        "歌詞付きの代表的な実素材で plan→stills→render→gate→通し再生・試聴を行い、宣言した時刻・文字・画の範囲を確認する。"
-      ]
-    },
-    {
-      "ids": [
         "mv.deliver"
       ],
       "maturity": "experimental",
       "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
-      "scope": "現在の既知 leaf: mv.deliver.join, mv.deliver.review-copy, mv.deliver.split",
+      "scope": "mv.deliver 以下の操作を探す入口。",
       "evidence": [
         {
           "path": "src/orpheus_catalog/_capability_catalog_impl.py",
           "section": "def _mv_capabilities()",
-          "summary": "現在はグループ単位で experimental が既定設定される。今回の個別評価では検証済み 3 / その他 0。"
+          "summary": "個別の操作の状態と確認範囲は、完全な識別子で orpheus show を実行して確認する。"
         }
       ],
       "limitations": [
@@ -3941,12 +4264,12 @@
       ],
       "maturity": "experimental",
       "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
-      "scope": "現在の既知 leaf: mv.export.remotion-props, mv.export.subtitles",
+      "scope": "mv.export 以下の操作を探す入口。",
       "evidence": [
         {
           "path": "src/orpheus_catalog/_capability_catalog_impl.py",
           "section": "def _mv_capabilities()",
-          "summary": "現在はグループ単位で experimental が既定設定される。今回の個別評価では検証済み 2 / その他 0。"
+          "summary": "個別の操作の状態と確認範囲は、完全な識別子で orpheus show を実行して確認する。"
         }
       ],
       "limitations": [
@@ -4014,12 +4337,12 @@
       ],
       "maturity": "experimental",
       "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
-      "scope": "現在の既知 leaf: mv.fx.accept, mv.fx.clips, mv.fx.compare, mv.fx.demo, mv.fx.guides, mv.fx.legacy, mv.fx.masks, mv.fx.points, mv.fx.quick, mv.fx.render, mv.fx.stills, mv.fx.timeline.demo, mv.fx.timeline.plan, mv.fx.timeline.render",
+      "scope": "mv.fx 以下の操作を探す入口。",
       "evidence": [
         {
           "path": "src/orpheus_catalog/_capability_catalog_impl.py",
           "section": "def _mv_capabilities()",
-          "summary": "現在はグループ単位で experimental が既定設定される。今回の個別評価では検証済み 11 / その他 3（mv.fx.quick は 2026-11-27 に足した実験的な leaf）。"
+          "summary": "個別の操作の状態と確認範囲は、完全な識別子で orpheus show を実行して確認する。"
         }
       ],
       "limitations": [
@@ -4261,12 +4584,12 @@
       ],
       "maturity": "experimental",
       "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
-      "scope": "現在の既知 leaf: mv.fx.timeline.demo, mv.fx.timeline.plan, mv.fx.timeline.render",
+      "scope": "mv.fx.timeline 以下の操作を探す入口。",
       "evidence": [
         {
           "path": "src/orpheus_catalog/_capability_catalog_impl.py",
           "section": "def _mv_capabilities()",
-          "summary": "現在はグループ単位で experimental が既定設定される。今回の個別評価では検証済み 2 / その他 1。"
+          "summary": "個別の操作の状態と確認範囲は、完全な識別子で orpheus show を実行して確認する。"
         }
       ],
       "limitations": [
@@ -4345,12 +4668,12 @@
       ],
       "maturity": "experimental",
       "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
-      "scope": "現在の既知 leaf: mv.gate.check, mv.gate.demo, mv.gate.faces, mv.gate.final, mv.gate.flashes, mv.gate.lines, mv.gate.notes, mv.gate.repeat, mv.gate.tail, mv.gate.timeline, mv.gate.voice",
+      "scope": "mv.gate 以下の操作を探す入口。",
       "evidence": [
         {
           "path": "src/orpheus_catalog/_capability_catalog_impl.py",
           "section": "def _mv_capabilities()",
-          "summary": "現在はグループ単位で experimental が既定設定される。今回の個別評価では検証済み 4 / その他 7。"
+          "summary": "個別の操作の状態と確認範囲は、完全な識別子で orpheus show を実行して確認する。"
         }
       ],
       "limitations": [
@@ -4358,44 +4681,6 @@
       ],
       "promotion_criteria": [
         "グループ表示を変える場合も、各 leaf の登録済み評価と実際の範囲から集計し、未登録の新機能を自動昇格させない。"
-      ]
-    },
-    {
-      "ids": [
-        "mv.gate.check"
-      ],
-      "maturity": "experimental",
-      "reason": "実素材の部分経路での確認はあるが、各種のしきい値は仮値で、歌詞・顔・拍等を含む実作品全体の検証が揃っていない。",
-      "scope": "timeline を用いた時刻・UI・重なり・拍・書き出し等の機械検査。",
-      "evidence": [
-        {
-          "path": "docs/gate.md",
-          "section": "gate（書き出し前の検査と、歌詞の行・秒の確認表・実験的）",
-          "summary": "しきい値は仮、最初の 1 作で確かめると記載。"
-        },
-        {
-          "path": "docs/dance.md",
-          "section": "dance（ダンス合成）",
-          "summary": "歌詞のない緑背景動画で gate を通した記録があるため、合成素材だけという gate 冒頭の一括記述は過去状態。"
-        },
-        {
-          "path": "docs/gate.md",
-          "section": "重ねの字と顔（検査の `overlay`）",
-          "summary": "2026-11-21、実作品の本編（5,544 コマ）の歌詞の連番と制作の検査の枠 76 個で、採用版は重なり 0、直す前の版は手の枠 1 件・最大 1,003 画素で制作の検査と同じ。同じショットを見るコマ・枠の組 3,967 で字の画素の数が一致（違う 1 コマは制作の台本のショットの割り当ての丸め）。"
-        },
-        {
-          "path": "docs/gate.md",
-          "section": "実素材確認（2026-11-27）",
-          "summary": "2026-11-27、実プロジェクトでの現行 CLI 実行を確認（gate check pass_with_skips・gate lines 7 行出力）。人の試聴で確定した歌唱時刻との照合運用が残るため実験的を維持。"
-        }
-      ],
-      "limitations": [
-        "未提供の検査素材は skip であり pass ではない。",
-        "構造検査、推定候補、作品採用を合算しない。",
-        "重ねの字と顔は層のアルファだけを数え、仕上げで広がる影・光彩は数えない。枠は人が書く推定。"
-      ],
-      "promotion_criteria": [
-        "代表的な実作品 run で必要検査ごとの実施・未実施を記録し、利用するしきい値を確認する。歌詞を含む用途では確定した歌唱時刻との照合を行う。"
       ]
     },
     {
@@ -4452,33 +4737,6 @@
       ],
       "promotion_criteria": [
         "stable への条件: 確認範囲を明記した上で、入出力・設定の互換方針、対応環境、変更時の移行方法を固定し、正式契約として承認する。"
-      ]
-    },
-    {
-      "ids": [
-        "mv.gate.flashes"
-      ],
-      "maturity": "experimental",
-      "reason": "実動画で実行と条件差を記録した。対象用途で使うしきい値と独立した明滅計数との照合が残っている。",
-      "scope": "画面全体の平均輝度の上下を組にした明滅の回数測定。",
-      "evidence": [
-        {
-          "path": "docs/gate.md",
-          "section": "完成動画の明滅を測る（`mv gate flashes`）",
-          "summary": "2026-11-12、92.3 秒・2769 コマの 2 本を比較。既定 delta=0.10 では明滅過多とされた版も pass。delta=0.02 ではその版が最大 6 回/秒、修正版は最大 2 回/秒。"
-        },
-        {
-          "path": "docs/gate.md",
-          "section": "実素材確認（2026-11-27）",
-          "summary": "2026-11-27、31 秒の実完成ダンス MV へ既定 delta=0.10 と delta=0.08 で実行し、両条件で明滅 4 件・status=pass と報告された。独立した計数との照合結果は未記録。"
-        }
-      ],
-      "limitations": [
-        "局所領域・赤の明滅・規格のすべての条件は測らない。安全性や規格適合を判定しない。",
-        "既定の輝度差と回数は仮値。"
-      ],
-      "promotion_criteria": [
-        "対象用途で採る輝度差と回数を実素材の確認と結び付け、数える範囲・見落とす種類を固定する。安全認証や好み判定への昇格は行わない。"
       ]
     },
     {
@@ -4656,12 +4914,12 @@
       ],
       "maturity": "experimental",
       "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
-      "scope": "現在の既知 leaf: mv.handoff.check, mv.handoff.request, mv.handoff.run, mv.handoff.take, mv.handoff.unpack",
+      "scope": "mv.handoff 以下の操作を探す入口。",
       "evidence": [
         {
           "path": "src/orpheus_catalog/_capability_catalog_impl.py",
           "section": "def _mv_capabilities()",
-          "summary": "現在はグループ単位で experimental が既定設定される。今回の個別評価では検証済み 1 / その他 4。"
+          "summary": "個別の操作の状態と確認範囲は、完全な識別子で orpheus show を実行して確認する。"
         }
       ],
       "limitations": [
@@ -4769,27 +5027,6 @@
     },
     {
       "ids": [
-        "mv.inspect.cuts"
-      ],
-      "maturity": "experimental",
-      "reason": "合成のハードカットで確認。実作品での見落とし率と誤検出率は未測定。",
-      "scope": "一定 fps の動画で隣り合うコマの差からカット候補と各ショットの中央を求め、シートと検品に渡す。",
-      "evidence": [
-        {
-          "path": "docs/evaluations.md",
-          "section": "動画の仕上げと打点の受け渡し",
-          "summary": "合成の15秒・37ショットで内部境界36か所と中央37枚を照合。"
-        }
-      ],
-      "limitations": [
-        "急な明滅や動きも候補になる。ディゾルブや絵が似ている切り替えを見落とすことがある。"
-      ],
-      "promotion_criteria": [
-        "実作品の編集記録と照らし、明滅・動き・色差の小さい切り替えを含めて誤検出と見落としを記録する。"
-      ]
-    },
-    {
-      "ids": [
         "mv.inspect.check"
       ],
       "maturity": "experimental",
@@ -4843,12 +5080,12 @@
       ],
       "maturity": "experimental",
       "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
-      "scope": "現在の既知 leaf: mv.layer.render",
+      "scope": "mv.layer 以下の操作を探す入口。",
       "evidence": [
         {
           "path": "src/orpheus_catalog/_capability_catalog_impl.py",
           "section": "def _mv_capabilities()",
-          "summary": "現在はグループ単位で experimental が既定設定される。今回の個別評価では検証済み 1 / その他 0。"
+          "summary": "個別の操作の状態と確認範囲は、完全な識別子で orpheus show を実行して確認する。"
         }
       ],
       "limitations": [
@@ -4917,32 +5154,6 @@
     },
     {
       "ids": [
-        "workflow.character_3d"
-      ],
-      "maturity": "experimental",
-      "reason": "既存モデルを使った制作工程の実績はあるが、設定画からの生成を含む用途全体を確認済みとはしていない。",
-      "scope": "設定画または既存モデルから、役割対応・加工・検査・描画・受け渡しへ進む目録。",
-      "evidence": [
-        {
-          "path": "docs/model3d-dance.md",
-          "section": "範囲",
-          "summary": "確認済みの接続は既存原料と採用済み動作の再構築。新しい形状生成・別トポロジーへの汎用リギングは別の課題。"
-        },
-        {
-          "path": "docs/model3d/setup.md",
-          "section": "設定画から初期モデルを生成する",
-          "summary": "生成器の代役による合成経路と、本物の生成器・実素材の検証範囲を分けている。"
-        }
-      ],
-      "limitations": [
-        "構成する操作のverifiedを、設定画から任意のキャラクターを自動生成できる保証へ広げない。"
-      ],
-      "promotion_criteria": [
-        "用途を既存モデル経路と新規生成経路に分け、対象経路の必要工程・入力対応・観測・受け渡しを同じ実素材で記録する。"
-      ]
-    },
-    {
-      "ids": [
         "workflow.terpsichore"
       ],
       "maturity": "experimental",
@@ -4960,38 +5171,6 @@
       ],
       "promotion_criteria": [
         "別の映像と別の体格で入力、補正、接地、投影、書き戻しを再検証する。"
-      ]
-    },
-    {
-      "ids": [
-        "workflow.dance_edit"
-      ],
-      "maturity": "experimental",
-      "reason": "実素材の部分合成と検品はあるが、歌詞同期を含む必要工程がすべて閉じた実作品記録はない。",
-      "scope": "plan→dance plan/stills/render→gate→workflow check の作品工程。",
-      "evidence": [
-        {
-          "path": "docs/dance.md",
-          "section": "dance（ダンス合成）",
-          "summary": "歌詞なしの実素材確認のみと明記。"
-        },
-        {
-          "path": "docs/workflow.md",
-          "section": "5. 検品（mv inspect）の記録をつなぐ",
-          "summary": "inspect を制作工程に結び付ける仕組みはある。テストの接続成功を全体の実曲検証に置き換えない。"
-        },
-        {
-          "path": "docs/workflow.md",
-          "section": "実素材確認（2026-11-27）",
-          "summary": "2026-11-27、実プロジェクト凍結コピーで plan→dance plan/render→gate→workflow check を通し実行。部分描画の拒否と全尺版での 6/7 工程 pass（未試聴の lyrics のみ pending・failed 0）を確認。人の試聴確定が残るため実験的を維持。"
-        }
-      ],
-      "limitations": [
-        "歌詞なしの検証結果は歌詞ありの用途を保証しない。",
-        "部分 run や未知・未確認歌詞を完了にしない。"
-      ],
-      "promotion_criteria": [
-        "現在の必要工程を同一の凍結入力で最後まで通し、歌詞・拍を使うなら試聴確認し、workflow report の未実施を理由付きで残す。"
       ]
     },
     {
@@ -5111,35 +5290,6 @@
       ],
       "promotion_criteria": [
         "実朗読音声と章画像を使い、現在の timeline と join で必要尺を出力し、章境界・音・字幕・修正区間の再生成を確認する。"
-      ]
-    },
-    {
-      "ids": [
-        "workflow.lyric_mv_fx"
-      ],
-      "maturity": "experimental",
-      "reviewed_on": "2026-12-07",
-      "reason": "fxの公開レシピと合成素材の通し例を追加した。実作品での全工程の評価は未実施。",
-      "scope": "確認済み歌詞・fx timeline・透過PNG・overlay・音声付き動画と、現在の入力に対する工程記録の照合。",
-      "evidence": [
-        {
-          "path": "examples/fx_mv/README.md",
-          "section": "fx の歌詞付き MV を最後まで通す例",
-          "summary": "合成音と画像から外部PNGの歌詞を重ね、納品動画とworkflow checkまで進む公開例。Node・ブラウザーを使わない。"
-        },
-        {
-          "path": "docs/recipes/lyric-mv.md",
-          "section": "画像と歌詞から fx で MV を作る",
-          "summary": "歌詞時刻の確認、既存spec、外部PNGとRemotion層の環境差、工程記録の指定を説明する。"
-        }
-      ],
-      "limitations": [
-        "合成表示時刻は実歌唱の測定や人の試聴結果ではない。",
-        "部品の実制作記録からこのworkflow全体の品質・速度・採用を推定しない。",
-        "通し例はPillowの透過PNGで、Remotion層の動作確認ではない。"
-      ],
-      "promotion_criteria": [
-        "未調整の実音源・画像で、歌詞の実再生確認と各工程のつながり、修正後の再生成を記録する。"
       ]
     },
     {

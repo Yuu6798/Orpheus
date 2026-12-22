@@ -7,7 +7,7 @@ uv run --no-sync mv fx draft MATERIAL CHOICES --sheet-only --placement-pages --a
 uv run --no-sync mv fx draft MATERIAL VIDEO --layout CHOICES/auto-layout.json --review --brief
 ```
 
-明示されていない行だけを対象にする実験的な機能です。`--layout` の保護枠・位置と `--place-lines` を維持します。
+表示位置が未指定の行だけを対象にします。[実曲3曲の確認](../production-checks.md#字幕配置と試写)では、保護枠との重なりを調べ、候補が足りない行は絵や時刻を見直しました。`--layout` の保護枠・位置と `--place-lines` を維持します。
 初期案は `auto-layout.json` に残ります。確認後、行ごとの位置を直接編集したり、次の試写で `--place-lines` を指定したりできます。
 `--compare-layouts` は別の実行で使います。
 

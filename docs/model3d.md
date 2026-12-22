@@ -9,6 +9,8 @@
 Orpheus（`mv dance` など）とは**出力ファイルと制作記録（RunRecord）だけで接続**し、既存の 2D ダンス工程に 3D 固有のデータ契約は混ぜない
 （統合位置は試作の後に決める）。コードは `tools/model3d/`、import 名は `model3d`。`mv_pipeline` とは互いに import しない。
 
+既存モデルの振付、カメラ、要素別描画と音声付き映像への受け渡しは[実曲での確認範囲](production-checks.md#既存モデルから舞台映像まで)を参照。原画からの新規生成は別の経路として扱う。
+
 ## どこから読むか
 
 - [Terpsichore で拍から振付を作る・関節の動きを復元する](terpsichore.md) は別環境の CLI。動きは BVH として保存し、既存の `external.run` と `render.assemble` で関節の試写を作る。

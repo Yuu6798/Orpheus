@@ -164,6 +164,44 @@ def _alt(tmp_path, Ts):
     return "alt.json"
 
 
+def test_all_layers_use_the_same_frame_on_both_sides_of_a_wipe(tmp_path):
+    """相手側に切替中の1コマだけを渡す。分身の休止中でもほかの層はその時刻で重なる。"""
+    path = _passes(tmp_path, kinds=("room", "char", "disc", "shade", "head", "fx", "rfx", "pool"))
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    layers = manifest["passes"]
+    layers["rchar"] = layers["char"]
+    ghost = {**layers["char"], "frames": layers["char"]["frames"][::2], "outside": [2]}
+    layers.update(ph0=ghost, rph0=ghost)
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    alt = {k: {**v, "frames": [f for f in v["frames"] if f["T"] == 2]} for k, v in layers.items()}
+    (tmp_path / "alt.json").write_text(json.dumps({**manifest, "passes": alt}), encoding="utf-8")
+    _rgba(tmp_path / "star.png")
+    _rgba(tmp_path / "post.png", (400, 10), color=(0, 0, 0))
+    sprites = {"schema_version": "dance-sprites/0.1", "unit": "m",
+               "frames": [{"T": t, "items": [[0, 1, 1, 0.4, 1, 0]]} for t in (1, 2, 3)]}
+    (tmp_path / "lights.json").write_text(json.dumps(sprites), encoding="utf-8")
+    wipe = {"at": 1 / 30, "seconds": 0.05, "direction": -1, "passes": "alt.json", "cameras": _cameras(tmp_path, "other.json", (2,)),
+            "pillar": {"image": "post.png", "width_px": 240, "blur": 1, "motion": 0}}
+    parts = {
+        "cameras": _cameras(tmp_path), "sprites": {"items": "lights.json", "images": ["star.png"]},
+        "reflection": {"char": {}, "sprites": {}, "phantoms": {}, "fx": {}}, "phantoms": {},
+        "world": {"mix": 1}, "effects": {}, "impact": {"amount": 0.2},
+        "cards": [{"image": "star.png", "corners": [[-1, -3, 2], [0, -3, 2], [0, -3, 1], [-1, -3, 1]]}],
+    }
+    plan = passes.load_passes(path)
+
+    def render(**extra):
+        spec = passes.load_spec(_spec(tmp_path, **parts, **extra))
+        where = passes.load_space(spec, plan)
+        scene = passes.load_scene(spec, plan)
+        return [passes.compose(spec.data, plan, t, where=where, scene=scene) for t in (1, 2, 3)]
+
+    plain, switched = render(), render(wipes=[wipe])
+    assert np.array_equal(plain[0], switched[0]) and np.array_equal(plain[2], switched[2])
+    assert not np.array_equal(plain[1], switched[1])
+    assert all(np.array_equal(a, b) for a, b in zip(switched, render(wipes=[wipe]), strict=True))
+
+
 def test_the_wipe_swaps_the_shots_behind_a_moving_pillar(tmp_path):
     _passes(tmp_path)
     pillar = np.zeros((400, 10, 4), np.uint8)

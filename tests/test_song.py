@@ -121,7 +121,7 @@ def test_demo_and_default_output(tmp_path, capsys):
 
 def test_song_catalog():
     item = catalog.get_item(catalog.build_catalog(), "mv.song")
-    assert item["maturity"] == "experimental" and item["entrypoint"]["docs"] == "docs/song.md"
+    assert item["maturity"] == "verified" and item["entrypoint"]["docs"] == "docs/song.md"
     assert "fx" in item["requires"]["extras"]
     assert item["requires"]["tools"] == ["ffmpeg"]
 

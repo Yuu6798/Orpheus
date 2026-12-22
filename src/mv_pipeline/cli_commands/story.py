@@ -7,7 +7,7 @@ from . import _caption_placement_args
 
 
 def _story_parser(commands, *, expand=True):
-    parser = commands.add_parser("story", help="世界観・制作資産と音楽に合わせた絵コンテ（実験的）")
+    parser = commands.add_parser("story", help="世界観・制作資産と音楽に合わせた絵コンテ")
     if not expand:
         return
     actions = parser.add_subparsers(dest="story_action", required=True)

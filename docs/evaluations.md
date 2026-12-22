@@ -478,6 +478,17 @@ AI が見た縮小画像では、左上の番号が字幕の一部を隠すこ�
 | `eval.video.finishing.2026-12-20` | 2026-12-20 | [動画の仕上げと打点の受け渡し](#動画の仕上げと打点の受け渡し) | 合成動画の境界36か所と中央37枚が一致。8秒地点のカメラのずれを警告。15秒の書き出しで無音0.12秒を指定すると、復号後の最後の100ミリ秒の絶対ピークは0.1070から0になった。 | `mv.fx.clips`・`mv.inspect.cuts`・`mv.inspect.init`・`mv.inspect.check`・`mv.sheet`・`mv.audio.features`・`mv.fx.timeline.plan`・`mv.fx.timeline.render`・`mv.deliver.join`・`mv.gate.tail` |
 | `eval.video.refinish.2026-12-20` | 2026-12-20 | [既存動画の再仕上げ](#既存動画の再仕上げ) | 報告された3文の先頭一致が0件から3件。既存作品で手直し区間の外に差が出たのは通しで96コマ、前後を再利用すると0コマ。 | `workflow.video_refinish`・`mv.inspect.cuts`・`mv.sheet`・`mv.fx.clips`・`mv.fx.timeline.plan`・`mv.fx.timeline.render`・`mv.deliver.join` |
 | `eval.video.refinish_efficiency.2026-12-21` | 2026-12-21 | [再仕上げの時間と入出力](#既存動画の再仕上げにかかる時間と入出力) | 合成動画の4条件で作成時間の中央値が19.9〜50.7%、作業パスと実行IDを揃えたコマンド・応答が34.2〜45.1%減少。動画と一覧は全32組で一致。 | `workflow.video_refinish`・`mv.inspect.cuts`・`mv.sheet`・`mv.fx.timeline.plan`・`mv.fx.timeline.render` |
+| `eval.production.story.2026-12-22` | 2026-12-22 | [台帳から歌詞付き映像まで](production-checks.md#絵コンテと拍の変換) | 実曲3曲で56カットと拍・打点957件の対応を確認。復元後の再生成で132ファイルが一致した。 | `mv.story.plan`・`mv.story.check`・`mv.story.record`・`mv.story.restore`・`mv.story.compile`・`mv.audio.grid`・`mv.gate.check`・`workflow.lyric_mv_fx` |
+| `eval.production.lyrics.2026-12-22` | 2026-12-22 | [表示と口形の受け渡し](production-checks.md#発音と口形) | 21行の最終配置で指定保護枠との重なり0/2,779コマ。274モーラの時刻を試写で確認した。 | `mv.story.prepare`・`mv.fx.draft`・`mv.fx.draft-copy`・`mv.mora-draft`・`mv.lipsync`・`mv.lyric-motion`・`mv.cue-movie`・`workflow.lyric_mv_draft` |
+| `eval.production.motion.2026-12-22` | 2026-12-22 | [体格と画角を変えた移植](production-checks.md#振付と実モデルの受け渡し) | 縦の手・袖などの見切れは2体で222→0、284→0コマ。保存後6,672コマの関節始点の差は0.001mm未満。 | `mv.story.compile`・`model3d.plan`・`model3d.run`・`workflow.terpsichore` |
+| `eval.production.cuts.2026-12-22` | 2026-12-22 | [切り替え候補の見落とし](production-checks.md#カット候補の限界) | 既定で拾ったハードカットは17/53件。設定を変えると42件に増え、無編集3本で余計な候補も1→21件に増えた。 | `mv.inspect.cuts`・`mv.inspect.init`・`mv.sheet` |
+| `eval.production.revisions.2026-12-22` | 2026-12-22 | [修正前後の表示と復元](production-checks.md#試写履歴とローカル退避) | 6版7,017ファイルの復元が一致。別の縦編集では6行の改行変更が指定した652コマに収まった。 | `mv.song`・`mv.song-history`・`mv.archive.restore`・`mv.archive.verify`・`mv.layer.render`・`workflow.stills_lyric_shorts` |
+| `eval.production.reassemble.2026-12-22` | 2026-12-22 | [既存動画を部分修正](production-checks.md#既存動画の再仕上げ) | 3本で再利用した前後の全3,156コマが一致。再描画した180コマ中171コマには差が出た。 | `workflow.video_refinish`・`mv.fx.timeline.render`・`mv.deliver.join`・`mv.sheet` |
+| `eval.production.reference.2026-12-22` | 2026-12-22 | [発音の補正を歌唱例で再検査](production-checks.md#発音と口形) | 歌唱例1曲の内部25境界で等分130.61ms、歌声向け補正128.61ms。80ms超はどちらも15件。 | `mv.mora-draft` |
+| `eval.production.passes.2026-12-22` | 2026-12-22 | [既存モデルの舞台映像](production-checks.md#既存モデルから舞台映像まで) | 本編270コマと切り替え相手19コマを使用。効果を戻した8枚が通し描画と一致。 | `workflow.character_3d`・`model3d.plan.shots`・`model3d.render.passes`・`mv.dance.passes` |
+| `eval.production.clock.2026-12-22` | 2026-12-22 | [音声差し替え時の映像の先頭](production-checks.md#音声付き動画の開始時刻) | 約21.35ミリ秒のずれがあった6本を再出力し、全17本で映像と音声の両方が0秒から始まった。 | `mv.deliver.join`・`workflow.video_refinish` |
+| `eval.production.flashes.2026-12-22` | 2026-12-22 | [全画面の明暗の計数](production-checks.md#全画面の明滅の計数) | 34条件で変化142件と往復7組、1秒窓の最大回数が別計算と一致。原寸では位置が最大6コマずれた。 | `mv.gate.flashes` |
+| `eval.production.lookup.2026-12-22` | 2026-12-22 | [見出しからの逆引き](production-checks.md#見出しからの逆引き) | 表に挙げたコマンドが最初に出る見出しは1件から6件。既存10表現では上位3件の識別子と順番が不変。 | `mv.story.plan`・`mv.story.check`・`mv.story.compile`・`mv.fx.draft`・`mv.mora-draft`・`mv.gate.flashes` |
 
 ## Terpsichoreの支持と遮蔽
 

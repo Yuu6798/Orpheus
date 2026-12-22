@@ -87,7 +87,9 @@ uv run mv --response-json workflow check P/prepared/workflow.json --out P/checks
 - `--faces` には [顔の枠の投影](gate.md) で得た、画面内の時刻と正規化座標を渡す。原画で目視した枠には `estimated: true` を付ける。顔の情報を省くと `face_check: not_configured`。枠だけなら歌詞の矩形と主役の顔、さらに `--overlay-layers` で合成時と同じ設定ファイルを指定すれば同行者も含めて実際の字幕画素を調べる。枠や層の入力を変えたら再度 prepare する。調べられるのは渡した範囲だけ。
 - 自動化ではプロセスの終了コードと `result.requirements_met` を確認する。`ok: true` は結果を返せたという意味で、準備の中断や必須工程の失敗でも成立する。`workflow check` の `review_checks` と報告書の「未検査・要確認・不合格」を読む。工程完了時も作品の採用は別途判断する。
 
-## fx timeline で作った制作を確認する（experimental）
+## fx timeline で作った制作を確認する
+
+[歌詞付きMV](production-checks.md#歌詞付き映像の仕上げ)と[既存動画の再仕上げ](production-checks.md#既存動画の再仕上げ)を実曲で確認した。長尺の朗読と `mv workflow prepare` による設定の準備は引き続き実験的。
 
 本編・縦動画・朗読に、`mv workflow plan TIMELINE --purpose fx-timeline --lyrics` または `--no-lyrics` を使う。必要な記録と順番は下の表と各コマンドの資料で確認する。plan は描かず、check は現在の証拠を照合する。
 
@@ -253,4 +255,4 @@ uv run mv workflow check projects/dance-a/workflow.json --run … --gate-config 
 
 ## 実素材確認（2026-11-27）
 
-- **`workflow.dance_edit`（実素材通し確認）**: 歌詞・拍・実音源・緑背景人物動画を備えた実プロジェクトの凍結コピー（4 秒・原寸版と部分描画版）に対し、`mv workflow plan --purpose dance-edit --lyrics` → `mv dance plan` → `mv dance render` → `mv gate check` → `mv workflow check --run ... --gate-config ...` を実行した。部分描画（`--start` / `--duration` / `--scale`）では `workflow check` が `render` を `fail`（部分描画では完了不可）として正しく拒否し、全尺原寸版では 7 工程中 6 工程（`inputs`・`beats`・`direction`・`assets`・`render`・`verification`）が `pass`・`failed: []`、未試聴の `lyrics` 工程のみ理由付きで `pending`（`overall: incomplete`）となることを確認した。人の試聴による歌唱時刻確定が残るため、`workflow.dance_edit` は引き続き実験的とする。
+- **`workflow.dance_edit`（実素材通し確認）**: 歌詞・拍・実音源・緑背景人物動画を備えた実プロジェクトの凍結コピー（4 秒・原寸版と部分描画版）に対し、`mv workflow plan --purpose dance-edit --lyrics` → `mv dance plan` → `mv dance render` → `mv gate check` → `mv workflow check --run ... --gate-config ...` を実行した。部分描画（`--start` / `--duration` / `--scale`）では `workflow check` が `render` を `fail`（部分描画では完了不可）として正しく拒否し、全尺原寸版では 7 工程中 6 工程（`inputs`・`beats`・`direction`・`assets`・`render`・`verification`）が `pass`・`failed: []`、未試聴の `lyrics` 工程のみ理由付きで `pending`（`overall: incomplete`）となることを確認した。人の試聴による歌唱時刻確定が残るため、この時点では `workflow.dance_edit` を実験的とした。2026-12-22 に[試聴で記録した語頭を使う別編集](production-checks.md#ダンス編集)で7工程の完了を確認した。

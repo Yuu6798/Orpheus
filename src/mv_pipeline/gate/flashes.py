@@ -1,4 +1,4 @@
-"""完成動画から明滅を測る（`mv gate flashes`。実験的）。timeline は要らず、完成した動画 1 本だけに掛けられる。
+"""完成動画から明滅を測る（`mv gate flashes`。計数の検証範囲は docs/gate.md）。timeline は要らず、完成した動画 1 本だけに掛けられる。
 
     mv gate flashes VIDEO [--out DIR] [--delta 0.10] [--max-per-s 3]
 

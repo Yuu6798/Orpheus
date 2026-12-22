@@ -1,4 +1,4 @@
-"""`mv fx quick IMAGE OUTDIR`（実験的）: 一枚絵から、そのまま描ける fx の一式を既存の部品で組む。
+"""`mv fx quick IMAGE OUTDIR`: 一枚絵から、そのまま描ける fx の一式を既存の部品で組む。
 
 書くもの（OUTDIR）: 元画像の写し（image.<拡張子>）・ショットの spec（shot.json。fx-shot/0.3）・timeline（timeline.json。
 fx-timeline/0.2）・hooks（hooks.py。fx.impact・accent の部品）・plan.md（変えるとよい所と次のコマンド）・記録 quick.json と

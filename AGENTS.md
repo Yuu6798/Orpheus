@@ -5,7 +5,7 @@
 - 対応する手順が分からず依頼の目的から道具を探すときは、ソースや自前スクリプトへ進む前に `uv run orpheus search "目的" --limit 3 --brief` を実行する（候補ごとの id・成熟度・要約・資料・使えるか・starters だけを出す）。引数や前提は `uv run orpheus show ID --brief`（履歴も要るときは `--brief` を外す）。目的に合う `docs/recipes/` があれば、`docs/` の全体より先にそれを読む（一枚の画像から動画: `docs/recipes/one-image.md`。一枚の画像から短い動画を作るだけなら、MV 用のスキル（orpheus-mv-build）と README は読まなくてよい。複数の静止画から歌詞付きの縦の短い動画: `docs/recipes/stills-shorts.md`）。workflow に `starters` があれば自前スクリプトより先に既存例を使い、`model3d ops` と対応する `docs/` の節は、要る道具の分だけ読む（`docs/capabilities.md`）。
 - 資料はファイル全体を開かない。道具の節は `uv run orpheus docs ID [ID …] --text` で読む（要る道具はまとめて 1 回で。見出しの一覧は `--toc`、節を名指すなら `uv run orpheus docs docs/FILE.md --section 見出し --text`）。
 - 既存動画を背景に使う再仕上げ・部分修正は `workflow.video_refinish` → `docs/recipes/video-refinish.md`。カットと色タグは `mv inspect cuts` で確認でき、通常の SDR で正しい BT.601 系・BT.709 行列なら、色タグを揃えるだけの再圧縮は不要。
-- カット表・時刻付き歌詞・絵・音源からの下書きは `workflow.lyric_mv_draft`（実験的）。まず素材の指示書を読む。入力形式・保護枠は `docs/recipes/lyric-mv-draft.md`。
+- カット表・時刻付き歌詞・絵・音源からの下書きは `workflow.lyric_mv_draft`（[記載範囲で実制作検証済み](docs/production-checks.md#字幕配置と試写)）。まず素材の指示書を読む。入力形式・保護枠は `docs/recipes/lyric-mv-draft.md`。
   1. `uv run --no-sync mv fx draft MATERIAL WORK --sheet-only --placement-pages --brief`。カット表・歌詞を初めて確認し、作業ログに残せるときは `--brief` を `--show-cues` に替える。元の秒数と描画区間、動き・見せ場・字高を一度に確認し、省略分や独自欄は元の JSON を参照。既に両表を読んだ場合は `--brief` で配置を確認する。
   2. まず `WORK/layout.jpg` で顔・見せ場を確認（水色は上下、黄は縦書き）。迷う箇所だけ `layout.01.jpg` 等で4配置を比較。図のみなら `--placement-map` に替える。
   3. 出入りを事前に試す場合は `uv run --no-sync mv fx draft MATERIAL CHECK --sheet-only --motion-sheet --brief` に配置を付け、必要な行を `--show-lines 行ID` で指定。`CHECK/layout.jpg` に各行の開始・中央・最後が並ぶ。

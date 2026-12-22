@@ -96,6 +96,23 @@ def test_goal_search_prefers_workflow_then_specific_tool(monkeypatch):
     assert "model3d.render.eye_sheet" in ids
 
 
+def test_production_check_headings_find_the_verified_command():
+    catalog = build_catalog()
+    goals = {
+        "演出制限": "mv.story.check",
+        "配役と参照画像": "mv.story.plan",
+        "絵コンテ変換": "mv.story.compile",
+        "字幕配置": "mv.fx.draft",
+        "発音の下書き": "mv.mora-draft",
+        "振付の移植": "mv.story.compile",
+        "完成動画の明滅を調べる": "mv.gate.flashes",
+    }
+    for query, expected in goals.items():
+        hits = search_catalog(catalog, query, limit=1)["results"]
+        assert hits and hits[0]["item"]["id"] == expected, query
+        assert hits[0]["item"]["maturity"] == "verified", query
+
+
 def test_refinish_goals_find_the_recipe_or_the_specific_tool_first():
     catalog = build_catalog()
     pairs = {
@@ -305,7 +322,7 @@ def test_one_image_goals_find_the_quick_command_and_the_recipe_first(query):
     workflow = get_item(catalog, "workflow.one_image")
     quick = get_item(catalog, "mv.fx.quick")
     assert workflow["docs"] == quick["entrypoint"]["docs"] == "docs/recipes/one-image.md"
-    assert quick["requires"]["external_process"]["mode"] == "opt-in" and quick["maturity"] == "experimental"
+    assert quick["requires"]["external_process"]["mode"] == "opt-in" and quick["maturity"] == "verified"
     starter = workflow["starters"][0]
     assert starter["commands"][0] == ["uv", "sync", "--locked", "--extra", "fx"]
     assert all("--no-sync" in command for command in starter["commands"][1:])

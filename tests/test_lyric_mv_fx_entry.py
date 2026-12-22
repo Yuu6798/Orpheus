@@ -14,7 +14,7 @@ def test_new_lyric_request_reaches_the_public_fx_recipe(query):
     catalog = build_catalog()
     first = search_catalog(catalog, query, limit=1)["results"][0]["item"]
     assert first["id"] == "workflow.lyric_mv_fx"
-    assert first["maturity"] == "experimental" and first["route_status"] == "active"
+    assert first["maturity"] == "verified" and first["route_status"] == "active"
     assert first["docs"] == "docs/recipes/lyric-mv.md"
     assert first["starters"][0]["commands"][-1][4] == "examples/fx_mv/run.py"
 
@@ -41,7 +41,7 @@ def test_prepared_draft_request_reaches_the_short_guide(query):
     catalog = build_catalog(runtime=False)
     workflow = search_catalog(catalog, query, limit=1)["results"][0]["item"]
     assert workflow["id"] == "workflow.lyric_mv_draft"
-    assert workflow["route_status"] == "active" and workflow["maturity"] == "experimental"
+    assert workflow["route_status"] == "active" and workflow["maturity"] == "verified"
     assert workflow["steps"][0]["capability"] == "mv.fx.draft"
     assert workflow["starters"][0]["commands"][-1][3:6] == ["mv", "fx", "draft"]
     assert "OUT/draft.mp4" in workflow["starters"][0]["expected_outputs"]

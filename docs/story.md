@@ -1,6 +1,6 @@
 # 世界観と演出から絵コンテを作る（`mv story`）
 
-実験的なローカル機能です。作品ごとの作業フォルダーと、複数作品にまたがる世界の台帳を分けます。演出の原文、台帳の版、曲の解析記録を絵コンテに残し、画像・カメラ・テイクをショット単位で直せます。利用に外部サービスやAPIキーは要りません。
+[実曲3曲で確認したローカル機能](production-checks.md#原典の改訂と再使用)です。作品ごとの作業フォルダーと、複数作品にまたがる世界の台帳を分けます。演出の原文、台帳の版、曲の解析記録を絵コンテに残し、画像・カメラ・テイクをショット単位で直せます。利用に外部サービスやAPIキーは要りません。
 
 ## 8秒の合成例を試す
 
@@ -507,7 +507,7 @@ uv run --no-sync mv fx draft material layout --sheet-only --placement-pages --br
 
 ## `mv story compile` で実行用ファイルを作る
 
-採用版または試写用の仮割りを新規フォルダーに書き出す実験的な変換です。以下は冒頭の合成例を `projects/story` に作成した場合の例です。
+採用版または試写用の仮割りを新規フォルダーに書き出します。[実制作で照合した範囲](production-checks.md#絵コンテと拍の変換)は、画像のカット、拍と打点の受け渡し、[既存モデルへの振付移植](production-checks.md#振付と実モデルの受け渡し)です。以下は冒頭の合成例を `projects/story` に作成した場合の例です。
 
 ```sh
 uv run --no-sync mv story compile projects/story/ledger projects/story/board projects/story/song.wav projects/story/jobs --grid projects/story/grid.json --font projects/story/caption.ttf --dance --xfade-frames 3 --provisional
