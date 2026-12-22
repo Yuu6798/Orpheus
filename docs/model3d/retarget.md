@@ -64,6 +64,20 @@
 
 ## 点をキャラの骨へ移す
 
+### 動きを直してから揺れを足すとき
+
+1. 点列と仕上がりで fps が違うときは [先にコマ数をそろえます](../model3d-keypoint-resampling.md)。
+   `motion.prepare_keypoints` で整え、必要な区間だけを [手直しします](#点を手直しする)。
+2. VRM の人型を使う場合は [作業用の骨に付け替えます](vrm.md#骨の名前を-mixamo-式に付け替えるvrmmotion_rig)。
+   腰と首の間に `spine`、`chest`、`upperChest` の 3 本が必要です。
+3. `motion.retarget` で部分修正を反映するときは、前回の報告の `info.pitch0_deg` を
+   今回の `parameters.pitch0_deg` に指定できます。未指定だとクリップ全体で頭の基準角を計算し直すため、
+   編集区間の外でも頭や首の向きが変わることがあります。
+4. VRM の場合は [元の骨名に動きを戻し](vrm.md#動きを元の-vrm-へ戻すvrmapply_motion)、
+   [揺らす骨格を確認します](#揺らす骨格を選ぶ)。同じカメラで処理前後の短い区間を確認してください。
+
+### 骨への転写の条件
+
 `motion.retarget` は、整えた 70 点（`motion.prepare_keypoints` の points。手直しした後のものでもよい）を、Mixamo 式の骨（`mixamorig:Hips` など。接頭辞は `bone_prefix`）と重みを持つキャラの .blend へ移す。
 - Blender の中で動く台本 `blender_adapter/retarget.py` を、model3d の Blender の起動（`--factory-startup`）で呼ぶ。
 - 実行ファイルは、パラメーター `blender` か `model3d run --tool blender=PATH` で渡す。

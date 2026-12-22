@@ -392,10 +392,14 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
 
 MODEL3D_OVERRIDES: dict[str, _ModelOverride] = {
     "check.animation": {"aliases": ["動きの検査", "動きの破綻", "姿勢の崩れを調べる"]},
-    "motion.edit_keypoints": {"aliases": ["動きの手直し", "動きを手直しする", "関節位置の手直し"]},
-    "motion.retarget": {"aliases": ["骨の移し替え", "骨に動きを移す", "動きのリターゲット"]},
-    "motion.spring_bones": {"aliases": ["髪や袖を揺らす", "髪に揺れをつける", "髪を揺らす", "髪の小動作"]},
-    "motion.sleeve_bones": {"aliases": ["袖を動かす", "袖を揺らす", "袖の小動作", "袖口を動かす"]},
+    "motion.resample_keypoints": {"aliases": ["キーポイントのフレームレート", "70点のfps変換", "点列のコマ数をそろえる", "点のフレームレート"]},
+    "vrm.motion_rig": {"aliases": ["転写用の骨", "VRMの作業用の骨", "VRMの骨を付け替える", "作業用の骨", "作業用の骨を作る"]},
+    "vrm.apply_motion": {"aliases": ["動きを元の骨名に戻す", "VRMに動きを戻す", "モーションを戻す"]},
+    "motion.ribbon_bones": {"aliases": ["帯の揺れ", "帯の垂れ", "帯が揺れる"]},
+    "motion.edit_keypoints": {"aliases": ["動きの手直し", "動きを手直しする", "関節位置の手直し", "顔の向きを修正", "拳の握り"]},
+    "motion.retarget": {"aliases": ["骨の移し替え", "骨に動きを移す", "動きのリターゲット", "頭の基準角", "頭の向きの基準"]},
+    "motion.spring_bones": {"aliases": ["髪や袖を揺らす", "髪に揺れをつける", "髪を揺らす", "髪の小動作", "髪が揺れる", "髪の揺れ"]},
+    "motion.sleeve_bones": {"aliases": ["袖を動かす", "袖を揺らす", "袖の小動作", "袖口を動かす", "袖の揺れ", "袖口の遅れ"]},
     "render.stage": {"aliases": ["ステージを描く", "ステージ描画", "舞台を描く"]},
     "check.on_screen": {"summary": "指定した骨や点が画面に入るかを舞台の描画前に調べる。",
                         "aliases": ["踊り手の見切れを描く前に調べる", "手足の見切れ", "3Dの画角と余白", "カメラの画面外に出る骨"]},

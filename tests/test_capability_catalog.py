@@ -310,6 +310,24 @@ def test_real_mv_parser_exposes_workflow_commands():
     assert validate_catalog(build_catalog())["valid"] is True
 
 
+def test_motion_goals_find_the_operation_before_and_after_editing():
+    pytest.importorskip("model3d.ops")
+    catalog = build_catalog(runtime=False)
+    goals = {
+        "点のフレームレートを動画に合わせたい": "motion.resample_keypoints",
+        "VRMで動きの転写用の骨を用意する": "vrm.motion_rig",
+        "顔の向きを区間で修正する": "motion.edit_keypoints",
+        "頭の基準角を固定": "motion.retarget",
+        "動きを元の骨名に戻す": "vrm.apply_motion",
+        "髪が揺れるようにしたい": "motion.spring_bones",
+        "袖口に少し遅れをつけたい": "motion.sleeve_bones",
+        "帯の揺れの対象を選ぶ": "motion.ribbon_bones",
+    }
+    for query, operation in goals.items():
+        best = search_catalog(catalog, query, limit=1)["results"]
+        assert best and best[0]["item"]["id"] == "model3d." + operation, query
+
+
 def test_real_model3d_registry_exposes_workflow_operations():
     try:
         import model3d.ops  # noqa: F401
