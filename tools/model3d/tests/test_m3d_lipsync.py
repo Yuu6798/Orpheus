@@ -87,7 +87,8 @@ def run(tmp_path, parameters, unbound=(), error=0.0):
 
 def test_the_operation_asks_for_ears_and_reports_gaps(tmp_path):
     result, report = run(tmp_path, {"fps": 30, "start_frame": 5, "armature": "A"}, unbound=["oh"])
-    assert result.review and len(result.unresolved) == 3 and report["frames"] == [5, 33]
+    assert result.review and len(result.unresolved) == 4 and report["frames"] == [5, 33]
+    assert any("シーンはコマ 1 から" in line and "0.133 秒遅れ" in line for line in result.unresolved)
     assert report["x_settings"]["armature"] == "A" and any("vrm" in arg for arg in report["x_args"])      # VRM の割り当てを読むので Add-on を有効に
     result, report = run(tmp_path, {"fps": 10, "shapes": {"A": {"open": 1}}, "objects": ["face"], "replace": True})
     assert len(result.unresolved) == 1 and report["x_settings"]["shapes"] == {"A": {"open": 1}} and not any("vrm" in arg for arg in report["x_args"])

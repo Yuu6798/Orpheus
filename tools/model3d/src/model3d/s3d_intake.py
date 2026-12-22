@@ -149,6 +149,10 @@ def structure(arrays):
         problems.append("fps がないか、正の数ではありません")
     if problems:
         return problems, frames
+    size = np.ptp(arrays["pred_keypoints_3d"].astype(float), axis=1).max(axis=1)
+    flat = np.flatnonzero(size < 1e-6)
+    if 2 * len(flat) >= frames:                          # 半分に満たなければ、体の大きさの揺れとして measure が挙げる
+        problems.append(f"70 点が全部同じ位置のコマが {len(flat)} / {frames} コマあります（推定が入っていない）")
     if "frame_index" in arrays and not np.array_equal(arrays["frame_index"], np.arange(frames)):
         problems.append("frame_index が 0 からの連番ではありません（抜けか重なりがある）")
     if "t" in arrays and not np.allclose(np.diff(arrays["t"]), 1 / fps, atol=.02 / fps):

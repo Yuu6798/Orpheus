@@ -81,6 +81,22 @@ def test_the_colour_tags_choose_the_matrix_and_the_range(tmp_path):
     assert video_frames.video_info(FFMPEG, full)[2:] == ("bt601", "pc")
 
 
+def test_a_video_with_a_rotation_mark_is_read_in_its_shown_shape(tmp_path):
+    """スマホの縦撮りのように、回転の印だけが付いた動画。復号したコマは縦横が入れ替わる。"""
+    from model3d import video_frames
+    frames = _frames(tmp_path / "frames", count=8, size=(96, 64))
+    plain, turned, half = _video(frames, tmp_path / "v.mp4", count=8), tmp_path / "turned.mp4", tmp_path / "half.mp4"
+    for angle, out in ((90, turned), (180, half)):
+        subprocess.run([FFMPEG, "-y", "-v", "error", "-display_rotation", str(angle), "-i", str(plain), "-c", "copy", str(out)], check=True)
+    assert video_frames.video_info(FFMPEG, plain)[:2] == video_frames.video_info(FFMPEG, half)[:2] == (96, 64)
+    assert video_frames.video_info(FFMPEG, turned) == (64, 96, "bt709", "tv")
+    for path in frames.glob("*.png"):
+        Image.fromarray(np.rot90(np.asarray(Image.open(path)))).save(path)
+    result, report = _run(tmp_path, turned, {"frames_dir": str(frames), "count": 4, "offset": 3})
+    assert result["status"] == "succeeded", result["error"]
+    assert report["pass"] is True and report["size"] == [64, 96]
+
+
 def test_a_shifted_video_or_frames_of_another_run_mismatch(tmp_path):
     frames = _frames(tmp_path / "frames", count=25)
     shifted = _video(frames, tmp_path / "shifted.mp4", first=2, count=24)               # 1 コマずれた書き出し

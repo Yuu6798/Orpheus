@@ -107,6 +107,27 @@ def test_a_plain_clip_passes_and_each_fault_is_named(tmp_path):
     assert not call("motion.preflight_s3d", tmp_path, {"video": tmp_path / "e.mp4"}, {"box_mode": "full_image"}).unresolved
 
 
+def test_a_clip_with_a_rotation_mark_gets_its_box_in_the_shown_shape(tmp_path):
+    plain, turned = write(tmp_path / "plain.mp4", stage(size=(192, 144))), tmp_path / "turned.mp4"
+    subprocess.run([ffmpeg(), "-y", "-v", "error", "-display_rotation", "90", "-i", str(plain), "-c", "copy", str(turned)], check=True)
+    result = call("motion.preflight_s3d", tmp_path, {"video": turned})
+    report = read_json(tmp_path / "report.json")
+    x0, y0, x1, y1 = report["sampled"][0]["box"]
+    assert not result.unresolved and report["size"] == [144, 192]
+    assert (x1 - x0, y1 - y0) == (pytest.approx(80 * 1.16, abs=4), pytest.approx(24 * 1.12, abs=4))        # 縦 80・横 24 の人が横になる
+
+
+def test_the_report_says_how_many_frames_had_their_box_checked(tmp_path):
+    frames = stage()
+    frames[1:3, 40:120, 0:24] = (220, 60, 60)                          # 調べる 12 コマに入らない 2 コマだけ、端に触れる
+    call("motion.preflight_s3d", tmp_path, {"video": write(tmp_path / "v.mp4", frames)})
+    assert read_json(tmp_path / "report.json")["box_frames"] == {"checked": 12, "total": 40}
+    found = call("motion.preflight_s3d", tmp_path, {"video": write(tmp_path / "e.mp4", stage(edge=True))}).unresolved
+    assert any("等間隔の 12 コマだけ。全 40 コマ" in line for line in found)
+    result = call("motion.preflight_s3d", tmp_path, {"video": tmp_path / "v.mp4"}, {"count": 40})
+    assert any("画面の端" in line and "だけ" not in line for line in result.unresolved)
+
+
 def test_a_variable_frame_rate_is_noticed(tmp_path):
     video = write(tmp_path / "vfr.mkv", stage(), extra=("-vf", "setpts='if(lt(N,20),N,20+(N-20)*2)/24/TB'", "-fps_mode", "vfr"))
     result = call("motion.preflight_s3d", tmp_path, {"video": video})
@@ -143,6 +164,7 @@ def test_good_points_are_received_with_their_origin(tmp_path):
     (lambda a: a.update(frame_index=np.r_[0, 0:39]), "連番"),
     (lambda a: a.update(t=np.arange(40) / 30), "1/fps"),
     (lambda a: a.pop("fps"), "fps がない"),
+    (lambda a: a["pred_keypoints_3d"].fill(0), "同じ位置のコマが 40 / 40"),
 ])
 def test_broken_archives_are_refused(tmp_path, change, message):
     arrays = keypoints()

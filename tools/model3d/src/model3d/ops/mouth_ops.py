@@ -119,6 +119,10 @@ def lipsync(inputs, parameters, outputs, context):
     unresolved = ["口の開き方と時刻が歌に合っているかは、音と一緒に見て確かめてください"]
     if report.get("unbound_expressions"):
         unresolved.append(f"割り当ての無い口の表情: {report['unbound_expressions']}（その母音では口が動きません）")
+    begin = report["scene_frames"][0]
+    if start != begin:
+        unresolved.append(f"歌の 0 秒の口形をコマ {start} に置きましたが、シーンはコマ {begin} から始まります。音をシーンの始めに合わせて書き出すと、"
+                          f"口が {abs(start - begin) / fps:.3g} 秒{'遅れ' if start > begin else '早まり'}ます（合わせるなら start_frame を {begin} に）")
     if report["frames"][1] > report["scene_frames"][1]:
         unresolved.append(f"口の動き（{report['frames']}）が、シーンの終わり（{report['scene_frames'][1]}）より長く続きます")
     return StepResult(observations=[{"kind": "lipsync", "exit_code": record["exit_code"], "seconds": record["seconds"], "blender_version": record["blender_version"],

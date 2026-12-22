@@ -37,7 +37,7 @@ def _shown(numbers, limit=10):
 
 @register("motion.preflight_s3d", inputs=("video",), outputs=("report", "sheet"), cacheable=False, capability={**execution.VIDEO, **schema(PREFLIGHT)},
           summary="motion.extract_s3d_colab のノートブックへ渡す前に、手元で動画を検査する: 最後まで復号できるか、フレームレートが固定か、途中の切り替わり、"
-                  "背景の動き、ノートブックと同じ取り方の人物の枠（取れないコマ・前景が 2 つに分かれるコマ・画面の端で切れるコマ）。sheet に枠を重ねた絵")
+                  "背景の動き、ノートブックと同じ取り方の人物の枠（取れないコマ・前景が 2 つに分かれるコマ・画面の端で切れるコマ）。枠は等間隔の count コマ（既定 12）だけを調べる。sheet に枠を重ねた絵")
 def preflight_s3d(inputs, parameters, outputs, context):
     from .. import s3d_intake as s3d
     from .assemble_ops import find_ffmpeg
@@ -54,7 +54,7 @@ def preflight_s3d(inputs, parameters, outputs, context):
     frames = _colour_frames(ffmpeg, video, picks, timeout)
     size = next(iter(frames.values())).shape[1::-1]
     rows = [{"frame": index, **s3d.examine(frames[index])} for index in picks] if mode == "plain_background" else []
-    unresolved = []
+    unresolved, part = [], f"（調べたのは等間隔の {len(rows)} コマだけ。全 {len(times)} コマ）" if len(rows) < len(times) else ""
     if not clock["constant"]:
         unresolved.append(f"フレームレートが固定ではありません（間隔 {clock['gap_range']} 秒）。固定にそろえてから渡す")
     if cuts:
@@ -64,19 +64,19 @@ def preflight_s3d(inputs, parameters, outputs, context):
     lost, split, cut_off = ([row["frame"] for row in rows if row["box"] is None], [row["frame"] for row in rows if row["second_share"] >= .25],
                             [row["frame"] for row in rows if row["touches"]])
     if lost:
-        unresolved.append(f"背景から人物の枠を取れないコマ: {_shown(lost)}。ノートブックは画面全体を枠にする")
+        unresolved.append(f"背景から人物の枠を取れないコマ: {_shown(lost)}{part}。ノートブックは画面全体を枠にする")
     if split:
-        unresolved.append(f"前景が大きく 2 つに分かれるコマ: {_shown(split)}。人が 2 人いるか、道具・影が入っている")
+        unresolved.append(f"前景が大きく 2 つに分かれるコマ: {_shown(split)}{part}。人が 2 人いるか、道具・影が入っている")
     if cut_off:
-        unresolved.append(f"前景が画面の端に触れるコマ: {_shown(cut_off)}。体が切れているか、背景が無地でない")
+        unresolved.append(f"前景が画面の端に触れるコマ: {_shown(cut_off)}{part}。体が切れているか、背景が無地でない")
     report = {"check": "s3d_preflight", "video_sha256": sha256(video), "size": list(size), **clock, "cuts": cuts, "border_shift": border, "box_mode": mode,
-              "sampled": rows, "unresolved": unresolved}
+              "box_frames": {"checked": len(rows), "total": len(times)}, "sampled": rows, "unresolved": unresolved}
     if "report" in outputs:
         atomic_json(outputs["report"], report)
     if "sheet" in outputs:
         s3d.draw(frames, {row["frame"]: row["box"] for row in rows}).save(outputs["sheet"])
     return StepResult(observations=[{"kind": "s3d_preflight", **{k: report[k] for k in ("frames", "fps", "constant", "border_shift")}, "cuts": len(cuts),
-                                     "no_box": len(lost), "split": len(split), "touches_edge": len(cut_off)}], unresolved=unresolved, review=bool(unresolved))
+                                     "box_frames_checked": len(rows), "no_box": len(lost), "split": len(split), "touches_edge": len(cut_off)}], unresolved=unresolved, review=bool(unresolved))
 
 
 @register("motion.check_s3d", outputs=("report", "sheet"), cacheable=False, capability={**execution.VIDEO, **schema(CHECK)},
