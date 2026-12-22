@@ -269,6 +269,15 @@ def take_result(job_path, from_path, out=None, tool_name="manual", model=None):
         return read_result(packet_dir / RESULT_NAME, request_sha, packet_dir), packet_dir
 
 
+def request_summary(request_path, request, request_sha):
+    keep = ("role", "label", "file", "size", "sha256", "flattened_alpha")
+    return {
+        "schema_version": request["schema_version"], "request": str(request_path), "packet": str(Path(request_path).parent),
+        "request_sha256": request_sha, "inputs": [{key: item[key] for key in keep} for item in request["inputs"]],
+        "settings": request["settings"], "sends_count": 1,
+    }
+
+
 def result_summary(result, packet_dir, cached=False):
     settings = read_json(Path(packet_dir) / REQUEST_NAME)["settings"]
     return {

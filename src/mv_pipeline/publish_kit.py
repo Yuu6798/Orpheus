@@ -17,10 +17,11 @@ from pathlib import Path
 from .deliver import top_boxes, video_seconds
 from .fx import probe
 from .io import PipelineError, atomic_json, read_json, sha256
-from .publish import stage_outputs
+from .publish import clear_interrupted, stage_outputs
 
 SCHEMA, RECORD_SCHEMA = "publish-kit/0.1", "publish-kit-record/0.1"
 RECORD, SUMS = "kit.json", "SHA256SUMS.txt"
+STAGING = ".publish-kit-"          # 作成中の作業フォルダーの名前の頭
 PLATFORMS = ("youtube", "youtube-shorts", "other")
 YOUTUBE = {"title_chars": 100, "description_chars": 5000, "tags_chars": 500, "thumbnail_bytes": 50 * 1024 * 1024}
 LIMITS = ("title_chars", "description_chars", "tags_chars", "thumbnail_bytes", "max_seconds", "max_bytes")
@@ -193,6 +194,7 @@ def build(master, meta_path, out, thumbnail=None, captions=(), force=False) -> d
     _stop_on_problems(rows, "公開先の決まりに合わないため、一式を書きませんでした")
 
     names = [*sources, "description.txt", *(["youtube.json"] if meta["platform"] != "other" else []), SUMS, RECORD]
+    clear_interrupted(out, STAGING)      # 前の作成が途中で落ちていれば、先に元へ戻す。残った作業フォルダーを「別のファイル」と間違えない
     if not force and (out / RECORD).exists():
         raise PipelineError(f"{out} に一式があります（作り直すなら --force）")
     if out.exists():
@@ -202,7 +204,7 @@ def build(master, meta_path, out, thumbnail=None, captions=(), force=False) -> d
             raise PipelineError(f"{out} に別のファイルがあります。空のフォルダを指定してください: {', '.join(sorted(extra)[:5])}")
         if not force and any((out / name).exists() for name in names):
             raise PipelineError(f"{out} に同じ名前のファイルがあります。空のフォルダを指定してください")
-    with stage_outputs([out / name for name in names], prefix=".publish-kit-", root=out) as new:
+    with stage_outputs([out / name for name in names], prefix=STAGING, root=out) as new:
         for name, path in sources.items():
             (new / name).parent.mkdir(exist_ok=True)
             shutil.copyfile(path, new / name)
