@@ -25,9 +25,25 @@ def _story_parser(commands, *, expand=True):
     proposal = add("propose", "原典・時代・人物・制作資産の変更を台帳に提案する", "ledger", "world", note=True)
     proposal.add_argument("--measure-clips", action="store_true",
                           help="動画クリップを全編復号し、カットに使える fps・コマ数・寸法を台帳に記録する")
+    proposal.add_argument("--branch", default="main", help="提案先の分岐（形式 2 の台帳。既定 main）")
+    proposal.add_argument("--ledger-format", type=int, choices=(1, 2),
+                          help="台帳を新しく作るときの形式（既定 1。2 は差分・控え点・分岐）")
     review = add("review", "世界設定の提案を採用または棄却する", "ledger", note=True)
     review.add_argument("proposal", type=int)
     review.add_argument("decision", choices=("accept", "reject"))
+    add("migrate", "台帳を差分・控え点の形式 2 で新しいフォルダーへ書き直す（元は変えない）", "ledger", "out")
+    add("verify", "台帳の履歴の鎖・世界設定の指紋・控え点・保管素材を全件確かめる", "ledger")
+    branch = add("branch", "形式 2 の台帳の採用版から分岐を作る。名前を省くと一覧", "ledger")
+    branch.add_argument("name", nargs="?")
+    branch.add_argument("--revision", type=int, help="分岐元の採用版（省略時は main の最新）")
+    branch.add_argument("--note", help="分岐の理由（作るときは必須）")
+    merge = add("merge", "分岐か古い提案の変更を最新の版へ 3 方向で合わせ、新しい提案にする", "ledger", note=True)
+    source = merge.add_mutually_exclusive_group(required=True)
+    source.add_argument("--branch", help="取り込む分岐")
+    source.add_argument("--proposal", type=int, help="採用版が進んだ後の未決の提案")
+    merge.add_argument("--into", default="main", help="合わせる先の分岐（既定 main）")
+    merge.add_argument("--choices", type=Path, help="衝突した欄ごとに ours / theirs / value を書いた JSON")
+    merge.add_argument("--out", type=Path, help="衝突の一覧と選択欄を書く新しい JSON")
     add("history", "世界の版・提案・棄却・復元・作品での使用履歴を一覧する", "ledger")
     diff = add("diff", "世界設定と素材の変更を比較する", "ledger")
     diff.add_argument("--base", type=int, help="比較元の採用版（0 は空）")
@@ -36,6 +52,7 @@ def _story_parser(commands, *, expand=True):
     group.add_argument("--revision", type=int)
     restore = add("restore", "過去の世界設定と制作資産を新しい版として復元する", "ledger", note=True)
     restore.add_argument("revision", type=int)
+    restore.add_argument("--branch", default="main", help="復元先の分岐（形式 2 の台帳。既定 main）")
     add("export", "世界設定を JSON と素材に書き出す", "ledger", "out", revision=True)
     analyze = add("analyze", "PCM WAV の拍・音量・立ち上がりを解析し再利用可能な記録を作る", "audio", "out")
     analyze.add_argument("--fps", type=int, default=30)
@@ -217,32 +234,48 @@ def story_command(a):
         return result
     root = a.ledger
     if action == "propose":
-        return world.propose(root, a.world, a.note, measure_clips=a.measure_clips)
-    require((root / "events").is_dir(), f"台帳がありません: {root}")
+        return world.propose(root, a.world, a.note, measure_clips=a.measure_clips, branch=a.branch,
+                             ledger_format=a.ledger_format)
+    require(world.exists(root), f"台帳がありません: {root}")
     if action == "review":
         return world.decide(root, a.proposal, a.decision, a.note)
     if action == "restore":
-        return world.restore(root, a.revision, a.note)
+        return world.restore(root, a.revision, a.note, branch=a.branch)
     if action == "export":
         return world.export_world(root, a.revision, a.out)
+    if action in ("migrate", "verify"):
+        from ..story import compact
+
+        if action == "migrate":
+            return compact.migrate(root, a.out)
+        result = compact.verify(root)
+        a.failed = int(not result["ok"])
+        return result
+    if action == "branch" and a.name is not None:
+        from ..runner import project_lock
+
+        require(a.note, "分岐の理由を --note で指定してください")
+        with project_lock(root):
+            return world.Ledger(root).branch(a.name, a.revision, a.note)
+    if action == "merge":
+        from ..story.merge import merge
+
+        result = merge(root, a.note, branch=a.branch, proposal=a.proposal, into=a.into, choices=a.choices, out=a.out)
+        a.failed = int(result["event"] is None)
+        return result
     ledger = world.Ledger(root)
+    if action == "branch":
+        return {"branches": {name: ledger.pin(rev) if rev else None for name, rev in ledger.branches.items()}}
     if action == "history":
         return {
             "head": ledger.pin() if ledger.head else None,
             "pending": list(ledger.pending),
-            "events": [
-                {
-                    **{k: v for k, v in item.items() if k != "world"},
-                    **({"revision": item["base"] + 1} if item["action"] in ("accept", "restore") else {}),
-                }
-                for item in ledger.entries
-            ],
+            **({"branches": ledger.branches} if len(ledger.branches) > 1 else {}),
+            "events": list(ledger.log()),
         }
     if action == "diff":
         if a.proposal is not None:
-            require(1 <= a.proposal <= len(ledger.entries), "提案番号が不正です")
-            row = ledger.entries[a.proposal - 1]
-            require(row["action"] == "propose", "指定したイベントは提案ではありません")
+            row = ledger.proposal(a.proposal)
             target, base = row["world"], row["base"]
         else:
             target, base = ledger.world(a.revision), a.revision - 1

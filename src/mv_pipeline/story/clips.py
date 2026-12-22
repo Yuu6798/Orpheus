@@ -256,9 +256,11 @@ def conform(path, row, media, fps, out):
 
     width, height = media["size"]
     require(width % 2 == 0 and height % 2 == 0, f"{row['asset']}: 幅と高さが偶数の動画にしてください")
-    video: dict = {"offset_s": 0.0, "loop": None, **timeline_video(row, media, "")}
-    if video["loop"]:
-        video["loop"].update(start_s=0.0, mix=0.0)
+    video: dict = {"offset_s": 0.0, **timeline_video(row, media, "")}
+    video.setdefault("loop", None)
+    loop: dict | None = video["loop"]
+    if loop is not None:
+        loop.update(start_s=0.0, mix=0.0)
     limit = row["end"] - 1
     source = _sources(path)
     try:
@@ -268,7 +270,7 @@ def conform(path, row, media, fps, out):
             for i in range(row["drawn_frames"]):
                 parts = video_positions(video, i / fps, media["fps"])
                 if len(parts) == 1:
-                    position = parts[0][0] if video["loop"] else min(parts[0][0], limit)
+                    position = parts[0][0] if loop is not None else min(parts[0][0], limit)
                     # at() stops just short of the last frame. Ask for whole frames directly.
                     whole = round(position)
                     yield source.get(whole) if abs(position - whole) < 1e-3 else source.at(position)

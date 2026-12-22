@@ -187,7 +187,7 @@ def record(ledger, board, note):
         ledger = Ledger(ledger.root)
         report = check(ledger, board)
         require(report["ready"], "矛盾・未確認がなく全ショットが採用済みの絵コンテだけを記録できます")
-        require(not any(e.get("board") == board["digest"] for e in ledger.entries), "記録済みの絵コンテです")
+        require(not ledger.recorded(board["digest"]), "記録済みの絵コンテです")
         assets = indexed(ledger.snapshot(board["world"])["assets"], "assets")
         shots = []
         for shot in board["shots"]:
