@@ -208,6 +208,28 @@ def test_transparent_frames_laid_over_a_picture_equal_the_direct_overlay(tmp_pat
     assert rgba[..., 3].max() > 0.6 and np.abs(laid - direct).max() <= 0.51
 
 
+@pytest.mark.parametrize("alpha, opacity", [(255, 1.0), (128, 0.7)])
+def test_transparent_frames_keep_the_light_of_a_glow(tmp_path, alpha, opacity):
+    """影も後光も無い光彩。字の外の光は下を隠さないので、差から求めるアルファは 0 になる。黒の上では直に重ねたものと同じ光を残す。"""
+    _layer_frames(tmp_path / "a", count=2, alpha=alpha)
+    style = {"glow": {"sigma_px": 60, "amount": 0.5, "color": [255, 180, 60]}}
+    layers = [overlay.describe_layer(tmp_path / "a", overlay.entry_options({"path": "a", "opacity": opacity, "style": style}, "a"))]
+    rgba = next(overlay.frames(overlay.transparent_base(SIZE, FPS), layers, 2)).astype(np.float32) / 65535
+    plain = next(overlay.frames(overlay.transparent_base(SIZE, FPS), [overlay.describe_layer(tmp_path / "a", overlay.entry_options(
+        {"path": "a", "opacity": opacity}, "a"))], 2)).astype(np.float32) / 65535
+    halo = (plain[..., 3] == 0) & (rgba[..., 3] > 0.01)
+    assert halo.sum() > 100
+    for name, picture in (("black", np.zeros((SIZE[1], SIZE[0], 3), np.uint8)),
+                          ("noise", np.random.default_rng(3).integers(0, 256, (SIZE[1], SIZE[0], 3), np.uint8))):
+        Image.fromarray(picture).save(tmp_path / f"{name}.png")
+        direct = next(overlay.frames(overlay.describe_base(tmp_path / f"{name}.png", FPS), layers, 2)).astype(np.float32)
+        laid = rgba[..., :3] * 255 * rgba[..., 3:] + picture * (1 - rgba[..., 3:])
+        if name == "black":
+            assert direct[halo].max() > 5 and np.abs(laid - direct).max() <= 0.51
+        else:
+            assert (laid - direct).max() <= 0.51 and laid[halo].mean() > picture[halo].mean()        # 直より明るくはならず、光は残る
+
+
 def test_transparent_needs_an_alpha_format_and_no_base(tmp_path):
     _layer_frames(tmp_path / "layer")
     _base_image(tmp_path / "base.png")
