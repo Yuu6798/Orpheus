@@ -4,7 +4,7 @@
 """
 import numpy as np
 
-from . import emitters, optics, sequence_audio
+from . import sequence_audio
 from .color import from_srgb_float, to_srgb_float
 
 
@@ -13,6 +13,7 @@ def prepare(data, size, features):
     settings = data.get("effects")
     if not settings:
         return None
+    from . import emitters  # cv2 の要るものは描くときだけ読む（mv fx timeline plan は fx extra なしで動く）
     items = [emitters.Emitter(item, 0, size) for item in settings.get("emitters", [])]
     return {"settings": settings, "emitters": items, "signals": sequence_audio.signals(features)}
 
@@ -25,6 +26,8 @@ def echo_times(data, t):
 
 def apply(prepared, joined, image, t, width):
     """image は時刻 t のつないだ画。joined(t) は別の時刻のつないだ画（残像に使う。効果を掛ける前）。"""
+    from . import emitters, optics
+
     def linear(picture):
         return from_srgb_float(picture.astype(np.float32) / np.float32(255))
 

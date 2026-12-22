@@ -20,7 +20,9 @@ def write(run, name, frames, size, fps, crf, n_frames, audio=None, output=None):
     path = run.dir / f"{name}.mp4"
     if output is not None:
         path = output.target(path)
-    from . import render          # 書き出しは fx.render.write_video の 1 か所を通す（出力の金型のテストが、ここでコマと引数を集める）
+    from . import (
+        render,  # 書き出しは fx.render.write_video の 1 か所を通す（出力の金型のテストが、ここでコマと引数を集める）
+    )
     result = render.write_video(path, frames, size, fps, crf, n_frames, audio, run.log_path, **({} if output is None else {"output": output}))
     if output is not None and output.name == "exr":
         listed, checks = _sequence(path, size, n_frames)

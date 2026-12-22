@@ -4,7 +4,7 @@ fx.fingerprint() は fx の全ファイルから作るので、下書き・マ�
 描き直しになり、逆に fx の外の読み手（動画のショットを読む dance/clips.py など）を直しても変わらなかった。ここでは入口のモジュールから
 import を静的にたどり（関数の中の import も含む）、届いた .py と、そこに名前が書いてある隣の .json だけを混ぜる。
 
-    drawing("timeline")   → 16 進 64 桁。種類は KINDS（render・timeline・overlay・dance）
+    drawing("timeline")   → 16 進 64 桁。種類は KINDS（render・timeline・overlay・dance・dance-passes・clips）
 
 manifest の engine.fingerprint（記録用。どの版の fx で描いたか）は fx.fingerprint() のまま。
 NEUTRAL は画素を決めない共通の入出力（JSON・ロック・子プロセス）で、数えない。数えないものを増やすときは、画素に関わらないことを確かめる。
@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]           # src/mv_pipeline
 PACKAGE = "mv_pipeline"
 KINDS = {"render": ("fx.render", "encode"), "timeline": ("fx.sequence_render", "fx.render", "encode"),
          "overlay": ("fx.overlay", "encode"), "dance": ("dance.compose", "dance.hooks", "encode"),
-         "dance-passes": ("dance.passes", "dance.finish_frames", "encode")}
+         "dance-passes": ("dance.passes", "dance.finish_frames", "encode"), "clips": ("fx.clipprep", "encode")}
 NEUTRAL = frozenset({"io", "process", "windows_job", "runner", "validate", "fx.runs", "fx.outputs", "fx.segments", "fx.codeprint",
                      "fx.sequence_segments", "fx.render_segments", "fx.overlay_segments", "dance.segments", "dance.runs"})
 

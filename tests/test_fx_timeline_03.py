@@ -183,3 +183,17 @@ def test_mix_errors_name_the_cause(scene, change, message):
     change(raw)
     with pytest.raises(PipelineError, match=message):
         parse(scene, raw)
+
+
+def test_the_plan_of_every_new_item_needs_no_cv2(scene):
+    """mv fx timeline plan は fx extra（cv2）なしで動く。0.3 の項目を使っていても同じ。"""
+    import os
+    import subprocess
+    import sys
+    raw = timeline_dict([{"spec": "a.json", "start": 0}, clip(look={"color": [{"op": "cdl", "slope": 1.1}]}) | {"start": 1}], compositing="linear",
+                        effects={"echo": {}, "bloom": {}, "emitters": [{"id": "s", "type": "emitter", "preset": "snow"}]},
+                        mix={"tracks": [{"id": "a", "path": "music.wav"}]})
+    (scene / "timeline.json").write_text(json.dumps(raw), encoding="utf-8")
+    code = "import sys; sys.modules['cv2'] = None\nfrom mv_pipeline.fx import sequence\nprint(sequence.plan_text(sys.argv[1]).count('mix a'))"
+    done = subprocess.run([sys.executable, "-c", code, str(scene / "timeline.json")], capture_output=True, text=True, env=dict(os.environ))
+    assert done.returncode == 0 and done.stdout.strip() == "1", done.stderr[-800:]
