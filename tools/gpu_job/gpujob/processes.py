@@ -79,6 +79,31 @@ def relatives(pid, mark, room, sure, known=()):
     return found, doubt
 
 
+def listed(room):
+    """/proc の無い OS（macOS）で、環境変数に作業場所の印を持つもの {番号: 開始時刻}。調べられなければ None。
+
+    別のセッションへ移った子孫は、命令のグループを見ても分からない。ps -E は、自分のプロセスの環境変数をコマンドの後ろに出す
+    （OS に付属のプログラムの環境変数は、OS が見せない）。
+    """
+    try:
+        # この ps 自身を数えないよう、印の無い環境変数で呼ぶ
+        seen = subprocess.run(["ps", "-A", "-E", "-ww", "-o", "pid=,lstart=,command="], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=20, check=False,
+                              env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if seen.returncode:
+        return None
+    entry, found, pid, began = f" {ROOM_ENV}={room} ".encode(), {}, 0, b""
+    for line in seen.stdout.splitlines():
+        words = line.split(None, 6)
+        if len(words) > 5 and words[0].isdigit() and words[4].count(b":") == 2:  # 環境変数の値の改行で、行が分かれることがある
+            pid, began = int(words[0]), b" ".join(words[1:6])
+        if pid and pid != os.getpid() and entry in b" " + line + b" ":
+            found[pid] = began
+    return found
+
+
 def kill_tree(pid, mark, room, grace=5.0, sure=False):
     """命令と子孫を全部止める。誰も残っていないと確かめられたときだけ True。"""
     if WINDOWS or not pid:
@@ -107,6 +132,9 @@ def kill_tree(pid, mark, room, grace=5.0, sure=False):
                 found = {}
             except PermissionError:  # 終わったばかりの親だけのときもこうなる。片付くまで読み直す
                 found = {pid: None}
+            strays = listed(room)
+            doubt = strays is None
+            found = {**(strays or {}), **found}
         # 数えている間に生まれたものを見落とさないよう、2 回続けて見る
         calm = 0 if found or doubt else calm + 1
         puzzled += bool(doubt and not found)  # 入れ替わりの一瞬だけ印が読めないことがある
@@ -117,8 +145,10 @@ def kill_tree(pid, mark, room, grace=5.0, sure=False):
                 continue
             asked.add((one, sig))
             try:
-                if not linux:
+                if seen is None:
                     os.killpg(pid, sig)
+                elif not linux:
+                    os.kill(one, sig)  # 番号は、たった今 ps で見たもの
                 elif pid_mark(one) == seen:
                     os.kill(one, sig)
             except (ProcessLookupError, PermissionError):
