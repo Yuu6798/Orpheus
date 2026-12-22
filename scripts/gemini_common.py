@@ -330,6 +330,14 @@ def png_has_white_pixel(raw: bytes) -> bool:
     return False
 
 
+def check_input_digest(name: str, digest: str, recorded: str | None) -> None:
+    """これから送る入力画像が、束を作ったときの記録と同じかを確かめる。違う絵の結果が、この依頼の結果として残らないように。
+
+    recorded が None（手で書いた束で、記録が無い）なら照合できないので通す。"""
+    if recorded is not None and digest != recorded:
+        raise ValueError(f"依頼と入力画像の sha256 が一致しません: {name}（送っていません。mv handoff request で束を作り直してください）")
+
+
 def check_mask_edit(base_size, mask_size, mask_raw: bytes | None) -> None:
     """マスク編集の公式の条件を、送る前に確かめる。"""
     if base_size is None or mask_size is None or mask_raw is None:
