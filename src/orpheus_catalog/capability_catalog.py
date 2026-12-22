@@ -52,6 +52,8 @@ MV_RUNTIME.update({
     ("apply-edits",): {},
     ("export-brief",): {},
     ("import-storyboard",): {},
+    ("rebase-storyboard",): {},
+    ("update-lyrics",): {},
     ("import-assets",): {},
     ("fx", "timeline", "plan"): {},
     ("gate", "lines"): {},

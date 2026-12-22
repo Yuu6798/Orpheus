@@ -41,7 +41,12 @@ uv run mv apply-edits projects/song-a timings.json
 
 このファイルは現在の手修正全体として置き換えます。前版はeditsに保存されます。
 モデル同期の取り込みは `mv import-alignment PROJECT FILE`（時刻は unreviewed のまま取り込む）。形式と既存モデル接続は [adapters.md](adapters.md) を参照してください。
-再解析してもeditsの値を最後に適用します。歌詞変更は `mv update-lyrics PROJECT lyrics.txt` を使います（前の本文は edits に残し、同じ位置で同じ文の行だけ時刻を引き継ぎ、ほかの行は unreviewed に戻ります）。
+再解析してもeditsの値を最後に適用します。歌詞変更は `mv update-lyrics PROJECT lyrics.txt` を使います。
+
+- 行の番号ではなく本文の並びで照合します。行を足しても消しても、本文が同じ行の ID・時刻・確認済みの印は残ります。
+- 書き換えた行は ID だけを残して時刻を消し、足した行には新しい ID を付けます。消した行の手直しは外します（前の本文と手直しは edits に残ります）。
+- 照合の結果は `work/lyrics-update.json` に残ります。同じ歌詞の繰り返しの数が変わったときは、どの回が増減したかを本文だけでは決められないので、`check_repeats` の行の時刻を確かめてください。
+
 歌詞IDまたはテキストが変わった修正は適用せずissuesに残します。音源・切り出しを変える場合は新しいプロジェクトを初期化してください。
 
 ## 3. 演出を作る
@@ -56,7 +61,16 @@ work/briefにanalysis、ハッシュと描画設定、スキーマ、指示書�
 uv run mv import-storyboard projects/song-a storyboard.json
 ```
 
-analysisを変更した後は新しいbriefを出し、演出を再確認して新しいanalysis_sha256を反映したstoryboardを取り込んでください。
+歌詞の時刻や本文、拍だけを直したときは、絵コンテの結び付きだけを付け替えられます（実験的。シーンの区切り・絵・動きは変えません）。
+
+```sh
+uv run mv rebase-storyboard projects/song-a
+```
+
+前の絵コンテは edits に残ります。`review_scenes` には、変わった歌詞が載るシーンが出ます（取り込み時の解析結果が `work/storyboard.analysis.json` に残っているとき）。
+無くなった歌詞を指すシーンがあれば一覧を出して止まります。その参照を外してよければ `--drop-missing-lyrics` を付けます。音源・長さ・fps が違うときは使えません。
+
+演出から見直すときは新しいbriefを出し、演出を再確認して新しいanalysis_sha256を反映したstoryboardを取り込んでください。
 シーンは0から総フレーム数まで連続させます。総フレーム数はceil(sample_count × fps / sample_rate)。
 字幕は歌詞時刻に従い、lyric_idsやシーン境界では切りません。
 

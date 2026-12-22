@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from mv_pipeline import demo, pipeline
-from mv_pipeline.io import PipelineError, atomic_json, sha256
+from mv_pipeline.io import PipelineError, atomic_json, read_json, sha256
 from mv_pipeline.runner import Runner
 
 
@@ -65,7 +65,9 @@ def test_failure_never_publishes_an_unfinished_run(project, monkeypatch, failure
     saved = Runner(root).job
     assert saved["current_run_id"] == saved["last_good_run_id"] == previous
     assert saved["stages"]["render.final"] == original["stages"]["render.final"]
-    assert saved["stages"]["render"]["status"] == ("running" if failure == "cancel" else "failed")
+    # 中断した工程は running のままファイルに残り、次の処理が読むときに failed として閉じる
+    assert saved["stages"]["render"]["status"] == "failed"
+    assert read_json(root / "job.json")["stages"]["render"]["status"] == ("running" if failure == "cancel" else "failed")
     assert saved["stages"]["render"]["run_id"] != previous
     assert "render.preview" not in saved["stages"]
     project.failure = None

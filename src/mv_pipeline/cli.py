@@ -87,6 +87,9 @@ def parser(*, response_json=False, expand_story=True):
         sub = commands.add_parser(name)
         sub.add_argument("project", type=Path)
         sub.add_argument("file", type=Path)
+    rebase = commands.add_parser("rebase-storyboard", help="解析・歌詞の変更後に、絵コンテの結び付きだけを付け替える")
+    rebase.add_argument("project", type=Path)
+    rebase.add_argument("--drop-missing-lyrics", action="store_true", help="無くなった歌詞への参照をシーンから外す（既定は一覧を出して止まる）")
     for name in ["render", "preview", "validate"]:
         sub = commands.add_parser(name)
         sub.add_argument("project", type=Path)
@@ -246,6 +249,11 @@ def _status(root):
     return job
 
 
+def _rebase_storyboard(root, args):
+    from .lyric_changes import rebase_storyboard
+    return rebase_storyboard(root, args.drop_missing_lyrics)
+
+
 def _pipeline():
     from . import pipeline
     return pipeline
@@ -257,6 +265,7 @@ PROJECT_COMMANDS = {
     "analyze": lambda root, a: _pipeline().analyze(root),
     "export-brief": lambda root, a: _pipeline().export_brief(root),
     "import-storyboard": lambda root, a: _pipeline().import_storyboard(root, a.file),
+    "rebase-storyboard": _rebase_storyboard,
     "import-assets": lambda root, a: _pipeline().import_assets(root, a.file),
     "import-alignment": lambda root, a: _pipeline().import_alignment(root, a.file),
     "apply-edits": lambda root, a: _pipeline().import_edits(root, a.file),

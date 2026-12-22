@@ -1,10 +1,11 @@
 import math
 import os
 import shutil
+import sys
 import uuid
 from pathlib import Path
 
-from . import __version__, media, render_journal, validate
+from . import __version__, lyric_changes, media, render_journal, validate
 from .creation import project_build
 from .io import (
     REPO,
@@ -144,23 +145,29 @@ def update_lyrics(root, path):
     raw = read_json(root / "work/analysis.raw.json")
     validate.analysis(raw, root)
     text = Path(path).read_text(encoding="utf-8-sig")
+    edits_path = root / "edits/timings.json"
+    edits = read_json(edits_path) if edits_path.exists() else None
+    edited = {row["id"] for row in edits.get("lyrics", [])} if edits else set()
+    raw["lyrics"], report = lyric_changes.match(raw["lyrics"], [s.strip() for s in text.splitlines() if s.strip()], edited)
     runner = Runner(root)
-    shutil.copy2(root / "inputs/lyrics.txt", root / "edits" / f"lyrics-{run_id()}.txt")
+    stamp = run_id()
+    shutil.copy2(root / "inputs/lyrics.txt", root / "edits" / f"lyrics-{stamp}.txt")
+    if edited & set(report["removed"]):
+        # 消した行の手直しは当て先が無い。残すと、直しようのない未解決の項目になる
+        shutil.copy2(edits_path, root / "edits" / f"timings-{stamp}.json")
+        atomic_json(edits_path, {**edits, "lyrics": [row for row in edits["lyrics"] if row["id"] not in report["removed"]]})
     (root / "inputs/lyrics.txt").write_text(text, encoding="utf-8")
     config["lyrics_sha256"] = sha256(root / "inputs/lyrics.txt")
     atomic_json(root / "project.json", config)
-    old = raw["lyrics"]
-    new = []
-    for i, line in enumerate((s.strip() for s in text.splitlines() if s.strip()), 1):
-        if i <= len(old) and old[i-1]["text"] == line:
-            new.append(old[i-1])
-        else:
-            new.append({"id": f"lyric-{i:03d}", "text": line, "alignment_text": line, "start_s": None,
-                        "end_s": None, "timing_source": "unknown", "review_status": "unreviewed", "confidence": None})
-    raw["lyrics"] = new
     save_analysis(root, raw, raw=True, runner=runner)
     runner.job["input_hashes"]["lyrics"] = config["lyrics_sha256"]
     runner.stale("alignment", "storyboard", "render", "verify")
+    report["storyboard_scenes"] = lyric_changes.scenes_using(root, [*report["rewritten"], *report["removed"], *report["check_repeats"]])
+    atomic_json(root / "work/lyrics-update.json", report)
+    counts = {name: len(report[name]) for name in ("kept", "rewritten", "added", "removed")}
+    print("歌詞  引き継ぎ {kept} 行・書き換え {rewritten} 行・追加 {added} 行・削除 {removed} 行（work/lyrics-update.json）".format(**counts), file=sys.stderr)
+    if report["check_repeats"]:
+        print(f"同じ歌詞の繰り返しの数が変わりました。時刻がずれていないか確かめてください: {'、'.join(report['check_repeats'])}", file=sys.stderr)
 
 
 def run_adapter(root, config_path, kind):
@@ -210,6 +217,7 @@ def import_storyboard(root, path):
     validate.storyboard(data, a, sha256(root / "analysis.json"))
     runner = Runner(root)
     atomic_json(root / "storyboard.json", data)
+    lyric_changes.remember(root)
     runner.record_input("storyboard")
     runner.stale("render", "verify")
 
