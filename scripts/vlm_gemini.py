@@ -6,11 +6,11 @@
 - **送信する**: 設定（--vlm の JSON）には必ず `"sends_data": true` を書く。Orpheus は `--allow-send` が無いと、このプログラムを呼ばない。
 - 鍵は環境変数 GEMINI_API_KEY からだけ読む。鍵を付ける送り先は https://generativelanguage.googleapis.com と手元（127.0.0.1。偽のサーバーでの
   確認用）だけで、転送は追わない。会話は Google 側に残さない（store: false）。
-- 上限・キャッシュ・やり直し・記録（--max-calls・--max-cost・--cache・--ledger）は vlm_common.py の説明。返答は推定で、合否に使わない。
+- 上限・台帳・送り直し（--max-calls・--max-tokens・--max-cost と --prices・--ledger）は docs/external-api.md、--cache は vlm_common.py の説明。返答は推定で、合否に使わない。
 - **実際の API では未確認**: 偽のサーバーで、依頼の組み立てと返答の整え方だけをテストした（tests/test_inspect_vlm_adapters.py）。
 
     python scripts/vlm_gemini.py --request REQ --output OUT [--model gemini-3.8-flash] [--thinking low|medium|high] [--batch-size 6] [--cache DIR]
-        [--max-calls N] [--max-cost X --price input_tokens=… --price output_tokens=…] [--ledger FILE] [--dry-run]
+        [--retries 2] [--max-calls N] [--max-tokens N] [--max-cost X --prices FILE] [--ledger FILE --budget NAME] [--dry-run]
 """
 import argparse
 import os
@@ -23,7 +23,6 @@ import vlm_common as common  # noqa: E402
 HOST = "generativelanguage.googleapis.com"
 API_REVISION = "2026-05-20"
 DEFAULT_MODEL = "gemini-3.8-flash"
-OUTPUT_TOKENS = 16000        # 金額の見積もりに使う、1 回の出力の多めの数（推定）
 BOX = {"ja": "場所は box_2d に、その画像の [ymin, xmin, ymax, xmax] を 0〜1000 に正規化した整数で書く（上の box の指示の代わり）。言えなければ省く。",
        "en": "Give the location as box_2d = [ymin, xmin, ymax, xmax] normalized to 0-1000 (instead of box above). Omit it when unknown."}
 
@@ -97,12 +96,12 @@ def main(argv=None):
     settings = {"model": args.model, "store": False, **({"generation_config": {"thinking_level": args.thinking}} if args.thinking else {})}
     try:
         base = common.check_url(args.base_url, HOST)
-        limits = common.Limits.from_args(args)
+        session = common.Session.from_args("vlm_gemini", args)
         planned = batches(request, args.request.parent, args.batch_size)
     except ValueError as error:
         parser.error(str(error))
     if args.dry_run:
-        return common.dry_run(planned, request, settings, limits, model=args.model)
+        return common.dry_run(planned, request, settings, session, model=args.model)
     key = os.environ.get("GEMINI_API_KEY", "")
     if not key:
         print("環境変数 GEMINI_API_KEY がありません", file=sys.stderr)
@@ -120,12 +119,9 @@ def main(argv=None):
             reply["error"] = "返答に文章がありません"
         return reply
 
-    def estimate(content):
-        return sum(common.IMAGE_TOKENS if part["type"] == "image" else 2 * len(part["text"]) for part in content["input"]), OUTPUT_TOKENS
-
-    result = common.review(planned, send, settings, limits, lambda text: print(f"[vlm_gemini] {text}", file=sys.stderr), estimate, convert)
+    result = common.review(planned, send, settings, session, lambda text: print(f"[vlm_gemini] {text}", file=sys.stderr), convert)
     return common.write_response(args.output, {"name": "gemini", "version": f"interactions {API_REVISION}", "model": result[3] or args.model}, sha, request, result,
-                                 limits, x_requested_model=args.model)
+                                 session, x_requested_model=args.model)
 
 
 if __name__ == "__main__":

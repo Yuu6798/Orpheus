@@ -79,8 +79,8 @@ def test_gemini_request_and_reply_keep_the_key_out_and_turn_the_box_around(packe
                                          {"frame_id": "x@9", "category": "shape", "description": "依頼に無い"}])),
                       (400, {}, {"error": {"message": "bad key secret-key-value"}})]
     out = tmp_path / "r.json"
-    args = ["--request", str(packet), "--output", str(out), "--base-url", server.url + "/v1beta", "--batch-size", "2", "--ledger", str(tmp_path / "l.jsonl"),
-            "--price", "input_tokens=1", "--price", "output_tokens=10"]
+    args = ["--request", str(packet), "--output", str(out), "--base-url", server.url + "/v1beta", "--batch-size", "2", "--ledger", str(tmp_path / "l.sqlite"),
+            "--prices", _prices(tmp_path)]
     assert module.main(args) == 0
     call = server.requests[0]
     assert call["path"] == "/v1beta/interactions" and call["headers"]["x-goog-api-key"] == "secret-key-value" and call["body"]["store"] is False
@@ -89,9 +89,9 @@ def test_gemini_request_and_reply_keep_the_key_out_and_turn_the_box_around(packe
     response = read_json(out)
     assert response["findings"] == [{"frame_id": ids[0], "category": "shape", "description": "腕の先に塊", "box": [0.2, 0.1, 0.6, 0.3]}]
     assert response["request_sha256"] == sha256(packet) and [u["frame_id"] for u in response["x_unreviewed"]] == ids[2:]
-    assert response["x_usage"] == {"input_tokens": 100, "output_tokens": 50} and response["x_cost"] == pytest.approx(0.0006) and response["x_calls"] == 2
-    assert "secret-key-value" not in out.read_text(encoding="utf-8") + (tmp_path / "l.jsonl").read_text(encoding="utf-8")
-    assert len((tmp_path / "l.jsonl").read_text(encoding="utf-8").splitlines()) == 2
+    assert response["x_usage"] == {"input_tokens": 100, "output_tokens": 50} and response["x_budget"]["cost"] == pytest.approx(0.0006)
+    assert response["x_calls"] == 2 and response["x_budget"]["calls"] == 1                               # 断られた送信は、台帳では数えない
+    assert "secret-key-value" not in out.read_text(encoding="utf-8") and b"secret-key-value" not in (tmp_path / "l.sqlite").read_bytes()
 
 
 def test_only_the_official_host_or_this_machine_gets_the_key(packet, tmp_path, monkeypatch, server):
@@ -108,42 +108,43 @@ def test_only_the_official_host_or_this_machine_gets_the_key(packet, tmp_path, m
     assert "302" in common.post_json(server.url, {}, {"x": "k"}, 5)["error"] and len(server.requests) == 1
 
 
-def test_retries_wait_as_told_and_count_towards_the_limit(packet, server, tmp_path, monkeypatch):
-    common, module = _load("vlm_common"), _load("vlm_gemini")
+def test_only_refusals_before_acceptance_are_sent_again(packet, server, tmp_path, monkeypatch):
+    module = _load("vlm_gemini")
     monkeypatch.setenv("GEMINI_API_KEY", "k")
     waits = []
     monkeypatch.setattr(module.common.time, "sleep", waits.append)
-    monkeypatch.setattr(module.common.Limits.__init__, "__defaults__", (None, None, None, None, None, waits.append))
     base = ["--request", str(packet), "--base-url", server.url, "--batch-size", "3"]
     server.replies = [(429, {"Retry-After": "7"}, {}), (503, {}, {}), (200, {}, _gemini([]))]
     assert module.main([*base, "--output", str(tmp_path / "a.json")]) == 0
-    assert waits == [7.0, 2.0] and read_json(tmp_path / "a.json")["x_calls"] == 3 and read_json(tmp_path / "a.json")["x_unreviewed"] == []
-    server.replies, server.requests[:] = [(503, {}, {})], []
-    assert module.main([*base, "--output", str(tmp_path / "b.json"), "--max-calls", "2"]) == 1            # 1 枚も見られなければ終了コード 1
-    reason = read_json(tmp_path / "b.json")["x_unreviewed"][0]["reason"]
-    assert len(server.requests) == 2 and "HTTP 503" in reason and "--max-calls 2" in reason
-    server.requests[:] = []
-    assert module.main([*base, "--output", str(tmp_path / "c.json")]) == 1 and len(server.requests) == 5  # 既定はバッチの数 + 4
-    server.replies, server.requests[:] = [(400, {}, {})], []
-    assert module.main([*base, "--output", str(tmp_path / "d.json")]) == 1 and len(server.requests) == 1  # 直らない失敗はやり直さない
-    server.replies, server.requests[:] = [(429, {"Retry-After": "9999"}, {})], []
-    assert module.main([*base, "--output", str(tmp_path / "e.json")]) == 1 and len(server.requests) == 1
-    assert common.wait_seconds({"retry-after": "nan"}) is None
+    assert waits[0] == 7.0 and 4.0 <= waits[1] <= 5.0 and read_json(tmp_path / "a.json")["x_calls"] == 3 and read_json(tmp_path / "a.json")["x_unreviewed"] == []
+    for status, headers, times in ((503, {}, 3), (500, {}, 1), (400, {}, 1), (429, {"Retry-After": "9999"}, 1)):   # 500 は受け付けられたかもしれない
+        server.replies, server.requests[:] = [(status, headers, {})], []
+        assert module.main([*base, "--output", str(tmp_path / "b.json")]) == 1 and len(server.requests) == times    # 1 枚も見られなければ終了コード 1
+        assert f"HTTP {status}" in read_json(tmp_path / "b.json")["x_unreviewed"][0]["reason"]
 
 
-def test_a_cost_limit_needs_prices_and_stops_before_the_call(packet, server, tmp_path, monkeypatch):
+def _prices(tmp_path):
+    path = tmp_path / "prices.json"
+    path.write_text(json.dumps({"currency": "x", "models": {"gemini-3.8-flash": {"per_million_input_tokens": 1, "per_million_output_tokens": 10}}}), encoding="utf-8")
+    return str(path)
+
+
+def test_the_limits_stop_before_sending_and_add_up_in_the_ledger(packet, server, tmp_path, monkeypatch):
     module = _load("vlm_gemini")
     monkeypatch.setenv("GEMINI_API_KEY", "k")
-    server.replies = [(200, {}, _gemini([]))]
+    server.replies = [(200, {}, _gemini([], usage={"total_input_tokens": 0, "total_output_tokens": 10000, "total_tokens": 10000}))]
     base = ["--request", str(packet), "--output", str(tmp_path / "r.json"), "--base-url", server.url, "--batch-size", "1"]
     with pytest.raises(SystemExit):
         module.main([*base, "--max-cost", "1"])
-    price = ["--price", "input_tokens=1", "--price", "output_tokens=10"]
-    assert module.main([*base, *price, "--max-cost", "0.01"]) == 1 and server.requests == []               # 1 回分の見積もりが上限を超える
-    server.replies = [(200, {}, _gemini([], usage={"total_input_tokens": 0, "total_output_tokens": 10000, "total_tokens": 10000}))]
-    assert module.main([*base, *price, "--max-cost", "0.3"]) == 0                                        # 0.1 使うと次の見積もり（約 0.17）は入る。2 回で止まる
+    with pytest.raises(SystemExit):
+        module.main([*base, "--max-cost", "1", "--prices", _prices(tmp_path), "--model", "unpriced"])
+    assert module.main([*base, "--prices", _prices(tmp_path), "--max-cost", "0.25"]) == 0                 # 1 回 0.1。3 回目は 0.3 の見込みなので送らない
     result = read_json(tmp_path / "r.json")
-    assert len(server.requests) == 2 and len(result["x_unreviewed"]) == 1 and "--max-cost" in result["x_unreviewed"][0]["reason"] and result["x_cost"] == pytest.approx(0.2)
+    assert len(server.requests) == 2 and result["x_budget"]["cost"] == pytest.approx(0.2)
+    assert len(result["x_unreviewed"]) == 1 and "--max-cost" in result["x_unreviewed"][0]["reason"]
+    ledger = ["--ledger", str(tmp_path / "l.sqlite"), "--max-calls", "4"]
+    server.requests[:] = []
+    assert module.main([*base, *ledger]) == 0 and module.main([*base, *ledger]) == 0 and len(server.requests) == 4  # 2 回の実行の累計
 
 
 def test_the_cache_answers_the_same_batch_without_sending(packet, server, tmp_path, monkeypatch, capsys):
@@ -218,9 +219,9 @@ def test_claude_counts_its_own_retries_and_can_ask_for_pixels(packet):
     with Image.open(packet.parent / request["frames"][0]["file"]) as picture:
         width, height = picture.size
     client = _Client(_Status(529, "3"), [{"frame_id": ids[0], "category": "shape", "description": "塊", "box": [0, 0, width / 2, height]}])
-    limits = module.common.Limits(max_calls=5, sleep=waits.append)
-    findings, unreviewed, log, _ = module.review(client, request, packet.parent, "claude-opus-5-5", "high", 3, lambda t: None, (_Status, KeyError), limits, "pixels")
-    assert findings[0]["box"] == [0.0, 0.0, 0.5, 1.0] and unreviewed == [] and waits == [3.0] and log[0]["calls"] == 2
+    session = module.common.Session("t", "claude-opus-5-5", sleep=waits.append)
+    findings, unreviewed, log, _ = module.review(client, request, packet.parent, "claude-opus-5-5", "high", 3, lambda t: None, (_Status, KeyError), session, "pixels")
+    assert findings[0]["box"] == [0.0, 0.0, 0.5, 1.0] and unreviewed == [] and waits[0] >= 3.0 and len(waits) == 1 and log[0]["calls"] == 2
     assert "画素" in client.calls[0]["system"] and client.calls[0]["fallbacks"] == "default" and client.calls[0]["model"] == "claude-opus-5-5"
     client = _Client([])
     module.review(client, request, packet.parent, "claude-haiku-5-5", "low", 3, lambda t: None, (_Status, KeyError))

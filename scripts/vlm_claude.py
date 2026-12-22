@@ -7,14 +7,15 @@
 - **Orpheus の依存ではない**: anthropic の SDK を入れた別の Python で動かす（`pip install anthropic`）。鍵は ANTHROPIC_API_KEY など
   SDK の既定の探し方で読む。鍵をファイルや設定に書かない。
 - **費用がかかる**: 1 回の依頼で、設定画とコマ（既定で最大 24 枚）を batch_size 枚ずつ送る。設定画は毎回送るが、API のキャッシュに載せる。
-  呼び出しと金額の上限（--max-calls・--max-cost と --price）・手元の返答のキャッシュ（--cache）・記録（--ledger）は vlm_common.py の説明。
+  回数・トークン・費用の上限と台帳（--max-calls・--max-tokens・--max-cost と --prices・--ledger・--budget）は docs/external-api.md、
+  手元の返答のキャッシュ（--cache）は vlm_common.py の説明。
 - **推定**: 返答は Claude の見立てで、Orpheus は推定（estimated）として扱い、合否に使わない。
 - 拒否（stop_reason: refusal）・出力の打ち切り・API の失敗・上限で見られなかったコマは、空の指摘にせず x_unreviewed に理由つきで残す。
   1 枚も見られなければ終了コード 1。
-- **確かめた範囲**: 実際の API での確認の記録は docs/inspect.md（VLM の節）。上限・やり直し・手元のキャッシュ・--boxes は、偽の client での確認だけ。
+- **確かめた範囲**: 実際の API での確認の記録は docs/inspect.md（VLM の節）。上限・送り直し・手元のキャッシュ・--boxes は、偽の client での確認だけ。
 
     python scripts/vlm_claude.py --request REQ --output OUT [--model ID] [--effort high] [--batch-size 6] [--boxes normalized|pixels]
-        [--cache DIR] [--max-calls N] [--max-cost X --price input_tokens=… --price output_tokens=…] [--ledger FILE] [--dry-run]
+        [--cache DIR] [--retries 2] [--max-calls N] [--max-tokens N] [--max-cost X --prices FILE] [--ledger FILE --budget NAME] [--dry-run]
 
 --model を書かなければ DEFAULT_MODEL（下の定数）を使う。ほかに claude-sonnet-5-5・claude-haiku-5-5 など、API が受けるモデルの ID をそのまま書ける
 （claude-haiku-5-5 にはサーバー側の代わりのモデルが無いので、fallbacks を付けずに送る）。
@@ -134,7 +135,7 @@ def _sizes(request, packet):
     return out
 
 
-def review(client, request, packet, model, effort, size, say=print, errors=None, limits=None, boxes="normalized"):
+def review(client, request, packet, model, effort, size, say=print, errors=None, session=None, boxes="normalized"):
     """全バッチを送って (指摘, 見られなかったコマ, バッチの記録, 応えたモデル) を返す。client は anthropic.Anthropic と同じ形。"""
     status_error, connection_error = errors or _api_errors()
     settings = request_settings(request, model, effort, boxes)
@@ -143,11 +144,12 @@ def review(client, request, packet, model, effort, size, say=print, errors=None,
         try:
             message = client.beta.messages.create(messages=[{"role": "user", "content": content}], **settings)
         except status_error as error:
-            status = getattr(error, "status_code", None)
-            return {"error": f"HTTP {status or '?'}: {getattr(error, 'message', error)}"[:400], "retry": bool(status and common.retryable(status)),
-                    "wait": common.wait_seconds(getattr(getattr(error, "response", None), "headers", None))}
-        except connection_error as error:
-            return {"error": f"接続できません: {error}"[:400], "retry": True}
+            status = getattr(error, "status_code", None) or 0
+            return {"error": f"HTTP {status or '?'}: {getattr(error, 'message', error)}"[:400], "state": common.refused(status), "resend": common.resend(status),
+                    "headers": getattr(getattr(error, "response", None), "headers", None)}
+        except connection_error as error:            # つながらなかったときだけ送り直す（送った後に切れたものは、受け付けられたか分からない）
+            unsent = type(error.__cause__).__name__ in ("ConnectError", "ConnectTimeout")
+            return {"error": f"接続できません: {error}"[:400], "state": "refused" if unsent else "unknown", "resend": unsent}
         reply = {"model": message.model, "stop_reason": message.stop_reason, "request_id": getattr(message, "_request_id", None), "usage": _usage(message),
                  "text": _text(message)}
         if message.stop_reason == "refusal":
@@ -165,11 +167,8 @@ def review(client, request, packet, model, effort, size, say=print, errors=None,
         box = item.get("box")
         return {**item, "box": [v / side for v, side in zip(box, (width, height) * 2)] if isinstance(box, list) and len(box) == 4 else None}
 
-    def estimate(content):                            # 文字は 1 字を 2 トークンと多めに見る
-        return sum(common.IMAGE_TOKENS if part["type"] == "image" else 2 * len(part["text"]) for part in content) + 2 * len(str(settings)), MAX_TOKENS
-
-    return common.review(batches(request, packet, size), send, identity(settings), limits or common.Limits(), lambda text: say(f"[vlm_claude] {text}"),
-                         estimate, convert if sizes else None)
+    return common.review(batches(request, packet, size), send, identity(settings), session or common.Session("vlm_claude", model),
+                         lambda text: say(f"[vlm_claude] {text}"), convert if sizes else None)
 
 
 def identity(settings):
@@ -202,21 +201,21 @@ def main(argv=None):
     request, sha = common.load_request(args.request)
     packet = args.request.parent
     try:
-        limits = common.Limits.from_args(args)
+        session = common.Session.from_args("vlm_claude", args)
         planned = batches(request, packet, args.batch_size)
     except ValueError as error:
         parser.error(str(error))
     if args.dry_run:
-        return common.dry_run(planned, request, identity(request_settings(request, args.model, args.effort, args.boxes)), limits, model=args.model, effort=args.effort)
+        return common.dry_run(planned, request, identity(request_settings(request, args.model, args.effort, args.boxes)), session, model=args.model, effort=args.effort)
     try:
         import anthropic
     except ModuleNotFoundError:
         print("anthropic の SDK がありません。このプログラムを動かす Python に `pip install anthropic` してください", file=sys.stderr)
         return 2
-    client = anthropic.Anthropic(max_retries=0)      # やり直しは --max-calls に数えるため、vlm_common の側だけでする
-    result = review(client, request, packet, args.model, args.effort, args.batch_size, lambda text: print(text, file=sys.stderr), limits=limits, boxes=args.boxes)
+    client = anthropic.Anthropic(max_retries=0)      # 送り直しは台帳と上限に数えるため、vlm_common の側だけでする
+    result = review(client, request, packet, args.model, args.effort, args.batch_size, lambda text: print(text, file=sys.stderr), session=session, boxes=args.boxes)
     return common.write_response(args.output, {"name": "claude", "version": f"anthropic {anthropic.__version__}", "model": result[3] or args.model}, sha, request,
-                                 result, limits, x_requested_model=args.model, x_effort=args.effort)
+                                 result, session, x_requested_model=args.model, x_effort=args.effort)
 
 
 if __name__ == "__main__":

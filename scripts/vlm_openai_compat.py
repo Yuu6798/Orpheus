@@ -6,11 +6,11 @@
   （手元だけなら false。手元のサーバーがさらに外へ送るもの（クラウドのモデルなど）なら true）。
 - 返答の形は response_format（json_schema）で頼む。受けないサーバーには --plain-json（文章の中の JSON を読む）。
 - 画像を読めるモデルの名前を --model に書く（既定は無い）。鍵が要るサーバーなら、鍵の入った環境変数の名前を --key-env に書く。
-- 上限・キャッシュ・やり直し・記録は vlm_common.py の説明。返答は推定で、合否に使わない。
+- 上限・台帳・送り直しは docs/external-api.md、--cache は vlm_common.py の説明。返答は推定で、合否に使わない。
 - **実物のサーバーでは未確認**: 偽のサーバーでの確認だけ（tests/test_inspect_vlm_adapters.py）。
 
     python scripts/vlm_openai_compat.py --request REQ --output OUT --model NAME [--base-url http://127.0.0.1:11434/v1] [--batch-size 1] [--plain-json]
-        [--cache DIR] [--max-calls N] [--ledger FILE] [--dry-run]
+        [--cache DIR] [--retries 2] [--max-calls N] [--ledger FILE --budget NAME] [--dry-run]
 """
 import argparse
 import os
@@ -70,13 +70,13 @@ def main(argv=None):
     settings = {"model": args.model, "max_tokens": MAX_TOKENS, "stream": False}
     try:
         base = common.check_url(args.base_url, allow_remote=args.allow_remote)
-        limits = common.Limits.from_args(args)
+        session = common.Session.from_args("vlm_openai_compat", args)
         planned = batches(request, args.request.parent, args.batch_size, args.plain_json)
     except ValueError as error:
         parser.error(str(error))
     identity = {**settings, "server": base}
     if args.dry_run:
-        return common.dry_run(planned, request, identity, limits, model=args.model, server=base)
+        return common.dry_run(planned, request, identity, session, model=args.model, server=base)
     key = os.environ.get(args.key_env, "") if args.key_env else ""
     if args.key_env and not key:
         print(f"環境変数 {args.key_env} がありません", file=sys.stderr)
@@ -103,12 +103,8 @@ def main(argv=None):
             reply["text"] = text[text.index("{"):text.rindex("}") + 1] if "}" in text else text
         return reply
 
-    def estimate(content):
-        parts = content["messages"][1]["content"]
-        return sum(common.IMAGE_TOKENS if part["type"] == "image_url" else 2 * len(part["text"]) for part in parts) + 2 * len(content["messages"][0]["content"]), MAX_TOKENS
-
-    result = common.review(planned, send, identity, limits, lambda text: print(f"[vlm_openai_compat] {text}", file=sys.stderr), estimate)
-    return common.write_response(args.output, {"name": "openai-compatible", "version": base, "model": result[3] or args.model}, sha, request, result, limits,
+    result = common.review(planned, send, identity, session, lambda text: print(f"[vlm_openai_compat] {text}", file=sys.stderr))
+    return common.write_response(args.output, {"name": "openai-compatible", "version": base, "model": result[3] or args.model}, sha, request, result, session,
                                  x_requested_model=args.model)
 
 
