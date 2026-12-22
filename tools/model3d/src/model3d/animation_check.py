@@ -714,9 +714,10 @@ def static_hits(body, cfg, foot_lowest, hits, contact, floor_z=0.0, arm_arm_hand
 
 
 # ---------------------------------------------------------------- 動的な検査（検-5。前後のコマと比べる）
-def dynamic_hits(body, cfg, foot_lowest_unused, hits):
+def dynamic_hits(body, cfg, foot_lowest_unused, hits, floor_z=None):
     """前後のコマと比べて分かる物を hits に足す（試作と同じ順: 全身の切り替え、向きの飛び、位置の飛び、震え、足の滑り）。
-    向きは骨ごとの部位そのものの向き（姿勢の行列のクォータニオン。アーマチュアの中）で測る。"""
+    向きは骨ごとの部位そのものの向き（姿勢の行列のクォータニオン。アーマチュアの中）で測る。floor_z は足の滑りを見る床の高さ
+    （None ならアーマチュアの置き場所の高さ）。"""
     sample, H = body.sample, body.H
     frames, T = sample.frames, len(sample.frames)
     if T < 2:
@@ -809,7 +810,10 @@ def dynamic_hits(body, cfg, foot_lowest_unused, hits):
         candidates = sample.heads[:, [body.index[b] for b in low_bones]]
         p = candidates[np.arange(T), np.argmin(candidates[:, :, 2], axis=1)]
         # 床に着いている: 足の低い骨の付け根が、初期姿勢の高さ（そのコマのアーマチュアの置き場所で）+ plant_height_m 以下
+        # 床の高さの指定があれば、その床からの同じ高さで決める（台の上で、置き場所は下に残したまま踊るとき）
         rest_low = np.array([min(_apply(sample.world[t], body.rest[b][:3, 3])[2] for b in low_bones) for t in range(T)])
+        if floor_z is not None:
+            rest_low += floor_z - np.array([_apply(sample.world[t], np.zeros(3))[2] for t in range(T)])
         planted = p[:, 2] <= rest_low + cfg["plant_height_m"]
         run = []
         for t in range(1, T):
@@ -911,7 +915,7 @@ def check(sample, cfg, skip_bones=(), foot_lowest="world", options=None):
     body = Body(sample, cfg, skip_bones)
     hits, contact, skipped = [], {}, []
     static_hits(body, cfg, foot_lowest, hits, contact, options.get("floor_z_m", 0.0), options.get("arm_arm_hands", False))
-    cuts = dynamic_hits(body, cfg, foot_lowest, hits)
+    cuts = dynamic_hits(body, cfg, foot_lowest, hits, options.get("floor_z_m"))
     cloth_hair_hits(sample, hits, skipped)
     declared = {}
     if options.get("intended"):

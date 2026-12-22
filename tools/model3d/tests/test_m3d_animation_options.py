@@ -62,6 +62,20 @@ def test_declared_contacts_are_separated_but_still_reported():
                                                                                     "first_last": None, "peak_value": None, "found": []}
 
 
+def test_a_slide_on_a_platform_is_seen_when_the_floor_is_given():
+    def slide(height):
+        def edit(pose, f):
+            base._move(pose, "hips", np.array([.02 * max(0, min(f - 10, 10)), 0, height]))
+        return edit
+    ground = _check(slide(0))
+    assert ground["counts"] == {"motion.foot_slide": 2} and _check(slide(.4))["counts"] == {}          # 省いたときは前と同じ（浮いていると見る）
+    platform = _check(slide(.4), floor_z_m=.4)
+    assert [(e["part"], e["frames"], e["peak_value"]) for e in platform["events"]] == [(e["part"], e["frames"], e["peak_value"]) for e in ground["events"]]
+    assert _check(slide(0), floor_z_m=0)["counts"] == ground["counts"] and _check(slide(.4), floor_z_m=.3)["counts"] == {}
+    still = _check(_lift(.4), floor_z_m=.4)
+    assert still["counts"] == {}
+
+
 def test_a_declared_slide_is_not_an_event():
     def slide(pose, f):
         base._move(pose, "hips", np.array([.02 * max(0, min(f - 10, 10)), 0, 0]))

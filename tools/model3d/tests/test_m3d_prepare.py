@@ -131,6 +131,9 @@ def test_seams_split_the_vertices_and_the_layout_is_measured():
     assert [[int(source[i]) for i in face] for face in out.faces] == cube.faces
     layout = uv_layout(out, 256)
     assert layout["islands"] == 6 and layout["overlap"] == 0 and layout["coverage"] == pytest.approx(.81, abs=.03)
+    cube.extra = {"x_vertex_colors": [[i / 8, 0, 1] for i in range(8)], "x_note": [1] * 8}
+    colored, source = with_corner_uv(cube, corner)
+    assert colored.extra["x_vertex_colors"] == [[i / 8, 0, 1] for i in source.tolist()] and colored.extra["x_note"] == [1] * 8
     piled, _ = with_corner_uv(cube, np.tile(corner[:4], (6, 1)))
     assert uv_layout(piled, 256)["overlap"] > .9
 
@@ -203,6 +206,10 @@ def test_remesh_reports_what_changed(tmp_path):
     assert "閉じていません" in result.unresolved[0]
     result, files = run(tmp_path, "mesh.remesh", cube, {"method": "quads", "target_faces": 100}, ("mesh",))
     assert np.allclose(Mesh.load(files["mesh"]).vertices, cube.vertices)      # 渡すときの拡大を戻す
+    cube.extra = {"x_vertex_colors": [[i / 8, 0, 1] for i in range(8)]}                  # 色は、いちばん近い元の面から写す
+    result, files = run(tmp_path, "mesh.remesh", cube, {"method": "voxel", "voxel": .1}, ("mesh", "report"))
+    assert np.allclose(Mesh.load(files["mesh"]).extra["x_vertex_colors"], cube.extra["x_vertex_colors"])
+    assert read_json(files["report"])["vertex_colors"] == "nearest_surface"
     with pytest.raises(ToolError, match="閉じた"):
         run(tmp_path, "mesh.remesh", Mesh(cube.vertices, cube.faces[1:]), {"method": "quads", "target_faces": 100}, ("mesh",))
 

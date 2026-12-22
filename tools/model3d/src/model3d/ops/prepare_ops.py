@@ -162,6 +162,12 @@ def split_parts(inputs, parameters, outputs, context):
                       unresolved=unresolved, review=bool(unresolved))
 
 
+def _per_vertex(mesh, name):
+    """頂点の数と同じ長さの、頂点ごとの値の並び（x_vertex_colors・x_normals）。無ければ None。"""
+    values = mesh.extra.get(name)
+    return values if isinstance(values, list) and len(values) == mesh.vertex_count else None
+
+
 def with_corner_uv(mesh, corner_uv):
     """面の角ごとの uv を持つ、頂点を継ぎ目で分けたメッシュと、新しい頂点 → 元の頂点の番号。"""
     from ..mesh import Mesh
@@ -174,9 +180,10 @@ def with_corner_uv(mesh, corner_uv):
         faces.append(new[at:at + len(face)].tolist())
         at += len(face)
     extra = dict(mesh.extra)
-    normals = extra.get("x_normals")
-    if isinstance(normals, list) and len(normals) == mesh.vertex_count:
-        extra["x_normals"] = [normals[i] for i in source.tolist()]
+    for name in ("x_normals", "x_vertex_colors"):
+        values = _per_vertex(mesh, name)
+        if values is not None:
+            extra[name] = [values[i] for i in source.tolist()]
     selection = None if mesh.selection is None else np.flatnonzero(np.isin(source, mesh.selection)).tolist()
     out = Mesh(mesh.vertices[source], faces, corner_uv[first], mesh.name, mesh.units, mesh.axes, mesh.parts, selection, extra)
     return out, source
@@ -248,8 +255,8 @@ def unwrap(inputs, parameters, outputs, context):
 @register("mesh.remesh", inputs=("mesh",), outputs=("mesh", "report"), cacheable=False, capability={**execution.BLENDER, **parameters(REMESH)},
           summary="メッシュの面を作り直す（Blender の標準の機能）。method: voxel（voxel の大きさの升目で包み直し、穴や重なりの無い閉じた面にする）・"
                   "decimate（面を ratio の割合に間引く）・quads（QuadriFlow で、およそ target_faces 枚の四角形にする。閉じたメッシュが要る）。"
-                  "元の面からの離れ（最大・95 百分位）を両方向で測る。uv・部品・ウェイトは消えるので、mesh.correspond と mesh.transfer で移す。"
-                  "関節に沿った面の流れは作らない。Blender が要り、再利用しない（毎回実行）")
+                  "元の面からの離れ（最大・95 百分位）を両方向で測る。頂点色は、元の面のいちばん近い所から写す。uv・部品・ウェイトは"
+                  "消えるので、mesh.correspond と mesh.transfer で移す。関節に沿った面の流れは作らない。Blender が要り、再利用しない（毎回実行）")
 def remesh(inputs, parameters, outputs, context):
     from ..correspondence import nearest_on_surface
     from ..mesh import Mesh
@@ -274,6 +281,11 @@ def remesh(inputs, parameters, outputs, context):
     data, record = _in_blender("mesh.remesh", parameters, context, settings, mesh.vertices * size, mesh.faces)
     ends = [*data["starts"][1:].tolist(), len(data["loops"])]
     out = Mesh(data["co"] / size, [data["loops"][a:b].tolist() for a, b in zip(data["starts"].tolist(), ends)], None, mesh.name, mesh.units, mesh.axes)
+    colors = _per_vertex(mesh, "x_vertex_colors")
+    if colors is not None:
+        triangles, _ = mesh.triangles()
+        near, where, _ = nearest_on_surface(out.vertices, mesh.vertices[triangles])
+        out.extra["x_vertex_colors"] = np.einsum("nk,nkc->nc", where, np.asarray(colors, dtype=float)[triangles[near]]).tolist()
     out.save(outputs["mesh"])
 
     def away(points, surface):
@@ -284,7 +296,9 @@ def remesh(inputs, parameters, outputs, context):
     report = {"schema_version": "model3d-remesh/0.1", "blender": record["blender_version"], "method": method, _ONLY[method]: settings[_ONLY[method]],
               "faces": [mesh.face_count, out.face_count], "vertices": [mesh.vertex_count, out.vertex_count], "closed": edges["closed"], "components": [mesh.components(), out.components()],
               "volume": [mesh.signed_volume(), out.signed_volume()], "new_to_old_distance": away(out.vertices, mesh), "old_to_new_distance": away(mesh.vertices, out),
-              "dropped": [name for name, there in (("uv", mesh.uv is not None), ("parts", bool(mesh.parts)), ("selection", mesh.selection is not None)) if there], "units": mesh.units}
+              "dropped": [name for name, there in (("uv", mesh.uv is not None), ("parts", bool(mesh.parts)), ("selection", mesh.selection is not None),
+                                                    ("normals", _per_vertex(mesh, "x_normals") is not None)) if there],
+              "vertex_colors": "nearest_surface" if colors is not None else None, "units": mesh.units}
     if "report" in outputs:
         atomic_json(outputs["report"], report)
     unresolved = [] if method == "decimate" or edges["closed"] else ["作り直した面が閉じていません"]
@@ -354,6 +368,7 @@ def auto_rig(inputs, parameters, outputs, context):
     idle = [name for k, name in enumerate(names) if not (weights[:, k] > 0).any()]
     report = {"schema_version": "model3d-auto-rig/0.1", "blender": record["blender_version"], "bones": len(bones), "vertices": mesh.vertex_count, "solved_vertices": joined.vertex_count,
               "unweighted_vertices": bare, "filled": bool(fill and bare), "bones_without_vertices": idle, "estimated_landmarks": estimated,
+              "not_in_blend": ["vertex_colors"] if "blend" in outputs and _per_vertex(mesh, "x_vertex_colors") is not None else [],
               "landmarks": None if points is None else {name: point.tolist() for name, point in points.items()}}
     atomic_json(outputs["report"], report)
     unresolved = ["骨の位置とウェイトは推定です。曲げた姿勢で、わき・股・指・髪や服を見て確かめてください"]
@@ -361,6 +376,8 @@ def auto_rig(inputs, parameters, outputs, context):
         unresolved.append(f"見積もった目印: {estimated}（絵の上で位置を確かめてください）")
     if bare:
         unresolved.append(f"自動のウェイトが付かなかった頂点が {bare} 個あります（{'近い頂点から写した' if fill else 'ウェイトが無いまま'}）")
+    if report["not_in_blend"]:
+        unresolved.append("頂点色は .blend に入れていません（mesh には残っています。texture の工程で絵にしてから塗る）")
     if idle:
         unresolved.append(f"頂点が 1 つも付かない骨: {idle}")
     return StepResult(observations=[{"kind": "auto_rig", "seconds": record["seconds"], "blender_version": record["blender_version"], "bones": len(bones),
