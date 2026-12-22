@@ -147,6 +147,9 @@ def test_fx_render_in_parallel_equals_one_pass(tmp_path):
     whole = runs.render_run(path, "both", out=tmp_path / "a", grid=False)["variants"]["both"]["path"]
     parts = runs.render_run(path, "both", out=tmp_path / "b", grid=False, jobs=2, reuse_shots=True)["variants"]["both"]["path"]
     assert sha256(whole) == sha256(parts)
+    deep = [runs.render_run(path, "both", out=tmp_path / name, grid=False, reuse_shots=reuse, encoding={"format": "ffv1"})["variants"]["both"]["path"]
+            for name, reuse in (("a", False), ("b", True))]
+    assert sha256(deep[0]) == sha256(deep[1])
     with pytest.raises(PipelineError, match="grid"):
         runs.render_run(path, "both,base", out=tmp_path / "a", encoding={"format": "hevc"})
 

@@ -7,6 +7,11 @@ _TO_2020 = np.array([[0.627404, 0.329283, 0.043313], [0.069097, 0.919540, 0.0113
 _TO_P3 = np.array([[0.822462, 0.177538, 0.0], [0.033194, 0.966806, 0.0], [0.017083, 0.072397, 0.910520]], np.float32)
 
 
+def to16(display):
+    """表示の値（0..255。float32 か uint8）→ uint16（0..65535。四捨五入）。"""
+    return (display * np.float32(257.0) + np.float32(0.5)).astype(np.uint16)
+
+
 def decode(x):
     return np.where(x <= 0.04045, x / 12.92, np.power((np.maximum(x, 0) + 0.055) / 1.055, 2.4)).astype(np.float32)
 

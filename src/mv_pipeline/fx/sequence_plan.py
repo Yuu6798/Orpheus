@@ -5,6 +5,7 @@ import math
 
 import numpy as np
 
+from ..encode_colors import to16
 from .sequence_spec import ease
 
 
@@ -113,8 +114,3 @@ def finish(image, look=None, t=0.0, deep=False, rounded=False):
 def _look_float(look, image, t):
     from . import look as fxlook
     return fxlook.finish_float(look, np.clip(image, 0, 255) / np.float32(255.0), t)
-
-
-def to16(display):
-    """表示の値（0..255 の float32）→ uint16（0..65535）。"""
-    return (display * np.float32(257.0) + np.float32(0.5)).astype(np.uint16)

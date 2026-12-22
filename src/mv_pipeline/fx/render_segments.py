@@ -1,9 +1,9 @@
 """fx render を区間で描くときの描き手と key（segments.py が使う）。1 つの spec は全部の区間に関わるので、使い回せるのは
 音声・crf・書き出しの形式・描く版だけを変えたときと、途中で止まったときの続き。主な目的は --jobs の並列。"""
+from ..encode_colors import to16
 from ..io import PipelineError
 from . import timeline
 from .segments import key_of, split
-from .sequence_plan import to16
 
 
 class Source:
