@@ -2,6 +2,7 @@
 帯の下はずらす）と悪い設定を確かめる。付け替えは、OpenCV があれば乱数の絵で OpenCV の remap（Lanczos4）と同じかも確かめる。
 3 作目の VRM のダンスの絵での突き合わせ（台本と同じ数・同じ画素）は docs/model3d.md（リポジトリ外の素材なので CI には無い）。"""
 import json
+import platform
 
 import numpy as np
 import pytest
@@ -108,6 +109,7 @@ def test_lanczos_table_matches_the_opencv_formula_and_keeps_whole_rows():
 
 
 def test_remap_rows_equals_opencv_remap():
+    """x86 では 1 ビットも違わない。ARM の OpenCV は掛け算と足し算を 1 回で丸めるので、最後の桁だけ違ってよい。"""
     cv2 = pytest.importorskip("cv2")
     rng = np.random.default_rng(11)
     image = rng.random((40, 9, 4)).astype(np.float32)
@@ -115,7 +117,8 @@ def test_remap_rows_equals_opencv_remap():
     map_y = np.repeat(rows.astype(np.float32)[:, None], 9, axis=1)
     map_x = np.repeat(np.arange(9, dtype=np.float32)[None, :], 40, axis=0)
     want = cv2.remap(image, map_x, map_y, interpolation=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
-    assert (checkpoint.remap_rows(image, rows) == want).all()
+    got = checkpoint.remap_rows(image, rows)
+    assert np.abs(got - want).max() <= (5e-7 if platform.machine().lower() in ("arm64", "aarch64") else 0)
 
 
 def _head():
