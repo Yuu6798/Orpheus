@@ -244,7 +244,7 @@ def _srt(path, out):
 
 
 @pytest.mark.parametrize("parts", [1, 2])
-@pytest.mark.parametrize("route", itertools.product(["lrc", "elrc", "ass"], repeat=2))
+@pytest.mark.parametrize("route", list(itertools.product(["lrc", "elrc", "ass"], repeat=2)))
 def test_times_text_and_parts_survive_every_route(tmp_path, route, parts):
     rows = [*_part("main", 0), *(_part("harmony", .25) if parts == 2 else [])]
     doc = {"schema_version": lyric_timing.SCHEMA, "audio_sha256": None, "tags": {},
