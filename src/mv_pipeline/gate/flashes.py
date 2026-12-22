@@ -117,6 +117,18 @@ def exact_rate(rate):
     return f"{rate:g}", float(rate)
 
 
+def even_rate(path, info):
+    """(fps フィルタに渡す式, 読むコマのフレームレート, 基準)。コマの間隔が一定の動画は (None, 平均の fps, 基準) で、復号したコマをそのまま読む。
+    一定でない動画は、コマの番号を時刻に直せるように基準のフレームレートに揃えて読む（揃えられないときは PipelineError）。"""
+    base = base_rate(path)
+    if base is None or abs(base - info["fps"]) < 0.005:
+        return None, float(info["fps"]), base
+    if max(base, info["fps"]) > MAX_RATE:
+        raise PipelineError(f"コマの間隔が一定でない動画（平均 {info['fps']:g} fps・基準 {base:g} fps）で、基準が {MAX_RATE:g} fps を超えるので、"
+                            f"一定の間隔のコマに揃えて測れません。一定のフレームレートに変換してから測ってください: {Path(path).name}")
+    return *exact_rate(max(base, info["fps"])), base
+
+
 def read_levels(path, native=False, matrix=READ_MATRIX, cells=None):
     """(コマごとの明るさ = 線形の相対輝度 0〜1 の list, 動画の情報, 読んだ大きさ)。
 
@@ -129,14 +141,7 @@ def read_levels(path, native=False, matrix=READ_MATRIX, cells=None):
     if video.is_image(path):
         raise PipelineError(f"動画を指定してください（画像は測れません）: {path.name}")
     info = video.describe(path)
-    base = base_rate(path)
-    resampled = base is not None and abs(base - info["fps"]) >= 0.005
-    step, rate = None, float(info["fps"])
-    if resampled:
-        if max(base, info["fps"]) > MAX_RATE:
-            raise PipelineError(f"コマの間隔が一定でない動画（平均 {info['fps']:g} fps・基準 {base:g} fps）で、基準が {MAX_RATE:g} fps を超えるので、"
-                                f"一定の間隔のコマに揃えて測れません。一定のフレームレートに変換してから測ってください: {path.name}")
-        step, rate = exact_rate(max(base, info["fps"]))
+    step, rate, base = even_rate(path, info)
     size = video.even_size(info["width"], info["height"], READ_WIDTH)
     if native:
         size = info["width"], info["height"]
@@ -151,7 +156,7 @@ def read_levels(path, native=False, matrix=READ_MATRIX, cells=None):
             cells.add(linear)
     if not levels:
         raise PipelineError(f"動画のコマを 1 つも読めません: {path.name}")
-    return levels, {**info, "base_fps": base, "read_fps": rate, "resampled": resampled}, size
+    return levels, {**info, "base_fps": base, "read_fps": rate, "resampled": step is not None}, size
 
 
 _Change = TypedDict("_Change", {

@@ -26,6 +26,7 @@ LOG_NAME = "adapter.log"
 RAW_RESPONSE_NAME = "response_raw.json"
 NOTE_NAME = "pending.json"           # アダプタが書く、送信の途中経過（scripts/external_api.py の JobNote）
 HISTORY_DIR = "history"
+SENDERS = ("image_gemini.py", "image_gemini_batch.py", "video_gemini_omni.py")     # いつも外へ送る同梱のアダプタ
 
 
 def validate(value, schema, label):
@@ -140,6 +141,9 @@ def load_adapter(path):
         raise PipelineError(f"アダプタの設定の argv[0] は存在する実行ファイルの絶対パスにしてください: {argv[0]}")
     if not isinstance(config.get("sends_data"), bool):
         raise PipelineError("アダプタの設定に sends_data（素材を外部へ送るなら true、手元で動くなら false）を書いてください")
+    sender = next((part for part in argv if part.replace("\\", "/").rsplit("/", 1)[-1].lower() in SENDERS), None)
+    if sender and not config["sends_data"]:          # 書き間違いで、--allow-send を通らずに送らない
+        raise PipelineError(f"アダプタ {sender} は素材を外部へ送ります。設定の sends_data を true にしてください")
     timeout = config.get("timeout_s", 660)
     return {**config, "path": str(path.resolve()), "sha256": sha256(path),
             "timeout_s": adapter_process.timeout_seconds(timeout)}

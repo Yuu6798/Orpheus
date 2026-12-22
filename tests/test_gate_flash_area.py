@@ -98,6 +98,39 @@ def test_the_counts_equal_a_plain_per_field_reference():
     assert share.shape == (60, 7, 7) and share[7, 2, 4] == pytest.approx(up[7, 2:5, 4:7].mean())
 
 
+def flicker(changes, cells=(9, 9)):
+    """(上がり, 下がり)。changes は {コマ: (上がるますの数, 下がるますの数)}。上がるますは前から、下がるますは後ろから。"""
+    up, down = np.zeros((90, *cells), bool), np.zeros((90, *cells), bool)
+    for t, (rise, fall) in changes.items():
+        up[t].flat[:rise], down[t].flat[cells[0] * cells[1] - fall:] = True, True
+    return up, down
+
+
+def test_short_flashes_at_a_high_frame_rate_are_counted_once_each():
+    # 60 fps で 1 コマだけの点滅 3 回。上がりと下がりは 1 回ずつ
+    once = {t: pair for at in (10, 30, 50) for t, pair in ((at, (81, 0)), (at + 1, (0, 81)))}
+    result = flash_area.count(*flicker(once), 60, 3)
+    assert result["max_per_window"] == 3 and result["status"] == "pass"
+    assert result["busiest"]["pairs"] == [[10, 11], [30, 31], [50, 51]]
+    for fps in (24, 30, 60, 120, 240):              # 2 コマごとの点滅は、どの fps でも続きの 1 回にまとめない
+        fast = {t: ((81, 0) if t % 2 else (0, 81)) for t in range(1, 21)}
+        assert flash_area.count(*flicker(fast), fps, 3)["max_per_window"] == 10
+
+
+def test_a_change_spread_over_a_few_frames_is_one_change():
+    # 枠 3 × 3 の 9 ます。1 コマに 3 ますずつ上がり、下がる。25% を超えた所で 1 回、残りは同じ変化の続き
+    up, down = np.zeros((60, 9, 9), bool), np.zeros((60, 9, 9), bool)
+    for k in range(3):
+        up[10 + k, k::3], down[12 + k, k::3] = True, True
+    result = flash_area.count(up, down, 60, 3)
+    assert result["max_per_window"] == 1 and result["busiest"]["pairs"] == [[10, 12]]
+    # 2 か所が逆向きに入れ替わる光は、入れ替わり 1 回が 1 つの変化
+    up, down = np.zeros((60, 3, 9), bool), np.zeros((60, 3, 9), bool)
+    for k, t in enumerate((10, 20, 30, 40)):
+        up[t, :, k % 2::2], down[t, :, 1 - k % 2::2] = True, True
+    assert flash_area.count(up, down, 60, 3)["max_per_window"] == 2
+
+
 def test_native_read_linearizes_before_averaging(tmp_path):
     # 1 画素ごとの白黒の市松は、線形では 0.5。表示の値のまま縮めると灰色 128 付近（0.21）になる
     def checker(i, image):
