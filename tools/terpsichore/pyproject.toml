@@ -27,6 +27,9 @@ video = [
 
 [tool.uv]
 required-version = ">=0.13.5"
+# 公開から 7 日未満の版を、推移依存も含めて解決に使わない（Dependabot の cooldown と同じ日数）。
+# 急ぐ修正版だけは exclude-newer-package = { 名前 = false } を一時的に足す。手順はルートの docs/dependencies.md。
+exclude-newer = "7 days"
 
 # The upstream package lists two conflicting distributions of cv2. Only the regular
 # headless API is used in this local CPU adapter. Keep a single provider in the lock.

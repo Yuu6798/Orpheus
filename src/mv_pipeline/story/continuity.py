@@ -31,10 +31,15 @@ def _boundary(a, b):
     return (a["move"] == b["move"] == "hold", (a["move"] == "push_in") != (b["move"] == "pull_out"))
 
 
+def _repeat(left, right):
+    # Two shots of one clip show different frames. Only a still picture is seen twice.
+    return left["sha256"] == right["sha256"] and left.get("kind") != "clip"
+
+
 def pairs(rows, assets):
     """A different filename for the same image does not solve a repeat."""
     for a, b in pairwise(rows):
-        if a["asset"] and b["asset"] and assets[a["asset"]]["sha256"] == assets[b["asset"]]["sha256"]:
+        if a["asset"] and b["asset"] and _repeat(assets[a["asset"]], assets[b["asset"]]):
             static, jump = _boundary(a, b)
             yield {"left": a["id"], "right": b["id"], "frame": b["start"], "static": static, "zoom_jump": jump}
 
@@ -67,7 +72,7 @@ def align(rows, order, assets, targets, available, *, continuity):
         hi[i] = pinned.get(i, hi[i + 1] if i + 1 < len(rows) else len(order) - 1)
     collisions = set()
     for i, (left, right) in enumerate(pairwise(original)):
-        if assets[left]["sha256"] == assets[right]["sha256"]:
+        if _repeat(assets[left], assets[right]):
             collisions.update((i, i + 1))
     near = {j for i in collisions for j in (i - 1, i, i + 1)}
     moved = {i for i in pinned if rank[original[i]] != pinned[i]}
@@ -94,12 +99,11 @@ def align(rows, order, assets, targets, available, *, continuity):
             choices = [old]
         new = {}
         for j in choices:
-            sha = assets[order[j]]["sha256"]
             values = []
             for prev, (cost, _) in table.items():
                 if prev > j:
                     continue
-                same = prev >= 0 and assets[order[prev]]["sha256"] == sha
+                same = prev >= 0 and _repeat(assets[order[prev]], assets[order[j]])
                 values.append(((cost[0] + same, cost[1] + (old != j), cost[2] + abs(j - old)), prev))
             if values:
                 new[j] = min(values)

@@ -6,7 +6,10 @@
 
     mv audio features AUDIO|PROJECT [--fps 30] [--grid GRID.json]
         [--bass-hz 25 140] [--mid-hz 250 2600] [--high-hz 4000 10500]
-        [--smooth 0.35] [--out FILE] [--force]
+        [--smooth 0.35] [--extra flux,chroma,f0,vad] [--f0-hz 65 1000] [--out FILE] [--force]
+
+`--extra` を付けると、スペクトルの変化・音名の強さ・声の高さ（推定）・音の有無も同じコマ割りで足す（descriptors.py）。
+付けなければ、記録は今までと同じ。
 
 librosa や scipy には頼らず、`end.decode`（ffmpeg・モノ・22050 Hz）と numpy のハン窓 FFT だけで測る。
 記録（`audio-features/0.1`、`contracts/` の外）は、音源の隣の `<名前>.features.json`
@@ -18,9 +21,9 @@ from pathlib import Path
 import numpy as np
 
 from ..io import PipelineError, sha256
-from . import files
+from . import clock, files
 from .end import RATE, decode
-from .lows import load_grid
+from .lows import load_grid, recorded_grid
 
 SCHEMA = "audio-features/0.1"
 FPS = 30.0
@@ -144,7 +147,7 @@ def measure(
         beat_pulse = []
         for i in range(n_frames):
             t = i / float(fps)
-            bn = (t - phase_s) / period_s
+            bn = clock.position(grid["beats_s"], t) if grid.get("variable") else (t - phase_s) / period_s
             beat_num.append(round(bn, 4))
             frac = bn - math.floor(bn)
             pulse = math.exp(-frac * BEAT_DECAY) if bn >= -0.05 else 0.0
@@ -173,6 +176,8 @@ def record(
     high_hz=HIGH_HZ,
     smooth=SMOOTH,
     label=None,
+    extra=(),
+    f0_hz=None,
 ):
     """音源の記録（`audio-features/0.1`）。"""
     path = Path(path)
@@ -180,6 +185,11 @@ def record(
     grid_info = load_grid(grid, audio_sha256) if grid is not None else None
     samples = decode(path)
     data = measure(samples, RATE, fps, grid_info, tuple(bass_hz), tuple(mid_hz), tuple(high_hz), smooth)
+    method = None
+    if extra:
+        from . import descriptors
+        added, method = descriptors.measure(samples, RATE, fps, data["frames"], extra, f0_hz)
+        data.update(added)
     return {
         "schema_version": SCHEMA,
         "source": {"path": label or path.name, "sha256": audio_sha256},
@@ -192,8 +202,9 @@ def record(
             "mid_hz": [float(mid_hz[0]), float(mid_hz[1])],
             "high_hz": [float(high_hz[0]), float(high_hz[1])],
             "smooth": float(smooth),
+            **({"extra": method} if method else {}),
         },
-        "grid": None if grid_info is None else {k: grid_info[k] for k in ("path", "sha256", "period_s", "phase_s")},
+        "grid": recorded_grid(grid_info),
         "features": data,
     }
 
@@ -208,6 +219,8 @@ def run(
     high_hz=HIGH_HZ,
     smooth=SMOOTH,
     force=False,
+    extra=(),
+    f0_hz=None,
 ):
     """`mv audio features`。記録を書き、要約を返す。"""
     path, label, default_out, inputs = files.source(source, ".features.json")
@@ -215,7 +228,7 @@ def run(
     if grid is not None:
         inputs[files.same_file(grid)] = "--grid の記録"
     files.refuse_inputs(out, inputs)
-    data = record(path, fps, grid, bass_hz, mid_hz, high_hz, smooth, label)
+    data = record(path, fps, grid, bass_hz, mid_hz, high_hz, smooth, label, extra, f0_hz)
     state = files.write_json(out, data, force)
     f = data["features"]
     return {
@@ -225,4 +238,5 @@ def run(
         "seconds": f["seconds"],
         "frames": f["frames"],
         "has_grid": data["grid"] is not None,
+        **({"extra": sorted(data["method"]["extra"])} if extra else {}),
     }

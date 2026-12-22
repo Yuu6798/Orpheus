@@ -22,6 +22,8 @@ import numpy as np
 from jsonschema import Draft202012Validator
 
 from ..io import PipelineError, read_json, sha256
+from .targets import dance_uses
+from .video import seconds
 
 TOLERANCE_S = 0.05
 BEAT_TOLERANCE = 0.1
@@ -364,8 +366,9 @@ def _beat_near(t, cues):
     return None
 
 
-def match(event, cues, fps):
-    """出来事の信号に重なる演出 [{"kind", "t"（演出の秒か区間）, "offset_s"（山との差）, "checks"}]。重ならなければ空。"""
+def match(event, cues, fps, times=None):
+    """出来事の信号に重なる演出 [{"kind", "t"（演出の秒か区間）, "offset_s"（山との差）, "checks"}]。重ならなければ空。
+    times は時刻の不均一な動画の、コマごとの表示時刻（video.frame_times）。"""
     if not cues or not fps:
         return []
     tol = cues["tolerance_s"]
@@ -380,8 +383,8 @@ def match(event, cues, fps):
 
     for signal in event["signals"]:
         check = signal["check"]
-        a, b = signal["frames"][0] / fps, (signal["frames"][1] - 1) / fps
-        peak = signal["peak"] / fps
+        a, b = seconds(signal["frames"][0], fps, times), seconds(signal["frames"][1] - 1, fps, times)
+        peak = seconds(signal["peak"], fps, times)
         instantaneous = signal["frames"][1] - signal["frames"][0] <= 2
         for kind in KIND_CHECKS:
             wanted = KIND_CHECKS[kind]
@@ -399,7 +402,7 @@ def match(event, cues, fps):
                     start, end = still["span"]
                     rate = still["fps"]
                     if rate is None:
-                        covered = start <= a + 1e-9 and signal["frames"][1] / fps <= end + 1e-9
+                        covered = start <= a + 1e-9 and seconds(signal["frames"][1], fps, times) <= end + 1e-9
                         cue_peak = peak
                     else:
                         # Compare frame boundaries without using FFmpeg's rounded display fps.
@@ -428,16 +431,75 @@ def match(event, cues, fps):
     return sorted(found.values(), key=lambda m: (list(KIND_TEXT).index(m["kind"]), m["t"] if not isinstance(m["t"], list) else m["t"][0]))
 
 
-def context(event, cue_times, fps):
+def match_output(event, clip, cues):
+    """dance の素材の出来事に、出力の時刻で重なる演出を書き添える（出力に出る所ごとに照らす。basis: output_time）。
+    素材のコマの出来事が演出で説明できるとは限らないので、cue_context の説明済みには使わない。"""
+    found = {}
+    for signal in event["signals"]:
+        last = clip["frames_total"] - 1
+        peaks = {k for k, _, number, _ in clip["usage"] if min(number, last) == signal["peak"]}
+        for use in dance_uses(clip["usage"], signal["frames"], last, clip["shot_fps"]):
+            for a, b in use["shot_frames"]:
+                shown = {**signal, "frames": [a, b], "peak": next((k for k in range(a, b) if k in peaks), a)}
+                for item in match({"signals": [shown]}, cues, clip["shot_fps"]):
+                    key = (use["pointer"], item["kind"], str(item["t"]))
+                    kept = found.setdefault(key, {**item, "basis": "output_time", "pointer": use["pointer"]})
+                    kept["checks"] = list(dict.fromkeys(kept["checks"] + item["checks"]))
+    return list(found.values())
+
+
+def context(event, cue_times, fps, times=None):
     """信号ごとの演出との整合。expected も正常・採用の判定ではなく、全出来事は review のまま。"""
     rows = []
     for index, signal in enumerate(event["signals"]):
-        matches = match({"signals": [signal]}, cue_times, fps)
+        matches = match({"signals": [signal]}, cue_times, fps, times)
         rows.append({"index": index, "check": signal["check"], "frames": signal["frames"],
                      "status": "expected" if matches else "unexplained", "cues": matches})
     missing = [r["index"] for r in rows if r["status"] == "unexplained"]
     status = "expected" if rows and not missing else "partly_explained" if len(missing) < len(rows) else "unexplained"
     return {"status": status, "signals": rows, "unexplained_signals": missing}
+
+
+def _instant(item):
+    return not isinstance(item["t"], list) or item["t"][0] == item["t"][1]
+
+
+def add_concerns(events, fps_of):
+    """演出と重なる出来事に、重なっていても演出だけでは説明しきれない点を cue_context.concerns に書く（異常の判定ではない）。
+    fps_of はクリップの id → fps。"""
+    values = {}
+    for event in events:
+        for row in event["cue_context"]["signals"]:
+            value = event["signals"][row["index"]].get("value")
+            for kind in {c["kind"] for c in row["cues"]}:
+                if isinstance(value, (int, float)):
+                    values.setdefault((event["clip"], row["check"], kind), []).append(float(value))
+    for event in events:
+        if not event.get("cues"):
+            continue
+        fps, notes = fps_of[event["clip"]] or 0, []
+        for row in event["cue_context"]["signals"]:
+            signal = event["signals"][row["index"]]
+            kinds = [c["kind"] for c in row["cues"]]
+            name, length = signal["label"], signal["frames"][1] - signal["frames"][0]
+            if "cut" in kinds and signal["kind"] == "pair":
+                notes.append(f"{name}: カットの時刻と重なるが、{length} コマ後に元の絵へ戻る（カットなら戻らない）")
+            offsets = [abs(c["offset_s"]) * fps for c in row["cues"] if _instant(c)]
+            if offsets and len(offsets) == len(kinds) and min(offsets) >= 1.0:
+                notes.append(f"{name}: 演出の時刻から {min(offsets):.1f} コマずれている")
+            if kinds and set(kinds) == {"beat"}:
+                notes.append(f"{name}: 重なるのは拍だけ（拍は細かく、どの時刻も近くに拍がある）")
+            for kind in dict.fromkeys(kinds):
+                peers = sorted(values[(event["clip"], row["check"], kind)]) if (event["clip"], row["check"], kind) in values else []
+                usual = float(np.median(peers)) if len(peers) >= 4 else 0.0
+                if usual > 0 and (signal.get("value") or 0) >= 2 * usual:
+                    notes.append(f"{name}: 同じ{KIND_TEXT[kind]}と重なるほかの所の中央値の {signal['value'] / usual:.1f} 倍")
+        missing = [event["signals"][i]["label"] for i in event["cue_context"]["unexplained_signals"]]
+        if any(c.get("basis") == "output_time" for c in event["cues"]):
+            notes.append("出力の時刻での重なり。素材のコマの出来事を演出の説明にはしていない")
+        elif missing:
+            notes.append("演出では説明できない信号もある: " + "・".join(dict.fromkeys(missing)))
+        event["cue_context"]["concerns"] = list(dict.fromkeys(notes))
 
 
 def describe(cues):
@@ -454,5 +516,6 @@ def text(matches):
     parts = []
     for m in matches:
         when = f"{m['t'][0]:g}〜{m['t'][1]:g} 秒" if isinstance(m["t"], list) else f"{m['t']:g} 秒"
-        parts.append(f"{KIND_TEXT[m['kind']]} {when}（{m['offset_s']:+.2f} 秒）")
+        where = f"出力の {m['pointer']} で " if m.get("basis") == "output_time" else ""
+        parts.append(f"{where}{KIND_TEXT[m['kind']]} {when}（{m['offset_s']:+.2f} 秒）")
     return "・".join(parts)

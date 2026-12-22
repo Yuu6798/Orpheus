@@ -1,11 +1,12 @@
 # 依存関係の記録
 
-検証日：2026-10-02。Pythonはuv.lock、Nodeはpnpm-lock.yamlに解決済み依存を固定しています。
+Python は `uv.lock`、Node は `pnpm-lock.yaml` に解決済みの依存を固定しています。
+下の表は今の固定版です（`tests/test_dependency_docs.py` が lock と照合します）。日付のある節は、その時点の記録です。
 
 | 項目 | 採用版 / 環境 |
 | --- | --- |
-| Python | 3.12.14（対応範囲3.11〜3.13） |
-| Node.js | 24.19.0 |
+| Python | 3.11〜3.13（CI は 3 つの版すべてで全テスト） |
+| Node.js | 22 以上（CI は 22） |
 | uv | 0.13.5（`pyproject.toml` の `required-version = ">=0.13.5"` で強制） |
 | pnpm | 11.19.0 |
 | Remotion関連 | 4.0.549（全パッケージ同版） |
@@ -13,13 +14,13 @@
 | TypeScript | 5.9.3 |
 | librosa | 0.11.0 |
 | numba / llvmlite | 0.63.1 / 0.46.0（Windows実行確認済みの組合せ） |
-| imageio-ffmpeg | `uv.lock` の版（Dependabot で上げる）。同梱の ffmpeg は 0.7.0 が 7.1、0.8.1 が 9.0.2（Windows はどちらも gyan.dev の essentials 版で libx264 入り）。下の 2026-11-16 の節を参照 |
+| imageio-ffmpeg | 0.8.2。同梱の ffmpeg は 0.7.0 が 7.1、0.8.1 が 9.0.2（Windows はどちらも gyan.dev の essentials 版で libx264 入り）。下の 2026-11-16 の節を参照 |
 | Pillow | 13.0.0 |
-| opencv-python-headless（fx extra） | 5.0.0.93（Apache-2.0。実験的な fx と dance が使う。2026-10-24 に Dependabot で 4.14.0.94 から上げた。Windows の 5.0.0 は色のタグを見ずに BT.601 で読むので、dance は bt709 の動画を ffmpeg で読む。`docs/dance.md` の制限を参照） |
-| pytest（dev） | 9.0.3 |
+| opencv-python-headless（fx extra） | 5.1.0.95（Apache-2.0。fx と dance が使う。Windows の OpenCV は色のタグを見ずに BT.601 で読むことがあるので、dance は bt709 の動画を ffmpeg で読む。`docs/dance.md` の制限を参照） |
+| pytest（dev） | 9.2.0 |
+| Ruff / ty（dev） | 0.17.7 / 1.4.0 |
 | pip-audit（audit group） | 2.10.1 |
 | JSON Schema | Draft 2020-12 / jsonschema 4.26.0 |
-| GPUとして検出した機器 | AMD Radeon 840M Graphics |
 
 ## 2026-12-22 依存監査の期限付き例外
 
@@ -27,13 +28,53 @@ Pillow 13.0.0 の [CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp
 対象は ImageMath の整数除算と剰余です。本体と付属ツールで対象 API の参照が見つからなかったため、
 **2027-01-05 00:00 UTC 未満**に限ってこの版のこの1件だけを警告として記録します。
 
-- 本体と Terpsichore の両方で、下記と同じ `pip-audit --strict` の JSON と警告を CI ログに残します。
-  結果の欠落、別の指摘、修正版の記載、PyPI の最新版や注意情報の変化、照会エラー、期限到達で例外は使えません。
+- 本体と Terpsichore の両方の lock で `pip-audit --strict` を実行し、JSON と警告を CI ログに残します。
+  結果の欠落、別の指摘、修正版の記載、照会エラー、期限到達のどれかで CI は失敗します。
 - `.github/check-dependency-audit.py` は Git 管理下の Python、ノートブック、シェルスクリプトで
   `ImageMath` と `_imagingmath` の参照を検査します。検査自身とそのテストだけを除きます。
   文字列検索のため動的な呼び出しや外部拡張の動作までは保証しません。
-- 修正版が出たら共有する直接依存と両方のロックを更新し、両方の素の監査を通してから
-  ワークフローを元の監査コマンドに戻し、この例外と専用テストを削除します。
+- 2026-12-23 に、PyPI の最新版を CI が直接読む検査をやめました。`pip-audit` 自身が PyPI の同じ情報を読み、撤回された勧告を除き、
+  修正版の番号も返すので、判定に要るものは結果に揃います。古い結果を使わないために、実行ごとに新しい空のキャッシュを渡します。
+  Pillow の新しい版が出ただけ（この勧告が直っていない）では CI は止まりません。
+
+### Pillow の例外の期限
+
+**2026-12-23 の状態**：最新は 13.0.0 のまま、勧告に修正版は無く、撤回もされていません。調べた 11.3.0〜13.0.0 はどれもこの勧告の対象で、
+古い版は別の指摘も多いので、下げても解決しません。
+
+気付く仕組みは 3 つです。毎週月曜の定期実行と PR ごとの監査、期限の 14 日前から CI に出る警告（残り日数つき）、修正版が勧告に載った時点の
+CI の失敗です。Dependabot の更新 PR も届きます。
+
+**修正版が出たとき**（期限の前でも後でも）:
+
+1. `pyproject.toml`・`tools/model3d/pyproject.toml`・`tools/terpsichore/pyproject.toml` の `Pillow==` を同じ版にします（揃いはテストが見ます）。
+2. `uv lock` と `uv lock --project tools/terpsichore` で両方の lock を更新します。公開から 7 日未満なら `exclude-newer` で選べないので、
+   両方の `[tool.uv]` に一時的に `exclude-newer-package = { pillow = false }` を足します（下の節）。
+3. 変更を同期した環境で全テストと描画の smoke を通します。Pillow は文字と画像の書き出しに使うので、出力の比較
+   （`tests/test_output_golden.py`・`tools/check_golden.py`）に差が出たら、差の理由を PR に書きます。
+4. 両方の lock で監査の指摘が 0 件になったら、`.github/check-dependency-audit.py` と専用テストを消し、CI を素の `pip-audit` に戻します。
+
+**修正版が無いまま期限が来たとき**：監査のジョブは失敗し続けます。自動では延びません。担当者は次を確かめ直してから、所有者に選んでもらいます。
+
+- 確かめること：勧告の今の説明・深刻度・攻撃の条件、上流の修正の予定、`ImageMath` を参照していないこと（依存しているほかのパッケージの中も）。
+- 選べること：(a) 根拠と新しい期限を PR に書いて所有者が認め、`EXPIRES` を最長 14 日だけ先へ動かす。(b) 監査の失敗を残したまま、ほかの検査が
+  通った変更だけを取り込む。(c) 上流の修正コミットから作った版に一時的に替える（配布元の信頼とビルドの手間が増える）。
+- CI を通すためだけに期限・対象の版・検査を変えません。
+
+## 新しい版を待つ日数（`exclude-newer`）
+
+本体と Terpsichore の `[tool.uv]` に `exclude-newer = "7 days"` を置いています。`uv lock` で依存を更新するとき、公開から 7 日未満の版を
+（直接依存も推移依存も）選びません。乗っ取られた版は数日で見つかって取り下げられることが多いためです。lock に入っている版と、
+`uv sync --locked` の動きは変わりません（2026-12-23 に両方の lock で確認。増えたのは `[options]` の記録だけ）。
+
+急ぐ修正だけは、そのパッケージに限って `exclude-newer-package = { パッケージ名 = false }` を足し、7 日たったら消します。
+Dependabot も通常の更新は 7 日待ちます（`cooldown`）。セキュリティ更新は待たずに PR を作りますが、上の設定で lock の更新が止まることがあるので、
+そのときはこの例外を使います。
+
+## Node の監査の範囲
+
+`pnpm audit --audit-level=high` は開発用の依存も含みます（2026-12-23 に広げた）。同日の結果は High 以上が 0 件、Moderate が 2 件（どちらも
+Remotion が使う semver の GHSA-rfgr-cjwv-66j6）でした。Remotion は保守凍結の経路なので、Moderate はログに出すだけにしています。
 
 ## 2026-12-13 更新（Python 配布物のビルド）
 
@@ -53,7 +94,7 @@ Pillow 13.0.0 の [CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp
 Remotion 一式を 4.0.532 から 4.0.549 に更新し、上流が指定する zod 4.6.7 と ws 8.23.0 を採用しました。
 cross-spawn は 7.1.2、terser は 5.51.4 に更新しました。いずれも既存の依存範囲内です。
 更新後のロックファイルで `pnpm audit` の指摘は6件から0件になりました。
-CI の Node ジョブでは `pnpm audit --prod --audit-level=high` を実行し、本番依存に High 以上の指摘があれば失敗します。
+CI の Node ジョブは、本番依存に High 以上の指摘があれば失敗するようにしました（今の範囲は「Node の監査の範囲」）。
 
 ## 2026-10-24 更新（安全網）
 
@@ -69,9 +110,23 @@ CI の Node ジョブでは `pnpm audit --prod --audit-level=high` を実行し�
 
 ## 2026-10-24 更新（fx）
 
-- **opencv-python-headless 4.14.0.94**（`fx` extra・Apache-2.0）：実験的な演出エンジン `mv fx …` だけが使い、既存コマンドは入れなくても動きます。公開2026-07-28、cp37-abi3 の wheel、NumPy 2.3.5・Python 3.11〜3.13 で pytest 通過。導入は `uv sync --locked --extra fx`。（同じ日に Dependabot で 5.0.0.93 に上げた。今の版は上の表）
+- **opencv-python-headless 4.14.0.94**（`fx` extra・Apache-2.0）：実験的な演出エンジン `mv fx …` だけが使い、既存コマンドは入れなくても動きます。公開2026-07-28、cp37-abi3 の wheel、NumPy 2.3.5・Python 3.11〜3.13 で pytest 通過。導入は `uv sync --locked --extra fx`。（この後の更新は表の版を参照）
 - **fx は ffmpeg だけを使い、ffprobe に依存しません**：構造検査（technical_pass）は `ffmpeg -i` と `ffmpeg -progress` で行います。MV の ffmpeg は `ORPHEUS_FFMPEG` の明示指定、実行可能な imageio-ffmpeg 同梱版、PATH の順です（PATH に ffprobe が無い環境でも動きます）。
 - CI の python job は `--extra fx` で同期し、pytest の後に合成素材（320x180・2秒）で `mv fx demo → mv fx render` の technical_pass を確認します。
+
+## 2026-12-22 更新（FFmpeg の選び方を 3 パッケージで共通にし、ffprobe を外す）
+
+| 順 | 選ぶもの | 使えないとき |
+|---|---|---|
+| 0 | model3d だけ：パラメーター `ffmpeg` → `--tool ffmpeg=PATH` | 止まる |
+| 1 | `ORPHEUS_FFMPEG`（パス、または PATH の版を指す `system`） | 止まる（別の版に変えない） |
+| 2 | imageio-ffmpeg の wheel の実体 | 3 へ |
+| 3 | PATH の `ffmpeg` | 止まり、それぞれの理由を出す |
+
+- mv・model3d・terpsichore は別々に入れるパッケージなので、コードは共有せず、同じ規則を `src/mv_pipeline/ffmpeg_runtime.py` と、同じ中身の 2 つの `ffmpeg_tool.py`（model3d・terpsichore）に置きます。`tests/test_ffmpeg_three_packages.py` が、同じ状況で同じ版を選ぶことを確かめます。
+- **変わる点**：model3d と terpsichore は、以前は `IMAGEIO_FFMPEG_EXE` に従いました。今は見ません。別の版を使うなら `ORPHEUS_FFMPEG` を指定します。
+- `mv verify` などの構造検査は FFmpeg だけで行い、ffprobe も Node も起動しません。コマ数・開始・長さは、復号せずに読んだ全パケットの時刻から求めます。H.264 + AAC の合成動画 2 本（30 fps・30000/1001 fps）では、比べた全部の欄が ffprobe 7.1 と同じでした（MP3 は先頭の無音の扱いで開始時刻の符号が違います）。ffprobe の結果で比べたいときだけ `ORPHEUS_FFPROBE` に実体を指定します。PATH の ffprobe は自動では使いません。
+- Remotion の描画（`mv render`・`mv layer render`）は、これまでどおり Remotion 同梱の FFmpeg を自分で使います。
 
 ## 2026-12-07 更新（MV の FFmpeg 選択）
 
@@ -79,7 +134,7 @@ CI の Node ジョブでは `pnpm audit --prod --audit-level=high` を実行し�
 
 `uv.lock` はパッケージと各 wheel を固定しますが、同梱バイナリは OS・CPU により異なります。0.8.1 では macOS arm64 は 9.0、Windows arm64 は 9.0.1、Linux x86_64 は 9.0.2 です。異なるプラットフォームで同じ版・バイト列になる保証ではありません。過去の描画を再現するときは run に記録された実体を明示し、入力・コード・依存も合わせます。版が変わると描画のキャッシュ鍵も変わります。
 
-この変更は MV の選択器が対象です。独立した model3d の `ffmpeg` パラメーター / `--tool ffmpeg=PATH` は従来どおりです。ffprobe と Blender の版は固定しません。署名による実行制限の回避は行わず、Windows SAC での同梱版の実行は未確認です。
+2026-12-22 からは model3d と terpsichore も同じ順に揃えました（下の節）。Blender の版は固定しません。署名による実行制限の回避は行わず、Windows SAC での同梱版の実行は未確認です。
 
 必須の依存監査で検出された `filelock 4.2.4` を、監査用の間接依存として 4.3.3 に更新しました。実行時の直接依存と imageio-ffmpeg の固定版は変更していません。
 
@@ -126,7 +181,7 @@ Windows 11 のスマート アプリ コントロール（SAC）が「オン」�
 - dance の 0.1 のデモの全コマ照合（`tests/test_dance_compat.py`）は、9.0.2 で素材の mp4 のバイト列が変わったため、飛ばされていた
   （全 144 コマは記録と同じだった）。素材のハッシュが違っても全フレームが記録と同じなら通すようにした。
 
-GPU情報はOS報告であり、利用可能VRAMやモデル性能を保証しません。描画はCPU経路です。
+描画は CPU の経路です。
 既存HTDemucs/Qwenの実行経路は未設定です。大型モデルを自動導入せず、別環境のCLIを接続できます。
 
 ## 利用条件

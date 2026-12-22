@@ -13,6 +13,7 @@ Python 3.11〜3.13 と [uv](https://docs.astral.sh/uv/) 0.13.5 以上が対象�
 | まず試写を作る、歌詞と口を動かす | `uv sync --locked --extra fx` |
 | 上記に加えて拍を解析する | `uv sync --locked --extra fx --extra analysis` |
 | 3D の作業もする | `uv sync --locked --extra fx --extra analysis --extra model3d`。Blender を使う操作には別途 Blender が必要です |
+| 日本語の漢字の読みと表記の候補（`mv story kanji` など）も使う | 上のどれかに `--extra japanese` を足す |
 | Remotion で描く、描画コードを開発する | Python の環境に加えて Node.js 22 以上と [package.json](../package.json) 指定の pnpm 11.19.0 で `corepack pnpm install --frozen-lockfile` |
 
 以下の Node.js の例では `corepack pnpm` でプロジェクト指定の版を使います。Corepack がない環境で指定の pnpm を用意した場合は、先頭の `corepack` を省けます。
@@ -87,7 +88,7 @@ uv run --no-sync mv verify projects/demo
 ```
 
 初回描画で Chrome Headless Shell を取得します。`ORPHEUS_BROWSER` で既存のブラウザーを指定できます。
-ffprobe は PATH 上のもの、なければ Remotion 同梱版を使います。`ORPHEUS_FFPROBE` でも指定できます。
+ffprobe は要りません（動画の検査も FFmpeg だけで行います）。ffprobe の結果で確かめたいときだけ、`ORPHEUS_FFPROBE` に実体を指定します。
 
 保存先は `projects/demo/runs/<run_id>/` です。`video.mp4` を再生し、検証結果の `current_inputs_match` で描画後に入力が変わっていないか確認します。
 失敗した描画の記録は、直前に成功した実行と区別されます。
@@ -96,17 +97,19 @@ ffprobe は PATH 上のもの、なければ Remotion 同梱版を使います�
 ## 開発とテスト
 
 ```sh
-uv sync --locked --extra analysis --extra fx --extra model3d
+uv sync --locked --extra analysis --extra fx --extra model3d --extra japanese
 corepack pnpm install --frozen-lockfile
 uv run --no-sync ruff check
 uv run --no-sync ty check --error-on-warning
+uv run --no-sync python .github/check-quality-limits.py
 uv run --no-sync orpheus validate
 uv run --no-sync pytest -q -rs -m "not blender"
 corepack pnpm typecheck
-corepack pnpm test
+corepack pnpm test                     # 画面（HTML）だけのテストは node --test tests/ui/*.test.mjs（インストール不要）
 ```
 
-- `-rs` でスキップの理由を確認します。Blender と VRM Add-on が必要なテストは `pytest -m blender` で選択し、CI の専用ジョブで実行します。
+- 4 つの追加機能（`analysis`・`fx`・`model3d`・`japanese`）のどれかが無いと、対応するテストは飛ばされます。`pytest` は始めと終わりに足りない名前を「未検証あり」と表示します。`-rs` でスキップの理由を確認します。Blender と VRM Add-on が必要なテストは `pytest -m blender` で選択し、CI の専用ジョブで実行します。
+- `ty` は `src`・`scripts`・`examples`・`.github`・`tools/gpu_job`・`tools/preview` を検査します。`tools/model3d`・`tools/terpsichore`・`tests` の型の指摘、`zip` の `strict` の無い所、複雑度 45 を超える関数は、`.github/quality-limits.json` の件数より増えると `check-quality-limits.py` が止めます。減らしたら `--update` で上限を下げ、増やす必要があるときは理由を PR に書いて `--update --allow-increase` を使います。
 - 基準版との描画比較は、Git の履歴がある環境で `uv run --no-sync python tools/check_golden.py` を実行します。浅いクローンで基準のコミットがないときは `--fetch` を付けると origin から取得します。
 - 描画を変えたときは Remotion のデモを再検証します。fx の変更では [Python 配布版の例](#python-環境にインストールして使う)の末尾 2 行も実行し、出力の `technical_pass` を確認します。
 - 変更ごとにブランチを分け、Conventional Commits 形式でコミットして PR を作成します。依存を変える場合は `uv.lock` または `pnpm-lock.yaml` も更新します。`contracts/` の変更には承認が必要です。GPL のコードは含めません。
@@ -130,4 +133,4 @@ corepack pnpm test
 
 - [音源分離・歌詞同期との接続](adapters.md)には別途モデルと実行環境を用意します。外部へ素材を渡す前に、送信先・利用条件と共有範囲を確認してください。フックや外部スクリプトは、内容を確認して信頼できるものだけ実行します。
 - [機能の成熟度](maturity.md) ・ [評価の記録](evaluations.md) ・ [実装の検証](implementation-validation.md) ・ [納品物の検証](validation.md)
-- [設計](design.md) ・ [ロードマップ](roadmap.md) ・ [制作後の振り返り](after-production.md)
+- [当初の設計の記録](design.md) ・ [ロードマップ](roadmap.md) ・ [制作後の振り返り](after-production.md)

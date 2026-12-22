@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 
 from ..io import PipelineError, read_json, sha256
-from . import files
+from . import clock, files
 from .end import RATE, decode
 from .grid import SCHEMA as GRID_SCHEMA
 
@@ -49,14 +49,24 @@ def load_grid(path, audio_sha256):
     if (not isinstance(beats, list) or len(beats) < 2 or isinstance(period, bool) or not isinstance(period, (int, float))
             or not period > 0 or isinstance(phase, bool) or not isinstance(phase, (int, float))):
         raise PipelineError(f"--grid の記録に beats_s（2 つ以上）・period_s・phase_s がありません: {path}")
-    return {"path": path.name, "sha256": sha256(path), "period_s": float(period), "phase_s": float(phase),
+    info = {"path": path.name, "sha256": sha256(path), "period_s": float(period), "phase_s": float(phase),
             "beats_s": [float(t) for t in beats]}
+    if clock.usable(record) and clock.varies(record):
+        info["variable"] = True                             # 拍の番号は beats_s の並び順（period_s では数えられない）
+    return info
+
+
+def recorded_grid(info):
+    """記録に残す --grid の欄。"""
+    return None if info is None else {k: info[k] for k in ("path", "sha256", "period_s", "phase_s", "variable") if k in info}
 
 
 def windows(seconds, grid, window_s):
     """[(頭の秒, 終わりの秒, 拍の番号か None)]。"""
     if grid is not None:
         beats = grid["beats_s"]
+        if grid.get("variable"):
+            return [(a, b, k) for k, (a, b) in enumerate(zip(beats, beats[1:])) if a >= 0 and b <= seconds]
         return [(a, b, int(round((a - grid["phase_s"]) / grid["period_s"]))) for a, b in zip(beats, beats[1:]) if a >= 0 and b <= seconds]
     count = int(math.floor(seconds / window_s + 1e-9))
     return [(k * window_s, (k + 1) * window_s, None) for k in range(count)]
@@ -133,7 +143,7 @@ def record(path, grid=None, window_s=WINDOW_S, band=BAND, drop_db=DROP_DB, floor
             "method": {"rate": RATE, "channels": "mean", "window": "beats" if grid_info is not None else "seconds",
                        "window_s": None if grid_info is not None else window_s, "band_hz": list(band), "level": "hann_fft_power_db",
                        "drop_db": drop_db, "floor_db": floor_db},
-            "grid": None if grid_info is None else {k: grid_info[k] for k in ("path", "sha256", "period_s", "phase_s")},
+            "grid": recorded_grid(grid_info),
             "measure": data}
 
 

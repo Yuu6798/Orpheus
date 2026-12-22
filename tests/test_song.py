@@ -138,7 +138,7 @@ def test_strict_lrc_keeps_interior_spaces_and_end_marker(tmp_path):
 
 @pytest.mark.parametrize("bad", [
     "[00:01.00]hello\nforgot time", "[00:03.00]one\n[00:02.00]two", "[00:60.00]one",
-    "[00:01.00][00:02.00]repeat", "[offset:500]\n[00:01.00]wrong", "[00:01.00]<00:01.25>one",
+    "[00:01.00][00:02.00]repeat", "[offset:x]\n[00:01.00]wrong", "[offset:2000]\n[00:01.00]early", "[00:01.00]<00:01.25>one<00:01.10>",
     "[ti:name]", "", "[00:00.10]first\n[00:00.10]second",
 ])
 def test_malformed_lrc_is_not_silently_skipped(tmp_path, bad):
@@ -146,6 +146,30 @@ def test_malformed_lrc_is_not_silently_skipped(tmp_path, bad):
     path.write_text(bad, encoding="utf-8")
     with pytest.raises(PipelineError):
         song_input.read_lyrics(path, False)
+
+
+def test_estimated_times_offsets_and_far_words_are_reported(tmp_path):
+    audio, _, _ = fixtures(tmp_path)
+    rows = [{"id": "a", "text": "one", "start_s": .2, "end_s": .9, "timing_source": "model"},
+            {"id": "b", "text": "two", "start_s": 1, "end_s": 1.6, "timing_source": "interpolated"},
+            {"id": "c", "text": "three", "start_s": 1.8, "end_s": 2.2, "timing_source": "manual"}]
+    atomic_json(tmp_path / "t.json", {"schema_version": "lyric-timing/0.1", "lines": rows})
+    (tmp_path / "out").mkdir()
+    props, timing = song_input.prepare(tmp_path / "out", audio, tmp_path / "t.json", 12, (320, 180), False)
+    assert [r["timing_source"] for r in props["lines"]] == ["model", "interpolated", "manual"] and "notes" not in timing
+    second = song_input.harmony(tmp_path / "out", tmp_path / "t.json", props, timing["audio_seconds"], props["sources"]["audio_sha256"])
+    assert [r["timing_source"] for r in second["lines"]] == ["model", "interpolated", "manual"]
+
+    (tmp_path / "s.lrc").write_text("[offset:100]\n[00:00.50]one\n[00:01.00]\n", encoding="utf-8")
+    (tmp_path / "shifted").mkdir()
+    props, timing = song_input.prepare(tmp_path / "shifted", audio, tmp_path / "s.lrc", 10, (320, 180), False)
+    assert props["lines"][0]["start_frame"] == 4 and "offset" in timing["notes"][0]
+
+    for row in rows:
+        row["words"] = [{"text": row["text"], "start_s": 60, "end_s": 61}]
+    atomic_json(tmp_path / "far.json", {"schema_version": "lyric-timing/0.1", "lines": rows})
+    with pytest.raises(PipelineError, match="語の時刻が、行の時刻の外"):
+        song_input._word_times(tmp_path / "far.json", song_input.read_lyrics(tmp_path / "far.json", False)[0], None)
 
 
 @pytest.mark.parametrize("data", [

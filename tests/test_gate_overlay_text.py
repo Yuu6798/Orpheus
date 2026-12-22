@@ -9,8 +9,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from mv_pipeline.gate import checks, overlay_text  # noqa: E402
-from mv_pipeline.io import PipelineError  # noqa: E402
+from mv_pipeline.gate import checks, overlay_text
+from mv_pipeline.io import PipelineError
 
 W, H, FPS = 48, 24, 12
 RECORD = {"schema_version": "dance-timeline/0.1", "size": [W, H], "fps": FPS, "duration_s": 3.0, "clips": [], "seams": [], "flashes": [],
@@ -184,3 +184,20 @@ def test_alpha_video_layer_counts_the_same_as_the_frames(tmp_path):
     got = {name: overlay_text.check(RECORD, faces, overlay_text.settings({"layers": f"{name}.json"}, "x"), tmp_path)[1]["overlaps"]
            for name in ("frames", "video")}
     assert got["video"] == got["frames"] and len(got["frames"]) == 2
+
+
+def test_the_finish_is_counted_on_request_and_never_fails(tmp_path):
+    pytest.importorskip("cv2")
+    frames_dir(tmp_path)
+    style = {"shadow": {"amount": 0.9, "sigma_px": 60.0, "gain": 3.0}}         # 出力の短い辺 24 では σ 1.3 画素
+    layers_file(tmp_path, [{"path": "telop", "first_frame": 12, "missing": "transparent", "style": style}])
+    below = face([0.0, 11 / H, 1.0, 12 / H])                                   # 字の四角（行 4〜9）のすぐ下の行 11
+    plain, _ = overlay_text.check(RECORD, [below], overlay_text.settings({"layers": "layers.json"}, "x"), tmp_path)
+    assert plain["status"] == "pass"                                           # 既定は層のアルファだけ
+    opts = overlay_text.settings({"layers": "layers.json", "finish": True}, "x")
+    row, report = overlay_text.check(RECORD, [below], opts, tmp_path)
+    assert row["status"] == "warn" and "影・光彩" in row["problems"][0]["detail"]
+    assert report["finish"] is True and [g["part"] for g in report["overlaps"]] == ["finish"] and report["overlaps"][0]["frames"] == 12
+    # 字そのものが重なる所は、仕上げを足しても字として不合格
+    row, report = overlay_text.check(RECORD, [face([0.0, 5 / H, 1.0, 6 / H])], opts, tmp_path)
+    assert row["status"] == "fail" and [g["part"] for g in report["overlaps"]] == ["text"]

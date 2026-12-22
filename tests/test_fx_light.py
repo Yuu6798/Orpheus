@@ -9,8 +9,8 @@ cv2 = pytest.importorskip("cv2")
 from fx_synth import FULL, make_project  # noqa: E402
 
 from mv_pipeline.fx import camera as fxcamera  # noqa: E402
-from mv_pipeline.fx import color, render
-from mv_pipeline.fx import light as fxlight
+from mv_pipeline.fx import color, render  # noqa: E402
+from mv_pipeline.fx import light as fxlight  # noqa: E402
 from mv_pipeline.fx import spec as fxspec  # noqa: E402
 from mv_pipeline.fx.assets import cover_box, to_screen, width_scale  # noqa: E402
 

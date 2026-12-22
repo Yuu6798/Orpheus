@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 from ..io import PipelineError
-from . import _caption_placement_args, _progress, _require_fx
+from . import _caption_placement_args, _encoding, _progress, _render_options, _require_fx
 
 
 def _fx_parser(commands):
@@ -104,6 +104,12 @@ def _fx_parser(commands):
     render.add_argument("--force", action="store_true", help="render again even if an identical run exists")
     render.add_argument("--no-look", action="store_true", help="ignore spec.look (render without the look stage)")
     render.add_argument("--no-overlays", action="store_true", help="ignore spec.overlays (render without lyrics and cards)")
+    _render_options(render)
+    sub.add_parser("encoders", help="test which output formats and hardware encoders work on this computer (real small encodes)")
+    mix = sub.add_parser("mix", help="mix several audio files into one (volume keys, ducking, EQ, reverb, loudness target; fx-mix/0.1)")
+    mix.add_argument("spec", type=Path)
+    mix.add_argument("out", type=Path, help=".wav (24 bit) or .flac")
+    mix.add_argument("--report", type=Path, help="where to write the record (default: next to the output, .json)")
     stills = sub.add_parser("stills", help="still sheet: rows = times, columns = variants")
     stills.add_argument("spec", type=Path)
     stills.add_argument("--times", type=float, nargs="+", required=True)
@@ -186,6 +192,7 @@ def _fx_parser(commands):
     render.add_argument("--force", action="store_true", help="render again even if an identical run exists")
     render.add_argument("--quiet", action="store_true", help="do not report progress on stderr")
     render.add_argument("--hooks", type=Path, help="effects hooks (Python: prepare, shot, final). Runs only when given here")
+    _render_options(render)
     render.add_argument("--brief", action="store_true", help="print compact JSON with the video, interval, status and all warnings, without progress")
     plan = steps.add_parser("plan", help="print the shots and transitions with their times and nearest beats")
     plan.add_argument("timeline", type=Path)
@@ -198,7 +205,11 @@ def _fx_parser(commands):
     camera3d.add_argument("--height-m", type=float, default=1.0, help="reference camera height in metres (default: 1)")
     camera3d.add_argument("--motion-fps", type=float, help="motion rate (default: timeline fps)")
     camera3d.add_argument("--frame0", type=float, default=1.0, help="first motion frame (default: 1)")
-    new = steps.add_parser("new", help="write an fx-timeline/0.2 from shot specs (for example mv fx quick's shot.json) and their "
+    camera3d.add_argument("--allow", nargs="+", choices=("overlap", "images", "video", "depth"), default=[],
+                          help="export what one camera cannot fully carry: xfade/burn as cuts, other stills of the same size, video shots, "
+                               "depth parallax dropped (listed under reduced)")
+    camera3d.add_argument("--bake-shake", action="store_true", help="write the shake cues into the camera keys")
+    new = steps.add_parser("new", help="write an fx-timeline/0.3 from shot specs (for example mv fx quick's shot.json) and their "
                                        "start seconds. Does not render")
     new.add_argument("specs", type=Path, nargs="+", help="shot specs in order; they must sit inside the timeline's folder")
     new.add_argument("--starts", required=True, help="start second of each shot, comma-separated; the first is 0")
@@ -261,12 +272,23 @@ def fx_command(args):
             from ..fx import sequence_camera3d
             return sequence_camera3d.create(args.timeline, args.out, focal_px=args.focal_px, center_px=args.center_px,
                                              origin_px=args.origin_px, height_m=args.height_m,
-                                             motion_fps=args.motion_fps, frame0=args.frame0)
+                                             motion_fps=args.motion_fps, frame0=args.frame0, allow=args.allow, bake_shake=args.bake_shake)
         if args.timeline_command == "demo":
             return sequence.demo(args.dir, args.width, args.height, args.duration, args.fps)
+        if args.hooks and not (args.quiet or args.brief):
+            from .. import hook_notice
+            from ..fx import hooks
+            hook_notice.announce(args.hooks, hooks.NAMES)
         result = sequence.render_run(args.timeline, args.out, args.start, args.duration, args.scale, args.force,
-                                     None if args.brief else _progress, args.quiet or args.brief, args.hooks)
+                                     None if args.brief else _progress, args.quiet or args.brief, args.hooks,
+                                     jobs=args.jobs, reuse_shots=args.reuse_shots, encoding=_encoding(args))
         return _brief_timeline(result) if args.brief else result
+    if command == "encoders":
+        from .. import encode_formats
+        return encode_formats.survey()
+    if command == "mix":
+        from ..fx import mixdown
+        return mixdown.run(args.spec, args.out, args.report)
     if command == "draft-copy":
         from ..fx.draft_copy import copy_draft
         return copy_draft(args.work, args.out, notes=args.note, tools=args.tool, skipped=args.skipped,
@@ -352,21 +374,22 @@ def fx_command(args):
     if command == "demo":
         return demo.create(args.dir, args.width, args.height, args.duration, args.fps, look=args.look)
     if command == "quick":
-        from ..fx import quick
+        from ..fx import quick, quick_layout
         given = [f"--{name.replace('_', '-')} {value}" for name, value in
                  (("focus", args.focus), ("focus_radius", args.focus_radius), ("path", args.path), ("impact", args.impact),
                   ("impact_at", args.impact_at), ("zoom", args.zoom), ("size", args.size), ("seconds", args.seconds),
                   ("fps", args.fps)) if value is not None]
         given += [f"--{name}" for name in ("preview", "render", "force") if getattr(args, name)]
-        summary = quick.run(args.image, args.out, quick.parse_point(args.focus, "--focus"), quick.parse_path(args.path),
-                            quick.parse_point(args.impact, "--impact"), quick.parse_size(args.size), args.seconds, args.fps,
+        summary = quick.run(args.image, args.out, quick_layout.parse_point(args.focus, "--focus"), quick_layout.parse_path(args.path),
+                            quick_layout.parse_point(args.impact, "--impact"), quick_layout.parse_size(args.size), args.seconds, args.fps,
                             args.zoom, args.impact_at, args.preview, args.render, args.force, _progress,
                             image_text=str(args.image), out_text=str(args.out), focus_radius=args.focus_radius,
                             argv_text=" ".join(given))
         return summary if args.json else quick.summary_text(summary)
     if command == "render":
         return runs.render_run(args.spec, args.variants, args.start, args.duration, args.out, args.scale,
-                               not args.no_grid, args.force, _progress, no_look=args.no_look, no_overlays=args.no_overlays)
+                               not args.no_grid, args.force, _progress, no_look=args.no_look, no_overlays=args.no_overlays,
+                               encoding=_encoding(args), jobs=args.jobs, reuse_shots=args.reuse_shots)
     if command == "stills":
         return runs.stills(args.spec, args.times, args.variants, args.out, args.scale, no_look=args.no_look, guides=args.guides,
                            grid_step=args.grid_step, reference=args.reference, reference_offset=args.reference_offset,

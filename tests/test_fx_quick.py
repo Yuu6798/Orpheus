@@ -14,7 +14,7 @@ cv2 = pytest.importorskip("cv2")
 
 import fx_synth  # noqa: E402
 
-from mv_pipeline.fx import camera, quick, sequence  # noqa: E402
+from mv_pipeline.fx import camera, quick, quick_layout, sequence  # noqa: E402
 from mv_pipeline.fx import spec as fxspec  # noqa: E402
 from mv_pipeline.io import PipelineError  # noqa: E402
 
@@ -50,63 +50,66 @@ LANDSCAPE = dict(focus=(0.30, 0.35), path=((0.20, 0.70), (0.70, 0.40)), impact=(
     ((900, 1600), (1080, 1920), dict(focus=(0.5, 0.3), impact=(0.5, 0.8))),
 ])
 def test_layout_keeps_the_view_inside_and_the_close_up_within_the_pixel_limit(image_size, size, points):
-    layout = quick.compose(image_size, size, 12.0, **points)
+    layout = quick_layout.compose(image_size, size, 12.0, **points)
     times = [key["t"] for key in layout["keys"]]
     assert times == sorted(set(times)) and times[0] == 0.0
     path = camera_path(layout, image_size, size)
     assert path.out_of_bounds(samples=241) is None                         # どのキーも、キーの間も視野は画像の中（clamp で曲がらない）
     cover = max(size[0] / image_size[0], size[1] / image_size[1])
     worst = max(path.at(i / 24)[0] for i in range(12 * 24 + 1)) * cover
-    assert worst <= quick.MAX_MAGNIFICATION + 1e-6 or (cover > quick.MAX_MAGNIFICATION and worst == pytest.approx(cover))
+    assert worst <= quick_layout.MAX_MAGNIFICATION + 1e-6 or (cover > quick_layout.MAX_MAGNIFICATION and worst == pytest.approx(cover))
     assert layout["phases"]["pull"][1] > layout["phases"]["fade"][0]       # 全景に着くのは暗転の途中（最後まで止めない）
 
 
 def test_layout_caps_the_zoom_and_says_so():
-    layout = quick.compose((1200, 1800), (1080, 1920), zoom=2.6, focus=(0.5, 0.3))
+    layout = quick_layout.compose((1200, 1800), (1080, 1920), zoom=2.6, focus=(0.5, 0.3))
     assert layout["close"] == pytest.approx(1.5 / max(1080 / 1200, 1920 / 1800), abs=1e-4)
     assert layout["magnification"] == pytest.approx(1.5, abs=1e-3)
     assert any("1.5 倍" in w and "2.6" in w for w in layout["warnings"])
-    assert quick.compose((1200, 1800), (1080, 1920), focus=(0.5, 0.3))["warnings"] == []     # 既定の寄りを止めても注意は出さない
-    small = quick.compose((600, 900), (1080, 1920))
+    assert quick_layout.compose((1200, 1800), (1080, 1920), focus=(0.5, 0.3))["warnings"] == []     # 既定の寄りを止めても注意は出さない
+    small = quick_layout.compose((600, 900), (1080, 1920))
     assert small["close"] == 1.0 and "--size" in small["warnings"][0]
 
 
 def test_layout_orders_the_steps_and_moves_the_climax():
-    full = quick.compose((3200, 1800), (1920, 1080), 12.0, **LANDSCAPE)
+    full = quick_layout.compose((3200, 1800), (1920, 1080), 12.0, **LANDSCAPE)
     phases = full["phases"]
     assert phases["close"][1] == phases["move"][0] < phases["move"][1] == phases["impact"] < phases["pull"][0]
     assert len(full["points"]) == 4                                                    # 寄り → 線の始まり → 線の終わり → 山場
     assert full["points"][0] == LANDSCAPE["focus"]
-    hit = quick._view_of(full["points"][-1], full["moving"], full["cover"], (1920, 1080), (3200, 1800))
+    hit = quick_layout._view_of(full["points"][-1], full["moving"], full["cover"], (1920, 1080), (3200, 1800))
     assert hit[0] < LANDSCAPE["impact"][0] < hit[2] and hit[1] < LANDSCAPE["impact"][1] < hit[3]   # 山場の点は山場の画面の中
-    later = quick.compose((3200, 1800), (1920, 1080), 12.0, impact_at=6.0, **LANDSCAPE)
+    later = quick_layout.compose((3200, 1800), (1920, 1080), 12.0, impact_at=6.0, **LANDSCAPE)
     arrive = [key["t"] for key in later["keys"]].index(6.0)
-    assert later["phases"]["impact"] == 6.0 and later["keys"][arrive + 1]["t"] == 6.0 + quick.SETTLE_S
-    moving = (lambda p: p["move"][1] - p["move"][0])
+    assert later["phases"]["impact"] == 6.0 and later["keys"][arrive + 1]["t"] == 6.0 + quick_layout.SETTLE_S
+
+    def moving(phases):
+        return phases["move"][1] - phases["move"][0]
+
     assert moving(later["phases"]) == pytest.approx(moving(phases), abs=1e-3)          # 遅らせても移る速さは同じ（寄りが延びる）
-    sooner = quick.compose((3200, 1800), (1920, 1080), 12.0, impact_at=3.0, **LANDSCAPE)
+    sooner = quick_layout.compose((3200, 1800), (1920, 1080), 12.0, impact_at=3.0, **LANDSCAPE)
     assert moving(sooner["phases"]) < moving(phases)                                   # 早めると速く動く
-    alone = quick.compose((1200, 1800), (1080, 1920), impact=(0.5, 0.8))
+    alone = quick_layout.compose((1200, 1800), (1080, 1920), impact=(0.5, 0.8))
     assert alone["phases"]["move"] is None and alone["phases"]["impact"] == alone["phases"]["close"][1]
-    plain = quick.compose((1920, 1080), (1920, 1080))
+    plain = quick_layout.compose((1920, 1080), (1920, 1080))
     assert plain["default_focus"] and plain["phases"]["impact"] is None and plain["start"] == (0.5, 0.45)
     with pytest.raises(PipelineError, match="--impact-at"):
-        quick.compose((1200, 1800), (1080, 1920), impact_at=5.0)
+        quick_layout.compose((1200, 1800), (1080, 1920), impact_at=5.0)
     with pytest.raises(PipelineError, match="--seconds"):
-        quick.compose((1200, 1800), (1080, 1920), 2.0)
+        quick_layout.compose((1200, 1800), (1080, 1920), 2.0)
     with pytest.raises(PipelineError, match="--impact-at"):
-        quick.compose((1200, 1800), (1080, 1920), impact=(0.5, 0.8), impact_at=11.5)
+        quick_layout.compose((1200, 1800), (1080, 1920), impact=(0.5, 0.8), impact_at=11.5)
 
 
 def test_arguments_are_checked():
-    assert quick.parse_point("0.4,0.25", "--focus") == (0.4, 0.25)
-    assert quick.parse_path("0.1,0.2:0.3,0.9") == ((0.1, 0.2), (0.3, 0.9))
-    assert quick.parse_size("1080x1920") == (1080, 1920)
-    for bad, call in (("0.4", lambda v: quick.parse_point(v, "--focus")), ("1.2,0.3", lambda v: quick.parse_point(v, "--impact")),
-                      ("0.1,0.2", quick.parse_path), ("1080x1921", quick.parse_size), ("big", quick.parse_size)):
+    assert quick_layout.parse_point("0.4,0.25", "--focus") == (0.4, 0.25)
+    assert quick_layout.parse_path("0.1,0.2:0.3,0.9") == ((0.1, 0.2), (0.3, 0.9))
+    assert quick_layout.parse_size("1080x1920") == (1080, 1920)
+    for bad, call in (("0.4", lambda v: quick_layout.parse_point(v, "--focus")), ("1.2,0.3", lambda v: quick_layout.parse_point(v, "--impact")),
+                      ("0.1,0.2", quick_layout.parse_path), ("1080x1921", quick_layout.parse_size), ("big", quick_layout.parse_size)):
         with pytest.raises(PipelineError):
             call(bad)
-    assert quick.default_size((1200, 1800)) == (1080, 1920) and quick.default_size((1024, 1024)) == (1920, 1080)
+    assert quick_layout.default_size((1200, 1800)) == (1080, 1920) and quick_layout.default_size((1024, 1024)) == (1920, 1080)
 
 
 def _project_files(out):
@@ -241,7 +244,7 @@ def test_render_preview_and_one_flash(tmp_path):
     check = summary["check"]                                                           # 描いた後の確認は 1 回で出る
     assert (out / "check.jpg").is_file() and json.loads((out / "check.json").read_text(encoding="utf-8")) == check
     assert check["flashes"]["status"] == "pass" and check["flashes"]["flashes"] <= 1 and check["frozen"] == []
-    assert check["magnification_max"] <= quick.MAX_MAGNIFICATION + 1e-3 and set(check["difference"]) == {"head", "closest", "impact", "end"}
+    assert check["magnification_max"] <= quick_layout.MAX_MAGNIFICATION + 1e-3 and set(check["difference"]) == {"head", "closest", "impact", "end"}
     assert check["edge"]["seconds"] == max(summary["edge"]["seconds"].values())
     sheet = cv2.imread(str(out / "check.jpg"))
     assert sheet is not None and sheet.shape[1] <= 1600
@@ -391,7 +394,7 @@ def test_arguments_carry_over_and_none_removes_a_point(tmp_path):
     zoomed = quick.run(image, out, zoom=1.2)                                           # 変える所だけ書く
     assert zoomed["made"] == "written" and zoomed["args"]["focus"] == [0.5, 0.3] and zoomed["args"]["zoom"] == 1.2
     assert zoomed["phases"]["move"] is not None and zoomed["size"] == [216, 384]
-    plain = quick.run(image, out, path=quick.parse_path("none"), impact=quick.parse_point("none", "--impact"))
+    plain = quick.run(image, out, path=quick_layout.parse_path("none"), impact=quick_layout.parse_point("none", "--impact"))
     assert "path" not in plain["args"] and "impact" not in plain["args"] and "impact_at" not in plain["args"]
     assert plain["phases"]["move"] is None and plain["phases"]["impact"] is None and "IMPACT = None" in (out / "hooks.py").read_text("utf-8")
     other = picture(tmp_path / "other.png", 1600, 900, seed=5)
@@ -437,41 +440,41 @@ FACE_CASES = [
 
 @pytest.mark.parametrize("image_size, size, points", FACE_CASES)
 def test_default_layouts_keep_the_face_cut_short(image_size, size, points):
-    layout = quick.compose(image_size, size, 12.0, **points)
-    assert max(layout["edge"].values()) <= quick.EDGE_LIMIT_S
+    layout = quick_layout.compose(image_size, size, 12.0, **points)
+    assert max(layout["edge"].values()) <= quick_layout.EDGE_LIMIT_S
     assert not any("切れたまま" in w for w in layout["warnings"])
-    assert quick.camera_path(layout, image_size, size).out_of_bounds(samples=241) is None
+    assert quick_layout.camera_path(layout, image_size, size).out_of_bounds(samples=241) is None
 
 
 def test_edge_time_counts_the_cut_frames_of_each_step():
-    plain = quick.compose((1200, 1800), (1080, 1920), 12.0)
+    plain = quick_layout.compose((1200, 1800), (1080, 1920), 12.0)
     assert plain["edge"] == {"close": 0.0, "pull": 0.0}
     view, face = (0.0, 0.0, 1.0, 1.0), (0.9, 0.4, 1.3, 0.6)                          # 横の 3/4 が画面の外
-    assert quick._cut(view, face) and not quick._cut(view, (0.97, 0.4, 1.3, 0.6))   # 見えるのが 1 割より少なければ数えない
-    assert not quick._cut(view, (-0.01, 0.4, 0.39, 0.6))                              # 外に出たのが 1 割より少なければ数えない
+    assert quick_layout._cut(view, face) and not quick_layout._cut(view, (0.97, 0.4, 1.3, 0.6))   # 見えるのが 1 割より少なければ数えない
+    assert not quick_layout._cut(view, (-0.01, 0.4, 0.39, 0.6))                              # 外に出たのが 1 割より少なければ数えない
 
 
 def test_a_face_that_stays_cut_is_warned_with_a_fix(tmp_path):
-    layout = quick.compose((1200, 1800), (1080, 1920), 12.0, focus=(0.5, 0.3), focus_radius=0.35)
-    assert layout["edge"]["close"] > quick.EDGE_LIMIT_S
+    layout = quick_layout.compose((1200, 1800), (1080, 1920), 12.0, focus=(0.5, 0.3), focus_radius=0.35)
+    assert layout["edge"]["close"] > quick_layout.EDGE_LIMIT_S
     assert any("寄りの段" in w and "--zoom" in w for w in layout["warnings"])
     with pytest.raises(PipelineError, match="--focus-radius"):
-        quick.compose((1200, 1800), (1080, 1920), focus_radius=0.0)
+        quick_layout.compose((1200, 1800), (1080, 1920), focus_radius=0.0)
     image = picture(tmp_path / "art.png", 600, 900)
     summary = quick.run(image, tmp_path / "out", focus=(0.5, 0.3), size=(216, 384), seconds=6.0, fps=12, focus_radius=0.35)
     plan = (tmp_path / "out" / "plan.md").read_text(encoding="utf-8")
-    assert summary["edge"]["seconds"]["close"] > quick.EDGE_LIMIT_S and summary["edge"]["limit"] == quick.EDGE_LIMIT_S
+    assert summary["edge"]["seconds"]["close"] > quick_layout.EDGE_LIMIT_S and summary["edge"]["limit"] == quick_layout.EDGE_LIMIT_S
     assert "顔の切れ" in plan and "切れたまま" in plan and "--focus-radius" in plan
     assert quick.run(image, tmp_path / "out", zoom=1.2)["args"]["focus_radius"] == 0.35          # 引数は引き継ぐ
 
 
 def test_the_pull_after_the_climax_recoils_fast_then_slows_down():
-    layout = quick.compose((2000, 3000), (1080, 1920), 12.0, focus=(0.40, 0.22), impact=(0.62, 0.78))
+    layout = quick_layout.compose((2000, 3000), (1080, 1920), 12.0, focus=(0.40, 0.22), impact=(0.62, 0.78))
     keys, (start, end) = layout["keys"], layout["recoil"]
     times = [key["t"] for key in keys]
     hold, recoil = keys[times.index(start)], keys[times.index(start) + 1]
     assert start == layout["phases"]["pull"][0] and recoil["t"] == pytest.approx(end, abs=1e-3)
-    assert 0.9 <= end - start <= quick.RECOIL_S + 1e-9
+    assert 0.9 <= end - start <= quick_layout.RECOIL_S + 1e-9
     fast = math.log(hold["zoom"] / recoil["zoom"]) / (end - start)                    # 頭の 1 秒ほどで zoom の 7 割ほど（対数で）
     slow = math.log(recoil["zoom"]) / (layout["phases"]["pull"][1] - end)            # 残りはゆっくり全景へ
     assert math.log(hold["zoom"] / recoil["zoom"]) >= 0.65 * math.log(hold["zoom"]) and slow < 0.25 * fast
@@ -481,7 +484,7 @@ def test_the_pull_after_the_climax_recoils_fast_then_slows_down():
 def test_a_path_start_out_of_reach_moves_onto_the_line_without_a_sharp_turn():
     image_size = (3200, 1800)
     line = ((0.04, 0.92), (0.60, 0.55))
-    layout = quick.compose(image_size, (1920, 1080), 12.0, focus=(0.35, 0.30), path=line, impact=(0.70, 0.50))
+    layout = quick_layout.compose(image_size, (1920, 1080), 12.0, focus=(0.35, 0.30), path=line, impact=(0.70, 0.50))
     assert any("--path の始まり 0.04,0.92" in w and "移しました" in w for w in layout["warnings"])
     moved = layout["points"][1]
     cross = (moved[0] - line[0][0]) * (line[1][1] - line[0][1]) - (moved[1] - line[0][1]) * (line[1][0] - line[0][0])
@@ -489,7 +492,7 @@ def test_a_path_start_out_of_reach_moves_onto_the_line_without_a_sharp_turn():
     move = layout["phases"]["move"]
     route = [key for key in layout["keys"] if move[0] <= key["t"] <= move[1]]
     for a, b, c in zip(route, route[1:], route[2:]):                                  # 短い区間の急な折り返しを作らない
-        sharp = quick._turn(a["center"], b["center"], c["center"], image_size) > quick.SHARP_TURN
+        sharp = quick_layout._turn(a["center"], b["center"], c["center"], image_size) > quick_layout.SHARP_TURN
         assert not sharp or min(b["t"] - a["t"], c["t"] - b["t"]) >= 0.35
 
 
@@ -509,13 +512,13 @@ def test_the_flash_is_weaker_on_bright_pictures(tmp_path):
 
 def test_hooks_sizes_follow_the_face_and_the_screen_and_only_constants_change():
     points = dict(focus=(0.40, 0.22), impact=(0.62, 0.78))
-    portrait = quick.compose((2000, 3000), (1080, 1920), 12.0, **points)
+    portrait = quick_layout.compose((2000, 3000), (1080, 1920), 12.0, **points)
     values = quick.hooks_values(portrait, (2000, 3000), (1080, 1920))
-    bigger = quick.compose((2000, 3000), (1080, 1920), 12.0, focus_radius=0.15, **points)
+    bigger = quick_layout.compose((2000, 3000), (1080, 1920), 12.0, focus_radius=0.15, **points)
     assert quick.hooks_values(bigger, (2000, 3000), (1080, 1920))["GLINT_K"] == pytest.approx(2 * values["GLINT_K"], abs=0.011)
-    landscape = quick.compose((3200, 1800), (1920, 1080), 12.0, **LANDSCAPE)
+    landscape = quick_layout.compose((3200, 1800), (1920, 1080), 12.0, **LANDSCAPE)
     assert quick.hooks_values(landscape, (3200, 1800), (1920, 1080))["EMBERS"] > values["EMBERS"]   # 横の画面は下の端が長い
-    later = quick.compose((2000, 3000), (1080, 1920), 12.0, impact_at=6.5, **points)
+    later = quick_layout.compose((2000, 3000), (1080, 1920), 12.0, impact_at=6.5, **points)
     a = quick.hooks_source(portrait, (2000, 3000), (1080, 1920), 90.0)
     b = quick.hooks_source(later, (2000, 3000), (1080, 1920), 200.0)
 
@@ -529,7 +532,7 @@ def test_hooks_sizes_follow_the_face_and_the_screen_and_only_constants_change():
 
 def screen_speeds(layout, image_size, size, fps=24):
     """コマごとのカメラの速さ（画面の対角線の割合/秒。zoom は画面の対角線の 1/4 の所の動き、中心は画面での動きで数える）。"""
-    path = quick.camera_path(layout, image_size, size)
+    path = quick_layout.camera_path(layout, image_size, size)
     cover, diag = max(size[0] / image_size[0], size[1] / image_size[1]), math.hypot(*size)
     states = [path.at(i / fps) for i in range(int(round(layout["seconds"] * fps)) + 1)]
     out = []
@@ -549,17 +552,17 @@ def screen_speeds(layout, image_size, size, fps=24):
     ((2000, 3000), (1080, 1920), dict(focus=(0.50, 0.25), path=((0.30, 0.50), (0.70, 0.80)))),
 ])
 def test_the_camera_eases_without_stops_or_sudden_turns(image_size, size, points):
-    layout = quick.compose(image_size, size, 12.0, **points)
+    layout = quick_layout.compose(image_size, size, 12.0, **points)
     speeds = screen_speeds(layout, image_size, size)
     p, fps = layout["phases"], 24
-    for i in range(int(quick.OPEN_S * fps), len(speeds) - 1):
+    for i in range(int(quick_layout.OPEN_S * fps), len(speeds) - 1):
         t = (i + 1) / fps
         if (p["impact"] is not None and p["impact"] - 0.1 <= t <= p["impact"] + 0.7) or t > p["pull"][1] - 0.05:
             continue                                     # 山場の揺れの間（閃光と揺れが動く）と、全景に着いた後（暗転の中）は見ない
         around = speeds[max(0, i - 12):i + 13]
         assert abs(speeds[i + 1] - speeds[i]) <= 0.4 * around.max()            # 速さは 1 コマで急に変わらない（緩急は曲線で）
         assert speeds[i] >= 0.015 or speeds[i] >= 0.2 * float(np.median(around))   # 動いている所の近くで止まらない
-    assert speeds[int(quick.OPEN_S * fps):int(p["pull"][1] * fps) - 2].min() > 0.001   # 全景に着くまでカメラは動き続ける
+    assert speeds[int(quick_layout.OPEN_S * fps):int(p["pull"][1] * fps) - 2].min() > 0.001   # 全景に着くまでカメラは動き続ける
 
 
 def test_the_quiet_type_uses_a_soft_light_instead_of_the_climax(tmp_path):
@@ -579,7 +582,7 @@ def test_the_quiet_type_uses_a_soft_light_instead_of_the_climax(tmp_path):
     finally:
         lit.close()
         plain.close()
-    view = quick.camera_path(quick.compose((1600, 900), (320, 180), 5.0, (0.6, 0.35)), (1600, 900), (320, 180))
+    view = quick_layout.camera_path(quick_layout.compose((1600, 900), (320, 180), 5.0, (0.6, 0.35)), (1600, 900), (320, 180))
     from mv_pipeline.fx.view import View
     x, y = View(view, (0, 0, 1, 1), (1600, 900), (320, 180), peak).point(0.6, 0.35)
     near = (slice(max(0, int(y) - 6), int(y) + 6), slice(max(0, int(x) - 6), int(x) + 6))
@@ -589,11 +592,11 @@ def test_the_quiet_type_uses_a_soft_light_instead_of_the_climax(tmp_path):
 
 
 def test_plan_lists_the_zoom_limit_per_size_and_how_to_choose(tmp_path):
-    small = quick.compose((1600, 900), (1920, 1080), 12.0, focus=(0.5, 0.4))
+    small = quick_layout.compose((1600, 900), (1920, 1080), 12.0, focus=(0.5, 0.4))
     plan = quick.plan_text(small, (1600, 900), (1920, 1080), 24, ("IMG", "OUT"), "image.png")
     assert "1920x1080 なら 1.25 倍・1280x720 なら 1.88 倍" in plan
     assert "1.4 倍に届かない" in plan and "--size 1280x720" in plan and "何通りも描いて比べなくてよい" in plan
-    large = quick.compose((3200, 1800), (1920, 1080), 12.0, focus=(0.5, 0.4))
+    large = quick_layout.compose((3200, 1800), (1920, 1080), 12.0, focus=(0.5, 0.4))
     plan = quick.plan_text(large, (3200, 1800), (1920, 1080), 24, ("IMG", "OUT"), "image.png")
     assert "1920x1080 なら 2.50 倍" in plan and "届かない" not in plan
     assert quick.zoom_caps((1080, 1920), (1080, 1920))[1] == ((720, 1280), pytest.approx(1.5 / (1280 / 1920)))

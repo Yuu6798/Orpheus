@@ -58,6 +58,9 @@ spec に `look` があれば**全 4 版に同じ look が掛かる**（版は増
 
 ## spec（fx-shot/0.6）
 
+最新の版は fx-shot/0.7。0.7 で足した項目（動画の下地・動くマスク・被写界深度・動きのぶれ・放出する粒・LUT など）と、
+形式・並列・使い回しは [fx の追加の選択](fx-options.md)。0.6 までの spec は、版を変えずにそのまま読めて同じ絵になる。
+
 素材パスは **spec ファイルのあるディレクトリ基準の相対パス**（`io.safe_path` で逸脱を拒否）。検証は JSON Schema 2020-12
 （`src/mv_pipeline/fx/fx_shot.schema.json`）。トップレベルは未知の鍵を拒否するが、**`x_` で始まる鍵はどの階層でも許す**（作品ごとの試行用。描画には使われない）。
 
@@ -807,15 +810,17 @@ uv run mv deliver join fx_runs/<run_id> --out song_master.mp4 --audio song.wav -
   どちらも途中の `partial_*.mp4` は消し、ログは残す。run は failed で、`mv deliver join` に渡しても区間が無いので止まる。
 
 **実制作との比較**（縦の Shorts 2 本。どちらも 6 区間で、実制作の区切りと同じ）:
-- 実制作の並列描画の台本を今の環境で動かした区間と、`mv fx legacy --cuts`（同じ Python・`-I -X utf8`）の区間は、6 区間ともバイト単位で同じだった。
-- 実制作が描いた当時の区間とは、今の環境では違った（復号した絵で平均 1.5 の差）。レンダラの絵は opencv の版で変わり
-  （当時 4.14.0.94、今 5.0.0.93）、ffmpeg は同じ実行ファイルだった（imageio-ffmpeg の 2 つの版が同じ ffmpeg 7.1 を持つ）。
+- 実制作の並列描画の台本を比べた環境で動かした区間と、`mv fx legacy --cuts`（同じ Python・`-I -X utf8`）の区間は、6 区間ともバイト単位で同じだった。
+- 実制作が描いた当時の区間とは、比べた環境では違った（復号した絵で平均 1.5 の差）。レンダラの絵は opencv の版で変わり
+  （当時 4.14.0.94、比べた環境は 5.0.0.93）、ffmpeg は同じ実行ファイルだった（imageio-ffmpeg の 2 つの版が同じ ffmpeg 7.1 を持つ）。
   当時の版の opencv を入れた Python を `--python` に渡すと、`mv fx legacy --cuts` の区間は 2 本とも当時の区間とバイト単位で同じになり、
   その run のフォルダを `mv deliver join`（同じ音の切り出しとフェード）に渡した元データも、実制作の記録の sha256 と同じだった
   （63,332,051 バイトと 78,586,291 バイト）。同じバイト列を得るには、描いた時と同じライブラリの版で動かす。
 - 時間は 1 本目の 6 区間で、実制作の台本が 1.5 分、`mv fx legacy --cuts` が 110 秒（区間ごとに全コマを復号して検査する分が加わる）。
 
 ## overlay（透過レイヤーの重ね合わせ・FX-LYRIC-1）
+
+土台なしでアルファつきの動画に書くには [`--transparent`](fx-options.md#透過の重ねだけを書き出す)。
 
 Remotion などで描いた**透過の連番（PNG。straight α）**やアルファつきの動画を、土台（1 枚の画像か動画）に重ねて、fx の共通の書き出し（BT.709・tv・yuv420p）で H.264 にする。歌詞テロップを fx の出力に合成する入口。
 
@@ -905,6 +910,9 @@ uv run mv overlay --base title_bg.png --fps 30 --frames 300 --layers cards.json 
 
 ## timeline（複数のショットをつなぐ・fx-timeline/0.2）
 
+最新の版は fx-timeline/0.3。0.3 で足した項目（動画のショットの look・回転・揺れ、残像と粒、音のミックスなど）と、変えたショットだけを
+描き直す `--reuse-shots` は [fx の追加の選択](fx-options.md)。0.2 と 0.1 はそのまま読めて同じ絵になる。
+
 手元の動画に演出を足すだけなら、[既存動画の再仕上げ](recipes/video-refinish.md)の `video.path` で直接読み込める。
 通常の SDR で行列が正しい BT.601 系・BT.709 の動画に事前変換は不要。手直しの区間外を保ちたい場合は初版から区間ごとに描く。
 
@@ -913,7 +921,7 @@ uv run mv overlay --base title_bg.png --fps 30 --frames 300 --layers cards.json 
 
 0.2 は 0.1 につなぎの焼け抜け（`burn`。[下の「焼け抜け」](#焼け抜けburnfx-timeline02)）を足した版。`"schema_version": "fx-timeline/0.1"` の timeline は 0.1 の schema
 （`fx_timeline_0_1.schema.json`）で検証してそのまま読め、絵は 0.2 の実装でもバイト単位で同じ（デモの timeline の 6 秒 144 コマと 3 秒 72 コマを、変更の前後で比べて確認）。
-0.1 の timeline に burn を書くと拒否する（`schema_version` を `fx-timeline/0.2` に書き換えれば、ほかの項目はそのまま読める）。
+0.1 の timeline に burn を書くと拒否する（`schema_version` を `fx-timeline/0.3` に書き換えれば、ほかの項目はそのまま読める）。
 デモの timeline は 0.1 のまま書く（burn は入れていない）。
 
 ```sh
@@ -1048,7 +1056,7 @@ cv2 は使わない。複数の静止画から歌詞付きの縦の短い動画�
 `mv fx timeline camera3d timeline.json --out shots.json` は、静止画を共有するカットから
 [3D のショット表を作る](recipes/image-to-stage.md)。2D の全出力コマで基準画像の位置と倍率を取り、
 `model3d` の `plan.shots` が読む `model3d-shot-plan/0.1` に写す。
-動画と、カメラが重なる `xfade`・`burn` は別に扱う。送信や Blender の起動は行わない。
+動画と、カメラが重なる `xfade`・`burn` は別に扱う（[落とすものを名指して縮める](fx-options.md#3d-へ渡すカメラの縮小)こともできる）。送信や Blender の起動は行わない。
 
 ### タイムラインの確認と部分描画
 
@@ -1215,6 +1223,7 @@ uv run mv fx timeline render projects/fxtimeline/timeline.json --hooks examples/
 uv run mv fx timeline render projects/fxtimeline/timeline.json --hooks examples/fx/particles_hooks.py
 ```
 
+- 信頼できるファイルだけを渡す。中身は隔離されず、コマンドを実行した利用者の権限でそのまま動く（ファイルの読み書きも通信も止められない。下の決定論の決まりは書き手が守るもので、検査はしない）。描き始める前に、実行するファイルの絶対パス・sha256・呼ぶ関数を stderr に出す（`--quiet` では出さない）。他人から届いた hooks は、先に中身を読む。
 - hooks のファイルは `--hooks` で明示したときだけ実行する。関数はどれも任意で、渡した画を書き換えてよく、同じ形の画を返す。
   - `prepare(ctx)`: 描画の最初に 1 回。
   - `shot(img, t, view)`: ショットの画（つなぎの前）。`t` は timeline の時刻、`view` はそのショットのその時刻の見え方。

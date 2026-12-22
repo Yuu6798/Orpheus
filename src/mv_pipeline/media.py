@@ -3,13 +3,14 @@ import math
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import wave
+from contextlib import contextmanager
 from fractions import Fraction
-from functools import lru_cache
 from pathlib import Path
 
-from .io import REPO, PipelineError, input_error, run, run_captured
+from .io import PipelineError, input_error, run, run_captured
 from .validate import require
 
 
@@ -56,26 +57,6 @@ def node():
     return os.environ.get("ORPHEUS_NODE") or shutil.which("node") or "node"
 
 
-@lru_cache(maxsize=8)
-def _ffprobe_cached(env_ffprobe, env_node, env_path):
-    configured = env_ffprobe or shutil.which("ffprobe")
-    if configured:
-        return configured, False
-    # Remotion ships a pinned platform-specific ffprobe binary.
-    if not (REPO / "renderer/tool-path.mjs").is_file():
-        raise input_error("ffprobe が必要です。PATH に追加するか、ORPHEUS_FFPROBE に実行ファイルを指定してください。",
-                          id="ffprobe", kind="dependency", status="missing", code="DEPENDENCY_ERROR")
-    return run([node(), REPO / "renderer/tool-path.mjs", "ffprobe"], cwd=REPO, default_timeout=30).strip(), True
-
-
-def _probe_selection():
-    return _ffprobe_cached(os.environ.get("ORPHEUS_FFPROBE"), os.environ.get("ORPHEUS_NODE"), os.environ.get("PATH"))
-
-
-def ffprobe():
-    return _probe_selection()[0]
-
-
 def normalize(source, output, start, duration):
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -86,20 +67,108 @@ def normalize(source, output, start, duration):
     args += ["-vn", "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", temporary]
     run(args, output.parent / "normalize.log")
     with wave.open(str(temporary)) as stream:
-        require(stream.getnframes() > 0, "切り出した区間に音声がありません。開始時刻と長さを確認してください。")
+        require(stream.getnframes() > 0, "切り出した区間に音声がありません。開始時刻と長さを確認してください。", id="range", kind="argument",
+                evidence={"start_s": start, "duration_s": duration})
         metadata = {"sample_rate": stream.getframerate(), "sample_count": stream.getnframes(),
                     "duration_s": stream.getnframes() / stream.getframerate()}
     os.replace(temporary, output)
     return metadata
 
 
-def probe(path):
-    from orpheus_catalog.runtime import remotion_probe_env
+def decode_wav(source: str | Path, target: str | Path, codec: str) -> subprocess.CompletedProcess:
+    """音源を FFmpeg で WAV にする（失敗の扱いは呼ぶ側）。途中の壊れも失敗にし、元のタグは入れない（同じ音なら同じバイトになる）。"""
+    return run_captured([ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-y", "-i", str(source), "-map", "0:a:0", "-vn",
+                         "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-c:a", codec, "-f", "wav", str(target)],
+                        binary=True)
 
-    executable, remotion = _probe_selection()
-    env = remotion_probe_env(executable) if remotion else {}
-    args = [executable, "-v", "error", "-show_streams", "-show_format", "-of", "json", path]
-    return json.loads(run(args, default_timeout=120, extra_env=env))
+
+@contextmanager
+def pcm_wav(path):
+    """標準の wave で読める PCM の WAV のパス。MP3・FLAC・M4A などは、終わるまでの間だけ一時の WAV（24 bit）にする。
+
+    WAV はそのまま渡す（値も時刻も変わらない）。音として読めないものもそのまま渡し、以前と同じ案内を呼ぶ側に任せる。サンプリング周波数と
+    チャンネル数は変えない。圧縮した音源は頭の余白の扱いで元の WAV と数十 ms ずれることがあるので、元の WAV があるならそれを使う。
+    """
+    path = Path(path)
+    try:
+        with wave.open(str(path), "rb"):
+            pass
+        direct = True
+    except (wave.Error, EOFError):
+        direct = False
+    if direct:
+        yield path
+        return
+    with tempfile.TemporaryDirectory(prefix="orpheus-audio-") as folder:
+        target = Path(folder) / "decoded.wav"
+        yield target if decode_wav(path, target, "pcm_s24le").returncode == 0 and target.is_file() else path
+
+
+def _seconds(value):
+    return f"{float(value):.6f}"
+
+
+def _ffmpeg_probe(path):
+    """FFmpeg だけで調べた映像と音声の構造。ffprobe の JSON と同じ欄の名前と型にする（数値の多くは文字列）。
+
+    コマ数・開始・長さは表示の丸めた値ではなく、復号せずに読んだ全パケットの時刻から求める。AAC の先頭に付く無音のように
+    捨てる印（F の 0x4）の付いたパケットは開始に数えない。
+    """
+    result = run_captured([ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:v?", "-map", "0:a?",
+                           "-c", "copy", "-f", "framecrc", "-"], default_timeout=120)
+    headers: dict[int, dict[str, str]] = {}
+    packets: dict[int, list[tuple[int, int, bool]]] = {}
+    try:
+        for line in result.stdout.splitlines():
+            if found := re.match(r"#(\w+) (\d+):\s*(.*)", line):
+                headers.setdefault(int(found[2]), {})[found[1]] = found[3].strip()
+            elif line and not line.startswith("#"):
+                row = line.split(",")
+                flags = re.search(r"\bF=0x([0-9A-Fa-f]+)", line)
+                packets.setdefault(int(row[0]), []).append((int(row[2]), int(row[3]), bool(flags and int(flags[1], 16) & 4)))
+        if result.returncode or not headers:
+            raise ValueError
+        streams = [_stream_record(index, headers[index], packets.get(index, [])) for index in sorted(headers)]
+    except (KeyError, ValueError, IndexError, ZeroDivisionError):
+        raise input_error(f"{Path(path).name} の映像と音声を読み取れません: {result.stderr.strip()[-300:] or '対応する流れがありません'}",
+                          id="media", path=path) from None
+    pixels = run_captured([ffmpeg(), "-hide_banner", "-nostdin", "-i", str(path)], default_timeout=120).stderr
+    formats = re.findall(r"Stream #0:\d+[^\n]*?: Video: [^\n]*?, ([a-z0-9]+)(?:\([^)]*\))?, \d+x\d+", pixels)
+    for stream, pixel in zip((s for s in streams if s["codec_type"] == "video"), formats):
+        stream["pix_fmt"] = pixel
+    return {"streams": streams, "format": {"filename": str(path)}, "probed_with": "ffmpeg"}
+
+
+def _stream_record(index, header, packets):
+    kind, unit = header["media_type"], Fraction(header["tb"])
+    record = {"index": index, "codec_name": header["codec_id"], "codec_type": kind, "time_base": header["tb"]}
+    if packets:
+        kept = [p for p in packets if not p[2]] or packets
+        start = min(t for t, _, _ in kept)
+        length = (max(t + n for t, n, _ in kept) - start) * unit
+        record.update(start_time=_seconds(start * unit), duration=_seconds(length), nb_frames=str(len(packets)))
+        if kind == "video" and length > 0:
+            rate = Fraction(len(packets)) / length
+            record["avg_frame_rate"] = f"{rate.numerator}/{rate.denominator}"
+    if kind == "video":
+        width, height = header["dimensions"].split("x")
+        record.update(width=int(width), height=int(height))
+    elif kind == "audio":
+        layout = header.get("channel_layout_name", "")
+        channels = {"mono": 1, "stereo": 2}.get(layout)
+        if channels is None:
+            found = re.match(r"(\d+)(?: channels|\.(\d+))", layout)
+            channels = int(found[1]) + int(found[2] or 0) if found else None
+        record.update(sample_rate=header["sample_rate"], channels=channels, channel_layout=layout)
+    return record
+
+
+def probe(path):
+    """映像と音声の構造。既定は fx と同じく FFmpeg だけを使う。ORPHEUS_FFPROBE を指定したときだけ、その ffprobe の結果を返す。"""
+    configured = os.environ.get("ORPHEUS_FFPROBE")
+    if not configured:
+        return _ffmpeg_probe(path)
+    return json.loads(run([configured, "-v", "error", "-show_streams", "-show_format", "-of", "json", path], default_timeout=120))
 
 
 def verify_video(path, audio_path, render):

@@ -1,4 +1,4 @@
-"""`mv fx timeline new`（ショットの spec と始まりの秒から fx-timeline/0.2 を書く）と、静止画から歌詞付きの縦の短い動画を作る
+"""`mv fx timeline new`（ショットの spec と始まりの秒から fx-timeline/0.3 を書く）と、静止画から歌詞付きの縦の短い動画を作る
 道筋（docs/recipes/stills-shorts.md）。合成の絵と合成の音だけで確かめる（実作品の素材は使わない）。
 
 歌詞の層は Remotion（mv layer render）の代わりに、合成の透過連番で通す（CI には Remotion のブラウザーが無いため）。
@@ -17,14 +17,14 @@ from PIL import Image, ImageDraw
 
 pytest.importorskip("cv2")
 sys.path.insert(0, str(Path(__file__).parent))
-from fx_synth import run_cli  # noqa: E402
+from fx_synth import run_cli
 
-from mv_pipeline.fx import sequence_new  # noqa: E402
-from mv_pipeline.fx.sequence_spec import load_timeline  # noqa: E402
-from mv_pipeline.io import PipelineError  # noqa: E402
-from orpheus_catalog import capabilities_cli  # noqa: E402
-from orpheus_catalog.capability_catalog import build_catalog, get_item  # noqa: E402
-from orpheus_catalog.capability_workflows import WORKFLOWS  # noqa: E402
+from mv_pipeline.fx import sequence_new
+from mv_pipeline.fx.sequence_spec import load_timeline
+from mv_pipeline.io import PipelineError
+from orpheus_catalog import capabilities_cli
+from orpheus_catalog.capability_catalog import build_catalog, get_item
+from orpheus_catalog.capability_workflows import WORKFLOWS
 
 SIZE, FPS = "180x320", 12
 STARTS, DURATION = "0,1.2,2.4", 3.6
@@ -68,7 +68,7 @@ def test_new_writes_a_timeline_that_render_reads(project, tmp_path):
     code, summary, err = new(project, out, "--first", "black:0.4", "--transition", "xfade:0.3", "--crf", "10", "--force")
     assert code == 0, err
     raw = json.loads(out.read_text(encoding="utf-8"))
-    assert raw["schema_version"] == "fx-timeline/0.2" and raw["duration_s"] == DURATION
+    assert raw["schema_version"] == "fx-timeline/0.3" and raw["duration_s"] == DURATION
     assert raw["output"] == {"width": 180, "height": 320, "fps": FPS, "crf": 10}             # 大きさ・fps は最初の spec から
     assert [s["spec"] for s in raw["shots"]] == ["shots/01/shot.json", "shots/02/shot.json", "shots/03/shot.json"]
     assert [s["start"] for s in raw["shots"]] == [0, 1.2, 2.4]

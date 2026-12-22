@@ -29,7 +29,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from . import validate
-from .fx.layering import natural_key  # noqa: F401  # （以前の名前。fx の overlay と同じもの）
+from .fx.layering import natural_key  # （以前の名前。fx の overlay と同じもの）
 from .inspection import video
 from .io import PipelineError, atomic_image, atomic_json, image_format, read_json, same_file, sha256
 from .publish import stage_outputs
@@ -421,7 +421,7 @@ def build(source_path, out, at=None, events_path=None, fps=None, backgrounds=DEF
         timeline = read_json(events_path)
         if not isinstance(timeline, dict) or not isinstance(timeline.get("interval", {}), dict):
             raise PipelineError("--events に timeline.json を指定し、interval の形を確認してください")
-        if timeline.get("schema_version") in ("fx-timeline/0.1", "fx-timeline/0.2"):
+        if timeline.get("schema_version") in ("fx-timeline/0.1", "fx-timeline/0.2", "fx-timeline/0.3"):
             from .fx import sequence_render, sequence_spec
             plan = sequence_spec.parse_timeline(timeline, Path(events_path).resolve().parent)
             timeline = sequence_render.timeline_record(plan, sequence_render.output_size(plan.data))

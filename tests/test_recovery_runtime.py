@@ -26,9 +26,8 @@ def invoke(argv, cwd=None, env=None):
 def test_real_project_lock_releases_before_exact_resume(tmp_path):
     project = tmp_path / "project"
     project.mkdir()
-    (project / "job.json").write_text('{"status":"ready"}', encoding="utf-8")
     with project_lock(project):
-        result, payload = invoke(recovery.cli_argv("status", project))
+        result, payload = invoke(recovery.cli_argv("confirm-assets", project))
     assert result.returncode == 1 and payload["error"]["code"] == "PROJECT_LOCKED"
     assert "使用中" in payload["error"]["message"]
     rec = payload["error"]["recovery"]
@@ -37,7 +36,7 @@ def test_real_project_lock_releases_before_exact_resume(tmp_path):
     assert not any("unlink" in str(action) or "--force" in str(action) for action in rec["next_actions"])
     assert (project / ".lock").exists()
     result, payload = invoke(rec["resume"]["argv"], cwd=rec["resume"]["cwd"])
-    assert result.returncode == 0 and payload["result"]["status"] == "ready"
+    assert result.returncode == 0 and payload["result"]["review_required"] == []
 
 
 @pytest.mark.parametrize("name", ["source_audio", "lyrics"])
@@ -183,6 +182,9 @@ builtins.__import__ = without_cv2
 from mv_pipeline.cli import main
 raise SystemExit(main(['--response-json', 'fx', 'quick', 'image.png', 'out']))
 """
+    if environment in {"managed", "project_override"}:
+        # The tests may run from a shared environment outside this checkout.
+        code = f"import sys\nsys.prefix = {str(REPO / '.venv')!r}\n" + code
     env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(REPO / "src"), *site.getsitepackages()])}
     env.pop("UV_PROJECT_ENVIRONMENT", None)
     env.pop("UV_PROJECT", None)

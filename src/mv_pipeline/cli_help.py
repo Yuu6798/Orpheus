@@ -16,10 +16,12 @@ OVERVIEW = """Orpheus  手元の曲と歌詞、静止画から MP4 を作りま�
   story               世界観と素材を管理し、曲から絵コンテを作る
 
 発音と歌詞を合わせる
+  lyrics              歌詞の時刻を台本・LRC・ASS などの間で変換する
   mora-draft          語の時刻と読みから発音の下書きを作る
   cue-editor          音を聴きながら発音と文字の時刻を別々に直す
   cue-movie           編集した台本から口と文字を重ねた試写を作る
   lipsync             口の形と開き方を決めて透過画像の連番を作る
+  mouth-track         手で付けた口の印を動画の動きで追う
   lyric-motion        歌詞を文字ごとに動かして透過画像の連番を作る
 
 演出を組み立てる
@@ -47,6 +49,7 @@ OVERVIEW = """Orpheus  手元の曲と歌詞、静止画から MP4 を作りま�
   run-adapter         指定した外部ツールで音源分離や歌詞同期を行う
   export-brief        絵コンテ作成用の資料を書き出す
   import-storyboard   絵コンテを取り込む
+  rebase-storyboard   歌詞や解析の変更後に、絵コンテの結び付きを付け替える
   import-assets       画像素材を登録する
   confirm-assets      参照画像の変更を確認済みにする
   validate            入力と設定の整合性を調べる

@@ -180,10 +180,19 @@ class Camera:
         self.lead = max((a["attack_s"] for _, a in self.events), default=0.0)
         self.z0, self.c0 = self.keys[0]["zoom"], self.keys[0]["center"]
         self.pixel = size[0] / 1080.0
+        # curve: smooth は keys の ease を使わず、速さが続く曲線でつなぐ（式は fx の camera.curve と同じ。回転は中間がキーの値を越えない形）
+        self.curve = None if camera.get("curve", "ease") != "smooth" else timeline.SmoothCurve(
+            [key["t"] for key in self.keys], [[math.log(key["zoom"]), *key["center"], key["rotate_deg"]] for key in self.keys],
+            path=(1, 2), scale=size)
 
     def state(self, t):
-        keyed = timeline.interp(self.keys, t, ["zoom", "center", "rotate_deg"])
-        zoom, sx, sy = keyed["zoom"], 0.0, 0.0
+        if self.curve is None:
+            keyed = timeline.interp(self.keys, t, ["zoom", "center", "rotate_deg"])
+            zoom, center, turn = keyed["zoom"], keyed["center"], keyed["rotate_deg"]
+        else:
+            u, x, y, turn = (float(v) for v in self.curve(t))
+            zoom, center = math.exp(u), [x, y]
+        sx, sy = 0.0, 0.0
         for at, accent in self.events[bisect.bisect_left(self.times, t - self.reach):bisect.bisect_right(self.times, t + self.lead)]:
             dt = t - at
             zoom *= 1.0 + (accent["zoom"] - 1.0) * envelope(dt, accent["attack_s"], accent["decay_s"])
@@ -194,7 +203,7 @@ class Camera:
             z, r = seam_lift(seam, curve, t)
             if z != 1.0 or r != 0.0:
                 seams.append((z, r, tuple(seam["pivot"])))
-        return State(zoom, keyed["center"], keyed["rotate_deg"], (sx, sy), tuple(seams))
+        return State(zoom, center, turn, (sx, sy), tuple(seams))
 
     def view(self, state, parallax=1.0):
         """視差 parallax の層から見たカメラ（View）。cover_rotation もここで掛ける。"""

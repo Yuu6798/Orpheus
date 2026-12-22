@@ -204,6 +204,50 @@ def _peaks(src, start, end, center, radius, close, after_q, singing=False, expec
     return sorted(peaks, key=lambda e: -e[1])
 
 
+def _vowel_change(src, start, end, center, radius):
+    """母音から別の母音・撥音へ、声が続いたまま響き（フォルマント）が入れ替わる時刻の候補。山が 1 つに決まるときだけ返す。
+
+    倍音の高さの揺れに引かれないよう、対数の帯にまとめて比べる。返す形は _peaks と同じ (秒, 強さ, 続くか)。
+    """
+    rate = src.getframerate()
+    hop, width = round(rate * HOP), round(rate * 0.040)
+    reach = 12                              # 48 ms 離れた窓どうしを比べる（重ならない）
+    left = max(math.ceil(start * rate), round((center - radius) * rate) - width // 2 - 2 * reach * hop)
+    right = min(math.floor(end * rate), round((center + radius) * rate) + width // 2 + 2 * reach * hop)
+    if right - left < width + 2 * reach * hop:
+        return []
+    data = _read(src, left, right)
+    frames = np.lib.stride_tricks.sliding_window_view(data, width, axis=0)[::hop]
+    power = np.sqrt(np.mean(frames**2, axis=(1, 2)))
+    if power.min() < max(0.001, 0.25 * power.max()):
+        return []                           # 声の切れ目がある所は子音・休みで、母音のつながりではない
+    spectra = (np.abs(np.fft.rfft(frames * np.hanning(width), axis=-1)) ** 2).sum(axis=1)
+    edges = np.unique(np.round(np.geomspace(250, min(5000, 0.48 * rate), 15) * width / rate).astype(int))
+    bands = np.stack([spectra[:, a:b].mean(axis=1) for a, b in zip(edges, edges[1:])], axis=1)
+    bands = np.log(bands + 1e-3 * bands.max())
+    bands -= bands.mean(axis=1, keepdims=True)
+    apart = np.sqrt(((bands[2 * reach :] - bands[: -2 * reach]) ** 2).mean(axis=1))
+    level = np.sqrt((bands**2).mean())
+    signal = apart / max(level, 1e-9)
+    # 48 ms 先と前で差が続く区間の中央を境とする。
+    best = int(signal.argmax())
+    if signal[best] < 0.55:
+        return []
+    near = signal >= 0.8 * signal[best]
+    first = last = best
+    while first > 0 and near[first - 1]:
+        first -= 1
+    while last + 1 < len(near) and near[last + 1]:
+        last += 1
+    outside = np.concatenate([signal[: max(0, first - 4)], signal[last + 5 :]])
+    if first == 0 or last == len(signal) - 1 or (outside.size and outside.max() > 0.75 * signal[best]):
+        return []
+    seconds = (left + width / 2 + ((first + last) / 2 + reach) * hop) / rate
+    if abs(seconds - center) > radius:
+        return []
+    return [(seconds, min(1.0, float(signal[best])) - 0.32 * ((seconds - center) / radius) ** 2, True)]
+
+
 def _path(layers, step):
     """Shortest path on a word. Preserve exact endpoints and at least 45% of each equal duration."""
     previous = {layers[0][0][0]: 0.0}
@@ -239,9 +283,12 @@ def _vowel_pairs(sounds):
 
 
 class Snap:
-    def __init__(self, src, *, singing=False):
+    def __init__(self, src, *, singing=False, max_shift=MAX_SHIFT, vowels=False):
         self.src = src
         self.singing = singing
+        self.vowels = vowels
+        self.max_shift = max_shift
+        require(0.010 <= max_shift <= 0.300, "--snap-max-ms は 10〜300 の範囲で指定してください")
         require(
             4000 <= src.getframerate() <= 384000
             and src.getnchannels() in (1, 2)
@@ -261,7 +308,7 @@ class Snap:
             self.vowel_review.append({"line": line, "word": word, **pairs})
         start, end = edges[0], edges[-1]
         step = (end - start) / len(sounds)
-        radius = min(MAX_SHIFT, 0.4 * step)
+        radius = min(self.max_shift, 0.4 * step)
         if interpolated or end * self.src.getframerate() > self.src.getnframes() + 0.5 or step < 0.060:
             kind = "interpolated" if interpolated else "short" if step < 0.060 else "outside_audio"
             self.counts[kind] += len(sounds) - 1
@@ -271,10 +318,16 @@ class Snap:
         for i, center in enumerate(edges[1:-1], 1):
             sound = sounds[i]
             after_q = sounds[i - 1] == "Q"
-            close = not after_q and (sound == "Q" or sound.startswith(("m", "b", "p")))
+            close = not after_q and (sound == "Q" or sound.startswith(("m", "b", "p", "M")))
             options = [(center, 0.0)]
-            if not after_q and sound in ("a", "i", "u", "e", "o", "n"):
-                labels.append("vowel_or_n")
+            if not after_q and sound.lower() in ("a", "i", "u", "e", "o", "n"):
+                same = sounds[i - 1][-1].lower() == sound.lower()
+                found = [] if same or not self.vowels else _vowel_change(self.src, start, end, center, radius)
+                if found and abs(found[0][0] - center) > NEAR and found[0][1] >= 0.28:
+                    labels.append("vowel")
+                    options.append((found[0][0], found[0][1] - 0.20))
+                else:
+                    labels.append("already_near" if found and abs(found[0][0] - center) <= NEAR else "vowel_or_n")
             else:
                 peaks = _peaks(
                     self.src, start, end, center, radius, close, after_q,
@@ -313,7 +366,7 @@ class Snap:
                     }
                 )
             else:
-                self.counts["spacing" if kind in ("closure", "attack", "consonant") else kind] += 1
+                self.counts["spacing" if kind in ("closure", "attack", "consonant", "vowel") else kind] += 1
         return path
 
     def summary(self):
@@ -329,6 +382,6 @@ class Snap:
             "moved": len(self.moves),
             "retained": sum(self.counts.values()),
             "reasons": dict(self.counts),
-            "max_shift_ms": int(MAX_SHIFT * 1000),
+            "max_shift_ms": round(self.max_shift * 1000),
             "hop_ms": int(HOP * 1000),
         }

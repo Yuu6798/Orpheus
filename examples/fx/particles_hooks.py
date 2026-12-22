@@ -27,12 +27,12 @@ def card():
     return (ring | bar).astype(np.float32)
 
 
-UV = (particles.targets(card(), 1200, seed=7) + 0.5) / np.float32(CARD)      # 行き先（正規化座標。画素の中心が整数なので 0.5 を足す）
+UV = (particles.targets(card(), 1200, seed=7) + 0.5) / np.array(CARD, np.float32)      # 行き先（正規化座標。画素の中心が整数なので 0.5 を足す）
 GATHER = {"t0": 0.5, "t1": 2.0, "origin": "ring", "stagger": 0.5, "swirl": 150, "lift": 60, "twinkle": 0.4, "gain": 1.5,
           "after": {"rise": 240, "fade_s": 1.0}, "seed": 7}
 
 
 def final(img, t, ctx):
     width, height = ctx.size
-    points = UV * np.float32([width, height]) - 0.5      # 正規化座標 → 画面の画素
+    points = UV * np.array([width, height], np.float32) - 0.5      # 正規化座標 → 画面の画素
     return particles.gather(img, t, GATHER, points, k=width / 1920)

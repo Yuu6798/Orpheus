@@ -11,8 +11,10 @@ from PIL import ImageFont
 from ..caption_layout import glyph_audit
 from ..io import PipelineError, sha256
 from ..validate import require
+from . import dictionary as word_lists
 from . import lyric_evidence, quote_sync, spelling
 from .common import fields, indexed, intact, load, new_directory, seal, text, write_new
+from .viewer import with_tools
 
 SCHEMA = "story-kanji/1"
 _TIMED = {
@@ -115,7 +117,8 @@ def _quotes(source, lines):
     return refs
 
 
-def review(path, out, *, dictionary=None, reference=None, fonts=(), extended=False, protect=()):
+def review(path, out, *, dictionary=None, reference=None, fonts=(), extended=False, protect=(), user=(), max_span=None, record_versions=False):
+    """user・max_span・record_versions のどれかを使ったときだけ、記録に辞書の版（dictionaries）を足す。"""
     lines, source, checksum, _ = _input(path)
     rules = load(dictionary) if dictionary else {}
     spelling.glossary(rules)
@@ -126,11 +129,17 @@ def review(path, out, *, dictionary=None, reference=None, fonts=(), extended=Fal
         refs, ref_kind, ref_hash, _ = _input(reference)
         if not ref_kind or not source:
             require(len(refs) == len(lines), "テキスト照合には同じ数の空行以外の歌詞が必要です")
-            other = {line["id"]: r["text"] for line, r in zip(lines, refs)}
+            other = {line["id"]: r["text"] for line, r in zip(lines, refs, strict=True)}
         else:
             other = {r["id"]: r["text"] for r in refs}
             require(other.keys() == {r["id"] for r in lines}, "照合原稿の行 ID が一致しません")
-    candidates = spelling.suggest(lines, rules, reference=other, extended=extended)
+    words = word_lists.Words(user) if user else None
+    require(max_span is None or extended or reference, "--max-span は --extended か --reference と一緒に使います")
+    limit = word_lists.span(max_span, words or word_lists.Words())
+    candidates = spelling.suggest(lines, rules, reference=other, extended=extended, words=words, limit=limit)
+    versions = {}
+    if user or max_span is not None or record_versions:
+        versions["dictionaries"] = word_lists.versions(words or word_lists.Words(), limit if extended or reference else None, extended)
     report = seal(
         {
             "schema": SCHEMA,
@@ -144,11 +153,12 @@ def review(path, out, *, dictionary=None, reference=None, fonts=(), extended=Fal
             "candidates": candidates,
             "quotes": _quotes(source, lines),
             "fonts": _fonts(fonts, lines, candidates),
+            **versions,
         }
     )
     with new_directory(out) as folder:
         write_new(folder / "report.json", report)
-        template = Path(__file__).with_name("kanji.html").read_text("utf-8")
+        template = with_tools(Path(__file__).with_name("kanji.html").read_text("utf-8"))
         json_text = json.dumps(report, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
         (folder / "index.html").write_text(template.replace("__KANJI_DATA__", json_text), "utf-8")
     return {
@@ -166,6 +176,7 @@ def review(path, out, *, dictionary=None, reference=None, fonts=(), extended=Fal
             }
             for f in report["fonts"]
         ],
+        **versions,
         "applied": 0,
         "source_sha256": checksum,
     }
@@ -276,7 +287,7 @@ def apply(path, report, choices, out, *, sync_quotes=False):
         "file": str(out),
         "sha256": sha256(out),
         "applied": len(decision["selected"]),
-        "affected_lines": sum(a["text"] != b["text"] for a, b in zip(lines, result)),
+        "affected_lines": sum(a["text"] != b["text"] for a, b in zip(lines, result, strict=True)),
         "quotes_to_review": risks,
         "quote_updates": updates,
         "quote_conflicts": skipped,

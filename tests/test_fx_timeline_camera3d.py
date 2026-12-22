@@ -121,6 +121,78 @@ def test_no_silent_loss_or_partial_plan(case, tmp_path):
     assert not dest.exists()
 
 
+def projected(plan, frames):
+    """model3d のカメラで、基準の面の点を写す関数（frames のコマごと）。"""
+    pytest.importorskip("model3d.contracts")
+    from model3d.shot_plan import Room, build, project
+    path_data = {"schema_version": "model3d-bone-path/0.1", "unit": "m", "frames": [1, 200], "bones": {}, "points": {"hips": [[0, 0, 0.9]] * 2}}
+    cameras, *_ = build(plan, path_data)
+    room, (w, h) = Room(plan["room"]), (plan["room"]["center_px"][0] * 2, plan["room"]["center_px"][1] * 2)
+    assert len(cameras["frames"]) == frames
+    return [lambda u, v, c=c: tuple(p - 0.5 for p in project(c["matrix"], c["focal_px"], c["principal_px"], room.on_plane([u * w, v * h])))
+            for c in cameras["frames"]]
+
+
+def test_rotation_becomes_roll_and_shake_is_baked_into_the_keys(tmp_path):
+    from mv_pipeline.fx import impact
+    path = make(tmp_path)
+    shot = read_json(tmp_path / "s.json")
+    shot["schema_version"] = "fx-shot/0.7"
+    shot["camera"]["keys"][1]["rotate"] = 25
+    shot["camera"]["clamp"] = False
+    atomic_json(tmp_path / "s.json", shot)
+    data = read_json(path)
+    data["cues"] = [{"kind": "shake", "at": 0.3, "duration_s": 0.4, "punch": 0.05}]
+    atomic_json(path, data)
+    with pytest.raises(PipelineError, match="--bake-shake"):
+        sequence_camera3d.build(load_timeline(path))
+    plan, info = sequence_camera3d.build(load_timeline(path), bake_shake=True)
+    cue = load_timeline(path).data["cues"][0]
+    with closing(Context(load_timeline(path))) as ctx:
+        moved = 0
+        for i, camera in enumerate(projected(plan, 24)):
+            view, matrix = ctx.view_at(i / 24), None
+            if cue["at"] <= i / 24 < cue["at"] + cue["duration_s"]:
+                matrix = impact.shake_matrix(ctx.size, i / 24, cue["at"], duration=cue["duration_s"], **cue["options"])
+            for u, v in [(0, 0), (1, 0), (0.3, 0.8), (1, 1)]:
+                x, y = view.point(u, v)
+                if matrix is not None:
+                    x, y, moved = matrix[0, 0] * x + matrix[0, 2], matrix[1, 1] * y + matrix[1, 2], moved + 1
+                assert camera(u, v) == pytest.approx((x, y), abs=info["max_projection_error_px"] + 1e-3)
+    assert moved and any("roll" in key for key in plan["shots"][0]["keys"]) and "reduced" not in info
+
+
+def test_named_reductions_are_exported_and_listed(tmp_path):
+    from mv_pipeline.encode import write_video
+    path = make(tmp_path)
+    Image.new("RGB", (360, 240), "#803020").save(tmp_path / "other.png")
+    Image.new("L", (360, 240), 200).save(tmp_path / "depth.png")
+    other = read_json(tmp_path / "s.json")
+    other["assets"] = {"base": "other.png", "depth": {"path": "depth.png"}}
+    other["camera"]["parallax_px"] = 10
+    atomic_json(tmp_path / "other.json", other)
+    numpy = pytest.importorskip("numpy")
+    write_video(tmp_path / "clip.mp4", [numpy.zeros((240, 360, 3), numpy.uint8)] * 24, (360, 240), 24, 18, 24)
+    data = read_json(path)
+    data["shots"] = [data["shots"][0], {"spec": "other.json", "start": 0.4, "transition_in": {"type": "xfade", "duration_s": 0.2}},
+                     {"video": {"path": "clip.mp4"}, "start": 0.7}]
+    atomic_json(path, data)
+    dest = tmp_path / "shots.json"
+    for missing in sequence_camera3d.ALLOW:
+        with pytest.raises(PipelineError, match=f"--allow {missing}"):
+            sequence_camera3d.create(path, dest, allow=[kind for kind in sequence_camera3d.ALLOW if kind != missing])
+    code, info, err = run_cli("fx", "timeline", "camera3d", path, "--out", dest, "--allow", "overlap", "images", "video", "depth")
+    assert code == 0, err
+    assert [(r["kind"], r["shot"]) for r in info["reduced"]] == [("overlap", 1), ("images", 1), ("video", 2), ("depth", 1)]
+    assert [s["file"] for s in info["sources"]] == ["base.png", "other.png", "clip.mp4"]
+    plan = read_json(dest)
+    assert [s["until"] for s in plan["shots"]] == pytest.approx([10 / 24, 17 / 24, 1])            # xfade は入ってくるショットの始まりで切り替わる
+    projected(plan, 24)
+    write_video(tmp_path / "clip.mp4", [numpy.zeros((90, 160, 3), numpy.uint8)] * 24, (160, 90), 24, 18, 24)
+    with pytest.raises(PipelineError, match="大きさ"):
+        sequence_camera3d.build(load_timeline(path), allow=sequence_camera3d.ALLOW)
+
+
 @pytest.mark.parametrize("options", [
     {"frame0": float("nan")}, {"motion_fps": 0}, {"height_m": -1}, {"focal_px": float("inf")},
     {"focal_px": 1e308, "height_m": 3.0}, {"motion_fps": 1e308, "frame0": 1e308},

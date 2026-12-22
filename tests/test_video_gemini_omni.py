@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+import http.client
 import http.server
 import importlib.util
 import io
@@ -140,7 +142,7 @@ def test_run_one_uri_download_and_foreign_host_rejection(tmp_path):
                 "usage": {"total_tokens": 500},
             }
             return _FakeResp(json.dumps(body).encode("utf-8"))
-        return _FakeResp(fake_mp4)
+        return _FakeResp(fake_mp4 if req.full_url.endswith("alt=media") else b'{"state":"ACTIVE"}')
 
     res = MOD.run_one(
         out_mp4=out,
@@ -153,8 +155,8 @@ def test_run_one_uri_download_and_foreign_host_rejection(tmp_path):
     assert res["status"] == "ok"
     assert out.read_bytes() == fake_mp4
     assert res["bytes"] == len(fake_mp4)
-    assert len(seen_urls) == 2
-    assert seen_urls[1][1].endswith("alt=media")
+    assert [url.rpartition("/v1beta/")[2] for _, url, _ in seen_urls] == ["interactions", "files/vid123", "files/vid123:download?alt=media"]
+    assert {key for _, _, key in seen_urls} == {"DUMMY-KEY"}
     assert out.with_suffix(".result.json").exists()
     assert out.with_suffix(".response_raw.json").exists()
 
@@ -241,7 +243,7 @@ def test_transient_503_retries_and_succeeds(tmp_path):
     assert MOD._strip_large_base64({"data": "A" * 300})["data"].startswith("<omitted base64")
 
 
-def test_run_manifest_skips_existing_and_aborts_after_fatal(tmp_path, monkeypatch):
+def test_run_manifest_checks_existing_and_aborts_after_fatal(tmp_path, monkeypatch):
     img = tmp_path / "start.png"
     _write_tiny_png(img)
     out_dir = tmp_path / "clips"
@@ -254,10 +256,16 @@ def test_run_manifest_skips_existing_and_aborts_after_fatal(tmp_path, monkeypatc
             {"id": "V01", "image": "start.png", "prompt": "skip me"},
             {"id": "V02", "image": "start.png", "prompt": "trigger fatal"},
             {"id": "V03", "image": "start.png", "prompt": "should abort"},
+            {"id": "V04", "image": "start.png", "prompt": "no record"},
         ]),
         encoding="utf-8",
     )
 
+    # V01 は同じ依頼の記録あり、V04 は記録の無い動画
+    record = MOD.request_record(*MOD.build_payload(prompt="skip me", image_path=img), False)
+    MOD.ext.write_json(out_dir / "V01.result.json", {"status": "ok", "request": record, "request_sha256": MOD.ext.fingerprint(record),
+                                                     "sha256": hashlib.sha256(b"already-here").hexdigest()})
+    (out_dir / "V04.mp4").write_bytes(b"unknown")
     called = []
 
     def _fake_run_one(**kwargs):
@@ -272,7 +280,7 @@ def test_run_manifest_skips_existing_and_aborts_after_fatal(tmp_path, monkeypatc
         stagger_s=0.0,
         allow_send=True,
     )
-    assert [r["status"] for r in results] == ["skipped_existing", "failed", "aborted_fatal"]
+    assert [r["status"] for r in results] == ["skipped_existing", "failed", "aborted_fatal", "aborted_fatal"]
     assert called == ["V02.mp4"]
 
 
@@ -283,15 +291,15 @@ def test_get_retry_reuses_the_accepted_generation(tmp_path):
         seen.append((req.get_method(), req.full_url))
         if req.get_method() == "POST":
             return _FakeResp(b'{"output_video":{"uri":"files/job1"}}')
-        if len(seen) == 2:
+        if len(seen) == 3:
             raise urllib.error.HTTPError(req.full_url, 503, "busy", {}, io.BytesIO(b"busy"))
-        return _FakeResp(b"mp4-body")
+        return _FakeResp(b"mp4-body" if req.full_url.endswith("alt=media") else b'{"state":"ACTIVE"}')
 
     result = MOD.run_one(out_mp4=tmp_path / "clip.mp4", prompt="test", allow_send=True, api_key="TEST",
                          opener=opener, retries=1, sleep_fn=lambda _: None)
     assert result["status"] == "ok"
-    assert [method for method, _ in seen] == ["POST", "GET", "GET"]
-    assert seen[1] == seen[2]
+    assert [method for method, _ in seen] == ["POST", "GET", "GET", "GET"]
+    assert seen[2] == seen[3]
 
 
 @pytest.mark.parametrize("failure", ["invalid_json", "write", "lost_response", "empty_download"])
@@ -306,6 +314,8 @@ def test_post_is_not_repeated_on_an_uncertain_or_local_failure(tmp_path, monkeyp
             raise TimeoutError()
         if req.get_method() == "POST":
             return _FakeResp(b'{"output_video":{"uri":"files/job2"}}')
+        if not req.full_url.endswith("alt=media"):
+            return _FakeResp(b'{"state":"ACTIVE"}')
         return _FakeResp(b"" if failure == "empty_download" else b"video")
 
     out = tmp_path / "job.mp4"
@@ -398,3 +408,226 @@ def test_manifest_honors_explicit_store_in_dry_run(tmp_path, capsys):
     for flags, expected in [([], False), (["--store"], True)]:
         assert MOD.main(args + flags) == 0
         assert json.loads(capsys.readouterr().out)[0]["store"] is expected
+
+
+# ---- 照合・再開・予算 ------------------------------------------------------------------------------
+
+DATA = base64.b64encode(b"first-video").decode("ascii")
+
+
+def _inline(data=DATA, **extra):
+    return _FakeResp(json.dumps({"id": "job-1", "status": "completed", "output_video": {"data": data},
+                                 "usage": {"total_input_tokens": 10, "total_output_tokens": 40, "total_tokens": 50}, **extra}).encode())
+
+
+def _checked(out, opener, **kwargs):
+    options = dict(prompt="wind", allow_send=True, api_key="TEST", opener=opener, sleep_fn=lambda _: None)
+    return MOD.run_checked(out_mp4=out, **{**options, **kwargs})
+
+
+def _never(req, timeout):
+    pytest.fail("送信してはいけない")
+
+
+def test_same_request_is_reused_and_a_changed_one_waits_for_an_explicit_choice(tmp_path):
+    out = tmp_path / "clip.mp4"
+    assert _checked(out, lambda req, timeout: _inline())["status"] == "ok"
+    assert _checked(out, _never)["status"] == "skipped_existing"
+    # 届け方の違いは絵を変えないので、同じ依頼として扱う
+    assert _checked(out, _never, delivery="inline", store=True)["status"] == "skipped_existing"
+
+    changed = _checked(out, _never, prompt="storm", duration="7s")
+    assert changed["status"] == "changed_existing" and "指示文・出力設定" in changed["reason"]
+    assert out.read_bytes() == b"first-video"
+
+    again = base64.b64encode(b"second-video").decode("ascii")
+    made = _checked(out, lambda req, timeout: _inline(again), prompt="storm", duration="7s", regenerate_changed=True)
+    assert made["status"] == "ok" and out.read_bytes() == b"second-video"
+    assert (tmp_path / made["archived_previous"]).read_bytes() == b"first-video"
+    assert json.loads((tmp_path / "history/clip_001.result.json").read_text(encoding="utf-8"))["sha256"] == hashlib.sha256(b"first-video").hexdigest()
+
+
+def test_unrecorded_or_edited_video_is_not_silently_used(tmp_path):
+    out = tmp_path / "clip.mp4"
+    out.write_bytes(b"old")
+    stopped = _checked(out, _never, regenerate_changed=True)
+    assert stopped["status"] == "unverified_existing" and "--adopt-existing" in stopped["error"]
+    assert _checked(out, _never, adopt_existing=True)["status"] == "adopted_existing"
+    assert _checked(out, _never)["status"] == "skipped_existing"
+    out.write_bytes(b"edited")
+    assert "中身が変わって" in _checked(out, _never)["reason"]
+
+
+def test_failed_regeneration_keeps_the_previous_video_and_record(tmp_path):
+    out = tmp_path / "clip.mp4"
+    _checked(out, lambda req, timeout: _inline())
+    record = out.with_suffix(".result.json").read_bytes()
+    failed = _checked(out, lambda req, timeout: _FakeResp(b'{"id":"x","status":"failed","errors":[{"message":"bad"}]}'), force=True)
+    assert failed["status"] == "failed" and "bad" in failed["error"]
+    assert out.read_bytes() == b"first-video" and out.with_suffix(".result.json").read_bytes() == record
+
+
+def test_background_job_resumes_without_a_second_post(tmp_path):
+    out, seen = tmp_path / "clip.mp4", []
+    options = dict(background=True, store=True)
+
+    def accept(req, timeout):
+        seen.append((req.get_method(), json.loads(req.data)["background"], req.get_header("Api-revision")))
+        return _FakeResp(b'{"id":"job/1","status":"in_progress"}')
+
+    assert _checked(out, accept, wait=False, **options)["status"] == "submitted"
+    assert seen == [("POST", True, MOD.gc.API_REVISION)]
+
+    def still(req, timeout):
+        assert req.get_method() == "GET" and req.full_url.endswith("/interactions/job%2F1")
+        return _FakeResp(b'{"id":"job/1","status":"in_progress"}')
+
+    ticks = iter(range(0, 10_000, 100))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(MOD.time, "monotonic", lambda: float(next(ticks)))
+        assert _checked(out, still, poll_timeout_s=250, **options)["status"] == "pending"
+    assert out.with_suffix(".job.json").exists()
+
+    done = _checked(out, lambda req, timeout: _inline() if req.get_method() == "GET" else _never(req, timeout), **options)
+    assert done["status"] == "ok" and out.read_bytes() == b"first-video"
+    assert not out.with_suffix(".job.json").exists()
+
+
+def test_download_failure_resumes_from_the_saved_response(tmp_path):
+    out = tmp_path / "clip.mp4"
+
+    def broken_download(req, timeout):
+        if req.get_method() == "POST":
+            return _FakeResp(b'{"status":"completed","output_video":{"uri":"files/v1"}}')
+        raise urllib.error.HTTPError(req.full_url, 500, "down", {}, io.BytesIO(b"down"))
+
+    assert _checked(out, broken_download, retries=0)["status"] == "failed"
+    states = iter([b'{"state":"PROCESSING"}', b'{"state":"ACTIVE"}', b"video"])
+
+    def later(req, timeout):
+        assert req.get_method() == "GET"
+        return _FakeResp(next(states))
+
+    assert _checked(out, later)["status"] == "ok" and out.read_bytes() == b"video"
+
+
+def test_uncertain_post_blocks_the_rerun_until_force(tmp_path):
+    out, posts = tmp_path / "clip.mp4", []
+
+    def lost(req, timeout):
+        posts.append(1)
+        raise TimeoutError
+
+    assert _checked(out, lost)["uncertain"] is True and posts == [1]
+    assert _checked(out, _never)["status"] == "uncertain"
+    assert _checked(out, _never, prompt="other")["status"] == "uncertain"
+    assert _checked(out, lambda req, timeout: _inline(), force=True)["status"] == "ok"
+
+
+def test_server_error_on_the_paid_post_is_not_repeated_but_refused_connection_is(tmp_path):
+    posts = []
+
+    def crash(req, timeout):
+        posts.append(1)
+        raise urllib.error.HTTPError(req.full_url, 500, "crash", {}, io.BytesIO(b"crash"))
+
+    assert _checked(tmp_path / "a.mp4", crash)["uncertain"] is True and posts == [1]
+
+    def refused_once(req, timeout):
+        posts.append(1)
+        if len(posts) == 2:
+            raise urllib.error.URLError(ConnectionRefusedError())
+        return _inline()
+
+    assert _checked(tmp_path / "b.mp4", refused_once)["status"] == "ok" and len(posts) == 3
+
+
+@pytest.mark.parametrize("cut", [False, True])
+def test_http_408_and_a_cut_body_are_unknown(tmp_path, cut):
+    budget = MOD.ext.Budget(max_calls=1)
+
+    class Cut(_FakeResp):
+        def read(self):
+            raise http.client.IncompleteRead(b"{", 100)
+
+    def opener(req, timeout):
+        if cut:
+            return Cut(b"")
+        raise urllib.error.HTTPError(req.full_url, 408, "x", {}, io.BytesIO(b"{}"))
+
+    out = tmp_path / "clip.mp4"
+    assert _checked(out, opener, budget=budget)["uncertain"] is True and budget.totals()["calls"] == 1
+    assert _checked(out, _never, budget=budget)["status"] == "uncertain"
+    # 上限で送れないときは、--force でも前の控えを捨てない
+    assert _checked(out, _never, budget=budget, force=True)["status"] == "budget_exceeded"
+    assert _checked(out, _never, budget=budget)["status"] == "uncertain"
+
+
+def test_resume_records_the_usage_in_the_same_ledger_only(tmp_path):
+    out, ledger = tmp_path / "clip.mp4", MOD.ext.Budget(tmp_path / "ledger.sqlite")
+    options = dict(background=True, store=True)
+    _checked(out, lambda req, timeout: _FakeResp(b'{"id":"j","status":"in_progress"}'), wait=False, budget=ledger, **options)
+    assert "同じ --ledger" in _checked(out, _never, budget=MOD.ext.Budget(), **options)["error"]
+    assert _checked(out, lambda req, timeout: _inline(), budget=ledger, **options)["status"] == "ok"
+    assert ledger.totals()["calls"] == 1 and ledger.totals()["tokens"] == 50
+    ledger.close()
+
+
+def test_token_limit_stops_parallel_sends_without_an_estimate(tmp_path):
+    manifest = tmp_path / "jobs.json"
+    manifest.write_text(json.dumps([dict(id=str(n), prompt="wind") for n in range(4)]))
+    posts, sending, second, turn = [], threading.Event(), threading.Event(), threading.Lock()
+
+    def slow(req, timeout):
+        posts.append(1)
+        sending.set()
+        assert second.wait(10)
+        return _inline()
+
+    class Budget(MOD.ext.Budget):
+        def reserve(self, **kwargs):
+            if not turn.acquire(blocking=False):
+                assert sending.wait(10)                  # 1 件目が送信中のところへ 2 件目が来る
+            try:
+                return super().reserve(**kwargs)
+            except MOD.ext.BudgetExceeded:
+                second.set()
+                raise
+
+    results = MOD.run_manifest(manifest_path=manifest, out_dir=tmp_path / "clips", workers=2, stagger_s=0, allow_send=True,
+                               api_key="TEST", opener=slow, budget=Budget(max_tokens=1000))
+    assert len(posts) == 1 and sorted(r["status"] for r in results) == ["aborted_fatal", "aborted_fatal", "budget_exceeded", "ok"]
+
+
+def test_budget_stops_the_rest_of_a_manifest(tmp_path):
+    manifest = tmp_path / "jobs.json"
+    manifest.write_text(json.dumps([dict(id=str(n), prompt="wind") for n in range(4)]))
+    budget = MOD.ext.Budget(tmp_path / "ledger.sqlite", max_calls=2)
+    results = MOD.run_manifest(manifest_path=manifest, out_dir=tmp_path / "clips", workers=1, stagger_s=0, allow_send=True,
+                               api_key="TEST", opener=lambda req, timeout: _inline(), budget=budget)
+    assert [r["status"] for r in results] == ["ok", "ok", "budget_exceeded", "aborted_fatal"]
+    assert budget.totals()["tokens"] == 100 and budget.totals()["seconds"] == 10
+    budget.close()
+
+
+@pytest.mark.parametrize("options,message", [
+    (dict(duration="16s"), "3..15"), (dict(duration="2s"), "3..15"), (dict(aspect_ratio="1:1"), "aspect_ratio"),
+    (dict(resolution="540p"), "resolution"), (dict(background=True), "--store"),
+])
+def test_official_limits_stop_before_sending(options, message):
+    with pytest.raises(ValueError, match=message):
+        MOD.build_payload(prompt="wind", **options)
+
+
+def test_two_frames_references_and_portrait_resize(tmp_path):
+    Image = pytest.importorskip("PIL.Image")
+    img = tmp_path / "tall.png"
+    Image.new("RGB", (2160, 3840)).save(img)
+    with pytest.raises(ValueError, match=r"3\.\.10"):
+        MOD.build_payload(prompt="wind", image_path=img, end_image_path=img, duration="12s")
+    with pytest.raises(ValueError, match="6 枚"):
+        MOD.build_payload(prompt="wind", reference_paths=[img] * 7)
+    payload, meta = MOD.build_payload(prompt="wind", reference_paths=[img], resize_1080p=True)
+    assert payload["generation_config"] == {"video_config": {"task": "reference_to_video"}} and meta[0]["role"] == "reference"
+    with Image.open(io.BytesIO(base64.b64decode(payload["input"][0]["data"]))) as small:
+        assert small.size == (1080, 1920)

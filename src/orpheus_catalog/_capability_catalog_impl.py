@@ -25,8 +25,7 @@ MACHINE_READABLE_PARAMETER_STATUS = {"schema", "cli"}
 TOOL_RESOLUTION = {
     "ffmpeg": {"resolution": "override-or-bundled-or-path", "environment": "ORPHEUS_FFMPEG",
                "required_on_path": False, "bundled_by": "imageio-ffmpeg"},
-    "ffprobe": {"resolution": "env-or-path-or-bundled", "environment": "ORPHEUS_FFPROBE",
-                "required_on_path": False, "bundled_by": "remotion"},
+    "ffprobe": {"resolution": "optional-override", "environment": "ORPHEUS_FFPROBE", "required_on_path": False, "required": False},
     "node": {"resolution": "env-or-path", "environment": "ORPHEUS_NODE", "required_on_path": False},
     "remotion": {"resolution": "project-dependency", "required_on_path": False},
     "remotion-ffmpeg": {"resolution": "project-dependency", "required_on_path": False, "bundled_by": "remotion"},
@@ -85,9 +84,17 @@ MV_OVERRIDES = {
                   "aliases": ["リリックモーション", "歌詞を一文字ずつ動かす", "文字別の時刻", "縦書き", "歌詞アニメーション", "キネティックタイポグラフィ",
                               "lyric motion", "文字の動き", "文字を弾ませる", "歌詞を動かす", "歌詞の再配置", "顔を避ける", "文字と顔の重なり",
                               "歌詞の出方", "字幕の出方", "歌詞の入りと消え方"]},
+    "lyrics": {"domain": "text", "maturity": "experimental", "docs": "docs/lyrics.md",
+               "aliases": ["歌詞の形式の変換", "歌詞JSONの変換", "拡張LRC", "ASS字幕", "カラオケ字幕", "karaoke", "enhanced LRC", "デュエット",
+                           "ハモリの歌詞", "別パートの歌詞をまとめる"]},
     "lipsync": {"domain": "2d", "maturity": "experimental", "docs": "docs/lipsync.md",
                   "aliases": ["リップシンク", "歌唱", "口パク", "口形", "発音", "母音", "viseme", "lip sync", "歌声に合わせて口を動かす",
-                              "動く顔に口を追従", "口の位置", "mouth track"]},
+                              "動く顔に口を追従", "口の位置", "mouth track", "口の絵を差し替える", "口のスプライト"]},
+    "mouth-track": {"domain": "2d", "maturity": "experimental", "docs": "docs/lipsync.md",
+                    "aliases": ["口の位置を追う", "口の追跡", "動画の口の座標", "口の印を追う", "mouth tracking"]},
+    "rebase-storyboard": {"domain": "2d", "maturity": "experimental", "docs": "docs/runbook.md",
+                          "aliases": ["絵コンテの付け替え", "歌詞を直したら絵コンテが使えない", "analysis_sha256 の更新", "絵コンテのハッシュ更新",
+                                      "歌詞の変更を絵コンテに反映"]},
     "workflow": {"domain": "workflow", "maturity": "stable", "docs": "docs/workflow.md",
                  "aliases": ["工程計画", "制作計画", "完了確認", "何をすればよい"]},
     "run-adapter": {"domain": "integration", "maturity": "stable", "docs": "docs/adapters.md",
@@ -103,7 +110,7 @@ MV_OVERRIDES = {
     "inspect": {"domain": "quality", "maturity": "experimental", "docs": "docs/inspect.md",
                 "aliases": ["動画の破綻", "異常検出", "検品", "衣装の崩れ", "動きの不連続"]},
     "handoff": {"domain": "quality", "maturity": "experimental", "docs": "docs/handoff.md",
-                "aliases": ["受け渡し画像の検査", "指定範囲外を変えない", "画像修正の確認", "マスク編集", "外部画像生成"]},
+                "aliases": ["受け渡し画像の検査", "指定範囲外を変えない", "画像修正の確認", "マスク編集", "外部画像生成", "外部動画生成"]},
     "sheet": {"domain": "quality", "maturity": "experimental", "docs": "docs/sheet.md",
               "aliases": ["コンタクトシート", "コマを並べる", "比較画像"]},
     "deliver": {"domain": "delivery", "maturity": "experimental", "docs": "docs/deliver.md",
@@ -120,6 +127,11 @@ MV_COMMAND_OVERRIDES = {
     ("story", "check"): {"aliases": ["演出制限", "演出の制限を確認", "許可外のカメラと効果を確認"]},
     ("story", "plan"): {"aliases": ["配役と参照画像", "配役の固定", "演出の許可範囲", "参照画像の割当"]},
     ("story", "prepare"): {"aliases": ["台本から下書き", "台本から字幕配置見本", "story 初稿"]},
+    ("story", "harmony"): {"aliases": ["コード進行", "コード進行の推定", "転回形", "転調", "転調の候補", "セブンスコード", "楽曲構成の名前", "サビの推定"]},
+    ("story", "migrate"): {"aliases": ["台帳の形式を変換", "台帳の起動", "台帳を差分で保存"]},
+    ("story", "verify"): {"aliases": ["台帳の検証", "台帳の履歴を確認", "台帳の破損を調べる"]},
+    ("story", "branch"): {"aliases": ["台帳の分岐", "世界設定の別案"]},
+    ("story", "merge"): {"aliases": ["台帳の合流", "3方向マージ", "世界設定の衝突", "古い提案を最新版に合わせる"]},
     ("story", "compile"): {"aliases": ["絵コンテ変換", "絵コンテをタイムラインに変換", "振付の移植", "振付ジョブ", "story to fx"]},
     ("story", "refine"): {"aliases": ["同じ絵の連続静止", "絵コンテの見直し", "演出意図の反映", "歌詞と原画の対応"]},
     ("story", "kanji"): {"aliases": ["漢字変換", "漢字候補", "歌詞の表記揺れ", "同音異義語", "かな漢字変換", "誤変換の検出"]},
@@ -127,6 +139,8 @@ MV_COMMAND_OVERRIDES = {
     ("fx", "demo"): {"aliases": ["FXのデモ素材"]},
     ("dance", "demo"): {"aliases": ["ダンスのデモ"]},
     ("gate", "demo"): {"aliases": ["gateのデモ"]},
+    ("gate", "detect"): {"aliases": ["外部の顔検出器をつなぐ", "検出結果を顔の枠に変換"]},
+    ("gate", "track"): {"aliases": ["枠を追跡", "動画の中の物を追う", "追跡して揺れを測る"]},
     ("gate", "faces"): {"aliases": ["顔の見切れ", "指定した枠が切れる", "背景の顔を残す"]},
     ("gate", "flashes"): {"aliases": ["完成動画の明滅を調べる", "全画面の明滅", "明滅を数える"]},
     ("inspect", "demo"): {"aliases": ["検品のデモ"]},
@@ -134,7 +148,8 @@ MV_COMMAND_OVERRIDES = {
         "summary": "一定 fps の動画でカット位置と各ショット中央をコマ番号・秒で出します。元の寸法・色タグも確認でき、結果は mv sheet --cuts に渡せます。",
         "aliases": ["動画のカット境界抽出", "ショットの中央コマ", "フレーム差分でカット割りを検出",
                     "カットの位置を出す", "カット位置を調べる", "カット点を検出", "カットの秒数を調べる", "カットが切り替わる",
-                    "動画の切り替わり", "シーンの切り替わり", "カットが変わる時刻", "動画の色タグを確認", "色タグを確認", "色空間タグを調べる"],
+                    "動画の切り替わり", "シーンの切り替わり", "カットが変わる時刻", "動画の色タグを確認", "色タグを確認", "色空間タグを調べる",
+                    "クロスフェードを見つける"],
     },
     ("sheet",): {
         "summary": "動画の各カットの中央や指定時刻のコマを並べます。--cuts auto --guides で座標目盛りも重ねられます。",
@@ -161,6 +176,13 @@ MV_COMMAND_OVERRIDES = {
         "aliases": ["自分の動画を検品する", "検品の設定を書く", "inspect.json を作る", "カットを渡して検品する",
                     "設定画と照らして検品する"],
     },
+    ("inspect", "repair"): {
+        "summary": "検品の修正計画から、部分だけ直した別の動画か dance の設定の写しを作ります。既定は計画の表示だけで、--apply で書きます。",
+        "aliases": ["修正計画を実行する", "壊れたコマを差し替える", "壊れたコマを補間する", "重複コマを間引く", "直したコマを動画に戻す"],
+    },
+    ("archive", "upload"): {"aliases": ["Driveへ直接アップロード", "同期アプリなしで退避", "アップロードを再開"]},
+    ("archive", "fetch"): {"aliases": ["Driveからダウンロード", "退避先から取り戻す"]},
+    ("archive", "seal"): {"aliases": ["退避を暗号化", "バックアップの暗号化"]},
     ("handoff", "request"): {
         "aliases": ["画像編集の依頼の束", "マスク編集の準備", "ナノバナナ依頼作成", "送らずに束を書く"],
     },
@@ -168,7 +190,31 @@ MV_COMMAND_OVERRIDES = {
         "aliases": ["外部画像アダプタ実行", "ナノバナナ接続", "Nano Banana 3", "マスク編集を実行"],
     },
     ("handoff", "unpack"): {
-        "aliases": ["レイヤー分解の受け取り", "切り抜きの受け取り", "背景の板を作る", "透過マスクを展開"],
+        "aliases": ["レイヤー分解の受け取り", "切り抜きの受け取り", "背景の板を作る", "透過マスクを展開", "深度のカラーマップ"],
+    },
+    ("handoff", "register"): {
+        "summary": "受け取った画像や動画を、assets.json・世界の台帳の入力・fx ショットの設定へ登録します。",
+        "aliases": ["生成した画像を登録", "assets.json に足す", "世界の台帳に素材を足す", "fx ショットに深度とマスクを入れる"],
+    },
+    ("audio", "beats"): {
+        "summary": "テンポや拍子が途中で変わる曲の拍を1つずつ追い、拍と小節の頭の時刻を推定します。",
+        "aliases": ["テンポが変わる曲", "可変テンポ", "変拍子", "3拍子", "テンポの揺れ", "演奏の拍を追う"],
+    },
+    ("audio", "compare"): {
+        "summary": "推定した拍・打点・区間・歌い出しを、人が付けた正解の時刻と比べ、一致した数とずれを出します。合否は決めません。",
+        "aliases": ["正解の時刻と比べる", "推定のずれを測る", "ラベルとの照合"],
+    },
+    ("audio", "drive"): {
+        "summary": "音の特徴量や打点から、どの設定の欄にも使える時刻と値の並びを作ります。",
+        "aliases": ["音で動かす値", "音に合わせた動きのキー", "駆動曲線", "オーディオリアクティブ"],
+    },
+    ("audio", "structure"): {
+        "summary": "曲の調・和音・区間の変わり目を推定します。区間にサビなどの名前は付けません。",
+        "aliases": ["曲の調", "キーの推定", "和音の推定", "曲の区間", "曲の構成"],
+    },
+    ("audio", "wav"): {
+        "summary": "圧縮音源や動画の音を、PCM の WAV に直します。",
+        "aliases": ["WAVに変換", "M4AをWAVに", "MP3をWAVに", "音源の形式を変える"],
     },
     ("audio", "end"): {
         "summary": "音量が基準を超える最後の区間と、その後のデジタル無音の長さを測ります。",
@@ -177,7 +223,8 @@ MV_COMMAND_OVERRIDES = {
     },
     ("audio", "features"): {
         "summary": "各コマの低音・中音・高音の強さ、音量、音の立ち上がりを求めます。",
-        "aliases": ["低音の強さ", "ベースの強さ", "フレームごとの音量", "周波数帯ごとの音量", "音の特徴量", "音量の推移", "帯域別の音量"],
+        "aliases": ["低音の強さ", "ベースの強さ", "フレームごとの音量", "周波数帯ごとの音量", "音の特徴量", "音量の推移", "帯域別の音量",
+                    "低音と高音の変化", "声の高さの推移", "スペクトルの変化"],
     },
     ("audio", "grid"): {
         "summary": "一定のテンポを仮定し、拍と小節の頭が来る時刻や、実際の音とのずれを推定します。",
@@ -209,6 +256,14 @@ MV_COMMAND_OVERRIDES = {
         "summary": "描画済みの区間を順に連結し、音声を付けた MP4 を作ります。",
         "aliases": ["BGMを付ける", "BGMを重ねる", "映像と音声を結合", "再エンコードせずにつなぐ", "再圧縮せずに結合"],
     },
+    ("deliver", "kit"): {
+        "summary": "動画・サムネイル・字幕・題名と説明を公開用の一式にまとめ、公開先の決まりと照らします。送信はしません。",
+        "aliases": ["YouTubeの公開準備", "公開用にまとめる", "投稿の準備", "サムネイルと概要欄を確認"],
+    },
+    ("deliver", "kit-check"): {
+        "summary": "公開用の一式が、作ったときと同じで、公開先の決まりに合うかをもう一度確かめます。",
+        "aliases": ["公開前の最終確認", "投稿前の確認"],
+    },
     ("fx", "clips"): {
         "summary": "正しい BT.601 / BT.709 行列の SDR 背景動画は fx timeline で直接読めます。規格を揃える必要がある場合だけ normalize_bt709 で再符号化します。揺れ止め・色合わせも可能です。",
         "aliases": ["色タグを揃える", "色タグをそろえる", "色タグの統一", "色空間タグを統一", "BT709に統一", "fpsを揃える", "normalize_bt709",
@@ -218,6 +273,17 @@ MV_COMMAND_OVERRIDES = {
     ("fx", "compare"): {
         "summary": "基準の動画と描画済みの 4 通りの演出を一画面に並べた動画を作ります。",
         "aliases": ["4パターンの比較", "演出を見比べる", "基準動画と比較", "動画を比較", "動画の見比べ"],
+    },
+    ("fx", "encoders"): {
+        "summary": "この PC の FFmpeg で、書き出しの形式（HEVC・AV1・ProRes・DNxHR・10 bit・HDR の入れ物・EXR）とハードウェアの符号化が使えるかを、小さな絵を実際に符号化して確かめます。",
+        "aliases": ["ハードウェアエンコード", "GPUで書き出し", "NVENC", "AMF", "QuickSync", "ProRes", "10bit", "HDR", "書き出しの形式", "使えるエンコーダー"],
+        "docs": "docs/fx-options.md",
+    },
+    ("fx", "mix"): {
+        "summary": "複数の音声を 1 本に混ぜます。音量の折れ線、ほかの音が鳴る間だけ下げるダッキング、EQ、圧縮、響き、LUFS への大きさ合わせができます。",
+        "aliases": ["音声ミックス", "音を混ぜる", "複数の音声を重ねる", "ダッキング", "BGMを下げる", "ラウドネス", "LUFS", "音量をそろえる", "音量キーフレーム",
+                    "イコライザー", "リミッター"],
+        "docs": "docs/fx-options.md",
     },
     ("fx", "masks"): {
         "summary": "アルファ画像や多角形、GrabCut などの指定から切り抜き用のマスクを作ります。",
@@ -320,6 +386,11 @@ class _ModelOverride(TypedDict, total=False):
 
 MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
     ("story", "refine"): {"network": "never", "external_process": "never"},
+    ("story", "migrate"): {"network": "never", "external_process": "never"},
+    ("story", "verify"): {"network": "never", "external_process": "never"},
+    ("story", "branch"): {"network": "never", "external_process": "never"},
+    ("story", "merge"): {"network": "never", "external_process": "never"},
+    ("story", "harmony"): {"network": "never", "external_process": "never"},
     ("story", "kanji"): {"network": "never", "external_process": "never",
                          "network_note": "拡張候補を使う場合だけ japanese extra を事前に導入。原稿と辞書は端末で照合する"},
     ("story", "apply-kanji"): {"network": "never", "external_process": "never"},
@@ -329,19 +400,21 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
                 "external_process_note": "音源の正規化と切り出しでFFmpegを起動する"},
     ("render",): {"external_process": "always", "tools": ["node", "remotion", "ffmpeg"]},
     ("preview",): {"external_process": "always", "tools": ["node", "remotion", "browser", "ffmpeg"]},
-    ("verify",): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
+    ("verify",): {"external_process": "always", "tools": ["ffmpeg"]},
     ("run-adapter",): {
         "network": "recipe-defined", "external_process": "always", "tools": ["configured-adapter"],
         "network_note": "argvで指定した同期器・分離器の実装と設定次第。未キャッシュ重みを取得する実装もあり得る",
         "external_process_note": "ユーザーが確認したargvの外部プログラムを起動する",
     },
-    ("workflow", "check"): {"external_process": "opt-in", "tools": ["ffmpeg", "ffprobe"],
+    ("workflow", "check"): {"external_process": "opt-in", "tools": ["ffmpeg"],
                             "external_process_note": "gate設定などを渡した場合に検査用プロセスを使う"},
     ("fx", "render"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("fx", "stills"): {"external_process": "opt-in", "tools": ["ffmpeg"],
                         "external_process_note": "参照動画など動画入力を読む場合に使う"},
     ("fx", "compare"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("fx", "clips"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("fx", "encoders"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("fx", "mix"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("fx", "legacy"): {
         "network": "recipe-defined", "external_process": "always", "tools": ["configured-renderer"],
         "network_note": "外部レンダラーの実装と設定次第",
@@ -362,32 +435,44 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
     ("inspect", "cuts"): {"external_process": "always", "tools": ["ffmpeg"],
                           "external_process_note": "最初の映像のコマ時刻と画素を FFmpeg で読む"},
     ("inspect", "check"): {
-        "network": "opt-in", "external_process": "always", "tools": ["ffmpeg", "optional-vlm-adapter"],
-        "network_note": "--vlmと--allow-sendを明示した場合だけ、設定がsends_data=trueのVLMアダプターが送信できる",
-        "external_process_note": "動画の復号にFFmpegを使い、--vlm指定時は外部VLMアダプターも起動する",
+        "network": "opt-in", "external_process": "always", "tools": ["ffmpeg", "optional-vlm-adapter", "optional-segmenter"],
+        "network_note": "--vlmか--segmenterと--allow-sendを明示した場合だけ、設定がsends_data=trueの外部プログラムが送信できる",
+        "external_process_note": "動画の復号にFFmpegを使い、--vlm・--segmenter指定時はその外部プログラムも起動する",
+    },
+    ("inspect", "repair"): {
+        "network": "opt-in", "external_process": "always", "tools": ["ffmpeg", "optional-repair-program"],
+        "network_note": "--programと--allow-sendを明示した場合だけ、設定がsends_data=trueの外部プログラムが送信できる",
+        "external_process_note": "--applyで動画の復号と書き出しにFFmpegを使い、--program指定時は外部の補間・生成プログラムも起動する",
     },
     ("inspect", "init"): {"external_process": "always", "tools": ["ffmpeg"],
                           "external_process_note": "動画の大きさ・fps・尺を読むのにFFmpegを使う（静止画は読むだけで起動しない）"},
     ("inspect", "recall"): {},                     # 報告と指摘の JSON を読むだけ（送信・外部プロセスなし）
     ("handoff", "request"): {},                    # 依頼の束とマスク PNG を書くだけ（送信・外部プロセスなし）
-    ("handoff", "take"): {},                       # 外部で作った画像を束へ取り込むだけ（送信・外部プロセスなし）
+    ("handoff", "take"): {"external_process": "opt-in", "tools": ["ffmpeg"],
+                          "external_process_note": "動画を取り込むときだけ、大きさと尺を ffprobe で読む"},
     ("handoff", "unpack"): {},                     # layers / cutout の結果を下流素材・確認画像・数値記録へ展開するだけ（送信・外部プロセスなし）
+    ("handoff", "register"): {},                   # 束の出力を写して、指定した JSON に登録するだけ（送信・外部プロセスなし）
     ("handoff", "run"): {
         "network": "opt-in", "external_process": "always", "tools": ["configured-adapter"],
-        "network_note": "設定が sends_data=true の画像アダプターは --allow-send を明示したときだけ外部へ送信できる",
-        "external_process_note": "ユーザーが --adapter で明示した外部画像アダプターを起動する（同じ依頼の有効な控えがあれば起動しない）",
+        "network_note": "設定が sends_data=true の画像・動画アダプターは --allow-send を明示したときだけ外部へ送信できる",
+        "external_process_note": "ユーザーが --adapter で明示した外部アダプターを起動する（同じ依頼の有効な控えがあれば起動しない）",
     },
     ("gate", "flashes"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("gate", "faces"): {"external_process": "opt-in", "tools": ["ffmpeg"],
                         "external_process_note": "動画のショットがあれば、枠を写すために動画を読む"},
-    ("gate", "tail"): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
-    ("sheet",): {"external_process": "opt-in", "tools": ["ffmpeg", "ffprobe"],
+    ("gate", "tail"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("gate", "track"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("gate", "detect"): {"external_process": "always", "tools": ["ffmpeg", "configured-adapter"],
+                         "external_process_note": "利用者が -- の後に書いた検出器を起動する。検出器が送信するかは利用者が選んだプログラムによる"},
+    ("sheet",): {"external_process": "opt-in", "tools": ["ffmpeg"],
                  "external_process_note": "動画入力または並べた動画の出力で使う"},
     ("layer", "render"): {"external_process": "always", "tools": ["node", "remotion", "browser"]},
     ("overlay",): {"external_process": "always", "tools": ["ffmpeg"]},
-    ("deliver", "join"): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
-    ("deliver", "review-copy"): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
-    ("deliver", "split"): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
+    ("deliver", "join"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("deliver", "review-copy"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("deliver", "split"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("deliver", "kit"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("deliver", "kit-check"): {"external_process": "always", "tools": ["ffmpeg"]},
 }
 
 MODEL3D_OVERRIDES: dict[str, _ModelOverride] = {
@@ -422,7 +507,7 @@ MODEL3D_OVERRIDES: dict[str, _ModelOverride] = {
 }
 
 
-from functools import lru_cache as _lru_cache
+from functools import lru_cache as _lru_cache  # noqa: E402
 
 
 @_lru_cache(maxsize=4096)
@@ -548,7 +633,7 @@ def _mv_extras(path: tuple[str, ...]) -> list[str]:
         return ["fx"]
     if path == ("story", "prepare"):
         return ["analysis", "fx"]
-    if path == ("story", "analyze"):
+    if path in (("story", "analyze"), ("story", "harmony")):
         return ["analysis"]
     if path == ("workflow", "prepare"):
         return ["fx"]
@@ -568,8 +653,8 @@ def _mv_extras(path: tuple[str, ...]) -> list[str]:
         return [] if len(path) == 1 or path[1] in {"recall", "init", "cuts"} else ["fx"]
     if top == "gate" and len(path) > 1 and path[1] in {"voice", "notes", "repeat"}:
         return ["analysis"]
-    if top == "gate" and len(path) > 1 and path[1] == "faces":
-        return ["fx"]           # fx の timeline の素材を読んで枠を写す
+    if top == "gate" and len(path) > 1 and path[1] in {"faces", "track", "detect"}:
+        return ["fx"]           # fx の timeline の素材・動画のコマを読む
     if top in {"overlay", "song"}:
         return ["fx"]
     return []

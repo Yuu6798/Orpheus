@@ -456,11 +456,13 @@ def test_gate_check_without_flash_gives_the_result_it_gave_before(tmp_path, monk
     assert "flash" not in read_json(config)                                   # デモの gate.json は flash を書かない（CI の gate smoke も同じ）
     monkeypatch.setattr(flashes, "measure", lambda *args, **kwargs: pytest.fail("flash を書いていないのに明滅を測りました"))
     report, out = gate.run(config)
-    assert list(report) == ["overall", "timeline", "thresholds", "checks"]
+    assert list(report) == ["overall", "timeline", "thresholds", "checks", "coverage"]   # 見ていない検査の一覧は、合否を変えずに載せる
     assert {key: report[key] for key in BEFORE} == BEFORE
     assert sorted(p.name for p in out.iterdir()) == ["gate_report.json", "gate_report.md"]
     assert read_json(out / "gate_report.json") == report
-    assert (out / "gate_report.md").read_text(encoding="utf-8") == BEFORE_MARKDOWN.format(timeline=report["timeline"])
+    page = (out / "gate_report.md").read_text(encoding="utf-8").splitlines(keepends=True)
+    assert [row.split(" | ")[0] for row in page if "| 未記載 |" in row] == ["| 明滅", "| 音の終わり", "| 顔の見切れ", "| 重ねの字と顔", "| 歌詞・明滅と拍"]
+    assert "".join(row for row in page if "| 未記載 |" not in row) == BEFORE_MARKDOWN.format(timeline=report["timeline"])
     code, result, _ = run_cli("gate", "check", config, "--out", tmp_path / "cli")
     assert code == 1 and result["overall"] == "fail"
     assert result["checks"] == [{key: row[key] for key in ("check", "status", "summary")} for row in BEFORE["checks"]]

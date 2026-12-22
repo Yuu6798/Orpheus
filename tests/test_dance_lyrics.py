@@ -331,3 +331,88 @@ def test_timeline_records_layers_sung_and_word_boxes(shot):
 def test_the_demo_text_avoids_the_default_ui_regions(tmp_path):
     data = dancespec.parse_spec(demo._spec(540, 960, 6.0, 24), tmp_path).data
     assert lyrics.prepare(data, None, (540, 960))[1] == []
+
+
+# ---- 折り返し・色の流れ・ルビ（書いたときだけ効く） ---------------------------------------------
+
+def test_new_fields_leave_the_normalized_words_alone(tmp_path):
+    item = {"layer": "band", "text": "AB", "start": 0, "end": 1, "words": [{"text": "A", "t": 0}, {"text": "B"}]}
+    words = parsed(tmp_path, None, [item])["lyrics"]["lines"][0]["words"]
+    assert set(words[0]) == {"text", "t", "accent", "color", "row"}
+
+
+def test_wipe_moves_the_accent_from_left_to_right(tmp_path):
+    words = [{"text": "WWWW", "t": 1.0, "end": 2.0}, {"text": " MMM", "t": 2.0}]
+    style = {"wipe": True, "color": [255, 0, 0], "accent_color": [0, 0, 255], "fade_in_s": 0, "fade_out_s": 0}
+    line = line_of(tmp_path, text="WWWW MMM", words=words, style=style)
+    blue = [np.flatnonzero(painted(line, t)[..., 2].max(0) > 0.05) for t in (1.0, 1.25, 1.75, 2.5)]
+    assert not len(blue[0]) and blue[1].max() < blue[2].max() < blue[3].max()
+    left, _, right, _ = line.words[0]["box_px"]
+    assert blue[1].max() == pytest.approx(left + 0.25 * (right - left), abs=8)  # 斜めの字の端の分
+    # 途中でも、赤と青を合わせた字の範囲は変わらない
+    still = line_of(tmp_path, text="WWWW MMM", words=words, style={**style, "wipe": False})
+    assert bounds(painted(line, 1.5)) == bounds(painted(still, 1.5))
+
+
+def test_word_end_must_follow_its_start(tmp_path):
+    with pytest.raises(PipelineError, match="end は t より後"):
+        parsed(tmp_path, None, [{"layer": "band", "text": "A", "start": 0, "end": 1, "words": [{"text": "A", "t": .5, "end": .5}]}])
+
+
+def test_wrap_keeps_the_size_and_the_words(tmp_path):
+    text = "one two three four five six seven"
+    plain = line_of(tmp_path, text=text, style={"size_px": 180})
+    wrapped = line_of(tmp_path, text=text, style={"size_px": 180, "wrap": "phrase"})
+    assert len({w["row"] for w in wrapped.words}) > 1 and not wrapped.overflow
+    assert "".join(w["text"] for w in wrapped.words).replace(" ", "") == text.replace(" ", "")
+    tall = [w["box_px"][3] - w["box_px"][1] for w in (*plain.words, *wrapped.words)]
+    assert max(tall[1:]) > 1.5 * tall[0]
+    short = line_of(tmp_path, text="AB", style={"size_px": 180, "wrap": "phrase"})
+    assert short.box_px == line_of(tmp_path, text="AB", style={"size_px": 180}).box_px
+
+
+def test_wrapped_words_share_their_time_by_length(tmp_path):
+    line = line_of(tmp_path, text="aaaa bbbb cccc dddd", style={"size_px": 400, "wrap": "phrase", "wipe": True},
+                   words=[{"text": "aaaa bbbb cccc dddd", "t": 1.0, "end": 2.9}])
+    times = [w["t"] for w in line.words]
+    assert len(times) > 1 and times[0] == 1.0 and times == sorted(times) and times[-1] < 2.9
+    with pytest.raises(PipelineError, match="どちらか片方"):
+        line_of(tmp_path, text="ab", words=[{"text": "a"}, {"text": "b", "row": 1}], style={"wrap": "char"})
+
+
+def test_ruby_sits_above_its_word_inside_the_box(tmp_path):
+    words = [{"text": "AB", "t": 1.0, "ruby": "abc"}, {"text": " CD", "t": 1.5}]
+    line = line_of(tmp_path, text="AB CD", words=words)
+    bare = line_of(tmp_path, text="AB CD", words=[{k: v for k, v in w.items() if k != "ruby"} for w in words])
+    ruby = line.runs[-1]
+    assert len(line.runs) == len(bare.runs) + 1 and ruby.word == 0
+    base = min(line.runs[0].y, line.runs[1].y) + line.runs[0].fill.shape[0] / 2
+    assert ruby.y + ruby.fill.shape[0] < base and not line.overflow
+    x0, y0, x1, y1 = line.style["box"]
+    assert line.box_px[1] >= y0 * SIZE[1] - 2 and line.box_px[3] <= y1 * SIZE[1] + 2
+
+
+def test_right_to_left_text_is_refused_instead_of_scrambled(tmp_path):
+    with pytest.raises(PipelineError, match="右から左"):
+        lyrics.layout({"text": "אב", "words": [{"text": "א"}, {"text": "ב"}]}, {"stroke_px": 0, "box": [0, 0, 1, 1]}, {}, None, SIZE)
+
+
+def test_words_of_a_shaped_script_are_drawn_whole_where_pillow_can(tmp_path, monkeypatch):
+    from mv_pipeline import typesetting
+
+    def prepare(*texts):
+        words = [{"text": "ab", "t": 1.0}, {"text": " cd", "t": 1.5}]
+        data = parsed(tmp_path, None, [{"layer": "band", "text": "ab cd", "start": 1, "end": 3, "words": words}])
+        item = data["lyrics"]["lines"][0]
+        item["text"] = "".join(texts)
+        for word, text in zip(item["words"], texts, strict=True):
+            word["text"] = text
+        return lyrics.prepare(data, None, SIZE)[0][0]
+
+    monkeypatch.setattr(typesetting, "has_shaping", lambda: True)
+    assert len(prepare("สวัสดี", " ครับ").words) == 2
+    with pytest.raises(PipelineError, match="右から左"):
+        prepare("א", "ב")
+    monkeypatch.setattr(typesetting, "has_shaping", lambda: False)
+    with pytest.raises(PipelineError, match="タイ文字"):
+        prepare("สวัสดี", " ครับ")

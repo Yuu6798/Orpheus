@@ -97,7 +97,7 @@ uv run python -c "import json, sys; from pathlib import Path; print(json.dumps([
    - `unpacked_layers/unpack_report.json` で順/逆順の再合成差や、背景層の前景外ドリフト・位置ずれを確認する。
    - 先頭の層が不透明な背景と判定されたときに `unpacked_layers/background_plate.png` が出力される。前景の穴だけに補完背景を使い、外側は元の `base.png` の画素を残す。全層が透過パーツのときは、次の設定例から `assets.background` を省く。
    - `unpacked_cutout/cutout_clean.png` は低アルファごみ（既定 `alpha < 16`）を除去済みで、`mv fx masks` の `op: "image"` にそのまま渡せる。
-4. **`fx-shot/0.4` の `assets.background` に渡して描画・比較する**:
+4. **`fx-shot/0.4` の `assets.background` に渡して描画・比較する**（既にある設定へは `uv run mv handoff register pkt_layers --unpacked unpacked_layers --fx-shot spec.json` で書き込める。`pkt_cutout` も同じ）:
    ```json
    {
      "schema_version": "fx-shot/0.4",
@@ -125,7 +125,7 @@ uv run python -c "import json, sys; from pathlib import Path; print(json.dumps([
 
 ## 罠
 
-- **seed を指定できない**: 同じ依頼を再送すると別の絵になる。失敗時は `result.json` と `response_raw.json` の原因を読む前に `--force` で再送しない。
+- **seed を指定できない**: 同じ依頼を再送すると別の絵になる。失敗時は `result.json` と `response_raw.json` の原因を読む前に `--force` で再送しない。枚数の多い制作では、アダプタの `argv` に累計の[上限と台帳](../external-api.md)を足す。
 - **マスク編集の境界外変化**: ハードマスク付きでも境界付近の数百画素がわずかに動くことがある。必ず `mv handoff check --job --restore` を通して範囲外を元絵へ戻す。
 - **透過元絵の `edit`**: 不透明背景へ合成して送るため、範囲内の半透明画素は背景色と混ざる。範囲外の RGBA 4 チャンネルは `--restore` で元絵とビット単位で一致するが、範囲内で元絵が完全透明だった画素は復元時にアルファ 0 へ戻る。
 - **レイヤーの並び順と層名**: 外部エンジンの分解層には名前が付かず、手前→奥・奥→手前の並び順も入力により変わりうる。必ず `layers_preview.png` と `recomposition` の数値を確認する。

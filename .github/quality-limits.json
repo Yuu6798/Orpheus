@@ -1,0 +1,40 @@
+{
+  "ty": {
+    "tests": 555,
+    "tools/model3d/src": 750,
+    "tools/model3d/tests": 167,
+    "tools/terpsichore": 9
+  },
+  "B023": {
+    ".github": 1,
+    "src": 38,
+    "tests": 18,
+    "tools/gpu_job": 3,
+    "tools/model3d": 24,
+    "tools/terpsichore": 4
+  },
+  "B905": {
+    "examples": 6,
+    "scripts": 8,
+    "src": 197,
+    "tests": 92,
+    "tools/gpu_job": 1,
+    "tools/model3d": 184,
+    "tools/preview": 2,
+    "tools/terpsichore": 15
+  },
+  "complexity": {
+    "tools/model3d/src/model3d/blender_adapter/cloth_layer_check.py::main": 51,
+    "tools/model3d/src/model3d/blender_adapter/cloth_patch.py::main": 57,
+    "tools/model3d/src/model3d/blender_adapter/cloth_pushout.py::main": 46,
+    "tools/model3d/src/model3d/blender_adapter/neck_junction.py::main": 50,
+    "tools/model3d/src/model3d/blender_adapter/pass_render.py::main": 64,
+    "tools/model3d/src/model3d/blender_adapter/retarget.py::main": 112,
+    "tools/model3d/src/model3d/blender_adapter/show_render.py::main": 78,
+    "tools/model3d/src/model3d/blender_adapter/skirt_proxy.py::main": 58,
+    "tools/model3d/src/model3d/blender_adapter/spring_bones.py::main": 63,
+    "tools/model3d/src/model3d/blender_adapter/twist_bones.py::main": 55,
+    "tools/model3d/src/model3d/blender_adapter/vrm_bake_springs.py::main": 106,
+    "tools/model3d/src/model3d/ops/show_ops.py::_show_settings": 64
+  }
+}

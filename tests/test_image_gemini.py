@@ -1,6 +1,7 @@
 """scripts/image_gemini.py の単体テスト（HTTP モックのみ。外部 API へは一切送信しない）。"""
 import base64
 import hashlib
+import http.client
 import http.server
 import importlib.util
 import io
@@ -176,6 +177,8 @@ def test_external_uri_and_redirect_never_leak_api_key(tmp_path):
     raw_saved = (packet / "response_raw.json").read_text(encoding="utf-8")
     assert "https://files.example.invalid/evil.png" in raw_saved
 
+    (packet / mod.NOTE_NAME).unlink()          # 画像を保存できていないので控えが残る
+
     # 2. 想定外スキーマ（steps 無し）でも response_raw.json に生返答が残る
     def fake_open_unexpected(req, timeout=None):
         return _FakeResponse(200, json.dumps({"id": "inter_weird", "status": "completed", "weird_field": "keep_me"}).encode("utf-8"))
@@ -344,3 +347,183 @@ def test_layers_polls_pending_and_http_403_is_failed_not_blocked(tmp_path):
 
     b_res, b_rc = mod.run_request(req_e, s_e, p_e, p_e / "outputs", api_key="TOP_SECRET_999", opener=blocked_open)
     assert b_rc == 1 and b_res["status"] == "blocked" and "TOP_SECRET_999" not in (b_res["reason"] or "") and "***" in (b_res["reason"] or "")
+
+
+def _b64(raw: bytes) -> str:
+    return base64.b64encode(raw).decode("ascii")
+
+
+def test_lost_response_is_not_resent_and_accepted_job_is_resumed(tmp_path):
+    mod = _load_image_gemini()
+    packet, req_path, sha = _make_packet(tmp_path, kind="cutout", prompt="", size=(64, 64))
+    request = json.loads(req_path.read_text(encoding="utf-8"))
+    budget = mod.ext.Budget()
+
+    def run(opener, **kwargs):
+        return mod.run_request(request, sha, packet, packet / "outputs", "SECRET", opener=opener, sleep_fn=lambda _: None,
+                               budget=budget, **kwargs)[0]
+
+    posts = []
+
+    def lost(req, timeout=None):
+        posts.append(1)
+        raise TimeoutError("lost")
+
+    assert run(lost)["status"] == "failed" and posts == [1]
+    assert "--force" in run(lambda req, timeout=None: pytest.fail("送り直した"))["reason"]
+    assert budget.totals()["calls"] == 1
+    (packet / mod.NOTE_NAME).unlink()
+
+    # 受け付け済みのまま時間切れ → 次の実行は GET だけで続きを取る
+    pending = b'{"id":"i-1","status":"in_progress"}'
+    assert "続きを待ちます" in run(lambda req, timeout=None: _FakeResponse(200, pending), timeout_s=0)["reason"]
+    done = json.dumps({"id": "i-1", "status": "completed", "usage": {"total_tokens": 9}, "steps": [
+        {"type": "model_output", "content": [{"type": "image", "mime_type": "image/png", "data": _b64(_png_bytes(64, 64))}]}]}).encode()
+
+    def poll(req, timeout=None):
+        assert req.get_method() == "GET" and req.full_url.endswith("/interactions/i-1")
+        return _FakeResponse(200, done)
+
+    assert run(poll)["status"] == "ok"
+    assert not (packet / mod.NOTE_NAME).exists() and budget.totals()["calls"] == 2
+
+
+def _runner(mod, tmp_path, **fixed):
+    packet, req_path, sha = _make_packet(tmp_path, kind="cutout", prompt="", size=(64, 64))
+    request = json.loads(req_path.read_text(encoding="utf-8"))
+
+    def run(opener, **kwargs):
+        options = dict(opener=opener, sleep_fn=lambda _: None, result_path=packet / "result.json", **fixed)
+        return mod.run_request(request, sha, packet, packet / "outputs", "SECRET", **{**options, **kwargs})[0]
+
+    return packet, run
+
+
+def _never(req, timeout=None):
+    pytest.fail("通信してはいけない")
+
+
+def _answer(**block):
+    return _FakeResponse(200, json.dumps({"id": "i-1", "status": "completed", "usage": {"total_tokens": 9}, "steps": [
+        {"type": "model_output", "content": [{"type": "image", "mime_type": "image/png", **block}]}]}).encode())
+
+
+@pytest.mark.parametrize("failure", [408, 499, "cut"])
+def test_http_408_and_a_cut_body_are_unknown_not_refused(tmp_path, failure):
+    mod = _load_image_gemini()
+    budget = mod.ext.Budget(max_calls=1)
+    packet, run = _runner(mod, tmp_path, budget=budget)
+
+    class Cut(_FakeResponse):
+        def read(self):
+            raise http.client.IncompleteRead(b"{", 100)
+
+    def opener(req, timeout=None):
+        if failure == "cut":
+            return Cut(200, b"")
+        raise urllib.error.HTTPError(req.full_url, failure, "x", {}, io.BytesIO(b"{}"))
+
+    assert run(opener)["status"] == "failed"
+    assert budget.totals()["calls"] == 1 and (packet / mod.NOTE_NAME).exists()
+    assert "--force" in run(_never)["reason"]
+
+
+def test_failed_image_download_is_continued_without_a_second_post(tmp_path):
+    mod = _load_image_gemini()
+    budget = mod.ext.Budget(tmp_path / "ledger.sqlite")
+    packet, run = _runner(mod, tmp_path, budget=budget)
+    uri, codes = f"{mod.API_BASE}/files/x:download?alt=media", iter([500, 403])
+
+    def broken(req, timeout=None):
+        if req.get_method() == "POST":
+            return _answer(uri=uri)
+        raise urllib.error.URLError(TimeoutError("read"))
+
+    def denied(req, timeout=None):
+        assert req.get_method() == "GET" and req.full_url == uri
+        raise urllib.error.HTTPError(req.full_url, next(codes), "x", {}, io.BytesIO(b"{}"))
+
+    assert "画像だけを取り直します" in run(broken)["reason"]
+    for _ in range(2):
+        assert run(denied, retries=0)["status"] == "failed" and (packet / mod.NOTE_NAME).exists()
+    # 別の台帳・別のモデルでは、通信の前に止まる
+    assert "同じ --ledger" in run(_never, budget=mod.ext.Budget())["reason"]
+    assert "別の依頼かモデル" in run(_never, model="another")["reason"]
+
+    result = run(lambda req, timeout=None: _FakeResponse(200, _png_bytes(64, 64)) if req.get_method() == "GET" else _never(req))
+    assert result["status"] == "ok" and not (packet / mod.NOTE_NAME).exists()
+    assert json.loads((packet / "result.json").read_text(encoding="utf-8")) == result
+    assert budget.totals()["calls"] == 1 and budget.totals()["tokens"] == 9
+    budget.close()
+
+
+def test_result_is_written_before_the_note_is_removed(tmp_path, monkeypatch):
+    """結果を書く前に止まっても、次の実行は手元の返答から続ける（もう一度課金しない）。"""
+    mod = _load_image_gemini()
+    packet, run = _runner(mod, tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(mod, "_write_result", lambda *_: (_ for _ in ()).throw(KeyboardInterrupt))
+        with pytest.raises(KeyboardInterrupt):
+            run(lambda req, timeout=None: _answer(data=_b64(_png_bytes(64, 64))))
+    assert run(_never)["status"] == "ok" and (packet / "result.json").is_file()
+
+
+def test_lost_interaction_is_not_paid_for_again(tmp_path):
+    mod = _load_image_gemini()
+    packet, run = _runner(mod, tmp_path)
+    run(lambda req, timeout=None: _FakeResponse(200, b'{"id":"i-1","status":"in_progress"}'), timeout_s=0)
+
+    def gone(req, timeout=None):
+        assert req.get_method() == "GET"
+        raise urllib.error.HTTPError(req.full_url, 404, "x", {}, io.BytesIO(b"{}"))
+
+    for _ in range(2):
+        assert "--force" in run(gone)["reason"] and (packet / mod.NOTE_NAME).exists()
+
+
+def test_retry_after_is_respected_and_500_is_not_repeated(tmp_path):
+    mod = _load_image_gemini()
+    packet, req_path, sha = _make_packet(tmp_path, kind="cutout", prompt="", size=(64, 64))
+    request = json.loads(req_path.read_text(encoding="utf-8"))
+    waits, codes = [], iter([429, 503, 500])
+
+    def opener(req, timeout=None):
+        code = next(codes)
+        raise urllib.error.HTTPError(req.full_url, code, "x", {"Retry-After": "33"} if code == 429 else {}, io.BytesIO(b"{}"))
+
+    result, _ = mod.run_request(request, sha, packet, packet / "outputs", "SECRET", opener=opener, sleep_fn=waits.append, retries=5)
+    assert result["status"] == "failed" and len(waits) == 2 and waits[0] == 33 and 4 <= waits[1] <= 5
+    assert (packet / mod.NOTE_NAME).exists()          # 500 は受付不明として残す
+
+
+def test_upscale_keeps_one_output_per_input_and_checks_limits(tmp_path):
+    mod = _load_image_gemini()
+    packet, req_path, sha = _make_packet(tmp_path, kind="upscale", prompt="", size=(64, 48))
+    request = json.loads(req_path.read_text(encoding="utf-8"))
+    request["inputs"].append({**request["inputs"][0], "role": "reference"})
+    content = [{"type": "image", "mime_type": "image/png", "data": _b64(_png_bytes(128, 96, (n, n, n)))} for n in (10, 200)]
+    body = json.dumps({"id": "i", "status": "completed", "steps": [{"type": "model_output", "content": content}]}).encode()
+    result, code = mod.run_request(request, sha, packet, packet / "outputs", "SECRET", opener=lambda req, timeout=None: _FakeResponse(200, body))
+    assert code == 0 and [o["file"] for o in result["outputs"]] == ["outputs/out_00.png", "outputs/out_01.png"]
+    with pytest.raises(ValueError, match="14 枚"):
+        mod.gc.check_upscale("", {}, [[64, 64]] * 15)
+    with pytest.raises(ValueError, match="8:1"):
+        mod.gc.check_upscale("", {}, [[1000, 100]])
+
+
+@pytest.mark.parametrize("size,ok", [((2048, 2048), True), ((2720, 1530), True), ((4096, 1024), True), ((1024, 4096), True),
+                                     ((2560, 2048), False), ((511, 600), False), ((5000, 512), False)])
+def test_mask_edit_size_follows_the_2k_patch_budget(size, ok):
+    mod = _load_image_gemini()
+    mask = _png_bytes(8, 8, 255, mode="L")
+    if ok:
+        mod.gc.check_mask_edit(size, size, mask)
+    else:
+        with pytest.raises(ValueError, match="元絵"):
+            mod.gc.check_mask_edit(size, size, mask)
+
+
+def test_depth_colormap_prompt():
+    mod = _load_image_gemini()
+    assert mod.gc.default_prompt("depth", {}) == mod.gc.DEFAULT_PROMPTS["depth"]
+    assert "Viridis" in mod.gc.default_prompt("depth", {"depth_colormap": "viridis"})
