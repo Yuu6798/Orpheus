@@ -15,6 +15,7 @@ from .cli_commands.lyric_motion import _painter, _phrase, _tiles
 from .fx import overlay, probe
 from .io import PipelineError, atomic_json, read_json, sha256
 from .lipsync import LipSync
+from .mouth_sprites import Sprites
 from .mouth_track import MouthPose, MouthTrack
 from .sheet import find_font
 from .song_runtime import require_ffmpeg
@@ -134,7 +135,7 @@ def _held_base_frames(base, frames):
         yield held.copy()
 
 
-def _preview(base, frames, fps, voice, pose_at, strength, phrases, paint, progress):
+def _preview(base, frames, fps, voice, pose_at, strength, phrases, paint, progress, sprites=None):
     """Match the separate PNG layers, including rounding after each blend."""
     size = tuple(base["size"])
     every = max(1, min(round(fps), frames // 40))
@@ -144,9 +145,12 @@ def _preview(base, frames, fps, voice, pose_at, strength, phrases, paint, progre
             if i % every == 0:
                 progress(f"[cue movie] {i}/{frames} コマ")
             t = i / fps
-            if pose_at:
+            pose = pose_at(i) if pose_at else None
+            weights = voice.weights(t, strength=strength) if pose_at else None
+            cel = sprites.pick(weights, t) if sprites else None
+            if pose is not None:
                 with closing(Image.new("RGBA", size)) as mouth:
-                    _place(mouth, voice.weights(t, strength=strength), pose_at(i))
+                    _place(mouth, weights, pose, cel)
                     under = overlay.composite(under, np.asarray(mouth))
             if phrases:
                 with closing(Image.new("RGBA", size)) as layer:
@@ -195,13 +199,17 @@ def run(args, progress):
         progress("3/5  口の位置と文字を準備")
         pose_at = _pose(args, size, fps, frames, notes)
         phrases, paint, font = _letters(rows, size, args.font)
+        sprites = None
+        if folder := getattr(args, "sprites", None):
+            require(pose_at, "口の絵を使うには、発音のある台本と口の位置が必要です")
+            sprites = Sprites(folder, [row for row in rows if row.get("mora")], hold=args.sprite_hold)
         sound = None
         if args.audio:
             sound = {"path": args.audio.resolve(), "start": 0, "duration": frames / fps, "length": audio_s,
                      "fade_in": 0, "fade_out": 0, "pad": True}
         video = root / "preview.mp4"
         progress("4/5  口形と文字を映像に合成")
-        stream = _preview(base, frames, fps, LipSync(notes), pose_at, args.strength, phrases, paint, progress)
+        stream = _preview(base, frames, fps, LipSync(notes), pose_at, args.strength, phrases, paint, progress, sprites)
         with closing(stream):
             encode.write_video(video, stream, size, fps, overlay.DEFAULT_CRF, frames, sound)
         progress("5/5  試写動画の映像と音声を照合")
@@ -215,7 +223,7 @@ def run(args, progress):
             "rows": len(rows), "mora": count, "glyphs": sum(map(len, letters)), "font": font,
             "mouth": args.mouth, "mouth_track": bool(args.mouth_track), "strength": args.strength,
             "base_sha256": base["sha256"], "review": "unreviewed", "technical_pass": True, "accepted": False,
-            "length_adjust": length_adjust,
+            "length_adjust": length_adjust, **({"sprites": sprites.summary()} if sprites else {}),
         }
         atomic_json(root / "result.json", result)
         progress("[finish] 3/3 試写版を保存")

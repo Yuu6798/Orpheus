@@ -38,6 +38,8 @@ MV_RUNTIME.update({
     ("lyrics", "convert"): {},
     ("lyrics", "merge"): {},
     ("lipsync",): {},
+    ("mouth-track",): {"external_process": "always", "tools": ["ffmpeg"],
+                       "external_process_note": "ローカルで動画を復号する"},
     ("mora-draft",): {},
     ("cue-editor",): {},
     **{("archive", action): {} for action in ("plan", "pack", "list", "restore", "verify")},

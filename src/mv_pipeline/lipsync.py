@@ -4,7 +4,7 @@ from bisect import bisect_left
 
 from .dance.cues import smoothstep
 
-# 1 モーラを小文字で書く。撥音は n、促音は Q。長音には伸ばす母音を使う。
+# 1 モーラを小文字で書く。撥音は n、促音は Q。長音には伸ばす母音を使う。大文字 A I U E O M は、日本語以外の音のための口の形そのもの。
 _SYLLABLES = frozenset("""
     a i u e o   ka ki ku ke ko   ga gi gu ge go   sa shi si su se so   za ji zi zu ze zo
     ta chi ti tsu tu te to   da di du de do   na ni nu ne no   ha hi fu hu he ho
@@ -15,6 +15,7 @@ _SYLLABLES = frozenset("""
     dya dyu dye dyo   nya nyu nye nyo   hya hyu hye hyo   bya byu bye byo   pya pyu pye pyo
     mya myu mye myo   rya ryu rye ryo   fa fi fe fo fyu   va vi vu ve vo vyu
     tsa tsi tse tso   kwa kwi kwe kwo   gwa gwi gwe gwo
+    A I U E O M
 """.split())
 
 
@@ -75,7 +76,7 @@ class LipSync:
             if i + 1 < len(self._notes):
                 following, onset, _ = self._notes[i + 1]
                 gap = onset - end
-                before_closure = gap < 0.050 and following[0] in "mbp"
+                before_closure = gap < 0.050 and following[0] in "mbpM"
 
             # 次の両唇音の前で母音を早く切り、息継ぎに入るときは緩やかに戻す。
             elapsed = x - start

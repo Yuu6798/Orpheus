@@ -200,7 +200,8 @@ def _wrapped(item, style, fonts, resolve, pixels, box_w, box_h, stroke, minimum)
         starts.append(position)
         position += len(row)
     words, position = [], 0
-    for word in item["words"] or [{"text": item["text"], "t": None, "accent": False, "color": None, "row": 0}]:
+    source: list[dict] = item["words"] or [{"text": item["text"], "t": None, "accent": False, "color": None, "row": 0}]
+    for word in source:
         cuts = [0] + [s - position for s in starts[1:] if position < s < position + len(word["text"])] + [len(word["text"])]
         for left, right in zip(cuts, cuts[1:]):
             piece = {**word, "text": word["text"][left:right], "row": sum(s <= position + left for s in starts[1:])}

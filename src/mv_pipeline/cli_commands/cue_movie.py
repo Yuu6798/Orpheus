@@ -18,6 +18,8 @@ def _cue_movie_parser(commands):
     pose = parser.add_mutually_exclusive_group()
     pose.add_argument("--mouth", nargs=3, type=int, metavar=("X", "Y", "WIDTH"), help="口角の中点と口の幅をピクセルで指定")
     pose.add_argument("--mouth-track", type=Path, help="動く口の位置・幅・傾きの JSON")
+    parser.add_argument("--sprites", type=Path, metavar="DIR", help="描いた口の絵を使う（A・I・U・E・O・M・rest の PNG。詳しくは mv lipsync）")
+    parser.add_argument("--sprite-hold", type=int, default=2, help="口の絵を続けて出す最小のコマ数（既定 2）")
     parser.add_argument("--strength", type=float, default=1., help="発音の強さ（0〜1、既定 1）")
     parser.add_argument("--font", type=Path, help="文字を収録したローカルのフォント")
     parser.add_argument("--out", type=Path, required=True, help="新しい試写フォルダー")

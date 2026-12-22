@@ -28,6 +28,7 @@ from .cli_commands.lipsync import _lipsync_parser, lipsync_command
 from .cli_commands.lyric_motion import _lyric_motion_parser, lyric_motion_command
 from .cli_commands.lyrics import _lyrics_parser, lyrics_command
 from .cli_commands.mora_draft import _mora_draft_parser, mora_draft_command
+from .cli_commands.mouth_track import _mouth_track_parser, mouth_track_command
 from .cli_commands.overlay import _overlay_parser, overlay_command
 from .cli_commands.sheet import _sheet_parser, sheet_command
 from .cli_commands.song import _song_parser, song_command
@@ -108,6 +109,7 @@ def parser(*, response_json=False, expand_story=True):
     _lyric_motion_parser(commands)
     _lyrics_parser(commands)
     _lipsync_parser(commands)
+    _mouth_track_parser(commands)
     _mora_draft_parser(commands)
     _cue_editor_parser(commands)
     _cue_movie_parser(commands)
@@ -152,6 +154,7 @@ GROUP_COMMANDS = {"fx": fx_command, "dance": dance_command, "gate": gate_command
                   "lyric-motion": lyric_motion_command,
                   "lyrics": lyrics_command,
                   "lipsync": lipsync_command,
+                  "mouth-track": mouth_track_command,
                   "mora-draft": mora_draft_command,
                   "cue-editor": cue_editor_command,
                   "cue-movie": cue_movie_command,
