@@ -21,7 +21,9 @@ Python 3.11〜3.13 と [uv](https://docs.astral.sh/uv/) 0.13.5 以上が対象�
 PowerShell や macOS・Linux のシェルで `mv` を単独で打つと、ファイルの移動を意味します。
 このガイドでは `uv run --no-sync mv`、仮想環境から直接呼ぶときは `orpheus-mv` を使います。
 
-- **Windows の制作画面**には Tk が必要です。ソース版の起動は [Start-Orpheus.cmd](../Start-Orpheus.cmd) を使います。PowerShell では `.\Start-Orpheus.cmd --check` で起動条件を調べられます。
+- **制作画面**には Tk が必要です。ソース版の起動は、Windows では [Start-Orpheus.cmd](../Start-Orpheus.cmd)、macOS では [Start-Orpheus.command](../Start-Orpheus.command)、Linux では [Start-Orpheus.sh](../Start-Orpheus.sh) を使います。どれも `--check` を付けると起動条件だけを調べます。フォルダーを移しても、次の起動で環境を直します。
+- **英語で使う**には、起動する前に `ORPHEUS_LANG=en` を設定します。制作画面・編集画面・ワークベンチと、命令の主な案内とエラーが英語になります。既定は日本語です。`--response-json` の結果は言葉によらず同じです。[English guide](en/getting-started.md)
+- **いま使えるもの**は `orpheus-mv features` で一覧にできます。[配布物ごとの違い](distribution.md)
 - **OpenCV** は `fx` に含まれます。5.1 の macOS 向けパッケージは macOS 15 以降が対象です。Windows ARM64 対応は実験的で、OpenCV 内蔵の FFmpeg はありません。
 - **FFmpeg** は実行可能な imageio-ffmpeg 同梱版を優先します。`ORPHEUS_FFMPEG` に `system` を指定すると PATH 上のものを使います。実行ファイルのパスでも指定できます。[依存ツールと利用条件](dependencies.md)
 
@@ -103,10 +105,13 @@ uv run --no-sync ty check --error-on-warning
 uv run --no-sync orpheus validate
 uv run --no-sync pytest -q -rs -m "not blender"
 corepack pnpm typecheck
-corepack pnpm test                     # 画面（HTML）だけのテストは node --test tests/ui/*.test.mjs（インストール不要）
+corepack pnpm test                     # 画面（HTML）のテストを含む（tests/ui/。script の検査に typescript を使う）
+corepack pnpm test:e2e                 # 編集画面とワークベンチを実ブラウザーで操作（下の説明）
 ```
 
 - `-rs` でスキップの理由を確認します。Blender と VRM Add-on が必要なテストは `pytest -m blender` で選択し、CI の専用ジョブで実行します。
+- `pnpm test:e2e` は Chrome Headless Shell か `ORPHEUS_BROWSER` の Chrome 系ブラウザーを、使い捨てのプロファイルで起動します。無ければ理由を出して skip し、`ORPHEUS_REQUIRE_BROWSER=1` では失敗にします。使う Python は `ORPHEUS_PYTHON` で指定します。
+- 制作画面（Tk）の検査は `uv run --no-sync python .github/check-start-window.py` です。画面を出せる環境が要ります。
 - 基準版との描画比較は、Git の履歴がある環境で `uv run --no-sync python tools/check_golden.py` を実行します。浅いクローンで基準のコミットがないときは `--fetch` を付けると origin から取得します。
 - 描画を変えたときは Remotion のデモを再検証します。fx の変更では [Python 配布版の例](#python-環境にインストールして使う)の末尾 2 行も実行し、出力の `technical_pass` を確認します。
 - 変更ごとにブランチを分け、Conventional Commits 形式でコミットして PR を作成します。依存を変える場合は `uv.lock` または `pnpm-lock.yaml` も更新します。`contracts/` の変更には承認が必要です。GPL のコードは含めません。
