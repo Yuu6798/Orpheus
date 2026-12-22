@@ -1,4 +1,5 @@
 """動画の口の位置を、手で付けた印から追う。"""
+import math
 from contextlib import closing
 from pathlib import Path
 
@@ -13,7 +14,7 @@ def _mouth_track_parser(commands):
     parser.add_argument("video", type=Path, help="口を重ねる固定 fps の動画")
     parser.add_argument("--key", nargs=5, type=float, action="append", default=[], metavar=("FRAME", "X", "Y", "WIDTH", "ANGLE"),
                         help="印。コマ番号（0 始まり）、口角の中点、口幅（画素）、反時計回りの角度。複数可")
-    parser.add_argument("--keys", type=Path, help="印の JSON（[[コマ, x, y, 幅, 角度], …] か、既にある track）")
+    parser.add_argument("--keys", type=Path, help="印の JSON（[[コマ, x, y, 幅, 角度], …] か、既にある track。この道具の track は人の印 marked_frames のコマだけを使う）")
     parser.add_argument("--cut", type=int, action="append", default=[], metavar="FRAME", help="カットの最初のコマ（明るさの近いカットは自動では切れない）")
     parser.add_argument("--out", type=Path, required=True, help="書き出す track の JSON（新しいファイル）")
 
@@ -28,11 +29,16 @@ def mouth_track_command(args):
     rows = list(args.key)
     if args.keys:
         data = read_json(args.keys)
-        rows += data.get("keys", []) if isinstance(data, dict) else data
+        found = data.get("keys", []) if isinstance(data, dict) else data
+        require(isinstance(found, list), "印の JSON は [[コマ, x, y, 幅, 角度], …] か、既にある track です")
+        if isinstance(data, dict) and isinstance(data.get("marked_frames"), list):
+            # この道具が追って推した位置を、人の印として使い直さない
+            found = [row for row in found if isinstance(row, list) and row and row[0] in data["marked_frames"]]
+        rows += found
     keys = {}
     for row in rows:
-        require(isinstance(row, list) and len(row) >= 5 and all(type(v) in (int, float) for v in row[:5]) and row[0] == int(row[0]),
-                "印は [コマ番号, x, y, 幅, 角度] で指定してください")
+        require(isinstance(row, list) and len(row) == 5 and all(type(v) in (int, float) and math.isfinite(v) for v in row) and row[0] == int(row[0]),
+                "印は [コマ番号, x, y, 幅, 角度] で指定してください（顔の向き yaw・pitch は追えないので、track に後から足します）")
         require(int(row[0]) not in keys, f"印のコマが重なっています: {int(row[0])}")
         keys[int(row[0])] = tuple(row[1:5])
     require(keys, "--key か --keys で口の印を 1 つ以上付けてください")
