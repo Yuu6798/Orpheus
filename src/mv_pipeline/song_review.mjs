@@ -580,7 +580,7 @@ if (typeof document !== "undefined") {
   video.src = data.video;
   document.addEventListener("keydown", e => {
     const on = /** @type {Element} */ (e.target);
-    if (e.altKey || e.ctrlKey || e.metaKey || on.closest("input,select,textarea")) return;
+    if (detail.busy || e.altKey || e.ctrlKey || e.metaKey || on.closest("input,select,textarea")) return;
     if (session) {
       if (["KeyT", "KeyG", "Space"].includes(e.code)) {
         e.preventDefault();

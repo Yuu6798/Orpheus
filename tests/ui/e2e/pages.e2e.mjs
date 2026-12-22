@@ -120,7 +120,8 @@ test("drag a lyric line, reopen the page, and save the times in the song review"
     const room = Math.max(.6, (rows.end_s - rows.start_s) * .35); const from = Math.max(0, rows.start_s - room);
     return {from, span: rows.end_s - rows.start_s + 2 * room}; })()`);
   const x = box.x + (start - view.from) / view.span * box.width;
-  await page.dragBy(x, box.y + box.height / 2, 0.4 / view.span * box.width);
+  // A key pressed in the middle of the drag neither ends it nor moves it to another line.
+  await page.dragBy(x, box.y + box.height / 2, 0.4 / view.span * box.width, () => page.key("k", "KeyK"));
   assert.ok(Math.abs(await value("#start") - start - 0.4) < 0.03, String(await value("#start")));
   await until(() => page.run(`localStorage.length >= 1`), "控えの保存");
   const kept = await value("#start");

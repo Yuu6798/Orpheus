@@ -298,3 +298,33 @@ def test_a_video_frame_is_the_requested_one(tmp_path):
     assert info["size"] == (192, 108) and info["fps"] == 12 and info["frames"] == 12
     for index in (0, 5, 11):
         assert abs(cue_base.video_frame(clip, index, info).getpixel((90, 50))[1] - (20 + 18 * index)) <= 3
+
+
+def test_a_turned_video_keeps_its_picture(tmp_path):
+    """縦に撮った動画は、記録された寸法と、回転を反映した寸法が違う。画素の数は同じなので、読み違えても失敗しない。"""
+    import subprocess
+
+    import numpy as np
+
+    from mv_pipeline import cue_base, encode, media
+    left = np.zeros((108, 192, 3), np.uint8)
+    left[:, :96] = 220
+    encode.write_video(tmp_path / "flat.mp4", (left for _ in range(12)), (192, 108), 12, 10, 12)
+    clip = tmp_path / "turned.mp4"
+    subprocess.run([media.ffmpeg(), "-v", "error", "-display_rotation", "90", "-i", str(tmp_path / "flat.mp4"), "-c", "copy", str(clip)], check=True)
+    info = cue_base.video_info(clip)
+    frame = np.asarray(cue_base.video_frame(clip, 5, info)).astype(int)
+    assert info["size"] == (108, 192) and abs(frame[10:80].mean() - frame[110:180].mean()) > 200 and frame[10:80].std() < 5
+    args = cli.parser().parse_args(["cue-movie", str(inputs(tmp_path, [VOICE])[0]), "--base", str(clip), "--mouth", "90", "90", "8", "--silent",
+                                    "--quiet", "--out", str(tmp_path / "result")])
+    result = cue_movie_command(args)
+    drawn = np.asarray(cue_base.video_frame(result["video"], 5, cue_base.video_info(result["video"]))).astype(int)
+    assert result["size"] == [108, 192] and abs(drawn - frame)[:, :70].max() < 12
+
+
+def test_a_picture_with_too_many_pixels_is_refused_in_words(tmp_path, monkeypatch):
+    from mv_pipeline import cue_base
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 5000)
+    Image.new("RGB", (200, 100)).save(tmp_path / "large.png")
+    with pytest.raises(PipelineError, match="画素数"):
+        cue_base.upright(tmp_path / "large.png")

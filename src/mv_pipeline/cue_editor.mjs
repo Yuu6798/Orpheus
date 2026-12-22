@@ -694,6 +694,7 @@ function mount(data) {
     const redo = e.code === "KeyY" || (e.code === "KeyZ" && e.shiftKey);
     if (!redo && e.code !== "KeyZ") return;
     e.preventDefault();
+    if (axis.busy) return;            // the drag ends first
     if (redo ? doc.canRedo : doc.canUndo) (redo ? forward : back)();
   });
   el("set").onclick = () => { if (guard("seconds")) change(el("seconds").valueAsNumber); };

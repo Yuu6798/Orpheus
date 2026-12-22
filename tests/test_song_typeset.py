@@ -79,6 +79,14 @@ def test_letter_times_follow_the_words():
         song_typeset.letter_spans("ab", [{"text": "x", "start_s": 0}], 0, 1, {})
 
 
+def test_a_word_without_a_length_is_drawn():
+    options = {"words": True}
+    row = {**line("ab"), "words": [{"text": "a", "start_s": .5, "end_s": .5}, {"text": "b", "start_s": .5, "end_s": .9}]}
+    sample = song_frames._set_line(row, ImageFont.load_default(size=192), (640, 360), 12, "still", "lower", None, options)
+    assert [(glyph.index, color == song_frames.ACCENT) for glyph, color, _ in sample(.25)] == [(0, False), (1, False)]
+    assert [(glyph.index, color == song_frames.ACCENT) for glyph, color, sung in sample(.6) if sung == 1] == [(0, True), (1, False)]
+
+
 def test_combining_marks_stay_on_their_letter():
     _, placed = song_frames._arrange(line("e\u0301a"), ImageFont.load_default(size=192), (640, 360), "lower")
     assert len(placed) == 2

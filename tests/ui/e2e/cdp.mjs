@@ -119,10 +119,13 @@ class Page {
     await this.mouse("mouseReleased", x, y);
   }
 
-  async dragBy(x, y, dx) {
+  async dragBy(x, y, dx, halfway = async () => {}) {
     await this.mouse("mouseMoved", x, y, {button: "none", buttons: 0});
     await this.mouse("mousePressed", x, y);
-    for (let i = 1; i <= 8; i++) await this.mouse("mouseMoved", x + dx * i / 8, y);
+    for (let i = 1; i <= 8; i++) {
+      await this.mouse("mouseMoved", x + dx * i / 8, y);
+      if (i === 4) await halfway();
+    }
     await this.mouse("mouseReleased", x + dx, y);
   }
 

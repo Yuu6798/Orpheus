@@ -81,7 +81,7 @@ def _set_line(line, font, size, fps, motion, anchor, bpm, options):
                 yield glyph, INK if phrase is None or t >= starts[p.index] + .13 else ACCENT, 1
                 continue
             begin, end = spans[p.index]
-            sung = 1 if t >= end else max(0, (t - begin) / (end - begin))
+            sung = 1 if t >= end else 0 if t <= begin else (t - begin) / (end - begin)      # 長さの無い語もある
             if sung < 1:
                 yield glyph, INK, 1
             if sung > 0:

@@ -3,7 +3,7 @@ import {after, before, test} from "node:test";
 import assert from "node:assert/strict";
 import {spawn, spawnSync} from "node:child_process";
 import {createServer} from "node:http";
-import {existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
+import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -21,6 +21,17 @@ before(async () => {
   writeFileSync(join(work, "board.html"), `<!doctype html><title>板</title><button>保存</button><script>
     document.querySelector("button").onclick=()=>{const a=document.createElement("a");
     a.href=URL.createObjectURL(new Blob(['{"ok":1}'],{type:"application/json"}));a.download="edits.json";a.click()}</script>`);
+  // The motion comparison with the least data it draws. Its movie is any clip.
+  const pair = {"knee.L": [[5, 5], [6, 5], [7, 5]]}, spot = {n: 3, median: 1, maximum: 1, peak_frame: 0};
+  const data = {beats: null, frames: 3, first: 0, fps: 24, pixels: [10, 10], model: {pixels: [10, 10], first_frame: 0}, step: 1, stage: "actor",
+    input: "f".repeat(64), review: [], movie: {size: [256, 144], panel: [128, 144], top: 0, images: [[128, 128], [128, 128]], right: "render"},
+    tracks: [pair, pair], charts: {"knee.L · B%": [[1, 1, 1]]},
+    report: {events: [], calibration: {used: [0], reference: {body_px: 1}, model: {body_px: 1}}, leg_root: "hip",
+      positions_pct: {"knee.L": spot}, angles_deg: {}, sensitivity: null}};
+  mkdirSync(join(work, "motion"));
+  const template = readFileSync(new URL("../../../tools/terpsichore/src/terpsichore/comparison.html", import.meta.url), "utf8");
+  writeFileSync(join(work, "motion/comparison.html"), template.replace("__COMPARISON__", JSON.stringify(data)));
+  copyFileSync(join(work, "song", readdirSync(join(work, "song")).find(name => name.endsWith(".mp4"))), join(work, "motion/comparison.mp4"));
   bench = spawn(python, ["-m", "mv_pipeline.cli", "workbench", work, "--no-open"], {stdio: ["ignore", "pipe", "pipe"]});
   bench.stderr.on("data", data => { errors += data; });
   url = await until(() => /http:\/\/127\.0\.0\.1:\d+\/#key=[\w-]+/.exec(errors)?.[0], "ワークベンチの起動", 30000);
@@ -180,6 +191,25 @@ test("staying on a page keeps it saving, and a half typed value is asked about",
   await openCard(page, "board.html");
   await until(async () => /board\.html$/.test(await page.text("#deskPath")), "別の画面");
   assert.equal(page.dialogs.length, 4);
+  assert.deepEqual(page.problems, []);
+});
+
+test("the motion comparison plays here, and asks before unsaved points are lost", {skip, timeout: 60000}, async () => {
+  const page = await app.page();
+  await shell(page);
+  await openCard(page, "motion/comparison.html");
+  await until(() => page.run(`document.querySelector("video").readyState >= 1 && !document.querySelector("#edit").hidden`, frame), "比較の動画");
+  const mark = () => page.run(`(() => { document.querySelector("#edit").open = true; document.querySelector("#hide").click(); })()`, frame);
+  await until(async () => { await mark(); return page.run(`!document.querySelector("#keep").hidden`, frame); }, "残せない知らせ");
+  page.accept = false;
+  const leave = () => page.run(`[...document.querySelectorAll(".card")].find(x => x.textContent.includes("board.html")).click()`);
+  await leave();
+  await until(() => page.dialogs.length === 1, "確かめの窓");
+  await page.run(`document.querySelector("#export").click()`, frame);
+  await until(() => edits().some(name => /edits\.\d{4}\.csv$/.test(name)), "点の保存");
+  await leave();
+  await until(async () => /board\.html$/.test(await page.text("#deskPath")), "保存した後の切り替え");
+  assert.equal(page.dialogs.length, 1);
   assert.deepEqual(page.problems, []);
 });
 

@@ -7,6 +7,7 @@ import numpy as np
 from PIL import Image, ImageOps
 
 from .fx import overlay, probe
+from .io import PipelineError
 from .media import ffmpeg
 from .process import capture, seconds
 from .validate import require
@@ -14,9 +15,16 @@ from .validate import require
 LIMIT = 8192
 
 
+def _open(path):
+    try:
+        return Image.open(path)
+    except Image.DecompressionBombError as exc:
+        raise PipelineError(f"背景の画素数が多すぎます。長辺を {LIMIT} ピクセル以下に縮めてから指定してください: {Path(path).name}") from exc
+
+
 def upright(path):
     """向きの情報を反映し、幅と高さを 2〜8192 の偶数にした RGB の静止画。(画像, 変えた内容) を返す。変更が無ければ内容は空。"""
-    with Image.open(path) as source:
+    with _open(path) as source:
         require(not getattr(source, "is_animated", False), "背景には静止画または固定 fps の動画を指定してください")
         if source.has_transparency_data:
             require(source.convert("RGBA").getchannel("A").getextrema()[0] == 255,
@@ -66,8 +74,8 @@ def describe(changes):
 
 
 def video_info(path):
-    """口の位置決めに要る寸法と fps、おおよそのコマ数。全編は復号しない。"""
-    video = probe.inspect(path)["video"]
+    """口の位置決めに要る寸法と fps、おおよそのコマ数。全編は復号しない。寸法は、回転の情報を反映した後のもの。"""
+    video = probe.inspect(path, decoded_size=True)["video"]
     require(video["fps"], "動画から fps を読めません")
     length = probe.media_seconds(path) or 0
     return {"size": (video["width"], video["height"]), "fps": float(video["fps"]),
