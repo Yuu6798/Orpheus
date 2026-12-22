@@ -189,6 +189,30 @@ def test_dance_redraws_only_where_a_line_is_shown(tmp_path):
     assert video(again) == video(dance_runs.render_run(path, out=tmp_path / "a"))
 
 
+def test_dance_keys_see_the_face_of_a_font_collection(tmp_path):
+    from mv_pipeline.dance import compose, demo
+    from mv_pipeline.dance import segments as dance_segments
+    from mv_pipeline.dance import spec as dance_spec
+    demo.create(tmp_path / "d", 160, 288, 4.0, 12, "0.3")
+    ctx = compose.prepare(dance_spec.load_spec(tmp_path / "d" / "spec.json"), 1.0, tmp_path / "out")
+    try:
+        lyrics, performer = ctx.spec.data["lyrics"], ctx.spec.data["performer"]
+        lyrics["fonts"] = {"main": {"path": "a.ttc", "index": 0}}
+        assets = {"stage": {"sha256": "s"}, "font:main": {"sha256": "f"}}
+
+        def keys():
+            return dance_segments.plan(ctx, assets, 0.0, 24, {})[1]
+        seen = [keys()]
+        lyrics["fonts"]["main"]["index"] = 1                 # 同じファイル（同じ sha256）の別の書体
+        seen.append(keys())
+        for part in (ctx.spec.data, lyrics, performer):      # まだ知らない項目は、描き直す側に倒れる
+            part["x_new"] = 1
+            seen.append(keys())
+        assert all(len({row[n] for row in seen}) == len(seen) for n in range(len(seen[0])))
+    finally:
+        ctx.close()
+
+
 def test_worker_count_respects_memory_and_input(monkeypatch):
     monkeypatch.setattr(segments, "available_memory", lambda: 2 * 1024 ** 3)
     assert 1 <= segments.worker_count("auto", (1920, 1080), 50) <= 2
