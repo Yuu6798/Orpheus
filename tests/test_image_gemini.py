@@ -72,7 +72,7 @@ def _make_packet(
         (packet / "inputs" / "mask.png").write_bytes(buf.getvalue())
         inputs.append({"role": "mask", "file": "inputs/mask.png", "size": [w, h]})
     for item in inputs:
-        item["sha256"] = hashlib.sha256((packet / item["file"]).read_bytes()).hexdigest()
+        item["sha256"] = hashlib.sha256((packet / str(item["file"])).read_bytes()).hexdigest()
     request = {
         "schema_version": "image-job-request/0.1",
         "kind": kind,
