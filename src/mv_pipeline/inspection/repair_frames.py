@@ -9,7 +9,6 @@ from PIL import Image
 
 from .. import encode
 from ..fx import probe
-from ..fx.layering import natural_key
 from ..io import PipelineError, atomic_json, sha256
 from . import external, video
 
@@ -64,7 +63,7 @@ def read_given(path, clip, span, segment):
     path = Path(path)
     (width, height), count = clip["size"], span[1] - span[0]
     if path.is_dir():
-        files = sorted((p for p in path.iterdir() if video.is_image(p)), key=natural_key)
+        files = video.sequence(path, "直したコマ", {0, 1, span[0], max(0, span[0] - 1)})
         total, images = len(files), [video.load_rgb(p) for p in files[:count + 2]]
     elif path.is_file() and video.is_image(path):
         total, images = 1, [video.load_rgb(path)]
@@ -132,14 +131,37 @@ def run_program(adapter, folder, segment, clip, report, info, allow_send):
     return read_given(movies[0] if len(movies) == 1 else output, clip, (a, b), segment)
 
 
-def dropped(path, info, count, cycle):
-    """周期ごとに、前のコマといちばん違わないコマ（重複）の番号。端の半端な周期は残す。"""
+def dropped(path, info, count, cycle, duplicates):
+    """間引くコマの番号。検品が記録した重複コマ duplicates と、その間と端で周期の来る所の、同じくらい前のコマと同じ絵のコマ（検品は、
+    動きの小さい所の重複を記録しない）。周期の来る所に重複の無い所が 1 つでもあれば、クリップ全体の周期ではないので止める
+    （間引いて fps を下げると、違う絵のコマを消し、ほかの所の速さも変わる）。"""
     previous, changes = None, []
     for _, image in video.frames(path, video.even_size(info["width"], info["height"], 160), info):
         current = image.astype(np.int16)
         changes.append(np.inf if previous is None else float(np.abs(current - previous).mean()))
         previous = current
-    return {start + int(np.argmin(changes[start:start + cycle])) for start in range(0, count - count % cycle, cycle)}
+    if len(changes) != count:
+        raise PipelineError(f"{Path(path).name}: 復号したコマ数 {len(changes)} が、検品した時の {count} と違います")
+    known = sorted(duplicates)
+    limit = max(changes[i] for i in known) + 0.1            # 記録した重複コマの差（圧縮の揺れ）まで。0.1 は 0〜255 の丸めの分
+    out = set(known)
+
+    def fill(start, stop, step):
+        """start から step ずつ進み、stop の手前（1 コマの揺れまで）の重複を足す。"""
+        here = start + step
+        while (here < stop - 1) if step > 0 else (here > stop + 1):
+            near = [i for i in (here - 1, here, here + 1) if 0 < i < count and i not in out]
+            found = min(near, key=lambda i: (changes[i], abs(i - here)))
+            if changes[found] > limit:
+                raise PipelineError(f"重複の周期がクリップの一部だけです（コマ {here} の前後に重複がありません）")
+            out.add(found)
+            here = found + step
+
+    for before, after in zip(known, known[1:]):
+        fill(before, after, cycle)
+    fill(known[0], 0, -cycle)
+    fill(known[-1], count, cycle)
+    return out
 
 
 def require_writable(path, info):

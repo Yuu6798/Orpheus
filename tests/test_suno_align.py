@@ -231,3 +231,14 @@ def test_cli_reports_an_unfinished_alignment(tmp_path):
     with pytest.raises(SystemExit, match="processing"):
         module.main(["--suno", str(suno), "--analysis", str(a), "--output", str(tmp_path / "out.json"), "--source-offset-s", "0"])
     assert not (tmp_path / "out.json").exists()
+
+
+def test_a_word_that_absorbed_an_unmatched_letter_is_marked():
+    words = [w("あ", 1, 1.5), w("い", 1.5, 2), w("ん", 2, 2.5), w("え", 2.5, 3), w("お", 3, 3.5), w("か", 3.5, 4)]
+    _, timed = convert(analysis(["あいうえおか"]), response(words), 0.0)
+    line = timed["lines"][0]
+    assert line["timing_source"] == "model" and [x["text"] for x in line["words"]] == ["あ", "いう", "え", "お", "か"]
+    assert line["interpolated_words"] == [1]
+    words[0] = w("んあ", 1, 1.5)       # 行の頭の語が余分な字を含む
+    _, timed = convert(analysis(["あいうえおか"]), response(words), 0.0)
+    assert timed["lines"][0]["timing_source"] == "interpolated" and timed["lines"][0]["interpolated_words"] == [0, 1]

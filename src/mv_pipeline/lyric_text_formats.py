@@ -109,7 +109,9 @@ def _single_row(line):
 
 
 def write_lrc(lines, tags, *, words=False):
-    """行 LRC。words なら語の時刻も書く（拡張 LRC）。時刻は 1/100 秒。"""
+    """行 LRC。words なら語の時刻も書く（拡張 LRC）。時刻は 1/100 秒。
+
+    次の行の頭と同じ終わりも印を書く。省くと、続く行の終わりと、語より後まで続く行の終わりが読み直せない。"""
     out = [f"[{key}:{value}]" for key, value in tags.items()]
     ordered = sorted(lines, key=lambda line: line["start_s"])
     for index, line in enumerate(ordered):
@@ -134,7 +136,7 @@ def write_lrc(lines, tags, *, words=False):
                     previous = max(at, _centi(word["end_s"]))
                     body += f"<{_stamp(previous)}>"
         out.append(f"[{_stamp(start)}]{body}")
-        if end is not None and end != following:
+        if end is not None:
             out.append(f"[{_stamp(end)}]")
     return "\n".join(out) + "\n"
 

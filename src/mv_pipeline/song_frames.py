@@ -1,6 +1,7 @@
 """Typeset lyrics to one transparent sequence, respecting the exported frame spans."""
 
 from dataclasses import replace
+from itertools import accumulate
 
 from PIL import Image, ImageFont
 
@@ -20,6 +21,11 @@ ACCENT = (255, 218, 149)
 OUTLINE = (15, 18, 36)
 
 
+def _seams(text):
+    """見た目の 1 字の境目。結合文字や絵文字のつながりの途中を含まない。"""
+    return list(accumulate(map(len, graphemes(text))))[:-1]
+
+
 def _arrange(line, font, size, anchor, scale=1):
     width, height = size
     short = min(size)
@@ -33,7 +39,7 @@ def _arrange(line, font, size, anchor, scale=1):
     def measure(s):
         return sum(metrics[c][0] for c in graphemes(s)) - tracking
 
-    rows = _break(text, measure, available * EM / (preferred * .74))
+    rows = _break(text, measure, available * EM / (preferred * .74), splits=_seams(text))
     pixels = min(preferred, available * EM / max(1, max(map(measure, rows))))
     require(pixels >= max(8, .043 * short), f"{line['id']} が画面に収まりません。歌詞を短い行に分けてください")
     middle = height * {"lower": .79, "center": .5, "upper": .21}[anchor]

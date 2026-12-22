@@ -172,6 +172,14 @@ def match_rows(texts, units, threshold=THRESHOLD):
     return out
 
 
+def loose_words(parts, units, match):
+    """split_words の語のうち、当たった語と字が違うものの番号。合わない字を吸収した語と、余分な字を含む語の区間に当てた語で、
+    その語の秒は推定になる。すべての字が合った行では空。"""
+    if match["source"] == "model" and match["ratio"] == 1:
+        return []
+    return [i for i, (part, unit) in enumerate(parts) if unit is None or normalized(part) != normalized(units[unit])]
+
+
 def split_words(text, links):
     """行の本文を、当たった語の変わり目で分ける。[(本文の一部, 語番号)]。つなぐと必ず text に戻る。"""
     parts = []

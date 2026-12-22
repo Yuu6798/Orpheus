@@ -103,14 +103,15 @@ def _window(timeline):
 
 
 def _scoped(timeline):
-    """描いた区間に出るものだけを残した timeline。区間をまたぐ字の時間（見えている終わり visible_until も）は区間に切る。"""
+    """描いた区間に出るものだけを残した timeline。区間をまたぐ字の時間（見えている終わり visible_until も）は区間に切る。
+    区間より前に始まっていた行は start が区間の頭になるので、cut_head を付けて、本当に頭で始まる行と見分ける。"""
     first, last = _window(timeline)
     fade = _lyric_fade(timeline)
     # 区間に出るかは、見えている終わり（after ならフェードアウト込み）で決める。区間の初めにフェードアウト中の行も残す
     # measured: false の行（mv gate timeline で見えているコマが無かった行）は画面に出ていないので、見た目の検査からは外す
     lyrics = [{**ln, "start": max(ln["start"], first), "end": min(max(ln["end"], first), last),
                "stable": [max(_stable(ln, fade)[0], first), min(_stable(ln, fade)[1], last)],
-               "visible_until": min(_visible_end(ln, fade), last)}
+               "visible_until": min(_visible_end(ln, fade), last), "cut_head": ln["start"] < first - EPS}
               for ln in timeline["lyrics"] if ln["start"] < last and _visible_end(ln, fade) > first and ln.get("measured") is not False]
     inside = lambda times: [t for t in times if first <= t < last]  # noqa: E731
     within = {key: [item for item in timeline[key] if first <= item["t"] < last] for key in ("seam_info", "flash_info") if key in timeline}
@@ -754,6 +755,7 @@ def _extract_stills(report, video, out, first=0.0, sources=None):
             if problem.get("t") is None or item["check"] in WHOLE_VIDEO:   # 0.0 秒は時刻。時刻の無い問題だけを除く
                 continue
             target = out / f"{item['check']}_{index:02d}_{problem['t']:.2f}s.jpg"
+            target.unlink(missing_ok=True)      # 前回の同じ名前の静止画を、今回の証拠にしない
             run = run_captured([ffmpeg(), "-y", "-loglevel", "error", "-nostdin", "-ss", f"{max(0.0, problem['t'] - first):.3f}", "-i", str(source),
                                   "-frames:v", "1", "-q:v", "3", str(target)], default_timeout=120, binary=True)
             if run.returncode == 0 and target.is_file():

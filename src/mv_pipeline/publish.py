@@ -83,6 +83,28 @@ def recover(parent: Path, prefix: str) -> None:
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+def clear_interrupted(parent: Path, prefix: str) -> None:
+    """For a folder that must hold nothing but the group: recover, then remove what dead processes left without a journal.
+
+    A folder that a live process holds, or that keeps the previous files (`journal.skipped.json`), stops the caller instead.
+    """
+    recover(parent, prefix)
+    for tmp in sorted(parent.glob(f"{prefix}*")) if parent.is_dir() else ():
+        if tmp.is_symlink() or not tmp.is_dir():
+            continue
+        if (tmp / "journal.skipped.json").exists():
+            raise PipelineError(f"中断した書き出しの、前の版が残っています。要るものを取り出してから、このフォルダーを消してください: {tmp}")
+        free = (tmp / LOCK).is_file()
+        if free:
+            with (tmp / LOCK).open("r+b") as stream:
+                free = _try_lock(stream) and not (tmp / JOURNAL).exists()
+        elif not any(tmp.iterdir()):          # killed before it made its lock
+            free = True
+        if not free:
+            raise PipelineError(f"別の処理が書き出し中です: {parent}")
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 @contextmanager
 def stage_outputs(targets: Sequence[Path], *, prefix: str, root: Path | None = None) -> Generator[Path, None, None]:
     """Stage sibling files, or a tree of checked paths relative to an explicit root."""

@@ -57,7 +57,7 @@ THRESHOLDS = {
 EXTRAS = ("ghost", "parts", "reference_shape")
 EXTRA_THRESHOLDS = {
     "ghost": {"ghost_max": 0.12, "ghost_ratio": 0.45},           # 二重写し: 混ぜ合わせの残差の上限と、すぐ前後のコマの残差の何倍以下か
-    "parts": {"part_min": 0.05, "part_blur_ratio": 0.6},         # 部位の拡大: 動きをならした構造の差の下限、細かさの比の上限
+    "parts": {"part_min": 0.02, "part_blur_ratio": 0.6},         # 部位の拡大: 動きをならした構造の差の下限、細かさの比の上限
     "reference_shape": {},
 }
 VLM_DEFAULTS = {"every_s": 1.0, "max_frames": 24, "max_side": 768, "language": "ja", "layout": "single", "strip_frames": 5, "strip_gap_s": 0.085}

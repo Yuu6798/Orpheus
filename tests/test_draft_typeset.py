@@ -13,6 +13,9 @@ from mv_pipeline.fx.draft_input import Line
 from mv_pipeline.fx.draft_vertical import vertical_mask
 from mv_pipeline.io import PipelineError
 
+JAPANESE = next((path for path in map(Path, (
+    "C:/Windows/Fonts/YuGothB.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")) if path.exists()), None)
+
 
 class Blocks:
     """どの環境でも同じ字形になる代役の書体。字ごとに、右上だけ欠けた四角（向きが分かる）。ASCII は半分の幅。"""
@@ -129,9 +132,9 @@ def test_bad_settings(bad):
         draft_typeset.read("空", "L1", bad, None)
 
 
-@pytest.mark.skipif(not Path("C:/Windows/Fonts/YuGothB.ttc").exists(), reason="日本語の書体が無い")
+@pytest.mark.skipif(JAPANESE is None, reason="日本語の書体が無い")
 def test_real_font_draws_ruby_smaller_than_the_base():
-    load = lru_cache(maxsize=None)(lambda size: ImageFont.truetype("C:/Windows/Fonts/YuGothB.ttc", size))
+    load = lru_cache(maxsize=None)(lambda size: ImageFont.truetype(str(JAPANESE), size))
     line_text, settings = draft_typeset.read("｜永遠《とわ》の空", "L1", {"ruby": "aozora"}, None)
     line = Line("L1", line_text, 0, 2, 0, 48, False, "bottom", typeset=settings)
     mask, ink = draft_typeset.horizontal(line, load, draft_captions._mask, 60, 2, 900, 400)

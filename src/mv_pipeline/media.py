@@ -75,11 +75,27 @@ def normalize(source, output, start, duration):
     return metadata
 
 
+def _plain_pcm_header(path):
+    """FFmpeg が書いた WAV の見出しの種別を、拡張形式から普通の PCM に直す。音のデータは変えない。
+
+    FFmpeg は 24 bit の PCM を拡張形式（0xFFFE）で書くが、Python 3.11 の wave はそれを読めない（3.12 から読める）。
+    """
+    with open(path, "r+b") as stream:
+        head = stream.read(60)
+        # 位置 20 が種別、44 からの 16 byte が中身の種類（先頭の 2 byte が 1 なら整数の PCM）
+        if head[12:16] == b"fmt " and head[20:22] == b"\xfe\xff" and head[44:46] == b"\x01\x00":
+            stream.seek(20)
+            stream.write(b"\x01\x00")
+
+
 def decode_wav(source: str | Path, target: str | Path, codec: str) -> subprocess.CompletedProcess:
     """音源を FFmpeg で WAV にする（失敗の扱いは呼ぶ側）。途中の壊れも失敗にし、元のタグは入れない（同じ音なら同じバイトになる）。"""
-    return run_captured([ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-y", "-i", str(source), "-map", "0:a:0", "-vn",
+    done = run_captured([ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-y", "-i", str(source), "-map", "0:a:0", "-vn",
                          "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-c:a", codec, "-f", "wav", str(target)],
                         binary=True)
+    if done.returncode == 0 and Path(target).is_file():
+        _plain_pcm_header(target)
+    return done
 
 
 @contextmanager

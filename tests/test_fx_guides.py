@@ -134,6 +134,15 @@ def test_the_guides_command_picks_the_format_from_the_extension(tmp_path):
     assert not list(tmp_path.glob("*.tmp"))
 
 
+def test_the_guides_command_never_writes_over_the_image(tmp_path):
+    for name, out in (("a.png", "a.png"), ("b.png.tmp", "b.png")):                  # 2 つ目は書き出しの間の一時ファイル
+        Image.new("RGB", (64, 36), (200, 100, 50)).save(tmp_path / name, format="PNG")
+        before = (tmp_path / name).read_bytes()
+        with pytest.raises(PipelineError, match="同じファイル"):
+            guides.write_image_grid(tmp_path / name, tmp_path / "x" / ".." / out)
+        assert (tmp_path / name).read_bytes() == before
+
+
 def test_the_sheet_crop_cuts_the_same_pixels_as_the_guides_crop():
     rgb = noisy_rgb()                                                                 # 400×300
     for crop, units in (((0.2, 0.1, 0.6, 0.5), "norm"), ((0.333, 0.25, 0.9, 1.0), "norm"), ((0.0, 0.0, 1.0, 1.0), "norm"),

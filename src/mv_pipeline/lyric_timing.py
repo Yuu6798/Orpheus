@@ -172,6 +172,19 @@ def _read_dance(data, path):
     return {"lines": _reader("lines", "dance")({"lines": raws}, path)[0]["lines"]}, notes
 
 
+def _read_lrc(text):
+    """終わりの分からない行は、続く行の約束（mv export subtitles も同じ）に従って次の行の頭までとし、数を注意に残す。"""
+    rows, tags, notes = lyric_text_formats.read_lrc(text)
+    starts, filled = sorted({row["start_s"] for row in rows}), 0
+    for row in rows:
+        if row["end_s"] is None and row["start_s"] < starts[-1]:
+            row["end_s"] = starts[starts.index(row["start_s"]) + 1]
+            filled += 1
+    if filled:
+        notes.append(f"終わりの印が無い {filled} 行は、次の行の頭を終わりとみなしました（推定）")
+    return rows, tags, notes
+
+
 def _text_reader(parse):
     def read(text, _):
         rows, tags, notes = parse(text)
@@ -184,7 +197,7 @@ READERS = {
     "timing": _read_timing, "analysis": _read_analysis, "alignment": _read_timings, "timings": _read_timings,
     "remotion-props": _read_props, "words": _read_words, "cues": _read_cues, "fx-draft": _reader("lines", "fx-draft"),
     "story": _reader("lyrics", "story"), "dance": _read_dance, "lines": _reader("lines", "lines"),
-    "lrc": _text_reader(lyric_text_formats.read_lrc), "elrc": _text_reader(lyric_text_formats.read_lrc),
+    "lrc": _text_reader(_read_lrc), "elrc": _text_reader(_read_lrc),
     "ass": _text_reader(lyric_text_formats.read_ass),
 }
 

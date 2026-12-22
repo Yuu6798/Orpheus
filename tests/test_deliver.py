@@ -836,8 +836,8 @@ def test_split_scripts_put_the_master_back(master, tmp_path, name, part, text_he
         commands.append([shell, "join_master.sh"])
     for command in commands:
         code, output = _run_script(command, parts)
-        assert (parts / name).read_bytes() == master.read_bytes(), output.decode("utf-8", "replace")
-        assert code == 0
+        assert code == 0, output.decode("utf-8", "replace")          # 落ちた理由は、スクリプトの出力にしか出ない
+        assert (parts / name).read_bytes() == master.read_bytes()
         (parts / name).unlink()
         assert {p.name for p in parts.iterdir()} == before          # 途中のファイルを残さない
     # 欠けた片と、書き換わった片
@@ -858,6 +858,24 @@ def _posix_shell():
     git = shutil.which("git")
     return next((str(p) for p in (Path(git).resolve().parents[1] / "bin/sh.exe", Path(git).resolve().parents[2] / "bin/sh.exe")
                  if p.is_file()), None) if git else None
+
+
+def test_the_join_script_is_not_fooled_by_our_own_mv(master, tmp_path):
+    """Orpheus を入れた仮想環境を有効にした Linux・macOS では、PATH の先頭の mv がこのパイプラインの命令になる。"""
+    shell = _posix_shell()
+    if not shell:
+        pytest.skip("sh が無い")
+    parts, fake = tmp_path / "parts", tmp_path / "bin"
+    deliver.split(master, parts, 9000, "SONG_r1_master.mp4", None, sh=True)
+    fake.mkdir()
+    (fake / "mv").write_text("#!/bin/sh\necho our own mv >&2\nexit 2\n", encoding="utf-8", newline="\n")
+    (fake / "mv").chmod(0o755)
+    line = f'PATH="{fake.as_posix()}:$PATH"; export PATH; mv 2>/dev/null; [ $? = 2 ] || exit 9; exec sh join_master.sh'
+    if os.name == "nt":                                              # Git の sh の PATH は /c/… の形
+        line = line.replace(fake.as_posix(), f"/{fake.drive[0].lower()}{fake.as_posix()[2:]}")
+    code, output = _run_script([shell, "-c", line], parts)
+    assert code == 0, output.decode("utf-8", "replace")
+    assert (parts / "SONG_r1_master.mp4").read_bytes() == master.read_bytes()
 
 
 def test_split_needs_a_faststart_master(master, tmp_path):
