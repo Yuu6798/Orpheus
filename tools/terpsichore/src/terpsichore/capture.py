@@ -5,18 +5,19 @@ import numpy as np
 from .camera import Camera
 from .hands import arm, euler, fingers, mix
 from .kinematics import IK_MARGIN, Z, blend, blur, ease, leg, norm, smooth_upper_bound, swing, unit
-from .motion import MAX_FRAMES, SIDES, numeric, require
+from .motion import DIGITS, MAX_FRAMES, SIDES, numeric, require
 from .skeleton import Body, assemble
 
 ANKLE_TOLERANCE = 0.0002
 
 
-def feet(angles, markers, stamps):
+def feet(angles, markers, stamps, rise=0.0):
     """Pitch is split between the heel lift and toe bend near the floor."""
     yaw, tip = angles.T
-    toe = blur(tip - np.maximum(tip, 0.0) * (1.0 - ease((markers[:, 2] - 0.168) / 0.083)), 1.0)
-    heel = 0.112 * np.cos(tip) + np.maximum(0.068 * np.sin(tip), -0.045 * np.sin(tip))
-    front = 0.09 * np.sin(tip) + 0.072 * np.cos(tip) + 0.040 * np.cos(toe) + np.maximum(0.065 * np.sin(toe), 0)
+    toe = blur(tip - np.maximum(tip, 0.0) * (1.0 - ease((markers[:, 2] - (0.168 + rise)) / 0.083)), 1.0)
+    heel = (0.112 + rise) * np.cos(tip) + np.maximum(0.068 * np.sin(tip), -0.045 * np.sin(tip))
+    sole = 0.040 + rise
+    front = 0.09 * np.sin(tip) + 0.072 * np.cos(tip) + sole * np.cos(toe) + np.maximum(0.065 * np.sin(toe), 0)
     floor = np.maximum(heel, front)
     target = markers.copy()
     target[:, 2] = np.maximum(floor, target[:, 2])
@@ -65,7 +66,8 @@ def check_tracks(fit, arms, marks, edits):
     if np.any(fit["stamps"] < 0):
         raise ValueError("invalid support stamps")
     for key in edits:
-        shapes = {"pelvis": (n, 3), "palm": (n, 2, 4), "pointing": (n, 2, 4), "curl": (n, 2), "foot_lock": (n, 2)}
+        shapes = {"pelvis": (n, 3), "palm": (n, 2, 4), "pointing": (n, 2, 4), "curl": (n, 2), "foot_lock": (n, 2),
+                  "digits": (n, 2, len(DIGITS))}
         if key == "directions":
             shape = (len(edits[key]), n, 2, 4)
         elif key in shapes:
@@ -74,7 +76,7 @@ def check_tracks(fit, arms, marks, edits):
             raise ValueError(f"unknown correction track {key}")
         a = numeric(edits, key, shape)
         if key != "pelvis":
-            w = a[..., 3] if a.ndim >= 3 else a
+            w = a[..., 3] if a.ndim >= 3 and key != "digits" else a
             if np.min(w) < 0 or np.max(w) > 1:
                 raise ValueError(f"weight out of range for {key}")
     return n
@@ -117,7 +119,7 @@ def capture(fit, arms, marks, edits, body: Body, fps, camera: Camera, *, diagnos
     height = []
     poses = {}
     for k, side in enumerate(SIDES):
-        ankle, foot, toe, floor = feet(fit["foot"][:, k], fit["A"][:, k], fit["stamps"][:, k])
+        ankle, foot, toe, floor = feet(fit["foot"][:, k], fit["A"][:, k], fit["stamps"][:, k], body.rise)
         if "foot_lock" in edits:
             lock = edits["foot_lock"][:, k]
             if np.any(lock):
@@ -168,9 +170,12 @@ def capture(fit, arms, marks, edits, body: Body, fps, camera: Camera, *, diagnos
             k,
         )
         curl = edits["curl"][:, k] if "curl" in edits else np.full(n, 0.18)
+        if "digits" in edits:
+            # One curl per digit takes the place of the common one.
+            curl = edits["digits"][:, k]
         tips = fingers(w, sign, curl, edits["pointing"][:, k] if "pointing" in edits else None)
         confidence.append(score)
-        curls.append(curl)
+        curls.append(curl if curl.ndim == 1 else curl.mean(axis=1))
         _, ankle, thigh, shin = leg(
             starts[:, k],
             fit["A"][:, k] + correction,

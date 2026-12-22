@@ -11,6 +11,9 @@
 | `triposr_initial_model.py` | 固定した公開 TripoSR（MIT）のネットワークと重みで、設定画 1 枚から初期モデルを作る。密度場 → marching cubes → 頂点色は自作の順で呼ぶ。`--verify-original` で元の抽出と座標・向き付き三角形・RGBA を許容差 0 で比べる | **別の仮想環境**（torch CPU・trimesh・torchmcubes MPL-2.0）。CI では動かない |
 | `fetch_triposr_weights.py` | 固定 revision の `model.ckpt`（約 1.68 GB）を取得し sha256 を照合する。違えば採用しない | ネットワークのある環境 |
 | `triposr_example.json` | 設定の例（パスは置き換える） | — |
+| `visual_hull_initial_model.py` | 何枚かの視点の輪郭から升目を削る（学習モデルなし）。`generate.initial_model_views` が `{views}` を渡して呼ぶ | numpy・Pillow のある Python |
+| `hunyuan3d_mv_initial_model.py` | 利用者が用意した Hunyuan3D-2mv を呼ぶ口。利用条件への同意の印と重みの sha256 を確かめてから読み込む。**本物では未検証** | **別の仮想環境**（torch・hy3dgen・手元の重み）。取得はしない |
+| `multi_view_example.json` | 何枚かの視点の設定の例（`kind: multi_view`） | — |
 
 ## TripoSR の環境（2026-11-03 のユーザーの検証と同じ固定）
 
@@ -44,6 +47,6 @@ config.yaml はハッシュの記録のみ、torchmcubes の commit は実行時
 ## ライセンスと範囲
 
 - TripoSR のコードと公開の重みは MIT、torchmcubes は MPL-2.0。依存全体を MIT として一括表示しない。
-- Hunyuan3D-2mv（正面・左・背面・右の同時入力）は Tencent Hunyuan 3D 2.0 Community License で、MIT と同じ条件の OSS として扱わず、
-  任意の追加の生成器にする（この repo には入れない。同じ設定・検査の契約で `kind: multi_view` として呼ぶ）。
+- Hunyuan3D-2mv（正面・左・背面・右の同時入力）は Tencent Hunyuan 3D 2.0 Community License で、MIT と同じ条件の OSS として扱わない。
+  この repo に入れたのは呼ぶ口だけで、コードも重みも含まず、取得もしない。使える地域・用途・規模は利用者が条件を読んで確かめる。
 - 今の実証は正面 1 枚（`single_view_only: true`）。背面・側面は入力から拘束していない。

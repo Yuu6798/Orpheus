@@ -3,7 +3,7 @@
 import math
 
 from ..io import ToolError, atomic_json, read_json
-from . import StepResult, check_parameters, execution, register, require, selected, starter_parameters
+from . import StepResult, check_parameters, execution, number, register, require, selected, starter_parameters
 from .parameter_schema import parameters
 
 
@@ -214,11 +214,43 @@ def check_structure(inputs, parameters, outputs, context):
     return result
 
 
+def _surface_rules(parameters):
+    """check.penetration の exclude（見ない部位）と intended（意図した接触の宣言）を確かめる。"""
+    def names(value, where):
+        if not isinstance(value, list) or not value or not all(isinstance(v, str) and v for v in value):
+            raise ToolError(f"check.penetration の {where} は部位の名前の並びにしてください: {value!r}")
+        return value
+    exclude = parameters.get("exclude", {})
+    if not isinstance(exclude, dict) or set(exclude) - {"mesh", "collider"}:
+        raise ToolError(f"check.penetration の exclude は {{\"mesh\", \"collider\"}} にしてください: {exclude!r}")
+    exclude = {side: names(value, f"exclude.{side}") for side, value in exclude.items()}
+    intended = parameters.get("intended", [])
+    if not isinstance(intended, list):
+        raise ToolError(f"check.penetration の intended は宣言の並びにしてください: {intended!r}")
+    rules = []
+    for n, rule in enumerate(intended):
+        if (not isinstance(rule, dict) or set(rule) - {"name", "mesh", "collider", "max_depth", "kinds"} or not isinstance(rule.get("name"), str)
+                or not rule["name"]):
+            raise ToolError(f"check.penetration の intended[{n}] は {{\"name\", \"mesh\", \"collider\", \"max_depth\"・\"kinds\"（任意）}} にしてください: {rule!r}")
+        entry = {"name": rule["name"], **{side: names(rule.get(side), f"intended[{n}].{side}") for side in ("mesh", "collider")}}
+        if "max_depth" in rule:
+            entry["max_depth"] = float(number(rule, "max_depth", minimum=0))
+        if "kinds" in rule:
+            entry["kinds"] = names(rule["kinds"], f"intended[{n}].kinds")
+            if set(entry["kinds"]) - {"cross", "contained"}:
+                raise ToolError(f"check.penetration の intended[{n}].kinds は cross・contained から選んでください: {rule['kinds']!r}")
+        rules.append(entry)
+    if len({rule["name"] for rule in rules}) != len(rules):
+        raise ToolError("check.penetration の intended の name が重なっています")
+    return exclude, rules
+
+
 @register("check.penetration", capability=starter_parameters.PENETRATION,
           inputs=("mesh", "collider"), outputs=("report",), selectable=("mesh",),
           summary="mesh の頂点（select で役割の面の頂点だけ）が閉じた collider の中にないことを検査する。内外の判定の候補の三角形は、"
-                  "光線の向きに垂直な面の格子で絞る（search: grid。all で総当たり。答えは同じ）。中に入った頂点を数えるだけなので、"
-                  "脚がまるごと布を通り抜ける失敗は拾えない（render.part_colors の色分けの絵で見る）")
+                  "光線の向きに垂直な面の格子で絞る（search: grid。all で総当たり。答えは同じ）。既定（method: vertices）は中に"
+                  "入った頂点を数えるだけなので、脚がまるごと布を通り抜ける失敗は拾えない。method: surfaces（both で両方）は、面どうしの"
+                  "突き抜けを調べる（collider は開いていてよい。exclude で見ない部位、intended で意図した接触を名前つきで宣言）")
 def check_penetration(inputs, parameters, outputs, context):
     from .. import checks
     from ..mesh import Mesh
@@ -227,10 +259,39 @@ def check_penetration(inputs, parameters, outputs, context):
     search = parameters.get("search", "grid")
     if search not in ("grid", "all"):
         raise ToolError(f"check.penetration の search は grid か all にしてください: {search!r}")
-    report = checks.penetration(Mesh.load(inputs["mesh"]), Mesh.load(inputs["collider"]), parameters.get("directions"),
-                                vertices=chosen["vertices"] if chosen else None, search=search)
-    if report["inside"]:
-        report["failures"] = [f"{report['inside']} 頂点が中にあります（最大の深さ {report['max_depth']:.4g}）"]
+    method = parameters.get("method", "vertices")
+    if method not in ("vertices", "surfaces", "both"):
+        raise ToolError(f"check.penetration の method は vertices・surfaces・both のどれかにしてください: {method!r}")
+    given = sorted({"tolerance", "exclude", "intended"} & set(parameters))
+    if given and method == "vertices":
+        raise ToolError(f"check.penetration の {', '.join(given)} は、method を surfaces か both にしたときだけ使います")
+    mesh, collider = Mesh.load(inputs["mesh"]), Mesh.load(inputs["collider"])
+    failures = []
+    if method == "surfaces":
+        report = {"check": "penetration", "pass": True, "topology_sha256": mesh.topology_hash(),
+                  "collider_topology_sha256": collider.topology_hash()}
+    else:
+        report = checks.penetration(mesh, collider, parameters.get("directions"), vertices=chosen["vertices"] if chosen else None, search=search)
+        if report["inside"]:
+            failures.append(f"{report['inside']} 頂点が中にあります（最大の深さ {report['max_depth']:.4g}）")
+    if method != "vertices":
+        exclude, intended = _surface_rules(parameters)
+        found = checks.surface_penetration(mesh, collider, number(parameters, "tolerance", 1e-6, minimum=0), exclude, intended,
+                                           set(chosen["faces"]) if chosen else None)
+        report.update({"method": method, "surfaces": found, "pass": found["pass"] if report["pass"] else False})
+        if found["face_pairs"] or found["sunk_points"]:
+            failures.append(f"{found['face_pairs']} 組の面が突き抜け、{found['sunk_points']} 点が相手の中にあります"
+                            f"（最大の深さ {found['max_depth']:.4g}）")
+        for side in ("mesh", "collider"):
+            whole = sum(row["inner"] == side for row in found["contained"])
+            if whole:
+                failures.append(f"{side} の側の、つながった部分 {whole} 個がまるごと相手の中にあります")
+        if found["containment"] == "not_checked":
+            report["reason"] = f"開いた面に囲まれた部分 {found['not_checked']['count']} か所は、中に入っているかを調べられません"
+        elif found.get("depth_not_measured"):
+            report["reason"] = f"どちらも開いた面なので、沈んだ深さを測れない宣言があります: {found['depth_not_measured']}"
+    if failures:
+        report["failures"] = failures
     return _finish(report, outputs, parameters, "貫通の検査")
 
 

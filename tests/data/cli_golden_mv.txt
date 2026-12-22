@@ -3952,7 +3952,7 @@ options:
 {"options": [], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--sync-quotes"], "dest": "sync_quotes", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv story compile
-usage: mv story compile [-h] [--font FONT] [--grid GRID] [--hits HITS] [--dance] [--dance-target DANCE_TARGET] [--provisional] [--xfade-frames XFADE_FRAMES] [--accent-pulse ACCENT_PULSE] [--fx-version VERSION] [--crf CRF] [--render-seed RENDER_SEED] [--auto-place] [--caption-rescue {fit,panel,fit-panel}] [--min-contrast MIN_CONTRAST] [--panel-section | --panel-gap-s SECONDS] ledger board audio out
+usage: mv story compile [-h] [--font FONT] [--grid GRID] [--hits HITS] [--dance] [--dance-target DANCE_TARGET] [--dance-tempo {constant,measured}] [--provisional] [--xfade-frames XFADE_FRAMES] [--accent-pulse ACCENT_PULSE] [--fx-version VERSION] [--crf CRF] [--render-seed RENDER_SEED] [--auto-place] [--caption-rescue {fit,panel,fit-panel}] [--min-contrast MIN_CONTRAST] [--panel-section | --panel-gap-s SECONDS] ledger board audio out
 
 検査済み絵コンテを fx timeline・歌詞下書き・振付ジョブに変換する
 
@@ -3967,9 +3967,11 @@ options:
   --font FONT           時刻付き歌詞を含めた fx draft 用素材も作る
   --grid GRID           同じ音源の mv audio grid
   --hits HITS           同じ音源の mv audio hits
-  --dance               一定 BPM の Terpsichore 振付生成ジョブも作る
+  --dance               Terpsichore の振付生成ジョブも作る
   --dance-target DANCE_TARGET
                         実リグの bind・profile・校正カメラのローカル設定。--dance を兼ねる
+  --dance-tempo {constant,measured}
+                        振付の拍。constant は一定 BPM（既定。拍が半コマを超えてずれると止める）、measured は測った拍の秒をそのまま渡す
   --provisional         未確認や仮割りを含む試写を明示的に許可する
   --xfade-frames XFADE_FRAMES
                         固定区間を除くつなぎの重なり（既定 0）
@@ -3998,6 +4000,7 @@ options:
 {"options": ["--hits"], "dest": "hits", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--dance"], "dest": "dance", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--dance-target"], "dest": "dance_target", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--dance-tempo"], "dest": "dance_tempo", "action": "_StoreAction", "nargs": null, "const": null, "default": "constant", "type": null, "choices": ["constant", "measured"], "required": false, "metavar": null}
 {"options": ["--provisional"], "dest": "provisional", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--xfade-frames"], "dest": "xfade_frames", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--accent-pulse"], "dest": "accent_pulse", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}

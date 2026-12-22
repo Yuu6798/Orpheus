@@ -39,7 +39,7 @@ def digest(path):
     """マスク列の sha256（名前と中身。動画なら中身だけ）。"""
     path = Path(path)
     found = hashlib.sha256()
-    for file in masks.sequence_files(path) if path.is_dir() else [path]:
+    for file in video.sequence(path, "マスク", None) if path.is_dir() else [path]:
         found.update(file.name.encode("utf-8") + b"\0" if path.is_dir() else b"")
         with file.open("rb") as stream:
             while chunk := stream.read(1 << 20):
@@ -65,7 +65,7 @@ def _call(clip, spec, start, end, out, adapter):
     missing = [row["frame"] for row in rows if not (answer / row["mask"]).is_file()]
     if missing:
         raise PipelineError(f"{LABEL} のプログラムのマスクが {len(missing)} コマ分ありません（最初はコマ {missing[0]}。{clip['id']}）")
-    extra = [p.name for p in masks.sequence_files(answer) if p.name not in {row["mask"] for row in rows}]
+    extra = [p.name for p in sorted(answer.iterdir()) if video.is_image(p) and p.name not in {row["mask"] for row in rows}]
     if extra:
         raise PipelineError(f"{LABEL} のプログラムが、依頼に無い画像を書きました: {extra[:3]}")
     return answer

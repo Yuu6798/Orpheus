@@ -1,4 +1,6 @@
+import shutil
 import subprocess
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -263,6 +265,21 @@ def test_compare_refuses_a_run_whose_outputs_changed(tmp_path):
         stream.write(b"x")
     with pytest.raises(PipelineError, match="manifest の記録と違います"):
         runs.compare_run(run["run_dir"], counting_video(tmp_path / "ref.mp4"))
+
+
+def test_compare_never_writes_over_its_inputs(finished_run, tmp_path):
+    folder, run = finished_run
+    run_dir = Path(run["run_dir"])
+    shutil.copytree(run_dir, tmp_path / "runs" / run_dir.name)
+    copy = tmp_path / "runs" / run_dir.name
+    (tmp_path / "runs" / "index.json").write_text("{}", encoding="utf-8")
+    reference, partial = counting_video(tmp_path / "ref.mp4"), counting_video(tmp_path / "cmp.part.mp4")
+    before = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+    for ref, out in ((reference, reference), (reference, copy / "both.mp4"), (reference, copy / "manifest.mp4"),
+                     (reference, tmp_path / "runs" / "index.mp4"), (partial, tmp_path / "cmp.mp4")):      # 動画・記録・書き出しの間の一時ファイル
+        with pytest.raises(PipelineError, match="同じファイル"):
+            runs.compare_run(copy, ref, out=out)
+        assert {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == before
 
 
 def test_the_compare_command(finished_run):

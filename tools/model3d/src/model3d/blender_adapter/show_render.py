@@ -46,14 +46,16 @@ import sys
 import time
 
 try:   # パッケージとして読むとき（テスト）
-    from . import face_sheet, pass_render, toon_look
+    from . import face_sheet, hook_notice, pass_render, render_output, toon_look
 except ImportError:   # Blender が台本として動かすとき
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import face_sheet
+    import hook_notice
     import pass_render
+    import render_output
     import toon_look
 
-DEFAULTS = {
+DEFAULTS: dict = {
     "resolution": [1080, 1920], "samples": 64, "raytracing": True, "shadows": True, "view_transform": "Standard",
     "camera": {"sensor_height": 36.0, "clip": [0.1, 1000.0]},
     "motion_blur": {"shutter": 0.0, "steps": 1, "off": []},
@@ -64,7 +66,9 @@ DEFAULTS = {
     "exposure": None,
     "volumetric": {"tile_size": None, "samples": None, "start": None, "end": None, "shadows": None, "shadow_samples": None},
     "cuts": [], "lights": {}, "ambient": None, "world": None, "bloom": None, "expressions": None, "only": None, "links": [],
+    "engine": "eevee", "cycles": None, "output": None,
 }
+HOOK_FUNCTIONS = ("build", "frame")                      # フックの台本にあれば呼ぶ関数
 CHARACTER = "character"                                  # links で、踊り手（.blend にもとからある、描画に出るメッシュ）を指す名前
 LINK_KEYS = {"lights", "receivers", "exclude", "blockers"}
 SECTIONS = ("camera", "motion_blur", "shadow", "volumetric")
@@ -102,6 +106,7 @@ def merged(settings):
     out = {**DEFAULTS, **{k: v for k, v in settings.items() if k not in SECTIONS}}
     for key in SECTIONS:
         out[key] = {**DEFAULTS[key], **settings.get(key, {})}
+    out["output"] = render_output.merged_output(out["output"])
     return out
 
 
@@ -335,8 +340,45 @@ def version_problem(version):
     """この描き方が動かない Blender の版なら、その理由（5.x の EEVEE の名前と合成の API で書いた。5.2.4 で確かめた）。"""
     if tuple(version[:2]) < (5, 0):
         return (f"render.show は Blender 5.x の描き方で、Blender {'.'.join(str(v) for v in version[:3])} では動きません"
-                "（4.x の描き方は render.stage）")
+                "（4.x で描けるのは render.stage）")
     return None
+
+
+def picture_nodes(bpy, expressions):
+    """絵の差し替えの表情: 絵を読み、差し替える画像ノードを集める。戻り: ([(ノード, もとの絵)], {名前: 絵})。"""
+    face_nodes, face_images, targets = [], {}, []
+    for name in expressions["objects"]:
+        ob = bpy.data.objects.get(name)
+        if ob is None or ob.type != "MESH":
+            raise SystemExit(f"expressions の物体（メッシュ）がありません: {name}")
+        targets.append(ob)
+    wanted = set(expressions.get("materials") or [])
+    materials = []
+    for ob in targets:
+        for slot in ob.material_slots:
+            material = slot.material
+            if material is None or material.node_tree is None or material in materials or (wanted and material.name not in wanted):
+                continue
+            materials.append(material)
+    absent = sorted(wanted - {m.name for m in materials})
+    if absent:
+        raise SystemExit(f"expressions.materials の材質が、objects の物体にありません: {absent}")
+    for name, path in expressions["images"].items():
+        face_images[name] = bpy.data.images.load(path, check_existing=True)
+    for material in materials:
+        for node in material.node_tree.nodes:
+            if node.type == "TEX_IMAGE" and node.image is not None:
+                face_nodes.append((node, node.image))
+                for image in face_images.values():   # 色の空間は、もとの絵に合わせる
+                    image.colorspace_settings.name = node.image.colorspace_settings.name
+    if not face_nodes:
+        raise SystemExit(f"expressions の物体 {expressions['objects']} の材質に、差し替える画像ノード（絵のある）がありません")
+    others = sorted({f"{m.name}（{o.name}）" for m in materials for o in bpy.data.objects
+                     if o.type == "MESH" and o not in targets and m in [s.material for s in o.material_slots]})
+    if others:                                       # 材質の画像ノードを差し替えるので、分け合う物体の絵まで変わる
+        raise SystemExit("expressions の材質を、ほかの物体も使っています（絵を差し替えると、その物体の絵も変わる。材質を"
+                         f"その物体だけのものにするか、materials で絞ってください）: {others}")
+    return face_nodes, face_images
 
 
 def main(argv=None):
@@ -385,6 +427,7 @@ def main(argv=None):
     sc = bpy.context.scene
     unit = float(sc.unit_settings.scale_length)
     width, height = settings["resolution"]
+    engine = {"engine": "BLENDER_EEVEE"}
     sc.render.engine = "BLENDER_EEVEE"
     sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = width, height, 100
     groups = (("display", sc.display_settings, DISPLAY_FIXED), ("render", sc.render, RENDER_FIXED),
@@ -394,6 +437,8 @@ def main(argv=None):
     for key, target, _ in groups:
         for name, (_, value) in render_changes[key].items():
             setattr(target, name, value)
+    if settings["output"]["png_depth"] != 8:
+        sc.render.image_settings.color_depth = str(settings["output"]["png_depth"])
     sc.view_settings.view_transform = settings["view_transform"]
     render_changes["view"] = face_sheet.setting_changes({name: getattr(sc.view_settings, name) for name in VIEW_FIXED}, VIEW_FIXED)
     for name, (_, value) in render_changes["view"].items():
@@ -441,6 +486,7 @@ def main(argv=None):
     if a.hooks:
         with open(a.hooks, "rb") as stream:
             hooks_sha = hashlib.sha256(stream.read()).hexdigest()
+        hook_notice.announce(a.hooks, HOOK_FUNCTIONS)    # 動かす前に、何を動かすかを記録に残す
         hooks = load_hooks(a.hooks)
         if hasattr(hooks, "build"):
             hooks.build(ctx)
@@ -451,6 +497,8 @@ def main(argv=None):
             raise SystemExit(f"lights の光の物体がありません: {name}")
         lights[name] = ob
     links = apply_links(bpy, settings["links"], character) if settings["links"] else []
+    if settings["engine"] == "cycles":                   # 舞台の材質も、Cycles で描けるかを確かめる（build の後）
+        engine = render_output.use_engine(bpy, sc, "cycles", settings["cycles"])
     expressions = settings["expressions"]
     fps = record.get("fps") or sc.render.fps / sc.render.fps_base
     shape_targets, key_report = [], {}
@@ -486,40 +534,8 @@ def main(argv=None):
             key_report[name] = change
             shape_targets.append(keys.key_blocks)
 
-    face_nodes, face_images, face_shown = [], {}, {}
-    if expressions and expressions.get("images"):         # 絵の差し替えの表情: 絵を読み、差し替える画像ノードを集める
-        targets = []
-        for name in expressions["objects"]:
-            ob = bpy.data.objects.get(name)
-            if ob is None or ob.type != "MESH":
-                raise SystemExit(f"expressions の物体（メッシュ）がありません: {name}")
-            targets.append(ob)
-        wanted = set(expressions.get("materials") or [])
-        materials = []
-        for ob in targets:
-            for slot in ob.material_slots:
-                material = slot.material
-                if material is None or material.node_tree is None or material in materials or (wanted and material.name not in wanted):
-                    continue
-                materials.append(material)
-        absent = sorted(wanted - {m.name for m in materials})
-        if absent:
-            raise SystemExit(f"expressions.materials の材質が、objects の物体にありません: {absent}")
-        for name, path in expressions["images"].items():
-            face_images[name] = bpy.data.images.load(path, check_existing=True)
-        for material in materials:
-            for node in material.node_tree.nodes:
-                if node.type == "TEX_IMAGE" and node.image is not None:
-                    face_nodes.append((node, node.image))
-                    for image in face_images.values():   # 色の空間は、もとの絵に合わせる
-                        image.colorspace_settings.name = node.image.colorspace_settings.name
-        if not face_nodes:
-            raise SystemExit(f"expressions の物体 {expressions['objects']} の材質に、差し替える画像ノード（絵のある）がありません")
-        others = sorted({f"{m.name}（{o.name}）" for m in materials for o in bpy.data.objects
-                         if o.type == "MESH" and o not in targets and m in [s.material for s in o.material_slots]})
-        if others:                                       # 材質の画像ノードを差し替えるので、分け合う物体の絵まで変わる
-            raise SystemExit("expressions の材質を、ほかの物体も使っています（絵を差し替えると、その物体の絵も変わる。材質を"
-                             f"その物体だけのものにするか、materials で絞ってください）: {others}")
+    face_nodes, face_images = picture_nodes(bpy, expressions) if expressions and expressions.get("images") else ([], {})
+    face_shown = {}
 
     # ---- カメラ: 全部のコマのキー（動きのぶれにカメラの動きも入る）。カットの最後のキーは止める ----
     sensor = float(record.get("sensor_height_mm") or settings["camera"]["sensor_height"])
@@ -562,30 +578,29 @@ def main(argv=None):
 
     # ---- にじみ（合成。Blender 5.x は scene.compositing_node_group） ----
     if settings["bloom"] is not None:
-        comp = bpy.data.node_groups.new("model3d_show_bloom", "CompositorNodeTree")
-        comp.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
-        layers = comp.nodes.new("CompositorNodeRLayers")
+        comp, layers, finish = render_output.start_compositor(bpy, sc, "model3d_show_bloom")
         glare = comp.nodes.new("CompositorNodeGlare")
-        out = comp.nodes.new("NodeGroupOutput")
         glare.inputs["Type"].default_value = "Bloom"
         for key, socket in BLOOM.items():
             if key in settings["bloom"]:
                 glare.inputs[socket].default_value = settings["bloom"][key]
         comp.links.new(layers.outputs["Image"], glare.inputs["Image"])
-        comp.links.new(glare.outputs["Image"], out.inputs[0])
-        sc.compositing_node_group = comp
-        sc.render.use_compositing = True
+        finish(glare.outputs["Image"])
     else:
         render_changes["render"].update(face_sheet.setting_changes({"use_compositing": sc.render.use_compositing},
                                                                     {"use_compositing": False}))
         sc.render.use_compositing = False
+    exr = settings["output"]["exr"]
+    if exr is not None:
+        engine["exr"] = render_output.prepare_exr(bpy, sc, exr)
 
     os.makedirs(a.frames_dir, exist_ok=True)
     off = set(blur["off"])
     rendered, blurred, dof_frames, existing = [], [], [], []
     began = time.time()
     for T, f in plan:
-        if a.skip_existing and os.path.exists(os.path.join(a.frames_dir, frame_name(T))):
+        target = os.path.join(a.frames_dir, frame_name(T))
+        if a.skip_existing and os.path.exists(target) and (exr is None or os.path.exists(render_output.exr_name(target))):
             existing.append(T)                           # 続きから描く: もうあるコマはとばす（フックの frame も呼ばない）
             continue
         sc.frame_set(f)
@@ -625,14 +640,14 @@ def main(argv=None):
             ctx.T, ctx.f, ctx.t, ctx.values = T, f, (T - 1) / fps, values
             ctx.camera = {**frame, "position": [M[0][3], M[1][3], M[2][3]]}
             hooks.frame(ctx)
-        sc.render.filepath = os.path.join(a.frames_dir, frame_name(T))
-        bpy.ops.render.render(write_still=True)
+        sc.render.filepath = target
+        render_output.write_frame(bpy, sc, target, exr)
         rendered.append(T)
         print(f"T {T} f {f} {time.time() - began:.1f}s", flush=True)
     seconds = time.time() - began
     report = {"schema_version": "model3d-show-render/0.1", "blender": bpy.app.version_string,
               "planned": [{"T": T, "f": f} for T, f in plan], "rendered": rendered, "skipped_existing": existing, "fps": fps, "resolution": [width, height],
-              "scale_length": unit, "engine": sc.render.engine, "samples": settings["samples"],
+              "scale_length": unit, "engine": sc.render.engine, "engine_settings": engine, "samples": settings["samples"],
               "camera": {"keys": len(rows), "curves": curves, "held": sorted(held), "sensor_height_mm": sensor, "shift_keys": shifts,
                          "dof_frames": len(dof_frames)},
               "motion_blur": {"shutter": blur["shutter"], "steps": blur["steps"], "position": "START", "frames": len(blurred),

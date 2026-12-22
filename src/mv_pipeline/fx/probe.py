@@ -96,6 +96,20 @@ def inspect(path, *, decoded_size=False):
     return info
 
 
+def alpha_decoder(path):
+    """動画にアルファがあれば、アルファごと復号するために -i の前に付ける引数の並び（要らなければ空）。無ければ None。
+
+    VP8・VP9 のアルファは別の流れに入っていて、ffmpeg の既定の復号器は黙って捨てる（pix_fmt にも出ない）。libvpx なら読める。"""
+    from .overlay import has_alpha_pix_fmt
+    video = inspect(path)["video"]
+    if has_alpha_pix_fmt(video["pix_fmt"]):
+        return []
+    library = {"vp8": "libvpx", "vp9": "libvpx-vp9"}.get(video["codec"])
+    if library and re.search(r"alpha_mode\s*:\s*1\b", _ffmpeg(["-i", str(path)]).stderr, re.IGNORECASE):
+        return ["-c:v", library]
+    return None
+
+
 def media_seconds(path):
     """ファイルの尺（秒）。ffmpeg の情報の出力から読む。読めなければ None。"""
     found = re.search(r"Duration: (\d+):(\d+):([\d.]+)", _ffmpeg(["-i", str(path)]).stderr)
@@ -125,12 +139,12 @@ def _decode_status(progress, stderr, returncode):
 class RawFrames:
     """動画を ffmpeg で復号し、rawvideo を 1 コマずつ uint8 の shape（高さ, 幅, チャンネル）で読む。fx の compare（グリッド）と
     overlay（土台とレイヤー）の読み手の共通の部分。options は -i の後ろで -vf の前の引数、vf と pix_fmt は復号した絵の直し方と形、
-    lead は読めなかったときの文言の頭。"""
+    lead は読めなかったときの文言の頭、decoder は -i の前の引数（復号器の指定）。"""
 
-    def __init__(self, path, shape, options, vf, pix_fmt, lead=""):
+    def __init__(self, path, shape, options, vf, pix_fmt, lead="", decoder=()):
         self.path, self.shape, self.lead = Path(path), shape, lead
         self.bytes_per_frame = shape[0] * shape[1] * shape[2]
-        argv = [media.ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-an", *options,
+        argv = [media.ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", *decoder, "-i", str(path), "-an", *options,
                 "-vf", vf, "-pix_fmt", pix_fmt, "-f", "rawvideo", "pipe:1"]
         self.errors = tempfile.TemporaryFile()  # noqa: SIM115 （close() で閉じる）
         try:

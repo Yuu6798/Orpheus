@@ -35,9 +35,13 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def supported():
+    return (3, 11) <= sys.version_info[:2] <= (3, 13)
+
+
 def check_files():
     """配布時のままか確かめ、環境の中身を決める目印を返す。"""
-    check((3, 11) <= sys.version_info[:2] <= (3, 13), "Python 3.11–3.13 が必要です。")
+    check(supported(), "Python 3.11–3.13 が必要です。")
     if not PACKED:
         for name in ("pyproject.toml", "uv.lock"):
             check((ROOT / name).is_file(), f"{name} がありません。ソース一式を新しい場所に展開してください。")
@@ -53,6 +57,14 @@ def works():
     try:
         return subprocess.run([str(env_python()), "-I", "-c", "import mv_pipeline, tkinter"], cwd=ROOT, capture_output=True, timeout=60).returncode == 0
     except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _starts():
+    """環境の Python だけは起動するか。無い・リンク切れ・実行できないものは、どれも起動しない。"""
+    try:
+        return subprocess.run([str(env_python()), "-I", "-c", "pass"], cwd=ROOT, capture_output=True, timeout=60).returncode == 0
+    except OSError:
         return False
 
 
@@ -94,7 +106,10 @@ def _source(uv, key):
     if python := os.environ.get("ORPHEUS_PYTHON"):
         command += ["--python", python]
     env = {**os.environ, "UV_PROJECT_ENVIRONMENT": ".venv-orpheus"}
-    # 元の Python が無くなった環境は、uv が作り直す
+    # 元の Python が無くなった環境は、uv が作り直す。起動しないファイルに変わったものは uv が断るので、
+    # ここで準備を終えた印のある環境だけを、先に消しておく
+    if (ENV / ".ready").is_file() and not ENV.is_symlink() and not _starts():
+        shutil.rmtree(ENV)
     subprocess.run(command, cwd=ROOT, check=True, env=env)
     if not python and not works() and importlib.util.find_spec("tkinter"):
         # Tk の無い Python で作った環境。いま動いている Tk 付きの Python に替える
@@ -122,7 +137,8 @@ def _packed(uv, key):
     for item in ENV.iterdir():
         if item != owner:
             shutil.rmtree(item) if item.is_dir() and not item.is_symlink() else item.unlink()
-    venv.EnvBuilder(with_pip=not uv).create(ENV)
+    # Windows 以外はリンクにする（python -m venv と同じ）。写しだと、元の Python が消えたとき終了コード 1 で落ち、修理に進めない
+    venv.EnvBuilder(with_pip=not uv, symlinks=os.name != "nt").create(ENV)
     if any((ROOT / "wheels").glob("*.whl")):
         print("wheels フォルダーから、通信せずに準備しています。", flush=True)
         install += ["--no-index", "--find-links", "wheels"]
@@ -145,7 +161,7 @@ if __name__ == "__main__":
     try:
         if not args.verify:
             prepare(args.uv)
-        elif not verify(check_files()):
+        elif not supported() or not verify(check_files()):      # OS の更新で、環境の Python が対象外の版に替わることがある
             sys.exit(REPAIR)
     except (ImportError, OSError, ValueError, subprocess.SubprocessError) as exc:
         sys.exit(str(exc))

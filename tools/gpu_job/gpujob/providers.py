@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from .agent import JobError, require
+from .agent import LIVE, JobError, require
 from .common import TransportError, fields, money, plain
 from .links import REMOTE_PATH, LocalLink, SshLink
 
@@ -66,10 +66,13 @@ class Provider:
         """回収を終えた、自分の作業場所だけを片付ける。できなくても結果には影響しない。"""
 
     def job_state(self, ident):
-        state = self.connect(ident, None).call("poll")["state"]
+        got = self.connect(ident, None).call("poll")
+        state = got["state"]
         if state == "supervisor_lost":
             raise TransportError("見張り役が落ちていて、命令が止まったか分かりません")
-        return "running" if state in ("running", "sealing") else "stopped"
+        if state not in LIVE and not got.get("cleared", True):
+            raise TransportError("命令は終わりましたが、子のプロセスかコンテナが残っているおそれがあります")
+        return "running" if state in LIVE else "stopped"
 
 
 class LocalProvider(Provider):

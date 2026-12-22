@@ -9,7 +9,7 @@ import pytest
 from m3d_helpers import stand_in_executable
 from model3d import contracts
 from model3d.blender_adapter import show_render
-from model3d.io import ToolError, atomic_json
+from model3d.io import ToolError, atomic_json, sha256
 
 
 def test_merged_fills_defaults_and_keeps_each_section_key():
@@ -392,8 +392,24 @@ def test_the_hook_config_is_passed_and_its_sha256_is_kept(tmp_path):
     result = call(tmp_path, {}, inputs=inputs)
     args = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))["argv"]
     assert Path(args[args.index("--hook-config") + 1]).name == "values.json"
-    from model3d.io import sha256
     assert result.observations[0]["hooks"]["config"] == {"path": str(tmp_path / "values.json"), "sha256": sha256(tmp_path / "values.json")}
+
+
+def test_hooks_are_announced_before_blender_starts(tmp_path, capsys):
+    """どの台本の何を動かすかを、動かす前に 1 行で示すこと（中身は実行しない）。フックが無いときと読めない台本では出さない。"""
+    from model3d.blender_adapter import hook_notice
+    inputs = {"blend": tmp_path / "show.blend", "cameras": tmp_path / "cameras.json"}
+    call(tmp_path, {}, inputs=inputs)
+    assert "hooks:" not in capsys.readouterr().err
+    (tmp_path / "stage.py").write_text("def build(ctx):\n    pass\n", encoding="utf-8")
+    call(tmp_path, {}, inputs={**inputs, "hooks": tmp_path / "stage.py"})
+    line = capsys.readouterr().err.strip()
+    assert "stage.py の Python を、いまの利用者の権限で実行します" in line and sha256(tmp_path / "stage.py")[:12] in line
+    script = tmp_path / "other.py"
+    script.write_text("raise SystemExit('動かしてはいけない')\ndef frame(ctx): pass\n", encoding="utf-8")
+    assert hook_notice.describe(script, ("build", "frame")).endswith("呼ぶ関数: frame）")
+    script.write_text("def frame(ctx:", encoding="utf-8")
+    assert hook_notice.describe(script, ("build", "frame")) is None and hook_notice.describe(tmp_path / "無い.py", ("build",)) is None
 
 
 def test_without_a_hook_config_the_hooks_record_has_none(tmp_path):

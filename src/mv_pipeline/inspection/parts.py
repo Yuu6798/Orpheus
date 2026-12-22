@@ -24,6 +24,8 @@ from . import detect, video
 SIDE = 160                 # 部位をそろえる高さ
 MAX_SIDE = 1920            # 切り出す元のコマの長辺の上限
 MARGIN = 24                # そろえた画の周りに付ける余白（画素）。箱の揺れで端から出入りする絵を、重ねる元には使い、差には数えない
+QUIET = 0.01               # 差がこれ以下のコマは、もう一度測らない（速さのため。下限 part_min よりずっと小さい）
+SPREAD = 0.0015            # 差のばらつきの下限。spike_z（6）倍しても part_min（0.02）より小さく、part_min がそのまま下限になる
 SMOOTH = 5                 # 箱のならし（コマ）
 STRIP = 12                 # 目視用に並べるコマ数
 DEFAULTS = ("head", "upper", "lower")
@@ -93,13 +95,17 @@ def _crop(image, box, shape):
     return cv2.warpAffine(image, matrix, (shape[1] + 2 * MARGIN, shape[0] + 2 * MARGIN), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
 
 
-def _mismatch(previous, current):
-    """previous をフローで current に重ねても合わない構造の差（0..1）。余白は見ない。"""
+def _mismatch(previous, current, slack=1):
+    """previous をフローで current に重ねても合わない構造の差（0..1）。余白は見ない。
+
+    まっすぐな縁の動きはフローで測れない（縁に沿う向きが決まらず、動かないと答える）。そのため、slack 画素以内のずれで説明できる差は数えない。"""
     a, b = cv2.GaussianBlur(previous, (5, 5), 0), cv2.GaussianBlur(current, (5, 5), 0)
     flow = cv2.calcOpticalFlowFarneback(b, a, np.zeros((*a.shape, 2), np.float32), 0.5, 4, 21, 3, 7, 1.5, 0)
     yy, xx = np.mgrid[:a.shape[0], :a.shape[1]].astype(np.float32)
     moved = cv2.remap(a, xx + flow[..., 0], yy + flow[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
-    away = np.abs((moved - moved.mean()) - (b.astype(np.float32) - b.mean()))
+    near = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * slack + 1,) * 2)
+    wanted = b.astype(np.float32) - b.mean() + moved.mean()
+    away = np.maximum(0, np.maximum(wanted - cv2.dilate(moved, near), cv2.erode(moved, near) - wanted))
     away = away[MARGIN:-MARGIN, MARGIN:-MARGIN]
     # 部位の一部だけ（指 1 本など）が変わっても平均で薄まらないよう、1/8 の升ごとの平均の大きい方から 1 割を取る
     cells = cv2.resize(away, (8, 8), interpolation=cv2.INTER_AREA).ravel()
@@ -124,8 +130,11 @@ def measure(clip, features, specs, out):
         found[spec["name"]] = {"frames": len(seen), "boxes": boxes, "shape": shape, "gray": {}, "change": np.full(features.count, math.nan),
                                "detail": np.full(features.count, math.nan), "picks": set(seen[np.linspace(0, len(seen) - 1, STRIP).astype(int)].tolist()),
                                "cells": [], "source_height": float(np.median(spans[:, 3] - spans[:, 1])) * info["height"]}
+        # 元の 1 画素（縮めて読んだときも、読んだ画の 1 画素）は、そろえた画でこの画素数。これより細かいずれは絵の違いではない
+        found[spec["name"]]["slack"] = max(1, round(SIDE / max(1.0, float(np.median(spans[:, 3] - spans[:, 1])) * size[1])))
     active = {name: data for name, data in found.items() if "boxes" in data}
     if active:
+        before = None
         for index, rgb in video.frames(clip["path"], size, info, first, last):
             i = index - first
             if i >= features.count:
@@ -136,10 +145,16 @@ def measure(clip, features, specs, out):
                 crop = _crop(rgb, data["boxes"][i], data["shape"])
                 gray = data["gray"][i] = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
                 data["detail"][i] = float(cv2.Laplacian(gray, cv2.CV_32F)[MARGIN:-MARGIN, MARGIN:-MARGIN].std())
-                if i - 1 in data["gray"]:
-                    data["change"][i] = _mismatch(data["gray"][i - 1], gray)
+                if i - 1 in data["gray"] and before is not None:
+                    # 箱は解析の画の画素の刻みで動くので、前のコマを同じ箱で切り出した方とも比べ、小さい方を取る（箱の飛びを絵の変化に数えない）
+                    value = _mismatch(data["gray"][i - 1], gray, data["slack"])
+                    if value > QUIET:
+                        same = cv2.cvtColor(_crop(before, data["boxes"][i], data["shape"]), cv2.COLOR_RGB2GRAY)
+                        value = min(value, _mismatch(same, gray, data["slack"]))
+                    data["change"][i] = value
                 if i in data["picks"]:
                     data["cells"].append((index, crop))
+            before = rgb
     for name, data in active.items():
         data["sheet"] = f"manual/{clip['id']}_part_{name}.jpg"
         _strip(Path(out) / data["sheet"], data["cells"])
@@ -164,10 +179,10 @@ def signals(clip, features, found, th, fps):
         def region(i, boxes=data["boxes"]):
             return [round(float(np.clip(v, 0, 1)), 4) for v in boxes[i]]
 
-        def distance(i, j, gray=data["gray"]):
-            return _mismatch(gray[i], gray[j]) if i in gray and j in gray else math.nan
+        def distance(i, j, gray=data["gray"], slack=data["slack"]):
+            return _mismatch(gray[i], gray[j], slack) if i in gray and j in gray else math.nan
 
-        jumps = detect.spikes(data["change"], window, th["part_min"], th["spike_z"], th["spike_ratio"], 0.004)
+        jumps = detect.spikes(data["change"], window, th["part_min"], th["spike_z"], th["spike_ratio"], SPREAD)
         for a, b, kind, (i, value, median, z) in detect.pair(jumps, distance, max(2, int(round(th["pair_max_s"] * fps))), th["return_ratio"]):
             text = f"{b - a} コマだけ形や模様が変わって戻ります" if kind == "pair" else f"コマ {features.frame(a)} で形や模様が変わります"
             out.append(detect.make_signal("part_pop", "shape", features, a, b, kind, i, value, median, th["part_min"], "動きをならした構造の差", region(i),

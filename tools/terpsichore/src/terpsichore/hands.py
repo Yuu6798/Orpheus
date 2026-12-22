@@ -4,7 +4,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from .kinematics import X, Y, Z, blur, dot, ease, fraction, norm, smooth_rotation, swing, unit
-from .motion import DIGITS, mv
+from .motion import DIGITS, mv, number
 
 
 def mix(a, b, t):
@@ -98,9 +98,52 @@ def arm(clavicle, u, v, sign, hand_obs, wrist, scale, controls, k):
     return upper, lower, smooth_rotation(hand, 1.35), ease(weight / 1.02)
 
 
+# Curl of each digit from 0 (straight) to 1 (closed), in the order of DIGITS.
+SHAPES = {
+    "open": (0.05, 0.02, 0.02, 0.02, 0.02),
+    "relaxed": (0.15, 0.18, 0.22, 0.26, 0.30),
+    "fist": (0.95, 1.0, 1.0, 1.0, 1.0),
+    "point": (0.9, 0.02, 1.0, 1.0, 1.0),
+    "peace": (0.95, 0.02, 0.02, 1.0, 1.0),
+    "thumb": (0.0, 1.0, 1.0, 1.0, 1.0),
+}
+
+
+def shaped(curl, beat, sign, shapes):
+    """Blend named hand shapes into a curl track. Returns one column per digit when any shape is used."""
+    if shapes is None:
+        return curl
+    if not isinstance(shapes, list):
+        raise ValueError("hands is a list of {hand, beats, shape}")
+    result = np.repeat(np.asarray(curl)[:, None], len(DIGITS), axis=1)
+    for row in shapes:
+        if not isinstance(row, dict) or set(row) != {"hand", "beats", "shape"}:
+            raise ValueError("a hand shape needs hand, beats and shape")
+        if row["hand"] not in ("R", "L"):
+            raise ValueError("a hand shape uses hand R or L")
+        if not isinstance(row["shape"], str) or row["shape"] not in SHAPES:
+            raise ValueError(f"unknown hand shape, use one of {sorted(SHAPES)}")
+        span = row["beats"]
+        if not isinstance(span, list) or len(span) != 2:
+            raise ValueError("a hand shape is held between two beats")
+        start, stop = (number(v, "hand shape beat", 0, 100_000) for v in span)
+        if stop - start < 0.25:
+            raise ValueError("hold a hand shape for at least a quarter of a beat")
+        if (row["hand"] == "L") != (sign > 0):
+            continue
+        # Reach the shape on its first beat and release it after the last one.
+        weight = ease((beat - start + 0.3) / 0.3) * (1 - ease((beat - stop) / 0.3))
+        result = mix(result, np.broadcast_to(SHAPES[row["shape"]], result.shape), weight)
+    return result
+
+
 def fingers(hand, sign, curl, pointing=None):
+    """``curl`` is one track for the hand, or one column per digit."""
     poses = {}
+    each = np.asarray(curl)
     for h, name in enumerate(DIGITS):
+        if each.ndim == 2:
+            curl = each[:, h]
         proximal = 0.08 + 0.045 * (h - 1) + curl * 1.02
         distal = 0.10 + 0.045 * (h - 1) + curl * 1.2
         if name == "Thumb":

@@ -29,6 +29,12 @@ import sys
 
 import numpy as np
 
+try:   # パッケージとして読むとき（テスト）
+    from . import rig_names
+except ImportError:   # Blender が台本として動かすとき
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import rig_names
+
 # 移し替えが要る骨と、あれば使う骨（Mixamo の名前。--bone-prefix を前に付ける）。どれも骨の役割（model3d/semantic.py の
 # MIXAMO_ROLES）を持つ
 REQUIRED_BONES = ("Hips", "Spine", "Spine1", "Spine2", "Neck", "Head", "LeftArm", "LeftForeArm", "LeftHand", "LeftUpLeg", "LeftLeg",
@@ -47,6 +53,7 @@ def parse_args(argv):
     ap.add_argument("--report", required=True)
     ap.add_argument("--frames", default="", help="a:b[:step] か 0,5,9（既定は全部）")
     ap.add_argument("--bone-prefix", default="mixamorig:")
+    rig_names.add_arguments(ap)
     ap.add_argument("--pitch0", type=float, default=None, help="頭の上下の基準角（度）。既定はクリップの中央値")
     ap.add_argument("--head-dpitch", default="", help="コマごとの頭の上下の追加（npz の dpitch_deg、度）")
     ap.add_argument("--foot-yaw", choices=("toes", "heel"), default="toes")
@@ -155,10 +162,7 @@ def main(argv=None):
 
     # ---------- キャラ ----------
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.character))
-    armatures = [o for o in bpy.data.objects if o.type == "ARMATURE"]
-    if not armatures:
-        raise SystemExit("キャラの .blend にアーマチュアがありません")
-    arm = armatures[0]
+    arm, rig = rig_names.pick_armature(bpy.data.objects, a.armature), rig_names.bone_names(a)
     # キャラにもとからある動き（アクション・NLA）は外す。残すと、回転と腰の位置しか打ち直さないので、ほかの骨の位置などの
     # キーが新しい動きに混ざる。ドライバーはリグの仕組みなので残す
     cleared_animation = None
@@ -168,7 +172,7 @@ def main(argv=None):
         ad.action = None
         for track in list(ad.nla_tracks):
             ad.nla_tracks.remove(track)
-    meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+    meshes = rig_names.meshes_of(bpy.data.objects, arm, a.armature)
     pb = arm.pose.bones
     for b in pb:
         b.rotation_mode = "QUATERNION"
@@ -179,7 +183,7 @@ def main(argv=None):
     vl, sc = bpy.context.view_layer, bpy.context.scene
 
     def N(n):
-        return a.bone_prefix + n
+        return rig + n
 
     missing = [N(n) for n in REQUIRED_BONES if N(n) not in pb]
     if missing:
@@ -225,7 +229,7 @@ def main(argv=None):
     PARTS_B = ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head", "LeftUpLeg", "RightUpLeg"]
 
     def dom_groups(ob):
-        names = {g.index: g.name.replace(a.bone_prefix, "") for g in ob.vertex_groups}
+        names = {g.index: rig.mixamo(g.name) for g in ob.vertex_groups}
         out = []
         for v in ob.data.vertices:
             gs = [(g.weight, names[g.group]) for g in v.groups if g.weight > 0]

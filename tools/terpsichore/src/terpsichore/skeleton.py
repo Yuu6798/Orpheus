@@ -8,13 +8,17 @@ import numpy as np
 from .kinematics import X, Y, Z, unit
 from .motion import DIGITS, SIDES, Motion, mv, number
 
+ANKLE_HEIGHT = 0.112
+# Heights for which a fitted foot still has a sole under the toe joint and an ordinary shoe.
+FITTED_ANKLE = (0.08, 0.16)
+
 
 @dataclass(frozen=True)
 class Body:
     hip_radius: float = 0.095
     thigh: float = 0.405
     shank: float = 0.405
-    ankle_height: float = 0.112
+    ankle_height: float = ANKLE_HEIGHT
     trunk: float = 0.47
     sternum: float = 0.05
     collar: float = 0.117
@@ -26,6 +30,14 @@ class Body:
             number(getattr(self, field.name), field.name, 0.01, 1.5)
         if self.trunk <= 0.218:
             raise ValueError("trunk must exceed the lower spine length of 0.218 m")
+
+    @property
+    def rise(self):
+        """Extra ankle height over the 0.112 m that the sole profile was measured with.
+
+        The foot keeps its length and the 0.072 m from ankle to toe joint, so only the sole gets thicker.
+        """
+        return self.ankle_height - ANKLE_HEIGHT
 
     def bones(self):
         """(name, parent, bind offset, end site). Parents are emitted in traversal order."""

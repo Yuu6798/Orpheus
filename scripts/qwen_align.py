@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lyric_match import THRESHOLD, match_rows, split_words
+from lyric_match import THRESHOLD, loose_words, match_rows, split_words
 
 
 def map_lines(lyrics, tokens, threshold=THRESHOLD, *, details=False):
@@ -57,7 +57,9 @@ def word_lines(lyrics, rows, found, tokens, offset_s):
             parts = split_words(row["text"], match["links"])
             item["words"] = [{"text": text, "t": shift(tokens[k]["start_s"]), "end": shift(tokens[k]["end_s"])}
                              for text, k in parts]
-            item["interpolated_words"] = ([] if row["timing_source"] == "model" else [0, len(parts) - 1][:len(parts)])
+            edges = [] if row["timing_source"] == "model" else [0, len(parts) - 1][:len(parts)]
+            loose = loose_words(parts, [token["text"] for token in tokens], match)
+            item["interpolated_words"] = sorted({*edges, *loose}) if loose else edges
             if "reason" in row:
                 item["reason"] = row["reason"]
         out.append(item)

@@ -9,8 +9,11 @@
 | 操作 | 入力 → 出力 | 内容 |
 |---|---|---|
 | `generate.prepare_reference` | image → prepared, metadata | 設定画（RGBA）を前景の矩形で切り出し（互換のため最後の行と列は含まない）、正方形の中央に置き、`foreground_ratio`（既定 0.85）で余白を足し、アルファを灰色 0.5 に合成した RGB の PNG にする |
+| `generate.initial_model_views` | front・left・back などの絵 → mesh, record | 何枚かの視点の絵から初期モデルを作る |
 | `generate.initial_model` | image → mesh, record, prepared | 前処理 → `backend`（生成器の設定）の別プロセス → OBJ を読む → 検査 → 記録。`resolution`・`density_threshold`・`seed` を渡す。**常に needs_review**。再利用しない |
 | `generate.inspect_initial_model` | mesh → report | 頂点・三角形・有限・bounds・連結成分・閉じているか・巻き方・頂点色・実寸の校正。[独立照合の条件](verification.md#実素材による独立照合の確認2026-11-27)を参照。 |
+| `scene.gather` | キャラごとの .blend（名前は自由） [, stage] → blend, report | 何人ものキャラを 1 つの場面に集める（[何人も同じ場面に置く](#何人も同じ場面に置くscenegather)） |
+| `model.export_glb` | blend → glb, report | キャラや物を、骨・動き・表情の形ごと GLB（glTF 2.0）に書き出し、読み直して元の形と比べる（[GLB に書き出す](#glb-に書き出すmodelexport_glb)） |
 
 ## 設定画から初期モデルを生成する
 
@@ -32,9 +35,8 @@
   リトポロジーへ渡す（`model3d accept` は run 全体の判定）。
 - **座標**: 生成器の正規化した空間のまま（実寸は未校正。`checks.scale_calibrated` が false）。preset の身長に合わせる換算は
   `mesh.transform` で別工程として行う。
-- **生成器は別プロセスの交換可能な部品**: まず TripoSR（単一視点）で動く入口を保つ。多視点の生成器（Hunyuan3D-2mv は Tencent の
-  community license なので任意の追加）も同じ設定・検査の契約（`kind: multi_view`）で足す。InstantMesh の既定カメラ（6 視点・仰角 ±）に
-  直交三面図をそのまま差し替えられるとは判定しない。
+- **生成器は別プロセスの交換可能な部品**: TripoSR は単一視点。何枚かの視点から作る生成器は、次の節の `generate.initial_model_views` から同じ設定の
+  形（`kind: multi_view`）で呼ぶ。InstantMesh の既定カメラ（6 視点・仰角 ±）に直交三面図をそのまま差し替えられるとは判定しない。
 - **環境**: TripoSR の環境（Python 3.12・torch CPU・trimesh・torchmcubes MPL-2.0・重み約 1.68 GB）は別の仮想環境に作る。手順と固定した
   版・sha256 は `tools/model3d/backends/README.md`。この環境（CI）では代役の生成器だけが動き、本物の生成器は**未検証**。
 
@@ -48,6 +50,33 @@ uv run model3d frames compare 左のフォルダ 右のフォルダ --view view.
 
 実証したのは正面 1 枚で、背面・側面は入力から拘束していない。記録の生成物は顔・指・衣装の模様が粗く、連結成分が複数で閉じていない
 （記録の値）。リグ・ウェイト・表情・衣装物理は無い。
+
+### 何枚かの視点から作る（`generate.initial_model_views`）
+
+正面・横・背面のように、水平に回しただけの同じ姿勢の絵（背景が透明の RGBA）を 2 枚以上渡し、`kind: multi_view` の生成器に作らせる。
+
+```json
+{"id": "initial", "operation": "generate.initial_model_views",
+ "inputs": {"front": "$inputs.front", "left": "$inputs.left", "back": "$inputs.back"},
+ "parameters": {"backend": "multi_view.json", "resolution": 128}, "outputs": {"mesh": "initial.json", "record": "initial_record.json"}}
+```
+
+- **視点の向き**は入力の名前で決まる: `front` 0°・`left` 90°（**キャラの左**の側から見た絵）・`back` 180°・`right` 270°。ほかの名前は `azimuths` に度で書く。正面は必須。
+- **手前の処理**: 前景の高さをそろえ、同じ大きさの正方形の真ん中に置く。`views/views.json` に向きと絵のパスを書き、`{views}` で生成器に渡す
+  （ほかの置き換えは `{out_dir}`・`{resolution}`・`{threshold}`・`{seed}`・`{work}`）。
+- **照合**: 向かい合う絵（正面と背面、左と右）は、片方を裏返して輪郭の重なりを測る。できた形は、同じ向きから正射影で見た輪郭を入力と重ねる。`min_overlap`（既定 0.85）より低ければ要確認に書き、
+  裏返した方が合うときは「左右か向きの取り違え」と書く。左右の対称な絵どうしの取り違えは、輪郭では分からない。遠近の付いた絵では一致が下がる。
+- 生成器の座標が上 +Z・正面 -Y でないときは、設定に `"axes": {"up": "+Y", "forward": "+Z"}` のように書く。
+- 記録は `model3d-initial-model-views/0.1`（視点ごとの入力と前処理の sha256・生成器の素性・照合の数値）。常に `needs_review`。
+
+生成器は `tools/model3d/backends/` の 2 つ（設定の例は `multi_view_example.json`）:
+
+| script | 中身 | 確かめた範囲 |
+|---|---|---|
+| `visual_hull_initial_model.py` | 学習モデルを使わず、輪郭の外を升目から削る。重みもダウンロードも要らない | 合成の箱の人（左右と前後で形の違うもの）で、4 視点の輪郭の一致 0.93〜0.98（升目 96）。閉じた面。**輪郭に出ないへこみは作れず**、体積は本当の約 1.2 倍になった |
+| `hunyuan3d_mv_initial_model.py` | 利用者が用意した Hunyuan3D-2mv を呼ぶ口。同意の印（`--license-accepted`）と重みの sha256 が合わなければ何も読み込まない | **偽物の hy3dgen だけ**。本物の推論・座標の向き・左右の約束は未検証 |
+
+実際の設定画では、どちらも確かめていない。
 
 ## 検査と判断基準（設計 §10 のうち実装したもの）
 
@@ -99,6 +128,52 @@ uv run model3d frames compare 左のフォルダ 右のフォルダ --view view.
 - 2026-11-03 の再構成の実験一式（Blockbench の原本・再構成コード・REA の生出力）は**リポジトリに入れない**。Blockbench 由来の部分が
   GPL-3.0-or-later で、このリポジトリの LICENSE（Apache-2.0、2026-11-06 に決定）での配布と両立しないため。JSCAD（MIT）の原本出力の合成部品だけをテストに取り込んだ。
 
+## 何人も同じ場面に置く（`scene.gather`）
+
+```json
+{"operation": "scene.gather", "inputs": {"stage": "$inputs.stage", "first": "$steps.a.blend", "second": "$steps.b.blend"},
+ "parameters": {"characters": [
+   {"input": "first", "name": "左の人", "location": [-0.6, 0, 0]},
+   {"input": "second", "name": "右の人", "location": [0.6, 0, 0], "turn_deg": 180}]},
+ "outputs": {"blend": "scene.blend", "report": "scene.json"}}
+```
+
+- キャラごとの .blend は、動きを付けた後の物でよい（`motion.retarget`・`vrm.apply_motion`・`vrm.bake_springs` の出力）。1 人ずつ仕上げてから集める。
+- `stage` があればそれを土台にし、光・カメラ・床はそこから取る。無ければ最初のキャラの .blend が土台になる。取り込む側の光やカメラは持ち込まない。
+- アーマチュアの名前は `name` に、ほかの物は `name:元の名前` になる。後の工程（`motion.*`・`vrm.*`・`check.*`・`cloth.*` の `armature`、
+  [`check.contacts`](motion.md#面どうしの突き抜けを調べるcheckcontacts)）で 1 人ずつ選べる。
+- 置き場所は、いちばん上の物の親にした空の物（`name:place`）で決める。骨とアーマチュアの物体に付いた動きのキーは変えない。
+  元の .blend でアーマチュアに親が付いていても、親ごとの位置・高さ・向きを保つ（その人だけの親は一緒に取り込む。ほかの物も付いた親からは、今の位置を
+  保って付け替える。その親が動く・骨に付いているときは止める）。
+- 保存する前に、取り込む前と後のアーマチュアの世界の行列を、その人の最初と最後のコマで比べ、動いた量が指定と違えば止める。報告の `location`・`turn_deg`・
+  `scale` は**測った値**（指定は `requested`、アーマチュアの世界の位置は `armature_at`）。
+- fps が違うキャラは混ぜずに止まる（`plan.retime` などでそろえる）。コマの範囲は全員の範囲を合わせたもの。
+- `scale` を 1 以外にすると、m で測る検査（`check.animation` など）は止まる。大きさは先に `mesh.transform` などで直す。
+
+合成の人型 2 人（同じ .blend を 2 回）で、Blender 4.5.15 と 5.2.4 LTS の両方を通した。合成の VRM 1.0（人型の骨 54 本・表情 5 つ・
+揺れもの 2 本と当たり 1 つ。Blender 5.2.4 と VRM Add-on 4.10.5）を 2 人にしたときは、人型の割り当て・表情の結び先・当たりが 1 人ずつの物に付いたまま残り、
+`vrm.bake_springs` を `armature` で 1 人ずつ焼いた結果も、1 人だけの .blend で焼いたものと骨の行列の差が 0.006 mm 以下だった（向きを 180° 変えた人も同じ）。
+実際のキャラ 2 人の踊りではまだ確かめていない。
+
+描く工程は、`render.stage` の `armature` と `hips_bone` で、カメラが追う人を選ぶ（省くと最初の 1 人）。`look.toon`・`look.lit` は、1 人ずつ集める前に当てるか、`meshes` に全員のメッシュを挙げる。
+
+## GLB に書き出す（`model.export_glb`）
+
+.blend のキャラや物を、ゲームエンジンやブラウザーで読める GLB にする。VRM として渡すなら `vrm.export` を使う（VRM の設定は GLB に入らない）。
+
+```json
+{"id": "glb", "operation": "model.export_glb", "inputs": {"blend": "$steps.dance.blend"},
+ "parameters": {"armatures": ["L"], "frames": [1, 240], "tolerance_mm": 1}, "outputs": {"glb": "hero.glb", "report": "glb.json"}}
+```
+
+- `armatures`（骨の物の名前）: その骨で動くメッシュを一緒に書く。`objects` で書く物を名指しできる。どちらも省くと、レンダーに出る全部のメッシュと全部の骨。
+- 動きは、1 コマごとの値にして 1 つのアニメーションにまとめる（拘束・ドライバーの結果も入る）。`frames` で範囲、`animation: false` で形だけ。表情の形は `morphs: false` で外せる。
+- 書いた GLB を空のファイルに読み直し、`samples`（既定 3。0 で比べない）コマで、頂点（メッシュごとに 4,000 点まで）の位置を元と比べる。最大の差が `tolerance_mm`（既定 1）を超えれば要確認。
+- 報告には、GLB の中身（骨・重み・形・アニメーションの数と秒）、5 本以上の骨が付く頂点の数（GLB は重い 4 本だけ）、見た目の移らない材質（出力に Principled BSDF が直接つながっていないもの。セル調の塗りなど）、当てていないモディファイアを書く。
+- 布の追従・押し出し・輪郭線のような、コマごとに形を作るモディファイアの結果は入らない（GLB の骨と形状キーでは表せない）。`apply_modifiers: true` は、動かないモディファイア（鏡像・細分）を当てる指定で、形状キーのあるメッシュとは一緒に使えない。
+
+**確かめたこと**（2026-12-23、合成の素材だけ）: 骨 62 本・形状キー 5 個・40 コマの人型を Blender 5.2.4 で往復して最大 0.0006 mm、2 人の場面から 1 人・途中の 16 コマだけを選んで 0.0008 mm、骨 5 本の人型を 4.5.15 で 0.0003 mm。裾の追従のモディファイアが付いた物では 205 mm の差を見つけて要確認になった。ほかのアプリでの読み込みは確かめていない。
+
 ## Blender 5.2 と VRM Add-on
 
 2026-11-16 に、ユウが 3D の道筋の基準を **VRM と Blender 5.2** に決めた（これまでの制作で、VRM と Blender 5.2 で作った 2 作目の
@@ -135,7 +210,8 @@ VRM Add-on で動かす。今ある Blender の工程は 4.5.15 で確かめた�
 - EEVEE の名前は `BLENDER_EEVEE`（4.2〜4.5 は `BLENDER_EEVEE_NEXT`。5.2.4 で `BLENDER_EEVEE_NEXT` を入れると TypeError）。
 - 合成は `scene.compositing_node_group`（`scene.node_tree` は無い）。
 - アクションの F カーブは層（`layers` → `strips` → `channelbags`）からだけ読める（`Action.fcurves` は無い）。
-- `render.stage` は、5.x では舞台を組む前に止まる（EEVEE の名前と合成の API が変わったため。描き方は 4.5.15 でだけ確かめた）。
+- `render.stage` は、4.5 と 5.x のどちらでも描ける（EEVEE の名前と合成の API の違いは工程が吸収する）。ただし同じ .blend でも、床の反射などで
+  絵は変わる（[版による絵の差](stage.md#blender-の版エンジン書き出し)）。1 つの作品の中では版を替えない。
   5.2 で舞台ごと描くときは `render.show`（[演出版を 1 回で描く](show.md#演出版を-1-回で描くrendershow)）、要素別に描くときは簡易描画の `render.passes`（[要素別に描く](passes.md#要素別に描く)）を使う（どちらも 5.2.4 で確かめた）。
 
 短尺の VRM ダンス制作では、`motion.retarget`・`motion.ground_feet`・`motion.push_hands`・`motion.twist_split` に 4.5.15 を使い、

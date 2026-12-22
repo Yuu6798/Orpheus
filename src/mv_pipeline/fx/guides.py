@@ -110,9 +110,12 @@ def load_viewable(path):
 def write_image_grid(image_path, out, crop=None, units="norm", step=None, width=1600):
     """`mv fx guides`: 元画像に格子を重ねた絵を out に書き、設定を返す。形式は out の拡張子（.png か、.jpg・.jpeg の品質 90）。"""
     from pathlib import Path
+
+    from .outputs import refuse_overlap
     if not 16 <= int(width) <= 8192:
         raise PipelineError(f"--width は 16〜8192 にしてください: {width}")
     out = Path(out).resolve()
+    refuse_overlap([("出力", out), ("書き出しの間の一時ファイル", out.with_name(out.name + ".tmp"))], [("元画像", image_path)])
     kind = image_format(out)                          # 知らない拡張子は、画像を読む前に止める（.jpg に PNG の中身を書かない）
     grid, info = image_grid(load_viewable(image_path), crop, units, step, int(width))
     atomic_image(out, grid)

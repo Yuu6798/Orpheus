@@ -38,7 +38,7 @@ uv run mv handoff check 元の絵.png 届いた絵.png --region 390,555,870,700 
 
 別の担当（Nano Banana 3 などの外部画像エンジン、または Gemini アプリ・Flow 等での手作業）へ依頼を渡し、返ってきた絵を同じ検査へ通すための入口。
 
-- **Orpheus 本体はネットワークを呼ばない**: 送るのは CLI の `--adapter` で明示した外部プログラムだけ。設定 JSON の `"sends_data": true` のときは `--allow-send` が無ければ起動しない（`mv inspect --vlm` と同じ決まり）。
+- **Orpheus 本体はネットワークを呼ばない**: 送るのは CLI の `--adapter` で明示した外部プログラムだけ。設定 JSON の `"sends_data": true` のときは `--allow-send` が無ければ起動しない（`mv inspect --vlm` と同じ決まり）。同梱の送信プログラム（`image_gemini.py`・`video_gemini_omni.py`）を `"sends_data": false` と書いた設定は断る。
 - **型**: `contracts/` の外（`image-job/0.1`・`image-job-request/0.1`・`image-job-result/0.1`）。
   - `request.json` には手元の絶対パスを入れない（ローカル元絵パスは `packet_local.json` に分離し、`request_sha256` がフォルダ移動に左右されないようにする）。
   - 入力 PNG はすべての仕事種別で画素データだけ書き直し、元画像の `tEXt` 等のメタデータを外へ出さない。
@@ -104,6 +104,7 @@ uv run mv handoff unpack PACKET_OR_JOB [--out DIR] [--alpha-threshold 16] [--hol
 ```
 
 - 入力の役割は `start_frame`・`end_frame`（各 1 枚まで）・`reference`。画素だけの PNG に書き直し、透過は灰色の上に重ねて送る。
+- `duration_s` の `5.0` は `5` と同じ依頼として扱う（束には `5` と書く）。端数のある秒は束には残り、受け付けない送信先のアダプタが送る前に断る。
 - 結果は `video-job-result/0.2`。動画の sha256・バイト数に加えて、FFmpeg で読んだ大きさ・fps・コマ数・尺・音の有無（`media`）を残す。
   依頼の設定と違う所は、要約の `differences` に並べる（合否は決めない）。
 - アダプタは `scripts/video_gemini_omni.py`（送信あり。[設定の範囲](video-gemini-omni.md)）と、手元の確認用の `scripts/video_standin.py`
@@ -120,6 +121,8 @@ uv run mv handoff register PACKET --fx-shot shot.json                           
 ```
 
 - 出力を写して 1 件足すだけ。同じ id・同じ枠・同じ置き場所に別の物があれば、`--replace` か `--dest` を付けるまで変えない。
+  `--world` と `--fx-shot` で作り直した絵を `--replace` すると、前の絵は消さずに、新しい名前で置く（要らなくなった前の絵は自分で消す）。
+  `--dest` で名指した場所に別のファイルがあれば、`--replace` を付けても上書きしない。
 - `--world`: 画像は `image`、動画は `clip`。特徴（`features`）は空、確認済み（`verified`）は `--verified` を付けたときだけ。差し替えると、前の絵の
   特徴と確認の記録は消える。採用は `mv story propose` と `review` で行う。
 - `--fx-shot`: 先に `mv handoff unpack` を済ませる。`layers` は `background` とマスク、`cutout` はマスク、`depth` は `depth`、`upscale` と

@@ -25,6 +25,12 @@ import sys
 
 import numpy as np
 
+try:   # パッケージとして読むとき（テスト）
+    from . import rig_names
+except ImportError:   # Blender が台本として動かすとき
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import rig_names
+
 FEET = ("LeftFoot", "LeftToeBase", "LeftToe_End", "RightFoot", "RightToeBase", "RightToe_End")
 CONTACT = 0.5          # stance がこれより大きい足があるコマを接地とみなす
 UNDER_GAIN = 1.5       # ならした後に残る沈みへ足す倍率（試作の値）
@@ -37,6 +43,7 @@ def parse_args(argv):
     ap.add_argument("--out-blend", required=True)
     ap.add_argument("--report", required=True)
     ap.add_argument("--bone-prefix", default="mixamorig:")
+    rig_names.add_arguments(ap)
     ap.add_argument("--foot-object", action="append", default=[], help="足のメッシュの名前（何度でも）。既定は足の骨の重みで選ぶ")
     ap.add_argument("--first-points-frame", type=int, default=None, help=".blend の最初のコマが points の何コマ目か")
     ap.add_argument("--sigma", type=float, default=1.5, help="ならしのガウスの幅（コマ）")
@@ -124,12 +131,9 @@ def main(argv=None):
     stance_all = stance_all.reshape(len(stance_all), -1)
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
     sc, vl = bpy.context.scene, bpy.context.view_layer
-    armatures = [o for o in bpy.data.objects if o.type == "ARMATURE"]
-    if not armatures:
-        raise SystemExit("アーマチュアがありません")
-    arm = armatures[0]
+    arm, names = rig_names.pick_armature(bpy.data.objects, a.armature), rig_names.bone_names(a)
     pb = arm.pose.bones
-    hips = a.bone_prefix + "Hips"
+    hips = names + "Hips"
     if hips not in pb:
         raise SystemExit(f"骨がありません（--bone-prefix を確かめてください）: {hips}")
     blend_frames = list(range(sc.frame_start, sc.frame_end + 1))
@@ -148,9 +152,9 @@ def main(argv=None):
             picks[name] = None
         chosen = "foot_objects"
     else:
-        feet, bones = {a.bone_prefix + n for n in FEET}, set(arm.data.bones.keys())
-        for o in bpy.data.objects:
-            if o.type != "MESH" or not rendered(o, sc.view_layers):   # レンダーに出さないメッシュ（当たりの写し、コレクションで隠した衣装など）は選ばない
+        feet, bones = {names + n for n in FEET}, set(arm.data.bones.keys())
+        for o in rig_names.meshes_of(bpy.data.objects, arm, a.armature):
+            if not rendered(o, sc.view_layers):   # レンダーに出さないメッシュ（当たりの写し、コレクションで隠した衣装など）は選ばない
                 continue
             if o.parent == arm and o.parent_type == "BONE" and o.parent_bone in feet:
                 picks[o.name] = None

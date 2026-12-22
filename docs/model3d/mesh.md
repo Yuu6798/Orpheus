@@ -12,6 +12,11 @@
 | `mesh.import_parts` | parts [, normals] → mesh | 部品ごとの配列を持つ npz（`names` と、i 番目の部品の `co{i}`・`f{i}`・`uv{i}`。法線は別の npz の `n{i}`）から `part` の部品を読む。法線は `x_normals`（部品の順で対応させる）、名前は部品の名前。形・整数・有限を確かめ、読めないファイルを名指す。pickle の入った配列は読まない |
 | `mesh.list_parts` | parts [, normals] → report | 部品ごとの npz の部品の一覧（[部品の一覧と uv の伸び](#部品の一覧と-uv-の伸び)）: 名前・頂点と面と三角形の数・面の角の数・範囲・uv の範囲。normals を渡すと、部品ごとに法線があるか・形が合うかも見る。見つけたこと（非有限の頂点・uv・法線、無い頂点を指す面、形の合わない uv や法線、どの部品にも当たらない法線）があれば要確認。CLI は `model3d mesh parts` |
 | `mesh.transfer_parts` | source, target → labels [, mesh, report] | 移し先の面ごとに、重心がいちばん近い移し元の面の部品を付ける（[部位のラベルを移す](#部位のラベルを移す)）。移し元は部品ごとの npz か parts のあるメッシュ、移し先は 1 つのメッシュの npz（`co`・`faces`）かメッシュ。labels は `names` と面ごとの番号の npz。`max_distance` より遠い面は付けずに要確認。最近傍は numpy だけで探す |
+| `mesh.correspond` | source, target → map [, report] | 面の割り方や形が違う 2 つのメッシュの対応（`model3d-correspondence/0.1`）を、役割（部品の組）と目印で絞って作る（[別の形のメッシュへ移す](#別の形のメッシュへ移すmeshcorrespondmeshtransfer)） |
+| `mesh.transfer` | map, donor, receiver [, rig, shape] → rig / mesh / shape [, report] | その対応で、ウェイト・UV・形の動き（表情や補正の形）を receiver へ移す。値の届かない頂点は決めずに要確認 |
+| `mesh.split_parts` | mesh → mesh [, report] | 面のつながりごとの部品（`parts`）に分け、名指しした点の近くの部品に名前を付ける（[1 枚のメッシュを下ごしらえする](#1-枚のメッシュを下ごしらえするmeshsplit_partsmeshremeshmeshunwrap)） |
+| `mesh.remesh` | mesh → mesh [, report] | 面を作り直す: 升目で包み直す・間引く・四角形にする。元の面からの離れを測る（Blender） |
+| `mesh.unwrap` | mesh [, rig] → mesh [, rig, mapping, report] | uv を作り、継ぎ目で分かれた頂点へウェイトも移す（Blender の Smart UV Project） |
 | `mesh.extrude_profile` | profile（`{"points": [[x, y], …]}`）→ mesh | 厳密に凸で反時計回りの断面を `height` だけ押し出す。`twist_deg` か `twist_rad`、`steps`、`offset`。高さが負なら先に断面の有向辺を反転する。ねじり 0 なら 1 段。[独立照合の条件](verification.md#実素材による独立照合の確認2026-11-27)を参照。 |
 | `mesh.weld` | mesh [, rig] → mesh [, mapping, rig] | `distance` 以内の頂点を結合（`selection` か工程の `select`・`center: mean|first`）。退化面と包含面を除く（結合に関わった面と隣接面のみ）。uv・頂点色・法線（`x_normals`。長さは 1 に戻す）も同じ規則でまとめる。mapping は旧→新頂点番号、旧→新面番号（`face_old_to_new`。消えた面は -1）、双方の topology と部品の名前（`source_name`・`target_name`）。rig は入出力を対で指定し、同じ mean / first 規則でウェイトを移す |
 | `mesh.transform` | mesh → mesh | `to_units`（m / cm / mm の換算）→ `to_axes`（`{"up", "forward"}` の約束の換算）→ `scale` → `rotate_z_deg` → `translate`。頂点の法線（`x_normals`）も同じ向きへ回す。[面領域の指定](guide.md#面領域部位分けの無いメッシュの役割)、[実行計画](guide.md#実行前に工程を確認するmodel3d-plan)を参照。 |
@@ -52,6 +57,38 @@ rig のない結合も従来どおり使えるが、メッシュとリグの整�
 **限界**: `check.penetration` が数えるのは、相手（閉じたメッシュ）の中に入った頂点だけ。脚がまるごと布を通り抜ける失敗（布の頂点は
 どれも脚の外にあり、脚の面が布の面を突き抜ける）は数に出ない（2 作目の VRM のダンスで、数は減っていたのに、左脚が布をまるごと
 通り抜けていた）。目で見分けるには、色分けの診断の絵（[render.part_colors](cloth.md#色分けの診断の絵renderpart_colors)）を使う。
+
+面どうしの突き抜けは `method` で選ぶ（省くと `vertices` で、これまでと同じ）:
+
+- `method: surfaces` は、2 つのメッシュの三角形どうしを調べる。頂点がどれも外にあっても、面が貫けば拾う。collider は閉じていなくてよい。
+  `both` は頂点の検査と両方。
+- 結果は 2 種類: 突き抜け（`cross`。貫いた面の組 `face_pairs` と、相手の中に入った点 `sunk_points`）と、つながった部分がまるごと相手の中に
+  入った物（`contained`）。突き抜けがあっても、まるごと中の物は必ず別に調べる。
+- 深さ `max_depth` は、交わった 2 枚の三角形を離すのに要る移動と、相手の閉じた殻の中にある点（頂点と面の中心）から相手の面までの距離の、
+  大きいほう。前者は面が細かいほど小さく出るので、沈んだ深さは後者で決まる。後者も点での値なので、面が粗いと少し小さく出る。
+  両側とも開いた面のときは前者だけになる。
+- `tolerance`（既定 1e-6）以下の深さは触れているだけとして数えない。
+- 中を持つのは閉じた殻だけ。面ごとに切れた継ぎ目（同じ位置に分かれた頂点）はつないで見る。二重の面は 1 枚と数える。ぴったり重なった形は、
+  面のすぐ内側の点で確かめる（深さは出せないので `null`）。
+- **開いた殻に相手の部分が囲まれているときは、中かどうかを決められない**。`containment: "not_checked"` と場所を出し、ほかに失敗が無くても
+  `pass` は `null`（要確認）にする。面の向きがそろった開いた殻で、囲む割合（立体角）が 4 分の 1 以下の所は、外とする。
+- `exclude: {"mesh": [部位], "collider": [部位]}` の面は見ない。殻が閉じているかを決めるときには使う（抜いた面のせいで包み込みを見失わない）。
+- `intended: [{"name": …, "mesh": [部位], "collider": [部位], "max_depth": …, "kinds": […]}]` は意図した接触の宣言（足の裏と床など）。
+  当てはまるものは `surfaces.declared` に種類ごとに数え、合否に入れない。`kinds` は `cross`・`contained` から選ぶ（省くと `cross` だけ。まるごと
+  中に入る物は、書いたときだけ許す）。`max_depth` を超えたものは、宣言していない物として残る。両側とも開いた面で沈んだ深さを測れない
+  宣言は `depth_not_measured` に挙げ、要確認にする。
+
+**確かめたこと（合成。2026-12-23）**: 一辺 2 の箱を 4 つの形（そのまま・全部の継ぎ目を切る・面を二重にする・1 面を `exclude`）にし、部品を
+離す・面にぴったり付ける・中に入れる・貫く・貫く物と中の物を同時に・離れた物と中の物を同時に・同じ位置に重ねる・半分ずらす、の 8 種で
+6 回ずつ置いた 192 例で、種類ごとの正解との食い違いは無かった。めり込んだ深さは、壁に沈めた箱 20 例で 1e-9 まで正解と一致、5 cm 重ねた球 2 つでは
+面の細かさ（224〜3,968 三角形）によらず 4.7〜5.0 cm。閉じていない実物のメッシュでの割合は測っていない。
+
+動きのある .blend を全コマ調べるときは [`check.contacts`](motion.md#面どうしの突き抜けを調べるcheckcontacts)。
+
+`collision.push_out` の `concave: true` は、凹んだ相手（U 字の溝、脚の間など）で 1 回の補正の後に残った頂点と、余裕の足りない頂点だけ、
+近い面から順に出口を探して置き直す。もとから外にあった頂点は壁の向こうへ移さない。すき間が狭くて余裕を取れない頂点は、面からいちばん遠い所に
+置いて `concave.tight` に数える。溝（すき間 0.4）と 4,000 点の合成素材では、余裕の足りない点が 157・309・1,186（余裕 0.05・0.15・0.3）から、
+どれも 0 になった。既定（`false`）の結果は変わらない。
 
 ## 部品の法線をならす
 
@@ -180,3 +217,78 @@ rig のない結合も従来どおり使えるが、メッシュとリグの整�
   - 試作のラベル（`seg_labels.npy`）と、全部の面で同じだった。重心の距離は中央値 0.0707 mm・最大 0.079 mm で、試作の記録と同じ。
   - 最近傍の番号と距離は、試作が使った cKDTree と、全部の面でビット単位まで同じだった。
   - 約 19 秒（cKDTree は 1 秒ほど）。一対一にならない面が 54 面あり、2 面が隣の部品へ移る（試作と同じ。2 つの版は、それぞれの読み込みで別々に位置を合わせたので、0.07 mm ほどずれているため）。
+
+## 別の形のメッシュへ移す（`mesh.correspond`・`mesh.transfer`）
+
+面の割り方を作り直したメッシュや、別のキャラの服へ、ウェイト・UV・表情の形を移すための 2 つの工程。`mesh.transfer_parts` は同じ座標の別の版にラベルを付けるだけで、値は移さない。
+
+```json
+{"id": "map", "operation": "mesh.correspond", "inputs": {"source": "$inputs.new_body", "target": "$inputs.old_body"},
+ "parameters": {"roles": [{"name": "体", "source": ["body"], "target": ["Body"]}, {"name": "左袖", "source": ["sleeve_l"], "target": ["Sleeve_L"], "align": "similarity"}],
+                "landmarks": [{"role": "左袖", "source": [0.2, 0, 1.3], "target": [0.21, 0, 1.28]}, …], "max_distance": 0.02},
+ "outputs": {"map": "map.json", "report": "map_report.json"}},
+{"id": "move", "operation": "mesh.transfer",
+ "inputs": {"map": "$steps.map.map", "donor": "$inputs.old_body", "receiver": "$inputs.new_body", "rig": "$inputs.old_rig"},
+ "outputs": {"rig": "rig.json", "report": "move.json"}}
+```
+
+**対応を作る**（`mesh.correspond`）:
+- `source` の頂点ごとに、`target` の面の上のいちばん近い位置（三角形と重心座標）を探す。**値を受け取るメッシュを `source` にする**と、どの頂点も値を 1 つ読める。
+- 相手は、同じ役割の中だけで探す。`roles` を省くと、同じ名前の `parts` を 1 組ずつ役割にする。部品を挙げない役割（全体どうし）は、目印があるときだけ使える。どちらも無ければ止める（近いだけの対応は作らない）。
+- 重ね方（`align`。役割ごとに変えられる）: `none`（同じ座標にある。既定）、`bounds`（役割の範囲の箱を軸ごとにそろえる）、`similarity`（目印 3 組以上。回転・一様な拡大・移動）、`affine`（目印 4 組以上。裏返しになる組は止める）。重ねたあとの目印のずれは報告の `alignment` に残る。
+- 向きが `max_normal_deg`（既定 90 度）より違う面は選ばない（裏地や、反対側の面を拾わないため）。`max_distance` より遠い頂点は対応を付けない。
+- `ambiguity`（0〜1）は、選んだ面までの距離 ÷ 別の島か反対を向いた面までの距離。1 に近いほど取り違えやすい（10 倍より遠い面は見ないので 0）。`max_ambiguity`（既定 0.9）を超えた頂点と、対応の無い頂点は、数えて要確認にする。
+- 面の番号は、三角形に分けた後の番号（`Mesh.triangles()`）。
+
+**移す**（`mesh.transfer`）:
+- `rig`: donor に結び付いた `model3d-rig/0.1` のウェイト。頂点ごとに重い `bones_per_vertex`（既定 4）本を残して合計 1 にする。骨は変えない。
+- `mesh`: donor の uv を付けた receiver。uv の継ぎ目をまたぐ三角形では絵が伸びる（継ぎ目は作り直さない）。
+- `shape`: donor と同じ並びで形だけ変えたメッシュ（表情・補正の形）の動きを、役割ごとの重ね方で向きと大きさを直して receiver に足したメッシュ。
+- 対応は 2 つのメッシュの面の割り方（ハッシュ）に結び付く。違えば止める。donor が `source` の側の対応も使えるが、値を三角形の角へ配るだけなので、細かい receiver では届かない頂点が残る。
+- 値の届かない頂点は決めずに残し、要確認にする（`allow_missing: true` で、数を残したまま通す）。
+
+**限界**: 形が大きく違うもの（開いた手と握った手、長い袖と短い袖）を、目印なしに合わせることはできない。関節のまわりは、近い面から取ったウェイトがそのまま正しいとは限らないので、曲げて見る（`check.animation`・`check.contacts`）。
+
+**確かめたこと**（合成の形だけ。Blender なし）:
+- 最近傍は、使える面と距離の上限を付けた 900 点 × 700 三角形で、総当たりと番号まで同じ。1 万頂点と 3.8 万三角形で約 3 秒。
+- 24 × 40 に割った筒から 17 × 23 に割った筒へ移したウェイトの差は 0.06 未満。70° 回して 1.7 倍にした写しは、目印 4 組で 1e-9 以内に重なり、こぶの動きも同じ向きと大きさで移った。
+- 体に食い込むほど近い袖でも、役割の外の面は選ばなかった。2 mm 離れた裏地では、位置が裏地に近くても外を向いた面を選び、まぎらわしいと報告した。
+
+## 1 枚のメッシュを下ごしらえする（`mesh.split_parts`・`mesh.remesh`・`mesh.unwrap`）
+
+生成器の出すメッシュは、部品分け・uv・骨が無く、穴や重なりがあることが多い。塗って動かせる形にするまでの、機械的にできる所。
+
+```json
+{"id": "shell", "operation": "mesh.remesh", "inputs": {"mesh": "$inputs.body"}, "parameters": {"method": "voxel", "voxel": 0.008}, "outputs": {"mesh": "shell.json", "report": "shell_report.json"}},
+{"id": "quads", "operation": "mesh.remesh", "inputs": {"mesh": "$steps.shell.mesh"}, "parameters": {"method": "quads", "target_faces": 12000}, "outputs": {"mesh": "quads.json", "report": "quads_report.json"}},
+{"id": "uv", "operation": "mesh.unwrap", "inputs": {"mesh": "$steps.quads.mesh"}, "parameters": {"margin": 0.004}, "outputs": {"mesh": "body.json", "report": "uv.json"}},
+{"id": "rig", "operation": "model.auto_rig", "inputs": {"mesh": "$steps.uv.mesh"}, "parameters": {"estimate": true}, "outputs": {"rig": "rig.json", "blend": "body.blend", "report": "rig_report.json"}}
+```
+
+**`mesh.split_parts`**（Blender 不要）: 面がつながっている所ごとに `parts` を作る（元の `parts` は置き換え、名前を報告に残す）。
+- `join_distance`: これ以内に離れた頂点は、つながっているとみなす（uv の継ぎ目で分かれた頂点など。頂点は動かさない）。`min_faces` より小さい島は `island_small` にまとめる。
+- `names`: `[{"name": "髪", "at": [x, y, z]}]` で、その点にいちばん近い部品に名前を付ける。2 つの名前が同じ部品を指せば止める。残りは、面の多い順に `island_000` から。
+- **つながった 1 枚の中は分けられない**（肌と服、目と顔など）。その場合は、部品に分けて出す生成器の結果から `mesh.transfer_parts` でラベルを写す。
+
+**`mesh.remesh`**（Blender の標準の機能）: `method` は次の 3 つ。頂点色（`x_vertex_colors`）は、新しい頂点からいちばん近い元の面の色を写す（報告の `vertex_colors: "nearest_surface"`。升目や間引きより細かい柄はぼける）。
+uv・部品・ウェイト・法線は消える（消えた物は報告の `dropped`）ので、要るものは `mesh.correspond` と `mesh.transfer` で移す。
+
+| method | 値 | 結果 |
+|---|---|---|
+| `voxel` | `voxel`: 升目の大きさ | 外側を包み直した、閉じた面。升目より細い所は消え、升目より近い部品はくっつく（島の数が減れば要確認） |
+| `decimate` | `ratio`: 残す割合 | 平らな所から三角形を減らす |
+| `quads` | `target_faces`: およその枚数 | QuadriFlow の四角形。閉じたメッシュだけ（先に `voxel`）。枚数はちょうどにはならない |
+
+- 報告に、元の面からの離れ（新しい頂点 → 元の面、元の頂点 → 新しい面。最大と 95 百分位、最大 4,000 点）・面と島の数・閉じているか・体積。
+- 関節の曲がりや目と口に沿った面の流れは作らない（人が作り直すリトポの代わりにはならない）。
+
+**`mesh.unwrap`**（Blender の Smart UV Project）: `angle_deg`（既定 66）より向きの変わる所で切り、重ならないように並べる。
+- 継ぎ目の頂点は分かれる。面の順番と `parts` は変わらず、頂点色と法線も分かれた頂点へ同じ値を付ける。`rig` を渡すと、分かれた頂点にも同じウェイトを付けて出す。`mapping` は新しい頂点 → 元の頂点の番号。
+- 報告に、島の数・絵を使う割合・重なり・伸び（`check.uv_stretch` と同じ値）を書き、重なりが 0.2 % を超えるか絵の外に出れば要確認。
+- 継ぎ目は形だけで決まり、顔や柄を避けない。
+
+**確かめたこと**（2026-12-23、合成の素材だけ）: 筒と球 16 個の人型（高さ 1.7 m）を、
+- 0.012 m の升目で包み直すと、閉じた 1 枚（1 万 5,074 面）になり、新しい頂点の離れは最大 6.6 mm。Blender 4.5.15 と 5.2.4 で同じ結果。
+- それを 2 割の指定で間引くと 1.3 mm 以内、およそ 3,000 枚の指定の四角形で 2,628 枚・8.3 mm 以内（手足の先など、元の頂点の側から測ると最大 21 mm）。
+- uv は島 78・使う割合 49 %・重なり 0・伸びは中央値の 1.05 倍以内。
+生成器の出した実際のメッシュでは、まだ確かめていない。

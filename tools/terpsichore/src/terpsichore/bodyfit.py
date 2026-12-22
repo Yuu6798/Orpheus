@@ -75,8 +75,8 @@ def solve_body(xy, body, camera, p):
     side = int(p["pivot_side"])
     foot = p["foot"]
     pitch = foot[:, :, 1]
-    heel = 0.112 * np.cos(pitch) + np.maximum(0.068 * np.sin(pitch), -0.045 * np.sin(pitch))
-    ball = 0.09 * np.sin(pitch) + 0.072 * np.cos(pitch) + 0.040
+    heel = (0.112 + body.rise) * np.cos(pitch) + np.maximum(0.068 * np.sin(pitch), -0.045 * np.sin(pitch))
+    ball = 0.09 * np.sin(pitch) + 0.072 * np.cos(pitch) + (0.040 + body.rise)
     floor = np.maximum(heel, ball)
     yaw = foot[:, side, 0]
     pivot = euler(yaw, 0, pitch[:, side])

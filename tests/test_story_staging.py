@@ -217,3 +217,50 @@ def test_documented_brief_example_is_accepted(stage_setup, tmp_path):
     board = make(stage_setup, "p", lambda panels: panels[1].update(fx="strike"), **json.loads(text))
     _, timeline, out = compiled(stage_setup, board, "out")
     assert timeline["shots"][1]["transition_in"]["type"] == "flash" and spec(out, timeline, 0)["lights"]
+
+
+def test_kept_shots_refuse_a_changed_look(stage_setup):
+    """採用したカットの見た目を決める設定だけを比べる。欄の無い台本と空の欄は同じ。"""
+    ledger, analysis, tmp = stage_setup
+
+    def data(change=None, **extra):
+        rows = story(**{"effects": EFFECTS, "stage": {"take": STAGE}, **extra})
+        rows["panels"][0].update(fx="lamp", stage={"look": {"grain": {"sigma": 2}}})
+        if change:
+            change(rows["panels"])
+        return rows
+
+    def accept(name, brief):
+        boards.plan(ledger, brief, analysis, tmp / name)
+        board = boards.read_board(tmp / name)
+        edit = {"id": board["shots"][0]["id"], "status": "accepted", "take": "t"}
+        boards.revise(ledger, board, {"base": board["digest"], "changes": [edit]}, tmp / f"{name}-kept", "採用")
+        return tmp / f"{name}-kept"
+
+    kept = accept("a", data())
+    vignette = {"vignette": {"amount": 0.9}}
+    lamp = {**EFFECTS, "lamp": {"lights": [{"id": "l", "position": [0.2, 0.5]}]}}
+    for changed in (
+        data(look=vignette),
+        data(stage={"take": {**STAGE, "camera": {"depth_shift": [[0, 0], [30, 0]]}}}),
+        data(stage={}),
+        data(effects=lamp),
+    ):
+        with pytest.raises(PipelineError, match="採用済みの演出指定"):
+            boards.prepare(ledger, changed, analysis, keep=kept)
+    for same in (
+        data(),
+        data(look={}),
+        # The panel's own look wins, so this one is never drawn in the accepted shot.
+        data(stage={"take": {**STAGE, "look": vignette}}),
+        data(lambda panels: panels[1].update(stage={"look": vignette})),
+        data(stage={"take": STAGE, "still": {"look": vignette}}),
+        data(effects={**EFFECTS, "accent": {"punch": {"amount": 0.05, "duration_s": 0.3}}}),
+    ):
+        assert boards.prepare(ledger, same, analysis, keep=kept)["shots"][0]["status"] == "accepted"
+    # A board from before these fields existed.
+    old = accept("old", story())
+    for same in (story(), story(stage={}, effects={}, look={}), story(effects=EFFECTS, stage={"still": STAGE})):
+        assert boards.prepare(ledger, same, analysis, keep=old)["shots"][0]["status"] == "accepted"
+    with pytest.raises(PipelineError, match="採用済みの演出指定"):
+        boards.prepare(ledger, story(stage={"take": STAGE}), analysis, keep=old)

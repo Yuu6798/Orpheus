@@ -19,6 +19,7 @@
 | `model.face_shapes` | mesh → shapes, report [, debug] | 頭のメッシュ（`model.export_mesh` の npz）から、表情の形状キーの頂点の動きを計算する（[表情を形で作る](#表情を形で作るvrm-に入る表情)）。まばたきと笑顔の閉じ目は、正面から見える目の開きの上下の縁を測って閉じる線へ寄せる。眉は部品をそのまま、口角は口の端のまわりだけ動かす。部品を見つける箱と動かす量に既定は無い。numpy だけで、同じ入力なら再利用する |
 | `model.shape_keys` | blend, shapes → blend, report | 計算した形（`model.face_shapes` の npz）を、物体の形状キーとして入れる（[表情を形で作る](#表情を形で作るvrm-に入る表情)）。世界の座標の動きを物体の中の座標へ移して基準のキーの形に足す。並びは npz の並び、値は 0。同じ名前のキーがあれば止める（`replace` で入れ直す）。VRM の表情への割り当ては `vrm.expressions`。Blender が要り、再利用しない（毎回実行） |
 | `render.face_sheet` | blend → sheet, report | 表情の一覧の絵（[表情を形で作る](#表情を形で作るvrm-に入る表情)）。頭の形状キーの組み合わせ（`combos`）ごとに、いくつかの向き（`views`。方位・高さの角・正射影の幅・狙う点）から EEVEE で寄りで描き、表情（行）× 向き（列）に並べる。正面だけでは気づけない、斜めから白目がのぞくなどを見るため。`hide` の物体（髪など）は描かない。.blend は保存しない。Blender が要り、再利用しない（毎回実行） |
+| `motion.lipsync` | blend, weights → blend, report | `mv lipsync` の口形の重みを、口の形状キーの動きにする（[歌に合わせて口を動かす](#歌に合わせて口を動かすmotionlipsync)） |
 
 ## モデルの調整
 
@@ -420,6 +421,29 @@ Blender 5.2.4 と VRM Add-on 4.10.5 を使い、同じ合成シーンに骨の�
 - 口を開ける形は作らない。3 作目の頭は、唇の合わせ目の面がところどころ上下で同じ頂点を使っていて、下唇を下げると開きがぎざぎざになった（合わせ目を切り分けると、
   ほおに裂け目が出た）。
 - 視線（目の向き）は動かさない。
+
+### 歌に合わせて口を動かす（`motion.lipsync`）
+
+2D の口形と同じ発音の時刻から、3D のキャラの口を動かす。発音の時刻は [mv lipsync](../lipsync.md) の台本（モーラと秒）で用意し、その `weights.json` を渡す。
+
+```sh
+uv run mv lipsync timing.json --fps 24 --frames 720 --out projects/voice
+```
+
+```json
+{"id": "sing", "operation": "motion.lipsync", "inputs": {"blend": "$steps.dance.blend", "weights": "$inputs.weights"},
+ "parameters": {"fps": 30, "start_frame": 1}, "outputs": {"blend": "sing.blend", "report": "sing.json"}}
+```
+
+- `fps` はシーンの 1 秒あたりのコマ数。.blend と違えば止める。`weights.json` の fps と違ってもよい（秒で合わせて、コマの間は直線で補う）。
+- 既定は、VRM の表情 `aa`・`ih`・`ou`・`ee`・`oh` の割り当て（`vrm.expressions` で付けたもの）の重みどおりに、形状キーを動かす。割り当ての無い表情は報告して、その母音では動かさない。
+- VRM でない物は `shapes` で名指しする: `{"A": {"mouth_a": 1}, "O": {"mouth_o": 0.8, "mouth_u": 0.2}, "M": {"mouth_closed": 1}}`。`objects` でメッシュを絞れる。閉じた口 `M` は、割り当てなければ何も足さない（基本の口が閉じている前提）。
+- 隣の音と重なって合計が 1 を超えるコマは、合計 1 に割る。`gain`（0 より大きく 1 以下）は母音の開き方だけを弱める。`offset_seconds` で全体を前後にずらす。
+- 何人もいる場面では `armature` で人を選ぶ。もう動きのある形状キーは止め、`replace: true` のときだけ置き換える。ドライバーや NLA が動かす形状キーは止める。
+- 動きを入れたあと、全部のコマで形状キーの値を読み直し、計算と 1e-4 より違えば失敗にする。
+- 音との合い方は判定しない。いつも要確認になるので、`render.show` などの下見に音を付けて見る。笑顔などの表情と重ねると、口が開きすぎることがある（VRM の `overrideMouth` は計算しない）。
+
+**確かめたこと**（2026-12-23、合成の VRM だけ）: 24 fps の口形を 30 fps の 67 コマへ入れ、全部のコマで計算との差は 3e-8 以下。GLB へ書き出して読み直しても、口の形の差は 0.001 mm 未満。実曲と実キャラクターでは確かめていない。
 
 ### 唇の裏から口の奥を作る（`model.mouth_bag`）
 

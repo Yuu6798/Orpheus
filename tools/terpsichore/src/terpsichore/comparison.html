@@ -389,7 +389,13 @@ if(d.review){
       const xy=method==="visible"?[x,y]:["",""];
       rows.push([t+d.first,k,method,...xy,'"'+reason.replaceAll('"','""')+'"'].join(","));
     }
-    const url=URL.createObjectURL(new Blob([rows.join("\n")+"\n"],{type:"text/csv;charset=utf-8"}));
+    const text=rows.join("\n")+"\n",held=JSON.stringify([...pending.values()]);
+    if(window.orpheusSave){
+      // The workbench answers later. Points changed in the meantime are not in that file.
+      window.orpheusSave("edits.csv",text).then(kept=>{if(kept&&held===JSON.stringify([...pending.values()]))loose=false});
+      return;
+    }
+    const url=URL.createObjectURL(new Blob([text],{type:"text/csv;charset=utf-8"}));
     const link=document.createElement("a");link.href=url;link.download="edits.csv";link.click();loose=false;
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   };

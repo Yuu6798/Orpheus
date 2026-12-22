@@ -495,3 +495,82 @@ def push_out(points, mesh, clearance, directions=None, pad_outside=True):
               "mean_depth": float(depth[is_inside].mean()) if is_inside.any() else 0.0, "clearance": float(clearance),
               "residual_inside": residual, "directions": directions.tolist()}
     return moved, report
+
+
+SETTLE_ROUNDS = 40       # 角に挟まれた点を、面から順に離す回数の上限
+EXIT_CANDIDATES = 48     # 出口の候補にする、近い順の面の数
+
+
+def _crosses(p, ends, tri):
+    """点 p から ends (K,3) への線分が、三角形のどれかを横切るか (K,)。"""
+    a, e, f = tri[:, 0], tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+    s = p - a
+    q = np.cross(s, e)
+    out = np.zeros(len(ends), dtype=bool)
+    for k, d in enumerate(np.asarray(ends) - p):
+        h = np.cross(d, f)
+        det = (e * h).sum(-1)
+        ok = np.abs(det) > 1e-18
+        den = np.where(ok, det, 1.0)
+        u, v, t = (s * h).sum(-1) / den, (q @ d) / den, (f * q).sum(-1) / den
+        out[k] = bool((ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 1e-9) & (t < 1 - 1e-9)).any())
+    return out
+
+
+def push_out_concave(points, mesh, clearance, directions=None, pad_outside=True):
+    """凹んだ相手にも使う push_out。1 回の補正の後、まだ中にある点と、余裕の足りない点だけを、出口を探して置き直す。
+
+    出口の候補は、元の点から近い順の面の上の点（EXIT_CANDIDATES 個）を外へ余裕だけ離した位置。2 枚・3 枚の面の角に挟まれるので、
+    候補ごとに、いちばん近い面から余裕まで離すことを繰り返して落ち着かせる。外に出て余裕を満たした候補のうち、元の点に近いものを
+    選ぶ。どの候補も余裕を満たせない（すき間が余裕の 2 倍より狭い）ときは、外に出た中でいちばん面から遠いものにして tight に数える。
+    もとから外にある点は、壁を越える候補を選ばない。凹みの無い相手では push_out と同じ答え。戻り: (動かした後の点, 報告)。"""
+    points = np.asarray(points, dtype=np.float64).reshape(-1, 3)
+    moved, report = push_out(points, mesh, clearance, directions, pad_outside)
+    dirs = directions_of(directions)
+    tri, verts = _triangles_and_verts(mesh)
+    cross = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    normals = cross / np.maximum(np.linalg.norm(cross, axis=1), 1e-300)[:, None]
+    if float(np.einsum("ij,ij->i", tri[:, 0], np.cross(tri[:, 1], tri[:, 2])).sum()) < 0:
+        normals = -normals
+    lo, hi = tri.reshape(-1, 3).min(axis=0), tri.reshape(-1, 3).max(axis=0)
+    grids = [_build_ray_grid(d, tri) for d in dirs]
+    slack = 1e-6 * max(clearance, float(np.max(hi - lo)) * 1e-6)
+
+    def state(p):
+        near, dist, index = _closest_points_tri(p, tri, verts=verts)
+        return near, dist, index, _inside_with_grids(p, lo, hi, grids)
+
+    active = np.flatnonzero(np.linalg.norm(moved - points, axis=1) > 0)
+    _, dist, _, bad = state(moved[active])
+    redo = active[bad | (dist < clearance - slack)]
+    was_inside = _inside_with_grids(points, lo, hi, grids)
+    tight = 0
+    for n in redo.tolist():
+        p = points[n]
+        near = _closest_on_triangles_pairs(np.broadcast_to(p, tri[:, 0].shape), tri[:, 0], tri[:, 1], tri[:, 2],
+                                           tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+        pick = np.argsort(np.linalg.norm(near - p, axis=1), kind="stable")[:EXIT_CANDIDATES]
+        q = near[pick] + normals[pick] * max(clearance, slack)
+        q = np.concatenate((moved[n][None], q))
+        for _ in range(SETTLE_ROUNDS):
+            close, d, index, within = state(q)
+            short = within | (d < clearance - slack)
+            if not short.any():
+                break
+            away = np.where(within[:, None], close - q, q - close)
+            length = np.linalg.norm(away, axis=1)
+            unit = np.where(length[:, None] > slack * 1e-3, away / np.maximum(length, 1e-300)[:, None], normals[index])
+            q = np.where(short[:, None], close + unit * clearance, q)
+        close, d, index, within = state(q)
+        good, free = ~within & (d >= clearance * (1 - 1e-3) - slack), ~within
+        if not was_inside[n]:                            # もとから外の点は、壁の向こうへは移さない
+            same_side = ~_crosses(p, q, tri)
+            good, free = good & same_side, free & same_side
+        if good.any():
+            options = np.flatnonzero(good)
+            moved[n] = q[options[np.argmin(np.linalg.norm(q[options] - p, axis=1))]]
+        elif free.any():
+            options = np.flatnonzero(free)
+            moved[n], tight = q[options[np.argmax(d[options])]], tight + 1
+    left = int(_inside_with_grids(moved[active], lo, hi, grids).sum()) if len(active) else 0
+    return moved, {**report, "residual_inside": left, "concave": {"retried": int(len(redo)), "tight": tight}}

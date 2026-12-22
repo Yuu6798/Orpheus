@@ -249,11 +249,15 @@
   ],
   "terpsichore.demo": [
     {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
-    {"name": "bpm", "options": ["--bpm"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 120, "metavar": null, "action": "_StoreAction"},
+    {"name": "bpm", "options": ["--bpm"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tempo", "options": ["--tempo"], "required": false, "nargs": "+", "type": null, "choices": null, "default": null, "metavar": "拍:BPM", "action": "_StoreAction"},
+    {"name": "beat_times", "options": ["--beat-times"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "lead", "options": ["--lead"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "beats", "options": ["--beats"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 8, "metavar": null, "action": "_StoreAction"},
     {"name": "fps", "options": ["--fps"], "required": false, "nargs": null, "type": null, "choices": null, "default": "60", "metavar": null, "action": "_StoreAction"},
-    {"name": "arrangement", "options": ["--arrangement"], "required": false, "nargs": null, "type": null, "choices": ["study", "phrase"], "default": null, "metavar": null, "action": "_StoreAction"},
-    {"name": "audio", "options": ["--audio"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+    {"name": "arrangement", "options": ["--arrangement"], "required": false, "nargs": null, "type": null, "choices": ["study", "phrase", "groove", "step_touch", "march"], "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "audio", "options": ["--audio"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "pattern", "options": ["--pattern"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
   ],
   "terpsichore.freeze": [
     {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
@@ -264,7 +268,9 @@
     {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "meshes", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "clip", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
-    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "declared", "options": ["--declared"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "between", "options": ["--between"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 0, "metavar": null, "action": "_StoreAction"}
   ],
   "terpsichore.match": [
     {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
@@ -287,6 +293,31 @@
     {"name": "reference", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
   ],
+  "terpsichore.rig.apply": [
+    {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "blend", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "map", "options": ["--map"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "distal", "options": ["--distal"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 0.0, "metavar": null, "action": "_StoreAction"},
+    {"name": "mute_constraints", "options": ["--mute-constraints"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "armature", "options": ["--armature"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "executable", "options": ["--executable"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "terpsichore.rig.probe": [
+    {"name": "blend", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "map", "options": ["--map"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "armature", "options": ["--armature"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "executable", "options": ["--executable"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "terpsichore.rig.surfaces": [
+    {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "applied", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "clip", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "parts", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "executable", "options": ["--executable"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
   "terpsichore.run": [
     {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
@@ -294,7 +325,8 @@
     {"name": "expected_context", "options": ["--expected-context"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
   ],
   "terpsichore.verify": [
-    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "garment", "options": ["--garment"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
   ],
   "tool.blind_review.make": [
     {"name": "review", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},

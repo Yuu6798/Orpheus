@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from fx_synth import run_cli
 from PIL import Image, PngImagePlugin
 
 from mv_pipeline import cli, handoff_video
@@ -41,6 +42,16 @@ def test_request_strips_metadata_and_local_paths(tmp_path):
     assert [item["role"] for item in request["inputs"]] == ["start_frame", "end_frame"]
     assert [item["flattened_alpha"] for item in request["inputs"]] == [False, True]
     assert b"private-note" not in (path.parent / request["inputs"][0]["file"]).read_bytes()
+
+
+def test_the_request_command_summarises_a_video_packet(tmp_path):
+    code, shown, error = run_cli("handoff", "request", _job(tmp_path))
+    assert code == 0, error
+    packet = Path(shown["packet"])
+    assert shown["schema_version"] == "video-job-request/0.1" and shown["request_sha256"] == sha256(packet / "request.json")
+    assert [(i["role"], i["size"], i["flattened_alpha"]) for i in shown["inputs"]] == [
+        ("start_frame", [320, 180], False), ("end_frame", [320, 180], True)]
+    assert shown["settings"]["duration_s"] == 1 and str(tmp_path / "start.png") not in json.dumps(shown)
 
 
 def test_standin_run_records_media_and_reuses_the_result(tmp_path, capsys):
@@ -94,8 +105,30 @@ def test_send_guard(tmp_path):
         handoff_video.run_job(_job(tmp_path), adapter)
 
 
+def test_whole_seconds_are_one_request_however_they_are_written(tmp_path):
+    spec = importlib.util.spec_from_file_location("video_gemini_omni", REPO / "scripts" / "video_gemini_omni.py")
+    assert spec and spec.loader
+    omni = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(omni)
+    path, _, digest = handoff_video.write_packet(_job(tmp_path, duration_s=5))
+    before = path.read_bytes()
+    path, request, again = handoff_video.write_packet(_job(tmp_path, duration_s=5.0))
+    assert again == digest and path.read_bytes() == before and not (path.parent / "history").exists()     # 課金済みの結果を使い回せる
+    dry = lambda: omni.run_packet(path, path.parent / "result.json", path.parent / "outputs", dry_run=True)  # noqa: E731
+    first = dry()
+    request["settings"]["duration_s"] = 5.0                       # 前の版が書いた束や、手で書いた束
+    path.write_text(json.dumps(request), encoding="utf-8")
+    assert '"duration_s": 5.0' in path.read_text(encoding="utf-8")
+    assert dry()["request_sha256"] == first["request_sha256"] and dry()["response_format"]["duration"] == "5s"
+    path, request, _ = handoff_video.write_packet(_job(tmp_path, duration_s=5.5))
+    assert request["settings"]["duration_s"] == 5.5
+    with pytest.raises(ValueError, match="5.5s"):
+        dry()
+
+
 def test_omni_adapter_reads_the_packet_and_resumes(tmp_path):
     spec = importlib.util.spec_from_file_location("video_gemini_omni", REPO / "scripts" / "video_gemini_omni.py")
+    assert spec and spec.loader
     omni = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(omni)
     path, _, digest = handoff_video.write_packet(_job(tmp_path, duration_s=4))
@@ -123,7 +156,7 @@ def test_omni_adapter_reads_the_packet_and_resumes(tmp_path):
             return Reply({"id": "v1", "status": "in_progress"})
         return Reply({"id": "v1", "status": "completed", "output_video": {"data": base64.b64encode(b"movie").decode()}})
 
-    options = dict(api_key="TEST", opener=opener, sleep_fn=lambda _: None)
+    options = dict(api_key="TEST", opener=opener, sleep_fn=lambda _: None, allow_send=True)
     args = (path, packet / "result.json", packet / "outputs")
     assert omni.run_packet(*args, wait=False, **options)["status"] == "submitted"
     assert handoff_video.read_result(packet / "result.json", digest, packet)["status"] == "failed"

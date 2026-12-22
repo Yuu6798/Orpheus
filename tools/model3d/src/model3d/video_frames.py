@@ -22,10 +22,12 @@ from .io import ToolError
 
 def video_info(ffmpeg, path):
     """動画の映像の (幅, 高さ, 色の式, 範囲)（ffmpeg -i の表示から）。式は印が bt709 なら bt709、ほかは bt601。範囲は印が pc か、
-    画素の形が yuvj なら pc、ほかは tv（render.assemble の動画は bt709・tv）。"""
+    画素の形が yuvj なら pc、ほかは tv（render.assemble の動画は bt709・tv）。幅と高さは、回転の印（スマホの縦撮りなど）を当てた後、
+    つまり ffmpeg が復号して渡すコマの大きさ。"""
     run = subprocess.run([str(ffmpeg), "-hide_banner", "-i", str(path)], capture_output=True, text=True, encoding="utf-8",
                          errors="replace")
-    for line in run.stderr.splitlines():
+    lines = run.stderr.splitlines()
+    for at, line in enumerate(lines):
         if "Video:" in line:
             m = re.search(r"\b(\d{2,5})x(\d{2,5})\b", line)
             if m:
@@ -33,7 +35,14 @@ def video_info(ffmpeg, path):
                 info = [t.strip() for t in tags.group(1).split(",")] if tags else []
                 matrix = "bt709" if "bt709" in info else "bt601"
                 in_range = "pc" if "pc" in info or "yuvj" in line else "tv"
-                return int(m.group(1)), int(m.group(2)), matrix, in_range
+                width, height = int(m.group(1)), int(m.group(2))
+                for extra in lines[at + 1:]:             # この映像の付け足しの行だけを見る
+                    turn = re.search(r"display ?matrix: rotation of (-?[\d.]+) degrees", extra, re.IGNORECASE)   # ffmpeg の版で書き方が違う
+                    if turn and abs(abs(float(turn.group(1))) % 180 - 90) < 1:
+                        width, height = height, width
+                    if turn or "Stream #" in extra:
+                        break
+                return width, height, matrix, in_range
     raise ToolError(f"check.video_frames: 動画の映像の大きさが読めません: {path}")
 
 

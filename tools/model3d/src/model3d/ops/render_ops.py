@@ -5,12 +5,12 @@ import math
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, resolve_path, sha256
-from . import StepResult, execution, number, register, render_parameters, require
+from . import StepResult, execution, number, output_settings, register, render_parameters, require
 from .parameter_schema import parameters
 
 RENDER_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "stage_render.py"
 RENDER_PARAMETERS = {"blender", "resolution", "samples", "raytracing", "bloom", "bone_prefix", "fps", "camera", "outline", "stage",
-                     "background", "push", "frames_dir", "only", "timeout"}
+                     "background", "push", "frames_dir", "only", "timeout", "armature", "hips_bone"} | output_settings.KEYS
 PUSH_KEYS = {"meshes", "colliders", "groups", "smooth", "outlines", "recheck"}
 CAMERA_KEYS = {"sensor_height", "lens", "az", "dist", "height", "aim", "follow", "follow_sigma"}
 OUTLINE_KEYS = {"line_px", "reference_height", "scale"}
@@ -51,6 +51,9 @@ def _render_settings(parameters):
         if not isinstance(parameters["bone_prefix"], str):
             raise ToolError(f"bone_prefix は文字列にしてください: {parameters['bone_prefix']!r}")
         s["bone_prefix"] = parameters["bone_prefix"]
+    for key in ("armature", "hips_bone"):                # カメラが追う人と、その腰の骨
+        if parameters.get(key) is not None:
+            s[key] = _name(parameters[key], key)
     if parameters.get("fps") is not None:
         s["fps"] = float(number(parameters, "fps", minimum=0, exclusive=True))
     camera = _section(parameters, "camera", CAMERA_KEYS)
@@ -102,7 +105,7 @@ def _render_settings(parameters):
                 or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 1 for v in only)):
             raise ToolError(f"only は描くコマの T（1 以上の整数、重ならない）の並びにしてください: {only!r}")
         s["only"] = only
-    return {**s, "camera": c, "outline": o, "stage": st}
+    return {**s, **output_settings.read(parameters), "camera": c, "outline": o, "stage": st}
 
 
 def _names(value, key):
@@ -206,7 +209,7 @@ def _stage_files(track, frames_dir, only):
 @register("render.stage", inputs=("blend", "track"), outputs=("frames", "report"), cacheable=False,
           capability={**execution.BLENDER, **parameters(render_parameters.STAGE)},
           summary="塗りと輪郭線を付けたキャラ（blend）を、舞台（床・LED の壁・トラス・光の柱）と 4 つのスポットの中で、コマごとに "
-                  "PNG に描く（Blender の EEVEE）。トラック（model3d-stage-track/0.1）があれば、そのコマの並びとカメラ・舞台・光・"
+                  "PNG に描く（Blender の EEVEE。4.5 と 5.x。engine で Cycles）。output で 16 bit の PNG と、パス・AOV・Cryptomatte 入りの多層の EXR も書く。トラック（model3d-stage-track/0.1）があれば、そのコマの並びとカメラ・舞台・光・"
                   "塗りの値で、無ければシーンの全コマを腰を追う正面のカメラと動かない光で描く。輪郭線の太さはカメラの距離で"
                   "画面の上の太さにそろえる。舞台を切って background で緑背景か透けにも描ける。push で、描く直前に帯などの頂点を"
                   "当たり（閉じたメッシュ）の外へ出す。描いたコマはとばす（続きから描ける）。とばせるのは、フォルダの入力の控え"
@@ -259,6 +262,10 @@ def stage_render(inputs, parameters, outputs, context):
         render_inputs.claim(frames_dir, key, [frame_name(T) for T in report.get("rendered") or []])
     manifest = frames_manifest(report, frames_dir)
     atomic_json(outputs["frames"], manifest)
+    exr = (settings.get("output") or {}).get("exr")
+    if exr is not None:
+        report["exr"] = output_settings.exr_manifest(manifest["frames"], frames_dir, exr)
+        atomic_json(outputs["report"], report)
     observation = {"kind": "stage_render", "exit_code": record["exit_code"], "seconds": record["seconds"],
                    "blender_version": record["blender_version"], "planned": len(report["planned"]),
                    "rendered": len(report.get("rendered") or []), "skipped_existing": len(report.get("skipped_existing") or []),
@@ -266,6 +273,8 @@ def stage_render(inputs, parameters, outputs, context):
                    "inputs": {"key": render_inputs.key_id(key), "kept": kept}}
     if report.get("push"):
         observation["push_max_mm"] = report["push"].get("max_mm")
+    if exr is not None:
+        observation["exr"] = {"frames": len(report["exr"]["frames"]), "missing": report["exr"]["missing"], "layers": report["exr"]["layers"]}
     return StepResult(observations=[observation])
 
 
@@ -375,7 +384,7 @@ def prepare_push(inputs, parameters, outputs, context):
 PASS_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "pass_render.py"
 PASS_PARAMETERS = {"blender", "addons", "blender_extensions", "resolution", "passes", "format", "quality", "antialiasing", "camera",
                    "dancer", "disc", "head", "room", "shade", "mirror", "phantoms", "fx", "pool", "bone_prefix", "armature", "fps",
-                   "passes_dir", "only", "timeout", "expressions"}
+                   "passes_dir", "only", "timeout", "expressions", "settle"}
 EXPRESSION_KEYS = {"objects", "images", "times", "shape_keys", "values"}
 PASS_CAMERA_KEYS = {"sensor_height", "lens", "clip"}
 DANCER_KEYS = {"bones", "sigma"}
@@ -384,7 +393,7 @@ ROOM_KEYS = {"collection", "world"}
 SHADE_KEYS = {"studio_light", "rotate_z"}
 MIRROR_KEYS = {"passes", "height"}
 PHANTOM_KEYS = {"items", "during", "mirror", "point", "sigma_s", "reach", "frame0", "fps"}
-FX_KEYS = {"shapes", "levels", "clock", "rate", "during", "frame0", "fps", "sigmas", "reach"}
+FX_KEYS = {"shapes", "levels", "clock", "rate", "during", "frame0", "fps", "sigmas", "reach", "occluders"}
 FX_LEVELS = ("embers", "trails", "sparks", "ring", "flare")
 POOL_KEYS = {"centre", "radii", "segments", "falloff", "floor", "floor_falloff", "height", "during"}
 ANTIALIASING = ("OFF", "FXAA", "5", "8", "11", "16", "32")
@@ -482,6 +491,8 @@ def _pass_settings(parameters, recipe_dir=None):
         if parameters["antialiasing"] not in ANTIALIASING:
             raise ToolError(f"antialiasing は {', '.join(ANTIALIASING)} のどれかにしてください: {parameters['antialiasing']!r}")
         s["antialiasing"] = parameters["antialiasing"]
+    if "settle" in parameters:
+        s["settle"] = int(number(parameters, "settle", minimum=2, integer=True))
     camera = _section(parameters, "camera", PASS_CAMERA_KEYS)
     c = {}
     for key in ("sensor_height", "lens"):
@@ -624,6 +635,10 @@ def _fx_settings(fx):
     for key in ("fps", "reach"):
         if fx.get(key) is not None:
             out[key] = float(number(fx, key, minimum=0, exclusive=True))
+    if "occluders" in fx:
+        if fx["occluders"] not in ("mesh", "all"):
+            raise ToolError(f"fx.occluders は mesh か all にしてください: {fx['occluders']!r}")
+        out["occluders"] = fx["occluders"]
     if "sigmas" in fx:
         sigmas = fx["sigmas"]
         if (not isinstance(sigmas, dict) or not all(isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
@@ -769,12 +784,12 @@ def passes_manifest(report, passes_dir, settings, order=None):
 
 
 def _passes_key(inputs, settings, blender, addons, extensions, bones_used):
-    """render.passes の入力のまとまり（コマのフォルダの入力の控え。render_inputs）。描く絵を変えない only と、どの要素を描くかの
+    """render.passes の入力のまとまり（コマのフォルダの入力の控え。render_inputs）。描く絵を変えない only・settle と、どの要素を描くかの
     passes・mirror.passes は除く（要素を足しても、もう描いた要素のコマはそのまま使える）。表情の絵はパスでなく中身（sha256）で控える。"""
     from .. import render_inputs
     from ..blender_adapter import launcher
     from ..io import sha256 as file_sha256
-    kept = {k: v for k, v in settings.items() if k not in ("only", "passes")}
+    kept = {k: v for k, v in settings.items() if k not in ("only", "settle", "passes")}
     if "mirror" in kept:
         kept["mirror"] = {k: v for k, v in kept["mirror"].items() if k != "passes"}
     if kept.get("expressions"):
@@ -877,7 +892,14 @@ def render_passes(inputs, parameters, outputs, context):
                                                  for name, path in merged["expressions"]["images"].items()},
                                       "counts": (report.get("expressions") or {}).get("counts"),
                                       "values": sorted(merged["expressions"].get("values") or {})}
-    return StepResult(observations=[observation])
+    unresolved = []
+    if report.get("settle"):
+        observation["settle"] = report["settle"]
+        unresolved += [f"render.passes の {kind} は {report['settle']['tries']} 回描いても 2 回続けて同じにならないコマがあります: T {Ts[:10]}"
+                       for kind, Ts in report["settle"]["unsettled"].items()]
+    if (report.get("occluders") or {}).get("not_solid"):
+        unresolved.append(f"効果を隠す面にできない人物の物体があります（毛のカーブ・太さの無い線など）: {report['occluders']['not_solid']}")
+    return StepResult(observations=[observation], unresolved=unresolved, review=bool(unresolved))
 
 
 BOX_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "box_room.py"

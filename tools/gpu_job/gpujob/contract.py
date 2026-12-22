@@ -3,7 +3,7 @@
 import re
 from typing import Any
 
-from .agent import JobError, require, safe_path, unique_paths
+from .agent import ROOM_ENV, JobError, require, safe_path, unique_paths
 from .common import fields, money, text, whole
 
 VERSION = "gpu-job/0.1"
@@ -17,7 +17,7 @@ STOP_WHEN = ["completed", "failed", "output_invalid", "output_limit", "timed_out
              "start_failed", "transfer_failed", "lost", "cost_limit", "interrupted", "stopped"]
 NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?")
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
-OWN_ENV = {"JOB_INPUTS", "JOB_OUTPUTS", "JOB_PROGRESS"}
+OWN_ENV = {"JOB_INPUTS", "JOB_OUTPUTS", "JOB_PROGRESS", ROOM_ENV}
 
 
 def strings(value, where, most, limit=4096):

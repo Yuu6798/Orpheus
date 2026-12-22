@@ -79,7 +79,8 @@ def _actual(monkeypatch):
             else:
                 parsers[source] = _parser(source, monkeypatch)
         root = parsers[source]
-        commands = {path[-1]: parser for path, parser, _ in _walk_parser(root)}
+        commands = {path[-1]: parser for path, parser, _ in _walk_parser(root)
+                    if not any(isinstance(action, argparse._SubParsersAction) for action in parser._actions)}      # 見出しだけの命令は除く
         if not commands:
             result[item["id"]] = _arguments(root)
             continue

@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import re
 import zipfile
 from dataclasses import dataclass
 from fractions import Fraction
@@ -10,11 +9,10 @@ from pathlib import Path
 
 import numpy as np
 
+from .contract import ARRAY_FILE, BODY, DIGITS, JOINT_NAME, LIMB, MAX_ARRAYS, MAX_BYTES, MAX_JOINTS, SIDES
+
+__all__ = ["BODY", "DIGITS", "LIMB", "MAX_FRAMES", "SIDES", "Motion"]
 MAX_FRAMES = 36_000
-SIDES = ("R", "L")
-DIGITS = ("Thumb", "Index", "Middle", "Ring", "Little")
-BODY = ("Hips", "Spine", "Chest", "UpperChest", "Neck", "Head")
-LIMB = ("Clavicle", "UpperArm", "Forearm", "Hand", "Thigh", "Shin", "Foot", "Toe")
 
 
 def sha256(path: Path) -> str:
@@ -45,10 +43,10 @@ def arrays(path: Path):
     # Only numeric and fixed-width string arrays. Never import code from a take.
     with zipfile.ZipFile(path) as archive:
         items = archive.infolist()
-        if len(items) > 128 or sum(entry.file_size for entry in items) > 768 * 1024**2:
+        if len(items) > MAX_ARRAYS or sum(entry.file_size for entry in items) > MAX_BYTES:
             raise ValueError("motion archive too large")
         names = [entry.filename for entry in items]
-        if len(set(names)) != len(names) or not all(re.fullmatch(r"[A-Za-z_]\w*\.npy", key) for key in names):
+        if len(set(names)) != len(names) or not all(ARRAY_FILE.fullmatch(key) for key in names):
             raise ValueError("expected unique named .npy arrays")
     with np.load(path, allow_pickle=False) as f:
         data = dict(f)
@@ -95,10 +93,10 @@ def numeric(data, key, shape, *, integral=False):
 
 def labels(data):
     a = data["names"]
-    if a.ndim != 1 or not 1 <= len(a) <= 256 or a.dtype.kind != "U":
+    if a.ndim != 1 or not 1 <= len(a) <= MAX_JOINTS or a.dtype.kind != "U":
         raise ValueError("expected a list of joint names")
     names = a.tolist()
-    if len(set(names)) != len(names) or not all(re.fullmatch("[a-zA-Z_][a-zA-Z_0-9.-]{0,95}", n) for n in names):
+    if len(set(names)) != len(names) or not all(JOINT_NAME.fullmatch(n) for n in names):
         raise ValueError("joint names must be unique ASCII identifiers")
     return names
 

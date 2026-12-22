@@ -14,6 +14,7 @@
 | `texture.render_view` | mesh, texture → image [, report] | uv のあるメッシュにテクスチャを貼り、座標軸に沿った正射影（`view`）で描く。照明なし（色の確認と目印を読むため） |
 | `texture.draw_mask` | [like] → mask | 多角形・楕円（`angle` で傾ける）を `value` で順に塗った灰色の画像。大きさは `size` か入力 `like` の画像。`feather` で縁をぼかす。知らないパラメーターは止める |
 | `texture.project_reference` | mesh, texture, reference [, mask, occlusion, keep] → texture [, weights, report, overlay] | 参照画像を、目印で合わせた視点からテクスチャの画素へ写す（[設定画をテクスチャへ写す](#設定画をテクスチャへ写す)）。工程の `select` で役割の面だけを塗る。`occlusion`（`texture.view_parts` の手前の部品の地図）を渡すと、ほかの部品に隠れた所へ写さない（[手前の部品の地図と投影の遮り](#手前の部品の地図と投影の遮り)）。`color_match` で参照画像の色をモデルの色に合わせてから写す（[投影の色合わせ](#投影の色合わせ)）。顔の絵を写すときの追加の設定（見え隠れを見ない `visibility`・手前の裏向きの面にも写す `two_sided_depth`・面の向きで弱めない範囲 `core`・縁をぼかした範囲 `regions`）。写す前に参照画像を升目の大きさでならす `prefilter`（`auto` か σ）。1 画素も写らないとき・任意の `review_note` があるときは `needs_review`。知らないパラメーターは止める |
+| `texture.project_views` | mesh, texture と、参照画像・マスク（名前は自由） → texture [, weights, report] | 何枚もの参照画像を、それぞれの視点と目印で 1 枚のテクスチャへ写す（[何枚もの絵を写す](#斜めの視点と何枚もの絵を写すtextureproject_views)） |
 
 ## GLB からテクスチャを取り出す
 
@@ -146,6 +147,7 @@
 - 視点は座標軸に沿った正射影: `{"from": "-Y", "center": [右, 上], "span": 画像の高さに当たる長さ, "size": [幅, 高さ]}`。
   `from` はカメラのある側（-Y が正面、+Y が背面、±X が横）で上は +Z。長さはメッシュの単位で、軸の約束が 上 +Z・正面 -Y でない
   メッシュは止まる（`mesh.transform` の `to_axes` でそろえる）。
+  斜めと、遠近のあるカメラの視点は[下の節](#斜めの視点と何枚もの絵を写すtextureproject_views)。
 - 位置合わせは目印の組 `alignment: {"model": [[x, y], …], "reference": [[x, y], …], "kind": "similarity" | "affine"}`。
   model は視点の画素（`texture.render_view` の画像で読む）、reference は参照画像の画素。2 点の相似変換（両目など）か、3 点以上の
   最小二乗。**目印は推定しない**。残差は記録の `alignment.max_residual_px` に残る。
@@ -225,3 +227,35 @@
   塗り足し、同じ画素の断片の色を重みで平均する。この 2 つは設定ではなく計算の作りの違いなので、移していない。
 - 位置合わせは、台本の「目・鼻・口の範囲は同じ倍率、間の肌だけ伸び縮み」（`zones`）のうち、伸び縮みなし（相似変換と同じ）の場合だけを、
   2 点の目印で同じ変換にした。間の肌だけ伸び縮みさせる写し方は移していない（表情の差分では使わなかった）。色合わせは台本も 0（使わない）。
+
+## 斜めの視点と、何枚もの絵を写す（`texture.project_views`）
+
+`texture.render_view`・`texture.project_reference`・`texture.view_parts`・`texture.project_views` の `view` は、次の 3 つのどれかで書く。
+
+| 視点 | 書き方 |
+|---|---|
+| 座標軸に沿った正射影 | `{"from": "-Y", "center": [右, 上], "span": 0.3, "size": [幅, 高さ]}` |
+| 斜めの正射影 | `{"azimuth": 45, "elevation": 10, "target": [0, 0, 1.5], "span": 0.3, "size": [幅, 高さ]}` |
+| 遠近のあるカメラ | `{"eye": [0.4, -0.6, 1.6], "target": [0, 0, 1.5], "fov_deg": 25, "size": [幅, 高さ]}` |
+
+- `azimuth` は 0 が正面（-Y）、正でキャラの左（+X）へ回り、`elevation` は正で上（どちらも度）。`target` が画像の真ん中に来る。`fov_deg` は縦の画角。
+  画像が傾いているときは `roll_deg`（時計回り）。カメラの位置より後ろに頂点があれば止める。
+- 遠近のあるカメラでは、面の向きの重みを点ごとのカメラへの向きで測り、見え隠れの `depth_tolerance` は距離（m）で比べる。`two_sided_depth` は使えない。
+- 参照画像のカメラの位置と画角は推定しない。`texture.render_view` で同じ視点の下絵を描き、目印と残差で確かめる。
+
+```json
+{"id": "paint", "operation": "texture.project_views",
+ "inputs": {"mesh": "$inputs.head", "texture": "$inputs.atlas", "front": "$inputs.front", "left": "$inputs.left", "front_mask": "$inputs.front_mask"},
+ "parameters": {"views": [
+   {"reference": "front", "mask": "front_mask", "view": {"from": "-Y", "center": [0, 1.5], "span": 0.3, "size": [1000, 1000]}, "alignment": {"model": […], "reference": […]}},
+   {"reference": "left", "weight": 0.7, "view": {"azimuth": 50, "elevation": 0, "target": [0, 0, 1.5], "span": 0.3, "size": [1000, 1000]}, "alignment": {"model": […], "reference": […]}}]},
+ "outputs": {"texture": "painted.png", "weights": "weights.png", "report": "views.json"}}
+```
+
+- `views` ごとに、`texture.project_reference` と同じ設定（`min_facing`・`core`・`regions`・`prefilter`・`color_match` など）を書ける。`mask` は入力の名前。
+- 重なる画素の色は、`weight` × 重み（面の向き・見え隠れ・マスク）の `sharpness` 乗（既定 4）の平均。面をまっすぐ見ている絵が勝ち、境目はなめらかに移る。写した所の濃さは、いちばん大きい重み。
+- 報告の `shared_color_difference` は、2 枚以上が半分より大きい重みで写した画素の、色の差（いちばん違う成分。0〜255 の中央値と 95 百分位）。大きいときは、目印・視点のずれか、絵どうしの描き方の違い（どちらかは判定しない）。
+
+**確かめたこと**（2026-12-23、合成の球だけ。Blender なし）: 斜めと遠近の視点から描いた絵を同じ視点で写し戻すと、重みが 1 の所で元の色と 6/255 未満の差、裏側には写らない。
+斜めの 6 枚から全周を塗ると、極のごく近くを除いて差の平均 1.5/255 未満。1 枚の目印を 30 画素ずらすと、色の差の 95 百分位が 8 未満から 20 を超えた。
+座標軸に沿った視点の結果は、この追加の前と画素まで同じ（設定 16 通り）。実際の設定画では確かめていない。

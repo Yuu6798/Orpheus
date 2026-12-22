@@ -8,12 +8,28 @@ item は manifest の variants の 1 つ（path・frames・sha256・technical_pa
 item の path にする（再利用のとき runs.reusable が一覧とコマを照合する）。
 """
 import json
+import os
 
 from .. import encode_formats
-from ..io import PipelineError, sha256
+from ..io import PipelineError, same_file, sha256
 from . import probe
 
 LIST_SCHEMA = "fx-frames/0.1"
+
+
+def refuse_overlap(written, inputs):
+    """書くファイル [(名前, パス)] が、入力 [(名前, パス)] かほかの書くファイルと同じファイルなら、何も書く前に止める。
+    綴り・大文字小文字・短い名前・リンク（ハードリンクも）が違っても、同じファイルなら同じ。"""
+    def same(a, b):
+        try:
+            return same_file(a) == same_file(b) or os.path.samefile(a, b)
+        except OSError:            # まだ無いファイル
+            return False
+
+    for index, (name, path) in enumerate(written):
+        for other, source in [*inputs, *written[:index]]:
+            if same(path, source):
+                raise PipelineError(f"{name}（{path}）が{other}と同じファイルになります。別の名前か場所を指定してください")
 
 
 def write(run, name, frames, size, fps, crf, n_frames, audio=None, output=None):

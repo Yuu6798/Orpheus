@@ -4,6 +4,7 @@ import json
 import math
 from fractions import Fraction
 from itertools import product
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -140,6 +141,57 @@ def test_dance_clock_reports_first_broken_beat_before_copying_material(rehearsal
     assert compile_board(ledger, board, wav, out, provisional=True, grid_path=g)["dance"] is None
     assert not (out / "job.json").exists()
     assert load(out / "beats.json")["beats_s"] == beats
+
+
+MEASURED = [0.25, 0.75, 1.25, 1.75, 2.25, 2.7, 3.12, 3.52, 3.9, 4.28, 4.68, 5.12, 5.6, 6.12, 6.7, 7.35]
+
+
+def test_measured_beats_are_passed_as_seconds_and_keep_the_bar(rehearsal, ledger, tmp_path):
+    """一定の時計では止まる曲（途中で速まり、終わりで遅くなる）を、測った拍の秒のまま渡すこと。"""
+    board = build(ledger, tmp_path / "board", analysis=load(tmp_path / "track.json"))
+    wav, out = tmp_path / "song.wav", tmp_path / "pkg"
+    g = _grid(tmp_path, MEASURED, MEASURED[::4], beats_per_bar=4)
+    with pytest.raises(PipelineError, match="半コマ.*--dance-tempo measured"):
+        compile_board(ledger, board, wav, out, provisional=True, dance=True, grid_path=g)
+    with pytest.raises(PipelineError, match="--dance か --dance-target"):
+        compile_board(ledger, board, wav, out, provisional=True, dance_tempo="measured", grid_path=g)
+    result = compile_board(ledger, board, wav, out, provisional=True, dance=True, dance_tempo="measured", grid_path=g)
+    job, take = load(out / "job.json"), load(out / "sync.json")["dance"]
+    # The separate Terpsichore suite executes this exact contract.
+    assert job == load(Path(__file__).resolve().parents[1] / "tools/terpsichore/tests/data/story_job_measured.json")
+    offset, stop = take["take_frames"]
+    before, after = take["tempo"]["extended_beats"]
+    fps, times = job["fps"][0], job["score"]["beat_times"]
+    assert "bpm" not in job["score"] and len(times) == job["score"]["beats"] + 1 == before + len(MEASURED) + after
+    assert before == 4 and times[0] >= 0 and offset == math.ceil(1.75 * fps)          # 1 小節前の頭から始める
+    assert times[before:before + 16] == pytest.approx([t + offset / fps for t in MEASURED], abs=1e-12)
+    assert stop - offset == load(out / "sync.json")["frames"] and stop <= take["frames"] and take["max_beat_error_frames"] == 0
+    assert [i for i, v in enumerate(job["score"]["accents"]) if v >= 0.75][:2] == [4, 8]    # 小節頭の強さは測った拍に付く
+    assert any("前 4 拍・後 " in note for note in result["dance_notes"])
+
+
+def test_measured_beats_reject_gaps_and_report_suspicious_ones():
+    def make(beats, down=(), fps=30, length=120, **more):
+        notes = []
+        timing = {"fps": fps, "frames": length, "onset": [0] * length}
+        data = {"beats_s": beats, "downbeats": list(down), **more}
+        return *score.measured_dance_job(timing, data, {"beats": [{"shot": "A"}] * len(beats)}, notes), notes
+    with pytest.raises(PipelineError, match="第3拍（1.000000秒、A）.*1.600000秒"):
+        make([0, 0.5, 1, 2.6])
+    with pytest.raises(PipelineError, match="2 拍以上"):
+        make([0.5])
+    with pytest.raises(PipelineError, match="小節の途中"):
+        make([0, 0.5, 1, 1.5, 2, 2.5], down=[0, 1.5])
+    _, _, notes = make([0, 0.5, 1, 2, 2.5])
+    assert "第3・4拍" in notes[0]
+    for bpm, fps, phase in product((40, 97, 143.7, 220), (24, 25, 30, 60), (0, 0.11, 0.3)):  # 端の丸めで足りない・余ることがない
+        beats = [phase + i * 60 / bpm for i in range(9)]
+        length = math.ceil((beats[-1] + 0.2) * fps)
+        job, take, _ = make(beats, beats[::4], fps, length)
+        times = job["score"]["beat_times"]
+        assert take["frames"] == round(Fraction(str(times[-1])) * fps) >= take["take_frames"][1] == take["take_frames"][0] + length
+        assert take["tempo"]["extended_beats"][0] == (4 if phase else 0) and times[0] < 1 / fps
+        assert round(Fraction(str(times[-2])) * fps) < take["take_frames"][1]
 
 
 def test_meter_change_and_incomplete_evidence(rehearsal, ledger, tmp_path):

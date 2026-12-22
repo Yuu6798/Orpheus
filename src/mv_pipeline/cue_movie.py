@@ -109,7 +109,8 @@ def _letters(rows, size, font):
     chars = {c for motion, *_ in phrases for c in motion.text}
     local = any(not c.isascii() for c in chars)
     path = find_font(font) if font or local else None
-    require(not local or path, "文字を収録したフォントを --font で指定してください")
+    require(not local or path, "日本語などの文字を表示できるフォントが見つかりません。文字を収録したフォント（.ttf・.ttc・.otf）を、"
+            "画面では「フォント」の欄、命令では --font で指定してください")
     try:
         return phrases, _painter(path, chars), path
     except (ValueError, OSError) as exc:

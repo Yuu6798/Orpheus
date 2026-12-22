@@ -1,0 +1,278 @@
+"""Blender の中で動かす: 動きのある .blend の、指定した 2 つの側（キャラどうし・体と袖・手と道具など）の面が突き抜けるコマを探す（check.contacts）。
+
+    blender --background --factory-startup --python contact_sample.py -- --blend scene.blend --settings settings.json --report rows.json
+
+settings.json（check.contacts が書く）: scene、frames [最初, 最後]、step、tolerance_m、pairs（name・a・b・near_m・baseline_frame）。
+側（a・b）は armature（そのアーマチュアで動く、または子のメッシュ全部）か objects（名前の型の並び）で、bones・exclude_bones
+（骨の名前の型）は、面の頂点のいちばん重い骨で面を選ぶ。変形（モディファイア）をかけた後の形を、世界の座標で比べる。
+評価は描く形に合わせる: ビューポートで隠した物・コレクションは表示にし、モディファイアの効き方は描画の設定（show_render）にそろえる
+（保存しない）。隠したままの物は Blender が変形を計算しないので、表示にできなければ止める。
+baseline_frame を付けると、そのコマですでに突き抜けている面と相手の中にある面を、両側ともその後のコマでも見ない（重ね着の中の面など）。
+"""
+import argparse
+import fnmatch
+import json
+import os
+import sys
+
+import numpy as np
+
+try:   # パッケージとして読むとき（テスト）
+    from . import surface_pairs
+except ImportError:   # Blender が台本として動かすとき
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import surface_pairs
+
+
+def parse_args(argv):
+    ap = argparse.ArgumentParser(prog="contact_sample.py")
+    ap.add_argument("--blend", required=True)
+    ap.add_argument("--settings", required=True)
+    ap.add_argument("--report", required=True)
+    return ap.parse_args(argv)
+
+
+def matches(name, patterns):
+    return any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)
+
+
+def belongs(obj, armature):
+    """メッシュ obj が、アーマチュアで動く（モディファイアか親子）か。"""
+    if any(m.type == "ARMATURE" and m.object == armature for m in obj.modifiers):
+        return True
+    parent = obj.parent
+    while parent is not None:
+        if parent == armature:
+            return True
+        parent = parent.parent
+    return False
+
+
+def side_objects(objects, side):
+    """側の指定に合うメッシュ（名前の順）。描画で隠した物は、名指ししたときだけ入れる。"""
+    meshes = sorted((o for o in objects if o.type == "MESH"), key=lambda o: o.name)
+    if side.get("objects"):
+        found = [o for o in meshes if matches(o.name, side["objects"])]
+    else:
+        armature = next((o for o in objects if o.type == "ARMATURE" and o.name == side["armature"]), None)
+        if armature is None:
+            raise SystemExit(f"アーマチュア {side['armature']} がありません（ある物: {sorted(o.name for o in objects if o.type == 'ARMATURE')}）")
+        found = [o for o in meshes if not o.hide_render and belongs(o, armature)]
+    if not found:
+        raise SystemExit(f"側の指定に合うメッシュがありません: {json.dumps(side, ensure_ascii=False)}（ある物: {[o.name for o in meshes]}）")
+    return found
+
+
+def face_mask(faces, dominant, side):
+    """bones・exclude_bones で選んだ面 (T,)。面の 3 頂点のうち 2 つ以上がその骨の面にする。dominant は頂点ごとの骨の名前。"""
+    keep = np.ones(len(faces), dtype=bool)
+    for key, wanted in (("bones", True), ("exclude_bones", False)):
+        if side.get(key):
+            chosen = np.array([matches(name, side[key]) for name in dominant], dtype=bool)
+            keep &= (chosen[faces].sum(axis=1) >= 2) == wanted
+    return keep
+
+
+class Side:
+    """1 つの側の面。place(コマの形) で位置を入れ替える。面の並びが変わったコマは作り直す（baseline の除外は付け直せないので無効にする）。"""
+
+    def __init__(self, objects, side, shared=()):
+        """shared は、もう一方の側にも入っている物の名前。その物は、選んだ面だけを持つ（1 つの殻を自分の中と外に使わない）。"""
+        self.objects, self.side, self.surface, self.shape = objects, side, None, None
+        self.shared = {index for index, obj in enumerate(objects) if obj.name in shared}
+
+    def place(self, read):
+        """read(obj) → (位置 (V,3), 三角形 (T,3), 頂点ごとの骨の名前)。"""
+        points, faces, owner, bones, start, shape = [], [], [], [], 0, []
+        for index, obj in enumerate(self.objects):
+            co, tri, dominant = read(obj, self.shape is None)
+            points.append(co)
+            shape.append((len(co), len(tri)))
+            faces.append(tri + start)
+            owner += [index] * len(tri)
+            bones += dominant or []
+            start += len(co)
+        points = np.concatenate(points)
+        if self.shape != shape:
+            if self.shape is not None:                   # 面の並びが変わった: 骨の名前を取り直す
+                bones = [name for obj in self.objects for name in read(obj, True)[2]]
+            self.shape, self.bones = shape, bones
+            faces, owner = np.concatenate(faces), np.array(owner)
+            keep = face_mask(faces, bones, self.side)
+            if not keep.any():
+                raise SystemExit(f"骨の指定に合う面がありません: {json.dumps(self.side, ensure_ascii=False)}（骨: {sorted(set(bones))}）")
+            held = keep | ~np.isin(owner, list(self.shared))     # 選ばなかった面も、殻が閉じているかを決めるために持っておく
+            self.faces, self.owner, keep = faces[held], owner[held], keep[held]
+            self.surface = surface_pairs.Surface(self.faces, points, keep)
+        else:
+            self.surface.place(points)
+        return self.surface
+
+    def label(self, face):
+        names = [self.bones[i] for i in self.faces[face]]
+        return {"object": self.objects[self.owner[face]].name, "bone": max(sorted(set(names)), key=names.count)}
+
+    def without(self, dropped, points):
+        """面 dropped を、調べる面から外す（baseline_frame）。"""
+        keep = self.surface.active.copy()
+        keep[dropped] = False
+        if not keep.any():
+            raise SystemExit("baseline_frame で突き抜けている面を除くと、見る面が残りません")
+        self.surface = surface_pairs.Surface(self.faces, points, keep)
+
+
+def measure(a, b, near, tolerance):
+    """1 組・1 コマの結果 {"found": […], "doubt": […]}（面の番号を、物と骨の名前に直す）。"""
+    result = surface_pairs.contact(a.surface, b.surface, near, tolerance)
+    for row in result["found"] + result["doubt"]:
+        left, right = row.pop("worst")
+        row["a"], row["b"] = a.label(left), b.label(right)
+    return result
+
+
+def run(pairs, frames, set_frame, read, tolerance):
+    """全コマを調べる。pairs は {name, a: Side, b: Side, near_m, baseline_frame}。戻り: 組ごとの {name, rows: {コマ: 結果}, baseline}。"""
+    out = []
+    for pair in pairs:
+        a, b, baseline = pair["a"], pair["b"], None
+        if pair.get("baseline_frame") is not None:
+            set_frame(pair["baseline_frame"])
+            one, two = a.place(read), b.place(read)
+            left, right, _ = surface_pairs.crossings(one, two, tolerance)
+            held = [surface_pairs.enclosures(one, two, tolerance)[0], surface_pairs.enclosures(two, one, tolerance)[0]]
+            left, right = (np.unique(np.concatenate([faces] + [row["all_faces"] for row in rows]))
+                           for faces, rows in zip((left, right), held, strict=True))
+            baseline = {"frame": pair["baseline_frame"], "faces_a": len(left), "faces_b": len(right),
+                        "contained": sum(row["whole"] for rows in held for row in rows)}
+            if len(left):
+                a.without(left, one.points)
+            if len(right):
+                b.without(right, two.points)
+        out.append({"name": pair["name"], "objects": {"a": [o.name for o in a.objects], "b": [o.name for o in b.objects]},
+                    "baseline": baseline, "rows": {}, "not_checked": {}})
+    for frame in frames:
+        set_frame(frame)
+        for pair, result in zip(pairs, out, strict=True):
+            pair["a"].place(read)
+            pair["b"].place(read)
+            row = measure(pair["a"], pair["b"], pair.get("near_m", 0.0), tolerance)
+            if row["found"]:
+                result["rows"][str(frame)] = row["found"]
+            if row["doubt"]:
+                result["not_checked"][str(frame)] = row["doubt"]
+            result["triangles"] = {key: int(pair[key].surface.active.sum()) for key in ("a", "b")}
+    return out
+
+
+def show(bpy, scene, objects):
+    """objects を、描くときと同じ形で評価されるようにする（保存しない）。戻り: 変えた物の記録。"""
+    layer, changed = bpy.context.view_layer, {"shown": [], "modifiers": []}
+
+    def open_layers(tree, obj):
+        """obj までの、表示を止めているコレクションを表示にする。"""
+        inside = obj.name in tree.collection.objects
+        for child in tree.children:
+            inside |= open_layers(child, obj)
+        if inside and (tree.exclude or tree.hide_viewport or tree.collection.hide_viewport):
+            tree.exclude = tree.hide_viewport = False
+            tree.collection.hide_viewport = False
+            changed["shown"].append(tree.collection.name)
+        return inside
+    for obj in objects:
+        open_layers(layer.layer_collection, obj)
+    layer.update()
+    for obj in objects:
+        if obj.hide_viewport or obj.hide_get():
+            obj.hide_viewport = False
+            obj.hide_set(False)
+            changed["shown"].append(obj.name)
+        for modifier in obj.modifiers:
+            if modifier.show_viewport != modifier.show_render:
+                modifier.show_viewport = modifier.show_render
+                changed["modifiers"].append(f"{obj.name}/{modifier.name}")
+    return changed
+
+
+def unevaluated(bpy, objects):
+    """今のコマで、変形が計算されていない（または描画と違う効き方の）物の名前。"""
+    graph = bpy.context.evaluated_depsgraph_get()
+    present = {i.object.original.name for i in graph.object_instances if not i.is_instance}
+    bad = [o.name for o in objects if o.name not in present]
+    return bad + [f"{o.name}/{m.name}" for o in objects for m in o.evaluated_get(graph).modifiers if m.show_viewport != m.show_render]
+
+
+def reader(bpy):
+    """評価した後のメッシュを世界の座標で読む read(obj, 骨の名前も要るか)。同じコマで同じ物は 1 回だけ読む。"""
+    cache = {}
+
+    def read(obj, names):
+        key = obj.name
+        if key not in cache or (names and cache[key][2] is None):
+            graph = bpy.context.evaluated_depsgraph_get()
+            evaluated = obj.evaluated_get(graph)
+            mesh = evaluated.to_mesh()
+            mesh.calc_loop_triangles()
+            co = np.empty(len(mesh.vertices) * 3)
+            mesh.vertices.foreach_get("co", co)
+            world = np.array(evaluated.matrix_world)
+            co = co.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3]
+            tri = np.empty(len(mesh.loop_triangles) * 3, dtype=np.int64)
+            mesh.loop_triangles.foreach_get("vertices", tri)
+            dominant = None
+            if names:
+                groups = [g.name for g in obj.vertex_groups]
+                dominant = []
+                for vertex in mesh.vertices:
+                    best = max(vertex.groups, key=lambda g: g.weight, default=None)
+                    dominant.append(groups[best.group] if best is not None and best.weight > 0 else "")
+            cache[key] = (co, tri.reshape(-1, 3), dominant)
+            evaluated.to_mesh_clear()
+        return cache[key]
+    return read, cache
+
+
+def main(argv=None):
+    import bpy  # Blender の中でだけ使える
+
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = parse_args(argv)
+    with open(a.settings, encoding="utf-8") as stream:
+        settings = json.load(stream)
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
+    scene = bpy.context.scene
+    if settings.get("scene"):
+        scene = bpy.data.scenes.get(settings["scene"])
+        if scene is None:
+            raise SystemExit(f"シーン {settings['scene']} がありません（ある物: {[s.name for s in bpy.data.scenes]}）")
+        bpy.context.window.scene = scene
+    first, last = settings.get("frames") or (scene.frame_start, scene.frame_end)
+    frames = list(range(first, last + 1, settings.get("step", 1)))
+    read, cache = reader(bpy)
+
+    def set_frame(frame):
+        cache.clear()
+        scene.frame_set(frame)
+        bad = unevaluated(bpy, chosen)
+        if bad:
+            raise SystemExit(f"コマ {frame} で、描く形の変形を計算できない物があります（表示がドライバーやキーで切られているなど）: {bad}")
+    pairs = []
+    for pair in settings["pairs"]:
+        objects = {key: side_objects(list(scene.objects), pair[key]) for key in ("a", "b")}
+        shared = {o.name for o in objects["a"]} & {o.name for o in objects["b"]}
+        if shared and not (pair["a"].get("bones") or pair["b"].get("bones")):
+            raise SystemExit(f"pairs の {pair['name']} の両側に同じメッシュがあります（{sorted(shared)}）。bones で面を分けてください")
+        pairs.append({**pair, **{key: Side(objects[key], pair[key], shared) for key in ("a", "b")}})
+    chosen = list({o.name: o for pair in pairs for key in ("a", "b") for o in pair[key].objects}.values())
+    changed = show(bpy, scene, chosen)
+    rows = run(pairs, frames, set_frame, read, settings["tolerance_m"])
+    with open(a.report, "w", encoding="utf-8") as stream:
+        json.dump({"blender": bpy.app.version_string, "scene": scene.name, "fps": scene.render.fps / scene.render.fps_base,
+                   "frames": [frames[0], frames[-1]], "step": settings.get("step", 1), "changed_for_evaluation": changed,
+                   "pairs": rows}, stream, ensure_ascii=False, indent=1)
+        stream.write("\n")
+    print(json.dumps({"frames": len(frames), "pairs": [[row["name"], len(row["rows"])] for row in rows]}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

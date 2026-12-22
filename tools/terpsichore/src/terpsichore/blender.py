@@ -35,6 +35,40 @@ def compare(original: Motion, samples):
     return extracted, errors
 
 
+def launch(program, worker, arguments, out):
+    """Start a clean background session. Nothing from the user's Blender configuration is loaded."""
+    args = [
+        str(program),
+        "--background",
+        "--factory-startup",
+        "--disable-autoexec",
+        "--threads",
+        "4",
+        "--python-exit-code",
+        "17",
+        "--python",
+        str(worker),
+        "--",
+        *map(str, arguments),
+    ]
+    with (out / "blender.log").open("xb") as stream:
+        try:
+            result = subprocess.run(args, stdout=stream, stderr=subprocess.STDOUT, timeout=3600, check=False)
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError(f"Blender timed out, see {stream.name}") from exc
+        if result.returncode:
+            raise ValueError(f"Blender exited with {result.returncode}, see {stream.name}")
+
+
+def background(executable: Path, worker: str, request: dict, out: Path):
+    """Run a worker of this package that takes one JSON request and an output folder."""
+    program = executable.resolve(strict=True)
+    if not program.is_file():
+        raise ValueError("specify a Blender executable")
+    write(out / "request.json", request)
+    launch(program, Path(__file__).with_name(worker), [out / "request.json", out], out)
+
+
 def bake(take: Path, out: Path, executable: Path):
     out = new_output(out)
     receipt = verify(take)
@@ -48,29 +82,7 @@ def bake(take: Path, out: Path, executable: Path):
     if len(max(m.names, key=len)) > 63 or np.min(np.linalg.norm(m.tips, axis=-1)) < 1e-5:
         raise ValueError("Blender needs bone names up to 63 characters and nonzero bone lengths")
     out.mkdir(parents=True, exist_ok=True)
-    args = [
-        str(program),
-        "--background",
-        "--factory-startup",
-        "--disable-autoexec",
-        "--threads",
-        "4",
-        "--python-exit-code",
-        "17",
-        "--python",
-        str(worker),
-        "--",
-        str(path),
-        str(out),
-        digest,
-    ]
-    with (out / "blender.log").open("xb") as stream:
-        try:
-            result = subprocess.run(args, stdout=stream, stderr=subprocess.STDOUT, timeout=3600, check=False)
-        except subprocess.TimeoutExpired as exc:
-            raise ValueError(f"Blender timed out, see {stream.name}") from exc
-        if result.returncode:
-            raise ValueError(f"Blender exited with {result.returncode}, see {stream.name}")
+    launch(program, worker, [path, out, digest], out)
     if sha256(path) != digest:
         raise ValueError("motion changed while baking")
     worker_result = read(out / "scene.json")

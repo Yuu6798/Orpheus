@@ -158,7 +158,7 @@
         {"path": "docs/production-checks.md", "section": "絵コンテと拍の変換", "summary": "3曲56カットと957件の所属・時刻が一致し、2体への移植を再計算した。"},
         {"path": "docs/production-checks.md", "section": "振付と実モデルの受け渡し", "summary": "2体×3曲の切り出し、投影、保存後の関節位置を確認。"}
       ],
-      "limitations": ["固定テンポと登録済みの骨対応に限る。自動同期の精度、単眼復元、衣装の無干渉は含まない。", "動画のショット、stage・effects・look、--fx-version と --crf の変更は合成素材でだけ確認した。"],
+      "limitations": ["固定テンポと登録済みの骨対応に限る。自動同期の精度、単眼復元、衣装の無干渉は含まない。", "動画のショット、stage・effects・look、--fx-version と --crf の変更は合成素材でだけ確認した。", "測った拍を渡す --dance-tempo measured は、合成の拍表でだけ確認した。実曲の拍と実際の動きでは未確認。"],
       "promotion_criteria": ["版別の秒・コマ・拍・投影座標の互換性と再生成条件を固定する。"]
     },
     {
@@ -1083,6 +1083,18 @@
       "promotion_criteria": ["別の撮影条件と体格の素材で、接地・投影・書き戻しを確かめ直す。"]
     },
     {
+      "ids": ["terpsichore.rig.probe", "terpsichore.rig.apply", "terpsichore.rig.surfaces"],
+      "maturity": "experimental",
+      "reason": "合成の人型の骨格でだけ確かめた。実際のキャラクターでは未確認。",
+      "scope": "既存の人型の骨格の対応表、複製への動きの書き戻しと全コマの読み戻し、衣装の検査に渡す面の取り出し。",
+      "evidence": [
+        {"path": "docs/terpsichore.md", "section": "## 確かめたこと", "summary": "VRM 1.0 の合成の骨格と、縮尺・向きの違う骨格で、書き戻しと読み戻しの差を測った。"},
+        {"path": "tools/terpsichore/tests/test_rig.py", "section": "def test_scaled_and_turned_armature_round_trips_through_blender", "summary": "縮尺と向きの違う合成の骨格を Blender で往復させる。"}
+      ],
+      "limitations": ["骨の位置が合っても、皮膚や衣装がきれいに曲がるとは限らない。揺れもの・表情・視線・補助の骨は動かさない。"],
+      "promotion_criteria": ["実際のキャラクターの制作 1 本で、対応表から描画と衣装の検査まで通して記録する。"]
+    },
+    {
       "ids": ["mv.archive.upload", "mv.archive.fetch", "mv.archive.seal", "mv.archive.unseal"],
       "maturity": "experimental",
       "reason": "手元の偽の Drive と、テスト用の変換プログラムでだけ確認した。実際の Drive と暗号化プログラムでは未確認。",
@@ -1671,6 +1683,28 @@
       ],
       "promotion_criteria": [
         "stable への条件: 確認範囲を明記した上で、入出力・設定の互換方針、対応環境、変更時の移行方法を固定し、正式契約として承認する。"
+      ]
+    },
+    {
+      "ids": [
+        "model3d.check.contacts"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "動きのある .blend で、名指しした 2 つの側の変形後の三角形どうしの突き抜け・包み込み・近さを全コマ調べ、出来事と宣言した接触に分ける。",
+      "evidence": [
+        {
+          "path": "docs/model3d/motion.md",
+          "section": "面どうしの突き抜けを調べる（`check.contacts`）",
+          "summary": "2026-12-23、筒の人型 2 人・4 コマで Blender 4.5.15 と 5.2.4 LTS が同じコマ・同じ深さ。三角形の交わりは別の求め方と 20,000 組で食い違い 0。正解付きの合成では、棒と板 60 例と、突き抜けと包み込みの置き方 192 例（継ぎ目の切れた体・重なった形・外した面を含む）で、種類ごとの正解と一致。"
+        }
+      ],
+      "limitations": [
+        "深さは交わった三角形を離すのに要る移動で、体全体が沈んだ深さではない。",
+        "コマの間の交わりと、baseline_frame で除いた面の後の突き抜けは見ない。"
+      ],
+      "promotion_criteria": [
+        "実キャラクターの服と体・2 人の場面で、絵で確かめた突き抜けと照合し、見逃しと誤検出を数える。"
       ]
     },
     {
@@ -2479,6 +2513,27 @@
     },
     {
       "ids": [
+        "model3d.generate.initial_model_views"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "絵の大きさをそろえて多視点の生成器（別プロセス）に渡し、向かい合う絵の食い違いとできた形の輪郭の一致を測る。",
+      "evidence": [
+        {
+          "path": "docs/model3d/setup.md",
+          "section": "何枚かの視点から作る（`generate.initial_model_views`）",
+          "summary": "2026-12-23、合成の箱の人を輪郭から削る生成器で通し、4 視点の輪郭の一致 0.93〜0.98。学習モデルの口は偽物だけで試験。"
+        }
+      ],
+      "limitations": [
+        "学習モデルの生成器は未検証。輪郭から削る生成器はへこみを作れない。"
+      ],
+      "promotion_criteria": [
+        "実際の多視点の設定画と本物の生成器で作り、直す量を記録する。"
+      ]
+    },
+    {
+      "ids": [
         "model3d.generate.inspect_initial_model"
       ],
       "maturity": "verified",
@@ -2569,6 +2624,27 @@
       ],
       "promotion_criteria": [
         "stable への条件: 確認範囲を明記した上で、入出力・設定の互換方針、対応環境、変更時の移行方法を固定し、正式契約として承認する。"
+      ]
+    },
+    {
+      "ids": [
+        "model3d.mesh.correspond"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "役割（部品の組）と目印で相手を絞り、向きの合う面の上のいちばん近い位置を頂点ごとに探して、距離と曖昧さと一緒に残す。",
+      "evidence": [
+        {
+          "path": "docs/model3d/mesh.md",
+          "section": "別の形のメッシュへ移す（`mesh.correspond`・`mesh.transfer`）",
+          "summary": "2026-12-23、合成の筒・袖・裏地で、総当たりと同じ答え、役割の外の面を選ばないこと、回して拡大した写しが目印で重なることを確認。"
+        }
+      ],
+      "limitations": [
+        "大きく違う形は目印が要る。左右・裏表の取り違えは、役割の分け方と目印に頼る。"
+      ],
+      "promotion_criteria": [
+        "実キャラクターの作り直したメッシュで、曲げた姿勢まで見て、対応の誤りを数える。"
       ]
     },
     {
@@ -2739,6 +2815,27 @@
     },
     {
       "ids": [
+        "model3d.mesh.remesh"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "Blender の標準の機能で面を作り直し、離れ・面数・島の数・閉じているかを報告する。",
+      "evidence": [
+        {
+          "path": "docs/model3d/mesh.md",
+          "section": "1 枚のメッシュを下ごしらえする（`mesh.split_parts`・`mesh.remesh`・`mesh.unwrap`）",
+          "summary": "2026-12-23、合成の人型を Blender 4.5.15 と 5.2.4 で包み直し、間引きと四角形も含めて離れを記録。"
+        }
+      ],
+      "limitations": [
+        "関節や目口に沿った面の流れは作らない。uv・部品・ウェイトは消える。"
+      ],
+      "promotion_criteria": [
+        "生成器の出した実キャラクターを作り直し、動かした絵で使えると確かめる。"
+      ]
+    },
+    {
+      "ids": [
         "model3d.mesh.smooth_normals"
       ],
       "maturity": "verified",
@@ -2780,6 +2877,48 @@
       "limitations": [],
       "promotion_criteria": [
         "stable への条件: 確認範囲を明記した上で、入出力・設定の互換方針、対応環境、変更時の移行方法を固定し、正式契約として承認する。"
+      ]
+    },
+    {
+      "ids": [
+        "model3d.mesh.split_parts"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "面のつながり（と、指定した距離のすき間）で部品に分け、名指しした点の近くの部品に名前を付ける。",
+      "evidence": [
+        {
+          "path": "docs/model3d/mesh.md",
+          "section": "1 枚のメッシュを下ごしらえする（`mesh.split_parts`・`mesh.remesh`・`mesh.unwrap`）",
+          "summary": "2026-12-23、合成の箱で、継ぎ目のすき間・小さい島・名前の取り合いを確認。"
+        }
+      ],
+      "limitations": [
+        "つながった 1 枚の中の、肌・服・目などは分けられない。"
+      ],
+      "promotion_criteria": [
+        "生成器の出した実キャラクターを分け、手で分けた部品と比べる。"
+      ]
+    },
+    {
+      "ids": [
+        "model3d.mesh.transfer"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "対応の表で donor のウェイト・uv・形の動きを receiver の頂点へ移し、届かない頂点を決めずに報告する。",
+      "evidence": [
+        {
+          "path": "docs/model3d/mesh.md",
+          "section": "別の形のメッシュへ移す（`mesh.correspond`・`mesh.transfer`）",
+          "summary": "2026-12-23、割り方の違う合成の筒でウェイトの差 0.06 未満、uv は高さと一致、形の動きは回転と拡大を直して一致。"
+        }
+      ],
+      "limitations": [
+        "uv の継ぎ目は作り直さない。関節のまわりのウェイトの正しさは、曲げて見る。"
+      ],
+      "promotion_criteria": [
+        "実キャラクターの服へ移したウェイトを、手で直したものと姿勢ごとに比べる。"
       ]
     },
     {
@@ -2831,6 +2970,27 @@
     },
     {
       "ids": [
+        "model3d.mesh.unwrap"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "Blender の Smart UV Project で uv を作り、島の数・使う割合・重なり・伸びを測る。",
+      "evidence": [
+        {
+          "path": "docs/model3d/mesh.md",
+          "section": "1 枚のメッシュを下ごしらえする（`mesh.split_parts`・`mesh.remesh`・`mesh.unwrap`）",
+          "summary": "2026-12-23、合成の人型で島 78・重なり 0・伸びは中央値の 1.05 倍以内。"
+        }
+      ],
+      "limitations": [
+        "継ぎ目は形だけで決まり、顔や柄を避けない。"
+      ],
+      "promotion_criteria": [
+        "実キャラクターに絵を写し、継ぎ目の見え方まで確かめる。"
+      ]
+    },
+    {
+      "ids": [
         "model3d.mesh.weld"
       ],
       "maturity": "verified",
@@ -2849,6 +3009,27 @@
       ],
       "promotion_criteria": [
         "stable への条件: 確認範囲を明記した上で、入出力・設定の互換方針、対応環境、変更時の移行方法を固定し、正式契約として承認する。"
+      ]
+    },
+    {
+      "ids": [
+        "model3d.model.auto_rig"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "関節の目印（または腕を広げて立った形からの見積もり）で骨を置き、Blender の自動のウェイトを付ける。",
+      "evidence": [
+        {
+          "path": "docs/model3d/character.md",
+          "section": "骨を入れる（`model.auto_rig`）",
+          "summary": "2026-12-23、合成の人型 2 体で関節の見積もりは 50 mm 以内、近い骨がいちばん重い頂点は包み直した形で 99.9 % 以上。"
+        }
+      ],
+      "limitations": [
+        "見積もりは髪・厚い服・裾を体と区別しない。指・目・揺れものの骨は作らない。"
+      ],
+      "promotion_criteria": [
+        "実キャラクターで骨を入れ、曲げた姿勢を見て直した所を記録する。"
       ]
     },
     {
@@ -2930,6 +3111,27 @@
       ],
       "promotion_criteria": [
         "stable への条件: 確認範囲を明記した上で、入出力・設定の互換方針、対応環境、変更時の移行方法を固定し、正式契約として承認する。"
+      ]
+    },
+    {
+      "ids": [
+        "model3d.model.export_glb"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": ".blend から選んだ骨と物を GLB に書き、空のファイルに読み直して、選んだコマの頂点の位置を元と比べる。",
+      "evidence": [
+        {
+          "path": "docs/model3d/setup.md",
+          "section": "GLB に書き出す（`model.export_glb`）",
+          "summary": "2026-12-23、合成の人型を Blender 5.2.4 と 4.5.15 で往復し最大 0.0008 mm。移らないモディファイアの差も要確認になった。"
+        }
+      ],
+      "limitations": [
+        "セル調の塗り・布のモディファイアの結果は移らない。1 頂点の骨は 4 本まで。"
+      ],
+      "promotion_criteria": [
+        "実キャラクターで書き出し、ほかのアプリで形・動き・表情を見比べる。"
       ]
     },
     {
@@ -3335,6 +3537,27 @@
     },
     {
       "ids": [
+        "model3d.motion.check_s3d"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "点の配列・時刻・元の動画との対応を確かめ、跳び・左右の入れ替わり・枠の外の点を数え、点を動画に重ねた絵を書く。",
+      "evidence": [
+        {
+          "path": "docs/model3d-sam3d-colab.md",
+          "section": "受け取った点を検査する（`motion.check_s3d`）",
+          "summary": "2026-12-23、合成の点で、壊した 6 種類の npz と別の動画・別の実行の控えを止め、跳びと入れ替わりのコマを当てた。"
+        }
+      ],
+      "limitations": [
+        "Colab が書いた本物の結果では未確認。推定の正しさは人が絵で見る。"
+      ],
+      "promotion_criteria": [
+        "Colab で抽出した本物の keypoints.npz を受け取り、後段の motion.prepare_keypoints まで通す。"
+      ]
+    },
+    {
+      "ids": [
         "model3d.motion.edit_keypoints"
       ],
       "maturity": "verified",
@@ -3465,6 +3688,48 @@
       "limitations": [],
       "promotion_criteria": [
         "stable への条件: 確認範囲を明記した上で、入出力・設定の互換方針、対応環境、変更時の移行方法を固定し、正式契約として承認する。"
+      ]
+    },
+    {
+      "ids": [
+        "model3d.motion.lipsync"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "`mv lipsync` の口形の重みを、VRM の口の表情の割り当てか名指しした形状キーの、コマごとの動きにする。",
+      "evidence": [
+        {
+          "path": "docs/model3d/expression.md",
+          "section": "歌に合わせて口を動かす（`motion.lipsync`）",
+          "summary": "2026-12-23、合成の VRM に 24 fps の口形を 30 fps・67 コマで入れ、全部のコマの値が計算と 3e-8 以内で一致。"
+        }
+      ],
+      "limitations": [
+        "音との同期は判定しない。笑顔などと重なったときの開きすぎは直さない。"
+      ],
+      "promotion_criteria": [
+        "実曲と実キャラクターで、口の動きを音と一緒に見て採用した記録。"
+      ]
+    },
+    {
+      "ids": [
+        "model3d.motion.preflight_s3d"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "固定フレームレート・切り替わり・背景の動きと、ノートブックと同じ計算の人物の枠を調べ、合わない所を知らせる。",
+      "evidence": [
+        {
+          "path": "docs/model3d-sam3d-colab.md",
+          "section": "渡す前に動画を検査する（`motion.preflight_s3d`）",
+          "summary": "2026-12-23、合成の動画で、2 人・端で切れる・切り替わり・動く背景・可変フレームレートを見つけた。"
+        }
+      ],
+      "limitations": [
+        "枠は背景との色の差だけで取り、人物の検出はしない。"
+      ],
+      "promotion_criteria": [
+        "実動画で検査し、Colab の結果の良し悪しと知らせた所が対応するかを記録する。"
       ]
     },
     {
@@ -4253,6 +4518,27 @@
     },
     {
       "ids": [
+        "model3d.scene.gather"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "キャラごとの .blend を 1 つの場面へ取り込み、名前の重なりを避け、置き場所を付ける。骨の動きのキーは変えない。",
+      "evidence": [
+        {
+          "path": "docs/model3d/setup.md",
+          "section": "何人も同じ場面に置く（`scene.gather`）",
+          "summary": "2026-12-23、合成の人型 2 人を Blender 4.5.15 と 5.2.4 LTS で集め、続けて check.contacts と motion.* の armature 指定を通した。"
+        }
+      ],
+      "limitations": [
+        "fps の違うキャラは止まる。取り込む側の光・カメラは持ち込まない。"
+      ],
+      "promotion_criteria": [
+        "実キャラクター 2 人以上の動き付き .blend を集めて描画し、1 人ずつの描画と姿勢・材質・揺れものが一致することを確かめる。"
+      ]
+    },
+    {
+      "ids": [
         "model3d.texture.apply_to_blend"
       ],
       "maturity": "verified",
@@ -4465,6 +4751,27 @@
       ],
       "promotion_criteria": [
         "stable への条件: 確認範囲を明記した上で、入出力・設定の互換方針、対応環境、変更時の移行方法を固定し、正式契約として承認する。"
+      ]
+    },
+    {
+      "ids": [
+        "model3d.texture.project_views"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "参照画像ごとの視点（斜め・遠近を含む）と目印で写る画素を求め、面をまっすぐ見る絵ほど重くして 1 枚のテクスチャに混ぜる。",
+      "evidence": [
+        {
+          "path": "docs/model3d/textures.md",
+          "section": "斜めの視点と、何枚もの絵を写す（`texture.project_views`）",
+          "summary": "2026-12-23、合成の球を斜めの 6 枚から塗り、元の色との差の平均 1.5/255 未満。目印のずれは色の差の報告に出た。"
+        }
+      ],
+      "limitations": [
+        "参照画像のカメラの位置・画角は推定しない。絵どうしの描き方の違いは混ざる。"
+      ],
+      "promotion_criteria": [
+        "実キャラクターの三面図や多視点の絵を写し、境目を見て採用した記録。"
       ]
     },
     {
@@ -4794,6 +5101,27 @@
       ],
       "promotion_criteria": [
         "stable への条件: 確認範囲を明記した上で、入出力・設定の互換方針、対応環境、変更時の移行方法を固定し、正式契約として承認する。"
+      ]
+    },
+    {
+      "ids": [
+        "model3d.vrm.write_springs"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "vrm.bake_springs の overrides を複製の .blend と VRM 1.0 へ書き、読み戻しと全コマの揺れの一致を確かめる。姿勢で変わる壁は止めるか、選んだ近似のずれを数字で出す。",
+      "evidence": [
+        {
+          "path": "docs/model3d/vrm.md",
+          "section": "揺れものの設定を VRM へ書き残す（`vrm.write_springs`）",
+          "summary": "2026-12-23、合成の VRM で、元と複製の揺れの差が全コマで 0、書き出した VRM の設定の差が 0.00001 未満。Blender 5.2.4・VRM Add-on 4.10.5。"
+        }
+      ],
+      "limitations": [
+        "実際のキャラクターと、VRM Add-on 以外のアプリでの揺れ方は未確認。"
+      ],
+      "promotion_criteria": [
+        "実際のキャラクターの当たりを書き出し、拡張に対応したビューアで同じ姿勢を比べる。"
       ]
     },
     {
@@ -6290,7 +6618,7 @@
       ],
       "maturity": "experimental",
         "reason": "保存した観測点での比較計算と別の描画例での動作復元を照合した。異なる実写撮影条件での推定精度は未確認。",
-        "scope": "拍からの生成、単眼の観測点の統合と姿勢推定、対応する骨格への移植、Blender への書き戻しと試写、参照区間との同期比較。",
+        "scope": "拍からの生成、単眼の観測点の統合と姿勢推定、対応する骨格への移植、Blender の中立骨格と既存の人型の骨格への書き戻し、試写、参照区間との同期比較、腕と衣装の全コマの検査。",
       "evidence": [
         {
           "path": "docs/terpsichore.md",
@@ -6299,7 +6627,8 @@
         }
       ],
       "limitations": [
-          "単眼の奥行きは推定。画面上の足の戻りから接地力は分からない。推定に用いた点との残差は独立した精度評価ではない。"
+          "単眼の奥行きは推定。画面上の足の戻りから接地力は分からない。推定に用いた点との残差は独立した精度評価ではない。",
+          "既存の骨格への書き戻しと、テンポの変化・振付の型・足首の高さの指定は、合成の骨格と投影でだけ確かめた。皮膚や衣装の曲がり方は見ない。"
       ],
       "promotion_criteria": [
         "別の映像と別の体格で入力、補正、接地、投影、書き戻しを再検証する。"

@@ -63,7 +63,7 @@ def _provider(note: str, *, external: str = "recipe-defined") -> dict[str, Any]:
 def _terpsichore(command: str, summary: str, **options) -> dict[str, Any]:
     options.setdefault("tools", [])
     options["tools"] = ["separate-python", *options["tools"]]
-    return _item(f"terpsichore.{command}", [*_TERPSICHORE, command], summary, "docs/terpsichore.md", domain="dance",
+    return _item(f"terpsichore.{command.replace(' ', '.')}", [*_TERPSICHORE, *command.split()], summary, "docs/terpsichore.md", domain="dance",
                  source="tools/terpsichore/src/terpsichore/cli.py", **options)
 
 
@@ -181,6 +181,12 @@ ITEMS: list[dict[str, Any]] = [
     _terpsichore("freeze", "照合の済んだ設定と入力を、持ち運べるフォルダーに固定します。"),
     _terpsichore("blender", "計算した骨格を Blender に焼き込み、保存後に全コマを読み戻します。", outputs=["blend"], external="always",
                  tools=["blender"], external_note="--executable で渡した Blender を裏で起動する"),
+    _terpsichore("rig probe", "VRM など既存の人型の骨格から、振付の関節との対応表と、移植に使う静止姿勢を作ります。", outputs=["map.json", "bind.npz"],
+                 external="always", tools=["blender"], external_note="--executable で渡した Blender を裏で起動する"),
+    _terpsichore("rig apply", "移植した動きを既存の骨格の複製に書き、保存後に全コマを読み戻します。元のファイルは変えません。", outputs=["blend"],
+                 external="always", tools=["blender"], external_note="--executable で渡した Blender を裏で起動する"),
+    _terpsichore("rig surfaces", "書き戻した骨格から、衣装の検査に渡す腕と衣装の面を全コマで取り出します。", outputs=["terpsichore-surfaces/0.1"],
+                 external="always", tools=["blender"], external_note="--executable で渡した Blender を裏で起動する"),
     _terpsichore("recipe", "model3d が別プロセスで呼ぶ工程表を作ります。", outputs=["recipe.json"]),
 ]
 

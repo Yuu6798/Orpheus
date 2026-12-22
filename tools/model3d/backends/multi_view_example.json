@@ -1,0 +1,8 @@
+{
+  "tool": "visual-hull",
+  "version": "1",
+  "kind": "multi_view",
+  "license": "this repository",
+  "argv": ["/ABS/PATH/python", "/ABS/PATH/Orpheus/tools/model3d/backends/visual_hull_initial_model.py", "{views}", "{out_dir}", "--resolution", "{resolution}"],
+  "outputs": {"obj": "initial_model.obj", "result": "result.json"}
+}

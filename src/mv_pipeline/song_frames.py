@@ -1,6 +1,7 @@
 """Typeset lyrics to one transparent sequence, respecting the exported frame spans."""
 
 from dataclasses import replace
+from itertools import accumulate
 
 from PIL import Image, ImageFont
 
@@ -20,6 +21,11 @@ ACCENT = (255, 218, 149)
 OUTLINE = (15, 18, 36)
 
 
+def _seams(text):
+    """見た目の 1 字の境目。結合文字や絵文字のつながりの途中を含まない。"""
+    return list(accumulate(map(len, graphemes(text))))[:-1]
+
+
 def _arrange(line, font, size, anchor, scale=1):
     width, height = size
     short = min(size)
@@ -33,7 +39,7 @@ def _arrange(line, font, size, anchor, scale=1):
     def measure(s):
         return sum(metrics[c][0] for c in graphemes(s)) - tracking
 
-    rows = _break(text, measure, available * EM / (preferred * .74))
+    rows = _break(text, measure, available * EM / (preferred * .74), splits=_seams(text))
     pixels = min(preferred, available * EM / max(1, max(map(measure, rows))))
     require(pixels >= max(8, .043 * short), f"{line['id']} が画面に収まりません。歌詞を短い行に分けてください")
     middle = height * {"lower": .79, "center": .5, "upper": .21}[anchor]
@@ -148,7 +154,7 @@ def compose(props, font_path=None, motion="float", anchor="lower", bpm=None, opt
         font = ImageFont.truetype(path, EM) if path else ImageFont.load_default(size=EM)
         paint = _painter(path, chars, stroke_width=10)
     except (OSError, ValueError) as exc:
-        raise PipelineError(f"歌詞に合うフォントを --font で指定してください（{exc}）") from exc
+        raise PipelineError(f"歌詞に合うフォントを、画面では「フォント」の欄、命令では --font で指定してください（{exc}）") from exc
     spans = [(row, _make_line(row, font, size, fps, motion, anchor, bpm, {**options, "words": bool(row.get("words"))}))
              for row in props["lines"]]
     # write_frames always invokes draw on the caller in ascending order.

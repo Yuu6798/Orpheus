@@ -38,6 +38,7 @@ def skirt(numbers, flags, floors):
         **_COMMON,
         "body": NAME,
         "skirt": NAME,
+        "more_skirts": {**NAMES, "description": "同じ筒に付いて行かせる、ほかの裾のメッシュ（裏地・飾りの段など）。"},
         "hips_bone": NAME,
         "leg_groups": NAMES,
         "end": INDEX,

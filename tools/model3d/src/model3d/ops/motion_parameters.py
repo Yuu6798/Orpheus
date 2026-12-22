@@ -21,6 +21,7 @@ from .parameter_schema import (
     obj,
     when,
 )
+from .rig_options import SCHEMA as RIG_OPTIONS
 
 _TILT = {**NUMBER, "minimum": -45, "maximum": 45}
 PREPARE_KEYPOINTS = obj(
@@ -82,9 +83,10 @@ def edits(kinds, choices):
 
 
 _RIG = {**BLENDER, "bone_prefix": {**TEXT, "default": "mixamorig:"}}
+_NAMED_RIG = {**_RIG, **RIG_OPTIONS}
 RETARGET = obj(
     {
-        **_RIG,
+        **_NAMED_RIG,
         "foot_yaw": {"enum": ["toes", "heel"], "default": "toes"},
         "frames": {
             **TEXT,
@@ -116,10 +118,10 @@ JOIN_CLIPS = obj(
     },
     ("segments",),
 )
-TWIST_SPLIT = obj({**_RIG, "frames": {**TEXT, "pattern": r"^(?:\s*-?[0-9]+\s*:\s*-?[0-9]+\s*)?$"}})
+TWIST_SPLIT = obj({**_NAMED_RIG, "frames": {**TEXT, "pattern": r"^(?:\s*-?[0-9]+\s*:\s*-?[0-9]+\s*)?$"}})
 GROUND_FEET = obj(
     {
-        **_RIG,
+        **_NAMED_RIG,
         "foot_objects": nullable(array(NAME, minItems=1)),
         "first_points_frame": nullable(INDEX),
         "smooth_sigma_frames": {**POSITIVE, "default": 1.5},
@@ -128,7 +130,7 @@ GROUND_FEET = obj(
 )
 PUSH_HANDS = obj(
     {
-        **_RIG,
+        **_NAMED_RIG,
         "body_objects": nullable(array(NAME, minItems=1)),
         "passes": {**COUNT, "default": 2},
         "gap_mm": {**NONNEGATIVE, "default": 6},
@@ -148,6 +150,7 @@ _CHAIN = {
     "damping": NONNEGATIVE,
     "substeps": {**COUNT, "default": 8},
     "settle_s": {**NONNEGATIVE, "default": 1},
+    "resume_from": {**INTEGER, "description": "入力 resume の、このコマの状態から先を計算し直す。省くと残した最後のコマから。"},
 }
 _ANIMATION = when(has("target", {"const": "animation"}), {"properties": {"follow": {"maxItems": 0}}})
 SPRING_BONES = obj(
@@ -156,6 +159,7 @@ SPRING_BONES = obj(
         "links": array(array(INDEX, 2, uniqueItems=True)),
         "bend": {**UNIT, "default": 0.12},
         "push": {**POSITIVE, "maximum": 1, "default": 0.3},
+        "self_gap_mm": {**NONNEGATIVE, "description": "違う鎖どうしの線分を離す距離。省くか 0 なら見ない。"},
     },
     ("chains",),
     **_ANIMATION,

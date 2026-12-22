@@ -13,7 +13,7 @@ from .parameter_schema import parameters
 
 @register("collision.push_out", capability=starter_parameters.PUSH_OUT,
           inputs=("mesh", "collider"), outputs=("mesh", "deltas", "report"), selectable=("mesh",),
-          summary="collider の中にある頂点を面の外へ clearance だけ離す（select で役割の面の頂点だけ）。deltas は頂点ごとの移動量（座標系は工程の space。骨で動かす前の形に戻すのは別工程）")
+          summary="collider の中にある頂点を面の外へ clearance だけ離す（select で役割の面の頂点だけ）。concave: true で、凹んだ相手に残った頂点の出口を探し直す。deltas は頂点ごとの移動量（座標系は工程の space。骨で動かす前の形に戻すのは別工程）")
 def push_out(inputs, parameters, outputs, context):
     import numpy as np
 
@@ -31,8 +31,11 @@ def push_out(inputs, parameters, outputs, context):
     indices = np.arange(mesh.vertex_count) if selection is None else np.asarray(selection, dtype=np.int64)
     if len(indices) and (indices.min() < 0 or indices.max() >= mesh.vertex_count):
         raise ToolError("selection が無い頂点を指しています")
-    moved, report = collide.push_out(mesh.vertices[indices], collider, clearance, parameters.get("directions"),
-                                     parameters.get("pad_outside", True))
+    concave = parameters.get("concave", False)
+    if not isinstance(concave, bool):
+        raise ToolError(f"collision.push_out の concave は true か false にしてください: {concave!r}")
+    push = collide.push_out_concave if concave else collide.push_out
+    moved, report = push(mesh.vertices[indices], collider, clearance, parameters.get("directions"), parameters.get("pad_outside", True))
     fixed = mesh.copy()
     fixed.vertices[indices] = moved
     deltas = (moved - mesh.vertices[indices])
@@ -49,6 +52,8 @@ def push_out(inputs, parameters, outputs, context):
     if "report" in outputs:
         atomic_json(outputs["report"], observation)
     unresolved = []
+    if (report.get("concave") or {}).get("tight"):
+        unresolved.append(f"{report['concave']['tight']} 頂点は、すき間が狭く、余裕 {clearance:g} を満たせませんでした（面からいちばん遠い所に置いた）")
     if report["residual_inside"]:
         unresolved.append(f"補正の後も {report['residual_inside']} 頂点が中に残っています（凹んだ衝突相手では 1 回の補正で出ないことがある）")
     return StepResult(observations=[observation], unresolved=unresolved, review=bool(unresolved))

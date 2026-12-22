@@ -83,23 +83,6 @@ THRESHOLDS = {
     "arm_lower": LIMB,
     "fist": array(POSITIVE, 2),
 }
-ANIMATION = obj(
-    {
-        **COMMON,
-        **THRESHOLDS,
-        "frames": nullable(FRAMES),
-        "foot_lowest": {"enum": ["world", "object"]},
-        "skip_bones": array(NAME),
-        "report_only": nullable(FLAG),
-        "cloth": nullable(FLAG),
-        "hem_tear": FLAG,
-        "hair": FLAG,
-        "hair_objects": NAMES,
-        "max_images": COUNT,
-    },
-    **when(has("hair", {"const": False}), {"not": {"required": ["hair_objects"]}}),
-)
-
 SIGNALS = [
     "penetration.arm_body",
     "penetration.arm_arm",
@@ -119,6 +102,36 @@ SIGNALS = [
     "motion.foot_slide",
     "motion.cut",
 ]
+INTENDED = obj(
+    {
+        "name": NAME,
+        "signals": array({"enum": SIGNALS}, minItems=1),
+        "part": NAMES,
+        "frames": FRAMES,
+        "max_value": POSITIVE,
+    },
+    ("name", "signals"),
+)
+ANIMATION = obj(
+    {
+        **COMMON,
+        **THRESHOLDS,
+        "frames": nullable(FRAMES),
+        "foot_lowest": {"enum": ["world", "object"]},
+        "skip_bones": array(NAME),
+        "report_only": nullable(FLAG),
+        "cloth": nullable(FLAG),
+        "hem_tear": FLAG,
+        "hair": FLAG,
+        "hair_objects": NAMES,
+        "max_images": COUNT,
+        "floor_z_m": NUMBER,
+        "arm_arm_hands": FLAG,
+        "intended": array(INTENDED, minItems=1),
+    },
+    **when(has("hair", {"const": False}), {"not": {"required": ["hair_objects"]}}),
+)
+
 EXPECT = obj({"signals": array({"enum": SIGNALS}, minItems=1), "part": array(TEXT)}, ("signals",))
 AXIS = {"enum": ["X", "Y", "Z"]}
 LOCAL_AXIS = {**VECTOR, "not": {"const": [0, 0, 0]}}

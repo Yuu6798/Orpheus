@@ -1609,6 +1609,21 @@
    ]
   },
   {
+   "name": "model3d-auto-rig",
+   "role": "report",
+   "summary": "人型の骨とウェイトを自動で付けた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/prepare_ops.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "model3d-bake-roll",
    "role": "report",
    "summary": "手の回転を焼いた記録",
@@ -1968,6 +1983,21 @@
    "readers": []
   },
   {
+   "name": "model3d-contacts",
+   "role": "input",
+   "summary": "検査で許す、意図した接触の宣言",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/contact_ops.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "model3d-correspondence",
    "role": "data",
    "summary": "2 つのメッシュの面の対応",
@@ -1979,7 +2009,26 @@
    "schemas": {
     "0.1": "tools/model3d/src/model3d/schemas/correspondence.schema.json"
    },
-   "writers": [],
+   "writers": [
+    "tools/model3d/src/model3d/correspondence.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/correspondence.py"
+   ]
+  },
+  {
+   "name": "model3d-correspondence-report",
+   "role": "report",
+   "summary": "2 つのメッシュの対応を作った記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/correspondence_ops.py"
+   ],
    "readers": []
   },
   {
@@ -2426,6 +2475,21 @@
    ]
   },
   {
+   "name": "model3d-glb-export",
+   "role": "report",
+   "summary": "汎用の GLB を書き出して読み直した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/glb_export.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "model3d-glb-image",
    "role": "report",
    "summary": "GLB の絵を取り出した記録",
@@ -2557,6 +2621,21 @@
    ]
   },
   {
+   "name": "model3d-initial-model-views",
+   "role": "record",
+   "summary": "多視点の絵から作った初期モデルの記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/multiview_ops.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "model3d-iris-atlas",
    "role": "report",
    "summary": "瞳の絵を描いた記録",
@@ -2660,6 +2739,21 @@
     "tools/model3d/src/model3d/ops/plan_ops.py",
     "tools/model3d/src/model3d/ops/show_ops.py"
    ]
+  },
+  {
+   "name": "model3d-lipsync",
+   "role": "report",
+   "summary": "口の動きを VRM の表情に焼いた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/lipsync_keys.py"
+   ],
+   "readers": []
   },
   {
    "name": "model3d-lit-look",
@@ -3024,6 +3118,21 @@
    ]
   },
   {
+   "name": "model3d-project-views",
+   "role": "report",
+   "summary": "複数の視点の絵をテクスチャへ投影した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/texture_view_ops.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "model3d-push-hands",
    "role": "report",
    "summary": "手を体から離した記録",
@@ -3075,6 +3184,21 @@
     "tools/model3d/src/model3d/demo.py",
     "tools/model3d/src/model3d/recipe.py"
    ]
+  },
+  {
+   "name": "model3d-remesh",
+   "role": "report",
+   "summary": "面を作り直した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/prepare_ops.py"
+   ],
+   "readers": []
   },
   {
    "name": "model3d-render-inputs",
@@ -3136,13 +3260,16 @@
     "0.1": "tools/model3d/src/model3d/schemas/rig.schema.json"
    },
    "writers": [
-    "tools/model3d/src/model3d/demo.py"
+    "tools/model3d/src/model3d/demo.py",
+    "tools/model3d/src/model3d/ops/prepare_ops.py"
    ],
    "readers": [
     "tools/model3d/src/model3d/cli.py",
+    "tools/model3d/src/model3d/correspondence.py",
     "tools/model3d/src/model3d/demo.py",
     "tools/model3d/src/model3d/mesh.py",
-    "tools/model3d/src/model3d/ops/check_ops.py"
+    "tools/model3d/src/model3d/ops/check_ops.py",
+    "tools/model3d/src/model3d/ops/prepare_ops.py"
    ]
   },
   {
@@ -3163,6 +3290,21 @@
    "readers": [
     "tools/model3d/src/model3d/executor.py"
    ]
+  },
+  {
+   "name": "model3d-scene-gather",
+   "role": "report",
+   "summary": "別々のファイルのキャラを 1 つの場面に集めた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/scene_gather.py"
+   ],
+   "readers": []
   },
   {
    "name": "model3d-scout-report",
@@ -3356,6 +3498,21 @@
    "readers": []
   },
   {
+   "name": "model3d-split-parts",
+   "role": "report",
+   "summary": "メッシュをつながりごとの部品に分けた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/prepare_ops.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "model3d-spring-bones",
    "role": "report",
    "summary": "揺れる骨を焼いた記録",
@@ -3504,6 +3661,21 @@
    "readers": []
   },
   {
+   "name": "model3d-transfer",
+   "role": "report",
+   "summary": "ウェイト・UV・表情の形を別のメッシュへ写した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/correspondence_ops.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "model3d-transfer-parts",
    "role": "report",
    "summary": "部位を別のメッシュへ移した記録",
@@ -3564,6 +3736,36 @@
    "readers": []
   },
   {
+   "name": "model3d-unwrap",
+   "role": "report",
+   "summary": "UV を開いた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/prepare_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-vertex-split",
+   "role": "data",
+   "summary": "UV の継ぎ目で分かれた頂点と、元の頂点の対応",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/prepare_ops.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "model3d-view-parts",
    "role": "report",
    "summary": "部位ごとの絵の記録",
@@ -3590,6 +3792,21 @@
    "schemas": {},
    "writers": [
     "tools/model3d/src/model3d/blender_adapter/view_point.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-views",
+   "role": "data",
+   "summary": "多視点の絵と、それぞれのカメラの向き",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/multiview_ops.py"
    ],
    "readers": []
   },
@@ -3742,6 +3959,21 @@
    "schemas": {},
    "writers": [
     "tools/model3d/src/model3d/vrm_roll.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-vrm-write-springs",
+   "role": "report",
+   "summary": "揺れものの設定を VRM の複製へ書き戻した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/vrm_write_springs.py"
    ],
    "readers": []
   },
@@ -4783,6 +5015,21 @@
    ]
   },
   {
+   "name": "terpsichore-contacts",
+   "role": "input",
+   "summary": "衣装の検査で許す、意図した接触の宣言",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "tools/terpsichore/src/terpsichore/garment.py"
+   ]
+  },
+  {
    "name": "terpsichore-garment-check",
    "role": "report",
    "summary": "服の接触の検査",
@@ -4795,7 +5042,9 @@
    "writers": [
     "tools/terpsichore/src/terpsichore/garment.py"
    ],
-   "readers": []
+   "readers": [
+    "tools/terpsichore/src/terpsichore/garment.py"
+   ]
   },
   {
    "name": "terpsichore-job",
@@ -4867,6 +5116,40 @@
    "writers": [],
    "readers": [
     "tools/terpsichore/src/terpsichore/observe.py"
+   ]
+  },
+  {
+   "name": "terpsichore-rig",
+   "role": "report",
+   "summary": "既存の骨格へ動きを書き戻し、読み戻した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/terpsichore/src/terpsichore/rig.py"
+   ],
+   "readers": [
+    "tools/terpsichore/src/terpsichore/rig.py"
+   ]
+  },
+  {
+   "name": "terpsichore-rig-map",
+   "role": "data",
+   "summary": "既存の骨格と振付の関節の対応表",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/terpsichore/src/terpsichore/rig.py"
+   ],
+   "readers": [
+    "tools/terpsichore/src/terpsichore/rig.py"
    ]
   },
   {

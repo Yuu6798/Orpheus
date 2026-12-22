@@ -66,7 +66,7 @@ DEFAULTS = {
              "bands": None, "face_shadow": 0.0, "skin_meshes": None, "skin_highlight": None, "rim_scale": 1.0,
              "real_light": 0.0, "real_light_gain": 1.0, "real_light_max": 1.5},
     "face": {"lit": 0.20, "emit": 0.62},
-    "outline": {"enabled": True, "meshes": None, "ratio": {}, "dark": 0.12, "saturation": 1.25, "width_mm": 3.0, "hand_attribute": "hand",
+    "outline": {"enabled": True, "meshes": None, "ratio": {}, "keep_vertices": [], "dark": 0.12, "saturation": 1.25, "width_mm": 3.0, "hand_attribute": "hand",
                 "hand_line": 0.45},
 }
 TONE = "model3d_stage_tone"
@@ -528,6 +528,22 @@ def bound_modifiers(ob):
             if m.type in BOUND or (m.type == "CORRECTIVE_SMOOTH" and getattr(m, "rest_source", "") == "BIND")]
 
 
+# 頂点の並びを変えない写しなら働くもの（貼り付けの重みも、動きのファイルも、頂点の番号で読む）
+FOLLOWS_ORDER = {"SURFACE_DEFORM", "MESH_DEFORM", "LAPLACIANDEFORM", "MESH_CACHE", "MESH_SEQUENCE_CACHE", "CORRECTIVE_SMOOTH"}
+
+
+def kept_problem(ob, ratio, hand):
+    """頂点の並びを変えない写し（outline.keep_vertices）で線を引けないわけ。引けるなら None"""
+    simulated = [m.name for m in ob.modifiers if m.type in BOUND - FOLLOWS_ORDER]
+    if simulated:
+        return f"{simulated} は、写しで別に計算されるか形が決まらないので、頂点の並びを変えない写しでも働きません"
+    if ratio < 1.0:
+        return "頂点の並びを変えないので、outline.ratio で面を減らせません"
+    if hand and hand in ob.data.attributes:
+        return f"頂点の並びを変えないので、{hand} の所をならせません（outline.hand_attribute を外してください）"
+    return None
+
+
 FLIP = "model3d_flip_faces"
 
 
@@ -606,11 +622,13 @@ def outline_hull(bpy, ob, o):
     me = new.data
     if "custom_normal" in me.attributes:
         me.attributes.remove(me.attributes["custom_normal"])
-    bm = bmesh.new()
-    bm.from_mesh(me)
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=2e-5)
-    bm.to_mesh(me)
-    bm.free()
+    kept = ob.name in o["keep_vertices"]                 # 頂点の番号で読むモディファイアのあるメッシュ
+    if not kept:
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=2e-5)
+        bm.to_mesh(me)
+        bm.free()
     ratio = float(o["ratio"].get(ob.name, 1.0))
     if ratio < 1.0:
         dec = new.modifiers.new("dec", "DECIMATE")
@@ -629,6 +647,8 @@ def outline_hull(bpy, ob, o):
     # Displace は物体の中の単位で押し出すので、mm の太さを、物体の拡大とシーンの単位で中の単位に直す（描く工程も同じ数で直す）
     per = metres_per_local(new.matrix_world, sc.unit_settings.scale_length)
     new["model3d_outline_m_per_local"] = per
+    if kept:                                             # 重なる頂点は、番号で読むモディファイアの後で溶かす（継ぎ目が開かないように）
+        new.modifiers.new("weld", "WELD").merge_threshold = 2e-5
     flip = new.modifiers.new("flip", "NODES")             # 面は写したモディファイアの後で裏返す（Solidify のように面の向きで
     flip.node_group = flip_group(bpy)                    # 形が変わるモディファイアも、元と同じ向きで働かせる）
     new["model3d_outline_flip"] = flip.name
@@ -706,15 +726,25 @@ def main(argv=None):
         if not any(principled(slot.material) for slot in o.material_slots):
             raise SystemExit(f"{name} の材質に Principled BSDF がありません")
     lined = meshes if settings["outline"]["meshes"] is None else list(settings["outline"]["meshes"])
+    stray = sorted(set(settings["outline"]["keep_vertices"]) - set(lined))
+    if stray:
+        raise SystemExit(f"outline.keep_vertices のメッシュには輪郭線を付けません: {stray}")
     for name in lined:
         if bpy.data.objects.get(name) is None or bpy.data.objects[name].type != "MESH":
             raise SystemExit(f"輪郭線を付けるメッシュがありません: {name}")
         if not settings["outline"]["enabled"]:
             continue
+        if name in settings["outline"]["keep_vertices"]:
+            problem = kept_problem(bpy.data.objects[name], float(settings["outline"]["ratio"].get(name, 1.0)),
+                                   settings["outline"]["hand_attribute"])
+            if problem:
+                raise SystemExit(f"{name}: {problem}")
+            continue
         bound = bound_modifiers(bpy.data.objects[name])
         if bound:
             raise SystemExit(f"{name} の {bound} は元の頂点の並びに結び付いているので、輪郭線の写し（頂点を溶かし、面を減らす）"
-                             "では働きません。先にそのモディファイアを当てるか、outline.meshes から外してください")
+                             "では働きません。outline.keep_vertices に入れる（頂点の並びを変えない写しにする）か、先に"
+                             "そのモディファイアを当てるか、outline.meshes から外してください")
         if bpy.data.objects[name].data.shape_keys and float(settings["outline"]["ratio"].get(name, 1.0)) < 1.0:
             raise SystemExit(f"{name} には形状キーがあるので、輪郭線の写しの面を減らせません（outline.ratio から外してください）")
     if set(meshes) & set(faces):

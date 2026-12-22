@@ -894,8 +894,8 @@ def face_shape_settings(parameters):
     _refuse_unknown(parameters, COMMON - {"armature"} | {"head", "view", "lift", "smooth", "depth", "narrow"}, "model.face_shape")
     view = parameters.get("view")
     texture.check_view(view)
-    if view["from"] != "-Y":
-        raise ToolError(f"model.face_shape の view は正面（from: -Y）にしてください: {view['from']!r}")
+    if view.get("from") != "-Y":
+        raise ToolError(f"model.face_shape の view は正面（from: -Y）にしてください: {view!r}")
     lift = parameters.get("lift")
     if not isinstance(lift, list) or not lift:
         raise ToolError(f"lift は [{{\"vy\": 今の高さ（視点の画素）, \"up\": 上へ動かす量（画素）}}, …] にしてください: {lift!r}")
