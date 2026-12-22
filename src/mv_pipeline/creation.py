@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .io import input_error
+from .io import atomic_json, input_error
 
 
 def occupied(path):
@@ -45,6 +45,16 @@ def _install_file(source, target):
         except BaseException:
             target.unlink(missing_ok=True)
             raise
+
+
+def install_new_json(path, data):
+    """Stage the whole document, then publish without replacing a concurrent edit."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=target.parent, prefix=".json-") as temp:
+        source = Path(temp) / "data.json"
+        atomic_json(source, data)
+        _install_file(source, target)
 
 
 def _identity(path, directory):

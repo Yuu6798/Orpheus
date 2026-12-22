@@ -127,6 +127,7 @@ MV_COMMAND_OVERRIDES = {
     ("fx", "demo"): {"aliases": ["FXのデモ素材"]},
     ("dance", "demo"): {"aliases": ["ダンスのデモ"]},
     ("gate", "demo"): {"aliases": ["gateのデモ"]},
+    ("gate", "faces"): {"aliases": ["顔の見切れ", "指定した枠が切れる", "背景の顔を残す"]},
     ("gate", "flashes"): {"aliases": ["完成動画の明滅を調べる", "全画面の明滅", "明滅を数える"]},
     ("inspect", "demo"): {"aliases": ["検品のデモ"]},
     ("inspect", "cuts"): {
@@ -201,8 +202,8 @@ MV_COMMAND_OVERRIDES = {
         "aliases": ["ダンス編集の計画", "ダンスの時刻表"],
     },
     ("dance", "render"): {
-        "summary": "ダンスの台本から動画とタイムラインを描画します。",
-        "aliases": ["踊りの動画", "ダンス動画を作る"],
+        "summary": "ダンスの台本から動画とタイムラインを描画します。切れ目の回転中心は pivot、人物の位置ずらしは clips[].shift で指定します。",
+        "aliases": ["踊りの動画", "ダンス動画を作る", "つなぎをずらす", "つなぎずらし", "回転中心", "回転の中心"],
     },
     ("deliver", "join"): {
         "summary": "描画済みの区間を順に連結し、音声を付けた MP4 を作ります。",
@@ -223,8 +224,8 @@ MV_COMMAND_OVERRIDES = {
         "aliases": ["マスクを作る", "マスクを作成", "複数のマスク", "切り抜きマスク", "GrabCut", "白黒マスク"],
     },
     ("fx", "render"): {
-        "summary": "1 ショットをカメラ・レイヤー・光の組み合わせで描き、4 通りの映像を並べて比較できます。",
-        "aliases": ["演出を描く", "演出の描画", "カメラと光", "演出を比較"],
+        "summary": "1 ショットをカメラ・レイヤー・光の組み合わせで描き、4 通りを比較できます。深度の基準面は pivot、前後移動は dolly で指定します。",
+        "aliases": ["演出を描く", "演出の描画", "カメラと光", "演出を比較", "前後移動", "深度の基準面", "カメラを前後に動かす"],
     },
     ("fx", "stills"): {
         "summary": "時刻と演出の組み合わせごとに静止画を並べます。基準動画と比較できます。",
@@ -238,6 +239,12 @@ MV_COMMAND_OVERRIDES = {
         "summary": "ショットの設定ファイルと開始時刻からタイムラインを作ります。動画の描画は別の操作です。",
         "aliases": ["時刻でつなぐ", "シーンをつなぐ", "開始時刻で並べる", "タイムラインを作る", "カットをつなぐ", "ショットを配置",
                     "ショットの順番"],
+    },
+    ("fx", "timeline", "camera3d"): {
+        "summary": "同じ静止画を使う複数カットのカメラを、3D の plan.shots で読めるショット表に書き出します。",
+        "aliases": ["画像から2Dと3Dの制作工程をつなぐ", "画像から2Dから3D", "2Dのカメラを3Dへ", "カメラ演出を再利用する",
+                    "カメラを使い回す", "絵コンテのカメラを3Dに写す", "絵コンテのカメラを3Dに渡す", "3Dのショット表"],
+        "docs": "docs/recipes/image-to-stage.md",
     },
     ("fx", "timeline", "plan"): {
         "summary": "ショットと場面転換の時刻や、最も近い拍を表にします。",
@@ -341,6 +348,7 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
         "external_process_note": "指定した外部レンダラーを起動する",
     },
     ("fx", "timeline", "render"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("fx", "timeline", "camera3d"): {},
     ("fx", "timeline", "new"): {},                 # spec を読んで timeline.json を書くだけ（送信・外部プロセスなし）
     ("fx", "draft-copy"): {},  # Local checksums and copies, no encoder or network.
     ("fx", "draft"): {"external_process": "always", "tools": ["ffmpeg"],
@@ -383,6 +391,14 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
 }
 
 MODEL3D_OVERRIDES: dict[str, _ModelOverride] = {
+    "check.animation": {"aliases": ["動きの検査", "動きの破綻", "姿勢の崩れを調べる"]},
+    "motion.edit_keypoints": {"aliases": ["動きの手直し", "動きを手直しする", "関節位置の手直し"]},
+    "motion.retarget": {"aliases": ["骨の移し替え", "骨に動きを移す", "動きのリターゲット"]},
+    "motion.spring_bones": {"aliases": ["髪や袖を揺らす", "髪に揺れをつける", "髪を揺らす", "髪の小動作"]},
+    "motion.sleeve_bones": {"aliases": ["袖を動かす", "袖を揺らす", "袖の小動作", "袖口を動かす"]},
+    "render.stage": {"aliases": ["ステージを描く", "ステージ描画", "舞台を描く"]},
+    "check.on_screen": {"summary": "指定した骨や点が画面に入るかを舞台の描画前に調べる。",
+                        "aliases": ["踊り手の見切れを描く前に調べる", "手足の見切れ", "3Dの画角と余白", "カメラの画面外に出る骨"]},
     "check.eyes": {"summary": "頭候補の目の構造を数値と確認画像で調べる。",
                    "aliases": ["目の構造検査", "白目", "瞳", "まぶた", "目の候補を調べる"]},
     "model.eye_rig": {"summary": "目の骨を眼球中心へ置き、瞳のウェイトを左右の目の骨へ割り当てる。",

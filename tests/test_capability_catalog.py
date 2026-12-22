@@ -113,6 +113,42 @@ def test_production_check_headings_find_the_verified_command():
         assert hits[0]["item"]["maturity"] == "verified", query
 
 
+@pytest.mark.parametrize("missing", [False, True])
+def test_image_to_stage_goals(monkeypatch, missing):
+    if missing:
+        _without_model3d(monkeypatch)
+    catalog = build_catalog(runtime=False)
+    pairs = {
+        "画像から2Dと3Dの制作工程をつなぐ": "mv.fx.timeline.camera3d",
+        "カメラ演出を再利用する": "mv.fx.timeline.camera3d",
+        "絵コンテのカメラを3Dに渡す": "mv.fx.timeline.camera3d",
+        "踊り手の見切れを描く前に調べる": "model3d.check.on_screen",
+        "手足の見切れ": "model3d.check.on_screen",
+        "髪や袖を揺らす": "model3d.motion.spring_bones",
+        "髪に揺れをつける": "model3d.motion.spring_bones",
+        "袖を動かす": "model3d.motion.sleeve_bones",
+        "動きの手直し": "model3d.motion.edit_keypoints",
+        "骨の移し替え": "model3d.motion.retarget",
+        "動きの検査": "model3d.check.animation",
+        "ステージを描く": "model3d.render.stage",
+        "マスクを作る": "mv.fx.masks",
+        "透過連番を重ねる": "mv.overlay",
+        "つなぎをずらす": "mv.dance.render",
+        "前後移動": "mv.fx.render",
+        "回転中心": "mv.dance.render",
+        "顔の見切れ": "mv.gate.faces",
+    }
+    for query, expected in pairs.items():
+        hit, = search_catalog(catalog, query, limit=1)["results"]
+        assert hit["item"]["id"] == expected, query
+        if missing and expected.startswith("model3d."):
+            assert hit["item"]["availability"]["available"] is False
+            assert hit["item"]["availability"]["component_state"] == "missing"
+    workflow = get_item(catalog, "workflow.character_3d")
+    assert [step["capability"] for step in workflow["steps"] if step["required"]] == ["model3d.run"]
+    assert "starter.image_to_stage" in [entry["id"] for entry in workflow["starters"]]
+
+
 def test_refinish_goals_find_the_recipe_or_the_specific_tool_first():
     catalog = build_catalog()
     pairs = {

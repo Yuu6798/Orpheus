@@ -201,6 +201,21 @@ uv run --no-sync mv fx timeline plan projects/story/jobs/timeline.json
 
 [秒・コマ・拍と座標の読み方](docs/story.md#編集するファイルと単位) ・ [世界観と素材の登録・部分修正・採用記録](docs/story.md) ・ [拍を変える作例と中間画の補い方](examples/story/README.md) ・ [Mondo のローカルプレビューを使う場合](examples/story/MONDO.md)
 
+### 画像から 2D の動きと 3D の画角を作る
+
+静止画に付けた寄りやパンを 3D のカメラでも使えます。ソース一式のあるフォルダーで次を実行すると、
+合成画像で 2 カットの試写と 3D の時刻表ができます。Blender はこの試作には不要です。
+
+```sh
+uv sync --locked --extra fx --extra model3d
+uv run --no-sync python examples/image_to_stage/run.py projects/camera
+```
+
+[実画像・モデルの指定と出力の見方](docs/recipes/image-to-stage.md)に沿って、同じ動きを別の背景でも試せます。
+`mv fx timeline camera3d` は縦横 3 作品の [2,701 コマで時刻と画角を照合](docs/recipes/image-to-stage.md#実素材での確認)しました。
+同じ 3 本を 30 fps で描き直し、字幕付きの 3,336 コマでも確認しました。
+[ツールキット各段の入口と残る検証](docs/roadmap.md#ツールキットの移行状況2026-12-22)も参照できます。
+
 ## 何ができるか
 
 | 目的 | 手順 |
@@ -297,12 +312,12 @@ uv run --no-sync mv fx timeline plan projects/story/jobs/timeline.json
 
 ### カタログ全体の成熟度
 
-2026-12-22 時点の[機能カタログ](docs/maturity.md#確認方法)から、3D を含む **286 操作・15 ワークフロー** を集計しました。
+2026-12-22 時点の[機能カタログ](docs/maturity.md#確認方法)から、3D を含む **287 操作・15 ワークフロー** を集計しました。
 
 | [成熟度](docs/maturity.md#状態の意味) | 操作 | ワークフロー |
 | --- | ---: | ---: |
 | 本体・安定契約 | 22 | 1 |
-| 実制作検証済み | 220 | 10 |
+| 実制作検証済み | 221 | 10 |
 | 実験的 | 44 | 3 |
 | 外部実装 | 0 | 1 |
 
