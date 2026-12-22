@@ -77,6 +77,27 @@ def _video_record(path):
     return info, {"ok": decoded["ok"], "frames": decoded["frames"], "error": decoded["error"]}
 
 
+def _uneven(path, info, decoded, notes):
+    """時刻の不均一な動画（可変フレームレート）なら、コマごとの表示時刻を読み、秒をその時刻にする。→ (fps, 時刻の列か None)。"""
+    if video.is_image(path):
+        return info["fps"], None
+    try:
+        times = video.uneven_times(path)
+    except PipelineError as error:
+        notes.append(f"コマの表示時刻を読めないので、秒は {info['fps']:g} fps の等間隔で書いています（{error}）")
+        return info["fps"], None
+    if times is None:
+        return info["fps"], None
+    if len(times) - 1 != decoded["frames"]:
+        notes.append(f"コマの間隔が不均一ですが、時刻の数 {len(times) - 1} と復号したコマ数 {decoded['frames']} が違うので、秒は {info['fps']:g} fps の"
+                     "等間隔の目安です")
+        return info["fps"], None
+    fps = decoded["frames"] / times[-1]
+    notes.append(f"コマの間隔が不均一な動画です。秒はコマごとの表示時刻で、検査の窓の長さは平均 {fps:.3f} fps で数えています"
+                 "（コマの間隔の違いによる動きの差は、異常の候補に混ざります）")
+    return fps, times
+
+
 def _clips_from_config(cfg):
     out = []
     for item in cfg.clips:
@@ -85,13 +106,14 @@ def _clips_from_config(cfg):
         cues.validate_timeline_sources(item.get("cues"), info, total)
         first, last = item["frames"] or (0, total)
         notes = []
+        fps, times = _uneven(item["path"], info, decoded, notes)
         if last > total:
             notes.append(f"frames の終わり {last} が動画のコマ数 {total} を超えるので、{total} までにしました")
             last = total
         if first >= last:
             raise PipelineError(f"{item['id']}: 見るコマがありません（frames {item['frames']}・動画 {total} コマ）")
         out.append({"id": item["id"], "path": item["path"], "rel": item["rel"], "sha256": sha256(item["path"]), "info": info,
-                    "decode": decoded, "fps": info["fps"], "frames_total": total, "inspected": [first, last],
+                    "decode": decoded, "fps": fps, "times": times, "frames_total": total, "inspected": [first, last],
                     "foreground": item["foreground"] or cfg.foreground, "origin": item["origin"], "notes": notes, "cues": item.get("cues")})
     return out
 
@@ -106,6 +128,11 @@ def _clips_from_dance(cfg):
     unknown = sorted(set(cfg.origins) - {clip["path"] for clip in sp.data["performer"]["clips"]})
     if unknown:
         raise PipelineError(f"origins に spec の performer.clips に無いパスがあります: {unknown}")
+    if cfg.cues:
+        output = sp.data["output"]
+        cues.validate_timeline_sources(cfg.cues, {"fps": shot_fps, "width": output["width"], "height": output["height"]}, shot_frames)
+        cfg.notes.append("cues の時刻は dance の出力の秒として照らしています。素材のコマの出来事には、出力に出る所の演出を書き添えるだけで、"
+                         "説明済みにはしません")
     taken, out = set(), []
     for rel in dict.fromkeys(clip["path"] for clip in sp.data["performer"]["clips"]):
         path = sp.resolve(rel)
@@ -120,11 +147,12 @@ def _clips_from_dance(cfg):
         if decoded["frames"] < 1:
             raise PipelineError(f"spec の人物の素材のコマを 1 つも復号できません（{rel}）: {decoded['error']}")
         last_frame = decoded["frames"] - 1
+        fps, times = _uneven(path, info, decoded, notes)
         numbers = [min(number, last_frame) for _, _, number, _ in shown]
         out.append({"id": _safe_id(Path(rel).stem, taken), "path": path, "rel": rel, "sha256": sha256(path), "info": info, "decode": decoded,
-                    "fps": info["fps"], "frames_total": decoded["frames"], "inspected": [min(numbers), max(numbers) + 1],
+                    "fps": fps, "times": times, "frames_total": decoded["frames"], "inspected": [min(numbers), max(numbers) + 1],
                     "foreground": default, "origin": cfg.origins.get(rel), "notes": notes, "spec": cfg.raw["dance_spec"],
-                    "usage": shown, "shot_fps": shot_fps, "shot_frames": shot_frames})
+                    "usage": shown, "shot_fps": shot_fps, "shot_frames": shot_frames, "output_cues": cfg.cues})
     return out
 
 
@@ -183,7 +211,7 @@ def _finish_event(event, clip, cfg, number=None):
     if number is not None:
         event["id"] = f"{clip['id']}-F{number:02d}"
     if clip["fps"]:
-        event["t"] = [round(event["frames"][0] / clip["fps"], 4), round(event["frames"][1] / clip["fps"], 4)]
+        event["t"] = [round(video.seconds(k, clip["fps"], clip.get("times")), 4) for k in event["frames"]]
     uses = None
     if clip.get("spec"):
         uses = targets.dance_uses(clip["usage"], event["frames"], clip["frames_total"] - 1, clip["shot_fps"])
@@ -198,8 +226,10 @@ def _clip_report(clip, events, unused):
         counts[event["category"]] = counts.get(event["category"], 0) + 1
     keys = ("id", "rel", "sha256", "fps", "frames_total", "inspected", "decode", "analysis_size", "present_frames", "reference", "origin", "notes")
     out = {key: clip.get(key) for key in keys}
-    if clip.get("cues"):
-        out["cues"] = cues.describe(clip["cues"])
+    if clip.get("cues") or clip.get("output_cues"):
+        out["cues"] = cues.describe(clip.get("cues") or clip["output_cues"])
+    if clip.get("times"):
+        out["variable_rate"] = {"average_fps": round(clip["fps"], 4), "seconds": round(clip["times"][-1], 4)}
     out["path"] = out.pop("rel")
     out.update(kind="image" if video.is_image(clip["path"]) else "video", size=[clip["info"]["width"], clip["info"]["height"]],
                foreground=(clip["foreground"] or {"kind": "none"})["kind"], events=len(events), unused_events=len(unused),
@@ -451,7 +481,7 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
     skipped, events, unused, samples = [], [], [], {}
     for clip in clips:
         found, signals = _measure(clip, cfg, palettes, skipped, say)
-        report.write_metrics(out / "metrics" / f"{clip['id']}.csv", found, clip["fps"], palettes, cfg.thresholds)
+        report.write_metrics(out / "metrics" / f"{clip['id']}.csv", found, clip["fps"], palettes, cfg.thresholds, clip.get("times"))
         # VLM can add skipped checks later, after these features have been released.
         if adapter or vlm_packet or vlm_response or any(s["clip"] == clip["id"] for s in skipped):
             samples[clip["id"]] = evidence.sample_frames(found, clip["fps"])
@@ -518,10 +548,13 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
     for event in events + unused:                   # 演出の時刻と重なるかを書き添える（出来事は消さない）
         clip = by_id[event["clip"]]
         if clip.get("cues"):
-            event["cues"] = cues.match(event, clip["cues"], clip["fps"])
-        event["cue_context"] = cues.context(event, clip.get("cues"), clip["fps"])
-    if any(clip.get("cues") for clip in clips):
-        cued = [e for e in events if by_id[e["clip"]].get("cues")]
+            event["cues"] = cues.match(event, clip["cues"], clip["fps"], clip.get("times"))
+        elif clip.get("output_cues"):
+            event["cues"] = cues.match_output(event, clip, clip["output_cues"])
+        event["cue_context"] = cues.context(event, clip.get("cues"), clip["fps"], clip.get("times"))
+    cues.add_concerns(events + unused, {clip["id"]: clip["fps"] for clip in clips})
+    if any(clip.get("cues") or clip.get("output_cues") for clip in clips):
+        cued = [e for e in events if "cues" in e]
         cue_counts = {"events_with_cue": sum(1 for e in cued if e["cues"]), "events_without_cue": sum(1 for e in cued if not e["cues"]),
                       "events_unchecked": len(events) - len(cued)}
     plan = targets.plan(clips, events, cfg.thresholds)
@@ -547,7 +580,8 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
         "clips": [_clip_report(c, [e for e in events if e["clip"] == c["id"]], [e for e in unused if e["clip"] == c["id"]]) for c in clips],
         "summary": {"events": len(events), "by_category": by_category, "unused": len(unused),
                     "unexplained_events": sum(e["cue_context"]["status"] != "expected" for e in events),
-                    "review_first_limit": report.REVIEW_FIRST_LIMIT, **({"cues": cue_counts} if cue_counts else {})},
+                    "review_first_limit": report.REVIEW_FIRST_LIMIT, **({"cues": cue_counts, "cue_concerns": sum(bool(e["cue_context"].get("concerns")) for e in events)}
+                                                                        if cue_counts else {})},
         "events": events, "unused": unused, "skipped": skipped, "notes": cfg.notes, "vlm": vlm_state, "fix_plan": "fix_plan.json",
         "manual_sheets": manual_sheets,
     }
@@ -569,6 +603,9 @@ def brief(result, out):
     lines = [f"inspect {result['overall']}: 出来事 {result['summary']['events']}（{by}）・未説明 {unexplained} 件"
              f"（先に見る {len(first)} 件）・未実施 {missing}。出来事は要確認で、合否ではない",
              f"report: {Path(out) / 'inspect_report.md'}"]
+    if result["summary"].get("cues", {}).get("events_with_cue"):
+        lines.insert(1, f"演出と重なる {result['summary']['cues']['events_with_cue']} 件（うち演出だけでは説明しきれない点 "
+                        f"{result['summary'].get('cue_concerns', 0)} 件）は報告の別欄")
     if "comparison" in result:
         lines.insert(1, report.comparison_text(result["comparison"]))
     coverage = result.get("vlm", {}).get("coverage")

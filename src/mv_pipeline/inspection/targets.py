@@ -9,10 +9,11 @@
 import json
 
 from . import PLAN_SCHEMA
+from .video import seconds
 
 
-def _seconds(frames, fps):
-    return [round(frames[0] / fps, 4), round(frames[1] / fps, 4)] if fps else None
+def _seconds(frames, fps, times=None):
+    return [round(seconds(frames[0], fps, times), 4), round(seconds(frames[1], fps, times), 4)] if fps else None
 
 
 def runs_of(numbers):
@@ -62,7 +63,7 @@ def dance_uses(usage, frames, last_frame, shot_fps):
 def target(clip, frames, fps, uses=None):
     """直す場所。clip は run が作るクリップの記録（id・rel・sha256・origin・spec など）。"""
     out = {"kind": "dance_clip" if clip.get("spec") else "clip", "clip": clip["id"], "path": clip["rel"], "sha256": clip["sha256"],
-           "source_frames": list(frames), "source_t": _seconds(frames, fps), "origin": clip.get("origin")}
+           "source_frames": list(frames), "source_t": _seconds(frames, fps, clip.get("times")), "origin": clip.get("origin")}
     if clip.get("spec"):
         out["spec"] = clip["spec"]
         out["uses"] = uses or []
@@ -171,7 +172,7 @@ def plan(clips, events, th):
                                   "description": "前後のコマ（anchors）を始点・終点にして、この区間だけを生成し直す"})
 
             segment = {"id": f"R{len(segments) + 1:02d}", "clip": clip["id"], "path": clip["rel"], "sha256": clip["sha256"],
-                       "source_frames": window, "source_t": _seconds(window, fps), "event_frames": [a, b],
+                       "source_frames": window, "source_t": _seconds(window, fps, clip.get("times")), "event_frames": [a, b],
                        "events": [e["id"] for e in group], "categories": sorted({e["category"] for e in group},
                                                                                 key=lambda c: ("continuity", "shape", "costume", "motion", "other").index(c)),
                        "evidence": sorted({e["evidence"] for e in group}),

@@ -173,8 +173,6 @@ def load(path):
         config.dance_spec = config.resolve(raw["dance_spec"])
         if not config.dance_spec.is_file():
             raise PipelineError(f"dance の spec が見つかりません: {raw['dance_spec']}")
-        if config.cues is not None:
-            raise PipelineError("cues は clips の書き方で使います（dance_spec で見る素材のコマの時刻は、出力の時刻と違うため）")
         return config
     if config.origins:
         raise PipelineError("origins は dance_spec と使います（clips では clips[].origin に書いてください）")

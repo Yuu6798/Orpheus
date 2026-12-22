@@ -44,6 +44,16 @@ def frame_times(path):
     return True, times
 
 
+def uneven_times(path):
+    """時刻の不均一な動画だけ、frame_times の時刻の列。一定 fps なら None。"""
+    try:
+        media.constant_frame_rate(path)
+        return None
+    except PipelineError:
+        constant, times = frame_times(path)
+        return None if constant else times
+
+
 def seconds(frame, fps, times=None):
     """コマの始まりの秒。times（時刻の不均一な動画だけ）があればその表示時刻、無ければコマ番号 ÷ fps。"""
     if times:

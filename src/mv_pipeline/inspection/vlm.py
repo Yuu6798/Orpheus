@@ -111,7 +111,7 @@ def select(clips, events, settings):
     def add(clip, frame, why):
         fps = clip["fps"]
         chosen.append({"id": frame_id(clip["id"], frame), "clip": clip["id"], "frame": frame,
-                       "t": round(frame / fps, 4) if fps else None, "why": why})
+                       "t": round(video.seconds(frame, fps, clip.get("times")), 4) if fps else None, "why": why})
 
     for clip, queue, count in zip(clips, queues, quota):
         for frame, event_id in spread(queue, count):
@@ -342,6 +342,6 @@ def describe_selection(selection, events=(), clips=()):
         per_clip.append({"clip": clip["id"], "frames": len(frames),
                          "events": sum(1 for e in events if e["clip"] == clip["id"]),
                          "events_sent": sum(1 for e in events if e["clip"] == clip["id"] and (e["clip"], e["peak"]) in sent),
-                         "span_t": [round(frames[0] / fps, 3), round(frames[-1] / fps, 3)] if frames and fps else None})
+                         "span_t": [round(video.seconds(k, fps, clip.get("times")), 3) for k in (frames[0], frames[-1])] if frames and fps else None})
     return {"frames": len(selection), "event_peaks": peaks, "samples": len(selection) - peaks,
             "events_total": len(events), "events_unsent": len(unsent), "unsent": unsent, "clips": per_clip}
