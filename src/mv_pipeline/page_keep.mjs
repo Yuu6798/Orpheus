@@ -4,11 +4,12 @@ const LIMIT = 30;
 
 export function shelf(storage, kind, input) {
   const key = PREFIX + kind + ":" + input;
-  function entries() {
+  // The copies of other inputs, oldest first.
+  function others() {
     const found = [];
     for (let i = 0; i < storage.length; i++) {
       const name = storage.key(i);
-      if (!name?.startsWith(PREFIX)) continue;
+      if (!name?.startsWith(PREFIX) || name === key) continue;
       let saved = "";
       try { saved = String(JSON.parse(storage.getItem(name)).saved); } catch { /* the oldest */ }
       found.push({name, saved});
@@ -16,26 +17,41 @@ export function shelf(storage, kind, input) {
     return found.sort((a, b) => a.saved < b.saved ? -1 : 1);
   }
   return {
+    key,
     // Only the edit state. The fingerprint of the input is part of the key, so another input never sees it.
+    // Returns how many other copies had to go because the storage was full.
     write(state) {
       const text = JSON.stringify({version: 1, saved: new Date().toISOString(), state});
-      for (const {name} of entries().filter(entry => entry.name !== key).slice(0, -(LIMIT - 1))) storage.removeItem(name);
+      const old = others(), gone = [];
       for (;;) {
         try {
           storage.setItem(key, text);
-          return;
+          break;
         } catch (error) {
-          const oldest = entries().find(entry => entry.name !== key);
-          if (!oldest) throw error;
-          storage.removeItem(oldest.name);
+          if (old.length) {
+            const {name} = old.shift();
+            gone.push([name, storage.getItem(name)]);
+            storage.removeItem(name);
+            continue;
+          }
+          // It does not fit at all, so the others must not pay for it.
+          for (const [name, value] of gone) {
+            try { storage.setItem(name, value); } catch { /* another tab took the room */ }
+          }
+          throw error;
         }
       }
+      // Tidy up only after the write has worked.
+      for (const {name} of old.slice(0, Math.max(0, old.length - LIMIT + 1))) storage.removeItem(name);
+      return gone.length;
     },
+    // null when there is no copy. Throws when there is one that cannot be used.
     read() {
       const text = storage.getItem(key);
-      if (!text) return null;
+      if (text === null) return null;
       const value = JSON.parse(text);
-      return value?.version === 1 ? value : null;
+      if (value?.version !== 1) throw new Error("version");
+      return value;
     },
     clear() { storage.removeItem(key); },
   };
@@ -56,7 +72,7 @@ function download(name, text) {
 export function keeper({kind, input, read, adopt, notice}) {
   /** @type {ReturnType<typeof setTimeout> | 0} */
   let timer = 0;
-  let host = null, sent = 0, kept = true, number = 0, place = null;
+  let host = null, sent = 0, kept = true, number = 0, place = null, warned = false;
   const waiting = new Map();
   let store = null;
   try {
@@ -72,25 +88,39 @@ export function keeper({kind, input, read, adopt, notice}) {
       host.postMessage({orpheus: "page", type: "edit", id: sent, state}, "*");
       return;
     }
+    let gone = 0;
     try {
       if (state === null) store?.clear();
-      else store?.write(state);
-      kept = Boolean(store);
+      else gone = store?.write(state) ?? 0;
+      kept = Boolean(store) || state === null;
     } catch {
       kept = false;
     }
+    if (gone) notice("このブラウザの空きが足りず、別の入力で残していた古い編集を消しました。件数 " + gone, true);
+    if (!kept && !warned) notice("このブラウザには編集の途中を残せません。閉じる前に保存してください。", true);
+    warned = !kept;
   }
 
+  // A copy that cannot be used never stops the page. It stays until the next edit replaces it.
   function restore() {
-    let value = null;
-    try { value = store?.read(); } catch { /* damaged entry */ }
-    if (!value) return;
     try {
-      if (adopt(value.state)) notice("このブラウザに残っていた編集を戻しました。「元に戻す」で読み込み時の内容になります。");
+      const value = store?.read();
+      if (value && adopt(value.state)) notice("このブラウザに残っていた編集を戻しました。「元に戻す」で読み込み時の内容になります。");
     } catch {
-      store?.clear();
+      notice("このブラウザに残っていた編集を読めません。読み込み時の内容で始めます。ここで編集すると、残っていた内容は置き換わります。", true);
     }
   }
+
+  // Tabs with the same input share one copy, and the last writer wins.
+  window.addEventListener("storage", event => {
+    if (host || !store || event.key !== store.key || event.newValue === event.oldValue) return;
+    const mine = read();
+    try {
+      if (JSON.stringify(event.newValue === null ? null : JSON.parse(event.newValue).state) === JSON.stringify(mine)) return;
+    } catch { /* unreadable, so it differs */ }
+    if (mine !== null) kept = false;
+    notice("同じ内容を開いた別のタブで、残していた編集が変わりました。このタブで編集を続けると、このタブの内容に置き換わります。", true);
+  });
 
   window.addEventListener("message", event => {
     if (window.parent === window || event.source !== window.parent || event.data?.orpheus !== "workbench") return;

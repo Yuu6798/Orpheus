@@ -54,6 +54,7 @@ details{margin-top:12px}summary{cursor:pointer;color:#c5d6ed}footer{margin-top:1
 <p class="warn" id="status"></p>
 <div class="row"><button id="export">修正を保存</button><small>edits.csv を refit.json と一緒に再計算に使用</small></div>
 </details>
+<p class="warn" id="keep" role="status" hidden></p>
 </section>
 <div>
 <section>
@@ -102,10 +103,14 @@ function keptPoints(storage, input, known, frames){
     ((row[2]==="visible"&&Number.isFinite(row[3])&&Number.isFinite(row[4]))||(row[2]!=="visible"&&row[3]===null&&row[4]===null))&&
     typeof row[2]==="string"&&typeof row[5]==="string";
   return {
+    key,
     write(rows){storage.setItem(key,JSON.stringify({version:1,saved:new Date().toISOString(),state:rows}))},
     read(){
-      const value=JSON.parse(storage.getItem(key)||"null");
-      return value?.version===1&&Array.isArray(value.state)&&value.state.every(valid)?value.state:null;
+      const text=storage.getItem(key);
+      if(text===null)return null;
+      const value=JSON.parse(text);
+      if(value?.version!==1||!Array.isArray(value.state)||!value.state.every(valid))throw new Error("unreadable");
+      return value.state;
     },
     clear(){storage.removeItem(key)},
   };
@@ -336,16 +341,25 @@ if(d.review){
   const first=JSON.stringify([...pending.values()]);
   let shelf=null;
   try{shelf=keptPoints(window.localStorage,d.input,Object.keys(d.tracks[0]),d.frames)}catch{/* blocked by the browser */}
+  const warn=text=>{$("#keep").textContent=text;$("#keep").hidden=!text};
   const remember=()=>{
-    try{
-      const rows=[...pending.values()];
-      if(JSON.stringify(rows)===first)shelf?.clear();else shelf?.write(rows);
-    }catch{/* the storage is full. The CSV can still be saved */}
+    const rows=[...pending.values()],same=JSON.stringify(rows)===first;
+    let kept=Boolean(shelf)||same;
+    try{if(same)shelf?.clear();else shelf?.write(rows)}catch{kept=false}
+    warn(kept?"":"このブラウザには修正の途中を残せません。閉じる前に CSV を保存してください。");
   };
+  window.addEventListener("storage",e=>{
+    if(!shelf||e.key!==shelf.key||e.newValue===e.oldValue)return;
+    try{
+      const other=e.newValue===null?first:JSON.stringify(JSON.parse(e.newValue).state);
+      if(other===JSON.stringify([...pending.values()]))return;
+    }catch{/* unreadable, so it differs */}
+    warn("同じ比較を開いた別のタブで修正が変わりました。このタブで続けると、このタブの内容に置き換わります。");
+  });
   try{
     const rows=shelf?.read();
     if(rows){pending.clear();for(const row of rows)pending.set(tag(row[0],row[1]),row)}
-  }catch{/* unreadable: start from the input */}
+  }catch{warn("このブラウザに残っていた修正を読めません。読み込み時の点から始めます。続けて修正すると置き換わります。")}
   edit.ontoggle=()=>{layer.style.cursor=edit.open?"crosshair":"auto";jump(i)};
   joint.onchange=pose;
   $("#weak").onclick=()=>{

@@ -32,7 +32,7 @@ test("only the interior of the reference image accepts corrections", () => {
 });
 
 test("point edits come back only for the comparison they were made on", () => {
-  const kept = runInNewContext(template.match(/<script id="kept-points">([\s\S]+?)<\/script>/)[1] + "\nkeptPoints", {JSON, Number, Date, Array});
+  const kept = runInNewContext(template.match(/<script id="kept-points">([\s\S]+?)<\/script>/)[1] + "\nkeptPoints", {JSON, Number, Date, Array, Error});
   const cells = new Map();
   const storage = {getItem: k => cells.get(k) ?? null, setItem: (k, v) => cells.set(k, v), removeItem: k => cells.delete(k)};
   const rows = [[3, "knee.L", "visible", 12.5, 40, "viewer"], [4, "knee.L", "occluded", null, null, "viewer"]];
@@ -43,7 +43,7 @@ test("point edits come back only for the comparison they were made on", () => {
   assert.equal(kept(storage, "b".repeat(64), ["knee.L"], 10).read(), null);
   for (const bad of [[[10, "knee.L", "visible", 1, 1, "viewer"]], [[1, "hip.R", "visible", 1, 1, "viewer"]], [[1, "knee.L", "visible", null, 1, "viewer"]], "x"]) {
     first.write(bad);
-    assert.equal(first.read(), null);
+    assert.throws(() => first.read(), /unreadable/);
   }
   first.clear();
   assert.equal(cells.size, 0);

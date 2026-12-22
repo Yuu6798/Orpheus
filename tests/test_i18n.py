@@ -4,6 +4,7 @@ import argparse
 import ast
 import json
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -126,3 +127,13 @@ def test_errors_are_translated_but_records_are_not(english, tmp_path, capsys):
     assert "Error: Check the JSON in bad.json (line 1, column 2" in capsys.readouterr().err
     assert cli.main(["--response-json", *argv]) == 1
     assert "書き方を確認" in json.loads(capsys.readouterr().out)["error"]["message"]
+
+
+def test_a_missing_part_points_to_the_feature_list(monkeypatch, tmp_path, capsys):
+    monkeypatch.delenv(i18n.LANG_ENV, raising=False)
+    monkeypatch.setitem(sys.modules, "cv2", None)
+    assert cli.main(["song", str(tmp_path / "out"), "--demo", "--size", "256x144", "--quiet"]) == 1
+    lines = capsys.readouterr().err.splitlines()
+    assert "opencv-python-headless が必要です" in lines[-2] and lines[-1].endswith("orpheus-mv features")
+    assert cli.main(["cue-editor", str(tmp_path / "none.json"), "--out", str(tmp_path / "out")]) == 1
+    assert "features" not in capsys.readouterr().err

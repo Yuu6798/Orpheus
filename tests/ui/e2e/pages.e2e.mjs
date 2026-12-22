@@ -159,3 +159,25 @@ test("the pages made with ORPHEUS_LANG=en work and show only the lyrics in Japan
     assert.deepEqual(page.problems, []);
   }
 });
+
+test("two tabs with one kept edit warn each other, and a damaged copy does not stop the page", {skip, timeout: 60000}, async () => {
+  const status = page => page.run("document.body.innerText");
+  const first = await open(made.editor);
+  const key = await first.run(`(() => { localStorage.clear(); return "orpheus-edit:cue-editor:" + JSON.parse(document.getElementById("model").textContent).input; })()`);
+  const second = await open(made.editor);
+  await first.click("#notes .chip:nth-child(2)");
+  await first.click("#later");
+  await until(() => first.run(`localStorage.getItem(${JSON.stringify(key)}) !== null`), "自動の控え");
+  await until(async () => (await status(second)).includes("別のタブ"), "別のタブの知らせ");
+  assert.ok(!(await status(first)).includes("別のタブ"));
+
+  await first.run(`localStorage.setItem(${JSON.stringify(key)}, "{")`);
+  const third = await open(made.editor);
+  assert.match(await status(third), /残っていた編集を読めません/);
+  assert.equal((await rows(third)).length, 3);
+  await third.click("#notes .chip:nth-child(2)");
+  await third.click("#later");
+  await until(() => third.run(`JSON.parse(localStorage.getItem(${JSON.stringify(key)}).padEnd(2, "}"))?.version === 1`), "新しい控え");
+  await third.run("localStorage.clear()");
+  assert.deepEqual([...first.problems, ...second.problems, ...third.problems], []);
+});

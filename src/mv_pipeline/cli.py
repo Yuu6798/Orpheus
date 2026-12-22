@@ -174,6 +174,8 @@ def _run(function, args):
         log = error.recovery_details.get("log") if isinstance(error, RecoveryError) else None
         if log and str(log) not in str(error):
             print(message(f"ログの全文  {log}"), file=sys.stderr)
+        if cli_response.error_code(error) == "DEPENDENCY_ERROR":
+            print(message("足りない部品と足し方の一覧  orpheus-mv features"), file=sys.stderr)
         return cli_response.exit_code(error, detailed)
     except KeyboardInterrupt as error:
         print(f"Error: {message('操作を中断しました。')}", file=sys.stderr)

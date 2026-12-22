@@ -13,6 +13,10 @@
    "縮める（Ctrl＋ホイール）": "Zoom out (Ctrl + wheel)",
    "拡大（Ctrl＋ホイール）": "Zoom in (Ctrl + wheel)",
    "このブラウザに残っていた編集を戻しました。「元に戻す」で読み込み時の内容になります。": "Restored the edits kept in this browser. Undo returns to the content as loaded.",
+   "このブラウザの空きが足りず、別の入力で残していた古い編集を消しました。件数 ": "This browser was out of room, so older edits kept for other inputs were removed. Count: ",
+   "このブラウザには編集の途中を残せません。閉じる前に保存してください。": "This browser cannot keep unfinished edits. Save before closing.",
+   "このブラウザに残っていた編集を読めません。読み込み時の内容で始めます。ここで編集すると、残っていた内容は置き換わります。": "Cannot read the edits kept in this browser. Starting from the content as loaded. Editing here replaces what was kept.",
+   "同じ内容を開いた別のタブで、残していた編集が変わりました。このタブで編集を続けると、このタブの内容に置き換わります。": "Another tab with the same content changed the kept edits. If you continue here, this tab replaces them.",
    "前回の続きから始めます。「元に戻す」で読み込み時の内容になります。": "Continuing from last time. Undo returns to the content as loaded."
   },
   "cue_editor": {
@@ -601,6 +605,9 @@
 
   "操作を中断しました。": "Interrupted.",
   "ログの全文  {path}": "Full log  {path}",
+  "足りない部品と足し方の一覧  orpheus-mv features": "To list what is missing and how to add it  orpheus-mv features",
+  "fx には opencv-python-headless が必要です。`uv sync --locked --extra fx` を実行してください": "fx needs opencv-python-headless. Run `uv sync --locked --extra fx`",
+  "fx には opencv-python-headless が必要です。現在の Python 環境へ導入してください: {python}": "fx needs opencv-python-headless. Install it in this Python environment: {python}",
   "表示された引数を追加または修正し、もう一度実行してください。": "Add or fix the arguments shown, then run it again.",
   "別の保存先を選ぶか、既存のファイルを確認してからもう一度実行してください。": "Choose another output, or check the existing files, then run it again.",
   "実行中の処理が終わってから再開してください。待つ場合は mv の直後に --lock-wait 秒数 を付けます。": "Continue after the running job has finished. To wait for it, put --lock-wait SECONDS right after mv.",
