@@ -123,7 +123,7 @@ def test_omni_adapter_reads_the_packet_and_resumes(tmp_path):
             return Reply({"id": "v1", "status": "in_progress"})
         return Reply({"id": "v1", "status": "completed", "output_video": {"data": base64.b64encode(b"movie").decode()}})
 
-    options = dict(api_key="TEST", opener=opener, sleep_fn=lambda _: None)
+    options = dict(api_key="TEST", opener=opener, sleep_fn=lambda _: None, allow_send=True)
     args = (path, packet / "result.json", packet / "outputs")
     assert omni.run_packet(*args, wait=False, **options)["status"] == "submitted"
     assert handoff_video.read_result(packet / "result.json", digest, packet)["status"] == "failed"

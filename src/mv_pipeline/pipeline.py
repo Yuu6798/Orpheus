@@ -1,3 +1,4 @@
+import hashlib
 import math
 import os
 import shutil
@@ -195,16 +196,22 @@ def import_edits(root, path):
     validate.require(not any(x["code"].startswith("stale_") for x in result["issues"]), "手直しの元の音源か歌詞が変わりました。現在の入力に合わせて編集内容を確認してください。")
     runner = Runner(root)
     old = root / "edits/timings.json"
+    # 元にした版の印は手直しに残さない。残すと、手直しの写しと、それより古い下書きを見分けられない
+    kept = {name: value for name, value in edits.items() if name != BASED_ON}
+    source = {"file": hashlib.sha256(str(Path(path).resolve()).encode()).hexdigest(), BASED_ON: edits.get(BASED_ON)}
     if BASED_ON in edits:
-        current = read_json(old) if old.exists() else {}
-        same_draft = BASED_ON in current and current[BASED_ON] == edits[BASED_ON]
-        validate.require(same_draft or edits[BASED_ON] == (sha256(old) if old.exists() else None),
+        now = sha256(old) if old.exists() else None
+        applied = root / "work/edits-source.json"
+        # 続けて直した同じファイルは、間にほかの手直しが入っていなければ入れてよい。途中で止まった取り込みのやり直しも同じ
+        same_file = applied.is_file() and read_json(applied) == {**source, "edits_sha256": now}
+        validate.require(edits[BASED_ON] == now or same_file or (old.exists() and read_json(old) == kept),
                          "この下書きを作った後に手直しが変わりました。入れると今の手直しが前の内容に戻ります。"
                          "mv analyze PROJECT --structure で下書きを作り直してください。", id="edits", path=path, field=f"/{BASED_ON}", status="stale")
     with _updating(root, "mv apply-edits"):
         if old.exists():
             shutil.copy2(old, root / "edits" / f"timings-{run_id()}.json")
-        atomic_json(old, edits)
+        atomic_json(old, kept)
+        atomic_json(root / "work/edits-source.json", {**source, "edits_sha256": sha256(old)})
         save_analysis(root, raw, runner=runner)
 
 
