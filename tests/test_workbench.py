@@ -339,6 +339,48 @@ def test_stop_ends_ffmpeg_and_leaves_no_partial_output(tmp_path):
         jobs.start(["features"], "late")
 
 
+def test_stopping_another_run_of_the_same_program_leaves_the_commands_alone(tmp_path):
+    import subprocess
+    import sys
+
+    from mv_pipeline import process
+    stop, began, codes = threading.Event(), threading.Event(), []
+    jobs = Jobs(tmp_path)
+
+    def other_run():                               # 制作画面の制作。外部プログラムは、さらに別の作業用スレッドから起動する
+        def launch():
+            child, job = process._launch([sys.executable, "-c", "import time; time.sleep(60)"], stdin=subprocess.DEVNULL)
+            began.set()
+            codes.append(child.wait(30))
+            if job:
+                job.close()
+
+        with process.cancellable(stop):
+            worker = threading.Thread(target=launch)
+            worker.start()
+            worker.join()
+            assert held.wait(60)
+
+    held = threading.Event()
+    thread = threading.Thread(target=other_run)
+    try:
+        thread.start()
+        assert began.wait(30)
+        job = jobs.start(["features"], "x")
+        process.cancel(stop)
+        until = time.monotonic() + 20
+        while not codes:
+            assert time.monotonic() < until
+            time.sleep(.02)
+        late = jobs.start(["features"], "y")       # 前の制作が片付いていない間も、新しく動かせる
+        assert finished(jobs, job.number)["status"] == finished(jobs, late.number)["status"] == "done"
+    finally:
+        held.set()
+        thread.join(60)
+        jobs.close()
+    assert codes[0] != 0
+
+
 def test_short_preview_uses_the_newest_version(tmp_path):
     from PIL import Image
     editor(tmp_path)

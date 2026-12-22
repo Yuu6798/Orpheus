@@ -26,9 +26,10 @@ class Job:
         inherited = os.environ.get("PYTHONPATH")
         env = {**os.environ, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1",
                "PYTHONPATH": os.pathsep.join([package, *([inherited] if inherited else [])])}
-        # -P: 作業フォルダーにある同じ名前の .py を読み込まない
-        self._child, self._job = process._launch([sys.executable, "-P", "-m", "mv_pipeline.workbench.child"], env=env, cwd=cwd,
-                                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        # -P: 作業フォルダーにある同じ名前の .py を読み込まない。制作画面と同じプロセスで動くときも、制作画面の中止とは分ける
+        with process.apart():
+            self._child, self._job = process._launch([sys.executable, "-P", "-m", "mv_pipeline.workbench.child"], env=env, cwd=cwd,
+                                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self._child.stdin.write(json.dumps(argv).encode() + b"\n")
         self._child.stdin.flush()
         self._output = b""

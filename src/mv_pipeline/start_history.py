@@ -7,7 +7,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import ttk
 
-from . import song_history
+from . import process, song_history
 from .i18n import message
 from .io import PipelineError
 from .start_ui import BG, FIELD, GOLD, INK, MINT, MUTED, PANEL
@@ -286,7 +286,8 @@ class HistoryDialog:
 
         def worker():
             try:
-                result = operation(progress)
+                with process.apart():          # 動画の制作の中止で、履歴の検査まで止めない
+                    result = operation(progress)
             except Exception as exc:
                 self.queue.put(("error", str(exc) or type(exc).__name__))
             else:
