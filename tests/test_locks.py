@@ -1,7 +1,6 @@
 """同時実行の排他。使用者の案内・待機・途中で止まった処理の片付け。別のプロセスを実際に動かして確かめる。"""
 
 import json
-import os
 import subprocess
 import sys
 import threading
@@ -177,8 +176,8 @@ def test_group_command_refuses_a_concurrent_writer(tmp_path, monkeypatch):
     assert ran == [args.out]
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows の置き換えだけの制約")
 def test_a_reader_does_not_make_the_journal_fail(tmp_path):
+    """読んでいる間は置き換えられないのは Windows だけだが、どの OS でも、書き終えて新しい中身が読めること。"""
     path = tmp_path / "job.json"
     atomic_json(path, {"a": 1})
     reader = path.open("rb")
