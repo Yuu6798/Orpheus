@@ -28,8 +28,8 @@ uv run --no-sync pytest -q
 | `observe OBS.json DIR [--keep-cache]` | ローカル動画または検出配列から `marks.npz` と `observations.json` を作る |
 | `run JOB.json DIR [--frames]` | 動作を計算する。`--frames` は model3d 形式の連番を追加 |
 | `match JOB.json DIR [--movie] [--edits FILE]` | 指定区間の復元と同期比較。保存済みの観測点や別の描画からでも使える |
-| `verify DIR` | 観測結果、動作、同期比較と対応する報告書・出力の整合性を検査。衣装は未検査 |
-| `handoff TAKE MESHES CLIP.mp4 OUT` | 移植後の両腕と衣装を全コマで検査する。交差がある場合は記録だけを残し、終了コード1を返す（実験的、video グループ） |
+| `verify DIR [--garment OUT]` | 観測結果、動作、同期比較と対応する報告書・出力の整合性を検査。衣装は、`handoff` の結果を渡したときだけ照合する |
+| `handoff TAKE MESHES CLIP.mp4 OUT [--declared FILE] [--between N]` | 移植後の両腕と衣装を全コマで検査する。交差がある場合は記録だけを残し、終了コード1を返す（実験的、video グループ） |
 | `replay JOB.json REFERENCE DIR` | 入力を全照合し、再計算した配列・BVH・CSV を基準と比較 |
 | `freeze JOB.json REFERENCE DIR` | 照合済みの入力、移動可能な `job.json`、環境情報をまとめる |
 | `blender TAKE DIR --executable PATH` | Blender 5.2 で中立骨格を保存、再読込し `extracted.npz` と再生用 `job.json` を作る |
@@ -196,7 +196,7 @@ N はコマ数、J は関節数。数値は有限値で、名前は固定長 Uni
 
 - 対応する骨の定義は `skeleton.Body.bones`。移植先は `UpperChest` を除いて `Root` を足す。肘と膝の骨長、靴底と爪先の重みを個別に使う。`profile` は JSON で、`followers` は頭の追従骨名と遅延コマ数、`panels` は腰回りの順序付き骨名、`pivot` は足ごとの `frames` 2 点と `y_m`、`arm_edits` は `bone,axis,angle,frames` の配列。角度は度、`frames` は入り・保持開始・保持終了・戻りの 4 添字。補正は当該テイクのデータに保管する。
 - `target.npz` の `mat[N,J,4,4]` は静止時の点をワールド空間の姿勢へ写す変換。`points` は移植後の関節。Blender のローカル回転へ直接代入できない。リグごとのレスト変換、制約、シェイプキーを考慮して書き戻す。衣服・手指の干渉や表情は別途確認する。
-- `mass_kg` を指定すると 15 体節の重心と必要外力・モーメントを `dynamics.npz` に記録する。`loop` は前後が繋がる周期運動だけで有効にする。`inputs.contacts` の `points[N,2,4,3]` は **左、右** 各 4 点の接触位置 m、`shares[N,2]` は非負で左右の和が 1 の支持配分。ここまで指定した場合のみ、足裏の力、残差、関節トルクと負荷の目安を出す。摩擦係数 `friction` の既定は 0.78、能力倍率 `strength` は 1。実際の筋力や床反力の測定値ではない。両足が浮く、膝や手で体重を支える区間にはこの足裏配分を使わない。
+- `mass_kg` を指定すると 15 体節の重心と必要外力・モーメントを `dynamics.npz` に記録する。`loop` は前後が繋がる周期運動だけで有効にする。`inputs.contacts` の `points[N,2,4,3]` は **左、右** 各 4 点の接触位置 m、`shares[N,2]` は非負で左右の和が 1 の支持配分。ここまで指定した場合のみ、足裏の力、残差、関節トルクと負荷の目安を出す。摩擦係数 `friction` の既定は 0.78、能力倍率 `strength` は 1。実際の筋力や床反力の測定値ではない。両足が浮く区間には使わない。膝や手で体重を支える区間は次の項の指定を足す。
 - 足裏以外の接地（手・前腕・膝やすね・腿・腰）は、同じファイルに `extra_points[N,K,4,3]`、`extra_shares[N,K]`、`extra_segments[K]`（`Hand.L` `Forearm.R` `Shin.L` `Thigh.R` `Hips` など）を足す。左右の足と合わせた配分の合計を 1 にする。力は指定した配分で割り振るだけで、どこが実際に触れているかは推定しない。
 
 ## 再現性の範囲
@@ -280,7 +280,7 @@ topology = {
 record_surfaces(Path("take"), Path("clip.mp4"), Path("meshes"), topology, world_frames)
 ```
 
-両腕と少なくとも1組の `cloth_英数字` が必須。対象の全パーツを列挙し、腕と胴が縫い合わさる部分は比較範囲から切り分ける。意図した接触も検出する。頂点の並びと三角形の接続は全編で固定し、使わない頂点は除く。頂点は float32 または float64。新しい `meshes` に `topology.npz`（三角形と連続した `frames`）、`poses.npy`（コマ数 × V × 3）、最後に `surfaces.json`（フレームレート、コマ数、動作記録・動画・配列の SHA-256）を書く。NPY の容量は float32 なら約 12 × V × コマ数バイト。
+両腕と少なくとも1組の `cloth_英数字` が必須。対象の全パーツを列挙し、腕と胴が縫い合わさる部分は比較範囲から切り分ける。意図した接触も検出する（次の節の宣言で区別する）。頂点の並びと三角形の接続は全編で固定し、使わない頂点は除く。頂点は float32 または float64。新しい `meshes` に `topology.npz`（三角形と連続した `frames`）、`poses.npy`（コマ数 × V × 3）、最後に `surfaces.json`（フレームレート、コマ数、動作記録・動画・配列の SHA-256）を書く。NPY の容量は float32 なら約 12 × V × コマ数バイト。
 
 ```sh
 uv sync --locked --group video
@@ -288,6 +288,25 @@ uv run --no-sync terpsichore handoff take meshes clip.mp4 checked
 ```
 
 出力先は毎回新しくする。動画を復号して提示時刻とコマ数を照合し、全コマで左右それぞれと各衣装、左右の腕同士を調べる。開いた布の両面、同一平面の重なり、閉じた成分への包含を調べ、1組につき各コマで最初の接触例を記録する。`contacts.json` の `intervals` は両端を含む。三角形番号はそれぞれの面配列の行番号。交差や欠落があれば動画は出力しない。`clear` のときだけ `checked.mp4` ができる。`accepted` は常に false。
+
+### 意図した接触
+
+裾をつまむ、手を合わせるなど、狙いどおりの接触は設定に書いて `handoff … --declared contacts.json` で渡す。
+
+```json
+{
+  "schema_version": "terpsichore-contacts/0.1",
+  "contacts": [
+    {"pair": ["arm_L", "cloth_hem"], "frames": [48, 96], "kinds": ["surface"], "reason": "左手で裾をつまむ"}
+  ]
+}
+```
+
+組・コマの範囲（1 始まり、両端を含む）・種類・理由がそろった接触だけを、失敗から外して `declared: true` として残す。種類の既定は面どうしの交差（`surface`）だけで、片方がもう片方の内側に入りきった状態（`containment`）は明記したときだけ外す。宣言した接触だけなら `garment_status` は `declared_contacts` になり、動画も出る。使われなかった宣言は `unused_declarations` に番号が残る。めり込みの深さは測らないので、宣言した区間は目で確かめる。
+
+`--between N`（0～8）は、コマとコマの間を頂点ごとの直線で補った姿勢を N 個足して調べ、速い動きのすり抜けを拾う。実際の軌道ではなく推定なので、結果は `between` に分けて記録する。宣言は前後のコマが両方とも範囲に入るときだけ効く。
+
+検査が済んだ動作は `verify TAKE --garment checked` で、動作・報告書・動画の対応を照合したうえで `garment_status` を示す。`--garment` を付けない `verify` は従来どおり `not_checked`。
 
 画像から自動でメッシュを復元する機能はない。描画側の部位分けや動画と頂点の意味上の対応、コマ間の動き、面と交差せず開いた布の裏にある手、同じ腕の中での接触は判定範囲外。正面・斜めからの確認と直し方は[利用ガイド](../../docs/terpsichore.md#手が衣装に入る)を参照。
 

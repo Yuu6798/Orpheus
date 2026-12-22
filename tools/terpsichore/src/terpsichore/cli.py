@@ -12,7 +12,7 @@ from . import __version__
 from .blender import bake
 from .clock import beat_times
 from .comparison import match_job, verify_match
-from .garment import GarmentContact, handoff
+from .garment import GarmentContact, handoff, receipt
 from .generation import ARRANGEMENTS
 from .jobs import JOB, Job, read, recipe, write
 from .observe import observe, verify_observations
@@ -51,11 +51,14 @@ def parser():
     match.add_argument("--movie", action="store_true", help="ローカル映像から比較用 MP4 も作る")
     check = sub.add_parser("verify", help="出力のハッシュ、関節、BVH を検査する。衣装は handoff で検査")
     check.add_argument("directory", type=Path)
+    check.add_argument("--garment", type=Path, help="この動作の handoff の出力先。衣装の検査結果も照合して示す")
     delivery = sub.add_parser("handoff", help="描画時の両腕と衣装を全コマで検査し、交差がなければ MP4 を複製する")
     delivery.add_argument("take", type=Path)
     delivery.add_argument("meshes", type=Path)
     delivery.add_argument("clip", type=Path)
     delivery.add_argument("directory", type=Path)
+    delivery.add_argument("--declared", type=Path, help="意図した接触（組・コマの範囲・理由）を書いた JSON")
+    delivery.add_argument("--between", type=int, default=0, help="コマの間を直線で補って調べる姿勢の数（0〜8）")
     again = sub.add_parser("replay", help="入力を照合して再計算し基準と比較する")
     again.add_argument("job", type=Path)
     again.add_argument("reference", type=Path)
@@ -114,7 +117,7 @@ def execute(a):
         return {"recipe": str(a.output.resolve())}
     directory = a.directory.resolve()
     if a.cmd == "handoff":
-        return handoff(a.take.resolve(), a.meshes.resolve(), a.clip.resolve(), directory)
+        return handoff(a.take.resolve(), a.meshes.resolve(), a.clip.resolve(), directory, declared=a.declared, between=a.between)
     if a.cmd == "match":
         return match_job(a.job, directory, movie=a.movie, edits=a.edits)
     if a.cmd == "observe":
@@ -151,6 +154,8 @@ def execute(a):
             raise ValueError("recipe inputs or environment changed, regenerate the recipe")
         record = run(job, directory, frames=a.frames)
     elif a.cmd == "verify":
+        if a.garment and not (directory / "run.json").exists():
+            raise ValueError("--garment applies to a computed take")
         if (directory / "match.json").exists():
             return verify_match(directory)
         if not (directory / "run.json").exists() and (directory / "observations.json").exists():
@@ -167,6 +172,7 @@ def execute(a):
         "scope": "local_review",
         "accepted": False,
         "garment_status": "not_checked",
+        **(receipt(directory, a.garment.resolve()) if getattr(a, "garment", None) else {}),
         "review": str(directory / "review.html"),
         **{k: record[k] for k in ("mode", "frames", "fps", "joints", "state_sha256", "reference_matches")},
     }

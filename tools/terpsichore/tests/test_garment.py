@@ -233,3 +233,88 @@ def test_clip_replaced_during_capture(bundle):
     with pytest.raises(ValueError, match="changed while recording"):
         record_surfaces(take, movie, folder, FACES, poses())
     assert not (folder / "surfaces.json").exists()
+
+
+def declare(path, *rows):
+    write(path, {"schema_version": garment.DECLARED, "contacts": list(rows)})
+    return path
+
+
+TOUCH = {"pair": ["cloth_panel", "arm_L"], "frames": [2, 5], "reason": "holds the hem"}
+
+
+def test_declared_contact_is_recorded_and_does_not_block(bundle, tmp_path, capsys):
+    take, movie, folder, out, n = bundle
+    record_surfaces(take, movie, folder, FACES, stream(n, left=[2, 3]))
+    file = declare(tmp_path / "declared.json", TOUCH, {**TOUCH, "pair": ["arm_L", "arm_R"], "reason": "clap"})
+    assert main(["handoff", *map(str, (take, folder, movie, out)), "--declared", str(file)]) == 0
+    assert json.loads(capsys.readouterr().out)["garment_status"] == "declared_contacts"
+    report = read(out / "contacts.json")
+    assert report["affected_frames"] == 0 and report["declared_frames"] == 2 and not report["accepted"]
+    assert report["unused_declarations"] == [1] and report["declared"][0]["reason"] == "holds the hem"
+    assert report["declared_sha256"] == sha256(file)
+    assert main(["verify", str(take), "--garment", str(out)]) == 0
+    assert json.loads(capsys.readouterr().out)["garment_status"] == "declared_contacts"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"frames": [2, 2]}, {"pair": ["cloth_panel", "arm_R"]}, {"kinds": ["containment"]}],
+)
+def test_declaration_covers_only_its_pair_frames_and_kind(bundle, tmp_path, change):
+    take, movie, folder, out, n = bundle
+    record_surfaces(take, movie, folder, FACES, stream(n, left=[2, 3]))
+    with pytest.raises(garment.GarmentContact):
+        handoff(take, folder, movie, out, declared=declare(tmp_path / "d.json", {**TOUCH, **change}))
+    assert not (out / "checked.mp4").exists()
+    with pytest.raises(ValueError, match="not declared"):
+        garment.receipt(take, out)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"reason": " "}, {"frames": [0, 3]}, {"frames": [3, 9999]}, {"pair": ["arm_L"]}, {"kinds": ["near"]}, {"x": 1}],
+)
+def test_vague_declarations_are_refused(bundle, tmp_path, change):
+    with pytest.raises(ValueError):
+        garment.declarations(declare(tmp_path / "d.json", {**TOUCH, **change}), bundle[-1])
+
+
+def test_unknown_pair_is_refused(bundle, tmp_path):
+    take, movie, folder, out, n = bundle
+    record_surfaces(take, movie, folder, FACES, stream(n))
+    with pytest.raises(ValueError, match="not compared"):
+        handoff(take, folder, movie, out, declared=declare(tmp_path / "d.json", {**TOUCH, "pair": ["arm_L", "hem"]}))
+
+
+def test_fast_pass_through_a_panel_between_two_frames(bundle, tmp_path):
+    take, movie, folder, out, n = bundle
+
+    def poses():
+        for i in range(1, n + 1):
+            side = -2.0 if i <= 4 else 2.0
+            yield i, np.concatenate([FINGER + [0, 0, side], FINGER + [-5, 0, 0], PANEL])
+
+    record_surfaces(take, movie, folder, FACES, poses())
+    assert handoff(take, folder, movie, out)["garment_status"] == "clear"
+    with pytest.raises(garment.GarmentContact, match="1 intervals between frames, first 4"):
+        handoff(take, folder, movie, tmp_path / "between", between=1)
+    report = read(tmp_path / "between/contacts.json")
+    assert report["affected_frames"] == 0 and report["between_affected"] == 1
+    assert report["pairs"][0]["between"][0]["after_frame"] == 4
+    file = declare(tmp_path / "d.json", {**TOUCH, "frames": [4, 5]})
+    assert handoff(take, folder, movie, tmp_path / "ok", declared=file, between=1)["garment_status"] == "declared_contacts"
+
+
+def test_receipt_is_tied_to_the_take_and_its_video(bundle):
+    take, movie, folder, out, n = bundle
+    record_surfaces(take, movie, folder, FACES, stream(n))
+    handoff(take, folder, movie, out)
+    assert garment.receipt(take, out)["garment_status"] == "clear"
+    (out / "checked.mp4").write_bytes(b"other")
+    with pytest.raises(ValueError, match="changed after"):
+        garment.receipt(take, out)
+    marker = take / "run.json"
+    marker.write_bytes(marker.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="another take"):
+        garment.receipt(take, out)
