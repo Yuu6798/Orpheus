@@ -21,6 +21,11 @@ uv run python scripts/external_api.py --ledger ../ledgers/film.sqlite --budget f
 - **実績も `--tokens-per-call` も無いモデル**は見込みが立たない。`--max-tokens` か、トークン単価の表で `--max-cost` を付けたときは、使用量が
   分かるまで全体で 1 回分しか送らない。その 1 回だけは、上限を越える大きさでも止められない。並列の投入と 2 件以上の Batch は、初めから
   `--tokens-per-call` を付ける。
+- 断る文には、使用量の分からない送信の内訳（送信中・使用量待ち・受付不明・使用量が返らずに終わった）を書く。前の 2 つは、終わるか Batch を
+  `collect` すれば台帳に入る。後の 2 つは待っても入らないので、`--tokens-per-call` を付けて進める。
+- 失敗・取り消し・期限切れの Batch と、Batch の中の誤りの項目は、0 にせず使用量の分からない回数として数える。公式文書が課金されないと書いているのは
+  HTTP の 4xx・5xx の応答で（[課金の説明](https://aistudio.google.com/docs/billing)）、これらの Batch の課金については
+  [Batch の説明](https://aistudio.google.com/docs/batch-api)にも記載が無い（2026-12-23 に確認）。
 - 見込みなので、実際の値が過去の最大か `--tokens-per-call` より大きければ、その分だけ上限を越えることはある。集計の
   `unmeasured_calls` は使用量の分からない回数、`unestimated_calls` はそのうち見込みも立たず 0 で入っている回数。
 - 続きの受け取り（途中の依頼の再実行・Batch の `collect`）には、送ったときと同じ `--ledger` を渡す。違う台帳なら、通信の前に止まる。
@@ -54,3 +59,6 @@ Orpheus は料金を持たず、推定もしない。`--max-cost` には、利�
   取る（絵のダウンロードだけに失敗したときも同じ）。受け付けられたか分からない依頼と、送信先から消えた依頼は、`--force` を付けるまで送らない。
   先に送信先の履歴で、受け付けられていないことを確かめる。
 - 画像の `pending.json` は単発と Batch で共通。控えのある束は Batch でも送らず、Batch で送った束には、回収するまで Batch の印を付ける。
+- 送った後で差し替わった束（`mv handoff run --force`・`take`・依頼の変更）は、`collect` で `failed` と理由を要約に載せ、残りの束の回収を続ける
+  （終了コードは 1）。束の今の結果は変えず、課金済みの Batch の結果は束の `history/run_NNN/` に残し、使用量は台帳に数え、Batch の印だけを消す。
+  書けなかった束（移動・ほかのプロセスが使用中など）の印は残るので、直してもう一度 `collect` する。
