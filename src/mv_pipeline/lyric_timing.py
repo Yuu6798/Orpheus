@@ -327,9 +327,14 @@ def _write_timings(doc, options):
 def _write_props(doc, options):
     base = copy.deepcopy(options["base"])
     require(str(base.get("schema_version", "")).startswith("remotion-props/"), "--base に、寸法と fps を持つ remotion-props の JSON を渡してください")
-    lines = []
-    for line in sorted(_ended(doc), key=lambda row: row["start_s"]):
-        start, end = validate.frame_span(line["start_s"], line["end_s"], base["fps"], base["duration_frames"])
+    # Remotion は同時に 1 行だけ出すので、mv render と同じ関数でコマにする（隣の行と同じコマは次の始まりで切り、歌の重なりは止める）
+    rows, lines = sorted(_ended(doc), key=lambda row: row["start_s"]), []
+    try:
+        spans = validate.captions({"lyrics": [{"confidence": None, **row} for row in rows]}, base["fps"], base["duration_frames"])
+    except PipelineError as exc:
+        raise PipelineError(f"{exc} パートを合わせた歌詞なら、--track で 1 つを選べます") from exc
+    for line, span in zip(rows, spans, strict=True):
+        start, end = span["startFrame"], span["endFrame"]
         lines.append({"display": line["text"], "sung": True, **_own(line, "remotion-props"), **_pick(line, "id", "text"),
                       "start_frame": start, "end_frame": end, "timing_source": _source(line, options),
                       "review_status": line.get("review_status", "unreviewed"), "confidence": line.get("confidence")})
@@ -372,7 +377,7 @@ def estimate_glyphs(line):
 def _write_cues(doc, options):
     rows = []
     for line in doc["lines"]:
-        row = {**_own(line, "cues"), **_pick(line, "text", "mora", "glyphs")}
+        row = {**_own(line, "cues"), **_pick(line, "text", "section", "track", "mora", "glyphs")}
         if "glyphs" not in row and options.get("estimate_glyphs"):
             row["glyphs"] = estimate_glyphs(line)
         require("glyphs" in row or row.get("mora"),

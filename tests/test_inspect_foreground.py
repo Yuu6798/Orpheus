@@ -62,7 +62,7 @@ def test_given_masks_find_a_loose_part_that_is_not_checked_without_a_cutout(walk
 
 def _numbered(folder, names, truth):
     folder.mkdir()
-    for name, mask in zip(names, truth):
+    for name, mask in zip(names, truth, strict=False):
         Image.fromarray(mask.astype(np.uint8) * 255).save(folder / name)
     return folder
 

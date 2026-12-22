@@ -107,6 +107,7 @@ def test_send_guard(tmp_path):
 
 def test_whole_seconds_are_one_request_however_they_are_written(tmp_path):
     spec = importlib.util.spec_from_file_location("video_gemini_omni", REPO / "scripts" / "video_gemini_omni.py")
+    assert spec and spec.loader
     omni = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(omni)
     path, _, digest = handoff_video.write_packet(_job(tmp_path, duration_s=5))
@@ -127,6 +128,7 @@ def test_whole_seconds_are_one_request_however_they_are_written(tmp_path):
 
 def test_omni_adapter_reads_the_packet_and_resumes(tmp_path):
     spec = importlib.util.spec_from_file_location("video_gemini_omni", REPO / "scripts" / "video_gemini_omni.py")
+    assert spec and spec.loader
     omni = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(omni)
     path, _, digest = handoff_video.write_packet(_job(tmp_path, duration_s=4))

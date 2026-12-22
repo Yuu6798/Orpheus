@@ -19,7 +19,8 @@ uv run mv gate lines 歌詞.lrc 出力フォルダ --vocals vocals.flac
 
 - 入力は LRC か JSON（`[{"start": 秒, "line" か "text" か "display": 歌詞}, …]`）。`--vocals` にボーカルの Stem か分離音源を渡すと、推定の前後 `--window` 秒（既定 0.8）で歌い出しの立ち上がりを探す。
 - 入力の JSON の行に `id`（か `lyric_id`）があれば `lines_measured.json` に写す。`mv gate check` は、timeline の行と両方の全部の行に重複の無い
-  ID があり、共通の ID が 1 つでもあれば、順番でなく ID で照合する（行が抜けても後ろがずれない）。無ければ従来どおり順番。
+  ID があれば、順番でなく ID で照合する（行が抜けても後ろがずれない）。共通の ID が 1 つも無いときは、歌詞が 1 行ずつ同じなら順番で照合し、
+  違えば対応しない行として不合格にする。ID がそろっていなければ従来どおり順番。
 - `--onset-shift-ms`: 測った歌い出しに足す補正（既定 0）。`auto` は、その場で合成の声を測って偏りを打ち消す（約 +20 ms。下の「限界」）。
 - `--reference peak`: 音量の基準を、いちばん大きい所にする。声が全体の 5% より短いと、既定の 95% 点は雑音の大きさになって行を取りこぼす
   （そのおそれがあるときは要約に `note` が出る）。
@@ -85,7 +86,7 @@ uv run mv gate check gate.json [--out DIR] [--strict] [--require lyric_time,flas
 | 顔の見切れ（`face_cut` を書いたときだけ） | `faces`（`mv gate faces` の `faces.json`。`visible` つき）と `face_cut`（`{"min_visible", "roles"}`） | `roles`（既定 main）の枠の `min_visible`（既定 1.0）以上が画面に入る。切れたコマは役と label ごとにまとめて**要確認**（不合格にしない）。`visible` の無い faces では未実施。下の「顔の見切れを数える」 |
 | 重ねの字と顔（`overlay` を書いたときだけ） | `overlay`（`{"layers", "alpha", "roles"}`）と `faces` | `mv overlay` で重ねる透過の字（アルファ × 不透明度が `alpha` より大きい画素）が枠の中に無い。実測の主役の顔に重なれば**不合格**、推定の枠とほかの枠（手・扇など）は**要確認**。下の「重ねの字と顔」 |
 
-| 歌詞・明滅と拍（`beat_sync` を書いたときだけ） | `beat_sync`（`{"lyrics", "flashes", "frames", "delta"}`。既定なら `{}`）と `beats` | 歌う行の出だしと、完成動画で測った明るさの上がりが、いちばん近い拍から `frames`（既定 1）コマ以内。離れていれば**要確認**（不合格にしない）。hooks で足した、timeline に載らない光も数える |
+| 歌詞・明滅と拍（`beat_sync` を書いたときだけ） | `beat_sync`（`{"lyrics", "flashes", "frames", "delta"}`。既定なら `{}`）と `beats` | 歌う行の出だしと、完成動画で測った明るさの上がりが、いちばん近い拍から `frames`（既定 1）コマ以内。離れていれば**要確認**（不合格にしない）。動画を読めず明滅を測れないときは不合格の行にし、ほかの検査の結果は残す。hooks で足した、timeline に載らない光も数える |
 
 `flash` を書かない gate.json では、明滅は測らず、検査の行は上の 9 つのまま（合否も同じ）。
 

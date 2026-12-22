@@ -24,9 +24,9 @@ from typing import Any
 from urllib.parse import urlsplit
 
 if __package__:
-    from .processes import ROOM_ENV, WINDOWS, WindowsJob, end_tree, kill_tree, pid_mark, remove_container
+    from .processes import NO_WINDOW, ROOM_ENV, WINDOWS, WindowsJob, end_tree, kill_tree, pid_mark, remove_container
 else:
-    from processes import ROOM_ENV, WINDOWS, WindowsJob, end_tree, kill_tree, pid_mark, remove_container
+    from processes import NO_WINDOW, ROOM_ENV, WINDOWS, WindowsJob, end_tree, kill_tree, pid_mark, remove_container  # ty: ignore[import-not-found]
 
 MARK = "@@GPUJOB "
 RESULT_VERSION = "gpu-job-result/0.1"
@@ -658,7 +658,7 @@ class Supervisor:
             return self.finish("gpu_mismatch", None, info, [problem])
         env = self.environment()
         argv = self.command(env)
-        group: dict = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
+        group: dict = {"creationflags": NO_WINDOW} if WINDOWS else {"start_new_session": True}
         started = time.monotonic()
         room.put(cleared=False, container=self.container and [self.config["container"], self.container])
         try:
@@ -788,7 +788,7 @@ def do_start(room, ns, config):
     except FileExistsError:
         return do_poll(room, ns, config)
     room.lease(ns.lease)
-    extra: dict = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
+    extra: dict = {"creationflags": NO_WINDOW} if WINDOWS else {"start_new_session": True}
     boss = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--root", str(room.root), "supervise"],
                             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             cwd=str(room.root), close_fds=True, **extra)

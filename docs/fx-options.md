@@ -115,7 +115,9 @@ timeline は `output.format`・`output.encoder`・`output.color` にも書ける
 ```
 
 - マスクは `path`（1 枚）・`video`・`frames`（連番）・`shape`（`rect`・`ellipse`・`polygon`・`bezier` を `keys` で動かす）のどれか。
-  `channel` と `invert` で使う値を選ぶ。マスクの追跡（動画から自動で形を追うこと）はしない。
+  `channel` と `invert` で使う値を選ぶ。動画の `auto`（既定）は、透けた所が 1 コマでもあれば全部のコマでアルファ、無ければ明るさ
+  （透過の ProRes 4444・VP8／VP9 も読む）。連番の `auto` は 1 枚ごとに決まり、透け方が一様な絵は明るさになるので、何も写らないコマの
+  ある連番には `"channel": "alpha"` を書く。マスクの追跡（動画から自動で形を追うこと）はしない。
 - 下地の `speed`・`fps`・`loop` は、動画のマスク・深度には効かない。上の例は 24 fps の動画を半分の速さで流すので、同じ動画から作った
   マスクに `"fps": 12`（元の fps × `speed`）を書いて合わせる。書き忘れは注意に出る。
 - `matte` は、その層を別のマスクの中だけに出す（トラックマット）。`blend` は 13 種類の描画モード、`blend_space` は計算する値。

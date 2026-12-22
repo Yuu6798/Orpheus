@@ -1,4 +1,5 @@
 """`mv inspect repair` の、コマを作る・受け取る・動画に書く部品。どの関数も元の動画は読むだけ。"""
+import itertools
 import re
 import shutil
 from pathlib import Path
@@ -157,7 +158,7 @@ def dropped(path, info, count, cycle, duplicates):
             out.add(found)
             here = found + step
 
-    for before, after in zip(known, known[1:]):
+    for before, after in itertools.pairwise(known):
         fill(before, after, cycle)
     fill(known[0], 0, -cycle)
     fill(known[-1], count, cycle)

@@ -161,10 +161,13 @@ def _line_id(row):
 def _match_lines(lines, measured):
     """字の行と実測の行の組 (組の並び | None, 対応しない行の問題, ID で合わせたか)。
 
-    両方の全部の行に重複のない ID（timeline は lyric_id か id、実測は id）があれば ID で合わせる。無ければ今までどおり順に合わせ、
+    両方の全部の行に重複のない ID（timeline は lyric_id か id、実測は id）があれば ID で合わせる。共通の ID が無くても、歌詞が 1 行ずつ
+    同じでない限り ID で比べる（別の行を、順番だけで同じ行とみなさない）。ID がそろっていなければ今までどおり順に合わせ、
     行数が違えば組を作らない（どの行が余るかは、歌詞の文字の並びを比べて問題に書く）。"""
     ids = [_line_id(row) for row in lines], [_line_id(row) for row in measured]
-    if lines and measured and all(None not in side and len(set(side)) == len(side) for side in ids) and set(ids[0]) & set(ids[1]):
+    texts = [row["text"] for row in lines], [str(row.get("text", "")) for row in measured]
+    unique = lines and measured and all(None not in side and len(set(side)) == len(side) for side in ids)
+    if unique and (set(ids[0]) & set(ids[1]) or texts[0] != texts[1]):
         found = dict(zip(ids[1], measured))
         problems = [{"t": row["start"], "text": row["text"], "detail": f"実測に同じ ID の行がありません（{key}）"}
                     for key, row in zip(ids[0], lines) if key not in found]
@@ -175,7 +178,6 @@ def _match_lines(lines, measured):
         return list(zip(lines, measured)), [], False
     import difflib
     problems = []
-    texts = [row["text"] for row in lines], [str(row.get("text", "")) for row in measured]
     for kind, a0, a1, b0, b1 in difflib.SequenceMatcher(None, *texts, autojunk=False).get_opcodes():
         if kind != "equal":
             problems += [{"t": row["start"], "text": row["text"], "detail": "実測の側に対応する行が見つかりません（文字の並びで比較）"} for row in lines[a0:a1]]

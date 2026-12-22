@@ -1,13 +1,13 @@
 {
   "ty": {
-    "tests": 563,
+    "tests": 560,
     "tools/model3d/src": 750,
     "tools/model3d/tests": 167,
     "tools/terpsichore": 9
   },
   "B023": {
     ".github": 1,
-    "src": 38,
+    "src": 29,
     "tests": 18,
     "tools/gpu_job": 3,
     "tools/model3d": 24,
@@ -16,7 +16,7 @@
   "B905": {
     "examples": 6,
     "scripts": 8,
-    "src": 197,
+    "src": 195,
     "tests": 92,
     "tools/gpu_job": 1,
     "tools/model3d": 184,

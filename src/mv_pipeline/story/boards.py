@@ -67,7 +67,7 @@ def prepare(ledger, data, analysis, revision=None, keep=None, *, advice=None, pr
         for shot in previous["shots"]:
             if shot["status"] == "accepted":
 
-                def obligations(source):
+                def obligations(source, shot=shot):
                     return {
                         "ranges": brief.active(source, shot["start"], shot["end"]),
                         "anchors": [r for r in source.get("anchors", []) if r["frame"] == shot["start"]],
