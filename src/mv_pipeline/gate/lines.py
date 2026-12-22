@@ -77,8 +77,12 @@ def _read_audio(path):
         with wave.open(str(wav), "rb") as stream:
             channels, width, rate = stream.getnchannels(), stream.getsampwidth(), stream.getframerate()
             raw = stream.readframes(stream.getnframes())
+    if width == 3:                      # 24 bit は下に 0 を 1 バイト足し、同じ大きさの 32 bit にして読む
+        octets = np.zeros((len(raw) // 3, 4), np.uint8)
+        octets[:, 1:] = np.frombuffer(raw, np.uint8).reshape(-1, 3)
+        raw, width = octets.tobytes(), 4
     if width not in (1, 2, 4):
-        raise PipelineError(f"--vocals の WAV は 8 / 16 / 32 bit の PCM にしてください（{width * 8} bit）")
+        raise PipelineError(f"--vocals の WAV は 8 / 16 / 24 / 32 bit の PCM にしてください（{width * 8} bit）")
     dtype = {1: np.uint8, 2: "<i2", 4: "<i4"}[width]
     samples = np.frombuffer(raw, dtype=dtype).astype(np.float32)
     samples = (samples - 128.0) / 128.0 if width == 1 else samples / float(2 ** (width * 8 - 1))
