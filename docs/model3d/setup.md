@@ -12,6 +12,7 @@
 | `generate.initial_model` | image → mesh, record, prepared | 前処理 → `backend`（生成器の設定）の別プロセス → OBJ を読む → 検査 → 記録。`resolution`・`density_threshold`・`seed` を渡す。**常に needs_review**。再利用しない |
 | `generate.inspect_initial_model` | mesh → report | 頂点・三角形・有限・bounds・連結成分・閉じているか・巻き方・頂点色・実寸の校正。[独立照合の条件](verification.md#実素材による独立照合の確認2026-11-27)を参照。 |
 | `scene.gather` | キャラごとの .blend（名前は自由） [, stage] → blend, report | 何人ものキャラを 1 つの場面に集める（[何人も同じ場面に置く](#何人も同じ場面に置くscenegather)） |
+| `model.export_glb` | blend → glb, report | キャラや物を、骨・動き・表情の形ごと GLB（glTF 2.0）に書き出し、読み直して元の形と比べる（[GLB に書き出す](#glb-に書き出すmodelexport_glb)） |
 
 ## 設定画から初期モデルを生成する
 
@@ -124,6 +125,23 @@ uv run model3d frames compare 左のフォルダ 右のフォルダ --view view.
 実際のキャラ 2 人の踊りではまだ確かめていない。
 
 描く工程は、`render.stage` の `armature` と `hips_bone` で、カメラが追う人を選ぶ（省くと最初の 1 人）。`look.toon`・`look.lit` は、1 人ずつ集める前に当てるか、`meshes` に全員のメッシュを挙げる。
+
+## GLB に書き出す（`model.export_glb`）
+
+.blend のキャラや物を、ゲームエンジンやブラウザーで読める GLB にする。VRM として渡すなら `vrm.export` を使う（VRM の設定は GLB に入らない）。
+
+```json
+{"id": "glb", "operation": "model.export_glb", "inputs": {"blend": "$steps.dance.blend"},
+ "parameters": {"armatures": ["L"], "frames": [1, 240], "tolerance_mm": 1}, "outputs": {"glb": "hero.glb", "report": "glb.json"}}
+```
+
+- `armatures`（骨の物の名前）: その骨で動くメッシュを一緒に書く。`objects` で書く物を名指しできる。どちらも省くと、レンダーに出る全部のメッシュと全部の骨。
+- 動きは、1 コマごとの値にして 1 つのアニメーションにまとめる（拘束・ドライバーの結果も入る）。`frames` で範囲、`animation: false` で形だけ。表情の形は `morphs: false` で外せる。
+- 書いた GLB を空のファイルに読み直し、`samples`（既定 3。0 で比べない）コマで、頂点（メッシュごとに 4,000 点まで）の位置を元と比べる。最大の差が `tolerance_mm`（既定 1）を超えれば要確認。
+- 報告には、GLB の中身（骨・重み・形・アニメーションの数と秒）、5 本以上の骨が付く頂点の数（GLB は重い 4 本だけ）、見た目の移らない材質（出力に Principled BSDF が直接つながっていないもの。セル調の塗りなど）、当てていないモディファイアを書く。
+- 布の追従・押し出し・輪郭線のような、コマごとに形を作るモディファイアの結果は入らない（GLB の骨と形状キーでは表せない）。`apply_modifiers: true` は、動かないモディファイア（鏡像・細分）を当てる指定で、形状キーのあるメッシュとは一緒に使えない。
+
+**確かめたこと**（2026-12-23、合成の素材だけ）: 骨 62 本・形状キー 5 個・40 コマの人型を Blender 5.2.4 で往復して最大 0.0006 mm、2 人の場面から 1 人・途中の 16 コマだけを選んで 0.0008 mm、骨 5 本の人型を 4.5.15 で 0.0003 mm。裾の追従のモディファイアが付いた物では 205 mm の差を見つけて要確認になった。ほかのアプリでの読み込みは確かめていない。
 
 ## Blender 5.2 と VRM Add-on
 

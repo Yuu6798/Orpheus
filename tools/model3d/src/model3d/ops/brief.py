@@ -73,6 +73,7 @@ SUMMARIES = {
     "model.clean_skin": "部品を外した後に肌のテクスチャに残るしみを消す",
     "model.closed_eye_key": "目を閉じたときの形状キーを頭部に追加する",
     "model.crown_normals": "頭頂の髪に楕円体の法線を転写し、陰影を整える",
+    "model.export_glb": "キャラや物を骨・動き・表情ごと GLB に書き出し、読み直して比べる",
     "model.export_mesh": "Blenderのメッシュを外部計算用のNPZに書き出す",
     "model.eye_build": "目の部品を外し、まぶたに沿う白目と球面の瞳を作る",
     "model.eye_keys": "まばたきを補正し、瞳の変形や見開きの形状キーを作る",

@@ -2168,6 +2168,27 @@
     },
     {
       "ids": [
+        "model3d.model.export_glb"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": ".blend から選んだ骨と物を GLB に書き、空のファイルに読み直して、選んだコマの頂点の位置を元と比べる。",
+      "evidence": [
+        {
+          "path": "docs/model3d/setup.md",
+          "section": "GLB に書き出す（`model.export_glb`）",
+          "summary": "2026-12-23、合成の人型を Blender 5.2.4 と 4.5.15 で往復し最大 0.0008 mm。移らないモディファイアの差も要確認になった。"
+        }
+      ],
+      "limitations": [
+        "セル調の塗り・布のモディファイアの結果は移らない。1 頂点の骨は 4 本まで。"
+      ],
+      "promotion_criteria": [
+        "実キャラクターで書き出し、ほかのアプリで形・動き・表情を見比べる。"
+      ]
+    },
+    {
+      "ids": [
         "model3d.model.export_mesh"
       ],
       "maturity": "verified",
