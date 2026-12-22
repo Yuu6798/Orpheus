@@ -1,5 +1,5 @@
 ==== mv
-usage: mv [-h] [--version] [--response-json] COMMAND ...
+usage: mv [-h] [--version] [--response-json] [--lock-wait SECONDS] [--detailed-exit-codes] COMMAND ...
 
 Orpheus  手元の曲と歌詞、静止画から MP4 を作ります。
 
@@ -17,10 +17,12 @@ Orpheus  手元の曲と歌詞、静止画から MP4 を作ります。
   story               世界観と素材を管理し、曲から絵コンテを作る
 
 発音と歌詞を合わせる
+  lyrics              歌詞の時刻を台本・LRC・ASS などの間で変換する
   mora-draft          語の時刻と読みから発音の下書きを作る
   cue-editor          音を聴きながら発音と文字の時刻を別々に直す
   cue-movie           編集した台本から口と文字を重ねた試写を作る
   lipsync             口の形と開き方を決めて透過画像の連番を作る
+  mouth-track         手で付けた口の印を動画の動きで追う
   lyric-motion        歌詞を文字ごとに動かして透過画像の連番を作る
 
 演出を組み立てる
@@ -48,6 +50,7 @@ Orpheus  手元の曲と歌詞、静止画から MP4 を作ります。
   run-adapter         指定した外部ツールで音源分離や歌詞同期を行う
   export-brief        絵コンテ作成用の資料を書き出す
   import-storyboard   絵コンテを取り込む
+  rebase-storyboard   歌詞や解析の変更後に、絵コンテの結び付きを付け替える
   import-assets       画像素材を登録する
   confirm-assets      参照画像の変更を確認済みにする
   validate            入力と設定の整合性を調べる
@@ -61,14 +64,19 @@ Orpheus  手元の曲と歌詞、静止画から MP4 を作ります。
   resume              必要な入力を確認し、描画を再開する
 
 options:
-  -h, --help       この案内を表示する
-  --version        インストール済みの版を表示する
-  --response-json  コマンドの前に指定すると、結果を JSON で返す
+  -h, --help            この案内を表示する
+  --version             インストール済みの版を表示する
+  --response-json       コマンドの前に指定すると、結果を JSON で返す
+  --lock-wait SECONDS   ほかの処理が同じプロジェクトや保存先を使用中なら、終わるまでこの秒数だけ待つ（既定は待たない。環境変数 ORPHEUS_LOCK_WAIT_S でも指定できる）
+  --detailed-exit-codes
+                        エラーの終了コードを原因ごとに分ける（既定はどれも 1。環境変数 ORPHEUS_EXIT_CODES=detailed でも同じ）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--version"], "dest": "version", "action": "_Version", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--response-json"], "dest": "response_json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lipsync", "mora-draft", "cue-editor", "cue-movie", "song", "archive", "song-history", "story"], "required": true, "metavar": null}
+{"options": ["--lock-wait"], "dest": "lock_wait", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": "SECONDS"}
+{"options": ["--detailed-exit-codes"], "dest": "detailed_exit_codes", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "rebase-storyboard", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lyrics", "lipsync", "mouth-track", "mora-draft", "cue-editor", "cue-movie", "song", "archive", "song-history", "story"], "required": true, "metavar": null}
 ==== mv init
 usage: mv init [-h] --audio AUDIO --lyrics LYRICS [--start START] [--duration DURATION] [--fps FPS] [--width WIDTH] [--height HEIGHT] project
 
@@ -95,16 +103,18 @@ options:
 {"options": ["--width"], "dest": "width", "action": "_StoreAction", "nargs": null, "const": null, "default": 1920, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--height"], "dest": "height", "action": "_StoreAction", "nargs": null, "const": null, "default": 1080, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv analyze
-usage: mv analyze [-h] project
+usage: mv analyze [-h] [--structure] project
 
 positional arguments:
   project
 
 options:
-  -h, --help  show this help message and exit
+  -h, --help   show this help message and exit
+  --structure  区切り・調・和音・小節の頭の候補も work/structure.json に書く（推定。analysis.json には入れない。実験的）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--structure"], "dest": "structure", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv export-brief
 usage: mv export-brief [-h] project
 
@@ -128,16 +138,19 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv resume
-usage: mv resume [-h] project
+usage: mv resume [-h] [--from {analyze,separation,alignment,render}] project
 
 positional arguments:
   project
 
 options:
-  -h, --help  show this help message and exit
+  -h, --help            show this help message and exit
+  --from {analyze,separation,alignment,render}
+                        この工程からやり直す（既定は描画だけ）。separation・alignment は、前に使った設定の外部プログラムを動かす
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--from"], "dest": "start", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["analyze", "separation", "alignment", "render"], "required": false, "metavar": null}
 ==== mv status
 usage: mv status [-h] project
 
@@ -225,8 +238,22 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": [], "dest": "file", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+==== mv rebase-storyboard
+usage: mv rebase-storyboard [-h] [--drop-missing-lyrics] project
+
+positional arguments:
+  project
+
+options:
+  -h, --help            show this help message and exit
+  --drop-missing-lyrics
+                        無くなった歌詞への参照をシーンから外す（既定は一覧を出して止まる）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--drop-missing-lyrics"], "dest": "drop_missing_lyrics", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv render
-usage: mv render [-h] [--profile {final,preview}] project
+usage: mv render [-h] [--profile {final,preview}] [--share-inputs] project
 
 positional arguments:
   project
@@ -234,12 +261,14 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --profile {final,preview}
+  --share-inputs        前の run と同じ中身の音源・画像を複製せず、run どうしのハードリンクで容量を節約する（既定は複製）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--profile"], "dest": "profile", "action": "_StoreAction", "nargs": null, "const": null, "default": "final", "type": null, "choices": ["final", "preview"], "required": false, "metavar": null}
+{"options": ["--share-inputs"], "dest": "share_inputs", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv preview
-usage: mv preview [-h] [--profile {final,preview}] [--studio] project
+usage: mv preview [-h] [--profile {final,preview}] [--share-inputs] [--studio] project
 
 positional arguments:
   project
@@ -247,11 +276,13 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --profile {final,preview}
+  --share-inputs        前の run と同じ中身の音源・画像を複製せず、run どうしのハードリンクで容量を節約する（既定は複製）
   --studio              Open the same composition in Remotion Studio
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--profile"], "dest": "profile", "action": "_StoreAction", "nargs": null, "const": null, "default": "preview", "type": null, "choices": ["final", "preview"], "required": false, "metavar": null}
+{"options": ["--share-inputs"], "dest": "share_inputs", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--studio"], "dest": "studio", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv validate
 usage: mv validate [-h] [--profile {final,preview}] project
@@ -1341,21 +1372,22 @@ options:
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv handoff
-usage: mv handoff [-h] {check,request,run,take,unpack} ...
+usage: mv handoff [-h] {check,request,run,take,unpack,register} ...
 
 positional arguments:
-  {check,request,run,take,unpack}
+  {check,request,run,take,unpack,register}
     check               compare a delivered image with the base: outside the allowed regions it must not change, and the size must match; exit code 1 on fail. Optionally write the image with the outside restored
-    request             write an image-job request packet (inputs, mask PNG, crop plan, sha256) without sending anything
-    run                 write the request packet and run a configured image adapter (requires --allow-send when sends_data is true; reuses cached result unless --force)
-    take                import externally created image(s) (e.g. from Gemini app, Flow, or another worker) into a packet as image-job-result/0.1
+    request             write an image-job or video-job request packet (inputs, mask PNG, crop plan, sha256) without sending anything
+    run                 write the request packet and run a configured image or video adapter (requires --allow-send when sends_data is true; reuses cached result unless --force)
+    take                import externally created image(s) or video(s) (e.g. from Gemini app, Flow, or another worker) into a packet as a result
     unpack              unpack a completed layers, cutout, upscale, depth, or normal packet into fx-ready plates/masks, visual preview, and mechanical metrics (no pass/fail)
+    register            register a completed packet's output into assets.json, a story world.json, or an fx-shot spec (nothing is sent)
 
 options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "handoff_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["check", "request", "run", "take", "unpack"], "required": true, "metavar": null}
+{"options": [], "dest": "handoff_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["check", "request", "run", "take", "unpack", "register"], "required": true, "metavar": null}
 ==== mv handoff check
 usage: mv handoff check [-h] [--job PACKET_OR_JOB] [--result RESULT.json] [--delivered IMG] [--region X0,Y0,X1,Y1] [--regions-width REGIONS_WIDTH] [--tolerance TOLERANCE] [--max-changed MAX_CHANGED] [--allow-resize] [--restore OUT.png] [--feather FEATHER] [--out OUT] [base] [delivered]
 
@@ -1398,7 +1430,7 @@ options:
 usage: mv handoff request [-h] [--out OUT] job
 
 positional arguments:
-  job         image-job/0.1 JSON file
+  job         image-job/0.1 or video-job/0.1 JSON file
 
 options:
   -h, --help  show this help message and exit
@@ -1411,14 +1443,14 @@ options:
 usage: mv handoff run [-h] --adapter ADAPTER [--out OUT] [--allow-send] [--force] job
 
 positional arguments:
-  job                image-job/0.1 JSON file
+  job                image-job/0.1 or video-job/0.1 JSON file
 
 options:
   -h, --help         show this help message and exit
   --adapter ADAPTER  adapter config JSON (tool, version, argv, sends_data)
   --out OUT          packet directory (default: <job stem>_packet next to the job file)
   --allow-send       explicitly allow sending inputs when adapter sends_data is true
-  --force            re-run the adapter even if a matching cached result.json already exists
+  --force            re-run the adapter even if a matching cached result.json or an unfinished submission exists
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "job", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -1430,11 +1462,11 @@ options:
 usage: mv handoff take [-h] --from FROM_PATH [--out OUT] [--tool TOOL] [--model MODEL] job
 
 positional arguments:
-  job               image-job/0.1 JSON file
+  job               image-job/0.1 or video-job/0.1 JSON file
 
 options:
   -h, --help        show this help message and exit
-  --from FROM_PATH  image file or directory of images to import
+  --from FROM_PATH  image or video file, or a directory of them, to import
   --out OUT         packet directory (default: <job stem>_packet next to the job file)
   --tool TOOL       producer tool name recorded in result.json (default: manual)
   --model MODEL     optional model identifier recorded in result.json
@@ -1446,7 +1478,7 @@ options:
 {"options": ["--tool"], "dest": "tool", "action": "_StoreAction", "nargs": null, "const": null, "default": "manual", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--model"], "dest": "model", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv handoff unpack
-usage: mv handoff unpack [-h] [--out OUT] [--result RESULT.json] [--alpha-threshold ALPHA_THRESHOLD] [--hole-margin HOLE_MARGIN] [--shift-radius SHIFT_RADIUS] packet
+usage: mv handoff unpack [-h] [--out OUT] [--result RESULT.json] [--alpha-threshold ALPHA_THRESHOLD] [--hole-margin HOLE_MARGIN] [--shift-radius SHIFT_RADIUS] [--depth-colormap {turbo,viridis,plasma,jet,metric-rainbow}] [--depth-near {high,low}] packet
 
 positional arguments:
   packet                handoff packet dir, request.json, or job.json
@@ -1461,6 +1493,10 @@ options:
                         foreground hole dilation in base pixels when building background_plate.png (default 12)
   --shift-radius SHIFT_RADIUS
                         pixel search radius for alignment shift measurement (0-8, default 3)
+  --depth-colormap {turbo,viridis,plasma,jet,metric-rainbow}
+                        colormap of a coloured depth image (default: settings.depth_colormap of the job, or turbo)
+  --depth-near {high,low}
+                        which end of the colormap or grey scale is near (default high)
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "packet", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -1469,6 +1505,57 @@ options:
 {"options": ["--alpha-threshold"], "dest": "alpha_threshold", "action": "_StoreAction", "nargs": null, "const": null, "default": 16, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--hole-margin"], "dest": "hole_margin", "action": "_StoreAction", "nargs": null, "const": null, "default": 12, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--shift-radius"], "dest": "shift_radius", "action": "_StoreAction", "nargs": null, "const": null, "default": 3, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--depth-colormap"], "dest": "depth_colormap", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["turbo", "viridis", "plasma", "jet", "metric-rainbow"], "required": false, "metavar": null}
+{"options": ["--depth-near"], "dest": "depth_near", "action": "_StoreAction", "nargs": null, "const": null, "default": "high", "type": null, "choices": ["high", "low"], "required": false, "metavar": null}
+==== mv handoff register
+usage: mv handoff register [-h] (--assets-json ASSETS_JSON | --world WORLD | --fx-shot FX_SHOT) [--id ASSET_ID] [--dest DEST] [--project-dir PROJECT_DIR] [--output-index OUTPUT_INDEX] [--ref REF] [--era ERA] [--subject SUBJECT] [--depends DEPENDS] [--kind KIND] [--verified] [--unpacked UNPACKED] [--mask-prefix MASK_PREFIX] [--result RESULT.json] [--replace] packet
+
+positional arguments:
+  packet                handoff packet dir (or request.json / job.json for images)
+
+options:
+  -h, --help            show this help message and exit
+  --assets-json ASSETS_JSON
+                        contracts assets.json; needs --id, --dest and --project-dir
+  --world WORLD         world.json for `mv story propose`; needs --id and --era
+  --fx-shot FX_SHOT     fx-shot spec; fills base/background/depth/masks from the unpacked result
+  --id ASSET_ID         asset id
+  --dest DEST           destination path (fx-shot: folder) relative to the target file or --project-dir
+  --project-dir PROJECT_DIR
+                        project root for --assets-json (default: folder of assets.json)
+  --output-index OUTPUT_INDEX
+                        which output to register (default 0)
+  --ref REF             assets.json: reference asset id (repeatable)
+  --era ERA             world: era the asset is valid in (repeatable; * = all)
+  --subject SUBJECT     world: entity id shown in the asset (repeatable)
+  --depends DEPENDS     world: asset id this one was made from (repeatable)
+  --kind KIND           world: asset kind (default image, or clip for videos)
+  --verified            world: a person has checked the asset
+  --unpacked UNPACKED   fx-shot: folder written by `mv handoff unpack` (default <packet>/unpacked)
+  --mask-prefix MASK_PREFIX
+                        fx-shot: put this before the mask ids
+  --result RESULT.json  override result.json path
+  --replace             replace an existing entry
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "packet", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--assets-json"], "dest": "assets_json", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--world"], "dest": "world", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--fx-shot"], "dest": "fx_shot", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--id"], "dest": "asset_id", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--dest"], "dest": "dest", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--project-dir"], "dest": "project_dir", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--output-index"], "dest": "output_index", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--ref"], "dest": "ref", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--era"], "dest": "era", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--subject"], "dest": "subject", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--depends"], "dest": "depends", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--kind"], "dest": "kind", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--verified"], "dest": "verified", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--unpacked"], "dest": "unpacked", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--mask-prefix"], "dest": "mask_prefix", "action": "_StoreAction", "nargs": null, "const": null, "default": "", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--result"], "dest": "result", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "RESULT.json"}
+{"options": ["--replace"], "dest": "replace", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv inspect
 usage: mv inspect [-h] {cuts,init,check,demo,recall} ...
 
@@ -1967,19 +2054,21 @@ options:
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv deliver
-usage: mv deliver [-h] {join,review-copy,split} ...
+usage: mv deliver [-h] {join,review-copy,split,kit,kit-check} ...
 
 positional arguments:
-  {join,review-copy,split}
+  {join,review-copy,split,kit,kit-check}
     join                concatenate segment videos without re-encoding, cut the audio with fades and mux a master
     review-copy         small review copy: the master itself under the limit, else a 2-pass H.264 near the target
-    split               cut a master into parts with a Windows join script (join_master.bat) and SHA256SUMS
+    split               cut a master into parts with a join script (join_master.bat, --sh for POSIX) and SHA256SUMS
+    kit                 collect a master, thumbnail, captions and metadata for publishing and check platform limits (nothing is sent)
+    kit-check           check again that a kit is complete, unchanged and within the platform limits
 
 options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "deliver_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["join", "review-copy", "split"], "required": true, "metavar": null}
+{"options": [], "dest": "deliver_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["join", "review-copy", "split", "kit", "kit-check"], "required": true, "metavar": null}
 ==== mv deliver join
 usage: mv deliver join [-h] --out OUT [--audio AUDIO] [--audio-start AUDIO_START] [--fade-in FADE_IN] [--fade-out FADE_OUT] [--tail-silence TAIL_SILENCE] [--force] segments [segments ...]
 
@@ -2037,7 +2126,7 @@ options:
 {"options": ["--threads"], "dest": "threads", "action": "_StoreAction", "nargs": null, "const": null, "default": 1, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv deliver split
-usage: mv deliver split [-h] --out OUT [--part-bytes PART_BYTES] [--text-head BYTES] [--name NAME] [--title TITLE] [--force] master
+usage: mv deliver split [-h] --out OUT [--part-bytes PART_BYTES] [--text-head BYTES] [--name NAME] [--title TITLE] [--sh] [--force] master
 
 positional arguments:
   master
@@ -2048,8 +2137,9 @@ options:
   --part-bytes PART_BYTES
                         bytes per part (default 25,000,000)
   --text-head BYTES     write the first BYTES as certutil base64 text (<name>.part00.b64) that the join script decodes, for transfers that rewrite the head of an MP4 (default 0: off; e.g. 1048576)
-  --name NAME           file name of the joined master (ASCII letters, digits, . _ -; default: the master's name)
+  --name NAME           file name of the joined master (non-ASCII names get a UTF-8 join script; default: the master's name)
   --title TITLE         title shown in the join script (default: the name)
+  --sh                  also write join_master.sh for macOS and Linux
   --force               overwrite parts and files of the same names
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
@@ -2059,7 +2149,41 @@ options:
 {"options": ["--text-head"], "dest": "text_head", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": "BYTES"}
 {"options": ["--name"], "dest": "name", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--title"], "dest": "title", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--sh"], "dest": "sh", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv deliver kit
+usage: mv deliver kit [-h] --meta META --out OUT [--thumbnail THUMBNAIL] [--captions CAPTIONS] [--force] master
+
+positional arguments:
+  master
+
+options:
+  -h, --help            show this help message and exit
+  --meta META           publish-kit/0.1 JSON (title, description, tags, credits, platform)
+  --out OUT             new or empty folder for the kit
+  --thumbnail THUMBNAIL
+                        PNG or JPEG
+  --captions CAPTIONS   SRT or WebVTT file (repeatable)
+  --force               replace a kit made earlier in the same folder
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "master", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--meta"], "dest": "meta", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--thumbnail"], "dest": "thumbnail", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--captions"], "dest": "captions", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv deliver kit-check
+usage: mv deliver kit-check [-h] folder
+
+positional arguments:
+  folder
+
+options:
+  -h, --help  show this help message and exit
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv audio
 usage: mv audio [-h] {grid,beats,structure,wav,hits,keys,drive,compare,end,lows,features} ...
 
@@ -2426,8 +2550,72 @@ options:
 {"options": ["--font"], "dest": "font", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--avoid-faces"], "dest": "avoid_faces", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--face-margin"], "dest": "face_margin", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
+==== mv lyrics
+usage: mv lyrics [-h] {convert,merge} ...
+
+analysis・時刻表・語の時刻・台本・LRC・ASS などの歌詞の時刻を変換し、別のパートをまとめる。
+
+positional arguments:
+  {convert,merge}
+    convert        歌詞の時刻を別の形式に書き直す
+    merge          主旋律とハモリなど、別のパートの歌詞を 1 つにまとめる
+
+options:
+  -h, --help       show this help message and exit
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "lyrics_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["convert", "merge"], "required": true, "metavar": null}
+==== mv lyrics convert
+usage: mv lyrics convert [-h] [--from {alignment,analysis,ass,cues,dance,elrc,fx-draft,lines,lrc,remotion-props,story,timing,timings,words}] --to {alignment,analysis,ass,cues,dance,elrc,fx-draft,lines,lrc,remotion-props,story,timing,timings,words} --out OUT [--base BASE] [--track TRACK] [--timing-source {model,interpolated,manual}] [--estimate-glyphs] [--layer {back,band}] [--karaoke {kf,k}] [--size WIDTH HEIGHT] [--font FONT] source
+
+歌詞の時刻を別の形式に書き直し、読み直して失われた欄と時刻のずれを報告する。
+
+positional arguments:
+  source                歌詞のファイル、またはプロジェクトのフォルダー（analysis.json）
+
+options:
+  -h, --help            show this help message and exit
+  --from {alignment,analysis,ass,cues,dance,elrc,fx-draft,lines,lrc,remotion-props,story,timing,timings,words}
+                        入力の形式（省略時は中身から決める）
+  --to {alignment,analysis,ass,cues,dance,elrc,fx-draft,lines,lrc,remotion-props,story,timing,timings,words}
+                        書く形式。timing は中間形式 lyric-timing/0.1
+  --out OUT             書くファイル（既にあれば止める）
+  --base BASE           歌詞だけを入れ替える元の JSON（analysis・remotion-props では必須、dance では任意。timings・alignment では音源の sha256 を取る analysis.json）
+  --track TRACK         このパートの行だけを書く
+  --timing-source {model,interpolated,manual}
+                        出所の無い形式（LRC・ASS など）から読んだ時刻の扱い（既定 interpolated）
+  --estimate-glyphs     cues で、字の時刻が無い行を語の区間の等分で推す（推定）
+  --layer {back,band}   dance の層（既定 band。元の行の指定が優先）
+  --karaoke {kf,k}      ASS の色の変え方（既定 kf = 左から流す）
+  --size WIDTH HEIGHT   ASS の画面の寸法（既定 1920 1080）
+  --font FONT           ASS に書く書体の名前（既定 Noto Sans CJK JP）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "source", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--from"], "dest": "kind", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["alignment", "analysis", "ass", "cues", "dance", "elrc", "fx-draft", "lines", "lrc", "remotion-props", "story", "timing", "timings", "words"], "required": false, "metavar": null}
+{"options": ["--to"], "dest": "to", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["alignment", "analysis", "ass", "cues", "dance", "elrc", "fx-draft", "lines", "lrc", "remotion-props", "story", "timing", "timings", "words"], "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--base"], "dest": "base", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--track"], "dest": "track", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--timing-source"], "dest": "timing_source", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["model", "interpolated", "manual"], "required": false, "metavar": null}
+{"options": ["--estimate-glyphs"], "dest": "estimate_glyphs", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--layer"], "dest": "layer", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["back", "band"], "required": false, "metavar": null}
+{"options": ["--karaoke"], "dest": "karaoke", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["kf", "k"], "required": false, "metavar": null}
+{"options": ["--size"], "dest": "size", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": ["WIDTH", "HEIGHT"]}
+{"options": ["--font"], "dest": "font", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv lyrics merge
+usage: mv lyrics merge [-h] --track NAME=FILE --out OUT
+
+options:
+  -h, --help         show this help message and exit
+  --track NAME=FILE  パートの名前とファイル（2 つ以上）
+  --out OUT          書く lyric-timing/0.1 の JSON
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--track"], "dest": "track", "action": "_AppendAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": "NAME=FILE"}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv lipsync
-usage: mv lipsync [-h] --fps FPS --frames FRAMES --out OUT [--strength STRENGTH] [--mouth W H X Y SIZE | --mouth-track MOUTH_TRACK] timing
+usage: mv lipsync [-h] --fps FPS --frames FRAMES --out OUT [--strength STRENGTH] [--mouth W H X Y SIZE | --mouth-track MOUTH_TRACK] [--sprites DIR] [--sprite-hold SPRITE_HOLD] [--track TRACK] timing
 
 歌唱の発音時刻から五母音と閉口を補間し、口形の重みと任意の透過PNG連番を作る。
 
@@ -2443,6 +2631,10 @@ options:
   --mouth W H X Y SIZE  also draw a simple mouth on a W x H canvas (mouth-corner midpoint X Y, width SIZE in pixels)
   --mouth-track MOUTH_TRACK
                         draw on a moving face using JSON size, fps and keys [frame, x, y, width, angle]
+  --sprites DIR         描いた口の絵を使う（A・I・U・E・O・M・rest の PNG。行の expression で下位フォルダを選ぶ）
+  --sprite-hold SPRITE_HOLD
+                        口の絵を続けて出す最小のコマ数（既定 2。閉口はすぐ出す）
+  --track TRACK         同時に歌うパートのうち、口を作るパート（行の track）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "timing", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -2452,26 +2644,58 @@ options:
 {"options": ["--strength"], "dest": "strength", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--mouth"], "dest": "mouth", "action": "_StoreAction", "nargs": 5, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": ["W", "H", "X", "Y", "SIZE"]}
 {"options": ["--mouth-track"], "dest": "mouth_track", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--sprites"], "dest": "sprites", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "DIR"}
+{"options": ["--sprite-hold"], "dest": "sprite_hold", "action": "_StoreAction", "nargs": null, "const": null, "default": 2, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--track"], "dest": "track", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv mouth-track
+usage: mv mouth-track [-h] [--key FRAME X Y WIDTH ANGLE] [--keys KEYS] [--cut FRAME] --out OUT video
+
+カットごとに 1 つ以上の印（口角の中点・口幅・角度）を付けると、次の印かカットまで顔の動きを追う。顔や口は自動で探さない。追った位置は推定で、見失った区間には口を描かない。
+
+positional arguments:
+  video                 口を重ねる固定 fps の動画
+
+options:
+  -h, --help            show this help message and exit
+  --key FRAME X Y WIDTH ANGLE
+                        印。コマ番号（0 始まり）、口角の中点、口幅（画素）、反時計回りの角度。複数可
+  --keys KEYS           印の JSON（[[コマ, x, y, 幅, 角度], …] か、既にある track）
+  --cut FRAME           カットの最初のコマ（明るさの近いカットは自動では切れない）
+  --out OUT             書き出す track の JSON（新しいファイル）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "video", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--key"], "dest": "key", "action": "_AppendAction", "nargs": 5, "const": null, "default": [], "type": "float", "choices": null, "required": false, "metavar": ["FRAME", "X", "Y", "WIDTH", "ANGLE"]}
+{"options": ["--keys"], "dest": "keys", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--cut"], "dest": "cut", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": "int", "choices": null, "required": false, "metavar": "FRAME"}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv mora-draft
-usage: mv mora-draft [-h] [--audio AUDIO] [--acoustic-snap | --singing-snap] --out OUT words
+usage: mv mora-draft [-h] [--audio AUDIO] [--acoustic-snap | --singing-snap] [--snap-max-ms SNAP_MAX_MS] [--snap-vowels] [--estimate-readings] --out OUT words
 
 歌詞の語時刻と読みをモーラに分け、要修正箇所とリップシンクの下書きを作る。
 
 positional arguments:
-  words            --words-output JSON, lines array or edited review.json（音価が既知の語は mora_weights に長さの比を指定可）
+  words                 --words-output JSON, lines array or edited review.json（音価が既知の語は mora_weights に長さの比を指定可）
 
 options:
-  -h, --help       show this help message and exit
-  --audio AUDIO    project PCM WAV (same clock) for flagged lines
-  --acoustic-snap  --audio の発音候補・閉鎖候補で語内の等分時刻を微調整し、差分を残す
-  --singing-snap   --audio の子音の始まりと後続音の持続を調べる歌唱用の試案。連母音の確認箇所を review.json に記録。差分は要試聴
-  --out OUT        new output directory
+  -h, --help            show this help message and exit
+  --audio AUDIO         project audio (same clock) for flagged lines; PCM WAV is used as is, other formats are decoded
+  --acoustic-snap       --audio の発音候補・閉鎖候補で語内の等分時刻を微調整し、差分を残す
+  --singing-snap        --audio の子音の始まりと後続音の持続を調べる歌唱用の試案。連母音の確認箇所を review.json に記録。差分は要試聴
+  --snap-max-ms SNAP_MAX_MS
+                        境界を動かす上限のミリ秒（既定 80。10〜300。等分尺の 40% も超えない）
+  --snap-vowels         連母音と撥音の境界も、声の響きの変わり目が 1 つに決まる所だけ動かす
+  --estimate-readings   読みの無い語を推定で埋める（漢字は Janome、ハングルと英語はつづりから近い口の形）。要試聴の印が残る
+  --out OUT             new output directory
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "words", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--audio"], "dest": "audio", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--acoustic-snap"], "dest": "acoustic_snap", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--singing-snap"], "dest": "singing_snap", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--snap-max-ms"], "dest": "snap_max_ms", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--snap-vowels"], "dest": "snap_vowels", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--estimate-readings"], "dest": "estimate_readings", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv cue-editor
 usage: mv cue-editor [-h] [--fps FPS] [--audio AUDIO] --out OUT timing
@@ -2484,7 +2708,7 @@ positional arguments:
 options:
   -h, --help     show this help message and exit
   --fps FPS      1コマ移動の基準（既定 24）
-  --audio AUDIO  試聴用に音声を出力先へコピーする（16・24・32 bit PCM WAV）
+  --audio AUDIO  試聴用に音声を出力先へコピーする（16・24・32 bit PCM WAV。MP3・FLAC などは WAV に直して入れる）
   --out OUT      新しい出力フォルダー
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
@@ -2493,7 +2717,7 @@ options:
 {"options": ["--audio"], "dest": "audio", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv cue-movie
-usage: mv cue-movie [-h] --base BASE (--audio AUDIO | --silent) [--fps FPS] [--frames FRAMES] [--mouth X Y WIDTH | --mouth-track MOUTH_TRACK] [--strength STRENGTH] [--font FONT] --out OUT [--quiet] timing
+usage: mv cue-movie [-h] --base BASE (--audio AUDIO | --silent) [--fps FPS] [--frames FRAMES] [--mouth X Y WIDTH | --mouth-track MOUTH_TRACK] [--sprites DIR] [--sprite-hold SPRITE_HOLD] [--strength STRENGTH] [--font FONT] --out OUT [--quiet] timing
 
 発音と文字の編集で保存した JSON を、背景と重ねて MP4 にする。元の動画の音声は使わない。
 
@@ -2503,13 +2727,16 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --base BASE           口や文字を描く前の静止画、または固定 fps の動画
-  --audio AUDIO         台本全体の音源（16・24・32 bit PCM WAV）
+  --audio AUDIO         台本全体の音源（16・24・32 bit PCM WAV、または MP3・FLAC など）
   --silent              音声なしで試写する
   --fps FPS             台本の 1 秒あたりのコマ数（画像では既定 24、動画では元の fps）
   --frames FRAMES       コマ数を指定。動画や音源がある場合は長さを照合
   --mouth X Y WIDTH     口角の中点と口の幅をピクセルで指定
   --mouth-track MOUTH_TRACK
                         動く口の位置・幅・傾きの JSON
+  --sprites DIR         描いた口の絵を使う（A・I・U・E・O・M・rest の PNG。詳しくは mv lipsync）
+  --sprite-hold SPRITE_HOLD
+                        口の絵を続けて出す最小のコマ数（既定 2）
   --strength STRENGTH   発音の強さ（0〜1、既定 1）
   --font FONT           文字を収録したローカルのフォント
   --out OUT             新しい試写フォルダー
@@ -2524,12 +2751,14 @@ options:
 {"options": ["--frames"], "dest": "frames", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--mouth"], "dest": "mouth", "action": "_StoreAction", "nargs": 3, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": ["X", "Y", "WIDTH"]}
 {"options": ["--mouth-track"], "dest": "mouth_track", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--sprites"], "dest": "sprites", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "DIR"}
+{"options": ["--sprite-hold"], "dest": "sprite_hold", "action": "_StoreAction", "nargs": null, "const": null, "default": 2, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--strength"], "dest": "strength", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--font"], "dest": "font", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv song
-usage: mv song [-h] [--demo] [--from PROJECT] [--audio AUDIO] [--lyrics LYRICS] [--image IMAGE] [--size WxH] [--fps FPS] [--font FONT] [--motion {float,impact,echo,still}] [--anchor {upper,center,lower}] [--bpm BPM] [--reviewed] [--json] [--quiet] project
+usage: mv song [-h] [--demo] [--from PROJECT] [--audio AUDIO] [--lyrics LYRICS] [--image IMAGE] [--size WxH] [--fps FPS] [--font FONT] [--motion {float,impact,echo,still}] [--anchor {upper,center,lower}] [--wrap {phrase,char,off}] [--vertical {right,center,left,off}] [--ruby JSON] [--karaoke | --no-karaoke] [--harmony-lyrics FILE] [--bpm BPM] [--reviewed] [--json] [--quiet] project
 
 音源と LRC・時刻表・テキストの歌詞、静止画から歌詞付き MV を作る。画面は orpheus-start、素材なしなら --demo で試す。
 
@@ -2550,6 +2779,15 @@ options:
                         文字の出方（既定 float）
   --anchor {upper,center,lower}
                         歌詞の位置（既定 lower）
+  --wrap {phrase,char,off}
+                        禁則を守って 3 段（縦画面は 5 段）まで折り返す。phrase は文節寄り、char は長さだけ。省略時は 2 段まで
+  --vertical {right,center,left,off}
+                        歌詞を縦書きにして、画面の右・中央・左に置く
+  --ruby JSON           ルビの表 [["永遠", "とわ"], ["空", "くう", 3], …]（3 番目は行の番号）
+  --karaoke, --no-karaoke
+                        語の時刻（拡張 LRC・--words-output の JSON など）に合わせて色を左から流す
+  --harmony-lyrics FILE
+                        同時に歌う別のパートの .lrc か .json。主旋律の反対側に小さく置く
   --bpm BPM             0 秒を拍頭とする既知のテンポ。省略時は拍を照合しない
   --reviewed            音源と歌詞時刻を確認した後に使う。省略時は試写版
   --json                結果を JSON で表示
@@ -2567,20 +2805,29 @@ options:
 {"options": ["--font"], "dest": "font", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--motion"], "dest": "motion", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["float", "impact", "echo", "still"], "required": false, "metavar": null}
 {"options": ["--anchor"], "dest": "anchor", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["upper", "center", "lower"], "required": false, "metavar": null}
+{"options": ["--wrap"], "dest": "wrap", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["phrase", "char", "off"], "required": false, "metavar": null}
+{"options": ["--vertical"], "dest": "vertical", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["right", "center", "left", "off"], "required": false, "metavar": null}
+{"options": ["--ruby"], "dest": "ruby", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "JSON"}
+{"options": ["--karaoke", "--no-karaoke"], "dest": "karaoke", "action": "BooleanOptionalAction", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--harmony-lyrics"], "dest": "harmony_lyrics", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "FILE"}
 {"options": ["--bpm"], "dest": "bpm", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--reviewed"], "dest": "reviewed", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--json"], "dest": "json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv archive
-usage: mv archive [-h] {plan,pack,list,restore,verify,bind,send,check-drive,release} ...
+usage: mv archive [-h] {plan,pack,list,restore,verify,seal,unseal,upload,fetch,bind,send,check-drive,release} ...
 
 positional arguments:
-  {plan,pack,list,restore,verify,bind,send,check-drive,release}
+  {plan,pack,list,restore,verify,seal,unseal,upload,fetch,bind,send,check-drive,release}
     plan                中間ファイルの整理候補を調べ、削除せずに計画を保存する
     pack                計画を照合し重複をまとめて分割 ZIP と検索ページを作る
     list                元の相対パスまたは文字列から退避先を探す
     restore             選択したデータを新しいフォルダーに復元・照合する
     verify              ローカルの索引と ZIP の全内容を照合する
+    seal                外部の暗号化プログラムで一式を暗号化し、復号して元に戻ることを確かめる
+    unseal              暗号化した一式を復号して照合する
+    upload              Drive API で Drive のフォルダーへ直接上げる（中断しても続きから）
+    fetch               Drive のフォルダーから退避した一式を取り戻して照合する（中断しても続きから）
     bind                Google Drive の空の同期フォルダーに確認ファイルを置く
     send                本人専用の同期先を照合してコピーする（同期完了は別途確認）
     check-drive         Drive 上の権限・親・容量・ハッシュと ZIP の内容を照合する
@@ -2590,7 +2837,7 @@ options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "archive_action", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["plan", "pack", "list", "restore", "verify", "bind", "send", "check-drive", "release"], "required": true, "metavar": null}
+{"options": [], "dest": "archive_action", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["plan", "pack", "list", "restore", "verify", "seal", "unseal", "upload", "fetch", "bind", "send", "check-drive", "release"], "required": true, "metavar": null}
 ==== mv archive plan
 usage: mv archive plan [-h] [--scope SCOPE] [--keep KEEP] [--protect PROTECT] [--hours HOURS] --out OUT root
 
@@ -2686,6 +2933,91 @@ options:
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+==== mv archive seal
+usage: mv archive seal [-h] --out OUT --crypt CRYPT [--timeout-s TIMEOUT_S] folder
+
+外部の暗号化プログラムで一式を暗号化し、復号して元に戻ることを確かめる
+
+positional arguments:
+  folder                pack の出力先
+
+options:
+  -h, --help            show this help message and exit
+  --out OUT             新規の出力先
+  --crypt CRYPT         暗号化プログラムの設定（orpheus-crypt/1 の JSON）
+  --timeout-s TIMEOUT_S
+                        1ファイルの制限時間（既定3600秒）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--crypt"], "dest": "crypt", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--timeout-s"], "dest": "timeout_s", "action": "_StoreAction", "nargs": null, "const": null, "default": 3600, "type": "float", "choices": null, "required": false, "metavar": null}
+==== mv archive unseal
+usage: mv archive unseal [-h] --out OUT --crypt CRYPT [--timeout-s TIMEOUT_S] folder
+
+暗号化した一式を復号して照合する
+
+positional arguments:
+  folder                seal の出力先
+
+options:
+  -h, --help            show this help message and exit
+  --out OUT             新規の出力先
+  --crypt CRYPT         暗号化プログラムの設定（orpheus-crypt/1 の JSON）
+  --timeout-s TIMEOUT_S
+                        1ファイルの制限時間（既定3600秒）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--crypt"], "dest": "crypt", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--timeout-s"], "dest": "timeout_s", "action": "_StoreAction", "nargs": null, "const": null, "default": 3600, "type": "float", "choices": null, "required": false, "metavar": null}
+==== mv archive upload
+usage: mv archive upload [-h] --state STATE --allow-send [--chunk-mib CHUNK_MIB] [--wait WAIT] --folder-id FOLDER_ID [--shared-drive ID] bundle
+
+Drive API で Drive のフォルダーへ直接上げる（中断しても続きから）
+
+positional arguments:
+  bundle                pack または seal の出力先
+
+options:
+  -h, --help            show this help message and exit
+  --state STATE         途中経過の JSON（一式の外。終わると消える）
+  --allow-send
+  --chunk-mib CHUNK_MIB
+                        一度に送る量（既定32 MiB）
+  --wait WAIT           上げた後に Drive 側の照合を待つ上限（秒、既定120）
+  --folder-id FOLDER_ID
+                        Drive 側のフォルダー ID
+  --shared-drive ID     共有ドライブのフォルダーのとき、そのドライブの ID
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "bundle", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--state"], "dest": "state", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--allow-send"], "dest": "allow_send", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": ["--chunk-mib"], "dest": "chunk_mib", "action": "_StoreAction", "nargs": null, "const": null, "default": 32, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--wait"], "dest": "wait", "action": "_StoreAction", "nargs": null, "const": null, "default": 120, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--folder-id"], "dest": "folder_id", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": ["--shared-drive"], "dest": "shared_drive", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "ID"}
+==== mv archive fetch
+usage: mv archive fetch [-h] --out OUT [--path PATH] --folder-id FOLDER_ID [--shared-drive ID]
+
+Drive のフォルダーから退避した一式を取り戻して照合する（中断しても続きから）
+
+options:
+  -h, --help            show this help message and exit
+  --out OUT             取り戻すフォルダー（続きは同じ場所）
+  --path PATH           この相対パスの復元に要る ZIP だけを取る
+  --folder-id FOLDER_ID
+                        Drive 側のフォルダー ID
+  --shared-drive ID     共有ドライブのフォルダーのとき、そのドライブの ID
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--path"], "dest": "path", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--folder-id"], "dest": "folder_id", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": ["--shared-drive"], "dest": "shared_drive", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "ID"}
 ==== mv archive bind
 usage: mv archive bind [-h] --allow-send folder
 
@@ -2728,7 +3060,7 @@ options:
 {"options": ["--evidence"], "dest": "evidence", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--wait"], "dest": "wait", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv archive check-drive
-usage: mv archive check-drive [-h] --folder-id FOLDER_ID (--live | --evidence EVIDENCE) [--wait WAIT] folder
+usage: mv archive check-drive [-h] --folder-id FOLDER_ID (--live | --evidence EVIDENCE) [--wait WAIT] [--shared-drive ID] folder
 
 Drive 上の権限・親・容量・ハッシュと ZIP の内容を照合する
 
@@ -2742,6 +3074,7 @@ options:
   --live                Drive API を読み取り専用で照会する
   --evidence EVIDENCE   信頼できる Drive コネクタの直近の照合 JSON
   --wait WAIT           --live の同期待機上限（秒）
+  --shared-drive ID     共有ドライブのフォルダーのとき、そのドライブの ID（--live のみ）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -2749,6 +3082,7 @@ options:
 {"options": ["--live"], "dest": "live", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--evidence"], "dest": "evidence", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--wait"], "dest": "wait", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--shared-drive"], "dest": "shared_drive", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "ID"}
 ==== mv archive release
 usage: mv archive release [-h] --folder-id FOLDER_ID (--live | --evidence EVIDENCE) [--wait WAIT] --confirm CONFIRM --receipt RECEIPT [--drop-parts DROP_PARTS] folder root
 

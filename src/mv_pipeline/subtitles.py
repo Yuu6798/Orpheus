@@ -10,6 +10,8 @@ SOURCE（行の本文と、歌い出し・歌い終わりの秒）:
 - 行の JSON: [{"start", "end", "text", "section", "id", ...}]（"start_s"・"end_s" でもよい。本文は --field の欄。既定は text、無ければ
   display か line）。
 - LRC: [mm:ss.xx]本文。行の終わりは、空の行（終わりの印）か次の行の頭。最後の行に終わりの印が無ければ --duration まで。
+  語の時刻 <mm:ss.xx>（拡張 LRC）は本文から外し、[offset:ミリ秒] は時刻に入れる（正の値は早く出す）。
+- lyric-timing/0.1（`mv lyrics` の中間形式）。行の track（パートの名前）が違えば、同時に歌う行を重ねてよい（SRT・WebVTT だけ）。
 
 字幕の出入り（実制作の公開準備の字幕と同じ式）:
     出る   = 歌い出し − lead（既定 0.15 秒。0 秒より前にはしない）
@@ -42,6 +44,7 @@ from typing import NotRequired, TypedDict
 
 from .io import PipelineError, atomic_json, read_json, sha256
 from .io import same_file as _same_file  # 以前の名前
+from .lyric_text_formats import read_lrc
 from .publish import stage_outputs
 
 SCHEMA = "subtitles-export/0.1"
@@ -63,6 +66,7 @@ class SourceRow(TypedDict):
     end: float | None
     section: NotRequired[object]
     timing: NotRequired[str]
+    track: NotRequired[str]
 
 
 def _text(value, where) -> str | None:
@@ -118,49 +122,52 @@ def _from_lines(rows, field):
         lines.append({"id": str(row.get("id", number + 1)), "text": _text(value, where), "section": row.get("section"),
                       "start": _seconds(start, where), "end": _seconds(row.get("end", row.get("end_s")), where),
                       "timing": confidence if isinstance(confidence, str) and confidence else "unknown"})
+        if row.get("track"):
+            lines[-1]["track"] = str(row["track"])
         if lines[-1]["start"] is None:
             raise PipelineError(f"{where} に歌い出しの時刻（start）がありません")
     return lines
 
 
-def _from_lrc(text):
+def _from_lrc(text, notes=None):
+    rows, _, found = read_lrc(text)
     lines: list[SourceRow] = []
-    for number, raw in enumerate(text.splitlines(), 1):
-        found = _LRC.match(raw.strip())
-        if not found:
-            continue
-        try:
-            seconds = int(found[1]) * 60 + float(found[2])
-        except (OverflowError, ValueError) as error:
-            raise PipelineError(f"LRC の {number} 行目の時刻が大きすぎます") from error
-        t = _time(seconds, f"LRC の {number} 行目の時刻")
-        words = _text(found[3], f"LRC の [{found[1]}:{found[2]}]")
-        if words is None:                    # 終わりの印（空の行）
-            if lines and lines[-1]["end"] is None:
-                lines[-1]["end"] = t
-            continue
-        lines.append({"id": str(len(lines) + 1), "text": words, "section": None, "start": t, "end": None, "timing": "lrc"})
+    for number, row in enumerate(rows, 1):
+        start = _time(row["start_s"], f"LRC の {number} 番目の歌詞の時刻")
+        lines.append({"id": str(number), "text": _text(row["text"], f"LRC の {number} 番目の歌詞"), "section": None,
+                      "start": start, "end": _seconds(row["end_s"], f"LRC の {number} 番目の歌詞"), "timing": "lrc"})
+    if notes is not None:
+        notes.extend(found)
     return lines
 
 
-def read_source(path, field="text") -> tuple[list[SourceRow], str, Path]:
-    """(行の並び, 入力の種類, 読んだファイル)。行は {id, text, section, start, end, timing}（end は None のことがある）。"""
+def read_source(path, field="text", notes=None) -> tuple[list[SourceRow], str, Path]:
+    """(行の並び, 入力の種類, 読んだファイル)。行は {id, text, section, start, end, timing}（end は None のことがある）。
+    notes のリストを渡すと、時刻に入れた offset など、読むときにしたことを足す。"""
     path = Path(path)
     if path.is_dir():
         path = path / "analysis.json"
     if not path.is_file():
         raise PipelineError(f"歌詞の行が見つかりません: {path}")
     if path.suffix.lower() == ".lrc":
-        return _from_lrc(path.read_text(encoding="utf-8-sig")), "lrc", path
+        return _from_lrc(path.read_text(encoding="utf-8-sig"), notes), "lrc", path
     data = read_json(path)
     if isinstance(data, dict) and isinstance(data.get("lyrics"), list):
         return _from_analysis(data, field), "analysis", path
+    if isinstance(data, dict) and data.get("schema_version") == "lyric-timing/0.1" and isinstance(data.get("lines"), list):
+        return _from_lines([{**row, "confidence": row.get("timing_source")} for row in data["lines"] if isinstance(row, dict)
+                            and row.get("start_s") is not None], field), "lines", path
     if isinstance(data, list):
         return _from_lines(data, field), "lines", path
     raise PipelineError(f"{path.name} は analysis.json（lyrics を持つ）でも行の JSON（[{{start, end, text}}, …]）でもありません")
 
 
 # ---- 字幕の出入り ----------------------------------------------------------------------------------
+
+def _following(rows, index):
+    """同じパートの次の行。パートが違う行は重なってよい。"""
+    return next((row for row in rows[index + 1:] if row.get("track") == rows[index].get("track")), None)
+
 
 def timed(lines, duration=None):
     """時刻のある行（歌い出しの順。終わりの無い行は次の行の頭、最後は duration）と、時刻の無い行の id。本文の無い行は除く。"""
@@ -170,13 +177,15 @@ def timed(lines, duration=None):
     for index, line in enumerate(rows):
         end = line["end"]
         if end is None:
-            end = rows[index + 1]["start"] if index + 1 < len(rows) else duration
+            following = _following(rows, index)
+            end = following["start"] if following else duration
             if end is None:
                 raise PipelineError(f"最後の行（{line['id']}）の歌い終わりがわかりません。終わりの時刻を入れるか、--duration を渡してください")
         if end < line["start"]:
             raise PipelineError(f"行 {line['id']} の歌い終わり {end:g} 秒が歌い出し {line['start']:g} 秒より前です")
-        if index and line["start"] == rows[index - 1]["start"]:
-            raise PipelineError(f"行 {rows[index - 1]['id']} と {line['id']} の歌い出しが同じです（字幕は重ねないので、どちらか 1 行にしてください）")
+        following = _following(rows, index)
+        if following and following["start"] == line["start"]:
+            raise PipelineError(f"行 {line['id']} と {following['id']} の歌い出しが同じです（字幕は重ねないので、どちらか 1 行にしてください）")
         out.append({**line, "end": end})
     return out, untimed
 
@@ -195,8 +204,8 @@ def cues(rows, lead=LEAD_S, tail=TAIL_S, duration=None):
     for index, row in enumerate(rows):
         a = row["start"] - lead
         e = row["end"] + tail
-        if index + 1 < len(rows):
-            e = min(e, rows[index + 1]["start"] - lead)      # 字幕は重ねない
+        if following := _following(rows, index):
+            e = min(e, following["start"] - lead)      # 同じパートの字幕は重ねない
         if a < 0:
             warnings.append(f"行 {row['id']}: 歌い出し {row['start']:g} 秒が lead {lead:g} 秒より早いので、0 秒から出します")
             a = 0.0
@@ -260,6 +269,8 @@ def vtt(cue_list, settings=""):
 def lrc(rows):
     """歌い出しの時刻の行と、次の行まで間があるときの終わりの印。複数行の本文は " / " でつなぐ（LRC は 1 行 1 時刻）。"""
     out = []
+    if len({row.get("track") for row in rows}) > 1:
+        raise PipelineError("LRC は別のパートの行を重ねられません。--formats から lrc を外すか、mv lyrics convert --track で 1 つのパートを選んでください")
     for index, row in enumerate(rows):
         if index and _centiseconds(row["start"]) <= _centiseconds(rows[index - 1]["start"]):
             raise PipelineError(f"行 {rows[index - 1]['id']} と {row['id']} の歌い出しが、LRC の 1/100 秒に丸めると同じ "
@@ -322,7 +333,8 @@ def export(source, out, name=None, formats=("srt", "vtt", "lrc"), field="text", 
     _check_settings(lead, tail, duration)
     if vtt_settings and ("\n" in vtt_settings or "\r" in vtt_settings or "-->" in vtt_settings):
         raise PipelineError(f"--vtt-settings は 1 行の設定にしてください（改行と --> は WebVTT の字幕の区切りを壊します）: {vtt_settings!r}")
-    lines, kind, path = read_source(source, field)
+    notes: list[str] = []
+    lines, kind, path = read_source(source, field, notes)
     rows, untimed, cue_list, warnings = [], [], [], []
     if any(f in formats for f in ("srt", "vtt", "lrc")):       # 時刻は字幕を書くときだけ確かめる（概要欄の歌詞は本文と区間だけ）
         rows, untimed = timed(lines, duration)
@@ -332,6 +344,7 @@ def export(source, out, name=None, formats=("srt", "vtt", "lrc"), field="text", 
             cue_list, warnings = cues(rows, lead, tail, duration)
         if untimed:
             warnings.append(f"時刻の無い行 {len(untimed)} 行は字幕に入れていません: {', '.join(untimed)}")
+    warnings += notes
     empty = [line["id"] for line in lines if not line["text"]]
     if empty:
         warnings.append(f"本文の無い行 {len(empty)} 行は飛ばしました: {', '.join(empty)}")

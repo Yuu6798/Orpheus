@@ -9,8 +9,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .dance.cues import smoothstep
+from .typesetting import graphemes, vertical_letters
 
+UNITS = ("char", "grapheme", "vertical")
+SIDE_ADVANCE = .62      # 横倒しの欧文 1 字の送り（字の大きさ比）
 MODES = ("float", "rain", "surge", "breath", "impact", "spark", "split", "tune", "echo")
+
+# 縦書きの (右, 下, 回す角度)。字の大きさ比。句読点は 1 マスの右上に置く
+_VERTICAL = {"turn": (0, 0, -90), "side": (0, 0, -90), "corner": (.32, -.32, 0), "small": (.08, -.08, 0)}
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,17 +57,26 @@ class LyricMotion:
     x, y は行の中心。vertical は上から下、angle は横組みの基線と各文字の傾き。
     arc は行の中央から端へ向かう二次曲線の下がり幅。lead は出を早める秒数。
     stop は描画の最終時刻。impact と echo は beat_origin を起点に拍で弾む。
+    units は字の分け方。char（既定）は 1 コードポイント、grapheme は結合文字・絵文字のつながりを 1 字に数える。
+    vertical は grapheme に加えて 2 桁の数字と !? を 1 字（縦中横）に数え、vertical=True のとき括弧や長音を回し、
+    句読点を右上へ寄せ、欧文の語を横に倒す。glyphs・size の数もこの分け方に合わせる。
     """
 
     def __init__(
         self, text: str, glyphs: Sequence[float], stop: float, x: float, y: float,
         size: float | Sequence[float], *, mode: str = "float", angle: float = 0,
         vertical: bool = False, spacing: float = 1, arc: float = 0, lead: float = 0,
-        bpm: float = 120, beat_origin: float = 0, trail: bool = True,
+        bpm: float = 120, beat_origin: float = 0, trail: bool = True, units: str = "char",
     ):
         if not isinstance(text, str) or not text.strip():
             raise ValueError("text には空白以外の文字が必要です")
-        self.text = "".join(text.split())
+        if units not in UNITS:
+            raise ValueError(f"units は {', '.join(UNITS)} のいずれかを指定してください")
+        letters = vertical_letters(text) if units == "vertical" else []
+        self._kinds = tuple(u.kind for u in letters if u.kind != "space")
+        self.text: str | tuple[str, ...] = (
+            "".join(text.split()) if units == "char" else tuple(u.text for u in letters if u.kind != "space") if units == "vertical"
+            else tuple(g for g in graphemes(text) if not g.isspace()))
         n = len(self.text)
         self.glyphs = _series("glyphs", glyphs, n)
         self.stop = _number("stop", stop)
@@ -90,12 +105,15 @@ class LyricMotion:
         spacing = _number("spacing", spacing)
         if spacing <= 0 or min(self.sizes) <= 0:
             raise ValueError("size と spacing は正の値を指定してください")
-        self._half = sum(self.sizes) * spacing / 2
+        widths = self.sizes
+        if vertical and self._kinds:
+            widths = tuple(s * (SIDE_ADVANCE if kind == "side" else 1) for s, kind in zip(self.sizes, self._kinds))
+        self._half = sum(widths) * spacing / 2
         if not math.isfinite(self._half) or self._half == 0:
             raise ValueError("size と spacing による行幅が範囲外です")
         offsets = []
         advance = 0.0
-        for width in self.sizes:
+        for width in widths:
             offsets.append((advance + width / 2) * spacing - self._half)
             advance += width
         self._offsets = tuple(offsets)
@@ -172,6 +190,10 @@ class LyricMotion:
                 x += .24 * width * amount
             elif self.mode == "echo":
                 scale = 1 + .25 * decay + .04 * pulse - amount * .36
+
+            if self.vertical and self._kinds:
+                dx, dy, turn = _VERTICAL.get(self._kinds[i], (0, 0, 0))
+                x, y, angle = x + dx * width, y + dy * width, angle + turn
 
             opacity = smoothstep((age + .135) / .13) * (1 - leave)
             size = width * scale

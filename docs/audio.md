@@ -133,6 +133,10 @@ uv run mv audio structure song.wav [--grid song.grid.json] [--out FILE] [--force
 ```
 
 `mv story analyze` の構造の解析（和音・区間の変わり目・似た区間）を音源 1 本から使えるようにし、調の推定を足したもの（実験的。すべて推定）。
+プロジェクトの拍を使って大きな区切りだけを探すときは `mv analyze PROJECT --structure`（[手順書](runbook.md)。記録は `beat-structure/0.1`）を使う。
+2 つは測り方が違う。正解の分かる合成の 1 曲（56 秒。区切りは 16・32・48 秒）では、拍を使う方が 3 つとも当て、`mv audio structure` は 48 秒だけを当てて、
+和音の変わり目での細かい区切りを多く出した。実曲での比較はしていない。
+
 記録は `audio-structure/0.1`（既定は `<名前>.structure.json`）。
 
 - 調: 音名の強さの平均と、Krumhansl・Kessler の長短の表との相関がいちばん高い調。2 番目の候補と差（`margin`。確率ではない）も書く。平行調や

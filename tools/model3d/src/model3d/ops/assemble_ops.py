@@ -1,12 +1,12 @@
 """まとめ: 描いたコマ（f<T>.png）と曲の音を、1 本の動画（H.264・BT.709・AAC）にする（ffmpeg で）。"""
 import hashlib
 import re
-import shutil
 import subprocess
 import time
 from fractions import Fraction
 from pathlib import Path
 
+from ..ffmpeg_tool import resolve
 from ..io import ToolError, atomic_json, resolve_path, sha256
 from . import StepResult, execution, finish_parameters, number, register
 from .parameter_schema import parameters
@@ -95,20 +95,16 @@ def consecutive(Ts, where):
 
 
 def find_ffmpeg(parameters, context):
-    """ffmpeg の実行ファイル: パラメーター ffmpeg → --tool ffmpeg=PATH → imageio-ffmpeg → PATH の順。"""
+    """ffmpeg の実行ファイル: パラメーター ffmpeg → --tool ffmpeg=PATH → 3 パッケージ共通の順（ffmpeg_tool）。"""
     chosen = parameters.get("ffmpeg") or (getattr(context, "tools", None) or {}).get("ffmpeg")
     if chosen:
         if not Path(chosen).is_file():
             raise ToolError(f"ffmpeg の実行ファイルがありません: {chosen}")
         return str(chosen)
-    try:
-        import imageio_ffmpeg
-        return imageio_ffmpeg.get_ffmpeg_exe()
-    except Exception:                                    # 入っていなければ PATH を探す
-        pass
-    found = shutil.which("ffmpeg")
+    found, reasons = resolve()
     if not found:
-        raise ToolError("render.assemble には ffmpeg が要ります（パラメーター ffmpeg か --tool ffmpeg=PATH）")
+        raise ToolError("使える ffmpeg がありません（パラメーター ffmpeg・--tool ffmpeg=PATH・環境変数 ORPHEUS_FFMPEG のどれかで"
+                        "指定できます）。" + " / ".join(reasons))
     return found
 
 
