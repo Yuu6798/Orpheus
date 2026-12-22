@@ -96,7 +96,7 @@ ffprobe は要りません（動画の検査も FFmpeg だけで行います）�
 ## 開発とテスト
 
 ```sh
-uv sync --locked --extra analysis --extra fx --extra model3d
+uv sync --locked --extra analysis --extra fx --extra model3d --extra japanese
 corepack pnpm install --frozen-lockfile
 uv run --no-sync ruff check
 uv run --no-sync ty check --error-on-warning

@@ -15,7 +15,7 @@ from fx_synth import run_cli  # noqa: E402
 from mv_pipeline.fx import camera, masks, points, sky  # noqa: E402
 from mv_pipeline.fx import spec as fxspec  # noqa: E402
 from mv_pipeline.fx.view import View  # noqa: E402
-from mv_pipeline.io import PipelineError, read_json, sha256  # noqa: E402
+from mv_pipeline.io import REPO, PipelineError, read_json, sha256  # noqa: E402
 
 W, H = 480, 320
 COLS, ROWS = 10, 8                     # 物を 1 つずつ置く升目（48×40 画素）。物どうしは 27 画素以上離れる
@@ -510,6 +510,8 @@ def test_missing_opencv_stops_like_the_other_fx_commands(tmp_path, monkeypatch):
     _, rings, _ = write_scene(tmp_path)
     plan = write_plan(tmp_path, plan_for(rings))
     monkeypatch.setitem(sys.modules, "cv2", None)
+    monkeypatch.delenv("UV_PROJECT_ENVIRONMENT", raising=False)
+    monkeypatch.setattr(sys, "prefix", str(REPO / ".venv"))
     code, _, err = run_cli("fx", "points", plan, "--out", tmp_path / "out")
     assert code == 1 and "--extra fx" in err and "opencv" in err and not (tmp_path / "out").exists()
 

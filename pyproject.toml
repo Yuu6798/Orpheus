@@ -73,6 +73,9 @@ markers = ["blender: runs an installed Blender executable in background mode"]
 # uv < 0.13.4 は emSign ECC Root CA - G3 を含む CA bundle を同梱する (GHSA-hq85-5cpj-mr62)。
 # 古い uv で lock や sync を回さないよう、ローカル実行でも強制する。
 required-version = ">=0.13.5"
+# 公開から 7 日未満の版を、推移依存も含めて解決に使わない（Dependabot の cooldown と同じ日数）。
+# 急ぐ修正版だけは exclude-newer-package = { 名前 = false } を一時的に足す。手順は docs/dependencies.md。
+exclude-newer = "7 days"
 
 [tool.uv.sources]
 # tools/model3d はパス依存（editable）。workspace member にすると `uv sync --extra analysis …` が member にも extra を求めて止まる。
