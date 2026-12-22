@@ -377,7 +377,7 @@ def estimate_glyphs(line):
 def _write_cues(doc, options):
     rows = []
     for line in doc["lines"]:
-        row = {**_own(line, "cues"), **_pick(line, "text", "mora", "glyphs")}
+        row = {**_own(line, "cues"), **_pick(line, "text", "section", "track", "mora", "glyphs")}
         if "glyphs" not in row and options.get("estimate_glyphs"):
             row["glyphs"] = estimate_glyphs(line)
         require("glyphs" in row or row.get("mora"),
