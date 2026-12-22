@@ -121,7 +121,7 @@ uv run model3d ops render.stage
 | 分冊 | 操作名・手順 |
 |---|---|
 | [レシピの準備と実行](model3d/guide.md) | `blender.run_script`、`external.run`、`model3d.plan`、`model3d.run`、`workflow.character_3d` |
-| [メッシュと部品](model3d/mesh.md) | `check.continuity`、`check.penetration`、`check.structure`、`check.uv_stretch`、`collision.push_out`、`mesh.export_obj`、`mesh.extract_region`、`mesh.extrude_profile`、`mesh.fill_holes`、`mesh.import`、`mesh.import_parts`、`mesh.list_parts`、`mesh.smooth_normals`、`mesh.smooth_part_normals`、`mesh.transfer_parts`、`mesh.transform`、`mesh.weld` |
+| [メッシュと部品](model3d/mesh.md) | `check.continuity`、`check.penetration`、`check.structure`、`check.uv_stretch`、`collision.push_out`、`mesh.correspond`、`mesh.export_obj`、`mesh.extract_region`、`mesh.extrude_profile`、`mesh.fill_holes`、`mesh.import`、`mesh.import_parts`、`mesh.list_parts`、`mesh.smooth_normals`、`mesh.smooth_part_normals`、`mesh.transfer`、`mesh.transfer_parts`、`mesh.transform`、`mesh.weld` |
 | [テクスチャと投影](model3d/textures.md) | `texture.apply_to_blend`、`texture.draw_mask`、`texture.extract_glb`、`texture.project_reference`、`texture.render_view`、`texture.view_parts` |
 | [初期モデルと外部ツール](model3d/setup.md) | `generate.initial_model`、`generate.inspect_initial_model`、`generate.prepare_reference`、`scene.gather` |
 | [キャラクターの組み立て](model3d/character.md) | `check.assembly`、`check.body_image`、`check.candidate`、`check.face_image`、`check.illustration`、`check.three_view`、`model.neck_junction`、`texture.face_length`、`vrm.color_factor`、`vrm.materials_mtoon`、`vrm.mtoon_params` |

@@ -12,6 +12,8 @@
 | `mesh.import_parts` | parts [, normals] → mesh | 部品ごとの配列を持つ npz（`names` と、i 番目の部品の `co{i}`・`f{i}`・`uv{i}`。法線は別の npz の `n{i}`）から `part` の部品を読む。法線は `x_normals`（部品の順で対応させる）、名前は部品の名前。形・整数・有限を確かめ、読めないファイルを名指す。pickle の入った配列は読まない |
 | `mesh.list_parts` | parts [, normals] → report | 部品ごとの npz の部品の一覧（[部品の一覧と uv の伸び](#部品の一覧と-uv-の伸び)）: 名前・頂点と面と三角形の数・面の角の数・範囲・uv の範囲。normals を渡すと、部品ごとに法線があるか・形が合うかも見る。見つけたこと（非有限の頂点・uv・法線、無い頂点を指す面、形の合わない uv や法線、どの部品にも当たらない法線）があれば要確認。CLI は `model3d mesh parts` |
 | `mesh.transfer_parts` | source, target → labels [, mesh, report] | 移し先の面ごとに、重心がいちばん近い移し元の面の部品を付ける（[部位のラベルを移す](#部位のラベルを移す)）。移し元は部品ごとの npz か parts のあるメッシュ、移し先は 1 つのメッシュの npz（`co`・`faces`）かメッシュ。labels は `names` と面ごとの番号の npz。`max_distance` より遠い面は付けずに要確認。最近傍は numpy だけで探す |
+| `mesh.correspond` | source, target → map [, report] | 面の割り方や形が違う 2 つのメッシュの対応（`model3d-correspondence/0.1`）を、役割（部品の組）と目印で絞って作る（[別の形のメッシュへ移す](#別の形のメッシュへ移すmeshcorrespondmeshtransfer)） |
+| `mesh.transfer` | map, donor, receiver [, rig, shape] → rig / mesh / shape [, report] | その対応で、ウェイト・UV・形の動き（表情や補正の形）を receiver へ移す。値の届かない頂点は決めずに要確認 |
 | `mesh.extrude_profile` | profile（`{"points": [[x, y], …]}`）→ mesh | 厳密に凸で反時計回りの断面を `height` だけ押し出す。`twist_deg` か `twist_rad`、`steps`、`offset`。高さが負なら先に断面の有向辺を反転する。ねじり 0 なら 1 段。[独立照合の条件](verification.md#実素材による独立照合の確認2026-11-27)を参照。 |
 | `mesh.weld` | mesh [, rig] → mesh [, mapping, rig] | `distance` 以内の頂点を結合（`selection` か工程の `select`・`center: mean|first`）。退化面と包含面を除く（結合に関わった面と隣接面のみ）。uv・頂点色・法線（`x_normals`。長さは 1 に戻す）も同じ規則でまとめる。mapping は旧→新頂点番号、旧→新面番号（`face_old_to_new`。消えた面は -1）、双方の topology と部品の名前（`source_name`・`target_name`）。rig は入出力を対で指定し、同じ mean / first 規則でウェイトを移す |
 | `mesh.transform` | mesh → mesh | `to_units`（m / cm / mm の換算）→ `to_axes`（`{"up", "forward"}` の約束の換算）→ `scale` → `rotate_z_deg` → `translate`。頂点の法線（`x_normals`）も同じ向きへ回す。[面領域の指定](guide.md#面領域部位分けの無いメッシュの役割)、[実行計画](guide.md#実行前に工程を確認するmodel3d-plan)を参照。 |
@@ -196,3 +198,39 @@ rig のない結合も従来どおり使えるが、メッシュとリグの整�
   - 試作のラベル（`seg_labels.npy`）と、全部の面で同じだった。重心の距離は中央値 0.0707 mm・最大 0.079 mm で、試作の記録と同じ。
   - 最近傍の番号と距離は、試作が使った cKDTree と、全部の面でビット単位まで同じだった。
   - 約 19 秒（cKDTree は 1 秒ほど）。一対一にならない面が 54 面あり、2 面が隣の部品へ移る（試作と同じ。2 つの版は、それぞれの読み込みで別々に位置を合わせたので、0.07 mm ほどずれているため）。
+
+## 別の形のメッシュへ移す（`mesh.correspond`・`mesh.transfer`）
+
+面の割り方を作り直したメッシュや、別のキャラの服へ、ウェイト・UV・表情の形を移すための 2 つの工程。`mesh.transfer_parts` は同じ座標の別の版にラベルを付けるだけで、値は移さない。
+
+```json
+{"id": "map", "operation": "mesh.correspond", "inputs": {"source": "$inputs.new_body", "target": "$inputs.old_body"},
+ "parameters": {"roles": [{"name": "体", "source": ["body"], "target": ["Body"]}, {"name": "左袖", "source": ["sleeve_l"], "target": ["Sleeve_L"], "align": "similarity"}],
+                "landmarks": [{"role": "左袖", "source": [0.2, 0, 1.3], "target": [0.21, 0, 1.28]}, …], "max_distance": 0.02},
+ "outputs": {"map": "map.json", "report": "map_report.json"}},
+{"id": "move", "operation": "mesh.transfer",
+ "inputs": {"map": "$steps.map.map", "donor": "$inputs.old_body", "receiver": "$inputs.new_body", "rig": "$inputs.old_rig"},
+ "outputs": {"rig": "rig.json", "report": "move.json"}}
+```
+
+**対応を作る**（`mesh.correspond`）:
+- `source` の頂点ごとに、`target` の面の上のいちばん近い位置（三角形と重心座標）を探す。**値を受け取るメッシュを `source` にする**と、どの頂点も値を 1 つ読める。
+- 相手は、同じ役割の中だけで探す。`roles` を省くと、同じ名前の `parts` を 1 組ずつ役割にする。部品を挙げない役割（全体どうし）は、目印があるときだけ使える。どちらも無ければ止める（近いだけの対応は作らない）。
+- 重ね方（`align`。役割ごとに変えられる）: `none`（同じ座標にある。既定）、`bounds`（役割の範囲の箱を軸ごとにそろえる）、`similarity`（目印 3 組以上。回転・一様な拡大・移動）、`affine`（目印 4 組以上。裏返しになる組は止める）。重ねたあとの目印のずれは報告の `alignment` に残る。
+- 向きが `max_normal_deg`（既定 90 度）より違う面は選ばない（裏地や、反対側の面を拾わないため）。`max_distance` より遠い頂点は対応を付けない。
+- `ambiguity`（0〜1）は、選んだ面までの距離 ÷ 別の島か反対を向いた面までの距離。1 に近いほど取り違えやすい（10 倍より遠い面は見ないので 0）。`max_ambiguity`（既定 0.9）を超えた頂点と、対応の無い頂点は、数えて要確認にする。
+- 面の番号は、三角形に分けた後の番号（`Mesh.triangles()`）。
+
+**移す**（`mesh.transfer`）:
+- `rig`: donor に結び付いた `model3d-rig/0.1` のウェイト。頂点ごとに重い `bones_per_vertex`（既定 4）本を残して合計 1 にする。骨は変えない。
+- `mesh`: donor の uv を付けた receiver。uv の継ぎ目をまたぐ三角形では絵が伸びる（継ぎ目は作り直さない）。
+- `shape`: donor と同じ並びで形だけ変えたメッシュ（表情・補正の形）の動きを、役割ごとの重ね方で向きと大きさを直して receiver に足したメッシュ。
+- 対応は 2 つのメッシュの面の割り方（ハッシュ）に結び付く。違えば止める。donor が `source` の側の対応も使えるが、値を三角形の角へ配るだけなので、細かい receiver では届かない頂点が残る。
+- 値の届かない頂点は決めずに残し、要確認にする（`allow_missing: true` で、数を残したまま通す）。
+
+**限界**: 形が大きく違うもの（開いた手と握った手、長い袖と短い袖）を、目印なしに合わせることはできない。関節のまわりは、近い面から取ったウェイトがそのまま正しいとは限らないので、曲げて見る（`check.animation`・`check.contacts`）。
+
+**確かめたこと**（合成の形だけ。Blender なし）:
+- 最近傍は、使える面と距離の上限を付けた 900 点 × 700 三角形で、総当たりと番号まで同じ。1 万頂点と 3.8 万三角形で約 3 秒。
+- 24 × 40 に割った筒から 17 × 23 に割った筒へ移したウェイトの差は 0.06 未満。70° 回して 1.7 倍にした写しは、目印 4 組で 1e-9 以内に重なり、こぶの動きも同じ向きと大きさで移った。
+- 体に食い込むほど近い袖でも、役割の外の面は選ばなかった。2 mm 離れた裏地では、位置が裏地に近くても外を向いた面を選び、まぎらわしいと報告した。

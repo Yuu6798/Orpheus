@@ -1765,6 +1765,27 @@
     },
     {
       "ids": [
+        "model3d.mesh.correspond"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "役割（部品の組）と目印で相手を絞り、向きの合う面の上のいちばん近い位置を頂点ごとに探して、距離と曖昧さと一緒に残す。",
+      "evidence": [
+        {
+          "path": "docs/model3d/mesh.md",
+          "section": "別の形のメッシュへ移す（`mesh.correspond`・`mesh.transfer`）",
+          "summary": "2026-12-23、合成の筒・袖・裏地で、総当たりと同じ答え、役割の外の面を選ばないこと、回して拡大した写しが目印で重なることを確認。"
+        }
+      ],
+      "limitations": [
+        "大きく違う形は目印が要る。左右・裏表の取り違えは、役割の分け方と目印に頼る。"
+      ],
+      "promotion_criteria": [
+        "実キャラクターの作り直したメッシュで、曲げた姿勢まで見て、対応の誤りを数える。"
+      ]
+    },
+    {
+      "ids": [
         "model3d.mesh.export_obj"
       ],
       "maturity": "verified",
@@ -1972,6 +1993,27 @@
       "limitations": [],
       "promotion_criteria": [
         "stable への条件: 確認範囲を明記した上で、入出力・設定の互換方針、対応環境、変更時の移行方法を固定し、正式契約として承認する。"
+      ]
+    },
+    {
+      "ids": [
+        "model3d.mesh.transfer"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "対応の表で donor のウェイト・uv・形の動きを receiver の頂点へ移し、届かない頂点を決めずに報告する。",
+      "evidence": [
+        {
+          "path": "docs/model3d/mesh.md",
+          "section": "別の形のメッシュへ移す（`mesh.correspond`・`mesh.transfer`）",
+          "summary": "2026-12-23、割り方の違う合成の筒でウェイトの差 0.06 未満、uv は高さと一致、形の動きは回転と拡大を直して一致。"
+        }
+      ],
+      "limitations": [
+        "uv の継ぎ目は作り直さない。関節のまわりのウェイトの正しさは、曲げて見る。"
+      ],
+      "promotion_criteria": [
+        "実キャラクターの服へ移したウェイトを、手で直したものと姿勢ごとに比べる。"
       ]
     },
     {
