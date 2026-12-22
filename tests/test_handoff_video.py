@@ -94,6 +94,26 @@ def test_send_guard(tmp_path):
         handoff_video.run_job(_job(tmp_path), adapter)
 
 
+def test_whole_seconds_are_one_request_however_they_are_written(tmp_path):
+    spec = importlib.util.spec_from_file_location("video_gemini_omni", REPO / "scripts" / "video_gemini_omni.py")
+    omni = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(omni)
+    path, _, digest = handoff_video.write_packet(_job(tmp_path, duration_s=5))
+    before = path.read_bytes()
+    path, request, again = handoff_video.write_packet(_job(tmp_path, duration_s=5.0))
+    assert again == digest and path.read_bytes() == before and not (path.parent / "history").exists()     # 課金済みの結果を使い回せる
+    dry = lambda: omni.run_packet(path, path.parent / "result.json", path.parent / "outputs", dry_run=True)  # noqa: E731
+    first = dry()
+    request["settings"]["duration_s"] = 5.0                       # 前の版が書いた束や、手で書いた束
+    path.write_text(json.dumps(request), encoding="utf-8")
+    assert '"duration_s": 5.0' in path.read_text(encoding="utf-8")
+    assert dry()["request_sha256"] == first["request_sha256"] and dry()["response_format"]["duration"] == "5s"
+    path, request, _ = handoff_video.write_packet(_job(tmp_path, duration_s=5.5))
+    assert request["settings"]["duration_s"] == 5.5
+    with pytest.raises(ValueError, match="5.5s"):
+        dry()
+
+
 def test_omni_adapter_reads_the_packet_and_resumes(tmp_path):
     spec = importlib.util.spec_from_file_location("video_gemini_omni", REPO / "scripts" / "video_gemini_omni.py")
     omni = importlib.util.module_from_spec(spec)

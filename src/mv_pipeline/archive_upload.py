@@ -114,8 +114,11 @@ def _put(session, content_range, body):
 def _send_file(path: Path, size: int, session, open_session, save, arrived, chunk: int):
     """1 ファイルを送り終えるまで続ける。session があれば、受け取られた位置を問い合わせて再開する。
 
-    セッションが無くなっていたら、完了の返事だけを受け取り損ねたのかもしれないので、初めから送る前に arrived で確かめる。"""
+    セッションが無くなっていたら、完了の返事だけを受け取り損ねたのかもしれないので、初めから送る前に arrived で確かめる。
+    失敗の回数を戻すのは、これまでの最大（best）より先まで受け取られたときだけ。位置が後ろへ戻ったら、Drive の言う所から送り直し、
+    1 回の失敗に数える。"""
     offset = None if session else 0
+    known, best = offset, 0                  # Drive が最後に答えた位置（まだ聞いていなければ None）と、その最大
     tries, restarts = 0, 0
     if not session:
         session = open_session()
@@ -147,14 +150,16 @@ def _send_file(path: Path, size: int, session, open_session, save, arrived, chun
                 require(restarts <= 3, f"Drive のアップロードを始め直せません {path.name}")
                 session = open_session()
                 save(session)
-                offset = 0
+                offset = known = best = 0
                 continue
-            if offset is not None and position <= offset:
-                tries += 1
+            if known is None:                # 前の実行の続き。初めて聞いた位置は、進んだのではない
+                best = position
+            elif position > best:
+                best, tries = position, 0
+            elif position < known or (offset is not None and position == known):
+                tries += 1                   # 後ろへ戻ったか、送ったのに進まない（問い合わせで同じ位置なら、失敗のときに数えてある）
                 _pause(tries, _Retry())
-            else:
-                tries = 0
-            offset = position
+            offset = known = position
 
 
 def _bundle_files(folder: Path) -> tuple[dict, str]:
@@ -247,7 +252,7 @@ def _download(item, target: Path):
     if os.path.lexists(partial):
         plain(partial)
     url = f"{drive.API}/drive/v3/files/{item['id']}?" + urlencode({"alt": "media", "supportsAllDrives": "true"})
-    tries = 0
+    tries, best = 0, partial.stat().st_size if partial.exists() else 0
     while True:
         have = partial.stat().st_size if partial.exists() else 0
         if have > size:
@@ -258,8 +263,9 @@ def _download(item, target: Path):
         try:
             _receive(url, partial, have, size)
         except _Retry as retry:
-            grown = partial.exists() and partial.stat().st_size > have
-            tries = 1 if grown else tries + 1
+            # Range を無視した返答は初めから書き直すので、前回より増えただけでは進んだと数えない
+            got = partial.stat().st_size if partial.exists() else 0
+            tries, best = (1, got) if got > best else (tries + 1, best)
             _pause(tries, retry)
     if sha256(partial) != expected:
         partial.unlink()
