@@ -10,6 +10,9 @@ back = 人物の後ろの大きな字（フック）、band = 上の帯の字。
 words の row で行を縦に積める。全 row を同じ大きさにし、箱の幅と高さに収まる最大の大きさにする。row の頭の空白は詰める。
 
 字は箱に収まるように縮める。描いた字のインクの範囲（box_px）を timeline.json に残す。
+
+書いたときだけ効く追加（書かなければ描画は以前と同じ）: style.wrap は箱に収まらない行を禁則を守って折り返す。style.wipe は語の色を
+t から end まで左から右へ流す。words の ruby は語の上に小さく付ける。
 """
 import math
 from dataclasses import dataclass
@@ -21,11 +24,14 @@ from PIL import Image, ImageDraw, ImageFont
 from ..fx import timeline
 from ..fx.color import color_to_linear
 from ..io import PipelineError
+from ..typesetting import break_lines, require_script
 
 BASE_WIDTH = 1080.0   # size_px・stroke_px・rise_px・radius_px・MIN_FONT_PX は幅 1080 の画面での値
 MIN_FONT_PX = 8
 OVERFLOW_SLACK_PX = 2 # 箱からこれ以上はみ出したら「収まらない」とする
 STAGGER = ("left", "center", "right")
+RUBY_EM = 0.4         # ルビの大きさ（本文比）
+RUBY_GAP_EM = 0.06    # 本文とルビの間
 
 
 @dataclass
@@ -40,6 +46,7 @@ class Run:
     appear: float = 0.0         # 見え始める時刻
     glow: object = None         # ぼかした字。float32。fill より glow_pad だけ大きい
     glow_pad: int = 0
+    wipe: object = None         # 色を流す (始まり, 終わり, 左の列, 右の列)
 
 
 @dataclass
@@ -120,13 +127,14 @@ def _block_height(font, rows, stroke, pitch):
     return max(number * pitch + ink[3] for number, ink in enumerate(inks)) - min(number * pitch + ink[1] for number, ink in enumerate(inks))
 
 
-def _fit(fonts, name, resolve, rows, pixels, box_w, box_h, stroke, minimum, gap_em):
+def _fit(fonts, name, resolve, rows, pixels, box_w, box_h, stroke, minimum, gap_em, ruby=False):
     """全 row が箱に収まる最大のフォント（size_px から 5% ずつ縮める）。minimum まで縮めても収まらなければ minimum のフォントを返す。"""
     while True:
         font = _font(fonts, name, resolve, pixels)
         sizes = [font.getbbox(text, stroke_width=stroke) for text in rows]
-        tall = max(y1 - y0 for _, y0, _, y1 in sizes)
-        block = sizes[0][3] - sizes[0][1] if len(rows) == 1 else _block_height(font, rows, stroke, tall + gap_em * pixels)
+        extra = (RUBY_EM + RUBY_GAP_EM) * pixels if ruby else 0     # どの row も同じ間隔で積む
+        tall = max(y1 - y0 for _, y0, _, y1 in sizes) + extra
+        block = sizes[0][3] - sizes[0][1] + extra if len(rows) == 1 else _block_height(font, rows, stroke, tall + gap_em * pixels)
         if (all(x1 - x0 <= box_w for x0, _, x1, _ in sizes) and block <= box_h) or pixels <= minimum:
             return font, tall, pixels
         pixels *= 0.95
@@ -155,6 +163,81 @@ def _grouped(item):
     return grouped
 
 
+def _wrapped(item, style, fonts, resolve, pixels, box_w, box_h, stroke, minimum):
+    """収まらない行を箱に入る最大の大きさで折り返し、words の row を付けた行を返す。収まる行と小さすぎる行はそのまま。"""
+    ruby = any(word.get("ruby") for word in item["words"])
+    while pixels > minimum:
+        font = _font(fonts, style["font"], resolve, pixels)
+
+        def width(text):
+            box = font.getbbox(text, stroke_width=stroke)
+            return box[2] - box[0]
+
+        def tall(rows):
+            line = max(box[3] - box[1] for box in (font.getbbox(text, stroke_width=stroke) for text in rows))
+            line += (RUBY_EM + RUBY_GAP_EM) * pixels if ruby else 0
+            return len(rows) * line + (len(rows) - 1) * style["rows"]["gap_em"] * pixels
+
+        keep, position = [], 0
+        for word in item["words"]:
+            if word.get("ruby"):
+                keep.append((position, position + len(word["text"])))
+            position += len(word["text"])
+        try:
+            rows = break_lines(item["text"], width, box_w, prefer=style["wrap"], keep=keep)
+        except PipelineError:
+            rows = []
+        if rows and tall(rows) <= box_h:
+            break
+        pixels *= 0.95
+    else:
+        return item
+    if len(rows) == 1:
+        return item
+    starts, position = [], 0
+    for row in rows:
+        position = item["text"].index(row, position)
+        starts.append(position)
+        position += len(row)
+    words, position = [], 0
+    for word in item["words"] or [{"text": item["text"], "t": None, "accent": False, "color": None, "row": 0}]:
+        cuts = [0] + [s - position for s in starts[1:] if position < s < position + len(word["text"])] + [len(word["text"])]
+        for left, right in zip(cuts, cuts[1:]):
+            piece = {**word, "text": word["text"][left:right], "row": sum(s <= position + left for s in starts[1:])}
+            if word.get("end") is not None:      # 行をまたぐ語は、字数の比で流す時刻を分ける
+                span = (word["end"] - word["t"]) / len(word["text"])
+                piece.update(t=word["t"] + span * left, end=word["t"] + span * right)
+            words.append(piece)
+        position += len(word["text"])
+    return {**item, "words": words}
+
+
+def _ruby_run(fonts, name, resolve, pixels, run, word, top, stroke):
+    """語の上のルビ。色と見え始めは語に合わせる。"""
+    font = _font(fonts, name, resolve, pixels * RUBY_EM)
+    edge_px = max(1, round(stroke * 0.6)) if stroke else 0
+    left, up, right, down = font.getbbox(word["ruby"], anchor="ls", stroke_width=edge_px)
+    pad = edge_px + 2
+    size = right - left + 2 * pad, down - up + 2 * pad
+    fill = _mask(font, word["ruby"], *size, pad - left, pad - up)
+    edge = _mask(font, word["ruby"], *size, pad - left, pad - up, stroke=edge_px) if edge_px else None
+    ink = _ink_extent([run])
+    x = int(round((ink[0] + ink[2] - (right - left)) / 2)) - pad
+    y = int(round(top - RUBY_GAP_EM * pixels)) - (down - up) - pad
+    return Run(x, y, fill, edge, run.accent_at, run.accent, run.word, run.appear)
+
+
+def _flow(run, word, following, item):
+    """style.wipe の語の色を流す範囲。終わりが無い語は次の語の頭（最後は行の終わり）まで。"""
+    if run.accent_at is None:
+        return None
+    stop = word.get("end") or following or item["end"]
+    columns = np.flatnonzero(run.fill.max(axis=0) > 0.02)
+    if not len(columns) or stop <= run.accent_at:
+        return None
+    return run.accent_at, stop, int(columns[0]), int(columns[-1]) + 1
+
+
 def _row_runs(font, text, members, stroke, item, style, accent):
     """1 つの row を語ごとの Run に分ける。座標は baseline と行頭が (0, 0) の位置。"""
     ink = font.getbbox(text, anchor="ls", stroke_width=stroke)
@@ -176,6 +259,23 @@ def _row_runs(font, text, members, stroke, item, style, accent):
                             accent_at, color, index, appear))
             left = right
     return runs, ink
+
+
+def _decorate(row, members, item, style, fonts, resolve, pixels, stroke):
+    """書かれた wipe とルビだけを足す。"""
+    words = dict(members)
+    added = []
+    top = _ink_extent(row)[1]
+    for run in row:
+        word = words[run.word]
+        if style["wipe"]:
+            later = next((w["t"] for w in item["words"][run.word + 1:] if w["t"] is not None), None)
+            run.wipe = _flow(run, word, later, item)
+        if word.get("ruby"):
+            added.append(_ruby_run(fonts, style["font"], resolve, pixels, run, word, top, stroke))
+            if run.wipe is not None:
+                added[-1].wipe = _flow(added[-1], word, run.wipe[1], item)
+    return row + added
 
 
 def _align(row, count):
@@ -202,16 +302,23 @@ def layout(item, style, fonts, resolve, size):
     stroke = int(round(style["stroke_px"] * scale))
     x0, y0, x1, y1 = style["box"]
     box = (x0 * width, y0 * height, x1 * width, y1 * height)
+    require_script(item["text"], f"歌詞 {item['text']!r}", whole_line=not item["words"])
+    if style["wrap"]:
+        item = _wrapped(item, style, fonts, resolve, style["size_px"] * scale, box[2] - box[0], box[3] - box[1], stroke,
+                        MIN_FONT_PX * scale)
     grouped = _grouped(item)
+    ruby = any(word.get("ruby") for _, members in grouped for _, word in members)
     gap_em = style["rows"]["gap_em"] if len(grouped) > 1 else 0.0
     font, tall, pixels = _fit(fonts, style["font"], resolve, [text for text, _ in grouped], style["size_px"] * scale, box[2] - box[0],
-                              box[3] - box[1], stroke, MIN_FONT_PX * scale, gap_em)   # 最小も画面に比例させる（--scale の下見で、本番と同じ行が収まるように）
+                              box[3] - box[1], stroke, MIN_FONT_PX * scale, gap_em, ruby)   # 最小も画面に比例させる（--scale の下見で、本番と同じ行が収まるように）
     accent = color_to_linear(style["accent_color"])
     pitch = tall + gap_em * pixels
     block = len(grouped) * tall + (len(grouped) - 1) * gap_em * pixels     # 仮の位置。最後にインクの範囲で箱の中央へ合わせ直す
     runs, rows = [], []
     for number, (text, members) in enumerate(grouped):
         row, ink = _row_runs(font, text, members, stroke, item, style, accent)
+        if style["wipe"] or ruby:
+            row = _decorate(row, members, item, style, fonts, resolve, pixels, stroke)
         align = _align(number, style["rows"]["align"])
         origin_x = int(round(_target(align, box, ink) - (ink[0] + ink[2]) / 2))
         if len(grouped) == 1:
@@ -308,6 +415,13 @@ def draw(canvas, line, t, dt, coverage=None):
             _add(canvas, *_moved(run.glow, run.x - run.glow_pad, run.y - run.glow_pad, move), line.glow * np.float32(strength))
         if run.stroke is not None:
             _blit(canvas, *_moved(run.stroke * strength, run.x, run.y, move), line.edge, coverage)
+        if run.wipe is not None and run.wipe[0] <= t < run.wipe[1]:
+            begin, stop, left, right = run.wipe
+            edge = left + (right - left) * (t - begin) / (stop - begin)
+            sung = np.clip(edge - np.arange(run.fill.shape[1], dtype=np.float32), 0.0, 1.0)
+            for part, color in ((1.0 - sung, line.base), (sung, run.accent)):
+                _blit(canvas, *_moved(run.fill * part * strength, run.x, run.y, move), color, coverage)
+            continue
         color = run.accent if run.accent_at is not None and t >= run.accent_at else line.base
         _blit(canvas, *_moved(run.fill * strength, run.x, run.y, move), color, coverage)
 
