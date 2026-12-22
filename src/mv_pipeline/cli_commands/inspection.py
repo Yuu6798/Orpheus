@@ -11,7 +11,15 @@ def _inspect_parser(commands):
     cuts = sub.add_parser("cuts", help="find hard cut candidates and middle frames, dimensions and color tags in a constant-rate video")
     cuts.add_argument("video", type=Path)
     cuts.add_argument("--out", type=Path, help="write JSON for sheet --cuts and inspect init --cuts (default: stdout)")
-    cuts.add_argument("--threshold", type=float, default=0.16, help="mean absolute RGB change in (0,1] (default 0.16)")
+    cuts.add_argument("--method", choices=["difference", "context"], default="difference",
+                      help="difference: neighbouring frames only (default). context: compare with the frames around, find crossfades and dips to "
+                           "black, and skip flashes and pans (measured on synthetic clips; check the list by eye)")
+    cuts.add_argument("--threshold", type=float, help="difference: mean absolute RGB change in (0,1] (default 0.16)")
+    cuts.add_argument("--max-fade", type=float, help="context: longest crossfade in seconds (default 2)")
+    cuts.add_argument("--variable-rate", action="store_true",
+                      help="accept a video with uneven frame times and write each frame's own time (fps becomes the average)")
+    cuts.add_argument("--truth", type=Path, help="known boundaries (inspect-cuts-truth/0.1): also count found, missed and extra candidates")
+    cuts.add_argument("--tolerance", type=int, default=0, help="frames allowed on both sides of a known boundary (default 0)")
     cuts.add_argument("--min-frames", type=int, default=1, help="minimum frames on each side of a cut (default 1)")
     init = sub.add_parser("init", help="write inspect.json (inspect/0.1) for one video: intended cuts, design sheets and the "
                                        "cut-out. Reads the video only; run check next")
@@ -43,6 +51,8 @@ def _inspect_parser(commands):
     check.add_argument("--quiet", action="store_true", help="do not report progress on stderr")
     demo = sub.add_parser("demo", help="write a synthetic clip with known anomalies, a design sheet and inspect.json")
     demo.add_argument("dir", type=Path)
+    demo.add_argument("--cuts", action="store_true", help="write a cut-detection clip with known boundaries (cuts_truth.json) instead")
+    demo.add_argument("--seed", type=int, default=0, help="with --cuts: which synthetic edit to draw (default 0)")
     demo.add_argument("--width", type=int, default=216)
     demo.add_argument("--height", type=int, default=384)
     demo.add_argument("--fps", type=int, default=24)
@@ -84,11 +94,15 @@ def inspect_command(args):
         return _init(args)
     if args.inspect_command == "cuts":
         from ..inspection import cuts
-        return cuts.run(args.video, args.out, threshold=args.threshold, min_frames=args.min_frames)
+        return cuts.run(args.video, args.out, args.truth, args.tolerance, threshold=args.threshold, min_frames=args.min_frames,
+                        method=args.method, max_fade_s=args.max_fade, variable=args.variable_rate)
     if args.inspect_command == "recall":
         return _recall(args)
     _require_fx()
     if args.inspect_command == "demo":
+        if args.cuts:
+            from ..inspection import cut_demo
+            return cut_demo.create(args.dir, args.seed)
         from ..inspection import demo
         return demo.create(args.dir, args.width, args.height, args.fps, args.duration)
     from ..inspection import run
