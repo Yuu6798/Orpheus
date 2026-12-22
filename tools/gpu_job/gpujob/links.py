@@ -7,6 +7,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from .agent import MARK, JobError, digest_of, require
@@ -125,7 +126,9 @@ class SshLink(Link):
             pass
         done = self.ssh(f"umask 077 && mkdir -p {shlex.quote(self.root + '/incoming')}")
         require(done.returncode == 0, "実行先に作業場所を作れません")
-        self.send(Path(__file__).parent, ["agent.py"], "")
+        with tempfile.TemporaryDirectory(prefix="gpujob-") as folder:
+            (Path(folder) / "agent.py").write_bytes(agent_bytes())
+            self.send(folder, ["agent.py"], "")
         self.send(bundle.folder, ["manifest.json"], "")
         self.call("init", tag=tag)
 

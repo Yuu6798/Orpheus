@@ -359,15 +359,39 @@ class Driver:
     def secrets(self):
         return secret_values(self.contract["secret_env"])
 
+    def remote_move(self, command, leg, limit):
+        """実行先に物置きとやり取りさせる。長くかかるので、返事を待つ間も停止の指示を見る。
+
+        指示が来たら待つのをやめる。実行先の側は、このあとの停止の指示か期限で自分から転送をやめる。
+        """
+        left, link, got = self.remaining(limit), self.link, []
+
+        def work():
+            try:
+                got.append((link.call(command, {"leg": leg, "secrets": self.secrets()}, left, limit=round(left, 1)), None))
+            except Exception as exc:
+                got.append((None, exc))
+
+        thread = threading.Thread(target=work, daemon=True)
+        thread.start()
+        while thread.is_alive():
+            thread.join(1)
+            if thread.is_alive():
+                self.check()
+        reply, error = got[0]
+        if error:
+            raise error
+        return reply
+
     def upload(self, limit):
         """実行先が持っていない断片だけを送る。途中で切れても、届いた断片は送り直さない。"""
         rows, total = self.bundle.doc["parts"], self.bundle.doc["bytes"]
         if self.relay and "input" in self.relay.pairs:
             up, down = self.relay.pair("input", self.bundle, self.tag, len(rows))
             say(f"[転送] 入力 {total} バイトを物置きへ")
-            move_all(up, rows, self.bundle.parts, None, True, sent=self.run_dir / "input-sent.json")
-            self.steady(lambda: self.link.call("fetch", {"leg": down, "secrets": self.secrets()}, self.remaining(limit)),
-                        limit, "物置きからの受け取り")
+            move_all(up, rows, self.bundle.parts, None, True, sent=self.run_dir / "input-sent.json",
+                     limit=limit, check=self.check)
+            self.steady(lambda: self.remote_move("fetch", down, limit), limit, "物置きからの受け取り")
         shown = None
         while True:
             left = self.steady(lambda: self.link.call("have", expect=self.bundle.digest, timeout=self.remaining(limit)),
@@ -429,9 +453,8 @@ class Driver:
         rows = result["parts"]
         if self.relay and "output" in self.relay.pairs:
             up, down = self.relay.pair("output", self.bundle, self.tag, len(rows))
-            self.steady(lambda: self.link.call("push", {"leg": up, "secrets": self.secrets()}, self.remaining(limit)),
-                        limit, "物置きへの送り出し")
-            move_all(down, rows, incoming, ready, False)
+            self.steady(lambda: self.remote_move("push", up, limit), limit, "物置きへの送り出し")
+            move_all(down, rows, incoming, ready, False, limit=limit, check=self.check)
         stuck = 0
         while True:
             left = missing(rows, incoming, ready)

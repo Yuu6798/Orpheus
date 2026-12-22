@@ -113,7 +113,10 @@ def model3d_receipt(path):
 
 
 def agent_bytes():
-    return Path(agent.__file__).read_bytes()
+    """実行先へ送る 1 ファイル。agent.py の processes の import を、その中身に置き換える。"""
+    head, rest = Path(agent.__file__).read_text(encoding="utf-8").split("if __package__:\n", 1)
+    tail = rest.split("    from processes import ", 1)[1].split("\n", 1)[1]
+    return (head + Path(agent.__file__).with_name("processes.py").read_text(encoding="utf-8") + tail).encode()
 
 
 class Bundle:
