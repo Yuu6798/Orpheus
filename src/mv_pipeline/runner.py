@@ -1,53 +1,19 @@
-"""Single-project process lock and content-addressed stage journal."""
+"""Content-addressed stage journal for one project (the process lock is in locks.py)."""
 import hashlib
 import json
-import os
 import time
 import uuid
 from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, NoReturn, NotRequired, TypedDict, cast
 
 from .io import JsonReadError, atomic_json, input_error, read_json, safe_path, sha256
+from .locks import project_lock as project_lock  # （以前の名前。ここから読む所が多い）
 
 
 def now():
     return datetime.now(timezone.utc).isoformat()
-
-
-@contextmanager
-def project_lock(root):
-    root = Path(root)
-    root.mkdir(parents=True, exist_ok=True)
-    # The OS releases this lock even if the process is killed. Do not unlink it:
-    # unlinking allows two processes to lock different inodes at the same path.
-    with (root / ".lock").open("a+b") as stream:
-        stream.seek(0, 2)
-        if stream.tell() == 0:
-            stream.write(b"0")
-            stream.flush()
-        stream.seek(0)
-        try:
-            if os.name == "nt":
-                import msvcrt
-                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as error:
-            raise input_error("別の処理がこのプロジェクトを使用中です。終了を待ってからもう一度実行してください。", id="project_lock",
-                              kind="lock", status="blocked", path=root / ".lock",
-                              code="PROJECT_LOCKED", evidence={"project": str(root.resolve())}) from error
-        try:
-            yield
-        finally:
-            stream.seek(0)
-            if os.name == "nt":
-                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
 def cache_key(stage, inputs, settings=None):
@@ -139,6 +105,11 @@ class Runner:
         self.job: Job = read_job(self.path) if self.path.exists() else {
             "job_id": uuid.uuid4().hex, "input_hashes": {}, "stages": {}, "current_run_id": None,
         }
+        # Runner はプロジェクトのロックの中で作る。残っている running は、記録を閉じる前に止まった工程。
+        for stage in self.job["stages"].values():
+            if stage.get("status") == "running":
+                stage.update(status="failed", ended_at=now(),
+                             error="interrupted: 工程が終わる前に処理が止まりました（強制終了など）")
 
     def save(self):
         atomic_json(self.path, self.job)
@@ -159,7 +130,7 @@ class Runner:
         previous = self.job["stages"].get(name, {})
         outputs = previous.get("outputs", {})
         if (previous.get("key") == key
-                and previous.get("status") in {"succeeded", "running"}
+                and previous.get("status") == "succeeded"
                 and bool(outputs)
                 and all(safe_path(self.root, p).is_file() and sha256(safe_path(self.root, p)) == h for p, h in outputs.items())):
             if validate_output:

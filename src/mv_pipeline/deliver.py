@@ -58,7 +58,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import TypedDict
 
-from . import deliver_scripts, media, process
+from . import deliver_scripts, locks, media, process
 from .fx import probe
 from .io import PipelineError, atomic_json, read_json, run_captured, sha256
 from .io import same_file as _same_file  # 以前の名前
@@ -425,24 +425,66 @@ def _ssim(review, master):
     return float(found.group(1)) if found else None
 
 
+OWNER = "owner.json"
+
+
 def _publishing_dir(out):
     # 同じ出力を同時に差し替えない。長いファイル名をそのまま伸ばさない。
     key = hashlib.sha256(os.fsencode(out.name.casefold())).hexdigest()[:24]
     return out.parent / f".deliver-{key}.pending"
 
 
+def _recover(pending, out, record_path, entry):
+    """途中で止まった保存の残りを片付けて True。決められなければ何も変えずに False。
+
+    呼ぶ側が output_lock を持つので、同じ PC の同じロックを使う保存は動いていない。残した側がそれと同じと分かるときだけ直す。
+    """
+    try:
+        if read_json(pending / OWNER) != locks.output_domain():
+            return False
+        previous = pending / "previous.json"
+        if previous.is_file():
+            if not os.path.lexists(record_path):
+                os.replace(previous, record_path)                  # 前の記録をよけた直後に止まった
+            else:
+                current = sha256(out) if out.is_file() else None
+                if current is not None and current == read_json(record_path)[entry]["sha256"]:
+                    previous.unlink()                              # 動画も記録も新しいものに替わっていた
+                elif current is not None and current == read_json(previous)[entry]["sha256"]:
+                    os.replace(previous, record_path)              # 記録だけが新しくなっていた
+                else:
+                    return False
+        (pending / OWNER).unlink()
+        pending.rmdir()
+    except (OSError, PipelineError, ValueError, KeyError, TypeError):
+        return False
+    print(f"{out.name} の前の保存が途中で止まっていたので、残りを片付けて続けます。", file=sys.stderr)
+    return True
+
+
 def _publish(produced, out, force, record_path, record, entry):
     """検査と記録の作成を先に終え、動画は最後の 1 操作で置き換える。"""
+    with locks.output_lock(out):
+        return _publish_locked(produced, out, force, record_path, record, entry)
+
+
+def _publish_locked(produced, out, force, record_path, record, entry):
     dest = record[entry]
     pending = _publishing_dir(out)
     try:
-        pending.mkdir()
+        try:
+            pending.mkdir()
+        except FileExistsError:
+            if not _recover(pending, out, record_path, entry):
+                raise
+            pending.mkdir()
     except FileExistsError as exc:
         raise PipelineError(
             f"{out.name} は保存中か、前の保存が途中で止まりました。"
             f"処理中なら終了を待ってください。中断後は動画・記録と {pending} を保管し、別名で保存してください。"
         ) from exc
     try:
+        atomic_json(pending / OWNER, locks.output_domain())
         if os.path.lexists(record_path) and not (record_path.is_file() or record_path.is_symlink()):
             raise PipelineError(f"記録の保存先がファイルではありません。{record_path}")
         if out.is_file():
@@ -485,7 +527,9 @@ def _publish(produced, out, force, record_path, record, entry):
     finally:
         # 復元に失敗したときは、前の記録ごと残す。内容のある場所を削除しない。
         try:
-            pending.rmdir()
+            if not (pending / "previous.json").exists():
+                (pending / OWNER).unlink(missing_ok=True)
+                pending.rmdir()
         except OSError:
             pass
 

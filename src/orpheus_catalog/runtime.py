@@ -271,34 +271,32 @@ class RuntimeProbe:
             warnings.append(f"選択版 {selected['version']} は同梱版 {bundled['version']} と異なります。版差によって描画・解析の結果が変わる可能性があります")
         return {"bundled": bundled, "warnings": warnings}
 
-    def _renderer_binary(self, binary: str):
+    def _renderer_ffmpeg(self):
         # renderMedia starts its own FFmpeg even with ORPHEUS_FFMPEG set. Do not
         # substitute the shared Python-side selection for this prerequisite.
-        name = "remotion-ffmpeg" if binary == "ffmpeg" else "ffprobe"
-        title = "FFmpeg" if binary == "ffmpeg" else "FFprobe"
+        name = "remotion-ffmpeg"
         if not self.active:
-            return check_result(name, "unknown", f"Remotion 同梱 {title} の解決と起動は doctor で確認します")
+            return check_result(name, "unknown", "Remotion 同梱 FFmpeg の解決と起動は doctor で確認します")
         node = self.tool({"name": "node"})
         if node["status"] != "pass":
-            return check_result(name, node["status"], f"Remotion 同梱 {title} を解決する Node が使えません")
+            return check_result(name, node["status"], "Remotion 同梱 FFmpeg を解決する Node が使えません")
         script = self.root / "renderer/tool-path.mjs"
         if not script.is_file():
             return check_result(name, "fail", "Remotion の tool-path.mjs がありません")
-        passed, path = self._run([node["path"], str(script), binary])
+        passed, path = self._run([node["path"], str(script), "ffmpeg"])
         if not passed or not Path(path).is_absolute():
-            return check_result(name, "fail", f"Remotion 同梱 {title} を解決できません: {path[:500]}")
+            return check_result(name, "fail", f"Remotion 同梱 FFmpeg を解決できません: {path[:500]}")
         return self._executable(name, path, "remotion", version_args=("-version",), exact_path=True,
-                                pattern=rf"^{binary} version\s+\S+")
+                                pattern=r"^ffmpeg version\s+\S+")
 
     def _ffprobe(self):
+        # media.probe uses FFmpeg alone unless this explicit override is set.
         configured = os.environ.get("ORPHEUS_FFPROBE")
-        path = configured or shutil.which("ffprobe")
-        source = "ORPHEUS_FFPROBE" if configured else "PATH"
-        if not path:
-            return self._renderer_binary("ffprobe")
-        # media.probe invokes the selected FFprobe from the caller's cwd; Node
-        # and Remotion are instead launched with cwd=REPO.
-        return self._executable("ffprobe", path, source, version_args=("-version",),
+        if not configured:
+            return check_result("ffprobe", "pass", "不要です。動画の検査は FFmpeg だけで行います（ORPHEUS_FFPROBE の指定もありません）",
+                                source="not-required")
+        # It is invoked from the caller's cwd; Node and Remotion are instead launched with cwd=REPO.
+        return self._executable("ffprobe", configured, "ORPHEUS_FFPROBE", version_args=("-version",),
                                 pattern=r"ffprobe version", relative_to=Path.cwd())
 
     def tool(self, requirement: dict[str, Any]) -> dict[str, Any]:
@@ -311,7 +309,7 @@ class RuntimeProbe:
             if name == "ffprobe":
                 return self._ffprobe()
             if name == "remotion-ffmpeg":
-                return self._renderer_binary("ffmpeg")
+                return self._renderer_ffmpeg()
             if name == "node":
                 return self._node()
             if name == "remotion":

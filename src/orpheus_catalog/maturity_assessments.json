@@ -121,6 +121,20 @@
       "promotion_criteria": ["版別の秒・コマ・拍・投影座標の互換性と再生成条件を固定する。"]
     },
     {
+      "ids": ["mv.rebase-storyboard"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "合成の見本のプロジェクトで、時刻の変更・行の追加と削除・長さの違いを自動テストで確認。",
+      "next_review": "歌詞を直した後に絵コンテを使い続ける、次の実制作。",
+      "reason": "実素材の絵コンテではまだ使っていない。",
+      "scope": "音源と長さが同じまま歌詞・拍・区間が変わったときに、絵コンテの analysis_sha256 と無くなった歌詞への参照だけを付け替える。",
+      "evidence": [
+        {"path": "docs/runbook.md", "section": "3. 演出を作る", "summary": "使い方と、付け替えられない場合。"}
+      ],
+      "limitations": ["シーンの区切りや演出が新しい歌詞に合うかは判定しない。見直すシーンの一覧は、取り込み時の解析結果が残っているときだけ出る。"],
+      "promotion_criteria": ["実制作の歌詞の修正で使い、見直しの一覧に漏れがないことを人が確認する。"]
+    },
+    {
       "ids": ["mv.audio.grid"],
       "maturity": "verified",
       "reviewed_on": "2026-12-22",

@@ -1,7 +1,7 @@
 """動画の依頼の束（`video-job/0.1`）。画像と同じ `mv handoff request / run / take` で、生成動画の依頼と結果を受け渡す。
 
 - 束は `request.json`（`video-job-request/0.1`。手元のパスは書かない）と、画素だけを書き直した入力 PNG。送信はアダプタだけが行う。
-- 結果（`video-job-result/0.2`）には、動画の sha256 とバイト数に加えて、ffprobe で読んだ幅・高さ・コマ数・尺・音の有無を記録する。
+- 結果（`video-job-result/0.2`）には、動画の sha256 とバイト数に加えて、FFmpeg で読んだ幅・高さ・コマ数・尺・音の有無を記録する。
   依頼との食い違いは事実として並べるだけで、採否は決めない。
 - 尺・解像度・縦横比の選べる範囲は送信先ごとに違うので、アダプタが送る前に確かめる。
 """
@@ -173,7 +173,7 @@ def read_result(result_path, expected_request_sha, packet_dir):
 
 
 def media_facts(path) -> dict:
-    """ffprobe で読んだ動画の事実。"""
+    """FFmpeg で読んだ動画の事実。"""
     from .media import probe
 
     info = probe(path)

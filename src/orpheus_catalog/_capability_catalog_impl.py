@@ -25,8 +25,7 @@ MACHINE_READABLE_PARAMETER_STATUS = {"schema", "cli"}
 TOOL_RESOLUTION = {
     "ffmpeg": {"resolution": "override-or-bundled-or-path", "environment": "ORPHEUS_FFMPEG",
                "required_on_path": False, "bundled_by": "imageio-ffmpeg"},
-    "ffprobe": {"resolution": "env-or-path-or-bundled", "environment": "ORPHEUS_FFPROBE",
-                "required_on_path": False, "bundled_by": "remotion"},
+    "ffprobe": {"resolution": "optional-override", "environment": "ORPHEUS_FFPROBE", "required_on_path": False, "required": False},
     "node": {"resolution": "env-or-path", "environment": "ORPHEUS_NODE", "required_on_path": False},
     "remotion": {"resolution": "project-dependency", "required_on_path": False},
     "remotion-ffmpeg": {"resolution": "project-dependency", "required_on_path": False, "bundled_by": "remotion"},
@@ -88,6 +87,9 @@ MV_OVERRIDES = {
     "lipsync": {"domain": "2d", "maturity": "experimental", "docs": "docs/lipsync.md",
                   "aliases": ["リップシンク", "歌唱", "口パク", "口形", "発音", "母音", "viseme", "lip sync", "歌声に合わせて口を動かす",
                               "動く顔に口を追従", "口の位置", "mouth track"]},
+    "rebase-storyboard": {"domain": "2d", "maturity": "experimental", "docs": "docs/runbook.md",
+                          "aliases": ["絵コンテの付け替え", "歌詞を直したら絵コンテが使えない", "analysis_sha256 の更新", "絵コンテのハッシュ更新",
+                                      "歌詞の変更を絵コンテに反映"]},
     "workflow": {"domain": "workflow", "maturity": "stable", "docs": "docs/workflow.md",
                  "aliases": ["工程計画", "制作計画", "完了確認", "何をすればよい"]},
     "run-adapter": {"domain": "integration", "maturity": "stable", "docs": "docs/adapters.md",
@@ -344,13 +346,13 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
                 "external_process_note": "音源の正規化と切り出しでFFmpegを起動する"},
     ("render",): {"external_process": "always", "tools": ["node", "remotion", "ffmpeg"]},
     ("preview",): {"external_process": "always", "tools": ["node", "remotion", "browser", "ffmpeg"]},
-    ("verify",): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
+    ("verify",): {"external_process": "always", "tools": ["ffmpeg"]},
     ("run-adapter",): {
         "network": "recipe-defined", "external_process": "always", "tools": ["configured-adapter"],
         "network_note": "argvで指定した同期器・分離器の実装と設定次第。未キャッシュ重みを取得する実装もあり得る",
         "external_process_note": "ユーザーが確認したargvの外部プログラムを起動する",
     },
-    ("workflow", "check"): {"external_process": "opt-in", "tools": ["ffmpeg", "ffprobe"],
+    ("workflow", "check"): {"external_process": "opt-in", "tools": ["ffmpeg"],
                             "external_process_note": "gate設定などを渡した場合に検査用プロセスを使う"},
     ("fx", "render"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("fx", "stills"): {"external_process": "opt-in", "tools": ["ffmpeg"],
@@ -385,7 +387,7 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
                           "external_process_note": "動画の大きさ・fps・尺を読むのにFFmpegを使う（静止画は読むだけで起動しない）"},
     ("inspect", "recall"): {},                     # 報告と指摘の JSON を読むだけ（送信・外部プロセスなし）
     ("handoff", "request"): {},                    # 依頼の束とマスク PNG を書くだけ（送信・外部プロセスなし）
-    ("handoff", "take"): {"external_process": "opt-in", "tools": ["ffprobe"],
+    ("handoff", "take"): {"external_process": "opt-in", "tools": ["ffmpeg"],
                           "external_process_note": "動画を取り込むときだけ、大きさと尺を ffprobe で読む"},
     ("handoff", "unpack"): {},                     # layers / cutout の結果を下流素材・確認画像・数値記録へ展開するだけ（送信・外部プロセスなし）
     ("handoff", "register"): {},                   # 束の出力を写して、指定した JSON に登録するだけ（送信・外部プロセスなし）
@@ -397,16 +399,16 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
     ("gate", "flashes"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("gate", "faces"): {"external_process": "opt-in", "tools": ["ffmpeg"],
                         "external_process_note": "動画のショットがあれば、枠を写すために動画を読む"},
-    ("gate", "tail"): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
-    ("sheet",): {"external_process": "opt-in", "tools": ["ffmpeg", "ffprobe"],
+    ("gate", "tail"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("sheet",): {"external_process": "opt-in", "tools": ["ffmpeg"],
                  "external_process_note": "動画入力または並べた動画の出力で使う"},
     ("layer", "render"): {"external_process": "always", "tools": ["node", "remotion", "browser"]},
     ("overlay",): {"external_process": "always", "tools": ["ffmpeg"]},
-    ("deliver", "join"): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
-    ("deliver", "review-copy"): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
-    ("deliver", "split"): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
-    ("deliver", "kit"): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
-    ("deliver", "kit-check"): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
+    ("deliver", "join"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("deliver", "review-copy"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("deliver", "split"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("deliver", "kit"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("deliver", "kit-check"): {"external_process": "always", "tools": ["ffmpeg"]},
 }
 
 MODEL3D_OVERRIDES: dict[str, _ModelOverride] = {

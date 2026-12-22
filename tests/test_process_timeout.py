@@ -158,51 +158,6 @@ sys.stdout.buffer.write(b'\xff\r\nok\r')
     assert log.read_text(encoding="utf-8") == "\ufffd\nok\n" + "x" * 160000 + "\n"
 
 
-def test_only_remotion_ffprobe_gets_its_own_macos_libraries(tmp_path, monkeypatch):
-    from mv_pipeline import media
-    from orpheus_catalog import runtime
-
-    probe = tmp_path / "bundled" / "ffprobe"
-    probe.parent.mkdir()
-    probe.touch(mode=0o755)
-    probe.chmod(0o755)
-    calls = []
-    monkeypatch.setenv("PATH", str(tmp_path))
-    monkeypatch.setenv("DYLD_LIBRARY_PATH", "parent")
-    monkeypatch.delenv("ORPHEUS_FFPROBE", raising=False)
-    monkeypatch.setattr(runtime.platform, "system", lambda: "Darwin")
-    monkeypatch.setattr(media.shutil, "which", lambda name: None)
-
-    def invoke(argv, **kwargs):
-        calls.append((argv[0], kwargs.get("extra_env")))
-        return str(probe) if argv[-1] == "ffprobe" else "{}"
-
-    monkeypatch.setattr(media, "run", invoke)
-    assert media.ffprobe() == str(probe)
-    assert media.probe("demo.wav") == {}
-    assert calls == [(media.node(), None), (str(probe), {"DYLD_LIBRARY_PATH": str(probe.parent)})]
-    doctor = runtime.RuntimeProbe(active=True)
-    monkeypatch.setattr(doctor, "tool", lambda req: {"status": "pass", "path": "node"})
-
-    def launch(argv, **kwargs):
-        if argv[0] == "node":
-            assert kwargs.get("env") is None
-            text = str(probe)
-        else:
-            assert kwargs["env"]["DYLD_LIBRARY_PATH"] == str(probe.parent)
-            text = "ffprobe version fixture"
-        return runtime.subprocess.CompletedProcess(argv, 0, text, "")
-
-    monkeypatch.setattr(runtime.subprocess, "run", launch)
-    assert doctor._ffprobe()["status"] == "pass"
-    monkeypatch.setenv("ORPHEUS_FFPROBE", str(probe))
-    media.probe("demo.wav")
-    assert not calls[-1][1]
-    assert runtime.os.environ["DYLD_LIBRARY_PATH"] == "parent"
-    monkeypatch.setattr(runtime.platform, "system", lambda: "Linux")
-    assert runtime.remotion_probe_env(probe) == {}
-
-
 def test_log_failure_does_not_hide_timeout(tmp_path):
     log = tmp_path / "a-directory"
     log.mkdir()
