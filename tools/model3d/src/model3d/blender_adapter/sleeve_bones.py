@@ -26,6 +26,12 @@ import sys
 
 import numpy as np
 
+if __package__:
+    from . import secondary_rig
+else:  # Blender evaluates the adapter as a script.
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import secondary_rig
+
 DEFAULTS = {"ratio": 0.75, "f_hz": 4.0, "damping": 0.45, "substeps": 8}
 
 
@@ -125,10 +131,8 @@ def main(argv=None):
         settings = {**DEFAULTS, **json.load(stream)}
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
     sc, vl = bpy.context.scene, bpy.context.view_layer
-    armatures = [o for o in bpy.data.objects if o.type == "ARMATURE"]
-    if not armatures:
-        raise SystemExit("アーマチュアがありません")
-    arm = armatures[0]
+    arm = secondary_rig.select_armature(vl, settings.get("armature"))
+    secondary_rig.check_action(arm, bpy.data.objects)
     bones, pb = arm.data.bones, arm.pose.bones
     frames = list(range(sc.frame_start, sc.frame_end + 1))
     fps = sc.render.fps / sc.render.fps_base
@@ -203,7 +207,7 @@ def main(argv=None):
             for m in o.modifiers:
                 m.show_viewport = original_view[(o.name, m.name)]
     bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.out_blend))
-    report = {"schema_version": "model3d-sleeve-bones/0.1", "blender": bpy.app.version_string,
+    report = {"schema_version": "model3d-sleeve-bones/0.1", "blender": bpy.app.version_string, "armature": arm.name,
               "frames": [frames[0], frames[-1]], "fps": fps, "sleeves": results,
               "settings": {k: settings[k] for k in ("ratio", "f_hz", "damping", "substeps")},
               "bake_check_deg": worst}                                         # 丸めない（許容と比べる）

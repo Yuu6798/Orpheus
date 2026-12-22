@@ -138,6 +138,7 @@ PUSH_HANDS = obj(
 )
 _CHAIN = {
     **BLENDER,
+    "armature": NAME,
     "chains": NAMES,
     "colliders": array(fields({"from": NAME, "to": NAME, "radius_mm": POSITIVE})),
     "target": {"enum": ["rest", "animation"], "default": "rest"},
@@ -189,6 +190,7 @@ RIBBON_BONES = obj(
 SLEEVE_BONES = obj(
     {
         **BLENDER,
+        "armature": NAME,
         "sleeves": array(fields({"bone": NAME, "follow": NAME}), minItems=1, uniqueItems=True),
         "ratio": {**UNIT, "default": 0.75},
         "f_hz": {**POSITIVE, "default": 4},
