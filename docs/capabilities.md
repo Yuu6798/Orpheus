@@ -68,7 +68,7 @@ uv run orpheus schema mv-recovery
 
 この例の `result` は説明用の抜粋です。`ok: true` はコマンドが例外なしで結果を返したことだけを示します。工程の未完了や検査の不合格は `result` に残り、従来どおり終了コード1を返します。`technical_pass`・`accepted`・`overall` を `ok` から推定しません。
 
-失敗は `ok: false` と `error.code/message/details/retryable/recovery`。引数の誤りは終了2、実行中の例外は終了1、利用者の中断は終了130です。`FILE_NOT_FOUND` なら例外が持つ `details.path`、`INVALID_JSON` なら行・列を返します。汎用の `PipelineError` は `PIPELINE_ERROR` のままにし、文言から不足入力や復旧コマンドを推測しません。`retryable: null` は再実行可否が未判断です。`true` も同じ呼出しの自動反復を指示しません。
+失敗は `ok: false` と `error.code/message/details/retryable/recovery`。引数の誤りは終了2、実行中の例外は終了1、利用者の中断は終了130です。`--detailed-exit-codes` を付けたときだけ、実行中の例外の終了コードを原因ごとに分けます（[一覧](runbook.md#同時に動かすとき終了コード)）。`FILE_NOT_FOUND` なら例外が持つ `details.path`、`INVALID_JSON` なら行・列を返します。汎用の `PipelineError` は `PIPELINE_ERROR` のままにし、文言から不足入力や復旧コマンドを推測しません。`retryable: null` は再実行可否が未判断です。`true` も同じ呼出しの自動反復を指示しません。
 
 `recovery` は共通の `mv-recovery/0.1`。工程検査・設定準備では `result.recovery` にあります。
 
