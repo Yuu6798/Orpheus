@@ -13,6 +13,8 @@ extra[形式名] に残し、同じ形式へ書くときだけ戻す。書き出
 import copy
 import json
 import re
+from collections import Counter
+from itertools import chain, count
 from pathlib import Path
 
 from . import lyric_text_formats, validate
@@ -515,13 +517,20 @@ def select(doc, track):
 
 
 def merge(parts):
-    """[(パートの名前, 中間形式)] を 1 つにまとめる。id は重なるときだけ パート名-id に変える。"""
+    """[(パートの名前, 中間形式)] を 1 つにまとめる。id は重なるときだけ パート名-id に変える。それも使われていれば -2、-3 と続ける。"""
     digests = {doc["audio_sha256"] for _, doc in parts if doc["audio_sha256"]}
     require(len(digests) < 2, "別の音源の歌詞は 1 つにまとめられません")
     require(len({name for name, _ in parts}) == len(parts), "パートの名前が重複しています")
-    ids = [line["id"] for _, doc in parts for line in doc["lines"]]
-    lines = [{**copy.deepcopy(line), "track": name, "id": line["id"] if ids.count(line["id"]) == 1 else f"{name}-{line['id']}"}
-             for name, doc in parts for line in doc["lines"]]
+    ids = Counter(line["id"] for _, doc in parts for line in doc["lines"])
+    taken, lines = set(ids), []
+    for name, doc in parts:
+        for line in doc["lines"]:
+            chosen = line["id"]
+            if ids[chosen] > 1:
+                stem = f"{name}-{chosen}"
+                chosen = next(key for key in chain([stem], (f"{stem}-{n}" for n in count(2))) if key not in taken)
+                taken.add(chosen)
+            lines.append({**copy.deepcopy(line), "track": name, "id": chosen})
     return {"schema_version": SCHEMA, "audio_sha256": next(iter(digests), None), "tags": parts[0][1]["tags"],
             "lines": sorted(lines, key=_by_time)}
 
