@@ -100,7 +100,7 @@ def _crop(out, clip, event, frame, image, full, source_hash):
     saved.update(geometry, source_size=source_size, source_crop_size=[x1 - x0, y1 - y0],
                  source_pixels=(x1 - x0) * (y1 - y0), output_pixels=cropped.shape[0] * cropped.shape[1],
                  scale=[cropped.shape[1] / (x1 - x0), cropped.shape[0] / (y1 - y0)], upscaled=False)
-    return {"frame": frame, "t": frame / clip["fps"] if clip["fps"] else None,
+    return {"frame": frame, "t": video.seconds(frame, clip["fps"], clip.get("times")) if clip["fps"] else None,
             "source_frame_sha256": source_hash, "full": full, "crop": saved}
 
 
@@ -134,7 +134,7 @@ def write(out, clips, events, plan, samples, skipped):
                     event["evidence_frames"].append(_crop(out, clip, event, frame, image, full, source_hash))
                 if frame in sample_rows:
                     row = sample_rows[frame]
-                    t = frame / clip["fps"] if clip["fps"] else None
+                    t = video.seconds(frame, clip["fps"], clip.get("times")) if clip["fps"] else None
                     label = f"f{frame} " + "+".join("S" if reason == "spaced" else "M" for reason in row["reasons"])
                     cells.append(sheet.cell(small, min(320, small.shape[1]), label, keep_picture=True))
                     records.append({**row, "t": t, "source_frame_sha256": source_hash, "full": full})

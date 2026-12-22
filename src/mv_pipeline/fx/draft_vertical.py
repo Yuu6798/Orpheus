@@ -82,7 +82,7 @@ def vertical_mask(line, raster, load_font, min_height, stroke, usable_w, usable_
     height = max(map(len, columns)) * (cell + spacing) - spacing
     require(width <= usable_w, f"{line.id} の縦書きの列数を減らすか、歌詞を分けてください")
     mask = Image.new("L", (width + 2 * stroke, height + 2 * stroke))
-    order = np.zeros((mask.height, mask.width), dtype=np.uint8)
+    order = np.zeros((mask.height, mask.width), dtype=np.uint16)  # 256 字を超えても読む順が一巡しない
     index = 0
     x0 = stroke + width
     for col, (part, span) in enumerate(zip(columns, widths, strict=True)):

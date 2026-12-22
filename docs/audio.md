@@ -14,12 +14,25 @@ uv run mv audio hits song.wav --grid song.grid.json                           # 
 uv run mv audio keys song.hits.json --spec spec.json --light lightning --base 0.12   # spec_keys.json を spec の隣に
 uv run mv audio end song.wav                                                  # 音が切れる時刻。song.end.json を音源の隣に（測った値）
 uv run mv audio lows song.wav --grid song.grid.json                           # 低音が抜ける拍。song.lows.json を音源の隣に（測った値）
+uv run mv audio beats song.wav --bpm-min 80 --bpm-max 140 --meters 3,4        # テンポや拍子が変わる曲の拍。song.beats.json を音源の隣に
+uv run mv audio structure song.wav --grid song.grid.json                      # 調・和音・区間の推定。song.structure.json を音源の隣に
+uv run mv audio drive song.features.json --track bass --base 0.2 --gain 0.8   # 音で動かす値の並び（どの設定にも使える形）
+uv run mv audio compare song.beats.json labels.txt --track beats              # 人が付けた正解の時刻と比べる
+uv run mv audio wav song.m4a --out song.wav                                   # PCM の WAV に直す
 ```
+
+## 読める音源（`mv audio wav`）
+
+どの操作も WAV・FLAC・MP3 のほか、M4A・Opus や動画の音も直接読める。soundfile で読めない形式は、その場で FFmpeg で一時の WAV（32 bit
+の PCM。周波数・チャンネル数はそのまま）に直して読み、終わったら消す。記録の sha256 は元のファイルのもの。
+`mv audio wav SOURCE --out X.wav [--bits 16|24|32]` は、その WAV を残したいとき（PCM の WAV しか読まない後の工程に渡すとき）に使う。
+圧縮音源の頭には、符号化で足された無音が残ることがある。別の形式の書き出しどうしでは時刻が数十 ms ずれうるので、拍を測った音源と
+動画に付ける音源を同じにする。
 
 ## 拍の格子（`mv audio grid`）
 
 曲の音の立ち上がりに、一定のテンポの格子を当てはめて、拍と小節の頭の時刻を推定する。テンポが途中で変わる曲には向かない
-（記録のずれの確かめで分かる）。
+（記録のずれの確かめで分かる）。そのときは下の「変わるテンポと拍子の拍」。
 
 ### 探し方（`--bpm-min`・`--bpm-max`）
 
@@ -32,11 +45,21 @@ uv run mv audio lows song.wav --grid song.grid.json                           # 
    - 今の最良の点は粗い探索の点（tol 0.03 秒）のまま比べるので、窓が狭いぶん点が下がり、**ふつうは置き換わらない**
      （実制作の台本と同じ。記録の `fit.refined` で分かる）。
    - `--fair-refine` は、細かい探索の前に、粗い探索の最良を tol 0.02 秒で採点し直し、同じ窓どうしで比べる。
+   - `--peak-fit` は、探した格子の近くの立ち上がりの山に、テンポと位相を最小二乗で当て直す（下の「探した格子の偏り」）。
 5. **ずれの確かめ**: o の山（`peak_pick`）のうち、格子の各点にいちばん近い山が ±60 ms 未満なら合致とし、ずれ（山 − 点）の平均と
    標準偏差、曲を 3 つに分けた区間ごとのずれの平均を残す。区間ごとの平均が流れていれば、テンポが少し違うか、途中で揺れている。
    立ち上がりの検出は遅れる側に偏るので、平均が数 ms〜十数 ms 正でも格子がずれているとは限らない。
 
 探す範囲が広いほど時間がかかる（総当たり）。3 BPM の幅・4 分の曲で数秒。
+
+**探索の速さ**: 粗い探索は、点の上限が今の最良に届かない組を採点せずに飛ばす。選ぶ組と点数は総当たりと同じ（乱数の列 80 組と実際の
+設定で、値まで一致することをテストで確かめる）。240 秒・60〜180 BPM（約 33 万組）の合成の列で 7.2〜15.7 秒が 0.8〜2.6 秒になった。
+
+**探した格子の偏り**: 点数は許容幅の中の最大を取るので、幅の中に収まるテンポと位相の組が同じ点になり、その中の先に見つけた組が残る。
+合成のクリック（44.1 kHz、4 種のテンポ、16・60・180 秒）で測ると、拍の時刻のずれは最大で、既定が 20〜34 ms、`--fair-refine` が
+19〜34 ms、`--peak-fit` が 7〜8 ms だった。`--fair-refine` は採点の窓をそろえるだけで、この偏りは直さない。既定は実制作と同じ値を保つため
+変えていない。探したときは要約（stdout）に `peak_fit`（当て直した bpm・位相と、今の格子との最大の差）を出し、差が 15 ms を超えれば `note` で
+知らせる（記録には、`--peak-fit` を付けたときだけ書く）。
 
 ### 決めた格子（`--bpm`・`--phase`）
 
@@ -82,6 +105,55 @@ uv run mv audio lows song.wav --grid song.grid.json                           # 
 （拍と小節の参照・snap に使える）。model3d の `plan.light_keys` の `grid` には、`{"period": period_s, "k0_time": phase_s}` から作れる
 （拍 0 の時刻は、描く窓の頭からの秒に直す）。
 
+## 変わるテンポと拍子の拍（`mv audio beats`）
+
+テンポが揺れる・途中で変わる曲、4 拍子でない曲や拍子が混ざる曲の拍を、1 つずつ追って推定する（実験的）。librosa は要らない（ffmpeg と numpy）。
+
+```sh
+uv run mv audio beats song.wav [--bpm-min 70] [--bpm-max 180] [--meters 4] [--stiffness 60] [--downbeat-at 秒] [--out FILE] [--force]
+```
+
+- 低・中・高の 3 帯域の立ち上がりを通り、間隔が急に変わらない拍の並びを動的計画法で選ぶ。`--stiffness` が大きいほどテンポが変わりにくい。
+- 範囲（`--bpm-min`〜`--bpm-max`）が 2 倍以上あると、半分・倍のテンポと取り違えやすい。分かっている範囲を渡す。
+- 小節の頭は、低音の立ち上がりと和声の変化から選ぶ。`--meters 3,4` のように、ありうる拍数を並べる（1 種類なら拍子は変わらない）。小節の頭を
+  1 つ聞いて確かめたら `--downbeat-at` で渡す。
+- 記録は `grid` と同じ `audio-grid/0.1` に `variable: true` を足したもの（既定は音源の隣の `<名前>.beats.json`）。`beats_s`・`downbeats` を読む
+  dance・fx-timeline・`mv gate check` にそのまま渡せ、`mv audio hits`・`lows`・`features` の `--grid` にも渡せる（拍の間は直線で補う）。
+  `bpm`・`period_s` は中央値の目安なので、`period_s` と `phase_s` だけから拍を計算する相手（model3d の `plan.light_keys` など）には渡さない。
+- `support`（0〜1）は拍ごとの立ち上がりの強さ。低い拍は前後のテンポから置いただけなので、耳で確かめる。
+
+**確かめたこと**（合成のクリックと和音だけ。正解の時刻が分かっている）: 90→130 BPM の加速、周期的な揺れ、3/4 と 4/4 の混在、和音だけの 3 拍子で、
+拍のずれは最大 3 ms 未満。急にテンポが変わる所では、変わり目の 1 拍だけ約 53 ms ずれた。実際の演奏の録音では未確認。一定のテンポの曲には、
+曲全体をまとめて使う `grid` が向く。
+
+## 調・和音・区間（`mv audio structure`）
+
+```sh
+uv run mv audio structure song.wav [--grid song.grid.json] [--out FILE] [--force]
+```
+
+`mv story analyze` の構造の解析（和音・区間の変わり目・似た区間）を音源 1 本から使えるようにし、調の推定を足したもの（実験的。すべて推定）。
+プロジェクトの拍を使って大きな区切りだけを探すときは `mv analyze PROJECT --structure`（[手順書](runbook.md)。記録は `beat-structure/0.1`）を使う。
+2 つは測り方が違う。正解の分かる合成の 1 曲（56 秒。区切りは 16・32・48 秒）では、拍を使う方が 3 つとも当て、`mv audio structure` は 48 秒だけを当てて、
+和音の変わり目での細かい区切りを多く出した。実曲での比較はしていない。
+
+記録は `audio-structure/0.1`（既定は `<名前>.structure.json`）。
+
+- 調: 音名の強さの平均と、Krumhansl・Kessler の長短の表との相関がいちばん高い調。2 番目の候補と差（`margin`。確率ではない）も書く。平行調や
+  5 度違いの調とは取り違えやすい。
+- 和音は長・短三和音の 24 種と N（決められない）だけ。区間に「サビ」などの名前は付けない（`repeat_of` は似た前の区間の番号）。
+- 確かめたのは、和音の決まった合成の音だけ。実曲の調・区間の正しさは未確認。
+
+## 正解の時刻と比べる（`mv audio compare`）
+
+```sh
+uv run mv audio compare RECORD LABELS --track beats|downbeats|strong|onsets|sections|lines [--window-ms 70] [--range 開始 終わり] [--out FILE]
+```
+
+推定がその曲でどのくらい当たるかを、人が付けた正解の時刻（秒の JSON の並びか、Audacity のラベルの書き出し）と 1 対 1 で組にして数える。
+一致の数・取りこぼし・余り・ずれの中央値などを出し、**合否は決めない**。`lines` は `mv gate lines` の `lines_measured.json` を読む。
+正解を付けた範囲だけを比べるときは `--range`。実曲の正解のラベルはリポジトリに無いので、合成素材の正解でだけ確かめている。
+
 ## 打点（`mv audio hits`）
 
 曲の音から、2 種類の打点の時刻と強さを推定する。どちらも実制作の台本と同じ手順で、音は `librosa.load` で 22050 Hz のモノに
@@ -104,6 +176,9 @@ uv run mv audio lows song.wav --grid song.grid.json                           # 
   遅れ、帯域差分は 18.7 ms 早い）を打ち消す値。この手順のまま使うときだけ当てはまる。0 にすれば、検出したフレームの時刻のまま。
   - 同じクリックで確かめると、補正した帯域差分の打点は 29 個のクリックすべてにあり、ずれは平均 +0.3 ms・最大 1.8 ms。
     強打は 15 個で平均 +4.9 ms（補正しなければ +21.6 ms）。強打は hop 512（約 23 ms）の刻みなので、帯域差分より粗い。
+  - `auto` を渡すと、いまの環境と設定で合成のクリックを測り直して打ち消す（2026-12-22 の測定では、強打 −21.7 ms・帯域差分 +18.4 ms）。
+    実際の楽器の立ち上がりは音によって違うので、どちらも合成のクリックでの値。
+- **しきい値**: `--strong-percentile`（既定 97）・`--onset-delta`（0.05）・`--strength-percentile`（99）で変えられる。
 
 ### 小節と拍の位置（`--grid`）
 
@@ -255,15 +330,36 @@ uv run mv audio features song.wav [--fps 30] [--grid song.grid.json] [--bass-hz 
 - 各フレーム中心のハン窓 FFT から 3 帯域の RMS を算出し、98 パーセンタイル基準で正規化・上限 `1.35` でクリップしたうえで、立ち上がりを保ちつつ `--smooth`（既定 `0.35`）で減衰を平滑化する。無音音源は全要素 `0.0`（非有限値なし）。
 - 記録は音源の隣の `<名前>.features.json`（`analysis.json` のあるフォルダなら `analysis.features.json`）。上書き保護・`--force`・入力ファイル上書き拒否の規則は `mv audio lows` と同じ。
 
+- `--extra flux,chroma,f0,vad` で、コマごとの値を足せる（実験的。付けなければ記録は同じ）。
+  - `flux`: スペクトルの増えた分（どの高さの立ち上がりにも反応する）。`chroma`: 12 個の音名の強さ。どちらも測った値。
+  - `f0`: 声・単旋律の高さ（Hz。無ければ null）。`--f0-hz` で範囲（既定 65〜1000）。推定。1 オクターブ間違えることがあり、重なった音には向かない。
+  - `vad`: 雑音の底から大きさで決めた、音の有無（0・1）。推定。声か楽器かは見分けないので、分離した声に使う。
+
 **確かめたこと**: CI では 80 Hz / 1000 Hz / 6000 Hz の合成正弦波による 3 帯域分離、無音での NaN ゼロ、`--grid` 連携時の拍パルス、不正引数拒否、`unchanged` / `--force` / 入力保護、CLI 実行を確かめた。
+
+## 音で動かす値の並び（`mv audio drive`）
+
+`mv audio keys` は fx-shot の光 1 つの強さだけを作る。こちらは、記録の値から `[{"t": 秒, "v": 値}]` の並び（`audio-drive/0.1`）を作るだけにして、
+どの設定の欄にも使えるようにしたもの（実験的）。
+
+```sh
+uv run mv audio drive song.features.json --track bass --base 0.2 --gain 0.8 --start 12.0 --end 16.0
+uv run mv audio drive song.hits.json --track strong --decay 0.25 --by-strength --into spec.json --at lights.0.intensity --out spec_drive.json
+```
+
+- 値 = `--base` + `--gain` × x^`--power`（`--threshold` 以下の x は 0。`--limit` で上下を切る）。features の `bass`・`mid`・`high`・`rms`・`onset`・
+  `flux`・`vad`・`beat_pulse` はコマの値、`strong`・`onsets`・`beats`・`downbeats` は 1 つずつを `--attack` で上がり `--decay` で下がる山にする。
+- `--tolerance`（既定 0.01）: 直線でつないだときのずれがこの値以下になる点だけを残す（0 なら間引かない）。
+- `--into` と `--at`: JSON の写しの、元からある欄を並びで置き換える（元のファイルは変えない）。その欄が並びを受け取れるかは、使う側の検査
+  （`mv fx validate` など）で確かめる。
 
 ## 入れていないもの
 
-- テンポが変わる曲の格子（区間ごとの格子）、拍の格子の位置の補正（立ち上がりの検出の偏りの較正）。
-- 曲の区間の境目（和声と音色の似かよりでまとめる）と、1 秒ごとの音量（実制作の解析の台本の残りの部分）。音の終わりを測る 0.1 秒ごとの音量は `mv audio end` に入れた（窓ごとの値は終わりの 5 秒だけを書く）。
+- 1 秒ごとの音量（実制作の解析の台本の残りの部分）。音の終わりを測る 0.1 秒ごとの音量は `mv audio end` に入れた（窓ごとの値は終わりの 5 秒だけを書く）。
 - 小節ごとの特徴の表（音量・低中高の帯・立ち上がりの数・調波と打楽器の比・歌らしさ・新しさ）と、カットの時刻の候補の表
   （近くの強い打点・小節の頭・拍へ寄せる決まり。実制作では曲ごとの手の指定と合わせて使った）。
-- 強打でカメラを揺らす演出（縦の Shorts の 1 本）と、打点の検出の偏りを測る台本（測る道具）。
+- 強打でカメラを揺らす演出（縦の Shorts の 1 本）。
+- 楽器の聞き分け、歌と楽器を見分ける学習済みのモデル、テンポの範囲の自動の決定。
 
 ## 実素材確認（2026-11-27）
 

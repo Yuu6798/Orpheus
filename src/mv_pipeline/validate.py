@@ -24,9 +24,14 @@ def schema(kind, data, path=None):
                             inputs=schema_requirements(errors, path=path, kind="json"), code="SCHEMA_ERROR")
 
 
-def require(condition, message):
-    if not condition:
+def require(condition, message, *, id=None, path=None, field=None, kind="json", status="invalid", evidence=None):
+    """条件を満たさなければ止める。直す入力が分かる所では id（と path・field）を渡し、--response-json の復旧案内に載せる。
+    渡さない呼び出しは、文言から推測せず「復旧方法は不明」のままにする。"""
+    if condition:
+        return
+    if id is None:
         raise PipelineError(message)
+    raise input_error(message, id=id, kind=kind, status=status, path=path, field=field, evidence=evidence, code="PIPELINE_ERROR")
 
 
 def input_file(path, option, label, *, missing_code="FILE_NOT_FOUND"):
@@ -42,41 +47,53 @@ def input_file(path, option, label, *, missing_code="FILE_NOT_FOUND"):
                           id=option, path=path)
 
 
-def unique(items, key):
+def unique(items, key, *, id=None, path=None, field=None):
     ids = [item[key] for item in items]
-    require(len(ids) == len(set(ids)), f"{key} が重複しています。別々の値を指定してください。")
+    repeated = sorted({value for value in ids if ids.count(value) > 1}) if len(ids) != len(set(ids)) else []
+    require(not repeated, f"{key} が重複しています。別々の値を指定してください。", id=id, path=path, field=field,
+            evidence={key: repeated})
     return set(ids)
 
 
 def analysis(data, root=None):
-    schema("analysis", data, Path(root) / "analysis.json" if root else None)
+    target = Path(root) / "analysis.json" if root else None
+    schema("analysis", data, target)
+
+    def check(condition, message, field, **evidence):
+        require(condition, message, id="analysis", path=target, field=field, evidence=evidence or None)
+
     a = data["audio"]
     duration = a["sample_count"] / a["sample_rate"]
-    require(math.isclose(a["duration_s"], duration, abs_tol=1e-9), "音声の長さとサンプル数が一致しません。analysis.json の音声情報を確認してください。")
+    check(math.isclose(a["duration_s"], duration, abs_tol=1e-9), "音声の長さとサンプル数が一致しません。analysis.json の音声情報を確認してください。",
+          "/audio/duration_s", expected=duration, actual=a["duration_s"])
     safe_path(root or Path.cwd(), a["path"])
     beats = data["beats_s"]
-    require(all(0 <= b < duration for b in beats), "拍の時刻が音源の範囲外です。beats_s を確認してください。")
-    require(all(x < y for x, y in zip(beats, beats[1:])), "拍の時刻は重複しないように早い順に並べてください。")
-    unique(data["lyrics"], "id")
-    unique(data["sections"], "id")
-    for item in data["lyrics"] + data["sections"]:
-        if item["start_s"] is not None:
-            require(0 <= item["start_s"] < item["end_s"] <= duration, f"{item['id']} の開始・終了時刻を確認してください。音源の範囲内で終了を開始より後にします。")
+    check(all(0 <= b < duration for b in beats), "拍の時刻が音源の範囲外です。beats_s を確認してください。", "/beats_s", duration_s=duration)
+    check(all(x < y for x, y in zip(beats, beats[1:])), "拍の時刻は重複しないように早い順に並べてください。", "/beats_s")
+    unique(data["lyrics"], "id", id="analysis", path=target, field="/lyrics")
+    unique(data["sections"], "id", id="analysis", path=target, field="/sections")
+    for group in ("lyrics", "sections"):
+        for i, item in enumerate(data[group]):
+            if item["start_s"] is not None:
+                check(0 <= item["start_s"] < item["end_s"] <= duration, f"{item['id']} の開始・終了時刻を確認してください。音源の範囲内で終了を開始より後にします。",
+                      f"/{group}/{i}", id=item["id"], start_s=item["start_s"], end_s=item["end_s"], duration_s=duration)
     if root:
         path = safe_path(root, a["path"])
         _file_binding(path, a["sha256"], "audio", "正規化した音声ファイルが解析時から変わっています。元の音声を確認してください。")
         with wave.open(str(path)) as stream:
-            require(stream.getframerate() == a["sample_rate"] and stream.getnframes() == a["sample_count"], "WAV のサンプルレートかサンプル数が解析記録と一致しません。")
-            require(stream.getnchannels() == 2, "正規化した音源にはステレオの WAV が必要です。")
+            require(stream.getframerate() == a["sample_rate"] and stream.getnframes() == a["sample_count"], "WAV のサンプルレートかサンプル数が解析記録と一致しません。",
+                    id="audio", kind="file", path=path)
+            require(stream.getnchannels() == 2, "正規化した音源にはステレオの WAV が必要です。", id="audio", kind="file", path=path)
         config_path = Path(root) / "project.json"
         if config_path.exists():
             config = read_json(config_path)
             source = safe_path(root, config["source_audio"])
             changed = "元の音源が変わっています。変更後の音源を使う場合は新しいプロジェクトを作成してください。"
             _file_binding(source, config["source_sha256"], "source_audio", changed)
-            require(a["source_sha256"] == config["source_sha256"], changed)
+            check(a["source_sha256"] == config["source_sha256"], changed, "/audio/source_sha256")
             _file_binding(safe_path(root, config["lyrics_path"]), config["lyrics_sha256"], "lyrics", "歌詞が変わっています。mv update-lyrics で取り込んでください。")
-            require(a["source_start_s"] == config["start_s"], "元の音源を切り出した開始時刻がプロジェクトの設定と一致しません。")
+            check(a["source_start_s"] == config["start_s"], "元の音源を切り出した開始時刻がプロジェクトの設定と一致しません。", "/audio/source_start_s",
+                  expected=config["start_s"], actual=a["source_start_s"])
     return duration
 
 
@@ -91,27 +108,35 @@ def _file_binding(path, expected, id, message, *, missing_message=None):
 
 
 def assets(data, root=None):
-    schema("assets", data, Path(root) / "assets.json" if root else None)
-    ids = unique(data["assets"], "asset_id")
+    target = Path(root) / "assets.json" if root else None
+    schema("assets", data, target)
+
+    def check(condition, message, field=None, **evidence):
+        require(condition, message, id="assets", path=target, field=field, evidence=evidence or None)
+
+    ids = unique(data["assets"], "asset_id", id="assets", path=target, field="/assets")
     graph = {}
-    for a in data["assets"]:
+    for i, a in enumerate(data["assets"]):
         path = safe_path(root or Path.cwd(), a["path"])
-        require(set(a["reference_asset_ids"]) <= ids, "参照画像が素材一覧にありません。reference_asset_ids を確認してください。")
-        require(a["asset_id"] not in a["reference_asset_ids"], "素材が自分自身を参照しています。reference_asset_ids を確認してください。")
+        check(set(a["reference_asset_ids"]) <= ids, "参照画像が素材一覧にありません。reference_asset_ids を確認してください。",
+              f"/assets/{i}/reference_asset_ids", missing=sorted(set(a["reference_asset_ids"]) - ids))
+        check(a["asset_id"] not in a["reference_asset_ids"], "素材が自分自身を参照しています。reference_asset_ids を確認してください。",
+              f"/assets/{i}/reference_asset_ids")
         graph[a["asset_id"]] = a["reference_asset_ids"]
         if root:
             from PIL import Image
             _file_binding(path, a["sha256"], a["asset_id"], f"画像 {a['asset_id']} が登録時から変わっています。内容を確認して素材を再登録してください。",
                           missing_message=f"Missing image: {a['path']}")
             with Image.open(path) as image:
-                require(image.size == (a["width"], a["height"]), f"画像 {a['asset_id']} の寸法が素材一覧と一致しません。")
+                check(image.size == (a["width"], a["height"]), f"画像 {a['asset_id']} の寸法が素材一覧と一致しません。", f"/assets/{i}",
+                      expected=[a["width"], a["height"]], actual=list(image.size))
                 image.verify()
     visiting, visited = set(), set()
 
     def visit(key):
         if key in visited:
             return
-        require(key not in visiting, "画像の参照関係が循環しています。reference_asset_ids を確認してください。")
+        check(key not in visiting, "画像の参照関係が循環しています。reference_asset_ids を確認してください。", "/assets", asset_ids=sorted(visiting))
         visiting.add(key)
         for ref in graph[key]:
             visit(ref)
@@ -146,7 +171,8 @@ def captions(data, fps, total):
         start, end = frame_span(row["start_s"], row["end_s"], fps, total)
         if result and result[-1]["endFrame"] > start:
             require(result[-1]["endMs"] <= row["start_s"] * 1000 + 1e-7,
-                    "歌詞の表示時間が重なっています。同時に表示する行を 1 行に絞ってください。")
+                    "歌詞の表示時間が重なっています。同時に表示する行を 1 行に絞ってください。", id="lyrics", field="/lyrics",
+                    evidence={"ids": [result[-1]["id"], row["id"]]})
             result[-1]["endFrame"] = start
         result.append({"id": row["id"], "text": row["text"], "startMs": row["start_s"] * 1000,
                        "endMs": row["end_s"] * 1000, "timestampMs": None,
@@ -154,29 +180,44 @@ def captions(data, fps, total):
     return result
 
 
-def storyboard(data, a, analysis_hash, asset_ids=None):
-    schema("storyboard", data)
-    require(data["analysis_id"] == a["analysis_id"], "絵コンテと解析結果の analysis_id が一致しません。")
-    require(data["analysis_sha256"] == analysis_hash, "解析結果が絵コンテの作成時から変わっています。絵コンテを見直し、再度取り込んでください。")
-    require(data["audio_sha256"] == a["audio"]["sha256"], "絵コンテの音源が解析した音源と一致しません。")
+def storyboard(data, a, analysis_hash, asset_ids=None, *, path=None):
+    schema("storyboard", data, path)
+
+    def check(condition, message, field, *, status="invalid", **evidence):
+        require(condition, message, id="storyboard", path=path, field=field, status=status, evidence=evidence or None)
+
+    check(data["analysis_id"] == a["analysis_id"], "絵コンテと解析結果の analysis_id が一致しません。", "/analysis_id",
+          expected=a["analysis_id"], actual=data["analysis_id"])
+    check(data["analysis_sha256"] == analysis_hash, "解析結果が絵コンテの作成時から変わっています。絵コンテを見直し、再度取り込んでください。"
+          "歌詞や拍だけが変わったときは mv rebase-storyboard で付け替えられます。", "/analysis_sha256",
+          status="stale", expected=analysis_hash, actual=data["analysis_sha256"])
+    check(data["audio_sha256"] == a["audio"]["sha256"], "絵コンテの音源が解析した音源と一致しません。", "/audio_sha256", status="stale")
     r = data["render"]
-    require(r["duration_frames"] == math.ceil(a["audio"]["sample_count"] * r["fps"] / a["audio"]["sample_rate"]), "絵コンテの総コマ数が音源の長さと fps に合いません。")
-    require(r["width"] % 2 == r["height"] % 2 == 0, "H.264 では幅と高さをどちらも偶数にしてください。")
-    unique(data["scenes"], "id")
+    frames = math.ceil(a["audio"]["sample_count"] * r["fps"] / a["audio"]["sample_rate"])
+    check(r["duration_frames"] == frames, "絵コンテの総コマ数が音源の長さと fps に合いません。", "/render/duration_frames",
+          expected=frames, actual=r["duration_frames"])
+    check(r["width"] % 2 == r["height"] % 2 == 0, "H.264 では幅と高さをどちらも偶数にしてください。", "/render", width=r["width"], height=r["height"])
+    unique(data["scenes"], "id", id="storyboard", path=path, field="/scenes")
     lyric_ids = {x["id"] for x in a["lyrics"]}
     cursor = 0
     for i, scene in enumerate(data["scenes"]):
-        require(scene["start_frame"] == cursor and scene["end_frame"] > cursor, "シーンの範囲に隙間、重複、または長さが 0 以下の区間があります。")
+        where = f"/scenes/{i}"
+        check(scene["start_frame"] == cursor and scene["end_frame"] > cursor, "シーンの範囲に隙間、重複、または長さが 0 以下の区間があります。",
+              where + "/start_frame", expected_start=cursor, start_frame=scene["start_frame"], end_frame=scene["end_frame"])
         cursor = scene["end_frame"]
-        require(set(scene["lyric_ids"]) <= lyric_ids, "シーンが参照する歌詞の ID が見つかりません。lyric_ids を確認してください。")
+        check(set(scene["lyric_ids"]) <= lyric_ids, "シーンが参照する歌詞の ID が見つかりません。lyric_ids を確認してください。",
+              where + "/lyric_ids", missing=sorted(set(scene["lyric_ids"]) - lyric_ids))
         if asset_ids is not None:
-            require(scene["asset_id"] in asset_ids, "シーンで使う素材が見つかりません。asset_id を確認してください。")
+            check(scene["asset_id"] in asset_ids, "シーンで使う素材が見つかりません。asset_id を確認してください。", where + "/asset_id", missing=scene["asset_id"])
         t = scene["transition_in"]
-        require(t["duration_frames"] <= cursor - scene["start_frame"], "場面転換の長さをシーンのコマ数以内にしてください。")
-        require(i > 0 or t["type"] == "cut", "最初のシーンの場面転換には cut を指定してください。")
-    require(cursor == r["duration_frames"], "シーンの合計が映像の長さと一致しません。最終コマを確認してください。")
+        check(t["duration_frames"] <= cursor - scene["start_frame"], "場面転換の長さをシーンのコマ数以内にしてください。",
+              where + "/transition_in/duration_frames", limit=cursor - scene["start_frame"], actual=t["duration_frames"])
+        check(i > 0 or t["type"] == "cut", "最初のシーンの場面転換には cut を指定してください。", where + "/transition_in/type")
+    check(cursor == r["duration_frames"], "シーンの合計が映像の長さと一致しません。最終コマを確認してください。", "/scenes",
+          expected=r["duration_frames"], actual=cursor)
     if asset_ids is not None and data["world"]["reference_asset_id"]:
-        require(data["world"]["reference_asset_id"] in asset_ids, "世界観の参照画像が素材一覧にありません。world.reference_asset_id を確認してください。")
+        check(data["world"]["reference_asset_id"] in asset_ids, "世界観の参照画像が素材一覧にありません。world.reference_asset_id を確認してください。",
+              "/world/reference_asset_id")
 
 
 def bundle(root, profile="final"):
@@ -186,11 +227,12 @@ def bundle(root, profile="final"):
     images = read_json(root / "assets.json")
     analysis(a, root)
     ids = assets(images, root)
-    storyboard(s, a, sha256(root / "analysis.json"), ids)
+    storyboard(s, a, sha256(root / "analysis.json"), ids, path=root / "storyboard.json")
     warnings = [f"{x['id']}: {x['timing_source']}/{x['review_status']}" for x in a["lyrics"]
                 if x["timing_source"] == "unknown" or x["review_status"] != "confirmed"]
     warnings += [x["message"] for x in a["issues"]]
     if profile == "final" and s["render"]["show_lyrics"]:
-        require(not warnings, "未確認の歌詞時刻や未解決の項目があります。内容を確認してから最終版を書き出してください。" + "; ".join(warnings))
+        require(not warnings, "未確認の歌詞時刻や未解決の項目があります。内容を確認してから最終版を書き出してください。" + "; ".join(warnings),
+                id="review", path=root / "analysis.json", field="/lyrics", status="unconfirmed", evidence={"items": warnings})
     rows = captions(a, s["render"]["fps"], s["render"]["duration_frames"]) if s["render"]["show_lyrics"] else []
     return a, s, images, rows, warnings

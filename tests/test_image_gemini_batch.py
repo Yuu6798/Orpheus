@@ -46,7 +46,7 @@ def _png_bytes(w: int, h: int, color=(40, 80, 120), mode="RGB") -> bytes:
 def test_webp_result_dimensions(mode, color, lossless):
     buf = io.BytesIO()
     Image.new(mode, (37, 19), color).save(buf, format="WEBP", lossless=lossless)
-    assert _load_batch_mod().image_dimensions(buf.getvalue()) == [37, 19]
+    assert _load_batch_mod().gc.image_dimensions(buf.getvalue()) == [37, 19]
 
 
 @pytest.mark.parametrize("response", [
@@ -127,7 +127,7 @@ def _make_packet(
     return pkt, hashlib.sha256(raw).hexdigest()
 
 
-def test_dry_run_allow_send_guard_and_upscale_rejected(tmp_path, monkeypatch, capsys):
+def test_dry_run_allow_send_guard_and_upscale_request(tmp_path, monkeypatch, capsys):
     mod = _load_batch_mod()
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 
@@ -154,10 +154,14 @@ def test_dry_run_allow_send_guard_and_upscale_rejected(tmp_path, monkeypatch, ca
     assert "--allow-send" in capsys.readouterr().err
     assert not state.exists()
 
-    # この Batch アダプタの対象外である upscale は送信前に拒否
+    # upscale は指示文なしの task で送り、generateContent に無い 8K は送信前に拒否
     p_up, _ = _make_packet(tmp_path, "pkt_up", kind="upscale", prompt="")
-    with pytest.raises(ValueError, match="upscale"):
-        mod.build_batch_entries([p_up])
+    entry = mod.build_batch_entries([p_up])[0][0]["gc_request"]
+    assert entry["generationConfig"]["imageConfig"] == {"imageSize": "2K", "task": "UPSCALE"}
+    assert [list(part) for part in entry["contents"][0]["parts"]] == [["inlineData"]]
+    p_8k, _ = _make_packet(tmp_path, "pkt_8k", kind="upscale", prompt="", settings={"image_size": "8K"})
+    with pytest.raises(ValueError, match="4K"):
+        mod.build_batch_entries([p_8k])
 
 
 def test_inline_submit_status_collect_cache_and_history_archive(tmp_path):
@@ -410,7 +414,7 @@ def test_uncertain_submission_reserves_state_but_confirmed_refusal_can_retry(tmp
     with pytest.raises(RuntimeError, match="HTTP 400"):
         mod.submit_batch([packet], state, "mock-key", opener=refused)
     assert not state.exists()
-    with pytest.raises(TimeoutError):
+    with pytest.raises(mod.ext.UncertainSend, match="不明"):
         mod.submit_batch([packet], state, "mock-key", opener=timeout_after_post)
     assert json.loads(state.read_text(encoding="utf-8"))["state"] == "SUBMITTING"
     with pytest.raises(ValueError, match="既に"):

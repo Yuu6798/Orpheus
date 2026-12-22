@@ -4,6 +4,7 @@ from pathlib import Path
 
 from ..io import atomic_json, read_json
 from ..lipsync import LipSync
+from ..mouth_sprites import Cel, Sprites, draw
 from ..mouth_track import MouthPose, MouthTrack
 from ._sequence import add_frame_args, new_sequence, write_frames
 
@@ -18,6 +19,10 @@ def _lipsync_parser(commands):
                        help="also draw a simple mouth on a W x H canvas (mouth-corner midpoint X Y, width SIZE in pixels)")
     layer.add_argument("--mouth-track", type=Path,
                        help="draw on a moving face using JSON size, fps and keys [frame, x, y, width, angle]")
+    parser.add_argument("--sprites", type=Path, metavar="DIR",
+                        help="描いた口の絵を使う（A・I・U・E・O・M・rest の PNG。行の expression で下位フォルダを選ぶ）")
+    parser.add_argument("--sprite-hold", type=int, default=2, help="口の絵を続けて出す最小のコマ数（既定 2。閉口はすぐ出す）")
+    parser.add_argument("--track", help="同時に歌うパートのうち、口を作るパート（行の track）")
 
 
 def _mouth(weights, width):
@@ -60,13 +65,19 @@ def _mouth(weights, width):
     return cell.resize((width, width), Image.Resampling.LANCZOS)
 
 
-def _place(frame, weights, pose):
+def _place(frame, weights, pose, cel=None):
     """Rotate around the corners, not the cel center. Only resample the visible tile."""
     from PIL import Image
 
+    if cel is not None:
+        draw(frame, cel, pose)
+        return
     x, y = pose.x, pose.y
     size = round(pose.width)
     cell = _mouth(weights, size)
+    if pose.yaw or pose.pitch:
+        draw(frame, Cel(cell, .5 * size, .32 * size, size), pose)
+        return
     if not pose.angle and (x, y, pose.width) == (round(x), round(y), size):
         frame.alpha_composite(cell, (round(x) - size // 2, round(y) - round(.32 * size)))
         return
@@ -103,22 +114,39 @@ def lipsync_command(args):
     rows = read_json(args.timing)
     if not isinstance(rows, list) or not rows:
         raise ValueError("timing must be a non-empty array of rows with mora")
-    notes = []
+    notes, sung = [], []
+    if args.track is not None:
+        rows = [row for row in rows if isinstance(row, dict) and row.get("track") == args.track]
+        if not rows:
+            raise ValueError(f"track が {args.track} の行がありません")
     for i, row in enumerate(rows):
         if not isinstance(row, dict) or not isinstance(row.get("mora"), list):
             raise ValueError(f"row {i}: expected a mora array")
         notes.extend(row["mora"])
-    voice = LipSync(notes)
+        sung.append(row)
+    try:
+        voice = LipSync(notes)
+    except ValueError as exc:
+        names = {str(row.get("track")) for row in rows}
+        raise ValueError(f"{exc}（パートが {len(names)} つあります。--track で 1 つを選んでください）" if len(names) > 1 else str(exc)) from exc
     canvas, pose_at = _placement(args)
+    if args.sprites and not pose_at:
+        raise ValueError("--sprites には口の位置（--mouth か --mouth-track）が必要です")
+    sprites = Sprites(args.sprites, sung, hold=args.sprite_hold) if args.sprites else None
     with new_sequence(args) as run:
         samples = [voice.weights(i / args.fps, strength=args.strength) for i in range(args.frames)]
         if pose_at:
             (run / "mouth").mkdir()
 
             def draw(frame, index):
-                _place(frame, samples[index], pose_at(index))
+                pose = pose_at(index)
+                cel = sprites.pick(samples[index], index / args.fps) if sprites else None
+                if pose is not None:
+                    _place(frame, samples[index], pose, cel)
 
             write_frames(run / "mouth", canvas, args.frames, draw)
         atomic_json(run / "weights.json", {"fps": args.fps, "frames": samples})
     return {"weights": str(args.out / "weights.json"), "mora": len(notes), "frames": args.frames,
-            "fps": args.fps, "layer": str(args.out / "mouth") if pose_at else None}
+            "fps": args.fps, "layer": str(args.out / "mouth") if pose_at else None,
+            **({"sprites": sprites.summary()} if sprites else {}),
+            **({"hidden_frames": hidden} if (hidden := sum(pose_at(i) is None for i in range(args.frames)) if pose_at else 0) else {})}

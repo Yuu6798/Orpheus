@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from mv_pipeline import demo, pipeline
-from mv_pipeline.io import PipelineError, atomic_json, sha256
+from mv_pipeline.io import PipelineError, atomic_json, read_json, sha256
 from mv_pipeline.runner import Runner
 
 
@@ -65,7 +65,9 @@ def test_failure_never_publishes_an_unfinished_run(project, monkeypatch, failure
     saved = Runner(root).job
     assert saved["current_run_id"] == saved["last_good_run_id"] == previous
     assert saved["stages"]["render.final"] == original["stages"]["render.final"]
-    assert saved["stages"]["render"]["status"] == ("running" if failure == "cancel" else "failed")
+    # 中断した工程は running のままファイルに残り、次の処理が読むときに failed として閉じる
+    assert saved["stages"]["render"]["status"] == "failed"
+    assert read_json(root / "job.json")["stages"]["render"]["status"] == ("running" if failure == "cancel" else "failed")
     assert saved["stages"]["render"]["run_id"] != previous
     assert "render.preview" not in saved["stages"]
     project.failure = None
@@ -174,3 +176,13 @@ def test_waiting_inputs_are_reconciled_only_after_validation(project):
         stage = Runner(root).job["stages"][name]
         assert stage["status"] == "succeeded"
         assert stage["outputs"] == {f"{name}.json": sha256(root / f"{name}.json")}
+
+
+def test_frozen_inputs_are_shared_only_on_request(project):
+    first = pipeline.render(project.root)
+    copied = pipeline.render(project.root, "preview")
+    assert (copied.parent / "public/audio.wav").stat().st_nlink == 1
+    copied.write_bytes(b"corrupt")
+    shared = pipeline.render(project.root, "preview", share_inputs=True)
+    assert (shared.parent / "public/audio.wav").stat().st_nlink == 2
+    assert pipeline.render(project.root) == first

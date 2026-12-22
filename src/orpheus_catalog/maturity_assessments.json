@@ -121,6 +121,20 @@
       "promotion_criteria": ["版別の秒・コマ・拍・投影座標の互換性と再生成条件を固定する。"]
     },
     {
+      "ids": ["mv.rebase-storyboard"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "合成の見本のプロジェクトで、時刻の変更・行の追加と削除・長さの違いを自動テストで確認。",
+      "next_review": "歌詞を直した後に絵コンテを使い続ける、次の実制作。",
+      "reason": "実素材の絵コンテではまだ使っていない。",
+      "scope": "音源と長さが同じまま歌詞・拍・区間が変わったときに、絵コンテの analysis_sha256 と無くなった歌詞への参照だけを付け替える。",
+      "evidence": [
+        {"path": "docs/runbook.md", "section": "3. 演出を作る", "summary": "使い方と、付け替えられない場合。"}
+      ],
+      "limitations": ["シーンの区切りや演出が新しい歌詞に合うかは判定しない。見直すシーンの一覧は、取り込み時の解析結果が残っているときだけ出る。"],
+      "promotion_criteria": ["実制作の歌詞の修正で使い、見直しの一覧に漏れがないことを人が確認する。"]
+    },
+    {
       "ids": ["mv.audio.grid"],
       "maturity": "verified",
       "reviewed_on": "2026-12-22",
@@ -147,7 +161,7 @@
       "evidence": [
         {"path": "docs/production-checks.md", "section": "字幕配置と試写", "summary": "3本の試写で56カットと全尺の再読込を確認。最終編集では字幕表示2,779コマを別途照合した。"}
       ],
-      "limitations": ["動画素材の全経路や自動配置単独の精度は含まない。改行と保護対象の設定は要確認。"],
+      "limitations": ["動画素材の全経路や自動配置単独の精度は含まない。改行と保護対象の設定は要確認。typeset（折り返し・ルビ・縦書きの向き）は合成素材だけの確認。"],
       "promotion_criteria": ["素材・配置・出力形式の互換性と試写の再現条件を固定する。"]
     },
     {
@@ -253,8 +267,22 @@
         {"path": "docs/production-checks.md", "section": "発音と口形", "summary": "3曲70語の読みと休符を修正し、音価指定25語の時間比、全274モーラの受け渡しを確認した。"},
         {"path": "docs/mora-draft.md", "section": "確かめたこと", "summary": "実曲の手直し後に223音を口形へ渡し、2テイクで同じ語尾の長さゼロを確認。"}
       ],
-      "limitations": ["実歌の自動補正精度や読みの推定は対象外。連母音や長音は聴き直す。"],
+      "limitations": ["実歌の自動補正精度は対象外。読みの推定と母音境界の指定は合成素材だけの確認。連母音や長音は聴き直す。"],
       "promotion_criteria": ["語内境界と休符の互換性を固定する。自動補正は独立した発音ラベルで再検証する。"]
+    },
+    {
+      "ids": ["mv.lyrics.convert", "mv.lyrics.merge"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "合成の歌詞で現行実装を実行し、書いたファイルを読み直して照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "全形式の書き出しと読み直し、語の時刻、丸め、出所、別のパートを合成の歌詞で確認した。",
+      "scope": "歌詞の時刻のJSON・LRC・ASSの間の変換と、別のパートのまとめ。",
+      "evidence": [
+        {"path": "docs/lyrics.md", "section": "確かめたこと", "summary": "全形式の書き出しと読み直し、語の時刻、丸め、出所、別のパートを合成の歌詞で確認した。"}
+      ],
+      "limitations": ["ほかの再生ソフトでの表示と実曲の歌詞ファイルでの往復は未確認。時刻の正確さは扱わない。"],
+      "promotion_criteria": ["実制作の歌詞で2つ以上の道具の間を往復し、失われる欄と表示を照合する。"]
     },
     {
       "ids": ["mv.lipsync"],
@@ -268,8 +296,22 @@
         {"path": "docs/production-checks.md", "section": "発音と口形", "summary": "3曲3,336コマで重みと口形を出し、発音を割り当てていない区間の内側436コマの閉口を確認した。"},
         {"path": "docs/lipsync.md", "section": "確かめたこと", "summary": "223発音で試作の重みと一致。動く顔5カット471コマで入力した座標を使って合成。"}
       ],
-      "limitations": ["伴奏や合いの手を含む。声の自動認識・顔の追跡・口形の自然さは対象外。"],
+      "limitations": ["伴奏や合いの手を含む。口の絵の差し替え・顔の向き・描かない区間は合成素材だけの確認。声の自動認識・顔の追跡・口形の自然さは対象外。"],
       "promotion_criteria": ["口形と時刻の対応、補間と重みの互換性を固定する。"]
+    },
+    {
+      "ids": ["mv.mouth-track"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "動きの分かっている合成の映像で現行実装を実行し、正しい位置と照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "合成の模様の移動・拡縮・回転を24コマで1.5画素以内に追い、カットと印の無い区間を描かない区間にした。",
+      "scope": "手で付けた口の印から次の印かカットまでの位置の推定。",
+      "evidence": [
+        {"path": "docs/lipsync.md", "section": "手で付けた印を追う（mv mouth-track、実験的）", "summary": "合成の模様で位置・幅・角度を照合し、見失った所を描かない区間にする。"}
+      ],
+      "limitations": ["顔や口は自動で探さない。作画の顔と実写では測っていない。"],
+      "promotion_criteria": ["実制作の動く顔で、全コマの手入力の座標とずれを照合する。"]
     },
     {
       "ids": ["mv.lyric-motion"],
@@ -283,7 +325,7 @@
         {"path": "docs/production-checks.md", "section": "発音と口形", "summary": "3曲21行、3種類の動きで全コマの文字領域と各行の表示を確認した。"},
         {"path": "docs/lyric-motion.md", "section": "確かめたこと", "summary": "19行182文字の試作と9,083指示で一致。縦の1構図で目の推定枠との重なりが93コマから0コマに減った。"}
       ],
-      "limitations": ["位置・フォントと時刻は指定済み。全画面比率や自動的な顔回避は対象外。"],
+      "limitations": ["位置・フォントと時刻は指定済み。全画面比率や自動的な顔回避は対象外。units の指定は合成素材だけの確認。"],
       "promotion_criteria": ["描画と文字時刻の版別互換性を、異なるフォントと構図でも固定する。"]
     },
     {
@@ -312,7 +354,7 @@
         {"path": "docs/production-checks.md", "section": "試写履歴とローカル退避", "summary": "3曲で初稿から21行を修正し、表示時刻を照合。次の行のために2行が1コマ早く終了した。"},
         {"path": "docs/song.md", "section": "確かめたこと", "summary": "合成素材で試写から縦の出力までと実曲 19 行の試写を確認。"}
       ],
-      "limitations": ["歌唱時刻は入力。拍は省略し、縦版には単語の途中での改行が残る。"],
+      "limitations": ["歌唱時刻は入力。拍は省略し、縦版には単語の途中での改行が残る。折り返し・縦書き・ルビ・色の流れ・別のパートは合成素材だけの確認。"],
       "promotion_criteria": ["時刻調整、再利用、確認記録の旧版互換を固定する。"]
     },
     {
@@ -344,6 +386,18 @@
       "promotion_criteria": ["保管形式の旧版互換と別環境への復元条件を固定する。"]
     },
     {
+      "ids": ["mv.archive.upload", "mv.archive.fetch", "mv.archive.seal", "mv.archive.unseal"],
+      "maturity": "experimental",
+      "reason": "手元の偽の Drive と、テスト用の変換プログラムでだけ確認した。実際の Drive と暗号化プログラムでは未確認。",
+      "scope": "退避した一式の Drive API への再開可能な送信と取り戻し、外部プログラムでの暗号化・復号と往復の照合。",
+      "evidence": [
+        {"path": "docs/archive.md", "section": "5. 同期アプリを使わずに Drive API で上げる・取り戻す", "summary": "偽の Drive で、切断・期限切れ・429・5xx・一部だけの受け取りからの再開と、同名の異なるファイルの拒否を確認。"},
+        {"path": "docs/archive.md", "section": "6. 暗号化してから退避する", "summary": "テスト用の変換プログラムで、名前が残らないこと・往復の照合・戻らないプログラムの拒否を確認。"}
+      ],
+      "limitations": ["トークンの発行・更新と、暗号の強さ・鍵の管理は含まない。", "共有ドライブと暗号化した一式を根拠にした原本の削除には対応しない。"],
+      "promotion_criteria": ["実際の Drive に実素材の複製を上げ、中断と再開、取り戻し、暗号化したものの復元まで通して記録する。"]
+    },
+    {
       "ids": ["mv.inspect.init"],
       "maturity": "verified",
       "reviewed_on": "2026-12-22",
@@ -354,7 +408,7 @@
       "evidence": [
         {"path": "docs/production-checks.md", "section": "カット候補の限界", "summary": "3曲の切り替え違いと無編集の計12本で動画と候補の時刻を照合した。"}
       ],
-      "limitations": ["設定への受け渡しのみ。検出漏れと誤検出は引き継ぐ。"],
+      "limitations": ["設定への受け渡しのみ。検出漏れと誤検出は引き継ぐ。", "人物の切り抜きの指定（--masks・--estimate）は合成素材での確認のみで、実制作検証済みの範囲外。"],
       "promotion_criteria": ["秒・コマと入力動画の対応、検品設定の互換性を固定する。"]
     },
     {
@@ -369,8 +423,41 @@
         {"path": "docs/production-checks.md", "section": "カット候補の限界", "summary": "既定値では53境界中ハードカット17件、重なりのある完成版1件を検出。感度を上げると無編集3本で余計な候補21件。"},
         {"path": "docs/evaluations.md", "section": "動画の仕上げと打点の受け渡し", "summary": "合成の15秒・37ショットで内部境界36か所と中央37枚を照合。"}
       ],
-      "limitations": ["色差が少ない境界や重なりは見落とし、画面移動や打点で誤検出する。"],
+      "limitations": [
+        "既定の方式は、色差が少ない境界や重なりを見落とし、画面移動や打点で誤検出する。",
+        "--method context は合成の正解付き素材で確かめ、非公開の実素材では編集票に無い候補が増えた。53 境界の実素材では測り直していない。"
+      ],
       "promotion_criteria": ["独立した編集票で低色差・明滅・移動・重なりを分類し、用途ごとに使える範囲を定める。"]
+    },
+    {
+      "ids": ["mv.inspect.recall"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "既存の実素材の集計記録と合成素材のテストを照合。登録が漏れていたため追加。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "実素材の指摘との集計は 1 回で、対にできた利用者の指摘は 2 件だけ。",
+      "scope": "時刻付きの指摘と検品の報告の照合・再現率・偶然の基準の集計。",
+      "evidence": [
+        {"path": "docs/inspect.md", "section": "見落としを数える（`mv inspect recall`）", "summary": "当て方・二段目の判定・偶然の基準の決まりを記録。"},
+        {"path": "docs/evaluations.md", "section": "検品の見落とし率（EVAL-2）", "summary": "制作記録の指摘を、同じ版の報告 7 本と照らして数えた。"}
+      ],
+      "limitations": ["同じ時刻の近くに出来事があったことだけを数え、その傷を指していたかは確かめない。", "指摘に無い傷は数えられず、誤検出の率は出さない。"],
+      "promotion_criteria": ["複数の作品の独立した指摘で、二段目の判定まで含めた集計を照合する。"]
+    },
+    {
+      "ids": ["mv.inspect.repair"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "Windowsで現行実装を合成素材に適用し、入力・出力を照合。",
+      "next_review": "最初の実制作で使うとき。",
+      "reason": "合成のクリップと dance の spec で、計画の表示・置き換え・検品し直しまでを通しただけで、実作品の補修では未確認。",
+      "scope": "修正計画に基づく、前後のコマの保持・混合・補間、間引き、端の切り落とし、直したコマや外部プログラムの結果の差し込み、dance の spec の写し。",
+      "evidence": [
+        {"path": "docs/inspect.md", "section": "修正計画を実行する（`mv inspect repair`）", "summary": "手当ての選び方・止める条件・出力と、合成素材だけの確認であることを記録。"},
+        {"path": "tests/test_inspect_repair.py", "section": "test_apply_replaces_only_the_planned_frames_and_keeps_the_source", "summary": "元の動画が変わらず、計画のコマだけが置き換わり、検品し直すとその出来事が出ないことを合成素材で確かめる。"}
+      ],
+      "limitations": ["生成し直しは外部プログラムの受け口だけで、実物の生成器はつないでいない。", "速い動きの補間は崩れる。直ったかは判定しない。"],
+      "promotion_criteria": ["実作品の崩れた区間を補修し、触っていない区間の一致と、人が見た採否を記録する。"]
     },
     {
       "ids": ["model3d.plan"],
@@ -400,7 +487,7 @@
         {"path": "docs/inspect.md", "section": "実素材での確かめ（2026-11-07）", "summary": "生成 AI の実動画 2 本を 10 秒・240 コマの dance render に通して technical_pass。検品・修正計画と出力位置の関係を確認。"},
         {"path": "docs/dance.md", "section": "実素材確認（2026-11-27）", "summary": "2026-11-27、実プロジェクト由来の 6 秒部分描画と、4 秒版の全尺・原寸描画で dance.mp4・timeline.json・manifest.json・technical_pass=true を確認。通し試聴は未実施。"}
       ],
-      "limitations": ["1つの縦型編集。衣装や姿勢の連続性と揺れの検査は未実施。",
+      "limitations": ["1つの縦型編集。衣装や姿勢の連続性と揺れの検査は未実施。色の流れ・折り返し・ルビは合成素材だけの確認。",
       "後から足した選択（--format・--encoder・--color、--jobs・--reuse-shots、look.color）は合成素材だけで確かめ、実制作検証済みの範囲に含めない。"],
       "promotion_criteria": ["入力形式、映像の範囲、再利用と出力の互換性を固定する。"]
     },
@@ -3991,6 +4078,71 @@
     },
     {
       "ids": [
+        "mv.audio.beats"
+      ],
+      "maturity": "experimental",
+      "reason": "正解の分かっている合成のクリックと和音だけで確認し、実際の演奏の録音では確認していない。",
+      "scope": "テンポ・拍子が変わる曲の拍と小節の頭の推定（audio-grid/0.1 の variable 記録）。",
+      "evidence": [
+        {
+          "path": "docs/audio.md",
+          "section": "変わるテンポと拍子の拍（`mv audio beats`）",
+          "summary": "2026-12-22、合成の加速・揺れ・3/4 と 4/4 の混在・和音だけの 3 拍子で、拍のずれは最大 3 ms 未満。急なテンポの変わり目の 1 拍は約 53 ms。"
+        }
+      ],
+      "limitations": [
+        "探す範囲が 2 倍以上あると、半分・倍のテンポと取り違えることがある。",
+        "support の低い拍は前後のテンポから置いた値で、検出ではない。"
+      ],
+      "promotion_criteria": [
+        "聴取などで確かめた正解のある実曲・実動画に適用し、確認範囲と限界を記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.audio.compare"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材の正解でだけ確認した。",
+      "scope": "記録の時刻と人が付けた正解の時刻の 1 対 1 の照合と、ずれの集計。",
+      "evidence": [
+        {
+          "path": "docs/audio.md",
+          "section": "正解の時刻と比べる（`mv audio compare`）",
+          "summary": "2026-12-22、合成のクリック・声の設計値を正解として、一致・取りこぼし・余りの数とずれを確認。"
+        }
+      ],
+      "limitations": [
+        "合否は決めない。正解のラベルの正しさは確かめない。"
+      ],
+      "promotion_criteria": [
+        "聴取などで確かめた正解のある実曲・実動画に適用し、確認範囲と限界を記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.audio.drive"
+      ],
+      "maturity": "experimental",
+      "reason": "合成の記録だけで確認し、実制作の描画では使っていない。",
+      "scope": "音の記録から時刻と値の並びを作り、JSON の写しの指定した欄を置き換える処理。",
+      "evidence": [
+        {
+          "path": "docs/audio.md",
+          "section": "音で動かす値の並び（`mv audio drive`）",
+          "summary": "2026-12-22、合成の記録で値の式・山の形・間引きの誤差の上限・元の JSON を変えないことを確認。"
+        }
+      ],
+      "limitations": [
+        "置き換えた欄が並びを受け取れるかは、使う側の検査で確かめる。",
+        "入力の推定値の正しさは別。"
+      ],
+      "promotion_criteria": [
+        "聴取などで確かめた正解のある実曲・実動画に適用し、確認範囲と限界を記録する。"
+      ]
+    },
+    {
+      "ids": [
         "mv.audio.end"
       ],
       "maturity": "verified",
@@ -4121,6 +4273,50 @@
       ],
       "promotion_criteria": [
         "別の実曲または用途の代表条件で、実測 dB とユーザーが選ぶ抜けを照合し、採用するしきい値の範囲と誤検出の扱いを記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.audio.structure"
+      ],
+      "maturity": "experimental",
+      "reason": "調と和音の決まった合成の音だけで確認し、実曲の正解とは照合していない。",
+      "scope": "曲全体と区間ごとの調、三和音、区間の変わり目の推定。",
+      "evidence": [
+        {
+          "path": "docs/audio.md",
+          "section": "調・和音・区間（`mv audio structure`）",
+          "summary": "2026-12-22、合成の和音の進行で、調・和音・区間の変わり目を設計値と照合。"
+        }
+      ],
+      "limitations": [
+        "平行調・5 度違いの調と取り違えやすい。和音は長・短三和音だけ。",
+        "区間の音楽上の役割（サビなど）は推定しない。"
+      ],
+      "promotion_criteria": [
+        "聴取などで確かめた正解のある実曲・実動画に適用し、確認範囲と限界を記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.audio.wav"
+      ],
+      "maturity": "experimental",
+      "reason": "合成の音を圧縮した WAV・FLAC・MP3・M4A・Opus の読み込みで確認した。",
+      "scope": "圧縮音源・動画の音から PCM の WAV への変換。",
+      "evidence": [
+        {
+          "path": "docs/audio.md",
+          "section": "読める音源（`mv audio wav`）",
+          "summary": "2026-12-22、合成のクリックを圧縮して読み戻し、立ち上がりの時刻と長さを照合。"
+        }
+      ],
+      "limitations": [
+        "圧縮音源の頭に足された無音は取り除かない。",
+        "既に圧縮で失われた音は戻らない。"
+      ],
+      "promotion_criteria": [
+        "聴取などで確かめた正解のある実曲・実動画に適用し、確認範囲と限界を記録する。"
       ]
     },
     {
@@ -4269,6 +4465,29 @@
     },
     {
       "ids": [
+        "mv.deliver.kit",
+        "mv.deliver.kit-check"
+      ],
+      "maturity": "experimental",
+      "reason": "合成の動画でだけ確認した。実際の公開に使った記録は無い。",
+      "scope": "公開用の一式の作成と、公開先の字数・形・長さ・形式の決まりとの照合。送信はしない。",
+      "evidence": [
+        {
+          "path": "docs/deliver.md",
+          "section": "公開用の一式（`mv deliver kit`）",
+          "summary": "合成の動画で、同梱物・決まりに反したときに何も書かないこと・作った後の変更の検出を確認。"
+        }
+      ],
+      "limitations": [
+        "YouTube の数字は 2026-12-22 に読んだ公式文書のもので、変わることがある。ほかの公開先は利用者が渡した上限だけを見る。",
+        "権利の有無・作品の良し悪し・公開先が実際に受け付けるかは判定しない。"
+      ],
+      "promotion_criteria": [
+        "実作品の一式を人が公開に使い、公開先の画面で受け付けられた項目と食い違った項目を記録する。"
+      ]
+    },
+    {
+      "ids": [
         "mv.deliver.split"
       ],
       "maturity": "verified",
@@ -4293,7 +4512,7 @@
       ],
       "limitations": [
         "制作と同じファイル名・題名・分割設定での比較。",
-        "--text-head の bat は Windows で実行していない（certutil -decode で先頭の片を戻してつなぐ手順は、同じ制作の別の受け渡しで実行済み）。",
+        "UTF-8 の bat（日本語の名前・多い片）と join_master.sh は、合成の元データを使い Windows 11 の cmd と Git の sh で動かしただけで、実制作検証済みの範囲外。macOS と Linux では未実行。",
         "先頭の書き換えへの手当ては、2026-10〜11 に観測した経路（MP4 の頭で始まるファイルに箱を足す）に対するもの。ほかの書き換え方は確かめていない。",
         "任意の配信サービスへの送信や公開は対象外。"
       ],
@@ -4910,6 +5129,49 @@
     },
     {
       "ids": [
+        "mv.gate.track"
+      ],
+      "maturity": "experimental",
+      "reason": "動きの分かっている合成の動画だけで確認し、実際の人物では確認していない。",
+      "scope": "人が示した枠の、カットをまたがない前後への追跡。",
+      "evidence": [
+        {
+          "path": "docs/gate.md",
+          "section": "枠を追う・検出器をつなぐ（`mv gate track`・`mv gate detect`）",
+          "summary": "2026-12-22、位置と大きさの変化が分かっている合成の動画で、枠の中心と見失う所を照合。"
+        }
+      ],
+      "limitations": [
+        "絵の似かよりだけを見るので、向きの大きな変化・遮り・似た物で外れる。",
+        "結果は推定の枠として扱う。"
+      ],
+      "promotion_criteria": [
+        "聴取などで確かめた正解のある実曲・実動画に適用し、確認範囲と限界を記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.gate.detect"
+      ],
+      "maturity": "experimental",
+      "reason": "偽物の検出器だけで確認し、本物の検出器は接続していない。",
+      "scope": "利用者の検出器へのコマの受け渡しと、結果の faces.json への変換。",
+      "evidence": [
+        {
+          "path": "docs/gate.md",
+          "section": "枠を追う・検出器をつなぐ（`mv gate track`・`mv gate detect`）",
+          "summary": "2026-12-22、決まった枠を返す偽物の検出器で、受け渡し・変換・壊れた結果の拒否を確認。"
+        }
+      ],
+      "limitations": [
+        "検出器は内蔵しない。検出の精度・許諾・外への送信の有無は、選んだプログラムによる。"
+      ],
+      "promotion_criteria": [
+        "聴取などで確かめた正解のある実曲・実動画に適用し、確認範囲と限界を記録する。"
+      ]
+    },
+    {
+      "ids": [
         "mv.gate.timeline"
       ],
       "maturity": "verified",
@@ -5043,7 +5305,7 @@
       ],
       "maturity": "experimental",
       "reason": "mv.handoff.run は実制作の長尺 MV（2K generate 38 パケット・39 実行）および単発 7 送信で動作を確認済みだが、take・edit・check --job を含む全種別の一貫検証が未完了。",
-      "scope": "image-job/0.1 の束書き出し（request）、外部画像アダプタの起動と控え再利用（run）、外部作成画像の取り込み（take）。",
+      "scope": "image-job/0.1・video-job/0.1 の束書き出し（request）、外部アダプタの起動と控え再利用（run）、外部で作った画像・動画の取り込み（take）。",
       "evidence": [
         {
           "path": "docs/handoff.md",
@@ -5058,10 +5320,32 @@
       ],
       "limitations": [
         "実制作 38 パケットでの確認は kind: generate のみに限られ、edit・layers・upscale・take・check --job の長尺通し確認は未実施。",
+        "video-job は代役のアダプタと偽の応答での確認だけで、実 API は未確認。",
         "返答の画像は推定として扱い、絵の良し悪しや作品採用は判定しない。"
       ],
       "promotion_criteria": [
         "実素材で外部アダプタ経由および手動取り込み経由の編集・検査・復元を一貫検証し、効果と限界を記録する。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.handoff.register"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での登録と、登録後の読み込みだけを確認した。実制作の台帳や fx ショットでの確認は未実施。",
+      "scope": "完了した束の出力を assets.json・mv story propose の入力・fx-shot の assets へ写して登録する処理。",
+      "evidence": [
+        {
+          "path": "docs/handoff.md",
+          "section": "5. 次の工程へ登録する（`register`）",
+          "summary": "合成の画像と動画で、登録後の story propose と fx ショットの読み込み、失敗時に何も残さないこと、既にある項目を黙って替えないことを確認。"
+        }
+      ],
+      "limitations": [
+        "登録するだけで、素材の採用・特徴の記述・描き方の設定は行わない。"
+      ],
+      "promotion_criteria": [
+        "実制作の束を登録し、世界の台帳の採用または fx ショットの描画まで通して、結果と限界を記録する。"
       ]
     },
     {
@@ -5116,7 +5400,7 @@
       ],
       "maturity": "experimental",
       "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
-      "scope": "カット抽出・検品・初期設定・指摘との照合・合成デモ",
+      "scope": "カット抽出・検品・初期設定・修正計画の実行・指摘との照合・合成デモ",
       "evidence": [
         {
           "path": "src/orpheus_catalog/_capability_catalog_impl.py",

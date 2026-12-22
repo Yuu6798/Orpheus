@@ -69,9 +69,9 @@ uv run --no-sync mv fx draft-copy WORK OUT --receipt --note "同期は試聴待�
 
 1. `--sheet-only` は最大36枠（カット×行）。`line_layouts` は全行の配置（枠ありなら `safe_placements` も）、`unsampled_lines` は未掲載行。`--guides` で目盛りと枠。`--compare-layouts` は1～6候補（`auto` / `flow` / `slide` / 位置 / 配置JSON）の重なり・移動を `candidates` に返す。`--place-lines` は別実行。
 2. `--layout positions.json` は試写・本番共通。例 `{"line_placements":{"P02":"top"},"avoid":{"room":[[0.2,0.55,0.8,1]]}}`。横は `bottom`（既定）、`top` と各 `-left` / `-right`。行 > カット別 `placements` > 素材の `placement` > 自動。
-3. 縦は `vertical-left` / `vertical-right`。上→下、列は右→左。改行で次列へ。長音・括弧等を回転、小書き仮名は右上、欧文は1字ずつ正立。縦専用字形・縦中横は未対応。実高は行内の最大字高。
+3. 縦は `vertical-left` / `vertical-right`。上→下、列は右→左。改行で次列。長音・括弧を回転、小書き仮名は右上、欧文は正立。ルビ等は[字組み](draft-typeset.md)。実高は最大字高。
 4. 枠は `[左,上,右,下]`（0～1）。`avoid` は画面、`source_avoid` は原画基準（カメラ・切り抜き反映）。素材と配置の枠を合算。[`--auto-place`](auto-place.md) で初期配置。
-5. 再出力は別フォルダーか `--force`。既存の一覧も同じ指定（`--review`、必要なら `--cut-sheet`）で更新。検査失敗時は直前の動画を保持。
+5. 再出力は別フォルダーか `--force`。一覧も同じ指定（`--review`、必要なら `--cut-sheet`）で更新。検査失敗時は直前の動画を保持。
 
 ### 動き・音声・検査出力
 

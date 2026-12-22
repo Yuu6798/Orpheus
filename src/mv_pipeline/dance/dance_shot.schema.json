@@ -913,6 +913,15 @@
                     "t": {
                       "$ref": "#/$defs/time"
                     },
+                    "end": {
+                      "$ref": "#/$defs/time",
+                      "description": "語の歌い終わり。style.wipe のときだけ、t からここまで色を流す（無ければ次の語の t、最後は行の end）"
+                    },
+                    "ruby": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "語の上に付けるルビ（本文 text の約 0.4 倍）"
+                    },
                     "accent": {
                       "type": "boolean"
                     },
@@ -1227,6 +1236,14 @@
         "exclusive": {
           "type": "boolean"
         },
+        "wipe": {
+          "type": "boolean",
+          "description": "語の色を t から end まで左から右へ流す（既定 false は t で一度に変わる）"
+        },
+        "wrap": {
+          "enum": ["phrase", "char"],
+          "description": "箱に収まらない行を自動で折り返す（row を書いていない行だけ。禁則を守る。既定は折り返さずに縮める）"
+        },
         "sung": {
           "type": "boolean"
         }
@@ -1364,6 +1381,14 @@
         },
         "exclusive": {
           "type": "boolean"
+        },
+        "wipe": {
+          "type": "boolean",
+          "description": "語の色を t から end まで左から右へ流す（既定 false は t で一度に変わる）"
+        },
+        "wrap": {
+          "enum": ["phrase", "char"],
+          "description": "箱に収まらない行を自動で折り返す（row を書いていない行だけ。禁則を守る。既定は折り返さずに縮める）"
         },
         "sung": {
           "type": "boolean"

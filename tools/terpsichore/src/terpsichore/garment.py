@@ -12,7 +12,7 @@ from .intersections import Patch
 from .jobs import read, write
 from .motion import arrays, rate, sha256
 from .pipeline import verify
-from .video import check_clock
+from .video import check_clock, find_ffmpeg
 
 SCHEMA = "terpsichore-surfaces/0.1"
 ARMS = ("arm_L", "arm_R")
@@ -113,12 +113,8 @@ def record_surfaces(take: Path, movie: Path, meshes: Path, topology: dict, poses
 
 
 def _clock(movie, frames, fps):
-    try:
-        import imageio_ffmpeg
-    except ImportError as exc:
-        raise ValueError("use uv run --group video for full clip verification") from exc
     command = [
-        imageio_ffmpeg.get_ffmpeg_exe(),
+        find_ffmpeg("full clip verification"),
         "-nostdin",
         "-hide_banner",
         "-xerror",

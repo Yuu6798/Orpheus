@@ -48,16 +48,17 @@ def test_demo_resume_audio_and_tail_runtime_effects_are_explicit():
     assert catalog.MV_RUNTIME[("demo",)]["tools"] == ["ffmpeg"]
     assert catalog.MV_RUNTIME[("demo",)]["external_process"] == "always"
     assert catalog.MV_RUNTIME[("resume",)]["external_process"] == "opt-in"
-    assert {"node", "remotion", "ffmpeg", "ffprobe"} <= set(catalog.MV_RUNTIME[("resume",)]["tools"])
+    assert {"node", "remotion", "ffmpeg"} <= set(catalog.MV_RUNTIME[("resume",)]["tools"])
     assert catalog.MV_RUNTIME[("audio", "end")]["tools"] == ["ffmpeg"]
     assert catalog.MV_RUNTIME[("audio", "lows")]["tools"] == ["ffmpeg"]
     assert catalog.MV_RUNTIME[("gate", "tail")]["tools"] == ["ffmpeg"]
 
 
-def test_delivery_and_sheet_do_not_require_ffprobe():
+def test_no_command_requires_ffprobe():
+    assert not [path for path, row in catalog.MV_RUNTIME.items() if "ffprobe" in row.get("tools", ())]
     for path in (("deliver", "join"), ("deliver", "review-copy"), ("deliver", "split"), ("sheet",)):
         assert catalog.MV_RUNTIME[path]["tools"] == ["ffmpeg"]
-    assert catalog.MV_RUNTIME[("run-adapter",)]["tools"] == ["configured-adapter", "ffprobe"]
+    assert catalog.MV_RUNTIME[("run-adapter",)]["tools"] == ["configured-adapter", "ffmpeg"]
 
 
 def test_unannotated_mv_command_is_unknown_not_never(monkeypatch):

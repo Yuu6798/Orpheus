@@ -116,3 +116,29 @@ def test_invalid_phrase_is_rejected_before_sampling(key, value):
 def test_invalid_time():
     with pytest.raises(ValueError, match="t"):
         phrase().sample(math.nan)
+
+
+# ---- 字の分け方（units。既定はコードポイントのまま） ------------------------------------------
+
+def test_graphemes_take_one_time_each():
+    text = "か\u3099 e\u0301"
+    assert len(LyricMotion(text, [0] * 4, 1, 0, 0, 10).text) == 4
+    motion = LyricMotion(text, [0, .5], 1, 0, 0, 10, units="grapheme")
+    assert motion.text == ("か\u3099", "e\u0301")
+    with pytest.raises(ValueError, match="units"):
+        LyricMotion("a", [0], 1, 0, 0, 10, units="word")
+
+
+def test_vertical_units_turn_and_shift_punctuation():
+    text = "「ー」、っ12Love"
+    options = dict(mode="float", vertical=True, trail=False)
+    motion = LyricMotion(text, [0] * 10, 9, 0, 0, 100, units="vertical", **options)
+    assert motion.text == ("「", "ー", "」", "、", "っ", "12", "L", "o", "v", "e")
+    glyphs = motion.sample(3)
+    assert [round(g.angle) for g in glyphs] == [-90, -90, -90, 0, 0, 0, -90, -90, -90, -90]
+    column = glyphs[5].x
+    assert glyphs[3].x > column + 20 and glyphs[4].x > column + 4
+    gaps = [b.y - a.y for a, b in zip(glyphs, glyphs[1:])]
+    assert gaps[-1] < .8 * gaps[0]                      # 横倒しの欧文は詰める
+    plain = LyricMotion("あ、い", [0] * 3, 9, 0, 0, 100, **options).sample(3)
+    assert [g.angle for g in plain] == [0, 0, 0] and max(g.x for g in plain) - min(g.x for g in plain) < 11
