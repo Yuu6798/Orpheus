@@ -91,9 +91,22 @@ def blend(layers, dim, flash, burn=None):
     return image
 
 
-def finish(image, look=None, t=0.0):
-    """つないだ画に timeline の look（fx の look.Look か None）を掛け、0〜255 に切って切り捨てた uint8 にする。"""
+def finish(image, look=None, t=0.0, deep=False):
+    """つないだ画に timeline の look（fx の look.Look か None）を掛け、0〜255 に切って切り捨てた uint8 にする。
+    deep なら切り捨てずに 16 bit（uint16。255 が 65535）へ四捨五入する。"""
+    if deep:
+        return to16(np.clip(image, 0, 255) if look is None else _look_float(look, image, t))
     if look is None:
         return np.clip(image, 0, 255).astype(np.uint8)
     from . import look as fxlook
     return fxlook.finish(look, np.clip(image, 0, 255) / np.float32(255.0), t)
+
+
+def _look_float(look, image, t):
+    from . import look as fxlook
+    return fxlook.finish_float(look, np.clip(image, 0, 255) / np.float32(255.0), t)
+
+
+def to16(display):
+    """表示の値（0..255 の float32）→ uint16（0..65535）。"""
+    return (display * np.float32(257.0) + np.float32(0.5)).astype(np.uint16)

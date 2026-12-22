@@ -187,6 +187,11 @@ def finish(look, display, t):
     return _run(look, display, t, lambda band: np.asarray(band, dtype=np.float32))
 
 
+def finish_float(look, display, t):
+    """finish と同じ計算で、最後の切り捨ての前の値（float32、0..255 に切ったもの）を返す（10 bit 以上の形式で書くとき）。"""
+    return _run(look, display, t, lambda band: np.asarray(band, dtype=np.float32), quantize=False)
+
+
 def apply(look, linear, t):
     """時刻 t の線形 RGB（float32 (H, W, 3)）に look を掛けて uint8 (H, W, 3) を返す（sRGB 符号化 → finish と同じ）。
 

@@ -172,7 +172,8 @@ def render_run(spec_path, out=None, force=False, progress=None, quiet=False):
     from ..fx import probe
     from ..fx import render as fxrender
     from ..fx import runs as fxruns
-    from . import VARIANT, fingerprint
+    from ..fx.codeprint import drawing
+    from . import VARIANT
     from .passes import audio_plan
     from .runs import _meter
 
@@ -202,7 +203,7 @@ def render_run(spec_path, out=None, force=False, progress=None, quiet=False):
         assets["audio"] = {"path": data["audio"]["path"], "sha256": sha256(audio_path)}
     libraries = fxrender.library_versions()
     key = fxruns.content_key_for("dance-finish", {"spec": data, "assets": {r: a["sha256"] for r, a in assets.items()},
-                                                  "engine": fingerprint(), "libraries": libraries})
+                                                  "engine": drawing("dance-passes"), "libraries": libraries})
     out = (Path(out) if out else default_out(spec)).resolve()
     n_frames = len(files)
     with fxruns.Session(out, key, "dance-finish", "render.log", say=say, tag="[dance]", force=force) as session:

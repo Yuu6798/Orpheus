@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 from ..io import PipelineError
-from . import _caption_placement_args, _progress, _require_fx
+from . import _caption_placement_args, _encoding, _progress, _render_options, _require_fx
 
 
 def _fx_parser(commands):
@@ -104,6 +104,8 @@ def _fx_parser(commands):
     render.add_argument("--force", action="store_true", help="render again even if an identical run exists")
     render.add_argument("--no-look", action="store_true", help="ignore spec.look (render without the look stage)")
     render.add_argument("--no-overlays", action="store_true", help="ignore spec.overlays (render without lyrics and cards)")
+    _render_options(render)
+    sub.add_parser("encoders", help="test which output formats and hardware encoders work on this computer (real small encodes)")
     stills = sub.add_parser("stills", help="still sheet: rows = times, columns = variants")
     stills.add_argument("spec", type=Path)
     stills.add_argument("--times", type=float, nargs="+", required=True)
@@ -186,6 +188,7 @@ def _fx_parser(commands):
     render.add_argument("--force", action="store_true", help="render again even if an identical run exists")
     render.add_argument("--quiet", action="store_true", help="do not report progress on stderr")
     render.add_argument("--hooks", type=Path, help="effects hooks (Python: prepare, shot, final). Runs only when given here")
+    _render_options(render)
     render.add_argument("--brief", action="store_true", help="print compact JSON with the video, interval, status and all warnings, without progress")
     plan = steps.add_parser("plan", help="print the shots and transitions with their times and nearest beats")
     plan.add_argument("timeline", type=Path)
@@ -265,8 +268,12 @@ def fx_command(args):
         if args.timeline_command == "demo":
             return sequence.demo(args.dir, args.width, args.height, args.duration, args.fps)
         result = sequence.render_run(args.timeline, args.out, args.start, args.duration, args.scale, args.force,
-                                     None if args.brief else _progress, args.quiet or args.brief, args.hooks)
+                                     None if args.brief else _progress, args.quiet or args.brief, args.hooks,
+                                     jobs=args.jobs, reuse_shots=args.reuse_shots, encoding=_encoding(args))
         return _brief_timeline(result) if args.brief else result
+    if command == "encoders":
+        from .. import encode_formats
+        return encode_formats.survey()
     if command == "draft-copy":
         from ..fx.draft_copy import copy_draft
         return copy_draft(args.work, args.out, notes=args.note, tools=args.tool, skipped=args.skipped,
@@ -366,7 +373,8 @@ def fx_command(args):
         return summary if args.json else quick.summary_text(summary)
     if command == "render":
         return runs.render_run(args.spec, args.variants, args.start, args.duration, args.out, args.scale,
-                               not args.no_grid, args.force, _progress, no_look=args.no_look, no_overlays=args.no_overlays)
+                               not args.no_grid, args.force, _progress, no_look=args.no_look, no_overlays=args.no_overlays,
+                               encoding=_encoding(args), jobs=args.jobs, reuse_shots=args.reuse_shots)
     if command == "stills":
         return runs.stills(args.spec, args.times, args.variants, args.out, args.scale, no_look=args.no_look, guides=args.guides,
                            grid_step=args.grid_step, reference=args.reference, reference_offset=args.reference_offset,

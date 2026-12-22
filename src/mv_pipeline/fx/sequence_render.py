@@ -130,16 +130,17 @@ class VideoShot:
             raise PipelineError("ループ動画の参照先が空です。video.loop の範囲を確認してください")
         return np.clip(total, 0, 255).astype(np.uint8)
 
-    def frame(self, local_t):
+    def frame(self, local_t, deep=False):
         from . import camera
         from .assets import _crop_resize
-        from .color import to_srgb8, video_to_linear
+        from .color import to_srgb8, to_srgb_float, video_to_linear
         plate = _crop_resize(self.source_frame(local_t), self.box, self.plate_size or self.size)
         matrix = self.path.matrix(local_t, 1.0)
         # 補間が無いコマでは RGB8 の全階調が往復しても変わらない。復号キャッシュは渡さない。
         if camera.can_skip_warp(plate, matrix, self.size):
-            return plate.copy()
-        return to_srgb8(camera.warp(video_to_linear(plate), matrix, self.size))
+            return plate.astype(np.float32) if deep else plate.copy()
+        linear = camera.warp(video_to_linear(plate), matrix, self.size)
+        return to_srgb_float(linear) * np.float32(255) if deep else to_srgb8(linear)
 
     def close(self):
         self.frames.close()
@@ -198,14 +199,14 @@ class Context:
                 old.close()
         return ctx
 
-    def image(self, index, local, t=None):
+    def image(self, index, local, t=None, deep=False):
         """ショット index の、ショットの中の時刻 local の画（出力の大きさ）。hooks の shot が無ければ uint8 RGB、あれば
-        それを掛けた float32 の表示の値（t は timeline の時刻。hooks に渡す）。"""
+        それを掛けた float32 の表示の値（t は timeline の時刻。hooks に渡す）。deep なら 8 bit に丸めない float32。"""
         shot = self.data["shots"][index]
         if shot["kind"] == "video":
-            image = self.shot(index).frame(local)
+            image = self.shot(index).frame(local, deep)
         else:
-            image = self._render.frame(self.shot(index), local, shot["variant"])
+            image = self._render.frame(self.shot(index), local, shot["variant"], deep=deep)
         if self.hooks is not None and self.hooks.has("shot"):
             image = self.hooks.shot(image.astype(np.float32), t, self.view(index, local))
         return image
@@ -243,11 +244,12 @@ class Context:
         from .sequence_audio import audio_at
         return audio_at(self.timeline.features, t)
 
-    def frame(self, t):
+    def frame(self, t, deep=False):
+        """timeline の時刻 t の 1 コマ。uint8 RGB、deep なら 16 bit（uint16、0..65535。10 bit 以上の形式へ書くとき）。"""
         layers, dim, flash = plan_frame(self.data, t)
         burning = burn_at(self.data, t)
         burn = None if burning is None else (burning[1], burning[2], self.burn_field(burning[0]))
-        images = [(self.image(i, local, t), weight) for i, local, weight in layers]
+        images = [(self.image(i, local, t, deep), weight) for i, local, weight in layers]
         cues = self.data.get("cues")
         active = cues and sequence_cues.active_at(cues, t)
         if (len(images) == 1 and dim == 1.0 and flash is None and self.hooks is None and not active
@@ -260,7 +262,7 @@ class Context:
             image = sequence_cues.apply(image, active, t)
         if self.hooks is not None and self.hooks.has("final"):
             image = self.hooks.final(image, t, self)
-        return finish(image, self.look, t)
+        return finish(image, self.look, t, deep)
 
     def faces_at(self, t):
         """時刻 t のショット（xfade・burn の間は入ってくるショット）の顔の枠を、camera で画面の正規化座標へ写したもの。
@@ -396,11 +398,14 @@ def _shot_records(timeline):
     return records
 
 
-def render_run(path, out=None, start=0.0, duration=None, scale=1.0, force=False, progress=None, quiet=False, hooks=None):
+def render_run(path, out=None, start=0.0, duration=None, scale=1.0, force=False, progress=None, quiet=False, hooks=None, *,
+               jobs=1, reuse_shots=False, encoding=None):
     """timeline.mp4 と timeline.json を run として出す（fx の run と同じ記録・再利用・構造検査）。hooks は演出の hooks のパス
-    （fx/hooks.py。明示したときだけ実行する。sha256 が key と manifest に入る）。"""
-    from .. import fx
-    from . import probe, render, runs
+    （fx/hooks.py。明示したときだけ実行する。sha256 が key と manifest に入る）。
+    jobs・reuse_shots は segments.py（どちらも画素は変わらない）、encoding は書き出しの形式（encode_formats。書いたものだけ output より優先）。"""
+    from .. import encode_formats, fx
+    from . import outputs, render, runs, segments, sequence_segments
+    from .codeprint import drawing
     from .hooks import Hooks
 
     began = time.monotonic()
@@ -417,15 +422,18 @@ def render_run(path, out=None, start=0.0, duration=None, scale=1.0, force=False,
     n_frames = fxtimeline.frame_count(length, fps)
     size = output_size(data, scale)
     shots = _shot_records(timeline)
+    output = encode_formats.resolve({**{k: data["output"][k] for k in encode_formats.DEFAULT if k in data["output"]}, **(encoding or {})})
     audio_path = timeline.resolve(data["audio"]["path"]) if data["audio"] else None
     if audio_path is not None and not audio_path.is_file():
         raise PipelineError(f"音声が見つかりません: {data['audio']['path']}")
     libraries = render.library_versions()
     effects = None if hooks is None else Hooks(hooks)
-    payload = {"timeline": data, "shots": shots, "engine": fx.fingerprint(), "audio": sha256(audio_path) if audio_path else None,
+    payload = {"timeline": data, "shots": shots, "engine": drawing("timeline", hooks is not None), "audio": sha256(audio_path) if audio_path else None,
                "start": start, "duration": length, "frames": n_frames, "size": list(size), "scale": float(scale), "libraries": libraries}
     if effects is not None:
         payload["hooks"] = effects.record["sha256"]
+    if output is not None:
+        payload["encoding"] = output.record()
     if timeline.features is not None and audio_path is not None and payload["audio"] != timeline.features.record["source_sha256"]:
         raise PipelineError("fx timeline: features の検証後に元音源が変わりました")
     key = runs.content_key_for("timeline", payload)
@@ -452,41 +460,55 @@ def render_run(path, out=None, start=0.0, duration=None, scale=1.0, force=False,
         run.save()
         run.log(f"timeline start key={key} shots={len(data['shots'])} start={start:g} duration={length:g} frames={n_frames} "
                 f"size={size[0]}x{size[1]}" + (f" hooks={effects.record['path']}" if effects else ""))
-        ctx = Context(timeline, scale, effects)
+        deep = output is not None and output.deep
+        drawer = None
+        if jobs not in (None, 1) or reuse_shots:
+            common = {k: payload[k] for k in ("engine", "size", "scale", "libraries")}
+            chunks, keys = sequence_segments.plan(timeline, shots, start, n_frames, {**common, "deep": deep, "hooks": payload.get("hooks")})
+            opener = ("mv_pipeline.fx.sequence_segments", "open_source",
+                      {"path": str(timeline.path), "digests": sequence_segments.digests_of(timeline), "scale": scale,
+                       "hooks": None if hooks is None else str(hooks), "start": start, "faces": has_faces, "deep": deep})
+            drawer = segments.Segments(opener, chunks, keys, size, out, jobs=jobs, reuse=reuse_shots, deep=deep,
+                                       say=lambda message: say(f"[fx timeline] {message}"))
+        ctx = Context(timeline, scale, effects) if drawer is None else None
         audio = None if audio_path is None else {"path": audio_path, "start": data["audio"]["offset_s"] + start, "duration": n_frames / fps}
-        video = run.dir / "timeline.mp4"
         meter = _meter(None if quiet else say, n_frames)
 
         faces = [] if has_faces else None
 
-        def frames():
+        def frames(ctx):
             for i in range(n_frames):
                 t = fxtimeline.frame_time(i, fps, start)
-                yield ctx.frame(t)
+                yield ctx.frame(t, deep=deep)
                 if faces is not None:          # mv gate check の faces（[{start, end, box, role, estimated}]、box は画面の正規化座標）
-                    faces.extend({"start": round(t, 6), "end": round(t + 1 / fps, 6), **face} for face in ctx.faces_at(t))
+                    faces.extend(sequence_segments.face_rows(ctx, t, fps))
                 meter(i + 1)
 
         try:
-            result = render.write_video(video, frames(), size, fps, data["output"]["crf"], n_frames, audio, run.log_path)
+            stream = frames(ctx) if drawer is None else segments.metered(drawer.frames(), meter)
+            item, _ = outputs.write(run, "timeline", stream, size, fps, data["output"]["crf"], n_frames, audio, output)
         finally:
-            ctx.close()
+            if ctx is not None:
+                ctx.close()
+        checks = item["checks"]
+        warnings = [] if ctx is None else list(ctx.warnings)
+        if drawer is not None:
+            warnings = drawer.warnings
+            run.manifest["segments"] = drawer.report
+            if faces is not None:
+                faces = [row for rows in drawer.extra for row in rows]
         record = timeline_record(timeline, size, start, length, n_frames)
         if faces is not None:
             (run.dir / "faces.json").write_text(json.dumps(faces, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
             run.manifest["faces"] = "faces.json"
         (run.dir / "timeline.json").write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-        checks = probe.check_video(video, width=size[0], height=size[1], fps=fps, frames=n_frames, audio=audio is not None,
-                                   audio_s=n_frames / fps if audio else None, bt709=True)
-        run.manifest["warnings"] = list(ctx.warnings)
-        for warning in ctx.warnings:
+        run.manifest["warnings"] = warnings
+        for warning in warnings:
             run.log(f"warning: {warning}")
-        run.manifest["variants"]["timeline"] = {"path": video.name, "frames": checks["frames"], "sha256": sha256(video),
-                                                "technical_pass": checks["pass"], "checks": checks, "render_seconds": result["seconds"],
-                                                "timeline_json": "timeline.json"}
+        run.manifest["variants"]["timeline"] = {**item, "timeline_json": "timeline.json"}
         run.save()
         run.log(f"timeline: {checks['frames']} frames technical_pass={checks['pass']} {checks['failures']}")
-        say(f"[fx timeline] {checks['frames']} フレーム（{result['seconds']:.1f} 秒）technical_pass={checks['pass']}")
+        say(f"[fx timeline] {checks['frames']} フレーム（{item['render_seconds']:.1f} 秒）technical_pass={checks['pass']}")
         if not checks["pass"]:
             message = f"技術検査に失敗しました（{json.dumps(checks['failures'], ensure_ascii=False)[:800]}）。詳細: {run.dir / 'manifest.json'}"
             run.finish(False, message)

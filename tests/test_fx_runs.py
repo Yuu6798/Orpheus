@@ -131,7 +131,7 @@ def test_key_is_stable_and_changes_with_every_render_input(tmp_path, monkeypatch
     for label, value in changed.items():
         assert value != base, label
     assert len(set(changed.values())) == len(changed)
-    monkeypatch.setattr(runs, "fingerprint", lambda: "0" * 64)                              # fx のコードが変わった
+    monkeypatch.setattr(runs, "drawing", lambda kind: "0" * 64)                              # fx のコードが変わった
     assert key_of(tmp_path) != base
 
 
@@ -169,14 +169,14 @@ def test_failed_render_never_damages_earlier_runs_or_the_index(small, monkeypatc
     out = small / "runs"
     good = run_cli("fx", "render", small / "spec.json", "--out", out)[1]
     before = snapshot(out)
-    real = render.render_variant
+    real = render.variant_frames
 
     def explode(ctx, variant, *args, **kwargs):
         if variant == "light":
             raise PipelineError("ffmpeg が途中で終了しました（テスト）")
         return real(ctx, variant, *args, **kwargs)
 
-    monkeypatch.setattr(render, "render_variant", explode)
+    monkeypatch.setattr(render, "variant_frames", explode)
     code, result, err = run_cli("fx", "render", small / "spec.json", "--out", out, "--force")
     assert code == 1 and result is None and "テスト" in err
     after = snapshot(out)

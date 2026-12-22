@@ -35,7 +35,7 @@ from ..io import PipelineError
 from . import VARIANTS, camera, layers, light, spec_layers, timeline
 from . import look as fxlook
 from .assets import Assets, load_assets, resolve_pivot
-from .color import soft_add, to_srgb8
+from .color import soft_add, to_srgb8, to_srgb_float
 from .spec import Spec, scaled_size  # 以前の置き場所（dance の compose と同じもの）
 
 
@@ -145,8 +145,9 @@ def prepare(spec, scale=1.0, size=None):
     return Context(spec, size, assets, path, background, planes, items, lights, warnings, hole, look, depth_info, overlays)
 
 
-def frame(ctx, t, variant):
-    """時刻 t・版 variant の 1 フレームを uint8 (H, W, 3) RGB で返す。ctx は変更しない。"""
+def frame(ctx, t, variant, deep=False):
+    """時刻 t・版 variant の 1 フレームを uint8 (H, W, 3) RGB で返す。ctx は変更しない。
+    deep=True なら 8 bit に丸める前の表示の値（float32 の 0..255）を返す（10 bit 以上の形式と、float のままの合成に使う）。"""
     if variant not in VARIANTS:
         raise PipelineError(f"描画の種類（variant）に {variant!r} は使えません。{', '.join(VARIANTS)} から選んでください。")
     use_layers = ctx.has_layers and variant in ("layers", "both")
@@ -159,12 +160,14 @@ def frame(ctx, t, variant):
         scale = min(ctx.size) / 1080.0
         if ctx.look is not None:
             display = spec_layers.composite(fxlook.apply_float(ctx.look, linear, t), visible, scale)
-            return np.clip(display, 0, 255).astype(np.uint8)
+            return np.clip(display, 0, 255) if deep else np.clip(display, 0, 255).astype(np.uint8)
+        if deep:
+            return np.clip(spec_layers.composite(to_srgb_float(linear) * np.float32(255), visible, scale), 0, 255)
         display = spec_layers.composite(to_srgb8(linear).astype(np.float32), visible, scale)
         return np.clip(display + 0.5, 0, 255).astype(np.uint8)
     if ctx.look is not None:      # linear は ctx.assets.plate そのものでありうる（静止カメラ）。look は新しい配列を返す
-        return fxlook.apply(ctx.look, linear, t)
-    return to_srgb8(linear)
+        return fxlook.apply_float(ctx.look, linear, t) if deep else fxlook.apply(ctx.look, linear, t)
+    return to_srgb_float(linear) * np.float32(255) if deep else to_srgb8(linear)
 
 
 def _flat(ctx, t, active):
@@ -225,18 +228,20 @@ def audio_for(ctx, start, n_frames):
     return {"path": path, "start": ctx.spec.data["audio"]["offset_s"] + start, "duration": n_frames / ctx.fps}
 
 
+def variant_frames(ctx, variant, start=0.0, duration=None, progress=None, deep=False):
+    """1 つの版の区間 [start, start+duration) のコマを順に返す。deep なら 8 bit に丸める前の表示の値（float32 の 0..255）。"""
+    n = ctx.n_frames(duration, start)
+    for i in range(n):
+        yield frame(ctx, timeline.frame_time(i, ctx.fps, start), variant, deep=deep)
+        if progress:
+            progress(i + 1, n)
+
+
 def render_variant(ctx, variant, out_path, start=0.0, duration=None, log_path=None, with_audio=True, progress=None):
     """1 つの版を区間 [start, start+duration) で MP4 に書く。progress(i, n) は 1 フレームごとに呼ばれる。"""
     n = ctx.n_frames(duration, start)
-
-    def frames():
-        for i in range(n):
-            yield frame(ctx, timeline.frame_time(i, ctx.fps, start), variant)
-            if progress:
-                progress(i + 1, n)
-
     audio = audio_for(ctx, start, n) if with_audio else None
-    result = write_video(out_path, frames(), ctx.size, ctx.fps, ctx.crf, n, audio, log_path)
+    result = write_video(out_path, variant_frames(ctx, variant, start, duration, progress), ctx.size, ctx.fps, ctx.crf, n, audio, log_path)
     return {**result, "variant": variant, "start": start, "fps": ctx.fps, "size": list(ctx.size), "audio": audio is not None}
 
 

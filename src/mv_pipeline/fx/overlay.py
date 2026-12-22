@@ -38,7 +38,8 @@ import numpy as np
 from PIL import Image
 
 from ..io import PipelineError, schema_lines, sha256
-from . import fingerprint, probe, runs
+from . import probe, runs
+from .codeprint import drawing
 from .layering import (  # noqa: F401
     LAYERS_SCHEMA_PATH,
     LAYERS_VERSION,
@@ -265,14 +266,14 @@ class _VideoReader(probe.RawFrames):
         super().__init__(path, (height, width, channels), [*mapping, "-fps_mode", "passthrough"], scale, pix_fmt)
 
 
-def _base_frames(base, n_frames):
+def _base_frames(base, n_frames, first=0):
     if base["kind"] == "image":
         with Image.open(base["path"]) as image:
             still = np.asarray(image.convert("RGB"), dtype=np.uint8)
         for _ in range(n_frames):
             yield still
         return
-    reader = _VideoReader(base["path"], base["size"], "rgb24", base.get("matrix"))
+    reader = _VideoReader(base["path"], base["size"], "rgb24", base.get("matrix"), start=first)
     try:
         for _ in range(n_frames):
             yield reader.read()
@@ -336,18 +337,18 @@ class _SequenceReader:
         return rgba
 
 
-def _sequence_frames(layer, n_frames, size, prefetch, skip_clear):
+def _sequence_frames(layer, n_frames, size, prefetch, skip_clear, first=0):
     workers = min(n_frames, _prefetch_limit(size)) if prefetch and not layer["options"]["resize"] else 1
     if workers <= 1 or any(not item["name"].lower().endswith(".png") for item in layer["files"]):
         reader = _SequenceReader(layer, size, skip_clear=skip_clear)
-        for index in range(n_frames):
+        for index in range(first, first + n_frames):
             yield reader.read(index)
         return
     reader = _SequenceReader(layer, size)
     Image.preinit()
     pending = deque()
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        for index in range(n_frames):
+        for index in range(first, first + n_frames):
             pending.append(pool.submit(reader.read, index))
             if len(pending) == workers:
                 yield pending.popleft().result()
@@ -355,8 +356,8 @@ def _sequence_frames(layer, n_frames, size, prefetch, skip_clear):
             yield pending.popleft().result()
 
 
-def _layer_frames(layer, n_frames, size=None, *, prefetch=False, skip_clear=False):
-    """レイヤーのコマ（uint8 RGBA）を n_frames 枚返す。欠番は None。skip_clear なら全透明のコマも None にできる。"""
+def _layer_frames(layer, n_frames, size=None, *, prefetch=False, skip_clear=False, skip=0):
+    """レイヤーのコマ（uint8 RGBA）を、出力の skip コマ目から n_frames 枚返す。欠番は None。skip_clear なら全透明のコマも None にできる。"""
     size = size or layer["size"]
     options = layer["options"]
     first = options["first_frame"]
@@ -366,12 +367,12 @@ def _layer_frames(layer, n_frames, size=None, *, prefetch=False, skip_clear=Fals
             yield still
         return
     if layer["kind"] == "frames":
-        yield from _sequence_frames(layer, n_frames, size, prefetch, skip_clear)
+        yield from _sequence_frames(layer, n_frames, size, prefetch, skip_clear, skip)
         return
     available = layer["frames"] if first is None else layer["available"] - first
-    reader = _VideoReader(layer["path"], layer["size"], "rgba", layer.get("matrix"), start=first or 0)
+    reader = _VideoReader(layer["path"], layer["size"], "rgba", layer.get("matrix"), start=(first or 0) + skip)
     try:
-        for index in range(n_frames):
+        for index in range(skip, skip + n_frames):
             yield _fit(reader.read(), size, options) if index < available else None
     finally:
         reader.close()
@@ -406,8 +407,8 @@ def opacity_at(layer, index, fps):
     return _opacity(layer["kind"], layer["options"], index / fps if layer["kind"] == "image" else 0.0)
 
 
-def frames(base, layers, n_frames, progress=None):
-    """合成したコマを順に返す。仕上げ・不透明度・premultiplied・画像のレイヤーが無ければ 0.1 と同じ式で、
+def frames(base, layers, n_frames, progress=None, first=0):
+    """合成したコマを first コマ目から順に返す（n_frames は全体のコマ数）。仕上げ・不透明度・premultiplied・画像のレイヤーが無ければ 0.1 と同じ式で、
     あれば表示用の値の float で全部のレイヤーを重ねてから 1 回だけ四捨五入する。
 
     1 枚の画像（image）レイヤーは描画前に仕上げと有効範囲（ROI）を 1 回だけ事前計算して使い回す。"""
@@ -422,10 +423,10 @@ def frames(base, layers, n_frames, progress=None):
             prepared[i] = prepare_layer(still, layer["options"], scale)
             sources.append(None)
         else:
-            sources.append(_layer_frames(layer, n_frames, size, prefetch=len(layers) == 1, skip_clear=simple))
-    under_frames = _base_frames(base, n_frames)
+            sources.append(_layer_frames(layer, n_frames - first, size, prefetch=len(layers) == 1, skip_clear=simple, skip=first))
+    under_frames = _base_frames(base, n_frames - first, first)
     try:
-        for index, under in enumerate(under_frames):
+        for index, under in enumerate(under_frames, first):
             if simple:
                 image = under
                 for source in sources:
@@ -498,10 +499,13 @@ def _meter(say, total):
 
 
 def run_overlay(base_path, layer_paths, audio_path=None, out=None, fps=None, crf=DEFAULT_CRF, force=False, progress=None, quiet=False,
-                layers_file=None, frames_count=None):
+                layers_file=None, frames_count=None, *, jobs=1, reuse_shots=False, encoding=None):
     """土台にレイヤーを重ねて overlay.mp4 を書き、run と index に記録する。CLI が stdout に出す要約を返す。
 
-    layer_paths（`--layer`。設定なし）か layers_file（`--layers`。fx-overlay-layers/0.1）のどちらか。frames_count は `--frames`。"""
+    layer_paths（`--layer`。設定なし）か layers_file（`--layers`。fx-overlay-layers/0.1）のどちらか。frames_count は `--frames`。
+    jobs・reuse_shots は segments.py（画素は変わらない）、encoding は encode_formats の設定。"""
+    from .. import encode_formats
+    from . import outputs, overlay_segments, segments
     began = time.monotonic()
     say = (lambda message: None) if quiet or progress is None else progress
     if layers_file is not None and layer_paths:
@@ -520,9 +524,10 @@ def run_overlay(base_path, layer_paths, audio_path=None, out=None, fps=None, crf
     record = {"schema_version": SCHEMA_VERSION, "base": base, "layers": layers, "audio": audio,
               "settings": {"fps": fps, "crf": crf, "size": list(size), "frames": n_frames, "blend": "srgb"}}
     _validate(record)
+    output = encode_formats.resolve(encoding)
     # 重ねる式や読み方（この package のコード）が変われば key も変わる（古い絵を再利用しない）
-    key = runs.content_key_for("overlay", {"record": record, "engine": {"version": SCHEMA_VERSION, "fingerprint": fingerprint()},
-                                           "libraries": _libraries()})
+    key = runs.content_key_for("overlay", {"record": record, "engine": {"version": SCHEMA_VERSION, "fingerprint": drawing("overlay")},
+                                           "libraries": _libraries(), **({} if output is None else {"encoding": output.record()})})
     out = (Path(out) if out else Path(base_path).resolve().parent / "overlay_runs").resolve()
     with runs.Session(out, key, "overlay", "render.log", say=say, tag="[overlay]", force=force) as session:
         if session.reused:
@@ -534,17 +539,21 @@ def run_overlay(base_path, layer_paths, audio_path=None, out=None, fps=None, crf
         run.save()
         run.log(f"overlay start key={key} base={Path(base['path']).name} layers={len(layers)} frames={n_frames} size={size[0]}x{size[1]} fps={fps:g}")
         sound = None if audio is None else {"path": Path(audio["path"]), "start": 0.0, "duration": n_frames / fps}
-        path = run.dir / "overlay.mp4"
-        from . import render
-        result = render.write_video(path, frames(base, layers, n_frames, _meter(None if quiet else progress, n_frames)),
-                                    size, fps, crf, n_frames, sound, run.log_path)
-        checks = probe.check_video(path, width=size[0], height=size[1], fps=fps, frames=n_frames, audio=audio is not None,
-                                   audio_s=n_frames / fps if audio else None, bt709=True)
-        run.manifest["variants"]["overlay"] = {"path": path.name, "frames": checks["frames"], "sha256": sha256(path),
-                                               "technical_pass": checks["pass"], "checks": checks, "render_seconds": result["seconds"]}
+        meter = _meter(None if quiet else progress, n_frames)
+        stream, drawer = None, None
+        if jobs not in (None, 1) or reuse_shots:
+            chunks, keys = overlay_segments.plan(base, layers, n_frames, {"engine": drawing("overlay"), "libraries": _libraries()})
+            opener = ("mv_pipeline.fx.overlay_segments", "open_source", {"base": base, "layers": layers, "n_frames": n_frames})
+            drawer = segments.Segments(opener, chunks, keys, size, out, jobs=jobs, reuse=reuse_shots, say=lambda text: say(f"[overlay] {text}"))
+            stream = segments.metered(drawer.frames(), meter)
+        item, _ = outputs.write(run, "overlay", stream or frames(base, layers, n_frames, meter), size, fps, crf, n_frames, sound, output)
+        checks = item["checks"]
+        run.manifest["variants"]["overlay"] = item
+        if drawer is not None:
+            run.manifest["segments"] = drawer.report
         run.save()
         run.log(f"overlay: {checks['frames']} frames technical_pass={checks['pass']} {checks['failures']}")
-        say(f"[overlay] {checks['frames']} フレーム（{result['seconds']:.1f} 秒）technical_pass={checks['pass']}")
+        say(f"[overlay] {checks['frames']} フレーム（{item['render_seconds']:.1f} 秒）technical_pass={checks['pass']}")
         if not checks["pass"]:
             message = f"技術検査に失敗しました（{checks['failures']}）。詳細: {run.dir / 'manifest.json'}"
             run.finish(False, message)
