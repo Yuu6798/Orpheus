@@ -31,6 +31,7 @@ from ..io import (
     spec_version,
 )
 from . import timeline
+from .outputs import refuse_overlap
 
 SCHEMA_VERSION = "fx-mix/0.1"
 RATE = 48000
@@ -393,11 +394,9 @@ def run(path, out, report=None):
     if any("shot" in t for t in raw["tracks"]):
         raise PipelineError("mix の tracks の shot は fx-timeline の mix の中だけで使えます。path を指定してください")
     target = Path(report) if report else out.with_suffix(".json")
-    if target.resolve() in (path.resolve(), out.resolve()):
-        raise PipelineError("記録が設定ファイルか出力と同じ場所になります。--report で別の場所を指定してください")
     mix, base = normalize(raw), path.resolve().parent
-    if out.resolve() in {safe_path(base, t["path"]).resolve() for t in mix["tracks"]}:
-        raise PipelineError("出力が素材と同じファイルになります。別の名前にしてください")
+    refuse_overlap([("出力", out), ("記録（--report）", target)],
+                   [("設定ファイル", path), *((f"トラック {t['id']!r} の素材", safe_path(base, t["path"])) for t in mix["tracks"])])
     result = render(mix, lambda rel: safe_path(base, rel), out, raw.get("duration_s"))
     atomic_json(target, {"schema_version": "fx-mix-record/0.1", "spec": {"file": path.name, "sha256": sha256(path)}, "mix": mix, "file": out.name,
                          **{k: v for k, v in result.items() if k != "path"}})

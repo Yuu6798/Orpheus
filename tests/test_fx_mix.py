@@ -1,5 +1,6 @@
 """音のミックス（fx/mixdown.py）。合成の音だけ。"""
 import json
+import os
 
 import numpy as np
 import pytest
@@ -134,6 +135,17 @@ def test_command_writes_the_mix_and_its_record(tmp_path):
     assert record["measured"]["lufs"] == pytest.approx(-20, abs=0.1) and record["file"] == "song.wav"
     with pytest.raises(PipelineError, match="同じ"):
         mixdown.run(tmp_path / "mix.json", tmp_path / "a.wav", tmp_path / "r.json")
+    before = {p: p.read_bytes() for p in (tmp_path / "a.wav", tmp_path / "mix.json")}
+    spellings = [tmp_path / "a.wav", tmp_path / "sub" / ".." / "a.wav", *([tmp_path / "A.WAV", tmp_path / "MIX.JSON"] if os.name == "nt" else [])]
+    link = tmp_path / "linked.wav"
+    os.link(tmp_path / "a.wav", link)
+    for report in (*spellings, link, tmp_path / "mix.json", tmp_path / "new.wav"):          # 記録も、素材・設定・出力と重なれば、描く前に止める
+        with pytest.raises(PipelineError, match="同じ"):
+            mixdown.run(tmp_path / "mix.json", tmp_path / "new.wav", report)
+        assert not (tmp_path / "new.wav").exists() and {p: p.read_bytes() for p in before} == before, report
+    for out in (*spellings[:3], link):
+        with pytest.raises(PipelineError, match="同じ"):
+            mixdown.run(tmp_path / "mix.json", out)
     spec["tracks"][0]["volume"] = 3
     (tmp_path / "mix.json").write_text(json.dumps(spec), encoding="utf-8")
     with pytest.raises(PipelineError, match="volume"):

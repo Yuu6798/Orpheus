@@ -193,6 +193,23 @@ def set_sides(step, bad, clip, forced):
             step["one_side"] = f"きれいなコマが片側にしか無い区間は、{step['method']} ではなく、その側のコマを保つ"
 
 
+def set_drop(step, report, clip, forced):
+    """decimate の step に、間引くコマを書く。周期がクリップ全体に続いていると確かめられなければ、名指しなら止め、自動なら none にして理由を残す。"""
+    signals = [s for e in report["events"] if e["id"] in step["events"] for s in e.get("signals", ()) if s["check"] == "duplicate_cadence"]
+    total, inspected = clip["frames_total"], clip.get("inspected")
+    try:
+        if not signals or signals[0].get("period") != step["cycle"] or not signals[0].get("duplicates"):
+            raise PipelineError("検品の報告に、この周期の重複コマの記録がありません")
+        if inspected and list(inspected) != [0, total]:
+            raise PipelineError(f"検品したのは {total} コマのうち {inspected[0]}〜{inspected[1] - 1} だけで、ほかのコマに重複の周期があるか分かりません")
+        step["drop"] = sorted(repair_frames.dropped(clip["file"], video.describe(clip["file"]), total, step["cycle"], signals[0]["duplicates"]))
+    except PipelineError as error:
+        why = f"{error}。間引きはクリップ全体の fps を下げるので、重複のある区間だけを切り出して検品し直すか、元の fps の素材を使う"
+        if forced:
+            raise PipelineError(f"{step['segment']} は間引けません: {why}") from error
+        step.update(method="none", why=why)
+
+
 # ---- 設定と spec の写し ------------------------------------------------------------------
 
 def beside(path):
@@ -360,6 +377,8 @@ def run(plan_path, out=None, *, sets=None, files=None, only=None, program=None, 
         clip = clips[step["clip"]]
         if spec_path and step["method"] in ("decimate", "trim"):
             step.update(method="none", why=f"dance の素材の {step['method']} は、spec の clips[]（speed・start・end・source_start）を手で直す")
+        if step["method"] == "decimate":
+            set_drop(step, report, clip, step["segment"] in sets)
         if step["method"] in IN_PLACE:
             bad = {f for s in steps if s["clip"] == step["clip"] for a, b in s["frames"] for f in range(a, b)} | unclean(report, step["clip"])
             set_sides(step, bad, clip, step["segment"] in sets)
@@ -406,7 +425,7 @@ def run(plan_path, out=None, *, sets=None, files=None, only=None, program=None, 
             for frame, image in images.items():
                 made[(name, frame)] = repair_frames.png(staging / "frames" / name / f"{frame:06d}.png", image).relative_to(staging).as_posix()
             if not spec_path:
-                drop = set().union(*(repair_frames.dropped(clip["file"], info, clip["frames_total"], s["cycle"]) for s in mine if s["method"] == "decimate"))
+                drop = set().union(*(s["drop"] for s in mine if s["method"] == "decimate"))
                 keeps = [s["keep"] for s in mine if s["method"] == "trim"]
                 keep = max([k[0] for k in keeps], default=0), min([k[1] for k in keeps], default=clip["frames_total"])
                 if drop and keeps:

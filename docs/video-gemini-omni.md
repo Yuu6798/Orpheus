@@ -58,7 +58,15 @@ uv run python scripts/video_gemini_omni.py --prompt "..." --out clip.mp4 --store
 
 ## 束から使う（`mv handoff run`）
 
-`video-job/0.1` の束のアダプタとしても動く。書き方は [handoff](handoff.md#4-動画の依頼の束video-job)。
+`video-job/0.1` の束のアダプタとしても動く。書き方は [handoff](handoff.md#4-動画の依頼の束video-job)。アダプタの設定の `argv` には
+`--allow-send` も書く（無ければ、このスクリプトは送らずに止まる）。送ってよいかは、`sends_data: true` の設定に対する `mv handoff run --allow-send` で
+その都度決める。`--dry-run`・上限の引数（`--max-calls` など）は、束の形でも同じに効く。`--force`・`--prompt` など、束で使わない引数は断る。
+
+```json
+{"tool": "gemini-omni", "version": "1.2-flash", "sends_data": true, "timeout_s": 1800,
+ "argv": ["/absolute/path/to/python", "/absolute/path/to/Orpheus/scripts/video_gemini_omni.py", "--allow-send",
+          "--request", "{request}", "--output", "{output}", "--outputs-dir", "{outputs_dir}"]}
+```
 
 ## マニフェスト並列投入（`--manifest`）
 

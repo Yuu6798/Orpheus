@@ -105,7 +105,7 @@ def _clip_sources(ledger, board, assets, tmp, tails):
         return {key: {**row, "file": "material/" + row["file"]} for key, row in rows.items()}
     folder = tmp / "stage"
     folder.mkdir()
-    result = clips.plan(board, assets, tails)
+    result = clips.complete(board, assets, tails)
     for key, row in result.items():
         asset = assets[row["asset"]]
         source = blob_path(ledger.root, asset)

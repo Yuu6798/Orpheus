@@ -5,7 +5,7 @@ from pathlib import Path
 from ..io import atomic_json
 from ..runner import project_lock
 from ..validate import require
-from . import brief, clips, music, planner
+from . import brief, clips, music, planner, staging
 from .audit import SCHEMA, check
 from .common import digest, fields, indexed, intact, load, new_directory, seal, text
 from .world import Ledger
@@ -77,6 +77,7 @@ def prepare(ledger, data, analysis, revision=None, keep=None, *, advice=None, pr
                         "director": source.get("director"),
                         "geometry": source.get("geometry", {}).get(shot["asset"]),
                         "clip": source.get("clips", {}).get(shot["asset"]),
+                        "drawn": staging.drawn(source, shot),
                     }
 
                 require(

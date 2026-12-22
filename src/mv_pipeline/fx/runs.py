@@ -531,7 +531,7 @@ def compare_run(run_dir, reference, offset=0.0, label="reference", out=None, pro
     """
     from .. import validate
     from ..inspection import video
-    from . import compare
+    from . import compare, render
 
     began = time.monotonic()
     say = progress or (lambda message: None)
@@ -567,6 +567,12 @@ def compare_run(run_dir, reference, offset=0.0, label="reference", out=None, pro
                                       "reference": reference_sha, "offset": float(offset), "first_frame": first, "label": label,
                                       "engine": fx.fingerprint()})
     out = Path(out).resolve() if out else run_dir.parent / f"compare-{manifest['run_id']}-{key[:8]}.mp4"
+    kept = {"manifest.json", "spec.json", "render.log", *(item["path"] for item in recorded.values())}
+    if manifest.get("grid"):
+        kept.add(manifest["grid"]["path"])
+    outputs_module.refuse_overlap(
+        [("比較動画", out), ("比較の記録", out.with_suffix(".json")), ("書き出しの間の一時ファイル", render.partial_path(out))],
+        [("基準の動画", reference), ("run の一覧", run_dir.parent / "index.json"), *((f"run の {name}", run_dir / name) for name in sorted(kept))])
     layout = compare.compare_layout(size)
     top = layout["tiles"]["reference"][2:]
     audio_source = next((path for path in sources.values() if probe.inspect(path)["audio"]), None)

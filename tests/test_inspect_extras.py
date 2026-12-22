@@ -11,7 +11,7 @@ from inspect_scene import scene
 from PIL import Image
 
 from mv_pipeline import encode
-from mv_pipeline.inspection import config, demo, reference, reference_shape, run
+from mv_pipeline.inspection import config, demo, features, reference, reference_shape, run, video
 from mv_pipeline.io import PipelineError
 
 
@@ -32,6 +32,46 @@ def _run(folder, name, clip, **settings):
 
 def _of(result, check):
     return [s for e in result["events"] for s in e["signals"] if s["check"] == check]
+
+
+def _none(result, *checks):
+    """checks の信号が無いことを確かめる。あれば、測った値・しきい値・コマを 1 行ずつ出す（CI の表示だけで原因を追えるように）。"""
+    lines = [f"{s['check']} {s.get('part', '')} コマ {s['frames']} 値 {s['value']:.4f} しきい値 {s['threshold']} 周り {s['baseline']}"
+             for check in checks for s in _of(result, check)]
+    assert not lines, "出ないはずの信号:\n" + "\n".join(lines)
+
+
+SHAKES = ("noise", "mask", "edge", "shift", "soft")
+
+
+def _shake(monkeypatch, kind):
+    """CPU の命令や ffmpeg・OpenCV の版の違いで起きる程度の、読んだ絵と切り抜きのごく小さい揺れを足す。"""
+    rng, frames, mask_of, kernel = np.random.default_rng(0), video.frames, features.mask_of, np.ones((3, 3), np.uint8)
+
+    def shaken(path, size, info, *args, **kwargs):
+        for index, image in frames(path, size, info, *args, **kwargs):
+            height, width = image.shape[:2]
+            if kind == "noise":                                                # 1/255 の雑音
+                image = np.clip(image.astype(np.int16) + rng.integers(-1, 2, image.shape), 0, 255).astype(np.uint8)
+            elif kind == "shift":                                              # 縮小の位置の 1/8 画素の違い
+                image = cv2.warpAffine(image, np.array([[1, 0, 0.125], [0, 1, 0.125]], np.float32), (width, height), borderMode=cv2.BORDER_REPLICATE)
+            elif kind == "soft":                                               # 縮小の補間の違い
+                large = cv2.resize(image, (width * 3 // 2, height * 3 // 2), interpolation=cv2.INTER_CUBIC)
+                image = cv2.resize(large, (width, height), interpolation=cv2.INTER_AREA)
+            yield index, image
+
+    def cut(rgb, foreground):
+        found = mask_of(rgb, foreground)
+        if found is None or kind not in ("mask", "edge"):
+            return found
+        mask = found.astype(np.uint8)
+        if kind == "mask":                                                     # 切り抜き全体が 1 画素太る・細る
+            return (mask, cv2.dilate(mask, kernel), cv2.erode(mask, kernel))[int(rng.integers(3))] > 0
+        edge = cv2.morphologyEx(mask, cv2.MORPH_GRADIENT, kernel) > 0          # 縁の画素が半分の割合で入れ替わる
+        return np.where(edge & (rng.random(mask.shape) < 0.5), 1 - mask, mask) > 0
+
+    monkeypatch.setattr(video, "frames", shaken)
+    monkeypatch.setattr(features, "mask_of", cut)
 
 
 def _mix(a, b, share):
@@ -107,12 +147,42 @@ def test_a_small_hand_changes_only_in_the_enlarged_part(tmp_path):
     assert [s["clip"] for s in named["skipped"] if s["check"] == "parts"] == ["other"]
 
 
+@pytest.mark.parametrize("kind", SHAKES)
+def test_small_differences_between_machines_do_not_make_signals(tmp_path, monkeypatch, kind):
+    demo.create(tmp_path, anomalies=[], duration=2.5)
+    raw = json.loads((tmp_path / "inspect.json").read_text(encoding="utf-8"))
+    _shake(monkeypatch, kind)
+    strict = {"part_min": 0.01, "part_blur_ratio": 0.75, "ghost_ratio": 0.6}   # 既定（0.02・0.6・0.45）より出やすくしても出ない = 余裕がある
+    result, _ = run.run(_write(tmp_path / "a.json", {**raw, "extras": ["parts", "ghost", "reference_shape"], "thresholds": strict}), tmp_path / "a")
+    _none(result, "part_pop", "part_blur", "ghost")
+    shape = result["clips"][0]["extras"]["reference_shape"]
+    assert shape["head_share"]["median"] == pytest.approx(0.176, abs=0.01), shape
+
+
+@pytest.mark.parametrize("kind", ("noise", "soft"))
+def test_the_anomalies_are_still_found_under_the_same_differences(tmp_path, monkeypatch, kind):
+    size = (1920, 1080)                                                        # 手は画面の高さの 1/9。指 1 本の増減が、部位の差では小さい
+    _video(tmp_path / "hand.mp4", [_hand(*size, i, fingers={10: 5, 11: 5, 20: 3, 21: 3}.get(i, 4), blur=30 <= i < 32) for i in range(40)])
+    _write(tmp_path / "hand_track.json", {"schema_version": "inspect-part-track/0.1", "frames": {
+        str(i): [int(1920 * (0.4 + 0.1 * np.sin(i / 10))) / 1920 - 0.06, 0.4, int(1920 * (0.4 + 0.1 * np.sin(i / 10))) / 1920 + 0.06, 0.6] for i in range(40)}})
+    images, _ = scene(1)
+    images[15] = _mix(images[14], images[16], 0.5)
+    _video(tmp_path / "mixed.mp4", images)
+    _shake(monkeypatch, kind)
+    found, _ = _run(tmp_path, "parts", {"path": "hand.mp4"}, extras=["parts"], parts=[{"name": "hand", "track": "hand_track.json"}])
+    pops, blurs = _of(found, "part_pop"), _of(found, "part_blur")
+    assert [s["frames"] for s in pops if s["frames"][0] < 28] == [[10, 12], [20, 22]], [(s["frames"], s["value"]) for s in pops]
+    assert [s["frames"] for s in blurs] == [[30, 32]], [(s["frames"], s["value"]) for s in blurs]
+    mixed, _ = _run(tmp_path, "mixed", {"path": "mixed.mp4"}, checks=["continuity"], extras=["ghost"])
+    assert [s["frames"] for s in _of(mixed, "ghost")] == [[15, 16]]
+
+
 def test_default_parts_need_a_cutout_and_bad_settings_are_refused(tmp_path):
     demo.create(tmp_path, anomalies=[])
     raw = json.loads((tmp_path / "inspect.json").read_text(encoding="utf-8"))
     result, _ = run.run(_write(tmp_path / "a.json", {**raw, "extras": ["parts", "ghost", "reference_shape"]}), tmp_path / "a")
     assert set(result["clips"][0]["extras"]["parts"]) == {"head", "upper", "lower"}
-    assert not _of(result, "part_pop") and not _of(result, "part_blur") and not _of(result, "ghost")      # 異常の無い素材では出さない
+    _none(result, "part_pop", "part_blur", "ghost")                                                       # 異常の無い素材では出さない
     result, _ = run.run(_write(tmp_path / "b.json", {**raw, "foreground": "none", "extras": ["parts", "reference_shape"]}), tmp_path / "b")
     assert {"parts", "reference_shape"} <= {s["check"] for s in result["skipped"]}
     for change, message in (({"parts": [{"name": "x", "box": [0, 0, 1, 1]}]}, "extras"), ({"thresholds": {"ghost_max": 0.2}}, "知らないしきい値"),

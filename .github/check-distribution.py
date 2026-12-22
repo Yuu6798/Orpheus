@@ -51,6 +51,7 @@ def check_wheel(path):
             "mv_pipeline/song_review.html", "mv_pipeline/song_review.mjs",
             "mv_pipeline/cue_editor.html", "mv_pipeline/cue_editor.mjs",
             "mv_pipeline/story/review.html", "mv_pipeline/story/kanji.html",
+            "mv_pipeline/story/page.mjs",
         }
         # Check the required resources even if the build omitted a page entirely.
         for entry in sorted(pages):
