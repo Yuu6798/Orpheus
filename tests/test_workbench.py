@@ -291,9 +291,9 @@ def test_command_refuses_an_edits_folder_outside_and_quits_cleanly(tmp_path, mon
     monkeypatch.setattr("webbrowser.open", opened.append)
 
     def soon(folders, **options):
-        def ready(url):
-            options["ready"](url)
-            port, key = url.split(":")[2].split("/")[0], url.partition("#key=")[2]
+        def ready(server):
+            options["ready"](server)
+            port, key = str(server.server_address[1]), server.key
 
             def leave():
                 link = http.client.HTTPConnection("127.0.0.1", int(port), timeout=10)

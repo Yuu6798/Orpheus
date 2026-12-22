@@ -51,7 +51,25 @@ def message(text):
     for pattern, target in _patterns():
         if found := pattern.fullmatch(text):
             return re.sub(r"\{(\w+)\}", lambda name: message(found[name[1]]), target)
-    return text
+    # 行ごとに組んだ文は、行ごとに見る
+    return "\n".join(message(line) for line in text.split("\n")) if "\n" in text else text
+
+
+def translate_parser(parser):
+    """命令の案内（--help）。訳の無い項目は日本語か、もとからの英語のまま。引数の名前と動きは変えない。"""
+    if language() == "ja":
+        return parser
+    if parser.description:
+        parser.description = message(parser.description)
+    for action in parser._actions:
+        if isinstance(action.help, str):
+            action.help = message(action.help)
+        for shown in getattr(action, "_choices_actions", ()):
+            shown.help = message(shown.help)
+        if isinstance(action.choices, dict):
+            for child in action.choices.values():
+                translate_parser(child)
+    return parser
 
 
 def page(name, text):

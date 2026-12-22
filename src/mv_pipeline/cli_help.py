@@ -66,3 +66,71 @@ OVERVIEW = """Orpheus  手元の曲と歌詞、静止画から MP4 を作りま�
   render              動画を描画し、技術検査を行う
   verify              保存済みの動画を再検査する
   resume              必要な入力を確認し、描画を再開する"""
+
+# ORPHEUS_LANG=en のときの案内。命令の並びは上と同じにする（tests/test_i18n.py で照合）
+OVERVIEW_EN = """Orpheus  makes an MP4 from your song, lyrics and still images.
+
+Start with a 12-second sample (needs the fx extra)
+  source      uv run --no-sync mv song projects/first --demo --size 640x360
+  package     orpheus-mv song projects/first --demo --size 640x360
+  Use a new output folder. Then fix the sung starts in review.html.
+
+Add --help after any command for its details.
+
+Make a preview
+  song                make an MP4 and a timing page from a song and lyrics
+  song-history        list, archive, check and restore previews
+  song-clip           render a short part again with corrected lyric times
+  archive             clean up, archive and restore working files
+  story               manage a world and its assets, and plan a storyboard
+
+Work on one page
+  workbench           open a local page for editing, previews and other commands
+  features            list what works in this installation and what is missing
+
+Match sounds and lyrics
+  lyrics              convert lyric times between cues, LRC, ASS and others
+  mora-draft          draft sounds from word times and readings
+  cue-editor          edit the times of sounds and letters while listening
+  cue-movie           render a preview from the edited cues
+  lipsync             choose mouth shapes and draw transparent frames
+  mouth-track         follow hand-placed mouth marks through a video
+  lyric-motion        animate lyrics per letter as transparent frames
+
+Build the staging
+  workflow            decide the steps a production needs and check what is left
+  audio               estimate beats and hits, and measure loudness and bass
+  fx                  animate a still with light and cameras, and join shots
+  dance               composite a dancer, background and lyrics to the music
+  handoff             prepare image edit requests and check what comes back
+  layer               render a transparent layer with Remotion
+  overlay             put transparent frames or alpha video over a background
+
+Finish and check
+  sheet               compare frames at given times on one sheet
+  gate                check lyric times, overlaps with faces, the end and more
+  inspect             look for anomalies in a generated video and report them
+  export              write files for captions and external renderers
+  deliver             join picture and sound, or make a small review copy
+
+Projects and storyboards
+  init                make a project from audio and lyrics
+  analyze             analyze the audio of a project
+  update-lyrics       replace the lyrics
+  import-alignment    import lyric times found elsewhere
+  apply-edits         apply manual corrections
+  run-adapter         run the configured tool for stems or lyric alignment
+  export-brief        write the material for making a storyboard
+  import-storyboard   import a storyboard
+  rebase-storyboard   relink a storyboard after lyrics or analysis changed
+  import-assets       register images
+  confirm-assets      mark changed reference images as checked
+  validate            check that inputs and settings agree
+  status              show the state of each step
+
+Older Remotion rendering (maintenance only)
+  demo                make a sample with a storyboard and assets
+  preview             render a preview or open Studio
+  render              render the video and check it technically
+  verify              check a saved video again
+  resume              check the inputs and continue rendering"""

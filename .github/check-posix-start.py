@@ -38,10 +38,11 @@ def check():
         for name in filter(None, files):
             (source / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / name, source / name)
-        # Some system Pythons lack Tk. The launcher must then say so instead of opening nothing.
-        first = subprocess.run(["uv", "run", "--no-project", "--python", ">=3.11,<3.14", "python", "-c", "import tkinter"], cwd="/", env=ENV)
+        # Some machines lack Tk or a display. The launcher must then say so instead of opening nothing.
+        first = subprocess.run(["uv", "run", "--no-project", "--python", ">=3.11,<3.14", "python", "-c", "import tkinter; tkinter.Tk().destroy()"], cwd="/", env=ENV)
         if first.returncode:
-            assert "Tk" in run(source, "ORP-03")
+            output = run(source, "ORP-03")
+            assert "Tk" in output or "画面を開けません" in output, output
             return
         run(source)
         moved = source.rename(Path(temp) / "移動 後")

@@ -2,16 +2,17 @@
 
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox
 
 from PIL import Image, ImageTk
 
 from . import cue_base
 from .cli_commands.lipsync import _mouth
 from .fx.overlay import IMAGE_SUFFIXES
+from .i18n import message
 from .io import PipelineError, read_json
 from .start import Request
 from .start_ui import BG, FIELD, GOLD, INK, MINT, MUTED, PANEL
+from .start_words import Button, Checkbutton, filedialog, messagebox
 
 
 class MovieForm:
@@ -37,7 +38,7 @@ class MovieForm:
             app.rows[key] = app._file_row(key, title, tip, row, parent=box)
 
         self.silent = tk.BooleanVar(app.root, False)
-        self.mute = tk.Checkbutton(box, text="音声なしで試写する", variable=self.silent, command=self.sound,
+        self.mute = Checkbutton(box, text="音声なしで試写する", variable=self.silent, command=self.sound,
                                    fg=INK, bg=PANEL, activeforeground=INK, activebackground=PANEL,
                                    selectcolor=FIELD, font=(app.face, 10), bd=0)
         self.mute.grid(row=2, column=0, columnspan=4, sticky="w", pady=3)
@@ -168,7 +169,7 @@ class MouthPicker:
         self.view = vw, vh = max(1, round(w * scale)), max(1, round(h * scale))
         self.window = win = tk.Toplevel(app.root, bg=BG, padx=12, pady=12)
         win.transient(app.root)
-        win.title("口の位置  ·  Orpheus")
+        win.title(message("口の位置  ·  Orpheus"))
         win.resizable(False, False)
         app.label(win, "口角の中点をクリック　／　矢印で 1 ピクセルずつ移動", INK).pack(anchor="w", pady=(0, 8))
         if note:
@@ -203,9 +204,9 @@ class MouthPicker:
         self.scale.pack(fill="x", pady=(5, 8))
         buttons = tk.Frame(win, bg=BG)
         buttons.pack(fill="x")
-        tk.Button(buttons, text="戻る", bg=PANEL, fg=INK, bd=0, padx=12, pady=6, font=(app.face, 10),
+        Button(buttons, text="戻る", bg=PANEL, fg=INK, bd=0, padx=12, pady=6, font=(app.face, 10),
                   command=win.destroy).pack(side="left")
-        self.apply = tk.Button(buttons, text="この位置にする", bg=GOLD, fg=BG, bd=0, padx=16, pady=6,
+        self.apply = Button(buttons, text="この位置にする", bg=GOLD, fg=BG, bd=0, padx=16, pady=6,
                                font=(app.face, 10, "bold"), command=self.accept)
         self.apply.pack(side="right")
         self.canvas.bind("<Button-1>", self.click)

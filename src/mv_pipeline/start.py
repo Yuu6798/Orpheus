@@ -13,6 +13,7 @@ from pathlib import Path
 from orpheus_catalog.console import configure_output
 
 from . import __version__
+from .i18n import message
 from .io import PipelineError
 
 
@@ -243,16 +244,16 @@ def explain(error):
 
 def explanation(record):
     """explain の内容を、読む順に並べた文にする。コピーして問い合わせに使える。"""
-    parts = [record["message"]]
+    parts = [message(record["message"])]
     if record["fixes"]:
-        parts.append("直す所\n" + "\n".join("・" + text for text in record["fixes"]))
+        parts.append(message("直す所") + "\n" + "\n".join("・" + message(text) for text in record["fixes"]))
     if record["steps"]:
-        parts.append("次にすること\n" + "\n".join("・" + text for text in record["steps"]))
+        parts.append(message("次にすること") + "\n" + "\n".join("・" + message(text) for text in record["steps"]))
     if record["unexpected"]:
-        parts.append("想定していない内部エラーです。下の記録を添えて報告してください。\n" + record["trace"])
+        parts.append(message("想定していない内部エラーです。下の記録を添えて報告してください。") + "\n" + record["trace"])
     if record["log"]:
-        parts.append(f"ログ  {record['log']}")
-    return "\n\n".join(parts) + f"\n\n分類  {record['code']}"
+        parts.append(message("ログ") + f"  {record['log']}")
+    return "\n\n".join(parts) + f"\n\n{message('分類')}  {record['code']}"
 
 
 def main(argv=None):
@@ -267,7 +268,7 @@ def main(argv=None):
 
         from .start_ui import Window
     except ImportError:
-        print("この Python では Tk を使えません。Tk 付きの Python か、画面を使わない orpheus-mv song を利用してください。",
+        print(message("この Python では Tk を使えません。Tk 付きの Python か、画面を使わない orpheus-mv song を利用してください。"),
               file=sys.stderr)
         return 1
     try:
@@ -287,9 +288,9 @@ def main(argv=None):
             root.mainloop()
         return 0
     except tk.TclError as exc:
-        print(f"画面を開けません。端末では orpheus-mv song を使えます。\n{exc}", file=sys.stderr)
+        print(message("画面を開けません。端末では orpheus-mv song を使えます。") + f"\n{exc}", file=sys.stderr)
     except PipelineError as exc:
-        print(exc, file=sys.stderr)
+        print(message(str(exc)), file=sys.stderr)
     return 1
 
 

@@ -4,13 +4,16 @@ import threading
 import tkinter as tk
 import webbrowser
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import ttk
 
 from PIL import ImageTk
 
+from .i18n import message
 from .song_demo import _landscape
 from .song_performance import summary
 from .start import Request, cancel, describe_progress, explain, run
+from .start_bench import Bench
+from .start_words import Button, Checkbutton, Label, filedialog, messagebox
 
 BG, PANEL, FIELD, STROKE = "#101419", "#1a2028", "#11171e", "#35404d"
 INK, MUTED, MINT, GOLD = "#f4f7fb", "#aab8c9", "#7ce4d1", "#ffda88"
@@ -31,7 +34,7 @@ FILES = {"audio": ("音源", SOUNDS),
 class Window:
     def __init__(self, root):
         self.root = root
-        root.title("Orpheus  |  歌詞付き MV")
+        root.title(message("Orpheus  |  歌詞付き MV"))
         root.configure(bg=BG)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.face = "Yu Gothic UI" if root.tk.call("tk", "windowingsystem") == "win32" else "TkDefaultFont"
@@ -46,6 +49,9 @@ class Window:
         self.cue_result = None
         self.movie_result = None
         self.error = None
+        self.bench = Bench(lambda *event: self.bench_events.put(event))
+        self.bench_events = queue.SimpleQueue()
+        self.bench_timer = None
         self.result_font = ""
         self.history = None
         self.buttons = {}
@@ -65,7 +71,11 @@ class Window:
         self.label(head, "Orpheus", INK, 17, True).pack(side="left", padx=(8, 18))
         self.label(head, "歌詞付き MV を作る", MUTED, 11).pack(side="left")
         self.history_button = self.button(head, "試写の履歴", self.open_history)
-        self.history_button.pack(side="right", padx=(14, 0))
+        self.history_button.pack(side="right", padx=(8, 0))
+        # 処理の間も開ける。同じフォルダーを使う処理とは、保存先のロックで分かれる
+        self.bench_button = self.button(head, "ワークベンチ", self.open_bench)
+        self.controls.remove(self.bench_button)
+        self.bench_button.pack(side="right", padx=(14, 0))
         self.label(head, "●  この端末で処理", MINT).pack(side="right")
 
         modes = tk.Frame(root, bg=BG)
@@ -147,7 +157,7 @@ class Window:
             group = tk.Frame(settings, bg=PANEL)
             group.grid(row=0, column=i, padx=(8 if i else 0, 0), sticky="ew")
             self.label(group, label, MUTED, 9).pack(anchor="w", pady=(0, 2))
-            field = ttk.Combobox(group, values=tuple(values), state="readonly", font=(self.face, 10), width=12)
+            field = ttk.Combobox(group, values=tuple(map(message, values)), state="readonly", font=(self.face, 10), width=12)
             field.pack(fill="x")
             field.current(0)
             self.options.append(field)
@@ -160,7 +170,7 @@ class Window:
                               disabledbackground=FIELD, disabledforeground=MUTED, textvariable=self.bpm,
                               justify="center", font=(self.face, 10))
         self.tempo.pack(ipady=6)
-        self.confirm = tk.Checkbutton(self.main, variable=self.reviewed, command=self.update_action,
+        self.confirm = Checkbutton(self.main, variable=self.reviewed, command=self.update_action,
                                       text="この音源を聴き、歌詞と表示時刻を確認しました", bg=PANEL, fg=INK, activebackground=PANEL,
                                       activeforeground=INK, selectcolor=FIELD, font=(self.face, 10), anchor="w", bd=0)
         self.controls.append(self.confirm)
@@ -253,11 +263,11 @@ class Window:
                   selectbackground=[("readonly", FIELD)], selectforeground=[("readonly", INK)])
 
     def label(self, parent, text, fg=INK, size=10, bold=False):
-        return tk.Label(parent, text=text, bg=parent["bg"], fg=fg, font=(self.face, size, "bold" if bold else "normal"),
+        return Label(parent, text=text, bg=parent["bg"], fg=fg, font=(self.face, size, "bold" if bold else "normal"),
                         bd=0, padx=0, pady=0, anchor="w")
 
     def button(self, parent, text, command, primary=False):
-        button = tk.Button(parent, text=text, command=command, cursor="hand2", bg=GOLD if primary else "#283340",
+        button = Button(parent, text=text, command=command, cursor="hand2", bg=GOLD if primary else "#283340",
                            fg=BG if primary else INK, activebackground=MINT, activeforeground=BG, bd=0,
                            padx=13, pady=7, highlightthickness=1, highlightbackground=BG, highlightcolor=GOLD,
                            font=(self.face, 10, "bold"), relief="flat")
@@ -286,6 +296,28 @@ class Window:
             self.button(f, "解除", lambda: self.set_path(key, "")).pack(side="left", padx=(4, 0))
         self.set_path(key, self.paths[key])
         return f
+
+    def open_bench(self):
+        """編集・短い試写・ほかの命令をまとめたページを、保存先のフォルダーで開く。"""
+        waiting = self.bench.running
+        self.bench.open(Path(self.paths["destination"]))
+        if not waiting:
+            self.poll_bench()
+
+    def poll_bench(self):
+        try:
+            event, data = self.bench_events.get_nowait()
+        except queue.Empty:
+            self.bench_timer = self.root.after(200, self.poll_bench)
+            return
+        if event == "failed":
+            from .start_error import ErrorDialog
+            self.error = ErrorDialog(self, data)
+        elif self.stop is None:
+            self.status.configure(fg=MINT, text=f"ワークベンチをブラウザで開きました（{data}）。この窓を閉じると一緒に終わります。"
+                                  if event == "opened" else "ワークベンチを終了しました。")
+        if event == "opened":
+            self.poll_bench()
 
     def open_history(self):
         from .start_history import HistoryDialog
@@ -381,7 +413,7 @@ class Window:
     def set_path(self, key, path):
         self.paths[key] = path
         entry, text, placeholder = self.entries[key]
-        text.set(path or placeholder)
+        text.set(path or message(placeholder))
         entry.configure(fg=INK if path else MUTED, takefocus=bool(path))
         entry.xview_moveto(1 if path else 0)
         if key in ("audio", "previous", "lyrics"):
@@ -429,7 +461,7 @@ class Window:
         if self.mode == "cues":
             return Request(destination=Path(self.paths["destination"]), mode="cues", audio=self.paths["cue_audio"],
                            lyrics=self.paths["cue_sheet"], fps=self.cue_fps.get())
-        size, motion, anchor = [options[item.get()] for item, options in zip(self.options, (SIZES, MOTION, ANCHOR))]
+        size, motion, anchor = [list(options.values())[item.current()] for item, options in zip(self.options, (SIZES, MOTION, ANCHOR))]
         return Request(destination=Path(self.paths["destination"]), mode=self.mode,
                        audio=self.paths["audio"], previous=self.paths["previous"], lyrics=self.paths["lyrics"],
                        font=self.paths["font"], images=tuple(self.images), size=size, motion=motion,
@@ -564,6 +596,11 @@ class Window:
             self.history.window.lift()
             return
         if self.stop is None:
+            if self.bench.running:
+                if not messagebox.askokcancel("ワークベンチ", "ワークベンチと、そこで動かしている処理も終わります。編集した版は残っています。", parent=self.root):
+                    return
+                self.bench.close()
+                self.root.after_cancel(self.bench_timer)
             self.root.destroy()
         else:
             messagebox.showinfo("処理中", "処理を終えるか、中止してから閉じてください。", parent=self.root)

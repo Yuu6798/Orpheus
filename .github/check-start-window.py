@@ -156,6 +156,7 @@ def check():
         assert app.open_review.winfo_ismapped()
         check_history(app)
         check_failure_and_stop(app)
+        check_bench(app)
         assert not errors, errors
     finally:
         root.destroy()
@@ -339,5 +340,64 @@ def check_failure_and_stop(app):
         assert not any(p.poll() is None for p in list(process._running))
 
 
+def check_bench(app):
+    """画面から開いたワークベンチは、保存先のフォルダーだけを使い、窓を閉じると終わる。"""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from time import monotonic
+    from unittest.mock import patch
+
+    from mv_pipeline import start_bench, start_ui
+
+    with TemporaryDirectory() as tmp, patch.object(start_bench.webbrowser, "open") as browser:
+        app.set_path("destination", str(Path(tmp) / "作品"))
+        assert fits(app.bench_button, app.root)
+        app.bench_button.invoke()
+        until = monotonic() + 20
+        while "ワークベンチを" not in app.status["text"]:
+            app.root.update()
+            assert monotonic() < until
+            app.root.after(10)
+        server = app.bench.server
+        assert browser.call_args.args[0] == server.url and server.bench.folders.roots == [(Path(tmp) / "作品").resolve()]
+        app.bench_button.invoke()
+        assert browser.call_count == 2 and app.bench.server is server
+        with patch.object(start_ui.messagebox, "askokcancel", return_value=False) as asked:
+            app.close()
+            assert asked.called and app.bench.running
+        app.bench.close()
+        until = monotonic() + 5
+        while "終了しました" not in app.status["text"]:
+            app.root.update()
+            assert monotonic() < until
+        assert not app.bench.running
+
+
+def check_english():
+    import os
+    import re
+    from unittest.mock import patch
+
+    with patch.dict(os.environ, ORPHEUS_LANG="en"):
+        root = tk.Tk()
+        try:
+            root.attributes("-alpha", 0.0)
+            app = Window(root)
+            for mode in ("demo", "new", "revise", "cues", "movie"):
+                app.select(mode)
+                root.update()
+                stack, left = [root], []
+                while stack:
+                    item = stack.pop()
+                    stack.extend(item.winfo_children())
+                    if "text" in item.keys() and re.search("[ぁ-んァ-ヶ一-龥]", str(item["text"])):
+                        left.append(item["text"])
+                assert not left, left
+                assert fits(app.go, root) and fits(app.history_button, root)
+        finally:
+            root.destroy()
+
+
 if __name__ == "__main__":
     check()
+    check_english()

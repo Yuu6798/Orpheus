@@ -29,11 +29,11 @@ def workbench_command(args):
         folders = [Path("projects")]
         folders[0].mkdir(exist_ok=True)
 
-    def ready(url):
+    def ready(server):
         print(i18n.t("ワークベンチを開きました。終わるときは画面の「終了」か、ここで Ctrl+C を押します。"), file=sys.stderr)
-        print(url, file=sys.stderr, flush=True)
+        print(server.url, file=sys.stderr, flush=True)
         if not args.no_open:
-            webbrowser.open(url)
+            webbrowser.open(server.url)
 
     return serve(folders, edits=args.edits, port=args.port, ready=ready)
 

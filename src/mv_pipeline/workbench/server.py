@@ -70,7 +70,10 @@ class Bench:
         return self.folders.list(data.get("path", "0"))
 
     def commands(self, _):
-        return {"groups": commands.catalog()}
+        groups = commands.catalog()
+        for group in groups:
+            group["title"] = i18n.t(group["title"])
+        return {"groups": groups}
 
     def open(self, data):
         path = self.folders.find(data.get("path"))
@@ -157,7 +160,19 @@ class Bench:
         view = self.jobs.get(data.get("id")).view(since if type(since) is int else 0)
         if view["response"] and view["response"].get("ok"):
             view["outputs"] = self._outputs(view["response"].get("result"))
+        elif view["response"]:
+            view["response"] = {**view["response"], "error": self._spoken(view["response"]["error"])}
+        view["lines"] = [i18n.message(line) for line in view["lines"]]
         return view
+
+    @staticmethod
+    def _spoken(error):
+        """失敗の記録の、読む文だけを選ばれた言葉にする。"""
+        recovery = error.get("recovery") or {}
+        return {**error, "message": i18n.message(error.get("message")), "recovery": {
+            **recovery,
+            "required_inputs": [{**item, "reason": i18n.message(item["reason"])} for item in recovery.get("required_inputs", ())],
+            "next_actions": [{**item, "description": i18n.message(item["description"])} for item in recovery.get("next_actions", ())]}}
 
     def jobs_list(self, _):
         return {"jobs": [{key: value for key, value in job.view(job.count).items() if key not in ("lines", "response")}
@@ -391,7 +406,7 @@ class Server(ThreadingHTTPServer):
         pass                 # 切れた接続。操作の失敗は do_POST が返している
 
 
-def serve(folders, *, edits=None, port=0, ready=lambda url: None):
+def serve(folders, *, edits=None, port=0, ready=lambda server: None):
     """終了の操作か Ctrl+C まで動く。動いている処理は、終わるときに止める。"""
     require(type(port) is int and 0 <= port <= 65535, "--port は 0〜65535 の整数にしてください")
     bench = Bench(folders, edits)
@@ -401,7 +416,7 @@ def serve(folders, *, edits=None, port=0, ready=lambda url: None):
         except OSError as exc:
             raise RecoveryError(f"番号 {port} で待ち受けられません。--port を省くと空いている番号を使います。", code="IO_ERROR") from exc
         try:
-            ready(server.url)
+            ready(server)
             server.serve_forever(poll_interval=.2)
         except KeyboardInterrupt:
             pass

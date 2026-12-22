@@ -5,8 +5,10 @@ import webbrowser
 from pathlib import Path
 from tkinter import ttk
 
+from .i18n import message
 from .start import explanation
 from .start_ui import BG, FIELD, GOLD, INK, MUTED
+from .start_words import Button
 
 
 class ErrorDialog:
@@ -14,7 +16,7 @@ class ErrorDialog:
         self.record = record
         self.text = explanation(record)
         self.window = win = tk.Toplevel(app.root, bg=BG, padx=18, pady=14)
-        win.title("Orpheus  ·  完了していません")
+        win.title(message("Orpheus  ·  完了していません"))
         win.transient(app.root)
         app.label(win, "処理は完了していません", GOLD, 13, True).pack(anchor="w")
         app.label(win, "直す所と次の手順を確認してください。文章は選んで写せます。", MUTED).pack(anchor="w", pady=(2, 8))
@@ -22,7 +24,7 @@ class ErrorDialog:
         buttons.pack(side="bottom", fill="x", pady=(10, 0))
 
         def button(text, command, primary=False):
-            return tk.Button(buttons, text=text, command=command, bd=0, padx=13, pady=7, font=(app.face, 10, "bold"),
+            return Button(buttons, text=text, command=command, bd=0, padx=13, pady=7, font=(app.face, 10, "bold"),
                              bg=GOLD if primary else "#283340", fg=BG if primary else INK, relief="flat", cursor="hand2")
 
         self.close = button("閉じる", win.destroy, True)
