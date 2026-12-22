@@ -3,7 +3,9 @@ import wave
 from pathlib import Path
 
 from ..io import atomic_json, read_json, sha256
+from ..media import pcm_wav
 from ..mora_draft import draft, valid_time
+from ..mora_reading import estimate
 from ..validate import require
 from ._sequence import new_directory
 
@@ -13,12 +15,16 @@ def _mora_draft_parser(commands):
                                  description="歌詞の語時刻と読みをモーラに分け、要修正箇所とリップシンクの下書きを作る。")
     parser.add_argument("words", type=Path, help="--words-output JSON, lines array or edited review.json"
                         "（音価が既知の語は mora_weights に長さの比を指定可）")
-    parser.add_argument("--audio", type=Path, help="project PCM WAV (same clock) for flagged lines")
+    parser.add_argument("--audio", type=Path, help="project audio (same clock) for flagged lines; PCM WAV is used as is, other formats are decoded")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--acoustic-snap", action="store_true",
                        help="--audio の発音候補・閉鎖候補で語内の等分時刻を微調整し、差分を残す")
     modes.add_argument("--singing-snap", action="store_true",
                        help="--audio の子音の始まりと後続音の持続を調べる歌唱用の試案。連母音の確認箇所を review.json に記録。差分は要試聴")
+    parser.add_argument("--snap-max-ms", type=float, help="境界を動かす上限のミリ秒（既定 80。10〜300。等分尺の 40%% も超えない）")
+    parser.add_argument("--snap-vowels", action="store_true", help="連母音と撥音の境界も、声の響きの変わり目が 1 つに決まる所だけ動かす")
+    parser.add_argument("--estimate-readings", action="store_true",
+                        help="読みの無い語を推定で埋める（漢字は Janome、ハングルと英語はつづりから近い口の形）。要試聴の印が残る")
     parser.add_argument("--out", required=True, type=Path, help="new output directory")
 
 
@@ -80,6 +86,11 @@ def mora_draft_command(args):
     source = read_json(args.words)
     lines = source.get("lines") if isinstance(source, dict) else source
     summary = {}
+    if args.estimate_readings and isinstance(lines, list):
+        lines, estimated = estimate(lines)
+        summary["estimated_readings"] = estimated
+    require(args.acoustic_snap or args.singing_snap or (args.snap_max_ms is None and not args.snap_vowels),
+            "--snap-max-ms と --snap-vowels は --acoustic-snap か --singing-snap と使ってください")
     if args.acoustic_snap or args.singing_snap:
         from ..mora_snap import Snap
 
@@ -87,12 +98,13 @@ def mora_draft_command(args):
         require(args.audio, f"{flag} には --audio が必要です")
         audio_hash = sha256(args.audio)
         try:
-            with wave.open(str(args.audio), "rb") as src:
-                snap = Snap(src, singing=args.singing_snap)
+            with pcm_wav(args.audio) as pcm, wave.open(str(pcm), "rb") as src:
+                snap = Snap(src, singing=args.singing_snap, vowels=args.snap_vowels,
+                            **({"max_shift": args.snap_max_ms / 1000} if args.snap_max_ms is not None else {}))
                 report, timing = draft(lines, snap=snap)
         except EOFError as exc:
             raise ValueError("invalid PCM WAV") from exc
-        summary = {"acoustic_snap": snap.summary()}
+        summary["acoustic_snap"] = snap.summary()
         report["acoustic_snap"] = {**summary["acoustic_snap"], "audio_sha256": audio_hash, "changes": snap.moves}
         if snap.vowel_review:
             report["acoustic_snap"]["vowel_review"] = snap.vowel_review
@@ -103,7 +115,8 @@ def mora_draft_command(args):
     with new_directory(args.out) as out:
         if args.audio:
             try:
-                report["clips"] = _excerpts(args.audio, report, out)
+                with pcm_wav(args.audio) as pcm:
+                    report["clips"] = _excerpts(pcm, report, out)
             except EOFError as exc:
                 raise ValueError("invalid PCM WAV") from exc
         if args.acoustic_snap or args.singing_snap:

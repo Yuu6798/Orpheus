@@ -48,8 +48,7 @@ def test_tool_resolution_distinguishes_path_and_bundled_fallbacks():
     assert tools["ffmpeg"] == {"name": "ffmpeg", "resolution": "override-or-bundled-or-path",
                                 "environment": "ORPHEUS_FFMPEG", "required_on_path": False,
                                 "bundled_by": "imageio-ffmpeg"}
-    assert tools["ffprobe"]["required_on_path"] is False
-    assert tools["ffprobe"]["bundled_by"] == "remotion"
+    assert "ffprobe" not in tools
     assert tools["node"]["required_on_path"] is False
     assert tools["browser"]["network_on_first_use"] is True
     assert render["requires"]["network"]["mode"] == "environment-dependent"

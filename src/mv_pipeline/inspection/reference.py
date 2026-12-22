@@ -1,7 +1,9 @@
 """設定画との照合: 設定画の人物を切り抜いて主な色を取り、コマごとに人物の画素との色の重なりを測る。
 
-- 切り抜き（`background`）: `alpha`（透明の外）/ `key`（緑抜きと同じ式）/ `border`（画像の縁の色を背景とみなす推定）/ `none`（全体）。
-  `auto` はアルファに透明があれば alpha、無ければ border。border は推定なので、報告にその旨を残す。
+- 切り抜き（`background`）: `alpha`（透明の外）/ `key`（緑抜きと同じ式）/ `border`（画像の縁の色を背景とみなす推定）/ `flood`（縁から
+  つながった、縁と同じ色の所だけを背景とみなす推定。黒背景の黒髪や目を残せる）/ `mask`（人物が白のマスク画像を渡す）/ `none`（全体）。
+  `auto` はアルファに透明があれば alpha、無ければ border。border と flood は推定なので、報告にその旨を残す。
+- 1 枚に複数の向き（三面図など）が並ぶ設定画は、`split` で列のすき間から分け、向きごとに別の設定画として比べる。
 - 主な色: 人物の内側の画素（縁を削る）を Lab で k-means（決まった種で決定論）し、近い色をまとめ、2% 未満を捨てる。
 - 色の差: ΔE（Lab の距離）。陰影で明るさが変わりやすいので、明るさの差は半分に数える。
 - コマごと: 人物の内側の画素が、どの設定画の色に何割入るか（coverage）、どの色からも遠い画素の割合（extra）、
@@ -95,28 +97,115 @@ def _border_mask(rgb):
     return cv2.morphologyEx(mask, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))) > 0
 
 
-def prepare(entry):
-    """設定画 1 枚 → {"rel", "view", "method", "colors", "weights", "hex", "bands", "thumb", "foreground_share"}。"""
+def _flood_mask(rgb):
+    """縁と近い色の画素のうち、縁からつながった所だけを背景とみなす（推定）。輪郭線や髪のつやで閉じた内側の、背景と同じ色を人物に残す。"""
+    lab = to_lab(rgb)
+    ring = np.concatenate([lab[:2].reshape(-1, 3), lab[-2:].reshape(-1, 3), lab[:, :2].reshape(-1, 3), lab[:, -2:].reshape(-1, 3)])
+    background = np.median(ring, axis=0)
+    spread = float(np.median(distance(ring, background[None])[:, 0]))
+    near = (distance(lab.reshape(-1, 3), background[None])[:, 0] <= max(3.0, 3 * spread)).reshape(rgb.shape[:2]).astype(np.uint8)
+    opened = cv2.erode(near, np.ones((3, 3), np.uint8), borderValue=1)            # 1 画素の切れ目からは入り込まない
+    _, labels = cv2.connectedComponents(opened, connectivity=4)
+    outside = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
+    reached = cv2.dilate(np.isin(labels, outside[outside > 0]).astype(np.uint8), np.ones((3, 3), np.uint8)) & near
+    return cv2.morphologyEx(1 - reached, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))) > 0
+
+
+def _dark_warning(rgb, mask):
+    """縁の色による切り抜きが、背景と同じ色の人物の部分（黒背景の黒髪など）まで落とした疑い。無ければ None。"""
+    lost = float((_flood_mask(rgb) & ~mask).mean())
+    if lost < 0.05 * max(float(mask.mean()), 1e-6):
+        return None
+    return (f"背景と近い色の、輪郭の内側の所（画像の {lost:.0%}）を背景として落としています。黒背景の黒髪などなら、background を flood にするか、"
+            "人物のマスク画像（mask）か透明つきの設定画を使ってください")
+
+
+def _mask_image(entry, shape):
+    """entry["mask"] の画像（人物が白、または透明の外が人物）→ bool。設定画と同じ縦横比だけ受ける。"""
+    rgba = video.load_rgba(entry["mask"])
+    gray = rgba[..., 3] if rgba[..., 3].min() < 250 else cv2.cvtColor(np.ascontiguousarray(rgba[..., :3]), cv2.COLOR_RGB2GRAY)
+    height, width = shape
+    if abs(gray.shape[1] / gray.shape[0] - width / height) > 0.02 * width / height:
+        raise PipelineError(f"設定画のマスクの縦横比が設定画と違います（{entry['rel']}）")
+    return cv2.resize(gray, (width, height), interpolation=cv2.INTER_AREA)
+
+
+def _load(entry):
+    """設定画の RGBA と、マスク画像があればその灰色（box で切り出した後）。"""
     rgba = video.load_rgba(entry["path"])
+    mask = _mask_image(entry, rgba.shape[:2]) if entry.get("mask") else None
     if entry.get("box"):
         height, width = rgba.shape[:2]
         x0, y0, x1, y1 = entry["box"]
-        rgba = rgba[int(round(y0 * height)):int(round(y1 * height)), int(round(x0 * width)):int(round(x1 * width))]
+        window = np.s_[int(round(y0 * height)):int(round(y1 * height)), int(round(x0 * width)):int(round(x1 * width))]
+        rgba, mask = rgba[window], None if mask is None else mask[window]
+    return rgba, mask
+
+
+def _shrink(rgba, mask):
     scale = min(1.0, MAX_SIDE / max(rgba.shape[:2]))
     if scale < 1.0:
         size = (max(2, int(round(rgba.shape[1] * scale))), max(2, int(round(rgba.shape[0] * scale))))
         rgba = cv2.resize(rgba, size, interpolation=cv2.INTER_AREA)
+        mask = None if mask is None else cv2.resize(mask, size, interpolation=cv2.INTER_AREA)
+    return rgba, mask
+
+
+def _cut_out(entry, rgba, given):
+    """(方法, 人物の bool, 注意の文か None)。"""
     rgb, alpha = np.ascontiguousarray(rgba[..., :3]), rgba[..., 3]
     method = entry.get("background", "auto")
+    if given is not None:
+        return "mask", given > 127, None
     if entry.get("key"):
-        method = "key"
-        mask = dancekey.alpha_of(rgb, entry["key"]) > 0.5
-    elif method == "alpha" or (method == "auto" and alpha.min() < 250):
-        method, mask = "alpha", alpha > 127
-    elif method == "none":
-        mask = np.ones(alpha.shape, bool)
-    else:
-        method, mask = "border", _border_mask(rgb)
+        return "key", dancekey.alpha_of(rgb, entry["key"]) > 0.5, None
+    if method == "alpha" or (method == "auto" and alpha.min() < 250):
+        return "alpha", alpha > 127, None
+    if method == "none":
+        return "none", np.ones(alpha.shape, bool), None
+    if method == "flood":
+        return "flood", _flood_mask(rgb), None
+    mask = _border_mask(rgb)
+    return "border", mask, _dark_warning(rgb, mask)
+
+
+def expand(entry):
+    """split のある設定画を、並んだ人物ごとの設定（box と view つき）に分ける。無ければそのまま 1 つ。
+
+    人物の切り抜きが無い列で分け、いちばん高い人物の半分より低いもの（色見本・文字・顔だけの図）は使わない。"""
+    split = entry.get("split")
+    if not split:
+        return [entry]
+    rgba, given = _shrink(*_load(entry))
+    _, mask, _ = _cut_out(entry, rgba, given)
+    height, width = mask.shape
+    columns = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)).any(axis=0)
+    pieces = []
+    for a, b in detect.runs(columns, minimum=max(4, int(0.02 * width)), gap=max(1, int(0.005 * width))):
+        rows = np.flatnonzero(mask[:, a:b].any(axis=1))
+        pieces.append((a, b, int(rows[0]), int(rows[-1]) + 1))
+    tallest = max((y1 - y0 for _, _, y0, y1 in pieces), default=0)
+    pieces = [p for p in pieces if p[3] - p[2] >= 0.5 * tallest]
+    views = split if isinstance(split, list) else None
+    if len(pieces) < 2 or (views and len(views) != len(pieces)):
+        raise PipelineError(f"設定画を分けられません（{entry['rel']}: 見つけた人物 {len(pieces)}{f'、書いた向き {len(views)}' if views else ''}）。"
+                            "向きごとに box を書いた設定画として並べてください")
+    ox, oy, right, bottom = entry.get("box") or [0.0, 0.0, 1.0, 1.0]
+    out = []
+    for number, (a, b, y0, y1) in enumerate(pieces):
+        pad = max(2, int(0.01 * width))
+        left, end = max(0, a - pad, (pieces[number - 1][1] + a) // 2 if number else 0), min(width, b + pad, (b + pieces[number + 1][0] + 1) // 2 if number + 1 < len(pieces) else width)
+        box = [ox + (right - ox) * left / width, oy + (bottom - oy) * max(0, y0 - pad) / height,
+               ox + (right - ox) * end / width, oy + (bottom - oy) * min(height, y1 + pad) / height]
+        out.append({**entry, "split": None, "box": [round(v, 5) for v in box], "view": views[number] if views else f"{number + 1}体目"})
+    return out
+
+
+def prepare(entry):
+    """設定画 1 枚 → {"rel", "view", "method", "colors", "weights", "hex", "bands", "thumb", "foreground_share"}。"""
+    rgba, given = _shrink(*_load(entry))
+    rgb = np.ascontiguousarray(rgba[..., :3])
+    method, mask, warning = _cut_out(entry, rgba, given)
     inner = cv2.erode(mask.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)), iterations=1) > 0
     if inner.sum() < 64:
         inner = mask
@@ -141,12 +230,12 @@ def prepare(entry):
     view = entry.get("view")
     return {"rel": entry["rel"], "view": view, "box": entry.get("box"), "label": entry["rel"] + (f"（{view}）" if view else ""),
             "method": method, "colors": colors, "weights": weights, "hex": [lab_to_hex(c) for c in colors], "bands": bands, "thumb": thumb,
-            "cutout": np.where(kept[..., None], thumb, checker).astype(np.uint8), "foreground_share": round(float(mask.mean()), 4)}
+            "cutout": np.where(kept[..., None], thumb, checker).astype(np.uint8), "foreground_share": round(float(mask.mean()), 4), "mask": mask, "warning": warning}
 
 
 def prepare_all(entries):
     """設定画を全部用意し、報告で見分けられる名前（label）を付ける。同じファイルを向き（view）なしで何度も使えば #番号 を足す。"""
-    palettes = [prepare(entry) for entry in entries]
+    palettes = [prepare(view) for entry in entries for view in expand(entry)]
     counts = Counter(p["label"] for p in palettes)
     for number, palette in enumerate(palettes, 1):
         if counts[palette["label"]] > 1:
@@ -157,7 +246,7 @@ def prepare_all(entries):
 def describe(palette, cutout=None):
     """報告に書く設定画の要約（配列は書かない）。cutout は切り抜きの確認画像の出力先からのパス。"""
     return {"path": palette["rel"], "view": palette["view"], "label": palette["label"], "box": palette["box"], "method": palette["method"],
-            "estimated": palette["method"] == "border", "foreground_share": palette["foreground_share"], "cutout": cutout,
+            "estimated": palette["method"] in ("border", "flood"), "foreground_share": palette["foreground_share"], "cutout": cutout,
             "colors": [{"hex": h, "share": round(float(w), 4), "band": ("head", "upper", "lower")[b]}
                        for h, w, b in zip(palette["hex"], palette["weights"], palette["bands"])]}
 

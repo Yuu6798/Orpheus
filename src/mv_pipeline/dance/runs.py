@@ -15,8 +15,9 @@ from pathlib import Path
 from .. import dance
 from ..fx import probe, timeline
 from ..fx import runs as fxruns
+from ..fx.codeprint import drawing
 from ..io import PipelineError, atomic_json, sha256
-from . import VARIANT, fingerprint
+from . import VARIANT
 from . import spec as dancespec
 from .hooks import Hooks
 
@@ -36,9 +37,9 @@ def describe_assets(sp):
     return out
 
 
-def _key(kind, sp, assets, extra):
+def _key(kind, sp, assets, extra, hooked=False):
     return fxruns.content_key_for(kind, {"spec": sp.data, "assets": {r: a["sha256"] for r, a in assets.items()},
-                                         "engine": fingerprint(), **extra})
+                                         "engine": drawing("dance", hooked), **extra})
 
 
 def _audio(ctx, start, n_frames):
@@ -90,10 +91,15 @@ def _hooks_record(hooks):
     return {"path": str(hooks), "sha256": sha256(path)}
 
 
-def render_run(spec_path, start=0.0, duration=None, out=None, scale=1.0, force=False, progress=None, quiet=False, hooks=None):
-    """spec から dance.mp4 を描き、run として記録する。同じ入力で成功済みなら再利用する。hooks は仕上げの hooks ファイル（hooks.py）。"""
+def render_run(spec_path, start=0.0, duration=None, out=None, scale=1.0, force=False, progress=None, quiet=False, hooks=None, *,
+               jobs=1, reuse_shots=False, encoding=None):
+    """spec から dance.mp4 を描き、run として記録する。同じ入力で成功済みなら再利用する。hooks は仕上げの hooks ファイル（hooks.py）。
+    jobs・reuse_shots は fx/segments.py（画素は変わらない）、encoding は encode_formats の設定。"""
+    from .. import encode_formats
+    from ..fx import outputs
     from ..fx import render as fxrender
-    from . import compose
+    from ..fx import segments as fxsegments
+    from . import compose, segments
 
     began = time.monotonic()
     say = progress or (lambda message: None)
@@ -104,8 +110,10 @@ def render_run(spec_path, start=0.0, duration=None, out=None, scale=1.0, force=F
     libraries = fxrender.library_versions()
     fps = sp.data["output"]["fps"]
     finish = _hooks_record(hooks)
+    output = encode_formats.resolve(encoding)
     key = _key("dance-render", sp, assets, {"start": start, "duration": duration, "frames": n_frames, "size": list(size),
-                                            "scale": float(scale), "libraries": libraries, "hooks": finish and finish["sha256"]})
+                                            "scale": float(scale), "libraries": libraries, "hooks": finish and finish["sha256"],
+                                            **({} if output is None else {"encoding": output.record()})}, finish is not None)
     out = (Path(out) if out else default_out(sp)).resolve()
     with fxruns.Session(out, key, "dance-render", "render.log", say=say, tag="[dance]", force=force) as session:
         if session.reused:
@@ -134,18 +142,26 @@ def render_run(spec_path, start=0.0, duration=None, out=None, scale=1.0, force=F
                     yield compose.frame(ctx, timeline.frame_time(i, fps, start))
                     meter(i + 1)
 
-            path = run.dir / f"{VARIANT}.mp4"
-            result = fxrender.write_video(path, frames(), size, fps, ctx.crf, n_frames, audio, run.log_path)
+            drawer = None
+            if jobs not in (None, 1) or reuse_shots:
+                chunks, keys = segments.plan(ctx, assets, start, n_frames, {
+                    "engine": drawing("dance", finish is not None), "size": list(size), "scale": float(scale), "libraries": libraries,
+                    "hooks": finish and finish["sha256"]})
+                opener = ("mv_pipeline.dance.segments", "open_source", {
+                    "path": str(sp.path), "digest": sp.sha256, "scale": scale, "out": str(out),
+                    "hooks": None if hooks is None else str(hooks), "start": start})
+                drawer = fxsegments.Segments(opener, chunks, keys, size, out, jobs=jobs, reuse=reuse_shots, say=lambda text: say(f"[dance] {text}"))
+            stream = frames() if drawer is None else fxsegments.metered(drawer.frames(), meter)
+            item, _ = outputs.write(run, VARIANT, stream, size, fps, ctx.crf, n_frames, audio, output)
+            if drawer is not None:
+                run.manifest["segments"] = drawer.report
         finally:
             ctx.close()
-        checks = probe.check_video(path, width=size[0], height=size[1], fps=fps, frames=n_frames, audio=audio is not None,
-                                   audio_s=n_frames / fps if audio else None, bt709=True)
-        run.manifest["variants"][VARIANT] = {"path": path.name, "frames": checks["frames"], "sha256": sha256(path),
-                                             "technical_pass": checks["pass"], "checks": checks,
-                                             "render_seconds": result["seconds"]}
+        checks = item["checks"]
+        run.manifest["variants"][VARIANT] = item
         run.save()
         run.log(f"{VARIANT}: {checks['frames']} frames technical_pass={checks['pass']} {checks['failures']}")
-        say(f"[dance] {checks['frames']} フレーム（{result['seconds']:.1f} 秒）technical_pass={checks['pass']}")
+        say(f"[dance] {checks['frames']} フレーム（{item['render_seconds']:.1f} 秒）technical_pass={checks['pass']}")
         if not checks["pass"]:
             message = f"技術検査に失敗しました（{checks['failures']}）。詳細: {run.dir / 'manifest.json'}"
             run.finish(False, message)
@@ -227,7 +243,7 @@ def stills(spec_path, times, out=None, scale=1.0, guides=None, columns=4, layers
     assets = describe_assets(sp)
     finish = _hooks_record(hooks)
     key = _key("dance-stills", sp, assets, {"times": times, "size": list(size), "scale": float(scale), "guides": guides, "layers": layers,
-                                            "hooks": finish and finish["sha256"], "libraries": fxrender.library_versions()})
+                                            "hooks": finish and finish["sha256"], "libraries": fxrender.library_versions()}, finish is not None)
     out = (Path(out) if out else default_out(sp)).resolve()
     ctx = compose.prepare(sp, scale, out, None if hooks is None else Hooks(hooks))
     try:

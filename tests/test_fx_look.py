@@ -534,7 +534,7 @@ def test_without_look_changes_the_canonical_form_only_when_a_look_exists(tmp_pat
 def test_schema_documents_look_and_stays_valid():
     import jsonschema
     jsonschema.Draft202012Validator.check_schema(fxspec.schema())
-    assert "look" in fxspec.schema()["properties"] and fx.SCHEMA_VERSION == "fx-shot/0.6"
+    assert "look" in fxspec.schema()["properties"] and fx.SCHEMA_VERSION == "fx-shot/0.7"
     assert "look" in fxspec.schema(fx.SCHEMA_V01)["properties"]          # look は 0.1 の版番号のまま足した（0.1 の spec でも使える）
 
 
@@ -778,3 +778,21 @@ def test_e2e_demo_look_renders_with_technical_pass_and_records_the_look(tmp_path
     assert manifest["look"] == "applied" and manifest["warnings"] == []
     assert all("look" in item["features"] for item in manifest["variants"].values())
     assert manifest["variants"]["both"]["checks"]["failures"] == [] and manifest["grid"]["technical_pass"] is True
+
+
+def test_look_definitions_do_not_replace_the_definitions_of_the_other_schemas():
+    """dance と fx-timeline は look の $defs を自分のスキーマへ足す。同じ名前の別の定義があると、ほかの欄の検証まで変わってしまう。"""
+    import json
+    from pathlib import Path
+
+    from mv_pipeline.fx import mixdown
+    from mv_pipeline.fx import spec as fxspec
+    source = Path(fxspec.__file__).parents[1]
+    look = fxspec.look_schema()["defs"]
+    timeline = {**fxspec.shared_defs(("emitter", "bloom", "echo", "interpolate", "ease", "vec2", "keyed_value")), **mixdown.schema()["$defs"]}
+    paths = [*(source / "dance").glob("*.schema.json"), *(source / "fx").glob("fx_timeline*.schema.json")]
+    assert len(paths) > 5
+    for path in paths:
+        own = json.loads(path.read_text(encoding="utf-8")).get("$defs", {})
+        added = look if path.parent.name == "dance" else {**look, **timeline}
+        assert [name for name in own if name in added and own[name] != added[name]] == [], path.name

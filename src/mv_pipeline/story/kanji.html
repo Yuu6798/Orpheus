@@ -2,7 +2,7 @@
 <html lang="ja">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>歌詞の表記を確認 · Orpheus</title>
 <style>
 *{box-sizing:border-box}
@@ -37,6 +37,8 @@ footer>div{display:flex;align-items:center;gap:8px}footer section{margin-right:a
 #state{color:var(--teal);font-weight:700;font-size:16px}#issues{max-height:54px;overflow:auto}
 summary{cursor:pointer;color:var(--teal);font-weight:600}details{margin:12px 0;overflow-wrap:anywhere;font-size:14px}
 #links{margin:18px 0;padding:14px 18px;border-left:4px solid #ae6c27;background:#fff7e5;overflow-wrap:anywhere}#links p{margin:.35em 0}#links b{color:#885120}#links small{display:block;color:#654624}#issues{max-height:5em;overflow:auto;overflow-wrap:anywhere}
+#play{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0;font-size:13px}#play input[type=range]{flex:1 1 200px;padding:0}#play p{flex-basis:100%;margin:0;color:var(--dim)}article.now{box-shadow:0 0 0 3px #cb8d2f}.tag button{padding:2px 10px;font-size:12px;margin-left:10px}
+#kept{color:var(--dim);font-size:13px}#kept.note{color:#894420}
 #empty{border:1px dashed #aabdb5;padding:25px;text-align:center;border-radius:9px;color:var(--dim)}
 @media(max-width:670px){main,header>div,footer>div{padding-left:15px;padding-right:15px}header{padding:16px 0}header>div{gap:10px}h1{font-size:25px}#stats strong{font-size:21px}main{padding-bottom:210px}nav{margin-top:12px}article>div{padding:12px 15px}.lyrics,.proposal{grid-template-columns:1fr;gap:8px}.lyrics p{font-size:18px}footer>div{flex-wrap:wrap}footer section{flex-basis:100%}button,input,select{padding:8px 11px}input{width:100%}footer button{flex-grow:1}#export{flex-grow:2}}
 </style>
@@ -49,9 +51,11 @@ summary{cursor:pointer;color:var(--teal);font-weight:600}details{margin:12px 0;o
 <p>「同期保留」のときは、選択だけを保存して引用を見直してください。対応を確認できた引用も演出表に反映する場合は、末尾に <code>--sync-quotes</code> を追加してください。適用は同じ行の同じ箇所を特定できる引用だけに限ります。競合があればファイルを保存しません。</p>
 <p>候補は辞書や周囲の語による提案です。歌唱の読みや作者の意図を保証しません。反映後は、演出文の引用や字幕の幅をもう一度確認してください。</p></details>
 <nav><div><button data-filter="all" aria-pressed="true">候補のある行</button><button data-filter="selected" aria-pressed="false">選択済み</button><button data-filter="lyrics" aria-pressed="false">歌詞全体</button></div><input id="search" type="search" placeholder="行 ID・歌詞・候補を検索" aria-label="行 ID・歌詞・候補を検索"></nav>
+<div id="play" hidden><button id="toggle">再生</button><input id="seek" type="range" min="0" value="0" aria-label="再生位置"><span id="clock"></span><label>音声を開く <input id="media" type="file" accept="audio/*,video/*"></label><p id="heard" role="status">音声はこのページの中だけで使い、送信も保存もしません。この原稿には音源の指紋が無いため、同じ音源かどうかは確かめられません。</p><audio id="audio" hidden></audio></div>
+<div id="kept" role="status"></div>
 <section id="links" hidden aria-live="polite"></section><div id="empty" hidden>該当する行はありません。</div><div id="list"></div>
 </main>
-<footer><div><section aria-live="polite"><div id="state"></div><div id="issues"></div></section><button id="clear">すべて原文に戻す</button><button id="export" disabled>選択を保存</button></div></footer>
+<footer><div><section aria-live="polite"><div id="state"></div><div id="issues"></div></section><button id="undo" disabled title="Ctrl+Z">取り消す</button><button id="redo" disabled title="Ctrl+Y">やり直す</button><button id="clear">すべて原文に戻す</button><button id="export" disabled>選択を保存</button></div></footer>
 <script type="application/json" id="data">__KANJI_DATA__</script>
 <script id="quote-check">
 'use strict';
@@ -104,9 +108,10 @@ function quoteReview(report, groups, picks, outputs){
 </script>
 <script>
 'use strict';
+/* PAGE_TOOLS */
 const $=id=>document.getElementById(id), r=JSON.parse($('data').textContent), picks=new Map(), groups=new Map(), cards=[];
 const names={kana:'漢字候補',homophone:'同音語',variant:'表記揺れ',reference:'原稿照合'};
-let filter='all';
+let filter='all',edits=null,sound=null;
 function add(parent,tag,s='',cls=''){
  const el=document.createElement(tag);el.textContent=s;if(cls)el.className=cls;parent.append(el);return el;
 }
@@ -116,6 +121,7 @@ for(const c of r.candidates){if(!groups.has(c.line))groups.set(c.line,[]);groups
 for(const [title,num] of [['歌詞行',r.lines.length],['対象の行',groups.size],['提案',r.candidates.length]]){
  const stat=add($('stats'),'div');add(stat,'strong',num);stat.append(title)
 }
+for(const d of (r.dictionaries||{user:[]}).user)add($('fonts'),'div','自分の辞書　'+d.file+'　'+d.entries+' 語 ・ '+d.sha256.slice(0,10));
 for(const f of r.fonts){
  const box=add($('fonts'),'details');
  add(box,'summary',f.name+'　原文の欠字 '+f.missing.length+' 箇所　全角空白の補正 '+f.transparent_em.length+' 箇所　表示できない候補 '+f.unsupported.length+' 件');
@@ -133,10 +139,17 @@ function wording(parent,line,options,after){
  }
  parent.append(line.slice(k).join(''));return parent.textContent;
 }
+// A line without an end stops at the next line. The page only knows the times written in the lyrics.
+const timed=r.lines.filter(l=>l.start_s!=null).sort((a,b)=>a.start_s-b.start_s);
+const ends=new Map(timed.map((l,i)=>[l.id,l.end_s??timed.slice(i+1).find(n=>n.start_s>l.start_s)?.start_s??l.start_s+5]));
 for(const line of r.lines){
  const options=groups.get(line.id)||[],el=add($('list'),'article'),head=add(el,'div');
  const tag=add(head,'div','','tag');add(tag,'span',line.id);
  if(line.start_s!=null)tag.append(clock(line.start_s)+(line.end_s==null?'':' 〜 '+clock(line.end_s)));
+ if(line.start_s!=null){
+  const listen=add(tag,'button','再生');listen.setAttribute('aria-label',line.id+' を再生');
+  listen.onclick=()=>sound.play(line.start_s,ends.get(line.id));
+ }
  const lyrics=add(head,'div','','lyrics'),before=add(lyrics,'div'),after=add(lyrics,'div');
  add(before,'small','原文');wording(add(before,'p'),Array.from(line.text),options,false);
  add(after,'small','反映案');const preview=add(after,'p');
@@ -183,6 +196,7 @@ function update(){
  $('issues').textContent=(stop?'全文を表示できる書体がありません。':r.fonts.length?'表示可　'+usable.map(f=>f.name).join('、')+'　':'')+(risks.length?(blocked?'引用の同期を保留　':'演出文の引用を要確認　')+risks.map(summary).join('、'):'');
  $('issues').className=stop||risks.length?'note':'';
  $('export').disabled=!picks.size||!!stop;$('clear').disabled=!picks.size;
+ edits?.record(choices());
 }
 $('search').oninput=update;
 for(const b of document.querySelectorAll('[data-filter]'))b.onclick=()=>{filter=b.dataset.filter;for(const x of document.querySelectorAll('[data-filter]'))x.setAttribute('aria-pressed',String(x===b));update()};
@@ -192,6 +206,37 @@ $('export').onclick=()=>{
  const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
  a.href=url;a.download='kanji-choices.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000)
 };
-update();
+// The number of the choice, not its wording. The report already holds the wording.
+const candidates=new Map(r.candidates.map(c=>[c.id,c]));
+const choices=()=>r.candidates.filter(c=>picks.has(c.id)).map(c=>[c.id,c.options.indexOf(picks.get(c.id))]);
+edits=editing({kind:'story-kanji',input:r.digest,initial:[],empty:v=>!v.length,
+ adopt(state){
+  const next=new Map();
+  for(const [id,n] of state){
+   const word=candidates.get(id)?.options[n];
+   if(typeof word!=='string')throw new Error(id);
+   next.set(id,word);
+  }
+  picks.clear();for(const [id,word] of next)picks.set(id,word);
+  const keep=edits;edits=null;update();edits=keep;
+ },
+ changed(steps){$('undo').disabled=!steps.canUndo;$('redo').disabled=!steps.canRedo},
+ notice(message,bad){$('kept').textContent=message;$('kept').className=bad?'note':''}});
+$('undo').onclick=edits.undo;$('redo').onclick=edits.redo;
+if(timed.length){
+ $('play').hidden=false;
+ const length=Math.max(...ends.values()),at=new Map(cards.map(c=>[c.line.id,c.el]));
+ let shown=null;
+ sound=player({audio:$('audio'),button:$('toggle'),slider:$('seek'),seconds:length,tick(t){
+  $('clock').textContent=clock(t);
+  const line=timed.find(l=>l.start_s<=t&&t<ends.get(l.id))?.id??null;
+  if(line!==shown){at.get(shown)?.classList.remove('now');at.get(line)?.classList.add('now');shown=line}
+ }});
+ $('media').onchange=()=>{
+  const file=$('media').files[0];if(!file)return;
+  sound.use(URL.createObjectURL(file));$('heard').textContent=file.name+' を使います。原稿と同じ音源かどうかは確かめていません。';
+ };
+}
+update();edits.restore();
 </script>
 </html>

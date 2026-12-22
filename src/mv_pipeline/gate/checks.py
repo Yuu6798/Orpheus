@@ -34,6 +34,10 @@ timeline は dance-timeline/0.1 と 0.2 の両方を読む。dance/dance_timelin
 "tail" も同じく、書いたときだけ「音の終わり」の行を足す（余韻の長さは好みなので、目安を超えても要確認で、不合格にはしない）。
 "face_cut" も書いたときだけ「顔の見切れ」の行を足す（寄りで額や顎を切るのは演出のこともあるので、切れていても要確認で、不合格にはしない）。
 "overlay" も書いたときだけ「重ねの字と顔」の行を足す（実測の主役の顔に重なれば不合格、推定の枠とほかの枠は要確認）。
+"beat_sync" も書いたときだけ「歌詞・明滅と拍」の行を足す（gate/beat_sync.py。ずれは要確認まで）。
+"jitter": {"window_s": 0.5} を書くと、揺れを窓ごとにも見る。書いていない検査は、報告の coverage と表に「未記載」と出る。
+"strict"・"require"・"fail_on_warn"（コマンドの --strict・--require・--fail-on-warn も同じ）は、見ていない検査や要確認を不合格にする
+（gate/coverage.py。書かなければ合否は今までどおり）。
 """
 import bisect
 import itertools
@@ -46,6 +50,7 @@ from typing import TypedDict
 from ..fx.probe import decode
 from ..io import PipelineError, RecoveryError, atomic_json, run_captured, schema_lines, sha256
 from ..media import ffmpeg
+from . import coverage
 
 
 class _Thresholds(TypedDict):
@@ -147,6 +152,36 @@ def _is_confirmed(line, confirmed, th):
     return any(item["text"] == line["text"] and abs(item["start"] - line["start"]) <= th["confirmed_eps_s"] for item in confirmed or [])
 
 
+def _line_id(row):
+    value = row.get("lyric_id", row.get("id"))
+    return value if isinstance(value, str) and value else None
+
+
+def _match_lines(lines, measured):
+    """字の行と実測の行の組 (組の並び | None, 対応しない行の問題, ID で合わせたか)。
+
+    両方の全部の行に重複のない ID（timeline は lyric_id か id、実測は id）があれば ID で合わせる。無ければ今までどおり順に合わせ、
+    行数が違えば組を作らない（どの行が余るかは、歌詞の文字の並びを比べて問題に書く）。"""
+    ids = [_line_id(row) for row in lines], [_line_id(row) for row in measured]
+    if lines and measured and all(None not in side and len(set(side)) == len(side) for side in ids) and set(ids[0]) & set(ids[1]):
+        found = dict(zip(ids[1], measured))
+        problems = [{"t": row["start"], "text": row["text"], "detail": f"実測に同じ ID の行がありません（{key}）"}
+                    for key, row in zip(ids[0], lines) if key not in found]
+        problems += [{"t": row["start"], "text": str(row.get("text", "")), "detail": f"timeline に同じ ID の行がありません（{key}）"}
+                     for key, row in found.items() if key not in set(ids[0])]
+        return [(row, found[key]) for key, row in zip(ids[0], lines) if key in found], problems, True
+    if len(lines) == len(measured):
+        return list(zip(lines, measured)), [], False
+    import difflib
+    problems = []
+    texts = [row["text"] for row in lines], [str(row.get("text", "")) for row in measured]
+    for kind, a0, a1, b0, b1 in difflib.SequenceMatcher(None, *texts, autojunk=False).get_opcodes():
+        if kind != "equal":
+            problems += [{"t": row["start"], "text": row["text"], "detail": "実測の側に対応する行が見つかりません（文字の並びで比較）"} for row in lines[a0:a1]]
+            problems += [{"t": row["start"], "text": str(row.get("text", "")), "detail": "timeline の側に対応する行が見つかりません（文字の並びで比較）"} for row in measured[b0:b1]]
+    return None, problems, False
+
+
 def check_lyric_time(timeline, measured, layers, th, confirmed=None):
     """layers は層の名前か、その配列。sung が false の行（題字・クレジット）は数えない。"""
     name = "歌詞の時刻"
@@ -154,10 +189,14 @@ def check_lyric_time(timeline, measured, layers, th, confirmed=None):
         return skip(name, "measured_lines")
     layers = [layers] if isinstance(layers, str) else layers
     lines = [ln for ln in timeline["lyrics"] if ln["layer"] in layers and ln.get("sung", True)]
-    if len(lines) != len(measured):
-        return result(name, "fail", f"行数が合いません（字 {len(lines)} 行 / 実測 {len(measured)} 行）")
-    first, last = _window(timeline)     # 実測は曲全体の行と順に対応するので、対応させてから区間で絞る
-    shown = [(line, sung) for line, sung in zip(lines, measured) if line["start"] < last and line["end"] > first]
+    rows, missing, by_id = _match_lines(lines, measured)
+    if rows is None:
+        return result(name, "fail", f"行数が合いません（字 {len(lines)} 行 / 実測 {len(measured)} 行）", missing)
+    first, last = _window(timeline)     # 実測は曲全体の行と対応するので、対応させてから区間で絞る
+    shown = [(line, sung) for line, sung in rows if line["start"] < last and line["end"] > first]
+    if missing:
+        checked = check_lyric_time({**timeline, "lyrics": [line for line, _ in rows]}, [sung for _, sung in rows], layers, th, confirmed)
+        return result(name, "fail", f"{checked['summary']}。ID の対応しない行 {len(missing)}", missing + checked["problems"])
     if not shown:
         return result(name, "pass", "描いた区間に照合する行がありません")
     # 字の側が実測でない行（mv gate timeline で見えているコマが無く、宣言の時刻のまま残した行）も照合しない
@@ -175,7 +214,7 @@ def check_lyric_time(timeline, measured, layers, th, confirmed=None):
             problems.append({"t": line["start"], "text": line["text"], "detail": detail})
     unverified = len(shown) - len(pairs)
     unseen = sum(1 for line, _ in shown if line.get("measured") is False)
-    summary = f"{len(pairs)} 行を照合、外れ {len(problems)} 行"
+    summary = f"{len(pairs)} 行を{'ID で' if by_id else ''}照合、外れ {len(problems)} 行"
     if settled:
         summary += f"（うち確定済み {settled} 行）"
     if unverified:
@@ -369,7 +408,36 @@ def check_ui(timeline):
     return result(name, "fail" if problems else "pass", f"UI 枠に入るコマ {frames}", problems)
 
 
-def check_jitter(tracks, th, window=None):
+def jitter_settings(value, where):
+    """gate の設定の "jitter" → 局所の窓の秒（書かなければ、描いた区間の全体の RMS だけを見る）。"""
+    if not isinstance(value, dict) or set(value) != {"window_s"}:
+        raise PipelineError(f'{where} は {{"window_s": 0.5}} の形にしてください: {value!r}')
+    seconds = value["window_s"]
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not math.isfinite(seconds) or seconds <= 0:
+        raise PipelineError(f"{where} の window_s は 0 より大きい秒数にしてください: {seconds!r}")
+    return float(seconds)
+
+
+def _local_rms(points, window_s):
+    """window_s 秒の窓ごとの 2 階差分の RMS のうち最大のもの (RMS, 窓の始めの点の時刻)。窓は 1 点ずつずらす。"""
+    times, values = [], []
+    for p0, p1, p2 in zip(points, points[1:], points[2:]):
+        times.append(p1[0])
+        values.append((p2[1] - 2 * p1[1] + p0[1]) ** 2 + (p2[2] - 2 * p1[2] + p0[2]) ** 2)
+    total = [0.0, *itertools.accumulate(values)]
+    best, stop = (0.0, times[0]), 0
+    for start, t in enumerate(times):
+        while stop < len(times) and times[stop] < t + window_s - EPS:
+            stop += 1
+        rms = math.sqrt(max(0.0, total[stop] - total[start]) / (stop - start))
+        if rms > best[0]:
+            best = (rms, t)
+        if stop == len(times):          # 後ろの短い窓は、1 点だけの跳ねを窓の RMS と呼ばないため見ない
+            break
+    return best
+
+
+def check_jitter(tracks, th, window=None, local_s=None):
     name = "揺れ"
     if tracks is None:
         return skip(name, "tracks")
@@ -390,10 +458,15 @@ def check_jitter(tracks, th, window=None):
         rms = math.sqrt(total / count)
         if rms > th["jitter_px"]:
             problems.append({"t": at, "text": label, "detail": f"小刻みな動き RMS {rms:.2f} 画素（しきい値 {th['jitter_px']}）"})
+        elif local_s is not None:       # 全体では薄まる、一部の区間だけの揺れ
+            peak, since = _local_rms(points, local_s)
+            if peak > th["jitter_px"]:
+                problems.append({"t": since, "text": label,
+                                 "detail": f"{local_s:g} 秒の窓の小刻みな動き RMS {peak:.2f} 画素（しきい値 {th['jitter_px']}。全体では {rms:.2f}）"})
     measured = len(tracks) - len(short)
     if not measured:
         return skip(name, "3 点以上ある tracks")
-    summary = f"{measured} 要素を確認、超過 {len(problems)}"
+    summary = f"{measured} 要素を確認、超過 {len(problems)}" + ("" if local_s is None else f"（{local_s:g} 秒の窓ごとにも確認）")
     if short:
         summary += f"（点が足りず見ていない要素 {len(short)}: {', '.join(short)}）"
     return result(name, "fail" if problems else "warn" if short else "pass", summary, problems)
@@ -610,7 +683,8 @@ def check_flashes(timeline, video, master, limits):
         return skip(name, "master か video"), None
     from . import flashes
     try:
-        measured = flashes.measure(target, limits["delta"], limits["max_per_s"])
+        measured = flashes.measure(target, limits["delta"], limits["max_per_s"],
+                                   **{key: value for key, value in limits.items() if key not in ("delta", "max_per_s")})
     except RecoveryError:
         raise
     except PipelineError as error:
@@ -620,7 +694,17 @@ def check_flashes(timeline, video, master, limits):
     summary = (f"{label} を測定、動画全体で変化 {counts['changes']}（上がり {counts['up']}・下がり {counts['down']}）・明滅 {counts['flashes']} 回、"
                f"1 秒の窓ごとに数え直して最大 {top} 回（上限 {limits['max_per_s']:g}、変化は相対輝度で {limits['delta']:g} 以上）")
     problems = []
-    if measured["status"] == "fail":
+    area = measured.get("area")
+    if area is not None:
+        summary += f"。画面の一部の明滅は最大 {area['brightness']['max_per_window']} 回、赤の明滅は最大 {area['red']['max_per_window']} 回"
+        for key, label in (("brightness", "画面の一部の明滅"), ("red", "赤の明滅")):
+            if area[key]["status"] == "fail":
+                busy = area[key]["busiest"]
+                at = math.floor(busy["start_frame"] / measured["read"]["fps"] * 1000) / 1000
+                problems.append({"t": _window(timeline)[0] + at, "text": "",
+                                 "detail": f"動画のコマ {busy['start_frame']} からの 1 秒に{label} {busy['flashes']} 回"
+                                           f"（上限 {limits['max_per_s']:g}。画面の正規化座標 {busy['box']} の枠）"})
+    if top > limits["max_per_s"]:
         frames = "・".join(f"{a}-{b}" for a, b in window["pairs"])
         # 時刻はミリ秒に切り捨てる。静止画は「この時刻以降の最初のコマ」を取るので、四捨五入で 1 コマ先（光った次のコマ）へずれないように
         at = math.floor(window["start_frame"] / measured["read"]["fps"] * 1000) / 1000     # read.fps: 測ったコマのフレームレート
@@ -654,6 +738,9 @@ def check_tail(timeline, video, master, limits):
     return result(TAIL_CHECK, measured["status"], summary, problems), measured
 
 
+WHOLE_VIDEO = ("書き出し",)     # 問題が動画全体のことで、t の 0 が時刻ではない検査
+
+
 def _extract_stills(report, video, out, first=0.0, sources=None):
     """問題のコマを静止画で書き出す（検査ごとに最大 MAX_STILLS 枚）。first は動画の先頭のショット時刻。
 
@@ -664,7 +751,7 @@ def _extract_stills(report, video, out, first=0.0, sources=None):
         if source is None:
             continue
         for index, problem in enumerate(item["problems"][:MAX_STILLS]):
-            if not problem.get("t"):
+            if problem.get("t") is None or item["check"] in WHOLE_VIDEO:   # 0.0 秒は時刻。時刻の無い問題だけを除く
                 continue
             target = out / f"{item['check']}_{index:02d}_{problem['t']:.2f}s.jpg"
             run = run_captured([ffmpeg(), "-y", "-loglevel", "error", "-nostdin", "-ss", f"{max(0.0, problem['t'] - first):.3f}", "-i", str(source),
@@ -673,15 +760,23 @@ def _extract_stills(report, video, out, first=0.0, sources=None):
                 problem["still"] = target.name
 
 
+def _at(t):
+    return "（時刻なし）" if t is None else f"{t:.3f} 秒"
+
+
 def _markdown(report):
     mark = {"pass": "合格", "fail": "不合格", "warn": "要確認", "skip": "未実施"}
     lines = [f"# 品質ゲート: {report['overall']}", "", f"timeline: `{report['timeline']}`", "",
              "| 検査 | 結果 | 内容 |", "| --- | --- | --- |"]
     lines += [f"| {c['check']} | {mark[c['status']]} | {c['summary']} |" for c in report["checks"]]
+    lines += [f"| {c['check']} | 未記載 | 見ていません（gate.json に `{c['needs']}` がありません） |" for c in report["coverage"]["not_configured"]]
+    if "requirements" in report:
+        missed = report["requirements"]["unmet"]
+        lines += ["", "## 求めた条件", "", *([f"- {m['check']}: {m['reason']}" for m in missed] or ["- 満たしています"])]
     for check in report["checks"]:
         if check["problems"]:
             lines += ["", f"## {check['check']}", ""]
-            lines += [f"- {p['t']:.3f} 秒 {p['text']}: {p['detail']}" + (f"（{p['still']}）" if p.get("still") else "") for p in check["problems"]]
+            lines += [f"- {_at(p.get('t'))} {p['text']}: {p['detail']}" + (f"（{p['still']}）" if p.get("still") else "") for p in check["problems"]]
     return "\n".join(lines) + "\n"
 
 
@@ -742,11 +837,12 @@ def thresholds(config) -> _Thresholds:
     return values
 
 
-def run(config_path, out=None):
+def run(config_path, out=None, strict=False, require=None, fail_on_warn=None):
     config_path = Path(config_path).resolve()
     base = config_path.parent
     config = json.loads(config_path.read_text(encoding="utf-8-sig"))
     th = thresholds(config)
+    wanted = coverage.settings(config, strict, require, fail_on_warn)
     path_of = lambda key: (base / config[key]).resolve() if config.get(key) else None  # noqa: E731
 
     def load(key):
@@ -772,6 +868,13 @@ def run(config_path, out=None):
     if overlay is not None:
         from . import overlay_text
         overlay = overlay_text.settings(overlay, 'gate の設定の "overlay"')
+    local_s = config.get("jitter")     # 書いたときだけ、揺れを窓ごとにも見る
+    if local_s is not None:
+        local_s = jitter_settings(local_s, 'gate の設定の "jitter"')
+    sync = config.get("beat_sync")     # 書いたときだけ、歌い出しの字と動画の明滅を拍と比べる
+    if sync is not None:
+        from . import beat_sync
+        sync = beat_sync.settings(sync, 'gate の設定の "beat_sync"')
     video, master = path_of("video"), path_of("master")
     scoped = _scoped(timeline)
     confirmed = load("confirmed")
@@ -786,7 +889,7 @@ def run(config_path, out=None):
               check_confirmed(timeline, confirmed, th),
               check_faces(scoped, faces),
               check_ui(scoped),
-              check_jitter(load("tracks"), th, _window(timeline)),
+              check_jitter(load("tracks"), th, _window(timeline), local_s),
               check_seams(scoped, load("poses"), th),
               check_hook_overlap(scoped, th),
               check_beats(scoped, load("beats"), th),
@@ -805,10 +908,18 @@ def run(config_path, out=None):
     if overlay is not None:
         row, overlay_report = overlay_text.check(timeline, faces, overlay, base)
         checks.append(row)
+    if sync is not None:
+        checks.append(beat_sync.check(scoped, load("beats"), flash_report, _flash_source(video, master)[0], sync, layers))
     statuses = {c["status"] for c in checks}
     overall = ("fail" if "fail" in statuses else "pass_with_skips" if "skip" in statuses
                else "pass_with_warnings" if "warn" in statuses else "pass")
-    report = {"overall": overall, "timeline": str(path_of("timeline")), "thresholds": th, "checks": checks}
+    report = {"overall": overall, "timeline": str(path_of("timeline")), "thresholds": th, "checks": checks,
+              "coverage": coverage.coverage(checks)}
+    if wanted is not None:
+        missed = coverage.unmet(checks, wanted)
+        report["requirements"] = {**wanted, "unmet": missed, "overall_without_requirements": overall}
+        if missed:
+            report["overall"] = "fail"
     if flash is not None:
         report["flash"] = {**flash, "report": flashes.REPORT_NAME if flash_report is not None else None}
     if ending is not None:

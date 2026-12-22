@@ -11,7 +11,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 from ..caption_layout import split_caption
 from ..io import PipelineError
+from ..typesetting import require_script
 from ..validate import require
+from . import draft_typeset
 from .draft_input import (
     PAIR_LEFT,
     PAIR_RIGHT,
@@ -126,18 +128,28 @@ def _glyph(line, load_font, size):
     require(usable > 0, f"{line.id} の表示幅が足りません。画面の幅を広げてください")
     order = None
     split = 0
+    require_script(line.text, line.id, whole_line=line.placement not in VERTICAL + PAIRS)
     if line.placement in VERTICAL + PAIRS:
         available = height - 2 * (_margin(height) + slide + stroke)
-        caption, ink_height, order, split = vertical_mask(
-            line, _mask, load_font, min_height, stroke, usable, available, pair=line.placement in PAIRS
-        )
+        if line.typeset:
+            caption, ink_height, order, split = draft_typeset.vertical(
+                line, load_font, _mask, min_height, stroke, usable, available, pair=line.placement in PAIRS)
+        else:
+            caption, ink_height, order, split = vertical_mask(
+                line, _mask, load_font, min_height, stroke, usable, available, pair=line.placement in PAIRS
+            )
     else:
         if line.style in THIRDS:
+            require(not (line.typeset and line.typeset.ruby), f"{line.id}: third ではルビを使えません")
             # Wrap only at the existing phrase break. Keep the original height,
             # motion and horizontal fit limit. This never changes the source text.
             line = replace(line, text="\n".join(line.text.split()))
             usable = width // 3 - 2 * stroke
-        caption, ink_height = _horizontal_mask(line, load_font, height, min_height, stroke, usable, slide)
+        if line.typeset:
+            caption, ink_height = draft_typeset.horizontal(line, load_font, _mask, min_height, stroke, usable,
+                                                           height - 2 * (_margin(height) + slide))
+        else:
+            caption, ink_height = _horizontal_mask(line, load_font, height, min_height, stroke, usable, slide)
     canvas = np.asarray(caption)
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * stroke + 1, 2 * stroke + 1))
     outline = np.maximum(cv2.dilate(canvas, kernel), canvas)

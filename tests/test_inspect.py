@@ -1397,9 +1397,3 @@ def test_the_cue_files_are_in_the_run_inputs(small_demo, tmp_path):
     after = [item for item in again["run"]["inputs"] if item["role"] == "cues_track"]
     assert after == [{"role": "cues_track", "path": "track.json", "sha256": hashlib.sha256(track.read_bytes()).hexdigest()}]
     assert after[0]["sha256"] != roles["cues_track"]["sha256"]                # 書き換えたトラックは、記録の sha256 で見分けられる
-
-
-def test_cues_are_refused_with_a_dance_spec(dance_root, tmp_path):
-    config = {"schema_version": "inspect/0.1", "dance_spec": str(dance_root / "spec.json"), "cues": {"cuts": [1.0]}}
-    with pytest.raises(PipelineError, match="cues は clips"):
-        inspect_config.load(_write(tmp_path / "inspect.json", config))

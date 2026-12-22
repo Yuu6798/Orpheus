@@ -38,6 +38,7 @@ JSON 配列の 1 要素が 1 フレーズ。上に書いた順に重ねる。フ
 | angle, vertical, spacing, arc | 反時計回りの角度、縦組みの有無、字送り倍率、行端を下げる量（px）。既定は 0、false、1、0 |
 | lead, bpm, beat_origin | 出をさらに早める秒数、テンポ、拍の基準秒。既定は 0、120、0 |
 | color, outline, trail_color | 文字・縁・残像の色を #RRGGBB で指定。color は文字別の配列も可 |
+| units | 文字の数え方。`char`（既定）は 1 コードポイント。`grapheme` は結合文字などの続きを 1 字に数える。`vertical` は加えて 2 桁の数字と !? を 1 字に数え、`vertical: true` のとき括弧・長音を回し、句読点を右上へ寄せ、欧文を横に倒す。glyphs と size の数もこれに合わせる |
 | trail | 残像がある動きで表示するか。既定は true |
 | mora, start, kana | [口形](lipsync.md)用の発音や行の情報を同居させられる。文字の時刻には使わない |
 

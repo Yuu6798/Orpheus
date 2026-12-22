@@ -25,6 +25,25 @@ def _progress(message):
     print(message, file=sys.stderr, flush=True)
 
 
+def _render_options(cmd):
+    """区間の並列・使い回しと、書き出しの形式（fx render・fx timeline render・dance render・overlay で共通）。"""
+    from .. import encode_formats
+    cmd.add_argument("--jobs", type=_jobs, default=1,
+                     help="draw this many segments at once in separate processes (a number or auto; default 1). The frames are the same")
+    cmd.add_argument("--reuse-shots", action="store_true",
+                     help="keep lossless segments in <out>/segments and redraw only the segments whose inputs changed (needs disk space)")
+    encode_formats.add_arguments(cmd)
+
+
+def _jobs(value):
+    return "auto" if value == "auto" else int(value)
+
+
+def _encoding(args):
+    """引数で書いた書き出しの形式だけの辞書（何も書かなければ空）。"""
+    return {name: value for name in ("format", "encoder", "color") if (value := getattr(args, name)) is not None}
+
+
 def _require_fx():
     try:
         import cv2  # noqa: F401

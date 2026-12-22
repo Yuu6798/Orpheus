@@ -1,12 +1,14 @@
 """Transparent RGBA frames driven by individually timed glyphs."""
 import math
 import sys
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
 from ..caption_layout import check_glyphs
 from ..io import atomic_json, read_json
 from ..lyric_motion import LyricMotion
+from ..typesetting import require_script
 from ._sequence import add_frame_args, new_sequence, write_frames
 
 
@@ -71,10 +73,15 @@ def _painter(font_path, characters, *, stroke_width=4):
     em = 192
     font = ImageFont.truetype(str(font_path), em) if font_path else ImageFont.load_default(size=em)
 
-    check_glyphs(font, characters)
+    for char in characters:
+        require_script(char, f"文字 {char!r}", whole_line="\u200d" in char)
+    # 結合文字は 1 字にまとめた形（か + 濁点 → が）で描く
+    drawn = {char: unicodedata.normalize("NFC", char) if len(char) > 1 else char for char in characters}
+    check_glyphs(font, set(drawn.values()))
 
     @lru_cache(maxsize=256)
     def stamp(char, rgb, outline):
+        char = drawn.get(char, char)
         left, top, right, bottom = font.getbbox(char, stroke_width=stroke_width)
         cel = Image.new("RGBA", (math.ceil(right - left) + 2, math.ceil(bottom - top) + 2))
         ImageDraw.Draw(cel).text((1 - left, 1 - top), char, fill=rgb, font=font,
@@ -267,7 +274,7 @@ def lyric_motion_command(args):
     for i, row in enumerate(rows):
         try:
             phrase = _phrase(row, width, height)
-            if not args.font and not phrase[0].text.isascii():
+            if not args.font and not all(char.isascii() for char in phrase[0].text):
                 raise ValueError("specify --font for non-ASCII lyrics")
             phrases.append(phrase)
         except ValueError as exc:

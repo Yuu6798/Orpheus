@@ -1,5 +1,5 @@
 ==== mv
-usage: mv [-h] [--version] [--response-json] COMMAND ...
+usage: mv [-h] [--version] [--response-json] [--lock-wait SECONDS] [--detailed-exit-codes] COMMAND ...
 
 Orpheus  手元の曲と歌詞、静止画から MP4 を作ります。
 
@@ -17,10 +17,12 @@ Orpheus  手元の曲と歌詞、静止画から MP4 を作ります。
   story               世界観と素材を管理し、曲から絵コンテを作る
 
 発音と歌詞を合わせる
+  lyrics              歌詞の時刻を台本・LRC・ASS などの間で変換する
   mora-draft          語の時刻と読みから発音の下書きを作る
   cue-editor          音を聴きながら発音と文字の時刻を別々に直す
   cue-movie           編集した台本から口と文字を重ねた試写を作る
   lipsync             口の形と開き方を決めて透過画像の連番を作る
+  mouth-track         手で付けた口の印を動画の動きで追う
   lyric-motion        歌詞を文字ごとに動かして透過画像の連番を作る
 
 演出を組み立てる
@@ -48,6 +50,7 @@ Orpheus  手元の曲と歌詞、静止画から MP4 を作ります。
   run-adapter         指定した外部ツールで音源分離や歌詞同期を行う
   export-brief        絵コンテ作成用の資料を書き出す
   import-storyboard   絵コンテを取り込む
+  rebase-storyboard   歌詞や解析の変更後に、絵コンテの結び付きを付け替える
   import-assets       画像素材を登録する
   confirm-assets      参照画像の変更を確認済みにする
   validate            入力と設定の整合性を調べる
@@ -61,14 +64,19 @@ Orpheus  手元の曲と歌詞、静止画から MP4 を作ります。
   resume              必要な入力を確認し、描画を再開する
 
 options:
-  -h, --help       この案内を表示する
-  --version        インストール済みの版を表示する
-  --response-json  コマンドの前に指定すると、結果を JSON で返す
+  -h, --help            この案内を表示する
+  --version             インストール済みの版を表示する
+  --response-json       コマンドの前に指定すると、結果を JSON で返す
+  --lock-wait SECONDS   ほかの処理が同じプロジェクトや保存先を使用中なら、終わるまでこの秒数だけ待つ（既定は待たない。環境変数 ORPHEUS_LOCK_WAIT_S でも指定できる）
+  --detailed-exit-codes
+                        エラーの終了コードを原因ごとに分ける（既定はどれも 1。環境変数 ORPHEUS_EXIT_CODES=detailed でも同じ）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--version"], "dest": "version", "action": "_Version", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--response-json"], "dest": "response_json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lipsync", "mora-draft", "cue-editor", "cue-movie", "song", "archive", "song-history", "story"], "required": true, "metavar": null}
+{"options": ["--lock-wait"], "dest": "lock_wait", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": "SECONDS"}
+{"options": ["--detailed-exit-codes"], "dest": "detailed_exit_codes", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "rebase-storyboard", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lyrics", "lipsync", "mouth-track", "mora-draft", "cue-editor", "cue-movie", "song", "archive", "song-history", "story"], "required": true, "metavar": null}
 ==== mv init
 usage: mv init [-h] --audio AUDIO --lyrics LYRICS [--start START] [--duration DURATION] [--fps FPS] [--width WIDTH] [--height HEIGHT] project
 
@@ -95,16 +103,18 @@ options:
 {"options": ["--width"], "dest": "width", "action": "_StoreAction", "nargs": null, "const": null, "default": 1920, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--height"], "dest": "height", "action": "_StoreAction", "nargs": null, "const": null, "default": 1080, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv analyze
-usage: mv analyze [-h] project
+usage: mv analyze [-h] [--structure] project
 
 positional arguments:
   project
 
 options:
-  -h, --help  show this help message and exit
+  -h, --help   show this help message and exit
+  --structure  区切り・調・和音・小節の頭の候補も work/structure.json に書く（推定。analysis.json には入れない。実験的）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--structure"], "dest": "structure", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv export-brief
 usage: mv export-brief [-h] project
 
@@ -128,16 +138,19 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv resume
-usage: mv resume [-h] project
+usage: mv resume [-h] [--from {analyze,separation,alignment,render}] project
 
 positional arguments:
   project
 
 options:
-  -h, --help  show this help message and exit
+  -h, --help            show this help message and exit
+  --from {analyze,separation,alignment,render}
+                        この工程からやり直す（既定は描画だけ）。separation・alignment は、前に使った設定の外部プログラムを動かす
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--from"], "dest": "start", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["analyze", "separation", "alignment", "render"], "required": false, "metavar": null}
 ==== mv status
 usage: mv status [-h] project
 
@@ -225,8 +238,22 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": [], "dest": "file", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+==== mv rebase-storyboard
+usage: mv rebase-storyboard [-h] [--drop-missing-lyrics] project
+
+positional arguments:
+  project
+
+options:
+  -h, --help            show this help message and exit
+  --drop-missing-lyrics
+                        無くなった歌詞への参照をシーンから外す（既定は一覧を出して止まる）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--drop-missing-lyrics"], "dest": "drop_missing_lyrics", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv render
-usage: mv render [-h] [--profile {final,preview}] project
+usage: mv render [-h] [--profile {final,preview}] [--share-inputs] project
 
 positional arguments:
   project
@@ -234,12 +261,14 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --profile {final,preview}
+  --share-inputs        前の run と同じ中身の音源・画像を複製せず、run どうしのハードリンクで容量を節約する（既定は複製）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--profile"], "dest": "profile", "action": "_StoreAction", "nargs": null, "const": null, "default": "final", "type": null, "choices": ["final", "preview"], "required": false, "metavar": null}
+{"options": ["--share-inputs"], "dest": "share_inputs", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv preview
-usage: mv preview [-h] [--profile {final,preview}] [--studio] project
+usage: mv preview [-h] [--profile {final,preview}] [--share-inputs] [--studio] project
 
 positional arguments:
   project
@@ -247,11 +276,13 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --profile {final,preview}
+  --share-inputs        前の run と同じ中身の音源・画像を複製せず、run どうしのハードリンクで容量を節約する（既定は複製）
   --studio              Open the same composition in Remotion Studio
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--profile"], "dest": "profile", "action": "_StoreAction", "nargs": null, "const": null, "default": "preview", "type": null, "choices": ["final", "preview"], "required": false, "metavar": null}
+{"options": ["--share-inputs"], "dest": "share_inputs", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--studio"], "dest": "studio", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv validate
 usage: mv validate [-h] [--profile {final,preview}] project
@@ -297,15 +328,17 @@ options:
 {"options": [], "dest": "config", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--kind"], "dest": "kind", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["alignment", "separation"], "required": true, "metavar": null}
 ==== mv fx
-usage: mv fx [-h] {demo,draft,draft-copy,quick,render,stills,guides,compare,masks,points,clips,legacy,accept,timeline} ...
+usage: mv fx [-h] {demo,draft,draft-copy,quick,render,encoders,mix,stills,guides,compare,masks,points,clips,legacy,accept,timeline} ...
 
 positional arguments:
-  {demo,draft,draft-copy,quick,render,stills,guides,compare,masks,points,clips,legacy,accept,timeline}
+  {demo,draft,draft-copy,quick,render,encoders,mix,stills,guides,compare,masks,points,clips,legacy,accept,timeline}
     demo                write synthetic demo assets and a spec
     draft               カット表と歌詞時刻から音声付きの下書きを作る
     draft-copy          書き出し記録と照合して、下書きと確認メモを別のフォルダーに複製する
     quick               one image -> a ready-to-render set: shot spec, timeline, hooks and plan.md (close-up, move along a line, impact, pull back, fade). Experimental
     render              render variants (base, layers, light, both) and a 2x2 grid
+    encoders            test which output formats and hardware encoders work on this computer (real small encodes)
+    mix                 mix several audio files into one (volume keys, ducking, EQ, reverb, loudness target; fx-mix/0.1)
     stills              still sheet: rows = times, columns = variants
     guides              draw a coordinate grid on a source image (to read positions for a spec)
     compare             one video: a reference next to the variants of a finished render run
@@ -320,7 +353,7 @@ options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "fx_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["demo", "draft", "draft-copy", "quick", "render", "stills", "guides", "compare", "masks", "points", "clips", "legacy", "accept", "timeline"], "required": true, "metavar": null}
+{"options": [], "dest": "fx_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["demo", "draft", "draft-copy", "quick", "render", "encoders", "mix", "stills", "guides", "compare", "masks", "points", "clips", "legacy", "accept", "timeline"], "required": true, "metavar": null}
 ==== mv fx demo
 usage: mv fx demo [-h] [--width WIDTH] [--height HEIGHT] [--duration DURATION] [--fps FPS] [--look] dir
 
@@ -477,22 +510,30 @@ options:
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--json"], "dest": "json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv fx render
-usage: mv fx render [-h] [--variants VARIANTS] [--start START] [--duration DURATION] [--out OUT] [--scale SCALE] [--no-grid] [--force] [--no-look] [--no-overlays] spec
+usage: mv fx render [-h] [--variants VARIANTS] [--start START] [--duration DURATION] [--out OUT] [--scale SCALE] [--no-grid] [--force] [--no-look] [--no-overlays] [--jobs JOBS] [--reuse-shots] [--format {h264,h264-10,h264-422-10,h264-444,hevc,hevc-10,hevc-422-10,av1,av1-10,prores-hq,prores-4444,dnxhr-hqx,dnxhr-444,vp9-alpha,ffv1,exr}] [--encoder {software,auto,nvenc,amf,qsv,videotoolbox}] [--color {bt709,p3,pq,hlg}] spec
 
 positional arguments:
   spec
 
 options:
-  -h, --help           show this help message and exit
-  --variants VARIANTS  comma-separated: base,layers,light,both (default: all)
+  -h, --help            show this help message and exit
+  --variants VARIANTS   comma-separated: base,layers,light,both (default: all)
   --start START
   --duration DURATION
-  --out OUT            default: <spec dir>/fx_runs
+  --out OUT             default: <spec dir>/fx_runs
   --scale SCALE
   --no-grid
-  --force              render again even if an identical run exists
-  --no-look            ignore spec.look (render without the look stage)
-  --no-overlays        ignore spec.overlays (render without lyrics and cards)
+  --force               render again even if an identical run exists
+  --no-look             ignore spec.look (render without the look stage)
+  --no-overlays         ignore spec.overlays (render without lyrics and cards)
+  --jobs JOBS           draw this many segments at once in separate processes (a number or auto; default 1). The frames are the same
+  --reuse-shots         keep lossless segments in <out>/segments and redraw only the segments whose inputs changed (needs disk space)
+  --format {h264,h264-10,h264-422-10,h264-444,hevc,hevc-10,hevc-422-10,av1,av1-10,prores-hq,prores-4444,dnxhr-hqx,dnxhr-444,vp9-alpha,ffv1,exr}
+                        output format (default h264: 8-bit BT.709 yuv420p; the others are optional)
+  --encoder {software,auto,nvenc,amf,qsv,videotoolbox}
+                        software (default), auto (first hardware encoder that works here, else software) or one hardware family
+  --color {bt709,p3,pq,hlg}
+                        bt709 (default), p3, pq (HDR10 container) or hlg; needs hevc-10, hevc-422-10 or av1-10
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "spec", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -505,6 +546,33 @@ options:
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--no-look"], "dest": "no_look", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--no-overlays"], "dest": "no_overlays", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--jobs"], "dest": "jobs", "action": "_StoreAction", "nargs": null, "const": null, "default": 1, "type": "_jobs", "choices": null, "required": false, "metavar": null}
+{"options": ["--reuse-shots"], "dest": "reuse_shots", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--format"], "dest": "format", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["h264", "h264-10", "h264-422-10", "h264-444", "hevc", "hevc-10", "hevc-422-10", "av1", "av1-10", "prores-hq", "prores-4444", "dnxhr-hqx", "dnxhr-444", "vp9-alpha", "ffv1", "exr"], "required": false, "metavar": null}
+{"options": ["--encoder"], "dest": "encoder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["software", "auto", "nvenc", "amf", "qsv", "videotoolbox"], "required": false, "metavar": null}
+{"options": ["--color"], "dest": "color", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["bt709", "p3", "pq", "hlg"], "required": false, "metavar": null}
+==== mv fx encoders
+usage: mv fx encoders [-h]
+
+options:
+  -h, --help  show this help message and exit
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+==== mv fx mix
+usage: mv fx mix [-h] [--report REPORT] spec out
+
+positional arguments:
+  spec
+  out              .wav (24 bit) or .flac
+
+options:
+  -h, --help       show this help message and exit
+  --report REPORT  where to write the record (default: next to the output, .json)
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "spec", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--report"], "dest": "report", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 ==== mv fx stills
 usage: mv fx stills [-h] --times TIMES [TIMES ...] [--variants VARIANTS] [--out OUT] [--scale SCALE] [--no-look] [--no-overlays] [--guides [GUIDES]] [--grid-step GRID_STEP] [--reference REFERENCE] [--reference-offset REFERENCE_OFFSET] [--reference-label REFERENCE_LABEL] spec
 
@@ -700,7 +768,7 @@ positional arguments:
     render              render timeline.mp4 and timeline.json (for mv gate check) as a run
     plan                print the shots and transitions with their times and nearest beats
     camera3d            export the camera of still-image cuts to model3d plan.shots
-    new                 write an fx-timeline/0.2 from shot specs (for example mv fx quick's shot.json) and their start seconds. Does not render
+    new                 write an fx-timeline/0.3 from shot specs (for example mv fx quick's shot.json) and their start seconds. Does not render
 
 options:
   -h, --help            show this help message and exit
@@ -727,21 +795,29 @@ options:
 {"options": ["--duration"], "dest": "duration", "action": "_StoreAction", "nargs": null, "const": null, "default": 6.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": 24, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv fx timeline render
-usage: mv fx timeline render [-h] [--start START] [--duration DURATION] [--out OUT] [--scale SCALE] [--force] [--quiet] [--hooks HOOKS] [--brief] timeline
+usage: mv fx timeline render [-h] [--start START] [--duration DURATION] [--out OUT] [--scale SCALE] [--force] [--quiet] [--hooks HOOKS] [--jobs JOBS] [--reuse-shots] [--format {h264,h264-10,h264-422-10,h264-444,hevc,hevc-10,hevc-422-10,av1,av1-10,prores-hq,prores-4444,dnxhr-hqx,dnxhr-444,vp9-alpha,ffv1,exr}] [--encoder {software,auto,nvenc,amf,qsv,videotoolbox}] [--color {bt709,p3,pq,hlg}] [--brief] timeline
 
 positional arguments:
   timeline
 
 options:
-  -h, --help           show this help message and exit
+  -h, --help            show this help message and exit
   --start START
   --duration DURATION
-  --out OUT            default: <timeline dir>/fx_runs
+  --out OUT             default: <timeline dir>/fx_runs
   --scale SCALE
-  --force              render again even if an identical run exists
-  --quiet              do not report progress on stderr
-  --hooks HOOKS        effects hooks (Python: prepare, shot, final). Runs only when given here
-  --brief              print compact JSON with the video, interval, status and all warnings, without progress
+  --force               render again even if an identical run exists
+  --quiet               do not report progress on stderr
+  --hooks HOOKS         effects hooks (Python: prepare, shot, final). Runs only when given here
+  --jobs JOBS           draw this many segments at once in separate processes (a number or auto; default 1). The frames are the same
+  --reuse-shots         keep lossless segments in <out>/segments and redraw only the segments whose inputs changed (needs disk space)
+  --format {h264,h264-10,h264-422-10,h264-444,hevc,hevc-10,hevc-422-10,av1,av1-10,prores-hq,prores-4444,dnxhr-hqx,dnxhr-444,vp9-alpha,ffv1,exr}
+                        output format (default h264: 8-bit BT.709 yuv420p; the others are optional)
+  --encoder {software,auto,nvenc,amf,qsv,videotoolbox}
+                        software (default), auto (first hardware encoder that works here, else software) or one hardware family
+  --color {bt709,p3,pq,hlg}
+                        bt709 (default), p3, pq (HDR10 container) or hlg; needs hevc-10, hevc-422-10 or av1-10
+  --brief               print compact JSON with the video, interval, status and all warnings, without progress
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "timeline", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -752,6 +828,11 @@ options:
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--hooks"], "dest": "hooks", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--jobs"], "dest": "jobs", "action": "_StoreAction", "nargs": null, "const": null, "default": 1, "type": "_jobs", "choices": null, "required": false, "metavar": null}
+{"options": ["--reuse-shots"], "dest": "reuse_shots", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--format"], "dest": "format", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["h264", "h264-10", "h264-422-10", "h264-444", "hevc", "hevc-10", "hevc-422-10", "av1", "av1-10", "prores-hq", "prores-4444", "dnxhr-hqx", "dnxhr-444", "vp9-alpha", "ffv1", "exr"], "required": false, "metavar": null}
+{"options": ["--encoder"], "dest": "encoder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["software", "auto", "nvenc", "amf", "qsv", "videotoolbox"], "required": false, "metavar": null}
+{"options": ["--color"], "dest": "color", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["bt709", "p3", "pq", "hlg"], "required": false, "metavar": null}
 {"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv fx timeline plan
 usage: mv fx timeline plan [-h] timeline
@@ -765,7 +846,7 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "timeline", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv fx timeline camera3d
-usage: mv fx timeline camera3d [-h] --out OUT [--focal-px FOCAL_PX] [--center-px X Y] [--origin-px X Y] [--height-m HEIGHT_M] [--motion-fps MOTION_FPS] [--frame0 FRAME0] timeline
+usage: mv fx timeline camera3d [-h] --out OUT [--focal-px FOCAL_PX] [--center-px X Y] [--origin-px X Y] [--height-m HEIGHT_M] [--motion-fps MOTION_FPS] [--frame0 FRAME0] [--allow {overlap,images,video,depth} [{overlap,images,video,depth} ...]] [--bake-shake] timeline
 
 positional arguments:
   timeline
@@ -780,6 +861,9 @@ options:
   --motion-fps MOTION_FPS
                         motion rate (default: timeline fps)
   --frame0 FRAME0       first motion frame (default: 1)
+  --allow {overlap,images,video,depth} [{overlap,images,video,depth} ...]
+                        export what one camera cannot fully carry: xfade/burn as cuts, other stills of the same size, video shots, depth parallax dropped (listed under reduced)
+  --bake-shake          write the shake cues into the camera keys
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "timeline", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -790,6 +874,8 @@ options:
 {"options": ["--height-m"], "dest": "height_m", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--motion-fps"], "dest": "motion_fps", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--frame0"], "dest": "frame0", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--allow"], "dest": "allow", "action": "_StoreAction", "nargs": "+", "const": null, "default": [], "type": null, "choices": ["overlap", "images", "video", "depth"], "required": false, "metavar": null}
+{"options": ["--bake-shake"], "dest": "bake_shake", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv fx timeline new
 usage: mv fx timeline new [-h] --starts STARTS --duration DURATION --out OUT [--size SIZE] [--fps FPS] [--crf CRF] [--first FIRST] [--transition TRANSITION] [--audio AUDIO] [--audio-offset AUDIO_OFFSET] [--force] [--json] specs [specs ...]
 
@@ -868,20 +954,28 @@ options:
 {"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": 24, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--schema"], "dest": "schema", "action": "_StoreAction", "nargs": null, "const": null, "default": "0.3", "type": null, "choices": ["0.1", "0.2", "0.3"], "required": false, "metavar": null}
 ==== mv dance render
-usage: mv dance render [-h] [--start START] [--duration DURATION] [--out OUT] [--scale SCALE] [--force] [--quiet] [--hooks HOOKS] spec
+usage: mv dance render [-h] [--start START] [--duration DURATION] [--out OUT] [--scale SCALE] [--force] [--quiet] [--hooks HOOKS] [--jobs JOBS] [--reuse-shots] [--format {h264,h264-10,h264-422-10,h264-444,hevc,hevc-10,hevc-422-10,av1,av1-10,prores-hq,prores-4444,dnxhr-hqx,dnxhr-444,vp9-alpha,ffv1,exr}] [--encoder {software,auto,nvenc,amf,qsv,videotoolbox}] [--color {bt709,p3,pq,hlg}] spec
 
 positional arguments:
   spec
 
 options:
-  -h, --help           show this help message and exit
+  -h, --help            show this help message and exit
   --start START
   --duration DURATION
-  --out OUT            default: <spec dir>/dance_runs
+  --out OUT             default: <spec dir>/dance_runs
   --scale SCALE
-  --force              render again even if an identical run exists
-  --quiet              do not report progress on stderr
-  --hooks HOOKS        finishing hooks (Python). Runs only when given here
+  --force               render again even if an identical run exists
+  --quiet               do not report progress on stderr
+  --hooks HOOKS         finishing hooks (Python). Runs only when given here
+  --jobs JOBS           draw this many segments at once in separate processes (a number or auto; default 1). The frames are the same
+  --reuse-shots         keep lossless segments in <out>/segments and redraw only the segments whose inputs changed (needs disk space)
+  --format {h264,h264-10,h264-422-10,h264-444,hevc,hevc-10,hevc-422-10,av1,av1-10,prores-hq,prores-4444,dnxhr-hqx,dnxhr-444,vp9-alpha,ffv1,exr}
+                        output format (default h264: 8-bit BT.709 yuv420p; the others are optional)
+  --encoder {software,auto,nvenc,amf,qsv,videotoolbox}
+                        software (default), auto (first hardware encoder that works here, else software) or one hardware family
+  --color {bt709,p3,pq,hlg}
+                        bt709 (default), p3, pq (HDR10 container) or hlg; needs hevc-10, hevc-422-10 or av1-10
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "spec", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -892,6 +986,11 @@ options:
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--hooks"], "dest": "hooks", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--jobs"], "dest": "jobs", "action": "_StoreAction", "nargs": null, "const": null, "default": 1, "type": "_jobs", "choices": null, "required": false, "metavar": null}
+{"options": ["--reuse-shots"], "dest": "reuse_shots", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--format"], "dest": "format", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["h264", "h264-10", "h264-422-10", "h264-444", "hevc", "hevc-10", "hevc-422-10", "av1", "av1-10", "prores-hq", "prores-4444", "dnxhr-hqx", "dnxhr-444", "vp9-alpha", "ffv1", "exr"], "required": false, "metavar": null}
+{"options": ["--encoder"], "dest": "encoder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["software", "auto", "nvenc", "amf", "qsv", "videotoolbox"], "required": false, "metavar": null}
+{"options": ["--color"], "dest": "color", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["bt709", "p3", "pq", "hlg"], "required": false, "metavar": null}
 ==== mv dance plan
 usage: mv dance plan [-h] spec
 
@@ -979,14 +1078,16 @@ options:
 {"options": ["--by"], "dest": "by", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
 {"options": ["--note"], "dest": "note", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv gate
-usage: mv gate [-h] {check,lines,demo,faces,timeline,flashes,tail,final,voice,notes,repeat} ...
+usage: mv gate [-h] {check,lines,demo,faces,track,detect,timeline,flashes,tail,final,voice,notes,repeat} ...
 
 positional arguments:
-  {check,lines,demo,faces,timeline,flashes,tail,final,voice,notes,repeat}
+  {check,lines,demo,faces,track,detect,timeline,flashes,tail,final,voice,notes,repeat}
     check               run the checks; exit code 1 when any check fails
     lines               write the line/second table and lines_measured.json
     demo                write synthetic test material with known answers (vocals stand-in, lyrics, timeline, beats, expected.json)
     faces               project the face boxes of an fx timeline onto every frame without rendering, and count frames where a face box is cut by the frame edge (numbers only; faces.json for gate check)
+    track               follow one box through a finished video from a frame where you mark it (estimated): writes tracks.json and faces.json for gate check; stops where the match is lost
+    detect              run your own local detector over frames of a finished video and turn its boxes into faces.json (estimated). No detector is bundled
     timeline            measure a transparent PNG sequence (alpha) into a dance-timeline/0.1 for gate check
     flashes             count whole-frame brightness flashes in a finished video (no timeline); exit code 1 above --max-per-s. Not a compliance judgment
     tail                when the sound of a finished video ends and how long the picture goes on after it (no timeline); warns above --max-tail-s or when the sound is still on at the end. Numbers only
@@ -999,32 +1100,43 @@ options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "gate_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["check", "lines", "demo", "faces", "timeline", "flashes", "tail", "final", "voice", "notes", "repeat"], "required": true, "metavar": null}
+{"options": [], "dest": "gate_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["check", "lines", "demo", "faces", "track", "detect", "timeline", "flashes", "tail", "final", "voice", "notes", "repeat"], "required": true, "metavar": null}
 ==== mv gate check
-usage: mv gate check [-h] [--out OUT] config
+usage: mv gate check [-h] [--out OUT] [--strict] [--require CHECK] [--fail-on-warn CHECK] config
 
 positional arguments:
   config
 
 options:
-  -h, --help  show this help message and exit
-  --out OUT   default: <config dir>/gate_report
+  -h, --help            show this help message and exit
+  --out OUT             default: <config dir>/gate_report
+  --strict              also fail when a listed check was skipped for lack of material (pass_with_skips)
+  --require CHECK       fail unless this check was carried out (lyric_time, flash, tail, ... or all). Repeatable or comma-separated
+  --fail-on-warn CHECK  treat a warning of this check as a failure (seams, tail, ... or all). Repeatable or comma-separated
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "config", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--strict"], "dest": "strict", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--require"], "dest": "require", "action": "_AppendAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "CHECK"}
+{"options": ["--fail-on-warn"], "dest": "fail_on_warn", "action": "_AppendAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "CHECK"}
 ==== mv gate lines
-usage: mv gate lines [-h] [--vocals VOCALS] [--window WINDOW] [--offset OFFSET] lines out
+usage: mv gate lines [-h] [--vocals VOCALS] [--window WINDOW] [--offset OFFSET] [--onset-shift-ms MS|auto] [--reference {p95,peak}] [--candidates N] lines out
 
 positional arguments:
-  lines            .lrc or .json
+  lines                 .lrc or .json
   out
 
 options:
-  -h, --help       show this help message and exit
-  --vocals VOCALS  vocal stem; measures each line start near the estimate
+  -h, --help            show this help message and exit
+  --vocals VOCALS       vocal stem; measures each line start near the estimate
   --window WINDOW
-  --offset OFFSET  seconds added to every estimate
+  --offset OFFSET       seconds added to every estimate
+  --onset-shift-ms MS|auto
+                        added to every measured onset (default 0; the method reads about 20 ms early on synthetic voice; auto: measure and cancel that bias on synthetic voice)
+  --reference {p95,peak}
+                        level that counts as 0 dB: 95th percentile (default) or the loudest frame (when the voice fills under 5% of the file)
+  --candidates N        list up to N other onsets for lines that are not found or ambiguous
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "lines", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -1032,6 +1144,9 @@ options:
 {"options": ["--vocals"], "dest": "vocals", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--window"], "dest": "window", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.8, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--offset"], "dest": "offset", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--onset-shift-ms"], "dest": "onset_shift_ms", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.0, "type": "<lambda>", "choices": null, "required": false, "metavar": "MS|auto"}
+{"options": ["--reference"], "dest": "reference", "action": "_StoreAction", "nargs": null, "const": null, "default": "p95", "type": null, "choices": ["p95", "peak"], "required": false, "metavar": null}
+{"options": ["--candidates"], "dest": "candidates", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": "N"}
 ==== mv gate demo
 usage: mv gate demo [-h] [--duration DURATION] [--fps FPS] [--bpm BPM] [--beats-per-bar BEATS_PER_BAR] [--no-downbeats] [--shifts SHIFTS] [--flashes FLASHES] [--flash-align {beat,downbeat}] [--attack-ms ATTACK_MS] [--floor-db FLOOR_DB] dir
 
@@ -1087,6 +1202,54 @@ options:
 {"options": ["--duration"], "dest": "duration", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--extra"], "dest": "extra", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--min-visible"], "dest": "min_visible", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
+==== mv gate track
+usage: mv gate track [-h] --at AT --box X0 Y0 X1 Y1 --out OUT [--name NAME] [--role {main,other}] [--start START] [--end END] [--min-score MIN_SCORE] video
+
+positional arguments:
+  video
+
+options:
+  -h, --help            show this help message and exit
+  --at AT               time in seconds of the frame the box belongs to
+  --box X0 Y0 X1 Y1     box in normalized picture coordinates
+  --out OUT             folder for tracks.json, faces.json and track_report.json
+  --name NAME           name written into both files (default face)
+  --role {main,other}
+  --start START         start of the range in seconds (default: the beginning)
+  --end END             end of the range in seconds (default: the end)
+  --min-score MIN_SCORE
+                        stop when the best match is below this correlation (default 0.6)
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "video", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--at"], "dest": "at", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": true, "metavar": null}
+{"options": ["--box"], "dest": "box", "action": "_StoreAction", "nargs": 4, "const": null, "default": null, "type": "float", "choices": null, "required": true, "metavar": ["X0", "Y0", "X1", "Y1"]}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--name"], "dest": "name", "action": "_StoreAction", "nargs": null, "const": null, "default": "face", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--role"], "dest": "role", "action": "_StoreAction", "nargs": null, "const": null, "default": "main", "type": null, "choices": ["main", "other"], "required": false, "metavar": null}
+{"options": ["--start"], "dest": "start", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--end"], "dest": "end", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--min-score"], "dest": "min_score", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.6, "type": "float", "choices": null, "required": false, "metavar": null}
+==== mv gate detect
+usage: mv gate detect [-h] --out OUT [--every EVERY] [--max-other MAX_OTHER] video detector [detector ...]
+
+positional arguments:
+  video
+  detector              detector command after --; it gets two more arguments: the PNG folder and the JSON to write
+
+options:
+  -h, --help            show this help message and exit
+  --out OUT             folder for faces.json and detect_report.json
+  --every EVERY         use every Nth frame (default 5)
+  --max-other MAX_OTHER
+                        keep at most this many smaller boxes per frame (default 8)
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "video", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--every"], "dest": "every", "action": "_StoreAction", "nargs": null, "const": null, "default": 5, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--max-other"], "dest": "max_other", "action": "_StoreAction", "nargs": null, "const": null, "default": 8, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "detector", "action": "_StoreAction", "nargs": "+", "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
 ==== mv gate timeline
 usage: mv gate timeline [-h] --frames FRAMES --lyrics LYRICS --layer LAYER [--hints HINTS] [--split-on-gaps] [--alpha-threshold ALPHA_THRESHOLD] [--flashes FLASHES] --out OUT
 
@@ -1112,7 +1275,7 @@ options:
 {"options": ["--flashes"], "dest": "flashes", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv gate flashes
-usage: mv gate flashes [-h] [--out OUT] [--delta DELTA] [--max-per-s MAX_PER_S] [--brief] video
+usage: mv gate flashes [-h] [--out OUT] [--delta DELTA] [--max-per-s MAX_PER_S] [--area] [--dark-below DARK_BELOW] [--read {shrunk,native}] [--matrix {bt709,tag}] [--brief] video
 
 positional arguments:
   video
@@ -1123,6 +1286,12 @@ options:
   --delta DELTA         a change is a rise or fall of at least this from the last peak or valley (linear relative luminance 0-1)
   --max-per-s MAX_PER_S
                         most flashes allowed in any one-second window
+  --area                also count flashes in part of the picture, saturated red flashes and the dark-side condition (experimental; uses the WCAG 2.2 numbers, not a compliance judgment)
+  --dark-below DARK_BELOW
+                        with --area: count a change only when its darker side is below this (default 0.80)
+  --read {shrunk,native}
+                        native: linearize every full-size pixel before averaging (slower); default: shrink to 320 px first
+  --matrix {bt709,tag}  tag: follow the video's colour matrix tag (default: always BT.709)
   --brief               print one line instead of the JSON summary
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
@@ -1130,6 +1299,10 @@ options:
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--delta"], "dest": "delta", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.1, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--max-per-s"], "dest": "max_per_s", "action": "_StoreAction", "nargs": null, "const": null, "default": 3, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--area"], "dest": "area", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--dark-below"], "dest": "dark_below", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.8, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--read"], "dest": "read", "action": "_StoreAction", "nargs": null, "const": null, "default": "shrunk", "type": null, "choices": ["shrunk", "native"], "required": false, "metavar": null}
+{"options": ["--matrix"], "dest": "matrix", "action": "_StoreAction", "nargs": null, "const": null, "default": "bt709", "type": null, "choices": ["bt709", "tag"], "required": false, "metavar": null}
 {"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv gate tail
 usage: mv gate tail [-h] [--out OUT] [--max-tail-s MAX_TAIL_S] [--window WINDOW] [--floor-db FLOOR_DB] video
@@ -1152,7 +1325,7 @@ options:
 {"options": ["--window"], "dest": "window", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--floor-db"], "dest": "floor_db", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 ==== mv gate final
-usage: mv gate final [-h] [--video-frames VIDEO_FRAMES] [--show SHOW] [--width WIDTH] [--height HEIGHT] [--fps FPS] [--frames FRAMES] [--no-audio] [--min-last-mean MIN_LAST_MEAN] [--out OUT] video
+usage: mv gate final [-h] [--video-frames VIDEO_FRAMES] [--show SHOW] [--width WIDTH] [--height HEIGHT] [--fps FPS] [--frames FRAMES] [--no-audio] [--min-last-mean MIN_LAST_MEAN] [--strict] [--out OUT] video
 
 positional arguments:
   video
@@ -1169,6 +1342,7 @@ options:
   --no-audio            the video is meant to be silent
   --min-last-mean MIN_LAST_MEAN
                         the last frame fails below this mean brightness 0-1 (default 0.02; 0 for videos that end in black)
+  --strict              exit code 1 also when the table is incomplete (rows not run, not recorded or partial)
   --out OUT             default: <video stem>_final_report next to the video
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
@@ -1181,9 +1355,10 @@ options:
 {"options": ["--frames"], "dest": "frames", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--no-audio"], "dest": "no_audio", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--min-last-mean"], "dest": "min_last_mean", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.02, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--strict"], "dest": "strict", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 ==== mv gate voice
-usage: mv gate voice [-h] [--from START] [--to STOP] [--threshold-db THRESHOLD_DB] [--gap-s GAP_S] [--min-s MIN_S] [--out OUT] [--force] vocals
+usage: mv gate voice [-h] [--from START] [--to STOP] [--threshold-db THRESHOLD_DB] [--gap-s GAP_S] [--min-s MIN_S] [--reference {p95,peak}] [--above-noise-db ABOVE_NOISE_DB] [--out OUT] [--force] vocals
 
 positional arguments:
   vocals
@@ -1196,6 +1371,10 @@ options:
                         voice when the level is above this, relative to the 95th percentile
   --gap-s GAP_S         join segments closer than this
   --min-s MIN_S         drop segments shorter than this
+  --reference {p95,peak}
+                        level that counts as 0 dB: 95th percentile (default) or the loudest frame (when the voice fills under 5% of the range)
+  --above-noise-db ABOVE_NOISE_DB
+                        also require this many dB above the noise floor (10th percentile)
   --out OUT             also write the record (JSON) here
   --force               overwrite an --out whose contents differ
 ---- arguments
@@ -1206,41 +1385,49 @@ options:
 {"options": ["--threshold-db"], "dest": "threshold_db", "action": "_StoreAction", "nargs": null, "const": null, "default": -32.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--gap-s"], "dest": "gap_s", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.14, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--min-s"], "dest": "min_s", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.08, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--reference"], "dest": "reference", "action": "_StoreAction", "nargs": null, "const": null, "default": "p95", "type": null, "choices": ["p95", "peak"], "required": false, "metavar": null}
+{"options": ["--above-noise-db"], "dest": "above_noise_db", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv gate notes
-usage: mv gate notes [-h] --from START --to STOP [--out OUT] [--force] vocals
+usage: mv gate notes [-h] --from START --to STOP [--fmin-hz FMIN_HZ] [--fmax-hz FMAX_HZ] [--out OUT] [--force] vocals
 
 positional arguments:
   vocals
 
 options:
-  -h, --help    show this help message and exit
+  -h, --help         show this help message and exit
   --from START
   --to STOP
-  --out OUT     also write the record (JSON) here
-  --force       overwrite an --out whose contents differ
+  --fmin-hz FMIN_HZ  lowest pitch to look for (default 150; try 65 for a low voice)
+  --fmax-hz FMAX_HZ  highest pitch to look for (default 1000)
+  --out OUT          also write the record (JSON) here
+  --force            overwrite an --out whose contents differ
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "vocals", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--from"], "dest": "start", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": true, "metavar": null}
 {"options": ["--to"], "dest": "stop", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": true, "metavar": null}
+{"options": ["--fmin-hz"], "dest": "fmin_hz", "action": "_StoreAction", "nargs": null, "const": null, "default": 150, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--fmax-hz"], "dest": "fmax_hz", "action": "_StoreAction", "nargs": null, "const": null, "default": 1000, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv gate repeat
-usage: mv gate repeat [-h] --ref FROM TO --search FROM TO [--top TOP] [--include-end] [--out OUT] [--force] vocals
+usage: mv gate repeat [-h] --ref FROM TO --search FROM TO [--top TOP] [--include-end] [--fmin-hz FMIN_HZ] [--fmax-hz FMAX_HZ] [--out OUT] [--force] vocals
 
 positional arguments:
   vocals
 
 options:
-  -h, --help        show this help message and exit
+  -h, --help         show this help message and exit
   --ref FROM TO
   --search FROM TO
-  --top TOP         how many best offsets to list (default 3)
-  --include-end     also compare the alignment that ends exactly at the end of --search (the production script skips it)
-  --out OUT         also write the record (JSON) here
-  --force           overwrite an --out whose contents differ
+  --top TOP          how many best offsets to list (default 3)
+  --include-end      also compare the alignment that ends exactly at the end of --search (the production script skips it)
+  --fmin-hz FMIN_HZ  lowest pitch to look for (default 150; try 65 for a low voice)
+  --fmax-hz FMAX_HZ  highest pitch to look for (default 1000)
+  --out OUT          also write the record (JSON) here
+  --force            overwrite an --out whose contents differ
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "vocals", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -1248,24 +1435,27 @@ options:
 {"options": ["--search"], "dest": "search", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "float", "choices": null, "required": true, "metavar": ["FROM", "TO"]}
 {"options": ["--top"], "dest": "top", "action": "_StoreAction", "nargs": null, "const": null, "default": 3, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--include-end"], "dest": "include_end", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--fmin-hz"], "dest": "fmin_hz", "action": "_StoreAction", "nargs": null, "const": null, "default": 150, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--fmax-hz"], "dest": "fmax_hz", "action": "_StoreAction", "nargs": null, "const": null, "default": 1000, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv handoff
-usage: mv handoff [-h] {check,request,run,take,unpack} ...
+usage: mv handoff [-h] {check,request,run,take,unpack,register} ...
 
 positional arguments:
-  {check,request,run,take,unpack}
+  {check,request,run,take,unpack,register}
     check               compare a delivered image with the base: outside the allowed regions it must not change, and the size must match; exit code 1 on fail. Optionally write the image with the outside restored
-    request             write an image-job request packet (inputs, mask PNG, crop plan, sha256) without sending anything
-    run                 write the request packet and run a configured image adapter (requires --allow-send when sends_data is true; reuses cached result unless --force)
-    take                import externally created image(s) (e.g. from Gemini app, Flow, or another worker) into a packet as image-job-result/0.1
+    request             write an image-job or video-job request packet (inputs, mask PNG, crop plan, sha256) without sending anything
+    run                 write the request packet and run a configured image or video adapter (requires --allow-send when sends_data is true; reuses cached result unless --force)
+    take                import externally created image(s) or video(s) (e.g. from Gemini app, Flow, or another worker) into a packet as a result
     unpack              unpack a completed layers, cutout, upscale, depth, or normal packet into fx-ready plates/masks, visual preview, and mechanical metrics (no pass/fail)
+    register            register a completed packet's output into assets.json, a story world.json, or an fx-shot spec (nothing is sent)
 
 options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "handoff_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["check", "request", "run", "take", "unpack"], "required": true, "metavar": null}
+{"options": [], "dest": "handoff_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["check", "request", "run", "take", "unpack", "register"], "required": true, "metavar": null}
 ==== mv handoff check
 usage: mv handoff check [-h] [--job PACKET_OR_JOB] [--result RESULT.json] [--delivered IMG] [--region X0,Y0,X1,Y1] [--regions-width REGIONS_WIDTH] [--tolerance TOLERANCE] [--max-changed MAX_CHANGED] [--allow-resize] [--restore OUT.png] [--feather FEATHER] [--out OUT] [base] [delivered]
 
@@ -1308,7 +1498,7 @@ options:
 usage: mv handoff request [-h] [--out OUT] job
 
 positional arguments:
-  job         image-job/0.1 JSON file
+  job         image-job/0.1 or video-job/0.1 JSON file
 
 options:
   -h, --help  show this help message and exit
@@ -1321,14 +1511,14 @@ options:
 usage: mv handoff run [-h] --adapter ADAPTER [--out OUT] [--allow-send] [--force] job
 
 positional arguments:
-  job                image-job/0.1 JSON file
+  job                image-job/0.1 or video-job/0.1 JSON file
 
 options:
   -h, --help         show this help message and exit
   --adapter ADAPTER  adapter config JSON (tool, version, argv, sends_data)
   --out OUT          packet directory (default: <job stem>_packet next to the job file)
   --allow-send       explicitly allow sending inputs when adapter sends_data is true
-  --force            re-run the adapter even if a matching cached result.json already exists
+  --force            re-run the adapter even if a matching cached result.json or an unfinished submission exists
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "job", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -1340,11 +1530,11 @@ options:
 usage: mv handoff take [-h] --from FROM_PATH [--out OUT] [--tool TOOL] [--model MODEL] job
 
 positional arguments:
-  job               image-job/0.1 JSON file
+  job               image-job/0.1 or video-job/0.1 JSON file
 
 options:
   -h, --help        show this help message and exit
-  --from FROM_PATH  image file or directory of images to import
+  --from FROM_PATH  image or video file, or a directory of them, to import
   --out OUT         packet directory (default: <job stem>_packet next to the job file)
   --tool TOOL       producer tool name recorded in result.json (default: manual)
   --model MODEL     optional model identifier recorded in result.json
@@ -1356,7 +1546,7 @@ options:
 {"options": ["--tool"], "dest": "tool", "action": "_StoreAction", "nargs": null, "const": null, "default": "manual", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--model"], "dest": "model", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv handoff unpack
-usage: mv handoff unpack [-h] [--out OUT] [--result RESULT.json] [--alpha-threshold ALPHA_THRESHOLD] [--hole-margin HOLE_MARGIN] [--shift-radius SHIFT_RADIUS] packet
+usage: mv handoff unpack [-h] [--out OUT] [--result RESULT.json] [--alpha-threshold ALPHA_THRESHOLD] [--hole-margin HOLE_MARGIN] [--shift-radius SHIFT_RADIUS] [--depth-colormap {turbo,viridis,plasma,jet,metric-rainbow}] [--depth-near {high,low}] packet
 
 positional arguments:
   packet                handoff packet dir, request.json, or job.json
@@ -1371,6 +1561,10 @@ options:
                         foreground hole dilation in base pixels when building background_plate.png (default 12)
   --shift-radius SHIFT_RADIUS
                         pixel search radius for alignment shift measurement (0-8, default 3)
+  --depth-colormap {turbo,viridis,plasma,jet,metric-rainbow}
+                        colormap of a coloured depth image (default: settings.depth_colormap of the job, or turbo)
+  --depth-near {high,low}
+                        which end of the colormap or grey scale is near (default high)
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "packet", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -1379,14 +1573,66 @@ options:
 {"options": ["--alpha-threshold"], "dest": "alpha_threshold", "action": "_StoreAction", "nargs": null, "const": null, "default": 16, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--hole-margin"], "dest": "hole_margin", "action": "_StoreAction", "nargs": null, "const": null, "default": 12, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--shift-radius"], "dest": "shift_radius", "action": "_StoreAction", "nargs": null, "const": null, "default": 3, "type": "int", "choices": null, "required": false, "metavar": null}
-==== mv inspect
-usage: mv inspect [-h] {cuts,init,check,demo,recall} ...
+{"options": ["--depth-colormap"], "dest": "depth_colormap", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["turbo", "viridis", "plasma", "jet", "metric-rainbow"], "required": false, "metavar": null}
+{"options": ["--depth-near"], "dest": "depth_near", "action": "_StoreAction", "nargs": null, "const": null, "default": "high", "type": null, "choices": ["high", "low"], "required": false, "metavar": null}
+==== mv handoff register
+usage: mv handoff register [-h] (--assets-json ASSETS_JSON | --world WORLD | --fx-shot FX_SHOT) [--id ASSET_ID] [--dest DEST] [--project-dir PROJECT_DIR] [--output-index OUTPUT_INDEX] [--ref REF] [--era ERA] [--subject SUBJECT] [--depends DEPENDS] [--kind KIND] [--verified] [--unpacked UNPACKED] [--mask-prefix MASK_PREFIX] [--result RESULT.json] [--replace] packet
 
 positional arguments:
-  {cuts,init,check,demo,recall}
+  packet                handoff packet dir (or request.json / job.json for images)
+
+options:
+  -h, --help            show this help message and exit
+  --assets-json ASSETS_JSON
+                        contracts assets.json; needs --id, --dest and --project-dir
+  --world WORLD         world.json for `mv story propose`; needs --id and --era
+  --fx-shot FX_SHOT     fx-shot spec; fills base/background/depth/masks from the unpacked result
+  --id ASSET_ID         asset id
+  --dest DEST           destination path (fx-shot: folder) relative to the target file or --project-dir
+  --project-dir PROJECT_DIR
+                        project root for --assets-json (default: folder of assets.json)
+  --output-index OUTPUT_INDEX
+                        which output to register (default 0)
+  --ref REF             assets.json: reference asset id (repeatable)
+  --era ERA             world: era the asset is valid in (repeatable; * = all)
+  --subject SUBJECT     world: entity id shown in the asset (repeatable)
+  --depends DEPENDS     world: asset id this one was made from (repeatable)
+  --kind KIND           world: asset kind (default image, or clip for videos)
+  --verified            world: a person has checked the asset
+  --unpacked UNPACKED   fx-shot: folder written by `mv handoff unpack` (default <packet>/unpacked)
+  --mask-prefix MASK_PREFIX
+                        fx-shot: put this before the mask ids
+  --result RESULT.json  override result.json path
+  --replace             replace an existing entry
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "packet", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--assets-json"], "dest": "assets_json", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--world"], "dest": "world", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--fx-shot"], "dest": "fx_shot", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--id"], "dest": "asset_id", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--dest"], "dest": "dest", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--project-dir"], "dest": "project_dir", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--output-index"], "dest": "output_index", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--ref"], "dest": "ref", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--era"], "dest": "era", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--subject"], "dest": "subject", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--depends"], "dest": "depends", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--kind"], "dest": "kind", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--verified"], "dest": "verified", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--unpacked"], "dest": "unpacked", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--mask-prefix"], "dest": "mask_prefix", "action": "_StoreAction", "nargs": null, "const": null, "default": "", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--result"], "dest": "result", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "RESULT.json"}
+{"options": ["--replace"], "dest": "replace", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv inspect
+usage: mv inspect [-h] {cuts,init,check,repair,demo,recall} ...
+
+positional arguments:
+  {cuts,init,check,repair,demo,recall}
     cuts                find hard cut candidates and middle frames, dimensions and color tags in a constant-rate video
     init                write inspect.json (inspect/0.1) for one video: intended cuts, design sheets and the cut-out. Reads the video only; run check next
     check               measure every frame and write the report, stills and fix plan
+    repair              turn fix_plan.json into a repaired copy: shows what it would do, and writes only with --apply (never overwrites the source)
     demo                write a synthetic clip with known anomalies, a design sheet and inspect.json
     recall              count how many time-stamped flaws (inspect-pointers/0.1 or the demo's expected.json) the report had caught (recall). Does not change the report or judge the work
 
@@ -1394,9 +1640,9 @@ options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "inspect_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["cuts", "init", "check", "demo", "recall"], "required": true, "metavar": null}
+{"options": [], "dest": "inspect_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["cuts", "init", "check", "repair", "demo", "recall"], "required": true, "metavar": null}
 ==== mv inspect cuts
-usage: mv inspect cuts [-h] [--out OUT] [--threshold THRESHOLD] [--min-frames MIN_FRAMES] video
+usage: mv inspect cuts [-h] [--out OUT] [--method {difference,context}] [--threshold THRESHOLD] [--max-fade MAX_FADE] [--variable-rate] [--truth TRUTH] [--tolerance TOLERANCE] [--min-frames MIN_FRAMES] video
 
 positional arguments:
   video
@@ -1404,18 +1650,30 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --out OUT             write JSON for sheet --cuts and inspect init --cuts (default: stdout)
+  --method {difference,context}
+                        difference: neighbouring frames only (default). context: compare with the frames around, find crossfades and dips to black, and skip flashes and pans (measured on synthetic clips; check the list by eye)
   --threshold THRESHOLD
-                        mean absolute RGB change in (0,1] (default 0.16)
+                        difference: mean absolute RGB change in (0,1] (default 0.16)
+  --max-fade MAX_FADE   context: longest crossfade in seconds (default 2)
+  --variable-rate       accept a video with uneven frame times and write each frame's own time (fps becomes the average)
+  --truth TRUTH         known boundaries (inspect-cuts-truth/0.1): also count found, missed and extra candidates
+  --tolerance TOLERANCE
+                        frames allowed on both sides of a known boundary (default 0)
   --min-frames MIN_FRAMES
                         minimum frames on each side of a cut (default 1)
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "video", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
-{"options": ["--threshold"], "dest": "threshold", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.16, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--method"], "dest": "method", "action": "_StoreAction", "nargs": null, "const": null, "default": "difference", "type": null, "choices": ["difference", "context"], "required": false, "metavar": null}
+{"options": ["--threshold"], "dest": "threshold", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--max-fade"], "dest": "max_fade", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--variable-rate"], "dest": "variable_rate", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--truth"], "dest": "truth", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--tolerance"], "dest": "tolerance", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--min-frames"], "dest": "min_frames", "action": "_StoreAction", "nargs": null, "const": null, "default": 1, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv inspect init
-usage: mv inspect init [-h] --out OUT [--cuts CUTS] [--cut-frames CUT_FRAMES] [--timeline TIMELINE] [--frames FRAMES] [--id ID] [--reference REFERENCE] [--key KEY] [--box BOX] [--checks CHECKS] [--force] [--brief] video
+usage: mv inspect init [-h] --out OUT [--cuts CUTS] [--cut-frames CUT_FRAMES] [--timeline TIMELINE] [--frames FRAMES] [--id ID] [--reference REFERENCE] [--key KEY] [--box BOX] [--masks MASKS] [--estimate {motion,grabcut}] [--checks CHECKS] [--force] [--brief] video
 
 positional arguments:
   video                 video (or still image) to inspect
@@ -1433,6 +1691,9 @@ options:
                         design sheet image, optionally PATH@VIEW (e.g. sheets/front.png@front); repeatable
   --key KEY             green-screen cut-out: R,G,B or green / blue
   --box BOX             fixed cut-out box x0,y0,x1,y1 in 0..1
+  --masks MASKS         person masks you already have: a folder of numbered images or a mask video (white = person)
+  --estimate {motion,grabcut}
+                        estimate the person without a green screen: motion (the person must move past the background) or grabcut (needs --box)
   --checks CHECKS       comma-separated subset of continuity,motion,shape,costume (default: all)
   --force               overwrite an inspect.json that differs (for example one edited by hand)
   --brief               print a few lines instead of the JSON summary
@@ -1448,11 +1709,13 @@ options:
 {"options": ["--reference"], "dest": "reference", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--key"], "dest": "key", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--box"], "dest": "box", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--masks"], "dest": "masks", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--estimate"], "dest": "estimate", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["motion", "grabcut"], "required": false, "metavar": null}
 {"options": ["--checks"], "dest": "checks", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv inspect check
-usage: mv inspect check [-h] [--out OUT] [--previous-report PREVIOUS_REPORT] [--vlm VLM] [--brief] [--allow-send] [--vlm-packet] [--vlm-response VLM_RESPONSE] [--vlm-legacy-response] [--quiet] config
+usage: mv inspect check [-h] [--out OUT] [--previous-report PREVIOUS_REPORT] [--vlm VLM] [--brief] [--segmenter SEGMENTER] [--allow-send] [--vlm-packet] [--vlm-response VLM_RESPONSE] [--vlm-legacy-response] [--quiet] config
 
 positional arguments:
   config                inspect.json (inspect/0.1)
@@ -1464,7 +1727,9 @@ options:
                         compare events with an earlier inspect_report.json (same clip IDs, fps and inspected ranges)
   --vlm VLM             VLM adapter config (tool, version, argv, sends_data). Runs only when given here
   --brief               print one or two lines instead of the JSON summary
-  --allow-send          allow a VLM adapter with sends_data: true to send frames and sheets
+  --segmenter SEGMENTER
+                        person cut-out adapter config for clips whose foreground is "program". Runs only when given here
+  --allow-send          allow a VLM or cut-out adapter with sends_data: true to send frames and sheets
   --vlm-packet          write the VLM request packet only (nothing is sent)
   --vlm-response VLM_RESPONSE
                         import a VLM response written for this run's request packet
@@ -1478,19 +1743,53 @@ options:
 {"options": ["--previous-report"], "dest": "previous_report", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--vlm"], "dest": "vlm", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--segmenter"], "dest": "segmenter", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--allow-send"], "dest": "allow_send", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--vlm-packet"], "dest": "vlm_packet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--vlm-response"], "dest": "vlm_response", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--vlm-legacy-response"], "dest": "vlm_legacy_response", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv inspect repair
+usage: mv inspect repair [-h] [--out OUT] [--apply] [--set R01=METHOD] [--with R01=PATH] [--only ONLY] [--program PROGRAM] [--allow-send] [--render] [--crf CRF] [--brief] plan
+
+positional arguments:
+  plan               fix_plan.json, or the report folder that holds it
+
+options:
+  -h, --help         show this help message and exit
+  --out OUT          new or empty folder (default: inspect_repair beside the report folder)
+  --apply            write the repaired video or dance spec copy (without it, only the plan is shown)
+  --set R01=METHOD   choose the fix for a segment: hold, blend, flow, decimate, trim, program or none; repeatable
+  --with R01=PATH    frames you already repaired: a folder of numbered images or a video covering the segment; repeatable
+  --only ONLY        comma-separated segment ids to handle (default: all)
+  --program PROGRAM  config of an external interpolation or generation program (tool, version, argv, sends_data)
+  --allow-send       allow a program with sends_data: true to send frames and sheets
+  --render           dance: also render just the parts that show the repaired frames
+  --crf CRF          x264 quality of the repaired video (default 14)
+  --brief            print a few lines instead of the JSON summary
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "plan", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--apply"], "dest": "apply", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--set"], "dest": "set", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": "R01=METHOD"}
+{"options": ["--with"], "dest": "files", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": "R01=PATH"}
+{"options": ["--only"], "dest": "only", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--program"], "dest": "program", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--allow-send"], "dest": "allow_send", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--render"], "dest": "render", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--crf"], "dest": "crf", "action": "_StoreAction", "nargs": null, "const": null, "default": 14, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv inspect demo
-usage: mv inspect demo [-h] [--width WIDTH] [--height HEIGHT] [--fps FPS] [--duration DURATION] dir
+usage: mv inspect demo [-h] [--cuts] [--seed SEED] [--width WIDTH] [--height HEIGHT] [--fps FPS] [--duration DURATION] dir
 
 positional arguments:
   dir
 
 options:
   -h, --help           show this help message and exit
+  --cuts               write a cut-detection clip with known boundaries (cuts_truth.json) instead
+  --seed SEED          with --cuts: which synthetic edit to draw (default 0)
   --width WIDTH
   --height HEIGHT
   --fps FPS
@@ -1498,6 +1797,8 @@ options:
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "dir", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--cuts"], "dest": "cuts", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--seed"], "dest": "seed", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--width"], "dest": "width", "action": "_StoreAction", "nargs": null, "const": null, "default": 216, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--height"], "dest": "height", "action": "_StoreAction", "nargs": null, "const": null, "default": 384, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": 24, "type": "int", "choices": null, "required": false, "metavar": null}
@@ -1850,23 +2151,35 @@ options:
 {"options": ["--renderer"], "dest": "renderer", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--concurrency"], "dest": "concurrency", "action": "_StoreAction", "nargs": null, "const": null, "default": 2, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv overlay
-usage: mv overlay [-h] --base BASE [--layer LAYER] [--layers LAYERS] [--frames FRAMES] [--audio AUDIO] [--out OUT] [--fps FPS] [--crf CRF] [--force] [--quiet]
+usage: mv overlay [-h] [--base BASE] [--transparent] [--size W H] [--layer LAYER] [--layers LAYERS] [--frames FRAMES] [--audio AUDIO] [--out OUT] [--fps FPS] [--crf CRF] [--force] [--jobs JOBS] [--reuse-shots] [--format {h264,h264-10,h264-422-10,h264-444,hevc,hevc-10,hevc-422-10,av1,av1-10,prores-hq,prores-4444,dnxhr-hqx,dnxhr-444,vp9-alpha,ffv1,exr}] [--encoder {software,auto,nvenc,amf,qsv,videotoolbox}] [--color {bt709,p3,pq,hlg}] [--quiet]
 
 options:
-  -h, --help       show this help message and exit
-  --base BASE      base image or video
-  --layer LAYER    PNG sequence folder or alpha video; repeatable, bottom to top
-  --layers LAYERS  fx-overlay-layers/0.1 JSON: layers with first_frame, timed still images and style (instead of --layer)
-  --frames FRAMES  frame count when the base is an image and no layer fixes it
-  --audio AUDIO    audio file to mux from 0 s
-  --out OUT        runs folder (default: <base dir>/overlay_runs)
-  --fps FPS        required when --base is an image; must match a video base
+  -h, --help            show this help message and exit
+  --base BASE           base image or video (or --transparent)
+  --transparent         no base: keep the background transparent (needs --fps and an alpha --format)
+  --size W H            output size with --transparent (default: the first layer's size)
+  --layer LAYER         PNG sequence folder or alpha video; repeatable, bottom to top
+  --layers LAYERS       fx-overlay-layers/0.1 JSON: layers with first_frame, timed still images and style (instead of --layer)
+  --frames FRAMES       frame count when the base is an image and no layer fixes it
+  --audio AUDIO         audio file to mux from 0 s
+  --out OUT             runs folder (default: <base dir>/overlay_runs)
+  --fps FPS             required when --base is an image; must match a video base
   --crf CRF
-  --force          render again even if an identical run exists
-  --quiet          do not report progress on stderr
+  --force               render again even if an identical run exists
+  --jobs JOBS           draw this many segments at once in separate processes (a number or auto; default 1). The frames are the same
+  --reuse-shots         keep lossless segments in <out>/segments and redraw only the segments whose inputs changed (needs disk space)
+  --format {h264,h264-10,h264-422-10,h264-444,hevc,hevc-10,hevc-422-10,av1,av1-10,prores-hq,prores-4444,dnxhr-hqx,dnxhr-444,vp9-alpha,ffv1,exr}
+                        output format (default h264: 8-bit BT.709 yuv420p; the others are optional)
+  --encoder {software,auto,nvenc,amf,qsv,videotoolbox}
+                        software (default), auto (first hardware encoder that works here, else software) or one hardware family
+  --color {bt709,p3,pq,hlg}
+                        bt709 (default), p3, pq (HDR10 container) or hlg; needs hevc-10, hevc-422-10 or av1-10
+  --quiet               do not report progress on stderr
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": ["--base"], "dest": "base", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--base"], "dest": "base", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--transparent"], "dest": "transparent", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--size"], "dest": "size", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": ["W", "H"]}
 {"options": ["--layer"], "dest": "layer", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--layers"], "dest": "layers", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--frames"], "dest": "frames", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
@@ -1875,21 +2188,28 @@ options:
 {"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--crf"], "dest": "crf", "action": "_StoreAction", "nargs": null, "const": null, "default": 18, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--jobs"], "dest": "jobs", "action": "_StoreAction", "nargs": null, "const": null, "default": 1, "type": "_jobs", "choices": null, "required": false, "metavar": null}
+{"options": ["--reuse-shots"], "dest": "reuse_shots", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--format"], "dest": "format", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["h264", "h264-10", "h264-422-10", "h264-444", "hevc", "hevc-10", "hevc-422-10", "av1", "av1-10", "prores-hq", "prores-4444", "dnxhr-hqx", "dnxhr-444", "vp9-alpha", "ffv1", "exr"], "required": false, "metavar": null}
+{"options": ["--encoder"], "dest": "encoder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["software", "auto", "nvenc", "amf", "qsv", "videotoolbox"], "required": false, "metavar": null}
+{"options": ["--color"], "dest": "color", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["bt709", "p3", "pq", "hlg"], "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv deliver
-usage: mv deliver [-h] {join,review-copy,split} ...
+usage: mv deliver [-h] {join,review-copy,split,kit,kit-check} ...
 
 positional arguments:
-  {join,review-copy,split}
+  {join,review-copy,split,kit,kit-check}
     join                concatenate segment videos without re-encoding, cut the audio with fades and mux a master
     review-copy         small review copy: the master itself under the limit, else a 2-pass H.264 near the target
-    split               cut a master into parts with a Windows join script (join_master.bat) and SHA256SUMS
+    split               cut a master into parts with a join script (join_master.bat, --sh for POSIX) and SHA256SUMS
+    kit                 collect a master, thumbnail, captions and metadata for publishing and check platform limits (nothing is sent)
+    kit-check           check again that a kit is complete, unchanged and within the platform limits
 
 options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "deliver_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["join", "review-copy", "split"], "required": true, "metavar": null}
+{"options": [], "dest": "deliver_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["join", "review-copy", "split", "kit", "kit-check"], "required": true, "metavar": null}
 ==== mv deliver join
 usage: mv deliver join [-h] --out OUT [--audio AUDIO] [--audio-start AUDIO_START] [--fade-in FADE_IN] [--fade-out FADE_OUT] [--tail-silence TAIL_SILENCE] [--force] segments [segments ...]
 
@@ -1947,7 +2267,7 @@ options:
 {"options": ["--threads"], "dest": "threads", "action": "_StoreAction", "nargs": null, "const": null, "default": 1, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv deliver split
-usage: mv deliver split [-h] --out OUT [--part-bytes PART_BYTES] [--text-head BYTES] [--name NAME] [--title TITLE] [--force] master
+usage: mv deliver split [-h] --out OUT [--part-bytes PART_BYTES] [--text-head BYTES] [--name NAME] [--title TITLE] [--sh] [--force] master
 
 positional arguments:
   master
@@ -1958,8 +2278,9 @@ options:
   --part-bytes PART_BYTES
                         bytes per part (default 25,000,000)
   --text-head BYTES     write the first BYTES as certutil base64 text (<name>.part00.b64) that the join script decodes, for transfers that rewrite the head of an MP4 (default 0: off; e.g. 1048576)
-  --name NAME           file name of the joined master (ASCII letters, digits, . _ -; default: the master's name)
+  --name NAME           file name of the joined master (non-ASCII names get a UTF-8 join script; default: the master's name)
   --title TITLE         title shown in the join script (default: the name)
+  --sh                  also write join_master.sh for macOS and Linux
   --force               overwrite parts and files of the same names
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
@@ -1969,15 +2290,54 @@ options:
 {"options": ["--text-head"], "dest": "text_head", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": "BYTES"}
 {"options": ["--name"], "dest": "name", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--title"], "dest": "title", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--sh"], "dest": "sh", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
-==== mv audio
-usage: mv audio [-h] {grid,hits,keys,end,lows,features} ...
+==== mv deliver kit
+usage: mv deliver kit [-h] --meta META --out OUT [--thumbnail THUMBNAIL] [--captions CAPTIONS] [--force] master
 
 positional arguments:
-  {grid,hits,keys,end,lows,features}
+  master
+
+options:
+  -h, --help            show this help message and exit
+  --meta META           publish-kit/0.1 JSON (title, description, tags, credits, platform)
+  --out OUT             new or empty folder for the kit
+  --thumbnail THUMBNAIL
+                        PNG or JPEG
+  --captions CAPTIONS   SRT or WebVTT file (repeatable)
+  --force               replace a kit made earlier in the same folder
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "master", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--meta"], "dest": "meta", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--thumbnail"], "dest": "thumbnail", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--captions"], "dest": "captions", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv deliver kit-check
+usage: mv deliver kit-check [-h] folder
+
+positional arguments:
+  folder
+
+options:
+  -h, --help  show this help message and exit
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+==== mv audio
+usage: mv audio [-h] {grid,beats,structure,wav,hits,keys,drive,compare,end,lows,features} ...
+
+positional arguments:
+  {grid,beats,structure,wav,hits,keys,drive,compare,end,lows,features}
     grid                fit a constant-tempo beat grid to the onsets: beats, downbeats and drift (estimated)
+    beats               follow beats one by one when the tempo or the meter changes: same record as grid, with uneven beats_s and downbeats (estimated)
+    structure           key, chords and section changes (estimated; sections are not named)
+    wav                 decode FLAC, MP3, M4A, Opus or a video's sound to PCM WAV (same rate and channels) for the tools that need it
     hits                strong hits (sparse) and band-difference onsets (dense, with strength), estimated
     keys                light intensity keys from the hits: writes a copy of an fx-shot spec with one light's intensity keyed to the hits
+    drive               turn a features, hits, grid or beats record into a plain [{t, v}] curve, or put it into one field of a copy of a JSON spec
+    compare             compare a record's times with hand-made labels: matches, misses, extras and offsets (no verdict)
     end                 when the sound ends: the last 0.1 s window whose loudness is within --floor-db of the loudest window (measured), and the digital silence after it
     lows                where the bass drops out: beats (with --grid) or windows whose low band is --drop-db below the median while the sound goes on (measured)
     features            per-frame 3-band FFT envelopes (bass/mid/high), RMS, onset, and optional beat pulse (measured)
@@ -1986,9 +2346,9 @@ options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "audio_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["grid", "hits", "keys", "end", "lows", "features"], "required": true, "metavar": null}
+{"options": [], "dest": "audio_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["grid", "beats", "structure", "wav", "hits", "keys", "drive", "compare", "end", "lows", "features"], "required": true, "metavar": null}
 ==== mv audio grid
-usage: mv audio grid [-h] [--bpm-min BPM_MIN] [--bpm-max BPM_MAX] [--bpm BPM] [--phase PHASE] [--downbeat {onset,chroma}] [--beats-per-bar BEATS_PER_BAR] [--out OUT] [--fair-refine] [--force] source
+usage: mv audio grid [-h] [--bpm-min BPM_MIN] [--bpm-max BPM_MAX] [--bpm BPM] [--phase PHASE] [--downbeat {onset,chroma}] [--beats-per-bar BEATS_PER_BAR] [--out OUT] [--fair-refine] [--peak-fit] [--force] source
 
 positional arguments:
   source                audio file, or a project folder with analysis.json (then analysis.grid.json is written beside it)
@@ -2005,6 +2365,7 @@ options:
                         beats per bar for the downbeat phase (default 4)
   --out OUT             record to write (default: <audio stem>.grid.json beside the audio, or <project>/analysis.grid.json)
   --fair-refine         re-score the coarse best with the refine window before refining (default: the production way)
+  --peak-fit            after the search, fit the tempo and phase to the onset peaks near the grid (least squares; removes the slow-side bias of up to about 30 ms)
   --force               overwrite a record whose contents differ
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
@@ -2017,9 +2378,71 @@ options:
 {"options": ["--beats-per-bar"], "dest": "beats_per_bar", "action": "_StoreAction", "nargs": null, "const": null, "default": 4, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--fair-refine"], "dest": "fair_refine", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--peak-fit"], "dest": "peak_fit", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv audio beats
+usage: mv audio beats [-h] [--bpm-min BPM_MIN] [--bpm-max BPM_MAX] [--meters N[,N...]] [--stiffness STIFFNESS] [--downbeat-at DOWNBEAT_AT] [--out OUT] [--force] source
+
+positional arguments:
+  source                audio file, or a project folder with analysis.json (then analysis.beats.json is written beside it)
+
+options:
+  -h, --help            show this help message and exit
+  --bpm-min BPM_MIN     slowest tempo (default 70). Keep the range under one octave when you can
+  --bpm-max BPM_MAX     fastest tempo (default 180)
+  --meters N[,N...]     beats per bar that may occur, for example 4 or 3,4 (default 4)
+  --stiffness STIFFNESS
+                        how strongly the tempo resists change (default 60)
+  --downbeat-at DOWNBEAT_AT
+                        time of one known bar start: the nearest beat becomes a downbeat
+  --out OUT             record to write (default: <audio stem>.beats.json beside the audio)
+  --force               overwrite a record whose contents differ
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "source", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--bpm-min"], "dest": "bpm_min", "action": "_StoreAction", "nargs": null, "const": null, "default": 70.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--bpm-max"], "dest": "bpm_max", "action": "_StoreAction", "nargs": null, "const": null, "default": 180.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--meters"], "dest": "meters", "action": "_StoreAction", "nargs": null, "const": null, "default": [4], "type": "_ints", "choices": null, "required": false, "metavar": "N[,N...]"}
+{"options": ["--stiffness"], "dest": "stiffness", "action": "_StoreAction", "nargs": null, "const": null, "default": 60.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--downbeat-at"], "dest": "downbeat_at", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv audio structure
+usage: mv audio structure [-h] [--grid GRID] [--out OUT] [--force] source
+
+positional arguments:
+  source       audio file, or a project folder with analysis.json (then analysis.structure.json is written beside it)
+
+options:
+  -h, --help   show this help message and exit
+  --grid GRID  mv audio grid or beats record of the same audio: adds the nearest bar start of each section
+  --out OUT    record to write (default: <audio stem>.structure.json beside the audio)
+  --force      overwrite a record whose contents differ
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "source", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--grid"], "dest": "grid", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv audio wav
+usage: mv audio wav [-h] --out OUT [--bits {16,24,32}] [--force] source
+
+positional arguments:
+  source             audio or video file, or a project folder with analysis.json
+
+options:
+  -h, --help         show this help message and exit
+  --out OUT          WAV file to write
+  --bits {16,24,32}  sample size (default 24)
+  --force            overwrite a file whose contents differ
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "source", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--bits"], "dest": "bits", "action": "_StoreAction", "nargs": null, "const": null, "default": 24, "type": "int", "choices": [16, 24, 32], "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv audio hits
-usage: mv audio hits [-h] [--grid GRID] [--strong-shift-ms STRONG_SHIFT_MS] [--onset-shift-ms ONSET_SHIFT_MS] [--out OUT] [--force] source
+usage: mv audio hits [-h] [--grid GRID] [--strong-shift-ms MS|auto] [--onset-shift-ms MS|auto] [--strong-percentile STRONG_PERCENTILE] [--onset-delta ONSET_DELTA] [--strength-percentile STRENGTH_PERCENTILE] [--out OUT] [--force] source
 
 positional arguments:
   source                audio file, or a project folder with analysis.json (then analysis.hits.json is written beside it)
@@ -2027,18 +2450,27 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --grid GRID           mv audio grid record of the same audio: adds bar and beat positions
-  --strong-shift-ms STRONG_SHIFT_MS
-                        added to the strong hit times (default -16.7: the measured detection delay)
-  --onset-shift-ms ONSET_SHIFT_MS
-                        added to the onset times (default 18.7: the measured detection lead)
+  --strong-shift-ms MS|auto
+                        added to the strong hit times (default -16.7: the measured detection delay; auto: measure it now on synthetic clicks)
+  --onset-shift-ms MS|auto
+                        added to the onset times (default 18.7: the measured detection lead; auto: measure it now on synthetic clicks)
+  --strong-percentile STRONG_PERCENTILE
+                        onset percentile that sets the strong hit threshold (default 97)
+  --onset-delta ONSET_DELTA
+                        how far an onset must rise above its surroundings (default 0.05)
+  --strength-percentile STRENGTH_PERCENTILE
+                        percentile that counts as strength 1 (default 99)
   --out OUT             record to write (default: <audio stem>.hits.json beside the audio, or <project>/analysis.hits.json)
   --force               overwrite a record whose contents differ
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "source", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--grid"], "dest": "grid", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
-{"options": ["--strong-shift-ms"], "dest": "strong_shift_ms", "action": "_StoreAction", "nargs": null, "const": null, "default": -16.7, "type": "float", "choices": null, "required": false, "metavar": null}
-{"options": ["--onset-shift-ms"], "dest": "onset_shift_ms", "action": "_StoreAction", "nargs": null, "const": null, "default": 18.7, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--strong-shift-ms"], "dest": "strong_shift_ms", "action": "_StoreAction", "nargs": null, "const": null, "default": -16.7, "type": "_ms", "choices": null, "required": false, "metavar": "MS|auto"}
+{"options": ["--onset-shift-ms"], "dest": "onset_shift_ms", "action": "_StoreAction", "nargs": null, "const": null, "default": 18.7, "type": "_ms", "choices": null, "required": false, "metavar": "MS|auto"}
+{"options": ["--strong-percentile"], "dest": "strong_percentile", "action": "_StoreAction", "nargs": null, "const": null, "default": 97, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--onset-delta"], "dest": "onset_delta", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.05, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--strength-percentile"], "dest": "strength_percentile", "action": "_StoreAction", "nargs": null, "const": null, "default": 99, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv audio keys
@@ -2077,6 +2509,76 @@ options:
 {"options": ["--base"], "dest": "base", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--gain"], "dest": "gain", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--by-strength"], "dest": "by_strength", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv audio drive
+usage: mv audio drive [-h] --track {bass,mid,high,rms,onset,flux,vad,beat_pulse,strong,onsets,beats,downbeats} [--base BASE] [--gain GAIN] [--power POWER] [--threshold THRESHOLD] [--limit LOW HIGH] [--attack ATTACK] [--decay DECAY] [--by-strength] [--start START] [--end END] [--tolerance TOLERANCE] [--into INTO] [--at AT] [--out OUT] [--force] record
+
+positional arguments:
+  record                mv audio features, hits, grid or beats record
+
+options:
+  -h, --help            show this help message and exit
+  --track {bass,mid,high,rms,onset,flux,vad,beat_pulse,strong,onsets,beats,downbeats}
+                        which values to use
+  --base BASE           value at zero (default 0)
+  --gain GAIN           value added at one (default 1)
+  --power POWER         exponent on the record's value (default 1)
+  --threshold THRESHOLD
+                        values at or below this count as zero (default 0)
+  --limit LOW HIGH      clip the result
+  --attack ATTACK       rise time of a pulse in seconds, for hits and beats (default 0.03)
+  --decay DECAY         fall time of a pulse in seconds, for hits and beats (default 0.25)
+  --by-strength         scale each pulse by the hit strength
+  --start START         song time that becomes 0 s (default 0)
+  --end END             song time to stop at (default: the end of the record)
+  --tolerance TOLERANCE
+                        drop points that a straight line reproduces within this (default 0.01; 0 keeps all)
+  --into INTO           JSON spec to copy (not changed); use with --at
+  --at AT               field to replace in the copy, for example lights.0.intensity
+  --out OUT             file to write (default: <record stem>.<track>.drive.json, or <spec stem>_drive.json)
+  --force               overwrite a file whose contents differ
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "record", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--track"], "dest": "track", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["bass", "mid", "high", "rms", "onset", "flux", "vad", "beat_pulse", "strong", "onsets", "beats", "downbeats"], "required": true, "metavar": null}
+{"options": ["--base"], "dest": "base", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--gain"], "dest": "gain", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--power"], "dest": "power", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--threshold"], "dest": "threshold", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--limit"], "dest": "limit", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": ["LOW", "HIGH"]}
+{"options": ["--attack"], "dest": "attack", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.03, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--decay"], "dest": "decay", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.25, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--by-strength"], "dest": "by_strength", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--start"], "dest": "start", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--end"], "dest": "end", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--tolerance"], "dest": "tolerance", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.01, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--into"], "dest": "into", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--at"], "dest": "at", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv audio compare
+usage: mv audio compare [-h] --track {beats,downbeats,strong,onsets,sections,lines} [--window-ms WINDOW_MS] [--range FROM TO] [--out OUT] [--force] record labels
+
+positional arguments:
+  record                mv audio grid, beats, hits or structure record, or lines_measured.json of mv gate lines
+  labels                correct times: a JSON list of seconds, or an Audacity label file
+
+options:
+  -h, --help            show this help message and exit
+  --track {beats,downbeats,strong,onsets,sections,lines}
+  --window-ms WINDOW_MS
+                        largest offset that counts as a match (default 70)
+  --range FROM TO       compare only this part of the song
+  --out OUT             also write the full result (with every miss and extra) here
+  --force               overwrite a file whose contents differ
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "record", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "labels", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--track"], "dest": "track", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["beats", "downbeats", "strong", "onsets", "sections", "lines"], "required": true, "metavar": null}
+{"options": ["--window-ms"], "dest": "window_ms", "action": "_StoreAction", "nargs": null, "const": null, "default": 70.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--range"], "dest": "span", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": ["FROM", "TO"]}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv audio end
@@ -2125,7 +2627,7 @@ options:
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv audio features
-usage: mv audio features [-h] [--fps FPS] [--grid GRID] [--bass-hz LOW_HZ HIGH_HZ] [--mid-hz LOW_HZ HIGH_HZ] [--high-hz LOW_HZ HIGH_HZ] [--smooth SMOOTH] [--out OUT] [--force] source
+usage: mv audio features [-h] [--fps FPS] [--grid GRID] [--bass-hz LOW_HZ HIGH_HZ] [--mid-hz LOW_HZ HIGH_HZ] [--high-hz LOW_HZ HIGH_HZ] [--smooth SMOOTH] [--extra NAME[,NAME...]] [--f0-hz LOW_HZ HIGH_HZ] [--out OUT] [--force] source
 
 positional arguments:
   source                audio file, or a project folder with analysis.json (then analysis.features.json is written beside it)
@@ -2141,6 +2643,10 @@ options:
   --high-hz LOW_HZ HIGH_HZ
                         high band in Hz (default 4000 10500)
   --smooth SMOOTH       decay smoothing factor in (0, 1] (default 0.35)
+  --extra NAME[,NAME...]
+                        add per-frame values: flux, chroma, f0 (estimated pitch), vad (sound activity, estimated)
+  --f0-hz LOW_HZ HIGH_HZ
+                        pitch range for f0 (default 65 1000)
   --out OUT             record to write (default: <audio stem>.features.json beside the audio)
   --force               overwrite a record whose contents differ
 ---- arguments
@@ -2152,6 +2658,8 @@ options:
 {"options": ["--mid-hz"], "dest": "mid_hz", "action": "_StoreAction", "nargs": 2, "const": null, "default": [250.0, 2600.0], "type": "float", "choices": null, "required": false, "metavar": ["LOW_HZ", "HIGH_HZ"]}
 {"options": ["--high-hz"], "dest": "high_hz", "action": "_StoreAction", "nargs": 2, "const": null, "default": [4000.0, 10500.0], "type": "float", "choices": null, "required": false, "metavar": ["LOW_HZ", "HIGH_HZ"]}
 {"options": ["--smooth"], "dest": "smooth", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.35, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--extra"], "dest": "extra", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "NAME[,NAME...]"}
+{"options": ["--f0-hz"], "dest": "f0_hz", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": ["LOW_HZ", "HIGH_HZ"]}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv lyric-motion
@@ -2183,8 +2691,72 @@ options:
 {"options": ["--font"], "dest": "font", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--avoid-faces"], "dest": "avoid_faces", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--face-margin"], "dest": "face_margin", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
+==== mv lyrics
+usage: mv lyrics [-h] {convert,merge} ...
+
+analysis・時刻表・語の時刻・台本・LRC・ASS などの歌詞の時刻を変換し、別のパートをまとめる。
+
+positional arguments:
+  {convert,merge}
+    convert        歌詞の時刻を別の形式に書き直す
+    merge          主旋律とハモリなど、別のパートの歌詞を 1 つにまとめる
+
+options:
+  -h, --help       show this help message and exit
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "lyrics_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["convert", "merge"], "required": true, "metavar": null}
+==== mv lyrics convert
+usage: mv lyrics convert [-h] [--from {alignment,analysis,ass,cues,dance,elrc,fx-draft,lines,lrc,remotion-props,story,timing,timings,words}] --to {alignment,analysis,ass,cues,dance,elrc,fx-draft,lines,lrc,remotion-props,story,timing,timings,words} --out OUT [--base BASE] [--track TRACK] [--timing-source {model,interpolated,manual}] [--estimate-glyphs] [--layer {back,band}] [--karaoke {kf,k}] [--size WIDTH HEIGHT] [--font FONT] source
+
+歌詞の時刻を別の形式に書き直し、読み直して失われた欄と時刻のずれを報告する。
+
+positional arguments:
+  source                歌詞のファイル、またはプロジェクトのフォルダー（analysis.json）
+
+options:
+  -h, --help            show this help message and exit
+  --from {alignment,analysis,ass,cues,dance,elrc,fx-draft,lines,lrc,remotion-props,story,timing,timings,words}
+                        入力の形式（省略時は中身から決める）
+  --to {alignment,analysis,ass,cues,dance,elrc,fx-draft,lines,lrc,remotion-props,story,timing,timings,words}
+                        書く形式。timing は中間形式 lyric-timing/0.1
+  --out OUT             書くファイル（既にあれば止める）
+  --base BASE           歌詞だけを入れ替える元の JSON（analysis・remotion-props では必須、dance では任意。timings・alignment では音源の sha256 を取る analysis.json）
+  --track TRACK         このパートの行だけを書く
+  --timing-source {model,interpolated,manual}
+                        出所の無い形式（LRC・ASS など）から読んだ時刻の扱い（既定 interpolated）
+  --estimate-glyphs     cues で、字の時刻が無い行を語の区間の等分で推す（推定）
+  --layer {back,band}   dance の層（既定 band。元の行の指定が優先）
+  --karaoke {kf,k}      ASS の色の変え方（既定 kf = 左から流す）
+  --size WIDTH HEIGHT   ASS の画面の寸法（既定 1920 1080）
+  --font FONT           ASS に書く書体の名前（既定 Noto Sans CJK JP）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "source", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--from"], "dest": "kind", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["alignment", "analysis", "ass", "cues", "dance", "elrc", "fx-draft", "lines", "lrc", "remotion-props", "story", "timing", "timings", "words"], "required": false, "metavar": null}
+{"options": ["--to"], "dest": "to", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["alignment", "analysis", "ass", "cues", "dance", "elrc", "fx-draft", "lines", "lrc", "remotion-props", "story", "timing", "timings", "words"], "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--base"], "dest": "base", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--track"], "dest": "track", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--timing-source"], "dest": "timing_source", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["model", "interpolated", "manual"], "required": false, "metavar": null}
+{"options": ["--estimate-glyphs"], "dest": "estimate_glyphs", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--layer"], "dest": "layer", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["back", "band"], "required": false, "metavar": null}
+{"options": ["--karaoke"], "dest": "karaoke", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["kf", "k"], "required": false, "metavar": null}
+{"options": ["--size"], "dest": "size", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": ["WIDTH", "HEIGHT"]}
+{"options": ["--font"], "dest": "font", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv lyrics merge
+usage: mv lyrics merge [-h] --track NAME=FILE --out OUT
+
+options:
+  -h, --help         show this help message and exit
+  --track NAME=FILE  パートの名前とファイル（2 つ以上）
+  --out OUT          書く lyric-timing/0.1 の JSON
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--track"], "dest": "track", "action": "_AppendAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": "NAME=FILE"}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv lipsync
-usage: mv lipsync [-h] --fps FPS --frames FRAMES --out OUT [--strength STRENGTH] [--mouth W H X Y SIZE | --mouth-track MOUTH_TRACK] timing
+usage: mv lipsync [-h] --fps FPS --frames FRAMES --out OUT [--strength STRENGTH] [--mouth W H X Y SIZE | --mouth-track MOUTH_TRACK] [--sprites DIR] [--sprite-hold SPRITE_HOLD] [--track TRACK] timing
 
 歌唱の発音時刻から五母音と閉口を補間し、口形の重みと任意の透過PNG連番を作る。
 
@@ -2200,6 +2772,10 @@ options:
   --mouth W H X Y SIZE  also draw a simple mouth on a W x H canvas (mouth-corner midpoint X Y, width SIZE in pixels)
   --mouth-track MOUTH_TRACK
                         draw on a moving face using JSON size, fps and keys [frame, x, y, width, angle]
+  --sprites DIR         描いた口の絵を使う（A・I・U・E・O・M・rest の PNG。行の expression で下位フォルダを選ぶ）
+  --sprite-hold SPRITE_HOLD
+                        口の絵を続けて出す最小のコマ数（既定 2。閉口はすぐ出す）
+  --track TRACK         同時に歌うパートのうち、口を作るパート（行の track）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "timing", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -2209,26 +2785,58 @@ options:
 {"options": ["--strength"], "dest": "strength", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--mouth"], "dest": "mouth", "action": "_StoreAction", "nargs": 5, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": ["W", "H", "X", "Y", "SIZE"]}
 {"options": ["--mouth-track"], "dest": "mouth_track", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--sprites"], "dest": "sprites", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "DIR"}
+{"options": ["--sprite-hold"], "dest": "sprite_hold", "action": "_StoreAction", "nargs": null, "const": null, "default": 2, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--track"], "dest": "track", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv mouth-track
+usage: mv mouth-track [-h] [--key FRAME X Y WIDTH ANGLE] [--keys KEYS] [--cut FRAME] --out OUT video
+
+カットごとに 1 つ以上の印（口角の中点・口幅・角度）を付けると、次の印かカットまで顔の動きを追う。顔や口は自動で探さない。追った位置は推定で、見失った区間には口を描かない。
+
+positional arguments:
+  video                 口を重ねる固定 fps の動画
+
+options:
+  -h, --help            show this help message and exit
+  --key FRAME X Y WIDTH ANGLE
+                        印。コマ番号（0 始まり）、口角の中点、口幅（画素）、反時計回りの角度。複数可
+  --keys KEYS           印の JSON（[[コマ, x, y, 幅, 角度], …] か、既にある track）
+  --cut FRAME           カットの最初のコマ（明るさの近いカットは自動では切れない）
+  --out OUT             書き出す track の JSON（新しいファイル）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "video", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--key"], "dest": "key", "action": "_AppendAction", "nargs": 5, "const": null, "default": [], "type": "float", "choices": null, "required": false, "metavar": ["FRAME", "X", "Y", "WIDTH", "ANGLE"]}
+{"options": ["--keys"], "dest": "keys", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--cut"], "dest": "cut", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": "int", "choices": null, "required": false, "metavar": "FRAME"}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv mora-draft
-usage: mv mora-draft [-h] [--audio AUDIO] [--acoustic-snap | --singing-snap] --out OUT words
+usage: mv mora-draft [-h] [--audio AUDIO] [--acoustic-snap | --singing-snap] [--snap-max-ms SNAP_MAX_MS] [--snap-vowels] [--estimate-readings] --out OUT words
 
 歌詞の語時刻と読みをモーラに分け、要修正箇所とリップシンクの下書きを作る。
 
 positional arguments:
-  words            --words-output JSON, lines array or edited review.json（音価が既知の語は mora_weights に長さの比を指定可）
+  words                 --words-output JSON, lines array or edited review.json（音価が既知の語は mora_weights に長さの比を指定可）
 
 options:
-  -h, --help       show this help message and exit
-  --audio AUDIO    project PCM WAV (same clock) for flagged lines
-  --acoustic-snap  --audio の発音候補・閉鎖候補で語内の等分時刻を微調整し、差分を残す
-  --singing-snap   --audio の子音の始まりと後続音の持続を調べる歌唱用の試案。連母音の確認箇所を review.json に記録。差分は要試聴
-  --out OUT        new output directory
+  -h, --help            show this help message and exit
+  --audio AUDIO         project audio (same clock) for flagged lines; PCM WAV is used as is, other formats are decoded
+  --acoustic-snap       --audio の発音候補・閉鎖候補で語内の等分時刻を微調整し、差分を残す
+  --singing-snap        --audio の子音の始まりと後続音の持続を調べる歌唱用の試案。連母音の確認箇所を review.json に記録。差分は要試聴
+  --snap-max-ms SNAP_MAX_MS
+                        境界を動かす上限のミリ秒（既定 80。10〜300。等分尺の 40% も超えない）
+  --snap-vowels         連母音と撥音の境界も、声の響きの変わり目が 1 つに決まる所だけ動かす
+  --estimate-readings   読みの無い語を推定で埋める（漢字は Janome、ハングルと英語はつづりから近い口の形）。要試聴の印が残る
+  --out OUT             new output directory
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "words", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--audio"], "dest": "audio", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--acoustic-snap"], "dest": "acoustic_snap", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--singing-snap"], "dest": "singing_snap", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--snap-max-ms"], "dest": "snap_max_ms", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--snap-vowels"], "dest": "snap_vowels", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--estimate-readings"], "dest": "estimate_readings", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv cue-editor
 usage: mv cue-editor [-h] [--fps FPS] [--audio AUDIO] --out OUT timing
@@ -2241,7 +2849,7 @@ positional arguments:
 options:
   -h, --help     show this help message and exit
   --fps FPS      1コマ移動の基準（既定 24）
-  --audio AUDIO  試聴用に音声を出力先へコピーする（16・24・32 bit PCM WAV）
+  --audio AUDIO  試聴用に音声を出力先へコピーする（16・24・32 bit PCM WAV。MP3・FLAC などは WAV に直して入れる）
   --out OUT      新しい出力フォルダー
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
@@ -2250,7 +2858,7 @@ options:
 {"options": ["--audio"], "dest": "audio", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv cue-movie
-usage: mv cue-movie [-h] --base BASE (--audio AUDIO | --silent) [--fps FPS] [--frames FRAMES] [--mouth X Y WIDTH | --mouth-track MOUTH_TRACK] [--strength STRENGTH] [--font FONT] --out OUT [--quiet] timing
+usage: mv cue-movie [-h] --base BASE (--audio AUDIO | --silent) [--fps FPS] [--frames FRAMES] [--mouth X Y WIDTH | --mouth-track MOUTH_TRACK] [--sprites DIR] [--sprite-hold SPRITE_HOLD] [--strength STRENGTH] [--font FONT] --out OUT [--quiet] timing
 
 発音と文字の編集で保存した JSON を、背景と重ねて MP4 にする。元の動画の音声は使わない。
 
@@ -2260,13 +2868,16 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --base BASE           口や文字を描く前の静止画、または固定 fps の動画
-  --audio AUDIO         台本全体の音源（16・24・32 bit PCM WAV）
+  --audio AUDIO         台本全体の音源（16・24・32 bit PCM WAV、または MP3・FLAC など）
   --silent              音声なしで試写する
   --fps FPS             台本の 1 秒あたりのコマ数（画像では既定 24、動画では元の fps）
   --frames FRAMES       コマ数を指定。動画や音源がある場合は長さを照合
   --mouth X Y WIDTH     口角の中点と口の幅をピクセルで指定
   --mouth-track MOUTH_TRACK
                         動く口の位置・幅・傾きの JSON
+  --sprites DIR         描いた口の絵を使う（A・I・U・E・O・M・rest の PNG。詳しくは mv lipsync）
+  --sprite-hold SPRITE_HOLD
+                        口の絵を続けて出す最小のコマ数（既定 2）
   --strength STRENGTH   発音の強さ（0〜1、既定 1）
   --font FONT           文字を収録したローカルのフォント
   --out OUT             新しい試写フォルダー
@@ -2281,12 +2892,14 @@ options:
 {"options": ["--frames"], "dest": "frames", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--mouth"], "dest": "mouth", "action": "_StoreAction", "nargs": 3, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": ["X", "Y", "WIDTH"]}
 {"options": ["--mouth-track"], "dest": "mouth_track", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--sprites"], "dest": "sprites", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "DIR"}
+{"options": ["--sprite-hold"], "dest": "sprite_hold", "action": "_StoreAction", "nargs": null, "const": null, "default": 2, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--strength"], "dest": "strength", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--font"], "dest": "font", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv song
-usage: mv song [-h] [--demo] [--from PROJECT] [--audio AUDIO] [--lyrics LYRICS] [--image IMAGE] [--size WxH] [--fps FPS] [--font FONT] [--motion {float,impact,echo,still}] [--anchor {upper,center,lower}] [--bpm BPM] [--reviewed] [--json] [--quiet] project
+usage: mv song [-h] [--demo] [--from PROJECT] [--audio AUDIO] [--lyrics LYRICS] [--image IMAGE] [--size WxH] [--fps FPS] [--font FONT] [--motion {float,impact,echo,still}] [--anchor {upper,center,lower}] [--wrap {phrase,char,off}] [--vertical {right,center,left,off}] [--ruby JSON] [--karaoke | --no-karaoke] [--harmony-lyrics FILE] [--bpm BPM] [--reviewed] [--json] [--quiet] project
 
 音源と LRC・時刻表・テキストの歌詞、静止画から歌詞付き MV を作る。画面は orpheus-start、素材なしなら --demo で試す。
 
@@ -2307,6 +2920,15 @@ options:
                         文字の出方（既定 float）
   --anchor {upper,center,lower}
                         歌詞の位置（既定 lower）
+  --wrap {phrase,char,off}
+                        禁則を守って 3 段（縦画面は 5 段）まで折り返す。phrase は文節寄り、char は長さだけ。省略時は 2 段まで
+  --vertical {right,center,left,off}
+                        歌詞を縦書きにして、画面の右・中央・左に置く
+  --ruby JSON           ルビの表 [["永遠", "とわ"], ["空", "くう", 3], …]（3 番目は行の番号）
+  --karaoke, --no-karaoke
+                        語の時刻（拡張 LRC・--words-output の JSON など）に合わせて色を左から流す
+  --harmony-lyrics FILE
+                        同時に歌う別のパートの .lrc か .json。主旋律の反対側に小さく置く
   --bpm BPM             0 秒を拍頭とする既知のテンポ。省略時は拍を照合しない
   --reviewed            音源と歌詞時刻を確認した後に使う。省略時は試写版
   --json                結果を JSON で表示
@@ -2324,20 +2946,29 @@ options:
 {"options": ["--font"], "dest": "font", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--motion"], "dest": "motion", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["float", "impact", "echo", "still"], "required": false, "metavar": null}
 {"options": ["--anchor"], "dest": "anchor", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["upper", "center", "lower"], "required": false, "metavar": null}
+{"options": ["--wrap"], "dest": "wrap", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["phrase", "char", "off"], "required": false, "metavar": null}
+{"options": ["--vertical"], "dest": "vertical", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["right", "center", "left", "off"], "required": false, "metavar": null}
+{"options": ["--ruby"], "dest": "ruby", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "JSON"}
+{"options": ["--karaoke", "--no-karaoke"], "dest": "karaoke", "action": "BooleanOptionalAction", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--harmony-lyrics"], "dest": "harmony_lyrics", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "FILE"}
 {"options": ["--bpm"], "dest": "bpm", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--reviewed"], "dest": "reviewed", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--json"], "dest": "json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv archive
-usage: mv archive [-h] {plan,pack,list,restore,verify,bind,send,check-drive,release} ...
+usage: mv archive [-h] {plan,pack,list,restore,verify,seal,unseal,upload,fetch,bind,send,check-drive,release} ...
 
 positional arguments:
-  {plan,pack,list,restore,verify,bind,send,check-drive,release}
+  {plan,pack,list,restore,verify,seal,unseal,upload,fetch,bind,send,check-drive,release}
     plan                中間ファイルの整理候補を調べ、削除せずに計画を保存する
     pack                計画を照合し重複をまとめて分割 ZIP と検索ページを作る
     list                元の相対パスまたは文字列から退避先を探す
     restore             選択したデータを新しいフォルダーに復元・照合する
     verify              ローカルの索引と ZIP の全内容を照合する
+    seal                外部の暗号化プログラムで一式を暗号化し、復号して元に戻ることを確かめる
+    unseal              暗号化した一式を復号して照合する
+    upload              Drive API で Drive のフォルダーへ直接上げる（中断しても続きから）
+    fetch               Drive のフォルダーから退避した一式を取り戻して照合する（中断しても続きから）
     bind                Google Drive の空の同期フォルダーに確認ファイルを置く
     send                本人専用の同期先を照合してコピーする（同期完了は別途確認）
     check-drive         Drive 上の権限・親・容量・ハッシュと ZIP の内容を照合する
@@ -2347,7 +2978,7 @@ options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "archive_action", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["plan", "pack", "list", "restore", "verify", "bind", "send", "check-drive", "release"], "required": true, "metavar": null}
+{"options": [], "dest": "archive_action", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["plan", "pack", "list", "restore", "verify", "seal", "unseal", "upload", "fetch", "bind", "send", "check-drive", "release"], "required": true, "metavar": null}
 ==== mv archive plan
 usage: mv archive plan [-h] [--scope SCOPE] [--keep KEEP] [--protect PROTECT] [--hours HOURS] --out OUT root
 
@@ -2443,6 +3074,91 @@ options:
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+==== mv archive seal
+usage: mv archive seal [-h] --out OUT --crypt CRYPT [--timeout-s TIMEOUT_S] folder
+
+外部の暗号化プログラムで一式を暗号化し、復号して元に戻ることを確かめる
+
+positional arguments:
+  folder                pack の出力先
+
+options:
+  -h, --help            show this help message and exit
+  --out OUT             新規の出力先
+  --crypt CRYPT         暗号化プログラムの設定（orpheus-crypt/1 の JSON）
+  --timeout-s TIMEOUT_S
+                        1ファイルの制限時間（既定3600秒）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--crypt"], "dest": "crypt", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--timeout-s"], "dest": "timeout_s", "action": "_StoreAction", "nargs": null, "const": null, "default": 3600, "type": "float", "choices": null, "required": false, "metavar": null}
+==== mv archive unseal
+usage: mv archive unseal [-h] --out OUT --crypt CRYPT [--timeout-s TIMEOUT_S] folder
+
+暗号化した一式を復号して照合する
+
+positional arguments:
+  folder                seal の出力先
+
+options:
+  -h, --help            show this help message and exit
+  --out OUT             新規の出力先
+  --crypt CRYPT         暗号化プログラムの設定（orpheus-crypt/1 の JSON）
+  --timeout-s TIMEOUT_S
+                        1ファイルの制限時間（既定3600秒）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--crypt"], "dest": "crypt", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--timeout-s"], "dest": "timeout_s", "action": "_StoreAction", "nargs": null, "const": null, "default": 3600, "type": "float", "choices": null, "required": false, "metavar": null}
+==== mv archive upload
+usage: mv archive upload [-h] --state STATE --allow-send [--chunk-mib CHUNK_MIB] [--wait WAIT] --folder-id FOLDER_ID [--shared-drive ID] bundle
+
+Drive API で Drive のフォルダーへ直接上げる（中断しても続きから）
+
+positional arguments:
+  bundle                pack または seal の出力先
+
+options:
+  -h, --help            show this help message and exit
+  --state STATE         途中経過の JSON（一式の外。終わると消える）
+  --allow-send
+  --chunk-mib CHUNK_MIB
+                        一度に送る量（既定32 MiB）
+  --wait WAIT           上げた後に Drive 側の照合を待つ上限（秒、既定120）
+  --folder-id FOLDER_ID
+                        Drive 側のフォルダー ID
+  --shared-drive ID     共有ドライブのフォルダーのとき、そのドライブの ID
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "bundle", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--state"], "dest": "state", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--allow-send"], "dest": "allow_send", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": ["--chunk-mib"], "dest": "chunk_mib", "action": "_StoreAction", "nargs": null, "const": null, "default": 32, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--wait"], "dest": "wait", "action": "_StoreAction", "nargs": null, "const": null, "default": 120, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--folder-id"], "dest": "folder_id", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": ["--shared-drive"], "dest": "shared_drive", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "ID"}
+==== mv archive fetch
+usage: mv archive fetch [-h] --out OUT [--path PATH] --folder-id FOLDER_ID [--shared-drive ID]
+
+Drive のフォルダーから退避した一式を取り戻して照合する（中断しても続きから）
+
+options:
+  -h, --help            show this help message and exit
+  --out OUT             取り戻すフォルダー（続きは同じ場所）
+  --path PATH           この相対パスの復元に要る ZIP だけを取る
+  --folder-id FOLDER_ID
+                        Drive 側のフォルダー ID
+  --shared-drive ID     共有ドライブのフォルダーのとき、そのドライブの ID
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--path"], "dest": "path", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--folder-id"], "dest": "folder_id", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": ["--shared-drive"], "dest": "shared_drive", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "ID"}
 ==== mv archive bind
 usage: mv archive bind [-h] --allow-send folder
 
@@ -2485,7 +3201,7 @@ options:
 {"options": ["--evidence"], "dest": "evidence", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--wait"], "dest": "wait", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv archive check-drive
-usage: mv archive check-drive [-h] --folder-id FOLDER_ID (--live | --evidence EVIDENCE) [--wait WAIT] folder
+usage: mv archive check-drive [-h] --folder-id FOLDER_ID (--live | --evidence EVIDENCE) [--wait WAIT] [--shared-drive ID] folder
 
 Drive 上の権限・親・容量・ハッシュと ZIP の内容を照合する
 
@@ -2499,6 +3215,7 @@ options:
   --live                Drive API を読み取り専用で照会する
   --evidence EVIDENCE   信頼できる Drive コネクタの直近の照合 JSON
   --wait WAIT           --live の同期待機上限（秒）
+  --shared-drive ID     共有ドライブのフォルダーのとき、そのドライブの ID（--live のみ）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -2506,6 +3223,7 @@ options:
 {"options": ["--live"], "dest": "live", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--evidence"], "dest": "evidence", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--wait"], "dest": "wait", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--shared-drive"], "dest": "shared_drive", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "ID"}
 ==== mv archive release
 usage: mv archive release [-h] --folder-id FOLDER_ID (--live | --evidence EVIDENCE) [--wait WAIT] --confirm CONFIRM --receipt RECEIPT [--drop-parts DROP_PARTS] folder root
 
@@ -2564,17 +3282,22 @@ options:
 {"options": ["--json"], "dest": "json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv story
-usage: mv story [-h] {propose,review,history,diff,restore,export,analyze,plan,prepare,refine,compare,replan,revise,check,kanji,apply-kanji,compile,draft,evidence,record} ...
+usage: mv story [-h] {propose,review,migrate,verify,branch,merge,history,diff,restore,export,analyze,harmony,plan,prepare,refine,compare,replan,revise,check,kanji,apply-kanji,compile,draft,evidence,record} ...
 
 positional arguments:
-  {propose,review,history,diff,restore,export,analyze,plan,prepare,refine,compare,replan,revise,check,kanji,apply-kanji,compile,draft,evidence,record}
+  {propose,review,migrate,verify,branch,merge,history,diff,restore,export,analyze,harmony,plan,prepare,refine,compare,replan,revise,check,kanji,apply-kanji,compile,draft,evidence,record}
     propose             原典・時代・人物・制作資産の変更を台帳に提案する
     review              世界設定の提案を採用または棄却する
+    migrate             台帳を差分・控え点の形式 2 で新しいフォルダーへ書き直す（元は変えない）
+    verify              台帳の履歴の鎖・世界設定の指紋・控え点・保管素材を全件確かめる
+    branch              形式 2 の台帳の採用版から分岐を作る。名前を省くと一覧
+    merge               分岐か古い提案の変更を最新の版へ 3 方向で合わせ、新しい提案にする
     history             世界の版・提案・棄却・復元・作品での使用履歴を一覧する
     diff                世界設定と素材の変更を比較する
     restore             過去の世界設定と制作資産を新しい版として復元する
     export              世界設定を JSON と素材に書き出す
     analyze             PCM WAV の拍・音量・立ち上がりを解析し再利用可能な記録を作る
+    harmony             解析記録に 7 度・転回形・転調・区間名の候補を別ファイルで添える（推定）
     plan                楽曲解析と演出意図から絵コンテ・自動カット割り・カメラとFX候補を作る
     prepare             音源と台本から絵コンテ・素材・字幕配置見本をまとめて作り、要点を返す
     refine              絵コンテの歌詞と演出の対応、同じ絵の連続静止を見直す
@@ -2593,9 +3316,9 @@ options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "story_action", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["propose", "review", "history", "diff", "restore", "export", "analyze", "plan", "prepare", "refine", "compare", "replan", "revise", "check", "kanji", "apply-kanji", "compile", "draft", "evidence", "record"], "required": true, "metavar": null}
+{"options": [], "dest": "story_action", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["propose", "review", "migrate", "verify", "branch", "merge", "history", "diff", "restore", "export", "analyze", "harmony", "plan", "prepare", "refine", "compare", "replan", "revise", "check", "kanji", "apply-kanji", "compile", "draft", "evidence", "record"], "required": true, "metavar": null}
 ==== mv story propose
-usage: mv story propose [-h] --note NOTE ledger world
+usage: mv story propose [-h] --note NOTE [--measure-clips] [--branch BRANCH] [--ledger-format {1,2}] ledger world
 
 原典・時代・人物・制作資産の変更を台帳に提案する
 
@@ -2604,13 +3327,20 @@ positional arguments:
   world
 
 options:
-  -h, --help   show this help message and exit
-  --note NOTE  変更・判断の理由と出典
+  -h, --help            show this help message and exit
+  --note NOTE           変更・判断の理由と出典
+  --measure-clips       動画クリップを全編復号し、カットに使える fps・コマ数・寸法を台帳に記録する
+  --branch BRANCH       提案先の分岐（形式 2 の台帳。既定 main）
+  --ledger-format {1,2}
+                        台帳を新しく作るときの形式（既定 1。2 は差分・控え点・分岐）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "ledger", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": [], "dest": "world", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--note"], "dest": "note", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": ["--measure-clips"], "dest": "measure_clips", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--branch"], "dest": "branch", "action": "_StoreAction", "nargs": null, "const": null, "default": "main", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--ledger-format"], "dest": "ledger_format", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": [1, 2], "required": false, "metavar": null}
 ==== mv story review
 usage: mv story review [-h] --note NOTE ledger proposal {accept,reject}
 
@@ -2630,6 +3360,78 @@ options:
 {"options": ["--note"], "dest": "note", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
 {"options": [], "dest": "proposal", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": true, "metavar": null}
 {"options": [], "dest": "decision", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["accept", "reject"], "required": true, "metavar": null}
+==== mv story migrate
+usage: mv story migrate [-h] ledger out
+
+台帳を差分・控え点の形式 2 で新しいフォルダーへ書き直す（元は変えない）
+
+positional arguments:
+  ledger
+  out
+
+options:
+  -h, --help  show this help message and exit
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "ledger", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+==== mv story verify
+usage: mv story verify [-h] ledger
+
+台帳の履歴の鎖・世界設定の指紋・控え点・保管素材を全件確かめる
+
+positional arguments:
+  ledger
+
+options:
+  -h, --help  show this help message and exit
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "ledger", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+==== mv story branch
+usage: mv story branch [-h] [--revision REVISION] [--note NOTE] ledger [name]
+
+形式 2 の台帳の採用版から分岐を作る。名前を省くと一覧
+
+positional arguments:
+  ledger
+  name
+
+options:
+  -h, --help           show this help message and exit
+  --revision REVISION  分岐元の採用版（省略時は main の最新）
+  --note NOTE          分岐の理由（作るときは必須）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "ledger", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "name", "action": "_StoreAction", "nargs": "?", "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--revision"], "dest": "revision", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--note"], "dest": "note", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv story merge
+usage: mv story merge [-h] --note NOTE (--branch BRANCH | --proposal PROPOSAL) [--into INTO] [--choices CHOICES] [--out OUT] ledger
+
+分岐か古い提案の変更を最新の版へ 3 方向で合わせ、新しい提案にする
+
+positional arguments:
+  ledger
+
+options:
+  -h, --help           show this help message and exit
+  --note NOTE          変更・判断の理由と出典
+  --branch BRANCH      取り込む分岐
+  --proposal PROPOSAL  採用版が進んだ後の未決の提案
+  --into INTO          合わせる先の分岐（既定 main）
+  --choices CHOICES    衝突した欄ごとに ours / theirs / value を書いた JSON
+  --out OUT            衝突の一覧と選択欄を書く新しい JSON
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "ledger", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--note"], "dest": "note", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": ["--branch"], "dest": "branch", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--proposal"], "dest": "proposal", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--into"], "dest": "into", "action": "_StoreAction", "nargs": null, "const": null, "default": "main", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--choices"], "dest": "choices", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 ==== mv story history
 usage: mv story history [-h] ledger
 
@@ -2663,7 +3465,7 @@ options:
 {"options": ["--proposal"], "dest": "proposal", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--revision"], "dest": "revision", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv story restore
-usage: mv story restore [-h] --note NOTE ledger revision
+usage: mv story restore [-h] --note NOTE [--branch BRANCH] ledger revision
 
 過去の世界設定と制作資産を新しい版として復元する
 
@@ -2672,13 +3474,15 @@ positional arguments:
   revision
 
 options:
-  -h, --help   show this help message and exit
-  --note NOTE  変更・判断の理由と出典
+  -h, --help       show this help message and exit
+  --note NOTE      変更・判断の理由と出典
+  --branch BRANCH  復元先の分岐（形式 2 の台帳。既定 main）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "ledger", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--note"], "dest": "note", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
 {"options": [], "dest": "revision", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": true, "metavar": null}
+{"options": ["--branch"], "dest": "branch", "action": "_StoreAction", "nargs": null, "const": null, "default": "main", "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv story export
 usage: mv story export [-h] [--revision REVISION] ledger out
 
@@ -2723,6 +3527,27 @@ options:
 {"options": ["--bpm-max"], "dest": "bpm_max", "action": "_StoreAction", "nargs": null, "const": null, "default": 180, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--structure"], "dest": "structure", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--passages"], "dest": "passages", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv story harmony
+usage: mv story harmony [-h] [--lyrics LYRICS] [--labels LABELS] audio analysis out
+
+解析記録に 7 度・転回形・転調・区間名の候補を別ファイルで添える（推定）
+
+positional arguments:
+  audio
+  analysis
+  out
+
+options:
+  -h, --help       show this help message and exit
+  --lyrics LYRICS  時刻付き歌詞 JSON。歌の有無と section の名前を使う
+  --labels LABELS  人が決めた区間名の JSON。推定と歌詞の section より優先する
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "audio", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "analysis", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--lyrics"], "dest": "lyrics", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--labels"], "dest": "labels", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 ==== mv story plan
 usage: mv story plan [-h] [--revision REVISION] [--keep KEEP] [--refine {intent,continuity,both}] [--hints HINTS] [--profile {balanced,linger,pulse}] [--timing TIMING] [--gain GAIN] ledger brief analysis out
 
@@ -2952,7 +3777,7 @@ options:
 {"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--window"], "dest": "window", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": ["START", "END"]}
 ==== mv story kanji
-usage: mv story kanji [-h] [--dictionary DICTIONARY] [--protect PROTECT] [--reference REFERENCE] [--font FONT] [--extended] input out
+usage: mv story kanji [-h] [--dictionary DICTIONARY] [--protect PROTECT] [--reference REFERENCE] [--font FONT] [--extended] [--user-dictionary USER_DICTIONARY] [--max-span MAX_SPAN] [--record-versions] input out
 
 歌詞のかな・同音語・表記揺れを調べ、原文を残して漢字候補を提案する
 
@@ -2969,6 +3794,10 @@ options:
                         別原稿を行 ID またはテキストの行順で照合
   --font FONT           元の歌詞と候補の字形を調べる書体（反復可）
   --extended            日本語辞書で活用と読みの候補を追加（japanese extra）
+  --user-dictionary USER_DICTIONARY
+                        自分の辞書（反復可）。IPADIC 形式の 13 列 CSV、表記,品詞,よみ の CSV、よみ<TAB>表記[<TAB>品詞] の TSV
+  --max-span MAX_SPAN   1 語として探す文字数（12〜60。省略時は 12 か、自分の辞書の最長のよみ）
+  --record-versions     使った辞書の版を記録に残す
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "input", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -2978,6 +3807,9 @@ options:
 {"options": ["--reference"], "dest": "reference", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--font"], "dest": "font", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--extended"], "dest": "extended", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--user-dictionary"], "dest": "user_dictionary", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--max-span"], "dest": "max_span", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--record-versions"], "dest": "record_versions", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv story apply-kanji
 usage: mv story apply-kanji [-h] [--sync-quotes] input report choices out
 
@@ -3000,7 +3832,7 @@ options:
 {"options": [], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--sync-quotes"], "dest": "sync_quotes", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv story compile
-usage: mv story compile [-h] [--font FONT] [--grid GRID] [--hits HITS] [--dance] [--dance-target DANCE_TARGET] [--provisional] [--xfade-frames XFADE_FRAMES] [--accent-pulse ACCENT_PULSE] [--render-seed RENDER_SEED] [--auto-place] [--caption-rescue {fit,panel,fit-panel}] [--min-contrast MIN_CONTRAST] [--panel-section | --panel-gap-s SECONDS] ledger board audio out
+usage: mv story compile [-h] [--font FONT] [--grid GRID] [--hits HITS] [--dance] [--dance-target DANCE_TARGET] [--provisional] [--xfade-frames XFADE_FRAMES] [--accent-pulse ACCENT_PULSE] [--fx-version VERSION] [--crf CRF] [--render-seed RENDER_SEED] [--auto-place] [--caption-rescue {fit,panel,fit-panel}] [--min-contrast MIN_CONTRAST] [--panel-section | --panel-gap-s SECONDS] ledger board audio out
 
 検査済み絵コンテを fx timeline・歌詞下書き・振付ジョブに変換する
 
@@ -3023,6 +3855,8 @@ options:
                         固定区間を除くつなぎの重なり（既定 0）
   --accent-pulse ACCENT_PULSE
                         accent の拍に加える FX の寄り（0超〜0.2。hits 指定時は強打の近傍だけ）
+  --fx-version VERSION  書き出す fx-shot の版（既定 0.3。auto はショットごとに書ける最も古い版）
+  --crf CRF             timeline と各ショットの既定の crf（0〜51。既定 18）
   --render-seed RENDER_SEED
                         描画用の基準シード。構成と配役には影響しない
   --auto-place          保護枠・前景アルファと背景のコントラストから未指定行の字幕位置を下書きする
@@ -3047,6 +3881,8 @@ options:
 {"options": ["--provisional"], "dest": "provisional", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--xfade-frames"], "dest": "xfade_frames", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--accent-pulse"], "dest": "accent_pulse", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--fx-version"], "dest": "fx_version", "action": "_StoreAction", "nargs": null, "const": null, "default": "0.3", "type": null, "choices": null, "required": false, "metavar": "VERSION"}
+{"options": ["--crf"], "dest": "crf", "action": "_StoreAction", "nargs": null, "const": null, "default": 18, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--render-seed"], "dest": "render_seed", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--auto-place"], "dest": "auto_place", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--caption-rescue"], "dest": "caption_rescue", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["fit", "panel", "fit-panel"], "required": false, "metavar": null}

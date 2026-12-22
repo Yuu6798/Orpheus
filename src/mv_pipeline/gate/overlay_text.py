@@ -6,7 +6,9 @@ gate.json に `"overlay": {"layers": "layers.json", "alpha": 26, "roles": ["main
 
 - layers: `mv overlay --layers` の設定（fx-overlay-layers/0.1。gate.json のあるフォルダ基準）。出力の 0 コマ目は、描いた区間
   （timeline の interval）の頭のコマ。連番の first_frame・missing・resize・opacity と、1 枚の画像（start_s〜end_s と出入り）は
-  `mv overlay` と同じに読む。仕上げ（style の影・光彩・後光）で広がる分は数えない（層のアルファだけ）。
+  `mv overlay` と同じに読む。仕上げ（style の影・光彩・後光）で広がる分は、既定では数えない（層のアルファだけ）。`"finish": true` なら、
+  重ねるときと同じ式（fx.layering.prepare_layer）で影・光彩・後光の強さ（0..255 に直した値）も求め、字は掛からず仕上げだけが枠に掛かる
+  コマを別の行に数える（要確認まで。顔の上の薄い影を字の重なりと同じには扱わない）。
 - 字: どれかの層の アルファ（0..255）× 不透明度 が alpha（既定 26。約 0.1）より大きい画素。
 - 枠: gate.json の faces（`mv gate faces` の faces.json か、手で書いた区間）のうち、roles（既定は main と other）の枠。
   コマの時刻 t が start ≤ t < end の枠を、そのコマに当てる。画面の正規化座標の箱を画素にして、端の画素は含める
@@ -34,7 +36,7 @@ def settings(value, where):
     """gate の設定の "overlay" → {"layers", "alpha", "roles"}。"""
     if not isinstance(value, dict):
         raise PipelineError(f'{where} は {{"layers": "layers.json", "alpha": {DEFAULT_ALPHA}, "roles": ["main", "other"]}} の形の辞書にしてください')
-    unknown = sorted(set(value) - {"layers", "alpha", "roles"})
+    unknown = sorted(set(value) - {"layers", "alpha", "roles", "finish"})
     if unknown:
         raise PipelineError(f"{where} に知らない鍵があります: {unknown}")
     layers = value.get("layers")
@@ -46,7 +48,9 @@ def settings(value, where):
     roles = value.get("roles", list(ROLES))
     if not isinstance(roles, list) or not roles or any(role not in ROLES for role in roles):
         raise PipelineError(f"{where} の roles は {list(ROLES)} から選んだ 1 つ以上の並びにしてください: {roles!r}")
-    return {"layers": layers, "alpha": alpha, "roles": list(dict.fromkeys(roles))}
+    if not isinstance(value.get("finish", False), bool):
+        raise PipelineError(f"{where} の finish は true か false にしてください: {value['finish']!r}")
+    return {"layers": layers, "alpha": alpha, "roles": list(dict.fromkeys(roles)), **({"finish": True} if value.get("finish") else {})}
 
 
 def _interval(timeline):
@@ -81,12 +85,32 @@ def frame_boxes(faces, first, n_frames, fps, roles):
     return boxes
 
 
-class _Alpha:
-    """1 つの層の、コマ i のアルファ × 不透明度（float32 の (高さ, 幅)。字が無ければ None）。コマは小さい順に聞く。"""
+def finish_strength(rgba, options, size):
+    """影・光彩・後光の強さ（0..255 の float32 の (高さ, 幅)。どれも無ければ None）。mv overlay が重ねるときの項をそのまま使う。"""
+    from ..fx.layering import prepare_layer
+    prepared = prepare_layer(rgba, options, min(size) / 1080.0)
+    if prepared is None:
+        return None
+    terms = [term[..., 0] * 255.0 for term in (prepared.backdrop, prepared.shadow) if term is not None]
+    if prepared.glow is not None:
+        terms.append(prepared.glow.max(axis=-1))
+    if not terms:
+        return None
+    out = np.zeros(rgba.shape[:2], np.float32)
+    out[prepared.y0:prepared.y1, prepared.x0:prepared.x1] = np.maximum.reduce(terms)
+    return out
 
-    def __init__(self, layer, n_frames, size, fps):
+
+class _Alpha:
+    """1 つの層の、コマ i のアルファ × 不透明度（float32 の (高さ, 幅)。字が無ければ None）。コマは小さい順に聞く。
+    finish なら、最後に返したコマの仕上げの強さ × 不透明度を soft に残す（無ければ None）。"""
+
+    def __init__(self, layer, n_frames, size, fps, finish=False):
         from ..fx import overlay
         self.layer, self.fps, self.overlay = layer, fps, overlay
+        self.size, self.soft = size, None
+        self.finish = finish and bool(layer["options"]["style"])
+        self.still_soft = None
         options = layer["options"]
         self.still = None
         self.stream = None
@@ -94,7 +118,10 @@ class _Alpha:
         self.position = -1
         self.current = None
         if layer["kind"] == "image":
-            self.still = overlay._rgba(layer["path"], size, options)[..., 3].astype(np.float32)
+            rgba = overlay._rgba(layer["path"], size, options)
+            self.still = rgba[..., 3].astype(np.float32)
+            if self.finish:
+                self.still_soft = finish_strength(rgba, options, size)
         elif layer["kind"] == "frames":
             self.sequence = overlay._SequenceReader(layer, size, skip_clear=True)
         else:
@@ -103,12 +130,13 @@ class _Alpha:
     def at(self, index):
         overlay, layer = self.overlay, self.layer
         weight = overlay.opacity_at(layer, index, self.fps)
+        self.soft = None
         if weight <= 0:
             if self.stream is not None:
                 self._advance(index)
             return None
         if self.still is not None:
-            alpha = self.still
+            alpha, soft = self.still, self.still_soft
         else:
             if self.sequence is not None:
                 rgba = self.sequence.read(index)
@@ -117,6 +145,8 @@ class _Alpha:
             if rgba is None:
                 return None
             alpha = rgba[..., 3].astype(np.float32)
+            soft = finish_strength(rgba, layer["options"], self.size) if self.finish else None
+        self.soft = soft if soft is None or weight == 1.0 else soft * np.float32(weight)
         return alpha if weight == 1.0 else alpha * np.float32(weight)
 
     def skip(self, index):
@@ -136,7 +166,7 @@ class _Alpha:
             self.stream.close()
 
 
-def load(layers_path, n_frames, size, fps):
+def load(layers_path, n_frames, size, fps, finish=False):
     """layers.json → 層ごとの _Alpha。コマ数・寸法が合わなければ止まる（mv overlay と同じ）。"""
     from ..fx import overlay
     entries = overlay.load_layers(layers_path)
@@ -147,11 +177,12 @@ def load(layers_path, n_frames, size, fps):
             raise PipelineError(f"layers[{index}] のコマ数 {layer['frames']} が、描いた区間のコマ数 {n_frames} と合いません"
                                 f"（曲全体の番号の連番なら first_frame を書いてください）")
         overlay._check_fit(layer["size"], list(size), layer["options"], f"layers[{index}]")
-        sources.append(_Alpha(layer, n_frames, list(size), fps))
+        sources.append(_Alpha(layer, n_frames, list(size), fps, finish))
     return sources
 
 
 class _Overlap(TypedDict):
+    part: NotRequired[str]
     role: str
     label: str | None
     estimated: bool
@@ -170,10 +201,11 @@ def measure(timeline, faces, opts, layers_path):
     first, n_frames, fps = _interval(timeline)
     width, height = timeline["size"]
     boxes = frame_boxes(faces, first, n_frames, fps, opts["roles"])
-    sources = load(layers_path, n_frames, (width, height), fps)
+    finish = opts.get("finish", False)
+    sources = load(layers_path, n_frames, (width, height), fps, finish)
     threshold = np.float32(opts["alpha"])
     groups: list[_Overlap] = []
-    open_groups: dict[tuple[str, str, bool], _Overlap] = {}
+    open_groups: dict[tuple[str, str, bool, bool], _Overlap] = {}
     with_text, checked = 0, 0
     try:
         for index in range(n_frames):
@@ -182,26 +214,35 @@ def measure(timeline, faces, opts, layers_path):
                 for source in sources:
                     source.skip(index)
                 continue
-            alpha = None
+            alpha = soft = None
             for source in sources:
                 a = source.at(index)
                 if a is not None:
                     alpha = a if alpha is None else np.maximum(alpha, a)
+                if source.soft is not None:
+                    soft = source.soft if soft is None else np.maximum(soft, source.soft)
+            halo = None if soft is None else soft > threshold
             text = None if alpha is None else alpha > threshold
             with_text += text is not None and bool(text.any())          # 枠のあるコマのうち、画面のどこかに字があるコマ
             t = first + index / fps
             for face in active:
                 checked += 1
                 x0, y0, x1, y1 = _pixel_rect(face["box"], width, height)
-                hit = 0 if text is None or x1 <= x0 or y1 <= y0 else int(text[y0:y1, x0:x1].sum())
+                empty = x1 <= x0 or y1 <= y0
+                hit = 0 if text is None or empty else int(text[y0:y1, x0:x1].sum())
+                around = not hit and halo is not None and not empty         # 字は掛からず、仕上げだけが掛かる
+                if around:
+                    hit = int(halo[y0:y1, x0:x1].sum())
                 if not hit:
                     continue
-                key = (face.get("role", "main"), face.get("label") or "", bool(face.get("estimated")))
+                key = (face.get("role", "main"), face.get("label") or "", bool(face.get("estimated")), around)
                 group: _Overlap | None = open_groups.get(key)
                 if group is None or index - group["last_index"] > 1:
                     group = {"role": key[0], "label": key[1] or None, "estimated": key[2], "first_t": round(t, 6),
                              "last_t": round(t, 6), "frames": 0, "max_px": 0, "max_t": round(t, 6), "rect": [x0, y0, x1, y1],
                              "last_index": index, "counted": -1}
+                    if finish:
+                        group["part"] = "finish" if around else "text"
                     groups.append(group)
                     open_groups[key] = group
                 if group["counted"] != index:
@@ -232,13 +273,13 @@ def check(timeline, faces, opts, base):
         who = group["label"] or ("主役の顔" if group["role"] == "main" else "ほかの枠")
         tag = "（推定の枠）" if group["estimated"] else ""
         problems.append({"t": group["max_t"], "text": who,
-                         "detail": f"{group['frames']} コマで字が枠に重なります{tag}（最大 {group['max_px']} 画素。"
+                         "detail": f"{group['frames']} コマで{'字の影・光彩' if group.get('part') == 'finish' else '字'}が枠に重なります{tag}（最大 {group['max_px']} 画素。"
                                    f"{group['first_t']:.2f}〜{group['last_t']:.2f} 秒）"})
-    measured = sum(1 for g in groups if g["role"] == "main" and not g["estimated"])
+    measured = sum(1 for g in groups if g["role"] == "main" and not g["estimated"] and g.get("part") != "finish")
     summary = f"{counts['frames_with_boxes']} コマで {counts['boxes_checked']} 個の枠を照合、重なり {len(groups)} 件"
     if groups:
         summary += f"（うち実測の主役の顔 {measured} 件）"
     status = "fail" if measured else "warn" if problems else "pass"
     report = {"schema_version": REPORT_SCHEMA, "layers": str(layers_path), "layers_sha256": sha256(layers_path),
-              "alpha": opts["alpha"], "roles": opts["roles"], **counts, "overlaps": groups}
+              "alpha": opts["alpha"], "roles": opts["roles"], **({"finish": True} if opts.get("finish") else {}), **counts, "overlaps": groups}
     return result(name, status, summary, problems), report

@@ -29,7 +29,7 @@ from PIL import Image, ImageDraw
 
 from ..creation import demo_directory
 from ..io import PipelineError, atomic_json
-from . import SCHEMA_VERSION
+from . import SCHEMA_V06
 
 SUPER = 2                 # 基準画像は出力の 2 倍（zoom しても拡大にならない）
 SEED = 7
@@ -257,7 +257,7 @@ def _look(duration):
 def _spec(width, height, duration, fps, look=False):
     intro = round(min(1.0, duration / 4), 3)
     spec = {
-        "schema_version": SCHEMA_VERSION,
+        "schema_version": SCHEMA_V06,        # 0.7 の項目を使わない見本なので、版を上げない（出力の金型を保つ）
         "output": {"width": width, "height": height, "fps": fps, "crf": 18},
         "duration_s": duration,
         "seed": SEED,

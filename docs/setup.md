@@ -87,7 +87,7 @@ uv run --no-sync mv verify projects/demo
 ```
 
 初回描画で Chrome Headless Shell を取得します。`ORPHEUS_BROWSER` で既存のブラウザーを指定できます。
-ffprobe は PATH 上のもの、なければ Remotion 同梱版を使います。`ORPHEUS_FFPROBE` でも指定できます。
+ffprobe は要りません（動画の検査も FFmpeg だけで行います）。ffprobe の結果で確かめたいときだけ、`ORPHEUS_FFPROBE` に実体を指定します。
 
 保存先は `projects/demo/runs/<run_id>/` です。`video.mp4` を再生し、検証結果の `current_inputs_match` で描画後に入力が変わっていないか確認します。
 失敗した描画の記録は、直前に成功した実行と区別されます。
@@ -103,7 +103,7 @@ uv run --no-sync ty check --error-on-warning
 uv run --no-sync orpheus validate
 uv run --no-sync pytest -q -rs -m "not blender"
 corepack pnpm typecheck
-corepack pnpm test
+corepack pnpm test                     # 画面（HTML）だけのテストは node --test tests/ui/*.test.mjs（インストール不要）
 ```
 
 - `-rs` でスキップの理由を確認します。Blender と VRM Add-on が必要なテストは `pytest -m blender` で選択し、CI の専用ジョブで実行します。

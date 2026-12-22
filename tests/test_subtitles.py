@@ -423,3 +423,28 @@ def test_cli_writes_the_files_and_a_summary(tmp_path):
     assert "line:8% position:50% align:center" in (tmp_path / "cli" / "lines.vtt").read_text(encoding="utf-8")
     code, _, err = run_cli("export", "subtitles", source, "--out", tmp_path / "cli", "--formats", "srt,ass")
     assert code == 1 and "--formats" in err
+
+
+# ---- 拡張 LRC・offset・別のパート ---------------------------------------------------------------
+
+def test_enhanced_lrc_tags_and_offset_do_not_reach_the_captions(tmp_path):
+    source = tmp_path / "a.lrc"
+    source.write_text("[offset:+200]\n[00:01.20]<00:01.20>one <00:01.60>two<00:02.20>\n[00:04.20]\n", encoding="utf-8")
+    result = subtitles.export(source, tmp_path / "out", formats=("srt",), lead=0, tail=0)
+    assert (tmp_path / "out/a.srt").read_text(encoding="utf-8") == "1\n00:00:01,000 --> 00:00:04,000\none two\n"
+    assert any("offset" in warning for warning in result["warnings"])
+
+
+def test_parts_may_overlap_but_one_part_may_not(tmp_path):
+    rows = [{"text": "main", "start": 1, "end": 4, "track": "a"}, {"text": "second", "start": 1, "end": 3, "track": "b"},
+            {"text": "next", "start": 3.5, "end": 5, "track": "a"}]
+    source = tmp_path / "duet.json"
+    atomic_json(source, rows)
+    subtitles.export(source, tmp_path / "out", formats=("srt",), lead=0, tail=0)
+    text = (tmp_path / "out/duet.srt").read_text(encoding="utf-8")
+    assert "00:00:01,000 --> 00:00:03,500\nmain" in text and "00:00:01,000 --> 00:00:03,000\nsecond" in text
+    with pytest.raises(PipelineError, match="別のパート"):
+        subtitles.export(source, tmp_path / "lrc", formats=("lrc",))
+    atomic_json(source, [{**row, "track": "a"} for row in rows])
+    with pytest.raises(PipelineError, match="歌い出しが同じ"):
+        subtitles.export(source, tmp_path / "same", formats=("srt",))

@@ -14,8 +14,9 @@ from types import SimpleNamespace
 import jsonschema
 import numpy as np
 
+from ..fx import grading
 from ..fx import spec as fxspec
-from ..io import PipelineError, read_json_file, sha256, spec_error, spec_version
+from ..io import PipelineError, read_json_file, safe_path, sha256, spec_error, spec_version
 from . import frame_records
 
 SCHEMA_VERSION = "dance-finish/0.1"
@@ -48,6 +49,7 @@ def parse_spec(raw, base_dir, path=None, digest=""):
     if errors:
         raise spec_error("ダンスの仕上げ", "dance finish spec", errors, path=path)
     data = normalize(raw)
+    grading.pin(data["look"], lambda rel: safe_path(Path(base_dir).resolve(), rel))
     warnings = fxspec.look_warnings(data["look"])
     spec = fxspec.Spec(data=data, base_dir=Path(base_dir).resolve(), path=path, sha256=digest, warnings=tuple(warnings))
     spec.resolve(data["frames"])
@@ -172,7 +174,8 @@ def render_run(spec_path, out=None, force=False, progress=None, quiet=False):
     from ..fx import probe
     from ..fx import render as fxrender
     from ..fx import runs as fxruns
-    from . import VARIANT, fingerprint
+    from ..fx.codeprint import drawing
+    from . import VARIANT
     from .passes import audio_plan
     from .runs import _meter
 
@@ -202,7 +205,7 @@ def render_run(spec_path, out=None, force=False, progress=None, quiet=False):
         assets["audio"] = {"path": data["audio"]["path"], "sha256": sha256(audio_path)}
     libraries = fxrender.library_versions()
     key = fxruns.content_key_for("dance-finish", {"spec": data, "assets": {r: a["sha256"] for r, a in assets.items()},
-                                                  "engine": fingerprint(), "libraries": libraries})
+                                                  "engine": drawing("dance-passes"), "libraries": libraries})
     out = (Path(out) if out else default_out(spec)).resolve()
     n_frames = len(files)
     with fxruns.Session(out, key, "dance-finish", "render.log", say=say, tag="[dance]", force=force) as session:
@@ -220,7 +223,7 @@ def render_run(spec_path, out=None, force=False, progress=None, quiet=False):
                     "fade_frames": sum(1 for T in Ts if track and track[T]["fade"] != 1.0)})
         run.save()
         run.log(f"finish start key={key} frames={n_frames} size={width}x{height} lights={data['lights'] is not None}")
-        look = fxlook.prepare(data["look"], size, fps) if data["look"] is not None else None
+        look = fxlook.prepare(data["look"], size, fps, spec.resolve) if data["look"] is not None else None
         frames_dir = run.dir / "frames" if data["output"]["frames"] else None
         if frames_dir is not None:
             frames_dir.mkdir()

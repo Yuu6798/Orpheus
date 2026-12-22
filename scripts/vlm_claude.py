@@ -6,32 +6,40 @@
 - **送信する**: 設定（--vlm の JSON）には必ず `"sends_data": true` を書く。Orpheus は `--allow-send` が無いと、このプログラムを呼ばない。
 - **Orpheus の依存ではない**: anthropic の SDK を入れた別の Python で動かす（`pip install anthropic`）。鍵は ANTHROPIC_API_KEY など
   SDK の既定の探し方で読む。鍵をファイルや設定に書かない。
-- **費用がかかる**: 1 回の依頼で、設定画とコマ（既定で最大 24 枚）を batch_size 枚ずつ送る。設定画は毎回送るが、キャッシュに載せる。
+- **費用がかかる**: 1 回の依頼で、設定画とコマ（既定で最大 24 枚）を batch_size 枚ずつ送る。設定画は毎回送るが、API のキャッシュに載せる。
+  回数・トークン・費用の上限と台帳（--max-calls・--max-tokens・--max-cost と --prices・--ledger・--budget）は docs/external-api.md、
+  手元の返答のキャッシュ（--cache）は vlm_common.py の説明。
 - **推定**: 返答は Claude の見立てで、Orpheus は推定（estimated）として扱い、合否に使わない。
-- 拒否（stop_reason: refusal）・出力の打ち切り・API の失敗で見られなかったコマは、空の指摘にせず x_unreviewed に理由つきで残す。
+- 拒否（stop_reason: refusal）・出力の打ち切り・API の失敗・上限で見られなかったコマは、空の指摘にせず x_unreviewed に理由つきで残す。
   1 枚も見られなければ終了コード 1。
-- **未検証**: このリポジトリの開発環境では API を呼んでいない（鍵が無く、送信もしない）。偽の client で依頼の組み立てと返答の整え方だけを
-  テストした（tests/test_inspect.py）。
+- **確かめた範囲**: 実際の API での確認の記録は docs/inspect.md（VLM の節）。上限・送り直し・手元のキャッシュ・--boxes は、偽の client での確認だけ。
 
-    python scripts/vlm_claude.py --request REQ --output OUT [--model ID] [--effort high] [--batch-size 6] [--dry-run]
+    python scripts/vlm_claude.py --request REQ --output OUT [--model ID] [--effort high] [--batch-size 6] [--boxes normalized|pixels]
+        [--cache DIR] [--retries 2] [--max-calls N] [--max-tokens N] [--max-cost X --prices FILE] [--ledger FILE --budget NAME] [--dry-run]
 
---model を書かなければ DEFAULT_MODEL（下の定数）を使う。
+--model を書かなければ DEFAULT_MODEL（下の定数）を使う。ほかに claude-sonnet-5-5・claude-haiku-5-5 など、API が受けるモデルの ID をそのまま書ける
+（claude-haiku-5-5 にはサーバー側の代わりのモデルが無いので、fallbacks を付けずに送る）。
+--boxes pixels は、場所を画素で答えてもらい、こちらで 0..1 に直す（Claude の公式の説明では、割合より画素の方が正確。依頼の文が変わるので既定は従来のまま）。
 
 設定の例（パスは置き換える）:
     {"tool": "claude", "version": "anthropic SDK の版", "sends_data": true, "timeout_s": 1800,
      "argv": ["/abs/venv/bin/python", "/abs/Orpheus/scripts/vlm_claude.py", "--request", "{request}", "--output", "{output}"]}
 """
 import argparse
-import base64
-import hashlib
-import json
+import math
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import vlm_common as common  # noqa: E402
+from vlm_common import CATEGORIES, clean_box, normalize, total_usage  # noqa: E402, F401  （以前からの名前）
 
 DEFAULT_MODEL = "claude-opus-5-5"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MAX_TOKENS = 16000
-CATEGORIES = ("shape", "motion", "costume", "continuity", "other")
+VISUAL_TOKENS = 4784        # この枚数分を超える画像は API 側で縮められ、画素の場所がずれる（4.7 以降のモデル）
+PIXELS = {"ja": "box は、その画像の左上を原点とした画素の [x0, y0, x1, y1] で書く（割合では書かない。上の指示より、こちらに従う）。",
+          "en": "Give box in absolute pixels [x0, y0, x1, y1] of that image, origin at the top left (not normalized; this overrides the instruction above)."}
 
 
 def api_schema(frame_ids):
@@ -52,8 +60,7 @@ def api_schema(frame_ids):
 
 
 def _image(path):
-    media = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
-    data = base64.standard_b64encode(path.read_bytes()).decode("ascii")
+    media, data = common.encoded(path)
     return {"type": "image", "source": {"type": "base64", "media_type": media, "data": data}}
 
 
@@ -72,43 +79,20 @@ def system_prompt(request):
 
 def batches(request, packet, size):
     """[(コマの id の列, user の content)]。設定画を先に置いてキャッシュの印を付け（全バッチで同じ前置き）、続けてコマを並べる。"""
-    frames = request["frames"]
     head = []
     for index, ref in enumerate(request["reference"]):
-        head.append({"type": "text", "text": f"設定画 {index + 1}（{ref.get('view') or '向き不明'}・{ref['path']}）:"})
+        head.append({"type": "text", "text": common.reference_label(index, ref)})
         head.append(_image(packet / ref["file"]))
     if head:
         head[-1] = {**head[-1], "cache_control": {"type": "ephemeral"}}
     out = []
-    for start in range(0, len(frames), size):
-        chunk = frames[start:start + size]
+    for chunk in common.chunks(request["frames"], size):
         content = list(head)
         for item in chunk:
-            seconds = f"{item['t']:.3f} 秒" if item.get("t") is not None else "静止画"
-            content.append({"type": "text", "text": f"frame_id: {item['id']}（クリップ {item['clip']}・コマ {item['frame']}・{seconds}）"})
+            content.append({"type": "text", "text": common.label(item)})
             content.append(_image(packet / item["file"]))
-        content.append({"type": "text", "text": "上のコマのうち、不自然な所があるものだけを findings に書いてください。無ければ空の配列。"})
+        content.append({"type": "text", "text": common.ASK})
         out.append(([item["id"] for item in chunk], content))
-    return out
-
-
-def clean_box(box):
-    """[x0, y0, x1, y1] を 0..1 に収め、幅か高さが無ければ None。"""
-    if not isinstance(box, list) or len(box) != 4 or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in box):
-        return None
-    x0, y0, x1, y1 = (min(1.0, max(0.0, float(v))) for v in box)
-    return [x0, y0, x1, y1] if x0 < x1 and y0 < y1 else None
-
-
-def normalize(findings, frame_ids):
-    """返答の指摘を確かめて整える（依頼に無い id・知らない分類・空の説明は捨てる）。"""
-    out = []
-    for item in findings:
-        if not isinstance(item, dict) or item.get("frame_id") not in frame_ids or item.get("category") not in CATEGORIES:
-            continue
-        text = str(item.get("description") or "").strip()[:800]
-        if text:
-            out.append({"frame_id": item["frame_id"], "category": item["category"], "description": text, "box": clean_box(item.get("box"))})
     return out
 
 
@@ -138,91 +122,100 @@ def _usage(message):
     return {field: int(getattr(usage, field, 0) or 0) for field in USAGE_FIELDS}
 
 
-def total_usage(log):
-    """バッチの記録のトークン数の合計（拒否・打ち切りのバッチも課金されるので数える）。どのバッチにも無ければ None。"""
-    found = [record["usage"] for record in log if record.get("usage")]
-    return {field: sum(usage[field] for usage in found) for field in USAGE_FIELDS} if found else None
+def _sizes(request, packet):
+    """コマの id → (幅, 高さ)。API 側で縮められる大きさなら止める（画素の場所がずれるため）。"""
+    from PIL import Image
+
+    out = {}
+    for item in request["frames"]:
+        with Image.open(packet / item["file"]) as picture:
+            width, height = out[item["id"]] = picture.size
+        if math.ceil(width / 28) * math.ceil(height / 28) > VISUAL_TOKENS or max(width, height) > 2576:
+            raise ValueError("--boxes pixels では、API 側で縮められる大きさの画像は使えません。設定の vlm.max_side を小さくしてください")
+    return out
 
 
-def review(client, request, packet, model, effort, size, say=print, errors=None):
+def review(client, request, packet, model, effort, size, say=print, errors=None, session=None, boxes="normalized"):
     """全バッチを送って (指摘, 見られなかったコマ, バッチの記録, 応えたモデル) を返す。client は anthropic.Anthropic と同じ形。"""
     status_error, connection_error = errors or _api_errors()
-    findings, unreviewed, log, served = [], [], [], None
-    system = system_prompt(request)
+    settings = request_settings(request, model, effort, boxes)
+
+    def send(content):
+        try:
+            message = client.beta.messages.create(messages=[{"role": "user", "content": content}], **settings)
+        except status_error as error:
+            status = getattr(error, "status_code", None) or 0
+            return {"error": f"HTTP {status or '?'}: {getattr(error, 'message', error)}"[:400], "state": common.refused(status), "resend": common.resend(status),
+                    "headers": getattr(getattr(error, "response", None), "headers", None)}
+        except connection_error as error:            # つながらなかったときだけ送り直す（送った後に切れたものは、受け付けられたか分からない）
+            unsent = type(error.__cause__).__name__ in ("ConnectError", "ConnectTimeout")
+            return {"error": f"接続できません: {error}"[:400], "state": "refused" if unsent else "unknown", "resend": unsent}
+        reply = {"model": message.model, "stop_reason": message.stop_reason, "request_id": getattr(message, "_request_id", None), "usage": _usage(message),
+                 "text": _text(message)}
+        if message.stop_reason == "refusal":
+            reply["error"] = f"拒否されました（{getattr(getattr(message, 'stop_details', None), 'category', None)}）"
+        elif message.stop_reason == "max_tokens":
+            reply["error"] = "出力が max_tokens で打ち切られました"
+        elif reply["text"] is None:
+            reply["error"] = "返答に文章がありません"
+        return reply
+
+    sizes = _sizes(request, packet) if boxes == "pixels" else {}
+
+    def convert(item):
+        width, height = sizes.get(item.get("frame_id"), (1, 1))
+        box = item.get("box")
+        return {**item, "box": [v / side for v, side in zip(box, (width, height) * 2)] if isinstance(box, list) and len(box) == 4 else None}
+
+    return common.review(batches(request, packet, size), send, identity(settings), session or common.Session("vlm_claude", model),
+                         lambda text: say(f"[vlm_claude] {text}"), convert if sizes else None)
+
+
+def identity(settings):
+    """手元のキャッシュの鍵にする設定。コマの id の列挙は除く（ほかのバッチのコマが増えただけで、送り直さないように）。"""
+    return {**settings, "output_config": {**settings["output_config"], "format": api_schema([])}}
+
+
+def request_settings(request, model, effort, boxes="normalized"):
+    """どのバッチでも同じ、messages 以外の中身。"""
     # 返答の形はどのバッチでも同じにする（列挙は依頼の全コマ）。バッチごとに変えると、設定画の前置きのキャッシュが毎回外れた
     # （実際の API で、3 バッチとも書き込みだけで読み出しが 0 だった。2026-11-07）。バッチの外のコマの指摘は normalize で捨てる
-    output_config = {"effort": effort, "format": {"type": "json_schema", "schema": api_schema([item["id"] for item in request["frames"]])}}
-    for number, (ids, content) in enumerate(batches(request, packet, size), start=1):
-        record = {"batch": number, "frames": ids}
-        try:
-            message = client.beta.messages.create(
-                model=model, max_tokens=MAX_TOKENS, betas=[FALLBACK_BETA], fallbacks="default",
-                system=system, messages=[{"role": "user", "content": content}],
-                output_config=output_config)
-        except status_error as error:
-            record.update(error=f"HTTP {getattr(error, 'status_code', '?')}: {getattr(error, 'message', error)}"[:400])
-        except connection_error as error:
-            record.update(error=f"接続できません: {error}"[:400])
-        else:
-            served = message.model
-            record.update(model=message.model, stop_reason=message.stop_reason, request_id=getattr(message, "_request_id", None),
-                          usage=_usage(message))
-            text = _text(message)
-            if message.stop_reason == "refusal":
-                details = getattr(message, "stop_details", None)
-                record.update(error=f"拒否されました（{getattr(details, 'category', None)}）")
-            elif message.stop_reason == "max_tokens":
-                record.update(error="出力が max_tokens で打ち切られました")
-            elif text is None:
-                record.update(error="返答に文章がありません")
-            else:
-                try:
-                    findings += normalize(json.loads(text).get("findings", []), set(ids))
-                except (ValueError, AttributeError) as error:
-                    record.update(error=f"返答の JSON を読めません: {error}"[:400])
-        if record.get("error"):
-            unreviewed += [{"frame_id": frame, "reason": record["error"]} for frame in ids]
-        say(f"[vlm_claude] バッチ {number}: {len(ids)} 枚 {record.get('error') or 'ok'}")
-        log.append(record)
-    return findings, unreviewed, log, served
+    schema = api_schema([item["id"] for item in request["frames"]])
+    system = system_prompt(request)
+    if boxes == "pixels":
+        system += "\n\n" + PIXELS.get(request.get("language"), PIXELS["en"])
+    settings = {"model": model, "max_tokens": MAX_TOKENS, "system": system,
+                "output_config": {"effort": effort, "format": {"type": "json_schema", "schema": schema}}}
+    if "haiku" not in model:                         # Haiku には、拒否のときにサーバー側で代わるモデルが無い
+        settings.update(betas=[FALLBACK_BETA], fallbacks="default")
+    return settings
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Claude で生成動画のコマを見て、inspect-vlm-response/0.1 を書く（送信する）")
-    parser.add_argument("--request", required=True, type=Path)
-    parser.add_argument("--output", required=True, type=Path)
+    common.add_arguments(parser)
     parser.add_argument("--model", default=DEFAULT_MODEL)
     parser.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
-    parser.add_argument("--batch-size", type=int, default=6)
-    parser.add_argument("--dry-run", action="store_true", help="送らずに、バッチの数と画像の枚数だけを表示する")
+    parser.add_argument("--boxes", default="normalized", choices=["normalized", "pixels"], help="場所の答え方。pixels は画素で答えてもらい 0..1 に直す")
     args = parser.parse_args(argv)
-    raw = args.request.read_bytes()
-    request = json.loads(raw.decode("utf-8"))
+    request, sha = common.load_request(args.request)
     packet = args.request.parent
-    if args.batch_size < 1:
-        parser.error("--batch-size は 1 以上にしてください")
-    planned = batches(request, packet, args.batch_size)
+    try:
+        session = common.Session.from_args("vlm_claude", args)
+        planned = batches(request, packet, args.batch_size)
+    except ValueError as error:
+        parser.error(str(error))
     if args.dry_run:
-        print(json.dumps({"batches": len(planned), "frames": len(request["frames"]), "references": len(request["reference"]),
-                          "model": args.model, "effort": args.effort}, ensure_ascii=False))
-        return 0
+        return common.dry_run(planned, request, identity(request_settings(request, args.model, args.effort, args.boxes)), session, model=args.model, effort=args.effort)
     try:
         import anthropic
     except ModuleNotFoundError:
         print("anthropic の SDK がありません。このプログラムを動かす Python に `pip install anthropic` してください", file=sys.stderr)
         return 2
-    client = anthropic.Anthropic(max_retries=4)
-    say = lambda message: print(message, file=sys.stderr)  # noqa: E731
-    findings, unreviewed, log, served = review(client, request, packet, args.model, args.effort, args.batch_size, say)
-    response = {"schema_version": "inspect-vlm-response/0.1",
-                "tool": {"name": "claude", "version": f"anthropic {anthropic.__version__}", "model": served or args.model},
-                "request_sha256": hashlib.sha256(raw).hexdigest(), "findings": findings,
-                "x_unreviewed": unreviewed, "x_batches": log, "x_usage": total_usage(log), "x_requested_model": args.model, "x_effort": args.effort}
-    args.output.write_text(json.dumps(response, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    if len(unreviewed) == len(request["frames"]) and request["frames"]:
-        print("どのコマも見られませんでした（x_batches の error を見てください）", file=sys.stderr)
-        return 1
-    return 0
+    client = anthropic.Anthropic(max_retries=0)      # 送り直しは台帳と上限に数えるため、vlm_common の側だけでする
+    result = review(client, request, packet, args.model, args.effort, args.batch_size, lambda text: print(text, file=sys.stderr), session=session, boxes=args.boxes)
+    return common.write_response(args.output, {"name": "claude", "version": f"anthropic {anthropic.__version__}", "model": result[3] or args.model}, sha, request,
+                                 result, session, x_requested_model=args.model, x_effort=args.effort)
 
 
 if __name__ == "__main__":

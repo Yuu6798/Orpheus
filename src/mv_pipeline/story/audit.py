@@ -6,7 +6,7 @@ from fractions import Fraction
 from ..fx.draft_input import MOVES
 from ..io import PipelineError
 from ..validate import require
-from . import brief, depictions, direction, lyric_evidence, music, planner
+from . import brief, clips, depictions, direction, lyric_evidence, music, planner, staging
 from .common import digest, ident, indexed, intact, integer, map_assets
 from .world import blob_path, closure
 
@@ -150,7 +150,7 @@ def check(ledger, board):
     # checks local to this invocation and emit any errors in shot order below.
     shot_assets = (shot.get("asset") for shot in shots.values())
     selected_ids = dict.fromkeys(
-        key for key in shot_assets if isinstance(key, str) and key in assets and assets[key]["kind"] == "image"
+        key for key in shot_assets if isinstance(key, str) and key in assets and clips.usable(assets[key])
     )
     files = dict(zip(selected_ids, map_assets(present, selected_ids), strict=True))
 
@@ -236,7 +236,7 @@ def check(ledger, board):
             ordinals[pid] += 1
         if shot.get("move") not in MOVES or (hi - lo < 2 and shot.get("move") != "hold"):
             note("error", "invalid_move")
-        if shot.get("fx") not in FX:
+        if shot.get("fx") not in (*FX, *staging.names(data)):
             note("error", "invalid_fx")
         for field, value in (("asset", fixed_asset), ("move", move), ("fx", fx)):
             if value is not None:
@@ -269,11 +269,14 @@ def check(ledger, board):
         primary = None
         if aid is None:
             note("unknown", "missing_image")
-        elif ident(aid) not in assets or assets[aid]["kind"] != "image":
+        elif ident(aid) not in assets or not clips.usable(assets[aid]):
             note("error", "unknown_image", asset=aid)
         else:
             primary = assets[aid]
             roots.insert(0, aid)
+            roots.extend(k for k in staging.dependencies(data, panel, aid, assets) if k not in roots)
+        if "clip" in shot:
+            clips.validate_shot(shot["clip"], primary, key, data)
         refs = closure(assets, roots)
         used[key] = (
             closure(assets, roots, proofs=True) if any(assets[ref].get("depictions") for ref in refs) else refs
@@ -287,6 +290,14 @@ def check(ledger, board):
         character_checks(note, world, entities, panel, primary, selected, ranges)
     if previous != n:
         add("error", "song_end", expected=n, actual=previous)
+    for key, row in clips.plan(board, assets).items():
+        shot = shots[key]
+
+        def clip_note(status, code, shot=shot, **kwargs):
+            position = {"shot": shot["id"], **{k: shot[k] for k in ("panel", "start", "end")}}
+            add(status, code, **position, **kwargs)
+
+        clips.inspect(clip_note, row, assets[row["asset"]])
     for frame in sorted(planner.mandatory(data) - (starts | {n})):
         add("error", "missing_boundary", frame=frame)
     for row in data.get("ranges", []):

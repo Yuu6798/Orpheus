@@ -3,7 +3,7 @@
 
     mv deliver join SEGMENT... --out MASTER.mp4 [--audio SONG.wav [--audio-start SEC] [--fade-in 0.02] [--fade-out 0.25]] [--force]
     mv deliver review-copy MASTER --out REVIEW.mp4 [--limit-bytes 28000000] [--target-bytes 27000000] [--threads 1] [--force]
-    mv deliver split MASTER --out DIR [--part-bytes 25000000] [--text-head BYTES] [--name NAME] [--title TITLE] [--force]
+    mv deliver split MASTER --out DIR [--part-bytes 25000000] [--text-head BYTES] [--name NAME] [--title TITLE] [--sh] [--force]
 
 join:
 
@@ -36,8 +36,9 @@ review-copy（確認用の小さい版。実制作の仕上げと同じ式）:
 split（受け渡しの片。実制作の受け渡しの道具と同じ形）:
 - 元データを確かめる（moov が mdat より前の faststart、映像の流れ）。--part-bytes（25,000,000）ごとに <NAME>.partNN へ切る。
 - join_master.bat（CP932・CRLF）: copy /b で片をつなぎ、certutil の SHA-256 を照合して【OK】／【NG】を出す。--title は bat の
-  見出しの行に入る（既定は NAME）。NAME は ASCII の英数字と ._- だけ（bat の文字コードと区切りに依らないように）。
-  bat の行が cmd の上限（8,191 字）を超える片の数になるときは、何も書く前に止める。
+  見出しの行に入る（既定は NAME）。NAME や見出しに CP932 の bat で扱えない字があるときと、bat の行が cmd の上限（8,191 字）を超える
+  片の数になるときは、UTF-8 で片を何行かに分けてつなぐ bat にする（deliver_scripts.py）。
+- --sh を付けると、macOS・Linux 用の join_master.sh も書く。
 - <NAME の _master より前>_parts_SHA256SUMS.txt（片と元データの sha256）。
 - 片を順につないだ sha256 が元データと同じかを、その場で確かめる（bat は実行しない）。記録は DIR の隣の <DIR の名前>.split.json
   （DIR を "." で渡しても、絶対パスにしてから名前と隣を決める）。片・bat・SHA256SUMS が元データと同じファイルになるなら、--force でも書かない。
@@ -57,7 +58,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import TypedDict
 
-from . import media, process
+from . import deliver_scripts, locks, media, process
 from .fx import probe
 from .io import PipelineError, atomic_json, read_json, run_captured, sha256
 from .io import same_file as _same_file  # 以前の名前
@@ -424,24 +425,66 @@ def _ssim(review, master):
     return float(found.group(1)) if found else None
 
 
+OWNER = "owner.json"
+
+
 def _publishing_dir(out):
     # 同じ出力を同時に差し替えない。長いファイル名をそのまま伸ばさない。
     key = hashlib.sha256(os.fsencode(out.name.casefold())).hexdigest()[:24]
     return out.parent / f".deliver-{key}.pending"
 
 
+def _recover(pending, out, record_path, entry):
+    """途中で止まった保存の残りを片付けて True。決められなければ何も変えずに False。
+
+    呼ぶ側が output_lock を持つので、同じ PC の同じロックを使う保存は動いていない。残した側がそれと同じと分かるときだけ直す。
+    """
+    try:
+        if read_json(pending / OWNER) != locks.output_domain():
+            return False
+        previous = pending / "previous.json"
+        if previous.is_file():
+            if not os.path.lexists(record_path):
+                os.replace(previous, record_path)                  # 前の記録をよけた直後に止まった
+            else:
+                current = sha256(out) if out.is_file() else None
+                if current is not None and current == read_json(record_path)[entry]["sha256"]:
+                    previous.unlink()                              # 動画も記録も新しいものに替わっていた
+                elif current is not None and current == read_json(previous)[entry]["sha256"]:
+                    os.replace(previous, record_path)              # 記録だけが新しくなっていた
+                else:
+                    return False
+        (pending / OWNER).unlink()
+        pending.rmdir()
+    except (OSError, PipelineError, ValueError, KeyError, TypeError):
+        return False
+    print(f"{out.name} の前の保存が途中で止まっていたので、残りを片付けて続けます。", file=sys.stderr)
+    return True
+
+
 def _publish(produced, out, force, record_path, record, entry):
     """検査と記録の作成を先に終え、動画は最後の 1 操作で置き換える。"""
+    with locks.output_lock(out):
+        return _publish_locked(produced, out, force, record_path, record, entry)
+
+
+def _publish_locked(produced, out, force, record_path, record, entry):
     dest = record[entry]
     pending = _publishing_dir(out)
     try:
-        pending.mkdir()
+        try:
+            pending.mkdir()
+        except FileExistsError:
+            if not _recover(pending, out, record_path, entry):
+                raise
+            pending.mkdir()
     except FileExistsError as exc:
         raise PipelineError(
             f"{out.name} は保存中か、前の保存が途中で止まりました。"
             f"処理中なら終了を待ってください。中断後は動画・記録と {pending} を保管し、別名で保存してください。"
         ) from exc
     try:
+        atomic_json(pending / OWNER, locks.output_domain())
         if os.path.lexists(record_path) and not (record_path.is_file() or record_path.is_symlink()):
             raise PipelineError(f"記録の保存先がファイルではありません。{record_path}")
         if out.is_file():
@@ -484,7 +527,9 @@ def _publish(produced, out, force, record_path, record, entry):
     finally:
         # 復元に失敗したときは、前の記録ごと残す。内容のある場所を削除しない。
         try:
-            pending.rmdir()
+            if not (pending / "previous.json").exists():
+                (pending / OWNER).unlink(missing_ok=True)
+                pending.rmdir()
         except OSError:
             pass
 
@@ -591,13 +636,21 @@ def _write_new(path, data):
             os.unlink(temporary)
 
 
+def _fits_cp932(text):
+    try:
+        text.encode("cp932")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _sums_name(name):
     """片の SHA256SUMS の名前（実制作と同じく、NAME の _master より前。_master が無ければ拡張子の前）。"""
     stem = name.rsplit("_master", 1)[0] if "_master" in name else Path(name).stem
     return f"{stem}_parts_SHA256SUMS.txt"
 
 
-def split(master, out_dir, part_bytes=PART_BYTES, name=None, title=None, force=False, text_head=0):
+def split(master, out_dir, part_bytes=PART_BYTES, name=None, title=None, force=False, text_head=0, *, sh=False):
     """元データを片に切り、結合の bat と SHA256SUMS を書いて、結果の辞書を返す。
     text_head > 0 なら、先頭 text_head バイトを certutil の形の base64 のテキストの片（<NAME>.part00.b64）にし、
     残りを part_bytes ごとの片（<NAME>.part01 …）にする（受け渡しの経路が MP4 の頭を書き換えても、つなげるように）。"""
@@ -605,16 +658,14 @@ def split(master, out_dir, part_bytes=PART_BYTES, name=None, title=None, force=F
     if not master.is_file():
         raise PipelineError(f"元データが見つかりません: {master}")
     name = name or master.name
-    if not _NAME.fullmatch(name) or name in (".", ".."):
-        raise PipelineError(f"--name は ASCII の英数字と . _ - だけにしてください（結合の bat で使うため）: {name!r}")
+    problem = deliver_scripts.name_problem(name)
+    if problem:
+        raise PipelineError(f"--name を変えてください（結合のスクリプトで使うため）: {name!r} は{problem}")
     title = title if title is not None else name
     bad = sorted(set(title) & _TITLE_BAD)
     if bad:
         raise PipelineError(f"--title に bat で使えない字 {' '.join(repr(c) for c in bad)} があります")
-    try:
-        title.encode("cp932")
-    except UnicodeEncodeError as error:
-        raise PipelineError(f"--title の {title[error.start:error.end]!r} は CP932（bat の文字コード）で書けません") from error
+    encoding = "cp932" if _NAME.fullmatch(name) and _fits_cp932(title) else "utf-8"
     if part_bytes < 1:
         raise PipelineError(f"--part-bytes は 1 以上にしてください: {part_bytes}")
     if text_head < 0:
@@ -641,11 +692,13 @@ def split(master, out_dir, part_bytes=PART_BYTES, name=None, title=None, force=F
         pieces = parts
         bat = BAT.format(title=title, nbytes=total, parts=" ".join(parts), plus=" + ".join(parts), name=name, sha=digest)
     longest = max(len(line) for line in bat.splitlines())
-    if longest > CMD_LINE_LIMIT:            # 片の名前を 1 行の for と copy に並べるので、片が多いと cmd が読めない行になる
-        raise PipelineError(f"結合の bat の行が {longest:,} 字になり、Windows の cmd の上限 {CMD_LINE_LIMIT:,} 字を超えます（片 {count} 本）。"
-                            "--part-bytes を大きくするか、--name を短くしてください")
-    bat_bytes = bat.replace("\n", "\r\n").encode("cp932")
-    targets = [out_dir / p for p in pieces] + [out_dir / "join_master.bat", out_dir / _sums_name(name)]
+    if longest > CMD_LINE_LIMIT or encoding == "utf-8":   # 上の雛形は片の名前を 1 行に並べるので、片が多いと cmd が読めない行になる
+        encoding = "utf-8"
+        bat = deliver_scripts.long_bat(title, total, pieces, parts, name, digest)
+    scripts = {"join_master.bat": bat.replace("\n", "\r\n").encode(encoding)}
+    if sh:
+        scripts["join_master.sh"] = deliver_scripts.posix_sh(title, total, pieces, parts, name, digest).encode("utf-8")
+    targets = [out_dir / p for p in pieces] + [out_dir / p for p in scripts] + [out_dir / _sums_name(name)]
     record_path = folder.parent / f"{folder.name}.split.json"
     if any(_same_file(target) == _same_file(master) for target in targets + [record_path]):     # 置き換えると元データが消える
         raise PipelineError(f"片・bat・SHA256SUMS・記録の名前が元データ {master.name} と同じになります。--name か --out を変えてください"
@@ -668,7 +721,8 @@ def split(master, out_dir, part_bytes=PART_BYTES, name=None, title=None, force=F
             target = out_dir / part
             _write_new(target, data)
             records.append({"name": part, "bytes": len(data), "sha256": sha256(target)})
-    _write_new(out_dir / "join_master.bat", bat_bytes)
+    for script, content in scripts.items():
+        _write_new(out_dir / script, content)
     sums = "".join(f"{r['sha256']}  {r['name']}\n" for r in records) + f"{digest}  {name}\n"
     sums_path = out_dir / _sums_name(name)
     _write_new(sums_path, sums.encode("utf-8"))
@@ -687,14 +741,16 @@ def split(master, out_dir, part_bytes=PART_BYTES, name=None, title=None, force=F
               "master": {"path": str(master), "name": name, "bytes": total, "sha256": digest, "top_boxes": boxes,
                          "video": streams["video"], "audio": streams["audio"]},
               "part_bytes": part_bytes, "parts": records,
-              "bat": {"name": "join_master.bat", "encoding": "cp932", "newline": "CRLF", "sha256": sha256(out_dir / "join_master.bat")},
+              "bat": {"name": "join_master.bat", "encoding": encoding, "newline": "CRLF", "sha256": sha256(out_dir / "join_master.bat")},
               "sums": {"name": sums_path.name, "sha256": sha256(sums_path)},
               "join_check": {"ok": ok, "joined_sha256": joined.hexdigest(), "how": "片を順につないで sha256 を数えた（bat は実行していない）"}}
+    if sh:
+        record["sh"] = {"name": "join_master.sh", "encoding": "utf-8", "newline": "LF", "sha256": sha256(out_dir / "join_master.sh")}
     if head_bytes:
         record["text_head"] = {"bytes": head_bytes, "piece": pieces[0], "decoded_name": parts[0],
                                "format": "certutil -encode の形（-----BEGIN CERTIFICATE----- の行・64 字ごとの改行・CRLF・-----END CERTIFICATE----- の行）",
                                "how": "bat が certutil -f -decode で先頭の片を戻してからつなぎ、つないだ後に戻した片を消す"}
     atomic_json(record_path, record)
     return {"dir": str(out_dir), "parts": [r["name"] for r in records], "part_bytes": part_bytes, "text_head": head_bytes,
-            "bat": str(out_dir / "join_master.bat"),
+            "bat": str(out_dir / "join_master.bat"), **({"sh": str(out_dir / "join_master.sh")} if sh else {}),
             "sums": str(sums_path), "master_sha256": digest, "join_check": ok, "record": str(record_path)}
