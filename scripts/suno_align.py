@@ -14,7 +14,7 @@ import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lyric_match import THRESHOLD, match_rows, split_words  # noqa: E402
+from lyric_match import THRESHOLD, loose_words, match_rows, split_words  # noqa: E402
 
 TOOL = "suno-lyrics-alignment"
 DEFAULT_VERSION = "not reported by Suno"
@@ -143,8 +143,9 @@ def fuzzy(lyrics, words, offset_s, duration_s, threshold=THRESHOLD):
         if found["source"] != "unknown":
             first, last = order[found["first"]], order[found["last"]]
             start, end = seconds(words[first].get("start_s")), seconds(words[last].get("end_s"))
-            line = {"text": text, "start_s": start, "end_s": end,
-                    "parts": [(order[k], part) for part, k in split_words(text, found["links"])]}
+            parts = split_words(text, found["links"])
+            line = {"text": text, "start_s": start, "end_s": end, "loose": loose_words(parts, units, found),
+                    "parts": [(order[k], part) for part, k in parts]}
             if start is None or end is None or not start < end:
                 found["reason"] = "行の頭か終わりの語に使える秒がない"
             elif not inside(line, offset_s, duration_s):
@@ -214,7 +215,8 @@ def word_lines(rows, chosen, words, offset_s, *, word_ends=False):
             if word_ends:
                 for word, (k, _) in zip(item["words"], line["parts"]):
                     word["end"] = shift(seconds(words[k].get("end_s")))
-            item["interpolated_words"] = [i for i, (k, _) in enumerate(line["parts"]) if words[k].get("success") is not True]
+            item["interpolated_words"] = [i for i, (k, _) in enumerate(line["parts"])
+                                          if words[k].get("success") is not True or i in line.get("loose", ())]
             if "reason" in row:
                 item["reason"] = row["reason"]
         out.append(item)

@@ -13,7 +13,8 @@
 「枠は画面の 1/3」と置く。ます目の平均で見るので、ます目より細かい模様の点滅は薄まる。動く明るい物も、面積と回数が足りれば明滅に数える。
 
 ここで決めた約束（定義には無い）:
-- 同時 = CONCURRENT_S 秒の間に起きた同じ向きの変化。
+- 同時 = CONCURRENT_S 秒の間に起きた同じ向きの変化。枠の変化を 1 つ数えたら、それまでのますの変化は使い終わったものとし、続く同じ向きの変化は
+  その続きとみなす（1 コマだけの点滅の上がりと下がりを、高い fps で何度も数えない）。
 - ます目の変化は、直前の極値から数えるしきい値つきのジグザグ（flashes.find_changes と同じ考え方）。
 - R・G・B は線形に戻した値。R+G+B が NEUTRAL_SUM より小さい、ほとんど黒のますは、色を持たない（赤ではない・白と同じ色度）とみなす。
 """
@@ -121,18 +122,22 @@ def count(first, second, fps, limit):
     ny, nx = first.shape[1:]
     size = ny // FIELD_PARTS, nx // FIELD_PARTS
     concurrent = max(1, int(round(fps * CONCURRENT_S)))
-    shares = [_field_share(_recent(mask, concurrent), size) for mask in (first, second)]
-    peak = max(float(share.max()) for share in shares)
-    hits = [share > AREA_SHARE for share in shares]
+    # hits[向き][n - 1]: 直前の n コマに変化したますの面積が足りるか。前に数えた変化より後のコマだけを見るために、n ごとに作る
+    hits, peak = ([], []), 0.0
+    for kept, mask in zip(hits, (first, second)):
+        for frames in range(1, concurrent + 1):
+            share = _field_share(_recent(mask, frames), size)
+            kept.append(share > AREA_SHARE)
+        peak = max(peak, float(share.max()))
     span = fps                                               # 1 秒のコマ数
     best = {"flashes": 0, "start_frame": None, "box": None, "pairs": []}
     over = 0
-    for y, x in zip(*np.nonzero(hits[0].any(axis=0) & hits[1].any(axis=0))):
+    for y, x in zip(*np.nonzero(hits[0][-1].any(axis=0) & hits[1][-1].any(axis=0))):
         events, last = [], None
-        for t in np.nonzero(hits[0][:, y, x] | hits[1][:, y, x])[0]:
-            a, b = hits[0][t, y, x], hits[1][t, y, x]
-            kind = (1 if last != 1 else 2) if a and b else 1 if a else 2
-            if kind != last:
+        for t in np.nonzero(hits[0][-1][:, y, x] | hits[1][-1][:, y, x])[0]:
+            back = min(concurrent, t - events[-1]) if events else concurrent
+            kind = next((k for k in (1, 2) if k != last and hits[k - 1][back - 1][t, y, x]), None)
+            if kind is not None:
                 events.append(int(t))
                 last = kind
         top, at, stop = 0, 0, 0

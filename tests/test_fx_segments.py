@@ -54,6 +54,22 @@ def test_reused_and_parallel_timelines_equal_one_pass(shots, tmp_path):
     assert _segments(sequence.render_run(shots, tmp_path / "parts", reuse_shots=True))["drawn"] == 2
 
 
+def test_a_folder_of_material_named_segments_is_left_alone(shots, tmp_path):
+    out = tmp_path / "parts"
+    (out / "segments").mkdir(parents=True)
+    material = [out / "segments" / name for name in ("scene01.mkv", "scene01.json")]
+    for path in material:
+        path.write_bytes(b"material")
+    sequence.render_run(shots, out, reuse_shots=True)
+    assert [path.read_bytes() for path in material] == [b"material"] * 2
+    index = tmp_path / "other" / "segments" / "index.json"
+    index.parent.mkdir(parents=True)
+    index.write_text('{"schema_version": "mine/1"}', encoding="utf-8")
+    with pytest.raises(PipelineError, match="区間の記録ではありません"):
+        sequence.render_run(shots, tmp_path / "other", reuse_shots=True)
+    assert index.read_text(encoding="utf-8") == '{"schema_version": "mine/1"}'
+
+
 def _features(folder, level, seconds=3.0, fps=12):
     """どの値も level の音の特徴（fx-timeline の features）。"""
     count = int(seconds * fps)

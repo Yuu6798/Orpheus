@@ -90,6 +90,6 @@ if [ "$got" != "$want" ]; then
   echo "【NG】一致しません。片がそろっているか確かめてください（期待する SHA-256: $want）" >&2
   exit 1
 fi
-mv -f "$work" "./$name"
+command -p mv -f "$work" "./$name"   # Orpheus の仮想環境では、mv が Orpheus の命令になる
 echo "【OK】一致しました。$name が元の動画です"
 """

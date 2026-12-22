@@ -28,6 +28,7 @@ def _convert(source, target, codec):
     if result.returncode != 0 or not Path(target).is_file():
         message = result.stderr.decode("utf-8", errors="replace").strip()[-300:]
         raise PipelineError(f"音源を読めません（{Path(source).name}）: {message or 'FFmpeg が失敗しました'}")
+    media._plain_pcm_header(target)     # 24・32 bit の見出しは、そのままでは Python 3.11 の wave が読めない
 
 
 def _soundfile():

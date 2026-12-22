@@ -1,11 +1,14 @@
 """公開用の一式（`mv deliver kit`）: 公開先の決まりとの照合・同梱物・作った後の変更の検出。送信はしない。"""
 import json
+import os
+import subprocess
+import sys
 
 import pytest
 from fx_synth import run_cli
 from PIL import Image
 
-from mv_pipeline import publish_kit
+from mv_pipeline import publish, publish_kit
 from mv_pipeline.ffmpeg_runtime import resolve_ffmpeg
 from mv_pipeline.io import PipelineError, run_captured, sha256
 
@@ -93,3 +96,57 @@ def test_input_folder_and_unknown_fields_are_refused(movie, tmp_path):
         publish_kit.build(movie / "tall.mp4", _meta(tmp_path), movie)
     with pytest.raises(PipelineError, match="made_for_kid"):
         publish_kit.build(movie / "tall.mp4", _meta(tmp_path, made_for_kid=True), tmp_path / "kit")
+
+
+KILLED = """
+import os, sys
+from pathlib import Path
+from mv_pipeline import publish, publish_kit
+stop, real, count = int(sys.argv[1]), os.replace, 0
+def replace(a, b):
+    global count
+    if Path(b).name != "journal.json" and Path(b).parent.name != "new":
+        if count == stop:
+            os._exit(9)
+        count += 1
+    real(a, b)
+if stop < 0:
+    publish_kit._sums = lambda files: os._exit(9)          # 書き終える前（控えも記録も無い）
+publish.os.replace = replace
+publish_kit.build(sys.argv[2], sys.argv[3], sys.argv[4], force=True)
+"""
+
+
+@pytest.mark.parametrize("stop", [-1, 0, 2])
+@pytest.mark.parametrize("existing", [True, False])
+def test_a_kit_interrupted_by_a_kill_is_made_again(movie, tmp_path, stop, existing):
+    """途中で落ちた作成の作業フォルダーを「別のファイル」と間違えず、前の一式へ戻してから作り直す。"""
+    out, meta = tmp_path / "kit", _meta(tmp_path)
+    if existing:
+        publish_kit.build(movie / "tall.mp4", meta, out)
+    before = {p.name: sha256(p) for p in out.glob("*")}
+    meta = _meta(tmp_path, title="別の題名", description="別の説明")
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    assert subprocess.run([sys.executable, "-c", KILLED, str(stop), str(movie / "tall.mp4"), str(meta), str(out)], env=env).returncode == 9
+    assert list(out.glob(".publish-kit-*"))
+    if existing:                                                       # 作り直しを断るときも、前の一式には戻っている
+        with pytest.raises(PipelineError, match="--force"):
+            publish_kit.build(movie / "tall.mp4", meta, out)
+        assert {p.name: sha256(p) for p in out.glob("*")} == before and publish_kit.check(out)
+    publish_kit.build(movie / "tall.mp4", meta, out, force=existing)
+    assert publish_kit.check(out) and (out / "description.txt").read_text(encoding="utf-8") == "別の説明"
+
+
+def test_a_running_kit_and_kept_backups_are_not_removed(movie, tmp_path):
+    out, meta = tmp_path / "kit", _meta(tmp_path)
+    with publish.stage_outputs([out / "x"], prefix=publish_kit.STAGING, root=out) as new:
+        with pytest.raises(PipelineError, match="書き出し中"):
+            publish_kit.build(movie / "tall.mp4", meta, out)
+        (new / "x").write_text("x")
+    (out / "x").unlink()
+    kept = out / f"{publish_kit.STAGING}old"
+    kept.mkdir()
+    (kept / "journal.skipped.json").write_text("{}")
+    with pytest.raises(PipelineError, match="前の版"):
+        publish_kit.build(movie / "tall.mp4", meta, out, force=True)
+    assert kept.is_dir()
