@@ -1933,19 +1933,21 @@ options:
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv deliver
-usage: mv deliver [-h] {join,review-copy,split} ...
+usage: mv deliver [-h] {join,review-copy,split,kit,kit-check} ...
 
 positional arguments:
-  {join,review-copy,split}
+  {join,review-copy,split,kit,kit-check}
     join                concatenate segment videos without re-encoding, cut the audio with fades and mux a master
     review-copy         small review copy: the master itself under the limit, else a 2-pass H.264 near the target
-    split               cut a master into parts with a Windows join script (join_master.bat) and SHA256SUMS
+    split               cut a master into parts with a join script (join_master.bat, --sh for POSIX) and SHA256SUMS
+    kit                 collect a master, thumbnail, captions and metadata for publishing and check platform limits (nothing is sent)
+    kit-check           check again that a kit is complete, unchanged and within the platform limits
 
 options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "deliver_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["join", "review-copy", "split"], "required": true, "metavar": null}
+{"options": [], "dest": "deliver_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["join", "review-copy", "split", "kit", "kit-check"], "required": true, "metavar": null}
 ==== mv deliver join
 usage: mv deliver join [-h] --out OUT [--audio AUDIO] [--audio-start AUDIO_START] [--fade-in FADE_IN] [--fade-out FADE_OUT] [--tail-silence TAIL_SILENCE] [--force] segments [segments ...]
 
@@ -2003,7 +2005,7 @@ options:
 {"options": ["--threads"], "dest": "threads", "action": "_StoreAction", "nargs": null, "const": null, "default": 1, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv deliver split
-usage: mv deliver split [-h] --out OUT [--part-bytes PART_BYTES] [--text-head BYTES] [--name NAME] [--title TITLE] [--force] master
+usage: mv deliver split [-h] --out OUT [--part-bytes PART_BYTES] [--text-head BYTES] [--name NAME] [--title TITLE] [--sh] [--force] master
 
 positional arguments:
   master
@@ -2014,8 +2016,9 @@ options:
   --part-bytes PART_BYTES
                         bytes per part (default 25,000,000)
   --text-head BYTES     write the first BYTES as certutil base64 text (<name>.part00.b64) that the join script decodes, for transfers that rewrite the head of an MP4 (default 0: off; e.g. 1048576)
-  --name NAME           file name of the joined master (ASCII letters, digits, . _ -; default: the master's name)
+  --name NAME           file name of the joined master (non-ASCII names get a UTF-8 join script; default: the master's name)
   --title TITLE         title shown in the join script (default: the name)
+  --sh                  also write join_master.sh for macOS and Linux
   --force               overwrite parts and files of the same names
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
@@ -2025,7 +2028,41 @@ options:
 {"options": ["--text-head"], "dest": "text_head", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": "BYTES"}
 {"options": ["--name"], "dest": "name", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--title"], "dest": "title", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--sh"], "dest": "sh", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv deliver kit
+usage: mv deliver kit [-h] --meta META --out OUT [--thumbnail THUMBNAIL] [--captions CAPTIONS] [--force] master
+
+positional arguments:
+  master
+
+options:
+  -h, --help            show this help message and exit
+  --meta META           publish-kit/0.1 JSON (title, description, tags, credits, platform)
+  --out OUT             new or empty folder for the kit
+  --thumbnail THUMBNAIL
+                        PNG or JPEG
+  --captions CAPTIONS   SRT or WebVTT file (repeatable)
+  --force               replace a kit made earlier in the same folder
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "master", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--meta"], "dest": "meta", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--thumbnail"], "dest": "thumbnail", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--captions"], "dest": "captions", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv deliver kit-check
+usage: mv deliver kit-check [-h] folder
+
+positional arguments:
+  folder
+
+options:
+  -h, --help  show this help message and exit
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv audio
 usage: mv audio [-h] {grid,hits,keys,end,lows,features} ...
 
@@ -2385,15 +2422,19 @@ options:
 {"options": ["--json"], "dest": "json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv archive
-usage: mv archive [-h] {plan,pack,list,restore,verify,bind,send,check-drive,release} ...
+usage: mv archive [-h] {plan,pack,list,restore,verify,seal,unseal,upload,fetch,bind,send,check-drive,release} ...
 
 positional arguments:
-  {plan,pack,list,restore,verify,bind,send,check-drive,release}
+  {plan,pack,list,restore,verify,seal,unseal,upload,fetch,bind,send,check-drive,release}
     plan                中間ファイルの整理候補を調べ、削除せずに計画を保存する
     pack                計画を照合し重複をまとめて分割 ZIP と検索ページを作る
     list                元の相対パスまたは文字列から退避先を探す
     restore             選択したデータを新しいフォルダーに復元・照合する
     verify              ローカルの索引と ZIP の全内容を照合する
+    seal                外部の暗号化プログラムで一式を暗号化し、復号して元に戻ることを確かめる
+    unseal              暗号化した一式を復号して照合する
+    upload              Drive API で Drive のフォルダーへ直接上げる（中断しても続きから）
+    fetch               Drive のフォルダーから退避した一式を取り戻して照合する（中断しても続きから）
     bind                Google Drive の空の同期フォルダーに確認ファイルを置く
     send                本人専用の同期先を照合してコピーする（同期完了は別途確認）
     check-drive         Drive 上の権限・親・容量・ハッシュと ZIP の内容を照合する
@@ -2403,7 +2444,7 @@ options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "archive_action", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["plan", "pack", "list", "restore", "verify", "bind", "send", "check-drive", "release"], "required": true, "metavar": null}
+{"options": [], "dest": "archive_action", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["plan", "pack", "list", "restore", "verify", "seal", "unseal", "upload", "fetch", "bind", "send", "check-drive", "release"], "required": true, "metavar": null}
 ==== mv archive plan
 usage: mv archive plan [-h] [--scope SCOPE] [--keep KEEP] [--protect PROTECT] [--hours HOURS] --out OUT root
 
@@ -2499,6 +2540,91 @@ options:
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+==== mv archive seal
+usage: mv archive seal [-h] --out OUT --crypt CRYPT [--timeout-s TIMEOUT_S] folder
+
+外部の暗号化プログラムで一式を暗号化し、復号して元に戻ることを確かめる
+
+positional arguments:
+  folder                pack の出力先
+
+options:
+  -h, --help            show this help message and exit
+  --out OUT             新規の出力先
+  --crypt CRYPT         暗号化プログラムの設定（orpheus-crypt/1 の JSON）
+  --timeout-s TIMEOUT_S
+                        1ファイルの制限時間（既定3600秒）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--crypt"], "dest": "crypt", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--timeout-s"], "dest": "timeout_s", "action": "_StoreAction", "nargs": null, "const": null, "default": 3600, "type": "float", "choices": null, "required": false, "metavar": null}
+==== mv archive unseal
+usage: mv archive unseal [-h] --out OUT --crypt CRYPT [--timeout-s TIMEOUT_S] folder
+
+暗号化した一式を復号して照合する
+
+positional arguments:
+  folder                seal の出力先
+
+options:
+  -h, --help            show this help message and exit
+  --out OUT             新規の出力先
+  --crypt CRYPT         暗号化プログラムの設定（orpheus-crypt/1 の JSON）
+  --timeout-s TIMEOUT_S
+                        1ファイルの制限時間（既定3600秒）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--crypt"], "dest": "crypt", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--timeout-s"], "dest": "timeout_s", "action": "_StoreAction", "nargs": null, "const": null, "default": 3600, "type": "float", "choices": null, "required": false, "metavar": null}
+==== mv archive upload
+usage: mv archive upload [-h] --state STATE --allow-send [--chunk-mib CHUNK_MIB] [--wait WAIT] --folder-id FOLDER_ID [--shared-drive ID] bundle
+
+Drive API で Drive のフォルダーへ直接上げる（中断しても続きから）
+
+positional arguments:
+  bundle                pack または seal の出力先
+
+options:
+  -h, --help            show this help message and exit
+  --state STATE         途中経過の JSON（一式の外。終わると消える）
+  --allow-send
+  --chunk-mib CHUNK_MIB
+                        一度に送る量（既定32 MiB）
+  --wait WAIT           上げた後に Drive 側の照合を待つ上限（秒、既定120）
+  --folder-id FOLDER_ID
+                        Drive 側のフォルダー ID
+  --shared-drive ID     共有ドライブのフォルダーのとき、そのドライブの ID
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "bundle", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--state"], "dest": "state", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--allow-send"], "dest": "allow_send", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": ["--chunk-mib"], "dest": "chunk_mib", "action": "_StoreAction", "nargs": null, "const": null, "default": 32, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--wait"], "dest": "wait", "action": "_StoreAction", "nargs": null, "const": null, "default": 120, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--folder-id"], "dest": "folder_id", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": ["--shared-drive"], "dest": "shared_drive", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "ID"}
+==== mv archive fetch
+usage: mv archive fetch [-h] --out OUT [--path PATH] --folder-id FOLDER_ID [--shared-drive ID]
+
+Drive のフォルダーから退避した一式を取り戻して照合する（中断しても続きから）
+
+options:
+  -h, --help            show this help message and exit
+  --out OUT             取り戻すフォルダー（続きは同じ場所）
+  --path PATH           この相対パスの復元に要る ZIP だけを取る
+  --folder-id FOLDER_ID
+                        Drive 側のフォルダー ID
+  --shared-drive ID     共有ドライブのフォルダーのとき、そのドライブの ID
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--path"], "dest": "path", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--folder-id"], "dest": "folder_id", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": ["--shared-drive"], "dest": "shared_drive", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "ID"}
 ==== mv archive bind
 usage: mv archive bind [-h] --allow-send folder
 
@@ -2541,7 +2667,7 @@ options:
 {"options": ["--evidence"], "dest": "evidence", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--wait"], "dest": "wait", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv archive check-drive
-usage: mv archive check-drive [-h] --folder-id FOLDER_ID (--live | --evidence EVIDENCE) [--wait WAIT] folder
+usage: mv archive check-drive [-h] --folder-id FOLDER_ID (--live | --evidence EVIDENCE) [--wait WAIT] [--shared-drive ID] folder
 
 Drive 上の権限・親・容量・ハッシュと ZIP の内容を照合する
 
@@ -2555,6 +2681,7 @@ options:
   --live                Drive API を読み取り専用で照会する
   --evidence EVIDENCE   信頼できる Drive コネクタの直近の照合 JSON
   --wait WAIT           --live の同期待機上限（秒）
+  --shared-drive ID     共有ドライブのフォルダーのとき、そのドライブの ID（--live のみ）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -2562,6 +2689,7 @@ options:
 {"options": ["--live"], "dest": "live", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--evidence"], "dest": "evidence", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--wait"], "dest": "wait", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--shared-drive"], "dest": "shared_drive", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "ID"}
 ==== mv archive release
 usage: mv archive release [-h] --folder-id FOLDER_ID (--live | --evidence EVIDENCE) [--wait WAIT] --confirm CONFIRM --receipt RECEIPT [--drop-parts DROP_PARTS] folder root
 

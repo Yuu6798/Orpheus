@@ -161,6 +161,9 @@ MV_COMMAND_OVERRIDES = {
         "aliases": ["自分の動画を検品する", "検品の設定を書く", "inspect.json を作る", "カットを渡して検品する",
                     "設定画と照らして検品する"],
     },
+    ("archive", "upload"): {"aliases": ["Driveへ直接アップロード", "同期アプリなしで退避", "アップロードを再開"]},
+    ("archive", "fetch"): {"aliases": ["Driveからダウンロード", "退避先から取り戻す"]},
+    ("archive", "seal"): {"aliases": ["退避を暗号化", "バックアップの暗号化"]},
     ("handoff", "request"): {
         "aliases": ["画像編集の依頼の束", "マスク編集の準備", "ナノバナナ依頼作成", "送らずに束を書く"],
     },
@@ -212,6 +215,14 @@ MV_COMMAND_OVERRIDES = {
     ("deliver", "join"): {
         "summary": "描画済みの区間を順に連結し、音声を付けた MP4 を作ります。",
         "aliases": ["BGMを付ける", "BGMを重ねる", "映像と音声を結合", "再エンコードせずにつなぐ", "再圧縮せずに結合"],
+    },
+    ("deliver", "kit"): {
+        "summary": "動画・サムネイル・字幕・題名と説明を公開用の一式にまとめ、公開先の決まりと照らします。送信はしません。",
+        "aliases": ["YouTubeの公開準備", "公開用にまとめる", "投稿の準備", "サムネイルと概要欄を確認"],
+    },
+    ("deliver", "kit-check"): {
+        "summary": "公開用の一式が、作ったときと同じで、公開先の決まりに合うかをもう一度確かめます。",
+        "aliases": ["公開前の最終確認", "投稿前の確認"],
     },
     ("fx", "clips"): {
         "summary": "正しい BT.601 / BT.709 行列の SDR 背景動画は fx timeline で直接読めます。規格を揃える必要がある場合だけ normalize_bt709 で再符号化します。揺れ止め・色合わせも可能です。",
@@ -394,6 +405,8 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
     ("deliver", "join"): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
     ("deliver", "review-copy"): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
     ("deliver", "split"): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
+    ("deliver", "kit"): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
+    ("deliver", "kit-check"): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
 }
 
 MODEL3D_OVERRIDES: dict[str, _ModelOverride] = {

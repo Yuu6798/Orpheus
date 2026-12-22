@@ -343,6 +343,18 @@
       "promotion_criteria": ["保管形式の旧版互換と別環境への復元条件を固定する。"]
     },
     {
+      "ids": ["mv.archive.upload", "mv.archive.fetch", "mv.archive.seal", "mv.archive.unseal"],
+      "maturity": "experimental",
+      "reason": "手元の偽の Drive と、テスト用の変換プログラムでだけ確認した。実際の Drive と暗号化プログラムでは未確認。",
+      "scope": "退避した一式の Drive API への再開可能な送信と取り戻し、外部プログラムでの暗号化・復号と往復の照合。",
+      "evidence": [
+        {"path": "docs/archive.md", "section": "5. 同期アプリを使わずに Drive API で上げる・取り戻す", "summary": "偽の Drive で、切断・期限切れ・429・5xx・一部だけの受け取りからの再開と、同名の異なるファイルの拒否を確認。"},
+        {"path": "docs/archive.md", "section": "6. 暗号化してから退避する", "summary": "テスト用の変換プログラムで、名前が残らないこと・往復の照合・戻らないプログラムの拒否を確認。"}
+      ],
+      "limitations": ["トークンの発行・更新と、暗号の強さ・鍵の管理は含まない。", "共有ドライブと暗号化した一式を根拠にした原本の削除には対応しない。"],
+      "promotion_criteria": ["実際の Drive に実素材の複製を上げ、中断と再開、取り戻し、暗号化したものの復元まで通して記録する。"]
+    },
+    {
       "ids": ["mv.inspect.init"],
       "maturity": "verified",
       "reviewed_on": "2026-12-22",
@@ -4267,6 +4279,29 @@
     },
     {
       "ids": [
+        "mv.deliver.kit",
+        "mv.deliver.kit-check"
+      ],
+      "maturity": "experimental",
+      "reason": "合成の動画でだけ確認した。実際の公開に使った記録は無い。",
+      "scope": "公開用の一式の作成と、公開先の字数・形・長さ・形式の決まりとの照合。送信はしない。",
+      "evidence": [
+        {
+          "path": "docs/deliver.md",
+          "section": "公開用の一式（`mv deliver kit`）",
+          "summary": "合成の動画で、同梱物・決まりに反したときに何も書かないこと・作った後の変更の検出を確認。"
+        }
+      ],
+      "limitations": [
+        "YouTube の数字は 2026-12-22 に読んだ公式文書のもので、変わることがある。ほかの公開先は利用者が渡した上限だけを見る。",
+        "権利の有無・作品の良し悪し・公開先が実際に受け付けるかは判定しない。"
+      ],
+      "promotion_criteria": [
+        "実作品の一式を人が公開に使い、公開先の画面で受け付けられた項目と食い違った項目を記録する。"
+      ]
+    },
+    {
+      "ids": [
         "mv.deliver.split"
       ],
       "maturity": "verified",
@@ -4291,7 +4326,7 @@
       ],
       "limitations": [
         "制作と同じファイル名・題名・分割設定での比較。",
-        "--text-head の bat は Windows で実行していない（certutil -decode で先頭の片を戻してつなぐ手順は、同じ制作の別の受け渡しで実行済み）。",
+        "UTF-8 の bat（日本語の名前・多い片）と join_master.sh は、合成の元データを使い Windows 11 の cmd と Git の sh で動かしただけで、実制作検証済みの範囲外。macOS と Linux では未実行。",
         "先頭の書き換えへの手当ては、2026-10〜11 に観測した経路（MP4 の頭で始まるファイルに箱を足す）に対するもの。ほかの書き換え方は確かめていない。",
         "任意の配信サービスへの送信や公開は対象外。"
       ],
