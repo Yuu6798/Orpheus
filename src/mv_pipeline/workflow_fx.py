@@ -395,8 +395,9 @@ def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
             _mapping(hooks, "run.hooks")
             _file_hash(_path(record_base, hooks.get("path"), "hooks"), hooks.get("sha256"))
         try:
-            found = (binding.referenced(manifest["timeline"], manifest.get("engine"), fx, timeline)
-                     if binding.uses_lut(data["look"], *(shot.get("look") for shot in data["shots"])) else [])
+            found = binding.measured(manifest.get("features"), timeline) if timeline.features is not None else []
+            if binding.uses_lut(data["look"], *(shot.get("look") for shot in data["shots"])):
+                found += binding.referenced(manifest["timeline"], manifest.get("engine"), fx, timeline)
             found += binding.mixed(manifest.get("mix"), timeline) if data.get("mix") else []
         except PipelineError as error:
             _set(rows, "assets", "fail", str(error), [run / "manifest.json"])

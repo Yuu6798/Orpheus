@@ -143,20 +143,19 @@ uv run mv workflow check P/check/workflow.json --out P/check/report --brief
 - `--kept` で使い回した動画の中身。
 - fx timeline の無い用途（`dance-frames`・`model3d`・`fx-draft`）に渡した gate の timeline。拍の検査も使わない。
 
-### LUT と mix を使う制作で変わる結果
+### LUT・mix・features を使う制作で変わる結果
 
-2026-12-23 に、`fx-timeline` と `dance-edit` の照合の漏れを直した。LUT も `mix` も使わない制作の結果は、報告の中身まで前と同じ。次の制作は、前は `complete` でも変わる。
+2026-12-23 に、`fx-timeline` と `dance-edit` の照合の漏れを直した。LUT・`mix`・timeline の `features`（音の特徴量）のどれも使わない制作の結果は、報告の中身まで前と同じ。次の制作は、前は `complete` でも変わる。
 
 | 制作 | 変わった後 | 直し方 |
 |---|---|---|
 | `look` の LUT を、描いた後に差し替えた（`fx-timeline` の全体と動画のショット、`dance-edit`） | `failed` | 今の LUT で描き直す。元の LUT に戻してもよい |
 | timeline の `mix` の音源を、描いた後に差し替えた | `failed` | 今の音源で描き直す |
+| timeline の `features` のファイルを、描いた後に差し替えた（測り直して中身が変わった場合も含む） | `failed` | 今のファイルで描き直す。元のファイルに戻してもよい |
 | `mix` のある timeline に、描画が書いた `mix.wav` 以外の音を付けた。別に仕上げた音や、0 秒以外から付けた音も含む | `failed` | 描画の結果の `mix.wav` を `deliver join --audio` に渡す。別に仕上げた音を使うなら、`mix` をやめて `audio` に指定し、描き直す |
 | 比べる欄が記録に無い。または LUT の指紋が合わず、描いた道具の版も今と違う | `complete` のまま。「照合していない入力」に名前が出て、`--strict` なら `incomplete` | 今の版で描き直す |
 
 最後の行の扱いは、`fx-segments` と `dance-frames` でも同じ（前は、道具の版が違うだけで失敗にしていた）。
-
-`fx-timeline` には、音の特徴量（`features`）のファイルだけを差し替えても気付かない点が残る。
 
 ## fx timeline で作った制作を確認する
 

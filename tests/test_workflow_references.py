@@ -1,4 +1,4 @@
-"""fx-timeline と dance-edit で、LUT と mix の中身まで記録と結び付ける（docs/workflow.md「LUT と mix を使う制作で変わる結果」）。
+"""fx-timeline と dance-edit で、LUT・mix・features の中身まで記録と結び付ける（docs/workflow.md「LUT・mix・features を使う制作で変わる結果」）。
 
 どちらも使わない制作の結果は、前と同じに保つ。"""
 import shutil
@@ -12,7 +12,7 @@ from test_workflow import dance, dance_baseline, dance_check, rerender, rows  # 
 from test_workflow_chain import sound  # noqa: E402
 from test_workflow_fx import build  # noqa: E402
 
-from mv_pipeline import deliver, workflow  # noqa: E402
+from mv_pipeline import cli, deliver, workflow  # noqa: E402
 from mv_pipeline.fx import sequence_render  # noqa: E402
 from mv_pipeline.io import atomic_json, read_json  # noqa: E402
 
@@ -33,11 +33,11 @@ def production(plain, tmp_path):
     cube(root / "tone.cube", lambda c: c)
     sound(root / "voice.wav", seconds=2)
 
-    def redraw(audio=None, **extra):
+    def redraw(delivered=None, /, **extra):
         atomic_json(root / "timeline.json", {**read_json(root / "timeline.json"), "schema_version": "fx-timeline/0.3", **extra})
         run = sequence_render.render_run(root / "timeline.json", out=root / "runs", quiet=True)
         folder = root / "runs" / run["run_id"]
-        audio = folder / "mix.wav" if audio is None else root / audio
+        audio = folder / "mix.wav" if delivered is None else root / delivered
         deliver.join([run["video"]], root / "master.mp4", audio=audio, force=True)
         atomic_json(root / "gate-timeline.json", read_json(run["timeline"]))
         atomic_json(root / "gate.json", {"timeline": "gate-timeline.json", "video": "master.mp4", "tail": {}})
@@ -105,6 +105,25 @@ def test_the_delivered_sound_is_the_mix_of_the_timeline(production):
     edit(manifest, lambda m: m.pop("mix"))                                 # 描いた音の記録が無い run
     old = check(root)
     assert old["overall"] == "complete" and "input:mix" in {row["key"] for row in old["unperformed_checks"]}, old
+
+
+def test_replaced_audio_features_fail_the_timeline(production):
+    root, redraw = production
+    cli.main(["audio", "features", str(root / "song.wav"), "--out", str(root / "power.json")])
+    manifest = redraw("song.wav", audio={"path": "song.wav"}, features={"path": "power.json"})
+    good = check(root)
+    assert good["overall"] == "complete" and rows(good)["assets"]["summary"] == PLAIN_ASSETS, good
+    assert "unbound_inputs" not in rows(good)["assets"]
+    edit(manifest, lambda m: m["engine"].update(fingerprint="0" * 64))     # features の指紋は、道具の版によらず比べられる
+    assert check(root)["overall"] == "complete" and "unbound_inputs" not in rows(check(root))["assets"]
+    edit(root / "power.json", lambda data: data["features"].update(bass=[0.0] * len(data["features"]["bass"])))
+    changed = check(root)
+    assert changed["overall"] == "failed" and changed["failed"] == ["assets"] and "features" in rows(changed)["assets"]["summary"], changed
+    edit(manifest, lambda m: m.pop("features"))
+    old = check(root)
+    assert old["overall"] == "complete" and "照合していない入力" in rows(old)["assets"]["summary"], old
+    assert "input:features" in {row["key"] for row in old["unperformed_checks"]}
+    assert workflow.check(root / "workflow.json", strict=True)["overall"] == "incomplete"
 
 
 def test_a_replaced_colour_table_fails_the_dance(dance):  # noqa: F811

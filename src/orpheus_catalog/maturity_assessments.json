@@ -568,9 +568,9 @@
         {"path": "tests/test_workflow.py", "section": "def test_dance_rejects_partial_stale_or_unrelated_evidence", "summary": "部分描画・古い記録・別の動画を完了にしない。"},
         {"path": "tests/test_workflow_chain.py", "section": "def test_damaged_or_mixed_records_stop", "summary": "加えた用途は、合成の描画と、形をまねた記録で確認した。実制作の記録ではない。"},
         {"path": "tests/test_workflow_binding.py", "section": "def test_records_of_another_timeline_do_not_finish_this_one", "summary": "加えた用途で、対象・音・歌詞・入力に結び付かない記録を完了にしない。"},
-        {"path": "tests/test_workflow_references.py", "section": "def test_a_production_without_a_colour_table_or_mix_reports_the_same", "summary": "LUT と mix の差し替えを止め、どちらも使わない合成の制作では報告を変えない。"}
+        {"path": "tests/test_workflow_references.py", "section": "def test_a_production_without_a_colour_table_or_mix_reports_the_same", "summary": "LUT・mix・features の差し替えを止め、どれも使わない合成の制作では報告を変えない。"}
       ],
-      "limitations": ["LUT か mix を使う制作は、2026-12-23 の変更で結果が変わる。描いた後に LUT か mix の音源を差し替えたもの、mix のある timeline に描画の mix.wav 以外の音を付けたものは、complete から failed になる。記録に比べる欄が無いもの、指紋が合わず道具の版も違うものは、complete のまま「照合していない」と出て、--strict なら未完了になる。fx-timeline は、音の特徴量（features）のファイルだけの差し替えに気付かない。", "2026-12-23 に加えた fx-segments・dance-frames・story・model3d・fx-draft・terpsichore と、装飾付きの歌詞の重ね方は、合成素材だけの確認で、この安定契約に入らない。", "検査が飛ばされたまま完了になることがある。要約の「見ていない検査」を必ず読み、残っていたら失敗にするときは --strict を付ける。"],
+      "limitations": ["LUT・mix・features を使う制作は、2026-12-23 の変更で結果が変わる。描いた後に LUT・mix の音源・timeline の features（音の特徴量）を差し替えたもの、mix のある timeline に描画の mix.wav 以外の音を付けたものは、complete から failed になる。記録に比べる欄が無いもの、指紋が合わず道具の版も違うものは、complete のまま「照合していない」と出て、--strict なら未完了になる。", "2026-12-23 に加えた fx-segments・dance-frames・story・model3d・fx-draft・terpsichore と、装飾付きの歌詞の重ね方は、合成素材だけの確認で、この安定契約に入らない。", "検査が飛ばされたまま完了になることがある。要約の「見ていない検査」を必ず読み、残っていたら失敗にするときは --strict を付ける。"],
       "promotion_criteria": ["契約（contracts/）と命令の引数を保ち、変える場合は旧プロジェクトの読み取りと移行の手順を同じ変更で示す。", "加えた用途は、それぞれ実制作 1 本の記録で完了と不足の両方を確かめてから、範囲に入れる。"]
     },
     {

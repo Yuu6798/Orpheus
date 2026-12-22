@@ -126,6 +126,27 @@ def test_mixed_sound_and_a_colour_table_are_followed_to_their_files(heard, tmp_p
     assert report["failed"] == ["assets"] and "LUT" in stage(report, "assets")["summary"], report
 
 
+def test_audio_features_are_followed_to_their_file(heard, tmp_path):
+    """features の指紋は、描いた道具の版が違う記録でも比べる。"""
+    root, _ = heard
+    cli.main(["audio", "features", str(root / "song.wav"), "--out", str(root / "power.json")])
+    raw = read_json(root / "timeline.json")
+    atomic_json(root / "timeline.json", {**raw, "features": {"path": "power.json"}})
+    run = sequence_render.render_run(root / "timeline.json", out=root / "driven", quiet=True)
+    deliver.join([run["video"]], root / "driven.mp4", audio=root / "song.wav", audio_start=0.5)
+    manifest = Path(run["run_dir"]) / "manifest.json"
+    data = read_json(manifest)
+    data["engine"]["fingerprint"] = "0" * 64
+    atomic_json(manifest, data)
+    result = chain(root, tmp_path / "driven", [run["run_dir"], root / "driven.deliver.json"])
+    assert result["requirements_met"] and [row["key"] for row in result["unperformed_checks"]] == ["gate"], result
+    power = read_json(root / "power.json")
+    power["features"]["bass"] = [0.0] * len(power["features"]["bass"])
+    atomic_json(root / "power.json", power)
+    report = workflow.check(result["plan"])
+    assert report["failed"] == ["assets"] and "features" in stage(report, "assets")["summary"], report
+
+
 def test_sound_drawn_into_the_run_is_listed_as_not_compared(heard, tmp_path):
     root, run = heard
     result = chain(root, tmp_path / "alone", [run["run_dir"]])

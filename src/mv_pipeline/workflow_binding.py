@@ -127,6 +127,15 @@ def mixed(recorded, timeline) -> list[dict[str, str]]:
     return []
 
 
+def measured(recorded, timeline) -> list[dict[str, str]]:
+    """timeline の features（音の特徴量）のファイルが、描いたときと同じか。"""
+    digest = (recorded or {}).get("sha256")
+    if not digest:
+        return [missing("input:features", "timeline の features（音の特徴量）の中身", "features の記録が残る描画")]
+    require(digest == timeline.features.record["sha256"], "描いたときから features（音の特徴量）のファイルが変わっています。今のファイルで描き直してください")
+    return []
+
+
 def report_unbound(rows, media, found) -> None:
     """照合していない入力があるときだけ、素材の行と「見ていない検査」に名前を出す。"""
     if found:
@@ -144,7 +153,8 @@ def _timeline(step, source, record_base):
     timeline = sequence_spec.load_timeline(source)
     require(step.data["timeline"]["sha256"] == timeline.sha256, f"描画の記録は、別の timeline のものです（{step.record}）")
     require(step.data["shots"] == sequence_render._shot_records(timeline), f"描いたときからショットの素材が変わっています（{step.record}）")
-    found = referenced(step.data["timeline"], step.data.get("engine"), fx, timeline)
+    found = measured(step.data.get("features"), timeline) if timeline.features is not None else []
+    found += referenced(step.data["timeline"], step.data.get("engine"), fx, timeline)
     hooks = step.data.get("hooks")
     if hooks:
         path = Path(hooks["path"])
