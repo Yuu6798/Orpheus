@@ -1,7 +1,9 @@
 """カタログで「通信も外部プロセスも使わない」と宣言した命令を、両方をふさいだまま動かす。"""
 import platform
+import shutil
 import socket
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -23,6 +25,7 @@ def material(tmp_path_factory):
     atomic_json(root / "alignment.json", {
         "audio_sha256": raw["audio"]["sha256"], "offset_s": 0.0, "tool": {"name": "test", "version": "1", "model": None},
         "lyrics": [{"id": "lyric-001", "text": "窓の向こうへ", "start_s": 0.8, "end_s": 3.0}]})
+    shutil.copy(Path(__file__).resolve().parents[1] / "examples/lipsync/words.json", root / "words.json")
     (root / "lyrics.txt").write_text("窓の向こうへ\n声をつないで\n", encoding="utf-8")
     return root
 
@@ -52,6 +55,7 @@ CASES = {
     ("workflow", "plan"): ["workflow", "plan", "song", "--purpose", "lyric-mv"],
     ("workflow", "omit"): ["workflow", "omit", "song/workflow.json", "beats", "--reason", "自由拍"],
     ("workflow", "restore"): ["workflow", "restore", "song/workflow.json", "beats"],
+    ("mora-draft",): ["mora-draft", "words.json", "--audio", "gate/vocals.wav", "--out", "mora"],
     ("gate", "demo"): ["gate", "demo", "gate-again"],
     ("gate", "voice"): ["gate", "voice", "gate/vocals.wav", "--from", "0", "--to", "3"],
     ("gate", "notes"): ["gate", "notes", "gate/vocals.wav", "--from", "0", "--to", "2"],
@@ -66,7 +70,7 @@ def test_the_whole_isolated_route(material, isolated, monkeypatch, capsys):
     monkeypatch.chdir(material)
     for path, argv in CASES.items():
         runtime = MV_RUNTIME[path]
-        assert not runtime.get("tools") and runtime.get("external_process", "never") == "never", path
+        assert runtime.get("external_process", "never") in ("never", "opt-in"), path      # opt-in は、渡した材料しだい
         assert cli.main(argv) == 0, (path, capsys.readouterr().err[-600:])
         assert not isolated, (path, isolated)
 

@@ -1,6 +1,6 @@
 """完成動画から明滅を測る（`mv gate flashes`。計数の検証範囲は docs/gate.md）。timeline は要らず、完成した動画 1 本だけに掛けられる。
 
-    mv gate flashes VIDEO [--out DIR] [--delta 0.10] [--max-per-s 3]
+    mv gate flashes VIDEO [--out DIR] [--delta 0.10] [--max-per-s 3] [--area] [--dark-below 0.80] [--read native] [--matrix tag]
 
 hooks で足した光は timeline に載らないので、描き終えた動画そのものから数える。機械で測れる数字だけを出し、
 **規格への適合を判定するものではない**（既定値は広く使われている目安に合わせた仮の値。docs/gate.md）。
@@ -25,8 +25,13 @@ hooks で足した光は timeline に載らないので、描き終えた動画�
 出力（既定は動画の隣の `<動画の名前>_flash_report/`）は flash_report.json: 動画の sha256・fps・コマ数、測り方、しきい値、変化の一覧、
 明滅の一覧、どの 1 秒の窓でも最大何回か、最も多い窓。同じ動画と同じしきい値なら同じ報告になる（時刻や絶対パスは書かない）。
 
-測らないもの: 画面の一部だけの明滅（全体の平均に薄まる）、色（赤）の明滅、暗い側の明るさの条件（目安にある「暗い方が
-一定より暗いときだけ数える」は見ていない）。cv2 は使わない（numpy・Pillow・ffmpeg）。
+既定で測らないもの: 画面の一部だけの明滅（全体の平均に薄まる）、色（赤）の明滅、暗い側の明るさの条件（目安にある「暗い方が
+一定より暗いときだけ数える」）。--area を付けると、これらを追加で測る（gate/flash_area.py）。cv2 は使わない（numpy・Pillow・ffmpeg）。
+
+読み方の選択（既定は今までどおり。報告の read に残る）:
+  - read native: 縮めずに原寸で読み、画素ごとに線形へ戻してから平均する。既定は表示の値のまま幅 READ_WIDTH へ縮めてから戻すので、細かい
+    明暗のある絵で少し暗く出る（原寸では時刻が数コマずれることがある）。1080p で数倍の時間がかかる。
+  - matrix tag: 動画の色の行列のタグに従う（タグが無ければ BT.709）。既定はタグによらず BT.709。
 """
 import math
 import re
@@ -53,6 +58,9 @@ EPS = 1e-9
 _VIDEO_LINE = re.compile(r"Stream #\d+:\d+[^\n]*?: Video: [^\n]*")
 _BASE_RATE = re.compile(r"(\d+(?:\.\d+)?)(k?) tbr")
 NOTE = "機械で測った回数の報告です。規格への適合を判定するものではありません（画面の一部・色の明滅と、暗い側の明るさの条件は見ていません）。"
+AREA_NOTE = "機械で測った回数の報告です。規格への適合を判定するものではありません（画面の一部・赤・暗い側の条件は area の欄。仮定は area.note）。"
+READS, MATRICES = ("shrunk", "native"), ("bt709", "tag")
+EXTRAS = {"area": False, "dark_below": 0.80, "read": "shrunk", "matrix": "bt709"}      # 書いたときだけ settings に現れる
 
 
 def _number(value, name):
@@ -66,16 +74,26 @@ def settings(value=None, where="flash"):
     value = {} if value is None else value
     if not isinstance(value, dict):
         raise PipelineError(f'{where} は {{"delta": 0.10, "max_per_s": 3}} の形にしてください（既定値で測るなら {{}}）: {value!r}')
-    unknown = sorted(set(value) - set(DEFAULTS))
+    unknown = sorted(set(value) - set(DEFAULTS) - set(EXTRAS))
     if unknown:
-        raise PipelineError(f"{where} に知らない欄があります: {', '.join(unknown)}（使えるのは {'・'.join(DEFAULTS)}）")
+        raise PipelineError(f"{where} に知らない欄があります: {', '.join(unknown)}（使えるのは {'・'.join([*DEFAULTS, *EXTRAS])}）")
     delta = float(_number(value.get("delta", DEFAULTS["delta"]), f"{where} の delta"))
     limit = _number(value.get("max_per_s", DEFAULTS["max_per_s"]), f"{where} の max_per_s")
     if not 0 < delta <= 1:
         raise PipelineError(f"{where} の delta は 0 より大きく 1 以下にしてください（明るさは 0〜1）: {delta:g}")
     if limit < 0:
         raise PipelineError(f"{where} の max_per_s は 0 以上にしてください: {limit:g}")
-    return {"delta": delta, "max_per_s": int(limit) if float(limit).is_integer() else float(limit)}
+    extras = {key: value[key] for key in EXTRAS if key in value and value[key] != EXTRAS[key]}
+    if not isinstance(extras.get("area", False), bool):
+        raise PipelineError(f"{where} の area は true か false にしてください: {value['area']!r}")
+    if not 0 < _number(extras.get("dark_below", 1), f"{where} の dark_below") <= 1:
+        raise PipelineError(f"{where} の dark_below は 0 より大きく 1 以下にしてください: {value['dark_below']!r}")
+    for key, allowed in (("read", READS), ("matrix", MATRICES)):
+        if key in value and value[key] not in allowed:
+            raise PipelineError(f"{where} の {key} は {' か '.join(allowed)} にしてください: {value[key]!r}")
+    if "dark_below" in extras and not extras.get("area"):
+        raise PipelineError(f"{where} の dark_below は area と一緒に使ってください（全画面の回数には効きません）")
+    return {"delta": delta, "max_per_s": int(limit) if float(limit).is_integer() else float(limit), **extras}
 
 
 def base_rate(path):
@@ -99,13 +117,14 @@ def exact_rate(rate):
     return f"{rate:g}", float(rate)
 
 
-def read_levels(path):
+def read_levels(path, native=False, matrix=READ_MATRIX, cells=None):
     """(コマごとの明るさ = 線形の相対輝度 0〜1 の list, 動画の情報, 読んだ大きさ)。
 
     情報は inspection.video.describe の形に、base_fps（基準のフレームレート）・read_fps（測ったコマのフレームレート）・resampled
     （一定の間隔のコマに揃えたか）を足したもの。コマの間隔が一定の動画（平均と基準が同じ）は、復号したコマをそのまま測る。
     違う動画は、基準のフレームレートに揃えてから測る（揃えられないときは PipelineError）。
-    縮めたコマの画素ごとに線形へ戻してから平均する（平均してから戻すと、明暗のある絵で暗く出る）。"""
+    縮めたコマの画素ごとに線形へ戻してから平均する（平均してから戻すと、明暗のある絵で暗く出る）。native なら縮めずに読む。
+    matrix は色の行列（"tag" なら動画のタグ。無ければ BT.709）。cells（flash_area.Cells）を渡すと、同じコマのます目の平均もためる。"""
     path = Path(path)
     if video.is_image(path):
         raise PipelineError(f"動画を指定してください（画像は測れません）: {path.name}")
@@ -119,9 +138,17 @@ def read_levels(path):
                                 f"一定の間隔のコマに揃えて測れません。一定のフレームレートに変換してから測ってください: {path.name}")
         step, rate = exact_rate(max(base, info["fps"]))
     size = video.even_size(info["width"], info["height"], READ_WIDTH)
+    if native:
+        size = info["width"], info["height"]
+    if matrix == "tag":
+        matrix = info["matrix"] or READ_MATRIX
     weights = np.array(LUMA)
-    levels = [float(to_linear(frame).reshape(-1, 3).mean(axis=0, dtype=np.float64) @ weights)
-              for _, frame in video.frames(path, size, {**info, "matrix": READ_MATRIX}, fps=step)]
+    levels = []
+    for _, frame in video.frames(path, None if native else size, {**info, "matrix": matrix}, fps=step):
+        linear = to_linear(frame)
+        levels.append(float(linear.reshape(-1, 3).mean(axis=0, dtype=np.float64) @ weights))
+        if cells is not None:
+            cells.add(linear)
     if not levels:
         raise PipelineError(f"動画のコマを 1 つも読めません: {path.name}")
     return levels, {**info, "base_fps": base, "read_fps": rate, "resampled": resampled}, size
@@ -269,11 +296,16 @@ def _seconds(frame, fps):
     return round(frame / fps, 4)
 
 
-def measure(path, delta=DEFAULTS["delta"], max_per_s=DEFAULTS["max_per_s"]):
-    """動画 1 本を測って報告（flash_report.json の中身）を返す。ファイルは書かない。"""
+def measure(path, delta=DEFAULTS["delta"], max_per_s=DEFAULTS["max_per_s"], **extras):
+    """動画 1 本を測って報告（flash_report.json の中身）を返す。ファイルは書かない。extras は EXTRAS の欄。"""
     path = Path(path)
-    limits = settings({"delta": delta, "max_per_s": max_per_s}, "明滅のしきい値")
-    levels, info, size = read_levels(path)
+    limits = settings({"delta": delta, "max_per_s": max_per_s, **extras}, "明滅のしきい値")
+    chosen = {**EXTRAS, **{key: limits.pop(key) for key in EXTRAS if key in limits}}
+    native, cells = chosen["read"] == "native", None
+    if chosen["area"]:
+        from . import flash_area
+        cells = flash_area.Cells()
+    levels, info, size = read_levels(path, native, chosen["matrix"], cells)
     fps = info["read_fps"]         # 測ったコマのフレームレート（揃えたときは揃えた先）。コマ番号・秒・1 秒の窓はこれで数える
     span = fps * WINDOW_S
     changes = find_changes(levels, limits["delta"])
@@ -290,6 +322,9 @@ def measure(path, delta=DEFAULTS["delta"], max_per_s=DEFAULTS["max_per_s"]):
         window = {"start_frame": start, "start_t": _seconds(start, fps), "end_t": round(_seconds(start, fps) + WINDOW_S, 4),
                   "flashes": top, "changes": window_changes, "pairs": [list(item) for item in window_pairs]}
     ups = sum(1 for c in changes if c["direction"] == "up")
+    area = None if cells is None else flash_area.measure(cells, fps, limits["delta"], chosen["dark_below"], limits["max_per_s"])
+    matrix = READ_MATRIX if chosen["matrix"] != "tag" else info["matrix"] or READ_MATRIX
+    failed = top > limits["max_per_s"] or (area is not None and area["status"] == "fail")
     return {
         "schema_version": SCHEMA,
         "video": {"name": path.name, "sha256": sha256(path), "fps": float(info["fps"]), "base_fps": info["base_fps"], "frames": len(levels),
@@ -297,7 +332,7 @@ def measure(path, delta=DEFAULTS["delta"], max_per_s=DEFAULTS["max_per_s"]):
         # fps は測ったコマのフレームレート。resampled が true なら、コマの間隔が一定でない動画を fps フィルタでこの fps に揃えて測った
         # （video.frames・コマ番号・秒は揃えた後のもの）
         "read": {"size": list(size), "fps": round(fps, 6), "resampled": info["resampled"],
-                 "matrix": READ_MATRIX, "transfer": TRANSFER, "weights": list(LUMA),
+                 "matrix": matrix, "transfer": TRANSFER, "weights": list(LUMA),
                  "brightness": "relative_luminance",    # 表示の値を線形に戻した 0.2126 R + 0.7152 G + 0.0722 B の画面平均（0〜1）
                  "change": "delta_from_last_extremum",  # 直前の極値（山か谷）から delta 以上離れたコマで 1 つの変化
                  "window": "recounted_from_its_own_frames"},   # 1 秒の窓の回数は、その窓の明るさだけで変化を取り直して数える
@@ -308,8 +343,9 @@ def measure(path, delta=DEFAULTS["delta"], max_per_s=DEFAULTS["max_per_s"]):
         "flashes": flashes,
         "max_per_window": top,
         "busiest_window": window,
-        "status": "fail" if top > limits["max_per_s"] else "pass",
-        "note": NOTE,
+        **({} if area is None else {"area": area}),
+        "status": "fail" if failed else "pass",
+        "note": NOTE if area is None else AREA_NOTE,
     }
 
 
@@ -320,19 +356,25 @@ def write(report, out):
     return target
 
 
-def run(path, out=None, delta=DEFAULTS["delta"], max_per_s=DEFAULTS["max_per_s"]):
+def run(path, out=None, delta=DEFAULTS["delta"], max_per_s=DEFAULTS["max_per_s"], **extras):
     """`mv gate flashes`: 測って flash_report.json を書く。(報告, 出力フォルダ)。"""
     path = Path(path).resolve()
-    report = measure(path, delta, max_per_s)
+    report = measure(path, delta, max_per_s, **extras)
     out = Path(out) if out else path.with_name(f"{path.stem}_flash_report")
     write(report, out)
     return report, out
 
 
+def _area_text(report):
+    if "area" not in report:
+        return ""
+    return f"。画面の一部 {report['area']['brightness']['max_per_window']} 回・赤 {report['area']['red']['max_per_window']} 回"
+
+
 def brief(report, out):
     """stdout に出す 1 行の要約（--brief）。"""
     return (f"flashes {report['status']}: {report['counts']['flashes']} 回（1 秒に最大 {report['max_per_window']} 回。"
-            f"上限 {report['thresholds']['max_per_s']:g}）report: {Path(out) / REPORT_NAME}")
+            f"上限 {report['thresholds']['max_per_s']:g}{_area_text(report)}）report: {Path(out) / REPORT_NAME}")
 
 
 def summary(report, out):
@@ -340,4 +382,5 @@ def summary(report, out):
     return {"status": report["status"], "out": str(out), "report": str(Path(out) / REPORT_NAME),
             "frames": report["video"]["frames"], "fps": report["read"]["fps"], "resampled": report["read"]["resampled"], **report["thresholds"],
             **report["counts"], "max_per_window": report["max_per_window"], "busiest_window": report["busiest_window"],
+            **({key: report[key] for key in ("area",) if key in report}),
             "note": report["note"]}

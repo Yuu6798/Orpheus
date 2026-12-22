@@ -1010,14 +1010,16 @@ options:
 {"options": ["--by"], "dest": "by", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
 {"options": ["--note"], "dest": "note", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv gate
-usage: mv gate [-h] {check,lines,demo,faces,timeline,flashes,tail,final,voice,notes,repeat} ...
+usage: mv gate [-h] {check,lines,demo,faces,track,detect,timeline,flashes,tail,final,voice,notes,repeat} ...
 
 positional arguments:
-  {check,lines,demo,faces,timeline,flashes,tail,final,voice,notes,repeat}
+  {check,lines,demo,faces,track,detect,timeline,flashes,tail,final,voice,notes,repeat}
     check               run the checks; exit code 1 when any check fails
     lines               write the line/second table and lines_measured.json
     demo                write synthetic test material with known answers (vocals stand-in, lyrics, timeline, beats, expected.json)
     faces               project the face boxes of an fx timeline onto every frame without rendering, and count frames where a face box is cut by the frame edge (numbers only; faces.json for gate check)
+    track               follow one box through a finished video from a frame where you mark it (estimated): writes tracks.json and faces.json for gate check; stops where the match is lost
+    detect              run your own local detector over frames of a finished video and turn its boxes into faces.json (estimated). No detector is bundled
     timeline            measure a transparent PNG sequence (alpha) into a dance-timeline/0.1 for gate check
     flashes             count whole-frame brightness flashes in a finished video (no timeline); exit code 1 above --max-per-s. Not a compliance judgment
     tail                when the sound of a finished video ends and how long the picture goes on after it (no timeline); warns above --max-tail-s or when the sound is still on at the end. Numbers only
@@ -1030,32 +1032,43 @@ options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "gate_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["check", "lines", "demo", "faces", "timeline", "flashes", "tail", "final", "voice", "notes", "repeat"], "required": true, "metavar": null}
+{"options": [], "dest": "gate_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["check", "lines", "demo", "faces", "track", "detect", "timeline", "flashes", "tail", "final", "voice", "notes", "repeat"], "required": true, "metavar": null}
 ==== mv gate check
-usage: mv gate check [-h] [--out OUT] config
+usage: mv gate check [-h] [--out OUT] [--strict] [--require CHECK] [--fail-on-warn CHECK] config
 
 positional arguments:
   config
 
 options:
-  -h, --help  show this help message and exit
-  --out OUT   default: <config dir>/gate_report
+  -h, --help            show this help message and exit
+  --out OUT             default: <config dir>/gate_report
+  --strict              also fail when a listed check was skipped for lack of material (pass_with_skips)
+  --require CHECK       fail unless this check was carried out (lyric_time, flash, tail, ... or all). Repeatable or comma-separated
+  --fail-on-warn CHECK  treat a warning of this check as a failure (seams, tail, ... or all). Repeatable or comma-separated
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "config", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--strict"], "dest": "strict", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--require"], "dest": "require", "action": "_AppendAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "CHECK"}
+{"options": ["--fail-on-warn"], "dest": "fail_on_warn", "action": "_AppendAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "CHECK"}
 ==== mv gate lines
-usage: mv gate lines [-h] [--vocals VOCALS] [--window WINDOW] [--offset OFFSET] lines out
+usage: mv gate lines [-h] [--vocals VOCALS] [--window WINDOW] [--offset OFFSET] [--onset-shift-ms MS|auto] [--reference {p95,peak}] [--candidates N] lines out
 
 positional arguments:
-  lines            .lrc or .json
+  lines                 .lrc or .json
   out
 
 options:
-  -h, --help       show this help message and exit
-  --vocals VOCALS  vocal stem; measures each line start near the estimate
+  -h, --help            show this help message and exit
+  --vocals VOCALS       vocal stem; measures each line start near the estimate
   --window WINDOW
-  --offset OFFSET  seconds added to every estimate
+  --offset OFFSET       seconds added to every estimate
+  --onset-shift-ms MS|auto
+                        added to every measured onset (default 0; the method reads about 20 ms early on synthetic voice; auto: measure and cancel that bias on synthetic voice)
+  --reference {p95,peak}
+                        level that counts as 0 dB: 95th percentile (default) or the loudest frame (when the voice fills under 5% of the file)
+  --candidates N        list up to N other onsets for lines that are not found or ambiguous
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "lines", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -1063,6 +1076,9 @@ options:
 {"options": ["--vocals"], "dest": "vocals", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--window"], "dest": "window", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.8, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--offset"], "dest": "offset", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--onset-shift-ms"], "dest": "onset_shift_ms", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.0, "type": "<lambda>", "choices": null, "required": false, "metavar": "MS|auto"}
+{"options": ["--reference"], "dest": "reference", "action": "_StoreAction", "nargs": null, "const": null, "default": "p95", "type": null, "choices": ["p95", "peak"], "required": false, "metavar": null}
+{"options": ["--candidates"], "dest": "candidates", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": "N"}
 ==== mv gate demo
 usage: mv gate demo [-h] [--duration DURATION] [--fps FPS] [--bpm BPM] [--beats-per-bar BEATS_PER_BAR] [--no-downbeats] [--shifts SHIFTS] [--flashes FLASHES] [--flash-align {beat,downbeat}] [--attack-ms ATTACK_MS] [--floor-db FLOOR_DB] dir
 
@@ -1118,6 +1134,54 @@ options:
 {"options": ["--duration"], "dest": "duration", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--extra"], "dest": "extra", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--min-visible"], "dest": "min_visible", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
+==== mv gate track
+usage: mv gate track [-h] --at AT --box X0 Y0 X1 Y1 --out OUT [--name NAME] [--role {main,other}] [--start START] [--end END] [--min-score MIN_SCORE] video
+
+positional arguments:
+  video
+
+options:
+  -h, --help            show this help message and exit
+  --at AT               time in seconds of the frame the box belongs to
+  --box X0 Y0 X1 Y1     box in normalized picture coordinates
+  --out OUT             folder for tracks.json, faces.json and track_report.json
+  --name NAME           name written into both files (default face)
+  --role {main,other}
+  --start START         start of the range in seconds (default: the beginning)
+  --end END             end of the range in seconds (default: the end)
+  --min-score MIN_SCORE
+                        stop when the best match is below this correlation (default 0.6)
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "video", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--at"], "dest": "at", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": true, "metavar": null}
+{"options": ["--box"], "dest": "box", "action": "_StoreAction", "nargs": 4, "const": null, "default": null, "type": "float", "choices": null, "required": true, "metavar": ["X0", "Y0", "X1", "Y1"]}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--name"], "dest": "name", "action": "_StoreAction", "nargs": null, "const": null, "default": "face", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--role"], "dest": "role", "action": "_StoreAction", "nargs": null, "const": null, "default": "main", "type": null, "choices": ["main", "other"], "required": false, "metavar": null}
+{"options": ["--start"], "dest": "start", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--end"], "dest": "end", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--min-score"], "dest": "min_score", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.6, "type": "float", "choices": null, "required": false, "metavar": null}
+==== mv gate detect
+usage: mv gate detect [-h] --out OUT [--every EVERY] [--max-other MAX_OTHER] video detector [detector ...]
+
+positional arguments:
+  video
+  detector              detector command after --; it gets two more arguments: the PNG folder and the JSON to write
+
+options:
+  -h, --help            show this help message and exit
+  --out OUT             folder for faces.json and detect_report.json
+  --every EVERY         use every Nth frame (default 5)
+  --max-other MAX_OTHER
+                        keep at most this many smaller boxes per frame (default 8)
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "video", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--every"], "dest": "every", "action": "_StoreAction", "nargs": null, "const": null, "default": 5, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--max-other"], "dest": "max_other", "action": "_StoreAction", "nargs": null, "const": null, "default": 8, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "detector", "action": "_StoreAction", "nargs": "+", "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
 ==== mv gate timeline
 usage: mv gate timeline [-h] --frames FRAMES --lyrics LYRICS --layer LAYER [--hints HINTS] [--split-on-gaps] [--alpha-threshold ALPHA_THRESHOLD] [--flashes FLASHES] --out OUT
 
@@ -1143,7 +1207,7 @@ options:
 {"options": ["--flashes"], "dest": "flashes", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv gate flashes
-usage: mv gate flashes [-h] [--out OUT] [--delta DELTA] [--max-per-s MAX_PER_S] [--brief] video
+usage: mv gate flashes [-h] [--out OUT] [--delta DELTA] [--max-per-s MAX_PER_S] [--area] [--dark-below DARK_BELOW] [--read {shrunk,native}] [--matrix {bt709,tag}] [--brief] video
 
 positional arguments:
   video
@@ -1154,6 +1218,12 @@ options:
   --delta DELTA         a change is a rise or fall of at least this from the last peak or valley (linear relative luminance 0-1)
   --max-per-s MAX_PER_S
                         most flashes allowed in any one-second window
+  --area                also count flashes in part of the picture, saturated red flashes and the dark-side condition (experimental; uses the WCAG 2.2 numbers, not a compliance judgment)
+  --dark-below DARK_BELOW
+                        with --area: count a change only when its darker side is below this (default 0.80)
+  --read {shrunk,native}
+                        native: linearize every full-size pixel before averaging (slower); default: shrink to 320 px first
+  --matrix {bt709,tag}  tag: follow the video's colour matrix tag (default: always BT.709)
   --brief               print one line instead of the JSON summary
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
@@ -1161,6 +1231,10 @@ options:
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--delta"], "dest": "delta", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.1, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--max-per-s"], "dest": "max_per_s", "action": "_StoreAction", "nargs": null, "const": null, "default": 3, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--area"], "dest": "area", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--dark-below"], "dest": "dark_below", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.8, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--read"], "dest": "read", "action": "_StoreAction", "nargs": null, "const": null, "default": "shrunk", "type": null, "choices": ["shrunk", "native"], "required": false, "metavar": null}
+{"options": ["--matrix"], "dest": "matrix", "action": "_StoreAction", "nargs": null, "const": null, "default": "bt709", "type": null, "choices": ["bt709", "tag"], "required": false, "metavar": null}
 {"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv gate tail
 usage: mv gate tail [-h] [--out OUT] [--max-tail-s MAX_TAIL_S] [--window WINDOW] [--floor-db FLOOR_DB] video
@@ -1183,7 +1257,7 @@ options:
 {"options": ["--window"], "dest": "window", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--floor-db"], "dest": "floor_db", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 ==== mv gate final
-usage: mv gate final [-h] [--video-frames VIDEO_FRAMES] [--show SHOW] [--width WIDTH] [--height HEIGHT] [--fps FPS] [--frames FRAMES] [--no-audio] [--min-last-mean MIN_LAST_MEAN] [--out OUT] video
+usage: mv gate final [-h] [--video-frames VIDEO_FRAMES] [--show SHOW] [--width WIDTH] [--height HEIGHT] [--fps FPS] [--frames FRAMES] [--no-audio] [--min-last-mean MIN_LAST_MEAN] [--strict] [--out OUT] video
 
 positional arguments:
   video
@@ -1200,6 +1274,7 @@ options:
   --no-audio            the video is meant to be silent
   --min-last-mean MIN_LAST_MEAN
                         the last frame fails below this mean brightness 0-1 (default 0.02; 0 for videos that end in black)
+  --strict              exit code 1 also when the table is incomplete (rows not run, not recorded or partial)
   --out OUT             default: <video stem>_final_report next to the video
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
@@ -1212,9 +1287,10 @@ options:
 {"options": ["--frames"], "dest": "frames", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--no-audio"], "dest": "no_audio", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--min-last-mean"], "dest": "min_last_mean", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.02, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--strict"], "dest": "strict", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 ==== mv gate voice
-usage: mv gate voice [-h] [--from START] [--to STOP] [--threshold-db THRESHOLD_DB] [--gap-s GAP_S] [--min-s MIN_S] [--out OUT] [--force] vocals
+usage: mv gate voice [-h] [--from START] [--to STOP] [--threshold-db THRESHOLD_DB] [--gap-s GAP_S] [--min-s MIN_S] [--reference {p95,peak}] [--above-noise-db ABOVE_NOISE_DB] [--out OUT] [--force] vocals
 
 positional arguments:
   vocals
@@ -1227,6 +1303,10 @@ options:
                         voice when the level is above this, relative to the 95th percentile
   --gap-s GAP_S         join segments closer than this
   --min-s MIN_S         drop segments shorter than this
+  --reference {p95,peak}
+                        level that counts as 0 dB: 95th percentile (default) or the loudest frame (when the voice fills under 5% of the range)
+  --above-noise-db ABOVE_NOISE_DB
+                        also require this many dB above the noise floor (10th percentile)
   --out OUT             also write the record (JSON) here
   --force               overwrite an --out whose contents differ
 ---- arguments
@@ -1237,41 +1317,49 @@ options:
 {"options": ["--threshold-db"], "dest": "threshold_db", "action": "_StoreAction", "nargs": null, "const": null, "default": -32.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--gap-s"], "dest": "gap_s", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.14, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--min-s"], "dest": "min_s", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.08, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--reference"], "dest": "reference", "action": "_StoreAction", "nargs": null, "const": null, "default": "p95", "type": null, "choices": ["p95", "peak"], "required": false, "metavar": null}
+{"options": ["--above-noise-db"], "dest": "above_noise_db", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv gate notes
-usage: mv gate notes [-h] --from START --to STOP [--out OUT] [--force] vocals
+usage: mv gate notes [-h] --from START --to STOP [--fmin-hz FMIN_HZ] [--fmax-hz FMAX_HZ] [--out OUT] [--force] vocals
 
 positional arguments:
   vocals
 
 options:
-  -h, --help    show this help message and exit
+  -h, --help         show this help message and exit
   --from START
   --to STOP
-  --out OUT     also write the record (JSON) here
-  --force       overwrite an --out whose contents differ
+  --fmin-hz FMIN_HZ  lowest pitch to look for (default 150; try 65 for a low voice)
+  --fmax-hz FMAX_HZ  highest pitch to look for (default 1000)
+  --out OUT          also write the record (JSON) here
+  --force            overwrite an --out whose contents differ
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "vocals", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--from"], "dest": "start", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": true, "metavar": null}
 {"options": ["--to"], "dest": "stop", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": true, "metavar": null}
+{"options": ["--fmin-hz"], "dest": "fmin_hz", "action": "_StoreAction", "nargs": null, "const": null, "default": 150, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--fmax-hz"], "dest": "fmax_hz", "action": "_StoreAction", "nargs": null, "const": null, "default": 1000, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv gate repeat
-usage: mv gate repeat [-h] --ref FROM TO --search FROM TO [--top TOP] [--include-end] [--out OUT] [--force] vocals
+usage: mv gate repeat [-h] --ref FROM TO --search FROM TO [--top TOP] [--include-end] [--fmin-hz FMIN_HZ] [--fmax-hz FMAX_HZ] [--out OUT] [--force] vocals
 
 positional arguments:
   vocals
 
 options:
-  -h, --help        show this help message and exit
+  -h, --help         show this help message and exit
   --ref FROM TO
   --search FROM TO
-  --top TOP         how many best offsets to list (default 3)
-  --include-end     also compare the alignment that ends exactly at the end of --search (the production script skips it)
-  --out OUT         also write the record (JSON) here
-  --force           overwrite an --out whose contents differ
+  --top TOP          how many best offsets to list (default 3)
+  --include-end      also compare the alignment that ends exactly at the end of --search (the production script skips it)
+  --fmin-hz FMIN_HZ  lowest pitch to look for (default 150; try 65 for a low voice)
+  --fmax-hz FMAX_HZ  highest pitch to look for (default 1000)
+  --out OUT          also write the record (JSON) here
+  --force            overwrite an --out whose contents differ
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "vocals", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -1279,6 +1367,8 @@ options:
 {"options": ["--search"], "dest": "search", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "float", "choices": null, "required": true, "metavar": ["FROM", "TO"]}
 {"options": ["--top"], "dest": "top", "action": "_StoreAction", "nargs": null, "const": null, "default": 3, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--include-end"], "dest": "include_end", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--fmin-hz"], "dest": "fmin_hz", "action": "_StoreAction", "nargs": null, "const": null, "default": 150, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--fmax-hz"], "dest": "fmax_hz", "action": "_StoreAction", "nargs": null, "const": null, "default": 1000, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv handoff
@@ -2095,13 +2185,18 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "folder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv audio
-usage: mv audio [-h] {grid,hits,keys,end,lows,features} ...
+usage: mv audio [-h] {grid,beats,structure,wav,hits,keys,drive,compare,end,lows,features} ...
 
 positional arguments:
-  {grid,hits,keys,end,lows,features}
+  {grid,beats,structure,wav,hits,keys,drive,compare,end,lows,features}
     grid                fit a constant-tempo beat grid to the onsets: beats, downbeats and drift (estimated)
+    beats               follow beats one by one when the tempo or the meter changes: same record as grid, with uneven beats_s and downbeats (estimated)
+    structure           key, chords and section changes (estimated; sections are not named)
+    wav                 decode FLAC, MP3, M4A, Opus or a video's sound to PCM WAV (same rate and channels) for the tools that need it
     hits                strong hits (sparse) and band-difference onsets (dense, with strength), estimated
     keys                light intensity keys from the hits: writes a copy of an fx-shot spec with one light's intensity keyed to the hits
+    drive               turn a features, hits, grid or beats record into a plain [{t, v}] curve, or put it into one field of a copy of a JSON spec
+    compare             compare a record's times with hand-made labels: matches, misses, extras and offsets (no verdict)
     end                 when the sound ends: the last 0.1 s window whose loudness is within --floor-db of the loudest window (measured), and the digital silence after it
     lows                where the bass drops out: beats (with --grid) or windows whose low band is --drop-db below the median while the sound goes on (measured)
     features            per-frame 3-band FFT envelopes (bass/mid/high), RMS, onset, and optional beat pulse (measured)
@@ -2110,9 +2205,9 @@ options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "audio_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["grid", "hits", "keys", "end", "lows", "features"], "required": true, "metavar": null}
+{"options": [], "dest": "audio_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["grid", "beats", "structure", "wav", "hits", "keys", "drive", "compare", "end", "lows", "features"], "required": true, "metavar": null}
 ==== mv audio grid
-usage: mv audio grid [-h] [--bpm-min BPM_MIN] [--bpm-max BPM_MAX] [--bpm BPM] [--phase PHASE] [--downbeat {onset,chroma}] [--beats-per-bar BEATS_PER_BAR] [--out OUT] [--fair-refine] [--force] source
+usage: mv audio grid [-h] [--bpm-min BPM_MIN] [--bpm-max BPM_MAX] [--bpm BPM] [--phase PHASE] [--downbeat {onset,chroma}] [--beats-per-bar BEATS_PER_BAR] [--out OUT] [--fair-refine] [--peak-fit] [--force] source
 
 positional arguments:
   source                audio file, or a project folder with analysis.json (then analysis.grid.json is written beside it)
@@ -2129,6 +2224,7 @@ options:
                         beats per bar for the downbeat phase (default 4)
   --out OUT             record to write (default: <audio stem>.grid.json beside the audio, or <project>/analysis.grid.json)
   --fair-refine         re-score the coarse best with the refine window before refining (default: the production way)
+  --peak-fit            after the search, fit the tempo and phase to the onset peaks near the grid (least squares; removes the slow-side bias of up to about 30 ms)
   --force               overwrite a record whose contents differ
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
@@ -2141,9 +2237,71 @@ options:
 {"options": ["--beats-per-bar"], "dest": "beats_per_bar", "action": "_StoreAction", "nargs": null, "const": null, "default": 4, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--fair-refine"], "dest": "fair_refine", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--peak-fit"], "dest": "peak_fit", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv audio beats
+usage: mv audio beats [-h] [--bpm-min BPM_MIN] [--bpm-max BPM_MAX] [--meters N[,N...]] [--stiffness STIFFNESS] [--downbeat-at DOWNBEAT_AT] [--out OUT] [--force] source
+
+positional arguments:
+  source                audio file, or a project folder with analysis.json (then analysis.beats.json is written beside it)
+
+options:
+  -h, --help            show this help message and exit
+  --bpm-min BPM_MIN     slowest tempo (default 70). Keep the range under one octave when you can
+  --bpm-max BPM_MAX     fastest tempo (default 180)
+  --meters N[,N...]     beats per bar that may occur, for example 4 or 3,4 (default 4)
+  --stiffness STIFFNESS
+                        how strongly the tempo resists change (default 60)
+  --downbeat-at DOWNBEAT_AT
+                        time of one known bar start: the nearest beat becomes a downbeat
+  --out OUT             record to write (default: <audio stem>.beats.json beside the audio)
+  --force               overwrite a record whose contents differ
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "source", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--bpm-min"], "dest": "bpm_min", "action": "_StoreAction", "nargs": null, "const": null, "default": 70.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--bpm-max"], "dest": "bpm_max", "action": "_StoreAction", "nargs": null, "const": null, "default": 180.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--meters"], "dest": "meters", "action": "_StoreAction", "nargs": null, "const": null, "default": [4], "type": "_ints", "choices": null, "required": false, "metavar": "N[,N...]"}
+{"options": ["--stiffness"], "dest": "stiffness", "action": "_StoreAction", "nargs": null, "const": null, "default": 60.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--downbeat-at"], "dest": "downbeat_at", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv audio structure
+usage: mv audio structure [-h] [--grid GRID] [--out OUT] [--force] source
+
+positional arguments:
+  source       audio file, or a project folder with analysis.json (then analysis.structure.json is written beside it)
+
+options:
+  -h, --help   show this help message and exit
+  --grid GRID  mv audio grid or beats record of the same audio: adds the nearest bar start of each section
+  --out OUT    record to write (default: <audio stem>.structure.json beside the audio)
+  --force      overwrite a record whose contents differ
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "source", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--grid"], "dest": "grid", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv audio wav
+usage: mv audio wav [-h] --out OUT [--bits {16,24,32}] [--force] source
+
+positional arguments:
+  source             audio or video file, or a project folder with analysis.json
+
+options:
+  -h, --help         show this help message and exit
+  --out OUT          WAV file to write
+  --bits {16,24,32}  sample size (default 24)
+  --force            overwrite a file whose contents differ
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "source", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--bits"], "dest": "bits", "action": "_StoreAction", "nargs": null, "const": null, "default": 24, "type": "int", "choices": [16, 24, 32], "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv audio hits
-usage: mv audio hits [-h] [--grid GRID] [--strong-shift-ms STRONG_SHIFT_MS] [--onset-shift-ms ONSET_SHIFT_MS] [--out OUT] [--force] source
+usage: mv audio hits [-h] [--grid GRID] [--strong-shift-ms MS|auto] [--onset-shift-ms MS|auto] [--strong-percentile STRONG_PERCENTILE] [--onset-delta ONSET_DELTA] [--strength-percentile STRENGTH_PERCENTILE] [--out OUT] [--force] source
 
 positional arguments:
   source                audio file, or a project folder with analysis.json (then analysis.hits.json is written beside it)
@@ -2151,18 +2309,27 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --grid GRID           mv audio grid record of the same audio: adds bar and beat positions
-  --strong-shift-ms STRONG_SHIFT_MS
-                        added to the strong hit times (default -16.7: the measured detection delay)
-  --onset-shift-ms ONSET_SHIFT_MS
-                        added to the onset times (default 18.7: the measured detection lead)
+  --strong-shift-ms MS|auto
+                        added to the strong hit times (default -16.7: the measured detection delay; auto: measure it now on synthetic clicks)
+  --onset-shift-ms MS|auto
+                        added to the onset times (default 18.7: the measured detection lead; auto: measure it now on synthetic clicks)
+  --strong-percentile STRONG_PERCENTILE
+                        onset percentile that sets the strong hit threshold (default 97)
+  --onset-delta ONSET_DELTA
+                        how far an onset must rise above its surroundings (default 0.05)
+  --strength-percentile STRENGTH_PERCENTILE
+                        percentile that counts as strength 1 (default 99)
   --out OUT             record to write (default: <audio stem>.hits.json beside the audio, or <project>/analysis.hits.json)
   --force               overwrite a record whose contents differ
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "source", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--grid"], "dest": "grid", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
-{"options": ["--strong-shift-ms"], "dest": "strong_shift_ms", "action": "_StoreAction", "nargs": null, "const": null, "default": -16.7, "type": "float", "choices": null, "required": false, "metavar": null}
-{"options": ["--onset-shift-ms"], "dest": "onset_shift_ms", "action": "_StoreAction", "nargs": null, "const": null, "default": 18.7, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--strong-shift-ms"], "dest": "strong_shift_ms", "action": "_StoreAction", "nargs": null, "const": null, "default": -16.7, "type": "_ms", "choices": null, "required": false, "metavar": "MS|auto"}
+{"options": ["--onset-shift-ms"], "dest": "onset_shift_ms", "action": "_StoreAction", "nargs": null, "const": null, "default": 18.7, "type": "_ms", "choices": null, "required": false, "metavar": "MS|auto"}
+{"options": ["--strong-percentile"], "dest": "strong_percentile", "action": "_StoreAction", "nargs": null, "const": null, "default": 97, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--onset-delta"], "dest": "onset_delta", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.05, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--strength-percentile"], "dest": "strength_percentile", "action": "_StoreAction", "nargs": null, "const": null, "default": 99, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv audio keys
@@ -2201,6 +2368,76 @@ options:
 {"options": ["--base"], "dest": "base", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--gain"], "dest": "gain", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--by-strength"], "dest": "by_strength", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv audio drive
+usage: mv audio drive [-h] --track {bass,mid,high,rms,onset,flux,vad,beat_pulse,strong,onsets,beats,downbeats} [--base BASE] [--gain GAIN] [--power POWER] [--threshold THRESHOLD] [--limit LOW HIGH] [--attack ATTACK] [--decay DECAY] [--by-strength] [--start START] [--end END] [--tolerance TOLERANCE] [--into INTO] [--at AT] [--out OUT] [--force] record
+
+positional arguments:
+  record                mv audio features, hits, grid or beats record
+
+options:
+  -h, --help            show this help message and exit
+  --track {bass,mid,high,rms,onset,flux,vad,beat_pulse,strong,onsets,beats,downbeats}
+                        which values to use
+  --base BASE           value at zero (default 0)
+  --gain GAIN           value added at one (default 1)
+  --power POWER         exponent on the record's value (default 1)
+  --threshold THRESHOLD
+                        values at or below this count as zero (default 0)
+  --limit LOW HIGH      clip the result
+  --attack ATTACK       rise time of a pulse in seconds, for hits and beats (default 0.03)
+  --decay DECAY         fall time of a pulse in seconds, for hits and beats (default 0.25)
+  --by-strength         scale each pulse by the hit strength
+  --start START         song time that becomes 0 s (default 0)
+  --end END             song time to stop at (default: the end of the record)
+  --tolerance TOLERANCE
+                        drop points that a straight line reproduces within this (default 0.01; 0 keeps all)
+  --into INTO           JSON spec to copy (not changed); use with --at
+  --at AT               field to replace in the copy, for example lights.0.intensity
+  --out OUT             file to write (default: <record stem>.<track>.drive.json, or <spec stem>_drive.json)
+  --force               overwrite a file whose contents differ
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "record", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--track"], "dest": "track", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["bass", "mid", "high", "rms", "onset", "flux", "vad", "beat_pulse", "strong", "onsets", "beats", "downbeats"], "required": true, "metavar": null}
+{"options": ["--base"], "dest": "base", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--gain"], "dest": "gain", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--power"], "dest": "power", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--threshold"], "dest": "threshold", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--limit"], "dest": "limit", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": ["LOW", "HIGH"]}
+{"options": ["--attack"], "dest": "attack", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.03, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--decay"], "dest": "decay", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.25, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--by-strength"], "dest": "by_strength", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--start"], "dest": "start", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--end"], "dest": "end", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--tolerance"], "dest": "tolerance", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.01, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--into"], "dest": "into", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--at"], "dest": "at", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv audio compare
+usage: mv audio compare [-h] --track {beats,downbeats,strong,onsets,sections,lines} [--window-ms WINDOW_MS] [--range FROM TO] [--out OUT] [--force] record labels
+
+positional arguments:
+  record                mv audio grid, beats, hits or structure record, or lines_measured.json of mv gate lines
+  labels                correct times: a JSON list of seconds, or an Audacity label file
+
+options:
+  -h, --help            show this help message and exit
+  --track {beats,downbeats,strong,onsets,sections,lines}
+  --window-ms WINDOW_MS
+                        largest offset that counts as a match (default 70)
+  --range FROM TO       compare only this part of the song
+  --out OUT             also write the full result (with every miss and extra) here
+  --force               overwrite a file whose contents differ
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "record", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "labels", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--track"], "dest": "track", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["beats", "downbeats", "strong", "onsets", "sections", "lines"], "required": true, "metavar": null}
+{"options": ["--window-ms"], "dest": "window_ms", "action": "_StoreAction", "nargs": null, "const": null, "default": 70.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--range"], "dest": "span", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": ["FROM", "TO"]}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv audio end
@@ -2249,7 +2486,7 @@ options:
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv audio features
-usage: mv audio features [-h] [--fps FPS] [--grid GRID] [--bass-hz LOW_HZ HIGH_HZ] [--mid-hz LOW_HZ HIGH_HZ] [--high-hz LOW_HZ HIGH_HZ] [--smooth SMOOTH] [--out OUT] [--force] source
+usage: mv audio features [-h] [--fps FPS] [--grid GRID] [--bass-hz LOW_HZ HIGH_HZ] [--mid-hz LOW_HZ HIGH_HZ] [--high-hz LOW_HZ HIGH_HZ] [--smooth SMOOTH] [--extra NAME[,NAME...]] [--f0-hz LOW_HZ HIGH_HZ] [--out OUT] [--force] source
 
 positional arguments:
   source                audio file, or a project folder with analysis.json (then analysis.features.json is written beside it)
@@ -2265,6 +2502,10 @@ options:
   --high-hz LOW_HZ HIGH_HZ
                         high band in Hz (default 4000 10500)
   --smooth SMOOTH       decay smoothing factor in (0, 1] (default 0.35)
+  --extra NAME[,NAME...]
+                        add per-frame values: flux, chroma, f0 (estimated pitch), vad (sound activity, estimated)
+  --f0-hz LOW_HZ HIGH_HZ
+                        pitch range for f0 (default 65 1000)
   --out OUT             record to write (default: <audio stem>.features.json beside the audio)
   --force               overwrite a record whose contents differ
 ---- arguments
@@ -2276,6 +2517,8 @@ options:
 {"options": ["--mid-hz"], "dest": "mid_hz", "action": "_StoreAction", "nargs": 2, "const": null, "default": [250.0, 2600.0], "type": "float", "choices": null, "required": false, "metavar": ["LOW_HZ", "HIGH_HZ"]}
 {"options": ["--high-hz"], "dest": "high_hz", "action": "_StoreAction", "nargs": 2, "const": null, "default": [4000.0, 10500.0], "type": "float", "choices": null, "required": false, "metavar": ["LOW_HZ", "HIGH_HZ"]}
 {"options": ["--smooth"], "dest": "smooth", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.35, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--extra"], "dest": "extra", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": "NAME[,NAME...]"}
+{"options": ["--f0-hz"], "dest": "f0_hz", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": ["LOW_HZ", "HIGH_HZ"]}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv lyric-motion

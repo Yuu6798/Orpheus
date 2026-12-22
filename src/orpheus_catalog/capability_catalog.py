@@ -31,6 +31,8 @@ MV_OVERRIDES = _impl.MV_OVERRIDES
 MV_COMMAND_OVERRIDES = _impl.MV_COMMAND_OVERRIDES
 MV_RUNTIME = _impl.MV_RUNTIME
 _LIBROSA_NOTE = "librosa が、使える読み取り部品を調べるために PATH の ffmpeg -version を試す場合がある。復号には使わない"
+_PCM_NOTE = "soundfile で読めない音源（M4A・動画の音など）を渡したときだけ、FFmpeg で一時の WAV に直す"
+_OTHER_AUDIO = {"external_process": "opt-in", "tools": ["ffmpeg"], "external_process_note": "PCM の WAV 以外の音源を渡したときだけ、FFmpeg で復号する"}
 MV_RUNTIME.update({
     # These entrypoints only validate/read/write local JSON, images or audio in
     # Python. Keep them explicit so complete MV routes do not inherit unknown.
@@ -41,8 +43,8 @@ MV_RUNTIME.update({
     ("lipsync",): {},
     ("mouth-track",): {"external_process": "always", "tools": ["ffmpeg"],
                        "external_process_note": "ローカルで動画を復号する"},
-    ("mora-draft",): {},
-    ("cue-editor",): {},
+    ("mora-draft",): _OTHER_AUDIO,
+    ("cue-editor",): _OTHER_AUDIO,
     **{("archive", action): {} for action in ("plan", "pack", "list", "restore", "verify")},
     **{("archive", action): {"network": "opt-in",
                             "network_note": "Google Drive の同期フォルダーへの明示的な書き出し、または --live での照会"}
@@ -66,7 +68,9 @@ MV_RUNTIME.update({
     ("update-lyrics",): {},
     ("import-assets",): {},
     ("fx", "timeline", "plan"): {},
-    **{("gate", action): {} for action in ("lines", "timeline", "demo", "voice", "notes", "repeat")},
+    **{("gate", action): {} for action in ("timeline", "demo")},
+    **{("gate", action): {"external_process": "opt-in", "tools": ["ffmpeg"], "external_process_note": _PCM_NOTE}
+       for action in ("lines", "voice", "notes", "repeat")},
     **{("fx", action): {} for action in ("accept", "demo", "guides", "masks", "points")},
     ("fx", "timeline", "demo"): {"external_process": "always", "tools": ["ffmpeg"],
                                  "external_process_note": "つなぎの見本に使う合成動画を書き出す"},
@@ -97,9 +101,13 @@ MV_RUNTIME.update({
                        "external_process_note": "外部adapterを起動し、separationでは出力音声をFFmpegで確認する"},
     ("workflow", "check"): {"external_process": "opt-in", "tools": ["ffmpeg"],
                             "external_process_note": "gate設定など動画検査の材料を渡した場合にFFmpegを使う"},
-    ("audio", "keys"): {},
-    **{path: {"external_process": "environment-dependent", "external_process_note": _LIBROSA_NOTE}
-       for path in (("analyze",), ("audio", "grid"), ("audio", "hits"))},
+    **{("audio", action): {} for action in ("keys", "drive", "compare")},
+    ("analyze",): {"external_process": "environment-dependent", "external_process_note": _LIBROSA_NOTE},
+    **{("audio", action): {"external_process": "environment-dependent", "external_process_note": f"{_LIBROSA_NOTE}。{_PCM_NOTE}"}
+       for action in ("grid", "hits")},
+    ("audio", "beats"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("audio", "structure"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("audio", "wav"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("audio", "features"): {"external_process": "always", "tools": ["ffmpeg"],
                             "external_process_note": "音源をFFmpegで復号して各コマの値を測る"},
     ("audio", "end"): {"external_process": "always", "tools": ["ffmpeg"]},

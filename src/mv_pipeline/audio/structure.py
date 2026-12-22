@@ -1,148 +1,108 @@
-"""曲の構造の候補（`mv analyze PROJECT --structure`）。区切り・調・和音・小節の頭を推定し、work/structure.json に書く。
+"""調・和音・区間の推定（`mv audio structure`。実験的・推定）。
 
-値はどれも推定で、確認済みの情報ではない。サビ・A メロなどの意味は付けず、似た区間に同じ文字（A・B…）を付けるだけにする。
-analysis.json（contracts/ の形式）には入れない。人が確かめた区切りは、下書きの work/sections.edits.json を直して `mv apply-edits` で入れる。
+    mv audio structure AUDIO|PROJECT [--grid GRID.json] [--out FILE] [--force]
 
-- 拍ごとの和音の特徴（クロマ）と音色（MFCC）から、拍どうしの似かたの表を作る。
-- 区切り: 前後 KERNEL 拍どうしは似ていて、前と後ろは似ていない所（Foote の novelty）の山。区間は最低 MIN_BEATS 拍。
-- 同じ文字: 区間の平均の特徴の似かたが SAME 以上の、いちばん似ている前の区間と同じ文字にする。
-- 調: 曲全体のクロマと 24 の調の型（Krumhansl）の相関。1 位と 2 位の差も出す（平行調・属調とは差が小さくなりやすい）。
-- 和音: 拍ごとに 24 の三和音の型でいちばん近いもの。続く同じ和音は 1 つにまとめる。
-- 小節の頭: 4 拍子と仮定し、和音の変わり目が最も集まる拍の位置。決め手の強さ（margin）を添える。
+`mv story analyze` の構造解析（story/structure.py。0.25 秒ごとの音名の強さ・和音・区間の変わり目・似た区間）を、音源 1 本から直接使えるように
+して、調の推定を足す。区間は音の変わり目で切っただけで、「サビ」「A メロ」のような名前は付けない（repeat_of は似た前の区間の番号）。
+
+- 和音: 長・短三和音の 24 種と N（決められない）。0.25 秒ごとの結果の、同じものが続く所をまとめる。7th・分数和音などは三和音に寄る。
+- 調: 0.25 秒ごとの音名の強さの平均と、Krumhansl と Kessler の長調・短調の音の合い方の表（1982）の相関がいちばん高い調。曲全体と区間ごと。
+  margin は 2 番目との差で、確率ではない。平行調（C と Am）や 5 度上下の調とは取り違えやすいので、2 番目の候補も書く。
+- --grid（同じ音源の mv audio grid・beats の記録）を渡すと、区間の変わり目を、近い小節の頭（前後半小節まで）に寄せた時刻も書く。
 """
-import math
+from pathlib import Path
 
 import numpy as np
 
+from ..io import PipelineError, read_json, sha256
+from . import clock, files
+from .end import RATE, decode
+from .grid import SCHEMA as GRID_SCHEMA
+
 SCHEMA = "audio-structure/0.1"
-RATE, HOP = 22050, 512
-KERNEL, MIN_BEATS, SAME, METER = 16, 8, 0.9, 4
-NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+FPS = 100
+NOTES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 MAJOR = (6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88)
 MINOR = (6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17)
-
-
-def _unit(rows):
-    size = np.linalg.norm(rows, axis=1, keepdims=True)
-    return np.divide(rows, size, out=np.zeros_like(rows), where=size > 1e-9)
-
-
-def _novelty(features):
-    """拍ごとの、前後の入れ替わりの大きさ（0 以上）。"""
-    half = min(KERNEL, max(2, len(features) // 4))
-    similar = features @ features.T
-    taper = np.exp(-0.5 * (np.arange(-half + .5, half) / (half / 2)) ** 2)
-    sign = np.sign(np.arange(-half + .5, half))
-    kernel = np.outer(sign * taper, sign * taper)
-    padded = np.pad(similar, half, mode="edge")
-    out = np.array([np.sum(padded[i:i + 2 * half, i:i + 2 * half] * kernel) for i in range(len(features))])
-    return np.maximum(out, 0) / np.abs(kernel).sum()
-
-
-def boundaries(features):
-    """[(拍の番号, 強さ)]。強い順に、近すぎるものを除いて選び、時刻の順に返す。"""
-    curve = _novelty(features)
-    if not len(curve) or curve.max() <= 1e-6:
-        return []
-    floor = max(float(curve.mean() + 0.5 * curve.std()), 0.02)
-    peaks = [i for i in range(1, len(curve) - 1) if curve[i] >= curve[i - 1] and curve[i] > curve[i + 1] and curve[i] >= floor]
-    chosen: list[int] = []
-    for i in sorted(peaks, key=lambda i: -curve[i]):
-        if all(abs(i - j) >= MIN_BEATS for j in [0, len(curve), *chosen]):
-            chosen.append(i)
-    return [(i, float(curve[i])) for i in sorted(chosen)]
-
-
-def _letter(number):
-    return (_letter(number // 26 - 1) if number >= 26 else "") + chr(65 + number % 26)
-
-
-def group(means):
-    """区間の平均の特徴から、似た区間に同じ文字。"""
-    letters: list[str] = []
-    for i, row in enumerate(means):
-        scores = [float(row @ other) for other in means[:i]]
-        best = int(np.argmax(scores)) if scores else -1
-        letters.append(letters[best] if scores and scores[best] >= SAME else _letter(len(set(letters))))
-    return letters
+SILENT_DB, NOISY = -65, 0.18
+MIN_SECONDS = 4.0
 
 
 def key(chroma):
-    total = chroma.sum(axis=0)
-    if total.std() < 1e-9:
+    """音名の強さ (12) の調（{key, mode, score, margin, second}）。音程のある音が無ければ None。"""
+    chroma = np.asarray(chroma, float)
+    if chroma.sum() <= 1e-6 or chroma.std() < 1e-6:
         return None
-    scores = sorted(((float(np.corrcoef(total, np.roll(profile, tonic))[0, 1]), f"{NAMES[tonic]} {mode}")
-                     for mode, profile in (("major", MAJOR), ("minor", MINOR)) for tonic in range(12)), reverse=True)
-    return {"name": scores[0][1], "correlation": round(scores[0][0], 4), "second": scores[1][1],
-            "margin": round(scores[0][0] - scores[1][0], 4)}
+    found = sorted(((float(np.corrcoef(np.roll(profile, root), chroma)[0, 1]), NOTES[root], mode)
+                    for mode, profile in (("major", MAJOR), ("minor", MINOR)) for root in range(12)), reverse=True)
+    (score, name, mode), second = found[0], found[1]
+    return {"key": name, "mode": mode, "score": round(score, 4), "margin": round(score - second[0], 4),
+            "second": {"key": second[1], "mode": second[2], "score": round(second[0], 4)}}
 
 
-def chords(chroma, edges):
-    """拍ごとの三和音。音の無い拍は None。"""
-    shapes = [(0, 4, 7), (0, 3, 7)]
-    templates = np.array([[float((note - tonic) % 12 in shape) for note in range(12)] for shape in shapes for tonic in range(12)])
-    names = [NAMES[tonic] + suffix for suffix in ("", "m") for tonic in range(12)]
-    scores = _unit(chroma) @ _unit(templates).T
-    labels = [names[int(row.argmax())] if row.max() > 0 else None for row in scores]
-    rows: list[dict] = []
-    for i, label in enumerate(labels):
-        if rows and rows[-1]["name"] == label:
-            rows[-1]["end_s"] = float(edges[i + 1])
-            rows[-1]["_scores"].append(float(scores[i].max()))
+def _mean_chroma(rows):
+    clear = [row["chroma"] for row in rows if row["level_db"] >= SILENT_DB and row["flatness"] <= NOISY]
+    return np.mean(clear, axis=0) if clear else np.zeros(12)
+
+
+def chords(bins, seconds):
+    """続く同じ和音をまとめる。"""
+    out = []
+    for i, row in enumerate(bins):
+        start, end = row["frame"] / FPS, bins[i + 1]["frame"] / FPS if i + 1 < len(bins) else seconds
+        if out and out[-1]["chord"] == row["chord"]:
+            out[-1]["end_s"] = round(end, 6)
         else:
-            rows.append({"start_s": float(edges[i]), "end_s": float(edges[i + 1]), "name": label, "_scores": [float(scores[i].max())]})
-    for row in rows:
-        row["score"] = round(float(np.mean(row.pop("_scores"))), 4)
-    return rows, labels
+            out.append({"start_s": round(start, 6), "end_s": round(end, 6), "chord": row["chord"]})
+    return out
 
 
-def downbeats(labels, beats):
-    """4 拍子と仮定した小節の頭。和音が変わらない曲では決められないので None。"""
-    changes = [i for i in range(1, len(labels)) if labels[i] and labels[i - 1] and labels[i] != labels[i - 1]]
-    if len(changes) < METER:
-        return None
-    share = np.bincount([i % METER for i in changes], minlength=METER) / len(changes)
-    phase = int(share.argmax())
-    return {"assumed_meter": METER, "phase": phase, "margin": round(float(share[phase] - np.sort(share)[-2]), 4),
-            "times_s": [float(t) for t in beats[phase::METER]]}
+def _downbeats(path, digest):
+    record = read_json(Path(path)) if Path(path).is_file() else None
+    if not isinstance(record, dict) or record.get("schema_version") != GRID_SCHEMA or not clock.usable(record) or not record.get("downbeats"):
+        raise PipelineError(f"--grid には、小節の頭のある mv audio grid・beats の記録を渡してください: {path}")
+    if (record.get("audio") or {}).get("sha256") != digest:
+        raise PipelineError(f"--grid の記録は別の音源のものです（sha256 が違います）: {path}")
+    return [float(t) for t in record["downbeats"]]
 
 
-def analyze(path, beats, duration):
-    """音源と拍の時刻から、構造の候補。拍が少ない（または無い）曲は 0.5 秒刻みで区切りだけを見る。"""
-    import librosa
+def measure(samples, rate=RATE, downbeats=None):
+    from ..story import structure
+    seconds = len(samples) / rate
+    if seconds < MIN_SECONDS:
+        raise PipelineError(f"音源が短すぎます（{seconds:.3f} 秒。{MIN_SECONDS:g} 秒以上のこと）")
+    frames = max(1, round(seconds * FPS))
+    found = structure.measure(np.asarray(samples, np.float64), rate, FPS, frames)
+    bins, sections = found["bins"], []
+    bar = float(np.median(np.diff(downbeats))) if downbeats is not None and len(downbeats) > 1 else 0.0
+    for i, part in enumerate(found["sections"]):
+        rows = [row for row in bins if part["start"] <= row["frame"] < part["end"]]
+        start = part["start"] / FPS
+        item = {"index": i, "start_s": round(start, 6), "end_s": round(min(part["end"] / FPS, seconds), 6), "strength": part["strength"],
+                "repeat_of": part["repeat_of"], "similarity": part["similarity"], "key": key(_mean_chroma(rows)),
+                "level_db": round(float(np.median([row["level_db"] for row in rows])), 2) if rows else None}
+        if downbeats is not None:
+            near = min(downbeats, key=lambda t: abs(t - start))
+            item["bar_start_s"] = round(near, 6) if i and abs(near - start) <= bar / 2 else None
+        sections.append(item)
+    return {"seconds": round(seconds, 6), "key": key(_mean_chroma(bins)), "sections": sections, "chords": chords(bins, seconds),
+            "changes": [{"t": round(row["frame"] / FPS, 6), "strength": row["strength"]} for row in found["transitions"]]}
 
-    y, _ = librosa.load(path, sr=RATE, mono=True)
-    has_beats = len(beats) >= 2 * MIN_BEATS
-    grid = [t for t in beats if 0 < t < duration] if has_beats else list(np.arange(0.5, duration, 0.5))
-    edges = [0.0, *grid, duration]
-    result = {"schema_version": SCHEMA, "estimated": True, "unit": "beat" if has_beats else "0.5s", "sections": [], "key": None,
-              "chords": [], "downbeats": None,
-              "note": "すべて推定です。文字は似た区間をまとめただけで、サビなどの意味ではありません。"}
-    if len(y) < RATE or np.abs(y).max() < 1e-6:
-        return result
-    chroma = librosa.feature.chroma_cqt(y=y, sr=RATE, hop_length=HOP).T
-    timbre = librosa.feature.mfcc(y=y, sr=RATE, hop_length=HOP, n_mfcc=13).T[:, 1:]
-    power = librosa.feature.rms(y=y, hop_length=HOP)[0] ** 2
-    count = min(len(chroma), len(timbre), len(power))
-    frames = np.minimum(np.round(np.array(edges) * RATE / HOP).astype(int), count)
 
-    def pooled(rows):
-        return np.array([rows[a:max(a + 1, b)].mean(axis=0) if a < count else rows[count - 1] for a, b in zip(frames[:-1], frames[1:])])
-
-    chroma, timbre, power = pooled(chroma[:count]), pooled(timbre[:count]), pooled(power[:count])
-    timbre = (timbre - timbre.mean(axis=0)) / (timbre.std(axis=0) + 1e-6)
-    features = np.hstack([_unit(chroma), _unit(timbre)]) / math.sqrt(2)
-    found = boundaries(features)
-    starts = [0, *(i for i, _ in found), len(features)]
-    letters = group(_unit(np.array([features[a:b].mean(axis=0) for a, b in zip(starts[:-1], starts[1:])])))
-    strength = [None, *(round(value, 4) for _, value in found)]
-    for n, (a, b) in enumerate(zip(starts[:-1], starts[1:])):
-        lengths = np.diff(edges[a:b + 1])
-        level = float(np.average(power[a:b], weights=lengths))
-        result["sections"].append({"id": f"section-{n + 1:03d}", "start_s": float(edges[a]), "end_s": float(edges[b]), "label": letters[n],
-                                   "boundary_strength": strength[n], "rms_dbfs": round(10 * math.log10(level), 2) if level > 0 else None})
-    result["key"] = key(chroma)
-    if has_beats:
-        result["chords"], labels = chords(chroma, edges)
-        result["downbeats"] = downbeats(labels, edges[:-1])
-    return result
+def run(source, grid=None, out=None, force=False):
+    """`mv audio structure`。記録を書き、要約を返す。"""
+    path, label, default_out, inputs = files.source(source, ".structure.json")
+    out = Path(out) if out else default_out
+    if grid is not None:
+        inputs[files.same_file(grid)] = "--grid の記録"
+    files.refuse_inputs(out, inputs)
+    digest = sha256(path)
+    downbeats = None if grid is None else _downbeats(grid, digest)
+    data = measure(decode(path), RATE, downbeats)
+    record = {"schema_version": SCHEMA, "estimated": True, "source": {"path": label, "sha256": digest},
+              "method": {"rate": RATE, "step_s": 0.25, "key": "krumhansl-kessler 1982 profile correlation", "chords": "24 triads or N"},
+              "grid": None if grid is None else {"path": Path(grid).name, "sha256": sha256(grid)}, **data}
+    state = files.write_json(out, record, force)
+    return {"out": str(out), "state": state, "estimated": True, "seconds": data["seconds"], "key": data["key"],
+            "sections": [{k: s[k] for k in ("start_s", "end_s", "repeat_of")} for s in data["sections"]],
+            "chords": len(data["chords"]), "changes": len(data["changes"])}
