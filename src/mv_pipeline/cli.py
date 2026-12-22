@@ -34,9 +34,12 @@ from .cli_commands.mouth_track import _mouth_track_parser, mouth_track_command
 from .cli_commands.overlay import _overlay_parser, overlay_command
 from .cli_commands.sheet import _sheet_parser, sheet_command
 from .cli_commands.song import _song_parser, song_command
+from .cli_commands.song_clip import _song_clip_parser, song_clip_command
 from .cli_commands.song_history import _song_history_parser, song_history_command
 from .cli_commands.story import _story_parser, story_command
+from .cli_commands.workbench import _features_parser, _workbench_parser, features_command, workbench_command
 from .cli_commands.workflow import _workflow_parser, workflow_command
+from .i18n import message
 from .io import PipelineError, RecoveryError, atomic_json
 from .locks import describe, output_lock, project_lock, project_owner
 from .locks import session as lock_session
@@ -57,10 +60,11 @@ class _VersionRequested(Exception):
 
 def parser(*, response_json=False, expand_story=True):
     parser_class = cli_response.ArgumentParser if response_json else argparse.ArgumentParser
-    from .cli_help import OVERVIEW
+    from . import i18n
+    from .cli_help import OVERVIEW, OVERVIEW_EN
 
     p = parser_class(prog="mv", add_help=False, usage="%(prog)s [-h] [--version] [--response-json] [--lock-wait SECONDS] [--detailed-exit-codes] COMMAND ...",
-                     description=OVERVIEW, formatter_class=argparse.RawDescriptionHelpFormatter)
+                     description=OVERVIEW if i18n.language() == "ja" else OVERVIEW_EN, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("-h", "--help", action="help", help="この案内を表示する")
     p.add_argument("--version", action=_Version, nargs=0, help="インストール済みの版を表示する")
     p.add_argument("--response-json", action="store_true",
@@ -136,9 +140,12 @@ def parser(*, response_json=False, expand_story=True):
     _cue_movie_parser(commands)
     _song_parser(commands)
     _archive_parser(commands)
+    _song_clip_parser(commands)
     _song_history_parser(commands)
+    _workbench_parser(commands)
+    _features_parser(commands)
     _story_parser(commands, expand=expand_story)
-    return p
+    return i18n.translate_parser(p)
 
 
 # ---- 実行 ------------------------------------------------------------------
@@ -163,18 +170,21 @@ def _run(function, args):
         if not _print_result(function(args)):
             return 1
     except CLI_ERRORS as error:
-        print(f"Error: {error}", file=sys.stderr)
+        print(f"Error: {message(str(error))}", file=sys.stderr)
         log = error.recovery_details.get("log") if isinstance(error, RecoveryError) else None
         if log and str(log) not in str(error):
-            print(f"ログの全文  {log}", file=sys.stderr)
+            print(message(f"ログの全文  {log}"), file=sys.stderr)
+        if cli_response.error_code(error) == "DEPENDENCY_ERROR":
+            print(message("足りない部品と足し方の一覧  orpheus-mv features"), file=sys.stderr)
         return cli_response.exit_code(error, detailed)
     except KeyboardInterrupt as error:
-        print("Error: 操作を中断しました。", file=sys.stderr)
+        print(f"Error: {message('操作を中断しました。')}", file=sys.stderr)
         return cli_response.exit_code(error, detailed)
     except Exception as error:
         # 入力ではなくプログラムの誤り。直すための情報（呼び出しの跡）は残し、最後の行で何が起きたかを伝える
         traceback.print_exception(error)
-        print(f"Error: 想定していない内部エラーです（{type(error).__name__}: {error}）。上の内容を添えて報告してください。", file=sys.stderr)
+        text = f"想定していない内部エラーです（{type(error).__name__}: {error}）。上の内容を添えて報告してください。"
+        print(f"Error: {message(text)}", file=sys.stderr)
         return cli_response.exit_code(error, detailed)
     return getattr(args, "failed", 0)
 
@@ -193,6 +203,8 @@ GROUP_COMMANDS = {"fx": fx_command, "dance": dance_command, "gate": gate_command
                   "cue-movie": cue_movie_command,
                   "song": song_command,
                   "archive": archive_command,
+                  "song-clip": song_clip_command,
+                  "workbench": workbench_command, "features": features_command,
                   "song-history": song_history_command,
                   "story": story_command,
                   "inspect": inspect_command, "workflow": workflow_command, "export": export_command, "overlay": overlay_command,
@@ -345,7 +357,7 @@ def main(argv=None):
     except RecoveryError as error:     # --lock-wait などの値の誤り。命令はまだ始まっていない
         if args.response_json:
             return cli_response.emit(cli_response.failure(name, error, 2, argv=actual_argv, cwd=invocation_cwd))
-        print(f"Error: {error}", file=sys.stderr)
+        print(f"Error: {message(str(error))}", file=sys.stderr)
         return 2
 
 

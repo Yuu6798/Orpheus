@@ -13,8 +13,13 @@ Orpheus  手元の曲と歌詞、静止画から MP4 を作ります。
 試写を作る
   song                曲・歌詞・静止画から MP4 と時刻の編集ページを作る
   song-history        試写の履歴を一覧・保管・照合・復元する
+  song-clip           直した歌詞時刻で、曲の一部だけを短く試写する
   archive             作業データの整理・Google Drive 退避・復元
   story               世界観と素材を管理し、曲から絵コンテを作る
+
+画面で作業する
+  workbench           編集・試写・ほかの命令をまとめた手元用の画面を開く
+  features            いまの入れ方で使えるもの・足りないものを一覧にする
 
 発音と歌詞を合わせる
   lyrics              歌詞の時刻を台本・LRC・ASS などの間で変換する
@@ -76,7 +81,7 @@ options:
 {"options": ["--response-json"], "dest": "response_json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--lock-wait"], "dest": "lock_wait", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": "SECONDS"}
 {"options": ["--detailed-exit-codes"], "dest": "detailed_exit_codes", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "rebase-storyboard", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lyrics", "lipsync", "mouth-track", "mora-draft", "cue-editor", "cue-movie", "song", "archive", "song-history", "story"], "required": true, "metavar": null}
+{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "rebase-storyboard", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lyrics", "lipsync", "mouth-track", "mora-draft", "cue-editor", "cue-movie", "song", "archive", "song-clip", "song-history", "workbench", "features", "story"], "required": true, "metavar": null}
 ==== mv init
 usage: mv init [-h] --audio AUDIO --lyrics LYRICS [--start START] [--duration DURATION] [--fps FPS] [--width WIDTH] [--height HEIGHT] project
 
@@ -2858,7 +2863,7 @@ options:
 {"options": ["--audio"], "dest": "audio", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv cue-movie
-usage: mv cue-movie [-h] --base BASE (--audio AUDIO | --silent) [--fps FPS] [--frames FRAMES] [--mouth X Y WIDTH | --mouth-track MOUTH_TRACK] [--sprites DIR] [--sprite-hold SPRITE_HOLD] [--strength STRENGTH] [--font FONT] --out OUT [--quiet] timing
+usage: mv cue-movie [-h] --base BASE (--audio AUDIO | --silent) [--fps FPS] [--frames FRAMES] [--range START END] [--prepare-base] [--mouth X Y WIDTH | --mouth-track MOUTH_TRACK] [--sprites DIR] [--sprite-hold SPRITE_HOLD] [--strength STRENGTH] [--font FONT] --out OUT [--quiet] timing
 
 発音と文字の編集で保存した JSON を、背景と重ねて MP4 にする。元の動画の音声は使わない。
 
@@ -2872,6 +2877,8 @@ options:
   --silent              音声なしで試写する
   --fps FPS             台本の 1 秒あたりのコマ数（画像では既定 24、動画では元の fps）
   --frames FRAMES       コマ数を指定。動画や音源がある場合は長さを照合
+  --range START END     この秒の区間だけを書き出す（既定は全編。台本・音源の検査は全編に行い、コマは全編の同じ番号と一致する）
+  --prepare-base        静止画の向き・奇数の寸法・8192 ピクセル超を、出力先に置く複製の側で整える（既定はエラーで止まる）
   --mouth X Y WIDTH     口角の中点と口の幅をピクセルで指定
   --mouth-track MOUTH_TRACK
                         動く口の位置・幅・傾きの JSON
@@ -2890,6 +2897,8 @@ options:
 {"options": ["--silent"], "dest": "silent", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--frames"], "dest": "frames", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--range"], "dest": "range", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": ["START", "END"]}
+{"options": ["--prepare-base"], "dest": "prepare_base", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--mouth"], "dest": "mouth", "action": "_StoreAction", "nargs": 3, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": ["X", "Y", "WIDTH"]}
 {"options": ["--mouth-track"], "dest": "mouth_track", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--sprites"], "dest": "sprites", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "DIR"}
@@ -3255,6 +3264,29 @@ options:
 {"options": ["--confirm"], "dest": "confirm", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
 {"options": ["--receipt"], "dest": "receipt", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--drop-parts"], "dest": "drop_parts", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+==== mv song-clip
+usage: mv song-clip [-h] --lyrics LYRICS --range START END [--font FONT] --out OUT [--quiet] project
+
+`mv song` の出力フォルダーの背景をそのまま使い、直した時刻表の歌詞を指定した秒の区間だけ重ねて MP4 にする。
+
+positional arguments:
+  project            `mv song` の出力フォルダー
+
+options:
+  -h, --help         show this help message and exit
+  --lyrics LYRICS    編集画面で保存した時刻表（例 timings.edited.json）
+  --range START END  試写する区間（秒。60 秒まで）
+  --font FONT        前回 --font を指定した場合は、同じ書体
+  --out OUT          新しい試写フォルダー
+  --quiet            進捗を省略
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--lyrics"], "dest": "lyrics", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--range"], "dest": "range", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "float", "choices": null, "required": true, "metavar": ["START", "END"]}
+{"options": ["--font"], "dest": "font", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv song-history
 usage: mv song-history [-h] [--revision REVISION] [--out OUT] [--json] [--quiet] {pack,list,verify,restore} archive [projects ...]
 
@@ -3281,6 +3313,36 @@ options:
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--json"], "dest": "json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv workbench
+usage: mv workbench [-h] [--edits EDITS] [--port PORT] [--no-open] [folder ...]
+
+この PC の中だけで動くページを開く。編集は元のファイルを変えず、番号つきの版として自動で残す。
+
+positional arguments:
+  folder         使うフォルダー。ここにあるものだけを読み書きする（省略時は projects）
+
+options:
+  -h, --help     show this help message and exit
+  --edits EDITS  編集の版と短い試写の置き場（既定は最初のフォルダーの orpheus-edits）
+  --port PORT    待ち受ける番号（既定は空いている番号）
+  --no-open      ブラウザーを開かず、開く場所だけを表示する
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "folder", "action": "_StoreAction", "nargs": "*", "const": null, "default": null, "type": "Path", "choices": null, "required": null, "metavar": null}
+{"options": ["--edits"], "dest": "edits", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--port"], "dest": "port", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--no-open"], "dest": "no_open", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv features
+usage: mv features [-h] [--json]
+
+機能ごとに、使えるか、Python の配布物に入るか、足りないときの足し方を示す。
+
+options:
+  -h, --help  show this help message and exit
+  --json      結果を JSON で表示
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--json"], "dest": "json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv story
 usage: mv story [-h] {propose,review,migrate,verify,branch,merge,history,diff,restore,export,analyze,harmony,plan,prepare,refine,compare,replan,revise,check,kanji,apply-kanji,compile,draft,evidence,record} ...
 

@@ -560,11 +560,10 @@ def test_cuts_need_frame_units_and_fps_and_jobs_need_cuts(work):
         legacy.segment_ranges([0, 2.5])
 
 
-def test_a_relative_python_path_is_read_from_the_current_folder_not_the_renderers(work, tmp_path, monkeypatch):
+def test_a_relative_python_path_is_read_from_the_current_folder_not_the_renderers(work, monkeypatch):
     studio, config = work
     config(fps=12)
-    here = tmp_path / "here"
-    here.mkdir()
+    here = sys.prefix                       # 一時フォルダーは Python と別のドライブのことがあり、そこからの相対パスは作れない
     monkeypatch.chdir(here)
     relative = os.path.relpath(sys.executable, here)                          # フォルダを含む相対パス
     assert os.path.dirname(relative)

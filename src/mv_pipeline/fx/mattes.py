@@ -4,14 +4,16 @@
 終わりを過ぎたら最後のコマのまま。形（rect・ellipse・polygon・bezier）の座標は元画像の正規化座標で、4 倍の大きさで塗ってから縮める。
 """
 import math
+from collections import OrderedDict
 
 import cv2
 import numpy as np
 from PIL import Image
 
 from ..io import PipelineError
-from . import layering, timeline
+from . import layering, probe, timeline
 from .assets import _crop_resize, _gray01, _open
+from .clipread import KEEP_FRAMES, VideoFrames
 
 FRAME_SUFFIXES = (".png", ".webp", ".tif", ".tiff", ".jpg", ".jpeg")
 _SUPER = 4                      # 形を塗るときの拡大
@@ -50,24 +52,70 @@ class Frames:
         pass
 
 
-class Video(Frames):
-    def __init__(self, path, fps, offset, role):
-        from .clipread import VideoFrames
-        self.reader = VideoFrames(path)
-        self.fps, self.offset, self.role, self.count = fps or self.reader.fps, offset, role, self.reader.count
-        self.size = (self.reader.width, self.reader.height)
+class _Alpha:
+    """動画のアルファだけを、番号で引く読み手。前へ順に読み、近くへ戻る分は持っておく（遠くへ戻るときは読み直す）。"""
 
-    def image(self, t):
-        return Image.fromarray(self.reader.get(self.index(t)))
+    def __init__(self, path, size, decoder):
+        self.path, self.size, self.decoder = path, size, decoder
+        self.reader, self.next, self.kept = None, 0, OrderedDict()
+
+    def get(self, index):
+        if index not in self.kept:
+            if self.reader is None or index < self.next:
+                self.close()
+                self.reader = probe.RawFrames(self.path, (self.size[1], self.size[0], 4), ["-map", "0:v:0", "-fps_mode", "passthrough"],
+                                              "null", "rgba", "マスクの動画 ", self.decoder)
+            while self.next <= index:
+                self.kept[self.next] = self.reader.read()[..., 3].copy()
+                self.next += 1
+                while len(self.kept) > KEEP_FRAMES:
+                    self.kept.popitem(last=False)
+        return self.kept[index]
 
     def close(self):
+        if self.reader is not None:
+            self.reader.close()
+        self.reader, self.next = None, 0
+        self.kept.clear()
+
+
+class Video(Frames):
+    """動画。channel が alpha か、auto で透けた所が 1 コマでもあれば、全部のコマでアルファを使う（コマごとに明るさと入れ替わらない）。"""
+
+    def __init__(self, path, fps, offset, role, channel):
+        self.reader, self.alpha = VideoFrames(path), None
+        try:
+            self.fps, self.offset, self.role, self.count = fps or self.reader.fps, offset, role, self.reader.count
+            self.size = (self.reader.width, self.reader.height)
+            decoder = probe.alpha_decoder(path) if channel in ("auto", "alpha") else None
+            if decoder is not None:
+                self.alpha = _Alpha(path, self.size, decoder)
+                if channel == "auto" and all(self.alpha.get(i).min() == 255 for i in range(self.count)):
+                    self.alpha.close()
+                    self.alpha = None
+            elif channel == "alpha":
+                raise PipelineError(f"マスクの channel が alpha ですが、動画にアルファがありません ({role}): {path.name}")
+        except BaseException:
+            self.close()
+            raise
+
+    def image(self, t):
+        if self.alpha is None:
+            return Image.fromarray(self.reader.get(self.index(t)))
+        plane = Image.fromarray(self.alpha.get(self.index(t)))
+        return Image.merge("LA", (plane, plane))          # auto でも alpha でも、アルファの値になる
+
+    def close(self):
+        if self.alpha is not None:
+            self.alpha.close()
         self.reader.close()
 
 
 def open_source(item, resolve, fps, role):
     """動画か連番の読み手。fps は連番に fps の指定が無いときの速さ（出力の fps）。"""
     if "video" in item:
-        return Video(resolve(item["video"]), item["fps"], item["offset_s"], role)
+        channel = "luma" if role == "depth" else item.get("channel", "auto")      # 深度は明るさで読む
+        return Video(resolve(item["video"]), item["fps"], item["offset_s"], role, channel)
     return Frames(resolve(item["frames"]), item["fps"] or fps, item["offset_s"], role)
 
 

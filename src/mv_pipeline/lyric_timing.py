@@ -172,6 +172,19 @@ def _read_dance(data, path):
     return {"lines": _reader("lines", "dance")({"lines": raws}, path)[0]["lines"]}, notes
 
 
+def _read_lrc(text):
+    """終わりの分からない行は、続く行の約束（mv export subtitles も同じ）に従って次の行の頭までとし、数を注意に残す。"""
+    rows, tags, notes = lyric_text_formats.read_lrc(text)
+    starts, filled = sorted({row["start_s"] for row in rows}), 0
+    for row in rows:
+        if row["end_s"] is None and row["start_s"] < starts[-1]:
+            row["end_s"] = starts[starts.index(row["start_s"]) + 1]
+            filled += 1
+    if filled:
+        notes.append(f"終わりの印が無い {filled} 行は、次の行の頭を終わりとみなしました（推定）")
+    return rows, tags, notes
+
+
 def _text_reader(parse):
     def read(text, _):
         rows, tags, notes = parse(text)
@@ -184,7 +197,7 @@ READERS = {
     "timing": _read_timing, "analysis": _read_analysis, "alignment": _read_timings, "timings": _read_timings,
     "remotion-props": _read_props, "words": _read_words, "cues": _read_cues, "fx-draft": _reader("lines", "fx-draft"),
     "story": _reader("lyrics", "story"), "dance": _read_dance, "lines": _reader("lines", "lines"),
-    "lrc": _text_reader(lyric_text_formats.read_lrc), "elrc": _text_reader(lyric_text_formats.read_lrc),
+    "lrc": _text_reader(_read_lrc), "elrc": _text_reader(_read_lrc),
     "ass": _text_reader(lyric_text_formats.read_ass),
 }
 
@@ -314,9 +327,14 @@ def _write_timings(doc, options):
 def _write_props(doc, options):
     base = copy.deepcopy(options["base"])
     require(str(base.get("schema_version", "")).startswith("remotion-props/"), "--base に、寸法と fps を持つ remotion-props の JSON を渡してください")
-    lines = []
-    for line in sorted(_ended(doc), key=lambda row: row["start_s"]):
-        start, end = validate.frame_span(line["start_s"], line["end_s"], base["fps"], base["duration_frames"])
+    # Remotion は同時に 1 行だけ出すので、mv render と同じ関数でコマにする（隣の行と同じコマは次の始まりで切り、歌の重なりは止める）
+    rows, lines = sorted(_ended(doc), key=lambda row: row["start_s"]), []
+    try:
+        spans = validate.captions({"lyrics": [{"confidence": None, **row} for row in rows]}, base["fps"], base["duration_frames"])
+    except PipelineError as exc:
+        raise PipelineError(f"{exc} パートを合わせた歌詞なら、--track で 1 つを選べます") from exc
+    for line, span in zip(rows, spans, strict=True):
+        start, end = span["startFrame"], span["endFrame"]
         lines.append({"display": line["text"], "sung": True, **_own(line, "remotion-props"), **_pick(line, "id", "text"),
                       "start_frame": start, "end_frame": end, "timing_source": _source(line, options),
                       "review_status": line.get("review_status", "unreviewed"), "confidence": line.get("confidence")})
@@ -359,7 +377,7 @@ def estimate_glyphs(line):
 def _write_cues(doc, options):
     rows = []
     for line in doc["lines"]:
-        row = {**_own(line, "cues"), **_pick(line, "text", "mora", "glyphs")}
+        row = {**_own(line, "cues"), **_pick(line, "text", "section", "track", "mora", "glyphs")}
         if "glyphs" not in row and options.get("estimate_glyphs"):
             row["glyphs"] = estimate_glyphs(line)
         require("glyphs" in row or row.get("mora"),

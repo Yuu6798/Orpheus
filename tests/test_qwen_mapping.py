@@ -137,3 +137,35 @@ def test_segments_must_cover_every_line_in_order():
     assert module.check_segments(good, lyrics, 10) is good
     with pytest.raises(ValueError, match="1 回ずつ"):
         module.check_segments(good[:1], lyrics, 10)
+
+
+def _timed_words(text, tokens):
+    lyrics = [lyric(1, text)]
+    rows, found = map_lines(lyrics, tokens, details=True)
+    return module.word_lines(lyrics, rows, found, tokens, 0.0)[0]
+
+
+@pytest.mark.parametrize("text, tokens, words, marks", [
+    ("abcdef", "a b X d e f", ["a", "bc", "d", "e", "f"], [1]),                 # c は b の区間に入れただけ
+    ("abcdef", "a b d e f", ["a", "bc", "d", "e", "f"], [1]),                   # c が抜けた
+    ("abcdef", "a bX c d e f", ["a", "b", "c", "d", "e", "f"], [1]),            # b の語が余分な字も含む
+    ("abcdef", "a b X c d e f", ["a", "b", "c", "d", "e", "f"], []),            # 余分な語はどの語にも入らない
+    ("abcdef", "X b c d e f", ["ab", "c", "d", "e", "f"], [0, 4]),              # 端が合わない行は、以前と同じく両端
+    ("abcdefgh", "X b c X e f g h", ["ab", "cd", "e", "f", "g", "h"], [0, 1, 5]),
+    ("a, b! cdef", "a b c d e f", ["a, ", "b! ", "c", "d", "e", "f"], []),      # 記号と空白は合わない字に数えない
+    ("㌢あい", "セ ンチ あ い", ["㌢", "あ", "い"], []),                          # すべて合う行は変えない
+])
+def test_a_word_that_absorbed_an_unmatched_letter_is_marked(text, tokens, words, marks):
+    tokens = [{"text": t, "start_s": i * 1.0, "end_s": i + .9} for i, t in enumerate(tokens.split())]
+    line = _timed_words(text, tokens)
+    assert [w["text"] for w in line["words"]] == words and line["interpolated_words"] == marks
+
+
+def test_the_mark_reaches_the_mora_draft():
+    from mv_pipeline.mora_draft import draft
+
+    tokens = heard("あいんえおか", 1, .5)
+    line = _timed_words("あいうえおか", tokens)
+    assert line["timing_source"] == "model"
+    issues = draft([line])[0]["issues"]
+    assert [(i["code"], i["word"]) for i in issues] == [("interpolated", 2)]

@@ -670,6 +670,34 @@
       "promotion_criteria": ["複数の実曲で第三者が発音と文字のズレを直して描画し、別の端末でも再開できることを確認する。"]
     },
     {
+      "ids": ["mv.workbench"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "合成素材の編集・自動保存・短い試写・命令の実行と中止を、Chrome Headless Shell で操作。",
+      "next_review": "実曲の編集を最初から最後まで行ったとき、または別の OS で使ったとき。",
+      "reason": "合成素材と Windows だけで確かめた。長い実曲と、ほかの OS の実機では使っていない。",
+      "scope": "許したフォルダーの編集画面を開き、編集を番号つきの版として残し、短い試写と既存の命令を同じ画面で動かす。",
+      "evidence": [
+        {"path": "docs/workbench.md", "section": "確かめたこと", "summary": "合成素材の編集・自動保存・試写・開き直し・中止と、ほかのサイトからの要求の拒否を実ブラウザーで確認。"}
+      ],
+      "limitations": ["この PC の中だけで使う。通信の暗号化と利用者の区別はない。"],
+      "promotion_criteria": ["複数の実曲で、時刻の修正から短い試写と書き出しまでを人が行い、版の復元と中止の後始末を確認する。"]
+    },
+    {
+      "ids": ["mv.song-clip"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "合成デモで、区間のコマが全編の同じ番号のコマと一致することを試験。",
+      "next_review": "実曲の時刻修正で使ったとき。",
+      "reason": "合成素材だけで確かめた。",
+      "scope": "前の試写の背景に、直した時刻表の歌詞を 60 秒までの区間だけ重ねる。",
+      "evidence": [
+        {"path": "docs/song.md", "section": "直した所だけを短く試写する", "summary": "前の試写を変えずに、指定した区間だけを描く手順と範囲。"}
+      ],
+      "limitations": ["前の試写の背景が残っていることが前提。完成版の書き出しと全編の検査は mv song --from で行う。"],
+      "promotion_criteria": ["複数の実曲で、短い試写と全編の書き出しの歌詞の出方が一致することを確認する。"]
+    },
+    {
       "ids": [
         "model3d.blender.run_script"
       ],

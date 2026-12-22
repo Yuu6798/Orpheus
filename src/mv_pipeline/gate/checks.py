@@ -103,14 +103,15 @@ def _window(timeline):
 
 
 def _scoped(timeline):
-    """描いた区間に出るものだけを残した timeline。区間をまたぐ字の時間（見えている終わり visible_until も）は区間に切る。"""
+    """描いた区間に出るものだけを残した timeline。区間をまたぐ字の時間（見えている終わり visible_until も）は区間に切る。
+    区間より前に始まっていた行は start が区間の頭になるので、cut_head を付けて、本当に頭で始まる行と見分ける。"""
     first, last = _window(timeline)
     fade = _lyric_fade(timeline)
     # 区間に出るかは、見えている終わり（after ならフェードアウト込み）で決める。区間の初めにフェードアウト中の行も残す
     # measured: false の行（mv gate timeline で見えているコマが無かった行）は画面に出ていないので、見た目の検査からは外す
     lyrics = [{**ln, "start": max(ln["start"], first), "end": min(max(ln["end"], first), last),
                "stable": [max(_stable(ln, fade)[0], first), min(_stable(ln, fade)[1], last)],
-               "visible_until": min(_visible_end(ln, fade), last)}
+               "visible_until": min(_visible_end(ln, fade), last), "cut_head": ln["start"] < first - EPS}
               for ln in timeline["lyrics"] if ln["start"] < last and _visible_end(ln, fade) > first and ln.get("measured") is not False]
     inside = lambda times: [t for t in times if first <= t < last]  # noqa: E731
     within = {key: [item for item in timeline[key] if first <= item["t"] < last] for key in ("seam_info", "flash_info") if key in timeline}
@@ -160,10 +161,13 @@ def _line_id(row):
 def _match_lines(lines, measured):
     """字の行と実測の行の組 (組の並び | None, 対応しない行の問題, ID で合わせたか)。
 
-    両方の全部の行に重複のない ID（timeline は lyric_id か id、実測は id）があれば ID で合わせる。無ければ今までどおり順に合わせ、
+    両方の全部の行に重複のない ID（timeline は lyric_id か id、実測は id）があれば ID で合わせる。共通の ID が無くても、歌詞が 1 行ずつ
+    同じでない限り ID で比べる（別の行を、順番だけで同じ行とみなさない）。ID がそろっていなければ今までどおり順に合わせ、
     行数が違えば組を作らない（どの行が余るかは、歌詞の文字の並びを比べて問題に書く）。"""
     ids = [_line_id(row) for row in lines], [_line_id(row) for row in measured]
-    if lines and measured and all(None not in side and len(set(side)) == len(side) for side in ids) and set(ids[0]) & set(ids[1]):
+    texts = [row["text"] for row in lines], [str(row.get("text", "")) for row in measured]
+    unique = lines and measured and all(None not in side and len(set(side)) == len(side) for side in ids)
+    if unique and (set(ids[0]) & set(ids[1]) or texts[0] != texts[1]):
         found = dict(zip(ids[1], measured))
         problems = [{"t": row["start"], "text": row["text"], "detail": f"実測に同じ ID の行がありません（{key}）"}
                     for key, row in zip(ids[0], lines) if key not in found]
@@ -174,7 +178,6 @@ def _match_lines(lines, measured):
         return list(zip(lines, measured)), [], False
     import difflib
     problems = []
-    texts = [row["text"] for row in lines], [str(row.get("text", "")) for row in measured]
     for kind, a0, a1, b0, b1 in difflib.SequenceMatcher(None, *texts, autojunk=False).get_opcodes():
         if kind != "equal":
             problems += [{"t": row["start"], "text": row["text"], "detail": "実測の側に対応する行が見つかりません（文字の並びで比較）"} for row in lines[a0:a1]]
@@ -754,6 +757,7 @@ def _extract_stills(report, video, out, first=0.0, sources=None):
             if problem.get("t") is None or item["check"] in WHOLE_VIDEO:   # 0.0 秒は時刻。時刻の無い問題だけを除く
                 continue
             target = out / f"{item['check']}_{index:02d}_{problem['t']:.2f}s.jpg"
+            target.unlink(missing_ok=True)      # 前回の同じ名前の静止画を、今回の証拠にしない
             run = run_captured([ffmpeg(), "-y", "-loglevel", "error", "-nostdin", "-ss", f"{max(0.0, problem['t'] - first):.3f}", "-i", str(source),
                                   "-frames:v", "1", "-q:v", "3", str(target)], default_timeout=120, binary=True)
             if run.returncode == 0 and target.is_file():

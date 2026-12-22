@@ -138,6 +138,40 @@ def _moving(n):
     return image
 
 
+def _repeats(root, frames, duplicates, fps, **clip):
+    """4 コマごとの重複の周期だけの計画（duplicates は検品が記録した重複コマ）。"""
+    span = [duplicates[0] - 1, duplicates[-1] + 1]
+    event = {"id": "a-F01", "clip": "a", "frames": span, "category": "continuity", "label": "", "evidence": "measured",
+             "signals": [{"check": "duplicate_cadence", "category": "continuity", "kind": "segment", "frames": span, "period": 4, "duplicates": duplicates}]}
+    plan = _plan(root, frames, [{"kind": "decimate", "cycle": 4}], fps, events=[event])
+    data = read_json(plan / "fix_plan.json")
+    data["segments"][0].update(events=["a-F01"], event_frames=span)
+    atomic_json(plan / "fix_plan.json", data)
+    report = read_json(plan / "inspect_report.json")
+    report["clips"][0].update(clip)
+    atomic_json(plan / "inspect_report.json", report)
+    return plan
+
+
+@pytest.mark.parametrize(("shown", "duplicates", "inspected"), [
+    ([n - min((n + 1) // 4, 4) for n in range(32)], [3, 7, 11, 15], [0, 32]),                              # 後ろの半分は、どのコマも違う絵
+    ([n - min((n + 1) // 4, 3) - max(0, (n - 19) // 4) for n in range(32)], [3, 7, 11, 23, 27, 31], [0, 32]),   # 途中に重複の無い所
+    ([n - (n + 1) // 4 for n in range(32)], [11, 15, 19], [8, 22])])                                       # 検品したのは一部だけ
+def test_a_cadence_in_only_part_of_the_clip_is_not_decimated(tmp_path, shown, duplicates, inspected):
+    def picture(n):
+        image = np.full((48, 64, 3), 40, np.uint8)
+        image[10:30, 1 + 2 * n:7 + 2 * n] = (220, 180, 60)
+        return image
+    encode.write_video(tmp_path / "a.mp4", (picture(n) for n in shown), (64, 48), 24, 8, 32)
+    plan = _repeats(tmp_path, 32, duplicates, 24.0, inspected=inspected)
+    step = repair.run(plan)["steps"][0]
+    assert step["method"] == "none" and "重複" in step["why"]
+    with pytest.raises(PipelineError, match="手当てがありません"):
+        repair.run(plan, apply=True)
+    with pytest.raises(PipelineError, match="間引けません"):
+        repair.run(plan, sets=["R01=decimate"], apply=True)
+
+
 def test_decimate_drops_the_repeats_and_keeps_the_length_and_sound(tmp_path):
     import wave
 
@@ -146,9 +180,9 @@ def test_decimate_drops_the_repeats_and_keeps_the_length_and_sound(tmp_path):
         sound.writeframes((np.sin(np.arange(48000) / 20) * 9000).astype("<i2").tobytes())
     shown = [n - (n + 1) // 4 for n in range(20)]                                                            # 4 コマに 1 コマ、前と同じ絵
     encode.write_video(tmp_path / "a.mp4", (_moving(n) for n in shown), (64, 48), 20, 10, 20, {"path": tmp_path / "a.wav", "start": 0.0, "duration": 1.0})
-    done = repair.run(_plan(tmp_path, 20, [{"kind": "decimate", "cycle": 4}], 20.0), apply=True)
+    done = repair.run(_repeats(tmp_path, 20, [3, 7, 11, 15, 19], 20.0), apply=True)
     record, info = done["clips"]["a"], probe.inspect(Path(done["out"]) / "a.mp4")
-    assert record["dropped"] == [n for n in range(1, 20) if shown[n] == shown[n - 1]]
+    assert done["steps"][0]["drop"] == record["dropped"] == [n for n in range(1, 20) if shown[n] == shown[n - 1]]
     assert record["frames"] == 15 and info["video"]["fps"] == 15 and info["audio"] and "init" in done["next"]
     assert probe.media_seconds(Path(done["out"]) / "a.mp4") == pytest.approx(1.0, abs=0.07)
 
@@ -268,9 +302,10 @@ def test_events_a_method_does_not_fix_are_listed(tmp_path):
     trimmed = repair.run(plan, sets=["R01=trim"])["steps"][0]
     assert trimmed["keep"] == [4, 18] and trimmed["events_left"] == ["a-F02", "a-F03"]
     segments = read_json(plan / "fix_plan.json")
-    segments["segments"][0]["actions"].append({"kind": "decimate", "cycle": 3})
-    atomic_json(plan / "fix_plan.json", segments)
-    assert repair.run(plan)["steps"][0]["events_left"] == ["a-F01", "a-F02", "a-F03"]                          # 間引きは、重複の周期のほかを直さない
+    events = read_json(plan / "inspect_report.json")
+    events["events"].append(_event("a-F04", [0, 18], "continuity", "duplicate_cadence"))
+    thinned = {"method": "decimate", "events": ["a-F01", "a-F02", "a-F03", "a-F04"]}
+    assert repair.untouched(thinned, events) == ["a-F01", "a-F02", "a-F03"]                                    # 間引きは、重複の周期のほかを直さない
     segments["segments"][0]["events"] = ["a-F09"]
     atomic_json(plan / "fix_plan.json", segments)
     with pytest.raises(PipelineError, match="報告に無い出来事"):

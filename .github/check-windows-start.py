@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def run(directory, code, **vars):
     # Pass only a fixed command to cmd. The working directory can contain spaces and '&'.
     result = subprocess.run(
-        [os.environ["COMSPEC"], "/d", "/c", "call Start-Orpheus.cmd --check"],
+        [os.environ["COMSPEC"], "/d", "/c", r"call .\Start-Orpheus.cmd --check"],
         cwd=directory, env={**os.environ, **vars}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, timeout=90,
     )
@@ -32,6 +32,8 @@ def check():
         assert not (blank / ".venv-orpheus").exists()
         run(blank, "ORP-02", UV_OFFLINE="1")
         assert not (blank / ".venv-orpheus").exists()
+        (blank / "tools/preview").mkdir(parents=True)
+        shutil.copyfile(ROOT / "tools/preview/prepare.py", blank / "tools/preview/prepare.py")
         (blank / "pyproject.toml").write_text("[wrong", encoding="ascii")
         (blank / "uv.lock").write_text("", encoding="ascii")
         run(blank, "ORP-02", UV_OFFLINE="1")

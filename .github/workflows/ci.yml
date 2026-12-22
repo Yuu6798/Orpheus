@@ -54,7 +54,10 @@ jobs:
       - name: Open the Windows launcher without showing a window
         if: runner.os == 'Windows'
         shell: cmd
-        run: call Start-Orpheus.cmd --check
+        run: call .\Start-Orpheus.cmd --check
+      - name: Start from the macOS and Linux launcher, then from a moved folder
+        if: runner.os != 'Windows'
+        run: python .github/check-posix-start.py
       - name: Check errors for missing uv, setup failure and unavailable FFmpeg
         if: runner.os == 'Windows'
         run: python .github/check-windows-start.py
@@ -102,6 +105,12 @@ jobs:
           fi
           ffmpeg -version
 
+      # 縦書きとルビのテストは、本物の日本語の書体で描く。
+      - name: Install a Japanese font
+        run: |
+          bash .github/install-ubuntu-packages.sh fonts-noto-cjk
+          test -f /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+
       - name: Build historical output references on this runner
         run: bash .github/prepare-golden-references.sh
 
@@ -123,8 +132,7 @@ jobs:
       - name: Test
         run: |
           uv run --no-sync pytest -q -rs --tb=short -m "not blender" --junitxml="$RUNNER_TEMP/python-tests.xml"
-          # Windows にしか無い書体と制約のテストは python-desktop で動かす。ほかの skip は不合格。
-          python .github/assert-no-pytest-skips.py "$RUNNER_TEMP/python-tests.xml" "日本語の書体が無い" "Windows の置き換えだけの制約"
+          python .github/assert-no-pytest-skips.py "$RUNNER_TEMP/python-tests.xml"
 
       # fx (実験的な演出エンジン) の一気通貫: 合成素材 -> 4 版 + グリッド -> technical_pass。
       # technical_pass は構造検査 (復号・寸法・fps・フレーム数・色タグ・音声の尺) であり、見た目の合否ではない。
@@ -275,7 +283,7 @@ jobs:
           python .github/list-desktop-tests.py ${{ matrix.part }} 2 > "$RUNNER_TEMP/tests.txt"
           uv run --no-sync pytest -q -rs --tb=short -m "not blender" --junitxml="$RUNNER_TEMP/tests.xml" $(cat "$RUNNER_TEMP/tests.txt")
           python .github/assert-no-pytest-skips.py "$RUNNER_TEMP/tests.xml" \
-            symlink シンボリックリンク "POSIX のみ" "Windows の置き換えだけの制約" "日本語の書体が無い" "two independently installed FFmpeg"
+            symlink シンボリックリンク "POSIX のみ" "の検査は Linux で行う" "日本語の書体が無い" "two independently installed FFmpeg"
 
   node:
     # README が宣言する Node.js 22 以上の下端のみ検証する (Remotion は保守凍結)。
@@ -371,6 +379,16 @@ jobs:
       # 実歌唱の同期精度・人間による作品採用を保証しない。入力と動画は runner の一時領域だけに置く。
       - name: Workflow example (audio + lyrics -> plan -> render -> completion)
         run: uv run --no-sync python examples/workflow/run.py "$RUNNER_TEMP/workflow-example"
+
+      # 編集画面とワークベンチを、上で用意した Chrome Headless Shell で操作する（tests/ui/e2e/）。
+      # 歌詞を描くため fx の部品と日本語の書体を足す。ブラウザーが無いときは skip にせず失敗にする。
+      - name: Operate the editors and the workbench in a real browser
+        env:
+          ORPHEUS_REQUIRE_BROWSER: '1'
+        run: |
+          bash .github/install-ubuntu-packages.sh fonts-noto-cjk
+          uv sync --locked --extra analysis --extra fx
+          ORPHEUS_PYTHON="$PWD/.venv/bin/python" pnpm test:e2e
 
   dependency-audit:
     # uv.lock の固定版を export した requirements (全 extras + 全 group) を pip-audit で照合する。

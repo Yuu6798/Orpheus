@@ -44,6 +44,8 @@ def _phrase(row, width, height):
     # Accept the same checked rows as lipsync. Never guess individual onsets.
     for k in ("mora", "kana", "start"):
         options.pop(k, None)
+    if row.get("mora"):                 # 口の絵の指定。発音の無い行では使い道が無いので、書き間違いとして断る
+        options.pop("expression", None)
     end = options.pop("end", None)
     options.setdefault("stop", end)
     options.setdefault("x", width / 2)

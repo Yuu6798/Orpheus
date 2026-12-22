@@ -1,6 +1,7 @@
 """Typeset lyrics to one transparent sequence, respecting the exported frame spans."""
 
 from dataclasses import replace
+from itertools import accumulate
 
 from PIL import Image, ImageFont
 
@@ -20,6 +21,11 @@ ACCENT = (255, 218, 149)
 OUTLINE = (15, 18, 36)
 
 
+def _seams(text):
+    """見た目の 1 字の境目。結合文字や絵文字のつながりの途中を含まない。"""
+    return list(accumulate(map(len, graphemes(text))))[:-1]
+
+
 def _arrange(line, font, size, anchor, scale=1):
     width, height = size
     short = min(size)
@@ -33,7 +39,7 @@ def _arrange(line, font, size, anchor, scale=1):
     def measure(s):
         return sum(metrics[c][0] for c in graphemes(s)) - tracking
 
-    rows = _break(text, measure, available * EM / (preferred * .74))
+    rows = _break(text, measure, available * EM / (preferred * .74), splits=_seams(text))
     pixels = min(preferred, available * EM / max(1, max(map(measure, rows))))
     require(pixels >= max(8, .043 * short), f"{line['id']} が画面に収まりません。歌詞を短い行に分けてください")
     middle = height * {"lower": .79, "center": .5, "upper": .21}[anchor]
@@ -125,6 +131,17 @@ def _sung_part(image, fraction, vertical):
     return part
 
 
+class Layer:
+    """歌詞の層。呼ぶと全コマを folder へ書き、draw は区間の試写（song_clip）が要るコマだけを同じ描き方で描く。"""
+
+    def __init__(self, draw, size, count):
+        self.draw, self.size, self.count = draw, size, count
+
+    def __call__(self, folder, cached=None):
+        folder.mkdir()
+        write_frames(folder, self.size, self.count, self.draw, cached=cached)
+
+
 def compose(props, font_path=None, motion="float", anchor="lower", bpm=None, options=None):
     """options は song_typeset の選択（wrap・vertical・ruby）と scale。行の words があれば、色を歌に合わせて流す。"""
     options = options or {}
@@ -137,7 +154,7 @@ def compose(props, font_path=None, motion="float", anchor="lower", bpm=None, opt
         font = ImageFont.truetype(path, EM) if path else ImageFont.load_default(size=EM)
         paint = _painter(path, chars, stroke_width=10)
     except (OSError, ValueError) as exc:
-        raise PipelineError(f"歌詞に合うフォントを --font で指定してください（{exc}）") from exc
+        raise PipelineError(f"歌詞に合うフォントを、画面では「フォント」の欄、命令では --font で指定してください（{exc}）") from exc
     spans = [(row, _make_line(row, font, size, fps, motion, anchor, bpm, {**options, "words": bool(row.get("words"))}))
              for row in props["lines"]]
     # write_frames always invokes draw on the caller in ascending order.
@@ -157,8 +174,4 @@ def compose(props, font_path=None, motion="float", anchor="lower", bpm=None, opt
                     image = _sung_part(image, sung, options.get("vertical"))
                 frame.alpha_composite(image, (round(x), round(y)))
 
-    def render(folder, cached=None):
-        folder.mkdir()
-        write_frames(folder, size, props["duration_frames"], draw, cached=cached)
-
-    return render, path
+    return Layer(draw, size, props["duration_frames"]), path

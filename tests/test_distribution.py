@@ -52,6 +52,20 @@ def test_terpsichore_shares_the_pins_and_the_cooldown_and_dependabot_watches_eve
     assert dependabot.count("default-days: 7\n") == 2
 
 
+def test_every_page_is_in_each_list_of_the_distribution(monkeypatch):
+    """画面のファイルを足したら、sdist・試用キット・wheel の検査の 3 つの一覧にも足す。"""
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(root))
+    from tools.preview import windows
+
+    pages = {path.relative_to(root / "src").as_posix() for kind in ("*.html", "*.mjs") for path in (root / "src").rglob(kind)}
+    included = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["hatch"]["build"]["targets"]["sdist"]["include"]
+    checked = (root / ".github/check-distribution.py").read_text(encoding="utf-8")
+    assert len(pages) >= 11 and windows.PAGES == pages
+    assert {item.removeprefix("/src/") for item in included if item.endswith((".html", ".mjs"))} == pages
+    assert not [page for page in pages if f'"{page}"' not in checked]
+
+
 def test_source_layout_and_explicit_docs_override(monkeypatch, tmp_path):
     root = Path(__file__).resolve().parents[1]
     assert io.REPO == runtime.ROOT == resources.ROOT == root

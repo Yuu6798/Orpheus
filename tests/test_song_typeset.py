@@ -7,10 +7,11 @@ import pytest
 from PIL import Image, ImageFont
 from test_song import fixtures, invoke
 
-from mv_pipeline import song_frames, song_typeset
+from mv_pipeline import song_frames, song_typeset, typesetting
 from mv_pipeline.io import PipelineError, atomic_json, read_json
 
-JAPANESE = Path("C:/Windows/Fonts/YuGothB.ttc")
+JAPANESE = next((path for path in map(Path, (
+    "C:/Windows/Fonts/YuGothB.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")) if path.exists()), None)
 LRC = "[00:00.30]<00:00.30>High <00:00.80>Tide<00:01.40>\n[00:01.50]<00:01.60>Paper <00:02.00>moon<00:02.60>\n[00:02.70]\n"
 
 
@@ -67,7 +68,7 @@ def test_vertical_columns_go_right_to_left_and_turn_words():
     assert columns[0] > columns[-1]
 
 
-@pytest.mark.skipif(not JAPANESE.exists(), reason="日本語の書体が無い")
+@pytest.mark.skipif(JAPANESE is None, reason="日本語の書体が無い")
 def test_vertical_punctuation_with_a_real_font():
     font = ImageFont.truetype(str(JAPANESE), song_typeset.EM)
     pixels, placed = arrange("「声ー」、っ", font=font, vertical="right")
@@ -85,6 +86,14 @@ def test_letter_times_follow_the_words():
         song_typeset.letter_spans("ab", [{"text": "x", "start_s": 0}], 0, 1, {})
 
 
+def test_a_word_without_a_length_is_drawn():
+    options = {"words": True}
+    row = {**line("ab"), "words": [{"text": "a", "start_s": .5, "end_s": .5}, {"text": "b", "start_s": .5, "end_s": .9}]}
+    sample = song_frames._set_line(row, ImageFont.load_default(size=192), (640, 360), 12, "still", "lower", None, options)
+    assert [(glyph.index, color == song_frames.ACCENT) for glyph, color, _ in sample(.25)] == [(0, False), (1, False)]
+    assert [(glyph.index, color == song_frames.ACCENT) for glyph, color, sung in sample(.6) if sung == 1] == [(0, True), (1, False)]
+
+
 def test_a_word_without_length_changes_colour_at_once(tmp_path):
     words = [{"text": "one ", "start_s": .5, "end_s": .5}, {"text": "two", "start_s": .5, "end_s": 1}]
     props = {"width": 320, "height": 180, "fps": 12, "duration_frames": 18, "lines": [
@@ -94,6 +103,16 @@ def test_a_word_without_length_changes_colour_at_once(tmp_path):
     warm = [(lambda f: ((f[..., 3] > 200) & (f[..., 0] - f[..., 2] > 60)).any(0).sum())(
         np.asarray(Image.open(tmp_path / f"f/{i:06d}.png")).astype(int)) for i in (3, 7, 13)]
     assert warm[0] == 0 < warm[1] < warm[2]
+
+
+@pytest.mark.parametrize("letter", ["e\u0301", "か\u3099", "は\u309a", "ｶﾞ", "葛\U000e0100", "❤\ufe0f", "👩\u200d👧", "👍🏽", "🇯🇵"])
+def test_long_rows_break_only_between_visible_letters(letter):
+    font = ImageFont.load_default(size=song_typeset.EM)
+    for text in (letter * 24, f"あ{letter}" * 12, f"{letter} " * 14 + letter):
+        rows = song_frames._break(text, len, 4, splits=song_frames._seams(text))
+        assert len(rows) == 2 and all(set(typesetting.graphemes(row)) <= set(typesetting.graphemes(text)) for row in rows)
+        _, centers = song_frames._arrange(line(text), font, (720, 1280), "lower")
+        assert len(centers) == len(song_typeset.units(text, {})) and len({round(y) for _, y in centers}) >= 2
 
 
 def test_combining_marks_stay_on_their_letter():

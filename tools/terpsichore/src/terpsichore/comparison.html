@@ -54,6 +54,7 @@ details{margin-top:12px}summary{cursor:pointer;color:#c5d6ed}footer{margin-top:1
 <p class="warn" id="status"></p>
 <div class="row"><button id="export">修正を保存</button><small>edits.csv を refit.json と一緒に再計算に使用</small></div>
 </details>
+<p class="warn" id="keep" role="status" hidden></p>
 </section>
 <div>
 <section>
@@ -92,6 +93,27 @@ function referenceClick(layout,pixels,rect,clientX,clientY){
   const y=((clientY-rect.top)*layout.size[1]/rect.height-layout.top-(ph-h)/2)/h;
   if(x<0||x>=1||y<0||y>=1)return null;
   return [x,y].map((v,j)=>Math.round(Math.max(0,v*pixels[j]-.5)*1000)/1000);
+}
+</script>
+<script id="kept-points">
+// Only the point edits stay in this browser, under the fingerprint of the comparison.
+function keptPoints(storage, input, known, frames){
+  const key="orpheus-edit:terpsichore:"+input;
+  const valid=row=>Array.isArray(row)&&Number.isInteger(row[0])&&row[0]>=0&&row[0]<frames&&known.includes(row[1])&&
+    ((row[2]==="visible"&&Number.isFinite(row[3])&&Number.isFinite(row[4]))||(row[2]!=="visible"&&row[3]===null&&row[4]===null))&&
+    typeof row[2]==="string"&&typeof row[5]==="string";
+  return {
+    key,
+    write(rows){storage.setItem(key,JSON.stringify({version:1,saved:new Date().toISOString(),state:rows}))},
+    read(){
+      const text=storage.getItem(key);
+      if(text===null)return null;
+      const value=JSON.parse(text);
+      if(value?.version!==1||!Array.isArray(value.state)||!value.state.every(valid))throw new Error("unreadable");
+      return value.state;
+    },
+    clear(){storage.removeItem(key)},
+  };
 }
 </script>
 <script>
@@ -316,6 +338,31 @@ if(d.review){
     else pending.set(tag(t,k),row);
   }
   queue.sort((x,y)=>x[0]-y[0]);
+  const first=JSON.stringify([...pending.values()]);
+  let shelf=null,loose=false;
+  try{shelf=keptPoints(window.localStorage,d.input,Object.keys(d.tracks[0]),d.frames)}catch{/* blocked by the browser */}
+  const warn=text=>{$("#keep").textContent=text;$("#keep").hidden=!text};
+  const remember=()=>{
+    const rows=[...pending.values()],same=JSON.stringify(rows)===first;
+    let kept=Boolean(shelf)||same;
+    try{if(same)shelf?.clear();else shelf?.write(rows)}catch{kept=false}
+    loose=!kept;
+    warn(kept?"":"このブラウザには修正の途中を残せません。閉じる前に CSV を保存してください。");
+  };
+  // Points that neither this browser nor a file holds.
+  window.addEventListener("beforeunload",e=>{if(loose){e.preventDefault();e.returnValue=true}});
+  window.addEventListener("storage",e=>{
+    if(!shelf||e.key!==shelf.key||e.newValue===e.oldValue)return;
+    try{
+      const other=e.newValue===null?first:JSON.stringify(JSON.parse(e.newValue).state);
+      if(other===JSON.stringify([...pending.values()]))return;
+    }catch{/* unreadable, so it differs */}
+    warn("同じ比較を開いた別のタブで修正が変わりました。このタブで続けると、このタブの内容に置き換わります。");
+  });
+  try{
+    const rows=shelf?.read();
+    if(rows){pending.clear();for(const row of rows)pending.set(tag(row[0],row[1]),row)}
+  }catch{warn("このブラウザに残っていた修正を読めません。読み込み時の点から始めます。続けて修正すると置き換わります。")}
   edit.ontoggle=()=>{layer.style.cursor=edit.open?"crosshair":"auto";jump(i)};
   joint.onchange=pose;
   $("#weak").onclick=()=>{
@@ -329,21 +376,27 @@ if(d.review){
     if(!edit.open||running||video.seeking||!media)return;
     const pt=referenceClick(layout,d.pixels,layer.getBoundingClientRect(),e.clientX,e.clientY);
     if(!pt)return;
-    pending.set(tag(i,joint.value),[i,joint.value,"visible",...pt,"viewer"]);pose();
+    pending.set(tag(i,joint.value),[i,joint.value,"visible",...pt,"viewer"]);remember();pose();
   };
   $("#hide").onclick=()=>{
     if(running||video.seeking)return;
-    pending.set(tag(i,joint.value),[i,joint.value,"occluded",null,null,"viewer"]);pose();
+    pending.set(tag(i,joint.value),[i,joint.value,"occluded",null,null,"viewer"]);remember();pose();
   };
-  $("#undo").onclick=()=>{if(!running){pending.delete(tag(i,joint.value));pose()}};
+  $("#undo").onclick=()=>{if(!running){pending.delete(tag(i,joint.value));remember();pose()}};
   $("#export").onclick=()=>{
     const rows=["frame,landmark,method,x_px,y_px,reason"];
     for(const [t,k,method,x,y,reason] of [...pending.values()].sort((u,v)=>u[0]-v[0]||u[1].localeCompare(v[1]))){
       const xy=method==="visible"?[x,y]:["",""];
       rows.push([t+d.first,k,method,...xy,'"'+reason.replaceAll('"','""')+'"'].join(","));
     }
-    const url=URL.createObjectURL(new Blob([rows.join("\n")+"\n"],{type:"text/csv;charset=utf-8"}));
-    const link=document.createElement("a");link.href=url;link.download="edits.csv";link.click();
+    const text=rows.join("\n")+"\n",held=JSON.stringify([...pending.values()]);
+    if(window.orpheusSave){
+      // The workbench answers later. Points changed in the meantime are not in that file.
+      window.orpheusSave("edits.csv",text).then(kept=>{if(kept&&held===JSON.stringify([...pending.values()]))loose=false});
+      return;
+    }
+    const url=URL.createObjectURL(new Blob([text],{type:"text/csv;charset=utf-8"}));
+    const link=document.createElement("a");link.href=url;link.download="edits.csv";link.click();loose=false;
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
 }

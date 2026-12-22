@@ -19,7 +19,7 @@ Orpheus is an open-source local toolkit for making reproducible music videos (MP
 **3 通りのうち、自分に合う手順を 1 つだけ選んでください。**
 
 - [コマンド 2 行で作る](#コマンドで作る)（Windows・macOS・Linux）
-- [コマンドを使わずに作る](#windows-で画面を開く)（Windows）
+- [コマンドを使わずに作る](#画面を開く)（Windows・macOS・Linux）
 - [配布された体験版 ZIP を開く](#体験版-zip-を使う)
 
 ### コマンドで作る
@@ -35,12 +35,12 @@ uv run --no-sync mv song projects/first --demo --size 640x360
 
 **完成したら**　`projects/first/master.mp4` を再生します。もう一度試すときは、`projects/first` を新しい出力先に置き換えてください。
 
-### Windows で画面を開く
+### 画面を開く
 
-**準備（Windows のソース版）**　[uv](https://docs.astral.sh/uv/) 0.13.5 以上、Tk 付きの Python 3.11〜3.13、初回のインターネット接続が必要です。
+**準備（ソース版）**　[uv](https://docs.astral.sh/uv/) 0.13.5 以上、Tk 付きの Python 3.11〜3.13、初回のインターネット接続が必要です。
 
 1. [ソース一式（ZIP）をダウンロード](https://github.com/Yuu6798/Orpheus/archive/refs/heads/main.zip)し、すべて展開します。
-2. 展開先の [Start-Orpheus.cmd](Start-Orpheus.cmd) をダブルクリックします。
+2. 展開先で、Windows は [Start-Orpheus.cmd](Start-Orpheus.cmd)、macOS は [Start-Orpheus.command](Start-Orpheus.command) をダブルクリックします。Linux は端末で `sh Start-Orpheus.sh` を実行します。
 3. 「デモを試す」で保存先を選び、「デモを作る」を押します。
 
 **完成したら**　試写を開いて再生します。続けて[最初の歌詞を直してみましょう](#最初の歌詞を直す)。
@@ -63,6 +63,8 @@ uv run --no-sync mv song projects/first --demo --size 640x360
 | `master.mp4` | 12 秒の映像と音を再生する |
 | `review.html` | 最初の行を選び、「開始」の「＋」を押して歌い出しを 1 コマ遅らせる |
 | `sheet.jpg` | 3 場面を 1 枚で見比べる |
+
+編集・短い試写・ほかの命令を 1 つの画面で続けるには、[ワークベンチ](docs/workbench.md)（`orpheus-mv workbench projects`）を開きます。
 
 `review.html` の「時刻表を保存」を押すと、調整結果を JSON ファイルに残せます。変更は次の書き出しで反映され、元の動画も残ります。
 
@@ -313,13 +315,13 @@ uv run --no-sync python examples/image_to_stage/run.py projects/camera
 
 ### カタログ全体の成熟度
 
-2026-12-22 時点の[機能カタログ](docs/maturity.md#確認方法)から、3D を含む **329 操作・15 ワークフロー** を集計しました。
+2026-12-23 時点の[機能カタログ](docs/maturity.md#確認方法)から、3D を含む **332 操作・15 ワークフロー** を集計しました。
 
 | [成熟度](docs/maturity.md#状態の意味) | 操作 | ワークフロー |
 | --- | ---: | ---: |
 | 本体・安定契約 | 22 | 1 |
 | 実制作検証済み | 221 | 10 |
-| 実験的 | 86 | 3 |
+| 実験的 | 89 | 3 |
 | 外部実装 | 0 | 1 |
 
 例えば `mv story compile` は、[記載した変換と移植](docs/production-checks.md#絵コンテと拍の変換)で実制作検証済みです。単眼復元を含む `workflow.terpsichore` と、[低色差や明滅に課題が残るカット抽出](docs/production-checks.md#カット候補の限界)は実験的です。`uv run --no-sync orpheus show mv.story.compile` で対象範囲と限界を確認できます。
@@ -330,7 +332,7 @@ uv run --no-sync python examples/image_to_stage/run.py projects/camera
 - **対応環境**　macOS の `fx` は 15 以降が対象です。Windows ARM64 の OpenCV 対応は実験的で、OpenCV 内蔵の FFmpeg はありません。
 - **映像描画ツール Remotion**　MV 本体の描画は保守凍結中です。Remotion で透過レイヤーを描く機能は引き続き利用できます。
 
-[追加の依存関係・Python 配布版・既存の制作手順](docs/setup.md)
+[追加の依存関係・Python 配布版・既存の制作手順](docs/setup.md) ・ [配布物に入っているもの](docs/distribution.md)
 
 ## 範囲と限界
 

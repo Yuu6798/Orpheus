@@ -24,7 +24,7 @@ Orpheus 本体はネットワークを呼ばない。本スクリプトは利用
     python scripts/video_gemini_omni.py --manifest jobs.json --out-dir clips --workers 2 --stagger-s 6 --allow-send
 
 使い方（`mv handoff run` のアダプタ。送信の許可は mv handoff run --allow-send が確かめる）:
-    python scripts/video_gemini_omni.py --request REQ --output OUT --outputs-dir DIR
+    python scripts/video_gemini_omni.py --allow-send --request REQ --output OUT --outputs-dir DIR
 """
 from __future__ import annotations
 
@@ -107,6 +107,11 @@ def _validate_duration(duration: str, *, between: bool = False) -> str:
     if secs < MIN_SECONDS or secs > limit:
         raise ValueError(f"duration の秒数が範囲外です ({MIN_SECONDS}..{limit}s{'、始点と終点の 2 枚を渡すとき' if between else ''}): {duration!r}")
     return f"{secs}s"
+
+
+def _duration_text(seconds) -> str:
+    """束の duration_s（数）→ '5s'。5.0 は 5 と同じ。端数のある秒はそのまま渡し、_validate_duration が断る。"""
+    return f"{int(seconds) if isinstance(seconds, float) and seconds.is_integer() else seconds}s"
 
 
 def build_payload(
@@ -682,7 +687,9 @@ def run_manifest(
 
 
 def run_packet(request_path: Path, result_path: Path, out_dir: Path, **options) -> dict[str, Any]:
-    """`mv handoff run` の束（video-job-request/0.1）を 1 件送り、video-job-result/0.2 を書く。送信の許可は呼ぶ側が確かめている。"""
+    """`mv handoff run` の束（video-job-request/0.1）を 1 件送り、video-job-result/0.2 を書く。
+
+    単発と同じく、options の allow_send が無ければ送らず、dry_run なら何も書かずに依頼の要約を返す。"""
     raw = request_path.read_bytes()
     request = json.loads(raw.decode("utf-8"))
     if request.get("schema_version") != PACKET_REQUEST_SCHEMA:
@@ -692,7 +699,6 @@ def run_packet(request_path: Path, result_path: Path, out_dir: Path, **options) 
     for item in request["inputs"]:
         files[item["role"]].append((packet / item["file"]).resolve())
     settings = request.get("settings") or {}
-    out_dir.mkdir(parents=True, exist_ok=True)
 
     def save(res):
         good = res["status"] == "ok"
@@ -708,9 +714,11 @@ def run_packet(request_path: Path, result_path: Path, out_dir: Path, **options) 
     res = run_one(
         out_mp4=out_dir / "out_00.mp4", prompt=request["prompt"], image_path=next(iter(files["start_frame"]), None),
         end_image_path=next(iter(files["end_frame"]), None), reference_paths=files["reference"],
-        duration=f"{settings.get('duration_s', int(DEFAULT_DURATION[:-1]))}s", resolution=settings.get("resolution", DEFAULT_RESOLUTION),
-        aspect_ratio=settings.get("aspect_ratio", DEFAULT_ASPECT_RATIO), allow_send=True,
+        duration=_duration_text(settings["duration_s"]) if "duration_s" in settings else DEFAULT_DURATION, resolution=settings.get("resolution", DEFAULT_RESOLUTION),
+        aspect_ratio=settings.get("aspect_ratio", DEFAULT_ASPECT_RATIO),
         note_path=packet / "pending.json", raw_path=packet / "response_raw.json", save_result=save, **options)
+    if res["status"] == "dry_run":
+        return res
     save(res)                      # 上限と受付不明で送らなかったときの理由もここで残す
     return res
 
@@ -749,17 +757,29 @@ def main(argv: list[str] | None = None) -> int:
     ext.add_budget_arguments(parser)
     args = parser.parse_args(argv)
 
+    if args.request:                 # 予算の台帳を作る前に、引数の組を確かめる
+        if not args.output or not args.outputs_dir:
+            parser.error("--request 使用時は --output と --outputs-dir が必要です")
+        unused = [name for name in ("image", "end_image", "reference", "prompt", "out", "manifest", "out_dir", "force", "regenerate_changed",
+                                    "adopt_existing") if getattr(args, name)]
+        if unused:
+            parser.error("--request では使えません（黙って無視しません）: " + "・".join(f"--{name.replace('_', '-')}" for name in unused))
+        if not (args.allow_send or args.dry_run):
+            parser.error("--request の送信には --allow-send が必要です（無送信確認は --dry-run）。mv handoff run のアダプタとして使うなら、"
+                         "設定の argv に --allow-send を書いてください（送る前の確認は、mv handoff run の --allow-send がします）")
+
     sending: dict[str, Any] = dict(
+        allow_send=args.allow_send, dry_run=args.dry_run,
         store=args.store, background=args.background, wait=not args.no_wait, delivery=args.delivery, resize_1080p=args.resize_1080p,
         timeout_s=args.timeout, poll_timeout_s=args.poll_timeout, retries=args.retries, model=args.model,
         budget=None if args.dry_run else ext.budget_from_args(args))
     if args.request:
-        if not args.output or not args.outputs_dir:
-            parser.error("--request 使用時は --output と --outputs-dir が必要です")
-        return 0 if run_packet(args.request, args.output, args.outputs_dir, **sending)["status"] == "ok" else 1
+        res = run_packet(args.request, args.output, args.outputs_dir, **sending)
+        if args.dry_run:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0 if res["status"] in ("ok", "dry_run") else 1
 
-    policy = dict(force=args.force, regenerate_changed=args.regenerate_changed, adopt_existing=args.adopt_existing,
-                  allow_send=args.allow_send, dry_run=args.dry_run)
+    policy = dict(force=args.force, regenerate_changed=args.regenerate_changed, adopt_existing=args.adopt_existing)
     if args.manifest:
         if not args.out_dir:
             parser.error("--manifest 使用時は --out-dir が必要です")

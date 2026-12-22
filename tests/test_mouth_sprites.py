@@ -4,6 +4,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from mv_pipeline import cli
+from mv_pipeline.fx import overlay
 from mv_pipeline.io import PipelineError, atomic_json, read_json
 from mv_pipeline.lipsync import LipSync
 from mv_pipeline.mouth_sprites import Sprites
@@ -121,3 +122,24 @@ def test_cue_movie_uses_the_drawn_mouth(tmp_path, capsys):
     code, reply = _run(capsys, "cue-movie", cues, "--base", base, "--silent", "--mouth", 80, 80, 30, "--sprites", _folder(tmp_path / "set"),
                        "--out", tmp_path / "out", "--quiet")
     assert code == 0 and reply["result"]["sprites"]["frames"]["A"] > 5
+
+
+def test_one_row_may_hold_letters_and_an_expression(tmp_path, capsys):
+    """発音・文字・表情を 1 行に書いた台本。表情は口の絵だけの指定で、文字の動きには渡さない。"""
+    folder = _folder(tmp_path / "set", dict.fromkeys(COLORS, (0, 0, 0, 255)))
+    _folder(tmp_path / "set/smile", dict.fromkeys(COLORS, (255, 255, 255, 255)))
+    row = {"mora": [["a", .1, .4]], "text": "Hi", "glyphs": [.1, .3], "end": .8, "x": 30, "y": 20, "size": 16, "expression": "smile"}
+    timing, base = tmp_path / "cues.json", tmp_path / "base.png"
+    atomic_json(timing, [row])
+    Image.new("RGB", (120, 90), "#253041").save(base)
+    args = ["cue-movie", timing, "--base", base, "--fps", 12, "--mouth", 80, 60, 40, "--sprites", folder, "--silent", "--quiet"]
+    code, reply = _run(capsys, *args, "--out", tmp_path / "out")
+    assert code == 0, reply
+    assert reply["result"]["glyphs"] == 2
+    movie = overlay.describe_base(tmp_path / "out/preview.mp4", None)
+    assert min(int(frame[60, 80].min()) for frame in overlay._base_frames(movie, movie["frames"])) > 200      # 白い口は smile だけ
+    assert read_json(tmp_path / "out/cues.json") == [row]
+    # 発音の無い行の表情は使い道が無いので、書き間違いとして断る
+    atomic_json(timing, [{key: value for key, value in row.items() if key != "mora"}])
+    code, reply = _run(capsys, *args, "--out", tmp_path / "other")
+    assert code != 0 and "expression" in json.dumps(reply, ensure_ascii=False)

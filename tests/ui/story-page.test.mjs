@@ -89,7 +89,7 @@ test("typing that ends where it began leaves nothing to undo", () => {
 });
 
 function desk(t, storage, changes = {}) {
-  globalThis.window = Object.assign(new EventTarget(), {localStorage: storage});
+  globalThis.window = /** @type {any} */ (Object.assign(new EventTarget(), {localStorage: storage}));
   t.after(() => { delete globalThis.window; });
   const seen = {state: [], notices: []};
   const edits = editing({kind: "k", input: "v", initial: [], empty: v => !v.length, adopt: v => { seen.state = v; }, changed() {},

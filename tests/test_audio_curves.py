@@ -135,6 +135,38 @@ def test_pulses_rise_fall_and_take_the_larger_where_they_overlap():
     assert shifted[0] == {"t": 0.0, "v": 1.0} and shifted[-1]["t"] == 0.5
 
 
+def test_a_limited_pulse_keeps_its_slope_up_to_the_limit():
+    one = {**RECORD, "strong": [{"t": 1.0, "strength": 1.0}]}
+    keys = drive.curve(one, "strong", attack=1.0, decay=1.0, limit=(0, 0.5), tolerance=0)
+    assert keys == [{"t": 0.0, "v": 0.0}, {"t": 0.5, "v": 0.5}, {"t": 1.0, "v": 0.5}, {"t": 1.5, "v": 0.5}, {"t": 2.0, "v": 0.0}]
+    both = drive.curve(one, "strong", attack=1.0, decay=1.0, limit=(0.2, 0.6), tolerance=0.001)      # 1 つの坂が上下の両方をまたぐ
+    record = {"features": {"fps": 10, "bass": [0, 1, 0, 1, 0]}}
+    frames = drive.curve(record, "bass", limit=(0.25, 0.75), tolerance=0)
+    whole = drive.curve(record, "bass", tolerance=0)
+    for t in np.linspace(0, 2, 401):
+        assert value(both, t) == pytest.approx(np.clip(1 - abs(t - 1), 0.2, 0.6), abs=2e-3)
+        assert value(frames, t / 5) == pytest.approx(np.clip(value(whole, t / 5), 0.25, 0.75), abs=2e-3)
+
+
+def test_the_power_bends_the_slopes_of_a_pulse():
+    one = {**RECORD, "strong": [{"t": 1.0, "strength": 1.0}]}
+    for power in (0.5, 2.0, 8.0):
+        keys = drive.curve(one, "strong", attack=1.0, decay=1.0, power=power, limit=(0, 0.7), tolerance=0)
+        for t in np.linspace(0, 2, 401):
+            assert value(keys, t) == pytest.approx(min(0.7, (1 - abs(t - 1)) ** power), abs=0.01)
+
+
+def test_pulses_of_any_strength_follow_the_largest():
+    rng = np.random.default_rng(5)
+    for _ in range(20):
+        at = np.cumsum(rng.uniform(0.05, 0.4, 8)).round(4).tolist()
+        hits = [{"t": t, "strength": s} for t, s in zip(at, rng.uniform(0.05, 1, 8).round(3).tolist(), strict=True)]
+        keys = drive.curve({"strong": hits}, "strong", attack=0.3, decay=0.8, by_strength=True, tolerance=0)
+        for t in np.linspace(0.0, keys[-1]["t"], 500):
+            want = max(max(0.0, h["strength"] * min((t - h["t"] + 0.3) / 0.3, 1 - (t - h["t"]) / 0.8)) for h in hits)
+            assert value(keys, t) == pytest.approx(want, abs=2e-3)
+
+
 def test_thinning_stays_within_the_tolerance():
     rng = np.random.default_rng(3)
     values = np.clip(np.cumsum(rng.normal(0, 0.05, 300)) + 0.5, 0, 1).round(4).tolist()

@@ -14,7 +14,7 @@ from tools.preview import windows  # noqa: E402
 
 def check(folder, env, code=None):
     result = subprocess.run(
-        [os.environ["COMSPEC"], "/d", "/c", "Start-Orpheus.cmd --check"],
+        [os.environ["COMSPEC"], "/d", "/c", r".\Start-Orpheus.cmd --check"],
         cwd=folder,
         env=env,
         stdin=subprocess.DEVNULL,
@@ -45,6 +45,8 @@ def main():
             without_uv = {"PATH": minimal, "ORPHEUS_PYTHON": str(Path(sys.base_prefix) / "python.exe")}
             check(home, {**env, **(without_uv if mode == "pip" else {})})
             offline = {**env, "PATH": minimal, "UV_OFFLINE": "1", "PIP_NO_INDEX": "1"}
+            check(home, offline)
+            home = home.rename(base / f"{mode} 移動 後")
             check(home, offline)
             (home / "requirements.txt").write_bytes(b"")
             check(home, offline, "ORP-02")
