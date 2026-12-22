@@ -14,13 +14,13 @@ import jsonschema
 import numpy as np
 from PIL import Image
 
-from .. import adapter_process
 from ..io import PipelineError, atomic_json, read_json, schema_lines, sha256
-from . import CATEGORIES, video
+from . import CATEGORIES, external, video
 from .detect import SHORT  # この長さ以下の出来事は、分類が違っても同じ時の指摘として添える
 
 REQUEST_SCHEMA = "inspect-vlm-request/0.1"
 RESPONSE_SCHEMA = "inspect-vlm-response/0.1"
+PACKET_HINT = "。送らずに確かめるなら --vlm-packet で依頼の束だけを書けます"
 VLM_CATEGORIES = CATEGORIES + ("other",)
 CATEGORY_TEXT = {
     "shape": "形状: 手足・指・顔・体の形の崩れ、部位の増減や溶け、ありえない曲がり",
@@ -177,46 +177,15 @@ def write_packet(out, selection, grabbed, references, settings):
 
 
 def load_adapter(path):
-    """--vlm の設定。{"tool", "version", "argv", "sends_data"} は必須。argv[0] は存在する絶対パス（シェルは使わない）。"""
-    path = Path(path)
-    if not path.is_file():
-        raise PipelineError(f"VLM の設定が見つかりません: {path}")
-    config = read_json(path)
-    if not isinstance(config, dict):
-        raise PipelineError("VLM の設定は JSON のオブジェクトにしてください")
-    for key in ("tool", "version"):
-        if not isinstance(config.get(key), str) or not config[key]:
-            raise PipelineError(f"VLM の設定に {key} がありません（docs/inspect.md の VLM 節）")
-    argv = config.get("argv")
-    if not isinstance(argv, list) or not argv or not all(isinstance(part, str) for part in argv):
-        raise PipelineError("VLM の設定の argv は文字列の配列にしてください")
-    executable = Path(argv[0])
-    if not executable.is_absolute() or not executable.is_file():
-        raise PipelineError(f"VLM の設定の argv[0] は存在する実行ファイルの絶対パスにしてください: {argv[0]}")
-    if not isinstance(config.get("sends_data"), bool):
-        raise PipelineError("VLM の設定に sends_data（素材を外部へ送るなら true、手元で動くなら false）を書いてください")
-    timeout = config.get("timeout_s", 900)
-    return {**config, "path": str(path.resolve()), "sha256": sha256(path),
-            "timeout_s": adapter_process.timeout_seconds(timeout)}
+    """--vlm の設定（external.load）。"""
+    return external.load(path)
 
 
 def run_adapter(adapter, request_path, output_path, log_path, allow_send):
     """設定の argv を実行する（{request}・{output}・{packet} を置き換える）。sends_data なのに allow_send が無ければ実行しない。"""
-    if adapter["sends_data"] and not allow_send:
-        raise PipelineError(f"VLM の設定 {Path(adapter['path']).name} は素材（コマと設定画）を外部へ送ります（sends_data: true）。"
-                            "送ってよいときだけ --allow-send を付けてください。送らずに確かめるなら --vlm-packet で依頼の束だけを書けます")
-    values = {"{request}": str(request_path), "{output}": str(output_path), "{packet}": str(Path(request_path).parent)}
-    args = []
-    for part in adapter["argv"]:
-        for key, value in values.items():
-            part = part.replace(key, value)
-        args.append(part)
+    external.require_send(adapter, allow_send, instead=PACKET_HINT)
     Path(output_path).unlink(missing_ok=True)      # 古い返答を新しい結果として読まない
-    result = adapter_process.run(args, adapter["timeout_s"], Path(log_path), "VLM のプログラム")
-    if result.returncode:
-        raise PipelineError(f"VLM のプログラムが終了コード {result.returncode} で失敗しました（ログ: {log_path}）: {result.stderr[-600:]}")
-    if not Path(output_path).is_file():
-        raise PipelineError(f"VLM のプログラムが返答 {output_path} を書きませんでした（ログ: {log_path}）")
+    external.run(adapter, {"request": request_path, "output": output_path, "packet": Path(request_path).parent}, output_path, log_path)
 
 
 def read_response(path, request, request_sha, legacy=False):

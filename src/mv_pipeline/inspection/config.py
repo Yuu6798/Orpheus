@@ -98,11 +98,21 @@ def _validate(raw, path=None):
 
 
 def normalize_foreground(value):
-    """None / "none" / {"key": {...}} / {"box": [...]} → None / {"kind": "none"} / {"kind": "key", "key": …} / {"kind": "box", "box": …}。"""
+    """None / "none" / "program" / {"key": {...}} / {"box": [...]} / {"masks": …} / {"program": {...}} / {"estimate": …} → {"kind": …, …} か None。"""
     if value is None:
         return None
     if value == "none":
         return {"kind": "none"}
+    if value == "program":
+        return {"kind": "program"}
+    if "masks" in value:
+        spec = value["masks"] if isinstance(value["masks"], dict) else {"path": value["masks"]}
+        return {"kind": "masks", **{k: v for k, v in spec.items() if not k.startswith("x_")}}
+    if "program" in value:
+        return {"kind": "program", **{k: v for k, v in value["program"].items() if not k.startswith("x_")}}
+    if "estimate" in value:
+        spec = value["estimate"] if isinstance(value["estimate"], dict) else {"method": value["estimate"]}
+        return {"kind": "estimate", **{k: v for k, v in spec.items() if not k.startswith("x_")}}
     if "key" in value:
         key = value["key"]
         return {"kind": "key", "key": {"color": [float(c) for c in key["color"]],
@@ -158,8 +168,14 @@ def load(path):
                     vlm={**VLM_DEFAULTS, **{k: v for k, v in raw.get("vlm", {}).items() if not k.startswith("x_")}},
                     cues=read_cues(raw.get("cues"), path.name))
     for box_owner in [config.foreground] + [normalize_foreground(c.get("foreground")) for c in raw.get("clips", [])]:
-        if box_owner and box_owner["kind"] == "box" and not _box_ok(box_owner["box"]):
+        if box_owner and "box" in box_owner and not _box_ok(box_owner["box"]):
             raise PipelineError(f"foreground の box は [x0, y0, x1, y1] で x0 < x1・y0 < y1 にしてください: {box_owner['box']}")
+        if box_owner and box_owner["kind"] == "estimate" and (box_owner["method"] == "grabcut") != ("box" in box_owner):
+            raise PipelineError("foreground.estimate の box は、method が grabcut のときに必ず書き、motion では書きません")
+        if box_owner and box_owner["kind"] == "masks" and not config.resolve(box_owner["path"]).exists():
+            raise PipelineError(f"foreground.masks が見つかりません: {box_owner['path']}")
+    if config.foreground and config.foreground["kind"] == "masks" and len(raw.get("clips", [])) != 1:
+        raise PipelineError("foreground.masks は、動画が 2 本以上か dance_spec のときは clips[].foreground に書いてください（マスクは動画ごとに違うため）")
     for item in raw.get("reference", []):
         if "box" in item and not _box_ok(item["box"]):
             raise PipelineError(f"reference の box は [x0, y0, x1, y1] で x0 < x1・y0 < y1 にしてください: {item['box']}")

@@ -34,6 +34,9 @@ def _inspect_parser(commands):
                       help="design sheet image, optionally PATH@VIEW (e.g. sheets/front.png@front); repeatable")
     init.add_argument("--key", help="green-screen cut-out: R,G,B or green / blue")
     init.add_argument("--box", help="fixed cut-out box x0,y0,x1,y1 in 0..1")
+    init.add_argument("--masks", type=Path, help="person masks you already have: a folder of numbered images or a mask video (white = person)")
+    init.add_argument("--estimate", choices=["motion", "grabcut"],
+                      help="estimate the person without a green screen: motion (the person must move past the background) or grabcut (needs --box)")
     init.add_argument("--checks", help="comma-separated subset of continuity,motion,shape,costume (default: all)")
     init.add_argument("--force", action="store_true", help="overwrite an inspect.json that differs (for example one edited by hand)")
     init.add_argument("--brief", action="store_true", help="print a few lines instead of the JSON summary")
@@ -43,7 +46,9 @@ def _inspect_parser(commands):
     check.add_argument("--previous-report", type=Path, help="compare events with an earlier inspect_report.json (same clip IDs, fps and inspected ranges)")
     check.add_argument("--vlm", type=Path, help="VLM adapter config (tool, version, argv, sends_data). Runs only when given here")
     check.add_argument("--brief", action="store_true", help="print one or two lines instead of the JSON summary")
-    check.add_argument("--allow-send", action="store_true", help="allow a VLM adapter with sends_data: true to send frames and sheets")
+    check.add_argument("--segmenter", type=Path, help='person cut-out adapter config for clips whose foreground is "program". Runs only when given here')
+    check.add_argument("--allow-send", action="store_true",
+                       help="allow a VLM or cut-out adapter with sends_data: true to send frames and sheets")
     check.add_argument("--vlm-packet", action="store_true", help="write the VLM request packet only (nothing is sent)")
     check.add_argument("--vlm-response", type=Path, help="import a VLM response written for this run's request packet")
     check.add_argument("--vlm-legacy-response", action="store_true",
@@ -84,7 +89,7 @@ def _init(args):
     from ..inspection import init_config
     summary = init_config.create(args.video, args.out, force=args.force, cuts=args.cuts, cut_frames=args.cut_frames,
                                  frames=args.frames, clip_id=args.id, references=args.reference, key=args.key, box=args.box,
-                                 checks=args.checks, timeline=args.timeline)
+                                 checks=args.checks, timeline=args.timeline, masks=args.masks, estimate=args.estimate)
     return init_config.brief(summary) if args.brief else summary
 
 
@@ -107,5 +112,6 @@ def inspect_command(args):
         return demo.create(args.dir, args.width, args.height, args.fps, args.duration)
     from ..inspection import run
     result, out = run.run(args.config, args.out, args.vlm, args.allow_send, args.vlm_packet, args.vlm_response,
-                          None if args.quiet else _progress, vlm_legacy=args.vlm_legacy_response, previous_report=args.previous_report)
+                          None if args.quiet else _progress, vlm_legacy=args.vlm_legacy_response, previous_report=args.previous_report,
+                          segmenter_config=args.segmenter)
     return run.brief(result, out) if getattr(args, "brief", False) else run.summarize(result, out)
