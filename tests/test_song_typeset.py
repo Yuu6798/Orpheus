@@ -10,7 +10,8 @@ from test_song import fixtures, invoke
 from mv_pipeline import song_frames, song_typeset, typesetting
 from mv_pipeline.io import PipelineError, atomic_json, read_json
 
-JAPANESE = Path("C:/Windows/Fonts/YuGothB.ttc")
+JAPANESE = next((path for path in map(Path, (
+    "C:/Windows/Fonts/YuGothB.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")) if path.exists()), None)
 LRC = "[00:00.30]<00:00.30>High <00:00.80>Tide<00:01.40>\n[00:01.50]<00:01.60>Paper <00:02.00>moon<00:02.60>\n[00:02.70]\n"
 
 
@@ -67,7 +68,7 @@ def test_vertical_columns_go_right_to_left_and_turn_words():
     assert columns[0] > columns[-1]
 
 
-@pytest.mark.skipif(not JAPANESE.exists(), reason="日本語の書体が無い")
+@pytest.mark.skipif(JAPANESE is None, reason="日本語の書体が無い")
 def test_vertical_punctuation_with_a_real_font():
     font = ImageFont.truetype(str(JAPANESE), song_typeset.EM)
     pixels, placed = arrange("「声ー」、っ", font=font, vertical="right")
