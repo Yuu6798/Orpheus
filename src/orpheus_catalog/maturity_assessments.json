@@ -2695,6 +2695,27 @@
     },
     {
       "ids": [
+        "model3d.motion.check_s3d"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "点の配列・時刻・元の動画との対応を確かめ、跳び・左右の入れ替わり・枠の外の点を数え、点を動画に重ねた絵を書く。",
+      "evidence": [
+        {
+          "path": "docs/model3d-sam3d-colab.md",
+          "section": "受け取った点を検査する（`motion.check_s3d`）",
+          "summary": "2026-12-23、合成の点で、壊した 6 種類の npz と別の動画・別の実行の控えを止め、跳びと入れ替わりのコマを当てた。"
+        }
+      ],
+      "limitations": [
+        "Colab が書いた本物の結果では未確認。推定の正しさは人が絵で見る。"
+      ],
+      "promotion_criteria": [
+        "Colab で抽出した本物の keypoints.npz を受け取り、後段の motion.prepare_keypoints まで通す。"
+      ]
+    },
+    {
+      "ids": [
         "model3d.motion.edit_keypoints"
       ],
       "maturity": "verified",
@@ -2846,6 +2867,27 @@
       ],
       "promotion_criteria": [
         "実曲と実キャラクターで、口の動きを音と一緒に見て採用した記録。"
+      ]
+    },
+    {
+      "ids": [
+        "model3d.motion.preflight_s3d"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "固定フレームレート・切り替わり・背景の動きと、ノートブックと同じ計算の人物の枠を調べ、合わない所を知らせる。",
+      "evidence": [
+        {
+          "path": "docs/model3d-sam3d-colab.md",
+          "section": "渡す前に動画を検査する（`motion.preflight_s3d`）",
+          "summary": "2026-12-23、合成の動画で、2 人・端で切れる・切り替わり・動く背景・可変フレームレートを見つけた。"
+        }
+      ],
+      "limitations": [
+        "枠は背景との色の差だけで取り、人物の検出はしない。"
+      ],
+      "promotion_criteria": [
+        "実動画で検査し、Colab の結果の良し悪しと知らせた所が対応するかを記録する。"
       ]
     },
     {

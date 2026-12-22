@@ -132,7 +132,7 @@ uv run model3d ops render.stage
 | [材質・肌・髪の調整](model3d/surface.md) | `model.clean_skin`、`model.crown_normals`、`model.face_normals`、`model.face_shape`、`model.recolor`、`model.recolor_part`、`model.remove_parts`、`model.smooth_skin`、`model.split_material` |
 | [表情と口](model3d/expression.md) | `check.drawn_mark`、`check.face_occlusion`、`check.mouth`、`check.view_point`、`model.closed_eye_key`、`model.export_mesh`、`model.face_shapes`、`model.mouth_bag`、`model.shape_keys`、`motion.lipsync`、`render.face_sheet`、`render.mtoon_preview`、`texture.closed_eye_line`、`texture.mouth_inside`、`texture.warp_mouth` |
 | [目の構造と視線](model3d/eyes.md) | `check.eyes`、`model.eye_build`、`model.eye_keys`、`model.eye_rig`、`motion.eye_plan`、`render.eye_captions`、`render.eye_sheet`、`texture.eye_emissive_mask`、`texture.iris_atlas`、`vrm.look_at`、`workflow.eye_rebuild` |
-| [動きの計測と検品](model3d/motion.md) | `check.animation`、`check.contacts`、`check.motion`、`motion.inject_faults`、`motion.prepare_keypoints` |
+| [動きの計測と検品](model3d/motion.md) | `check.animation`、`check.contacts`、`check.motion`、`motion.check_s3d`、`motion.inject_faults`、`motion.preflight_s3d`、`motion.prepare_keypoints` |
 | [振付の部分修正](model3d/dance-anchors.md) | `motion.smooth_keypoints` |
 | [手の返し](model3d/hand-turn.md) | `check.hand_turn` |
 | [骨への転写と接触](model3d/retarget.md) | `check.arm_overlap`、`motion.edit_keypoints`、`motion.ground_feet`、`motion.join_clips`、`motion.push_hands`、`motion.retarget`、`motion.ribbon_bones`、`motion.separate_hands`、`motion.sleeve_bones`、`motion.spring_bones`、`motion.twist_split` |

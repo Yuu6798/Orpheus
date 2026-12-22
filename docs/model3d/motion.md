@@ -12,6 +12,8 @@
 | `check.animation` | blend [, expected] → report [, table, sheet, expected_table] | 動きを付けた .blend（VRM の人型の骨。骨へ載せ、揺れものを焼き、手直しをした後）を全コマ調べて、破綻の候補を出来事（信号・場所・コマと秒・いちばん大きい値と位置）にまとめる（[動きを検品する](#動きを検品するcheckanimation)）。静的（腕が胴・頭・脚に入る、腕どうし・脚どうし、体が布を突き抜ける、裾割れ、髪の肩貫通（任意）、足が床より下、手首・首・ひざ）と動的（向きの飛び、位置の飛び、震え、着いた足の滑り、全身の切り替え）を 1 本の報告に。体の形はそのモデルの初期姿勢のメッシュから作る。table は読む用の表（Markdown）、sheet は証拠の絵（場所を狙うカメラと赤い印）の一覧。expected（`motion.inject_faults` の、わざと入れた破綻）があれば見つけたかを照らし合わせる。直さない・採点しない（出来事があれば needs_review）。しきい値の既定は仮の値。Blender（VRM Add-on）が要り、再利用しない（毎回実行） |
 | `check.contacts` | blend → report | 名指しした 2 つの側（キャラどうし・体と袖・手と道具）の、変形した後の面が突き抜けるコマを全コマ調べる（[面どうしの突き抜けを調べる](#面どうしの突き抜けを調べるcheckcontacts)） |
 | `motion.inject_faults` | blend → blend, expected [, report] | きれいな動きの .blend に、決まったコマでわざと破綻を入れて別の .blend に書き、入れた物の一覧（expected）を書く（[正解の分かっている試験の素材](#正解の分かっている試験の素材motioninject_faults)）。`check.animation` が見つけるかを確かめるための素材。入力の .blend は変えない。Blender（VRM Add-on）が要り、再利用しない（毎回実行） |
+| `motion.preflight_s3d` | video → report [, sheet] | Colab で点を抽出する前の動画の検査（[SAM 3D Body の抽出](../model3d-sam3d-colab.md#渡す前に動画を検査するmotionpreflight_s3d)） |
+| `motion.check_s3d` | keypoints [, source, video] → report [, sheet] | Colab から受け取った点の検査（[SAM 3D Body の抽出](../model3d-sam3d-colab.md#受け取った点を検査するmotioncheck_s3d)） |
 | `motion.prepare_keypoints` | keypoints → points [, report] | SAM 3D Body の 70 点（npz の `pred_keypoints_3d` + `pred_cam_t`）を整える。1 コマの跳ねの除去、平滑化（奥行きは窓を広く）、床の水平化（`pitch_deg` で上書き可）、上体を起こす（`torso_back_deg`）、接地の区間で足を止める（`contact`・`step_split`）。points は x 右・y 奥・z 上・m・床 z=0 の npz（[推定した 3D の点を整える](#推定した-3d-の点を整える)）。知らないパラメーターは止める |
 
 ## 推定した 3D の点を整える
