@@ -12,7 +12,8 @@ import wave
 from pathlib import Path
 
 import pytest
-from test_story import detailed, ledger, preview_for_scene, reseal, unlocked  # noqa: F401  # ledger は fixture
+from test_story import detailed, preview_for_scene, reseal, unlocked
+from test_story import ledger as ledger
 
 from mv_pipeline.io import PipelineError, sha256
 
@@ -135,7 +136,7 @@ def _options(args, cache):
     return ["--python", str(args[0]), "--mondo", str(args[1]), "--laya", str(args[3]), "--writer", str(args[4]), "--cache", str(cache)]
 
 
-def test_a_batch_asks_once_for_the_same_timing_and_reuses_it_next_time(mondo, ledger, tmp_path, capsys):  # noqa: F811
+def test_a_batch_asks_once_for_the_same_timing_and_reuses_it_next_time(mondo, ledger, tmp_path, capsys):
     _, args, configure, lines = mondo
     batch = importlib.import_module("mondo_batch")
     tasks, song, _, _ = _job_files(tmp_path, args[2])
@@ -162,7 +163,7 @@ def test_a_batch_asks_once_for_the_same_timing_and_reuses_it_next_time(mondo, le
     assert code == 0 and third["mcp_previews"] == 1
 
 
-def test_a_live_plan_is_written_and_a_mismatched_order_is_refused(mondo, ledger, tmp_path, capsys):  # noqa: F811
+def test_a_live_plan_is_written_and_a_mismatched_order_is_refused(mondo, ledger, tmp_path, capsys):
     live, args, _, lines = mondo
     _, song, brief, request = _job_files(tmp_path, args[2])
     common = [str(ledger.root), brief, str(args[2]), request]

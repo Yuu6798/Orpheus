@@ -3,6 +3,7 @@ import math
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import wave
 from contextlib import contextmanager
@@ -74,7 +75,7 @@ def normalize(source, output, start, duration):
     return metadata
 
 
-def decode_wav(source, target, codec):
+def decode_wav(source: str | Path, target: str | Path, codec: str) -> subprocess.CompletedProcess:
     """音源を FFmpeg で WAV にする（失敗の扱いは呼ぶ側）。途中の壊れも失敗にし、元のタグは入れない（同じ音なら同じバイトになる）。"""
     return run_captured([ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-y", "-i", str(source), "-map", "0:a:0", "-vn",
                          "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-c:a", codec, "-f", "wav", str(target)],

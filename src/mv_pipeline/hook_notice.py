@@ -5,10 +5,11 @@ hooks は利用者の権限でそのまま動く（隔離も制限もしない�
 import ast
 import hashlib
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 
-def describe(path, names) -> str | None:
+def describe(path: str | Path, names: Iterable[str]) -> str | None:
     path = Path(path)
     try:
         source = path.read_bytes()
@@ -23,7 +24,7 @@ def describe(path, names) -> str | None:
             f"（sha256 {hashlib.sha256(source).hexdigest()[:12]}、呼ぶ関数: {'・'.join(called) or '読み込み時の処理だけ'}）")
 
 
-def announce(path, names) -> None:
+def announce(path: str | Path | None, names: Iterable[str]) -> None:
     message = None if path is None else describe(path, names)
     if message:
         print(message, file=sys.stderr, flush=True)

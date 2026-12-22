@@ -133,4 +133,4 @@ corepack pnpm test                     # 画面（HTML）だけのテストは n
 
 - [音源分離・歌詞同期との接続](adapters.md)には別途モデルと実行環境を用意します。外部へ素材を渡す前に、送信先・利用条件と共有範囲を確認してください。フックや外部スクリプトは、内容を確認して信頼できるものだけ実行します。
 - [機能の成熟度](maturity.md) ・ [評価の記録](evaluations.md) ・ [実装の検証](implementation-validation.md) ・ [納品物の検証](validation.md)
-- [設計](design.md) ・ [ロードマップ](roadmap.md) ・ [制作後の振り返り](after-production.md)
+- [当初の設計の記録](design.md) ・ [ロードマップ](roadmap.md) ・ [制作後の振り返り](after-production.md)
