@@ -7,7 +7,7 @@ import pytest
 from PIL import Image, ImageFont
 from test_song import fixtures, invoke
 
-from mv_pipeline import song_frames, song_typeset
+from mv_pipeline import song_frames, song_typeset, typesetting
 from mv_pipeline.io import PipelineError, atomic_json, read_json
 
 JAPANESE = Path("C:/Windows/Fonts/YuGothB.ttc")
@@ -94,6 +94,16 @@ def test_a_word_without_length_changes_colour_at_once(tmp_path):
     warm = [(lambda f: ((f[..., 3] > 200) & (f[..., 0] - f[..., 2] > 60)).any(0).sum())(
         np.asarray(Image.open(tmp_path / f"f/{i:06d}.png")).astype(int)) for i in (3, 7, 13)]
     assert warm[0] == 0 < warm[1] < warm[2]
+
+
+@pytest.mark.parametrize("letter", ["e\u0301", "か\u3099", "は\u309a", "ｶﾞ", "葛\U000e0100", "❤\ufe0f", "👩\u200d👧", "👍🏽", "🇯🇵"])
+def test_long_rows_break_only_between_visible_letters(letter):
+    font = ImageFont.load_default(size=song_typeset.EM)
+    for text in (letter * 24, f"あ{letter}" * 12, f"{letter} " * 14 + letter):
+        rows = song_frames._break(text, len, 4, splits=song_frames._seams(text))
+        assert len(rows) == 2 and all(set(typesetting.graphemes(row)) <= set(typesetting.graphemes(text)) for row in rows)
+        _, centers = song_frames._arrange(line(text), font, (720, 1280), "lower")
+        assert len(centers) == len(song_typeset.units(text, {})) and len({round(y) for _, y in centers}) >= 2
 
 
 def test_combining_marks_stay_on_their_letter():
