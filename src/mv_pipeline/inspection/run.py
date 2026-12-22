@@ -41,6 +41,7 @@ from . import (
     extras,
     features,
     fingerprint,
+    part_specs,
     reference,
     report,
     segment,
@@ -500,6 +501,7 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
     """測って、出来事・修正計画・静止画などを out（作業用フォルダー）に書く。→ (報告, 修正計画)。報告と計画のファイルは呼んだ側が書く。"""
     palettes = reference.prepare_all(cfg.references)
     clips = _clips_from_dance(cfg) if cfg.dance_spec else _clips_from_config(cfg)
+    part_specs.check_clips(cfg.parts, [clip["id"] for clip in clips])
     keys = [(clip["id"], (clip["foreground"] or {}).get("key")) for clip in clips if (clip["foreground"] or {}).get("kind") == "key"]
     keys += [(entry["rel"], entry["key"]) for entry in cfg.references if entry.get("key")]
     for where, key in keys:                           # 緑抜きで肌や髪まで抜ける設定は、検出の前に知らせる
@@ -530,6 +532,11 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
         grabbed = {clip["id"]: video.grab(clip["path"], wanted.get(clip["id"], ()), clip["info"], total=clip["frames_total"])
                    for clip in clips if clip["id"] in wanted}
         request_path, request = vlm.write_packet(out, selection, grabbed, cfg.references, cfg.vlm)
+        written = {item["id"] for item in request["frames"]}
+        unreadable, selection = [item for item in selection if item["id"] not in written], [item for item in selection if item["id"] in written]
+        for name in dict.fromkeys(item["clip"] for item in unreadable):        # 見せられなかったコマを、見せた数に入れない
+            skipped.append({"clip": name, "check": "vlm", "reason": "選んだコマのうち "
+                            f"{'・'.join(str(item['frame']) for item in unreadable if item['clip'] == name)} は復号できず、VLM に見せていません"})
         request_sha = sha256(request_path)
         vlm_state = {"status": "packet", "request": "vlm/request.json", "request_sha256": request_sha,
                      "frames": vlm.describe_selection(selection, events, clips), "coverage": vlm.review_coverage(request)}

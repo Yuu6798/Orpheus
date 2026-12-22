@@ -5,8 +5,6 @@ from .segments import key_of, split
 
 
 class Source:
-    warnings: list = []
-
     def __init__(self, base, layers, n_frames):
         self.base, self.layers, self.total = base, layers, n_frames
         self.stream, self.next = None, None
@@ -17,6 +15,9 @@ class Source:
             self.stream = overlay.frames(self.base, self.layers, self.total, first=i)
         self.next = i + 1
         return next(self.stream)
+
+    def notes(self, first, last):
+        return []
 
     def extra(self, i):
         return None

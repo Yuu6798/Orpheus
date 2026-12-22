@@ -59,6 +59,17 @@ def test_volume_keys_fades_loop_and_trim(tmp_path):
         mix(tmp_path, [{"id": "a", "path": "a.wav", "loop": True}])
 
 
+def test_a_fade_out_ends_with_the_mix_even_when_the_reverb_rings_on(tmp_path):
+    tone(tmp_path / "a.wav", seconds=4.0)
+    track = {"id": "a", "path": "a.wav", "fade_out_s": 1.0}
+    for reverb in ({}, {"reverb": {"wet": 0.2}}):
+        report, out = mix(tmp_path, [{**track, **reverb}], duration=3.0)
+        assert len(out) == 3 * RATE and report["tracks"][0]["end_s"] == 3
+        assert rms(out, 2.95, 3)[0] < 0.05 * rms(out, 1.5, 1.6)[0]
+    _, longer = mix(tmp_path, [{**track, "reverb": {"wet": 0.2}}])                                # 長さを決めなければ、響きの終わりまで
+    assert len(longer) > 4 * RATE and rms(longer, 3.9, 4)[0] > 0.5 * rms(longer, 1.5, 1.6)[0]
+
+
 def test_ducking_lowers_only_while_the_voice_sounds(tmp_path):
     tone(tmp_path / "bed.wav", 200, 6.0, 0.2)
     tone(tmp_path / "voice.wav", 3000, 1.0, 0.2)

@@ -13,7 +13,7 @@ def load_specs(raw, base):
     out = []
     for item in raw:
         spec = {k: v for k, v in item.items() if not k.startswith("x_")}
-        if spec["name"] in {s["name"] for s in out}:
+        if any(spec["name"] == s["name"] and (None in (spec.get("clip"), s.get("clip")) or spec["clip"] == s["clip"]) for s in out):
             raise PipelineError(f"parts の name が重なっています: {spec['name']}")
         if "track" in spec:
             path = (Path(base) / spec["track"]).resolve()
@@ -33,6 +33,15 @@ def load_specs(raw, base):
             raise PipelineError(f"parts の box は x0 < x1・y0 < y1 にしてください: {spec['box']}")
         out.append(spec)
     return out
+
+
+def check_clips(specs, names):
+    """部位の clip が動画のどれかで、track がどの動画のものか決まっていることを確かめる（別の動画の箱で測らない）。"""
+    for spec in specs or ():
+        if spec.get("clip") not in (None, *names):
+            raise PipelineError(f"parts の {spec['name']} の clip {spec['clip']} が、見る動画にありません（ある id: {'・'.join(names)}）")
+        if "track" in spec and "clip" not in spec and len(names) > 1:
+            raise PipelineError(f"parts の {spec['name']} の track は 1 本の動画のコマ番号の箱です。どの動画のものか clip に id を書いてください（{'・'.join(names)}）")
 
 
 def _box_ok(box):

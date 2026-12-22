@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
 import http.server
 import importlib.util
 import io
@@ -539,6 +540,63 @@ def test_server_error_on_the_paid_post_is_not_repeated_but_refused_connection_is
         return _inline()
 
     assert _checked(tmp_path / "b.mp4", refused_once)["status"] == "ok" and len(posts) == 3
+
+
+@pytest.mark.parametrize("cut", [False, True])
+def test_http_408_and_a_cut_body_are_unknown(tmp_path, cut):
+    budget = MOD.ext.Budget(max_calls=1)
+
+    class Cut(_FakeResp):
+        def read(self):
+            raise http.client.IncompleteRead(b"{", 100)
+
+    def opener(req, timeout):
+        if cut:
+            return Cut(b"")
+        raise urllib.error.HTTPError(req.full_url, 408, "x", {}, io.BytesIO(b"{}"))
+
+    out = tmp_path / "clip.mp4"
+    assert _checked(out, opener, budget=budget)["uncertain"] is True and budget.totals()["calls"] == 1
+    assert _checked(out, _never, budget=budget)["status"] == "uncertain"
+    # 上限で送れないときは、--force でも前の控えを捨てない
+    assert _checked(out, _never, budget=budget, force=True)["status"] == "budget_exceeded"
+    assert _checked(out, _never, budget=budget)["status"] == "uncertain"
+
+
+def test_resume_records_the_usage_in_the_same_ledger_only(tmp_path):
+    out, ledger = tmp_path / "clip.mp4", MOD.ext.Budget(tmp_path / "ledger.sqlite")
+    options = dict(background=True, store=True)
+    _checked(out, lambda req, timeout: _FakeResp(b'{"id":"j","status":"in_progress"}'), wait=False, budget=ledger, **options)
+    assert "同じ --ledger" in _checked(out, _never, budget=MOD.ext.Budget(), **options)["error"]
+    assert _checked(out, lambda req, timeout: _inline(), budget=ledger, **options)["status"] == "ok"
+    assert ledger.totals()["calls"] == 1 and ledger.totals()["tokens"] == 50
+    ledger.close()
+
+
+def test_token_limit_stops_parallel_sends_without_an_estimate(tmp_path):
+    manifest = tmp_path / "jobs.json"
+    manifest.write_text(json.dumps([dict(id=str(n), prompt="wind") for n in range(4)]))
+    posts, sending, second, turn = [], threading.Event(), threading.Event(), threading.Lock()
+
+    def slow(req, timeout):
+        posts.append(1)
+        sending.set()
+        assert second.wait(10)
+        return _inline()
+
+    class Budget(MOD.ext.Budget):
+        def reserve(self, **kwargs):
+            if not turn.acquire(blocking=False):
+                assert sending.wait(10)                  # 1 件目が送信中のところへ 2 件目が来る
+            try:
+                return super().reserve(**kwargs)
+            except MOD.ext.BudgetExceeded:
+                second.set()
+                raise
+
+    results = MOD.run_manifest(manifest_path=manifest, out_dir=tmp_path / "clips", workers=2, stagger_s=0, allow_send=True,
+                               api_key="TEST", opener=slow, budget=Budget(max_tokens=1000))
+    assert len(posts) == 1 and sorted(r["status"] for r in results) == ["aborted_fatal", "aborted_fatal", "budget_exceeded", "ok"]
 
 
 def test_budget_stops_the_rest_of_a_manifest(tmp_path):

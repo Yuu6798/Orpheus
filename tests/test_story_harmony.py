@@ -121,6 +121,20 @@ def test_a_persons_name_wins_and_keeps_the_estimate():
     assert rows[0]["name"] == "Intro" and rows[0]["source"] == "estimated"
 
 
+def test_names_that_fit_no_section_are_listed_and_empty_lyrics_mean_no_vocals():
+    sections, bins = table(SONG)
+    labels = [{"start_s": 12.0, "end_s": 15.0, "name": "合いの手"}, {"start_s": 20.0, "end_s": 30.0, "name": "サビ"}]
+    rows = harmony.name_sections(sections, bins, 30, None, labels)
+    assert rows[1]["source"] == "estimated" and rows[2]["name"] == "サビ"
+    lost = harmony.unplaced(sections, rows, labels, None, 30)
+    assert lost == [{"source": "labels", "name": "合いの手", "start_s": 12.0, "end_s": 15.0}]
+    rows = harmony.name_sections(sections, bins, 30, [])
+    assert {r["name"] for r in rows} == {"Intro", "Interlude", "Outro"} and rows[2]["vocal_share"] == 0
+    # The same time sung by two voices is still one covered time.
+    twice = [{"start_s": 20.0, "end_s": 23.0, "section": "x"}] * 2
+    assert harmony.name_sections(sections, bins, 30, twice)[2]["vocal_share"] == 0.3
+
+
 def test_command_writes_a_separate_sealed_record(tmp_path, capsys):
     mono = np.concatenate([progression(0)] * 3)
     with wave.open(str(tmp_path / "a.wav"), "wb") as out:

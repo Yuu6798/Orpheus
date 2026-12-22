@@ -9,7 +9,7 @@
 色: 入力は fx・dance の表示の値（sRGB で符号化した BT.709 の原色）。color ごとの変換は次だけで、SDR の絵を HDR の入れ物へ写すもの
 （白 = 203 cd/m²、BT.2408 の基準白。0..1 を超える輝度は engine が持たないので、明るい所が伸びるわけではない）:
 
-    bt709   そのまま（従来と同じ印）。10 bit 以上の形式では float のまま 16 bit に丸めて渡す
+    bt709   そのまま（従来と同じ印）。10 bit 以上の形式では float を 16 bit に丸めて渡す
     p3      BT.709 → Display P3（D65）の原色へ。伝達は sRGB、行列は BT.709
     pq      線形へ戻し、BT.2020 の原色へ直し、白を 203 cd/m² として SMPTE ST 2084（HDR10）
     hlg     同じ絵を、1000 cd/m² の表示を仮定した BT.2100 HLG（白が 75% の信号になる）
@@ -165,20 +165,21 @@ class Output:
     def pack(self, image):
         import numpy as np
 
-        from .encode_colors import convert, decode
+        from .encode_colors import convert, decode, to16
         channels = 4 if self.form.alpha else 3
         if image.ndim != 3 or image.shape[2] not in ((3, 4) if self.form.alpha else (3,)):
             raise PipelineError(f"format {self.name} に渡す画は {channels} チャンネルにしてください（{image.shape}）")
-        rgb = image[..., :3].astype(np.float32) / np.float32(65535.0 if image.dtype == np.uint16 else 255.0)
+        if image.dtype != np.uint16:         # 区間の中間ファイル（16 bit）を通ったコマと、同じ値から計算する
+            image = to16(np.clip(image, 0, 255))
+        rgb = image[..., :3].astype(np.float32) / np.float32(65535.0)
         if self.name == "exr":
-            linear = decode(np.clip(rgb, 0.0, None))
+            linear = decode(rgb)
             return np.ascontiguousarray(np.stack([linear[..., 1], linear[..., 2], linear[..., 0]])).astype("<f4", copy=False)
-        coded = convert(np.clip(rgb, 0.0, 1.0), self.color)
+        coded = convert(rgb, self.color)
         out = np.empty((*image.shape[:2], channels), dtype="<u2")
         out[..., :3] = (np.clip(coded, 0.0, 1.0) * np.float32(65535.0) + np.float32(0.5)).astype(np.uint16)
         if self.form.alpha:
-            out[..., 3] = 65535 if image.shape[2] == 3 else (
-                image[..., 3] if image.dtype == np.uint16 else (image[..., 3].astype(np.float32) * np.float32(257.0) + np.float32(0.5)).astype(np.uint16))
+            out[..., 3] = 65535 if image.shape[2] == 3 else image[..., 3]
         return out
 
 

@@ -230,6 +230,9 @@ def read_response(path, request, request_sha, legacy=False):
         box = finding.get("box")
         if box and not (box[0] < box[2] and box[1] < box[3]):
             raise PipelineError(f"VLM の返答の box は [x0, y0, x1, y1] で x0 < x1・y0 < y1 にしてください: {box}")
+    lost = response.get("x_dropped")                 # アダプタが、読めない・場所の分からない指摘を捨てた数（指摘が無いのとは違う）
+    if isinstance(lost, int) and not isinstance(lost, bool) and lost > 0:
+        warnings.append(f"VLM の指摘のうち {lost} 件は、コマの id か説明が読めないので取り込んでいません。そのバッチの確認は、見落としがあるものとして扱ってください")
     unreviewed = response.get("x_unreviewed", [])
     ids = [item["frame_id"] for item in unreviewed]
     if set(ids) - known:

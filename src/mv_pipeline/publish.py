@@ -1,8 +1,8 @@
 """Replace a group of local outputs, publishing the record last.
 
 Single writer. Each replace is atomic. Before the first replace a journal is written beside the backups, so a group left
-half replaced by a killed process is put back by the next `stage_outputs` with the same folder and prefix. Until then a
-reader can see the mixed group. Data is not flushed for a power failure.
+half replaced by a killed process is put back by the next `stage_outputs` with the same folder and prefix. A group that was
+replaced completely before the kill is kept. Until then a reader can see the mixed group. Data is not flushed for a power failure.
 """
 import os
 import shutil
@@ -16,6 +16,7 @@ from .io import PipelineError, atomic_json, read_json
 
 JOURNAL = "journal.json"
 LOCK = "lock"
+UNDOING = "undoing"          # a live process has begun to put the group back
 
 
 def _try_lock(stream) -> bool:
@@ -43,9 +44,13 @@ def _stamp(path: Path) -> list[int] | None:
 
 
 def _roll_back(tmp: Path, parent: Path) -> None:
-    """Put back the group that a dead process left half replaced."""
+    """Put back the group that a dead process left half replaced. A group whose files were all replaced is complete."""
+    rows = read_json(tmp / JOURNAL)["files"]
+    if not (tmp / UNDOING).exists() and not any(os.path.lexists(tmp / "new" / row["name"]) for row in rows):
+        (tmp / JOURNAL).unlink()
+        return
     moved = []
-    for row in read_json(tmp / JOURNAL)["files"]:
+    for row in rows:
         old, target = tmp / "old" / row["name"], parent / row["name"]
         restored = not os.path.lexists(old if row["had_old"] else target)      # by a rollback that was itself interrupted
         if not os.path.lexists(tmp / "new" / row["name"]) and not restored:
@@ -131,6 +136,10 @@ def stage_outputs(targets: Sequence[Path], *, prefix: str, root: Path | None = N
                 published.append(target)
             (tmp / JOURNAL).unlink()       # The group is complete from here on.
         except BaseException as error:
+            try:
+                (tmp / UNDOING).touch()
+            except OSError:
+                pass
             for target in reversed(published):
                 try:
                     if target in backups:

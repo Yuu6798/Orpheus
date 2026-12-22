@@ -20,6 +20,11 @@ export function history(initial, limit = 200) {
       future.length = 0;
       now = next;
       open = group;
+      // Typing that ends where it began leaves nothing to undo.
+      if (past.at(-1) === now) {
+        past.pop();
+        open = null;
+      }
       return true;
     },
     undo: () => step(past, future),
@@ -44,19 +49,30 @@ export function shelf(storage, kind, input) {
     return found.sort((a, b) => a.saved < b.saved ? -1 : 1);
   }
   return {
+    key,
     write(state) {
       const text = JSON.stringify({version: 1, saved: new Date().toISOString(), state});
-      const old = others();
-      while (old.length >= limit) storage.removeItem(old.shift().name);
+      const old = others(), gone = [];
+      const drop = () => {
+        const {name} = old.shift();
+        gone.push([name, storage.getItem(name)]);
+        storage.removeItem(name);
+      };
       for (;;) {
         try {
           storage.setItem(key, text);
-          return;
+          break;
         } catch (error) {
-          if (!old.length) throw error;
-          storage.removeItem(old.shift().name);
+          if (old.length) {
+            drop();
+            continue;
+          }
+          // Nothing was gained, so the other edits must stay.
+          for (const [name, value] of gone) storage.setItem(name, value);
+          throw error;
         }
       }
+      while (old.length >= limit) drop();
     },
     read() {
       const text = storage.getItem(key);
@@ -88,6 +104,12 @@ export function editing({kind, input, initial, empty, adopt, changed, notice}) {
     adopt(state);
     keep(state);
   }
+  // Two tabs with the same version share one kept entry. The last writer would win without a word.
+  window.addEventListener("storage", event => {
+    if (store && event.key === store.key && event.newValue !== event.oldValue) {
+      notice("同じ版を開いた別のタブで編集が変わりました。このタブで続けて編集すると、残る編集はこのタブのものに置き換わります。", true);
+    }
+  });
   window.addEventListener("beforeunload", event => { if (!kept) event.preventDefault(); });
   window.addEventListener("keydown", event => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.isComposing) return;
@@ -104,7 +126,11 @@ export function editing({kind, input, initial, empty, adopt, changed, notice}) {
     redo: () => move(steps.redo()),
     restore() {
       let saved = null;
-      try { saved = store?.read(); } catch { store?.clear(); }
+      const refuse = () => {
+        try { store.clear(); } catch { /* the entry stays, but is not used */ }
+        notice("残っていた編集を読めなかったため、使いませんでした。", true);
+      };
+      try { saved = store?.read(); } catch { refuse(); }
       if (saved && !empty(saved.state)) {
         try {
           adopt(saved.state);
@@ -112,8 +138,7 @@ export function editing({kind, input, initial, empty, adopt, changed, notice}) {
           notice("前回の編集を戻しました（" + new Date(saved.saved).toLocaleString("ja-JP") + "）。「取り消す」で読み込み時に戻せます。");
         } catch {
           adopt(initial);
-          store.clear();
-          notice("残っていた編集を読めなかったため、使いませんでした。", true);
+          refuse();
         }
       }
       changed(steps);
@@ -148,7 +173,7 @@ export function clipTime(range, local, frames) {
 }
 
 // One clock for the page. Without a sound file it runs silently on the timer of the browser.
-export function player({audio, button, slider, seconds, tick}) {
+export function player({audio, button, slider, seconds, tick, failed}) {
   let base = 0, started = 0, playing = false, until = Infinity, request = 0, sound = false;
   const clamp = t => Math.min(seconds, Math.max(0, t));
   const now = () => clamp(sound ? audio.currentTime : playing ? base + (performance.now() - started) / 1000 : base);
@@ -193,6 +218,14 @@ export function player({audio, button, slider, seconds, tick}) {
   slider.addEventListener("input", () => stop(Number(slider.value)));
   button.addEventListener("click", () => playing ? stop() : play());
   audio.addEventListener("pause", () => { if (playing && sound) stop(); });
+  // The bytes can match and still be a format this browser cannot decode.
+  audio.addEventListener("error", () => {
+    if (!sound) return;
+    const t = base;
+    sound = false;
+    stop(t);
+    failed();
+  });
   show();
   return {
     play, stop, now,

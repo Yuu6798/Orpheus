@@ -35,8 +35,6 @@ def _clip_files(ledger, board, assets, tmp, tails, *, draft):
         source = blob_path(ledger.root, assets[row["asset"]])
         name = clips.stage(source, row, media, fps, tmp, f"clip-{key}", draft=draft)
         row["draft" if draft else "file"] = name or assets[row["asset"]]["path"]
-        if name:
-            row["prepared"] = {"sha256": sha256(tmp / name), "fps": fps, "frames": row["drawn_frames"], "size": media["size"]}
     return rows
 
 

@@ -395,3 +395,24 @@ def test_ruby_sits_above_its_word_inside_the_box(tmp_path):
 def test_right_to_left_text_is_refused_instead_of_scrambled(tmp_path):
     with pytest.raises(PipelineError, match="右から左"):
         lyrics.layout({"text": "אב", "words": [{"text": "א"}, {"text": "ב"}]}, {"stroke_px": 0, "box": [0, 0, 1, 1]}, {}, None, SIZE)
+
+
+def test_words_of_a_shaped_script_are_drawn_whole_where_pillow_can(tmp_path, monkeypatch):
+    from mv_pipeline import typesetting
+
+    def prepare(*texts):
+        words = [{"text": "ab", "t": 1.0}, {"text": " cd", "t": 1.5}]
+        data = parsed(tmp_path, None, [{"layer": "band", "text": "ab cd", "start": 1, "end": 3, "words": words}])
+        item = data["lyrics"]["lines"][0]
+        item["text"] = "".join(texts)
+        for word, text in zip(item["words"], texts, strict=True):
+            word["text"] = text
+        return lyrics.prepare(data, None, SIZE)[0][0]
+
+    monkeypatch.setattr(typesetting, "has_shaping", lambda: True)
+    assert len(prepare("สวัสดี", " ครับ").words) == 2
+    with pytest.raises(PipelineError, match="右から左"):
+        prepare("א", "ב")
+    monkeypatch.setattr(typesetting, "has_shaping", lambda: False)
+    with pytest.raises(PipelineError, match="タイ文字"):
+        prepare("สวัสดี", " ครับ")

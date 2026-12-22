@@ -87,7 +87,32 @@ def test_extended_reads_long_words_and_records_versions(tmp_path, capsys):
     capsys.readouterr()
     assert cli.main([*base, str(tmp_path / "c"), "--extended", "--record-versions"]) == 0
     assert load(tmp_path / "c/report.json")["dictionaries"]["user"] == []
-    assert cli.main([*base, str(tmp_path / "d"), "--max-span", "4"]) != 0
+    assert cli.main([*base, str(tmp_path / "d"), "--extended", "--max-span", "4"]) != 0
+
+
+def test_own_words_are_not_pushed_out_by_the_limit_of_five(tmp_path):
+    song = write(tmp_path / "song.txt", "つきの夜\n")
+    rules = tmp_path / "rules.json"
+    many = ["月", "槻", "付き", "憑き", "突き", "搗き"]
+    rules.write_text(json.dumps({"entries": {"つき": many}}, ensure_ascii=False), "utf-8")
+    words = write(tmp_path / "w.tsv", "つき\t都岐\t地名\n")
+    kanji.review(song, tmp_path / "own", user=[words])
+    assert load(tmp_path / "own/report.json")["candidates"][0]["options"][0] == "都岐"
+    # The list written for this work still comes first.
+    kanji.review(song, tmp_path / "both", dictionary=rules, user=[words])
+    assert load(tmp_path / "both/report.json")["candidates"][0]["options"] == many[:5]
+
+
+def test_ignored_lines_and_unknown_categories_are_reported(tmp_path):
+    rows, record = dictionary.read(write(tmp_path / "w.tsv", "!IME\n# note\nつき\t都岐\tカ行五段\n"))
+    assert len(rows) == 1 and record["comment_lines"] == 2 and record["read_as_noun"] == ["カ行五段"]
+    assert dictionary.read(write(tmp_path / "b.csv", "!月,名詞,ツキ\n"))[1]["entries"] == 1
+
+
+def test_window_without_the_reading_dictionary_is_refused(tmp_path):
+    song = write(tmp_path / "song.txt", "つきの夜\n")
+    with pytest.raises(PipelineError, match="--extended"):
+        kanji.review(song, tmp_path / "out", max_span=20)
 
 
 def test_review_page_is_one_file_without_the_shared_script_left_out(tmp_path):

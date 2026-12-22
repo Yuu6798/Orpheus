@@ -78,11 +78,12 @@ def read(path):
     """(行の一覧, 記録)。IPADIC 形式の 13 列 CSV、表記・品詞・よみの 3 列 CSV、よみ<TAB>表記[<TAB>品詞] の TSV。"""
     path = Path(path)
     body, digest = _decode(path)
-    lines = [(n, s) for n, s in enumerate(body.splitlines(), 1) if s.strip() and not s.startswith(("#", "!"))]
+    numbered = [(n, s) for n, s in enumerate(body.splitlines(), 1) if s.strip()]
+    lines = [(n, s) for n, s in numbered if not s.startswith("#") and not (s.startswith("!") and "," not in s)]
     require(lines, f"{path.name}: 語がありません")
     require(len(lines) <= _LIMIT, f"{path.name}: 語は {_LIMIT:,} 件までです")
     tabs = "\t" in lines[0][1]
-    kind, rows = None, []
+    kind, rows, nouns = None, [], set()
     for number, line in lines:
         where = f"{path.name} {number} 行目: "
         try:
@@ -97,6 +98,9 @@ def read(path):
         require(kind in (None, found), where + "1 つの辞書に別の形式の行が混ざっています")
         kind = found
         rows.append(_row(cells, kind, where))
+        name = "" if kind == "ipadic" else (cells[1] if kind == "simple" else cells[2] if len(cells) > 2 else "").strip()
+        if name and name not in _POS:
+            nouns.add(name)
     record = {
         "file": path.name,
         "sha256": digest,
@@ -104,6 +108,9 @@ def read(path):
         "entries": len(rows),
         "suggestible": sum(bool(_KANJI.search(r[0]) and "ー" not in r[7]) for r in rows),
         "longest_reading": max(len(r[7]) for r in rows),
+        # Said out loud: comment lines, and categories read as a plain noun (verbs keep no inflection here).
+        "comment_lines": len(numbered) - len(lines),
+        "read_as_noun": sorted(nouns),
     }
     return rows, record
 

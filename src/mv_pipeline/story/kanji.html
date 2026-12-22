@@ -231,7 +231,7 @@ if(timed.length){
   $('clock').textContent=clock(t);
   const line=timed.find(l=>l.start_s<=t&&t<ends.get(l.id))?.id??null;
   if(line!==shown){at.get(shown)?.classList.remove('now');at.get(line)?.classList.add('now');shown=line}
- }});
+ },failed(){$('heard').textContent='この音声はこのブラウザでは再生できません。無音で進みます。'}});
  $('media').onchange=()=>{
   const file=$('media').files[0];if(!file)return;
   sound.use(URL.createObjectURL(file));$('heard').textContent=file.name+' を使います。原稿と同じ音源かどうかは確かめていません。';

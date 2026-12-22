@@ -2,6 +2,7 @@
 どれも偽の client か手元の偽サーバーで確かめる（外へは送らない）。"""
 import importlib.util
 import json
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -12,8 +13,8 @@ pytest.importorskip("cv2")
 
 from PIL import Image
 
-from mv_pipeline.inspection import demo, run, strip
-from mv_pipeline.io import read_json, sha256
+from mv_pipeline.inspection import demo, run, strip, vlm
+from mv_pipeline.io import PipelineError, read_json, sha256
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
@@ -88,6 +89,7 @@ def test_gemini_request_and_reply_keep_the_key_out_and_turn_the_box_around(packe
     assert sum(part["type"] == "image" for part in call["body"]["input"]) == 3                      # 設定画 1 枚とコマ 2 枚
     response = read_json(out)
     assert response["findings"] == [{"frame_id": ids[0], "category": "shape", "description": "腕の先に塊", "box": [0.2, 0.1, 0.6, 0.3]}]
+    assert response["x_dropped"] == 1                                                                # 捨てた指摘を、無かったことにしない
     assert response["request_sha256"] == sha256(packet) and [u["frame_id"] for u in response["x_unreviewed"]] == ids[2:]
     assert response["x_usage"] == {"input_tokens": 100, "output_tokens": 50} and response["x_budget"]["cost"] == pytest.approx(0.0006)
     assert response["x_calls"] == 2 and response["x_budget"]["calls"] == 1                               # 断られた送信は、台帳では数えない
@@ -163,6 +165,12 @@ def test_the_cache_answers_the_same_batch_without_sending(packet, server, tmp_pa
     second = read_json(tmp_path / "b.json")
     assert second["findings"] == first["findings"] != [] and second["x_batches"][0]["cached"] and second["x_usage"] is None
     assert module.main([*base, "--output", str(tmp_path / "c.json"), "--max-calls", "0", "--model", "other"]) == 1      # モデルが違えば別
+    monkeypatch.setattr(module, "API_REVISION", "later")
+    assert module.main([*base, "--output", str(tmp_path / "e.json"), "--max-calls", "0"]) == 1                    # API の版・送り先が違っても別
+    monkeypatch.undo()
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    other = [server.url + "/v2" if a == server.url else a for a in base]
+    assert module.main([*other, "--output", str(tmp_path / "f.json"), "--max-calls", "0"]) == 1
     stored = next((tmp_path / "cache").rglob("*.json"))
     assert not any(word in stored.read_text(encoding="utf-8") for word in ("base64", "instructions", "data"))
     stored.write_text("{", encoding="utf-8")
@@ -190,12 +198,78 @@ def test_a_local_openai_style_server_is_used_only_on_this_machine(packet, server
         module.main([*base, "--base-url", "https://example.com/v1"])
 
 
+def test_a_failure_that_may_have_been_accepted_is_counted(packet, server, tmp_path, monkeypatch):
+    common, module = _load("vlm_common"), _load("vlm_gemini")
+    assert {s: common.refused(s) for s in (0, 400, 408, 429, 499, 500, 502, 503, 504, 529)} == {
+        400: "refused", 429: "refused", 503: "refused", 529: "refused", **{s: "unknown" for s in (0, 408, 499, 500, 502, 504)}}
+    assert not any(common.resend(s) for s in (0, 408, 499, 500, 504))
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    base = ["--request", str(packet), "--output", str(tmp_path / "r.json"), "--base-url", server.url, "--batch-size", "3"]
+    for reply, calls, reason in (((408, {}, {}), 1, "HTTP 408"), ((400, {}, {}), 0, "HTTP 400"),
+                                 ((200, {"Content-Length": "9999", "Connection": "close"}, {"id": "x"}), 1, "受け付けられたか分かりません")):   # 返答の途中で切れる
+        server.replies, server.requests[:] = [reply], []
+        assert module.main(base) == 1 and len(server.requests) == 1                                          # 落ちずに記録し、送り直さない
+        result = read_json(tmp_path / "r.json")
+        assert result["x_budget"]["calls"] == calls and reason in result["x_unreviewed"][0]["reason"]
+
+
+def test_without_usage_a_token_limit_stops_at_the_second_batch(packet, server, tmp_path):
+    module = _load("vlm_openai_compat")
+    server.replies = [(200, {}, {"choices": [{"finish_reason": "stop", "message": {"content": '{"findings": []}'}}]})]    # usage を返さない相手
+    base = ["--request", str(packet), "--output", str(tmp_path / "r.json"), "--model", "m", "--base-url", server.url, "--max-tokens", "100000"]
+    assert module.main(base) == 0 and len(server.requests) == 1
+    assert [("見込みが立たない" in u["reason"]) for u in read_json(tmp_path / "r.json")["x_unreviewed"]] == [True, True]
+    server.requests[:] = []
+    assert module.main([*base, "--tokens-per-call", "1000"]) == 0 and len(server.requests) == 3 and read_json(tmp_path / "r.json")["x_unreviewed"] == []
+
+
+def test_findings_the_adapter_cannot_read_are_kept_as_other_or_counted(packet, server, tmp_path):
+    module = _load("vlm_openai_compat")
+    ids = [item["id"] for item in read_json(packet)["frames"]]
+    text = json.dumps({"findings": [{"frame_id": ids[0], "category": "形状", "description": "指が多い", "box": [0, 0, 300, 400]},
+                                    {"frame_id": "コマ 3", "category": "shape", "description": "腕"}]})
+    server.replies = [(200, {}, {"choices": [{"finish_reason": "stop", "message": {"content": text}}]})]
+    base = ["--request", str(packet), "--output", str(tmp_path / "r.json"), "--model", "m", "--base-url", server.url, "--batch-size", "3", "--plain-json",
+            "--cache", str(tmp_path / "cache")]
+    for _ in range(2):                                                                                # キャッシュから答えたときも同じ
+        assert module.main(base) == 0
+        response = read_json(tmp_path / "r.json")
+        assert response["findings"] == [{"frame_id": ids[0], "category": "other", "description": "指が多い", "box": None}] and response["x_dropped"] == 1
+    assert len(server.requests) == 1
+    _, warnings = vlm.read_response(tmp_path / "r.json", read_json(packet), sha256(packet))
+    assert any("1 件" in w and "取り込んでいません" in w for w in warnings)
+
+
+def test_a_bundled_sender_cannot_be_called_as_local(tmp_path):
+    def config(name, *extra):
+        path = tmp_path / "a.json"
+        path.write_text(json.dumps({"tool": "t", "version": "1", "sends_data": False, "argv": [sys.executable, str(SCRIPTS / name), *extra]}), encoding="utf-8")
+        return path
+    for name, extra in (("vlm_claude.py", ()), ("vlm_gemini.py", ()), ("vlm_openai_compat.py", ("--allow-remote",))):
+        with pytest.raises(PipelineError, match="sends_data"):
+            vlm.load_adapter(config(name, *extra))
+    assert vlm.load_adapter(config("vlm_openai_compat.py"))["sends_data"] is False
+
+
+def test_frames_that_cannot_be_decoded_are_not_counted_as_shown(tmp_path, monkeypatch):
+    demo.create(tmp_path, anomalies=["glitch"])
+    real = vlm.write_packet
+
+    def lossy(out, selection, grabbed, *rest):
+        grabbed["demo"].pop(30, None)
+        return real(out, selection, grabbed, *rest)
+    monkeypatch.setattr(vlm, "write_packet", lossy)
+    result, _ = run.run(tmp_path / "inspect.json", tmp_path / "out", vlm_packet=True)
+    assert [e["frames"] for e in result["vlm"]["frames"]["unsent"]] == [[30, 31]]
+    assert any(s["check"] == "vlm" and "30 は復号できず" in s["reason"] for s in result["skipped"])
+
+
 class _Client:
     """anthropic.Anthropic の beta.messages.create の形だけを真似る。例外を渡すと投げる。"""
 
     def __init__(self, *replies):
         self.replies, self.calls, self.beta = list(replies), [], self
-        self.messages = self
+        self.messages, self.stop_reason = self, "end_turn"
 
     def create(self, **kwargs):
         self.calls.append(kwargs)
@@ -203,7 +277,7 @@ class _Client:
         if isinstance(reply, Exception):
             raise reply
         block = type("Block", (), {"type": "text", "text": json.dumps({"findings": reply})})
-        return type("Message", (), {"content": [block], "stop_reason": "end_turn", "model": "served", "usage": None})
+        return type("Message", (), {"content": [block], "stop_reason": self.stop_reason, "model": "served", "usage": None})
 
 
 class _Status(Exception):
@@ -223,6 +297,13 @@ def test_claude_counts_its_own_retries_and_can_ask_for_pixels(packet):
     findings, unreviewed, log, _ = module.review(client, request, packet.parent, "claude-opus-5-5", "high", 3, lambda t: None, (_Status, KeyError), session, "pixels")
     assert findings[0]["box"] == [0.0, 0.0, 0.5, 1.0] and unreviewed == [] and waits[0] >= 3.0 and len(waits) == 1 and log[0]["calls"] == 2
     assert "画素" in client.calls[0]["system"] and client.calls[0]["fallbacks"] == "default" and client.calls[0]["model"] == "claude-opus-5-5"
+    session = module.common.Session("t", "claude-opus-5-5")                                            # 状態番号の分からない失敗は、受け付け不明として数える
+    _, unreviewed, _, _ = module.review(_Client(_Status(None, "1")), request, packet.parent, "claude-opus-5-5", "high", 3, lambda t: None, (_Status, KeyError), session)
+    assert len(unreviewed) == 3 and session.sent == 1 and session.budget.totals()["calls"] == 1
+    client = _Client([])
+    client.stop_reason = "schema_enforcement_failed"                                                  # 途中で終わった返答を、指摘なしにしない
+    _, unreviewed, _, _ = module.review(client, request, packet.parent, "claude-opus-5-6", "high", 3, lambda t: None, (_Status, KeyError))
+    assert len(unreviewed) == 3 and "schema_enforcement_failed" in unreviewed[0]["reason"]
     client = _Client([])
     module.review(client, request, packet.parent, "claude-haiku-5-5", "low", 3, lambda t: None, (_Status, KeyError))
     assert "fallbacks" not in client.calls[0] and "betas" not in client.calls[0] and "画素" not in client.calls[0]["system"]
