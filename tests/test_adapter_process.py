@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from mv_pipeline import adapter_process, handoff_job
+from mv_pipeline import adapter_process, handoff_job, handoff_packet
 from mv_pipeline.inspection import vlm
 from mv_pipeline.io import PipelineError, RecoveryError, atomic_json
 
