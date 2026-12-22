@@ -10,11 +10,13 @@ from pathlib import Path
 
 from . import __version__
 from .blender import bake
+from .clock import beat_times
 from .comparison import match_job, verify_match
 from .garment import GarmentContact, handoff
-from .jobs import JOB, Job, recipe, write
+from .generation import ARRANGEMENTS
+from .jobs import JOB, Job, read, recipe, write
 from .observe import observe, verify_observations
-from .phrasing import wav_accents
+from .phrasing import leading_silence, wav_accents
 from .pipeline import freeze, replay, run, verify
 
 
@@ -24,11 +26,15 @@ def parser():
     sub = p.add_subparsers(dest="cmd", required=True)
     demo = sub.add_parser("demo", help="素材不要の振付と model3d レシピを作る")
     demo.add_argument("directory", type=Path)
-    demo.add_argument("--bpm", type=float, default=120)
+    demo.add_argument("--bpm", type=float, help="一定のテンポ（既定 120）")
+    demo.add_argument("--tempo", nargs="+", metavar="拍:BPM", help="途中で変わるテンポ。例 0:120 16:96")
+    demo.add_argument("--beat-times", type=Path, help="各拍の開始と最後の拍の終わりの秒を並べた JSON の配列")
+    demo.add_argument("--lead", help="1 拍目までの秒数。auto は --audio の先頭の無音を測る")
     demo.add_argument("--beats", type=int, default=8)
     demo.add_argument("--fps", default="60")
-    demo.add_argument("--arrangement", choices=("study", "phrase"), help="8 拍の反復または 16 拍の応答")
-    demo.add_argument("--audio", type=Path, help="1 拍目から始まる整数 PCM WAV の強弱を使う")
+    demo.add_argument("--arrangement", choices=ARRANGEMENTS, help="振付の型")
+    demo.add_argument("--audio", type=Path, help="1 拍目（--lead・--beat-times ならその秒）から始まる整数 PCM WAV の強弱を使う")
+    demo.add_argument("--pattern", type=Path, help="自分で書いた振付の型（JSON）")
     compute = sub.add_parser("run", help="ジョブから動作を作る")
     compute.add_argument("job", type=Path)
     compute.add_argument("directory", type=Path)
@@ -69,6 +75,39 @@ def parser():
     return p
 
 
+def demo_score(a):
+    timing = {}
+    if a.tempo is not None:
+        rows = [row.split(":") for row in a.tempo]
+        if any(len(row) != 2 for row in rows):
+            raise ValueError("--tempo expects beat:bpm")
+        timing["tempo"] = [[int(beat), float(bpm)] for beat, bpm in rows]
+    if a.beat_times is not None:
+        timing["beat_times"] = json.loads(a.beat_times.read_text("utf-8-sig"))
+    if a.bpm is not None or not timing:
+        timing["bpm"] = 120 if a.bpm is None else a.bpm
+    if a.lead == "auto":
+        if a.audio is None:
+            raise ValueError("--lead auto measures the silence of --audio")
+        timing["lead_s"] = leading_silence(a.audio)
+    elif a.lead is not None:
+        timing["lead_s"] = float(a.lead)
+    score = {**timing, "beats": a.beats}
+    if a.arrangement is not None:
+        score["arrangement"] = a.arrangement
+    if a.pattern is not None:
+        score["pattern"] = read(a.pattern)
+    if a.audio is not None:
+        times = beat_times(
+            a.beats, bpm=timing.get("bpm"), tempo=timing.get("tempo"),
+            times=timing.get("beat_times"), lead_s=timing.get("lead_s"),
+        )  # fmt: skip
+        if times is not None:
+            times = [str(float(t)) for t in times]
+        score["accents"] = wav_accents(a.audio, timing.get("bpm", 120), a.beats, times)
+    return score
+
+
 def execute(a):
     if a.cmd == "recipe":
         recipe(Job(a.job), a.output, a.audio)
@@ -87,11 +126,7 @@ def execute(a):
         return {"job": str(job.file), "expected_states": job.expected, "inputs": sorted(job.data_hashes())}
     if a.cmd == "demo":
         fps = Fraction(a.fps)
-        score = {"bpm": a.bpm, "beats": a.beats}
-        if a.arrangement is not None:
-            score["arrangement"] = a.arrangement
-        if a.audio is not None:
-            score["accents"] = wav_accents(a.audio, a.bpm, a.beats)
+        score = demo_score(a)
         directory.mkdir(parents=True, exist_ok=True)
         if any(directory.iterdir()):
             raise ValueError("choose an empty demo folder")

@@ -51,7 +51,12 @@ uv run --no-sync pytest -q
 
 - `fps` は正の整数 2 個からなる分数で、範囲は 1～240 fps。外向きのフレーム番号は 1 始まり。フレーム T の時刻は `(T - 1) × 分母 / 分子` 秒。NPZ の配列添字と補正トラック内のキーは 0 始まり。1 テイク 3～36,000 コマ、`solve` は区間全体の最適化のため 6,000 コマまで。
 - `generate` は 40～220 BPM、正の整数拍。左右の移動量は 0～0.22 m、腕の伸ばし方は 0.55～1.10。体格と合わせて届かない場合はエラーにする。`score.arrangement` は `study`（8 拍の反復）、`phrase`（16 拍で左右が応答）から選ぶ。省略時は 16 拍以上で `phrase`。以前の `terpsichore-job/0.1` と `terpsichore-job/0.2` は旧計算のまま再計算できる。
-- `score.accents` は拍ごとの 0～1 のリスト。`demo --audio hits.wav --bpm 130 --beats 16` で 1 拍目から始まる 16/24/32-bit 整数 PCM WAV の直前 40 ms の平均と冒頭 100 ms のピーク（20 ms ごとの実効値）の増分を最強拍で正規化する。腕の伸びと腰の沈みに反映し、試写には同じ音声を使う。テンポと拍数を指定し、先頭の無音は事前に取り除く。
+- `score.accents` は拍ごとの 0～1 のリスト。`demo --audio hits.wav --bpm 130 --beats 16` で 1 拍目から始まる 16/24/32-bit 整数 PCM WAV の直前 40 ms の平均と冒頭 100 ms のピーク（20 ms ごとの実効値）の増分を最強拍で正規化する。腕の伸びと腰の沈みに反映し、試写には同じ音声を使う。先頭に無音がある曲は `--lead`、途中でテンポが変わる曲は `--tempo` か `--beat-times` を付ける（次の項）。
+- テンポの変化は `score.tempo`（`[[0, 120], [16, 96]]` のような `[拍, BPM]`。その拍から先に効く）か、測った時刻の `score.beat_times`（各拍の開始と最後の拍の終わりの秒。`beats` + 1 個）で渡す。`bpm` とは同時に使わない。拍と拍の間は単調な曲線でつなぎ、どの拍も指定した秒に当てる。`score.lead_s`（0～60 秒）は 1 拍目までの無音。踊り手は両足を着けた姿勢で待ち、直前の 1 拍で動き始める。`beat_times` の先頭が 0 より後ろなら、同じように待つ。
+- `demo` では `--tempo 0:120 16:96`、`--beat-times beats.json`、`--lead 秒`。`--lead auto --audio 曲.wav` は先頭の無音の長さ（最大音量から 40 dB 下を初めて超える 5 ms）を測る。**それが 1 拍目かどうかは判定しない**ので、弱起や効果音で始まる曲は秒を指定する。音源の先頭は切らなくてよい。
+- `score.arrangement` に、両足を着けたまま重心を移す `groove`、横へ出て寄せる `step_touch`、1 拍ごとに膝を上げる `march`（いずれも 8 拍の繰り返し）がある。
+- `score.pattern`（`demo --pattern 型.json`）で型を自分で書ける。`beats`（2～64 の偶数）、`right`・`left`（拍ごとの手の位置。`LOW` `FOLD` `OPEN` `HIGH` `CUT` `GUARD` `OUT`、または腕の長さを 1 とした `[外, 前後（手前が負）, 上]`）、`steps`（`foot`、着地する `beat`、`to` = `travel_m` を 1 とした `[外, 前]`、任意の `lift` と `take`）、任意の `sway`（拍ごとの重心。右足 -1、左足 1）。両足が同時に浮く型（跳躍）と、同じ足の歩が重なる型は受け付けない。
+- `score.hands` は手の形。`[{"hand": "L", "beats": [4, 8], "shape": "point"}]`。形は `open` `relaxed` `fist` `point` `peace` `thumb`。
 - `solve` は観測点、カメラと体格から体幹・脚と腕を順に解き、`fit.npz` と `arms.npz` を追加する。`capture` はその 2 点を `inputs.fit` と `inputs.arms` で渡して最適化を省く。どちらも `inputs.marks`、`camera`、`pixels` が必要。`inputs.observations` を渡すと元の観測記録も照合する。`inputs.controls` は手足や骨盤の補正。
 - `replay` モードは `inputs.actor` に `motion.npz` を指定する。同じ時刻を使い、体格を変更しない。既存の動きに他の `bind` を試すときにも使う。`replay` コマンドはどのモードでも使える。
 - `body` の長さは m。`hip_radius`、`thigh`、`shank`、`ankle_height`、`trunk`、`sternum`、`collar`、`upper_arm`、`forearm` を指定できる。撮影からの復元（`capture`・`solve`）では `ankle_height` を 0.08～0.16 m で指定できる。足裏の近似は 0.112 m で作ってあり、差の分だけ底の厚みを変える（足の長さと、足首からつま先の関節までの高さは変えない）。映像から高さは推定しないので、測った値か衣装の値を渡す。体格が異なるモデルの靴底は移植時に指定する。
@@ -174,7 +179,7 @@ N はコマ数、J は関節数。数値は有限値で、名前は固定長 Uni
 | `marks` の手修正 | 任意の `manual_visibility[N,17]` は 0 が未指定、1 が手修正、−1 が集計外。1 は当てはめ用の `quality` を 1、−1 は 0 にする。−1 は軌道が滑らかなときも弱い手掛かりにする。元の品質と除外理由は `reference.csv` に残る。 |
 | `fit` | `P,S[N,3]` は骨盤と上体の基準点。`H,A[N,2,3]` は股関節と足首。`hip,chest,head[N,3,3]` と `Q,R[N,2,3,3]` は体幹・頭と大腿・下腿の回転。`foot[N,2,2]` はヨーとピッチ rad、`stamps[N,2]` は足首の固定 ID |
 | `arms` | `clav[N,2,3,3]`、`u,v[N,2,3]` は鎖骨の回転、上腕と前腕の単位方向。任意で `E,W[N,2,3]` に肘と手首の照合点 |
-| `controls` | `pelvis[N,3]` の変位 m、`palm,pointing[N,2,4]` の方向と重み、`directions[K,N,2,4]` の手の補正、`curl,foot_lock[N,2]` の曲げと固定の比率。各配列は省略可。重みは 0～1 |
+| `controls` | `pelvis[N,3]` の変位 m、`palm,pointing[N,2,4]` の方向と重み、`directions[K,N,2,4]` の手の補正、`curl,foot_lock[N,2]` の曲げと固定の比率。指ごとに変えるなら `digits[N,2,5]`（右、左 × 親指から小指。`curl` の代わりに使う）。各配列は省略可。重みは 0～1 |
 | `actor` | `names,parent[J]`、`rest,tips[J,3]`、`points[N,J,3]`、`rotations[N,J,3,3]`、`support[N,2]`、`fps[2]`。`tips` は先端までの相対ベクトル。回転は静止姿勢から見たワールド空間の回転。`height[N,2]` は移植に必要な足首の基準高 |
 | `bind` | `names[J]`、静止時の関節位置 `rest[J,3]`、`R,L[K,3]` は足首に対する靴底の y,z と爪先への重み。任意の `pelvis_edits[K,4]` は添字と xyz の変位 m |
 | `audit` | UTF-8 CSV。`frame,landmark,visual_x,visual_y`。1 始まりの番号、`wrist.L` や `ankle.R` などと手で確認した画像座標 px。肩、肘、腰、膝も指定可。見えない箇所は行ごと省く |
@@ -192,6 +197,7 @@ N はコマ数、J は関節数。数値は有限値で、名前は固定長 Uni
 - 対応する骨の定義は `skeleton.Body.bones`。移植先は `UpperChest` を除いて `Root` を足す。肘と膝の骨長、靴底と爪先の重みを個別に使う。`profile` は JSON で、`followers` は頭の追従骨名と遅延コマ数、`panels` は腰回りの順序付き骨名、`pivot` は足ごとの `frames` 2 点と `y_m`、`arm_edits` は `bone,axis,angle,frames` の配列。角度は度、`frames` は入り・保持開始・保持終了・戻りの 4 添字。補正は当該テイクのデータに保管する。
 - `target.npz` の `mat[N,J,4,4]` は静止時の点をワールド空間の姿勢へ写す変換。`points` は移植後の関節。Blender のローカル回転へ直接代入できない。リグごとのレスト変換、制約、シェイプキーを考慮して書き戻す。衣服・手指の干渉や表情は別途確認する。
 - `mass_kg` を指定すると 15 体節の重心と必要外力・モーメントを `dynamics.npz` に記録する。`loop` は前後が繋がる周期運動だけで有効にする。`inputs.contacts` の `points[N,2,4,3]` は **左、右** 各 4 点の接触位置 m、`shares[N,2]` は非負で左右の和が 1 の支持配分。ここまで指定した場合のみ、足裏の力、残差、関節トルクと負荷の目安を出す。摩擦係数 `friction` の既定は 0.78、能力倍率 `strength` は 1。実際の筋力や床反力の測定値ではない。両足が浮く、膝や手で体重を支える区間にはこの足裏配分を使わない。
+- 足裏以外の接地（手・前腕・膝やすね・腿・腰）は、同じファイルに `extra_points[N,K,4,3]`、`extra_shares[N,K]`、`extra_segments[K]`（`Hand.L` `Forearm.R` `Shin.L` `Thigh.R` `Hips` など）を足す。左右の足と合わせた配分の合計を 1 にする。力は指定した配分で割り振るだけで、どこが実際に触れているかは推定しない。
 
 ## 再現性の範囲
 

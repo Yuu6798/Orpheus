@@ -13,7 +13,7 @@ from .capture import capture
 from .exchange import verify_bvh, write_bvh, write_joints
 from .generation import generate
 from .jobs import BASIC, EXTRA, MODES, RUN, TABLES, Job, check_digest, digest_json, new_output, read, version, write
-from .motion import Motion, arrays, fingerprint, numeric, rate, require, sha256, state_hash
+from .motion import Motion, arrays, fingerprint, labels, numeric, rate, require, sha256, state_hash
 from .observe import check_observations
 from .priors import manual_visibility, observations, prepare
 from .retarget import retarget
@@ -136,12 +136,21 @@ def dynamics(job, m, output, target=None):
         require(contact, "points", "shares")
         patch = numeric(contact, "points", (m.count, 2, 4, 3))
         shares = numeric(contact, "shares", (m.count, 2))
+        extra = []
+        if any(key.startswith("extra_") for key in contact):
+            require(contact, "extra_points", "extra_shares", "extra_segments")
+            extra = labels({"names": contact["extra_segments"]})
+            if unknown := set(extra) - set(biomechanics.EXTRA_CONTACTS):
+                raise ValueError(f"unsupported contact segments: {sorted(unknown)}")
+            count = len(extra)
+            patch = np.concatenate((patch, numeric(contact, "extra_points", (m.count, count, 4, 3))), axis=1)
+            shares = np.concatenate((shares, numeric(contact, "extra_shares", (m.count, count))), axis=1)
         c = biomechanics.contacts(d, patch, shares, job.spec.get("friction", 0.78))
-        e = biomechanics.effort(d, c, m.points, m.rotations, m.names, job.spec.get("strength", 1.0))
+        e = biomechanics.effort(d, c, m.points, m.rotations, m.names, job.spec.get("strength", 1.0), extra)
         result.update(**c, **e)
         report.update(
-            feet_only=True,
-            basis="prescribed_sole_contacts",
+            feet_only=not extra,
+            basis="prescribed_contacts" if extra else "prescribed_sole_contacts",
             max_force_residual_N=float(np.max(np.linalg.norm(c["force_residual"], axis=-1))),
             max_moment_residual_Nm=float(np.max(np.linalg.norm(c["moment_residual"], axis=-1))),
         )

@@ -152,6 +152,8 @@ class Job:
         fields = {"bpm", "beats", "travel_m", "reach"}
         if not self.legacy:
             fields.update(("arrangement", "accents"))
+        if self.anticipate:
+            fields.update(("pattern", "tempo", "beat_times", "lead_s", "hands"))
         if not isinstance(self.score, dict) or set(self.score) - fields:
             raise ValueError("invalid score fields")
         if any(value is None for value in self.score.values()):
