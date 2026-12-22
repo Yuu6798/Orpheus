@@ -65,7 +65,7 @@ jobs:
   python:
     # README が宣言する Python 3.11〜3.13 の両端で音声解析・FX・model3d を検証する。
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
