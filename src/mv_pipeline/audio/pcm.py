@@ -15,7 +15,7 @@ import tempfile
 import wave
 from pathlib import Path
 
-from ..io import PipelineError, run_captured, sha256
+from ..io import PipelineError, sha256
 from . import files
 
 CODECS = {16: "pcm_s16le", 24: "pcm_s24le", 32: "pcm_s32le"}
@@ -23,8 +23,7 @@ CODECS = {16: "pcm_s16le", 24: "pcm_s24le", 32: "pcm_s32le"}
 
 def _convert(source, target, codec):
     from .. import media
-    result = run_captured([media.ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-y", "-i", str(source), "-map", "0:a:0", "-vn",
-                           "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-c:a", codec, "-f", "wav", str(target)], binary=True)
+    result = media.decode_wav(source, target, codec)
     if result.returncode != 0 or not Path(target).is_file():
         message = result.stderr.decode("utf-8", errors="replace").strip()[-300:]
         raise PipelineError(f"音源を読めません（{Path(source).name}）: {message or 'FFmpeg が失敗しました'}")

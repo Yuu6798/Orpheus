@@ -143,3 +143,10 @@ def test_command_writes_a_separate_sealed_record(tmp_path, capsys):
     (tmp_path / "a.wav").write_bytes((tmp_path / "a.wav").read_bytes() + b"\0\0")
     with pytest.raises(PipelineError, match="SHA-256"):
         harmony.analyze(tmp_path / "a.wav", tmp_path / "music.json", tmp_path / "h2.json")
+
+
+def test_the_key_matches_the_audio_structure_command():
+    from mv_pipeline.audio import structure as audio_structure
+    rng = np.random.default_rng(3)
+    for chroma in (*rng.random((150, 12)), *(rng.random((50, 12)) ** 4 * 50), np.zeros(12), np.ones(12)):
+        assert harmony.key(chroma) == audio_structure.key(chroma)
