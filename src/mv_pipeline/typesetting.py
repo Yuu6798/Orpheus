@@ -163,10 +163,11 @@ def phrases(text):
     return out, "janome"
 
 
-def break_lines(text, measure, width, *, max_lines=None, prefer="phrase", keep=()):
+def break_lines(text, measure, width, *, max_lines=None, prefer="phrase", keep=(), strict=False):
     """禁則を守って width に収まる行に分ける。幅を縮めたり字を捨てたりしない。収まらなければ PipelineError。
 
     prefer: phrase は文節の途中をなるべく避け（1 行増えてもよい）、char は行の長さだけを揃える。
+    strict は文節の途中で分けない（収まらなければ止める）。
     keep は分けてはいけない範囲 [(先頭, 終わり)]（ルビの親文字など。text の位置）。
     """
     if prefer not in ("phrase", "char"):
@@ -186,7 +187,8 @@ def break_lines(text, measure, width, *, max_lines=None, prefer="phrase", keep=(
             seams.add(position)
     count = len(units)
     allowed = {0, count} | {i for i in range(1, count) if may_break(units[i - 1], units[i])
-                            and not any(a < at[i] < b for a, b in keep)}
+                            and not any(a < at[i] < b for a, b in keep)
+                            and (not strict or at[i] in seams or units[i].isspace() or units[i - 1].isspace())}
     best = {0: (0, 0.0, None)}  # 位置 → (行数の費用, 費用, 前の位置)
     order = sorted(allowed)
     for index, end in enumerate(order[1:], 1):
@@ -302,3 +304,17 @@ def vertical_units(text, *, combine=2):
         units.append(VerticalUnit(unit, kind, index))
         index += len(unit)
     return units
+
+
+def vertical_letters(text, *, combine=2):
+    """vertical_units と同じ。ただし横倒しの語も 1 字ずつに分ける（1 字ごとに動かす描き方のため）。"""
+    out = []
+    for unit in vertical_units(text, combine=combine):
+        if unit.kind != "side":
+            out.append(unit)
+            continue
+        start = unit.start
+        for letter in graphemes(unit.text):
+            out.append(VerticalUnit(letter, "side", start))
+            start += len(letter)
+    return out
