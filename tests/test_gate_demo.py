@@ -103,5 +103,9 @@ def test_wav_is_read_without_soundfile(tmp_path, monkeypatch):
     if with_soundfile is not None:
         assert without.shape == with_soundfile.shape and np.allclose(without, with_soundfile, atol=1e-3)
     (tmp_path / "v.flac").write_bytes(b"fLaC")
-    with pytest.raises(PipelineError, match="soundfile"):
+    with pytest.raises(PipelineError, match="読めません"):
         lines_table.envelope(tmp_path / "v.flac")
+    from mv_pipeline import media                                # PCM でない音源は FFmpeg で直して読む（soundfile は要らない）
+    from mv_pipeline.io import run_captured
+    assert run_captured([media.ffmpeg(), "-v", "error", "-y", "-i", str(tmp_path / "v.wav"), str(tmp_path / "v.flac")]).returncode == 0
+    assert np.allclose(lines_table.envelope(tmp_path / "v.flac"), without, atol=1e-3)
