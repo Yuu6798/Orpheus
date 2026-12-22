@@ -15,6 +15,7 @@
         "properties": {
           "record": {"type": "string", "minLength": 1, "description": "記録の JSON か、それを含むフォルダー"},
           "source": {"type": "string", "minLength": 1, "description": "その記録の元の設定。省けば上流の出力か対象"},
+          "reason": {"type": "string", "pattern": "\\S", "description": "対象とは別の設定で作った記録を混ぜる理由"},
           "note": {"type": "string"}
         },
         "additionalProperties": false

@@ -18,6 +18,7 @@ from .workflow_inspection import inspect_record
 SCHEMA = "orpheus-workflow/0.1"
 PURPOSES = ("lyric-mv", "dance-edit", "fx-timeline", *workflow_chain.PURPOSES)
 OMITTABLE = {"beats", "lyrics"}
+CHAIN_OMITTABLE = OMITTABLE | {"audio"}   # 記録の並びで確かめる用途だけ、意図した無音を理由つきで省ける
 STAGES = ("inputs", "beats", "lyrics", "direction", "assets", "render", "verification")
 INSPECTION = "inspection"          # 検品（mv inspect）の行。計画の inspection か --inspect-report があるときだけ出す
 INSPECTION_MODES = ("optional", "required")
@@ -33,6 +34,10 @@ def _object(path):
 def _reason(reason):
     validate.require(isinstance(reason, str) and bool(reason.strip()), "省略には空でない理由が必要です")
     return reason.strip()
+
+
+def _omittable(purpose):
+    return CHAIN_OMITTABLE if purpose in workflow_chain.PURPOSES else OMITTABLE
 
 
 def _load(path):
@@ -54,7 +59,7 @@ def _load(path):
     omissions = plan.get("omissions", {})
     validate.require(isinstance(omissions, dict), "省略する工程を omissions に JSON オブジェクトとして指定してください。")
     for stage, reason in omissions.items():
-        validate.require(stage in OMITTABLE, f"工程 {stage!r} は省略できません")
+        validate.require(stage in _omittable(plan["purpose"]), f"工程 {stage!r} は省略できません")
         _reason(reason)
     plan["omissions"] = omissions
     return path, plan, (path.parent / plan["target"]).resolve()
@@ -148,7 +153,8 @@ def create_plan(target, purpose, out=None, lyrics=None, inspection=None):
 
 def omit(plan_path, stage, reason):
     path, plan, _ = _load(plan_path)
-    validate.require(stage in OMITTABLE, f"工程 {stage!r} は省略できません（beats / lyrics のみ）")
+    allowed = _omittable(plan["purpose"])
+    validate.require(stage in allowed, f"工程 {stage!r} は省略できません（{' / '.join(sorted(allowed))} のみ）")
     reason = _reason(reason)
     if plan.get("prepare_state") == "prepare-state.json":
         from .workflow_prepare import update_prepared_policy
@@ -161,7 +167,7 @@ def omit(plan_path, stage, reason):
 
 def restore(plan_path, stage):
     path, plan, _ = _load(plan_path)
-    validate.require(stage in OMITTABLE, f"工程 {stage} は省略対象に指定できません。対象の工程名を確認してください。")
+    validate.require(stage in _omittable(plan["purpose"]), f"工程 {stage} は省略対象に指定できません。対象の工程名を確認してください。")
     if plan.get("prepare_state") == "prepare-state.json":
         from .workflow_prepare import update_prepared_policy
         plan = update_prepared_policy(path, stage, None)
@@ -511,11 +517,12 @@ def _inspection(rows, reports, media):
 
 
 def _unperformed(gate, media):
-    """最終動画の検査のうち、材料が無くて見ていないもの。gate を回していなければ、gate そのもの。"""
+    """最終動画の検査のうち、材料が無くて見ていないもの。記録の並びの用途では、照合していない入力と、回していない gate も。"""
+    unbound = media.get("unbound", [])
     if gate is None:
-        return media.get("unperformed", []), []
+        return unbound, []
     seen = gate.get("coverage", {})
-    return seen.get("skipped", []), seen.get("not_configured", [])
+    return [*seen.get("skipped", []), *unbound], seen.get("not_configured", [])
 
 
 def check(plan_path, run_dir=None, gate_config=None, out=None, inspect_reports=(), fx_evidence=None, chain=None, strict=False):

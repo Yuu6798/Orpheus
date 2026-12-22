@@ -4354,7 +4354,7 @@
    ],
    "readers": [
     "src/mv_pipeline/story/audit.py",
-    "src/mv_pipeline/workflow_chain.py"
+    "src/mv_pipeline/workflow_binding.py"
    ],
    "note": "digest で封をしてある。欄の名前をそろえた写し（schema_version）も読める"
   },

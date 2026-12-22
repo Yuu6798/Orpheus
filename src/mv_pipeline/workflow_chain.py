@@ -1,8 +1,8 @@
 """歌詞付き MV の本制作（fx-timeline）以外の用途で、記録の並びから工程の完了を確かめる（docs/workflow.md「記録の並びで確かめる用途」）。
 
 証跡は orpheus-workflow-chain/0.1（JSON Schema は workflow_chain.schema.json）。描画の記録を並べ、sha256 だけでつなぐ:
-今の設定と素材 → 各記録の入力 → 各記録の出力 → 次の記録の入力 → 最終動画。区間の描画は、つないだ順にすき間なく並ぶかを見る。
-用途ごとの違いは PURPOSES の表だけに置く。描画も採否もしない。
+対象と今の素材 → 各記録の入力 → 各記録の出力 → 次の記録の入力 → 最終動画。区間の描画は、つないだ順にすき間なく並ぶかを見る。
+用途ごとの違いは PURPOSES の表だけに、対象との結び付けは workflow_binding に置く。描画も採否もしない。
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from . import format_id
+from . import workflow_binding as binding
 from . import workflow_records as records
 from .io import read_json, sha256, spec_error, spec_version
 from .validate import require
@@ -31,6 +31,7 @@ class Purpose:
     target: str                       # 対象に渡すもの
     needs: tuple[str, ...]            # どれか 1 つは要る記録
     accepts: tuple[str, ...]          # 加えて使える記録
+    own: tuple[str, ...]              # 対象か、対象から書き出したものを設定にするはずの記録。別の設定なら理由が要る
     commands: tuple[str, ...]         # 作り方（{target} を置き換える）
     interval: bool = False            # 区間だけの完成を認めるか
     video: bool = True                # 最後が動画か
@@ -40,34 +41,36 @@ class Purpose:
 _FINISH = ("overlay", "deliver-join")
 PURPOSES = {
     "fx-segments": Purpose(
-        "区間の描画・差し替えとつなぎ", "fx timeline の JSON", ("timeline",), _FINISH,
+        "区間の描画・差し替えとつなぎ", "fx timeline の JSON", ("timeline",), _FINISH, ("timeline",),
         ("uv run mv fx timeline render {target} --start <SECONDS> --duration <SECONDS>",
          "uv run mv overlay --base <RUN>/timeline.mp4 --layers <LAYERS.json>",
          "uv run mv deliver join <SEGMENT.mp4> <SEGMENT.mp4> --audio <AUDIO> --out <MASTER.mp4>"), interval=True,
         notes="縦の抜き出し・長い朗読・部分の差し替え。区間は記録の interval に書く。使い回した前後の動画は kept に理由付きで書く"),
     "dance-frames": Purpose(
         "3D の書き出しコマの合成と仕上げ", "dance-passes / dance-finish の設定", ("dance-passes", "dance-finish"), ("model3d-run", *_FINISH),
+        ("dance-passes", "dance-finish"),
         ("uv run mv dance passes {target}", "uv run mv dance finish {target}",
          "uv run mv deliver join <RUN>/dance.mp4 --audio <AUDIO> --out <MASTER.mp4>"),
-        notes="素材は一覧の JSON まで照合する。コマの PNG は、描画のときに一覧と照合済み"),
+        notes="コマの PNG は、一覧の sha256 と今のファイルを比べる"),
     "story": Purpose(
         "絵コンテから動画まで", "絵コンテのフォルダーか board.json", ("story-compile",), ("timeline", "fx-draft", *_FINISH),
+        ("story-compile", "timeline", "fx-draft"),
         ("uv run mv story check {target}", "uv run mv story compile {target} --out <DIR>", "uv run mv fx timeline render <DIR>/timeline.json"),
         notes="絵コンテの検査（check.json）に error が無いことも見る。演出の良し悪しは見ない"),
     "model3d": Purpose(
-        "3D の工程表の実行と仕上げ", "model3d の工程表（recipe.json）", ("model3d-run",), ("dance-passes", "dance-finish", *_FINISH),
+        "3D の工程表の実行と仕上げ", "model3d の工程表（recipe.json）", ("model3d-run",), ("dance-passes", "dance-finish", *_FINISH), ("model3d-run",),
         ("uv run model3d run {target}",), video=False,
         notes="人の確認待ち（needs_review）は未完了のまま。形や動きの良し悪しは見ない"),
     "fx-draft": Purpose(
-        "カット表と歌詞からの下書き", "下書きの材料のフォルダー", ("fx-draft",), ("deliver-join",),
+        "カット表と歌詞からの下書き", "下書きの材料のフォルダー", ("fx-draft",), ("deliver-join",), ("fx-draft",),
         ("uv run mv fx draft {target} <WORK> --review",),
         notes="歌詞は、描いた字と時刻の記録まで。歌唱との同期と見た目は人が確かめる"),
     "terpsichore": Purpose(
-        "振付の処理", "terpsichore の job", ("terpsichore-run",), (),
+        "振付の処理", "terpsichore の job", ("terpsichore-run",), (), ("terpsichore-run",),
         ("terpsichore run {target}", "terpsichore verify <RUN>"), video=False,
-        notes="本体とは別の環境で動く。出力の照合だけをここで行い、動きの検算は terpsichore verify で行う"),
+        notes="本体とは別の環境で動く。入力と出力の照合だけをここで行い、動きの検算は terpsichore verify で行う"),
 }
-SPAN_KINDS = ("timeline", "overlay", "dance-passes", "dance-finish", "dance-render")
+SPAN_KINDS = ("timeline", "overlay", "dance-passes", "dance-finish", "fx-draft")
 
 
 def guidance(purpose: str, target: str, lyrics: bool | None) -> list[dict[str, Any]]:
@@ -80,6 +83,8 @@ def guidance(purpose: str, target: str, lyrics: bool | None) -> list[dict[str, A
         ("assets", "素材の照合", True, "対象が参照する設定と素材", command, "今の素材と記録の sha256 が一致"),
         ("render", "描画と受け渡し", True, "成功した記録", command, "記録の出力が次の記録の入力になっている"),
         ("coverage", "区間と寸法", True, "描いた区間と、つないだ順", command, "すき間も重なりもない原寸の区間"),
+        ("audio", "音の照合", spec.video, "対象が指定する音源と開始秒",
+         "uv run mv deliver join <VIDEO> --audio <AUDIO> --audio-start <SECONDS> --out <MASTER>", "対象の音源と同じ sha256・開始秒の音"),
         ("beats", "拍の照合", False, "gate の設定の beats", "uv run mv gate check <GATE.json>", "拍の検査。渡さなければ未実施として残る"),
         ("lyrics", "歌詞時刻の照合", lyrics is not False, "確認済みの時刻と、表示の測定値", "uv run mv gate check <GATE.json>", "歌詞の時刻の検査"),
         ("verification", "最終動画の検証", True, "最終動画（と gate の設定）",
@@ -103,106 +108,30 @@ def load_chain(path: Path) -> dict[str, Any]:
     return data
 
 
-def _timeline_current(step, source, record_base):
-    """timeline の記録が、今の timeline・素材・hooks と同じか。区間だけの描画でもよい。"""
-    from .fx import sequence_render, sequence_spec
-    timeline = sequence_spec.load_timeline(source)
-    require(step.data["timeline"]["sha256"] == timeline.sha256, f"描画の記録は、別の timeline のものです（{step.record}）")
-    require(step.data["shots"] == sequence_render._shot_records(timeline), f"描いたときからショットの素材が変わっています（{step.record}）")
-    hooks = step.data.get("hooks")
-    if hooks:
-        path = Path(hooks["path"])
-        path = path if path.is_absolute() else record_base / path
-        require(path.is_file() and sha256(path) == hooks["sha256"], f"描いたときから hooks が変わっています（{path}）")
-    interval = step.data["interval"]
-    require(read_json(step.record.parent / "timeline.json") == sequence_render.timeline_record(
-        timeline, step.size, interval["start"], interval["duration"], interval["frames"]),
-        f"記録の timeline.json が、今の設定から作る内容と違います（{step.record.parent}）")
-    return timeline
-
-
-def _dance_current(step, source):
-    require(step.data["spec"]["sha256"] == sha256(source), f"描画の記録は、別の設定のものです（{step.record}）")
-    for role, item in step.data["assets"].items():
-        path = (source.parent / item["path"]).resolve()
-        require(path.is_file() and sha256(path) == item["sha256"], f"描いたときから素材 {role} が変わっています（{path}）")
-
-
-def _files_current(items, label):
-    for name, item in items:
-        path = Path(item["path"])
-        require(path.is_file() and sha256(path) == item["sha256"], f"実行したときから {label} {name} が変わっています（{path}）")
-
-
-def _board(source, step):
-    """絵コンテ・その検査・書き出しが同じ版か。"""
-    from .story.common import intact
-    board = read_json(source)
-    require(format_id.format_name(board) == "story-board/0.1" and intact(board), f"絵コンテの形式か指紋が違います（{source}）")
-    require(step.data["board"] == board["digest"], f"書き出しは、別の版の絵コンテのものです（{step.record}）")
-    report = read_json(source.parent / "check.json")
-    require(report.get("board") == board["digest"], "絵コンテの検査（check.json）が別の版のものです。mv story check をやり直してください。")
-    require(not report["errors"], f"絵コンテの検査に error が {report['errors']} 件あります")
-    waiting = sum(count for state, count in report["statuses"].items() if state != "accepted")
-    return ([f"絵コンテの未確認 {report['unknown']} 件"] if report["unknown"] else []) + ([f"採用を決めていないカット {waiting} 件"] if waiting else [])
-
-
-def _source(row, step, target, chain_base, upstream):
-    """記録の元の設定。書いてあればそれ、無ければ上流の出力（story の timeline.json）か対象。"""
-    if row.get("source"):
-        return (chain_base / row["source"]).resolve()
-    wanted = {step.data["timeline"]["sha256"]} if step.kind == "timeline" else {step.data["spec"]["sha256"]} if "spec" in step.data else set()
-    for other in upstream:
-        for path, digest in other.outputs.values():
-            if digest in wanted:
-                return path
-    return target
-
-
-def _current(row, step, target, chain_base, record_base, upstream):
-    """1 つの記録の入力が、今の設定・素材と同じか。確かめられた点の注記を返す。"""
-    source = _source(row, step, target, chain_base, upstream)
-    if step.kind == "timeline":
-        _timeline_current(step, source, record_base)
-    elif step.kind in ("dance-passes", "dance-finish"):
-        _dance_current(step, source)
-    elif step.kind == "overlay":
-        from .workflow_fx import _overlay_inputs
-        base = next((path for other in upstream for path, digest in other.outputs.values()
-                     if digest == step.data["overlay"]["base"]["sha256"]), None)
-        require(base is not None, "合成の土台が、前の工程の出力ではありません")
-        _overlay_inputs(step.data, record_base, base, step.size)
-    elif step.kind == "deliver-join":
-        audio = step.data.get("audio")
-        for item in [*step.data["segments"], *([audio] if audio else [])]:
-            path = (record_base / item["path"]).resolve()
-            require(path.is_file() and sha256(path) == item["sha256"], f"つないだときから入力が変わっています（{path}）")
-    elif step.kind == "model3d-run":
-        require(step.data["recipe"]["sha256"] == sha256(source), f"実行の記録は、別の工程表のものです（{step.record}）")
-        _files_current(step.data["inputs"].items(), "入力")
-    elif step.kind == "fx-draft":
-        _files_current([(Path(name).name, {"path": name, "sha256": digest}) for name, digest in step.inputs.items()], "材料")
-    elif step.kind == "terpsichore-run":
-        require(step.inputs.get("job") == sha256(source), f"実行の記録は、別の job のものです（{step.record}）")
-    elif step.kind == "story-compile":
-        return _board(source / "board.json" if source.is_dir() else source, step)
-    return []
-
-
-def _wanted(purpose, target, chain, steps):
-    """この制作で必要な区間（秒・コマ・fps・寸法）。timeline が無い用途では、最初の描画の区間。"""
-    first = next((step for step in steps if step.kind in SPAN_KINDS), None)
-    if first is None:
-        return None
-    start, frames = first.start, first.frames
-    if first.kind == "timeline":
-        source = read_json(first.record.parent / "fx_timeline.json")
-        start, frames = 0.0, round(source["duration_s"] * first.fps)
+def _wanted(purpose, timeline, chain, steps, links, uses):
+    """この制作で必要な区間（秒・コマ・fps・寸法）と、元にした記録の番号。fx timeline のある用途は対象から、無い用途は対象から作った描画から。"""
+    basis, found = None, {}
+    if timeline is not None:
+        from .fx.timeline import frame_count
+        output, length = timeline.data["output"], timeline.data["duration_s"]
+        found = {"start": 0.0, "duration": length, "frames": frame_count(length, output["fps"]), "fps": output["fps"],
+                 "size": [output["width"], output["height"]]}
+    else:
+        drawn = [index for index, step in enumerate(steps) if step.kind in SPAN_KINDS and step.kind != "overlay"]
+        if not drawn:
+            return None, None
+        # 対象が工程表のときは、その出力から描いた最初の記録
+        basis = next((index for index in drawn if links[index].role == "target" and steps[index].kind in PURPOSES[purpose].own),
+                     next((index for index in drawn if uses[index]), None))
+        require(basis is not None, "対象に結び付く描画の記録がないので、必要な区間を決められません")
+        assert basis is not None
+        step = steps[basis]
+        found = {"start": step.start, "duration": step.frames / step.fps, "frames": step.frames, "fps": step.fps, "size": step.size}
     if "interval" in chain:
         require(PURPOSES[purpose].interval, f"{purpose} では interval を使えません。全尺の記録を渡してください")
-        start = chain["interval"]["start_s"]
-        frames = round(chain["interval"]["duration_s"] * first.fps)
-    return {"start": start, "frames": frames, "fps": first.fps, "size": first.size}
+        length = chain["interval"]["duration_s"]
+        found.update(start=chain["interval"]["start_s"], duration=length, frames=round(length * found["fps"]))
+    return found, basis
 
 
 def _spans(steps, uses):
@@ -221,20 +150,24 @@ def _spans(steps, uses):
     return result
 
 
-def _cover(purpose, target, chain, chain_base, steps, uses):
-    """描いた区間が、つないだ順にすき間なく並び、必要な区間と一致するか。"""
-    wanted = _wanted(purpose, target, chain, steps)
+def _cover(chain, chain_base, steps, uses, wanted):
+    """描いた区間が、つないだ順にすき間なく並び、必要な区間と一致するか。返り値は (要約, 記録ごとの区間)。"""
+    joins = [index for index, step in enumerate(steps) if step.kind == "deliver-join"]
+    kept = {sha256(chain_base / item["path"]): item for item in chain.get("kept", [])}
+    require(len(joins) <= 1, "つなぎ（deliver join）の記録は 1 つだけ渡してください")
+    require(bool(joins) or not kept, "kept は、つなぎ（deliver join）の記録があるときだけ使えます")
     if wanted is None:
-        return "区間を持つ描画の記録はありません（出力の照合だけ）", None
+        made = {digest for step in steps for _, digest in step.outputs.values()}
+        for part in steps[joins[0]].data["segments"] if joins else []:
+            require(part["sha256"] in made or part["sha256"] in kept,
+                    f"つないだ動画 {part['path']} の記録がありません。使い回した動画なら kept に理由を書いてください")
+        return "区間を持つ描画の記録はありません（出力の照合だけ）", {}
     fps, spans = wanted["fps"], _spans(steps, uses)
     for index in spans:
         step = steps[index]
         require(step.scale == 1.0 and step.size == wanted["size"], f"縮小した試写か、寸法の違う描画が混ざっています（{step.record}）")
         require(math.isclose(step.fps, fps, rel_tol=2e-3), f"fps が違う描画が混ざっています（{step.record}）")
-    joins = [index for index, step in enumerate(steps) if step.kind == "deliver-join"]
-    kept = {sha256(chain_base / item["path"]): item for item in chain.get("kept", [])}
     if joins:
-        require(len(joins) == 1, "つなぎ（deliver join）の記録は 1 つだけ渡してください")
         made = {digest: index for index in spans for _, digest in steps[index].outputs.values()}
         cursor = round(wanted["start"] * fps)
         for part in steps[joins[0]].data["segments"]:
@@ -248,22 +181,21 @@ def _cover(purpose, target, chain, chain_base, steps, uses):
             cursor += part["frames"]
         total = cursor - round(wanted["start"] * fps)
     else:
-        require(not kept, "kept は、つなぎ（deliver join）の記録があるときだけ使えます")
         last = next(index for index in reversed(records.ordered(steps)) if index in spans)
         begin, total = round(spans[last][0] * fps), spans[last][1]
         require(begin == round(wanted["start"] * fps), f"描画の始まり（{begin} コマ目）が、必要な区間と違います")
     require(total == wanted["frames"], f"描いたコマ数 {total} が、必要な {wanted['frames']} と違います。区間だけの制作なら interval を書いてください")
     text = f"{total} コマ（{fps:g} fps、{wanted['size'][0]}×{wanted['size'][1]}）がすき間なく並ぶことを確認"
-    return text + (f"。使い回した動画 {len(kept)} 本は理由の記録だけ" if kept else ""), wanted
+    return text + (f"。使い回した動画 {len(kept)} 本は理由の記録だけ" if kept else ""), spans
 
 
-def _verify_video(final, last, wanted):
+def _verify_video(final, last, wanted, sounding):
     """最終動画を復号し直し、コマ数・寸法・fps・色のタグを確かめる。"""
     from .fx import probe
     frames = wanted["frames"] if wanted else last.frames
     size = wanted["size"] if wanted else last.size or (None, None)
     check = probe.check_video(final, width=size[0], height=size[1], fps=wanted["fps"] if wanted else last.fps, frames=frames,
-                              audio=True if last.data.get("audio") else None, bt709=True)
+                              audio=True if sounding else None, bt709=True)
     require(check["pass"], f"最終動画の検査に通りません（{check['failures']}）")
     return check
 
@@ -277,16 +209,6 @@ def _gate(config_path, final, out):
         with tempfile.TemporaryDirectory(prefix="orpheus-workflow-chain-") as temporary:
             return checks.run(config_path, Path(temporary))[0]
     return checks.run(config_path, Path(out) / "gate_report")[0]
-
-
-def _gate_rows(report, rows, config_path, _set):
-    lookup = {item["check"]: item for item in report["checks"]}
-    for stage, label in (("beats", "拍"), ("lyrics", "歌詞の時刻")):
-        if rows[stage]["observed_status"] != "pending":
-            continue
-        item = lookup[label]
-        _set(rows, stage, item["status"] if item["status"] in ("pass", "fail") else "pending", item["summary"], [config_path])
-        rows[stage]["gate_status"] = item["status"]
 
 
 def inspect(target, plan, rows, chain_path, gate_config, out, media):
@@ -303,6 +225,8 @@ def inspect(target, plan, rows, chain_path, gate_config, out, media):
         _set(rows, "inputs", "pending", f"記録の並びがありません。mv workflow prepare で作ってください（{chain_path}）")
         return None
     base = chain_path.parent
+    unbound: list[dict[str, str]] = []
+    media["unbound"] = unbound
 
     def inputs():
         chain = load_chain(chain_path)
@@ -316,13 +240,23 @@ def inspect(target, plan, rows, chain_path, gate_config, out, media):
             require(step.kind in allowed, f"{purpose} では {step.kind} の記録を扱いません（使えるのは {', '.join(sorted(allowed))}）。"
                                           "別の用途を選ぶか、工程を分けてください")
         require(any(step.kind in spec.needs for step in steps), f"{purpose} には {' か '.join(spec.needs)} の記録が要ります")
+        uses = records.links(steps)
+        links = binding.resolve(target, chain["steps"], base, steps, uses)
         _set(rows, "inputs", "pass", f"対象と {len(steps)} 件の記録を確認: {', '.join(step.kind for step in steps)}", [target, chain_path])
-        return chain, record_base, steps
+        return chain, record_base, steps, uses, links
     loaded = _attempt(rows, "inputs", inputs)
     if loaded is None:
         return None
-    chain, record_base, steps = loaded
-    uses = records.links(steps)
+    chain, record_base, steps, uses, links = loaded
+
+    def attempt(stage, action):
+        """比べる材料が無いだけなら pending、食い違いなら fail。"""
+        def run():
+            try:
+                action()
+            except binding.Unbound as error:
+                _set(rows, stage, "pending", str(error), [chain_path])
+        _attempt(rows, stage, run)
 
     def rendered():
         failed = [str(step.record) for step in steps if step.state not in ("succeeded", "review")]
@@ -345,41 +279,89 @@ def inspect(target, plan, rows, chain_path, gate_config, out, media):
     last = _attempt(rows, "render", rendered)
 
     def assets():
-        notes = []
-        for index, (row, step) in enumerate(zip(chain["steps"], steps)):
-            notes += _current(row, step, target, base, record_base, [steps[i] for i in sorted(uses[index])])
+        found = binding.materials(spec, chain, steps, links, uses, record_base)
         media["assets"] = {digest for step in steps for digest in step.inputs.values()}
         media["spec_sha256"] = sha256(target) if target.is_file() else None
-        _set(rows, "assets", "pass", "今の設定と素材が、それぞれの記録と一致" + (f"。{'・'.join(notes)}" if notes else ""), [target])
+        unbound.extend(found["unbound"])
+        parts = ["照合した設定と素材は、それぞれの記録と一致", *found["notes"]]
+        if found["other_settings"]:
+            parts.append("対象とは別の設定で作った記録: "
+                         + "、".join(f"{Path(item['source']).name}（{item['reason']}）" for item in found["other_settings"]))
+        if found["unbound"]:
+            parts.append("照合していない入力: " + "、".join(item["check"] for item in found["unbound"]))
+        _set(rows, "assets", "pass", "。".join(parts), [target])
+        rows["assets"].update(other_settings=found["other_settings"], unbound_inputs=found["unbound"])
     _attempt(rows, "assets", assets)
     if last is None:
         return None
-    covered = _attempt(rows, "coverage", lambda: _cover(purpose, target, chain, base, steps, uses))
-    if covered is None:
+
+    def covered():
+        timeline = binding.timeline_of(purpose, target, steps, links)
+        wanted, basis = _wanted(purpose, timeline, chain, steps, links, uses)
+        text, spans = _cover(chain, base, steps, uses, wanted)
+        _set(rows, "coverage", "pass", text, [step.record for step in steps])
+        return timeline, wanted, basis, spans
+    scope = _attempt(rows, "coverage", covered)
+    if scope is None:
         return None
-    _set(rows, "coverage", "pass", covered[0], [step.record for step in steps])
-    if purpose == "fx-draft" and plan["lyrics"]:
-        lines = steps[0].data.get("lyrics") if steps[0].kind == "fx-draft" else None
-        _set(rows, "lyrics", "pass" if lines else "pending", f"描いた歌詞 {len(lines)} 行の時刻と字を記録。歌唱との同期は見ていません"
-             if lines else "下書きの記録に歌詞の行がありません", [steps[0].record])
+    timeline, wanted, basis, spans = scope
     final = media.get("final_video")
+
+    def heard():
+        if final is None:
+            _set(rows, "audio", "not_applicable", "動画の無い用途")
+            return
+        rows["audio"]["required"] = True
+        text, found = binding.compare_sound(binding.expected_sound(timeline, wanted, basis, steps, links), steps[last], links[last])
+        unbound.extend(found)
+        _set(rows, "audio", "pass", text, [steps[last].record])
+    attempt("audio", heard)
+    drafts = [index for index, step in enumerate(steps) if step.kind == "fx-draft"]
+    if plan["lyrics"] and drafts:
+        draft, link = steps[drafts[0]], links[drafts[0]]
+        attempt("lyrics", lambda: _set(rows, "lyrics", "pass", binding.draft_lyrics(draft, link), [draft.record]))
     config = gate_config if gate_config is not None else chain.get("gate_config")
     config_path = None if config is None else Path(config).resolve() if gate_config is not None else (base / config).resolve()
+
+    def gated(config_path):
+        """gate を最終動画で流し直す。時刻表が対象のものと分かった検査だけを、拍と歌詞の工程に移す。"""
+        settings = read_json(config_path)
+        table, found = binding.gate_table(timeline, wanted, settings, config_path.parent, plan["lyrics"])
+        unbound.extend(found)
+        report = _gate(config_path, final, out)
+        lookup = {item["check"]: item for item in report["checks"]}
+
+        if found:
+            _set(rows, "beats", "pending", "gate の timeline が対象のものかを確かめられない用途なので、拍の検査を使っていません", [config_path])
+        else:
+            beat = lookup["拍"]
+            _set(rows, "beats", beat["status"] if beat["status"] in ("pass", "fail") else "pending", beat["summary"], [config_path])
+            rows["beats"]["gate_status"] = beat["status"]
+
+        def times():               # 基準は fx-timeline と同じ。確認済みの全行と、連番から測り直した時刻を比べる
+            binding.overlaid_lyrics(table, settings, config_path.parent, steps, spans, wanted, record_base)
+            sung = lookup["歌詞の時刻"]
+            _set(rows, "lyrics", "fail" if sung["status"] == "fail" else "pass",
+                 f"確認済みの全行を、重ねた連番の実表示時刻と照合。歌の時刻との比べは、{sung['summary']}", [config_path])
+            rows["lyrics"]["gate_status"] = sung["status"]
+        if plan["lyrics"] and not drafts:
+            attempt("lyrics", times)
+        return report
 
     def verified():
         parts, report = [], None
         if final is not None:
-            check = _verify_video(final, steps[last], covered[1])
+            sounding = binding.carried_sound(steps[last], links[last])[0] in ("file", "drawn")
+            check = _verify_video(final, steps[last], wanted, sounding)
             parts.append(f"最終動画を復号し {check['frames']} コマを確認")
         else:
             parts.append("動画を持たない用途。出力の sha256 だけを確認")
         if config_path is not None:
             require(final is not None, "動画の無い用途では gate の設定を使えません")
-            report = _gate(config_path, final, out)
-            _gate_rows(report, rows, config_path, _set)
+            report = gated(config_path)
             parts.append(f"gate を再実行: {report['overall']}")
         elif final is not None:
-            media["unperformed"] = [{"key": "gate", "check": UNPERFORMED_GATE, "needs": "--gate-config"}]
+            unbound.append({"key": "gate", "check": UNPERFORMED_GATE, "needs": "--gate-config"})
         _set(rows, "verification", "fail" if report is not None and report["overall"] == "fail" else "pass", "。".join(parts),
              [path for path in (final, config_path) if path is not None])
         return report
@@ -387,6 +369,14 @@ def inspect(target, plan, rows, chain_path, gate_config, out, media):
 
 
 # ---- 準備 -----------------------------------------------------------------------------------------
+
+def _reasoned(item):
+    """--source の「設定」か「設定=理由」。"""
+    if Path(item).exists():
+        return Path(item), None
+    path, _, reason = str(item).partition("=")
+    return Path(path), reason.strip() or None
+
 
 def prepare(target, purpose, out, found, *, sources=(), kept=(), interval=None, record_base=None, gate_config=None, lyrics=None,
             inspection=None):
@@ -401,13 +391,16 @@ def prepare(target, purpose, out, found, *, sources=(), kept=(), interval=None, 
     require(not any(path.exists() for path in names), f"保存先に別の計画があります。新しい --out を指定してください（{out}）")
     base = Path(record_base).resolve() if record_base else Path.cwd()
     steps = [records.read_step(path, base) for path in found]
-    given = {sha256(path): Path(path).resolve() for path in sources}
+    given = {binding.identity(path): (path.resolve(), reason) for path, reason in map(_reasoned, sources)}
+    known = {binding.setting(step) for step in steps}
+    stray = [str(path) for digest, (path, _) in given.items() if digest not in known]
+    require(not stray, f"--source に渡した設定が、どの記録の設定とも一致しません（{stray}）")
     chain: dict[str, Any] = {"schema_version": SCHEMA, "record_base": _relative(base, out), "steps": []}
     for index in records.ordered(steps):
         step, row = steps[index], {"record": _relative(steps[index].record, out)}
-        source = next((given[digest] for digest in step.inputs.values() if digest in given), None)
+        source, reason = given.get(binding.setting(step), (None, None))
         if source is not None:
-            row["source"] = _relative(source, out)
+            row.update(source=_relative(source, out), **({"reason": reason} if reason else {}))
         chain["steps"].append(row)
     if interval is not None:
         chain["interval"] = {"start_s": float(interval[0]), "duration_s": float(interval[1])}

@@ -1866,7 +1866,7 @@ options:
 {"options": ["--lyrics", "--no-lyrics"], "dest": "lyrics", "action": "BooleanOptionalAction", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--inspection"], "dest": "inspection", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["optional", "required"], "required": false, "metavar": null}
 ==== mv workflow prepare
-usage: mv workflow prepare [-h] --out OUT [--from-plan FROM_PLAN] [--run RUN] [--overlay-run OVERLAY_RUN] [--deliver DELIVER] [--fx-evidence FX_EVIDENCE] [--gate-config GATE_CONFIG] [--faces FACES] [--overlay-layers OVERLAY_LAYERS] [--audio AUDIO] [--lyrics-project LYRICS_PROJECT] [--lyric-timeline LYRIC_TIMELINE] [--measured-lines MEASURED_LINES] [--confirmed CONFIRMED] [--props PROPS] [--hints HINTS] [--record-base RECORD_BASE] [--purpose {fx-segments,dance-frames,story,model3d,fx-draft,terpsichore}] [--record RECORD] [--source FILE] [--kept VIDEO=REASON] [--interval START_S DURATION_S] [--audio-start AUDIO_START] [--lyrics | --no-lyrics] [--inspection {optional,required}] [target]
+usage: mv workflow prepare [-h] --out OUT [--from-plan FROM_PLAN] [--run RUN] [--overlay-run OVERLAY_RUN] [--deliver DELIVER] [--fx-evidence FX_EVIDENCE] [--gate-config GATE_CONFIG] [--faces FACES] [--overlay-layers OVERLAY_LAYERS] [--audio AUDIO] [--lyrics-project LYRICS_PROJECT] [--lyric-timeline LYRIC_TIMELINE] [--measured-lines MEASURED_LINES] [--confirmed CONFIRMED] [--props PROPS] [--hints HINTS] [--record-base RECORD_BASE] [--purpose {fx-segments,dance-frames,story,model3d,fx-draft,terpsichore}] [--record RECORD] [--source FILE=REASON] [--kept VIDEO=REASON] [--interval START_S DURATION_S] [--audio-start AUDIO_START] [--lyrics | --no-lyrics] [--inspection {optional,required}] [target]
 
 positional arguments:
   target                original FX timeline; optional with --from-plan or a saved preparation
@@ -1903,7 +1903,7 @@ options:
   --purpose {fx-segments,dance-frames,story,model3d,fx-draft,terpsichore}
                         prepare the record chain of another purpose from --record files
   --record RECORD       record JSON or its folder (render run, deliver join, model3d run, draft, compile); repeatable, any order
-  --source FILE         settings file of a record when it is not the target; matched by SHA-256
+  --source FILE=REASON  settings file of a record when it is not the target, with the reason for mixing it; matched by SHA-256
   --kept VIDEO=REASON   joined video reused without a render record, with the reason
   --interval START_S DURATION_S
                         the part of the timeline that this production completes (fx-segments)
@@ -1935,7 +1935,7 @@ options:
 {"options": ["--record-base"], "dest": "record_base", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--purpose"], "dest": "purpose", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["fx-segments", "dance-frames", "story", "model3d", "fx-draft", "terpsichore"], "required": false, "metavar": null}
 {"options": ["--record"], "dest": "record", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": "Path", "choices": null, "required": false, "metavar": "RECORD"}
-{"options": ["--source"], "dest": "source", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": "Path", "choices": null, "required": false, "metavar": "FILE"}
+{"options": ["--source"], "dest": "source", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": "FILE=REASON"}
 {"options": ["--kept"], "dest": "kept", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": "VIDEO=REASON"}
 {"options": ["--interval"], "dest": "interval", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": ["START_S", "DURATION_S"]}
 {"options": ["--audio-start"], "dest": "audio_start", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
@@ -1972,33 +1972,33 @@ options:
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--inspect-report"], "dest": "inspect_report", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": "Path", "choices": null, "required": false, "metavar": null}
 ==== mv workflow omit
-usage: mv workflow omit [-h] --reason REASON plan {beats,lyrics}
+usage: mv workflow omit [-h] --reason REASON plan {beats,lyrics,audio}
 
 positional arguments:
   plan
-  {beats,lyrics}
+  {beats,lyrics,audio}
 
 options:
-  -h, --help       show this help message and exit
+  -h, --help            show this help message and exit
   --reason REASON
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "plan", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
-{"options": [], "dest": "stage", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["beats", "lyrics"], "required": true, "metavar": null}
+{"options": [], "dest": "stage", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["beats", "lyrics", "audio"], "required": true, "metavar": null}
 {"options": ["--reason"], "dest": "reason", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
 ==== mv workflow restore
-usage: mv workflow restore [-h] plan {beats,lyrics}
+usage: mv workflow restore [-h] plan {beats,lyrics,audio}
 
 positional arguments:
   plan
-  {beats,lyrics}
+  {beats,lyrics,audio}
 
 options:
-  -h, --help      show this help message and exit
+  -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "plan", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
-{"options": [], "dest": "stage", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["beats", "lyrics"], "required": true, "metavar": null}
+{"options": [], "dest": "stage", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["beats", "lyrics", "audio"], "required": true, "metavar": null}
 ==== mv formats
 usage: mv formats [-h] {identify,migrate} ...
 

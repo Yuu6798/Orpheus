@@ -72,9 +72,9 @@ def test_segments_overlay_and_join_are_complete_and_say_what_was_not_checked(bui
     assert [Path(row["record"]).parent.parent.name for row in chain["steps"]][-1] != "overlays"        # 上流が先、つなぎが最後
     report = workflow.check(tmp_path / "plan/workflow.json")
     assert report["overall"] == "complete" and "20 コマ" in stage(report, "coverage")["summary"]
-    assert report["unperformed"] == "some" and [row["key"] for row in report["unperformed_checks"]] == ["gate"]
+    assert report["unperformed"] == "some" and [row["key"] for row in report["unperformed_checks"]] == ["audio", "gate"]
     assert cli.main(["workflow", "check", str(tmp_path / "plan/workflow.json"), "--brief"]) == 0
-    assert "見ていない検査 1 件" in capsys.readouterr().out
+    assert "見ていない検査 2 件" in capsys.readouterr().out
     assert cli.main(["workflow", "check", str(tmp_path / "plan/workflow.json"), "--brief", "--strict"]) == 1
     assert "--strict のため未完了" in capsys.readouterr().out
 

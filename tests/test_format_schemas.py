@@ -81,6 +81,7 @@ PLANS = [({}, True), ({"omissions": {"beats": "手で置く"}}, True), ({"inspec
          ({"schema_version": "orpheus-workflow/9"}, False), ({"purpose": "movie"}, False), ({"target": " "}, False), ({"target": 3}, False),
          ({"lyrics": "yes"}, False), ({"lyrics": False}, False), ({"lyrics": DROP}, False), ({"inspection": "maybe"}, False),
          ({"fx_evidence": ""}, False), ({"chain": 1}, False), ({"prepare_state": "other.json"}, False), ({"omissions": []}, False),
+         ({"omissions": {"audio": "無音"}}, False), ({"purpose": "story", "lyrics": False, "omissions": {"audio": "無音"}}, True),
          ({"omissions": {"render": "急ぐ"}}, False), ({"omissions": {"beats": " "}}, False)]
 
 
@@ -99,7 +100,10 @@ def test_the_plan_schema_agrees_with_the_loader(tmp_path, changes, valid):
 def test_purposes_and_modes_in_the_plan_schema_follow_the_code():
     rules = formats.schema("orpheus-workflow")["schema"]["properties"]
     assert set(rules["purpose"]["enum"]) == set(workflow.PURPOSES) >= set(workflow_chain.PURPOSES)
-    assert set(rules["omissions"]["propertyNames"]["enum"]) == workflow.OMITTABLE
+    assert set(rules["omissions"]["propertyNames"]["enum"]) == workflow.CHAIN_OMITTABLE
+    plain = formats.schema("orpheus-workflow")["schema"]["allOf"][0]
+    assert set(plain["if"]["properties"]["purpose"]["enum"]) == set(workflow.PURPOSES) - set(workflow_chain.PURPOSES)
+    assert set(plain["then"]["properties"]["omissions"]["propertyNames"]["enum"]) == workflow.OMITTABLE
     assert set(rules["inspection"]["enum"]) == {None, *workflow.INSPECTION_MODES}
 
 

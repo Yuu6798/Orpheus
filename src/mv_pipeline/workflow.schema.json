@@ -64,7 +64,8 @@
       "propertyNames": {
         "enum": [
           "beats",
-          "lyrics"
+          "lyrics",
+          "audio"
         ]
       },
       "additionalProperties": {
@@ -89,5 +90,33 @@
         "const": true
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "$comment": "無音の省略（audio）は、記録の並びで確かめる用途だけ",
+      "if": {
+        "properties": {
+          "purpose": {
+            "enum": [
+              "lyric-mv",
+              "dance-edit",
+              "fx-timeline"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "omissions": {
+            "propertyNames": {
+              "enum": [
+                "beats",
+                "lyrics"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
 }

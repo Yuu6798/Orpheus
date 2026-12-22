@@ -566,9 +566,10 @@
         {"path": "docs/production-checks.md", "section": "## 歌詞付き映像の仕上げ", "summary": "3 曲とも、未実施の検査を残したまま必要な工程の完了を確認した。"},
         {"path": "docs/production-checks.md", "section": "## ダンス編集", "summary": "推定だけの歌詞では未完了とし、試聴した記録を渡して 7 工程が完了した。"},
         {"path": "tests/test_workflow.py", "section": "def test_dance_rejects_partial_stale_or_unrelated_evidence", "summary": "部分描画・古い記録・別の動画を完了にしない。"},
-        {"path": "tests/test_workflow_chain.py", "section": "def test_damaged_or_mixed_records_stop", "summary": "加えた用途は、合成の描画と、形をまねた記録で確認した。実制作の記録ではない。"}
+        {"path": "tests/test_workflow_chain.py", "section": "def test_damaged_or_mixed_records_stop", "summary": "加えた用途は、合成の描画と、形をまねた記録で確認した。実制作の記録ではない。"},
+        {"path": "tests/test_workflow_binding.py", "section": "def test_records_of_another_timeline_do_not_finish_this_one", "summary": "加えた用途で、対象・音・歌詞・入力に結び付かない記録を完了にしない。"}
       ],
-      "limitations": ["2026-12-23 に加えた fx-segments・dance-frames・story・model3d・fx-draft・terpsichore と、装飾付きの歌詞の重ね方は、合成素材だけの確認で、この安定契約に入らない。", "検査が飛ばされたまま完了になることがある。要約の「見ていない検査」を必ず読み、残っていたら失敗にするときは --strict を付ける。"],
+      "limitations": ["fx-timeline と dance-edit は、LUT のファイルだけの差し替えに気付かない。fx-timeline は timeline の mix と納品した音を比べない。", "2026-12-23 に加えた fx-segments・dance-frames・story・model3d・fx-draft・terpsichore と、装飾付きの歌詞の重ね方は、合成素材だけの確認で、この安定契約に入らない。", "検査が飛ばされたまま完了になることがある。要約の「見ていない検査」を必ず読み、残っていたら失敗にするときは --strict を付ける。"],
       "promotion_criteria": ["契約（contracts/）と命令の引数を保ち、変える場合は旧プロジェクトの読み取りと移行の手順を同じ変更で示す。", "加えた用途は、それぞれ実制作 1 本の記録で完了と不足の両方を確かめてから、範囲に入れる。"]
     },
     {

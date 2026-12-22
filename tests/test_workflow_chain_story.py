@@ -1,6 +1,7 @@
 """絵コンテと下書きの記録を、実際に作った一式で mv workflow に渡す。"""
 import pytest
 from test_story import build, scene
+from test_workflow_chain import sound
 
 pytest.importorskip("cv2")
 
@@ -27,6 +28,17 @@ def test_a_storyboard_is_followed_to_the_master_and_a_new_edition_stops_it(ledge
     report = workflow.check(result["plan"])
     assert report["requirements_met"], report
     assert "240 コマ" in summary(report, "coverage") and "採用を決めていないカット" in summary(report, "assets")
+    assert "台帳の原画" in summary(report, "assets") and "一致" in summary(report, "audio")
+    sound(tmp_path / "other.wav", seconds=11)
+    for name, options in (("wrong", {"audio": tmp_path / "other.wav"}), ("silent", {})):
+        deliver.join([run["video"]], tmp_path / f"{name}.mp4", **options)
+        changed = workflow_chain.prepare(tmp_path / "board", "story", tmp_path / f"plan-{name}",
+                                         [tmp_path / f"{name}.deliver.json", *records[1:]], lyrics=False)
+        assert changed["missing"] == ["audio"] and changed["failed"] == (["audio"] if name == "wrong" else []), changed
+    receipt = read_json(tmp_path / "out/compile.json")
+    atomic_json(tmp_path / "out/compile.json", {**receipt, "audio_sha256": "0" * 64})
+    assert "assets" in workflow.check(result["plan"])["failed"]                     # 書き出しの音源と、絵コンテの解析した音源
+    atomic_json(tmp_path / "out/compile.json", receipt)
     build(ledger, tmp_path / "next", {**scene(), "cadence_s": 3}, load(tmp_path / "track.json"))
     for name in ("board.json", "check.json"):
         (tmp_path / "board" / name).write_bytes((tmp_path / "next" / name).read_bytes())

@@ -313,6 +313,19 @@ def _face_inputs(config, config_base, layers, record_base, timeline):
     return bound
 
 
+def match_gate_timeline(record, gate_timeline, config, config_base):
+    """gate の timeline と拍が、この描画の記録と同じか（歌詞の欄は別に照合する）。"""
+    from .workflow import _object
+    for key, value in record.items():
+        if key not in {"lyrics", "lyric_fade", "ui_regions"}:
+            require(gate_timeline.get(key) == value, f"gate のタイムラインが選んだ fx の実行記録と異なります。{key} を確認してください。")
+    if config.get("beats"):
+        grid = _object(_path(config_base, config["beats"], "gate.beats"))
+        require(record["beats"] is not None and
+                {"beats": grid.get("beats", grid.get("beats_s", [])), "downbeats": grid.get("downbeats", [])} == record["beats"],
+                "gate の拍データが現在のタイムラインと異なります。")
+
+
 def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media):
     from .fx import sequence_render, sequence_spec
     from .fx import timeline as timing
@@ -447,14 +460,7 @@ def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
         if "face_inputs" in evidence:
             require(_face_inputs(config, config_base, layers, record_base, gate_timeline) == evidence["face_inputs"],
                     "準備後に顔の範囲か合成の設定が変わっています。現在の入力から設定を準備し直してください。")
-        for key, value in background_record.items():
-            if key not in {"lyrics", "lyric_fade", "ui_regions"}:
-                require(gate_timeline.get(key) == value, f"gate のタイムラインが選んだ fx の実行記録と異なります。{key} を確認してください。")
-        if config.get("beats"):
-            grid = _object(_path(config_base, config["beats"], "gate.beats"))
-            require(background_record["beats"] is not None and
-                    {"beats": grid.get("beats", grid.get("beats_s", [])), "downbeats": grid.get("downbeats", [])} == background_record["beats"],
-                    "gate の拍データが現在のタイムラインと異なります。")
+        match_gate_timeline(background_record, gate_timeline, config, config_base)
         if plan["lyrics"]:
             project = _path(base, evidence["lyrics_project"], "lyrics_project") if evidence.get("lyrics_project") else None
             lyric_evidence = _attempt(rows, "lyrics", lambda: _lyrics(gate_timeline, layers, record_base, config, config_base,

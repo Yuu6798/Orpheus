@@ -43,8 +43,8 @@ def _workflow_parser(commands):
     prepare.add_argument("--purpose", choices=list(CHAINED), help="prepare the record chain of another purpose from --record files")
     prepare.add_argument("--record", type=Path, action="append", default=[], metavar="RECORD",
                          help="record JSON or its folder (render run, deliver join, model3d run, draft, compile); repeatable, any order")
-    prepare.add_argument("--source", type=Path, action="append", default=[], metavar="FILE",
-                         help="settings file of a record when it is not the target; matched by SHA-256")
+    prepare.add_argument("--source", action="append", default=[], metavar="FILE=REASON",
+                         help="settings file of a record when it is not the target, with the reason for mixing it; matched by SHA-256")
     prepare.add_argument("--kept", action="append", default=[], metavar="VIDEO=REASON",
                          help="joined video reused without a render record, with the reason")
     prepare.add_argument("--interval", type=float, nargs=2, metavar=("START_S", "DURATION_S"),
@@ -66,11 +66,11 @@ def _workflow_parser(commands):
                        help="mv inspect report (inspect_report.json) to record; repeatable. Matched to the final video, spec or assets by SHA-256")
     omit = sub.add_parser("omit", help="record an intentional omission; never turns a failed check into a pass")
     omit.add_argument("plan", type=Path)
-    omit.add_argument("stage", choices=["beats", "lyrics"])
+    omit.add_argument("stage", choices=["beats", "lyrics", "audio"])
     omit.add_argument("--reason", required=True)
     restore = sub.add_parser("restore", help="remove an omission and require the stage again")
     restore.add_argument("plan", type=Path)
-    restore.add_argument("stage", choices=["beats", "lyrics"])
+    restore.add_argument("stage", choices=["beats", "lyrics", "audio"])
 
 
 def _compact(value):
