@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from .motion import sha256
-from .video import checked_decoder, images
+from .video import checked_decoder, find_ffmpeg, images
 
 LEFT, RIGHT = "#5de0cb", "#ffc47b"
 INK = "#101824"
@@ -99,11 +99,7 @@ def panels(sync, decoders, pixels, model, width, height):
 
 
 def encode_pair(path, files, sync, model):
-    try:
-        import imageio_ffmpeg
-    except ImportError as exc:
-        raise ValueError("install the optional Terpsichore video group for --movie") from exc
-    ffmpeg = Path(imageio_ffmpeg.get_ffmpeg_exe()).resolve(strict=True)
+    ffmpeg = Path(find_ffmpeg("--movie"))
     decoders, clocks = [], {}
     for name, frames, size in (
         ("video", sync.frames, sync.pixels),
