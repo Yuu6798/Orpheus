@@ -333,6 +333,48 @@ def world_points(obj):
     return local @ matrix[:3, :3].T + matrix[:3, 3]
 
 
+def cut_hem(skirt, height):
+    """裾を水平に切り落とす（細かい裾のメッシュそのものを短くする。筒はこのあと短い裾から作られる）"""
+    import bmesh
+    from mathutils import Vector
+    world = np.array(skirt.matrix_world)
+    inverse_world = np.array(skirt.matrix_world.inverted())
+    before = len(skirt.data.vertices)
+    bm = bmesh.new()
+    bm.from_mesh(skirt.data)
+    plane_point = Vector(inverse_world[:3, :3] @ np.array([0.0, 0.0, height]) + inverse_world[:3, 3])
+    plane_normal = Vector(world[:3, :3].T @ np.array([0.0, 0.0, 1.0]))
+    bmesh.ops.bisect_plane(bm, geom=list(bm.verts) + list(bm.edges) + list(bm.faces), dist=1e-6,
+                           plane_co=plane_point, plane_no=plane_normal, clear_inner=True, clear_outer=False)
+    bm.to_mesh(skirt.data)
+    bm.free()
+    skirt.data.update()
+    return {"cut_at_z": height, "verts_before_after": [before, len(skirt.data.vertices)]}
+
+
+def tree_of(points, mesh):
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    return BVHTree.FromPolygons([Vector(p) for p in points], [tuple(polygon.vertices) for polygon in mesh.polygons])
+
+
+def hits_along(tree, origin, direction, reach=1.2):
+    """origin から direction へ進んで当たる距離を、近い順にすべて返す。"""
+    from mathutils import Vector
+    found = []
+    travelled = 0.0
+    start = Vector(origin)
+    while travelled < reach:
+        location, _, _, distance = tree.ray_cast(start, direction, reach - travelled)
+        if location is None:
+            break
+        travelled += distance
+        found.append(travelled)
+        start = location + direction * 1e-4
+        travelled += 1e-4
+    return found
+
+
 def main(argv=None):
     import bmesh  # Blender の中でだけ使える
     import bpy
@@ -377,51 +419,17 @@ def main(argv=None):
     armature.data.pose_position = "REST"                # ここから先の測定と貼り付けは初期姿勢で行う
     bpy.context.view_layer.update()
 
-    def cut_hem(skirt):
-        """裾を水平に切り落とす（細かい裾のメッシュそのものを短くする。筒はこのあと短い裾から作られる）"""
-        world = np.array(skirt.matrix_world)
-        inverse_world = np.array(skirt.matrix_world.inverted())
-        before = len(skirt.data.vertices)
-        bm = bmesh.new()
-        bm.from_mesh(skirt.data)
-        plane_point = Vector(inverse_world[:3, :3] @ np.array([0.0, 0.0, settings["hem_cut_z"]]) + inverse_world[:3, 3])
-        plane_normal = Vector(world[:3, :3].T @ np.array([0.0, 0.0, 1.0]))
-        bmesh.ops.bisect_plane(bm, geom=list(bm.verts) + list(bm.edges) + list(bm.faces), dist=1e-6,
-                               plane_co=plane_point, plane_no=plane_normal, clear_inner=True, clear_outer=False)
-        bm.to_mesh(skirt.data)
-        bm.free()
-        skirt.data.update()
-        return {"cut_at_z": settings["hem_cut_z"], "verts_before_after": [before, len(skirt.data.vertices)]}
-
-    hem_reports = [cut_hem(target) for target in skirts] if settings["hem_cut_z"] > 0 else [None] * len(skirts)
+    hem_reports = [cut_hem(target, settings["hem_cut_z"]) for target in skirts] if settings["hem_cut_z"] > 0 else [None] * len(skirts)
     empty = [target.name for target in skirts if not len(target.data.vertices)]
     if empty:
         raise SystemExit(f"裾のメッシュに頂点がありません（hem_cut_z で全部切り落とした）: {empty}")
-
-    def tree_of(points, mesh):
-        return BVHTree.FromPolygons([Vector(p) for p in points], [tuple(polygon.vertices) for polygon in mesh.polygons])
-
-    def hits_along(tree, origin, direction, reach=1.2):
-        """origin から direction へ進んで当たる距離を、近い順にすべて返す。"""
-        found = []
-        travelled = 0.0
-        start = Vector(origin)
-        while travelled < reach:
-            location, _, _, distance = tree.ray_cast(start, direction, reach - travelled)
-            if location is None:
-                break
-            travelled += distance
-            found.append(travelled)
-            start = location + direction * 1e-4
-            travelled += 1e-4
-        return found
 
     # ---- 1. 裾の内側の面を測る ----
     each_points = [world_points(target) for target in skirts]
     skirt_points = np.vstack(each_points)                # 何枚かの裾は、いちばん内側の面をなぞる 1 つの筒にする
     offsets = np.cumsum([0] + [len(points) for points in each_points])
     skirt_tree = BVHTree.FromPolygons([Vector(p) for p in skirt_points],
-                                      [tuple(int(offset) + i for i in polygon.vertices) for offset, target in zip(offsets, skirts)
+                                      [tuple(int(offset) + i for i in polygon.vertices) for offset, target in zip(offsets[:-1], skirts, strict=True)
                                        for polygon in target.data.polygons])
     z_top, z_bottom = skirt_points[:, 2].max(), skirt_points[:, 2].min()
     upper = skirt_points[skirt_points[:, 2] > z_top - 0.12]
@@ -516,7 +524,7 @@ def main(argv=None):
         skirt.data.update()
         return {"count": int(push.sum()), "max_mm": round(float((need - vertex_radius)[push].max() * 1000), 1) if push.any() else 0.0}
 
-    pushed = [push_out(target, points) for target, points in zip(skirts, each_points)]
+    pushed = [push_out(target, points) for target, points in zip(skirts, each_points, strict=True)]
 
     def cut_detail(skirt, angle, high, low):
         """細かい裾に、軸から angle の向きへ出る縦の面で切り込みを入れる（高さ low〜high の範囲。幅 0 の切れ目）。"""
@@ -557,7 +565,7 @@ def main(argv=None):
         cut_report["edges_split"] = slit_edges[0]
     extra_edges = [[cut_detail(target, angle, high, low) for target in skirts] for angle, high, low in extra]
     extra_report = [{"angle_deg": round(math.degrees(angle), 1), "from_z": round(high, 3), "to_z": round(low, 3), "edges_split": edges[0]}
-                    for (angle, high, low), edges in zip(extra, extra_edges)]
+                    for (angle, high, low), edges in zip(extra, extra_edges, strict=True)]
 
     # ---- 4. 身代わりの筒 ----
     proxy_points, proxy_rows, proxy_columns, faces = proxy_mesh(axis, angles, radius, valid, levels, cut_cells)

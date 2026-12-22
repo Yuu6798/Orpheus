@@ -460,19 +460,19 @@ def main(argv=None):
             raise SystemExit(str(error)) from error
         if begin > last:
             raise SystemExit(f"続きのコマ {begin} が、シーンの終わり {last} の後です")
-        for frame, turns in zip(state.frames, state.turns):       # 前のコマは、残した回転のままキーにする
-            for bone, turn in zip(joints, turns):
+        for frame, turns in zip(state.frames, state.turns, strict=True):       # 前のコマは、残した回転のままキーにする
+            for bone, turn in zip(joints, turns, strict=True):
                 bone.rotation_quaternion = turn
                 if bone.name not in still_names:
                     bone.keyframe_insert("rotation_quaternion", frame=frame)
         scene.frame_set(begin)
-        for bone, turn in zip(joints, state.turns[-1]):
+        for bone, turn in zip(joints, state.turns[-1], strict=True):
             bone.rotation_quaternion = turn
-        for release, (on, amount) in zip(releases, state.loose[-1]):
+        for release, (on, amount) in zip(releases, state.loose[-1], strict=True):
             release["on"], release["amount"] = bool(on), amount
         if releases:
             update_releases(0.0, begin)
-        for joint, (before, now), known in zip(state_joints, state.places[-1], state.known[-1]):
+        for joint, (before, now), known in zip(state_joints, state.places[-1], state.known[-1], strict=True):
             joint.animation_state.initialized_as_tail = known
             joint.animation_state.previous_world_translation = before
             joint.animation_state.current_world_translation = now

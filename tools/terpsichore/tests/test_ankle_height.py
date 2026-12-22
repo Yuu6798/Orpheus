@@ -48,9 +48,9 @@ def test_the_sole_only_gets_thicker_and_old_values_are_untouched():
     angles = np.column_stack((np.zeros(9), np.linspace(-0.4, 0.9, 9)))
     stamps = np.zeros(9, int)
     old = feet(angles, markers, stamps)
-    assert all(np.array_equal(a, b) for a, b in zip(old, feet(angles, markers, stamps, Body().rise)))
+    assert all(np.array_equal(a, b) for a, b in zip(old, feet(angles, markers, stamps, Body().rise), strict=True))
     raised = feet(angles, markers + [0, 0, 0.02], stamps, 0.02)
-    for a, b in zip(old[1:3], raised[1:3]):
+    for a, b in zip(old[1:3], raised[1:3], strict=True):
         np.testing.assert_allclose(a, b, atol=1e-12)
     flat = np.argmin(abs(angles[:, 1]))
     assert 0 < raised[3][flat] - old[3][flat] <= 0.0200001

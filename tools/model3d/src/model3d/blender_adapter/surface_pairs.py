@@ -195,7 +195,7 @@ def _collect(a, b, margin, same, measure):
                 rows.append((a.order[s[keep]], b.order[t[keep]], value[keep]))
     if not rows:
         return np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0)
-    left, right, value = (np.concatenate(part) for part in zip(*rows))
+    left, right, value = (np.concatenate(part) for part in zip(*rows, strict=True))
     order = np.lexsort((right, left))
     return left[order], right[order], value[order]
 

@@ -116,7 +116,7 @@ def carriers(joints, names, parent):
         while i >= 0 and i not in bones:
             i = int(parent[i])
         result.append(bones[i] if i >= 0 else -1)
-    if [joint for joint, p in zip(order, result) if p < 0] != ["Hips"]:
+    if [joint for joint, p in zip(order, result, strict=True) if p < 0] != ["Hips"]:
         raise ValueError("every mapped bone must descend from the mapped hips")
     return np.array(result)
 
@@ -235,6 +235,7 @@ def probe(blend: Path, out: Path, executable: Path, *, armature=None, joint_map:
     data = arrays(out / "rig.npz")
     scene = read(out / "scene.json")
     names = data["names"].tolist()
+    table: dict
     if joint_map is None:
         found = guess(names)
         table = {"schema_version": MAP, "joints": {k: found.get(k) for k in (*REQUIRED, *sorted(OPTIONAL))}}

@@ -18,7 +18,7 @@ def alternate(count):
     return [{"foot": "LR"[i % 2], "beat": i + 1, "to": [0, 0], "lift": 0.16, "take": 0.8} for i in range(count)]
 
 
-PATTERNS = {
+PATTERNS: dict[str, dict] = {
     # Both feet stay planted. The weight changes sides every two beats and the arms take turns.
     "groove": {
         "beats": 8,
@@ -73,9 +73,10 @@ class Pattern:
         d = self.data
         if not isinstance(d, dict) or set(d) - {"beats", "right", "left", "steps", "sway"}:
             raise ValueError("a pattern has beats, right, left and optional steps and sway")
-        self.beats = d.get("beats")
-        if type(self.beats) is not int or not 2 <= self.beats <= MAX_BEATS or self.beats % 2:
+        beats = d.get("beats")
+        if type(beats) is not int or not 2 <= beats <= MAX_BEATS or beats % 2:
             raise ValueError(f"pattern beats must be an even integer from 2 to {MAX_BEATS}")
+        self.beats: int = beats
         self.arms = {}
         for sign, key in ((-1, "right"), (1, "left")):
             rows = d.get(key)

@@ -16,7 +16,7 @@ from terpsichore.pipeline import run
 
 PANEL = np.array([[0, 0, 0], [2, 0, 0], [0, 2, 0]], float)
 FINGER = np.array([[0.3, 0.4, -1.0], [0.3, 0.4, 1.0], [0.6, 0.4, 0.3]], float)
-FACES = {"arm_L": np.array([[0, 1, 2]]), "arm_R": np.array([[3, 4, 5]]), "cloth_panel": np.array([[6, 7, 8]])}
+FACES: dict = {"arm_L": np.array([[0, 1, 2]]), "arm_R": np.array([[3, 4, 5]]), "cloth_panel": np.array([[6, 7, 8]])}
 
 
 def stream(n, left=(), right=()):
@@ -214,7 +214,7 @@ def test_missing_out_of_order_and_nonfinite_frames_are_not_proof(bundle):
     ],
 )
 def test_never_skip_missing_or_invalid_surface(tmp_path, key, value):
-    arrays = {**FACES, "frames": np.arange(1, 3)}
+    arrays: dict = {**FACES, "frames": np.arange(1, 3)}
     if value is None:
         del arrays[key]
     else:

@@ -38,7 +38,7 @@ def test_the_level_front_view_is_the_axis_view():
     axis = {"from": "-Y", "center": [0, 1.5], "span": .3, "size": [120, 140]}
     free = {"azimuth": 0, "elevation": 0, "target": [0, 0, 1.5], "span": .3, "size": [120, 140]}
     points = np.random.default_rng(0).normal(size=(50, 3))
-    for a, b in zip(texture.project_points(points, axis), texture.project_points(points, free)):
+    for a, b in zip(texture.project_points(points, axis), texture.project_points(points, free), strict=True):
         assert np.allclose(a, b, atol=1e-9)
     left = texture.project_points([[0, -.05, 1.5]], {**free, "azimuth": 90})[0][0]        # カメラは +X の側。手前（-Y）は画像の左
     assert left[0] == pytest.approx(60 - .05 * 140 / .3)

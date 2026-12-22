@@ -242,8 +242,8 @@ def test_job_accepts_extra_contacts_and_reports_them(tmp_path):
     count = run(Job(tmp_path / "plain.json"), tmp_path / "plain")["frames"]
     square = np.array([[-0.03, -0.06, 0], [0.03, -0.06, 0], [-0.03, 0.06, 0], [0.03, 0.06, 0]])
     feet = np.broadcast_to(square + np.array([[[0.13, 0, 0]], [[-0.13, 0, 0]]]), (count, 2, 4, 3))
-    data = dict(points=feet, shares=np.full((count, 2), 0.4))
-    hand = dict(extra_points=np.broadcast_to(square + [0, -0.4, 0], (count, 1, 4, 3)),
+    data: dict = dict(points=feet, shares=np.full((count, 2), 0.4))
+    hand: dict = dict(extra_points=np.broadcast_to(square + [0, -0.4, 0], (count, 1, 4, 3)),
                 extra_shares=np.full((count, 1), 0.2))  # fmt: skip
     spec["inputs"] = {"contacts": "contacts.npz"}
     write(tmp_path / "job.json", spec)
@@ -265,7 +265,8 @@ def test_capture_takes_one_curl_per_digit(fitted, tmp_path):
     common = np.full((n, 2), 0.18)
     digits = np.repeat(common[:, :, None], 5, axis=2)
     states = []
-    for i, controls in enumerate(({"curl": common}, {"digits": digits}, {"digits": digits + [0, 0, 0, 0, 0.6]})):
+    takes: list[dict] = [{"curl": common}, {"digits": digits}, {"digits": digits + [0, 0, 0, 0, 0.6]}]
+    for i, controls in enumerate(takes):
         np.savez(fitted.parent / "controls.npz", **controls)
         run(Job(fitted), tmp_path / f"take{i}")
         states.append(arrays(tmp_path / f"take{i}/motion.npz"))

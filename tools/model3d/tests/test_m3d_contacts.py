@@ -84,7 +84,7 @@ PLACE = {"at": [0, 0, 1], "a": {"object": "a", "bone": "x"}, "b": {"object": "b"
 
 
 def test_containment_is_a_separate_event_and_needs_its_own_declaration():
-    rows = [{"state": "cross", "pairs": 2, "depth": .01, "depth_known": True, **PLACE}, {"state": "contained", "inner": "a", "depth": .2, **PLACE}]
+    rows: list[dict] = [{"state": "cross", "pairs": 2, "depth": .01, "depth_known": True, **PLACE}, {"state": "contained", "inner": "a", "depth": .2, **PLACE}]
     measured = {"step": 1, "fps": 30, "frames": [1, 1], "pairs": [{"objects": {}, "triangles": {}, "baseline": None, "rows": {"1": rows}}]}
 
     def left(*rules):

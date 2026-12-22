@@ -30,7 +30,7 @@ def parse_args(argv):
 def faces_of(loops, starts):
     """角の並びと始まり → 面ごとの頂点の番号の並び。"""
     ends = [*starts[1:].tolist(), len(loops)]
-    return [loops[a:b].tolist() for a, b in zip(starts.tolist(), ends)]
+    return [loops[a:b].tolist() for a, b in zip(starts.tolist(), ends, strict=True)]
 
 
 def build_armature(bpy, bones, scale=1.0):

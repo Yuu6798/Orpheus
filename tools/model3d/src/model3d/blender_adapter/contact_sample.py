@@ -152,7 +152,7 @@ def run(pairs, frames, set_frame, read, tolerance):
                     "baseline": baseline, "rows": {}, "not_checked": {}})
     for frame in frames:
         set_frame(frame)
-        for pair, result in zip(pairs, out):
+        for pair, result in zip(pairs, out, strict=True):
             pair["a"].place(read)
             pair["b"].place(read)
             row = measure(pair["a"], pair["b"], pair.get("near_m", 0.0), tolerance)

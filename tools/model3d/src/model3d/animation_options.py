@@ -64,7 +64,7 @@ def split_intended(hits, rules):
     kept, used = [], [[] for _ in rules]
     for hit in hits:
         value = hit[3] * 100 if LABEL[hit[1]][2] == "cm" else hit[3]
-        for rule, rows in zip(rules, used):
+        for rule, rows in zip(rules, used, strict=True):
             span = rule.get("frames")
             if (hit[1] in rule["signals"] and (span is None or span[0] <= hit[0] <= span[1])
                     and (not rule.get("part") or any(word in hit[2] for word in rule["part"])) and value <= rule.get("max_value", math.inf)):
@@ -73,7 +73,7 @@ def split_intended(hits, rules):
         else:
             kept.append(hit)
     out = []
-    for rule, rows in zip(rules, used):
+    for rule, rows in zip(rules, used, strict=True):
         frames = sorted({row[0] for row in rows})
         out.append({**rule, "matched_frames": len(frames), "first_last": [frames[0], frames[-1]] if frames else None,
                     "peak_value": round(max(row[3] for row in rows), 1) if rows else None,

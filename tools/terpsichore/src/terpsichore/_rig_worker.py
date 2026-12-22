@@ -207,6 +207,8 @@ def surfaces(request, out):
             shape = (scene.frame_end - scene.frame_start + 1, *row.shape)
             values = np.lib.format.open_memmap(out / "vertices.npy", mode="w+", dtype="f", shape=shape)
         values[frame - scene.frame_start] = row
+    if values is None:
+        raise ValueError("the scene has no frames")
     values.flush()
     np.savez(out / "parts.npz", **topology)
     return {"triangles": {name: len(faces) for name, faces in topology.items()}, "vertices": start}

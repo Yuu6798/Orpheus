@@ -446,6 +446,38 @@ def apply_render(bpy, settings):
     return world
 
 
+def pick_armature(bpy, name):
+    """名前のアーマチュア。名前が無ければ最初の 1 つ。"""
+    if name:
+        arm = bpy.data.objects.get(name)
+        if arm is None or arm.type != "ARMATURE":
+            raise SystemExit(f"アーマチュアの物体がありません: {name}")
+    else:
+        armatures = [o for o in bpy.data.objects if o.type == "ARMATURE"]
+        if not armatures:
+            raise SystemExit("アーマチュアがありません")
+        arm = armatures[0]
+    return arm
+
+
+def empty_copies(bpy, scene, objects):
+    """solid_copies が形を入れる、空の（描かない）メッシュの物体 {元の名前: 写し}。"""
+    copies = {}
+    for i, obj in enumerate(objects):
+        copy = copies[obj.name] = bpy.data.objects.new(f"model3d_fx_solid_{i}", bpy.data.meshes.new(f"model3d_fx_solid_{i}"))
+        scene.collection.objects.link(copy)
+        copy.hide_render = True
+    return copies
+
+
+def note_settled(kind, T, times, same, redrawn, unsettled):
+    """描き直した回数（2 回で揃えば書かない）と、揃わなかったコマを控える。"""
+    if times > 2:
+        redrawn.setdefault(kind, {})[str(T)] = times
+    if not same:
+        unsettled.setdefault(kind, []).append(T)
+
+
 def main(argv=None):
     import bpy  # Blender の中でだけ使える
     from mathutils import Matrix, Vector
@@ -462,15 +494,7 @@ def main(argv=None):
         with open(a.cameras, encoding="utf-8") as stream:
             record = json.load(stream)
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
-    if settings["armature"]:
-        arm = bpy.data.objects.get(settings["armature"])
-        if arm is None or arm.type != "ARMATURE":
-            raise SystemExit(f"アーマチュアの物体がありません: {settings['armature']}")
-    else:
-        armatures = [o for o in bpy.data.objects if o.type == "ARMATURE"]
-        if not armatures:
-            raise SystemExit("アーマチュアがありません")
-        arm = armatures[0]
+    arm = pick_armature(bpy, settings["armature"])
     sc = use_scene_of(bpy, arm)
     missing = [b for b in settings["dancer"]["bones"] if b not in arm.pose.bones]
     if missing:
@@ -575,10 +599,7 @@ def main(argv=None):
             o.data.color_attributes.active_color = black
             o.data.color_attributes.render_color_index = list(o.data.color_attributes).index(black)
     others = [o for o in character if o.type != "MESH"] if effect is not None and settings["fx"].get("occluders") == "all" else []
-    copies = {o.name: bpy.data.objects.new(f"model3d_fx_solid_{i}", bpy.data.meshes.new(f"model3d_fx_solid_{i}")) for i, o in enumerate(others)}
-    for copy in copies.values():
-        sc.collection.objects.link(copy)
-        copy.hide_render = True
+    copies = empty_copies(bpy, sc, others)
     if "pool" in bases:
         pool_obj = bpy.data.objects.new(POOL_NAME, bpy.data.meshes.new(POOL_NAME))
         sc.collection.objects.link(pool_obj)
@@ -664,10 +685,7 @@ def main(argv=None):
     def draw(kind, T, path):
         sc.render.filepath = path
         times, same = draw_settled(lambda: bpy.ops.render.render(write_still=True), path, settle)
-        if settle > 1 and times > 2:
-            redrawn.setdefault(kind, {})[str(T)] = times
-        if not same:
-            unsettled.setdefault(kind, []).append(T)
+        note_settled(kind, T, times, same, redrawn, unsettled)
         rendered[kind].append(T)
 
     ghosts = settings["phantoms"]

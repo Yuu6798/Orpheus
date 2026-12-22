@@ -596,32 +596,10 @@ def state_key(settings, world, poses, chains, fitted):
     return {"conditions": conditions, "names": names, "motion": motion}
 
 
-def main(argv=None):
-    import bpy  # Blender の中でだけ使える
-    from mathutils import Matrix
-
-    if argv is None:
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = parse_args(argv)
-    with open(a.settings, encoding="utf-8") as stream:
-        settings = {**DEFAULTS, **json.load(stream)}
-    model = settings.get("model", "hair")
-    if model not in ("hair", "ribbon"):
-        raise SystemExit(f"model は hair か ribbon: {model!r}")
-    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
-    sc, vl = bpy.context.scene, bpy.context.view_layer
-    arm = secondary_rig.select_armature(vl, settings.get("armature"))
-    secondary_rig.check_action(arm, bpy.data.objects)
-    bones, pb = arm.data.bones, arm.pose.bones
-    frames = list(range(sc.frame_start, sc.frame_end + 1))
-    fps = sc.render.fps / sc.render.fps_base
-    if not stable(fps, settings):
-        raise SystemExit(f"ばねが 1 刻みに対して速すぎます（{fps} コマ/秒、substeps {settings['substeps']}）。"
-                         "substeps を増やすか、f_root_hz・f_tip_hz・damping を下げてください")
-
-    # 鎖をたどる
+def walk_chains(bones, pb, roots):
+    """根元の骨の名前から、枝分かれしない鎖をたどる。骨の置き方が前提と違えば止める。"""
     chains, seen = [], set()
-    for root in settings["chains"]:
+    for root in roots:
         if root not in bones:
             raise SystemExit(f"鎖の根元の骨がありません: {root}")
         if bones[root].parent is None:
@@ -646,6 +624,33 @@ def main(argv=None):
             if not bones[name].use_inherit_rotation or bones[name].inherit_scale != "FULL":
                 raise SystemExit(f"{name} は親の回転と拡大をそのまま受け継ぐ骨にしてください")
         chains.append(chain)
+    return chains
+
+
+def main(argv=None):
+    import bpy  # Blender の中でだけ使える
+    from mathutils import Matrix
+
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = parse_args(argv)
+    with open(a.settings, encoding="utf-8") as stream:
+        settings = {**DEFAULTS, **json.load(stream)}
+    model = settings.get("model", "hair")
+    if model not in ("hair", "ribbon"):
+        raise SystemExit(f"model は hair か ribbon: {model!r}")
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
+    sc, vl = bpy.context.scene, bpy.context.view_layer
+    arm = secondary_rig.select_armature(vl, settings.get("armature"))
+    secondary_rig.check_action(arm, bpy.data.objects)
+    bones, pb = arm.data.bones, arm.pose.bones
+    frames = list(range(sc.frame_start, sc.frame_end + 1))
+    fps = sc.render.fps / sc.render.fps_base
+    if not stable(fps, settings):
+        raise SystemExit(f"ばねが 1 刻みに対して速すぎます（{fps} コマ/秒、substeps {settings['substeps']}）。"
+                         "substeps を増やすか、f_root_hz・f_tip_hz・damping を下げてください")
+
+    chains = walk_chains(bones, pb, settings["chains"])
     if model == "hair" and len({len(c) for c in chains}) != 1:
         raise SystemExit("どの鎖も同じ骨の数にしてください（違う長さの鎖は別の工程に分ける）: "
                          + ", ".join(f"{c[0]} {len(c)}" for c in chains))

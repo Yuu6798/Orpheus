@@ -30,7 +30,7 @@ def tempo_times(tempo, beats, lead):
             raise ValueError("tempo is a list of [beat, bpm]")
         number(row[1], "bpm", *BPM)
     starts = [row[0] for row in tempo]
-    if starts[0] != 0 or any(a >= b for a, b in zip(starts, starts[1:])) or starts[-1] >= beats:
+    if starts[0] != 0 or any(a >= b for a, b in zip(starts[:-1], starts[1:], strict=True)) or starts[-1] >= beats:
         raise ValueError("tempo changes start at beat 0, increase and stay inside the score")
     total = Fraction(str(lead))
     times = [total]

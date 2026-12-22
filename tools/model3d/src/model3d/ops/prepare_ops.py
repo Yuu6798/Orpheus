@@ -137,7 +137,7 @@ def split_parts(inputs, parameters, outputs, context):
             island_of[island] = k
         usable = island_of[owner] >= 0
         nearest, _, distance = correspondence.nearest_on_surface(np.array([at for _, at in names]), mesh.vertices[triangles[usable]])
-        for (name, _), k, _ in zip(names, island_of[owner[usable]][nearest].tolist(), distance.tolist()):
+        for (name, _), k, _ in zip(names, island_of[owner[usable]][nearest].tolist(), distance.tolist(), strict=True):
             if k in label:
                 raise ToolError(f"names の {label[k]!r} と {name!r} が同じ部品を指しています（つながった 1 枚は分けられません）")
             label[k] = name
@@ -280,7 +280,7 @@ def remesh(inputs, parameters, outputs, context):
     size = 100 / max(float(np.ptp(mesh.vertices, axis=0).max()), 1e-9) if method == "quads" else 1.0
     data, record = _in_blender("mesh.remesh", parameters, context, settings, mesh.vertices * size, mesh.faces)
     ends = [*data["starts"][1:].tolist(), len(data["loops"])]
-    out = Mesh(data["co"] / size, [data["loops"][a:b].tolist() for a, b in zip(data["starts"].tolist(), ends)], None, mesh.name, mesh.units, mesh.axes)
+    out = Mesh(data["co"] / size, [data["loops"][a:b].tolist() for a, b in zip(data["starts"].tolist(), ends, strict=True)], None, mesh.name, mesh.units, mesh.axes)
     colors = _per_vertex(mesh, "x_vertex_colors")
     if colors is not None:
         triangles, _ = mesh.triangles()
