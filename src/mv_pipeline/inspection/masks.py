@@ -211,7 +211,7 @@ def from_box(frames, box):
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     out, previous, current = [], None, None
     models = np.zeros((1, 65)), np.zeros((1, 65))           # 人物と背景の色（最初の切り抜きの色を保ち、少しずつ広がるのを防ぐ）
-    for i, frame in enumerate(frames):
+    for frame in frames:
         image = cv2.resize(frame, small, interpolation=cv2.INTER_AREA)
         gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
         labels = np.full((small[1], small[0]), cv2.GC_BGD, np.uint8)

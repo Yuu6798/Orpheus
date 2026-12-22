@@ -44,9 +44,9 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import external_api as ext  # noqa: E402
-import gemini_common as gc  # noqa: E402
-from gemini_batch_payload import (  # noqa: E402
+import external_api as ext
+import gemini_common as gc
+from gemini_batch_payload import (
     MASK_MODES,
     _extract_batch_state,
     _extract_gc_images_and_text,
@@ -58,7 +58,7 @@ from gemini_batch_payload import (  # noqa: E402
     build_inline_batch_payload,
     build_jsonl_bytes,
 )
-from gemini_common import API_BASE, API_HOST, EXT_BY_MIME, is_allowed_api_url, redact_large_fields, sanitize_secret  # noqa: E402
+from gemini_common import API_BASE, API_HOST, EXT_BY_MIME, is_allowed_api_url, redact_large_fields, sanitize_secret
 
 UPLOAD_BASE = f"https://{API_HOST}/upload/v1beta"
 DOWNLOAD_BASE = f"https://{API_HOST}/download/v1beta"

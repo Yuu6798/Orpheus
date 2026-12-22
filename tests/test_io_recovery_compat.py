@@ -186,22 +186,22 @@ def test_cache_fallbacks_do_not_hide_unrelated_recovery_errors(tmp_path, monkeyp
         else:
             path = tmp_path / 'analysis' / f"{'a' * 16}-rows-{fit.rows_digest(KEY, 1.0)[:16]}.json"
         path.parent.mkdir(); path.write_text('{}', encoding='utf-8')
-        call = lambda: load_fit(consumer, Source(), tmp_path)
+        call = lambda: load_fit(consumer, Source(), tmp_path)  # noqa: E731
     elif consumer in {'inspect_runs', 'rollback'}:
         monkeypatch.setattr(inspect_run, 'read_json', fail)
         (tmp_path / (inspect_run.RUNS if consumer == 'inspect_runs' else inspect_run.JOURNAL)).write_text('{}', encoding='utf-8')
-        call = lambda: inspect_run.runs(tmp_path) if consumer == 'inspect_runs' else inspect_run._rollback(tmp_path)
+        call = lambda: inspect_run.runs(tmp_path) if consumer == 'inspect_runs' else inspect_run._rollback(tmp_path)  # noqa: E731
     elif consumer == 'frames':
         monkeypatch.setattr(layer, 'read_json', fail)
-        call = lambda: layer.frames_intact(tmp_path)
+        call = lambda: layer.frames_intact(tmp_path)  # noqa: E731
     else:
         monkeypatch.setattr(fx_runs, 'read_json', fail)
         if consumer == 'orphans':
             atomic_json(tmp_path / 'run' / 'manifest.json', {})
-            call = lambda: fx_runs.close_orphans(tmp_path)
+            call = lambda: fx_runs.close_orphans(tmp_path)  # noqa: E731
         else:
             (tmp_path / 'index.json').write_text('{}', encoding='utf-8')
-            call = lambda: fx_runs.load_index(tmp_path)
+            call = lambda: fx_runs.load_index(tmp_path)  # noqa: E731
     with pytest.raises(RecoveryError) as caught:
         call()
     assert caught.value is error

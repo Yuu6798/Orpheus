@@ -7,7 +7,7 @@ from xml.etree import ElementTree
 
 
 def main(path: str, *allowed: str) -> str | None:
-    cases = ElementTree.parse(path).findall(".//testcase")  # noqa: S314 (pytest wrote this file in the same job)
+    cases = ElementTree.parse(path).findall(".//testcase")
     if not cases:
         return "pytest reported no test cases"
     skipped = [(case, found.get("message") or "") for case in cases if (found := case.find("skipped")) is not None]

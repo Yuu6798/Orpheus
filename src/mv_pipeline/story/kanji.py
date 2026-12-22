@@ -129,7 +129,7 @@ def review(path, out, *, dictionary=None, reference=None, fonts=(), extended=Fal
         refs, ref_kind, ref_hash, _ = _input(reference)
         if not ref_kind or not source:
             require(len(refs) == len(lines), "テキスト照合には同じ数の空行以外の歌詞が必要です")
-            other = {line["id"]: r["text"] for line, r in zip(lines, refs)}
+            other = {line["id"]: r["text"] for line, r in zip(lines, refs, strict=True)}
         else:
             other = {r["id"]: r["text"] for r in refs}
             require(other.keys() == {r["id"] for r in lines}, "照合原稿の行 ID が一致しません")
@@ -286,7 +286,7 @@ def apply(path, report, choices, out, *, sync_quotes=False):
         "file": str(out),
         "sha256": sha256(out),
         "applied": len(decision["selected"]),
-        "affected_lines": sum(a["text"] != b["text"] for a, b in zip(lines, result)),
+        "affected_lines": sum(a["text"] != b["text"] for a, b in zip(lines, result, strict=True)),
         "quotes_to_review": risks,
         "quote_updates": updates,
         "quote_conflicts": skipped,

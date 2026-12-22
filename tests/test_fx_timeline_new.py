@@ -17,14 +17,14 @@ from PIL import Image, ImageDraw
 
 pytest.importorskip("cv2")
 sys.path.insert(0, str(Path(__file__).parent))
-from fx_synth import run_cli  # noqa: E402
+from fx_synth import run_cli
 
-from mv_pipeline.fx import sequence_new  # noqa: E402
-from mv_pipeline.fx.sequence_spec import load_timeline  # noqa: E402
-from mv_pipeline.io import PipelineError  # noqa: E402
-from orpheus_catalog import capabilities_cli  # noqa: E402
-from orpheus_catalog.capability_catalog import build_catalog, get_item  # noqa: E402
-from orpheus_catalog.capability_workflows import WORKFLOWS  # noqa: E402
+from mv_pipeline.fx import sequence_new
+from mv_pipeline.fx.sequence_spec import load_timeline
+from mv_pipeline.io import PipelineError
+from orpheus_catalog import capabilities_cli
+from orpheus_catalog.capability_catalog import build_catalog, get_item
+from orpheus_catalog.capability_workflows import WORKFLOWS
 
 SIZE, FPS = "180x320", 12
 STARTS, DURATION = "0,1.2,2.4", 3.6

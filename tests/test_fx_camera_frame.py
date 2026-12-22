@@ -4,6 +4,7 @@
 """
 import json
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -256,7 +257,7 @@ def test_timeline_writes_faces_for_gate_from_spec_and_video_shots(tmp_path):
     path.write_text(json.dumps(raw), encoding="utf-8")
     summary = sequence.render_run(path, quiet=True)
     assert summary["technical_pass"] and summary["faces"]
-    faces = json.loads(open(summary["faces"], encoding="utf-8").read())
+    faces = json.loads(Path(summary["faces"]).read_text(encoding="utf-8"))
     assert len(faces) == 16 and all(0 <= v <= 1 for f in faces for v in f["box"])
     first, last = faces[0], faces[-1]
     assert first["role"] == "main" and first["estimated"] is True and first["start"] == 0.0 and first["end"] == 0.125

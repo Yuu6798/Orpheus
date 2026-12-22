@@ -84,16 +84,27 @@ orpheus-model3d = { path = "tools/model3d", editable = true }
 [tool.ruff]
 target-version = "py311"
 line-length = 116
+# ルートの中に置かれた別の作業コピーを拾わない。
+extend-exclude = ["Orpheus", ".claude/worktrees"]
 
 [tool.ruff.lint]
-select = ["E9", "F", "I"]
+# 新しい違反を 0 件に保つ規則。件数だけを抑える B023・B905・複雑度は .github/check-quality-limits.py が見る。
+# 見た目だけの規則（E501・E70x・E741・UP など）は入れない。一括の書き換えに見合わない。
+select = ["E4", "E7", "E9", "F", "I", "B", "PLE", "RUF012", "RUF100",
+          "S102", "S110", "S112", "S301", "S307", "S602", "S604", "S605", "SIM115"]
+ignore = ["B023", "B905", "E701", "E702", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+# 既存の分だけ。中身を直すときに外す。
+"tools/model3d/**" = ["B007", "B017", "B904", "E402", "E731", "RUF012", "RUF100", "S102", "SIM115"]
 
 [tool.ty.environment]
 python-version = "3.11"
+extra-paths = ["tools/model3d/src"]
 
 [tool.ty.analysis]
 # 別の環境・別のプログラムの中だけにある任意の部品（リポジトリの依存には入れない）。
-allowed-unresolved-imports = ["torch", "qwen_asr", "rembg", "anthropic", "bpy", "bmesh", "mathutils.**", "mmv.**", "webapp.**", "uvicorn", "mcp"]
+allowed-unresolved-imports = ["torch", "qwen_asr", "rembg", "anthropic", "bpy", "bpy_extras.**", "bmesh", "mathutils.**", "mmv.**", "webapp.**", "uvicorn", "mcp"]
 
 [tool.ty.src]
 # ここは指摘 0 件を保つ。model3d・Terpsichore・tests は件数を増やさない検査（.github/check-quality-limits.py）。

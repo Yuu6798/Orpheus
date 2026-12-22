@@ -46,9 +46,9 @@ def packet(x):
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-from mv_pipeline.io import PipelineError
-from mv_pipeline.story import clock_repair, pulse_wire, timing
-from mv_pipeline.story.common import digest
+from mv_pipeline.io import PipelineError  # noqa: E402
+from mv_pipeline.story import clock_repair, pulse_wire, timing  # noqa: E402
+from mv_pipeline.story.common import digest  # noqa: E402
 
 repo, wav, laya, writer = map(lambda x: Path(x).resolve(), sys.argv[1:5])
 check(writer.is_file(), "missing local writer identifier")
@@ -63,7 +63,7 @@ manifest = read(repo / "mmv/engine/config/laya-download.json")
 for r in manifest["models"]:
     f = laya / Path(r["destination"]).relative_to("laya")
     check(f.stat().st_size == r["size_bytes"] and sha(f) == r["sha256"], "Laya integrity")
-from mondo_rebind import Rebind, apply_delta, eligible
+from mondo_rebind import Rebind, apply_delta, eligible  # noqa: E402
 
 engine = dict(
     version="1.12.6",
@@ -106,11 +106,11 @@ os.environ.update(
     PYTHONPATH=str(repo), PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1", NO_PROXY="localhost,127.0.0.1,::1"
 )
 os.chdir(repo)
-import uvicorn
-from mcp import Client, StdioServerParameters
-from mmv.api_profiles import save_settings
-from mmv.storage import Storage
-from webapp.mondo_web import Settings, create_app
+import uvicorn  # noqa: E402
+from mcp import Client, StdioServerParameters  # noqa: E402
+from mmv.api_profiles import save_settings  # noqa: E402
+from mmv.storage import Storage  # noqa: E402
+from webapp.mondo_web import Settings, create_app  # noqa: E402
 
 
 async def serve(home):

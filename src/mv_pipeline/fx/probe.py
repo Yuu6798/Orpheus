@@ -132,7 +132,7 @@ class RawFrames:
         self.bytes_per_frame = shape[0] * shape[1] * shape[2]
         argv = [media.ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-an", *options,
                 "-vf", vf, "-pix_fmt", pix_fmt, "-f", "rawvideo", "pipe:1"]
-        self.errors = tempfile.TemporaryFile()
+        self.errors = tempfile.TemporaryFile()  # noqa: SIM115 （close() で閉じる）
         try:
             self.proc = process.Stream(argv, stderr=self.errors)
         except BaseException:

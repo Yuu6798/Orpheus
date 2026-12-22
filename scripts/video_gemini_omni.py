@@ -39,15 +39,15 @@ import sys
 import threading
 import time
 import urllib.parse
-import urllib.request  # noqa: F401  （偽の応答を使うテストの差し替え口）
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import external_api as ext  # noqa: E402
-import gemini_common as gc  # noqa: E402
-from gemini_common import (  # noqa: E402
+import external_api as ext
+import gemini_common as gc
+from gemini_common import (
     API_BASE,
     BLOCKED_STATUSES,
     MIME_BY_EXT,

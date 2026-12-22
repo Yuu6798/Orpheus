@@ -142,7 +142,7 @@ def match_rows(texts, units, threshold=THRESHOLD):
         table = _table(expected, actual, jumps)
         paths = [_trace(table, expected, actual, jumps, first) for first in (True, False)]
     out: list[dict[str, Any]] = []
-    for index, (text, span) in enumerate(zip(texts, spans)):
+    for text, span in zip(texts, spans, strict=True):
         if span[0] is None:
             out.append({**empty, "links": [None] * len(clusters(text))})
             continue

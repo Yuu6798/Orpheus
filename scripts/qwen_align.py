@@ -19,14 +19,14 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lyric_match import THRESHOLD, match_rows, split_words  # noqa: E402
+from lyric_match import THRESHOLD, match_rows, split_words
 
 
 def map_lines(lyrics, tokens, threshold=THRESHOLD, *, details=False):
     """行ごとの共通形式。合わない行だけ unknown・null。details なら (行, 照合の結果)。"""
     found = match_rows([row["alignment_text"] for row in lyrics], [token["text"] for token in tokens], threshold)
     output = []
-    for row, match in zip(lyrics, found):
+    for row, match in zip(lyrics, found, strict=True):
         item = {"id": row["id"], "text": row["text"], "start_s": None, "end_s": None, "timing_source": "unknown"}
         if match["source"] != "unknown":
             start, end = tokens[match["first"]]["start_s"], tokens[match["last"]]["end_s"]
@@ -45,7 +45,7 @@ def map_lines(lyrics, tokens, threshold=THRESHOLD, *, details=False):
 def word_lines(lyrics, rows, found, tokens, offset_s):
     """mv mora-draft と dance の lyrics.lines[].words に渡せる形。秒はプロジェクトの音源の時計。"""
     out = []
-    for lyric, row, match in zip(lyrics, rows, found):
+    for lyric, row, match in zip(lyrics, rows, found, strict=True):
         shift = lambda t: None if t is None else round(t + offset_s, 6)  # noqa: E731
         item = {"id": row["id"], "text": row["text"], "timing_source": row["timing_source"],
                 "start": shift(row["start_s"]), "end": shift(row["end_s"])}
@@ -197,7 +197,7 @@ def main(argv=None, align=None):
         else:
             chunks = [{"start_s": None, "end_s": None, "ids": [row["id"] for row in lyrics]}]
     except ValueError as error:
-        raise SystemExit(f"qwen_align: {error}")
+        raise SystemExit(f"qwen_align: {error}") from error
     tool_version = "injected" if align else version('qwen-asr')
     rows, found, tokens, record = align_chunks(align or _model(args), args.audio, lyrics, chunks, args.language, args.threshold)
     result = {"audio_sha256": a['audio']['sha256'], "offset_s": args.offset_s,

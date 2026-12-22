@@ -4,6 +4,7 @@
 """
 import json
 import math
+from pathlib import Path
 
 import fx_synth
 import numpy as np
@@ -488,7 +489,7 @@ def test_run_with_a_burn_and_a_section_of_it(scene):
     path.write_text(json.dumps(burn_timeline()), encoding="utf-8")
     whole = sequence.render_run(path, quiet=True)
     assert whole["technical_pass"] and whole["interval"]["frames"] == 18
-    record = json.loads(open(whole["timeline"], encoding="utf-8").read())
+    record = json.loads(Path(whole["timeline"]).read_text(encoding="utf-8"))
     checks._validate_timeline(record)
     assert [(s["t"], s["kind"]) for s in record["seam_info"]] == [(0.5, "burn")]
     manifest = json.loads((scene / "fx_runs" / whole["run_id"] / "manifest.json").read_text(encoding="utf-8"))

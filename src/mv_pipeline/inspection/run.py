@@ -398,7 +398,7 @@ def _inputs(cfg, result, adapter, vlm_response, segmenter=None):
     items += [{"role": "part_track", "path": spec["track"], "sha256": spec["sha256"]} for spec in cfg.parts or [] if "track" in spec]
     for clip in result["clips"]:                     # 演出の時刻のファイル（cues.track・cues.light_keys。全体の cues はクリップごとに同じ）
         for source in (clip.get("cues") or {}).get("sources", []):
-            files = zip(source["paths"], source["sha256"]) if source["kind"] == "track" else [(source["path"], source["sha256"])]
+            files = zip(source["paths"], source["sha256"], strict=True) if source["kind"] == "track" else [(source["path"], source["sha256"])]
             for path, digest in files:
                 item = {"role": f"cues_{source['kind']}", "path": path, "sha256": digest}
                 if item not in items:

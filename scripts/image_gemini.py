@@ -41,9 +41,9 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import external_api as ext  # noqa: E402
-import gemini_common as gc  # noqa: E402
-from gemini_common import (  # noqa: E402
+import external_api as ext
+import gemini_common as gc
+from gemini_common import (
     API_BASE,
     AUTO_RATIO_2K_KINDS,
     BLOCKED_STATUSES,

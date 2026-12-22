@@ -80,7 +80,7 @@ def plan(ctx, assets, start, n_frames, common):
     keys = []
     for first, last in chunks:
         rows = []
-        for item, line in zip(lyrics["lines"], ctx.lines):
+        for item, line in zip(lyrics["lines"], ctx.lines, strict=True):
             if any(line.start <= t < line.end for t in times[first:last]):
                 rows.append([item, line.start, line.end, line.box_px, line.pixel, list(line.center), layers[line.layer]])
         keys.append(key_of({**shared, "lines": rows, "states": [_frame_state(ctx, digests, t) for t in times[first:last]], "count": last - first}))

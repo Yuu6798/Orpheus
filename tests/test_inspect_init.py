@@ -11,15 +11,15 @@ import pytest
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent))
-from fx_synth import run_cli  # noqa: E402
+from fx_synth import run_cli
 
-from mv_pipeline import encode  # noqa: E402
-from mv_pipeline.inspection import config as inspect_config  # noqa: E402
-from mv_pipeline.inspection import init_config  # noqa: E402
-from mv_pipeline.io import PipelineError  # noqa: E402
-from orpheus_catalog import docs_reader  # noqa: E402
-from orpheus_catalog.capability_catalog import build_catalog, get_item  # noqa: E402
-from orpheus_catalog.capability_workflows import WORKFLOWS  # noqa: E402
+from mv_pipeline import encode
+from mv_pipeline.inspection import config as inspect_config
+from mv_pipeline.inspection import init_config
+from mv_pipeline.io import PipelineError
+from orpheus_catalog import docs_reader
+from orpheus_catalog.capability_catalog import build_catalog, get_item
+from orpheus_catalog.capability_workflows import WORKFLOWS
 
 W, H, FPS, N, CUT = 160, 90, 24, 48, 24       # 2 秒・24 コマ目（1.0 秒）で別の絵に切り替わる
 

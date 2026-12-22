@@ -108,12 +108,17 @@ jobs:
       - name: Check Python with Ruff
         run: uv run --no-sync ruff check
 
-      - name: Check src types for Linux, macOS and Windows
+      - name: Check types for Linux, macOS and Windows
         run: |
           for platform in linux darwin win32; do
             echo "ty $platform Python $UV_PYTHON"
             uv run --no-sync ty check --error-on-warning --python-version "$UV_PYTHON" --python-platform "$platform"
           done
+
+      # 一度に 0 にできない指摘（tools/model3d・tests の型、zip の strict、複雑度）は、増えたときだけ落とす。
+      - name: Keep the remaining lint and type findings from growing
+        if: matrix.python-version == '3.13'
+        run: uv run --no-sync python .github/check-quality-limits.py
 
       - name: Test
         run: |

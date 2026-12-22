@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import vlm_common as common  # noqa: E402
+import vlm_common as common
 
 MAX_TOKENS = 4000
 

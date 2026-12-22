@@ -82,7 +82,7 @@ def read_given(path, clip, span, segment):
     wrong = next((i.shape for i in images if i.shape[:2] != (height, width)), None)
     if wrong:
         raise PipelineError(f"{segment['id']} の直したコマの寸法 {wrong[1]}x{wrong[0]} が、元の動画の {width}x{height} と違います")
-    return dict(zip(range(*span), images))
+    return dict(zip(range(*span), images, strict=True))
 
 
 def png(path, image):

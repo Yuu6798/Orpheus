@@ -6,13 +6,13 @@ import pytest
 
 pytest.importorskip("cv2")
 
-from fx_synth import make_scene, spec_dict  # noqa: E402
-from PIL import Image  # noqa: E402
+from fx_synth import make_scene, spec_dict
+from PIL import Image
 
-from mv_pipeline.encode import write_video  # noqa: E402
-from mv_pipeline.fx import blendmode, camera, color, emitters, grading, mattes, optics, render, retime  # noqa: E402
-from mv_pipeline.fx import spec as fxspec  # noqa: E402
-from mv_pipeline.io import PipelineError  # noqa: E402
+from mv_pipeline.encode import write_video
+from mv_pipeline.fx import blendmode, camera, color, emitters, grading, mattes, optics, render, retime
+from mv_pipeline.fx import spec as fxspec
+from mv_pipeline.io import PipelineError
 
 
 def load(tmp_path, **changes):

@@ -170,7 +170,7 @@ def pack_blob(items, target, part_bytes, on_block=None):
                         if out is not None:
                             close()
                         parts.append({"name": part_name(len(parts)), "bytes": 0})
-                        out, part, room = open(target / parts[-1]["name"], "xb"), hashlib.sha256(), part_bytes
+                        out, part, room = open(target / parts[-1]["name"], "xb"), hashlib.sha256(), part_bytes  # noqa: SIM115 （断片が終わった所で閉じる）
                     block = stream.read(min(CHUNK, room))
                     if not block:
                         break
@@ -210,7 +210,7 @@ def unpack_blob(files, parts, source, dest, consume=False):
                 while left:
                     if stream is None:
                         require(queue, "断片が足りません")
-                        stream = open(source / queue[0]["name"], "rb")
+                        stream = open(source / queue[0]["name"], "rb")  # noqa: SIM115 （断片が終わった所で閉じる）
                     block = stream.read(min(CHUNK, left))
                     if not block:
                         stream.close()

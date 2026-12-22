@@ -15,7 +15,7 @@ import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lyric_match import THRESHOLD, match_rows, split_words  # noqa: E402
+from lyric_match import THRESHOLD, match_rows, split_words
 
 TOOL = "suno-lyrics-alignment"
 DEFAULT_VERSION = "not reported by Suno"
@@ -138,7 +138,7 @@ def fuzzy(lyrics, words, offset_s, duration_s, threshold=THRESHOLD):
         use_other = normalized(lyric["text"]) not in heard and normalized(other) in heard
         texts.append(other if use_other else lyric["text"])
     rows, chosen = [], []
-    for lyric, text, found in zip(lyrics, texts, match_rows(texts, units, threshold)):
+    for lyric, text, found in zip(lyrics, texts, match_rows(texts, units, threshold), strict=True):
         row = {"id": lyric["id"], "text": lyric["text"], "start_s": None, "end_s": None, "timing_source": "unknown"}
         line = None
         if found["source"] != "unknown":
@@ -172,7 +172,7 @@ def match(lyrics, words, offset_s, duration_s, *, strict=False):
     if not same and not strict:
         return fuzzy(lyrics, words, offset_s, duration_s)
     if chosen is not None and not same:
-        for row, lyric, line in zip(rows, lyrics, chosen):
+        for row, lyric, line in zip(rows, lyrics, chosen, strict=True):
             row["reason"] = (f"Suno の行の字が歌詞と違う（Suno: {line['text']}）" if not same_text(line["text"], lyric)
                              else "ほかの行の字が違うので、行の対応を決められない")
         return rows, [None] * len(rows)
@@ -180,7 +180,7 @@ def match(lyrics, words, offset_s, duration_s, *, strict=False):
         for row in rows:
             row["reason"] = reason
         return rows, [None] * len(rows)
-    for row, line in zip(rows, chosen):
+    for row, line in zip(rows, chosen, strict=True):
         if line["start_s"] is not None and not inside(line, offset_s, duration_s):
             row["reason"] = OUTSIDE
         elif line["start_s"] is None:
@@ -200,7 +200,7 @@ def word_lines(rows, chosen, words, offset_s, *, word_ends=False):
     def shift(value):
         return None if value is None else round(value + offset_s, 6)
     out = []
-    for row, line in zip(rows, chosen):
+    for row, line in zip(rows, chosen, strict=True):
         item = {"id": row["id"], "text": row["text"], "timing_source": row["timing_source"],
                 "start": shift(row["start_s"]), "end": shift(row["end_s"])}
         starts = [] if line is None else [seconds(words[k].get("start_s")) for k, _ in line["parts"]]
@@ -287,9 +287,9 @@ def main(argv=None):
         response = json.loads(Path(args.suno).read_text(encoding="utf-8-sig"))
         alignment, timed = convert(analysis, response, args.source_offset_s, args.tool_version, word_ends=args.word_ends, strict=args.strict)
     except (OSError, ValueError) as error:  # JSON の読み違いも ValueError
-        raise SystemExit(f"suno_align: {error}")
+        raise SystemExit(f"suno_align: {error}") from error
     except KeyError as error:
-        raise SystemExit(f"suno_align: analysis か Suno の応答に {error} がありません")
+        raise SystemExit(f"suno_align: analysis か Suno の応答に {error} がありません") from error
     Path(args.output).write_text(json.dumps(alignment, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     if args.words_output:
         Path(args.words_output).write_text(json.dumps(timed, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

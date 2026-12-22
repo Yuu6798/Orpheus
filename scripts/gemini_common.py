@@ -17,7 +17,7 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import external_api as ext  # noqa: E402
+import external_api as ext
 
 API_HOST = "generativelanguage.googleapis.com"
 API_BASE = f"https://{API_HOST}/v1beta"

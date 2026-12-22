@@ -9,7 +9,7 @@ import pytest
 
 pytest.importorskip("cv2")
 
-from mv_pipeline.fx import impact  # noqa: E402
+from mv_pipeline.fx import impact
 
 
 def canvas(width=320, height=180, value=40.0):
