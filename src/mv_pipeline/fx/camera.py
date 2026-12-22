@@ -57,6 +57,9 @@ class DepthMotion:
     legacy: tuple | None = None
 
 
+WAVES = ((0.55, 1.0), (0.3, 1.73), (0.15, 2.91))         # 揺れの 3 つの波の (重み, hz の倍率)
+
+
 class CameraPath:
     """camera の時間変化。plate は板の大きさ（camera.frame: source の元画像の全体。None なら板は描画サイズ = cover）。
 
@@ -168,7 +171,7 @@ class CameraPath:
         if self.shake is None:
             return 0.0, 0.0, angle
         waves = [sum(weight * math.sin(2 * math.pi * self.shake["hz"] * rate * t + phase)
-                     for weight, rate, phase in zip((0.55, 0.3, 0.15), (1.0, 1.73, 2.91), row)) for row in self.shake_phases]
+                     for (weight, rate), phase in zip(WAVES, row)) for row in self.shake_phases]
         level = timeline.interp_scalar(self.shake["level"], t) if self.shake.get("level") else 1.0
         amp = self.shake["amp_px"] * self.kpx * level
         return amp * waves[0], amp * waves[1], angle + self.shake["rotate_deg"] * level * waves[2]
@@ -189,11 +192,17 @@ class CameraPath:
         out = points @ inverse[:, :2].T + inverse[:, 2]
         return out[:4], out[4]
 
+    def _moments(self, samples):
+        """視野を確かめる時刻。揺れがあれば、いちばん速い波の 1 周期に 16 点（2 万点まで）を取る。"""
+        if self.shake is not None:
+            samples = max(samples, 121, min(20000, math.ceil(self.duration * self.shake["hz"] * WAVES[-1][1] * 16) + 1))
+        return np.linspace(0.0, self.duration, samples)
+
     def _fit_zoom(self, samples=121, limit=8.0):
         """edge: zoom。どの時刻でも画面の四隅が板の中に入る、いちばん小さい倍率（limit まで）。"""
         width, height = self.plate or self.size
         low, high, need = np.array([-0.5, -0.5]), np.array([width - 0.5, height - 0.5]), 1.0
-        for t in sorted({*np.linspace(0.0, self.duration, samples), *(k["t"] for k in self.keys if k["t"] <= self.duration)}):
+        for t in sorted({*self._moments(samples), *(k["t"] for k in self.keys if k["t"] <= self.duration)}):
             _, cx, cy, _, _ = self.plane_view(float(t), 1.0)
             center = np.array([cx * width - 0.5, cy * height - 0.5])
             for offset in self.corners(float(t))[0] - center:
@@ -255,7 +264,7 @@ class CameraPath:
         """カメラの視野が画像の外へ出る時刻があれば、その説明文を返す（なければ None）。"""
         worst = 0.0
         plate_w, plate_h = self.plate or self.size
-        for t in np.linspace(0.0, self.duration, samples):
+        for t in self._moments(samples):
             if self.turning:
                 points = (self.corners(float(t))[0] + 0.5) / (plate_w, plate_h)
                 worst = max(worst, float(-points.min()), float(points.max()) - 1.0)

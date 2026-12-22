@@ -59,6 +59,14 @@ def test_kept_range_and_line_limit():
         t.break_lines("unbreakable", len, 4)
 
 
+def test_kept_range_counts_from_the_given_text_and_the_limit_finds_a_way():
+    assert "".join(t.break_lines("  いろはに", len, 3, prefer="char", keep=[(4, 6)])) == "いろはに"
+    assert "はに" in t.break_lines("  いろはに", len, 3, prefer="char", keep=[(4, 6)])
+    # 文節を避けた安い分け方が行数を使い切っても、上限に収まる分け方を見つける
+    rows = t.break_lines("b と空びAっ、…bAとb、bと。1く", len, 4, max_lines=5)
+    assert len(rows) <= 5 and "".join("".join(rows).split()) == "bと空びAっ、…bAとb、bと。1く"
+
+
 def test_ruby_notation():
     assert t.parse_ruby("｜君の街《ここ》で永遠《とわ》に") == ("君の街で永遠に", ((0, 3, "ここ"), (4, 6, "とわ")))
     assert t.find_ruby("空と空", [["空", "そら"], ["空", "くう"]]) == ((0, 1, "そら"), (2, 3, "くう"))

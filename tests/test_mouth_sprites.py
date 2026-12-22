@@ -100,6 +100,17 @@ def test_one_part_of_a_duet_drives_the_mouth(tmp_path, capsys):
     assert _run(capsys, *args, "--track", "z", "--out", tmp_path / "z")[0] == 1
 
 
+def test_parts_joined_into_one_mouth_and_ignored_strength_are_told(tmp_path, capsys):
+    timing = tmp_path / "t.json"
+    atomic_json(timing, [{"track": "x", "mora": [["a", 0, .4]]}, {"track": "y", "mora": [["u", .5, .8]]}])
+    args = ["lipsync", timing, "--fps", 24, "--frames", 24]
+    assert _run(capsys, *args, "--out", tmp_path / "both")[1]["result"]["merged_tracks"] == ["x", "y"]
+    assert "merged_tracks" not in _run(capsys, *args, "--track", "x", "--out", tmp_path / "x")[1]["result"]
+    code, reply = _run(capsys, *args, "--mouth", 160, 120, 80, 60, 30, "--sprites", _folder(tmp_path / "set"), "--strength", .4,
+                       "--out", tmp_path / "weak")
+    assert code == 1 and "--strength" in reply["error"]["message"] and not (tmp_path / "weak").exists()
+
+
 def test_cue_movie_uses_the_drawn_mouth(tmp_path, capsys):
     pytest.importorskip("cv2")
     base, cues = tmp_path / "base.png", tmp_path / "cues.json"

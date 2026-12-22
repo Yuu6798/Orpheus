@@ -46,7 +46,9 @@ def _words(text, start, shift, where):
 
 
 def read_lrc(text):
-    """(行の並び, 情報の欄, 注意)。行は {text, start_s, end_s, words}。終わりの印（空の行）は直前の行の end_s にする。"""
+    """(行の並び, 情報の欄, 注意)。行は {text, start_s, end_s, words}。終わりの印（空の行）は直前の行の end_s にする。
+
+    並びはファイルの順のまま。1 行に時刻が 2 つ以上あるファイルだけは、行を時刻の順に並べ、印も時刻で当てる。"""
     lines, tags, notes, shift = [], {}, [], 0.0
     raws = text.lstrip("\ufeff").splitlines()
     for number, raw in enumerate(raws, 1):
@@ -61,7 +63,7 @@ def read_lrc(text):
                     notes.append(f"[offset:{found[2].strip()}] を時刻に入れました（正の値は歌詞を早く出す約束。{shift:+.3f} 秒）")
             else:
                 tags[found[1]] = found[2].strip()
-    ends = []
+    ends, repeated = [], False
     for number, raw in enumerate(raws, 1):
         rest, starts = raw.strip(), []
         while found := _STAMP.match(rest):
@@ -71,22 +73,25 @@ def read_lrc(text):
         times = [_clock(m[1], m[2], where) + shift for m in starts]
         if any(t < 0 for t in times):
             raise PipelineError(f"{where} の時刻が offset を入れると 0 秒より前になります")
+        repeated = repeated or len(times) > 1
         if times and not rest.strip():
             ends += times
+            if lines and lines[-1]["end_s"] is None:
+                lines[-1]["end_s"] = times[0]
             continue
         for start in times:
             body, words = _words(rest, start, shift + start - times[0], where)
             if body:
                 lines.append({"text": body, "start_s": start, "end_s": None, "words": words})
-    ordered = sorted(lines, key=lambda line: line["start_s"])
-    if ordered != lines:
-        notes.append("行を時刻の順に並べ直しました")
-    for index, line in enumerate(ordered):
-        after = ordered[index + 1]["start_s"] if index + 1 < len(ordered) else float("inf")
-        line["end_s"] = next((t for t in sorted(ends) if line["start_s"] <= t <= after), None)
+    if repeated:
+        lines.sort(key=lambda line: line["start_s"])
+        for index, line in enumerate(lines):
+            after = lines[index + 1]["start_s"] if index + 1 < len(lines) else float("inf")
+            line["end_s"] = next((t for t in sorted(ends) if line["start_s"] < t <= after), None)
+    for line in lines:
         if line["end_s"] is None and line["words"] and "end_s" in line["words"][-1]:
             line["end_s"] = line["words"][-1]["end_s"]
-    return ordered, tags, notes
+    return lines, tags, notes
 
 
 def _centi(seconds):

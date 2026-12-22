@@ -27,6 +27,7 @@
 """
 import argparse
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -156,6 +157,8 @@ def review(client, request, packet, model, effort, size, say=print, errors=None,
             reply["error"] = f"拒否されました（{getattr(getattr(message, 'stop_details', None), 'category', None)}）"
         elif message.stop_reason == "max_tokens":
             reply["error"] = "出力が max_tokens で打ち切られました"
+        elif message.stop_reason not in ("end_turn", "stop_sequence"):      # 文脈の上限・スキーマに合わないなど。途中の答えを、全部見た結果にしない
+            reply["error"] = f"返答が最後まで終わっていません（stop_reason: {message.stop_reason}）"
         elif reply["text"] is None:
             reply["error"] = "返答に文章がありません"
         return reply
@@ -173,7 +176,8 @@ def review(client, request, packet, model, effort, size, say=print, errors=None,
 
 def identity(settings):
     """手元のキャッシュの鍵にする設定。コマの id の列挙は除く（ほかのバッチのコマが増えただけで、送り直さないように）。"""
-    return {**settings, "output_config": {**settings["output_config"], "format": api_schema([])}}
+    return {**settings, "output_config": {**settings["output_config"], "format": api_schema([])},
+            "server": os.environ.get("ANTHROPIC_BASE_URL", "")}              # 別の送り先（中継や偽のサーバー）の返答を使い回さない
 
 
 def request_settings(request, model, effort, boxes="normalized"):

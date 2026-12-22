@@ -8,6 +8,7 @@ import pytest
 from PIL import Image
 from test_fx_sequence import TRANSITIONS, timeline_dict, write_shots
 
+from mv_pipeline.audio.features import SCHEMA as FEATURES
 from mv_pipeline.fx import codeprint, overlay, runs, segments, sequence
 from mv_pipeline.io import PipelineError, sha256
 
@@ -51,6 +52,48 @@ def test_reused_and_parallel_timelines_equal_one_pass(shots, tmp_path):
     assert sha256(again["video"]) != sha256(first["video"])
     _change(tmp_path, "a")                                              # 次の xfade で見えるので、2 区間が変わる
     assert _segments(sequence.render_run(shots, tmp_path / "parts", reuse_shots=True))["drawn"] == 2
+
+
+def _features(folder, level, seconds=3.0, fps=12):
+    """どの値も level の音の特徴（fx-timeline の features）。"""
+    count = int(seconds * fps)
+    rows = {"fps": fps, "frames": count, "seconds": seconds, **{name: [level] * count for name in ("bass", "mid", "high", "rms", "onset")}}
+    (folder / "features.json").write_text(json.dumps({"schema_version": FEATURES, "source": {"sha256": "0" * 64}, "features": rows}), encoding="utf-8")
+
+
+def test_new_audio_features_redraw_the_shots_that_listen_to_them(shots, tmp_path):
+    spec = json.loads((tmp_path / "b.json").read_text(encoding="utf-8"))
+    rain = {"id": "r", "type": "emitter", "preset": "rain", "drive": {"audio": "rms", "target": "opacity"}}
+    spec = {**spec, "schema_version": "fx-shot/0.7", "layers": {**spec["layers"], "effects": [*spec["layers"].get("effects", []), rain]}}
+    (tmp_path / "b.json").write_text(json.dumps(spec), encoding="utf-8")
+    shots.write_text(json.dumps(timeline_dict(TRANSITIONS, features={"path": "features.json"})), encoding="utf-8")
+    _features(tmp_path, 1.0)
+    before = sequence.render_run(shots, tmp_path / "parts", reuse_shots=True)
+    _features(tmp_path, 0.0)
+    after = sequence.render_run(shots, tmp_path / "parts", reuse_shots=True)
+    assert _segments(after) == {**_segments(before), "reused": 2, "drawn": 1, "frames_drawn": 12}       # 音を聞くショット b の区間だけ
+    assert sha256(after["video"]) == sha256(sequence.render_run(shots, tmp_path / "whole")["video"]) != sha256(before["video"])
+
+
+def test_a_fixed_shot_does_not_keep_its_old_warning(shots, tmp_path):
+    good = (tmp_path / "a.json").read_text(encoding="utf-8")
+    spec = json.loads(good)
+    spec["camera"] = {**spec["camera"], "keys": [{"t": 0, "zoom": 1.0, "center": [0.95, 0.5]}]}
+    (tmp_path / "a.json").write_text(json.dumps(spec), encoding="utf-8")
+    bad = sequence.render_run(shots, tmp_path / "parts", reuse_shots=True)
+    assert any("はみ出します" in w for w in bad["warnings"]) and bad["warnings"] == sequence.render_run(shots, tmp_path / "whole")["warnings"]
+    (tmp_path / "a.json").write_text(good, encoding="utf-8")
+    fixed = sequence.render_run(shots, tmp_path / "parts", reuse_shots=True)
+    assert _segments(fixed)["reused"] == 1 and fixed["warnings"] == sequence.render_run(shots, tmp_path / "whole")["warnings"]
+
+
+def test_every_variant_and_every_timeline_keeps_its_own_segments(shots, tmp_path):
+    path = tmp_path / "spec.json"
+    path.write_text(json.dumps(fx_synth.spec_dict()), encoding="utf-8")
+    for _ in range(2):
+        rows = _segments(runs.render_run(path, "base,layers,light,both", out=tmp_path / "out", grid=False, reuse_shots=True, force=True))
+        sequence.render_run(shots, tmp_path / "out", reuse_shots=True)
+    assert len(rows) == 4 and all(row["drawn"] == 0 for row in rows.values())
 
 
 def test_only_the_last_two_sets_of_segments_stay(shots, tmp_path):
@@ -104,6 +147,9 @@ def test_fx_render_in_parallel_equals_one_pass(tmp_path):
     whole = runs.render_run(path, "both", out=tmp_path / "a", grid=False)["variants"]["both"]["path"]
     parts = runs.render_run(path, "both", out=tmp_path / "b", grid=False, jobs=2, reuse_shots=True)["variants"]["both"]["path"]
     assert sha256(whole) == sha256(parts)
+    deep = [runs.render_run(path, "both", out=tmp_path / name, grid=False, reuse_shots=reuse, encoding={"format": "ffv1"})["variants"]["both"]["path"]
+            for name, reuse in (("a", False), ("b", True))]
+    assert sha256(deep[0]) == sha256(deep[1])
     with pytest.raises(PipelineError, match="grid"):
         runs.render_run(path, "both,base", out=tmp_path / "a", encoding={"format": "hevc"})
 
@@ -141,6 +187,30 @@ def test_dance_redraws_only_where_a_line_is_shown(tmp_path):
     again = dance_runs.render_run(path, out=tmp_path / "b", reuse_shots=True)
     assert 0 < _segments(again)["drawn"] < _segments(again)["segments"]
     assert video(again) == video(dance_runs.render_run(path, out=tmp_path / "a"))
+
+
+def test_dance_keys_see_the_face_of_a_font_collection(tmp_path):
+    from mv_pipeline.dance import compose, demo
+    from mv_pipeline.dance import segments as dance_segments
+    from mv_pipeline.dance import spec as dance_spec
+    demo.create(tmp_path / "d", 160, 288, 4.0, 12, "0.3")
+    ctx = compose.prepare(dance_spec.load_spec(tmp_path / "d" / "spec.json"), 1.0, tmp_path / "out")
+    try:
+        lyrics, performer = ctx.spec.data["lyrics"], ctx.spec.data["performer"]
+        lyrics["fonts"] = {"main": {"path": "a.ttc", "index": 0}}
+        assets = {"stage": {"sha256": "s"}, "font:main": {"sha256": "f"}}
+
+        def keys():
+            return dance_segments.plan(ctx, assets, 0.0, 24, {})[1]
+        seen = [keys()]
+        lyrics["fonts"]["main"]["index"] = 1                 # 同じファイル（同じ sha256）の別の書体
+        seen.append(keys())
+        for part in (ctx.spec.data, lyrics, performer):      # まだ知らない項目は、描き直す側に倒れる
+            part["x_new"] = 1
+            seen.append(keys())
+        assert all(len({row[n] for row in seen}) == len(seen) for n in range(len(seen[0])))
+    finally:
+        ctx.close()
 
 
 def test_worker_count_respects_memory_and_input(monkeypatch):

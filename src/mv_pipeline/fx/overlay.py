@@ -581,7 +581,8 @@ def run_overlay(base_path, layer_paths, audio_path=None, out=None, fps=None, crf
         if jobs not in (None, 1) or reuse_shots:
             chunks, keys = overlay_segments.plan(base, layers, n_frames, {"engine": drawing("overlay"), "libraries": _libraries()})
             opener = ("mv_pipeline.fx.overlay_segments", "open_source", {"base": base, "layers": layers, "n_frames": n_frames})
-            drawer = segments.Segments(opener, chunks, keys, size, out, jobs=jobs, reuse=reuse_shots, say=lambda text: say(f"[overlay] {text}"))
+            drawer = segments.Segments(opener, chunks, keys, size, out, f"overlay:{Path(base['path']).name}", jobs=jobs, reuse=reuse_shots,
+                                       say=lambda text: say(f"[overlay] {text}"))
             stream = segments.metered(drawer.frames(), meter)
         item, _ = outputs.write(run, "overlay", stream or frames(base, layers, n_frames, meter), size, fps, crf, n_frames, sound, output)
         checks = item["checks"]

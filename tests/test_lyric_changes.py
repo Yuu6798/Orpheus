@@ -41,7 +41,7 @@ def test_rewritten_lines_keep_only_the_id():
 
 
 def test_uneven_rewrite_does_not_guess_which_line_is_which():
-    new, report = lyric_changes.match(rows("一", "二", "三", "四"), ["一", "弐", "四"], ["lyric-009"])
+    new, report = lyric_changes.match(rows("一", "二", "三", "四"), ["一", "弐", "四"], 9)
     assert summary(new)[1] == ("lyric-010", "弐", None) and report["removed"] == ["lyric-002", "lyric-003"]
 
 
@@ -104,6 +104,57 @@ def test_removed_lyrics_need_a_decision(project, capsys):
     result = lyric_changes.rebase_storyboard(project, drop_missing=True)
     assert result["dropped"] and set(result["dropped"]) <= set(result["review_scenes"])
     validate.bundle(project)
+
+
+def texts(project):
+    return [row["text"] for row in read_json(project / "analysis.json")["lyrics"]]
+
+
+@pytest.mark.parametrize("record", ["kept", "missing", "storyboard only"])
+def test_the_number_of_a_deleted_line_is_never_used_again(project, record):
+    """消した行を指していたシーンが、後から足した無関係な行を黙って指さない（更新の記録が無い古いプロジェクトでも）。"""
+    first, last = texts(project)
+    update(project, first)
+    if record != "kept":
+        (project / "work/lyrics-update.json").unlink()
+    if record == "storyboard only":
+        for file in [*(project / "edits").glob("*-*"), *(project / "work").glob("*.json")]:
+            if file.name != "analysis.raw.json":
+                file.unlink()
+    report = update(project, first, "無関係な新しい行")
+    assert report["added"] == ["lyric-003"] and report["storyboard_scenes"] == {"scene-002": ["lyric-002"]}
+    assert cli.main(["rebase-storyboard", str(project)]) == 1
+    result = lyric_changes.rebase_storyboard(project, drop_missing=True)
+    assert result["dropped"] == {"scene-002": ["lyric-002"]}
+    assert [scene["lyric_ids"] for scene in read_json(project / "storyboard.json")["scenes"]] == [["lyric-001"], []]
+    # 絵コンテから参照が消えた後も、番号は進んだまま
+    update(project, first)
+    assert update(project, first, "また別の行")["added"] == ["lyric-004"]
+
+
+def test_old_projects_reserve_the_line_numbers_they_once_had(tmp_path):
+    (tmp_path / "edits").mkdir()
+    (tmp_path / "edits/lyrics-20250101-000000-aaaaaaaa.txt").write_text("一\n\n二\n三\n四\n五\n", encoding="utf-8")
+    (tmp_path / "runs/old").mkdir(parents=True)
+    assert lyric_changes.last_number(tmp_path) == 5
+    (tmp_path / "runs/old/analysis.json").write_text('broken "lyric-007"', encoding="utf-8")
+    assert lyric_changes.last_number(tmp_path) == 7
+
+
+def test_a_rewritten_line_is_shown_even_if_the_storyboard_was_never_reimported(project):
+    (project / lyric_changes.SEEN).unlink(missing_ok=True)
+    first, last = texts(project)
+    update(project, first, "書き換えた行")
+    result = lyric_changes.rebase_storyboard(project)
+    assert result["lyrics_changed"] == ["lyric-002"] and "scene-002" in result["review_scenes"]
+
+
+def test_unknown_changes_are_not_reported_as_none(project, capsys):
+    first, last = texts(project)
+    update(project, first, "書き換えた行")
+    (project / lyric_changes.SEEN).unlink()
+    assert lyric_changes.rebase_storyboard(project)["review_scenes"] is None
+    assert "すべてのシーン" in capsys.readouterr().err
 
 
 def test_another_length_cannot_be_rebased(project):
