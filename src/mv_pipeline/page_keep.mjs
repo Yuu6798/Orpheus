@@ -54,7 +54,9 @@ function download(name, text) {
 
 // read() gives the current edit, null when it equals the input. adopt() applies a kept one or throws.
 export function keeper({kind, input, read, adopt, notice}) {
-  let host = null, timer = 0, sent = 0, kept = true, number = 0, place = null;
+  /** @type {ReturnType<typeof setTimeout> | 0} */
+  let timer = 0;
+  let host = null, sent = 0, kept = true, number = 0, place = null;
   const waiting = new Map();
   let store = null;
   try {

@@ -315,6 +315,7 @@ export function history(rows, pick) {
 
 // Render only from checked data. No paths or user markup enter executable code.
 function mount(data) {
+  /** @type {(id: string) => any} The page is checked for its ids in tests/ui/scripts.test.mjs. */
   const el = id => document.getElementById(id);
   const {audio, fps, labels} = data;
   const media = el("audio");
@@ -343,7 +344,9 @@ function mount(data) {
   const dirty = () => typed.seconds() || typed["words-edit"]();
   const last = Math.max(song, ...data.rows.map(row => section(row).end));
   const limits = () => ({start: 0, end: Math.max(last, bounds?.end ?? 0)});
-  let keep = null, bounds, shown = -1, cursor = 0, playing = false, frame = 0, sequence = 0;
+  /** @type {{start: number, end: number}} */
+  let bounds;
+  let keep = null, shown = -1, cursor = 0, playing = false, frame = 0, sequence = 0;
 
   function report(message, error = false) {
     el("status").classList.toggle("problem", error);
@@ -629,7 +632,7 @@ function mount(data) {
   el("noaudio").hidden = Boolean(audio);
   if (audio) media.src = "audio.wav";
   for (const label of labels) el("labels").append(new Option(label, label));
-  el("lines").onchange = e => line(Number(e.target.value));
+  el("lines").onchange = () => line(Number(el("lines").value));
   el("prev").onclick = () => line(doc.state.pick.line - 1);
   el("next").onclick = () => line(doc.state.pick.line + 1);
   el("start").onclick = () => { if (guard()) select({...doc.state.pick, end: false}); };
@@ -687,7 +690,7 @@ function mount(data) {
   el("undo").onclick = back;
   el("redo").onclick = forward;
   document.addEventListener("keydown", e => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.matches("input:not([type=range]):not([type=checkbox])")) return;
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || /** @type {Element} */ (e.target).matches("input:not([type=range]):not([type=checkbox])")) return;
     const redo = e.code === "KeyY" || (e.code === "KeyZ" && e.shiftKey);
     if (!redo && e.code !== "KeyZ") return;
     e.preventDefault();
@@ -710,7 +713,7 @@ function mount(data) {
   el("stamp").onclick = () => { if (guard()) change(Number(cursor.toFixed(6))); };
   el("play").onclick = () => playing ? pause() : play(cursor);
   el("replay").onclick = () => play(bounds.start);
-  el("rate").onchange = e => { media.playbackRate = Number(e.target.value); };
+  el("rate").onchange = () => { media.playbackRate = Number(el("rate").value); };
   el("zoomIn").onclick = () => axis.zoom(0.5);
   el("zoomOut").onclick = () => axis.zoom(2);
   el("zoomLine").onclick = () => axis.show(bounds);

@@ -33,12 +33,13 @@ after(async () => {
   if (work) rmSync(work, {recursive: true, force: true, maxRetries: 20, retryDelay: 100});
 });
 
-const frame = item => item.auxData?.isDefault && item.auxData.frameId !== frame.top;
+let top;
+const frame = item => item.auxData?.isDefault && item.auxData.frameId !== top;
 
 async function shell(page) {
   await page.open(url);
   const {frameTree} = await page.send("Page.getFrameTree");
-  frame.top = frameTree.frame.id;
+  top = frameTree.frame.id;
   await until(() => page.run(`document.querySelectorAll(".card").length >= 2`), "画面の一覧");
 }
 
@@ -146,10 +147,11 @@ test("run a command from its form, read a failure, and stop a long one", {skip, 
 test("another site cannot operate the workbench, and quitting ends the program", {skip, timeout: 60000}, async () => {
   const origin = new URL(url).origin;
   const site = createServer((_, reply) => { reply.setHeader("Content-Type", "text/html"); reply.end("<!doctype html><title>x</title>"); });
-  await new Promise(resolve => site.listen(0, "127.0.0.1", resolve));
+  await new Promise(resolve => { site.listen(0, "127.0.0.1", () => resolve(null)); });
   try {
     const page = await app.page();
-    await page.open("http://127.0.0.1:" + site.address().port + "/");
+    const {port} = /** @type {import("node:net").AddressInfo} */ (site.address());
+    await page.open(`http://127.0.0.1:${port}/`);
     const attempt = options => page.run(`fetch(${JSON.stringify(origin + "/api/quit")}, ${JSON.stringify(options)}).then(r => "read " + r.status, () => "blocked")`);
     assert.equal(await attempt({method: "POST", body: "{}"}), "blocked");
     assert.equal(await attempt({method: "POST", mode: "no-cors", body: "{}"}), "read 0");

@@ -49,8 +49,15 @@ export async function until(check, what, limit = 15000) {
 }
 
 class Page {
+  problems = [];
+  dialogs = [];
+  accept = true;
+  listeners = [];
+
   constructor(link, session, contexts) {
-    Object.assign(this, {link, session, contexts, problems: [], dialogs: [], accept: true});
+    this.link = link;
+    this.session = session;
+    this.contexts = contexts;
   }
 
   send(method, params = {}) { return this.link(method, params, this.session); }
@@ -78,13 +85,12 @@ class Page {
   once(method) {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("時間内に届きません: " + method)), 20000);
-      this.listeners ??= [];
       this.listeners.push({method, call: params => { clearTimeout(timer); resolve(params); }});
     });
   }
 
   heard(method, params) {
-    const index = this.listeners?.findIndex(item => item.method === method) ?? -1;
+    const index = this.listeners.findIndex(item => item.method === method);
     if (index >= 0) this.listeners.splice(index, 1)[0].call(params);
   }
 

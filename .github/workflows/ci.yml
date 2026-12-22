@@ -324,6 +324,16 @@ jobs:
       - name: Workflow example (audio + lyrics -> plan -> render -> completion)
         run: uv run --no-sync python examples/workflow/run.py "$RUNNER_TEMP/workflow-example"
 
+      # 編集画面とワークベンチを、上で用意した Chrome Headless Shell で操作する（tests/ui/e2e/）。
+      # 歌詞を描くため fx の部品と日本語の書体を足す。ブラウザーが無いときは skip にせず失敗にする。
+      - name: Operate the editors and the workbench in a real browser
+        env:
+          ORPHEUS_REQUIRE_BROWSER: '1'
+        run: |
+          bash .github/install-ubuntu-packages.sh fonts-noto-cjk
+          uv sync --locked --extra analysis --extra fx
+          ORPHEUS_PYTHON="$PWD/.venv/bin/python" pnpm test:e2e
+
   dependency-audit:
     # uv.lock の固定版を export した requirements (全 extras + 全 group) を pip-audit で照合する。
     # lock には Python 版による fork があり得るため両端の版で回す。

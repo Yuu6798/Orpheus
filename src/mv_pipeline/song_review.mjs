@@ -142,6 +142,7 @@ export function tapRows(rows, marks, fps, duration) {
 }
 
 if (typeof document !== "undefined") {
+  /** @type {(id: string) => any} The page is checked for its ids in tests/ui/scripts.test.mjs. */
   const $ = id => document.getElementById(id);
   const data = JSON.parse($("project").textContent);
   const {fps, duration} = data;
@@ -313,7 +314,7 @@ if (typeof document !== "undefined") {
 
   function setLoop(enable) {
     loop = enable;
-    $("loop").setAttribute("aria-pressed", loop);
+    $("loop").setAttribute("aria-pressed", String(loop));
   }
 
   function update() {
@@ -471,7 +472,7 @@ if (typeof document !== "undefined") {
     });
   }
 
-  for (const el of document.querySelectorAll("[data-stamp]")) {
+  for (const el of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("[data-stamp]"))) {
     el.onclick = () => {
       const field = el.dataset.stamp;
       const value = el.dataset.step === undefined ? Math.min(video.currentTime, duration) :
@@ -578,7 +579,8 @@ if (typeof document !== "undefined") {
   video.onloadedmetadata = video.onseeked = update;
   video.src = data.video;
   document.addEventListener("keydown", e => {
-    if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest("input,select,textarea")) return;
+    const on = /** @type {Element} */ (e.target);
+    if (e.altKey || e.ctrlKey || e.metaKey || on.closest("input,select,textarea")) return;
     if (session) {
       if (["KeyT", "KeyG", "Space"].includes(e.code)) {
         e.preventDefault();
@@ -589,7 +591,7 @@ if (typeof document !== "undefined") {
       }
       return;
     }
-    if (e.code === "Space" && (!e.target.closest("button") || e.target.closest(".cue"))) { e.preventDefault(); toggle(); }
+    if (e.code === "Space" && (!on.closest("button") || on.closest(".cue"))) { e.preventDefault(); toggle(); }
     if (e.code === "KeyJ") select(selected - 1, true);
     if (e.code === "KeyK") select(selected + 1, true);
     if (e.code === "BracketLeft") commit("start_s", Math.min(duration, video.currentTime));

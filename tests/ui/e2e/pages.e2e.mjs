@@ -135,3 +135,27 @@ test("drag a lyric line, reopen the page, and save the times in the song review"
   assert.equal(JSON.parse(readFileSync(saved, "utf8")).lyrics[0].start_s, kept);
   assert.deepEqual(page.problems, []);
 });
+
+test("the pages made with ORPHEUS_LANG=en work and show only the lyrics in Japanese", {skip, timeout: 60000}, async () => {
+  const run = spawnSync(python, [fileURLToPath(new URL("fixture.py", import.meta.url)), join(work, "en"), "--song"],
+    {encoding: "utf8", timeout: 240000, env: {...process.env, ORPHEUS_LANG: "en"}});
+  assert.equal(run.status, 0, run.stderr || String(run.error));
+  for (const {path, act, expected} of [
+    {path: join(work, "en/editor/edit.html"), act: "#split", expected: /Split the sound at the playhead/},
+    {path: join(work, "en/song/review.html"), act: "[data-stamp=end_s][data-step='-1']", expected: /changed\. The text in the video is updated when you render again/}]) {
+    const page = await open(path);
+    if (act === "#split") await page.click("#notes .chip:nth-child(2)");
+    await page.run(`document.querySelector("video, audio").currentTime = 0.6`);
+    await until(() => page.run(`!document.querySelector("video, audio").seeking`), "再生位置");
+    await page.click(act);
+    await until(async () => expected.test(await page.run("document.body.innerText")), "英語の知らせ " + path);
+    const lyrics = JSON.stringify(readFileSync(path, "utf8").match(/<script[^>]*json[^>]*>([\s\S]*?)<\/script>/)[1]);
+    const other = await page.run(`(() => {
+      const known = JSON.stringify(JSON.parse(${lyrics}));
+      return document.body.innerText.split(/\\n/).filter(text => /[ぁ-んァ-ヶ一-龥]/.test(text))
+        .flatMap(text => text.match(/[ぁ-んァ-ヶ一-龥]+/g)).filter(text => !known.includes(text));
+    })()`);
+    assert.deepEqual(other, []);
+    assert.deepEqual(page.problems, []);
+  }
+});

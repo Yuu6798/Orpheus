@@ -48,7 +48,10 @@ export function clockText(when) {
 }
 
 function mount() {
+  /** @type {(id: string) => any} The page is checked for its ids in tests/ui/scripts.test.mjs. */
   const el = id => document.getElementById(id);
+  /** @type {(selector: string) => NodeListOf<HTMLElement>} */
+  const all = selector => document.querySelectorAll(selector);
   const key = takeKey(window.location, window.sessionStorage, window.history);
   const node = (tag, text = "", name = "") => {
     const made = document.createElement(tag);
@@ -91,8 +94,8 @@ function mount() {
   };
 
   function tab(name) {
-    for (const section of document.querySelectorAll("main>section")) section.hidden = section.id !== name;
-    for (const button of document.querySelectorAll("nav button")) {
+    for (const section of all("main>section")) section.hidden = section.id !== name;
+    for (const button of all("nav button")) {
       if (button.dataset.tab === name) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     }
@@ -161,7 +164,7 @@ function mount() {
     // Only the page in the frame. Its origin is opaque, so compare the window itself.
     if (event.source !== el("frame").contentWindow || event.data?.orpheus !== "page" || !view) return;
     const {type, id, state, name, text, input, start, end} = event.data;
-    const current = view, source = event.source;
+    const current = view, source = /** @type {Window} */ (event.source);
     const answer = data => source.postMessage({orpheus: "workbench", ...data}, "*");
     if (type === "ready") {
       page = input;
@@ -413,7 +416,9 @@ function mount() {
   });
 
   // ---- file chooser
-  let picked = () => {}, folder = "0";
+  /** @type {(path: string) => void} */
+  let picked = () => {};
+  let folder = "0";
   async function browse(path) {
     const list = await call("list", {path});
     folder = list.path;
@@ -436,7 +441,7 @@ function mount() {
     el("chooser").showModal();
   }
   document.addEventListener("click", event => {
-    const target = event.target.closest("[data-pick]");
+    const target = /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest("[data-pick]"));
     if (!target) return;
     const input = el(target.dataset.pick);
     guarded(() => choose(path => {
@@ -448,7 +453,7 @@ function mount() {
   el("cancelPick").onclick = () => el("chooser").close();
   el("browse").onclick = guarded(() => choose(path => openPage(path)));
 
-  for (const button of document.querySelectorAll("nav button")) button.onclick = () => tab(button.dataset.tab);
+  for (const button of all("nav button")) button.onclick = () => tab(button.dataset.tab);
   el("refresh").onclick = guarded(home);
   el("hush").onclick = () => say("");
   el("quit").onclick = guarded(async () => {
