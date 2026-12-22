@@ -76,3 +76,42 @@ def test_progress_only_uses_real_steps_and_frame_counts(message, expected):
     assert value == expected
     if expected is not None:
         assert "/5" in text
+
+
+def test_stop_ends_a_running_program_and_reports_a_cancellation(tmp_path, monkeypatch):
+    import sys
+    import time
+
+    from mv_pipeline import io, process
+    stop, notes = threading.Event(), []
+
+    def render(args, progress):
+        progress("1/5  ")
+        threading.Timer(.5, start.cancel, args=(stop,)).start()
+        io.run([sys.executable, "-c", "import time; time.sleep(60)"])
+
+    monkeypatch.setattr(song, "render_song", render)
+    began = time.monotonic()
+    with pytest.raises(start.Cancelled, match="中止"):
+        start.run(start.Request(tmp_path), notes.append, stop)
+    assert time.monotonic() - began < 15 and process._cancel is None
+    with process.cancellable(stop), pytest.raises(PipelineError, match="中止"):
+        io.run([sys.executable, "-c", "raise SystemExit('must not start')"])
+    assert io.run([sys.executable, "-c", "print('ok')"]).strip() == "ok"
+
+
+def test_failure_keeps_the_fix_the_next_step_and_the_log(tmp_path):
+    from mv_pipeline.io import RecoveryError
+    from mv_pipeline.recovery import action, requirement
+    record = start.explain(RecoveryError("書き出せません。", code="PROCESS_FAILED", details={"log": "C:/x/render.log"},
+                           inputs=[requirement("image", "file", "invalid", "画像を開けません", path=tmp_path / "a.png")],
+                           actions=[action("retry", "manual", "画像を差し替えてください。")]))
+    text = start.explanation(record)
+    for part in ("書き出せません。", "直す所", "a.png", "次にすること", "画像を差し替えてください。", "C:/x/render.log", "PROCESS_FAILED"):
+        assert part in text
+    assert not record["unexpected"] and not record["cancelled"]
+    try:
+        None.missing            # プログラムの誤りは、報告に使える跡を残す
+    except AttributeError as exc:
+        record = start.explain(exc)
+    assert record["unexpected"] and "Traceback" in start.explanation(record)

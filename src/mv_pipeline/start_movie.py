@@ -6,7 +6,10 @@ from tkinter import filedialog, messagebox
 
 from PIL import Image, ImageTk
 
+from . import cue_base
 from .cli_commands.lipsync import _mouth
+from .fx.overlay import IMAGE_SUFFIXES
+from .io import PipelineError, read_json
 from .start import Request
 from .start_ui import BG, FIELD, GOLD, INK, MINT, MUTED, PANEL
 
@@ -26,7 +29,7 @@ class MovieForm:
         for row, key, title, tip in (
             (0, "movie_sheet", "編集した台本", "cues.edited.json　/　発音、文字または両方"),
             (1, "movie_base", "背景", "口や文字を描く前の静止画、または固定 fps の動画"),
-            (3, "movie_audio", "音源", "編集時の PCM WAV"),
+            (3, "movie_audio", "音源", "編集時と同じ音源"),
             (4, "movie_font", "フォント", "自動選択　/　文字があるときのみ"),
             (6, "movie_track", "口の移動", "動く顔用の JSON　/　使うときは固定位置を空欄に"),
         ):
@@ -121,15 +124,25 @@ class MovieForm:
             messagebox.showinfo("口の位置", "固定位置を使うときは口の移動を解除してください。", parent=self.app.root)
             return
         try:
-            with Image.open(base) as image:
-                if (getattr(image, "is_animated", False) or image.getexif().get(274, 1) != 1
-                        or not all(2 <= d <= 8192 and d % 2 == 0 for d in image.size)):
-                    raise ValueError("幅と高さが 2〜8192 の偶数で、回転情報のない静止画を指定してください。")
-                self.picker = MouthPicker(self, image)
+            if Path(base).suffix.lower() in IMAGE_SUFFIXES:
+                image, changes = cue_base.upright(base)
+                self.picker = MouthPicker(self, image, note=cue_base.describe(changes))
+            else:
+                info = cue_base.video_info(base)
+                index = min(info["frames"] - 1, self.first_voice(info["fps"]))
+                self.picker = MouthPicker(self, cue_base.video_frame(base, index, info), video=(base, info, index))
         except (OSError, Image.DecompressionBombError):
-            messagebox.showinfo("口の位置", "静止画を開けません。動画には座標か移動台本を指定してください。", parent=self.app.root)
-        except ValueError as exc:
+            messagebox.showinfo("口の位置", "背景を開けません。ファイルを確認するか、座標を数値で指定してください。", parent=self.app.root)
+        except (PipelineError, ValueError) as exc:
             messagebox.showinfo("口の位置", str(exc), parent=self.app.root)
+
+    def first_voice(self, fps):
+        """台本の最初の発音のコマ。読めなければ先頭。"""
+        try:
+            rows = read_json(self.app.paths["movie_sheet"])
+            return round(min(row["mora"][0][1] for row in rows if row.get("mora")) * fps)
+        except (OSError, PipelineError, KeyError, IndexError, TypeError, ValueError):
+            return 0
 
     def request(self):
         path = self.app.paths
@@ -144,25 +157,36 @@ class MovieForm:
 class MouthPicker:
     """Place the same reference cel used for rendering, with coordinates in the original image."""
 
-    def __init__(self, form, image):
-        self.form = form
+    def __init__(self, form, image, *, note="", video=None):
+        self.form, self.video, self.pending = form, video, None
         app = form.app
         self.size = w, h = image.size
         if max(self.size) < 4:
             raise ValueError("口の幅は最小 4 ピクセルです。大きな背景を選んでください。")
         scale = min(2., min(960, max(260, app.root.winfo_screenwidth() - 128)) / w,
-                    min(620, max(100, app.root.winfo_screenheight() - 298)) / h)
+                    min(620, max(100, app.root.winfo_screenheight() - 298 - (66 if video else 0) - (26 if note else 0))) / h)
         self.view = vw, vh = max(1, round(w * scale)), max(1, round(h * scale))
-        photo = image.resize(self.view, Image.Resampling.LANCZOS)
         self.window = win = tk.Toplevel(app.root, bg=BG, padx=12, pady=12)
         win.transient(app.root)
         win.title("口の位置  ·  Orpheus")
         win.resizable(False, False)
         app.label(win, "口角の中点をクリック　／　矢印で 1 ピクセルずつ移動", INK).pack(anchor="w", pady=(0, 8))
+        if note:
+            app.label(win, note + "した画像で位置を決めます。元のファイルは変えません。", GOLD, 9).pack(anchor="w", pady=(0, 6))
         self.canvas = tk.Canvas(win, width=vw, height=vh, bg=PANEL, cursor="crosshair", highlightthickness=0)
         self.canvas.pack()
-        self.photo = ImageTk.PhotoImage(photo, master=win)
-        self.canvas.create_image(0, 0, image=self.photo, anchor="nw")
+        self.background = self.canvas.create_image(0, 0, anchor="nw")
+        self.show(image)
+        self.frame = tk.IntVar(win, video[2] if video else 0)
+        if video:
+            # 固定位置なので、口が動く動画では移動台本のほうが合う
+            self.times = app.label(win, "", MUTED)
+            self.times.pack(fill="x", pady=(8, 0))
+            self.seek = tk.Scale(win, from_=0, to=max(0, video[1]["frames"] - 1), orient="horizontal", showvalue=False,
+                                 variable=self.frame, command=self.choose_frame, bg=GOLD, fg=INK, activebackground=MINT,
+                                 troughcolor="#405664", highlightthickness=0, bd=0, takefocus=False)
+            self.seek.pack(fill="x", pady=(4, 0))
+            self.label_frame()
         try:
             x, y, width = [int(var.get()) for var in form.coords]
             if not (0 <= x < w and 0 <= y < h and 4 <= width <= max(self.size)):
@@ -193,6 +217,29 @@ class MouthPicker:
         self.preview()
         win.grab_set()
         self.canvas.focus_set()
+
+    def show(self, image):
+        self.photo = ImageTk.PhotoImage(image.resize(self.view, Image.Resampling.LANCZOS), master=self.window)
+        self.canvas.itemconfigure(self.background, image=self.photo)
+
+    def label_frame(self, problem=""):
+        index = self.frame.get()
+        self.times.configure(text=problem or f"見るコマ　{index}　（{index / self.video[1]['fps']:.2f} 秒）　口が動く動画では「口の移動」の台本を使います")
+
+    def choose_frame(self, _value=None):
+        """つまみを止めてから 1 コマだけ読む。"""
+        if self.pending:
+            self.window.after_cancel(self.pending)
+        self.pending = self.window.after(180, self.load_frame)
+        self.label_frame()
+
+    def load_frame(self):
+        self.pending = None
+        path, info, _ = self.video
+        try:
+            self.show(cue_base.video_frame(path, self.frame.get(), info))
+        except (OSError, PipelineError) as exc:
+            self.label_frame(str(exc))
 
     def click(self, event):
         w, h = self.size

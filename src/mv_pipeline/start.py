@@ -5,6 +5,7 @@ import argparse
 import re
 import secrets
 import sys
+import traceback
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -36,6 +37,7 @@ class Request:
     silent: bool = False
     frames: str = ""
     strength: str = ""
+    prepare_base: bool = True
 
     def _movie(self, project, fps):
         if not self.base:
@@ -47,7 +49,9 @@ class Request:
         elif self.audio:
             command.extend(("--audio", str(Path(self.audio).absolute())))
         else:
-            raise PipelineError("PCM WAV を選ぶか「音声なし」を選んでください。")
+            raise PipelineError("音源（WAV・MP3・FLAC など）を選ぶか「音声なし」を選んでください。")
+        if self.prepare_base:
+            command.append("--prepare-base")
         if self.font:
             command.extend(("--font", str(Path(self.font).absolute())))
         if self.track:
@@ -164,17 +168,37 @@ class Cancelled(PipelineError):
 
 def run(request, notify, stopped):
     """Run in a worker. Only the UI thread may touch Tk widgets."""
-    from .cli import parser
-    from .cli_commands.song import render_song
+    from . import process
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     project = request.destination / f"Orpheus-{stamp}-{secrets.token_hex(2)}"
+    try:
+        with process.cancellable(stopped):
+            return _run(request, notify, stopped, project)
+    except Cancelled:
+        raise
+    except Exception as exc:
+        # The stop button ends FFmpeg at once, so the caller sees a broken pipe or a nonzero exit code.
+        if stopped.is_set():
+            raise _cancelled(request, project) from exc
+        raise
+
+
+def _cancelled(request, project):
+    if request.mode == "movie":
+        return Cancelled("台本の試写を中止しました。")
+    if request.mode == "cues":
+        return Cancelled("編集画面の作成を中止しました。")
+    return Cancelled(f"処理を中止しました。途中までのファイルがある場合は次の場所に残っています。\n{project}")
+
+
+def _run(request, notify, stopped, project):
+    from .cli import parser
+    from .cli_commands.song import render_song
     args = parser().parse_args(request.arguments(project))
 
     def progress(message):
         if stopped.is_set():
-            if request.mode == "movie":
-                raise Cancelled("台本の試写を中止しました。")
-            raise Cancelled(f"処理を中止しました。途中までのファイルがある場合は次の場所に残っています。\n{project}")
+            raise _cancelled(request, project)
         notify(message)
 
     progress("準備しています")
@@ -186,12 +210,49 @@ def run(request, notify, stopped):
 
         def checkpoint():
             if stopped.is_set():
-                raise Cancelled("編集画面の作成を中止しました。")
+                raise _cancelled(request, project)
 
         progress("[editor] 台本を読み、編集画面を準備しています")
         result = cue_editor_command(args, checkpoint=checkpoint)
         return {**result, "project": str(args.out), "review_page": result["editor"]}
     return render_song(args, progress)
+
+
+def cancel(stopped):
+    """中止。実行中の FFmpeg は次の進捗を待たずに止める。"""
+    from . import process
+    process.cancel(stopped)
+
+
+def explain(error):
+    """画面に出す失敗の記録。CLI の --response-json と同じ分類・直す入力・次の手順を使う。"""
+    from .cli_response import failure
+    detail = failure("orpheus-start", error)["error"]
+    recover = detail["recovery"]
+    fixes = []
+    for item in recover["required_inputs"]:
+        where = "  ".join(str(item[key]) for key in ("path", "field") if item.get(key))
+        fixes.append(item["reason"] + (f"\n    {where}" if where and where not in item["reason"] else ""))
+    return {"code": detail["code"], "message": detail["message"] or type(error).__name__,
+            "fixes": [text for text in dict.fromkeys(fixes) if text.strip() != detail["message"].strip()],
+            "steps": [item["description"] for item in recover["next_actions"]],
+            "log": detail["details"].get("log"), "cancelled": isinstance(error, Cancelled),
+            "unexpected": detail["code"] == "INTERNAL_ERROR",
+            "trace": "".join(traceback.format_exception(error)) if detail["code"] == "INTERNAL_ERROR" else ""}
+
+
+def explanation(record):
+    """explain の内容を、読む順に並べた文にする。コピーして問い合わせに使える。"""
+    parts = [record["message"]]
+    if record["fixes"]:
+        parts.append("直す所\n" + "\n".join("・" + text for text in record["fixes"]))
+    if record["steps"]:
+        parts.append("次にすること\n" + "\n".join("・" + text for text in record["steps"]))
+    if record["unexpected"]:
+        parts.append("想定していない内部エラーです。下の記録を添えて報告してください。\n" + record["trace"])
+    if record["log"]:
+        parts.append(f"ログ  {record['log']}")
+    return "\n\n".join(parts) + f"\n\n分類  {record['code']}"
 
 
 def main(argv=None):

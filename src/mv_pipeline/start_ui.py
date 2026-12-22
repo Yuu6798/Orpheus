@@ -10,7 +10,7 @@ from PIL import ImageTk
 
 from .song_demo import _landscape
 from .song_performance import summary
-from .start import Request, describe_progress, run
+from .start import Request, cancel, describe_progress, explain, run
 
 BG, PANEL, FIELD, STROKE = "#101419", "#1a2028", "#11171e", "#35404d"
 INK, MUTED, MINT, GOLD = "#f4f7fb", "#aab8c9", "#7ce4d1", "#ffda88"
@@ -18,9 +18,10 @@ SIZES = {"自動 / 前回のまま": "", "横  640 × 360": "640x360", "横  128
          "横  1920 × 1080": "1920x1080", "縦  360 × 640": "360x640", "縦  720 × 1280": "720x1280"}
 MOTION = {"標準 / 前回のまま": "", "浮き上がる": "float", "強調する": "impact", "残像を重ねる": "echo", "静止": "still"}
 ANCHOR = {"標準 / 前回のまま": "", "下": "lower", "中央": "center", "上": "upper"}
-FILES = {"audio": ("音源", "*.wav *.mp3 *.m4a *.flac *.ogg *.aac"),
-         "cue_sheet": ("発音または文字の台本", "*.json"), "cue_audio": ("試聴用の PCM WAV", "*.wav"),
-         "movie_sheet": ("編集した台本", "*.json"), "movie_audio": ("書き出す PCM WAV", "*.wav"),
+SOUNDS = "*.wav *.mp3 *.m4a *.flac *.ogg *.aac"
+FILES = {"audio": ("音源", SOUNDS),
+         "cue_sheet": ("発音または文字の台本", "*.json"), "cue_audio": ("試聴用の音源", SOUNDS),
+         "movie_sheet": ("編集した台本", "*.json"), "movie_audio": ("書き出す音源", SOUNDS),
          "movie_base": ("背景の画像・動画", "*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.mp4 *.mov *.mkv *.webm"),
          "movie_font": ("文字のフォント", "*.ttf *.ttc *.otf"), "movie_track": ("口の移動台本", "*.json"),
          "lyrics": ("歌詞または時刻表", "*.lrc *.txt *.json"), "font": ("フォント", "*.ttf *.ttc *.otf"),
@@ -44,6 +45,7 @@ class Window:
         self.result = None
         self.cue_result = None
         self.movie_result = None
+        self.error = None
         self.result_font = ""
         self.history = None
         self.buttons = {}
@@ -98,7 +100,7 @@ class Window:
             (0, "audio", "音源", "WAV、MP3 など"), (0, "previous", "前の試写", "result.json のあるフォルダー"),
             (1, "lyrics", "歌詞", "LRC、時刻表 JSON、試写用テキスト"),
             (1, "cue_sheet", "台本", "mora または glyphs がある JSON"),
-            (2, "cue_audio", "試聴用音源", "PCM WAV（任意）"),
+            (2, "cue_audio", "試聴用音源", "WAV、MP3 など（任意）"),
             (3, "font", "フォント", "自動選択  /  任意"), (5, "destination", "保存先", ""),
         ):
             self.rows[key] = self._file_row(key, name, tip, row)
@@ -131,7 +133,7 @@ class Window:
         self.label(pace, "fps　描画時と同じ値を指定します", MUTED).pack(side="left")
         for text in ("発音と文字を別々に動かすための編集画面を作ります。",
                      "試写の行ごとの時刻は「前の試写を直す」で扱います。",
-                     "試聴には 16・24・32 bit の整数 PCM WAV を選びます。",
+                     "MP3 などは WAV に直して入れます。元の WAV と頭が数十 ms ずれることがあります。",
                      "台本の内容と選んだ音源は保存先にコピーされます。"):
             self.label(self.cue_fields, text, MUTED).pack(anchor="w", pady=(0, 3))
 
@@ -468,7 +470,7 @@ class Window:
         try:
             result = run(request, lambda msg: self.events.put(("progress", msg)), stop)
         except (Exception, SystemExit) as exc:
-            self.events.put(("error", str(exc) or type(exc).__name__))
+            self.events.put(("error", explain(exc)))
         else:
             self.events.put(("done", result))
 
@@ -493,7 +495,11 @@ class Window:
             if event == "error":
                 self.progress(0)
                 self.status.configure(fg=GOLD, text="処理は完了していません。" + (" 下のボタンは前回の結果を開きます。" if self.current_result() else ""))
-                messagebox.showwarning("Orpheus", data, parent=self.root)
+                if data["cancelled"]:
+                    messagebox.showinfo("Orpheus", data["message"], parent=self.root)
+                else:
+                    from .start_error import ErrorDialog
+                    self.error = ErrorDialog(self, data)
             elif self.mode == "movie":
                 self.movie_result = data
                 self.progress(5)
@@ -549,8 +555,9 @@ class Window:
         if self.stop is None:
             return
         self.stop.set()
+        threading.Thread(target=cancel, args=(self.stop,), name="orpheus-cancel", daemon=True).start()
         self.cancel.configure(state="disabled")
-        self.status.configure(text="中止を受け付けました。次の進捗確認までお待ちください。", fg=GOLD)
+        self.status.configure(text="中止しています。実行中の動画処理を止め、作りかけのファイルを片付けます。", fg=GOLD)
 
     def close(self):
         if self.history and self.history.window.winfo_exists():

@@ -155,6 +155,7 @@ def check():
         assert app.request().lyrics == "初めての台本.json" and app.cue_rate.get() == "23.976"
         assert app.open_review.winfo_ismapped()
         check_history(app)
+        check_failure_and_stop(app)
         assert not errors, errors
     finally:
         root.destroy()
@@ -210,10 +211,132 @@ def check_movie(app):
         assert app.request().mouth == ("160", "90", "35")
         app.movie.clear.invoke()
         assert app.request().mouth == ("", "", "")
+        check_photo_and_video(app, Path(tmp))
         app.movie.edit.invoke()
         root.update()
         assert app.mode == "cues" and fits(app.go, root)
         app.cue_result = None
+
+
+def check_photo_and_video(app, folder):
+    """横向きの記録・奇数の寸法の写真と、動画の背景でも位置を決められる。"""
+    from unittest.mock import patch
+
+    import numpy as np
+    from PIL import Image
+
+    from mv_pipeline import encode, start_movie
+    from mv_pipeline.io import atomic_json
+
+    root = app.root
+    photo = folder / "写真.jpg"
+    exif = Image.Exif()
+    exif[274] = 6
+    Image.new("RGB", (301, 201), "#304050").save(photo, exif=exif)
+    app.set_path("movie_base", str(photo))
+    app.movie.pick.invoke()
+    root.update()
+    assert app.movie.picker.size == (200, 300) and fits(app.movie.picker.apply, app.movie.picker.window)
+    app.movie.picker.apply.invoke()
+    assert app.request().mouth[:2] == ("100", "150") and "--prepare-base" in app.request().arguments(folder / "new")
+    app.movie.clear.invoke()
+
+    clip = folder / "背景.mp4"
+    encode.write_video(clip, (np.full((90, 160, 3), 20 + 18 * i, np.uint8) for i in range(12)), (160, 90), 12, 12, 12)
+    sheet = folder / "voice.json"
+    atomic_json(sheet, [{"mora": [["a", .5, .9]]}])
+    app.set_path("movie_sheet", str(sheet))
+    app.set_path("movie_base", str(clip))
+    app.movie.pick.invoke()
+    root.update()
+    picker = app.movie.picker
+    assert picker.size == (160, 90) and picker.frame.get() == 6 and fits(picker.apply, picker.window)
+    before = picker.photo
+    picker.seek.set(11)
+    picker.load_frame()
+    root.update()
+    assert picker.photo is not before and "11" in picker.times["text"]
+    picker.canvas.focus_force()
+    picker.canvas.event_generate("<Right>")
+    root.update()
+    assert picker.x in (80, 81)
+    picker.window.destroy()
+
+    broken = folder / "壊れた.mp4"
+    broken.write_bytes(b"not a movie")
+    app.set_path("movie_base", str(broken))
+    with patch.object(start_movie.messagebox, "showinfo") as notice:
+        app.movie.pick.invoke()
+        assert notice.called
+    app.set_path("movie_base", "")
+
+
+def wait(app, seconds=60):
+    from time import monotonic
+    until = monotonic() + seconds
+    while app.stop is not None:
+        app.root.update()
+        assert monotonic() < until, "処理が終わりません"
+        app.root.after(10)
+    app.root.update()
+
+
+def check_failure_and_stop(app):
+    """失敗は直す所つきで残り、中止は FFmpeg の終わりを待たない。"""
+    import wave
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from time import monotonic
+    from unittest.mock import patch
+
+    from PIL import Image
+
+    from mv_pipeline import process, start_ui
+    from mv_pipeline.io import atomic_json
+
+    root = app.root
+    with TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        app.set_path("destination", str(folder))
+        app.select("cues")
+        app.set_path("cue_sheet", str(folder / "ありません.json"))
+        app.go.invoke()
+        wait(app)
+        dialog = app.error
+        dialog.window.attributes("-alpha", 0.0)
+        root.update()
+        assert "分類  FILE_NOT_FOUND" in dialog.text and "次にすること" in dialog.text and "ありません.json" in dialog.text
+        # 端末のクリップボードは書き換えない
+        with patch.object(dialog.window, "clipboard_clear"), patch.object(dialog.window, "clipboard_append") as copied:
+            dialog.copy.invoke()
+        copied.assert_called_once_with(dialog.text)
+        dialog.close.invoke()
+
+        base, sheet, sound = folder / "base.png", folder / "cues.json", folder / "long.wav"
+        Image.new("RGB", (1280, 720)).save(base)
+        atomic_json(sheet, [{"text": "A", "glyphs": [0], "stop": 600}])
+        with wave.open(str(sound), "wb") as clip:
+            clip.setparams((1, 2, 8000, 0, "NONE", ""))
+            clip.writeframes(bytes(2 * 8000 * 600))
+        app.select("movie")
+        app.set_path("movie_sheet", str(sheet))
+        app.set_path("movie_base", str(base))
+        app.set_path("movie_audio", str(sound))
+        known = {path.name for path in folder.iterdir()}
+        app.go.invoke()
+        until = monotonic() + 60
+        while not any(p.poll() is None for p in list(process._running)) or not any(
+                part.stat().st_size for part in folder.glob("**/*.part.mp4")):
+            root.update()
+            assert monotonic() < until, "書き出しが始まりません"
+        with patch.object(start_ui.messagebox, "showinfo") as notice:
+            began = monotonic()
+            app.cancel.invoke()
+            wait(app, 20)
+            assert notice.called and "中止" in notice.call_args.args[1]
+        assert monotonic() - began < 8
+        assert {path.name for path in folder.iterdir()} == known, "作りかけのファイルが残っています"
+        assert not any(p.poll() is None for p in list(process._running))
 
 
 if __name__ == "__main__":
