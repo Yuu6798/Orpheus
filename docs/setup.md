@@ -103,7 +103,7 @@ uv run --no-sync ty check --error-on-warning
 uv run --no-sync orpheus validate
 uv run --no-sync pytest -q -rs -m "not blender"
 corepack pnpm typecheck
-corepack pnpm test
+corepack pnpm test                     # 画面（HTML）だけのテストは node --test tests/ui/*.test.mjs（インストール不要）
 ```
 
 - `-rs` でスキップの理由を確認します。Blender と VRM Add-on が必要なテストは `pytest -m blender` で選択し、CI の専用ジョブで実行します。
