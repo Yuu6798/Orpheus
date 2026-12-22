@@ -19,6 +19,7 @@ import importlib
 import json
 import multiprocessing
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -33,6 +34,7 @@ from ..io import PipelineError, atomic_json, read_json, sha256
 from . import probe
 
 SCHEMA = "fx-segment/0.2"
+OWN = re.compile(r"[0-9a-f]{64}\.(mkv|json)")
 LONGEST = 96                      # 1 区間のコマの上限（長いショットも分けて、並列の待ちと描き直しの幅を抑える）
 WORKER_BYTES = 350 * 1024 * 1024  # 描き手 1 つの下駄（Python・OpenCV・復号）
 FRAME_PLANES = 30                 # 描き手が同時に持つ float32 RGB の画面の数の見積もり
@@ -186,8 +188,20 @@ class Segments:
         self.size, self.out, self.deep, self.say = tuple(size), Path(out), deep, say or (lambda message: None)
         self.reuse, self.owner = reuse, owner
         self.jobs = worker_count(jobs, size, len(chunks))
+        if reuse:
+            self._check_ledger(self.out / "segments" / "index.json")
         self.warnings, self.extra = [], []
         self.report = {"segments": len(chunks), "reused": 0, "drawn": 0, "frames_drawn": 0, "jobs": self.jobs}
+
+    @staticmethod
+    def _check_ledger(path):
+        """segments/ の index.json が区間の記録でなければ（素材のフォルダーなど）、描く前に止める。壊れた記録は作り直す。"""
+        try:
+            data = read_json(path)
+        except (PipelineError, OSError, ValueError):
+            return
+        if not isinstance(data, dict) or not str(data.get("schema_version")).startswith("fx-segment/"):
+            raise PipelineError(f"{path} は区間の記録ではありません。--reuse-shots は {path.parent} を使うので、別の --out を指定してください")
 
     def _room(self, folder, frames):
         need = int(frames * self.size[0] * self.size[1] * 3 * (2 if self.deep else 1) * 0.7)
@@ -305,6 +319,6 @@ class Segments:
         sets[self.owner] = [current, *kept[:1]]
         keep = {key for rows in sets.values() for keys in rows for key in keys}
         for path in folder.iterdir():
-            if path.suffix in (".mkv", ".json") and path.name != "index.json" and path.stem not in keep:
+            if OWN.fullmatch(path.name) and path.stem not in keep:           # 自分が書いた名前だけ（素材のフォルダーと重なっても消さない）
                 path.unlink()
         atomic_json(ledger, {"schema_version": SCHEMA, "sets": sets})
