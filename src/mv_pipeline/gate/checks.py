@@ -754,6 +754,7 @@ def _extract_stills(report, video, out, first=0.0, sources=None):
             if problem.get("t") is None or item["check"] in WHOLE_VIDEO:   # 0.0 秒は時刻。時刻の無い問題だけを除く
                 continue
             target = out / f"{item['check']}_{index:02d}_{problem['t']:.2f}s.jpg"
+            target.unlink(missing_ok=True)      # 前回の同じ名前の静止画を、今回の証拠にしない
             run = run_captured([ffmpeg(), "-y", "-loglevel", "error", "-nostdin", "-ss", f"{max(0.0, problem['t'] - first):.3f}", "-i", str(source),
                                   "-frames:v", "1", "-q:v", "3", str(target)], default_timeout=120, binary=True)
             if run.returncode == 0 and target.is_file():

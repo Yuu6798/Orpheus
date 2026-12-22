@@ -70,6 +70,15 @@ def test_strict_cli_exit_code(tmp_path):
     assert code == 1 and out["unmet"]
 
 
+def test_a_still_of_an_earlier_run_is_not_used_as_evidence(tmp_path):
+    make_video(tmp_path / "v.mp4", [0.5] * 6)
+    old = tmp_path / "拍_00_9.00s.jpg"
+    old.write_bytes(b"earlier run")
+    problems = [{"t": 9.0, "text": "", "detail": "動画の終わりより後"}]
+    checks._extract_stills({"checks": [{"check": "拍", "problems": problems}]}, tmp_path / "v.mp4", tmp_path)
+    assert "still" not in problems[0] and not old.exists()
+
+
 def test_a_problem_at_zero_seconds_gets_its_still_and_a_missing_time_does_not_break(tmp_path):
     make_video(tmp_path / "v.mp4", [200] * 6)
     report = {"checks": [{"check": "拍", "problems": [{"t": 0.0, "text": "", "detail": "x"}, {"text": "", "detail": "時刻なし"},

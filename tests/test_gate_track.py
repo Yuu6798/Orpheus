@@ -120,6 +120,46 @@ Path(sys.argv[2]).write_text(json.dumps({"schema_version": "gate-detections/0.1"
         track.detect(video, tmp_path, [sys.executable, str(script)])
 
 
+BOXES = """
+import json, sys
+from pathlib import Path
+item = {"box": [0.2, 0.2, 0.4, 0.6], **({"points": [[0.3, 0.3]]} if sys.argv[1] == "pose" else {})}
+Path(sys.argv[3]).write_text(json.dumps({"schema_version": "gate-detections/0.1", "frames": {p.name: [item] for p in Path(sys.argv[2]).glob("*.png")}}))
+"""
+
+
+def test_a_rerun_leaves_no_poses_of_the_previous_video(tmp_path):
+    script, out = tmp_path / "d.py", tmp_path / "out"
+    script.write_text(BOXES, encoding="utf-8")
+    first, second = write(tmp_path / "a.mp4", 20), write(tmp_path / "b.mp4", 12)
+    track.detect(first, out, [sys.executable, str(script), "pose"], every=1)
+    assert len(json.loads((out / "poses.json").read_text(encoding="utf-8"))) == 20
+    track.detect(second, out, [sys.executable, str(script), "box"], every=1)
+    assert json.loads((out / "poses.json").read_text(encoding="utf-8")) == []
+    data = {"fps": FPS, "duration_s": 12 / FPS, "lyrics": [], "ui_regions": [], "seams": [5 / FPS]}
+    (out / "timeline.json").write_text(json.dumps(data), encoding="utf-8")
+    (out / "gate.json").write_text(json.dumps({"timeline": "timeline.json", "poses": "poses.json"}), encoding="utf-8")
+    row = next(row for row in checks.run(out / "gate.json")[0]["checks"] if row["check"] == "つなぎ目")
+    assert row["status"] == "warn" and "骨格がなく" in row["problems"][0]["detail"]
+    track.detect(second, tmp_path / "new", [sys.executable, str(script), "box"])       # 姿勢の無い推定器だけなら poses.json は作らない
+    assert not (tmp_path / "new" / "poses.json").exists()
+
+
+def test_results_of_two_videos_do_not_share_a_folder(tmp_path):
+    script, out = tmp_path / "d.py", tmp_path / "out"
+    script.write_text(BOXES, encoding="utf-8")
+    first, second = write(tmp_path / "a.mp4", 20), write(tmp_path / "b.mp4", 12)
+    track.track(first, out, 0.1, box(3))
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    with pytest.raises(PipelineError, match="別の動画"):            # 残る tracks.json は a.mp4 のもの
+        track.detect(second, out, [sys.executable, str(script), "box"])
+    assert {p.name: p.read_bytes() for p in out.iterdir()} == before
+    track.detect(first, out, [sys.executable, str(script), "pose"])
+    with pytest.raises(PipelineError, match="別の動画"):
+        track.track(second, out, 0.1, box(3))
+    track.track(first, out, 0.2, box(6))
+
+
 def test_a_failing_or_malformed_detector_is_an_error(tmp_path):
     video = write(tmp_path / "v.mp4", 4)
     bad = tmp_path / "bad.py"

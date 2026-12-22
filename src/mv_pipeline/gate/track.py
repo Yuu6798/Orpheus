@@ -151,12 +151,20 @@ def _face(start, end, box, role, label, score):
             "box": [round(v, 6) for v in clipped], "visible": round(visible, 4), "score": round(score, 4)}
 
 
-def _folder(out, video):
+def _folder(out, video, digest, own):
+    """出力のフォルダー。track と detect は同じフォルダーに書けるが、残るファイルが別の動画のものになるときは止める。"""
     out = Path(out)
     if out.exists() and not out.is_dir():
         raise PipelineError(f"--out はフォルダにしてください: {out}")
     if Path(video).resolve().parent == out.resolve() and Path(video).name in ("tracks.json", "faces.json"):
         raise PipelineError("--out が入力の動画を上書きします")
+    for name in ("track_report.json", "detect_report.json"):
+        try:
+            known = json.loads((out / name).read_text(encoding="utf-8"))["video"]["sha256"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if known != digest and name != own:
+            raise PipelineError(f"--out に別の動画の {name} があります。混ざらないように、別のフォルダーにしてください: {out}")
     out.mkdir(parents=True, exist_ok=True)
     return out
 
@@ -176,13 +184,14 @@ def track(path, out, at, box, name="face", role="main", start=None, end=None, mi
         raise PipelineError(f"--box は 0〜1 の正規化座標にしてください: {box}")
     if role not in ("main", "other"):
         raise PipelineError(f"--role は main か other にしてください: {role!r}")
+    digest = sha256(path)
+    out = _folder(out, path, digest, "track_report.json")
     rows, info, lost = follow(path, at, box, start, end, min_score)
     fps = float(info["fps"])
-    out = _folder(out, path)
     points = [[round(i / fps, 6), round((b[0] + b[2]) / 2 * info["width"], 3), round((b[1] + b[3]) / 2 * info["height"], 3)] for i, _, b in rows]
     faces = [_face(i / fps, (i + 1) / fps, b, role, name, score) for i, score, b in rows]
     report = {"schema_version": TRACK_SCHEMA, "estimated": True,
-              "video": {"name": path.name, "sha256": sha256(path), "fps": fps, "size": [info["width"], info["height"]]},
+              "video": {"name": path.name, "sha256": digest, "fps": fps, "size": [info["width"], info["height"]]},
               "given": {"t": at, "box": box, "name": name, "role": role},
               "settings": {"read_width": READ_WIDTH, "min_score": min_score, "reach": REACH, "scales": list(SCALES), "keep": KEEP},
               "frames": [rows[0][0], rows[-1][0]], "tracked": len(rows), "lowest_score": round(min(s for _, s, _ in rows), 4), "lost": lost}
@@ -237,6 +246,8 @@ def detect(path, out, command, every=5, max_other=8):
         raise PipelineError("検出器のコマンドを -- の後に書いてください（検出器は内蔵していません）")
     if isinstance(every, bool) or not isinstance(every, int) or every < 1:
         raise PipelineError(f"--every は 1 以上の整数にしてください: {every!r}")
+    digest = sha256(path)
+    out = _folder(out, path, digest, "detect_report.json")
     info = reader.describe(path)
     fps = float(info["fps"])
     with tempfile.TemporaryDirectory(prefix="orpheus-gate-detect-") as temporary:
@@ -262,13 +273,12 @@ def detect(path, out, command, every=5, max_other=8):
             poses.append({"t": round(index / fps, 6), "points": items[0][3]})
         for rank, (box, score, label, _) in enumerate(items[:1 + max_other]):
             faces.append(_face(index / fps, min(total, index + every) / fps, box, "other" if rank else "main", label, score))
-    out = _folder(out, path)
     report = {"schema_version": DETECT_SCHEMA, "estimated": True,
-              "video": {"name": path.name, "sha256": sha256(path), "fps": fps, "frames": total},
+              "video": {"name": path.name, "sha256": digest, "fps": fps, "frames": total},
               "detector": Path(str(command[0])).name, "every": every, "frames_checked": len(names),
               "frames_with_boxes": sum(1 for name in names if found.get(name)), "boxes": len(faces), **({"poses": len(poses)} if poses else {})}
     atomic_json(out / "faces.json", faces)
-    if poses:
+    if poses or (out / "poses.json").exists():      # 前回の姿勢を残さない（今回 1 つも無ければ空の一覧にする）
         atomic_json(out / "poses.json", poses)
     atomic_json(out / "detect_report.json", report)
     return {"out": str(out), **{k: report[k] for k in ("estimated", "frames_checked", "frames_with_boxes", "boxes", "poses") if k in report}}
