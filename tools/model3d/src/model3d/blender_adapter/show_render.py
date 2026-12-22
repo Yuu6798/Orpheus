@@ -46,15 +46,16 @@ import sys
 import time
 
 try:   # パッケージとして読むとき（テスト）
-    from . import face_sheet, pass_render, render_output, toon_look
+    from . import face_sheet, hook_notice, pass_render, render_output, toon_look
 except ImportError:   # Blender が台本として動かすとき
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import face_sheet
+    import hook_notice
     import pass_render
     import render_output
     import toon_look
 
-DEFAULTS = {
+DEFAULTS: dict = {
     "resolution": [1080, 1920], "samples": 64, "raytracing": True, "shadows": True, "view_transform": "Standard",
     "camera": {"sensor_height": 36.0, "clip": [0.1, 1000.0]},
     "motion_blur": {"shutter": 0.0, "steps": 1, "off": []},
@@ -67,6 +68,7 @@ DEFAULTS = {
     "cuts": [], "lights": {}, "ambient": None, "world": None, "bloom": None, "expressions": None, "only": None, "links": [],
     "engine": "eevee", "cycles": None, "output": None,
 }
+HOOK_FUNCTIONS = ("build", "frame")                      # フックの台本にあれば呼ぶ関数
 CHARACTER = "character"                                  # links で、踊り手（.blend にもとからある、描画に出るメッシュ）を指す名前
 LINK_KEYS = {"lights", "receivers", "exclude", "blockers"}
 SECTIONS = ("camera", "motion_blur", "shadow", "volumetric")
@@ -342,6 +344,43 @@ def version_problem(version):
     return None
 
 
+def picture_nodes(bpy, expressions):
+    """絵の差し替えの表情: 絵を読み、差し替える画像ノードを集める。戻り: ([(ノード, もとの絵)], {名前: 絵})。"""
+    face_nodes, face_images, targets = [], {}, []
+    for name in expressions["objects"]:
+        ob = bpy.data.objects.get(name)
+        if ob is None or ob.type != "MESH":
+            raise SystemExit(f"expressions の物体（メッシュ）がありません: {name}")
+        targets.append(ob)
+    wanted = set(expressions.get("materials") or [])
+    materials = []
+    for ob in targets:
+        for slot in ob.material_slots:
+            material = slot.material
+            if material is None or material.node_tree is None or material in materials or (wanted and material.name not in wanted):
+                continue
+            materials.append(material)
+    absent = sorted(wanted - {m.name for m in materials})
+    if absent:
+        raise SystemExit(f"expressions.materials の材質が、objects の物体にありません: {absent}")
+    for name, path in expressions["images"].items():
+        face_images[name] = bpy.data.images.load(path, check_existing=True)
+    for material in materials:
+        for node in material.node_tree.nodes:
+            if node.type == "TEX_IMAGE" and node.image is not None:
+                face_nodes.append((node, node.image))
+                for image in face_images.values():   # 色の空間は、もとの絵に合わせる
+                    image.colorspace_settings.name = node.image.colorspace_settings.name
+    if not face_nodes:
+        raise SystemExit(f"expressions の物体 {expressions['objects']} の材質に、差し替える画像ノード（絵のある）がありません")
+    others = sorted({f"{m.name}（{o.name}）" for m in materials for o in bpy.data.objects
+                     if o.type == "MESH" and o not in targets and m in [s.material for s in o.material_slots]})
+    if others:                                       # 材質の画像ノードを差し替えるので、分け合う物体の絵まで変わる
+        raise SystemExit("expressions の材質を、ほかの物体も使っています（絵を差し替えると、その物体の絵も変わる。材質を"
+                         f"その物体だけのものにするか、materials で絞ってください）: {others}")
+    return face_nodes, face_images
+
+
 def main(argv=None):
     import bpy  # Blender の中でだけ使える
     from mathutils import Matrix
@@ -447,6 +486,7 @@ def main(argv=None):
     if a.hooks:
         with open(a.hooks, "rb") as stream:
             hooks_sha = hashlib.sha256(stream.read()).hexdigest()
+        hook_notice.announce(a.hooks, HOOK_FUNCTIONS)    # 動かす前に、何を動かすかを記録に残す
         hooks = load_hooks(a.hooks)
         if hasattr(hooks, "build"):
             hooks.build(ctx)
@@ -494,40 +534,8 @@ def main(argv=None):
             key_report[name] = change
             shape_targets.append(keys.key_blocks)
 
-    face_nodes, face_images, face_shown = [], {}, {}
-    if expressions and expressions.get("images"):         # 絵の差し替えの表情: 絵を読み、差し替える画像ノードを集める
-        targets = []
-        for name in expressions["objects"]:
-            ob = bpy.data.objects.get(name)
-            if ob is None or ob.type != "MESH":
-                raise SystemExit(f"expressions の物体（メッシュ）がありません: {name}")
-            targets.append(ob)
-        wanted = set(expressions.get("materials") or [])
-        materials = []
-        for ob in targets:
-            for slot in ob.material_slots:
-                material = slot.material
-                if material is None or material.node_tree is None or material in materials or (wanted and material.name not in wanted):
-                    continue
-                materials.append(material)
-        absent = sorted(wanted - {m.name for m in materials})
-        if absent:
-            raise SystemExit(f"expressions.materials の材質が、objects の物体にありません: {absent}")
-        for name, path in expressions["images"].items():
-            face_images[name] = bpy.data.images.load(path, check_existing=True)
-        for material in materials:
-            for node in material.node_tree.nodes:
-                if node.type == "TEX_IMAGE" and node.image is not None:
-                    face_nodes.append((node, node.image))
-                    for image in face_images.values():   # 色の空間は、もとの絵に合わせる
-                        image.colorspace_settings.name = node.image.colorspace_settings.name
-        if not face_nodes:
-            raise SystemExit(f"expressions の物体 {expressions['objects']} の材質に、差し替える画像ノード（絵のある）がありません")
-        others = sorted({f"{m.name}（{o.name}）" for m in materials for o in bpy.data.objects
-                         if o.type == "MESH" and o not in targets and m in [s.material for s in o.material_slots]})
-        if others:                                       # 材質の画像ノードを差し替えるので、分け合う物体の絵まで変わる
-            raise SystemExit("expressions の材質を、ほかの物体も使っています（絵を差し替えると、その物体の絵も変わる。材質を"
-                             f"その物体だけのものにするか、materials で絞ってください）: {others}")
+    face_nodes, face_images = picture_nodes(bpy, expressions) if expressions and expressions.get("images") else ([], {})
+    face_shown = {}
 
     # ---- カメラ: 全部のコマのキー（動きのぶれにカメラの動きも入る）。カットの最後のキーは止める ----
     sensor = float(record.get("sensor_height_mm") or settings["camera"]["sensor_height"])

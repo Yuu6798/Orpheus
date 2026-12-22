@@ -473,6 +473,8 @@ def show_render(inputs, parameters, outputs, context):
     if inputs.get("lights") is not None:
         args += ["--lights", inputs["lights"]]
     if inputs.get("hooks") is not None:
+        from ..blender_adapter import hook_notice, show_render
+        hook_notice.announce(inputs["hooks"], show_render.HOOK_FUNCTIONS)
         args += ["--hooks", inputs["hooks"]]
     if inputs.get("hook_config") is not None:
         args += ["--hook-config", inputs["hook_config"]]
