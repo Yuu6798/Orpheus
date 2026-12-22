@@ -1251,21 +1251,22 @@ options:
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv handoff
-usage: mv handoff [-h] {check,request,run,take,unpack} ...
+usage: mv handoff [-h] {check,request,run,take,unpack,register} ...
 
 positional arguments:
-  {check,request,run,take,unpack}
+  {check,request,run,take,unpack,register}
     check               compare a delivered image with the base: outside the allowed regions it must not change, and the size must match; exit code 1 on fail. Optionally write the image with the outside restored
-    request             write an image-job request packet (inputs, mask PNG, crop plan, sha256) without sending anything
-    run                 write the request packet and run a configured image adapter (requires --allow-send when sends_data is true; reuses cached result unless --force)
-    take                import externally created image(s) (e.g. from Gemini app, Flow, or another worker) into a packet as image-job-result/0.1
+    request             write an image-job or video-job request packet (inputs, mask PNG, crop plan, sha256) without sending anything
+    run                 write the request packet and run a configured image or video adapter (requires --allow-send when sends_data is true; reuses cached result unless --force)
+    take                import externally created image(s) or video(s) (e.g. from Gemini app, Flow, or another worker) into a packet as a result
     unpack              unpack a completed layers, cutout, upscale, depth, or normal packet into fx-ready plates/masks, visual preview, and mechanical metrics (no pass/fail)
+    register            register a completed packet's output into assets.json, a story world.json, or an fx-shot spec (nothing is sent)
 
 options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "handoff_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["check", "request", "run", "take", "unpack"], "required": true, "metavar": null}
+{"options": [], "dest": "handoff_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["check", "request", "run", "take", "unpack", "register"], "required": true, "metavar": null}
 ==== mv handoff check
 usage: mv handoff check [-h] [--job PACKET_OR_JOB] [--result RESULT.json] [--delivered IMG] [--region X0,Y0,X1,Y1] [--regions-width REGIONS_WIDTH] [--tolerance TOLERANCE] [--max-changed MAX_CHANGED] [--allow-resize] [--restore OUT.png] [--feather FEATHER] [--out OUT] [base] [delivered]
 
@@ -1308,7 +1309,7 @@ options:
 usage: mv handoff request [-h] [--out OUT] job
 
 positional arguments:
-  job         image-job/0.1 JSON file
+  job         image-job/0.1 or video-job/0.1 JSON file
 
 options:
   -h, --help  show this help message and exit
@@ -1321,14 +1322,14 @@ options:
 usage: mv handoff run [-h] --adapter ADAPTER [--out OUT] [--allow-send] [--force] job
 
 positional arguments:
-  job                image-job/0.1 JSON file
+  job                image-job/0.1 or video-job/0.1 JSON file
 
 options:
   -h, --help         show this help message and exit
   --adapter ADAPTER  adapter config JSON (tool, version, argv, sends_data)
   --out OUT          packet directory (default: <job stem>_packet next to the job file)
   --allow-send       explicitly allow sending inputs when adapter sends_data is true
-  --force            re-run the adapter even if a matching cached result.json already exists
+  --force            re-run the adapter even if a matching cached result.json or an unfinished submission exists
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "job", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -1340,11 +1341,11 @@ options:
 usage: mv handoff take [-h] --from FROM_PATH [--out OUT] [--tool TOOL] [--model MODEL] job
 
 positional arguments:
-  job               image-job/0.1 JSON file
+  job               image-job/0.1 or video-job/0.1 JSON file
 
 options:
   -h, --help        show this help message and exit
-  --from FROM_PATH  image file or directory of images to import
+  --from FROM_PATH  image or video file, or a directory of them, to import
   --out OUT         packet directory (default: <job stem>_packet next to the job file)
   --tool TOOL       producer tool name recorded in result.json (default: manual)
   --model MODEL     optional model identifier recorded in result.json
@@ -1356,7 +1357,7 @@ options:
 {"options": ["--tool"], "dest": "tool", "action": "_StoreAction", "nargs": null, "const": null, "default": "manual", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--model"], "dest": "model", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv handoff unpack
-usage: mv handoff unpack [-h] [--out OUT] [--result RESULT.json] [--alpha-threshold ALPHA_THRESHOLD] [--hole-margin HOLE_MARGIN] [--shift-radius SHIFT_RADIUS] packet
+usage: mv handoff unpack [-h] [--out OUT] [--result RESULT.json] [--alpha-threshold ALPHA_THRESHOLD] [--hole-margin HOLE_MARGIN] [--shift-radius SHIFT_RADIUS] [--depth-colormap {turbo,viridis,plasma,jet,metric-rainbow}] [--depth-near {high,low}] packet
 
 positional arguments:
   packet                handoff packet dir, request.json, or job.json
@@ -1371,6 +1372,10 @@ options:
                         foreground hole dilation in base pixels when building background_plate.png (default 12)
   --shift-radius SHIFT_RADIUS
                         pixel search radius for alignment shift measurement (0-8, default 3)
+  --depth-colormap {turbo,viridis,plasma,jet,metric-rainbow}
+                        colormap of a coloured depth image (default: settings.depth_colormap of the job, or turbo)
+  --depth-near {high,low}
+                        which end of the colormap or grey scale is near (default high)
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "packet", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -1379,6 +1384,57 @@ options:
 {"options": ["--alpha-threshold"], "dest": "alpha_threshold", "action": "_StoreAction", "nargs": null, "const": null, "default": 16, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--hole-margin"], "dest": "hole_margin", "action": "_StoreAction", "nargs": null, "const": null, "default": 12, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--shift-radius"], "dest": "shift_radius", "action": "_StoreAction", "nargs": null, "const": null, "default": 3, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--depth-colormap"], "dest": "depth_colormap", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["turbo", "viridis", "plasma", "jet", "metric-rainbow"], "required": false, "metavar": null}
+{"options": ["--depth-near"], "dest": "depth_near", "action": "_StoreAction", "nargs": null, "const": null, "default": "high", "type": null, "choices": ["high", "low"], "required": false, "metavar": null}
+==== mv handoff register
+usage: mv handoff register [-h] (--assets-json ASSETS_JSON | --world WORLD | --fx-shot FX_SHOT) [--id ASSET_ID] [--dest DEST] [--project-dir PROJECT_DIR] [--output-index OUTPUT_INDEX] [--ref REF] [--era ERA] [--subject SUBJECT] [--depends DEPENDS] [--kind KIND] [--verified] [--unpacked UNPACKED] [--mask-prefix MASK_PREFIX] [--result RESULT.json] [--replace] packet
+
+positional arguments:
+  packet                handoff packet dir (or request.json / job.json for images)
+
+options:
+  -h, --help            show this help message and exit
+  --assets-json ASSETS_JSON
+                        contracts assets.json; needs --id, --dest and --project-dir
+  --world WORLD         world.json for `mv story propose`; needs --id and --era
+  --fx-shot FX_SHOT     fx-shot spec; fills base/background/depth/masks from the unpacked result
+  --id ASSET_ID         asset id
+  --dest DEST           destination path (fx-shot: folder) relative to the target file or --project-dir
+  --project-dir PROJECT_DIR
+                        project root for --assets-json (default: folder of assets.json)
+  --output-index OUTPUT_INDEX
+                        which output to register (default 0)
+  --ref REF             assets.json: reference asset id (repeatable)
+  --era ERA             world: era the asset is valid in (repeatable; * = all)
+  --subject SUBJECT     world: entity id shown in the asset (repeatable)
+  --depends DEPENDS     world: asset id this one was made from (repeatable)
+  --kind KIND           world: asset kind (default image, or clip for videos)
+  --verified            world: a person has checked the asset
+  --unpacked UNPACKED   fx-shot: folder written by `mv handoff unpack` (default <packet>/unpacked)
+  --mask-prefix MASK_PREFIX
+                        fx-shot: put this before the mask ids
+  --result RESULT.json  override result.json path
+  --replace             replace an existing entry
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "packet", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--assets-json"], "dest": "assets_json", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--world"], "dest": "world", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--fx-shot"], "dest": "fx_shot", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--id"], "dest": "asset_id", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--dest"], "dest": "dest", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--project-dir"], "dest": "project_dir", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--output-index"], "dest": "output_index", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--ref"], "dest": "ref", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--era"], "dest": "era", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--subject"], "dest": "subject", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--depends"], "dest": "depends", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--kind"], "dest": "kind", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--verified"], "dest": "verified", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--unpacked"], "dest": "unpacked", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--mask-prefix"], "dest": "mask_prefix", "action": "_StoreAction", "nargs": null, "const": null, "default": "", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--result"], "dest": "result", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "RESULT.json"}
+{"options": ["--replace"], "dest": "replace", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv inspect
 usage: mv inspect [-h] {cuts,init,check,demo,recall} ...
 

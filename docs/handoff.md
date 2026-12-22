@@ -42,6 +42,7 @@ uv run mv handoff check 元の絵.png 届いた絵.png --region 390,555,870,700 
 - **型**: `contracts/` の外（`image-job/0.1`・`image-job-request/0.1`・`image-job-result/0.1`）。
   - `request.json` には手元の絶対パスを入れない（ローカル元絵パスは `packet_local.json` に分離し、`request_sha256` がフォルダ移動に左右されないようにする）。
   - 入力 PNG はすべての仕事種別で画素データだけ書き直し、元画像の `tEXt` 等のメタデータを外へ出さない。
+  - `packet_local.json` には、依頼と元絵の場所を束からの相対パスと絶対パスの両方で書く。フォルダーごと移しても束だけ移しても、中身（sha256）の合う元絵を探して検査できる。絶対パスだけの前の形も読める。
   - `expected` フィールドは依頼の記録用メタであり、現在の実装では自動合否判定には使わない。
 - **3 つの口と検査への接続**:
   1. `uv run mv handoff request JOB.json [--out DIR]` — 依頼の束（`request.json` と `inputs/` の PNG・白黒マスク PNG）だけを書く。送信はしない。
@@ -49,17 +50,18 @@ uv run mv handoff check 元の絵.png 届いた絵.png --region 390,555,870,700 
      - 同じ束への `request`・`run`・`take` の同時実行は止めます。処理が終わってから再実行するか、別の `--out` を指定してください。
      - 手作業で渡す場合は、現在の `request.json` と、そこに記載された `inputs/` の画像だけを選んでください。`packet_local.json` や `history/` には手元のパスや過去の依頼が含まれます。
   2. `uv run mv handoff run JOB.json --adapter ADAPTER.json [--allow-send] [--force]` — 束を書き、同じ `request_sha256` かつ同じアダプタ設定（`x_adapter_tool`）の控え（`ok`・`blocked`）が既にあれば黙って送り直さず控えを返す（再実行は `--force`）。`--force` や別アダプタで再実行する前には、前回の `result.json`・`outputs/`・`adapter.log`・`response_raw.json` を `history/run_NNN/` へ自動退避し、seed 無しで消えた絵を失わないようにする。
+     - 送信の途中で止まった依頼は、束の `pending.json` を見て扱う。受け付け済みなら同じコマンドで続きを待ち、受け付けられたか分からなければ送らない。作り直すときは `--force`（[外部 API の予算・台帳・再試行](external-api.md)）。
      - `timeout_s` は正の有限な秒数です（既定 660 秒）。制限時間を超えた場合はアダプタとその子プロセスの停止を試みます。`PROCESS_TIMEOUT` が出たら `adapter.log` と出力を確認してください。外部サービス側の処理が取り消されたかは、再送前に送信先で確認してください。
   3. `uv run mv handoff take JOB.json --from DIR_OR_IMG [--tool manual] [--model ID]` — アプリや手作業で作った画像を取り込み、元のメタデータ（C2PA / SynthID）を保ったまま `result.json` に整える（既存結果があれば `history/run_NNN/` へ退避）。
   - 検査への接続: `uv run mv handoff check --job PACKET_OR_JOB [--restore OUT.png]` — 束から元絵（sha256 を依頼時と照合し、EXIF 向きがある画像は正立化して比較）・`regions`・切り出し枠を読み、切り出して送った絵は元絵へ貼り戻してから第 1 節と同じ検査と範囲外の復元を行う。マスク画像のみを指定した（`regions` の無い）依頼を検査するときは `--region X0,Y0,X1,Y1` の指定が要る。
 - **大きい絵・透過・制約の扱い（`kind: "edit"`）**:
-  - 送信前の手元検証: 空でない `prompt`、元絵 512×512 以上・2048×2048 以下・縦横比 8:1 以下、同サイズの PNG マスク、白画素（>127）1 画素以上を要求する。
-  - 元絵が 2048 px を超える（例: 4096² のテクスチャ）ときは、`regions` のまわりを公式縦横比に合う枠（1024²・2048² 等）に自動切り出しして送り、`check --job` で拡縮なしに元の座標へ貼り戻す。
+  - 送信前の手元検証: 空でない `prompt`、元絵 512×512 以上・2K の枠以下・縦横比 8:1 以下、同サイズの PNG マスク、白画素（>127）1 画素以上を要求する。公式文書は上限を「2K のパッチの枠」とだけ書いているので、2K の出力寸法の表（2048×2048・2720×1530・1024×4096 など）がどれも収まる 32 px 角 4,096 枚を上限にしている（この数値は表からの推定）。
+  - 元絵が 2048 px を超える（例: 4096² のテクスチャ）ときは、`regions` のまわりを公式縦横比に合う枠（1024²・2048² 等）に自動切り出しして送り、`check --job` で拡縮なしに元の座標へ貼り戻す。枠に収まる元絵（2720×1530 など）を切り出さずに丸ごと送るときは `settings.crop: "never"` を指定する。
   - 元絵に透過があるときは既定背景色（`[128, 128, 128]`）の上に合成した不透明 PNG を送り、`check --job --restore` では**範囲外の RGBA 4 チャンネルを元絵から 1 ビットも変えずそのまま写す**（限界: 範囲内の半透明画素は不透明送信の制約上、背景色と混ざった RGB になる。また、範囲の中で元絵が完全に透明だった画素は復元時に元のアルファ 0 へ戻すため、範囲内に描かれた絵は表示上見えない）。
 - **付属アダプタ（標準ライブラリのみ、依存追加なし）**:
   - `scripts/image_standin.py`（代役・無送信、`sends_data: false`）: テストと手元の確認用。
   - `scripts/image_gemini.py`（Gemini Nano Banana 3・送信あり、`sends_data: true`）: 環境変数 `GEMINI_API_KEY` のみから鍵を読み、鍵を付ける接続先を `https://generativelanguage.googleapis.com` のみに限定し `@` / `\` を含む URL や 3xx 転送を拒否する。HTTP 200 の返答は解析前に `<packet>/response_raw.json` へ保存し、異常時は生返答を保持、正常時は base64 を除いた構造控えに置き換える。Interactions API（v1beta）へ PNG 指定・既定 `store: false` で送る。`edit` は公式 `annotations`（`base_image` / `mask`）と切り出しサイズに応じた `image_size`（1K/2K）を付与、`upscale` はテキスト・`aspect_ratio` なしで既定 `2K`、`layers`・`cutout`・`depth`・`normal` は入力比に最も近い公式縦横比と既定 `2K`（`layers`・`depth`・`normal` は既定 `thinking_level: "high"`）。HTTP 4xx/5xx は常に `failed` とし、API が内容拒否を明示したときのみ `status: "blocked"` を記録する。料金は書かずトークン数と秒だけを残す。
-  - `scripts/image_gemini_batch.py`（Gemini Batch API・送信あり、`generateContent` batch）: 複数の `mv handoff request` パケットをまとめて非同期投入（`submit`）・状態確認（`status`）・各パケットへの `image-job-result/0.1` 回収（`collect`）・中止（`cancel`）を行う補助スクリプト。`submit` / `cancel` は `--allow-send` 必須（`--dry-run` は無送信）。18 MiB 以下は inline、超過時または `--mode file` は JSONL の File API 再開可能アップロードを使い、すべての通信先を `https://generativelanguage.googleapis.com` に限定・3xx 転送を拒否する。既存の `ok` / `blocked` パケットはスキップし、回収時の上書き前は `history/run_NNN/` へ退避する。バッチでの `edit` は元絵とマスクを別画像として送り、回収後に `mv handoff check --job --restore` で範囲外を復元する。ハードマスクを `annotations` で指定する編集と超解像には `scripts/image_gemini.py` を使う。SVG 出力の接続は Orpheus に SVG レンダラが無いため対象外。
+  - `scripts/image_gemini_batch.py`（Gemini Batch API・送信あり、`generateContent` batch）: 複数の `mv handoff request` パケットをまとめて非同期投入（`submit`）・状態確認（`status`）・各パケットへの `image-job-result/0.1` 回収（`collect`）・中止（`cancel`）を行う補助スクリプト。`submit` / `cancel` は `--allow-send` 必須（`--dry-run` は無送信）。18 MiB 以下は inline、超過時または `--mode file` は JSONL の File API 再開可能アップロードを使い、すべての通信先を `https://generativelanguage.googleapis.com` に限定・3xx 転送を拒否する。既存の `ok` / `blocked` パケットはスキップし、回収時の上書き前は `history/run_NNN/` へ退避する。バッチでの `edit` は元絵とマスクを別画像として送り、回収後に `mv handoff check --job --restore` で範囲外を復元する。超解像は 4K まで送れる（8K は `scripts/image_gemini.py`）。`--mask-mode structured` を付けると、マスクを文章でなく公式の `imageMetadata.referenceType` で渡す（既定は従来の文章。実 API は未確認）。`collect --wait 秒` で終わるまで待って回収できる。SVG 出力の接続は Orpheus に SVG レンダラが無いため対象外。
     - 既定モデルは `gemini-nano-banana-3`。Google の Batch API ガイドでも画像生成に使われている。`--model` で別の対応モデルを指定する場合、旧 `gemini-3-pro-image-preview` は 2026-06-25 に提供が終了している。[Google の Batch API ガイド](https://aistudio.google.com/docs/batch-api)・[モデルの提供終了日](https://aistudio.google.com/docs/deprecations)
 
     - 送信ごとに新しい `--state` ファイル名を指定する。通信が途切れて `SUBMITTING` のままなら、再送する前に記録された `display_name` で Google 側の受付状況を確認する。バッチ ID が記録されていれば、同じファイルで `status`・`collect` を再実行できる。
@@ -84,10 +86,45 @@ uv run mv handoff unpack PACKET_OR_JOB [--out DIR] [--alpha-threshold 16] [--hol
   - 64 px 刻みの丸め等で縦横比が元絵とずれた出力を、元絵の比率を目標に偶数寸法にそろえた `upscaled_aligned.png` と、中央部を出力の原寸で切り出した比較画像（`upscale_preview.png`）を書き出す。EXIF の向きと透過を反映し、比率補正が不要なら拡縮しない。
   - 計測値: 倍率（`scale_x` / `scale_y`）、縦横比誤差（`aspect_error_fraction`）、`fx` 1% 互換判定、元解像度へ面積平均（`BOX`）で縮め戻したときの元絵との差（`mae` / `median` / `p95` / `p99` / `max`）と位置ずれ（`best_shift_px`）。
 - **`depth`**:
-  - Turbo / レインボー色符号化 RGB またはグレースケールの深度マップを `base` 寸法の 16 bit グレースケール PNG（`depth_16bit.png`、手前 = 白 = 65535、`fx` の `assets.depth` へそのまま渡せる）へ復号し、比較画像（`depth_preview.png`）を書き出す。
-  - 計測値: 検出された符号化種別（`turbo_rgb` / `grayscale`）、Turbo 曲線からの残差と復号困難画素割合（`undecodable_fraction`）、深度値域（`min` / `p02` / `p50` / `p98` / `max` / `span_p02_p98`）。
+  - 色で塗った RGB またはグレースケールの深度マップを `base` 寸法の 16 bit グレースケール PNG（`depth_16bit.png`、手前 = 白 = 65535、`fx` の `assets.depth` へそのまま渡せる）へ復号し、比較画像（`depth_preview.png`）を書き出す。
+  - カラーマップは既定で Turbo（手前が赤）。`--depth-colormap turbo|viridis|plasma|jet|metric-rainbow` か、依頼の `settings.depth_colormap` で選ぶ（依頼に書くと、付属アダプタの既定の指示文もその色を頼む）。`metric-rainbow` は公式文書の距離の色（0 m 黒 → 赤 → 黄 → 緑 → 青 → 無限遠 白）。濃い側が手前の絵は `--depth-near low`。
+  - 選んだ曲線と色が合わないときは `warnings` に、近いカラーマップか「どれとも合わない」を書く。`colormap_fit_rgb` は各曲線からの色の距離の平均。別のカラーマップへ自動では切り替えない。
+  - 計測値: 符号化種別（`turbo_rgb`・`viridis_rgb`・`grayscale` など）、選んだ曲線からの残差と復号困難画素割合（`undecodable_fraction`）、深度値域（`min` / `p02` / `p50` / `p98` / `max` / `span_p02_p98`）。
 - **`normal`**:
   - カメラ空間法線マップ（`[-1, 1] → [0, 255]`）の単位ベクトル長（`mean` / `p05` / `p50` / `p95` / `within_015_fraction`）と `z > 0` 割合を計測し、再正規化した `base` 寸法の `normal_unit.png` と簡易 Lambertian 陰影の確認画像（`normal_preview.png`）を書き出す。
+
+## 4. 動画の依頼の束（`video-job`）
+
+画像と同じ `request` / `run` / `take` で、生成動画の依頼と結果を受け渡す。
+
+```json
+{"schema_version": "video-job/0.1", "prompt": "Locked camera, subtle wind.",
+ "inputs": [{"role": "start_frame", "path": "start.png"}],
+ "settings": {"duration_s": 5, "resolution": "1080p", "aspect_ratio": "16:9"}}
+```
+
+- 入力の役割は `start_frame`・`end_frame`（各 1 枚まで）・`reference`。画素だけの PNG に書き直し、透過は灰色の上に重ねて送る。
+- 結果は `video-job-result/0.2`。動画の sha256・バイト数に加えて、ffprobe で読んだ大きさ・fps・コマ数・尺・音の有無（`media`）を残す。
+  依頼の設定と違う所は、要約の `differences` に並べる（合否は決めない）。
+- アダプタは `scripts/video_gemini_omni.py`（送信あり。[設定の範囲](video-gemini-omni.md)）と、手元の確認用の `scripts/video_standin.py`
+  （ffmpeg で静止画から作る。送信なし）。生成が長いときは、アダプタの設定の `timeout_s` を延ばす。時間切れでも、受け付け済みなら
+  次の実行で続きを取る。
+- `check --job` と `unpack` は画像の束だけ。動画の検品は [`mv inspect`](inspect.md)。
+
+## 5. 次の工程へ登録する（`register`）
+
+```sh
+uv run mv handoff register PACKET --assets-json assets.json --id hero --dest stills/hero.png      # contracts の assets.json
+uv run mv handoff register PACKET --world world.json --id night --era before --subject lamp       # mv story propose の入力
+uv run mv handoff register PACKET --fx-shot shot.json                                             # fx ショットの assets
+```
+
+- 出力を写して 1 件足すだけ。同じ id・同じ枠・同じ置き場所に別の物があれば、`--replace` か `--dest` を付けるまで変えない。
+- `--world`: 画像は `image`、動画は `clip`。特徴（`features`）は空、確認済み（`verified`）は `--verified` を付けたときだけ。差し替えると、前の絵の
+  特徴と確認の記録は消える。採用は `mv story propose` と `review` で行う。
+- `--fx-shot`: 先に `mv handoff unpack` を済ませる。`layers` は `background` とマスク、`cutout` はマスク、`depth` は `depth`、`upscale` と
+  `generate` は `base` に入る。`background` には `fx-shot/0.4` 以上が要る。深度の領域など、既にある設定は残す。描き方（`layers` など）は足さない。
+  `edit` の結果は、`check --job --restore` で範囲の外を戻した絵を自分で指定する。
 
 ## 確かめたこと
 
@@ -98,6 +135,7 @@ uv run mv handoff unpack PACKET_OR_JOB [--out DIR] [--alpha-threshold 16] [--hol
   4096²・4096×1024 の切り出しと貼り戻し、透過元絵の `--restore` における範囲外 RGBA の完全保持、入力 PNG の `tEXt` 除去、`request.json` の絶対パス非混入、
   `sends_data: true` の `--allow-send` 必須ガード、アダプタ別キャッシュ（`ok`/`blocked`）と `history/run_NNN/` 退避、元絵 sha256 変更検知、
   許可外ホスト `uri`・3xx リダイレクト拒否、マスク編集 `annotations`、`upscale` 制約を確かめた（**`mv.handoff.check --job` の実素材での通し検証は未確認で、実制作検証済みの範囲外**）。
+- 2026-12-22 に、合成素材と偽の応答で、5 つのカラーマップの復号（`viridis`・`plasma`・`jet` は OpenCV の表と一致、距離の色は公式文書の表の 6 点と 2% 以内）、束の移動、途中の送信の再開、動画の束、登録を確かめた。実 API と実制作では未確認。
 - 2026-12-10 に、`scripts/image_gemini.py`（`gemini-nano-banana-3`）で 6 種・計 7 回の実 API 送信と `check --job --restore`・`unpack`・`fx-shot/0.4` 接続を単発計測した（[効果の記録](evaluations.md) `eval.external_image.nb3_trial.2026-12-10`）。
 - 2026-12-12 に、リポジトリ外の長尺 MV 1 作品（4:40・80 カット）の制作で、`mv handoff run` + `scripts/image_gemini.py`（`kind: "generate"`、複数設定画参照、16:9・2K・`thinking_level: "high"`）を 38 パケット・39 実行（`--force` による `history/run_NNN/` 退避 1 回を含む）実 API へ投入し、38/38 パケットが `ok`（失敗 0）で 2K PNG を返却した。所要時間は最小 34.2 秒・中央値 61.5 秒・最大 102.5 秒、総トークン数は最小 8,290・中央値 12,339・最大 16,304（[効果の記録](evaluations.md) `eval.external_image.nb3_full_mv.2026-12-12`、運用レシピは [docs/recipes/external-video-nb3-gemini.md](recipes/external-video-nb3-gemini.md)）。この実制作確認は `kind: "generate"` の範囲に限り、`edit`・`layers`・`upscale`・`take`・`check --job`・Batch API の長尺通し確認は含まない。
 - 2026-11-17 に、リポジトリ外の 2 作目の VRM のダンスの台本（表情の差分の絵を検査して範囲の外を戻す台本。OpenCV）と、届いた 2 枚（微笑み・閉じ目。
