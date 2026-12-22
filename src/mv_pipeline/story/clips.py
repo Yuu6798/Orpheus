@@ -8,7 +8,7 @@ import math
 from fractions import Fraction
 from pathlib import Path
 
-from ..io import PipelineError
+from ..io import PipelineError, sha256
 from ..validate import require
 from .common import fields, integer
 
@@ -301,7 +301,17 @@ def read_frame(path, media, index):
 
 
 def stage(ledger_file, row, media, fps, folder, name, *, draft):
-    """使う動画を folder に置き、相対名を返す。元の動画をそのまま使えるときは None。"""
+    """使う動画を folder に置き、相対名を返す。元の動画をそのまま使えるときは None。
+
+    作ったファイルには範囲・速さ・繰り返しが入っている。row の prepared がある動画に、読む側は同じ指定を重ねない。
+    """
+    made = _make(ledger_file, row, media, fps, folder, name, draft)
+    if made:
+        row["prepared"] = {"sha256": sha256(folder / made), "fps": fps, "frames": row["drawn_frames"], "size": media["size"]}
+    return made
+
+
+def _make(ledger_file, row, media, fps, folder, name, draft):
     if row["mode"] == "still":
         still_frame(ledger_file, media, row["start"], folder / f"{name}.png")
         return f"{name}.png"

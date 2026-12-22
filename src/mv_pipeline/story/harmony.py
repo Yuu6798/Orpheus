@@ -212,26 +212,48 @@ def _overlap(a, b, rows, fps):
     return sum(max(0.0, min(b, r["end_s"] * fps) - max(a, r["start_s"] * fps)) for r in rows)
 
 
+def _covered(part, rows, name, fps):
+    """名前の付いた範囲が区間に占める割合。重なった範囲を二重に数えない。"""
+    a, b = part["start"], part["end"]
+    spans = sorted((max(a, r["start_s"] * fps), min(b, r["end_s"] * fps)) for r in rows if name is None or name in (r.get("section"), r.get("name")))
+    done, total = a, 0.0
+    for start, end in spans:
+        total += max(0.0, end - max(start, done))
+        done = max(done, end)
+    return total / (b - a)
+
+
 def _human(sections, labels, lines, fps):
     """人が書いた範囲の名前。区間に十分に重なるものだけ。labels は歌詞の section より優先する。"""
     result = {}
     # Lyric lines leave gaps between words, so a sung section is covered less than a labelled range.
     for source, rows, field, least in (("lyrics", lines, "section", 0.25), ("labels", labels, "name", 0.5)):
         for index, part in enumerate(sections):
-            totals: dict[str, float] = {}
-            for row in rows:
-                if row.get(field):
-                    share = _overlap(part["start"], part["end"], [row], fps)
-                    totals[row[field]] = totals.get(row[field], 0) + share
+            totals = {name: _covered(part, rows, name, fps) for name in dict.fromkeys(r[field] for r in rows if r.get(field))}
             best = max(totals, key=lambda k: totals[k], default=None)
-            share = totals[best] / (part["end"] - part["start"]) if best is not None else 0
+            share = totals[best] if best is not None else 0
             if share >= least:
                 result[index] = {"name": best, "source": source, "overlap": round(share, 4)}
     return result
 
 
-def name_sections(sections, bins, fps, lines=(), labels=()):
-    """反復・音量・位置・歌の有無だけから名前の候補を付ける。決め手が無い区間は None。"""
+def unplaced(sections, result, labels, lines, fps):
+    """人が書いたのに、どの区間の名前にも使わなかったもの。推定の切れ目と合わない指定を黙って落とさない。"""
+    lost = []
+    for source, rows, field in (("lyrics", lines or (), "section"), ("labels", labels, "name")):
+        for row in rows:
+            name = row.get(field)
+            touching = [r for s, r in zip(sections, result, strict=True) if _overlap(s["start"], s["end"], [row], fps) > 0]
+            if name and not any(r["source"] != "estimated" and r["name"] == name for r in touching):
+                lost.append({"source": source, "name": name, "start_s": row["start_s"], "end_s": row["end_s"]})
+    return lost
+
+
+def name_sections(sections, bins, fps, lines=None, labels=()):
+    """反復・音量・位置・歌の有無だけから名前の候補を付ける。決め手が無い区間は None。
+
+    lines の None は歌の有無が分からないこと、空の一覧は歌が無いこと。
+    """
     family = []
     for index, part in enumerate(sections):
         family.append(family[part["repeat_of"]] if part.get("repeat_of") is not None else index)
@@ -240,7 +262,7 @@ def name_sections(sections, bins, fps, lines=(), labels=()):
     ]
     spread = max(levels) - min(levels) if levels else 0
     loud = [(v - min(levels)) / spread if spread > 1 else 0.5 for v in levels]
-    sung = [_overlap(s["start"], s["end"], lines, fps) / (s["end"] - s["start"]) for s in sections] if lines else None
+    sung = [_covered(s, lines, None, fps) for s in sections] if lines is not None else None
     count = {f: family.count(f) for f in set(family)}
     strength = {f: float(np.mean([loud[i] for i in range(len(family)) if family[i] == f])) for f in count}
     last, total = len(sections) - 1, sections[-1]["end"] if sections else 0
@@ -257,7 +279,7 @@ def name_sections(sections, bins, fps, lines=(), labels=()):
         gap = chorus_score(ranked[0]) - chorus_score(ranked[1])
         chorus = ranked[0] if gap >= 0.1 else None
     letters = {f: _letter(n) for n, f in enumerate(dict.fromkeys(family))}
-    human = _human(sections, labels, lines, fps)
+    human = _human(sections, labels, lines or (), fps)
     first_chorus = family.index(chorus) if chorus is not None else None
     result = []
     for i, part in enumerate(sections):
@@ -293,7 +315,7 @@ def _letter(number):
 
 def _rows(path, field, name, seconds):
     if path is None:
-        return []
+        return None
     data = load(path)
     rows = data.get(field)
     require(isinstance(rows, list), f"{path}: {field} の配列が必要です")
@@ -327,6 +349,7 @@ def analyze(audio, analysis_path, out, *, lyrics=None, labels=None):
     seconds = float(Fraction(record["samples"], record["rate"]))
     measured = record.get("structure") or structure.measure(mono, rate, fps, total)
     lines, named = _rows(lyrics, "lines", "section", seconds), _rows(labels, "labels", "name", seconds)
+    named = named or []
     bins = measured["bins"]
     frames = np.array([r["frame"] for r in bins])
     edges = np.r_[np.rint(frames * rate / fps).astype(int), len(mono)]
@@ -334,6 +357,8 @@ def analyze(audio, analysis_path, out, *, lyrics=None, labels=None):
     clear = np.array([r["level_db"] >= SILENT_DB and r["flatness"] <= NOISY and any(r["chroma"]) for r in bins])
     bass = _bass(mono, rate, (edges[:-1] + edges[1:]) // 2)
     areas, changes = keys(chroma, clear, frames, total, measured["steps_hz"])
+    parts = name_sections(measured["sections"], bins, fps, lines, named)
+    lost = unplaced(measured["sections"], parts, named, lines, fps)
     data = {
         "schema": SCHEMA,
         "estimated": True,
@@ -345,7 +370,8 @@ def analyze(audio, analysis_path, out, *, lyrics=None, labels=None):
         "keys": areas,
         "key_changes": changes,
         "chords": chords(chroma, clear, bass, frames, total),
-        "sections": name_sections(measured["sections"], bins, fps, lines, named),
+        "sections": parts,
+        "unplaced_names": lost,
         "note": "すべて音からの推定です。name は source が labels / lyrics のときだけ人の指定で、数値は確率ではありません。",
     }
     write_new(out, seal(data))
@@ -359,4 +385,5 @@ def analyze(audio, analysis_path, out, *, lyrics=None, labels=None):
         "sevenths": sum("7" in r["quality"] for r in used),
         "inversions": sum(r["inversion"] is not None for r in used),
         "sections": [{k: r[k] for k in ("start", "end", "letter", "name", "source")} for r in data["sections"]],
+        "unplaced_names": lost,
     }
