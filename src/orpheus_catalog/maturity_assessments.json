@@ -189,7 +189,8 @@
       "evidence": [
         {"path": "docs/recipes/image-to-stage.md", "section": "実素材での確認", "summary": "3 枚の背景と 2 体のモデルで 111.2 秒。全コマの表示時刻・動き・再投影と、実際の部屋の絵を照合。"}
       ],
-      "limitations": ["同じ基準画像の単一投影が対象。異なる背景、動画、重なり、深度変形、衣装や手足の形の評価は含めない。"],
+      "limitations": ["同じ基準画像の単一投影が対象。異なる背景、動画、重なり、深度変形、衣装や手足の形の評価は含めない。",
+      "--allow（重なり・別の画像・動画・深度の視差の縮小）と --bake-shake、回転の roll への変換は、合成素材で model3d の投影と照合しただけ。"],
       "promotion_criteria": ["対応する版と環境、画素の原点、端数 fps と切替時刻の丸め、互換性と移行手順を固定して別環境でも照合する。"]
     },
     {
@@ -399,7 +400,8 @@
         {"path": "docs/inspect.md", "section": "実素材での確かめ（2026-11-07）", "summary": "生成 AI の実動画 2 本を 10 秒・240 コマの dance render に通して technical_pass。検品・修正計画と出力位置の関係を確認。"},
         {"path": "docs/dance.md", "section": "実素材確認（2026-11-27）", "summary": "2026-11-27、実プロジェクト由来の 6 秒部分描画と、4 秒版の全尺・原寸描画で dance.mp4・timeline.json・manifest.json・technical_pass=true を確認。通し試聴は未実施。"}
       ],
-      "limitations": ["1つの縦型編集。衣装や姿勢の連続性と揺れの検査は未実施。"],
+      "limitations": ["1つの縦型編集。衣装や姿勢の連続性と揺れの検査は未実施。",
+      "後から足した選択（--format・--encoder・--color、--jobs・--reuse-shots、look.color）は合成素材だけで確かめ、実制作検証済みの範囲に含めない。"],
       "promotion_criteria": ["入力形式、映像の範囲、再利用と出力の互換性を固定する。"]
     },
     {
@@ -4446,6 +4448,66 @@
     },
     {
       "ids": [
+        "mv.fx.encoders"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windows で合成素材だけを使い、書いたファイルを復号して値を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "同梱の FFmpeg の形式と、AMD の内蔵 GPU の符号化だけを実際に動かして確かめた。",
+      "scope": "形式ごとの小さな絵の符号化と、ハードウェアの符号化が使えるかの報告。",
+      "evidence": [
+        {
+          "path": "docs/fx-options.md",
+          "section": "書き出しの形式",
+          "summary": "一覧の形式を符号化・復号し、画素の形と色のタグを照合。amf は h264・hevc・av1 で動作を確認。"
+        },
+        {
+          "path": "tests/test_encode_formats.py",
+          "section": "test_wrong_combinations_and_missing_hardware_stop_with_a_reason",
+          "summary": "色の変換を式と照合し、使えないハードウェアを名指したときに理由つきで止まることを確認。"
+        }
+      ],
+      "limitations": [
+        "nvenc・qsv・videotoolbox は実機で動かしていない（使えない PC でのエラーだけを確認）。",
+        "HDR の入れ物は、対応した表示装置での見え方を確かめていない。"
+      ],
+      "promotion_criteria": [
+        "ほかの種類のハードウェアと、HDR の表示装置・配信先・編集ソフトで、書いたファイルの再生と色を確かめる。"
+      ]
+    },
+    {
+      "ids": [
+        "mv.fx.mix"
+      ],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-22",
+      "review_basis": "Windows で合成素材だけを使い、書いたファイルを復号して値を照合。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "合成の正弦波と雑音で、時刻・音量・左右・ダッキング・大きさの測定値を照合した。実曲と声では使っていない。",
+      "scope": "音声の切り出し・音量の折れ線・フェード・EQ・圧縮・響き・ダッキング・LUFS と真のピークの上限で 1 本に混ぜる処理。",
+      "evidence": [
+        {
+          "path": "docs/fx-options.md",
+          "section": "音のミックス（`mv fx mix`）",
+          "summary": "処理の順番と、測った値の記録を記載。"
+        },
+        {
+          "path": "tests/test_fx_mix.py",
+          "section": "test_loudness_target_with_and_without_the_limiter",
+          "summary": "足し算の誤差 2e-6 未満、下げ幅の誤差 1% 以内、目標の LUFS との差 0.5 以内を合成の音で確認。"
+        }
+      ],
+      "limitations": [
+        "音の良し悪しは判定しない。響きは人工の応答で、実際の場所の再現ではない。",
+        "1 回の測定と同じ倍率で合わせるだけで、場面ごとの大きさの調整はしない。"
+      ],
+      "promotion_criteria": [
+        "実曲と声・環境音のミックスを試聴で確かめ、別の測定器で LUFS と真のピークを照合する。"
+      ]
+    },
+    {
+      "ids": [
         "mv.fx.compare"
       ],
       "maturity": "verified",
@@ -4613,7 +4675,8 @@
         "look の単独節には実制作フレーム比較が未確認と残る。dance.finish の look 実測と混ぜて、この fx 経路の全組合せ確認としない。",
         "camera.frame=source と layers/lights など未対応の組合せは仕様上拒否される。",
         "assets.background（fx-shot/0.4）・layers.planes[].image（fx-shot/0.5）・assets.normal と light.normal_strength（fx-shot/0.6）は合成素材での確認にとどまり、実制作検証済み範囲の外。",
-        "段階1の実行はリポジトリに保存されたPC側報告と本人判断が根拠。今回の監査で実素材を新規再実行したものではない。"
+        "段階1の実行はリポジトリに保存されたPC側報告と本人判断が根拠。今回の監査で実素材を新規再実行したものではない。",
+        "後から足した選択（--format・--encoder・--color、--jobs・--reuse-shots、fx-shot/0.7 の項目）は合成素材だけで確かめ、実制作検証済みの範囲に含めない。"
       ],
       "promotion_criteria": [
         "記載した保証範囲・入出力形式・版の互換性方針を正式に固定する。contracts/ への移動・変更が必要なら独立した明示的変更として扱う。",
@@ -4697,7 +4760,8 @@
         "バイト一致は同じ素材・設定・ライブラリ版（numpy 2.3.5・OpenCV 5.0.0・ffmpeg 6.1.1）での比較。",
         "burn・pulse・loop の動画・layers の planes・lights・深度のあるショットは、実作品の timeline で通していない（burn と hooks の particles.gather の現実装は実素材未確認）。",
         "hooks の部品の基準の高さ（ref_h。2026-11-21 に足した選択肢）は、実作品の timeline で通していない。煙と dot の灯は、制作の hooks の関数と合成の画の 20 通りでバイト単位で同じ。ほかの部品は合成の画で下見と見え方を比べただけ。",
-        "見た目の採否は人の判断で、technical_pass やバイト一致とは別。"
+        "見た目の採否は人の判断で、technical_pass やバイト一致とは別。",
+        "後から足した選択（--format・--encoder・--color、--jobs・--reuse-shots、fx-timeline/0.3 の項目）は合成素材だけで確かめ、実制作検証済みの範囲に含めない。"
       ],
       "promotion_criteria": [
         "記載した保証範囲・入出力形式・版の互換性方針を正式に固定する。contracts/ への移動・変更が必要なら独立した明示的変更として扱う。",
@@ -5163,7 +5227,8 @@
       ],
       "limitations": [
         "Remotion の連番・アルファつき動画のレイヤー・premultiplied・resize・tint と glow は、実作品で通していない。",
-        "バイト一致は同じ素材・設定・ライブラリ版での比較。字の置き場や顔との重なりの採否は人の判断で、ここでは数えていない。"
+        "バイト一致は同じ素材・設定・ライブラリ版での比較。字の置き場や顔との重なりの採否は人の判断で、ここでは数えていない。",
+        "後から足した選択（--format・--encoder・--color、--jobs・--reuse-shots、--transparent）は合成素材だけで確かめ、実制作検証済みの範囲に含めない。"
       ],
       "promotion_criteria": [
         "記載した保証範囲・入出力形式・版の互換性方針を正式に固定する。contracts/ への移動・変更が必要なら独立した明示的変更として扱う。",

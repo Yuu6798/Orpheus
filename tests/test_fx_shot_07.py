@@ -344,3 +344,36 @@ def test_icc_is_warned_about_by_default_and_converted_on_request(tmp_path):
     assert away.max() <= 5 and away.mean() < 1
     ignored = render.prepare(fxspec.parse_spec(spec_dict(schema_version="fx-shot/0.7", **plain, assets={"base": "lab.tif"}), tmp_path))
     assert any("ICC プロファイル" in w and "convert" in w for w in ignored.warnings)
+
+
+def test_the_examples_in_the_document_are_valid(tmp_path):
+    """docs/fx-options.md の JSON が、そのまま読める（素材だけ合成のものを置く）。"""
+    import re
+    from pathlib import Path
+
+    import jsonschema
+
+    from mv_pipeline.fx import mixdown, sequence
+    text = (Path(__file__).resolve().parents[1] / "docs" / "fx-options.md").read_text(encoding="utf-8")
+    look, clip, effects, mix = re.findall(r"```json\n(.+?)```", text, re.S)
+    make_scene(tmp_path)
+    (tmp_path / "looks").mkdir()
+    cube(tmp_path / "looks" / "film.cube", lambda c: c, size=2)
+    timeline = {"schema_version": "fx-timeline/0.3", "output": {"width": 320, "height": 180, "fps": 12}, "duration_s": 2, **json.loads("{" + look + "}"),
+                "shots": [{"spec": "spec.json", "start": 0}]}
+    (tmp_path / "spec.json").write_text(json.dumps(spec_dict()), encoding="utf-8")
+    assert len(sequence.parse_timeline(timeline, tmp_path).data["look"]["color"]) == 4
+    errors = jsonschema.Draft202012Validator(sequence.schema()).iter_errors({**timeline, **json.loads("{" + effects + "}")})
+    assert not list(errors)
+    mixdown.normalize(json.loads(mix))
+    assert not list(jsonschema.Draft202012Validator(mixdown.schema()).iter_errors(json.loads(mix)))
+    raw = json.loads(clip)
+    write_video(tmp_path / "clip.mp4", [np.full((90, 160, 3), 90, np.uint8)] * 12, (160, 90), 12, 12, 12)
+    write_video(tmp_path / "face_mask.mp4", [np.full((90, 160, 3), 200, np.uint8)] * 12, (160, 90), 12, 12, 12)
+    Image.new("RGBA", (160, 90), (255, 200, 80, 128)).save(tmp_path / "glow.png")
+    raw["output"] = {"width": 160, "height": 90, "fps": 12}
+    ctx = render.prepare(fxspec.parse_spec(raw, tmp_path))
+    try:
+        assert render.frame(ctx, 1.0, "both").shape == (90, 160, 3)
+    finally:
+        ctx.close()

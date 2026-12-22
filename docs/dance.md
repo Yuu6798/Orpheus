@@ -555,6 +555,9 @@ model3d が描き終えたコマ（`render.stage`・`render.title` などが書�
 
 ## run
 
+形式・ハードウェアの符号化・区間の並列（`--jobs`）・使い回し（`--reuse-shots`）と、look の LUT などの色の仕上げは、fx と共通の
+[追加の選択](fx-options.md)。書かなければ従来と同じ。
+
 ```
 <out>/                          既定は <spec のディレクトリ>/dance_runs/
 ├── <UTC run_id>/               spec.json manifest.json render.log dance.mp4 timeline.json

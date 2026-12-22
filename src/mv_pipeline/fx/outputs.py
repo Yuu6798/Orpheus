@@ -10,7 +10,6 @@ item の path にする（再利用のとき runs.reusable が一覧とコマを
 import json
 
 from .. import encode_formats
-from ..encode import write_video
 from ..io import PipelineError, sha256
 from . import probe
 
@@ -21,7 +20,8 @@ def write(run, name, frames, size, fps, crf, n_frames, audio=None, output=None):
     path = run.dir / f"{name}.mp4"
     if output is not None:
         path = output.target(path)
-    result = write_video(path, frames, size, fps, crf, n_frames, audio, run.log_path, output=output)
+    from . import render          # 書き出しは fx.render.write_video の 1 か所を通す（出力の金型のテストが、ここでコマと引数を集める）
+    result = render.write_video(path, frames, size, fps, crf, n_frames, audio, run.log_path, **({} if output is None else {"output": output}))
     if output is not None and output.name == "exr":
         listed, checks = _sequence(path, size, n_frames)
         item = {"path": listed.name, "folder": path.name, "sha256": sha256(listed)}

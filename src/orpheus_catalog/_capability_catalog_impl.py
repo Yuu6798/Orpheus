@@ -219,6 +219,17 @@ MV_COMMAND_OVERRIDES = {
         "summary": "基準の動画と描画済みの 4 通りの演出を一画面に並べた動画を作ります。",
         "aliases": ["4パターンの比較", "演出を見比べる", "基準動画と比較", "動画を比較", "動画の見比べ"],
     },
+    ("fx", "encoders"): {
+        "summary": "この PC の FFmpeg で、書き出しの形式（HEVC・AV1・ProRes・DNxHR・10 bit・HDR の入れ物・EXR）とハードウェアの符号化が使えるかを、小さな絵を実際に符号化して確かめます。",
+        "aliases": ["ハードウェアエンコード", "GPUで書き出し", "NVENC", "AMF", "QuickSync", "ProRes", "10bit", "HDR", "書き出しの形式", "使えるエンコーダー"],
+        "docs": "docs/fx-options.md",
+    },
+    ("fx", "mix"): {
+        "summary": "複数の音声を 1 本に混ぜます。音量の折れ線、ほかの音が鳴る間だけ下げるダッキング、EQ、圧縮、響き、LUFS への大きさ合わせができます。",
+        "aliases": ["音声ミックス", "音を混ぜる", "複数の音声を重ねる", "ダッキング", "BGMを下げる", "ラウドネス", "LUFS", "音量をそろえる", "音量キーフレーム",
+                    "イコライザー", "リミッター"],
+        "docs": "docs/fx-options.md",
+    },
     ("fx", "masks"): {
         "summary": "アルファ画像や多角形、GrabCut などの指定から切り抜き用のマスクを作ります。",
         "aliases": ["マスクを作る", "マスクを作成", "複数のマスク", "切り抜きマスク", "GrabCut", "白黒マスク"],
@@ -342,6 +353,8 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
                         "external_process_note": "参照動画など動画入力を読む場合に使う"},
     ("fx", "compare"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("fx", "clips"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("fx", "encoders"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("fx", "mix"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("fx", "legacy"): {
         "network": "recipe-defined", "external_process": "always", "tools": ["configured-renderer"],
         "network_note": "外部レンダラーの実装と設定次第",
