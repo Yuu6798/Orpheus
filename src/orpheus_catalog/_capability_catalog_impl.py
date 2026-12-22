@@ -127,6 +127,8 @@ MV_COMMAND_OVERRIDES = {
     ("fx", "demo"): {"aliases": ["FXのデモ素材"]},
     ("dance", "demo"): {"aliases": ["ダンスのデモ"]},
     ("gate", "demo"): {"aliases": ["gateのデモ"]},
+    ("gate", "detect"): {"aliases": ["外部の顔検出器をつなぐ", "検出結果を顔の枠に変換"]},
+    ("gate", "track"): {"aliases": ["枠を追跡", "動画の中の物を追う", "追跡して揺れを測る"]},
     ("gate", "faces"): {"aliases": ["顔の見切れ", "指定した枠が切れる", "背景の顔を残す"]},
     ("gate", "flashes"): {"aliases": ["完成動画の明滅を調べる", "全画面の明滅", "明滅を数える"]},
     ("inspect", "demo"): {"aliases": ["検品のデモ"]},
@@ -170,6 +172,26 @@ MV_COMMAND_OVERRIDES = {
     ("handoff", "unpack"): {
         "aliases": ["レイヤー分解の受け取り", "切り抜きの受け取り", "背景の板を作る", "透過マスクを展開"],
     },
+    ("audio", "beats"): {
+        "summary": "テンポや拍子が途中で変わる曲の拍を1つずつ追い、拍と小節の頭の時刻を推定します。",
+        "aliases": ["テンポが変わる曲", "可変テンポ", "変拍子", "3拍子", "テンポの揺れ", "演奏の拍を追う"],
+    },
+    ("audio", "compare"): {
+        "summary": "推定した拍・打点・区間・歌い出しを、人が付けた正解の時刻と比べ、一致した数とずれを出します。合否は決めません。",
+        "aliases": ["正解の時刻と比べる", "推定のずれを測る", "ラベルとの照合"],
+    },
+    ("audio", "drive"): {
+        "summary": "音の特徴量や打点から、どの設定の欄にも使える時刻と値の並びを作ります。",
+        "aliases": ["音で動かす値", "音に合わせた動きのキー", "駆動曲線", "オーディオリアクティブ"],
+    },
+    ("audio", "structure"): {
+        "summary": "曲の調・和音・区間の変わり目を推定します。区間にサビなどの名前は付けません。",
+        "aliases": ["曲の調", "キーの推定", "和音の推定", "曲の区間", "曲の構成"],
+    },
+    ("audio", "wav"): {
+        "summary": "圧縮音源や動画の音を、PCM の WAV に直します。",
+        "aliases": ["WAVに変換", "M4AをWAVに", "MP3をWAVに", "音源の形式を変える"],
+    },
     ("audio", "end"): {
         "summary": "音量が基準を超える最後の区間と、その後のデジタル無音の長さを測ります。",
         "aliases": ["音楽が終わる", "曲が終わる", "音の終わり", "末尾の無音", "曲の終端", "無音の長さ", "無音のしっぽ", "末尾の静寂", "曲の終わり",
@@ -177,7 +199,8 @@ MV_COMMAND_OVERRIDES = {
     },
     ("audio", "features"): {
         "summary": "各コマの低音・中音・高音の強さ、音量、音の立ち上がりを求めます。",
-        "aliases": ["低音の強さ", "ベースの強さ", "フレームごとの音量", "周波数帯ごとの音量", "音の特徴量", "音量の推移", "帯域別の音量"],
+        "aliases": ["低音の強さ", "ベースの強さ", "フレームごとの音量", "周波数帯ごとの音量", "音の特徴量", "音量の推移", "帯域別の音量",
+                    "低音と高音の変化", "声の高さの推移", "スペクトルの変化"],
     },
     ("audio", "grid"): {
         "summary": "一定のテンポを仮定し、拍と小節の頭が来る時刻や、実際の音とのずれを推定します。",
@@ -381,6 +404,9 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
     ("gate", "faces"): {"external_process": "opt-in", "tools": ["ffmpeg"],
                         "external_process_note": "動画のショットがあれば、枠を写すために動画を読む"},
     ("gate", "tail"): {"external_process": "always", "tools": ["ffmpeg", "ffprobe"]},
+    ("gate", "track"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("gate", "detect"): {"external_process": "always", "tools": ["ffmpeg", "configured-adapter"],
+                         "external_process_note": "利用者が -- の後に書いた検出器を起動する。検出器が送信するかは利用者が選んだプログラムによる"},
     ("sheet",): {"external_process": "opt-in", "tools": ["ffmpeg", "ffprobe"],
                  "external_process_note": "動画入力または並べた動画の出力で使う"},
     ("layer", "render"): {"external_process": "always", "tools": ["node", "remotion", "browser"]},
@@ -568,8 +594,8 @@ def _mv_extras(path: tuple[str, ...]) -> list[str]:
         return [] if len(path) == 1 or path[1] in {"recall", "init", "cuts"} else ["fx"]
     if top == "gate" and len(path) > 1 and path[1] in {"voice", "notes", "repeat"}:
         return ["analysis"]
-    if top == "gate" and len(path) > 1 and path[1] == "faces":
-        return ["fx"]           # fx の timeline の素材を読んで枠を写す
+    if top == "gate" and len(path) > 1 and path[1] in {"faces", "track", "detect"}:
+        return ["fx"]           # fx の timeline の素材・動画のコマを読む
     if top in {"overlay", "song"}:
         return ["fx"]
     return []
