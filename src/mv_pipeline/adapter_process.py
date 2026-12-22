@@ -4,6 +4,7 @@ from pathlib import Path
 
 from . import process
 from .io import PipelineError, process_timeout
+from .live_log import LiveLog
 
 
 def timeout_seconds(value) -> float:
@@ -15,11 +16,12 @@ def timeout_seconds(value) -> float:
 def run(args: list[str], timeout: float, log: Path, label: str):
     env = os.environ.copy()
     env.setdefault("PYTHONIOENCODING", "utf-8")
-    result, expired = process.capture(args, None, env, timeout_seconds(timeout))
+    live = LiveLog(log)
+    result, expired = process.capture(args, None, env, timeout_seconds(timeout), log=live)
     header = f"timeout after {timeout} s\n" if expired else ""
     log_error = None
     try:
-        log.write_text(header + result.stdout + result.stderr, encoding="utf-8")
+        live.finish(result.stdout + result.stderr, head=header)
     except OSError as error:
         if not expired:
             raise

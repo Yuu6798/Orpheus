@@ -108,7 +108,7 @@ def test_python_children_write_utf8_unless_the_user_chose_an_encoding(monkeypatc
     assert run(probe) == "utf-8:strict"
 
 
-@pytest.mark.parametrize("operation", ["mkdir", "write_text"])
+@pytest.mark.parametrize("operation", ["mkdir", "open"])
 def test_log_failure_does_not_mask_original_render_failure(tmp_path, monkeypatch, operation):
     log = tmp_path / "run" / "render.log"
 
@@ -131,7 +131,7 @@ def test_successful_process_still_reports_log_write_failure(tmp_path, monkeypatc
     def cannot_write(*args, **kwargs):
         raise failure
 
-    monkeypatch.setattr(Path, "write_text", cannot_write)
+    monkeypatch.setattr(Path, "open", cannot_write)
     with pytest.raises(OSError) as caught:
         run(command(stdout="render succeeded\n"), tmp_path / "render.log")
 
