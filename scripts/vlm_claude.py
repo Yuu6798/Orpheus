@@ -157,6 +157,8 @@ def review(client, request, packet, model, effort, size, say=print, errors=None,
             reply["error"] = f"拒否されました（{getattr(getattr(message, 'stop_details', None), 'category', None)}）"
         elif message.stop_reason == "max_tokens":
             reply["error"] = "出力が max_tokens で打ち切られました"
+        elif message.stop_reason not in ("end_turn", "stop_sequence"):      # 文脈の上限・スキーマに合わないなど。途中の答えを、全部見た結果にしない
+            reply["error"] = f"返答が最後まで終わっていません（stop_reason: {message.stop_reason}）"
         elif reply["text"] is None:
             reply["error"] = "返答に文章がありません"
         return reply

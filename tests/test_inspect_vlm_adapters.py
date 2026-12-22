@@ -198,6 +198,31 @@ def test_a_local_openai_style_server_is_used_only_on_this_machine(packet, server
         module.main([*base, "--base-url", "https://example.com/v1"])
 
 
+def test_a_failure_that_may_have_been_accepted_is_counted(packet, server, tmp_path, monkeypatch):
+    common, module = _load("vlm_common"), _load("vlm_gemini")
+    assert {s: common.refused(s) for s in (0, 400, 408, 429, 499, 500, 502, 503, 504, 529)} == {
+        400: "refused", 429: "refused", 503: "refused", 529: "refused", **{s: "unknown" for s in (0, 408, 499, 500, 502, 504)}}
+    assert not any(common.resend(s) for s in (0, 408, 499, 500, 504))
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    base = ["--request", str(packet), "--output", str(tmp_path / "r.json"), "--base-url", server.url, "--batch-size", "3"]
+    for reply, calls, reason in (((408, {}, {}), 1, "HTTP 408"), ((400, {}, {}), 0, "HTTP 400"),
+                                 ((200, {"Content-Length": "9999", "Connection": "close"}, {"id": "x"}), 1, "受け付けられたか分かりません")):   # 返答の途中で切れる
+        server.replies, server.requests[:] = [reply], []
+        assert module.main(base) == 1 and len(server.requests) == 1                                          # 落ちずに記録し、送り直さない
+        result = read_json(tmp_path / "r.json")
+        assert result["x_budget"]["calls"] == calls and reason in result["x_unreviewed"][0]["reason"]
+
+
+def test_without_usage_a_token_limit_stops_at_the_second_batch(packet, server, tmp_path):
+    module = _load("vlm_openai_compat")
+    server.replies = [(200, {}, {"choices": [{"finish_reason": "stop", "message": {"content": '{"findings": []}'}}]})]    # usage を返さない相手
+    base = ["--request", str(packet), "--output", str(tmp_path / "r.json"), "--model", "m", "--base-url", server.url, "--max-tokens", "100000"]
+    assert module.main(base) == 0 and len(server.requests) == 1
+    assert [("見込みが立たない" in u["reason"]) for u in read_json(tmp_path / "r.json")["x_unreviewed"]] == [True, True]
+    server.requests[:] = []
+    assert module.main([*base, "--tokens-per-call", "1000"]) == 0 and len(server.requests) == 3 and read_json(tmp_path / "r.json")["x_unreviewed"] == []
+
+
 def test_findings_the_adapter_cannot_read_are_kept_as_other_or_counted(packet, server, tmp_path):
     module = _load("vlm_openai_compat")
     ids = [item["id"] for item in read_json(packet)["frames"]]
@@ -244,7 +269,7 @@ class _Client:
 
     def __init__(self, *replies):
         self.replies, self.calls, self.beta = list(replies), [], self
-        self.messages = self
+        self.messages, self.stop_reason = self, "end_turn"
 
     def create(self, **kwargs):
         self.calls.append(kwargs)
@@ -252,7 +277,7 @@ class _Client:
         if isinstance(reply, Exception):
             raise reply
         block = type("Block", (), {"type": "text", "text": json.dumps({"findings": reply})})
-        return type("Message", (), {"content": [block], "stop_reason": "end_turn", "model": "served", "usage": None})
+        return type("Message", (), {"content": [block], "stop_reason": self.stop_reason, "model": "served", "usage": None})
 
 
 class _Status(Exception):
@@ -272,6 +297,13 @@ def test_claude_counts_its_own_retries_and_can_ask_for_pixels(packet):
     findings, unreviewed, log, _ = module.review(client, request, packet.parent, "claude-opus-5-5", "high", 3, lambda t: None, (_Status, KeyError), session, "pixels")
     assert findings[0]["box"] == [0.0, 0.0, 0.5, 1.0] and unreviewed == [] and waits[0] >= 3.0 and len(waits) == 1 and log[0]["calls"] == 2
     assert "画素" in client.calls[0]["system"] and client.calls[0]["fallbacks"] == "default" and client.calls[0]["model"] == "claude-opus-5-5"
+    session = module.common.Session("t", "claude-opus-5-5")                                            # 状態番号の分からない失敗は、受け付け不明として数える
+    _, unreviewed, _, _ = module.review(_Client(_Status(None, "1")), request, packet.parent, "claude-opus-5-5", "high", 3, lambda t: None, (_Status, KeyError), session)
+    assert len(unreviewed) == 3 and session.sent == 1 and session.budget.totals()["calls"] == 1
+    client = _Client([])
+    client.stop_reason = "schema_enforcement_failed"                                                  # 途中で終わった返答を、指摘なしにしない
+    _, unreviewed, _, _ = module.review(client, request, packet.parent, "claude-opus-5-6", "high", 3, lambda t: None, (_Status, KeyError))
+    assert len(unreviewed) == 3 and "schema_enforcement_failed" in unreviewed[0]["reason"]
     client = _Client([])
     module.review(client, request, packet.parent, "claude-haiku-5-5", "low", 3, lambda t: None, (_Status, KeyError))
     assert "fallbacks" not in client.calls[0] and "betas" not in client.calls[0] and "画素" not in client.calls[0]["system"]

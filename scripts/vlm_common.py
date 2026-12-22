@@ -8,6 +8,7 @@
 """
 import base64
 import hashlib
+import http.client
 import json
 import socket
 import sys
@@ -101,12 +102,15 @@ def counted(usage):
 
 
 def refused(status):
-    """HTTP の失敗の台帳での扱い: 4xx と 503・529 は断られた（数えない）、ほかの 5xx は受け付け不明（数える）。"""
-    return "refused" if status < 500 or status in (503, 529) else "unknown"
+    """HTTP の失敗の台帳での扱い: 断られた（数えない）か、受け付け不明（数える。408・499・503 以外の 5xx・状態番号が取れない 0）。
+
+    529 は Claude の overloaded_error。公式文書（API の errors と structured outputs の later-models）は、混み合いの一時的な失敗で、SDK も
+    自動で送り直すとし、スキーマの準備での 529 は「モデルが動く前」と書く。課金されないという明文は無いので、断られたとみなすのは推定。"""
+    return "refused" if status == 529 or ext.refused(status) else "unknown"
 
 
 def resend(status):
-    return ext.may_resend(status, paid=True) or status == 529            # 529 は Claude の「混み合い」（受け付け前に断る）
+    return ext.may_resend(status, paid=True) or status == 529            # 529 は Claude の「混み合い」（refused の説明）
 
 
 def cache_key(identity, content):
@@ -230,12 +234,15 @@ def post_json(url, payload, headers, timeout_s, secret=""):
             raw = response.read()
         return {"body": json.loads(raw.decode("utf-8"))}
     except urllib.error.HTTPError as error:
-        raw = error.read(20000)
+        try:
+            raw = error.read(20000)
+        except (OSError, http.client.HTTPException):
+            raw = b""                                # 断られたかは状態番号で分かる。文面の途中で切れても、それで決める
         text = raw.decode("utf-8", errors="replace")
         if secret:
             text = text.replace(secret, "***")
         return {"error": f"HTTP {error.code}: {text}"[:400], "state": refused(error.code), "resend": resend(error.code), "headers": error.headers, "raw": raw}
-    except (OSError, socket.timeout) as error:       # URLError・切断・時間切れ
+    except (OSError, socket.timeout, http.client.HTTPException) as error:       # URLError・切断・時間切れ・返答の途中の切断
         unsent = ext.never_sent(error)
         return {"error": f"{'接続できません' if unsent else '通信が切れました（受け付けられたか分かりません）'}: {getattr(error, 'reason', error)}"[:400],
                 "state": "refused" if unsent else "unknown", "resend": unsent}
