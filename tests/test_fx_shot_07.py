@@ -164,6 +164,24 @@ def test_video_base_takes_layers_lights_overlays_and_look(tmp_path):
     graded.close()
 
 
+def test_video_base_warns_about_times_that_do_not_line_up(tmp_path, monkeypatch):
+    from mv_pipeline.fx import clipread
+    clip(tmp_path / "base.mp4")
+    clip(tmp_path / "mask.mp4")
+    plain = {"camera": None, "layers": None, "lights": None}
+
+    def notes(video, mask=None):
+        masks = {} if mask is None else {"m": {"video": "mask.mp4", **mask}}
+        ctx = render.prepare(load(tmp_path, assets={"video": {"path": "base.mp4", **video}, "masks": masks}, **plain))
+        ctx.close()
+        return " / ".join(ctx.warnings)
+    assert "最後のコマのまま" in notes({}) and "0.92 秒から" in notes({})                       # 1 秒の動画で 2 秒のショット
+    assert notes({"loop": True}) == "" and notes({"speed": 0.5}) == ""
+    assert "mask" in notes({"speed": 0.5}, {}) and notes({"speed": 0.5}, {"fps": 6}) == ""     # 下地だけ遅いと、マスクがずれる
+    monkeypatch.setattr(clipread.VideoFrames, "steady", lambda self: False)
+    assert "可変フレームレート" in notes({"loop": True})
+
+
 def test_moving_masks_from_video_and_frames(tmp_path):
     folder = tmp_path / "matte"
     folder.mkdir()
@@ -230,6 +248,14 @@ def test_edge_zoom_keeps_the_view_inside_and_mirror_folds(tmp_path):
     assert not np.array_equal(mirrored, render.frame(render.prepare(load(tmp_path, camera=cam)), 2.0, "base"))
 
 
+def test_edge_zoom_holds_between_the_sampled_times_of_a_fast_shake(tmp_path):
+    shaken = {"shake": {"amp_px": 200, "rotate_deg": 4, "hz": 11}}
+    path = render.prepare(load(tmp_path, camera={**shaken, "edge": "zoom"})).path
+    corners = np.concatenate([path.corners(float(t))[0] for t in np.linspace(0, 2, 4001)])
+    assert (corners > -0.5 - 0.05).all() and (corners < np.array([159.5, 89.5]) + 0.05).all()         # 板の中（0.05 画素まで）
+    assert path.fit < 1.6 and path.out_of_bounds() is None
+
+
 def test_shake_is_a_function_of_time_and_seed(tmp_path):
     def jolts(**shake):
         path = render.prepare(load(tmp_path, camera={"shake": {"amp_px": 48, **shake}})).path
@@ -250,6 +276,13 @@ def test_defocus_blurs_only_away_from_the_focus():
     np.testing.assert_array_equal(out[:, 185:], noise[:, 185:])
     assert out[:, 10:60].std() < 0.4 * noise[:, 10:60].std()
     np.testing.assert_allclose(optics.defocus(np.full_like(noise, 0.3), depth, focus, 0, 200), 0.3, atol=1e-5)      # 明るさは変わらない
+
+
+def test_defocus_keeps_a_thin_far_object_from_going_black():
+    grey, depth = np.full((41, 400, 3), 0.5, np.float32), np.ones((41, 400), np.float32)
+    depth[20, 200] = 0                                     # 周りにピントの合った、1 画素だけの遠い所
+    focus = {"depth": [{"t": 0.0, "v": 1.0}], "range": 0.1, "max_px": 100.0, "shape": "disc"}
+    np.testing.assert_allclose(optics.defocus(grey, depth, focus, 0, 400), 0.5, atol=1e-4)
 
 
 def test_focus_needs_depth_and_renders_in_both_paths(tmp_path):

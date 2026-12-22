@@ -50,11 +50,12 @@ def defocus(image, depth, focus, t, width):
         return image
     out = image.copy()
     for step in range(1, int(np.ceil(float(level.max()))) + 1):
-        # この段の画: ぼけの小さい（ピントの合った）画素を除いて平均する
+        # この段の画: ぼけの小さい（ピントの合った）画素を除いて平均する。混ぜる相手がほとんど無い細い物は、足りない分を元の色で補う
         weight = np.clip(level - (step - 1.5), 0, 1)
         radius = limit * step / LEVELS
         spread = _blur(weight, radius, focus["shape"])
-        blurred = _blur(image * weight[..., None], radius, focus["shape"]) / np.maximum(spread, np.float32(1e-3))[..., None]
+        lack = np.maximum(np.float32(1e-3) - spread, 0)[..., None]
+        blurred = (_blur(image * weight[..., None], radius, focus["shape"]) + lack * image) / (spread[..., None] + lack)
         mix = np.clip(level - (step - 1), 0, 1)[..., None]
         out += (blurred - out) * mix
     return out
