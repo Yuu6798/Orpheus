@@ -60,6 +60,32 @@ def test_given_masks_find_a_loose_part_that_is_not_checked_without_a_cutout(walk
         assert any(i["role"] == "masks" and len(i["sha256"]) == 64 for i in result["run"]["inputs"])
 
 
+def _numbered(folder, names, truth):
+    folder.mkdir()
+    for name, mask in zip(names, truth):
+        Image.fromarray(mask.astype(np.uint8) * 255).save(folder / name)
+    return folder
+
+
+def test_mask_numbers_are_read_as_numbers_and_unclear_ones_are_refused(walk, tmp_path):
+    truth = [np.asarray(Image.open(p)) > 127 for p in sorted((walk / "truth").iterdir())]
+    count = len(truth)
+
+    def check(name, names, **spec):
+        folder = _numbered(tmp_path / name, names, truth)
+        return run.run(_config(walk, {"masks": {"path": str(folder), **spec}}, f"{name}.json"), tmp_path / f"out_{name}")
+    padded, plain = run.run(_config(walk, {"masks": "truth"}, "padded.json"), tmp_path / "out_padded"), check("plain", [f"{i}.png" for i in range(count)])
+    metrics = [(out / "metrics" / "walk.csv").read_bytes() for _, out in (padded, plain)]
+    assert metrics[0] == metrics[1]                                                    # 2.png の次は 10.png ではなく 3.png
+    assert check("one", [f"m_{i + 1}.png" for i in range(count)])[0]["clips"][0]["mask"]["used"]
+    for name, names, message in (("gap", [f"{i + (i > 5)}.png" for i in range(count)], "6 番"), ("words", [f"m{chr(97 + i // 26)}{chr(97 + i % 26)}.png" for i in range(count)], "番号"),
+                                 ("twice", ["1.png", "01.png", *(f"{i}.png" for i in range(2, count))], "2 枚"),
+                                 ("shots", [f"s{1 + i // 24}_{i % 24}.png" for i in range(count)], "番号"), ("late", [f"{i + 20}.png" for i in range(count)], "first")):
+        with pytest.raises(PipelineError, match=message):
+            check(name, names)
+    assert check("named", [f"{i + 20}.png" for i in range(count)], first=0)[0]["clips"][0]["mask"]["used"]      # 書いた first はそのまま使う
+
+
 def test_masks_that_do_not_fit_the_video_are_refused(walk, tmp_path):
     short = tmp_path / "short"
     short.mkdir()
