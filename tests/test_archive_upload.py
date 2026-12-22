@@ -95,13 +95,13 @@ class _Handler(BaseHTTPRequestHandler):
             assert first == len(session["data"]) and last - first + 1 == len(body) and total == session["size"]
             assert last + 1 == total or len(body) % CHUNK == 0
             session["data"] += body[:CHUNK] if fault == "short" else body
+        if len(session["data"]) == session["size"] and "file" not in session:
+            session["file"] = f"id{len(self.server.files)}"
+            self.server.files[session["file"]] = (session["name"], session["data"])
         if fault == "drop":                                    # 受け取ったが、返事の前に接続が切れる
             self.close_connection = True
             return self.connection.close()
         if len(session["data"]) == session["size"]:
-            if "file" not in session:
-                session["file"] = f"id{len(self.server.files)}"
-                self.server.files[session["file"]] = (session["name"], session["data"])
             return self._reply(200, b'{"id": "x"}')
         got = len(session["data"])
         return self._reply(308, headers=[("Range", f"bytes=0-{got - 1}")] if got else [])
@@ -191,6 +191,15 @@ def test_upload_goes_on_after_transient_failures(cloud, bundle, plan):
         p.name: sha256(p) for p in bundle.iterdir()}
     if ("session", 429) in plan:
         assert server.waits == [7.0]
+
+
+def test_a_finished_file_is_not_sent_twice_when_its_session_is_gone(cloud, bundle):
+    """最後の返事が届かず、問い合わせのときにはセッションも消えていた。同じ名前のファイルを 2 つ作らない。"""
+    server = cloud()
+    server.plan = [("chunk", "drop"), ("query", "expired")]
+    assert _upload(bundle)["status"] == "uploaded"
+    names = [name for name, _ in server.files.values()]
+    assert len(names) == len(set(names)) and len(server.sessions) == len(names)
 
 
 def test_upload_resumes_from_the_received_position_after_a_stop(cloud, bundle, monkeypatch):
