@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from fx_synth import run_cli
 from PIL import Image
 
 from mv_pipeline.io import PipelineError, atomic_json, read_json, sha256
@@ -18,6 +19,19 @@ def example():
     pytest.importorskip("model3d")
     path = Path(__file__).resolve().parents[1] / "examples" / "image_to_stage" / "run.py"
     return runpy.run_path(str(path))
+
+
+def test_default_example_reuses_plan_with_camera_cli(example, tmp_path, monkeypatch):
+    output = tmp_path / "trial"
+    monkeypatch.setattr(sys, "argv", ["run.py", str(output), "--frames", "3"])
+    example["main"]()
+    dest = output / "shots.json"
+    original = sha256(dest)
+    origin = read_json(dest)["room"]["origin_px"]
+    code, info, err = run_cli("fx", "timeline", "camera3d", output / "timeline.json", "--out", dest,
+                              "--origin-px", *origin)
+    assert code == 0, err
+    assert info["status"] == "unchanged" and sha256(dest) == original
 
 
 def test_short_example(example, tmp_path, monkeypatch, capsys):

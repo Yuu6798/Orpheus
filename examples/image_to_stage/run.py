@@ -262,7 +262,7 @@ def main():
     parser.add_argument("--second-y", type=float, default=0.46, help="second shot's starting centre Y (0..1 of image)")
     parser.add_argument("--stand-x", type=float, default=0.5, help="performer position in the initial view, 0 to 1")
     parser.add_argument("--floor-gap", type=float, help="horizon to ground contact, as a fraction of view height")
-    parser.add_argument("--frame0", type=float, default=1)
+    parser.add_argument("--frame0", type=float, default=1.0)
     parser.add_argument("--motion-fps", type=float)
     try:
         summary = run(parser.parse_args())
