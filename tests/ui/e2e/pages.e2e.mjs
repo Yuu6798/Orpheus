@@ -143,7 +143,10 @@ test("the pages made with ORPHEUS_LANG=en work and show only the lyrics in Japan
   for (const {path, act, expected} of [
     {path: join(work, "en/editor/edit.html"), act: "#split", expected: /Split the sound at the playhead/},
     {path: join(work, "en/song/review.html"), act: "[data-stamp=end_s][data-step='-1']", expected: /changed\. The text in the video is updated when you render again/}]) {
+    // The tests before this one edited the same input, so their edits would come back.
     const page = await open(path);
+    await page.run("localStorage.clear()");
+    await page.open(pathToFileURL(path).href);
     if (act === "#split") await page.click("#notes .chip:nth-child(2)");
     await page.run(`document.querySelector("video, audio").currentTime = 0.6`);
     await until(() => page.run(`!document.querySelector("video, audio").seeking`), "再生位置");
