@@ -14,9 +14,9 @@ from ..io import PipelineError, sha256
 from . import sequence_cues
 from . import spec as fxspec
 from . import timeline as fxtimeline
+from .clipread import KEEP_FRAMES, VideoFrames
 from .sequence_plan import blend, burn_at, finish, plan_frame, shot_index, video_positions
 from .sequence_spec import (
-    KEEP_FRAMES,
     KEEP_SHOTS,
     RECORD_SCHEMA,
     _overlap_tail,
@@ -32,45 +32,6 @@ def output_size(data, scale=1.0):
         raise PipelineError(f"scale は 0 より大きく 4 以下にしてください: {scale}")
     even = lambda v: max(16, 2 * int(round(v * scale / 2)))  # noqa: E731
     return even(data["output"]["width"]), even(data["output"]["height"])
-
-
-class VideoFrames:
-    """1 本の動画の読み手（dance の Source。タグが bt709 なら ffmpeg で行列を指定して読む）と、復号したコマの LRU。"""
-
-    def __init__(self, path, keep=KEEP_FRAMES):
-        from ..dance.clips import Source
-        try:
-            self.source = Source(path)
-            self.count = self.source.count()
-        except PipelineError as error:
-            raise PipelineError(f"動画のショットの動画を読めません（{Path(path).name}）: {error}") from error
-        self.fps, self.width, self.height = self.source.fps, self.source.width, self.source.height
-        self.keep, self._frames = keep, OrderedDict()
-
-    def get(self, index):
-        if index in self._frames:
-            self._frames.move_to_end(index)
-            return self._frames[index]
-        frame = self.source.read(index)
-        self._frames[index] = frame
-        while len(self._frames) > self.keep:
-            self._frames.popitem(last=False)
-        return frame
-
-    def at(self, pos):
-        """位置 pos（小数のコマ番号）の uint8 RGB。実制作の video_frame と同じ: 0〜コマ数 − 1.001 に止め、
-        小数の部分が 0.001 以上なら前後のコマを cv2.addWeighted で混ぜる。"""
-        import cv2
-        pos = min(max(pos, 0), self.count - 1.001)
-        first = int(pos)
-        weight = pos - first
-        if weight < 1e-3:
-            return self.get(first)
-        return cv2.addWeighted(self.get(first), 1 - weight, self.get(min(first + 1, self.count - 1)), weight, 0)
-
-    def close(self):
-        self._frames.clear()
-        self.source.close()
 
 
 class VideoShot:
@@ -156,7 +117,7 @@ class Context:
         self.timeline, self.data = timeline, timeline.data
         self.size = output_size(self.data, scale)
         self.fps = self.data["output"]["fps"]
-        self.look = None if self.data["look"] is None else fxlook.prepare(self.data["look"], self.size, self.fps)
+        self.look = None if self.data["look"] is None else fxlook.prepare(self.data["look"], self.size, self.fps, timeline.resolve)
         self.warnings = list(timeline.warnings)
         self._render, self._contexts, self._warned = render, OrderedDict(), set()
         self._pulsed = OrderedDict()           # 拍の脈があるとき、spec のショットごとの写し（camera だけ違い、素材は共有）
@@ -195,8 +156,7 @@ class Context:
         self._contexts[name] = ctx
         while len(self._contexts) > KEEP_SHOTS:
             _, old = self._contexts.popitem(last=False)
-            if isinstance(old, VideoShot):
-                old.close()
+            old.close()
         return ctx
 
     def image(self, index, local, t=None, deep=False):
@@ -254,7 +214,7 @@ class Context:
         active = cues and sequence_cues.active_at(cues, t)
         if (len(images) == 1 and dim == 1.0 and flash is None and self.hooks is None and not active
                 and images[0][0].dtype == np.uint8
-                and (self.look is None or (self.look.grade is None and self.look.grain is None))):
+                and (self.look is None or (self.look.grade is None and self.look.grain is None and not self.look.color))):
             return _single_rgb8(images[0][0], self.look)
         image = blend(images, dim, flash, burn)
         del images   # 合成した後は各ショットの画を保持しない
@@ -285,8 +245,7 @@ class Context:
 
     def close(self):
         for ctx in self._contexts.values():
-            if isinstance(ctx, VideoShot):
-                ctx.close()
+            ctx.close()
         self._contexts.clear()
         self._pulsed.clear()
         self._burns.clear()

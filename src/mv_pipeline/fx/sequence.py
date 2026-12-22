@@ -51,6 +51,7 @@ import numpy as np  # noqa: F401
 from ..io import PipelineError, read_json, read_json_file, safe_path, schema_lines, sha256  # noqa: F401
 from . import spec as fxspec  # noqa: F401
 from . import timeline as fxtimeline  # noqa: F401
+from .clipread import KEEP_FRAMES  # noqa: F401  # （以前の名前。clipread のもの）
 from .sequence_demo import HEAD, _demo_clip, demo  # noqa: F401  # （以前の名前。sequence_demo のもの）
 from .sequence_plan import _loop_once, blend, burn_at, finish, plan_frame, shot_index, video_positions  # noqa: F401  # （以前の名前。sequence_plan のもの）
 from .sequence_render import (  # noqa: F401  # （以前の名前。sequence_render のもの）
@@ -71,7 +72,6 @@ from .sequence_spec import (  # noqa: F401  # （以前の名前。sequence_spec
     BURN,
     BURN_EDGE,
     FLASH,
-    KEEP_FRAMES,
     KEEP_SHOTS,
     LOOP,
     OVERLAPS,

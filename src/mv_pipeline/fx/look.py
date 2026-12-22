@@ -4,7 +4,7 @@
 実制作の設定値（grade_keys）をそのまま移せることを優先した、見た目の仕上げの層。順番:
 
     合成済みの線形 RGB（光・レイヤー・ソフトニーまで済み）→ float の sRGB 符号化（color.to_srgb_float）
-    → grade（彩度 → RGB ゲイン → クリップ → S 字）→ ×255 → vignette（乗算）→ grain（加算）
+    →（look.color があれば LUT・CDL・Lift/Gamma/Gain・曲線。fx/grading.py。0.7）→ grade（彩度 → RGB ゲイン → クリップ → S 字）→ ×255 → vignette（乗算）→ grain（加算）
     → [0, 255] に切って uint8（**切り捨て**。実制作と同じ）
 
 - 全 4 版に同じ関数を掛ける（版で分岐しない・版を seed に混ぜない）。画素ごとの純関数で、近傍も画面統計も見ない
@@ -22,11 +22,12 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import timeline
+from . import grading, timeline
 from .color import to_srgb_float
 
 LUMA = (0.299, 0.587, 0.114)    # Rec.601。彩度の基準は各画素自身の輝度
 _LUMA32 = tuple(np.float32(w) for w in LUMA)
+_LUMA709 = tuple(np.float32(w) for w in grading.BT709)       # grade.luma: "bt709"
 _BAND_PIXELS = 1 << 15          # 帯 1 枚の画素数の目安（行数 = これ // 幅）
 _TIE_EPS = 1e-6                 # コマ番号の「ちょうど半コマ」を一貫して切り上げるための余裕（単位はコマ。float の誤差 ≈ 1e-9 より十分大きい）
 
@@ -40,6 +41,7 @@ class Look:
     grain: object
     fps: float
     time_offset_s: float
+    color: tuple = ()               # look.color（grading.prepare の段の列）
 
 
 def grain_index(tau, fps):
@@ -88,13 +90,14 @@ def grain_frames(size, params):
     return patterns
 
 
-def prepare(look, size, fps):
-    """正規化済みの look（spec.data["look"]）から Look を作る。描画サイズごとに 1 回。"""
+def prepare(look, size, fps, resolve=None):
+    """正規化済みの look（spec.data["look"]）から Look を作る。描画サイズごとに 1 回。resolve は LUT の相対パス → 絶対パス。"""
     grade, vignette, grain = look["grade"], look["vignette"], look["grain"]
     return Look(grade=grade,
                 vignette=vignette_map(size, vignette) if vignette is not None and vignette["amount"] > 0 else None,
                 grain=grain_frames(size, grain) if grain is not None and grain["sigma"] > 0 else None,
-                fps=float(fps), time_offset_s=grade["time_offset_s"] if grade is not None else 0.0)
+                fps=float(fps), time_offset_s=grade["time_offset_s"] if grade is not None else 0.0,
+                color=tuple(grading.prepare(look.get("color") or [], resolve)))
 
 
 def grade_params(grade, tau):
@@ -122,13 +125,13 @@ def grade_params(grade, tau):
             a["con"] + (b["con"] - a["con"]) * f)
 
 
-def _grade(x, sat, gain, con):
+def _grade(x, sat, gain, con, weights=_LUMA32):
     """x（float32 (H, W, 3)、0..1）に彩度 → RGB ゲイン → クリップ → S 字を掛けた新しい配列（0..1）。x は変更しない。
 
-    lum = Rec.601 の重み和、x = lum + (x − lum)·sat、x = clip(x·gain, 0, 1)、x = x·x·(3 − 2x)·con + x·(1 − con)。
+    lum = Rec.601 の重み和（grade.luma: bt709 なら BT.709 の重み）、x = lum + (x − lum)·sat、x = clip(x·gain, 0, 1)、x = x·x·(3 − 2x)·con + x·(1 − con)。
     sat > 1 で 0..1 の外に出た値は、ゲインの直後のクリップで初めて切る。con = 0 で恒等、1 で完全な smoothstep。
     """
-    lum = x[..., 0:1] * _LUMA32[0] + x[..., 1:2] * _LUMA32[1] + x[..., 2:3] * _LUMA32[2]
+    lum = x[..., 0:1] * weights[0] + x[..., 1:2] * weights[1] + x[..., 2:3] * weights[2]
     y = x - lum
     y *= sat
     y += lum
@@ -147,8 +150,10 @@ def _grade(x, sat, gain, con):
 def _band(look, x, y0, y1, grade, grain, quantize=True):
     """行 y0:y1 の表示用の値 x（float32 (h, W, 3)、0..1）に grade → ×255 → vignette → grain を掛け、切り捨てた uint8 を返す。
     quantize=False なら、0..255 に切った float32 のまま返す（切り捨ては呼び出し側。overlays を重ねてから）。x は変更しない。"""
+    if look.color:
+        x = grading.apply(look.color, x)
     if grade is not None:
-        out = _grade(x, *grade)
+        out = _grade(x, *grade, weights=_LUMA709 if look.grade.get("luma") == "bt709" else _LUMA32)
         out *= 255.0
     else:
         out = x * 255.0

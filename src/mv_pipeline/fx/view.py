@@ -17,6 +17,8 @@ view.depth() は spec の深度（assets.depth。fx の前処理の後で 1 = �
         fire.candle(img, X, Y, t, 40 * geo.k, seed=5)
         return img
 """
+import math
+
 import numpy as np
 
 from .assets import to_screen
@@ -33,7 +35,7 @@ class View:
         self.plate = tuple(plate) if plate is not None else tuple(size)
         self.index, self.kind, self.name = index, kind, name
         self.matrix = path.matrix(t, 1.0).astype(np.float64)        # 板の画素 → 画面の画素
-        self.scale = float(self.matrix[0, 0] * self.plate[0] / (self.box[2] - self.box[0]))
+        self.scale = float(math.hypot(self.matrix[0, 0], self.matrix[1, 0]) * self.plate[0] / (self.box[2] - self.box[0]))
         self.px = self.scale / NOMINAL_WIDTH                        # 素材の幅を 1920 とした 1 画素 → 画面の画素
         self._depth, self._screen_depth = depth, None
         self._features = features
@@ -46,8 +48,9 @@ class View:
     def point(self, u, v):
         """素材の正規化座標 (u, v) → 画面の画素の座標 (X, Y)（Python の float）。"""
         pu, pv = to_screen(self.box, u, v)
-        return (float(self.matrix[0, 0] * (pu * self.plate[0] - 0.5) + self.matrix[0, 2]),
-                float(self.matrix[1, 1] * (pv * self.plate[1] - 0.5) + self.matrix[1, 2]))
+        x, y = pu * self.plate[0] - 0.5, pv * self.plate[1] - 0.5
+        return (float(self.matrix[0, 0] * x + self.matrix[0, 1] * y + self.matrix[0, 2]),
+                float(self.matrix[1, 0] * x + self.matrix[1, 1] * y + self.matrix[1, 2]))
 
     def depth(self):
         """画面の深度（出力の大きさの float32、1 = 手前・0 = 奥。端の画素を伸ばす）。spec に深度が無ければ None。"""

@@ -163,7 +163,7 @@ def test_code_fingerprint_covers_only_what_draws(tmp_path, monkeypatch):
     (copy / "fx" / "draft.py").write_text("changed = 1\n", encoding="utf-8")
     codeprint.drawing.cache_clear()
     assert (codeprint.drawing("timeline"), codeprint.drawing("render")) == before
-    (copy / "dance" / "clips.py").write_text("changed = 1\n", encoding="utf-8")
+    (copy / "fx" / "sequence_plan.py").write_text("changed = 1\n", encoding="utf-8")
     codeprint.drawing.cache_clear()
     assert codeprint.drawing("timeline") != before[0] and codeprint.drawing("render") == before[1]
     monkeypatch.undo()

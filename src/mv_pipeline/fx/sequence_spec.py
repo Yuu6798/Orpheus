@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..io import PipelineError, read_json_file, safe_path, sha256, spec_error, spec_version
+from . import grading
 from . import spec as fxspec
 
 if TYPE_CHECKING:
@@ -46,9 +47,6 @@ LOOP = {"crossfade_frames": 6.0, "start_s": 0.0, "mix": 0.0, "mix_speed": 0.77, 
 
 
 KEEP_SHOTS = 2          # 前処理済みのショットを持つ数（xfade・burn は前と今の 2 つ）。順に描くので、古いものから捨てる
-
-
-KEEP_FRAMES = 8         # 動画のショットが持つ復号済みのコマの数（loop はループの区間 + 2 コマ）
 
 
 PULSE_DECAY = 9.0       # 拍の脈の減り方（1/秒。実制作の 2 つのレンダラと同じ）
@@ -162,6 +160,7 @@ def parse_timeline(raw, base_dir, path=None, digest=""):
         shot["end"] = shots[index + 1]["start"] if index + 1 < len(shots) else duration
     specs = tuple(_without_audio(fxspec.load_spec(safe_path(base_dir, shot["spec"]))) if shot["kind"] == "spec" else None for shot in shots)
     look = None if raw.get("look") is None else fxspec.normalize_look(raw["look"])
+    grading.pin(look, lambda rel: safe_path(base_dir, rel))
     data = {"schema_version": SCHEMA_VERSION,
             "output": {"width": int(out["width"]), "height": int(out["height"]), "fps": fps, "crf": int(out.get("crf", 18))},
             "duration_s": duration, "beats": None if grid is None else {"path": grid.path, **grid.record()},

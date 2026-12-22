@@ -1,8 +1,8 @@
-"""fx-shot/0.6 設定の読み込み・検証・既定値補完（0.5・0.4・0.3・0.2・0.1 の spec も読む）。
+"""fx-shot/0.7 設定の読み込み・検証・既定値補完（0.6・0.5・0.4・0.3・0.2・0.1 の spec も読む）。
 
 load_spec(path) は検証済みで既定値を埋めた Spec を返す。以降のモジュールは spec.data の
 正規化済み辞書だけを見る（生 JSON は見ない）。`x_` で始まる鍵はそのまま残るが描画には使われない。
-0.5〜0.1 の spec はその版の schema で検証し、0.6 の正規形（新しい項目は既定値）にそろえる。既定値は元の版と同じ絵になる値。
+0.6〜0.1 の spec はその版の schema で検証し、0.7 の正規形（新しい項目は既定値）にそろえる。既定値は元の版と同じ絵になる値。
 素材パスは spec ファイルのあるディレクトリ基準で、io.safe_path により逸脱を拒否する
 （存在確認は assets 読み込み時）。
 
@@ -21,9 +21,21 @@ from functools import lru_cache
 from pathlib import Path
 
 from ..io import PipelineError, read_json_file, safe_path, sha256, spec_error, spec_version
-from . import SCHEMA_V01, SCHEMA_V02, SCHEMA_V03, SCHEMA_V04, SCHEMA_V05, SCHEMA_VERSION, spec_layers
+from . import (
+    SCHEMA_V01,
+    SCHEMA_V02,
+    SCHEMA_V03,
+    SCHEMA_V04,
+    SCHEMA_V05,
+    SCHEMA_V06,
+    SCHEMA_VERSION,
+    grading,
+    spec_extras,
+    spec_layers,
+)
 
 _SCHEMAS = {SCHEMA_VERSION: Path(__file__).with_name("fx_shot.schema.json"),
+            SCHEMA_V06: Path(__file__).with_name("fx_shot_0_6.schema.json"),
             SCHEMA_V05: Path(__file__).with_name("fx_shot_0_5.schema.json"),
             SCHEMA_V04: Path(__file__).with_name("fx_shot_0_4.schema.json"),
             SCHEMA_V03: Path(__file__).with_name("fx_shot_0_3.schema.json"),
@@ -77,20 +89,24 @@ def canonical_json(data):
 
 
 def asset_refs(data):
-    """{役割: 相対パス}。役割は base / background / normal / depth / mask:<id> / plane:<id> / audio。manifest の素材 sha256 の列挙に使う。"""
+    """{役割: 相対パス}。役割は base / background / normal / depth / mask:<id> / plane:<id> / lut:<n> / features / audio。manifest の素材 sha256 の列挙に使う。"""
     refs = {"base": data["assets"]["base"]}
     if data["assets"].get("background"):
         refs["background"] = data["assets"]["background"]
     if data["assets"].get("normal"):
         refs["normal"] = data["assets"]["normal"]
     if data["assets"]["depth"]:
-        refs["depth"] = data["assets"]["depth"]["path"]
+        refs["depth"] = spec_extras.source_of(data["assets"]["depth"])
     for mask_id, mask in data["assets"]["masks"].items():
-        refs[f"mask:{mask_id}"] = mask["path"]
+        if "shape" not in mask:
+            refs[f"mask:{mask_id}"] = spec_extras.source_of(mask)
     if data.get("layers"):
         for plane in data["layers"]["planes"]:
             if plane.get("image"):
                 refs[f"plane:{plane['id']}"] = plane["image"]
+    refs.update(grading.refs(data.get("look")))
+    if data.get("features"):
+        refs["features"] = data["features"]["path"]
     if data["audio"]:
         refs["audio"] = data["audio"]["path"]
     return refs
@@ -109,6 +125,7 @@ def parse_spec(raw, base_dir, path=None, digest=""):
     data = _normalize(raw)
     warnings = _validate_semantics(data)
     base_dir = Path(base_dir).resolve()
+    grading.pin(data["look"], lambda rel: safe_path(base_dir, rel))
     for rel in list(asset_refs(data).values()) + [entry["source"] for entry in data["overlays"]]:
         safe_path(base_dir, rel)  # 逸脱は PipelineError
     return Spec(data=data, base_dir=base_dir, path=path, sha256=digest, warnings=tuple(warnings))
@@ -168,6 +185,8 @@ def _keys(raw_keys, fields):
         item = {"t": _f(key["t"]), "ease": key.get("ease", "linear")}
         for name, default in fields.items():
             item[name] = _vec(key.get(name, default)) if isinstance(default, list) else _f(key.get(name, default))
+        if key.get("rotate"):         # 回転は、書いてあるキーだけに残す（使わない camera の正規形は以前と同じ）
+            item["rotate"] = _f(key["rotate"])
         out.append({**item, **_ext(key)})
     return out
 
@@ -181,7 +200,7 @@ def _normalize(raw):
     masks = {}
     for mask_id, mask in assets.get("masks", {}).items():
         mask = {"path": mask} if isinstance(mask, str) else mask
-        masks[mask_id] = {"path": mask["path"], "feather_px": _f(mask.get("feather_px", 0)), **_ext(mask)}
+        masks[mask_id] = {**spec_extras.mask(mask, f"assets.masks.{mask_id}"), "feather_px": _f(mask.get("feather_px", 0)), **_ext(mask)}
     camera = raw.get("camera", {})
     keys = camera.get("keys") or [{"t": 0.0}]
     audio = raw.get("audio")
@@ -194,7 +213,10 @@ def _normalize(raw):
         "seed": _i(raw.get("seed", 0)),
         "audio": None if audio is None else {"path": audio["path"], "offset_s": _f(audio.get("offset_s", 0)), **_ext(audio)},
         "assets": {
-            "base": assets["base"],
+            # 動画の下地（0.7）では base も動画のパス（素材の一覧と sha256 の役割の名前をそろえる）
+            "base": assets["base"] if "base" in assets else spec_extras.video(assets["video"])["path"],
+            **({"video": spec_extras.video(assets["video"])} if "video" in assets else {}),
+            **({"icc": assets["icc"]} if assets.get("icc", "ignore") != "ignore" else {}),
             # 外部背景板・法線マップは指定があるときだけ正規形に残す（未指定の旧 spec と正規形を揃える）
             **({"background": assets["background"]} if assets.get("background") is not None else {}),
             **({"normal": assets["normal"]} if assets.get("normal") is not None else {}),
@@ -214,6 +236,7 @@ def _normalize(raw):
             **({"plate": camera["plate"]} if camera.get("plate", "fit") != "fit" else {}),
             # つなぎ方も smooth のときだけ正規形に残す（既定の ease の spec の正規形とキャッシュ key は以前と同じ）
             **({"curve": camera["curve"]} if camera.get("curve", "ease") != "ease" else {}),
+            **spec_extras.camera(camera),
             **_ext(camera),
         },
         "layers": None if layers is None else _normalize_layers(layers),
@@ -221,6 +244,7 @@ def _normalize(raw):
         "look": None if raw.get("look") is None else normalize_look(raw["look"]),
         "overlays": spec_layers.normalize(raw.get("overlays")),
         "faces": normalize_faces(raw.get("faces")),
+        **spec_extras.top(raw),
     }
     data.update(_ext(raw))
     return data
@@ -238,7 +262,7 @@ def normalize_faces(faces):
 
 def _normalize_depth(depth):
     """assets.depth を正規化する。0.1 の {path, near} には 0.2 の既定値（0.1 と同じ下ごしらえ = 何もしない）を足す。"""
-    return {"path": depth["path"], "near": depth.get("near", "white"),
+    return {**spec_extras.moving(depth, "assets.depth"), "near": depth.get("near", "white"),
             "normalize": depth.get("normalize", "percentile"), "resolution": depth.get("resolution", "depth"),
             "regions": [_normalize_region(region) for region in depth.get("regions", [])],
             "dilate_px": _i(depth.get("dilate_px", 0)), "blur_px": _f(depth.get("blur_px", 0)), **_ext(depth)}
@@ -318,6 +342,7 @@ def _normalize_layers(layers):
             "z": _f(p.get("z", 0)),
             "parallax": _f(p.get("parallax", 1.0)),
             "drift_px": _vec(p.get("drift_px", [0, 0])),
+            **spec_extras.plane(p),
             **_ext(p),
         }
         if "image" in p:
@@ -332,13 +357,17 @@ def _normalize_layers(layers):
                             "color": _vec(e.get("color", [170, 175, 200])), "opacity": _f(e.get("opacity", 0.3)),
                             "scale": _f(e.get("scale", 0.25)), "drift": _vec(e.get("drift", [0.01, 0])),
                             "parallax": _f(e.get("parallax", 0.6)), **_ext(e)})
+        elif e["type"] == "emitter":
+            effects.append(spec_extras.emitter(e))
         else:
             effects.append({"id": e["id"], "type": "particles", "z": _f(e.get("z", 0)), "count": _i(e.get("count", 100)),
                             "color": _vec(e.get("color", [255, 255, 255])), "size_px": _vec(e.get("size_px", [1.5, 4.0])),
                             "velocity": _vec(e.get("velocity", [0, -0.05])), "flicker": _f(e.get("flicker", 0)),
                             "parallax": _f(e.get("parallax", 1.0)), **_ext(e)})
     return {"background": {"parallax": _f(background.get("parallax", 0.4)),
-                           "inpaint_px": _f(background.get("inpaint_px", 8)), **_ext(background)},
+                           "inpaint_px": _f(background.get("inpaint_px", 8)),
+                           **({"inpaint_max_side": _i(background["inpaint_max_side"])} if background.get("inpaint_max_side", 480) != 480 else {}),
+                           **_ext(background)},
             "planes": planes, "effects": effects, **_ext(layers)}
 
 
@@ -402,7 +431,9 @@ def normalize_look(look):
     """look を正規化する（dance も使う公開関数）。既定値は実制作レンダラと同じ（周辺減光 0.38 / 0.55 / 1.6 / 0.55、粒状感 σ2.0・2px・6 枚・seed 7、ブレンド 1.2 秒）。"""
     grade, vignette, grain = look.get("grade"), look.get("vignette"), look.get("grain")
     return {
+        **({"color": grading.normalize(look["color"])} if look.get("color") else {}),
         "grade": None if grade is None else {
+            **({"luma": grade["luma"]} if grade.get("luma", "bt601") != "bt601" else {}),
             "keys": [_grade_key(k) for k in grade["keys"]], "blend_s": _f(grade.get("blend_s", 1.2)),
             "time_offset_s": _f(grade.get("time_offset_s", 0.0)), **_ext(grade)},
         "vignette": None if vignette is None else {
@@ -426,7 +457,7 @@ def look_warnings(look):
     warnings = []
     if look is None:
         return warnings
-    if look["grade"] is None and look["vignette"] is None and look["grain"] is None:
+    if look["grade"] is None and look["vignette"] is None and look["grain"] is None and not look.get("color"):
         warnings.append(f"{LOOK_WARNING_PREFIX}: grade / vignette / grain のどれも指定がないため、色・減光・粒の調整は何も変わりません"
                         f"（ただし look の経路を通るので、float の sRGB 符号化と切り捨てになり、look なしより最大 1 段階暗い画素があります）")
     if look["grade"] is not None:
@@ -441,9 +472,9 @@ def look_warnings(look):
 
 
 def _validate_semantics(data):
-    warnings = []
     masks = data["assets"]["masks"]
     _increasing(data["camera"]["keys"], "camera.keys")
+    warnings = spec_extras.validate(data)
     layers = data["layers"]
     if layers:
         names = [p["id"] for p in layers["planes"]] + [e["id"] for e in layers["effects"]]

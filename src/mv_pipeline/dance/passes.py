@@ -181,7 +181,7 @@ def render_run(spec_path, out=None, force=False, progress=None, quiet=False):
             variants={}, grid=None, warnings=notes, look=data["look"] is not None)
         run.save()
         run.log(f"passes start key={key} frames={n_frames} size={width}x{height} passes={sorted(plan.files)}")
-        look = fxlook.prepare(data["look"], plan.size, plan.fps) if data["look"] is not None else None
+        look = fxlook.prepare(data["look"], plan.size, plan.fps, spec.resolve) if data["look"] is not None else None
         frames_dir = run.dir / "frames" if data["output"]["frames"] else None
         if frames_dir is not None:
             frames_dir.mkdir()

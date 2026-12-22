@@ -44,6 +44,14 @@ def audio_at(features, t):
     return features.at(t)
 
 
+def signals(features, start=0.0):
+    """emitter の drive.audio が引く関数（ショットの中の秒 → 音の値の辞書）。start はショットの 0 秒の timeline の秒。範囲の外は端の値。"""
+    if features is None:
+        return None
+    last = features.record["seconds"] - features.record["offset_s"]
+    return lambda t: features.at(min(max(start + t, 0.0), last))
+
+
 def load(binding, base, audio, duration):
     path = safe_path(base, binding["path"])
     try:

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from ..fx import grading
 from ..fx import spec as fxspec
 from ..fx.spec import canonical_json  # noqa: F401  キャッシュ key の正規形は fx と同じ
 from ..io import PipelineError, read_json_file, safe_path, sha256, spec_error, spec_version
@@ -101,6 +102,7 @@ def parse_spec(raw, base_dir, path=None, digest=""):
     warnings = notes + _validate_semantics(data)
     for rel in asset_refs(data).values():
         safe_path(base_dir, rel)  # 逸脱は PipelineError
+    grading.pin(data["look"], lambda rel: safe_path(base_dir, rel))
     return Spec(data=data, base_dir=base_dir, path=path, sha256=digest, warnings=tuple(warnings))
 
 
