@@ -2,7 +2,9 @@ import math
 import os
 import shutil
 import sys
+import threading
 import uuid
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from . import __version__, lyric_changes, media, render_code, render_journal, validate
@@ -83,16 +85,37 @@ def _initialize(root, audio, lyrics, start, duration, fps, width, height):
     return root
 
 
-def save_analysis(root, a, raw=False, *, runner=None):
+@contextmanager
+def _updating(root, command):
+    """解析結果と手直しを書き換える間だけ印を置く。途中で強制終了すると印が残り、書き直すまで描画や取り込みは止まる。"""
+    marker = root / validate.UPDATING
+    if getattr(_update, "root", None) == root:        # 外側の更新の一部
+        yield
+        return
+    atomic_json(marker, {"command": command})
+    _update.root = root
+    try:
+        yield
+        marker.unlink()
+    finally:
+        _update.root = None
+
+
+_update = threading.local()
+
+
+def save_analysis(root, a, raw=False, *, runner=None, command="mv analyze", check_lyrics=True):
     if runner is None:
         runner = Runner(root)
-    validate.analysis(a, root)
+    validate.analysis(a, root, rewriting=True, check_lyrics=check_lyrics)
     edits_path = root / "edits/timings.json"
     result = apply_edits(a, read_json(edits_path)) if edits_path.exists() else a
-    validate.analysis(result, root)
-    if raw:
-        atomic_json(root / "work/analysis.raw.json", a)
-    atomic_json(root / "analysis.json", result)
+    validate.analysis(result, root, rewriting=True, check_lyrics=check_lyrics)
+    lyric_changes.remember(root)
+    with _updating(root, command):
+        if raw:
+            atomic_json(root / "work/analysis.raw.json", a)
+        atomic_json(root / "analysis.json", result)
     runner.record_input("analysis")
     runner.stale("storyboard", "render", "verify")
 
@@ -102,7 +125,7 @@ def analyze(root, structure=False):
 
     from .adapters.librosa_adapter import analyze_audio
     a = read_json(root / "work/analysis.raw.json")
-    validate.analysis(a, root)
+    validate.analysis(a, root, rewriting=True)
     key = cache_key("analyze", [a["audio"]["sha256"]], version("librosa"))
     def action():
         raw = analyze_audio(safe_path(root, a["audio"]["path"]))
@@ -120,6 +143,9 @@ def analyze(root, structure=False):
     return _structure(root, a) if structure else None
 
 
+BASED_ON = "based_on_edits_sha256"
+
+
 def _structure(root, a):
     """構造の候補を work/structure.json に、apply-edits で入れられる下書きを work/sections.edits.json に書く。analysis.json は変えない。"""
     from importlib.metadata import version
@@ -135,65 +161,82 @@ def _structure(root, a):
     runner = Runner(root)
     runner.execute("structure", cache_key("structure", [a["audio"]["sha256"], a["beats_s"]], [version("librosa"), sha256(structure.__file__)]), action)
     result = read_json(target)
-    edits = read_json(root / "edits/timings.json") if (root / "edits/timings.json").exists() else {}
-    # apply-edits は手直し全体の置き換えなので、今の歌詞の手直しも一緒に入れておく
-    proposal = {"audio_sha256": a["audio"]["sha256"], "lyrics": edits.get("lyrics", []),
-                "sections": [{name: row[name] for name in ("id", "start_s", "end_s", "label")} for row in result["sections"]]}
+    edits_path = root / "edits/timings.json"
+    edits = read_json(edits_path) if edits_path.exists() else {}
+    sections = [{name: row[name] for name in ("id", "start_s", "end_s", "label")} for row in result["sections"]]
+    # apply-edits は手直し全体の置き換えなので、今の歌詞の手直しも一緒に入れておく。後で手直しが変わったら、この下書きは古い（BASED_ON）
+    proposal = {"audio_sha256": a["audio"]["sha256"], BASED_ON: sha256(edits_path) if edits_path.exists() else None,
+                "lyrics": edits.get("lyrics", []), "sections": sections or edits.get("sections", [])}
+    replaced = len(edits.get("sections", [])) if sections else 0
+    if replaced:
+        print(f"確認済みの区間が {replaced} 個あります。下書きをそのまま apply-edits で入れると、推定の区間に置き換わります。", file=sys.stderr)
     if draft.exists() and read_json(draft) != proposal:
         os.replace(draft, draft.with_name(f"sections.edits-{run_id()}.json"))
     atomic_json(draft, proposal)
     return {"estimated": True, "structure": "work/structure.json", "edits_draft": "work/sections.edits.json",
-            "sections": len(result["sections"]), "key": result["key"] and result["key"]["name"]}
+            "sections": len(result["sections"]), "replaces_confirmed_sections": replaced, "key": result["key"] and result["key"]["name"]}
 
 
 def import_alignment(root, path):
     raw = read_json(root / "work/analysis.raw.json")
     imported = read_json(path)
     result = alignment(raw, imported)
-    validate.analysis(result, root)
+    validate.analysis(result, root, rewriting=True)
     runner = Runner(root)
     atomic_json(root / "work/alignment.imported.json", imported)
-    save_analysis(root, result, raw=True, runner=runner)
+    save_analysis(root, result, raw=True, runner=runner, command="mv import-alignment")
 
 
 def import_edits(root, path):
     edits = read_json(path)
     raw = read_json(root / "work/analysis.raw.json")
     result = apply_edits(raw, edits)
-    validate.analysis(result, root)
+    validate.analysis(result, root, rewriting=True)
     validate.require(not any(x["code"].startswith("stale_") for x in result["issues"]), "手直しの元の音源か歌詞が変わりました。現在の入力に合わせて編集内容を確認してください。")
     runner = Runner(root)
     old = root / "edits/timings.json"
-    if old.exists():
-        shutil.copy2(old, root / "edits" / f"timings-{run_id()}.json")
-    atomic_json(old, edits)
-    save_analysis(root, raw, runner=runner)
+    if BASED_ON in edits:
+        current = read_json(old) if old.exists() else {}
+        same_draft = BASED_ON in current and current[BASED_ON] == edits[BASED_ON]
+        validate.require(same_draft or edits[BASED_ON] == (sha256(old) if old.exists() else None),
+                         "この下書きを作った後に手直しが変わりました。入れると今の手直しが前の内容に戻ります。"
+                         "mv analyze PROJECT --structure で下書きを作り直してください。", id="edits", path=path, field=f"/{BASED_ON}", status="stale")
+    with _updating(root, "mv apply-edits"):
+        if old.exists():
+            shutil.copy2(old, root / "edits" / f"timings-{run_id()}.json")
+        atomic_json(old, edits)
+        save_analysis(root, raw, runner=runner)
 
 
 def update_lyrics(root, path):
     config = read_json(root / "project.json")
     raw = read_json(root / "work/analysis.raw.json")
-    validate.analysis(raw, root)
+    validate.analysis(raw, root, rewriting=True, check_lyrics=False)
     text = Path(path).read_text(encoding="utf-8-sig")
     edits_path = root / "edits/timings.json"
     edits = read_json(edits_path) if edits_path.exists() else {}
     edited = {row["id"] for row in edits.get("lyrics", [])}
-    raw["lyrics"], report = lyric_changes.match(raw["lyrics"], [s.strip() for s in text.splitlines() if s.strip()], edited)
+    last = lyric_changes.last_number(root)
+    raw["lyrics"], report = lyric_changes.match(raw["lyrics"], [s.strip() for s in text.splitlines() if s.strip()], last)
+    report["storyboard_scenes"] = lyric_changes.scenes_to_review(root, raw["lyrics"], [*report["rewritten"], *report["check_repeats"]])
+    report["last_number"] = last + len(report["added"])
+    validate.analysis(raw, root, rewriting=True, check_lyrics=False)      # 書き始める前に、新しい内容が形式に合うか確かめる
     runner = Runner(root)
     stamp = run_id()
-    shutil.copy2(root / "inputs/lyrics.txt", root / "edits" / f"lyrics-{stamp}.txt")
-    if edited & set(report["removed"]):
-        # 消した行の手直しは当て先が無い。残すと、直しようのない未解決の項目になる
-        shutil.copy2(edits_path, root / "edits" / f"timings-{stamp}.json")
-        atomic_json(edits_path, {**edits, "lyrics": [row for row in edits["lyrics"] if row["id"] not in report["removed"]]})
-    (root / "inputs/lyrics.txt").write_text(text, encoding="utf-8")
-    config["lyrics_sha256"] = sha256(root / "inputs/lyrics.txt")
-    atomic_json(root / "project.json", config)
-    save_analysis(root, raw, raw=True, runner=runner)
+    with _updating(root, "mv update-lyrics"):
+        # 使った番号は、それを使う前に残す。project.json の指紋は最後に合わせ、途中で止まれば「歌詞が変わっています」で分かるようにする
+        atomic_json(root / lyric_changes.REPORT, report)
+        shutil.copy2(root / "inputs/lyrics.txt", root / "edits" / f"lyrics-{stamp}.txt")
+        (root / "inputs/lyrics.txt").write_text(text, encoding="utf-8")
+        if edited & set(report["removed"]):
+            # 消した行の手直しは当て先が無い。残すと、直しようのない未解決の項目になる
+            shutil.copy2(edits_path, root / "edits" / f"timings-{stamp}.json")
+            atomic_json(edits_path, {**edits, "lyrics": [row for row in edits["lyrics"] if row["id"] not in report["removed"]]})
+        config["lyrics_sha256"] = sha256(root / "inputs/lyrics.txt")
+        save_analysis(root, raw, raw=True, runner=runner, check_lyrics=False)
+        atomic_json(root / "project.json", config)
     runner.job["input_hashes"]["lyrics"] = config["lyrics_sha256"]
     runner.stale("alignment", "storyboard", "render", "verify")
-    report["storyboard_scenes"] = lyric_changes.scenes_using(root, [*report["rewritten"], *report["removed"], *report["check_repeats"]])
-    atomic_json(root / "work/lyrics-update.json", report)
     counts = {name: len(report[name]) for name in ("kept", "rewritten", "added", "removed")}
     print("歌詞  引き継ぎ {kept} 行・書き換え {rewritten} 行・追加 {added} 行・削除 {removed} 行（work/lyrics-update.json）".format(**counts), file=sys.stderr)
     if report["check_repeats"]:
@@ -211,7 +254,7 @@ def run_adapter(root, config_path, kind):
     validate.require(kind in {"alignment", "separation"}, f"アダプターの種類 {kind} は使えません。alignment または separation を指定してください。")
     config = read_json(config_path)
     a = read_json(root / "analysis.json")
-    validate.analysis(a, root)
+    validate.analysis(a, root, rewriting=True)
     adapter_audio = safe_path(root, config.get("input_audio", a["audio"]["path"]))
     validate.require(adapter_audio.is_file(), "アダプター用の音源が見つかりません。入力ファイルを確認してください。")
     if config.get("input_audio"):
@@ -225,13 +268,16 @@ def run_adapter(root, config_path, kind):
         runner.job["stages"][kind]["config_path"] = (used.relative_to(root.resolve()).as_posix() if used.is_relative_to(root.resolve())
                                                      else str(used))
         runner.save()
-        temporary = output.with_name("pending-" + output.name)
-        # A stale temporary file must never pass as a new adapter result.
-        temporary.unlink(missing_ok=True)
+        # A stale temporary file must never pass as a new adapter result. The name is new for each run: if mv itself was
+        # killed, its adapter may still be running and write its (older) result to the old name at any time.
+        for old in output.parent.glob(f"pending-*{output.name}"):
+            with suppress(OSError):
+                old.unlink()
+        temporary = output.with_name(f"pending-{run_id()}-{output.name}")
         executable = invoke(config, audio=adapter_audio, lyrics=root / "inputs/lyrics.txt", output=temporary,
                log=root / "work/adapter.log", analysis=root / "work/analysis.raw.json")
         if kind == "alignment":
-            validate.analysis(alignment(read_json(root / "work/analysis.raw.json"), read_json(temporary)), root)
+            validate.analysis(alignment(read_json(root / "work/analysis.raw.json"), read_json(temporary)), root, rewriting=True)
         else:
             validate.require(any(s["codec_type"] == "audio" for s in media.probe(temporary)["streams"]), "音源分離の出力に音声がありません。外部プログラムの設定と出力先を確認してください。")
             validate.require(isinstance(config.get("offset_s"), (int, float)), "音源分離の設定に、時刻の補正量 offset_s を数値で指定してください。")

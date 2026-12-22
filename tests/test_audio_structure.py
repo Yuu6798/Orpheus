@@ -9,7 +9,7 @@ soundfile = pytest.importorskip("soundfile")
 
 from mv_pipeline import cli, demo, pipeline  # noqa: E402
 from mv_pipeline.audio import structure  # noqa: E402
-from mv_pipeline.io import read_json, sha256  # noqa: E402
+from mv_pipeline.io import PipelineError, atomic_json, read_json, sha256  # noqa: E402
 
 RATE, BEAT = 22050, 0.5
 C, D, E, F, G, Am = (60, 64, 67), (62, 65, 69), (64, 67, 71), (57, 60, 65), (59, 62, 67), (57, 60, 64)
@@ -51,6 +51,20 @@ def test_boundaries_labels_levels_and_harmony_of_a_known_song(song):
     assert result["downbeats"]["phase"] == 0 and result["downbeats"]["times_s"][:3] == [0, 2, 4]
 
 
+def test_the_start_of_the_song_is_not_a_beat():
+    chroma_labels = ["C"] * 4 + ["G"] * 4 + ["C"] * 4 + ["F"] * 4 + ["C"] * 4
+    beats = [3.2 + .5 * i for i in range(20)]
+    assert structure.downbeats(chroma_labels, beats) == {"assumed_meter": 4, "phase": 0, "margin": 1.0, "times_s": beats[::4]}
+
+
+def test_a_song_with_an_intro_does_not_get_a_downbeat_at_zero(tmp_path):
+    lead = np.zeros(int(RATE * 3.2))
+    soundfile.write(tmp_path / "late.wav", np.concatenate([lead, part([C, G, Am, F], 8, 2, .05)]), RATE, subtype="PCM_16")
+    beats = list(3.2 + np.arange(0, 16, BEAT))
+    found = structure.analyze(tmp_path / "late.wav", beats, 19.2)["downbeats"]
+    assert found["phase"] == 0 and found["times_s"] == pytest.approx(beats[::4])
+
+
 def test_silence_and_songs_without_beats_do_not_invent_structure(tmp_path, song):
     soundfile.write(tmp_path / "silence.wav", np.zeros(RATE * 5), RATE)
     empty = structure.analyze(tmp_path / "silence.wav", [], 5.0)
@@ -88,3 +102,34 @@ def test_a_corrected_draft_is_not_lost(tmp_path):
     digest = sha256(draft)
     pipeline.analyze(root, structure=True)
     assert [sha256(p) for p in (root / "work").glob("sections.edits-*.json")] == [digest]
+
+
+def test_an_old_draft_cannot_undo_newer_corrections(tmp_path):
+    root = demo.create(tmp_path / "song", 320, 180)
+    pipeline.analyze(root, structure=True)
+    draft = root / "work/sections.edits.json"
+    edits = read_json(root / "edits/timings.json")
+    edits["lyrics"][0]["start_s"] += .1
+    atomic_json(root / "new.json", edits)
+    pipeline.import_edits(root, root / "new.json")
+    before = (root / "analysis.json").read_bytes()
+    with pytest.raises(PipelineError, match="作り直して"):
+        pipeline.import_edits(root, draft)
+    assert (root / "analysis.json").read_bytes() == before
+    pipeline.analyze(root, structure=True)
+    pipeline.import_edits(root, draft)
+    pipeline.import_edits(root, draft)                       # 同じ下書きを直して入れ直すのは続けられる
+    assert read_json(root / "analysis.json")["lyrics"][0]["start_s"] == edits["lyrics"][0]["start_s"]
+
+
+def test_confirmed_sections_are_not_replaced_without_a_word(tmp_path, monkeypatch, capsys):
+    root = demo.create(tmp_path / "song", 320, 180)
+    pipeline.analyze(root, structure=True)
+    pipeline.import_edits(root, root / "work/sections.edits.json")
+    confirmed = read_json(root / "edits/timings.json")["sections"]
+    assert pipeline.analyze(root, structure=True)["replaces_confirmed_sections"] == len(confirmed) > 0
+    assert "確認済みの区間" in capsys.readouterr().err
+    (root / "work/structure.json").unlink()
+    monkeypatch.setattr(structure, "analyze", lambda *a: {"sections": [], "key": None})
+    pipeline.analyze(root, structure=True)                   # 候補が無いときの下書きは、確認済みの区間を消さない
+    assert read_json(root / "work/sections.edits.json")["sections"] == confirmed
