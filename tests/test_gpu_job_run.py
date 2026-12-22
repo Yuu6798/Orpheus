@@ -20,7 +20,8 @@ sys.path.insert(0, str(TOOL))
 from gpujob import agent, bundle, cli, colab, links, providers, stopping  # noqa: E402
 from gpujob import runpod as runpod_module  # noqa: E402
 from gpujob.agent import JobError  # noqa: E402
-from gpujob.common import StopUnconfirmed, now_ms  # noqa: E402
+from gpujob.bundle import Bundle  # noqa: E402, F401  (test_gpu_job_stop が使う)
+from gpujob.common import StopUnconfirmed, TransportError, now_ms, stamp  # noqa: E402, F401
 from gpujob.driver import Driver, recover  # noqa: E402
 from gpujob.ledger import Ledger  # noqa: E402
 from gpujob.relay import Relay  # noqa: E402

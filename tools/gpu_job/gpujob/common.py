@@ -31,6 +31,14 @@ def stamp(ms):
     return datetime.fromtimestamp(ms / 1000, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def moment(word):
+    """2026-12-23T10:00:00Z の形の時刻をミリ秒にする。"""
+    try:
+        return int(datetime.strptime(word, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC).timestamp()) * 1000
+    except ValueError:
+        raise JobError("時刻は 2026-12-23T10:00:00Z の形（UTC）で指定してください") from None
+
+
 def plain(path):
     """リンクと共有フォルダーを通らない、手元の絶対パス。"""
     path = Path(os.path.abspath(path))

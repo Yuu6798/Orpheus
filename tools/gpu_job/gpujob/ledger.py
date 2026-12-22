@@ -6,12 +6,13 @@ runs は `run` / `recover` の 1 回（再試行をまとめた単位）、launc
 launches の状態の移り変わり（矢印の右の条件は、確かめと書き込みを 1 つの処理で行う）:
 
     （無し）→ creating            前の起動が残っていない・指示が無い・担当が自分・上限に収まる（begin）
-    creating → creating          作成の要求を送る直前。指示が無い・担当が自分なら posted_ms を書く（may_post）
+    creating → creating          作成の要求を送る直前（送り直しも毎回）。指示が無い・担当が自分なら posted_ms を書く（may_post）
     creating → active            作成の直後。同じ条件（adopt）。満たさなければ、作った側が番号を残して自分で止める
     never_created → stop_unconfirmed   無いと言ったあとで、作った側が番号を持ち帰った（adopt）か、一覧に現れた
     creating / stop_unconfirmed → never_created   要求を送っていないか、断られた。または、最後の要求から十分あとの一覧に無い
     creating / active → stop_unconfirmed   止める要求は出したが、まだ確かめていない
     開いている状態 → stopped      提供元の状態を読み直して確かめた
+    stop_unconfirmed → closed_by_hand   人が提供元の画面で確かめたと言った。道具は確かめていない。一覧に出れば stop_unconfirmed に戻す
 """
 
 import json
@@ -68,7 +69,8 @@ class Ledger:
                        "stop_requested integer default 0, closed integer default 0)")
             db.execute("create table if not exists launches (tag text primary key, run text, job_id text, job_dir text, provider text, "
                        "config text, state text, outcome text, instance text, key_id text, per_hour text, currency text, "
-                       "created_ms integer, posted_ms integer, hard_stop_ms integer, ready_ms integer, stopped_ms integer)")
+                       "created_ms integer, posted_ms integer, hard_stop_ms integer, ready_ms integer, stopped_ms integer, "
+                       "out text)")
             db.execute("insert or ignore into meta values ('id', ?)", (uuid4().hex[:8],))
 
     @contextmanager
@@ -148,8 +150,14 @@ class Ledger:
             db.execute("update runs set stop_requested = 1 where id = ?", (run,))
 
     def live_runs(self):
+        """今も印を付けている run。印が古いだけでは、もう居ないとは言えない（PC が眠っていただけのことがある）。"""
         with self.open() as db:
             return {r["id"] for r in db.execute("select * from runs") if alive(r)}
+
+    def open_runs(self):
+        """閉じておらず、停止の指示も受けていない run。印が古くても、起きれば次を作るかもしれない。"""
+        with self.open() as db:
+            return {r["id"] for r in db.execute("select id from runs where closed = 0 and stop_requested = 0")}
 
     # ---- launches ----
 
@@ -170,13 +178,12 @@ class Ledger:
                 budget(total(unpack(r) for r in db.execute("select * from launches where job_id = ?", (row["job_id"],))))
             db.execute(f"insert into launches ({', '.join(row)}) values ({', '.join('?' * len(row))})", list(row.values()))
 
-    def may_post(self, tag, run, hard_stop_ms):
+    def may_post(self, tag, run, created_ms, posted_ms, hard_stop_ms):
         """作成の要求を 1 つ送る直前に、毎回通す。断るときは StopRequested で、その要求は送らない。"""
         with self.open(write=True) as db:
             may_go(db, run)
-            now = now_ms()
             done = db.execute("update launches set created_ms = ?, posted_ms = ?, hard_stop_ms = ? where tag = ? and run = ? and "
-                              "state = 'creating'", (now, now, hard_stop_ms, tag, run))
+                              "state = 'creating'", (created_ms, posted_ms, hard_stop_ms, tag, run))
             if done.rowcount != 1:
                 raise StopRequested("stopped", "ほかの道具がこの起動を終わらせました")
 
@@ -211,6 +218,15 @@ class Ledger:
             db.execute("update launches set state = ?, outcome = coalesce(outcome, ?), instance = coalesce(instance, ?), "
                        "stopped_ms = ? where tag = ?", (state, outcome, instance, ended, tag))
             return state
+
+    def close_by_hand(self, tag, stopped_ms):
+        """道具では確かめられなかったものを、人の確認で閉じる。道具の確かめ（settle）とは別の状態にする。"""
+        with self.open(write=True) as db:
+            row = one(db, tag)
+            old = db.execute("select * from runs where id = ?", (row["run"],)).fetchone()
+            require(row["state"] == "stop_unconfirmed" and not (old and alive(old)), "まだ道具が確かめている途中か、状態が変わりました")
+            db.execute("update runs set stop_requested = 1 where id = ?", (row["run"],))
+            db.execute("update launches set state = 'closed_by_hand', stopped_ms = ? where tag = ?", (stopped_ms, tag))
 
     def get(self, tag):
         with self.open() as db:

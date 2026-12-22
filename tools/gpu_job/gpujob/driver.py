@@ -142,6 +142,9 @@ class Driver:
             last = attempts[-1]
             if last["state"] not in retry["on"] or not last["stopped"] or not last["ledger_written"] or len(attempts) >= retry["max_attempts"]:
                 return attempts
+            if last["creation_unanswered"]:  # 後から出てくれば 2 台になる。人が見て run し直すのを待つ
+                last["problems"].append("再試行しません: 作成の要求の返事が無く、今の一覧に無いことしか確かめられていません")
+                return attempts
             say(f"[再試行] {retry['wait_seconds']} 秒待って {len(attempts) + 1} 回目を始めます")  # 前の起動が止まったことは確認済み
             try:
                 self.pause(retry["wait_seconds"])
@@ -174,7 +177,7 @@ class Driver:
         row = {"tag": tag, "job_id": self.bundle.id, "job_dir": str(self.bundle.folder), "provider": self.provider.name,
                "config": self.config, "key_id": self.provider.key_id, "currency": self.contract["currency"],
                "per_hour": None if rate is None else str(rate), "created_ms": now_ms(),
-               "hard_stop_ms": now_ms() + paid_seconds(self.contract) * 1000}
+               "hard_stop_ms": now_ms() + paid_seconds(self.contract) * 1000, "out": os.path.abspath(out)}
         self.ledger.begin(run=self.run_id, budget=self.within_budget, **row)
         self.row = {**row, "state": "creating", "instance": None, "posted_ms": None, "outcome": None, "ready_ms": None, "stopped_ms": None}
         self.provider.known_key = self.provider.key_id
@@ -232,17 +235,21 @@ class Driver:
         limit = time.monotonic() + self.contract["limits"]["queue_seconds"]
         lease = self.contract["stop"]["lease_seconds"] * 1000
 
-        def before_post():
-            self.row["posted_ms"] = None  # ここへ来るのは、前の要求が確かに断られたときだけ
-            self.ledger.may_post(tag, self.run_id, hard)
-            self.row.update(created_ms=now_ms(), posted_ms=now_ms(), hard_stop_ms=hard)
+        def before_post(unsure=False):
+            now = now_ms()
+            if not unsure:
+                self.row["posted_ms"] = None  # 前の要求は全部、確かに断られている
+            # 送り直しのとき、前の要求でもう出来ているかもしれないので、課金の始まりは動かさない
+            times = {"created_ms": self.row["created_ms"] if unsure else now, "posted_ms": now, "hard_stop_ms": hard}
+            self.ledger.may_post(tag, self.run_id, **times)
+            self.row.update(times)
 
         self.provider.before_post = before_post
         while True:
             start = now_ms()
             hard = start + (paid_seconds(self.contract) - STOP_MARGIN) * 1000
-            before_post()
             try:
+                before_post()
                 return self.provider.create(tag, self.ledger.label(tag), self.contract, self.quote, min(hard, start + lease))
             except NotReady as exc:
                 self.row["posted_ms"] = None
@@ -254,7 +261,20 @@ class Driver:
             except NotCreated:
                 self.row["posted_ms"] = None
                 raise
+            except BaseException:
+                self.lost_reply(tag)
+                raise
             self.pause(pause)
+
+    def lost_reply(self, tag):
+        """返事を失ったと分かった時点に、「最後の要求」の時刻を合わせ直す。要求はこの瞬間まで飛んでいたかもしれない。"""
+        if self.row["posted_ms"] is None:
+            return
+        self.row["posted_ms"] = now_ms()
+        try:
+            self.ledger.update(tag, posted_ms=self.row["posted_ms"])
+        except LedgerError as exc:
+            say(f"[台帳] {exc}")
 
     # ---- 1 回の起動 ----
 
@@ -433,13 +453,14 @@ class Driver:
     def close(self, tag, outcome):
         """必ず通る終わり。止めて、状態を読み直して、台帳に書く。どの段が壊れても次の段へ進む。"""
         self.keeper.watch(None)
-        stopped, faults, problems = False, [], outcome.problems
+        stopped, faults, problems, unanswered = False, [], outcome.problems, False
         for again in (True, False):
             if outcome.hands_off:
                 break
             try:
                 ended = shut_down(self.provider, self.ledger, tag, outcome.state, self.contract["stop"]["verify_seconds"], self.poll, self.row)
                 stopped, faults = True, ended["faults"]
+                unanswered = ended["state"] == "never_created" and self.row["posted_ms"] is not None and self.provider.settle > 0
                 self.row.update(state=ended["state"], instance=ended["instance"], stopped_ms=now_ms())
                 break
             except StopUnconfirmed as exc:
@@ -466,9 +487,9 @@ class Driver:
                 self.provider.cleanup(self.row["instance"], tag)
             except Exception as exc:
                 say(f"[片付け] 作業場所を消せません（{type(exc).__name__}）")
-        return self.report(tag, outcome.state, problems, stopped, faults)
+        return self.report(tag, outcome.state, problems, stopped, faults, unanswered)
 
-    def report(self, tag, state, problems, stopped, faults):
+    def report(self, tag, state, problems, stopped, faults, unanswered):
         try:
             row = self.row if faults else self.ledger.get(tag)
         except LedgerError as exc:
@@ -477,7 +498,7 @@ class Driver:
         problems += [f"台帳に残せませんでした（{f}）。直してから reconcile を実行してください" for f in dict.fromkeys(faults)]
         end = row["stopped_ms"] or now_ms()
         folder = self.bundle.folder / "runs" / tag
-        result = {"tag": tag, "state": state, "stopped": stopped, "ledger_written": not faults, "problems": problems,
+        result = {"tag": tag, "state": state, "stopped": stopped, "ledger_written": not faults, "creation_unanswered": unanswered, "problems": problems,
                   "instance": row["instance"], "per_hour": row["per_hour"],
                   "seconds": 0 if row["state"] == "never_created" else round((end - row["created_ms"]) / 1000, 1),
                   "cost_estimate": show(cost_of(row)), "log": str(folder / "log.txt")}
@@ -488,13 +509,18 @@ class Driver:
         return result
 
 
+def receipt_of(out):
+    """出力先に受け取った起動の札。無ければ None。"""
+    return read_json(Path(out) / "receipt.json", {}).get("tag") if out else None
+
+
 def recover(bundle, ledger, tag, out, takeover=False, **options):
     """手元が落ちたあとの続き。実行先が残っていれば、済んだ段を飛ばして最後まで進める。"""
     row = ledger.get(tag)
     require(row["job_id"] == bundle.id, "この束の起動ではありません")
     require(row["state"] in OPEN, f"この起動は終わっています（{row['state']}）")
     # 受け取った直後、止める前に落ちた場合。あとは止めるだけでよい
-    received = read_json(Path(out) / "receipt.json", {}).get("tag") == tag
+    received = receipt_of(out) == tag
     require(received or not os.path.lexists(out), "出力先が既にあります")
     driver = Driver(bundle, row["config"], ledger, **options)
     driver.provider.known_key = row["key_id"]
@@ -506,6 +532,9 @@ def recover(bundle, ledger, tag, out, takeover=False, **options):
         row = driver.row
         if received:
             return Outcome("completed")
+        if row["outcome"] == "completed" or receipt_of(row["out"]) == tag:  # 回収まで済んでいる。残っているのは止めることだけ
+            there = f"{row['out']} にあります" if receipt_of(row["out"]) == tag else f"{row['out']} に作りましたが、今はありません"
+            return Outcome("output_elsewhere", f"この起動の出力は回収済みで、{there}。今回の --out には作っていません")
         if ordered:
             return Outcome("stopped", "前の道具に停止の指示が出ていたので、続けずに止めました")
         if row["instance"] is None or row["state"] == "stop_unconfirmed":
@@ -516,6 +545,7 @@ def recover(bundle, ledger, tag, out, takeover=False, **options):
                     return Outcome("lost", "実行先は既に止まっていました")
             except TransportError as exc:
                 say(f"[復旧] 状態を読めません（{exc}）")
+        ledger.update(tag, out=os.path.abspath(out))
         return driver.drive(tag, driver.folder(tag), out, resumed=True)
 
     return driver.guard(lambda: [driver.finish(tag, work)])

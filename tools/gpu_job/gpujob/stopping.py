@@ -6,20 +6,26 @@
 import time
 
 from .agent import JobError, digest_of, encode, require
-from .common import StopUnconfirmed, now_ms, say
+from .common import StopUnconfirmed, now_ms, say, stamp
 from .ledger import OPEN, LedgerError
 from .providers import build
 
+BY_HAND = "画面で無いことを自分で確かめたら、close-by-hand で札を名指しして閉じられます"
 VERIFY = 300  # stop と reconcile が確かめ続ける秒数（契約の verify_seconds の既定と同じ）
+
+
+def named(provider, label, done=()):
+    return next((p["id"] for p in provider.listing() if p["name"] == label and p["id"] not in done), None)
 
 
 def find(provider, label, tag):
     """作成の返事を失ったとき、自分の札の名前で探す。作った時と違う鍵の一覧に無くても、無いとは言わない。"""
     if not provider.can_list:
         return tag if provider.state(tag) != "gone" else None
-    ident = next((p["id"] for p in provider.listing() if p["name"] == label), None)
+    ident = named(provider, label)
     if ident is None and provider.known_key != provider.key_id:
-        raise StopUnconfirmed(f"作ったときと鍵が違うので、無いとは言えません。作ったときの鍵で確かめるか、提供元の画面で {label} を探してください")
+        raise StopUnconfirmed(f"作ったときと鍵が違うので、無いとは言えません。作ったときの鍵で確かめるか、提供元の画面で {label} を探してください。"
+                              + BY_HAND)
     return ident
 
 
@@ -31,6 +37,7 @@ def confirm(provider, label, row, verify_seconds, poll, stopping, known):
     """
     limit = time.monotonic() + verify_seconds
     ident, reason, interrupts, first = row["instance"], "", 0, True
+    done = set()  # 止まったと確かめた番号
     if ident is None and row["posted_ms"] is None:
         return "never_created", None
     while interrupts < 2:
@@ -58,8 +65,13 @@ def confirm(provider, label, row, verify_seconds, poll, stopping, known):
             stopping(ident)
             state = provider.state(ident)
             if state in provider.stopped:
-                say(f"[停止] 確認しました（{state}）")
-                return "stopped", ident
+                done.add(ident)
+                # 要求の送り直しが重なると、同じ札のものが 2 つできるかもしれない
+                more = named(provider, label, done) if provider.can_list and provider.known_key == provider.key_id else None
+                if more is None:
+                    say(f"[停止] 確認しました（{state}）")
+                    return "stopped", ident
+                ident, state = more, "同じ札のものがもう 1 つある"
             reason = f"状態は {state} のまま{trouble}"
         except KeyboardInterrupt:
             interrupts += 1
@@ -70,7 +82,7 @@ def confirm(provider, label, row, verify_seconds, poll, stopping, known):
         except (JobError, OSError) as exc:
             reason = str(exc)
     raise StopUnconfirmed(f"止まったことを確かめられません（{reason}）。動き続けている（課金のある所なら課金が続いている）おそれがあります。"
-                          f"reconcile で確かめるか、提供元の画面で {ident or label} を止めてください")
+                          f"reconcile で確かめるか、提供元の画面で {ident or label} を止めてください。{BY_HAND}")
 
 
 def shut_down(provider, ledger, tag, outcome, verify_seconds, poll=5.0, row=None):
@@ -178,12 +190,33 @@ def provider_for(row):
 def stop(ledger, tag, poll=5.0):
     """別の端末から止める。その起動が終わっていても、同じ run が再試行を待っていれば、それも止める。"""
     row = ledger.get(tag)
-    if row["state"] in OPEN or row["run"] in ledger.live_runs():
+    if row["state"] == "closed_by_hand":
+        return {"tag": tag, "state": row["state"], "stopped": False, "checked_by": "人", "launches": []}
+    if row["state"] in OPEN or row["run"] in ledger.open_runs():
         launches = stop_run(ledger, row["run"], provider_for, poll, [row] if row["state"] in OPEN else [])
     else:
         launches = []
     state = next((r["state"] for r in launches if r["tag"] == tag), row["state"])
     return {"tag": tag, "state": state, "stopped": True, "launches": launches}
+
+
+def close_by_hand(ledger, tag, confirm=None, stopped_ms=None):
+    """道具では確かめられないもの（鍵を失った、機械が返ってこない）を、人が確かめたこととして閉じる。
+
+    confirm が無ければ、画面で探すものと digest を出すだけ。記録は「人が確認」で、道具が止めた・確かめたとは書かない。
+    """
+    row = ledger.get(tag)
+    require(row["state"] == "stop_unconfirmed", f"stop で確かめられなかった起動だけを閉じられます（今の状態は {row['state']}）。先に stop を実行してください")
+    now = now_ms()
+    require(stopped_ms is None or row["created_ms"] <= stopped_ms <= now, "--stopped-at は、作った時刻から今までの間で指定してください")
+    look, digest = {"name": ledger.label(tag), "instance": row["instance"]}, digest_of(encode([tag, row["instance"], row["run"]]))
+    report = {"tag": tag, "look_for": look, "provider": row["provider"], "created_at": stamp(row["created_ms"]),
+              "hard_stop_at": stamp(row["hard_stop_ms"]), "digest": digest, "closed": False}
+    if confirm is None:
+        return {**report, "next": "作ったアカウントの画面で、この名前と番号のものが動いておらず、残ってもいないことを確かめてから --confirm を付けてください"}
+    require(confirm == digest, "--confirm が今の digest と違います。もう一度確かめてください")
+    ledger.close_by_hand(tag, now if stopped_ms is None else stopped_ms)
+    return {**report, "closed": True, "state": "closed_by_hand", "checked_by": "人"}
 
 
 def reconcile(ledger, config=None, apply=False, confirm=None, include_active=False, poll=5.0):
@@ -247,7 +280,7 @@ def reconcile(ledger, config=None, apply=False, confirm=None, include_active=Fal
             item["status"] = f"読めません: {exc}"
         sort(item, row)
     # 再試行を待っている run は、止める相手がまだ無くても、放っておけば次を作る
-    waiting = sorted(live - {r["run"] for r in rows.values() if r["state"] in OPEN})
+    waiting = sorted(ledger.open_runs() - {r["run"] for r in rows.values() if r["state"] in OPEN})
     targets.sort(key=lambda r: r["tag"])
     chosen = waiting if include_active else []
     digest = digest_of(encode([[[r["provider"], r["tag"], r["id"]] for r in targets], chosen]))

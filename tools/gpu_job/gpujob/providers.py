@@ -50,8 +50,11 @@ class Provider:
     def check(self, contract):
         require(not self.container or contract["image"], "container を使うには契約の image が要ります")
 
-    def before_post(self):
-        """2 つ目以降の作成の要求を送る直前に呼ぶ。止めるべきなら例外を出す（呼ぶ側が差し替える）。"""
+    def before_post(self, unsure=False):
+        """作成の要求を送る直前に、送り直しも含めて毎回呼ぶ。止めるべきなら例外を出す（呼ぶ側が差し替える）。
+
+        unsure は、返事の分からない要求が前にあるか。False なら、ここまでの要求は全部、確かに断られている。
+        """
 
     def connect(self, ident, folder) -> Any:
         raise NotImplementedError

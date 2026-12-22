@@ -14,9 +14,11 @@ import time
 import pytest
 from test_gpu_job_run import (  # noqa: F401
     KEY,
+    Bundle,
     Driver,
     JobError,
     StopUnconfirmed,
+    TransportError,
     case,
     cli,
     cloud,
@@ -28,6 +30,7 @@ from test_gpu_job_run import (  # noqa: F401
     quick,
     recover,
     runpod_module,
+    stamp,
     stopping,
 )
 
@@ -159,17 +162,95 @@ def test_a_pod_made_after_the_driver_lost_its_claim_is_stopped_by_its_maker(case
     """手元の PC が眠っている間に別の端末が片付けた、の形。起きた側の要求で後からできたものも残さない。"""
     job = paid(case, "hang")
     driver = case.driver(job, cloud.config)
-    confirm, create = driver.plan()["digest"], driver.provider.create
+    confirm, create = driver.plan()["digest"], cloud.create
 
-    def late(tag, *args):
-        case.ledger.update(tag, state="never_created")
-        return create(tag, *args)
+    def late(body, key):  # 要求が届いてから、返事が戻るまでの間
+        case.ledger.update(case.ledger.rows()[0]["tag"], state="never_created")
+        return create(body, key)
 
-    driver.provider.create = late
+    cloud.create = late
     summary = driver.run(case.out, confirm, True)
     assert len(cloud.pods) == 1 and not cloud.running() and summary["stopped"]
     row = case.ledger.rows()[0]
     assert row["state"] == "stopped" and row["instance"] == "pod001" and float(summary["cost_estimate"]) >= 0
+
+
+@pytest.mark.parametrize("how", ["stop", "reconcile"])
+def test_a_stop_right_after_the_pc_woke_up_is_kept(case, cloud, how):
+    """眠っていた PC では、run は動いているのに印だけが古い。古いことを「もう居ない」の証拠にしない。"""
+    job = paid(case, "fail", retry={"max_attempts": 2, "on": ["failed"], "wait_seconds": 3}, stop={"lease_seconds": 900})
+    run = Behind(lambda: case.run(job, cloud.config))
+    until(lambda: case.ledger.rows() and case.ledger.rows()[0]["state"] == "stopped")
+    with case.ledger.open(write=True) as db:
+        db.execute("update runs set driver_ms = driver_ms - 600000")
+    halt(case, how)
+    assert stopping.reconcile(case.ledger)["waiting_runs"] == 0  # 指示を受けた run は、もう次を作らない
+    assert "停止の指示" in run.result()["attempts"][-1]["problems"][-1] and len(cloud.pods) == 1
+
+
+def lossy(driver, cloud, monkeypatch, settle, sends=4, held=0.0, late=None):
+    """作成の要求の返事を sends 回失う。late 秒あとに、最後の要求だけがサーバーで通る。"""
+    monkeypatch.setattr(runpod_module.RunPodProvider, "settle", settle)
+    api, sent = driver.provider.api, []
+    api.wait, once = 0.01, api.once
+
+    def slow(method, path, body, headers):
+        if (method, path) != ("POST", "/pods") or len(sent) >= sends:
+            return once(method, path, body, headers)
+        sent.append(time.monotonic())
+        time.sleep(held)
+        if late is not None and len(sent) == sends:
+            threading.Timer(late, lambda: cloud.create(body, headers["Idempotency-Key"])).start()
+        raise TransportError("timeout")
+
+    api.once = slow
+    return sent
+
+
+@pytest.mark.parametrize("verify", [1, 4])
+def test_the_clock_starts_at_the_last_send(case, cloud, monkeypatch, verify):
+    """送り直しが長引いても、「最後の要求から」を最初の要求から数えない。"""
+    driver = case.driver(paid(case, stop={"verify_seconds": verify}), cloud.config)
+    confirm = driver.plan()["digest"]
+    lossy(driver, cloud, monkeypatch, 3.0, held=1.0, late=2.0)
+    summary = driver.run(case.out, confirm, True)
+    assert summary["stopped"] is (verify == 4)
+    time.sleep(2.5)
+    assert not (summary["stopped"] and cloud.running())
+
+
+def test_an_unanswered_creation_is_not_retried(case, cloud, monkeypatch):
+    """一覧に無いことは、作られないことの証明ではない。人が見ていない自動の再試行では、次を作らない。"""
+    job = paid(case, "hang", stop={"verify_seconds": 1}, retry={"max_attempts": 2, "on": ["start_failed"], "wait_seconds": 0})
+    driver = case.driver(job, cloud.config)
+    confirm = driver.plan()["digest"]
+    sent = lossy(driver, cloud, monkeypatch, 0.5)
+    summary = driver.run(case.out, confirm, True)
+    assert len(sent) == 4 and len(summary["attempts"]) == 1 and not cloud.pods
+    assert case.ledger.rows()[0]["state"] == "never_created" and "再試行しません" in summary["attempts"][0]["problems"][-1]
+
+
+def test_a_stop_between_two_sends_cancels_the_next_one(case, cloud, monkeypatch):
+    driver = case.driver(paid(case, stop={"verify_seconds": 3}), cloud.config)
+    confirm = driver.plan()["digest"]
+    sent = lossy(driver, cloud, monkeypatch, 2.0, sends=1, late=0.8)
+    driver.provider.api.wait = 1.5
+    run = Behind(lambda: driver.run(case.out, confirm, True))
+    until(lambda: sent)
+    halt(case, "stop")
+    summary = run.result()
+    assert summary["state"] == "stopped" and summary["stopped"]
+    assert len(cloud.pods) == 1 and not cloud.running()  # 送ってしまった 1 つは探して止め、2 つ目は送らない
+    assert sum(q == ("POST", "/v2/pods") for q in cloud.requests) == 0
+
+
+def test_every_pod_with_the_label_is_stopped(case, cloud):
+    """要求が重なったときの Idempotency-Key の扱いは文書に無い。同じ札が 2 つできていても残さない。"""
+    tag = abandoned(case, cloud)
+    cloud.create(cloud.pods["pod001"]["body"], "another")
+    assert len(cloud.running()) == 2
+    stopping.stop(case.ledger, tag, 0.05)
+    assert not cloud.running()
 
 
 # ---- 同時の起動 ----
@@ -413,6 +494,74 @@ def test_too_short_a_check_does_not_claim_that_nothing_was_made(case, cloud):
     summary = driver.run(case.out, confirm, True)
     assert not summary["stopped"] and case.ledger.rows()[0]["state"] == "stop_unconfirmed" and cli.finished(summary)[1] == 3
     assert summary["cost_estimate"] != "0.0000"
+
+
+def test_a_lost_key_can_be_settled_only_by_a_person(case, cloud, monkeypatch, capsys):
+    """鍵を替えたあとに消えた Pod は、道具では確かめられない。人が画面で見て、札を名指しして閉じる。"""
+    def call(*args):
+        code = cli.main(["--ledger", str(case.ledger.path), *args])
+        return code, json.loads(capsys.readouterr().out or "null")
+
+    tag = abandoned(case, cloud)
+    assert call("close-by-hand", tag)[0] == 2  # まず道具で止めてみる
+    case.ledger.update(tag, instance="pod001", state="active")
+    cloud.end("pod001")
+    monkeypatch.setattr("gpu_job_fakes.KEY", "rotated-key-000")
+    monkeypatch.setenv("RUNPOD_API_KEY", "rotated-key-000")
+    monkeypatch.setattr(stopping, "VERIFY", 0.3)
+    code, said = call("stop", tag)
+    assert code == 3 and "close-by-hand" in said["reason"]
+    driver = case.driver(Bundle(case.folder / "job"), cloud.config)
+    with pytest.raises(JobError, match="残っています"):
+        driver.run(case.out, driver.plan()["digest"], True)
+
+    code, seen = call("close-by-hand", tag)
+    assert code == 0 and seen["look_for"] == {"name": case.ledger.label(tag), "instance": "pod001"} and not seen["closed"]
+    assert case.ledger.get(tag)["state"] == "stop_unconfirmed"  # 見せるだけでは変えない
+    assert call("close-by-hand", tag, "--confirm", "0" * 64)[0] == 2
+    assert call("close-by-hand", tag, "--confirm", seen["digest"], "--stopped-at", "2001-01-01T00:00:00Z")[0] == 2
+    case.ledger.update(tag, created_ms=now_ms() - 36_000_000, hard_stop_ms=now_ms() - 30_000_000)  # 10 時間前に作り、3 分で止まっていた
+    ended = stamp(case.ledger.get(tag)["created_ms"] + 180_000)
+    code, done = call("close-by-hand", tag, "--confirm", seen["digest"], "--stopped-at", ended)
+    assert 0.024 < case.ledger.spent(driver.bundle.id) <= 0.025
+    assert code == 0 and done["closed"] and done["checked_by"] == "人" and "stopped" not in done
+    assert case.ledger.get(tag)["state"] == "closed_by_hand" and case.ledger.get(tag)["stopped_ms"]
+    assert call("stop", tag)[1]["stopped"] is False  # 道具が確かめたとは言わない
+    assert next(r for r in call("list")[1]["launches"] if r["tag"] == tag)["checked_by"] == "人"
+    case.good(driver.run(case.out, driver.plan()["digest"], True))  # 同じ束をまた動かせる
+
+
+def test_a_hand_closed_pod_that_is_still_listed_comes_back(case, cloud):
+    tag = abandoned(case, cloud)
+    case.ledger.update(tag, state="stop_unconfirmed")
+    stopping.close_by_hand(case.ledger, tag, stopping.close_by_hand(case.ledger, tag)["digest"])
+    seen = stopping.reconcile(case.ledger)
+    assert [t["ledger"] for t in seen["targets"]] == ["closed_by_hand"]
+    assert stopping.reconcile(case.ledger, apply=True, confirm=seen["digest"], poll=0.05)["stopped"] == [tag] and not cloud.running()
+
+
+def test_recover_does_not_claim_an_output_that_is_elsewhere(case, cloud):
+    """回収したあと、止まったことだけを確かめられなかった起動。"""
+    cloud.ignore_delete = True
+    job = paid(case, stop={"verify_seconds": 1})
+    tag = case.run(job, cloud.config)["attempts"][0]["tag"]
+    summary = recover(job, case.ledger, tag, case.folder / "other", takeover=True, poll_seconds=0.05)
+    assert not summary["stopped"]
+    cloud.ignore_delete = False
+    summary = recover(job, case.ledger, tag, case.folder / "other", takeover=True, poll_seconds=0.05)
+    assert summary["stopped"] and not cloud.running() and not (case.folder / "other").exists()
+    assert summary["state"] == "output_elsewhere" and cli.finished(summary)[1] == 1
+    assert str(case.out) in summary["attempts"][0]["problems"][0]
+
+
+def test_recover_with_the_same_output_is_complete(case, cloud):
+    cloud.ignore_delete = True
+    job = paid(case, stop={"verify_seconds": 1})
+    tag = case.run(job, cloud.config)["attempts"][0]["tag"]
+    cloud.ignore_delete = False
+    summary = recover(job, case.ledger, tag, case.out, takeover=True, poll_seconds=0.05)
+    case.good(summary)
+    assert cli.finished(summary)[1] == 0 and not cloud.running()
 
 
 def test_a_driver_that_died_while_nothing_was_asked_leaves_nothing(case, cloud):
