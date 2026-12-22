@@ -63,7 +63,7 @@ uv run --no-sync mv fx draft projects/first/material projects/first-video --layo
 
 - `entities` の種別は `law character place ritual custom item faction thread event work state` です。人物の知識は項目IDの配列 `knowledge`、出現時期は `era` で記録できます。確定 `confirmed`、未決 `open`、仮説 `hypothesis` を分けます。未決や仮説を必須の設定規則にすることはできません。
 - `rules` は時期ごとの必須値 `is` または禁止値 `not` を指定します。`*` は全時期です。値には真偽値・整数・文字列が使えます。`false` と `0` を区別します。根拠のない値は素材の `features` に書きません。
-- `assets` は `image sheet costume palette expression model rig motion recipe clip reference` に対応します。原画はPNG・JPEG・WebPです。`depends` に依存素材のIDを並べます。たとえば画像→モデル→リグとたどって時期と登録属性を検査します。モデルやリグを実行する処理はありません。`verified` は登録者による確認の記録です。
+- `assets` は `image sheet costume palette expression model rig motion recipe clip reference depth normal mask plate` に対応します。原画はPNG・JPEG・WebPです。`depends` に依存素材のIDを並べます。たとえば画像→モデル→リグとたどって時期と登録属性を検査します。モデルやリグを実行する処理はありません。`verified` は登録者による確認の記録です。
 - ID は1〜100文字で、文字と数字、`_`、`-`、`.` が使えます。単独の `.` と `..` は予約済みです。入力の未知のキー・同じキーの重複・台帳外の参照・依存の循環は拒否します。
 
 ```sh
@@ -318,7 +318,7 @@ uv run --no-sync mv story plan ledger brief.json music.json board --revision 1
   "stage": {
     "a_coat": {
       "assets": {"depth": {"asset": "a_depth", "near": "white"}, "masks": {"hero": "a_cutout"}},
-      "lights": [{"id": "lamp", "position": [0.7, 0.3], "radius": [0.3, 0.4], "color": [255, 220, 180]}],
+      "lights": [{"id": "lamp", "position": [0.7, 0.3], "radius": 0.4, "color": [255, 220, 180]}],
       "camera": {"depth_shift": [[0, 0], [12, 0]], "pivot": 0.35}
     }
   },
