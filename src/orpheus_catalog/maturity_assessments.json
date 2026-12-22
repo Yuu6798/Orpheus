@@ -30,7 +30,7 @@
       "evidence": [
         {"path": "docs/production-checks.md", "section": "原典の改訂と再使用", "summary": "原典3版の素材照合、提案の棄却、2回の復元で使用記録7件の保持を確認した。"}
       ],
-      "limitations": ["登録された原典と素材のみ。台帳の複製は外部バックアップや電子署名ではない。"],
+      "limitations": ["登録された原典と素材のみ。台帳の複製は外部バックアップや電子署名ではない。", "動画の計測（--measure-clips）、形式2の台帳（--ledger-format 2）と分岐（--branch）は合成素材でだけ確認した。"],
       "promotion_criteria": ["台帳の版と保管形式の互換性、旧記録の移行と障害時の復元手順を固定する。"]
     },
     {
@@ -44,8 +44,50 @@
       "evidence": [
         {"path": "docs/production-checks.md", "section": "演出と配役", "summary": "3曲の初回57カットで4方式の配役と許可表を照合。時代違い、許可外の動き、参照不足を拒否した。"}
       ],
-      "limitations": ["全4強度帯のうち、低強度は別編集の冒頭24コマのみ。楽節推定、演技の適否や人物の外見は保証しない。"],
+      "limitations": ["全4強度帯のうち、低強度は別編集の冒頭24コマのみ。楽節推定、演技の適否や人物の外見は保証しない。", "動画のカット、stage・effects・look・auto_moves、確認ページの取り消し・自動保存・再生は合成素材でだけ確認した。"],
       "promotion_criteria": ["区間・境界の丸めと再計画で維持する項目を固定する。"]
+    },
+    {
+      "ids": ["mv.story.migrate", "mv.story.verify"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "合成素材の自動テストと1台のWindows PCでの計測。実制作では未使用。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "合成の履歴2,000件で移行の前後の設定・使用記録が一致し、書き換えた履歴を検出した。",
+      "scope": "形式1から形式2への書き直しと、履歴・設定・控え点・保管素材の全件照合。",
+      "evidence": [
+        {"path": "docs/story.md", "section": "差分で保存する台帳と検証（`mv story migrate`、`mv story verify`）", "summary": "合成の履歴での起動・保存量・移行・検証の時間。"}
+      ],
+      "limitations": ["実素材の長い台帳、停電などの障害、複数の端末からの同時の書き込みは確かめていない。"],
+      "promotion_criteria": ["実制作の台帳を移行し、既存の絵コンテと使用記録の再利用を確認する。"]
+    },
+    {
+      "ids": ["mv.story.branch", "mv.story.merge"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "合成素材の自動テストと1台のWindows PCでの計測。実制作では未使用。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "合成の設定で、重ならない変更の合流、衝突の一覧と人の選択、古い提案の合わせ直しを確認した。",
+      "scope": "採用版からの分岐と、欄ごとの3方向の合流。",
+      "evidence": [
+        {"path": "docs/story.md", "section": "分岐と合流（`mv story branch`、`mv story merge`）", "summary": "合流の単位と、衝突を人が選ぶ手順。"}
+      ],
+      "limitations": ["合流した設定の内容の良し悪しは判断しない。分岐は形式2の台帳だけ。"],
+      "promotion_criteria": ["実制作の別案を合流し、衝突の単位が使いやすいかを確かめる。"]
+    },
+    {
+      "ids": ["mv.story.harmony"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "合成素材の自動テストと1台のWindows PCでの計測。実制作では未使用。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "合成音の和音・転調と、固定した表による区間名の規則を確認した。",
+      "scope": "7度・転回形・転調・区間名の候補を、解析記録とは別のファイルに出す。",
+      "evidence": [
+        {"path": "docs/story.md", "section": "和音・転調・区間名の候補（`mv story harmony`）", "summary": "合成音での一致数と、人の指定を優先する規則。"}
+      ],
+      "limitations": ["実曲の精度は未測定。sus・テンション・歪んだ音・打楽器の多い区間、名前の付け方が違う曲には合わない。"],
+      "promotion_criteria": ["人が付けた和音と区間の記録がある実曲で一致を測る。"]
     },
     {
       "ids": ["mv.story.kanji", "mv.story.apply-kanji"],
@@ -58,7 +100,7 @@
       "evidence": [
         {"path": "docs/production-checks.md", "section": "原典の改訂と再使用", "summary": "各曲1件の表記を選んで反映し、入力が変わった3件の再適用を拒否した。"}
       ],
-      "limitations": ["用意した表記違いの確認。正しい読みや表記の自動判定は含まない。"],
+      "limitations": ["用意した表記違いの確認。正しい読みや表記の自動判定は含まない。", "自分の辞書（--user-dictionary）、長いよみ（--max-span）、確認ページの取り消し・自動保存・再生は合成の歌詞でだけ確認した。"],
       "promotion_criteria": ["異なる辞書と未登録語で候補表示の限界を確認し、適用前後の互換性を固定する。"]
     },
     {
@@ -73,7 +115,7 @@
         {"path": "docs/production-checks.md", "section": "原典の改訂と再使用", "summary": "復元後の台帳から3曲の素材を再生成し、試写側でカットと原画の指紋を照合した。"},
         {"path": "docs/story.md", "section": "確かめたこと", "summary": "合成例、複数の実曲での場面配分・切替・参照位置の比較、1曲での下書き入力と原画の確認。"}
       ],
-      "limitations": ["確認した画像とフォントに限る。演出の候補を自動で適用しない。"],
+      "limitations": ["確認した画像とフォントに限る。演出の候補を自動で適用しない。", "動画のカットの受け渡しは合成動画でだけ確認した。"],
       "promotion_criteria": ["カット表と素材の参照規則を固定し、旧版からの再読込を維持する。"]
     },
     {
@@ -117,7 +159,7 @@
         {"path": "docs/production-checks.md", "section": "絵コンテと拍の変換", "summary": "3曲56カットと957件の所属・時刻が一致し、2体への移植を再計算した。"},
         {"path": "docs/production-checks.md", "section": "振付と実モデルの受け渡し", "summary": "2体×3曲の切り出し、投影、保存後の関節位置を確認。"}
       ],
-      "limitations": ["固定テンポと登録済みの骨対応に限る。自動同期の精度、単眼復元、衣装の無干渉は含まない。"],
+      "limitations": ["固定テンポと登録済みの骨対応に限る。自動同期の精度、単眼復元、衣装の無干渉は含まない。", "動画のショット、stage・effects・look、--fx-version と --crf の変更は合成素材でだけ確認した。"],
       "promotion_criteria": ["版別の秒・コマ・拍・投影座標の互換性と再生成条件を固定する。"]
     },
     {

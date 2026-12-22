@@ -204,3 +204,16 @@ def test_pan_with_light_stays_inside_the_crop(stage_setup):
     left, right = keys[0]["center"][0], keys[1]["center"][0]
     half = 0.25 / keys[0]["zoom"]
     assert left - half == pytest.approx(0.25, abs=1e-6) and right + half == pytest.approx(0.75, abs=1e-6)
+
+
+def test_documented_brief_example_is_accepted(stage_setup, tmp_path):
+    import json
+    import re
+    from pathlib import Path
+
+    page = (Path(__file__).parents[1] / "docs/story.md").read_text("utf-8")
+    example = next(json.loads(m) for m in re.findall(r"```json\n(.*?)```", page, re.S) if '"stage"' in m)
+    text = json.dumps(example, ensure_ascii=False).replace("a_coat", "take").replace("a_depth", "near").replace("a_cutout", "cut")
+    board = make(stage_setup, "p", lambda panels: panels[1].update(fx="strike"), **json.loads(text))
+    _, timeline, out = compiled(stage_setup, board, "out")
+    assert timeline["shots"][1]["transition_in"]["type"] == "flash" and spec(out, timeline, 0)["lights"]

@@ -72,6 +72,29 @@ uv run --no-sync mv story propose ledger world.json --note "設定集の改訂�
 
 素材の実体を内容のSHA-256ごとにローカル保管し、提案イベント番号と変更項目を返します。未決の提案や棄却した素材も残るので、空き容量と権限に注意してください。
 
+### 動画クリップをカットに使う
+
+`kind` が `clip` の動画は、`--measure-clips` を付けて登録するとカットに使えます。全編を復号して fps・コマ数・寸法・コマの間隔を測り、素材の `media` に記録します。付けない登録は従来どおり記録だけで、パネルの候補には使えません。
+
+```sh
+uv run --no-sync mv story propose ledger world.json --note "動画を追加" --measure-clips
+```
+
+演出表では画像と同じように `panels[].assets` に動画の ID を書きます。使う範囲は `clips` で決めます。
+
+```json
+{"clips": {"run": {"start": 12, "end": 132, "speed": 0.5, "play": "continue", "fit": "strict"}}}
+```
+
+| 項目 | 意味 |
+|---|---|
+| `start`・`end` | 元動画のコマ番号。`end` は含みません。既定は全体です。 |
+| `speed` | 再生の速さ（0.05〜20）。 |
+| `play` | `restart` はカットごとに `start` から、`continue` は前に同じ動画を使ったカットの続きから。 |
+| `fit` | 足りないとき、`strict` は矛盾として止める、`hold` は最後のコマで待つ、`loop` は範囲を繰り返す（`crossfade_frames` で継ぎ目を混ぜる）。 |
+
+1カットだけ変えるときは `mv story revise` の `changes` に `"clip": {"start": 40}` を書きます。`null` で取り消します。`check` は使う範囲を `clip_range`、不足を `clip_too_short`、コマの間隔が一定でない動画を `clip_variable_rate`、間隔を確かめられない動画を `clip_rate_unmeasured`（未確認）として示します。`continue` の動画で前のカットを変えて採用済みのカットのコマがずれる場合は、そのカットの採用を外して知らせます。`compile` は fx timeline の動画ショットを書き、`draft` は使う範囲だけを絵コンテの fps に並べ直した無音の動画を渡します。範囲は `clips.json` に残ります。`still` の区間は動画の1コマを止めて使います。口の座標（`geometry` の `mouth`）は画像専用です。
+
 ### 隠れている特徴の根拠
 
 見えているものを記録する `features` とは別に、確認済み原画の `depictions` に制作指示と可視範囲を記録できます。
@@ -109,6 +132,38 @@ uv run --no-sync mv story restore ledger 1 --note "前の設定に戻す"
 ```
 
 復元は過去の設定を新しい版として追加します。書き出しは指定版の `world.json`、`revision.json`、`assets/` です。再登録は `propose` に `copy/world.json` を渡します。素材を差し替える際は別の相対パスを用意し、その項目の古い `sha256` を外します。台帳を丸ごと引き継ぐ場合はイベントと保管素材を一緒に保全してください。
+
+## 差分で保存する台帳と検証（`mv story migrate`、`mv story verify`）
+
+既定の台帳（形式 1）は、イベントごとに世界設定の全体を保存し、開くたびに全件を読みます。長い履歴では、差分と控え点で保存する形式 2 を選べます。
+
+```sh
+uv run --no-sync mv story migrate ledger ledger2
+uv run --no-sync mv story verify ledger2
+uv run --no-sync mv story propose new-ledger world.json --note "最初の登録" --ledger-format 2
+```
+
+`migrate` は新しいフォルダーへ書き、元の台帳を変えません。版の番号・設定の指紋・使用記録はそのまま引き継ぐので、移行前の絵コンテもそのまま使えます。形式 1 の台帳は今後も同じコマンドで読み書きできます。形式 2 は 32 件ごとに全体、間は差分を `log/` に、64 件ごとに控え点を `checkpoints/` に置きます。控え点は作り直せる写しで、壊れていれば履歴から読み直します。
+
+ふだんの起動は控え点の後だけを確かめます。`verify` はどちらの形式でも、履歴の鎖・全版の設定の指紋・控え点・保管素材を全件読み直します。保管場所を移した後や、共有の前に使ってください。
+
+合成の履歴（300 項目、書き込みの同期なし、1 台の Windows PC）では、2,000 件の起動が 28.8 秒から 0.03 秒、保存量が 111.9 MB から 4.0 MB になりました。移行は 46 秒、全件の検証は 6 秒でした。実素材の台帳では測っていません。
+
+## 分岐と合流（`mv story branch`、`mv story merge`）
+
+形式 2 の台帳では、採用版から分岐を作り、別案の設定を並行して採用できます。
+
+```sh
+uv run --no-sync mv story branch ledger2 night --revision 3 --note "夜の案"
+uv run --no-sync mv story propose ledger2 night.json --note "夜の衣装" --branch night
+uv run --no-sync mv story review ledger2 9 accept --note "確認"
+uv run --no-sync mv story merge ledger2 --branch night --note "夜の衣装を取り込む" --out conflicts.json
+uv run --no-sync mv story merge ledger2 --branch night --note "夜の衣装を取り込む" --choices conflicts.json
+```
+
+`branch` は名前を省くと一覧を出します。`merge` は分かれた版・取り込む版・合わせる先の最新版の3つを、欄ごとに比べます。片方だけが変えた欄と、両方が同じに変えた欄は合わせます。違う内容に変えた欄は衝突として並べ、台帳には何も書かずに終了コード1を返します。`--out` の JSON の `choices` に、欄ごとに `"ours"`（合わせる先）、`"theirs"`（取り込む側）、`{"value": …}` のどれかを人が書き、`--choices` で渡します。素材の指紋と画像の特徴は一組で選び、別の画像に古い特徴を付けません。結果は新しい提案になり、採用には通常の `review` が必要です。
+
+`--proposal` は、採用版が進んで取り残された提案を最新版に合わせ直します。こちらは形式 1 でも使えます。
 
 ## 音を解析する（`mv story analyze`）
 
@@ -167,6 +222,21 @@ uv run --no-sync mv story compare ledger brief.json rich.json alternatives
 急な寄り引きや連続アクセントの少なさ15%で比較します。測れない軸は配点の半分です。
 `comparison.json` に全案と仮推薦を記録します。完成版を参照せず、自動採用しません。
 適合案がなければ仮推薦を空にして終了コード1を返します。
+
+## 和音・転調・区間名の候補（`mv story harmony`）
+
+```sh
+uv run --no-sync mv story harmony song.wav music.json harmony.json --lyrics lyrics.json --labels labels.json
+```
+
+解析記録とは別のファイルに、7度を含む和音、転回形、調と転調の候補、区間の名前の候補を書きます。解析記録・カット割り・絵コンテは変わりません。すべて音からの推定で、`score`・`margin`・`confidence` は候補を比べる目安です。確率ではありません。
+
+- 和音は長・短・属七・長七・短七・半減七・減の 7 種類です。`Am7`、`G/B` のように書き、転回形は低い音が6割以上そろう時だけ付けます。sus・テンション・omit は近い和音に寄ります。
+- 調は前後4秒の平均から求め、8秒より短い範囲には分けません。`relation` は移った半音数、`relative` は平行調です。平行調は同じ音を使うため、転調とは限りません。
+- 区間の名前（Intro / Verse / Chorus / Bridge / Interlude / Outro）は、似た区間の反復・音量・位置・歌の有無だけから付けます。決め手が無い区間は `null` です。
+- 人が決めた名前は推定より優先します。`--labels` の `{"labels": [{"start_s": 30.0, "end_s": 48.5, "name": "サビ"}]}`、次に歌詞の `section` を使い、`source` に残します。推定は `estimate` に並べて残ります。
+
+合成音（7 種類の和音 60 個を 8 条件）では、根音と低音は全て、和音の種類は倍音が弱い6条件で 59〜60 個、強い2条件で 48〜49 個が一致しました。実曲の精度は測っていません。
 
 ## 自動カット割りと演出（`mv story plan`）
 
@@ -238,6 +308,34 @@ uv run --no-sync mv story plan ledger brief.json music.json board --revision 1
 - 固定点や区間の原画指定が優先です。候補外の画像は使えません。`rotate` と `seeded` では候補内の手修正も可能です。`refine` は宣言した配役を並べ替えません。共通資料はパネルの `refs`、衣装・表情別の資料は `cast.refs` に画像 ID ごとに書きます。`references` は既定で `selected` です。`all` では全候補についてキャラクターごとの参照資料を求めます。未確認の原画は参照資料を付けても未確認のままです。
 - `geometry` は EXIF 回転後の原画を基準にした任意の座標です。`faces` と `source_avoid` は左・上・右・下を 0〜1 で表した矩形の配列です。両方を字幕から保護し、顔だけを FX の推定顔枠にも渡します。`sha256` を指定すると原画との一致も必須です。`mouth` は横位置・縦位置・原画幅に対する口幅・角度（度）です。顔の位置を自動推定しません。
 - これらの設定を使うと `draft` の素材に `bindings.json` が加わり、各カットの画像 ID と参照先を確認できます。口の座標が全カットで使えるときだけカメラを反映した `mouth-track.json` を出力します。口元が画面外、幅が範囲外、座標が不足、クロスフェードで重なる場合には `mouth.review` に理由を残します。
+
+### 深度・光・層・色と、名前付きの演出
+
+`stage` に、画像 ID ごとの深度や光を書けます。ファイル名の代わりに、台帳に登録した素材（`kind` は `depth`・`normal`・`mask`・`plate`）の ID を使います。
+
+```json
+{
+  "stage": {
+    "a_coat": {
+      "assets": {"depth": {"asset": "a_depth", "near": "white"}, "masks": {"hero": "a_cutout"}},
+      "lights": [{"id": "lamp", "position": [0.7, 0.3], "radius": [0.3, 0.4], "color": [255, 220, 180]}],
+      "camera": {"depth_shift": [[0, 0], [12, 0]], "pivot": 0.35}
+    }
+  },
+  "effects": {
+    "strike": {"transition": {"type": "flash", "strength": 0.5}},
+    "swell": {"punch": {"amount": 0.05, "duration_s": 0.4}}
+  },
+  "look": {"vignette": {"amount": 0.2}},
+  "auto_moves": ["hold", "push_in", "pull_out", "pan_left", "pan_right"]
+}
+```
+
+- `lights`・`layers`・`look` の中身は [fx の書き方](fx.md)と同じです。fx が読める版が増えれば、ここでも使えます。`depth_shift` と `dolly` は `[始め, 終わり]` です。
+- パネルの `stage` は `assets` 以外を場面ごとに上書きし、`false` で使わない指定になります。静止区間では、動く層・深度のカメラ・明滅を外します。
+- `effects` は名前を付けた演出です。`panels[].fx`、`anchors[].fx`、`mv story revise` の `fx`、`director` の許可表で使えます。中身は `lights`・`effects`・`look`・`punch`・`transition`（flash / black / burn）です。
+- `auto_moves` は自動で選ぶカメラの候補です。省略時は従来の静止・寄り・引きです。
+- `mv story compile` が描画用の設定に変えます。字幕下書きには入りません。実際に入った演出と、入らなかった理由は `compile.json` の `effects` に残ります。従来の `glow`・`accent`・`fade` は、中身を `effects` に書かない限り提案のままです。
 
 ### 場面の長さと切替の密度を分ける
 
@@ -427,6 +525,19 @@ uv run --no-sync mv story kanji brief.json review-jp --extended --reference refe
 {"entries":{"あると":["或人","有都"]},"preferred":{"あると":"有都","うた":"唄"},"protect":["きみの街"]}
 ```
 
+- `--user-dictionary FILE` で、手元の辞書を足せます（繰り返し可）。形式は次の3つで、UTF-8 か BOM 付き UTF-16 です。誤りは行番号で示します。
+
+| 形式 | 1 行の例 |
+|---|---|
+| IPADIC 形式の CSV（13 列） | `月読殿,1288,1288,4000,名詞,固有名詞,一般,*,*,*,月読殿,ツクヨミデン,ツクヨミデン` |
+| 簡易 CSV（表記,品詞,よみ） | `月読殿,固有名詞,ツクヨミデン` |
+| 日本語入力の書き出し（よみ・表記・品詞をタブで区切る） | `つくよみでん	月読殿	固有名詞` |
+
+- 1語として探す長さは12文字までです。自分の辞書に長いよみがあれば、そこまで自動で広がります。`--max-span 20` で指定もできます（12〜60）。
+- 使った辞書のファイル名・SHA-256・件数と、Janome・wordfreq・内蔵の IPADIC の版は `report.json` の `dictionaries` に残ります。辞書の中身は入れません。辞書を足さないときも残すには `--record-versions` を付けます。内蔵の IPADIC は 2007 年の版なので、新しい語は自分の辞書で補ってください。
+
+`index.html` では選択を取り消し・やり直しでき（Ctrl+Z・Ctrl+Y）、途中の選択は同じ提案に限ってこのブラウザに残ります。時刻のある歌詞では、手元の音声を開いて行ごとに再生できます。原稿に音源の指紋が無いため、同じ音源かどうかは確かめられません。
+
 ## 選んだ表記の適用（`mv story apply-kanji`）
 
 選択ファイルを作業ディレクトリに置きます。最初の引数には一覧を作ったときと同じ原稿を、出力には未使用のファイル名を指定してください。
@@ -467,6 +578,10 @@ uv run --no-sync mv story check ledger patch-1
 ## 絵コンテの修正（`mv story revise`）
 
 `board/index.html` はオフラインで使えます。候補画像の縮小見本、歌詞、演出、判定理由を含むため共有範囲に注意してください。変更案を保存すると、ブラウザーが `edits.json` をダウンロードします。原案の検査結果は再検査まで変わりません。
+
+編集は取り消し・やり直しができます（Ctrl+Z・Ctrl+Y）。途中の編集は、絵コンテの版の指紋ごとにこのブラウザに自動で残り、同じ版を開き直すと戻ります。残すのは変えた項目と画像の ID・テイク名だけで、画像・歌詞・音は入りません。別の版には使いません。
+
+「再生」で、現在のカット・画像・歌詞を時刻どおりに切り替えられます。原音と動画のファイルを開くと、SHA-256 が絵コンテと一致したものだけを使います。ファイルは送信も保存もしません。カメラの動きと FX は付かないので、仕上がりは描画した試写で確認してください。
 
 ```sh
 uv run --no-sync mv story revise ledger board edits.json board2 --note "原画の時期とカメラを再確認"
@@ -527,6 +642,7 @@ uv run --no-sync mv fx draft projects/story/jobs/material projects/story/caption
 原音・画像の指紋が違う、未選択の画像がある、矛盾が残る場合は出力しません。未確認の試写に限って `--provisional` を指定します。
 同じ出力先の上書きや、レンダリング、外部への送信は行いません。境界を拍に丸め直したり、仮割りを採用したりしません。
 
+- `--fx-version` で書き出す fx-shot の版を選べます。既定は 0.3、`auto` はショットごとに、その設定を書ける最も古い版です。新しい版が要る設定を既定のまま使うと、必要な版を示して止まります。`--crf 14` は圧縮の指定（0〜51、既定 18）です。
 - EXIF の回転や透過がある画像は、字幕下書きと同じ向きと黒背景の `plate-*.png` を FX 用に用意します。`material` には登録した元の画像をそのまま残します。
 - 拍は絵コンテにある解析を使います。`--grid` と `--hits` は同じ音源の `mv audio grid` と `mv audio hits` の記録です。打点ファイルに格子の指紋があればその `--grid` も必要です。補正で曲末を越えた打点は記録された補正量の範囲内に限り `excluded` に分けます。
 - `--render-seed 7` は描画用のシードだけを変えます。`--xfade-frames 3` は固定区間に触れないつなぎで、次のカットの先頭から3コマだけ直前の最終姿勢を重ねます。
@@ -609,6 +725,8 @@ uv run --no-sync mv story evidence ledger board reference.mp4 observations.json 
 比較用の既存版は `reference`、この計画から描いた映像は `render` と明示します。全コマを復号して公称fpsと総コマ数を確認し、静止指定区間で隣接コマのRGB絶対差の平均を記録します。圧縮の影響や可変フレームレート、人物、演出意図、同期の判断は別途必要です。
 
 ## 確かめたこと
+
+動画のカット、`stage`・`effects`・`look`・`auto_moves`、形式 2 の台帳と分岐・合流、`harmony`、自分の辞書、確認ページの取り消し・自動保存・再生は、合成素材と1台の Windows PC の Edge だけで確かめました。実制作では使っていません。
 
 合成例で登録・提案・差し戻し・版の復元、カット割り、矛盾検出、下書きへの受け渡しを検証できます。非公開の1曲でも演出位置と原画を指定した計画、既存の下書き形式への再読込、既存映像の指定区間の測定を確認しました。追加の比較では、最初の試験で参照位置のある3曲の場面境界の平均ずれが13.62秒から8.26秒に縮まりました。
 別の3曲でも台本ありで6.10秒から4.84秒に縮まりました。細部の切替は曲により悪化し、原音から拍を
