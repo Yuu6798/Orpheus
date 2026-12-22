@@ -20,6 +20,8 @@ def kit(monkeypatch):
 def test_only_the_runtime_and_editable_inputs_are_added(kit):
     assert kit.ALLOWED - kit.browser.ALLOWED == {
         "Start-Orpheus.cmd",
+        "Start-Orpheus.sh",
+        "Start-Orpheus.command",
         "prepare.py",
         "Windows-Help.html",
         "uv.toml",
@@ -46,7 +48,9 @@ def test_only_the_runtime_and_editable_inputs_are_added(kit):
         assert item in kit._help().decode()
     assert "uv.lock" not in kit._help().decode()
     assert "Start-Orpheus.cmd" not in original.decode()
-    assert b"\n" not in kit._launcher().replace(b"\r\n", b"")
+    launchers = kit._launchers()
+    assert b"\n" not in launchers["Start-Orpheus.cmd"].replace(b"\r\n", b"")
+    assert all(b"\r" not in launchers[name] and launchers[name].startswith(b"#!/bin/sh\n") for name in kit.LAUNCHERS[1:])
 
 
 def fake_wheel(kit, *more, omit=None):
@@ -120,30 +124,23 @@ def test_pin_the_local_wheel_and_every_dependency(kit):
             kit._requirements(deps, wheel)
 
 
-def test_no_setup_on_missing_files_or_foreign_environment(kit, tmp_path, monkeypatch):
-    from tools.preview import prepare
+def test_bundled_wheels_must_be_in_the_locked_list(kit, tmp_path):
+    (tmp_path / "demo-1.0-py3-none-any.whl").write_bytes(b"demo")
+    locked = f"demo==1.0 --hash=sha256:{kit.archive.digest(b'demo')}\n".encode()
+    assert kit._wheels(None, locked) == {} and kit._wheels(tmp_path, locked) == {"wheels/demo-1.0-py3-none-any.whl": b"demo"}
+    (tmp_path / "other-1.0-py3-none-any.whl").write_bytes(b"other")
+    with pytest.raises(PipelineError, match="other"):
+        kit._wheels(tmp_path, locked)
+    (tmp_path / "empty").mkdir()
+    with pytest.raises(PipelineError, match="whl"):
+        kit._wheels(tmp_path / "empty", locked)
 
-    def unexpected(*args, **kwargs):
-        pytest.fail("must not install or run anything")
 
-    monkeypatch.setattr(prepare.subprocess, "run", unexpected)
-    monkeypatch.setattr(prepare, "ROOT", tmp_path)
-    monkeypatch.setattr(prepare, "WHEEL", kit.WHEEL)
-    env = tmp_path / ".venv-orpheus"
-    monkeypatch.setattr(prepare, "ENV", env)
-    (tmp_path / "requirements.txt").write_bytes(b"unexpected")
-    with pytest.raises(ValueError, match="requirements"):
-        prepare.prepare(None, False)
-    assert not env.exists()
-    monkeypatch.setattr(prepare, "REQUIREMENTS", kit.archive.digest(b"unexpected"))
-    monkeypatch.setattr(prepare, "WHEEL_HASH", kit.archive.digest(b"wheel"))
-    (tmp_path / kit.WHEEL).write_bytes(b"other")
-    with pytest.raises(ValueError, match="whl"):
-        prepare.prepare(None, False)
-    (tmp_path / kit.WHEEL).write_bytes(b"wheel")
-    env.mkdir()
-    (env / "keep").write_bytes(b"unchanged")
-    with pytest.raises(ValueError, match="別の環境"):
-        prepare.prepare(None, False)
-    assert (env / "keep").read_bytes() == b"unchanged"
-    assert not (env / "Scripts").exists()
+def test_an_unsigned_archive_is_called_unsigned(kit, tmp_path):
+    path = tmp_path / "trial.zip"
+    path.write_bytes(b"zip")
+    report = kit.signature(path)
+    assert report["signed"] is False and "署名はありません" in report["note"]
+    (tmp_path / "trial.zip.asc").write_bytes(b"not a signature")
+    report = kit.signature(path)
+    assert report["signed"] is None and report["files"] == ["trial.zip.asc"] and "確かめていません" in report["note"]

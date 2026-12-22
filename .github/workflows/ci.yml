@@ -53,7 +53,10 @@ jobs:
       - name: Open the Windows launcher without showing a window
         if: runner.os == 'Windows'
         shell: cmd
-        run: call Start-Orpheus.cmd --check
+        run: call .\Start-Orpheus.cmd --check
+      - name: Start from the macOS and Linux launcher, then from a moved folder
+        if: runner.os != 'Windows'
+        run: python .github/check-posix-start.py
       - name: Check errors for missing uv, setup failure and unavailable FFmpeg
         if: runner.os == 'Windows'
         run: python .github/check-windows-start.py

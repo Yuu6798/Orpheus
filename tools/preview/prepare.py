@@ -1,7 +1,14 @@
-"""Prepare a private runtime from the release's hash-locked wheels (Python 3.11–3.13)."""
+"""起動用スクリプトの共通の本体。専用の環境（.venv-orpheus）を用意し、壊れたり移したりしたものを直す（Python 3.11–3.13）。
+
+ソース版は uv.lock から、配布版は SHA-256 を固定した一覧から入れる。配布版で wheels/ があれば、通信せずそこだけから入れる。
+終了コードは 0 が使える、1 が直せない問題、3 が準備か修理が要る（--verify だけ）。標準ライブラリだけで動く。
+"""
 
 import argparse
 import hashlib
+import importlib.util
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -9,8 +16,10 @@ from pathlib import Path
 REQUIREMENTS = "__REQUIREMENTS__"
 WHEEL = "__WHEEL__"
 WHEEL_HASH = "__DIGEST__"
-ROOT = Path(__file__).resolve().parent
+PACKED = not WHEEL.startswith("__")
+ROOT = Path(__file__).resolve().parents[0 if PACKED else 2]
 ENV = ROOT / ".venv-orpheus"
+REPAIR = 3
 
 
 def check(condition, message):
@@ -18,44 +27,114 @@ def check(condition, message):
         raise ValueError(message)
 
 
+def env_python():
+    return ENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def check_files():
+    """配布時のままか確かめ、環境の中身を決める目印を返す。"""
     check((3, 11) <= sys.version_info[:2] <= (3, 13), "Python 3.11–3.13 が必要です。")
+    if not PACKED:
+        for name in ("pyproject.toml", "uv.lock"):
+            check((ROOT / name).is_file(), f"{name} がありません。ソース一式を新しい場所に展開してください。")
+        return digest(ROOT / "uv.lock") + digest(ROOT / "pyproject.toml")
     for name, expected in (("requirements.txt", REQUIREMENTS), (WHEEL, WHEEL_HASH)):
-        actual = hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
-        check(actual == expected, f"{name} が配布時から変わっています。新しい場所に展開してください。")
+        check((ROOT / name).is_file(), f"{name} がありません。新しい場所に展開してください。")
+        check(digest(ROOT / name) == expected, f"{name} が配布時から変わっています。新しい場所に展開してください。")
+    return REQUIREMENTS
 
 
-def prepare(uv, verify):
-    check_files()
-    owner = ENV / ".orpheus"
-    ready = ENV / ".ready"
-    python = ENV / "Scripts" / "python.exe"
-    if ENV.exists():
-        check(
-            owner.is_file() and owner.read_text(encoding="ascii") == REQUIREMENTS,
-            "別の環境が同じ場所にあります。新しい場所に展開してください。",
-        )
-    if verify:
-        check(
-            ready.read_text(encoding="ascii") == REQUIREMENTS and Path(sys.prefix).samefile(ENV),
-            "準備した環境と一致しません。新しい場所に展開してください。",
-        )
-        return
+def works():
+    """環境の Python と、入れた Orpheus が動くか。元の Python を消すと、環境の Python は起動しない。"""
+    try:
+        return subprocess.run([str(env_python()), "-I", "-c", "import mv_pipeline, tkinter"], cwd=ROOT, capture_output=True, timeout=60).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
+
+def ready_text(key):
+    # 編集できる形で入れたソース版は場所を覚えているので、フォルダーを移したら入れ直す。
+    # 配布版の起動は場所によらない。環境の中の orpheus-mv などだけが古い場所を指す
+    return f"{key}\n{ROOT}\n"
+
+
+def verify(key):
+    """いまの Python（環境の中）で開いてよいか。"""
+    check(Path(sys.prefix).samefile(ENV), "準備した環境と一致しません。")
+    try:
+        known = (ENV / ".ready").read_text(encoding="utf-8")
+        if known != ready_text(key):
+            if not PACKED or known.partition("\n")[0] != key:
+                return False
+            _moved(key)
+        __import__("tkinter")
+        __import__("mv_pipeline")
+        return True
+    except (ImportError, OSError):
+        return False
+
+
+def _moved(key):
+    """移した配布版。同梱の wheel から入れ直して、環境の中の命令の入口に新しい場所を覚えさせる。通信しない。"""
+    if importlib.util.find_spec("pip") is None:
+        return               # uv で作った環境。画面は命令の入口を使わないので、そのまま開ける
+    print("フォルダーの移動に合わせて、環境を直しています。", flush=True)
+    subprocess.run([sys.executable, "-I", "-m", "pip", "--disable-pip-version-check", "--no-input", "install", "--quiet",
+                    "--no-index", "--no-deps", "--force-reinstall", "./" + WHEEL], cwd=ROOT, check=True)
+    (ENV / ".ready").write_text(ready_text(key), encoding="utf-8")
+
+
+def _source(uv, key):
+    check(bool(uv), "ソース版の準備には uv 0.13.5 以上が必要です。")
+    command = [uv, "sync", "--locked", "--inexact", "--no-dev", "--extra", "fx"]
+    if python := os.environ.get("ORPHEUS_PYTHON"):
+        command += ["--python", python]
+    env = {**os.environ, "UV_PROJECT_ENVIRONMENT": ".venv-orpheus"}
+    # 元の Python が無くなった環境は、uv が作り直す
+    subprocess.run(command, cwd=ROOT, check=True, env=env)
+    if not python and not works() and importlib.util.find_spec("tkinter"):
+        # Tk の無い Python で作った環境。いま動いている Tk 付きの Python に替える
+        subprocess.run([*command, "--python", sys.executable], cwd=ROOT, check=True, env=env)
+    (ENV / ".ready").write_text(ready_text(key), encoding="utf-8")
+
+
+def _packed(uv, key):
     __import__("tkinter")
     import venv
 
-    if not ENV.exists():
-        ENV.mkdir()
-        owner.write_text(REQUIREMENTS, encoding="ascii")
-    venv.EnvBuilder(with_pip=not uv).create(ENV)
-    if uv:
-        command = [uv, "--config-file", "uv.toml", "pip", "install", "--python", str(python)]
+    owner = ENV / ".orpheus"
+    if ENV.exists() or ENV.is_symlink():
+        # 中身を消して作り直すのは、この配布版が作った印のある環境だけ
+        check(not ENV.is_symlink() and owner.is_file() and owner.read_text(encoding="ascii") == key,
+              "別の環境が同じ場所にあります。新しい場所に展開してください。")
     else:
-        command = [str(python), "-I", "-m", "pip", "--disable-pip-version-check", "--no-input", "install"]
-    command.extend(["--only-binary", ":all:", "--require-hashes", "-r", "requirements.txt"])
-    subprocess.run(command, cwd=ROOT, check=True)
-    ready.write_text(REQUIREMENTS, encoding="ascii")
+        ENV.mkdir()
+        owner.write_text(key, encoding="ascii")
+    python = str(env_python())
+    if uv:
+        install = [uv, "--config-file", "uv.toml", "pip", "install", "--python", python]
+    else:
+        install = [python, "-I", "-m", "pip", "--disable-pip-version-check", "--no-input", "install"]
+    for item in ENV.iterdir():
+        if item != owner:
+            shutil.rmtree(item) if item.is_dir() and not item.is_symlink() else item.unlink()
+    venv.EnvBuilder(with_pip=not uv).create(ENV)
+    if any((ROOT / "wheels").glob("*.whl")):
+        print("wheels フォルダーから、通信せずに準備しています。", flush=True)
+        install += ["--no-index", "--find-links", "wheels"]
+    install += ["--only-binary", ":all:", "--require-hashes", "-r", "requirements.txt"]
+    subprocess.run(install, cwd=ROOT, check=True)
+    check(works(), "入れた環境が動きません。")
+    (ENV / ".ready").write_text(ready_text(key), encoding="utf-8")
+
+
+def prepare(uv):
+    key = check_files()
+    (_packed if PACKED else _source)(uv, key)
 
 
 if __name__ == "__main__":
@@ -64,6 +143,9 @@ if __name__ == "__main__":
     parser.add_argument("--verify", action="store_true")
     args = parser.parse_args()
     try:
-        prepare(args.uv, args.verify)
+        if not args.verify:
+            prepare(args.uv)
+        elif not verify(check_files()):
+            sys.exit(REPAIR)
     except (ImportError, OSError, ValueError, subprocess.SubprocessError) as exc:
         sys.exit(str(exc))
