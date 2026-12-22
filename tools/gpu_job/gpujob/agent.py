@@ -19,6 +19,7 @@ import threading
 import time
 import unicodedata
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 MARK = "@@GPUJOB "
@@ -151,7 +152,9 @@ def pack_blob(items, target, part_bytes, on_block=None):
     """(相対パス, 実ファイル) を順につないで決まった大きさに切る。中身の一覧と断片の一覧を返す。"""
     target = Path(target)
     files, parts = [], []
-    out, part, room = None, None, 0
+    out: Any = None
+    part: Any = None
+    room = 0
 
     def close():
         out.close()
@@ -255,21 +258,24 @@ class Redactor:
 
     def __init__(self, values):
         self.values = sorted({v if isinstance(v, bytes) else v.encode("utf-8") for v in values if v}, key=len, reverse=True)
+        self.any = re.compile(b"|".join(map(re.escape, self.values)))
         self.rest = b""
 
     def feed(self, block, last=False):
-        data = self.rest + block
-        for value in self.values:
-            data = data.replace(value, b"***")
-        keep = 0
-        if not last:
-            for value in self.values:
-                for size in range(min(len(value) - 1, len(data)), keep, -1):
-                    if data.endswith(value[:size]):
-                        keep = size
-                        break
-        self.rest = data[len(data) - keep:] if keep else b""
-        return data[:len(data) - keep] if keep else data
+        data, out, at = self.rest + block, [], 0
+        if not self.values:
+            return data
+        while True:
+            # 値の途中まで届いた所からは、続きが来るまで出さない（短い値が長い値の中にあっても、長い方を優先する）
+            hold = len(data) if last else next((i for i in range(max(at, len(data) - len(self.values[0]) + 1), len(data))
+                                                if any(len(v) > len(data) - i and v.startswith(data[i:]) for v in self.values)),
+                                               len(data))
+            hit = self.any.search(data, at)
+            if not hit or hit.start() >= hold:
+                self.rest = data[hold:]
+                return b"".join([*out, data[at:hold]])
+            out += [data[at:hit.start()], b"***"]
+            at = hit.end()
 
     def text(self, value):
         return Redactor(self.values).feed(value.encode("utf-8", "replace"), last=True).decode("utf-8", "replace")
@@ -282,7 +288,7 @@ def direct_opener():
     import urllib.request  # 読み込みが重いので、通信するときだけ
 
     class NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, *args):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
             return None
 
     return urllib.request.build_opener(NoRedirect)
@@ -313,6 +319,7 @@ def move_part(leg, index, file, upload, env=None, timeout=1800):
         return
     require(index < len(leg["urls"]), f"事前署名 URL が足りません（断片 {index + 1} 個目が無い）")
     url = checked_url(leg["urls"][index])
+    import http.client
     import urllib.error
     import urllib.request
     opener = direct_opener()
@@ -334,7 +341,7 @@ def move_part(leg, index, file, upload, env=None, timeout=1800):
         if exc.code == 416 and file.is_file():
             file.unlink()
         raise JobError(f"物置きが HTTP {exc.code} を返しました") from None
-    except (OSError, ValueError) as exc:
+    except (OSError, http.client.HTTPException, ValueError) as exc:
         raise JobError(f"物置きと通信できません（{type(exc).__name__}）") from None
 
 
@@ -521,8 +528,8 @@ class Supervisor:
         self.contract = self.manifest["contract"]
         self.secrets = config.get("secrets", {})
         self.last_output = time.monotonic()
-        self.child = None
-        self.container = None
+        self.child: Any = None
+        self.container: Any = None
 
     def environment(self):
         env = {**os.environ, "PYTHONUNBUFFERED": "1", **self.contract["env"], **self.secrets}
@@ -606,7 +613,7 @@ class Supervisor:
             return self.finish("gpu_mismatch", None, info, [problem])
         env = self.environment()
         argv = self.command(env)
-        group = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
+        group: dict = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
         started = time.monotonic()
         try:
             self.child = subprocess.Popen(argv, cwd=room.work, env=env, stdin=subprocess.DEVNULL,
@@ -725,12 +732,13 @@ def do_start(room, ns, config):
     except FileExistsError:
         return do_poll(room, ns, config)
     room.lease(ns.lease)
-    extra = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
+    extra: dict = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
     boss = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--root", str(room.root), "supervise"],
                             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             cwd=str(room.root), close_fds=True, **extra)
-    boss.stdin.write(json.dumps(config).encode("utf-8"))
-    boss.stdin.close()
+    pipe: Any = boss.stdin
+    pipe.write(json.dumps(config).encode("utf-8"))
+    pipe.close()
     limit = time.monotonic() + 30
     while room.state()["state"] == "new":
         require(boss.poll() is None or room.state()["state"] != "new", "見張り役を起動できません")

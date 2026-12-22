@@ -2,11 +2,13 @@
 
 import base64
 import os
+import re
 import shutil
 import threading
 import time
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from .agent import LIVE, JobError, digest_of, encode, missing, move_all, read_json, require, run_key
@@ -61,7 +63,8 @@ class Driver:
         self.config, self.relay = self.provider.config, relay
         self.poll, self.accept_unsigned = poll_seconds, accept_unsigned
         self.name = f"{os.getpid()}-{uuid4().hex[:8]}"
-        self.keeper = self.link = None
+        self.keeper: Any = None
+        self.link: Any = None
 
     # ---- 計画 ----
 
@@ -302,7 +305,8 @@ class Driver:
                 with open(log, "ab") as stream:
                     stream.write(data)
                 offset += len(data)
-                say(data.decode("utf-8", "replace").rstrip("\n"))
+                # 端末を操る文字は表示しない（記録には残る）
+                say(re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", data.decode("utf-8", "replace")).rstrip("\n"))
             if got["progress"] and got["progress"] != shown:
                 shown = got["progress"]
                 say(f"[進み具合] {shown.get('done')} / {shown.get('total')}（{got['elapsed']} 秒）")

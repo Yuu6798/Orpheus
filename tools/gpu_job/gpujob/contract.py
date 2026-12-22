@@ -1,6 +1,7 @@
 """ジョブの契約 gpu-job/0.1。何を動かし、何を渡し、何が返り、どこで必ず止めるか。"""
 
 import re
+from typing import Any
 
 from .agent import JobError, require, safe_path, unique_paths
 from .common import fields, money, text, whole
@@ -64,7 +65,7 @@ def check(doc):
     require(isinstance(doc, dict) and doc.get("schema_version") == VERSION, f"schema_version は {VERSION!r} です")
     fields(doc, "契約", ["schema_version", "name", "command", "inputs", "outputs", "limits"],
            ["image", "env", "secret_env", "gpu", "disk_gb", "currency", "retry", "stop"])
-    out = {"schema_version": VERSION}
+    out: dict = {"schema_version": VERSION}
     require(isinstance(doc["name"], str) and NAME.fullmatch(doc["name"]), "name は英小文字・数字・- の 1〜40 文字です")
     out["name"] = doc["name"]
     out["command"] = strings(doc["command"], "command", 256)
@@ -132,7 +133,7 @@ def for_remote(contract):
 
 def check_remote(doc):
     """束の中の契約をもう一度確かめる。"""
-    inputs = doc.get("inputs") if isinstance(doc, dict) else None
+    inputs: Any = doc.get("inputs") if isinstance(doc, dict) else None
     require(isinstance(inputs, list), "束の契約が不正です")
     try:
         full = check({**doc, "inputs": [{"source": "-", "path": p} for p in inputs]})

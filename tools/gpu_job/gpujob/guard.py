@@ -46,7 +46,7 @@ class Guard:
             self.tail, self.where = b"", name
         window = self.tail + data
         for hit in self.any.finditer(window):
-            self.found.setdefault((name, self.kinds[int(hit.lastgroup[1:])]), False)
+            self.found.setdefault((name, self.kinds[int(str(hit.lastgroup)[1:])]), False)
         for env, value in self.values.items():
             if value in window:
                 self.found[name, f"環境変数 {env} の値"] = True

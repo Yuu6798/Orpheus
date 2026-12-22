@@ -29,7 +29,7 @@ class ApiError(JobError):
     def __init__(self, status, code, detail):
         super().__init__(f"RunPod が HTTP {status} を返しました: {detail}")
         self.status, self.code = status, code
-        self.after, self.unsure = None, False
+        self.after, self.unsure = "", False
 
 
 class Api:
@@ -63,7 +63,7 @@ class Api:
             doc = doc if isinstance(doc, dict) else {}
             detail = Redactor([self.key]).text(str(doc.get("detail") or doc.get("title") or exc.reason))[:500]
             error = ApiError(exc.code, doc.get("code"), detail)
-            error.after = exc.headers.get("Retry-After")
+            error.after = exc.headers.get("Retry-After") or ""
             raise error from None
         except (OSError, http.client.HTTPException, ValueError) as exc:
             raise TransportError(f"RunPod と通信できません（{type(exc).__name__}）") from None

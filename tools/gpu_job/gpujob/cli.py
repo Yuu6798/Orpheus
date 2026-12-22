@@ -158,8 +158,9 @@ def finished(summary):
 def main(argv=None):
     from .common import StopUnconfirmed
     for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="backslashreplace")
+        change = getattr(stream, "reconfigure", None)
+        if change:
+            change(errors="backslashreplace")
     ns = build_parser().parse_args(argv)
     for name in ("SIGTERM", "SIGBREAK", "SIGHUP"):  # 端末を閉じられたときも、中断と同じく止めてから終わる
         if hasattr(signal, name):

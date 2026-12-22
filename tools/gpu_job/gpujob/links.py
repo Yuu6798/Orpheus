@@ -58,7 +58,7 @@ class LocalLink(Link):
     def call(self, command, stdin=None, timeout=60, **options):
         argv = [sys.executable, "-B", str(self.folder / "agent.py"), *self.arguments(command, stdin, options)]
         data = None if stdin is None else json.dumps(stdin).encode()
-        window = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+        window: dict = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
         try:
             done = subprocess.run(argv, input=data if data is not None else b"", capture_output=True, timeout=timeout,
                                   env={k: os.environ[k] for k in LOCAL_ENV if k in os.environ}, check=False, **window)

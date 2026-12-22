@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 from .agent import JobError, require
 from .common import TransportError, fields, money, plain
@@ -47,6 +48,9 @@ class Provider:
 
     def check(self, contract):
         require(not self.container or contract["image"], "container を使うには契約の image が要ります")
+
+    def connect(self, ident, folder) -> Any:
+        raise NotImplementedError
 
     def renew(self, ident, until_ms):
         """提供元の側の自動停止の期限を延ばす。無い提供元では何もしない。"""
