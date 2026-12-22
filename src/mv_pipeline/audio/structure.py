@@ -97,7 +97,7 @@ def chords(chroma, edges):
 
 
 def downbeats(labels, beats):
-    """4 拍子と仮定した小節の頭。和音が変わらない曲では決められないので None。"""
+    """4 拍子と仮定した小節の頭（phase は最初の拍を 0 とした位置）。和音が変わらない曲では決められないので None。"""
     changes = [i for i in range(1, len(labels)) if labels[i] and labels[i - 1] and labels[i] != labels[i - 1]]
     if len(changes) < METER:
         return None
@@ -144,5 +144,7 @@ def analyze(path, beats, duration):
     result["key"] = key(chroma)
     if has_beats:
         result["chords"], labels = chords(chroma, edges)
-        result["downbeats"] = downbeats(labels, edges[:-1])
+        # 曲の頭から最初の拍までは拍ではない。小節の頭の候補にも、位置の数え始めにも入れない
+        first = 0 if beats[0] <= 0 else 1
+        result["downbeats"] = downbeats(labels[first:], edges[first:-1])
     return result
