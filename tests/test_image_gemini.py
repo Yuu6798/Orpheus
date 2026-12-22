@@ -344,3 +344,90 @@ def test_layers_polls_pending_and_http_403_is_failed_not_blocked(tmp_path):
 
     b_res, b_rc = mod.run_request(req_e, s_e, p_e, p_e / "outputs", api_key="TOP_SECRET_999", opener=blocked_open)
     assert b_rc == 1 and b_res["status"] == "blocked" and "TOP_SECRET_999" not in (b_res["reason"] or "") and "***" in (b_res["reason"] or "")
+
+
+def _b64(raw: bytes) -> str:
+    return base64.b64encode(raw).decode("ascii")
+
+
+def test_lost_response_is_not_resent_and_accepted_job_is_resumed(tmp_path):
+    mod = _load_image_gemini()
+    packet, req_path, sha = _make_packet(tmp_path, kind="cutout", prompt="", size=(64, 64))
+    request = json.loads(req_path.read_text(encoding="utf-8"))
+    budget = mod.ext.Budget()
+
+    def run(opener, **kwargs):
+        return mod.run_request(request, sha, packet, packet / "outputs", "SECRET", opener=opener, sleep_fn=lambda _: None,
+                               budget=budget, **kwargs)[0]
+
+    posts = []
+
+    def lost(req, timeout=None):
+        posts.append(1)
+        raise TimeoutError("lost")
+
+    assert run(lost)["status"] == "failed" and posts == [1]
+    assert "--force" in run(lambda req, timeout=None: pytest.fail("送り直した"))["reason"]
+    assert budget.totals()["calls"] == 1
+    (packet / mod.NOTE_NAME).unlink()
+
+    # 受け付け済みのまま時間切れ → 次の実行は GET だけで続きを取る
+    pending = b'{"id":"i-1","status":"in_progress"}'
+    assert "続きを待ちます" in run(lambda req, timeout=None: _FakeResponse(200, pending), timeout_s=0)["reason"]
+    done = json.dumps({"id": "i-1", "status": "completed", "usage": {"total_tokens": 9}, "steps": [
+        {"type": "model_output", "content": [{"type": "image", "mime_type": "image/png", "data": _b64(_png_bytes(64, 64))}]}]}).encode()
+
+    def poll(req, timeout=None):
+        assert req.get_method() == "GET" and req.full_url.endswith("/interactions/i-1")
+        return _FakeResponse(200, done)
+
+    assert run(poll)["status"] == "ok"
+    assert not (packet / mod.NOTE_NAME).exists() and budget.totals()["calls"] == 2
+
+
+def test_retry_after_is_respected_and_500_is_not_repeated(tmp_path):
+    mod = _load_image_gemini()
+    packet, req_path, sha = _make_packet(tmp_path, kind="cutout", prompt="", size=(64, 64))
+    request = json.loads(req_path.read_text(encoding="utf-8"))
+    waits, codes = [], iter([429, 503, 500])
+
+    def opener(req, timeout=None):
+        code = next(codes)
+        raise urllib.error.HTTPError(req.full_url, code, "x", {"Retry-After": "33"} if code == 429 else {}, io.BytesIO(b"{}"))
+
+    result, _ = mod.run_request(request, sha, packet, packet / "outputs", "SECRET", opener=opener, sleep_fn=waits.append, retries=5)
+    assert result["status"] == "failed" and len(waits) == 2 and waits[0] == 33 and 4 <= waits[1] <= 5
+    assert (packet / mod.NOTE_NAME).exists()          # 500 は受付不明として残す
+
+
+def test_upscale_keeps_one_output_per_input_and_checks_limits(tmp_path):
+    mod = _load_image_gemini()
+    packet, req_path, sha = _make_packet(tmp_path, kind="upscale", prompt="", size=(64, 48))
+    request = json.loads(req_path.read_text(encoding="utf-8"))
+    request["inputs"].append({**request["inputs"][0], "role": "reference"})
+    content = [{"type": "image", "mime_type": "image/png", "data": _b64(_png_bytes(128, 96, (n, n, n)))} for n in (10, 200)]
+    body = json.dumps({"id": "i", "status": "completed", "steps": [{"type": "model_output", "content": content}]}).encode()
+    result, code = mod.run_request(request, sha, packet, packet / "outputs", "SECRET", opener=lambda req, timeout=None: _FakeResponse(200, body))
+    assert code == 0 and [o["file"] for o in result["outputs"]] == ["outputs/out_00.png", "outputs/out_01.png"]
+    with pytest.raises(ValueError, match="14 枚"):
+        mod.gc.check_upscale("", {}, [[64, 64]] * 15)
+    with pytest.raises(ValueError, match="8:1"):
+        mod.gc.check_upscale("", {}, [[1000, 100]])
+
+
+@pytest.mark.parametrize("size,ok", [((2048, 2048), True), ((2720, 1530), True), ((4096, 1024), True), ((1024, 4096), True),
+                                     ((2560, 2048), False), ((511, 600), False), ((5000, 512), False)])
+def test_mask_edit_size_follows_the_2k_patch_budget(size, ok):
+    mod = _load_image_gemini()
+    mask = _png_bytes(8, 8, 255, mode="L")
+    if ok:
+        mod.gc.check_mask_edit(size, size, mask)
+    else:
+        with pytest.raises(ValueError, match="元絵"):
+            mod.gc.check_mask_edit(size, size, mask)
+
+
+def test_depth_colormap_prompt():
+    mod = _load_image_gemini()
+    assert mod.gc.default_prompt("depth", {}) == mod.gc.DEFAULT_PROMPTS["depth"]
+    assert "Viridis" in mod.gc.default_prompt("depth", {"depth_colormap": "viridis"})

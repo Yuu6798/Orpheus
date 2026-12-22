@@ -6,6 +6,7 @@ from pathlib import Path
 
 from ..io import read_json
 from ..lipsync import LipSync
+from ..media import pcm_wav
 from ._sequence import new_directory
 from .lyric_motion import _phrase
 
@@ -15,7 +16,7 @@ def _cue_editor_parser(commands):
                                  description="発音と文字の時刻を別々に動かせるローカルの編集画面を作る。")
     parser.add_argument("timing", type=Path, help="歌詞の glyphs または発音の mora を含む台本の JSON")
     parser.add_argument("--fps", type=float, default=24, help="1コマ移動の基準（既定 24）")
-    parser.add_argument("--audio", type=Path, help="試聴用に音声を出力先へコピーする（16・24・32 bit PCM WAV）")
+    parser.add_argument("--audio", type=Path, help="試聴用に音声を出力先へコピーする（16・24・32 bit PCM WAV。MP3・FLAC などは WAV に直して入れる）")
     parser.add_argument("--out", type=Path, required=True, help="新しい出力フォルダー")
 
 
@@ -94,7 +95,10 @@ def cue_editor_command(args, *, checkpoint=None):
     rows = read_json(args.timing)
     letters, count = _check(rows)
     with new_directory(args.out) as root:
-        audio = _copy_audio(args.audio, root / "audio.wav", checkpoint) if args.audio else None
+        audio = None
+        if args.audio:
+            with pcm_wav(args.audio) as pcm:
+                audio = _copy_audio(pcm, root / "audio.wav", checkpoint)
         data = {"rows": rows, "letters": letters, "fps": args.fps, "audio": audio}
         public = Path(__file__).resolve().parents[1]
         template = (public / "cue_editor.html").read_text(encoding="utf-8")

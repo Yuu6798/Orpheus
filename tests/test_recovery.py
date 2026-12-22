@@ -79,6 +79,8 @@ def test_missing_json_repair_and_exact_resume_without_venv_path(tmp_path):
     assert not rec["resume"]["ready"] and not rec["automatic_retry"]
     assert rec["resume"]["requires"] == ["input"]
     assert all(not a["requires"] for a in rec["next_actions"])
+    assert not project.exists()
+    project.mkdir()
     (project / "job.json").write_text('{"status":"restored"}', encoding="utf-8")
     result, payload = invoke(rec["resume"]["argv"], cwd=rec["resume"]["cwd"], env=env)
     assert result.returncode == 0 and payload["result"] == {"status": "restored"}

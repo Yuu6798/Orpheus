@@ -11,7 +11,7 @@ def _cue_movie_parser(commands):
     parser.add_argument("timing", type=Path, help="mora または glyphs を含む台本（例 cues.edited.json）")
     parser.add_argument("--base", type=Path, required=True, help="口や文字を描く前の静止画、または固定 fps の動画")
     sound = parser.add_mutually_exclusive_group(required=True)
-    sound.add_argument("--audio", type=Path, help="台本全体の音源（16・24・32 bit PCM WAV）")
+    sound.add_argument("--audio", type=Path, help="台本全体の音源（16・24・32 bit PCM WAV、または MP3・FLAC など）")
     sound.add_argument("--silent", action="store_true", help="音声なしで試写する")
     parser.add_argument("--fps", type=float, help="台本の 1 秒あたりのコマ数（画像では既定 24、動画では元の fps）")
     parser.add_argument("--frames", type=int, help="コマ数を指定。動画や音源がある場合は長さを照合")

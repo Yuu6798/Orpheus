@@ -12,7 +12,18 @@ from unittest.mock import patch
 
 import numpy as np
 
+from .ffmpeg_tool import resolve
 from .motion import numeric, sha256
+
+
+def find_ffmpeg(purpose):
+    path, reasons = resolve()
+    if path is None:
+        raise ValueError(
+            f"no usable FFmpeg for {purpose}; run uv sync --locked --project tools/terpsichore "
+            f"--group video, or set ORPHEUS_FFMPEG ({' / '.join(reasons)})"
+        )
+    return path
 
 
 def check_clock(lines, n, pixels, fps):
@@ -158,7 +169,6 @@ def images(decoder, n, pixels, log, *, first=None):
 def observe_video(files, n, pixels, fps, guides, flow_path, *, first=None):
     try:
         import cv2
-        import imageio_ffmpeg
         import onnxruntime
         import rtmlib
     except ImportError as exc:
@@ -175,7 +185,7 @@ def observe_video(files, n, pixels, fps, guides, flow_path, *, first=None):
             or np.any(boxes[..., :2] >= boxes[..., 2:])
         ):
             raise ValueError("crops must be inside the analysis image")
-    ffmpeg = Path(imageio_ffmpeg.get_ffmpeg_exe()).resolve(strict=True)
+    ffmpeg = Path(find_ffmpeg("video observation"))
     decoder, clock = checked_decoder(ffmpeg, files["video"], n, pixels, fps, first=first)
     cv2.setNumThreads(2)
     body, whole = models(files, onnxruntime, rtmlib)

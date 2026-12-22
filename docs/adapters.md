@@ -14,7 +14,17 @@ storyboardや画像プロンプトからプログラムを起動することは�
 }
 ```
 
-利用可能な置換はaudio、lyrics、analysis、output。シェルは使いません。
+利用可能な置換はaudio、lyrics、analysis、output と、Orpheus のソース一式の場所を指す repo。シェルは使いません。
+
+argv の先頭（実行ファイル）は次のどれかで指定します。相対パスは受け付けません。
+
+| 書き方 | 使うもの |
+|---|---|
+| 絶対パス | そのファイル（モデルごとに別の環境を使うときの基本） |
+| `{python}` | Orpheus を動かしている Python |
+| 名前だけ（例 `whisperx`） | Orpheus と同じ環境の実行ファイル、なければ PATH。Windows でも今いるフォルダーは見ません。`.bat`・`.cmd` は名前だけでは選びません（絶対パスなら使えます） |
+
+実際に使った実体は `work/<種類>.provenance.json` の `executable` に残ります。名前だけの指定で実体が変わったときは、前の結果を使い回しません。
 
 この設定に `"timeout_s": 900` を追加すると、外部処理を待つ上限を 900 秒にできます。
 省略時は環境変数 `ORPHEUS_PROCESS_TIMEOUT_S`、どちらも未指定なら 7,200 秒です。
@@ -69,7 +79,7 @@ Qwenのargv例：
 {
   "tool": "qwen-asr",
   "version": "使用環境の実際の版",
-  "argv": ["C:/models/qwen/.venv/Scripts/python.exe", "C:/code/Orpheus/scripts/qwen_align.py", "--audio", "{audio}", "--analysis", "{analysis}", "--output", "{output}", "--model-dir", "C:/models/Qwen3-ForcedAligner-0.6B", "--offset-s", "0", "--language", "Japanese", "--device", "cpu"]
+  "argv": ["C:/models/qwen/.venv/Scripts/python.exe", "{repo}/scripts/qwen_align.py", "--audio", "{audio}", "--analysis", "{analysis}", "--output", "{output}", "--model-dir", "C:/models/Qwen3-ForcedAligner-0.6B", "--offset-s", "0", "--language", "Japanese", "--device", "cpu"]
 }
 ```
 
