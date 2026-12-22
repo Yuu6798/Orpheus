@@ -11,6 +11,11 @@ def _gate_parser(commands):
     check = sub.add_parser("check", help="run the checks; exit code 1 when any check fails")
     check.add_argument("config", type=Path)
     check.add_argument("--out", type=Path, help="default: <config dir>/gate_report")
+    check.add_argument("--strict", action="store_true", help="also fail when a listed check was skipped for lack of material (pass_with_skips)")
+    check.add_argument("--require", action="append", metavar="CHECK",
+                       help="fail unless this check was carried out (lyric_time, flash, tail, ... or all). Repeatable or comma-separated")
+    check.add_argument("--fail-on-warn", action="append", metavar="CHECK",
+                       help="treat a warning of this check as a failure (seams, tail, ... or all). Repeatable or comma-separated")
     lines = sub.add_parser("lines", help="write the line/second table and lines_measured.json")
     lines.add_argument("lines", type=Path, help=".lrc or .json")
     lines.add_argument("out", type=Path)
@@ -76,6 +81,7 @@ def _gate_parser(commands):
     final.add_argument("--no-audio", action="store_true", help="the video is meant to be silent")
     final.add_argument("--min-last-mean", type=float, default=0.02,
                        help="the last frame fails below this mean brightness 0-1 (default 0.02; 0 for videos that end in black)")
+    final.add_argument("--strict", action="store_true", help="exit code 1 also when the table is incomplete (rows not run, not recorded or partial)")
     final.add_argument("--out", type=Path, help="default: <video stem>_final_report next to the video")
     voice = sub.add_parser("voice", help="numbers only: where the vocal stem has voice (segments and the gaps between them), "
                                          "to find line starts, ends and breaths")
@@ -140,7 +146,7 @@ def gate_command(args):
         from ..gate import final
         report, out = final.run(args.video, args.out, args.video_frames, args.show, args.width, args.height, args.fps, args.frames,
                                 not args.no_audio, args.min_last_mean)
-        args.failed = 1 if report["status"] == "fail" else 0
+        args.failed = 1 if report["status"] == "fail" or (args.strict and report["status"] != "pass") else 0
         return final.summary(report, out)
     if args.gate_command in ("voice", "notes", "repeat"):
         from ..gate import vocals
@@ -152,7 +158,9 @@ def gate_command(args):
             record = vocals.repeat(args.vocals, tuple(args.ref), tuple(args.search), args.top, args.include_end)
         return vocals.summary(record, vocals.save(record, args.out, args.vocals, args.force), args.out)
     from ..gate import checks
-    report, out = checks.run(args.config, args.out)
+    report, out = checks.run(args.config, args.out, args.strict, args.require, args.fail_on_warn)
     args.failed = 1 if report["overall"] == "fail" else 0
     return {"overall": report["overall"], "out": str(out),
-            "checks": [{k: c[k] for k in ("check", "status", "summary")} for c in report["checks"]]}
+            "checks": [{k: c[k] for k in ("check", "status", "summary")} for c in report["checks"]],
+            "not_configured": [c["key"] for c in report["coverage"]["not_configured"]],
+            **({"unmet": report["requirements"]["unmet"]} if "requirements" in report else {})}
