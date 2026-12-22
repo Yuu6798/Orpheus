@@ -640,6 +640,7 @@
   "文字を収録したフォントを --font で指定してください": "Give a font that contains the letters with --font",
   "発音があります。口の位置と幅を --mouth X Y WIDTH または --mouth-track で指定してください": "The cues have sounds. Give the mouth position and width with --mouth X Y WIDTH, or use --mouth-track",
   "口角の中点は背景の内側、口の幅は 4 ピクセル以上で背景の長辺以内にしてください": "Keep the mouth inside the background, with a width of at least 4 pixels and at most its longer side",
+  "背景の画素数が多すぎます。長辺を {limit} ピクセル以下に縮めてから指定してください: {name}": "The background has too many pixels. Shrink its long side to {limit} pixels or less first: {name}",
   "発音の強さは 0〜1 で指定してください": "Give a strength from 0 to 1",
   "発音のない台本では口の位置や強さを指定できません": "Cues without sounds take no mouth position or strength",
   "文字のない台本ではフォントを指定できません": "Cues without letters take no font",
