@@ -33,6 +33,9 @@ uv run --no-sync pytest -q
 | `replay JOB.json REFERENCE DIR` | 入力を全照合し、再計算した配列・BVH・CSV を基準と比較 |
 | `freeze JOB.json REFERENCE DIR` | 照合済みの入力、移動可能な `job.json`、環境情報をまとめる |
 | `blender TAKE DIR --executable PATH` | Blender 5.2 で中立骨格を保存、再読込し `extracted.npz` と再生用 `job.json` を作る |
+| `rig probe BLEND DIR --executable PATH [--map FILE]` | 既存の人型の骨格から、対応表 `map.json` と移植用の `bind.npz` を作る |
+| `rig apply TAKE BLEND DIR --map FILE --executable PATH [--distal R]` | `target.npz` を骨格の複製に書き、保存後に全コマを読み戻して照合する |
+| `rig surfaces TAKE APPLIED CLIP.mp4 PARTS.json MESHES --executable PATH` | 書き戻した骨格から、`handoff` に渡す腕と衣装の面を全コマで取り出す |
 | `recipe JOB.json OUT.json [--audio PATH]` | 現在の Python を別プロセスで起動する model3d 工程表を作る |
 
 再現用のフォルダーを移動したら `run 移動先/job.json 新しい出力先`。`freeze` は入力として宣言したファイルをそのままコピーする。自由記述や付随配列が含まれることがある。非公開で保管し、入力素材の条件を別途確認する。`recipe` は移動先の実行環境で作り直す。

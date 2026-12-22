@@ -32,6 +32,19 @@ uv run --no-sync --project tools/terpsichore terpsichore demo projects/hits --be
 
 `mass_kg` があるとき、`report.json` の `dynamics` に必要外力の鉛直成分の最小値（`min_vertical_N`）、そのコマ、負値の全コマと接地中の該当コマ（`negative_supported_frames`）を 1 始まりで記録する。接地中の負値は、通常の床だけでその姿勢を支えられるか調べる手掛かりになる。力は重心加速度からの推定値で、他の接触や外力も含み得る。
 
+## テンポの変わる曲・無音で始まる曲・別の型
+
+```sh
+uv run --no-sync --project tools/terpsichore terpsichore demo projects/change --beats 32 --tempo 0:120 16:96 --lead 1.5 --arrangement step_touch
+uv run --no-sync --project tools/terpsichore terpsichore demo projects/song --beats 16 --bpm 128 --lead auto --audio song.wav --arrangement groove
+uv run --no-sync --project tools/terpsichore terpsichore demo projects/measured --beats 32 --beat-times beats.json --pattern steps.json
+```
+
+- `--tempo 拍:BPM …` は指定した拍から先のテンポ、`--beat-times` は測った拍の秒（拍数 + 1 個の JSON の配列）、`--lead` は 1 拍目までの秒。踊り手は両足を着けて待ち、直前の 1 拍で動き始める。
+- `--lead auto` は音源の先頭の無音の長さを測るだけで、最初の音が 1 拍目かどうかは判定しない。
+- 型は `study`、`phrase` のほかに、足を着けたまま重心を移す `groove`、横へ出て寄せる `step_touch`、1 拍ごとに膝を上げる `march`。手の位置と歩を書いた JSON を `--pattern` で渡せる。手の形（`score.hands`）と合わせて[ソースの README](../tools/terpsichore/README.md#動作ジョブ)に書式がある。跳躍は扱わない。
+- 省略したときの結果は従来と同じ。新しい項目は `terpsichore-job/0.3` だけで使える。
+
 ## Blender で編集可能な動きにする
 
 `BLENDER_EXE` を手元の Blender 5.2 の実行ファイルに置き換える。別のバックグラウンドプロセスで空のシーンを開く。作業中のシーンは変更しない。
@@ -41,7 +54,25 @@ uv run --no-sync --project tools/terpsichore terpsichore blender projects/step/t
 uv run --no-sync --project tools/terpsichore terpsichore run projects/bake/job.json projects/readback
 ```
 
-`projects/bake/actor.blend` に動作原本の中立骨格と編集可能なキーを保存する。保存後に開き直し、全コマで全ボーンの始点、終点、回転を照合する。`blender.json` の最大誤差は Blender との往復に限る。`extracted.npz` は読み戻した座標と回転で、骨格定義、接地の記録、時刻は原本から引き継ぐ。任意の既存リグへの直接の書き込みは対象外。
+`projects/bake/actor.blend` に動作原本の中立骨格と編集可能なキーを保存する。保存後に開き直し、全コマで全ボーンの始点、終点、回転を照合する。`blender.json` の最大誤差は Blender との往復に限る。`extracted.npz` は読み戻した座標と回転で、骨格定義、接地の記録、時刻は原本から引き継ぐ。既存のリグへ書き戻すときは次の節の `rig` を使う。
+
+## 既存の VRM などの骨格を踊らせる
+
+VRM を Blender に読み込んで保存した `.blend` など、人型の骨格がある手元のファイルを移植先にする。元のファイルには書かず、複製に保存する。VRM Add-on は要らない。
+
+```sh
+uv run --no-sync --project tools/terpsichore terpsichore rig probe character.blend projects/rig --executable BLENDER_EXE
+uv run --no-sync --project tools/terpsichore terpsichore run projects/rig-job.json projects/rig-take
+uv run --no-sync --project tools/terpsichore terpsichore rig apply projects/rig-take character.blend projects/rig-out --map projects/rig/map.json --executable BLENDER_EXE
+```
+
+1. `rig probe` は骨の名前（VRM Add-on、VRoid、Mixamo の付け方）から対応表 `map.json` を推測し、静止姿勢の関節と靴底を `bind.npz` にする。推測できない骨は空のまま `missing_joints` に出る。空欄を書き足して `--map` で渡し直す。つま先と指は省ける（中立の体格から補い、`filled_joints` に残る）。
+2. ジョブの `inputs.bind` に `rig/bind.npz` を渡して計算する。`generate` でも `solve` でもよい。
+3. `rig apply` は世界座標の回転を骨ごとの局所の回転に直してキーを打ち、保存したファイルを開き直して全コマの位置と回転を照合する。位置 0.5 mm、回転 0.02 度を超えたら失敗にする。`--distal 0.6` で指先の節も第 2 節に合わせて曲げる。元の動きは消さずに外す。
+
+骨格は Z が上、正面が -Y、左手が +X を向いて立っていること。物体の回転と均一な拡縮（センチメートルの骨格など）は扱う。別の体格用に計算した動き、縦横で違う拡縮、対応する骨に掛かったコンストレイントは止まる（最後の 1 つは `--mute-constraints` で外せる）。揺れもの・表情・視線・補助の骨は動かさない。骨の位置が合うことと、皮膚や衣装がきれいに曲がることは別なので、描いて確かめる。
+
+衣装を付けて描いたら、`rig surfaces TAKE projects/rig-out CLIP.mp4 parts.json MESHES --executable BLENDER_EXE` が、腕と衣装の変形後の面を全コマで取り出し、[衣装の検査](#手が衣装に入る)の `handoff` にそのまま渡せる形にする。`parts.json` は `{"arm_L": {"object": "Body", "bones": ["hand.L", "lower_arm.L"]}, "arm_R": …, "cloth_skirt": {"object": "Skirt"}}` のように、メッシュと頂点グループで部位を書く。
 
 ## Orpheus で試写する
 
@@ -163,7 +194,9 @@ uv run --no-sync --project tools/terpsichore terpsichore verify projects/shot/b
 3. 交差が1コマでもあれば終了コードは1。動画は複製されない。`OUT/contacts.json` の `pairs` で部位、`intervals` で区間（1始まり、両端を含む）、`hits` で該当コマと三角形番号を確認する。欠番、片腕の欠落、動画・頂点・動作記録の取り違えも停止の対象。古い結果は流用しない。
 4. 該当コマを正面と斜めから確認する。手がどちらを通るかを先に決め、前後の肩・肘・手首の向きを連続させる。描画と頂点記録をやり直し、同じ範囲を再検査する。全コマで該当がなければ `checked.mp4` と記録が残る。
 
-判定範囲は申告した面と各コマの時刻。接触だけでも確認対象になる。面の選び忘れ、コマ間だけの通過、開いた布の奥に交差せず隠れた手、距離の余裕、演技の良し悪しは判定しない。映像と頂点の対応は描画側で保証する。検査は自動修正や作品の採用を行わない。
+裾をつまむなどの意図した接触は、組・コマの範囲・理由を書いた JSON を `--declared` で渡すと、記録に残したまま失敗から外せる。`--between 1` などで、コマの間を直線で補った姿勢も調べる。済んだ検査は `verify TAKE --garment OUT` で照合する。書式は[ソースの README](../tools/terpsichore/README.md#意図した接触)。
+
+判定範囲は申告した面と各コマの時刻（`--between` を付けたときは補った姿勢も）。接触だけでも確認対象になる。面の選び忘れ、コマ間だけの通過、開いた布の奥に交差せず隠れた手、距離の余裕、演技の良し悪しは判定しない。映像と頂点の対応は描画側で保証する。検査は自動修正や作品の採用を行わない。
 
 ### 速い手振りと観測の途切れ
 
@@ -193,6 +226,10 @@ uv run --no-sync --project tools/terpsichore terpsichore verify projects/shot/b
 別の振付の描画済み映像では、指定区間の検出、骨格の復元と移植、修正後の再推定、比較表の再計算と復元骨格の Blender 読み戻しを確認した。合成動画では識別模様で別 fps の左右の対応を、短い音で区間の切り出しを検査した。実写の別撮影での精度、実際の床反力や運動の質は未評価。
 
 合成振付で生成、順運動学、BVH の読み戻し、観測点の統合、初期値なしの当てはめ、再計算、改変検知、Blender の保存と再抽出、別プロセスからの試写と受け渡しを検査する。テストには個別の制作素材を使わない。
+
+既存の骨格への書き戻しは、合成の人型だけで確かめた。VRM 1.0 の合成の骨格（指 3 節、揺れもの、表情つき）で 135 コマを書き戻し、読み戻しとの差は関節の位置が最大 0.0004 mm、回転が最大 0.00004 度（Blender 5.2.4）。複製を VRM Add-on で開き、人型の割り当て・揺れもの・表情が残って VRM に書き出せることも見た。センチメートルで寝かせて物体の回転で起こした骨格（つま先なし、胸と首の間に補助の骨、向きがばらばらの骨）でも、4.5.15 と 5.2.4 で同じ結果（0.0006 mm、0.00002 度）。実際のキャラクターでは確かめていない。
+
+足首の高さを 0.09 m と 0.14 m にした合成の投影では、復元した接地中の足首が指定した高さから 0.6 mm 以内に収まった。映像から高さは分からないので、誤った値を渡しても残差には表れない。
 
 別途、手元の単一の制作例では、保存した前処理と補正を含めて再計算し、移植前後の数値配列がそれぞれ保存基準と一致した。BVH、関節表、再投影表も照合した。書き戻し後の確認はそのリグについてのみ。他の映像、体格、環境での一致や、実際の被写体の三次元動作との一致は未確認。
 
