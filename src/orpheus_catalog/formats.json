@@ -1,0 +1,4592 @@
+{
+ "schema_version": "orpheus-formats/0.1",
+ "formats": [
+  {
+   "name": "audio-compare",
+   "role": "report",
+   "summary": "2 つの音源の違い（長さ・音量・ずれ）の測定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/audio/compare.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "audio-drive",
+   "role": "data",
+   "summary": "音から作った、コマごとの動きの値",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/audio/drive.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "audio-end",
+   "role": "report",
+   "summary": "曲の終わり（音が切れる所）の推定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/audio/end.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "audio-features",
+   "role": "data",
+   "summary": "音の帯域ごとの強さなど、コマごとの特徴。timeline の見た目を音で動かすのに使う",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/audio/features.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/fx/sequence_audio.py"
+   ]
+  },
+  {
+   "name": "audio-grid",
+   "role": "data",
+   "summary": "拍と小節の格子",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/audio/grid.py",
+    "src/mv_pipeline/audio/tempo.py",
+    "src/mv_pipeline/story/pulse.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/audio/hits.py",
+    "src/mv_pipeline/audio/lows.py",
+    "src/mv_pipeline/audio/structure.py",
+    "src/mv_pipeline/story/music.py"
+   ]
+  },
+  {
+   "name": "audio-hits",
+   "role": "data",
+   "summary": "打音の位置と強さ",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/audio/hits.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/audio/keys.py",
+    "src/mv_pipeline/story/score.py"
+   ]
+  },
+  {
+   "name": "audio-lows",
+   "role": "data",
+   "summary": "低音の強さの列",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/audio/lows.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "audio-structure",
+   "role": "report",
+   "summary": "曲の区切り（音の変わり目）の推定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/audio/structure.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "beat-structure",
+   "role": "report",
+   "summary": "拍の並びから推定した曲の区切り",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/audio/beat_structure.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "dance-analysis",
+   "role": "report",
+   "summary": "踊り手の動画を測った位置・大きさ",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/dance/fit.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "dance-finish",
+   "role": "input",
+   "summary": "3D の書き出しコマを仕上げる設定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/mv_pipeline/dance/dance_finish.schema.json"
+   },
+   "writers": [
+    "src/mv_pipeline/dance/finish_frames.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/dance/finish_frames.py"
+   ]
+  },
+  {
+   "name": "dance-passes",
+   "role": "input",
+   "summary": "要素ごとに描いたコマを重ねる設定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/mv_pipeline/dance/dance_passes.schema.json"
+   },
+   "writers": [
+    "src/mv_pipeline/dance/passes_spec.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/dance/passes_spec.py"
+   ]
+  },
+  {
+   "name": "dance-rows",
+   "role": "data",
+   "summary": "踊り手の足もとの行の測定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/dance/fit.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "dance-shot",
+   "role": "input",
+   "summary": "踊り手の動画と舞台・歌詞を合成する設定",
+   "versions": [
+    "0.1",
+    "0.2",
+    "0.3"
+   ],
+   "current": "0.3",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/mv_pipeline/dance/dance_shot_0_1.schema.json",
+    "0.2": "src/mv_pipeline/dance/dance_shot_0_2.schema.json",
+    "0.3": "src/mv_pipeline/dance/dance_shot.schema.json"
+   },
+   "writers": [
+    "src/mv_pipeline/dance/demo.py",
+    "src/mv_pipeline/dance/spec.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/dance/spec.py"
+   ],
+   "note": "0.1・0.2 も読める。0.1 は、歌詞の層の書き方と、回転で縁が見えるときの既定が違う"
+  },
+  {
+   "name": "dance-sprites",
+   "role": "data",
+   "summary": "書き出しコマの中の粒や飾りの位置",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/mv_pipeline/dance/dance_sprites.schema.json"
+   },
+   "writers": [],
+   "readers": [],
+   "note": "版の確認は JSON Schema で行う"
+  },
+  {
+   "name": "dance-timeline",
+   "role": "record",
+   "summary": "描いたカットとコマの対応。検品・確認表・検査が読む",
+   "versions": [
+    "0.1",
+    "0.2"
+   ],
+   "current": "0.2",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/mv_pipeline/dance/dance_timeline.schema.json",
+    "0.2": "src/mv_pipeline/dance/dance_timeline.schema.json"
+   },
+   "writers": [
+    "src/mv_pipeline/dance/compose.py",
+    "src/mv_pipeline/fx/sequence_render.py",
+    "src/mv_pipeline/gate/demo.py",
+    "src/mv_pipeline/gate/frames_timeline.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/inspection/cues.py",
+    "src/mv_pipeline/sheet.py"
+   ],
+   "note": "0.2 は描いたコマ（frames・layers）を持つ。検品と確認表はどちらも読み、mv gate は 0.1 の欄だけを使う"
+  },
+  {
+   "name": "deliver-join",
+   "role": "record",
+   "summary": "区間の動画と原音をつないだときの記録（manifest.json）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/deliver.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/workflow_fx.py",
+    "src/mv_pipeline/workflow_prepare.py"
+   ]
+  },
+  {
+   "name": "deliver-review",
+   "role": "record",
+   "summary": "閲覧用に縮めた動画の記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/deliver.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "deliver-split",
+   "role": "record",
+   "summary": "分割した納品物の記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/deliver.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "external-job-note",
+   "role": "record",
+   "summary": "外部サービスへ渡した仕事の控え",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "scripts/external_api.py"
+   ],
+   "readers": [
+    "scripts/external_api.py"
+   ]
+  },
+  {
+   "name": "fx-clips",
+   "role": "input",
+   "summary": "外部の動画を下ごしらえする計画",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/mv_pipeline/fx/fx_clips.schema.json"
+   },
+   "writers": [
+    "src/mv_pipeline/fx/clipprep.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/fx/clipprep.py"
+   ]
+  },
+  {
+   "name": "fx-clips-record",
+   "role": "record",
+   "summary": "動画の下ごしらえの記録（clips_record.json）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/fx/clipprep.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/fx/clipprep.py"
+   ]
+  },
+  {
+   "name": "fx-compare",
+   "role": "report",
+   "summary": "2 つの描画の違い",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/fx/runs.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "fx-index",
+   "role": "record",
+   "summary": "同じ出力先の描画の一覧（index.json）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/fx/runs.py",
+    "src/mv_pipeline/song_revision.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "fx-masks",
+   "role": "input",
+   "summary": "切り抜きを作る計画",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/mv_pipeline/fx/fx_masks.schema.json"
+   },
+   "writers": [
+    "src/mv_pipeline/fx/masks.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/fx/masks.py"
+   ]
+  },
+  {
+   "name": "fx-masks-record",
+   "role": "record",
+   "summary": "切り抜きの記録（masks_record.json）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/fx/masks.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "fx-overlay",
+   "role": "input",
+   "summary": "動画へ重ねる歌詞・題字の帯の設定",
+   "versions": [
+    "0.2"
+   ],
+   "current": "0.2",
+   "key": "schema_version",
+   "schemas": {
+    "0.2": "src/mv_pipeline/fx/fx_overlay.schema.json"
+   },
+   "writers": [
+    "src/mv_pipeline/fx/overlay.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "fx-overlay-layers",
+   "role": "input",
+   "summary": "透過 PNG の重ね方と出入り",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/mv_pipeline/fx/fx_overlay_layers.schema.json"
+   },
+   "writers": [
+    "src/mv_pipeline/song.py",
+    "tools/preview/samples.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/fx/overlay.py"
+   ]
+  },
+  {
+   "name": "fx-points",
+   "role": "input",
+   "summary": "顔の点を探す計画",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/mv_pipeline/fx/fx_points.schema.json"
+   },
+   "writers": [
+    "src/mv_pipeline/fx/points.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/fx/points.py"
+   ]
+  },
+  {
+   "name": "fx-points-result",
+   "role": "report",
+   "summary": "見つけた顔の点と確からしさ",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/fx/points.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "fx-quick",
+   "role": "input",
+   "summary": "一枚の絵から短い動画を作る依頼",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/fx/quick.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/fx/quick.py"
+   ]
+  },
+  {
+   "name": "fx-run",
+   "role": "record",
+   "summary": "描画の記録（manifest.json）。素材・設定・動画の SHA-256 を持つ",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/fx/runs.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/deliver.py",
+    "src/mv_pipeline/fx/runs.py",
+    "src/mv_pipeline/workflow_fx.py"
+   ]
+  },
+  {
+   "name": "fx-shot",
+   "role": "input",
+   "summary": "一枚の絵の動き・深度・光の設定",
+   "versions": [
+    "0.1",
+    "0.2",
+    "0.3",
+    "0.4",
+    "0.5",
+    "0.6"
+   ],
+   "current": "0.6",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/mv_pipeline/fx/fx_shot_0_1.schema.json",
+    "0.2": "src/mv_pipeline/fx/fx_shot_0_2.schema.json",
+    "0.3": "src/mv_pipeline/fx/fx_shot_0_3.schema.json",
+    "0.4": "src/mv_pipeline/fx/fx_shot_0_4.schema.json",
+    "0.5": "src/mv_pipeline/fx/fx_shot_0_5.schema.json",
+    "0.6": "src/mv_pipeline/fx/fx_shot.schema.json"
+   },
+   "writers": [
+    "src/mv_pipeline/fx/demo.py",
+    "src/mv_pipeline/fx/quick.py",
+    "src/mv_pipeline/fx/spec.py",
+    "src/mv_pipeline/song.py",
+    "src/mv_pipeline/story/compiler.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/fx/spec.py"
+   ],
+   "note": "0.1〜0.5 も読める。読み込んだ後は今の版の形にそろう。書いていない新しい項目は、元の版と同じ絵になる既定値で補う"
+  },
+  {
+   "name": "fx-timeline",
+   "role": "input",
+   "summary": "ショットのつなぎと音の設定",
+   "versions": [
+    "0.1",
+    "0.2"
+   ],
+   "current": "0.2",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/mv_pipeline/fx/fx_timeline_0_1.schema.json",
+    "0.2": "src/mv_pipeline/fx/fx_timeline.schema.json"
+   },
+   "writers": [
+    "src/mv_pipeline/fx/quick.py",
+    "src/mv_pipeline/fx/sequence_demo.py",
+    "src/mv_pipeline/fx/sequence_new.py",
+    "src/mv_pipeline/fx/sequence_spec.py",
+    "src/mv_pipeline/story/compiler.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/fx/sequence_spec.py",
+    "src/mv_pipeline/sheet.py"
+   ],
+   "note": "0.1 も読める。焼け抜け（burn）だけが 0.2 の項目"
+  },
+  {
+   "name": "gate-boxes",
+   "role": "input",
+   "summary": "顔の枠を人が足すファイル（mv gate faces の --extra）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "src/mv_pipeline/gate/faces.py"
+   ]
+  },
+  {
+   "name": "gate-demo-expected",
+   "role": "report",
+   "summary": "合成素材で出るはずの検査結果",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/gate/demo.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "gate-detect-report",
+   "role": "report",
+   "summary": "外部の検出器をつないだ記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/gate/track.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "gate-detections",
+   "role": "data",
+   "summary": "外部の顔検出器が返す枠",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "src/mv_pipeline/gate/track.py"
+   ]
+  },
+  {
+   "name": "gate-faces-report",
+   "role": "report",
+   "summary": "顔の枠を集めた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/gate/faces.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "gate-final-report",
+   "role": "report",
+   "summary": "書き出した動画の検査",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/gate/final.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "gate-flash-report",
+   "role": "report",
+   "summary": "点滅の検査",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/gate/flashes.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "gate-notes",
+   "role": "report",
+   "summary": "歌の高さの推定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/gate/vocals.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "gate-overlay-report",
+   "role": "report",
+   "summary": "歌詞の帯の検査",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/gate/overlay_text.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "gate-repeat",
+   "role": "report",
+   "summary": "繰り返す歌詞の行の比較",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/gate/vocals.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "gate-tail-report",
+   "role": "report",
+   "summary": "動画の終わりの検査",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/gate/tail.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "gate-timeline-measured",
+   "role": "data",
+   "summary": "時刻表から作った検査用の測定値",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/gate/frames_timeline.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "gate-track-report",
+   "role": "report",
+   "summary": "枠を追跡した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/gate/track.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "gate-voice",
+   "role": "report",
+   "summary": "歌の有る区間の推定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/gate/vocals.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "handoff-check",
+   "role": "report",
+   "summary": "別の担当から届いた絵の検査",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/handoff.py",
+    "src/mv_pipeline/handoff_job.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "image-batch-state",
+   "role": "state",
+   "summary": "画像のまとめ依頼の途中経過",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "scripts/image_gemini_batch.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "image-job",
+   "role": "input",
+   "summary": "画像生成への依頼",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/mv_pipeline/handoff_job.py:JOB_JSON_SCHEMA"
+   },
+   "writers": [],
+   "readers": [
+    "src/mv_pipeline/handoff_job.py"
+   ]
+  },
+  {
+   "name": "image-job-local",
+   "role": "state",
+   "summary": "依頼の一式に入れない、このパソコンだけの控え（packet_local.json）",
+   "versions": [
+    "0.2"
+   ],
+   "current": "0.2",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/handoff_packet.py"
+   ],
+   "readers": [],
+   "note": "0.1（絶対パスだけ）の控えも読める。版の名前では分けず、欄の有無で見分ける"
+  },
+  {
+   "name": "image-job-request",
+   "role": "data",
+   "summary": "画像生成へ渡す一式の目録（request.json）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/handoff_job.py"
+   ],
+   "readers": [
+    "scripts/gemini_batch_payload.py"
+   ]
+  },
+  {
+   "name": "image-job-result",
+   "role": "data",
+   "summary": "画像生成から返った結果の目録（result.json）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/mv_pipeline/handoff_job.py:RESULT_JSON_SCHEMA"
+   },
+   "writers": [
+    "scripts/image_gemini.py",
+    "scripts/image_gemini_batch.py",
+    "scripts/image_standin.py",
+    "src/mv_pipeline/handoff_job.py"
+   ],
+   "readers": [
+    "scripts/image_gemini_batch.py",
+    "src/mv_pipeline/handoff_job.py"
+   ]
+  },
+  {
+   "name": "image-job-unpack",
+   "role": "record",
+   "summary": "返った絵を取り出した記録（unpack_report.json）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/handoff_depth.py",
+    "src/mv_pipeline/handoff_unpack.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "inspect",
+   "role": "input",
+   "summary": "生成動画の検品の設定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/mv_pipeline/inspection/inspect.schema.json"
+   },
+   "writers": [
+    "src/mv_pipeline/fx/quick.py",
+    "src/mv_pipeline/inspection/demo.py",
+    "src/mv_pipeline/inspection/init_config.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/inspection/config.py"
+   ]
+  },
+  {
+   "name": "inspect-cuts",
+   "role": "report",
+   "summary": "動画のカットの変わり目と色の情報",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/inspection/cuts.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/inspection/cuts.py"
+   ]
+  },
+  {
+   "name": "inspect-fix-plan",
+   "role": "report",
+   "summary": "直す場所の計画（fix_plan.json）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/inspection/targets.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "inspect-pointers",
+   "role": "input",
+   "summary": "再現率を測るための正解の位置",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/inspection/recall.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/inspection/recall.py"
+   ]
+  },
+  {
+   "name": "inspect-recall",
+   "role": "report",
+   "summary": "検品の再現率の測定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/inspection/recall.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "inspect-report",
+   "role": "report",
+   "summary": "検品の結果（inspect_report.json）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/inspection/run.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/inspection/recall.py",
+    "src/mv_pipeline/workflow_inspection.py"
+   ]
+  },
+  {
+   "name": "inspect-runs",
+   "role": "record",
+   "summary": "検品の履歴（inspect_runs.json）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/inspection/run.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "inspect-vlm-request",
+   "role": "data",
+   "summary": "外部の画像認識へ渡す一式の目録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/inspection/vlm.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "inspect-vlm-response",
+   "role": "data",
+   "summary": "外部の画像認識から返る指摘",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/mv_pipeline/inspection/vlm.py:RESPONSE_JSON_SCHEMA"
+   },
+   "writers": [
+    "scripts/vlm_claude.py",
+    "scripts/vlm_standin.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/inspection/vlm.py"
+   ]
+  },
+  {
+   "name": "local-rehearsal",
+   "role": "record",
+   "summary": "GPU の仕事を手元で通した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/gpu_job/run.py"
+   ],
+   "readers": [
+    "tools/gpu_job/run.py"
+   ]
+  },
+  {
+   "name": "lyric-timing",
+   "role": "data",
+   "summary": "歌詞の時刻の中間形式",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/lyric_timing.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/subtitles.py"
+   ]
+  },
+  {
+   "name": "model3d-afterimage",
+   "role": "report",
+   "summary": "残像を掛けたコマの記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/finish_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-animation-check",
+   "role": "report",
+   "summary": "動きの検品の結果",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/animation_check.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-animation-sample",
+   "role": "data",
+   "summary": "動きの検品が数えるための全コマの値",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/animation_sample.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/animation_check.py"
+   ]
+  },
+  {
+   "name": "model3d-apply-texture",
+   "role": "report",
+   "summary": "絵を差し替えた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/apply_texture.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-arm-overlap",
+   "role": "report",
+   "summary": "左右の腕の入り込みの測定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/arm_overlap.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-arm-pinch",
+   "role": "report",
+   "summary": "関節のまわりの細りの測定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/arm_pinch.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-assemble",
+   "role": "report",
+   "summary": "コマと音を動画にした記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/assemble_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-assembly",
+   "role": "report",
+   "summary": "組み立てたキャラの頭身の確認",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/checkpoint_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-assembly-raw",
+   "role": "data",
+   "summary": "Blender が測った組み立ての値",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/assembly.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-asset-manifest",
+   "role": "data",
+   "summary": "入力の参照・ハッシュ・部品・単位",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/asset_manifest.schema.json"
+   },
+   "writers": [
+    "tools/model3d/src/model3d/manifest.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/manifest.py"
+   ]
+  },
+  {
+   "name": "model3d-bake-roll",
+   "role": "report",
+   "summary": "手の回転を焼いた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/bake_roll.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-blend-snapshot",
+   "role": "data",
+   "summary": ".blend の中身の書き出し",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/snapshot_blend.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/blend_snapshot.py"
+   ]
+  },
+  {
+   "name": "model3d-body-image",
+   "role": "report",
+   "summary": "体の絵の確認",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/checkpoint_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-body-shape",
+   "role": "report",
+   "summary": "体つきを変えた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/body_shape.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-body-size",
+   "role": "report",
+   "summary": "体の太さの測定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/body_size.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-bone-offset",
+   "role": "data",
+   "summary": "メッシュの位置を骨の軸に直した値",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/bone_offset.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/ops/event_ops.py"
+   ]
+  },
+  {
+   "name": "model3d-bone-path",
+   "role": "data",
+   "summary": "コマごとの骨の位置",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/bone_path.schema.json"
+   },
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/bone_path.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/ops/amount_ops.py",
+    "tools/model3d/src/model3d/ops/event_ops.py",
+    "tools/model3d/src/model3d/ops/hand_turn_ops.py",
+    "tools/model3d/src/model3d/ops/motion_ops.py",
+    "tools/model3d/src/model3d/ops/plan_ops.py",
+    "tools/model3d/src/model3d/ops/render_ops.py"
+   ]
+  },
+  {
+   "name": "model3d-box-room",
+   "role": "report",
+   "summary": "背景の絵から部屋を作った記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/box_room.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-cameras",
+   "role": "data",
+   "summary": "コマごとのカメラ",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/cameras.schema.json"
+   },
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/pass_render.py",
+    "tools/model3d/src/model3d/orbit_plan.py",
+    "tools/model3d/src/model3d/scout_plan.py",
+    "tools/model3d/src/model3d/shot_plan.py",
+    "tools/model3d/src/model3d/stills_plan.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/dance/passes_scene.py",
+    "tools/model3d/src/model3d/ops/check_ops.py",
+    "tools/model3d/src/model3d/ops/event_ops.py",
+    "tools/model3d/src/model3d/ops/hand_turn_ops.py",
+    "tools/model3d/src/model3d/ops/plan_ops.py",
+    "tools/model3d/src/model3d/ops/render_ops.py",
+    "tools/model3d/src/model3d/ops/show_ops.py"
+   ]
+  },
+  {
+   "name": "model3d-candidate",
+   "role": "report",
+   "summary": "3D の候補の確認",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/checkpoint_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-character-roundtrip",
+   "role": "data",
+   "summary": "動きを書き出して読み直したときの差",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/character_roundtrip.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/character_review.py"
+   ]
+  },
+  {
+   "name": "model3d-closed-eye-key",
+   "role": "report",
+   "summary": "閉じた目の形を足した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/closed_eye_key.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-cloth-follow",
+   "role": "report",
+   "summary": "上の布を下の布に合わせた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/cloth_follow.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-cloth-layers",
+   "role": "report",
+   "summary": "布の順番の入れ替わりの測定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/cloth_layer_check.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-cloth-over",
+   "role": "report",
+   "summary": "上の布の入り込みの測定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/cloth_over.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-cloth-patch",
+   "role": "report",
+   "summary": "裏地の当て布を足した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/cloth_patch.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-cloth-pushout",
+   "role": "report",
+   "summary": "布を体の外へ出した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/cloth_pushout.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-cloth-smooth",
+   "role": "report",
+   "summary": "布の動きをならした記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/cloth_smooth.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-cloth-smooth-weights",
+   "role": "report",
+   "summary": "布の骨の重みをならした記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/cloth_smooth_weights.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-color-factor",
+   "role": "report",
+   "summary": "材質の色の掛け率を直した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/color_factor.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-color-stats",
+   "role": "report",
+   "summary": "絵の色の測定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/check_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-composite-fx",
+   "role": "report",
+   "summary": "画面の効果を重ねた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/composite_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-correspondence",
+   "role": "data",
+   "summary": "2 つのメッシュの面の対応",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/correspondence.schema.json"
+   },
+   "writers": [],
+   "readers": []
+  },
+  {
+   "name": "model3d-crown-normals",
+   "role": "report",
+   "summary": "頭頂の法線を設定した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/face_normals.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-cuff-pushout",
+   "role": "report",
+   "summary": "袖を腕の外へ出した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/cuff_pushout.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-cylinder-map",
+   "role": "data",
+   "summary": "面を筒の座標に開いた地図",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/cylinder_map.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-dance-connector",
+   "role": "record",
+   "summary": "外部のダンス描画をつなぐ設定の写し",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/dance_recipe.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-dance-inputs",
+   "role": "record",
+   "summary": "外部のダンス描画の入力の一覧",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/dance_recipe.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-dance-stage",
+   "role": "record",
+   "summary": "外部のダンス描画の工程の記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/dance_recipe.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-deltas",
+   "role": "data",
+   "summary": "頂点の補正量",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/collision_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-edited-keypoints",
+   "role": "data",
+   "summary": "手で直した体の点",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/motion_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-export-mesh",
+   "role": "report",
+   "summary": "メッシュを書き出した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/mesh_export.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-eye-build",
+   "role": "report",
+   "summary": "目の板と瞳を入れた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/eye_build.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-eye-captions",
+   "role": "data",
+   "summary": "目の一覧の絵に付ける見出し",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/eye_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-eye-check",
+   "role": "report",
+   "summary": "目の作りの測定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/eye_check.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-eye-emissive-mask",
+   "role": "report",
+   "summary": "目の発光の絵を作った記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/eye_emissive_mask.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-eye-geometry",
+   "role": "data",
+   "summary": "目の形の値",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/eye_build.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/blender_adapter/eye_math.py"
+   ]
+  },
+  {
+   "name": "model3d-eye-plan",
+   "role": "input",
+   "summary": "目の動きの台本",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/eye_plan.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/eye_plan.py"
+   ]
+  },
+  {
+   "name": "model3d-eye-sheet",
+   "role": "report",
+   "summary": "目の一覧の絵の記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/eye_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-eye-timeline",
+   "role": "data",
+   "summary": "コマごとの目の動き",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/eye_ops.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/ops/eye_ops.py"
+   ]
+  },
+  {
+   "name": "model3d-face-image",
+   "role": "report",
+   "summary": "顔の絵の確認",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/checkpoint_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-face-length",
+   "role": "report",
+   "summary": "顔の長さの測定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/checkpoint_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-face-normals",
+   "role": "report",
+   "summary": "顔の法線を設定した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/face_normals.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-face-occlusion",
+   "role": "report",
+   "summary": "顔が隠れるコマの測定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/face_occlusion.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-face-projection",
+   "role": "input",
+   "summary": "設定画の顔をモデルへ写す設定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "tools/model3d/src/model3d/dance_recipe.py"
+   ]
+  },
+  {
+   "name": "model3d-face-sections",
+   "role": "report",
+   "summary": "顔の断面の比較",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/face_sections.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-face-shape",
+   "role": "report",
+   "summary": "顔の形を変えた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/face_shape.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-face-shapes",
+   "role": "report",
+   "summary": "表情の形を計算した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/face_shapes.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-face-sheet",
+   "role": "report",
+   "summary": "表情の一覧の絵の記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/face_sheet.py",
+    "tools/model3d/src/model3d/ops/face_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-fill-holes",
+   "role": "report",
+   "summary": "穴をふさいだ記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/mesh_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-frames",
+   "role": "record",
+   "summary": "描いたコマの一覧",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/frames.schema.json"
+   },
+   "writers": [
+    "tools/model3d/src/model3d/ops/finish_ops.py",
+    "tools/model3d/src/model3d/ops/render_ops.py",
+    "tools/model3d/src/model3d/ops/show_ops.py",
+    "tools/model3d/src/model3d/ops/title_ops.py",
+    "tools/terpsichore/src/terpsichore/review.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/dance/finish_frames.py",
+    "tools/model3d/src/model3d/checks.py",
+    "tools/model3d/src/model3d/ops/assemble_ops.py",
+    "tools/model3d/src/model3d/ops/composite_ops.py",
+    "tools/model3d/src/model3d/ops/finish_ops.py",
+    "tools/model3d/src/model3d/ops/render_ops.py",
+    "tools/model3d/src/model3d/ops/show_ops.py",
+    "tools/model3d/src/model3d/ops/title_ops.py",
+    "tools/terpsichore/src/terpsichore/pipeline.py"
+   ]
+  },
+  {
+   "name": "model3d-glb-image",
+   "role": "report",
+   "summary": "GLB の絵を取り出した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/texture_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-ground-feet",
+   "role": "report",
+   "summary": "足を床に着けた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/ground_feet.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-hair-arm",
+   "role": "data",
+   "summary": "髪と腕の重なりを直した値",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/vrm_avoid_hair_arm.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/ops/vrm_ops.py"
+   ]
+  },
+  {
+   "name": "model3d-hand-turn",
+   "role": "report",
+   "summary": "手の返しの観測",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/hand_turn.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-handoff",
+   "role": "record",
+   "summary": "Orpheus へ渡す成果物の控え",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/handoff.schema.json"
+   },
+   "writers": [
+    "tools/model3d/src/model3d/handoff.py"
+   ],
+   "readers": [
+    "tools/gpu_job/run.py",
+    "tools/model3d/src/model3d/handoff.py"
+   ]
+  },
+  {
+   "name": "model3d-illustration",
+   "role": "report",
+   "summary": "設定画の確認",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/checkpoint_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-index",
+   "role": "state",
+   "summary": "計算結果の再利用の索引（index.json）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/executor.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-initial-model",
+   "role": "record",
+   "summary": "設定画から作った初期モデルの記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/initial_model.schema.json"
+   },
+   "writers": [
+    "tools/model3d/src/model3d/generate.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/generate.py"
+   ]
+  },
+  {
+   "name": "model3d-iris-atlas",
+   "role": "report",
+   "summary": "瞳の絵を描いた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/iris_texture.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-jitter",
+   "role": "report",
+   "summary": "頂点のちらつきの測定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/jitter_sample.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-light-keys",
+   "role": "data",
+   "summary": "音から作った光の強さ",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/light_keys.schema.json"
+   },
+   "writers": [
+    "tools/model3d/src/model3d/light_keys.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/inspection/cues.py",
+    "tools/model3d/src/model3d/ops/plan_ops.py",
+    "tools/model3d/src/model3d/ops/show_ops.py"
+   ]
+  },
+  {
+   "name": "model3d-light-plan",
+   "role": "input",
+   "summary": "光の段取り表",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/light_plan.schema.json"
+   },
+   "writers": [],
+   "readers": [
+    "tools/model3d/src/model3d/ops/show_ops.py"
+   ]
+  },
+  {
+   "name": "model3d-light-plan-report",
+   "role": "report",
+   "summary": "光の段取りを計算した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/light_plan.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-light-track",
+   "role": "data",
+   "summary": "コマごとの光の値",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/light_track.schema.json"
+   },
+   "writers": [
+    "tools/model3d/src/model3d/light_plan.py",
+    "tools/model3d/src/model3d/stills_plan.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/dance/finish_frames.py",
+    "tools/model3d/src/model3d/ops/plan_ops.py",
+    "tools/model3d/src/model3d/ops/show_ops.py"
+   ]
+  },
+  {
+   "name": "model3d-lit-look",
+   "role": "report",
+   "summary": "舞台の光を受ける塗りにした記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/lit_look.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-materials-mtoon",
+   "role": "report",
+   "summary": "材質を MToon に変えた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/vrm_materials_mtoon.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-mesh",
+   "role": "data",
+   "summary": "頂点と面のメッシュ",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/mesh.schema.json"
+   },
+   "writers": [
+    "tools/model3d/src/model3d/mesh.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/mesh.py"
+   ]
+  },
+  {
+   "name": "model3d-motion-join",
+   "role": "data",
+   "summary": "動きをつないだ切り替えの表",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/join_clips.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/ops/arm_ops.py",
+    "tools/model3d/src/model3d/ops/vrm_ops.py"
+   ]
+  },
+  {
+   "name": "model3d-motion-marks",
+   "role": "report",
+   "summary": "出来事を置く時刻の候補",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/motion_marks.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-mouth-bag",
+   "role": "report",
+   "summary": "口の内側を作った記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/mouth_bag.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-mouth-check",
+   "role": "report",
+   "summary": "口のまわりの測定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/mouth.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-mouth-inside",
+   "role": "report",
+   "summary": "口の内側を塗った記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/face_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-mtoon-params",
+   "role": "report",
+   "summary": "MToon の値を設定した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/mtoon_params.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-mtoon-preview",
+   "role": "report",
+   "summary": "MToon の見本を描いた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/mtoon_preview.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-neck-junction",
+   "role": "report",
+   "summary": "首のつなぎ目を直した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/neck_junction.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-normals",
+   "role": "report",
+   "summary": "法線をならした記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/mesh_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-on-screen",
+   "role": "report",
+   "summary": "世界の点が画面のどこに映るかの計算",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/event_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-orbit-plan",
+   "role": "input",
+   "summary": "踊り手のまわりを回るカメラの段取り表",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/orbit_plan.schema.json"
+   },
+   "writers": [],
+   "readers": []
+  },
+  {
+   "name": "model3d-orbit-report",
+   "role": "report",
+   "summary": "回るカメラを計算した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/orbit_plan.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-panels",
+   "role": "report",
+   "summary": "コマ割りにした記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/finish_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-part-colors",
+   "role": "report",
+   "summary": "部位を色分けした絵の記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/part_colors.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-parts",
+   "role": "data",
+   "summary": "面ごとの部位の番号",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/mesh.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-pass-render",
+   "role": "report",
+   "summary": "要素ごとに描いた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/pass_render.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-passes",
+   "role": "data",
+   "summary": "要素ごとの書き出しの一覧",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/passes.schema.json"
+   },
+   "writers": [
+    "tools/model3d/src/model3d/ops/render_ops.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/dance/passes_scene.py",
+    "tools/model3d/src/model3d/ops/render_ops.py"
+   ]
+  },
+  {
+   "name": "model3d-prepare-push",
+   "role": "report",
+   "summary": "押し出しの準備の記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/prepare_push.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-prepared-keypoints",
+   "role": "data",
+   "summary": "整えた体の点",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/motion_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-preset",
+   "role": "input",
+   "summary": "部位の名前と役割の割り当て",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/preset.schema.json"
+   },
+   "writers": [
+    "tools/model3d/src/model3d/demo.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/demo.py",
+    "tools/model3d/src/model3d/semantic.py"
+   ]
+  },
+  {
+   "name": "model3d-push-hands",
+   "role": "report",
+   "summary": "手を体から離した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/push_hands.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-pushout-moves",
+   "role": "report",
+   "summary": "押し出しで動いた量の測定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/pushout_moves.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-recipe",
+   "role": "input",
+   "summary": "3D の工程表",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/recipe.schema.json"
+   },
+   "writers": [
+    "tools/model3d/src/model3d/dance_recipe.py",
+    "tools/model3d/src/model3d/demo.py",
+    "tools/terpsichore/src/terpsichore/jobs.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/dance_recipe.py",
+    "tools/model3d/src/model3d/demo.py",
+    "tools/model3d/src/model3d/recipe.py"
+   ]
+  },
+  {
+   "name": "model3d-render-inputs",
+   "role": "record",
+   "summary": "描いたコマの入力の控え（model3d_inputs.json）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/render_inputs.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/render_inputs.py"
+   ]
+  },
+  {
+   "name": "model3d-resampled-keypoints",
+   "role": "data",
+   "summary": "コマの速さを変えた体の点",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/motion_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-retarget",
+   "role": "report",
+   "summary": "動きを骨へ移した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/retarget.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-rig",
+   "role": "data",
+   "summary": "骨と重み",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/rig.schema.json"
+   },
+   "writers": [
+    "tools/model3d/src/model3d/demo.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/cli.py",
+    "tools/model3d/src/model3d/demo.py",
+    "tools/model3d/src/model3d/mesh.py",
+    "tools/model3d/src/model3d/ops/check_ops.py"
+   ]
+  },
+  {
+   "name": "model3d-run",
+   "role": "record",
+   "summary": "工程表を実行した記録（run_record.json）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/run_record.schema.json"
+   },
+   "writers": [
+    "tools/model3d/src/model3d/executor.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/executor.py"
+   ]
+  },
+  {
+   "name": "model3d-scout-report",
+   "role": "report",
+   "summary": "向きの下見を計算した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/scout_plan.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-semantic-map",
+   "role": "data",
+   "summary": "部位と役割の対応",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/semantic_map.schema.json"
+   },
+   "writers": [
+    "tools/model3d/src/model3d/semantic.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/cli.py",
+    "tools/model3d/src/model3d/demo.py",
+    "tools/model3d/src/model3d/executor.py",
+    "tools/model3d/src/model3d/semantic.py"
+   ]
+  },
+  {
+   "name": "model3d-separate-hands",
+   "role": "report",
+   "summary": "左右の手を離した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/separate_hands.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-shape-keys",
+   "role": "report",
+   "summary": "形状キーを入れた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/shape_keys.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-shot-plan",
+   "role": "input",
+   "summary": "画面の上の点で決めるカメラの段取り表",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/shot_plan.schema.json"
+   },
+   "writers": [
+    "src/mv_pipeline/fx/sequence_camera3d.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-shot-report",
+   "role": "report",
+   "summary": "カメラの段取りを計算した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/shot_plan.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-show-overflow",
+   "role": "report",
+   "summary": "画面からのはみ出しの測定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/show_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-show-render",
+   "role": "report",
+   "summary": "演出版を描いた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/show_render.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/gate/final.py"
+   ]
+  },
+  {
+   "name": "model3d-skirt-proxy",
+   "role": "report",
+   "summary": "筒の布で裾を動かした記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/skirt_proxy.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-sleeve-bones",
+   "role": "report",
+   "summary": "袖の骨を動かした記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/sleeve_bones.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-smoothed-keypoints",
+   "role": "data",
+   "summary": "ならした体の点",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/motion_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-split-material",
+   "role": "report",
+   "summary": "材質を分けた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/split_material.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-spring-bones",
+   "role": "report",
+   "summary": "揺れる骨を焼いた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/spring_bones.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-stage-plan",
+   "role": "input",
+   "summary": "舞台の段取り表",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/stage_plan.schema.json"
+   },
+   "writers": [],
+   "readers": [
+    "tools/model3d/src/model3d/ops/plan_ops.py"
+   ]
+  },
+  {
+   "name": "model3d-stage-plan-report",
+   "role": "report",
+   "summary": "舞台の段取りを計算した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/stage_plan.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-stage-render",
+   "role": "report",
+   "summary": "舞台で描いた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/stage_render.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-stage-track",
+   "role": "data",
+   "summary": "コマごとの舞台・カメラの値",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/stage_track.schema.json"
+   },
+   "writers": [
+    "tools/model3d/src/model3d/ops/plan_ops.py",
+    "tools/model3d/src/model3d/orbit_plan.py",
+    "tools/model3d/src/model3d/scout_plan.py",
+    "tools/model3d/src/model3d/shot_plan.py",
+    "tools/model3d/src/model3d/stage_plan.py",
+    "tools/model3d/src/model3d/stills_plan.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/inspection/cues.py",
+    "tools/model3d/src/model3d/ops/plan_ops.py",
+    "tools/model3d/src/model3d/ops/render_ops.py"
+   ]
+  },
+  {
+   "name": "model3d-stills-report",
+   "role": "report",
+   "summary": "見本のコマを選んだ記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/stills_plan.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-three-view",
+   "role": "report",
+   "summary": "三面図の確認",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/checkpoint_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-title",
+   "role": "report",
+   "summary": "題字を重ねた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/title_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-toon-look",
+   "role": "report",
+   "summary": "セル調の塗りを付けた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/toon_look.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-transfer-parts",
+   "role": "report",
+   "summary": "部位を別のメッシュへ移した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/transfer.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-twist",
+   "role": "report",
+   "summary": "骨のねじれの測定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/twist_measure.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-twist-bones",
+   "role": "report",
+   "summary": "ねじれを分ける骨を足した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/twist_bones.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-twist-split",
+   "role": "report",
+   "summary": "前腕のねじれを分けた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/twist_split.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-view-parts",
+   "role": "report",
+   "summary": "部位ごとの絵の記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/texture_ops.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-view-point",
+   "role": "report",
+   "summary": "光線が当たる面の調査",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/view_point.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-vrm-apply-motion",
+   "role": "report",
+   "summary": "動きを元のキャラへ戻した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/vrm_apply_motion.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-vrm-bake-springs",
+   "role": "report",
+   "summary": "揺れものを焼いた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/vrm_bake_springs.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-vrm-bone-map",
+   "role": "data",
+   "summary": "骨の名前の対応表",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/vrm_motion_rig.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-vrm-check",
+   "role": "report",
+   "summary": "VRM の構造の報告",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/vrm.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-vrm-drape-sleeves",
+   "role": "report",
+   "summary": "袖の骨を垂らした記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/vrm_drape_sleeves.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-vrm-export",
+   "role": "report",
+   "summary": "VRM を書き出した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/vrm_export.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-vrm-expressions",
+   "role": "report",
+   "summary": "表情を割り当てた記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/vrm_expressions.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-vrm-hair-colliders",
+   "role": "data",
+   "summary": "髪の当たりを足した値",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/vrm_hair_colliders.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/ops/vrm_ops.py"
+   ]
+  },
+  {
+   "name": "model3d-vrm-motion-rig",
+   "role": "report",
+   "summary": "動き付け用の写しを作った記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/vrm_motion_rig.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-vrm-roll-check",
+   "role": "report",
+   "summary": "ねじれの拘束の検算",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/vrm_roll.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "mondo-preview-timing",
+   "role": "data",
+   "summary": "外部の動画の下見が返した区切りの時刻",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/timing.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/story/timing.py"
+   ]
+  },
+  {
+   "name": "mv-cli-response",
+   "role": "response",
+   "summary": "mv の --json の返答",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/orpheus_catalog/schemas/mv-response.schema.json"
+   },
+   "writers": [
+    "src/mv_pipeline/cli_response.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "mv-recovery",
+   "role": "response",
+   "summary": "直し方の案内",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/orpheus_catalog/schemas/mv-recovery.schema.json"
+   },
+   "writers": [
+    "src/mv_pipeline/recovery.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "orpheus-archive",
+   "role": "record",
+   "summary": "退避した一式の索引（index.json）",
+   "versions": [
+    "1"
+   ],
+   "current": "1",
+   "key": "format",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/archive.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/archive.py"
+   ],
+   "note": "index.json の SHA-256 で一式と結び付く。書き換えると照合も原本の整理もできない"
+  },
+  {
+   "name": "orpheus-capability-brief",
+   "role": "response",
+   "summary": "道具の要約",
+   "versions": [
+    "0.2"
+   ],
+   "current": "0.2",
+   "key": "schema_version",
+   "schemas": {
+    "0.2": "src/orpheus_catalog/schemas/brief.schema.json"
+   },
+   "writers": [
+    "src/orpheus_catalog/capabilities_cli.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "orpheus-capability-catalog",
+   "role": "response",
+   "summary": "道具の一覧の全体",
+   "versions": [
+    "0.7"
+   ],
+   "current": "0.7",
+   "key": "schema_version",
+   "schemas": {
+    "0.7": "src/orpheus_catalog/schemas/catalog.schema.json"
+   },
+   "writers": [
+    "src/orpheus_catalog/_capability_catalog_impl.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "orpheus-capability-search",
+   "role": "response",
+   "summary": "道具の検索の結果",
+   "versions": [
+    "0.5"
+   ],
+   "current": "0.5",
+   "key": "schema_version",
+   "schemas": {
+    "0.5": "src/orpheus_catalog/schemas/search.schema.json"
+   },
+   "writers": [
+    "src/orpheus_catalog/_capability_catalog_impl.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "orpheus-capability-validation",
+   "role": "response",
+   "summary": "カタログの検査の結果",
+   "versions": [
+    "0.4"
+   ],
+   "current": "0.4",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/orpheus_catalog/_capability_catalog_impl.py",
+    "src/orpheus_catalog/capability_validation.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "orpheus-crypt",
+   "role": "input",
+   "summary": "退避の暗号化に使う外部の命令の設定",
+   "versions": [
+    "1"
+   ],
+   "current": "1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "src/mv_pipeline/archive_seal.py"
+   ]
+  },
+  {
+   "name": "orpheus-docs-excerpt",
+   "role": "response",
+   "summary": "資料の節の抜き出し",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/orpheus_catalog/docs_reader.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "orpheus-docs-excerpts",
+   "role": "response",
+   "summary": "資料の節の抜き出し（複数）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/orpheus_catalog/docs_reader.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "orpheus-docs-toc",
+   "role": "response",
+   "summary": "資料の見出しの一覧",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/orpheus_catalog/docs_reader.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "orpheus-doctor",
+   "role": "response",
+   "summary": "使える環境かの確認",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/orpheus_catalog/schemas/doctor.schema.json"
+   },
+   "writers": [
+    "src/orpheus_catalog/runtime.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "orpheus-evaluations",
+   "role": "data",
+   "summary": "評価の記録（evaluations.json）",
+   "versions": [
+    "0.2"
+   ],
+   "current": "0.2",
+   "key": "schema_version",
+   "schemas": {
+    "0.2": "src/orpheus_catalog/schemas/evaluations.schema.json"
+   },
+   "writers": [
+    "src/orpheus_catalog/capabilities_cli.py"
+   ],
+   "readers": [
+    "src/orpheus_catalog/evaluations.py"
+   ]
+  },
+  {
+   "name": "orpheus-evaluations-brief",
+   "role": "response",
+   "summary": "評価の要約",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/orpheus_catalog/schemas/evaluations-brief.schema.json"
+   },
+   "writers": [
+    "src/orpheus_catalog/evaluations.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "orpheus-format-migration",
+   "role": "response",
+   "summary": "形式を移したときの報告",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/format_migrate.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "orpheus-formats",
+   "role": "response",
+   "summary": "JSON の形式の登録簿と、その一覧",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/orpheus_catalog/capabilities_cli.py",
+    "src/orpheus_catalog/formats.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "orpheus-fx-draft",
+   "role": "record",
+   "summary": "歌詞付き MV の下書きの記録（report.json）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/fx/draft.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/fx/draft_copy.py"
+   ]
+  },
+  {
+   "name": "orpheus-fx-evidence",
+   "role": "data",
+   "summary": "描画から納品までの記録の並び（mv workflow が照合する）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/song.py",
+    "src/mv_pipeline/workflow_prepare.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/workflow_fx.py",
+    "src/mv_pipeline/workflow_prepare.py"
+   ]
+  },
+  {
+   "name": "orpheus-maturity-assessments",
+   "role": "data",
+   "summary": "成熟度の査定の記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "src/orpheus_catalog/maturity.py"
+   ]
+  },
+  {
+   "name": "orpheus-plan",
+   "role": "data",
+   "summary": "退避する範囲とファイルの計画",
+   "versions": [
+    "1"
+   ],
+   "current": "1",
+   "key": "format",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/archive_paths.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/archive_paths.py"
+   ]
+  },
+  {
+   "name": "orpheus-sealed",
+   "role": "record",
+   "summary": "暗号化した退避の目録（sealed.json）",
+   "versions": [
+    "1"
+   ],
+   "current": "1",
+   "key": "format",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/archive_seal.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/archive_seal.py"
+   ]
+  },
+  {
+   "name": "orpheus-song-history",
+   "role": "record",
+   "summary": "試写の履歴の目録",
+   "versions": [
+    "1"
+   ],
+   "current": "1",
+   "key": "format",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/song_history.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/song_history.py"
+   ]
+  },
+  {
+   "name": "orpheus-upload",
+   "role": "state",
+   "summary": "退避の送信の途中経過",
+   "versions": [
+    "1"
+   ],
+   "current": "1",
+   "key": "format",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/archive_upload.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "orpheus-workflow",
+   "role": "input",
+   "summary": "制作の用途・材料・省いた工程の計画",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/workflow.py",
+    "src/mv_pipeline/workflow_prepare.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/workflow.py"
+   ]
+  },
+  {
+   "name": "orpheus-workflow-prepare",
+   "role": "response",
+   "summary": "計画の下ごしらえの結果",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/workflow_prepare.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "orpheus-workflow-prepare-state",
+   "role": "state",
+   "summary": "計画の下ごしらえの途中経過",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/workflow_prepare.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/workflow_prepare.py"
+   ]
+  },
+  {
+   "name": "publish-kit",
+   "role": "input",
+   "summary": "公開の準備（題・説明・権利）の設定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "src/mv_pipeline/publish_kit.py"
+   ]
+  },
+  {
+   "name": "publish-kit-record",
+   "role": "record",
+   "summary": "公開の準備の一式の記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/publish_kit.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/publish_kit.py"
+   ]
+  },
+  {
+   "name": "rea-3d-observation",
+   "role": "data",
+   "summary": "姿勢の観測の書き出し",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "tools/model3d/src/model3d/schemas/observation3d.schema.json"
+   },
+   "writers": [
+    "tools/model3d/src/model3d/blender_adapter/observe.py",
+    "tools/model3d/src/model3d/rea_bridge/observation.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/cli.py",
+    "tools/model3d/src/model3d/rea_bridge/observation.py"
+   ]
+  },
+  {
+   "name": "rea-real-3d-tools-experiment",
+   "role": "data",
+   "summary": "外部の 3D 実験の証拠",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "tools/model3d/src/model3d/rea_bridge/evidence.py"
+   ]
+  },
+  {
+   "name": "remotion-props",
+   "role": "data",
+   "summary": "歌詞の描画へ渡す設定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/remotion_props.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/gate/frames_timeline.py",
+    "src/mv_pipeline/layer.py"
+   ]
+  },
+  {
+   "name": "sheet",
+   "role": "report",
+   "summary": "確認表（一覧の絵）の記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/sheet.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "sheet-rows",
+   "role": "data",
+   "summary": "確認表の行の指定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/sheet.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "side-by-side",
+   "role": "record",
+   "summary": "並べて比べる動画の記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/sheet.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "song-performance",
+   "role": "record",
+   "summary": "曲から作る動画の処理時間の測定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/song_performance.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "story-advice",
+   "role": "report",
+   "summary": "外部の下見から取り入れた助言",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/timing.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "story-board",
+   "role": "data",
+   "summary": "割り付けた絵コンテ",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/boards.py",
+    "src/mv_pipeline/story/replan.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/story/audit.py"
+   ],
+   "note": "digest で封をしてある。欄の名前をそろえた写し（schema_version）も読める"
+  },
+  {
+   "name": "story-check",
+   "role": "report",
+   "summary": "絵コンテの検査",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/audit.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "story-comparison",
+   "role": "report",
+   "summary": "2 つの絵コンテの違い",
+   "versions": [
+    "1"
+   ],
+   "current": "1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/compare.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "story-compile",
+   "role": "record",
+   "summary": "絵コンテを描画の設定へ書き出した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/compiler.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "story-draft",
+   "role": "record",
+   "summary": "絵コンテの下書き動画の記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/delivery.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "story-evidence",
+   "role": "record",
+   "summary": "絵コンテが使った音と歌詞の証拠",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/evidence.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "story-kanji",
+   "role": "data",
+   "summary": "歌詞の漢字の直しの提案",
+   "versions": [
+    "1"
+   ],
+   "current": "1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/kanji.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/story/kanji.py"
+   ]
+  },
+  {
+   "name": "story-music",
+   "role": "data",
+   "summary": "絵コンテに使う曲の解析",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/music.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/story/music.py"
+   ]
+  },
+  {
+   "name": "story-preview-cache",
+   "role": "cache",
+   "summary": "外部の下見の返答の控え",
+   "versions": [
+    "1"
+   ],
+   "current": "1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/connector.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/story/connector.py",
+    "src/mv_pipeline/story/timing.py"
+   ]
+  },
+  {
+   "name": "story-pulse-review",
+   "role": "report",
+   "summary": "拍の確かめの記録",
+   "versions": [
+    "1"
+   ],
+   "current": "1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/pulse_review.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "story-pulse-ticks",
+   "role": "data",
+   "summary": "受け渡しのために詰めた拍",
+   "versions": [
+    "1"
+   ],
+   "current": "1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/pulse_wire.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/story/pulse_wire.py"
+   ]
+  },
+  {
+   "name": "story-shot-changes",
+   "role": "data",
+   "summary": "絵コンテの差分",
+   "versions": [
+    "1"
+   ],
+   "current": "1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/changes.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/story/changes.py"
+   ]
+  },
+  {
+   "name": "story-structure",
+   "role": "data",
+   "summary": "曲の区切りと展開",
+   "versions": [
+    "1"
+   ],
+   "current": "1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/structure.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/story/structure.py"
+   ]
+  },
+  {
+   "name": "story-ticks",
+   "role": "data",
+   "summary": "受け渡しのために詰めた下見の時刻",
+   "versions": [
+    "1"
+   ],
+   "current": "1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/timing.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/story/connector.py",
+    "src/mv_pipeline/story/timing.py"
+   ]
+  },
+  {
+   "name": "subtitles-export",
+   "role": "record",
+   "summary": "字幕を書き出した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/subtitles.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "terpsichore-blender",
+   "role": "record",
+   "summary": "骨の動きを Blender へ書き出した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/terpsichore/src/terpsichore/blender.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "terpsichore-comparison",
+   "role": "report",
+   "summary": "2 つの振付の比較",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/terpsichore/src/terpsichore/comparison.py"
+   ],
+   "readers": [
+    "tools/terpsichore/src/terpsichore/comparison.py"
+   ]
+  },
+  {
+   "name": "terpsichore-garment-check",
+   "role": "report",
+   "summary": "服の接触の検査",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/terpsichore/src/terpsichore/garment.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "terpsichore-job",
+   "role": "input",
+   "summary": "振付の処理の設定",
+   "versions": [
+    "0.1",
+    "0.2",
+    "0.3"
+   ],
+   "current": "0.3",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/score.py",
+    "tools/terpsichore/src/terpsichore/blender.py",
+    "tools/terpsichore/src/terpsichore/cli.py",
+    "tools/terpsichore/src/terpsichore/match_capture.py"
+   ],
+   "readers": [
+    "tools/terpsichore/src/terpsichore/jobs.py"
+   ],
+   "note": "0.1 は従来の計算のまま動く。版だけを書き換えると動きが変わる"
+  },
+  {
+   "name": "terpsichore-match",
+   "role": "data",
+   "summary": "2 つの振付の時刻の対応",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/terpsichore/src/terpsichore/comparison.py"
+   ],
+   "readers": [
+    "tools/terpsichore/src/terpsichore/comparison.py"
+   ]
+  },
+  {
+   "name": "terpsichore-observations",
+   "role": "data",
+   "summary": "撮った動きの観測の値",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/terpsichore/src/terpsichore/observe.py"
+   ],
+   "readers": [
+    "tools/terpsichore/src/terpsichore/observe.py"
+   ]
+  },
+  {
+   "name": "terpsichore-observe",
+   "role": "input",
+   "summary": "観測する材料と区間の設定",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "tools/terpsichore/src/terpsichore/observe.py"
+   ]
+  },
+  {
+   "name": "terpsichore-run",
+   "role": "record",
+   "summary": "振付の処理の記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/terpsichore/src/terpsichore/pipeline.py"
+   ],
+   "readers": [
+    "tools/terpsichore/src/terpsichore/pipeline.py"
+   ]
+  },
+  {
+   "name": "terpsichore-surfaces",
+   "role": "data",
+   "summary": "コマごとの服と体の表面",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/terpsichore/src/terpsichore/garment.py"
+   ],
+   "readers": [
+    "tools/terpsichore/src/terpsichore/garment.py"
+   ]
+  },
+  {
+   "name": "video-job",
+   "role": "input",
+   "summary": "動画生成への依頼",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {
+    "0.1": "src/mv_pipeline/handoff_video.py:JOB_JSON_SCHEMA"
+   },
+   "writers": [],
+   "readers": [
+    "src/mv_pipeline/handoff_video.py"
+   ]
+  },
+  {
+   "name": "video-job-request",
+   "role": "data",
+   "summary": "動画生成へ渡す一式の目録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/handoff_video.py"
+   ],
+   "readers": [
+    "scripts/video_gemini_omni.py",
+    "src/mv_pipeline/handoff_register.py"
+   ]
+  },
+  {
+   "name": "video-job-result",
+   "role": "data",
+   "summary": "動画生成から返った結果の目録",
+   "versions": [
+    "0.1",
+    "0.2"
+   ],
+   "current": "0.2",
+   "key": "schema_version",
+   "schemas": {
+    "0.2": "src/mv_pipeline/handoff_video.py:RESULT_JSON_SCHEMA"
+   },
+   "writers": [
+    "scripts/video_gemini_omni.py",
+    "scripts/video_standin.py",
+    "src/mv_pipeline/handoff_video.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/handoff_video.py"
+   ],
+   "reads_older": false,
+   "note": "mv handoff が読むのは 0.2。0.1 は scripts/video_gemini_omni が動画の隣に置く控えで、mv handoff には渡さない"
+  }
+ ],
+ "unversioned": [
+  {
+   "name": "analysis",
+   "role": "data",
+   "summary": "曲の解析と歌詞の時刻（analysis.json）。安定契約",
+   "identified_by": "スキーマ名と schema_version \"0.1\"",
+   "schema": "contracts/analysis.schema.json",
+   "docs": "docs/song.md"
+  },
+  {
+   "name": "assets",
+   "role": "input",
+   "summary": "カットに使う絵と動画の登録（assets.json）。安定契約",
+   "identified_by": "スキーマ名と schema_version \"0.1\"",
+   "schema": "contracts/assets.schema.json",
+   "docs": "docs/adapters.md"
+  },
+  {
+   "name": "storyboard",
+   "role": "input",
+   "summary": "旧来の描画の絵コンテ（storyboard.json）。安定契約",
+   "identified_by": "スキーマ名と schema_version \"0.1\"",
+   "schema": "contracts/storyboard.schema.json",
+   "docs": "docs/adapters.md"
+  },
+  {
+   "name": "gate-config",
+   "role": "input",
+   "summary": "書き出し前の検査の設定（gate.json）",
+   "identified_by": "渡すファイルの位置（mv gate check の引数）",
+   "schema": null,
+   "docs": "docs/gate.md"
+  },
+  {
+   "name": "fx-draft-cuts",
+   "role": "input",
+   "summary": "下書きに使うカット表",
+   "identified_by": "ファイル名 cuts.json",
+   "schema": null,
+   "docs": "docs/recipes/lyric-mv-draft.md"
+  },
+  {
+   "name": "fx-draft-lyrics",
+   "role": "input",
+   "summary": "下書きに使う時刻付きの歌詞",
+   "identified_by": "ファイル名 lyrics.json",
+   "schema": null,
+   "docs": "docs/recipes/lyric-mv-draft.md"
+  },
+  {
+   "name": "story-scenario",
+   "role": "input",
+   "summary": "絵コンテの台本（パネルと演出の指定）",
+   "identified_by": "渡すファイルの位置（mv story の引数）",
+   "schema": null,
+   "docs": "docs/story.md"
+  },
+  {
+   "name": "lipsync-words",
+   "role": "input",
+   "summary": "語の読みと時刻",
+   "identified_by": "渡すファイルの位置（mv lipsync・mv mora-draft の引数）",
+   "schema": null,
+   "docs": "docs/lipsync.md"
+  },
+  {
+   "name": "lyric-motion-timing",
+   "role": "data",
+   "summary": "文字ごとの動きの台本（timing.json）",
+   "identified_by": "渡すファイルの位置（mv lyric-motion の引数）",
+   "schema": null,
+   "docs": "docs/lyric-motion.md"
+  },
+  {
+   "name": "cue-sheet",
+   "role": "data",
+   "summary": "発音と文字を合わせた台本（cues.json）",
+   "identified_by": "渡すファイルの位置（mv cue-editor・mv cue-movie の引数）",
+   "schema": null,
+   "docs": "docs/cue-editor.md"
+  }
+ ],
+ "not_formats": [
+  {
+   "name": "local-section-retry/1",
+   "reason": "story の再照会の方針の名前。ファイルの形式ではない"
+  },
+  {
+   "name": "story-pulse/1",
+   "reason": "拍の求め方の名前（method の値）。ファイルの形式ではない"
+  },
+  {
+   "name": "story-session/1",
+   "reason": "編集中の控えを探す鍵の一部。ファイルの形式ではない"
+  }
+ ]
+}

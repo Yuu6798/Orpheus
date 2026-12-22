@@ -141,7 +141,7 @@ _READS = {"external": "environment-dependent",
           "external_note": "実行前提を付けるとき、FFmpeg・Node の版と端末内の接続だけを調べる"}
 ORPHEUS_RUNTIME: dict[str, dict[str, Any]] = {
     "capabilities": _READS, "search": _READS, "show": _READS, "workflows": _READS, "validate": _READS,
-    "schema": {}, "docs": {}, "evaluations": {},
+    "schema": {}, "docs": {}, "evaluations": {}, "formats": {},
     "doctor": {"external": "always", "external_note": "FFmpeg・Node・ブラウザー・指定した Blender の版を調べる。取得や描画はしない"},
 }
 

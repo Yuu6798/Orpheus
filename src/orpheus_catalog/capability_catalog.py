@@ -32,8 +32,8 @@ MV_COMMAND_OVERRIDES = _impl.MV_COMMAND_OVERRIDES
 MV_RUNTIME = _impl.MV_RUNTIME
 _LIBROSA_NOTE = "librosa が、使える読み取り部品を調べるために PATH の ffmpeg -version を試す場合がある。復号には使わない"
 _PCM_NOTE = "soundfile で読めない音源（M4A・動画の音など）を渡したときだけ、FFmpeg で一時の WAV に直す"
-_OTHER_AUDIO = {"external_process": "opt-in", "tools": ["ffmpeg"], "external_process_note": "PCM の WAV 以外の音源を渡したときだけ、FFmpeg で復号する"}
-MV_RUNTIME.update({
+_OTHER_AUDIO: _impl._Runtime = {"external_process": "opt-in", "tools": ["ffmpeg"], "external_process_note": "PCM の WAV 以外の音源を渡したときだけ、FFmpeg で復号する"}
+_DECLARED: dict[tuple[str, ...], _impl._Runtime] = {
     # These entrypoints only validate/read/write local JSON, images or audio in
     # Python. Keep them explicit so complete MV routes do not inherit unknown.
     **{("workflow", action): {} for action in ("plan", "omit", "restore")},
@@ -130,7 +130,8 @@ MV_RUNTIME.update({
     ("layer", "render"): {"network": "environment-dependent", "external_process": "always",
                           "tools": ["node", "remotion", "browser"],
                           "network_note": "管理ブラウザーが未取得でORPHEUS_BROWSERも未指定の初回はRemotionがブラウザーを取得し得る"},
-})
+}
+MV_RUNTIME.update(_DECLARED)
 for _path in (("render",), ("preview",), ("resume",), ("layer", "render")):
     MV_RUNTIME[_path]["tools"] = [*MV_RUNTIME[_path]["tools"], "loopback"]
 MODEL3D_OVERRIDES = _impl.MODEL3D_OVERRIDES

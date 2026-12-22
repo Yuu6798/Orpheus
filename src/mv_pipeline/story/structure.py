@@ -2,6 +2,7 @@
 
 import math
 
+from ..format_id import format_name
 from ..validate import require
 from .common import integer
 
@@ -211,7 +212,7 @@ def measure(mono, rate, fps, frames):
 def validate(obj, timing):
     require(
         isinstance(obj, dict)
-        and obj.get("schema") == SCHEMA
+        and format_name(obj) == SCHEMA
         and obj.get("steps_hz") == min(4, timing["fps"])
         and obj.get("band_edges_hz") == list(BANDS),
         "構造解析の形式が異なります",
