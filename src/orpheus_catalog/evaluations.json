@@ -8408,6 +8408,27 @@
       "limitations": ["ソース版のローカル予行。明示したファイルを複製する。逆引きは登録に使った表現を含む。"],
       "not_measured": ["外部の計算、転送、実際の待ち時間や予算、本人確認。"],
       "source": "docs/evaluations.md の「GPU 作業のローカル予行」。"
+    },
+    {
+      "id": "eval.production.secondary-rig.2026-12-22",
+      "date": "2026-12-22",
+      "recorded_on": "2026-12-22",
+      "kind": "records_review",
+      "question": "複数の骨格があるとき、二次動作が指定した人物に反映され、他の骨格の動きを変えずに済むか。",
+      "targets": ["model3d.motion.spring_bones", "model3d.motion.sleeve_bones", "model3d.motion.ribbon_bones"],
+      "design": "髪の実素材 3 区間で変形に使われた骨と描画結果を照合。別に 2 体の合成シーンで対象指定とアクションの共有を検査。部分修正の基準角は保存点列 1 件と模擬 4 件で比較した。",
+      "results": [
+        {"metric": "visible", "label": "別の骨格が先頭だった 1 例で元と異なる描画", "unit": "コマ", "stat": "count", "without": 0, "with": 120, "n": 120},
+        {"metric": "delta", "label": "同じ背景に載せ RGB いずれかで 8/255 以上の差", "unit": "コマ", "stat": "count", "value": 119, "n": 120},
+        {"metric": "untouched", "label": "先に選ばれていた 2 例で修正前後の PNG が同一", "unit": "コマ", "stat": "count", "value": 240, "n": 240},
+        {"metric": "displacement", "label": "別の骨格が先頭だった例の毛先変位", "unit": "mm", "stat": "max", "without": 0, "with": 14.487},
+        {"metric": "pitch", "label": "模擬 4 例で指定範囲外の頭・首に差があったコマ", "unit": "コマ", "stat": "count", "without": 301, "with": 0, "n": 525},
+        {"metric": "lookup", "label": "転写と二次動作の検索例で対象が先頭", "unit": "件", "stat": "count", "without": 3, "with": 11, "n": 11}
+      ],
+      "headline": "対象の取り違えがあった 1 例で 120 コマに揺れが反映され、ほかの 2 例の 240 コマは修正前後で一致。",
+      "limitations": ["実素材は 2 体の髪。今回の袖口・帯とアクションの共有の試験は合成。揺れの強さは設定に依存する。"],
+      "not_measured": ["見た目の採否、別の衣装での再現、人物の動きの推定精度。"],
+      "source": "docs/evaluations.md の「二次動作の対象と描画の照合」。"
     }
   ]
 }
