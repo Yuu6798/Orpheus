@@ -9,7 +9,7 @@
 仕上げに、実制作と同じ式の**色調整・周辺減光・粒状感（look）**を全版に掛けられる（任意。[look](#look色調整周辺減光粒状感)）。
 いくつものショットは **fx-timeline** でカット・クロスフェード・黒から上げる・フラッシュ・焼け抜けでつないで 1 本にできる（[timeline](#timeline複数のショットをつなぐfx-timeline02)）。
 炎・刃の火・火の粉・灯の点灯・稲光・雨・暖色の光・形に集まる光の粒・山場の火花と衝撃の輪など、作品ごとの演出は、timeline の **hooks** で掛ける部品（`fx.fire`・`fx.sky`・`fx.accent`・`fx.particles`・`fx.impact`）がある（[演出の hooks](#演出の-hooks火空と天気明かり)）。
-一枚絵からすぐ描ける一式（spec・timeline・hooks・plan.md）は `mv fx quick` が組む（実験的。手順と罠は [一枚の画像から動画](recipes/one-image.md)）。
+一枚絵からすぐ描ける一式（spec・timeline・hooks・plan.md）は `mv fx quick` が組む（[実素材での確認範囲](production-checks.md#静止画と縦型の別編集)。手順と罠は [一枚の画像から動画](recipes/one-image.md)）。
 
 - **深度とマスクは任意**: 必須の素材は基準画像（`assets.base`）だけ。深度やマスクが無いと、それを使う機能（深度視差、plane、受光マスクつきの局所光）が使えないだけで、カメラ・look・timeline・hooks はそのまま動く。
 - 決定論: 同じ spec・seed・環境（ライブラリ版）なら同じフレーム。LLM もネットワークも使わない。
@@ -660,7 +660,7 @@ uv run mv fx legacy  --renderer /path/to/renderer.py --config /path/to/config.js
 | コマンド | 内容 |
 |---|---|
 | `mv fx demo DIR [--width 960 --height 540 --duration 10 --fps 24] [--look]` | 合成素材と spec.json を作る（`--look` で夜向けの look の例を足す） |
-| `mv fx quick IMAGE OUT [--focus X,Y] [--focus-radius 0.075] [--path X0,Y0:X1,Y1] [--impact X,Y] [--impact-at S] [--zoom Z] [--size WxH] [--seconds 12] [--fps 24] [--preview] [--render] [--force] [--json]` | 一枚絵から spec（`camera.curve: smooth`）・timeline・hooks・plan.md を組み、`--preview` で半分の大きさのコマの一覧、`--render` で本番と確認（`check.jpg`・`check.json`: 寄りの最大・明滅・顔の切れ・元画像との差・止まったコマ）と検品の設定を書く。`--impact` が無ければ静かな型（閃光・輪・火花・揺れの代わりに寄りの点にやわらかい光）。寄りの点のまわり（顔ほど）が画面の端で切れたまま 0.4 秒より長く続く段は、形を変えて収めるか warnings と plan.md に書く。stdout は数行（`--json` で全部）、実行のたびに `log.md` へ記録を足す（実験的。[一枚の画像から動画](recipes/one-image.md)） |
+| `mv fx quick IMAGE OUT [--focus X,Y] [--focus-radius 0.075] [--path X0,Y0:X1,Y1] [--impact X,Y] [--impact-at S] [--zoom Z] [--size WxH] [--seconds 12] [--fps 24] [--preview] [--render] [--force] [--json]` | 一枚絵から spec（`camera.curve: smooth`）・timeline・hooks・plan.md を組み、`--preview` で半分の大きさのコマの一覧、`--render` で本番と確認（`check.jpg`・`check.json`: 寄りの最大・明滅・顔の切れ・元画像との差・止まったコマ）と検品の設定を書く。`--impact` が無ければ静かな型（閃光・輪・火花・揺れの代わりに寄りの点にやわらかい光）。寄りの点のまわり（顔ほど）が画面の端で切れたまま 0.4 秒より長く続く段は、形を変えて収めるか warnings と plan.md に書く。stdout は数行（`--json` で全部）、実行のたびに `log.md` へ記録を足す（[一枚の画像から動画](recipes/one-image.md)） |
 | `mv fx render SPEC [--variants base,layers,light,both] [--start S] [--duration D] [--out DIR] [--scale 1.0] [--no-grid] [--force] [--no-look] [--no-overlays]` | 版ごとの MP4 と 2×2 グリッドを run として出す |
 | `mv fx stills SPEC --times T… [--variants …] [--out DIR] [--scale 1.0] [--no-look] [--no-overlays] [--guides [grid,lights,masks]] [--grid-step S] [--reference VIDEO] [--reference-offset S] [--reference-label TEXT]` | 行=時刻・列=版の静止画シート `stills-<key8>.png`（圧縮なし）。目盛りと基準の列は[見比べの補助](#見比べの補助目盛り基準の列比較動画) |
 | `mv fx guides IMAGE --out OUT.png\|.jpg [--crop X0 Y0 X1 Y1] [--units norm\|px] [--step S] [--width 1600] [--brief]` | 元画像に座標の目盛りを重ねる（光の位置・pivot の箱・regions の四隅を読む。`--brief` で stdout を 1 行） |

@@ -1,4 +1,4 @@
-"""`mv fx quick --render` の後の確認（実験的）: 1 枚の画像（要所のコマと、一番寄ったコマの等倍の切り出し）と短い要約。
+"""`mv fx quick --render` の後の確認: 1 枚の画像（要所のコマと、一番寄ったコマの等倍の切り出し）と短い要約。
 
 描いた動画を 1 回だけ読み、次を OUT/check.jpg と OUT/check.json に書く（quick の stdout にも短く出す）。
 

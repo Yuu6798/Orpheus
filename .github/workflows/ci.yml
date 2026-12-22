@@ -365,13 +365,13 @@ jobs:
         run: uv export --frozen --all-extras --all-groups --no-emit-project --no-emit-local --no-hashes -o "$RUNNER_TEMP/audit-requirements.txt"
 
       - name: pip-audit
-        run: uv run --no-sync pip-audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/audit-requirements.txt"
+        run: uv run --no-sync python .github/check-dependency-audit.py "$RUNNER_TEMP/audit-requirements.txt"
 
       - name: Audit the separate Terpsichore lock including optional video dependencies
         if: matrix.python-version == '3.13'
         run: |
           uv export --project tools/terpsichore --locked --all-groups --no-emit-project --no-emit-local --no-hashes -o "$RUNNER_TEMP/terpsichore-requirements.txt"
-          uv run --no-sync pip-audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/terpsichore-requirements.txt"
+          uv run --no-sync python .github/check-dependency-audit.py "$RUNNER_TEMP/terpsichore-requirements.txt"
 
   blender-vrm:
     runs-on: ubuntu-24.04

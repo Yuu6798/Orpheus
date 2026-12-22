@@ -137,6 +137,8 @@ uv run mv gate check gate.json      # {"timeline": "timeline.json", "beats": …
 
 ## 完成動画の明滅を測る（`mv gate flashes`）
 
+[17本の照合](production-checks.md#全画面の明滅の計数)で、幅320画素での全画面の回数と指定上限の比較を実制作検証済み。全編で組になった回数と、窓の中だけで数え直す1秒の最大値は別に読む。画面の一部に限った光や、原寸での時刻の保証は含まない。
+
 hooks で足した光（拍に合わせた閃光など）は timeline に載らないので、描き終えた動画そのものから、画面全体の明るさの明滅を数える。timeline は要らず、完成した動画 1 本だけに掛けられる。
 
 ```sh
@@ -372,8 +374,8 @@ uv run mv gate repeat vocals.flac --ref 66.0 72.0 --search 125 140 [--top 3] [--
 ## 実素材確認（2026-11-27）
 
 - **`mv gate timeline`**: `mv export remotion-props`（32 秒・30 fps・7 行）と本物の Remotion 4.0.532 で描画した実 960 コマ RGBA PNG 連番を入力し、行ごとの `--frames DIR:<line_id>` で全 7 行の可視開始・終了フレーム（`[18, 119]`・`[131, 226]`・`[243, 407]`・`[474, 565]`・`[565, 692]`・`[692, 789]`・`[792, 924]`、`unseen_lines: 0`、props との差 0 コマ）と下帯の箱（`y = 0.846〜0.899`）を計測し、出力 `timeline.json` をそのまま `mv gate check` へ接続して合格（`overall: pass_with_skips`・終了コード 0）することを確認した。なお、複数行が同一位置を共有する単一連番へ同じ `--hints` 箱を渡した場合は連続可視として扱われ、`mv gate check` が「字の重なり」として検出することも実確認した。
-- **`mv gate flashes`**: 31 秒の実完成ダンス MV へ既定の `delta: 0.10` と `--delta 0.08` で実行し、両条件で明滅 4 件・`status: pass` と報告された。独立した計数との照合や、用途別のしきい値の確認が残るため、実験的を維持する。
+- **`mv gate flashes`**: 31 秒の実完成ダンス MV へ既定の `delta: 0.10` と `--delta 0.08` で実行し、両条件で明滅 4 件・`status: pass` と報告された。この時点では独立した計数との照合が未実施だった。後日の[実制作の記録](production-checks.md#全画面の明滅の計数)で別計算と比較した。
 - **`mv gate voice`**: 実分離ボーカル（Demucs の FLAC ステム）の 0〜60 秒から声候補を 7 区間（8.80 秒以降）抽出した。独立計算した生ステム RMS は無音イントロ（0.5〜8.0 秒）が `−89.29 dB`、抽出区間の平均が `−36.41 dB`（最小 `−50.86 dB`）で、平均との差は 52.9 dB だった。独立にラベル付けした発声・非発声区間との照合が残るため、実験的を維持する。
 - **`mv gate notes`**: 同じステムの 10〜25 秒で 48 件の音符候補（`E5`・`D5` 等）と立ち上がり・谷を出力した。独立に確定した音程・境界との照合が残るため、実験的を維持する。
 - **`mv gate repeat`**: 同じステムの基準 10〜18 秒・探索 20〜85 秒で `offset_s = 50.72〜50.74 秒`（最大一致率 `0.768`）の近接候補 3 件を出力した。試聴などで確定した繰り返し位置との照合が残るため、実験的を維持する。
-- **`mv gate check`・`mv gate lines`**: 実プロジェクトのダンス run に対する `mv gate check`（終了コード 0・`pass_with_skips`）および実音源での `mv gate lines`（7 行中 `vocals_onset` 4 件・`not_found` 3 件、`lines_measured.json`・`lines_table.csv` 出力）の実行を確認した。人の試聴で確定した歌唱時刻との照合運用が残るため、これら 2 コマンドは引き続き実験的とする。
+- **`mv gate check`・`mv gate lines`**: 実プロジェクトのダンス run に対する `mv gate check`（終了コード 0・`pass_with_skips`）および実音源での `mv gate lines`（7 行中 `vocals_onset` 4 件・`not_found` 3 件、`lines_measured.json`・`lines_table.csv` 出力）の実行を確認した。人の試聴で確定した歌唱時刻との照合運用が残るため、この時点では両方を実験的とした。2026-12-22 に [`gate check` での確認済み時刻と拍の照合](production-checks.md#歌詞付き映像の仕上げ)を実制作検証済みに更新した。行頭の自動推定は引き続き実験的。

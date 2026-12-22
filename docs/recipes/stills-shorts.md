@@ -1,6 +1,6 @@
 # 複数の静止画から歌詞付きの縦の短い動画（レシピ）
 
-何枚かの静止画・音源・確認済みの歌詞の時刻から、縦（9:16）の歌詞付きの短い動画を作るだけなら、このレシピで足りる。道具はどれも既存のもの（`mv fx quick`・`mv fx timeline new`・`mv fx timeline render`・`mv init`・`mv apply-edits`・`mv export remotion-props`・`mv layer render`・`mv overlay`・`mv deliver join`・`mv gate flashes`・`mv sheet`・`mv inspect`）。実験的で、確かめたのは合成の絵と合成の音だけ（下の「確かめたこと」）。
+何枚かの静止画・音源・確認済みの歌詞の時刻から、縦（9:16）の歌詞付きの短い動画を作るだけなら、このレシピで足りる。道具はどれも既存のもの（`mv fx quick`・`mv fx timeline new`・`mv fx timeline render`・`mv init`・`mv apply-edits`・`mv export remotion-props`・`mv layer render`・`mv overlay`・`mv deliver join`・`mv gate flashes`・`mv sheet`・`mv inspect`）。[実曲1曲・静止画4枚の縦型編集](../production-checks.md#静止画と縦型の別編集)で、改行修正後の差分描画と工程検査まで確認した。
 
 本編の MV から縦の Shorts を切り出すなら、こちらではなく `docs/fx.md` の「本編の timeline から縦の Shorts を作る」（`workflow.shorts_from_timeline`）。
 

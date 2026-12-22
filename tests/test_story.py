@@ -649,6 +649,60 @@ def rehearsal(tmp_path, ledger):
     return args
 
 
+def test_reuse_across_works_and_replay_pinned_edit_after_restore(ledger, rehearsal, tmp_path):
+    """別の作品で使用記録を読み、設定の復元後も元の版で同じ素材とコマを出す。"""
+    from mv_pipeline.story.compiler import compile_board
+
+    wav, font = tmp_path / "song.wav", tmp_path / "font.ttf"
+    track = load(tmp_path / "track.json")
+    first = build(ledger, tmp_path / "first", analysis=track)
+    edits = [{"id": s["id"], "take": f"T{i}", "status": "accepted"} for i, s in enumerate(first["shots"])]
+    assert patch(ledger, first, tmp_path / "locked", *edits)["ready"]
+    boards.record(ledger, boards.read_board(tmp_path / "locked"), "初回")
+    usage = world.Ledger(ledger.root).entries[-1]
+    assert usage["action"] == "usage"
+
+    source = tmp_path / "world.json"
+    updated = load(source)
+    updated["entities"][0]["source"] = "R2"
+    atomic_json(source, updated)
+    proposal = world.propose(ledger.root, source, "出典の改訂")
+    world.decide(ledger.root, proposal["event"], "accept", "確認済み")
+    current = world.Ledger(ledger.root)
+    second = build(current, tmp_path / "second", {**scene(), "id": "next"}, track)
+    assert second["world"]["revision"] == 2
+    wrong = {"id": second["shots"][0]["id"], "asset": "now"}
+    patch(current, second, tmp_path / "wrong", wrong)
+    with pytest.raises(PipelineError, match="矛盾"):
+        delivery.draft(current, boards.read_board(tmp_path / "wrong"), wav, tmp_path / "blocked", font, True)
+    assert not (tmp_path / "blocked").exists()
+
+    reuse = [
+        {"id": shot["id"], "asset": prev["asset"], "take": prev["take"], "status": "accepted"}
+        for shot, prev in zip(second["shots"], usage["shots"], strict=True)
+    ]
+    assert patch(current, second, tmp_path / "reused", *reuse)["ready"]
+    board = boards.read_board(tmp_path / "reused")
+    boards.record(current, board, "再使用")
+    compile_board(current, board, wav, tmp_path / "before", font=font, render_seed=7)
+
+    world.restore(ledger.root, 1, "元の設定へ")
+    restored = world.Ledger(ledger.root)
+    assert restored.head == 3 and restored.world() == restored.world(1)
+    uses = [entry for entry in restored.entries if entry["action"] == "usage"]
+    assert [(v["work"], v["pin"]["revision"]) for v in uses] == [(first["brief"]["id"], 1), ("next", 2)]
+    compile_board(restored, boards.read_board(tmp_path / "reused"), wav, tmp_path / "after", font=font, render_seed=7)
+    manifest = load(tmp_path / "after" / "compile.json")
+    assert manifest == load(tmp_path / "before" / "compile.json")
+    assert manifest["world"] == restored.pin(2)
+    for path, expected in manifest["files"].items():
+        assert sha256(tmp_path / "after" / path) == expected == sha256(tmp_path / "before" / path)
+    cuts = load(tmp_path / "after" / "material" / "cuts.json")["cuts"]
+    for cut, used in zip(cuts, usage["shots"], strict=True):
+        assert round(cut["start_s"] * track["fps"]) == used["start"]
+        assert sha256(tmp_path / "after" / "material" / cut["image"]) == used["dependencies"][used["asset"]]
+
+
 def test_json_preserves_story_script_path(ledger, tmp_path, capsys):
     atomic_json(tmp_path / "brief.json", scene())
     atomic_json(tmp_path / "track.json", timing())

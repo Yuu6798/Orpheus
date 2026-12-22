@@ -1,6 +1,7 @@
 """実績のある操作だけが昇格し、根拠や利用可否を失わないことを確かめる。"""
 import copy
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -178,6 +179,53 @@ def test_verified_requires_recorded_evidence_and_must_match_the_registry(monkeyp
     assert validation_errors("catalog", catalog)
     report = validate_catalog(catalog)
     assert {"code": "UNRECORDED_VERIFIED_CAPABILITY", "id": "mv.deliver.split"} in report["errors"]
+
+
+def test_documented_status_matches_each_registered_id_once():
+    page = (Path(__file__).resolve().parents[1] / "docs" / "maturity.md").read_text(encoding="utf-8")
+    table = page.split("<!-- assessment-table:start -->")[1].split("<!-- assessment-table:end -->")[0]
+    labels = {"verified": "実制作検証済み", "experimental": "実験的", "stable": "本体・安定契約", "external": "外部実装"}
+    index = maturity.assessment_index(maturity.load_assessments())
+    seen = set()
+    for line in table.splitlines():
+        if line.startswith("| `"):
+            ids, status = line.split("|")[1:3]
+            for identifier in re.findall(r"`([^`]+)`", ids):
+                assert identifier not in seen
+                assert status.strip().split("（")[0] == labels[index[identifier]["maturity"]], identifier
+                seen.add(identifier)
+    assert seen == set(index)
+
+
+def test_readme_counts_match_the_catalog_with_model3d():
+    pytest.importorskip("model3d")
+    page = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    catalog = build_catalog(runtime=False)
+    labels = {"verified": "実制作検証済み", "experimental": "実験的", "stable": "本体・安定契約", "external": "外部実装"}
+    for status, label in labels.items():
+        operations = sum(row["maturity"] == status for row in catalog["capabilities"])
+        workflows = sum(row["maturity"] == status for row in catalog["workflows"])
+        assert f"| {label} | {operations} | {workflows} |" in page.splitlines()
+    assert f"{len(catalog['capabilities'])} 操作・{len(catalog['workflows'])} ワークフロー" in page
+
+
+def test_verified_production_steps_do_not_promote_unmeasured_routes():
+    catalog = build_catalog()
+    for identifier in (
+        "mv.story.plan", "mv.story.check", "mv.story.prepare", "mv.story.compile", "mv.fx.draft",
+        "mv.mora-draft", "mv.lipsync", "mv.archive.restore", "workflow.lyric_mv_fx", "workflow.dance_edit",
+        "workflow.video_refinish", "workflow.character_3d", "mv.dance.passes", "mv.gate.flashes",
+    ):
+        item = get_item(catalog, identifier)
+        assert item["maturity"] == "verified"
+        assessment = item["maturity_assessment"]
+        assert assessment["limitations"] and assessment["promotion_criteria"]
+        assert any(row["path"] == "docs/production-checks.md" for row in assessment["evidence"])
+    for identifier in (
+        "mv.cue-editor", "mv.audio.hits", "mv.inspect.cuts", "mv.archive.send", "mv.archive.release",
+        "workflow.terpsichore",
+    ):
+        assert get_item(catalog, identifier)["maturity"] == "experimental"
 
 
 def test_packaged_assessments_reference_existing_evidence_and_registered_ids():

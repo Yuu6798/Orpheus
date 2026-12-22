@@ -2,7 +2,7 @@
 
 外部の画像生成エンジン（Gemini Nano Banana 3 など、`mv handoff run` 経由）でキーフレーム原画を揃え、外部の I2V（Image-to-Video）動画生成モデル（Gemini Omni 1.2 Flash など）でアクション・中景〜寄りカットを動かし、Orpheus の `mv sheet`・`mv gate`・`mv inspect` で検品しながら長尺 MV を組み上げる手順と実戦知見。
 
-- **成熟度**: `mv handoff request` / `run`・`mv gate flashes` / `tail`・`mv inspect check` は実験的（[成熟度一覧](../maturity.md)）。Orpheus 本体はネットワークを呼ばず、外部送信は明示したアダプタ＋`--allow-send` のみに限定する。
+- **成熟度**: `mv gate flashes` の[全画面の明滅の計数](../production-checks.md#全画面の明滅の計数)と `mv gate tail` は記載範囲で実制作検証済み。`mv handoff request` / `run` と `mv inspect check` は実験的（[成熟度一覧](../maturity.md)）。Orpheus 本体はネットワークを呼ばず、外部送信は明示したアダプタ＋`--allow-send` のみに限定する。
 - **採点しない**: 機械検品は異常候補・明滅回数・余韻秒数を出すだけで、絵柄の一貫性・表情・演出の採否は必ず人が確認する。素材・動画・API 鍵・料金情報は Git に入れない。
 
 ## 1. 動く画と静止画（2.5D）の境界を先に分ける
