@@ -65,6 +65,14 @@ def test_second_mark_wins_and_reports_the_drift():
     assert path.sample(5).x - truth[5][0] == pytest.approx(2.5, abs=1)
 
 
+def test_a_far_second_mark_is_named():
+    frames, truth = _moving(8)
+    for shift, far in ((4, False), (14, True)):
+        marked = (truth[7][0] + shift, *truth[7][1:])
+        record = follow(frames, {0: truth[0], 7: marked}, size=SIZE, fps=24, count=8)[1]
+        assert record.get("large_drift") == ([7] if far else None)
+
+
 def test_cli_track_feeds_lipsync(tmp_path, capsys):
     from mv_pipeline.encode import write_video
 
@@ -78,6 +86,14 @@ def test_cli_track_feeds_lipsync(tmp_path, capsys):
     result = json.loads(capsys.readouterr().out)["result"]
     assert result["estimated"] and result["gaps"] == [] and result["frames"] == 12
     assert read_json(out)["source"] == "optical_flow_estimate"
+    # 追って推した位置は、次に渡しても人の印に変わらない
+    again = [*args[:-1], str(tmp_path / "again.json"), "--keys", str(out)]
+    assert cli.main([*again, "--key", "11", *map(str, truth[11])]) == 0
+    assert json.loads(capsys.readouterr().out)["result"]["marked"] == 2
+    turned = [[0, *truth[0], 10, 0]]
+    atomic_json(tmp_path / "turned.json", turned)
+    assert cli.main([*args[:-1], str(tmp_path / "t2.json"), "--keys", str(tmp_path / "turned.json")]) == 1
+    assert "yaw" in capsys.readouterr().out
     timing = tmp_path / "t.json"
     atomic_json(timing, [{"mora": [["a", 0, .4]]}])
     assert cli.main(["lipsync", str(timing), "--fps", "24", "--frames", "12", "--mouth-track", str(out), "--out", str(tmp_path / "m")]) == 0
