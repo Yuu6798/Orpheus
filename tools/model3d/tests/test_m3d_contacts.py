@@ -1,19 +1,26 @@
 """面どうしの突き抜けを全コマ調べる（check.contacts）・何人も同じ場面に置く（scene.gather）・アーマチュアと骨の名前の指定
 （blender_adapter/rig_names.py）。Blender の外で動く計算と受け渡し（代役の Blender・代役の物）。本物の Blender での確認は docs/model3d の各節。"""
 import json
+import os
 from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
 from m3d_helpers import box, stand_in_executable
 from m3d_parameters import validator
-from model3d.blender_adapter import contact_sample, rig_names, scene_gather
+from model3d.blender_adapter import contact_sample, launcher, rig_names, scene_gather
 from model3d.io import ToolError
 from model3d.ops import contact_ops, get, rig_options
 
+BLENDER = os.getenv("MODEL3D_BLENDER", "")
+
+
+def blender_only(function):
+    return pytest.mark.blender(pytest.mark.skipif(not BLENDER, reason="set MODEL3D_BLENDER to the Blender executable")(function))
+
 
 def thing(name, kind="MESH", parent=None, rig=None, hide=False):
-    return NS(name=name, type=kind, parent=parent, modifiers=[NS(type="ARMATURE", object=rig)] if rig else [], hide_render=hide)
+    return NS(name=name, type=kind, parent=parent, parent_type="OBJECT", constraints=[], animation_data=None, modifiers=[NS(type="ARMATURE", object=rig)] if rig else [], hide_render=hide)
 
 
 class Shape(NS):
@@ -160,12 +167,135 @@ def test_the_operation_refuses_bad_parameters(tmp_path, parameters, message):
         _check(tmp_path, parameters)
 
 
+HIDDEN = """
+import bpy, sys
+path, how = sys.argv[sys.argv.index("--") + 1:]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+scene.frame_start, scene.frame_end = 1, 3
+data = bpy.data.armatures.new("A")
+rig = bpy.data.objects.new("A", data)
+scene.collection.objects.link(rig)
+bpy.context.view_layer.objects.active = rig
+bpy.ops.object.mode_set(mode="EDIT")
+data.edit_bones.new("hips").tail = (0, 0, 1)
+bpy.ops.object.mode_set(mode="OBJECT")
+group = bpy.data.collections.new("Clothes")
+scene.collection.children.link(group)
+def cube(name, x, y):
+    corners = [(x + a * .2, y + b * .2, 1 + c * .2) for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)]
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(corners, [], [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)])
+    obj = bpy.data.objects.new(name, mesh)
+    group.objects.link(obj)
+    return obj
+body, wall = cube("Body", 0, 0), cube("Wall", 2, .1)
+body.vertex_groups.new(name="hips").add(range(8), 1, "REPLACE")
+modifier = body.modifiers.new("rig", "ARMATURE")
+modifier.object = rig
+for frame, x in ((1, 0), (3, 2)):
+    rig.pose.bones["hips"].location = (x, 0, 0)
+    rig.pose.bones["hips"].keyframe_insert("location", frame=frame)
+if how == "object":
+    body.hide_viewport = True
+elif how == "eye":
+    body.hide_set(True)
+elif how == "collection":
+    group.hide_viewport = True
+elif how == "excluded":
+    bpy.context.view_layer.layer_collection.children["Clothes"].exclude = True
+elif how == "modifier":
+    modifier.show_viewport = False
+elif how == "driver":
+    body.driver_add("hide_viewport").driver.expression = "1"
+bpy.ops.wm.save_as_mainfile(filepath=path)
+"""
+
+
+@blender_only
+@pytest.mark.parametrize("how", ["object", "eye", "collection", "excluded", "modifier", "driver"])
+def test_meshes_hidden_in_the_viewport_are_checked_in_their_moving_shape(tmp_path, how):
+    """骨で 3 コマ目に壁へ重なる体。隠し方によらず見つけること。表示にできないときは止めること。"""
+    make = tmp_path / "make.py"
+    make.write_text(HIDDEN, encoding="utf-8")
+    launcher.run_blender(BLENDER, make, None, [str(tmp_path / "scene.blend"), how])
+    context = NS(tools={"blender": BLENDER}, step_dir=tmp_path, recipe_dir=tmp_path)
+    call = lambda: get("check.contacts").function({"blend": tmp_path / "scene.blend"}, {"pairs": [     # noqa: E731
+        {"name": "体と壁", "a": {"objects": ["Body"]}, "b": {"objects": ["Wall"]}}]}, {"report": tmp_path / "out.json"}, context)
+    if how == "driver":
+        with pytest.raises(ToolError, match="Body"):
+            call()
+        return
+    call()
+    report = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
+    assert report["events"][0]["frames"][-1] == 3 and report["events"][0]["peak_depth_m"] == pytest.approx(.1, abs=1e-3)
+    assert report["changed_for_evaluation"]["modifiers" if how == "modifier" else "shown"]
+
+
 # ---------------------------------------------------------------- 何人も同じ場面に置く
 def test_a_family_is_the_armature_with_its_meshes_and_children():
     a, b, objects = cast()
     assert [o.name for o in scene_gather.family(objects, a)] == ["A", "A:Body", "A:Pin"]
     assert [o.name for o in scene_gather.family(objects, b)] == ["B", "B:Body", "B:Hat"]
     assert scene_gather.merged_range([(1, 90), (10, 120)]) == (1, 120)
+    root = Shape(**vars(thing("Root", kind="EMPTY")))
+    a.parent = root                                                   # その人だけの親は一緒に、ほかの物も付いた親は残す
+    assert [o.name for o in scene_gather.family([*objects, root], a)] == ["A", "A:Body", "A:Pin", "Root"]
+    b.parent = root
+    assert "Root" not in [o.name for o in scene_gather.family([*objects, root], a)]
+    assert not scene_gather.moving(root)
+    root.animation_data = NS(action="歩く", drivers=[], nla_tracks=[])
+    assert scene_gather.moving(a)
+
+
+@blender_only
+@pytest.mark.parametrize("kind", ["own", "shared", "moving"])
+def test_a_parented_character_goes_where_it_was_told(tmp_path, kind):
+    """元のファイルで親（高さ 0.5 m・0.3 ラジアン）の付いたアーマチュア。指定した所へ動き、高さが残ること。動く親は止めること。"""
+    make = tmp_path / "make.py"
+    make.write_text(PARENTED, encoding="utf-8")
+    for name in ("free", kind):
+        launcher.run_blender(BLENDER, make, None, [name, str(tmp_path / f"{name}.blend")])
+    characters = [{"input": "free"}, {"input": kind, "location": [1, 2, .25], "turn_deg": 90, "scale": 2.0}]
+    outputs = {"blend": tmp_path / "scene.blend", "report": tmp_path / "gather.json"}
+    context = NS(tools={"blender": BLENDER}, step_dir=tmp_path, recipe_dir=tmp_path)
+    inputs = {name: tmp_path / f"{name}.blend" for name in ("free", kind)}
+    if kind == "moving":
+        with pytest.raises(ToolError, match="Root"):
+            get("scene.gather").function(inputs, {"characters": characters}, outputs, context)
+        return
+    get("scene.gather").function(inputs, {"characters": characters}, outputs, context)
+    row = json.loads((tmp_path / "gather.json").read_text(encoding="utf-8"))["characters"][1]
+    assert row["location"] == pytest.approx([1, 2, .25], abs=1e-4) and row["turn_deg"] == pytest.approx(90, abs=1e-2) and row["scale"] == pytest.approx(2)
+    assert row["armature_at"] == pytest.approx([1, 2, 1.25], abs=1e-4)          # 0.25 + 高さ 0.5 × 2
+
+
+PARENTED = """
+import bpy, sys
+kind, path = sys.argv[sys.argv.index("--") + 1:]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+scene.frame_start, scene.frame_end = 1, 3
+data = bpy.data.armatures.new("A")
+rig = bpy.data.objects.new("A", data)
+scene.collection.objects.link(rig)
+bpy.context.view_layer.objects.active = rig
+bpy.ops.object.mode_set(mode="EDIT")
+bone = data.edit_bones.new("hips")
+bone.tail = (0, 0, 1)
+bpy.ops.object.mode_set(mode="OBJECT")
+if kind != "free":
+    root = bpy.data.objects.new("Root", None)
+    scene.collection.objects.link(root)
+    rig.parent, root.location, root.rotation_euler = root, (0, 0, .5), (0, 0, .3)
+    if kind != "own":
+        other = bpy.data.objects.new("Stand", None)
+        scene.collection.objects.link(other)
+        other.parent = root
+    if kind == "moving":
+        root.keyframe_insert("location", frame=1)
+bpy.ops.wm.save_as_mainfile(filepath=path)
+"""
 
 
 GATHER = """

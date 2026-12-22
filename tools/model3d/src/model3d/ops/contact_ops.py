@@ -185,7 +185,7 @@ def check_contacts(inputs, parameters, outputs, context):
     events, summary = summarize(pairs, measured, merge_gap)
     atomic_json(outputs["report"], {"schema_version": SCHEMA, "blend": str(inputs["blend"]), "blender_version": record["blender_version"],
                                     "scene": measured["scene"], "fps": measured["fps"], "frames": measured["frames"], "step": step,
-                                    "tolerance_m": tolerance, "pairs": summary, "events": events})
+                                    "tolerance_m": tolerance, "changed_for_evaluation": measured.get("changed_for_evaluation"), "pairs": summary, "events": events})
     result = StepResult(observations=[{"frames": measured["frames"], "step": step, "events": len(events),
                                        "pairs": [{"name": row["name"], "touch_frames": row["touch_frames"],
                                                   "containment": row["containment"],

@@ -5,6 +5,8 @@
 settings.json（check.contacts が書く）: scene、frames [最初, 最後]、step、tolerance_m、pairs（name・a・b・near_m・baseline_frame）。
 側（a・b）は armature（そのアーマチュアで動く、または子のメッシュ全部）か objects（名前の型の並び）で、bones・exclude_bones
 （骨の名前の型）は、面の頂点のいちばん重い骨で面を選ぶ。変形（モディファイア）をかけた後の形を、世界の座標で比べる。
+評価は描く形に合わせる: ビューポートで隠した物・コレクションは表示にし、モディファイアの効き方は描画の設定（show_render）にそろえる
+（保存しない）。隠したままの物は Blender が変形を計算しないので、表示にできなければ止める。
 baseline_frame を付けると、そのコマですでに突き抜けている面と相手の中にある面を、両側ともその後のコマでも見ない（重ね着の中の面など）。
 """
 import argparse
@@ -162,6 +164,43 @@ def run(pairs, frames, set_frame, read, tolerance):
     return out
 
 
+def show(bpy, scene, objects):
+    """objects を、描くときと同じ形で評価されるようにする（保存しない）。戻り: 変えた物の記録。"""
+    layer, changed = bpy.context.view_layer, {"shown": [], "modifiers": []}
+
+    def open_layers(tree, obj):
+        """obj までの、表示を止めているコレクションを表示にする。"""
+        inside = obj.name in tree.collection.objects
+        for child in tree.children:
+            inside |= open_layers(child, obj)
+        if inside and (tree.exclude or tree.hide_viewport or tree.collection.hide_viewport):
+            tree.exclude = tree.hide_viewport = False
+            tree.collection.hide_viewport = False
+            changed["shown"].append(tree.collection.name)
+        return inside
+    for obj in objects:
+        open_layers(layer.layer_collection, obj)
+    layer.update()
+    for obj in objects:
+        if obj.hide_viewport or obj.hide_get():
+            obj.hide_viewport = False
+            obj.hide_set(False)
+            changed["shown"].append(obj.name)
+        for modifier in obj.modifiers:
+            if modifier.show_viewport != modifier.show_render:
+                modifier.show_viewport = modifier.show_render
+                changed["modifiers"].append(f"{obj.name}/{modifier.name}")
+    return changed
+
+
+def unevaluated(bpy, objects):
+    """今のコマで、変形が計算されていない（または描画と違う効き方の）物の名前。"""
+    graph = bpy.context.evaluated_depsgraph_get()
+    present = {i.object.original.name for i in graph.object_instances if not i.is_instance}
+    bad = [o.name for o in objects if o.name not in present]
+    return bad + [f"{o.name}/{m.name}" for o in objects for m in o.evaluated_get(graph).modifiers if m.show_viewport != m.show_render]
+
+
 def reader(bpy):
     """評価した後のメッシュを世界の座標で読む read(obj, 骨の名前も要るか)。同じコマで同じ物は 1 回だけ読む。"""
     cache = {}
@@ -214,6 +253,9 @@ def main(argv=None):
     def set_frame(frame):
         cache.clear()
         scene.frame_set(frame)
+        bad = unevaluated(bpy, chosen)
+        if bad:
+            raise SystemExit(f"コマ {frame} で、描く形の変形を計算できない物があります（表示がドライバーやキーで切られているなど）: {bad}")
     pairs = []
     for pair in settings["pairs"]:
         objects = {key: side_objects(list(scene.objects), pair[key]) for key in ("a", "b")}
@@ -221,10 +263,13 @@ def main(argv=None):
         if shared and not (pair["a"].get("bones") or pair["b"].get("bones")):
             raise SystemExit(f"pairs の {pair['name']} の両側に同じメッシュがあります（{sorted(shared)}）。bones で面を分けてください")
         pairs.append({**pair, **{key: Side(objects[key], pair[key], shared) for key in ("a", "b")}})
+    chosen = list({o.name: o for pair in pairs for key in ("a", "b") for o in pair[key].objects}.values())
+    changed = show(bpy, scene, chosen)
     rows = run(pairs, frames, set_frame, read, settings["tolerance_m"])
     with open(a.report, "w", encoding="utf-8") as stream:
         json.dump({"blender": bpy.app.version_string, "scene": scene.name, "fps": scene.render.fps / scene.render.fps_base,
-                   "frames": [frames[0], frames[-1]], "step": settings.get("step", 1), "pairs": rows}, stream, ensure_ascii=False, indent=1)
+                   "frames": [frames[0], frames[-1]], "step": settings.get("step", 1), "changed_for_evaluation": changed,
+                   "pairs": rows}, stream, ensure_ascii=False, indent=1)
         stream.write("\n")
     print(json.dumps({"frames": len(frames), "pairs": [[row["name"], len(row["rows"])] for row in rows]}, ensure_ascii=False))
 
