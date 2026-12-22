@@ -126,6 +126,21 @@ def test_whole_seconds_are_one_request_however_they_are_written(tmp_path):
         dry()
 
 
+@pytest.mark.parametrize("name", ["inputs/start_frame_00.png", "inputs/end_frame_01.png"])
+def test_omni_adapter_refuses_inputs_that_differ_from_the_packet(tmp_path, name):
+    spec = importlib.util.spec_from_file_location("video_gemini_omni", REPO / "scripts" / "video_gemini_omni.py")
+    omni = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(omni)
+    path, _, _ = handoff_video.write_packet(_job(tmp_path, duration_s=4))
+    packet = path.parent
+    Image.new("RGB", (64, 36), (1, 2, 3)).save(packet / name)            # 束を作った後で差し替わった
+    args = (path, packet / "result.json", packet / "outputs")
+    for options in ({"dry_run": True}, {"allow_send": True, "api_key": "TEST", "opener": lambda *_, **__: pytest.fail("送った")}):
+        with pytest.raises(ValueError, match=f"sha256 が一致しません: {name}"):
+            omni.run_packet(*args, **options)
+    assert not (packet / "result.json").exists() and not (packet / "pending.json").exists()
+
+
 def test_omni_adapter_reads_the_packet_and_resumes(tmp_path):
     spec = importlib.util.spec_from_file_location("video_gemini_omni", REPO / "scripts" / "video_gemini_omni.py")
     assert spec and spec.loader
