@@ -62,7 +62,7 @@ def _make_packet(
     packet = tmp_path / f"pkt_{kind}_{w}x{h}"
     (packet / "inputs").mkdir(parents=True, exist_ok=True)
     (packet / "inputs" / "base.png").write_bytes(_png_bytes(w, h, (50, 60, 70)))
-    inputs = [{"role": "base", "file": "inputs/base.png", "size": [w, h], "sha256": "a" * 64}]
+    inputs = [{"role": "base", "file": "inputs/base.png", "size": [w, h]}]
     if kind == "edit":
         mask_arr = np.zeros((h, w), dtype=np.uint8)
         if mask_white:
@@ -70,7 +70,9 @@ def _make_packet(
         buf = io.BytesIO()
         Image.fromarray(mask_arr, mode="L").save(buf, format="PNG")
         (packet / "inputs" / "mask.png").write_bytes(buf.getvalue())
-        inputs.append({"role": "mask", "file": "inputs/mask.png", "size": [w, h], "sha256": "b" * 64})
+        inputs.append({"role": "mask", "file": "inputs/mask.png", "size": [w, h]})
+    for item in inputs:
+        item["sha256"] = hashlib.sha256((packet / item["file"]).read_bytes()).hexdigest()
     request = {
         "schema_version": "image-job-request/0.1",
         "kind": kind,
@@ -84,6 +86,18 @@ def _make_packet(
     raw = json.dumps(request, ensure_ascii=False).encode("utf-8")
     req_path.write_bytes(raw)
     return packet, req_path, hashlib.sha256(raw).hexdigest()
+
+
+@pytest.mark.parametrize("extra", [["--dry-run"], []])
+def test_inputs_that_differ_from_the_packet_are_not_sent(tmp_path, monkeypatch, extra):
+    mod = _load_image_gemini()
+    monkeypatch.setenv("GEMINI_API_KEY", "TEST")
+    monkeypatch.setattr(mod, "run_request", lambda *_, **__: pytest.fail("送った"))
+    packet, req, _ = _make_packet(tmp_path)
+    (packet / "inputs" / "base.png").write_bytes(_png_bytes(1024, 1024, (1, 2, 3)))
+    with pytest.raises(ValueError, match="sha256 が一致しません: inputs/base.png"):
+        mod.main(["--request", str(req), "--output", str(packet / "result.json"), *extra])
+    assert not (packet / "result.json").exists() and not (packet / "pending.json").exists()
 
 
 def test_edit_payload_annotations_auto_size_and_dry_run(tmp_path, monkeypatch, capsys):
