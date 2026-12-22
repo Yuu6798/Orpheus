@@ -1,5 +1,6 @@
 """mv inspect repair: 計画を見てから、部分だけ直した写しを作る。元は変えない。"""
 import json
+import shlex
 import shutil
 import sys
 from pathlib import Path
@@ -310,3 +311,59 @@ def test_events_a_method_does_not_fix_are_listed(tmp_path):
     atomic_json(plan / "fix_plan.json", segments)
     with pytest.raises(PipelineError, match="報告に無い出来事"):
         repair.run(plan)
+
+
+SEGMENTER = Path(__file__).parents[1] / "scripts" / "segment_standin.py"
+
+
+def _segmented(root, folder, *, sends=False):
+    """切り抜きのプログラムを使って検品したフォルダー。設定は (検品の設定, 切り抜きの設定)。"""
+    raw = read_json(root / "inspect.json")
+    raw["foreground"] = "program"
+    for clip in raw["clips"]:
+        clip.pop("foreground", None)
+    config, segmenter = root / "inspect.json", folder / "切り抜き 1.json"
+    atomic_json(config, raw)
+    atomic_json(segmenter, {"tool": "segment-standin", "version": "1", "sends_data": sends, "argv": [
+        str(Path(sys.executable)), str(SEGMENTER), "--request", "{request}", "--output", "{output}"]})
+    run.run(config, root / "inspect_report", segmenter_config=segmenter, allow_send=sends)
+    return segmenter
+
+
+def _options(command):
+    return shlex.split(command.replace("\\", "/"))[1:]
+
+
+def test_the_recheck_command_runs_with_the_same_segmenter(work, tmp_path):
+    segmenter = _segmented(work, tmp_path)
+    code, summary, err = run_cli("inspect", "repair", str(work / "inspect_report"), "--apply")
+    assert code == 0, err
+    options = _options(summary["next"])
+    assert Path(options[options.index("--segmenter") + 1]) == segmenter and "next_notes" not in summary
+    code, _, err = run_cli(*options)                                              # 出たコマンドを、そのまま実行できる
+    assert code == 0, err
+    report = read_json(Path(options[options.index("--out") + 1]) / "inspect_report.json")
+    assert report["clips"][0]["mask"]["tool"] == "segment-standin"
+
+
+def test_the_recheck_command_asks_again_before_sending_frames(work, tmp_path):
+    segmenter = _segmented(work, tmp_path, sends=True)
+    _, summary, _ = run_cli("inspect", "repair", str(work / "inspect_report"), "--apply")
+    assert "--segmenter" in summary["next"] and "--allow-send" not in summary["next"]
+    assert len(summary["next_notes"]) == 1 and "--allow-send" in summary["next_notes"][0]
+    code, _, err = run_cli(*_options(summary["next"]))
+    assert code == 1 and "--allow-send" in err                                    # 許可を足すまでは送らない
+    report = read_json(work / "inspect_report" / "inspect_report.json")
+    segmenter.write_text(segmenter.read_text(encoding="utf-8") + " ", encoding="utf-8")
+    assert any("変わっています" in note for note in repair._programs(report)[1])
+    segmenter.unlink()
+    assert [note for note in repair._programs(report)[1] if "ありません" in note]
+
+
+def test_the_recheck_command_says_when_the_vlm_is_left_out(work):
+    path = work / "inspect_report" / "inspect_report.json"
+    report = read_json(path)
+    report["run"]["inputs"].append({"role": "vlm_adapter", "path": "vlm.json", "sha256": "0" * 64})
+    atomic_json(path, report)
+    _, summary, _ = run_cli("inspect", "repair", str(work / "inspect_report"), "--apply")
+    assert "--vlm" not in summary["next"] and any("VLM" in note for note in summary["next_notes"])
