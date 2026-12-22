@@ -6,6 +6,7 @@ import os
 import threading
 import time
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 import pytest
 
@@ -164,7 +165,7 @@ def test_versions_grow_without_touching_the_source(tmp_path):
     assert view.save("cues.edited.json", json.dumps(ROWS))["how"] == "manual"
     view.use(1)
     for i in range(AUTOSAVES + 5):
-        moved[0]["glyphs"][1] = .5 + i / 1000
+        moved[0]["glyphs"][1] = .501 + i / 1000
         view.edit(moved)
     rows = view.index["versions"]
     assert [row["number"] for row in rows[:3]] == [1, 2, 7]                # 使った版と保存した版は残り、古い自動保存だけ消えた
@@ -184,11 +185,35 @@ def test_a_second_window_takes_over_and_the_first_is_told(tmp_path):
     editor(tmp_path)
     with running(tmp_path) as server:
         first, second = (act(server, "open", {"path": "0/editor/edit.html"})[1]["result"] for _ in range(2))
+        assert ask(server, "GET", first["url"])[0] == 200
+        assert act(server, "edit", {"view": first["view"], "state": None})[0] == 200      # 枠が移るまでは、前の画面が使える
+        assert ask(server, "GET", second["url"])[0] == 200
         status, reply = act(server, "edit", {"view": first["view"], "state": ROWS})
         assert status == 409 and "開き直" in reply["error"]["message"] and not (tmp_path / "orpheus-edits").exists()
         assert act(server, "edit", {"view": second["view"], "state": ROWS})[0] == 200
         again = act(server, "open", {"path": "0/editor/edit.html", "version": 1})[1]["result"]
         assert again["state"] == ROWS and again["versions"][0]["file"] == "cues.edited.0001.json"
+
+
+def test_a_page_with_marks_in_its_name_opens(tmp_path):
+    source = editor(tmp_path)
+    folder = tmp_path / "100% #1"
+    folder.mkdir()
+    (folder / "50% #2 +&;あ.html").write_bytes(source.read_bytes())
+    with running(tmp_path) as server:
+        shown = next(row for row in act(server, "state")[1]["result"]["screens"] if "#1" in row["path"])
+        opened = act(server, "open", {"path": shown["path"]})[1]["result"]
+        assert "#" not in opened["url"] and "?" not in opened["url"]
+        assert ask(server, "GET", opened["url"])[2] == source.read_bytes()
+
+
+def test_a_request_is_read_only_up_to_the_limit(tmp_path):
+    from mv_pipeline.workbench.server import LIMIT
+    assert LIMIT == 32 * 1024 * 1024
+    with running(tmp_path) as server:
+        for length in (LIMIT + 1, 999999999, 32 * 1024 ** 3):
+            began = time.monotonic()
+            assert act(server, "state", Content_Length=str(length))[0] == 400 and time.monotonic() - began < 5
 
 
 def test_every_offered_command_has_a_form_and_none_sends_or_runs_other_programs():
@@ -402,6 +427,27 @@ def test_short_preview_uses_the_newest_version(tmp_path):
         folder = tmp_path / "orpheus-edits" / job["response"]["result"]["video"].replace("\\", "/").split("/orpheus-edits/")[1].split("/")[0]
         assert read_json(next(folder.glob("previews/*/cues.json"))) == moved
         assert act(server, "open", {"path": "0/editor/edit.html"})[1]["result"]["defaults"]["mouth"] == "90 80 20"
+
+
+def test_preview_draws_what_the_page_shows(tmp_path, monkeypatch):
+    editor(tmp_path)
+    with running(tmp_path) as server:
+        used = []
+        monkeypatch.setattr(server.bench.jobs, "start", lambda argv, title, meta: used.append(read_json(argv[-1])) or SimpleNamespace(view=lambda: meta))
+        view = act(server, "open", {"path": "0/editor/edit.html"})[1]["result"]["view"]
+        values = {"start": "0.2", "end": "0.8", "base": "0/face.png"}
+
+        def show(state):
+            assert act(server, "edit", {"view": view, "state": state})[0] == 200
+            status, reply = act(server, "preview", {"view": view, "values": values})
+            return reply["result"]["version"] if status == 200 else reply["error"]["message"]
+
+        moved, broken = json.loads(json.dumps(ROWS)), json.loads(json.dumps(ROWS))
+        moved[0]["glyphs"][1], broken[0]["glyphs"][1] = .6, .1
+        assert show(moved) == 1 and used == [moved]
+        assert show(None) == 2 and used[-1] == ROWS                      # 元へ戻した後に、前の編集を描かない
+        assert show(None) == 2 and show(moved) == 3 and len(used) == 4
+        assert "行目" in show(broken) and len(used) == 4                 # 描けない途中の内容の代わりに、前の版を描かない
 
 
 def test_command_refuses_an_edits_folder_outside_and_quits_cleanly(tmp_path, monkeypatch, capsys):

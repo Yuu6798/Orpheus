@@ -14,7 +14,7 @@ import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 from .. import features, i18n, page
 from ..cli_response import error_code
@@ -32,11 +32,19 @@ CHUNK = 256 * 1024
 _BRIDGE = """<script>(()=>{"use strict";
 const made=new Map(),create=URL.createObjectURL;
 URL.createObjectURL=function(value){const url=create.call(URL,value);if(value instanceof Blob&&/json|text/.test(value.type))made.set(url,value);return url};
-const pass=async link=>parent.postMessage({orpheus:"page",type:"save",id:0,name:link.download,text:await made.get(link.href).text()},"*");
+const view=location.pathname.split("/")[2]??null,tell=data=>parent.postMessage({orpheus:"page",view,...data},"*");
+const pass=async link=>tell({type:"save",id:0,name:link.download,text:await made.get(link.href).text()});
 const click=HTMLAnchorElement.prototype.click;
 HTMLAnchorElement.prototype.click=function(){if(this.download&&made.has(this.href))pass(this);else click.call(this)};
 document.addEventListener("click",event=>{const link=event.target.closest?.("a[download]");
 if(link&&made.has(link.href)){event.preventDefault();pass(link)}},true);
+let leaving=false;addEventListener("beforeunload",event=>{if(leaving)event.stopImmediatePropagation()});
+const unsaved=()=>{const event=document.createEvent("BeforeUnloadEvent");event.initEvent("beforeunload",false,true);dispatchEvent(event);
+return event.defaultPrevented||event.returnValue!==""};
+addEventListener("message",({source,data})=>{if(source!==parent||data?.orpheus!=="workbench")return;
+if(data.type==="flush")tell({type:"flushed",id:data.id,safe:!unsaved()});
+if(data.type==="leave"){leaving=true;tell({type:"left",id:data.id})}});
+tell({type:"here",answers:true});
 })()</script>"""
 
 
@@ -80,22 +88,29 @@ class Bench:
         require(path.suffix.lower() == ".html", "画面の HTML を選んでください")
         view = View(path, self.edits, secrets.token_urlsafe(18))
         with self.guard:
-            for old in self.views.values():
-                if old.folder == view.folder:
-                    old.closed = True
             self.views[view.token] = view
         state = view.draft()
         if (number := data.get("version")) is not None:
             state = json.loads(view.version(number).read_text(encoding="utf-8"))
         index = view.index
-        return {"view": view.token, "url": f"/view/{view.token}/{path.name}", "kind": view.kind, "title": view.title,
+        return {"view": view.token, "url": f"/view/{view.token}/{quote(path.name)}", "kind": view.kind, "title": view.title,
                 "path": self.folders.name(path), "state": state, "editable": view.kind in TARGETS, "defaults": self._defaults(view, index),
                 **self._versions(view, index)}
+
+    def arrive(self, view):
+        """枠が本当に移った。ここで初めて、同じ画面を前に開いた所からの保存を断る（移るのをやめた画面は、そのまま使える）。"""
+        with self.guard:
+            if not view.live:
+                view.live = True
+                for other in self.views.values():
+                    if other is not view and other.live and other.folder == view.folder:
+                        other.closed = True
 
     def _view(self, data):
         view = self.views.get(data.get("view"))
         if view is None:
             raise RecoveryError("この画面は開かれていません。開き直してください。", code="FILE_NOT_FOUND")
+        self.arrive(view)
         return view
 
     def _versions(self, view, index=None):
@@ -126,15 +141,11 @@ class Bench:
         return self._versions(self._view(data))
 
     def preview(self, data):
-        """編集した版の短い試写。全編の同じ番号のコマと同じ絵になる命令を使う。"""
+        """いま画面にある内容の短い試写。全編の同じ番号のコマと同じ絵になる命令を使う。"""
         view, values = self._view(data), data.get("values")
         require(isinstance(values, dict) and all(isinstance(v, str) for v in values.values()), "入力の形が違います")
-        rows = view.index["versions"]
         with self.guard:
-            if not rows:
-                view.edit(view.model["rows"] if view.kind == "cue-editor" else {k: view.model[k] for k in ("audio_sha256", "lyrics")})
-                rows = view.index["versions"]
-            number = data.get("version") or rows[-1]["number"]
+            number = view.current()["number"]
             used = {k: v for k, v in values.items() if k in ("base", "audio", "mouth", "mouth_track", "font", "fps")}
             script = view.use(number, used)
         out = view.folder / "previews" / f"{number:04d}-{secrets.token_hex(3)}"
@@ -144,11 +155,9 @@ class Bench:
                       "mouth": values.get("mouth"), "mouth_track": values.get("mouth_track"), "font": values.get("font"),
                       "fps": values.get("fps"), "prepare_base": True, "range": span, "out": str(out)}
             argv = commands.arguments("cue-movie", chosen, self.folders)
-        elif view.kind == "song-review":
+        else:
             chosen = {"project": str(view.page.parent), "lyrics": str(script), "range": span, "font": values.get("font"), "out": str(out)}
             argv = commands.arguments("song-clip", chosen, self.folders)
-        else:
-            raise RecoveryError("この画面には短い試写がありません。", code="INVALID_INPUT")
         return self._start(argv, i18n.t("試写　版 {number}", number=number), {"view": view.token, "version": number})
 
     def run(self, data):
@@ -274,6 +283,8 @@ class Handler(BaseHTTPRequestHandler):
         if target is None:
             self._refuse(HTTPStatus.NOT_FOUND, "見つかりません")
         elif target.suffix.lower() == ".html":
+            if found and self.command == "GET":
+                self.here.bench.arrive(self.here.bench.views[found[2]])
             self._page(target)
         else:
             self._media(target)

@@ -96,6 +96,93 @@ test("edit, autosave, preview the newest version, and continue after reopening",
   assert.deepEqual(page.problems.filter(text => !/api\/state|SecurityError|CORS|ERR_FAILED/.test(text)), []);
 });
 
+const input = (page, selector) => page.run(`document.querySelector(${JSON.stringify(selector)}).value`, frame);
+const later = (page, times = 1) => page.run(`for (let i = 0; i < ${times}; i++) document.querySelector("#later").click()`, frame);
+const linked = page => until(() => page.run(`document.documentElement.dataset.workbench === "true"`, frame).catch(() => false), "枠との接続");
+const kept = folder => edits().filter(name => name.startsWith(folder)).length;
+
+test("an edit made just before another page or version is opened is never lost", {skip, timeout: 120000}, async () => {
+  const page = await app.page();
+  await shell(page);
+  await openCard(page, "editor/edit.html");
+  await linked(page);
+  await later(page, 3);
+  const first = await input(page, "#seconds");
+  // At once, without waiting for the autosave: the same page, another page, and an older version.
+  await openCard(page, "editor/edit.html");
+  await linked(page);
+  await until(async () => await input(page, "#seconds") === first, "直前の編集");
+  await later(page);
+  const second = await input(page, "#seconds");
+  assert.notEqual(second, first);
+  await openCard(page, "board.html");
+  await until(async () => /board/.test(await page.text("#deskPath")), "板の画面");
+  const editor = kept("editor"), others = edits().length - editor;
+  await page.run(`document.querySelector("button").click()`, frame);
+  await until(() => edits().length - kept("editor") === others + 1, "板の保存");
+  assert.equal(kept("editor"), editor, "板の保存は、前の画面のフォルダーへ入らない");
+  // Anything that still arrives from the page before is refused in words, and saved nowhere.
+  const all = edits().length;
+  await page.run(`parent.postMessage({orpheus: "page", type: "save", id: 9, view: "x".repeat(24), name: "late.json", text: "{}"}, "*")`, frame);
+  await until(() => page.run(`document.querySelector("#notice").textContent.includes("前の画面の内容は保存していません")`), "断りの知らせ");
+  assert.equal(edits().length, all);
+
+  await openCard(page, "editor/edit.html");
+  await linked(page);
+  await until(async () => await input(page, "#seconds") === second, "切り替える直前の編集");
+  await later(page);
+  const third = await input(page, "#seconds");
+  await page.run(`document.querySelector("#versions button:last-child").click()`);
+  await until(async () => await input(page, "#seconds").catch(() => third) !== third, "古い版");
+  const files = edits().map(name => readFileSync(join(work, "orpheus-edits", name), "utf8"));
+  assert.ok(files.some(text => text.includes(String(Number(Number(third).toFixed(6))))), "版を開く直前の編集も版に残る");
+  assert.deepEqual(page.dialogs, []);
+  assert.deepEqual(page.problems, []);
+});
+
+test("staying on a page keeps it saving, and a half typed value is asked about", {skip, timeout: 120000}, async () => {
+  const page = await app.page();
+  await shell(page);
+  await openCard(page, "editor/edit.html");
+  await linked(page);
+  const address = await page.run(`document.querySelector("#frame").src`);
+  const saves = async () => {
+    const before = await input(page, "#seconds"), count = kept("editor");
+    await later(page);
+    await until(() => kept("editor") > count, "残った後の自動保存");
+    assert.notEqual(await input(page, "#seconds"), before);
+  };
+  // The question of the workbench: a typed value that is not applied yet.
+  page.accept = false;
+  await page.run(`(() => { const el = document.querySelector("#seconds"); el.value = "0.5"; el.dispatchEvent(new Event("input", {bubbles: true})); })()`, frame);
+  await page.run(`[...document.querySelectorAll(".card")].find(x => x.textContent.includes("board.html")).click()`);
+  await until(() => page.dialogs.length === 1, "確かめの窓");
+  assert.match(page.dialogs[0], /捨てて別の画面/);
+  await page.click("#quit");
+  await until(() => page.dialogs.length === 2, "終了の確かめ");
+  assert.match(page.dialogs[1], /捨てて終了/);
+  assert.equal(bench.exitCode, null);
+  assert.equal(await page.run(`document.querySelector("#frame").src`), address);
+  await page.type("#pBase", "0/face.png");
+  await page.click("#pRun");
+  await until(() => page.run(`document.querySelector("#notice").textContent.includes("反映していない入力")`), "試写の断り");
+  await page.run(`document.querySelector("#revert").click()`, frame);
+  await saves();
+  // The browser's own question, when the page objects only at the last moment.
+  await page.run(`window.addEventListener("beforeunload", event => { if (event.isTrusted) event.preventDefault(); }); document.querySelector("#later").focus()`, frame);
+  await page.run(`[...document.querySelectorAll(".card")].find(x => x.textContent.includes("board.html")).click()`);
+  await until(() => page.dialogs.length === 3, "ブラウザの確かめ");
+  await saves();
+  assert.match(await page.text("#deskPath"), /editor\/edit\.html$/);
+  // Agreeing once is enough.
+  page.accept = true;
+  await page.run(`(() => { const el = document.querySelector("#seconds"); el.value = "0.5"; el.dispatchEvent(new Event("input", {bubbles: true})); })()`, frame);
+  await openCard(page, "board.html");
+  await until(async () => /board\.html$/.test(await page.text("#deskPath")), "別の画面");
+  assert.equal(page.dialogs.length, 4);
+  assert.deepEqual(page.problems, []);
+});
+
 test("preview edited lyric times, and take a save from another page", {skip, timeout: 90000}, async () => {
   const page = await app.page();
   await shell(page);
@@ -131,7 +218,7 @@ test("run a command from its form, read a failure, and stop a long one", {skip, 
   assert.match(await page.text("#notice"), /必須の欄/);
   await form("cue-editor", {timing: "0/none.json", out: "0/again"});
   await until(() => page.run(`document.querySelector(".job .failed")`).then(Boolean), "失敗の表示");
-  const text = await page.text(".job");
+  const text = await page.run(`document.querySelector(".job:has(.failed)").textContent`);
   assert.match(text, /次にすること/);
   assert.match(text, /FILE_NOT_FOUND/);
 

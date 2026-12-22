@@ -59,7 +59,9 @@ function mount() {
     if (name) made.className = name;
     return made;
   };
-  let view = null, page = null, chosen = null, groups = null, previewJob = 0, span = null;
+  // view is the page in the frame. next has been given to the frame, but the person may still stay on view.
+  let view = null, next = null, chosen = null, groups = null, previewJob = 0, span = null, number = 0;
+  const waiting = new Map();
   const watched = new Map();
 
   async function call(name, data = {}) {
@@ -123,10 +125,38 @@ function mount() {
     }));
   }
 
+  // Ask the page in the frame, and wait for its answer. null when it does not answer.
+  function ask(type) {
+    const id = ++number;
+    el("frame").contentWindow.postMessage({orpheus: "workbench", type, id}, "*");
+    return new Promise(resolve => {
+      waiting.set(id, resolve);
+      setTimeout(() => { waiting.delete(id); resolve(null); }, 10000);
+    });
+  }
+
+  // Have the page hand over its unfinished edits. True when nothing on it would be lost.
+  const settled = async () => !view?.answers || Boolean((await ask("flush"))?.safe);
+
   async function openPage(path, version = null) {
+    const safe = await settled();
+    if (!safe && !window.confirm("この画面には、残せていない編集か入力の途中があります。捨てて別の画面を開きますか？")) return false;
     const opened = await call("open", version === null ? {path} : {path, version});
-    view = opened;
-    page = span = null;
+    if (!safe) await ask("leave");
+    el("saved").textContent = "";
+    next = opened;
+    el("frame").src = opened.url;
+    tab("desk");
+    return true;
+  }
+
+  // The frame has really moved to the opened page. Until then the old page keeps its own view, and can still save.
+  function arrive() {
+    const opened = view = next;
+    next = span = null;
+    previewJob = 0;
+    el("pRun").disabled = false;
+    el("pStop").hidden = true;
     el("saved").textContent = "";
     el("deskTab").disabled = false;
     el("deskTitle").textContent = KIND[opened.kind] ?? opened.title;
@@ -139,9 +169,8 @@ function mount() {
     el("pShown").replaceChildren();
     el("pState").textContent = "";
     versions(opened);
-    el("frame").src = opened.url;
-    tab("desk");
   }
+  el("frame").onload = () => { if (next) arrive(); };
 
   function versions({versions: rows, folder}) {
     el("vFolder").textContent = folder ?? "まだありません。編集すると自動で残ります。";
@@ -153,8 +182,7 @@ function mount() {
           say("保存した場所  " + folder + "/" + row.file);
           return;
         }
-        await openPage(view.path, row.number);
-        say(row.file + " の内容を開きました。ここからの編集は新しい版になります。");
+        if (await openPage(view.path, row.number)) say(row.file + " の内容を開きました。ここからの編集は新しい版になります。");
       });
       return button;
     }));
@@ -162,13 +190,25 @@ function mount() {
 
   window.addEventListener("message", async event => {
     // Only the page in the frame. Its origin is opaque, so compare the window itself.
-    if (event.source !== el("frame").contentWindow || event.data?.orpheus !== "page" || !view) return;
-    const {type, id, state, name, text, input, start, end} = event.data;
-    const current = view, source = /** @type {Window} */ (event.source);
+    if (event.source !== el("frame").contentWindow || event.data?.orpheus !== "page") return;
+    const {type, id, state, name, text, start, end, safe, answers, view: mark = null} = event.data;
+    const source = /** @type {Window} */ (event.source);
     const answer = data => source.postMessage({orpheus: "workbench", ...data}, "*");
-    if (type === "ready") {
-      page = input;
+    if (next && (mark === next.view || (mark === null && type === "ready"))) arrive();
+    const current = view;
+    if (!current || (mark !== null && mark !== current.view) || (mark === null && next)) {
+      if (type !== "edit" && type !== "save") return;
+      const message = "画面が切り替わったため、前の画面の内容は保存していません。その画面を開き直してください。";
+      say(message, true);
+      answer({type: type === "edit" ? "kept" : "saved", id, error: true, message});
+    } else if (type === "ready" || type === "here") {
+      current.answers = answers === true;
+      if (type === "here") return;
+      current.edits = true;
       answer({type: "hello", state: current.state});
+    } else if (type === "flushed" || type === "left") {
+      waiting.get(id)?.({safe: safe === true});
+      waiting.delete(id);
     } else if (type === "where" && Number.isFinite(start) && Number.isFinite(end)) {
       const old = span;
       span = {start: Math.max(0, start).toFixed(2), end: end.toFixed(2)};
@@ -177,10 +217,11 @@ function mount() {
         el("pStart").value = span.start;
         el("pEnd").value = span.end;
       }
-    } else if (type === "edit" && page) {
+    } else if (type === "edit" && current.edits) {
       el("saved").textContent = "保存しています";
       try {
         const result = await call("edit", {view: current.view, state});
+        current.state = state;            // for a reload of the frame
         if (current === view) {
           versions(result);
           el("saved").textContent = result.note ? "下書きを残しました（版にするには直す所があります）" : "自動で保存しました";
@@ -207,7 +248,7 @@ function mount() {
     }
   });
 
-  // ---- short preview of the newest version
+  // ---- short preview of what the page shows
   el("previewForm").onsubmit = guarded(async () => {
     const values = {start: el("pStart").value.trim(), end: el("pEnd").value.trim(), font: el("pFont").value.trim()};
     if (view.kind === "cue-editor") {
@@ -215,6 +256,7 @@ function mount() {
         mouth_track: el("pTrack").value.trim(), fps: el("pFps").value.trim()});
       if (!values.base) throw new Error("口と文字を描く前の画像か動画を選んでください。");
     }
+    if (!await settled()) throw new Error("保存できていない編集か、反映していない入力があります。画面で直すか反映してから、試写してください。");
     const job = await call("preview", {view: view.view, values});
     previewJob = job.id;
     el("pRun").disabled = true;
@@ -457,6 +499,7 @@ function mount() {
   el("refresh").onclick = guarded(home);
   el("hush").onclick = () => say("");
   el("quit").onclick = guarded(async () => {
+    if (!await settled() && !window.confirm("この画面には、残せていない編集か入力の途中があります。捨てて終了しますか？")) return;
     if ([...watched.values()].some(item => active(item.job)) && !window.confirm("動いている処理を中止して終了しますか？")) return;
     await call("quit");
     document.body.replaceChildren(node("p", "ワークベンチを終了しました。この窓は閉じて構いません。"));

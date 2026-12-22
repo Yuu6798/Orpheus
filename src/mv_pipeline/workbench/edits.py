@@ -64,7 +64,7 @@ class View:
         key = _digest(f"{page}\0{self.kind}\0{self.input}".encode())[:12]
         stem = re.sub(r"[^\w-]+", "-", page.parent.name)[:40] or "page"
         self.folder = Path(folder) / f"{stem}-{key}"
-        self.closed = False
+        self.live = self.closed = False
 
     @property
     def index(self):
@@ -88,15 +88,22 @@ class View:
         self.folder.mkdir(parents=True, exist_ok=True)
         atomic_json(self.folder / "index.json", index)
 
+    def _last(self, rows):
+        """いちばん新しい版と中身。後から書き換えられていたら、無いものとして扱う。"""
+        path = self.folder / rows[-1]["file"] if rows else None
+        data = path.read_bytes() if path and path.is_file() else None
+        return (rows[-1], data) if data is not None and _digest(data) == rows[-1]["sha256"] else (None, None)
+
     def _add(self, name, data, how):
         index = self.index
         digest = _digest(data)
         rows = index["versions"]
-        if rows and rows[-1]["sha256"] == digest and (self.folder / rows[-1]["file"]).is_file():
+        last, saved = self._last(rows)
+        if last and saved == data:
             if how == "manual":
-                rows[-1]["how"] = how
+                last["how"] = how
                 self._write(index)
-            return rows[-1]
+            return last
         stem, suffix = Path(name).stem, Path(name).suffix
         self.folder.mkdir(parents=True, exist_ok=True)
         while True:
@@ -130,8 +137,25 @@ class View:
             check(self.kind, state, self.model)
         except ValueError as exc:
             return {"version": None, "note": str(exc)}
+        return {"version": self._keep(state), "note": ""}
+
+    def _keep(self, state):
+        last, saved = self._last(self.index["versions"])
+        if last and last["file"].endswith(".json") and json.loads(saved) == state:
+            return last                                      # 画面が書き出した保存と、数の書き方だけが違うことがある
         data = (json.dumps(state, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode()
-        return {"version": self._add(TARGETS[self.kind], data, "auto"), "note": ""}
+        return self._add(TARGETS[self.kind], data, "auto")
+
+    def current(self):
+        """いま画面にある内容の版。元の内容へ戻した後は、元の内容を版にする。描けない途中の値なら、理由を出して止まる。"""
+        self._open()
+        if self.kind not in TARGETS:
+            raise RecoveryError("この画面には短い試写がありません。", code="INVALID_INPUT")
+        state = self.draft()
+        if state is None:
+            state = self.model["rows"] if self.kind == "cue-editor" else {key: self.model[key] for key in ("audio_sha256", "lyrics")}
+        check(self.kind, state, self.model)
+        return self._keep(state)
 
     def save(self, name, text):
         """保存ボタン。画面が書き出した内容をそのまま版にする。"""

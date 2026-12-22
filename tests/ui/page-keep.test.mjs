@@ -33,7 +33,7 @@ function tab(storage, {adopt = undefined} = {}) {
   page.edit = async value => { page.state = value; page.keep.touch(); await wait(330); };
   return page;
 }
-afterEach(() => { delete g.window; });
+afterEach(() => { delete g.window; delete g.document; });
 
 test("a write that cannot fit leaves the edits of every other version as they were", () => {
   const storage = memory();
@@ -129,6 +129,74 @@ test("a kept copy that the page refuses is announced with the storage failing to
   assert.equal(typeof page.keep.touch, "function");
   const closed = tab({...memory(), getItem() { throw new Error("denied"); }});
   assert.match(closed.notices[0][0], /読めません/);
+});
+
+// The same page inside the workbench. sent holds what it posted.
+function hosted({state = null, adopt = undefined, refuse = undefined} = {}) {
+  const listeners = {}, sent = [], page = {state: null, notices: [], sent};
+  g.window = {location: {pathname: "/view/token-1/edit.html"}, parent: {postMessage: data => sent.push(data)},
+    addEventListener: (type, call, first = false) => { (listeners[type] ??= [])[first ? "unshift" : "push"](call); },
+    dispatchEvent: event => { for (const call of listeners[event.type]) if (!event.stopped) call(event); }};
+  Object.defineProperty(g.window, "localStorage", {get() { throw new Error("sandbox"); }});
+  const event = {returnValue: "", defaultPrevented: false, stopped: false, initEvent(type) { this.type = type; },
+    preventDefault() { this.defaultPrevented = true; }, stopImmediatePropagation() { this.stopped = true; }};
+  g.document = {documentElement: {dataset: {}}, createEvent: () => ({...event})};
+  page.keep = keeper({kind: "k", input: "a", read: () => page.state, notice: text => page.notices.push(text),
+    adopt: adopt ?? (value => { page.state = value; return true; })});
+  g.window.addEventListener("beforeunload", item => { if (refuse?.() || !page.keep.safe) item.preventDefault(); });
+  page.hear = data => listeners.message[0]({source: g.window.parent, data: {orpheus: "workbench", ...data}});
+  page.last = type => sent.filter(item => item.type === type).at(-1);
+  page.hear({type: "hello", state});
+  return page;
+}
+
+test("the workbench gets the last edit before it leaves the page", async () => {
+  const page = hosted();
+  assert.deepEqual(page.sent, [{orpheus: "page", view: "token-1", type: "ready", kind: "k", input: "a", answers: true}]);
+  page.hear({type: "flush", id: 1});
+  assert.equal(page.last("flushed").safe, true);
+  page.state = "new";
+  page.keep.touch();
+  page.hear({type: "flush", id: 2});
+  assert.equal(page.last("edit").state, "new");
+  assert.equal(page.last("edit").view, "token-1");
+  assert.equal(page.last("flushed").id, 1, "it answers only after the workbench has kept the edit");
+  page.hear({type: "kept", id: page.last("edit").id});
+  assert.deepEqual([page.last("flushed").id, page.last("flushed").safe], [2, true]);
+  await wait(720);
+  assert.equal(page.sent.filter(item => item.type === "edit").length, 1);
+});
+
+test("a refused edit and a half typed one are not safe to leave", () => {
+  let typed = false;
+  const page = hosted({refuse: () => typed});
+  page.state = "new";
+  page.keep.touch();
+  page.hear({type: "flush", id: 1});
+  page.hear({type: "kept", id: page.last("edit").id, error: true, message: "断り"});
+  assert.equal(page.last("flushed").safe, false);
+  assert.deepEqual(page.notices, ["断り"]);
+  page.hear({type: "flush", id: 2});
+  page.hear({type: "kept", id: page.last("edit").id});
+  assert.equal(page.last("flushed").safe, true);
+  typed = true;
+  page.hear({type: "flush", id: 3});
+  assert.equal(page.last("flushed").safe, false);
+  page.hear({type: "leave", id: 4});
+  assert.equal(page.last("left").id, 4);
+  const event = g.document.createEvent();
+  event.initEvent("beforeunload");
+  g.window.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, false, "the person has already agreed");
+});
+
+test("the workbench is told what the page shows after it took over a draft", () => {
+  const page = hosted({state: "draft"});
+  assert.equal(page.last("edit").state, "draft");
+  // The version equals the input, so the older draft must go.
+  assert.equal(hosted({state: "same", adopt: () => false}).last("edit").state, null);
+  // One that the page cannot read must stay where it is.
+  assert.equal(hosted({state: "bad", adopt: () => { throw new Error("別の歌詞"); }}).last("edit"), undefined);
 });
 
 test("the comparison page tells unreadable points from none", () => {

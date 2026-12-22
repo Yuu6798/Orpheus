@@ -597,11 +597,6 @@ if (typeof document !== "undefined") {
     if (e.code === "BracketLeft") commit("start_s", Math.min(duration, video.currentTime));
     if (e.code === "BracketRight") commit("end_s", Math.min(duration, video.currentTime));
   });
-  window.addEventListener("beforeunload", e => {
-    if (keep.safe && !session?.marks.length) return;
-    e.preventDefault();
-    e.returnValue = true;
-  });
   $("zoomIn").onclick = () => detail.zoom(0.5);
   $("zoomOut").onclick = () => detail.zoom(2);
   $("zoomLine").onclick = closeUp;
@@ -619,6 +614,11 @@ if (typeof document !== "undefined") {
       select(selected, false);
       return true;
     },
+  });
+  window.addEventListener("beforeunload", e => {
+    if (keep.safe && !session?.marks.length) return;
+    e.preventDefault();
+    e.returnValue = true;
   });
   closeUp();
 }

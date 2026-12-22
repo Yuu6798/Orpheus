@@ -72,8 +72,11 @@ function download(name, text) {
 export function keeper({kind, input, read, adopt, notice}) {
   /** @type {ReturnType<typeof setTimeout> | 0} */
   let timer = 0;
-  let host = null, sent = 0, kept = true, number = 0, place = null, warned = false;
+  let host = null, sent = 0, kept = true, number = 0, place = null, warned = false, flying = false, asked = 0, leaving = false;
   const waiting = new Map();
+  // Which opening of the page this is. The workbench refuses what comes from a page it has left.
+  const view = /^\/view\/([\w-]+)\//.exec(window.location?.pathname ?? "")?.[1] ?? null;
+  const tell = data => window.parent.postMessage({orpheus: "page", view, ...data}, "*");
   let store = null;
   try {
     if (input) store = shelf(window.localStorage, kind, input);
@@ -85,7 +88,8 @@ export function keeper({kind, input, read, adopt, notice}) {
     const state = read();
     if (host) {
       sent = ++number;
-      host.postMessage({orpheus: "page", type: "edit", id: sent, state}, "*");
+      flying = true;
+      tell({type: "edit", id: sent, state});
       return;
     }
     let gone = 0;
@@ -99,6 +103,22 @@ export function keeper({kind, input, read, adopt, notice}) {
     if (gone) notice("このブラウザの空きが足りず、別の入力で残していた古い編集を消しました。件数 " + gone, true);
     if (!kept && !warned) notice("このブラウザには編集の途中を残せません。閉じる前に保存してください。", true);
     warned = !kept;
+  }
+
+  // The person has already agreed in the workbench, so the page does not ask again.
+  // Listeners run in the order they were added: a page adds its own after calling keeper().
+  window.addEventListener("beforeunload", event => { if (leaving) event.stopImmediatePropagation(); });
+
+  // The page's own check, asked the way a browser does before it leaves.
+  function unsaved() {
+    const event = /** @type {BeforeUnloadEvent} */ (document.createEvent("BeforeUnloadEvent"));
+    event.initEvent("beforeunload", false, true);
+    window.dispatchEvent(event);
+    return event.defaultPrevented || event.returnValue !== "";
+  }
+  function settled() {
+    if (asked && !flying) tell({type: "flushed", id: asked, safe: !unsaved()});
+    if (!flying) asked = 0;
   }
 
   // A copy that cannot be used never stops the page. It stays until the next edit replaces it.
@@ -127,24 +147,34 @@ export function keeper({kind, input, read, adopt, notice}) {
     const {type, id, state, message, error} = event.data;
     if (type === "hello" && !host) {
       host = window.parent;
-      if (place) host.postMessage(place, "*");
+      if (place) tell(place);
       document.documentElement.dataset.workbench = "true";
       if (state !== null && state !== undefined) {
         try {
           if (adopt(state)) notice("前回の続きから始めます。「元に戻す」で読み込み時の内容になります。");
+          flush();              // the workbench now holds what this page shows
         } catch (problem) {
           notice(problem.message, true);
         }
       }
     } else if (type === "kept") {
+      if (id === sent) flying = false;
       if (id === sent && !timer) kept = !error;
       if (error) notice(message, true);
+      settled();
+    } else if (type === "flush") {
+      asked = id;
+      if (timer || (!kept && !flying)) flush();
+      settled();
+    } else if (type === "leave") {
+      leaving = true;
+      tell({type: "left", id});
     } else if (type === "saved") {
       waiting.get(id)?.(message, Boolean(error));
       waiting.delete(id);
     }
   });
-  if (window.parent !== window) window.parent.postMessage({orpheus: "page", type: "ready", kind, input}, "*");
+  if (window.parent !== window) tell({type: "ready", kind, input, answers: true});
   restore();
   window.addEventListener("pagehide", () => { if (timer) flush(); });
 
@@ -154,8 +184,8 @@ export function keeper({kind, input, read, adopt, notice}) {
     get safe() { return kept && !timer; },
     // Tell the workbench which part is being edited, for the range of a short preview.
     where(start, end) {
-      place = {orpheus: "page", type: "where", start, end};
-      host?.postMessage(place, "*");
+      place = {type: "where", start, end};
+      if (host) tell(place);
     },
     touch() {
       kept = false;
@@ -171,7 +201,7 @@ export function keeper({kind, input, read, adopt, notice}) {
         return Promise.resolve({message: plain, error: false});
       }
       const id = ++number;
-      host.postMessage({orpheus: "page", type: "save", id, name, text}, "*");
+      tell({type: "save", id, name, text});
       return new Promise(resolve => waiting.set(id, (message, error) => resolve({message, error})));
     },
   };
