@@ -360,3 +360,20 @@ def test_later_layers_cannot_hide_measured_lyrics(production, mode, expected):
     assert report["overall"] == expected, report
     if expected == "failed":
         assert "測定済みの歌詞に重なって" in next(row for row in report["stages"] if row["id"] == "lyrics")["summary"]
+
+
+@pytest.mark.parametrize("production", ["lyrics"], indirect=True)
+def test_decoration_that_keeps_time_and_place_is_accepted(production):
+    root = production
+    style = {"tint": [255, 230, 200], "shadow": {}, "glow": {"color": [255, 200, 120], "sigma_px": 3}, "backdrop": {}}
+    atomic_json(root / "layers.json", {"schema_version": "fx-overlay-layers/0.1",
+                                       "layers": [{"path": "captions", "first_frame": 0, "style": style, "opacity": 0.8}]})
+    evidence = read_json(root / "fx-evidence.json")
+    background = Path(evidence["timeline_run"]) / "timeline.mp4"
+    combined = overlay.run_overlay(background, [], layers_file=root / "layers.json", out=root / "overlays", quiet=True)
+    evidence["overlay_run"] = combined["run_dir"]
+    deliver.join([Path(combined["output"])], root / "master.mp4", audio=root / "song.wav", force=True)
+    atomic_json(root / "fx-evidence.json", evidence)
+    report = check(root)
+    assert report["overall"] == "complete", report
+    assert "飾りを付ける前" in next(row for row in report["stages"] if row["id"] == "lyrics")["summary"]

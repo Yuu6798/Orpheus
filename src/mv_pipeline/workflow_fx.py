@@ -213,9 +213,11 @@ def _lyrics(timeline, overlay_layers, base, config, config_base, project=None, a
         require(len(candidates) == 1, f"測定した歌詞の連番が合成レイヤーにないか、複数回使われています（{folder}）。")
         layer = candidates[0]
         measured_indices.add(overlay_layers.index(layer))
-        options = {**layer.get("options", {}), "first_frame": None}
-        require(options == overlay._record_options(overlay.PLAIN),
-                "歌詞の測定には原寸で時刻をずらしていない透過連番を使ってください。装飾や変形は事前に PNG に反映します。")
+        # 色・影・光彩・後光と一定の不透明度は、字の出る時刻と位置を変えない。拡縮・欠けの補いは変えるので測り直しが要る
+        options = {**layer.get("options", {}), "first_frame": None, "style": None, "opacity": 1.0, "alpha": "straight"}
+        require(options == overlay._record_options(overlay.PLAIN) and layer["options"].get("opacity", 1.0) > 0,
+                "歌詞の測定には、拡縮も時刻の変更もしていない、見える透過連番を使ってください。変形は事前に PNG に反映します"
+                "（色・影・光彩・後光・一定の不透明度は、そのまま使えます）。")
         require(layer.get("size") == timeline.get("size"), "歌詞レイヤーの寸法が測定したタイムラインと異なります。")
         hashes = [item["sha256"] for item in layer.get("files", [])]
         require(hashes == source.get("sha256") and len(hashes) == source.get("count"),
@@ -458,7 +460,9 @@ def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
             lyric_evidence = _attempt(rows, "lyrics", lambda: _lyrics(gate_timeline, layers, record_base, config, config_base,
                                                                      project, audio, evidence.get("audio_start_s", 0.0), overlay_fps))
             if lyric_evidence is not None:
-                _set(rows, "lyrics", "pass", "確認済み全行を、重ねた連番の実表示時刻と照合。歌唱の推定は実測に格上げしません", lyric_evidence)
+                decorated = any(layer["options"].get("style") or layer["options"].get("opacity", 1.0) != 1.0 for layer in layers)
+                _set(rows, "lyrics", "pass", "確認済み全行を、重ねた連番の実表示時刻と照合。歌唱の推定は実測に格上げしません"
+                     + ("。字の枠は飾りを付ける前の連番の実測で、影や光彩の広がりは含みません" if decorated else ""), lyric_evidence)
         else:
             require(not gate_timeline.get("lyrics"), "--no-lyrics を指定した計画に歌詞があります。指定と実際の表示内容を確認してください。")
             _set(rows, "lyrics", "pass", "歌詞なしを明示", [evidence_path])
