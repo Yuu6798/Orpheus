@@ -34,8 +34,10 @@ from .cli_commands.mouth_track import _mouth_track_parser, mouth_track_command
 from .cli_commands.overlay import _overlay_parser, overlay_command
 from .cli_commands.sheet import _sheet_parser, sheet_command
 from .cli_commands.song import _song_parser, song_command
+from .cli_commands.song_clip import _song_clip_parser, song_clip_command
 from .cli_commands.song_history import _song_history_parser, song_history_command
 from .cli_commands.story import _story_parser, story_command
+from .cli_commands.workbench import _features_parser, _workbench_parser, features_command, workbench_command
 from .cli_commands.workflow import _workflow_parser, workflow_command
 from .io import PipelineError, RecoveryError, atomic_json
 from .locks import describe, output_lock, project_lock, project_owner
@@ -136,7 +138,10 @@ def parser(*, response_json=False, expand_story=True):
     _cue_movie_parser(commands)
     _song_parser(commands)
     _archive_parser(commands)
+    _song_clip_parser(commands)
     _song_history_parser(commands)
+    _workbench_parser(commands)
+    _features_parser(commands)
     _story_parser(commands, expand=expand_story)
     return p
 
@@ -193,6 +198,8 @@ GROUP_COMMANDS = {"fx": fx_command, "dance": dance_command, "gate": gate_command
                   "cue-movie": cue_movie_command,
                   "song": song_command,
                   "archive": archive_command,
+                  "song-clip": song_clip_command,
+                  "workbench": workbench_command, "features": features_command,
                   "song-history": song_history_command,
                   "story": story_command,
                   "inspect": inspect_command, "workflow": workflow_command, "export": export_command, "overlay": overlay_command,

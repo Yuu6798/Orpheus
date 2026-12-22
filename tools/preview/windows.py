@@ -41,6 +41,10 @@ PAGES = {
     "mv_pipeline/song_review.mjs",
     "mv_pipeline/cue_editor.html",
     "mv_pipeline/cue_editor.mjs",
+    "mv_pipeline/page_keep.mjs",
+    "mv_pipeline/page_timeline.mjs",
+    "mv_pipeline/workbench.html",
+    "mv_pipeline/workbench.mjs",
     "mv_pipeline/story/review.html",
     "mv_pipeline/story/kanji.html",
 }
