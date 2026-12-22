@@ -60,7 +60,8 @@ EXTRA_THRESHOLDS = {
     "parts": {"part_min": 0.05, "part_blur_ratio": 0.6},         # 部位の拡大: 動きをならした構造の差の下限、細かさの比の上限
     "reference_shape": {},
 }
-VLM_DEFAULTS = {"every_s": 1.0, "max_frames": 24, "max_side": 768, "language": "ja"}
+VLM_DEFAULTS = {"every_s": 1.0, "max_frames": 24, "max_side": 768, "language": "ja", "layout": "single", "strip_frames": 5, "strip_gap_s": 0.085}
+STRIP_MAX_SIDE = 1536      # 続きのコマを並べるとき（vlm.layout: strip）の、並べた画像の長辺の既定
 DEFAULT_KEY = {"tolerance": 0.22, "softness": 0.12}    # dance の key と同じ既定値
 ANALYSIS_WIDTH = 320
 
@@ -178,7 +179,7 @@ def load(path):
                     checks=tuple(raw["checks"]) if "checks" in raw else ("continuity", "motion", "shape", "costume"),
                     analysis_width=int(raw.get("analysis_width", ANALYSIS_WIDTH)),
                     origins=dict(raw.get("origins", {})), foreground=normalize_foreground(raw.get("foreground")),
-                    vlm={**VLM_DEFAULTS, **{k: v for k, v in raw.get("vlm", {}).items() if not k.startswith("x_")}},
+                    vlm={**VLM_DEFAULTS, **({"max_side": STRIP_MAX_SIDE} if raw.get("vlm", {}).get("layout") == "strip" else {}), **{k: v for k, v in raw.get("vlm", {}).items() if not k.startswith("x_")}},
                     cues=read_cues(raw.get("cues"), path.name), extras=extras, parts=load_specs(raw.get("parts"), resolved.parent))
     for box_owner in [config.foreground] + [normalize_foreground(c.get("foreground")) for c in raw.get("clips", [])]:
         if box_owner and "box" in box_owner and not _box_ok(box_owner["box"]):

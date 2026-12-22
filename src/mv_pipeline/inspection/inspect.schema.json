@@ -23,7 +23,10 @@
         "every_s": {"type": "number", "exclusiveMinimum": 0},
         "max_frames": {"type": "integer", "minimum": 1, "maximum": 200},
         "max_side": {"type": "integer", "minimum": 128, "maximum": 2048},
-        "language": {"type": "string"}
+        "language": {"type": "string"},
+        "layout": {"enum": ["single", "strip"], "description": "single はコマを 1 枚ずつ、strip は前後のコマを時刻の順に 1 枚へ並べて見せる。"},
+        "strip_frames": {"type": "integer", "minimum": 2, "maximum": 12},
+        "strip_gap_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 5}
       },
       "patternProperties": {"^x_": {}},
       "additionalProperties": false

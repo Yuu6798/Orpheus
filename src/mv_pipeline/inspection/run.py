@@ -523,10 +523,10 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
         del found
     vlm_state = {"status": "not_run"}
     if adapter or vlm_packet or vlm_response:
-        selection = vlm.select(clips, events, cfg.vlm)
+        selection = vlm.add_strips(vlm.select(clips, events, cfg.vlm), clips, cfg.vlm)
         wanted = {}
         for item in selection:
-            wanted.setdefault(item["clip"], set()).add(item["frame"])
+            wanted.setdefault(item["clip"], set()).update([item["frame"], *item.get("strip", ())])
         grabbed = {clip["id"]: video.grab(clip["path"], wanted.get(clip["id"], ()), clip["info"], total=clip["frames_total"])
                    for clip in clips if clip["id"] in wanted}
         request_path, request = vlm.write_packet(out, selection, grabbed, cfg.references, cfg.vlm)

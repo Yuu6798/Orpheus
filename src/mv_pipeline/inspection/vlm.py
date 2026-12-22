@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image
 
 from ..io import PipelineError, atomic_json, read_json, schema_lines, sha256
-from . import CATEGORIES, external, video
+from . import CATEGORIES, external, strip, video
 from .detect import SHORT  # この長さ以下の出来事は、分類が違っても同じ時の指摘として添える
 
 REQUEST_SCHEMA = "inspect-vlm-request/0.1"
@@ -128,6 +128,15 @@ def select(clips, events, settings):
     return sorted(chosen, key=lambda item: ([c["id"] for c in clips].index(item["clip"]), item["frame"]))
 
 
+def add_strips(selection, clips, settings):
+    """layout: strip のとき、選んだコマごとに並べるコマの番号を書き足す。"""
+    if settings.get("layout") == "strip":
+        by_id = {clip["id"]: clip for clip in clips}
+        for item in selection:
+            item["strip"] = strip.frames_for(item, by_id[item["clip"]], settings)
+    return selection
+
+
 def _save_jpeg(image, path, max_side):
     scale = min(1.0, max_side / max(image.shape[:2]))
     picture = Image.fromarray(image)
@@ -149,7 +158,15 @@ def write_packet(out, selection, grabbed, references, settings):
         if image is None:
             continue
         name = f"frames/{item['clip']}_f{item['frame']:06d}.jpg"
-        _save_jpeg(image, packet / name, settings["max_side"])
+        if settings.get("layout") == "strip" and len(item.get("strip", ())) > 1:
+            pictures = [(n, grabbed[item["clip"]][n]) for n in item["strip"] if n in grabbed[item["clip"]]]
+            sheet, panels = strip.compose(pictures, settings["max_side"])
+            (packet / name).parent.mkdir(parents=True, exist_ok=True)
+            sheet.save(packet / name, format="JPEG", quality=90)
+            item = {**{k: v for k, v in item.items() if k != "strip"}, "panels": panels}
+        else:
+            item = {k: v for k, v in item.items() if k != "strip"}
+            _save_jpeg(image, packet / name, settings["max_side"])
         frames.append({**item, "file": name, "sha256": sha256(packet / name)})    # 依頼の sha256 を画の中身に結び付ける
     refs = []
     for index, entry in enumerate(references):
@@ -168,7 +185,7 @@ def write_packet(out, selection, grabbed, references, settings):
         refs.append({"file": name, "path": entry["rel"], "view": entry.get("view"), "box": entry.get("box"), "sha256": sha256(packet / name)})
     language = settings.get("language", "ja")
     request = {"schema_version": REQUEST_SCHEMA, "language": language,
-               "instructions": INSTRUCTIONS.get(language, INSTRUCTIONS["en"]),
+               "instructions": INSTRUCTIONS.get(language, INSTRUCTIONS["en"]) + (strip.NOTE.get(language, strip.NOTE["en"]) if any("panels" in f for f in frames) else ""),
                "categories": {name: CATEGORY_TEXT[name] for name in VLM_CATEGORIES},
                "reference": refs, "frames": frames, "response_schema": RESPONSE_JSON_SCHEMA}
     path = packet / "request.json"
@@ -274,9 +291,11 @@ def attach(events, response, request, clips):
     added = []
     for finding in response["findings"]:
         item = frames[finding["frame_id"]]
+        frame, box = strip.locate(item, finding.get("box"))       # 並べた画像なら、場所のある区画のコマに直す
+        item = {**item, "frame": frame}
         signal = {"check": "vlm", "category": finding["category"], "label": "VLM の指摘", "kind": "point",
                   "frames": [item["frame"], item["frame"] + 1], "peak": item["frame"], "value": None, "baseline": None, "threshold": None,
-                  "unit": None, "z": None, "region": finding.get("box"), "detail": finding["description"],
+                  "unit": None, "z": None, "region": box, "detail": finding["description"],
                   "tool": tool.get("name"), "model": tool.get("model"), "frame_id": finding["frame_id"]}
         host = next((e for e in events + added if _hosts(e, item, finding["category"])), None)
         if host is not None:
@@ -292,7 +311,7 @@ def attach(events, response, request, clips):
         added.append({"clip": item["clip"], "frames": list(signal["frames"]), "peak": item["frame"],
                       "t": [round(item["frame"] / rate, 4), round((item["frame"] + 1) / rate, 4)] if rate else None,
                       "category": finding["category"], "categories": [finding["category"]], "label": "VLM の指摘",
-                      "summary": finding["description"], "region": finding.get("box"), "evidence": "estimated", "status": "review",
+                      "summary": finding["description"], "region": box, "evidence": "estimated", "status": "review",
                       "signals": [signal]})
     return added
 
