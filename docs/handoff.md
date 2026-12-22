@@ -121,6 +121,8 @@ uv run mv handoff register PACKET --fx-shot shot.json                           
 ```
 
 - 出力を写して 1 件足すだけ。同じ id・同じ枠・同じ置き場所に別の物があれば、`--replace` か `--dest` を付けるまで変えない。
+  `--world` と `--fx-shot` で作り直した絵を `--replace` すると、前の絵は消さずに、新しい名前で置く（要らなくなった前の絵は自分で消す）。
+  `--dest` で名指した場所に別のファイルがあれば、`--replace` を付けても上書きしない。
 - `--world`: 画像は `image`、動画は `clip`。特徴（`features`）は空、確認済み（`verified`）は `--verified` を付けたときだけ。差し替えると、前の絵の
   特徴と確認の記録は消える。採用は `mv story propose` と `review` で行う。
 - `--fx-shot`: 先に `mv handoff unpack` を済ませる。`layers` は `background` とマスク、`cutout` はマスク、`depth` は `depth`、`upscale` と
