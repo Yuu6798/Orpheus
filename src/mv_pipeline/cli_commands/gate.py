@@ -43,6 +43,24 @@ def _gate_parser(commands):
     faces.add_argument("--extra", type=Path, help="gate-boxes/0.1 JSON with more boxes per shot in source coordinates (hands, props)")
     faces.add_argument("--min-visible", type=float, default=1.0,
                        help="count a frame when a main box has less than this share of its area inside the frame (default 1.0: any cut)")
+    track = sub.add_parser("track", help="follow one box through a finished video from a frame where you mark it (estimated): writes "
+                                         "tracks.json and faces.json for gate check; stops where the match is lost")
+    track.add_argument("video", type=Path)
+    track.add_argument("--at", type=float, required=True, help="time in seconds of the frame the box belongs to")
+    track.add_argument("--box", type=float, nargs=4, required=True, metavar=("X0", "Y0", "X1", "Y1"), help="box in normalized picture coordinates")
+    track.add_argument("--out", type=Path, required=True, help="folder for tracks.json, faces.json and track_report.json")
+    track.add_argument("--name", default="face", help="name written into both files (default face)")
+    track.add_argument("--role", choices=["main", "other"], default="main")
+    track.add_argument("--start", type=float, help="start of the range in seconds (default: the beginning)")
+    track.add_argument("--end", type=float, help="end of the range in seconds (default: the end)")
+    track.add_argument("--min-score", type=float, default=0.6, help="stop when the best match is below this correlation (default 0.6)")
+    detect = sub.add_parser("detect", help="run your own local detector over frames of a finished video and turn its boxes into faces.json "
+                                           "(estimated). No detector is bundled")
+    detect.add_argument("video", type=Path)
+    detect.add_argument("--out", type=Path, required=True, help="folder for faces.json and detect_report.json")
+    detect.add_argument("--every", type=int, default=5, help="use every Nth frame (default 5)")
+    detect.add_argument("--max-other", type=int, default=8, help="keep at most this many smaller boxes per frame (default 8)")
+    detect.add_argument("detector", nargs="+", help="detector command after --; it gets two more arguments: the PNG folder and the JSON to write")
     tl = sub.add_parser("timeline", help="measure a transparent PNG sequence (alpha) into a dance-timeline/0.1 for gate check")
     tl.add_argument("--frames", action="append", default=[], required=True,
                     help="PNG sequence folder; 'DIR:lyric-001' binds the folder to one line. Repeatable")
@@ -131,6 +149,14 @@ def gate_command(args):
         _require_fx()       # 枠を写すのに fx の timeline の素材を読む（cv2 を使う）
         from ..gate import faces
         return faces.write(args.timeline, args.out, args.start, args.duration, args.extra, args.min_visible)
+    if args.gate_command == "track":
+        from . import _require_fx
+        _require_fx()       # 似かよりの計算に cv2 を使う
+        from ..gate import track
+        return track.track(args.video, args.out, args.at, args.box, args.name, args.role, args.start, args.end, args.min_score)
+    if args.gate_command == "detect":
+        from ..gate import track
+        return track.detect(args.video, args.out, args.detector, args.every, args.max_other)
     if args.gate_command == "timeline":
         from ..gate import frames_timeline
         flashes = [v for v in (args.flashes or "").split(",") if v.strip()]
