@@ -131,6 +131,29 @@ def test_lrc_input_reads_end_marks_and_round_trips_through_gate_lines(tmp_path):
     assert subtitles.export(lrc, tmp_path / "again", formats=("srt",), duration=4.0)["last"] == "00:00:04,000"
 
 
+@pytest.mark.parametrize("text, spans", [
+    # 終わりの印と次の行が同じ時刻。印は前の行のもの
+    ("[00:05.00]A\n[00:10.00]\n[00:10.00]B\n[00:15.00]\n[00:20.00]C\n[00:25.00]\n", [("A", 5, 10), ("B", 10, 15), ("C", 20, 25)]),
+    ("[00:05.00]A\n[00:10.00]\n[00:10.00]B\n[00:20.00]C\n", [("A", 5, 10), ("B", 10, 20), ("C", 20, 30)]),
+    ("[00:01.00]\n[00:05.00]A\n[00:08.00]\n[00:09.00]\n[00:12.00]B\n", [("A", 5, 8), ("B", 12, 30)]),
+    # 同じ行の繰り返し（時刻が 2 つ）でも、次の行の頭と同じ印は前の行のもの
+    ("[00:05.00][00:15.00]A\n[00:10.00]\n[00:10.00]B\n[00:12.00]\n[00:18.00]\n", [("A", 5, 10), ("B", 10, 12), ("A", 15, 18)]),
+])
+def test_lrc_end_marks_close_the_line_before_them(tmp_path, text, spans):
+    (tmp_path / "a.lrc").write_text(text, encoding="utf-8")
+    rows, _ = subtitles.timed(subtitles.read_source(tmp_path / "a.lrc")[0], 30.0)
+    assert [(row["text"], row["start"], row["end"]) for row in rows] == spans
+
+
+def test_lrc_keeps_the_file_order_and_refuses_an_end_before_its_line(tmp_path):
+    (tmp_path / "a.lrc").write_text("[00:10.00]B\n[00:05.00]A\n[00:07.00]\n", encoding="utf-8")
+    subtitles.export(tmp_path / "a.lrc", tmp_path / "out", formats=("description",))
+    assert "B\nA" in (tmp_path / "out" / "a_description.txt").read_text(encoding="utf-8")
+    (tmp_path / "b.lrc").write_text("[00:10.00]A\n[00:05.00]\n", encoding="utf-8")
+    with pytest.raises(PipelineError):
+        subtitles.export(tmp_path / "b.lrc", tmp_path / "out2", duration=30.0)
+
+
 def test_field_picks_the_translation_and_text_falls_back_to_display(tmp_path):
     source = write_lines(tmp_path)
     subtitles.export(source, tmp_path / "ja", "ja", ("srt",), field="ja")
