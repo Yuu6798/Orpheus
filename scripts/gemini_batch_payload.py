@@ -68,8 +68,7 @@ def build_generate_content_request(request: dict, packet_dir: Path, mask_mode: s
         if not img_path.is_file():
             raise FileNotFoundError(f"入力画像が見つかりません: {img_path}")
         raw_bytes = img_path.read_bytes()
-        if hashlib.sha256(raw_bytes).hexdigest() != item.get("sha256"):
-            raise ValueError(f"依頼と入力画像の sha256 が一致しません: {item['file']}")
+        gc.check_input_digest(item["file"], hashlib.sha256(raw_bytes).hexdigest(), item.get("sha256") or "")          # 記録が無い束も送らない
         mime = MIME_BY_EXT.get(img_path.suffix.lower(), "image/png")
         dims = image_dimensions(raw_bytes, fallback=item.get("size"))
         b64 = base64.standard_b64encode(raw_bytes).decode("ascii")
