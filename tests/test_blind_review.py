@@ -8,6 +8,7 @@ import pytest
 
 ROOT = Path(__file__).parents[1]
 SPEC = importlib.util.spec_from_file_location("blind_review", ROOT / "tools/blind_review.py")
+assert SPEC is not None and SPEC.loader is not None
 blind = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(blind)
 SCHEMA = json.loads((ROOT / "tools/blind_review.schema.json").read_text(encoding="utf-8"))

@@ -22,14 +22,21 @@ class _Captured(Exception):
     pass
 
 
-def _parser(source, monkeypatch):
-    """入口の main() を動かし、引数を読む直前で構文解析器だけを取り出す。処理は始めない。"""
+def _capture(patch):
+    """引数を読む直前で止め、構文解析器を入れるリストを返す。"""
     found = []
 
     def capture(self, *args, **kwargs):
         found.append(self)
         raise _Captured
 
+    patch.setattr(argparse.ArgumentParser, "parse_args", capture)
+    patch.setattr(argparse.ArgumentParser, "parse_known_args", capture)
+    return found
+
+
+def _parser(source, monkeypatch):
+    """入口の main() を動かし、引数を読む直前で構文解析器だけを取り出す。処理は始めない。"""
     path = ROOT / source
     monkeypatch.syspath_prepend(str(ROOT))
     if "terpsichore" in source:
@@ -40,11 +47,11 @@ def _parser(source, monkeypatch):
     else:
         monkeypatch.syspath_prepend(str(path.parent))
         spec = importlib.util.spec_from_file_location("_entry_" + path.stem, path)
+        assert spec is not None and spec.loader is not None
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
     with monkeypatch.context() as patch:
-        patch.setattr(argparse.ArgumentParser, "parse_args", capture)
-        patch.setattr(argparse.ArgumentParser, "parse_known_args", capture)
+        found = _capture(patch)
         patch.setattr(sys, "argv", [path.name])
         with pytest.raises(_Captured):
             module.main()
@@ -65,8 +72,7 @@ def _actual(monkeypatch):
             if source == "app":
                 from mv_pipeline import start
                 with monkeypatch.context() as patch:
-                    held = []
-                    patch.setattr(argparse.ArgumentParser, "parse_args", lambda self, *a, **k: held.append(self) or (_ for _ in ()).throw(_Captured()))
+                    held = _capture(patch)
                     with pytest.raises(_Captured):
                         start.main([])
                 parsers[source] = held[0]
@@ -133,7 +139,7 @@ def test_orpheus_lists_its_own_commands_and_declares_every_effect():
 def test_programs_that_send_data_say_so():
     items = {item["id"]: item for item in capability_catalog.build_catalog(runtime=False)["capabilities"]}
     for item in catalog_tools.ITEMS:
-        if item["source"] is None or item["id"] == "script.external_api":  # 台帳を集計するだけの入口
+        if item["source"] in (None, "tools/gpu_job/job.py") or item["id"] == "script.external_api":  # job.py は下の試験。後者は台帳の集計だけ
             continue
         text = (ROOT / item["source"]).read_text(encoding="utf-8")
         sends = bool(re.search(r"urllib\.request|http\.client|import anthropic|import (gemini|vlm)_common", text))
@@ -144,6 +150,27 @@ def test_programs_that_send_data_say_so():
             assert (mode == "opt-in") == bool(options & {"--allow-send", "--allow-remote"}), item["id"]
         else:
             assert mode in ("never", "environment-dependent"), item["id"]
+
+
+def test_gpu_commands_declared_offline_neither_connect_nor_start_a_program(monkeypatch, tmp_path):
+    """実際の GPU ジョブの入口は中身が別のフォルダーにあるので、通信も起動もしないと書いた命令を、どちらも禁じて動かす。"""
+    items = {i["id"].rpartition(".")[2]: i["requires"] for i in capability_catalog.build_catalog(runtime=False)["capabilities"]
+             if i["id"].startswith("tool.gpu_launch.")}
+    offline = {name for name, needs in items.items() if needs["network"]["mode"] == needs["external_process"]["mode"] == "never"}
+    assert set(items) - offline == {"plan", "run", "recover", "stop", "reconcile"}
+    assert all(items[name]["network"]["mode"] == "recipe-defined" and "課金" in items[name]["network"]["note"] for name in set(items) - offline)
+    monkeypatch.syspath_prepend(str(ROOT / "tools/gpu_job"))
+    cli = importlib.import_module("gpujob.cli")
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("通信か外部プログラムの起動")
+
+    monkeypatch.setattr("subprocess.Popen", refuse)
+    monkeypatch.setattr("socket.socket", refuse)
+    monkeypatch.setenv("GPU_JOB_LEDGER", str(tmp_path / "ledger.sqlite3"))
+    contract, job = str(ROOT / "tools/gpu_job/example_job/job.json"), str(tmp_path / "job")
+    for argv in (["check", contract], ["pack", contract, job], ["verify", job], ["list"], ["colab-export", job, str(tmp_path / "colab")]):
+        assert argv[0] in offline and cli.main(argv) == 0
 
 
 def test_source_only_entries_are_not_offered_by_a_wheel(monkeypatch):

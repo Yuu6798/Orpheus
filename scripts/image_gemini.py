@@ -38,11 +38,12 @@ import sys
 import time
 import urllib.parse
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import external_api as ext  # noqa: E402
-import gemini_common as gc  # noqa: E402
-from gemini_common import (  # noqa: E402
+import external_api as ext
+import gemini_common as gc
+from gemini_common import (
     API_BASE,
     AUTO_RATIO_2K_KINDS,
     BLOCKED_STATUSES,
@@ -78,7 +79,7 @@ def build_payload(request: dict, packet_dir: Path, model: str, store: bool = Fal
     ordered = sorted(enumerate(inputs_spec), key=lambda pair: (role_order.get(pair[1]["role"], 9), pair[0]))
 
     parts = []
-    input_summary = []
+    input_summary: list[dict[str, Any]] = []
     base_size: list[int] | None = None
     mask_size: list[int] | None = None
     mask_raw: bytes | None = None
@@ -227,12 +228,23 @@ def _is_content_refusal_response(inter: dict) -> bool:
     return False
 
 
-def _save_raw_response(packet_dir: Path, body: bytes, api_key: str) -> Path:
-    raw_path = packet_dir / RAW_RESPONSE_NAME
-    text = sanitize_secret(body.decode("utf-8", errors="replace"), api_key)
-    raw_path.parent.mkdir(parents=True, exist_ok=True)
-    raw_path.write_text(text, encoding="utf-8")
-    return raw_path
+def _save_raw_response(packet_dir: Path, body: bytes, api_key: str) -> str:
+    """返答を伏せ字にして保存し、保存した中身の sha256 を返す（控えに残し、続きを読むときに照合する）。"""
+    data = sanitize_secret(body.decode("utf-8", errors="replace"), api_key).encode("utf-8")
+    ext.write_atomic(packet_dir / RAW_RESPONSE_NAME, data)
+    return hashlib.sha256(data).hexdigest()
+
+
+def _saved_response(packet_dir: Path, note: dict) -> dict | None:
+    """控えの指紋と合う生返答が手元にあれば、その中身。"""
+    path = packet_dir / RAW_RESPONSE_NAME
+    if not path.is_file() or hashlib.sha256(raw := path.read_bytes()).hexdigest() != note.get("raw_sha256"):
+        return None
+    try:
+        inter = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        return None
+    return inter if isinstance(inter, dict) else None
 
 
 def _save_redacted_response(packet_dir: Path, inter: dict, api_key: str) -> None:
@@ -260,22 +272,25 @@ def run_request(
     sleep_fn=time.sleep,
     retries: int = DEFAULT_RETRIES,
     budget: ext.Budget | None = None,
+    result_path: Path | None = None,
 ) -> tuple[dict, int]:
     """Interactions API を呼び出し、結果を保存して (result_dict, exit_code) を返す。
 
-    送る前に `<packet>/pending.json` を書く。受け付け番号のある途中の依頼は、送り直さずに続きを待つ。受け付けられたか
-    分からない依頼は送り直さない（作り直すなら `mv handoff run --force`、または控えを消す）。"""
+    送る前に `<packet>/pending.json` を書き、画像と結果（result_path）を保存し終えるまで残す。受け付け済みの依頼は、送り直さずに
+    手元の生返答か受け付け番号から続きを取る。受け付けられたか分からない依頼と、別の依頼の途中では送らない（作り直すなら
+    `mv handoff run --force`）。"""
     started = time.monotonic()
     payload, _ = build_payload(request, packet_dir, model=model, store=store)
     kind = request["kind"]
     tool = {"name": "gemini-nano-banana-3", "version": "0.1", "model": model}
     note = ext.JobNote(packet_dir / NOTE_NAME)
     budget = budget or ext.Budget()
-    common = dict(headers=_headers(), opener=opener, retries=retries, sleep_fn=sleep_fn, give_up=gc.give_up)
+    common: dict[str, Any] = dict(headers=_headers(), opener=opener, retries=retries, sleep_fn=sleep_fn, give_up=gc.give_up)
 
     def _finish(status: str, reason: str | None = None, outputs: list[dict] | None = None,
                 usage: dict | None = None, interaction_id: str | None = None, text: str | None = None,
-                served_model: str | None = None, raw_saved: bool = False) -> tuple[dict, int]:
+                served_model: str | None = None, raw_saved: bool = False, close: bool = False) -> tuple[dict, int]:
+        """結果を書く。close は結末が分かったとき（続きを取る必要が無い）で、結果を書いた後に控えを消す。"""
         if served_model:
             tool["model"] = served_model
         result = {
@@ -292,24 +307,52 @@ def run_request(
         }
         if raw_saved:
             result["x_raw_response"] = RAW_RESPONSE_NAME
+        if result_path is not None:
+            _write_result(result_path, result)
+        if close:
+            note.clear()
         return result, (0 if status == "ok" else 1)
 
+    def _keep(body: bytes) -> dict:
+        """解析の前に生の返答を保存し、控えに指紋と受け付け番号を残す（想定外の形でも手がかりと画像を失わない）。"""
+        note.accepted(raw_sha256=_save_raw_response(packet_dir, body, api_key))
+        response = json.loads(body.decode("utf-8"))
+        if not isinstance(response, dict):
+            raise ValueError("JSON のオブジェクトではありません")
+        if response.get("id"):
+            note.accepted(interaction_id=response["id"])
+        return response
+
+    redo = f"作り直すなら mv handoff run に --force を付けてください（控え: {NOTE_NAME}）"
     before = note.load()
-    ticket = None
-    if before and before["request_sha256"] == req_sha and before.get("model") == model:
-        inter_id = before.get("interaction_id")
-        if not inter_id:
-            return _finish("failed", reason=f"前回（{before['at']}）の送信が受け付けられたか不明です。課金の重複を避けるため送り直しません。"
-                                            f"送信先の履歴を確かめ、作り直すなら mv handoff run に --force を付けてください（控え: {NOTE_NAME}）")
-        ticket = before.get("ledger_ticket")
-        inter = {"id": inter_id, "status": "in_progress"}
+    if before:
+        why = None
+        if before.get("batch_state"):
+            why = f"Batch で送った依頼です。image_gemini_batch.py collect --state {before['batch_state']} で受け取ってください"
+        elif before["request_sha256"] != req_sha or before.get("model") != model:
+            why = "別の依頼かモデルの送信が途中です。課金した結果を失わないため送りません"
+        elif before["state"] != "accepted":
+            why = "前回の送信が受け付けられたか不明です。課金の重複を避けるため送り直しません。送信先の履歴を確かめてください"
+        if why:
+            return _finish("failed", reason=f"{why}（前回 {before['at']}）。{redo}")
+        ticket, inter_id = before.get("ledger_ticket"), before.get("interaction_id")
+        try:
+            budget.require(ticket)
+        except ValueError as error:
+            return _finish("failed", reason=str(error))
+        inter = _saved_response(packet_dir, before) or ({"id": inter_id, "status": "in_progress"} if inter_id else None)
+        if inter is None:
+            return _finish("failed", reason=f"受け付け済みの依頼の続きを読む手がかりがありません。{redo}")
     else:
         try:
             ticket = budget.reserve(tool=TOOL_NAME, model=model, request_sha256=req_sha)
         except ext.BudgetExceeded as error:
             return _finish("failed", reason=str(error))
-        note.clear()                 # 残っているのは、別の依頼かモデルの控え
-        note.begin(req_sha, model=model, ledger_ticket=ticket)
+        try:
+            note.begin(req_sha, model=model, **budget.note_fields(ticket))
+        except FileExistsError:
+            budget.settle(ticket, "refused")
+            return _finish("failed", reason=f"同じ束の別の送信が途中です（控え: {NOTE_NAME}）")
         try:
             http_status, _, body = gc.http("POST", f"{API_BASE}/interactions", api_key, paid=True,
                                            body=json.dumps(payload).encode("utf-8"), timeout_s=timeout_s, **common)
@@ -318,30 +361,21 @@ def run_request(
             return _finish("failed", reason=f"通信エラー: {error}")
         except (OSError, ValueError) as error:
             budget.settle(ticket, "refused")
-            note.clear()
-            return _finish("failed", reason=f"通信エラー: {error}")
+            return _finish("failed", reason=f"通信エラー: {error}", close=True)
         # HTTP 4xx / 5xx は文面によらず failed（権限・メソッドブロック等を blocked と誤認して控えに残さない）
         if http_status != 200:
-            refused = http_status < 500 or http_status == 503
+            refused = ext.refused(http_status)
             budget.settle(ticket, "refused" if refused else "unknown")
-            if refused:
-                note.clear()
-            return _finish("failed", reason=gc.api_error_message(http_status, body, api_key))
+            return _finish("failed", reason=gc.api_error_message(http_status, body, api_key), close=refused)
 
-        # HTTP 200 の返答は解析前に生のまま保存する（想定外スキーマでも手がかりと画像を失わない）
         budget.settle(ticket, "done")
-        note.clear()
-        _save_raw_response(packet_dir, body, api_key)
         try:
-            inter = json.loads(body.decode("utf-8"))
+            inter = _keep(body)
         except ValueError as error:
-            return _finish("failed", reason=f"返答の JSON を読めません（生返答は {RAW_RESPONSE_NAME} に保存済み）: {error}", raw_saved=True)
+            return _finish("failed", reason=f"返答の JSON を読めません（生返答は {RAW_RESPONSE_NAME} に保存済み）: {error}。{redo}", raw_saved=True)
         inter_id = inter.get("id")
-        if inter.get("status") in PENDING_STATUSES and inter_id:
-            note.begin(req_sha, model=model, ledger_ticket=ticket)
-            note.accepted(interaction_id=inter_id)
 
-    resume = "同じ依頼をもう一度実行すると、送り直さずに続きを待ちます"
+    resume = f"同じ依頼をもう一度実行すると、送り直さずに続きを待ちます。{redo}"
     while inter.get("status") in PENDING_STATUSES and inter_id:
         remaining = timeout_s - (time.monotonic() - started)
         if remaining <= 0:
@@ -353,17 +387,13 @@ def run_request(
         except (OSError, ValueError) as error:
             return _finish("failed", reason=f"ポーリング通信エラー: {error}。{resume}", usage=_extract_usage(inter), interaction_id=inter_id, raw_saved=True)
         if p_status != 200:
-            if p_status in (400, 404):
-                note.clear()
-            return _finish("failed", reason=gc.api_error_message(p_status, p_body, api_key), usage=_extract_usage(inter), interaction_id=inter_id, raw_saved=True)
-        _save_raw_response(packet_dir, p_body, api_key)
+            return _finish("failed", reason=f"{gc.api_error_message(p_status, p_body, api_key)}。{resume}", usage=_extract_usage(inter), interaction_id=inter_id, raw_saved=True)
         try:
-            inter = json.loads(p_body.decode("utf-8"))
+            inter = _keep(p_body)
         except ValueError as error:
-            return _finish("failed", reason=f"ポーリング返答の JSON を読めません: {error}", interaction_id=inter_id, raw_saved=True)
-    note.clear()
+            return _finish("failed", reason=f"ポーリング返答の JSON を読めません: {error}。{resume}", interaction_id=inter_id, raw_saved=True)
     if ticket:
-        budget.settle(ticket, "done", _extract_usage(inter))
+        budget.finish(ticket, _extract_usage(inter))
 
     inter_status = str(inter.get("status") or "").lower()
     usage = _extract_usage(inter)
@@ -372,14 +402,20 @@ def run_request(
         err_detail = inter.get("error") or inter_status
         reason = f"status={inter_status}: {json.dumps(err_detail, ensure_ascii=False)[:600]}"
         status = "blocked" if _is_content_refusal_response(inter) else "failed"
-        return _finish(status, reason=reason, usage=usage, interaction_id=inter_id, served_model=served_model, raw_saved=True)
+        return _finish(status, reason=reason, usage=usage, interaction_id=inter_id, served_model=served_model, raw_saved=True, close=True)
 
     images, texts = extract_model_images(inter)
     joined_text = "\n".join(texts).strip() or None
     if not images:
         reason = f"出力画像がありません（生返答は {RAW_RESPONSE_NAME} に保存済み。text={joined_text[:300] if joined_text else 'なし'}）"
         status = "blocked" if _is_content_refusal_response(inter) else "failed"
-        return _finish(status, reason=reason, usage=usage, interaction_id=inter_id, text=joined_text, served_model=served_model, raw_saved=True)
+        return _finish(status, reason=reason, usage=usage, interaction_id=inter_id, text=joined_text, served_model=served_model,
+                       raw_saved=True, close=True)
+
+    def _not_saved(reason: str) -> tuple[dict, int]:
+        """課金した画像をまだ保存できていない。控えを残し、もう一度実行したら手元の生返答から取り直す。"""
+        return _finish("failed", reason=f"{reason}。同じ依頼をもう一度実行すると、送り直さずに画像だけを取り直します。{redo}",
+                       usage=usage, interaction_id=inter_id, served_model=served_model, raw_saved=True)
 
     # 超解像は入力 1 枚につき 1 枚を、入力の順に返す
     selected = images if kind in ("layers", "upscale") else [images[-1]]
@@ -389,21 +425,21 @@ def run_request(
         mime = str(block.get("mime_type") or "image/png").lower()
         suffix = EXT_BY_MIME.get(mime, ".png")
         if block.get("data"):
-            img_bytes = base64.standard_b64decode(block["data"])
+            try:
+                img_bytes = base64.standard_b64decode(block["data"])
+            except ValueError as error:
+                return _not_saved(f"画像データを復号できません: {error}")
         else:
             uri = str(block["uri"])
             if not is_allowed_api_url(uri):
-                return _finish(
-                    "failed",
-                    reason=f"許可されていないホストの画像 uri は取得しません（{urllib.parse.urlparse(uri).hostname or uri}。生返答は {RAW_RESPONSE_NAME} に保存済み）",
-                    usage=usage, interaction_id=inter_id, served_model=served_model, raw_saved=True,
-                )
+                return _not_saved(f"許可されていないホストの画像 uri は取得しません（{urllib.parse.urlparse(uri).hostname or uri}。"
+                                  f"生返答は {RAW_RESPONSE_NAME} に保存済み）")
             try:
                 u_status, _, img_bytes = gc.http("GET", uri, api_key, timeout_s=timeout_s, **common)
             except Exception as error:
-                return _finish("failed", reason=f"出力画像の取得に失敗しました: {error}", usage=usage, interaction_id=inter_id, served_model=served_model, raw_saved=True)
+                return _not_saved(f"出力画像の取得に失敗しました: {error}")
             if u_status != 200:
-                return _finish("failed", reason=gc.api_error_message(u_status, img_bytes, api_key), usage=usage, interaction_id=inter_id, served_model=served_model, raw_saved=True)
+                return _not_saved(gc.api_error_message(u_status, img_bytes, api_key))
 
         fname = f"layer_{idx:02d}{suffix}" if kind == "layers" else f"out_{idx:02d}{suffix}"
         dest = out_dir / fname
@@ -420,9 +456,11 @@ def run_request(
             "mode": None,
         })
 
+    finished = _finish("ok", outputs=saved_outputs, usage=usage, interaction_id=inter_id, text=joined_text, served_model=served_model,
+                       raw_saved=True, close=True)
     # 正常完了時は base64 本体を除いた構造控えに差し替える
     _save_redacted_response(packet_dir, inter, api_key)
-    return _finish("ok", outputs=saved_outputs, usage=usage, interaction_id=inter_id, text=joined_text, served_model=served_model, raw_saved=True)
+    return finished
 
 
 def main(argv=None) -> int:
@@ -470,9 +508,8 @@ def main(argv=None) -> int:
     result, exit_code = run_request(
         request, req_sha, packet_dir, out_dir, api_key,
         model=args.model, timeout_s=args.timeout, store=args.store,
-        retries=args.retries, budget=ext.budget_from_args(args),
+        retries=args.retries, budget=ext.budget_from_args(args), result_path=args.output,
     )
-    _write_result(args.output, result)
     if exit_code != 0:
         print(f"[image_gemini] {result['status']}: {result.get('reason')}", file=sys.stderr)
     return exit_code

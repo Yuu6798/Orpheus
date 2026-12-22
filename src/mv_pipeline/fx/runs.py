@@ -384,7 +384,8 @@ def render_run(spec_path, variants=None, start=0.0, duration=None, out=None, sca
                 opener = ("mv_pipeline.fx.render_segments", "open_source", {
                     "path": str(sp.path), "digest": sp.sha256, "scale": scale, "variant": variant, "start": start,
                     "no_look": no_look, "no_overlays": no_overlays, "deep": deep})
-                drawer = segments.Segments(opener, chunks, keys, size, out, jobs=jobs, reuse=reuse_shots, deep=deep, say=lambda text: say(f"[fx] {text}"))
+                drawer = segments.Segments(opener, chunks, keys, size, out, f"render:{sp.path.name}:{variant}", jobs=jobs, reuse=reuse_shots,
+                                             deep=deep, say=lambda text: say(f"[fx] {text}"))
             stream = render.variant_frames(ctx, variant, start, duration, deep=deep) if drawer is None else drawer.frames()
             item, _ = outputs_module.write(run, variant, stream, size, fps, ctx.crf, n_frames, render.audio_for(ctx, start, n_frames), output)
             if drawer is not None:

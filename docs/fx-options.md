@@ -26,8 +26,11 @@ uv run mv fx timeline render P/timeline.json --jobs 4               # 4 本の�
 - `--reuse-shots` は、可逆（FFV1）の区間を `<out>/segments/` に残し、指紋の変わった区間だけを描き直す。指紋に入るのは、その区間に映る
   ショットの設定と素材の sha256・その区間に効くつなぎ・拍・look・cues と、描画に使うコードとライブラリの版。
   曲・crf・ほかのショットの変更では描き直さない。前のショットが xfade や残像で見える区間は、前のショットを変えても描き直す。
-- 最後の書き出しは、どの場合も全部のコマを 1 本の符号化器へ順に渡す。だから**結合した動画は、1 本で描いたものと同じバイト列**になる。
-- 区間は直前の 2 回ぶんだけ残る。1080p の可逆の区間は大きい（絵によって 1 秒あたり数十〜百数十 MB）。壊れた区間は描き直す。
+- 最後の書き出しは、どの場合も全部のコマを 1 本の符号化器へ順に渡す。だから**結合した動画は、1 本で描いたものと同じバイト列**になる
+  （同じ PC・同じライブラリで、`--encoder` がソフトウェアのとき。ハードウェアの符号化は、渡すコマが同じでもバイト列は保証しない）。
+- hooks の Python が読むファイルの中身は指紋に入らない（hooks のファイルそのものは入る）。`--force` は動画を作り直すが、`--reuse-shots` と
+  一緒なら残っている区間は使う。全部描き直すには `--reuse-shots` を外すか、`<out>/segments/` を消す。
+- 区間は、設定ファイルと版ごとに直前の 2 回ぶんだけ残る。1080p の可逆の区間は大きい（絵によって 1 秒あたり数十〜百数十 MB）。壊れた区間は描き直す。
 - `--jobs auto` は、CPU の数・空きメモリの 6 割に収まる見積もり・区間の数のいちばん小さいもの。数を書いたときはその数で描くので、
   メモリの少ない PC では小さい数から試す（1 本ごとに素材とライブラリを読み直す）。
 - `--hooks` つきの timeline は、hooks が前後のショットも読めるので、どこかを変えたら全部の区間を描き直す（並列は使える）。
@@ -89,7 +92,7 @@ timeline は `output.format`・`output.encoder`・`output.color` にも書ける
 ```
 
 - `space` は `display`（既定。sRGB で符号化した 0..1）か `linear`。`amount` は元の色との混ぜ具合。
-- LUT は `.cube` の 1D と 3D（3D は四面体の補間、`DOMAIN_MIN/MAX` つき）。ファイルの sha256 が指紋に入る。LUT が前提にする色の
+- LUT は `.cube` の 1D と 3D（3D は 8 点の線形補間、`DOMAIN_MIN/MAX` つき）。ファイルの sha256 が指紋に入る。LUT が前提にする色の
   決まり（Log など）は変換しない。
 - CDL の彩度と `grade.luma: "bt709"` は BT.709 の係数（0.2126・0.7152・0.0722）。`grade` の既定は従来の BT.601 の係数のまま。
 - `assets.icc: "convert"` は、色の画像に入っている ICC プロファイルを sRGB へ変換する。既定（`ignore`）は従来どおり値をそのまま使い、
@@ -104,7 +107,7 @@ timeline は `output.format`・`output.encoder`・`output.color` にも書ける
 ```json
 {"schema_version": "fx-shot/0.7", "duration_s": 4, "output": {"width": 1920, "height": 1080, "fps": 24},
  "assets": {"video": {"path": "clip.mp4", "speed": 0.5, "interpolate": "flow"},
-            "masks": {"face": {"video": "face_mask.mp4"},
+            "masks": {"face": {"video": "face_mask.mp4", "fps": 12},
                       "sign": {"shape": {"type": "polygon", "keys": [
                         {"t": 0, "points": [[0.1, 0.2], [0.3, 0.2], [0.3, 0.5], [0.1, 0.5]]},
                         {"t": 4, "points": [[0.5, 0.2], [0.7, 0.2], [0.7, 0.5], [0.5, 0.5]]}]}}}},
@@ -113,6 +116,8 @@ timeline は `output.format`・`output.encoder`・`output.color` にも書ける
 
 - マスクは `path`（1 枚）・`video`・`frames`（連番）・`shape`（`rect`・`ellipse`・`polygon`・`bezier` を `keys` で動かす）のどれか。
   `channel` と `invert` で使う値を選ぶ。マスクの追跡（動画から自動で形を追うこと）はしない。
+- 下地の `speed`・`fps`・`loop` は、動画のマスク・深度には効かない。上の例は 24 fps の動画を半分の速さで流すので、同じ動画から作った
+  マスクに `"fps": 12`（元の fps × `speed`）を書いて合わせる。書き忘れは注意に出る。
 - `matte` は、その層を別のマスクの中だけに出す（トラックマット）。`blend` は 13 種類の描画モード、`blend_space` は計算する値。
 - `interpolate` はコマとコマの間の作り方。`blend`（既定）・`nearest`・`flow`（オプティカルフロー。推定なので、隠れた所や速い動きは崩れる）。
 - **可変フレームレート**: 動画のショットは既定でコマの番号 ÷ fps で引くため、可変の動画では時刻がずれる（注意が出る）。

@@ -81,7 +81,7 @@ def _set_line(line, font, size, fps, motion, anchor, bpm, options):
                 yield glyph, INK if phrase is None or t >= starts[p.index] + .13 else ACCENT, 1
                 continue
             begin, end = spans[p.index]
-            sung = 1 if t >= end else max(0, (t - begin) / (end - begin))
+            sung = 1 if t >= end else 0 if t <= begin else (t - begin) / (end - begin)      # 長さ 0 の語もある
             if sung < 1:
                 yield glyph, INK, 1
             if sung > 0:
@@ -125,6 +125,17 @@ def _sung_part(image, fraction, vertical):
     return part
 
 
+class Layer:
+    """歌詞の層。呼ぶと全コマを folder へ書き、draw は区間の試写（song_clip）が要るコマだけを同じ描き方で描く。"""
+
+    def __init__(self, draw, size, count):
+        self.draw, self.size, self.count = draw, size, count
+
+    def __call__(self, folder, cached=None):
+        folder.mkdir()
+        write_frames(folder, self.size, self.count, self.draw, cached=cached)
+
+
 def compose(props, font_path=None, motion="float", anchor="lower", bpm=None, options=None):
     """options は song_typeset の選択（wrap・vertical・ruby）と scale。行の words があれば、色を歌に合わせて流す。"""
     options = options or {}
@@ -157,8 +168,4 @@ def compose(props, font_path=None, motion="float", anchor="lower", bpm=None, opt
                     image = _sung_part(image, sung, options.get("vertical"))
                 frame.alpha_composite(image, (round(x), round(y)))
 
-    def render(folder, cached=None):
-        folder.mkdir()
-        write_frames(folder, size, props["duration_frames"], draw, cached=cached)
-
-    return render, path
+    return Layer(draw, size, props["duration_frames"]), path

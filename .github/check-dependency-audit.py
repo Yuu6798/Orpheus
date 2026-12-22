@@ -3,13 +3,14 @@
 import json
 import subprocess
 import sys
-from datetime import UTC, datetime
-from urllib.request import urlopen
+import tempfile
+from datetime import UTC, datetime, timedelta
 
 CVE = "CVE-2026-137940"
 GHSA = "GHSA-rr9w-vmjp-9cg9"
 VERSION = "13.0.0"
-EXPIRES = datetime(2027, 1, 5, tzinfo=UTC)
+EXPIRES = datetime(2027, 1, 5, tzinfo=UTC)  # Only the owner may move this date (docs/dependencies.md).
+REMIND = timedelta(days=14)
 
 
 def check_sources() -> None:
@@ -39,22 +40,6 @@ def check_sources() -> None:
         raise ValueError("Pillow ImageMath referenced or git grep failed")
 
 
-def check_release() -> None:
-    # Also check the live release record in case the audit result was cached.
-    with urlopen("https://pypi.org/pypi/pillow/json", timeout=20) as response:
-        release = json.load(response)
-    if release["info"]["version"] != VERSION or len(release["vulnerabilities"]) != 1:
-        raise ValueError("Pillow release or advisories changed, review both locks")
-    advisory = release["vulnerabilities"][0]
-    if (
-        advisory["id"] != GHSA
-        or advisory["aliases"] != [CVE]
-        or advisory["fixed_in"] != []
-        or advisory["withdrawn"] is not None
-    ):
-        raise ValueError("Pillow advisory changed, review both locks")
-
-
 def check_report(report: dict, status: int, now: datetime) -> None:
     dependencies = report["dependencies"]
     if not dependencies or report["fixes"] != []:
@@ -72,29 +57,38 @@ def check_report(report: dict, status: int, now: datetime) -> None:
     if now >= EXPIRES:
         raise ValueError(f"{CVE} exception expired, update both locks")
     check_sources()
-    check_release()
+    left = EXPIRES - now
     print(f"::warning::Pillow {VERSION} {CVE} remains open. Unused API exception expires {EXPIRES.isoformat()}")
+    if left <= REMIND:
+        print(
+            f"::warning title=Pillow exception expires in {left.days} days::"
+            "Every CI run fails from that date. Follow docs/dependencies.md (Pillow の例外の期限)"
+        )
 
 
 if __name__ == "__main__":
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pip_audit",
-            "--strict",
-            "--no-deps",
-            "--disable-pip",
-            "--format",
-            "json",
-            "--desc",
-            "off",
-            "--aliases",
-            "on",
-            "-r",
-            sys.argv[1],
-        ],
-        stdout=subprocess.PIPE,
-    )
+    # A new, empty HTTP cache: every finding, fix version and withdrawal comes from PyPI in this run.
+    with tempfile.TemporaryDirectory() as cache:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pip_audit",
+                "--strict",
+                "--no-deps",
+                "--disable-pip",
+                "--cache-dir",
+                cache,
+                "--format",
+                "json",
+                "--desc",
+                "off",
+                "--aliases",
+                "on",
+                "-r",
+                sys.argv[1],
+            ],
+            stdout=subprocess.PIPE,
+        )
     print(result.stdout.decode(), flush=True)
     check_report(json.loads(result.stdout), result.returncode, datetime.now(UTC))

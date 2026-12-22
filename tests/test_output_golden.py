@@ -35,9 +35,9 @@ from mv_pipeline import encode  # noqa: E402
 from mv_pipeline.dance import demo as dancedemo  # noqa: E402
 from mv_pipeline.dance import runs as danceruns  # noqa: E402
 from mv_pipeline.fx import demo as fxdemo  # noqa: E402
-from mv_pipeline.fx import (
-    render,  # noqa: E402
-    sequence,  # noqa: E402
+from mv_pipeline.fx import (  # noqa: E402
+    render,
+    sequence,
 )
 from mv_pipeline.fx import runs as fxruns  # noqa: E402
 

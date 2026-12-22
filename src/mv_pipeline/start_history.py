@@ -5,11 +5,13 @@ import secrets
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import ttk
 
-from . import song_history
+from . import process, song_history
+from .i18n import message
 from .io import PipelineError
 from .start_ui import BG, FIELD, GOLD, INK, MINT, MUTED, PANEL
+from .start_words import Button, filedialog, messagebox
 
 
 def _size(n):
@@ -39,7 +41,7 @@ class HistoryDialog:
         self.queue = queue.SimpleQueue()
         self.mode = "pack"
         self.window = win = tk.Toplevel(app.root, bg=BG, padx=18, pady=14)
-        win.title("試写の保管と復元  ·  Orpheus")
+        win.title(message("試写の保管と復元  ·  Orpheus"))
         win.transient(app.root)
         win.protocol("WM_DELETE_WINDOW", self.close)
         win.bind("<Escape>", lambda event: self.close())
@@ -49,7 +51,7 @@ class HistoryDialog:
         tabs.pack(fill="x")
 
         def button(parent, text, callback, primary=False):
-            widget = tk.Button(parent, text=text, command=callback, cursor="hand2", font=(app.face, 10, "bold"),
+            widget = Button(parent, text=text, command=callback, cursor="hand2", font=(app.face, 10, "bold"),
                                bd=0, padx=13, pady=7, relief="flat", activebackground=MINT, activeforeground=BG,
                                fg=BG if primary else INK, bg=GOLD if primary else "#283340")
             self.controls.append(widget)
@@ -132,7 +134,7 @@ class HistoryDialog:
         pack = self.mode == "pack"
         rows = self.sources if pack else self.summary["revisions"] if self.summary else []
         for i, row in enumerate(rows, 1):
-            self.items.insert("end", f"  {i:02}     {_size(row['bytes'])}     {row['files']:,} 個     {row['name']}")
+            self.items.insert("end", f"  {i:02}     {_size(row['bytes'])}     " + message(f"{row['files']:,} 個") + f"     {row['name']}")
         if rows:
             i = len(rows) - 1 if index is None else min(index, len(rows) - 1)
             self.items.selection_set(i)
@@ -284,7 +286,8 @@ class HistoryDialog:
 
         def worker():
             try:
-                result = operation(progress)
+                with process.apart():          # 動画の制作の中止で、履歴の検査まで止めない
+                    result = operation(progress)
             except Exception as exc:
                 self.queue.put(("error", str(exc) or type(exc).__name__))
             else:

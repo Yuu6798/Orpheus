@@ -90,7 +90,7 @@ def guidance(purpose: str, target: str, lyrics: bool | None) -> list[dict[str, A
         ("verification", "最終動画の検証", True, "最終動画（と gate の設定）",
          "uv run mv workflow check <PLAN> --gate-config <GATE.json>", "復号し直したコマ数・寸法・音の有無"),
     ]
-    return [dict(zip(("id", "title", "required", "inputs", "command", "outputs"), row)) for row in rows]
+    return [dict(zip(("id", "title", "required", "inputs", "command", "outputs"), row, strict=True)) for row in rows]
 
 
 @lru_cache(maxsize=1)

@@ -1,6 +1,7 @@
 """Build a throwaway eight-second example. Never read a user's projects."""
 
 import argparse
+import io
 import json
 import wave
 from pathlib import Path
@@ -22,7 +23,10 @@ def sources(root):
     with wave.open(str(root / "song.wav"), "wb") as output:
         output.setparams((1, 2, rate, 0, "NONE", "not compressed"))
         output.writeframes((sound * 32767).astype("<i2").tobytes())
-    (root / "caption.ttf").write_bytes(ImageFont.load_default().path.getvalue())
+    font = ImageFont.load_default()  # FreeType のある Pillow では、同梱の書体をメモリーから読む
+    if not isinstance(font, ImageFont.FreeTypeFont) or not isinstance(font.path, io.BytesIO):
+        raise SystemExit("Pillow に FreeType が必要です")
+    (root / "caption.ttf").write_bytes(font.path.getvalue())
     assets = []
     for key, era, lit in [("night", "before", False), ("light", "after", True)]:
         bg, ink, gold = "#102337", "#506478", "#ffda8c"

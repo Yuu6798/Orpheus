@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import vlm_common as common  # noqa: E402
+import vlm_common as common
 
 HOST = "generativelanguage.googleapis.com"
 API_REVISION = "2026-05-20"
@@ -100,8 +100,9 @@ def main(argv=None):
         planned = batches(request, args.request.parent, args.batch_size)
     except ValueError as error:
         parser.error(str(error))
+    identity = {**settings, "server": base, "revision": API_REVISION}       # 手元の偽のサーバーの返答を、本物の返答として使わない
     if args.dry_run:
-        return common.dry_run(planned, request, settings, session, model=args.model)
+        return common.dry_run(planned, request, identity, session, model=args.model)
     key = os.environ.get("GEMINI_API_KEY", "")
     if not key:
         print("環境変数 GEMINI_API_KEY がありません", file=sys.stderr)
@@ -119,7 +120,7 @@ def main(argv=None):
             reply["error"] = "返答に文章がありません"
         return reply
 
-    result = common.review(planned, send, settings, session, lambda text: print(f"[vlm_gemini] {text}", file=sys.stderr), convert)
+    result = common.review(planned, send, identity, session, lambda text: print(f"[vlm_gemini] {text}", file=sys.stderr), convert)
     return common.write_response(args.output, {"name": "gemini", "version": f"interactions {API_REVISION}", "model": result[3] or args.model}, sha, request, result,
                                  session, x_requested_model=args.model)
 

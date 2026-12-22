@@ -8,7 +8,7 @@
 - technical_pass（機械の検査）と採否を分けて書く。採否は依頼した人が決める。
 - 歌詞の時刻は確認済みのものを使う（推定の時刻を確定扱いにしない）。
 - 素材と動画は Git に入れない。送信・公開しない。
-- 全尺・原寸の背景と、欠番なしの無変形透過PNG → overlay → deliver は `mv workflow plan P/timeline.json --purpose fx-timeline --lyrics` で記録する。拍を使わなければ `mv workflow omit P/workflow.json beats --reason "理由"`。確認済み時刻・実測PNG・gate・証拠ファイルは [歌詞MVのレシピ](lyric-mv.md) と同じ。旧 overlay style・拡縮・時刻移動を残す経路は現在の完了確認の対象外で、未確認事項を併記する。
+- 全尺・原寸の背景と、欠番なしの無変形透過PNG → overlay → deliver は `mv workflow plan P/timeline.json --purpose fx-timeline --lyrics` で記録する。拍を使わなければ `mv workflow omit P/workflow.json beats --reason "理由"`。確認済み時刻・実測PNG・gate・証拠ファイルは [歌詞MVのレシピ](lyric-mv.md) と同じ。overlay で足す影・縁・光・板と一定の不透明度は対象に入る（飾りの見え方は測らない）。拡縮・移動・時刻の変更・フェードを overlay でする経路は完了確認の対象外で、未確認事項を併記する。
 
 ## 流れ
 
@@ -51,7 +51,7 @@
    ```sh
    uv run mv overlay --base P/fx_runs/<run_id>/timeline.mp4 --layers P/layers.json --crf 16
    ```
-   - workflowへ渡す連番は同寸法・同fps・全尺のstraight α。影・帯・拡縮・不透明度・時刻移動はPNGに焼く。欠番を透明で埋めて完了扱いにしない。同じ場所で歌詞を切り替え、各行の間が1コマ以上空くなら [1層での表示計測と顔の確認](../workflow.md#同じ位置に出る歌詞と顔を確認する) に従い `gate timeline --frames DIR --split-on-gaps` を使える。重なる場合は行別連番にして `gate timeline --frames DIR:行id` で測る。
+   - workflowへ渡す連番は同寸法・同fps・全尺のstraight α。影・縁・光・板と一定の不透明度は `style` で足せる。拡縮・移動・時刻の変更・フェードはPNGに焼く。欠番を透明で埋めて完了扱いにしない。同じ場所で歌詞を切り替え、各行の間が1コマ以上空くなら [1層での表示計測と顔の確認](../workflow.md#同じ位置に出る歌詞と顔を確認する) に従い `gate timeline --frames DIR --split-on-gaps` を使える。重なる場合は行別連番にして `gate timeline --frames DIR:行id` で測る。
    - `ShortsLyricLayer` で文字や位置だけを直した場合は `layer render` に `--reuse-from 前回のrunディレクトリ` を追加できる。顔に重なった行は props のその行だけに `"raise_px": 230` のように上へ動かす量を画素で指定し、修正後の連番で再検査する。詳細は [差分描画の条件](../remotion-props.md)。
 6. **音と書き出し**: `uv run mv deliver join P/fx_runs/<run_id>/overlay_runs/<run_id>/overlay.mp4 --out P/master.mp4 --audio P/song.wav`（頭 0.02 秒・終わり 0.25 秒のフェードが既定）。
 7. **確かめる**:

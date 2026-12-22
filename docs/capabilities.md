@@ -166,6 +166,7 @@ MV の選択 FFmpeg が同梱版以外なら、`doctor` は同梱版の版も確
 | `app.start` | `orpheus-start`（[起動画面](song.md#画面から始める)） | 配布版・ソース一式 |
 | `script.*` | `python scripts/…`（[同期・分離](adapters.md)、[画像](handoff.md)、[動画](video-gemini-omni.md)、[検品](inspect.md)のアダプタと代役） | ソース一式だけ |
 | `tool.gpu_job.*` | `python tools/gpu_job/run.py …`（[GPU に渡す前の予行](recipes/gpu-rehearsal.md)） | ソース一式だけ |
+| `tool.gpu_launch.*` | `python tools/gpu_job/job.py …`（[実際のジョブ](recipes/gpu-rehearsal.md#実際のジョブを動かす)。`run` は送信と課金を伴う） | ソース一式だけ |
 | `tool.preview`・`tool.check_golden`・`tool.compare_sequences` | 配布と開発の道具 | ソース一式だけ |
 | `terpsichore.*` | 別の Python 環境で動く [Terpsichore](terpsichore.md) の命令 | ソース一式だけ |
 
@@ -173,6 +174,7 @@ MV の選択 FFmpeg が同梱版以外なら、`doctor` は同梱版の版も確
 - ソース一式だけの入口は、配布版では `components` に `missing` と出し、候補に出さない。
 - 引数は手で書かず、実際の構文解析器から `src/orpheus_catalog/tool_parameters.json` へ写す。カタログを読むときに scripts や別環境の道具は import しない。
 - 送信するアダプタの `network` は、`--allow-send` を自分で確かめるものが `opt-in`、`--dry-run` 以外は送るものが `always`。後者は `mv handoff run`・`mv inspect check` が送信の許可を確かめてから呼ぶ。
+- `tool.gpu_launch.*` のうち提供元とやり取りする命令は、相手が設定で決まるので `recipe-defined`。`local` なら通信しない。`run` は `--allow-spend` と、`plan` が出した digest の両方が無ければ始めない（`local` 以外）。
 
 ## 通信と外部プロセス
 

@@ -10,10 +10,10 @@ from PIL import Image
 
 pytest.importorskip("cv2")
 
-from mv_pipeline import cli, deliver, encode, workflow, workflow_chain  # noqa: E402
-from mv_pipeline.dance import finish_frames  # noqa: E402
-from mv_pipeline.fx import overlay, sequence_render  # noqa: E402
-from mv_pipeline.io import PipelineError, atomic_json, read_json, sha256  # noqa: E402
+from mv_pipeline import cli, deliver, encode, workflow, workflow_chain
+from mv_pipeline.dance import finish_frames
+from mv_pipeline.fx import overlay, sequence_render
+from mv_pipeline.io import PipelineError, atomic_json, read_json, sha256
 
 FPS, SIZE = 10, (64, 48)
 
@@ -123,8 +123,8 @@ def test_damaged_or_mixed_records_stop(built, tmp_path, damage, failed):
     shutil.copytree(source, root)
     for path in root.rglob("*.json"):
         path.write_text(path.read_text(encoding="utf-8").replace(json.dumps(str(source))[1:-1], json.dumps(str(root))[1:-1]), encoding="utf-8")
-    parts = {key: [root / item.relative_to(source) for item in value] if isinstance(value, list) else root / value.relative_to(source)
-             for key, value in parts.items()}
+    moved = {key: root / value.relative_to(source) for key, value in parts.items() if key != "runs"}
+    parts = {**moved, "runs": [root / item.relative_to(source) for item in parts["runs"]]}
     records = [parts["join"], parts["overlay"], *parts["runs"]]
     if damage == "video":
         (parts["runs"][0] / "timeline.mp4").write_bytes(b"changed")
@@ -134,7 +134,7 @@ def test_damaged_or_mixed_records_stop(built, tmp_path, damage, failed):
     elif damage == "timeline":
         atomic_json(root / "timeline.json", {**read_json(root / "timeline.json"), "duration_s": 1.9})
     elif damage == "order":
-        videos = [parts["runs"][2] / "timeline.mp4", parts["overlay"] / "overlay.mp4", parts["runs"][0] / "timeline.mp4"]
+        videos = [parts["runs"][2] / "timeline.mp4", moved["overlay"] / "overlay.mp4", parts["runs"][0] / "timeline.mp4"]
         deliver.join(videos, root / "swapped.mp4", audio=root / "song.wav")
         records[0] = root / "swapped.deliver.json"
     elif damage == "unused":

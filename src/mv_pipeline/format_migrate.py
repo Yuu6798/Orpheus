@@ -67,7 +67,7 @@ def _differences(before, after, path=""):
         return [row for key in sorted(set(before) | set(after))
                 for row in _differences(before.get(key), after.get(key), f"{path}.{key}" if path else key)]
     if isinstance(before, (list, tuple)) and isinstance(after, (list, tuple)) and len(before) == len(after):
-        return [row for index, pair in enumerate(zip(before, after)) for row in _differences(*pair, f"{path}[{index}]")]
+        return [row for index, pair in enumerate(zip(before, after, strict=True)) for row in _differences(*pair, f"{path}[{index}]")]
     return [] if before == after else [path]
 
 

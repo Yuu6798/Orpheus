@@ -9,8 +9,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from mv_pipeline.gate import checks, overlay_text  # noqa: E402
-from mv_pipeline.io import PipelineError  # noqa: E402
+from mv_pipeline.gate import checks, overlay_text
+from mv_pipeline.io import PipelineError
 
 W, H, FPS = 48, 24, 12
 RECORD = {"schema_version": "dance-timeline/0.1", "size": [W, H], "fps": FPS, "duration_s": 3.0, "clips": [], "seams": [], "flashes": [],

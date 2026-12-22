@@ -1,7 +1,8 @@
 """dance render を区間で描くときの描き手と key（fx/segments.py が使う）。
 
-key は、コマごとに「どの素材のどのコマを、どの行列で置き、どの字とフラッシュを重ねるか」まで決めた値から作る。clip・歌詞・カメラ・
-フラッシュの一部を変えたとき、置き方の変わらない区間は描き直さない。hooks つきの run は spec 全体が key に入る。
+key は、コマごとに「どの素材のどのコマを、どの行列で置き、どの字とフラッシュを重ねるか」まで決めた値と、正規化した spec の残り全部から作る。
+clip・歌詞・カメラ・フラッシュの一部を変えたとき、置き方の変わらない区間は描き直さない。残りから除くのは、コマごとの値に入っているものと
+音声だけで（COVERED）、知らない項目は key に入る。hooks つきの run は spec 全体が key に入る。
 """
 from ..fx import timeline
 from ..fx.segments import key_of, split
@@ -19,9 +20,8 @@ class Source:
         self._frame, self.start = compose.frame, start
         self.ctx = compose.prepare(sp, scale, out, None if hooks is None else Hooks(hooks))
 
-    @property
-    def warnings(self):
-        return self.ctx.warnings
+    def notes(self, first, last):
+        return []               # 注意は、呼ぶ側の prepare が全部集めている
 
     def frame(self, i):
         return self._frame(self.ctx, timeline.frame_time(i, self.ctx.fps, self.start))
@@ -35,6 +35,16 @@ class Source:
 
 def open_source(**options):
     return Source(**options)
+
+
+# 絵への効き方が、コマごとの値（_frame_state と、映る行）に入っているもの。ui_regions は注意だけ、rows・fit は置き方と注意だけに使う
+COVERED = {"spec": ("audio", "duration_s", "beats", "cues", "camera", "flashes", "performer", "lyrics", "output"),
+           "performer": ("clips", "placement", "fit", "rows", "frame_rounding", "replace_frames"),
+           "lyrics": ("lines", "layers", "ui_regions"), "output": ("crf",)}
+
+
+def _rest(data, part):
+    return {k: v for k, v in data.items() if k not in COVERED[part]}
 
 
 def _frame_state(ctx, digests, t):
@@ -72,15 +82,14 @@ def plan(ctx, assets, start, n_frames, common):
         return chunks, [key_of({**shared, "frames": list(chunk)}) for chunk in chunks]
     digests = _digests(ctx)
     lyrics = data["lyrics"]
-    fonts = {name: item["sha256"] for name, item in assets.items() if name.startswith("font")}
-    look = data["look"]
-    shared = {"kind": "dance", "stage": data["stage"], "stage_sha256": assets["stage"]["sha256"], "key": data["performer"]["key"], "look": look,
-              "fonts": fonts, "font": lyrics["font"], "fps": fps, **common}
+    files = {name: item["sha256"] for name, item in assets.items() if name == "stage" or name.startswith("font")}
+    shared = {"kind": "dance", "spec": _rest(data, "spec"), "performer": _rest(data["performer"], "performer"), "lyrics": _rest(lyrics, "lyrics"),
+              "output": _rest(data["output"], "output"), "files": files, **common}
     layers = {layer["name"]: (order, layer) for order, layer in enumerate(lyrics["layers"])}
     keys = []
     for first, last in chunks:
         rows = []
-        for item, line in zip(lyrics["lines"], ctx.lines):
+        for item, line in zip(lyrics["lines"], ctx.lines, strict=True):
             if any(line.start <= t < line.end for t in times[first:last]):
                 rows.append([item, line.start, line.end, line.box_px, line.pixel, list(line.center), layers[line.layer]])
         keys.append(key_of({**shared, "lines": rows, "states": [_frame_state(ctx, digests, t) for t in times[first:last]], "count": last - first}))

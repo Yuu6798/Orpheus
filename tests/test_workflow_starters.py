@@ -7,15 +7,15 @@ import pytest
 
 pytest.importorskip("cv2")
 
-from mv_pipeline.io import REPO  # noqa: E402
-from orpheus_catalog.capability_workflows import WORKFLOWS  # noqa: E402
+from mv_pipeline.io import REPO
+from orpheus_catalog.capability_workflows import WORKFLOWS
 
 BY_ID = {item["id"]: item for item in WORKFLOWS}
 PROGRAMS = {"python": [], "mv": ["-m", "mv_pipeline.cli"], "model3d": ["-m", "model3d.cli"]}
 
 
-def run_starter(identifier, project):
-    starter = BY_ID[identifier]["starters"][0]
+def run_starter(identifier, project, name=None):
+    starter = next(row for row in BY_ID[identifier]["starters"] if name in (None, row["id"]))
     for command in starter["commands"]:
         if command[:2] == ["uv", "sync"]:
             continue
@@ -59,6 +59,13 @@ def test_narration_uses_the_same_route_as_delivery():
 def test_external_renderer_example(tmp_path):
     found = run_starter("workflow.external_renderer", tmp_path / "example")
     assert json.loads(found["manifest.json"].read_text(encoding="utf-8"))["technical_pass"] is True
+
+
+def test_gpu_job_example_runs_on_this_machine_only(tmp_path, monkeypatch):
+    monkeypatch.setenv("GPU_JOB_LEDGER", str(tmp_path / "ledger.sqlite3"))
+    found = run_starter("workflow.character_3d", tmp_path / "example", "starter.gpu_job_local")
+    assert json.loads(found["receipt.json"].read_text(encoding="utf-8"))["schema_version"] == "gpu-job-receipt/0.1"
+    assert list((tmp_path / "example/example-out/outputs").rglob("*.png"))
 
 
 def test_eye_example_needs_no_blender(tmp_path):

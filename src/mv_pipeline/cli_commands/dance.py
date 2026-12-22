@@ -74,7 +74,10 @@ def dance_command(args):
     if command == "finish":
         from ..dance import finish_frames
         return finish_frames.render_run(args.spec, args.out, args.force, _progress, args.quiet)
-    from ..dance import runs
+    from .. import hook_notice
+    from ..dance import hooks, runs
+    if args.hooks and not getattr(args, "quiet", False):
+        hook_notice.announce(args.hooks, hooks.NAMES)
     if command == "render":
         return runs.render_run(args.spec, args.start, args.duration, args.out, args.scale, args.force, _progress, args.quiet, args.hooks,
                                jobs=args.jobs, reuse_shots=args.reuse_shots, encoding=_encoding(args))

@@ -297,7 +297,7 @@ _MIXED = {
 }
 
 
-def _simple(line, vocab, used):
+def _simple(line, vocab, used, listed=None):
     table, entries, preferred, _ = vocab
     for alias, (reading, form) in _MIXED.items():
         for lo, hi in ranges(line, [alias]):
@@ -349,6 +349,8 @@ def _simple(line, vocab, used):
                         if reading in entries
                         else "同じ原稿に漢字表記あり"
                         if existing
+                        else "利用者の辞書の表記"
+                        if listed and reading in listed
                         else "同じ読みの表記例"
                     )
                     yield item(
@@ -374,22 +376,33 @@ def _simple(line, vocab, used):
                     )
 
 
-def suggest(lines, dictionary, *, reference=None, extended=False):
+def _listed(table, entries, words, lines):
+    """利用者の辞書の表記を足す。候補は 5 件までなので、作品辞書の後、既定の例の前に置く。"""
+    listed = words.table([x["text"] for x in lines])
+    merged = {k: [*table[k], *v] if k in entries else [*v, *table.get(k, [])] for k, v in listed.items()}
+    return {**table, **{k: list(dict.fromkeys(v)) for k, v in merged.items()}}, listed
+
+
+def suggest(lines, dictionary, *, reference=None, extended=False, words=None, limit=12):
     vocab = glossary(dictionary)
-    table, _, _, protect = vocab
+    table, entries, _, protect = vocab
+    listed = None
+    if words is not None:
+        table, listed = _listed(table, entries, words, lines)
+        vocab = (table, *vocab[1:])
     used = _known(lines, table)
     extra = {}
     if extended or reference:
         from . import readings
 
-        extra = readings.analyze(lines, table, reference, extended)
+        extra = readings.analyze(lines, table, reference, extended, words=words, limit=limit)
     result = []
     for line in lines:
         body = line["text"]
         if re.fullmatch(r"\s*(?:\[.*\]|【.*】)\s*", body):
             continue
         blocked = list(ranges(body, protect))
-        options = [*_simple(body, vocab, used), *extra.get(line["id"], ())]
+        options = [*_simple(body, vocab, used, listed), *extra.get(line["id"], ())]
         # Prefer a longer inflected reading over a short prefix that looks like a noun.
         spans = [(p["start"], p["end"]) for p in options if p["basis"] == "extended"]
         options = [

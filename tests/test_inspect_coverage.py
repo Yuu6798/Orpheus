@@ -9,8 +9,8 @@ import pytest
 
 pytest.importorskip("cv2")
 
-from mv_pipeline.inspection import CATEGORIES, config, demo, report, run, video, vlm  # noqa: E402
-from mv_pipeline.io import PipelineError  # noqa: E402
+from mv_pipeline.inspection import CATEGORIES, config, demo, report, run, video, vlm
+from mv_pipeline.io import PipelineError
 
 
 @pytest.mark.parametrize("kind", ["box", "key"])

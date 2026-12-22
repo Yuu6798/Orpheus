@@ -14,10 +14,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+from http.client import HTTPException
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import external_api as ext  # noqa: E402
+import external_api as ext
 
 API_HOST = "generativelanguage.googleapis.com"
 API_BASE = f"https://{API_HOST}/v1beta"
@@ -107,7 +108,7 @@ def default_open(req: urllib.request.Request, timeout: float):
 
 def http_once(method: str, url: str, api_key: str, *, body: bytes | None = None, headers: dict[str, str] | None = None,
               timeout_s: float, opener=None, include_key: bool = True) -> tuple[int, dict[str, str], bytes]:
-    """1 回だけ要求する。→ (HTTP の番号, 小文字の見出し, 本文)。3xx と許可外の宛先は ValueError。"""
+    """1 回だけ要求する。→ (HTTP の番号, 小文字の見出し, 本文)。3xx と許可外の宛先は ValueError、通信の失敗は OSError。"""
     if not is_allowed_api_url(url):
         raise ValueError(f"許可されていない通信先のためリクエストを中止しました: {url}")
     sent = dict(headers or {})
@@ -115,13 +116,16 @@ def http_once(method: str, url: str, api_key: str, *, body: bytes | None = None,
         sent["x-goog-api-key"] = api_key
     req = urllib.request.Request(url, data=body, headers=sent, method=method)
     try:
-        with (opener or default_open)(req, timeout=timeout_s) as resp:
-            status, raw = int(getattr(resp, "status", 200)), resp.read()
-            got = getattr(resp, "headers", None) or {}
-    except urllib.error.HTTPError as err:
-        status, got = int(err.code), err.headers or {}
-        raw = err.read() if err.fp is not None else b""
-        err.close()
+        try:
+            with (opener or default_open)(req, timeout=timeout_s) as resp:
+                status, raw = int(getattr(resp, "status", 200)), resp.read()
+                got = getattr(resp, "headers", None) or {}
+        except urllib.error.HTTPError as err:
+            status, got = int(err.code), err.headers or {}
+            raw = err.read() if err.fp is not None else b""
+            err.close()
+    except HTTPException as error:         # 本文の途中で切れた（IncompleteRead）など。OSError ではない
+        raise ConnectionError(f"{type(error).__name__}: {error}") from error
     if 300 <= status < 400:
         raise ValueError(f"リダイレクト応答（HTTP {status}）は追いません")
     return status, {str(k).lower(): str(v) for k, v in dict(got).items()}, raw
@@ -132,7 +136,7 @@ def http(method: str, url: str, api_key: str, *, paid: bool = False, retries: in
     """http_once に再試行を付ける。paid の要求は、送信後に通信が切れたら UncertainSend で止める。"""
     for attempt in range(1, max(0, int(retries)) + 2):
         last = attempt == max(0, int(retries)) + 1
-        delay = ext.retry_delay(attempt)
+        delay: float | None = ext.retry_delay(attempt)
         try:
             status, headers, body = http_once(method, url, api_key, **options)
         except OSError as error:
@@ -146,7 +150,7 @@ def http(method: str, url: str, api_key: str, *, paid: bool = False, retries: in
             delay = ext.retry_delay(attempt, headers, body)
             if delay is None:
                 return status, headers, body
-        sleep_fn(delay)
+        sleep_fn(delay or 0.0)
     raise AssertionError("unreachable")
 
 

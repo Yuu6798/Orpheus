@@ -80,6 +80,13 @@ MV_OVERRIDES = {
                                "モーラの時刻を編集", "発音の境界を動かす", "母音の境界を調整",
                                "口と文字を別々に動かす", "発音と文字を別々に動かす時刻表の編集と保存",
                                "一文字ごとのタイミングを直す", "モーラの試聴", "タイミング編集画面"]},
+    "song-clip": {"domain": "2d", "maturity": "experimental", "docs": "docs/song.md",
+                  "aliases": ["曲の一部だけ試写", "直した歌詞時刻を短く確かめる", "歌詞の区間だけ描き直す", "短い試写"]},
+    "workbench": {"domain": "workflow", "maturity": "experimental", "docs": "docs/workbench.md",
+                  "aliases": ["ワークベンチ", "編集と試写をまとめた画面", "編集の自動保存", "編集の版を残す", "画面から命令を動かす",
+                              "ブラウザで編集して短く試写"]},
+    "features": {"domain": "workflow", "maturity": "experimental", "docs": "docs/distribution.md",
+                 "aliases": ["使える機能の一覧", "配布物に入っているもの", "足りない部品を調べる"]},
     "lyric-motion": {"domain": "2d", "maturity": "experimental", "docs": "docs/lyric-motion.md",
                   "aliases": ["リリックモーション", "歌詞を一文字ずつ動かす", "文字別の時刻", "縦書き", "歌詞アニメーション", "キネティックタイポグラフィ",
                               "lyric motion", "文字の動き", "文字を弾ませる", "歌詞を動かす", "歌詞の再配置", "顔を避ける", "文字と顔の重なり",
@@ -129,6 +136,11 @@ MV_COMMAND_OVERRIDES = {
     ("story", "check"): {"aliases": ["演出制限", "演出の制限を確認", "許可外のカメラと効果を確認"]},
     ("story", "plan"): {"aliases": ["配役と参照画像", "配役の固定", "演出の許可範囲", "参照画像の割当"]},
     ("story", "prepare"): {"aliases": ["台本から下書き", "台本から字幕配置見本", "story 初稿"]},
+    ("story", "harmony"): {"aliases": ["コード進行", "コード進行の推定", "転回形", "転調", "転調の候補", "セブンスコード", "楽曲構成の名前", "サビの推定"]},
+    ("story", "migrate"): {"aliases": ["台帳の形式を変換", "台帳の起動", "台帳を差分で保存"]},
+    ("story", "verify"): {"aliases": ["台帳の検証", "台帳の履歴を確認", "台帳の破損を調べる"]},
+    ("story", "branch"): {"aliases": ["台帳の分岐", "世界設定の別案"]},
+    ("story", "merge"): {"aliases": ["台帳の合流", "3方向マージ", "世界設定の衝突", "古い提案を最新版に合わせる"]},
     ("story", "compile"): {"aliases": ["絵コンテ変換", "絵コンテをタイムラインに変換", "振付の移植", "振付ジョブ", "story to fx"]},
     ("story", "refine"): {"aliases": ["同じ絵の連続静止", "絵コンテの見直し", "演出意図の反映", "歌詞と原画の対応"]},
     ("story", "kanji"): {"aliases": ["漢字変換", "漢字候補", "歌詞の表記揺れ", "同音異義語", "かな漢字変換", "誤変換の検出"]},
@@ -383,6 +395,7 @@ class _ModelOverride(TypedDict, total=False):
 
 MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
     ("story", "refine"): {"network": "never", "external_process": "never"},
+    **{("story", action): {"network": "never", "external_process": "never"} for action in ("migrate", "verify", "branch", "merge", "harmony")},
     ("story", "kanji"): {"network": "never", "external_process": "never",
                          "network_note": "拡張候補を使う場合だけ japanese extra を事前に導入。原稿と辞書は端末で照合する"},
     ("story", "apply-kanji"): {"network": "never", "external_process": "never"},
@@ -613,7 +626,7 @@ def _mv_extras(path: tuple[str, ...]) -> list[str]:
         return ["fx"]
     if path == ("story", "prepare"):
         return ["analysis", "fx"]
-    if path == ("story", "analyze"):
+    if path in (("story", "analyze"), ("story", "harmony")):
         return ["analysis"]
     if path == ("workflow", "prepare"):
         return ["fx"]

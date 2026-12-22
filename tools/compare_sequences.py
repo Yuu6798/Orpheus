@@ -115,8 +115,8 @@ def _worker(font):
         if code or not json.loads(body.getvalue())["ok"]:
             raise ValueError(f"{key} を実行できません。フォントと依存パッケージを確認してください")
         for name, mod in list(sys.modules.items()):
-            if name.partition(".")[0] in {"mv_pipeline", "orpheus_catalog"} and getattr(mod, "__file__", None):
-                if not Path(mod.__file__).resolve().is_relative_to(src):
+            if name.partition(".")[0] in {"mv_pipeline", "orpheus_catalog"} and (source := getattr(mod, "__file__", None)):
+                if not Path(source).resolve().is_relative_to(src):
                     raise ValueError(f"比較対象の外からコードを読み込みました: {name}")
         print(json.dumps({"seconds": round(elapsed, 6), "files": _fingerprints(out, key)}), flush=True)
 
@@ -141,7 +141,8 @@ def _running(folder, font):
         try:
             yield proc
         finally:
-            proc.stdin.close()
+            if proc.stdin:
+                proc.stdin.close()
             try:
                 proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
@@ -169,7 +170,7 @@ def compare(pairs, font):
             raise ValueError("Pillow の版が一致しません")
         result["pillow"] = versions[0]
         for offset, key in enumerate(FRAMES):
-            known = None
+            known: dict | None = None
             runs = []
             for i in range(pairs + 1):
                 pair = {}
@@ -191,7 +192,7 @@ def compare(pairs, font):
             medians = {k: statistics.median(r[k] for r in runs) for k in workers}
             result["tests"][key] = {
                 "frames": FRAMES[key],
-                "matching_files": len(known),
+                "matching_files": len(known or ()),
                 "warmup": warmup,
                 "runs": runs,
                 "median_seconds": medians,

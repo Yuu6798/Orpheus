@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orpheus ワークベンチ</title>
+<style>
+:root{color-scheme:dark;--bg:#0f141b;--panel:#18202a;--line:#33404e;--ink:#f1f5f9;--soft:#aebccb;--mint:#79e0cd;--gold:#ffd181;--bad:#ffab9c}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 system-ui,"Yu Gothic UI","Hiragino Sans",sans-serif;display:flex;flex-direction:column}
+h1,h2,h3,p{margin:0}h1{font-size:18px}h2{font-size:16px}h3{font-size:14px}
+button,select,input,textarea{font:inherit;color:inherit;min-width:0;max-width:100%}
+button,select{border:1px solid var(--line);background:#222d3a;border-radius:8px;min-height:36px;padding:5px 13px;cursor:pointer}
+button:hover:enabled{border-color:var(--mint)}button:disabled{opacity:.45;cursor:default}
+input:not([type=checkbox]),textarea{border:1px solid var(--line);background:#0f161f;border-radius:8px;padding:6px 10px;min-height:36px;width:100%}
+textarea{min-height:58px;resize:vertical}
+input[type=checkbox]{accent-color:var(--mint);width:17px;height:17px}
+:focus-visible{outline:2px solid #e8f0ff;outline-offset:2px}
+.primary{background:var(--mint);border-color:var(--mint);color:#0c2a28;font-weight:700}
+.quiet{background:transparent;border-color:transparent;color:var(--soft)}
+.soft{color:var(--soft);font-size:13px}
+header{display:flex;gap:14px;align-items:center;padding:10px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1 b{color:var(--mint)}
+nav{display:flex;gap:4px;flex-wrap:wrap}nav button[aria-current=page]{border-color:var(--mint);color:var(--mint)}
+.push{margin-left:auto}
+#notice{padding:8px 18px;background:#17322f;color:var(--mint);display:flex;gap:12px;align-items:center;overflow-wrap:anywhere}
+#notice.bad{background:#3a211f;color:var(--bad)}
+main{flex:1;min-height:0;display:flex}
+main>section{flex:1;min-width:0;overflow:auto;padding:18px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px;margin:12px 0 26px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;text-align:left;display:block;width:100%}
+.card b{display:block;overflow-wrap:anywhere}.card small{color:var(--soft);overflow-wrap:anywhere;display:block}
+.card .kind{color:var(--mint)}
+#desk{display:grid;grid-template-columns:minmax(0,1fr) 320px;padding:0;overflow:hidden}
+#desk iframe{border:0;width:100%;height:100%;background:var(--bg)}
+#side{border-left:1px solid var(--line);overflow:auto;padding:14px;display:flex;flex-direction:column;gap:18px}
+.stack{display:grid;gap:9px;min-width:0;overflow-wrap:anywhere}.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pick{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+label>span:not(.pick){display:block;color:var(--soft);font-size:12.5px}
+#versions{max-height:210px;overflow:auto;display:grid;gap:4px}
+#versions button{display:flex;gap:8px;justify-content:space-between;text-align:left;font-size:13px;min-height:32px}
+video,audio,.shown img{width:100%;max-height:50vh;border-radius:8px;background:#000}
+.columns{display:grid;grid-template-columns:290px minmax(0,1fr);gap:18px;align-items:start}
+#commandList{display:grid;gap:4px;max-height:76vh;overflow:auto}
+#commandList h3{margin:12px 0 3px;color:var(--gold)}
+#commandList button{text-align:left;background:transparent;border-color:transparent;min-height:0;padding:4px 9px}
+#commandList button[aria-current=true]{border-color:var(--mint);background:#1a2c33}
+#commandList small{display:block;color:var(--soft);line-height:1.4}
+#fields{display:grid;gap:13px;max-width:760px;margin:14px 0}
+.check{display:flex;gap:8px;align-items:baseline}
+#jobList{margin-top:12px}
+.job{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px;max-width:900px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.job pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0c1219;border-radius:8px;padding:9px 11px;margin:9px 0 0;max-height:210px;overflow:auto;font:12.5px/1.5 ui-monospace,Consolas,monospace}
+.status{border-radius:6px;padding:1px 9px;background:#26323f}
+.status.done{color:var(--mint)}.status.failed{color:var(--bad)}.status.running,.status.stopping{color:var(--gold)}
+.problem{color:var(--bad);overflow-wrap:anywhere}
+#pState{white-space:pre-line}
+.features{border-collapse:collapse;width:100%;max-width:980px}.features td{border-top:1px solid var(--line);padding:7px 10px 7px 0;vertical-align:top}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;width:min(620px,94vw);max-height:80vh;padding:16px}
+dialog::backdrop{background:#000a}
+#entries{display:grid;gap:2px;max-height:52vh;overflow:auto;margin:10px 0}
+#entries button{text-align:left;background:transparent;border-color:transparent;min-height:32px;padding:3px 9px;overflow-wrap:anywhere}
+[hidden]{display:none!important}
+@media(max-width:900px){#desk{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(420px,68vh) auto;overflow:auto}#side{border-left:0;border-top:1px solid var(--line);overflow:visible}.columns{grid-template-columns:minmax(0,1fr)}#commandList{max-height:36vh}}
+</style>
+</head>
+<body>
+<header>
+  <h1><b>Orpheus</b> ワークベンチ</h1>
+  <nav aria-label="画面の切り替え">
+    <button data-tab="home">画面</button><button data-tab="desk" id="deskTab" disabled>編集中</button>
+    <button data-tab="tools">命令</button><button data-tab="jobs">処理 <span id="running"></span></button><button data-tab="about">使えるもの</button>
+  </nav>
+  <span class="soft push" id="saved" role="status"></span>
+  <button class="quiet" id="quit">終了</button>
+</header>
+<div id="notice" role="status" hidden><span></span><button class="quiet push" id="hush">閉じる</button></div>
+<main>
+  <section id="home">
+    <div class="row"><h2>編集する画面を選ぶ</h2><button id="refresh">探し直す</button><button id="browse">ファイルから開く</button></div>
+    <p class="soft">編集は元のファイルを変えません。確かめを通った内容を、番号つきの版として自動で残します。この PC の外へは送りません。</p>
+    <div class="cards" id="screens"></div>
+    <p id="none" hidden>開ける画面がまだありません。「命令」の song か cue-editor で作ると、ここに出ます。</p>
+    <p class="soft" id="limited" hidden>数が多いため、新しいものだけを出しています。見つからないときは「ファイルから開く」を使います。</p>
+  </section>
+  <section id="desk" hidden>
+    <iframe id="frame" title="編集画面" sandbox="allow-scripts allow-modals allow-downloads"></iframe>
+    <aside id="side">
+      <div class="stack"><h2 id="deskTitle"></h2><p class="soft" id="deskPath"></p></div>
+      <form class="stack" id="previewForm" hidden>
+        <h3>編集後の短い試写</h3>
+        <div class="pair"><label><span>開始（秒）</span><input id="pStart" inputmode="decimal" required></label><label><span>終了（秒）</span><input id="pEnd" inputmode="decimal" required></label></div>
+        <div class="stack" id="cueInputs">
+          <label><span>口と文字を描く前の画像か動画</span><span class="pick"><input id="pBase"><button type="button" data-pick="pBase">選ぶ</button></span></label>
+          <label><span>音源（空なら音声なし）</span><span class="pick"><input id="pAudio"><button type="button" data-pick="pAudio">選ぶ</button></span></label>
+          <label><span>口の位置と幅（X Y 幅。ピクセル）</span><input id="pMouth" placeholder="640 420 90"></label>
+          <label><span>または、口の移動の台本</span><span class="pick"><input id="pTrack"><button type="button" data-pick="pTrack">選ぶ</button></span></label>
+          <label><span>1 秒あたりのコマ数</span><input id="pFps" inputmode="decimal"></label>
+        </div>
+        <label><span>フォント（任意）</span><span class="pick"><input id="pFont"><button type="button" data-pick="pFont">選ぶ</button></span></label>
+        <button class="primary" id="pRun">最新の版で試写を描く</button>
+        <p class="soft" id="pState" role="status"></p>
+        <button type="button" id="pStop" hidden>試写を中止</button>
+        <div id="pShown" class="shown"></div>
+      </form>
+      <div class="stack"><h3>残っている版</h3><p class="soft" id="vFolder"></p><div id="versions"></div></div>
+    </aside>
+  </section>
+  <section id="tools" hidden>
+    <div class="columns">
+      <div><input id="filter" type="search" placeholder="命令を絞り込む" aria-label="命令を絞り込む"><div id="commandList"></div></div>
+      <form id="form" hidden>
+        <h2 id="cTitle"></h2><p class="soft" id="cHelp"></p>
+        <div id="fields"></div>
+        <div class="row"><button class="primary" id="go">実行</button><span class="soft">外へ送る機能と、別のプログラムを指定する機能は、ここには出しません。</span></div>
+      </form>
+    </div>
+  </section>
+  <section id="jobs" hidden><h2>動かした処理</h2><div id="jobList"></div><p id="noJobs">まだありません。</p></section>
+  <section id="about" hidden><h2>いまの入れ方で使えるもの</h2><table class="features"><tbody id="features"></tbody></table></section>
+</main>
+<dialog id="chooser"><h2>ファイルを選ぶ</h2><p class="soft" id="where"></p><div id="entries"></div><div class="row"><button id="up">上へ</button><button id="here">このフォルダーにする</button><button class="push" id="cancelPick">やめる</button></div></dialog>
+<script type="application/json" id="settings">__ORPHEUS_DATA__</script>
+<script type="module">/* ORPHEUS_SCRIPT */</script>
+</body>
+</html>

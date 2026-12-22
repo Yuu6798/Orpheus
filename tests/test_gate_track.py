@@ -9,9 +9,9 @@ from fx_synth import run_cli
 
 pytest.importorskip("cv2")
 
-from mv_pipeline import encode  # noqa: E402
-from mv_pipeline.gate import checks, track  # noqa: E402
-from mv_pipeline.io import PipelineError  # noqa: E402
+from mv_pipeline import encode
+from mv_pipeline.gate import checks, track
+from mv_pipeline.io import PipelineError
 
 W, H, FPS, SIDE = 320, 240, 30, 40
 RNG = np.random.default_rng(5)

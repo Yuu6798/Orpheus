@@ -59,6 +59,11 @@ video{max-height:clamp(240px,40vh,480px);height:auto;width:100%;display:block;cu
 #playhead::after{content:"";display:block;border-radius:50%;height:8px;width:8px;background:inherit;position:absolute;top:-2px;left:-3px}
 #seek{cursor:ew-resize;margin:0;position:absolute;width:100%;height:100%;opacity:0}
 .wavebar:focus-within{outline:2px solid var(--mint)}
+#detail{height:104px;margin:0 20px;background:#11161c;border-radius:8px;overflow:hidden;touch-action:pan-y}
+#detailWave{display:block;width:100%;height:100%}
+.zoom{padding:7px 20px 13px;justify-content:space-between}
+.zoom button{min-height:28px;padding:0 10px}
+.taking #detail,.taking .zoom{display:none!important}
 .edit{padding:14px 18px}
 .bar,.head{justify-content:space-between;gap:10px}
 .horizontal{gap:8px}
@@ -153,7 +158,7 @@ kbd{background:#1b2026;padding:2px 6px;border:1px solid #39424c;border-radius:4p
     <b>Orpheus</b><h1>歌詞のタイミング</h1>
   </div>
   <div class="tools">
-    <span>この端末内で編集</span>
+    <span>この端末内で編集。途中の内容はこのブラウザに残ります</span>
     <button class="flat" id="undo" aria-label="元に戻す" title="元に戻す"><svg class="icon" viewBox="0 0 24 24"><path d="M9 5 3 11l6 6M3 11h11a7 7 0 0 1 7 7"/></svg></button>
     <button class="flat" id="redo" aria-label="やり直す" title="やり直す"><svg class="icon" viewBox="0 0 24 24"><path d="m15 5 6 6-6 6m6-6H10a7 7 0 0 0-7 7"/></svg></button>
     <input id="timingFile" type="file" accept=".json,application/json" hidden>
@@ -185,6 +190,9 @@ kbd{background:#1b2026;padding:2px 6px;border:1px solid #39424c;border-radius:4p
         <svg id="wave" preserveAspectRatio="none" aria-hidden="true"><path id="waveform"/></svg>
         <div id="region"></div><div id="playhead"></div><input type="range" min="0" step="0.001" id="seek" aria-label="再生位置">
       </div>
+      <div id="detail" aria-hidden="true"><canvas id="detailWave"></canvas></div>
+      <div class="horizontal zoom"><span class="subtle">黄色の線をつかむと、選んだ行の開始と終了が動きます。</span>
+        <span class="horizontal"><button id="zoomOut" aria-label="時間軸を縮める" title="縮める（Ctrl＋ホイール）">−</button><button id="zoomIn" aria-label="時間軸を拡大" title="拡大（Ctrl＋ホイール）">＋</button><button id="zoomLine">選んだ行</button></span></div>
     </section>
     <section class="edit panel" id="tapPanel" aria-label="歌い出しを連続で記録" hidden>
       <div class="bar"><h2>タップで合わせる</h2><span id="tapCount"></span></div>

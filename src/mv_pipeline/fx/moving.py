@@ -35,6 +35,14 @@ class BaseVideo:
         near = math.floor(pos + 0.5)
         return min(max(near if abs(pos - near) < 1e-6 * max(1.0, pos) else pos, 0.0), count - 1.0)
 
+    def notes(self, duration):
+        """時刻のずれと、素材の足りない所の注意。"""
+        out, last = [], self.reader.count - 1
+        if (self.item["offset_s"] + duration * self.item["speed"]) * self.fps > self.reader.count + 1e-6 and not self.item["loop"]:
+            held = (last / self.fps - self.item["offset_s"]) / self.item["speed"]
+            out.append(f"assets.video の最後のコマ {last} を越えて描くため、ショットの {max(held, 0.0):.2f} 秒から後は最後のコマのままです")
+        return out + _unsteady("assets.video", self.reader)
+
     def at(self, t):
         pos, mode = self.position(t), self.item["interpolate"]
         if self.item["loop"] and pos > self.reader.count - 1:          # 最後のコマと最初のコマの間
@@ -46,6 +54,11 @@ class BaseVideo:
         first = int(pos)
         weight = pos - first
         return self.reader.get(first) if weight < 1e-3 else _mix(self.reader.get(first), self.reader.get(first + 1), weight)
+
+
+def _unsteady(name, reader):
+    return [] if reader.steady() else [f"{name} のコマの間隔が一定でない（可変フレームレート）ため、コマの番号 ÷ fps で引くと時刻がずれます"
+                                       "（mv fx clips の normalize_bt709 で一定の fps に揃えてください）"]
 
 
 def _mix(a, b, weight):
@@ -70,6 +83,11 @@ class Moving:
         for name, source in [*self.sources.items(), ("depth", self.depth_source)]:
             if source is not None:
                 _check_aspect(f"mask:{name}" if name != "depth" else name, _Sized(source.size), base_size)
+
+    def notes(self, duration):
+        videos = [*((f"mask {name!r}", source) for name, source in self.sources.items()), ("depth", self.depth_source)]
+        return ([] if self.base is None else self.base.notes(duration)) + [
+            note for name, source in videos if isinstance(source, mattes.Video) for note in _unsteady(name, source.reader)]
 
     def key(self, t):
         """その時刻の素材の組（同じなら同じ絵の素材）。"""

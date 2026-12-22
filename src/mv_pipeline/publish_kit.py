@@ -157,6 +157,10 @@ def _youtube_body(meta: dict) -> dict:
     return {"snippet": snippet, "status": status}
 
 
+def _sums(files: list[dict]) -> bytes:
+    return "".join(f"{row['sha256']}  {row['file']}\n" for row in files).encode("utf-8")
+
+
 def _stop_on_problems(rows, message):
     bad = [f"{row['id']}（{row['detail']}）" for row in rows if row["status"] == "problem"]
     if bad:
@@ -208,7 +212,7 @@ def build(master, meta_path, out, thumbnail=None, captions=(), force=False) -> d
         if "youtube.json" in names:
             atomic_json(new / "youtube.json", _youtube_body(meta))
         files = [{"file": name, "bytes": (new / name).stat().st_size, "sha256": sha256(new / name)} for name in names if name not in (SUMS, RECORD)]
-        (new / SUMS).write_text("".join(f"{row['sha256']}  {row['file']}\n" for row in files), encoding="utf-8", newline="\n")
+        (new / SUMS).write_bytes(_sums(files))
         record = {"schema_version": RECORD_SCHEMA, "meta": meta, "video": facts, "files": files, "checks": rows, "sent": False}
         atomic_json(new / RECORD, record)
     return _summary(out, record)
@@ -226,6 +230,8 @@ def check(folder) -> dict:
     present = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()}
     wrong = sorted(present ^ {*names, SUMS, RECORD})
     wrong += [row["file"] for row in record["files"] if row["file"] in present and sha256(folder / row["file"]) != row["sha256"]]
+    if SUMS in present and (folder / SUMS).read_bytes() != _sums(record["files"]):
+        wrong.append(SUMS)
     if wrong:
         raise PipelineError(f"一式が作ったときと違います（不足・余分・変更）: {', '.join(wrong)}")
     thumbnail = next((folder / name for name in names if name.startswith("thumbnail.")), None)

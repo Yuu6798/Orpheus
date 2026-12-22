@@ -8,6 +8,7 @@
 """
 import base64
 import hashlib
+import http.client
 import json
 import socket
 import sys
@@ -18,11 +19,11 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import external_api as ext  # noqa: E402
+import external_api as ext
 
 CATEGORIES = ("shape", "motion", "costume", "continuity", "other")
 DEFAULT_RETRIES = 2
-CACHE_SCHEMA = "inspect-vlm-cache/0.1"
+CACHE_SCHEMA = "inspect-vlm-cache/0.2"     # 返答の整え方（normalize や各アダプタの box の直し方）を変えたら上げる。前の版の返答は使わない
 
 
 def add_arguments(parser, batch_size=6):
@@ -84,12 +85,12 @@ class Session:
             return None                              # 壊れたキャッシュは無いものとして送り直す
         if data.get("schema_version") != CACHE_SCHEMA or data.get("key") != key or not isinstance(data.get("findings"), list):
             return None
-        return {**data, "findings": normalize(data["findings"], frame_ids)}
+        return {**data, "findings": normalize(data["findings"], frame_ids)[0]}
 
-    def save(self, key, findings, model, usage):
+    def save(self, key, findings, model, usage, dropped=0):
         path = self._path(key)
         if path:
-            ext.write_json(path, {"schema_version": CACHE_SCHEMA, "key": key, "model": model, "findings": findings, "usage": usage})
+            ext.write_json(path, {"schema_version": CACHE_SCHEMA, "key": key, "model": model, "findings": findings, "usage": usage, "dropped": dropped})
 
 
 def counted(usage):
@@ -101,12 +102,15 @@ def counted(usage):
 
 
 def refused(status):
-    """HTTP の失敗の台帳での扱い: 4xx と 503・529 は断られた（数えない）、ほかの 5xx は受け付け不明（数える）。"""
-    return "refused" if status < 500 or status in (503, 529) else "unknown"
+    """HTTP の失敗の台帳での扱い: 断られた（数えない）か、受け付け不明（数える。408・499・503 以外の 5xx・状態番号が取れない 0）。
+
+    529 は Claude の overloaded_error。公式文書（API の errors と structured outputs の later-models）は、混み合いの一時的な失敗で、SDK も
+    自動で送り直すとし、スキーマの準備での 529 は「モデルが動く前」と書く。課金されないという明文は無いので、断られたとみなすのは推定。"""
+    return "refused" if status == 529 or ext.refused(status) else "unknown"
 
 
 def resend(status):
-    return ext.may_resend(status, paid=True) or status == 529            # 529 は Claude の「混み合い」（受け付け前に断る）
+    return ext.may_resend(status, paid=True) or status == 529            # 529 は Claude の「混み合い」（refused の説明）
 
 
 def cache_key(identity, content):
@@ -114,23 +118,26 @@ def cache_key(identity, content):
 
 
 def clean_box(box):
-    """[x0, y0, x1, y1] を 0..1 に収め、幅か高さが無ければ None。"""
+    """[x0, y0, x1, y1] を 0..1 に収め、幅か高さが無ければ None。−1..2 も外れるもの（画素や 0..1000 の答え）も、場所が分からないので None。"""
     if not isinstance(box, list) or len(box) != 4 or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in box):
+        return None
+    if min(box) < -1 or max(box) > 2:
         return None
     x0, y0, x1, y1 = (min(1.0, max(0.0, float(v))) for v in box)
     return [x0, y0, x1, y1] if x0 < x1 and y0 < y1 else None
 
 
 def normalize(findings, frame_ids):
-    """返答の指摘を確かめて整える（依頼に無い id・知らない分類・空の説明は捨てる）。"""
-    out = []
+    """返答の指摘を確かめて整える → (指摘, 捨てた数)。依頼に無い id・空の説明は捨てて数える。知らない分類は other にする（指摘は消さない）。"""
+    out, dropped = [], 0
     for item in findings:
-        if not isinstance(item, dict) or item.get("frame_id") not in frame_ids or item.get("category") not in CATEGORIES:
+        text = str(item.get("description") or "").strip()[:800] if isinstance(item, dict) else ""
+        if not text or item.get("frame_id") not in frame_ids:
+            dropped += 1
             continue
-        text = str(item.get("description") or "").strip()[:800]
-        if text:
-            out.append({"frame_id": item["frame_id"], "category": item["category"], "description": text, "box": clean_box(item.get("box"))})
-    return out
+        category = item.get("category")
+        out.append({"frame_id": item["frame_id"], "category": category if category in CATEGORIES else "other", "description": text, "box": clean_box(item.get("box"))})
+    return out, dropped
 
 
 def total_usage(log):
@@ -177,7 +184,7 @@ def review(planned, send, identity, session, say, convert=None):
         if stored:
             findings += stored["findings"]
             served = stored.get("model") or served
-            log.append({**record, "cached": True, "model": stored.get("model"), "calls": 0})
+            log.append({**record, "cached": True, "model": stored.get("model"), "calls": 0, "dropped": stored.get("dropped", 0)})
             say(f"バッチ {number}: {len(ids)} 枚 キャッシュ")
             continue
         reply, attempts, usages = session.call(send, content, key)
@@ -186,12 +193,12 @@ def review(planned, send, identity, session, say, convert=None):
         if not record.get("error"):
             try:
                 raw = json.loads(reply["text"])["findings"]
-                found = normalize([convert(item) for item in raw] if convert else raw, set(ids))
+                found, record["dropped"] = normalize([convert(item) for item in raw] if convert else raw, set(ids))
             except (ValueError, TypeError, KeyError, AttributeError) as error:
                 record["error"] = f"返答の JSON を読めません: {error}"[:400]
             else:
                 findings += found
-                session.save(key, found, record.get("model"), record["usage"])
+                session.save(key, found, record.get("model"), record["usage"], record["dropped"])
         if record.get("error"):
             unreviewed += [{"frame_id": frame, "reason": record["error"]} for frame in ids]
         say(f"バッチ {number}: {len(ids)} 枚 {record.get('error') or 'ok'}")
@@ -227,12 +234,15 @@ def post_json(url, payload, headers, timeout_s, secret=""):
             raw = response.read()
         return {"body": json.loads(raw.decode("utf-8"))}
     except urllib.error.HTTPError as error:
-        raw = error.read(20000)
+        try:
+            raw = error.read(20000)
+        except (OSError, http.client.HTTPException):
+            raw = b""                                # 断られたかは状態番号で分かる。文面の途中で切れても、それで決める
         text = raw.decode("utf-8", errors="replace")
         if secret:
             text = text.replace(secret, "***")
         return {"error": f"HTTP {error.code}: {text}"[:400], "state": refused(error.code), "resend": resend(error.code), "headers": error.headers, "raw": raw}
-    except (OSError, socket.timeout) as error:       # URLError・切断・時間切れ
+    except (OSError, socket.timeout, http.client.HTTPException) as error:       # URLError・切断・時間切れ・返答の途中の切断
         unsent = ext.never_sent(error)
         return {"error": f"{'接続できません' if unsent else '通信が切れました（受け付けられたか分かりません）'}: {getattr(error, 'reason', error)}"[:400],
                 "state": "refused" if unsent else "unknown", "resend": unsent}
@@ -257,7 +267,7 @@ def write_response(path, tool, sha, request, result, session, **extra):
     """返答を書いて終了コードを返す（1 枚も見られなければ 1）。"""
     findings, unreviewed, log, _ = result
     response = {"schema_version": "inspect-vlm-response/0.1", "tool": tool, "request_sha256": sha, "findings": findings, "x_unreviewed": unreviewed,
-                "x_batches": log, "x_usage": total_usage(log), "x_calls": session.sent, "x_budget": session.budget.totals(), **extra}
+                "x_dropped": sum(record.get("dropped", 0) for record in log), "x_batches": log, "x_usage": total_usage(log), "x_calls": session.sent, "x_budget": session.budget.totals(), **extra}
     path.write_text(json.dumps(response, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     session.budget.close()
     if request["frames"] and len(unreviewed) == len(request["frames"]):

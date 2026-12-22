@@ -84,7 +84,7 @@ def identity(path) -> str:
 def resolve(target, rows, base, steps, uses) -> list[Link]:
     """それぞれの記録の設定を探す。見つからなければ対象とみなし、この後の照合で食い違いとして止める。"""
     wanted, links = identity(target), []
-    for index, (row, step) in enumerate(zip(rows, steps)):
+    for index, (row, step) in enumerate(zip(rows, steps, strict=True)):
         digest = setting(step)
         made = next((path for i in sorted(uses[index]) for path, value in steps[i].outputs.values() if value == digest), None)
         if digest is None:
@@ -266,7 +266,7 @@ def materials(spec, chain, steps, links, uses, record_base) -> dict[str, Any]:
     notes: list[str] = []
     unbound: list[dict[str, str]] = []
     others: list[dict[str, str]] = []
-    for index, (step, link) in enumerate(zip(steps, links)):
+    for index, (step, link) in enumerate(zip(steps, links, strict=True)):
         if step.kind == "overlay":
             _overlay(step, record_base, [steps[i] for i in sorted(uses[index])])
         elif step.kind == "deliver-join":
@@ -279,7 +279,7 @@ def materials(spec, chain, steps, links, uses, record_base) -> dict[str, Any]:
             unbound += CHECKS[step.kind](step, link.source, record_base)
             if step.kind == "story-compile":
                 notes += board_notes(link.source)
-    require(any(link.role == "target" and step.kind in spec.needs for step, link in zip(steps, links)),
+    require(any(link.role == "target" and step.kind in spec.needs for step, link in zip(steps, links, strict=True)),
             f"対象に結び付く記録が 1 つもありません。{spec.target}から作った記録（{' か '.join(spec.needs)}）を渡してください")
     for item in chain.get("kept", []):
         name = Path(item["path"]).name
@@ -295,7 +295,7 @@ def timeline_of(purpose, target, steps, links):
     if purpose == "fx-segments":
         return sequence_spec.load_timeline(target)
     if purpose == "story":
-        made = next((step.outputs["timeline.json"][0] for step, link in zip(steps, links)
+        made = next((step.outputs["timeline.json"][0] for step, link in zip(steps, links, strict=True)
                      if step.kind == "story-compile" and link.role == "target"), None)
         require(made is not None, "対象の絵コンテから書き出した記録がないので、必要な長さを決められません")
         return sequence_spec.load_timeline(made)
@@ -320,7 +320,7 @@ def expected_sound(timeline, wanted, basis, steps, links):
             require(path.is_file(), f"対象が指定する音源が見つかりません（{path}）")
             return {"sha256": {sha256(path)}, "start": timeline.data["audio"]["offset_s"] + wanted["start"]}
         if timeline.data.get("mix"):       # 描画が作った mix.wav。素材の照合は materials で済ませてある
-            mixed = {step.data["mix"]["sha256"] for step, link in zip(steps, links)
+            mixed = {step.data["mix"]["sha256"] for step, link in zip(steps, links, strict=True)
                      if step.kind == "timeline" and link.role != "other" and step.data.get("mix")}
             return {"sha256": mixed, "start": wanted["start"]}
         return None

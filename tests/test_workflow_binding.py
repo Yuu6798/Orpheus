@@ -8,15 +8,15 @@ import pytest
 
 pytest.importorskip("cv2")
 
-from test_dance_finish_frames import H, W, _frames, _spec, _write  # noqa: E402
-from test_fx_shot_07 import cube  # noqa: E402
-from test_workflow_chain import built, caption, prepare, sound, stage  # noqa: E402, F401
-from test_workflow_fx import build as production  # noqa: E402
+from test_dance_finish_frames import H, W, _frames, _spec, _write
+from test_fx_shot_07 import cube
+from test_workflow_chain import built, caption, prepare, sound, stage  # noqa: F401
+from test_workflow_fx import build as production
 
-from mv_pipeline import cli, deliver, workflow, workflow_chain  # noqa: E402
-from mv_pipeline.dance import finish_frames  # noqa: E402
-from mv_pipeline.fx import draft, sequence_render  # noqa: E402
-from mv_pipeline.io import PipelineError, atomic_json, read_json, sha256  # noqa: E402
+from mv_pipeline import cli, deliver, workflow, workflow_chain
+from mv_pipeline.dance import finish_frames
+from mv_pipeline.fx import draft, sequence_render
+from mv_pipeline.io import PipelineError, atomic_json, read_json, sha256
 
 pytest_plugins = ("test_fx_draft",)
 LINE = {"layer": "band", "text": "ことば", "start": 0.5, "end": 1.5, "box": [0.1, 0.7, 0.8, 0.8], "overflow": False, "sung": True, "exclusive": False}

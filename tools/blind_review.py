@@ -205,7 +205,7 @@ def score(key, answers):
     chosen_left = sum(vote[3] in ("with", "without") and sides[vote[1]]["A"] == vote[3] for vote in votes)
     return {"schema_version": SCORE, "key_sha256": fingerprint, "reviewers": len(reviewers), "pairs": len(sides), "results": results,
             "placement": {"with_on_left": left["with"], "without_on_left": left["without"], "votes_for_left": chosen_left,
-                          "votes_decided": sum(row["decided"] for row in results)},
+                          "votes_decided": sum(vote[3] in ("with", "without") for vote in votes)},
             "limits": ["同じ人・同じ組の回答は互いに独立ではない。区間は、独立とみなした目安",
                        "数えただけで、どちらが良いかは決めていない"]}
 

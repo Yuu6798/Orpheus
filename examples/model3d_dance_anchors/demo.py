@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from model3d.motion import LEGS, SIDES, leg_ik
@@ -40,7 +41,7 @@ def synthetic():
         for frame in points:
             frame[knee] = leg_ik(frame[hip], frame[ankle], .45, .43, np.array([0., -1., 0.]))
 
-        hand = HANDS[side]
+        hand: dict[str, Any] = HANDS[side]
         shoulder, elbow, wrist = (hand[k] for k in ("shoulder", "elbow", "wrist"))
         points[:, shoulder] = [sign * .17, 0., 1.4]
         a = .42 * np.sin(phase) + noise * .008

@@ -54,7 +54,7 @@ def test_kit_through_the_cli_then_changed_files_are_found(movie, tmp_path):
     assert run_cli("deliver", "kit-check", out)[0] == 0
     with pytest.raises(PipelineError, match="--force"):
         publish_kit.build(movie / "tall.mp4", _meta(tmp_path), out)
-    for change in ("description.txt", "stray.txt"):
+    for change in ("description.txt", "stray.txt", "SHA256SUMS.txt"):
         old = (out / change).read_bytes() if (out / change).exists() else None
         (out / change).write_text("changed", encoding="utf-8")
         with pytest.raises(PipelineError, match=change):

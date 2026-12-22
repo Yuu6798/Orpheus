@@ -18,6 +18,7 @@
     {"name": "max_calls", "options": ["--max-calls"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "max_tokens", "options": ["--max-tokens"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "max_cost", "options": ["--max-cost"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tokens_per_call", "options": ["--tokens-per-call"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": "N", "action": "_StoreAction"},
     {"name": "prices", "options": ["--prices"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
   ],
   "script.image_gemini": [
@@ -34,6 +35,7 @@
     {"name": "max_calls", "options": ["--max-calls"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "max_tokens", "options": ["--max-tokens"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "max_cost", "options": ["--max-cost"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tokens_per_call", "options": ["--tokens-per-call"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": "N", "action": "_StoreAction"},
     {"name": "prices", "options": ["--prices"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
   ],
   "script.image_gemini_batch.cancel": [
@@ -50,6 +52,7 @@
     {"name": "max_calls", "options": ["--max-calls"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "max_tokens", "options": ["--max-tokens"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "max_cost", "options": ["--max-cost"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tokens_per_call", "options": ["--tokens-per-call"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": "N", "action": "_StoreAction"},
     {"name": "prices", "options": ["--prices"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
   ],
   "script.image_gemini_batch.status": [
@@ -72,6 +75,7 @@
     {"name": "max_calls", "options": ["--max-calls"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "max_tokens", "options": ["--max-tokens"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "max_cost", "options": ["--max-cost"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tokens_per_call", "options": ["--tokens-per-call"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": "N", "action": "_StoreAction"},
     {"name": "prices", "options": ["--prices"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "dry_run", "options": ["--dry-run"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
     {"name": "allow_send", "options": ["--allow-send"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
@@ -161,6 +165,7 @@
     {"name": "max_calls", "options": ["--max-calls"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "max_tokens", "options": ["--max-tokens"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "max_cost", "options": ["--max-cost"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tokens_per_call", "options": ["--tokens-per-call"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": "N", "action": "_StoreAction"},
     {"name": "prices", "options": ["--prices"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
   ],
   "script.video_standin": [
@@ -184,6 +189,7 @@
     {"name": "max_calls", "options": ["--max-calls"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "max_tokens", "options": ["--max-tokens"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "max_cost", "options": ["--max-cost"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tokens_per_call", "options": ["--tokens-per-call"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": "N", "action": "_StoreAction"},
     {"name": "prices", "options": ["--prices"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "model", "options": ["--model"], "required": false, "nargs": null, "type": null, "choices": null, "default": "claude-opus-5-5", "metavar": null, "action": "_StoreAction"},
     {"name": "effort", "options": ["--effort"], "required": false, "nargs": null, "type": null, "choices": ["low", "medium", "high", "xhigh", "max"], "default": "high", "metavar": null, "action": "_StoreAction"},
@@ -201,6 +207,7 @@
     {"name": "max_calls", "options": ["--max-calls"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "max_tokens", "options": ["--max-tokens"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "max_cost", "options": ["--max-cost"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tokens_per_call", "options": ["--tokens-per-call"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": "N", "action": "_StoreAction"},
     {"name": "prices", "options": ["--prices"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "model", "options": ["--model"], "required": false, "nargs": null, "type": null, "choices": null, "default": "gemini-3.8-flash", "metavar": null, "action": "_StoreAction"},
     {"name": "thinking", "options": ["--thinking"], "required": false, "nargs": null, "type": null, "choices": ["low", "medium", "high"], "default": null, "metavar": null, "action": "_StoreAction"},
@@ -219,6 +226,7 @@
     {"name": "max_calls", "options": ["--max-calls"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "max_tokens", "options": ["--max-tokens"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "max_cost", "options": ["--max-cost"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tokens_per_call", "options": ["--tokens-per-call"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": "N", "action": "_StoreAction"},
     {"name": "prices", "options": ["--prices"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "model", "options": ["--model"], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "base_url", "options": ["--base-url"], "required": false, "nargs": null, "type": null, "choices": null, "default": "http://127.0.0.1:11434/v1", "metavar": null, "action": "_StoreAction"},
@@ -327,10 +335,78 @@
   "tool.gpu_job.stop": [
     {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
   ],
+  "tool.gpu_launch.check": [
+    {"name": "contract", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.gpu_launch.close-by-hand": [
+    {"name": "tag", "options": [], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "confirm", "options": ["--confirm"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": "DIGEST", "action": "_StoreAction"},
+    {"name": "stopped_at", "options": ["--stopped-at"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": "TIME", "action": "_StoreAction"}
+  ],
+  "tool.gpu_launch.colab-export": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "out", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.gpu_launch.colab-import": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "result", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "out", "options": ["--out"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "accept_unsigned", "options": ["--accept-unsigned"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "tool.gpu_launch.list": [
+    {"name": "open", "options": ["--open"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "tool.gpu_launch.pack": [
+    {"name": "contract", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "handoff", "options": ["--handoff"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": [], "metavar": null, "action": "_AppendAction"},
+    {"name": "allow_suspect", "options": ["--allow-suspect"], "required": false, "nargs": null, "type": null, "choices": null, "default": [], "metavar": "PATH", "action": "_AppendAction"},
+    {"name": "part_mib", "options": ["--part-mib"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 64, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.gpu_launch.plan": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "provider", "options": ["--provider"], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": "FILE", "action": "_StoreAction"},
+    {"name": "per_hour", "options": ["--per-hour"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "relay", "options": ["--relay"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "mbps", "options": ["--mbps"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.gpu_launch.reconcile": [
+    {"name": "provider", "options": ["--provider"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": "FILE", "action": "_StoreAction"},
+    {"name": "stop", "options": ["--stop"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "confirm", "options": ["--confirm"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": "DIGEST", "action": "_StoreAction"},
+    {"name": "include_active", "options": ["--include-active"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "tool.gpu_launch.recover": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tag", "options": [], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "out", "options": ["--out"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "relay", "options": ["--relay"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "takeover", "options": ["--takeover"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "poll_seconds", "options": ["--poll-seconds"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 5.0, "metavar": null, "action": "_StoreAction"},
+    {"name": "accept_unsigned", "options": ["--accept-unsigned"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "tool.gpu_launch.run": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "provider", "options": ["--provider"], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": "FILE", "action": "_StoreAction"},
+    {"name": "per_hour", "options": ["--per-hour"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "relay", "options": ["--relay"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "out", "options": ["--out"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "confirm", "options": ["--confirm"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": "DIGEST", "action": "_StoreAction"},
+    {"name": "allow_spend", "options": ["--allow-spend"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "poll_seconds", "options": ["--poll-seconds"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 5.0, "metavar": null, "action": "_StoreAction"},
+    {"name": "accept_unsigned", "options": ["--accept-unsigned"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "tool.gpu_launch.stop": [
+    {"name": "tag", "options": [], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.gpu_launch.verify": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
   "tool.preview": [
     {"name": "out", "options": ["--out"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "verify", "options": ["--verify"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "font", "options": ["--font"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
-    {"name": "windows", "options": ["--windows"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+    {"name": "windows", "options": ["--windows"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "wheels", "options": ["--wheels"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
   ]
 }

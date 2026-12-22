@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from mv_pipeline import handoff_job, handoff_unpack
+from mv_pipeline import handoff_job, handoff_packet, handoff_unpack
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -309,8 +309,8 @@ def test_inline_submit_status_collect_cache_and_history_archive(tmp_path):
     # 送信後に更新されたパケットに古いバッチの結果を取り込まない。
     with (pkt_edit / "request.json").open("ab") as f:
         f.write(b"\n")
-    with pytest.raises(ValueError, match="依頼が変更"):
-        mod.collect_batch(state, api_key="SECRET_KEY_123", opener=fake_open)
+    summary, code = mod.collect_batch(state, api_key="SECRET_KEY_123", opener=fake_open)
+    assert code == 1 and [("依頼が変更" in (i["reason"] or "")) for i in summary["items"]].count(True) == 1
     assert (pkt_edit / "result.json").read_bytes() == first_result
 
 
@@ -419,6 +419,194 @@ def test_uncertain_submission_reserves_state_but_confirmed_refusal_can_retry(tmp
     assert json.loads(state.read_text(encoding="utf-8"))["state"] == "SUBMITTING"
     with pytest.raises(ValueError, match="既に"):
         mod.submit_batch([packet], state, "mock-key", opener=refused)
+
+
+def _created(name="batches/one"):
+    return _FakeResponse(200, json.dumps({"name": name, "metadata": {"state": "JOB_STATE_PENDING"}}).encode())
+
+
+def _succeeded(count, usage=True):
+    data = base64.b64encode(_png_bytes(8, 8)).decode("ascii")
+    row = {"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": data}}]}}],
+           **({"usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 40, "totalTokenCount": 50}} if usage else {})}
+    return _FakeResponse(200, json.dumps({"name": "batches/one", "done": True, "metadata": {"state": "JOB_STATE_SUCCEEDED"}, "response": {
+        "inlinedResponses": [{"metadata": {"key": f"item_{n:03d}"}, "response": row} for n in range(count)]}}).encode())
+
+
+def test_cost_limit_holds_before_the_usage_is_known(tmp_path):
+    mod = _load_batch_mod()
+    packets = [_make_packet(tmp_path, f"p{n}")[0] for n in range(5)]
+    prices = {"models": {mod.DEFAULT_MODEL: {"per_million_output_tokens": 1000}}}
+    posts = []
+
+    def submit(n, **limits):
+        with mod.ext.Budget(tmp_path / "ledger.sqlite", prices=prices, **limits) as budget:
+            return mod.submit_batch([packets[n]], tmp_path / f"s{n}.json", "KEY", budget=budget,
+                                    opener=lambda req, timeout: (posts.append(n), _created(f"batches/b{n}"))[1])
+
+    submit(0, max_cost=1)
+    for n in range(1, 5):
+        with pytest.raises(mod.ext.BudgetExceeded, match="--tokens-per-call"):
+            submit(n, max_cost=1)
+        assert not (tmp_path / f"s{n}.json").exists() and not (packets[n] / mod.NOTE_NAME).exists()
+    submit(1, max_cost=1, tokens_per_call=400)
+    with pytest.raises(mod.ext.BudgetExceeded, match="--max-cost 1 "):
+        submit(2, max_cost=1, tokens_per_call=400)
+    assert posts == [0, 1]
+
+
+def test_packets_with_a_send_in_progress_are_not_batched(tmp_path):
+    mod = _load_batch_mod()
+    first, second = (_make_packet(tmp_path, name) for name in ("a", "b"))
+    note = mod.ext.JobNote(second[0] / mod.NOTE_NAME)
+    note.begin(second[1], model="m")                            # 単発の送信が受付不明のまま
+
+    def never(req, timeout):
+        pytest.fail("送信してはいけない")
+
+    with pytest.raises(ValueError, match="途中の送信"):
+        mod.submit_batch([first[0], second[0]], tmp_path / "s.json", "KEY", opener=never)
+    assert note.load()["model"] == "m" and not (first[0] / mod.NOTE_NAME).exists() and not (tmp_path / "s.json").exists()
+
+    # 上限で送らなかったときは、--force でも前の控えを捨てない
+    with pytest.raises(mod.ext.BudgetExceeded):
+        mod.submit_batch([second[0]], tmp_path / "s.json", "KEY", opener=never, force=True, budget=mod.ext.Budget(max_calls=0))
+    assert note.load()["model"] == "m"
+
+    mod.submit_batch([first[0], second[0]], tmp_path / "s.json", "KEY", opener=lambda req, timeout: _created(), force=True)
+    assert note.load()["batch_name"] == "batches/one"
+    with pytest.raises(ValueError, match="途中の送信"):
+        mod.submit_batch([first[0]], tmp_path / "s2.json", "KEY", opener=never)
+
+    # 単発の側も、Batch の途中なら送らない。そのとき書かれた結果は、回収の邪魔をしない
+    spec = importlib.util.spec_from_file_location("image_gemini", REPO / "scripts" / "image_gemini.py")
+    single = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(single)
+    request = json.loads((first[0] / "request.json").read_text(encoding="utf-8"))
+    refused, _ = single.run_request(request, first[1], first[0], first[0] / "outputs", "KEY", opener=never,
+                                    result_path=first[0] / "result.json")
+    assert refused["status"] == "failed" and "collect" in refused["reason"]
+    summary, code = mod.collect_batch(tmp_path / "s.json", "KEY", opener=lambda req, timeout: _succeeded(2))
+    assert code == 0 and summary["ok"] == 2
+    assert not note.path.exists() and not (first[0] / mod.NOTE_NAME).exists()
+
+
+def test_collect_needs_the_ledger_of_the_submission(tmp_path):
+    mod = _load_batch_mod()
+    packet, _ = _make_packet(tmp_path, "p")
+    state = tmp_path / "s.json"
+    budget = mod.ext.Budget(tmp_path / "ledger.sqlite")
+    mod.submit_batch([packet], state, "KEY", opener=lambda req, timeout: _created(), budget=budget)
+    for other in (None, mod.ext.Budget(tmp_path / "other.sqlite")):
+        with pytest.raises(ValueError, match="同じ --ledger"):
+            mod.collect_batch(state, "KEY", opener=lambda req, timeout: pytest.fail("通信の前に止まる"), budget=other)
+    assert mod.collect_batch(state, "KEY", opener=lambda req, timeout: _succeeded(1), budget=budget)[1] == 0
+    assert budget.totals()["tokens"] == 50 and budget.totals()["unmeasured_calls"] == 0
+    budget.close()
+
+
+@pytest.mark.parametrize("how", ["forced", "sending", "changed", "missing", "broken_note"])
+def test_one_replaced_packet_does_not_stop_the_others(tmp_path, how):
+    mod = _load_batch_mod()
+    packets = [_make_packet(tmp_path, name)[0] for name in "abc"]
+    state, budget = tmp_path / "s.json", mod.ext.Budget(tmp_path / "ledger.sqlite")
+    mod.submit_batch(packets, state, "KEY", opener=lambda req, timeout: _created(), budget=budget)
+    first, note = packets[0], mod.ext.JobNote(packets[0] / mod.NOTE_NAME)
+    mine = None
+    if how in ("forced", "sending"):                          # mv handoff run --force: 控えを履歴へ移して単発で送った
+        handoff_packet.archive_existing_result(first)
+        if how == "forced":
+            mine = b'{"status": "ok"}'
+            (first / "result.json").write_bytes(mine)
+        else:
+            note.begin("0" * 64, model="m")
+    elif how == "changed":
+        with (first / "request.json").open("ab") as stream:
+            stream.write(b"\n")
+    elif how == "missing":
+        first.rename(tmp_path / "moved")
+    else:
+        note.path.write_text("{", encoding="utf-8")
+
+    for _ in range(2):                                        # もう一度回収しても同じ。履歴は増えない
+        summary, code = mod.collect_batch(state, "KEY", opener=lambda req, timeout: _succeeded(3), budget=budget)
+        assert code == 1 and summary["ok"] == 2 and [i["status"] for i in summary["items"]] == ["failed", "ok", "ok"]
+    for packet in packets[1:]:
+        assert (packet / "outputs/out_00.png").is_file() and not (packet / mod.NOTE_NAME).exists()
+    assert budget.totals()["tokens"] == 150                   # 差し替わった束の分も使っている
+    budget.close()
+
+    reason, kept = summary["items"][0]["reason"], [p.parent for p in first.glob("history/run_*/result.json")]
+    if how in ("missing", "broken_note"):                     # 直してもう一度 collect すれば受け取れる
+        assert "もう一度 collect" in reason and not kept
+        (tmp_path / "moved").rename(first) if how == "missing" else note.clear()
+        with mod.ext.Budget(tmp_path / "ledger.sqlite") as again:
+            assert mod.collect_batch(state, "KEY", opener=lambda req, timeout: _succeeded(3), budget=again)[1] == 0
+        return
+    assert f"history/{kept[0].name}" in reason and len(kept) == 1 and (kept[0] / "outputs/out_00.png").is_file()
+    assert (first / "result.json").read_bytes() == mine if mine else not (first / "result.json").exists()
+    assert note.path.exists() == (how == "sending")           # 別の送信の控えには触れない
+
+
+def test_failed_record_after_the_submission_does_not_hide_the_paid_image(tmp_path):
+    mod = _load_batch_mod()
+    packet, _ = _make_packet(tmp_path, "p")
+    mod.submit_batch([packet], tmp_path / "s.json", "KEY", opener=lambda req, timeout: _created())
+    handoff_packet.archive_existing_result(packet)
+    (packet / "result.json").write_text('{"status": "failed"}', encoding="utf-8")
+    assert mod.collect_batch(tmp_path / "s.json", "KEY", opener=lambda req, timeout: _succeeded(1))[1] == 0
+    assert any(json.loads(p.read_text(encoding="utf-8")) == {"status": "failed"} for p in packet.glob("history/run_*/result.json"))
+
+
+@pytest.mark.parametrize("ending", ["JOB_STATE_FAILED", "JOB_STATE_EXPIRED", "JOB_STATE_CANCELLED", "errors"])
+def test_a_batch_without_usage_says_why_the_next_one_is_refused(tmp_path, ending):
+    mod = _load_batch_mod()
+    packets = [_make_packet(tmp_path, name)[0] for name in "ab"]
+
+    def finished(req, timeout):
+        rows = [{"metadata": {"key": "item_000"}, "error": {"code": 3, "message": "x"}}]
+        return _FakeResponse(200, json.dumps({"name": "batches/one", "metadata": {
+            "state": "JOB_STATE_SUCCEEDED" if ending == "errors" else ending}, "response": {"inlinedResponses": rows}}).encode())
+
+    def submit(n, **limits):
+        with mod.ext.Budget(tmp_path / "ledger.sqlite", max_tokens=1000, **limits) as budget:
+            return mod.submit_batch([packets[n]], tmp_path / f"s{n}.json", "KEY", opener=lambda req, timeout: _created(), budget=budget)
+
+    submit(0)
+    with pytest.raises(mod.ext.BudgetExceeded, match="使用量待ち 1.*collect すれば"):
+        submit(1)
+    with mod.ext.Budget(tmp_path / "ledger.sqlite") as budget:
+        assert mod.collect_batch(tmp_path / "s0.json", "KEY", opener=finished, budget=budget)[1] == 1
+        assert budget.totals()["calls"] == 1 and budget.totals()["unestimated_calls"] == 1       # 課金の有無は不明のまま
+    with pytest.raises(mod.ext.BudgetExceeded, match="使用量が返らずに終わった 1.*待っても台帳に入りません.*--tokens-per-call") as refused:
+        submit(1)
+    assert "collect" not in str(refused.value)
+    assert submit(1, tokens_per_call=400)[1] == 0
+
+
+def test_partly_measured_batch_keeps_the_rest_unmeasured(tmp_path):
+    mod = _load_batch_mod()
+    row = {"response": {"usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 40}}}
+    budget = mod.ext.Budget()
+    ticket = budget.reserve(tool="t", model="m", calls=3)
+    for _ in range(2):                                         # 回収をやり直しても増えない
+        budget.finish(ticket, *mod._batch_usage([row, {"error": {}}, {"response": {}}]))
+        totals = budget.totals()
+        assert (totals["calls"], totals["unmeasured_calls"], totals["tokens"]) == (3, 2, 150)      # 残りは 1 回あたりの実績で見込む
+
+
+def test_http_408_on_batch_creation_is_unknown_and_a_failed_batch_frees_the_packets(tmp_path):
+    mod = _load_batch_mod()
+    packet, _ = _make_packet(tmp_path, "p")
+    budget = mod.ext.Budget()
+    with pytest.raises(RuntimeError, match="408"):
+        mod.submit_batch([packet], tmp_path / "a.json", "KEY", opener=lambda req, timeout: _FakeResponse(408, b"{}"), budget=budget)
+    assert budget.totals()["calls"] == 1 and (tmp_path / "a.json").exists() and (packet / mod.NOTE_NAME).exists()
+
+    mod.submit_batch([packet], tmp_path / "b.json", "KEY", opener=lambda req, timeout: _created(), force=True)
+    failed = b'{"name":"batches/one","metadata":{"state":"JOB_STATE_EXPIRED"}}'
+    assert mod.collect_batch(tmp_path / "b.json", "KEY", opener=lambda req, timeout: _FakeResponse(200, failed))[1] == 1
+    assert not (packet / mod.NOTE_NAME).exists()
 
 
 def test_security_host_restrictions_redirect_block_refusal_and_cancel(tmp_path):

@@ -34,7 +34,7 @@ _TERPSICHORE = ["uv", "run", "--no-sync", "--project", "tools/terpsichore", "ter
 NOT_ENTRYPOINTS = {
     "scripts/vlm_common.py": "検品のアダプタ（vlm_*.py）が共有する部品",
     "tools/measure_dance_reference.py": "check_golden.py が、固定版の写しの中で呼ぶ部品",
-    "tools/preview/prepare.py": "体験版の ZIP に入り、展開先の起動ファイルが呼ぶ部品",
+    "tools/preview/prepare.py": "ルートと体験版の起動ファイル（Start-Orpheus.*）が呼ぶ部品",
 }
 
 
@@ -51,6 +51,13 @@ def _script(name: str, summary: str, docs: str, *command: str, **options) -> dic
     path = f"scripts/{name}.py"
     return _item(".".join(["script", name, *command]), ["python", path, *command], summary, docs, source=path,
                  domain="integration", **options)
+
+
+def _provider(note: str, *, external: str = "recipe-defined") -> dict[str, Any]:
+    """tools/gpu_job/job.py の、相手が --provider の設定で決まる命令の副作用。"""
+    return {"network": "recipe-defined", "external": external, "tools": ["configured-process"],
+            "network_note": f"相手は --provider と --relay の設定で決まり、local なら通信しない。{note}",
+            "external_note": "手元の別プロセス、または設定した ssh・scp・物置きのプログラムを使う"}
 
 
 def _terpsichore(command: str, summary: str, **options) -> dict[str, Any]:
@@ -122,6 +129,26 @@ ITEMS: list[dict[str, Any]] = [
         ("status", "予行の状態と記録を照合して表示します。", {}),
         ("stop", "予行に停止の印を付けます。", {}),
         ("collect", "予行の結果を、照合してから新しいフォルダーへ回収します。", {"outputs": ["receipt.json"]}))],
+    *[_item(f"tool.gpu_launch.{command}", ["python", "tools/gpu_job/job.py", command], summary, "docs/recipes/gpu-rehearsal.md",
+            domain="integration", source="tools/gpu_job/job.py", **options) for command, summary, options in (
+        ("check", "実際の GPU ジョブの契約（命令・入力・出力・上限）の形を確かめます。送信も起動もしません。", {}),
+        ("pack", "契約に書いた入力だけを写し、断片ごとに照合できる束を作ります。送信も起動もしません。",
+         {"aliases": ["GPU へ渡す束を作る"], "outputs": ["gpu-job-bundle/0.1"]}),
+        ("verify", "束の形・署名・中身を照合します。送信も起動もしません。", {}),
+        ("plan", "提供元の単価と転送の見積もりから、最悪の費用と確認の digest を出します。何も作らず、送りません。",
+         {"aliases": ["GPU の費用を見積もる"], **_provider("単価と一覧を読むだけで、課金はしない")}),
+        ("run", "計画どおりに GPU の実行先を用意して命令を動かし、出力を受け取り、止まったことを確かめます。",
+         {"aliases": ["GPU ジョブを動かす", "RunPod で動かす"], "outputs": ["gpu-job-receipt/0.1", "log.txt"],
+          **_provider("素材を送り、課金が始まる。--provider local 以外は --allow-spend と、plan が出した digest の両方が要る", external="always")}),
+        ("recover", "手元の道具が落ちた起動の続きをして、受け取りと停止の確認まで進めます。",
+         {"aliases": ["途中で切れた GPU ジョブの続き"], "outputs": ["gpu-job-receipt/0.1"], **_provider("動いている間は課金が続く")}),
+        ("list", "手元の台帳にある起動を並べます。提供元には問い合わせません。", {}),
+        ("stop", "1 つの起動を止め、止まったことを確かめます。", {"aliases": ["GPU を止める"], **_provider("提供元へ停止を頼み、課金を止める")}),
+        ("close-by-hand", "道具で停止を確かめられなかった起動を、人が提供元の画面で確かめたこととして閉じます。道具は確かめません。", {}),
+        ("reconcile", "台帳と提供元の一覧を突き合わせ、残っている起動を出します。--stop と digest を渡すまで何も止めません。",
+         {"aliases": ["止め忘れた GPU を探す"], **_provider("一覧を読む。--stop を付けたときだけ止めて、課金を止める")}),
+        ("colab-export", "Colab で開くノートブックと束を書き出します。Colab は操作しません。", {"outputs": ["ipynb"]}),
+        ("colab-import", "Colab から持ち帰った結果を照合して受け取ります。", {"outputs": ["gpu-job-receipt/0.1"]}))],
     _item("tool.preview", ["python", "-m", "tools.preview"], "公開用の合成見本だけを使う体験版の ZIP を作る、または照合します。",
           "docs/capabilities.md", domain="development", source="tools/preview/__main__.py", aliases=["体験版の ZIP を作る"],
           outputs=["ZIP"], extras=["fx"], tools=["ffmpeg", "uv", "git"], network="environment-dependent",

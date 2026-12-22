@@ -24,6 +24,7 @@ from . import PLAN_SCHEMA, external, repair_frames, video
 REPAIR_SCHEMA = "inspect-repair/0.1"
 METHODS = ("hold", "blend", "flow", "decimate", "trim", "file", "program", "none")
 IN_PLACE = ("hold", "blend", "flow")
+NEAR_S = 0.2                # 自動で保つのは、きれいなコマがこの秒数以内にあるときだけ（それより遠いと、止まりや飛びに見える。目安）
 CRF = 14
 WHERE = "docs/inspect.md の「修正計画を実行する」"
 
@@ -49,6 +50,10 @@ def load(path):
             clip, config = clips[item["id"]], Path(report["config"])
             base = (config.parent / clip["spec"]).parent if clip.get("spec") else config.parent      # パスは設定か spec からの相対
             clip["file"] = base / item["path"]
+    known = {event["id"] for event in report["events"]}
+    strange = sorted({name for segment in plan["segments"] for name in segment["events"]} - known)
+    if strange:
+        raise PipelineError(f"修正計画に、隣の報告に無い出来事があります: {', '.join(strange[:5])}。別の回の計画と報告が混ざっていないか確かめてください")
     used = sorted({segment["clip"] for segment in plan["segments"]})
     for name in used:
         clip = clips.get(name)
@@ -121,22 +126,72 @@ def choose(segment, forced, given, program):
     return out
 
 
+def _cadence(event):
+    """重複コマの周期だけの出来事か（時刻の問題で、1 コマずつの絵はきれい）。"""
+    return bool(event.get("signals")) and all(s["check"] == "duplicate_cadence" for s in event["signals"])
+
+
 def untouched(step, report):
-    """この手当てが 1 コマも触らない出来事（まとめた区間のうち、手当ての候補の無い分）。"""
-    if step["method"] in ("decimate", "trim"):
-        return []
-    frames = {event["id"]: event["frames"] for event in report["events"]}
-    return [i for i in step["events"] if i in frames and not any(a < frames[i][1] and frames[i][0] < b for a, b in step["frames"])]
+    """この手当てで直らずに残るコマのある出来事（まとめた区間のうち、手当ての候補の無い分や、一部のコマにだけ触れた分）。"""
+    events = [event for event in report["events"] if event["id"] in step["events"]]
+    if step["method"] == "decimate":
+        return [event["id"] for event in events if not _cadence(event)]
+    if step["method"] == "trim":
+        start, end = step["keep"]
+        return [event["id"] for event in events if start < event["frames"][1] and event["frames"][0] < end]
+    done = {frame for a, b in step["frames"] for frame in range(a, b)}
+    return [event["id"] for event in events if not done.issuperset(range(*event["frames"]))]
 
 
-def neighbours(span, bad, count):
-    """区間の外の、いちばん近い（ほかの直す区間にも入っていない）コマ (前, 後)。無ければ None。"""
+def unclean(report, name):
+    """クリップの、きれいとは言えないコマ: 報告の全部の出来事（直さないもの・出力に出ないものも）のコマ。
+
+    重複の周期だけの出来事は除く。混ぜたコマが周期的に出る出来事（ghost）は、混ぜたコマだけを数える。"""
+    out = set()
+    for event in [*report["events"], *report.get("unused", ())]:
+        if event["clip"] != name or _cadence(event):
+            continue
+        signals = event.get("signals") or []
+        if signals and all("blended" in s for s in signals):
+            out.update(frame for s in signals for frame in s["blended"])
+        else:
+            out.update(range(*event["frames"]))
+    return out
+
+
+def neighbours(span, bad, inside):
+    """区間の外の、いちばん近いきれいなコマ (前, 後)。bad（ほかの出来事・ほかの直す区間のコマ）と、inside（検品した範囲 [a, b)）の外は使わない。
+    無ければ None。"""
     before, after = span[0] - 1, span[1]
     while before in bad:
         before -= 1
     while after in bad:
         after += 1
-    return before if before >= 0 else None, after if after < count else None
+    return before if before >= inside[0] else None, after if after < inside[1] else None
+
+
+def set_sides(step, bad, clip, forced):
+    """hold・blend・flow の step に、元にする前後のコマを書く。使えるコマが無いか遠すぎれば、名指し（forced）なら止め、自動なら none にして理由を残す。"""
+    inside = clip.get("inspected") or [0, clip["frames_total"]]
+    step["sides"] = {f"{a}-{b}": neighbours((a, b), bad, inside) for a, b in step["frames"]}
+    far, problem = 0, None
+    for a, b in step["frames"]:
+        sides = step["sides"][f"{a}-{b}"]
+        if sides == (None, None):
+            problem = f"コマ {a}〜{b - 1} の前にも後にも、ほかの出来事に入っていないきれいなコマがない"
+            break
+        far = max(far, *(abs(repair_frames.nearest(frame, sides) - frame) for frame in range(a, b)))
+    if problem and forced:
+        raise PipelineError(f"{step['segment']}: {problem}ので、{step['method']} は使えません。--with か --program で直したコマを渡してください")
+    if not problem and not forced and far > max(b - a for a, b in step["frames"]) and far > NEAR_S * (clip["fps"] or 0):
+        problem = f"いちばん近いきれいなコマが {far} コマ離れている（ほかの出来事に囲まれている）。保つと止まりか飛びに見える"
+    if problem:
+        step.update(method="none", frames=[], why=problem + "。--program か --with で直したコマを渡すか、--set で手当てを選ぶ")
+        del step["sides"]
+    else:
+        step["distance"] = far
+        if step["method"] != "hold" and any(None in sides for sides in step["sides"].values()):
+            step["one_side"] = f"きれいなコマが片側にしか無い区間は、{step['method']} ではなく、その側のコマを保つ"
 
 
 # ---- 設定と spec の写し ------------------------------------------------------------------
@@ -307,9 +362,15 @@ def run(plan_path, out=None, *, sets=None, files=None, only=None, program=None, 
         if spec_path and step["method"] in ("decimate", "trim"):
             step.update(method="none", why=f"dance の素材の {step['method']} は、spec の clips[]（speed・start・end・source_start）を手で直す")
         if step["method"] in IN_PLACE:
-            bad = {f for s in steps if s["clip"] == step["clip"] and s["method"] != "none" for a, b in s["frames"] for f in range(a, b)}
-            step["sides"] = {f"{a}-{b}": neighbours((a, b), bad, clip["frames_total"]) for a, b in step["frames"]}
+            bad = {f for s in steps if s["clip"] == step["clip"] for a, b in s["frames"] for f in range(a, b)} | unclean(report, step["clip"])
+            set_sides(step, bad, clip, step["segment"] in sets)
+        elif step["method"] == "program":           # 外部のプログラムに渡す始点・終点の絵が、ほかの出来事の中なら知らせる
+            anchors = [anchor["frame"] for anchor in segments[step["segment"]]["anchors"].values() if anchor]
+            if dirty := sorted(unclean(report, step["clip"]) & set(anchors)):
+                step["unclean_anchors"] = dirty
     active = [s for s in steps if s["method"] != "none"]
+    if any(s["method"] == "program" for s in active):
+        repair_frames.references(report)            # 検品した時と違う設定画を渡さない（見るだけの時にも止める）
     _check_overlaps(active)
     summary = {"schema_version": REPAIR_SCHEMA, "status": "preview", "plan": str(folder / "fix_plan.json"), "steps": steps,
                "changed": sorted({s["clip"] for s in active}), "not_done": [s["segment"] for s in steps if s["method"] == "none"],
@@ -381,6 +442,11 @@ def brief(summary):
     for step in summary["steps"]:
         frames = "・".join(f"{a}〜{b - 1}" for a, b in step["frames"])
         lines.append(f"{step['segment']} {step['clip']}: {step['method']}" + (f" コマ {frames}" if frames else "") + f"（{step['why']}）"
-                     + (f" 残る出来事: {'・'.join(step['events_left'])}" if step.get("events_left") else ""))
+                     + (f" 残る出来事: {'・'.join(step['events_left'])}" if step.get("events_left") else "")
+                     + (f" 注意: {step['one_side']}" if step.get("one_side") else "")
+                     + (f" 注意: 始点か終点のコマ {'・'.join(map(str, step['unclean_anchors']))} がほかの出来事の中" if step.get("unclean_anchors") else ""))
+    failed = [r["run_dir"] for r in summary.get("renders", ()) if not r.get("technical_pass")]
+    if failed:
+        lines.append(f"描画の構造検査に通らなかった所: {'・'.join(map(str, failed))}")
     head = "計画だけ（何も書いていません）" if summary["status"] == "preview" else f"書きました: {summary['out']}"
     return "\n".join([head, *lines, f"次: {summary['next']}"])

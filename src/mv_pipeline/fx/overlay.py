@@ -55,11 +55,11 @@ from .layering import (  # noqa: F401
     prepare_layer,
     validate_entries,
 )
-from .layering import check_fit as _check_fit  # noqa: F401
+from .layering import check_fit as _check_fit
 from .layering import fit as _fit
 from .layering import frame_number as _frame_number
 from .layering import has_alpha as _has_alpha
-from .layering import normalize_style as _normalize_style  # noqa: F401
+from .layering import normalize_style as _normalize_style
 from .layering import opacity as _opacity
 from .layering import read_rgba as _rgba
 
@@ -103,6 +103,8 @@ def describe_base(path, fps=None):
     decoded = probe.decode(path, "v")
     if not decoded["ok"]:
         raise PipelineError(f"--base の動画を復号できません: {decoded['error']}")
+    # 縦に撮った動画は、回転の情報を反映した寸法で読む。記録された寸法のまま読むと、コマの並びが崩れる
+    info = probe.inspect(path, decoded_size=True)["video"]
     if info["fps"] is None:
         raise PipelineError(f"--base の動画から fps を読めません: {path.name}")
     if fps is not None and abs(float(fps) - info["fps"]) > 1e-3:
@@ -581,7 +583,8 @@ def run_overlay(base_path, layer_paths, audio_path=None, out=None, fps=None, crf
         if jobs not in (None, 1) or reuse_shots:
             chunks, keys = overlay_segments.plan(base, layers, n_frames, {"engine": drawing("overlay"), "libraries": _libraries()})
             opener = ("mv_pipeline.fx.overlay_segments", "open_source", {"base": base, "layers": layers, "n_frames": n_frames})
-            drawer = segments.Segments(opener, chunks, keys, size, out, jobs=jobs, reuse=reuse_shots, say=lambda text: say(f"[overlay] {text}"))
+            drawer = segments.Segments(opener, chunks, keys, size, out, f"overlay:{Path(base['path']).name}", jobs=jobs, reuse=reuse_shots,
+                                       say=lambda text: say(f"[overlay] {text}"))
             stream = segments.metered(drawer.frames(), meter)
         item, _ = outputs.write(run, "overlay", stream or frames(base, layers, n_frames, meter), size, fps, crf, n_frames, sound, output)
         checks = item["checks"]

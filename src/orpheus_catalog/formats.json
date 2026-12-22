@@ -676,9 +676,9 @@
    "role": "cache",
    "summary": "分けて描いた区間の控え。描き直すときに使い回す",
    "versions": [
-    "0.1"
+    "0.2"
    ],
-   "current": "0.1",
+   "current": "0.2",
    "key": [
     "schema",
     "schema_version"
@@ -718,6 +718,7 @@
    "writers": [
     "src/mv_pipeline/fx/demo.py",
     "src/mv_pipeline/fx/quick.py",
+    "src/mv_pipeline/fx/quick_layout.py",
     "src/mv_pipeline/fx/spec.py",
     "src/mv_pipeline/song.py",
     "src/mv_pipeline/story/compiler.py"
@@ -748,7 +749,8 @@
     "src/mv_pipeline/fx/sequence_demo.py",
     "src/mv_pipeline/fx/sequence_new.py",
     "src/mv_pipeline/fx/sequence_spec.py",
-    "src/mv_pipeline/story/compiler.py"
+    "src/mv_pipeline/story/compiler.py",
+    "src/mv_pipeline/story/staging.py"
    ],
    "readers": [
     "src/mv_pipeline/fx/sequence_spec.py",
@@ -963,6 +965,87 @@
    "schemas": {},
    "writers": [
     "src/mv_pipeline/gate/vocals.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "gpu-job",
+   "role": "input",
+   "summary": "実際の GPU ジョブの契約（命令・入力・出力・上限）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/gpu_job/gpujob/contract.py"
+   ],
+   "readers": [
+    "tools/gpu_job/gpujob/contract.py"
+   ]
+  },
+  {
+   "name": "gpu-job-bundle",
+   "role": "data",
+   "summary": "契約の入力だけを写し、断片ごとに照合できるようにした束",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/gpu_job/gpujob/bundle.py"
+   ],
+   "readers": [
+    "tools/gpu_job/gpujob/bundle.py"
+   ]
+  },
+  {
+   "name": "gpu-job-receipt",
+   "role": "record",
+   "summary": "受け取った出力を照合した記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/gpu_job/gpujob/receive.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "gpu-job-result",
+   "role": "record",
+   "summary": "実行先で書く、命令の終わり方と出力の一覧",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/gpu_job/gpujob/agent.py"
+   ],
+   "readers": [
+    "tools/gpu_job/gpujob/receive.py"
+   ]
+  },
+  {
+   "name": "gpu-job-run",
+   "role": "response",
+   "summary": "GPU ジョブの run と recover の結果の要約",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/gpu_job/gpujob/driver.py"
    ],
    "readers": []
   },
@@ -1288,9 +1371,9 @@
    "role": "cache",
    "summary": "画像認識の返答の控え",
    "versions": [
-    "0.1"
+    "0.2"
    ],
-   "current": "0.1",
+   "current": "0.2",
    "key": "schema_version",
    "schemas": {},
    "writers": [
@@ -3876,6 +3959,24 @@
    "readers": []
   },
   {
+   "name": "orpheus-edits",
+   "role": "state",
+   "summary": "ワークベンチで残した編集の版と下書き",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/workbench/edits.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/workbench/edits.py"
+   ],
+   "note": "版の番号・自動か手動か・SHA-256 を持つ。元のファイルは変えない"
+  },
+  {
    "name": "orpheus-evaluations",
    "role": "data",
    "summary": "評価の記録（evaluations.json）",
@@ -4434,6 +4535,21 @@
    "readers": []
   },
   {
+   "name": "story-harmony",
+   "role": "report",
+   "summary": "和音・転調・区間名の候補（推定）",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/harmony.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "story-kanji",
    "role": "data",
    "summary": "歌詞の漢字の直しの提案",
@@ -4449,6 +4565,56 @@
    "readers": [
     "src/mv_pipeline/story/kanji.py"
    ]
+  },
+  {
+   "name": "story-ledger",
+   "role": "data",
+   "summary": "絵コンテの原典の台帳（形式 2。差分と控え点）",
+   "versions": [
+    "0.1",
+    "0.2"
+   ],
+   "current": "0.2",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/compact.py"
+   ],
+   "readers": [
+    "src/mv_pipeline/story/compact.py"
+   ],
+   "reads_older": false,
+   "note": "0.1 は、形式 1 の台帳から mv story migrate で移したときの、元の台帳の印。形式 1 の台帳は印のファイルを持たず、今も読める"
+  },
+  {
+   "name": "story-ledger-check",
+   "role": "report",
+   "summary": "台帳の履歴と保管素材を照合した結果",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/compact.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "story-merge",
+   "role": "data",
+   "summary": "台帳の合流で、衝突した欄を人が選ぶ表",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema",
+   "schemas": {},
+   "writers": [
+    "src/mv_pipeline/story/merge.py"
+   ],
+   "readers": []
   },
   {
    "name": "story-music",

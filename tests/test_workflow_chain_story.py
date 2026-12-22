@@ -5,11 +5,11 @@ from test_workflow_chain import sound
 
 pytest.importorskip("cv2")
 
-from mv_pipeline import deliver, workflow, workflow_chain  # noqa: E402
-from mv_pipeline.fx import draft, sequence_render  # noqa: E402
-from mv_pipeline.io import atomic_json, read_json  # noqa: E402
-from mv_pipeline.story.common import load  # noqa: E402
-from mv_pipeline.story.compiler import compile_board  # noqa: E402
+from mv_pipeline import deliver, workflow, workflow_chain
+from mv_pipeline.fx import draft, sequence_render
+from mv_pipeline.io import atomic_json, read_json
+from mv_pipeline.story.common import load
+from mv_pipeline.story.compiler import compile_board
 
 pytest_plugins = ("test_story", "test_fx_draft")
 

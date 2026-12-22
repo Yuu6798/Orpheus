@@ -7,54 +7,20 @@ import を静的にたどり（関数の中の import も含む）、届いた .
     drawing("timeline")   → 16 進 64 桁。種類は KINDS（render・timeline・overlay・dance・dance-passes・clips）
 
 manifest の engine.fingerprint（記録用。どの版の fx で描いたか）は fx.fingerprint() のまま。
-NEUTRAL は画素を決めない共通の入出力（JSON・ロック・子プロセス）で、数えない。数えないものを増やすときは、画素に関わらないことを確かめる。
+NEUTRAL は画素を決めない共通の入出力（JSON・ロック・子プロセス・run の記録）で、数えない（区間の描き方と key の作り方は数える）。数えないものを増やすときは、画素に関わらないことを確かめる。
 """
 import ast
 import hashlib
 from functools import lru_cache
 from pathlib import Path
 
+from ..import_reach import imports, module_file
+
 ROOT = Path(__file__).resolve().parents[1]           # src/mv_pipeline
-PACKAGE = "mv_pipeline"
-KINDS = {"render": ("fx.render", "encode"), "timeline": ("fx.sequence_render", "fx.render", "encode"),
-         "overlay": ("fx.overlay", "encode"), "dance": ("dance.compose", "dance.hooks", "encode"),
+KINDS = {"render": ("fx.render", "fx.render_segments", "fx.outputs", "encode"), "timeline": ("fx.sequence_render", "fx.render", "encode"),
+         "overlay": ("fx.overlay", "encode"), "dance": ("dance.compose", "dance.hooks", "dance.segments", "fx.outputs", "encode"),
          "dance-passes": ("dance.passes", "dance.finish_frames", "encode"), "clips": ("fx.clipprep", "encode")}
-NEUTRAL = frozenset({"io", "process", "windows_job", "runner", "validate", "fx.runs", "fx.outputs", "fx.segments", "fx.codeprint",
-                     "fx.sequence_segments", "fx.render_segments", "fx.overlay_segments", "dance.segments", "dance.runs"})
-
-
-def _file(name):
-    base = ROOT.joinpath(*name.split(".")) if name else ROOT
-    if (base / "__init__.py").is_file():
-        return base / "__init__.py"
-    path = base.with_suffix(".py")
-    return path if path.is_file() else None
-
-
-def _imports(name, tree, is_package):
-    """name（パッケージの中の名前。例 fx.render）が import する、同じパッケージの中の名前。"""
-    parts = name.split(".") if name else []
-    here = parts if is_package else parts[:-1]
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for item in node.names:
-                if item.name.startswith(PACKAGE + "."):
-                    yield item.name[len(PACKAGE) + 1:]
-        elif isinstance(node, ast.ImportFrom):
-            if node.level:
-                base = here[:len(here) - (node.level - 1)]
-            elif node.module and (node.module == PACKAGE or node.module.startswith(PACKAGE + ".")):
-                base = []
-            else:
-                continue
-            module = node.module or ""
-            if not node.level:
-                module = module[len(PACKAGE):].lstrip(".")
-            base = base + (module.split(".") if module else [])
-            if base:
-                yield ".".join(base)
-            for item in node.names:
-                yield ".".join([*base, item.name])
+NEUTRAL = frozenset({"io", "process", "windows_job", "runner", "validate", "fx.runs", "fx.codeprint", "dance.runs"})
 
 
 @lru_cache(maxsize=None)
@@ -70,7 +36,7 @@ def files(entries, neutral=NEUTRAL):
         if name in seen or name in neutral:
             continue
         seen.add(name)
-        path = _file(name)
+        path = module_file(ROOT, name)
         if path is None:
             continue            # モジュールでなく属性の名前
         tree = _read(path)
@@ -81,7 +47,7 @@ def files(entries, neutral=NEUTRAL):
                 if "/" not in node.value and "\\" not in node.value and beside.is_file():
                     out.add(beside)
         if path.name != "__init__.py":        # パッケージの入口は、そこから先（説明や再輸出）をたどらない
-            stack.extend(_imports(name, tree, False))
+            stack.extend(imports(tree, name, False)[0])
     return sorted(out)
 
 

@@ -168,6 +168,13 @@ def validate(data):
                             "（コマごとに伸ばし方が変わると深度がちらつくため）")
     if "video" in assets and assets.get("background"):
         warnings.append("assets.background（1 枚の背景の板）を動画の下地と一緒に使うと、穴の中だけ動かない絵になります")
+    base = assets.get("video")
+    if base is not None and (base["speed"] != 1 or base["fps"] is not None or base["loop"]):
+        loose = [name for name, item in [*((f"mask {n!r}", m) for n, m in masks.items()), ("depth", depth)]
+                 if item is not None and "video" in item and item["fps"] is None]
+        if loose:
+            warnings.append(f"assets.video の speed・fps・loop は、動画の {loose} には効きません（それぞれの動画の fps のまま進みます）。"
+                            "同じ動画から作ったものなら、その fps に「元の fps × speed」を書いてください（loop は、繰り返した長さの素材にします）")
     for item in layers["planes"]:
         matte = item.get("matte")
         if matte and matte["mask"] not in masks:

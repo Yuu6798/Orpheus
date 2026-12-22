@@ -24,7 +24,7 @@ from PIL import Image, ImageDraw, ImageFont
 from ..fx import timeline
 from ..fx.color import color_to_linear
 from ..io import PipelineError
-from ..typesetting import break_lines, require_script
+from ..typesetting import break_lines, require_script, script_problem
 
 BASE_WIDTH = 1080.0   # size_px・stroke_px・rise_px・radius_px・MIN_FONT_PX は幅 1080 の画面での値
 MIN_FONT_PX = 8
@@ -303,7 +303,9 @@ def layout(item, style, fonts, resolve, size):
     stroke = int(round(style["stroke_px"] * scale))
     x0, y0, x1, y1 = style["box"]
     box = (x0 * width, y0 * height, x1 * width, y1 * height)
-    require_script(item["text"], f"歌詞 {item['text']!r}", whole_line=not item["words"])
+    # 語は語ごとに 1 回で描くので、左から右の文字なら raqm でつながる。右から左の語の並べ替えはしない
+    whole = not item["words"] or "右から左" not in (script_problem(item["text"]) or "")
+    require_script(item["text"], f"歌詞 {item['text']!r}", whole_line=whole)
     if style["wrap"]:
         item = _wrapped(item, style, fonts, resolve, style["size_px"] * scale, box[2] - box[0], box[3] - box[1], stroke,
                         MIN_FONT_PX * scale)

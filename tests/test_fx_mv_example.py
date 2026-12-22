@@ -5,8 +5,8 @@ import pytest
 
 pytest.importorskip("cv2")
 
-from mv_pipeline import workflow  # noqa: E402
-from mv_pipeline.io import REPO, PipelineError, atomic_json, read_json  # noqa: E402
+from mv_pipeline import workflow
+from mv_pipeline.io import REPO, PipelineError, atomic_json, read_json
 
 
 @pytest.fixture

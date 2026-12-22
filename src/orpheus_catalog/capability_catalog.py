@@ -46,6 +46,7 @@ _DECLARED: dict[tuple[str, ...], _impl._Runtime] = {
                        "external_process_note": "ローカルで動画を復号する"},
     ("mora-draft",): _OTHER_AUDIO,
     ("cue-editor",): _OTHER_AUDIO,
+    ("features",): {},
     **{("archive", action): {} for action in ("plan", "pack", "list", "restore", "verify")},
     **{("archive", action): {"network": "opt-in",
                             "network_note": "Google Drive の同期フォルダーへの明示的な書き出し、または --live での照会"}
@@ -82,6 +83,10 @@ _DECLARED: dict[tuple[str, ...], _impl._Runtime] = {
                 "external_process_note": "合成素材の音源を正規化してprojectを初期化する"},
     ("cue-movie",): {"external_process": "always", "tools": ["ffmpeg"],
                      "external_process_note": "ローカルで背景と台本を重ねて試写を書き出し、映像と音声を確認する"},
+    ("song-clip",): {"external_process": "always", "tools": ["ffmpeg"], "external_process_note": "ローカルで前の試写の背景を読み、指定した区間を書き出す"},
+    ("workbench",): {"network": "environment-dependent", "external_process": "always", "tools": ["browser", "loopback", "ffmpeg"],
+                     "network_note": "待ち受けるのは 127.0.0.1 だけで、外へ送る命令は画面に出さない。画面から layer render を動かし、管理ブラウザーが未取得のときだけ取得し得る",
+                     "external_process_note": "既定のブラウザーを開き（--no-open で省略）、選んだ命令と短い試写を子プロセスで動かす"},
     ("song",): {"external_process": "always", "tools": ["ffmpeg"],
                 "external_process_note": "ローカルで音源を正規化し、動画の書き出しと再検査をする"},
     ("render",): {"network": "environment-dependent", "external_process": "always",

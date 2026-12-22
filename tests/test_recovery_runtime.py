@@ -182,6 +182,9 @@ builtins.__import__ = without_cv2
 from mv_pipeline.cli import main
 raise SystemExit(main(['--response-json', 'fx', 'quick', 'image.png', 'out']))
 """
+    if environment in {"managed", "project_override"}:
+        # The tests may run from a shared environment outside this checkout.
+        code = f"import sys\nsys.prefix = {str(REPO / '.venv')!r}\n" + code
     env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(REPO / "src"), *site.getsitepackages()])}
     env.pop("UV_PROJECT_ENVIRONMENT", None)
     env.pop("UV_PROJECT", None)

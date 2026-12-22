@@ -17,7 +17,7 @@
 - 動く既存ツールを優先する。3D は段ごとに `model3d ops` の一覧を取り直して読み、使わない部品は理由を記録する。
 - contracts/ の入出力契約を無断変更しない。
 - 推定を実測扱いしない。合成素材のテストと実曲の評価を区別する。
-- 歌詞付き MV の本制作 / 音楽に合わせるダンス編集は `mv workflow plan` で用途と必要工程を確認する。要点は `--brief`、確認結果の全文も残すには `check --out DIR --brief`。制作後は同じ入力の `mv workflow check` を実行し、未実施・未確認を完了扱いにしない。意図した省略は理由付きで記録し、検査の失敗や作品採用と混同しない（`docs/workflow.md`）。fx の歌詞付き Shorts も、全尺・原寸の背景と欠番なしの無変形透過 PNG → overlay → deliver の範囲は `--purpose fx-timeline` を使う（2026-12-07、ユーザーの委任に基づき縦の合成素材で完了を確認して例外を解除）。旧来の overlay style・拡縮・時刻移動を残す経路は未対応なので、レシピの確認と未確認事項を報告する。作品採用や任意の外部レンダラーまで完了とみなさない。
+- 歌詞付き MV の本制作 / 音楽に合わせるダンス編集は `mv workflow plan` で用途と必要工程を確認する。要点は `--brief`、確認結果の全文も残すには `check --out DIR --brief`。制作後は同じ入力の `mv workflow check` を実行し、未実施・未確認を完了扱いにしない。意図した省略は理由付きで記録し、検査の失敗や作品採用と混同しない（`docs/workflow.md`）。fx の歌詞付き Shorts も、全尺・原寸の背景と欠番なしの無変形透過 PNG → overlay → deliver の範囲は `--purpose fx-timeline` を使う（2026-12-07、ユーザーの委任に基づき縦の合成素材で完了を確認して例外を解除）。overlay で足す影・縁・光・板と一定の不透明度は対象に入る（飾りの見え方は測らない）。拡縮・移動・時刻の変更・フェードを overlay でする経路は未対応なので、レシピの確認と未確認事項を報告する。作品採用や任意の外部レンダラーまで完了とみなさない。
 - fx / dance に無い描き方を自前のスクリプトで書く前に `docs/external-renderer.md` を読む（既にある部品の表と色の罠。書き出しは `mv_pipeline.encode.write_video`）。
 - 作品を作り終えたら、知見の持ち帰りは `docs/after-production.md` の流れ（洗い出し → ユーザーの判断 → 引き継ぎ書と制作後記 → 凍結 → 小さな PR）で進める。
 - 制作を採点器開発で止めない。
@@ -27,7 +27,7 @@
 
 ## 検証・依存
 
-- 変更は PR 前に `uv run pytest` / `pnpm typecheck` / `pnpm test` を通す。fx のテストは `uv sync --locked --extra analysis --extra fx` の環境が前提（fx extra が無いと cv2 を使うテストは黙って skip されて緑になる）。描画に触れたら `mv demo → render → verify` も、fx に触れたら `mv fx demo → fx render`（`technical_pass` を確認）も実行する。CI も同じ 3 点 + 合成素材の実描画 + fx の smoke + `pip-audit` を回す。
+- 変更は PR 前に `uv run pytest` / `pnpm typecheck` / `pnpm test` を通す。テストは `uv sync --locked --extra analysis --extra fx --extra model3d --extra japanese` の環境が前提（足りない extra のテストは skip される。最後の「未検証あり」と skip の一覧を見る）。描画に触れたら `mv demo → render → verify` も、fx に触れたら `mv fx demo → fx render`（`technical_pass` を確認）も実行する。CI も同じ 3 点 + 合成素材の実描画 + fx の smoke + `pip-audit` を回す。
 - 依存は `uv.lock` / `pnpm-lock.yaml` で固定し、直接依存は exact pin。依存を変えたら lock も同じ PR で更新する。
 - uv は 0.13.5 以上（GHSA-hq85-5cpj-mr62。`pyproject.toml` の `required-version` と CI の `UV_VERSION` を揃える）。
 - GitHub Actions は commit SHA 固定＋版コメント。更新は Dependabot（cooldown 7 日）に任せる。

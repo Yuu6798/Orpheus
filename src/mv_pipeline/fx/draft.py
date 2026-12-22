@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import cv2
 import numpy as np
@@ -53,7 +53,7 @@ def _plate(cut, expected, frame_idx=None):
 
     if getattr(cut, "kind", "image") == "video":
         class _Plan:
-            inputs = {cut.image: expected}
+            inputs: ClassVar[dict] = {cut.image: expected}
 
         bank = MediaBank(_Plan())
         try:

@@ -130,6 +130,8 @@ def prepare(spec, scale=1.0, size=None):
     pivot, pivot_from = resolve_pivot(data["camera"]["pivot"], assets)
     path = camera.CameraPath(data["camera"], data["duration_s"], size, assets.box, pivot, plate=assets.plate_size)
     warnings = list(spec.warnings) + list(assets.warnings)
+    if changing is not None:
+        warnings += changing.notes(data["duration_s"])
     bounds = path.out_of_bounds()
     if bounds:
         warnings.append(bounds)

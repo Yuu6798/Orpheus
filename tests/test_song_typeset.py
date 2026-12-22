@@ -40,6 +40,12 @@ def test_ruby_rules_prefer_the_line_and_the_longer_base():
     assert song_typeset.ruby_marks("空", rules, 2) == ((0, 1, "くう"),)
 
 
+def test_ruby_rules_that_fit_no_line_are_named_and_letters_stay_whole():
+    rules = [["空", "そら"], ["空", "くう", 2], ["海", "うみ"]]
+    assert song_typeset.unused_rules(["大空", "声"], rules) == rules[1:]
+    assert song_typeset.ruby_marks("か\u3099か", [["か", "k"]], 1) == ((2, 3, "k"),)      # 「が」の濁点だけを残さない
+
+
 def test_ruby_is_above_and_moves_with_its_base():
     pixels, placed = arrange("Paper moon", rules=[["moon", "lu"]], ruby=True)
     base = [p for p in placed if p.scale == 1]
@@ -79,6 +85,25 @@ def test_letter_times_follow_the_words():
         song_typeset.letter_spans("ab", [{"text": "x", "start_s": 0}], 0, 1, {})
 
 
+def test_a_word_without_a_length_is_drawn():
+    options = {"words": True}
+    row = {**line("ab"), "words": [{"text": "a", "start_s": .5, "end_s": .5}, {"text": "b", "start_s": .5, "end_s": .9}]}
+    sample = song_frames._set_line(row, ImageFont.load_default(size=192), (640, 360), 12, "still", "lower", None, options)
+    assert [(glyph.index, color == song_frames.ACCENT) for glyph, color, _ in sample(.25)] == [(0, False), (1, False)]
+    assert [(glyph.index, color == song_frames.ACCENT) for glyph, color, sung in sample(.6) if sung == 1] == [(0, True), (1, False)]
+
+
+def test_a_word_without_length_changes_colour_at_once(tmp_path):
+    words = [{"text": "one ", "start_s": .5, "end_s": .5}, {"text": "two", "start_s": .5, "end_s": 1}]
+    props = {"width": 320, "height": 180, "fps": 12, "duration_frames": 18, "lines": [
+        line("one two", start_frame=0, end_frame=18, words=words)]}
+    draw, _ = song_frames.compose(props, motion="still")
+    draw(tmp_path / "f")
+    warm = [(lambda f: ((f[..., 3] > 200) & (f[..., 0] - f[..., 2] > 60)).any(0).sum())(
+        np.asarray(Image.open(tmp_path / f"f/{i:06d}.png")).astype(int)) for i in (3, 7, 13)]
+    assert warm[0] == 0 < warm[1] < warm[2]
+
+
 def test_combining_marks_stay_on_their_letter():
     _, placed = song_frames._arrange(line("e\u0301a"), ImageFont.load_default(size=192), (640, 360), "lower")
     assert len(placed) == 2
@@ -96,6 +121,7 @@ def test_karaoke_ruby_harmony_and_revision(tmp_path, capsys):
     reply = invoke(capsys, first, *args, "--lyrics", lyrics, "--karaoke", "--ruby", ruby, "--harmony-lyrics", second)
     assert reply["ok"], reply["error"]["message"]
     result = reply["result"]
+    assert "notes" not in result["timing"] and "notes" not in result["harmony"]
     assert result["technical_pass"] and result["harmony"]["lines"] == 1 and result["settings"]["karaoke"]
     frames = [np.asarray(Image.open(first / f"frames/{i:06d}.png")).astype(int) for i in (4, 10, 16)]
     warm = [((f[..., 3] > 200) & (f[..., 0] - f[..., 2] > 60)).any(0) for f in frames]

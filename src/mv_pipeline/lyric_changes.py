@@ -8,12 +8,14 @@ import difflib
 import math
 import re
 import shutil
+import sys
 from collections import Counter
 
 from . import validate
 from .io import atomic_json, input_error, read_json, sha256
 from .runner import Runner, run_id
 
+REPORT = "work/lyrics-update.json"
 SEEN = "work/storyboard.analysis.json"          # 絵コンテを取り込んだときの解析結果（付け替えで変わった所を示すため）
 
 
@@ -22,18 +24,41 @@ def _row(key, text):
             "timing_source": "unknown", "review_status": "unreviewed", "confidence": None}
 
 
-def _new_ids(reserved):
-    """今までに使っていない lyric-NNN。消した行の番号も、手直しや絵コンテが指しているかもしれないので使い回さない。"""
-    number = max((int(m[1]) for key in reserved if (m := re.fullmatch(r"lyric-(\d+)", key))), default=0)
+def _new_ids(rows, last):
+    """今までに使っていない lyric-NNN。"""
+    number = max((int(m[1]) for row in rows if (m := re.fullmatch(r"lyric-([0-9]+)", row["id"]))), default=0)
+    number = max(number, last)
     while True:
         number += 1
         yield f"lyric-{number:03d}"
 
 
-def match(rows, texts, reserved=()):
-    """(新しい行, 照合の記録)。本文が同じ行はそのまま、同じ数の行が書き換わった所は ID だけ、ほかは新しい ID にする。"""
+def last_number(root):
+    """このプロジェクトで今までに使った lyric-NNN の最大の番号。
+
+    消した行の番号を新しい行に使うと、前の行を指していた絵コンテや手直しが、黙って無関係な行を指す。前回の更新の記録があれば
+    それと今の JSON から決める。記録の無い古いプロジェクトでは、残っている記録を全部見て大きい側に決める（番号は飛んでもよい）。
+    """
+    path = root / REPORT
+    record = read_json(path) if path.is_file() else {}
+    known = record.get("last_number") if isinstance(record, dict) else None
+    known = known if type(known) is int and known >= 0 else None
+    patterns = ["*.json", "edits/timings.json", "work/analysis.raw.json"]
+    if known is None:
+        patterns += ["edits/*.json", "work/*.json", "work/brief/*.json", "runs/*/*.json"]
+    # 形式ごとに読まず、文字として探す。壊れた古い記録からも番号は拾える
+    numbers = [int(m) for pattern in patterns for file in root.glob(pattern)
+               for m in re.findall(rb"\blyric-([0-9]{1,9})\b", file.read_bytes())]
+    if known is None:
+        # 以前の版は行の番号をそのまま ID にしていたので、前の歌詞の行数までは使った番号とみなす
+        numbers += [sum(1 for line in file.read_bytes().splitlines() if line.strip()) for file in root.glob("edits/lyrics-*.txt")]
+    return max([known or 0, *numbers])
+
+
+def match(rows, texts, last=0):
+    """(新しい行, 照合の記録)。本文が同じ行はそのまま、同じ数の行が書き換わった所は ID だけ、ほかは last より後の新しい ID にする。"""
     before = [row["text"] for row in rows]
-    ids = _new_ids({row["id"] for row in rows} | set(reserved))
+    ids = _new_ids(rows, last)
     out, kept, rewritten, added, removed = [], [], [], [], []
     for kind, a, b, c, d in difflib.SequenceMatcher(None, before, texts, autojunk=False).get_opcodes():
         if kind == "equal":
@@ -52,16 +77,16 @@ def match(rows, texts, reserved=()):
     return copy.deepcopy(out), {"kept": kept, "rewritten": rewritten, "added": added, "removed": removed, "check_repeats": check}
 
 
-def scenes_using(root, lyric_ids):
-    """現在の絵コンテで、これらの歌詞を指しているシーン {シーンの ID: [歌詞の ID]}。絵コンテが無い・読めないなら空。"""
+def scenes_to_review(root, rows, changed):
+    """現在の絵コンテで、変わった歌詞か、もう無い歌詞を指しているシーン {シーンの ID: [歌詞の ID]}。絵コンテが無ければ空。"""
     path = root / "storyboard.json"
     if not path.is_file():
         return {}
     data = read_json(path)
-    wanted = set(lyric_ids)
+    changed, present = set(changed), {row["id"] for row in rows}
     scenes = data.get("scenes", []) if isinstance(data, dict) else []
     return {scene["id"]: hit for scene in scenes
-            if isinstance(scene, dict) and (hit := [key for key in scene.get("lyric_ids", []) if key in wanted])}
+            if isinstance(scene, dict) and (hit := [key for key in scene.get("lyric_ids", []) if key in changed or key not in present])}
 
 
 def _differences(before, after):
@@ -97,10 +122,11 @@ def rebase_storyboard(root, drop_missing=False):
         scene["lyric_ids"] = [key for key in scene["lyric_ids"] if key in present]
     digest = sha256(analysis_path)
     seen = root / SEEN
-    before = read_json(seen) if seen.is_file() and sha256(seen) == data["analysis_sha256"] else None
+    before = (a if digest == data["analysis_sha256"] else
+              read_json(seen) if seen.is_file() and sha256(seen) == data["analysis_sha256"] else None)
     updated["analysis_sha256"] = digest
     validate.storyboard(updated, a, digest, path=path)
-    result = {"status": "unchanged" if updated == data else "rebased", "dropped": missing, "review_scenes": [],
+    result = {"status": "unchanged" if updated == data else "rebased", "dropped": missing, "review_scenes": None,
               "changed": None, "lyrics_changed": None, "lyrics_added": None, "backup": None}
     if before is not None:
         result["changed"], changed, result["lyrics_added"] = _differences(before, a)
@@ -111,6 +137,8 @@ def rebase_storyboard(root, drop_missing=False):
                                    if scene["id"] in missing or set(scene["lyric_ids"]) & set(changed)
                                    or any(math.floor(row["start_s"] * fps) < scene["end_frame"]
                                           and row["end_s"] * fps > scene["start_frame"] for row in moved)]
+    else:
+        print("絵コンテを作ったときの解析結果が残っていないので、変わった所を示せません。すべてのシーンの歌詞を見直してください。", file=sys.stderr)
     if updated == data:
         return result
     runner = Runner(root)
@@ -126,7 +154,13 @@ def rebase_storyboard(root, drop_missing=False):
 
 
 def remember(root):
-    """絵コンテを合わせた時点の解析結果を残す（bytes のまま。sha256 で storyboard.json と結び付く）。"""
+    """今の解析結果が絵コンテと結び付いていれば残す（bytes のまま。sha256 で storyboard.json と結び付く）。解析結果を書き換える前にも呼ぶ。"""
     target = root / SEEN
+    path, current = root / "storyboard.json", root / "analysis.json"
+    if not path.is_file() or not current.is_file():
+        return
+    data = read_json(path)
+    if not isinstance(data, dict) or data.get("analysis_sha256") != sha256(current):
+        return
     target.parent.mkdir(exist_ok=True)
-    shutil.copy2(root / "analysis.json", target)
+    shutil.copy2(current, target)

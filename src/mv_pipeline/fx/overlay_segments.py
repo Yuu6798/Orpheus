@@ -1,12 +1,11 @@
 """mv overlay を区間で描くときの描き手と key（segments.py が使う）。連番のレイヤーは、その区間で使うコマの sha256 だけが key に入るので、
 差し替えたコマを含む区間だけを描き直す。動画のレイヤーと土台の動画は全体の sha256 が入る。"""
+
 from . import overlay
 from .segments import key_of, split
 
 
 class Source:
-    warnings: list = []
-
     def __init__(self, base, layers, n_frames):
         self.base, self.layers, self.total = base, layers, n_frames
         self.stream, self.next = None, None
@@ -17,6 +16,9 @@ class Source:
             self.stream = overlay.frames(self.base, self.layers, self.total, first=i)
         self.next = i + 1
         return next(self.stream)
+
+    def notes(self, first, last):
+        return []
 
     def extra(self, i):
         return None

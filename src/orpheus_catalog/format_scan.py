@@ -43,11 +43,11 @@ def _constants(tree: ast.Module, known: dict[str, set[str]] | None = None) -> di
                 if names:
                     found[target.id] = names
                 if isinstance(node.value, ast.Dict):        # SCHEMAS["mesh"] のように、鍵で引く表
-                    for key, value in zip(node.value.keys, node.value.values):
+                    for key, value in zip(node.value.keys, node.value.values, strict=True):
                         if isinstance(key, ast.Constant) and isinstance(key.value, str) and _names(value, found, {}):
                             found[f"{target.id}[{key.value}]"] = _names(value, found, {})
             elif isinstance(target, ast.Tuple) and isinstance(node, ast.Assign) and isinstance(node.value, ast.Tuple):
-                for item, value in zip(target.elts, node.value.elts):
+                for item, value in zip(target.elts, node.value.elts, strict=False):
                     if isinstance(item, ast.Name) and _names(value, found, {}):
                         found[item.id] = _names(value, found, {})
     return found
@@ -133,7 +133,7 @@ def _inline_schemas(tree: ast.Module, names: dict[str, set[str]]):
 
 def _pairs(node):
     if isinstance(node, ast.Dict):
-        for key, value in zip(node.keys, node.values):
+        for key, value in zip(node.keys, node.values, strict=True):
             if isinstance(key, ast.Constant):
                 yield key.value, value
 
@@ -172,7 +172,7 @@ def scan(root: str | Path) -> dict[str, dict[str, set[str]]]:
             if isinstance(node, ast.Constant):
                 add(_names(node, {}, {}), "files", where)
             elif isinstance(node, ast.Dict):
-                for key, value in zip(node.keys, node.values):
+                for key, value in zip(node.keys, node.values, strict=True):
                     if isinstance(key, ast.Constant) and key.value in KEYS:
                         names = _names(value, local, modules)
                         add(names, "writers", where)

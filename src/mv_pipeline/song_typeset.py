@@ -43,15 +43,23 @@ def ruby_rules(path):
 
 def ruby_marks(text, rules, number):
     """長い親文字を先に当て、重なる所には付けない。行番号のある指定を優先する。"""
-    marks = []
+    marks, seams = [], {0}
+    for letter in graphemes(text):
+        seams.add(max(seams) + len(letter))
     mine = [rule for rule in rules if len(rule) == 2 or rule[2] == number]
     for base, reading, *_ in sorted(mine, key=lambda rule: (len(rule) == 2, -len(rule[0]))):
         position = 0
         while (at := text.find(base, position)) >= 0:
             position = at + len(base)
-            if all(position <= a or b <= at for a, b, _ in marks):
+            if {at, position} <= seams and all(position <= a or b <= at for a, b, _ in marks):      # 濁点だけを切り離さない
                 marks.append((at, position, reading))
     return tuple(sorted(marks))
+
+
+def unused_rules(texts, rules):
+    """どの行にも親文字が無い指定。"""
+    return [rule for rule in rules if not any(
+        rule[0] in text for number, text in enumerate(texts, 1) if len(rule) == 2 or rule[2] == number)]
 
 
 def units(text, options):

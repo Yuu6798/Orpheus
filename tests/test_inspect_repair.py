@@ -103,6 +103,9 @@ def test_given_frames_and_an_external_program_fill_the_segment(work, tmp_path):
     assert np.abs(middle - (ends[a - 1] * (1 - share) + ends[b] * share)).mean() < 3
     with pytest.raises(PipelineError, match="--allow-send"):
         repair.run(work / "inspect_report", work / "sent", program=_adapter(tmp_path, sends=True), sets=[f"{long['id']}=program"], apply=True)
+    Image.new("RGB", (64, 96), (0, 0, 200)).save(work / "sheet.png")                                  # 検品した後に差し替えた設定画は渡さない
+    with pytest.raises(PipelineError, match="設定画 sheet.png"):
+        repair.run(work / "inspect_report", program=program, sets=[f"{long['id']}=program"])
 
 
 def test_bad_choices_and_a_changed_source_stop_before_writing(work):
@@ -117,14 +120,14 @@ def test_bad_choices_and_a_changed_source_stop_before_writing(work):
         repair.run(work / "inspect_report")
 
 
-def _plan(root, frames, actions, fps, segments=None):
+def _plan(root, frames, actions, fps, segments=None, events=()):
     """手で書いた、1 本のクリップの計画と報告。"""
     (root / "report").mkdir()
     atomic_json(root / "inspect.json", {"schema_version": "inspect/0.1", "clips": [{"path": "a.mp4"}]})
     clip = {"id": "a", "path": "a.mp4", "sha256": sha256(root / "a.mp4"), "kind": "video", "size": [64, 48], "fps": fps, "frames_total": frames}
     atomic_json(root / "report" / "inspect_report.json", {"config": str(root / "inspect.json"), "config_sha256": sha256(root / "inspect.json"), "clips": [clip],
-                                                          "events": [], "run": {"inputs": [{"role": "clip", "id": "a", "path": "a.mp4", "sha256": clip["sha256"]}]}})
-    atomic_json(root / "report" / "fix_plan.json", {"schema_version": "inspect-fix-plan/0.1", "segments": [
+                                                          "events": list(events), "run": {"inputs": [{"role": "clip", "id": "a", "path": "a.mp4", "sha256": clip["sha256"]}]}})
+    atomic_json(root / "report" / "fix_plan.json", {"schema_version": "inspect-fix-plan/0.1", "segments": segments or [
         {"id": "R01", "clip": "a", "source_frames": [0, frames], "event_frames": [0, frames], "events": [], "anchors": {"before": None, "after": None}, "actions": actions}]})
     return root / "report"
 
@@ -196,3 +199,79 @@ def test_a_dance_spec_gets_a_copy_with_replaced_frames(tmp_path):
     assert read_json(done["config"]["path"])["dance_spec"] == "../spec.repaired.json"
     again, _ = run.run(done["config"]["path"], tmp_path / "again")
     assert not any(e["frames"][0] <= 24 < e["frames"][1] and e["frames"][1] - e["frames"][0] == 1 for e in again["events"])
+
+
+def _event(name, frames, category, check):
+    return {"id": name, "clip": "a", "frames": frames, "category": category, "label": check, "evidence": "measured",
+            "signals": [{"check": check, "category": category, "kind": "pair" if frames[1] - frames[0] <= 2 else "segment", "frames": frames}]}
+
+
+def _planned(root, frames, events):
+    """出来事から、本物の計画の作り方（targets）で書いた計画と報告。"""
+    from mv_pipeline.inspection import targets
+    from mv_pipeline.inspection.config import THRESHOLDS
+
+    clip = {"id": "a", "rel": "a.mp4", "sha256": sha256(root / "a.mp4"), "fps": 24.0, "frames_total": frames, "inspected": [0, frames], "origin": None}
+    for event in events:
+        event["actions"] = targets.actions(event, clip, THRESHOLDS)
+    return _plan(root, frames, [], 24.0, targets.plan([clip], events, THRESHOLDS)["segments"], events)
+
+
+def _shown(path, count):
+    """書いた動画のコマごとに、いちばん近い元の絵の番号（_moving の番号）。"""
+    found = _frames(path, range(count))
+    return [min(range(count), key=lambda n: float(np.abs(found[i].astype(int) - _moving(n)).mean())) for i in range(count)]
+
+
+def test_hold_never_takes_its_picture_from_inside_another_event(tmp_path):
+    encode.write_video(tmp_path / "a.mp4", (_moving(n) for n in range(18)), (64, 48), 24, 8, 18)
+    plan = _planned(tmp_path, 18, [_event("a-F01", [6, 8], "shape", "area_pop"), _event("a-F02", [8, 15], "costume", "costume_drift")])
+    done = repair.run(plan, apply=True)
+    assert _shown(Path(done["out"]) / "a.mp4", 18) == [0, 1, 2, 3, 4, 5, 5, 5, *range(8, 18)]                 # 7 コマ目を、衣装の異常の中の 8 コマ目にしない
+    step = done["steps"][0]
+    assert step["method"] == "hold" and step["frames"] == [[6, 8]] and step["sides"] == {"6-8": (5, 15)} and step["events_left"] == ["a-F02"]
+
+
+def test_a_short_event_without_a_clean_frame_nearby_is_left_and_recorded(tmp_path):
+    encode.write_video(tmp_path / "a.mp4", (_moving(n) for n in range(18)), (64, 48), 24, 8, 18)
+    around = [_event("a-F01", [8, 9], "shape", "area_pop"), _event("a-F02", [0, 18], "costume", "costume_drift")]
+    plan = _planned(tmp_path, 18, around)
+    shown = repair.run(plan)
+    assert shown["steps"][0]["method"] == "none" and "きれいなコマ" in shown["steps"][0]["why"] and shown["not_done"] == ["R01"] and shown["changed"] == []
+    with pytest.raises(PipelineError, match="手当てがありません"):
+        repair.run(plan, apply=True)
+    with pytest.raises(PipelineError, match="きれいなコマ"):
+        repair.run(plan, sets=["R01=hold"])                                                                    # 名指しでも、異常の中のコマでは作らない
+    report = read_json(plan / "inspect_report.json")
+    report["events"][1]["frames"] = [1, 17]
+    atomic_json(plan / "inspect_report.json", report)
+    far = repair.run(plan)["steps"][0]
+    assert far["method"] == "none" and "離れて" in far["why"]                                                 # 遠いコマで自動では止め絵にしない
+    assert "片側" not in repair.brief(repair.run(plan, sets=["R01=blend"]))
+    report["events"][1]["frames"] = [1, 18]
+    atomic_json(plan / "inspect_report.json", report)
+    assert "片側" in repair.brief(repair.run(plan, sets=["R01=blend"]))                                       # 混ぜられず、前のコマを保つことを知らせる
+    report["events"][1]["frames"] = [1, 17]
+    atomic_json(plan / "inspect_report.json", report)
+    chosen = repair.run(plan, sets=["R01=hold"], apply=True)
+    assert chosen["steps"][0]["distance"] == 8 and _shown(Path(chosen["out"]) / "a.mp4", 18)[8] == 0
+    report["events"][1]["signals"][0]["check"] = "duplicate_cadence"                                          # 重複の周期だけの出来事は、絵はきれい
+    atomic_json(plan / "inspect_report.json", report)
+    assert repair.run(plan)["steps"][0]["sides"] == {"8-9": (7, 9)}
+
+
+def test_events_a_method_does_not_fix_are_listed(tmp_path):
+    encode.write_video(tmp_path / "a.mp4", (_moving(n) for n in range(18)), (64, 48), 24, 8, 18)
+    plan = _planned(tmp_path, 18, [_event("a-F01", [0, 4], "motion", "jitter"), _event("a-F02", [3, 5], "shape", "area_pop"), _event("a-F03", [9, 12], "shape", "fragment")])
+    step = repair.run(plan)["steps"][0]
+    assert step["frames"] == [[3, 5]] and step["events_left"] == ["a-F01", "a-F03"]                            # 一部のコマにだけ触れた出来事も、残るものに数える
+    trimmed = repair.run(plan, sets=["R01=trim"])["steps"][0]
+    assert trimmed["keep"] == [4, 18] and trimmed["events_left"] == ["a-F02", "a-F03"]
+    segments = read_json(plan / "fix_plan.json")
+    segments["segments"][0]["actions"].append({"kind": "decimate", "cycle": 3})
+    atomic_json(plan / "fix_plan.json", segments)
+    assert repair.run(plan)["steps"][0]["events_left"] == ["a-F01", "a-F02", "a-F03"]                          # 間引きは、重複の周期のほかを直さない
+    segments["segments"][0]["events"] = ["a-F09"]
+    atomic_json(plan / "fix_plan.json", segments)
+    with pytest.raises(PipelineError, match="報告に無い出来事"):
+        repair.run(plan)

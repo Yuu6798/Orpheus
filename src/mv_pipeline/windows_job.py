@@ -80,8 +80,9 @@ class Job:
             _kernel.CloseHandle(thread)
 
     def terminate(self):
-        return self.assigned and _kernel.TerminateJobObject(self.handle, 1)
+        return bool(self.assigned and self.handle and _kernel.TerminateJobObject(self.handle, 1))
 
     def close(self):
-        if self.handle:
-            _kernel.CloseHandle(self.handle)
+        handle, self.handle = self.handle, None      # 閉じた後の番号を、別の処理の中止に使わない
+        if handle:
+            _kernel.CloseHandle(handle)
