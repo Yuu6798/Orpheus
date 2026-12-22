@@ -74,6 +74,19 @@ def normalize(source, output, start, duration):
     return metadata
 
 
+def _plain_pcm_header(path):
+    """FFmpeg が書いた WAV の見出しの種別を、拡張形式から普通の PCM に直す。音のデータは変えない。
+
+    FFmpeg は 24 bit の PCM を拡張形式（0xFFFE）で書くが、Python 3.11 の wave はそれを読めない（3.12 から読める）。
+    """
+    with open(path, "r+b") as stream:
+        head = stream.read(60)
+        # 位置 20 が種別、44 からの 16 byte が中身の種類（先頭の 2 byte が 1 なら整数の PCM）
+        if head[12:16] == b"fmt " and head[20:22] == b"\xfe\xff" and head[44:46] == b"\x01\x00":
+            stream.seek(20)
+            stream.write(b"\x01\x00")
+
+
 @contextmanager
 def pcm_wav(path):
     """標準の wave で読める PCM の WAV のパス。MP3・FLAC・M4A などは、終わるまでの間だけ一時の WAV（24 bit）にする。
@@ -95,7 +108,11 @@ def pcm_wav(path):
         target = Path(folder) / "decoded.wav"
         done = run_captured([ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-i", str(path), "-map", "0:a:0", "-vn",
                              "-c:a", "pcm_s24le", "-f", "wav", str(target)])
-        yield target if done.returncode == 0 and target.is_file() else path
+        if done.returncode or not target.is_file():
+            yield path
+            return
+        _plain_pcm_header(target)
+        yield target
 
 
 def _seconds(value):
