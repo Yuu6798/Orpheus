@@ -15,15 +15,17 @@ r"""複数の `mv handoff request` パケットを Gemini Batch API（`generateC
 - **生返答の保全と伏せ字**: 各パケットの応答は解析前に `<packet>/response_raw.json` へ保存し、
   正常完了（`ok`）時は巨大な base64 本体・思考 signature を伏せた構造控えに置き換える。
 - **超解像とマスク指定編集**:
-  - `kind: "upscale"` は `scripts/image_gemini.py` で送る。本スクリプトは超解像の依頼を送信前に拒否する。
-  - ハードマスクを `annotations` で指定する編集も `scripts/image_gemini.py` を使う。本スクリプトで `edit` を送る場合は元絵・マスク・プロンプトを
-    `generateContent` のマルチモーダル入力として送り、回収後に必ず `mv handoff check --job --restore` で範囲外を復元して検査する。
-- **料金は書かない**: トークン数（`usage`）と経過秒数（`elapsed_s`）だけを記録する。
+  - `kind: "upscale"` は `imageConfig.task: "UPSCALE"` で送る（指示文なし・1K〜4K。`generateContent` の表に 8K は無い）。
+  - `edit` の既定（`--mask-mode text`）は、元絵・マスク・「白い所だけ編集する」という文を送る。`--mask-mode structured` は公式の
+    `imageMetadata.referenceType`（`BASE_IMAGE` / `MASK`）で役割を渡す。どちらも回収後に `mv handoff check --job --restore` で範囲外を戻して検査する。
+    （超解像と structured は公式の `generateContent` の形に合わせたもの。Batch での実 API の動作は未確認。）
+- **料金は書かない**: トークン数（`usage`）と経過秒数（`elapsed_s`）だけを記録する。上限と台帳は docs/external-api.md。
+- **送り直し**: Batch の作成は同じ要求でも別のジョブになるので、送信後に通信が切れたら送り直さない（429・503 だけ待って送り直す）。
 
     python scripts/image_gemini_batch.py submit --state batch_state.json --packet PKT1 --packet PKT2 --dry-run
     python scripts/image_gemini_batch.py submit --state batch_state.json --packet PKT1 --packet PKT2 --allow-send
     python scripts/image_gemini_batch.py status --state batch_state.json
-    python scripts/image_gemini_batch.py collect --state batch_state.json
+    python scripts/image_gemini_batch.py collect --state batch_state.json [--wait 3600]
     python scripts/image_gemini_batch.py cancel --state batch_state.json --allow-send
 """
 from __future__ import annotations
@@ -36,23 +38,36 @@ import json
 import os
 import re
 import shutil
-import struct
 import sys
 import tempfile
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
 from pathlib import Path
 
-API_HOST = "generativelanguage.googleapis.com"
-API_BASE = f"https://{API_HOST}/v1beta"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import external_api as ext  # noqa: E402
+import gemini_common as gc  # noqa: E402
+from gemini_batch_payload import (  # noqa: E402
+    MASK_MODES,
+    _extract_batch_state,
+    _extract_gc_images_and_text,
+    _extract_gc_usage,
+    _extract_inlined_response_list,
+    _packet_file,
+    _sum_usage,
+    build_generate_content_request,
+    build_inline_batch_payload,
+    build_jsonl_bytes,
+)
+from gemini_common import API_BASE, API_HOST, EXT_BY_MIME, is_allowed_api_url, redact_large_fields, sanitize_secret  # noqa: E402
+
 UPLOAD_BASE = f"https://{API_HOST}/upload/v1beta"
 DOWNLOAD_BASE = f"https://{API_HOST}/download/v1beta"
 
-DEFAULT_MODEL = "gemini-nano-banana-3"
+DEFAULT_MODEL = gc.DEFAULT_IMAGE_MODEL
 DEFAULT_TIMEOUT_S = 180.0
+DEFAULT_RETRIES = 2
 INLINE_MAX_BYTES = 18 * 1024 * 1024
+POLL_CAP_S = 60.0
 
 STATE_SCHEMA = "image-batch-state/0.1"
 RESULT_SCHEMA = "image-job-result/0.1"
@@ -69,80 +84,10 @@ TERMINAL_STATES = frozenset({
     "JOB_STATE_CANCELLED",
     "JOB_STATE_EXPIRED",
 })
-REFUSAL_REASONS = frozenset({
-    "SAFETY",
-    "PROHIBITED_CONTENT",
-    "IMAGE_SAFETY",
-    "IMAGE_PROHIBITED_CONTENT",
-    "BLOCKLIST",
-    "RECITATION",
-    "IMAGE_RECITATION",
-    "SPII",
-})
-AUTO_RATIO_2K_KINDS = frozenset({"layers", "cutout", "depth", "normal"})
-
-ASPECT_RATIOS = (
-    "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4",
-    "9:16", "16:9", "21:9", "1:4", "4:1", "1:8", "8:1",
-)
-_ASPECT_VALUES = tuple((label, int(label.split(":")[0]) / int(label.split(":")[1])) for label in ASPECT_RATIOS)
-
-MIME_BY_EXT = {
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".webp": "image/webp",
-}
-EXT_BY_MIME = {
-    "image/png": ".png",
-    "image/jpeg": ".jpg",
-    "image/webp": ".webp",
-}
-
-DEFAULT_PROMPTS = {
-    "layers": (
-        "Decompose this image into separate full-canvas registered PNG layers. "
-        "Layer 0 must be the clean inpainted background with foreground elements removed. "
-        "Subsequent layers must be individual foreground elements on transparent backgrounds aligned to the original canvas."
-    ),
-    "cutout": (
-        "Isolate the main subject from this image on a clean transparent background (RGBA PNG). "
-        "Preserve fine edges, hair, and details without altering colors or proportions of the subject."
-    ),
-    "depth": (
-        "Estimate a pixel-aligned monocular metric depth map of this image and output it as a lossless rainbow color-coded RGB PNG."
-    ),
-    "normal": (
-        "Estimate a pixel-aligned camera-space 3D surface normal map of this image and output it as a lossless RGB PNG "
-        "mapping surface normal XYZ components from [-1, 1] to [0, 255]."
-    ),
-}
-
 _RESOURCE_RE = re.compile(r"^(batches|files)/[A-Za-z0-9_.-]+$")
 _MODEL_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
-
-
-class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """3xx 転送を一切追わない（他ホストへ x-goog-api-key が持ち出されるのを防ぐ）。"""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-def is_allowed_api_url(url: str) -> bool:
-    """鍵付き通信を許可する URL か（https://generativelanguage.googleapis.com のみ。@ や \\ を含む URL は拒否）。"""
-    if not isinstance(url, str) or "@" in url or "\\" in url:
-        return False
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme != "https":
-        return False
-    if parsed.username is not None or parsed.password is not None:
-        return False
-    if (parsed.hostname or "").lower() != API_HOST:
-        return False
-    if parsed.port not in (None, 443):
-        return False
-    return True
+_api_error_message = gc.api_error_message
+_default_open = gc.default_open
 
 
 def validate_resource_name(name: str, expected_prefix: str) -> str:
@@ -159,141 +104,13 @@ def validate_model_name(model: str) -> str:
     return cleaned
 
 
-def closest_aspect_ratio(width: int, height: int) -> str:
-    ratio = width / max(1, height)
-    return min(_ASPECT_VALUES, key=lambda pair: abs(pair[1] - ratio))[0]
-
-
-def _png_size(raw: bytes) -> tuple[int, int] | None:
-    if len(raw) >= 24 and raw[:8] == b"\x89PNG\r\n\x1a\n" and raw[12:16] == b"IHDR":
-        w, h = struct.unpack(">II", raw[16:24])
-        return int(w), int(h)
-    return None
-
-
-def _jpeg_size(raw: bytes) -> tuple[int, int] | None:
-    if len(raw) < 4 or raw[:2] != b"\xff\xd8":
-        return None
-    pos = 2
-    while pos + 4 < len(raw):
-        if raw[pos] != 0xFF:
-            break
-        while pos < len(raw) and raw[pos] == 0xFF:
-            pos += 1
-        if pos >= len(raw):
-            break
-        marker = raw[pos]
-        pos += 1
-        if marker in (0xD8, 0xD9):
-            continue
-        if pos + 2 > len(raw):
-            break
-        seg_len = struct.unpack(">H", raw[pos:pos + 2])[0]
-        if marker in (0xC0, 0xC1, 0xC2, 0xC3) and pos + 7 <= len(raw):
-            h, w = struct.unpack(">HH", raw[pos + 3:pos + 7])
-            return int(w), int(h)
-        pos += seg_len
-    return None
-
-
-def _webp_size(raw: bytes) -> tuple[int, int] | None:
-    if raw[:4] != b"RIFF" or raw[8:12] != b"WEBP":
-        return None
-    chunk = raw[12:16]
-    if chunk == b"VP8X" and len(raw) >= 30:
-        return 1 + int.from_bytes(raw[24:27], "little"), 1 + int.from_bytes(raw[27:30], "little")
-    if chunk == b"VP8L" and len(raw) >= 25 and raw[20] == 0x2f:
-        packed = int.from_bytes(raw[21:25], "little")
-        return 1 + (packed & 0x3fff), 1 + ((packed >> 14) & 0x3fff)
-    if chunk == b"VP8 " and len(raw) >= 30 and raw[23:26] == b"\x9d\x01\x2a":
-        width, height = struct.unpack_from("<HH", raw, 26)
-        return width & 0x3fff, height & 0x3fff
-    return None
-
-
-def image_dimensions(raw: bytes, fallback: list[int] | None = None) -> list[int]:
-    size = _png_size(raw) or _jpeg_size(raw) or _webp_size(raw)
-    if size is not None:
-        return [size[0], size[1]]
-    if fallback and len(fallback) == 2:
-        return [int(fallback[0]), int(fallback[1])]
-    return [1, 1]
-
-
-def sanitize_secret(text: str, api_key: str) -> str:
-    if api_key and api_key in text:
-        return text.replace(api_key, "***")
-    return text
-
-
-def redact_large_fields(obj):
-    """再帰的に辞書内の巨大な base64 data / 思考 signature 文字列をプレースホルダへ置き換えた写しを返す。"""
-    if isinstance(obj, dict):
-        out = {}
-        for k, v in obj.items():
-            if k == "data" and isinstance(v, str) and len(v) > 64:
-                out[k] = f"<base64 {len(v)} chars>"
-            elif k in ("signature", "thoughtSignature", "thought_signature") and isinstance(v, str) and len(v) > 64:
-                out[k] = f"<signature {len(v)} chars>"
-            else:
-                out[k] = redact_large_fields(v)
-        return out
-    if isinstance(obj, list):
-        return [redact_large_fields(x) for x in obj]
-    return obj
-
-
 def _utc_now() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _default_open(req: urllib.request.Request, timeout: float):
-    opener = urllib.request.build_opener(_NoRedirectHandler())
-    return opener.open(req, timeout=timeout)
-
-
-def _http_request(
-    method: str,
-    url: str,
-    api_key: str,
-    body: bytes | None = None,
-    extra_headers: dict[str, str] | None = None,
-    timeout_s: float = DEFAULT_TIMEOUT_S,
-    opener=None,
-    include_key: bool = True,
-) -> tuple[int, dict[str, str], bytes]:
-    if not is_allowed_api_url(url):
-        raise ValueError(f"許可されていない通信先のためリクエストを中止しました: {url}")
-    headers = dict(extra_headers or {})
-    if include_key:
-        headers["x-goog-api-key"] = api_key
-    req = urllib.request.Request(url, data=body, headers=headers, method=method)
-    open_fn = opener or _default_open
-    try:
-        with open_fn(req, timeout=timeout_s) as resp:
-            status = int(getattr(resp, "status", 200))
-            if 300 <= status < 400:
-                raise ValueError(f"リダイレクト応答（HTTP {status}）は追いません")
-            raw_headers = getattr(resp, "headers", None) or {}
-            norm_headers = {str(k).lower(): str(v) for k, v in dict(raw_headers).items()}
-            return status, norm_headers, resp.read()
-    except urllib.error.HTTPError as err:
-        code = int(err.code)
-        if 300 <= code < 400:
-            raise ValueError(f"リダイレクト応答（HTTP {code}）は追いません") from err
-        raw_headers = getattr(err, "headers", None) or {}
-        norm_headers = {str(k).lower(): str(v) for k, v in dict(raw_headers).items()}
-        return code, norm_headers, err.read()
-
-
-def _api_error_message(status: int, body: bytes, api_key: str) -> str:
-    raw_text = sanitize_secret(body.decode("utf-8", errors="replace"), api_key)[:1500]
-    try:
-        parsed = json.loads(raw_text)
-        msg = (parsed.get("error") or {}).get("message") or raw_text
-    except ValueError:
-        msg = raw_text
-    return sanitize_secret(f"HTTP {status}: {msg}", api_key)
+def _http_request(method, url, api_key, *, extra_headers=None, retries=DEFAULT_RETRIES, **options):
+    """→ (HTTP の番号, 見出し, 本文)。読むだけの要求と、受け付け前に断られた要求だけを送り直す。"""
+    return gc.http(method, url, api_key, headers=extra_headers, retries=retries, give_up=gc.give_up, **options)
 
 
 def _resolve_packet_dir(raw_path: Path) -> tuple[Path, Path]:
@@ -304,14 +121,6 @@ def _resolve_packet_dir(raw_path: Path) -> tuple[Path, Path]:
     if not req_path.is_file():
         raise FileNotFoundError(f"{REQUEST_NAME} が見つかりません: {req_path}")
     return resolved, req_path
-
-
-def _packet_file(packet_dir: Path, name: str) -> Path:
-    rel = Path(name)
-    full = (packet_dir / rel).resolve()
-    if rel.is_absolute() or ".." in rel.parts or not full.is_relative_to(packet_dir.resolve()):
-        raise ValueError("ファイルがパケットの外を指しています")
-    return full
 
 
 def _verified_result(packet_dir: Path, req_sha: str) -> dict | None:
@@ -366,112 +175,10 @@ def _archive_existing_packet_outputs(packet_dir: Path) -> str | None:
     return run_dir.relative_to(packet_dir).as_posix()
 
 
-def build_generate_content_request(request: dict, packet_dir: Path) -> tuple[dict, list[dict]]:
-    """image-job-request/0.1 から generateContent Batch API 用の GenerateContentRequest を組み立てる。"""
-    if request.get("schema_version") != "image-job-request/0.1":
-        raise ValueError("mv handoff request で作った image-job-request/0.1 のパケットを指定してください")
-    kind = request["kind"]
-    if kind == "upscale":
-        raise ValueError(
-            "このバッチアダプタは kind=upscale に対応していません。"
-            "scripts/image_gemini.py を使用してください"
-        )
-    if kind not in {"generate", "edit", "layers", "cutout", "depth", "normal"}:
-        raise ValueError(f"未対応の依頼種別です: {kind}")
-
-    settings = dict(request.get("settings") or {})
-    inputs_spec = list(request.get("inputs") or [])
-    raw_prompt = (request.get("prompt") or "").strip()
-
-    role_order = {"base": 0, "mask": 1, "reference": 2}
-    roles = [item["role"] for item in inputs_spec]
-    if any(role not in role_order for role in roles):
-        raise ValueError("依頼に不明な入力画像の role があります")
-    if kind == "edit" and (roles.count("base") != 1 or roles.count("mask") != 1):
-        raise ValueError("マスク編集には base と mask の入力画像が 1 枚ずつ必要です")
-    if kind in AUTO_RATIO_2K_KINDS and roles.count("base") != 1:
-        raise ValueError(f"{kind} の依頼には base の入力画像が 1 枚必要です")
-    ordered = sorted(enumerate(inputs_spec), key=lambda pair: (role_order.get(pair[1]["role"], 9), pair[0]))
-
-    parts: list[dict] = []
-    input_summary: list[dict] = []
-    base_size: list[int] | None = None
-
-    for _, item in ordered:
-        img_path = _packet_file(packet_dir, item["file"])
-        if not img_path.is_file():
-            raise FileNotFoundError(f"入力画像が見つかりません: {img_path}")
-        raw_bytes = img_path.read_bytes()
-        if hashlib.sha256(raw_bytes).hexdigest() != item.get("sha256"):
-            raise ValueError(f"依頼と入力画像の sha256 が一致しません: {item['file']}")
-        mime = MIME_BY_EXT.get(img_path.suffix.lower(), "image/png")
-        dims = image_dimensions(raw_bytes, fallback=item.get("size"))
-        b64 = base64.standard_b64encode(raw_bytes).decode("ascii")
-        if item["role"] == "base":
-            base_size = dims
-        parts.append({"inlineData": {"mimeType": mime, "data": b64}})
-        input_summary.append({
-            "role": item["role"],
-            "file": item["file"],
-            "mime_type": mime,
-            "bytes": len(raw_bytes),
-            "size": dims,
-        })
-
-    prompt = raw_prompt
-    if not prompt:
-        prompt = DEFAULT_PROMPTS.get(kind, "")
-        if kind == "layers" and settings.get("layer_names"):
-            names = ", ".join(settings["layer_names"])
-            prompt = f"{prompt} Requested layers: {names}."
-    if not prompt:
-        raise ValueError(f"kind={kind} の依頼に prompt がありません")
-
-    if kind == "edit":
-        prompt = (
-            f"{prompt}\n"
-            "(Edit only the white region indicated in the accompanying binary mask image; "
-            "keep all black regions strictly unchanged.)"
-        )
-    parts.append({"text": prompt})
-
-    image_config: dict = {}
-    if settings.get("aspect_ratio"):
-        image_config["aspectRatio"] = settings["aspect_ratio"]
-    elif kind in AUTO_RATIO_2K_KINDS and base_size is not None:
-        image_config["aspectRatio"] = closest_aspect_ratio(base_size[0], base_size[1])
-
-    if settings.get("image_size"):
-        image_config["imageSize"] = str(settings["image_size"]).upper()
-    elif kind == "edit" and base_size is not None:
-        image_config["imageSize"] = "1K" if max(base_size) <= 1024 else "2K"
-    elif kind in AUTO_RATIO_2K_KINDS:
-        image_config["imageSize"] = "2K"
-
-    if kind == "cutout":
-        image_config["background"] = "TRANSPARENT"
-    elif kind != "layers" and settings.get("background"):
-        image_config["background"] = settings["background"].upper()
-
-    gen_cfg: dict = {"responseFormat": {"text": {}, "image": {"mimeType": "IMAGE_PNG", "delivery": "INLINE"}}}
-    if image_config:
-        gen_cfg["imageConfig"] = image_config
-    thinking = settings.get("thinking_level")
-    if thinking is None and kind in {"layers", "depth", "normal"}:
-        thinking = "high"
-    if thinking:
-        gen_cfg["thinkingConfig"] = {"thinkingLevel": thinking.upper()}
-
-    gc_request = {
-        "contents": [{"role": "user", "parts": parts}],
-        "generationConfig": gen_cfg,
-    }
-    return gc_request, input_summary
-
-
 def build_batch_entries(
     packet_paths: list[Path],
     force: bool = False,
+    mask_mode: str = "text",
 ) -> tuple[list[dict], list[dict]]:
     """複数パケットを検証して (送信用 entries, スキップ済みリスト) を返す。"""
     entries: list[dict] = []
@@ -499,7 +206,7 @@ def build_batch_entries(
             })
             continue
 
-        gc_req, input_summary = build_generate_content_request(request, packet_dir)
+        gc_req, input_summary = build_generate_content_request(request, packet_dir, mask_mode)
         key = f"item_{idx:03d}"
         idx += 1
         entries.append({
@@ -513,55 +220,11 @@ def build_batch_entries(
     return entries, skipped
 
 
-def build_inline_batch_payload(entries: list[dict], display_name: str) -> dict:
-    return {
-        "batch": {
-            "display_name": display_name,
-            "input_config": {
-                "requests": {
-                    "requests": [
-                        {
-                            "request": entry["gc_request"],
-                            "metadata": {"key": entry["key"]},
-                        }
-                        for entry in entries
-                    ]
-                }
-            },
-        }
-    }
-
-
-def build_jsonl_bytes(entries: list[dict]) -> bytes:
-    lines = [
-        json.dumps({"key": entry["key"], "request": entry["gc_request"]}, ensure_ascii=False)
-        for entry in entries
-    ]
-    return ("\n".join(lines) + "\n").encode("utf-8")
-
-
-def _extract_batch_state(status_obj: dict) -> str:
-    if status_obj.get("done") and status_obj.get("error"):
-        code = (status_obj["error"] or {}).get("code")
-        return "JOB_STATE_CANCELLED" if code == 1 else "JOB_STATE_FAILED"
-    meta = status_obj.get("metadata")
-    if isinstance(meta, dict) and meta.get("state"):
-        return str(meta["state"]).replace("BATCH_STATE_", "JOB_STATE_", 1)
-    if status_obj.get("state"):
-        return str(status_obj["state"]).replace("BATCH_STATE_", "JOB_STATE_", 1)
-    if status_obj.get("done") is True:
-        if status_obj.get("error"):
-            return "JOB_STATE_FAILED"
-        return "JOB_STATE_SUCCEEDED"
-    return "JOB_STATE_PENDING"
-
-
 def _upload_jsonl_file(
     jsonl_bytes: bytes,
     display_name: str,
     api_key: str,
-    timeout_s: float,
-    opener=None,
+    **options,
 ) -> str:
     """File API の resumable upload で JSONL を上げ、file_name（files/...）を返す。"""
     start_url = f"{UPLOAD_BASE}/files"
@@ -578,8 +241,7 @@ def _upload_jsonl_file(
             "X-Goog-Upload-Header-Content-Type": "application/jsonl",
             "Content-Type": "application/json",
         },
-        timeout_s=timeout_s,
-        opener=opener,
+        **options,
     )
     if status != 200:
         raise RuntimeError(f"File API upload start failed: {_api_error_message(status, resp_body, api_key)}")
@@ -600,9 +262,8 @@ def _upload_jsonl_file(
             "X-Goog-Upload-Offset": "0",
             "X-Goog-Upload-Command": "upload, finalize",
         },
-        timeout_s=timeout_s,
-        opener=opener,
         include_key=False,
+        **options,
     )
     if u_status != 200:
         raise RuntimeError(f"File API upload finalize failed: {_api_error_message(u_status, u_body, api_key)}")
@@ -639,10 +300,14 @@ def submit_batch(
     force: bool = False,
     timeout_s: float = DEFAULT_TIMEOUT_S,
     opener=None,
+    mask_mode: str = "text",
+    retries: int = DEFAULT_RETRIES,
+    budget: ext.Budget | None = None,
+    sleep_fn=time.sleep,
 ) -> tuple[dict, int]:
     """複数パケットを Batch API へ投入し、state JSON を書いて (summary, exit_code) を返す。"""
     clean_model = validate_model_name(model)
-    entries, skipped = build_batch_entries(packet_paths, force=force)
+    entries, skipped = build_batch_entries(packet_paths, force=force, mask_mode=mask_mode)
     if not entries:
         summary = {
             "submitted": False,
@@ -667,6 +332,7 @@ def submit_batch(
         "model": clean_model,
         "display_name": disp,
         "mode": chosen_mode,
+        "mask_mode": mask_mode,
         "submitted_at": _utc_now(),
         "state": "SUBMITTING",
         "items": [
@@ -684,6 +350,13 @@ def submit_batch(
             json.dump(state_doc, stream, ensure_ascii=False, indent=2)
     except FileExistsError as error:
         raise ValueError(f"状態ファイルは既に使われています: {state_path}") from error
+    options = dict(timeout_s=timeout_s, opener=opener, retries=retries, sleep_fn=sleep_fn)
+    budget = budget or ext.Budget()
+    try:
+        ticket = budget.reserve(tool=ADAPTER_TOOL_NAME, model=clean_model, calls=len(entries))
+    except Exception:
+        state_path.unlink()
+        raise
 
     input_file_name: str | None = None
     if chosen_mode == "inline":
@@ -691,8 +364,9 @@ def submit_batch(
     else:
         try:
             jsonl_bytes = build_jsonl_bytes(entries)
-            input_file_name = _upload_jsonl_file(jsonl_bytes, disp, api_key, timeout_s=timeout_s, opener=opener)
+            input_file_name = _upload_jsonl_file(jsonl_bytes, disp, api_key, **options)
         except Exception:
+            budget.settle(ticket, "refused")
             state_path.unlink()
             raise
         file_payload = {
@@ -704,19 +378,23 @@ def submit_batch(
         req_bytes = json.dumps(file_payload, ensure_ascii=False).encode("utf-8")
 
     endpoint = f"{API_BASE}/models/{clean_model}:batchGenerateContent"
-    status, _, body = _http_request(
-        "POST",
-        endpoint,
-        api_key,
-        body=req_bytes,
-        extra_headers={"Content-Type": "application/json"},
-        timeout_s=timeout_s,
-        opener=opener,
-    )
+    try:
+        status, _, body = _http_request("POST", endpoint, api_key, body=req_bytes, paid=True,
+                                        extra_headers={"Content-Type": "application/json"}, **options)
+    except ext.UncertainSend:
+        budget.settle(ticket, "unknown")
+        raise
+    except OSError:
+        budget.settle(ticket, "refused")
+        state_path.unlink()
+        raise
     if status != 200:
-        if 400 <= status < 500:
+        refused = 400 <= status < 500 or status == 503
+        budget.settle(ticket, "refused" if refused else "unknown")
+        if refused:
             state_path.unlink()
         raise RuntimeError(f"Batch 作成失敗: {_api_error_message(status, body, api_key)}")
+    budget.settle(ticket, "done")
 
     created = json.loads(body.decode("utf-8"))
     batch_name = validate_resource_name(str(created.get("name") or ""), "batches")
@@ -726,6 +404,7 @@ def submit_batch(
         "batch_name": batch_name,
         "input_file_name": input_file_name,
         "state": state_str,
+        "ledger_ticket": ticket,
     })
     _write_state(state_path, state_doc)
     return {
@@ -773,71 +452,6 @@ def check_status(state_path: Path, api_key: str, timeout_s: float = DEFAULT_TIME
         "responses_file": resp_obj.get("responsesFile") or resp_obj.get("fileName"),
         "has_inlined_responses": bool(resp_obj.get("inlinedResponses")),
     }, 0
-
-
-def _extract_gc_images_and_text(gc_resp: dict) -> tuple[list[dict], list[str], bool]:
-    """GenerateContentResponse から (非 thought 画像一覧, テキスト一覧, コンテンツ拒否か) を抽出する。"""
-    images: list[dict] = []
-    texts: list[str] = []
-    refused = False
-
-    pf = gc_resp.get("promptFeedback") or gc_resp.get("prompt_feedback") or {}
-    if isinstance(pf, dict) and str(pf.get("blockReason") or pf.get("block_reason") or "").upper() in REFUSAL_REASONS | {"OTHER"}:
-        refused = True
-
-    candidates = gc_resp.get("candidates") or []
-    for cand in candidates:
-        if not isinstance(cand, dict):
-            continue
-        finish = str(cand.get("finishReason") or cand.get("finish_reason") or "").upper()
-        if finish in REFUSAL_REASONS:
-            refused = True
-        content = cand.get("content") or {}
-        for part in content.get("parts") or []:
-            if not isinstance(part, dict) or part.get("thought") is True:
-                continue
-            inline = part.get("inlineData") or part.get("inline_data")
-            if isinstance(inline, dict) and inline.get("data"):
-                images.append({
-                    "mime_type": inline.get("mimeType") or inline.get("mime_type") or "image/png",
-                    "data": inline["data"],
-                })
-            elif part.get("text"):
-                texts.append(str(part["text"]))
-    return images, texts, refused
-
-
-def _extract_gc_usage(gc_resp: dict) -> dict | None:
-    usage = gc_resp.get("usageMetadata") or gc_resp.get("usage_metadata")
-    if not isinstance(usage, dict):
-        return None
-    cleaned = {}
-    for k, v in usage.items():
-        if isinstance(v, (int, float)) and not isinstance(v, bool):
-            cleaned[k] = v
-    for canonical, rest, sdk in (
-        ("total_input_tokens", "promptTokenCount", "prompt_token_count"),
-        ("total_output_tokens", "candidatesTokenCount", "candidates_token_count"),
-        ("total_thought_tokens", "thoughtsTokenCount", "thoughts_token_count"),
-        ("total_tokens", "totalTokenCount", "total_token_count"),
-    ):
-        if rest in cleaned:
-            cleaned[canonical] = cleaned[rest]
-        elif sdk in cleaned:
-            cleaned[canonical] = cleaned[sdk]
-    return cleaned or None
-
-
-def _extract_inlined_response_list(status_obj: dict) -> list[dict] | None:
-    resp_obj = status_obj.get("response") or status_obj.get("dest")
-    if not isinstance(resp_obj, dict):
-        return None
-    inlined = resp_obj.get("inlinedResponses")
-    if isinstance(inlined, list):
-        return inlined
-    if isinstance(inlined, dict) and isinstance(inlined.get("inlinedResponses"), list):
-        return inlined["inlinedResponses"]
-    return None
 
 
 def _stage_packet_result(
@@ -909,7 +523,7 @@ def _stage_packet_result(
         reason = f"出力画像がありません（生返答は {RAW_RESPONSE_NAME} に保存済み。text={joined_text[:300] if joined_text else 'なし'}）"
         return _finish(status, reason=reason, usage=usage, text=joined_text)
 
-    selected = images if kind == "layers" else [images[-1]]
+    selected = images if kind in ("layers", "upscale") else [images[-1]]
     out_dir = packet_dir / "outputs"
     out_dir.mkdir(parents=True, exist_ok=True)
     saved_outputs: list[dict] = []
@@ -917,15 +531,15 @@ def _stage_packet_result(
         mime = str(block.get("mime_type") or "image/png").lower()
         try:
             img_bytes = base64.b64decode(block["data"], validate=True)
-            read_size = {"image/png": _png_size, "image/jpeg": _jpeg_size, "image/webp": _webp_size}.get(mime)
+            read_size = {"image/png": gc.png_size, "image/jpeg": gc.jpeg_size, "image/webp": gc.webp_size}.get(mime)
             size = read_size(img_bytes) if read_size else None
             if not size or min(size) <= 0:
                 raise ValueError("unrecognized image header")
         except (ValueError, TypeError):
             shutil.rmtree(out_dir)
             return _finish("failed", reason="画像データを復号できません", usage=usage, text=joined_text)
-        ext = EXT_BY_MIME[mime]
-        fname = f"layer_{idx:02d}{ext}" if kind == "layers" else f"out_{idx:02d}{ext}"
+        suffix = EXT_BY_MIME[mime]
+        fname = f"layer_{idx:02d}{suffix}" if kind == "layers" else f"out_{idx:02d}{suffix}"
         dest = out_dir / fname
         dest.write_bytes(img_bytes)
         rel = dest.resolve().relative_to(packet_dir.resolve()).as_posix()
@@ -936,7 +550,7 @@ def _stage_packet_result(
             "sha256": hashlib.sha256(img_bytes).hexdigest(),
             "pixel_sha256": None,
             "size": list(size),
-            "format": ext.lstrip(".").upper(),
+            "format": suffix.lstrip(".").upper(),
             "mode": None,
         })
 
@@ -1009,6 +623,9 @@ def collect_batch(
     api_key: str,
     timeout_s: float = DEFAULT_TIMEOUT_S,
     opener=None,
+    wait_s: float = 0.0,
+    budget: ext.Budget | None = None,
+    sleep_fn=time.sleep,
 ) -> tuple[dict, int]:
     """完了した Batch ジョブの結果を取得し、各パケットへ image-job-result/0.1 を書き出す。"""
     started = time.monotonic()
@@ -1017,8 +634,15 @@ def collect_batch(
     model = state_doc.get("model") or DEFAULT_MODEL
     items: list[dict] = list(state_doc.get("items") or [])
 
-    raw_status = _fetch_batch_status(batch_name, api_key, timeout_s=timeout_s, opener=opener)
-    state_str = _extract_batch_state(raw_status)
+    pause = 5.0
+    while True:
+        raw_status = _fetch_batch_status(batch_name, api_key, timeout_s=timeout_s, opener=opener)
+        state_str = _extract_batch_state(raw_status)
+        left = wait_s - (time.monotonic() - started)
+        if state_str in TERMINAL_STATES or left <= 0:
+            break
+        sleep_fn(min(pause, left))
+        pause = min(POLL_CAP_S, pause * 1.5)
     state_doc["state"] = state_str
     state_doc["last_checked_at"] = _utc_now()
 
@@ -1078,9 +702,11 @@ def collect_batch(
     elapsed = time.monotonic() - started
     per_item_summary = []
     ok_count = 0
+    usages = []
     for item in items:
         entry = by_key[item["key"]]
         res = _write_packet_result(item, entry, batch_name, model, api_key, elapsed)
+        usages.append(res.get("usage") or {})
         if res["status"] == "ok":
             ok_count += 1
         per_item_summary.append({
@@ -1091,6 +717,8 @@ def collect_batch(
             "reason": res.get("reason"),
         })
 
+    if state_doc.get("ledger_ticket") and budget is not None:
+        budget.settle(state_doc["ledger_ticket"], "done", _sum_usage(usages))
     state_doc["collected_at"] = _utc_now()
     _write_state(state_path, state_doc)
     all_ok = ok_count == len(items)
@@ -1116,14 +744,6 @@ def cancel_batch(state_path: Path, api_key: str, timeout_s: float = DEFAULT_TIME
     return {"cancel_requested": True, "batch_name": batch_name}, 0
 
 
-def _require_api_key() -> str | None:
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not api_key:
-        print("環境変数 GEMINI_API_KEY が設定されていません（鍵は環境変数からのみ読み込みます）", file=sys.stderr)
-        return None
-    return api_key
-
-
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -1137,6 +757,10 @@ def main(argv=None) -> int:
     p_sub.add_argument("--mode", choices=("auto", "inline", "file"), default="auto", help="送信方式（auto: 18 MiB 以下は inline、超過時は File API JSONL）")
     p_sub.add_argument("--force", action="store_true", help="既に ok / blocked の結果があるパケットも含めて再送する")
     p_sub.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_S)
+    p_sub.add_argument("--mask-mode", choices=MASK_MODES, default="text",
+                       help="edit のマスクの渡し方（text: 従来の文 / structured: 公式の imageMetadata.referenceType）")
+    p_sub.add_argument("--retries", type=int, default=DEFAULT_RETRIES, help="429・503 の後に待って送り直す回数（既定 2）")
+    ext.add_budget_arguments(p_sub)
     p_sub.add_argument("--dry-run", action="store_true", help="送信せず、組み立てたリクエスト概要と伏せ字ペイロードを表示")
     p_sub.add_argument("--allow-send", action="store_true", help="外部 Google Gemini API への送信を明示的に許可する")
 
@@ -1147,6 +771,9 @@ def main(argv=None) -> int:
     p_col = sub.add_parser("collect", help="完了した Batch ジョブの結果を各パケットへ回収する")
     p_col.add_argument("--state", required=True, type=Path)
     p_col.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_S)
+
+    p_col.add_argument("--wait", type=float, default=0.0, metavar="SEC", help="終わるまで最大 SEC 秒待ってから回収する（既定 0 = 待たない）")
+    ext.add_budget_arguments(p_col)
 
     p_can = sub.add_parser("cancel", help="実行中の Batch ジョブをキャンセルする（要 --allow-send）")
     p_can.add_argument("--state", required=True, type=Path)
@@ -1162,7 +789,7 @@ def main(argv=None) -> int:
         if not all_packets:
             parser.error("1 つ以上のパケット（--packet または位置引数）を指定してください")
         clean_model = validate_model_name(args.model)
-        entries, skipped = build_batch_entries(all_packets, force=args.force)
+        entries, skipped = build_batch_entries(all_packets, force=args.force, mask_mode=args.mask_mode)
         if args.dry_run:
             disp = args.display_name or "orpheus-batch-dry-run"
             inline_payload = build_inline_batch_payload(entries, disp)
@@ -1173,6 +800,7 @@ def main(argv=None) -> int:
                 "endpoint": f"{API_BASE}/models/{clean_model}:batchGenerateContent",
                 "model": clean_model,
                 "mode": chosen_mode,
+                "mask_mode": args.mask_mode,
                 "payload_bytes": len(inline_bytes),
                 "item_count": len(entries),
                 "skipped_count": len(skipped),
@@ -1193,19 +821,20 @@ def main(argv=None) -> int:
         if not args.allow_send:
             print("--allow-send が指定されていないため、外部 API への送信を中止しました", file=sys.stderr)
             return 2
-        api_key = _require_api_key()
+        api_key = gc.require_api_key()
         if not api_key:
             return 2
         summary, rc = submit_batch(
             all_packets, args.state, api_key,
             model=clean_model, display_name=args.display_name, mode=args.mode,
-            force=args.force, timeout_s=args.timeout,
+            force=args.force, timeout_s=args.timeout, mask_mode=args.mask_mode, retries=args.retries,
+            budget=ext.budget_from_args(args),
         )
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         return rc
 
     if args.cmd == "status":
-        api_key = _require_api_key()
+        api_key = gc.require_api_key()
         if not api_key:
             return 2
         summary, rc = check_status(args.state, api_key, timeout_s=args.timeout)
@@ -1213,10 +842,11 @@ def main(argv=None) -> int:
         return rc
 
     if args.cmd == "collect":
-        api_key = _require_api_key()
+        api_key = gc.require_api_key()
         if not api_key:
             return 2
-        summary, rc = collect_batch(args.state, api_key, timeout_s=args.timeout)
+        summary, rc = collect_batch(args.state, api_key, timeout_s=args.timeout, wait_s=args.wait,
+                                    budget=ext.budget_from_args(args))
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         return rc
 
@@ -1224,7 +854,7 @@ def main(argv=None) -> int:
         if not args.allow_send:
             print("--allow-send が指定されていないためキャンセル要求を中止しました", file=sys.stderr)
             return 2
-        api_key = _require_api_key()
+        api_key = gc.require_api_key()
         if not api_key:
             return 2
         summary, rc = cancel_batch(args.state, api_key, timeout_s=args.timeout)
