@@ -1,4 +1,7 @@
 // Shared by the self-contained review page and the Node regression tests.
+import {reach, timeline} from "./page_timeline.mjs";
+import {keeper} from "./page_keep.mjs";
+
 export const frame = (time, fps) => Math.floor(time * fps + 1e-9);
 
 export function clock(time, precise = false) {
@@ -59,6 +62,18 @@ export function saveData(data, rows) {
   return {audio_sha256: data.audio_sha256, lyrics: rows.map(row => ({
     id: row.id, text: row.text.trim(), start_s: row.start_s, end_s: row.end_s,
   }))};
+}
+
+// A kept draft can hold an unfinished time. Everything else must belong to this song.
+export function draftRows(data, state) {
+  const wrong = new Error("残っていた編集は、この歌詞のものではありません。");
+  if (state?.audio_sha256 !== data.audio_sha256 || !Array.isArray(state.lyrics) || state.lyrics.length !== data.lyrics.length) throw wrong;
+  return state.lyrics.map((row, i) => {
+    const {id} = data.lyrics[i];
+    const times = [row?.start_s, row?.end_s];
+    if (row?.id !== id || typeof row.text !== "string" || !times.every(v => v === null || Number.isFinite(v))) throw wrong;
+    return {id, text: row.text, start_s: row.start_s, end_s: row.end_s};
+  });
 }
 
 // Import editable fields. Never take media paths or review status from a file.
@@ -197,7 +212,71 @@ if (typeof document !== "undefined") {
     $("region").style.left = (100 * start) + "%";
     $("region").style.width = (100 * (end - start)) + "%";
     dirty = saved !== save();
+    if (keep && remembered !== save()) {
+      remembered = save();
+      keep.touch();
+    }
     update();
+  }
+
+  // The close-up of the chosen line. Its two edges can be dragged on the waveform.
+  let base = null, keep = null, remembered = save();
+  const limits = () => ({start: 0, end: duration});
+  const detail = timeline($("detail"), $("detailWave"), {
+    audio: data.peaks, limits, cursor: () => video.currentTime,
+    marks() {
+      const row = rows[selected];
+      const bars = rows.flatMap((each, i) => Number.isFinite(each.start_s) && Number.isFinite(each.end_s) ?
+        [{start: each.start_s, end: each.end_s, label: each.text, tone: "#8ee1cf", dim: i !== selected}] : []);
+      const handles = [["end_s", row.end_s], ["start_s", row.start_s]].flatMap(([key, time]) =>
+        Number.isFinite(time) ? [{key, time, tone: "#ffd782"}] : []);
+      return {bars, pins: [], handles, snaps: [rows[selected - 1]?.end_s, rows[selected + 1]?.start_s].filter(Number.isFinite),
+        region: handles.length === 2 ? {start: row.start_s, end: row.end_s} : null, active: null};
+    },
+    seek(time) {
+      setLoop(false);
+      video.currentTime = Math.min(duration, Math.max(0, time));
+    },
+    grab() {
+      if (session) return false;
+      video.pause();
+      base = {rows: copy(rows), broken: Boolean(problems(rows, fps, duration)[selected])};
+      return true;
+    },
+    drag(handle, wanted, good) {
+      const attempt = value => base.rows.map((row, i) => i === selected ? {...row, [handle.key]: value} : {...row});
+      const usable = value => {
+        const errors = problems(attempt(value), fps, duration);
+        return base.broken || (!errors[selected] && !errors[selected - 1]);
+      };
+      const value = Number(reach(good, Math.min(duration, Math.max(0, wanted)), usable).toFixed(6));
+      if (!usable(value)) return good;
+      rows = attempt(value);
+      refreshInputs();
+      render();
+      return value;
+    },
+    drop(handle, moved) {
+      const before = base.rows;
+      base = null;
+      if (moved && changed(rows[selected], before[selected])) {
+        history.push({rows: before, selected});
+        if (history.length > 100) history.shift();
+        future = [];
+      } else {
+        rows = before;
+      }
+      refreshInputs();
+      render();
+    },
+  });
+
+  function closeUp() {
+    const {start_s: start, end_s: end} = rows[selected];
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return;
+    const room = Math.max(0.6, (end - start) * 0.35);
+    detail.show({start: start - room, end: end + room});
+    keep?.where(start - 0.5, Math.min(duration, end + 0.5));
   }
 
   function snapshot() {
@@ -218,6 +297,7 @@ if (typeof document !== "undefined") {
     if (session || i < 0 || i >= rows.length) return;
     selected = i;
     refreshInputs();
+    closeUp();
     if (seek && Number.isFinite(rows[i].start_s)) video.currentTime = seekTime(rows[i].start_s, fps, duration);
     render();
     follow(i);
@@ -249,6 +329,7 @@ if (typeof document !== "undefined") {
       playing = current;
     }
     $("live").textContent = current < 0 ? "—" : rows[current].text;
+    if (!session) detail.follow(time);
   }
 
   function feedback(message, error = false) {
@@ -452,20 +533,17 @@ if (typeof document !== "undefined") {
     notice(first >= 0 ? "時刻表を読み込み、最初に変更がある行に移動しました。" : "現在の内容と同じ時刻表です。");
   };
 
-  $("save").onclick = () => {
+  $("save").onclick = async () => {
     if (session || problems(rows, fps, duration).some(Boolean)) return;
     const body = save();
-    const url = URL.createObjectURL(new Blob([JSON.stringify(JSON.parse(body), null, 2) + "\n"], {type: "application/json"}));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "timings.edited.json";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 15000);
-    saved = body;
-    dirty = false;
-    $("message").textContent = "保存先の timings.edited.json を次の --lyrics に指定してください。";
+    const {message, error} = await keep.save("timings.edited.json", JSON.stringify(JSON.parse(body), null, 2) + "\n",
+      "保存先の timings.edited.json を次の --lyrics に指定してください。");
+    if (!error) {
+      saved = body;
+      dirty = false;
+    }
+    $("message").classList.toggle("error", error);
+    $("message").textContent = message;
   };
 
   function play() {
@@ -518,9 +596,27 @@ if (typeof document !== "undefined") {
     if (e.code === "BracketRight") commit("end_s", Math.min(duration, video.currentTime));
   });
   window.addEventListener("beforeunload", e => {
-    if (!dirty && !session?.marks.length) return;
+    if (keep.safe && !session?.marks.length) return;
     e.preventDefault();
     e.returnValue = true;
   });
+  $("zoomIn").onclick = () => detail.zoom(0.5);
+  $("zoomOut").onclick = () => detail.zoom(2);
+  $("zoomLine").onclick = closeUp;
   select(0, false);
+  keep = keeper({
+    kind: "song-review", input: data.input, notice,
+    read: () => rows.some((row, i) => changed(row, original[i])) ? {...saveData(data, rows),
+      lyrics: rows.map(({id, text, start_s, end_s}) => ({id, text, start_s, end_s}))} : null,
+    adopt(state) {
+      const incoming = draftRows(data, state);
+      if (!incoming.some((row, i) => changed(row, rows[i]))) return false;
+      snapshot();
+      rows = incoming;
+      remembered = save();
+      select(selected, false);
+      return true;
+    },
+  });
+  closeUp();
 }

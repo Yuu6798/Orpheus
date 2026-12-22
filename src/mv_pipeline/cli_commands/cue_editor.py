@@ -1,11 +1,11 @@
 """Build a local editor for separately timed mora and glyphs."""
-import json
 import math
 import wave
 from pathlib import Path
 
+from .. import page
 from ..io import read_json
-from ..lipsync import LipSync
+from ..lipsync import _SYLLABLES, LipSync
 from ..media import pcm_wav
 from ._sequence import new_directory
 from .lyric_motion import _phrase
@@ -99,13 +99,9 @@ def cue_editor_command(args, *, checkpoint=None):
         if args.audio:
             with pcm_wav(args.audio) as pcm:
                 audio = _copy_audio(pcm, root / "audio.wav", checkpoint)
-        data = {"rows": rows, "letters": letters, "fps": args.fps, "audio": audio}
-        public = Path(__file__).resolve().parents[1]
-        template = (public / "cue_editor.html").read_text(encoding="utf-8")
-        script = (public / "cue_editor.mjs").read_text(encoding="utf-8")
-        payload = json.dumps(data, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
-        page = template.replace("/* ORPHEUS_SCRIPT */", script).replace("__ORPHEUS_DATA__", payload.replace("<", "\\u003c"))
-        (root / "edit.html").write_text(page, encoding="utf-8", newline="\n")
+        data = {"rows": rows, "letters": letters, "fps": args.fps, "audio": audio, "labels": sorted(_SYLLABLES),
+                "input": page.fingerprint([rows, audio])}
+        (root / "edit.html").write_text(page.build("cue_editor", data), encoding="utf-8", newline="\n")
         if checkpoint:
             checkpoint()
     return {"editor": str(args.out / "edit.html"), "rows": len(rows), "fps": args.fps,
