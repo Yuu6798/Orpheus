@@ -73,18 +73,47 @@ def test_unplaced_word_at_a_line_edge_is_interpolated_but_not_inside():
 
 
 @pytest.mark.parametrize("lines", [["あおい そら"], ["あおい そら", "しろい くも ながれる", "あおい そら"]])
-def test_line_count_mismatch_stays_unknown(lines):
-    out, timed = convert(analysis(lines), response(TWO_LINES), 0.0)
+def test_strict_line_count_mismatch_stays_unknown(lines):
+    out, timed = convert(analysis(lines), response(TWO_LINES), 0.0, strict=True)
     assert all(r["timing_source"] == "unknown" and r["start_s"] is None and r["end_s"] is None for r in out["lyrics"])
     assert all("行数が違う" in r["reason"] for r in out["lyrics"])
     assert all("words" not in line for line in timed["lines"])
 
 
-def test_one_different_line_makes_every_line_unknown():
-    out, _ = convert(analysis(["あおい そら", "くろい くも ながれる"]), response(TWO_LINES), 0.0)
+def test_strict_one_different_line_makes_every_line_unknown():
+    out, _ = convert(analysis(["あおい そら", "くろい くも ながれる"]), response(TWO_LINES), 0.0, strict=True)
     assert [r["timing_source"] for r in out["lyrics"]] == ["unknown", "unknown"]
     assert "Suno: しろい くも ながれる" in out["lyrics"][1]["reason"]
     assert "ほかの行" in out["lyrics"][0]["reason"]
+
+
+def test_only_the_missing_line_is_unknown():
+    out, timed = convert(analysis(["あおい そら", "みどりの かぜ", "しろい くも ながれる"]), response(TWO_LINES), 0.0)
+    assert spans(out["lyrics"]) == [("model", 0.5, 2.0), ("unknown", None, None), ("model", 2.5, 4.6)]
+    assert out["lyrics"][1]["reason"]
+    assert "".join(word["text"] for word in timed["lines"][2]["words"]) == "しろい くも ながれる"
+    assert "words" not in timed["lines"][1]
+
+
+def test_changed_letters_keep_the_line_and_a_changed_head_is_an_estimate():
+    out, timed = convert(analysis(["あおい そら", "くろい くも ながれる"]), response(TWO_LINES), 0.0)
+    assert spans(out["lyrics"]) == [("model", 0.5, 2.0), ("interpolated", 2.5, 4.6)]
+    assert out["lyrics"][1]["match_ratio"] == pytest.approx(8 / 9, abs=1e-3)
+    inner, _ = convert(analysis(["あおい そら", "しろい くま ながれる"]), response(TWO_LINES), 0.0)
+    assert spans(inner["lyrics"])[1] == ("model", 2.5, 4.6) and "違い" in inner["lyrics"][1]["reason"]
+
+
+def test_a_repeated_line_sung_once_is_not_guessed():
+    words = [w("あおい", 1.0, 1.6), w(" そら", 1.6, 2.4)]
+    out, _ = convert(analysis(["あおい そら", "あおい そら"]), response(words), 0.0)
+    assert [r["timing_source"] for r in out["lyrics"]] == ["unknown", "unknown"]
+    assert "決められない" in out["lyrics"][0]["reason"]
+
+
+def test_word_crossing_a_boundary_is_not_split_by_the_fuzzy_match():
+    words = [w("あおい", 0.5, 1.0), w(" そ", 1.0, 1.4), w("ら\nしろ", 1.4, 2.6), w("い", 2.6, 3.0), w("\nくも", 3.5, 4.0)]
+    out, _ = convert(analysis(["あおい そら", "しろい", "みどり", "くも"]), response(words), 0.0)
+    assert spans(out["lyrics"]) == [("unknown", None, None)] * 3 + [("model", 3.5, 4.0)]
 
 
 def test_spacing_width_and_punctuation_differences_still_match():
@@ -122,10 +151,10 @@ def test_source_offset_is_added_to_the_clip_start():
     assert out["offset_s"] == -9.5 and timed["lines"][0]["start"] == 1.5
 
 
-def test_clip_needs_known_times_just_outside_it():
+def test_strict_clip_needs_known_times_just_outside_it():
     words = [w("あおい", 0.5, 1.0), w(" そら", 1.0, 1.5), w("\nしろ", 2.0, 2.5), w("い\nくろ", 2.5, 3.5), w("い", 3.5, 4.0),
              w("\nあおい", 11.0, 11.6), w(" そら", 11.6, 12.4), w("\nしろい", 13.0, 13.6), w(" くも", 13.6, 14.4)]
-    out, _ = convert(analysis(["あおい そら", "しろい くも"], duration=8.0, source_start=10.0), response(words), 0.0)
+    out, _ = convert(analysis(["あおい そら", "しろい くも"], duration=8.0, source_start=10.0), response(words), 0.0, strict=True)
     # 切り出しのすぐ前の行（くろい）の秒が分からないので、切り出しに入る行を決められない
     assert all(r["timing_source"] == "unknown" and "すぐ外" in r["reason"] for r in out["lyrics"])
 
@@ -155,6 +184,12 @@ def dance_line_errors(line):
     schema = {"$defs": root["$defs"], **root["properties"]["lyrics"]["properties"]["lines"]["items"]}
     copied = {"layer": "band", **{key: line[key] for key in ("text", "start", "end", "words") if key in line}}
     return list(jsonschema.Draft202012Validator(schema).iter_errors(copied))
+
+
+def test_word_ends_pass_the_dance_spec_schema():
+    _, timed = convert(analysis(["あおい そら", "しろい くも ながれる"]), response(TWO_LINES), 0.0, word_ends=True)
+    assert timed["lines"][0]["words"][0]["end"] == 0.8
+    assert all(not dance_line_errors(line) for line in timed["lines"])
 
 
 def test_copied_lines_pass_the_dance_spec_schema():

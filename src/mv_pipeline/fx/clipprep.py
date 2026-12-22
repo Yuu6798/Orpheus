@@ -41,7 +41,7 @@ from .. import media
 from ..io import PipelineError, atomic_json, read_json_file, safe_path, same_file, schema_lines, sha256
 from ..publish import stage_outputs
 from ..runner import now
-from . import VERSION, fingerprint
+from . import VERSION, codeprint, fingerprint
 from . import spec as fxspec
 
 SCHEMA_VERSION = "fx-clips/0.1"
@@ -502,9 +502,9 @@ def _correct(clip, base_dir, target, crf, log_path, intermediate=None, measured_
 
 
 def _clip_key(clip, base_dir, crf, libraries, engine_fp=None):
-    """クリップの出力を決める入力すべての sha256（正規化した計画の項目・読むファイル・fx の指紋・ライブラリ版）。"""
+    """クリップの出力を決める入力すべての sha256（正規化した計画の項目・読むファイル・下ごしらえに使うコードの指紋・ライブラリ版）。"""
     files = {rel: sha256(safe_path(base_dir, rel)) for rel in _inputs(clip)}
-    payload = {"clip": clip, "crf": crf, "files": files, "engine": engine_fp or fingerprint(), "libraries": libraries}
+    payload = {"clip": clip, "crf": crf, "files": files, "engine": engine_fp or codeprint.drawing("clips"), "libraries": libraries}
     return hashlib.sha256(fxspec.canonical_json(payload).encode("utf-8")).hexdigest()
 
 
@@ -545,14 +545,14 @@ def make_clips(plan_path, out=None, force=False, only=None, progress=None):
     record_path = out_dir / RECORD_NAME
     previous_clips = _previous_clips(record_path)
     libraries = render.library_versions()
-    engine_fp = fingerprint()
+    engine_fp, code_fp = fingerprint(), codeprint.drawing("clips")
     out_dir.mkdir(parents=True, exist_ok=True)
     ids = {clip["id"] for clip in plan["clips"]}
     results = {key: value for key, value in previous_clips.items() if key in ids}     # 計画から消えたクリップの記録は残さない
     written = []
     for clip in chosen:
         target = targets[clip["id"]]
-        key = _clip_key(clip, base_dir, plan["crf"], libraries, engine_fp)
+        key = _clip_key(clip, base_dir, plan["crf"], libraries, code_fp)
         old = previous_clips.get(clip["id"])
         recorded = isinstance(old, dict) and target.is_file() and old.get("out", {}).get("sha256") == sha256(target)
         if recorded and old.get("key") == key:

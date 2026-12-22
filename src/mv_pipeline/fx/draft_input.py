@@ -14,7 +14,9 @@ from PIL import Image, ImageFont, ImageOps
 from ..caption_layout import glyph_audit, require_glyphs
 from ..io import PipelineError, read_json_file, safe_path, sha256
 from ..validate import require
+from . import draft_typeset
 from .coordinates import project_edge
+from .draft_typeset import Typeset
 
 ZOOM_DELTA = 0.07
 PAN_TRAVEL = 0.05
@@ -124,6 +126,7 @@ class Line:
     placement: str | None = None
     style: str | None = None
     section: str | None = None
+    typeset: Typeset | None = None
 
 
 @dataclass(frozen=True)
@@ -353,6 +356,7 @@ def _lines(data, fps, frames, duration, placements, styles=None):
         text = row.get("text")
         require(isinstance(text, str) and text.strip() and len(text) <= 180,
                 f"{key}.text は空でない 180 文字以内の歌詞にしてください")
+        text, typeset = draft_typeset.read(text, key, data.get("typeset"), row.get("typeset"))
         start_s = _seconds(row.get("start_s"), f"{key}.start_s")
         end_s = _seconds(row.get("end_s"), f"{key}.end_s")
         require(start_s < end_s <= duration + Fraction(1, 1_000_000),
@@ -364,7 +368,7 @@ def _lines(data, fps, frames, duration, placements, styles=None):
         section = row.get("section")
         lines.append(Line(key, text, float(start_s), float(end_s), start, end,
                           section == "chorus", placements.get(key), (styles or {}).get(key),
-                          (section.strip() or None) if isinstance(section, str) else None))
+                          (section.strip() or None) if isinstance(section, str) else None, typeset))
     unknown = set(placements) - {line.id for line in lines}
     require(not unknown, f"配置に未知の歌詞行があります: {', '.join(sorted(unknown))}")
     lines.sort(key=lambda line: line.start)
@@ -411,7 +415,9 @@ def verify_inputs(inputs: Mapping[Path, str]) -> None:
 def review_font(path, lines):
     try:
         font = ImageFont.truetype(str(path), 96)
-        report = glyph_audit(font, [(line.id, line.text) for line in lines])
+        report = glyph_audit(font, [(line.id, line.text) for line in lines]
+                             + [(f"{line.id} のルビ", line.typeset.ruby_text()) for line in lines
+                                if line.typeset and line.typeset.ruby])
         require_glyphs(report)
         return report
     except (ValueError, OSError) as exc:

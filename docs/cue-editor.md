@@ -27,7 +27,7 @@ uv run --no-sync orpheus-mv cue-editor examples/lyric-motion/timing.json --fps 2
 orpheus-mv cue-editor timing.json --audio song.wav --fps 24 --out projects/listen
 ```
 
-`--audio` では音声を `audio.wav` として出力先にコピーする。音声の形式は Python の wave で読める 16・24・32 bit 整数 PCM。
+`--audio` では音声を `audio.wav` として出力先にコピーする。WAV は 16・24・32 bit 整数 PCM をそのままコピーし、MP3・FLAC などは 24 bit の WAV に直して入れる（圧縮した音源は、元の WAV と頭が数十 ms ずれることがある）。
 編集ページと音声を同じ場所に置く。再生できる形式はブラウザーに依存する。
 ページには台本の内容が含まれる。音源を渡さない場合も、共有範囲を確認する。
 

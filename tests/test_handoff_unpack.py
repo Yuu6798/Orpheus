@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from mv_pipeline import cli, handoff_job, handoff_unpack
+from mv_pipeline import cli, depth_colormaps, handoff_job, handoff_unpack
 from mv_pipeline.io import PipelineError
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -458,7 +458,7 @@ def test_unpack_depth_decodes_turbo_rgb_to_16bit_png_and_loads_in_fx(tmp_path):
     base_path = _write_rgb(tmp_path / "base.png", np.full((h, w, 3), 80, dtype=np.uint8))
 
     # 1. Turbo カラーマップで左 (0.1 遠景) → 右 (0.9 手前) のグラデーションを生成
-    t_vals, lut = handoff_unpack._turbo_lut(256)
+    t_vals, lut = depth_colormaps._turbo_lut(256)
     ramp = np.linspace(0.1, 0.9, w, dtype=np.float32)
     idx = np.clip(np.round(ramp * 255).astype(int), 0, 255)
     turbo_rgb = np.broadcast_to((lut[idx] * 255.0).astype(np.uint8)[None, :, :], (h, w, 3)).copy()

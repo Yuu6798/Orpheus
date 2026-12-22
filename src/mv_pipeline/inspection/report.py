@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image
 
 from ..fx.compare import label_patch, save_png_atomic, stamp
-from . import CATEGORY_LABELS, reference
+from . import CATEGORY_LABELS, cues, reference, video
 from .config import THRESHOLDS
 
 STILL_WIDTH = 320
@@ -19,7 +19,8 @@ GAP = 6
 BACKGROUND = 24
 RED, YELLOW = (255, 60, 60), (255, 220, 40)
 SKIP_LABELS = {**CATEGORY_LABELS, "motion.position": "動作（位置の飛び・揺れ）", "continuity.vanish": "連続性（人物の消失）",
-               "reference": "設定画との照合", "vlm": "VLM（選択コマの未確認）"}
+               "reference": "設定画との照合", "vlm": "VLM（選択コマの未確認）",
+               "ghost": "二重写し", "parts": "部位の拡大", "reference_shape": "設定画との頭身・輪郭"}
 EVIDENCE = {"measured": "実測", "estimated": "推定（VLM）", "measured+estimated": "実測＋推定（VLM）"}
 OVERALL = {"review": "要確認あり", "clean": "検出なし", "clean_with_skips": "検出なし（見ていない検査あり）"}
 REVIEW_FIRST_LIMIT = 30
@@ -164,7 +165,7 @@ def _num(value, digits=5):
     return "" if value is None or not math.isfinite(value) else f"{value:.{digits}f}"
 
 
-def write_metrics(path, features, fps, palettes=(), thresholds=None):
+def write_metrics(path, features, fps, palettes=(), thresholds=None, times=None):
     """コマごとの数値（しきい値を自作に合わせて直すときの材料）。差の列は前のコマとの比較。
 
     設定画の列: reference_overlap はいちばん重なる設定画との重なり。reference_missing はそのコマをいちばんよく説明する設定画で欠けた
@@ -181,7 +182,7 @@ def write_metrics(path, features, fps, palettes=(), thresholds=None):
         for i in range(features.count):
             structure = features.diffs(i - 1, i)[1] if i else math.nan
             pick = (lambda f: f(i - 1, i)) if i else (lambda f: math.nan)
-            writer.writerow([features.frame(i), _num(features.frame(i) / fps if fps else math.nan, 4), _num(features.luma[i]),
+            writer.writerow([features.frame(i), _num(video.seconds(features.frame(i), fps, times) if fps else math.nan, 4), _num(features.luma[i]),
                              _num(features.fdiff[i]), _num(structure), int(bool(features.present[i])), _num(features.area[i]),
                              _num(features.centroid[i, 0]), _num(features.centroid[i, 1]), _num(features.body[i]), int(features.components[i]),
                              _num(pick(features.shape_change)), _num(pick(features.area_change)), _num(pick(features.centroid_change)),
@@ -212,9 +213,11 @@ def _cell(text):
     return str(text).replace("|", "\\|").replace("\n", " ")
 
 
-def review_priority(event, thresholds=None):
+def review_priority(event, thresholds=None, everything=False):
     """閲覧順の目安。freeze は差の小ささではなく、止まった長さと検出下限の比を使う。"""
-    pending = set(event.get("cue_context", {}).get("unexplained_signals", range(len(event["signals"]))))
+    pending = set(range(len(event["signals"])))
+    if not everything:
+        pending = set(event.get("cue_context", {}).get("unexplained_signals", pending))
     scores = []
     for index, signal in enumerate(event["signals"]):
         if index not in pending:
@@ -239,6 +242,29 @@ def review_priority(event, thresholds=None):
 def review_first(events, limit=REVIEW_FIRST_LIMIT, thresholds=None):
     pending = [e for e in events if e.get("cue_context", {}).get("status") != "expected"]
     return sorted(pending, key=lambda e: (-review_priority(e, thresholds), e["clip"], e["frames"][0], e["id"]))[:limit]
+
+
+def cued(events, thresholds=None):
+    """演出と重なる出来事。気になる点のあるものを先に、信号の強い順。"""
+    return sorted((e for e in events if e.get("cues")),
+                  key=lambda e: (not e["cue_context"].get("concerns"), -review_priority(e, thresholds, everything=True), e["clip"], e["frames"][0]))
+
+
+def _cued_section(report):
+    """演出と重なる出来事の別欄。先に見る一覧から外れたものを、隠さずに並べる。"""
+    rows = cued(report["events"], report.get("thresholds"))
+    if not rows:
+        return []
+    concerned = sum(1 for e in rows if e["cue_context"].get("concerns"))
+    lines = ["", "## 演出と重なる出来事（別欄）", "",
+             f"演出の時刻と重なる {len(rows)} 件。重なっても正常とは決めていません。うち {concerned} 件には、演出だけでは説明しきれない点があります"
+             + (f"（先頭の {REVIEW_FIRST_LIMIT} 件。残りは下の全件表）" if len(rows) > REVIEW_FIRST_LIMIT else "") + "。", "",
+             "| ID | クリップ | コマ | 重なる演出 | 信号 | 気になる点 | 証拠 |", "| --- | --- | --- | --- | --- | --- | --- |"]
+    for event in rows[:REVIEW_FIRST_LIMIT]:
+        labels = "・".join(dict.fromkeys(s["label"] for s in event["signals"]))
+        lines.append(f"| {event['id']} | {event['clip']} | {_frames_text(event['frames'])} | {_cell(cues.text(event['cues']))} | {labels} | "
+                     f"{_cell('。'.join(event['cue_context'].get('concerns', [])) or '—')} | {_evidence_links(event)} |")
+    return lines
 
 
 def _unexplained(event):
@@ -302,6 +328,7 @@ def markdown(report, plan):
                          f"{_cell(event['summary'])} | {_evidence_links(event)} |")
     else:
         lines.append("該当する出来事はありません。演出と整合する候補も下の全件表で要確認のままです。")
+    lines += _cued_section(report)
     if any(e.get("evidence_frames") for e in report["events"]):
         lines += ["", "証拠の crop は元解像度から余白つきで切り出し、長辺1280以下に縮小しています（小さい領域は拡大しません）。"
                   "全画面は長辺640以下。元の箱・画素数・縮小率・sha256 は JSON の `evidence_frames` にあります。"]
@@ -352,8 +379,7 @@ def markdown(report, plan):
             detail = (f"{event['label']}: {event['summary']}" + colors
                       + (f"（ほかの信号: {'・'.join(checks)}）" if checks else "") + "".join(f"（VLM の指摘: {remark}）" for remark in remarks))
             if event.get("cues"):                  # 演出の時刻と重なる（出来事は消さない。同じ時の崩れもありうる）
-                from .cues import text as cue_text
-                detail += f"（演出の時刻と重なる: {cue_text(event['cues'])}）"
+                detail += f"（演出の時刻と重なる: {cues.text(event['cues'])}）"
             if event.get("cue_context"):
                 detail += f"（未説明の信号: {_unexplained(event)}）"
             lines.append(f"| {event['id']} | {_frames_text(event['frames'])} | {_seconds_text(event['t'])} | {kind} | {_cell(detail)} | "
@@ -365,7 +391,7 @@ def markdown(report, plan):
     if not plan["segments"]:
         lines.append("区間はありません。")
     else:
-        lines += ["自動の再生成は未実装です。区間ごとに前後のコマ（anchors）と生成の素性（origin）を `fix_plan.json` に書きました。", "",
+        lines += ["区間ごとに前後のコマ（anchors）と生成の素性（origin）を `fix_plan.json` に書きました。`mv inspect repair` に渡すと、使う手当てを見てから、部分だけ直した写しを作れます（docs/inspect.md）。", "",
                   "| 区間 | クリップ | 生成し直す元のコマ | 前後のコマ | 出来事 | 手当ての候補 |", "| --- | --- | --- | --- | --- | --- |"]
         for segment in plan["segments"]:
             anchors = "・".join(f"{side} {segment['anchors'][side]['frame']}" for side in ("before", "after") if segment["anchors"][side]) or "—"
@@ -375,6 +401,9 @@ def markdown(report, plan):
     if report["skipped"]:
         lines += ["", "## 見ていない検査（未実施は合格ではありません）", ""]
         lines += [f"- {s['clip']}: {SKIP_LABELS.get(s['check'], s['check'])} — {s['reason']}" for s in report["skipped"]]
+    missing = report.get("extras", {}).get("not_run", [])
+    if missing:
+        lines += ["", f"任意の検査のうち、設定の `extras` に無い {'・'.join(SKIP_LABELS[name] for name in missing)} は動かしていません。"]
     if report.get("notes"):
         lines += ["", "## 注意", ""] + [f"- {note}" for note in report["notes"]]
     vlm = report["vlm"]
@@ -412,4 +441,8 @@ def markdown(report, plan):
             note = "（縁の色から切り抜いた推定）" if ref["estimated"] else ""
             image = f"・`{ref['cutout']}`" if ref.get("cutout") else ""
             lines.append(f"- {ref['label']}{note}{image}: 人物として使った画素 {ref['foreground_share']:.0%}。主な色 {colors}")
+        for clip in report["clips"]:
+            if (clip.get("extras") or {}).get("reference_shape"):
+                from .reference_shape import text as shape_text
+                lines.append(f"- {clip['id']} の形: {shape_text(clip['extras']['reference_shape'])}")
     return "\n".join(lines) + "\n"

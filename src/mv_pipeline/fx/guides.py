@@ -121,17 +121,22 @@ def write_image_grid(image_path, out, crop=None, units="norm", step=None, width=
 
 def _screen_mapper(ctx, t):
     """元画像の正規化座標 (u, v) → 時刻 t の出力画素 (x, y)（画素の中心が整数。camera の視差 1 の変換。深度視差は含めない）。"""
+    from . import camera
     width, height = ctx.size
     matrix = ctx.path.matrix(t, 1.0)
-    zoom, tx, ty = float(matrix[0, 0]), float(matrix[0, 2]), float(matrix[1, 2])
+    zoom, tx, ty = camera.scale_of(matrix), float(matrix[0, 2]), float(matrix[1, 2])
     box = ctx.assets.box
+    (a, b), (c, d) = matrix[:, :2].astype(float).tolist()
+    inverse = camera.invert(matrix)[:, :2].tolist()
 
     def forward(u, v):
         us, vs = to_screen(box, u, v)
-        return zoom * (us * width - 0.5) + tx, zoom * (vs * height - 0.5) + ty
+        px, py = us * width - 0.5, vs * height - 0.5
+        return a * px + b * py + tx, c * px + d * py + ty
 
     def backward(x, y):
-        us, vs = ((x - tx) / zoom + 0.5) / width, ((y - ty) / zoom + 0.5) / height
+        px, py = (inverse[0][0] * (x - tx) + inverse[0][1] * (y - ty), inverse[1][0] * (x - tx) + inverse[1][1] * (y - ty))
+        us, vs = (px + 0.5) / width, (py + 0.5) / height
         return box[0] + us * (box[2] - box[0]), box[1] + vs * (box[3] - box[1])
 
     return forward, backward, matrix, zoom

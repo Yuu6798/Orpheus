@@ -151,7 +151,12 @@ def test_geometry_projects_source_to_output_and_refuses_partial_tracks(rehearsal
     other = tmp_path / "partial"
     result = compile_board(ledger, partial, wav, other, provisional=True)
     assert result["mouth_track"] is None
-    assert load(other / result["bindings"])["mouth"]["review"][0]["reason"] == "missing"
+    mouth = load(other / result["bindings"])["mouth"]
+    assert mouth["track"] is None and mouth["review"][0]["reason"] == "missing"
+    rest = MouthTrack(load(other / "material" / mouth["partial"]), fps=30, frames=240)
+    shown = [rest.sample(i) is not None for i in range(240)]
+    for shot in partial["shots"]:
+        assert set(shown[shot["start"] : shot["end"]]) == {shot["asset"] == "past"}
     data["geometry"]["past"]["sha256"] = "1" * 64
     with pytest.raises(PipelineError, match="SHA-256"):
         boards.prepare(ledger, data, timing())

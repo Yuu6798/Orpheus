@@ -172,3 +172,48 @@ def test_cli_runs_and_a_failed_check_leaves_a_failed_run(tmp_path, monkeypatch):
     manifests = [read_json(p) for p in (tmp_path / "runs").glob("*/manifest.json")]
     assert sorted(m["status"] for m in manifests) == ["failed", "succeeded"]
     assert json.loads(json.dumps(manifests[0]["overlay"]))["schema_version"] == "fx-overlay/0.2"
+
+
+# ---- 土台なし（--transparent） ------------------------------------------------------
+
+def _rgba_frame(video, decoder=()):
+    raw = subprocess.run([media.ffmpeg(), "-v", "error", *decoder, "-i", str(video), "-frames:v", "1", "-pix_fmt", "rgba64le", "-f", "rawvideo", "pipe:1"],
+                         capture_output=True, check=True).stdout
+    return np.frombuffer(raw, "<u2").reshape(SIZE[1], SIZE[0], 4).astype(np.float32) / 65535
+
+
+@pytest.mark.parametrize("form, decoder", [("prores-4444", ()), ("vp9-alpha", ("-c:v", "libvpx-vp9"))])
+def test_transparent_overlay_keeps_the_layers_colour_and_alpha(tmp_path, form, decoder):
+    _layer_frames(tmp_path / "layer")
+    code, info, err = run_cli("overlay", "--transparent", "--layer", tmp_path / "layer", "--fps", FPS, "--format", form, "--crf", 4, "--out", tmp_path / "runs")
+    assert code == 0 and info["technical_pass"] and info["frames"] == N, err
+    frame = _rgba_frame(info["output"], decoder)
+    inside, outside = frame[18:30, 24:40], np.concatenate([frame[:8].reshape(-1, 4), frame[40:].reshape(-1, 4)])
+    assert inside[..., 3].mean() == pytest.approx(128 / 255, abs=0.02) and outside[..., 3].max() < 0.02
+    assert inside[..., 0].mean() > 0.95 and inside[..., 1].mean() < 0.05
+
+
+def test_transparent_frames_laid_over_a_picture_equal_the_direct_overlay(tmp_path):
+    """不透明度・影・2 枚の重なりがあっても、書いた RGBA を別の画に重ねると、直に重ねたものと同じ。"""
+    _layer_frames(tmp_path / "a", count=2, alpha=200)
+    _layer_frames(tmp_path / "b", count=2, alpha=90, color=(20, 200, 90), box=(30, 6, 60, 30))
+    shadow = {"shadow": {"sigma_px": 40, "gain": 1.5, "amount": 0.6}}
+    layers = [overlay.describe_layer(tmp_path / "a", overlay.entry_options({"path": "a", "opacity": 0.8}, "a")),
+              overlay.describe_layer(tmp_path / "b", overlay.entry_options({"path": "b", "style": shadow}, "b"))]
+    picture = np.random.default_rng(3).integers(0, 256, (SIZE[1], SIZE[0], 3), np.uint8)
+    Image.fromarray(picture).save(tmp_path / "base.png")
+    direct = next(overlay.frames(overlay.describe_base(tmp_path / "base.png", FPS), layers, 2)).astype(np.float32)
+    rgba = next(overlay.frames(overlay.transparent_base(SIZE, FPS), layers, 2)).astype(np.float32) / 65535
+    laid = rgba[..., :3] * 255 * rgba[..., 3:] + picture * (1 - rgba[..., 3:])
+    assert rgba[..., 3].max() > 0.6 and np.abs(laid - direct).max() <= 0.51
+
+
+def test_transparent_needs_an_alpha_format_and_no_base(tmp_path):
+    _layer_frames(tmp_path / "layer")
+    _base_image(tmp_path / "base.png")
+    for options, message in (({}, "prores-4444"), ({"encoding": {"format": "hevc-10"}}, "prores-4444"), ({"encoding": {"format": "prores-4444"}, "fps": None}, "--fps"),
+                             ({"encoding": {"format": "prores-4444"}, "jobs": 2}, "--jobs")):
+        with pytest.raises(PipelineError, match=message):
+            overlay.run_overlay(None, [tmp_path / "layer"], out=tmp_path / "runs", quiet=True, transparent=True, **{"fps": FPS, **options})
+    with pytest.raises(PipelineError, match="--transparent"):
+        overlay.run_overlay(None, [tmp_path / "layer"], out=tmp_path / "runs", quiet=True)

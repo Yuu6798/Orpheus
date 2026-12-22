@@ -25,6 +25,7 @@ LABELS = {
     "silhouette_pop": "輪郭の急変", "area_pop": "大きさの急変", "fragment": "部分の分離・増減",
     "costume_pop": "配色の急変", "costume_drift": "冒頭からの配色のずれ",
     "reference_missing": "設定画の色の欠け", "reference_extra": "設定画に無い色",
+    "ghost": "二重写し", "part_pop": "部位の急変", "part_blur": "部位のぼけ",
     "vlm": "VLM の指摘",
 }
 PRIORITY = ("continuity", "shape", "costume", "motion", "other")
