@@ -97,6 +97,29 @@ def test_a_local_detector_is_run_and_its_boxes_become_estimated_faces(tmp_path):
     assert faces[2]["box"] == pytest.approx(box(10), abs=0.06) and faces[2]["start"] == pytest.approx(10 / FPS, abs=1e-5)
 
 
+def test_the_points_of_a_pose_estimator_reach_the_seam_check(tmp_path):
+    video = write(tmp_path / "v.mp4", 20)
+    script = tmp_path / "pose.py"
+    # 10 コマ目から姿勢が横へ 0.2 ずれる偽物の推定器
+    script.write_text("""
+import json, sys
+from pathlib import Path
+frames = {p.name: [{"box": [0.2, 0.2, 0.4, 0.6], "points": [[0.3 + 0.2 * (int(p.stem) >= 10), 0.3], [0.3 + 0.2 * (int(p.stem) >= 10), 0.5]]},
+                   {"box": [0.0, 0.0, 0.05, 0.05]}] for p in Path(sys.argv[1]).glob("*.png")}
+Path(sys.argv[2]).write_text(json.dumps({"schema_version": "gate-detections/0.1", "frames": frames}))
+""", encoding="utf-8")
+    assert track.detect(video, tmp_path, [sys.executable, str(script)], every=1)["poses"] == 20
+    data = {"fps": FPS, "duration_s": 20 / FPS, "lyrics": [], "ui_regions": [], "seams": [5 / FPS, 10 / FPS]}
+    (tmp_path / "timeline.json").write_text(json.dumps(data), encoding="utf-8")
+    (tmp_path / "gate.json").write_text(json.dumps({"timeline": "timeline.json", "poses": "poses.json"}), encoding="utf-8")
+    report, _ = checks.run(tmp_path / "gate.json")
+    row = next(row for row in report["checks"] if row["check"] == "つなぎ目")
+    assert row["status"] == "warn" and [p["t"] for p in row["problems"]] == [pytest.approx(10 / FPS)] and "0.200" in row["problems"][0]["detail"]
+    script.write_text(script.read_text(encoding="utf-8").replace("[[0.3 +", "[[0.1, 0.1]] * int(p.stem) + [[0.3 +"), encoding="utf-8")
+    with pytest.raises(PipelineError, match="points の数"):
+        track.detect(video, tmp_path, [sys.executable, str(script)])
+
+
 def test_a_failing_or_malformed_detector_is_an_error(tmp_path):
     video = write(tmp_path / "v.mp4", 4)
     bad = tmp_path / "bad.py"

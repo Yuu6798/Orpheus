@@ -12,6 +12,8 @@
   faces.json に直す。検出器は利用者が用意した、このパソコンのプログラム（何を使うか・許諾・外への送信の有無は利用者が決める）。
   JSON の形: `{"schema_version": "gate-detections/0.1", "frames": {"000010.png": [{"box": [x0, y0, x1, y1], "score": 0.9}]}}`
   （box は画面の正規化座標）。1 コマの中でいちばん大きい枠を main、ほかを other にする。
+  姿勢の推定器なら、枠に `"points": [[x, y], …]`（正規化座標。どのコマも同じ関節を同じ順に）を足すと、main の点を poses.json にも書く
+  （`mv gate check` のつなぎ目の検査用。切れ目の前後 2 コマを見るので --every は 1 か 2）。
 
 どちらの枠も推定なので `estimated: true` と書く。`mv gate check` は推定の枠との重なりを不合格にせず、要確認にする。
 """
@@ -190,6 +192,17 @@ def track(path, out, at, box, name="face", role="main", start=None, end=None, mi
     return {"out": str(out), **{k: report[k] for k in ("estimated", "frames", "tracked", "lowest_score", "lost")}}
 
 
+def _points(value, name):
+    """検出器が返した関節の点（無ければ None）。"""
+    if value is None:
+        return None
+    ok = isinstance(value, list) and value and all(
+        isinstance(p, list) and len(p) == 2 and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in p) for p in value)
+    if not ok:
+        raise PipelineError(f"検出器の JSON の {name} の points は [[x, y], …] の形にしてください")
+    return [[round(float(v), 6) for v in p] for p in value]
+
+
 def _detections(path, names):
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
@@ -204,10 +217,14 @@ def _detections(path, names):
     for name, items in data["frames"].items():
         if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
             raise PipelineError(f"検出器の JSON の {name} は枠の並びにしてください")
-        found[name] = [(_box(item.get("box"), f"{name} の box"), item.get("score", 1.0), item.get("label")) for item in items]
-        for _, score, _ in found[name]:
+        found[name] = [(_box(item.get("box"), f"{name} の box"), item.get("score", 1.0), item.get("label"),
+                        _points(item.get("points"), name)) for item in items]
+        for _, score, _, _ in found[name]:
             if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 1:
                 raise PipelineError(f"検出器の JSON の {name} の score は 0〜1 の数にしてください: {score!r}")
+    counts = {len(points) for items in found.values() for *_, points in items if points}
+    if len(counts) > 1:
+        raise PipelineError(f"検出器の JSON の points の数がそろっていません（{', '.join(map(str, sorted(counts)))}）。どのコマも同じ関節を同じ順に書いてください")
     return found
 
 
@@ -238,16 +255,20 @@ def detect(path, out, command, every=5, max_other=8):
         if done.returncode != 0:
             raise PipelineError(f"検出器が失敗しました（終了コード {done.returncode}）: {done.stderr.strip()[-300:]}")
         found = _detections(answer, names)
-    faces = []
+    faces, poses = [], []
     for name, index in names.items():
         items = sorted(found.get(name, []), key=lambda item: -(item[0][2] - item[0][0]) * (item[0][3] - item[0][1]))
-        for rank, (box, score, label) in enumerate(items[:1 + max_other]):
+        if items and items[0][3]:
+            poses.append({"t": round(index / fps, 6), "points": items[0][3]})
+        for rank, (box, score, label, _) in enumerate(items[:1 + max_other]):
             faces.append(_face(index / fps, min(total, index + every) / fps, box, "other" if rank else "main", label, score))
     out = _folder(out, path)
     report = {"schema_version": DETECT_SCHEMA, "estimated": True,
               "video": {"name": path.name, "sha256": sha256(path), "fps": fps, "frames": total},
               "detector": Path(str(command[0])).name, "every": every, "frames_checked": len(names),
-              "frames_with_boxes": sum(1 for name in names if found.get(name)), "boxes": len(faces)}
+              "frames_with_boxes": sum(1 for name in names if found.get(name)), "boxes": len(faces), **({"poses": len(poses)} if poses else {})}
     atomic_json(out / "faces.json", faces)
+    if poses:
+        atomic_json(out / "poses.json", poses)
     atomic_json(out / "detect_report.json", report)
-    return {"out": str(out), **{k: report[k] for k in ("estimated", "frames_checked", "frames_with_boxes", "boxes")}}
+    return {"out": str(out), **{k: report[k] for k in ("estimated", "frames_checked", "frames_with_boxes", "boxes", "poses") if k in report}}
