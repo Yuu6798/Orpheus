@@ -142,6 +142,20 @@ def test_beat_sync_reports_lyrics_and_measured_flashes_without_failing():
     assert only["status"] == "warn" and "動画の明滅" in only["summary"]
 
 
+@pytest.mark.parametrize("first", [0.0, 1.0])
+def test_beat_sync_counts_a_line_that_starts_exactly_where_the_interval_does(first):
+    """区間の頭ちょうどで始まる行は数え、それより前に始まって頭で切られた行は数えない。"""
+    line = timeline(beats={"beats": [first + 0.25, first + 1.25], "downbeats": []}, flashes=[], seams=[], interval={"start": first, "duration": 2.0})
+    base = line["lyrics"][0]
+    line["lyrics"] = [{**base, "start": first, "end": first + 0.5}, {**base, "start": first + 1.25, "end": first + 1.5}]
+    opts = beat_sync.settings({"flashes": False}, "x")
+    row = beat_sync.check(checks._scoped(line), None, None, None, opts, base["layer"])
+    assert row["status"] == "warn" and [round(p["t"], 3) for p in row["problems"]] == [first] and "歌詞 2 件" in row["summary"]
+    line["lyrics"][0]["start"] = first - 0.4
+    row = beat_sync.check(checks._scoped(line), None, None, None, opts, base["layer"])
+    assert row["status"] == "pass" and "歌詞 1 件" in row["summary"]
+
+
 def test_beat_sync_reads_the_finished_video_through_the_gate(tmp_path):
     levels = np.full(48, 20)
     levels[[12, 13, 30, 31]] = 255                        # 0.5 秒（拍の上）と 1.25 秒（拍の間）の光
