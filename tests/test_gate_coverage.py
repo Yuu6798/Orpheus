@@ -106,6 +106,19 @@ def test_lines_are_matched_by_id_even_when_the_order_or_count_differs():
     assert "（a）" in details[0] and "（c）" in details[1] and "字が歌の" in details[2]
 
 
+def test_complete_ids_without_a_common_one_are_not_matched_by_position():
+    line = timeline()
+    line["lyrics"][2]["lyric_id"], line["lyrics"][3]["lyric_id"] = "a", "b"
+    other = [{"id": "c", "text": "three", "start": 0.6}, {"id": "d", "text": "four", "start": 3.1}]
+    check = checks.check_lyric_time(line, other, "band", TH)
+    assert check["status"] == "fail"
+    assert [p["detail"][-3:] for p in check["problems"]] == ["（a）", "（b）", "（c）", "（d）"]
+    # 歌詞が 1 行ずつ同じなら、ID の付け方だけの違いなので、順番で合わせる
+    same = [{**row, "text": text} for row, text in zip(other, ("one", "two"))]
+    check = checks.check_lyric_time(line, same, "band", TH)
+    assert check["status"] == "pass" and "ID で" not in check["summary"]
+
+
 def test_a_count_mismatch_without_ids_names_the_extra_line():
     check = checks.check_lyric_time(timeline(), [{"text": "one", "start": 0.6}], "band", TH)
     assert check["status"] == "fail" and [p["text"] for p in check["problems"]] == ["two"]
