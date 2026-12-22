@@ -28,13 +28,6 @@ WHOLE = (0, 0, 1, 1)        # マスクで始める grabCut では使わない�
 PRESENT = 0.6               # 人物が写ったコマがこの割合より少なければ使わない
 
 
-def sequence_files(folder):
-    files = sorted(p for p in Path(folder).iterdir() if p.is_file() and p.suffix.lower() in video.IMAGE_SUFFIXES)
-    if not files:
-        raise PipelineError(f"マスクのフォルダーに画像がありません: {folder}")
-    return files
-
-
 def _binary(gray, size, threshold, invert):
     """灰色のマスク（元の大きさ）→ 解析の大きさの bool。縦横比が 2% より違えば止める。"""
     width, height = size
@@ -53,9 +46,11 @@ def image_gray(path):
 
 
 class Files:
-    """連番の画像のマスク。file 番号 k はコマ first + k。"""
-    def __init__(self, path, size, start, end, first=0, threshold=0.5, invert=False):
-        self.files, self.first, self.size, self.threshold, self.invert = sequence_files(path), first, size, threshold, invert
+    """連番の画像のマスク。k 枚目（0 始まり）はコマ first + k。first が None なら 0 で、番号は 0 か 1 から始まるものだけを受ける。"""
+    def __init__(self, path, size, start, end, first=None, threshold=0.5, invert=False):
+        self.files = video.sequence(path, "マスク", (0, 1) if first is None else None, "（または foreground.masks の first に、最初の画像のコマ番号を書いてください）")
+        first = first or 0
+        self.first, self.size, self.threshold, self.invert = first, size, threshold, invert
         if start < first or end > first + len(self.files):
             raise PipelineError(f"マスクが足りません: {Path(path).name} はコマ {first}〜{first + len(self.files) - 1} の {len(self.files)} 枚、"
                                 f"見るのはコマ {start}〜{end - 1}")
@@ -66,7 +61,8 @@ class Files:
 
 class Movie:
     """マスクの動画（人物が白）。動画のコマと同じ順に読む。"""
-    def __init__(self, path, size, start, end, first=0, threshold=0.5, invert=False):
+    def __init__(self, path, size, start, end, first=None, threshold=0.5, invert=False):
+        first = first or 0
         info = video.describe(path)
         self.size, self.threshold, self.invert, self.name = size, threshold, invert, Path(path).name
         if start < first:
@@ -84,7 +80,7 @@ def given(spec, path, size, start, end):
     if not path.exists():
         raise PipelineError(f"マスクが見つかりません: {spec['path']}")
     kind = Files if path.is_dir() else Movie
-    return kind(path, size, start, end, spec.get("first", 0), spec.get("threshold", 0.5), spec.get("invert", False))
+    return kind(path, size, start, end, spec.get("first"), spec.get("threshold", 0.5), spec.get("invert", False))
 
 
 # ---- 推定: 背景の画との差 ----

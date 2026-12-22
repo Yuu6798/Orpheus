@@ -70,6 +70,15 @@ def test_strict_cli_exit_code(tmp_path):
     assert code == 1 and out["unmet"]
 
 
+def test_a_still_of_an_earlier_run_is_not_used_as_evidence(tmp_path):
+    make_video(tmp_path / "v.mp4", [0.5] * 6)
+    old = tmp_path / "拍_00_9.00s.jpg"
+    old.write_bytes(b"earlier run")
+    problems = [{"t": 9.0, "text": "", "detail": "動画の終わりより後"}]
+    checks._extract_stills({"checks": [{"check": "拍", "problems": problems}]}, tmp_path / "v.mp4", tmp_path)
+    assert "still" not in problems[0] and not old.exists()
+
+
 def test_a_problem_at_zero_seconds_gets_its_still_and_a_missing_time_does_not_break(tmp_path):
     make_video(tmp_path / "v.mp4", [200] * 6)
     report = {"checks": [{"check": "拍", "problems": [{"t": 0.0, "text": "", "detail": "x"}, {"text": "", "detail": "時刻なし"},
@@ -131,6 +140,20 @@ def test_beat_sync_reports_lyrics_and_measured_flashes_without_failing():
     assert beat_sync.check({**line, "beats": None}, None, report, None, beat_sync.settings({}, "x"), "band")["status"] == "skip"
     only = beat_sync.check(line, None, None, None, beat_sync.settings({}, "x"), "band")
     assert only["status"] == "warn" and "動画の明滅" in only["summary"]
+
+
+@pytest.mark.parametrize("first", [0.0, 1.0])
+def test_beat_sync_counts_a_line_that_starts_exactly_where_the_interval_does(first):
+    """区間の頭ちょうどで始まる行は数え、それより前に始まって頭で切られた行は数えない。"""
+    line = timeline(beats={"beats": [first + 0.25, first + 1.25], "downbeats": []}, flashes=[], seams=[], interval={"start": first, "duration": 2.0})
+    base = line["lyrics"][0]
+    line["lyrics"] = [{**base, "start": first, "end": first + 0.5}, {**base, "start": first + 1.25, "end": first + 1.5}]
+    opts = beat_sync.settings({"flashes": False}, "x")
+    row = beat_sync.check(checks._scoped(line), None, None, None, opts, base["layer"])
+    assert row["status"] == "warn" and [round(p["t"], 3) for p in row["problems"]] == [first] and "歌詞 2 件" in row["summary"]
+    line["lyrics"][0]["start"] = first - 0.4
+    row = beat_sync.check(checks._scoped(line), None, None, None, opts, base["layer"])
+    assert row["status"] == "pass" and "歌詞 1 件" in row["summary"]
 
 
 def test_beat_sync_reads_the_finished_video_through_the_gate(tmp_path):

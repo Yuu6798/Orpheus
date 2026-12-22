@@ -65,7 +65,7 @@ jobs:
   python:
     # README が宣言する Python 3.11〜3.13 の両端で音声解析・FX・model3d を検証する。
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -99,6 +99,12 @@ jobs:
             bash .github/install-ubuntu-packages.sh ffmpeg
           fi
           ffmpeg -version
+
+      # 縦書きとルビのテストは、本物の日本語の書体で描く。
+      - name: Install a Japanese font
+        run: |
+          bash .github/install-ubuntu-packages.sh fonts-noto-cjk
+          test -f /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
 
       - name: Build historical output references on this runner
         run: bash .github/prepare-golden-references.sh

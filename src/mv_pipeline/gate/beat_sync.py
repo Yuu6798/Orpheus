@@ -3,7 +3,7 @@
 gate.json に `"beat_sync": {}` を書いたときだけ、検査の行を足す。「拍」の検査は timeline に書いてあるフラッシュと切れ目だけを見るので、
 hooks で足した光（timeline に載らない）と、歌詞の出だしは見ない。ここでは、その 2 つと拍の距離を数にする。
 
-- lyrics（既定 true）: `lyric_layers` の歌う行の `start` と、いちばん近い拍との差。
+- lyrics（既定 true）: `lyric_layers` の歌う行の `start` と、いちばん近い拍との差。描いた区間より前に始まっていた行は数えない。
 - flashes（既定 true）: 動画から測った明るさの上がり（gate/flashes.py の変化のうち up）のコマと、いちばん近い拍との差。同じ gate.json に
   `flash` があればその測定を使い、無ければ `delta`（既定 0.10）で測る。場面の切り替えの上がりも入る。
 - frames: 近いとみなすコマの数（既定 1）。
@@ -48,7 +48,7 @@ def check(timeline, analysis, flash_report, video, opts, layers):
     events, unseen = [], []
     if opts["lyrics"]:
         found = [("歌詞", ln["start"], ln["text"]) for ln in timeline["lyrics"]
-                 if ln["layer"] in layers and ln.get("sung", True) and first < ln["start"] < last]
+                 if ln["layer"] in layers and ln.get("sung", True) and not ln.get("cut_head") and first <= ln["start"] < last]
         events += found
         if not found:
             unseen.append("歌う行")
