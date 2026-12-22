@@ -223,6 +223,8 @@ class MouthPicker:
         self.canvas.itemconfigure(self.background, image=self.photo)
 
     def label_frame(self, problem=""):
+        if not self.video:
+            return
         index = self.frame.get()
         self.times.configure(text=problem or f"見るコマ　{index}　（{index / self.video[1]['fps']:.2f} 秒）　口が動く動画では「口の移動」の台本を使います")
 
@@ -235,6 +237,8 @@ class MouthPicker:
 
     def load_frame(self):
         self.pending = None
+        if not self.video:
+            return
         path, info, _ = self.video
         try:
             self.show(cue_base.video_frame(path, self.frame.get(), info))

@@ -42,7 +42,7 @@ class ErrorDialog:
         self.body.pack(side="left", fill="both", expand=True)
         self.body.insert("1.0", self.text)
         # 書き換えだけを断る。選択とコピーのキーは通す
-        self.body.bind("<Key>", lambda event: None if event.state & 0x4 or event.keysym in ("Up", "Down", "Prior", "Next", "Tab") else "break")
+        self.body.bind("<Key>", lambda event: None if int(event.state) & 0x4 or event.keysym in ("Up", "Down", "Prior", "Next", "Tab") else "break")
         self.body.bind("<<Paste>>", lambda event: "break")
         self.body.bind("<<Cut>>", lambda event: "break")
         win.bind("<Escape>", lambda event: win.destroy())

@@ -24,14 +24,14 @@ def upright(path):
         turned = source.getexif().get(274, 1) != 1
         before = list(source.size)
         image = ImageOps.exif_transpose(source).convert("RGB")
-    changes = {"rotated": True} if turned else {}
+    changes: dict = {"rotated": True} if turned else {}
     if max(image.size) > LIMIT:
         scale = LIMIT / max(image.size)
-        size = tuple(max(2, math.floor(d * scale)) for d in image.size)
+        size = max(2, math.floor(image.width * scale)), max(2, math.floor(image.height * scale))
         changes["scale"] = [size[0] / image.width, size[1] / image.height]
         image = image.resize(size, Image.Resampling.LANCZOS)
     require(min(image.size) >= 2, "背景の幅と高さは 2 ピクセル以上にしてください")
-    even = tuple(d - d % 2 for d in image.size)
+    even = image.width - image.width % 2, image.height - image.height % 2
     if even != image.size:
         changes["cropped"] = [image.width - even[0], image.height - even[1]]
         image = image.crop((0, 0, *even))
