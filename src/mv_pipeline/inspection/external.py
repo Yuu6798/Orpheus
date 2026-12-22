@@ -3,10 +3,12 @@
 どれも、ユーザーが CLI で明示した JSON（tool・version・argv・sends_data。docs/adapters.md と同じ形）だけを動かす。
 sends_data が true の設定は `--allow-send` が無いと動かさない。Orpheus 自身はネットワークを呼ばない。
 """
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from .. import adapter_process
 from ..io import PipelineError, read_json, sha256
+
+SENDERS = ("vlm_claude.py", "vlm_gemini.py")          # いつも外へ送る同梱のアダプタ
 
 
 def load(path, label="VLM", where="docs/inspect.md の VLM 節", timeout_s=900):
@@ -28,6 +30,8 @@ def load(path, label="VLM", where="docs/inspect.md の VLM 節", timeout_s=900):
         raise PipelineError(f"{label} の設定の argv[0] は存在する実行ファイルの絶対パスにしてください: {argv[0]}")
     if not isinstance(config.get("sends_data"), bool):
         raise PipelineError(f"{label} の設定に sends_data（素材を外部へ送るなら true、手元で動くなら false）を書いてください")
+    if not config["sends_data"] and any(PureWindowsPath(part).name in SENDERS or part == "--allow-remote" for part in argv):
+        raise PipelineError(f"{label} の設定 {path.name} は素材を外部へ送るプログラムなのに、sends_data: false と書いてあります。true に直してください")
     return {**config, "path": str(path.resolve()), "sha256": sha256(path),
             "timeout_s": adapter_process.timeout_seconds(config.get("timeout_s", timeout_s))}
 

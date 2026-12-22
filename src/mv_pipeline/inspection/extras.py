@@ -22,25 +22,30 @@ def measure(clip, cfg, features, palettes, skipped, out, say, no_person_mask):
             if still:
                 skip(name, "5 コマ以上の動画でだけ見ます")
                 continue
-            found = ghost.signals(clip, features, cfg.thresholds, fps)
-            record[name] = {"signals": len(found)}
+            rows = ghost.series(clip["path"], clip["info"], *clip["inspected"])
+            seen, found = ghost.measured(rows), ghost.signals(rows, features, cfg.thresholds, fps)
+            record[name] = {"signals": len(found), "frames": len(rows), "measured_frames": seen}
+            if seen < len(rows) / 2:                 # 見つからないことを、無いことと取り違えない
+                skip(name, f"動きの小さいコマは混ぜた絵と見分けられないので、{len(rows)} コマのうち {seen} コマだけを測りました")
             signals += found
         elif name == "parts":
             from . import parts
-            specs = parts.specs_for(cfg.parts, features)
+            specs = [spec for spec in parts.specs_for(cfg.parts, features) if spec.get("clip") in (None, clip["id"])]
             if still or not specs:
-                skip(name, "5 コマ以上の動画でだけ見ます" if still else no_person_mask + "。部位の箱（parts）を書けば見られます")
+                skip(name, "5 コマ以上の動画でだけ見ます" if still else "このクリップの部位（parts）の指定がありません" if cfg.parts else
+                     no_person_mask + "。部位の箱（parts）を書けば見られます")
                 continue
             found = parts.measure(clip, features, specs, out)
             for part, data in found.items():
-                if "boxes" not in data:
-                    skip(name, f"部位 {part} の見えるコマが {data['frames']} コマしかありません")
+                if data["frames"] < features.count / 2:
+                    skip(name, f"部位 {part} は、{features.count} コマのうち箱のある {data['frames']} コマ"
+                         + ("だけを見ました" if "boxes" in data else "しかないので、見ていません"))
             signals += parts.signals(clip, features, found, cfg.thresholds, fps)
             record[name] = parts.summary(found)
         else:
             from . import reference_shape
-            if not palettes or not features.has_person_mask:
-                skip(name, no_person_mask if palettes else "設定画（reference）がありません")
+            if not palettes or not features.has_person_mask or not features.present.any():
+                skip(name, "設定画（reference）がありません" if not palettes else "人物の見えるコマがありません" if features.has_person_mask else no_person_mask)
                 continue
             record[name] = reference_shape.compare(features, palettes)
         say(f"[inspect] {clip['id']}: {name} を見ました（{time.monotonic() - began:.1f} 秒）")

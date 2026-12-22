@@ -50,6 +50,10 @@ def test_blended_frames_are_found_and_plain_motion_is_not(tmp_path):
     found, out = _run(tmp_path, "mixed", {"path": "mixed.mp4"}, checks=["continuity"], extras=["ghost"])
     assert [s["frames"] for s in _of(found, "ghost")] == [[15, 16], [30, 32]]
     assert all(s["value"] < 0.1 < 0.3 < s["baseline"] for s in _of(found, "ghost"))
+    still = [images[0]] * 24
+    _video(tmp_path / "still.mp4", still)
+    quiet, _ = _run(tmp_path, "still", {"path": "still.mp4"}, checks=["continuity"], extras=["ghost"])
+    assert quiet["clips"][0]["extras"]["ghost"]["measured_frames"] == 0 and any(s["check"] == "ghost" for s in quiet["skipped"])   # 測れないことを「無い」にしない
     plain, out = _run(tmp_path, "off", {"path": "mixed.mp4"}, checks=["continuity"])        # 既定では動かさず、動かしていないことを書く
     assert _of(plain, "ghost") == [] and "二重写し" in (out / "inspect_report.md").read_text(encoding="utf-8")
 
@@ -92,6 +96,15 @@ def test_a_small_hand_changes_only_in_the_enlarged_part(tmp_path):
     record = found["clips"][0]["extras"]["parts"]["hand"]
     assert record["frames"] == 44 and record["source_height_px"] == 144 and (out / record["sheet"]).is_file()
     assert any(i["role"] == "part_track" for i in found["run"]["inputs"])
+    _video(tmp_path / "other.mp4", images[:12])
+    two = {"clips": [{"id": "hand", "path": "hand.mp4", "frames": [0, 12]}, {"id": "other", "path": "other.mp4"}], "extras": ["parts"]}
+    with pytest.raises(PipelineError, match="どの動画のものか"):                 # 1 本の箱を、別の動画に当てない
+        _run(tmp_path, "two", {}, **two, parts=[{"name": "hand", "track": "hand_track.json"}])
+    with pytest.raises(PipelineError, match="見る動画にありません"):
+        _run(tmp_path, "two", {}, **two, parts=[{"name": "hand", "track": "hand_track.json", "clip": "x"}])
+    named, _ = _run(tmp_path, "two", {}, **two, parts=[{"name": "hand", "track": "hand_track.json", "clip": "hand"}])
+    assert "parts" in named["clips"][0]["extras"] and "parts" not in named["clips"][1].get("extras", {})
+    assert [s["clip"] for s in named["skipped"] if s["check"] == "parts"] == ["other"]
 
 
 def test_default_parts_need_a_cutout_and_bad_settings_are_refused(tmp_path):

@@ -27,6 +27,7 @@
 """
 import argparse
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -173,7 +174,8 @@ def review(client, request, packet, model, effort, size, say=print, errors=None,
 
 def identity(settings):
     """手元のキャッシュの鍵にする設定。コマの id の列挙は除く（ほかのバッチのコマが増えただけで、送り直さないように）。"""
-    return {**settings, "output_config": {**settings["output_config"], "format": api_schema([])}}
+    return {**settings, "output_config": {**settings["output_config"], "format": api_schema([])},
+            "server": os.environ.get("ANTHROPIC_BASE_URL", "")}              # 別の送り先（中継や偽のサーバー）の返答を使い回さない
 
 
 def request_settings(request, model, effort, boxes="normalized"):

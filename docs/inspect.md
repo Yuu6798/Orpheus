@@ -195,10 +195,10 @@ uv run mv inspect init clip.mp4 --out work/inspect --estimate grabcut --box 0.3,
 `"extras": ["ghost", "parts", "reference_shape"]` と書いたものだけを測る。書かないものは、動かしていないことを報告に書く。どの値も合成素材で決めた仮の値。
 
 - **`ghost`（二重写し）**: 動いている所の画素が、前後 2 コマまでの混ぜ合わせで説明できるコマを探す（`check: ghost`、形状）。混ぜ合わせで残る差が `ghost_max`（0.12）以下で、すぐ前後のコマの `ghost_ratio`（0.45）倍以下なら出す。
-  周期的に出るものは、fps を変えたときの混ぜ込みとして 1 件にまとめる。見つかるのは**近いコマどうしを混ぜた**ものだけ。生成の途中で手足が半透明になる・背景が透ける崩れは見つからない。
+  周期的に出るものは、fps を変えたときの混ぜ込みとして 1 件にまとめる。動きの小さいコマは測れないので、測れたコマの数を `clips[].extras.ghost.measured_frames` に残し、半分に満たなければ未実施の欄に書く。見つかるのは**近いコマどうしを混ぜた**ものだけ。生成の途中で手足が半透明になる・背景が透ける崩れは見つからない。
   合成の 12 本（3 種 × 動き 4 通り）では、混ぜていない版の誤検出は 0。わざと混ぜた所は、動きの速い 2 種では全部、体が 48 コマで 60 px 動くだけの遅い歩きでは 2 か所のうち 1 か所、20 px では 0 か所だった。実際の i2v 2 本（各 72 コマ）では 0 件（見落としの有無は確かめていない）。
 - **`parts`（部位の拡大）**: 元の解像度から部位を切り出し、前のコマを動きに合わせて重ねても残る構造の差（`part_pop`、下限 `part_min` 0.05）と、細かさが周りのコマの `part_blur_ratio`（0.6）倍より急に落ちた所（`part_blur`）を測る。目で見るための、部位を並べた `manual/<クリップ>_part_<名前>.jpg` も書く。
-  部位は、省略すれば頭・上半身・下半身（人物の切り抜きが要る）。`"parts": [{"name": "face", "box": [0.3, 0, 0.7, 0.2], "space": "person"}]`（人物の囲みか、`"frame"` で画面の割合）か、`{"name": "hand", "track": "hands.json"}`（`{"schema_version": "inspect-part-track/0.1", "frames": {"0": [x0, y0, x1, y1]}}`。画面の割合の箱。手や顔の検出は外の道具で行う）。
+  部位は、省略すれば頭・上半身・下半身（人物の切り抜きが要る）。`"parts": [{"name": "face", "box": [0.3, 0, 0.7, 0.2], "space": "person"}]`（人物の囲みか、`"frame"` で画面の割合）か、`{"name": "hand", "track": "hands.json"}`（`{"schema_version": "inspect-part-track/0.1", "frames": {"0": [x0, y0, x1, y1]}}`。画面の割合の箱。手や顔の検出は外の道具で行う）。動画が 2 本以上なら、`track` には `"clip": "<クリップの id>"` が要る（別の動画の箱で測らないため。`box` にも書ける）。箱のあるコマが半分に満たないときは、見た範囲を未実施の欄に書く。
   指の本数のような意味は数えない。前後で変わらず崩れている形も出ない。
 - **`reference_shape`（設定画との頭身と輪郭）**: 頭の下のくびれまでの高さ ÷ 全身の高さと、囲みにそろえた輪郭の重なりを、設定画とコマで並べて報告に書く。姿勢・向き・髪でも変わるので、出来事にはしない。首が見えなければ「測れない」と書く。設定画の切り抜きが全身のときに使う。
 
@@ -295,7 +295,7 @@ uv run mv inspect repair work/inspect_report --program interpolate.json --set R0
 
 | 手当て | 中身 | 自動で選ぶとき |
 |---|---|---|
-| `hold` | 前後の近い方のきれいなコマを保つ | `replace_frames` の候補があるとき（2 コマ以下で、絵が元に戻るもの） |
+| `hold` | 前後の近い方のきれいなコマを保つ | `replace_frames` の候補があり（2 コマ以下で、絵が元に戻るもの）、きれいなコマが 0.2 秒以内にあるとき |
 | `blend` | 前後のコマを混ぜる。動きの大きい所は二重写しになる | — |
 | `flow` | 前後の動き（オプティカルフロー）を推定して間の絵を作る。速い動き・隠れた所は崩れる | — |
 | `decimate` | 重複の周期を間引き、fps を下げて長さを保つ | 重複コマの周期 |
@@ -304,12 +304,14 @@ uv run mv inspect repair work/inspect_report --program interpolate.json --set R0
 | `program` | 外部のプログラムに作らせる | `--program` があり、`hold` を選べない区間 |
 | `none` | 何もしない | 上のどれでもないとき |
 
-- **長い異常は自動では直さない**。前後のコマで置き換えると、止まりか二重写しになるため。`--set`・`--with`・`--program` で選ぶまで `not_done` に残る。区間の中で触らない出来事は `events_left` に出る。
+- **長い異常は自動では直さない**。前後のコマで置き換えると、止まりか二重写しになるため。`--set`・`--with`・`--program` で選ぶまで `not_done` に残る。区間の中で直らない出来事（触らないもの・一部のコマにだけ触れたもの・間引きや切り詰めの後も残るもの）は `events_left` に出る。
+- **きれいなコマ**は、検品した範囲の中で、報告のどの出来事（手当てをしないもの・出力に出ないものも）にも入っていないコマ。重複コマの周期だけの出来事は絵が壊れていないので数えない。使った前後のコマは `sides`、いちばん遠い所までの離れは `distance`（コマ）に残る。
+  前にも後にも無ければ、自動では `none` にして理由を書き、`--set` で名指ししたときは止まる。0.2 秒（目安の値）より離れていれば自動では選ばない（保つと止まりや飛びに見えるため）。`blend`・`flow` で片側にしか無い区間は、その側を保つことを `one_side` に書く。検品が見つけなかった異常は避けられない。
 - `--only R01,R03` で区間を絞る。元の動画の sha256 が検品した時と違えば止まる。時刻の不均一な動画・静止画・画素の縦横比が 1:1 でない動画も止める。
 - 出力: 直した動画 `<クリップ>.mp4`（`--crf` 14 の H.264・BT.709。全部のコマを 1 回圧縮し直す。音は AAC で書き直す）、作ったコマ `frames/`、記録 `repair.json`（手当て・理由・sha256）。書いた後、触っていないコマが元の絵と同じかを縮めた画で照合し、`untouched_max_difference` に残す。
 - 続けて検品し直すための設定 `inspect.repaired.json` を元の設定の隣に書き、次のコマンド（`--previous-report` つき）を出す。コマの数が変わったとき（`decimate`・`trim`）は `mv inspect init` からやり直す。
 - **dance の spec の検品**では動画を書かず、`performer.replace_frames` を足した `<spec>.repaired.json` を作る（`hold` は番号、ほかは画像の差し替え。画像は spec のフォルダーの中に要る）。`--render` で、直したコマの出る所（前後 0.5 秒つき）だけを描く。`decimate`・`trim` は spec を手で直す。
-- `--program` の設定は VLM と同じ形（`tool`・`version`・`argv`・`sends_data`・`timeout_s`）。依頼 `inspect-repair-request/0.1`（`{request}`）に、前後のコマ・元のコマ・設定画・素性・枚数が入る。`{output}` のフォルダーに、枚数どおりの連番の画像か 1 本の動画を書けばよい。外へ送る設定は `--allow-send` が無いと呼ばない。代役は `scripts/repair_standin.py`。GPU や有料 API の生成器をつなぐ起動は、毎回ユーザーが決める。
+- `--program` の設定は VLM と同じ形（`tool`・`version`・`argv`・`sends_data`・`timeout_s`）。依頼 `inspect-repair-request/0.1`（`{request}`）に、前後のコマ・元のコマ・設定画・素性・枚数が入る。`{output}` のフォルダーに、枚数どおりの連番の画像か 1 本の動画を書けばよい。外へ送る設定は `--allow-send` が無いと呼ばない。設定画が検品した時と違うか無ければ止まる。渡す始点・終点の絵がほかの出来事の中なら `unclean_anchors` に書く。代役は `scripts/repair_standin.py`。GPU や有料 API の生成器をつなぐ起動は、毎回ユーザーが決める。
 - **直ったかは判定しない**。検品し直して消えた出来事も、目で見て確かめる。合成素材で通しただけで、実作品の補修では未確認。
 
 ## VLM（ニューラル品質評価）
@@ -337,11 +339,12 @@ uv run mv inspect check inspect.json --vlm-response old.json --vlm-legacy-respon
 - **返答**（`inspect-vlm-response/0.1`）: `tool`（`name`・`version`・`model`）、`request_sha256`（今回の依頼の束 `vlm/request.json` の sha256。**必須**で、違えば止める。同じコマの id（`クリップ@コマ`）の、別の依頼・別の素材への返答を取り込まないため。無い古い形の返答は、`--vlm-legacy-response` を付けたときだけ互換の扱いで取り込み、報告の VLM の欄に `legacy_response: true` と注意を残す）、`findings`（`frame_id`・`category`（4 つか `other`）・`description`・`box`（正規化。任意））。依頼に無いコマの id は止める。拒否・打ち切り・失敗で見られなかったコマは `x_unreviewed`（`[{frame_id, reason}]`。両方とも空でない文字列）に残す。未知のid・同じidの重複・同じコマをfindingsと未確認の両方へ書く矛盾・不正な型は拒否する。未確認の理由は警告と構造化した確認状況の両方へ残す。
 - **確認状況**: `vlm.coverage` に `scope: selected_frames`、`requested`・`reviewed`・`unreviewed`（枚数）、`complete`、未確認のコマと理由 `unreviewed_frames`、クリップ別の枚数 `clips` を出す。`basis: response_contract` の確認数は、正常に照合した応答が未確認として申告しなかったコマの数で、独立した目視の証明ではない。束だけなら `awaiting_response` で全選択コマが未確認。hash無しの旧形式は指摘を残すが、今回の依頼と照合できないため `legacy_unbound_response` で全選択コマを未確認とする。VLMを要求しなかった実行にはcoverageもVLMの未実施も足さない。**選択コマの確認状況であり、全動画の確認率や検出精度ではない**。
 - **取り込み**: 同じクリップの近いコマ（区間か前後 1 コマ）に、添えてよい数値の出来事（3 コマ以下か分類が同じもの。重複コマの周期は除く）があればそれに添え（`evidence: measured+estimated`。主な分類は数値の規則のまま、VLM の分類は `categories` に足す。隣のコマの指摘なら出来事の区間をそのコマまで広げ、秒・直す場所・手当ての候補を作り直す）、無ければ VLM だけの出来事（`estimated`）を作る。どちらも直す場所と修正計画に入り、VLM が衣装と言った出来事には衣装の手当ての候補も付く。合否には使わない。
-- **設定**（`--vlm` の JSON。`docs/adapters.md` と同じ約束）: `tool`・`version`・`argv`（`argv[0]` は存在する絶対パス。シェルは使わない。`{request}`・`{output}`・`{packet}` を置き換える）・**`sends_data`（必須）**・`timeout_s`（既定 900）。**argv はローカルで実行するプログラム**なので、中身を確かめた設定だけを使う。`sends_data: true` の設定は `--allow-send` が無いと、重い処理の前に止まる。
+- **設定**（`--vlm` の JSON。`docs/adapters.md` と同じ約束）: `tool`・`version`・`argv`（`argv[0]` は存在する絶対パス。シェルは使わない。`{request}`・`{output}`・`{packet}` を置き換える）・**`sends_data`（必須）**・`timeout_s`（既定 900）。**argv はローカルで実行するプログラム**なので、中身を確かめた設定だけを使う。`sends_data: true` の設定は `--allow-send` が無いと、重い処理の前に止まる。同梱の外へ送るアダプタ（Claude・Gemini・`--allow-remote`）を `sends_data: false` と書いた設定は受け付けない（自分のプログラムが送るかどうかは、設定の申告を信じる）。
 - **上限・記録・送り直し**（下の 3 つのアダプタに共通）: ほかの外部 API の `scripts/` と同じ `external_api.py` を使う（[外部 API の上限と台帳](external-api.md)）。
   - `--max-calls N`・`--max-tokens N`・`--max-cost X`（`--prices` に自分の単価表が要る。Orpheus は料金を持たない）。超えそうなバッチは送らず、そのコマを `x_unreviewed` に理由つきで残す。`--ledger FILE`（SQLite）を付けると、何回もの実行の合計で数える。
   - 送り直すのは、受け付け前に断られたと分かる失敗（429・503・529）と、つながらなかったときだけ（`--retries`、既定 2。相手の `Retry-After` に従う）。500 や途中の切断は、課金されたかもしれないので送り直さない。
-  - `--cache DIR`: 画像・指示・モデル・設定が全部同じバッチは、前の返答を使って送らない。残すのは指摘だけで、画像・鍵・指示文は残さない。拒否・失敗は残さない。`--max-calls 0` なら、キャッシュにある分だけで答える。
+  - 知らない分類の指摘は `other` として残す。コマの id か説明が読めない指摘は捨て、件数を `x_dropped` と報告の注意に書く。0〜1 を外れた箱は「場所なし」にする。
+  - `--cache DIR`: 画像・指示・モデル・設定・送り先が全部同じバッチは（手元のサーバーで同じ名前のモデルの中身を入れ替えたときは分からないので、フォルダーを変える）、前の返答を使って送らない。残すのは指摘だけで、画像・鍵・指示文は残さない。拒否・失敗は残さない。`--max-calls 0` なら、キャッシュにある分だけで答える。
   - `--dry-run` で、送らずにバッチの数・キャッシュにある数を見られる。応答の `x_calls`・`x_usage`・`x_budget` に、回数・トークン数・予算の合計を書く。
 - **Gemini のアダプタ**（`scripts/vlm_gemini.py`）: Interactions API（公式文書の形）へ送る。鍵は環境変数 `GEMINI_API_KEY`。既定のモデルは `gemini-3.8-flash`（`--model`）。標準ライブラリだけで動く。**外へ送る**ので `"sends_data": true`。偽のサーバーでだけ確かめ、実際の API では未確認。
 - **手元のモデルのアダプタ**（`scripts/vlm_openai_compat.py`）: Ollama・llama.cpp・vLLM・LM Studio などの OpenAI 互換の口（既定 `http://127.0.0.1:11434/v1`）へ送る。`--model` は必須。既定は手元だけで、ほかの相手には `--allow-remote`（https だけ）が要る。JSON の形を縛れないサーバーには `--plain-json`。偽のサーバーでだけ確かめた。
