@@ -134,16 +134,19 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv resume
-usage: mv resume [-h] project
+usage: mv resume [-h] [--from {analyze,separation,alignment,render}] project
 
 positional arguments:
   project
 
 options:
-  -h, --help  show this help message and exit
+  -h, --help            show this help message and exit
+  --from {analyze,separation,alignment,render}
+                        この工程からやり直す（既定は描画だけ）。separation・alignment は、前に使った設定の外部プログラムを動かす
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--from"], "dest": "start", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["analyze", "separation", "alignment", "render"], "required": false, "metavar": null}
 ==== mv status
 usage: mv status [-h] project
 
@@ -246,7 +249,7 @@ options:
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--drop-missing-lyrics"], "dest": "drop_missing_lyrics", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv render
-usage: mv render [-h] [--profile {final,preview}] project
+usage: mv render [-h] [--profile {final,preview}] [--share-inputs] project
 
 positional arguments:
   project
@@ -254,12 +257,14 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --profile {final,preview}
+  --share-inputs        前の run と同じ中身の音源・画像を複製せず、run どうしのハードリンクで容量を節約する（既定は複製）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--profile"], "dest": "profile", "action": "_StoreAction", "nargs": null, "const": null, "default": "final", "type": null, "choices": ["final", "preview"], "required": false, "metavar": null}
+{"options": ["--share-inputs"], "dest": "share_inputs", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv preview
-usage: mv preview [-h] [--profile {final,preview}] [--studio] project
+usage: mv preview [-h] [--profile {final,preview}] [--share-inputs] [--studio] project
 
 positional arguments:
   project
@@ -267,11 +272,13 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --profile {final,preview}
+  --share-inputs        前の run と同じ中身の音源・画像を複製せず、run どうしのハードリンクで容量を節約する（既定は複製）
   --studio              Open the same composition in Remotion Studio
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--profile"], "dest": "profile", "action": "_StoreAction", "nargs": null, "const": null, "default": "preview", "type": null, "choices": ["final", "preview"], "required": false, "metavar": null}
+{"options": ["--share-inputs"], "dest": "share_inputs", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--studio"], "dest": "studio", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv validate
 usage: mv validate [-h] [--profile {final,preview}] project

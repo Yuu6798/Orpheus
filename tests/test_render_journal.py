@@ -176,3 +176,13 @@ def test_waiting_inputs_are_reconciled_only_after_validation(project):
         stage = Runner(root).job["stages"][name]
         assert stage["status"] == "succeeded"
         assert stage["outputs"] == {f"{name}.json": sha256(root / f"{name}.json")}
+
+
+def test_frozen_inputs_are_shared_only_on_request(project):
+    first = pipeline.render(project.root)
+    copied = pipeline.render(project.root, "preview")
+    assert (copied.parent / "public/audio.wav").stat().st_nlink == 1
+    copied.write_bytes(b"corrupt")
+    shared = pipeline.render(project.root, "preview", share_inputs=True)
+    assert (shared.parent / "public/audio.wav").stat().st_nlink == 2
+    assert pipeline.render(project.root) == first

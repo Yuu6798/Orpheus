@@ -83,6 +83,9 @@ def parser(*, response_json=False, expand_story=True):
     for name in ["analyze", "export-brief", "verify", "resume", "status", "confirm-assets"]:
         sub = commands.add_parser(name)
         sub.add_argument("project", type=Path)
+        if name == "resume":
+            sub.add_argument("--from", dest="start", choices=["analyze", "separation", "alignment", "render"],
+                             help="この工程からやり直す（既定は描画だけ）。separation・alignment は、前に使った設定の外部プログラムを動かす")
     for name in ["import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics"]:
         sub = commands.add_parser(name)
         sub.add_argument("project", type=Path)
@@ -94,6 +97,9 @@ def parser(*, response_json=False, expand_story=True):
         sub = commands.add_parser(name)
         sub.add_argument("project", type=Path)
         sub.add_argument("--profile", choices=["final", "preview"], default="preview" if name == "preview" else "final")
+        if name != "validate":
+            sub.add_argument("--share-inputs", action="store_true",
+                             help="前の run と同じ中身の音源・画像を複製せず、run どうしのハードリンクで容量を節約する（既定は複製）")
         if name == "preview":
             sub.add_argument("--studio", action="store_true", help="Open the same composition in Remotion Studio")
     demo = commands.add_parser("demo")
@@ -270,12 +276,12 @@ PROJECT_COMMANDS = {
     "import-alignment": lambda root, a: _pipeline().import_alignment(root, a.file),
     "apply-edits": lambda root, a: _pipeline().import_edits(root, a.file),
     "update-lyrics": lambda root, a: _pipeline().update_lyrics(root, a.file),
-    "render": lambda root, a: _pipeline().render(root, a.profile),
-    "preview": lambda root, a: _pipeline().render(root, a.profile, a.studio,
+    "render": lambda root, a: _pipeline().render(root, a.profile, share_inputs=a.share_inputs),
+    "preview": lambda root, a: _pipeline().render(root, a.profile, a.studio, share_inputs=a.share_inputs,
                                                   **({"studio_stdout": sys.stderr} if getattr(a, "response_json", False) else {})),
     "validate": _validate,
     "verify": lambda root, a: _pipeline().verify(root),
-    "resume": lambda root, a: _pipeline().resume(root),
+    "resume": lambda root, a: _pipeline().resume(root, a.start),
     "status": lambda root, a: _status(root),
     "confirm-assets": _confirm_assets,
     "run-adapter": lambda root, a: _pipeline().run_adapter(root, a.config, a.kind),

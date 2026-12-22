@@ -76,7 +76,7 @@ MV_RUNTIME.update({
     ("resume",): {"network": "environment-dependent", "external_process": "opt-in",
                   "tools": ["node", "remotion", "remotion-ffmpeg", "browser", "ffmpeg"],
                   "network_note": "再描画が必要で管理ブラウザーが未取得の場合はRemotionがブラウザーを取得し得る",
-                  "external_process_note": "必要入力が揃い、同一renderのcacheが無いか無効な場合に描画と検証を再開する"},
+                  "external_process_note": "必要入力が揃い、同一renderのcacheが無いか無効な場合に描画と検証を再開する。--from separation / alignment では、前に使った設定の外部adapterも起動する"},
     ("run-adapter",): {"network": "recipe-defined", "external_process": "always",
                        "tools": ["configured-adapter", "ffmpeg"],
                        "network_note": "argvで指定した同期器・分離器の実装と設定次第。未キャッシュ重みを取得する実装もあり得る",

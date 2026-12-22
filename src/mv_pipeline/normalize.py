@@ -31,7 +31,9 @@ def alignment(base, imported):
                    timing_source=source, review_status="unreviewed", confidence=None)
         if imported.get("confidence_definition") and source != "unknown":
             row["confidence"] = item.get("confidence")
-    result["provenance"].append({"stage": "alignment", "tool": tool["name"], "version": tool["version"], "model": tool.get("model")})
+    source = {"stage": "alignment", "tool": tool["name"], "version": tool["version"], "model": tool.get("model")}
+    if source not in result["provenance"]:       # 同じ結果の取り込み直しで解析結果（とその sha256）を変えない
+        result["provenance"].append(source)
     return result
 
 
