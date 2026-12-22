@@ -118,10 +118,10 @@ def cache_key(identity, content):
 
 
 def clean_box(box):
-    """[x0, y0, x1, y1] を 0..1 に収め、幅か高さが無ければ None。0..1 を大きく外れるもの（画素や 0..1000 の答え）も、場所が分からないので None。"""
+    """[x0, y0, x1, y1] を 0..1 に収め、幅か高さが無ければ None。−1..2 も外れるもの（画素や 0..1000 の答え）も、場所が分からないので None。"""
     if not isinstance(box, list) or len(box) != 4 or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in box):
         return None
-    if min(box) < -0.05 or max(box) > 1.05:
+    if min(box) < -1 or max(box) > 2:
         return None
     x0, y0, x1, y1 = (min(1.0, max(0.0, float(v))) for v in box)
     return [x0, y0, x1, y1] if x0 < x1 and y0 < y1 else None
