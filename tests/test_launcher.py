@@ -8,12 +8,14 @@ import os
 import subprocess
 import sys
 import types
+import venv
 from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
 
 REPO = Path(__file__).resolve().parents[1]
+TK = importlib.util.find_spec("tkinter") is not None
 
 
 def wheel(name, version, files, scripts=""):
@@ -37,7 +39,7 @@ def pack(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(REPO))
     from tools.preview import windows
 
-    if importlib.util.find_spec("tkinter") is None:
+    if not TK:
         monkeypatch.setitem(sys.modules, "tkinter", types.ModuleType("tkinter"))
     monkeypatch.setenv("PIP_NO_INDEX", "1")
     home = tmp_path / "Orpheus 試用 & 1"
@@ -68,12 +70,31 @@ def verified(home):
     return subprocess.run([str(body(home).env_python()), "-I", "-X", "utf8", "prepare.py", "--verify"], cwd=home, capture_output=True, timeout=60).returncode
 
 
-def launch(home):
+def damage(env, how):
+    """使えなくなった環境。base: 元の Python が消えた。missing: 実行ファイルが無い。unusable: 実行できないファイルになった。"""
+    if how == "base":
+        config = env / "pyvenv.cfg"
+        config.write_text(config.read_text(encoding="utf-8").replace("home = ", "home = missing-"), encoding="utf-8")
+    programs = list((env / ("Scripts" if os.name == "nt" else "bin")).glob("python*"))
+    assert programs
+    for program in programs:
+        if how != "base":
+            program.unlink()
+        elif os.name != "nt":                      # POSIX の環境はリンクなので、元が消えるとリンク切れになる
+            assert program.is_symlink()
+            program.unlink()
+            program.symlink_to(env / "missing-python")
+        if how == "unusable":
+            program.write_bytes(b"x")
+            program.chmod(0o644)
+
+
+def launch(home, **changed):
     """準備の済んだ環境を、本物の起動用スクリプトで開く。uv も別の Python も見えない場所から。"""
     system = [os.environ["COMSPEC"], "/d", "/c", r"call .\Start-Orpheus.cmd --check"] if os.name == "nt" else ["/bin/sh", str(home / "Start-Orpheus.command"), "--check"]
     path = os.environ["SystemRoot"] + r"\System32" if os.name == "nt" else "/usr/bin:/bin"
     env = {k: v for k, v in os.environ.items() if not k.startswith(("ORPHEUS_", "PYTHONPATH", "VIRTUAL_ENV"))}
-    done = subprocess.run(system, cwd=home, env={**env, "PATH": path}, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    done = subprocess.run(system, cwd=home, env={**env, "PATH": path, **changed}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
     return done.returncode, done.stdout.decode("utf-8", "replace")
 
 
@@ -100,14 +121,16 @@ def test_first_start_offline_then_move_and_repair(pack, capfd):
 def test_repair_only_its_own_broken_environment(pack):
     module = body(pack)
     module.prepare(None)
-    config = module.ENV / "pyvenv.cfg"
-    config.write_text(config.read_text(encoding="utf-8").replace("home = ", "home = missing-"), encoding="utf-8")
-    if os.name != "nt":
-        for link in (module.ENV / "bin").glob("python*"):
-            link.unlink()
-    assert not module.works() and verified(pack) not in (0, 1)
-    module.prepare(None)
-    assert module.works() and verified(pack) == 0
+    for how in ("base", "missing", "unusable"):
+        damage(module.ENV, how)
+        assert not module.works(), how
+        code, text = launch(pack, ORPHEUS_PYTHON=sys.executable)        # 起動用スクリプトが、自分で修理まで進む
+        assert "Preparing" in text, (how, text)
+        if TK:
+            assert code == 0 and "started --check" in text, (how, text)
+        else:                                                           # Tk の無い Python では準備だけが断られるので、ここから先は直接動かす
+            module.prepare(None)
+        assert module.works() and verified(pack) == 0, how
 
     (module.ENV / ".orpheus").write_text("another", encoding="ascii")
     (module.ENV / "keep").write_bytes(b"unchanged")
@@ -126,6 +149,41 @@ def test_a_failed_reinstall_after_a_move_asks_for_the_repair(pack):
     assert verified(moved) == module.REPAIR        # 1（直せない問題）では、起動用スクリプトが修理へ進まない
     module.prepare(None)
     assert verified(moved) == 0
+
+
+def test_an_environment_of_an_unsupported_python_asks_for_the_repair(pack):
+    # OS の更新で、リンクの先の Python が対象外の版に替わったとき
+    program = "import runpy, sys; sys.version_info = (3, 14); sys.argv[1:] = ['--verify']; runpy.run_path('prepare.py', run_name='__main__')"
+    assert subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", program], cwd=pack, capture_output=True, timeout=60).returncode == body(pack).REPAIR
+
+
+@pytest.mark.parametrize("how", ["missing", "unusable"])
+def test_source_checkout_replaces_only_its_own_unusable_environment(pack, monkeypatch, how):
+    monkeypatch.syspath_prepend(str(REPO))
+    from tools.preview import prepare
+
+    env = pack / ".venv-orpheus"
+    venv.EnvBuilder(symlinks=os.name != "nt").create(env)
+    calls = []
+    monkeypatch.setattr(prepare, "ROOT", pack)
+    monkeypatch.setattr(prepare, "ENV", env)
+    monkeypatch.setattr(prepare, "works", lambda: True)
+    run = subprocess.run
+
+    def sync(command, **options):
+        if command[0] != "uv":
+            return run(command, **options)
+        calls.append(env.exists())
+        env.mkdir(exist_ok=True)
+
+    monkeypatch.setattr(prepare.subprocess, "run", sync)
+    prepare._source("uv", "key")                    # 動く環境は残す
+    damage(env, how)
+    prepare._source("uv", "key")                    # uv が断る形に壊れた、自分の環境は消して作り直させる
+    assert calls == [True, False] and [path.name for path in env.iterdir()] == [".ready"]
+    (env / ".ready").rename(env / "keep")
+    prepare._source("uv", "key")                    # 準備を終えた印の無いものは、消さない
+    assert calls == [True, False, True] and (env / "keep").is_file()
 
 
 def test_offline_folder_never_falls_back_to_the_network(pack, capfd):

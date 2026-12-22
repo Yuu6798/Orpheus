@@ -148,7 +148,7 @@ def compose(props, font_path=None, motion="float", anchor="lower", bpm=None, opt
         font = ImageFont.truetype(path, EM) if path else ImageFont.load_default(size=EM)
         paint = _painter(path, chars, stroke_width=10)
     except (OSError, ValueError) as exc:
-        raise PipelineError(f"歌詞に合うフォントを --font で指定してください（{exc}）") from exc
+        raise PipelineError(f"歌詞に合うフォントを、画面では「フォント」の欄、命令では --font で指定してください（{exc}）") from exc
     spans = [(row, _make_line(row, font, size, fps, motion, anchor, bpm, {**options, "words": bool(row.get("words"))}))
              for row in props["lines"]]
     # write_frames always invokes draw on the caller in ascending order.

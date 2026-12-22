@@ -49,6 +49,7 @@ PAGES = {
     "mv_pipeline/workbench.mjs",
     "mv_pipeline/story/review.html",
     "mv_pipeline/story/kanji.html",
+    "mv_pipeline/story/page.mjs",
 }
 RESOURCES = "orpheus_catalog/_resources/"
 LAUNCHERS = ("Start-Orpheus.cmd", "Start-Orpheus.sh", "Start-Orpheus.command")

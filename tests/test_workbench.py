@@ -21,8 +21,8 @@ from mv_pipeline.workbench.server import ACTIONS, Bench, Server
 ROWS = [{"text": "空へ", "glyphs": [.2, .5], "stop": .9, "x": 90, "y": 50, "size": 30, "mora": [["so", .2, .4], ["ra", .4, .6]]}]
 
 
-def editor(folder):
-    atomic_json(folder / "cues.json", ROWS)
+def editor(folder, rows=ROWS):
+    atomic_json(folder / "cues.json", rows)
     assert cli.main(["cue-editor", str(folder / "cues.json"), "--out", str(folder / "editor")]) == 0
     return folder / "editor/edit.html"
 
@@ -49,6 +49,11 @@ def ask(server, method, path, body=None, **headers):
         return reply.status, dict(reply.getheaders()), reply.read()
     finally:
         link.close()
+
+
+def outcome(job):
+    """落ちた理由の全部。pytest の省略を避けるため、辞書でなく文にする。"""
+    return json.dumps({"status": job["status"], "response": job["response"], "lines": job["lines"]}, ensure_ascii=False, indent=1)
 
 
 def act(server, name, data=None, **changed):
@@ -335,9 +340,9 @@ def test_a_command_reports_its_result_and_its_failure(tmp_path):
     jobs = Jobs()
     try:
         done = finished(jobs, jobs.start(["cue-editor", str(tmp_path / "cues.json"), "--out", str(tmp_path / "new")], "x").number)
-        assert done["status"] == "done" and done["response"]["result"]["mora"] == 2 and (tmp_path / "new/edit.html").is_file()
+        assert done["status"] == "done" and done["response"]["result"]["mora"] == 2 and (tmp_path / "new/edit.html").is_file(), outcome(done)
         failed = finished(jobs, jobs.start(["cue-editor", str(tmp_path / "none.json"), "--out", str(tmp_path / "n2")], "y").number)
-        assert failed["status"] == "failed" and failed["response"]["error"]["code"] == "FILE_NOT_FOUND"
+        assert failed["status"] == "failed" and failed["response"]["error"]["code"] == "FILE_NOT_FOUND", outcome(failed)
         assert failed["response"]["error"]["recovery"]["next_actions"]
     finally:
         jobs.close()
@@ -398,7 +403,9 @@ def test_stopping_another_run_of_the_same_program_leaves_the_commands_alone(tmp_
             assert time.monotonic() < until
             time.sleep(.02)
         late = jobs.start(["features"], "y")       # 前の制作が片付いていない間も、新しく動かせる
-        assert finished(jobs, job.number)["status"] == finished(jobs, late.number)["status"] == "done"
+        for one in (job, late):
+            done = finished(jobs, one.number)
+            assert done["status"] == "done", outcome(done)
     finally:
         held.set()
         thread.join(60)
@@ -408,11 +415,12 @@ def test_stopping_another_run_of_the_same_program_leaves_the_commands_alone(tmp_
 
 def test_short_preview_uses_the_newest_version(tmp_path):
     from PIL import Image
-    editor(tmp_path)
+    rows = [{**ROWS[0], "text": "so"}]                    # 英字なら、書体の無い環境でも描ける
+    editor(tmp_path, rows)
     Image.new("RGB", (181, 101), "#304050").save(tmp_path / "face.png")
     with running(tmp_path) as server:
         opened = act(server, "open", {"path": "0/editor/edit.html"})[1]["result"]
-        moved = json.loads(json.dumps(ROWS))
+        moved = json.loads(json.dumps(rows))
         moved[0]["glyphs"][1] = .6
         assert act(server, "edit", {"view": opened["view"], "state": moved})[0] == 200
         values = {"start": "0.2", "end": "0.8", "base": "0/face.png", "audio": "", "mouth": "90 80 20", "fps": "12", "font": "", "mouth_track": ""}
@@ -420,13 +428,32 @@ def test_short_preview_uses_the_newest_version(tmp_path):
         assert status == 200, reply
         finished(server.bench.jobs, reply["result"]["id"])
         job = act(server, "job", {"id": reply["result"]["id"]})[1]["result"]
-        assert job["status"] == "done", job
+        assert job["status"] == "done", outcome(job)
         assert job["response"]["result"]["range"]["seconds"] == pytest.approx(8 / 12) and job["response"]["result"]["base_adjust"]["cropped"] == [1, 1]
         video = next(item for item in job["outputs"] if item["kind"] == "video")
         assert ask(server, "GET", video["url"], Range="bytes=4-7")[2] == b"ftyp"
         folder = tmp_path / "orpheus-edits" / job["response"]["result"]["video"].replace("\\", "/").split("/orpheus-edits/")[1].split("/")[0]
         assert read_json(next(folder.glob("previews/*/cues.json"))) == moved
         assert act(server, "open", {"path": "0/editor/edit.html"})[1]["result"]["defaults"]["mouth"] == "90 80 20"
+
+
+@pytest.mark.parametrize(("lang", "words"), [("ja", "「フォント」の欄"), ("en", "in the Font field")])
+def test_preview_without_a_japanese_font_says_where_to_choose_one(tmp_path, monkeypatch, lang, words):
+    from PIL import Image
+    work, hidden = tmp_path / "w", tmp_path / "hidden"
+    work.mkdir()
+    hidden.mkdir()
+    (hidden / "sitecustomize.py").write_text("from mv_pipeline import sheet\nsheet.FONT_CANDIDATES = ()\n", encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(hidden))
+    monkeypatch.setenv("ORPHEUS_LANG", lang)
+    editor(work)
+    Image.new("RGB", (180, 100)).save(work / "face.png")
+    with running(work) as server:
+        view = act(server, "open", {"path": "0/editor/edit.html"})[1]["result"]["view"]
+        reply = act(server, "preview", {"view": view, "values": {"start": "0.2", "end": "0.8", "base": "0/face.png", "mouth": "90 80 20"}})[1]
+        finished(server.bench.jobs, reply["result"]["id"])
+        job = act(server, "job", {"id": reply["result"]["id"]})[1]["result"]
+    assert job["status"] == "failed" and words in job["response"]["error"]["message"], outcome(job)
 
 
 def test_preview_draws_what_the_page_shows(tmp_path, monkeypatch):
