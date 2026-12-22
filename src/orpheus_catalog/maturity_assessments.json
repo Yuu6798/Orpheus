@@ -3766,6 +3766,27 @@
     },
     {
       "ids": [
+        "model3d.texture.project_views"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "参照画像ごとの視点（斜め・遠近を含む）と目印で写る画素を求め、面をまっすぐ見る絵ほど重くして 1 枚のテクスチャに混ぜる。",
+      "evidence": [
+        {
+          "path": "docs/model3d/textures.md",
+          "section": "斜めの視点と、何枚もの絵を写す（`texture.project_views`）",
+          "summary": "2026-12-23、合成の球を斜めの 6 枚から塗り、元の色との差の平均 1.5/255 未満。目印のずれは色の差の報告に出た。"
+        }
+      ],
+      "limitations": [
+        "参照画像のカメラの位置・画角は推定しない。絵どうしの描き方の違いは混ざる。"
+      ],
+      "promotion_criteria": [
+        "実キャラクターの三面図や多視点の絵を写し、境目を見て採用した記録。"
+      ]
+    },
+    {
+      "ids": [
         "model3d.texture.render_view"
       ],
       "maturity": "verified",

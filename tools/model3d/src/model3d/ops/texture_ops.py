@@ -365,7 +365,7 @@ def texture_eye_emissive_mask(inputs, parameters, outputs, context):
 
 @register("texture.render_view", inputs=("mesh", "texture"), outputs=("image", "report"),
           capability={**execution.LOCAL, **parameters(texture_parameters.RENDER_VIEW)},
-          summary="テクスチャを貼ったメッシュを座標軸に沿った正射影で描く（照明なし。色の確認と目印を読むため）")
+          summary="テクスチャを貼ったメッシュを、視点（座標軸に沿った正射影・斜めの正射影・遠近のあるカメラ）から描く（照明なし。色の確認と目印を読むため）")
 def render_view(inputs, parameters, outputs, context):
     from .. import texture
     from ..mesh import Mesh
@@ -419,6 +419,8 @@ def load_occlusion(path, view):
 
 
 def _normal_view(view):
+    if "from" not in view:                               # 斜めの正射影・遠近のあるカメラ
+        return tuple((key, tuple(float(v) for v in (view[key] if isinstance(view[key], (list, tuple)) else [view[key]]))) for key in sorted(view))
     return (view["from"], tuple(float(v) for v in view["center"]), float(view["span"]), tuple(int(v) for v in view["size"]))
 
 
@@ -473,7 +475,7 @@ def view_parts(inputs, parameters, outputs, context):
           outputs=("texture", "weights", "report", "overlay"),
           selectable=("mesh",),
           capability={**execution.LOCAL, **parameters(texture_parameters.PROJECT_REFERENCE)},
-          summary="参照画像を、目印で合わせた正射影の視点からテクスチャへ写す（z バッファで見え隠れ、面の向き・マスク・アルファで重み。"
+          summary="参照画像を、目印で合わせた視点（座標軸に沿った正射影・斜めの正射影・遠近のあるカメラ）からテクスチャへ写す（z バッファで見え隠れ、面の向き・マスク・アルファで重み。"
                   "select で役割の面だけ）。occlusion（texture.view_parts の手前の部品の地図）を渡すと、ほかの部品に隠れた所へ写さない"
                   "（自分の部品は occlusion_part、既定はメッシュの名前）。color_match（モデルの描画と参照画像の枠）で、参照画像の色を"
                   "CIELAB の中央値の差でモデルの色に合わせてから写す（keep の外はモデルの 1 色）。任意の review_note は unresolved に"

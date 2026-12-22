@@ -146,6 +146,7 @@ SUMMARIES = {
     "texture.iris_atlas": "設定画から色を拾い、瞳と白目を1枚の画像に描く",
     "texture.mouth_inside": "テクスチャのうち口の内側に使う部分だけを塗る",
     "texture.project_reference": "目印で位置を合わせ、見える面に参照画を投影する",
+    "texture.project_views": "正面・横・斜めなど何枚もの参照画を、1 枚のテクスチャへ混ぜて写す",
     "texture.render_view": "照明を使わずに正射影でテクスチャの色を確認する",
     "texture.view_parts": "画素ごとにどの部品が手前に見えるかを記録する",
     "texture.warp_mouth": "正面画像の口を変形して別の表情を作る",

@@ -19,15 +19,15 @@ from .parameter_schema import (
     VECTOR,
     array,
     fields,
+    free_view,
     has,
     items,
     nullable,
     obj,
-    view,
     when,
 )
 
-_VIEW = view()
+_VIEW = free_view()
 CYLINDER_MAP = obj(
     {
         "origin": VECTOR,

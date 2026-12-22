@@ -55,7 +55,7 @@ def push_out(inputs, parameters, outputs, context):
     if (report.get("concave") or {}).get("tight"):
         unresolved.append(f"{report['concave']['tight']} 頂点は、すき間が狭く、余裕 {clearance:g} を満たせませんでした（面からいちばん遠い所に置いた）")
     if report["residual_inside"]:
-        unresolved.append(f"補正の後も {report['residual_inside']} 頂点が中に残っています（凹んだ衝突相手では 1 回の補正で出ないことがある。concave: true で出口を探し直す）")
+        unresolved.append(f"補正の後も {report['residual_inside']} 頂点が中に残っています（凹んだ衝突相手では 1 回の補正で出ないことがある）")
     return StepResult(observations=[observation], unresolved=unresolved, review=bool(unresolved))
 
 
