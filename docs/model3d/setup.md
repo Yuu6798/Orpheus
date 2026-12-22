@@ -9,6 +9,7 @@
 | 操作 | 入力 → 出力 | 内容 |
 |---|---|---|
 | `generate.prepare_reference` | image → prepared, metadata | 設定画（RGBA）を前景の矩形で切り出し（互換のため最後の行と列は含まない）、正方形の中央に置き、`foreground_ratio`（既定 0.85）で余白を足し、アルファを灰色 0.5 に合成した RGB の PNG にする |
+| `generate.initial_model_views` | front・left・back などの絵 → mesh, record | 何枚かの視点の絵から初期モデルを作る |
 | `generate.initial_model` | image → mesh, record, prepared | 前処理 → `backend`（生成器の設定）の別プロセス → OBJ を読む → 検査 → 記録。`resolution`・`density_threshold`・`seed` を渡す。**常に needs_review**。再利用しない |
 | `generate.inspect_initial_model` | mesh → report | 頂点・三角形・有限・bounds・連結成分・閉じているか・巻き方・頂点色・実寸の校正。[独立照合の条件](verification.md#実素材による独立照合の確認2026-11-27)を参照。 |
 | `scene.gather` | キャラごとの .blend（名前は自由） [, stage] → blend, report | 何人ものキャラを 1 つの場面に集める（[何人も同じ場面に置く](#何人も同じ場面に置くscenegather)） |
@@ -34,9 +35,8 @@
   リトポロジーへ渡す（`model3d accept` は run 全体の判定）。
 - **座標**: 生成器の正規化した空間のまま（実寸は未校正。`checks.scale_calibrated` が false）。preset の身長に合わせる換算は
   `mesh.transform` で別工程として行う。
-- **生成器は別プロセスの交換可能な部品**: まず TripoSR（単一視点）で動く入口を保つ。多視点の生成器（Hunyuan3D-2mv は Tencent の
-  community license なので任意の追加）も同じ設定・検査の契約（`kind: multi_view`）で足す。InstantMesh の既定カメラ（6 視点・仰角 ±）に
-  直交三面図をそのまま差し替えられるとは判定しない。
+- **生成器は別プロセスの交換可能な部品**: TripoSR は単一視点。何枚かの視点から作る生成器は、次の節の `generate.initial_model_views` から同じ設定の
+  形（`kind: multi_view`）で呼ぶ。InstantMesh の既定カメラ（6 視点・仰角 ±）に直交三面図をそのまま差し替えられるとは判定しない。
 - **環境**: TripoSR の環境（Python 3.12・torch CPU・trimesh・torchmcubes MPL-2.0・重み約 1.68 GB）は別の仮想環境に作る。手順と固定した
   版・sha256 は `tools/model3d/backends/README.md`。この環境（CI）では代役の生成器だけが動き、本物の生成器は**未検証**。
 
@@ -50,6 +50,33 @@ uv run model3d frames compare 左のフォルダ 右のフォルダ --view view.
 
 実証したのは正面 1 枚で、背面・側面は入力から拘束していない。記録の生成物は顔・指・衣装の模様が粗く、連結成分が複数で閉じていない
 （記録の値）。リグ・ウェイト・表情・衣装物理は無い。
+
+### 何枚かの視点から作る（`generate.initial_model_views`）
+
+正面・横・背面のように、水平に回しただけの同じ姿勢の絵（背景が透明の RGBA）を 2 枚以上渡し、`kind: multi_view` の生成器に作らせる。
+
+```json
+{"id": "initial", "operation": "generate.initial_model_views",
+ "inputs": {"front": "$inputs.front", "left": "$inputs.left", "back": "$inputs.back"},
+ "parameters": {"backend": "multi_view.json", "resolution": 128}, "outputs": {"mesh": "initial.json", "record": "initial_record.json"}}
+```
+
+- **視点の向き**は入力の名前で決まる: `front` 0°・`left` 90°（**キャラの左**の側から見た絵）・`back` 180°・`right` 270°。ほかの名前は `azimuths` に度で書く。正面は必須。
+- **手前の処理**: 前景の高さをそろえ、同じ大きさの正方形の真ん中に置く。`views/views.json` に向きと絵のパスを書き、`{views}` で生成器に渡す
+  （ほかの置き換えは `{out_dir}`・`{resolution}`・`{threshold}`・`{seed}`・`{work}`）。
+- **照合**: 向かい合う絵（正面と背面、左と右）は、片方を裏返して輪郭の重なりを測る。できた形は、同じ向きから正射影で見た輪郭を入力と重ねる。`min_overlap`（既定 0.85）より低ければ要確認に書き、
+  裏返した方が合うときは「左右か向きの取り違え」と書く。左右の対称な絵どうしの取り違えは、輪郭では分からない。遠近の付いた絵では一致が下がる。
+- 生成器の座標が上 +Z・正面 -Y でないときは、設定に `"axes": {"up": "+Y", "forward": "+Z"}` のように書く。
+- 記録は `model3d-initial-model-views/0.1`（視点ごとの入力と前処理の sha256・生成器の素性・照合の数値）。常に `needs_review`。
+
+生成器は `tools/model3d/backends/` の 2 つ（設定の例は `multi_view_example.json`）:
+
+| script | 中身 | 確かめた範囲 |
+|---|---|---|
+| `visual_hull_initial_model.py` | 学習モデルを使わず、輪郭の外を升目から削る。重みもダウンロードも要らない | 合成の箱の人（左右と前後で形の違うもの）で、4 視点の輪郭の一致 0.93〜0.98（升目 96）。閉じた面。**輪郭に出ないへこみは作れず**、体積は本当の約 1.2 倍になった |
+| `hunyuan3d_mv_initial_model.py` | 利用者が用意した Hunyuan3D-2mv を呼ぶ口。同意の印（`--license-accepted`）と重みの sha256 が合わなければ何も読み込まない | **偽物の hy3dgen だけ**。本物の推論・座標の向き・左右の約束は未検証 |
+
+実際の設定画では、どちらも確かめていない。
 
 ## 検査と判断基準（設計 §10 のうち実装したもの）
 

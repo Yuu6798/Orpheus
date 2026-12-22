@@ -1671,6 +1671,27 @@
     },
     {
       "ids": [
+        "model3d.generate.initial_model_views"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "絵の大きさをそろえて多視点の生成器（別プロセス）に渡し、向かい合う絵の食い違いとできた形の輪郭の一致を測る。",
+      "evidence": [
+        {
+          "path": "docs/model3d/setup.md",
+          "section": "何枚かの視点から作る（`generate.initial_model_views`）",
+          "summary": "2026-12-23、合成の箱の人を輪郭から削る生成器で通し、4 視点の輪郭の一致 0.93〜0.98。学習モデルの口は偽物だけで試験。"
+        }
+      ],
+      "limitations": [
+        "学習モデルの生成器は未検証。輪郭から削る生成器はへこみを作れない。"
+      ],
+      "promotion_criteria": [
+        "実際の多視点の設定画と本物の生成器で作り、直す量を記録する。"
+      ]
+    },
+    {
+      "ids": [
         "model3d.generate.inspect_initial_model"
       ],
       "maturity": "verified",

@@ -51,6 +51,7 @@ SUMMARIES = {
     "collision.push_out": "衝突面の内側に入った頂点を指定の距離だけ外へ出す",
     "external.run": "設定ファイルで指定した外部コマンドを実行し、結果を記録する",
     "generate.initial_model": "設定画から外部の生成器で初期モデルを作り、検査して確認に回す",
+    "generate.initial_model_views": "正面・横・背面などの何枚かの絵から初期モデルを作り、輪郭を入力と重ねて確かめる",
     "generate.inspect_initial_model": "初期モデルの頂点・面・穴や頂点色を検査する",
     "generate.prepare_reference": "設定画の前景を切り出し、余白と灰色の背景を付けて正方形にする",
     "look.lit": "舞台の光の向きや色を受ける材質に変更する",
