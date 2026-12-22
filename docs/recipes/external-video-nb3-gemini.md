@@ -51,6 +51,9 @@ uv run mv handoff run job_cut.json --adapter projects/work/adapter_gemini.json -
 
 ### 段 2: 外部動画生成（I2V）と生成直後の検品
 
+動画の依頼も、[`video-job` の束](../handoff.md#4-動画の依頼の束video-job)か `scripts/video_gemini_omni.py` の一覧で、画像と同じように記録を残して投入できる。
+変えた依頼だけを作り直す動作と再開は [外部動画アダプタ](../video-gemini-omni.md)、累計の上限は [外部 API の予算・台帳](../external-api.md)。
+
 - **入力画像の最適化**: 2K PNG をそのまま送らず、1080p（1920×1080）高品質 JPEG（例: q=95）へ揃えて送ると通信量とタイムアウトを抑えられる。
 - **並列数とレート制御**:
   - 並列ワーカーは 2〜3 に抑え、投入間に数秒（例: 6 秒）の stagger を入れる。

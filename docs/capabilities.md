@@ -68,7 +68,7 @@ uv run orpheus schema mv-recovery
 
 この例の `result` は説明用の抜粋です。`ok: true` はコマンドが例外なしで結果を返したことだけを示します。工程の未完了や検査の不合格は `result` に残り、従来どおり終了コード1を返します。`technical_pass`・`accepted`・`overall` を `ok` から推定しません。
 
-失敗は `ok: false` と `error.code/message/details/retryable/recovery`。引数の誤りは終了2、実行中の例外は終了1、利用者の中断は終了130です。`FILE_NOT_FOUND` なら例外が持つ `details.path`、`INVALID_JSON` なら行・列を返します。汎用の `PipelineError` は `PIPELINE_ERROR` のままにし、文言から不足入力や復旧コマンドを推測しません。`retryable: null` は再実行可否が未判断です。`true` も同じ呼出しの自動反復を指示しません。
+失敗は `ok: false` と `error.code/message/details/retryable/recovery`。引数の誤りは終了2、実行中の例外は終了1、利用者の中断は終了130です。`--detailed-exit-codes` を付けたときだけ、実行中の例外の終了コードを原因ごとに分けます（[一覧](runbook.md#同時に動かすとき終了コード)）。`FILE_NOT_FOUND` なら例外が持つ `details.path`、`INVALID_JSON` なら行・列を返します。汎用の `PipelineError` は `PIPELINE_ERROR` のままにし、文言から不足入力や復旧コマンドを推測しません。`retryable: null` は再実行可否が未判断です。`true` も同じ呼出しの自動反復を指示しません。
 
 `recovery` は共通の `mv-recovery/0.1`。工程検査・設定準備では `result.recovery` にあります。
 
@@ -118,7 +118,7 @@ uv run orpheus workflows --maturity experimental
 
 `blocked_by` は不足・未確認の条件と理由、workflow では該当する必須工程も返します。任意工程の不備は workflow 全体を止めません。`runtime_check: discovery` は検索時の軽い検査で、FFmpeg・Node の版取得（各 3 秒以内）、依存の存在、必要な loopback 通信を確かめます。既存ブラウザーや Blender は起動せず、未検査は `null` とします。`probe` は `doctor` によるそれらの起動・依存の import の検査も含みます。どちらも実素材の成立、演出の出来、Blender add-on まで保証しません。
 
-`requires.tools` は互換用の名前一覧です。実際の解決方法は `requires.tool_requirements` を読みます。MV 側の FFmpeg は `ORPHEUS_FFMPEG` の明示指定、なければ imageio-ffmpeg 同梱版、同梱版が使えなければ PATH の順です。`ORPHEUS_FFMPEG=system` は PATH の版を明示して選びます。明示指定の失敗を別の版で隠しません。ffprobe は `ORPHEUS_FFPROBE → PATH → Remotion 同梱版`、Node は `ORPHEUS_NODE` または PATH です。`model3d render.assemble` の FFmpeg は別の実装で、recipe の `ffmpeg` → `model3d run --tool ffmpeg=PATH` → imageio-ffmpeg 同梱版 → PATH の順です。`doctor` は 3D の recipe を推測せず、未指定を `null` とします。
+`requires.tools` は互換用の名前一覧です。実際の解決方法は `requires.tool_requirements` を読みます。MV 側の FFmpeg は `ORPHEUS_FFMPEG` の明示指定、なければ imageio-ffmpeg 同梱版、同梱版が使えなければ PATH の順です。`ORPHEUS_FFMPEG=system` は PATH の版を明示して選びます。明示指定の失敗を別の版で隠しません。ffprobe は不要で、`ORPHEUS_FFPROBE` を指定したときだけ使います。Node は `ORPHEUS_NODE` または PATH です。`model3d render.assemble` は、recipe の `ffmpeg` → `model3d run --tool ffmpeg=PATH` の後に、同じ順で選びます。`doctor` は 3D の recipe を推測せず、未指定を `null` とします。
 
 `required_on_path` は PATH 上の実行ファイルが必須かを示します。`required: false` は明示オプションでだけ使う道具（検品の外部 VLM など）です。Remotion の `mv render`・`preview`・`resume`・`layer render` はローカルサーバーを使うため `loopback` を必要条件に含めます。インターネット接続の可否とは別です。
 

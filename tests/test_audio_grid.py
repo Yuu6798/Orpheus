@@ -257,3 +257,47 @@ def test_missing_short_or_same_files_are_refused(tmp_path):
     assert code == 1 and "音源と同じ" in err
     with pytest.raises(PipelineError, match="--downbeat"):
         grid.estimate(audio, bpm=120, phase=0.25, downbeat="loud")
+
+
+@pytest.mark.parametrize("kind", ["clicks", "noise", "flat"])
+@pytest.mark.parametrize("rate", [22050, 44100])
+def test_the_faster_coarse_search_picks_the_same_grid_as_trying_every_pair(kind, rate):
+    """まとめた採点と上限による省略は、1 つずつの総当たりと、点・テンポ・位相の浮動小数点の値まで同じ組を返す。"""
+    rng = np.random.default_rng([rate, len(kind)])
+    seconds = 23.4
+    times = librosa.frames_to_time(np.arange(int(seconds * rate / grid.HOP) + 1), sr=rate, hop_length=grid.HOP)
+    o = {"noise": rng.random(len(times)), "flat": np.ones(len(times)), "clicks": 0.1 * rng.random(len(times))}[kind].astype(np.float32)
+    if kind == "clicks":
+        o[np.searchsorted(times, np.arange(0.31, seconds, 60 / 97.3))] = 1.0
+    scorer = grid.Scorer(o, times, rate, seconds)
+    want = None
+    for bpm in np.arange(96.1, 98.5, grid.BPM_STEP):
+        phases = np.arange(0, 60 / bpm, grid.PHASE_STEP_S)
+        one_by_one = np.array([scorer.score(60 / bpm, phase, grid.TOL_S) for phase in phases], np.float32)
+        assert np.array_equal(scorer.scores(60 / bpm, phases, grid.TOL_S), one_by_one)
+        for phase, value in zip(phases, one_by_one):
+            if want is None or value > want[0]:
+                want = (value, bpm, phase)
+    assert grid._coarse(scorer, 96.1, 98.5) == want
+
+
+def test_peak_fit_removes_the_offset_the_summary_reports(tmp_path):
+    """許容幅の中では点が同じなので、探した格子は遅い方へ寄る。既定の記録は変えず、要約に差を出し、--peak-fit で直す。"""
+    audio = clicks(tmp_path / "a.wav", bpm=120.31, lead=0.0)
+    truth = np.arange(0.25, 15.5, 60 / 120.31)
+
+    def worst(path):
+        beats = json.loads(path.read_text(encoding="utf-8"))["beats_s"]
+        return max(min(abs(b - t) for b in beats) for t in truth)
+
+    plain = grid.run(audio, 119, 121.5, out=tmp_path / "a.json")
+    assert worst(tmp_path / "a.json") > 0.02
+    assert plain["peak_fit"]["worst_offset_ms"] > 15 and "--peak-fit" in plain["note"]
+    assert plain["peak_fit"]["bpm"] == pytest.approx(120.31, abs=0.03)
+    assert "peak_fit" not in json.loads((tmp_path / "a.json").read_text(encoding="utf-8"))["fit"]
+    code, fitted, _ = run_cli("audio", "grid", audio, "--bpm-min", "119", "--bpm-max", "121.5", "--peak-fit", "--out", tmp_path / "b.json")
+    assert code == 0 and "peak_fit" not in fitted and fitted["bpm"] == pytest.approx(120.31, abs=0.03) and worst(tmp_path / "b.json") < 0.012
+    fit = json.loads((tmp_path / "b.json").read_text(encoding="utf-8"))["fit"]["peak_fit"]
+    assert fit["bpm_before"] == plain["bpm"] and fit["peaks"] >= 28
+    with pytest.raises(PipelineError, match="--peak-fit"):
+        grid.estimate(audio, bpm=120, phase=0.25, fit_peaks=True)

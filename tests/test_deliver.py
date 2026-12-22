@@ -2,6 +2,7 @@
 
 つなぎと音は、実制作の仕上げの手順（ffmpeg の引数をそのまま写した ref_join）と、同じ入力で同じバイト列になるかを比べる。
 """
+import hashlib
 import json
 import math
 import os
@@ -9,16 +10,18 @@ import shutil
 import struct
 import subprocess
 import sys
+import threading
 import wave
 from fractions import Fraction
+from pathlib import Path
 
 import numpy as np
 import pytest
 from fx_synth import run_cli
 
-from mv_pipeline import deliver, encode, media
+from mv_pipeline import deliver, encode, locks, media
 from mv_pipeline.fx import probe
-from mv_pipeline.io import PipelineError, read_json, sha256
+from mv_pipeline.io import PipelineError, atomic_json, read_json, sha256
 
 SIZE, FPS = (64, 36), 12
 
@@ -536,6 +539,78 @@ def test_concurrent_or_interrupted_save_keeps_the_recovery_directory(tmp_path):
     assert saved.read_bytes() == b"recover" and out.read_bytes() == b"previous" and not record.exists()
 
 
+KILLED_SAVE = """
+import json, os, sys
+from pathlib import Path
+from mv_pipeline import deliver
+root, stop = Path(sys.argv[1]), int(sys.argv[2])
+replace, count = os.replace, 0
+def killed(src, dst):
+    global count
+    if Path(dst).name in ("previous.json", "out.deliver.json", "out.mp4"):
+        if count == stop:
+            os._exit(9)
+        count += 1
+    replace(src, dst)
+os.replace = killed
+info = {"technical_pass": True, "master": {"sha256": deliver.sha256(root / "new.mp4")}}
+deliver._publish(root / "new.mp4", root / "out.mp4", True, root / "out.deliver.json", info, "master")
+"""
+
+
+@pytest.mark.parametrize("stop", [0, 1, 2, 3])
+def test_a_killed_save_is_finished_or_undone_by_the_next_one(tmp_path, capsys, stop):
+    out, record, new = tmp_path / "out.mp4", tmp_path / "out.deliver.json", tmp_path / "new.mp4"
+    out.write_bytes(b"previous")
+    record.write_text(json.dumps({"master": {"sha256": sha256(out)}}), encoding="utf-8")
+    old = record.read_bytes()
+    new.write_bytes(b"new")
+    if stop == 3:         # 動画の置き換えまで済み、前の記録を消す前に止まった
+        script = KILLED_SAVE.replace("os.replace = killed", "Path.unlink = lambda *a, **k: os._exit(9)")
+    else:
+        script = KILLED_SAVE
+    assert subprocess.run([sys.executable, "-c", script, str(tmp_path), str(stop)]).returncode == 9
+    pending = deliver._publishing_dir(out)
+    assert pending.is_dir()
+    with locks.session(wait=10), locks.output_lock(out):
+        assert deliver._recover(pending, out, record, "master")
+    assert not pending.exists() and "片付けて" in capsys.readouterr().err
+    assert out.read_bytes() == (b"new" if stop == 3 else b"previous")
+    assert read_json(record)["master"]["sha256"] == sha256(out)
+    assert stop == 3 or record.read_bytes() == old
+    if stop != 3:
+        info = {"technical_pass": True, "master": {"sha256": sha256(new)}}
+        assert deliver._publish(new, out, True, record, info, "master") == "written"
+        assert not pending.exists() and read_json(record)["master"]["sha256"] == sha256(out)
+
+
+def test_a_save_left_by_another_computer_is_not_touched(tmp_path):
+    out, record = tmp_path / "out.mp4", tmp_path / "out.deliver.json"
+    pending = deliver._publishing_dir(out)
+    pending.mkdir()
+    atomic_json(pending / "owner.json", {**locks.output_domain(), "host": "elsewhere"})
+    with pytest.raises(PipelineError, match="保存中"):
+        deliver._publish(tmp_path / "new.mp4", out, True, record, {"master": {}}, "master")
+    assert (pending / "owner.json").is_file()
+
+
+def test_two_saves_of_one_file_do_not_mix(tmp_path):
+    out = tmp_path / "out.mp4"
+    errors = []
+
+    def other():
+        try:
+            deliver._publish(tmp_path / "new.mp4", out, True, tmp_path / "out.deliver.json", {"master": {}}, "master")
+        except PipelineError as error:
+            errors.append(str(error))
+
+    with locks.output_lock(out):
+        thread = threading.Thread(target=other)
+        thread.start()
+        thread.join()
+    assert len(errors) == 1 and "保存中" in errors[0] and not list(tmp_path.iterdir())
+
+
 def test_recovery_record_survives_a_second_filesystem_error(tmp_path, monkeypatch):
     out = tmp_path / "out.mp4"
     record = out.with_suffix(".deliver.json")
@@ -650,10 +725,10 @@ def test_split_writes_the_same_parts_bat_and_sums_as_the_private_tool(master, tm
 
 
 @pytest.mark.parametrize("kwargs, message", [
-    ({"name": "has space.mp4"}, "ASCII"),
-    ({"name": "曲.mp4"}, "ASCII"),
+    ({"name": "a%b.mp4"}, "使えない字"),
+    ({"name": "it's.mp4"}, "使えない字"),
+    ({"name": " 曲.mp4"}, "前後の空白"),
     ({"title": "A & B"}, "使えない字"),
-    ({"title": "☀️"}, "CP932"),
     ({"part_bytes": 0}, "1 以上"),
 ])
 def test_split_refuses_names_that_break_the_bat(master, tmp_path, kwargs, message):
@@ -728,15 +803,60 @@ def test_records_never_replace_an_input(segments, master, tmp_path):
     assert named_like_record.read_bytes() == master.read_bytes() and not (tmp_path / "parts").exists()
 
 
-def test_split_refuses_a_join_script_longer_than_cmd_reads(master, tmp_path):
-    # bat は片の名前を 1 行の for と copy に並べる。片が多いとその行が cmd の上限 8,191 字を超え、受け取った人が元に戻せなかった
-    part = master.stat().st_size // 400 + 1                     # 約 400 本（1 行が 1 万字ほど）
-    with pytest.raises(PipelineError, match="8,191"):
-        deliver.split(master, tmp_path / "parts", part, "SONG_r1_master.mp4")
-    assert not (tmp_path / "parts").exists()
-    result = deliver.split(master, tmp_path / "ok", master.stat().st_size // 100 + 1, "SONG_r1_master.mp4")     # 約 100 本は書ける
-    bat = (tmp_path / "ok" / "join_master.bat").read_bytes().decode("cp932")
-    assert result["join_check"] and max(len(line) for line in bat.split("\r\n")) <= deliver.CMD_LINE_LIMIT
+def _run_script(command, folder):
+    done = subprocess.run(command, cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    return done.returncode, done.stdout + done.stderr
+
+
+SCRIPT_CASES = [("SONG_r1_master.mp4", 9000, 0), ("SONG_r1_master.mp4", None, 0), ("曲 ☀・表 (仮)_master.mp4", 9000, 0),
+                ("曲名_master.mp4", None, 4096), ("SONG_r1_master.mp4", 9000, 4096)]
+
+
+@pytest.mark.parametrize("name, part, text_head", SCRIPT_CASES)
+def test_split_scripts_put_the_master_back(master, tmp_path, name, part, text_head):
+    """bat は Windows で、sh はある所で、実際に動かす。part が None なら約 400 本（1 行に並べると cmd の上限を超える）。"""
+    parts = tmp_path / "parts"
+    result = deliver.split(master, parts, part or master.stat().st_size // 400 + 1, name, None if name.isascii() else "表題 ☀", sh=True,
+                           text_head=text_head)
+    assert len(result["parts"]) > (350 if part is None else 1)
+    record = read_json(tmp_path / "parts.split.json")
+    encoding = record["bat"]["encoding"]
+    assert encoding == ("cp932" if part and name.isascii() else "utf-8")
+    bat = (parts / "join_master.bat").read_bytes().decode(encoding)
+    assert max(len(line) for line in bat.split("\r\n")) <= deliver.CMD_LINE_LIMIT
+    sh = (parts / "join_master.sh").read_bytes()
+    assert b"\r" not in sh and record["sh"]["sha256"] == hashlib.sha256(sh).hexdigest()
+    before = {p.name for p in parts.iterdir()}
+    commands = []
+    if os.name == "nt":
+        commands.append(["cmd", "/c", ".\\join_master.bat"])
+    shell = _posix_shell()
+    if shell:
+        commands.append([shell, "join_master.sh"])
+    for command in commands:
+        code, output = _run_script(command, parts)
+        assert (parts / name).read_bytes() == master.read_bytes(), output.decode("utf-8", "replace")
+        assert code == 0
+        (parts / name).unlink()
+        assert {p.name for p in parts.iterdir()} == before          # 途中のファイルを残さない
+    # 欠けた片と、書き換わった片
+    last = parts / result["parts"][-1]
+    data = last.read_bytes()
+    last.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+    if shell:
+        assert _run_script(commands[-1], parts)[0] == 1 and not (parts / name).exists()
+    last.unlink()
+    for command in commands:
+        assert _run_script(command, parts)[0] == 1 and not (parts / name).exists()
+
+
+def _posix_shell():
+    """sh のある所。Windows では Git の sh（System32 の bash は WSL の入口なので使わない）。"""
+    if os.name != "nt":
+        return shutil.which("sh")
+    git = shutil.which("git")
+    return next((str(p) for p in (Path(git).resolve().parents[1] / "bin/sh.exe", Path(git).resolve().parents[2] / "bin/sh.exe")
+                 if p.is_file()), None) if git else None
 
 
 def test_split_needs_a_faststart_master(master, tmp_path):

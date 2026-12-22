@@ -43,6 +43,7 @@ from .io import (
     require_renderer,
     sha256,
 )
+from .live_log import LiveLog
 
 DEFAULT_ENTRY = REPO / "renderer/src/layer-index.tsx"
 DEFAULT_COMPOSITION = "LyricLayer"
@@ -181,14 +182,15 @@ def _run_renderer(renderer, entry, composition, props, out_dir, public, concurre
     limit = process.seconds()
     with open(log_path, "a", encoding="utf-8", newline="\n") as log:
         log.write(f"$ {' '.join(argv)}\n")
-        started = time.monotonic()
-        run, expired = process.capture(argv, REPO, env, limit)
-        log.write(run.stdout)       # 標準出力も残す（Remotion の情報や代役の診断はこちらに出る）
-        log.write(run.stderr)
-        if expired:
-            raise process_timeout(argv, limit, run.returncode, cwd=REPO, log=log_path)
-        if run.returncode != 0:
-            raise PipelineError(f"描画スクリプトが終了コード {run.returncode} で失敗しました。ログ: {log_path}\n{(run.stdout + run.stderr)[-1500:]}")
+    started = time.monotonic()
+    # 描いている間の様子を render.log で見られるように、届いた分から書く。標準出力も残す（Remotion の情報や代役の診断はこちらに出る）
+    live = LiveLog(log_path, append=True, newline="\n")
+    run, expired = process.capture(argv, REPO, env, limit, log=live)
+    live.finish(run.stdout + run.stderr)
+    if expired:
+        raise process_timeout(argv, limit, run.returncode, cwd=REPO, log=log_path)
+    if run.returncode != 0:
+        raise PipelineError(f"描画スクリプトが終了コード {run.returncode} で失敗しました。ログ: {log_path}\n{(run.stdout + run.stderr)[-1500:]}")
     lines = [line for line in run.stdout.strip().splitlines() if line.strip()]
     try:
         report = json.loads(lines[-1]) if lines else {}

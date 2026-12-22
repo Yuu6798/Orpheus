@@ -73,13 +73,27 @@ CI の Node ジョブでは `pnpm audit --prod --audit-level=high` を実行し�
 - **fx は ffmpeg だけを使い、ffprobe に依存しません**：構造検査（technical_pass）は `ffmpeg -i` と `ffmpeg -progress` で行います。MV の ffmpeg は `ORPHEUS_FFMPEG` の明示指定、実行可能な imageio-ffmpeg 同梱版、PATH の順です（PATH に ffprobe が無い環境でも動きます）。
 - CI の python job は `--extra fx` で同期し、pytest の後に合成素材（320x180・2秒）で `mv fx demo → mv fx render` の technical_pass を確認します。
 
+## 2026-12-22 更新（FFmpeg の選び方を 3 パッケージで共通にし、ffprobe を外す）
+
+| 順 | 選ぶもの | 使えないとき |
+|---|---|---|
+| 0 | model3d だけ：パラメーター `ffmpeg` → `--tool ffmpeg=PATH` | 止まる |
+| 1 | `ORPHEUS_FFMPEG`（パス、または PATH の版を指す `system`） | 止まる（別の版に変えない） |
+| 2 | imageio-ffmpeg の wheel の実体 | 3 へ |
+| 3 | PATH の `ffmpeg` | 止まり、それぞれの理由を出す |
+
+- mv・model3d・terpsichore は別々に入れるパッケージなので、コードは共有せず、同じ規則を `src/mv_pipeline/ffmpeg_runtime.py` と、同じ中身の 2 つの `ffmpeg_tool.py`（model3d・terpsichore）に置きます。`tests/test_ffmpeg_three_packages.py` が、同じ状況で同じ版を選ぶことを確かめます。
+- **変わる点**：model3d と terpsichore は、以前は `IMAGEIO_FFMPEG_EXE` に従いました。今は見ません。別の版を使うなら `ORPHEUS_FFMPEG` を指定します。
+- `mv verify` などの構造検査は FFmpeg だけで行い、ffprobe も Node も起動しません。コマ数・開始・長さは、復号せずに読んだ全パケットの時刻から求めます。H.264 + AAC の合成動画 2 本（30 fps・30000/1001 fps）では、比べた全部の欄が ffprobe 7.1 と同じでした（MP3 は先頭の無音の扱いで開始時刻の符号が違います）。ffprobe の結果で比べたいときだけ `ORPHEUS_FFPROBE` に実体を指定します。PATH の ffprobe は自動では使いません。
+- Remotion の描画（`mv render`・`mv layer render`）は、これまでどおり Remotion 同梱の FFmpeg を自分で使います。
+
 ## 2026-12-07 更新（MV の FFmpeg 選択）
 
 `ORPHEUS_FFMPEG=/path/to/ffmpeg` はその実体、`ORPHEUS_FFMPEG=system` は PATH の版を指定します。明示した実体が無い・実行できない場合は止まり、別の版には変えません。未指定なら imageio-ffmpeg の wheel 内の実体を直接調べ、3 秒以内の `-version` が成功した版を使います。同梱版が無い・実行できない場合だけ PATH に進み、理由を診断用に残します。`IMAGEIO_FFMPEG_EXE` はこの選択には使いません。
 
 `uv.lock` はパッケージと各 wheel を固定しますが、同梱バイナリは OS・CPU により異なります。0.8.1 では macOS arm64 は 9.0、Windows arm64 は 9.0.1、Linux x86_64 は 9.0.2 です。異なるプラットフォームで同じ版・バイト列になる保証ではありません。過去の描画を再現するときは run に記録された実体を明示し、入力・コード・依存も合わせます。版が変わると描画のキャッシュ鍵も変わります。
 
-この変更は MV の選択器が対象です。独立した model3d の `ffmpeg` パラメーター / `--tool ffmpeg=PATH` は従来どおりです。ffprobe と Blender の版は固定しません。署名による実行制限の回避は行わず、Windows SAC での同梱版の実行は未確認です。
+2026-12-22 からは model3d と terpsichore も同じ順に揃えました（下の節）。Blender の版は固定しません。署名による実行制限の回避は行わず、Windows SAC での同梱版の実行は未確認です。
 
 必須の依存監査で検出された `filelock 4.2.4` を、監査用の間接依存として 4.3.3 に更新しました。実行時の直接依存と imageio-ffmpeg の固定版は変更していません。
 

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from . import deliver, sheet, song_frames, song_input, song_review, song_revision, workflow
+from . import deliver, sheet, song_frames, song_input, song_review, song_revision, song_typeset, workflow
 from .creation import demo_directory, project_build
 from .fx import overlay, quick, sequence_new, sequence_render
 from .gate import frames_timeline, lines
@@ -159,6 +159,35 @@ def _check(root, props, rendered, overlaid, delivered, reviewed, audio):
     return workflow.check(root / "workflow.json", out=root / "checks")
 
 
+OPPOSITE = {"lower": "upper", "upper": "lower", "center": "upper", "right": "left", "left": "right"}
+
+
+def _typeset(args, stage, props):
+    """選んだ字組みだけを返す。何も選ばなければ空で、描画は以前のまま。"""
+    options = {key: value for key in ("wrap", "vertical") if (value := getattr(args, key, None))}
+    if ruby := getattr(args, "ruby", None):
+        rules = song_typeset.ruby_rules(ruby)
+        for number, line in enumerate(props["lines"], 1):
+            line["ruby"] = song_typeset.ruby_marks(line["display"], rules, number)
+        require(any(line["ruby"] for line in props["lines"]), "--ruby の親文字が歌詞に見つかりません")
+        atomic_json(stage / "ruby.json", rules)
+        options["ruby"] = True
+    return options
+
+
+def _harmony(args, stage, props, duration, bpm, options):
+    """反対側に小さく置く、もう一方のパートの描画。"""
+    path = getattr(args, "harmony_lyrics", None)
+    if path is None:
+        return None
+    second = song_input.harmony(stage, path, {**props, "lines": []}, duration, props["sources"]["audio_sha256"])
+    side = {**{key: value for key, value in options.items() if key != "ruby"}, "scale": .8}
+    if side.get("vertical"):
+        side["vertical"] = OPPOSITE.get(side["vertical"]) if side["vertical"] != "center" else "left"
+    draw, _ = song_frames.compose(second, args.font, args.motion, OPPOSITE[args.anchor], bpm, side)
+    return draw
+
+
 def run(args, progress):
     from .song_runtime import require_ffmpeg
     require_ffmpeg(finishing=args.reviewed or args.demo)
@@ -187,13 +216,18 @@ def _build(root, args, progress):
             w, h = _image(images[0]).size
             size = (720, 1280) if h > w else (1280, 720)
         require(min(size) >= 144 and max(size) <= 4096, "画面の幅と高さは 144〜4096 の偶数にしてください")
-        props, timing = song_input.prepare(stage, audio, lyrics, args.fps, size, reviewed)
-        draw, font = song_frames.compose(props, args.font, args.motion, args.anchor, bpm)
+        karaoke = bool(getattr(args, "karaoke", None))
+        props, timing = song_input.prepare(stage, audio, lyrics, args.fps, size, reviewed, karaoke=karaoke,
+                                           word_times=getattr(args, "word_times", None))
+        typeset = _typeset(args, stage, props)
+        draw, font = song_frames.compose(props, args.font, args.motion, args.anchor, bpm, typeset)
+        draw_harmony = _harmony(args, stage, props, timing["audio_seconds"], bpm, typeset)
         times.mark("inputs", "素材と時刻")
         reused_stills = _timeline(stage, images, props, bpm, progress, getattr(args, "still_hashes", None))
         times.mark("stills", "静止画と構成")
         options = song_revision.settings(args, bpm, font)
-        cache = song_revision.FrameCache(args.from_project, props, options, font)
+        # 行ごとのルビと語の時刻は、前のコマの照合の対象に無い。使うときは描き直す
+        cache = song_revision.FrameCache(None if karaoke or typeset.get("ruby") else args.from_project, props, options, font)
         song_revision.seed(args.from_project, stage)
     plan = workflow.create_plan(root / "timeline.json", "fx-timeline", lyrics=True)
     if not bpm:
@@ -221,8 +255,14 @@ def _build(root, args, progress):
     report = frames_timeline.write([root / "frames"], root / "props.json", "band", root / "lyric-timeline.json",
                                    split_on_gaps=True, on_split_read=on_read)
     require(not report["unseen_lines"] and not report["differing"], f"歌詞の実表示と時刻が合いません: {report}")
-    atomic_json(root / "layers.json", {"schema_version": "fx-overlay-layers/0.1",
-                "layers": [{"path": "frames", "first_frame": 0, "missing": "error"}]})
+    layers = [{"path": "frames", "first_frame": 0, "missing": "error"}]
+    if draw_harmony:
+        draw_harmony(root / "harmony-frames")
+        second = frames_timeline.write([root / "harmony-frames"], root / "harmony-props.json", "back", root / "harmony-timeline.json",
+                                       split_on_gaps=True)
+        require(not second["unseen_lines"] and not second["differing"], f"ハモリの実表示と時刻が合いません: {second}")
+        layers.insert(0, {"path": "harmony-frames", "first_frame": 0, "missing": "error"})
+    atomic_json(root / "layers.json", {"schema_version": "fx-overlay-layers/0.1", "layers": layers})
     times.mark("lyric_check", "歌詞の照合")
     progress("3/5  背景を描画")
     rendered = sequence_render.render_run(root / "timeline.json", out=root / "fx_runs", progress=progress)
@@ -261,6 +301,8 @@ def _build(root, args, progress):
     result["review_page"] = song_review.write(root, result)
     times.mark("review_page", "試写ページ")
     result["performance"] = times.report()
+    if draw_harmony:
+        result["harmony"] = {"timings": str(root / "harmony-timings.json"), "lines": second["lines"], "review": "unreviewed"}
     if not reviewed:
         result["next"] = ("試写版です。review.html で音を聴き、時刻表を保存してください。"
                           "次は別の出力先で --lyrics に保存した JSON を渡し、時刻を確認したら --reviewed を付けてください。")

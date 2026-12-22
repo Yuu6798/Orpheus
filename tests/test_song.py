@@ -138,7 +138,7 @@ def test_strict_lrc_keeps_interior_spaces_and_end_marker(tmp_path):
 
 @pytest.mark.parametrize("bad", [
     "[00:01.00]hello\nforgot time", "[00:03.00]one\n[00:02.00]two", "[00:60.00]one",
-    "[00:01.00][00:02.00]repeat", "[offset:500]\n[00:01.00]wrong", "[00:01.00]<00:01.25>one",
+    "[00:01.00][00:02.00]repeat", "[offset:x]\n[00:01.00]wrong", "[offset:2000]\n[00:01.00]early", "[00:01.00]<00:01.25>one<00:01.10>",
     "[ti:name]", "", "[00:00.10]first\n[00:00.10]second",
 ])
 def test_malformed_lrc_is_not_silently_skipped(tmp_path, bad):

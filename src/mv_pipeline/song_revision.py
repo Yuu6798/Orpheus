@@ -25,15 +25,17 @@ def _digest(value):
 def _style(settings, size, fps, font):
     # Include the glyph sampling, typesetting and PNG pipeline, not just the CLI version.
     files = ["song_frames.py", "lyric_motion.py", "cli_commands/lyric_motion.py", "cli_commands/_sequence.py",
-             "dance/cues.py"]
+             "dance/cues.py", "song_typeset.py", "typesetting.py"]
     engine = [sha256(Path(__file__).parent / file) for file in files]
     return _digest([engine, PIL.__version__, sys.platform, sys.version_info[:3], features.version("freetype2"),
                     features.version("raqm"), sha256(font) if font else None, settings, size, fps])
 
 
 def settings(args, bpm, font):
+    chosen = {key: value for key in ("wrap", "vertical", "karaoke") if (value := getattr(args, key, None))}
+    chosen.update({key: True for key in ("ruby", "harmony_lyrics") if getattr(args, key, None)})
     return {"motion": args.motion, "anchor": args.anchor, "bpm": bpm,
-            "custom_font_sha256": sha256(font) if args.font else None}
+            "custom_font_sha256": sha256(font) if args.font else None, **chosen}
 
 
 def inherit(args):
@@ -63,6 +65,13 @@ def inherit(args):
     args.fps = config["fps"] if args.fps is None else args.fps
     args.motion = args.motion or previous.get("motion", "float")
     args.anchor = args.anchor or previous.get("anchor", "lower")
+    for key in ("wrap", "vertical", "karaoke"):
+        if getattr(args, key, None) is None:
+            setattr(args, key, previous.get(key))
+    for key, name in (("ruby", "ruby.json"), ("harmony_lyrics", "harmony-timings.json")):
+        if getattr(args, key, None) is None and previous.get(key):
+            setattr(args, key, safe_path(base, name))
+    args.word_times = safe_path(base, "word-times.json") if previous.get("karaoke") else None
     if args.bpm is None:
         beats = timeline.get("beats") or {}
         require(isinstance(beats, dict), "前のテンポを確認できません。--bpm を指定してください")

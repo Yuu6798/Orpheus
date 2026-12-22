@@ -18,47 +18,41 @@ Orpheus 本体はネットワークを呼ばない。依頼の束（request.json
 from __future__ import annotations
 
 import hashlib
-import re
 import shutil
-from contextlib import ExitStack, contextmanager, suppress
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TypedDict
 
-import jsonschema
 import numpy as np
 from PIL import Image, ImageOps
 
-from . import adapter_process, handoff
-from .io import PipelineError, atomic_json, read_json, schema_lines, sha256
+from . import handoff, handoff_crop, handoff_packet
+from .depth_colormaps import COLORMAPS
+from .handoff_crop import (
+    ASPECT_RATIOS,
+    DEFAULT_CROP_MARGIN,
+    MASK_EDIT_MAX_SIDE,
+    MASK_EDIT_MIN_SIDE,
+    plan_edit_crop,
+)
+from .handoff_packet import LOCAL_META_NAME, REQUEST_NAME, RESULT_NAME
+from .handoff_packet import archive_existing_result as _archive_existing_result
+from .handoff_packet import default_packet_dir as _default_packet_dir
+from .handoff_packet import resolve_input as _resolve_input
+from .handoff_packet import safe_packet_file as _safe_packet_file
+from .io import PipelineError, atomic_json, read_json, sha256
 
 JOB_SCHEMA = "image-job/0.1"
 REQUEST_SCHEMA = "image-job-request/0.1"
 RESULT_SCHEMA = "image-job-result/0.1"
-LOCAL_META_SCHEMA = "image-job-local/0.1"
-
-REQUEST_NAME = "request.json"
-LOCAL_META_NAME = "packet_local.json"
-RESULT_NAME = "result.json"
-LOG_NAME = "adapter.log"
-RAW_RESPONSE_NAME = "response_raw.json"
-HISTORY_DIR = "history"
+UNPACK_REPORT_SCHEMA = "image-job-unpack/0.1"
+UNPACK_NOTE = "数値は機械計測の記録だけで、絵の良し悪しや合否は判定しません。"
 
 KINDS = ("edit", "layers", "cutout", "depth", "normal", "upscale", "generate")
 INPUT_ROLES = ("base", "mask", "reference")
 IMAGE_SIZES = ("1K", "2K", "4K", "8K")
 BACKGROUNDS = ("auto", "opaque", "transparent")
-ASPECT_RATIOS = (
-    "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4",
-    "9:16", "16:9", "21:9", "1:4", "4:1", "1:8", "8:1",
-)
-_ASPECT_PAIRS = tuple(tuple(int(x) for x in r.split(":")) for r in ASPECT_RATIOS)
-
-MASK_EDIT_MIN_SIDE = 512
-MASK_EDIT_MAX_SIDE = 2048
-MASK_EDIT_MAX_ASPECT = 8.0
-DEFAULT_CROP_MARGIN = 128
 DEFAULT_ALPHA_FILL = (128, 128, 128)
 RESULT_STATUSES = ("ok", "blocked", "failed")
 TAKE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
@@ -103,8 +97,10 @@ JOB_JSON_SCHEMA = {
                 "background": {"enum": list(BACKGROUNDS)},
                 "thinking_level": {"enum": ["minimal", "low", "medium", "high"]},
                 "layer_names": {"type": "array", "items": {"type": "string", "minLength": 1}},
+                "crop": {"enum": ["auto", "never"]},
                 "crop_margin": {"type": "integer", "minimum": 0},
                 "crop_max_side": {"type": "integer", "minimum": MASK_EDIT_MIN_SIDE, "maximum": MASK_EDIT_MAX_SIDE},
+                "depth_colormap": {"enum": list(COLORMAPS)},
                 "alpha_fill": {
                     "type": "array",
                     "items": {"type": "integer", "minimum": 0, "maximum": 255},
@@ -228,118 +224,17 @@ def _save_clean_png(image: Image.Image, path: Path, *, mode: str | None = None) 
     clean.save(path, format="PNG")
 
 
-def _resolve_input(job_dir, raw_path):
-    candidate = Path(raw_path)
-    return candidate if candidate.is_absolute() else (job_dir / candidate).resolve()
-
-
 def load_job(path):
     """image-job/0.1 の JSON を読んで検証する。→ (job, job_path.resolve())。"""
     job_path = Path(path).resolve()
     if not job_path.is_file():
         raise PipelineError(f"依頼のファイルが見つかりません: {job_path}")
     job = read_json(job_path)
-    errors = sorted(
-        jsonschema.Draft202012Validator(JOB_JSON_SCHEMA).iter_errors(job),
-        key=lambda e: [str(p) for p in e.absolute_path],
-    )
-    if errors:
-        raise PipelineError("依頼（image-job/0.1）の形が違います:\n" + "\n".join(schema_lines(errors)))
+    handoff_packet.validate(job, JOB_JSON_SCHEMA, "依頼（image-job/0.1）")
     for region in job.get("regions") or []:
         if region[2] <= region[0] or region[3] <= region[1]:
             raise PipelineError(f"regions の箱が不正です（x1 > x0, y1 > y0 にしてください）: {region}")
     return job, job_path
-
-
-def _default_packet_dir(job_path):
-    return job_path.with_name(job_path.stem + "_packet")
-
-
-def _validate_edit_dimensions(width: int, height: int) -> None:
-    """公式マスク編集の寸法条件（512×512 以上、2048×2048 以下、縦横比 8:1 以下）を検証する。"""
-    if width < MASK_EDIT_MIN_SIDE or height < MASK_EDIT_MIN_SIDE:
-        raise PipelineError(
-            f"マスク編集の元絵は幅・高さとも {MASK_EDIT_MIN_SIDE} px 以上必要です（現在 {width}×{height}）"
-        )
-    if width > MASK_EDIT_MAX_SIDE or height > MASK_EDIT_MAX_SIDE:
-        raise PipelineError(
-            f"マスク編集の元絵は 1 辺 {MASK_EDIT_MAX_SIDE} px までです（現在 {width}×{height}）"
-        )
-    aspect = max(width / height, height / width)
-    if aspect > MASK_EDIT_MAX_ASPECT:
-        raise PipelineError(
-            f"マスク編集の元絵の縦横比は {MASK_EDIT_MAX_ASPECT:g}:1 以下にしてください（現在 {width}×{height}）"
-        )
-
-
-def _choose_crop_size(width: int, height: int, need_w: int, need_h: int, max_side: int) -> tuple[int, int]:
-    """切り出し枠 (crop_w, crop_h) を決める。
-
-    1. 1024² または max_side² の正方形が元絵に収まり need_w/need_h を包含できればそれを採用（1:1）。
-    2. 細長い元絵（例: 4096×1024）で正方形を取れない場合は、API の 14 種縦横比（ASPECT_RATIOS）に合う
-       切り出しサイズから need_w/need_h を包含し元絵と 512..max_side に収まる最小面積のものを選ぶ。
-    """
-    if width < MASK_EDIT_MIN_SIDE or height < MASK_EDIT_MIN_SIDE:
-        raise PipelineError(
-            f"元絵の短辺がマスク編集の最小サイズ {MASK_EDIT_MIN_SIDE} px 未満です（{width}×{height}）"
-        )
-    # まず 1:1 の 1024² / max_side² を優先
-    for side in (1024, max_side):
-        if side <= max_side and side <= width and side <= height and need_w <= side and need_h <= side:
-            return side, side
-
-    # 細長い元絵: 短辺（または 1024 / max_side）を基準に 14 種の公式縦横比の候補を探索
-    candidates = []
-    anchors_h = sorted({h for h in (height, min(height, 1024), min(height, max_side)) if MASK_EDIT_MIN_SIDE <= h <= max_side})
-    anchors_w = sorted({w for w in (width, min(width, 1024), min(width, max_side)) if MASK_EDIT_MIN_SIDE <= w <= max_side})
-    for rw, rh in _ASPECT_PAIRS:
-        for ch in anchors_h:
-            cw = int(round(ch * rw / rh))
-            if MASK_EDIT_MIN_SIDE <= cw <= min(width, max_side) and cw >= need_w and ch >= need_h:
-                candidates.append((cw * ch, cw, ch))
-        for cw in anchors_w:
-            ch = int(round(cw * rh / rw))
-            if MASK_EDIT_MIN_SIDE <= ch <= min(height, max_side) and cw >= need_w and ch >= need_h:
-                candidates.append((cw * ch, cw, ch))
-    if candidates:
-        candidates.sort()
-        _, cw, ch = candidates[0]
-        return cw, ch
-
-    raise PipelineError(
-        f"変更範囲と余白（{need_w}×{need_h}）を、元絵（{width}×{height}）の内側で "
-        f"512〜{max_side} px・公式縦横比の切り出し枠に収められません。範囲を分割するか crop_margin を小さくしてください"
-    )
-
-
-def plan_edit_crop(width, height, regions, scale=1.0, margin=DEFAULT_CROP_MARGIN, max_side=MASK_EDIT_MAX_SIDE):
-    """大きい絵（幅か高さが max_side を超える）のマスク編集用に、範囲を囲む切り出し箱 [x0, y0, x1, y1] を決める。
-
-    - 元絵が max_side 以下なら None（切り出し不要）。
-    - 切り出し箱は整数座標で元絵の内側にクランプするため、拡縮なしでそのまま貼り戻せる。
-    """
-    if max(width, height) <= max_side:
-        return None
-    if not regions:
-        raise PipelineError(f"元絵が {max_side} px を超える（{width}×{height}）ため、切り出しに regions が必要です")
-    xs0 = [int(round(r[0] * scale)) for r in regions]
-    ys0 = [int(round(r[1] * scale)) for r in regions]
-    xs1 = [int(round(r[2] * scale)) for r in regions]
-    ys1 = [int(round(r[3] * scale)) for r in regions]
-    rx0, ry0, rx1, ry1 = max(0, min(xs0)), max(0, min(ys0)), min(width, max(xs1)), min(height, max(ys1))
-    # 端の近くでは画像の外へはみ出す余白を切り詰めて必要幅・高さを求める
-    eff_x0, eff_x1 = max(0, rx0 - margin), min(width, rx1 + margin)
-    eff_y0, eff_y1 = max(0, ry0 - margin), min(height, ry1 + margin)
-    need_w = eff_x1 - eff_x0
-    need_h = eff_y1 - eff_y0
-    crop_w, crop_h = _choose_crop_size(width, height, need_w, need_h, max_side)
-    cx = (eff_x0 + eff_x1) / 2.0
-    cy = (eff_y0 + eff_y1) / 2.0
-    x0 = int(round(cx - crop_w / 2.0))
-    y0 = int(round(cy - crop_h / 2.0))
-    x0 = max(0, min(x0, width - crop_w))
-    y0 = max(0, min(y0, height - crop_h))
-    return [x0, y0, x0 + crop_w, y0 + crop_h]
 
 
 def flatten_alpha(image, fill=DEFAULT_ALPHA_FILL):
@@ -405,6 +300,20 @@ def _write_mask_png(path, width, height, regions, scale=1.0, offset=(0, 0)):
     return int((mask > 127).sum())
 
 
+def _prepared(job_path, out):
+    job, path = load_job(job_path)
+    inputs = [_resolve_input(path.parent, item["path"]) for item in job.get("inputs", [])]
+    return handoff_packet.prepared(path, out, inputs, lambda staging, packet: _build_packet(job, path, staging, packet), REQUEST_SCHEMA)
+
+
+def _fill_pixel_digests(result, packet_dir) -> bool:
+    """pixel_sha256 が未記入の出力を Orpheus 側で補う。"""
+    missing = [item for item in result["outputs"] if not item.get("pixel_sha256")]
+    for item in missing:
+        item["pixel_sha256"] = pixel_sha256(_safe_packet_file(packet_dir, item["file"]))
+    return bool(missing)
+
+
 def write_packet(job_path, out=None):
     """依頼の束（<out>/request.json と <out>/inputs/）を書く。ネットワークは呼ばない。
 
@@ -412,7 +321,7 @@ def write_packet(job_path, out=None):
     - 入力 PNG はすべてメタデータ（tEXt 等）を落として画素だけ書き直す。
     → (request_path, request_dict, request_sha256)
     """
-    with _prepared_packet(job_path, out) as packet:
+    with _prepared(job_path, out) as packet:
         return packet
 
 
@@ -429,87 +338,23 @@ class _Input(TypedDict):
     label: str | None
 
 
-@contextmanager
-def _prepared_packet(job_path, out):
-    """Keep request, run and take from replacing one another's inputs during use."""
-    from .runner import project_lock
-
-    job, path = load_job(job_path)
-    packet_dir = Path(out).resolve() if out else _default_packet_dir(path).resolve()
-    protected = [path, *(_resolve_input(path.parent, item["path"]).resolve() for item in job.get("inputs", []))]
-    for source in protected:
-        if source in (packet_dir / REQUEST_NAME, packet_dir / LOCAL_META_NAME) or source.is_relative_to(packet_dir / "inputs"):
-            raise PipelineError(f"依頼や元絵と出力が重なります。別の --out を指定してください: {source.name}")
-    if (packet_dir / ".lock").is_symlink():
-        raise PipelineError("束の .lock がリンクです。別の --out を指定してください")
-    with project_lock(packet_dir):
-        with TemporaryDirectory(prefix=".request-", dir=packet_dir) as temp:
-            staging = Path(temp)
-            _, request, digest = _build_packet(job, path, staging)
-            _publish_packet(staging, packet_dir, request, digest)
-        yield packet_dir / REQUEST_NAME, request, digest
-
-
-def _current_request_matches(packet_dir: Path, staging: Path, request, digest: str) -> bool:
-    if sha256(packet_dir / REQUEST_NAME) != digest:
-        return False
-    local = packet_dir / LOCAL_META_NAME
-    if not local.is_file() or sha256(local) != sha256(staging / LOCAL_META_NAME):
-        return False
-    inputs = packet_dir / "inputs"
-    if not inputs.is_dir() or len(list(inputs.iterdir())) != len(request["inputs"]):
-        return False
-    for item in request["inputs"]:
-        path = packet_dir / item["file"]
-        if path.is_symlink() or not path.is_file() or sha256(path) != item["sha256"]:
-            return False
-    return True
-
-
-def _remove_empty(directory: Path) -> None:
-    # Only called on rollback. A failed restoration must leave its archive intact.
-    with suppress(OSError):
-        directory.rmdir()
-
-
-def _publish_packet(staging: Path, packet_dir: Path, request, digest: str) -> None:
-    """Install request.json last. Keep the old inputs and restore them on replacement errors."""
-    names = (REQUEST_NAME, LOCAL_META_NAME, "inputs")
-    active = packet_dir / REQUEST_NAME
-    inputs = packet_dir / "inputs"
-    for name in (*names, HISTORY_DIR):
-        target = packet_dir / name
-        if target.is_symlink() or target.resolve() != target:
-            raise PipelineError(f"束の {name} がリンクです。別の --out を指定してください")
-    previous = [packet_dir / name for name in names if (packet_dir / name).exists()]
-    if active.is_file():
-        old = read_json(active)
-        if not isinstance(old, dict) or old.get("schema_version") != REQUEST_SCHEMA:
-            raise PipelineError(f"{REQUEST_NAME} が別のファイルです。別の --out を指定してください")
-        if _current_request_matches(packet_dir, staging, request, digest):
-            return
-    elif any(item != inputs or not inputs.is_dir() or any(inputs.iterdir()) for item in previous):
-        raise PipelineError(f"{REQUEST_NAME} のない束に既存ファイルがあります。別の --out を指定してください")
-
-    with ExitStack() as rollback:
-        if previous:
-            history = packet_dir / HISTORY_DIR
-            if not history.exists():
-                history.mkdir()
-                rollback.callback(_remove_empty, history)
-            last = max((int(m[1]) for item in history.iterdir() if (m := re.fullmatch(r"request_(\d+)", item.name))), default=0)
-            archive = history / f"request_{last + 1:03d}"
-            archive.mkdir()
-            rollback.callback(_remove_empty, archive)
-            for source in previous:
-                saved = archive / source.name
-                source.replace(saved)
-                rollback.callback(saved.replace, source)
-        for name in reversed(names):
-            target = packet_dir / name
-            (staging / name).replace(target)
-            rollback.callback(target.replace, staging / name)
-        rollback.pop_all()
+def record_exported(out_dir: Path, path: Path, role: str) -> dict:
+    with Image.open(path) as img:
+        w, h = img.size
+        mode = img.mode
+        if mode.startswith("I"):
+            raw_bytes = np.asarray(img, dtype=np.uint16).tobytes()
+            pix_sha = hashlib.sha256(f"I;16:{w}x{h}:".encode("ascii") + raw_bytes).hexdigest()
+        else:
+            pix_sha = pixel_sha256(path)
+    return {
+        "file": path.resolve().relative_to(out_dir.resolve()).as_posix(),
+        "role": role,
+        "size": [int(w), int(h)],
+        "mode": mode,
+        "sha256": sha256(path),
+        "pixel_sha256": pix_sha,
+    }
 
 
 def _open_input(entry: _Input):
@@ -520,7 +365,7 @@ def _open_input(entry: _Input):
     return Image.open(BytesIO(raw))
 
 
-def _build_packet(job, resolved_job_path: Path, packet_dir: Path):
+def _build_packet(job, resolved_job_path: Path, packet_dir: Path, final_dir: Path):
     job_dir = resolved_job_path.parent
     inputs_dir = packet_dir / "inputs"
     inputs_dir.mkdir()
@@ -574,15 +419,7 @@ def _build_packet(job, resolved_job_path: Path, packet_dir: Path):
 
     prepared_inputs = []
     edit_meta = None
-    local_meta = {
-        "schema_version": LOCAL_META_SCHEMA,
-        "job_path": str(resolved_job_path),
-        "base_path": None,
-    }
     base_entry = next((e for e in resolved_entries if e["role"] == "base"), None)
-    if base_entry is not None:
-        local_meta["base_path"] = str(base_entry["source_path"])
-
     if kind == "edit" and base_entry is not None:
         bw, bh = base_entry["size"]
         scale = (bw / regions_width) if regions_width else 1.0
@@ -592,12 +429,13 @@ def _build_packet(job, resolved_job_path: Path, packet_dir: Path):
 
         explicit_mask = next((e for e in resolved_entries if e["role"] == "mask"), None)
         crop_box = None
-        if regions and max(bw, bh) > max_side:
+        whole = settings.get("crop") == "never" or (explicit_mask is not None and handoff_crop.fits_edit_budget(bw, bh))
+        if regions and max(bw, bh) > max_side and not whole:
             if explicit_mask is not None:
-                raise PipelineError("2048 px を超える元絵で自動切り出しを使うときは、mask 入力ではなく regions を指定してください")
+                raise PipelineError("2K の枠を超える元絵で自動切り出しを使うときは、mask 入力ではなく regions を指定してください")
             crop_box = plan_edit_crop(bw, bh, regions, scale=scale, margin=margin, max_side=max_side)
         else:
-            _validate_edit_dimensions(bw, bh)
+            handoff_crop.validate_edit_dimensions(bw, bh)
 
         # base 画像を束へ書き出し（EXIF 回転適用 + 切り出し + 不透明化 + メタ除去）
         with _open_input(base_entry) as raw_img:
@@ -609,7 +447,7 @@ def _build_packet(job, resolved_job_path: Path, packet_dir: Path):
             else:
                 work = work.convert("RGB")
             sent_w, sent_h = work.size
-            _validate_edit_dimensions(sent_w, sent_h)
+            handoff_crop.validate_edit_dimensions(sent_w, sent_h)
             base_out = inputs_dir / "base.png"
             _save_clean_png(work, base_out, mode="RGB")
 
@@ -737,44 +575,9 @@ def _build_packet(job, resolved_job_path: Path, packet_dir: Path):
     }
     request_path = packet_dir / REQUEST_NAME
     atomic_json(request_path, request)
-    atomic_json(packet_dir / LOCAL_META_NAME, local_meta)
+    handoff_packet.write_local_meta(packet_dir, final_dir, resolved_job_path, base_entry["source_path"] if base_entry else None)
     req_sha = sha256(request_path)
     return request_path, request, req_sha
-
-
-def load_adapter(path):
-    """--adapter の設定。{"tool", "version", "argv", "sends_data"} は必須。argv[0] は存在する絶対パス（シェル不使用）。"""
-    path = Path(path)
-    if not path.is_file():
-        raise PipelineError(f"アダプタの設定が見つかりません: {path}")
-    config = read_json(path)
-    if not isinstance(config, dict):
-        raise PipelineError("アダプタの設定は JSON のオブジェクトにしてください")
-    for key in ("tool", "version"):
-        if not isinstance(config.get(key), str) or not config[key]:
-            raise PipelineError(f"アダプタの設定に {key} がありません（docs/handoff.md）")
-    argv = config.get("argv")
-    if not isinstance(argv, list) or not argv or not all(isinstance(part, str) for part in argv):
-        raise PipelineError("アダプタの設定の argv は文字列の配列にしてください")
-    executable = Path(argv[0])
-    if not executable.is_absolute() or not executable.is_file():
-        raise PipelineError(f"アダプタの設定の argv[0] は存在する実行ファイルの絶対パスにしてください: {argv[0]}")
-    if not isinstance(config.get("sends_data"), bool):
-        raise PipelineError("アダプタの設定に sends_data（素材を外部へ送るなら true、手元で動くなら false）を書いてください")
-    timeout = config.get("timeout_s", 660)
-    return {**config, "path": str(path.resolve()), "sha256": sha256(path),
-            "timeout_s": adapter_process.timeout_seconds(timeout)}
-
-
-def _safe_packet_file(packet_dir, rel):
-    rel_path = Path(rel)
-    if rel_path.is_absolute() or ".." in rel_path.parts:
-        raise PipelineError(f"結果のファイルパスが束の外を指しています: {rel!r}")
-    full = (packet_dir / rel_path).resolve()
-    root = packet_dir.resolve()
-    if not full.is_relative_to(root):
-        raise PipelineError(f"結果のファイルパスが束の外を指しています: {rel!r}")
-    return full
 
 
 def read_result(result_path, expected_request_sha, packet_dir=None):
@@ -782,13 +585,7 @@ def read_result(result_path, expected_request_sha, packet_dir=None):
     result_path = Path(result_path)
     if not result_path.is_file():
         raise PipelineError(f"結果ファイルが見つかりません: {result_path}")
-    result = read_json(result_path)
-    errors = sorted(
-        jsonschema.Draft202012Validator(RESULT_JSON_SCHEMA).iter_errors(result),
-        key=lambda e: [str(p) for p in e.absolute_path],
-    )
-    if errors:
-        raise PipelineError("結果（image-job-result/0.1）の形が違います:\n" + "\n".join(schema_lines(errors)))
+    result = handoff_packet.validate(read_json(result_path), RESULT_JSON_SCHEMA, "結果（image-job-result/0.1）")
     if result["request_sha256"] != expected_request_sha:
         raise PipelineError(
             "結果の request_sha256 が今回の依頼（request.json）と一致しません。"
@@ -805,119 +602,13 @@ def read_result(result_path, expected_request_sha, packet_dir=None):
     return result
 
 
-def _archive_existing_result(packet_dir: Path) -> Path | None:
-    """既存の result.json・outputs/・adapter.log・response_raw.json を history/run_NNN/ へ退避する（seed 非対応のため消さない）。"""
-    result_path = packet_dir / RESULT_NAME
-    outputs_dir = packet_dir / "outputs"
-    log_path = packet_dir / LOG_NAME
-    raw_resp_path = packet_dir / RAW_RESPONSE_NAME
-    has_outputs = outputs_dir.is_dir() and any(outputs_dir.iterdir())
-    if not result_path.exists() and not has_outputs and not log_path.exists() and not raw_resp_path.exists():
-        return None
-    hist_root = packet_dir / HISTORY_DIR
-    hist_root.mkdir(parents=True, exist_ok=True)
-    existing_nums = []
-    for entry in hist_root.iterdir():
-        m = re.fullmatch(r"run_(\d+)", entry.name)
-        if m:
-            existing_nums.append(int(m.group(1)))
-    next_num = (max(existing_nums) + 1) if existing_nums else 1
-    dest = hist_root / f"run_{next_num:03d}"
-    dest.mkdir(parents=True, exist_ok=False)
-    if result_path.exists():
-        shutil.move(str(result_path), str(dest / RESULT_NAME))
-    if has_outputs:
-        shutil.move(str(outputs_dir), str(dest / "outputs"))
-    if log_path.exists():
-        shutil.move(str(log_path), str(dest / LOG_NAME))
-    if raw_resp_path.exists():
-        shutil.move(str(raw_resp_path), str(dest / RAW_RESPONSE_NAME))
-    return dest
-
-
-def _cached_result(packet_dir: Path, request_sha: str, adapter_tool: str):
-    """同じ request_sha256 かつ同じアダプタ設定（x_adapter_tool、無ければ tool.name）の控えがあれば返す（ok / blocked とも再利用）。"""
-    result_path = packet_dir / RESULT_NAME
-    if not result_path.is_file():
-        return None
-    try:
-        result = read_result(result_path, request_sha, packet_dir=packet_dir)
-    except PipelineError:
-        return None
-    recorded_tool = result.get("x_adapter_tool") or (result.get("tool") or {}).get("name")
-    if recorded_tool != adapter_tool:
-        return None
-    if result["status"] == "ok" and result["outputs"]:
-        return result
-    if result["status"] == "blocked":
-        return result
-    return None
-
-
 def run_job(job_path, adapter_path, out=None, allow_send=False, force=False):
     """依頼の束を書き、既存キャッシュが無ければアダプタを実行して結果を検証する。
 
     → (result_dict, packet_dir, cached_bool)
     """
-    with _prepared_packet(job_path, out) as packet:
-        return _run_prepared(packet, adapter_path, allow_send, force)
-
-
-def _run_prepared(packet, adapter_path, allow_send, force):
-    request_path, request, request_sha = packet
-    packet_dir = request_path.parent
-    adapter = load_adapter(adapter_path)
-
-    if not force:
-        cached = _cached_result(packet_dir, request_sha, adapter["tool"])
-        if cached is not None:
-            return cached, packet_dir, True
-
-    if adapter["sends_data"] and not allow_send:
-        raise PipelineError(
-            f"アダプタ {Path(adapter['path']).name} は素材を外部へ送ります（sends_data: true）。"
-            "送ってよいときだけ --allow-send を付けてください。送らずに確認するなら `mv handoff request` で束だけ書けます"
-        )
-
-    # 前の結果・画像は消さずに history/run_NNN/ へ退避してから実行する
-    _archive_existing_result(packet_dir)
-
-    outputs_dir = packet_dir / "outputs"
-    outputs_dir.mkdir(parents=True, exist_ok=True)
-    result_path = packet_dir / RESULT_NAME
-    log_path = packet_dir / LOG_NAME
-
-    values = {
-        "{request}": str(request_path),
-        "{output}": str(result_path),
-        "{packet}": str(packet_dir),
-        "{outputs_dir}": str(outputs_dir),
-    }
-    args = []
-    for part in adapter["argv"]:
-        for key, value in values.items():
-            part = part.replace(key, value)
-        args.append(part)
-
-    completed = adapter_process.run(args, adapter["timeout_s"], log_path, "アダプタ")
-    if not result_path.is_file():
-        if completed.returncode:
-            raise PipelineError(f"アダプタが終了コード {completed.returncode} で失敗しました（ログ: {log_path}）: {completed.stderr[-600:]}")
-        raise PipelineError(f"アダプタが結果 {result_path} を書きませんでした（ログ: {log_path}）")
-
-    result = read_result(result_path, request_sha, packet_dir=packet_dir)
-    # 起動したアダプタ設定の tool 名を Orpheus 側で結果へ記録する（アダプタ自身の tool.name と食い違っても控えが効くようにする）
-    changed = result.get("x_adapter_tool") != adapter["tool"]
-    result["x_adapter_tool"] = adapter["tool"]
-    # pixel_sha256 が未記入の出力があれば Orpheus 側で補完して保存
-    for item in result["outputs"]:
-        if not item.get("pixel_sha256"):
-            full = _safe_packet_file(packet_dir, item["file"])
-            item["pixel_sha256"] = pixel_sha256(full)
-            changed = True
-    if changed:
-        atomic_json(result_path, result)
-    return result, packet_dir, False
+    with _prepared(job_path, out) as packet:
+        return handoff_packet.run_adapter(packet, adapter_path, allow_send, force, read_result, _fill_pixel_digests)
 
 
 def take_result(job_path, from_path, out=None, tool_name="manual", model=None):
@@ -926,7 +617,7 @@ def take_result(job_path, from_path, out=None, tool_name="manual", model=None):
     既存の結果がある場合は history/run_NNN/ へ退避してから取り込む。
     → (result_dict, packet_dir)
     """
-    with _prepared_packet(job_path, out) as packet:
+    with _prepared(job_path, out) as packet:
         return _take_prepared(packet, from_path, tool_name, model)
 
 
@@ -1012,20 +703,6 @@ def _load_packet_from_target(target):
     raise PipelineError(f"--job は {REQUEST_SCHEMA}、{JOB_SCHEMA}、または束のフォルダにしてください: {p}")
 
 
-def _resolve_base_path(packet_dir: Path, edit: dict) -> Path:
-    local_path = packet_dir / LOCAL_META_NAME
-    if local_path.is_file():
-        local_meta = read_json(local_path)
-        raw = local_meta.get("base_path") if isinstance(local_meta, dict) else None
-        if raw:
-            return Path(raw)
-    if edit.get("base_path"):
-        return Path(edit["base_path"])
-    raise PipelineError(
-        f"元絵のローカルパスが {LOCAL_META_NAME} に見つかりません（別の場所へ移した束は、元の job.json から `mv handoff request` で束を書き直してください）"
-    )
-
-
 def _restore_rgba_preserving_outside(base_path: Path, compared_rgb: np.ndarray, inside: np.ndarray, feather_px: float, out_path: Path) -> None:
     """透過のある元絵に対して、範囲の外の RGBA 4 チャンネルを 1 ビットも変えず元絵のまま保持して復元画を書き出す。"""
     with Image.open(base_path) as raw:
@@ -1063,7 +740,9 @@ def check_from_job(
     if not edit:
         raise PipelineError("この依頼には edit 情報（元絵と範囲）がありません。範囲の描き直し（kind: edit）の束を渡してください")
 
-    base_path = _resolve_base_path(packet_dir, edit)
+    base_path = handoff_packet.find_base(packet_dir, edit.get("base_sha256"))
+    if base_path is None:
+        raise PipelineError(f"元絵の場所が {LOCAL_META_NAME} に見つかりません（元の job.json から `mv handoff request` で束を書き直してください）")
     if not base_path.is_file():
         raise PipelineError(f"元の絵が見つかりません: {base_path}")
     # 依頼作成後に元絵が書き換わっていないか sha256 で照合する

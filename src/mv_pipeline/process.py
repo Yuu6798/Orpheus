@@ -120,34 +120,83 @@ class Captured(NamedTuple, Generic[_Output]):
     stderr: _Output
 
 
-def capture(argv, cwd, env, timeout, *, binary=False):
+class _Reader(Thread):
+    """1 本のパイプを読み、全文を持ちながら届いた分をその場でログへ渡す。"""
+
+    def __init__(self, name, pipe, log):
+        super().__init__(name=f"orpheus-{name}", daemon=True)
+        self._source, self._pipe, self._log = name, pipe, log
+        self._chunks = []
+
+    def run(self):
+        try:
+            while data := os.read(self._pipe.fileno(), 65536):
+                self._chunks.append(data)
+                self._log.feed(self._source, data)
+        except (OSError, ValueError):
+            pass   # 打ち切りの後に、パイプを先に閉じた
+        self._log.feed(self._source, b"", final=True)
+
+    @property
+    def data(self):
+        return b"".join(self._chunks)
+
+
+class _LoggedOutput:
+    """communicate と同じ形で待ちながら、出力をログへ流す。"""
+
+    def __init__(self, process, log):
+        self._process = process
+        log.open()
+        self._readers = [_Reader("stdout", process.stdout, log), _Reader("stderr", process.stderr, log)]
+        for reader in self._readers:
+            reader.start()
+
+    def communicate(self, timeout):
+        end = time.monotonic() + timeout
+        for reader in self._readers:
+            reader.join(max(0, end - time.monotonic()))
+            if reader.is_alive():
+                raise subprocess.TimeoutExpired(self._process.args, timeout, *(r.data for r in self._readers))
+        self._process.wait(max(0, end - time.monotonic()))
+        return tuple(reader.data for reader in self._readers)
+
+
+def capture(argv, cwd, env, timeout, *, binary=False, log=None):
+    """出力を集めて返す。log（live_log.LiveLog）を渡すと、集めながらファイルへも書く。閉じるのは呼ぶ側。"""
     def captured(status, stdout, stderr):
         if binary:
             return Captured(argv, status, stdout or b"", stderr or b"")
         return Captured(argv, status, _text(stdout), _text(stderr))
 
     process, job = _launch(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    unread = False
     try:
-        stdout, stderr = _communicate(process, timeout)
-        return captured(process.returncode, stdout, stderr), False
-    except subprocess.TimeoutExpired:
-        _stop(process, job)
+        output = process if log is None else _LoggedOutput(process, log)
         try:
-            stdout, stderr = process.communicate(timeout=2)
-            status = process.returncode
-        except subprocess.TimeoutExpired as remaining:
-            # A detached worker may still hold a pipe. Never wait indefinitely
-            # for it or report that we confirmed completion.
-            stdout, stderr = remaining.stdout, remaining.stderr
-            status = None
-        return captured(status, stdout, stderr), True
+            stdout, stderr = _communicate(output, timeout)
+            return captured(process.returncode, stdout, stderr), False
+        except subprocess.TimeoutExpired:
+            _stop(process, job)
+            try:
+                stdout, stderr = output.communicate(timeout=2)
+                status = process.returncode
+            except subprocess.TimeoutExpired as remaining:
+                # A detached worker may still hold a pipe. Never wait indefinitely
+                # for it or report that we confirmed completion.
+                stdout, stderr = remaining.stdout, remaining.stderr
+                status, unread = None, True
+            return captured(status, stdout, stderr), True
     except BaseException:
         _stop(process, job)
+        if log is not None:
+            log.abandon()
         raise
     finally:
         if job:
             job.close()
-        if os.name != "nt":
+        # A reader blocked on a detached worker owns its pipe; closing it here could block as well.
+        if (os.name != "nt") if log is None else not unread:
             process.stdout.close()
             process.stderr.close()
 
