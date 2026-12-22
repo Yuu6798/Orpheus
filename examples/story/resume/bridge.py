@@ -20,8 +20,8 @@ from mv_pipeline.validate import require
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from mondo_live import Mondo, _env, identify, packed, sha
-from mondo_rebind import COMMIT, dependencies, eligible
+from mondo_live import Mondo, _env, identify, packed, sha  # noqa: E402
+from mondo_rebind import COMMIT, dependencies, eligible  # noqa: E402
 
 PARENT = "story-resume-parent/1"
 
@@ -95,7 +95,10 @@ def align(interpreter, repo, row, request, env):
     require(proc.returncode == 0, "Mondo自身による親の再現または再割当を確認できません")
     ticks = json.loads(proc.stdout)
     timing.validate(ticks)
-    lengths = lambda obj: [[s[1] for s in part] for part in obj["runs"]]
+
+    def lengths(obj):
+        return [[s[1] for s in part] for part in obj["runs"]]
+
     require(lengths(ticks) == lengths(row["ticks"]) and ticks["fps"] == 24, "ショットの時計が変化しました")
     return ticks
 

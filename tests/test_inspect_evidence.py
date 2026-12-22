@@ -10,8 +10,8 @@ from PIL import Image
 
 pytest.importorskip("cv2")
 
-from mv_pipeline.inspection import demo, evidence, report, run, video  # noqa: E402
-from mv_pipeline.io import PipelineError, read_json, sha256  # noqa: E402
+from mv_pipeline.inspection import demo, evidence, report, run, video
+from mv_pipeline.io import PipelineError, read_json, sha256
 
 
 def _event(region, frame=0):

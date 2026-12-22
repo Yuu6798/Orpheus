@@ -55,7 +55,7 @@ def frozen(diffs, fps, thresholds=None):
 
 def key_times(layout, path, fps):
     """確認する要所 [(名前, 秒)]: 頭（黒から上がった後）・一番寄った所・山場（無ければ真ん中）・終わり（暗転の前）。コマの秒にそろえる。"""
-    from .quick import OPEN_S
+    from .quick_layout import OPEN_S
     p, total = layout["phases"], frame_count(layout["seconds"], fps)
     zooms = [path.at(i / fps)[0] for i in range(total)]
     closest = int(np.argmax(zooms))
@@ -127,10 +127,10 @@ def run(out, layout, image, image_size, size, fps, video, flashes_report=None):
     """確認の画像と要約を書いて、要約（dict）を返す。flashes_report は mv gate flashes の報告（無ければここで測る）。"""
     from PIL import Image
 
-    from . import quick
+    from . import quick, quick_layout
     from .view import View
     out, video = Path(out), Path(video)
-    path = quick.camera_path(layout, image_size, size)
+    path = quick_layout.camera_path(layout, image_size, size)
     picks, max_zoom = key_times(layout, path, fps)
     indices = {int(round(t * fps)) for _, t in picks}
     frames, diffs = _read(video, indices, size)
@@ -164,7 +164,7 @@ def run(out, layout, image, image_size, size, fps, video, flashes_report=None):
         "zoom_max": round(max_zoom, 3), "magnification_max": round(max_zoom * path.cover, 3), "magnification_limit": MAGNIFICATION_LIMIT,
         "flashes": {"status": flashes_report["status"], "flashes": flashes_report["counts"]["flashes"],
                     "max_per_window": flashes_report["max_per_window"], "limit_per_s": flashes_report["thresholds"]["max_per_s"]},
-        "edge": {"seconds": edge[worst], "phase": worst, "limit": quick.EDGE_LIMIT_S},
+        "edge": {"seconds": edge[worst], "phase": worst, "limit": quick_layout.EDGE_LIMIT_S},
         "difference": differences,
         "frozen": [list(span) for span in stops],
         "times": {name: round(t, 3) for name, t in picks},
@@ -176,7 +176,7 @@ def run(out, layout, image, image_size, size, fps, video, flashes_report=None):
 
 def lines(summary, image=None):
     """要約の短い行（stdout・log.md 用）。image は確認の画像のパスの書き方（無ければ check.json の値）。"""
-    from .quick import PHASE_NAMES
+    from .quick_layout import PHASE_NAMES
     f, e = summary["flashes"], summary["edge"]
     stops = summary["frozen"]
     difference = "・".join(f"{name} {value:g}" for name, value in summary["difference"].items())

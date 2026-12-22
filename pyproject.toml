@@ -48,6 +48,7 @@ include = [
     "/src/mv_pipeline/page_keep.mjs", "/src/mv_pipeline/page_timeline.mjs",
     "/src/mv_pipeline/workbench.html", "/src/mv_pipeline/workbench.mjs",
     "/src/mv_pipeline/story/review.html", "/src/mv_pipeline/story/kanji.html",
+    "/src/mv_pipeline/story/page.mjs",
     "/docs/**/*.md", "/tools/model3d/pyproject.toml", "/tools/model3d/src/**/*.py",
     "/tools/model3d/LICENSE", "/tools/model3d/backends/standin_initial_model.py",
     "/tools/model3d/src/**/*.json", "/uv.lock",
@@ -74,6 +75,9 @@ markers = ["blender: runs an installed Blender executable in background mode"]
 # uv < 0.13.4 は emSign ECC Root CA - G3 を含む CA bundle を同梱する (GHSA-hq85-5cpj-mr62)。
 # 古い uv で lock や sync を回さないよう、ローカル実行でも強制する。
 required-version = ">=0.13.5"
+# 公開から 7 日未満の版を、推移依存も含めて解決に使わない（Dependabot の cooldown と同じ日数）。
+# 急ぐ修正版だけは exclude-newer-package = { 名前 = false } を一時的に足す。手順は docs/dependencies.md。
+exclude-newer = "7 days"
 
 [tool.uv.sources]
 # tools/model3d はパス依存（editable）。workspace member にすると `uv sync --extra analysis …` が member にも extra を求めて止まる。
@@ -82,12 +86,28 @@ orpheus-model3d = { path = "tools/model3d", editable = true }
 [tool.ruff]
 target-version = "py311"
 line-length = 116
+# ルートの中に置かれた別の作業コピーを拾わない。
+extend-exclude = ["Orpheus", ".claude/worktrees"]
 
 [tool.ruff.lint]
-select = ["E9", "F", "I"]
+# 新しい違反を 0 件に保つ規則。件数だけを抑える B023・B905・複雑度は .github/check-quality-limits.py が見る。
+# 見た目だけの規則（E501・E70x・E741・UP など）は入れない。一括の書き換えに見合わない。
+select = ["E4", "E7", "E9", "F", "I", "B", "PLE", "RUF012", "RUF100",
+          "S102", "S110", "S112", "S301", "S307", "S602", "S604", "S605", "SIM115"]
+ignore = ["B023", "B905", "E701", "E702", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+# 既存の分だけ。中身を直すときに外す。
+"tools/model3d/**" = ["B007", "B017", "B904", "E402", "E731", "RUF012", "RUF100", "S102", "SIM115"]
 
 [tool.ty.environment]
 python-version = "3.11"
+extra-paths = ["tools/model3d/src"]
+
+[tool.ty.analysis]
+# 別の環境・別のプログラムの中だけにある任意の部品（リポジトリの依存には入れない）。
+allowed-unresolved-imports = ["torch", "qwen_asr", "rembg", "anthropic", "bpy", "bpy_extras.**", "bmesh", "mathutils.**", "mmv.**", "webapp.**", "uvicorn", "mcp"]
 
 [tool.ty.src]
-include = ["src"]
+# ここは指摘 0 件を保つ。model3d・Terpsichore・tests は件数を増やさない検査（.github/check-quality-limits.py）。
+include = ["src", "scripts", "examples", ".github", "tools/gpu_job", "tools/preview", "tools/*.py"]

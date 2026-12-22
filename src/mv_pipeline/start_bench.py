@@ -34,7 +34,7 @@ class Bench:
         try:
             folder.mkdir(parents=True, exist_ok=True)
             serve([folder], ready=ready)
-        except Exception as exc:  # noqa: BLE001 - 理由は画面で見せる
+        except Exception as exc:
             self.notify("failed", explain(exc))
         else:
             self.notify("closed", None)

@@ -5,8 +5,8 @@ from fractions import Fraction
 
 from ..fx.draft_input import MOVES
 from ..validate import require
+from . import clips, geometry, staging
 from . import direction as policy
-from . import geometry
 from .common import attributes, fields, ident, indexed, integer, strings, text
 from .pacing import ROLES
 
@@ -36,18 +36,26 @@ def direction(panel):
     if "move" in panel:
         moves.add(panel["move"])
     fx = {EFFECTS[h] for h in hints if h in EFFECTS}
+    if "fx" in panel:
+        fx.add(panel["fx"])
     require(len(moves) <= 1 and len(fx) <= 1, f"{panel['id']}: 演出指定が競合しています")
     return next(iter(moves), None), next(iter(fx), None)
 
 
 def _image(key, assets):
-    require(ident(key) in assets and assets[key]["kind"] == "image", f"台帳の画像IDを指定してください: {key}")
+    clips.require_visual(ident(key), assets)
+
+
+def _effect(row, brief, key):
+    if "fx" in row:
+        known = (*policy.FX, *staging.names(brief))
+        require(isinstance(row["fx"], str) and row["fx"] in known, f"{key}: fx は {' / '.join(dict.fromkeys(known))} です")
 
 
 def validate(brief, world, timing):
     fields(
         brief,
-        "id title world_id panels anchors ranges lyrics size cadence_s notes link_lyrics importance_mode pacing shot_count lyric_cuts section_cues director geometry",
+        "id title world_id panels anchors ranges lyrics size cadence_s notes link_lyrics importance_mode pacing shot_count lyric_cuts section_cues director geometry clips stage effects look auto_moves",
         "brief",
     )
     mode = brief.get("pacing")
@@ -94,12 +102,14 @@ def validate(brief, world, timing):
     assets = indexed(world["assets"], "assets")
     if "geometry" in brief:
         geometry.validate(brief["geometry"], assets)
+    if "clips" in brief:
+        clips.validate(brief["clips"], assets)
     panels = indexed(brief.get("panels"), "panels")
     characters = {k for k, e in entities.items() if e["kind"] == "character"}
     require(0 < len(panels) <= frames, "パネル数は1以上、原音のコマ数以下です")
     for i, (key, panel) in enumerate(panels.items()):
         fields(
-            panel, "id intent era start weight importance role subjects required assets refs expect tags move cast hooks", key
+            panel, "id intent era start weight importance role subjects required assets refs expect tags move cast hooks fx stage", key
         )
         require(integer(panel.get("importance", 1), key + ".importance", 1) <= 5, f"{key}: 重要度は 1〜5 です")
         if "role" in panel:
@@ -124,19 +134,26 @@ def validate(brief, world, timing):
         attributes(panel.get("expect", {}), subjects, key)
         strings(panel.get("tags", []), key + ".tags")
         require(panel.get("move", "hold") in MOVES, f"{key}: カメラ指定が不正です")
+        _effect(panel, brief, key)
         direction(panel)
         policy.validate_panel(panel, brief, assets, timing, characters)
 
     policy.validate(brief, panels)
+    if any(k in brief for k in ("stage", "effects", "look")) or any("stage" in p for p in panels.values()):
+        staging.validate(brief, assets)
+    if "auto_moves" in brief:
+        moves = strings(brief["auto_moves"], "auto_moves")
+        require(set(moves) <= set(MOVES) and "hold" in moves, "auto_moves には hold を含むカメラの名前を指定してください")
 
     for key, row in indexed(brief.get("anchors", []), "anchors").items():
-        fields(row, "id frame intent panel asset move expect", key)
+        fields(row, "id frame intent panel asset move expect fx", key)
         require(integer(row.get("frame"), key + ".frame") < frames, f"{key}: 固定時刻が範囲外")
         text(row.get("intent"), key + ".intent")
         if "panel" in row:
             require(ident(row["panel"]) in panels, f"{key}: パネルが未登録です")
         if "asset" in row:
             _image(row["asset"], assets)
+        _effect(row, brief, key)
         attributes(row.get("expect", {}), entities, key)
         require(row.get("move", "hold") in MOVES, f"{key}: カメラ指定が不正です")
     for key, row in indexed(brief.get("ranges", []), "ranges").items():
@@ -207,5 +224,8 @@ def constraints(panel, ranges):
         require(
             set(r.get("expect", {})) <= set(panel["subjects"]), f"{panel['id']}: {r['id']} の対象が場面にありません"
         )
+    marked = {r["fx"] for r in ranges if "fx" in r}
+    require(len(marked) <= 1 and not (still and marked - {"none"}), f"{panel['id']}: 同時刻の演出指定が競合しています")
     move, effect = direction(panel)
+    effect = next(iter(marked), effect)
     return next(iter(assets), None), next(iter(moves), move), "none" if still else effect

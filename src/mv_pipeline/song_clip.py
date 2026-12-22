@@ -54,7 +54,8 @@ def run(project, lyrics, span, out, *, font=None, progress=lambda _: None):
                                            word_times=args.word_times)
         options = song._typeset(args, work, props)
         layers = [song_frames.compose(props, args.font, args.motion, args.anchor, args.bpm, options)[0]]
-        if second := song._harmony(args, work, props, timing["audio_seconds"], args.bpm, options):
+        notes = list(timing.get("notes", []))
+        if second := song._harmony(args, work, props, timing["audio_seconds"], args.bpm, options, notes):
             layers.insert(0, second)
         total = props["duration_frames"]
         first = math.floor(math.nextafter(start * args.fps, math.inf))
@@ -91,6 +92,8 @@ def run(project, lyrics, span, out, *, font=None, progress=lambda _: None):
                   "range": {"first_frame": first, "start_s": begin, "seconds": seconds, "total_frames": total},
                   "lyrics_sha256": sha256(args.lyrics), "background_sha256": sha256(video),
                   "review": "unreviewed", "technical_pass": True, "accepted": False}
+        if notes:
+            result["notes"] = notes
         atomic_json(root / "result.json", result)
     return result
 

@@ -35,7 +35,11 @@ function read(path) {
   const inline = [];
   for (const [, attributes, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
     if (/\bsrc=/.test(attributes)) inline.push({outside: attributes});
-    else if (!/type="application\/json"/.test(attributes)) inline.push({body});
+    else if (!/type="application\/json"/.test(attributes)) {
+      // story/viewer.py writes the shared functions into this place, without "export".
+      const shared = body.includes("/* PAGE_TOOLS */") && readFileSync(join(root, dirname(path), "page.mjs"), "utf8").replaceAll("\nexport ", "\n");
+      inline.push({body: shared ? body.replace("/* PAGE_TOOLS */", () => shared) : body});
+    }
   }
   // page.build puts the module of the same name into this place.
   const module = join(root, dirname(path), path.split("/").at(-1).replace(".html", ".mjs"));

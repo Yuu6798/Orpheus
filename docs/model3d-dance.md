@@ -139,7 +139,7 @@ CLI → RecipeGraph → 5つの別プロセスを実行する回帰テストを�
 ## Windows の PC での実行確認（2026-11-03）
 
 Windows 11 Home（スマート アプリ コントロールはオン）・Blender 4.5.15 LTS（Windows 版）・CPU で、同じ worker 一式を実素材で通した。
-worker の Python は model3d と同じ環境（numpy 2.3.5・scipy 1.18.1・Pillow 13.0.0・opencv-python-headless 5.0.0.93。上の固定版とは違う）、
+worker の Python は当時の model3d と同じ環境（numpy 2.3.5・scipy 1.18.1・Pillow 13.0.0・opencv-python-headless 5.0.0.93。上の固定版とは違う）、
 ffmpeg は imageio-ffmpeg の 7.1。ffprobe は無い。
 
 - 詰まった所: ffprobe が無く、接続の準備で止まった。worker 側はコマ数を ffmpeg で数え、連番のシンボリックリンクを作れなければ

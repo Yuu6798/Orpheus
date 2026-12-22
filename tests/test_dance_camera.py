@@ -343,3 +343,21 @@ def test_guides_mark_the_seam_pivot(tmp_path):
     assert code == 0, err
     sheet = cv2.imread(result["path"])
     assert sheet.shape[:2] == (320, 720)
+
+
+def test_the_smooth_curve_passes_the_keys_without_stopping(tmp_path):
+    """curve: smooth は fx の曲線と同じ値で、キーを通り、キーの前後で速さが続く。書かなければ正規化した設定にも出ない。"""
+    keys = [{"t": 0, "zoom": 1.0, "ease": "in_out"}, {"t": 1, "zoom": 1.3, "center": [0.55, 0.45], "rotate_deg": 4, "ease": "in_out"},
+            {"t": 2, "zoom": 1.9, "center": [0.62, 0.41], "rotate_deg": 6, "ease": "in_out"}]
+    eased, plain = camera_of(tmp_path, keys=keys)
+    smooth, sp = camera_of(tmp_path, keys=keys, curve="smooth")
+    assert "curve" not in plain.data["camera"] and sp.data["camera"]["curve"] == "smooth"
+    assert camera_of(tmp_path, keys=keys, curve="ease")[1].data == plain.data
+    for key in sp.data["camera"]["keys"]:
+        state = smooth.state(key["t"])
+        assert (state.zoom, *state.center, state.rotate) == pytest.approx((key["zoom"], *key["center"], key["rotate_deg"]))
+    speed = lambda cam, t: (cam.state(t + 1e-4).zoom - cam.state(t - 1e-4).zoom) / 2e-4      # noqa: E731
+    assert speed(eased, 1.0) == pytest.approx(0, abs=1e-3) and speed(smooth, 1.0) > 0.2
+    assert speed(smooth, 1.0 - 2e-3) == pytest.approx(speed(smooth, 1.0 + 2e-3), rel=0.02)
+    other = fxcamera.timeline.SmoothCurve([0, 1, 2], [[math.log(k["zoom"]), *k["center"]] for k in sp.data["camera"]["keys"]], path=(1, 2), scale=SIZE)
+    assert smooth.state(1.4).zoom == pytest.approx(math.exp(other(1.4)[0])) and smooth.state(1.4).center == pytest.approx(list(other(1.4)[1:]))

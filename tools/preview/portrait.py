@@ -103,7 +103,7 @@ def render(blink=0):
     rng = random.Random(51)
     canvas = gradient(W * S, H * S, [(0, "0d1434"), (0.42, "203a62"), (0.75, "4c5082"), (1, "ef8276")])
     draw = ImageDraw.Draw(canvas)
-    for i in range(125):
+    for _ in range(125):
         x, y = rng.randrange(W), rng.randrange(260)
         r = rng.choice([0.3, 0.4, 0.65, 0.85, 1.25])
         oval(x, y, r, r, rng.choice(["#657b99", "#a6c9d5", "#6385aa", "#394e79"]))
@@ -131,7 +131,7 @@ def render(blink=0):
         "M 0 274 L 51 269 Q 85 269 112 278 Q 142 282 162 278 L 252 273 Q 289 269 323 273 L 360 283 L 361 294 L 0 298Z",
         "#a86686",
     )
-    for i in range(23):
+    for _ in range(23):
         x = rng.randrange(365)
         y = rng.randrange(270, 305)
         line([(x, y), (x + rng.randrange(9, 50), y)], "#ffb788", rng.choice([0.6, 1, 1.4]))

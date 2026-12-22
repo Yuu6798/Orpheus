@@ -33,7 +33,7 @@ from typing import TypedDict
 import numpy as np
 from PIL import Image
 
-from ..fx.layering import natural_key  # noqa: F401  # （以前の名前。fx の overlay・sheet と同じもの）
+from ..fx.layering import natural_key  # （以前の名前。fx の overlay・sheet と同じもの）
 from ..io import PipelineError, atomic_json, read_json, sha256
 
 FRAME_SUFFIXES = (".png", ".webp", ".tif", ".tiff")

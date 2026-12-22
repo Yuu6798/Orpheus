@@ -11,7 +11,7 @@ from PIL import Image, ImageOps
 
 from . import deliver, sheet, song_frames, song_input, song_review, song_revision, song_typeset, workflow
 from .creation import demo_directory, project_build
-from .fx import overlay, quick, sequence_new, sequence_render
+from .fx import overlay, quick_layout, sequence_new, sequence_render
 from .gate import frames_timeline, lines
 from .io import PipelineError, atomic_json, input_error, read_json
 from .runner import project_lock
@@ -169,18 +169,21 @@ def _typeset(args, stage, props):
         rules = song_typeset.ruby_rules(ruby)
         for number, line in enumerate(props["lines"], 1):
             line["ruby"] = song_typeset.ruby_marks(line["display"], rules, number)
-        require(any(line["ruby"] for line in props["lines"]), "--ruby の親文字が歌詞に見つかりません")
+        lost = song_typeset.unused_rules([line["display"] for line in props["lines"]], rules)
+        require(not lost, "--ruby の親文字が歌詞に見つかりません: " + "、".join(
+            f"{rule[0]}（{rule[2]} 行目）" if len(rule) == 3 else rule[0] for rule in lost[:8]))
+        require(any(line["ruby"] for line in props["lines"]), "--ruby の親文字を歌詞の字の区切りに合わせられません")
         atomic_json(stage / "ruby.json", rules)
         options["ruby"] = True
     return options
 
 
-def _harmony(args, stage, props, duration, bpm, options):
+def _harmony(args, stage, props, duration, bpm, options, notes):
     """反対側に小さく置く、もう一方のパートの描画。"""
     path = getattr(args, "harmony_lyrics", None)
     if path is None:
         return None
-    second = song_input.harmony(stage, path, {**props, "lines": []}, duration, props["sources"]["audio_sha256"])
+    second = song_input.harmony(stage, path, {**props, "lines": []}, duration, props["sources"]["audio_sha256"], notes)
     side = {**{key: value for key, value in options.items() if key != "ruby"}, "scale": .8}
     if side.get("vertical"):
         side["vertical"] = OPPOSITE.get(side["vertical"]) if side["vertical"] != "center" else "left"
@@ -206,7 +209,7 @@ def _build(root, args, progress):
     progress("1/5  素材と時刻を確認")
     with project_build(root) as stage:
         audio, lyrics, images = args.audio, args.lyrics, args.image
-        size = quick.parse_size(args.size)
+        size = quick_layout.parse_size(args.size)
         if args.demo:
             from .song_demo import fixtures
             audio, lyrics, images = fixtures(stage, size or (1280, 720))
@@ -221,7 +224,8 @@ def _build(root, args, progress):
                                            word_times=getattr(args, "word_times", None))
         typeset = _typeset(args, stage, props)
         draw, font = song_frames.compose(props, args.font, args.motion, args.anchor, bpm, typeset)
-        draw_harmony = _harmony(args, stage, props, timing["audio_seconds"], bpm, typeset)
+        harmony_notes: list[str] = []
+        draw_harmony = _harmony(args, stage, props, timing["audio_seconds"], bpm, typeset, harmony_notes)
         times.mark("inputs", "素材と時刻")
         reused_stills = _timeline(stage, images, props, bpm, progress, getattr(args, "still_hashes", None))
         times.mark("stills", "静止画と構成")
@@ -302,7 +306,8 @@ def _build(root, args, progress):
     times.mark("review_page", "試写ページ")
     result["performance"] = times.report()
     if draw_harmony:
-        result["harmony"] = {"timings": str(root / "harmony-timings.json"), "lines": second["lines"], "review": "unreviewed"}
+        result["harmony"] = {"timings": str(root / "harmony-timings.json"), "lines": second["lines"], "review": "unreviewed",
+                             **({"notes": harmony_notes} if harmony_notes else {})}
     if not reviewed:
         result["next"] = ("試写版です。review.html で音を聴き、時刻表を保存してください。"
                           "次は別の出力先で --lyrics に保存した JSON を渡し、時刻を確認したら --reviewed を付けてください。")

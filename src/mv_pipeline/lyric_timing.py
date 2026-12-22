@@ -283,7 +283,7 @@ def _write_analysis(doc, options):
     by_id = {line["id"]: line for line in lines}
     if all(row["id"] in by_id for row in rows):
         lines = [by_id[row["id"]] for row in rows]
-    for row, line in zip(rows, lines):
+    for row, line in zip(rows, lines, strict=True):
         require(line["text"] == row["text"], f"--base の {row['id']} と本文が違います: {line['text']!r}")
         row.update(_sourced(line, options))
         timed = row["start_s"] is not None

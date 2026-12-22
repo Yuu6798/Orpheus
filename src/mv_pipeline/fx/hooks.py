@@ -35,7 +35,7 @@ class Hooks:
         self.module = types.ModuleType(f"fx_hooks_{self.record['sha256'][:12]}")
         self.module.__file__ = str(self.path)
         sys.modules[self.module.__name__] = self.module
-        self._guarded("読み込み", lambda: exec(compile(source, str(self.path), "exec"), self.module.__dict__))
+        self._guarded("読み込み", lambda: exec(compile(source, str(self.path), "exec"), self.module.__dict__))  # noqa: S102 （--hooks で明示されたファイルだけ。docs の hooks の節）
         self.functions = {name: getattr(self.module, name) for name in NAMES if callable(getattr(self.module, name, None))}
         if not self.functions:
             raise PipelineError(f"hooks に {'・'.join(NAMES)} のどれもありません: {path}")

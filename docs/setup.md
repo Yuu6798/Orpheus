@@ -13,6 +13,7 @@ Python 3.11〜3.13 と [uv](https://docs.astral.sh/uv/) 0.13.5 以上が対象�
 | まず試写を作る、歌詞と口を動かす | `uv sync --locked --extra fx` |
 | 上記に加えて拍を解析する | `uv sync --locked --extra fx --extra analysis` |
 | 3D の作業もする | `uv sync --locked --extra fx --extra analysis --extra model3d`。Blender を使う操作には別途 Blender が必要です |
+| 日本語の漢字の読みと表記の候補（`mv story kanji` など）も使う | 上のどれかに `--extra japanese` を足す |
 | Remotion で描く、描画コードを開発する | Python の環境に加えて Node.js 22 以上と [package.json](../package.json) 指定の pnpm 11.19.0 で `corepack pnpm install --frozen-lockfile` |
 
 以下の Node.js の例では `corepack pnpm` でプロジェクト指定の版を使います。Corepack がない環境で指定の pnpm を用意した場合は、先頭の `corepack` を省けます。
@@ -98,10 +99,11 @@ ffprobe は要りません（動画の検査も FFmpeg だけで行います）�
 ## 開発とテスト
 
 ```sh
-uv sync --locked --extra analysis --extra fx --extra model3d
+uv sync --locked --extra analysis --extra fx --extra model3d --extra japanese
 corepack pnpm install --frozen-lockfile
 uv run --no-sync ruff check
 uv run --no-sync ty check --error-on-warning
+uv run --no-sync python .github/check-quality-limits.py
 uv run --no-sync orpheus validate
 uv run --no-sync pytest -q -rs -m "not blender"
 corepack pnpm typecheck
@@ -109,7 +111,8 @@ corepack pnpm test                     # 画面（HTML）のテストを含む�
 corepack pnpm test:e2e                 # 編集画面とワークベンチを実ブラウザーで操作（下の説明）
 ```
 
-- `-rs` でスキップの理由を確認します。Blender と VRM Add-on が必要なテストは `pytest -m blender` で選択し、CI の専用ジョブで実行します。
+- 4 つの追加機能（`analysis`・`fx`・`model3d`・`japanese`）のどれかが無いと、対応するテストは飛ばされます。`pytest` は始めと終わりに足りない名前を「未検証あり」と表示します。`-rs` でスキップの理由を確認します。Blender と VRM Add-on が必要なテストは `pytest -m blender` で選択し、CI の専用ジョブで実行します。
+- `ty` は `src`・`scripts`・`examples`・`.github`・`tools/gpu_job`・`tools/preview` を検査します。`tools/model3d`・`tools/terpsichore`・`tests` の型の指摘、`zip` の `strict` の無い所、複雑度 45 を超える関数は、`.github/quality-limits.json` の件数より増えると `check-quality-limits.py` が止めます。減らしたら `--update` で上限を下げ、増やす必要があるときは理由を PR に書いて `--update --allow-increase` を使います。
 - `pnpm test:e2e` は Chrome Headless Shell か `ORPHEUS_BROWSER` の Chrome 系ブラウザーを、使い捨てのプロファイルで起動します。無ければ理由を出して skip し、`ORPHEUS_REQUIRE_BROWSER=1` では失敗にします。使う Python は `ORPHEUS_PYTHON` で指定します。
 - 制作画面（Tk）の検査は `uv run --no-sync python .github/check-start-window.py` です。画面を出せる環境が要ります。
 - 基準版との描画比較は、Git の履歴がある環境で `uv run --no-sync python tools/check_golden.py` を実行します。浅いクローンで基準のコミットがないときは `--fetch` を付けると origin から取得します。
@@ -135,4 +138,4 @@ corepack pnpm test:e2e                 # 編集画面とワークベンチを実
 
 - [音源分離・歌詞同期との接続](adapters.md)には別途モデルと実行環境を用意します。外部へ素材を渡す前に、送信先・利用条件と共有範囲を確認してください。フックや外部スクリプトは、内容を確認して信頼できるものだけ実行します。
 - [機能の成熟度](maturity.md) ・ [評価の記録](evaluations.md) ・ [実装の検証](implementation-validation.md) ・ [納品物の検証](validation.md)
-- [設計](design.md) ・ [ロードマップ](roadmap.md) ・ [制作後の振り返り](after-production.md)
+- [当初の設計の記録](design.md) ・ [ロードマップ](roadmap.md) ・ [制作後の振り返り](after-production.md)

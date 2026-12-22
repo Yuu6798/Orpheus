@@ -696,14 +696,15 @@ def ref_split(master, odir, name, title, part):
     with open(master, 'rb') as f:
         for i, b in enumerate(iter(lambda: f.read(part), b'')):
             pn = f'{name}.part{i:02d}'
-            open(os.path.join(odir, pn), 'wb').write(b)
+            Path(odir, pn).write_bytes(b)
             parts.append(pn)
     nbytes, msha = os.path.getsize(master), sha256(master)
     with open(os.path.join(odir, 'join_master.bat'), 'w', encoding='cp932', newline='\r\n') as f:
         f.write(REF_BAT.format(title=title, nbytes=nbytes, parts=' '.join(parts), plus=' + '.join(parts), name=name, sha=msha))
     sums_p = os.path.join(odir, name.rsplit('_master', 1)[0] + '_parts_SHA256SUMS.txt')
     psha = {p: sha256(os.path.join(odir, p)) for p in parts}
-    open(sums_p, 'w', encoding='utf-8', newline='\n').write(''.join(f'{h}  {p}\n' for p, h in psha.items()) + f'{msha}  {name}\n')
+    Path(sums_p).write_text(''.join(f'{h}  {p}\n' for p, h in psha.items()) + f'{msha}  {name}\n',
+                             encoding='utf-8', newline='\n')
     return parts
 
 

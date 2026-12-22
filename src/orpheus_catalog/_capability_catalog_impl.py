@@ -134,6 +134,11 @@ MV_COMMAND_OVERRIDES = {
     ("story", "check"): {"aliases": ["演出制限", "演出の制限を確認", "許可外のカメラと効果を確認"]},
     ("story", "plan"): {"aliases": ["配役と参照画像", "配役の固定", "演出の許可範囲", "参照画像の割当"]},
     ("story", "prepare"): {"aliases": ["台本から下書き", "台本から字幕配置見本", "story 初稿"]},
+    ("story", "harmony"): {"aliases": ["コード進行", "コード進行の推定", "転回形", "転調", "転調の候補", "セブンスコード", "楽曲構成の名前", "サビの推定"]},
+    ("story", "migrate"): {"aliases": ["台帳の形式を変換", "台帳の起動", "台帳を差分で保存"]},
+    ("story", "verify"): {"aliases": ["台帳の検証", "台帳の履歴を確認", "台帳の破損を調べる"]},
+    ("story", "branch"): {"aliases": ["台帳の分岐", "世界設定の別案"]},
+    ("story", "merge"): {"aliases": ["台帳の合流", "3方向マージ", "世界設定の衝突", "古い提案を最新版に合わせる"]},
     ("story", "compile"): {"aliases": ["絵コンテ変換", "絵コンテをタイムラインに変換", "振付の移植", "振付ジョブ", "story to fx"]},
     ("story", "refine"): {"aliases": ["同じ絵の連続静止", "絵コンテの見直し", "演出意図の反映", "歌詞と原画の対応"]},
     ("story", "kanji"): {"aliases": ["漢字変換", "漢字候補", "歌詞の表記揺れ", "同音異義語", "かな漢字変換", "誤変換の検出"]},
@@ -150,7 +155,8 @@ MV_COMMAND_OVERRIDES = {
         "summary": "一定 fps の動画でカット位置と各ショット中央をコマ番号・秒で出します。元の寸法・色タグも確認でき、結果は mv sheet --cuts に渡せます。",
         "aliases": ["動画のカット境界抽出", "ショットの中央コマ", "フレーム差分でカット割りを検出",
                     "カットの位置を出す", "カット位置を調べる", "カット点を検出", "カットの秒数を調べる", "カットが切り替わる",
-                    "動画の切り替わり", "シーンの切り替わり", "カットが変わる時刻", "動画の色タグを確認", "色タグを確認", "色空間タグを調べる"],
+                    "動画の切り替わり", "シーンの切り替わり", "カットが変わる時刻", "動画の色タグを確認", "色タグを確認", "色空間タグを調べる",
+                    "クロスフェードを見つける"],
     },
     ("sheet",): {
         "summary": "動画の各カットの中央や指定時刻のコマを並べます。--cuts auto --guides で座標目盛りも重ねられます。",
@@ -176,6 +182,10 @@ MV_COMMAND_OVERRIDES = {
     ("inspect", "init"): {
         "aliases": ["自分の動画を検品する", "検品の設定を書く", "inspect.json を作る", "カットを渡して検品する",
                     "設定画と照らして検品する"],
+    },
+    ("inspect", "repair"): {
+        "summary": "検品の修正計画から、部分だけ直した別の動画か dance の設定の写しを作ります。既定は計画の表示だけで、--apply で書きます。",
+        "aliases": ["修正計画を実行する", "壊れたコマを差し替える", "壊れたコマを補間する", "重複コマを間引く", "直したコマを動画に戻す"],
     },
     ("archive", "upload"): {"aliases": ["Driveへ直接アップロード", "同期アプリなしで退避", "アップロードを再開"]},
     ("archive", "fetch"): {"aliases": ["Driveからダウンロード", "退避先から取り戻す"]},
@@ -270,6 +280,17 @@ MV_COMMAND_OVERRIDES = {
     ("fx", "compare"): {
         "summary": "基準の動画と描画済みの 4 通りの演出を一画面に並べた動画を作ります。",
         "aliases": ["4パターンの比較", "演出を見比べる", "基準動画と比較", "動画を比較", "動画の見比べ"],
+    },
+    ("fx", "encoders"): {
+        "summary": "この PC の FFmpeg で、書き出しの形式（HEVC・AV1・ProRes・DNxHR・10 bit・HDR の入れ物・EXR）とハードウェアの符号化が使えるかを、小さな絵を実際に符号化して確かめます。",
+        "aliases": ["ハードウェアエンコード", "GPUで書き出し", "NVENC", "AMF", "QuickSync", "ProRes", "10bit", "HDR", "書き出しの形式", "使えるエンコーダー"],
+        "docs": "docs/fx-options.md",
+    },
+    ("fx", "mix"): {
+        "summary": "複数の音声を 1 本に混ぜます。音量の折れ線、ほかの音が鳴る間だけ下げるダッキング、EQ、圧縮、響き、LUFS への大きさ合わせができます。",
+        "aliases": ["音声ミックス", "音を混ぜる", "複数の音声を重ねる", "ダッキング", "BGMを下げる", "ラウドネス", "LUFS", "音量をそろえる", "音量キーフレーム",
+                    "イコライザー", "リミッター"],
+        "docs": "docs/fx-options.md",
     },
     ("fx", "masks"): {
         "summary": "アルファ画像や多角形、GrabCut などの指定から切り抜き用のマスクを作ります。",
@@ -372,6 +393,11 @@ class _ModelOverride(TypedDict, total=False):
 
 MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
     ("story", "refine"): {"network": "never", "external_process": "never"},
+    ("story", "migrate"): {"network": "never", "external_process": "never"},
+    ("story", "verify"): {"network": "never", "external_process": "never"},
+    ("story", "branch"): {"network": "never", "external_process": "never"},
+    ("story", "merge"): {"network": "never", "external_process": "never"},
+    ("story", "harmony"): {"network": "never", "external_process": "never"},
     ("story", "kanji"): {"network": "never", "external_process": "never",
                          "network_note": "拡張候補を使う場合だけ japanese extra を事前に導入。原稿と辞書は端末で照合する"},
     ("story", "apply-kanji"): {"network": "never", "external_process": "never"},
@@ -394,6 +420,8 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
                         "external_process_note": "参照動画など動画入力を読む場合に使う"},
     ("fx", "compare"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("fx", "clips"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("fx", "encoders"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("fx", "mix"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("fx", "legacy"): {
         "network": "recipe-defined", "external_process": "always", "tools": ["configured-renderer"],
         "network_note": "外部レンダラーの実装と設定次第",
@@ -414,9 +442,14 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
     ("inspect", "cuts"): {"external_process": "always", "tools": ["ffmpeg"],
                           "external_process_note": "最初の映像のコマ時刻と画素を FFmpeg で読む"},
     ("inspect", "check"): {
-        "network": "opt-in", "external_process": "always", "tools": ["ffmpeg", "optional-vlm-adapter"],
-        "network_note": "--vlmと--allow-sendを明示した場合だけ、設定がsends_data=trueのVLMアダプターが送信できる",
-        "external_process_note": "動画の復号にFFmpegを使い、--vlm指定時は外部VLMアダプターも起動する",
+        "network": "opt-in", "external_process": "always", "tools": ["ffmpeg", "optional-vlm-adapter", "optional-segmenter"],
+        "network_note": "--vlmか--segmenterと--allow-sendを明示した場合だけ、設定がsends_data=trueの外部プログラムが送信できる",
+        "external_process_note": "動画の復号にFFmpegを使い、--vlm・--segmenter指定時はその外部プログラムも起動する",
+    },
+    ("inspect", "repair"): {
+        "network": "opt-in", "external_process": "always", "tools": ["ffmpeg", "optional-repair-program"],
+        "network_note": "--programと--allow-sendを明示した場合だけ、設定がsends_data=trueの外部プログラムが送信できる",
+        "external_process_note": "--applyで動画の復号と書き出しにFFmpegを使い、--program指定時は外部の補間・生成プログラムも起動する",
     },
     ("inspect", "init"): {"external_process": "always", "tools": ["ffmpeg"],
                           "external_process_note": "動画の大きさ・fps・尺を読むのにFFmpegを使う（静止画は読むだけで起動しない）"},
@@ -481,7 +514,7 @@ MODEL3D_OVERRIDES: dict[str, _ModelOverride] = {
 }
 
 
-from functools import lru_cache as _lru_cache
+from functools import lru_cache as _lru_cache  # noqa: E402
 
 
 @_lru_cache(maxsize=4096)
@@ -607,7 +640,7 @@ def _mv_extras(path: tuple[str, ...]) -> list[str]:
         return ["fx"]
     if path == ("story", "prepare"):
         return ["analysis", "fx"]
-    if path == ("story", "analyze"):
+    if path in (("story", "analyze"), ("story", "harmony")):
         return ["analysis"]
     if path == ("workflow", "prepare"):
         return ["fx"]

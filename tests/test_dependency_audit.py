@@ -2,9 +2,10 @@
 
 import importlib.util
 import json
+import os
 import subprocess
+import sys
 from datetime import UTC, datetime
-from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -21,13 +22,8 @@ def audit(monkeypatch):
     spec = importlib.util.spec_from_file_location("audit", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    release = {
-        "info": {"version": "13.0.0"},
-        "vulnerabilities": [{"id": GHSA, "aliases": [CVE], "fixed_in": [], "withdrawn": None}],
-    }
-    monkeypatch.setattr(module, "urlopen", lambda url, timeout: BytesIO(json.dumps(release).encode()))
     monkeypatch.setattr(module, "subprocess", SimpleNamespace(run=lambda args: SimpleNamespace(returncode=1)))
-    return module, release
+    return module
 
 
 def report():
@@ -36,11 +32,10 @@ def report():
 
 
 def test_approved_finding_remains_visible_and_a_clean_audit_needs_no_exception(audit, capsys):
-    module, release = audit
+    module = audit
     module.check_report(report(), 1, NOW)
     warning = capsys.readouterr().out
     assert "::warning::" in warning and CVE in warning and "2027-01-05" in warning
-    release.clear()
     clean = {"dependencies": [{"name": "pillow", "version": "14.0.0", "vulns": []}], "fixes": []}
     module.check_report(clean, 0, datetime(2027, 2, 1, tzinfo=UTC))
     assert not capsys.readouterr().out
@@ -57,7 +52,7 @@ def test_approved_finding_remains_visible_and_a_clean_audit_needs_no_exception(a
     ],
 )
 def test_only_one_exact_unfixed_advisory(audit, package, advisory):
-    module, _ = audit
+    module = audit
     data = report()
     dep = data["dependencies"][0]
     dep.update(package)
@@ -68,7 +63,7 @@ def test_only_one_exact_unfixed_advisory(audit, package, advisory):
 
 @pytest.mark.parametrize("status", [0, 1, 2])
 def test_incomplete_report_extra_finding_and_status_errors_stop(audit, status):
-    module, _ = audit
+    module = audit
     data = report()
     dep = data["dependencies"][0]
     cases = [[], [dep, dep], [dep, {"name": "another", "skip_reason": "missing"}]]
@@ -79,24 +74,43 @@ def test_incomplete_report_extra_finding_and_status_errors_stop(audit, status):
             module.check_report({"dependencies": deps, "fixes": []}, status, NOW)
 
 
-def test_expiration_release_or_advisory_change_and_lookup_failure(audit):
-    module, release = audit
+def test_reminder_starts_14_days_before_the_deadline_and_the_deadline_stops(audit, capsys):
+    module = audit
+    for now, days in ((datetime(2026, 12, 21, 23, 59, tzinfo=UTC), None), (NOW, "14 days"),
+                      (datetime(2027, 1, 4, 23, 59, tzinfo=UTC), "0 days")):
+        module.check_report(report(), 1, now)
+        out = capsys.readouterr().out
+        assert out.count("::warning") == (2 if days else 1) and (days is None or days in out)
     with pytest.raises(ValueError, match="expired"):
         module.check_report(report(), 1, datetime(2027, 1, 5, tzinfo=UTC))
-    release["vulnerabilities"][0]["fixed_in"] = ["13.0.1"]
-    with pytest.raises(ValueError, match="advisory changed"):
-        module.check_report(report(), 1, NOW)
-    release["info"]["version"] = "13.0.1"
-    with pytest.raises(ValueError, match="release or advisories changed"):
-        module.check_report(report(), 1, NOW)
-    release.clear()
-    with pytest.raises(KeyError):
-        module.check_report(report(), 1, NOW)
+
+
+def test_each_run_asks_pypi_with_a_new_cache_and_passes_its_answer_on(tmp_path):
+    """別プロセスで動かす。pip_audit の代役が、受け取った cache の場所と中身を書き残す。"""
+    (tmp_path / "pip_audit.py").write_text(
+        "import json, os, pathlib, sys\n"
+        "cache = pathlib.Path(sys.argv[sys.argv.index('--cache-dir') + 1])\n"
+        "assert cache.is_dir() and not any(cache.iterdir())\n"
+        "(cache / 'old').write_text('x')\n"
+        "with open(pathlib.Path(__file__).with_name('log'), 'a') as log: log.write(str(cache) + '\\n')\n"
+        "vulns = json.loads(os.environ['VULNS'])\n"
+        "dep = {'name': 'pillow', 'version': '13.0.0', 'vulns': vulns}\n"
+        "print(json.dumps({'dependencies': [dep], 'fixes': []}))\n"
+        "sys.exit(1 if vulns else 0)\n", encoding="utf-8")
+    env = {**os.environ, "PYTHONPATH": str(tmp_path)}
+    fixed = [{"id": CVE, "aliases": [GHSA], "fix_versions": ["13.0.1"]}]
+    for vulns, code in (([], 0), (fixed, 1)):
+        done = subprocess.run([sys.executable, str(SCRIPT), "unused.txt"], env={**env, "VULNS": json.dumps(vulns)},
+                              cwd=tmp_path, capture_output=True, text=True, timeout=60)
+        assert done.returncode == code, done.stderr
+    assert "unapproved" in done.stderr
+    caches = (tmp_path / "log").read_text().split()
+    assert len(set(caches)) == 2 and not any(Path(cache).exists() for cache in caches)
 
 
 @pytest.mark.parametrize("reference", ["from PIL import ImageMath", "import PIL._imagingmath"])
 def test_tracked_reference_blocks_the_exception(audit, reference, monkeypatch, tmp_path):
-    module, _ = audit
+    module = audit
     module.subprocess = subprocess
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))

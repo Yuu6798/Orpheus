@@ -190,6 +190,8 @@ uv run mv dance accept projects/dancedemo/dance_runs/<run_id> --decision accepte
   - `pivot`: 寄りと回転の中心（出力の正規化座標、既定 [0.5, 0.5]）。
   - `blur`: `{"samples": 8, "shutter_frames": 1.0, "peak_shutter_frames": 1.6}`。seams の窓（前後 + 0.05 秒）の中だけで効き、カメラに乗る層ごとに、カメラの変換を samples 回ずらして平均する。シャッター幅 = (shutter + (peak − shutter)·exp(−|t − T|/0.04)) / fps。
 - `cover_rotation`（0.2 の既定は true、0.1 は false）: 回転で画面の角に縁が出ないよう、zoom を cos|θ| + (長辺/短辺)·sin|θ| 以上にする（画面の中央のまわりの回転を前提にした式）。
+- `curve: "smooth"`（0.3。既定は `ease`）: keys の `ease` を使わず、zoom・center・回転を速さが続く曲線でつなぐ（fx の `camera.curve` と同じ式。
+  キーで止まらない）。合成素材だけで確認。
 - `stage.parallax`: 式は fx の camera と同じ。zoom_p = z0·(zoom/z0)^p、center_p = c0 + (center − c0)·p、回転 × p（z0・c0 は最初のキー）。人物は p = 1。
 
 **歌詞** — 字は既定で画面に固定で、カメラに乗らない（時刻によらず箱が 1 つに決まり、UI 枠を確かめやすい）。配置は行全体で 1 回だけ決め、時刻で動かさない。`enter`・`exit` の動きは配置の上に掛けるだけで、timeline の箱は動きの無い位置を指す。
@@ -269,6 +271,8 @@ FrameLayers の中身はすべて float32・線形・出力の大きさで、色
 ### hooks
 
 `mv dance render spec.json --hooks finish.py`（`stills` も可）。spec からは読み込まない。明示したときだけ Python を実行する。関数はどれも任意で、入力を書き換えず、新しい配列を返す。
+
+信頼できるファイルだけを渡す。中身は隔離されず、コマンドを実行した利用者の権限でそのまま動く（ファイルの読み書きも通信も止められない。下の決定論の決まりは書き手が守るもので、検査はしない）。描き始める前に、実行するファイルの絶対パス・sha256・呼ぶ関数を stderr に出す（`--quiet` では出さない）。他人から届いた hooks は、先に中身を読む。
 
 | 関数 | 掛かる位置 |
 |---|---|
@@ -558,6 +562,9 @@ model3d が描き終えたコマ（`render.stage`・`render.title` などが書�
   - どちらも無いコマ（710 コマ）: 差の平均 2.7/255（符号つき +2.5。周辺の減光の落ち方が試作より緩い）、最大 21/255。
 
 ## run
+
+形式・ハードウェアの符号化・区間の並列（`--jobs`）・使い回し（`--reuse-shots`）と、look の LUT などの色の仕上げは、fx と共通の
+[追加の選択](fx-options.md)。書かなければ従来と同じ。
 
 ```
 <out>/                          既定は <spec のディレクトリ>/dance_runs/

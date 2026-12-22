@@ -137,7 +137,7 @@ def pulse_sections(board, events, fades, amount):
         if "mouth" in data.get("geometry", {}).get(shot["asset"], {}):
             continue  # the linear track was fitted to the unpulsed camera
         if "director" in data:
-            rules = limits(data["director"], eras[shot["panel"]], music["rms"], shot["start"], shot["end"])
+            rules = limits(data["director"], eras[shot["panel"]], music["rms"], shot["start"], shot["end"], data.get("effects", ()))
             if "push_in" not in rules["allowed"]["moves"]:
                 continue
         eligible[shot["id"]] = (shot["start"] + fades.get(shot["id"], 0), shot["end"])

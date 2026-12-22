@@ -132,7 +132,7 @@ def lipsync_command(args):
     canvas, pose_at = _placement(args)
     if args.sprites and not pose_at:
         raise ValueError("--sprites には口の位置（--mouth か --mouth-track）が必要です")
-    sprites = Sprites(args.sprites, sung, hold=args.sprite_hold) if args.sprites else None
+    sprites = Sprites(args.sprites, sung, hold=args.sprite_hold, strength=args.strength) if args.sprites else None
     with new_sequence(args) as run:
         samples = [voice.weights(i / args.fps, strength=args.strength) for i in range(args.frames)]
         if pose_at:
@@ -146,7 +146,8 @@ def lipsync_command(args):
 
             write_frames(run / "mouth", canvas, args.frames, draw)
         atomic_json(run / "weights.json", {"fps": args.fps, "frames": samples})
-    return {"weights": str(args.out / "weights.json"), "mora": len(notes), "frames": args.frames,
+    tracks = sorted({str(row["track"]) for row in sung if row.get("track")})
+    return {"weights": str(args.out / "weights.json"), **({"merged_tracks": tracks} if len(tracks) > 1 else {}), "mora": len(notes), "frames": args.frames,
             "fps": args.fps, "layer": str(args.out / "mouth") if pose_at else None,
             **({"sprites": sprites.summary()} if sprites else {}),
             **({"hidden_frames": hidden} if (hidden := sum(pose_at(i) is None for i in range(args.frames)) if pose_at else 0) else {})}

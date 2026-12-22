@@ -107,7 +107,7 @@ def _split(field, text):
 def _inside(text, folders):
     """文字の値でも、場所として読まれうる部分（名前=場所、場所@見方、場所:行、コンマ区切り）は外へ出さない。"""
     pieces = [text, text.partition("=")[2], *re.split(r"[=,@]", text)]
-    for piece in {part.strip() for piece in pieces for part in (piece, piece[:max(piece.rfind(":"), 0)])}:
+    for piece in {part.strip() for whole in pieces for part in (whole, whole[:max(whole.rfind(":"), 0)])}:
         path = Path(piece)
         if os.name == "nt" and ":" in str(path).removeprefix(path.drive if re.match(r"[A-Za-z]:", piece) else ""):
             continue                               # 0:30 や xfade:0.5。Windows の場所の名前には使えない

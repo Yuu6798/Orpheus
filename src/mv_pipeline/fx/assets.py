@@ -15,6 +15,8 @@
   resolution の画素で 正規化 → 向き → regions → 太らせ → ぼかし の順に掛ける（prepare_depth。実制作の 2.5D と同じ順・同じ演算）。
   下ごしらえが無ければ 0.1 と同じ経路（切り出して縮尺 → 正規化）で、値もビット単位で同じ。
 """
+import hashlib
+import io
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -27,6 +29,7 @@ from . import spec as fxspec
 from .color import to_linear
 
 CROP_WARN_FRACTION = 0.005
+VIDEO_SUFFIXES = (".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi")
 
 
 @dataclass
@@ -44,16 +47,51 @@ class Assets:
     normal: np.ndarray | None = None      # float32 (H, W, 3) 単位法線（assets.normal カメラ空間 +X右/+Y上/+Z手前。未指定なら None）
 
 
-def _open(path, role):
+def _open(path, role, icc=None, warnings=None):
+    """画像を開く。icc は色の画像の assets.icc（ignore なら sRGB でない埋め込みプロファイルを warnings に書くだけ、convert なら sRGB へ変換する）。"""
     path = Path(path)
     if not path.is_file():
         raise PipelineError(f"素材が見つかりません ({role}): {path.name}。spec のあるディレクトリからの相対パスを確認してください")
     try:
         image = Image.open(path)
         image.load()
-        return image
+        return image if icc is None else _managed(image, icc, role, warnings)
     except Exception as error:  # Pillow は形式ごとに別の例外を投げる
         raise PipelineError(f"素材を画像として読めません ({role}: {path.name}): {error}") from error
+
+
+def _managed(image, icc, role, warnings):
+    data = image.info.get("icc_profile")
+    if not data:
+        return image
+    from PIL import ImageCms
+    try:
+        source = ImageCms.ImageCmsProfile(io.BytesIO(data))
+        name = (ImageCms.getProfileDescription(source) or "").strip() or "名前なし"
+    except (ImageCms.PyCMSError, OSError) as error:
+        if icc == "convert":
+            raise PipelineError(f"{role} の ICC プロファイルを読めません: {error}") from error
+        warnings.append(f"{role} の ICC プロファイルを読めません。画素の値をそのまま sRGB とみなします: {error}")
+        return image
+    if "srgb" in name.lower().replace(" ", ""):
+        return image
+    if icc == "ignore":
+        warnings.append(f"{role} は sRGB でない ICC プロファイル（{name}）を持ちますが、画素の値をそのまま sRGB とみなします"
+                        "（色を合わせるなら assets.icc を convert に。fx-shot/0.7）")
+        return image
+    alpha = image.convert("RGBA").getchannel("A") if image.has_transparency_data else None
+    color = image if image.mode in ("RGB", "CMYK", "LAB", "L") else image.convert("RGB")
+    try:
+        converted = ImageCms.profileToProfile(color, source, ImageCms.createProfile("sRGB"), renderingIntent=ImageCms.Intent.RELATIVE_COLORIMETRIC,
+                                              outputMode="RGB", flags=ImageCms.Flags.BLACKPOINTCOMPENSATION)
+    except (ImageCms.PyCMSError, ValueError) as error:
+        raise PipelineError(f"{role} を ICC プロファイル（{name}）から sRGB へ変換できません: {error}") from error
+    if converted is None:
+        raise PipelineError(f"{role} を ICC プロファイル（{name}）から sRGB へ変換できません")
+    if alpha is not None:
+        converted.putalpha(alpha)
+    warnings.append(f"{role} を ICC プロファイル（{name}）から sRGB へ変換しました")
+    return converted
 
 
 def cover_box(src_w, src_h, out_w, out_h):
@@ -288,13 +326,15 @@ def _render_asset_refs(data):
     return refs
 
 
-def load_assets(spec, size):
-    """spec と描画サイズ (W, H) から Assets を作る。"""
+def load_assets(spec, size, moving=None):
+    """spec と描画サイズ (W, H) から Assets を作る。moving は時刻で変わる素材（moving.Moving。あれば 0 秒の値を入れて返す）。"""
     width, height = size
     kpx = width / 1920.0
     data = spec.data
     warnings = []
-    base_image = _open(spec.resolve(data["assets"]["base"]), "base")
+    icc = data["assets"].get("icc", "ignore")
+    base_image = _open(spec.resolve(data["assets"]["base"]), "base", icc, warnings) if moving is None or moving.base is None \
+        else Image.fromarray(moving.base.at(0.0))
     base_size = base_image.size
     box, plate_size, cover = plate_geometry(data["camera"], base_size, size)
     if data["camera"]["frame"] == "source":
@@ -319,7 +359,7 @@ def load_assets(spec, size):
     render_refs = _render_asset_refs(data)
     bg_rel = render_refs.get("background")
     if bg_rel:
-        bg_image = _open(spec.resolve(bg_rel), "background")
+        bg_image = _open(spec.resolve(bg_rel), "background", icc, warnings)
         _check_aspect("background", bg_image, base_size)
         background = to_linear(_crop_resize(np.asarray(bg_image.convert("RGB")), box, target))
     normal = None
@@ -339,8 +379,14 @@ def load_assets(spec, size):
         )
     masks = {}
     for mask_id, mask in data["assets"]["masks"].items():
+        if "path" not in mask:                # 動くマスク（下の assets_at が入れる）
+            continue
         image = _open(spec.resolve(mask["path"]), f"mask:{mask_id}")
         _check_aspect(f"mask:{mask_id}", image, base_size)
+        if "channel" in mask or "invert" in mask:
+            from . import mattes
+            masks[mask_id] = mattes.shaped(_crop_resize(mattes.channel_of(image, mask.get("channel", "auto")), box, target), mask, kpx)
+            continue
         values = np.clip(_crop_resize(_gray01(image), box, target), 0.0, 1.0)
         sigma = mask["feather_px"] * kpx / 2.0
         if sigma >= 0.3:
@@ -348,7 +394,7 @@ def load_assets(spec, size):
         masks[mask_id] = np.ascontiguousarray(values, dtype=np.float32)
     depth = None
     depth_spec = data["assets"]["depth"]
-    if depth_spec:
+    if depth_spec and "path" in depth_spec:
         image = _open(spec.resolve(depth_spec["path"]), "depth")
         _check_aspect("depth", image, base_size)
         if _plain_depth(depth_spec):
@@ -365,7 +411,7 @@ def load_assets(spec, size):
     if data.get("layers"):
         for plane in data["layers"]["planes"]:
             if plane.get("image"):
-                pimg = _open(spec.resolve(plane["image"]), f"plane:{plane['id']}")
+                pimg = _open(spec.resolve(plane["image"]), f"plane:{plane['id']}", icc, warnings)
                 _check_aspect(f"plane:{plane['id']}", pimg, base_size)
                 if not pimg.has_transparency_data:
                     raise PipelineError(f"plane:{plane['id']} の画像にはアルファが必要です: {plane['image']}")
@@ -380,8 +426,17 @@ def load_assets(spec, size):
                 # 3 次補間で行き過ぎた RGB を乗算済みの範囲に戻す。alpha が 0 の画素には色を残さない。
                 out_rgb = np.ascontiguousarray(np.clip(resized[..., :3], 0.0, out_alpha[..., None]), dtype=np.float32)
                 plane_images[plane["id"]] = (out_rgb, out_alpha)
-    return Assets(size=size, plate_u8=plate_u8, plate=to_linear(plate_u8), masks=masks, depth=depth, warnings=warnings,
-                  box=box, plate_size=plate_size, background=background, normal=normal, plane_images=plane_images)
+    assets = Assets(size=size, plate_u8=plate_u8, plate=to_linear(plate_u8), masks=masks, depth=depth, warnings=warnings,
+                    box=box, plate_size=plate_size, background=background, normal=normal, plane_images=plane_images)
+    if moving is None:
+        return assets
+    from .moving import assets_at
+    moving.check(base_size)
+    return assets_at(moving, assets, 0.0)
+
+
+def sha256_text(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def describe(spec):
@@ -389,10 +444,16 @@ def describe(spec):
     out = {}
     for role, rel in _render_asset_refs(spec.data).items():
         path = spec.resolve(rel)
+        if path.is_dir() and role.split(":")[0] in ("mask", "depth"):          # 動くマスク・深度の連番
+            files = sorted(p for p in path.iterdir() if p.is_file())
+            out[role] = {"path": rel, "frames": len(files), "sha256": sha256_text("\n".join(f"{p.name} {sha256(p)}" for p in files))}
+            continue
         if not path.is_file():
             raise PipelineError(f"素材が見つかりません ({role}): {rel}")
         entry = {"path": rel, "sha256": sha256(path)}
-        if role != "audio":
+        if path.suffix.lower() in VIDEO_SUFFIXES:
+            pass                                  # 寸法は描くときに読む
+        elif role.split(":")[0] not in ("audio", "features", "lut"):
             with Image.open(path) as image:
                 entry["width"], entry["height"] = image.size
         out[role] = entry

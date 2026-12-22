@@ -388,7 +388,7 @@ def _run_parallel(items, jobs, cwd, run, say):
         while pending or running:
             while pending and len(running) < jobs and failed is None:
                 item = pending.pop(0)
-                handle = open(item["log"], "ab")
+                handle = open(item["log"], "ab")  # noqa: SIM115 （子プロセスが終わるまで開いておき、下の各経路で閉じる）
                 try:
                     handle.write(f"{now()} $ {' '.join(item['argv'])}\n".encode("utf-8"))
                     handle.flush()
@@ -442,7 +442,7 @@ def _run_parallel(items, jobs, cwd, run, say):
                     item["error"] = "ほかの区間が失敗したため描いていません"
                 pending.clear()
     except BaseException:
-        for item, process, handle in running:
+        for _, process, handle in running:
             _terminate(process)
             handle.close()
         raise

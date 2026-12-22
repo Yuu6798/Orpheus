@@ -44,7 +44,7 @@ analyzeは拍・BPM候補を計算し、RMSをwork/librosa.jsonに保存しま�
 `mv analyze PROJECT --structure` を付けると、区切り・区間ごとの音量・調・和音・小節の頭（4 拍子と仮定）の候補を `work/structure.json` に書きます（実験的。合成音だけで確認）。
 
 - どれも推定です。区間の文字（A・B…）は似た区間をまとめただけで、サビなどの意味ではありません。区切りは多めに出るので、`boundary_strength` の小さいものから疑ってください。
-- `analysis.json` の `sections` は空のままです。使うときは、下書き `work/sections.edits.json`（今の歌詞の手直しも入っています）の区間と名前を直し、`mv apply-edits PROJECT work/sections.edits.json` で入れます。入れた区間は確認済みとして扱われます。
+- `analysis.json` の `sections` は空のままです。使うときは、下書き `work/sections.edits.json`（今の歌詞の手直しも入っています）の区間と名前を直し、`mv apply-edits PROJECT work/sections.edits.json` で入れます。入れた区間は確認済みとして扱われます。前から確認済みの区間があると置き換わります（個数を知らせます）。下書きの後に手直しを変えたときは、古い下書きを断るので作り直してください。
 
 ## 2. 歌詞時刻を確認
 
@@ -68,8 +68,9 @@ uv run mv apply-edits projects/song-a timings.json
 再解析してもeditsの値を最後に適用します。歌詞変更は `mv update-lyrics PROJECT lyrics.txt` を使います。
 
 - 行の番号ではなく本文の並びで照合します。行を足しても消しても、本文が同じ行の ID・時刻・確認済みの印は残ります。
-- 書き換えた行は ID だけを残して時刻を消し、足した行には新しい ID を付けます。消した行の手直しは外します（前の本文と手直しは edits に残ります）。
+- 書き換えた行は ID だけを残して時刻を消し、足した行には新しい ID を付けます（消した行の番号は使い回しません）。消した行の手直しは外します（前の本文と手直しは edits に残ります）。
 - 照合の結果は `work/lyrics-update.json` に残ります。同じ歌詞の繰り返しの数が変わったときは、どの回が増減したかを本文だけでは決められないので、`check_repeats` の行の時刻を確かめてください。
+- 更新の途中で強制終了すると、描画や取り込みは「途中で止まっています」と断ります。同じコマンドをもう一度実行すれば最後まで進みます（`apply-edits`・`import-alignment`・`analyze` も同じ）。
 
 歌詞IDまたはテキストが変わった修正は適用せずissuesに残します。音源・切り出しを変える場合は新しいプロジェクトを初期化してください。
 
@@ -91,7 +92,7 @@ uv run mv import-storyboard projects/song-a storyboard.json
 uv run mv rebase-storyboard projects/song-a
 ```
 
-前の絵コンテは edits に残ります。`review_scenes` には、変わった歌詞が載るシーンが出ます（取り込み時の解析結果が `work/storyboard.analysis.json` に残っているとき）。
+前の絵コンテは edits に残ります。`review_scenes` には、変わった歌詞が載るシーンが出ます（取り込み時の解析結果が `work/storyboard.analysis.json` に無いと `null` で、すべてのシーンの見直しが要ります）。
 無くなった歌詞を指すシーンがあれば一覧を出して止まります。その参照を外してよければ `--drop-missing-lyrics` を付けます。音源・長さ・fps が違うときは使えません。
 
 演出から見直すときは新しいbriefを出し、演出を再確認して新しいanalysis_sha256を反映したstoryboardを取り込んでください。

@@ -396,7 +396,7 @@ class Handler(BaseHTTPRequestHandler):
             require(isinstance(data, dict), "要求の形が違います")
             result = getattr(server.bench, ACTIONS[name])(data)
             self._json(HTTPStatus.OK, {"ok": True, "result": result})
-        except Exception as exc:  # noqa: BLE001 - 1 つの操作の失敗で、編集中のサーバーを止めない
+        except Exception as exc:
             code = error_code(exc)
             message = str(exc) if code != "INTERNAL_ERROR" else f"想定していない内部エラーです（{type(exc).__name__}: {exc}）"
             self._json(HTTPStatus.CONFLICT if code == "OUTPUT_CONFLICT" else HTTPStatus.BAD_REQUEST,

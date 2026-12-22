@@ -1,8 +1,8 @@
 """Make a local edit. The immutable parent supplies the clock, accepted takes and instructions."""
 
 from ..validate import require
-from . import boards, brief, changes, planner
-from .common import digest, integer, seal, text
+from . import boards, brief, changes, clips, planner
+from .common import digest, indexed, integer, seal, text
 
 
 def _intersects(s, lo, hi):
@@ -120,6 +120,8 @@ def prepare(ledger, board, data, start, end, note, *, profile=None, advice=None)
         result["profile"] = board["profile"]
     if advice is not None and advice.gain:
         result["timing_advice"] = {**advice.receipt(), "window": [lo, hi]}
+    assets = indexed(ledger.snapshot(board["world"])["assets"], "assets")
+    clips.require_kept(board, result, assets, [s["id"] for s in frozen])
     updated_board = seal(result)
     report = boards.check(ledger, updated_board)
     errors = [f for f in report["findings"] if f["status"] == "error"]

@@ -386,7 +386,8 @@ def check_english():
             for mode in ("demo", "new", "revise", "cues", "movie"):
                 app.select(mode)
                 root.update()
-                stack, left = [root], []
+                stack: list[tk.Misc] = [root]
+                left = []
                 while stack:
                     item = stack.pop()
                     stack.extend(item.winfo_children())

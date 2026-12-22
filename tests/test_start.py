@@ -111,7 +111,7 @@ def test_failure_keeps_the_fix_the_next_step_and_the_log(tmp_path):
         assert part in text
     assert not record["unexpected"] and not record["cancelled"]
     try:
-        None.missing            # プログラムの誤りは、報告に使える跡を残す
+        raise AttributeError("プログラムの誤りは、報告に使える跡を残す")
     except AttributeError as exc:
         record = start.explain(exc)
     assert record["unexpected"] and "Traceback" in start.explanation(record)

@@ -8,10 +8,10 @@ from PIL import Image, ImageDraw, ImageFont
 
 pytest.importorskip("cv2")
 
-from mv_pipeline.fx import draft_captions, draft_typeset  # noqa: E402
-from mv_pipeline.fx.draft_input import Line  # noqa: E402
-from mv_pipeline.fx.draft_vertical import vertical_mask  # noqa: E402
-from mv_pipeline.io import PipelineError  # noqa: E402
+from mv_pipeline.fx import draft_captions, draft_typeset
+from mv_pipeline.fx.draft_input import Line
+from mv_pipeline.fx.draft_vertical import vertical_mask
+from mv_pipeline.io import PipelineError
 
 
 class Blocks:

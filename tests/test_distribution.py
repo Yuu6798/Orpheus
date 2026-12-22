@@ -28,6 +28,30 @@ def test_build_backend_and_shared_dependency_pins_match():
     assert f'orpheus-model3d=={model["project"]["version"]}' in main["project"]["optional-dependencies"]["model3d"]
 
 
+def test_terpsichore_shares_the_pins_and_the_cooldown_and_dependabot_watches_every_project():
+    """独立した lock でも、numpy 以外の共有する直接依存・ビルド・待機日数は本体とそろえる。"""
+    root = Path(__file__).resolve().parents[1]
+    projects = [tomllib.loads((root / path / "pyproject.toml").read_text(encoding="utf-8"))
+                for path in ("", "tools/terpsichore")]
+
+    def pins(project):
+        groups = [project["project"]["dependencies"], *project["project"].get("optional-dependencies", {}).values(),
+                  *project["dependency-groups"].values()]
+        return dict(pin.split("==", 1) for group in groups for pin in group)
+
+    primary, separate = map(pins, projects)
+    shared = primary.keys() & separate.keys() - {"numpy"}  # numba が本体の numpy を 2.3.5 に留める
+    assert {"Pillow", "pytest", "ruff"} <= shared
+    assert {name: primary[name] for name in shared} == {name: separate[name] for name in shared}
+    assert projects[0]["build-system"] == projects[1]["build-system"]
+    dependabot = (root / ".github/dependabot.yml").read_text(encoding="utf-8")
+    for project, path in zip(projects, ("", "tools/terpsichore"), strict=True):
+        lock = tomllib.loads((root / path / "uv.lock").read_text(encoding="utf-8"))
+        assert project["tool"]["uv"]["exclude-newer"] == "7 days" and lock["options"]["exclude-newer-span"] == "P7D"
+        assert f'- "/{path}"\n' in dependabot
+    assert dependabot.count("default-days: 7\n") == 2
+
+
 def test_source_layout_and_explicit_docs_override(monkeypatch, tmp_path):
     root = Path(__file__).resolve().parents[1]
     assert io.REPO == runtime.ROOT == resources.ROOT == root

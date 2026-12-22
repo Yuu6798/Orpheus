@@ -4,6 +4,7 @@ import sys
 import textwrap
 import threading
 import time
+from pathlib import Path
 
 import pytest
 from fx_synth import run_cli
@@ -248,7 +249,7 @@ def test_timeout_stops_the_renderer_and_its_children(work):
     assert manifest["status"] == "failed" and "timeout" in manifest["error"] and manifest["legacy"]["timeout_s"] == 2.0
     assert not (run_dir / "legacy.mp4").exists()
     for path in (pid_file, str(pid_file) + ".parent"):
-        pid = int(open(path).read())
+        pid = int(Path(path).read_text())
         for _ in range(50):                                                                  # 孫プロセスも止まる
             try:
                 os.kill(pid, 0)

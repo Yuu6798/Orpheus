@@ -6,11 +6,14 @@ fx・dance・overlay・timeline・clips の書き出しと、`mv deliver` が同
     ffmpeg_command(out, size, fps, crf, n_frames, audio=None)                       その ffmpeg の引数
     audio_filter(audio)                                                             音のフェードと詰め（afade・apad）
 
+ほかの形式（10 bit・HEVC・AV1・ProRes・DNxHR・アルファ・EXR・ハードウェア）は encode_formats.resolve の結果を output に渡したときだけ使う。
+
 ffmpeg は media.ffmpeg()（ORPHEUS_FFMPEG、実行可能な imageio-ffmpeg 同梱版、PATH の順）。fx の指紋（fx.fingerprint）はこのファイルも含む。
 fx/render.py からも同じ名前で使える（以前の置き場所）。
 """
 import os
 import shlex
+import shutil
 import sys
 import tempfile
 import time
@@ -81,59 +84,88 @@ def partial_path(out_path):
     return out_path.with_name(f"{out_path.stem}.part{out_path.suffix}")
 
 
-def write_video(out_path, frames, size, fps, crf, n_frames, audio=None, log_path=None, *, preset="medium"):
+def _open_log(log_path):
+    """ffmpeg の警告の書き先。log_path が無ければ、失敗の説明に使う一時ファイル。"""
+    if not log_path:
+        return tempfile.TemporaryFile()
+    Path(log_path).parent.mkdir(parents=True, exist_ok=True)
+    return open(log_path, "a+b")
+
+
+def _discard(partial):
+    if partial.is_dir():
+        shutil.rmtree(partial, ignore_errors=True)
+    elif partial.exists():
+        partial.unlink()
+
+
+def _install(partial, out_path):
+    """書き終えたものを最終名にする。連番のフォルダ（exr）は、前のフォルダを退けてから置き換える。"""
+    if partial.is_dir() and out_path.is_dir():
+        shutil.rmtree(out_path)
+    os.replace(partial, out_path)
+
+
+def write_video(out_path, frames, size, fps, crf, n_frames, audio=None, log_path=None, *, preset="medium", output=None):
     """フレーム列 (uint8 H×W×3) を n_frames ちょうど書く。-shortest は使わない。
 
     audio: None または {"path", "start", "duration"}（audio_for が作る）。dance は length・fade_in・fade_out・pad・silent も渡す。
+    output: encode_formats.resolve の結果。None（既定）なら H.264 8 bit BT.709。渡したときは、表示の値 0..255 の float32 と、
+    アルファのある形式では (H, W, 4) のコマも受ける。
     一時名 (<stem>.part<suffix>) に書き、ffmpeg が成功し枚数が揃ったときだけ out_path へ置き換える。
     戻り値: {"frames", "command", "seconds"}。ffmpeg の警告と実行行は log_path に追記する。
     """
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     partial = partial_path(out_path)
-    command = ffmpeg_command(partial, size, fps, crf, n_frames, audio, preset)
-    if log_path:
-        Path(log_path).parent.mkdir(parents=True, exist_ok=True)
-        log = open(log_path, "a+b")
+    if output is None:
+        command = ffmpeg_command(partial, size, fps, crf, n_frames, audio, preset)
     else:
-        log = tempfile.TemporaryFile()
+        command = output.command(partial, size, fps, crf, n_frames, audio, preset)
+        _discard(partial)
+        if output.name == "exr":
+            partial.mkdir()
     started = time.monotonic()
     written = 0
     error = None
     try:
-        log.write(f"$ {shlex.join(command)}\n".encode())
-        log.flush()
-        with process.Stream(command, stderr=log, writing=True, log_path=log_path) as proc:
-            for image in frames:
-                if image.shape != (size[1], size[0], 3) or image.dtype != np.uint8:
-                    raise PipelineError(f"frame {written}: expected uint8 {size[1]}x{size[0]}x3, got {image.dtype} {image.shape}")
-                buf = image if image.flags.c_contiguous else np.ascontiguousarray(image)
-                try:
-                    proc.write(buf.data)
-                except OSError as exc:
-                    # Windows ではパイプの書き込み先が閉じたときに OSError(22) になる場合もある。
-                    error = f"ffmpeg へ {written + 1} 枚目を送れませんでした（{exc}）"
-                    break
-                written += 1
-            try:
-                code = proc.wait()
-            except OSError as exc:
-                # 小さな動画では最後の flush で初めて切断に気付くことがある。
-                error = error or f"ffmpeg への送信を完了できませんでした（{exc}）"
-                code = None
-        if error is None and code != 0:
-            error = f"ffmpeg が終了コード {code} で失敗しました"
-        if error is None and written != n_frames:
-            error = f"フレーム数が合いません（{written} 枚 / 期待 {n_frames} 枚）"
-        if error:
+        with _open_log(log_path) as log:
+            log.write(f"$ {shlex.join(command)}\n".encode())
             log.flush()
-            log.seek(0, os.SEEK_END)
-            log.seek(max(0, log.tell() - 2500))
-            tail = log.read().decode("utf-8", "replace")
-            raise PipelineError(f"{error}。ffmpeg の出力:\n{tail}")
-        os.replace(partial, out_path)
+            with process.Stream(command, stderr=log, writing=True, log_path=log_path) as proc:
+                for image in frames:
+                    if output is None:
+                        if image.shape != (size[1], size[0], 3) or image.dtype != np.uint8:
+                            raise PipelineError(f"frame {written}: expected uint8 {size[1]}x{size[0]}x3, got {image.dtype} {image.shape}")
+                        buf = image if image.flags.c_contiguous else np.ascontiguousarray(image)
+                    else:
+                        if image.shape[:2] != (size[1], size[0]):
+                            raise PipelineError(f"frame {written}: expected {size[1]}x{size[0]}, got {image.dtype} {image.shape}")
+                        buf = output.pack(image)
+                    try:
+                        proc.write(buf.data)
+                    except OSError as exc:
+                        # Windows ではパイプの書き込み先が閉じたときに OSError(22) になる場合もある。
+                        error = f"ffmpeg へ {written + 1} 枚目を送れませんでした（{exc}）"
+                        break
+                    written += 1
+                try:
+                    code = proc.wait()
+                except OSError as exc:
+                    # 小さな動画では最後の flush で初めて切断に気付くことがある。
+                    error = error or f"ffmpeg への送信を完了できませんでした（{exc}）"
+                    code = None
+            if error is None and code != 0:
+                error = f"ffmpeg が終了コード {code} で失敗しました"
+            if error is None and written != n_frames:
+                error = f"フレーム数が合いません（{written} 枚 / 期待 {n_frames} 枚）"
+            if error:
+                log.flush()
+                log.seek(0, os.SEEK_END)
+                log.seek(max(0, log.tell() - 2500))
+                tail = log.read().decode("utf-8", "replace")
+                raise PipelineError(f"{error}。ffmpeg の出力:\n{tail}")
+        _install(partial, out_path)
     finally:
-        log.close()
-        if partial.exists():
-            partial.unlink()
+        _discard(partial)
     return {"frames": written, "command": command, "seconds": round(time.monotonic() - started, 3)}

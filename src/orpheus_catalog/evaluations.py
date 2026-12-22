@@ -90,7 +90,7 @@ def evaluation_errors(document: Any) -> list[dict[str, Any]]:
             error["id"] = records[path[1]].get("id")
         errors.append(error)
     seen: set[str] = set()
-    for position, record in enumerate(records):
+    for record in records:
         if not isinstance(record, dict):
             continue
         identifier = record.get("id")

@@ -228,7 +228,7 @@ uv run --no-sync python examples/image_to_stage/run.py projects/camera
 | 世界観と原画を共有して絵コンテを作る | [曲に合わせたカット割りと設定の照合](docs/story.md) ・ [3 案を試す](#絵コンテを比べる) |
 | 歌詞を演出する | [読みの下書き](docs/mora-draft.md) ・ [リップシンク](docs/lipsync.md) ・ [リリックモーション](docs/lyric-motion.md) ・ [字幕](docs/subtitles.md) |
 | 音と動きを合わせる | [拍・打音・低音](docs/audio.md) ・ [ダンス編集](docs/dance.md) ・ [3D の制作手順](docs/model3d-dance.md) |
-| GPU に渡す前に作業量と回収手順を確認する | [手元で荷造り・予算照合・停止・回収を試す](docs/recipes/gpu-rehearsal.md)（ソース版、送信・起動なし） |
+| GPU に渡す前に作業量と回収手順を確認する | [手元で荷造り・予算照合・停止・回収を試す](docs/recipes/gpu-rehearsal.md)（ソース版、送信・起動なし）。[実際のジョブを SSH・RunPod・Colab へ渡す入口](docs/recipes/gpu-rehearsal.md#実際のジョブを動かす)は実験的で、本物の GPU では未確認 |
 | 編集した絵を受け取る | [画像の依頼と差分の確認](docs/handoff.md) ・ [キャラクターの確認](docs/character-review.md) |
 | 仕上がりを調べる | [歌詞・顔・拍の検査](docs/gate.md) ・ [動画の検品](docs/inspect.md) ・ [一覧画像](docs/sheet.md) ・ [納品用の動画](docs/deliver.md) |
 
@@ -315,13 +315,13 @@ uv run --no-sync python examples/image_to_stage/run.py projects/camera
 
 ### カタログ全体の成熟度
 
-2026-12-23 時点の[機能カタログ](docs/maturity.md#確認方法)から、3D を含む **309 操作・15 ワークフロー** を集計しました。
+2026-12-23 時点の[機能カタログ](docs/maturity.md#確認方法)から、3D を含む **317 操作・15 ワークフロー** を集計しました。
 
 | [成熟度](docs/maturity.md#状態の意味) | 操作 | ワークフロー |
 | --- | ---: | ---: |
 | 本体・安定契約 | 22 | 1 |
 | 実制作検証済み | 221 | 10 |
-| 実験的 | 66 | 3 |
+| 実験的 | 74 | 3 |
 | 外部実装 | 0 | 1 |
 
 例えば `mv story compile` は、[記載した変換と移植](docs/production-checks.md#絵コンテと拍の変換)で実制作検証済みです。単眼復元を含む `workflow.terpsichore` と、[低色差や明滅に課題が残るカット抽出](docs/production-checks.md#カット候補の限界)は実験的です。`uv run --no-sync orpheus show mv.story.compile` で対象範囲と限界を確認できます。
@@ -359,7 +359,7 @@ uv run --no-sync python examples/image_to_stage/run.py projects/camera
 **開発用のセットアップ**　音声解析・映像合成・3D をまとめて準備し、機能カタログと資料の整合性を確認できます。デモだけを試す場合は不要です。
 
 ```sh
-uv sync --locked --extra analysis --extra fx --extra model3d
+uv sync --locked --extra analysis --extra fx --extra model3d --extra japanese
 uv run --no-sync orpheus validate
 ```
 

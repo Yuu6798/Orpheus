@@ -9,7 +9,7 @@
     <out>/compare-<run_id>-<key8>.mp4 / .json   fx compare の比較動画と記録（--out を省いたとき。run の親に置く）
 
 run_id = `20261024T120000Z-<key 先頭 8>`。同じ入力は同じ key になり、出力が揃って技術検査を通っていれば再描画しない。
-key は**描画に影響する入力すべて**（正規化 spec・全素材の sha256・fx パッケージの指紋・版の集合・区間・出力寸法と scale・
+key は**描画に影響する入力すべて**（正規化 spec・全素材の sha256・描画に使うコードの指紋（codeprint）・版の集合・区間・出力寸法と scale・
 ライブラリ版）から作る。キャッシュが古い絵を返さないための要で、入力を足したらここに足す。
 spec の look は正規化 spec に入るので key に入る。`--no-look` は spec から look を外した有効 spec で key を作るため、
 look 有りの run とは key が分かれ（キャッシュが混ざらない）、spec に look が無いときは付けても付けなくても同じ key になる。
@@ -29,8 +29,10 @@ from pathlib import Path
 from .. import fx
 from ..io import JsonReadError, PipelineError, RecoveryError, atomic_json, read_json, safe_path, sha256
 from ..runner import now, project_lock
-from . import VARIANTS, fingerprint, probe, timeline
+from . import VARIANTS, probe, timeline
+from . import outputs as outputs_module
 from . import spec as fxspec
+from .codeprint import drawing
 
 RUN_SCHEMA = "fx-run/0.1"
 INDEX_SCHEMA = "fx-index/0.1"
@@ -71,17 +73,19 @@ def content_key_for(kind, payload):
 
 
 def content_key(kind, sp, assets, extra):
-    """描画に影響する入力すべて（正規化 spec・素材 sha256・fx の指紋・extra）から作るキャッシュ key。"""
+    """描画に影響する入力すべて（正規化 spec・素材 sha256・描画に使うコードの指紋・extra）から作るキャッシュ key。"""
     return content_key_for(kind, {"spec": sp.data, "assets": {role: item["sha256"] for role, item in assets.items()},
-                                  "engine": fingerprint(), **extra})
+                                  "engine": drawing("render"), **extra})
 
 
-def render_key(sp, assets, variants, start, duration, n_frames, size, scale, grid, libraries, overlays=None):
+def render_key(sp, assets, variants, start, duration, n_frames, size, scale, grid, libraries, overlays=None, output=None):
     """fx render の key。描画結果（MP4 のバイト列）に影響する入力はここに全部入れる（overlays は使うコマの sha256）。"""
     extra = {"variants": list(variants), "start": start, "duration": duration, "frames": n_frames,
              "size": list(size), "scale": float(scale), "grid": grid, "libraries": libraries}
     if overlays:
         extra["overlays"] = overlays
+    if output is not None:
+        extra["encoding"] = output.record()
     return content_key("render", sp, assets, extra)
 
 
@@ -233,7 +237,7 @@ def reusable(out, index, key):
             outputs["grid"] = manifest["grid"]
         for item in outputs.values():
             file = safe_path(run_dir, item["path"])
-            if not item.get("technical_pass") or not file.is_file() or sha256(file) != item["sha256"]:
+            if not item.get("technical_pass") or not file.is_file() or sha256(file) != item["sha256"] or not outputs_module.sequence_intact(run_dir, item):
                 return None
     except (PipelineError, OSError, ValueError, KeyError, TypeError):
         return None
@@ -321,14 +325,18 @@ def summarize(run_dir, manifest, reused):
 # ---- render ------------------------------------------------------------------
 
 def render_run(spec_path, variants=None, start=0.0, duration=None, out=None, scale=1.0, grid=True, force=False,
-               progress=None, no_look=False, no_overlays=False):
+               progress=None, no_look=False, no_overlays=False, encoding=None, *, jobs=1, reuse_shots=False):
     """spec から版ごとの MP4（と grid.mp4）を描き、run として記録する。同じ入力で成功済みなら再利用する。
+    encoding は書き出しの形式（encode_formats。版の動画にだけ使い、grid は H.264 のまま。grid を描くときは既定の形式だけ）。
+    jobs・reuse_shots は segments.py（画素は変わらない）。
     no_look=True なら spec の look を外して描く（比較用。manifest の look は disabled）。"""
+    from .. import encode_formats
     from . import assets as fxassets
-    from . import compare, render
+    from . import compare, render, render_segments, segments
 
     began = time.monotonic()
     say = progress or (lambda message: None)
+    output = encode_formats.resolve(encoding)
     sp, look_state = resolve_look(fxspec.load_spec(spec_path), no_look)
     sp, overlays_state, overlay_records = resolve_overlays(sp, no_overlays)
     variants = parse_variants(variants)
@@ -337,8 +345,10 @@ def render_run(spec_path, variants=None, start=0.0, duration=None, out=None, sca
     assets = fxassets.describe(sp)
     libraries = render.library_versions()
     grid = bool(grid) and len(variants) > 1
+    if grid and output is not None:
+        raise PipelineError("既定以外の形式（--format・--encoder・--color）で書くときは --no-grid を付けるか、--variants を 1 つにしてください（grid は MP4 の版を並べて作ります）")
     fps = sp.data["output"]["fps"]
-    key = render_key(sp, assets, variants, start, duration, n_frames, size, scale, grid, libraries, overlay_records)
+    key = render_key(sp, assets, variants, start, duration, n_frames, size, scale, grid, libraries, overlay_records, output)
     out = (Path(out) if out else default_out(sp)).resolve()
     with Session(out, key, "render", "render.log", say=say, tag="[fx]", force=force) as session:
         if session.reused:
@@ -367,17 +377,26 @@ def render_run(spec_path, variants=None, start=0.0, duration=None, out=None, sca
         expect = {"width": size[0], "height": size[1], "fps": fps, "frames": n_frames, "audio": has_audio,
                   "audio_s": n_frames / fps if has_audio else None, "bt709": True}
         for variant in variants:
-            path = run.dir / f"{variant}.mp4"
-            result = render.render_variant(ctx, variant, path, start, duration, log_path=run.log_path)
-            checks = probe.check_video(path, **expect)
+            deep, drawer = output is not None and output.deep, None
+            if jobs not in (None, 1) or reuse_shots:
+                chunks, keys = render_segments.plan(sp, assets, overlay_records, variant, start, n_frames, {
+                    "engine": drawing("render"), "size": list(size), "scale": float(scale), "libraries": libraries, "deep": deep})
+                opener = ("mv_pipeline.fx.render_segments", "open_source", {
+                    "path": str(sp.path), "digest": sp.sha256, "scale": scale, "variant": variant, "start": start,
+                    "no_look": no_look, "no_overlays": no_overlays, "deep": deep})
+                drawer = segments.Segments(opener, chunks, keys, size, out, f"render:{sp.path.name}:{variant}", jobs=jobs, reuse=reuse_shots,
+                                             deep=deep, say=lambda text: say(f"[fx] {text}"))
+            stream = render.variant_frames(ctx, variant, start, duration, deep=deep) if drawer is None else drawer.frames()
+            item, _ = outputs_module.write(run, variant, stream, size, fps, ctx.crf, n_frames, render.audio_for(ctx, start, n_frames), output)
+            if drawer is not None:
+                run.manifest.setdefault("segments", {})[variant] = drawer.report
+            checks = item["checks"]
             run.manifest["variants"][variant] = {
-                "path": path.name, "frames": checks["frames"], "sha256": sha256(path),
-                "technical_pass": checks["pass"], "checks": checks, "render_seconds": result["seconds"],
-                "features": notes[variant]["features"], "empty": notes[variant]["empty"],
+                **item, "features": notes[variant]["features"], "empty": notes[variant]["empty"],
                 **({"note": notes[variant]["note"]} if "note" in notes[variant] else {})}
             run.save()
             run.log(f"{variant}: {checks['frames']} frames technical_pass={checks['pass']} {checks['failures']}")
-            say(f"[fx] {variant}: {checks['frames']} フレーム（{result['seconds']:.1f} 秒）technical_pass={checks['pass']}")
+            say(f"[fx] {variant}: {checks['frames']} フレーム（{item['render_seconds']:.1f} 秒）technical_pass={checks['pass']}")
         if grid:
             path = run.dir / "grid.mp4"
             sources = {v: run.dir / f"{v}.mp4" for v in variants}
@@ -546,7 +565,7 @@ def compare_run(run_dir, reference, offset=0.0, label="reference", out=None, pro
     reference_sha = sha256(reference)
     key = content_key_for("compare", {"run_id": manifest["run_id"], "variants": {v: r["sha256"] for v, r in recorded.items()},
                                       "reference": reference_sha, "offset": float(offset), "first_frame": first, "label": label,
-                                      "engine": fingerprint()})
+                                      "engine": fx.fingerprint()})
     out = Path(out).resolve() if out else run_dir.parent / f"compare-{manifest['run_id']}-{key[:8]}.mp4"
     layout = compare.compare_layout(size)
     top = layout["tiles"]["reference"][2:]
@@ -573,7 +592,7 @@ def compare_run(run_dir, reference, offset=0.0, label="reference", out=None, pro
               "layout": {name: list(tile) for name, tile in layout["tiles"].items()},
               "output": {"path": str(out), "sha256": sha256(out), "frames": checks["frames"], "technical_pass": checks["pass"],
                          "checks": checks, "render_seconds": written["seconds"]},
-              "engine": {"version": fx.VERSION, "fingerprint": fingerprint()}}
+              "engine": {"version": fx.VERSION, "fingerprint": fx.fingerprint()}}
     atomic_json(out.with_suffix(".json"), record)
     if not checks["pass"]:
         raise PipelineError(f"比較動画が技術検査に通りませんでした（{checks['failures']}）。詳細: {out.with_suffix('.json')}")

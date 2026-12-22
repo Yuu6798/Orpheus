@@ -4,6 +4,7 @@
 中心を 0.5 から 0.2 へ等速で動かすと、x 0.45〜0.55 の枠は右の辺から画面の外へ出ていき、最後は全部外になる。
 """
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -11,7 +12,7 @@ import pytest
 cv2 = pytest.importorskip("cv2")
 
 from mv_pipeline.gate import checks  # noqa: E402
-from mv_pipeline.gate import faces as gatefaces
+from mv_pipeline.gate import faces as gatefaces  # noqa: E402
 from mv_pipeline.io import PipelineError  # noqa: E402
 
 WINDOW = 180 * 9 / 16 / 320          # zoom 1 の窓の幅（元画像の正規化座標）
@@ -69,7 +70,7 @@ def test_faces_match_the_render_for_the_boxes_inside_the_frame(tmp_path):
     from mv_pipeline.fx import sequence
     path = scene(tmp_path, pan_to=0.45)
     summary = sequence.render_run(path, quiet=True)
-    rendered = json.loads(open(summary["faces"], encoding="utf-8").read())
+    rendered = json.loads(Path(summary["faces"]).read_text(encoding="utf-8"))
     result = gatefaces.write(path, tmp_path / "gf")
     mine = json.loads((tmp_path / "gf" / "faces.json").read_text(encoding="utf-8"))
     assert [{k: v for k, v in r.items() if k != "visible"} for r in mine if r["visible"] > 0] == rendered

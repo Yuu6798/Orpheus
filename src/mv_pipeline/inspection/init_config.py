@@ -8,7 +8,7 @@
 
 - カット: `--cuts` は動画の頭からの秒、`--cut-frames` は新しいショットの最初のコマ（0 から）。どちらも cues.cuts（秒）に書く。
   検品の出来事のコマ番号は元動画の頭から数えるので、`--frames` で見る範囲を絞っても、カットは動画の頭からの秒のまま。
-- 切り抜き: `--key`（緑抜き）か `--box`（固定の箱）。どちらも無ければ foreground "none"（形状・衣装・設定画との照合・位置の飛び・
+- 切り抜き: `--key`（緑抜き）・`--box`（固定の箱）・`--masks`（用意したマスク列）・`--estimate`（推定）。どちらも無ければ foreground "none"（形状・衣装・設定画との照合・位置の飛び・
   揺れは見ず、報告に未実施として残る。`mv fx quick` が書く設定と同じ扱い）。
 - 手で直した設定は守る: 同じ中身なら unchanged、違えば止まる（`--force` で上書き）。
 - 合否・採否は出さない（検品と同じ）。cv2 を使わない（動画の大きさ・fps・尺は ffmpeg で読む）。
@@ -68,9 +68,19 @@ def _reference(text, base):
     return item
 
 
-def _foreground(key, box):
+def _foreground(key, box, masks=None, estimate=None, base=None):
     if key and box:
         raise PipelineError("切り抜きは --key か --box のどちらか 1 つにしてください")
+    if sum(map(bool, (key, masks, estimate))) > 1 or (masks and box):
+        raise PipelineError("切り抜きは --key・--masks・--estimate のどれか 1 つにしてください（--box を足せるのは --estimate grabcut だけ）")
+    if masks:
+        if not Path(masks).exists():
+            raise PipelineError(f"マスクが見つかりません: {masks}")
+        return {"masks": _relative(Path(masks).resolve(), base)}
+    if estimate:
+        if (estimate == "grabcut") != bool(box):
+            raise PipelineError("--estimate grabcut には人物を囲む --box が要ります（motion では使いません）")
+        return {"estimate": {"method": estimate, **(_foreground(None, box) if box else {})}}
     if key:
         name = str(key).strip().lower()
         color = KEY_NAMES.get(name) or _numbers(key, "--key", int)
@@ -134,7 +144,7 @@ def _frames(text):
 
 
 def build(video_path, out_dir, *, cuts=None, cut_frames=None, frames=None, clip_id=None, references=(), key=None, box=None,
-          checks=None, timeline=None):
+          checks=None, timeline=None, masks=None, estimate=None):
     """設定の dict と、要約に使う動画の情報を返す（書かない）。"""
     video_path = Path(video_path)
     if not video_path.is_file():
@@ -164,7 +174,7 @@ def build(video_path, out_dir, *, cuts=None, cut_frames=None, frames=None, clip_
     if timeline is not None:
         cues.from_timeline(timeline, info)          # 設定を書く前に形式・fps・描画区間を確かめる
         clip.setdefault("cues", {})["timeline"] = _relative(Path(timeline).resolve(), base)
-    raw = {"schema_version": SCHEMA_VERSION, "foreground": _foreground(key, box), "clips": [clip]}
+    raw = {"schema_version": SCHEMA_VERSION, "foreground": _foreground(key, box, masks, estimate, base), "clips": [clip]}
     refs = [_reference(text, base) for text in references]
     if refs:
         raw["reference"] = refs
@@ -204,7 +214,7 @@ def create(video_path, out_dir, *, force=False, **options):
     cutout = raw["foreground"] if raw["foreground"] == "none" else next(iter(raw["foreground"]))
     notes = []
     if cutout == "none":
-        notes.append(f"切り抜き（--key か --box）が無いので、{NOT_RUN_WITHOUT_CUTOUT}は見ません（報告に未実施として残る）")
+        notes.append(f"切り抜き（--key・--box・--masks・--estimate）が無いので、{NOT_RUN_WITHOUT_CUTOUT}は見ません（報告に未実施として残る）")
         if raw.get("reference"):
             notes.append("設定画を書きましたが、切り抜きが無いので設定画との照合は未実施になります")
     return {"status": status, "config": str(path.resolve()), "clip_id": loaded.clips[0]["id"],

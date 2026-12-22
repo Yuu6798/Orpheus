@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from ..io import PipelineError
-from . import _progress, _require_fx
+from . import _encoding, _progress, _render_options, _require_fx
 
 
 def _dance_parser(commands):
@@ -25,6 +25,7 @@ def _dance_parser(commands):
     render.add_argument("--force", action="store_true", help="render again even if an identical run exists")
     render.add_argument("--quiet", action="store_true", help="do not report progress on stderr")
     render.add_argument("--hooks", type=Path, help="finishing hooks (Python). Runs only when given here")
+    _render_options(render)
     plan = sub.add_parser("plan", help="print the resolved times as tables")
     plan.add_argument("spec", type=Path)
     stills = sub.add_parser("stills", help="still sheet of the given times")
@@ -73,9 +74,13 @@ def dance_command(args):
     if command == "finish":
         from ..dance import finish_frames
         return finish_frames.render_run(args.spec, args.out, args.force, _progress, args.quiet)
-    from ..dance import runs
+    from .. import hook_notice
+    from ..dance import hooks, runs
+    if args.hooks and not getattr(args, "quiet", False):
+        hook_notice.announce(args.hooks, hooks.NAMES)
     if command == "render":
-        return runs.render_run(args.spec, args.start, args.duration, args.out, args.scale, args.force, _progress, args.quiet, args.hooks)
+        return runs.render_run(args.spec, args.start, args.duration, args.out, args.scale, args.force, _progress, args.quiet, args.hooks,
+                               jobs=args.jobs, reuse_shots=args.reuse_shots, encoding=_encoding(args))
     if command == "stills":
         return runs.stills(args.spec, args.times, args.out, args.scale, args.guides, layers=args.layers, hooks=args.hooks)
     raise PipelineError(f"Unsupported dance command: {command}")

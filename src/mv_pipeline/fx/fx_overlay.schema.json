@@ -11,7 +11,7 @@
       "type": "object",
       "required": ["kind", "path", "sha256", "size", "fps", "frames"],
       "properties": {
-        "kind": {"enum": ["image", "video"]},
+        "kind": {"enum": ["image", "video", "transparent"]},
         "path": {"type": "string"},
         "sha256": {"$ref": "#/$defs/sha256"},
         "size": {"$ref": "#/$defs/size"},

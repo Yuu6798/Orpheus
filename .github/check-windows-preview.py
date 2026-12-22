@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from tools.preview import windows
+from tools.preview import windows  # noqa: E402
 
 
 def check(folder, env, code=None):

@@ -55,7 +55,11 @@ def unique(items, key, *, id=None, path=None, field=None):
     return set(ids)
 
 
-def analysis(data, root=None):
+UPDATING = "work/analysis.updating.json"
+
+
+def analysis(data, root=None, *, rewriting=False, check_lyrics=True):
+    """rewriting は解析結果を書き直す命令（途中で止まった更新の後でも動く）、check_lyrics=False は歌詞ごと取り込み直す命令。"""
     target = Path(root) / "analysis.json" if root else None
     schema("analysis", data, target)
 
@@ -78,6 +82,12 @@ def analysis(data, root=None):
                 check(0 <= item["start_s"] < item["end_s"] <= duration, f"{item['id']} の開始・終了時刻を確認してください。音源の範囲内で終了を開始より後にします。",
                       f"/{group}/{i}", id=item["id"], start_s=item["start_s"], end_s=item["end_s"], duration_s=duration)
     if root:
+        marker = Path(root) / UPDATING
+        if marker.exists() and not rewriting:
+            # 新旧の記録が混ざっているかもしれない。古い時刻や歌詞のまま描いて成功と言わないように止める
+            command = read_json(marker).get("command")
+            raise input_error(f"解析結果の更新（{command}）が途中で止まっています。同じコマンドをもう一度実行してください。",
+                              id="analysis", kind="json", path=target, status="stale", evidence={"command": command}, code="PIPELINE_ERROR")
         path = safe_path(root, a["path"])
         _file_binding(path, a["sha256"], "audio", "正規化した音声ファイルが解析時から変わっています。元の音声を確認してください。")
         with wave.open(str(path)) as stream:
@@ -91,7 +101,8 @@ def analysis(data, root=None):
             changed = "元の音源が変わっています。変更後の音源を使う場合は新しいプロジェクトを作成してください。"
             _file_binding(source, config["source_sha256"], "source_audio", changed)
             check(a["source_sha256"] == config["source_sha256"], changed, "/audio/source_sha256")
-            _file_binding(safe_path(root, config["lyrics_path"]), config["lyrics_sha256"], "lyrics", "歌詞が変わっています。mv update-lyrics で取り込んでください。")
+            if check_lyrics:
+                _file_binding(safe_path(root, config["lyrics_path"]), config["lyrics_sha256"], "lyrics", "歌詞が変わっています。mv update-lyrics で取り込んでください。")
             check(a["source_start_s"] == config["start_s"], "元の音源を切り出した開始時刻がプロジェクトの設定と一致しません。", "/audio/source_start_s",
                   expected=config["start_s"], actual=a["source_start_s"])
     return duration

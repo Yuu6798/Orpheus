@@ -1,6 +1,6 @@
 """演出エンジン fx（実験的）: 1 枚絵 + 深度 + マスクから、カメラ・空間レイヤー・局所光で動画を作る。
 
-設定スキーマ（fx-shot/0.6。0.5・0.4・0.3・0.2・0.1 もそのまま読める）は contracts/ の外にあり、昇格にはユーザー承認が要る。
+設定スキーマ（fx-shot/0.7。0.6・0.5・0.4・0.3・0.2・0.1 もそのまま読める）は contracts/ の外にあり、昇格にはユーザー承認が要る。
 決定論: 同じ spec・seed・環境（ライブラリ版）なら同じフレームを返す。LLM もネットワークも使わない。
 
 このパッケージを import しても cv2 は読み込まない（既存コマンドは cv2 なしで動く）。
@@ -17,7 +17,7 @@ cv2 が要るのは layers / light / camera / assets / render / compare / demo�
 版（variants）は VARIANTS。fingerprint() は fx パッケージの全ファイル（.py と schema）から作る
 エンジン指紋で、run の manifest とキャッシュ key に入れる。
 
-モジュールの構成（CLI は `mv fx demo|quick|render|stills|guides|compare|masks|points|clips|legacy|accept|timeline`。詳細は docs/fx.md）:
+モジュールの構成（CLI は `mv fx demo|quick|render|encoders|mix|stills|guides|compare|masks|points|clips|legacy|accept|timeline`。詳細は docs/fx.md・docs/fx-options.md）:
   - spec / timeline / assets / camera / layers / light / color / render: 描画の中核（cv2 を使う。上の使い方）。
   - look: 最終フレームの色調整・周辺減光・粒状感（実制作レンダラと同じ式。spec に look があるときだけ、全版に同じものを掛ける）。
   - compare: 2×2 グリッド動画（書き出し済みの各版を復号して並べる）と、行=時刻・列=版の静止画シート（基準の列つき）と、
@@ -31,11 +31,16 @@ cv2 が要るのは layers / light / camera / assets / render / compare / demo�
   - clipprep: 生成した動画の下ごしらえ（`mv fx clips`。計画 fx-clips/0.1 から、揺れ止めと色のゲインを掛けて書き、記録を残す）。
   - probe: ffmpeg だけで行う構造検査 check_video（technical_pass。ffprobe 不要）。
   - runs: run ディレクトリ・manifest・キャッシュ（index.json）・stills・accept。key は描画に影響する入力すべて
-    （正規化 spec・素材の sha256・fingerprint()・版の集合・区間・出力寸法と scale・ライブラリ版）から作る。入力を足したら key にも足す。
+    （正規化 spec・素材の sha256・codeprint・版の集合・区間・出力寸法と scale・ライブラリ版）から作る。入力を足したら key にも足す。
   - legacy: 外部の実制作レンダラを呼んで run として記録する（cv2 不要・キャッシュしない）。
+  - segments / sequence_segments / render_segments / overlay_segments: 区間の並列と使い回し（--jobs・--reuse-shots）。codeprint は、描画に使う
+    モジュールだけの指紋。outputs は、run の動画の書き出しと技術検査（形式は mv_pipeline.encode_formats）。
+  - grading / blendmode / optics / emitters / mattes / moving / retime / spec_extras: fx-shot/0.7 の色の仕上げ・描画モード・ぼけと残像・放出する粒・
+    動くマスク・動画の下地・間のコマ・設定の読み方。sequence_effects は、つないだ画へ掛ける同じ効果（fx-timeline/0.3）。
+  - mixdown: 音のミックス（`mv fx mix` と timeline の mix）。sequence_camera3d: 3D へ渡すカメラ（`mv fx timeline camera3d`）。
   - overlay: 透過レイヤー（PNG 連番・アルファつき動画・時刻つきの 1 枚の画像）を土台に重ねて書き出す `mv overlay`（--layers でレイヤーごとの仕上げ・コマ番号のずれ。書き出しは render なので fx extra が要る）。
   - demo: 合成デモ素材と spec.json（cv2 を使う）。
-  - sequence: fx-timeline/0.2（`mv fx timeline`。0.1 もそのまま読める）。複数のショット（spec か動画。動画は速さ・offset・ループ）を時刻順に並べ、
+  - sequence: fx-timeline/0.3（`mv fx timeline`。0.2・0.1 もそのまま読める）。複数のショット（spec か動画。動画は速さ・offset・ループ）を時刻順に並べ、
     cut・xfade・black・flash・burn でつなぎ、timeline の look を掛けて 1 本にする。run に timeline.mp4 と mv gate 用の timeline.json を残す
     （timeline は時間の補助関数の名前なので別名）。
   - burn: fx-timeline/0.2 のつなぎの焼け抜け（ノイズの場・しきい値・縁・焦げの式。numpy だけ）。
@@ -44,20 +49,21 @@ cv2 が要るのは layers / light / camera / assets / render / compare / demo�
   - particles: hooks の部品。アルファ（透過の題字カードなど）から取った点へ、光の粒が集まって形になる（字は描かない。時刻と seed だけで決まる）。
   - impact: hooks の部品。山場の一斉に飛ぶ火花・衝撃の輪・閃光・揺れ・点の閃き・暗転（時刻と seed だけで決まる）。
   - quick: `mv fx quick`。一枚絵から spec（camera.frame: source・plate: full）・timeline・hooks（impact）・plan.md を組み、
-    下見の一覧と本番を描く（docs/recipes/one-image.md）。
+    下見の一覧と本番を描く（docs/recipes/one-image.md）。カメラの道と段の決め方は quick_layout。
   runs / legacy / probe / sequence / burn は cv2 を import しない（fx accept・fx legacy・fx timeline plan は fx extra なしで動く）。
   例外はすべて io.PipelineError。メッセージは原因と直し方を含む。
 """
 import hashlib
 from pathlib import Path
 
-SCHEMA_VERSION = "fx-shot/0.6"
+SCHEMA_VERSION = "fx-shot/0.7"
+SCHEMA_V06 = "fx-shot/0.6"         # 0.7 の新しい項目（docs/fx.md の「fx-shot/0.7 で足した項目」）を使わない spec。0.7 の既定値で読んで同じ絵になる
 SCHEMA_V05 = "fx-shot/0.5"         # 0.6 の新しい項目（assets.normal・light.normal_strength/normal_z）を使わない spec。0.6 の既定値で読んで同じ絵になる
 SCHEMA_V04 = "fx-shot/0.4"         # 0.5 の新しい項目（layers.planes[].image）を使わない spec。0.5 の既定値で読んで同じ絵になる
 SCHEMA_V03 = "fx-shot/0.3"         # 0.4 の新しい項目（assets.background）を使わない spec。0.4 の既定値で読んで同じ絵になる
 SCHEMA_V02 = "fx-shot/0.2"         # 0.3 の新しい項目（camera.frame・clamp・punch、faces）を使わない spec。0.3 の既定値で読んで同じ絵になる
 SCHEMA_V01 = "fx-shot/0.1"         # 0.2 の新しい項目を使わない 0.1 の spec は、0.2 の既定値で読んで同じ絵になる
-VERSION = "0.6"
+VERSION = "0.7"
 VARIANTS = ("base", "layers", "light", "both")
 
 _PACKAGE = Path(__file__).resolve().parent

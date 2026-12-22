@@ -7,6 +7,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # 変更の無い週も依存の監査だけを回し、新しい勧告と期限付き例外の期限に気付く（ほかのジョブは動かさない）。
+  schedule:
+    - cron: '17 1 * * 1'
 
 permissions:
   contents: read
@@ -18,12 +21,13 @@ env:
   UV_VERSION: "0.13.5"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   distribution:
     # Test the built wheel outside both the checkout and the editable dev environment.
+    if: github.event_name != 'schedule'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     strategy:
@@ -47,9 +51,6 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - name: Install and run the wheel with locked dependencies
         run: python .github/check-distribution.py
-      - name: Exercise timeouts, live logs and locks on Windows and macOS
-        if: runner.os != 'Linux'
-        run: uv run --locked pytest -q -rs --tb=short tests/test_process_timeout.py tests/test_encode_timeout.py tests/test_live_log.py tests/test_locks.py
       - name: Open the Windows launcher without showing a window
         if: runner.os == 'Windows'
         shell: cmd
@@ -66,13 +67,14 @@ jobs:
         run: .venv-orpheus\Scripts\python.exe -I -X utf8 .github\check-windows-preview.py
 
   python:
-    # README が宣言する Python 3.11〜3.13 の両端で音声解析・FX・model3d を検証する。
+    # README が宣言する Python 3.11〜3.13 のすべてで音声解析・FX・model3d を検証する。
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.11', '3.13']
+        python-version: ['3.11', '3.12', '3.13']
     env:
       # setup-python が PATH に置いた matrix 版を uv に使わせ、別版の黙示取得を禁止する。
       UV_PYTHON: ${{ matrix.python-version }}
@@ -109,17 +111,23 @@ jobs:
       - name: Check Python with Ruff
         run: uv run --no-sync ruff check
 
-      - name: Check src types for Linux, macOS and Windows
+      - name: Check types for Linux, macOS and Windows
         run: |
           for platform in linux darwin win32; do
             echo "ty $platform Python $UV_PYTHON"
             uv run --no-sync ty check --error-on-warning --python-version "$UV_PYTHON" --python-platform "$platform"
           done
 
+      # 一度に 0 にできない指摘（tools/model3d・tests の型、zip の strict、複雑度）は、増えたときだけ落とす。
+      - name: Keep the remaining lint and type findings from growing
+        if: matrix.python-version == '3.13'
+        run: uv run --no-sync python .github/check-quality-limits.py
+
       - name: Test
         run: |
           uv run --no-sync pytest -q -rs --tb=short -m "not blender" --junitxml="$RUNNER_TEMP/python-tests.xml"
-          python .github/assert-no-pytest-skips.py "$RUNNER_TEMP/python-tests.xml"
+          # Windows にしか無い書体と制約のテストは python-desktop で動かす。ほかの skip は不合格。
+          python .github/assert-no-pytest-skips.py "$RUNNER_TEMP/python-tests.xml" "日本語の書体が無い" "Windows の置き換えだけの制約"
 
       # fx (実験的な演出エンジン) の一気通貫: 合成素材 -> 4 版 + グリッド -> technical_pass。
       # technical_pass は構造検査 (復号・寸法・fps・フレーム数・色タグ・音声の尺) であり、見た目の合否ではない。
@@ -213,6 +221,7 @@ jobs:
             uv sync --locked --project tools/terpsichore --group video
             uv run --no-sync --project tools/terpsichore pytest -q tools/terpsichore/tests_video
             uv run --no-sync --project tools/terpsichore ruff check tools/terpsichore
+          python .github/check-terpsichore.py
 
       # model3d (自作 3D ツール) の一気通貫: 合成素材 -> 押し出し・結合・貫通の補正・検査・OBJ -> run の status。
       # status は構造と数値の検査であり、見た目の採否や実キャラの資産での成立ではない。Blender や生成器は呼ばない。
@@ -232,8 +241,48 @@ jobs:
           uv run --no-sync python -c "import json, sys; r = json.load(open(sys.argv[1])); s = r['steps']; o = s['generate']['observations'][0]; assert r['status'] == 'needs_review' and r['candidates'] == ['generate'] and o['vertex_colors'] is True and o['closed'] is True and s['inspect']['status'] == 'succeeded', r" "$RUNNER_TEMP/model3d-generate.json"
           uv run --no-sync model3d validate initial-model "$(uv run --no-sync python -c "import json, sys; print(json.load(open(sys.argv[1]))['steps']['generate']['artifacts']['record'])" "$RUNNER_TEMP/model3d-generate.json")"
 
+  python-desktop:
+    # Windows と macOS でも主要な pytest を動かす。時間のため 2 つに分ける。
+    # 除くもの: 固定した基準との画素・バイトの比較（基準を作れる Linux の python ジョブで行う）、Blender、
+    # Terpsichore（別環境）。許す skip は OS の機能が無いものだけで、extra の不足による skip は不合格にする。
+    if: github.event_name != 'schedule'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15]
+        part: [0, 1]
+    env:
+      UV_PYTHON: '3.13'
+      UV_PYTHON_DOWNLOADS: never
+      PYTHONUTF8: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Install (locked)
+        run: uv sync --locked --extra analysis --extra fx --extra model3d --extra japanese
+      - name: Test
+        run: |
+          python .github/list-desktop-tests.py ${{ matrix.part }} 2 > "$RUNNER_TEMP/tests.txt"
+          uv run --no-sync pytest -q -rs --tb=short -m "not blender" --junitxml="$RUNNER_TEMP/tests.xml" $(cat "$RUNNER_TEMP/tests.txt")
+          python .github/assert-no-pytest-skips.py "$RUNNER_TEMP/tests.xml" \
+            symlink シンボリックリンク "POSIX のみ" "Windows の置き換えだけの制約" "日本語の書体が無い" "two independently installed FFmpeg"
+
   node:
     # README が宣言する Node.js 22 以上の下端のみ検証する (Remotion は保守凍結)。
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -258,13 +307,15 @@ jobs:
       - name: Test
         run: pnpm test
 
-      - name: Audit production Node dependencies
-        run: pnpm audit --prod --audit-level=high
+      # 開発用の依存も含める。High 未満の指摘はログに出すだけにする（docs/dependencies.md）。
+      - name: Audit all Node dependencies
+        run: pnpm audit --audit-level=high
 
   render-smoke:
     # 合成素材 (mv demo) で Python -> Remotion -> MP4 -> verify の一気通貫を実描画する。
     # 画素/フォント一致は検証しない (technical_pass = 構造検査のみ)。
     # Chrome の取得、描画、再検査、完了確認のいずれの失敗も CI の失敗にする。
+    if: github.event_name != 'schedule'
     needs: [python, node]
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -378,6 +429,7 @@ jobs:
           uv run --no-sync python .github/check-dependency-audit.py "$RUNNER_TEMP/terpsichore-requirements.txt"
 
   blender-vrm:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:

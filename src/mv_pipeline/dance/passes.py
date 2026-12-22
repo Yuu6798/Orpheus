@@ -22,7 +22,7 @@
 import json  # noqa: F401
 import re  # noqa: F401
 from dataclasses import dataclass, field  # noqa: F401
-from pathlib import Path  # noqa: F401
+from pathlib import Path
 
 import jsonschema  # noqa: F401
 import numpy as np  # noqa: F401
@@ -112,7 +112,8 @@ def render_run(spec_path, out=None, force=False, progress=None, quiet=False):
     from ..fx import probe
     from ..fx import render as fxrender
     from ..fx import runs as fxruns
-    from . import VARIANT, fingerprint
+    from ..fx.codeprint import drawing
+    from . import VARIANT
     from .runs import _meter
 
     began = time.monotonic()
@@ -163,7 +164,7 @@ def render_run(spec_path, out=None, force=False, progress=None, quiet=False):
         assets["audio"] = {"path": data["audio"]["path"], "sha256": sha256(audio_path)}
     libraries = fxrender.library_versions()
     key = fxruns.content_key_for("dance-passes", {"spec": data, "assets": {r: a["sha256"] for r, a in assets.items()},
-                                                  "engine": fingerprint(), "libraries": libraries})
+                                                  "engine": drawing("dance-passes"), "libraries": libraries})
     out = (Path(out) if out else default_out(spec)).resolve()
     with fxruns.Session(out, key, "dance-passes", "render.log", say=say, tag="[dance]", force=force) as session:
         if session.reused:
@@ -180,7 +181,7 @@ def render_run(spec_path, out=None, force=False, progress=None, quiet=False):
             variants={}, grid=None, warnings=notes, look=data["look"] is not None)
         run.save()
         run.log(f"passes start key={key} frames={n_frames} size={width}x{height} passes={sorted(plan.files)}")
-        look = fxlook.prepare(data["look"], plan.size, plan.fps) if data["look"] is not None else None
+        look = fxlook.prepare(data["look"], plan.size, plan.fps, spec.resolve) if data["look"] is not None else None
         frames_dir = run.dir / "frames" if data["output"]["frames"] else None
         if frames_dir is not None:
             frames_dir.mkdir()

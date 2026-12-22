@@ -81,6 +81,14 @@ def test_fx_shot_gets_depth_and_masks_and_keeps_user_settings(tmp_path):
     with pytest.raises(PipelineError, match="--replace"):
         handoff_register.register_fx_shot(depth, shot)
     assert handoff_register.register_fx_shot(depth, shot, replace=True)["slots"] == ["assets.depth"]
+    # 同じ依頼の絵を作り直したら、前の絵の展開は使わない
+    Image.fromarray(255 - ramp).save(tmp_path / "again.png")
+    _, again = handoff_job.take_result(tmp_path / "depth.json", tmp_path / "again.png")
+    assert again == depth
+    with pytest.raises(PipelineError, match="作り直されています"):
+        handoff_register.register_fx_shot(depth, shot, replace=True)
+    handoff_unpack.unpack_packet(depth)
+    handoff_register.register_fx_shot(depth, shot, replace=True, dest="assets/again")
     alpha = np.zeros((64, 96, 4), dtype=np.uint8)
     alpha[16:48, 24:72] = (90, 90, 90, 255)
     cutout = _packet(tmp_path, "cutout", Image.fromarray(alpha))
