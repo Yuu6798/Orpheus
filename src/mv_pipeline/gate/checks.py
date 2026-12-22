@@ -683,7 +683,8 @@ def check_flashes(timeline, video, master, limits):
         return skip(name, "master か video"), None
     from . import flashes
     try:
-        measured = flashes.measure(target, **limits)
+        measured = flashes.measure(target, limits["delta"], limits["max_per_s"],
+                                   **{key: value for key, value in limits.items() if key not in ("delta", "max_per_s")})
     except RecoveryError:
         raise
     except PipelineError as error:
