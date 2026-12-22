@@ -136,7 +136,7 @@ def penetration(mesh, collider, directions=None, limit=50, vertices=None, search
     search は内外の判定の候補の三角形の探し方（grid: 格子で絞る、all: 総当たり。答えは同じ）。
 
     限界: 数えるのは「collider の中に入った頂点」だけ。脚がまるごと布を通り抜ける失敗（布の頂点はどれも脚の外にあり、脚の面が布の
-    面を突き抜ける）は数に出ない。目で見分けるには render.part_colors の色分けの絵を使う（docs/model3d.md）。"""
+    面を突き抜ける）は数に出ない。面どうしの突き抜けは surface_penetration（check.penetration の method: surfaces・both）で見る。"""
     require_same_frame(mesh, collider)
     report = collider.edge_report()
     if not report["closed"]:
@@ -154,6 +154,52 @@ def penetration(mesh, collider, directions=None, limit=50, vertices=None, search
             "inside_indices": indices[:limit].tolist(), "truncated": bool(len(indices) > limit),
             "max_depth": float(depth.max()) if len(depth) else 0.0, "mean_depth": float(depth.mean()) if len(depth) else 0.0,
             "topology_sha256": mesh.topology_hash(), "collider_topology_sha256": collider.topology_hash()}
+
+
+def _part_faces(mesh, names, where):
+    """部位の名前の並び → 面の番号の集合。"""
+    missing = [name for name in names if name not in mesh.parts]
+    if missing:
+        raise ToolError(f"{where} の部位がメッシュにありません: {missing}（ある部位: {sorted(mesh.parts)}）")
+    return {face for name in names for face in mesh.parts[name]}
+
+
+def surface_penetration(mesh, collider, tolerance=1e-6, exclude=None, intended=(), faces=None, limit=50):
+    """mesh と collider の面どうしの突き抜け。頂点がどれも外にあるまま面だけが貫く失敗も数える。collider は開いていてよい。
+
+    tolerance 以下の深さ（面どうしを離すのに要る移動）は、触れているだけとして数えない。exclude（{"mesh": 部位, "collider": 部位}）の
+    面は見ない。intended は意図した接触の宣言 [{"name", "mesh": 部位, "collider": 部位, "max_depth": 深さ（任意）}, …]: 両方の部位に
+    入る組は、max_depth までなら declared に数え、合否に入れない。"""
+    from .blender_adapter import surface_pairs
+    require_same_frame(mesh, collider)
+    skip = {side: _part_faces(target, (exclude or {}).get(side, []), f"exclude.{side}") for side, target in (("mesh", mesh), ("collider", collider))}
+    rules = [(rule, _part_faces(mesh, rule["mesh"], f"intended[{n}].mesh"), _part_faces(collider, rule["collider"], f"intended[{n}].collider"))
+             for n, rule in enumerate(intended)]
+    sides = []
+    for target, drop, only in ((mesh, skip["mesh"], faces), (collider, skip["collider"], None)):
+        tri, owner = target.triangles()
+        keep = np.array([face not in drop and (only is None or face in only) for face in owner.tolist()], dtype=bool)
+        if not keep.any():
+            raise ToolError("面どうしの検査で、調べる面が残りません（exclude と select を確かめてください）")
+        sides.append((surface_pairs.Surface(tri[keep], target.vertices), owner[keep]))
+    (a, own_a), (b, own_b) = sides
+    left, right, depth = surface_pairs.crossings(a, b, tolerance)
+    pairs = {}
+    for i, j, d in zip(own_a[left].tolist(), own_b[right].tolist(), depth.tolist()):
+        pairs[i, j] = max(d, pairs.get((i, j), 0.0))
+    declared, found = {rule["name"]: {"pairs": 0, "max_depth": 0.0} for rule, _, _ in rules}, []
+    for (i, j), d in sorted(pairs.items(), key=lambda item: -item[1]):
+        rule = next((r for r, on_mesh, on_collider in rules if i in on_mesh and j in on_collider and d <= r.get("max_depth", math.inf)), None)
+        if rule is None:
+            found.append((i, j, d))
+        else:
+            row = declared[rule["name"]]
+            row["pairs"], row["max_depth"] = row["pairs"] + 1, max(row["max_depth"], d)
+    inner = None if len(left) else surface_pairs.contained(a, b)
+    return {"pass": not found and inner is None, "tolerance": tolerance, "triangle_pairs": int(len(left)), "face_pairs": len(found),
+            "faces": len({i for i, _, _ in found}), "collider_faces": len({j for _, j, _ in found}),
+            "max_depth": found[0][2] if found else 0.0, "worst": [[i, j, d] for i, j, d in found[:limit]], "truncated": len(found) > limit,
+            "contained": {None: None, "a": "mesh", "b": "collider"}[inner], "declared": declared}
 
 
 def continuity(track, max_jump):

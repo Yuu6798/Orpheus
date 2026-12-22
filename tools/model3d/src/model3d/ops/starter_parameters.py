@@ -56,15 +56,25 @@ STRUCTURE = _local({
     "tolerance": {"type": "number", "default": 0.001, "description": "頂点ごとのウェイト合計と 1 との差の許容値。"},
 })
 
+_PARTS = {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "description": "mesh の parts の名前。"}
 PENETRATION = _local({
     **_CHECK, "directions": _DIRECTIONS,
     "search": {"enum": ["grid", "all"], "default": "grid", "description": "候補を格子で絞るか、総当たりで調べる。"},
+    "method": {"enum": ["vertices", "surfaces", "both"], "default": "vertices", "description": "頂点が中にあるか、面どうしの突き抜けか、両方か。"},
+    "tolerance": {"type": "number", "minimum": 0, "default": 1e-6, "description": "これ以下の深さは触れているだけとみなす。"},
+    "exclude": {"type": "object", "additionalProperties": False, "properties": {"mesh": _PARTS, "collider": _PARTS}},
+    "intended": {"type": "array", "items": {
+        "type": "object", "required": ["name", "mesh", "collider"], "additionalProperties": False,
+        "properties": {"name": {"type": "string", "minLength": 1}, "mesh": _PARTS, "collider": _PARTS,
+                       "max_depth": {"type": "number", "minimum": 0}}},
+        "description": "意図した接触の宣言。"},
     "x_expect": {"type": "string", "description": "デモで期待する結果のメモ。判定には使わない。"},
 })
 
 PUSH_OUT = _local({
     "clearance": {"type": "number", "minimum": 0, "description": "閉じた相手の表面から取る余裕。メッシュと同じ単位。"},
     "pad_outside": {"type": "boolean", "default": True, "description": "外にある頂点にも余裕を確保する。"},
+    "concave": {"type": "boolean", "default": False, "description": "凹んだ相手で、中に残った頂点と余裕の足りない頂点の出口を探し直す。"},
     "selection": _SELECTION, "directions": _DIRECTIONS,
     "space": {"type": "string", "default": "unknown", "description": "工程に space がない場合の移動量の座標系。"},
 }, required=("clearance",))
