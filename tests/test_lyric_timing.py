@@ -221,3 +221,20 @@ def test_cli_convert_and_merge(tmp_path, capsys):
     assert "PlayResY: 1280" in (tmp_path / "duet.ass").read_text(encoding="utf-8")
     assert cli.main(run) == 1 and "既にあります" in capsys.readouterr().err
     assert sorted(p.name for p in tmp_path.iterdir()) == ["duet.ass", "duet.json", "h.lrc", "main.lrc"]
+
+
+def test_usual_enhanced_lrc_without_word_ends_becomes_karaoke(tmp_path):
+    """語の終わりを持たない普通の拡張 LRC。次の語の頭か行の終わりまでを歌う長さとし、補った数を返す。"""
+    source = tmp_path / "a.lrc"
+    source.write_text("[00:01.00]<00:01.00>one <00:01.75>two\n[00:02.50]\n", encoding="utf-8")
+    doc, _, _ = lyric_timing.load(source)
+    text, report = lyric_timing.render(doc, "ass", {}, tmp_path)
+    assert "{\\kf75}one {\\kf75}two" in text and report["inferred_word_ends"] == 2 and not report["lost_fields"]
+
+
+def test_ass_still_reports_the_lines_it_cannot_write(tmp_path):
+    rows = [{"text": "one", "start": 1, "end": 2}, {"text": "two", "start": None, "end": None}]
+    source = tmp_path / "rows.json"
+    source.write_text(json.dumps(rows), encoding="utf-8")
+    doc, _, _ = lyric_timing.load(source, "lines")
+    assert len(lyric_timing.render(doc, "ass", {}, tmp_path)[1]["dropped_lines"]) == 1

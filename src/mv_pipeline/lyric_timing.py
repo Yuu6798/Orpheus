@@ -398,8 +398,18 @@ def _write_lines(doc, options):
             for line in _ended(doc)]
 
 
+def _sung_ends(line):
+    """終わりの無い語（拡張 LRC では普通）を、次の語の頭か行の終わりまで歌うとみなす。(行, 補った数)"""
+    words, filled = [dict(word) for word in line.get("words") or []], 0
+    for word, following in zip(words, [*words[1:], {"start_s": line["end_s"]}]):
+        if word.get("start_s") is not None and word.get("end_s") is None and following.get("start_s") is not None:
+            word["end_s"] = max(word["start_s"], following["start_s"])
+            filled += 1
+    return ({**line, "words": words} if filled else line), filled
+
+
 def _write_ass(doc, options):
-    return lyric_text_formats.write_ass(_ended(doc), doc["tags"], size=options.get("size") or (1920, 1080),
+    return lyric_text_formats.write_ass([_sung_ends(line)[0] for line in _ended(doc)], doc["tags"], size=options.get("size") or (1920, 1080),
                                         font=options.get("font") or "Noto Sans CJK JP", karaoke=options.get("karaoke") or "kf")
 
 
@@ -507,11 +517,14 @@ def render(doc, kind, options, folder):
     path = Path(folder) / ("again" + {"lrc": ".lrc", "elrc": ".lrc", "ass": ".ass"}.get(kind, ".json"))
     path.write_text(text, encoding="utf-8", newline="\n")
     again, _, _ = load(path, kind)
-    dropped, lost, shift = compare(doc, again)
+    kept = {**doc, "lines": [_sung_ends(line)[0] for line in doc["lines"]]} if kind == "ass" else doc
+    dropped, lost, shift = compare(kept, again)
     report = {"dropped_lines": dropped, "lost_fields": lost, "max_time_shift_ms": round(shift * 1000, 3)}
     unstated = sum(line["timing_source"] == "unstated" for line in doc["lines"])
     if unstated and kind in ("analysis", "alignment", "remotion-props"):
         report["unstated_as"] = {"timing_source": options.get("timing_source") or "interpolated", "lines": unstated}
+    if kind == "ass" and (filled := sum(_sung_ends(line)[1] for line in _ended(doc))):
+        report["inferred_word_ends"] = filled
     if options.get("estimate_glyphs") and kind == "cues":
         report["estimated_glyphs"] = sum(len(estimate_glyphs(line)) for line in doc["lines"] if "glyphs" not in line)
     return text, report

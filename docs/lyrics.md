@@ -27,7 +27,7 @@ uv run mv lyrics merge --track main=main.lrc --track harmony=second.lrc --out pr
 | `dance` | `mv dance` の spec | 任意の `--base` に spec。無ければ `lyrics.lines` だけを書く |
 | `lines` | `mv gate lines`・`mv export subtitles` の行 | |
 | `lrc` / `elrc` | 行の LRC / 語の時刻を `<分:秒>` で持つ拡張 LRC | |
-| `ass` | 字幕の ASS。語の時刻は `\k`・`\kf` | 語に始まりと終わり |
+| `ass` | 字幕の ASS。語の時刻は `\k`・`\kf` | 語に始まり。終わりが無い語は次の語か行の終わりまでとみなし、数を `inferred_word_ends` に残す |
 
 `analysis.json` は制作の途中の記録と結び付いているので、直接入れ替えるより `alignment` か `timings` を書いて `mv import-alignment`・`mv apply-edits` に渡す方が安全。
 
@@ -63,4 +63,4 @@ LRC・ASS・行の JSON などには、時刻が実測か推定かが書かれ�
 ## 確かめたこと
 
 合成の歌詞で、全形式の書き出しと読み直し、語の時刻、丸め、出所の扱い、別のパートを確かめた（`tests/test_lyric_timing.py`）。
-ほかの再生ソフトでの表示と、実曲の歌詞ファイルでの往復は確かめていない。
+ASS の色の流れは ffmpeg（libass）で 1 コマ描いて目で確かめた。ほかの再生ソフトでの表示と、実曲の歌詞ファイルでの往復は確かめていない。
