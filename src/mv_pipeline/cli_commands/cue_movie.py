@@ -15,6 +15,10 @@ def _cue_movie_parser(commands):
     sound.add_argument("--silent", action="store_true", help="音声なしで試写する")
     parser.add_argument("--fps", type=float, help="台本の 1 秒あたりのコマ数（画像では既定 24、動画では元の fps）")
     parser.add_argument("--frames", type=int, help="コマ数を指定。動画や音源がある場合は長さを照合")
+    parser.add_argument("--range", nargs=2, type=float, metavar=("START", "END"),
+                        help="この秒の区間だけを書き出す（既定は全編。台本・音源の検査は全編に行い、コマは全編の同じ番号と一致する）")
+    parser.add_argument("--prepare-base", action="store_true",
+                        help="静止画の向き・奇数の寸法・8192 ピクセル超を、出力先に置く複製の側で整える（既定はエラーで止まる）")
     pose = parser.add_mutually_exclusive_group()
     pose.add_argument("--mouth", nargs=3, type=int, metavar=("X", "Y", "WIDTH"), help="口角の中点と口の幅をピクセルで指定")
     pose.add_argument("--mouth-track", type=Path, help="動く口の位置・幅・傾きの JSON")

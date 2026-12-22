@@ -7,7 +7,7 @@ from contextlib import closing
 import numpy as np
 from PIL import Image
 
-from . import encode, media
+from . import cue_base, encode, media
 from .cli_commands._sequence import new_directory
 from .cli_commands.cue_editor import _check
 from .cli_commands.lipsync import _place
@@ -116,6 +116,37 @@ def _letters(rows, size, font):
         raise PipelineError(f"歌詞を表示できるフォントを指定してください（{exc}）") from exc
 
 
+def _slice(args, frames, fps):
+    """--range の秒を、全編と同じコマの番号の範囲にする。省けば全編。"""
+    if getattr(args, "range", None) is None:
+        return 0, frames
+    start, stop = args.range
+    require(math.isfinite(start) and math.isfinite(stop) and 0 <= start < stop, "--range には 0 以上の開始と、それより後の終了を秒で指定してください")
+    first = math.floor(math.nextafter(start * fps, math.inf))
+    last = min(frames, math.ceil(math.nextafter(stop * fps, 0)))
+    require(first < last, f"--range が映像の長さ（{frames / fps:.3f} 秒）の外です")
+    return first, last - first
+
+
+def _part_of_base(base, first, count):
+    """途中から count コマ。動画は先頭から復号して読み飛ばすので、コマの番号は全編と同じ。"""
+    if base["frames"] is None:
+        yield from overlay._base_frames(base, count)
+        return
+    start = min(first, base["frames"] - 1)          # 足りない 1 コマは、全編と同じく最終コマを保つ
+    reader = overlay._VideoReader(base["path"], base["size"], "rgb24", base.get("matrix"), start)
+    frame = None
+    try:
+        for index in range(first, first + count):
+            if index < base["frames"]:
+                frame = reader.read()
+            elif frame is None:
+                frame = reader.read()
+            yield frame
+    finally:
+        reader.close()
+
+
 def _held_base_frames(base, frames):
     """Read the base, then hold the last decoded frame when a 1-frame pad was recorded."""
     available = base["frames"]
@@ -135,15 +166,22 @@ def _held_base_frames(base, frames):
         yield held.copy()
 
 
-def _preview(base, frames, fps, voice, pose_at, strength, phrases, paint, progress, sprites=None):
+def _preview(base, frames, fps, voice, pose_at, strength, phrases, paint, progress, sprites=None, first=None):
     """Match the separate PNG layers, including rounding after each blend."""
     size = tuple(base["size"])
     every = max(1, min(round(fps), frames // 40))
     unseen = set(range(len(phrases)))
-    with closing(_held_base_frames(base, frames)) as stream:
-        for i, under in enumerate(stream):
-            if i % every == 0:
-                progress(f"[cue movie] {i}/{frames} コマ")
+    if first is not None:      # 区間の試写では、区間の中で終わる文字列だけを確かめる
+        unseen = {i for i, (motion, *_) in enumerate(phrases) if first / fps <= motion.glyphs[0] and motion.stop <= (first + frames) / fps}
+    if sprites and first:      # 口の絵の「続けて出す最小のコマ数」は、直前までの選び方で決まる
+        for i in range(first):
+            sprites.pick(voice.weights(i / fps, strength=strength), i / fps)
+        sprites.used = {}
+    source = _held_base_frames(base, frames) if first is None else _part_of_base(base, first, frames)
+    with closing(source) as stream:
+        for i, under in enumerate(stream, first or 0):
+            if (i - (first or 0)) % every == 0:
+                progress(f"[cue movie] {i - (first or 0)}/{frames} コマ")
             t = i / fps
             pose = pose_at(i) if pose_at else None
             weights = voice.weights(t, strength=strength) if pose_at else None
@@ -184,20 +222,27 @@ def run(args, progress):
         progress("2/5  背景と音源の長さを確認")
         require_ffmpeg(finishing=False)
         image = args.base.suffix.lower() in overlay.IMAGE_SUFFIXES
-        base = overlay.describe_base(args.base, 24 if image and args.fps is None else args.fps)
+        source, adjusted = args.base, None
+        if getattr(args, "prepare_base", False):
+            source, adjusted = cue_base.prepare(args.base, root, positioned=any(letters))
+            if adjusted:
+                progress(f"[cue movie] 背景を整えました（{cue_base.describe(adjusted)}）")
+        base = overlay.describe_base(source, 24 if image and args.fps is None else args.fps)
         size = tuple(base["size"])
         require(all(2 <= d <= 8192 and d % 2 == 0 for d in size),
                 "背景の幅と高さには 2〜8192 の偶数が必要です")
         if image:
-            with Image.open(args.base) as still:
+            with Image.open(source) as still:
                 require(not getattr(still, "is_animated", False), "背景には静止画または固定 fps の動画を指定してください")
                 if still.has_transparency_data:
                     require(still.convert("RGBA").getchannel("A").getextrema()[0] == 255,
                             "透過部分のある背景は、不透明な静止画にしてから指定してください")
                 require(still.getexif().get(274, 1) == 1, "背景の回転情報を画像に反映してから指定してください")
-        fps, frames, audio_s, length_adjust = _clock(args, base, end)
+        fps, total, audio_s, length_adjust = _clock(args, base, end)
+        first, frames = _slice(args, total, fps)
+        partial = getattr(args, "range", None) is not None
         progress("3/5  口の位置と文字を準備")
-        pose_at = _pose(args, size, fps, frames, notes)
+        pose_at = _pose(args, size, fps, total, notes)
         phrases, paint, font = _letters(rows, size, args.font)
         sprites = None
         if folder := getattr(args, "sprites", None):
@@ -207,9 +252,12 @@ def run(args, progress):
         if args.audio:
             sound = {"path": args.audio.resolve(), "start": 0, "duration": frames / fps, "length": audio_s,
                      "fade_in": 0, "fade_out": 0, "pad": True}
+            if partial:
+                sound.update(start=first / fps, length=max(1 / 48000, min(frames / fps, audio_s - first / fps)))
         video = root / "preview.mp4"
         progress("4/5  口形と文字を映像に合成")
-        stream = _preview(base, frames, fps, LipSync(notes), pose_at, args.strength, phrases, paint, progress, sprites)
+        stream = _preview(base, frames, fps, LipSync(notes), pose_at, args.strength, phrases, paint, progress, sprites,
+                          first if partial else None)
         with closing(stream):
             encode.write_video(video, stream, size, fps, overlay.DEFAULT_CRF, frames, sound)
         progress("5/5  試写動画の映像と音声を照合")
@@ -224,6 +272,8 @@ def run(args, progress):
             "mouth": args.mouth, "mouth_track": bool(args.mouth_track), "strength": args.strength,
             "base_sha256": base["sha256"], "review": "unreviewed", "technical_pass": True, "accepted": False,
             "length_adjust": length_adjust, **({"sprites": sprites.summary()} if sprites else {}),
+            **({"range": {"first_frame": first, "start_s": first / fps, "seconds": frames / fps, "total_frames": total}} if partial else {}),
+            **({"base_adjust": adjusted} if adjusted else {}),
         }
         atomic_json(root / "result.json", result)
         progress("[finish] 3/3 試写版を保存")

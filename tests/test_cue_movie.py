@@ -207,3 +207,94 @@ def test_cue_movie_in_catalog():
     item = search_catalog(catalog, "編集した台本からMP4", limit=1)["results"][0]["item"]
     assert item["id"] == "mv.cue-movie" and item["maturity"] == "verified"
     assert item["requires"]["tools"] == ["ffmpeg"]
+
+
+def _captured(monkeypatch):
+    """圧縮の前のコマと音の指定を残し、書き出しはそのまま行う。"""
+    import numpy as np
+    calls = []
+    original = cue_movie.encode.write_video
+
+    def write(out, frames, *args, **kwargs):
+        kept = [np.array(frame) for frame in frames]
+        calls.append((kept, args[4]))
+        return original(out, iter(kept), *args, **kwargs)
+
+    monkeypatch.setattr(cue_movie.encode, "write_video", write)
+    return calls
+
+
+@pytest.mark.parametrize("moving", [False, True])
+def test_range_has_the_same_frames_as_the_full_movie(tmp_path, monkeypatch, moving):
+    import numpy as np
+
+    from mv_pipeline import encode
+    rows = [VOICE, WORDS]
+    base = []
+    if moving:
+        clip = tmp_path / "base.mp4"
+        frames = (np.full((108, 192, 3), 40 + 8 * i, np.uint8) for i in range(12))
+        encode.write_video(clip, frames, (192, 108), 12, 12, 12)
+        base = ["--base", clip]
+    calls = _captured(monkeypatch)
+    options = ["--audio", tmp_path / "phrase.wav", "--mouth", 142, 58, 26, "--quiet", *base]
+    cue_movie_command(arguments(tmp_path, rows, *options))
+    part = cue_movie_command(arguments(tmp_path, rows, *options, "--range", .3, .75, "--out", tmp_path / "part"))
+    (full, _), (some, sound) = calls
+    assert part["range"] == {"first_frame": 3, "start_s": .25, "seconds": .5, "total_frames": 12}
+    assert len(full) == 12 and len(some) == part["frames"] == 6 and part["technical_pass"]
+    assert all(np.array_equal(a, b) for a, b in zip(full[3:9], some, strict=True))
+    assert len({f.tobytes() for f in some}) > 1
+    assert (sound["start"], sound["length"], sound["duration"]) == (.25, .5, .5)
+
+
+@pytest.mark.parametrize("bounds", [(2, 3), (.5, .5), (-1, .2), (float("nan"), 1)])
+def test_range_outside_the_movie_is_refused(tmp_path, bounds):
+    args = arguments(tmp_path, [WORDS], "--silent", "--quiet")
+    args.range = bounds
+    with pytest.raises(PipelineError, match="range"):
+        cue_movie_command(args)
+    assert not (tmp_path / "result").exists()
+
+
+def test_prepare_base_turns_a_rotated_odd_photo_without_touching_it(tmp_path):
+    args = arguments(tmp_path, [VOICE], "--silent", "--quiet", "--mouth", 50, 90, 26, "--prepare-base")
+    photo = tmp_path / "photo.jpg"
+    exif = Image.Exif()
+    exif[274] = 6                                  # 右へ 90 度回して見る写真
+    image = Image.new("RGB", (193, 109), "#253041")
+    image.paste("#ff0000", (0, 0, 40, 109))        # 記録上の左端。正しい向きでは上端に来る
+    image.save(photo, exif=exif, quality=95)
+    before = sha256(photo)
+    args.base = photo
+    result = cue_movie_command(args)
+    assert result["size"] == [108, 192] and sha256(photo) == before
+    assert result["base_adjust"] == {"rotated": True, "cropped": [1, 1], "original_size": [193, 109], "size": [108, 192]}
+    with Image.open(tmp_path / "result/base.png") as ready:
+        assert ready.getpixel((54, 5))[0] > 200 and ready.getpixel((54, 150))[0] < 80
+    args.prepare_base, args.out = False, tmp_path / "strict"
+    with pytest.raises(PipelineError, match="偶数"):
+        cue_movie_command(args)
+
+
+def test_prepare_base_does_not_shrink_under_positioned_words(tmp_path, monkeypatch):
+    from mv_pipeline import cue_base
+    monkeypatch.setattr(cue_base, "LIMIT", 96)
+    args = arguments(tmp_path, [WORDS], "--silent", "--quiet", "--prepare-base")
+    with pytest.raises(PipelineError, match="台本の文字の位置"):
+        cue_movie_command(args)
+    args = arguments(tmp_path, [VOICE], "--silent", "--quiet", "--prepare-base", "--mouth", 48, 27, 12)
+    result = cue_movie_command(args)
+    assert result["size"] == [96, 54] and result["base_adjust"]["scale"] == [.5, .5]
+
+
+def test_a_video_frame_is_the_requested_one(tmp_path):
+    import numpy as np
+
+    from mv_pipeline import cue_base, encode
+    clip = tmp_path / "steps.mp4"
+    encode.write_video(clip, (np.full((108, 192, 3), 20 + 18 * i, np.uint8) for i in range(12)), (192, 108), 12, 10, 12)
+    info = cue_base.video_info(clip)
+    assert info["size"] == (192, 108) and info["fps"] == 12 and info["frames"] == 12
+    for index in (0, 5, 11):
+        assert abs(cue_base.video_frame(clip, index, info).getpixel((90, 50))[1] - (20 + 18 * index)) <= 3

@@ -6,14 +6,17 @@ import signal
 import subprocess
 import time
 from concurrent.futures import Future
+from contextlib import contextmanager
 from pathlib import Path
 from queue import SimpleQueue
-from threading import Thread
+from threading import Event, Thread
 from typing import Generic, NamedTuple, TypeVar
-from weakref import finalize
+from weakref import WeakKeyDictionary, finalize
 
 TIMEOUT_ENV = "ORPHEUS_PROCESS_TIMEOUT_S"
 DEFAULT_TIMEOUT = 7200
+_running: WeakKeyDictionary = WeakKeyDictionary()   # この処理が起動した外部プログラム → Windows のジョブ
+_cancel: Event | None = None
 
 
 def seconds(timeout=None, default=DEFAULT_TIMEOUT):
@@ -66,6 +69,26 @@ def _stop(process, job):
         pass
 
 
+@contextmanager
+def cancellable(event):
+    """画面の「中止」用。中では、cancel(event) が実行中の外部プログラムを止め、新しい起動も断る。"""
+    global _cancel
+    before, _cancel = _cancel, event
+    try:
+        yield
+    finally:
+        _cancel = before
+
+
+def cancel(event):
+    """この処理が起動した外部プログラムだけを、子ごと止める。待っている側は失敗として戻り、一時ファイルを片付ける。"""
+    event.set()
+    if _cancel is event:
+        for process, job in list(_running.items()):
+            if process.poll() is None:
+                _stop(process, job)
+
+
 def _communicate(process, timeout):
     # Like subprocess.run(capture_output=True), wait for BOTH inherited output
     # streams as well as the launcher. Bound each Windows wait (DWORD ms).
@@ -83,6 +106,10 @@ def _text(data):
 
 
 def _launch(argv, **options):
+    if _cancel is not None and _cancel.is_set():
+        from .io import RecoveryError
+
+        raise RecoveryError("処理を中止しました。", code="INTERRUPTED")
     flags, job = 0, None
     if os.name == "nt":
         from .windows_job import CREATE_SUSPENDED, Job
@@ -96,6 +123,9 @@ def _launch(argv, **options):
         )
         if job:
             job.start(process)
+        _running[process] = job
+        if _cancel is not None and _cancel.is_set():
+            _stop(process, job)          # 起動した瞬間に中止された。待つ側が失敗として受け取る
         return process, job
     except BaseException:
         if process is not None:
