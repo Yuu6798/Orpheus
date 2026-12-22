@@ -101,16 +101,18 @@ options:
 {"options": ["--width"], "dest": "width", "action": "_StoreAction", "nargs": null, "const": null, "default": 1920, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--height"], "dest": "height", "action": "_StoreAction", "nargs": null, "const": null, "default": 1080, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv analyze
-usage: mv analyze [-h] project
+usage: mv analyze [-h] [--structure] project
 
 positional arguments:
   project
 
 options:
-  -h, --help  show this help message and exit
+  -h, --help   show this help message and exit
+  --structure  区切り・調・和音・小節の頭の候補も work/structure.json に書く（推定。analysis.json には入れない。実験的）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--structure"], "dest": "structure", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv export-brief
 usage: mv export-brief [-h] project
 

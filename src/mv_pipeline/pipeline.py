@@ -97,7 +97,7 @@ def save_analysis(root, a, raw=False, *, runner=None):
     runner.stale("storyboard", "render", "verify")
 
 
-def analyze(root):
+def analyze(root, structure=False):
     from importlib.metadata import version
 
     from .adapters.librosa_adapter import analyze_audio
@@ -111,9 +111,39 @@ def analyze(root):
     Runner(root).execute("analyze", key, action)
     raw = read_json(root / "work/librosa.json")
     a.update(bpm=raw["bpm"], beats_s=raw["beats_s"])
-    a["provenance"] = [p for p in a["provenance"] if p["stage"] != "beats"] + [
-        {"stage": "beats", "tool": "librosa", "version": raw["version"], "model": None}]
+    # 前の記録と同じ位置に置く。並びだけが変わると、結果が同じでも絵コンテとの結び付きが切れる
+    source = {"stage": "beats", "tool": "librosa", "version": raw["version"], "model": None}
+    if not any(p["stage"] == "beats" for p in a["provenance"]):
+        a["provenance"].append(source)
+    a["provenance"] = [source if p["stage"] == "beats" else p for p in a["provenance"]]
     save_analysis(root, a, raw=True)
+    return _structure(root, a) if structure else None
+
+
+def _structure(root, a):
+    """構造の候補を work/structure.json に、apply-edits で入れられる下書きを work/sections.edits.json に書く。analysis.json は変えない。"""
+    from importlib.metadata import version
+
+    from .audio import structure
+    target, draft = root / "work/structure.json", root / "work/sections.edits.json"
+
+    def action():
+        result = structure.analyze(safe_path(root, a["audio"]["path"]), a["beats_s"], a["audio"]["duration_s"])
+        atomic_json(target, {**result, "audio_sha256": a["audio"]["sha256"], "librosa": version("librosa")})
+        return ["work/structure.json"]
+
+    runner = Runner(root)
+    runner.execute("structure", cache_key("structure", [a["audio"]["sha256"], a["beats_s"]], [version("librosa"), sha256(structure.__file__)]), action)
+    result = read_json(target)
+    edits = read_json(root / "edits/timings.json") if (root / "edits/timings.json").exists() else {}
+    # apply-edits は手直し全体の置き換えなので、今の歌詞の手直しも一緒に入れておく
+    proposal = {"audio_sha256": a["audio"]["sha256"], "lyrics": edits.get("lyrics", []),
+                "sections": [{name: row[name] for name in ("id", "start_s", "end_s", "label")} for row in result["sections"]]}
+    if draft.exists() and read_json(draft) != proposal:
+        os.replace(draft, draft.with_name(f"sections.edits-{run_id()}.json"))
+    atomic_json(draft, proposal)
+    return {"estimated": True, "structure": "work/structure.json", "edits_draft": "work/sections.edits.json",
+            "sections": len(result["sections"]), "key": result["key"] and result["key"]["name"]}
 
 
 def import_alignment(root, path):

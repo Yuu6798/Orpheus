@@ -83,6 +83,9 @@ def parser(*, response_json=False, expand_story=True):
     for name in ["analyze", "export-brief", "verify", "resume", "status", "confirm-assets"]:
         sub = commands.add_parser(name)
         sub.add_argument("project", type=Path)
+        if name == "analyze":
+            sub.add_argument("--structure", action="store_true",
+                             help="区切り・調・和音・小節の頭の候補も work/structure.json に書く（推定。analysis.json には入れない。実験的）")
         if name == "resume":
             sub.add_argument("--from", dest="start", choices=["analyze", "separation", "alignment", "render"],
                              help="この工程からやり直す（既定は描画だけ）。separation・alignment は、前に使った設定の外部プログラムを動かす")
@@ -268,7 +271,7 @@ def _pipeline():
 PROJECT_COMMANDS = {
     "init": lambda root, a: _pipeline().initialize(root, a.audio, a.lyrics, a.start, a.duration, a.fps, a.width, a.height),
     "demo": _demo,
-    "analyze": lambda root, a: _pipeline().analyze(root),
+    "analyze": lambda root, a: _pipeline().analyze(root, a.structure),
     "export-brief": lambda root, a: _pipeline().export_brief(root),
     "import-storyboard": lambda root, a: _pipeline().import_storyboard(root, a.file),
     "rebase-storyboard": _rebase_storyboard,

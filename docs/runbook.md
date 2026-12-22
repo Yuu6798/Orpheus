@@ -21,6 +21,10 @@ uv run mv analyze projects/song-a
 初期設定は1920×1080・30fps。`--width`、`--height`、`--fps`で変更可能です。
 時刻の0秒は切り出し音源の先頭です。元曲の開始秒と元ファイルのハッシュは別に残ります。
 analyzeは拍・BPM候補を計算し、RMSをwork/librosa.jsonに保存します。歌詞時刻やサビラベルを推測して確定扱いにはしません。
+`mv analyze PROJECT --structure` を付けると、区切り・区間ごとの音量・調・和音・小節の頭（4 拍子と仮定）の候補を `work/structure.json` に書きます（実験的。合成音だけで確認）。
+
+- どれも推定です。区間の文字（A・B…）は似た区間をまとめただけで、サビなどの意味ではありません。区切りは多めに出るので、`boundary_strength` の小さいものから疑ってください。
+- `analysis.json` の `sections` は空のままです。使うときは、下書き `work/sections.edits.json`（今の歌詞の手直しも入っています）の区間と名前を直し、`mv apply-edits PROJECT work/sections.edits.json` で入れます。入れた区間は確認済みとして扱われます。
 
 ## 2. 歌詞時刻を確認
 
