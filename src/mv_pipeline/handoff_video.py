@@ -140,8 +140,12 @@ def _build(job, job_path, staging: Path, packet_dir: Path):
         inputs.append({"role": item["role"], "file": rel, "label": item.get("label"), "source_name": source.name,
                        "source_sha256": digest, "sha256": sha256(staging / rel), "pixel_sha256": pixel_sha256(staging / rel),
                        "size": list(upright.size), "format": "PNG", "flattened_alpha": has_alpha})
+    settings = dict(job.get("settings") or {})
+    seconds = settings.get("duration_s")
+    if isinstance(seconds, float) and seconds.is_integer():      # 5 と 5.0 は同じ依頼。指紋が変わって、課金済みの結果を捨てないように
+        settings["duration_s"] = int(seconds)
     request = {"schema_version": REQUEST_SCHEMA, "job_name": job_path.name, "prompt": job["prompt"].strip(), "inputs": inputs,
-               "settings": job.get("settings") or {}, "output_format": "MP4"}
+               "settings": settings, "output_format": "MP4"}
     atomic_json(staging / REQUEST_NAME, request)
     handoff_packet.write_local_meta(staging, packet_dir, job_path, None)
     return staging / REQUEST_NAME, request, sha256(staging / REQUEST_NAME)

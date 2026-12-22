@@ -104,6 +104,7 @@ uv run mv handoff unpack PACKET_OR_JOB [--out DIR] [--alpha-threshold 16] [--hol
 ```
 
 - 入力の役割は `start_frame`・`end_frame`（各 1 枚まで）・`reference`。画素だけの PNG に書き直し、透過は灰色の上に重ねて送る。
+- `duration_s` の `5.0` は `5` と同じ依頼として扱う（束には `5` と書く）。端数のある秒は束には残り、受け付けない送信先のアダプタが送る前に断る。
 - 結果は `video-job-result/0.2`。動画の sha256・バイト数に加えて、FFmpeg で読んだ大きさ・fps・コマ数・尺・音の有無（`media`）を残す。
   依頼の設定と違う所は、要約の `differences` に並べる（合否は決めない）。
 - アダプタは `scripts/video_gemini_omni.py`（送信あり。[設定の範囲](video-gemini-omni.md)）と、手元の確認用の `scripts/video_standin.py`

@@ -193,6 +193,88 @@ def test_upload_goes_on_after_transient_failures(cloud, bundle, plan):
         assert server.waits == [7.0]
 
 
+def _positions(monkeypatch, answer, limit=200):
+    """_put を、answer(送った範囲, 本文) の返す位置に替える。止まらなければ limit 回で落とす。"""
+    calls = []
+
+    def put(session, span, body):
+        calls.append(span)
+        assert len(calls) < limit, "止まりません"
+        return answer(span, body)
+
+    monkeypatch.setattr(archive_upload, "_put", put)
+    monkeypatch.setattr(archive_upload, "sleep", lambda _: None)
+    return calls
+
+
+def _send(path, session="s"):
+    archive_upload._send_file(path, path.stat().st_size, session, lambda: "new", lambda _: None, lambda: False, 10)
+
+
+@pytest.mark.parametrize("session", ["s", None])
+def test_upload_stops_when_only_the_position_query_succeeds(tmp_path, monkeypatch, session):
+    (tmp_path / "a").write_bytes(b"x" * 100)
+
+    def answer(span, body):
+        if body:
+            raise archive_upload._Retry
+        return 0
+
+    calls = _positions(monkeypatch, answer)
+    with pytest.raises(PipelineError, match="続けて失敗"):
+        _send(tmp_path / "a", session)
+    assert len([span for span in calls if "*" not in span]) == archive_upload.ATTEMPTS
+
+
+def test_upload_that_keeps_falling_back_stops(tmp_path, monkeypatch):
+    """10 進んでは 0 に戻る返事。前にも届いた所までの進みでは、回数を戻さない。"""
+    (tmp_path / "a").write_bytes(b"x" * 100)
+    calls = _positions(monkeypatch, lambda span, body: 10 if span.startswith("bytes 0-") else 0)
+    with pytest.raises(PipelineError, match="続けて失敗"):
+        _send(tmp_path / "a", None)
+    assert len(calls) == 2 * archive_upload.ATTEMPTS
+
+
+def test_upload_goes_back_to_the_position_drive_reports(tmp_path, monkeypatch):
+    """失敗を挟んでも、進んでいる間は続ける。戻った位置からは送り直す。"""
+    (tmp_path / "a").write_bytes(b"x" * 100)
+    got, seen = [0], []
+
+    def answer(span, body):
+        seen.append(span)
+        if body and seen.count(span) == 1 and len(seen) % 3 == 0:
+            raise archive_upload._Retry
+        if span.startswith("bytes 50-") and "back" not in seen:
+            seen.append("back")
+            got[0] = 20
+            return 20
+        if body:
+            assert int(span[6:].split("-")[0]) == got[0]
+            got[0] += len(body)
+        return None if got[0] == 100 else got[0]
+
+    _positions(monkeypatch, answer)
+    _send(tmp_path / "a", None)
+    assert got == [100] and seen.count("bytes 20-29/100") >= 2
+
+
+def test_download_that_restarts_without_getting_further_stops(tmp_path, monkeypatch):
+    """Range を無視して初めから返し、長く切れる・短く切れるを繰り返す。"""
+    calls = []
+
+    def receive(url, partial, have, size):
+        calls.append(have)
+        assert len(calls) < 200, "止まりません"
+        partial.write_bytes(b"x" * (80 if len(calls) % 2 else 50))
+        raise archive_upload._Retry
+
+    monkeypatch.setattr(archive_upload, "_receive", receive)
+    monkeypatch.setattr(archive_upload, "sleep", lambda _: None)
+    with pytest.raises(PipelineError, match="続けて失敗"):
+        archive_upload._download({"name": "a", "id": "i", "size": "100", "sha256Checksum": "0" * 64}, tmp_path / "a")
+    assert len(calls) == archive_upload.ATTEMPTS
+
+
 def test_a_finished_file_is_not_sent_twice_when_its_session_is_gone(cloud, bundle):
     """最後の返事が届かず、問い合わせのときにはセッションも消えていた。同じ名前のファイルを 2 つ作らない。"""
     server = cloud()
