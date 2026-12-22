@@ -271,6 +271,33 @@ def _spec_copy(spec_path, clips, steps, made, out):
     return beside(spec_path), raw
 
 
+def _programs(report):
+    """検品し直すコマンドに足す引数と、使う人への断り。前の検品が使った外部プログラムの設定から決める。
+
+    切り抜き（--segmenter）は、前景 "program" の設定では無いと検品が始まらないので足す。外へ送る許可（--allow-send）は毎回使う人が決めるので足さない。
+    """
+    used = {item["role"]: item for item in report.get("run", {}).get("inputs", []) if item.get("role") in ("segmenter", "vlm_adapter", "vlm_response")}
+    extra, notes = "", []
+    if "segmenter" in used:
+        path, digest = Path(used["segmenter"]["path"]), used["segmenter"]["sha256"]
+        extra = f' --segmenter "{path}"'
+        if not path.is_file():
+            notes.append(f"切り抜きの設定 {path.name} が、検品した時の場所にありません。--segmenter を今の場所に直す")
+        else:
+            if sha256(path) != digest:
+                notes.append(f"切り抜きの設定 {path.name} が、検品した時から変わっています。中身を確かめてから実行する")
+            try:
+                setting = read_json(path)
+            except (PipelineError, ValueError):
+                setting = None
+            if not isinstance(setting, dict) or setting.get("sends_data") is not False:
+                notes.append(f"切り抜きの設定 {path.name} は、直した動画のコマを外へ送ります。送ってよいときだけ --allow-send を足す（前の許可は引き継がない）")
+    if "vlm_adapter" in used or "vlm_response" in used:
+        notes.append("前の検品は VLM も使いました。このコマンドは VLM を呼ばないので、VLM だけが見つけた出来事は、直っていなくても比較で消えて見える。"
+                     "同じ条件で比べるなら --vlm か --vlm-packet を足す")
+    return extra, notes
+
+
 def _recheck(report, folder, out, spec_copy, outputs, clips):
     """検品し直す設定を、元の設定の隣に書く。コマの数が変わったものは、演出の時刻もずれるので書かない。"""
     config = Path(report["config"])
@@ -288,7 +315,9 @@ def _recheck(report, folder, out, spec_copy, outputs, clips):
             if name in outputs:
                 item.update(id=name, path=_relative(out / outputs[name]["path"], config.parent))
     written = write_new(beside(config), raw)
-    return {"config": written, "next": f'mv inspect check "{written["path"]}" --out "{out / "check"}" --previous-report "{folder / "inspect_report.json"}"'}
+    extra, notes = _programs(report)
+    command = f'mv inspect check "{written["path"]}" --out "{out / "check"}" --previous-report "{folder / "inspect_report.json"}"{extra}'
+    return {"config": written, "next": command, **({"next_notes": notes} if notes else {})}
 
 
 def windows(segments, done, fps, duration):
