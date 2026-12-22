@@ -1,0 +1,161 @@
+"""`mv`・`model3d` の外の入口が、実物の引数・ファイル・宣言と食い違わないこと。"""
+import argparse
+import importlib
+import importlib.util
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+from orpheus_catalog import capability_catalog, catalog_tools, resources
+from orpheus_catalog._capability_catalog_impl import _argument, _walk_parser
+from orpheus_catalog.capability_validation import validate_catalog
+
+ROOT = Path(__file__).resolve().parents[1]
+RECORD = ROOT / "src/orpheus_catalog/tool_parameters.json"
+
+
+class _Captured(Exception):
+    pass
+
+
+def _parser(source, monkeypatch):
+    """入口の main() を動かし、引数を読む直前で構文解析器だけを取り出す。処理は始めない。"""
+    found = []
+
+    def capture(self, *args, **kwargs):
+        found.append(self)
+        raise _Captured
+
+    path = ROOT / source
+    monkeypatch.syspath_prepend(str(ROOT))
+    if "terpsichore" in source:
+        monkeypatch.syspath_prepend(str(ROOT / "tools/terpsichore/src"))
+        module = importlib.import_module("terpsichore.cli")
+    elif source.startswith("tools/preview/"):
+        module = importlib.import_module("tools.preview.__main__")
+    else:
+        monkeypatch.syspath_prepend(str(path.parent))
+        spec = importlib.util.spec_from_file_location("_entry_" + path.stem, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    with monkeypatch.context() as patch:
+        patch.setattr(argparse.ArgumentParser, "parse_args", capture)
+        patch.setattr(argparse.ArgumentParser, "parse_known_args", capture)
+        patch.setattr(sys, "argv", [path.name])
+        with pytest.raises(_Captured):
+            module.main()
+    return found[0]
+
+
+def _arguments(parser):
+    skipped = argparse._HelpAction | argparse._SubParsersAction | argparse._VersionAction
+    return [{**_argument(a), "default": None if isinstance(a.default, Path) else _argument(a)["default"]}
+            for a in parser._actions if not isinstance(a, skipped)]
+
+
+def _actual(monkeypatch):
+    result, parsers = {}, {}
+    for item in catalog_tools.ITEMS:
+        source = item["source"] or "app"
+        if source not in parsers:
+            if source == "app":
+                from mv_pipeline import start
+                with monkeypatch.context() as patch:
+                    held = []
+                    patch.setattr(argparse.ArgumentParser, "parse_args", lambda self, *a, **k: held.append(self) or (_ for _ in ()).throw(_Captured()))
+                    with pytest.raises(_Captured):
+                        start.main([])
+                parsers[source] = held[0]
+            else:
+                parsers[source] = _parser(source, monkeypatch)
+        root = parsers[source]
+        commands = {path[-1]: parser for path, parser, _ in _walk_parser(root)}
+        if not commands:
+            result[item["id"]] = _arguments(root)
+            continue
+        name = item["argv"][-1]
+        assert name in commands, item["id"]
+        result[item["id"]] = _arguments(commands[name])
+        registered = {row["argv"][-1] for row in catalog_tools.ITEMS if (row["source"] or "app") == source}
+        assert registered == set(commands), f"{source} の副命令と登録が違います"
+    return result
+
+
+def test_recorded_arguments_match_the_real_parsers(monkeypatch):
+    pytest.importorskip("cv2")
+    pytest.importorskip("scipy")
+    actual = _actual(monkeypatch)
+    if os.environ.get("ORPHEUS_UPDATE_GOLDEN") == "1":
+        rows = [f"  {json.dumps(key)}: [" + ("\n" + ",\n".join("    " + json.dumps(a, ensure_ascii=False) for a in value) + "\n  "
+                                             if value else "") + "]" for key, value in sorted(actual.items())]
+        RECORD.write_text("{\n" + ",\n".join(rows) + "\n}\n", encoding="utf-8", newline="\n")
+        catalog_tools.recorded_parameters.cache_clear()
+    recorded = catalog_tools.recorded_parameters()
+    assert set(recorded) == set(actual)
+    for key, value in actual.items():
+        assert recorded[key] == value, f"{key} の引数が変わりました。ORPHEUS_UPDATE_GOLDEN=1 で作り直してください"
+
+
+def test_every_entry_file_is_registered_or_explained():
+    """scripts と tools に入口を足して、カタログへ載せ忘れると落ちる。"""
+    entries = {path.relative_to(ROOT).as_posix()
+               for pattern in ("scripts/*.py", "tools/*.py", "tools/gpu_job/*.py", "tools/preview/*.py")
+               for path in ROOT.glob(pattern)
+               if re.search(r'^if __name__ == ["\']__main__["\']', path.read_text(encoding="utf-8"), re.M)
+               or path.parent == ROOT / "tools"}
+    registered = {item["source"] for item in catalog_tools.ITEMS if item["source"]}
+    explained = set(catalog_tools.NOT_ENTRYPOINTS)
+    assert entries - registered - explained == set()
+    assert not registered & explained and all((ROOT / path).is_file() for path in registered | explained)
+
+
+def test_declared_console_scripts_are_all_in_the_catalog():
+    import tomllib
+    scripts = set(tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["scripts"])
+    catalog = capability_catalog.build_catalog(runtime=False)
+    names = {item["entrypoint"]["argv"][0] for item in catalog["capabilities"]}
+    assert scripts - names == {"orpheus-mv"}, "orpheus-mv は mv と同じ入口"
+
+
+def test_orpheus_lists_its_own_commands_and_declares_every_effect():
+    from orpheus_catalog.capabilities_cli import parser
+    commands = {".".join(path) for path, _, _ in _walk_parser(parser())}
+    assert commands == set(catalog_tools.ORPHEUS_RUNTIME)
+    items = {item["id"]: item for item in capability_catalog.build_catalog(runtime=False)["capabilities"]}
+    assert {id.removeprefix("orpheus.") for id in items if id.startswith("orpheus.")} == commands
+    assert "query" in items["orpheus.search"]["inputs"]
+
+
+def test_programs_that_send_data_say_so():
+    items = {item["id"]: item for item in capability_catalog.build_catalog(runtime=False)["capabilities"]}
+    for item in catalog_tools.ITEMS:
+        if item["source"] is None:
+            continue
+        text = (ROOT / item["source"]).read_text(encoding="utf-8")
+        sends = bool(re.search(r"urllib\.request|http\.client|import anthropic", text))
+        mode = items[item["id"]]["requires"]["network"]["mode"]
+        if sends:
+            assert mode in ("always", "opt-in"), item["id"]
+            has_gate = "--allow-send" in {o for a in catalog_tools.recorded_parameters()[item["id"]] for o in a["options"]}
+            assert (mode == "opt-in") == has_gate, item["id"]
+        else:
+            assert mode in ("never", "environment-dependent"), item["id"]
+
+
+def test_source_only_entries_are_not_offered_by_a_wheel(monkeypatch):
+    monkeypatch.setattr(resources, "SOURCE_TREE", False)
+    components, items = catalog_tools.capabilities()
+    ids = {item["id"] for item in items}
+    assert {"orpheus.search", "app.start"} <= ids and not any(id.startswith(("script.", "tool.", "terpsichore.")) for id in ids)
+    assert components["script"]["state"] == "missing" and components["orpheus"]["state"] == "available"
+
+
+def test_a_new_script_without_an_assessment_fails_validation(monkeypatch):
+    extra = catalog_tools._script("example", "例", "docs/adapters.md")
+    monkeypatch.setattr(catalog_tools, "ITEMS", [*catalog_tools.ITEMS, extra])
+    errors = validate_catalog(capability_catalog.build_catalog(runtime=False))["errors"]
+    assert {"code": "UNASSESSED_CAPABILITY", "id": "script.example", "maturity": "experimental"} in errors

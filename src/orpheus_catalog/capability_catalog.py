@@ -11,7 +11,7 @@ from collections import Counter
 from typing import Any
 
 from . import _capability_catalog_impl as _impl
-from . import resources
+from . import catalog_tools, resources
 from .capability_workflows import WORKFLOWS
 from .evaluations import EvaluationError, apply_evaluations
 from .maturity import MaturityAssessmentError, apply_assessments
@@ -298,12 +298,15 @@ def build_catalog(*, runtime: bool = True) -> dict[str, Any]:
     mv_component, capabilities = _mv_capabilities()
     model3d_component, model3d = _model3d_capabilities()
     capabilities.extend(model3d)
-    components = {"mv": mv_component, "model3d": model3d_component}
+    tool_components, tools = catalog_tools.capabilities()
+    capabilities.extend(tools)
+    components = {"mv": mv_component, "model3d": model3d_component, **tool_components}
     by_id = {item["id"]: item for item in capabilities}
     for workflow in WORKFLOWS:
         for step in workflow["steps"]:
             if step["capability"] not in by_id:
-                component_name = "model3d" if step["capability"].startswith("model3d.") else "mv"
+                prefix = step["capability"].split(".", 1)[0]
+                component_name = prefix if prefix in components else "mv"
                 item = _placeholder(step["capability"], component_name, components[component_name])
                 capabilities.append(item)
                 by_id[item["id"]] = item

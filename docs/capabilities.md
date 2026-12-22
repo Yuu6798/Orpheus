@@ -156,6 +156,24 @@ MV の選択 FFmpeg が同梱版以外なら、`doctor` は同梱版の版も確
 
 `missing` はカタログ全体の破損ではありません。`broken` は利用不能を隠さず、`orpheus validate`を不合格にします。登録表を読めたのにworkflowが参照する能力が存在しない場合も不合格です。
 
+## `mv` と `model3d` の外の入口
+
+次の入口も、同じ `search`・`show`・`docs` で引けます。成熟度の査定と副作用の宣言は、ほかの項目と同じく必須です。
+
+| 識別子 | 入口 | 使える場所 |
+|---|---|---|
+| `orpheus.*` | `orpheus` 自身の命令 | 配布版・ソース一式 |
+| `app.start` | `orpheus-start`（[起動画面](song.md#画面から始める)） | 配布版・ソース一式 |
+| `script.*` | `python scripts/…`（[同期・分離](adapters.md)、[画像](handoff.md)、[動画](video-gemini-omni.md)、[検品](inspect.md)のアダプタと代役） | ソース一式だけ |
+| `tool.gpu_job.*` | `python tools/gpu_job/run.py …`（[GPU に渡す前の予行](recipes/gpu-rehearsal.md)） | ソース一式だけ |
+| `tool.preview`・`tool.check_golden`・`tool.compare_sequences` | 配布と開発の道具 | ソース一式だけ |
+| `terpsichore.*` | 別の Python 環境で動く [Terpsichore](terpsichore.md) の命令 | ソース一式だけ |
+
+- 体験版の ZIP は `uv run --no-sync python -m tools.preview --out trial.zip --font FONT.ttf` で作り、`python -m tools.preview --verify trial.zip` で中身を照合する。`--windows` は Git の履歴から配布物を組み立てるので、部品が手元に無いと uv が取得し得る。
+- ソース一式だけの入口は、配布版では `components` に `missing` と出し、候補に出さない。
+- 引数は手で書かず、実際の構文解析器から `src/orpheus_catalog/tool_parameters.json` へ写す。カタログを読むときに scripts や別環境の道具は import しない。
+- 送信するアダプタの `network` は、`--allow-send` を自分で確かめるものが `opt-in`、`--dry-run` 以外は送るものが `always`。後者は `mv handoff run`・`mv inspect check` が送信の許可を確かめてから呼ぶ。
+
 ## 通信と外部プロセス
 
 `requires.network` と `requires.external_process` は、**カタログを読むときではなく、その能力を実行したとき**の副作用を表します。
@@ -305,6 +323,7 @@ uv run orpheus evaluations --target workflow.one_image
 - `mv`の用途語・資料・成熟度・実行効果は `src/orpheus_catalog/capability_catalog.py` の `MV_OVERRIDES`と`MV_RUNTIME`で補う。まとまりの中の1つの命令だけに足す用途語と資料（レシピなど）は`MV_COMMAND_OVERRIDES`に置く。引数仕様は既存parserを正典とする。
 - よく頼まれる目的の最短の手順は `docs/recipes/` に置き（4,000字程度まで）、対応するworkflowと命令の`docs`から指す。`AGENTS.md`の最初の項目が、docsの全体より先にレシピを読むよう案内する。
 - 実制作に基づく成熟度の見直しは `src/orpheus_catalog/maturity_assessments.json` に完全な能力IDで記録し、`docs/maturity.md` の一覧も更新する。グループの既定値より個別の見直しを優先する。実装の挙動が変わったときは根拠の適用範囲も見直す。
+- `scripts/`・`tools/`・Terpsichore・起動画面は `src/orpheus_catalog/catalog_tools.py` の `ITEMS` に 1 行ずつ足す。単独で使わない部品は `NOT_ENTRYPOINTS` に理由を書く。引数は `ORPHEUS_UPDATE_GOLDEN=1` を付けて `tests/test_catalog_tools.py` を流すと写し直せる。登録漏れ・引数の違い・送信の宣言漏れは、同じテストで落ちる。
 - `model3d`の操作は登録表から自動収集される。検索語を補う必要がある重要操作だけ `MODEL3D_OVERRIDES` に別名と説明を置く。
 - 操作は `model3d.ops.register(..., capability={...})` で任意の検索語、資料、必要ツール、parameter schema、通信・外部プロセスのmodeを公開できる。仕様が無い間は `undocumented` のままにする。
 - 道具の効果を測ったら `src/orpheus_catalog/evaluations.json` に記録し、[効果の記録](evaluations.md) の表にも 1 行足す。

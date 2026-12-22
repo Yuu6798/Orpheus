@@ -1,0 +1,192 @@
+"""`mv` と `model3d` の外にある入口（orpheus・起動画面・scripts・tools・Terpsichore）の登録。
+
+1 項目 = `ITEMS` の 1 つの `_item(...)`。新しい入口は、近いものの隣へ差し込む。
+引数は手で書かず、`tool_parameters.json` に実際の構文解析器から写す
+（`ORPHEUS_UPDATE_GOLDEN=1` で `tests/test_catalog_tools.py` を流すと作り直す）。
+カタログを読むときに scripts や tools を import しない。
+"""
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+from importlib.resources import files
+from typing import Any
+
+from . import resources
+from ._capability_catalog_impl import (
+    TOOL_RESOLUTION,
+    _argument,
+    _component_failure,
+    _requirements,
+    _schema,
+    _walk_parser,
+)
+
+TOOL_RESOLUTION.update({
+    "separate-python": {"resolution": "separate-environment", "required_on_path": None},
+    "git": {"resolution": "path", "required_on_path": True},
+    "uv": {"resolution": "path", "required_on_path": True},
+})
+_KEY_NOTE = "GEMINI_API_KEY を環境変数から読み、Google の API へ送る。"
+_TERPSICHORE = ["uv", "run", "--no-sync", "--project", "tools/terpsichore", "terpsichore"]
+
+# 入口に見えるが、単独では使わないファイル。理由を書かずに外さない
+NOT_ENTRYPOINTS = {
+    "tools/measure_dance_reference.py": "check_golden.py が、固定版の写しの中で呼ぶ部品",
+    "tools/preview/prepare.py": "体験版の ZIP に入り、展開先の起動ファイルが呼ぶ部品",
+}
+
+
+def _item(id: str, argv: list[str], summary: str, docs: str, *, domain: str, aliases=(), tags=(), outputs=(),
+          network="never", network_note=None, external="never", external_note=None, tools=(), extras=(),
+          source: str | None = None) -> dict[str, Any]:
+    return {"id": id, "argv": argv, "summary": summary, "docs": docs, "domain": domain, "aliases": list(aliases),
+            "tags": list(tags), "outputs": list(outputs), "source": source,
+            "requires": _requirements(extras, tools, network=network, network_note=network_note,
+                                      external_process=external, external_process_note=external_note)}
+
+
+def _script(name: str, summary: str, docs: str, *command: str, **options) -> dict[str, Any]:
+    path = f"scripts/{name}.py"
+    return _item(".".join(["script", name, *command]), ["python", path, *command], summary, docs, source=path,
+                 domain="integration", **options)
+
+
+def _terpsichore(command: str, summary: str, **options) -> dict[str, Any]:
+    options.setdefault("tools", [])
+    options["tools"] = ["separate-python", *options["tools"]]
+    return _item(f"terpsichore.{command}", [*_TERPSICHORE, command], summary, "docs/terpsichore.md", domain="dance",
+                 source="tools/terpsichore/src/terpsichore/cli.py", **options)
+
+
+ITEMS: list[dict[str, Any]] = [
+    _item("app.start", ["orpheus-start"], "音源・歌詞・画像を画面で選んで歌詞付き動画を作る起動画面を開きます。--check は画面を出さずに環境だけを確かめます。",
+          "docs/song.md", domain="2d", aliases=["起動画面を開く"], extras=["fx"], external="always", tools=["ffmpeg"],
+          external_note="動画の書き出しに FFmpeg、結果の確認に既定のブラウザーを使う。--check でも FFmpeg の対応を調べる"),
+
+    _script("demucs_separate", "導入済みの Demucs でボーカルを取り出し、mv run-adapter の分離結果として渡します。", "docs/adapters.md",
+            aliases=["Demucs でボーカル分離"], outputs=["vocals.wav"], network="environment-dependent",
+            network_note="重みが手元に無いと、Demucs が取得し得る", external="always", tools=["separate-python"],
+            external_note="Demucs を入れた別の Python で動かす"),
+    _script("qwen_align", "手元に置いた Qwen の強制整列モデルで歌詞の時刻を推定し、共通形式へ書き出します。", "docs/adapters.md",
+            aliases=["Qwen 強制整列"], outputs=["alignment JSON"], tools=["separate-python"]),
+    _script("suno_align", "保存済みの Suno の歌詞アラインメントを共通形式へ直します。語を行へ一意に決められない所は unknown にします。",
+            "docs/adapters.md", aliases=["Suno アラインメント変換"], outputs=["alignment JSON", "語ごとの秒"]),
+    _script("image_gemini", "画像編集の依頼の束を Gemini の画像モデルへ送り、結果を束に保存します。mv handoff run から呼びます。",
+            "docs/handoff.md", aliases=["Gemini 画像アダプタ"], outputs=["image-job-result/0.1", "PNG"], network="always",
+            network_note=_KEY_NOTE + "--dry-run だけは送らない。送信の許可は、呼び出し元の mv handoff run が --allow-send で確かめる"),
+    _script("image_gemini_batch", "複数の依頼の束を Gemini の Batch API へまとめて投入します。", "docs/handoff.md", "submit",
+            aliases=["画像のバッチ投入"], outputs=["image-batch-state/0.1"], network="opt-in",
+            network_note=_KEY_NOTE + "--allow-send が無ければ送らない"),
+    _script("image_gemini_batch", "投入した画像バッチの進み具合を調べます。", "docs/handoff.md", "status", network="always",
+            network_note=_KEY_NOTE + "読み取りだけ"),
+    _script("image_gemini_batch", "終わった画像バッチの結果を、それぞれの束へ書き戻します。", "docs/handoff.md", "collect",
+            outputs=["image-job-result/0.1", "PNG"], network="always", network_note=_KEY_NOTE + "結果の取得だけ"),
+    _script("image_gemini_batch", "動いている画像バッチを取り消します。", "docs/handoff.md", "cancel", network="opt-in",
+            network_note=_KEY_NOTE + "--allow-send が無ければ送らない"),
+    _script("image_standin", "画像を送らずに、依頼の束へ合成の結果を返す代役です。受け渡しの確認に使います。", "docs/handoff.md",
+            aliases=["画像アダプタの代役"], outputs=["image-job-result/0.1", "PNG"]),
+    _script("video_gemini_omni", "始点画像と指示文を Gemini の動画モデルへ送り、短い動画を保存します。", "docs/video-gemini-omni.md",
+            aliases=["Gemini 動画生成アダプタ"], outputs=["MP4", "video-job-result/0.1"], network="opt-in",
+            network_note=_KEY_NOTE + "--allow-send が無ければ送らない"),
+    _script("vlm_claude", "検品の依頼にあるコマと設定画を Claude へ送り、指摘を推定として返します。mv inspect check --vlm から呼びます。",
+            "docs/inspect.md", aliases=["Claude の検品アダプタ"], outputs=["inspect-vlm-response/0.1"], tools=["separate-python"],
+            network="always", network_note="Anthropic の API へ画像を送る。--dry-run だけは送らない。送信の許可は、呼び出し元の --allow-send で確かめる"),
+    _script("vlm_standin", "画像を見ずに、指定した指摘だけを返す検品の代役です。受け渡しの確認に使います。", "docs/inspect.md",
+            aliases=["検品アダプタの代役"], outputs=["inspect-vlm-response/0.1"]),
+
+    *[_item(f"tool.gpu_job.{command}", ["python", "tools/gpu_job/run.py", command], summary, "docs/recipes/gpu-rehearsal.md",
+            domain="integration", source="tools/gpu_job/run.py", **options) for command, summary, options in (
+        ("pack", "指定したファイルだけを、GPU へ渡す前の予行用のフォルダーに写します。", {"outputs": ["local-rehearsal/0.1"]}),
+        ("simulate", "確認した指紋を渡し、GPU もネットワークも使わずに実行の流れを模します。", {}),
+        ("status", "予行の状態と記録を照合して表示します。", {}),
+        ("stop", "予行に停止の印を付けます。", {}),
+        ("collect", "予行の結果を、照合してから新しいフォルダーへ回収します。", {"outputs": ["receipt.json"]}))],
+    _item("tool.preview", ["python", "-m", "tools.preview"], "公開用の合成見本だけを使う体験版の ZIP を作る、または照合します。",
+          "docs/capabilities.md", domain="development", source="tools/preview/__main__.py", aliases=["体験版の ZIP を作る"],
+          outputs=["ZIP"], extras=["fx"], tools=["ffmpeg", "uv", "git"], network="environment-dependent",
+          network_note="--windows は配布物を作り直す。組み立て用のパッケージが手元に無いと uv が取得し得る", external="opt-in",
+          external_note="ZIP を作るときに使う。--verify だけなら起動しない"),
+    _item("tool.check_golden", ["python", "tools/check_golden.py"], "この PC で基準の版と今の版を描き、出力と全コマを照合します。",
+          "docs/setup.md", domain="development", source="tools/check_golden.py", aliases=["基準の版と描画を照合"],
+          tools=["git", "uv", "ffmpeg"], external="always", external_note="基準の版を別の環境で動かす",
+          network="environment-dependent", network_note="基準の版の依存が手元に無いと uv が取得し得る"),
+    _item("tool.compare_sequences", ["python", "tools/compare_sequences.py"], "過去の 2 つの版で、合成例の透過連番の時間と出力を比べます。",
+          "docs/evaluations.md", domain="development", source="tools/compare_sequences.py", tools=["git"], external="always",
+          external_note="版ごとに別の Python を起動する"),
+
+    _terpsichore("demo", "素材なしで振付と、試写用の model3d レシピを作ります。", outputs=["job.json", "recipe.json", "take"]),
+    _terpsichore("run", "ジョブの設定から動きを計算し、BVH と確認ページを書き出します。", outputs=["motion.npz", "motion.bvh", "review.html"]),
+    _terpsichore("observe", "手元の動画とモデル、または検出済みの配列から、関節の観測点をまとめます。", outputs=["observations.json"],
+                 external="opt-in", tools=["ffmpeg"], external_note="動画を渡したときだけ復号に使う"),
+    _terpsichore("match", "参照の区間から動きを復元し、同じ時刻の投影・関節角・動作の時刻を照合します。", outputs=["match.json"],
+                 external="opt-in", tools=["ffmpeg"], external_note="動画を渡したときと --movie のときに使う"),
+    _terpsichore("verify", "書き出した動きのハッシュ・関節・BVH を検査します。"),
+    _terpsichore("handoff", "描画に使った両腕と衣装を全コマで調べ、交差が無ければ動画を複製します。", outputs=["MP4"], external="always",
+                 tools=["ffmpeg"], external_note="渡された動画を復号して照合する"),
+    _terpsichore("replay", "入力を照合して計算し直し、前の結果と比べます。"),
+    _terpsichore("freeze", "照合の済んだ設定と入力を、持ち運べるフォルダーに固定します。"),
+    _terpsichore("blender", "計算した骨格を Blender に焼き込み、保存後に全コマを読み戻します。", outputs=["blend"], external="always",
+                 tools=["blender"], external_note="--executable で渡した Blender を裏で起動する"),
+    _terpsichore("recipe", "model3d が別プロセスで呼ぶ工程表を作ります。", outputs=["recipe.json"]),
+]
+
+# orpheus 自身。引数と説明は構文解析器から読み、副作用だけをここで宣言する
+_READS = {"external": "environment-dependent",
+          "external_note": "実行前提を付けるとき、FFmpeg・Node の版と端末内の接続だけを調べる"}
+ORPHEUS_RUNTIME: dict[str, dict[str, Any]] = {
+    "capabilities": _READS, "search": _READS, "show": _READS, "workflows": _READS, "validate": _READS,
+    "schema": {}, "docs": {}, "evaluations": {},
+    "doctor": {"external": "always", "external_note": "FFmpeg・Node・ブラウザー・指定した Blender の版を調べる。取得や描画はしない"},
+}
+
+
+@lru_cache(maxsize=1)
+def recorded_parameters() -> dict[str, list[dict[str, Any]]]:
+    return json.loads(files("orpheus_catalog").joinpath("tool_parameters.json").read_text(encoding="utf-8"))
+
+
+def _capability(item: dict[str, Any], arguments: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"id": item["id"], "kind": "command", "domain": item["domain"], "maturity": "experimental",
+            "summary": item["summary"], "aliases": list(item["aliases"]), "tags": list(item["tags"]),
+            "entrypoint": {"argv": list(item["argv"]), "docs": item["docs"]},
+            "inputs": [a["name"] for a in arguments if a["required"]], "outputs": list(item["outputs"]),
+            "parameters": {"status": "cli", "schema": _schema(arguments), "arguments": arguments},
+            "requires": item["requires"], "availability": {"available": True, "reason": None}}
+
+
+def _orpheus() -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    component: dict[str, Any] = {"available": False, "state": "missing", "reason": None, "commands": 0}
+    try:
+        from .capabilities_cli import parser
+        root = parser()
+    except Exception as error:
+        state, reason = _component_failure(error, {"orpheus_catalog"})
+        component.update(state=state, reason=reason)
+        return component, []
+    result = []
+    for path, command, help_text in _walk_parser(root):
+        name = ".".join(path)
+        runtime = ORPHEUS_RUNTIME.get(name, {"network": "unknown", "external": "unknown"})
+        item = _item(f"orpheus.{name}", ["orpheus", *path], command.description or help_text or f"orpheus {' '.join(path)}",
+                     "docs/capabilities.md", domain="catalog", tags=path, **runtime)
+        arguments = [_argument(action) for action in command._actions if action.dest != "help"]
+        result.append(_capability(item, arguments))
+    component.update(available=True, state="available", commands=len(result))
+    return component, result
+
+
+def capabilities() -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    """部品ごとの状態と項目。ソース一式だけにある入口は、配布版では「未導入」とする。"""
+    component, result = _orpheus()
+    components = {"orpheus": component}
+    recorded = recorded_parameters()
+    for item in ITEMS:
+        name = item["id"].split(".", 1)[0]
+        state = components.setdefault(name, {"available": True, "state": "available", "reason": None, "commands": 0})
+        if item["source"] is not None and not resources.SOURCE_TREE:
+            state.update(available=False, state="missing", reason="ソース一式だけにある入口です")
+            continue
+        state["commands"] += 1
+        result.append(_capability(item, recorded.get(item["id"], [])))
+    return components, result
