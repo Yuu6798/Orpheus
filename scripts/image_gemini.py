@@ -392,7 +392,7 @@ def run_request(
         except ValueError as error:
             return _finish("failed", reason=f"ポーリング返答の JSON を読めません: {error}。{resume}", interaction_id=inter_id, raw_saved=True)
     if ticket:
-        budget.settle(ticket, "done", _extract_usage(inter))
+        budget.finish(ticket, _extract_usage(inter))
 
     inter_status = str(inter.get("status") or "").lower()
     usage = _extract_usage(inter)

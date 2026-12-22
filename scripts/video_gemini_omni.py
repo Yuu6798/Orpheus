@@ -406,6 +406,8 @@ class _Job:
             self.sleep(pause)
             pause = min(30.0, pause * 1.5)
             response = self._keep(self._get(f"{API_BASE}/interactions/{urllib.parse.quote(str(self.interaction_id), safe='')}"))
+        if self.ticket:
+            self.budget.finish(self.ticket, self.usage if isinstance(self.usage, dict) else None)
         return response
 
     def fetch(self, response: dict[str, Any]) -> bytes:
