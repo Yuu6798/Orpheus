@@ -313,7 +313,7 @@ def _call(method: str, url: str, key: str, *, stop_event=None, sleep_fn=time.sle
     if status != 200:
         text = body.decode("utf-8", errors="replace")
         raise _RequestFailure(f"HTTP {status}: {text[:500]}", fatal=is_fatal_quota_or_billing_error(status, text),
-                              uncertain=method == "POST" and status >= 500 and status != 503)
+                              uncertain=method == "POST" and not ext.refused(status))
     return body
 
 
@@ -325,16 +325,19 @@ class _Job:
         self.key, self.note, self.raw_path, self.sha, self.budget = key, note, raw_path, request_sha256, budget
         self.poll_timeout_s, self.wait, self.sleep = poll_timeout_s, wait, sleep_fn
         self.options = dict(timeout_s=timeout_s, retries=retries, opener=opener, sleep_fn=sleep_fn, stop_event=stop_event)
+        self.ticket: str | None = None
         self.usage: Any = None
         self.interaction_id: str | None = None
 
     def _get(self, url: str) -> bytes:
         return _call("GET", url, self.key, headers={"Api-Revision": gc.API_REVISION}, **self.options)
 
-    def submit(self, payload: dict[str, Any], seconds: float) -> dict[str, Any]:
-        ticket = self.budget.reserve(tool=TOOL_NAME, model=payload["model"], request_sha256=self.sha, seconds=seconds)
+    def submit(self, payload: dict[str, Any], seconds: float, discard_note: bool) -> dict[str, Any]:
+        ticket = self.ticket = self.budget.reserve(tool=TOOL_NAME, model=payload["model"], request_sha256=self.sha, seconds=seconds)
         try:
-            self.note.begin(self.sha, ledger_ticket=ticket)
+            if discard_note:                     # 上限で送らないときは、前の控えを残す
+                self.note.clear()
+            self.note.begin(self.sha, **self.budget.note_fields(ticket))
         except OSError:
             self.budget.settle(ticket, "refused")
             raise
@@ -368,17 +371,22 @@ class _Job:
         if isinstance(ident, str) and ident:
             self.interaction_id = ident
             self.note.accepted(interaction_id=ident)
-        ticket = (self.note.load() or {}).get("ledger_ticket")
-        if ticket and isinstance(self.usage, dict):
-            self.budget.settle(ticket, "done", self.usage)
+        if self.ticket and isinstance(self.usage, dict):
+            self.budget.settle(self.ticket, "done", self.usage)
         return response
 
     def resume(self, note: dict[str, Any]) -> dict[str, Any]:
         """受け付け済みの依頼の続き。手元に全文があればそれを、無ければ受け付け番号で読む。"""
+        self.budget.require(note.get("ledger_ticket"))
+        self.ticket = note.get("ledger_ticket")
         if self.raw_path.is_file():
             raw = self.raw_path.read_bytes()
             if hashlib.sha256(raw).hexdigest() == note.get("raw_sha256"):
-                return self._parse(raw)
+                try:
+                    return self._parse(raw)
+                except ValueError:                       # 壊れた返答。受け付け番号があれば読み直す
+                    if not note.get("interaction_id"):
+                        raise
         if note.get("interaction_id"):
             self.interaction_id = note["interaction_id"]
             return {"id": self.interaction_id, "status": "in_progress"}
@@ -462,10 +470,12 @@ def run_one(
     opener: Callable[..., Any] | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
     stop_event: threading.Event | None = None,
+    save_result: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """1 本の動画生成を実行し、video-job-result/0.1 辞書を返す（既にある動画は見ない。照合は run_checked）。
 
-    途中の控えがあれば、受け付け済みの依頼は続きから、受付不明の依頼は送らずに止まる。discard_note で控えを捨てて送る。"""
+    途中の控えがあれば、受け付け済みの依頼は続きから、受付不明の依頼は送らずに止まる。discard_note で控えを捨てて送る。
+    控えは、動画と結果（save_result。既定は <out>.result.json）を書き終えてから消す。"""
     payload, input_meta = build_payload(
         prompt=prompt, image_path=image_path, end_image_path=end_image_path, reference_paths=reference_paths, model=model,
         duration=duration, resolution=resolution, aspect_ratio=aspect_ratio, delivery=delivery, store=store,
@@ -494,9 +504,7 @@ def run_one(
 
     raw_path = raw_path or out_mp4.with_suffix(".response_raw.json")
     note = ext.JobNote(note_path or out_mp4.with_suffix(".job.json"))
-    if discard_note:
-        note.clear()
-    before = note.load()
+    before = None if discard_note else note.load()
     if before and (before["request_sha256"] != request_sha or before["state"] != "accepted"):
         why = "別の依頼の送信が途中です" if before["request_sha256"] != request_sha else "前回の送信が受け付けられたか不明です"
         res.update(status="uncertain", error=f"{why}（{before['at']}、控え {note.path.name}）。二重の課金を避けて送りません。"
@@ -504,26 +512,26 @@ def run_one(
         return res
 
     t0 = time.monotonic()
+    closed, kept = False, None               # 結末が分かって控えが要らないか、成功した応答の構造控え
     job = _Job(key=key, note=note, raw_path=raw_path, request_sha256=request_sha, budget=budget or ext.Budget(),
                poll_timeout_s=poll_timeout_s, wait=wait, timeout_s=timeout_s, retries=retries,
                opener=opener or _default_open, sleep_fn=sleep_fn, stop_event=stop_event)
     try:
-        response = job.resume(before) if before else job.submit(payload, float(payload["response_format"]["duration"][:-1]))
+        response = job.resume(before) if before else job.submit(payload, float(payload["response_format"]["duration"][:-1]), discard_note)
         response = job.finish(response)
         api_status = str(response.get("status", "")).lower()
         if api_status in BLOCKED_STATUSES:
             res.update(status="blocked", error=f"API status={api_status}")
-            note.clear()
+            closed = True
         elif api_status in {"failed", "cancelled", "incomplete", "requires_action"}:
-            note.clear()
+            closed = True
             detail = json.dumps(response.get("errors") or response.get("error") or api_status, ensure_ascii=False)
             raise _RequestFailure(f"API status={api_status}: {detail[:400]}", fatal=is_fatal_quota_or_billing_error(429, detail))
         else:
             mp4_bytes = job.fetch(response)
             previous = _archive_previous(out_mp4)
             ext.write_atomic(out_mp4, mp4_bytes)
-            ext.write_json(raw_path, _strip_large_base64(response))
-            note.clear()
+            closed, kept = True, _strip_large_base64(response)
             res.update(status="ok", output_name=out_mp4.name, sha256=hashlib.sha256(mp4_bytes).hexdigest(), bytes=len(mp4_bytes))
             if previous:
                 res["archived_previous"] = previous
@@ -544,15 +552,22 @@ def run_one(
         if exc.uncertain:
             res["uncertain"] = True
     except (OSError, ValueError) as exc:
-        if isinstance(exc, _Finished):
-            note.clear()
+        closed = isinstance(exc, _Finished)
         res["error"] = f"{type(exc).__name__}: {exc}".replace(key, "<redacted>")
 
     res["usage"] = job.usage
     res["interaction_id"] = job.interaction_id
     res["elapsed_s"] = round(time.monotonic() - t0, 3)
-    if res["status"] == "ok" or not out_mp4.exists():     # 作り直しに失敗しても、残っている前の動画の記録は消さない
+    if res["status"] == "failed" and not closed and (note.load() or {}).get("state") == "accepted":
+        res["error"] += "（受け付け済み。もう一度実行すると、送り直さずに続きを取ります。作り直すなら --force）"
+    if save_result is not None:
+        save_result(res)
+    elif res["status"] == "ok" or not out_mp4.exists():     # 作り直しに失敗しても、残っている前の動画の記録は消さない
         ext.write_json(out_mp4.with_suffix(".result.json"), res)
+    if closed:
+        note.clear()
+    if kept is not None:
+        ext.write_json(raw_path, kept)
     return res
 
 
@@ -673,22 +688,25 @@ def run_packet(request_path: Path, result_path: Path, out_dir: Path, **options) 
         files[item["role"]].append((packet / item["file"]).resolve())
     settings = request.get("settings") or {}
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    def save(res):
+        good = res["status"] == "ok"
+        ext.write_json(result_path, {
+            "schema_version": PACKET_RESULT_SCHEMA, "request_sha256": hashlib.sha256(raw).hexdigest(),
+            "status": res["status"] if res["status"] in ("ok", "blocked") else "failed", "reason": res.get("error"),
+            "tool": {"name": TOOL_NAME, "version": "0.2", "model": res["model"]},
+            "outputs": [{"file": (out_dir / "out_00.mp4").resolve().relative_to(packet).as_posix(), "sha256": res["sha256"],
+                         "bytes": res["bytes"]}] if good else [],
+            "usage": res.get("usage"), "elapsed_s": res.get("elapsed_s"), "interaction_id": res.get("interaction_id"),
+        })
+
     res = run_one(
         out_mp4=out_dir / "out_00.mp4", prompt=request["prompt"], image_path=next(iter(files["start_frame"]), None),
         end_image_path=next(iter(files["end_frame"]), None), reference_paths=files["reference"],
         duration=f"{settings.get('duration_s', int(DEFAULT_DURATION[:-1]))}s", resolution=settings.get("resolution", DEFAULT_RESOLUTION),
         aspect_ratio=settings.get("aspect_ratio", DEFAULT_ASPECT_RATIO), allow_send=True,
-        note_path=packet / "pending.json", raw_path=packet / "response_raw.json", **options)
-    (out_dir / "out_00.result.json").unlink(missing_ok=True)       # 束の結果は result.json だけに置く
-    good = res["status"] == "ok"
-    ext.write_json(result_path, {
-        "schema_version": PACKET_RESULT_SCHEMA, "request_sha256": hashlib.sha256(raw).hexdigest(),
-        "status": res["status"] if res["status"] in ("ok", "blocked") else "failed", "reason": res.get("error"),
-        "tool": {"name": TOOL_NAME, "version": "0.2", "model": res["model"]},
-        "outputs": [{"file": (out_dir / "out_00.mp4").resolve().relative_to(packet).as_posix(), "sha256": res["sha256"],
-                     "bytes": res["bytes"]}] if good else [],
-        "usage": res.get("usage"), "elapsed_s": res.get("elapsed_s"), "interaction_id": res.get("interaction_id"),
-    })
+        note_path=packet / "pending.json", raw_path=packet / "response_raw.json", save_result=save, **options)
+    save(res)                      # 上限と受付不明で送らなかったときの理由もここで残す
     return res
 
 

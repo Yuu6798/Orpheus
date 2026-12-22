@@ -421,6 +421,107 @@ def test_uncertain_submission_reserves_state_but_confirmed_refusal_can_retry(tmp
         mod.submit_batch([packet], state, "mock-key", opener=refused)
 
 
+def _created(name="batches/one"):
+    return _FakeResponse(200, json.dumps({"name": name, "metadata": {"state": "JOB_STATE_PENDING"}}).encode())
+
+
+def _succeeded(count, usage=True):
+    data = base64.b64encode(_png_bytes(8, 8)).decode("ascii")
+    row = {"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": data}}]}}],
+           **({"usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 40, "totalTokenCount": 50}} if usage else {})}
+    return _FakeResponse(200, json.dumps({"name": "batches/one", "done": True, "metadata": {"state": "JOB_STATE_SUCCEEDED"}, "response": {
+        "inlinedResponses": [{"metadata": {"key": f"item_{n:03d}"}, "response": row} for n in range(count)]}}).encode())
+
+
+def test_cost_limit_holds_before_the_usage_is_known(tmp_path):
+    mod = _load_batch_mod()
+    packets = [_make_packet(tmp_path, f"p{n}")[0] for n in range(5)]
+    prices = {"models": {mod.DEFAULT_MODEL: {"per_million_output_tokens": 1000}}}
+    posts = []
+
+    def submit(n, **limits):
+        with mod.ext.Budget(tmp_path / "ledger.sqlite", prices=prices, **limits) as budget:
+            return mod.submit_batch([packets[n]], tmp_path / f"s{n}.json", "KEY", budget=budget,
+                                    opener=lambda req, timeout: (posts.append(n), _created(f"batches/b{n}"))[1])
+
+    submit(0, max_cost=1)
+    for n in range(1, 5):
+        with pytest.raises(mod.ext.BudgetExceeded, match="--tokens-per-call"):
+            submit(n, max_cost=1)
+        assert not (tmp_path / f"s{n}.json").exists() and not (packets[n] / mod.NOTE_NAME).exists()
+    submit(1, max_cost=1, tokens_per_call=400)
+    with pytest.raises(mod.ext.BudgetExceeded, match="--max-cost 1 "):
+        submit(2, max_cost=1, tokens_per_call=400)
+    assert posts == [0, 1]
+
+
+def test_packets_with_a_send_in_progress_are_not_batched(tmp_path):
+    mod = _load_batch_mod()
+    first, second = (_make_packet(tmp_path, name) for name in ("a", "b"))
+    note = mod.ext.JobNote(second[0] / mod.NOTE_NAME)
+    note.begin(second[1], model="m")                            # 単発の送信が受付不明のまま
+
+    def never(req, timeout):
+        pytest.fail("送信してはいけない")
+
+    with pytest.raises(ValueError, match="途中の送信"):
+        mod.submit_batch([first[0], second[0]], tmp_path / "s.json", "KEY", opener=never)
+    assert note.load()["model"] == "m" and not (first[0] / mod.NOTE_NAME).exists() and not (tmp_path / "s.json").exists()
+
+    # 上限で送らなかったときは、--force でも前の控えを捨てない
+    with pytest.raises(mod.ext.BudgetExceeded):
+        mod.submit_batch([second[0]], tmp_path / "s.json", "KEY", opener=never, force=True, budget=mod.ext.Budget(max_calls=0))
+    assert note.load()["model"] == "m"
+
+    mod.submit_batch([first[0], second[0]], tmp_path / "s.json", "KEY", opener=lambda req, timeout: _created(), force=True)
+    assert note.load()["batch_name"] == "batches/one"
+    with pytest.raises(ValueError, match="途中の送信"):
+        mod.submit_batch([first[0]], tmp_path / "s2.json", "KEY", opener=never)
+
+    # 単発の側も、Batch の途中なら送らない。そのとき書かれた結果は、回収の邪魔をしない
+    spec = importlib.util.spec_from_file_location("image_gemini", REPO / "scripts" / "image_gemini.py")
+    single = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(single)
+    request = json.loads((first[0] / "request.json").read_text(encoding="utf-8"))
+    refused, _ = single.run_request(request, first[1], first[0], first[0] / "outputs", "KEY", opener=never,
+                                    result_path=first[0] / "result.json")
+    assert refused["status"] == "failed" and "collect" in refused["reason"]
+    summary, code = mod.collect_batch(tmp_path / "s.json", "KEY", opener=lambda req, timeout: _succeeded(2))
+    assert code == 0 and summary["ok"] == 2
+    assert not note.path.exists() and not (first[0] / mod.NOTE_NAME).exists()
+
+
+def test_collect_needs_the_ledger_of_the_submission(tmp_path):
+    mod = _load_batch_mod()
+    packet, _ = _make_packet(tmp_path, "p")
+    state = tmp_path / "s.json"
+    budget = mod.ext.Budget(tmp_path / "ledger.sqlite")
+    mod.submit_batch([packet], state, "KEY", opener=lambda req, timeout: _created(), budget=budget)
+    for other in (None, mod.ext.Budget(tmp_path / "other.sqlite")):
+        with pytest.raises(ValueError, match="同じ --ledger"):
+            mod.collect_batch(state, "KEY", opener=lambda req, timeout: pytest.fail("通信の前に止まる"), budget=other)
+    assert mod.collect_batch(state, "KEY", opener=lambda req, timeout: _succeeded(1), budget=budget)[1] == 0
+    assert budget.totals()["tokens"] == 50 and budget.totals()["unmeasured_calls"] == 0
+    budget.close()
+    # 使用量の無い項目が混じれば、0 と数えずに未計測のまま残す
+    assert mod._batch_usage([{"response": {"usageMetadata": {"totalTokenCount": 5}}}, {"response": {}}]) is None
+    assert mod._batch_usage([{"response": {"usageMetadata": {"totalTokenCount": 5}}}, {"error": {}}]) == {"total_tokens": 5}
+
+
+def test_http_408_on_batch_creation_is_unknown_and_a_failed_batch_frees_the_packets(tmp_path):
+    mod = _load_batch_mod()
+    packet, _ = _make_packet(tmp_path, "p")
+    budget = mod.ext.Budget()
+    with pytest.raises(RuntimeError, match="408"):
+        mod.submit_batch([packet], tmp_path / "a.json", "KEY", opener=lambda req, timeout: _FakeResponse(408, b"{}"), budget=budget)
+    assert budget.totals()["calls"] == 1 and (tmp_path / "a.json").exists() and (packet / mod.NOTE_NAME).exists()
+
+    mod.submit_batch([packet], tmp_path / "b.json", "KEY", opener=lambda req, timeout: _created(), force=True)
+    failed = b'{"name":"batches/one","metadata":{"state":"JOB_STATE_EXPIRED"}}'
+    assert mod.collect_batch(tmp_path / "b.json", "KEY", opener=lambda req, timeout: _FakeResponse(200, failed))[1] == 1
+    assert not (packet / mod.NOTE_NAME).exists()
+
+
 def test_security_host_restrictions_redirect_block_refusal_and_cancel(tmp_path):
     mod = _load_batch_mod()
 

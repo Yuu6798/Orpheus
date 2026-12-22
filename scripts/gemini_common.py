@@ -14,6 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+from http.client import HTTPException
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -107,7 +108,7 @@ def default_open(req: urllib.request.Request, timeout: float):
 
 def http_once(method: str, url: str, api_key: str, *, body: bytes | None = None, headers: dict[str, str] | None = None,
               timeout_s: float, opener=None, include_key: bool = True) -> tuple[int, dict[str, str], bytes]:
-    """1 回だけ要求する。→ (HTTP の番号, 小文字の見出し, 本文)。3xx と許可外の宛先は ValueError。"""
+    """1 回だけ要求する。→ (HTTP の番号, 小文字の見出し, 本文)。3xx と許可外の宛先は ValueError、通信の失敗は OSError。"""
     if not is_allowed_api_url(url):
         raise ValueError(f"許可されていない通信先のためリクエストを中止しました: {url}")
     sent = dict(headers or {})
@@ -115,13 +116,16 @@ def http_once(method: str, url: str, api_key: str, *, body: bytes | None = None,
         sent["x-goog-api-key"] = api_key
     req = urllib.request.Request(url, data=body, headers=sent, method=method)
     try:
-        with (opener or default_open)(req, timeout=timeout_s) as resp:
-            status, raw = int(getattr(resp, "status", 200)), resp.read()
-            got = getattr(resp, "headers", None) or {}
-    except urllib.error.HTTPError as err:
-        status, got = int(err.code), err.headers or {}
-        raw = err.read() if err.fp is not None else b""
-        err.close()
+        try:
+            with (opener or default_open)(req, timeout=timeout_s) as resp:
+                status, raw = int(getattr(resp, "status", 200)), resp.read()
+                got = getattr(resp, "headers", None) or {}
+        except urllib.error.HTTPError as err:
+            status, got = int(err.code), err.headers or {}
+            raw = err.read() if err.fp is not None else b""
+            err.close()
+    except HTTPException as error:         # 本文の途中で切れた（IncompleteRead）など。OSError ではない
+        raise ConnectionError(f"{type(error).__name__}: {error}") from error
     if 300 <= status < 400:
         raise ValueError(f"リダイレクト応答（HTTP {status}）は追いません")
     return status, {str(k).lower(): str(v) for k, v in dict(got).items()}, raw

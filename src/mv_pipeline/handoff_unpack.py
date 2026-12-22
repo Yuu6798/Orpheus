@@ -778,6 +778,7 @@ def unpack_packet(
             packet_dir, request, request_sha, result, base_path, out_dir,
         )
 
+    report["result_outputs_sha256"] = [item["sha256"] for item in result["outputs"]]      # 同じ依頼を作り直した別の絵と見分ける
     atomic_json(out_dir / UNPACK_REPORT_NAME, report)
     return report, out_dir
 

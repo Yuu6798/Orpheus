@@ -65,6 +65,57 @@ def test_token_limit_and_unmeasured_calls():
     assert budget.totals()["tokens"] == 120 and budget.totals()["unmeasured_calls"] == 1
 
 
+def test_sends_without_any_estimate_pass_one_at_a_time():
+    """使用量の実績も見込みも無い送信は、上限を確かめられない。1 回だけ通し、使用量が分かるまで次を断る。"""
+    tokens_only = {"models": {"m": {"per_million_output_tokens": 1000}}}
+    for limits in (dict(max_tokens=10_000), dict(max_cost=10, prices=tokens_only)):
+        budget = ext.Budget(**limits)
+        first = budget.reserve(tool="t", model="m")
+        with pytest.raises(ext.BudgetExceeded, match="--tokens-per-call"):      # 1 件目がまだ送信中
+            budget.reserve(tool="t", model="m")
+        budget.settle(first, "done")                                            # Batch のように、使用量は後で分かる
+        assert budget.totals()["unestimated_calls"] == 1
+        with pytest.raises(ext.BudgetExceeded, match="--tokens-per-call"):
+            budget.reserve(tool="t", model="other" if "max_tokens" in limits else "m")
+        budget.settle(first, "done", {"total_input_tokens": 100, "total_output_tokens": 400})
+        budget.reserve(tool="t", model="m")
+        with pytest.raises(ext.BudgetExceeded, match="--tokens-per-call"):
+            ext.Budget(**limits).reserve(tool="t", model="m", calls=5)          # 一括は、初めから 5 回分
+    # 回数と 1 回いくらの単価だけなら、トークン数は要らない
+    flat = ext.Budget(max_calls=9, max_cost=3, prices={"models": {"m": {"per_call": 1}}})
+    flat.reserve(tool="t", model="m", calls=3)
+    with pytest.raises(ext.BudgetExceeded, match="max-cost"):
+        flat.reserve(tool="t", model="m")
+
+
+def test_given_tokens_per_call_counts_sends_in_flight():
+    prices = {"models": {"m": {"per_million_input_tokens": 1, "per_million_output_tokens": 1000}}}
+    budget = ext.Budget(max_cost=2.5, prices=prices, tokens_per_call=1000)
+    budget.reserve(tool="t", model="m", calls=2)
+    assert budget.totals()["cost"] == pytest.approx(2) and budget.totals()["tokens"] == 2000        # 高い方の単価で見込む
+    with pytest.raises(ext.BudgetExceeded, match="max-cost"):
+        budget.reserve(tool="t", model="m")
+    # 内訳の無い合計だけの使用量も、0 円にしない
+    total_only = ext.Budget(prices=prices)
+    _send(total_only, {"total_tokens": 1000})
+    assert total_only.totals()["cost"] == pytest.approx(1)
+    with pytest.raises(ValueError, match="--tokens-per-call"):
+        ext.Budget(tokens_per_call=0)
+
+
+def test_settling_an_unknown_ticket_is_an_error(tmp_path):
+    budget = ext.Budget(tmp_path / "ledger.sqlite")
+    ticket = budget.reserve(tool="t", model="m")
+    budget.require(ticket)
+    budget.require(None)
+    for call in (lambda b: b.settle(ticket, "done", {"total_tokens": 9}), lambda b: b.require(ticket)):
+        with pytest.raises(ValueError, match="同じ --ledger"):
+            call(ext.Budget())
+    budget.settle(ticket, "done", {"total_tokens": 9})
+    budget.settle(ticket, "done")                                               # 後から使用量なしで書いても、消えない
+    assert budget.totals()["tokens"] == 9 and budget.note_fields(ticket) and not ext.Budget().note_fields("x")
+
+
 def test_parallel_processes_never_pass_the_limit(tmp_path):
     ledger = tmp_path / "ledger.sqlite"
     code = (f"import sys; sys.path.insert(0, {str(SCRIPT.parent)!r})\nimport external_api as e\n"
@@ -111,6 +162,7 @@ def test_only_refusals_are_resent_for_paid_requests():
     codes = (400, 402, 403, 404, 408, 429, 500, 502, 503, 504)
     assert [c for c in codes if ext.may_resend(c, paid=True)] == [429, 503]
     assert [c for c in codes if ext.may_resend(c, paid=False)] == [408, 429, 500, 502, 503, 504]
+    assert [c for c in (200, 202, 302, *codes, 499) if ext.refused(c)] == [400, 402, 403, 404, 429, 503]
     assert ext.never_sent(urllib.error.URLError(ConnectionRefusedError())) and ext.never_sent(socket.gaierror())
     assert not ext.never_sent(TimeoutError()) and not ext.never_sent(ConnectionResetError())
 
