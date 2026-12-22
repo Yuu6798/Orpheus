@@ -179,8 +179,9 @@ def test_a_dance_spec_gets_a_copy_with_replaced_frames(tmp_path):
     spec = {"schema_version": "dance-shot/0.2", "output": {"width": 216, "height": 384, "fps": 24}, "duration_s": 3.5, "stage": {"path": "stage.png"},
             "performer": {"clips": [{"path": "clip.mp4", "start": 0.0, "end": 3.5}], "key": {"color": [0, 255, 0]}}}
     atomic_json(tmp_path / "spec.json", spec)
-    atomic_json(tmp_path / "dance.json", {"schema_version": "inspect/0.1", "dance_spec": "spec.json"})
-    run.run(tmp_path / "dance.json", tmp_path / "report")
+    (tmp_path / "check").mkdir()                                                                      # 設定が spec と別のフォルダーでも読む
+    atomic_json(tmp_path / "check" / "dance.json", {"schema_version": "inspect/0.1", "dance_spec": "../spec.json"})
+    run.run(tmp_path / "check" / "dance.json", tmp_path / "report")
     digest = sha256(tmp_path / "spec.json")
     shown = repair.run(tmp_path / "report")
     second = next(s["segment"] for s in shown["steps"] if s["frames"] == [[30, 31]])
@@ -192,6 +193,6 @@ def test_a_dance_spec_gets_a_copy_with_replaced_frames(tmp_path):
     entries = {tuple(e["frames"]): e["with"] for e in copy["performer"]["replace_frames"]}
     assert entries[(24, 25)] == 23 and (tmp_path / entries[(30, 31)]["image"]).is_file() and copy["performer"]["clips"] == spec["performer"]["clips"]
     assert done["renders"] and all(r["technical_pass"] for r in done["renders"])
-    assert read_json(done["config"]["path"])["dance_spec"] == "spec.repaired.json"
+    assert read_json(done["config"]["path"])["dance_spec"] == "../spec.repaired.json"
     again, _ = run.run(done["config"]["path"], tmp_path / "again")
     assert not any(e["frames"][0] <= 24 < e["frames"][1] and e["frames"][1] - e["frames"][0] == 1 for e in again["events"])

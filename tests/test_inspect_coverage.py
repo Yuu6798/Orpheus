@@ -30,9 +30,9 @@ def test_a_fixed_roi_does_not_claim_to_measure_person_geometry(monkeypatch, kind
                   {"kind": "key", "key": {"color": [0, 255, 0], "tolerance": 0.22, "softness": 0.12}})
     clip = {"id": "test", "path": Path("synthetic.mp4"), "rel": "synthetic.mp4", "info": info,
             "inspected": [0, 30], "foreground": foreground, "fps": 24.0}
-    cfg = SimpleNamespace(analysis_width=160, checks=CATEGORIES, thresholds=config.THRESHOLDS)
+    cfg = SimpleNamespace(analysis_width=160, checks=CATEGORIES, thresholds=config.THRESHOLDS, extras=())
     skipped = []
-    found, signals = run._measure(clip, cfg, [], skipped, lambda _: None)
+    found, signals = run._measure(clip, cfg, [], skipped, lambda _: None, None, None)
     checks = {item["check"] for item in signals}
     missing = {item["check"] for item in skipped}
     assert found.has_foreground and np.nanmax(found.flow) > 0

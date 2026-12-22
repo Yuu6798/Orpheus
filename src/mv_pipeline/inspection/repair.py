@@ -46,7 +46,9 @@ def load(path):
     clips = {clip["id"]: dict(clip) for clip in report["clips"]}
     for item in report.get("run", {}).get("inputs", []):
         if item.get("role") == "clip" and item.get("id") in clips:
-            clips[item["id"]]["file"] = Path(report["config"]).parent / item["path"]          # 設定からの相対パス
+            clip, config = clips[item["id"]], Path(report["config"])
+            base = (config.parent / clip["spec"]).parent if clip.get("spec") else config.parent      # パスは設定か spec からの相対
+            clip["file"] = base / item["path"]
     used = sorted({segment["clip"] for segment in plan["segments"]})
     for name in used:
         clip = clips.get(name)

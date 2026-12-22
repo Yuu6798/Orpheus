@@ -16,9 +16,13 @@
   - video: ffmpeg だけで読む（色の式を固定。OpenCV の環境ごとの読み違いを避ける）。
   - features: コマごとの特徴（明るさ・差分・人物の切り抜き・輪郭・配色・動き）。
   - reference: 設定画の切り抜きと主な色、コマごとの色の重なり。
+  - masks・segment: 緑背景でない動画の人物の切り抜き（マスク列・外部プログラム・依存なしの推定）。
+  - extras（ghost・parts・part_specs・reference_shape）: 設定に書いたときだけの検査。二重写し・部位の拡大・設定画との頭身と輪郭。
+  - cuts・cut_context・cut_demo: カット候補（`mv inspect cuts`。cv2 を使わない）と、正解の分かる合成素材。
+  - cues: 演出の時刻との重なり。evidence・comparison・recall: 証拠の画・前の版との比べ・見落としの数え方。init_config: 設定を書く。
   - detect: 特徴から信号を作り、同じ出来事の信号をまとめ、規則で分類する。
   - targets: 直す場所（元動画のコマ・dance の clip と出力の秒）と手当ての候補、修正計画。
-  - vlm: VLM への依頼の束、外部プログラムの呼び出し、返答の取り込み。
+  - vlm・strip: VLM への依頼の束（strip は続きのコマを並べた画）と返答の取り込み。external: 明示された外部プログラムの読み込みと実行。
   - report: 静止画・前後のコマ・コマごとの数値・報告（JSON と Markdown）。
   - run: 全体の流れ（`mv inspect check`）。demo: 合成素材（`mv inspect demo`）。
 

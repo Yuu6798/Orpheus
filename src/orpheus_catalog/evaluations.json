@@ -8226,6 +8226,51 @@
       "source": "docs/production-checks.md の「カット候補の限界」。"
     },
     {
+      "id": "eval.inspect.cut-context.2026-12-23",
+      "date": "2026-12-23",
+      "recorded_on": "2026-12-23",
+      "kind": "static_proxy",
+      "question": "前後の文脈を見る方式は、色の近い切り替えと重なりのある切り替えの見落としを、余計な候補を増やさずに減らせるか。",
+      "targets": ["mv.inspect.cuts"],
+      "design": "境界の分かる合成動画（1 本 14 ショット、320×180、24 fps）を使い、値を決めた 6 本とは別の 10 本で数えた。境界はハードカット 69・クロスフェード 36・黒か白をはさむ切り替え 25。光・画面移動・照明の切り替え・分割画面を含む。",
+      "results": [
+        {"metric": "cut", "label": "ハードカットの検出", "unit": "件", "stat": "count", "without": 60, "with": 68, "n": 69},
+        {"metric": "crossfade", "label": "クロスフェードの検出", "unit": "件", "stat": "count", "without": 0, "with": 35, "n": 36},
+        {"metric": "fade", "label": "黒か白をはさむ切り替えの検出", "unit": "件", "stat": "count", "without": 0, "with": 25, "n": 25},
+        {"metric": "extra", "label": "余計な候補", "unit": "件", "stat": "count", "without": 85, "with": 2},
+        {"metric": "extra_low", "label": "既定の方式の差を 0.06 に下げたときの余計な候補", "unit": "件", "stat": "count", "value": 484}
+      ],
+      "headline": "合成の 10 本 130 境界で、検出は既定の 60 件から 128 件に増え、余計な候補は 85 件から 2 件に減った。",
+      "limitations": [
+        "合成素材だけの結果で、値を決めた素材と同じ描き方。実際の編集での率ではない。",
+        "非公開の実素材 8 本では境界の検出が増えた一方、編集票に無い候補も増えた（分割画面の多い 4 本で 12〜24 件）。既定の方式は変えていない。"
+      ],
+      "not_measured": ["以前の 53 境界の実素材での値、検品にかかる時間。"],
+      "source": "docs/inspect.md の「前後の文脈を見る方式（--method context）」。"
+    },
+    {
+      "id": "eval.inspect.foreground-ghost.2026-12-23",
+      "date": "2026-12-23",
+      "recorded_on": "2026-12-23",
+      "kind": "static_proxy",
+      "question": "緑背景でない動画の人物の推定と、二重写しの検査はどこまで使えるか。",
+      "targets": ["mv.inspect.check", "mv.inspect.init"],
+      "design": "正解のマスクが分かる合成動画で、依存なしの推定との重なり（IoU の中央値）を動きと背景を変えて測った。二重写しは、合成の 12 本（48 コマ、種 3 × 動き 4）で、前後のコマを混ぜたコマを入れた版と入れない版を比べた。",
+      "results": [
+        {"metric": "motion_best", "label": "背景差の推定。人物が背景の前を大きく動くときの IoU", "unit": "比", "stat": "max", "value": 0.94},
+        {"metric": "motion_small", "label": "背景差の推定。動きが小さいときの IoU の目安", "unit": "比", "stat": "median", "value": 0.3},
+        {"metric": "grabcut_worst", "label": "箱からの推定。込み入った背景での最小の IoU", "unit": "比", "stat": "min", "value": 0.4},
+        {"metric": "ghost_false", "label": "混ぜていない合成動画での二重写しの候補", "unit": "件", "stat": "count", "value": 0, "n": 12}
+      ],
+      "headline": "推定の切り抜きは動きと背景しだいで IoU 0〜0.94 と大きく揺れ、本番には外部の切り抜きかマスクが要る。二重写しは速い動きでだけ見つかり、混ぜていない 12 本で誤検出は 0。",
+      "limitations": [
+        "実際の i2v 2 本では正解が無く、目で見た限り、推定は暗い背景の黒髪を落とし、背景差はほとんど使えなかった。",
+        "20 px しか動かない人物では、混ぜたコマを 1 つも見つけられなかった。"
+      ],
+      "not_measured": ["実素材での再現率と適合率、外部の切り抜きプログラムをつないだときの値、生成の途中の半透明の検出。"],
+      "source": "docs/inspect.md の「緑背景でない動画（人物の切り抜き）」と「任意の検査（`extras`）」。"
+    },
+    {
       "id": "eval.production.revisions.2026-12-22",
       "date": "2026-12-22",
       "recorded_on": "2026-12-22",

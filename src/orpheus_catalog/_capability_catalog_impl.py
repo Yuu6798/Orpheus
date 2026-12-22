@@ -134,7 +134,8 @@ MV_COMMAND_OVERRIDES = {
         "summary": "一定 fps の動画でカット位置と各ショット中央をコマ番号・秒で出します。元の寸法・色タグも確認でき、結果は mv sheet --cuts に渡せます。",
         "aliases": ["動画のカット境界抽出", "ショットの中央コマ", "フレーム差分でカット割りを検出",
                     "カットの位置を出す", "カット位置を調べる", "カット点を検出", "カットの秒数を調べる", "カットが切り替わる",
-                    "動画の切り替わり", "シーンの切り替わり", "カットが変わる時刻", "動画の色タグを確認", "色タグを確認", "色空間タグを調べる"],
+                    "動画の切り替わり", "シーンの切り替わり", "カットが変わる時刻", "動画の色タグを確認", "色タグを確認", "色空間タグを調べる",
+                    "クロスフェードを見つける"],
     },
     ("sheet",): {
         "summary": "動画の各カットの中央や指定時刻のコマを並べます。--cuts auto --guides で座標目盛りも重ねられます。",
@@ -160,6 +161,10 @@ MV_COMMAND_OVERRIDES = {
     ("inspect", "init"): {
         "aliases": ["自分の動画を検品する", "検品の設定を書く", "inspect.json を作る", "カットを渡して検品する",
                     "設定画と照らして検品する"],
+    },
+    ("inspect", "repair"): {
+        "summary": "検品の修正計画から、部分だけ直した別の動画か dance の設定の写しを作ります。既定は計画の表示だけで、--apply で書きます。",
+        "aliases": ["修正計画を実行する", "壊れたコマを差し替える", "壊れたコマを補間する", "重複コマを間引く", "直したコマを動画に戻す"],
     },
     ("handoff", "request"): {
         "aliases": ["画像編集の依頼の束", "マスク編集の準備", "ナノバナナ依頼作成", "送らずに束を書く"],
@@ -362,9 +367,14 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
     ("inspect", "cuts"): {"external_process": "always", "tools": ["ffmpeg"],
                           "external_process_note": "最初の映像のコマ時刻と画素を FFmpeg で読む"},
     ("inspect", "check"): {
-        "network": "opt-in", "external_process": "always", "tools": ["ffmpeg", "optional-vlm-adapter"],
-        "network_note": "--vlmと--allow-sendを明示した場合だけ、設定がsends_data=trueのVLMアダプターが送信できる",
-        "external_process_note": "動画の復号にFFmpegを使い、--vlm指定時は外部VLMアダプターも起動する",
+        "network": "opt-in", "external_process": "always", "tools": ["ffmpeg", "optional-vlm-adapter", "optional-segmenter"],
+        "network_note": "--vlmか--segmenterと--allow-sendを明示した場合だけ、設定がsends_data=trueの外部プログラムが送信できる",
+        "external_process_note": "動画の復号にFFmpegを使い、--vlm・--segmenter指定時はその外部プログラムも起動する",
+    },
+    ("inspect", "repair"): {
+        "network": "opt-in", "external_process": "always", "tools": ["ffmpeg", "optional-repair-program"],
+        "network_note": "--programと--allow-sendを明示した場合だけ、設定がsends_data=trueの外部プログラムが送信できる",
+        "external_process_note": "--applyで動画の復号と書き出しにFFmpegを使い、--program指定時は外部の補間・生成プログラムも起動する",
     },
     ("inspect", "init"): {"external_process": "always", "tools": ["ffmpeg"],
                           "external_process_note": "動画の大きさ・fps・尺を読むのにFFmpegを使う（静止画は読むだけで起動しない）"},

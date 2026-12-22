@@ -1,6 +1,6 @@
 """`mv inspect check`: 設定を読み、クリップごとに特徴を測って信号と出来事にし、直す場所・修正計画・報告を書く。
 
-    mv inspect check inspect.json [--out DIR] [--vlm VLM.json [--allow-send]] [--vlm-packet] [--vlm-response FILE] [--vlm-legacy-response]
+    mv inspect check inspect.json [--out DIR] [--segmenter SEG.json] [--vlm VLM.json] [--allow-send] [--vlm-packet] [--vlm-response FILE] [--vlm-legacy-response]
 
 出力先は既定で設定の隣の inspect_report/:
     inspect_report.json / inspect_report.md / fix_plan.json / stills/<出来事>.jpg / anchors/<クリップ>_f<コマ>.png / metrics/<クリップ>.csv
