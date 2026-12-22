@@ -53,7 +53,7 @@
 | 1 3D 動画 | [推定済みの点の準備・検査](model3d/motion.md)から[点の手直し、骨への転写、接地、髪や袖の揺れ](model3d/retarget.md)、[舞台](model3d/stage.md)と[要素別描画](model3d/passes.md)へ | 点の推定自体は別工程。`check.animation` の実演上の誤検出・見逃し、別の骨組みや衣装での再現 |
 | 2 3D 初期モデル | [部品・穴・法線](model3d/mesh.md)、[投影と色合わせ](model3d/textures.md)、[輪郭線](model3d/stage.md)、[検査](model3d/verification.md) | 生成元に依存する形状・材質と、初期モデルからの一貫した動作確認 |
 | 3 2D 動画 | [深度の基準点・前後移動、透過連番、マスク、複数ショット](fx.md)、[つなぎのずらし](dance.md)、[区間の結合](deliver.md) | [同じ絵のカメラを 3D に渡す](recipes/image-to-stage.md)ところまで接続。異なる背景を重ねる切替、文字と人物の重なりは個別に確認 |
-| 4 工程間 | [画像の受け渡し](handoff.md)、[外部検査の明示的な接続](inspect.md)、[制作記録の照合](workflow.md) | GPU 仕事の見積もり・起動ごとの承認・停止・回収は別途。舞台の要素別合成は通常のダンス編集と記録の形式が違う |
+| 4 工程間 | [画像の受け渡し](handoff.md)、[外部検査の明示的な接続](inspect.md)、[制作記録の照合](workflow.md) | [GPU 作業の見積もり・停止・回収を手元で予行](recipes/gpu-rehearsal.md)。実際の転送と起動ごとの承認は別途。舞台の要素別合成は通常のダンス編集と記録の形式が違う |
 | 5 参照画像 | [`generate.prepare_reference`](model3d/setup.md) で切り出しと寸法を記録 | 準備後の画像を基準にする。元画像の回転や切り抜き前の画素を混用しない |
 
 [画像から 2D と 3D へ進む作例](recipes/image-to-stage.md)は既存の動き付きモデルを使います。
