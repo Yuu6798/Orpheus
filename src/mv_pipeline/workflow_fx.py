@@ -8,7 +8,7 @@ import math
 import tempfile
 from pathlib import Path
 
-from .io import read_json, safe_path, sha256
+from .io import PipelineError, read_json, safe_path, sha256
 from .validate import require
 
 SCHEMA = "orpheus-fx-evidence/0.1"
@@ -327,6 +327,8 @@ def match_gate_timeline(record, gate_timeline, config, config_base):
 
 
 def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media):
+    from . import fx
+    from . import workflow_binding as binding
     from .fx import sequence_render, sequence_spec
     from .fx import timeline as timing
     from .workflow import _attempt, _file_hash, _object, _set
@@ -392,7 +394,15 @@ def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
         if hooks:
             _mapping(hooks, "run.hooks")
             _file_hash(_path(record_base, hooks.get("path"), "hooks"), hooks.get("sha256"))
+        try:
+            found = (binding.referenced(manifest["timeline"], manifest.get("engine"), fx, timeline)
+                     if binding.uses_lut(data["look"], *(shot.get("look") for shot in data["shots"])) else [])
+            found += binding.mixed(manifest.get("mix"), timeline) if data.get("mix") else []
+        except PipelineError as error:
+            _set(rows, "assets", "fail", str(error), [run / "manifest.json"])
+            return None
         _set(rows, "assets", "pass", "現在のショットと全参照素材をrunのsha256へ照合", [target, run / "manifest.json"])
+        binding.report_unbound(rows, media, found)
         media["assets"] = {item["sha256"] for item in current_shots if "video" in item}
         for item in current_shots:
             media["assets"].update(item.get("assets", {}).values())
@@ -431,6 +441,9 @@ def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
         if data.get("audio"):
             _file_hash(timeline.resolve(data["audio"]["path"]), sound.get("sha256"))
             require(data["audio"]["offset_s"] == start, "タイムラインと納品動画で音声の開始時刻が異なります。")
+        if data.get("mix") and (manifest.get("mix") or {}).get("sha256"):
+            require(sound.get("sha256") == manifest["mix"]["sha256"] and start == 0.0,
+                    "納品動画の音が、タイムラインの mix から作った音ではありません。描画の結果にある mix.wav を、0 秒から付けてください。")
         master_record = _mapping(delivered.get("master", {}), "deliver.master")
         master = _path(record_base, master_record.get("path"), "deliver.master")
         _file_hash(master, master_record.get("sha256"))

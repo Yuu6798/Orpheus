@@ -347,6 +347,8 @@ def _timeline_matches(sp, record, manifest):
 
 
 def _inspect_dance(target, plan, rows, run_dir, gate_config, out, media):
+    from . import dance
+    from . import workflow_binding as binding
     from .dance import spec as dancespec
     if not target.is_file():
         return None
@@ -402,6 +404,7 @@ def _inspect_dance(target, plan, rows, run_dir, gate_config, out, media):
         _file_hash(run / "spec.json", sp.sha256)
         validate.require(m.get("spec", {}).get("sha256") == sp.sha256, "描画に使った台本が現在のものと異なります。")
         validate.require(m.get("assets") == current_assets, "描画したときから素材が変わっています。台本の参照先と素材の版を確認してください。")
+        unbound = binding.referenced(m["spec"], m.get("engine"), dance, sp) if binding.uses_lut(data["look"]) else []
         if m.get("hooks"):
             hook_path = Path(m["hooks"]["path"])
             if not hook_path.is_absolute() and not hook_path.is_file():
@@ -419,6 +422,7 @@ def _inspect_dance(target, plan, rows, run_dir, gate_config, out, media):
         record = _object(run / "timeline.json")
         _timeline_matches(sp, record, m)
         _set(rows, "render", "pass", "現在のspec・素材と一致する全尺・原寸runを確認", [video, run / "manifest.json", run / "timeline.json"])
+        binding.report_unbound(rows, media, unbound)
         media["final_video"] = video
         return video, record
     rendered_result = _attempt(rows, "render", rendered)

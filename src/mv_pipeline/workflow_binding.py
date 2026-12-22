@@ -100,17 +100,51 @@ def resolve(target, rows, base, steps, uses) -> list[Link]:
     return links
 
 
+def uses_lut(*looks) -> bool:
+    return any(item["op"] == "lut" for look in looks for item in (look or {}).get("color") or [])
+
+
+def referenced(recorded, engine, package, current) -> list[dict[str, str]]:
+    """設定が参照する LUT などの中身が、描いたときと同じか。正規化した設定の指紋（参照先の sha256 を含む）で比べる。
+    指紋の作り方は道具の版で変わりうる。違っていて版も違うとき、記録に指紋が無いときは、照合していない入力として返す。"""
+    from .fx import runs as fxruns
+    digest = recorded.get("normalized_sha256")
+    if digest == fxruns.spec_record(current)["normalized_sha256"]:
+        return []
+    same_tool = isinstance(engine, dict) and engine.get("fingerprint") == package.fingerprint()
+    require(digest is None or not same_tool, "描いたときから、設定が参照する LUT などのファイルが変わっています。今のファイルで描き直してください")
+    return [missing("input:settings", "設定が参照する LUT などの中身", "同じ版の道具で描いた記録")]
+
+
+def mixed(recorded, timeline) -> list[dict[str, str]]:
+    """timeline の mix の素材が、描いたときと同じか。"""
+    from .fx import mixdown
+    rows = (recorded or {}).get("tracks")
+    if not rows or not recorded.get("sha256"):
+        return [missing("input:mix", "timeline の mix の素材と、描いた音", "mix の記録が残る描画")]
+    require({row["id"]: row["sha256"] for row in rows} == mixdown.digests(timeline.data["mix"], timeline.resolve),
+            "描いたときから mix の音源が変わっています。今の音源で描き直してください")
+    return []
+
+
+def report_unbound(rows, media, found) -> None:
+    """照合していない入力があるときだけ、素材の行と「見ていない検査」に名前を出す。"""
+    if found:
+        media.setdefault("unbound", []).extend(found)
+        rows["assets"]["summary"] += "。照合していない入力: " + "、".join(item["check"] for item in found)
+        rows["assets"]["unbound_inputs"] = rows["assets"].get("unbound_inputs", []) + found
+
+
 # ---- 設定と素材 -----------------------------------------------------------------------------------
 
 def _timeline(step, source, record_base):
     """timeline の記録が、今の timeline・素材・hooks・mix の音源と同じか。区間だけの描画でもよい。"""
-    from .fx import mixdown, sequence_render, sequence_spec
-    from .fx import runs as fxruns
+    from . import fx
+    from .fx import sequence_render, sequence_spec
     timeline = sequence_spec.load_timeline(source)
     require(step.data["timeline"]["sha256"] == timeline.sha256, f"描画の記録は、別の timeline のものです（{step.record}）")
     require(step.data["shots"] == sequence_render._shot_records(timeline), f"描いたときからショットの素材が変わっています（{step.record}）")
-    require(step.data["timeline"]["normalized_sha256"] == fxruns.spec_record(timeline)["normalized_sha256"],
-            f"timeline が参照する LUT・拍・音の特徴量か、道具の版が、描いたときと違います（{step.record}）")
+    found = referenced(step.data["timeline"], step.data.get("engine"), fx, timeline)
     hooks = step.data.get("hooks")
     if hooks:
         path = Path(hooks["path"])
@@ -120,31 +154,27 @@ def _timeline(step, source, record_base):
     require(read_json(step.record.parent / "timeline.json") == sequence_render.timeline_record(
         timeline, step.size, interval["start"], interval["duration"], interval["frames"]),
         f"記録の timeline.json が、今の設定から作る内容と違います（{step.record.parent}）")
-    if step.data.get("mix"):
-        drawn = {row["id"]: row["sha256"] for row in step.data["mix"]["tracks"]}
-        require(drawn == mixdown.digests(timeline.data["mix"], timeline.resolve), f"描いたときから mix の音源が変わっています（{step.record}）")
-    return []
+    return found + (mixed(step.data.get("mix"), timeline) if timeline.data.get("mix") else [])
 
 
 def _dance(step, source, record_base):
     """設定・素材と、一覧にあるコマの画像。画像は一覧の sha256 と今のファイルを比べる。"""
+    from . import dance
     from .dance import finish_frames, passes_scene, passes_spec
-    from .fx import runs as fxruns
     require(step.data["spec"]["sha256"] == sha256(source), f"描画の記録は、別の設定のものです（{step.record}）")
     for role, item in step.data["assets"].items():
         path = (source.parent / item["path"]).resolve()
         require(path.is_file() and sha256(path) == item["sha256"], f"描いたときから素材 {role} が変わっています（{path}）")
     passes = step.kind == "dance-passes"
     spec = (passes_spec if passes else finish_frames).load_spec(source)
-    require(step.data["spec"]["normalized_sha256"] == fxruns.spec_record(spec)["normalized_sha256"],
-            f"設定が参照する LUT か、道具の版が、描いたときと違います（{step.record}）")
+    found = referenced(step.data["spec"], step.data.get("engine"), dance, spec)
     if passes:
         passes_scene.load_passes(spec.resolve(spec.data["passes"]))
         for wipe in spec.data["wipes"] or []:
             passes_scene.load_passes(spec.resolve(wipe["passes"]), continuous=False)
     else:
         finish_frames.load_frames(spec.resolve(spec.data["frames"]))
-    return []
+    return found
 
 
 def _overlay(step, record_base, upstream):
