@@ -160,7 +160,7 @@ def test_pulses_of_any_strength_follow_the_largest():
     rng = np.random.default_rng(5)
     for _ in range(20):
         at = np.cumsum(rng.uniform(0.05, 0.4, 8)).round(4).tolist()
-        hits = [{"t": t, "strength": s} for t, s in zip(at, rng.uniform(0.05, 1, 8).round(3).tolist())]
+        hits = [{"t": t, "strength": s} for t, s in zip(at, rng.uniform(0.05, 1, 8).round(3).tolist(), strict=True)]
         keys = drive.curve({"strong": hits}, "strong", attack=0.3, decay=0.8, by_strength=True, tolerance=0)
         for t in np.linspace(0.0, keys[-1]["t"], 500):
             want = max(max(0.0, h["strength"] * min((t - h["t"] + 0.3) / 0.3, 1 - (t - h["t"]) / 0.8)) for h in hits)

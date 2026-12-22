@@ -25,6 +25,7 @@ MODELS = ("gemini-nano-banana-3", "gemini-omni-1.2-flash")
 
 def _load(name):
     spec = importlib.util.spec_from_file_location(f"gate_{name}", SCRIPTS / f"{name}.py")
+    assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

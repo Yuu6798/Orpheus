@@ -4,6 +4,7 @@ OpenCV の色の読み方は環境で違う（Windows の 5.0.0 はタグを見�
 配色を比べる検品が環境で変わらないよう、タグが bt709 の動画は ffmpeg に行列を指定し、ほかは ffmpeg の既定（BT.601）で読む。
 コマ番号は 0 始まりの復号順で、時刻のシークは使わない（隣のコマを返すことがあるため）。
 """
+import itertools
 import re
 import tempfile
 from pathlib import Path
@@ -40,7 +41,7 @@ def sequence(folder, label, starts=(0, 1), hint=""):
         raise PipelineError(f"{label}の {name} は、ファイル名の番号の欄が 2 つ以上変わるので、順番を決められません。1 本の連番にしてください")
     numbers = {p: int(found[fields[0]]) for p, found in parts.items()}
     files.sort(key=numbers.__getitem__)
-    for before, after in zip(files, files[1:]):
+    for before, after in itertools.pairwise(files):
         if numbers[after] == numbers[before]:
             raise PipelineError(f"{label}の {name} に、同じ番号の画像が 2 枚あります: {before.name}・{after.name}")
         if numbers[after] != numbers[before] + 1:
