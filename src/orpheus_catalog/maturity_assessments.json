@@ -845,6 +845,28 @@
     },
     {
       "ids": [
+        "model3d.check.contacts"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "動きのある .blend で、名指しした 2 つの側の変形後の三角形どうしの突き抜け・包み込み・近さを全コマ調べ、出来事と宣言した接触に分ける。",
+      "evidence": [
+        {
+          "path": "docs/model3d/motion.md",
+          "section": "面どうしの突き抜けを調べる（`check.contacts`）",
+          "summary": "2026-12-23、筒の人型 2 人・4 コマで Blender 4.5.15 と 5.2.4 LTS が同じコマ・同じ深さ。三角形の交わりは別の求め方と 20,000 組で食い違い 0、正解付きの棒と板 60 組で見逃し・誤検出 0。"
+        }
+      ],
+      "limitations": [
+        "深さは交わった三角形を離すのに要る移動で、体全体が沈んだ深さではない。",
+        "コマの間の交わりと、baseline_frame で除いた面の後の突き抜けは見ない。"
+      ],
+      "promotion_criteria": [
+        "実キャラクターの服と体・2 人の場面で、絵で確かめた突き抜けと照合し、見逃しと誤検出を数える。"
+      ]
+    },
+    {
+      "ids": [
         "model3d.check.continuity"
       ],
       "maturity": "verified",
@@ -3419,6 +3441,27 @@
       ],
       "promotion_criteria": [
         "RecipeGraphとRunRecordの対応範囲、互換性、変更時の移行方法を固定し、確認した経路と失敗時の記録を回帰検証で維持する。"
+      ]
+    },
+    {
+      "ids": [
+        "model3d.scene.gather"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "キャラごとの .blend を 1 つの場面へ取り込み、名前の重なりを避け、置き場所を付ける。骨の動きのキーは変えない。",
+      "evidence": [
+        {
+          "path": "docs/model3d/setup.md",
+          "section": "何人も同じ場面に置く（`scene.gather`）",
+          "summary": "2026-12-23、合成の人型 2 人を Blender 4.5.15 と 5.2.4 LTS で集め、続けて check.contacts と motion.* の armature 指定を通した。"
+        }
+      ],
+      "limitations": [
+        "fps の違うキャラは止まる。取り込む側の光・カメラは持ち込まない。"
+      ],
+      "promotion_criteria": [
+        "実キャラクター 2 人以上の動き付き .blend を集めて描画し、1 人ずつの描画と姿勢・材質・揺れものが一致することを確かめる。"
       ]
     },
     {

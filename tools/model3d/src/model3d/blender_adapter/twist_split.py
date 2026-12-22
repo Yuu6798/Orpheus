@@ -20,6 +20,12 @@ import sys
 
 import numpy as np
 
+try:   # パッケージとして読むとき（テスト）
+    from . import rig_names
+except ImportError:   # Blender が台本として動かすとき
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import rig_names
+
 
 def parse_args(argv):
     ap = argparse.ArgumentParser(prog="twist_split.py")
@@ -27,6 +33,7 @@ def parse_args(argv):
     ap.add_argument("--out-blend", required=True)
     ap.add_argument("--report", required=True)
     ap.add_argument("--bone-prefix", default="mixamorig:")
+    rig_names.add_arguments(ap)
     ap.add_argument("--frames", default="", help="a:b（b を含む）。既定はシーンの開始〜終了")
     return ap.parse_args(argv)
 
@@ -56,10 +63,7 @@ def main(argv=None):
     a = parse_args(argv)
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
     sc = bpy.context.scene
-    armatures = [o for o in bpy.data.objects if o.type == "ARMATURE"]
-    if not armatures:
-        raise SystemExit("アーマチュアがありません")
-    arm = armatures[0]
+    arm, names = rig_names.pick_armature(bpy.data.objects, a.armature), rig_names.bone_names(a)
     pb = arm.pose.bones
     frames = frame_range(a.frames, sc.frame_start, sc.frame_end)
     original_view = {(o.name, m.name): m.show_viewport for o in bpy.data.objects if o.type == "MESH" for m in o.modifiers}
@@ -69,7 +73,7 @@ def main(argv=None):
                 m.show_viewport = False
 
     def bone(name):
-        full = a.bone_prefix + name
+        full = names + name
         if full not in pb:
             raise SystemExit(f"骨がありません（--bone-prefix を確かめてください）: {full}")
         return pb[full]
@@ -82,7 +86,7 @@ def main(argv=None):
         return Quaternion((0.0, 1.0, 0.0), phi)
 
     def fingertip(side):
-        index = a.bone_prefix + side + "HandIndex3"
+        index = names + (side + "HandIndex3")
         return pb[index].matrix.translation.copy() if index in pb else bone(side + "Hand").tail.copy()
 
     before, sides = {}, {}

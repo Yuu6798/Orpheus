@@ -21,6 +21,7 @@ from .parameter_schema import (
     obj,
     when,
 )
+from .rig_options import SCHEMA as RIG_OPTIONS
 
 _TILT = {**NUMBER, "minimum": -45, "maximum": 45}
 PREPARE_KEYPOINTS = obj(
@@ -82,9 +83,10 @@ def edits(kinds, choices):
 
 
 _RIG = {**BLENDER, "bone_prefix": {**TEXT, "default": "mixamorig:"}}
+_NAMED_RIG = {**_RIG, **RIG_OPTIONS}
 RETARGET = obj(
     {
-        **_RIG,
+        **_NAMED_RIG,
         "foot_yaw": {"enum": ["toes", "heel"], "default": "toes"},
         "frames": {
             **TEXT,
@@ -116,10 +118,10 @@ JOIN_CLIPS = obj(
     },
     ("segments",),
 )
-TWIST_SPLIT = obj({**_RIG, "frames": {**TEXT, "pattern": r"^(?:\s*-?[0-9]+\s*:\s*-?[0-9]+\s*)?$"}})
+TWIST_SPLIT = obj({**_NAMED_RIG, "frames": {**TEXT, "pattern": r"^(?:\s*-?[0-9]+\s*:\s*-?[0-9]+\s*)?$"}})
 GROUND_FEET = obj(
     {
-        **_RIG,
+        **_NAMED_RIG,
         "foot_objects": nullable(array(NAME, minItems=1)),
         "first_points_frame": nullable(INDEX),
         "smooth_sigma_frames": {**POSITIVE, "default": 1.5},
@@ -128,7 +130,7 @@ GROUND_FEET = obj(
 )
 PUSH_HANDS = obj(
     {
-        **_RIG,
+        **_NAMED_RIG,
         "body_objects": nullable(array(NAME, minItems=1)),
         "passes": {**COUNT, "default": 2},
         "gap_mm": {**NONNEGATIVE, "default": 6},

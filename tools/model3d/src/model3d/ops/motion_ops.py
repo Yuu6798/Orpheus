@@ -6,7 +6,7 @@ import zipfile
 from pathlib import Path
 
 from ..io import ToolError, atomic_json, atomic_npz
-from . import StepResult, execution, motion_parameters, number, register, require
+from . import StepResult, execution, motion_parameters, number, register, require, rig_options
 from .parameter_schema import parameters
 
 FORMATS = ("sam3d_body",)
@@ -304,7 +304,7 @@ def _timeout(parameters):
 
 
 RETARGET_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "retarget.py"
-RETARGET_PARAMETERS = {"blender", "frames", "bone_prefix", "pitch0_deg", "foot_yaw", "resolve", "smooth_arms",
+RETARGET_PARAMETERS = {*rig_options.KEYS, "blender", "frames", "bone_prefix", "pitch0_deg", "foot_yaw", "resolve", "smooth_arms",
                        "transport_forearm", "check", "fps", "timeout"}
 
 
@@ -333,7 +333,7 @@ def retarget(inputs, parameters, outputs, context):
     if not isinstance(frames, str) or (frames and not all(part.strip().lstrip("-").isdigit() for part in frames.replace(",", ":").split(":"))):
         raise ToolError(f"frames は a:b[:step] か 0,5,9 の文字列にしてください: {frames!r}")
     args = ["--points", inputs["points"], "--character", inputs["character"], "--out-blend", outputs["blend"],
-            "--pose", outputs["pose"], "--report", outputs["report"], "--bone-prefix", _bone_prefix(parameters), "--foot-yaw", foot_yaw,
+            "--pose", outputs["pose"], "--report", outputs["report"], "--bone-prefix", _bone_prefix(parameters), *rig_options.arguments(parameters, context, "motion.retarget"), "--foot-yaw", foot_yaw,
             "--fps", str(number(parameters, "fps", 30, minimum=1, integer=True))]
     if frames:
         args += ["--frames", frames]
@@ -415,7 +415,7 @@ def join_clips(inputs, parameters, outputs, context):
 
 
 TWIST_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "twist_split.py"
-TWIST_PARAMETERS = {"blender", "frames", "bone_prefix", "timeout"}
+TWIST_PARAMETERS = {*rig_options.KEYS, "blender", "frames", "bone_prefix", "timeout"}
 # 直した後も変わってはいけない量の許容。単精度の誤差（実測で 0.0004 mm・0.00004° ほど）より十分大きく、目に見える差より十分小さい
 TWIST_TOLERANCE = {"hand_turn_deg": 0.01, "forearm_direction_deg": 0.01, "fingertip_mm": 0.1}
 
@@ -442,7 +442,7 @@ def twist_split(inputs, parameters, outputs, context):
                                                      or int(bounds[1]) < int(bounds[0])))):
         raise ToolError(f"frames は a:b（a ≤ b、b を含む）の文字列にしてください: {frames!r}")
     args = ["--blend", inputs["blend"], "--out-blend", outputs["blend"], "--report", outputs["report"],
-            "--bone-prefix", _bone_prefix(parameters)]
+            "--bone-prefix", _bone_prefix(parameters), *rig_options.arguments(parameters, context, "motion.twist_split")]
     if frames:
         args += ["--frames", ":".join(b.strip() for b in bounds)]
     record = launcher.run_blender(blender, TWIST_SCRIPT, None, args, log=Path(context.step_dir) / "blender.log",
@@ -461,7 +461,7 @@ def twist_split(inputs, parameters, outputs, context):
 
 
 GROUND_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "ground_feet.py"
-GROUND_PARAMETERS = {"blender", "bone_prefix", "foot_objects", "first_points_frame", "smooth_sigma_frames", "allow_sink_mm",
+GROUND_PARAMETERS = {*rig_options.KEYS, "blender", "bone_prefix", "foot_objects", "first_points_frame", "smooth_sigma_frames", "allow_sink_mm",
                      "timeout"}
 # 腰を動かした量と、足の一番低い点が動いた量の差の許容。単精度の誤差（0.001 mm ほど）より十分大きく、目に見える差より十分小さい
 GROUND_TOLERANCE_MM = 0.1
@@ -485,7 +485,7 @@ def ground_feet(inputs, parameters, outputs, context):
         raise ToolError(f"motion.ground_feet には outputs の {', '.join(missing)} が要ります")
     blender = _blender(parameters, context, "motion.ground_feet")
     args = ["--blend", inputs["blend"], "--points", inputs["points"], "--out-blend", outputs["blend"],
-            "--report", outputs["report"], "--bone-prefix", _bone_prefix(parameters),
+            "--report", outputs["report"], "--bone-prefix", _bone_prefix(parameters), *rig_options.arguments(parameters, context, "motion.ground_feet"),
             "--sigma", repr(float(number(parameters, "smooth_sigma_frames", 1.5, minimum=0, exclusive=True))),
             "--allow-sink-mm", repr(float(number(parameters, "allow_sink_mm", 3, minimum=0)))]
     foot_objects = parameters.get("foot_objects")
@@ -512,7 +512,7 @@ def ground_feet(inputs, parameters, outputs, context):
 
 
 PUSH_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "push_hands.py"
-PUSH_PARAMETERS = {"blender", "bone_prefix", "body_objects", "passes", "gap_mm", "reach_mm", "cap_mm", "timeout"}
+PUSH_PARAMETERS = {*rig_options.KEYS, "blender", "bone_prefix", "body_objects", "passes", "gap_mm", "reach_mm", "cap_mm", "timeout"}
 
 
 @register("motion.push_hands", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
@@ -533,7 +533,7 @@ def push_hands(inputs, parameters, outputs, context):
         raise ToolError(f"motion.push_hands には outputs の {', '.join(missing)} が要ります")
     blender = _blender(parameters, context, "motion.push_hands")
     args = ["--blend", inputs["blend"], "--out-blend", outputs["blend"], "--report", outputs["report"],
-            "--bone-prefix", _bone_prefix(parameters),
+            "--bone-prefix", _bone_prefix(parameters), *rig_options.arguments(parameters, context, "motion.push_hands"),
             "--passes", str(number(parameters, "passes", 2, minimum=1, integer=True)),
             "--gap-mm", repr(float(number(parameters, "gap_mm", 6, minimum=0))),
             "--reach-mm", repr(float(number(parameters, "reach_mm", 40, minimum=0, exclusive=True))),

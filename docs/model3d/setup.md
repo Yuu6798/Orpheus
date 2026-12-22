@@ -11,6 +11,7 @@
 | `generate.prepare_reference` | image → prepared, metadata | 設定画（RGBA）を前景の矩形で切り出し（互換のため最後の行と列は含まない）、正方形の中央に置き、`foreground_ratio`（既定 0.85）で余白を足し、アルファを灰色 0.5 に合成した RGB の PNG にする |
 | `generate.initial_model` | image → mesh, record, prepared | 前処理 → `backend`（生成器の設定）の別プロセス → OBJ を読む → 検査 → 記録。`resolution`・`density_threshold`・`seed` を渡す。**常に needs_review**。再利用しない |
 | `generate.inspect_initial_model` | mesh → report | 頂点・三角形・有限・bounds・連結成分・閉じているか・巻き方・頂点色・実寸の校正。[独立照合の条件](verification.md#実素材による独立照合の確認2026-11-27)を参照。 |
+| `scene.gather` | キャラごとの .blend（名前は自由） [, stage] → blend, report | 何人ものキャラを 1 つの場面に集める（[何人も同じ場面に置く](#何人も同じ場面に置くscenegather)） |
 
 ## 設定画から初期モデルを生成する
 
@@ -98,6 +99,27 @@ uv run model3d frames compare 左のフォルダ 右のフォルダ --view view.
   この CLI は保存済みの解析結果を変換する入口であり、REA 本体の解析実行や制作工程の自動回復は行わない。
 - 2026-11-03 の再構成の実験一式（Blockbench の原本・再構成コード・REA の生出力）は**リポジトリに入れない**。Blockbench 由来の部分が
   GPL-3.0-or-later で、このリポジトリの LICENSE（Apache-2.0、2026-11-06 に決定）での配布と両立しないため。JSCAD（MIT）の原本出力の合成部品だけをテストに取り込んだ。
+
+## 何人も同じ場面に置く（`scene.gather`）
+
+```json
+{"operation": "scene.gather", "inputs": {"stage": "$inputs.stage", "first": "$steps.a.blend", "second": "$steps.b.blend"},
+ "parameters": {"characters": [
+   {"input": "first", "name": "左の人", "location": [-0.6, 0, 0]},
+   {"input": "second", "name": "右の人", "location": [0.6, 0, 0], "turn_deg": 180}]},
+ "outputs": {"blend": "scene.blend", "report": "scene.json"}}
+```
+
+- キャラごとの .blend は、動きを付けた後の物でよい（`motion.retarget`・`vrm.apply_motion`・`vrm.bake_springs` の出力）。1 人ずつ仕上げてから集める。
+- `stage` があればそれを土台にし、光・カメラ・床はそこから取る。無ければ最初のキャラの .blend が土台になる。取り込む側の光やカメラは持ち込まない。
+- アーマチュアの名前は `name` に、ほかの物は `name:元の名前` になる。後の工程（`motion.*`・`vrm.*`・`check.*`・`cloth.*` の `armature`、
+  [`check.contacts`](motion.md#面どうしの突き抜けを調べるcheckcontacts)）で 1 人ずつ選べる。
+- 置き場所は、いちばん上の物の親にした空の物（`name:place`）で決める。骨とアーマチュアの物体に付いた動きのキーは変えない。
+- fps が違うキャラは混ぜずに止まる（`plan.retime` などでそろえる）。コマの範囲は全員の範囲を合わせたもの。
+- `scale` を 1 以外にすると、m で測る検査（`check.animation` など）は止まる。大きさは先に `mesh.transform` などで直す。
+
+合成の人型 2 人（同じ .blend を 2 回）で、Blender 4.5.15 と 5.2.4 LTS の両方を通した。VRM の設定（表情・揺れもの）を持つキャラでの確認は
+下の「確認の記録」を参照。
 
 ## Blender 5.2 と VRM Add-on
 

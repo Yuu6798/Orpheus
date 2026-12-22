@@ -1,0 +1,202 @@
+"""面どうしの突き抜けを全コマ調べる（check.contacts）・何人も同じ場面に置く（scene.gather）・アーマチュアと骨の名前の指定
+（blender_adapter/rig_names.py）。Blender の外で動く計算と受け渡し（代役の Blender・代役の物）。本物の Blender での確認は docs/model3d の各節。"""
+import json
+from types import SimpleNamespace as NS
+
+import numpy as np
+import pytest
+from m3d_helpers import box, stand_in_executable
+from m3d_parameters import validator
+from model3d.blender_adapter import contact_sample, rig_names, scene_gather
+from model3d.io import ToolError
+from model3d.ops import contact_ops, get, rig_options
+
+
+def thing(name, kind="MESH", parent=None, rig=None, hide=False):
+    return NS(name=name, type=kind, parent=parent, modifiers=[NS(type="ARMATURE", object=rig)] if rig else [], hide_render=hide)
+
+
+class Shape(NS):
+    __hash__ = object.__hash__
+
+
+def cast():
+    a, b = Shape(**vars(thing("A", "ARMATURE"))), Shape(**vars(thing("B", "ARMATURE")))
+    body = Shape(**vars(thing("A:Body", rig=a)))
+    return a, b, [a, b, body, Shape(**vars(thing("B:Body", rig=b))), Shape(**vars(thing("B:Hat", parent=b, hide=True))),
+                  Shape(**vars(thing("A:Pin", kind="EMPTY", parent=body))), Shape(**vars(thing("Floor")))]
+
+
+def test_sides_are_chosen_by_armature_or_by_name():
+    _, _, objects = cast()
+    assert [o.name for o in contact_sample.side_objects(objects, {"armature": "B"})] == ["B:Body"]          # 描かない物は入れない
+    assert [o.name for o in contact_sample.side_objects(objects, {"objects": ["B:*"]})] == ["B:Body", "B:Hat"]
+    with pytest.raises(SystemExit, match="C"):
+        contact_sample.side_objects(objects, {"armature": "C"})
+    with pytest.raises(SystemExit, match="ありません"):
+        contact_sample.side_objects(objects, {"objects": ["C:*"]})
+
+
+def test_faces_are_chosen_by_the_heaviest_bone():
+    faces, dominant = np.array([[0, 1, 2], [2, 3, 4]]), ["hand", "hand", "arm", "arm", "arm"]
+    assert contact_sample.face_mask(faces, dominant, {"bones": ["ha*"]}).tolist() == [True, False]
+    assert contact_sample.face_mask(faces, dominant, {"exclude_bones": ["hand"]}).tolist() == [False, True]
+
+
+def _run(positions, *, baseline=None, near=0.0):
+    """一辺 1 の箱 a（止まっている）と b（コマごとに x へ動く）。"""
+    cube, now = box(1.0), {"frame": 0}
+    tri = cube.triangles()[0]
+    a, b = NS(name="a"), NS(name="b")
+
+    def read(obj, names):
+        shift = positions[now["frame"]] if obj is b else 0.0
+        return cube.vertices + [shift, 0.05 if obj is b else 0, 0.03 if obj is b else 0], tri, ["bone"] * 8
+    pair = {"name": "組", "a": contact_sample.Side([a], {"objects": ["a"]}), "b": contact_sample.Side([b], {"objects": ["b"]}), "near_m": near,
+            "baseline_frame": baseline}
+    return contact_sample.run([pair], sorted(positions), lambda f: now.update(frame=f), read, 1e-6)
+
+
+def test_known_crossings_are_found_on_their_frames_only():
+    """正解の決まった動き: 箱が離れる・ぴったり触れる・5 mm 入る・深く入る。"""
+    positions = {1: 1.2, 2: 1.005, 3: .995, 4: .7, 5: 1.0, 6: 1.5}
+    found = _run(positions, near=.01)[0]
+    assert {k: row["state"] for k, row in found["rows"].items()} == {"2": "touch", "3": "cross", "4": "cross", "5": "touch"}
+    assert found["rows"]["3"]["depth"] == pytest.approx(.005, abs=1e-6) and found["rows"]["2"]["gap"] == pytest.approx(.005)
+    measured = {"step": 1, "fps": 30, "frames": [1, 6], "pairs": [found]}
+    events, summary = contact_ops.summarize([{"name": "組"}], measured, 2)
+    assert len(events) == 1 and events[0]["frames"] == [3, 4] and events[0]["peak_frame"] == 4 and summary[0]["touch_frames"] == 2
+    shallow = [{"name": "組", "intended": [{"name": "軽く当てる", "max_depth_m": .01}]}]
+    events, summary = contact_ops.summarize(shallow, measured, 2)
+    assert events[0]["frames"] == [4, 4] and summary[0]["intended"][0]["frames_found"] == 3 and summary[0]["touch_frames"] == 0
+    all_of_it = [{"name": "組", "intended": [{"name": "通り抜ける演出", "frames": [2, 5]}]}]
+    assert contact_ops.summarize(all_of_it, measured, 2)[0] == []
+
+
+def test_containment_is_an_event_and_needs_a_declaration_without_a_depth():
+    measured = {"step": 1, "fps": 30, "frames": [1, 1], "pairs": [{"objects": {}, "triangles": {}, "baseline": None,
+                                                                   "rows": {"1": {"state": "contained", "inner": "a"}}}]}
+    assert contact_ops.summarize([{"name": "x"}], measured, 0)[0][0]["inner"] == "a"
+    assert contact_ops.summarize([{"name": "x", "intended": [{"name": "y", "max_depth_m": 1}]}], measured, 0)[0]
+    assert not contact_ops.summarize([{"name": "x", "intended": [{"name": "y"}]}], measured, 0)[0]
+
+
+def test_faces_crossing_on_the_baseline_frame_are_left_out():
+    found = _run({0: .9, 1: .9, 2: 1.2}, baseline=0)[0]
+    assert found["baseline"]["faces_a"] > 0 and "1" not in found["rows"]
+
+
+STAND_IN = """
+import json, sys
+argv = sys.argv[sys.argv.index("--") + 1:]
+value = lambda flag: argv[argv.index(flag) + 1]
+settings = json.load(open(value("--settings"), encoding="utf-8"))
+row = {"state": "cross", "pairs": 3, "depth": 0.02, "at": [0, 0, 1], "a": {"object": "a", "bone": "x"}, "b": {"object": "b", "bone": "y"}}
+json.dump({"blender": "0", "scene": "Scene", "fps": 30, "frames": settings["frames"] or [1, 9], "step": settings["step"],
+           "pairs": [{"name": p["name"], "objects": {}, "triangles": {}, "baseline": None, "rows": {"4": row}} for p in settings["pairs"]]},
+          open(value("--report"), "w", encoding="utf-8"))
+"""
+PAIR = {"name": "A-B", "a": {"armature": "A"}, "b": {"armature": "B"}, "near_m": .01}
+
+
+def _check(tmp_path, parameters):
+    blender = str(stand_in_executable(tmp_path, "blender", STAND_IN))
+    (tmp_path / "scene.blend").write_bytes(b"BLENDER")
+    context = NS(tools={"blender": blender}, step_dir=tmp_path, recipe_dir=tmp_path)
+    return get("check.contacts").function({"blend": tmp_path / "scene.blend"}, parameters, {"report": tmp_path / "out.json"}, context)
+
+
+def test_the_operation_reports_events_for_review(tmp_path):
+    parameters = {"pairs": [PAIR], "frames": [2, 8]}
+    validator("check.contacts").validate(parameters)
+    result = _check(tmp_path, parameters)
+    report = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
+    assert result.review and report["events"][0]["peak_depth_m"] == .02 and report["frames"] == [2, 8]
+    assert not _check(tmp_path, {**parameters, "report_only": True}).review
+    assert not _check(tmp_path, {"pairs": [{**PAIR, "intended": [{"name": "手をつなぐ", "max_depth_m": .03}]}]}).review
+
+
+@pytest.mark.parametrize("parameters, message", [
+    ({}, "pairs"), ({"pairs": [{"name": "x", "a": {"armature": "A"}}]}, "b"), ({"pairs": [PAIR, PAIR]}, "重なって"),
+    ({"pairs": [{**PAIR, "a": {"armature": "A", "objects": ["x"]}}]}, "どちらか"), ({"pairs": [PAIR], "frames": [5, 2]}, "frames"),
+    ({"pairs": [PAIR], "speed": 1}, "知らない"), ({"pairs": [{**PAIR, "intended": [{"frames": [1, 2]}]}]}, "intended")])
+def test_the_operation_refuses_bad_parameters(tmp_path, parameters, message):
+    with pytest.raises(ToolError, match=message):
+        _check(tmp_path, parameters)
+
+
+# ---------------------------------------------------------------- 何人も同じ場面に置く
+def test_a_family_is_the_armature_with_its_meshes_and_children():
+    a, b, objects = cast()
+    assert [o.name for o in scene_gather.family(objects, a)] == ["A", "A:Body", "A:Pin"]
+    assert [o.name for o in scene_gather.family(objects, b)] == ["B", "B:Body", "B:Hat"]
+    assert scene_gather.merged_range([(1, 90), (10, 120)]) == (1, 120)
+
+
+GATHER = """
+import json, sys
+argv = sys.argv[sys.argv.index("--") + 1:]
+value = lambda flag: argv[argv.index(flag) + 1]
+settings = json.load(open(value("--settings"), encoding="utf-8"))
+open(value("--out"), "wb").write(b"BLENDER")
+json.dump({"frames": [1, 2], "fps": 30, "characters": [{"name": c["name"], "armature": c["name"], "bones": 1, "source": "base", **c}
+                                                       for c in settings["characters"]]}, open(value("--report"), "w", encoding="utf-8"))
+"""
+
+
+def _gather(tmp_path, parameters, names=("a", "b")):
+    blender = str(stand_in_executable(tmp_path, "blender", GATHER))
+    for name in names:
+        (tmp_path / f"{name}.blend").write_bytes(b"BLENDER")
+    outputs = {"blend": tmp_path / "scene.blend", "report": tmp_path / "gather.json"}
+    context = NS(tools={"blender": blender}, step_dir=tmp_path, recipe_dir=tmp_path)
+    return get("scene.gather").function({name: tmp_path / f"{name}.blend" for name in names}, parameters, outputs, context)
+
+
+def test_gather_hands_every_character_and_place_to_blender(tmp_path):
+    parameters = {"characters": [{"input": "a"}, {"input": "b", "name": "相手", "location": [1, 0, 0], "turn_deg": 180}]}
+    validator("scene.gather").validate(parameters)
+    _gather(tmp_path, parameters)
+    settings = json.loads((tmp_path / "gather_settings.json").read_text(encoding="utf-8"))
+    assert [c["name"] for c in settings["characters"]] == ["a", "相手"] and settings["characters"][1]["turn_deg"] == 180 and settings["stage"] is None
+
+
+@pytest.mark.parametrize("characters, message", [
+    ([], "characters"), ([{"input": "a"}], "使われていません"), ([{"input": "a"}, {"input": "b", "name": "a"}], "重なって"),
+    ([{"input": "z"}], "input"), ([{"input": "a"}, {"input": "b", "location": [1, 2]}], "location"),
+    ([{"input": "a", "name": "x:y"}, {"input": "b"}], "name")])
+def test_gather_refuses_bad_characters(tmp_path, characters, message):
+    with pytest.raises(ToolError, match=message):
+        _gather(tmp_path, {"characters": characters})
+
+
+# ---------------------------------------------------------------- アーマチュアと骨の名前
+def test_bone_names_fall_back_to_the_prefix():
+    names = rig_names.BoneNames("mixamorig:", {"Hips": "腰"})
+    assert names + "Hips" == "腰" and names + "Head" == "mixamorig:Head"
+    assert names.mixamo("腰") == "Hips" and names.mixamo("mixamorig:Head") == "Head"
+    plain = rig_names.BoneNames("mixamorig:")
+    assert plain + "Hips" == "mixamorig:Hips" and plain.mixamo("mixamorig:LeftHand") == "LeftHand"
+    with pytest.raises(SystemExit, match="同じ骨"):
+        rig_names.BoneNames("", {"Hips": "a", "Spine": "a"})
+
+
+def test_the_armature_is_the_first_one_unless_named():
+    a, b, objects = cast()
+    assert rig_names.pick_armature(objects, "") is a and rig_names.pick_armature(objects, "B") is b
+    assert len(rig_names.meshes_of(objects, a, "")) == 4                                    # 名指ししなければ全部のメッシュ（前と同じ）
+    assert [o.name for o in rig_names.meshes_of(objects, a, "A")] == ["A:Body"]
+    with pytest.raises(SystemExit, match="C"):
+        rig_names.pick_armature(objects, "C")
+
+
+def test_rig_options_become_arguments_only_when_given(tmp_path):
+    context = NS(step_dir=tmp_path)
+    assert rig_options.arguments({}, context, "x") == []
+    args = rig_options.arguments({"armature": "B", "bone_map": {"Hips": "腰"}}, context, "x")
+    assert args[:2] == ["--armature", "B"] and json.loads((tmp_path / "bone_map.json").read_text(encoding="utf-8")) == {"Hips": "腰"}
+    for bad in ({"armature": ""}, {"bone_map": {}}, {"bone_map": {"Hips": "a", "Spine": "a"}}):
+        with pytest.raises(ToolError):
+            rig_options.arguments(bad, context, "x")
+    for operation in ("motion.retarget", "motion.twist_split", "motion.ground_feet", "motion.push_hands"):
+        validator(operation).validate({"armature": "B", "bone_map": {"Hips": "腰"}})

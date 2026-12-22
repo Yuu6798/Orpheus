@@ -82,6 +82,16 @@
 - Blender の中で動く台本 `blender_adapter/retarget.py` を、model3d の Blender の起動（`--factory-startup`）で呼ぶ。
 - 実行ファイルは、パラメーター `blender` か `model3d run --tool blender=PATH` で渡す。
 
+**どのキャラの、どの骨か**（`motion.retarget`・`motion.twist_split`・`motion.ground_feet`・`motion.push_hands` で共通。付けなければ前と同じく、
+ファイルの最初のアーマチュアと `bone_prefix` + Mixamo の名前）:
+- `armature`: 動かすアーマチュアの名前。何人もいる .blend（[`scene.gather`](setup.md#何人も同じ場面に置くscenegather)）で 1 人を選ぶ。
+  手・足・胴の面も、そのアーマチュアで動くメッシュだけから選ぶ。
+- `bone_map`: Mixamo の名前（前置きなし。`Hips`・`LeftArm` など）→ リグの骨の名前の表。Mixamo 式でないリグを、骨の名前を変えずに使う。
+  書いていない骨は `bone_prefix` + 名前で探し、要る骨が無ければ止まる。
+
+合成の人型で確かめた（2026-12-23、Blender 5.2.4 LTS）: 骨の名前を全部付け替えたもう 1 人を同じ場面に置き、`armature` と `bone_map` で選んだ
+12 コマの結果は、1 人だけの .blend へ載せた結果と全骨・全コマで一致（行列の差 0）。指定なしの結果は、変更前の台本とも一致した。
+
 **骨の向きの決め方**（リポジトリ外の 32 秒の試作の手順）:
 - **腰**: 股関節の左右と、腰の中心 → 肩の中心の上向きで向きを決める。位置は、踊り手とキャラの脚の長さの比で縮めた腰の中心。
 - **背骨 3 本**: 上向きに沿わせる。左右は、腰と肩の左右を 2:1・1:2・0:1 で混ぜる。

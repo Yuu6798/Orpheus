@@ -27,8 +27,15 @@ import sys
 
 import numpy as np
 
+try:   # パッケージとして読むとき（テスト）
+    from . import rig_names
+except ImportError:   # Blender が台本として動かすとき
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import rig_names
+
 SIDES = ("Left", "Right")
-BODY_STOP = ("Neck", "LeftShoulder", "RightShoulder", "LeftFoot", "RightFoot")   # 体から除く骨（とその下）
+# 体から除く骨（とその下）。二の腕は、鎖骨の骨が無い（または対応表に無い）リグで、腕が体に数えられないように挙げる
+BODY_STOP = ("Neck", "LeftShoulder", "RightShoulder", "LeftArm", "RightArm", "LeftFoot", "RightFoot")
 NOISE, MIN_POINTS = 0.002, 15     # この深さ（m）より足りない点がこの数より少なければ動かさない
 WINDOW, SIGMA = 3, 1.5            # ならし: 前後のコマ数でいちばん大きい量を広げ、このガウスでならす
 MOVE_MIN = 0.0005                 # これより小さい動き（m）は回さない
@@ -41,6 +48,7 @@ def parse_args(argv):
     ap.add_argument("--out-blend", required=True)
     ap.add_argument("--report", required=True)
     ap.add_argument("--bone-prefix", default="mixamorig:")
+    rig_names.add_arguments(ap)
     ap.add_argument("--body-object", action="append", default=[], help="体のメッシュの名前（何度でも）。既定は骨の重みで選ぶ")
     ap.add_argument("--passes", type=int, default=2, help="測って回すのを何回くり返すか")
     ap.add_argument("--gap-mm", type=float, default=6.0, help="体の面から離す距離（輪郭線が見えるように）")
@@ -147,16 +155,16 @@ def rendered(ob, view_layers):
 
 # ---------- ここから下は Blender の中でだけ動く ----------
 
-def select_by_weight(arm, prefix, body_objects=()):
+def select_by_weight(arm, prefix, body_objects=(), named=""):
     """骨の重みで、体の点（[(メッシュの名前, 頂点の番号か None)]）と左右の手の点（{side: [(名前, 番号)]}）を選ぶ。"""
     import bpy
     parents = {b.name: (b.parent.name if b.parent else None) for b in arm.data.bones}
-    hand_bones = {side: subtree(parents, prefix + side + "Hand") for side in SIDES}
+    hand_bones = {side: subtree(parents, prefix + (side + "Hand")) for side in SIDES}
     body_bones = subtree(parents, prefix + "Hips", stop={prefix + n for n in BODY_STOP})
     hands, body = {side: [] for side in SIDES}, []
     layers = bpy.context.scene.view_layers
-    for o in bpy.data.objects:
-        if o.type != "MESH" or not rendered(o, layers):   # レンダーに出さないメッシュ（当たりの写し、コレクションで隠した衣装など）は選ばない
+    for o in rig_names.meshes_of(bpy.data.objects, arm, named):
+        if not rendered(o, layers):   # レンダーに出さないメッシュ（当たりの写し、コレクションで隠した衣装など）は選ばない
             continue
         groups = {g.index: g.name for g in o.vertex_groups if g.name in parents}   # 骨の名前の重みだけを見る
         if not groups:
@@ -292,7 +300,7 @@ def rotate_arms(arm, prefix, frames, moves):
     sc, vl = bpy.context.scene, bpy.context.view_layer
     to_armature = arm.matrix_world.to_3x3().inverted()
     for side in SIDES:
-        upper, hand = arm.pose.bones[prefix + side + "Arm"], arm.pose.bones[prefix + side + "Hand"]
+        upper, hand = arm.pose.bones[prefix + (side + "Arm")], arm.pose.bones[prefix + (side + "Hand")]
         prev = None
         for k, f in enumerate(frames):
             sc.frame_set(f)
@@ -327,19 +335,16 @@ def main(argv=None):
     gap, reach, cap = a.gap_mm / 1000, a.reach_mm / 1000, a.cap_mm / 1000
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
     sc = bpy.context.scene
-    armatures = [o for o in bpy.data.objects if o.type == "ARMATURE"]
-    if not armatures:
-        raise SystemExit("アーマチュアがありません")
-    arm = armatures[0]
+    arm, names = rig_names.pick_armature(bpy.data.objects, a.armature), rig_names.bone_names(a)
     for side in SIDES:
         for name in ("Arm", "Hand"):
-            if a.bone_prefix + side + name not in arm.pose.bones:
-                raise SystemExit(f"骨がありません（--bone-prefix を確かめてください）: {a.bone_prefix + side + name}")
-        upper = arm.pose.bones[a.bone_prefix + side + "Arm"]
+            if names + (side + name) not in arm.pose.bones:
+                raise SystemExit(f"骨がありません（--bone-prefix を確かめてください）: {names + (side + name)}")
+        upper = arm.pose.bones[names + (side + "Arm")]
         if upper.rotation_mode != "QUATERNION":
             raise SystemExit(f"{upper.name} の回転が四元数ではありません（{upper.rotation_mode}）")
     frames = list(range(sc.frame_start, sc.frame_end + 1))
-    body, hands = select_by_weight(arm, a.bone_prefix, a.body_object)
+    body, hands = select_by_weight(arm, names, a.body_object, a.armature)
     original, modifiers_off = quiet_other_meshes(frames[0], body, hands)
     passes, before = [], None
     for _ in range(a.passes):
@@ -350,7 +355,7 @@ def main(argv=None):
         passes.append({s: {"frames_moved": int((np.linalg.norm(moves[s], axis=1) > MOVE_MIN).sum()),
                            "largest_move_mm": round(float(np.linalg.norm(moves[s], axis=1).max()) * 1000, 1),
                            "deepest_lack_mm": round(float(depth[s].max()) * 1000, 1)} for s in moves})
-        rotate_arms(arm, a.bone_prefix, frames, moves)
+        rotate_arms(arm, names, frames, moves)
     _, _, count, deepest = measure(frames, body, hands, gap, reach, cap)
     after = summary(frames, count, deepest)
     restore_view(original)
