@@ -190,6 +190,8 @@ uv run mv dance accept projects/dancedemo/dance_runs/<run_id> --decision accepte
   - `pivot`: 寄りと回転の中心（出力の正規化座標、既定 [0.5, 0.5]）。
   - `blur`: `{"samples": 8, "shutter_frames": 1.0, "peak_shutter_frames": 1.6}`。seams の窓（前後 + 0.05 秒）の中だけで効き、カメラに乗る層ごとに、カメラの変換を samples 回ずらして平均する。シャッター幅 = (shutter + (peak − shutter)·exp(−|t − T|/0.04)) / fps。
 - `cover_rotation`（0.2 の既定は true、0.1 は false）: 回転で画面の角に縁が出ないよう、zoom を cos|θ| + (長辺/短辺)·sin|θ| 以上にする（画面の中央のまわりの回転を前提にした式）。
+- `curve: "smooth"`（0.3。既定は `ease`）: keys の `ease` を使わず、zoom・center・回転を速さが続く曲線でつなぐ（fx の `camera.curve` と同じ式。
+  キーで止まらない）。合成素材だけで確認。
 - `stage.parallax`: 式は fx の camera と同じ。zoom_p = z0·(zoom/z0)^p、center_p = c0 + (center − c0)·p、回転 × p（z0・c0 は最初のキー）。人物は p = 1。
 
 **歌詞** — 字は既定で画面に固定で、カメラに乗らない（時刻によらず箱が 1 つに決まり、UI 枠を確かめやすい）。配置は行全体で 1 回だけ決め、時刻で動かさない。`enter`・`exit` の動きは配置の上に掛けるだけで、timeline の箱は動きの無い位置を指す。

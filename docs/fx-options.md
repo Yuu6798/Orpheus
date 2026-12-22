@@ -130,6 +130,7 @@ timeline は `output.format`・`output.encoder`・`output.color` にも書ける
 | 動きのぶれ | `motion_blur` | `shutter_deg` の間の `samples` 個の画を線形で平均する。描く時間も `samples` 倍 |
 | 残像・光彩 | `post.echo`・`post.bloom` | look の前。timeline 全体に掛けるなら `effects` |
 
+なめらかなキーのつなぎ（`curve: "smooth"`）は dance の `camera` にも書ける。
 timeline の動画のショットの `camera` でも `rotate`・`shake`・`edge` を使える。被写界深度は 1 枚の深度からの近似で、物の後ろに隠れた所は
 作れない。
 

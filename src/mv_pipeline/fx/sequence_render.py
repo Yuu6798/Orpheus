@@ -124,6 +124,8 @@ class Context:
     """timeline を描く状態。ショットの描き手（fx の Context か VideoShot）は初めて使うときに作り、新しい順に KEEP_SHOTS 個まで持つ
     （spec が同じ spec のショットは共有する）。描き終えたら close() で動画の読み手を閉じる。"""
 
+    effects, floating = None, False            # 0.3 の項目（使わない timeline の値）
+
     def __init__(self, timeline, scale=1.0, hooks=None):
         from . import look as fxlook
         from . import render

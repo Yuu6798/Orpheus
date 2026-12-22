@@ -348,6 +348,7 @@ def _normalize(raw, base_dir, notes=None):
             "accents": [_normalize_accent(a, grid, time, float(raw["duration_s"])) for a in camera.get("accents", [])],
             "seams": [_normalize_seam(s, time) for s in camera.get("seams", [])],
             "cover_rotation": bool(camera.get("cover_rotation", not legacy)),
+            **({"curve": "smooth"} if camera.get("curve") == "smooth" else {}),      # 既定は書かない（これまでの key と設定を保つ）
             **_ext(camera),
         },
         "look": None if raw.get("look") is None else fxspec.normalize_look(raw["look"]),
