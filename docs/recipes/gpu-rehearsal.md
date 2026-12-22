@@ -24,6 +24,8 @@ uv run --no-sync python tools/gpu_job/run.py collect projects/trial/job --out pr
 成功すると `returned/000.bin` が入力と同じ内容になり、照合記録が `returned/receipt.json` に残ります。
 入力の順番に `000.bin`、`001.bin` と並びます。実際の処理によって変わる映像やモデルの品質は判定しません。
 
+[確認した範囲と測定結果](../evaluations.md#gpu-作業のローカル予行)で、返却物の照合と停止を試した条件を確認できます。
+
 ## 予算と停止
 
 - [設定の例](../../tools/gpu_job/example.json) はすべて正の整数です。単位は模擬用です。

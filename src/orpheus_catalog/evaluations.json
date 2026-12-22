@@ -8388,6 +8388,26 @@
       "limitations": ["背景 3 枚、既存のモデル 2 体。追跡距離が最大 5.37 px の点は別の方法でも照合。逆引きは登録した表現に限る。"],
       "not_measured": ["別環境での再現、異なる絵を重ねた変形、発音時刻、作品の採否。"],
       "source": "docs/evaluations.md の「静止画のカメラを舞台で再利用」。"
+    },
+    {
+      "id": "eval.production.gpu-rehearsal.2026-12-22",
+      "date": "2026-12-22",
+      "recorded_on": "2026-12-22",
+      "kind": "records_review",
+      "question": "外部へ送らず、3D の受け渡しに必要なファイルの不足や取り違えを手元で確かめられるか。",
+      "targets": ["workflow.character_3d"],
+      "design": "3 例で既存の 3D のカメラと時刻表を明示し、手元で模擬実行して回収。バイト列、形式、コマと時刻の対応を独立に照合。各例で 8 種類の不備も試した。",
+      "results": [
+        {"metric": "files", "label": "回収した元のファイルと内容が一致", "unit": "件", "stat": "count", "value": 6, "n": 6},
+        {"metric": "frames", "label": "回収後のカメラと時刻表で T と f が一致", "unit": "コマ", "stat": "count", "value": 2701, "n": 2701},
+        {"metric": "refused", "label": "不備のある実行か回収を拒否", "unit": "件", "stat": "count", "value": 24, "n": 24},
+        {"metric": "lookup", "label": "予行を案内する制作手順が逆引きで先頭", "unit": "件", "stat": "count", "without": 0, "with": 10, "n": 10},
+        {"metric": "other", "label": "別の検索で上位 3 件と順番が不変", "unit": "件", "stat": "count", "value": 11, "n": 11}
+      ],
+      "headline": "指定した 6 ファイルをすべて元のまま回収し、3 例の計 24 条件で誤った操作を拒否。",
+      "limitations": ["ソース版のローカル予行。明示したファイルを複製する。逆引きは登録に使った表現を含む。"],
+      "not_measured": ["外部の計算、転送、実際の待ち時間や予算、本人確認。"],
+      "source": "docs/evaluations.md の「GPU 作業のローカル予行」。"
     }
   ]
 }
