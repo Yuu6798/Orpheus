@@ -55,7 +55,7 @@ LRC・ASS・行の JSON などには、時刻が実測か推定かが書かれ�
 
 ## 同時に歌うパート
 
-`merge` は行に `track`（パートの名前）を付けて 1 つにまとめる。`--track 名前` で 1 つのパートだけを書ける。
+`merge` は行に `track`（パートの名前）を付けて 1 つにまとめる。行の `id` は、ほかのパートと重なるときだけ `パート名-id` に変える（その名前も使われていれば `-2`、`-3` と続ける）。`--track 名前` で 1 つのパートだけを書ける。
 
 - ASS はパートごとに Style と Layer を分ける。SRT・WebVTT は `mv export subtitles` に `timing` か `lines` の JSON を渡すと、違うパートの行を重ねて書く。LRC は重ねられないので止まる。
 - 動画では `mv song --harmony-lyrics`（[手順](song.md)）か、[dance](dance.md) の別々の層に書く。
