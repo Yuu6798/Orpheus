@@ -88,6 +88,7 @@ def build_payload(request: dict, packet_dir: Path, model: str, store: bool = Fal
         if not img_path.is_file():
             raise FileNotFoundError(f"入力画像が見つかりません: {img_path}")
         raw_bytes = img_path.read_bytes()
+        gc.check_input_digest(item["file"], hashlib.sha256(raw_bytes).hexdigest(), item.get("sha256"))
         mime = MIME_BY_EXT.get(img_path.suffix.lower(), "image/png")
         dims = image_dimensions(raw_bytes, fallback=item.get("size"))
         b64 = base64.standard_b64encode(raw_bytes).decode("ascii")
