@@ -5,6 +5,7 @@ import re
 import shutil
 import tempfile
 import wave
+from contextlib import contextmanager
 from fractions import Fraction
 from pathlib import Path
 
@@ -71,6 +72,30 @@ def normalize(source, output, start, duration):
                     "duration_s": stream.getnframes() / stream.getframerate()}
     os.replace(temporary, output)
     return metadata
+
+
+@contextmanager
+def pcm_wav(path):
+    """標準の wave で読める PCM の WAV のパス。MP3・FLAC・M4A などは、終わるまでの間だけ一時の WAV（24 bit）にする。
+
+    WAV はそのまま渡す（値も時刻も変わらない）。音として読めないものもそのまま渡し、以前と同じ案内を呼ぶ側に任せる。サンプリング周波数と
+    チャンネル数は変えない。圧縮した音源は頭の余白の扱いで元の WAV と数十 ms ずれることがあるので、元の WAV があるならそれを使う。
+    """
+    path = Path(path)
+    try:
+        with wave.open(str(path), "rb"):
+            pass
+        direct = True
+    except (wave.Error, EOFError):
+        direct = False
+    if direct:
+        yield path
+        return
+    with tempfile.TemporaryDirectory(prefix="orpheus-audio-") as folder:
+        target = Path(folder) / "decoded.wav"
+        done = run_captured([ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-i", str(path), "-map", "0:a:0", "-vn",
+                             "-c:a", "pcm_s24le", "-f", "wav", str(target)])
+        yield target if done.returncode == 0 and target.is_file() else path
 
 
 def _seconds(value):

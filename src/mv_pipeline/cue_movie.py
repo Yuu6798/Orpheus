@@ -7,7 +7,7 @@ from contextlib import closing
 import numpy as np
 from PIL import Image
 
-from . import encode
+from . import encode, media
 from .cli_commands._sequence import new_directory
 from .cli_commands.cue_editor import _check
 from .cli_commands.lipsync import _place
@@ -24,7 +24,7 @@ from .validate import require
 def _seconds(path):
     """Use the actual PCM sample count. A forged or truncated tail must not lead to a long render."""
     try:
-        with wave.open(str(path), "rb") as audio:
+        with media.pcm_wav(path) as pcm, wave.open(str(pcm), "rb") as audio:
             count, rate = audio.getnframes(), audio.getframerate()
             channels, width = audio.getnchannels(), audio.getsampwidth()
             require(channels in (1, 2) and width in (2, 3, 4) and 1 <= rate <= 384000 and count > 0,
@@ -33,7 +33,7 @@ def _seconds(path):
             require(len(audio.readframes(1)) == channels * width, "WAV の末尾まで読み取れません")
             return count / rate
     except (EOFError, wave.Error, OSError) as exc:
-        raise PipelineError("音源を 16・24・32 bit PCM WAV で開けません") from exc
+        raise PipelineError("音源を読み取れません。WAV・FLAC・MP3 などの音声ファイルを指定してください（WAV は 16・24・32 bit PCM）") from exc
 
 
 # Generated previews often differ by about one frame after muxing. Larger gaps stay errors.

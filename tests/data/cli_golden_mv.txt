@@ -2248,7 +2248,7 @@ positional arguments:
 
 options:
   -h, --help       show this help message and exit
-  --audio AUDIO    project PCM WAV (same clock) for flagged lines
+  --audio AUDIO    project audio (same clock) for flagged lines; PCM WAV is used as is, other formats are decoded
   --acoustic-snap  --audio の発音候補・閉鎖候補で語内の等分時刻を微調整し、差分を残す
   --singing-snap   --audio の子音の始まりと後続音の持続を調べる歌唱用の試案。連母音の確認箇所を review.json に記録。差分は要試聴
   --out OUT        new output directory
@@ -2270,7 +2270,7 @@ positional arguments:
 options:
   -h, --help     show this help message and exit
   --fps FPS      1コマ移動の基準（既定 24）
-  --audio AUDIO  試聴用に音声を出力先へコピーする（16・24・32 bit PCM WAV）
+  --audio AUDIO  試聴用に音声を出力先へコピーする（16・24・32 bit PCM WAV。MP3・FLAC などは WAV に直して入れる）
   --out OUT      新しい出力フォルダー
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
@@ -2289,7 +2289,7 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --base BASE           口や文字を描く前の静止画、または固定 fps の動画
-  --audio AUDIO         台本全体の音源（16・24・32 bit PCM WAV）
+  --audio AUDIO         台本全体の音源（16・24・32 bit PCM WAV、または MP3・FLAC など）
   --silent              音声なしで試写する
   --fps FPS             台本の 1 秒あたりのコマ数（画像では既定 24、動画では元の fps）
   --frames FRAMES       コマ数を指定。動画や音源がある場合は長さを照合

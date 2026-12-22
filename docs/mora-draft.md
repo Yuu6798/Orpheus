@@ -19,7 +19,7 @@ uv run mv mora-draft projects/song/work/words.json --audio projects/song/work/au
 ```
 
 1. `review.json` の `issues` を見る。行と語の番号は1始まり。`blocking` が真の項目が先に並ぶ。
-   任意の `--audio` には台本と同じ時間軸の PCM WAV を指定する。時刻が分かる要確認行だけ前後0.5秒を含む WAV に切り出す。
+   任意の `--audio` には台本と同じ時間軸の音源を指定する（PCM WAV はそのまま、MP3・FLAC などは WAV に直して読む。元の WAV があればそれを使う）。時刻が分かる要確認行だけ前後0.5秒を含む WAV に切り出す。
    `clips` の `start` を試聴中の経過秒に足すと台本の秒になる。時刻のない行は前後の行の間をまとめて試聴できる
    （`line` から `last_line`）。前後の手掛かりもない行は切り出さない。
 2. `review.json` の `lines` を編集する。漢字などで `reading` が null の語には歌った読みをかな、または `["so", "ra"]` のように入れる。
