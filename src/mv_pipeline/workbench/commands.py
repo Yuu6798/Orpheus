@@ -1,6 +1,8 @@
 """既存の命令を画面の入力欄にする。欄は CLI の引数の定義から作り、別の定義を持たない。"""
 
 import argparse
+import os
+import re
 import shlex
 from pathlib import Path
 
@@ -81,6 +83,13 @@ def catalog():
     return result
 
 
+def _words(line):
+    """空白で区切る。引用符は効かせ、\\ は Windows の場所の区切りとしてそのまま残す。"""
+    words = shlex.shlex(line, posix=True, punctuation_chars=False)
+    words.whitespace_split, words.commenters, words.escape = True, "", ""
+    return list(words)
+
+
 def _split(field, text):
     """1 行が 1 つの値。1 つの指定に値が並ぶ欄は空白で区切る（場所の並びだけは 1 行に 1 つ）。"""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
@@ -89,14 +98,79 @@ def _split(field, text):
     if field["kind"] == "path" and not field["repeated"]:
         return [lines]
     try:
-        groups = [shlex.split(line, posix=False) if field["kind"] == "path" else shlex.split(line) for line in lines]
+        groups = [_words(line) for line in lines]
     except ValueError as exc:
         raise ValueError(f"{field['option'] or field['name']}: 引用符を閉じてください") from exc
     return groups if field["repeated"] else [[part for group in groups for part in group]]
 
 
+def _inside(text, folders):
+    """文字の値でも、場所として読まれうる部分（名前=場所、場所@見方、場所:行、コンマ区切り）は外へ出さない。"""
+    pieces = [text, text.partition("=")[2], *re.split(r"[=,@]", text)]
+    for piece in {part.strip() for piece in pieces for part in (piece, piece[:max(piece.rfind(":"), 0)])}:
+        path = Path(piece)
+        if os.name == "nt" and ":" in str(path).removeprefix(path.drive if re.match(r"[A-Za-z]:", piece) else ""):
+            continue                               # 0:30 や xfade:0.5。Windows の場所の名前には使えない
+        folders.hold(piece)
+
+
+def _error(message):
+    raise RecoveryError(f"この入力では動かせません: {message}", code="INVALID_INPUT")
+
+
+def _parsers(parser):
+    yield parser
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for child in action.choices.values():
+                yield from _parsers(child)
+
+
+def _values(value):
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _values(item)
+    elif isinstance(value, (str, Path)):
+        yield value
+
+
+def verify(argv, folders):
+    """実行の直前の最後の関門。CLI と同じ解析で読み直し、画面に出さない命令と引数、外の場所が無いことを確かめて返す。"""
+    parser = cli.parser()
+    for item in _parsers(parser):
+        item.error = _error
+    leaf, used = parser, []
+    for word in argv:
+        subs = next((a for a in leaf._actions if isinstance(a, argparse._SubParsersAction)), None)
+        if subs is None:
+            break
+        if word not in subs.choices:
+            _error(word)
+        leaf = subs.choices[word]
+        used.append(word)
+    offered = {row["command"] for group in catalog() for row in group["commands"]}
+    if " ".join(used) not in offered:
+        raise RecoveryError("画面から動かせない命令です。", code="INVALID_INPUT")
+    try:
+        given = vars(parser.parse_args(argv))
+    except SystemExit:                             # --help など。命令としては何もしない
+        _error(" ".join(argv))
+    for action in leaf._actions:
+        value = given.get(action.dest, action.default)
+        if value is action.default or value == action.default:
+            continue                               # 命令が決めた値で、画面からの値ではない
+        if HIDDEN & set(action.option_strings):
+            raise RecoveryError(f"画面からは使えない指定です: {action.option_strings[-1]}", code="PERMISSION_DENIED")
+        for part in _values(value):
+            if isinstance(part, Path):
+                folders.hold(part)
+            elif action.choices is None:
+                _inside(part, folders)
+    return argv
+
+
 def arguments(command, values, folders):
-    """入力欄の値から CLI の引数を作る。場所は許したフォルダーの中だけ。値の検査は CLI に任せる。"""
+    """入力欄の値から CLI の引数を作る。場所は許したフォルダーの中だけ。値の範囲の検査は CLI に任せる。"""
     entry = next((row for group in catalog() for row in group["commands"] if row["command"] == command), None)
     if entry is None:
         raise RecoveryError("画面から動かせない命令です。", code="INVALID_INPUT")
@@ -104,14 +178,19 @@ def arguments(command, values, folders):
     fields = {field["name"]: field for field in entry["fields"]}
     require(set(values) <= set(fields), "この命令に無い入力があります")
 
-    def value(field, text):
+    def value(field, text, alone):
         if field["kind"] == "path":
             return str(folders.find(text, missing=True))
-        # 文字の欄に書いた絶対パスや .. でも、外へは出さない
+        if field["kind"] == "number":
+            try:
+                float(text)
+            except ValueError as exc:
+                raise ValueError(f"{field['option'] or field['name']}: 数で入れてください: {text}") from exc
+            return text
+        # 値が並ぶ欄では、- で始まる値を CLI が別の引数と読む
+        require(alone or not text.startswith("-"), f"{field['option'] or field['name']}: - で始まる値は使えません: {text}")
         if field["kind"] == "text":
-            for part in (text, text.partition("=")[2]):      # 名前=場所 の形も見る
-                if part and (Path(part).is_absolute() or ".." in Path(part).parts):
-                    folders.find(part, missing=True)
+            _inside(text, folders)
         return text
 
     options, places = [], []
@@ -126,7 +205,7 @@ def arguments(command, values, folders):
             options.append(option if given in (True, "on") else "--no-" + option.removeprefix("--"))
         else:
             for group in _split(field, str(given)):
-                converted = [value(field, part) for part in group]
+                converted = [value(field, part, len(group) == 1) for part in group]
                 if option is None:
                     places.extend(converted)
                 elif len(converted) == 1:

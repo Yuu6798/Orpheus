@@ -149,11 +149,15 @@ class Bench:
             argv = commands.arguments("song-clip", chosen, self.folders)
         else:
             raise RecoveryError("この画面には短い試写がありません。", code="INVALID_INPUT")
-        return self.jobs.start(argv, i18n.t("試写　版 {number}", number=number), meta={"view": view.token, "version": number}).view()
+        return self._start(argv, i18n.t("試写　版 {number}", number=number), {"view": view.token, "version": number})
 
     def run(self, data):
         argv = commands.arguments(data.get("command"), data.get("values"), self.folders)
-        return self.jobs.start(argv, data["command"]).view()
+        return self._start(argv, data["command"])
+
+    def _start(self, argv, title, meta=None):
+        """画面から頼まれた命令は、必ずここを通って動く。"""
+        return self.jobs.start(commands.verify(argv, self.folders), title, meta=meta).view()
 
     def job(self, data):
         since = data.get("since", 0)

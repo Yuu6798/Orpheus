@@ -325,7 +325,6 @@
   "リポジトリの scripts にあります。": "In scripts of the repository.",
   "リポジトリの examples にあります。": "In examples of the repository.",
   "リポジトリの tools/preview にあります。": "In tools/preview of the repository.",
-
   "ワークベンチを開きました。終わるときは画面の「終了」か、ここで Ctrl+C を押します。": "The workbench is open. To stop it, use Quit on the page or press Ctrl+C here.",
   "試写　版 {number}": "Preview, version {number}",
   "動画を作る": "Make videos",
@@ -363,6 +362,10 @@
   "入力の形が違います": "The input has the wrong shape",
   "この命令に無い入力があります": "Some inputs do not belong to this command",
   "画面から動かせない命令です。": "This command cannot be run from the page.",
+  "この入力では動かせません: {message}": "This input cannot be run: {message}",
+  "画面からは使えない指定です: {option}": "This option cannot be used from the page: {option}",
+  "{field}: 数で入れてください: {text}": "{field}: enter a number: {text}",
+  "{field}: - で始まる値は使えません: {text}": "{field}: a value cannot start with -: {text}",
   "{field}: 引用符を閉じてください": "{field}: close the quotation mark",
   "--port は 0〜65535 の整数にしてください": "--port must be an integer from 0 to 65535",
   "編集の控えは、開くフォルダーの中に置いてください": "Keep the edits folder inside one of the opened folders",
@@ -379,7 +382,6 @@
   "番号 {port} で待ち受けられません。--port を省くと空いている番号を使います。": "Cannot listen on port {port}. Leave out --port to use a free one.",
   "想定していない内部エラーです（{detail}）": "Unexpected internal error ({detail})",
   "想定していない内部エラーです（{detail}）。上の内容を添えて報告してください。": "Unexpected internal error ({detail}). Please report it with the text above.",
-
   "Orpheus  |  歌詞付き MV": "Orpheus  |  Lyric videos",
   "歌詞付き MV を作る": "Make lyric videos",
   "●  この端末で処理": "●  Runs on this computer",
@@ -602,7 +604,6 @@
   "検査中に履歴が変わりました。もう一度開いてください。": "The archive changed during the check. Open it again.",
   "すでに一覧にある試写です。": "This preview is already in the list.",
   "第 {number} 版を新しいフォルダーに復元しました。": "Restored version {number} to a new folder.",
-
   "操作を中断しました。": "Interrupted.",
   "ログの全文  {path}": "Full log  {path}",
   "足りない部品と足し方の一覧  orpheus-mv features": "To list what is missing and how to add it  orpheus-mv features",
@@ -653,7 +654,6 @@
   "別の処理が {name} へ保存中です。終了を待ってからもう一度実行してください。": "Another process is saving to {name}. Wait for it to finish and run this again.",
   "別の処理がこのプロジェクトを使用中です。{note}": "Another process is using this project. {note}",
   "別の処理が {name} へ保存中です。{note}": "Another process is saving to {name}. {note}",
-
   "この案内を表示する": "Show this help",
   "インストール済みの版を表示する": "Show the installed version",
   "コマンドの前に指定すると、結果を JSON で返す": "Put before the command to get the result as JSON",

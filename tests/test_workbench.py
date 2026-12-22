@@ -211,11 +211,90 @@ def test_form_values_become_the_arguments_of_the_cli(tmp_path):
     assert args.material == tmp_path.resolve() / "素材 1" and args.place_lines == [["top", "a", "b"], ["bottom", "c"]] and args.crf == 15 and args.review
     argv = commands.arguments("song", {"project": "0/x", "image": "0/a b.png\n0/c.png", "karaoke": "off", "bpm": "-3"}, folders)
     args = cli.parser().parse_args(argv)
+    joined = commands.arguments("fx draft", {"compare_layouts": 'auto a\\b.json "c d.json"'}, folders)
+    assert joined[-4:] == ["--compare-layouts", "auto", "a\\b.json", "c d.json"]
     assert [p.name for p in args.image] == ["a b.png", "c.png"] and args.karaoke is False and args.bpm == -3
     for command, values in (("song", {"project": str(tmp_path.parent / "out")}), ("song", {"nothing": "1"}), ("archive send", {}),
                             ("lyrics convert", {"source": "0/a", "font": "../../x"}), ("lyrics merge", {"track": "main=../../x"}), ("workflow omit", {"plan": "0/p", "reason": "C:/x" if os.name == "nt" else "/x"}), ("fx render", {"spec": "0/s.json", "hooks": "x.py"})):
         with pytest.raises(PipelineError):
             commands.arguments(command, values, folders)
+
+
+def outer(tmp_path):
+    (tmp_path / "w").mkdir()
+    (tmp_path / "evil.py").write_text("raise SystemExit", encoding="utf-8")
+    return tmp_path / "w", (tmp_path / "evil.py").as_posix(), (tmp_path / "out").as_posix()
+
+
+@pytest.mark.parametrize("command, name, start", [("dance stills", "times", "3"), ("fx stills", "times", "3"), ("fx draft", "show_lines", "P01"),
+                                                  ("cue-movie", "range", "0"), ("song-clip", "range", "0"), ("sheet", "crop", "0 0 1"),
+                                                  ("fx draft", "place_lines", "top"), ("story prepare", "place_lines", "top")])
+def test_a_value_never_becomes_another_argument(tmp_path, command, name, start):
+    work, evil, out = outer(tmp_path)
+    folders = Folders([work])
+    for extra in (f"--hooks={evil}", f"--out={out}", f"--hooks {evil}", f"--out {out}", "--force", "--", "-x"):
+        with pytest.raises((PipelineError, ValueError)):
+            commands.arguments(command, {name: f"{start} {extra}"}, folders)
+
+
+def test_places_in_any_value_stay_in_the_folder(tmp_path):
+    work, evil, out = outer(tmp_path)
+    folders = Folders([work])
+    bare = out.partition(":")[2] or out                                  # Windows の、ドライブを省いた場所
+    for place in (out, bare, bare.replace("/", "\\") if os.name == "nt" else bare, "../out", "a/../../out", "//server/share/x"):
+        for command, values in (("fx render", {"spec": place}), ("fx timeline new", {"specs": f"0/a.json\n{place}", "out": "0/o"}), ("lyrics merge", {"track": f"main={place}"}),
+                                ("inspect init", {"reference": f"{place}@front"}), ("gate timeline", {"frames": f"{place}:lyric-001"}),
+                                ("fx draft", {"compare_layouts": f"auto {place}"}), ("inspect init", {"cuts": place}), ("sheet", {"labels": f"a,{place}"})):
+            with pytest.raises(PipelineError, match="外"):
+                commands.arguments(command, values, folders)
+    for command, values in (("fx timeline new", {"transition": "xfade:0.5", "starts": "0,1.5"}), ("fx quick", {"path": "0.1,0.2:0.3,0.4"}),
+                            ("export subtitles", {"vtt_settings": "line:8% position:50%"}), ("gate timeline", {"frames": "png:lyric-001"}),
+                            ("fx draft-copy", {"note": "4:3 の画面で、1/2 倍も確認"})):
+        assert commands.arguments(command, values, folders)
+    try:
+        (work / "link").symlink_to(tmp_path, target_is_directory=True)
+    except OSError:
+        return                                   # Windows では権限が要る
+    for text in ("link/evil.py", "main=link/evil.py", "link:lyric-001"):
+        with pytest.raises(PipelineError, match="外"):
+            commands.arguments("lyrics merge", {"track": text}, folders)
+
+
+def test_the_last_gate_reads_the_arguments_as_the_cli_does(tmp_path):
+    work, evil, out = outer(tmp_path)
+    folders = Folders([work])
+    spec = str(work / "s.json")
+    good = ["dance", "stills", "--times", "0.8", "1", "--", spec]
+    assert commands.verify(good, folders) == good
+    # 欄の変換に抜けがあっても、ここで止まる
+    for argv in (["dance", "stills", spec, "--times", "0.8", f"--hooks={evil}"], ["dance", "render", spec, "--hook", evil],
+                 ["dance", "stills", spec, "--times", "0.8", f"--out={out}"], ["dance", "stills", spec, "--times", "0.8", "--out", "../out"],
+                 ["dance", "stills", "../s.json", "--times", "0.8"], ["fx", "timeline", "render", str(tmp_path / "t.json")],
+                 ["run-adapter", spec, spec, "--kind", "alignment"], ["archive", "send", spec], ["inspect", "check", spec, "--allow-send"],
+                 ["--response-json", "features"], ["dance", "nothing"], ["dance"], ["dance", "stills", "--help"], ["dance", "stills", spec, "--times", "x"]):
+        with pytest.raises(PipelineError):
+            commands.verify(argv, folders)
+
+
+def test_nothing_starts_without_passing_the_gate(tmp_path, monkeypatch):
+    editor(tmp_path)
+    monkeypatch.setattr(commands, "arguments", lambda command, values, folders: ["dance", "render", "x.json", "--hooks=x.py"])
+    with running(tmp_path) as server:
+        view = act(server, "open", {"path": "0/editor/edit.html"})[1]["result"]["view"]
+        for name, data in (("run", {"command": "dance render", "values": {}}), ("preview", {"view": view, "values": {}})):
+            status, reply = act(server, name, data)
+            assert status == 400 and reply["error"]["code"] == "PERMISSION_DENIED"
+        assert not server.bench.jobs.all
+
+
+def test_preview_seconds_are_only_numbers(tmp_path):
+    editor(tmp_path)
+    with running(tmp_path) as server:
+        view = act(server, "open", {"path": "0/editor/edit.html"})[1]["result"]["view"]
+        for changed in ({"end": "1 --mouth-track=x.json"}, {"start": "0 1", "end": "--cut-top"}, {"mouth": "1 2 --open=9"}, {"end": ""}):
+            values = {"start": "0", "end": "1", "base": "0/x.png", **changed}
+            assert act(server, "preview", {"view": view, "values": values})[0] == 400, changed
+        assert not server.bench.jobs.all
 
 
 def finished(jobs, number, limit=90):

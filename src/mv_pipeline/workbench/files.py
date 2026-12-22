@@ -54,18 +54,28 @@ class Folders:
             require(":" not in rest, f"この名前は使えません: {rest}")
             path = self.roots[int(index)] / rest if rest else self.roots[int(index)]
         else:
-            path = Path(text)
-            if not path.is_absolute():
-                path = self.roots[0] / text
-        try:
-            real = path.resolve()
-        except (OSError, RuntimeError) as exc:
-            raise outside(text) from exc
-        if not any(real.is_relative_to(root) for root in self.roots):
-            raise outside(text)
+            path = self.roots[0] / text
+        real = self._real(path, text)
         if not missing and not real.exists():
             raise RecoveryError(f"見つかりません: {self.name(real)}", code="FILE_NOT_FOUND")
         return real
+
+    def _real(self, path, text):
+        # 別の機械の共有は、リンクを解くだけでも通信が起きるので、先に断る
+        if path.drive.startswith("\\\\") and path.drive.casefold() not in {root.drive.casefold() for root in self.roots}:
+            raise outside(text)
+        require(os.name != "nt" or ":" not in str(path).removeprefix(path.drive), f"この名前は使えません: {text}")
+        try:
+            real = path.resolve()
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise outside(text) from exc
+        if not any(real.is_relative_to(root) for root in self.roots):
+            raise outside(text)
+        return real
+
+    def hold(self, text):
+        """CLI と同じく作業の場所から読んだとき、許したフォルダーの中に収まるか。番号つきの道とは読まない。"""
+        return self._real(self.roots[0] / text, text)
 
     def name(self, path):
         """画面と通信に使う、番号つきの道。"""
