@@ -103,6 +103,21 @@ def ref_join(segs, wav, t0, dur, fade_in, fade_out, out_dir):
     return master
 
 
+@pytest.mark.parametrize("replacement", [True, False])
+def test_join_discards_segment_audio_before_it_can_shift_video(tmp_path, replacement):
+    """各区間に AAC があっても、新しい音の有無にかかわらず最初の映像は 0 秒。"""
+    video = segment(tmp_path / "silent.mp4", 0, 30, fps=30)
+    sound = tone(tmp_path / "tone.wav", 2.0)
+    source = tmp_path / "with_audio.mp4"
+    subprocess.run([media.ffmpeg(), "-nostdin", "-v", "error", "-i", str(video), "-i", str(sound),
+                    "-t", "1", "-c:v", "copy", "-c:a", "aac", str(source)], check=True)
+    assert frame_times(source)[0] == 0
+    master = tmp_path / "out.mp4"
+    deliver.join([source, source], master, sound if replacement else None)
+    assert frame_times(master) == [Fraction(i, 30) for i in range(60)]
+    assert (probe.inspect(master)["audio"] is not None) == replacement
+
+
 def test_join_equals_the_private_finish_and_records_it(segments, tmp_path):
     # 実制作の区間（ffmpeg 7.1）と同じく、区間の入れ物の長さが映像以上のときに、実制作の仕上げと同じバイト列になる
     local_segments = tmp_path / "render"

@@ -10,7 +10,8 @@ join:
 - SEGMENT: 区間の動画（同じ寸法・fps・符号化で書いたもの）を、つなぐ順に。フォルダを 1 つ渡すと、その中の seg_*.mp4 を名前の順に使う。
   名前が seg_<最初のコマ>_<終わりのコマ>.mp4 なら（実制作の区間の描画と同じ）、区間がすき間なく続くことと、区間ごとのコマ数
   （終わり − 最初）を確かめる。どの区間も同じ寸法・fps・映像の符号化であること（つなぎは再エンコードしないため）。
-- つなぎ: ffmpeg の concat で、映像を再エンコードせずにつなぐ（-c copy）。一覧には区間ごとの正確な長さ（パケットの時刻から出す）を
+- つなぎ: ffmpeg の concat で、最初の映像トラックだけを再エンコードせずにつなぐ（-map 0:v:0 -c copy）。
+  一覧には区間ごとの正確な長さ（パケットの時刻から出す）を
   duration で添える（ffmpeg 9 が書く区間は入れ物の長さが 1 ms 未満短いことがあり、それに任せると後の区間が前にずれるため）。
   全体のコマ数を確かめる。
 - 音（--audio）: --audio-start 秒から映像の長さを切り出し、頭と終わりにフェードを掛けて AAC 192k・48kHz にする。映像の長さは
@@ -20,7 +21,7 @@ join:
 - 記録 <MASTER の名前>.deliver.json: 区間（sha256・コマ数）・音・ffmpeg（パス・版・sha256）・コマンド・元データの bytes と sha256・
   構造検査（technical_pass。作品の採否ではない）。
 
-手順と ffmpeg の引数は実制作の仕上げ（片をつないで音を付ける）と同じ。同じ ffmpeg（ORPHEUS_FFMPEG で選べる）と同じ入力で、
+実制作の仕上げ（片をつないで音を付ける）と同じ手順。音のない単一映像トラックで、同じ ffmpeg（ORPHEUS_FFMPEG で選べる）と同じ入力で、
 区間の入れ物の長さが映像の長さ以上なら（ffmpeg 7.1 が書く区間）、元データは同じバイト列になる（一覧の duration は結果を変えない）。
 色のタグは区間のまま（つなぐだけで変えない）。
 
@@ -371,7 +372,9 @@ def join(segments, out, audio=None, audio_start=0.0, fade_in=FADE_IN_S, fade_out
         listing = work / "concat.txt"
         _concat_list(segments, listing, lengths)
         video = work / "video.mp4"
-        _run(["-f", "concat", "-safe", "0", "-i", listing, "-c", "copy", video], commands)
+        # 区間の音声まで写すと、捨てる AAC の先行パケットで映像の先頭がずれることがある。
+        # 長さを測った先頭の映像だけをつなぎ、音は次の工程で指定音源から付ける。
+        _run(["-f", "concat", "-safe", "0", "-i", listing, "-map", "0:v:0", "-c", "copy", video], commands)
         joined = _decoded_frames(video)
         if joined != total:
             raise PipelineError(f"つないだ映像のコマ数 {joined} が区間の合計 {total} と合いません")
