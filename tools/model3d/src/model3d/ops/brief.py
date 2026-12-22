@@ -169,4 +169,5 @@ SUMMARIES = {
     "vrm.materials_mtoon": "指定した材質をVRMのMToonに変換する",
     "vrm.motion_rig": "VRMからMixamo式の骨名を持つ作業用モデルを作る",
     "vrm.mtoon_params": "MToonの影色や境目、縁の光などを材質ごとに設定する",
+    "vrm.write_springs": "揺れものの硬さと足した当たり（球・カプセル・平面・内側）を、複製の VRM の設定へ書き残す",
 }

@@ -125,7 +125,7 @@ uv run model3d ops render.stage
 | [テクスチャと投影](model3d/textures.md) | `texture.apply_to_blend`、`texture.draw_mask`、`texture.extract_glb`、`texture.project_reference`、`texture.project_views`、`texture.render_view`、`texture.view_parts` |
 | [初期モデルと外部ツール](model3d/setup.md) | `generate.initial_model`、`generate.initial_model_views`、`generate.inspect_initial_model`、`generate.prepare_reference`、`model.export_glb`、`scene.gather` |
 | [キャラクターの組み立て](model3d/character.md) | `check.assembly`、`check.body_image`、`check.candidate`、`check.face_image`、`check.illustration`、`check.three_view`、`model.auto_rig`、`model.neck_junction`、`texture.face_length`、`vrm.color_factor`、`vrm.materials_mtoon`、`vrm.mtoon_params` |
-| [VRM の動作と出力](model3d/vrm.md) | `check.vrm`、`check.vrm_roll`、`vrm.apply_motion`、`vrm.bake_springs`、`vrm.drape_sleeves`、`vrm.export`、`vrm.expressions`、`vrm.hair_colliders`、`vrm.motion_rig` |
+| [VRM の動作と出力](model3d/vrm.md) | `check.vrm`、`check.vrm_roll`、`vrm.apply_motion`、`vrm.bake_springs`、`vrm.drape_sleeves`、`vrm.export`、`vrm.expressions`、`vrm.hair_colliders`、`vrm.motion_rig`、`vrm.write_springs` |
 | [衣装の動き](model3d/cloth.md) | `check.jitter`、`cloth.skirt_proxy`、`cloth.smooth`、`render.part_colors`、`texture.cylinder_map` |
 | [体形と関節](model3d/shape.md) | `check.arm_pinch`、`check.body_size`、`check.twist`、`model.body_shape`、`model.twist_bones`、`motion.bake_roll` |
 | [斜め顔と横顔](model3d/face-sections.md) | `check.face_sections` |

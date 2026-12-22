@@ -176,8 +176,14 @@ def _local_matrix(node):
 
 
 def _world_positions(nodes, wanted, failures):
-    """wanted（node の番号）の世界の位置（glTF の座標。Y が上、m）。親子は children でたどる。範囲の外の children と、
-    親子の循環（どの node から親をたどっても）は failures に足し、循環にかかる位置は None。"""
+    """wanted（node の番号）の世界の位置（glTF の座標。Y が上、m）。循環にかかる位置は None。"""
+    return {index: None if matrix is None else [float(v) for v in matrix[:3, 3]]
+            for index, matrix in world_matrices(nodes, wanted, failures).items()}
+
+
+def world_matrices(nodes, wanted, failures):
+    """wanted（node の番号）の世界の行列（glTF の座標。Y が上、m）。親子は children でたどる。範囲の外の children と、
+    親子の循環（どの node から親をたどっても）は failures に足し、循環にかかる行列は None。"""
     import numpy as np
     parent = {}
     for i, node in enumerate(nodes):
@@ -210,7 +216,7 @@ def _world_positions(nodes, wanted, failures):
         matrix = np.eye(4)
         for k in path:                                  # 自分 → 親 → … → 根の順に左から掛ける
             matrix = _local_matrix(nodes[k]) @ matrix
-        out[index] = [float(v) for v in matrix[:3, 3]]
+        out[index] = matrix
     return out
 
 

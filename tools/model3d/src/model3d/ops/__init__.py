@@ -10,7 +10,7 @@ MODULES = ("mesh_ops", "collision_ops", "check_ops", "section_ops", "external_op
            "motion_ops", "look_ops", "render_ops", "plan_ops", "assemble_ops", "title_ops", "vrm_ops", "cloth_ops", "model_ops",
            "face_ops", "checkpoint_ops", "video_ops", "show_ops", "animation_ops", "arm_ops", "hand_turn_ops", "eye_ops", "amount_ops", "match_ops",
            "character_review_ops", "event_ops", "finish_ops", "composite_ops", "contact_ops", "scene_ops", "correspondence_ops",
-           "export_ops", "mouth_ops",
+           "export_ops", "mouth_ops", "vrm_spring_ops",
            "texture_view_ops", "prepare_ops", "multiview_ops", "s3d_intake_ops")
 
 

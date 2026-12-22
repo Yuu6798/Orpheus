@@ -42,6 +42,18 @@ BAKE_SPRINGS = obj(
     **when({"anyOf": [has("carry_bone", NAME), has("carry_skip", {"minItems": 1})]}, has("carry", {"minItems": 1})),
 )
 
+WRITE_SPRINGS = obj(
+    {
+        **RIG,
+        "release_walls": {"enum": ["refuse", "base", "released"], "default": "refuse"},
+        "plane_fallback": {"enum": ["none", "sphere"], "default": "none"},
+        "compare": {**FLAG, "default": True},
+        "settle_s": NONNEGATIVE,
+        "rate": POSITIVE,
+        "cuts": array(COUNT, uniqueItems=True),
+    },
+)
+
 AXES = {"enum": ["+X", "-X", "+Y", "-Y", "+Z", "-Z"]}
 CHAINS = array(NAMES, uniqueItems=True)
 

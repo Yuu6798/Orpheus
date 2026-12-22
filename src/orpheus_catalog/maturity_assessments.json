@@ -4394,6 +4394,27 @@
     },
     {
       "ids": [
+        "model3d.vrm.write_springs"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "vrm.bake_springs の overrides を複製の .blend と VRM 1.0 へ書き、読み戻しと全コマの揺れの一致を確かめる。姿勢で変わる壁は止めるか、選んだ近似のずれを数字で出す。",
+      "evidence": [
+        {
+          "path": "docs/model3d/vrm.md",
+          "section": "揺れものの設定を VRM へ書き残す（`vrm.write_springs`）",
+          "summary": "2026-12-23、合成の VRM で、元と複製の揺れの差が全コマで 0、書き出した VRM の設定の差が 0.00001 未満。Blender 5.2.4・VRM Add-on 4.10.5。"
+        }
+      ],
+      "limitations": [
+        "実際のキャラクターと、VRM Add-on 以外のアプリでの揺れ方は未確認。"
+      ],
+      "promotion_criteria": [
+        "実際のキャラクターの当たりを書き出し、拡張に対応したビューアで同じ姿勢を比べる。"
+      ]
+    },
+    {
+      "ids": [
         "mv.audio"
       ],
       "maturity": "experimental",
