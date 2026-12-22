@@ -66,6 +66,44 @@ def test_a_finished_command_leaves_no_descendant(case):
     until(lambda: not alive(int(note.read_text())), 5)
 
 
+def test_without_proc_a_descendant_in_another_session_is_found_with_ps(tmp_path, monkeypatch):
+    """/proc の無い OS（macOS）の代役。グループには誰も居なくても、印を持つものが残っている間は「止まった」と言わない。"""
+    room, asked, sent = "/tmp/作業 場所/room", [], []
+    day = "Wed Dec 23 08:00:00 2026"
+    alive_now = {501: f"/usr/bin/python3 -c x A=1 GPUJOB_ROOM={room} B=2", 502: f"sleep 60 NOTE=1\n2 3 4 5 6 7 8\nGPUJOB_ROOM={room}",
+                 503: f"python3 GPUJOB_ROOM={room}2", 504: f"python3 {room}", os.getpid(): f"python3 GPUJOB_ROOM={room}"}
+
+    def ps(command, **options):
+        asked.append((command, options["env"]))
+        rows = "\n".join(f"{pid:5d} {day} {words}" for pid, words in alive_now.items())
+        return subprocess.CompletedProcess(command, 0, rows.encode())
+
+    def killpg(*_):
+        raise ProcessLookupError
+
+    def kill(pid, sig):
+        sent.append((pid, sig))
+        if pid != 502 or sig == 9:                                       # 502 は SIGTERM を聞かない
+            alive_now.pop(pid)
+
+    monkeypatch.setattr(processes, "WINDOWS", False)
+    monkeypatch.setattr(processes, "PROC", tmp_path / "none")
+    monkeypatch.setattr(processes.subprocess, "run", ps)
+    monkeypatch.setattr(processes.os, "killpg", killpg, raising=False)
+    monkeypatch.setattr(processes.os, "kill", kill)
+    monkeypatch.setattr(processes.os, "waitpid", lambda *_: (0, 0))
+    monkeypatch.setattr(processes.os, "WNOHANG", 1, raising=False)
+    monkeypatch.setattr(processes.signal, "SIGKILL", 9, raising=False)
+    assert processes.kill_tree(500, None, room, grace=0.3, sure=True)
+    assert set(alive_now) == {503, 504, os.getpid()} and {pid for pid, _ in sent} == {501, 502}
+    assert asked[0][0][0] == "ps" and "GPUJOB_ROOM" not in asked[0][1]
+    alive_now[501] = f"python3 GPUJOB_ROOM={room}"
+    monkeypatch.setattr(processes.os, "kill", lambda *_: None)
+    assert not processes.kill_tree(500, None, room, grace=-4.5, sure=True)
+    monkeypatch.setattr(processes.subprocess, "run", lambda command, **_: subprocess.CompletedProcess(command, 1, b""))
+    assert not processes.kill_tree(500, None, room, sure=True)           # 調べられなければ、止まったと言わない
+
+
 class FakeProc:
     """/proc の代役。processes は {番号: (状態, グループ, セッション, 開始, 環境変数)}。"""
 

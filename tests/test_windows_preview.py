@@ -70,6 +70,13 @@ def fake_wheel(kit, *more, omit=None):
     return data.getvalue()
 
 
+def test_every_page_in_the_package_is_allowed_in_the_windows_wheel(kit):
+    """画面のファイルを足して体験版の一覧に足し忘れると、CI で体験版を作る所まで気付けない。"""
+    source = kit.samples.REPO / "src"
+    found = {p.relative_to(source).as_posix() for p in source.rglob("*") if p.is_file() and p.suffix in {".html", ".mjs", ".js", ".css", ".svg"}}
+    assert found == kit.PAGES
+
+
 @pytest.mark.parametrize("page", ["review", "kanji"])
 def test_story_viewer_is_required_in_the_windows_wheel(kit, page):
     with pytest.raises(PipelineError, match="必要なファイルが足りません"):
