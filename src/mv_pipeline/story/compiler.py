@@ -288,6 +288,7 @@ def compile_board(
     hits_path=None,
     dance=False,
     dance_target=None,
+    dance_tempo="constant",
     render_seed=0,
     xfade_frames=0,
     accent_pulse=None,
@@ -305,6 +306,8 @@ def compile_board(
     require(fx_version == "auto" or fx_version in staging.versions(),
             f"--fx-version は auto / {' / '.join(staging.versions())} です")
     require(type(crf) is int and 0 <= crf <= 51, "--crf は 0〜51 の整数です")
+    require(dance_tempo in ("constant", "measured"), "--dance-tempo は constant か measured です")
+    require(dance_tempo == "constant" or dance or dance_target is not None, "--dance-tempo measured は --dance か --dance-target と一緒に使います")
     with new_directory(out) as tmp:
         material = tmp / "material"
         fades = _transitions(board, xfade_frames)
@@ -323,7 +326,8 @@ def compile_board(
         job = None
         if dance or dance_target is not None:
             # Fail before staging images or measuring captions on an unusable clock.
-            job, sync["dance"] = score.dance_job(music, grid, sync["events"], dance_notes)
+            make = score.dance_job if dance_tempo == "constant" else score.measured_dance_job
+            job, sync["dance"] = make(music, grid, sync["events"], dance_notes)
         if font:
             delivery.write_draft(ledger, board, audio, material, font, report, fades=fades, overlaps=overlaps)
         else:

@@ -159,7 +159,7 @@
         {"path": "docs/production-checks.md", "section": "絵コンテと拍の変換", "summary": "3曲56カットと957件の所属・時刻が一致し、2体への移植を再計算した。"},
         {"path": "docs/production-checks.md", "section": "振付と実モデルの受け渡し", "summary": "2体×3曲の切り出し、投影、保存後の関節位置を確認。"}
       ],
-      "limitations": ["固定テンポと登録済みの骨対応に限る。自動同期の精度、単眼復元、衣装の無干渉は含まない。", "動画のショット、stage・effects・look、--fx-version と --crf の変更は合成素材でだけ確認した。"],
+      "limitations": ["固定テンポと登録済みの骨対応に限る。自動同期の精度、単眼復元、衣装の無干渉は含まない。", "動画のショット、stage・effects・look、--fx-version と --crf の変更は合成素材でだけ確認した。", "測った拍を渡す --dance-tempo measured は、合成の拍表でだけ確認した。実曲の拍と実際の動きでは未確認。"],
       "promotion_criteria": ["版別の秒・コマ・拍・投影座標の互換性と再生成条件を固定する。"]
     },
     {

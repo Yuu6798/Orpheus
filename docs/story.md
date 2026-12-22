@@ -674,13 +674,25 @@ uv run --project tools/terpsichore terpsichore run projects/story/jobs/job.json 
 uv run --project tools/terpsichore terpsichore verify projects/story/take
 ```
 
-`--dance` には 40〜220 BPM の一定テンポと拍が必要です。小節頭があればその位相を使い、拍ごとの立ち上がりや近くの打点から強度を置きます。整数拍の全体を生成し、`sync.json` の `dance.take_frames` にある開始コマ以上・終了コマ未満を元映像と対応させます。拍のずれが半コマを超える場合や全体が 3〜36,000 コマに収まらない場合は変換を中止します。FX だけ作るときは `--dance` を省けます。[Terpsichore](terpsichore.md) は別環境です。実写の観測や衣装の検査は別工程です。
+`--dance` には 40〜220 BPM の一定テンポと拍が必要です（テンポが変わる曲は、下の `--dance-tempo measured`）。小節頭があればその位相を使い、拍ごとの立ち上がりや近くの打点から強度を置きます。整数拍の全体を生成し、`sync.json` の `dance.take_frames` にある開始コマ以上・終了コマ未満を元映像と対応させます。拍のずれが半コマを超える場合や全体が 3〜36,000 コマに収まらない場合は変換を中止します。FX だけ作るときは `--dance` を省けます。[Terpsichore](terpsichore.md) は別環境です。実写の観測や衣装の検査は別工程です。
 
 **曲末の減速や拍子変更がある場合**　振付では一定の時計で再現できる範囲を先に確認します。生成側の `job.json` は整数拍です。例えば30 fps、120 BPM、240コマ、先頭の小節頭が0.25秒なら、20拍分の300コマを生成し、`[52, 292)` を使います。
 
 - 拍が半コマを超えてずれると、最初の拍番号（1始まり）、原音の秒、カット ID、最大のずれを表示します。小節頭の位置が拍子に合わない場合は、最初に矛盾する小節頭を示します。どちらも画像の複製や字幕配置の前に停止します。
 - 任意の `period_s` は1拍の秒数、`phase_s` は最初の拍の秒数です。BPM からの周期、先頭の拍とのずれをそれぞれ半コマ以内にします。`downbeat_phase` は拍番号を0から数え、`beats_per_bar` で割った余りです。小節頭を毎小節記録できない場合は、その区間の拍子変更を検証できません。
-- 等間隔で生成した推定格子では実演の速度変化が分かりません。`estimated: true` や小節頭が疎な場合の注意点は CLI の `dance_notes` と `compile.json` の `warnings` に残ります。変化がある箇所は音源を一定テンポ・同じ拍子の区間に分け、各区間の先頭から測った拍表と絵コンテで再変換します。FX を先に作る場合は `--dance` と `--dance-target` を省きます。自動分割や音源の伸縮はしません。
+- 等間隔で生成した推定格子では実演の速度変化が分かりません。`estimated: true` や小節頭が疎な場合の注意点は CLI の `dance_notes` と `compile.json` の `warnings` に残ります。変化がある箇所は `--dance-tempo measured` を使うか、音源を一定テンポ・同じ拍子の区間に分け、各区間の先頭から測った拍表と絵コンテで再変換します。FX を先に作る場合は `--dance` と `--dance-target` を省きます。自動分割や音源の伸縮はしません。
+
+**測った拍に付いて行かせる（`--dance-tempo measured`、実験的）**　実演のテンポの揺れや、曲の途中・終わりの加速と減速があるときは、一定の BPM の代わりに、`beats_s` の秒をそのまま `job.json` の `beat_times` に渡します。`--dance` か `--dance-target` と一緒に指定します。省けば `constant`（これまでと同じ出力）です。
+
+```sh
+uv run --no-sync mv story compile projects/story/ledger projects/story/board projects/story/song.wav projects/story/measured --grid projects/story/grid.json --dance --dance-tempo measured --provisional
+```
+
+- 振付は小節頭から始めます。最初の拍より前と、最後の拍より後は記録がないので、端の拍の間隔で延ばします。足した拍の数は `sync.json` の `dance.tempo.extended_beats`（前・後）と `dance_notes` に出ます。
+- ずらす量は整数コマなので、拍の秒は丸めません。`bpm`・`period_s`・`phase_s` は使いません（拍の秒だけを見ます）。
+- 拍の間隔が 40〜220 BPM の外なら、その拍を示して止めます。前後の間隔が 1.5 倍以上違う所は、拍の抜けか余りかもしれないので注意に出します。拍子の途中の小節頭は、一定テンポのときと同じく止めます。
+- 測った拍の細かい揺れにも、そのまま付いて行きます。拍の検出が正しいかは、ここでは確かめません。曲中で拍子が変わる曲は区間に分けてください。
+- 確かめたこと: 合成の拍表（途中で速まり、終わりで遅くなる 16 拍）で変換し、その[ジョブ](../tools/terpsichore/tests/data/story_job_measured.json)を Terpsichore で実行して、どの拍も書いた秒に来ることを数値で見た。実曲では未確認です。
 
 移植先のリグが用意できているときは `--dance-target` を使います。`--dance` を含む指定です。
 

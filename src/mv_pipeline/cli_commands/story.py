@@ -179,8 +179,11 @@ def _story_parser(commands, *, expand=True):
     compile_cmd.add_argument("--font", type=Path, help="時刻付き歌詞を含めた fx draft 用素材も作る")
     compile_cmd.add_argument("--grid", type=Path, help="同じ音源の mv audio grid")
     compile_cmd.add_argument("--hits", type=Path, help="同じ音源の mv audio hits")
-    compile_cmd.add_argument("--dance", action="store_true", help="一定 BPM の Terpsichore 振付生成ジョブも作る")
+    compile_cmd.add_argument("--dance", action="store_true", help="Terpsichore の振付生成ジョブも作る")
     compile_cmd.add_argument("--dance-target", type=Path, help="実リグの bind・profile・校正カメラのローカル設定。--dance を兼ねる")
+    compile_cmd.add_argument("--dance-tempo", choices=("constant", "measured"), default="constant",
+                             help="振付の拍。constant は一定 BPM（既定。拍が半コマを超えてずれると止める）、"
+                                  "measured は測った拍の秒をそのまま渡す")
     compile_cmd.add_argument("--provisional", action="store_true", help="未確認や仮割りを含む試写を明示的に許可する")
     compile_cmd.add_argument("--xfade-frames", type=int, default=0, help="固定区間を除くつなぎの重なり（既定 0）")
     compile_cmd.add_argument("--accent-pulse", type=float, help="accent の拍に加える FX の寄り（0超〜0.2。hits 指定時は強打の近傍だけ）")
@@ -376,7 +379,7 @@ def story_command(a):
         from ..story.compiler import compile_board
 
         return compile_board(ledger, board, a.audio, a.out, font=a.font, provisional=a.provisional, grid_path=a.grid,
-                             hits_path=a.hits, dance=a.dance, dance_target=a.dance_target, render_seed=a.render_seed,
+                             hits_path=a.hits, dance=a.dance, dance_target=a.dance_target, dance_tempo=a.dance_tempo, render_seed=a.render_seed,
                              xfade_frames=a.xfade_frames, fx_version=a.fx_version, crf=a.crf,
                              auto_place=a.auto_place, min_contrast=a.min_contrast, accent_pulse=a.accent_pulse,
                              caption_rescue=a.caption_rescue, panel_section=a.panel_section, panel_gap_s=a.panel_gap_s)

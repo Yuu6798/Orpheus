@@ -1,6 +1,7 @@
 """Fixed-pose suggestions use the trimmed take and preserve motion, calibration and replay."""
 
 from dataclasses import replace
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -8,6 +9,7 @@ import pytest
 from test_wrist_alignment import arm_bind
 
 from terpsichore.camera import Camera
+from terpsichore.clock import variable
 from terpsichore.framing import _fit, advise, validate
 from terpsichore.jobs import JOB, Job, read, write
 from terpsichore.motion import DIGITS, SIDES
@@ -105,6 +107,21 @@ def test_story_compiler_golden_runs_in_the_standalone_environment(tmp_path):
     advice = read(take / "report.json")["retarget"]["wrist_alignment"]["framing"]["advice"]
     assert advice["take_frames"] == [52, 292] and advice["margin_px"] == 8
     assert [shot["id"] for shot in advice["shots"]] == ["s00000000", "s00000197"]
+
+
+def test_story_measured_beats_run_on_the_written_seconds(tmp_path):
+    path = tmp_path / "job.json"
+    path.write_bytes((Path(__file__).parent / "data/story_job_measured.json").read_bytes())
+    spec = read(path)
+    take = tmp_path / "take"
+    run(Job(path), take)
+    times = np.array(spec["score"]["beat_times"])
+    fps = spec["fps"][0]
+    assert verify(take)["state_sha256"] and read(take / "run.json")["frames"] == round(times[-1] * fps)
+    # The beat curve the dancer follows passes every written second (0.02 beats: linear reading between frames).
+    beat = variable([Fraction(str(t)) for t in spec["score"]["beat_times"]], len(times) - 1, Fraction(fps)).beat
+    reached = np.interp(times[:-1], np.arange(len(beat)) / fps, beat)
+    np.testing.assert_allclose(reached, np.arange(len(times) - 1), atol=0.02)
 
 
 def test_framing_is_fixed_pose_read_only_and_replayable(tmp_path):
