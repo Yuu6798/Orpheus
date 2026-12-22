@@ -48,6 +48,30 @@ def test_world_entry_can_be_proposed(tmp_path, capsys):
     capsys.readouterr()
 
 
+def test_replace_accepts_a_regenerated_image_without_a_new_dest(tmp_path):
+    """作り直した絵は新しい名前で置き、前の絵は消さない（ほかの設定が使っていることがある）。"""
+    packet, world = _packet(tmp_path), _world(tmp_path)
+
+    def register(**more):
+        return handoff_register.register_world(packet, world, asset_id="night", eras=["*"], subjects=["lamp"], **more)
+    first = register()["asset"]
+    Image.new("RGB", (96, 64), (9, 90, 200)).save(tmp_path / "again.png")
+    handoff_job.take_result(next(tmp_path.glob("generate.json")), tmp_path / "again.png")
+    before = world.read_bytes()
+    with pytest.raises(PipelineError, match="--replace"):
+        register()
+    with pytest.raises(PipelineError, match="--dest"):                # 場所を名指したときは、別のファイルを上書きしない
+        register(replace=True, dest=first["path"])
+    assert world.read_bytes() == before
+    done = register(replace=True)
+    second = done["asset"]
+    assert done["replaced"] and done["previous_file"] == first["path"] != second["path"]
+    assert json.loads(world.read_text(encoding="utf-8"))["assets"] == [second]
+    for entry in (first, second):
+        assert sha256(tmp_path / entry["path"]) == entry["sha256"]
+    assert register(replace=True)["asset"] == second and len(list((tmp_path / "assets").iterdir())) == 2
+
+
 def test_world_failure_leaves_no_file(tmp_path):
     packet, world = _packet(tmp_path), _world(tmp_path)
     before = world.read_bytes()
@@ -88,6 +112,10 @@ def test_fx_shot_gets_depth_and_masks_and_keeps_user_settings(tmp_path):
     with pytest.raises(PipelineError, match="作り直されています"):
         handoff_register.register_fx_shot(depth, shot, replace=True)
     handoff_unpack.unpack_packet(depth)
+    old = json.loads(shot.read_text(encoding="utf-8"))["assets"]["depth"]["path"]
+    handoff_register.register_fx_shot(depth, shot, replace=True)      # 前の絵は残し、新しいフォルダーに置く
+    new = json.loads(shot.read_text(encoding="utf-8"))["assets"]["depth"]["path"]
+    assert new != old and sha256(tmp_path / new) != sha256(tmp_path / old)
     handoff_register.register_fx_shot(depth, shot, replace=True, dest="assets/again")
     alpha = np.zeros((64, 96, 4), dtype=np.uint8)
     alpha[16:48, 24:72] = (90, 90, 90, 255)
