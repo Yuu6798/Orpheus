@@ -185,5 +185,5 @@ def plan(clips, events, th):
                                    for use in dance_uses(clip["usage"], window, clip["frames_total"] - 1, clip["shot_fps"])]
             segments.append(segment)
     return {"schema_version": PLAN_SCHEMA, "status": "proposed", "executor": None,
-            "note": "提案だけで、何も実行していない。自動の再生成は未実装（将来）。区間ごとに素性（origin）・前後のコマ（anchors）・手当ての候補を渡す",
+            "note": "提案だけで、何も実行していない。mv inspect repair が、部分だけ直した写しを作る（既定は見るだけ。生成し直しは --program の外部プログラムだけ）。区間ごとに素性（origin）・前後のコマ（anchors）・手当ての候補を渡す",
             "segments": segments}

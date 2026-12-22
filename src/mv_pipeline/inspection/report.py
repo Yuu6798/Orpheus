@@ -391,7 +391,7 @@ def markdown(report, plan):
     if not plan["segments"]:
         lines.append("区間はありません。")
     else:
-        lines += ["自動の再生成は未実装です。区間ごとに前後のコマ（anchors）と生成の素性（origin）を `fix_plan.json` に書きました。", "",
+        lines += ["区間ごとに前後のコマ（anchors）と生成の素性（origin）を `fix_plan.json` に書きました。`mv inspect repair` に渡すと、使う手当てを見てから、部分だけ直した写しを作れます（docs/inspect.md）。", "",
                   "| 区間 | クリップ | 生成し直す元のコマ | 前後のコマ | 出来事 | 手当ての候補 |", "| --- | --- | --- | --- | --- | --- |"]
         for segment in plan["segments"]:
             anchors = "・".join(f"{side} {segment['anchors'][side]['frame']}" for side in ("before", "after") if segment["anchors"][side]) or "—"

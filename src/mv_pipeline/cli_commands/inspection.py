@@ -54,6 +54,21 @@ def _inspect_parser(commands):
     check.add_argument("--vlm-legacy-response", action="store_true",
                        help="accept a VLM response without request_sha256 (old format; not bound to this request). Recorded in the report")
     check.add_argument("--quiet", action="store_true", help="do not report progress on stderr")
+    repair = sub.add_parser("repair", help="turn fix_plan.json into a repaired copy: shows what it would do, and writes only with --apply "
+                                           "(never overwrites the source)")
+    repair.add_argument("plan", type=Path, help="fix_plan.json, or the report folder that holds it")
+    repair.add_argument("--out", type=Path, help="new or empty folder (default: inspect_repair beside the report folder)")
+    repair.add_argument("--apply", action="store_true", help="write the repaired video or dance spec copy (without it, only the plan is shown)")
+    repair.add_argument("--set", action="append", default=[], metavar="R01=METHOD",
+                        help="choose the fix for a segment: hold, blend, flow, decimate, trim, program or none; repeatable")
+    repair.add_argument("--with", dest="files", action="append", default=[], metavar="R01=PATH",
+                        help="frames you already repaired: a folder of numbered images or a video covering the segment; repeatable")
+    repair.add_argument("--only", help="comma-separated segment ids to handle (default: all)")
+    repair.add_argument("--program", type=Path, help="config of an external interpolation or generation program (tool, version, argv, sends_data)")
+    repair.add_argument("--allow-send", action="store_true", help="allow a program with sends_data: true to send frames and sheets")
+    repair.add_argument("--render", action="store_true", help="dance: also render just the parts that show the repaired frames")
+    repair.add_argument("--crf", type=int, default=14, help="x264 quality of the repaired video (default 14)")
+    repair.add_argument("--brief", action="store_true", help="print a few lines instead of the JSON summary")
     demo = sub.add_parser("demo", help="write a synthetic clip with known anomalies, a design sheet and inspect.json")
     demo.add_argument("dir", type=Path)
     demo.add_argument("--cuts", action="store_true", help="write a cut-detection clip with known boundaries (cuts_truth.json) instead")
@@ -110,6 +125,11 @@ def inspect_command(args):
             return cut_demo.create(args.dir, args.seed)
         from ..inspection import demo
         return demo.create(args.dir, args.width, args.height, args.fps, args.duration)
+    if args.inspect_command == "repair":
+        from ..inspection import repair
+        summary = repair.run(args.plan, args.out, sets=args.set, files=args.files, only=args.only.split(",") if args.only else None, program=args.program,
+                             allow_send=args.allow_send, apply=args.apply, render=args.render, crf=args.crf, progress=_progress)
+        return repair.brief(summary) if args.brief else summary
     from ..inspection import run
     result, out = run.run(args.config, args.out, args.vlm, args.allow_send, args.vlm_packet, args.vlm_response,
                           None if args.quiet else _progress, vlm_legacy=args.vlm_legacy_response, previous_report=args.previous_report,
