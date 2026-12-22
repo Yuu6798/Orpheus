@@ -311,7 +311,8 @@ uv run mv inspect repair work/inspect_report --program interpolate.json --set R0
 - **`decimate` はクリップ全体の周期だけ**: 検品が記録した重複コマと、その間・端で周期の来る所の同じ絵のコマだけを間引く（番号は `drop`）。周期の来る所に重複の無い所がある・検品したのが一部のコマだけ、のどちらかなら、違う絵のコマまで消して速さも変わるので、自動では `none`、名指しなら止まる。
 - `--only R01,R03` で区間を絞る。元の動画の sha256 が検品した時と違えば止まる。時刻の不均一な動画・静止画・画素の縦横比が 1:1 でない動画も止める。
 - 出力: 直した動画 `<クリップ>.mp4`（`--crf` 14 の H.264・BT.709。全部のコマを 1 回圧縮し直す。音は AAC で書き直す）、作ったコマ `frames/`、記録 `repair.json`（手当て・理由・sha256）。書いた後、触っていないコマが元の絵と同じかを縮めた画で照合し、`untouched_max_difference` に残す。
-- 続けて検品し直すための設定 `inspect.repaired.json` を元の設定の隣に書き、次のコマンド（`--previous-report` つき）を出す。コマの数が変わったとき（`decimate`・`trim`）は `mv inspect init` からやり直す。
+- 続けて検品し直すための設定 `inspect.repaired.json` を元の設定の隣に書き、次のコマンド（`next`。`--previous-report` つき）を出す。前の検品が切り抜きのプログラムを使ったなら `--segmenter` も入る。
+  `--allow-send` は足さず、要るときは `next_notes` に書く（送る許可は毎回決める）。切り抜きの設定が無い・変わった、前は VLM も使った、も `next_notes` に出る。コマの数が変わったとき（`decimate`・`trim`）は `mv inspect init` からやり直す。
 - **dance の spec の検品**では動画を書かず、`performer.replace_frames` を足した `<spec>.repaired.json` を作る（`hold` は番号、ほかは画像の差し替え。画像は spec のフォルダーの中に要る）。`--render` で、直したコマの出る所（前後 0.5 秒つき）だけを描く。`decimate`・`trim` は spec を手で直す。
 - `--program` の設定は VLM と同じ形（`tool`・`version`・`argv`・`sends_data`・`timeout_s`）。依頼 `inspect-repair-request/0.1`（`{request}`）に、前後のコマ・元のコマ・設定画・素性・枚数が入る。`{output}` のフォルダーに、枚数どおりの連番の画像か 1 本の動画を書けばよい。外へ送る設定は `--allow-send` が無いと呼ばない。設定画が検品した時と違うか無ければ止まる。渡す始点・終点の絵がほかの出来事の中なら `unclean_anchors` に書く。代役は `scripts/repair_standin.py`。GPU や有料 API の生成器をつなぐ起動は、毎回ユーザーが決める。
 - **直ったかは判定しない**。検品し直して消えた出来事も、目で見て確かめる。合成素材で通しただけで、実作品の補修では未確認。
