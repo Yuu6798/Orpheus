@@ -66,6 +66,36 @@ def test_chunks_cut_only_between_known_lines():
         module.plan_chunks([lyric(i, "あ") for i in range(3)], 60, 25)
 
 
+def test_chunks_use_the_clock_of_the_separated_vocal(tmp_path):
+    """行の秒は解析の時計、切る音声は分離後の時計（解析の秒 = 分離後の秒 + offset_s）。"""
+    times = [10, 30, 50, 70]
+    lyrics = [lyric(i, text, start, start + 5) for i, (text, start) in enumerate(zip("あいうえ", times))]
+    with wave.open(str(tmp_path / "v.wav"), "wb") as w:
+        w.setparams((1, 2, 100, 0, "NONE", ""))
+        w.writeframes(b"\0\0" * 100 * 120)
+    (tmp_path / "a.json").write_text(json.dumps({"audio": {"sha256": "0" * 64}, "lyrics": lyrics}), encoding="utf-8")
+    module.main(["--audio", str(tmp_path / "v.wav"), "--analysis", str(tmp_path / "a.json"), "--output", str(tmp_path / "o.json"),
+                 "--model-dir", str(tmp_path), "--offset-s", "-20", "--chunk-s", "45"],
+                lambda path, text, language: [{"text": t, "start_s": 1.0 + i, "end_s": 1.5 + i} for i, t in enumerate(text.split())])
+    chunks = json.loads((tmp_path / "o.json").read_text(encoding="utf-8"))["chunks"]
+    spans = {key: (c["start_s"], c["end_s"]) for c in chunks for key in c["ids"]}
+    assert len(chunks) > 1
+    for row in lyrics:
+        begin, end = spans[row["id"]]
+        assert begin <= row["start_s"] + 20 and row["end_s"] + 20 <= end
+
+
+def test_chunks_refuse_lines_outside_the_vocal_and_never_cut_through_a_line():
+    lyrics = [lyric(i, "あ", i * 10, i * 10 + 5) for i in range(6)]
+    with pytest.raises(ValueError, match="--offset-s.*L4, L5"):
+        module.plan_chunks(lyrics, 60, 25, offset_s=-20)
+    # 行の秒が前後する所（重なるパートなど）の境目では切らない
+    crossed = [lyric(0, "あ", 0, 5), lyric(1, "い", 50, 55), lyric(2, "う", 20, 25), lyric(3, "え", 60, 65)]
+    chunks = module.plan_chunks(crossed, 70, 65)
+    spans = {key: (c["start_s"], c["end_s"]) for c in chunks for key in c["ids"]}
+    assert all(spans[r["id"]][0] <= r["start_s"] and r["end_s"] <= spans[r["id"]][1] for r in crossed)
+
+
 def test_language_changes_start_a_new_chunk():
     lyrics = [lyric(1, "あおい空", 0, 4), lyric(2, "Blue sky again", 5, 9), lyric(3, "しろい雲", 10, 14)]
     chunks = module.plan_chunks(lyrics, 15, 60, by_language=True)
@@ -92,12 +122,12 @@ def test_chunked_run_restores_the_whole_clock_and_writes_words(tmp_path):
 
     out, words = tmp_path / "out.json", tmp_path / "words.json"
     module.main(["--audio", str(audio), "--analysis", str(tmp_path / "analysis.json"), "--output", str(out), "--model-dir",
-                 str(tmp_path), "--offset-s", "0.5", "--language", "auto", "--chunk-s", "20", "--words-output", str(words)], align)
-    assert seen == [(10000, "あおい空", "Japanese"), (20000, "Blue sky", "English")]
+                 str(tmp_path), "--offset-s", "0.5", "--language", "auto", "--chunk-s", "21", "--words-output", str(words)], align)
+    assert seen == [(9500, "あおい空", "Japanese"), (20500, "Blue sky", "English")]
     result = json.loads(out.read_text(encoding="utf-8"))
-    assert [(r["start_s"], r["timing_source"]) for r in result["lyrics"]] == [(1, "model"), (11, "model")]
+    assert [(r["start_s"], r["timing_source"]) for r in result["lyrics"]] == [(1, "model"), (10.5, "model")]
     timed = json.loads(words.read_text(encoding="utf-8"))["lines"]
-    assert timed[1]["start"] == 11.5 and "".join(w["text"] for w in timed[1]["words"]) == "Blue sky"
+    assert timed[1]["start"] == 11 and "".join(w["text"] for w in timed[1]["words"]) == "Blue sky"
     assert timed[0]["words"][1] == {"text": "お", "t": 1.7, "end": 1.9}
 
 
