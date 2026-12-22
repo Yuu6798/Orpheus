@@ -11,12 +11,13 @@ from .skeleton import Body, assemble
 ANKLE_TOLERANCE = 0.0002
 
 
-def feet(angles, markers, stamps):
+def feet(angles, markers, stamps, rise=0.0):
     """Pitch is split between the heel lift and toe bend near the floor."""
     yaw, tip = angles.T
-    toe = blur(tip - np.maximum(tip, 0.0) * (1.0 - ease((markers[:, 2] - 0.168) / 0.083)), 1.0)
-    heel = 0.112 * np.cos(tip) + np.maximum(0.068 * np.sin(tip), -0.045 * np.sin(tip))
-    front = 0.09 * np.sin(tip) + 0.072 * np.cos(tip) + 0.040 * np.cos(toe) + np.maximum(0.065 * np.sin(toe), 0)
+    toe = blur(tip - np.maximum(tip, 0.0) * (1.0 - ease((markers[:, 2] - (0.168 + rise)) / 0.083)), 1.0)
+    heel = (0.112 + rise) * np.cos(tip) + np.maximum(0.068 * np.sin(tip), -0.045 * np.sin(tip))
+    sole = 0.040 + rise
+    front = 0.09 * np.sin(tip) + 0.072 * np.cos(tip) + sole * np.cos(toe) + np.maximum(0.065 * np.sin(toe), 0)
     floor = np.maximum(heel, front)
     target = markers.copy()
     target[:, 2] = np.maximum(floor, target[:, 2])
@@ -117,7 +118,7 @@ def capture(fit, arms, marks, edits, body: Body, fps, camera: Camera, *, diagnos
     height = []
     poses = {}
     for k, side in enumerate(SIDES):
-        ankle, foot, toe, floor = feet(fit["foot"][:, k], fit["A"][:, k], fit["stamps"][:, k])
+        ankle, foot, toe, floor = feet(fit["foot"][:, k], fit["A"][:, k], fit["stamps"][:, k], body.rise)
         if "foot_lock" in edits:
             lock = edits["foot_lock"][:, k]
             if np.any(lock):

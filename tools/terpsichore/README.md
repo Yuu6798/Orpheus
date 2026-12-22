@@ -54,7 +54,7 @@ uv run --no-sync pytest -q
 - `score.accents` は拍ごとの 0～1 のリスト。`demo --audio hits.wav --bpm 130 --beats 16` で 1 拍目から始まる 16/24/32-bit 整数 PCM WAV の直前 40 ms の平均と冒頭 100 ms のピーク（20 ms ごとの実効値）の増分を最強拍で正規化する。腕の伸びと腰の沈みに反映し、試写には同じ音声を使う。テンポと拍数を指定し、先頭の無音は事前に取り除く。
 - `solve` は観測点、カメラと体格から体幹・脚と腕を順に解き、`fit.npz` と `arms.npz` を追加する。`capture` はその 2 点を `inputs.fit` と `inputs.arms` で渡して最適化を省く。どちらも `inputs.marks`、`camera`、`pixels` が必要。`inputs.observations` を渡すと元の観測記録も照合する。`inputs.controls` は手足や骨盤の補正。
 - `replay` モードは `inputs.actor` に `motion.npz` を指定する。同じ時刻を使い、体格を変更しない。既存の動きに他の `bind` を試すときにも使う。`replay` コマンドはどのモードでも使える。
-- `body` の長さは m。`hip_radius`、`thigh`、`shank`、`ankle_height`、`trunk`、`sternum`、`collar`、`upper_arm`、`forearm` を指定できる。撮影からの復元は足裏の近似に合わせ `ankle_height` を 0.112 m に固定。体格が異なるモデルの靴底は移植時に指定する。
+- `body` の長さは m。`hip_radius`、`thigh`、`shank`、`ankle_height`、`trunk`、`sternum`、`collar`、`upper_arm`、`forearm` を指定できる。撮影からの復元（`capture`・`solve`）では `ankle_height` を 0.08～0.16 m で指定できる。足裏の近似は 0.112 m で作ってあり、差の分だけ底の厚みを変える（足の長さと、足首からつま先の関節までの高さは変えない）。映像から高さは推定しないので、測った値か衣装の値を渡す。体格が異なるモデルの靴底は移植時に指定する。
 - `source_sha256` は参照映像の SHA-256。`expected_states` には既知の `actor`、必要なら `target` の数値ハッシュを指定する。`frozen` は `freeze` が設定、入力ハッシュ、配列と表を固定する欄。
 
 ## 動画を使う例

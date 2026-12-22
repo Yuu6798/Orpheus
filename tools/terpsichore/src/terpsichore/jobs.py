@@ -15,7 +15,7 @@ from PIL import __version__ as pillow_version
 from . import __version__
 from .camera import Camera
 from .motion import arrays, number, rate, require, sha256
-from .skeleton import Body
+from .skeleton import FITTED_ANKLE, Body
 
 LEGACY_JOB = "terpsichore-job/0.1"
 PHRASE_JOB = "terpsichore-job/0.2"
@@ -219,8 +219,7 @@ class Job:
             require(self.spec, "pixels")
         if self.mode in ("capture", "solve"):
             require(self.spec, "camera")
-            if self.body.ankle_height != 0.112:
-                raise ValueError("the fitted foot profile currently requires an ankle height of 0.112 m")
+            number(self.body.ankle_height, "ankle_height of a fitted body", *FITTED_ANKLE)
         self.camera = Camera(*self.spec["camera"], self.spec["pixels"]) if "camera" in self.spec else None
         if "framing" in self.spec:
             if not self.anticipate or self.mode != "generate" or not self.camera or "profile" not in inputs:
