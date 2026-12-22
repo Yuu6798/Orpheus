@@ -99,6 +99,7 @@ SUMMARIES = {
     "motion.ground_feet": "接地するコマで足の高さを床に合わせる",
     "motion.inject_faults": "指定のコマに破綻を加え、検査用の動きを作る",
     "motion.join_clips": "複数のモーションクリップをつなぐ",
+    "motion.lipsync": "歌の発音の時刻から作った口形の重みで、3D のキャラの口を動かす",
     "motion.prepare_keypoints": "体の70点を整え、足が接地するコマを求める",
     "motion.push_hands": "手が胴や脚にめり込むコマで上腕を回して手を離す",
     "motion.resample_keypoints": "体の70点とカメラの移動を別のフレームレートに補間する",

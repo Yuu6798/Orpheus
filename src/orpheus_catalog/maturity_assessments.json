@@ -2724,6 +2724,27 @@
     },
     {
       "ids": [
+        "model3d.motion.lipsync"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "`mv lipsync` の口形の重みを、VRM の口の表情の割り当てか名指しした形状キーの、コマごとの動きにする。",
+      "evidence": [
+        {
+          "path": "docs/model3d/expression.md",
+          "section": "歌に合わせて口を動かす（`motion.lipsync`）",
+          "summary": "2026-12-23、合成の VRM に 24 fps の口形を 30 fps・67 コマで入れ、全部のコマの値が計算と 3e-8 以内で一致。"
+        }
+      ],
+      "limitations": [
+        "音との同期は判定しない。笑顔などと重なったときの開きすぎは直さない。"
+      ],
+      "promotion_criteria": [
+        "実曲と実キャラクターで、口の動きを音と一緒に見て採用した記録。"
+      ]
+    },
+    {
+      "ids": [
         "model3d.motion.prepare_keypoints"
       ],
       "maturity": "verified",
