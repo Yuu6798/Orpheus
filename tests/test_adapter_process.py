@@ -15,7 +15,7 @@ def _config(tmp_path):
             "argv": [sys.executable, "-c", "pass", str(tmp_path)]}
 
 
-@pytest.mark.parametrize("module,default", [(vlm, 900), (handoff_job, 660)])
+@pytest.mark.parametrize("module,default", [(vlm, 900), (handoff_packet, 660)])
 def test_adapters_reject_unbounded_timeouts(tmp_path, module, default):
     path = tmp_path / "adapter.json"
     config = _config(tmp_path)
