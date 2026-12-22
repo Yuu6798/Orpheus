@@ -224,6 +224,7 @@ def inspect(meshes, n, allowed=None, between=0):
             raise ValueError(f"declared pair {row['pair']} is not compared, use two of {sorted(names)}")
     results = [{"pair": list(p), "hits": []} for p in pairs]
     failed, crossed = set(), set()
+    undecided = [[] for _ in pairs]
 
     def refit(vertices, label):
         for name, part in patches.items():
@@ -240,8 +241,7 @@ def inspect(meshes, n, allowed=None, between=0):
             fraction = k / (between + 1)
             refit(previous + (vertices - previous) * fraction, f"between frames {i - 1} and {i}")
             for (a, b), group in zip(pairs, results, strict=True):
-                hit = patches[a].contact(patches[b])
-                if hit is not None:
+                for hit in patches[a].contacts(patches[b]):
                     declared = _declared(allowed or (), (a, b), hit["kind"], i - 1, i)
                     if not declared:
                         crossed.add(i - 1)
@@ -250,20 +250,23 @@ def inspect(meshes, n, allowed=None, between=0):
                     )
         previous = vertices
         refit(vertices, f"frame {i}")
-        for (a, b), group in zip(pairs, results, strict=True):
-            hit = patches[a].contact(patches[b])
-            if hit is None:
-                continue
-            row = {"frame": i, **hit}
-            if allowed is not None:
-                row["declared"] = _declared(allowed, (a, b), hit["kind"], i, i)
-            if not row.get("declared"):
-                failed.add(i)
-            group["hits"].append(row)
-    for group in results:
-        group["intervals"] = _spans(h["frame"] for h in group["hits"])
+        for (a, b), group, unsure in zip(pairs, results, undecided, strict=True):
+            for hit in patches[a].contacts(patches[b]):
+                row = {"frame": i, **hit}
+                if allowed is not None:
+                    row["declared"] = _declared(allowed, (a, b), hit["kind"], i, i)
+                if not row.get("declared"):
+                    failed.add(i)
+                group["hits"].append(row)
+            if patches[a].unsure(patches[b]) or patches[b].unsure(patches[a]):
+                unsure.append(i)
+    for group, unsure in zip(results, undecided, strict=True):
+        group["intervals"] = _spans(sorted({h["frame"] for h in group["hits"]}))
+        if unsure:
+            group["containment_not_checked"] = _spans(unsure)
     result = {
         "frames_checked": n,
+        "containment": "not_checked" if any(undecided) else "checked",
         "affected_frames": len(failed),
         "intervals": _spans(sorted(failed)),
         "pairs": results,
@@ -295,7 +298,8 @@ def receipt(take: Path, directory: Path):
         raise ValueError("unknown garment status")
     if sha256(directory / "checked.mp4") != report["sha256"]["video"]:
         raise ValueError("the checked video changed after its inspection")
-    return {"garment_status": status, "garment_report": str(directory / "contacts.json")}
+    containment = report.get("containment", "not_checked")
+    return {"garment_status": status, "containment": containment, "garment_report": str(directory / "contacts.json")}
 
 
 def handoff(take: Path, meshes: Path, movie: Path, directory: Path, *, declared: Path | None = None, between=0):
@@ -360,6 +364,7 @@ def handoff(take: Path, meshes: Path, movie: Path, directory: Path, *, declared:
         "report": str(directory / "contacts.json"),
         "video": str(directory / "checked.mp4"),
         "garment_status": status,
+        "containment": result["containment"],
         "frames_checked": n,
         "accepted": False,
     }

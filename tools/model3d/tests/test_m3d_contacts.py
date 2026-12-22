@@ -61,8 +61,8 @@ def test_known_crossings_are_found_on_their_frames_only():
     """正解の決まった動き: 箱が離れる・ぴったり触れる・5 mm 入る・深く入る。"""
     positions = {1: 1.2, 2: 1.005, 3: .995, 4: .7, 5: 1.0, 6: 1.5}
     found = _run(positions, near=.01)[0]
-    assert {k: row["state"] for k, row in found["rows"].items()} == {"2": "touch", "3": "cross", "4": "cross", "5": "touch"}
-    assert found["rows"]["3"]["depth"] == pytest.approx(.005, abs=1e-6) and found["rows"]["2"]["gap"] == pytest.approx(.005)
+    assert {k: [row["state"] for row in rows] for k, rows in found["rows"].items()} == {"2": ["touch"], "3": ["cross"], "4": ["cross"], "5": ["touch"]}
+    assert found["rows"]["3"][0]["depth"] == pytest.approx(.005, abs=1e-6) and found["rows"]["2"][0]["gap"] == pytest.approx(.005)
     measured = {"step": 1, "fps": 30, "frames": [1, 6], "pairs": [found]}
     events, summary = contact_ops.summarize([{"name": "組"}], measured, 2)
     assert len(events) == 1 and events[0]["frames"] == [3, 4] and events[0]["peak_frame"] == 4 and summary[0]["touch_frames"] == 2
@@ -73,12 +73,19 @@ def test_known_crossings_are_found_on_their_frames_only():
     assert contact_ops.summarize(all_of_it, measured, 2)[0] == []
 
 
-def test_containment_is_an_event_and_needs_a_declaration_without_a_depth():
-    measured = {"step": 1, "fps": 30, "frames": [1, 1], "pairs": [{"objects": {}, "triangles": {}, "baseline": None,
-                                                                   "rows": {"1": {"state": "contained", "inner": "a"}}}]}
-    assert contact_ops.summarize([{"name": "x"}], measured, 0)[0][0]["inner"] == "a"
-    assert contact_ops.summarize([{"name": "x", "intended": [{"name": "y", "max_depth_m": 1}]}], measured, 0)[0]
-    assert not contact_ops.summarize([{"name": "x", "intended": [{"name": "y"}]}], measured, 0)[0]
+PLACE = {"at": [0, 0, 1], "a": {"object": "a", "bone": "x"}, "b": {"object": "b", "bone": "y"}}
+
+
+def test_containment_is_a_separate_event_and_needs_its_own_declaration():
+    rows = [{"state": "cross", "pairs": 2, "depth": .01, "depth_known": True, **PLACE}, {"state": "contained", "inner": "a", "depth": .2, **PLACE}]
+    measured = {"step": 1, "fps": 30, "frames": [1, 1], "pairs": [{"objects": {}, "triangles": {}, "baseline": None, "rows": {"1": rows}}]}
+
+    def left(*rules):
+        return [e["state"] for e in contact_ops.summarize([{"name": "x", "intended": [{"name": "y", **rule} for rule in rules]}], measured, 0)[0]]
+    assert left() == ["contained", "cross"] and left({}) == ["contained"] and left({"kinds": ["contained"]}) == ["cross"]
+    assert left({"kinds": ["cross", "contained"]}) == [] and left({"kinds": ["cross", "contained"], "max_depth_m": .1}) == ["contained"]
+    rows[1]["depth"] = None                                           # ぴったり重なった物: 深さの上限を確かめられない宣言では受けない
+    assert left({"kinds": ["cross", "contained"], "max_depth_m": 1}) == ["contained"]
 
 
 def test_faces_crossing_on_the_baseline_frame_are_left_out():
@@ -86,14 +93,39 @@ def test_faces_crossing_on_the_baseline_frame_are_left_out():
     assert found["baseline"]["faces_a"] > 0 and "1" not in found["rows"]
 
 
+def _hand_in_body(side_a, side_b, baseline=None, dive=True):
+    """手（骨 hand）と腕（骨 arm）のつながった棒が、2 コマ目で箱の体へ入る。戻り: 2 コマ目の結果。"""
+    rod, body, now = box(1.0), box(1.0), {"frame": 1}
+    tri, points = rod.triangles()[0], rod.vertices * [1, .1, .1]                # x −0.5〜0.5
+    names = ["hand" if x < 0 else "arm" for x in points[:, 0]]
+    rod_object, body_object = NS(name="rod"), NS(name="body")
+
+    def read(obj, _names):
+        if obj is body_object:
+            return body.vertices, tri, ["chest" if z > 0 else "hips" for z in body.vertices[:, 2]]
+        return points + [(0.0 if now["frame"] == 2 and dive else 2.0), 0, 0], tri, names
+    pair = {"name": "x", "a": contact_sample.Side([rod_object], side_a), "b": contact_sample.Side([body_object], side_b), "baseline_frame": baseline}
+    return contact_sample.run([pair], [1, 2], lambda f: now.update(frame=f), read, 1e-4)[0]
+
+
+def test_choosing_faces_by_bone_does_not_open_the_shell():
+    whole = _hand_in_body({"objects": ["rod"]}, {"objects": ["body"], "bones": ["chest"]})          # 体は胸の面だけを見る
+    assert [row["state"] for row in whole["rows"]["2"]] == ["contained"] and whole["not_checked"] == {} and "1" not in whole["rows"]
+    hand = _hand_in_body({"objects": ["rod"], "bones": ["hand"]}, {"objects": ["body"], "exclude_bones": ["hips"]})
+    assert [row["state"] for row in hand["rows"]["2"]] == ["contained"]
+    kept = _hand_in_body({"objects": ["rod"]}, {"objects": ["body"]}, baseline=2)                  # 見始めにもう中にある物は、数だけ残す
+    assert kept["baseline"]["contained"] == 1
+
+
 STAND_IN = """
 import json, sys
 argv = sys.argv[sys.argv.index("--") + 1:]
 value = lambda flag: argv[argv.index(flag) + 1]
 settings = json.load(open(value("--settings"), encoding="utf-8"))
-row = {"state": "cross", "pairs": 3, "depth": 0.02, "at": [0, 0, 1], "a": {"object": "a", "bone": "x"}, "b": {"object": "b", "bone": "y"}}
+row = {"state": "cross", "pairs": 3, "depth": 0.02, "depth_known": True, "at": [0, 0, 1], "a": {"object": "a", "bone": "x"}, "b": {"object": "b", "bone": "y"}}
 json.dump({"blender": "0", "scene": "Scene", "fps": 30, "frames": settings["frames"] or [1, 9], "step": settings["step"],
-           "pairs": [{"name": p["name"], "objects": {}, "triangles": {}, "baseline": None, "rows": {"4": row}} for p in settings["pairs"]]},
+           "pairs": [{"name": p["name"], "objects": {}, "triangles": {}, "baseline": None, "rows": {"4": [row]},
+                      "not_checked": {"5": [{"inner": "a"}]} if p["name"] == "open" else {}} for p in settings["pairs"]]},
           open(value("--report"), "w", encoding="utf-8"))
 """
 PAIR = {"name": "A-B", "a": {"armature": "A"}, "b": {"armature": "B"}, "near_m": .01}
@@ -113,7 +145,10 @@ def test_the_operation_reports_events_for_review(tmp_path):
     report = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
     assert result.review and report["events"][0]["peak_depth_m"] == .02 and report["frames"] == [2, 8]
     assert not _check(tmp_path, {**parameters, "report_only": True}).review
-    assert not _check(tmp_path, {"pairs": [{**PAIR, "intended": [{"name": "手をつなぐ", "max_depth_m": .03}]}]}).review
+    declared = {**PAIR, "intended": [{"name": "手をつなぐ", "max_depth_m": .03}]}
+    assert not _check(tmp_path, {"pairs": [declared]}).review
+    unsure = _check(tmp_path, {"pairs": [{**declared, "name": "open"}]})                 # 中かどうかを調べられないコマがあれば、出来事が無くても合格にしない
+    assert unsure.review and "調べられません" in unsure.unresolved[0] and unsure.observations[0]["pairs"][0]["containment"] == "not_checked"
 
 
 @pytest.mark.parametrize("parameters, message", [

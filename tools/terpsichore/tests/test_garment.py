@@ -59,6 +59,59 @@ def test_closed_surface_can_completely_enclose_a_disconnected_component():
     assert inner.contact(outer) == outer.contact(inner) == {"kind": "containment"}
 
 
+def cube(center, half, faces=6):
+    """The first ``faces`` sides of a box, as twelve triangles or fewer."""
+    v = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], float) * half + center
+    quads = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]][:faces]
+    return v, np.array([t for a, b, c, d in quads for t in ((a, b, c), (a, c, d))])
+
+
+def patches(*groups):
+    """One patch per group of (vertices, faces), over one shared vertex array."""
+    vertices, faces, count = [], [], 0
+    for group in groups:
+        rows = []
+        for v, f in group:
+            rows.append(f + count)
+            vertices.append(v)
+            count += len(v)
+        faces.append(np.concatenate(rows))
+    xyz = np.concatenate(vertices)
+    made = [Patch(f, xyz) for f in faces]
+    for patch in made:
+        patch.refit(xyz)
+    return made
+
+
+def kinds(p, q):
+    assert [h["kind"] for h in p.contacts(q)] == [h["kind"] for h in q.contacts(p)]
+    return [h["kind"] for h in p.contacts(q)]
+
+
+def split(v, f):
+    return v[f.ravel()], np.arange(f.size).reshape(-1, 3)
+
+
+def test_a_surface_hit_does_not_hide_a_part_that_is_inside():
+    hand, pin, body = cube((1, 0, 0), 0.1), cube((0, 0, 0), 0.1), cube((0, 0, 0), 1.0)
+    assert kinds(*patches([hand, pin], [body])) == ["surface", "containment"]
+    assert kinds(*patches([hand], [body])) == ["surface"]
+    assert kinds(*patches([cube((0.9, 0, 0), 0.1)], [body])) == ["surface", "containment"]  # inside, resting on the wall
+    assert kinds(*patches([body], [body])) == ["surface", "containment"]  # same place
+    assert kinds(*patches([cube((2, 0, 0), 1.0)], [body])) == ["surface"]  # side by side
+    assert kinds(*patches([cube((0, 0, 0), 1.0, 1)], [body])) == ["surface"]  # a panel laid on a side
+
+
+def test_a_split_seam_is_joined_and_an_open_shell_is_undecided():
+    pin, body = cube((0, 0, 0), 0.1), cube((0, 0, 0), 1.0)
+    p, q = patches([pin], [split(*body)])
+    assert kinds(p, q) == ["containment"] and not q.unsure(p)
+    p, q = patches([pin], [cube((0, 0, 0), 1.0, 5)])
+    assert kinds(p, q) == [] and q.unsure(p) and not p.unsure(q)
+    p, q = patches([cube((3, 0, 0), 0.1)], [cube((0, 0, 0), 1.0, 5)])
+    assert not q.unsure(p)
+
+
 def test_refit_matches_all_pairs_even_after_large_motion():
     rng = np.random.default_rng(793)
     f = np.arange(231).reshape(-1, 3)
@@ -318,3 +371,31 @@ def test_receipt_is_tied_to_the_take_and_its_video(bundle):
     marker.write_bytes(marker.read_bytes() + b"\n")
     with pytest.raises(ValueError, match="another take"):
         garment.receipt(take, out)
+
+
+def test_a_declared_surface_contact_still_blocks_a_contained_part(tmp_path):
+    parts = {
+        "arm_L": [cube((1, 0, 0), 0.1), cube((0, 0, 0), 0.1)],
+        "arm_R": [cube((9, 0, 0), 0.1)],
+        "cloth_a": [cube((0, 0, 0), 1.0)],
+    }
+    vertices, faces, count = [], {}, 0
+    for name, items in parts.items():
+        faces[name] = np.concatenate([f + count + 8 * k for k, (_, f) in enumerate(items)])
+        vertices += [v for v, _ in items]
+        count += 8 * len(items)
+    np.savez(tmp_path / "topology.npz", frames=np.arange(1, 4), **faces)
+    np.save(tmp_path / "poses.npy", np.stack([np.concatenate(vertices)] * 3).astype(np.float32))
+
+    def check(*names):
+        row = {"pair": ["arm_L", "cloth_a"], "frames": [1, 3], "reason": "pinch"}
+        rows = {"schema_version": garment.DECLARED, "contacts": [{**row, "kinds": list(names)} if names else row]}
+        declared = tmp_path / f"declared{len(names)}.json"
+        write(declared, rows)
+        return inspect(tmp_path, 3, garment.declarations(declared, 3))
+
+    result = check()
+    assert result["affected_frames"] == 3 and result["containment"] == "checked"
+    assert [(h["kind"], h["declared"]) for h in result["pairs"][0]["hits"][:2]] == [("surface", True), ("containment", False)]
+    assert result["pairs"][0]["intervals"] == [[1, 3]]
+    assert check("surface", "containment")["affected_frames"] == 0

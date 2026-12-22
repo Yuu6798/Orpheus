@@ -66,7 +66,9 @@ PENETRATION = _local({
     "intended": {"type": "array", "items": {
         "type": "object", "required": ["name", "mesh", "collider"], "additionalProperties": False,
         "properties": {"name": {"type": "string", "minLength": 1}, "mesh": _PARTS, "collider": _PARTS,
-                       "max_depth": {"type": "number", "minimum": 0}}},
+                       "max_depth": {"type": "number", "minimum": 0},
+                       "kinds": {"type": "array", "minItems": 1, "items": {"enum": ["cross", "contained"]}, "default": ["cross"],
+                                 "description": "許す種類。突き抜けか、まるごと中に入った部分か。"}}},
         "description": "意図した接触の宣言。"},
     "x_expect": {"type": "string", "description": "デモで期待する結果のメモ。判定には使わない。"},
 })

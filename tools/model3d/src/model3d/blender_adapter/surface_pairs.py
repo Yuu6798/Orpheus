@@ -3,15 +3,25 @@
 頂点が相手の中にあるかだけを見る検査（check.penetration の vertices）は、頂点がどれも外にあるまま面が突き抜ける失敗（脚が布を
 通り抜ける、細い棒が薄い板を貫く）を拾えない。ここは三角形の組を、分離軸（2 つの法線・辺どうしの外積 9 本・面の中の向き 6 本）で調べる。
 
-- 深さ: 分離軸ごとの「離すのに要る移動」のいちばん小さい値。2 枚の三角形を離すのに要る距離で、物体の全体を抜くのに要る距離ではない。
+- pair_depth は、交わった 2 枚の三角形を離すのに要る距離。面の細かさで上限が決まり（細かい面ほど小さい）、沈んだ深さではない。
+- 沈んだ深さは、相手の閉じた殻の中にある点（頂点と面の中心）から、相手の面までの距離（enclosures。中と外は surface_volume.py）。
 - 深さが tolerance 以下の組は「触れているだけ」（touch）。くっつけて置いた面・同じ平面の面は、交わりに数えない。
+- 交わりがあっても、まるごと中に入った部分（contained）は必ず別に調べる。相手の殻が開いていて決められないときは doubt に出す。
 - 候補は、面を並べ替えて作る箱の木で絞る。箱は姿勢ごとに作り直すので、木の形は速さにしか効かない。
 """
+import os
+import sys
+
 import numpy as np
+
+try:   # パッケージとして読むとき
+    from . import surface_volume
+except ImportError:   # Blender が台本として動かすとき
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import surface_volume
 
 EPS = 1e-12
 TOLERANCE = 1e-6                                          # これ以下の深さは触れているだけとみなす（m）
-RAYS = np.array([[0.7071, 0.2633, 0.6563], [0.4636, 0.8585, -0.2192], [-0.1815, 0.5836, 0.7915]])
 
 
 def pair_depth(a, b):
@@ -79,28 +89,38 @@ def _order(centres, ids):
     return np.concatenate((_order(centres, ids[:mid]), _order(centres, ids[mid:])))
 
 
-class Surface:
-    """三角形の面の集まり。faces は頂点の番号 (T,3)。place(points) で今の姿勢の位置を入れてから使う。"""
+def point_distance(points, tri):
+    """点と三角形の組の距離 (N,)。"""
+    best = _point_face_distance(points, tri)
+    for k in range(3):
+        edge = tri[:, (k + 1) % 3] - tri[:, k]
+        along = np.clip(((points - tri[:, k]) * edge).sum(-1) / np.maximum((edge * edge).sum(-1), EPS * EPS), 0, 1)
+        best = np.minimum(best, np.linalg.norm(points - tri[:, k] - along[:, None] * edge, axis=-1))
+    return best
 
-    def __init__(self, faces, points):
+
+class Surface:
+    """三角形の面の集まり。faces は頂点の番号 (T,3)。place(points) で今の姿勢の位置を入れてから使う。
+
+    active は調べる面（真偽 (T,)。省くと全部）。外した面は突き抜けに数えないが、殻が閉じているかと、中にある物を調べるときには使う。
+    面の番号は、いつも faces の並びの番号。"""
+
+    def __init__(self, faces, points, active=None):
         self.faces = np.asarray(faces, dtype=np.int64).reshape(-1, 3)
         points = np.asarray(points, dtype=np.float64)
-        if not len(self.faces):
+        self.active = np.ones(len(self.faces), dtype=bool) if active is None else np.asarray(active, dtype=bool)
+        if not self.active.any():
             raise ValueError("面がありません")
-        self.order = _order(points[self.faces].mean(axis=1), np.arange(len(self.faces)))
+        self.near = _order(points[self.faces].mean(axis=1), np.arange(len(self.faces)))        # 近い面が続く並び
+        self.order = self.near[self.active[self.near]]
         self.sorted_faces = self.faces[self.order]
-        self.parts = None
+        self.shells = surface_volume.Shells(self.faces, points)
         self.place(points)
 
     def place(self, points):
         self.points = np.asarray(points, dtype=np.float64)
         self.tri = self.points[self.sorted_faces]
-        lo, hi = self.tri.min(axis=1), self.tri.max(axis=1)
-        self.levels = [(lo, hi)]
-        while len(lo) > 1:
-            cuts = np.arange(0, len(lo), 2)
-            lo, hi = np.minimum.reduceat(lo, cuts, axis=0), np.maximum.reduceat(hi, cuts, axis=0)
-            self.levels.append((lo, hi))
+        self.levels = surface_volume.layers(self.tri.min(axis=1), self.tri.max(axis=1))
         return self
 
     @property
@@ -108,32 +128,31 @@ class Surface:
         lo, hi = self.levels[-1]
         return lo[0], hi[0]
 
-    def shells(self):
-        """つながりごとの (面, 閉じているか)。面のつなぎ方は姿勢で変わらないので、1 回だけ調べる。"""
-        if self.parts is None:
-            self.parts = shells(self.faces, len(self.points))
-        return self.parts
+    def shell_bounds(self, chosen):
+        """殻ごとの箱 (下, 上)。chosen の面だけで測る（その面の無い殻は、下が inf・上が -inf）。"""
+        count = len(self.shells.closed)
+        lo, hi = np.full((count, 3), np.inf), np.full((count, 3), -np.inf)
+        tri, label = self.points[self.faces[chosen]], self.shells.label[chosen]
+        np.minimum.at(lo, label, tri.min(axis=1))
+        np.maximum.at(hi, label, tri.max(axis=1))
+        return lo, hi
 
+    def samples(self):
+        """調べる面の頂点と中心: (点, 面の番号)。頂点は、使う面のうち 1 枚の番号を付ける。"""
+        chosen = np.flatnonzero(self.active)
+        used, first = np.unique(self.faces[chosen].ravel(), return_index=True)
+        return (np.concatenate((self.points[used], self.points[self.faces[chosen]].mean(axis=1))),
+                np.concatenate((chosen[first // 3], chosen)))
 
-def shells(faces, vertex_count):
-    """面のつながり（頂点を分け合う）ごとの (面の配列, 閉じているか)。"""
-    faces = np.asarray(faces, dtype=np.int64).reshape(-1, 3)
-    parent = np.arange(vertex_count)
-    while True:                                          # いちばん小さい番号へ寄せる（変わらなくなるまで）
-        low = parent[faces].min(axis=1)
-        new = parent.copy()
-        np.minimum.at(new, faces.ravel(), np.repeat(low, 3))
-        new = new[new]
-        if np.array_equal(new, parent):
-            break
-        parent = new
-    label = parent[faces[:, 0]]
-    out = []
-    for k in np.unique(label):
-        part = faces[label == k]
-        edges = np.sort(np.concatenate((part[:, [0, 1]], part[:, [1, 2]], part[:, [2, 0]])), axis=1)
-        out.append((part, bool((np.unique(edges, axis=0, return_counts=True)[1] == 2).all())))
-    return out
+    def touched(self, chosen):
+        """samples の点の番号 chosen を使う、調べる面の番号。"""
+        active = np.flatnonzero(self.active)
+        used = np.unique(self.faces[active].ravel())
+        marked = np.zeros(len(self.points), dtype=bool)
+        marked[used[chosen[chosen < len(used)]]] = True
+        hit = marked[self.faces[active]].any(axis=1)
+        hit[chosen[chosen >= len(used)] - len(used)] = True
+        return active[hit]
 
 
 def candidates(a, b, margin=0.0):
@@ -197,54 +216,117 @@ def near_pairs(a, b, distance, tolerance=TOLERANCE):
     return _collect(a, b, distance, False, measure)
 
 
-def inside_shell(points, triangles):
-    """閉じた殻 triangles（(T,3,3)）の中にある点 (N,)。3 本の光線の多数決。"""
-    votes = np.zeros(len(points), dtype=int)
-    a = triangles[:, 0]
-    e, f = triangles[:, 1] - a, triangles[:, 2] - a
-    for direction in RAYS:
-        h = np.cross(direction, f)
-        det = (e * h).sum(-1)
-        ok = np.abs(det) > 1e-18
-        den = np.where(ok, det, 1.0)
-        for n, point in enumerate(points):
-            s = point - a
-            q = np.cross(s, e)
-            u, v, t = (s * h).sum(-1) / den, (q @ direction) / den, (f * q).sum(-1) / den
-            votes[n] += int((ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 0)).sum() % 2)
-    return votes >= 2
+def _pairs_in_boxes(lo, hi, low, high):
+    """箱 (lo, hi) が箱 (low, high) に収まる組 (内, 外)。"""
+    rows = [np.flatnonzero(((lo >= a) & (hi <= b)).all(axis=1) & (lo <= hi).all(axis=1)) for a, b in zip(low, high, strict=True)]
+    return [(int(i), k) for k, row in enumerate(rows) for i in row]
 
 
-def contained(a, b):
-    """交わりの無い a と b で、一方のつながりがまるごと他方の閉じた殻の中にあるか。戻り: "a"（a が b の中）・"b"・None。"""
-    for name, inner, outer in (("a", a, b), ("b", b, a)):
-        seeds = np.array([inner.points[part[0, 0]] for part, _ in inner.shells()])
-        for shell, closed in outer.shells():
-            if not closed:                               # 開いた面は中を持たない
-                continue
-            tri = outer.points[shell]
-            lo, hi = tri.min(axis=(0, 1)), tri.max(axis=(0, 1))
-            some = seeds[((seeds >= lo) & (seeds <= hi)).all(axis=1)]
-            if len(some) and inside_shell(some, tri).any():
-                return name
-    return None
+def _coincident(inner, outer, shell, other, tolerance):
+    """inner の閉じた殻 shell の表面が全部 outer の殻 other の面の上にあるとき、体積も重なっているか（面のすぐ内側の点で確かめる）。"""
+    own, held = inner.shells, outer.shells
+    tri = inner.points[inner.faces[(own.label == shell) & own.single]]
+    normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    size = np.linalg.norm(normal, axis=1)
+    big = np.argsort(-size)[:8]
+    big = big[size[big] > 0]
+    step = np.maximum(np.sqrt(size[big]) * 1e-3, 4 * tolerance)[:, None] * normal[big] / size[big, None]
+    probes = np.concatenate((tri[big].mean(axis=1) - step, tri[big].mean(axis=1) + step))
+    within = [np.isin(np.arange(len(probes)), surface_volume.inside(probes, t, np.zeros(len(t), dtype=np.int64), 1)[0])
+              for t in (tri, outer.points[outer.faces[(held.label == other) & held.single]])]
+    return bool((within[0] & within[1]).any())
+
+
+def enclosures(inner, outer, tolerance=TOLERANCE):
+    """inner の点（頂点と面の中心）が、outer の閉じた殻の中にある所。戻り: (見つけた所の並び, 調べられなかった組の並び)。
+
+    見つけた所は殻の組ごとに 1 つ: whole（inner の殻がまるごと中）・depth（いちばん深い点から面までの距離。面がぴったり重なった殻は None）・
+    faces と depths（中にある点ごとの、inner の面の番号と深さ）・all_faces（その点を使う面の全部）・
+    face と other（いちばん深い点の、両側の面の番号）・at・outer_faces（外の殻の面）。
+    調べられなかった組は、inner の殻が、閉じていない outer の殻の箱に収まり、囲まれているかを決められないもの。"""
+    own, held = inner.shells, outer.shells
+    used = np.unique(held.label[outer.active])            # 面を 1 枚も見ない殻は、相手にしない
+    points, faces = inner.samples()
+    shell = own.label[faces]
+    lo, hi = inner.shell_bounds(inner.active)
+    low, high = outer.shell_bounds(np.ones(len(outer.faces), dtype=bool))
+    skip = ~np.isin(np.arange(len(held.closed)), used)
+    low[skip], high[skip] = np.inf, -np.inf
+    nested = _pairs_in_boxes(lo, hi, low - tolerance, high + tolerance)
+    found, seen = [], set()
+    near_first = outer.near[held.single[outer.near]]
+    solid = near_first[(held.closed & ~skip)[held.label[near_first]]]
+    if len(solid):
+        tri, label = outer.points[outer.faces[solid]], held.label[solid]
+        near = np.flatnonzero(((points >= tri.min(axis=(0, 1))) & (points <= tri.max(axis=(0, 1)))).all(axis=1))
+        which, where = surface_volume.inside(points[near], tri, label, len(held.closed)) if len(near) else (near, near)
+        which = near[which]
+        for k in np.unique(where):
+            chosen = solid[label == k]
+            shape = outer.points[outer.faces[chosen]]
+            held_points = which[where == k]
+            depth, other = surface_volume.nearest(points[held_points], shape, point_distance)
+            for i in np.unique(shell[held_points]):
+                mine = (shell[held_points] == i) & (depth > tolerance)
+                if not mine.any():
+                    continue
+                seen.add((int(i), int(k)))
+                rest = np.setdiff1d(np.flatnonzero(shell == i), held_points)
+                far = ((points[rest] < low[k] - tolerance) | (points[rest] > high[k] + tolerance)).any(axis=1).any()
+                whole = not far and (not len(rest) or bool((surface_volume.nearest(points[rest], shape, point_distance)[0] <= tolerance).all()))
+                best = np.flatnonzero(mine)[depth[mine].argmax()]
+                found.append({"whole": whole, "depth": float(depth[best]), "faces": faces[held_points[mine]], "depths": depth[mine],
+                              "all_faces": inner.touched(held_points[mine]), "face": int(faces[held_points[best]]), "other": int(chosen[other[best]]), "at": points[held_points[best]],
+                              "outer_faces": np.flatnonzero(held.label == k), "shells": (int(i), int(k))})
+    doubt = []
+    for i, k in nested:
+        if (i, k) in seen:
+            continue
+        mine = shell == i
+        shape = near_first[held.label[near_first] == k]
+        if held.closed[k]:                               # 中の点が無い: 面がぴったり重なっているかだけを見る
+            if own.closed[i] and (surface_volume.nearest(points[mine], outer.points[outer.faces[shape]], point_distance)[0] <= tolerance).all() \
+                    and _coincident(inner, outer, i, k, tolerance):
+                found.append({"whole": True, "depth": None, "faces": np.unique(faces[mine]), "depths": np.zeros(0),
+                              "all_faces": np.unique(faces[mine]), "face": int(faces[mine][0]), "other": int(shape[0]), "at": points[mine].mean(axis=0), "outer_faces": np.flatnonzero(held.label == k), "shells": (i, k)})
+            continue
+        some = points[mine][np.linspace(0, mine.sum() - 1, 8).astype(int)]
+        if held.oriented[k] and np.abs(surface_volume.winding(some, outer.points[outer.faces[shape]])).min() <= surface_volume.OUTSIDE:
+            continue
+        doubt.append({"face": int(faces[mine][0]), "other": int(shape[0]), "shells": (i, k)})
+    return found, doubt
 
 
 def contact(a, b, near=0.0, tolerance=TOLERANCE):
-    """2 つの面の集まりの、いまの姿勢での状態。state は cross（突き抜け）・contained（まるごと中）・touch（near 以内）・apart。"""
+    """2 つの面の集まりの、いまの姿勢での状態。戻り: {"found": [結果, …], "doubt": [調べられなかった組, …]}。
+
+    結果の state は cross（突き抜け・一部が中に沈んだ所。全部で 1 つ）、contained（まるごと中に入った殻。殻ごとに 1 つ）、
+    touch（どちらも無く near 以内）。cross と contained は、どちらかがあっても、もう一方を必ず調べる。"""
     left, right, depth = crossings(a, b, tolerance)
-    if len(left):
-        k = int(depth.argmax())
-        return {"state": "cross", "pairs": int(len(left)), "faces_a": int(len(np.unique(left))), "faces_b": int(len(np.unique(right))),
-                "depth": float(depth[k]), "worst": [int(left[k]), int(right[k])],
-                "at": [float(x) for x in (a.points[a.faces[left[k]]].mean(axis=0) + b.points[b.faces[right[k]]].mean(axis=0)) / 2]}
-    inner = contained(a, b)
-    if inner:
-        return {"state": "contained", "inner": inner}
-    if near > 0:
+    inside, doubt = [], []
+    for name, inner, outer in (("a", a, b), ("b", b, a)):
+        rows, unsure = enclosures(inner, outer, tolerance)
+        inside += [{**row, "inner": name} for row in rows]
+        doubt += [{**row, "inner": name} for row in unsure]
+    sides = lambda row: [row["face"], row["other"]] if row["inner"] == "a" else [row["other"], row["face"]]     # noqa: E731
+    middle = lambda i, j: [float(x) for x in (a.points[a.faces[i]].mean(axis=0) + b.points[b.faces[j]].mean(axis=0)) / 2]     # noqa: E731
+    found, partial = [], [row for row in inside if not row["whole"]]
+    if len(left) or partial:
+        row = {"state": "cross", "pairs": int(len(left)), "faces_a": int(len(np.unique(left))), "faces_b": int(len(np.unique(right))),
+               "depth": 0.0, "depth_known": bool((a.shells.closed[a.shells.label[left]] | b.shells.closed[b.shells.label[right]]).all())}
+        if len(left):
+            k = int(depth.argmax())
+            row.update({"depth": float(depth[k]), "worst": [int(left[k]), int(right[k])], "at": middle(left[k], right[k])})
+        deepest = max(partial, key=lambda item: item["depth"], default=None)
+        if deepest is not None and deepest["depth"] > row["depth"]:
+            row.update({"depth": deepest["depth"], "worst": sides(deepest), "at": [float(x) for x in deepest["at"]]})
+        found.append(row)
+    found += [{"state": "contained", "inner": row["inner"], "depth": row["depth"], "worst": sides(row), "at": [float(x) for x in row["at"]]}
+              for row in inside if row["whole"]]
+    if not found and near > 0:
         left, right, gap = near_pairs(a, b, near, tolerance)
         if len(left):
             k = int(gap.argmin())
-            return {"state": "touch", "pairs": int(len(left)), "gap": float(gap[k]), "worst": [int(left[k]), int(right[k])],
-                    "at": [float(x) for x in (a.points[a.faces[left[k]]].mean(axis=0) + b.points[b.faces[right[k]]].mean(axis=0)) / 2]}
-    return {"state": "apart"}
+            found.append({"state": "touch", "pairs": int(len(left)), "gap": float(gap[k]), "worst": [int(left[k]), int(right[k])],
+                          "at": middle(left[k], right[k])})
+    return {"found": found, "doubt": [{"inner": row["inner"], "worst": sides(row)} for row in doubt]}

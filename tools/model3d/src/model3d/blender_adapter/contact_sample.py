@@ -5,7 +5,7 @@
 settings.json（check.contacts が書く）: scene、frames [最初, 最後]、step、tolerance_m、pairs（name・a・b・near_m・baseline_frame）。
 側（a・b）は armature（そのアーマチュアで動く、または子のメッシュ全部）か objects（名前の型の並び）で、bones・exclude_bones
 （骨の名前の型）は、面の頂点のいちばん重い骨で面を選ぶ。変形（モディファイア）をかけた後の形を、世界の座標で比べる。
-baseline_frame を付けると、そのコマですでに突き抜けている面を、両側ともその後のコマでも見ない（重ね着の中の面など）。
+baseline_frame を付けると、そのコマですでに突き抜けている面と相手の中にある面を、両側ともその後のコマでも見ない（重ね着の中の面など）。
 """
 import argparse
 import fnmatch
@@ -74,8 +74,10 @@ def face_mask(faces, dominant, side):
 class Side:
     """1 つの側の面。place(コマの形) で位置を入れ替える。面の並びが変わったコマは作り直す（baseline の除外は付け直せないので無効にする）。"""
 
-    def __init__(self, objects, side):
-        self.objects, self.side, self.surface, self.drop, self.shape = objects, side, None, None, None
+    def __init__(self, objects, side, shared=()):
+        """shared は、もう一方の側にも入っている物の名前。その物は、選んだ面だけを持つ（1 つの殻を自分の中と外に使わない）。"""
+        self.objects, self.side, self.surface, self.shape = objects, side, None, None
+        self.shared = {index for index, obj in enumerate(objects) if obj.name in shared}
 
     def place(self, read):
         """read(obj) → (位置 (V,3), 三角形 (T,3), 頂点ごとの骨の名前)。"""
@@ -92,14 +94,14 @@ class Side:
         if self.shape != shape:
             if self.shape is not None:                   # 面の並びが変わった: 骨の名前を取り直す
                 bones = [name for obj in self.objects for name in read(obj, True)[2]]
-                self.drop = None
             self.shape, self.bones = shape, bones
             faces, owner = np.concatenate(faces), np.array(owner)
             keep = face_mask(faces, bones, self.side)
             if not keep.any():
                 raise SystemExit(f"骨の指定に合う面がありません: {json.dumps(self.side, ensure_ascii=False)}（骨: {sorted(set(bones))}）")
-            self.faces, self.owner = faces[keep], owner[keep]
-            self.surface = surface_pairs.Surface(self.faces, points)
+            held = keep | ~np.isin(owner, list(self.shared))     # 選ばなかった面も、殻が閉じているかを決めるために持っておく
+            self.faces, self.owner, keep = faces[held], owner[held], keep[held]
+            self.surface = surface_pairs.Surface(self.faces, points, keep)
         else:
             self.surface.place(points)
         return self.surface
@@ -109,22 +111,21 @@ class Side:
         return {"object": self.objects[self.owner[face]].name, "bone": max(sorted(set(names)), key=names.count)}
 
     def without(self, dropped, points):
-        """面 dropped を除いた面の集まりにする（baseline_frame）。"""
-        keep = np.ones(len(self.faces), dtype=bool)
+        """面 dropped を、調べる面から外す（baseline_frame）。"""
+        keep = self.surface.active.copy()
         keep[dropped] = False
         if not keep.any():
             raise SystemExit("baseline_frame で突き抜けている面を除くと、見る面が残りません")
-        self.faces, self.owner = self.faces[keep], self.owner[keep]
-        self.surface = surface_pairs.Surface(self.faces, points)
+        self.surface = surface_pairs.Surface(self.faces, points, keep)
 
 
 def measure(a, b, near, tolerance):
-    """1 組・1 コマの結果（面の番号を、物と骨の名前に直す）。"""
-    row = surface_pairs.contact(a.surface, b.surface, near, tolerance)
-    if "worst" in row:
+    """1 組・1 コマの結果 {"found": […], "doubt": […]}（面の番号を、物と骨の名前に直す）。"""
+    result = surface_pairs.contact(a.surface, b.surface, near, tolerance)
+    for row in result["found"] + result["doubt"]:
         left, right = row.pop("worst")
         row["a"], row["b"] = a.label(left), b.label(right)
-    return row
+    return result
 
 
 def run(pairs, frames, set_frame, read, tolerance):
@@ -134,22 +135,30 @@ def run(pairs, frames, set_frame, read, tolerance):
         a, b, baseline = pair["a"], pair["b"], None
         if pair.get("baseline_frame") is not None:
             set_frame(pair["baseline_frame"])
-            left, right, _ = surface_pairs.crossings(a.place(read), b.place(read), tolerance)
-            baseline = {"frame": pair["baseline_frame"], "faces_a": int(len(np.unique(left))), "faces_b": int(len(np.unique(right)))}
+            one, two = a.place(read), b.place(read)
+            left, right, _ = surface_pairs.crossings(one, two, tolerance)
+            held = [surface_pairs.enclosures(one, two, tolerance)[0], surface_pairs.enclosures(two, one, tolerance)[0]]
+            left, right = (np.unique(np.concatenate([faces] + [row["all_faces"] for row in rows]))
+                           for faces, rows in zip((left, right), held, strict=True))
+            baseline = {"frame": pair["baseline_frame"], "faces_a": len(left), "faces_b": len(right),
+                        "contained": sum(row["whole"] for rows in held for row in rows)}
             if len(left):
-                a.without(np.unique(left), a.surface.points)
-                b.without(np.unique(right), b.surface.points)
+                a.without(left, one.points)
+            if len(right):
+                b.without(right, two.points)
         out.append({"name": pair["name"], "objects": {"a": [o.name for o in a.objects], "b": [o.name for o in b.objects]},
-                    "baseline": baseline, "rows": {}})
+                    "baseline": baseline, "rows": {}, "not_checked": {}})
     for frame in frames:
         set_frame(frame)
         for pair, result in zip(pairs, out):
             pair["a"].place(read)
             pair["b"].place(read)
             row = measure(pair["a"], pair["b"], pair.get("near_m", 0.0), tolerance)
-            if row["state"] != "apart":
-                result["rows"][str(frame)] = row
-            result["triangles"] = {key: len(pair[key].faces) for key in ("a", "b")}
+            if row["found"]:
+                result["rows"][str(frame)] = row["found"]
+            if row["doubt"]:
+                result["not_checked"][str(frame)] = row["doubt"]
+            result["triangles"] = {key: int(pair[key].surface.active.sum()) for key in ("a", "b")}
     return out
 
 
@@ -205,11 +214,13 @@ def main(argv=None):
     def set_frame(frame):
         cache.clear()
         scene.frame_set(frame)
-    pairs = [{**pair, **{key: Side(side_objects(list(scene.objects), pair[key]), pair[key]) for key in ("a", "b")}} for pair in settings["pairs"]]
-    for pair in pairs:
-        shared = {o.name for o in pair["a"].objects} & {o.name for o in pair["b"].objects}
-        if shared and not (pair["a"].side.get("bones") or pair["b"].side.get("bones")):
+    pairs = []
+    for pair in settings["pairs"]:
+        objects = {key: side_objects(list(scene.objects), pair[key]) for key in ("a", "b")}
+        shared = {o.name for o in objects["a"]} & {o.name for o in objects["b"]}
+        if shared and not (pair["a"].get("bones") or pair["b"].get("bones")):
             raise SystemExit(f"pairs の {pair['name']} の両側に同じメッシュがあります（{sorted(shared)}）。bones で面を分けてください")
+        pairs.append({**pair, **{key: Side(objects[key], pair[key], shared) for key in ("a", "b")}})
     rows = run(pairs, frames, set_frame, read, settings["tolerance_m"])
     with open(a.report, "w", encoding="utf-8") as stream:
         json.dump({"blender": bpy.app.version_string, "scene": scene.name, "fps": scene.render.fps / scene.render.fps_base,

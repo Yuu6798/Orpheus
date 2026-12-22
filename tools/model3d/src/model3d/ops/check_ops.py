@@ -229,12 +229,16 @@ def _surface_rules(parameters):
         raise ToolError(f"check.penetration の intended は宣言の並びにしてください: {intended!r}")
     rules = []
     for n, rule in enumerate(intended):
-        if (not isinstance(rule, dict) or set(rule) - {"name", "mesh", "collider", "max_depth"} or not isinstance(rule.get("name"), str)
+        if (not isinstance(rule, dict) or set(rule) - {"name", "mesh", "collider", "max_depth", "kinds"} or not isinstance(rule.get("name"), str)
                 or not rule["name"]):
-            raise ToolError(f"check.penetration の intended[{n}] は {{\"name\", \"mesh\", \"collider\", \"max_depth\"（任意）}} にしてください: {rule!r}")
+            raise ToolError(f"check.penetration の intended[{n}] は {{\"name\", \"mesh\", \"collider\", \"max_depth\"・\"kinds\"（任意）}} にしてください: {rule!r}")
         entry = {"name": rule["name"], **{side: names(rule.get(side), f"intended[{n}].{side}") for side in ("mesh", "collider")}}
         if "max_depth" in rule:
             entry["max_depth"] = float(number(rule, "max_depth", minimum=0))
+        if "kinds" in rule:
+            entry["kinds"] = names(rule["kinds"], f"intended[{n}].kinds")
+            if set(entry["kinds"]) - {"cross", "contained"}:
+                raise ToolError(f"check.penetration の intended[{n}].kinds は cross・contained から選んでください: {rule['kinds']!r}")
         rules.append(entry)
     if len({rule["name"] for rule in rules}) != len(rules):
         raise ToolError("check.penetration の intended の name が重なっています")
@@ -274,11 +278,18 @@ def check_penetration(inputs, parameters, outputs, context):
         exclude, intended = _surface_rules(parameters)
         found = checks.surface_penetration(mesh, collider, number(parameters, "tolerance", 1e-6, minimum=0), exclude, intended,
                                            set(chosen["faces"]) if chosen else None)
-        report.update({"method": method, "surfaces": found, "pass": report["pass"] and found["pass"]})
-        if found["face_pairs"]:
-            failures.append(f"{found['face_pairs']} 組の面が突き抜けています（最大の深さ {found['max_depth']:.4g}）")
-        if found["contained"]:
-            failures.append(f"{found['contained']} の側の、つながった部分がまるごと相手の中にあります")
+        report.update({"method": method, "surfaces": found, "pass": found["pass"] if report["pass"] else False})
+        if found["face_pairs"] or found["sunk_points"]:
+            failures.append(f"{found['face_pairs']} 組の面が突き抜け、{found['sunk_points']} 点が相手の中にあります"
+                            f"（最大の深さ {found['max_depth']:.4g}）")
+        for side in ("mesh", "collider"):
+            whole = sum(row["inner"] == side for row in found["contained"])
+            if whole:
+                failures.append(f"{side} の側の、つながった部分 {whole} 個がまるごと相手の中にあります")
+        if found["containment"] == "not_checked":
+            report["reason"] = f"開いた面に囲まれた部分 {found['not_checked']['count']} か所は、中に入っているかを調べられません"
+        elif found.get("depth_not_measured"):
+            report["reason"] = f"どちらも開いた面なので、沈んだ深さを測れない宣言があります: {found['depth_not_measured']}"
     if failures:
         report["failures"] = failures
     return _finish(report, outputs, parameters, "貫通の検査")
