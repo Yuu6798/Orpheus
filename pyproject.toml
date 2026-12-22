@@ -91,5 +91,10 @@ select = ["E9", "F", "I"]
 [tool.ty.environment]
 python-version = "3.11"
 
+[tool.ty.analysis]
+# 別の環境・別のプログラムの中だけにある任意の部品（リポジトリの依存には入れない）。
+allowed-unresolved-imports = ["torch", "qwen_asr", "rembg", "anthropic", "bpy", "bmesh", "mathutils.**", "mmv.**", "webapp.**", "uvicorn", "mcp"]
+
 [tool.ty.src]
-include = ["src"]
+# ここは指摘 0 件を保つ。model3d・Terpsichore・tests は件数を増やさない検査（.github/check-quality-limits.py）。
+include = ["src", "scripts", "examples", ".github", "tools/gpu_job", "tools/preview", "tools/*.py"]

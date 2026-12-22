@@ -91,7 +91,7 @@ def measure_offset(reference, other, *, max_lag_s=MAX_LAG_S, windows=5):
     best = max(good or found, key=lambda w: w["correlation"])
     spread = max(abs(w["delay_s"] - best["delay_s"]) for w in good) if good else None
     return {**record, "offset_s": round(-best["delay_s"], 7) + 0.0, "spread_s": spread,
-            "reliable": bool(good) and spread <= 0.002}
+            "reliable": spread is not None and spread <= 0.002}
 
 
 def _demucs(args, folder):

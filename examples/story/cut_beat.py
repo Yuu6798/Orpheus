@@ -59,11 +59,13 @@ def targets(board, number):
     )
     shots = board["shots"]
     rhythm = planner.Rhythm(data, clock, style)
+    metre = rhythm.metre
+    assert metre is not None  # "pacing" was required above
     value = scores(rhythm, size, number, data.get("lyric_cuts", True))
     positions = [s["start"] for s in shots]
     fixed = {i for i, s in enumerate(shots) if protected(s)}
     if number == 1:
-        return positions, fixed, {}, rhythm.metre.source
+        return positions, fixed, {}, metre.source
     hard = planner.mandatory(data)
     boundaries = (
         [0]
@@ -100,7 +102,7 @@ def targets(board, number):
     require(
         all(x < y for x, y in zip(positions, positions[1:])) and positions[-1] < clock["frames"], "Invalid order."
     )
-    return positions, fixed, reference, rhythm.metre.source
+    return positions, fixed, reference, metre.source
 
 
 def propose(ledger, board, number):

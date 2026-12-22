@@ -30,6 +30,7 @@ import threading
 import urllib.error
 import uuid
 from pathlib import Path
+from typing import Any
 
 LEDGER_ENV = "ORPHEUS_API_LEDGER"
 NOTE_SCHEMA = "external-job-note/0.1"
@@ -234,7 +235,7 @@ class Budget:
     def _rows(self):
         """この予算の行。使用量の分からない行には、同じモデルの過去の最大（1 回あたり）を当てる。"""
         fields = ("model", "calls", "state", "input", "output", "total", "seconds")
-        rows = [dict(zip(fields, r)) for r in self._db.execute(
+        rows: list[dict[str, Any]] = [dict(zip(fields, r, strict=True)) for r in self._db.execute(
             "SELECT model, calls, state, input_tokens, output_tokens, total_tokens, seconds FROM calls"
             " WHERE budget = ? AND state != 'refused' ORDER BY rowid", (self.name,))]
         peak: dict[str, dict[str, int]] = {}
@@ -256,7 +257,7 @@ class Budget:
         return {"budget": self.name, "calls": sum(r["calls"] for r in rows), "tokens": sum(r["total"] for r in rows),
                 "seconds": sum(r["seconds"] for r in rows),
                 "unmeasured_calls": sum(r["calls"] for r in rows if not r["measured"]),
-                "cost": None if not self.prices or None in costs else round(sum(costs), 9),
+                "cost": None if not self.prices or None in costs else round(sum(c for c in costs if c is not None), 9),
                 "currency": (self.prices or {}).get("currency"),
                 "unpriced_models": sorted({r["model"] for r, c in zip(rows, costs) if c is None}) if self.prices else []}
 

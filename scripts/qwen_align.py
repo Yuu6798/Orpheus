@@ -16,6 +16,7 @@ import unicodedata
 import wave
 from importlib.metadata import version
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lyric_match import THRESHOLD, match_rows, split_words  # noqa: E402
@@ -65,7 +66,7 @@ def word_lines(lyrics, rows, found, tokens, offset_s):
 
 def language_of(text, default="Japanese"):
     """字の種類だけで言語名を選ぶ。漢字だけの行は区別できないので既定に従う。"""
-    counts = {"Japanese": 0, "Korean": 0, "English": 0}
+    counts: dict[str, float] = {"Japanese": 0, "Korean": 0, "English": 0}
     for char in unicodedata.normalize("NFKC", text):
         if "\u3040" <= char <= "\u30ff":
             counts["Japanese"] += 1
@@ -113,7 +114,7 @@ def check_segments(segments, lyrics, duration_s):
         raise ValueError('--segments は [{"start_s": 0, "end_s": 60, "ids": ["…"]}, …] の配列にしてください')
     previous = 0.0
     for i, item in enumerate(segments, 1):
-        times = [item.get("start_s"), item.get("end_s")] if isinstance(item, dict) else [None, None]
+        times: list[Any] = [item.get("start_s"), item.get("end_s")] if isinstance(item, dict) else [None, None]
         if not all(type(t) in (int, float) and math.isfinite(t) for t in times) or not (
                 previous <= times[0] < times[1] <= duration_s + 1e-6) or not isinstance(item.get("ids"), list):
             raise ValueError(f"--segments の {i} 番目の範囲と ids を確認してください（重ならず、音源の中で昇順）")

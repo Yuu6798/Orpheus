@@ -15,5 +15,5 @@ def files(part: int, parts: int) -> list[str]:
 
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(newline="\n")  # Bash on Windows would keep a CR in every name.
-    print("\n".join(files(int(sys.argv[1]), int(sys.argv[2]))))
+    # Bytes: with text output, Bash on Windows would keep a CR in every name.
+    sys.stdout.buffer.write(("\n".join(files(int(sys.argv[1]), int(sys.argv[2]))) + "\n").encode())

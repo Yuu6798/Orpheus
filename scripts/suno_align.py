@@ -6,6 +6,7 @@ Suno の秒はモデルの推定なので、取り込んだ行は unreviewed の
 unknown・null にする。--strict なら 1 行でも違えば全行を unknown にする。
 """
 import argparse
+import io
 import json
 import math
 import re
@@ -262,7 +263,7 @@ def report(alignment, words, analysis):
 
 
 def main(argv=None):
-    if hasattr(sys.stderr, "reconfigure"):
+    if isinstance(sys.stderr, io.TextIOWrapper):
         sys.stderr.reconfigure(errors="backslashreplace")  # cp932 の端末でも歌詞の字で止まらない
     p = argparse.ArgumentParser(description="Suno の歌詞アラインメントを mv import-alignment の共通形式へ変換する")
     p.add_argument("--suno", required=True, help="Suno の歌詞アラインメント応答の JSON（status が complete のもの）")
