@@ -478,16 +478,21 @@ def run_one(
     sleep_fn: Callable[[float], None] = time.sleep,
     stop_event: threading.Event | None = None,
     save_result: Callable[[dict[str, Any]], None] | None = None,
+    recorded_inputs: list[tuple[str, str | None]] | None = None,
 ) -> dict[str, Any]:
     """1 本の動画生成を実行し、video-job-result/0.1 辞書を返す（既にある動画は見ない。照合は run_checked）。
 
     途中の控えがあれば、受け付け済みの依頼は続きから、受付不明の依頼は送らずに止まる。discard_note で控えを捨てて送る。
-    控えは、動画と結果（save_result。既定は <out>.result.json）を書き終えてから消す。"""
+    控えは、動画と結果（save_result。既定は <out>.result.json）を書き終えてから消す。
+    recorded_inputs（送る順の (名前, sha256)）を渡すと、読んだ画像が記録と違うときに送らず ValueError にする。"""
     payload, input_meta = build_payload(
         prompt=prompt, image_path=image_path, end_image_path=end_image_path, reference_paths=reference_paths, model=model,
         duration=duration, resolution=resolution, aspect_ratio=aspect_ratio, delivery=delivery, store=store,
         resize_1080p=resize_1080p, background=background,
     )
+    if recorded_inputs is not None:
+        for meta, (name, recorded) in zip(input_meta, recorded_inputs, strict=True):
+            gc.check_input_digest(name, meta["sha256"], recorded)
     record = request_record(payload, input_meta, resize_1080p)
     request_sha = ext.fingerprint(record)
     res: dict[str, Any] = {
@@ -695,9 +700,11 @@ def run_packet(request_path: Path, result_path: Path, out_dir: Path, **options) 
     if request.get("schema_version") != PACKET_REQUEST_SCHEMA:
         raise ValueError(f"{PACKET_REQUEST_SCHEMA} の束を指定してください")
     packet = request_path.parent.resolve()
-    files: dict[str, list[Path]] = {"start_frame": [], "end_frame": [], "reference": []}
+    items: dict[str, list[dict[str, Any]]] = {"start_frame": [], "end_frame": [], "reference": []}
     for item in request["inputs"]:
-        files[item["role"]].append((packet / item["file"]).resolve())
+        items[item["role"]].append(item)
+    used = [*items["start_frame"][:1], *items["end_frame"][:1], *items["reference"]]          # build_payload が並べる順
+    files = {role: [(packet / item["file"]).resolve() for item in rows] for role, rows in items.items()}
     settings = request.get("settings") or {}
 
     def save(res):
@@ -716,7 +723,8 @@ def run_packet(request_path: Path, result_path: Path, out_dir: Path, **options) 
         end_image_path=next(iter(files["end_frame"]), None), reference_paths=files["reference"],
         duration=_duration_text(settings["duration_s"]) if "duration_s" in settings else DEFAULT_DURATION, resolution=settings.get("resolution", DEFAULT_RESOLUTION),
         aspect_ratio=settings.get("aspect_ratio", DEFAULT_ASPECT_RATIO),
-        note_path=packet / "pending.json", raw_path=packet / "response_raw.json", save_result=save, **options)
+        note_path=packet / "pending.json", raw_path=packet / "response_raw.json", save_result=save,
+        recorded_inputs=[(item["file"], item.get("sha256")) for item in used], **options)
     if res["status"] == "dry_run":
         return res
     save(res)                      # 上限と受付不明で送らなかったときの理由もここで残す
