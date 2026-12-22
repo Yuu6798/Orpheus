@@ -101,6 +101,16 @@ def effective(brief, panel, key):
     return {**brief.get("stage", {}).get(key, {}), **override}
 
 
+def drawn(brief, shot):
+    """カットの見た目を決める設定。版や採用の比較に使う。欄が無いものと空の欄は同じ。"""
+    panel = next((p for p in brief["panels"] if p["id"] == shot["panel"]), {})
+    return {
+        "stage": effective(brief, panel, shot["asset"]) or None,
+        "effect": brief.get("effects", {}).get(shot["fx"]) or None,
+        "look": brief.get("look") or None,
+    }
+
+
 def dependencies(brief, panel, key, assets):
     if not isinstance(key, str) or key not in assets:
         return []
