@@ -1952,6 +1952,27 @@
     },
     {
       "ids": [
+        "model3d.mesh.remesh"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "Blender の標準の機能で面を作り直し、離れ・面数・島の数・閉じているかを報告する。",
+      "evidence": [
+        {
+          "path": "docs/model3d/mesh.md",
+          "section": "1 枚のメッシュを下ごしらえする（`mesh.split_parts`・`mesh.remesh`・`mesh.unwrap`）",
+          "summary": "2026-12-23、合成の人型を Blender 4.5.15 と 5.2.4 で包み直し、間引きと四角形も含めて離れを記録。"
+        }
+      ],
+      "limitations": [
+        "関節や目口に沿った面の流れは作らない。uv・部品・ウェイトは消える。"
+      ],
+      "promotion_criteria": [
+        "生成器の出した実キャラクターを作り直し、動かした絵で使えると確かめる。"
+      ]
+    },
+    {
+      "ids": [
         "model3d.mesh.smooth_normals"
       ],
       "maturity": "verified",
@@ -1993,6 +2014,27 @@
       "limitations": [],
       "promotion_criteria": [
         "stable への条件: 確認範囲を明記した上で、入出力・設定の互換方針、対応環境、変更時の移行方法を固定し、正式契約として承認する。"
+      ]
+    },
+    {
+      "ids": [
+        "model3d.mesh.split_parts"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "面のつながり（と、指定した距離のすき間）で部品に分け、名指しした点の近くの部品に名前を付ける。",
+      "evidence": [
+        {
+          "path": "docs/model3d/mesh.md",
+          "section": "1 枚のメッシュを下ごしらえする（`mesh.split_parts`・`mesh.remesh`・`mesh.unwrap`）",
+          "summary": "2026-12-23、合成の箱で、継ぎ目のすき間・小さい島・名前の取り合いを確認。"
+        }
+      ],
+      "limitations": [
+        "つながった 1 枚の中の、肌・服・目などは分けられない。"
+      ],
+      "promotion_criteria": [
+        "生成器の出した実キャラクターを分け、手で分けた部品と比べる。"
       ]
     },
     {
@@ -2065,6 +2107,27 @@
     },
     {
       "ids": [
+        "model3d.mesh.unwrap"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "Blender の Smart UV Project で uv を作り、島の数・使う割合・重なり・伸びを測る。",
+      "evidence": [
+        {
+          "path": "docs/model3d/mesh.md",
+          "section": "1 枚のメッシュを下ごしらえする（`mesh.split_parts`・`mesh.remesh`・`mesh.unwrap`）",
+          "summary": "2026-12-23、合成の人型で島 78・重なり 0・伸びは中央値の 1.05 倍以内。"
+        }
+      ],
+      "limitations": [
+        "継ぎ目は形だけで決まり、顔や柄を避けない。"
+      ],
+      "promotion_criteria": [
+        "実キャラクターに絵を写し、継ぎ目の見え方まで確かめる。"
+      ]
+    },
+    {
+      "ids": [
         "model3d.mesh.weld"
       ],
       "maturity": "verified",
@@ -2083,6 +2146,27 @@
       ],
       "promotion_criteria": [
         "stable への条件: 確認範囲を明記した上で、入出力・設定の互換方針、対応環境、変更時の移行方法を固定し、正式契約として承認する。"
+      ]
+    },
+    {
+      "ids": [
+        "model3d.model.auto_rig"
+      ],
+      "maturity": "experimental",
+      "reason": "合成素材での照合記録があり、実素材での確認は未実施。",
+      "scope": "関節の目印（または腕を広げて立った形からの見積もり）で骨を置き、Blender の自動のウェイトを付ける。",
+      "evidence": [
+        {
+          "path": "docs/model3d/character.md",
+          "section": "骨を入れる（`model.auto_rig`）",
+          "summary": "2026-12-23、合成の人型 2 体で関節の見積もりは 50 mm 以内、近い骨がいちばん重い頂点は包み直した形で 99.9 % 以上。"
+        }
+      ],
+      "limitations": [
+        "見積もりは髪・厚い服・裾を体と区別しない。指・目・揺れものの骨は作らない。"
+      ],
+      "promotion_criteria": [
+        "実キャラクターで骨を入れ、曲げた姿勢を見て直した所を記録する。"
       ]
     },
     {

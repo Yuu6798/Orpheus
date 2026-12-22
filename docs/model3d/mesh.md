@@ -14,6 +14,9 @@
 | `mesh.transfer_parts` | source, target → labels [, mesh, report] | 移し先の面ごとに、重心がいちばん近い移し元の面の部品を付ける（[部位のラベルを移す](#部位のラベルを移す)）。移し元は部品ごとの npz か parts のあるメッシュ、移し先は 1 つのメッシュの npz（`co`・`faces`）かメッシュ。labels は `names` と面ごとの番号の npz。`max_distance` より遠い面は付けずに要確認。最近傍は numpy だけで探す |
 | `mesh.correspond` | source, target → map [, report] | 面の割り方や形が違う 2 つのメッシュの対応（`model3d-correspondence/0.1`）を、役割（部品の組）と目印で絞って作る（[別の形のメッシュへ移す](#別の形のメッシュへ移すmeshcorrespondmeshtransfer)） |
 | `mesh.transfer` | map, donor, receiver [, rig, shape] → rig / mesh / shape [, report] | その対応で、ウェイト・UV・形の動き（表情や補正の形）を receiver へ移す。値の届かない頂点は決めずに要確認 |
+| `mesh.split_parts` | mesh → mesh [, report] | 面のつながりごとの部品（`parts`）に分け、名指しした点の近くの部品に名前を付ける（[1 枚のメッシュを下ごしらえする](#1-枚のメッシュを下ごしらえするmeshsplit_partsmeshremeshmeshunwrap)） |
+| `mesh.remesh` | mesh → mesh [, report] | 面を作り直す: 升目で包み直す・間引く・四角形にする。元の面からの離れを測る（Blender） |
+| `mesh.unwrap` | mesh [, rig] → mesh [, rig, mapping, report] | uv を作り、継ぎ目で分かれた頂点へウェイトも移す（Blender の Smart UV Project） |
 | `mesh.extrude_profile` | profile（`{"points": [[x, y], …]}`）→ mesh | 厳密に凸で反時計回りの断面を `height` だけ押し出す。`twist_deg` か `twist_rad`、`steps`、`offset`。高さが負なら先に断面の有向辺を反転する。ねじり 0 なら 1 段。[独立照合の条件](verification.md#実素材による独立照合の確認2026-11-27)を参照。 |
 | `mesh.weld` | mesh [, rig] → mesh [, mapping, rig] | `distance` 以内の頂点を結合（`selection` か工程の `select`・`center: mean|first`）。退化面と包含面を除く（結合に関わった面と隣接面のみ）。uv・頂点色・法線（`x_normals`。長さは 1 に戻す）も同じ規則でまとめる。mapping は旧→新頂点番号、旧→新面番号（`face_old_to_new`。消えた面は -1）、双方の topology と部品の名前（`source_name`・`target_name`）。rig は入出力を対で指定し、同じ mean / first 規則でウェイトを移す |
 | `mesh.transform` | mesh → mesh | `to_units`（m / cm / mm の換算）→ `to_axes`（`{"up", "forward"}` の約束の換算）→ `scale` → `rotate_z_deg` → `translate`。頂点の法線（`x_normals`）も同じ向きへ回す。[面領域の指定](guide.md#面領域部位分けの無いメッシュの役割)、[実行計画](guide.md#実行前に工程を確認するmodel3d-plan)を参照。 |
@@ -234,3 +237,41 @@ rig のない結合も従来どおり使えるが、メッシュとリグの整�
 - 最近傍は、使える面と距離の上限を付けた 900 点 × 700 三角形で、総当たりと番号まで同じ。1 万頂点と 3.8 万三角形で約 3 秒。
 - 24 × 40 に割った筒から 17 × 23 に割った筒へ移したウェイトの差は 0.06 未満。70° 回して 1.7 倍にした写しは、目印 4 組で 1e-9 以内に重なり、こぶの動きも同じ向きと大きさで移った。
 - 体に食い込むほど近い袖でも、役割の外の面は選ばなかった。2 mm 離れた裏地では、位置が裏地に近くても外を向いた面を選び、まぎらわしいと報告した。
+
+## 1 枚のメッシュを下ごしらえする（`mesh.split_parts`・`mesh.remesh`・`mesh.unwrap`）
+
+生成器の出すメッシュは、部品分け・uv・骨が無く、穴や重なりがあることが多い。塗って動かせる形にするまでの、機械的にできる所。
+
+```json
+{"id": "shell", "operation": "mesh.remesh", "inputs": {"mesh": "$inputs.body"}, "parameters": {"method": "voxel", "voxel": 0.008}, "outputs": {"mesh": "shell.json", "report": "shell_report.json"}},
+{"id": "quads", "operation": "mesh.remesh", "inputs": {"mesh": "$steps.shell.mesh"}, "parameters": {"method": "quads", "target_faces": 12000}, "outputs": {"mesh": "quads.json", "report": "quads_report.json"}},
+{"id": "uv", "operation": "mesh.unwrap", "inputs": {"mesh": "$steps.quads.mesh"}, "parameters": {"margin": 0.004}, "outputs": {"mesh": "body.json", "report": "uv.json"}},
+{"id": "rig", "operation": "model.auto_rig", "inputs": {"mesh": "$steps.uv.mesh"}, "parameters": {"estimate": true}, "outputs": {"rig": "rig.json", "blend": "body.blend", "report": "rig_report.json"}}
+```
+
+**`mesh.split_parts`**（Blender 不要）: 面がつながっている所ごとに `parts` を作る（元の `parts` は置き換え、名前を報告に残す）。
+- `join_distance`: これ以内に離れた頂点は、つながっているとみなす（uv の継ぎ目で分かれた頂点など。頂点は動かさない）。`min_faces` より小さい島は `island_small` にまとめる。
+- `names`: `[{"name": "髪", "at": [x, y, z]}]` で、その点にいちばん近い部品に名前を付ける。2 つの名前が同じ部品を指せば止める。残りは、面の多い順に `island_000` から。
+- **つながった 1 枚の中は分けられない**（肌と服、目と顔など）。その場合は、部品に分けて出す生成器の結果から `mesh.transfer_parts` でラベルを写す。
+
+**`mesh.remesh`**（Blender の標準の機能）: `method` は次の 3 つ。どれも uv・部品・ウェイトは消えるので、要るものは `mesh.correspond` と `mesh.transfer` で移す。
+
+| method | 値 | 結果 |
+|---|---|---|
+| `voxel` | `voxel`: 升目の大きさ | 外側を包み直した、閉じた面。升目より細い所は消え、升目より近い部品はくっつく（島の数が減れば要確認） |
+| `decimate` | `ratio`: 残す割合 | 平らな所から三角形を減らす |
+| `quads` | `target_faces`: およその枚数 | QuadriFlow の四角形。閉じたメッシュだけ（先に `voxel`）。枚数はちょうどにはならない |
+
+- 報告に、元の面からの離れ（新しい頂点 → 元の面、元の頂点 → 新しい面。最大と 95 百分位、最大 4,000 点）・面と島の数・閉じているか・体積。
+- 関節の曲がりや目と口に沿った面の流れは作らない（人が作り直すリトポの代わりにはならない）。
+
+**`mesh.unwrap`**（Blender の Smart UV Project）: `angle_deg`（既定 66）より向きの変わる所で切り、重ならないように並べる。
+- 継ぎ目の頂点は分かれる。面の順番と `parts` は変わらない。`rig` を渡すと、分かれた頂点にも同じウェイトを付けて出す。`mapping` は新しい頂点 → 元の頂点の番号。
+- 報告に、島の数・絵を使う割合・重なり・伸び（`check.uv_stretch` と同じ値）を書き、重なりが 0.2 % を超えるか絵の外に出れば要確認。
+- 継ぎ目は形だけで決まり、顔や柄を避けない。
+
+**確かめたこと**（2026-12-23、合成の素材だけ）: 筒と球 16 個の人型（高さ 1.7 m）を、
+- 0.012 m の升目で包み直すと、閉じた 1 枚（1 万 5,074 面）になり、新しい頂点の離れは最大 6.6 mm。Blender 4.5.15 と 5.2.4 で同じ結果。
+- それを 2 割の指定で間引くと 1.3 mm 以内、およそ 3,000 枚の指定の四角形で 2,628 枚・8.3 mm 以内（手足の先など、元の頂点の側から測ると最大 21 mm）。
+- uv は島 78・使う割合 49 %・重なり 0・伸びは中央値の 1.05 倍以内。
+生成器の出した実際のメッシュでは、まだ確かめていない。

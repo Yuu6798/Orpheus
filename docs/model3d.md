@@ -121,10 +121,10 @@ uv run model3d ops render.stage
 | 分冊 | 操作名・手順 |
 |---|---|
 | [レシピの準備と実行](model3d/guide.md) | `blender.run_script`、`external.run`、`model3d.plan`、`model3d.run`、`workflow.character_3d` |
-| [メッシュと部品](model3d/mesh.md) | `check.continuity`、`check.penetration`、`check.structure`、`check.uv_stretch`、`collision.push_out`、`mesh.correspond`、`mesh.export_obj`、`mesh.extract_region`、`mesh.extrude_profile`、`mesh.fill_holes`、`mesh.import`、`mesh.import_parts`、`mesh.list_parts`、`mesh.smooth_normals`、`mesh.smooth_part_normals`、`mesh.transfer`、`mesh.transfer_parts`、`mesh.transform`、`mesh.weld` |
+| [メッシュと部品](model3d/mesh.md) | `check.continuity`、`check.penetration`、`check.structure`、`check.uv_stretch`、`collision.push_out`、`mesh.correspond`、`mesh.export_obj`、`mesh.extract_region`、`mesh.extrude_profile`、`mesh.fill_holes`、`mesh.import`、`mesh.import_parts`、`mesh.list_parts`、`mesh.remesh`、`mesh.smooth_normals`、`mesh.smooth_part_normals`、`mesh.split_parts`、`mesh.transfer`、`mesh.transfer_parts`、`mesh.transform`、`mesh.unwrap`、`mesh.weld` |
 | [テクスチャと投影](model3d/textures.md) | `texture.apply_to_blend`、`texture.draw_mask`、`texture.extract_glb`、`texture.project_reference`、`texture.project_views`、`texture.render_view`、`texture.view_parts` |
 | [初期モデルと外部ツール](model3d/setup.md) | `generate.initial_model`、`generate.inspect_initial_model`、`generate.prepare_reference`、`model.export_glb`、`scene.gather` |
-| [キャラクターの組み立て](model3d/character.md) | `check.assembly`、`check.body_image`、`check.candidate`、`check.face_image`、`check.illustration`、`check.three_view`、`model.neck_junction`、`texture.face_length`、`vrm.color_factor`、`vrm.materials_mtoon`、`vrm.mtoon_params` |
+| [キャラクターの組み立て](model3d/character.md) | `check.assembly`、`check.body_image`、`check.candidate`、`check.face_image`、`check.illustration`、`check.three_view`、`model.auto_rig`、`model.neck_junction`、`texture.face_length`、`vrm.color_factor`、`vrm.materials_mtoon`、`vrm.mtoon_params` |
 | [VRM の動作と出力](model3d/vrm.md) | `check.vrm`、`check.vrm_roll`、`vrm.apply_motion`、`vrm.bake_springs`、`vrm.drape_sleeves`、`vrm.export`、`vrm.expressions`、`vrm.hair_colliders`、`vrm.motion_rig` |
 | [衣装の動き](model3d/cloth.md) | `check.jitter`、`cloth.skirt_proxy`、`cloth.smooth`、`render.part_colors`、`texture.cylinder_map` |
 | [体形と関節](model3d/shape.md) | `check.arm_pinch`、`check.body_size`、`check.twist`、`model.body_shape`、`model.twist_bones`、`motion.bake_roll` |
