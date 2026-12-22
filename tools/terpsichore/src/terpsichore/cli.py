@@ -8,7 +8,7 @@ import zipfile
 from fractions import Fraction
 from pathlib import Path
 
-from . import __version__
+from . import __version__, rig
 from .blender import bake
 from .clock import beat_times
 from .comparison import match_job, verify_match
@@ -71,6 +71,29 @@ def parser():
     blender.add_argument("take", type=Path)
     blender.add_argument("directory", type=Path)
     blender.add_argument("--executable", type=Path, required=True, help="Blender 5.2 の実行ファイル")
+    armature = sub.add_parser("rig", help="VRM など既存の骨格を移植先にし、動きを複製した .blend に書き戻す")
+    steps = armature.add_subparsers(dest="step", required=True)
+    probe = steps.add_parser("probe", help="骨の対応表と、移植に使う bind.npz を作る")
+    probe.add_argument("blend", type=Path)
+    probe.add_argument("directory", type=Path)
+    probe.add_argument("--map", type=Path, help="手で直した対応表。省略時は骨の名前から推測する")
+    put = steps.add_parser("apply", help="移植した動きを骨格の複製に書き、保存後に全コマを読み戻す")
+    put.add_argument("take", type=Path)
+    put.add_argument("blend", type=Path)
+    put.add_argument("directory", type=Path)
+    put.add_argument("--map", type=Path, required=True, help="rig probe が書いた map.json")
+    put.add_argument("--distal", type=float, default=0.0, help="指先の節が第 2 節の曲げに加える割合（0〜1）")
+    put.add_argument("--mute-constraints", action="store_true", help="対応する骨のコンストレイントを止める")
+    skin = steps.add_parser("surfaces", help="書き戻した骨格から、衣装の検査に渡す腕と衣装の面を全コマで取り出す")
+    skin.add_argument("take", type=Path)
+    skin.add_argument("applied", type=Path, help="rig apply の出力先")
+    skin.add_argument("clip", type=Path, help="同じ動きから描いた MP4")
+    skin.add_argument("parts", type=Path, help="arm_L・arm_R・cloth_* のメッシュと骨を書いた JSON")
+    skin.add_argument("directory", type=Path)
+    for step in (probe, put):
+        step.add_argument("--armature", help="骨格が複数あるときの名前")
+    for step in (probe, put, skin):
+        step.add_argument("--executable", type=Path, required=True, help="Blender の実行ファイル")
     connection = sub.add_parser("recipe", help="model3d が別プロセスで呼ぶ工程表を作る")
     connection.add_argument("job", type=Path)
     connection.add_argument("output", type=Path)
@@ -122,6 +145,15 @@ def execute(a):
         return match_job(a.job, directory, movie=a.movie, edits=a.edits)
     if a.cmd == "observe":
         return observe(a.job, directory, keep_cache=a.keep_cache)
+    if a.cmd == "rig" and a.step == "probe":
+        return rig.probe(a.blend, directory, a.executable, armature=a.armature, joint_map=a.map)
+    if a.cmd == "rig" and a.step == "surfaces":
+        return rig.surfaces(a.take, a.applied, a.clip, a.parts, directory, a.executable)
+    if a.cmd == "rig":
+        return rig.apply(
+            a.take, a.blend, a.map, directory, a.executable,
+            armature=a.armature, distal=a.distal, mute_constraints=a.mute_constraints,
+        )  # fmt: skip
     if a.cmd == "blender":
         return bake(a.take, directory, a.executable)
     if a.cmd == "freeze":
