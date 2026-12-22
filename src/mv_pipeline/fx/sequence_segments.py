@@ -8,6 +8,7 @@ hooks は timeline の全体と前後のショットを読めるので、hooks �
 from ..io import PipelineError
 from . import sequence_cues, timeline
 from .segments import key_of, split
+from .sequence_effects import echo_times
 from .sequence_plan import plan_frame
 from .sequence_spec import _overlap_tail
 
@@ -70,7 +71,7 @@ def plan(tl, shots, start, n_frames, common):
     hooked = common.get("hooks") is not None
     keys = []
     for first, last in chunks:
-        seen = sorted({index for t in times[first:last] for index, _, _ in plan_frame(data, t)[0]})
+        seen = sorted({index for t in times[first:last] for moment in (t, *echo_times(data, t)) for index, _, _ in plan_frame(data, moment)[0]})
         view = {k: v for k, v in data.items() if k not in UNSEEN}
         if hooked:
             view = dict(data)

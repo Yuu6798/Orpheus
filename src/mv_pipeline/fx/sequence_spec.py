@@ -12,13 +12,14 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..io import PipelineError, read_json_file, safe_path, sha256, spec_error, spec_version
-from . import grading
+from . import grading, spec_extras
 from . import spec as fxspec
 
 if TYPE_CHECKING:
     from .sequence_audio import AudioFeatures
 
-SCHEMA_VERSION = "fx-timeline/0.2"
+SCHEMA_VERSION = "fx-timeline/0.3"
+SCHEMA_V02 = "fx-timeline/0.2"         # 0.3 の新しい項目（docs/fx.md の「fx-timeline/0.3 で足した項目」）を使わない timeline。そのまま読めて同じ絵になる
 
 
 SCHEMA_V01 = "fx-timeline/0.1"         # 0.2 の新しい項目（つなぎの burn）を使わない timeline。そのまま読めて同じ絵になる
@@ -28,6 +29,7 @@ RECORD_SCHEMA = "dance-timeline/0.1"   # 0.2 は dance の描画の記録（fram
 
 
 _SCHEMAS = {SCHEMA_VERSION: Path(__file__).with_name("fx_timeline.schema.json"),
+            SCHEMA_V02: Path(__file__).with_name("fx_timeline_0_2.schema.json"),
             SCHEMA_V01: Path(__file__).with_name("fx_timeline_0_1.schema.json")}
 
 
@@ -60,11 +62,15 @@ def ease(x):
 
 
 def schema(version=SCHEMA_VERSION):
-    """JSON Schema（version は fx-timeline/0.2 か 0.1）。look は fx-shot と同じ定義を使う。"""
+    """JSON Schema（version は fx-timeline/0.3・0.2・0.1）。look は fx-shot と同じ定義を使う。"""
     data = json.loads(_SCHEMAS[version].read_text(encoding="utf-8"))
     look = fxspec.look_schema()
     data["properties"]["look"] = look["look"]
     data["$defs"].update(look["defs"])
+    if version == SCHEMA_VERSION:
+        from . import mixdown
+        data["$defs"].update({**fxspec.shared_defs(("emitter", "bloom", "echo", "interpolate", "ease", "vec2", "keyed_value")),
+                              "look": look["look"], **mixdown.schema()["$defs"]})
     return data
 
 
@@ -105,12 +111,14 @@ def _check_kinds(raw):
 
 
 def _check_version(raw):
-    """版ごとのつなぎの取り違えを、スキーマの oneOf より分かる文で止める（0.1 の timeline に 0.2 の burn）。"""
+    """audio と mix の両方や、版ごとのつなぎの取り違えを、スキーマの oneOf より分かる文で止める（0.1 の timeline に 0.2 の burn）。"""
+    if raw.get("audio") is not None and raw.get("mix") is not None:
+        raise PipelineError("fx timeline: audio と mix はどちらか一方にしてください（mix の tracks に audio の path を入れられます）")
     shots = raw.get("shots")
     for index, shot in enumerate(shots if isinstance(shots, list) else []):
         transition = shot.get("transition_in") if isinstance(shot, dict) else None
         if raw["schema_version"] == SCHEMA_V01 and isinstance(transition, dict) and transition.get("type") == "burn":
-            raise PipelineError(f"fx timeline: shots[{index}] の burn（焼け抜け）は {SCHEMA_VERSION} のつなぎです。{SCHEMA_V01} の timeline には"
+            raise PipelineError(f"fx timeline: shots[{index}] の burn（焼け抜け）は {SCHEMA_V02} からのつなぎです。{SCHEMA_V01} の timeline には"
                                 f"書けません（schema_version を {SCHEMA_VERSION!r} にしてください。ほかの項目はそのまま読めます）")
 
 
@@ -156,18 +164,25 @@ def parse_timeline(raw, base_dir, path=None, digest=""):
                     raise PipelineError(f"fx timeline: shots[{index}].faces[{number}].box は [x0, y0, x1, y1] で x0 < x1、y0 < y1 にしてください")
             shots.append({"kind": "video", "video": video, "camera": _camera(shot.get("camera"), index), "faces": faces, "offset_s": 0.0,
                           **common})
+            if shot.get("look") is not None:
+                shots[-1]["look"] = fxspec.normalize_look(shot["look"])
+                grading.pin(shots[-1]["look"], lambda rel: safe_path(base_dir, rel))
     for index, shot in enumerate(shots):
         shot["end"] = shots[index + 1]["start"] if index + 1 < len(shots) else duration
     specs = tuple(_without_audio(fxspec.load_spec(safe_path(base_dir, shot["spec"]))) if shot["kind"] == "spec" else None for shot in shots)
     look = None if raw.get("look") is None else fxspec.normalize_look(raw["look"])
     grading.pin(look, lambda rel: safe_path(base_dir, rel))
-    data = {"schema_version": SCHEMA_VERSION,
-            "output": {"width": int(out["width"]), "height": int(out["height"]), "fps": fps, "crf": int(out.get("crf", 18))},
+    data: dict = {"schema_version": SCHEMA_VERSION,
+            "output": {"width": int(out["width"]), "height": int(out["height"]), "fps": fps, "crf": int(out.get("crf", 18)),
+                       **{k: out[k] for k in ("format", "encoder", "color") if k in out}},
             "duration_s": duration, "beats": None if grid is None else {"path": grid.path, **grid.record()},
             "audio": None if "audio" not in raw else {"path": raw["audio"]["path"], "offset_s": float(raw["audio"].get("offset_s", 0.0))},
             "look": look, "pulse": _pulse(raw.get("pulse"), grid, fps), "shots": shots,
+            **_additions(raw, shots, duration),
             **({"x_inspect_stills": copy.deepcopy(raw["x_inspect_stills"])} if "x_inspect_stills" in raw else {})}
     warnings = _validate(data, specs) + fxspec.look_warnings(look)
+    for index, shot in enumerate(shots):
+        warnings += [f"shots[{index}]: {w}" for w in fxspec.look_warnings(shot.get("look"))]
     warnings.extend(_xfade_warnings(data, base_dir))
     if raw.get("cues"):
         from . import sequence_cues
@@ -179,6 +194,8 @@ def parse_timeline(raw, base_dir, path=None, digest=""):
         from . import sequence_audio
         features = sequence_audio.load(raw["features"], base_dir, data["audio"], duration)
         data["features"] = features.record
+    elif any(e["drive"] and e["drive"]["audio"] for e in data.get("effects", {}).get("emitters", [])):
+        raise PipelineError("fx timeline: effects.emitters の drive.audio には features が必要です")
     return Timeline(data=data, base_dir=base_dir, path=path, sha256=digest, warnings=tuple(warnings), specs=specs,
                     source_schema=version, features=features)
 
@@ -218,8 +235,52 @@ def _transition(raw):
     return {"type": "cut"}
 
 
+def _additions(raw, shots, duration):
+    """0.3 で足した項目（書いてあるときだけ正規形に残す）。"""
+    from . import mixdown
+    out = {}
+    if raw.get("compositing", "display") != "display":
+        out["compositing"] = raw["compositing"]
+    if raw.get("precision", "8bit") != "8bit":
+        out["precision"] = raw["precision"]
+    if raw.get("effects"):
+        effects = spec_extras.effects(raw["effects"])
+        if raw["effects"].get("emitters"):
+            effects["emitters"] = [spec_extras.emitter(e) for e in raw["effects"]["emitters"]]
+            names = [e["id"] for e in effects["emitters"]]
+            if len(set(names)) != len(names):
+                raise PipelineError(f"fx timeline: effects.emitters の id が重複しています: {sorted(names)}")
+        if effects:
+            out["effects"] = effects
+    if raw.get("mix"):
+        out["mix"] = mixdown.normalize({**raw["mix"], "tracks": [_shot_track(t, shots) if "shot" in t else t for t in raw["mix"]["tracks"]]})
+        late = [t["id"] for t in out["mix"]["tracks"] if t["start_s"] >= duration]
+        if late:
+            raise PipelineError(f"fx timeline: mix のトラック {late} の start_s が終わり {duration:g} 秒より後です")
+    return out
+
+
+def _shot_track(track, shots):
+    """mix の {"shot": 番号} を、その動画のショットの音（path・start_s・offset_s・duration_s）に直す。"""
+    index, name = track["shot"], track["id"]
+    if index >= len(shots) or shots[index]["kind"] != "video":
+        raise PipelineError(f"fx timeline: mix のトラック {name!r} の shot {index} は動画のショットではありません")
+    shot, video = shots[index], shots[index]["video"]
+    if video["speed"] != 1 or video["loop"] is not None or video["fps"] is not None:
+        raise PipelineError(f"fx timeline: mix のトラック {name!r} の shot {index} は speed・loop・fps を変えているため、音を合わせられません"
+                            "（path で別のトラックにしてください）")
+    clash = sorted({"start_s", "offset_s", "duration_s", "loop"} & set(track))
+    if clash:
+        raise PipelineError(f"fx timeline: mix のトラック {name!r} の {clash} は shot から決まるので書けません")
+    tail = _overlap_tail(shots, index)[0]                    # 次の xfade・burn の間も鳴らす
+    return {**{k: v for k, v in track.items() if k != "shot"}, "path": video["path"], "start_s": shot["start"], "offset_s": video["offset_s"],
+            "duration_s": shot["end"] - shot["start"] + tail}
+
+
 def _video(raw, index):
     loop = raw.get("loop")
+    if raw.get("timing") == "timestamps" and (loop is not None or "fps" in raw):
+        raise PipelineError(f"fx timeline: shots[{index}].video の timing: timestamps は loop・fps とは使えません")
     if loop is not None:
         if "offset_s" in raw:
             raise PipelineError(f"fx timeline: shots[{index}].video の loop と offset_s は一緒に使えません（ループの中の位置は loop.start_s）")
@@ -235,7 +296,9 @@ def _video(raw, index):
         loop = {"frames": [first, last], "crossfade_frames": crossfade,
                 **{key: float(loop.get(key, LOOP[key])) for key in ("start_s", "mix", "mix_speed", "mix_offset_s")}}
     return {"path": raw["path"], "fps": None if raw.get("fps") is None else float(raw["fps"]), "speed": float(raw.get("speed", 1.0)),
-            "offset_s": float(raw.get("offset_s", 0.0)), "loop": loop}
+            "offset_s": float(raw.get("offset_s", 0.0)), "loop": loop,
+            **({"interpolate": raw["interpolate"]} if raw.get("interpolate", "blend") != "blend" else {}),
+            **({"timing": raw["timing"]} if raw.get("timing", "frames") != "frames" else {})}
 
 
 def _camera(raw, index):
@@ -246,7 +309,8 @@ def _camera(raw, index):
         raise PipelineError(f"fx timeline: shots[{index}].camera.keys の t は厳密な昇順にしてください: {times}")
     punch = raw.get("punch")
     return {"keys": keys, "parallax_px": 0.0, "parallax_dir": [1.0, 0.0], "frame": raw.get("frame", "cover"), "clamp": bool(raw.get("clamp", False)),
-            "punch": None if punch is None else {"amount": float(punch["amount"]), "duration_s": float(punch["duration_s"])}}
+            "punch": None if punch is None else {"amount": float(punch["amount"]), "duration_s": float(punch["duration_s"])},
+            **({"curve": raw["curve"]} if raw.get("curve", "ease") != "ease" else {}), **spec_extras.camera(raw)}
 
 
 def _pulse(raw, grid, fps):

@@ -205,7 +205,7 @@ def _fx_parser(commands):
     camera3d.add_argument("--height-m", type=float, default=1.0, help="reference camera height in metres (default: 1)")
     camera3d.add_argument("--motion-fps", type=float, help="motion rate (default: timeline fps)")
     camera3d.add_argument("--frame0", type=float, default=1.0, help="first motion frame (default: 1)")
-    new = steps.add_parser("new", help="write an fx-timeline/0.2 from shot specs (for example mv fx quick's shot.json) and their "
+    new = steps.add_parser("new", help="write an fx-timeline/0.3 from shot specs (for example mv fx quick's shot.json) and their "
                                        "start seconds. Does not render")
     new.add_argument("specs", type=Path, nargs="+", help="shot specs in order; they must sit inside the timeline's folder")
     new.add_argument("--starts", required=True, help="start second of each shot, comma-separated; the first is 0")

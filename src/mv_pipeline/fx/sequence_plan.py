@@ -72,15 +72,21 @@ def _loop_once(t, loop, speed, fps):
     return [(a + p, 1.0)]
 
 
-def blend(layers, dim, flash, burn=None):
+def blend(layers, dim, flash, burn=None, compositing="display"):
     """plan_frame の重みで、ショットの画（表示の値 0..255）をつなぐ。layers は [(画, 重み)]。float32 を返す（まだ切らない）。
-    burn は焼け抜けの間だけ渡す (burn の設定, 進み p, 画と同じ大きさの場)。あれば 2 つの画を、重みでなく焼け抜けの式で混ぜる。"""
+    burn は焼け抜けの間だけ渡す (burn の設定, 進み p, 画と同じ大きさの場)。あれば 2 つの画を、重みでなく焼け抜けの式で混ぜる。
+    compositing: "linear" なら xfade の重ねだけを線形で計算する（fx-timeline/0.3）。"""
     if len(layers) == 2 and burn is not None:
         from . import burn as fxburn
         image = fxburn.composite(layers[0][0], layers[1][0], burn[2], burn[1], burn[0])
     elif len(layers) == 2:
         (before, weight_before), (now, weight_now) = layers
-        image = before.astype(np.float32) * weight_before + now.astype(np.float32) * weight_now
+        if compositing == "linear":
+            from .color import from_srgb_float, to_srgb_float
+            light = [from_srgb_float(x.astype(np.float32) / np.float32(255)) * np.float32(w) for x, w in layers]
+            image = to_srgb_float(light[0] + light[1]) * np.float32(255)
+        else:
+            image = before.astype(np.float32) * weight_before + now.astype(np.float32) * weight_now
     else:
         image = layers[0][0].astype(np.float32)
     if dim != 1.0:
@@ -91,11 +97,13 @@ def blend(layers, dim, flash, burn=None):
     return image
 
 
-def finish(image, look=None, t=0.0, deep=False):
+def finish(image, look=None, t=0.0, deep=False, rounded=False):
     """つないだ画に timeline の look（fx の look.Look か None）を掛け、0〜255 に切って切り捨てた uint8 にする。
-    deep なら切り捨てずに 16 bit（uint16。255 が 65535）へ四捨五入する。"""
+    deep なら切り捨てずに 16 bit（uint16。255 が 65535）へ四捨五入する。rounded なら切り捨ての代わりに四捨五入する（precision: float）。"""
     if deep:
         return to16(np.clip(image, 0, 255) if look is None else _look_float(look, image, t))
+    if rounded:
+        return ((np.clip(image, 0, 255) if look is None else _look_float(look, image, t)) + np.float32(0.5)).astype(np.uint8)
     if look is None:
         return np.clip(image, 0, 255).astype(np.uint8)
     from . import look as fxlook

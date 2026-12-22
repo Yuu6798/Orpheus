@@ -1,4 +1,4 @@
-"""複数のショットの spec と始まりの秒から fx-timeline/0.2 を書く（`mv fx timeline new`）。描かない。cv2 は読まない。
+"""複数のショットの spec と始まりの秒から fx-timeline/0.3 を書く（`mv fx timeline new`）。描かない。cv2 は読まない。
 
     mv fx timeline new shots/01/shot.json shots/02/shot.json shots/03/shot.json --starts 0,3.2,6.5 --duration 9.6 \
         --out timeline.json [--size 1080x1920] [--fps 30] [--crf 10] [--first black:0.5] [--transition xfade:0.3] [--audio song.wav]

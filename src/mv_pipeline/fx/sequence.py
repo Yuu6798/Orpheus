@@ -1,4 +1,4 @@
-"""fx-timeline/0.2: 複数のショットを時刻順に並べ、つなぎで 1 本の動画にする（実験的。docs/fx.md）。
+"""fx-timeline/0.3（0.2・0.1 も読む）: 複数のショットを時刻順に並べ、つなぎで 1 本の動画にする（実験的。docs/fx.md）。
 
 0.2 は 0.1 につなぎの焼け抜け（burn）を足した版。0.1 の timeline は 0.1 の schema（fx_timeline_0_1.schema.json）で検証して
 そのまま読む（正規形は 0.2 と同じ形で、絵は同じ）。0.1 の timeline に burn を書くと拒否する。
@@ -78,6 +78,7 @@ from .sequence_spec import (  # noqa: F401  # （以前の名前。sequence_spec
     PULSE_DECAY,
     RECORD_SCHEMA,
     SCHEMA_V01,
+    SCHEMA_V02,
     SCHEMA_VERSION,
     Timeline,
     _camera,

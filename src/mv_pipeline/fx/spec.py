@@ -405,6 +405,12 @@ def _grade_key(key):
             "con": _f(key.get("con", 0.0)), **_ext(key)}
 
 
+def shared_defs(names):
+    """fx-shot の $defs のうち names と、そこから参照するもの（fx-timeline が同じ定義を使う）。"""
+    defs = schema()["$defs"]
+    return {name: defs[name] for name in _references({"any": [{"$ref": f"#/$defs/{name}"} for name in names]}, defs)}
+
+
 def look_schema():
     """look の JSON Schema。{"look": プロパティの定義, "defs": その $defs}。dance も同じスキーマを使う。"""
     data = schema()

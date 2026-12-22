@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from ..io import PipelineError, sha256
-from . import sequence_cues
+from . import sequence_audio, sequence_cues, sequence_effects
 from . import spec as fxspec
 from . import timeline as fxtimeline
 from .clipread import KEEP_FRAMES, VideoFrames
@@ -39,6 +39,7 @@ class VideoShot:
 
     def __init__(self, timeline, index, size):
         from . import camera
+        from . import look as fxlook
         from .assets import CROP_WARN_FRACTION, plate_geometry
 
         shot = timeline.data["shots"][index]
@@ -46,6 +47,7 @@ class VideoShot:
         keep = KEEP_FRAMES if loop is None else max(KEEP_FRAMES, loop["frames"][1] - loop["frames"][0] + 2)
         self.frames = VideoFrames(timeline.resolve(video["path"]), keep)
         self.video, self.size = video, size
+        self.look = None if shot.get("look") is None else fxlook.prepare(shot["look"], size, timeline.data["output"]["fps"], timeline.resolve)
         self.fps = video["fps"] or self.frames.fps
         width, height = self.frames.width, self.frames.height
         length = shot["end"] - shot["start"]
@@ -69,23 +71,31 @@ class VideoShot:
             raise PipelineError(f"fx timeline: shots[{index}].video.loop の終わり {loop['frames'][1]} が、動画の最後のコマ {last} を越えています")
         if loop is None:
             end = (video["offset_s"] + (length + tail) * video["speed"]) * self.fps
+            if video.get("timing") == "timestamps":
+                end *= self.frames.count / max(self.frames.seconds() * self.fps, 1e-9)
             # end は描画範囲に含まない。等尺なら最後のコマ番号 + 1 で、素材不足ではない。
             if end > self.frames.count + 1e-6:
                 held = (last / self.fps - video["offset_s"]) / video["speed"]
                 self.warnings.append(f"動画の最後のコマ {last} を越えて描くため、ショットの {max(held, 0.0):.2f} 秒から後は最後のコマのままです"
                                      + (f"（次のショットの {kind} の間も描く分を含む）" if tail else ""))
+        if video.get("timing") != "timestamps" and not self.frames.steady():
+            self.warnings.append("動画のコマの間隔が一定でない（可変フレームレート）ため、コマの番号 ÷ fps で引くと時刻がずれます"
+                                 "（video.timing を timestamps にするか、mv fx clips の normalize_bt709 で一定の fps に揃えてください）")
         bounds = self.path.out_of_bounds()
         if bounds:
             self.warnings.append(bounds)
 
     def source_frame(self, local_t):
         """カメラの前の動画の 1 コマ（uint8 RGB、動画の大きさ）。"""
+        mode = self.video.get("interpolate", "blend")
+        if self.video.get("timing") == "timestamps":
+            return self.frames.at(self.frames.position(self.video["offset_s"] + local_t * self.video["speed"]), mode)
         positions = video_positions(self.video, local_t, self.fps)
         if self.video["loop"] is None:
-            return self.frames.at(positions[0][0])
+            return self.frames.at(positions[0][0], mode)
         total = None
         for pos, weight in positions:
-            part = self.frames.at(pos).astype(np.float32)
+            part = self.frames.at(pos, mode).astype(np.float32)
             total = part * weight if total is None else total + part * weight
         if total is None:
             raise PipelineError("ループ動画の参照先が空です。video.loop の範囲を確認してください")
@@ -93,14 +103,17 @@ class VideoShot:
 
     def frame(self, local_t, deep=False):
         from . import camera
+        from . import look as fxlook
         from .assets import _crop_resize
         from .color import to_srgb8, to_srgb_float, video_to_linear
         plate = _crop_resize(self.source_frame(local_t), self.box, self.plate_size or self.size)
         matrix = self.path.matrix(local_t, 1.0)
         # 補間が無いコマでは RGB8 の全階調が往復しても変わらない。復号キャッシュは渡さない。
-        if camera.can_skip_warp(plate, matrix, self.size):
+        if camera.can_skip_warp(plate, matrix, self.size) and self.look is None:
             return plate.astype(np.float32) if deep else plate.copy()
-        linear = camera.warp(video_to_linear(plate), matrix, self.size)
+        linear = camera.warp(video_to_linear(plate), matrix, self.size, self.path.border)
+        if self.look is not None:
+            return (fxlook.apply_float if deep else fxlook.apply)(self.look, linear, local_t)
         return to_srgb_float(linear) * np.float32(255) if deep else to_srgb8(linear)
 
     def close(self):
@@ -118,6 +131,8 @@ class Context:
         self.size = output_size(self.data, scale)
         self.fps = self.data["output"]["fps"]
         self.look = None if self.data["look"] is None else fxlook.prepare(self.data["look"], self.size, self.fps, timeline.resolve)
+        self.effects = sequence_effects.prepare(self.data, self.size, timeline.features) if self.data.get("effects") else None
+        self.floating = self.data.get("precision") == "float"       # ショットの画を 8 bit に丸めずにつなぐ
         self.warnings = list(timeline.warnings)
         self._render, self._contexts, self._warned = render, OrderedDict(), set()
         self._pulsed = OrderedDict()           # 拍の脈があるとき、spec のショットごとの写し（camera だけ違い、素材は共有）
@@ -166,7 +181,10 @@ class Context:
         if shot["kind"] == "video":
             image = self.shot(index).frame(local, deep)
         else:
-            image = self._render.frame(self.shot(index), local, shot["variant"], deep=deep)
+            ctx = self.shot(index)
+            if self.timeline.features is not None and any(e["type"] == "emitter" for e in (ctx.spec.data["layers"] or {}).get("effects", [])):
+                ctx = replace(ctx, signals=sequence_audio.signals(self.timeline.features, shot["start"] - shot["offset_s"]))
+            image = self._render.frame(ctx, local, shot["variant"], deep=deep)
         if self.hooks is not None and self.hooks.has("shot"):
             image = self.hooks.shot(image.astype(np.float32), t, self.view(index, local))
         return image
@@ -207,6 +225,8 @@ class Context:
     def frame(self, t, deep=False):
         """timeline の時刻 t の 1 コマ。uint8 RGB、deep なら 16 bit（uint16、0..65535。10 bit 以上の形式へ書くとき）。"""
         layers, dim, flash = plan_frame(self.data, t)
+        if self.effects is not None or self.floating or "compositing" in self.data:
+            return self._frame_03(t, deep)
         burning = burn_at(self.data, t)
         burn = None if burning is None else (burning[1], burning[2], self.burn_field(burning[0]))
         images = [(self.image(i, local, t, deep), weight) for i, local, weight in layers]
@@ -223,6 +243,27 @@ class Context:
         if self.hooks is not None and self.hooks.has("final"):
             image = self.hooks.final(image, t, self)
         return finish(image, self.look, t, deep)
+
+    def _joined(self, t, deep):
+        """時刻 t の、つないだ画（表示の値の float32。効果・cues・look の前）。"""
+        layers, dim, flash = plan_frame(self.data, t)
+        burning = burn_at(self.data, t)
+        burn = None if burning is None else (burning[1], burning[2], self.burn_field(burning[0]))
+        return blend([(self.image(i, local, t, deep), weight) for i, local, weight in layers], dim, flash, burn,
+                     self.data.get("compositing", "display"))
+
+    def _frame_03(self, t, deep):
+        """0.3 の項目（effects・precision・compositing）を使う timeline の 1 コマ。"""
+        fine = deep or self.floating
+        image = self._joined(t, fine)
+        if self.effects is not None:
+            image = sequence_effects.apply(self.effects, lambda before: self._joined(before, fine), image, t, self.size[0])
+        active = self.data.get("cues") and sequence_cues.active_at(self.data["cues"], t)
+        if active:
+            image = sequence_cues.apply(image, active, t)
+        if self.hooks is not None and self.hooks.has("final"):
+            image = self.hooks.final(image, t, self)
+        return finish(image, self.look, t, deep, rounded=self.floating or self.effects is not None)
 
     def faces_at(self, t):
         """時刻 t のショット（xfade・burn の間は入ってくるショット）の顔の枠を、camera で画面の正規化座標へ写したもの。
@@ -310,7 +351,13 @@ def plan_text(path):
 
     out, pulse = data["output"], data["pulse"]
     lines = [f"# {timeline.source_schema}  {out['width']}x{out['height']} {out['fps']:g}fps {data['duration_s']:g} 秒  ショット {len(data['shots'])}"
-             f"  look {'あり' if data['look'] else 'なし'}  音声 {data['audio']['path'] if data['audio'] else 'なし'}"]
+             f"  look {'あり' if data['look'] else 'なし'}  音声 {data['audio']['path'] if data['audio'] else 'mix' if 'mix' in data else 'なし'}"]
+    if "mix" in data:
+        lines += [f"mix {t['id']}: {t['path']} {t['start_s']:g} 秒から" + (f" {t['gain_db']:+g} dB" if t["gain_db"] else "")
+                  + (f"（{'・'.join(t['duck']['by'])} の間 {t['duck']['db']:g} dB）" if t["duck"] else "") for t in data["mix"]["tracks"]]
+    if "effects" in data:
+        lines.append("effects: " + "、".join([*(e["preset"] or e["id"] for e in data["effects"].get("emitters", [])),
+                                             *(k for k in ("echo", "bloom") if k in data["effects"])]))
     if timeline.features is not None:
         ref = timeline.features.record
         lines.append(f"features: {ref['path']} {ref['fps']:g}fps {ref['frames']} コマ offset {ref['offset_s']:g} 秒")
@@ -363,7 +410,7 @@ def render_run(path, out=None, start=0.0, duration=None, scale=1.0, force=False,
     （fx/hooks.py。明示したときだけ実行する。sha256 が key と manifest に入る）。
     jobs・reuse_shots は segments.py（どちらも画素は変わらない）、encoding は書き出しの形式（encode_formats。書いたものだけ output より優先）。"""
     from .. import encode_formats, fx
-    from . import outputs, render, runs, segments, sequence_segments
+    from . import mixdown, outputs, render, runs, segments, sequence_segments
     from .codeprint import drawing
     from .hooks import Hooks
 
@@ -383,6 +430,8 @@ def render_run(path, out=None, start=0.0, duration=None, scale=1.0, force=False,
     shots = _shot_records(timeline)
     output = encode_formats.resolve({**{k: data["output"][k] for k in encode_formats.DEFAULT if k in data["output"]}, **(encoding or {})})
     audio_path = timeline.resolve(data["audio"]["path"]) if data["audio"] else None
+    mixed = data.get("mix")
+    voices = {} if mixed is None else mixdown.digests(mixed, timeline.resolve)
     if audio_path is not None and not audio_path.is_file():
         raise PipelineError(f"音声が見つかりません: {data['audio']['path']}")
     libraries = render.library_versions()
@@ -393,6 +442,8 @@ def render_run(path, out=None, start=0.0, duration=None, scale=1.0, force=False,
         payload["hooks"] = effects.record["sha256"]
     if output is not None:
         payload["encoding"] = output.record()
+    if mixed is not None:
+        payload["mix"] = voices
     if timeline.features is not None and audio_path is not None and payload["audio"] != timeline.features.record["source_sha256"]:
         raise PipelineError("fx timeline: features の検証後に元音源が変わりました")
     key = runs.content_key_for("timeline", payload)
@@ -431,6 +482,12 @@ def render_run(path, out=None, start=0.0, duration=None, scale=1.0, force=False,
                                        say=lambda message: say(f"[fx timeline] {message}"))
         ctx = Context(timeline, scale, effects) if drawer is None else None
         audio = None if audio_path is None else {"path": audio_path, "start": data["audio"]["offset_s"] + start, "duration": n_frames / fps}
+        if mixed is not None:
+            record = mixdown.render(mixed, timeline.resolve, run.dir / "mix.wav", total)
+            audio = {"path": run.dir / "mix.wav", "start": start, "duration": n_frames / fps}
+            run.manifest["mix"] = {**{k: v for k, v in record.items() if k != "path"}, "file": "mix.wav"}
+            timeline = replace(timeline, warnings=(*timeline.warnings, *(f"mix: {w}" for w in record["warnings"])))
+            say(f"[fx timeline] mix {record['measured']['lufs']} LUFS / {record['measured']['true_peak_db']} dBTP")
         meter = _meter(None if quiet else say, n_frames)
 
         faces = [] if has_faces else None

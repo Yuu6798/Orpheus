@@ -20,7 +20,16 @@ from pathlib import Path
 import numpy as np
 
 from .. import media
-from ..io import PipelineError, atomic_json, read_json_file, run_captured, safe_path, sha256, spec_error, spec_version
+from ..io import (
+    PipelineError,
+    atomic_json,
+    read_json_file,
+    run_captured,
+    safe_path,
+    sha256,
+    spec_error,
+    spec_version,
+)
 from . import timeline
 
 SCHEMA_VERSION = "fx-mix/0.1"
@@ -48,7 +57,7 @@ def _eq(raw):
 
 def normalize(raw):
     """{"tracks": […], "master": {…}} を既定値で埋める（shot のトラックは fx-timeline が path へ直してから渡す）。"""
-    tracks = []
+    tracks: list[dict] = []
     for item in raw["tracks"]:
         keys = [{"t": float(k["t"]), "v": float(k["db"]), "ease": k.get("ease", "linear")} for k in item.get("keys", [])]
         if any(b["t"] <= a["t"] for a, b in zip(keys, keys[1:])):
@@ -290,6 +299,17 @@ def _bus(loaded, total):
                 block *= 10 ** (db / 20)[:, None]
             bus += block
         yield bus
+
+
+def digests(mix, resolve):
+    """{トラックの id: 素材の sha256}（キャッシュの key 用）。"""
+    out = {}
+    for track in mix["tracks"]:
+        path = resolve(track["path"])
+        if not path.is_file():
+            raise PipelineError(f"mix: トラック {track['id']!r} の音声が見つかりません: {track['path']}")
+        out[track["id"]] = sha256(path)
+    return out
 
 
 def render(mix, resolve, out, duration=None):
