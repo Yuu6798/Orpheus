@@ -128,3 +128,53 @@ def test_vrm_spring_state_round_trips_and_is_checked(tmp_path):
             other.load(path, first)
     with pytest.raises(ValueError, match="コマ 9"):
         back.load(path, 3, 9)
+
+
+def matrices(frames, bones, seed=0):
+    rng = np.random.default_rng(seed)
+    out = np.tile(np.eye(4), (frames, bones, 1, 1))
+    out[..., :3, 3] = rng.normal(size=(frames, bones, 3))
+    return out
+
+
+def test_vrm_state_is_refused_for_another_motion_character_or_setting(tmp_path):
+    """同じ名前の揺れものでも、始めるコマまでの体の動き・体の骨・揺れの設定が違えば続けない。後ろのコマの動きは違ってよい。"""
+    from model3d.blender_adapter.vrm_bake_springs import SpringState
+    conditions = {"stiffness": 1.0, "cuts": [4, 9], "carry": [], "carry_bone": "hips", "cut_settle_s": 2.0}
+    motion = matrices(6, 2)
+
+    def state(conditions=conditions, body=("hips", "head")):
+        return SpringState(["h0"], ["h0"], 0, 30, 60, conditions, body)
+    first = state()
+    for index in range(6):
+        first.add(index + 3, 0, 3, [[1, 0, 0, 0]], [[[0, 0, 0]] * 2], [True], [], motion[index])
+    first.save(tmp_path / "s.npz")
+
+    def resume(other, motion, begin=5):
+        return other.load(tmp_path / "s.npz", 3, begin, lambda count: motion[:count])
+    late = motion.copy()
+    late[4:] += 1                                                                  # 直したいのは後ろのコマ
+    assert resume(state(), late) == 5 and len(state().motion) == 0
+    assert resume(state({**conditions, "cuts": [4, 7], "carry_bone": "spine"}), motion) == 5     # 後ろの切り替えと、使っていない運ぶ骨
+    early = motion.copy()
+    early[1] += .001
+    for other, moves in ((state(), early), (state(body=("hips", "neck")), motion), (state({**conditions, "stiffness": 1.1}), motion),
+                         (state({**conditions, "cuts": [5]}), motion)):
+        with pytest.raises(ValueError, match="使えません"):
+            resume(other, moves)
+
+
+def test_an_old_state_without_the_record_is_refused(tmp_path):
+    from model3d.blender_adapter import resume_key
+    assert "前の版" in resume_key.differs({}, {}, [], np.zeros((1, 0, 4, 4)))
+
+
+def test_chain_state_is_refused_for_another_motion_or_setting(tmp_path):
+    chains, frames, path = [["a", "b"]], [5, 6, 7], tmp_path / "state.npz"
+    key = {"conditions": {"f_root_hz": 2}, "names": ["hips"], "motion": matrices(3, 1)}
+    sb.save_state(path, "hair", chains, frames, 30.0, 8, [{name: np.zeros((3, 3, 3)) for name in ("x", "v")}], key)
+    late = {**key, "motion": key["motion"] + np.array([0, 0, 1.0]).reshape(3, 1, 1, 1)}
+    assert len(sb.load_state(path, "hair", chains, frames, 30.0, 8, 6, late)[0]["x"]) == 2
+    for other, begin in ((late, 7), ({**key, "conditions": {"f_root_hz": 3}}, 6)):
+        with pytest.raises(SystemExit, match="使えません"):
+            sb.load_state(path, "hair", chains, frames, 30.0, 8, begin, other)

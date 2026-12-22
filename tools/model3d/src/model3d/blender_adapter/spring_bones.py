@@ -44,9 +44,10 @@ import sys
 import numpy as np
 
 if __package__:
-    from . import secondary_rig
+    from . import resume_key, secondary_rig
 else:  # Blender evaluates the adapter as a script.
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import resume_key
     import secondary_rig
 
 DEFAULTS = {"f_root_hz": 3.2, "f_tip_hz": 1.1, "damping": 0.30, "bend": 0.12, "substeps": 8, "push": 0.3, "settle_s": 1.0,
@@ -542,19 +543,20 @@ def rendered(ob, view_layers):
     return any(walk(vl.layer_collection) for vl in view_layers if vl.use)
 
 
-def save_state(path, model, chains, frames, fps, substeps, records):
+def save_state(path, model, chains, frames, fps, substeps, records, key=None):
     """コマごとのばねの状態（節の位置 x と、速さ（帯は 1 刻み前の位置）v）を npz に残す。後で途中のコマから続けられる。"""
     data = {"model": model, "roots": np.array([c[0] for c in chains]), "nodes": np.array([len(c) + 1 for c in chains]),
-            "frames": np.array(frames), "fps": fps, "substeps": int(substeps)}
+            "frames": np.array(frames), "fps": fps, "substeps": int(substeps), **(resume_key.entries(**key) if key else {})}
     for i, row in enumerate(records):
         data[f"x{i}"], data[f"v{i}"] = row["x"], row["v"]
     with open(path, "wb") as stream:
         np.savez(stream, **data)
 
 
-def load_state(path, model, chains, frames, fps, substeps, begin=None):
+def load_state(path, model, chains, frames, fps, substeps, begin=None, key=None):
     """今のコマの並び frames の最初から begin（省くと、残した最後のコマ）までの状態 [{x, v}, …]（鎖の順。コマ, 節, 3）。
-    path が無ければ None。鎖・刻み・最初のコマが違う状態からは続けない。"""
+    path が無ければ None。鎖・刻み・最初のコマが違う状態からは続けない。key（resume_key.entries の引数）を渡すと、ばねの設定と、
+    begin までの骨の動きも比べる。"""
     if not path:
         return None
     with np.load(path, allow_pickle=False) as data:
@@ -567,7 +569,11 @@ def load_state(path, model, chains, frames, fps, substeps, begin=None):
         begin = min(last, frames[-1]) if begin is None else begin
         if not frames[0] <= begin <= min(last, frames[-1]):
             raise SystemExit(f"続きの状態（resume）にコマ {begin} がありません（{frames[0]}〜{min(last, frames[-1])}）")
-        return [{key: data[f"{key}{i}"][:begin - frames[0] + 1] for key in ("x", "v")} for i in range(len(chains))]
+        count = begin - frames[0] + 1
+        wrong = resume_key.differs(data, key["conditions"], key["names"], key["motion"][:count]) if key else ""
+        if wrong:
+            raise SystemExit(f"続きの状態（resume）は使えません: {wrong}")
+        return [{name: data[f"{name}{i}"][:count] for name in ("x", "v")} for i in range(len(chains))]
 
 
 def from_frame(collider, begin):
@@ -578,6 +584,16 @@ def from_frame(collider, begin):
 def with_past(past, now):
     """残した状態 past（最後のコマは now の最初と同じ）の後ろに、計算した now をつなぐ。"""
     return {key: np.concatenate([past[key][:-1], now[key]]) for key in ("x", "v")} if past else now
+
+
+def state_key(settings, world, poses, chains, fitted):
+    """続きから計算できるために同じでなければならない、ばねの設定と、狙いと当たりを決める骨の動き（世界の行列）。"""
+    skip = {bone for chain in chains for bone in chain} if settings["target"] == "rest" else set()
+    names = [name for name in poses if name not in skip]
+    conditions = {name: value for name, value in settings.items() if name not in ("state", "resume", "resume_from")}
+    conditions["fitted_points"] = [[[int(j), [float(v) for v in point], float(radius)] for j, point, radius in points] for _, points in fitted]
+    motion = np.stack([np.matmul(world, poses[name]) for name in names], 1)
+    return {"conditions": conditions, "names": names, "motion": motion}
 
 
 def main(argv=None):
@@ -762,7 +778,8 @@ def main(argv=None):
                               "qa": to_world(c["qa"]), "qb": to_world(c["qb"]), "open_a": c["open_a"], "open_b": c["open_b"]})
 
     sims, target_rots, extra_report = [], [], {}
-    past = load_state(settings.get("resume"), model, chains, frames, fps, settings["substeps"], settings.get("resume_from"))
+    key = state_key(settings, world0, poses, chains, fitted) if settings.get("state") or settings.get("resume") else None
+    past = load_state(settings.get("resume"), model, chains, frames, fps, settings["substeps"], settings.get("resume_from"), key)
     begin = len(past[0]["x"]) - 1 if past else 0          # このコマの状態から先だけを計算する（前のコマは残した節のまま）
     starts = [{key: p[key][-1] for key in ("x", "v")} for p in past] if past else [None] * len(chains)
     records = [{} for _ in chains]
@@ -804,7 +821,7 @@ def main(argv=None):
                         "fitted_radii_mm": [[round(radius * 1000, 1) for _, _, radius in points] for _, points in fitted]}
 
     if settings.get("state"):
-        save_state(settings["state"], model, chains, frames, fps, settings["substeps"], records)
+        save_state(settings["state"], model, chains, frames, fps, settings["substeps"], records, key)
 
     # 骨にする
     to_armature = np.linalg.inv(world0)
