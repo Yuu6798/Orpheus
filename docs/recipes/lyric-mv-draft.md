@@ -65,26 +65,13 @@ uv run --no-sync mv fx draft-copy WORK OUT --receipt --note "同期は試聴待�
 
 表示は `[ceil(start_s * fps), ceil(end_s * fps))`。1 コマ以上、重複なし、180 文字以内。縁付き。文字実高は画面高の8%以上、`chorus` は12%以上。自動改行・最大2割の横縮小で収まらなければ `\n` か行分割。
 
-字組みを選ぶときだけ `typeset` を足す（全体と行の両方に書ける。行が優先。無い行は従来のまま）。
-
-```json
-{"typeset":{"wrap":"phrase","ruby":"aozora"},"lines":[
-  {"id":"P01","start_s":0.5,"end_s":2.6,"text":"｜永遠《とわ》の空へ"},
-  {"id":"P02","start_s":3.1,"end_s":5.8,"text":"第12話の空","typeset":{"combine":3,"ruby":[["空","そら"]]}}
-]}
-```
-
-- 横に縮めず、入らない分は行を増やす。画面に収まらなければ止まる。行頭・行末の禁則（JIS X 4051 の字の種類のうち行の分割に効くもの）と、行の途中で分けない語（欧文・数字と単位・ルビの親文字）を守る。`wrap` は `phrase`（文節寄り。Janome の品詞か、無ければ字種の変わり目からの推定）/ `char`。
-- `ruby`: `"aozora"`（`｜親文字《ルビ》`）か `[["親文字","ルビ"],…]`（前から順に当てる）。大きさは本文の0.5倍で、長いものはつぶさず小さくする。左右分割・`third` では使えない。
-- 縦書きでは、括弧・ー・……を回し、句読点は右上、2字までの数字と !? は縦中横（`combine` 1～4）、それより長い数字と欧文の語は横倒し。約物は字形の回転と配置で近づけるもので、書体の縦書き専用字形（OpenType の vert）は使わない。
-
 ## 字幕の比較と試写
 
 1. `--sheet-only` は最大36枠（カット×行）。`line_layouts` は全行の配置（枠ありなら `safe_placements` も）、`unsampled_lines` は未掲載行。`--guides` で目盛りと枠。`--compare-layouts` は1～6候補（`auto` / `flow` / `slide` / 位置 / 配置JSON）の重なり・移動を `candidates` に返す。`--place-lines` は別実行。
 2. `--layout positions.json` は試写・本番共通。例 `{"line_placements":{"P02":"top"},"avoid":{"room":[[0.2,0.55,0.8,1]]}}`。横は `bottom`（既定）、`top` と各 `-left` / `-right`。行 > カット別 `placements` > 素材の `placement` > 自動。
-3. 縦は `vertical-left` / `vertical-right`。上→下、列は右→左。改行で次列へ。長音・括弧等を回転、小書き仮名は右上、欧文は1字ずつ正立。縦中横・横倒し・ルビは `typeset`。縦専用字形は未対応。実高は行内の最大字高。右から左に書く文字・インド系文字・ZWJ の絵文字は描く前に止める。
+3. 縦は `vertical-left` / `vertical-right`。上→下、列は右→左。改行で次列。長音・括弧を回転、小書き仮名は右上、欧文は正立。ルビ等は[字組み](draft-typeset.md)。実高は最大字高。
 4. 枠は `[左,上,右,下]`（0～1）。`avoid` は画面、`source_avoid` は原画基準（カメラ・切り抜き反映）。素材と配置の枠を合算。[`--auto-place`](auto-place.md) で初期配置。
-5. 再出力は別フォルダーか `--force`。既存の一覧も同じ指定（`--review`、必要なら `--cut-sheet`）で更新。検査失敗時は直前の動画を保持。
+5. 再出力は別フォルダーか `--force`。一覧も同じ指定（`--review`、必要なら `--cut-sheet`）で更新。検査失敗時は直前の動画を保持。
 
 ### 動き・音声・検査出力
 
