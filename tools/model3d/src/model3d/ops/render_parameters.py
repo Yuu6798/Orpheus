@@ -283,6 +283,7 @@ FX = obj(
         "shapes": SHAPES,
         "levels": obj({k: AMOUNT for k in ("embers", "trails", "sparks", "ring", "flare")}),
         "sigmas": {"type": "object", "additionalProperties": NONNEGATIVE},
+        "occluders": {"enum": ["mesh", "all"], "default": "mesh", "description": "効果を隠す人物の物体。all はカーブなども、そのコマの形をメッシュに写して隠す。"},
     }
 )
 KINDS = ["room", "char", "shade", "disc", "head", "fx", "pool"]
@@ -310,6 +311,7 @@ PASSES = obj(
         "phantoms": PHANTOMS,
         "fx": FX,
         "pool": POOL,
+        "settle": {"type": "integer", "minimum": 2, "description": "続けて 2 回同じ絵になるまで描き直す回数の上限。省くと 1 回だけ描く。"},
     },
     allOf=[
         when(_includes("head"), has("head")),

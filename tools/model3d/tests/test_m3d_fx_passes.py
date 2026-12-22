@@ -79,6 +79,37 @@ def test_effects_are_drawn_flat_with_vertex_colours_and_a_black_character():
     assert seen["disc"]["disc"] and not seen["disc"]["fx"] and seen["disc"]["color"] == "SINGLE"
 
 
+def test_solid_copies_hide_the_effects_instead_of_curves():
+    """fx.occluders が all のとき: 写した黒いメッシュは効果の要素だけに出て、カーブそのものは出ない。"""
+    bpy = _fake_bpy()
+    hair, copy = (SimpleNamespace(name=name, type=kind, hide_render=True, color=None) for name, kind in (("Hair", "CURVE"), ("copy", "MESH")))
+    handles = {"character": [hair], "room": [], "world": SimpleNamespace(color=None), "solids": [copy]}
+    shown = {}
+    for kind in ("fx", "rfx", "char", "shade"):
+        pass_render.set_pass(bpy, kind, handles, pass_render.merged({}))
+        shown[kind] = (not hair.hide_render, not copy.hide_render)
+    assert shown == {"fx": (False, True), "rfx": (False, True), "char": (True, False), "shade": (True, False)}
+    assert render_ops._pass_settings({"fx": {"occluders": "all"}, "settle": 3})["settle"] == 3
+    for bad in ({"fx": {"occluders": "curves"}}, {"settle": 1}):
+        with pytest.raises(ToolError):
+            render_ops._pass_settings(bad)
+
+
+def test_a_frame_is_drawn_until_it_settles(tmp_path):
+    path = tmp_path / "f.png"
+
+    def drawn(contents, tries):
+        left = iter(contents)
+        return pass_render.draw_settled(lambda: path.write_bytes(next(left)), path, tries), list(left)
+    assert drawn([b"a", b"b"], 1) == ((1, True), [b"b"])                  # 省けば 1 回だけ
+    assert drawn([b"a", b"a", b"b"], 4) == ((2, True), [b"b"])
+    assert drawn([b"a", b"b", b"b", b"c"], 4) == ((3, True), [b"c"])      # 1 回目の揺れを描き直す
+    assert drawn([b"a", b"b", b"a", b"b"], 4) == ((4, False), [])
+    keep = [render_ops._passes_key({"blend": path, "track": path}, settings, "blender", [], None, False)["settings"]
+            for settings in ({"fps": 24}, {"fps": 24, "settle": 3})]
+    assert keep[0] == keep[1]                                              # 描き直す回数を変えても、描いたコマは使い続けられる
+
+
 def test_the_effect_settings_are_checked():
     s = render_ops._pass_settings({"passes": ["char", "fx", "pool"],
                                    "fx": {"shapes": {"embers": {"count": 10}, "ring": {}}, "levels": {"embers": [[0, 0], [1, 1, "smooth"]]},

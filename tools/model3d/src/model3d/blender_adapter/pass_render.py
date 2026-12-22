@@ -274,6 +274,41 @@ def set_quads(obj, quads, colors):
     mesh.update()
 
 
+def solid_copies(bpy, objects, copies):
+    """メッシュでない人物の物体（カーブなど）の、このコマの形を黒いメッシュに写す（効果を隠すため）。メッシュにできない物体の名前を返す。"""
+    depsgraph, failed = bpy.context.evaluated_depsgraph_get(), []
+    for obj in objects:
+        copy, posed = copies[obj.name], obj.evaluated_get(depsgraph)
+        try:
+            mesh = bpy.data.meshes.new_from_object(posed, depsgraph=depsgraph)
+        except RuntimeError:                             # 毛のカーブ（CURVES）・点群などは、Blender がメッシュにできない
+            mesh = None
+        if mesh is None or not len(mesh.polygons):       # 太さの無い線も、隠す面が無い
+            failed.append(obj.name)
+            continue
+        black = mesh.color_attributes.get(FX_BLACK) or mesh.color_attributes.new(FX_BLACK, "FLOAT_COLOR", "POINT")
+        black.data.foreach_set("color", np.tile(np.array([0, 0, 0, 1], dtype=np.float32), len(mesh.vertices)))
+        mesh.color_attributes.active_color = black
+        mesh.color_attributes.render_color_index = list(mesh.color_attributes).index(black)
+        old, copy.data, copy.matrix_world = copy.data, mesh, posed.matrix_world.copy()
+        bpy.data.meshes.remove(old)
+    return failed
+
+
+def draw_settled(render, path, tries):
+    """描いてファイルに書く。tries が 2 以上なら、続けて 2 回同じファイルになるまで（多くて tries 回）描き直す。戻り: (回数, 同じになったか)。"""
+    render()
+    last = None
+    for count in range(1, tries):
+        with open(path, "rb") as stream:
+            last = stream.read()
+        render()
+        with open(path, "rb") as stream:
+            if stream.read() == last:
+                return count + 1, True
+    return max(tries, 1), tries < 2
+
+
 def extension(kind, fmt):
     return "png" if base_kind(kind) in ALPHA or fmt == "png" else "jpg"
 
@@ -358,6 +393,8 @@ def set_pass(bpy, kind, handles, settings):
     show_character = kind in ("char", "shade", "head", "ph", "fx")    # 効果の要素では、人物は黒（効果を隠す）
     for o in handles["character"]:                      # 効果の要素では、黒にできないメッシュでない物体（カーブの髪など）は描かない
         o.hide_render = not show_character or (kind == "fx" and getattr(o, "type", "MESH") != "MESH")
+    for o in handles.get("solids", []):                  # その代わりの、黒いメッシュの写し（fx.occluders が all のとき）
+        o.hide_render = kind != "fx"
     for o in handles["room"]:
         o.hide_render = kind != "room"
     for name in ("disc", "fx", "pool"):
@@ -537,6 +574,11 @@ def main(argv=None):
             black.data.foreach_set("color", np.tile(np.array([0, 0, 0, 1], dtype=np.float32), len(o.data.vertices)))
             o.data.color_attributes.active_color = black
             o.data.color_attributes.render_color_index = list(o.data.color_attributes).index(black)
+    others = [o for o in character if o.type != "MESH"] if effect is not None and settings["fx"].get("occluders") == "all" else []
+    copies = {o.name: bpy.data.objects.new(f"model3d_fx_solid_{i}", bpy.data.meshes.new(f"model3d_fx_solid_{i}")) for i, o in enumerate(others)}
+    for copy in copies.values():
+        sc.collection.objects.link(copy)
+        copy.hide_render = True
     if "pool" in bases:
         pool_obj = bpy.data.objects.new(POOL_NAME, bpy.data.meshes.new(POOL_NAME))
         sc.collection.objects.link(pool_obj)
@@ -544,7 +586,7 @@ def main(argv=None):
         set_quads(pool_obj, quads / unit, colors)
     world = apply_render(bpy, settings)
     handles = {"character": character, "room": sorted(room, key=lambda o: o.name), "disc": disc, "world": world, "fx": effect,
-               "pool": pool_obj}
+               "pool": pool_obj, "solids": list(copies.values())}
     shapes, fx_points_at = None, None
     if effect is not None:
         fx = settings["fx"]
@@ -617,6 +659,17 @@ def main(argv=None):
     shown = {}                                           # 描いたコマの表情（T → 名前）
     valued = {}                                          # 描いたコマの values の形状キーの値（T → {キー: 値}）
     fps = settings["fps"] or track.get("fps") or sc.render.fps / sc.render.fps_base
+    open_objects, settle, redrawn, unsettled = set(), settings.get("settle") or 1, {}, {}
+
+    def draw(kind, T, path):
+        sc.render.filepath = path
+        times, same = draw_settled(lambda: bpy.ops.render.render(write_still=True), path, settle)
+        if settle > 1 and times > 2:
+            redrawn.setdefault(kind, {})[str(T)] = times
+        if not same:
+            unsettled.setdefault(kind, []).append(T)
+        rendered[kind].append(T)
+
     ghosts = settings["phantoms"]
     ghost_kinds = set(phantom_kinds(settings))
     dance_fps = ghosts["fps"] or sc.render.fps / sc.render.fps_base     # 分身の遅れ（秒）を動きのコマに直す fps
@@ -645,23 +698,20 @@ def main(argv=None):
             fx_fps = settings["fx"]["fps"] or sc.render.fps / sc.render.fps_base
             quads, colors = shapes.frame(fx_state(settings["fx"], (T - 1) / fps, f, fx_fps, camera, fx_points_at))
             set_quads(effect, quads / unit, colors)
+            open_objects.update(solid_copies(bpy, others, copies))
             bpy.context.view_layer.update()
         for k in todo:
             if k in mirrored or k in ghost_kinds:
                 continue
             set_pass(bpy, k, handles, settings)
-            sc.render.filepath = files[k]
-            bpy.ops.render.render(write_still=True)
-            rendered[k].append(T)
+            draw(k, T, files[k])
         flipped = [k for k in todo if k in mirrored]
         if flipped:                                      # 床で反転したカメラ（入れた行列に左から鏡の行列。試作と同じ）
             cam.matrix_world = flip @ main
             bpy.context.view_layer.update()
             for k in flipped:
                 set_pass(bpy, k, handles, settings)
-                sc.render.filepath = files[k]
-                bpy.ops.render.render(write_still=True)
-                rendered[k].append(T)
+                draw(k, T, files[k])
         for i, item in enumerate(ghosts["items"]):       # 分身: 踊りの時刻を遅らせ、骨組みをずらして描く（反転したカメラでも）
             names = [k for k in (f"ph{i}", f"rph{i}") if k in todo]
             if not names:
@@ -678,9 +728,7 @@ def main(argv=None):
                 cam.matrix_world = main if k.startswith("ph") else flip @ main
                 bpy.context.view_layer.update()
                 set_pass(bpy, k, handles, settings)
-                sc.render.filepath = files[k]
-                bpy.ops.render.render(write_still=True)
-                rendered[k].append(T)
+                draw(k, T, files[k])
             arm.location = base
         print(f"T {T} f {f} {len(todo)} passes {time.time() - t0:.2f}s", flush=True)
     seconds = time.time() - began
@@ -710,6 +758,10 @@ def main(argv=None):
               "seconds": round(seconds, 1), "seconds_per_pass": round(seconds / count, 3) if count else None, "settings": settings,
               "phantoms": {"count": len(ghosts["items"]), "dance_fps": dance_fps},
               "expressions": None if not expressions else expressions_report(shown, valued, bool(expressions["times"]))}
+    if settle > 1:
+        report["settle"] = {"tries": settle, "redrawn": redrawn, "unsettled": unsettled}
+    if others:
+        report["occluders"] = {"copied": sorted({o.name for o in others} - open_objects), "not_solid": sorted(open_objects)}
     with open(a.report, "w", encoding="utf-8") as stream:
         json.dump(report, stream, ensure_ascii=False, indent=1)
     print(json.dumps({"planned": len(plan), "rendered": count, "skipped_existing": sum(len(v) for v in existing.values())}))
