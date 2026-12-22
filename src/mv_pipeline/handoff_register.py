@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import shutil
 from pathlib import Path
 
@@ -33,10 +34,15 @@ def _completed(packet, result_path=None):
     return root, request, result, video
 
 
+def _taken(source: Path, target: Path) -> bool:
+    """置き場所に、中身の違うものが既にあるか。"""
+    return target.exists() and (not target.is_file() or sha256(target) != sha256(source))
+
+
 def _place(files: list[tuple[Path, Path]]) -> list[Path]:
     """(元, 置き場所) を写す。同じ中身が既にあれば使い、違うファイルがあれば何も写さずに止まる。→ 新しく作ったファイル。"""
     for source, target in files:
-        if target.exists() and (not target.is_file() or sha256(target) != sha256(source)):
+        if _taken(source, target):
             raise PipelineError(f"同じ配置先に別のファイルがあります。--dest で別の場所を指定してください: {target}")
     made: list[Path] = []
     try:
@@ -86,6 +92,9 @@ def register_world(packet, world_path, *, asset_id, eras, subjects, output_index
         if index is None:
             assets.append(entry)
         elif replace:
+            if not dest and _taken(source, safe_path(world_path.parent, entry["path"])):
+                # 作り直した絵。前の絵はほかの設定が使っていることがあるので上書きせず、中身で決まる新しい名前で置く
+                entry["path"] = f"assets/{asset_id}-{output['sha256'][:12]}{source.suffix.lower()}"
             assets[index] = entry        # 特徴と確認の記録は前の絵のものなので引き継がない
         else:
             raise PipelineError(f"素材 {asset_id} は登録済みです。差し替えるなら --replace を付けてください")
@@ -97,7 +106,9 @@ def register_world(packet, world_path, *, asset_id, eras, subjects, output_index
         except BaseException:
             _remove(made)
             raise
+    previous = world["assets"][index].get("path") if index is not None else None
     return {"registered": "world", "world": str(world_path), "asset": entry, "replaced": index is not None,
+            **({"previous_file": previous} if previous and previous != entry["path"] else {}),
             "next": "mv story propose LEDGER WORLD.json --note ..."}
 
 
@@ -143,6 +154,9 @@ def register_fx_shot(packet, shot_path, *, unpacked=None, dest=None, prefix="", 
             raise PipelineError(f"assets のある fx ショットの設定を指定してください: {shot_path.name}")
         assets = {**shot["assets"], "masks": dict(shot["assets"].get("masks") or {})}
         files, written = [], []
+        if replace and not dest and any(_taken(path, safe_path(shot_path.parent, f"{folder}/{path.name}")) for path in (*slots.values(), *masks.values())):
+            # 同じ依頼の絵を作り直した。前の絵は上書きせず、中身で決まる新しいフォルダーに置く
+            folder += "-" + hashlib.sha256("".join(item["sha256"] for item in result["outputs"]).encode()).hexdigest()[:12]
 
         def fill(table, key, source, label, extra):
             rel = f"{folder}/{source.name}"
