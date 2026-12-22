@@ -18,6 +18,12 @@ from .common import map_assets
 from .world import blob_path
 
 
+def with_tools(page):
+    """Inline the shared script. The pages stay single files without a module loader."""
+    script = Path(__file__).with_name("page.mjs").read_text("utf-8")
+    return page.replace("/* PAGE_TOOLS */", script.replace("\nexport ", "\n"))
+
+
 def _encode(image):
     buf = io.BytesIO()
     ImageOps.exif_transpose(image).convert("RGB").save(buf, format="JPEG", quality=81)
@@ -86,6 +92,7 @@ def render(ledger, board, report, out, *, thumbnails=None):
         "fps": board["music"]["fps"],
         "frames": board["music"]["frames"],
         "digest": board["digest"],
+        "audio_sha256": board["music"]["audio_sha256"],
         "panels": board["panels"],
         "shots": board["shots"],
         "lines": {
@@ -111,5 +118,5 @@ def render(ledger, board, report, out, *, thumbnails=None):
         **({"clips": ranges} if ranges else {}),
     }
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
-    page = Path(__file__).with_name("review.html").read_text("utf-8")
+    page = with_tools(Path(__file__).with_name("review.html").read_text("utf-8"))
     (out / "index.html").write_text(page.replace("__STORY_DATA__", data), encoding="utf-8", newline="\n")

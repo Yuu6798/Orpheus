@@ -211,6 +211,7 @@ def test_thumbnail_uses_the_first_source_frame(setup):
     plan(setup, "thumb", clips={"take": {"start": 20, "fit": "hold"}})
     page = (tmp / "thumb/index.html").read_text("utf-8")
     data = json.loads(re.search(r'type="application/json"[^>]*>(.*?)</script>', page, re.S)[1])
+    assert data["audio_sha256"] == sha256(tmp / "audio.wav") and "PAGE_TOOLS" not in page and "function player(" in page
     entry = next(a for a in data["assets"] if a["id"] == "take")
     image = Image.open(io.BytesIO(base64.b64decode(entry["thumbnail"].partition(",")[2])))
     assert index_of(np.asarray(image)) == pytest.approx(20, abs=0.6)

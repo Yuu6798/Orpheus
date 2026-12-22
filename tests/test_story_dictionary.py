@@ -88,3 +88,11 @@ def test_extended_reads_long_words_and_records_versions(tmp_path, capsys):
     assert cli.main([*base, str(tmp_path / "c"), "--extended", "--record-versions"]) == 0
     assert load(tmp_path / "c/report.json")["dictionaries"]["user"] == []
     assert cli.main([*base, str(tmp_path / "d"), "--max-span", "4"]) != 0
+
+
+def test_review_page_is_one_file_without_the_shared_script_left_out(tmp_path):
+    song = write(tmp_path / "song.txt", "きもちをうたう\n")
+    kanji.review(song, tmp_path / "out")
+    page = (tmp_path / "out/index.html").read_text("utf-8")
+    assert "PAGE_TOOLS" not in page and "function editing(" in page and "\nexport " not in page
+    assert "media-src blob:" in page and "connect-src" not in page

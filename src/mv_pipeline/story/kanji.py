@@ -14,6 +14,7 @@ from ..validate import require
 from . import dictionary as word_lists
 from . import lyric_evidence, quote_sync, spelling
 from .common import fields, indexed, intact, load, new_directory, seal, text, write_new
+from .viewer import with_tools
 
 SCHEMA = "story-kanji/1"
 _TIMED = {
@@ -156,7 +157,7 @@ def review(path, out, *, dictionary=None, reference=None, fonts=(), extended=Fal
     )
     with new_directory(out) as folder:
         write_new(folder / "report.json", report)
-        template = Path(__file__).with_name("kanji.html").read_text("utf-8")
+        template = with_tools(Path(__file__).with_name("kanji.html").read_text("utf-8"))
         json_text = json.dumps(report, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
         (folder / "index.html").write_text(template.replace("__KANJI_DATA__", json_text), "utf-8")
     return {
