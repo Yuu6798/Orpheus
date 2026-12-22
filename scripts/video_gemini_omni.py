@@ -109,6 +109,11 @@ def _validate_duration(duration: str, *, between: bool = False) -> str:
     return f"{secs}s"
 
 
+def _duration_text(seconds) -> str:
+    """束の duration_s（数）→ '5s'。5.0 は 5 と同じ。端数のある秒はそのまま渡し、_validate_duration が断る。"""
+    return f"{int(seconds) if isinstance(seconds, float) and seconds.is_integer() else seconds}s"
+
+
 def build_payload(
     *,
     prompt: str,
@@ -706,7 +711,7 @@ def run_packet(request_path: Path, result_path: Path, out_dir: Path, **options) 
     res = run_one(
         out_mp4=out_dir / "out_00.mp4", prompt=request["prompt"], image_path=next(iter(files["start_frame"]), None),
         end_image_path=next(iter(files["end_frame"]), None), reference_paths=files["reference"],
-        duration=f"{settings.get('duration_s', int(DEFAULT_DURATION[:-1]))}s", resolution=settings.get("resolution", DEFAULT_RESOLUTION),
+        duration=_duration_text(settings["duration_s"]) if "duration_s" in settings else DEFAULT_DURATION, resolution=settings.get("resolution", DEFAULT_RESOLUTION),
         aspect_ratio=settings.get("aspect_ratio", DEFAULT_ASPECT_RATIO),
         note_path=packet / "pending.json", raw_path=packet / "response_raw.json", save_result=save, **options)
     if res["status"] == "dry_run":
