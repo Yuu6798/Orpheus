@@ -35,6 +35,11 @@ def _use_document(monkeypatch, document):
     monkeypatch.setattr(maturity, "load_assessments", lambda: copy.deepcopy(document))
 
 
+def _other_errors(catalog):
+    """数件だけの評価記録で組んだ目録の失敗。残りの項目の査定漏れは別の試験で見る。"""
+    return [error for error in validate_catalog(catalog)["errors"] if error["code"] != "UNASSESSED_CAPABILITY"]
+
+
 def test_assessments_only_change_exact_ids_and_do_not_change_acceptance():
     capabilities = [
         {"id": "mv.deliver", "maturity": "experimental"},
@@ -87,7 +92,7 @@ def test_missing_component_keeps_documented_maturity_and_unavailable_state(monke
     assert item["maturity"] == "verified"
     assert item["availability"]["available"] is False
     assert get_item(catalog, "workflow.eye_rebuild")["maturity"] == "experimental"
-    assert validate_catalog(catalog)["valid"] is True
+    assert _other_errors(catalog) == []
 
 
 def test_search_schema_requires_verified_evidence_and_known_maturity(monkeypatch):
@@ -117,6 +122,7 @@ def test_search_and_catalog_share_the_same_assessment_contract():
     (_document(_record("mv.deliver.join"), _record("mv.deliver.join")), "DUPLICATE_MATURITY_ID"),
     (_document(_record("mv.deliver.join", "mv.deliver.join")), "DUPLICATE_MATURITY_ID"),
     (_document({**_record("mv.deliver.join"), "evidence": []}), "MISSING_MATURITY_EVIDENCE"),
+    (_document({**_record("mv.validate", status="stable"), "evidence": []}), "MISSING_MATURITY_EVIDENCE"),
     (_document({**_record("mv.deliver.join"), "maturity": []}), "BAD_MATURITY"),
     ({**_document(), "reviewed_on": "2026-02-30"}, "BAD_MATURITY_REVIEW_DATE"),
     ({**_document(), "next_review": ""}, "BAD_MATURITY_REVIEW"),
@@ -161,7 +167,7 @@ def test_validation_rejects_unknown_ids_but_defers_absent_optional_components(mo
     _use_document(monkeypatch, _document(_record("model3d.only-in-optional-registry")))
     component = {"available": False, "state": "missing", "reason": "not installed", "operations": 0}
     monkeypatch.setattr(capability_catalog, "_model3d_capabilities", lambda: (component, []))
-    assert validate_catalog(build_catalog())["valid"] is True
+    assert _other_errors(build_catalog()) == []
 
 
 def test_verified_requires_recorded_evidence_and_must_match_the_registry(monkeypatch):
@@ -179,6 +185,52 @@ def test_verified_requires_recorded_evidence_and_must_match_the_registry(monkeyp
     assert validation_errors("catalog", catalog)
     report = validate_catalog(catalog)
     assert {"code": "UNRECORDED_VERIFIED_CAPABILITY", "id": "mv.deliver.split"} in report["errors"]
+
+
+def test_every_registered_item_needs_an_assessment_whatever_its_status(monkeypatch):
+    """査定を外すと、stable も experimental も検査で落ちる。未導入の部品の仮の行は数えない。"""
+    document = maturity.load_assessments()
+    removed = {"mv.archive.release", "mv.validate", "workflow.delivery"}
+    for record in document["assessments"]:
+        record["ids"] = [identifier for identifier in record["ids"] if identifier not in removed]
+    document["assessments"] = [record for record in document["assessments"] if record["ids"]]
+    _use_document(monkeypatch, document)
+    component = {"available": False, "state": "missing", "reason": "not installed", "operations": 0}
+    monkeypatch.setattr(capability_catalog, "_model3d_capabilities", lambda: (component, []))
+    catalog = build_catalog(runtime=False)
+    errors = maturity.assessment_reference_errors(catalog)
+    assert {(error["code"], error["id"]) for error in errors} == {("UNASSESSED_CAPABILITY", id) for id in removed}
+
+
+def test_group_headings_never_carry_a_verified_or_stable_status(monkeypatch):
+    catalog = build_catalog(runtime=False)
+    groups = {item["id"]: item["maturity"] for item in catalog["capabilities"] if item["kind"] == "command-group"}
+    assert {"mv.story", "mv.workflow", "mv.archive"} <= set(groups) and set(groups.values()) == {"experimental"}
+
+    document = maturity.load_assessments()
+    next(row for row in document["assessments"] if row["ids"] == ["mv.story"])["maturity"] = "verified"
+    _use_document(monkeypatch, document)
+    assert {"code": "GROUP_HEADING_PROMOTED", "id": "mv.story", "maturity": "verified"} in (
+        validate_catalog(build_catalog(runtime=False))["errors"])
+
+
+def test_an_undeclared_effect_fails_validation(monkeypatch):
+    monkeypatch.delitem(capability_catalog.MV_RUNTIME, ("audio", "features"))
+    monkeypatch.delitem(capability_catalog.MV_RUNTIME, ("status",))
+    errors = validate_catalog(build_catalog(runtime=False))["errors"]
+    assert {(error["code"], error["id"], error["effect"]) for error in errors} == {
+        ("UNDECLARED_EFFECT", id, effect) for id in ("mv.audio.features", "mv.status")
+        for effect in ("network", "external_process")}
+
+
+def test_release_states_what_cannot_be_undone():
+    """原本を消す操作は、戻せないこと・途中で止まること・未実施の範囲を必ず読める。"""
+    record = get_item(build_catalog(runtime=False), "mv.archive.release")
+    assert record["maturity"] == "experimental"
+    text = "".join(record["maturity_assessment"]["limitations"])
+    for word in ("元に戻せない", "ごみ箱", "消えたまま残る", "記録に無い", "--evidence", "暗号化しない"):
+        assert word in text
+    assert "一度も試していない" in record["maturity_assessment"]["reason"]
 
 
 def test_documented_status_matches_each_registered_id_once():

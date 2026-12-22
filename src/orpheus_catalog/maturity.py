@@ -13,7 +13,9 @@ from .schemas import load_schema
 
 VALID_MATURITY = {"stable", "verified", "experimental", "external"}
 ASSESSMENT_SCHEMA = "orpheus-maturity-assessments/0.1"
-_ID = re.compile(r"^(mv|model3d|workflow)\.[A-Za-z0-9_.-]+$")
+_ID = re.compile(r"^(mv|model3d|workflow|orpheus|tool|script|terpsichore)\.[A-Za-z0-9_.-]+$")
+# 確認の根拠（資料かテストの節）が無ければ名乗れない状態
+_EVIDENCE_REQUIRED = ("stable", "verified")
 _REVIEW_FIELDS = ("reviewed_on", "review_basis", "next_review")
 
 
@@ -75,7 +77,7 @@ def assessment_index(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
         for failure in validator.iter_errors(detail):
             errors.append({"code": "BAD_MATURITY_ASSESSMENT", "record": position,
                            "path": list(failure.absolute_path), "message": failure.message})
-        if maturity == "verified" and not detail.get("evidence"):
+        if maturity in _EVIDENCE_REQUIRED and not detail.get("evidence"):
             errors.append({"code": "MISSING_MATURITY_EVIDENCE", "record": position})
         for identifier in identifiers:
             if not isinstance(identifier, str) or not _ID.fullmatch(identifier):
@@ -118,7 +120,10 @@ def apply_assessments(capabilities: list[dict[str, Any]], workflows: list[dict[s
 
 def assessment_reference_errors(catalog: dict[str, Any], document: dict[str, Any] | None = None
                                 ) -> list[dict[str, Any]]:
-    """利用可能な登録表に存在しない評価先と、評価を伴わないverifiedを検出する。"""
+    """存在しない評価先、査定の無い項目、グループ見出しの昇格を検出する。
+
+    成熟度は状態にかかわらず査定が要る。読み込めない部品の項目は、査定漏れと決めない。
+    """
     try:
         index = assessment_index(load_assessments() if document is None else document)
     except MaturityAssessmentError as error:
@@ -138,4 +143,14 @@ def assessment_reference_errors(catalog: dict[str, Any], document: dict[str, Any
     for identifier, item in items.items():
         if item.get("maturity") == "verified" and identifier not in index:
             errors.append({"code": "UNRECORDED_VERIFIED_CAPABILITY", "id": identifier})
+        elif identifier not in index and _registered(item):
+            errors.append({"code": "UNASSESSED_CAPABILITY", "id": identifier, "maturity": item.get("maturity")})
+        # 見出しの状態は、中の操作の確認範囲と取り違えられる。確認済みは操作ごとの記録だけで示す
+        if item.get("kind") == "command-group" and item.get("maturity") != "experimental":
+            errors.append({"code": "GROUP_HEADING_PROMOTED", "id": identifier, "maturity": item.get("maturity")})
     return errors
+
+
+def _registered(item: dict[str, Any]) -> bool:
+    """この環境の登録表から得た項目か（未導入の部品の仮の行ではないか）。"""
+    return "component" not in (item.get("availability") or {})

@@ -30,10 +30,11 @@ TOOL_RESOLUTION = _impl.TOOL_RESOLUTION
 MV_OVERRIDES = _impl.MV_OVERRIDES
 MV_COMMAND_OVERRIDES = _impl.MV_COMMAND_OVERRIDES
 MV_RUNTIME = _impl.MV_RUNTIME
+_LIBROSA_NOTE = "librosa が、使える読み取り部品を調べるために PATH の ffmpeg -version を試す場合がある。復号には使わない"
 MV_RUNTIME.update({
     # These entrypoints only validate/read/write local JSON, images or audio in
     # Python. Keep them explicit so complete MV routes do not inherit unknown.
-    ("workflow", "plan"): {},
+    **{("workflow", action): {} for action in ("plan", "omit", "restore")},
     ("lyric-motion",): {},
     ("lipsync",): {},
     ("mora-draft",): {},
@@ -45,18 +46,23 @@ MV_RUNTIME.update({
     ("song-history",): {},
     **{("story", action): {} for action in (
         "propose", "review", "history", "diff", "restore", "export", "analyze", "plan",
-        "revise", "check", "record", "draft", "prepare", "compile",
+        "revise", "check", "record", "draft", "prepare", "compile", "compare", "replan",
     )},
     ("story", "evidence"): {"external_process": "always", "tools": ["ffmpeg"],
                             "external_process_note": "参照動画の検査区間をローカルで復号する"},
-    ("apply-edits",): {},
+    **{(name,): {} for name in ("apply-edits", "confirm-assets", "import-alignment", "status",
+                                "update-lyrics", "validate")},
     ("export-brief",): {},
     ("import-storyboard",): {},
     ("import-assets",): {},
     ("fx", "timeline", "plan"): {},
-    ("gate", "lines"): {},
-    ("gate", "timeline"): {},
-    ("export", "remotion-props"): {},
+    **{("gate", action): {} for action in ("lines", "timeline", "demo", "voice", "notes", "repeat")},
+    **{("fx", action): {} for action in ("accept", "demo", "guides", "masks", "points")},
+    ("fx", "timeline", "demo"): {"external_process": "always", "tools": ["ffmpeg"],
+                                 "external_process_note": "つなぎの見本に使う合成動画を書き出す"},
+    **{("dance", action): {} for action in ("accept", "plan")},
+    **{("export", action): {} for action in ("remotion-props", "subtitles")},
+    ("handoff", "check"): {},
     ("demo",): {"external_process": "always", "tools": ["ffmpeg"],
                 "external_process_note": "合成素材の音源を正規化してprojectを初期化する"},
     ("cue-movie",): {"external_process": "always", "tools": ["ffmpeg"],
@@ -81,6 +87,11 @@ MV_RUNTIME.update({
                        "external_process_note": "外部adapterを起動し、separationでは出力音声をFFprobeで確認する"},
     ("workflow", "check"): {"external_process": "opt-in", "tools": ["ffmpeg"],
                             "external_process_note": "gate設定など動画検査の材料を渡した場合にFFmpegを使う"},
+    ("audio", "keys"): {},
+    **{path: {"external_process": "environment-dependent", "external_process_note": _LIBROSA_NOTE}
+       for path in (("analyze",), ("audio", "grid"), ("audio", "hits"))},
+    ("audio", "features"): {"external_process": "always", "tools": ["ffmpeg"],
+                            "external_process_note": "音源をFFmpegで復号して各コマの値を測る"},
     ("audio", "end"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("audio", "lows"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("dance", "demo"): {"external_process": "always", "tools": ["ffmpeg"],

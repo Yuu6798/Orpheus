@@ -167,13 +167,14 @@ MV の選択 FFmpeg が同梱版以外なら、`doctor` は同梱版の版も確
 | `always` | 通常の実行で行う |
 | `recipe-defined` | adapter・renderer・recipeなど、ユーザーが渡した設定と外部実装次第 |
 | `environment-dependent` | キャッシュ・環境変数・初回取得の状態で変わる。`note`とtool解決情報を確認する |
-| `unknown` | 操作は登録済みだが、実行効果のmetadataがまだ公開されていない。`never`とは扱わず実装・資料を確認する |
+| `unknown` | 操作は登録済みだが、宣言が無い。`never`とは扱わず実装・資料を確認する。同梱の項目に残っていると `orpheus validate` が `UNDECLARED_EFFECT` で止まる |
 
 例:
 
 - `mv render`・`mv preview`・`mv resume`・`mv layer render` のネットワークは `environment-dependent`。`ORPHEUS_BROWSER`を指定せず管理ブラウザーも未取得の初回は、RemotionがChrome Headless Shellを取得し得る。
 - `mv inspect check` のネットワークは `opt-in`。`--vlm`と`--allow-send`を明示し、設定が送信型の場合だけ外部送信できる。
 - `mv run-adapter`、`mv fx legacy`、`model3d external.run` のネットワークは `recipe-defined`。呼び出す外部プログラムを確認する。
+- `mv analyze`・`mv audio grid`・`mv audio hits` の外部プロセスは `environment-dependent`。librosa が読み取り部品を調べるときに、PATH の `ffmpeg -version` を試す場合がある（復号には使わない）。
 - `mv gate check` は設定に動画検査の材料がある場合だけFFmpegを起動するため、外部processは`opt-in`。
 - `model3d check.eyes` はNumPyとPillowで動き、Blenderを起動しない。
 - `model3d model.eye_rig`、`model.eye_keys`、`vrm.look_at`、`render.eye_sheet`、`blender.run_script`はBlenderを起動する。`render.assemble`はFFmpegを起動する。

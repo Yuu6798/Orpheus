@@ -10,6 +10,16 @@ from .maturity import assessment_reference_errors
 from .schemas import validation_errors
 
 
+def undeclared_effects(item: dict[str, Any]) -> list[dict[str, Any]]:
+    """通信か外部プロセスの宣言が無い項目。未導入の部品の仮の行は、宣言を読めないので数えない。"""
+    if item.get("kind") == "command-group" or "component" in item.get("availability", {}):
+        return []
+    requires = item.get("requires", {})
+    return [{"code": "UNDECLARED_EFFECT", "id": item.get("id"), "effect": effect}
+            for effect in ("network", "external_process")
+            if (requires.get(effect) or {}).get("mode") == "unknown"]
+
+
 def validate_catalog(catalog: dict[str, Any] | None = None) -> dict[str, Any]:
     """公開schema、未導入、読込み破損、登録済み領域の参照切れ、効果の記録を別の状態として検査する。"""
     data = catalog or build_catalog()
@@ -37,6 +47,8 @@ def validate_catalog(catalog: dict[str, Any] | None = None) -> dict[str, Any]:
             if key not in seen:
                 errors.append(error)
                 seen.add(key)
+
+        errors += undeclared_effects(item)
 
     return {**report, "schema_version": "orpheus-capability-validation/0.4",
             "valid": not errors, "errors": errors}

@@ -88,9 +88,9 @@ MV_OVERRIDES = {
     "lipsync": {"domain": "2d", "maturity": "experimental", "docs": "docs/lipsync.md",
                   "aliases": ["リップシンク", "歌唱", "口パク", "口形", "発音", "母音", "viseme", "lip sync", "歌声に合わせて口を動かす",
                               "動く顔に口を追従", "口の位置", "mouth track"]},
-    "workflow": {"domain": "workflow", "maturity": "stable", "docs": "docs/workflow.md",
+    "workflow": {"domain": "workflow", "maturity": "experimental", "docs": "docs/workflow.md",
                  "aliases": ["工程計画", "制作計画", "完了確認", "何をすればよい"]},
-    "run-adapter": {"domain": "integration", "maturity": "stable", "docs": "docs/adapters.md",
+    "run-adapter": {"domain": "integration", "maturity": "experimental", "docs": "docs/adapters.md",
                     "aliases": ["歌詞同期", "音源分離", "外部モデル接続", "Suno語タイミング"]},
     "audio": {"domain": "audio", "maturity": "experimental", "docs": "docs/audio.md",
               "aliases": ["拍解析", "BPM", "強打", "低音", "音ハメ"]},
@@ -623,7 +623,7 @@ def _mv_capabilities() -> tuple[dict[str, Any], list[dict[str, Any]]]:
         runtime = MV_RUNTIME.get(path, {})
         capabilities.append({
             "id": "mv." + ".".join(path), "kind": "command-group" if has_children else "command",
-            "domain": meta.get("domain", "video"), "maturity": meta.get("maturity", "stable"), "summary": summary,
+            "domain": meta.get("domain", "video"), "maturity": meta.get("maturity", "experimental"), "summary": summary,
             "aliases": list(meta.get("aliases", [])), "tags": list(dict.fromkeys(path)),
             "entrypoint": {"argv": ["mv", *path], "docs": meta.get("docs", "docs/runbook.md"),
                            "response_json": {"argv": ["mv", "--response-json", *path],
