@@ -1223,6 +1223,7 @@ uv run mv fx timeline render projects/fxtimeline/timeline.json --hooks examples/
 uv run mv fx timeline render projects/fxtimeline/timeline.json --hooks examples/fx/particles_hooks.py
 ```
 
+- 信頼できるファイルだけを渡す。中身は隔離されず、コマンドを実行した利用者の権限でそのまま動く（ファイルの読み書きも通信も止められない。下の決定論の決まりは書き手が守るもので、検査はしない）。描き始める前に、実行するファイルの絶対パス・sha256・呼ぶ関数を stderr に出す（`--quiet` では出さない）。他人から届いた hooks は、先に中身を読む。
 - hooks のファイルは `--hooks` で明示したときだけ実行する。関数はどれも任意で、渡した画を書き換えてよく、同じ形の画を返す。
   - `prepare(ctx)`: 描画の最初に 1 回。
   - `shot(img, t, view)`: ショットの画（つなぎの前）。`t` は timeline の時刻、`view` はそのショットのその時刻の見え方。

@@ -275,6 +275,10 @@ def fx_command(args):
                                              motion_fps=args.motion_fps, frame0=args.frame0, allow=args.allow, bake_shake=args.bake_shake)
         if args.timeline_command == "demo":
             return sequence.demo(args.dir, args.width, args.height, args.duration, args.fps)
+        if args.hooks and not (args.quiet or args.brief):
+            from .. import hook_notice
+            from ..fx import hooks
+            hook_notice.announce(args.hooks, hooks.NAMES)
         result = sequence.render_run(args.timeline, args.out, args.start, args.duration, args.scale, args.force,
                                      None if args.brief else _progress, args.quiet or args.brief, args.hooks,
                                      jobs=args.jobs, reuse_shots=args.reuse_shots, encoding=_encoding(args))
@@ -370,14 +374,14 @@ def fx_command(args):
     if command == "demo":
         return demo.create(args.dir, args.width, args.height, args.duration, args.fps, look=args.look)
     if command == "quick":
-        from ..fx import quick
+        from ..fx import quick, quick_layout
         given = [f"--{name.replace('_', '-')} {value}" for name, value in
                  (("focus", args.focus), ("focus_radius", args.focus_radius), ("path", args.path), ("impact", args.impact),
                   ("impact_at", args.impact_at), ("zoom", args.zoom), ("size", args.size), ("seconds", args.seconds),
                   ("fps", args.fps)) if value is not None]
         given += [f"--{name}" for name in ("preview", "render", "force") if getattr(args, name)]
-        summary = quick.run(args.image, args.out, quick.parse_point(args.focus, "--focus"), quick.parse_path(args.path),
-                            quick.parse_point(args.impact, "--impact"), quick.parse_size(args.size), args.seconds, args.fps,
+        summary = quick.run(args.image, args.out, quick_layout.parse_point(args.focus, "--focus"), quick_layout.parse_path(args.path),
+                            quick_layout.parse_point(args.impact, "--impact"), quick_layout.parse_size(args.size), args.seconds, args.fps,
                             args.zoom, args.impact_at, args.preview, args.render, args.force, _progress,
                             image_text=str(args.image), out_text=str(args.out), focus_radius=args.focus_radius,
                             argv_text=" ".join(given))
