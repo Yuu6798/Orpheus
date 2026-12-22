@@ -8,8 +8,8 @@ from fx_synth import run_cli
 from test_gate import TH, timeline
 from test_gate_flashes import _video as make_video
 
-from mv_pipeline.gate import beat_sync, checks, coverage
-from mv_pipeline.io import PipelineError
+from mv_pipeline.gate import beat_sync, checks, coverage, flashes
+from mv_pipeline.io import PipelineError, RecoveryError
 
 
 def write_gate(folder, line=None, **config):
@@ -167,6 +167,27 @@ def test_beat_sync_counts_a_line_that_starts_exactly_where_the_interval_does(fir
     line["lyrics"][0]["start"] = first - 0.4
     row = beat_sync.check(checks._scoped(line), None, None, None, opts, base["layer"])
     assert row["status"] == "pass" and "歌詞 1 件" in row["summary"]
+
+
+@pytest.mark.parametrize("flash", [None, {}])
+def test_beat_sync_keeps_the_other_checks_when_the_video_cannot_be_read(tmp_path, monkeypatch, flash):
+    (tmp_path / "v.mp4").write_bytes(b"not a video")
+    line = timeline(beats={"beats": [0.5, 3.0], "downbeats": []})
+    where = write_gate(tmp_path, line, video="v.mp4", beat_sync={}, **({} if flash is None else {"flash": flash}))
+    report, out = checks.run(where)
+    row = report["checks"][-1]
+    assert row["check"] == beat_sync.NAME and row["status"] == "fail" and report["overall"] == "fail"
+    assert "歌詞 2 件" in row["summary"] and "明滅を測れません" in row["summary"] and row["problems"][-1]["detail"]
+    assert (out / "gate_report.json").is_file()
+    silent = write_gate(tmp_path, {**line, "lyrics": []}, video="v.mp4", beat_sync={})      # 歌う行が無くても、測れないことを未実施にしない
+    assert checks.run(silent)[0]["checks"][-1]["status"] == "fail"
+
+    def broken(*_, **__):
+        raise RecoveryError("直す手順のある失敗")
+
+    monkeypatch.setattr(flashes, "measure", broken)
+    with pytest.raises(RecoveryError):
+        checks.run(where)
 
 
 def test_beat_sync_reads_the_finished_video_through_the_gate(tmp_path):
