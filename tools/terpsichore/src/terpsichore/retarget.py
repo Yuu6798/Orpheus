@@ -4,6 +4,7 @@ import numpy as np
 from scipy.ndimage import convolve1d
 
 from . import wrist
+from .contract import ALIGNMENTS, PROFILE, TARGET
 from .kinematics import (
     X,
     Y,
@@ -21,7 +22,7 @@ from .kinematics import (
     unit,
     window,
 )
-from .motion import BODY, DIGITS, LIMB, SIDES, Motion, labels, mv, number, numeric, require
+from .motion import DIGITS, SIDES, Motion, labels, mv, number, numeric, require
 
 
 def sole_depth(samples, foot, toe, offset):
@@ -80,12 +81,10 @@ def pelvis_correction(gaps, fps, loop=False):
 
 def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=False, camera=None):
     """FK for the torso and hands, two-link knee solve with corrected pelvis height."""
-    allowed = {"followers", "panels", "pivot", "arm_edits", "pelvis_lift_m", "clearance_m", "wrist_alignment",
-               "clavicle_limit_deg", "arm_clearance"}
-    if unknown := set(profile) - allowed:
+    if unknown := set(profile) - set(PROFILE):
         raise ValueError(f"unknown profile keys: {sorted(unknown)}")
     alignment = profile.get("wrist_alignment", "none")
-    if alignment not in ("none", "world", "camera"):
+    if alignment not in ALIGNMENTS:
         raise ValueError("wrist_alignment must be none, world or camera")
     if alignment == "camera" and camera is None:
         raise ValueError("camera wrist_alignment requires a calibrated camera")
@@ -101,11 +100,8 @@ def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=Fals
     rest = numeric(bind, "rest", (len(names), 3))
     followers = profile.get("followers", {})
     panels = profile.get("panels", [])
-    hands = [f"{finger}{i}" for finger in DIGITS for i in (1, 2)]
-    anatomical = [f"{part}.{side}" for side in SIDES for part in (*LIMB, *hands)]
-    require(m.index, *anatomical)
-    core = ["Root", *(b for b in BODY if b != "UpperChest"), *anatomical]
-    all_names = [*core, *followers, *panels]
+    require(m.index, *(name for name in TARGET if name.endswith((".L", ".R"))))
+    all_names = [*TARGET, *followers, *panels]
     if len(all_names) != len(idx) or set(all_names) != set(idx):
         raise ValueError("bind must contain the required body and only the declared followers and panels")
     frames = np.arange(m.count)
