@@ -5,7 +5,19 @@ import numpy as np
 
 from ..io import ToolError, atomic_json, read_json
 from . import StepResult, execution, number, register, require
-from .parameter_schema import EXTENSIONS, FLAG, INTEGER, NAME, NAMES, NUMBER, POSITIVE, UNIT, nullable, obj, parameters
+from .parameter_schema import (
+    EXTENSIONS,
+    FLAG,
+    INTEGER,
+    NAME,
+    NAMES,
+    NUMBER,
+    POSITIVE,
+    UNIT,
+    nullable,
+    obj,
+    parameters,
+)
 
 SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "lipsync_keys.py"
 MOUTHS = "AIUEOM"
