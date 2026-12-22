@@ -88,7 +88,7 @@ Qwenの文字・単語結果を歌詞行へ順に対応付けます。照合は�
 - 頭と終わりの字が語の境目で一致した行は model。行の中だけ字が違うときは `match_ratio` と `reason` を残します。
 - 頭か終わりの字が食い違う行は、その位置の語から推した秒なので interpolated。
 - 一致が6割（`--threshold`）に満たない行、省かれた繰り返しのように複数の場所へ当てられる行、1つの語が行の境目をまたぐ行だけを unknown・null にします。合った行の時刻は残ります。
-- `--words-output words.json` で語・字ごとの秒（`t`・`end`）を別ファイルに残します。`mv import-alignment` は行の秒だけを取り込むので、[mv mora-draft](mora-draft.md) や [mv lyrics convert](lyrics.md) に使う秒はこのファイルを渡してください。
+- `--words-output words.json` で語・字ごとの秒（`t`・`end`）を別ファイルに残します。`mv import-alignment` は行の秒だけを取り込むので、[mv mora-draft](mora-draft.md) や [mv lyrics convert](lyrics.md) に使う秒はこのファイルを渡してください。歌詞と字が違う所を吸収した語と、行の端を推した語は `interpolated_words` に番号（0から）を残します。
 - 長い曲は `--chunk-s 120` で区間に分けます。切るのは analysis に前後の行の秒がある境目だけで、音から行の位置を推しません。行の秒は `--offset-s` で分離後の音声の時計に直してから切り、音声の外に出る行があれば止めます。秒が無ければ `--segments segments.json`（`[{"start_s": 0, "end_s": 95.5, "ids": ["lyric-001"], "language": "Japanese"}]`。全行を順に1回ずつ。秒は `--audio` に渡す分離後の音声の時計）を渡します。
 - `--language auto` は区間ごとに字の種類（かな・ハングル・ラテン文字）から言語を選びます。漢字だけの行は区別できないので日本語とします。
 
@@ -143,6 +143,6 @@ uv run mv import-alignment projects/song-a projects/song-a/work/suno-alignment.j
 
 - 秒はプロジェクトの切り出し音源の秒（Sunoの秒 + offset_s）です。dance specの `audio` がその切り出し音源で `offset_s` が0なら、動画の秒と同じです。
 - `words` をつなぐと `text` と一致します（dance specの決まり）。Sunoの字が歌詞の行と字面で違う行（空白・記号・全角半角だけの違い）や、秒の無い語がある行は語に分けず、`words` を付けません（dance specでは行だけで描かれます）。
-- `interpolated_words` は `success: false` の語の番号（0から）です。`start`・`end` は歌っている間なので、字を出す長さは作品ごとに決めます。
+- `interpolated_words` は `success: false` の語と、歌詞とSunoの字が違う語の番号（0から）です。`start`・`end` は歌っている間なので、字を出す長さは作品ごとに決めます。
 
 公式API参照：[Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR)、[Demucs](https://github.com/facebookresearch/demucs)。
