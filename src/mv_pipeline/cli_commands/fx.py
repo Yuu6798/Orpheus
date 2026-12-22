@@ -205,6 +205,10 @@ def _fx_parser(commands):
     camera3d.add_argument("--height-m", type=float, default=1.0, help="reference camera height in metres (default: 1)")
     camera3d.add_argument("--motion-fps", type=float, help="motion rate (default: timeline fps)")
     camera3d.add_argument("--frame0", type=float, default=1.0, help="first motion frame (default: 1)")
+    camera3d.add_argument("--allow", nargs="+", choices=("overlap", "images", "video", "depth"), default=[],
+                          help="export what one camera cannot fully carry: xfade/burn as cuts, other stills of the same size, video shots, "
+                               "depth parallax dropped (listed under reduced)")
+    camera3d.add_argument("--bake-shake", action="store_true", help="write the shake cues into the camera keys")
     new = steps.add_parser("new", help="write an fx-timeline/0.3 from shot specs (for example mv fx quick's shot.json) and their "
                                        "start seconds. Does not render")
     new.add_argument("specs", type=Path, nargs="+", help="shot specs in order; they must sit inside the timeline's folder")
@@ -268,7 +272,7 @@ def fx_command(args):
             from ..fx import sequence_camera3d
             return sequence_camera3d.create(args.timeline, args.out, focal_px=args.focal_px, center_px=args.center_px,
                                              origin_px=args.origin_px, height_m=args.height_m,
-                                             motion_fps=args.motion_fps, frame0=args.frame0)
+                                             motion_fps=args.motion_fps, frame0=args.frame0, allow=args.allow, bake_shake=args.bake_shake)
         if args.timeline_command == "demo":
             return sequence.demo(args.dir, args.width, args.height, args.duration, args.fps)
         result = sequence.render_run(args.timeline, args.out, args.start, args.duration, args.scale, args.force,
