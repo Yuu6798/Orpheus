@@ -9,10 +9,11 @@ hooks で足した光（timeline に載らない）と、歌詞の出だしは�
 - frames: 近いとみなすコマの数（既定 1）。
 
 歌は拍の頭から始まるとは限らず、光も拍に合わせないことがあるので、離れていても要確認まで（不合格にしない）。
+動画を読めず明滅を測れないときだけ、不合格の行にする（歌詞の分とほかの検査の結果は残す）。
 """
 import statistics
 
-from ..io import PipelineError
+from ..io import PipelineError, RecoveryError
 
 NAME = "歌詞・明滅と拍"
 DEFAULTS = {"lyrics": True, "flashes": True, "frames": 1.0, "delta": 0.10}
@@ -45,7 +46,7 @@ def check(timeline, analysis, flash_report, video, opts, layers):
         return skip(NAME, "beats")
     first, last = _window(timeline)
     layers = [layers] if isinstance(layers, str) else layers
-    events, unseen = [], []
+    events, unseen, broken = [], [], None
     if opts["lyrics"]:
         found = [("歌詞", ln["start"], ln["text"]) for ln in timeline["lyrics"]
                  if ln["layer"] in layers and ln.get("sung", True) and not ln.get("cut_head") and first <= ln["start"] < last]
@@ -55,10 +56,15 @@ def check(timeline, analysis, flash_report, video, opts, layers):
     if opts["flashes"]:
         if flash_report is None and video is not None:
             from . import flashes
-            flash_report = flashes.measure(video, opts["delta"])
-        if flash_report is None:
+            try:
+                flash_report = flashes.measure(video, opts["delta"])
+            except RecoveryError:
+                raise
+            except PipelineError as error:
+                broken = str(error)[:400]
+        if flash_report is None and broken is None:
             unseen.append("動画の明滅")
-        else:
+        elif flash_report is not None:
             events += [("明滅", first + c["frame"] / flash_report["read"]["fps"], "") for c in flash_report["changes"] if c["direction"] == "up"]
     limit = opts["frames"] / timeline["fps"]
     problems, parts = [], []
@@ -69,9 +75,12 @@ def check(timeline, analysis, flash_report, video, opts, layers):
         far = [row for row in offs if row[0] > limit + EPS]
         parts.append(f"{kind} {len(offs)} 件（拍から {opts['frames']:g} コマ以内 {len(offs) - len(far)}、差の中央値 {statistics.median(o for o, _, _ in offs):.3f} 秒）")
         problems += [{"t": t, "text": text or kind, "detail": f"いちばん近い拍から {off:.3f} 秒離れています"} for off, t, text in far]
-    if not events and unseen:
+    if not events and unseen and broken is None:
         return skip(NAME, "・".join(unseen))
     summary = "、".join(parts) or "対象の出来事 0 件"
     if unseen:
         summary += f"（見ていないもの: {'・'.join(unseen)}）"
-    return result(NAME, "warn" if problems or unseen else "pass", summary, sorted(problems, key=lambda p: p["t"]))
+    problems.sort(key=lambda p: p["t"])
+    if broken is not None:
+        return result(NAME, "fail", f"{summary}。明滅を測れません", [*problems, {"t": None, "text": "", "detail": broken}])
+    return result(NAME, "warn" if problems or unseen else "pass", summary, problems)

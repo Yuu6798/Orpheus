@@ -86,7 +86,7 @@ uv run mv gate check gate.json [--out DIR] [--strict] [--require lyric_time,flas
 | 顔の見切れ（`face_cut` を書いたときだけ） | `faces`（`mv gate faces` の `faces.json`。`visible` つき）と `face_cut`（`{"min_visible", "roles"}`） | `roles`（既定 main）の枠の `min_visible`（既定 1.0）以上が画面に入る。切れたコマは役と label ごとにまとめて**要確認**（不合格にしない）。`visible` の無い faces では未実施。下の「顔の見切れを数える」 |
 | 重ねの字と顔（`overlay` を書いたときだけ） | `overlay`（`{"layers", "alpha", "roles"}`）と `faces` | `mv overlay` で重ねる透過の字（アルファ × 不透明度が `alpha` より大きい画素）が枠の中に無い。実測の主役の顔に重なれば**不合格**、推定の枠とほかの枠（手・扇など）は**要確認**。下の「重ねの字と顔」 |
 
-| 歌詞・明滅と拍（`beat_sync` を書いたときだけ） | `beat_sync`（`{"lyrics", "flashes", "frames", "delta"}`。既定なら `{}`）と `beats` | 歌う行の出だしと、完成動画で測った明るさの上がりが、いちばん近い拍から `frames`（既定 1）コマ以内。離れていれば**要確認**（不合格にしない）。hooks で足した、timeline に載らない光も数える |
+| 歌詞・明滅と拍（`beat_sync` を書いたときだけ） | `beat_sync`（`{"lyrics", "flashes", "frames", "delta"}`。既定なら `{}`）と `beats` | 歌う行の出だしと、完成動画で測った明るさの上がりが、いちばん近い拍から `frames`（既定 1）コマ以内。離れていれば**要確認**（不合格にしない）。動画を読めず明滅を測れないときは不合格の行にし、ほかの検査の結果は残す。hooks で足した、timeline に載らない光も数える |
 
 `flash` を書かない gate.json では、明滅は測らず、検査の行は上の 9 つのまま（合否も同じ）。
 
