@@ -4,15 +4,15 @@
 描いたときと同じなので、同じ PC・同じ ffmpeg なら書き出した動画も同じになる（区間ごとの MP4 を継ぐ方法では、継ぎ目の前後の圧縮が変わる）。
 
     chunks = split(n_frames, bounds, longest)             bounds はショットの頭など、区切りたいコマ
-    render = Segments(opener, chunks, keys, size, out, jobs=…, reuse=…, deep=…)
+    render = Segments(opener, chunks, keys, size, out, owner, jobs=…, reuse=…, deep=…)      owner は設定ファイルと版の名前
     for image in render.frames(): …                       uint8（deep なら uint16）RGB
     render.warnings / render.extra                        描き手が残した注意と、コマごとの記録（顔の枠など）を、コマの順に集めたもの
 
-opener は (モジュール, 関数の名前, 引数の辞書)。関数は {frame(i), extra(i), warnings, close()} を持つ描き手を返す。別のプロセスで開くので、
+opener は (モジュール, 関数の名前, 引数の辞書)。関数は {frame(i), extra(i), notes(first, last), close()} を持つ描き手を返す。別のプロセスで開くので、
 引数は pickle できるものだけにし、描き手は入力とコマの番号だけで絵が決まること（hooks も同じ。前のコマを覚える hooks は使えない）。
 
-keys は区間の絵を決める入力すべての sha256。reuse のとき <out>/segments/<key>.mkv と .json に残し、同じ key を使い回す。残すのは今回と前回の
-run の分だけ。中間ファイルは可逆なので大きい（1080p で 1 コマ 1〜4 MB ほど。粒状感が強いほど増える）。書く前に空きを確かめる。
+keys は区間の絵を決める入力すべての sha256。reuse のとき <out>/segments/<key>.mkv と .json に残し、同じ key を使い回す。残すのは
+owner ごとに今回と前回の run の分だけ。中間ファイルは可逆なので大きい（1080p で 1 コマ 1〜4 MB ほど。粒状感が強いほど増える）。書く前に空きを確かめる。
 """
 import hashlib
 import importlib
@@ -32,7 +32,7 @@ from .. import media, process
 from ..io import PipelineError, atomic_json, read_json, sha256
 from . import probe
 
-SCHEMA = "fx-segment/0.1"
+SCHEMA = "fx-segment/0.2"
 LONGEST = 96                      # 1 区間のコマの上限（長いショットも分けて、並列の待ちと描き直しの幅を抑える）
 WORKER_BYTES = 350 * 1024 * 1024  # 描き手 1 つの下駄（Python・OpenCV・復号）
 FRAME_PLANES = 30                 # 描き手が同時に持つ float32 RGB の画面の数の見積もり
@@ -158,7 +158,7 @@ def _threads(count):
 def _draw(opener, first, last, size, deep, path, stop):
     """区間 [first, last) を描いて path に書き、記録を返す。止める印（stop のファイル）があれば途中でやめる。"""
     source = _open(opener)
-    extra, before = [], len(source.warnings)
+    extra: list = []
 
     def frames():
         for i in range(first, last):
@@ -168,9 +168,9 @@ def _draw(opener, first, last, size, deep, path, stop):
             extra.append(source.extra(i))
 
     pixels = _write(path, frames(), size, deep)
-    # 注意は描き手を開いたときと、ショットを初めて使ったときに増える。その区間で見えた全部を残す（重複は集める側で除く）
+    # 注意は、この区間のものだけを残す（ほかの区間の素材の注意を残すと、直した後も使い回した記録から出てくる）。重複は集める側で除く
     return {"schema_version": SCHEMA, "frames": last - first, "pixels": pixels, "sha256": sha256(path), "deep": deep, "size": list(size),
-            "warnings": list(source.warnings), "new_warnings": len(source.warnings) - before, "extra": extra}
+            "warnings": source.notes(first, last), "extra": extra}
 
 
 def _task(*args):
@@ -181,10 +181,10 @@ def _task(*args):
 
 
 class Segments:
-    def __init__(self, opener, chunks, keys, size, out, *, jobs=1, reuse=False, deep=False, say=None):
+    def __init__(self, opener, chunks, keys, size, out, owner, *, jobs=1, reuse=False, deep=False, say=None):
         self.opener, self.chunks, self.keys = opener, chunks, keys
         self.size, self.out, self.deep, self.say = tuple(size), Path(out), deep, say or (lambda message: None)
-        self.reuse = reuse
+        self.reuse, self.owner = reuse, owner
         self.jobs = worker_count(jobs, size, len(chunks))
         self.warnings, self.extra = [], []
         self.report = {"segments": len(chunks), "reused": 0, "drawn": 0, "frames_drawn": 0, "jobs": self.jobs}
@@ -293,17 +293,18 @@ class Segments:
             pool.shutdown(wait=True, cancel_futures=True)
 
     def _prune(self, folder):
-        """今回と前回の run の区間だけを残す。"""
+        """owner（設定ファイルと版）ごとに、今回と前回の run の区間だけを残す。"""
         ledger = folder / "index.json"
         try:
-            previous = read_json(ledger)["current"]
-        except (PipelineError, OSError, ValueError, KeyError, TypeError):
-            previous = []
-        current = sorted(set(self.keys))
-        if current == previous:
+            sets = {name: [list(keys) for keys in rows] for name, rows in read_json(ledger)["sets"].items()}
+        except (PipelineError, OSError, ValueError, KeyError, TypeError, AttributeError):
+            sets = {}
+        current, kept = sorted(set(self.keys)), sets.get(self.owner, [])
+        if kept and kept[0] == current:
             return
-        keep = set(current) | set(previous)
+        sets[self.owner] = [current, *kept[:1]]
+        keep = {key for rows in sets.values() for keys in rows for key in keys}
         for path in folder.iterdir():
             if path.suffix in (".mkv", ".json") and path.name != "index.json" and path.stem not in keep:
                 path.unlink()
-        atomic_json(ledger, {"schema_version": SCHEMA, "current": current, "previous": previous})
+        atomic_json(ledger, {"schema_version": SCHEMA, "sets": sets})

@@ -6,7 +6,7 @@
 hooks は timeline の全体と前後のショットを読めるので、hooks つきの run は timeline 全体が key に入る（どこかを変えたら全部描き直す）。
 """
 from ..io import PipelineError
-from . import sequence_cues, timeline
+from . import sequence_audio, sequence_cues, timeline
 from .segments import key_of, split
 from .sequence_effects import echo_times
 from .sequence_plan import plan_frame
@@ -28,9 +28,9 @@ class Source:
         self.fps, self.start, self.with_faces, self.deep = timeline_.data["output"]["fps"], start, faces, deep
         self.ctx = Context(timeline_, scale, None if hooks is None else Hooks(hooks))
 
-    @property
-    def warnings(self):
-        return self.ctx.warnings
+    def notes(self, first, last):
+        """その区間に映るショットの注意（timeline の注意は、集める側が足す）。"""
+        return self.ctx.notes(seen_shots(self.ctx.data, [timeline.frame_time(i, self.fps, self.start) for i in range(first, last)]))
 
     def frame(self, i):
         return self.ctx.frame(timeline.frame_time(i, self.fps, self.start), deep=self.deep)
@@ -55,11 +55,9 @@ def open_source(**options):
     return Source(**options)
 
 
-def _uses_audio(value):
-    """設定のどこかに音の駆動（audio の欄）があるか。"""
-    if isinstance(value, dict):
-        return "audio" in value or any(_uses_audio(v) for v in value.values())
-    return isinstance(value, list) and any(_uses_audio(v) for v in value)
+def seen_shots(data, times):
+    """times のどれかで映るショットの番号（つなぎの前のショットと、残像で見える前の時刻のショットを含む）。"""
+    return sorted({index for t in times for moment in (t, *echo_times(data, t)) for index, _, _ in plan_frame(data, moment)[0]})
 
 
 def plan(tl, shots, start, n_frames, common):
@@ -71,7 +69,7 @@ def plan(tl, shots, start, n_frames, common):
     hooked = common.get("hooks") is not None
     keys = []
     for first, last in chunks:
-        seen = sorted({index for t in times[first:last] for moment in (t, *echo_times(data, t)) for index, _, _ in plan_frame(data, moment)[0]})
+        seen = seen_shots(data, times[first:last])
         view = {k: v for k, v in data.items() if k not in UNSEEN}
         if hooked:
             view = dict(data)
@@ -81,7 +79,8 @@ def plan(tl, shots, start, n_frames, common):
             view["cues"] = [c for c in data.get("cues", []) if any(sequence_cues.active_at([c], t) for t in times[first:last])]
             if data["pulse"] is None:
                 view["beats"] = None
-            if not _uses_audio(view["shots"]) and not _uses_audio(view.get("effects")):
+            # 音の特徴を絵に使うのは emitter だけ（つないだ後の effects と、映るショットの spec）
+            if not data.get("effects", {}).get("emitters") and not any(sequence_audio.listens(tl.specs[i].data) for i in seen if tl.specs[i] is not None):
                 view.pop("features", None)
         view["records"] = [{**shots[i], "data": None if tl.specs[i] is None else tl.specs[i].data,
                             "tail": _overlap_tail(data["shots"], i)} for i in (range(len(data["shots"])) if hooked else seen)]

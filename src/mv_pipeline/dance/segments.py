@@ -19,9 +19,8 @@ class Source:
         self._frame, self.start = compose.frame, start
         self.ctx = compose.prepare(sp, scale, out, None if hooks is None else Hooks(hooks))
 
-    @property
-    def warnings(self):
-        return self.ctx.warnings
+    def notes(self, first, last):
+        return []               # 注意は、呼ぶ側の prepare が全部集めている
 
     def frame(self, i):
         return self._frame(self.ctx, timeline.frame_time(i, self.ctx.fps, self.start))

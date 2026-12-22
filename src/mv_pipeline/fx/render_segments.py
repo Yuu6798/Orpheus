@@ -17,9 +17,8 @@ class Source:
         self._frame, self.variant, self.start, self.deep = render.frame, variant, start, deep
         self.ctx = render.prepare(sp, scale)
 
-    @property
-    def warnings(self):
-        return self.ctx.warnings
+    def notes(self, first, last):
+        return []               # 注意は、呼ぶ側の prepare が全部集めている
 
     def frame(self, i):
         image = self._frame(self.ctx, timeline.frame_time(i, self.ctx.fps, self.start), self.variant, deep=self.deep)

@@ -52,6 +52,11 @@ def signals(features, start=0.0):
     return lambda t: features.at(min(max(start + t, 0.0), last))
 
 
+def listens(data):
+    """ショットの設定 data（fx の Spec の data）の絵が、音の特徴で変わりうるか（emitter があるか）。描き手と、区間の key が共通で使う。"""
+    return any(effect["type"] == "emitter" for effect in (data["layers"] or {}).get("effects", []))
+
+
 def load(binding, base, audio, duration):
     path = safe_path(base, binding["path"])
     try:
