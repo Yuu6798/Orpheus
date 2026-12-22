@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -93,3 +94,19 @@ def test_in_frame_caption_reports_no_clipping(tmp_path, capsys):
     assert result["clipping"]["clipped"] is False
     report = read_json(tmp_path / "inside/clipping.json")
     assert report["clipped"] is False and report["glyphs"] == []
+
+
+def test_graphemes_are_drawn_and_right_to_left_is_refused(tmp_path, capsys):
+
+    from mv_pipeline import cli
+    row = {"text": "e\u0301a", "glyphs": [0, .1], "end": 1, "units": "grapheme"}
+    timing = tmp_path / "t.json"
+    timing.write_text(json.dumps([row]), encoding="utf-8")
+    args = ["lyric-motion", str(timing), "--fps", "4", "--frames", "2", "--size", "64", "64"]
+    font = next((p for p in ("C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf") if Path(p).exists()), None)
+    if font:
+        assert cli.main([*args, "--font", font, "--out", str(tmp_path / "out")]) == 0
+        assert json.loads(capsys.readouterr().out)["glyphs"] == 2
+        timing.write_text(json.dumps([{"text": "שלום", "glyphs": [0, .1, .2, .3], "end": 1}]), encoding="utf-8")
+        assert cli.main([*args, "--font", font, "--out", str(tmp_path / "rtl")]) == 1
+        assert "右から左" in capsys.readouterr().err and not (tmp_path / "rtl").exists()

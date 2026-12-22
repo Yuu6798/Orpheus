@@ -29,12 +29,17 @@ def material(tmp_path_factory):
 
 @pytest.fixture
 def isolated(monkeypatch):
+    """使おうとした回を数える。CLI が例外を受け止めて続けても、記録で分かる。"""
+    used = []
+
     def refuse(*args, **kwargs):
+        used.append(args[1:2])
         raise AssertionError("宣言に無い通信か外部プロセスを使いました")
 
     monkeypatch.setattr(subprocess.Popen, "__init__", refuse)
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(socket.socket, "bind", refuse)
+    return used
 
 
 CASES = {
@@ -63,10 +68,10 @@ def test_the_whole_isolated_route(material, isolated, monkeypatch, capsys):
         runtime = MV_RUNTIME[path]
         assert not runtime.get("tools") and runtime.get("external_process", "never") == "never", path
         assert cli.main(argv) == 0, (path, capsys.readouterr().err[-600:])
+        assert not isolated, (path, isolated)
 
 
 def test_the_block_would_notice_a_program(material, isolated):
     """この検査自体が効いていること: FFmpeg を使う命令は同じ条件で止まる。"""
     assert MV_RUNTIME[("audio", "features")]["external_process"] == "always"
-    with pytest.raises(AssertionError, match="宣言に無い"):
-        cli.main(["audio", "features", str(material / "gate/vocals.wav")])
+    assert cli.main(["audio", "features", str(material / "gate/vocals.wav")]) != 0 and isolated

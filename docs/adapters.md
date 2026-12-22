@@ -14,7 +14,17 @@ storyboardや画像プロンプトからプログラムを起動することは�
 }
 ```
 
-利用可能な置換はaudio、lyrics、analysis、output。シェルは使いません。
+利用可能な置換はaudio、lyrics、analysis、output と、Orpheus のソース一式の場所を指す repo。シェルは使いません。
+
+argv の先頭（実行ファイル）は次のどれかで指定します。相対パスは受け付けません。
+
+| 書き方 | 使うもの |
+|---|---|
+| 絶対パス | そのファイル（モデルごとに別の環境を使うときの基本） |
+| `{python}` | Orpheus を動かしている Python |
+| 名前だけ（例 `whisperx`） | Orpheus と同じ環境の実行ファイル、なければ PATH。Windows でも今いるフォルダーは見ません。`.bat`・`.cmd` は名前だけでは選びません（絶対パスなら使えます） |
+
+実際に使った実体は `work/<種類>.provenance.json` の `executable` に残ります。名前だけの指定で実体が変わったときは、前の結果を使い回しません。
 
 この設定に `"timeout_s": 900` を追加すると、外部処理を待つ上限を 900 秒にできます。
 省略時は環境変数 `ORPHEUS_PROCESS_TIMEOUT_S`、どちらも未指定なら 7,200 秒です。
@@ -59,7 +69,7 @@ confidenceはconfidence_definitionがある場合のみ搬入します。全モ�
 
 ## 同梱の接続スクリプト
 
-- `scripts/demucs_separate.py`: 既存のdemucs環境からHTDemucsのvocalsを取り出します。未キャッシュの重みはDemucsがダウンロードする可能性があります。
+- `scripts/demucs_separate.py`: 既存のdemucs環境からHTDemucsのvocalsを取り出します。伴奏や4・6ステムの保存と遅れの計測もできます（下の「音源分離のステムと遅れ」）。未キャッシュの重みはDemucsがダウンロードする可能性があります。
 - `scripts/qwen_align.py`: 既存qwen-asr環境と事前取得済みのローカルモデルを使用します。モデルディレクトリ、言語、デバイス、offsetを明示します。ネットワーク経由の重み取得は無効です。
 - `scripts/suno_align.py`: 保存済みのSunoの歌詞アラインメント（語ごとの秒）を共通形式へ変換します。音源もモデルも使わず、標準ライブラリだけで動きます。ネットワークには出ません（下の「Sunoの語タイミング」）。
 
@@ -69,13 +79,33 @@ Qwenのargv例：
 {
   "tool": "qwen-asr",
   "version": "使用環境の実際の版",
-  "argv": ["C:/models/qwen/.venv/Scripts/python.exe", "C:/code/Orpheus/scripts/qwen_align.py", "--audio", "{audio}", "--analysis", "{analysis}", "--output", "{output}", "--model-dir", "C:/models/Qwen3-ForcedAligner-0.6B", "--offset-s", "0", "--language", "Japanese", "--device", "cpu"]
+  "argv": ["C:/models/qwen/.venv/Scripts/python.exe", "{repo}/scripts/qwen_align.py", "--audio", "{audio}", "--analysis", "{analysis}", "--output", "{output}", "--model-dir", "C:/models/Qwen3-ForcedAligner-0.6B", "--offset-s", "0", "--language", "Japanese", "--device", "cpu"]
 }
 ```
 
-Qwenの文字・単語結果を歌詞行へ順に対応付けます。テキストが一致しない場合や一つのトークンが行境界をまたぐ場合は、時刻を推測せずunknownにします。
+Qwenの文字・単語結果を歌詞行へ順に対応付けます。照合は字の単位で、全角半角・大文字小文字・空白・記号の違いは無視します。
+
+- 頭と終わりの字が語の境目で一致した行は model。行の中だけ字が違うときは `match_ratio` と `reason` を残します。
+- 頭か終わりの字が食い違う行は、その位置の語から推した秒なので interpolated。
+- 一致が6割（`--threshold`）に満たない行、省かれた繰り返しのように複数の場所へ当てられる行、1つの語が行の境目をまたぐ行だけを unknown・null にします。合った行の時刻は残ります。
+- `--words-output words.json` で語・字ごとの秒（`t`・`end`）を別ファイルに残します。`mv import-alignment` は行の秒だけを取り込むので、[mv mora-draft](mora-draft.md) や [mv lyrics convert](lyrics.md) に使う秒はこのファイルを渡してください。
+- 長い曲は `--chunk-s 120` で区間に分けます。切るのは analysis に前後の行の秒がある境目だけで、音から行の位置を推しません。秒が無ければ `--segments segments.json`（`[{"start_s": 0, "end_s": 95.5, "ids": ["lyric-001"], "language": "Japanese"}]`。全行を順に1回ずつ）を渡します。
+- `--language auto` は区間ごとに字の種類（かな・ハングル・ラテン文字）から言語を選びます。漢字だけの行は区別できないので日本語とします。
+
+区間分け・照合は合成の入力と代役の同期器で確かめた範囲です。
 confidenceは生成しません。動作確認済みの分離・同期モデルはこの実装環境では見つかっておらず、実モデル推論は未検証です。
 実曲の最初の比較は最大2経路に抑え、不十分な部分はapply-editsで修正して制作を続けます。
+
+## 音源分離のステムと遅れ
+
+```sh
+python scripts/demucs_separate.py --audio clip.wav --output vocals.wav --stems 4 --stems-dir stems --report stems.json
+python scripts/demucs_separate.py --audio clip.wav --measure-only vocals.wav
+```
+
+- `--stems` は 2（既定。`vocals`・`no_vocals`＝伴奏）、4（＋`drums`・`bass`・`other`）、6（＋`guitar`・`piano`。既定のモデルは `htdemucs_6s`）。`--stems-dir` に全ステムを残します。省略時は従来どおりボーカルだけです。
+- `--report` と `--measure-only` は、元の音源との相互相関を曲の5か所で取り、`offset_s`（音源の秒 = 分離後の秒 + offset_s）を測ります。`reliable` が true のときだけ run-adapter の設定の `offset_s` に使ってください。相関が低い・場所ごとに2 ms より散らばる場合は false です。16・24・32 bit の整数 PCM WAV どうしで測ります。
+- ステムの受け渡しと計測は、代役の分離器と、遅れが既知の合成音で確かめました。本物のモデルの遅れや分離の質は測っていません。
 
 ## Sunoの語タイミング
 
@@ -87,14 +117,14 @@ uv run mv import-alignment projects/song-a projects/song-a/work/suno-alignment.j
 ```
 
 リップシンク用には `scripts/suno_align.py` に `--words-output words.json --word-ends` を付けると、
-語の終了秒も残せます。[mv mora-draft](mora-draft.md) に渡して試聴・補正してください。dance 用には従来どおり `--word-ends` を省きます。
+語の終了秒も残せます。[mv mora-draft](mora-draft.md) に渡して試聴・補正してください。dance-shot/0.3 も `words[].end` を受け付け、[`style.wipe`](dance.md) で色を流す終わりに使います。0.1・0.2 の spec に貼るときは `--word-ends` を省きます。
 
 `--source-offset-s` はSunoの秒から `mv init` に渡した音源の秒へのずれです（mv initに渡した音源の秒 = Sunoの秒 + これ）。Sunoからダウンロードした音源をそのまま使ったなら0です。切り出しの頭（analysisの `audio.source_start_s`）は自動で引き、出力の `offset_s` はそれを合わせた値になります（切り出しの秒 = Sunoの秒 + offset_s）。
 
 - **行の分け方**：語の文字列をつないだ全文を改行で切ります。改行はふつう次の行の頭の語に付いて来ますが（`"\nしろい"` のような語）、前の語の後ろにあっても同じに扱います。`[Verse]` `[Chorus]` などの角かっこの見出しと行の両端の空白は外し、行の中の空白（`" そら"` の頭の空白）は行の字に残します。最後の語の後ろの改行は数えません。丸かっこ（コーラス）は歌われる字として残します。
 - **行の秒**：頭の語の `start_s` から終わりの語の `end_s` までです。頭か終わりの語が `success: false`（Sunoが置けず、隣の語から推した秒）なら interpolated、そうでなければ model です。行の途中の `success: false` は行の秒に使いません。
-- **行の対応**：Sunoの行と歌詞の行を順に1対1で当てます。字は全角半角・大文字小文字・空白・記号の違いを無視して比べ、`text` か `alignment_text` と一致すれば同じ行とします。行数が違うときや、1行でも字が違うときは、行の対応を決められないので全部の行をunknown・nullにします。理由は各行の `reason` と標準エラーに出ます。
-- **曲の一部を使うとき**（`mv init --start S --duration D`）：歌詞を切り出しの行だけにしたときは、Sunoの行のうち切り出しの中に収まる行（続いた並び）が歌詞と同じ数のときだけ、それを当てます。同じ字の行（くり返しのサビなど）は秒で見分けます。切り出しのすぐ外の行の秒が分からないときは当てません。
+- **行の対応**：Sunoの行と歌詞の行を順に1対1で当てます。字は全角半角・大文字小文字・空白・記号の違いを無視して比べ、`text` か `alignment_text` と一致すれば同じ行とします。行数が違うときや字が違う行があるときは、Qwenと同じ字の単位の照合に切り替え、合った行の秒を残して合わない行だけunknown・nullにします（頭か終わりの字が違う行はinterpolated）。切り出しの外と分かっている行は先に除きます。理由は各行の `reason` と標準エラーに出ます。`--strict` を付けると、以前のとおり1行でも違えば全部の行をunknownにします。
+- **曲の一部を使うとき**（`mv init --start S --duration D`）：歌詞を切り出しの行だけにしたときは、Sunoの行のうち切り出しの中に収まる行（続いた並び）が歌詞と同じ数のときだけ、それを当てます。同じ字の行（くり返しのサビなど）は秒で見分けます。切り出しのすぐ外の行の秒が分からないときは、数では当てず字の照合に進みます。
 - **unknownになる行**：行の境目をまたぐ語（1つの語に前の行の終わりと次の行の頭が入っている）のある2行と、切り出しの範囲からはみ出す行です。
 - **残すもの**：元の語の並びは `raw_words`、Sunoの `audio_id` は `suno` に残ります。confidenceは作りません（`p_align` の定義をSunoが示していないため）。`tool.version` はSunoが版を返さないので既定で `not reported by Suno` です。取得日などを残すなら `--tool-version` で書きます。
 - **前提（未検証）**：Sunoの1回の生成で出る2曲は歌詞が同じなので、字の照合では見分けられません。ダウンロードした音源と同じ曲の `audio_id` の応答を使ってください。Sunoの0秒とダウンロードしたWAV・MP3の0秒がそろっていることも前提で、確かめていません（MP3はデコーダの遅れが出ることがあります）。

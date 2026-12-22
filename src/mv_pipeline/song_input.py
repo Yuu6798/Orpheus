@@ -3,23 +3,25 @@ import math
 import re
 from pathlib import Path
 
-from . import pipeline, remotion_props, subtitles, validate
+from . import lyric_timing, pipeline, remotion_props, subtitles, validate
 from .io import PipelineError, atomic_json, read_json
 from .validate import require
 
 
 def _check_lrc(text):
+    previous = -1.0
     for number, line in enumerate(text.splitlines(), 1):
         line = line.strip()
         if not line or re.fullmatch(r"\[(?:ar|al|ti|au|by|length|re|ve|tool|lang):[^\]]*\]", line, re.I):
             continue
-        if re.fullmatch(r"\[offset:[+-]?0+\]", line, re.I):
+        if re.fullmatch(r"\[offset:\s*[+-]?\d+\s*\]", line, re.I):
             continue
-        if line.lower().startswith("[offset:"):
-            raise PipelineError("LRC の offset は時刻に反映してから取り除いてください")
         m = subtitles._LRC.fullmatch(line)
-        if not m or float(m[2]) >= 60 or subtitles._LRC.match(m[3].lstrip()) or re.search(r"<\d+:\d+", m[3]):
+        if not m or float(m[2]) >= 60 or subtitles._LRC.match(m[3].lstrip()):
             raise PipelineError(f"LRC の {number} 行目を [00:01.50]歌詞 の形にし、1 行に時刻を 1 つだけ指定してください")
+        start = int(m[1]) * 60 + float(m[2])
+        require(start >= previous, f"LRC の {number} 行目の時刻が前の行より早くなっています")
+        previous = start
 
 
 def read_lyrics(path, reviewed):
@@ -36,10 +38,17 @@ def read_lyrics(path, reviewed):
             rows = [{"id": str(i), "text": s.strip(), "start": None, "end": None} for i, s in enumerate(text.splitlines(), 1) if s.strip()]
             require(not any(subtitles._LRC.match(r["text"] or "") for r in rows), "時刻のある歌詞は .lrc として保存してください")
         else:
+            rows = []
             if kind == ".lrc":
                 _check_lrc(path.read_text(encoding="utf-8-sig"))
             else:
                 data = read_json(path)
+                if isinstance(data, dict) and isinstance(data.get("lines"), list):      # 語の時刻の JSON と lyric-timing/0.1
+                    doc, _, _ = lyric_timing.load(path)
+                    require(len({line.get("track") for line in doc["lines"]}) == 1,
+                            "パートが 2 つ以上あります。mv lyrics convert --track で主旋律を選び、もう一方は --harmony-lyrics に渡してください")
+                    data = {"audio_sha256": doc["audio_sha256"], "lyrics": doc["lines"]}
+                    rows = [{"id": line["id"], "text": line["text"], "start": line["start_s"], "end": line["end_s"]} for line in doc["lines"]]
                 if isinstance(data, dict):
                     digest = data.get("audio_sha256")
                     if digest is None and isinstance(data.get("audio"), dict):
@@ -47,7 +56,8 @@ def read_lyrics(path, reviewed):
                     data = data.get("lyrics")
                 require(isinstance(data, list) and all(isinstance(r, dict) and isinstance(r.get("text"), str) for r in data),
                         '歌詞の JSON は [{"text": "…", "start": 1.2, "end": 3.4}, …] または timings.json の形です')
-            rows, _, _ = subtitles.read_source(path)
+            if not rows:
+                rows, _, _ = subtitles.read_source(path)
     except UnicodeDecodeError as exc:
         raise PipelineError(f"歌詞を UTF-8 で保存してください: {path}") from exc
     require(rows, "表示できる歌詞がありません。空白以外の文字を 1 行以上書いてください")
@@ -88,7 +98,44 @@ def display_rows(rows, duration, fps, draft):
     return result, shortened
 
 
-def prepare(root, audio, lyrics, fps, size, reviewed):
+def _word_times(lyrics, rows, before):
+    """行ごとの語の時刻。時刻だけを直した再出力では、前の語の時刻を行の歌い出しの差だけずらして使う。"""
+    kind = lyrics.suffix.lower()
+    require(kind != ".txt", "--karaoke には語の時刻のある歌詞（拡張 LRC・--words-output の JSON など）が必要です")
+    doc, _, _ = lyric_timing.load(lyrics)
+    found = [line.get("words") for line in doc["lines"]]
+    if before is not None and not any(found):
+        old = {row["id"]: row for row in read_json(before)}
+        for i, row in enumerate(rows):
+            known = old.get(f"lyric-{i + 1:03d}")
+            if known and known["text"] == row["text"]:
+                shift = row["start"] - known["start_s"]
+                found[i] = [{**word, **{key: word[key] + shift for key in ("start_s", "end_s") if word.get(key) is not None}}
+                            for word in known["words"]]
+    missing = [str(i) for i, words in enumerate(found, 1) if not words]
+    require(not missing, f"--karaoke には全部の行に語の時刻が必要です。{', '.join(missing[:8])} 行目にありません")
+    return found
+
+
+def harmony(root, path, props, duration, digest):
+    """同時に歌う別のパートを、主旋律とは別の表示の表にする。"""
+    require(path.suffix.lower() != ".txt", "--harmony-lyrics には時刻のある歌詞（.lrc か .json）が必要です")
+    rows, _, own = read_lyrics(path, False)
+    require(own is None or own == digest, "ハモリの歌詞の時刻表と音源が一致しません")
+    material, _ = display_rows(rows, duration, props["fps"], False)
+    lines = []
+    for i, row in enumerate(material, 1):
+        start, end = validate.frame_span(row["start_s"], row["end_s"], props["fps"], props["duration_frames"])
+        lines.append({"id": f"harmony-{i:03d}", "text": row["text"], "display": row["text"], "sung": True, "start_frame": start,
+                      "end_frame": end, "timing_source": "manual", "review_status": "unreviewed", "confidence": None})
+    atomic_json(root / "harmony-timings.json", {"audio_sha256": digest, "lyrics": [
+        {"id": line["id"], **row} for line, row in zip(lines, material)]})
+    result = {**props, "lines": lines, "untimed": []}
+    atomic_json(root / "harmony-props.json", result)
+    return result
+
+
+def prepare(root, audio, lyrics, fps, size, reviewed, *, karaoke=False, word_times=None):
     rows, kind, digest = read_lyrics(lyrics, reviewed)
     source = root / "lyrics.txt"
     source.write_text("".join(r["text"] + "\n" for r in rows), encoding="utf-8")
@@ -108,4 +155,10 @@ def prepare(root, audio, lyrics, fps, size, reviewed):
         pipeline.save_analysis(project, a)
     remotion_props.export(project, root / "props.json", storyboard=False)
     props = read_json(root / "props.json")
+    if karaoke:
+        words = _word_times(Path(lyrics), rows, word_times)
+        atomic_json(root / "word-times.json", [{"id": line["id"], "text": row["text"], "start_s": row["start"], "words": found}
+                                               for line, row, found in zip(props["lines"], rows, words, strict=True)])
+        for line, found in zip(props["lines"], words):
+            line["words"] = found
     return props, {"format": kind[1:], "blank_before_next": shortened, "audio_seconds": sound["duration_s"]}

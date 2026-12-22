@@ -5,12 +5,14 @@ import math
 import os
 import re
 import tempfile
+import time
 from collections.abc import Collection
 from pathlib import Path, PurePosixPath
 
 from orpheus_catalog.resources import ROOT as REPO
 
 from . import process
+from .live_log import LiveLog
 
 
 class PipelineError(Exception):
@@ -157,6 +159,18 @@ def spec_error(label: str, detail: str, errors, *, path=None, message=None) -> R
                         errors, path=path)
 
 
+def replace_file(source, target):
+    """os.replace。Windows では、相手が読んでいる一瞬（mv status・ウイルス検査など）だけ断られるので、短く待ってやり直す。"""
+    attempts = 20 if os.name == "nt" else 1
+    for attempt in range(attempts):
+        try:
+            return os.replace(source, target)
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.05)
+
+
 def atomic_json(path, data):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -167,7 +181,7 @@ def atomic_json(path, data):
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(tmp, path)
+        replace_file(tmp, path)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
@@ -312,8 +326,9 @@ def run(args, log=None, cwd=None, *, timeout=None, default_timeout=process.DEFAU
     # 子の標準入出力を UTF-8 にそろえる（利用者が PYTHONIOENCODING を決めていればそれを使う）。
     env = {**os.environ, **(extra_env or {})}
     env.setdefault("PYTHONIOENCODING", "utf-8")
+    live = LiveLog(log) if log else None
     try:
-        result, expired = process.capture([str(a) for a in args], cwd, env, limit)
+        result, expired = process.capture([str(a) for a in args], cwd, env, limit, log=live)
     except FileNotFoundError as error:
         from .recovery import absolute
         # filename can be an executable searched on PATH, or an absent cwd.
@@ -322,10 +337,9 @@ def run(args, log=None, cwd=None, *, timeout=None, default_timeout=process.DEFAU
             code="DEPENDENCY_ERROR", evidence={"argv": [str(a) for a in args],
             "cwd": absolute(cwd or Path.cwd()), "filename": os.fsdecode(error.filename) if error.filename else None}) from error
     log_error = None
-    if log:
+    if live:
         try:
-            Path(log).parent.mkdir(parents=True, exist_ok=True)
-            Path(log).write_text(result.stdout + result.stderr, encoding="utf-8")
+            live.finish(result.stdout + result.stderr)
         except OSError as error:
             if not result.returncode and not expired:
                 raise
@@ -333,8 +347,8 @@ def run(args, log=None, cwd=None, *, timeout=None, default_timeout=process.DEFAU
     if expired:
         raise process_timeout(args, limit, result.returncode, cwd=cwd, log=log, log_error=log_error)
     if result.returncode:
-        details = [_render_error_summary(result.stderr), result.stderr[-2500:], log_error]
         from .recovery import absolute, action
+        details = [_render_error_summary(result.stderr), result.stderr[-2500:], log_error]
         evidence = {"argv": [str(a) for a in args], "cwd": absolute(cwd or Path.cwd()),
                     "returncode": result.returncode}
         if log and not log_error:

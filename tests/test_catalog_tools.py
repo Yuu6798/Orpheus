@@ -133,10 +133,10 @@ def test_orpheus_lists_its_own_commands_and_declares_every_effect():
 def test_programs_that_send_data_say_so():
     items = {item["id"]: item for item in capability_catalog.build_catalog(runtime=False)["capabilities"]}
     for item in catalog_tools.ITEMS:
-        if item["source"] is None:
+        if item["source"] is None or item["id"] == "script.external_api":  # 台帳を集計するだけの入口
             continue
         text = (ROOT / item["source"]).read_text(encoding="utf-8")
-        sends = bool(re.search(r"urllib\.request|http\.client|import anthropic", text))
+        sends = bool(re.search(r"urllib\.request|http\.client|import anthropic|import (gemini|vlm)_common", text))
         mode = items[item["id"]]["requires"]["network"]["mode"]
         if sends:
             assert mode in ("always", "opt-in"), item["id"]

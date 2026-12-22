@@ -22,7 +22,7 @@ def _glyph_problems(font, characters, *, draft=False):
 
 def check_glyphs(font, characters):
     for char, _ in _glyph_problems(font, characters):
-        raise ValueError(f"font has no distinct glyph for {char!r} (U+{ord(char):04X})")
+        raise ValueError(f"font has no distinct glyph for {char!r} ({' '.join(f'U+{ord(c):04X}' for c in char)})")
 
 
 def glyph_audit(font, lines):
