@@ -21,6 +21,7 @@ from .cli_commands.cue_movie import _cue_movie_parser, cue_movie_command
 from .cli_commands.dance import _dance_parser, dance_command
 from .cli_commands.deliver import _deliver_parser, deliver_command
 from .cli_commands.export import _export_parser, export_command
+from .cli_commands.formats import _formats_parser, formats_command
 from .cli_commands.fx import _fx_parser, fx_command
 from .cli_commands.gate import _gate_parser, gate_command
 from .cli_commands.handoff import _handoff_parser, handoff_command
@@ -125,6 +126,7 @@ def parser(*, response_json=False, expand_story=True):
     _handoff_parser(commands)
     _inspect_parser(commands)
     _workflow_parser(commands)
+    _formats_parser(commands)
     _export_parser(commands)
     _sheet_parser(commands)
     _layer_parser(commands)
@@ -207,7 +209,7 @@ GROUP_COMMANDS = {"fx": fx_command, "dance": dance_command, "gate": gate_command
                   "workbench": workbench_command, "features": features_command,
                   "song-history": song_history_command,
                   "story": story_command,
-                  "inspect": inspect_command, "workflow": workflow_command, "export": export_command, "overlay": overlay_command,
+                  "inspect": inspect_command, "workflow": workflow_command, "formats": formats_command, "export": export_command, "overlay": overlay_command,
                   "sheet": sheet_command, "layer": layer_command, "deliver": deliver_command, "audio": audio_command}
 
 

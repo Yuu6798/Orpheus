@@ -606,6 +606,9 @@ uv run --no-sync python tools/compare_sequences.py --font PATH_TO_JAPANESE_FONT 
 
 ## まだ測っていないこと
 
+どの道具と workflow に記録が無いか、測り方が偏っていないかは `uv run orpheus evaluations --coverage` で数える。
+2026-12-23 の時点で、記録が 1 件も無い workflow は `delivery`・`eye_rebuild`・`longform_narration`・`shorts_from_timeline` の 4 つ。下の一覧は、件数では分からない残りを書く。
+
 - 全曲の企画・素材作りから採用、修正までを含む比較、3D の全工程
 - 検品（`mv inspect`）の見落とし率の、母数のある値（2026-12-01 に記録から数えたユウの指摘は 2 件だけ。これからの制作で、指摘を `inspect-pointers/0.1` で残して `mv inspect recall` で数える）と、人物の切り抜きを渡したときの形・衣装の傷の値。絵の傷を絵で確かめた二段目の値（2026-12-01 は、報告の絵が残っていないか小さくて、1 件も決められなかった。報告を `stills/`・`evidence/`・`manual/` ごと残す）
 - 手戻り 1 回あたりの重さ（時間・トークン）
@@ -624,6 +627,34 @@ setup と Codex 依頼文を更新後に再取得し、本文と SHA-256 が保�
 4. 出来を比べるときは、作り手を伏せ、組ごとに A・B を入れ替える。
 5. トークン・時間・ツール呼び出し・不具合を測り、平均だけでなく組ごとの値も残す。
 6. 限界（素材の数、判定役が何を見たか）と、測っていないことを書く。
+
+## 人が見比べる盲検（`tools/blind_review.py`）
+
+作り手を伏せて、2 つの出力（動画・画像・音）を人が見比べるための一式。標準ライブラリだけで動き、通信しない。人が見比べた記録は、まだ無い。
+
+1. 比べる前に、組・問い・見る人数を決めて `review.json` に書く。結果を見てから問いを足さない。
+
+   ```json
+   {"schema_version": "blind-review/0.1", "title": "字幕の見比べ", "question": "字幕の置き場は、どちらが見やすいか",
+    "questions": [{"id": "read", "text": "字が読みやすいのは"}],
+    "pairs": [{"id": "cut-1", "with": "a/cut-1.mp4", "without": "b/cut-1.mp4"}]}
+   ```
+
+2. 一式を作る。左右は組ごとに無作為に入れ替わる。鍵は配るフォルダーの外にしか書けない。
+
+   ```sh
+   python tools/blind_review.py make review.json --out 配る用 --key 鍵.json
+   ```
+
+3. 確認する人へ `配る用` だけを渡す。`review.html` を開いて答え、保存した `answers.json` を返してもらう。
+4. 数える。
+
+   ```sh
+   python tools/blind_review.py score 鍵.json 回答-1.json 回答-2.json --out score.json
+   ```
+
+集計は問いごとに、`with`・`without`・同じ・分からない、の数を出す。どちらが良いかの結論は出さない。
+ファイル名は伏せるが、絵柄・字の癖・尺・音量の違いは残る。作った本人は見る人に入れない。記録するときは `evaluations.json` に、人数と組の数、見た人が作り手を知っていたかを書く。
 
 ## 測る前に決めたこと（2026-12-01。検品の見落とし率）
 

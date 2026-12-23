@@ -3,6 +3,7 @@
 from collections import Counter
 from fractions import Fraction
 
+from ..format_id import format_name
 from ..fx.draft_input import MOVES
 from ..io import PipelineError
 from ..validate import require
@@ -122,7 +123,7 @@ def _review_notes(data, shots, starts):
 
 
 def check(ledger, board):
-    require(board.get("schema") == SCHEMA, "絵コンテの形式を確認してください")
+    require(format_name(board) == SCHEMA, "絵コンテの形式を確認してください")
     world = ledger.snapshot(board.get("world"))
     timing = board.get("music")
     require(isinstance(timing, dict), "音楽の解析記録がありません")

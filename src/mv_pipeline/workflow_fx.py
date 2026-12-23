@@ -8,7 +8,7 @@ import math
 import tempfile
 from pathlib import Path
 
-from .io import read_json, safe_path, sha256
+from .io import PipelineError, read_json, safe_path, sha256
 from .validate import require
 
 SCHEMA = "orpheus-fx-evidence/0.1"
@@ -213,9 +213,11 @@ def _lyrics(timeline, overlay_layers, base, config, config_base, project=None, a
         require(len(candidates) == 1, f"測定した歌詞の連番が合成レイヤーにないか、複数回使われています（{folder}）。")
         layer = candidates[0]
         measured_indices.add(overlay_layers.index(layer))
-        options = {**layer.get("options", {}), "first_frame": None}
-        require(options == overlay._record_options(overlay.PLAIN),
-                "歌詞の測定には原寸で時刻をずらしていない透過連番を使ってください。装飾や変形は事前に PNG に反映します。")
+        # 色・影・光彩・後光と一定の不透明度は、字の出る時刻と位置を変えない。拡縮・欠けの補いは変えるので測り直しが要る
+        options = {**layer.get("options", {}), "first_frame": None, "style": None, "opacity": 1.0, "alpha": "straight"}
+        require(options == overlay._record_options(overlay.PLAIN) and layer["options"].get("opacity", 1.0) > 0,
+                "歌詞の測定には、拡縮も時刻の変更もしていない、見える透過連番を使ってください。変形は事前に PNG に反映します"
+                "（色・影・光彩・後光・一定の不透明度は、そのまま使えます）。")
         require(layer.get("size") == timeline.get("size"), "歌詞レイヤーの寸法が測定したタイムラインと異なります。")
         hashes = [item["sha256"] for item in layer.get("files", [])]
         require(hashes == source.get("sha256") and len(hashes) == source.get("count"),
@@ -311,7 +313,22 @@ def _face_inputs(config, config_base, layers, record_base, timeline):
     return bound
 
 
+def match_gate_timeline(record, gate_timeline, config, config_base):
+    """gate の timeline と拍が、この描画の記録と同じか（歌詞の欄は別に照合する）。"""
+    from .workflow import _object
+    for key, value in record.items():
+        if key not in {"lyrics", "lyric_fade", "ui_regions"}:
+            require(gate_timeline.get(key) == value, f"gate のタイムラインが選んだ fx の実行記録と異なります。{key} を確認してください。")
+    if config.get("beats"):
+        grid = _object(_path(config_base, config["beats"], "gate.beats"))
+        require(record["beats"] is not None and
+                {"beats": grid.get("beats", grid.get("beats_s", [])), "downbeats": grid.get("downbeats", [])} == record["beats"],
+                "gate の拍データが現在のタイムラインと異なります。")
+
+
 def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media):
+    from . import fx
+    from . import workflow_binding as binding
     from .fx import sequence_render, sequence_spec
     from .fx import timeline as timing
     from .workflow import _attempt, _file_hash, _object, _set
@@ -377,7 +394,16 @@ def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
         if hooks:
             _mapping(hooks, "run.hooks")
             _file_hash(_path(record_base, hooks.get("path"), "hooks"), hooks.get("sha256"))
+        try:
+            found = binding.measured(manifest.get("features"), timeline) if timeline.features is not None else []
+            if binding.uses_lut(data["look"], *(shot.get("look") for shot in data["shots"])):
+                found += binding.referenced(manifest["timeline"], manifest.get("engine"), fx, timeline)
+            found += binding.mixed(manifest.get("mix"), timeline) if data.get("mix") else []
+        except PipelineError as error:
+            _set(rows, "assets", "fail", str(error), [run / "manifest.json"])
+            return None
         _set(rows, "assets", "pass", "現在のショットと全参照素材をrunのsha256へ照合", [target, run / "manifest.json"])
+        binding.report_unbound(rows, media, found)
         media["assets"] = {item["sha256"] for item in current_shots if "video" in item}
         for item in current_shots:
             media["assets"].update(item.get("assets", {}).values())
@@ -416,6 +442,9 @@ def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
         if data.get("audio"):
             _file_hash(timeline.resolve(data["audio"]["path"]), sound.get("sha256"))
             require(data["audio"]["offset_s"] == start, "タイムラインと納品動画で音声の開始時刻が異なります。")
+        if data.get("mix") and (manifest.get("mix") or {}).get("sha256"):
+            require(sound.get("sha256") == manifest["mix"]["sha256"] and start == 0.0,
+                    "納品動画の音が、タイムラインの mix から作った音ではありません。描画の結果にある mix.wav を、0 秒から付けてください。")
         master_record = _mapping(delivered.get("master", {}), "deliver.master")
         master = _path(record_base, master_record.get("path"), "deliver.master")
         _file_hash(master, master_record.get("sha256"))
@@ -445,20 +474,15 @@ def inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
         if "face_inputs" in evidence:
             require(_face_inputs(config, config_base, layers, record_base, gate_timeline) == evidence["face_inputs"],
                     "準備後に顔の範囲か合成の設定が変わっています。現在の入力から設定を準備し直してください。")
-        for key, value in background_record.items():
-            if key not in {"lyrics", "lyric_fade", "ui_regions"}:
-                require(gate_timeline.get(key) == value, f"gate のタイムラインが選んだ fx の実行記録と異なります。{key} を確認してください。")
-        if config.get("beats"):
-            grid = _object(_path(config_base, config["beats"], "gate.beats"))
-            require(background_record["beats"] is not None and
-                    {"beats": grid.get("beats", grid.get("beats_s", [])), "downbeats": grid.get("downbeats", [])} == background_record["beats"],
-                    "gate の拍データが現在のタイムラインと異なります。")
+        match_gate_timeline(background_record, gate_timeline, config, config_base)
         if plan["lyrics"]:
             project = _path(base, evidence["lyrics_project"], "lyrics_project") if evidence.get("lyrics_project") else None
             lyric_evidence = _attempt(rows, "lyrics", lambda: _lyrics(gate_timeline, layers, record_base, config, config_base,
                                                                      project, audio, evidence.get("audio_start_s", 0.0), overlay_fps))
             if lyric_evidence is not None:
-                _set(rows, "lyrics", "pass", "確認済み全行を、重ねた連番の実表示時刻と照合。歌唱の推定は実測に格上げしません", lyric_evidence)
+                decorated = any(layer["options"].get("style") or layer["options"].get("opacity", 1.0) != 1.0 for layer in layers)
+                _set(rows, "lyrics", "pass", "確認済み全行を、重ねた連番の実表示時刻と照合。歌唱の推定は実測に格上げしません"
+                     + ("。字の枠は飾りを付ける前の連番の実測で、影や光彩の広がりは含みません" if decorated else ""), lyric_evidence)
         else:
             require(not gate_timeline.get("lyrics"), "--no-lyrics を指定した計画に歌詞があります。指定と実際の表示内容を確認してください。")
             _set(rows, "lyrics", "pass", "歌詞なしを明示", [evidence_path])

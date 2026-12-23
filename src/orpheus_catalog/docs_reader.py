@@ -285,7 +285,9 @@ def term_groups(item: dict[str, Any]) -> list[list[str]]:
     if not words:
         return [[str(item["id"]).split(".", 1)[-1]]]
     shortest = min(len(words), MIN_PHRASE_WORDS)
-    return [[" ".join(words[:count])] for count in range(len(words), shortest - 1, -1)]
+    groups = [[" ".join(words[:count])] for count in range(len(words), shortest - 1, -1)]
+    # scripts の入口は、uv や設定ファイル越しの書き方が多い。ファイル名でも探す
+    return groups + [[word] for word in words if word.endswith(".py")]
 
 
 def _id_phrase(identifier: str) -> str | None:

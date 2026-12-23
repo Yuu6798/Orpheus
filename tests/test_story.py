@@ -1418,6 +1418,20 @@ def test_connector_fingerprints_the_complete_request(tmp_path, key):
     assert packet and first["calls"] == 1
 
 
+def test_a_worker_may_return_a_packet_with_the_common_format_field(tmp_path):
+    """mv formats migrate で欄をそろえた記録も、縮めた記録として受け取る。"""
+    from mv_pipeline import format_migrate
+
+    kw = params(tmp_path)
+    small = external.compact(external.source(preview_for_scene(), "a" * 64))
+    moved = format_migrate.convert(small, tmp_path)[0]
+    assert "schema" not in moved
+    kw["preview"] = lambda _: moved
+    assert connector.obtain(**kw)[0] == moved
+    kw["preview"] = None
+    assert connector.obtain(**kw)[0] == moved
+
+
 def test_parallel_requests_coalesce_and_corruption_fails_closed(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
 

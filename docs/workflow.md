@@ -34,6 +34,8 @@ fx は timeline JSON、標準 MV はプロジェクトのディレクトリ、da
 | `dance-edit --lyrics` | 音源、人物・背景素材、拍、歌詞時刻、dance spec、描画 run、gate の入力 | フレーズごとのクリップ、カメラ、字幕位置・表示時刻を同じ時間軸で割り当てる |
 | `dance-edit --no-lyrics` | 音源、人物・背景素材、拍、dance spec、描画 run、gate の入力 | 歌詞なしの編集。題字・クレジットは歌唱字幕と区別して指定する |
 
+区間ごとの描画・3D の仕上げ・絵コンテ・下書き・振付は、[記録の並びで確かめる用途](#記録の並びで確かめる用途)を使う。
+
 歌詞の有無が分かっている dance では `--lyrics` / `--no-lyrics` を明示する。拍解析は歌詞なしでも実行できる。歌詞文字列だけから実際の歌唱時刻が確定するわけではない。
 
 ## 既存runから設定を準備する（experimental）
@@ -66,7 +68,7 @@ uv run mv --response-json workflow check P/prepared/workflow.json
 
 同じ入力での再実行は同じ設定を保持する。生成後に手で編集した設定や壊れたstateは上書きせず、別の出力先へ準備する操作を返す。書込み途中のstateを完了扱いにしない。必要な検品がまだ無い場合は `inspect init` → `inspect check` → 報告を付けた `workflow check` へ進む。古い検品結果は現在の動画へ流用しない。
 
-この自動設定準備はfx経路が対象。旧標準MV・danceの既存の計画・確認は引き続き使える。共通の復旧形式は[構造化応答](capabilities.md#mv-の構造化応答)を参照。
+この設定の準備は `fx-timeline` が対象。記録の一覧を作る用途は[次の節](#記録の並びで確かめる用途)の `--purpose` で準備する。標準 MV と dance-edit は、これまでどおり `plan` と `check` を使う。共通の復旧形式は[構造化応答](capabilities.md#mv-の構造化応答)を参照。
 
 ### 同じ位置に出る歌詞と顔を確認する
 
@@ -86,6 +88,77 @@ uv run mv --response-json workflow check P/prepared/workflow.json --out P/checks
 - パスは実際の出力に置き換える。歌詞プロジェクトがある場合は `--lyrics-project` も指定する。`gate lines` は JSON と LRC のどちらでも、行内の全角空白を保持する。改行などの見た目は props の `display` で設定し、確認表と歌詞の `text` は揃える。
 - `--faces` には [顔の枠の投影](gate.md) で得た、画面内の時刻と正規化座標を渡す。原画で目視した枠には `estimated: true` を付ける。顔の情報を省くと `face_check: not_configured`。枠だけなら歌詞の矩形と主役の顔、さらに `--overlay-layers` で合成時と同じ設定ファイルを指定すれば同行者も含めて実際の字幕画素を調べる。枠や層の入力を変えたら再度 prepare する。調べられるのは渡した範囲だけ。
 - 自動化ではプロセスの終了コードと `result.requirements_met` を確認する。`ok: true` は結果を返せたという意味で、準備の中断や必須工程の失敗でも成立する。`workflow check` の `review_checks` と報告書の「未検査・要確認・不合格」を読む。工程完了時も作品の採用は別途判断する。
+
+## 記録の並びで確かめる用途
+
+2026-12-23 に加えた。描画の記録を順に並べ、sha256 だけで「今の設定と素材 → 各記録 → 最終動画」をつなぐ。確認したのは合成素材だけなので、実制作では結果を記録と見比べながら使う（experimental）。
+
+| `--purpose` | 渡す対象 | 使える記録 |
+|---|---|---|
+| `fx-segments` | fx timeline | 全編・区間の描画、overlay、`deliver join`。縦の抜き出し、長い朗読、部分の差し替え |
+| `dance-frames` | `dance passes`・`dance finish` の設定 | それぞれの記録、model3d の実行、overlay、`deliver join` |
+| `story` | 絵コンテのフォルダーか board.json | `story compile` の記録、描画か下書き、overlay、`deliver join` |
+| `model3d` | 工程表 recipe.json | 実行の記録、`dance passes`・`finish`、overlay、`deliver join` |
+| `fx-draft` | 下書きの材料のフォルダー | 下書きの記録、`deliver join` |
+| `terpsichore` | 振付の job | 実行の記録 |
+
+```sh
+uv run mv workflow prepare P/timeline.json --purpose fx-segments --no-lyrics --out P/check \
+    --record P/fx_runs/RUN_1 --record P/fx_runs/RUN_2 --record P/master.deliver.json
+uv run mv workflow check P/check/workflow.json --out P/check/report --brief
+```
+
+`prepare` は `workflow.json` と `workflow-chain.json`（`orpheus-workflow-chain/0.1`）を書く。`--record` の順は問わない。つなぐ順は、記録の入力と出力から決まる。
+
+- **対象**: 渡した対象から作った記録が、少なくとも 1 つ要る。別の設定で作った記録を混ぜるときは `--source 設定=理由`。理由は報告に残る。
+- **素材**: 今の設定・画像・音が、記録した sha256 と同じか。比べる材料が無いものは、一致に含めず「照合していない入力」に名前を出す。
+- **区間**: つないだ順に、すき間も重なりもなく全尺か。一部だけを完成とするなら `--interval 開始秒 長さ`。
+  - 止め絵などで中身まで同じ動画になった区間は、つないだ位置ごとに、そこから始まる区間の記録があるかを見る。同じ中身どうしの入れ替わりは動画が同じなので区別しない。足りない記録と、どの位置にも使わない記録があれば止める。
+  - 中身が同じ区間の片方に字を重ねたときは、合成の記録に残る土台の場所で、どちらの区間かを決める。土台が描画の出力でなく写しなら、決められないので止める。
+  - 区間をつないだ後に、全編へ 1 回で重ねてもよい。重ねた動画は、つないだ区間を引き継ぐ。つなぎの記録は 1 つまでなので、音は `mv overlay --audio` で付ける（音源の先頭から。途中の秒から使う音は、重ねてからつなぐ順にする）。
+- **使い回した動画**: 描き直していない前後の動画は `--kept 動画=理由`。理由は残るが、中身が正しいかは照合しない。
+- **音**: 対象に音源があれば、最終動画の音の sha256 と開始秒が、対象の指定と同じか。違えば失敗、無音なら未完了。意図した無音は `mv workflow omit PLAN audio --reason "理由"` で残す。
+- **最終動画**: 復号し直したコマ数・寸法・音の有無。`--gate-config` を渡すと、`gate check` をこの動画で流し直す。
+- **歌詞あり**なら、動画に重ねた透過連番から `mv gate timeline` で測った時刻と、確認済みの時刻（`confirmed`）が要る。一部の区間にだけ重ねた歌詞と、手で書いた時刻表は、未完了のまま。人が確かめたら `omit PLAN lyrics` に理由を書く。
+
+工程が違う記録、下見（縮小）の描画、失敗した実行は、理由を付けて止める。`mv fx render`・`fx legacy`・`fx quick` の記録、比較用の動画、確認版や分割の記録も使えない。代わりに渡す記録は、エラーに出る。
+外部で描いたコマは、動画にしてから timeline の素材にすると照合できる。model3d の `needs_review` は、人が確認して流し直すまで未完了のまま。
+
+実際に動く例は `examples/segments/run.py`（区間の描画・差し替え・縦の抜き出し）にある。
+
+### 何と何を結び付けて確かめるか
+
+「一致」と書くのは、下の表で sha256 か値を比べたものだけ。
+
+| 用途 | 対象 ↔ 記録 | 必要な長さと寸法 | 最終動画の音 | 歌詞 | 入力素材 |
+|---|---|---|---|---|---|
+| `fx-segments` | timeline の sha256 | 対象の timeline（`--interval` があればその区間） | timeline の `audio` の sha256 と、`offset_s` + 区間の開始。`mix` は、描画が書いた `mix.wav` | 全体に 1 回で重ねた連番を測り直す | ショットの絵・動画、hooks、LUT、拍、`mix` の素材 |
+| `dance-frames` | 設定の sha256 | 対象の設定で描いた記録 | 設定の `audio` の sha256 と、`offset_s` + 最初のコマ | 同じ | 一覧の JSON と、その中のコマの画像、LUT |
+| `story` | 絵コンテの指紋 | 絵コンテから書き出した timeline | 絵コンテが解析した音源の sha256 と 0 秒 | 同じ。下書きなら、今の歌詞の全行を描いたか | 書き出した絵・音。台帳の原画は比べられない |
+| `model3d` | 工程表の sha256 | 工程表の出力から描いた最初の記録 | その描画の設定の `audio` | 同じ | 工程表の入力・preset・対応表（semantic_map） |
+| `fx-draft` | フォルダーの `cuts.json` の sha256 | 下書きの記録 | フォルダーの `audio.wav` の sha256 と 0 秒 | 今の歌詞の全行を描いたか | フォルダーの中の材料と、書体・配置 |
+| `terpsichore` | job の sha256 | なし（動画が無い） | なし | なし | job の `inputs`。`source_sha256` だけの映像は比べられない |
+
+次は比べられないので、完了のときも「見ていない検査」に出る。`--strict` を付けると未完了になる。
+
+- 対象に音の指定が無い動画に、後から付けた音。
+- `deliver join` を通さず、描画のときに入れた音。描画の記録に、音源の sha256 が無い。
+- `--kept` で使い回した動画の中身。
+- fx timeline の無い用途（`dance-frames`・`model3d`・`fx-draft`）に渡した gate の timeline。拍の検査も使わない。
+
+### LUT・mix・features を使う制作で変わる結果
+
+2026-12-23 に、`fx-timeline` と `dance-edit` の照合の漏れを直した。LUT・`mix`・timeline の `features`（音の特徴量）のどれも使わない制作の結果は、報告の中身まで前と同じ。次の制作は、前は `complete` でも変わる。
+
+| 制作 | 変わった後 | 直し方 |
+|---|---|---|
+| `look` の LUT を、描いた後に差し替えた（`fx-timeline` の全体と動画のショット、`dance-edit`） | `failed` | 今の LUT で描き直す。元の LUT に戻してもよい |
+| timeline の `mix` の音源を、描いた後に差し替えた | `failed` | 今の音源で描き直す |
+| timeline の `features` のファイルを、描いた後に差し替えた（測り直して中身が変わった場合も含む） | `failed` | 今のファイルで描き直す。元のファイルに戻してもよい |
+| `mix` のある timeline に、描画が書いた `mix.wav` 以外の音を付けた。別に仕上げた音や、0 秒以外から付けた音も含む | `failed` | 描画の結果の `mix.wav` を `deliver join --audio` に渡す。別に仕上げた音を使うなら、`mix` をやめて `audio` に指定し、描き直す |
+| 比べる欄が記録に無い。または LUT の指紋が合わず、描いた道具の版も今と違う | `complete` のまま。「照合していない入力」に名前が出て、`--strict` なら `incomplete` | 今の版で描き直す |
+
+最後の行の扱いは、`fx-segments` と `dance-frames` でも同じ（前は、道具の版が違うだけで失敗にしていた）。
 
 ## fx timeline で作った制作を確認する
 
@@ -114,7 +187,7 @@ uv run mv --response-json workflow check P/prepared/workflow.json --out P/checks
 
 - `audio` は deliver join に渡した音源。途中から使う場合は `audio_start_s` も明示する（既定0）。timelineにも音源を指定した場合は音源と時間原点を一致させる。
 - `timeline_run` は全尺・原寸の成功run。現在のtimeline、各ショット、画像・マスク・動画・連番をrunのsha256に照合する。`mv fx legacy` や外部の描画結果も、timelineが参照する動画素材として同じ扱いになる。
-- `overlay_run` はその背景に歌詞を重ねた成功run。歌詞なしなら省略できる。歌詞連番は全尺・同じfps/寸法・欠番なしのplain alpha合成に対応する。位置・影・背景などは先にPNGへ焼く。後から透明度・変形・時刻を変えた未対応の合成を完了にはしない。後段の層が歌詞の画素に重なる場合も未対応として止める（複数の歌詞層同士を含む）。重なる層は1本の連番へ焼いてから計測する。重ならない題字や、歌詞のない時間のカードは使える。端数fpsは描画側と同じprobe精度で照合し、コマ数と開始位置は一致を求める。`measured_lines` は gate と同じ歌唱行だけを並べ、`sung: false` の題字は含めない。題字も連番の表示・内容と確認済みの表示時刻は照合する。
+- `overlay_run` はその背景に歌詞を重ねた成功run。歌詞なしなら省略できる。歌詞連番は、全尺・同じfps/寸法・欠番なしの合成に対応する。overlay で足す影・縁・光・板と、一定の不透明度は使える。ただし表示時刻と箱はPNGから測るので、足した飾りの見え方は測っていないと報告に出る。拡縮・移動・時刻の変更・フェードをした合成は完了にしない。後段の層が歌詞の画素に重なる場合も未対応として止める（複数の歌詞層同士を含む）。重なる層は1本の連番へ焼いてから計測する。重ならない題字や、歌詞のない時間のカードは使える。端数fpsは描画側と同じprobe精度で照合し、コマ数と開始位置は一致を求める。`measured_lines` は gate と同じ歌唱行だけを並べ、`sung: false` の題字は含めない。題字も連番の表示・内容と確認済みの表示時刻は照合する。
 - `deliver` は選んだ全尺の背景またはoverlay 1本に音を付けた記録。入力動画、音源、masterがsha256でつながり、technical_passであることを確かめる。プレビューや部分描画は完了にならない。
 - `gate_config` は同じmasterを `video` に指定し、`tail: {}` を含める。checkはgate/tailを再実行するため、以前の報告を別動画の証拠として流用できない。要確認・未検査は報告に残る。
 
@@ -215,6 +288,14 @@ uv run mv workflow check projects/song-a/workflow.json --out projects/song-a/wor
 | `incomplete` | 必要工程が未実施、未確認、または材料不足 | 1 |
 | `failed` | 入力の不整合や検査失敗がある | 1 |
 
+### 見ていない検査を見落とさない
+
+必要な工程がそろっても、gate の一部の検査が、入力が無いために飛ばされていることがある。`complete` は「必要な工程の証拠がそろった」だけで、すべての検査をしたという意味ではない。
+
+- `--brief` と報告の要約は、`complete` のときも「見ていない検査 N 件」と名前を出す。
+- 結果の JSON では `unperformed`（`none`・`some`・`unknown`）と `unperformed_checks` を読む。`overall` の値は前と同じ。
+- 残っていたら失敗にしたいときは `workflow check … --strict`。工程がそろっていても終了コードは 1 になる。既定は 0 のまま。
+
 例えば拍に合わせない演出を意図して選んだ場合は、工程 ID と理由を明示する。
 
 ```sh
@@ -223,7 +304,7 @@ uv run mv workflow check projects/song-a/workflow.json
 uv run mv workflow restore projects/song-a/workflow.json beats
 ```
 
-省略できるのは、未完了の `beats` と `lyrics` の工程。省略理由は計画と結果に残り、検査の成功へ変換されない。既に観測した失敗も省略理由だけでは合格にならない。`restore` はその工程を再び完了条件に戻す。`accepted` は常に別の判断で、工程検査から自動で true にしない。
+省略できるのは、未完了の `beats` と `lyrics` の工程。[記録の並びで確かめる用途](#記録の並びで確かめる用途)では、意図した無音の `audio` も省ける。省略理由は計画と結果に残り、検査の成功へ変換されない。既に観測した失敗も省略理由だけでは合格にならない。`restore` はその工程を再び完了条件に戻す。`accepted` は常に別の判断で、工程検査から自動で true にしない。
 
 ### 外部の描画経路の扱いと過去の不足
 

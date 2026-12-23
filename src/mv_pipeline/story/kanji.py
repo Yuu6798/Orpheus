@@ -9,6 +9,7 @@ from pathlib import Path
 from PIL import ImageFont
 
 from ..caption_layout import glyph_audit
+from ..format_id import format_name
 from ..io import PipelineError, sha256
 from ..validate import require
 from . import dictionary as word_lists
@@ -240,7 +241,7 @@ def _encode(original, source, lines):
 def apply(path, report, choices, out, *, sync_quotes=False):
     lines, source, checksum, raw = _input(path)
     review = load(report)
-    require(review.get("schema") == SCHEMA and intact(review), "提案の形式か指紋を確認してください")
+    require(format_name(review) == SCHEMA and intact(review), "提案の形式か指紋を確認してください")
     require(
         review["source_sha256"] == checksum and review["lines"] == lines,
         "歌詞の原本が異なります。再度提案を作ってください",

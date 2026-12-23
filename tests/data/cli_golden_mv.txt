@@ -43,6 +43,7 @@ Orpheus  手元の曲と歌詞、静止画から MP4 を作ります。
   sheet               指定時刻のコマを一覧にして見比べる
   gate                歌詞の時刻、顔との重なり、動画の終端などを調べる
   inspect             生成動画の異常を探し、該当箇所を報告する
+  formats             JSON の設定の版を調べ、古い版を今の版の写しにする
   export              字幕や外部レンダラーに渡すファイルを書き出す
   deliver             動画と音声を結合する、または確認用の縮小版を作る
 
@@ -81,7 +82,7 @@ options:
 {"options": ["--response-json"], "dest": "response_json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--lock-wait"], "dest": "lock_wait", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": "SECONDS"}
 {"options": ["--detailed-exit-codes"], "dest": "detailed_exit_codes", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "rebase-storyboard", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lyrics", "lipsync", "mouth-track", "mora-draft", "cue-editor", "cue-movie", "song", "archive", "song-clip", "song-history", "workbench", "features", "story"], "required": true, "metavar": null}
+{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "rebase-storyboard", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "formats", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lyrics", "lipsync", "mouth-track", "mora-draft", "cue-editor", "cue-movie", "song", "archive", "song-clip", "song-history", "workbench", "features", "story"], "required": true, "metavar": null}
 ==== mv init
 usage: mv init [-h] --audio AUDIO --lyrics LYRICS [--start START] [--duration DURATION] [--fps FPS] [--width WIDTH] [--height HEIGHT] project
 
@@ -1847,15 +1848,15 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "workflow_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["plan", "prepare", "check", "omit", "restore"], "required": true, "metavar": null}
 ==== mv workflow plan
-usage: mv workflow plan [-h] [--brief] --purpose {lyric-mv,dance-edit,fx-timeline} [--out OUT] [--lyrics | --no-lyrics] [--inspection {optional,required}] target
+usage: mv workflow plan [-h] [--brief] --purpose {lyric-mv,dance-edit,fx-timeline,fx-segments,dance-frames,story,model3d,fx-draft,terpsichore} [--out OUT] [--lyrics | --no-lyrics] [--inspection {optional,required}] target
 
 positional arguments:
-  target                MV project directory, dance spec, or fx timeline JSON
+  target                MV project directory, dance spec, fx timeline JSON, or the target of the chosen purpose
 
 options:
   -h, --help            show this help message and exit
   --brief               save the full plan and print only the path and stage names
-  --purpose {lyric-mv,dance-edit,fx-timeline}
+  --purpose {lyric-mv,dance-edit,fx-timeline,fx-segments,dance-frames,story,model3d,fx-draft,terpsichore}
   --out OUT             workflow JSON path (default: beside the target)
   --lyrics, --no-lyrics
                         declare sung lyrics for a dance edit (otherwise inferred from an existing spec)
@@ -1865,12 +1866,12 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "target", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
-{"options": ["--purpose"], "dest": "purpose", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["lyric-mv", "dance-edit", "fx-timeline"], "required": true, "metavar": null}
+{"options": ["--purpose"], "dest": "purpose", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["lyric-mv", "dance-edit", "fx-timeline", "fx-segments", "dance-frames", "story", "model3d", "fx-draft", "terpsichore"], "required": true, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--lyrics", "--no-lyrics"], "dest": "lyrics", "action": "BooleanOptionalAction", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--inspection"], "dest": "inspection", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["optional", "required"], "required": false, "metavar": null}
 ==== mv workflow prepare
-usage: mv workflow prepare [-h] --out OUT [--from-plan FROM_PLAN] [--run RUN] [--overlay-run OVERLAY_RUN] [--deliver DELIVER] [--fx-evidence FX_EVIDENCE] [--gate-config GATE_CONFIG] [--faces FACES] [--overlay-layers OVERLAY_LAYERS] [--audio AUDIO] [--lyrics-project LYRICS_PROJECT] [--lyric-timeline LYRIC_TIMELINE] [--measured-lines MEASURED_LINES] [--confirmed CONFIRMED] [--props PROPS] [--hints HINTS] [--record-base RECORD_BASE] [--audio-start AUDIO_START] [--lyrics | --no-lyrics] [--inspection {optional,required}] [target]
+usage: mv workflow prepare [-h] --out OUT [--from-plan FROM_PLAN] [--run RUN] [--overlay-run OVERLAY_RUN] [--deliver DELIVER] [--fx-evidence FX_EVIDENCE] [--gate-config GATE_CONFIG] [--faces FACES] [--overlay-layers OVERLAY_LAYERS] [--audio AUDIO] [--lyrics-project LYRICS_PROJECT] [--lyric-timeline LYRIC_TIMELINE] [--measured-lines MEASURED_LINES] [--confirmed CONFIRMED] [--props PROPS] [--hints HINTS] [--record-base RECORD_BASE] [--purpose {fx-segments,dance-frames,story,model3d,fx-draft,terpsichore}] [--record RECORD] [--source FILE=REASON] [--kept VIDEO=REASON] [--interval START_S DURATION_S] [--audio-start AUDIO_START] [--lyrics | --no-lyrics] [--inspection {optional,required}] [target]
 
 positional arguments:
   target                original FX timeline; optional with --from-plan or a saved preparation
@@ -1904,6 +1905,13 @@ options:
   --hints HINTS         existing frame measurement region hints
   --record-base RECORD_BASE
                         original producer working directory for old relative record paths
+  --purpose {fx-segments,dance-frames,story,model3d,fx-draft,terpsichore}
+                        prepare the record chain of another purpose from --record files
+  --record RECORD       record JSON or its folder (render run, deliver join, model3d run, draft, compile); repeatable, any order
+  --source FILE=REASON  settings file of a record when it is not the target, with the reason for mixing it; matched by SHA-256
+  --kept VIDEO=REASON   joined video reused without a render record, with the reason
+  --interval START_S DURATION_S
+                        the part of the timeline that this production completes (fx-segments)
   --audio-start AUDIO_START
                         audio origin in seconds; reused from deliver when available
   --lyrics, --no-lyrics
@@ -1930,11 +1938,16 @@ options:
 {"options": ["--props"], "dest": "props", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--hints"], "dest": "hints", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--record-base"], "dest": "record_base", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--purpose"], "dest": "purpose", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["fx-segments", "dance-frames", "story", "model3d", "fx-draft", "terpsichore"], "required": false, "metavar": null}
+{"options": ["--record"], "dest": "record", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": "Path", "choices": null, "required": false, "metavar": "RECORD"}
+{"options": ["--source"], "dest": "source", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": "FILE=REASON"}
+{"options": ["--kept"], "dest": "kept", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": "VIDEO=REASON"}
+{"options": ["--interval"], "dest": "interval", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": ["START_S", "DURATION_S"]}
 {"options": ["--audio-start"], "dest": "audio_start", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--lyrics", "--no-lyrics"], "dest": "lyrics", "action": "BooleanOptionalAction", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--inspection"], "dest": "inspection", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["optional", "required"], "required": false, "metavar": null}
 ==== mv workflow check
-usage: mv workflow check [-h] [--brief] [--run RUN] [--gate-config GATE_CONFIG] [--fx-evidence FX_EVIDENCE] [--out OUT] [--inspect-report INSPECT_REPORT] plan
+usage: mv workflow check [-h] [--brief] [--run RUN] [--gate-config GATE_CONFIG] [--fx-evidence FX_EVIDENCE] [--chain CHAIN] [--strict] [--out OUT] [--inspect-report INSPECT_REPORT] plan
 
 positional arguments:
   plan
@@ -1947,6 +1960,8 @@ options:
                         gate config for this dance run; checks are rerun
   --fx-evidence FX_EVIDENCE
                         fx-timeline evidence JSON (default: plan's fx_evidence, beside the plan)
+  --chain CHAIN         record chain JSON (default: plan's chain, beside the plan)
+  --strict              treat checks that were not performed as incomplete (exit 1), even if every required stage passed
   --out OUT             write the completion report JSON and Markdown here
   --inspect-report INSPECT_REPORT
                         mv inspect report (inspect_report.json) to record; repeatable. Matched to the final video, spec or assets by SHA-256
@@ -1957,36 +1972,79 @@ options:
 {"options": ["--run"], "dest": "run", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--gate-config"], "dest": "gate_config", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--fx-evidence"], "dest": "fx_evidence", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--chain"], "dest": "chain", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--strict"], "dest": "strict", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--inspect-report"], "dest": "inspect_report", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": "Path", "choices": null, "required": false, "metavar": null}
 ==== mv workflow omit
-usage: mv workflow omit [-h] --reason REASON plan {beats,lyrics}
+usage: mv workflow omit [-h] --reason REASON plan {beats,lyrics,audio}
 
 positional arguments:
   plan
-  {beats,lyrics}
+  {beats,lyrics,audio}
 
 options:
-  -h, --help       show this help message and exit
+  -h, --help            show this help message and exit
   --reason REASON
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "plan", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
-{"options": [], "dest": "stage", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["beats", "lyrics"], "required": true, "metavar": null}
+{"options": [], "dest": "stage", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["beats", "lyrics", "audio"], "required": true, "metavar": null}
 {"options": ["--reason"], "dest": "reason", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
 ==== mv workflow restore
-usage: mv workflow restore [-h] plan {beats,lyrics}
+usage: mv workflow restore [-h] plan {beats,lyrics,audio}
 
 positional arguments:
   plan
-  {beats,lyrics}
+  {beats,lyrics,audio}
 
 options:
-  -h, --help      show this help message and exit
+  -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "plan", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
-{"options": [], "dest": "stage", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["beats", "lyrics"], "required": true, "metavar": null}
+{"options": [], "dest": "stage", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["beats", "lyrics", "audio"], "required": true, "metavar": null}
+==== mv formats
+usage: mv formats [-h] {identify,migrate} ...
+
+JSON が名乗る形式と版を調べる。古い版の写しを今の版で作る。元のファイルは変えない。
+
+positional arguments:
+  {identify,migrate}
+    identify          ファイルが名乗る形式と、移せるかを表示する
+    migrate           今の版の写しを新しいファイルへ書く
+
+options:
+  -h, --help          show this help message and exit
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "formats_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["identify", "migrate"], "required": true, "metavar": null}
+==== mv formats identify
+usage: mv formats identify [-h] files [files ...]
+
+positional arguments:
+  files       調べる JSON
+
+options:
+  -h, --help  show this help message and exit
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "files", "action": "_StoreAction", "nargs": "+", "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+==== mv formats migrate
+usage: mv formats migrate [-h] --out OUT source
+
+今の版の写しを新しいファイルへ書く。読んだ後の値が変わる場合と、記録の類いは理由を出して止める。
+
+positional arguments:
+  source      移す JSON（変更しない）
+
+options:
+  -h, --help  show this help message and exit
+  --out OUT   書くファイル（既にあれば止める）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "source", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv export
 usage: mv export [-h] {remotion-props,subtitles} ...
 

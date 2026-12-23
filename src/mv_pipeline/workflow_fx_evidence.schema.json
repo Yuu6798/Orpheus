@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "orpheus-fx-evidence/0.1",
+  "title": "fx-timeline の工程記録",
+  "description": "mv workflow prepare が書く。パスはこのファイルの場所から読む。中身どうしの照合は mv workflow check が行う。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "audio",
+    "timeline_run",
+    "deliver"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "orpheus-fx-evidence/0.1"
+    },
+    "audio": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "完成ミックス"
+    },
+    "timeline_run": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "mv fx timeline render の出力フォルダー"
+    },
+    "overlay_run": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "mv overlay の出力フォルダー。歌詞ありなら必要"
+    },
+    "deliver": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "mv deliver join の記録"
+    },
+    "audio_start_s": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0
+    },
+    "gate_config": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "mv gate check の設定。--gate-config で渡すなら省ける"
+    },
+    "lyrics_project": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "歌詞を確認した mv のプロジェクト"
+    },
+    "record_base": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "記録の中の相対パスの起点"
+    },
+    "face_inputs": {
+      "type": "object",
+      "description": "準備したときの顔の範囲と合成の設定の控え"
+    }
+  }
+}

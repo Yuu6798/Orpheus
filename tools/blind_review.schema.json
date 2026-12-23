@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "blind-review/0.1",
+  "title": "盲検の組と問い",
+  "description": "tools/blind_review.py make へ渡す。with と without はこのファイルの場所から読む。ファイルの有無、id の重なり、2 つの拡張子がそろうかは命令が見る。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "question",
+    "questions",
+    "pairs"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "blind-review/0.1"
+    },
+    "title": {
+      "type": "string"
+    },
+    "question": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "この比較で知りたいこと"
+    },
+    "questions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "text"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "text": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "pairs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "with",
+          "without"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "with": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "without": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

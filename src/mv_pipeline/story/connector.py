@@ -10,6 +10,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from ..format_id import format_name
 from ..io import PipelineError, atomic_json
 from ..runner import project_lock
 from ..validate import require
@@ -110,7 +111,7 @@ def obtain(cache, audio_sha256, request, engine, preview, *, fps=24, refresh=Fal
         )
         # A local MCP worker may reduce its verified response before IPC.
         packet = (
-            raw if raw.get("schema") == timing.SCHEMA else timing.compact(timing.source(raw, audio_sha256, fps))
+            raw if format_name(raw) == timing.SCHEMA else timing.compact(timing.source(raw, audio_sha256, fps))
         )
         verify(packet)
         atomic_json(path, seal({"schema": CACHE, "key": key, "timing": packet}))

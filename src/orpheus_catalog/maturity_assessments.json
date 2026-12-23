@@ -6,18 +6,17 @@
   "assessments": [
     {
       "ids": ["mv.story"],
-      "maturity": "verified",
-      "reviewed_on": "2026-12-22",
-      "review_basis": "Windowsで現行実装を実素材に適用し、入力・出力と制作記録を照合。",
-      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
-      "reason": "3曲で使用記録を再利用し、別の場所で132ファイルを同じ指紋で再生成した。",
-      "scope": "版を固定した台帳・絵コンテ・使用記録から試写と実行用ファイルまで。",
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
+      "scope": "mv.story 以下の操作を探す入口。",
       "evidence": [
-        {"path": "docs/production-checks.md", "section": "原典の改訂と再使用", "summary": "3曲で使用記録を再利用し、別の場所で132ファイルを同じ指紋で再生成した。"},
-        {"path": "docs/story.md", "section": "確かめたこと", "summary": "合成例、複数の実曲での場面配分・切替・参照位置の比較、1曲での下書き入力と原画の確認。"}
+        {"path": "src/orpheus_catalog/_capability_catalog_impl.py", "section": "def _mv_capabilities()", "summary": "個別の操作の状態と確認範囲は、完全な識別子で orpheus show を実行して確認する。"}
       ],
-      "limitations": ["個別操作の記載範囲に限る。作品の採否を決めず、未登録の機能にも引き継がない。"],
-      "promotion_criteria": ["台帳・絵コンテ・下流入力の版をまたぐ再現と互換性を固定する。"]
+      "limitations": ["現在または将来追加される未確認 leaf へ検証済み状態を継承しない。"],
+      "promotion_criteria": ["グループ表示を変える場合も、各 leaf の登録済み評価と実際の範囲から集計し、未登録の新機能を自動昇格させない。"]
     },
     {
       "ids": ["mv.story.propose", "mv.story.review", "mv.story.diff", "mv.story.history", "mv.story.restore", "mv.story.export", "mv.story.record"],
@@ -313,6 +312,20 @@
       "promotion_criteria": ["語内境界と休符の互換性を固定する。自動補正は独立した発音ラベルで再検証する。"]
     },
     {
+      "ids": ["mv.lyrics"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
+      "scope": "mv.lyrics 以下の操作を探す入口。",
+      "evidence": [
+        {"path": "src/orpheus_catalog/_capability_catalog_impl.py", "section": "def _mv_capabilities()", "summary": "個別の操作の状態と確認範囲は、完全な識別子で orpheus show を実行して確認する。"}
+      ],
+      "limitations": ["現在または将来追加される未確認 leaf へ検証済み状態を継承しない。"],
+      "promotion_criteria": ["グループ表示を変える場合も、各 leaf の登録済み評価と実際の範囲から集計し、未登録の新機能を自動昇格させない。"]
+    },
+    {
       "ids": ["mv.lyrics.convert", "mv.lyrics.merge"],
       "maturity": "experimental",
       "reviewed_on": "2026-12-22",
@@ -414,6 +427,224 @@
       "promotion_criteria": ["版の互換性と別環境での復元条件を確定する。"]
     },
     {
+      "ids": ["mv.demo"],
+      "maturity": "stable",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "本体の制作例。合成素材のプロジェクトを作り、解析から描画と検査まで CI でも毎回通している。",
+      "scope": "合成の音・歌詞・画像で、解析・絵コンテ・素材がそろったプロジェクトを作る。",
+      "evidence": [
+        {"path": "docs/implementation-validation.md", "section": "## 実際に描画した動画", "summary": "合成素材の 6 秒の動画を描画し、画像と時刻を変えた再描画と再利用を確かめた。"},
+        {"path": "tests/test_new_project.py", "section": "def test_examples_never_overwrite_user_work", "summary": "使用中のフォルダーを上書きしない。"}
+      ],
+      "limitations": ["合成素材だけの例。実曲や実写の素材への適性は示さない。"],
+      "promotion_criteria": ["契約（contracts/）と命令の引数を保ち、変える場合は旧プロジェクトの読み取りと移行の手順を同じ変更で示す。"]
+    },
+    {
+      "ids": ["mv.init", "mv.apply-edits"],
+      "maturity": "stable",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "契約に沿う入力の取り込みと手直しの反映。実曲 3 曲の歌詞 MV で、歌詞の時刻を渡す入口として使った。",
+      "scope": "音源の正規化と切り出し、歌詞の登録、確認済みの時刻の反映。手直しは解析をやり直しても残る。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "## 歌詞付き映像の仕上げ", "summary": "3 曲で音源と歌詞を取り込み、21 行の確認・修正を反映した。"},
+        {"path": "docs/implementation-validation.md", "section": "## 実行して確認したもの", "summary": "音源の変更、時刻の矛盾、対応しない手直しを拒否し、再取り込み後も手直しを保持した。"},
+        {"path": "tests/test_pipeline.py", "section": "def test_model_reimport_preserves_manual_edits", "summary": "同期結果を取り込み直しても、人が直した時刻を残す。"}
+      ],
+      "limitations": ["歌詞の時刻の正しさは入力した人の確認に依存する。音源の形式は手元の FFmpeg が読めるものに限る。"],
+      "promotion_criteria": ["契約（contracts/）と命令の引数を保ち、変える場合は旧プロジェクトの読み取りと移行の手順を同じ変更で示す。"]
+    },
+    {
+      "ids": ["mv.validate"],
+      "maturity": "stable",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "契約の入力検査。合成例と壊した入力で、受理と拒否の両方を試験している。",
+      "scope": "解析・絵コンテ・素材・歌詞の時刻の形式と相互の整合。",
+      "evidence": [
+        {"path": "docs/implementation-validation.md", "section": "## 実行して確認したもの", "summary": "パスの逸脱、重複 ID、ハッシュの変更、シーンの隙間、未知の動きを拒否した。"},
+        {"path": "tests/test_validation.py", "section": "def test_storyboard_rejects_inconsistency", "summary": "絵コンテの矛盾ごとに拒否を確かめる。"}
+      ],
+      "limitations": ["合格は形式と整合の確認だけで、同期の正確さや絵の良さは示さない。"],
+      "promotion_criteria": ["契約（contracts/）と命令の引数を保ち、変える場合は旧プロジェクトの読み取りと移行の手順を同じ変更で示す。"]
+    },
+    {
+      "ids": ["mv.render", "mv.verify", "mv.resume"],
+      "maturity": "stable",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "本体の Remotion 経路。合成素材で描画・検査・再開を確認し、CI でも毎回通している。歌詞 MV の経路としては保守凍結。",
+      "scope": "契約がそろったプロジェクトの 1920×1080・30 fps の描画、動画と音声の機械検査、入力が変わらない場合の再利用。",
+      "evidence": [
+        {"path": "docs/implementation-validation.md", "section": "## 実際に描画した動画", "summary": "合成素材の動画を全コマ復号し、コマ数・尺・音声の相関と音量を測った。再開では同じ結果を再利用した。"},
+        {"path": "tests/test_render_journal.py", "section": "def test_failure_never_publishes_an_unfinished_run", "summary": "失敗した描画を成果にせず、前回の成功を残す。"},
+        {"path": "docs/implementation-validation.md", "section": "## 未検証・入力待ち", "summary": "実曲での同期精度、画像の一貫性、作品としての採用は、この記録では確かめていない。"}
+      ],
+      "limitations": ["現行の実装を実曲で通した記録は無い。初回は管理ブラウザーの取得で通信する場合がある。ブラウザーとの内部通信（loopback）が使えない環境では動かない。"],
+      "promotion_criteria": ["実曲と実素材で描画から視聴確認まで通した記録を足す。", "契約（contracts/）と命令の引数を保ち、変える場合は旧プロジェクトの読み取りと移行の手順を同じ変更で示す。"]
+    },
+    {
+      "ids": ["mv.preview"],
+      "maturity": "stable",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "本番と同じ描画経路を、未確認の時刻を警告付きで許して使う。確認画面（--studio）は外部の Remotion Studio を開く入口。",
+      "scope": "下見用の描画と、Remotion Studio の起動。",
+      "evidence": [
+        {"path": "docs/runbook.md", "section": "### 描画を実行", "summary": "下見と本番の違い、確認画面の終了までコマンドが戻らないこと。"},
+        {"path": "tests/test_render_journal.py", "section": "def test_switch_profiles_and_reimport_identical_files_without_reencoding", "summary": "下見と本番の切り替えで、同じ入力の結果を再利用する。"}
+      ],
+      "limitations": ["--studio の画面操作は自動試験していない。下見の合格は本番の合格にならない。"],
+      "promotion_criteria": ["契約（contracts/）と命令の引数を保ち、変える場合は旧プロジェクトの読み取りと移行の手順を同じ変更で示す。"]
+    },
+    {
+      "ids": ["mv.analyze"],
+      "maturity": "stable",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "librosa による拍の推定。合成パルスで動作と手直しの保持を確認した。推定値の正しさは契約の対象にしない。",
+      "scope": "正規化済み音源の BPM と拍の候補。",
+      "evidence": [
+        {"path": "docs/implementation-validation.md", "section": "## 音解析", "summary": "120 BPM の合成音で約 117.45 BPM と 11 拍の候補を得た。実曲の精度評価ではない。"},
+        {"path": "docs/implementation-validation.md", "section": "## 未検証・入力待ち", "summary": "実曲での同期精度、画像の一貫性、作品としての採用は、この記録では確かめていない。"}
+      ],
+      "limitations": ["推定値が実曲の拍と合うとは限らない。拍で切る編集には、確認済みの BPM か mv audio grid の記録を使う。"],
+      "promotion_criteria": ["正解の拍がある実曲で誤差を測る。", "契約（contracts/）と命令の引数を保ち、変える場合は旧プロジェクトの読み取りと移行の手順を同じ変更で示す。"]
+    },
+    {
+      "ids": ["mv.export-brief", "mv.import-storyboard", "mv.import-assets"],
+      "maturity": "stable",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "解析から演出担当へ渡し、契約に沿った絵コンテと画像を受け取る本体の受け渡し。",
+      "scope": "指示一式の書き出し、絵コンテと画像の契約検査、入力が変わった場合の描画のやり直し判定。",
+      "evidence": [
+        {"path": "docs/implementation-validation.md", "section": "## 実行して確認したもの", "summary": "画像の欠落・ハッシュ変更、シーンの隙間、解析が変わった古い絵コンテを拒否した。"},
+        {"path": "tests/test_pipeline.py", "section": "def test_analysis_hash_invalidates_storyboard", "summary": "解析が変わったら、前の絵コンテを使わせない。"},
+        {"path": "tests/test_project_commands.py", "section": "def test_brief_can_be_returned_unchanged", "summary": "書き出した指示一式のハッシュと設定が、受け取り側の検査と対応する。"}
+      ],
+      "limitations": ["絵コンテの中身を作る処理は含まない。実際の画像どうしの一貫性は人が見る。"],
+      "promotion_criteria": ["契約（contracts/）と命令の引数を保ち、変える場合は旧プロジェクトの読み取りと移行の手順を同じ変更で示す。"]
+    },
+    {
+      "ids": ["mv.confirm-assets"],
+      "maturity": "stable",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "参照画像が変わったときの確認済みの記録。小さな処理で、本番描画の前提として試験している。",
+      "scope": "確認待ちの画像の一覧を空にする。画像そのものは検査しない。",
+      "evidence": [
+        {"path": "docs/runbook.md", "section": "## 4. 画像を取り込む", "summary": "参照画像が変わった場合に、依存する画像を見直してから実行する。"},
+        {"path": "tests/test_project_commands.py", "section": "def test_confirmation_clears_only_the_review_list", "summary": "確認待ちだけを空にし、素材と描画の記録を変えない。"}
+      ],
+      "limitations": ["実行した事実だけを残す。誰が何を見たかは記録しない。"],
+      "promotion_criteria": ["契約（contracts/）と命令の引数を保ち、変える場合は旧プロジェクトの読み取りと移行の手順を同じ変更で示す。"]
+    },
+    {
+      "ids": ["mv.import-alignment", "mv.run-adapter"],
+      "maturity": "stable",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "外部の同期器・分離器を呼ぶ共通形式と取り込み。代役のプログラムで、引数の受け渡し・時間切れ・結果の検査を試験している。",
+      "scope": "引数の並びで指定した外部プログラムの起動と、共通形式の時刻または分離音声の受け取り。",
+      "evidence": [
+        {"path": "docs/adapters.md", "section": "## 共通形式", "summary": "置き換えられる引数、待ち時間、時刻の補正、出力の形。"},
+        {"path": "docs/implementation-validation.md", "section": "## 実行して確認したもの", "summary": "引数をシェルで展開せずに渡し、繰り返しや行をまたぐ語で時刻を作らないことを確認した。"},
+        {"path": "tests/test_adapter_process.py", "section": "def test_local_adapter_timeout_stops_children_and_keeps_diagnostics", "summary": "時間切れで子プロセスを止め、記録を残す。"},
+        {"path": "docs/implementation-validation.md", "section": "## 未検証・入力待ち", "summary": "実曲での同期精度、画像の一貫性、作品としての採用は、この記録では確かめていない。"}
+      ],
+      "limitations": ["実モデルの推論はこのリポジトリの記録では確かめていない。結果の精度と通信の有無は、選んだプログラムに依存する。"],
+      "promotion_criteria": ["実モデルを 1 つ以上、実曲で通した記録を足す。", "契約（contracts/）と命令の引数を保ち、変える場合は旧プロジェクトの読み取りと移行の手順を同じ変更で示す。"]
+    },
+    {
+      "ids": ["mv.update-lyrics"],
+      "maturity": "stable",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "歌詞の差し替え。変わらない行の時刻だけを引き継ぎ、変わった行は未確認へ戻す。",
+      "scope": "同じ行番号で文が一致する行の時刻の引き継ぎと、前の歌詞の控え。",
+      "evidence": [
+        {"path": "tests/test_pipeline.py", "section": "def test_lyrics_change_does_not_reuse_wrong_manual_time", "summary": "文が変わった行に、前の時刻を使わない。"},
+        {"path": "tests/test_project_commands.py", "section": "def test_updated_lyrics_keep_a_copy_of_the_old_text", "summary": "前の歌詞を控え、変わった行だけを未確認へ戻す。"}
+      ],
+      "limitations": ["行番号で対応を取る。途中に 1 行足すと、それより後ろの行は文が同じでも未確認へ戻る。"],
+      "promotion_criteria": ["契約（contracts/）と命令の引数を保ち、変える場合は旧プロジェクトの読み取りと移行の手順を同じ変更で示す。"]
+    },
+    {
+      "ids": ["mv.status"],
+      "maturity": "stable",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "工程の記録を読むだけの操作。壊れた記録でも、工程ごとの形式を調べずに表示する。",
+      "scope": "job.json の表示。",
+      "evidence": [
+        {"path": "docs/runbook.md", "section": "### 失敗時の診断と後始末", "summary": "表示できても、再開に必要な項目がそろっているとは限らない。"},
+        {"path": "tests/test_job_input.py", "section": "def test_legacy_state_keeps_unknown_keys_and_status_remains_read_only", "summary": "壊れた記録、大きすぎる数値、深すぎる入れ子の扱い。"}
+      ],
+      "limitations": ["状態の正しさは検査しない。進み具合の確認には workflow check を使う。"],
+      "promotion_criteria": ["契約（contracts/）と命令の引数を保ち、変える場合は旧プロジェクトの読み取りと移行の手順を同じ変更で示す。"]
+    },
+    {
+      "ids": ["mv.workflow.plan", "mv.workflow.check"],
+      "maturity": "stable",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "lyric-mv・dance-edit・fx-timeline の計画と完了確認。実曲 3 曲と縦のダンス 1 本で、不足の指摘と完了の両方を確認した。",
+      "scope": "確認済みなのは lyric-mv・dance-edit・fx-timeline の 3 用途。現在の入力と記録を SHA-256 で照らし、作品の採否は決めない。",
+      "evidence": [
+        {"path": "docs/production-checks.md", "section": "## 歌詞付き映像の仕上げ", "summary": "3 曲とも、未実施の検査を残したまま必要な工程の完了を確認した。"},
+        {"path": "docs/production-checks.md", "section": "## ダンス編集", "summary": "推定だけの歌詞では未完了とし、試聴した記録を渡して 7 工程が完了した。"},
+        {"path": "tests/test_workflow.py", "section": "def test_dance_rejects_partial_stale_or_unrelated_evidence", "summary": "部分描画・古い記録・別の動画を完了にしない。"},
+        {"path": "tests/test_workflow_chain.py", "section": "def test_damaged_or_mixed_records_stop", "summary": "加えた用途は、合成の描画と、形をまねた記録で確認した。実制作の記録ではない。"},
+        {"path": "tests/test_workflow_binding.py", "section": "def test_records_of_another_timeline_do_not_finish_this_one", "summary": "加えた用途で、対象・音・歌詞・入力に結び付かない記録を完了にしない。"},
+        {"path": "tests/test_workflow_references.py", "section": "def test_a_production_without_a_colour_table_or_mix_reports_the_same", "summary": "LUT・mix・features の差し替えを止め、どれも使わない合成の制作では報告を変えない。"}
+      ],
+      "limitations": ["LUT・mix・features を使う制作は、2026-12-23 の変更で結果が変わる。描いた後に LUT・mix の音源・timeline の features（音の特徴量）を差し替えたもの、mix のある timeline に描画の mix.wav 以外の音を付けたものは、complete から failed になる。記録に比べる欄が無いもの、指紋が合わず道具の版も違うものは、complete のまま「照合していない」と出て、--strict なら未完了になる。", "2026-12-23 に加えた fx-segments・dance-frames・story・model3d・fx-draft・terpsichore と、装飾付きの歌詞の重ね方は、合成素材だけの確認で、この安定契約に入らない。", "検査が飛ばされたまま完了になることがある。要約の「見ていない検査」を必ず読み、残っていたら失敗にするときは --strict を付ける。"],
+      "promotion_criteria": ["契約（contracts/）と命令の引数を保ち、変える場合は旧プロジェクトの読み取りと移行の手順を同じ変更で示す。", "加えた用途は、それぞれ実制作 1 本の記録で完了と不足の両方を確かめてから、範囲に入れる。"]
+    },
+    {
+      "ids": ["mv.workflow.omit", "mv.workflow.restore"],
+      "maturity": "stable",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "省略の記録と取り消し。中心となる工程は省略できず、結果は complete_with_omissions として区別する。",
+      "scope": "計画に含まれる任意化できる工程の、理由付きの省略と復帰。",
+      "evidence": [
+        {"path": "docs/workflow.md", "section": "## 4. 完了・不足・意図的な省略を分ける", "summary": "省略は失敗の打ち消しにならず、理由を残す。"},
+        {"path": "tests/test_workflow.py", "section": "def test_omission_requires_reason_and_cannot_remove_core_requirements", "summary": "理由なしと、中心工程の省略を拒む。"}
+      ],
+      "limitations": ["理由の妥当性は判断しない。省略した工程の品質は確かめていない。"],
+      "promotion_criteria": ["契約（contracts/）と命令の引数を保ち、変える場合は旧プロジェクトの読み取りと移行の手順を同じ変更で示す。"]
+    },
+    {
+      "ids": ["mv.workflow"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
+      "scope": "mv.workflow 以下の操作を探す入口。",
+      "evidence": [
+        {"path": "src/orpheus_catalog/_capability_catalog_impl.py", "section": "def _mv_capabilities()", "summary": "個別の操作の状態と確認範囲は、完全な識別子で orpheus show を実行して確認する。"}
+      ],
+      "limitations": ["現在または将来追加される未確認 leaf へ検証済み状態を継承しない。"],
+      "promotion_criteria": ["グループ表示を変える場合も、各 leaf の登録済み評価と実際の範囲から集計し、未登録の新機能を自動昇格させない。"]
+    },
+    {
       "ids": ["mv.archive.plan", "mv.archive.pack", "mv.archive.list", "mv.archive.verify", "mv.archive.restore"],
       "maturity": "verified",
       "reviewed_on": "2026-12-22",
@@ -426,6 +657,442 @@
       ],
       "limitations": ["送信・外部保管先の検証・原本の削除は行っていない。"],
       "promotion_criteria": ["保管形式の旧版互換と別環境への復元条件を固定する。"]
+    },
+    {
+      "ids": ["mv.archive"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
+      "scope": "mv.archive 以下の操作を探す入口。",
+      "evidence": [
+        {"path": "src/orpheus_catalog/_capability_catalog_impl.py", "section": "def _mv_capabilities()", "summary": "個別の操作の状態と確認範囲は、完全な識別子で orpheus show を実行して確認する。"}
+      ],
+      "limitations": ["現在または将来追加される未確認 leaf へ検証済み状態を継承しない。"],
+      "promotion_criteria": ["グループ表示を変える場合も、各 leaf の登録済み評価と実際の範囲から集計し、未登録の新機能を自動昇格させない。"]
+    },
+    {
+      "ids": ["mv.archive.bind"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成ファイルでは結び付けの作成・再利用と、別フォルダーへの流用の拒否を確認した。実際の同期フォルダーでは試していない。",
+      "scope": "空の同期フォルダーに乱数の確認用ファイルを 1 つ置く処理。--allow-send が必須。Orpheus 自身は通信せず、置いたファイルは同期クライアントが送る。",
+      "evidence": [
+        {"path": "docs/archive.md", "section": "## 2. 本人限定の Drive フォルダーへ退避する", "summary": "最初は確認用ファイルだけを置き、同期先と Drive のフォルダーの一致を先に確かめる手順。"},
+        {"path": "tests/test_archive.py", "section": "def test_wrong_binding_blocks_upload", "summary": "結び付けが違う同期先への送信を、合成ファイルで拒否する。"}
+      ],
+      "limitations": ["渡したフォルダーが本当に同期対象か、共有されていないかは判別できない。check-drive か send の照合で確かめる。"],
+      "promotion_criteria": ["本人専用の Drive フォルダーと実際の同期クライアントで、結び付けから照合までを通す。"]
+    },
+    {
+      "ids": ["mv.archive.send"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成ファイルで写しの作成と同じ内容の再送を確認した。実際の Drive への同期は試していない。",
+      "scope": "確認用ファイルと公開範囲を照合してから、索引・検索ページ・ZIP を同期フォルダーへ写す処理。--allow-send が必須。",
+      "evidence": [
+        {"path": "docs/archive.md", "section": "## 2. 本人限定の Drive フォルダーへ退避する", "summary": "awaiting_drive は同期を確認する前の状態で、転送は同期クライアントが行う。"},
+        {"path": "tests/test_archive.py", "section": "def test_cycle", "summary": "合成ファイルで結び付け・送信・照合・整理・復元を一巡する。"},
+        {"path": "docs/production-checks.md", "section": "Driveの接続・送信・再読込、ファイル解放は試していない", "summary": "実素材の確認はローカルの計画から復元までに限る。"}
+      ],
+      "limitations": ["成功の返事は写しが済んだことだけを示し、Drive 側に届いたことを示さない。ZIP は暗号化しない。大きな分割や、同期の途中停止は確かめていない。"],
+      "promotion_criteria": ["実際の同期先で、複数の分割・再送・途中停止・容量不足を試し、別の端末から取り直した内容を照合する。"]
+    },
+    {
+      "ids": ["mv.archive.check-drive"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "応答を模した試験で、共有・親フォルダー・ハッシュ・取得時刻の不一致とページ送りを確認した。実際の Drive API では試していない。",
+      "scope": "Drive 上の索引・ZIP・検索ページの大きさ、SHA-256、公開範囲を、直接の照会か渡した取得結果で照合する。読み取りだけを行う。",
+      "evidence": [
+        {"path": "docs/archive.md", "section": "### Google Drive コネクタを使う場合", "summary": "渡した取得結果は 10 分以内に限り、共有中・親・権限・ハッシュの不一致で止める。"},
+        {"path": "tests/test_archive.py", "section": "def test_live_pagination", "summary": "模した応答で、複数ページの一覧とフォルダーの照合を通す。"}
+      ],
+      "limitations": ["--evidence で渡した取得結果の発行元は確かめられない。--live は短期の OAuth トークンが要り、取り直しや期限切れは扱わない。Drive が計算したハッシュを使い、中身を取り直しての照合はしない。"],
+      "promotion_criteria": ["本人のアカウントで --live と --evidence の両方を同じフォルダーに使い、結果が一致すること、共有した状態を拒むことを確かめる。"]
+    },
+    {
+      "ids": ["mv.archive.release"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成ファイルでは、照合の食い違いがあれば最初の 1 件を消す前に止まることを確認した。実素材の原本と実際の Drive では一度も試していない。",
+      "scope": "索引の keep に入っていない元ファイルを 1 件ずつ消し、記録を残す処理。消す直前に、退避した ZIP の全内容、Drive 側の照合（公開範囲を含む）、元ファイルの SHA-256 を確かめる。--confirm に索引の SHA-256 が要る。",
+      "evidence": [
+        {"path": "docs/archive.md", "section": "## 3. 明示的に整理する", "summary": "照合の順番、途中で止まった場合の扱い、記録ファイルの読み方。"},
+        {"path": "tests/test_archive.py", "section": "def test_release_stops_before_first_removal", "summary": "退避物・Drive・元ファイル・確認値の食い違いごとに、1 件も消さずに止まることを確かめる。"},
+        {"path": "docs/production-checks.md", "section": "Driveの接続・送信・再読込、ファイル解放は試していない", "summary": "原本を消す操作は実制作で使っていない。"}
+      ],
+      "limitations": ["元に戻せない。ごみ箱へ移さず、その場で消す。戻すには退避した ZIP からの復元が要る。", "複数のファイルをまとめて取り消す仕組みは無い。電源断や権限の失敗で止まると、そこまでの分は消えたまま残る。", "1 件ごとに消してから記録を書く。その間に止まると、消えたのに記録に無いファイルが 1 件出ることがある。", "--evidence の発行元は確かめられない。--live を優先し、第三者から受け取った取得結果では使わない。", "Drive 側の照合は消す直前の 1 回だけ。その後に Drive から消えたり共有が変わったりしても気づけない。", "ZIP は暗号化しない。退避先を 1 か所だけにすると、その写しが唯一の控えになる。"],
+      "promotion_criteria": ["複製した素材と本人専用の実際の Drive フォルダーで、送信・照合・整理・別の場所への復元までを通し、全ファイルの SHA-256 が一致することを記録する。", "途中で止めた場合に、記録ファイルと手元の状態から、消えた分を特定して復元できることを確かめる。", "原本での初回の利用は、別の保管先にもう 1 つの控えがある状態で、利用者が明示して行う。"]
+    },
+    {
+      "ids": ["orpheus.capabilities", "orpheus.search", "orpheus.show", "orpheus.workflows", "orpheus.schema", "orpheus.validate", "orpheus.doctor", "orpheus.docs", "orpheus.evaluations"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "探す・読む・確かめる入口。合成の登録表と、繰り返しの検索の記録で確かめている。",
+      "scope": "登録内容の検索・表示・検証、実行前提の軽い検査、資料の節の取り出し。生成物は作らない。",
+      "evidence": [
+        {"path": "docs/capabilities.md", "section": "# AI向け能力カタログ", "summary": "使える命令と、返す形。"},
+        {"path": "tests/test_capability_catalog.py", "section": "def test_production_check_headings", "summary": "資料の見出しから担当の命令へ届くことを確かめる。"},
+        {"path": "tests/test_catalog_tools.py", "section": "def test_orpheus_lists_its_own_commands_and_declares_every_effect", "summary": "自分の命令も登録から漏れないことを確かめる。"}
+      ],
+      "limitations": ["検索の順位は登録した語に依存し、未知の言い回しへの当たりやすさは保証しない。doctor は起動と版だけを調べ、描画の成功は示さない。"],
+      "promotion_criteria": ["応答の版ごとの互換方針を定め、別の利用者が書いた問いで、候補に入った割合を記録する。"]
+    },
+    {
+      "ids": ["orpheus.formats"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "登録簿とソースの突き合わせを、全部の形式で試験した。導入しただけの環境では、ソースとの照合は使えない。",
+      "scope": "Orpheus が読み書きする JSON の形式の名前・版・欄・書く所・読む所・JSON Schema を引く。読み取りだけを行う。",
+      "evidence": [
+        {"path": "docs/formats.md", "section": "# JSON の形式の一覧と移し方", "summary": "引き方と、人が書く欄・ソースから拾う欄の区別。"},
+        {"path": "tests/test_formats.py", "section": "def test_every_format_in_the_source_is_registered", "summary": "ソースにある版付きの形式が、漏れなく登録されていることを確かめる。"}
+      ],
+      "limitations": ["書く所・読む所は、ソースの字面から拾う。実行時に組み立てた名前や、別の名前で渡した値は拾えないことがある。"],
+      "promotion_criteria": ["形式の追加と版上げを 2 回以上、登録簿の検査を通しながら行い、漏れが出ないことを確かめる。"]
+    },
+    {
+      "ids": ["orpheus.readiness"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "条件ごとに欠けを作り、対応する理由だけが出ることを試験した。昇格に実際に使ったことは無い。",
+      "scope": "実制作検証済みの操作ごとに、安定契約へ上げる条件のうち機械で分かるものを調べる。成熟度は書き換えない。",
+      "evidence": [
+        {"path": "docs/maturity.md", "section": "### 昇格の準備状況を確かめる", "summary": "調べる条件、記録の書き方、利用者の承認が要ること。"},
+        {"path": "tests/test_promotion.py", "section": "def test_each_missing_condition_blocks_by_its_own_name", "summary": "欠けた条件ごとに、別の理由で止まる。"}
+      ],
+      "limitations": ["テストの有無は、テストの中に命令の名前が出るかで見る。その内容が十分かは人が読む。準備ができたという結果は、昇格の承認ではない。"],
+      "promotion_criteria": ["利用者が承認する最初の昇格で使い、機械の条件と人の判断の食い違いを記録する。"]
+    },
+    {
+      "ids": ["app.start"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "音源・歌詞・画像の組を画面から渡す処理は試験済み。Windows の画面を人が操作した記録は、限られた環境だけ。",
+      "scope": "起動画面から mv song と同じ処理を呼ぶ。--check は画面を出さずに環境を調べる。",
+      "evidence": [
+        {"path": "docs/song.md", "section": "## 画面から始める", "summary": "準備、画面の操作、--check の使い方。"},
+        {"path": "tests/test_start.py", "section": "def test_new_song_keeps_paths_and_order_without_shell_interpolation", "summary": "選んだファイルと順番を、そのまま処理へ渡す。"}
+      ],
+      "limitations": ["Tk の無い環境では使えない。署名の無いプログラムを止める設定の PC では、起動前に Python が止まることがある。"],
+      "promotion_criteria": ["別の PC で、初回の準備から書き出しまでを画面だけで通し、止まった所を記録する。"]
+    },
+    {
+      "ids": ["script.demucs_separate"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "外部ツールの呼び出しだけを受け持つ。分離の結果が安定するかは、この接続では確かめていない。",
+      "scope": "導入済みの Demucs を 1 回動かし、ボーカルの 1 本を決めた場所へ置く。",
+      "evidence": [
+        {"path": "docs/adapters.md", "section": "## 同梱の接続スクリプト", "summary": "run-adapter に渡す設定の例。"}
+      ],
+      "limitations": ["初回は重みの取得で通信する。Demucs は本体の依存に含まれず、専用の試験も無い。"],
+      "promotion_criteria": ["導入済みの環境で実曲を 1 曲通し、同じ入力の 2 回の結果と、後段の整列までの成否を記録する。"]
+    },
+    {
+      "ids": ["script.qwen_align"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "字と行の対応付けは試験済み。モデルを動かす部分は自動の試験に入っていない。",
+      "scope": "手元に置いたモデルで強制整列し、行の時刻を推定（model）として書く。",
+      "evidence": [
+        {"path": "docs/adapters.md", "section": "## 同梱の接続スクリプト", "summary": "準備と実行例。"},
+        {"path": "tests/test_qwen_mapping.py", "section": "def test_token_crossing_line_does_not_guess_boundary", "summary": "行をまたぐ語の境目を推測しない。"}
+      ],
+      "limitations": ["推定した時刻で、歌い出しの正しさは試聴で確かめる。モデルと torch は本体の依存に含まれない。"],
+      "promotion_criteria": ["人が決めた歌い出しのある曲で、別のモデルや整列との差を記録する。"]
+    },
+    {
+      "ids": ["script.suno_align"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "実際の応答 1 曲分（7 行）で、以前の変換と秒が一致した。歌い出しに合うかは確かめていない。",
+      "scope": "保存した応答だけを読み、行と語の時刻を共通形式に直す。通信しない。",
+      "evidence": [
+        {"path": "docs/adapters.md", "section": "## Sunoの語タイミング", "summary": "行の分け方、対応の決め方、unknown にする条件。"},
+        {"path": "tests/test_suno_align.py", "section": "def test_output_passes_mv_import_alignment", "summary": "出力をそのまま取り込めることを確かめる。"}
+      ],
+      "limitations": ["同じ歌詞の別の曲と取り違えても、字だけでは気づけない。"],
+      "promotion_criteria": ["複数の曲で、応答の秒と、人が決めた歌い出しとの差を記録する。"]
+    },
+    {
+      "ids": ["script.image_gemini"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "2026-12 に 7 回の計測と、1 作品の 39 回の制作で実際に送った。送受信の形は提供元しだいで変わる。",
+      "scope": "依頼の束 1 つを画像モデルへ送り、画像と記録を束へ戻す。--dry-run は送る内容の組み立てだけ。",
+      "evidence": [
+        {"path": "docs/evaluations.md", "section": "eval.external_image.nb3_trial.2026-12-10", "summary": "6 種・7 回の実送信と、機械の計測。"},
+        {"path": "docs/handoff.md", "section": "## 確かめたこと", "summary": "制作 1 作品での使い方と回数。"},
+        {"path": "tests/test_image_gemini.py", "section": "def test_external_uri_and_redirect_never_leak_api_key", "summary": "鍵を許可した相手以外へ送らない。"}
+      ],
+      "limitations": ["API の応答の形・モデル名・料金は提供元の都合で変わる。古いままだと失敗するか、別のモデルへ送る。", "単独で動かすと --allow-send の確認が無い。mv handoff run を通す。"],
+      "promotion_criteria": ["別の作品で、失敗・再送・費用の見積もりまでを含む記録を残し、対応する API の版を決める。"]
+    },
+    {
+      "ids": ["script.external_api"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "偽のサーバーで、予算の予約・累計・再試行の待ちを試験した。実際の請求額とは照合していない。",
+      "scope": "送った回数・トークン・秒の台帳を集計して表示する。送信はしない。画像・動画・検品のアダプタが、同じ部品で上限を確かめる。",
+      "evidence": [
+        {"path": "docs/external-api.md", "section": "# 外部 API の予算・台帳・再試行（`scripts/external_api.py`）", "summary": "上限の指定、台帳の置き場所、集計の見方。"},
+        {"path": "tests/test_external_api.py", "section": "def test_", "summary": "予約・累計・再試行の試験。"}
+      ],
+      "limitations": ["金額は、利用者が渡した単価からの計算で、請求額ではない。台帳を渡さない実行は数えない。"],
+      "promotion_criteria": ["実際の利用 1 か月分で、台帳の回数と提供元の記録を比べる。"]
+    },
+    {
+      "ids": ["script.image_gemini_batch.submit", "script.image_gemini_batch.status", "script.image_gemini_batch.collect", "script.image_gemini_batch.cancel"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "模した通信で、投入・確認・回収・取り消しと、鍵の送り先の制限を試験した。実際のバッチは送っていない。",
+      "scope": "複数の依頼の束を 1 つのバッチとして投入し、終わった結果を各束へ戻す。",
+      "evidence": [
+        {"path": "docs/handoff.md", "section": "## 2. 依頼の束・外部アダプタ・結果の取り込み（`request` / `run` / `take` / `check --job`）", "summary": "バッチの使い方と、受け付けが不明なときの扱い。"},
+        {"path": "tests/test_image_gemini_batch.py", "section": "def test_uncertain_submission_reserves_state_but_confirmed_refusal_can_retry", "summary": "受け付けたか分からない投入を、勝手に繰り返さない。"}
+      ],
+      "limitations": ["API の応答の形・モデル名・料金は提供元の都合で変わる。古いままだと失敗するか、別のモデルへ送る。", "投入の後に手元の記録を失うと、結果を束へ戻せない。"],
+      "promotion_criteria": ["少数の束で実際に投入し、確認・回収・途中の取り消しまでを通す。"]
+    },
+    {
+      "ids": ["script.image_standin", "script.vlm_standin"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成の返答だけを作る代役。画像の生成も検品もしない。",
+      "scope": "依頼と返答の形、記録、後段の検査を、送信なしで通すための道具。",
+      "evidence": [
+        {"path": "docs/handoff.md", "section": "## 確かめたこと", "summary": "代役で依頼から検査までを通した範囲。"},
+        {"path": "docs/inspect.md", "section": "## VLM（ニューラル品質評価）", "summary": "検品の代役で返答の形を確かめる方法。"}
+      ],
+      "limitations": ["代役で通っても、実際のモデルの出来や応答の速さは分からない。"],
+      "promotion_criteria": ["確認用の部品なので昇格の対象にしない。形式を変えるときは、実物のアダプタと一緒に直す。"]
+    },
+    {
+      "ids": ["script.segment_rembg"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "rembg の代わりの部品で、マスクだけを受け取ることを試験した。本物の rembg とモデルは動かしていない。",
+      "scope": "検品のために人物のマスクを作る、外部プログラムの例。rembg を入れた別の Python で動かす。",
+      "evidence": [
+        {"path": "docs/inspect.md", "section": "## 緑背景でない動画（人物の切り抜き）", "summary": "マスクの渡し方と、推定であることの記録。"},
+        {"path": "tests/test_inspect_foreground.py", "section": "def test_the_rembg_example_asks_for_masks_only", "summary": "代わりの部品で、呼び方と書き出しを確かめる。"}
+      ],
+      "limitations": ["切り抜きの正しさは分からない。初回にモデルを取得する通信が起きることがある。"],
+      "promotion_criteria": ["実際の動画で rembg を動かし、マスクの漏れ・欠けを目で見て、検品の結果への影響を記録する。"]
+    },
+    {
+      "ids": ["script.segment_standin", "script.repair_standin"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "受け渡しの形だけを確かめる代役。切り抜きも補間もしない。",
+      "scope": "検品の外部プログラム（切り抜き・コマの作り直し）の受け渡しを、送信も GPU も使わずに通す。",
+      "evidence": [
+        {"path": "docs/inspect.md", "section": "## 修正計画を実行する（`mv inspect repair`）", "summary": "外部プログラムの依頼と返し方。"},
+        {"path": "tests/test_inspect_repair.py", "section": "def test_given_frames_and_an_external_program_fill_the_segment", "summary": "代役の出したコマで区間を埋める。"}
+      ],
+      "limitations": ["代役で通っても、実際の切り抜きや生成の出来は分からない。"],
+      "promotion_criteria": ["確認用の部品なので昇格の対象にしない。形式を変えるときは、実物の道具と一緒に直す。"]
+    },
+    {
+      "ids": ["script.video_standin"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成の動画を返す代役。動画の生成はしない。",
+      "scope": "動画の依頼の束の受け渡し・記録・検査を、送信なしで通すための道具。",
+      "evidence": [
+        {"path": "scripts/video_standin.py", "section": "def main", "summary": "合成の動画を返すだけの処理。"}
+      ],
+      "limitations": ["代役で通っても、実際のモデルの出来や応答の速さは分からない。"],
+      "promotion_criteria": ["確認用の部品なので昇格の対象にしない。形式を変えるときは、実物のアダプタと一緒に直す。"]
+    },
+    {
+      "ids": ["script.video_gemini_omni"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "模した通信で、送信の許可・再試行・中断を試験した。公開の記録に、実送信の計測は無い。",
+      "scope": "始点の画像と指示文を送り、動画 1 本または一覧の分を保存する。--allow-send が必須。",
+      "evidence": [
+        {"path": "docs/video-gemini-omni.md", "section": "# 外部動画生成アダプタ（Gemini Omni 1.2 Flash、`scripts/video_gemini_omni.py`）", "summary": "安全の決まり、再試行の条件、使い方。"},
+        {"path": "tests/test_video_gemini_omni.py", "section": "def test_post_is_not_repeated_on_an_uncertain_or_local_failure", "summary": "受け付けが不明なときに、もう一度生成させない。"}
+      ],
+      "limitations": ["API の応答の形・モデル名・料金は提供元の都合で変わる。古いままだと失敗するか、別のモデルへ送る。", "受け付け済みの生成は取り消せない。絵の一貫性や動きの良さは確かめない。"],
+      "promotion_criteria": ["実際の送信で、成功・拒否・途中の失敗を記録し、後段の検品までつなぐ。"]
+    },
+    {
+      "ids": ["script.vlm_claude"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "2026-11-07 に、了承のうえで実際の API へ送った。指摘の当たりやすさを語れる数は無い。",
+      "scope": "検品の依頼のコマと設定画を送り、指摘を推定として返す。--dry-run は送らない。",
+      "evidence": [
+        {"path": "docs/inspect.md", "section": "### 2 回目（同じ日。ユーザーの了承のうえで実際の API にも送った）", "summary": "送った条件と、返った指摘の扱い。"},
+        {"path": "docs/inspect.md", "section": "## VLM（ニューラル品質評価）", "summary": "設定、送信の許可、返答の形。"}
+      ],
+      "limitations": ["API の応答の形・モデル名・料金は提供元の都合で変わる。古いままだと失敗するか、別のモデルへ送る。", "anthropic の SDK は本体の依存に含まれない。指摘は推定で、人の判定の代わりにならない。"],
+      "promotion_criteria": ["人が付けた正解と照らし、拾えた数と誤りの数を、機械の検査と分けて記録する。"]
+    },
+    {
+      "ids": ["script.vlm_gemini", "script.vlm_openai_compat"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "偽のサーバーで、送る形・返答の読み取り・上限・再試行を試験した。実際の API や手元のモデルでは試していない。",
+      "scope": "検品の依頼の束を、Gemini か OpenAI 互換の口へ送り、返答を決まった形に直す。",
+      "evidence": [
+        {"path": "docs/inspect.md", "section": "## VLM（ニューラル品質評価）", "summary": "設定、送信の許可、上限と台帳、キャッシュ。"},
+        {"path": "tests/test_inspect_vlm_adapters.py", "section": "def test_gemini_request_and_reply_keep_the_key_out", "summary": "鍵を記録に残さず、箱の座標を戻す。"},
+        {"path": "tests/test_inspect_vlm_adapters.py", "section": "def test_a_local_openai_style_server_is_used_only_on_this_machine", "summary": "手元の外へは、指定が無いと送らない。"}
+      ],
+      "limitations": ["指摘の正しさと、モデルごとの応答の癖は分からない。Gemini は素材を外へ送り、費用が発生する。"],
+      "promotion_criteria": ["利用者の了承のうえで実際の相手に同じ検品を送り、返答の形・上限・記録が保たれることを確かめる。"]
+    },
+    {
+      "ids": ["tool.gpu_job.pack", "tool.gpu_job.simulate", "tool.gpu_job.status", "tool.gpu_job.stop", "tool.gpu_job.collect"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "手元の 3 例で、内容の照合・不備の検出・停止を試した。GPU の起動と転送は対象に含まない。",
+      "scope": "渡すファイルの荷造り、指紋の確認、模擬の実行、回収の照合。通信も外部プログラムの起動もしない。",
+      "evidence": [
+        {"path": "docs/evaluations.md", "section": "eval.production.gpu-rehearsal.2026-12-22", "summary": "3 例の入力量、一致したファイル、不備の検出数。"},
+        {"path": "docs/recipes/gpu-rehearsal.md", "section": "## 予算と停止", "summary": "上限の決め方と、止めたときの扱い。"},
+        {"path": "tests/test_gpu_job.py", "section": "def test_no_partial_collection", "summary": "一部だけの結果を回収しない。"}
+      ],
+      "limitations": ["停止は手元の模擬だけに効く。実際の費用・処理時間・認証は確かめない。"],
+      "promotion_criteria": ["承認された実際の起動 1 回で、見積もりと実績、停止、回収の照合を比べる。"]
+    },
+    {
+      "ids": ["tool.gpu_launch.check", "tool.gpu_launch.pack", "tool.gpu_launch.verify", "tool.gpu_launch.plan", "tool.gpu_launch.run", "tool.gpu_launch.recover", "tool.gpu_launch.list", "tool.gpu_launch.stop", "tool.gpu_launch.close-by-hand", "tool.gpu_launch.reconcile", "tool.gpu_launch.colab-export", "tool.gpu_launch.colab-import"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料を照合した。実素材と実際の提供元では動かしていない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "手元の別プロセスと、代役の RunPod・ssh・物置きで、受け渡し・上限・再開・停止の確認を試験した。本物の提供元では一度も動かしていない。",
+      "scope": "契約に書いた命令を、手元・SSH 先・RunPod で動かして出力を受け取り、停止を確かめる。Colab はノートブックの書き出しと結果の照合だけ。",
+      "evidence": [
+        {"path": "docs/recipes/gpu-rehearsal.md", "section": "## 実際のジョブを動かす", "summary": "確かめた範囲と、契約・計画・停止の手順。"},
+        {"path": "tests/test_gpu_job_run.py", "section": "def test_runpod_budget_is_checked_before_creating", "summary": "代役の提供元で、上限を超える計画では作成の要求を送らない。"},
+        {"path": "tests/test_gpu_job_stop.py", "section": "def test_a_stop_while_the_create_request_is_in_flight", "summary": "代役の提供元で、作成の要求中に来た停止の指示を落とさない。"}
+      ],
+      "limitations": ["本物の RunPod・SSH 先・Colab・GPU・コンテナは未確認。run は素材を送り、課金が始まる。", "Colab は自動で操作せず、費用の上限も効かない。close-by-hand は人の確認を記録するだけで、道具は確かめない。"],
+      "promotion_criteria": ["承認された小さな入力と低い上限で、実際の提供元を 1 回通し、請求の画面で停止と費用を確かめる。"]
+    },
+    {
+      "ids": ["tool.preview"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "同じ入力から同じ ZIP ができること、余分なファイルや改変を拒むことを試験した。配布先の PC での記録は限られる。",
+      "scope": "公開用の合成見本と固定した依存だけで、体験版の ZIP を作る。--verify は作った ZIP の中身を照合する。",
+      "evidence": [
+        {"path": "docs/capabilities.md", "section": "## `mv` と `model3d` の外の入口", "summary": "起動の仕方と、副作用。"},
+        {"path": "tests/test_browser_preview.py", "section": "def test_archive_round_trip_is_exact_and_repeatable", "summary": "同じ入力から同じ ZIP になる。"},
+        {"path": "tests/test_windows_preview.py", "section": "def test_pin_the_local_wheel_and_every_dependency", "summary": "配布物と依存をハッシュで固定する。"}
+      ],
+      "limitations": ["ZIP には署名を付けない。受け取った PC の保護機能で止まることがある。"],
+      "promotion_criteria": ["配布に使う版を、別の Windows の PC で展開から書き出しまで通す。"]
+    },
+    {
+      "ids": ["tool.blind_review.make", "tool.blind_review.score"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成のファイルで、左右の入れ替えと集計を試験した。人が見比べた記録はまだ無い。",
+      "scope": "2 つの出力を、作り手を伏せて見比べる一式を作り、回答を数える。どちらが良いかの結論は出さない。",
+      "evidence": [
+        {"path": "docs/evaluations.md", "section": "## 人が見比べる盲検（`tools/blind_review.py`）", "summary": "一式の作り方、鍵の扱い、数え方。"},
+        {"path": "tests/test_blind_review.py", "section": "def test_votes_are_counted_by_origin_not_by_side", "summary": "左右を入れ替えても、中身ごとに正しく数える。"}
+      ],
+      "limitations": ["絵柄や字の癖から作り手が分かることは防げない。動画の長さや音量の違いもそのまま残る。人数が少ないと、差があるとは言えない。"],
+      "promotion_criteria": ["作り手を知らない人が実制作の組を見比べ、回答の記録から集計まで通す。"]
+    },
+    {
+      "ids": ["tool.check_golden", "tool.compare_sequences"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "開発中に、同じ PC で前後の版の出力を比べる道具。制作には使わない。",
+      "scope": "決めた版を隔離した場所で動かし、出力の一致と時間を調べる。",
+      "evidence": [
+        {"path": "docs/setup.md", "section": "## 開発とテスト", "summary": "基準の版と比べる手順。"},
+        {"path": "docs/capabilities.md", "section": "## `mv` と `model3d` の外の入口", "summary": "起動の仕方と、副作用。"}
+      ],
+      "limitations": ["比べる版はコードに書いてある。基準の版が動かない環境では使えない。別の PC の間の一致は示さない。"],
+      "promotion_criteria": ["基準の版を替えるときに、替えた理由と、差が出たコマを記録する。"]
+    },
+    {
+      "ids": ["terpsichore.demo", "terpsichore.run", "terpsichore.observe", "terpsichore.match", "terpsichore.verify", "terpsichore.handoff", "terpsichore.replay", "terpsichore.freeze", "terpsichore.blender", "terpsichore.recipe"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成の振付と、手元の 1 制作の再計算で確かめた。ほかの映像や体格での精度は確かめていない。",
+      "scope": "振付の生成、動画からの骨格の復元と移植、照合、固定、Blender への焼き込み、試写の工程表。",
+      "evidence": [
+        {"path": "docs/terpsichore.md", "section": "## 確かめたこと", "summary": "再計算の一致、合成例の範囲、未確認の点。"}
+      ],
+      "limitations": ["単眼からの奥行きは推定。検査に通っても採用を意味しない。別の Python 環境が要る。"],
+      "promotion_criteria": ["別の撮影条件と体格の素材で、接地・投影・書き戻しを確かめ直す。"]
+    },
+    {
+      "ids": ["terpsichore.rig.probe", "terpsichore.rig.apply", "terpsichore.rig.surfaces"],
+      "maturity": "experimental",
+      "reason": "合成の人型の骨格でだけ確かめた。実際のキャラクターでは未確認。",
+      "scope": "既存の人型の骨格の対応表、複製への動きの書き戻しと全コマの読み戻し、衣装の検査に渡す面の取り出し。",
+      "evidence": [
+        {"path": "docs/terpsichore.md", "section": "## 確かめたこと", "summary": "VRM 1.0 の合成の骨格と、縮尺・向きの違う骨格で、書き戻しと読み戻しの差を測った。"},
+        {"path": "tools/terpsichore/tests/test_rig.py", "section": "def test_scaled_and_turned_armature_round_trips_through_blender", "summary": "縮尺と向きの違う合成の骨格を Blender で往復させる。"}
+      ],
+      "limitations": ["骨の位置が合っても、皮膚や衣装がきれいに曲がるとは限らない。揺れもの・表情・視線・補助の骨は動かさない。"],
+      "promotion_criteria": ["実際のキャラクターの制作 1 本で、対応表から描画と衣装の検査まで通して記録する。"]
     },
     {
       "ids": ["mv.archive.upload", "mv.archive.fetch", "mv.archive.seal", "mv.archive.unseal"],
@@ -475,16 +1142,17 @@
       "ids": ["mv.inspect.recall"],
       "maturity": "experimental",
       "reviewed_on": "2026-12-23",
-      "review_basis": "既存の実素材の集計記録と合成素材のテストを照合。登録が漏れていたため追加。",
-      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
-      "reason": "実素材の指摘との集計は 1 回で、対にできた利用者の指摘は 2 件だけ。",
-      "scope": "時刻付きの指摘と検品の報告の照合・再現率・偶然の基準の集計。",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "2026-12-01 に実制作の検品報告 7 本へ使った。利用者の指摘は 2 件だけで、割合を語れる数に足りない。",
+      "scope": "時刻付きの指摘と検品の出来事を区間の重なりで照らし、拾った数・割合・偶然に当たる割合を数える。報告は変えない。",
       "evidence": [
-        {"path": "docs/inspect.md", "section": "見落としを数える（`mv inspect recall`）", "summary": "当て方・二段目の判定・偶然の基準の決まりを記録。"},
-        {"path": "docs/evaluations.md", "section": "検品の見落とし率（EVAL-2）", "summary": "制作記録の指摘を、同じ版の報告 7 本と照らして数えた。"}
+        {"path": "docs/evaluations.md", "section": "eval.inspect.recall_records.2026-12-01", "summary": "実制作の報告 7 本と指摘を数えた結果と、数え方の制約。"},
+        {"path": "docs/inspect.md", "section": "## 見落としを数える（`mv inspect recall`）", "summary": "指摘の形、当て方、対象外の扱い、二段目の判定。"},
+        {"path": "tests/test_inspect_recall.py", "section": "def test_exact_boundaries_are_compared_without_rounding", "summary": "区間の境目・許容幅・偶然の割合を小さな例で確かめる。"}
       ],
-      "limitations": ["同じ時刻の近くに出来事があったことだけを数え、その傷を指していたかは確かめない。", "指摘に無い傷は数えられず、誤検出の率は出さない。"],
-      "promotion_criteria": ["複数の作品の独立した指摘で、二段目の判定まで含めた集計を照合する。"]
+      "limitations": ["時刻が重なっただけでは、同じ傷を指したとは言えない。絵で確かめた判定は人が別に書く。割合は記録された指摘だけの値で、検品全体の見落とし率ではない。"],
+      "promotion_criteria": ["指摘を inspect-pointers/0.1 で残した別の制作を複数集め、目視の二段目まで数える。別の計算で同じ件数と割合になることも確かめる。"]
     },
     {
       "ids": ["mv.inspect.repair"],
@@ -682,6 +1350,21 @@
       ],
       "limitations": ["この PC の中だけで使う。通信の暗号化と利用者の区別はない。"],
       "promotion_criteria": ["複数の実曲で、時刻の修正から短い試写と書き出しまでを人が行い、版の復元と中止の後始末を確認する。"]
+    },
+    {
+      "ids": ["mv.features"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料を照合した。実素材と実際の提供元では動かしていない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "部品の有無を調べて一覧を出すだけの命令。Windows のソース版と、作った wheel で試験した。",
+      "scope": "いまの入れ方で使える機能、配布物に入るか、足りないときの足し方。",
+      "evidence": [
+        {"path": "docs/distribution.md", "section": "## 何がどこに入るか", "summary": "機能ごとの、ソース一式・wheel・体験版の違い。"},
+        {"path": "tests/test_distribution.py", "section": "def test_python_distribution_explains_source_only_features", "summary": "wheel に入らない機能と足し方を示す。"}
+      ],
+      "limitations": ["部品が見つかるかだけを調べる。版の適否と、実際に動くかは mv と orpheus doctor で確かめる。"],
+      "promotion_criteria": ["macOS と Linux の配布版で、表示と実際に使える機能が一致することを確かめる。"]
     },
     {
       "ids": ["mv.song-clip"],
@@ -6116,30 +6799,48 @@
       ]
     },
     {
-      "ids": [
-        "mv.workflow.prepare"
-      ],
+      "ids": ["mv.workflow.prepare"],
       "maturity": "experimental",
-      "reviewed_on": "2026-12-08",
+      "reviewed_on": "2026-12-23",
       "review_basis": "既存runに基づく設定準備と復旧経路の実装・回帰検証。作品の採否や比較費用を検証した記録ではない。",
       "reason": "明示したfx runから工程確認の設定を準備し、不足と再開対象を構造化する新しい操作。",
-      "scope": "fx timelineの全尺原寸run、overlay、deliverと既存gate・歌詞証拠を照合して設定を組み立てる。",
+      "scope": "fx timeline の全尺原寸の run、overlay、deliver と、既存の gate・歌詞の証拠を照合して設定を組み立てる。区間・3D・絵コンテ・下書き・振付は、記録の一覧と計画を作る。",
       "evidence": [
-        {
-          "path": "docs/workflow.md",
-          "section": "既存runから設定を準備する（experimental）",
-          "summary": "入力の継承、段階的な準備、手編集保護、未確認状態と次の操作を記載。"
-        }
+        {"path": "docs/workflow.md", "section": "既存runから設定を準備する（experimental）", "summary": "入力の継承、段階的な準備、手編集保護、未確認状態と次の操作を記載。"},
+        {"path": "tests/test_workflow_chain.py", "section": "def test_records_of_another_kind_are_refused_with_a_reason", "summary": "記録の一覧を作る用途で、別の種類の記録を理由付きで断る。"}
       ],
-      "limitations": [
-        "設定準備は工程完了や作品採用ではない。",
-        "実歌唱の確認、未提供の実測、意図的な省略を自動生成しない。",
-        "自動設定準備はfx経路が対象。"
+      "limitations": ["設定準備は工程完了や作品採用ではない。", "実歌唱の確認、未提供の実測、意図的な省略を自動生成しない。", "記録の一覧を作る用途は、合成素材だけで確認した。"],
+      "promotion_criteria": ["未調整の複数の実素材と環境で、入力変更・中断復旧・設定再利用の再現記録を積む。", "互換性方針と保証範囲を固定する。"]
+    },
+    {
+      "ids": ["mv.formats"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
+      "scope": "mv.formats 以下の操作を探す入口。",
+      "evidence": [
+        {"path": "src/orpheus_catalog/_capability_catalog_impl.py", "section": "def _mv_capabilities()", "summary": "個別の操作の状態と確認範囲は、完全な識別子で orpheus show を実行して確認する。"}
       ],
-      "promotion_criteria": [
-        "未調整の複数の実素材と環境で、入力変更・中断復旧・設定再利用の再現記録を積む。",
-        "互換性方針と保証範囲を固定する。"
-      ]
+      "limitations": ["現在または将来追加される未確認 leaf へ検証済み状態を継承しない。"],
+      "promotion_criteria": ["グループ表示を変える場合も、各 leaf の登録済み評価と実際の範囲から集計し、未登録の新機能を自動昇格させない。"]
+    },
+    {
+      "ids": ["mv.formats.identify", "mv.formats.migrate"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "合成の設定で、元を変えずに写しを作ることと、読んだ値が同じことを確認した。実制作の古い設定では試していない。",
+      "scope": "JSON の形式と版を読み取る。fx-shot・fx-timeline・dance-shot の古い版と、絵コンテの記録の欄を、新しいファイルへ移す。",
+      "evidence": [
+        {"path": "docs/formats.md", "section": "## 今の版の写しを作る（`mv formats`）", "summary": "移せる形式、断る形式、写しで失われるものの一覧。"},
+        {"path": "tests/test_formats.py", "section": "def test_a_value_that_would_change_stops_the_copy", "summary": "読んだ後の値が 1 つでも変わるなら、写しを残さず止める。"},
+        {"path": "tests/test_formats.py", "section": "def test_a_dance_shot_keeps_its_old_defaults", "summary": "版を上げると変わる既定値を、写しに書き込んで保つ。"}
+      ],
+      "limitations": ["描いた絵の一致は dance-shot の合成例 1 本だけで見た。絵コンテの写しは、元の digest を指す記録と結び付かなくなる。"],
+      "promotion_criteria": ["実制作の古い設定を形式ごとに移し、元と写しの描画を全コマで照合する。"]
     }
   ]
 }

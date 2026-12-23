@@ -1,5 +1,6 @@
 """Small local edit views for an agent. Reconstruct only the projected cut list, not acceptance evidence."""
 
+from ..format_id import format_name
 from ..validate import require
 from .common import digest, indexed, intact, integer, seal
 
@@ -30,7 +31,7 @@ def excerpt(board, report, start, end):
 
 def restore(base, patch):
     require(
-        patch.get("schema") == SCHEMA and intact(patch) and patch.get("base") == digest(base),
+        format_name(patch) == SCHEMA and intact(patch) and patch.get("base") == digest(base),
         "差分の形式・親または指紋が異なります",
     )
     keyed = indexed(base, "base")

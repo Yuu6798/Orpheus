@@ -441,3 +441,27 @@ def test_records_may_target_the_catalogs_own_commands(monkeypatch, capsys):
     _use(monkeypatch, broken)
     report = validate_catalog(build_catalog())
     assert {"code": "UNKNOWN_EVALUATION_TARGET", "id": ONE_IMAGE, "target": "orpheus.no-such-command"} in report["errors"]
+
+
+def test_coverage_finds_unmeasured_items_and_uneven_records(capsys):
+    from orpheus_catalog.evaluation_coverage import coverage
+    catalog = {"workflows": [{"id": "workflow.a", "kind": "workflow", "maturity": "verified"}, {"id": "workflow.b", "kind": "workflow", "maturity": "verified"}],
+               "capabilities": [{"id": "mv.x.y", "kind": "command", "maturity": "stable"}, {"id": "mv.x", "kind": "command-group", "maturity": "experimental"}]}
+    document = copy.deepcopy(evaluations.load_evaluations())
+    base = document["evaluations"][0]
+    row = {key: value for key, value in base["results"][0].items() if key != "pairs"}
+    pairs = [{"with": 1, "without": 1}] * 3
+    document["evaluations"] = [
+        {**base, "id": "eval.a.2026-01-01", "targets": ["workflow.a"], "results": [{**row, "pairs": pairs}]},
+        {**base, "id": "eval.b.2026-01-01", "targets": ["workflow.a", "mv.x.y"], "results": [row]},
+        {**base, "id": "eval.c.2026-01-01", "kind": "static_proxy", "targets": ["mv.x.y"], "results": [row]}]
+    result = coverage(catalog, document)
+    assert result["without_records"] == ["workflow.b"] and result["workflows"][0]["id"] == "workflow.b"
+    assert result["few_pairs"] == [{"id": "eval.b.2026-01-01", "pairs": 0}]
+    assert result["by_maturity"]["verified"] == {"total": 2, "without_records": 1, "without_paired_run": 1}
+    assert result["groups"] == [{"group": "workflow", "records": 2}, {"group": "mv.x", "records": 2}]
+    from orpheus_catalog import capabilities_cli
+    assert capabilities_cli.main(["evaluations", "--coverage", "--brief"]) != 0
+    capsys.readouterr()
+    assert capabilities_cli.main(["--compact", "evaluations", "--coverage"]) == 0
+    assert "workflow.longform_narration" in json.loads(capsys.readouterr().out)["result"]["without_records"]

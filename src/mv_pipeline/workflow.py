@@ -8,7 +8,7 @@ import shlex
 import tempfile
 from pathlib import Path
 
-from . import validate
+from . import validate, workflow_chain
 from .fx.timeline import frame_count
 from .io import PipelineError, atomic_json, read_json, safe_path, sha256
 from .runner import read_job
@@ -16,8 +16,9 @@ from .workflow_inspection import INSPECT_REPORT as INSPECT_REPORT
 from .workflow_inspection import inspect_record
 
 SCHEMA = "orpheus-workflow/0.1"
-PURPOSES = ("lyric-mv", "dance-edit", "fx-timeline")
+PURPOSES = ("lyric-mv", "dance-edit", "fx-timeline", *workflow_chain.PURPOSES)
 OMITTABLE = {"beats", "lyrics"}
+CHAIN_OMITTABLE = OMITTABLE | {"audio"}   # 記録の並びで確かめる用途だけ、意図した無音を理由つきで省ける
 STAGES = ("inputs", "beats", "lyrics", "direction", "assets", "render", "verification")
 INSPECTION = "inspection"          # 検品（mv inspect）の行。計画の inspection か --inspect-report があるときだけ出す
 INSPECTION_MODES = ("optional", "required")
@@ -35,6 +36,10 @@ def _reason(reason):
     return reason.strip()
 
 
+def _omittable(purpose):
+    return CHAIN_OMITTABLE if purpose in workflow_chain.PURPOSES else OMITTABLE
+
+
 def _load(path):
     path = Path(path).resolve()
     plan = _object(path)
@@ -49,10 +54,12 @@ def _load(path):
                      "fx_evidence に工程記録のパスを指定してください。")
     validate.require("prepare_state" not in plan or plan["prepare_state"] == "prepare-state.json",
                      "prepare_state には prepare-state.json を指定してください。")
+    validate.require("chain" not in plan or isinstance(plan["chain"], str) and bool(plan["chain"].strip()),
+                     "chain に記録の並びのパスを指定してください。")
     omissions = plan.get("omissions", {})
     validate.require(isinstance(omissions, dict), "省略する工程を omissions に JSON オブジェクトとして指定してください。")
     for stage, reason in omissions.items():
-        validate.require(stage in OMITTABLE, f"工程 {stage!r} は省略できません")
+        validate.require(stage in _omittable(plan["purpose"]), f"工程 {stage!r} は省略できません")
         _reason(reason)
     plan["omissions"] = omissions
     return path, plan, (path.parent / plan["target"]).resolve()
@@ -68,6 +75,8 @@ def _sung_lines(data):
 
 def _guidance(purpose, target, lyrics):
     q = shlex.quote(str(target))
+    if purpose in workflow_chain.PURPOSES:
+        return workflow_chain.guidance(purpose, q, lyrics)
     if purpose == "lyric-mv":
         rows = [
             ("inputs", "入力と時間原点", "完成ミックス・対象区間のUTF-8歌詞", f"uv run mv init {q} --audio <AUDIO> --lyrics <LYRICS> --start <SECONDS> --duration <SECONDS>", "project.json / analysis.json / work/audio/clip.wav"),
@@ -136,13 +145,16 @@ def create_plan(target, purpose, out=None, lyrics=None, inspection=None):
         plan["inspection"] = inspection
     if purpose == "fx-timeline":
         plan["fx_evidence"] = "fx-evidence.json"
+    if purpose in workflow_chain.PURPOSES:
+        plan["chain"] = workflow_chain.CHAIN_FILE
     atomic_json(path, plan)
     return {"plan": str(path), **plan}
 
 
 def omit(plan_path, stage, reason):
     path, plan, _ = _load(plan_path)
-    validate.require(stage in OMITTABLE, f"工程 {stage!r} は省略できません（beats / lyrics のみ）")
+    allowed = _omittable(plan["purpose"])
+    validate.require(stage in allowed, f"工程 {stage!r} は省略できません（{' / '.join(sorted(allowed))} のみ）")
     reason = _reason(reason)
     if plan.get("prepare_state") == "prepare-state.json":
         from .workflow_prepare import update_prepared_policy
@@ -155,7 +167,7 @@ def omit(plan_path, stage, reason):
 
 def restore(plan_path, stage):
     path, plan, _ = _load(plan_path)
-    validate.require(stage in OMITTABLE, f"工程 {stage} は省略対象に指定できません。対象の工程名を確認してください。")
+    validate.require(stage in _omittable(plan["purpose"]), f"工程 {stage} は省略対象に指定できません。対象の工程名を確認してください。")
     if plan.get("prepare_state") == "prepare-state.json":
         from .workflow_prepare import update_prepared_policy
         plan = update_prepared_policy(path, stage, None)
@@ -335,6 +347,8 @@ def _timeline_matches(sp, record, manifest):
 
 
 def _inspect_dance(target, plan, rows, run_dir, gate_config, out, media):
+    from . import dance
+    from . import workflow_binding as binding
     from .dance import spec as dancespec
     if not target.is_file():
         return None
@@ -390,6 +404,7 @@ def _inspect_dance(target, plan, rows, run_dir, gate_config, out, media):
         _file_hash(run / "spec.json", sp.sha256)
         validate.require(m.get("spec", {}).get("sha256") == sp.sha256, "描画に使った台本が現在のものと異なります。")
         validate.require(m.get("assets") == current_assets, "描画したときから素材が変わっています。台本の参照先と素材の版を確認してください。")
+        unbound = binding.referenced(m["spec"], m.get("engine"), dance, sp) if binding.uses_lut(data["look"]) else []
         if m.get("hooks"):
             hook_path = Path(m["hooks"]["path"])
             if not hook_path.is_absolute() and not hook_path.is_file():
@@ -407,6 +422,7 @@ def _inspect_dance(target, plan, rows, run_dir, gate_config, out, media):
         record = _object(run / "timeline.json")
         _timeline_matches(sp, record, m)
         _set(rows, "render", "pass", "現在のspec・素材と一致する全尺・原寸runを確認", [video, run / "manifest.json", run / "timeline.json"])
+        binding.report_unbound(rows, media, unbound)
         media["final_video"] = video
         return video, record
     rendered_result = _attempt(rows, "render", rendered)
@@ -504,8 +520,22 @@ def _inspection(rows, reports, media):
     rows[INSPECTION]["inspection_state"] = state
 
 
-def check(plan_path, run_dir=None, gate_config=None, out=None, inspect_reports=(), fx_evidence=None):
+def _unperformed(gate, media):
+    """最終動画の検査のうち、材料が無くて見ていないもの。記録の並びの用途では、照合していない入力と、回していない gate も。"""
+    unbound = media.get("unbound", [])
+    if gate is None:
+        return unbound, []
+    seen = gate.get("coverage", {})
+    return [*seen.get("skipped", []), *unbound], seen.get("not_configured", [])
+
+
+def check(plan_path, run_dir=None, gate_config=None, out=None, inspect_reports=(), fx_evidence=None, chain=None, strict=False):
+    """strict は、見ていない検査（unperformed_checks）が残れば、必須がそろっていても未完了にする。"""
     path, plan, target = _load(plan_path)
+    chained = plan["purpose"] in workflow_chain.PURPOSES
+    validate.require(not chained or run_dir is None and fx_evidence is None,
+                     f"{plan['purpose']} では --run・--fx-evidence を使いません。記録は --chain のファイルに並べてください。")
+    validate.require(chained or chain is None, f"{plan['purpose']} では --chain を使いません。")
     stages = _guidance(plan["purpose"], target, plan["lyrics"])
     if plan.get("inspection") or inspect_reports:      # 検品の行は、計画で決めたときか、記録を渡したときだけ（前の計画は前のまま）
         stages.append(_inspection_row(plan.get("inspection", "optional")))
@@ -522,6 +552,9 @@ def check(plan_path, run_dir=None, gate_config=None, out=None, inspect_reports=(
         from .workflow_fx import inspect
         evidence_path = Path(fx_evidence).resolve() if fx_evidence is not None else path.parent / plan.get("fx_evidence", "fx-evidence.json")
         gate = inspect(target, plan, rows, evidence_path, run_dir, gate_config, out, media)
+    elif chained:
+        chain_path = Path(chain).resolve() if chain is not None else path.parent / plan.get("chain", workflow_chain.CHAIN_FILE)
+        gate = workflow_chain.inspect(target, plan, rows, chain_path, gate_config, out, media)
     else:
         gate = _inspect_dance(target, plan, rows, run_dir, gate_config, out, media)
     if INSPECTION in rows:
@@ -533,11 +566,17 @@ def check(plan_path, run_dir=None, gate_config=None, out=None, inspect_reports=(
     failed = [row["id"] for row in rows.values() if row["status"] == "fail"]
     missing = [row["id"] for row in rows.values() if row["required"] and row["status"] not in {"pass", "omitted"}]
     omitted = [row["id"] for row in rows.values() if row["status"] == "omitted"]
-    overall = "failed" if failed else "incomplete" if missing else "complete_with_omissions" if omitted else "complete"
+    unperformed, not_configured = _unperformed(gate, media)
+    overall = ("failed" if failed else "incomplete" if missing or strict and unperformed
+               else "complete_with_omissions" if omitted else "complete")
     report = {"schema_version": SCHEMA, "plan": str(path), "purpose": plan["purpose"], "target": str(target),
               "overall": overall, "requirements_met": overall in {"complete", "complete_with_omissions"},
               "accepted": False, "scope": SCOPE,
-              "failed": failed, "missing": missing, "omitted": omitted, "stages": list(rows.values())}
+              "failed": failed, "missing": missing, "omitted": omitted,
+              # 完了と、見ていない検査の有無を分ける。none は最終動画の検査が残っていない、some は下の一覧が残っている
+              "unperformed": "some" if unperformed else "none" if gate is not None else "unknown",
+              "unperformed_checks": unperformed, "not_configured_checks": not_configured, "strict": strict,
+              "stages": list(rows.values())}
     report["recovery"] = _recovery(path, plan, target, rows, media, run_dir=run_dir, gate_config=gate_config,
                                     fx_evidence=fx_evidence, out=out, inspect_reports=inspect_reports)
     review_checks = []
@@ -554,6 +593,9 @@ def check(plan_path, run_dir=None, gate_config=None, out=None, inspect_reports=(
             detail = str(row["summary"]) + (f" / 省略理由: {row['omission_reason']}" if row.get("omission_reason") else "")
             detail = detail.replace("|", "\\|").replace("\n", " ")
             text.append(f"| {row['title']} | {row['status']} | {detail} |")
+        if unperformed or not_configured:
+            text.extend(["", "## 見ていない検査", ""])
+            text += [f"- {item['check']}（要る指定: {item['needs']}）" for item in [*unperformed, *not_configured]]
         if review_checks:
             text.extend(["", "## 未検査・要確認・不合格", ""])
             for item in review_checks:

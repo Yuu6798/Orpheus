@@ -1,0 +1,444 @@
+{
+  "app.start": [
+    {"name": "check", "options": ["--check"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "script.demucs_separate": [
+    {"name": "audio", "options": ["--audio"], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "output", "options": ["--output"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "model", "options": ["--model"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "device", "options": ["--device"], "required": false, "nargs": null, "type": null, "choices": null, "default": "cpu", "metavar": null, "action": "_StoreAction"},
+    {"name": "stems", "options": ["--stems"], "required": false, "nargs": null, "type": "int", "choices": [2, 4, 6], "default": 2, "metavar": null, "action": "_StoreAction"},
+    {"name": "stems_dir", "options": ["--stems-dir"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "report", "options": ["--report"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "measure_only", "options": ["--measure-only"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": "STEM_WAV", "action": "_StoreAction"}
+  ],
+  "script.external_api": [
+    {"name": "ledger", "options": ["--ledger"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "budget", "options": ["--budget"], "required": false, "nargs": null, "type": null, "choices": null, "default": "default", "metavar": null, "action": "_StoreAction"},
+    {"name": "max_calls", "options": ["--max-calls"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_tokens", "options": ["--max-tokens"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_cost", "options": ["--max-cost"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tokens_per_call", "options": ["--tokens-per-call"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": "N", "action": "_StoreAction"},
+    {"name": "prices", "options": ["--prices"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "script.image_gemini": [
+    {"name": "request", "options": ["--request"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "output", "options": ["--output"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "outputs_dir", "options": ["--outputs-dir"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "model", "options": ["--model"], "required": false, "nargs": null, "type": null, "choices": null, "default": "gemini-nano-banana-3", "metavar": null, "action": "_StoreAction"},
+    {"name": "timeout", "options": ["--timeout"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 600.0, "metavar": null, "action": "_StoreAction"},
+    {"name": "store", "options": ["--store"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "dry_run", "options": ["--dry-run"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "retries", "options": ["--retries"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 2, "metavar": null, "action": "_StoreAction"},
+    {"name": "ledger", "options": ["--ledger"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "budget", "options": ["--budget"], "required": false, "nargs": null, "type": null, "choices": null, "default": "default", "metavar": null, "action": "_StoreAction"},
+    {"name": "max_calls", "options": ["--max-calls"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_tokens", "options": ["--max-tokens"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_cost", "options": ["--max-cost"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tokens_per_call", "options": ["--tokens-per-call"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": "N", "action": "_StoreAction"},
+    {"name": "prices", "options": ["--prices"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "script.image_gemini_batch.cancel": [
+    {"name": "state", "options": ["--state"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "timeout", "options": ["--timeout"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 180.0, "metavar": null, "action": "_StoreAction"},
+    {"name": "allow_send", "options": ["--allow-send"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "script.image_gemini_batch.collect": [
+    {"name": "state", "options": ["--state"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "timeout", "options": ["--timeout"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 180.0, "metavar": null, "action": "_StoreAction"},
+    {"name": "wait", "options": ["--wait"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 0.0, "metavar": "SEC", "action": "_StoreAction"},
+    {"name": "ledger", "options": ["--ledger"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "budget", "options": ["--budget"], "required": false, "nargs": null, "type": null, "choices": null, "default": "default", "metavar": null, "action": "_StoreAction"},
+    {"name": "max_calls", "options": ["--max-calls"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_tokens", "options": ["--max-tokens"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_cost", "options": ["--max-cost"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tokens_per_call", "options": ["--tokens-per-call"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": "N", "action": "_StoreAction"},
+    {"name": "prices", "options": ["--prices"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "script.image_gemini_batch.status": [
+    {"name": "state", "options": ["--state"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "timeout", "options": ["--timeout"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 180.0, "metavar": null, "action": "_StoreAction"}
+  ],
+  "script.image_gemini_batch.submit": [
+    {"name": "state", "options": ["--state"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "packet", "options": ["--packet"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": [], "metavar": null, "action": "_AppendAction"},
+    {"name": "packets", "options": [], "required": false, "nargs": "*", "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "model", "options": ["--model"], "required": false, "nargs": null, "type": null, "choices": null, "default": "gemini-nano-banana-3", "metavar": null, "action": "_StoreAction"},
+    {"name": "display_name", "options": ["--display-name"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "mode", "options": ["--mode"], "required": false, "nargs": null, "type": null, "choices": ["auto", "inline", "file"], "default": "auto", "metavar": null, "action": "_StoreAction"},
+    {"name": "force", "options": ["--force"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "timeout", "options": ["--timeout"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 180.0, "metavar": null, "action": "_StoreAction"},
+    {"name": "mask_mode", "options": ["--mask-mode"], "required": false, "nargs": null, "type": null, "choices": ["text", "structured"], "default": "text", "metavar": null, "action": "_StoreAction"},
+    {"name": "retries", "options": ["--retries"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 2, "metavar": null, "action": "_StoreAction"},
+    {"name": "ledger", "options": ["--ledger"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "budget", "options": ["--budget"], "required": false, "nargs": null, "type": null, "choices": null, "default": "default", "metavar": null, "action": "_StoreAction"},
+    {"name": "max_calls", "options": ["--max-calls"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_tokens", "options": ["--max-tokens"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_cost", "options": ["--max-cost"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tokens_per_call", "options": ["--tokens-per-call"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": "N", "action": "_StoreAction"},
+    {"name": "prices", "options": ["--prices"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "dry_run", "options": ["--dry-run"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "allow_send", "options": ["--allow-send"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "script.image_standin": [
+    {"name": "request", "options": ["--request"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "output", "options": ["--output"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "outputs_dir", "options": ["--outputs-dir"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "fill", "options": ["--fill"], "required": false, "nargs": null, "type": null, "choices": null, "default": "220,40,40", "metavar": null, "action": "_StoreAction"},
+    {"name": "invert", "options": ["--invert"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "leak", "options": ["--leak"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "resize", "options": ["--resize"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "block", "options": ["--block"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "script.qwen_align": [
+    {"name": "audio", "options": ["--audio"], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "analysis", "options": ["--analysis"], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "output", "options": ["--output"], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "model_dir", "options": ["--model-dir"], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "offset_s", "options": ["--offset-s"], "required": true, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "language", "options": ["--language"], "required": false, "nargs": null, "type": null, "choices": null, "default": "Japanese", "metavar": null, "action": "_StoreAction"},
+    {"name": "device", "options": ["--device"], "required": false, "nargs": null, "type": null, "choices": null, "default": "cpu", "metavar": null, "action": "_StoreAction"},
+    {"name": "threshold", "options": ["--threshold"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 0.6, "metavar": null, "action": "_StoreAction"},
+    {"name": "words_output", "options": ["--words-output"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "chunk_s", "options": ["--chunk-s"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "segments", "options": ["--segments"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "script.repair_standin": [
+    {"name": "request", "options": ["--request"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "output", "options": ["--output"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "ends", "options": ["--ends"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "script.segment_rembg": [
+    {"name": "request", "options": ["--request"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "output", "options": ["--output"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "model", "options": ["--model"], "required": false, "nargs": null, "type": null, "choices": null, "default": "isnet-anime", "metavar": null, "action": "_StoreAction"}
+  ],
+  "script.segment_standin": [
+    {"name": "request", "options": ["--request"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "output", "options": ["--output"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "background", "options": ["--background"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "distance", "options": ["--distance"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 90.0, "metavar": null, "action": "_StoreAction"},
+    {"name": "drop", "options": ["--drop"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "script.suno_align": [
+    {"name": "suno", "options": ["--suno"], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "analysis", "options": ["--analysis"], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "output", "options": ["--output"], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "source_offset_s", "options": ["--source-offset-s"], "required": true, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tool_version", "options": ["--tool-version"], "required": false, "nargs": null, "type": null, "choices": null, "default": "not reported by Suno", "metavar": null, "action": "_StoreAction"},
+    {"name": "words_output", "options": ["--words-output"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "word_ends", "options": ["--word-ends"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "strict", "options": ["--strict"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "script.video_gemini_omni": [
+    {"name": "image", "options": ["--image"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "end_image", "options": ["--end-image"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "reference", "options": ["--reference"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": [], "metavar": null, "action": "_AppendAction"},
+    {"name": "prompt", "options": ["--prompt"], "required": false, "nargs": null, "type": "str", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "out", "options": ["--out"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "manifest", "options": ["--manifest"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "out_dir", "options": ["--out-dir"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "request", "options": ["--request"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "output", "options": ["--output"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "outputs_dir", "options": ["--outputs-dir"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "model", "options": ["--model"], "required": false, "nargs": null, "type": null, "choices": null, "default": "gemini-omni-1.2-flash", "metavar": null, "action": "_StoreAction"},
+    {"name": "duration", "options": ["--duration"], "required": false, "nargs": null, "type": null, "choices": null, "default": "5s", "metavar": null, "action": "_StoreAction"},
+    {"name": "resolution", "options": ["--resolution"], "required": false, "nargs": null, "type": null, "choices": null, "default": "1080p", "metavar": null, "action": "_StoreAction"},
+    {"name": "aspect_ratio", "options": ["--aspect-ratio"], "required": false, "nargs": null, "type": null, "choices": null, "default": "16:9", "metavar": null, "action": "_StoreAction"},
+    {"name": "delivery", "options": ["--delivery"], "required": false, "nargs": null, "type": null, "choices": ["uri", "inline"], "default": "uri", "metavar": null, "action": "_StoreAction"},
+    {"name": "resize_1080p", "options": ["--resize-1080p"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "workers", "options": ["--workers"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 2, "metavar": null, "action": "_StoreAction"},
+    {"name": "stagger_s", "options": ["--stagger-s"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 6.0, "metavar": null, "action": "_StoreAction"},
+    {"name": "timeout", "options": ["--timeout"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 300.0, "metavar": null, "action": "_StoreAction"},
+    {"name": "retries", "options": ["--retries"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 2, "metavar": null, "action": "_StoreAction"},
+    {"name": "store", "options": ["--store"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "background", "options": ["--background"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "no_wait", "options": ["--no-wait"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "poll_timeout", "options": ["--poll-timeout"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 1800.0, "metavar": null, "action": "_StoreAction"},
+    {"name": "force", "options": ["--force"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "regenerate_changed", "options": ["--regenerate-changed"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "adopt_existing", "options": ["--adopt-existing"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "allow_send", "options": ["--allow-send"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "dry_run", "options": ["--dry-run"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "ledger", "options": ["--ledger"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "budget", "options": ["--budget"], "required": false, "nargs": null, "type": null, "choices": null, "default": "default", "metavar": null, "action": "_StoreAction"},
+    {"name": "max_calls", "options": ["--max-calls"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_tokens", "options": ["--max-tokens"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_cost", "options": ["--max-cost"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tokens_per_call", "options": ["--tokens-per-call"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": "N", "action": "_StoreAction"},
+    {"name": "prices", "options": ["--prices"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "script.video_standin": [
+    {"name": "request", "options": ["--request"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "output", "options": ["--output"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "outputs_dir", "options": ["--outputs-dir"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "ffmpeg", "options": ["--ffmpeg"], "required": false, "nargs": null, "type": null, "choices": null, "default": "ffmpeg", "metavar": null, "action": "_StoreAction"},
+    {"name": "fps", "options": ["--fps"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 24, "metavar": null, "action": "_StoreAction"},
+    {"name": "scale", "options": ["--scale"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 1.0, "metavar": null, "action": "_StoreAction"},
+    {"name": "block", "options": ["--block"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "script.vlm_claude": [
+    {"name": "request", "options": ["--request"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "output", "options": ["--output"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "batch_size", "options": ["--batch-size"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 6, "metavar": null, "action": "_StoreAction"},
+    {"name": "retries", "options": ["--retries"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 2, "metavar": null, "action": "_StoreAction"},
+    {"name": "cache", "options": ["--cache"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "dry_run", "options": ["--dry-run"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "ledger", "options": ["--ledger"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "budget", "options": ["--budget"], "required": false, "nargs": null, "type": null, "choices": null, "default": "default", "metavar": null, "action": "_StoreAction"},
+    {"name": "max_calls", "options": ["--max-calls"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_tokens", "options": ["--max-tokens"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_cost", "options": ["--max-cost"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tokens_per_call", "options": ["--tokens-per-call"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": "N", "action": "_StoreAction"},
+    {"name": "prices", "options": ["--prices"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "model", "options": ["--model"], "required": false, "nargs": null, "type": null, "choices": null, "default": "claude-opus-5-5", "metavar": null, "action": "_StoreAction"},
+    {"name": "effort", "options": ["--effort"], "required": false, "nargs": null, "type": null, "choices": ["low", "medium", "high", "xhigh", "max"], "default": "high", "metavar": null, "action": "_StoreAction"},
+    {"name": "boxes", "options": ["--boxes"], "required": false, "nargs": null, "type": null, "choices": ["normalized", "pixels"], "default": "normalized", "metavar": null, "action": "_StoreAction"}
+  ],
+  "script.vlm_gemini": [
+    {"name": "request", "options": ["--request"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "output", "options": ["--output"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "batch_size", "options": ["--batch-size"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 6, "metavar": null, "action": "_StoreAction"},
+    {"name": "retries", "options": ["--retries"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 2, "metavar": null, "action": "_StoreAction"},
+    {"name": "cache", "options": ["--cache"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "dry_run", "options": ["--dry-run"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "ledger", "options": ["--ledger"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "budget", "options": ["--budget"], "required": false, "nargs": null, "type": null, "choices": null, "default": "default", "metavar": null, "action": "_StoreAction"},
+    {"name": "max_calls", "options": ["--max-calls"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_tokens", "options": ["--max-tokens"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_cost", "options": ["--max-cost"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tokens_per_call", "options": ["--tokens-per-call"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": "N", "action": "_StoreAction"},
+    {"name": "prices", "options": ["--prices"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "model", "options": ["--model"], "required": false, "nargs": null, "type": null, "choices": null, "default": "gemini-3.8-flash", "metavar": null, "action": "_StoreAction"},
+    {"name": "thinking", "options": ["--thinking"], "required": false, "nargs": null, "type": null, "choices": ["low", "medium", "high"], "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "base_url", "options": ["--base-url"], "required": false, "nargs": null, "type": null, "choices": null, "default": "https://generativelanguage.googleapis.com/v1beta", "metavar": null, "action": "_StoreAction"},
+    {"name": "timeout", "options": ["--timeout"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 300.0, "metavar": null, "action": "_StoreAction"}
+  ],
+  "script.vlm_openai_compat": [
+    {"name": "request", "options": ["--request"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "output", "options": ["--output"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "batch_size", "options": ["--batch-size"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 1, "metavar": null, "action": "_StoreAction"},
+    {"name": "retries", "options": ["--retries"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 2, "metavar": null, "action": "_StoreAction"},
+    {"name": "cache", "options": ["--cache"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "dry_run", "options": ["--dry-run"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "ledger", "options": ["--ledger"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "budget", "options": ["--budget"], "required": false, "nargs": null, "type": null, "choices": null, "default": "default", "metavar": null, "action": "_StoreAction"},
+    {"name": "max_calls", "options": ["--max-calls"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_tokens", "options": ["--max-tokens"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "max_cost", "options": ["--max-cost"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tokens_per_call", "options": ["--tokens-per-call"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": "N", "action": "_StoreAction"},
+    {"name": "prices", "options": ["--prices"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "model", "options": ["--model"], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "base_url", "options": ["--base-url"], "required": false, "nargs": null, "type": null, "choices": null, "default": "http://127.0.0.1:11434/v1", "metavar": null, "action": "_StoreAction"},
+    {"name": "allow_remote", "options": ["--allow-remote"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "key_env", "options": ["--key-env"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "plain_json", "options": ["--plain-json"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "timeout", "options": ["--timeout"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 600.0, "metavar": null, "action": "_StoreAction"}
+  ],
+  "script.vlm_standin": [
+    {"name": "request", "options": ["--request"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "output", "options": ["--output"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "flag", "options": ["--flag"], "required": false, "nargs": null, "type": null, "choices": null, "default": [], "metavar": null, "action": "_AppendAction"},
+    {"name": "echo_events", "options": ["--echo-events"], "required": false, "nargs": null, "type": null, "choices": ["shape", "motion", "costume", "continuity", "other"], "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "unreviewed", "options": ["--unreviewed"], "required": false, "nargs": null, "type": null, "choices": null, "default": [], "metavar": null, "action": "_AppendAction"}
+  ],
+  "terpsichore.blender": [
+    {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "executable", "options": ["--executable"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "terpsichore.demo": [
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "bpm", "options": ["--bpm"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tempo", "options": ["--tempo"], "required": false, "nargs": "+", "type": null, "choices": null, "default": null, "metavar": "拍:BPM", "action": "_StoreAction"},
+    {"name": "beat_times", "options": ["--beat-times"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "lead", "options": ["--lead"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "beats", "options": ["--beats"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 8, "metavar": null, "action": "_StoreAction"},
+    {"name": "fps", "options": ["--fps"], "required": false, "nargs": null, "type": null, "choices": null, "default": "60", "metavar": null, "action": "_StoreAction"},
+    {"name": "arrangement", "options": ["--arrangement"], "required": false, "nargs": null, "type": null, "choices": ["study", "phrase", "groove", "step_touch", "march"], "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "audio", "options": ["--audio"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "pattern", "options": ["--pattern"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "terpsichore.freeze": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "reference", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "terpsichore.handoff": [
+    {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "meshes", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "clip", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "declared", "options": ["--declared"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "between", "options": ["--between"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 0, "metavar": null, "action": "_StoreAction"}
+  ],
+  "terpsichore.match": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "edits", "options": ["--edits"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "movie", "options": ["--movie"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "terpsichore.observe": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "keep_cache", "options": ["--keep-cache"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "terpsichore.recipe": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "output", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "audio", "options": ["--audio"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "terpsichore.replay": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "reference", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "terpsichore.rig.apply": [
+    {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "blend", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "map", "options": ["--map"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "distal", "options": ["--distal"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 0.0, "metavar": null, "action": "_StoreAction"},
+    {"name": "mute_constraints", "options": ["--mute-constraints"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "armature", "options": ["--armature"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "executable", "options": ["--executable"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "terpsichore.rig.probe": [
+    {"name": "blend", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "map", "options": ["--map"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "armature", "options": ["--armature"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "executable", "options": ["--executable"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "terpsichore.rig.surfaces": [
+    {"name": "take", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "applied", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "clip", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "parts", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "executable", "options": ["--executable"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "terpsichore.run": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "frames", "options": ["--frames"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "expected_context", "options": ["--expected-context"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "terpsichore.verify": [
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "garment", "options": ["--garment"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.blind_review.make": [
+    {"name": "review", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "out", "options": ["--out"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "key", "options": ["--key"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "seed", "options": ["--seed"], "required": false, "nargs": null, "type": "int", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.blind_review.score": [
+    {"name": "key", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "answers", "options": [], "required": true, "nargs": "+", "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "out", "options": ["--out"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.check_golden": [
+    {"name": "fetch", "options": ["--fetch"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "prepare", "options": ["--prepare"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.compare_sequences": [
+    {"name": "font", "options": ["--font"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "pairs", "options": ["--pairs"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 6, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.gpu_job.collect": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "out", "options": ["--out"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.gpu_job.pack": [
+    {"name": "settings", "options": ["--settings"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "input", "options": ["--input"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_AppendAction"},
+    {"name": "handoff", "options": ["--handoff"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": [], "metavar": null, "action": "_AppendAction"},
+    {"name": "out", "options": ["--out"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.gpu_job.simulate": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "confirm", "options": ["--confirm"], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.gpu_job.status": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.gpu_job.stop": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.gpu_launch.check": [
+    {"name": "contract", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.gpu_launch.close-by-hand": [
+    {"name": "tag", "options": [], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "confirm", "options": ["--confirm"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": "DIGEST", "action": "_StoreAction"},
+    {"name": "stopped_at", "options": ["--stopped-at"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": "TIME", "action": "_StoreAction"}
+  ],
+  "tool.gpu_launch.colab-export": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "out", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.gpu_launch.colab-import": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "result", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "out", "options": ["--out"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "accept_unsigned", "options": ["--accept-unsigned"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "tool.gpu_launch.list": [
+    {"name": "open", "options": ["--open"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "tool.gpu_launch.pack": [
+    {"name": "contract", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "handoff", "options": ["--handoff"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": [], "metavar": null, "action": "_AppendAction"},
+    {"name": "allow_suspect", "options": ["--allow-suspect"], "required": false, "nargs": null, "type": null, "choices": null, "default": [], "metavar": "PATH", "action": "_AppendAction"},
+    {"name": "part_mib", "options": ["--part-mib"], "required": false, "nargs": null, "type": "int", "choices": null, "default": 64, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.gpu_launch.plan": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "provider", "options": ["--provider"], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": "FILE", "action": "_StoreAction"},
+    {"name": "per_hour", "options": ["--per-hour"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "relay", "options": ["--relay"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "mbps", "options": ["--mbps"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.gpu_launch.reconcile": [
+    {"name": "provider", "options": ["--provider"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": "FILE", "action": "_StoreAction"},
+    {"name": "stop", "options": ["--stop"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "confirm", "options": ["--confirm"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": "DIGEST", "action": "_StoreAction"},
+    {"name": "include_active", "options": ["--include-active"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "tool.gpu_launch.recover": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "tag", "options": [], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "out", "options": ["--out"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "relay", "options": ["--relay"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "takeover", "options": ["--takeover"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "poll_seconds", "options": ["--poll-seconds"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 5.0, "metavar": null, "action": "_StoreAction"},
+    {"name": "accept_unsigned", "options": ["--accept-unsigned"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "tool.gpu_launch.run": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "provider", "options": ["--provider"], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": "FILE", "action": "_StoreAction"},
+    {"name": "per_hour", "options": ["--per-hour"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "relay", "options": ["--relay"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "out", "options": ["--out"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "confirm", "options": ["--confirm"], "required": false, "nargs": null, "type": null, "choices": null, "default": null, "metavar": "DIGEST", "action": "_StoreAction"},
+    {"name": "allow_spend", "options": ["--allow-spend"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "poll_seconds", "options": ["--poll-seconds"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 5.0, "metavar": null, "action": "_StoreAction"},
+    {"name": "accept_unsigned", "options": ["--accept-unsigned"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"}
+  ],
+  "tool.gpu_launch.stop": [
+    {"name": "tag", "options": [], "required": true, "nargs": null, "type": null, "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.gpu_launch.verify": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "tool.preview": [
+    {"name": "out", "options": ["--out"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "verify", "options": ["--verify"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "font", "options": ["--font"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "windows", "options": ["--windows"], "required": false, "nargs": 0, "type": "bool", "choices": null, "default": false, "metavar": null, "action": "_StoreTrueAction"},
+    {"name": "wheels", "options": ["--wheels"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ]
+}

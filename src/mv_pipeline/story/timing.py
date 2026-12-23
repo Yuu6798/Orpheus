@@ -5,6 +5,7 @@ import re
 from collections import defaultdict
 from fractions import Fraction
 
+from ..format_id import format_name
 from ..validate import require
 from .common import digest, intact, integer, seal, text
 
@@ -116,7 +117,7 @@ def compact(record):
 
 def validate(packet):
     require(
-        isinstance(packet, dict) and packet.get("schema") == SCHEMA and intact(packet),
+        isinstance(packet, dict) and format_name(packet) == SCHEMA and intact(packet),
         "時刻記録の形式・指紋が異なります",
     )
     for key in ("audio_sha256", "source_sha256", "directions_sha256"):
@@ -157,7 +158,7 @@ class Advice:
         self.events = []
         self.lookup = defaultdict(lambda: defaultdict(list))
         q = self.recording
-        if q.get("schema") != SCHEMA:
+        if format_name(q) != SCHEMA:
             q = compact(q)
         cursor = validate(q)
         require(q["audio_sha256"] == music["audio_sha256"], "原音のSHA-256が異なります")

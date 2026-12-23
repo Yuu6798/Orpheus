@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "orpheus-workflow/0.1",
+  "title": "制作計画",
+  "description": "mv workflow plan が書く計画。パスはこのファイルの場所から読む。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "purpose",
+    "target"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "orpheus-workflow/0.1"
+    },
+    "purpose": {
+      "enum": [
+        "lyric-mv",
+        "dance-edit",
+        "fx-timeline",
+        "fx-segments",
+        "dance-frames",
+        "story",
+        "model3d",
+        "fx-draft",
+        "terpsichore"
+      ]
+    },
+    "target": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "対象のファイルかフォルダー"
+    },
+    "lyrics": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "歌詞があるか。null は未確認"
+    },
+    "inspection": {
+      "enum": [
+        null,
+        "optional",
+        "required"
+      ]
+    },
+    "fx_evidence": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "fx-timeline の工程記録（orpheus-fx-evidence）"
+    },
+    "chain": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "記録の並び（orpheus-workflow-chain）"
+    },
+    "prepare_state": {
+      "const": "prepare-state.json"
+    },
+    "omissions": {
+      "type": "object",
+      "description": "省く工程と理由",
+      "propertyNames": {
+        "enum": [
+          "beats",
+          "lyrics",
+          "audio"
+        ]
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "purpose": {
+        "const": "lyric-mv"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "lyrics"
+    ],
+    "properties": {
+      "lyrics": {
+        "const": true
+      }
+    }
+  },
+  "allOf": [
+    {
+      "$comment": "無音の省略（audio）は、記録の並びで確かめる用途だけ",
+      "if": {
+        "properties": {
+          "purpose": {
+            "enum": [
+              "lyric-mv",
+              "dance-edit",
+              "fx-timeline"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "omissions": {
+            "propertyNames": {
+              "enum": [
+                "beats",
+                "lyrics"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

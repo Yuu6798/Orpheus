@@ -11,7 +11,7 @@ from collections import Counter
 from typing import Any
 
 from . import _capability_catalog_impl as _impl
-from . import resources
+from . import catalog_tools, resources
 from .capability_workflows import WORKFLOWS
 from .evaluations import EvaluationError, apply_evaluations
 from .maturity import MaturityAssessmentError, apply_assessments
@@ -30,18 +30,22 @@ TOOL_RESOLUTION = _impl.TOOL_RESOLUTION
 MV_OVERRIDES = _impl.MV_OVERRIDES
 MV_COMMAND_OVERRIDES = _impl.MV_COMMAND_OVERRIDES
 MV_RUNTIME = _impl.MV_RUNTIME
-MV_RUNTIME.update({
+_LIBROSA_NOTE = "librosa が、使える読み取り部品を調べるために PATH の ffmpeg -version を試す場合がある。復号には使わない"
+_PCM_NOTE = "soundfile で読めない音源（M4A・動画の音など）を渡したときだけ、FFmpeg で一時の WAV に直す"
+_OTHER_AUDIO: _impl._Runtime = {"external_process": "opt-in", "tools": ["ffmpeg"], "external_process_note": "PCM の WAV 以外の音源を渡したときだけ、FFmpeg で復号する"}
+_DECLARED: dict[tuple[str, ...], _impl._Runtime] = {
     # These entrypoints only validate/read/write local JSON, images or audio in
     # Python. Keep them explicit so complete MV routes do not inherit unknown.
-    ("workflow", "plan"): {},
+    **{("workflow", action): {} for action in ("plan", "omit", "restore")},
+    **{("formats", action): {} for action in ("identify", "migrate")},
     ("lyric-motion",): {},
     ("lyrics", "convert"): {},
     ("lyrics", "merge"): {},
     ("lipsync",): {},
     ("mouth-track",): {"external_process": "always", "tools": ["ffmpeg"],
                        "external_process_note": "ローカルで動画を復号する"},
-    ("mora-draft",): {},
-    ("cue-editor",): {},
+    ("mora-draft",): _OTHER_AUDIO,
+    ("cue-editor",): _OTHER_AUDIO,
     ("features",): {},
     **{("archive", action): {} for action in ("plan", "pack", "list", "restore", "verify")},
     **{("archive", action): {"network": "opt-in",
@@ -54,24 +58,35 @@ MV_RUNTIME.update({
     ("song-history",): {},
     **{("story", action): {} for action in (
         "propose", "review", "history", "diff", "restore", "export", "analyze", "plan",
-        "revise", "check", "record", "draft", "prepare", "compile",
+        "revise", "check", "record", "draft", "prepare", "compile", "compare", "replan",
     )},
     ("story", "evidence"): {"external_process": "always", "tools": ["ffmpeg"],
                             "external_process_note": "参照動画の検査区間をローカルで復号する"},
-    ("apply-edits",): {},
+    **{(name,): {} for name in ("apply-edits", "confirm-assets", "import-alignment", "status",
+                                "update-lyrics", "validate")},
     ("export-brief",): {},
     ("import-storyboard",): {},
     ("rebase-storyboard",): {},
     ("update-lyrics",): {},
     ("import-assets",): {},
     ("fx", "timeline", "plan"): {},
-    ("gate", "lines"): {},
-    ("gate", "timeline"): {},
-    ("export", "remotion-props"): {},
+    **{("gate", action): {} for action in ("timeline", "demo")},
+    **{("gate", action): {"external_process": "opt-in", "tools": ["ffmpeg"], "external_process_note": _PCM_NOTE}
+       for action in ("lines", "voice", "notes", "repeat")},
+    **{("fx", action): {} for action in ("accept", "demo", "guides", "masks", "points")},
+    ("fx", "timeline", "demo"): {"external_process": "always", "tools": ["ffmpeg"],
+                                 "external_process_note": "つなぎの見本に使う合成動画を書き出す"},
+    **{("dance", action): {} for action in ("accept", "plan")},
+    **{("export", action): {} for action in ("remotion-props", "subtitles")},
+    ("handoff", "check"): {},
     ("demo",): {"external_process": "always", "tools": ["ffmpeg"],
                 "external_process_note": "合成素材の音源を正規化してprojectを初期化する"},
     ("cue-movie",): {"external_process": "always", "tools": ["ffmpeg"],
                      "external_process_note": "ローカルで背景と台本を重ねて試写を書き出し、映像と音声を確認する"},
+    ("song-clip",): {"external_process": "always", "tools": ["ffmpeg"], "external_process_note": "ローカルで前の試写の背景を読み、指定した区間を書き出す"},
+    ("workbench",): {"network": "environment-dependent", "external_process": "always", "tools": ["browser", "loopback", "ffmpeg"],
+                     "network_note": "待ち受けるのは 127.0.0.1 だけで、外へ送る命令は画面に出さない。画面から layer render を動かし、管理ブラウザーが未取得のときだけ取得し得る",
+                     "external_process_note": "既定のブラウザーを開き（--no-open で省略）、選んだ命令と短い試写を子プロセスで動かす"},
     ("song",): {"external_process": "always", "tools": ["ffmpeg"],
                 "external_process_note": "ローカルで音源を正規化し、動画の書き出しと再検査をする"},
     ("render",): {"network": "environment-dependent", "external_process": "always",
@@ -92,6 +107,15 @@ MV_RUNTIME.update({
                        "external_process_note": "外部adapterを起動し、separationでは出力音声をFFmpegで確認する"},
     ("workflow", "check"): {"external_process": "opt-in", "tools": ["ffmpeg"],
                             "external_process_note": "gate設定など動画検査の材料を渡した場合にFFmpegを使う"},
+    **{("audio", action): {} for action in ("keys", "drive", "compare")},
+    ("analyze",): {"external_process": "environment-dependent", "external_process_note": _LIBROSA_NOTE},
+    **{("audio", action): {"external_process": "environment-dependent", "external_process_note": f"{_LIBROSA_NOTE}。{_PCM_NOTE}"}
+       for action in ("grid", "hits")},
+    ("audio", "beats"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("audio", "structure"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("audio", "wav"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("audio", "features"): {"external_process": "always", "tools": ["ffmpeg"],
+                            "external_process_note": "音源をFFmpegで復号して各コマの値を測る"},
     ("audio", "end"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("audio", "lows"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("dance", "demo"): {"external_process": "always", "tools": ["ffmpeg"],
@@ -112,7 +136,8 @@ MV_RUNTIME.update({
     ("layer", "render"): {"network": "environment-dependent", "external_process": "always",
                           "tools": ["node", "remotion", "browser"],
                           "network_note": "管理ブラウザーが未取得でORPHEUS_BROWSERも未指定の初回はRemotionがブラウザーを取得し得る"},
-})
+}
+MV_RUNTIME.update(_DECLARED)
 for _path in (("render",), ("preview",), ("resume",), ("layer", "render")):
     MV_RUNTIME[_path]["tools"] = [*MV_RUNTIME[_path]["tools"], "loopback"]
 MODEL3D_OVERRIDES = _impl.MODEL3D_OVERRIDES
@@ -300,12 +325,15 @@ def build_catalog(*, runtime: bool = True) -> dict[str, Any]:
     mv_component, capabilities = _mv_capabilities()
     model3d_component, model3d = _model3d_capabilities()
     capabilities.extend(model3d)
-    components = {"mv": mv_component, "model3d": model3d_component}
+    tool_components, tools = catalog_tools.capabilities()
+    capabilities.extend(tools)
+    components = {"mv": mv_component, "model3d": model3d_component, **tool_components}
     by_id = {item["id"]: item for item in capabilities}
     for workflow in WORKFLOWS:
         for step in workflow["steps"]:
             if step["capability"] not in by_id:
-                component_name = "model3d" if step["capability"].startswith("model3d.") else "mv"
+                prefix = step["capability"].split(".", 1)[0]
+                component_name = prefix if prefix in components else "mv"
                 item = _placeholder(step["capability"], component_name, components[component_name])
                 capabilities.append(item)
                 by_id[item["id"]] = item

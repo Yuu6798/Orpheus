@@ -42,6 +42,7 @@ OVERVIEW = """Orpheus  手元の曲と歌詞、静止画から MP4 を作りま�
   sheet               指定時刻のコマを一覧にして見比べる
   gate                歌詞の時刻、顔との重なり、動画の終端などを調べる
   inspect             生成動画の異常を探し、該当箇所を報告する
+  formats             JSON の設定の版を調べ、古い版を今の版の写しにする
   export              字幕や外部レンダラーに渡すファイルを書き出す
   deliver             動画と音声を結合する、または確認用の縮小版を作る
 
@@ -110,6 +111,7 @@ Finish and check
   sheet               compare frames at given times on one sheet
   gate                check lyric times, overlaps with faces, the end and more
   inspect             look for anomalies in a generated video and report them
+  formats             check settings versions and make copies in the new version
   export              write files for captions and external renderers
   deliver             join picture and sound, or make a small review copy
 

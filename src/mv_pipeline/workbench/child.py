@@ -25,8 +25,9 @@ def main():
     def listen():
         source.readline()          # 親が終わったときも、閉じたことが届く
         if not done.is_set():
-            process.cancel(stop)
+            # 先に中断を知らせる。外部プログラムを先に止めると、失敗を受けた側が一時ファイルを片付けている最中に中断が届き、片付けが途中で終わる
             _thread.interrupt_main()
+            process.cancel(stop)
 
     threading.Thread(target=listen, name="orpheus-stop", daemon=True).start()
     try:

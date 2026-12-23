@@ -4,6 +4,7 @@ import math
 from fractions import Fraction
 
 from ..audio import features, grid
+from ..format_id import format_name
 from ..fx.draft_input import _audio
 from ..io import sha256
 from ..validate import require
@@ -125,7 +126,7 @@ def analyze(audio, out, fps=30, grid_path=None, bpm_min=60, bpm_max=180, *, stru
 
 
 def validate(analysis):
-    require(analysis.get("schema") == SCHEMA and intact(analysis), "楽曲解析の形式・指紋が異なります")
+    require(format_name(analysis) == SCHEMA and intact(analysis), "楽曲解析の形式・指紋が異なります")
     expected = clock(analysis.get("samples"), analysis.get("rate"), analysis.get("fps"))
     require(all(analysis.get(k) == v for k, v in expected.items()), "解析の時刻と原音の尺が一致しません")
     n = expected["frames"]

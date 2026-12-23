@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import copy
-import json
 import math
 import re
 from datetime import date
@@ -11,6 +10,7 @@ from functools import lru_cache
 from importlib.resources import files
 from typing import Any
 
+from .resources import parse_record
 from .schemas import load_schema
 
 EVALUATIONS_SCHEMA = "orpheus-evaluations/0.2"
@@ -32,7 +32,7 @@ def load_evaluations() -> dict[str, Any]:
     """配布物に同梱した効果の記録を読む。素材・外部サービスにはアクセスしない。"""
     resource = files("orpheus_catalog").joinpath("evaluations.json")
     try:
-        return json.loads(resource.read_text(encoding="utf-8"))
+        return parse_record(resource.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise EvaluationError([{"code": "UNREADABLE_EVALUATIONS", "reason": str(error)}]) from error
 
