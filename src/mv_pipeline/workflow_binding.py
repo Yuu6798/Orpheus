@@ -203,11 +203,16 @@ def _join(step, record_base):
 
 
 def _model3d(step, source, record_base):
+    """入力は、記録にある場所ではなく、対象の工程表が今指すファイルを見る（工程表は別のフォルダーへ写しても指紋が同じ）。"""
     require(step.data["recipe"]["sha256"] == sha256(source), f"実行の記録は、別の工程表のものです（{step.record}）")
-    for name, item in step.data["inputs"].items():
-        path = Path(item["path"])
-        require(path.is_file() and sha256(path) == item["sha256"], f"実行したときから入力 {name} が変わっています（{path}）")
-    return []
+    listed, found = read_json(source).get("inputs") or {}, []
+    for name in sorted({*listed, *step.data["inputs"]}):
+        if name not in listed or name not in step.data["inputs"]:
+            found.append(missing(f"input:{name}", f"工程表の入力 {name}", "工程表と実行の記録の両方にある入力"))
+            continue
+        path = (source.parent / listed[name]["path"]).resolve()
+        require(path.is_file() and sha256(path) == step.data["inputs"][name]["sha256"], f"実行したときから入力 {name} が変わっています（{path}）")
+    return found
 
 
 def _draft(step, source, record_base):

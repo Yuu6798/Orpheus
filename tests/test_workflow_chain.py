@@ -203,6 +203,35 @@ def test_a_waiting_3d_run_is_not_complete(tmp_path):
     assert workflow.check(result["plan"])["failed"] == ["assets"]
 
 
+def test_a_copied_recipe_is_checked_against_its_own_inputs(tmp_path):
+    """工程表を別のフォルダーへ写すと、指紋は同じでも、相対パスの入力は別のファイルになる。"""
+    fixed = tmp_path / "shared.json"
+    fixed.write_text("{}", encoding="utf-8")
+    recipe = {"name": "x", "inputs": {"body": {"path": "body.json"}, "shared": {"path": str(fixed)}}}
+    for folder, body in (("old", "1"), ("new", "2")):
+        atomic_json(tmp_path / folder / "recipe.json", recipe)
+        (tmp_path / folder / "body.json").write_text(body, encoding="utf-8")
+    run = tmp_path / "old/run"
+    run.mkdir()
+    (run / "mesh.json").write_text("{}", encoding="utf-8")
+    inputs = {"body": {"path": str(tmp_path / "old/body.json"), "sha256": sha256(tmp_path / "old/body.json")},
+              "shared": {"path": str(fixed), "sha256": sha256(fixed)}}
+    step = {"id": "check", "operation": "check.mesh", "status": "succeeded", "unresolved": [], "inputs": {},
+            "artifacts": {"mesh": {"path": "mesh.json", "sha256": sha256(run / "mesh.json")}}}
+    record = {"schema_version": "model3d-run/0.1", "status": "succeeded", "warnings": [], "inputs": inputs, "steps": [step],
+              "recipe": {"path": str(tmp_path / "old/recipe.json"), "sha256": sha256(tmp_path / "old/recipe.json"), "name": "x"}}
+    atomic_json(run / "run_record.json", record)
+
+    def prepare(folder, plan):
+        return workflow_chain.prepare(tmp_path / folder / "recipe.json", "model3d", tmp_path / plan, [run], lyrics=False)
+
+    assert prepare("old", "a")["requirements_met"]
+    other = prepare("new", "b")
+    assert other["failed"] == ["assets"] and "入力 body" in stage(workflow.check(other["plan"]), "assets")["summary"], other
+    (tmp_path / "new/body.json").write_text("1", encoding="utf-8")      # 中身が同じなら、場所が違ってもよい
+    assert workflow.check(other["plan"])["requirements_met"]
+
+
 def test_a_choreography_run_is_bound_to_its_job(tmp_path):
     atomic_json(tmp_path / "job.json", {"schema_version": "terpsichore-job/0.3"})
     folder = tmp_path / "take"
