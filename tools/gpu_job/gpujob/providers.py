@@ -84,6 +84,7 @@ class LocalProvider(Provider):
         fields(config, "提供元の設定", ["provider"], ["root", "container", "nvidia_smi", "check_gpu"])
         super().__init__(config)
         self.root = plain(config.get("root", "projects/gpu_jobs"))
+        self.config = {**config, "root": str(self.root)}   # 台帳に残す。別のフォルダーから止めても同じ場所を見る
         self.check_gpu = config.get("check_gpu", False)
 
     def quote(self, contract):
