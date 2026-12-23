@@ -178,8 +178,9 @@ test("a slow autosave never replaces a newer edit", {skip, timeout: 90000}, asyn
   await linked(page);
   await until(async () => await input(page, "#seconds") === newest, "最後の編集");
   // Give the time back, so the tests after this one do not run into the end of the sound.
+  const count = kept("editor");
   await page.run(`for (let i = 0; i < 3; i++) document.querySelector("#earlier").click()`, frame);
-  await until(() => page.run(`document.querySelector("#saved").textContent === "自動で保存しました"`), "戻した後の保存");
+  await until(() => kept("editor") > count, "戻した後の保存");
   assert.deepEqual(page.dialogs, []);
   assert.deepEqual(page.problems, []);
 });
