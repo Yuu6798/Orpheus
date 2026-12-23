@@ -137,6 +137,31 @@ def test_segments_with_echo_equal_one_pass(scene, tmp_path):
     assert segments["reused"] >= 1 and segments["drawn"] >= 2                                  # c は残像で b が見えるので描き直す
 
 
+def test_pulse_and_echo_never_read_a_closed_video(scene):
+    """脈の写しは、素材を共有する描き手が閉じたら使わない（閉じた読み手は、最後のコマを返す）。"""
+    for name in "abc":
+        spec = {"schema_version": "fx-shot/0.7", "duration_s": 2, "assets": {"video": "clip.mp4"}, "output": {"width": WIDTH, "height": HEIGHT, "fps": FPS}}
+        (scene / f"v{name}.json").write_text(json.dumps(spec), encoding="utf-8")
+    shots = [{"spec": f"v{name}.json", "start": i * 0.25} for i, name in enumerate("abc")]
+    extra = {"duration_s": 1.0, "beats": {"bpm": 120, "count": 4}, "pulse": {"amount": 0.02}, "effects": {"echo": {"count": 3, "step_s": 0.25}}}
+    ctx, order = context(scene, shots, **extra), [0, 1, 0, 2, 0]
+    try:
+        for n, index in enumerate(order):
+            local = n / FPS
+            fresh = context(scene, shots, **extra)
+            np.testing.assert_array_equal(ctx.image(index, local), fresh.image(index, local), err_msg=f"{n}: ショット {index}")
+            fresh.close()
+            assert len(ctx._pulsed) <= sequence.KEEP_SHOTS and len(ctx._contexts) <= sequence.KEEP_SHOTS
+        kept = context(scene, shots, **extra)
+        for n in range(FPS):                                      # 3 ショットにまたがる残像の、書き出しと同じ順の描画
+            fresh = context(scene, shots, **extra)
+            np.testing.assert_array_equal(kept.frame(n / FPS), fresh.frame(n / FPS), err_msg=f"コマ {n}")
+            fresh.close()
+        kept.close()
+    finally:
+        ctx.close()
+
+
 def test_mix_becomes_the_sound_of_the_video(scene, tmp_path):
     tone(scene / "music.wav", 220, 4.0, 0.1)
     tone(scene / "line.wav", 1500, 0.5, 0.2)
