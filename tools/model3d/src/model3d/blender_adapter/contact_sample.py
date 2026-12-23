@@ -238,8 +238,8 @@ def unevaluated(bpy, objects):
     return bad + [f"{o.name}/{m.name}" for o in objects for m in o.evaluated_get(graph).modifiers if m.show_viewport != m.show_render]
 
 
-def reader(bpy):
-    """評価した後のメッシュを世界の座標で読む read(obj, 骨の名前も要るか)。同じコマで同じ物は 1 回だけ読む。"""
+def reader(bpy, unit=1.0):
+    """評価した後のメッシュを世界の座標（m。unit は場面の 1 単位の長さ）で読む read(obj, 骨の名前も要るか)。同じコマで同じ物は 1 回だけ読む。"""
     cache = {}
 
     def read(obj, names):
@@ -252,7 +252,7 @@ def reader(bpy):
             co = np.empty(len(mesh.vertices) * 3)
             mesh.vertices.foreach_get("co", co)
             world = np.array(evaluated.matrix_world)
-            co = co.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3]
+            co = (co.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3]) * unit
             tri = np.empty(len(mesh.loop_triangles) * 3, dtype=np.int64)
             mesh.loop_triangles.foreach_get("vertices", tri)
             dominant = None
@@ -285,7 +285,7 @@ def main(argv=None):
         bpy.context.window.scene = scene
     first, last = settings.get("frames") or (scene.frame_start, scene.frame_end)
     frames = list(range(first, last + 1, settings.get("step", 1)))
-    read, cache = reader(bpy)
+    read, cache = reader(bpy, float(scene.unit_settings.scale_length))
 
     def set_frame(frame):
         cache.clear()

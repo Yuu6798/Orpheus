@@ -503,15 +503,25 @@ class Room:
         write_file(self.root / "lease.json", encode({"until": time.time() + seconds}))
 
 
-def gpus(program=("nvidia-smi",)):
+def gpus(program=("nvidia-smi",), halted=lambda: False):
+    """GPU の名前とメモリ。読めないとき、60 秒で答えないとき、停止の指示が来たときは None。"""
+    limit = time.monotonic() + 60
     try:
-        done = subprocess.run([*program, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
-                              capture_output=True, stdin=subprocess.DEVNULL, timeout=60, check=False)
-    except (OSError, subprocess.TimeoutExpired):
+        asked = subprocess.Popen([*program, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError:
         return None
-    if done.returncode:
+    while True:
+        try:
+            answer, _ = asked.communicate(timeout=0.2)
+            break
+        except subprocess.TimeoutExpired:
+            if halted() or time.monotonic() >= limit:
+                asked.kill()
+                return None
+    if asked.returncode:
         return None
-    rows = [line.rsplit(",", 1) for line in done.stdout.decode("utf-8", "replace").splitlines() if "," in line]
+    rows = [line.rsplit(",", 1) for line in answer.decode("utf-8", "replace").splitlines() if "," in line]
     return [{"name": name.strip(), "memory_mib": int(float(size))} for name, size in rows
             if re.fullmatch(r"[0-9.]+", size.strip())]
 
@@ -667,9 +677,12 @@ class Supervisor:
 
     def run(self):
         room, contract = self.room, self.contract
-        found = gpus(self.config.get("nvidia_smi", ["nvidia-smi"])) if self.config.get("check_gpu") else None
+        halted = (room.root / "stop").exists
+        found = gpus(self.config.get("nvidia_smi", ["nvidia-smi"]), halted) if self.config.get("check_gpu") else None
         info = {"gpus": found, "gpu_checked": bool(self.config.get("check_gpu")),
                 "image_used": bool(self.config.get("image_used") or self.config.get("container"))}
+        if halted():
+            return self.finish("stopped", None, info, [])
         problem = gpu_problem(contract["gpu"], found) if info["gpu_checked"] else None
         if problem:
             return self.finish("gpu_mismatch", None, info, [problem])
@@ -678,6 +691,10 @@ class Supervisor:
         group: dict = {"creationflags": NO_WINDOW} if WINDOWS else {"start_new_session": True}
         started = time.monotonic()
         room.put(cleared=False, container=self.container and [self.config["container"], self.container])
+        # 印を付けてから指示を見る。do_stop は逆に、指示を置いてから印を見るので、「止まった」と答えたあとに命令が始まることは無い
+        if halted():
+            room.put(cleared=True)
+            return self.finish("stopped", None, info, [])
         try:
             self.child = subprocess.Popen(argv, cwd=room.work, env=env, stdin=subprocess.DEVNULL,
                                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **group)

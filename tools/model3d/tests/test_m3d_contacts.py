@@ -307,6 +307,44 @@ def test_blender_frames_with_another_split_are_checked_as_drawn(tmp_path):
 
 
 # ---------------------------------------------------------------- 何人も同じ場面に置く
+UNITS = """
+import bpy, sys
+unit = float(sys.argv[-2])
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+scene.unit_settings.scale_length, scene.frame_start, scene.frame_end = unit, 1, 1
+def box(name, low, high):
+    x, y, z = zip(low, high)
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([(a / unit, b / unit, c / unit) for c in z for b in y for a in x], [],
+                     [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)])
+    scene.collection.objects.link(bpy.data.objects.new(name, mesh))
+box("Body", (0, 0, 0), (1, 1, 1))
+box("Near", (.2, .2, 1.005), (.8, .8, 1.2))
+box("Deep", (.3, -.2, .3), (.7, .03, .7))
+bpy.ops.wm.save_as_mainfile(filepath=sys.argv[-1])
+"""
+
+
+@blender_only
+def test_contacts_are_metres_in_a_centimetre_scene(tmp_path):
+    """同じ大きさの物を、1 単位 1 m と 1 cm の場面に置く。隙間（5 mm）もめり込み（3 cm）も同じ長さで出る。"""
+    make, found = tmp_path / "make.py", {}
+    make.write_text(UNITS, encoding="utf-8")
+    context = NS(tools={"blender": BLENDER}, step_dir=tmp_path, recipe_dir=tmp_path)
+    for unit in ("1", "0.01"):
+        launcher.run_blender(BLENDER, make, None, [unit, str(tmp_path / "scene.blend")])
+        get("check.contacts").function({"blend": tmp_path / "scene.blend"}, {"pairs": [
+            {"name": name, "a": {"objects": ["Body"]}, "b": {"objects": [name]}, "near_m": .01} for name in ("Near", "Deep")]},
+            {"report": tmp_path / "out.json"}, context)
+        report = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
+        event, = report["events"]
+        assert event["pair"] == "Deep" and event["peak_depth_m"] == pytest.approx(.03, abs=1e-4)
+        found[unit] = [event["location"], [pair["touch_frames"] for pair in report["pairs"]]]
+    assert found["1"][1] == found["0.01"][1] == [1, 0]
+    assert found["0.01"][0] == pytest.approx(found["1"][0], abs=1e-3)
+
+
 def test_a_family_is_the_armature_with_its_meshes_and_children():
     a, b, objects = cast()
     assert [o.name for o in scene_gather.family(objects, a)] == ["A", "A:Body", "A:Pin"]
