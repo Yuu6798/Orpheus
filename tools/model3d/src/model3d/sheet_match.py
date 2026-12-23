@@ -59,11 +59,12 @@ def fill_holes(mask, area=None):
 
 
 def sheet_figure(rgb, alpha, inside, scale, paper=None, guide_lines=None):
-    """設定画の人物の画素と、使った決め方。紙の色でない画素（透けのある設定画なら透けていない画素）から、guide_lines（縦の線の太さ・横の線の
-    太さ。設定画の画素）までの案内線を消し、いちばん大きいかたまりだけを残す（文字や、隣の向きの絵を外す）。"""
+    """設定画の人物の画素と、使った決め方。紙の色でない画素（alpha があれば、透けていない画素）から、guide_lines（縦の線の太さ・横の線の
+    太さ。設定画の画素）までの案内線を消し、いちばん大きいかたまりだけを残す（文字や、隣の向きの絵を外す）。
+    どちらで見分けるかは、枠で切り出す前の絵で決めて渡す（枠が絵の外へ出ると、足した余白が透けて見え、切り出した後では決められない）。"""
     from PIL import Image, ImageFilter
     smooth = np.asarray(Image.fromarray(rgb).filter(ImageFilter.MedianFilter(3)))
-    mask, used = person_mask(smooth, alpha, "auto", paper or PAPER, ALPHA_MIN)
+    mask, used = person_mask(smooth, alpha, "color" if alpha is None else "alpha", paper or PAPER, ALPHA_MIN)
     mask = mask & inside
     if guide_lines:
         across, down = (int(width * scale) + 1 for width in guide_lines)      # 線より太い、いちばん小さい奇数の四角で開く

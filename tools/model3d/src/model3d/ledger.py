@@ -15,9 +15,14 @@ LEDGER = "model3d-ledger/0.1"
 KINDS = ("arrays", "pixels", "bytes", "size")
 
 
+def _type(dtype):
+    """型の控え。欄のある型は、欄の名前と型まで書く（dtype.str だけだと `|V8` のように、1 件の大きさしか残らない）。"""
+    return dtype.str if dtype.names is None else repr(np.lib.format.dtype_to_descr(dtype))
+
+
 def _row(array):
     data = np.ascontiguousarray(array)
-    return {"dtype": array.dtype.str, "shape": list(array.shape), "sha256": hashlib.sha256(data.tobytes()).hexdigest()}
+    return {"dtype": _type(array.dtype), "shape": list(array.shape), "sha256": hashlib.sha256(data.tobytes()).hexdigest()}
 
 
 def _arrays(path):
@@ -106,18 +111,29 @@ def check_ledger(data):
     return data
 
 
+def _numbers(old, new):
+    """数の配列どうしの、違う所と、そこの差。整数どうしは整数のまま比べる（小数に直すと、2 の 53 乗を超える値の差が消える）。"""
+    if old.dtype.kind in "iub" and new.dtype.kind in "iub":
+        changed = old != new
+        wide = np.int64 if max(old.dtype.itemsize, new.dtype.itemsize) <= 4 else object        # 64 ビットどうしの差は、桁あふれしない Python の整数で
+        return changed, np.abs(old[changed].astype(wide) - new[changed].astype(wide))
+    a, b = old.astype(np.float64), new.astype(np.float64)
+    changed = (a != b) & ~(np.isnan(a) & np.isnan(b))
+    return changed, np.abs(a - b)[changed]
+
+
 def gap(old, new):
     """2 つの配列の違い: 大きさ・型の違い、違う値の数、差のいちばん大きい所（数でない物は数だけ）。"""
     if old.shape != new.shape:
         return {"shape": [list(old.shape), list(new.shape)]}
-    kinds = {"dtype": [old.dtype.str, new.dtype.str]} if old.dtype != new.dtype else {}
+    kinds = {"dtype": [_type(old.dtype), _type(new.dtype)]} if old.dtype != new.dtype else {}
+    if kinds and (old.dtype.names or new.dtype.names):                                          # 欄の違う型どうしは、値を比べられない
+        return {**kinds, "changed": int(old.size), "values": int(old.size)}
     if old.dtype.kind not in "fiub" or new.dtype.kind not in "fiub":
         return {**kinds, "changed": int((old != new).sum()), "values": int(old.size)}
-    a, b = old.astype(np.float64), new.astype(np.float64)
-    changed = (a != b) & ~(np.isnan(a) & np.isnan(b))
-    distance = np.abs(a - b)[changed]
-    return {**kinds, "changed": int(changed.sum()), "values": int(old.size),
-            "largest": float(distance.max()) if len(distance) and np.isfinite(distance).all() else None}
+    changed, distance = _numbers(old, new)
+    finite = len(distance) and np.isfinite(distance.astype(np.float64)).all()
+    return {**kinds, "changed": int(changed.sum()), "values": int(old.size), "largest": float(distance.max()) if finite else None}
 
 
 def _apart(name, old, new, folder, original):
