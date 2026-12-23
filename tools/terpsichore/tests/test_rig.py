@@ -262,6 +262,58 @@ bpy.ops.wm.save_as_mainfile(filepath=sys.argv[-1])
     assert "the faces change at frame 2" in (tmp_path / "other/blender.log").read_text("utf8", errors="replace")
 
 
+SHAPES = """
+import bpy, sys
+source, path, how = sys.argv[-3:]
+bpy.ops.wm.open_mainfile(filepath=source)
+bpy.context.scene.frame_start, bpy.context.scene.frame_end = 1, 2
+vest = bpy.data.objects["Vest"]
+if how == "hidden":
+    vest.hide_viewport = True
+elif how == "nodes":
+    tree = bpy.data.node_groups.new("Drawn", "GeometryNodeTree")
+    tree.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    tree.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    tree.links.new(tree.nodes.new("NodeGroupInput").outputs[0], tree.nodes.new("NodeGroupOutput").inputs[0])
+    tree.nodes.new("GeometryNodeIsViewport")
+    vest.modifiers.new("nodes", "NODES").node_group = tree
+else:
+    split = vest.modifiers.new("split", "SUBSURF")
+    split.subdivision_type, split.levels, split.render_levels = "SIMPLE", 0, 1
+    fat = vest.modifiers.new("fat", "DISPLACE")
+    fat.direction, fat.mid_level, fat.strength, fat.show_viewport = "X", 0, 0.5, False
+    if how == "driver":
+        fat.driver_add("show_viewport").driver.expression = "0"
+bpy.ops.wm.save_as_mainfile(filepath=path)
+"""
+
+
+@pytest.mark.parametrize(("how", "message"), [
+    ("levels", None), ("hidden", "hidden in the viewport"), ("nodes", "Is Viewport"), ("driver", "differs between"),
+])  # fmt: skip
+def test_surfaces_follow_the_rendered_shape(blender_rig, tmp_path, how, message):
+    program, blend = blender_rig
+    (tmp_path / "shape.py").write_text(SHAPES, encoding="utf8")
+    changed = tmp_path / "changed.blend"
+    subprocess.run([program, "-b", "--factory-startup", "--python-exit-code", "1", "-P", str(tmp_path / "shape.py"),
+                    "--", str(blend), str(changed), how], check=True, capture_output=True, timeout=300)  # fmt: skip
+    points = {}
+    for name, path in (("plain", blend), ("changed", changed)):
+        request = {"mode": "surfaces", "blend": str(path), "sha256": sha256(path), "parts": {"cloth_vest": {"object": "Vest"}}}
+        (tmp_path / name).mkdir()
+        if name == "changed" and message:
+            with pytest.raises(ValueError, match="see"):
+                background(program, "_rig_worker.py", request, tmp_path / name)
+            assert message in (tmp_path / name / "blender.log").read_text("utf8", errors="replace")
+            return
+        background(program, "_rig_worker.py", request, tmp_path / name)
+        points[name] = np.load(tmp_path / name / "vertices.npy")[0]
+    assert len(arrays(tmp_path / "changed/parts.npz")["cloth_vest"]) == 48
+    assert set(read(tmp_path / "changed/scene.json")["matched_to_render"]) == {"Vest/split", "Vest/fat"}
+    moved = points["changed"].mean(axis=0) - points["plain"].mean(axis=0)
+    np.testing.assert_allclose(np.linalg.norm(moved), 0.5, atol=1e-3)
+
+
 def test_scaled_and_turned_armature_round_trips_through_blender(blender_rig, tmp_path, capsys, monkeypatch):
     program, blend = blender_rig
     before = sha256(blend)

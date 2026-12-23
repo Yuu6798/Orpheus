@@ -161,6 +161,60 @@ def part_vertices(obj, part):
     }
 
 
+# Settings that Blender keeps once for the viewport and once for the render.
+DETAIL = {
+    "SUBSURF": ("levels", "render_levels"),
+    "MULTIRES": ("levels", "render_levels"),
+    "SCREW": ("steps", "render_steps"),
+    "OCEAN": ("viewport_resolution", "resolution"),
+}
+
+
+def render_settings(modifier):
+    """The viewport settings of a modifier with the values the render uses."""
+    wanted = {"show_viewport": modifier.show_render}
+    if modifier.type in DETAIL:
+        shown, drawn = DETAIL[modifier.type]
+        wanted[shown] = getattr(modifier, drawn)
+        if modifier.type == "MULTIRES":
+            wanted[shown] = min(wanted[shown], modifier.total_levels)
+    return wanted
+
+
+def match_render(scene):
+    """Evaluate what the render draws. The clothes may follow other objects, so every object is matched."""
+    render, changed = scene.render, []
+    if render.use_simplify and render.simplify_subdivision != render.simplify_subdivision_render:
+        render.simplify_subdivision = render.simplify_subdivision_render
+        changed.append("simplify")
+    for obj in scene.objects:
+        for modifier in obj.modifiers:
+            wrong = {k: v for k, v in render_settings(modifier).items() if getattr(modifier, k) != v}
+            for key, value in wrong.items():
+                setattr(modifier, key, value)
+            if wrong:
+                changed.append(f"{obj.name}/{modifier.name}")
+    return changed
+
+
+def asks_viewport(tree, seen):
+    """Whether geometry nodes choose their result by Is Viewport."""
+    if tree is None or tree.name in seen:
+        return False
+    seen.add(tree.name)
+    return any(n.bl_idname == "GeometryNodeIsViewport" or asks_viewport(getattr(n, "node_tree", None), seen) for n in tree.nodes)
+
+
+def check_drawn(name, obj, view, present, frame):
+    if obj.name not in present:
+        raise ValueError(f"{name}: {obj.name} is hidden in the viewport at frame {frame}, show it so that Blender deforms it")
+    for modifier in view.modifiers:
+        if any(getattr(modifier, k) != v for k, v in render_settings(modifier).items()):
+            raise ValueError(f"{name}: {obj.name}/{modifier.name} differs between viewport and render at frame {frame}")
+        if modifier.type == "NODES" and modifier.show_render and asks_viewport(modifier.node_group, set()):
+            raise ValueError(f"{name}: {obj.name}/{modifier.name} uses Is Viewport, its rendered shape cannot be read")
+
+
 def surfaces(request, out):
     """Evaluated world-space vertices of the named parts at every frame, with one fixed set of triangles."""
     scene = bpy.context.scene
@@ -171,14 +225,17 @@ def surfaces(request, out):
         if obj is None or obj.type != "MESH":
             raise ValueError(f"{name}: no mesh object {part['object']}")
         objects[name] = obj
+    matched = match_render(scene)
     topology, chosen, corners, start = {}, {}, {}, 0
     values = None
     for frame in range(scene.frame_start, scene.frame_end + 1):
         scene.frame_set(frame)
         graph = bpy.context.evaluated_depsgraph_get()
+        present = {i.object.original.name for i in graph.object_instances if not i.is_instance}
         rows = []
         for name, obj in objects.items():
             view = obj.evaluated_get(graph)
+            check_drawn(name, obj, view, present, frame)
             mesh = view.to_mesh()
             points = np.empty(len(mesh.vertices) * 3)
             mesh.vertices.foreach_get("co", points)
@@ -216,7 +273,8 @@ def surfaces(request, out):
         raise ValueError("the scene has no frames")
     values.flush()
     np.savez(out / "parts.npz", **topology)
-    return {"triangles": {name: len(faces) for name, faces in topology.items()}, "vertices": start}
+    triangles = {name: len(faces) for name, faces in topology.items()}
+    return {"triangles": triangles, "vertices": start, "matched_to_render": matched}
 
 
 def main():
