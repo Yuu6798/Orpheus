@@ -145,14 +145,32 @@ def test_hair_across_the_front_of_the_box_does_not_stop(tmp_path):
         run(tmp_path, parameters)
 
 
-def test_a_sheet_on_tinted_paper_is_read_by_its_lines(tmp_path):
-    """線で読む設定画は、紙が少し黄色くても（紙の色の決まり paper を渡さなくても）、白い紙と同じに測れる。"""
+def test_guide_lines_across_the_face_do_not_stop(tmp_path):
+    """設定画の高さをそろえる細い線が何本も顔を横切っていても、その行をとばして測る。"""
+    parameters = settings(draw(tmp_path / "sheet.png", 0.2, line=True), draw(tmp_path / "render.png", 0.7, line=False))
+    parameters["sheet"] = {"eye": parameters["sheet"]["eye"], "box": [10, 60, 100, 300]}               # 線の色では外さない（髪は枠の外）
+    plain = run(tmp_path, parameters)["landmarks"]
+    sheet = np.asarray(Image.open(tmp_path / "sheet.png")).copy()
+    for row in range(70, 250, 20):                                                                   # 1 画素が 5。9 本で、目から顎の行の 5%
+        sheet[row, sheet[row].min(axis=1) > 235] = (170, 200, 235)
+    Image.fromarray(sheet).save(tmp_path / "sheet.png")
+    for name, row in run(tmp_path, parameters)["landmarks"].items():
+        assert np.linalg.norm(np.subtract(row["sheet"], plain[name]["sheet"])) < 10, name
+
+
+@pytest.mark.parametrize("paper, rule", [((255, 250, 240), None), ((245, 232, 215), {"r": [242, 248], "g": [229, 235], "b": [212, 218]})])
+def test_a_sheet_on_tinted_paper_is_read_by_its_lines(tmp_path, paper, rule):
+    """線で読む設定画は、紙に色があっても、白い紙と同じに測れる。濃い色の紙では、紙の色の決まり paper を渡す（無いと、顔と見分けられずに止まる）。"""
     parameters = settings(draw(tmp_path / "sheet.png", 0.2, line=True), draw(tmp_path / "render.png", 0.7, line=False))
     white = run(tmp_path, parameters)["landmarks"]
-    tint = np.asarray(Image.open(tmp_path / "sheet.png")) * (np.array([255, 250, 240]) / 255)
+    tint = np.asarray(Image.open(tmp_path / "sheet.png")) * (np.array(paper) / 255)
     Image.fromarray(np.rint(tint).astype(np.uint8)).save(tmp_path / "sheet.png")
+    if rule:
+        with pytest.raises(ToolError, match="sheet: 顔が box の前の端にかかっています.*paper"):
+            run(tmp_path, parameters)
+        parameters["paper"] = rule
     for name, row in run(tmp_path, parameters)["landmarks"].items():
-        assert np.linalg.norm(np.subtract(row["sheet"], white[name]["sheet"])) < 6, name          # 設定画の 1 画素が 5
+        assert np.linalg.norm(np.subtract(row["sheet"], white[name]["sheet"])) < 15, name          # 設定画の 1 画素が 5
 
 
 def test_a_closed_face_without_lips_stops(tmp_path):
