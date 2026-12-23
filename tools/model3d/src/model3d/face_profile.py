@@ -19,6 +19,7 @@ PAPER_LEVEL = 235                                          # 下からの走査�
 INSIDE = (0.005, 0.010, 0.015)                             # 縁の内側の色を見る 3 点（枠の高さに対する割合）
 SMOOTH, TIP_SPAN = 5.0, 28                                 # 輪郭のならし（標準偏差）と、円を当てはめる長さ（片側）
 PROMINENCE, NOSE_CLEAR = 4.0, 40.0                         # くぼみに数える深さと、鼻先のすぐ下で数えない長さ
+CUT = 0.03                                                 # 四角の前の端に人物がかかってよい行の割合（顔を横切る細い案内線の分）
 CANVAS, EYE_AT = (1180, 1560), (760, 300)                  # 重ねた絵の大きさと、目を置く位置（1 画素 = 1 単位）
 
 
@@ -203,6 +204,15 @@ def measure(line, eye):
     profile = np.stack([(eye[0] - line[:, 0]) * scale, (line[:, 1] - eye[1]) * scale], axis=1)
     marks = landmarks(profile)
     return {"profile": profile, "marks": marks, "radius": {name: tip_radius(profile, marks[name]) for name in TIPS}, "scale": scale}
+
+
+def check_front(cover, level, box, eye, scale, where):
+    """四角の前の端（左）に顔がかかっている行は、外から見た縁が無いので読み飛ばされ、鼻先などが欠けたまま測れてしまう。目から顎までの行のうち、
+    CUT より多くがかかっていれば止める。"""
+    x0, y0, _, y1 = box
+    cut = int((cover[max(y0, int(eye[1])):min(y1, int(eye[1] + UNIT / scale)), x0] > level).sum())
+    if cut > CUT * UNIT / scale:
+        raise ToolError(f"{where}: 顔が box の前の端にかかっています（{cut} 行）。box を、顔の前へ広げてください")
 
 
 def draw_profiles(pictures, measured, eyes, mirrored, path):

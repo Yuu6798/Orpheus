@@ -212,6 +212,7 @@ def face_profile(inputs, parameters, outputs, context):
         box = _pixels(s["box"] or [0, 0, width, height], width, height, mirrored, f"{name}.box")
         scans = core.line_scans(rgb, box, s["skin"], s["line_width"]) if s["edge"] == "line" else core.fill_scans(rgb, cover, box, s["skin"], level)
         got = core.measure(core.joined(*scans), eye)
+        core.check_front(cover, level, box, eye, got["scale"], name)
 
         def pixel(x, y, width=width):
             return [round(width - x if mirrored else x, 2), round(y, 2)]
