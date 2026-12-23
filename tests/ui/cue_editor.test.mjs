@@ -155,6 +155,18 @@ test("changed words keep the times, sizes and colours of the letters that stay",
   assert.equal(retext([{text: "x", mora: [["a", 0, 1]]}], 0, "y")[0].text, "y");
 });
 
+test("reopen new times of a vertical line that sets two letters as one", () => {
+  const rows = [{text: "12月", units: "vertical", glyphs: [0, 0.4], size: [90, 72], stop: 1}, {text: "空", glyphs: [2], stop: 3}];
+  const next = move(rows, {line: 0, kind: "glyph", index: 1}, 0.6);
+  assert.deepEqual(adopt(rows, next, LABELS), {rows: next, changed: 0});
+  assert.deepEqual(adopt(rows, retext(next, 1, "海へ"), LABELS).changed, 1);
+  for (const edit of [x => { x[0].glyphs.push(0.9); }, x => { x[0].size.pop(); }, x => { x[0].text = "1月"; }]) {
+    const other = structuredClone(next);
+    edit(other);
+    assert.throws(() => adopt(rows, other, LABELS));
+  }
+});
+
 test("reopen a structurally edited script, but not another layout or an unknown sound", () => {
   const next = retext(splitMora(original, 0, 1, 0.6), 1, "海");
   assert.throws(() => resume(original, next));
