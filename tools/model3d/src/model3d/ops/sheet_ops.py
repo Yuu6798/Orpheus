@@ -212,7 +212,8 @@ def face_profile(inputs, parameters, outputs, context):
         box = _pixels(s["box"] or [0, 0, width, height], width, height, mirrored, f"{name}.box")
         scans = core.line_scans(rgb, box, s["skin"], s["line_width"]) if s["edge"] == "line" else core.fill_scans(rgb, cover, box, s["skin"], level)
         got = core.measure(core.joined(*scans), eye)
-        core.check_front(cover, level, box, eye, got["scale"], name)
+        on = rgb[:, box[0]].min(axis=1) < core.PAPER_LEVEL if s["edge"] == "line" else cover[:, box[0]] > level      # 線で読むときは、紙より暗い画素
+        core.check_front(rgb, on, box, s["skin"], eye, got["scale"], name)
 
         def pixel(x, y, width=width):
             return [round(width - x if mirrored else x, 2), round(y, 2)]

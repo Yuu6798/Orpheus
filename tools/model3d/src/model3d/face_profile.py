@@ -206,11 +206,12 @@ def measure(line, eye):
     return {"profile": profile, "marks": marks, "radius": {name: tip_radius(profile, marks[name]) for name in TIPS}, "scale": scale}
 
 
-def check_front(cover, level, box, eye, scale, where):
+def check_front(rgb, on, box, skin, eye, scale, where):
     """四角の前の端（左）に顔がかかっている行は、外から見た縁が無いので読み飛ばされ、鼻先などが欠けたまま測れてしまう。目から顎までの行のうち、
-    CUT より多くがかかっていれば止める。"""
-    x0, y0, _, y1 = box
-    cut = int((cover[max(y0, int(eye[1])):min(y1, int(eye[1] + UNIT / scale)), x0] > level).sum())
+    CUT より多くがかかっていれば止める。on は、端の画素が人物か（行ごと）。skin があれば、その色が決まりに入る行だけを数える（端を横切る髪は、
+    もともと輪郭から外してある）。"""
+    rows = slice(max(box[1], int(eye[1])), min(box[3], int(eye[1] + UNIT / scale)))
+    cut = int((on[rows] if skin is None else on[rows] & _is_skin(rgb[rows, box[0]], skin)).sum())
     if cut > CUT * UNIT / scale:
         raise ToolError(f"{where}: 顔が box の前の端にかかっています（{cut} 行）。box を、顔の前へ広げてください")
 
