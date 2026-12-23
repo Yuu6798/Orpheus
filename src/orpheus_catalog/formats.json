@@ -3406,6 +3406,21 @@
    "readers": []
   },
   {
+   "name": "model3d-sheet-match",
+   "role": "report",
+   "summary": "設定画とモデルの絵の、輪郭のずれと色の差",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/sheet_ops.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "model3d-shot-plan",
    "role": "input",
    "summary": "画面の上の点で決めるカメラの段取り表",

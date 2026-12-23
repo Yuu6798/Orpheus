@@ -18,8 +18,8 @@ def color_rule(image, rule):
     return ok
 
 
-def components(mask):
-    """8 近傍でつながった真の画素のかたまりの番号 (H, W)（0 は無し、1 から）と、かたまりの数。"""
+def components(mask, diagonal=True):
+    """8 近傍（diagonal が偽なら、斜めを数えない 4 近傍）でつながった真の画素のかたまりの番号 (H, W)（0 は無し、1 から）と、かたまりの数。"""
     height, _ = mask.shape
     parent = [0]
 
@@ -37,7 +37,7 @@ def components(mask):
             label = len(parent)
             parent.append(label)
             for pa, pe, other in previous:
-                if pa <= e and pe >= a:                                 # 上の行の区間と、斜めも含めて触れる
+                if pa < e + diagonal and pe > a - diagonal:             # 上の行の区間と触れる（diagonal なら、斜めも含めて）
                     ra, rb = find(label), find(other)
                     if ra != rb:
                         parent[max(ra, rb)] = min(ra, rb)

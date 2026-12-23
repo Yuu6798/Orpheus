@@ -32,6 +32,7 @@ SUMMARIES = {
     "check.penetration": "指定した頂点が衝突判定用の形状の内側にあるか調べる",
     "check.pushout_moves": "めり込みを直すために頂点が動きすぎたコマを探す",
     "check.rebuild": "作り直したファイルが控えた版と同じかを、配列と画素の単位で照らす",
+    "check.sheet_match": "モデルを描いた絵を設定画に重ね、輪郭のずれ・離れた所・場所ごとの色の差を測る",
     "check.structure": "骨・ウェイト・頂点数や面のつながりを検査する",
     "check.three_view": "正面・横・背面の三面図で同じ部位の高さを比べる",
     "check.track_match": "カメラや舞台の設定を同じコマどうしで比較する",
