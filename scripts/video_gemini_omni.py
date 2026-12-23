@@ -772,9 +772,7 @@ def main(argv: list[str] | None = None) -> int:
                                     "adopt_existing") if getattr(args, name)]
         if unused:
             parser.error("--request では使えません（黙って無視しません）: " + "・".join(f"--{name.replace('_', '-')}" for name in unused))
-        if not (args.allow_send or args.dry_run):
-            parser.error("--request の送信には --allow-send が必要です（無送信確認は --dry-run）。mv handoff run のアダプタとして使うなら、"
-                         "設定の argv に --allow-send を書いてください（送る前の確認は、mv handoff run の --allow-send がします）")
+        ext.require_send(parser, args)
 
     sending: dict[str, Any] = dict(
         allow_send=args.allow_send, dry_run=args.dry_run,

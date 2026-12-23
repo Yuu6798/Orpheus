@@ -2,7 +2,7 @@
 
 依頼の束（request.json と画像）を送り、指摘を inspect-vlm-response/0.1 の JSON で書く。標準ライブラリだけで動く。モデルやサーバーは入れない・起動しない。
 
-- **既定では手元（127.0.0.1）だけ**: ほかの相手は --allow-remote を付けた https だけ。そのときの設定（--vlm の JSON）には必ず `"sends_data": true` を書く
+- **既定では手元（127.0.0.1）だけ**: ほかの相手は --allow-remote を付けた https だけで、--allow-send も要る。そのときの設定（--vlm の JSON）には必ず `"sends_data": true` を書く
   （手元だけなら false。手元のサーバーがさらに外へ送るもの（クラウドのモデルなど）なら true）。
 - 返答の形は response_format（json_schema）で頼む。受けないサーバーには --plain-json（文章の中の JSON を読む）。
 - 画像を読めるモデルの名前を --model に書く（既定は無い）。鍵が要るサーバーなら、鍵の入った環境変数の名前を --key-env に書く。
@@ -61,7 +61,7 @@ def main(argv=None):
     common.add_arguments(parser, batch_size=1)
     parser.add_argument("--model", required=True)
     parser.add_argument("--base-url", default="http://127.0.0.1:11434/v1")
-    parser.add_argument("--allow-remote", action="store_true", help="手元でない https の相手へ送る（設定の sends_data は true にする）")
+    parser.add_argument("--allow-remote", action="store_true", help="手元でない https の相手を許す（送るには --allow-send も要る。設定の sends_data は true にする）")
     parser.add_argument("--key-env", help="鍵の入った環境変数の名前")
     parser.add_argument("--plain-json", action="store_true", help="response_format を使わず、文章の中の JSON を読む")
     parser.add_argument("--timeout", type=float, default=600.0)
@@ -70,6 +70,7 @@ def main(argv=None):
     settings = {"model": args.model, "max_tokens": MAX_TOKENS, "stream": False}
     try:
         base = common.check_url(args.base_url, allow_remote=args.allow_remote)
+        common.require_send(parser, args, base)
         session = common.Session.from_args("vlm_openai_compat", args)
         planned = batches(request, args.request.parent, args.batch_size, args.plain_json)
     except ValueError as error:

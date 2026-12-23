@@ -173,7 +173,7 @@ MV の選択 FFmpeg が同梱版以外なら、`doctor` は同梱版の版も確
 - 体験版の ZIP は `uv run --no-sync python -m tools.preview --out trial.zip --font FONT.ttf` で作り、`python -m tools.preview --verify trial.zip` で中身を照合する。`--windows` は Git の履歴から配布物を組み立てるので、部品が手元に無いと uv が取得し得る。
 - ソース一式だけの入口は、配布版では `components` に `missing` と出し、候補に出さない。
 - 引数は手で書かず、実際の構文解析器から `src/orpheus_catalog/tool_parameters.json` へ写す。カタログを読むときに scripts や別環境の道具は import しない。
-- 送信するアダプタの `network` は、`--allow-send` を自分で確かめるものが `opt-in`、`--dry-run` 以外は送るものが `always`。後者は `mv handoff run`・`mv inspect check` が送信の許可を確かめてから呼ぶ。
+- 素材を送るアダプタの `network` は `opt-in`。どれも、`--allow-send` が無ければ送らずに止まる。`mv handoff run`・`mv inspect check` から呼ぶときは、そちらに付けた `--allow-send` が渡る。`always` は、投入済みの Batch の状態の確認と結果の取得だけ。
 - `tool.gpu_launch.*` のうち提供元とやり取りする命令は、相手が設定で決まるので `recipe-defined`。`local` なら通信しない。`run` は `--allow-spend` と、`plan` が出した digest の両方が無ければ始めない（`local` 以外）。
 
 ## 通信と外部プロセス

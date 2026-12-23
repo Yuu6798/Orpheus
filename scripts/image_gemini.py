@@ -5,7 +5,7 @@ r"""`mv handoff run` から呼ぶ Gemini Nano Banana 3 のアダプタ（**画�
 返ってきた PNG 画像を保存して image-job-result/0.1 の JSON を書く。
 
 - **送信する**: アダプタ設定（--adapter の JSON）には必ず `"sends_data": true` を書く。
-  Orpheus は `--allow-send` が無いと、このプログラムを呼ばない。
+  直接動かすときも `mv handoff run` から呼ぶときも、`--allow-send` が無ければ送らずに止まる（`--dry-run` は送らない）。
 - **鍵と接続先の制限**: 環境変数 `GEMINI_API_KEY` からだけ読む。鍵を付ける通信先は
   `https://generativelanguage.googleapis.com` のみに限定し、`@` / `\` を含む URL や 3xx の転送は拒否する。
   応答の `uri` がそれ以外のホストを指す場合は通信せず失敗として記録する。
@@ -25,7 +25,7 @@ r"""`mv handoff run` から呼ぶ Gemini Nano Banana 3 のアダプタ（**画�
   `--max-calls` / `--max-tokens` / `--max-cost` / `--ledger`（docs/external-api.md）。
 - **送り直し**: 429 と 503 だけを、待ってから送り直す。送信後に通信が切れた依頼は、受け付け済みかもしれないので送り直さない。
 
-    python scripts/image_gemini.py --request REQ --output OUT --outputs-dir DIR
+    python scripts/image_gemini.py --request REQ --output OUT --outputs-dir DIR --allow-send
                                    [--model gemini-nano-banana-3] [--timeout 600] [--store] [--dry-run]
 """
 from __future__ import annotations
@@ -473,6 +473,7 @@ def main(argv=None) -> int:
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_S, help="HTTP timeout in seconds (default: 600)")
     parser.add_argument("--store", action="store_true", help="allow Google server-side conversation storage (default: store=false)")
     parser.add_argument("--dry-run", action="store_true", help="do not send; print request summary and redacted payload JSON")
+    ext.add_send_argument(parser)
     parser.add_argument("--retries", type=int, default=DEFAULT_RETRIES,
                         help="429・503（取得だけの通信は 5xx も）の後に、待って送り直す回数（既定 2）")
     ext.add_budget_arguments(parser)
@@ -480,6 +481,7 @@ def main(argv=None) -> int:
 
     if args.timeout <= 0:
         parser.error("--timeout は正の秒にしてください")
+    ext.require_send(parser, args)
 
     raw = args.request.read_bytes()
     req_sha = hashlib.sha256(raw).hexdigest()

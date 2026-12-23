@@ -33,7 +33,14 @@ def add_arguments(parser, batch_size=6):
     parser.add_argument("--retries", type=int, default=DEFAULT_RETRIES, help=f"バッチごとの送り直しの回数（既定 {DEFAULT_RETRIES}）")
     parser.add_argument("--cache", type=Path, help="同じ中身のバッチの返答を残し、次から送らないフォルダー")
     parser.add_argument("--dry-run", action="store_true", help="送らずに、バッチの数・画像の枚数・キャッシュにある数だけを表示する")
+    ext.add_send_argument(parser)
     ext.add_budget_arguments(parser)
+
+
+def require_send(parser, args, url=None):
+    """この PC の外へ送るなら、--allow-send を求める。url が手元のサーバーなら求めない。"""
+    if url is None or not is_loopback(url):
+        ext.require_send(parser, args)
 
 
 class Session:

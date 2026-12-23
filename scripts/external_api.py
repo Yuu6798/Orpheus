@@ -404,6 +404,17 @@ def add_budget_arguments(parser: argparse.ArgumentParser) -> None:
     group.add_argument("--prices", type=Path, help="利用者の単価表 JSON（docs/external-api.md）")
 
 
+def add_send_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--allow-send", action="store_true", help="外部の API への送信を明示的に許可する（無ければ送らずに止まる）")
+
+
+def require_send(parser: argparse.ArgumentParser, args) -> None:
+    """--allow-send も --dry-run も無ければ、何も読み書きせずに終了コード 2 で止まる。"""
+    if not (args.allow_send or args.dry_run):
+        parser.error("素材を外部の API へ送るので、--allow-send が必要です（送らずに確かめるなら --dry-run）。"
+                     "mv handoff run・mv inspect から呼ぶときは、そちらに --allow-send を付ければ渡ります")
+
+
 def budget_from_args(args) -> Budget:
     return Budget(args.ledger, name=args.budget, max_calls=args.max_calls, max_tokens=args.max_tokens,
                   max_cost=args.max_cost, tokens_per_call=args.tokens_per_call, prices=load_prices(args.prices) if args.prices else None)

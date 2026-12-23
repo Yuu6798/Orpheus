@@ -272,6 +272,8 @@ def run_adapter(packet, adapter_path, allow_send, force, read, complete):
             part = part.replace(key, value)
         args.append(part)
 
+    if adapter["sends_data"] and allow_send:
+        args = adapter_process.with_consent(args)
     completed = adapter_process.run(args, adapter["timeout_s"], log_path, "アダプタ")
     if not result_path.is_file():
         if completed.returncode:

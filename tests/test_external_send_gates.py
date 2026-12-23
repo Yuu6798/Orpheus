@@ -16,6 +16,7 @@ import pytest
 from PIL import Image
 
 from mv_pipeline import adapter_process, cli, handoff_job, handoff_video
+from mv_pipeline.inspection import external
 from mv_pipeline.io import PipelineError
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -163,8 +164,9 @@ def _vlm(name):
     return build
 
 
-GUARDED = [_video_single, _video_manifest, _video_request, _batch_inline, _batch_file]      # 自分で --allow-send を見る入口
-SHAPES = [*GUARDED, _image_request, *map(_vlm, VLM)]                                        # image_gemini と vlm_* は、呼ぶ側（mv）が見る
+SHAPES = [_video_single, _video_manifest, _video_request, _batch_inline, _batch_file, _image_request, *map(_vlm, VLM)]
+LOCAL = {"_vlm_openai_compat"}                             # 既定の相手はこの PC。--allow-send は要らない
+GUARDED = [shape for shape in SHAPES if shape.__name__ not in LOCAL]
 
 
 def _run(script, argv):
@@ -185,7 +187,7 @@ def _posts(sent):
 def test_every_shape_really_sends_when_allowed(shape, tmp_path, sent):
     """この表の偽の口が、通るときは確かに数えること（下の 0 回が、口を外しただけの見かけにならないように）。"""
     script, argv = shape(tmp_path)
-    _run(script, [*argv, *(["--allow-send"] if shape in GUARDED else [])])
+    _run(script, [*argv, "--allow-send"])
     assert _posts(sent)
 
 
@@ -194,7 +196,7 @@ def test_every_shape_really_sends_when_allowed(shape, tmp_path, sent):
 def test_dry_run_never_sends_or_writes(shape, allowed, tmp_path, sent, capsys):
     script, argv = shape(tmp_path)
     before = _files(tmp_path)
-    extra = ["--allow-send"] if allowed and shape in GUARDED else []
+    extra = ["--allow-send"] if allowed else []
     assert _run(script, [*argv, "--dry-run", *extra]) == 0
     assert sent == [] and _files(tmp_path) == before
     assert json.loads(capsys.readouterr().out)
@@ -208,6 +210,20 @@ def test_without_allow_send_nothing_is_sent_or_written(shape, tmp_path, sent):
     assert sent == [] and _files(tmp_path) == before
 
 
+@pytest.mark.parametrize("name", VLM)
+def test_a_vision_adapter_asks_only_before_leaving_this_machine(name, tmp_path, sent, capsys):
+    """手元のサーバーへは許可なしで渡せる。外の相手は、--allow-remote だけでは送らない。"""
+    script, argv = _vlm(name)(tmp_path)
+    if name != "vlm_claude":
+        _run(script, [*argv, "--base-url", "http://127.0.0.1:9/v1", "--output", str(tmp_path / "local.json")])
+        assert sent and all(url.startswith("http://127.0.0.1:9/") for _, url in sent)
+        sent.clear()
+    away = ["--base-url", "https://example.com/v1", "--allow-remote"] if name == "vlm_openai_compat" else []
+    assert _run(script, [*argv, *away]) == 2 and sent == [] and "--allow-send" in capsys.readouterr().err
+    _run(script, [*argv, *away, "--allow-send"])
+    assert _posts(sent)
+
+
 @pytest.mark.parametrize("limit", ["calls", "tokens", "cost"])
 @pytest.mark.parametrize("shape", [s for s in SHAPES if s.__name__ != "_vlm_claude" or (SCRIPTS / "vlm_common.py").is_file()])
 def test_limits_stop_every_shape_before_sending(shape, limit, tmp_path, sent):
@@ -218,7 +234,7 @@ def test_limits_stop_every_shape_before_sending(shape, limit, tmp_path, sent):
                       encoding="utf-8")
     limits = {"calls": ["--max-calls", "0"], "tokens": ["--max-tokens", "10", "--tokens-per-call", "11"],
               "cost": ["--max-cost", "0.000001", "--tokens-per-call", "1000", "--prices", str(prices)]}[limit]
-    assert _run(script, [*argv, *limits, *(["--allow-send"] if shape in GUARDED else [])]) != 0
+    assert _run(script, [*argv, *limits, "--allow-send"]) != 0
     assert sent == []
 
 
@@ -245,11 +261,9 @@ def test_resuming_follows_the_same_rules(shape, tmp_path, sent):
     script, argv = _pending(shape, tmp_path)
     before = _files(tmp_path)
     assert _run(script, [*argv, "--dry-run"]) == 0 and sent == []
-    if shape in GUARDED:
-        assert _run(script, argv) != 0 and sent == []
+    assert _run(script, argv) != 0 and sent == []
     assert _files(tmp_path) == before
-    allow = ["--allow-send"] if shape in GUARDED else []
-    assert _run(script, [*argv, "--max-calls", "0", *allow]) == 0       # 送ったときに数えてあるので、続きの受け取りは上限で止めない
+    assert _run(script, [*argv, "--max-calls", "0", "--allow-send"]) == 0       # 送ったときに数えてあるので、続きの受け取りは上限で止めない
     assert sent and _posts(sent) == []
 
 
@@ -275,7 +289,7 @@ def _handoff(root, script, sends, *extra):
         argv = [*extra, "--request", "{request}", "--output", "{output}"]
     else:
         job = {"schema_version": "video-job/0.1", "prompt": "wind", "inputs": [], "settings": {"duration_s": 4}}
-        argv = ["--allow-send", *extra, "--request", "{request}", "--output", "{output}", "--outputs-dir", "{outputs_dir}"]
+        argv = [*extra, "--request", "{request}", "--output", "{output}", "--outputs-dir", "{outputs_dir}"]
     (root / "job.json").write_text(json.dumps(job), encoding="utf-8")
     (root / "adapter.json").write_text(json.dumps({"tool": "gemini", "version": "1", "sends_data": sends,
                                                    "argv": [sys.executable, str(SCRIPTS / script), *argv]}), encoding="utf-8")
@@ -315,6 +329,47 @@ def test_handoff_run_passes_dry_run_and_limits_through(script, tmp_path, sent, l
     result, _, _ = HANDOFF[script].run_job(job, adapter, allow_send=True)
     assert result["status"] == "failed" and "--max-calls" in result["reason"]
     assert len(launched) == 2 and sent == []
+
+
+@pytest.mark.parametrize("written", [[], ["--allow-send"]])
+@pytest.mark.parametrize("script", HANDOFF)
+def test_handoff_run_passes_the_permission_once(script, written, tmp_path, sent, launched):
+    """mv に付けた許可を渡す。設定に書いてあっても（以前の動画の設定の形）重ねない。"""
+    job, adapter = _handoff(tmp_path, script, True, *written)
+    HANDOFF[script].run_job(job, adapter, allow_send=True)
+    assert launched[0].count("--allow-send") == 1 and _posts(sent)
+
+
+def test_the_permission_reaches_only_bundled_senders(tmp_path, launched):
+    """ほかのプログラムの引数は変えず、許可を確かめていない実行では、送信プログラムにも渡さない。"""
+    def config(name, sends=True):
+        path = tmp_path / "vlm.json"
+        path.write_text(json.dumps({"tool": "t", "version": "1", "sends_data": sends, "argv": [sys.executable, str(SCRIPTS / name), "--help"]}), encoding="utf-8")
+        return external.load(path)
+
+    def run(adapter):
+        launched.clear()
+        external.run(adapter, {}, tmp_path, tmp_path / "log.txt")
+        return "--allow-send" in launched[0]
+
+    for name in VLM:
+        adapter = config(f"{name}.py")
+        assert not run(adapter)
+        with pytest.raises(PipelineError, match="--allow-send"):
+            external.require_send(adapter, False)
+        external.require_send(adapter, True)
+        assert run(adapter)
+    for name, sends in (("vlm_standin.py", True), ("vlm_openai_compat.py", False)):
+        adapter = config(name, sends)
+        external.require_send(adapter, True)
+        assert not run(adapter)
+
+
+def test_every_guarded_adapter_is_told_about_the_permission(tmp_path):
+    """--allow-send を自分で求めるアダプタを足したら、mv から渡す一覧にも足す。Batch は mv からは呼ばない。"""
+    names = {shape(tmp_path / str(number))[0] for number, shape in enumerate(SHAPES) if not (tmp_path / str(number)).mkdir()}
+    asking = {f"{name}.py" for name in names} - {"image_gemini_batch.py"}
+    assert asking == set(adapter_process.ASKING)
 
 
 def test_register_sends_nothing(tmp_path, sent, launched):

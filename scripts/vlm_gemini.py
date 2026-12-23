@@ -3,13 +3,14 @@
 依頼の束（request.json と画像）を Interactions API（v1beta/interactions）へ送り、指摘を inspect-vlm-response/0.1 の JSON で書く。
 返答の形は response_format の JSON Schema で縛り、場所は Gemini の公式の形（box_2d = [ymin, xmin, ymax, xmax]、0..1000）で聞いて 0..1 に直す。
 
-- **送信する**: 設定（--vlm の JSON）には必ず `"sends_data": true` を書く。Orpheus は `--allow-send` が無いと、このプログラムを呼ばない。
+- **送信する**: 設定（--vlm の JSON）には必ず `"sends_data": true` を書く。直接動かすときも `mv inspect check` から呼ぶときも、`--allow-send` が無ければ
+  送らずに止まる（`--dry-run` は送らない）。
 - 鍵は環境変数 GEMINI_API_KEY からだけ読む。鍵を付ける送り先は https://generativelanguage.googleapis.com と手元（127.0.0.1。偽のサーバーでの
   確認用）だけで、転送は追わない。会話は Google 側に残さない（store: false）。
 - 上限・台帳・送り直し（--max-calls・--max-tokens・--max-cost と --prices・--ledger）は docs/external-api.md、--cache は vlm_common.py の説明。返答は推定で、合否に使わない。
 - **実際の API では未確認**: 偽のサーバーで、依頼の組み立てと返答の整え方だけをテストした（tests/test_inspect_vlm_adapters.py）。
 
-    python scripts/vlm_gemini.py --request REQ --output OUT [--model gemini-3.8-flash] [--thinking low|medium|high] [--batch-size 6] [--cache DIR]
+    python scripts/vlm_gemini.py --request REQ --output OUT --allow-send [--model gemini-3.8-flash] [--thinking low|medium|high] [--batch-size 6] [--cache DIR]
         [--retries 2] [--max-calls N] [--max-tokens N] [--max-cost X --prices FILE] [--ledger FILE --budget NAME] [--dry-run]
 """
 import argparse
@@ -96,6 +97,7 @@ def main(argv=None):
     settings = {"model": args.model, "store": False, **({"generation_config": {"thinking_level": args.thinking}} if args.thinking else {})}
     try:
         base = common.check_url(args.base_url, HOST)
+        common.require_send(parser, args, base)
         session = common.Session.from_args("vlm_gemini", args)
         planned = batches(request, args.request.parent, args.batch_size)
     except ValueError as error:

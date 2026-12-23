@@ -88,7 +88,7 @@ def _make_packet(
     return packet, req_path, hashlib.sha256(raw).hexdigest()
 
 
-@pytest.mark.parametrize("extra", [["--dry-run"], []])
+@pytest.mark.parametrize("extra", [["--dry-run"], ["--allow-send"]])
 def test_inputs_that_differ_from_the_packet_are_not_sent(tmp_path, monkeypatch, extra):
     mod = _load_image_gemini()
     monkeypatch.setenv("GEMINI_API_KEY", "TEST")

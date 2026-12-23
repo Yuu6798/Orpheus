@@ -32,7 +32,7 @@ def load(path, label="VLM", where="docs/inspect.md の VLM 節", timeout_s=900):
         raise PipelineError(f"{label} の設定に sends_data（素材を外部へ送るなら true、手元で動くなら false）を書いてください")
     if not config["sends_data"] and any(PureWindowsPath(part).name in SENDERS or part == "--allow-remote" for part in argv):
         raise PipelineError(f"{label} の設定 {path.name} は素材を外部へ送るプログラムなのに、sends_data: false と書いてあります。true に直してください")
-    return {**config, "path": str(path.resolve()), "sha256": sha256(path),
+    return {**config, "allowed": False, "path": str(path.resolve()), "sha256": sha256(path),
             "timeout_s": adapter_process.timeout_seconds(config.get("timeout_s", timeout_s))}
 
 
@@ -40,6 +40,7 @@ def require_send(adapter, allow_send, label="VLM", material="素材（コマと�
     if adapter["sends_data"] and not allow_send:
         raise PipelineError(f"{label} の設定 {Path(adapter['path']).name} は{material}を外部へ送ります（sends_data: true）。"
                             f"送ってよいときだけ --allow-send を付けてください{instead}")
+    adapter["allowed"] = bool(allow_send)            # run が、同梱の送信プログラムへ許可を渡す
 
 
 def run(adapter, values, output, log, label="VLM"):
@@ -49,6 +50,8 @@ def run(adapter, values, output, log, label="VLM"):
         for key, value in values.items():
             part = part.replace("{" + key + "}", str(value))
         args.append(part)
+    if adapter["sends_data"] and adapter.get("allowed"):
+        args = adapter_process.with_consent(args)
     result = adapter_process.run(args, adapter["timeout_s"], Path(log), f"{label} のプログラム")
     if result.returncode:
         raise PipelineError(f"{label} のプログラムが終了コード {result.returncode} で失敗しました（ログ: {log}）: {result.stderr[-600:]}")

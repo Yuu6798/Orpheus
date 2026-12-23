@@ -3,7 +3,8 @@
 依頼の束（request.json と画像）を読み、設定画と動画のコマを Claude（Messages API の画像入力）に見せて、
 不自然な所の指摘を inspect-vlm-response/0.1 の JSON で書く。返答の形は構造化出力（output_config.format）で縛る。
 
-- **送信する**: 設定（--vlm の JSON）には必ず `"sends_data": true` を書く。Orpheus は `--allow-send` が無いと、このプログラムを呼ばない。
+- **送信する**: 設定（--vlm の JSON）には必ず `"sends_data": true` を書く。直接動かすときも `mv inspect check` から呼ぶときも、`--allow-send` が無ければ
+  送らずに止まる（`--dry-run` は送らない）。
 - **Orpheus の依存ではない**: anthropic の SDK を入れた別の Python で動かす（`pip install anthropic`）。鍵は ANTHROPIC_API_KEY など
   SDK の既定の探し方で読む。鍵をファイルや設定に書かない。
 - **費用がかかる**: 1 回の依頼で、設定画とコマ（既定で最大 24 枚）を batch_size 枚ずつ送る。設定画は毎回送るが、API のキャッシュに載せる。
@@ -14,7 +15,7 @@
   1 枚も見られなければ終了コード 1。
 - **確かめた範囲**: 実際の API での確認の記録は docs/inspect.md（VLM の節）。上限・送り直し・手元のキャッシュ・--boxes は、偽の client での確認だけ。
 
-    python scripts/vlm_claude.py --request REQ --output OUT [--model ID] [--effort high] [--batch-size 6] [--boxes normalized|pixels]
+    python scripts/vlm_claude.py --request REQ --output OUT --allow-send [--model ID] [--effort high] [--batch-size 6] [--boxes normalized|pixels]
         [--cache DIR] [--retries 2] [--max-calls N] [--max-tokens N] [--max-cost X --prices FILE] [--ledger FILE --budget NAME] [--dry-run]
 
 --model を書かなければ DEFAULT_MODEL（下の定数）を使う。ほかに claude-sonnet-5-5・claude-haiku-5-5 など、API が受けるモデルの ID をそのまま書ける
@@ -202,6 +203,7 @@ def main(argv=None):
     parser.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
     parser.add_argument("--boxes", default="normalized", choices=["normalized", "pixels"], help="場所の答え方。pixels は画素で答えてもらい 0..1 に直す")
     args = parser.parse_args(argv)
+    common.require_send(parser, args)
     request, sha = common.load_request(args.request)
     packet = args.request.parent
     try:
