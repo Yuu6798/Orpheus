@@ -90,7 +90,7 @@ uv run --no-sync mv story propose ledger world.json --note "動画を追加" --m
 |---|---|
 | `start`・`end` | 元動画のコマ番号。`end` は含みません。既定は全体です。 |
 | `speed` | 再生の速さ（0.05〜20）。 |
-| `play` | `restart` はカットごとに `start` から、`continue` は前に同じ動画を使ったカットの続きから。 |
+| `play` | `restart` はカットごとに `start` から、`continue` は前に同じ動画を使ったカットの続きから（`hold` なら、使い切ったあとも最後のコマを見せ続けます）。 |
 | `fit` | 足りないとき、`strict` は矛盾として止める、`hold` は最後のコマで待つ、`loop` は範囲を繰り返す（`crossfade_frames` で継ぎ目を混ぜる）。 |
 
 1カットだけ変えるときは `mv story revise` の `changes` に `"clip": {"start": 40}` を書きます。`null` で取り消します。`check` は使う範囲を `clip_range`、不足を `clip_too_short`、コマの間隔が一定でない動画を `clip_variable_rate`、間隔を確かめられない動画を `clip_rate_unmeasured`（未確認）として示します。`continue` の動画で前のカットを変えて採用済みのカットのコマがずれる場合は、そのカットの採用を外して知らせます。`compile` は fx timeline の動画ショットを書き、`draft` は使う範囲だけを絵コンテの fps に並べ直した無音の動画を渡します。範囲は `clips.json` に残ります。`still` の区間は動画の1コマを止めて使います。口の座標（`geometry` の `mouth`）は画像専用です。
@@ -308,7 +308,7 @@ uv run --no-sync mv story plan ledger brief.json music.json board --revision 1
 - `cast.mode` の `fixed` は候補の先頭、`rotate` はパネル内の順番、`section` はカット開始時の楽曲区間番号で候補を循環し、同じ区間の同じ候補列を固定します。`story prepare` は `section` があれば初回に区間も解析します。解析記録を渡すときは `story analyze --structure` で作成してください。区間境界でカットを増やす操作はしません。`{"mode":"seeded","seed":7}` はパネル ID と開始コマと整数シードで選びます。
 - 固定点や区間の原画指定が優先です。候補外の画像は使えません。`rotate` と `seeded` では候補内の手修正も可能です。`refine` は宣言した配役を並べ替えません。共通資料はパネルの `refs`、衣装・表情別の資料は `cast.refs` に画像 ID ごとに書きます。`references` は既定で `selected` です。`all` では全候補についてキャラクターごとの参照資料を求めます。未確認の原画は参照資料を付けても未確認のままです。
 - `geometry` は EXIF 回転後の原画を基準にした任意の座標です。`faces` と `source_avoid` は左・上・右・下を 0〜1 で表した矩形の配列です。両方を字幕から保護し、顔だけを FX の推定顔枠にも渡します。`sha256` を指定すると原画との一致も必須です。`mouth` は横位置・縦位置・原画幅に対する口幅・角度（度）です。顔の位置を自動推定しません。
-- これらの設定を使うと `draft` の素材に `bindings.json` が加わり、各カットの画像 ID と参照先を確認できます。口の座標が全カットで使えるときだけカメラを反映した `mouth-track.json` を出力します。口元が画面外、幅が範囲外、座標が不足、クロスフェードで重なる場合には `mouth.review` に理由を残し、使えるカットだけの `mouth-track.partial.json`（残りは口を描かない区間）を書きます。口の座標が写すのはカットのカメラだけなので、`mouth` のある画像では、`stage.camera` と `effects` の押し込み・視差・深度の動き・緩急を外し、外したものを `compile.json` の `effects.not_applied` に残します。
+- これらの設定を使うと `draft` の素材に `bindings.json` が加わり、各カットの画像 ID と参照先を確認できます。口の座標が全カットで使えるときだけカメラを反映した `mouth-track.json` を出力します。口元が画面外、幅が範囲外、座標が不足、クロスフェードで重なる場合には `mouth.review` に理由を残し、使えるカットだけの `mouth-track.partial.json`（残りは口を描かない区間）を書きます。口の座標が写すのはカットのカメラだけなので、`mouth` のある画像では、`stage.camera` と `effects` の押し込み・視差・深度の動き・緩急と、`stage.layers.planes` の視差（`parallax`）・流れ（`drift_px`）を外し、外したものを `compile.json` の `effects.not_applied` に残します。
 
 ### 深度・光・層・色と、名前付きの演出
 

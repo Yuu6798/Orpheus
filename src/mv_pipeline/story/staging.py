@@ -139,10 +139,19 @@ MOVES = ("parallax_px", "parallax_dir", "depth_shift", "dolly", "punch", "curve"
 
 
 def steady(stage):
-    """カットのカメラのほかに絵を動かす指定を外した (設定, 外したもの)。"""
+    """カットのカメラのほかに絵を動かす指定（カメラ・層ごとの視差と流れ）を外した (設定, 外したものの名前)。"""
+    stage, moves = deepcopy(stage), []
     camera = stage.get("camera", {})
-    moves = [name for name in MOVES if name in camera and (name, camera[name]) != ("curve", "ease")]  # ease は既定の動き方
-    return ({**stage, "camera": {k: v for k, v in camera.items() if k not in moves}} if moves else stage), moves
+    for name in MOVES:
+        if name in camera and (name, camera[name]) != ("curve", "ease"):  # ease は既定の動き方
+            del camera[name]
+            moves.append("camera." + name)
+    for index, plane in enumerate(stage.get("layers", {}).get("planes", [])):
+        for name, rest in (("parallax", 1), ("drift_px", [0, 0])):  # rest は、絵と一緒に動く既定の値
+            if plane.get(name, rest) != rest:
+                del plane[name]
+                moves.append(f"layers.planes.{plane.get('id', index)}.{name}")
+    return stage, moves
 
 
 def still(stage):

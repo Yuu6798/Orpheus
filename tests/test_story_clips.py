@@ -11,7 +11,7 @@ from PIL import Image
 
 from mv_pipeline import media
 from mv_pipeline.encode import write_video
-from mv_pipeline.fx.sequence_render import VideoFrames
+from mv_pipeline.fx.sequence_render import VideoFrames, VideoShot
 from mv_pipeline.fx.sequence_spec import load_timeline
 from mv_pipeline.io import PipelineError, atomic_json, sha256
 from mv_pipeline.story import boards, clips, compiler, delivery, music, replan, world
@@ -201,6 +201,31 @@ def test_continue_resumes_and_protects_accepted_shots(setup):
     replan.prepare(ledger, kept, kept["brief"], 30, 60, "中央だけ")
 
 
+def test_a_continued_clip_keeps_holding_after_the_source_ran_out(setup):
+    """前のカットで動画を使い切っていても、hold なら最後のコマを見せ続ける。strict は足りないままにする。"""
+    ledger, _, _ = setup
+    assets = {a["id"]: a for a in ledger.world()["assets"]}
+    board = plan(setup, "used-up", clips={"take": {"play": "continue", "fit": "hold", "end": 20}})
+    last = board["shots"][2]["id"]
+    row = clips.plan(board, assets)[last]
+    assert (row["start"], row["last"] > 19, row["held_frames"]) == (19, True, row["drawn_frames"] - 1) and "missing_frames" not in row
+    assert boards.check(ledger, board)["errors"] == 0
+    _, timeline, out = compiled(setup, board, "used-up-out")
+    got, count = read(out / timeline["shots"][2]["video"]["path"], 60)
+    assert count == row["drawn_frames"] and got == pytest.approx([19] * count, abs=0.6)
+    whole = plan(setup, "whole", clips={"take": {"play": "continue", "fit": "hold", "start": 20}})   # 動画そのものの終わりまで使う
+    _, timeline, out = compiled(setup, whole, "whole-out")
+    end = assets["take"]["media"]["frames"] - 1
+    assert clips.plan(whole, assets)[last]["start"] == end
+    shown = VideoShot(load_timeline(out / "timeline.json"), 2, SIZE)
+    try:
+        assert [index_of(shown.frame(t)) for t in (0, 1, 1.9)] == pytest.approx([end] * 3, abs=0.6)
+    finally:
+        shown.close()
+    board["brief"]["clips"]["take"]["fit"] = "strict"
+    assert clips.plan(board, assets)[last]["missing_frames"]
+
+
 def test_thumbnail_uses_the_first_source_frame(setup):
     import base64
     import io
@@ -225,8 +250,6 @@ def compiled(setup, board, name, **options):
 
 
 def test_timeline_reads_the_original_with_protected_faces(setup):
-    from mv_pipeline.fx.sequence_render import VideoShot
-
     faces = {"take": {"faces": [[0.2, 0.2, 0.4, 0.5]], "source_avoid": [[0, 0, 0.1, 0.1]]}}
     board = plan(setup, "t", geometry=faces, clips={"take": {"start": 6, "speed": 0.5}})
     result, timeline, out = compiled(setup, board, "out")
