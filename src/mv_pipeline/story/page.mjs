@@ -29,6 +29,7 @@ export function history(initial, limit = 200) {
     },
     undo: () => step(past, future),
     redo: () => step(future, past),
+    get now() { return JSON.parse(now); },
     get canUndo() { return past.length > 0; },
     get canRedo() { return future.length > 0; },
   };
@@ -106,9 +107,15 @@ export function editing({kind, input, initial, empty, adopt, changed, notice}) {
   }
   // Two tabs with the same version share one kept entry. The last writer would win without a word.
   window.addEventListener("storage", event => {
-    if (store && event.key === store.key && event.newValue !== event.oldValue) {
-      notice("同じ版を開いた別のタブで編集が変わりました。このタブで続けて編集すると、残る編集はこのタブのものに置き換わります。", true);
-    }
+    if (!store || event.key !== store.key || event.newValue === event.oldValue) return;
+    const mine = steps.now;
+    try {
+      const other = event.newValue === null ? null : JSON.parse(event.newValue).state;
+      if (other === null ? empty(mine) : JSON.stringify(other) === JSON.stringify(mine)) return;
+    } catch { /* unreadable, so it differs */ }
+    // The browser no longer holds the edits of this tab.
+    if (!empty(mine)) kept = false;
+    notice("同じ版を開いた別のタブで編集が変わりました。このタブで続けて編集すると、残る編集はこのタブのものに置き換わります。", true);
   });
   window.addEventListener("beforeunload", event => { if (!kept) event.preventDefault(); });
   window.addEventListener("keydown", event => {
