@@ -42,6 +42,10 @@ MV_RUNTIME.update({
     **{("archive", action): {"network": "opt-in",
                             "network_note": "Google Drive の同期フォルダーへの明示的な書き出し、または --live での照会"}
        for action in ("bind", "send", "check-drive", "release")},
+    ("archive", "upload"): {"network": "always", "network_note": "--allow-send を付けたときだけ、指定した Drive のフォルダーへ API で送る"},
+    ("archive", "fetch"): {"network": "always", "network_note": "指定した Drive のフォルダーから API で読む"},
+    **{("archive", action): {"external_process": "always", "tools": ["configured-crypt-program"],
+                             "external_process_note": "--crypt の設定に書いた暗号化のプログラムを起動する"} for action in ("seal", "unseal")},
     ("song-history",): {},
     **{("story", action): {} for action in (
         "propose", "review", "history", "diff", "restore", "export", "analyze", "plan",
@@ -98,6 +102,8 @@ MV_RUNTIME.update({
     ("deliver", "join"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("deliver", "review-copy"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("deliver", "split"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("deliver", "kit"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("deliver", "kit-check"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("layer", "render"): {"network": "environment-dependent", "external_process": "always",
                           "tools": ["node", "remotion", "browser"],
                           "network_note": "管理ブラウザーが未取得でORPHEUS_BROWSERも未指定の初回はRemotionがブラウザーを取得し得る"},

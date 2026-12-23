@@ -35,27 +35,27 @@ def _handoff_parser(commands):
 
     req = sub.add_parser(
         "request",
-        help="write an image-job request packet (inputs, mask PNG, crop plan, sha256) without sending anything",
+        help="write an image-job or video-job request packet (inputs, mask PNG, crop plan, sha256) without sending anything",
     )
-    req.add_argument("job", type=Path, help="image-job/0.1 JSON file")
+    req.add_argument("job", type=Path, help="image-job/0.1 or video-job/0.1 JSON file")
     req.add_argument("--out", type=Path, help="packet directory (default: <job stem>_packet next to the job file)")
 
     run = sub.add_parser(
         "run",
-        help="write the request packet and run a configured image adapter (requires --allow-send when sends_data is true; reuses cached result unless --force)",
+        help="write the request packet and run a configured image or video adapter (requires --allow-send when sends_data is true; reuses cached result unless --force)",
     )
-    run.add_argument("job", type=Path, help="image-job/0.1 JSON file")
+    run.add_argument("job", type=Path, help="image-job/0.1 or video-job/0.1 JSON file")
     run.add_argument("--adapter", required=True, type=Path, help="adapter config JSON (tool, version, argv, sends_data)")
     run.add_argument("--out", type=Path, help="packet directory (default: <job stem>_packet next to the job file)")
     run.add_argument("--allow-send", action="store_true", help="explicitly allow sending inputs when adapter sends_data is true")
-    run.add_argument("--force", action="store_true", help="re-run the adapter even if a matching cached result.json already exists")
+    run.add_argument("--force", action="store_true", help="re-run the adapter even if a matching cached result.json or an unfinished submission exists")
 
     take = sub.add_parser(
         "take",
-        help="import externally created image(s) (e.g. from Gemini app, Flow, or another worker) into a packet as image-job-result/0.1",
+        help="import externally created image(s) or video(s) (e.g. from Gemini app, Flow, or another worker) into a packet as a result",
     )
-    take.add_argument("job", type=Path, help="image-job/0.1 JSON file")
-    take.add_argument("--from", dest="from_path", required=True, type=Path, help="image file or directory of images to import")
+    take.add_argument("job", type=Path, help="image-job/0.1 or video-job/0.1 JSON file")
+    take.add_argument("--from", dest="from_path", required=True, type=Path, help="image or video file, or a directory of them, to import")
     take.add_argument("--out", type=Path, help="packet directory (default: <job stem>_packet next to the job file)")
     take.add_argument("--tool", default="manual", help="producer tool name recorded in result.json (default: manual)")
     take.add_argument("--model", help="optional model identifier recorded in result.json")
@@ -73,6 +73,61 @@ def _handoff_parser(commands):
                         help="foreground hole dilation in base pixels when building background_plate.png (default 12)")
     unpack.add_argument("--shift-radius", type=int, default=3,
                         help="pixel search radius for alignment shift measurement (0-8, default 3)")
+    unpack.add_argument("--depth-colormap", choices=("turbo", "viridis", "plasma", "jet", "metric-rainbow"),
+                        help="colormap of a coloured depth image (default: settings.depth_colormap of the job, or turbo)")
+    unpack.add_argument("--depth-near", choices=("high", "low"), default="high",
+                        help="which end of the colormap or grey scale is near (default high)")
+
+    register = sub.add_parser(
+        "register",
+        help="register a completed packet's output into assets.json, a story world.json, or an fx-shot spec (nothing is sent)",
+    )
+    register.add_argument("packet", type=Path, help="handoff packet dir (or request.json / job.json for images)")
+    target = register.add_mutually_exclusive_group(required=True)
+    target.add_argument("--assets-json", type=Path, help="contracts assets.json; needs --id, --dest and --project-dir")
+    target.add_argument("--world", type=Path, help="world.json for `mv story propose`; needs --id and --era")
+    target.add_argument("--fx-shot", type=Path, help="fx-shot spec; fills base/background/depth/masks from the unpacked result")
+    register.add_argument("--id", dest="asset_id", help="asset id")
+    register.add_argument("--dest", help="destination path (fx-shot: folder) relative to the target file or --project-dir")
+    register.add_argument("--project-dir", type=Path, help="project root for --assets-json (default: folder of assets.json)")
+    register.add_argument("--output-index", type=int, default=0, help="which output to register (default 0)")
+    register.add_argument("--ref", action="append", default=[], help="assets.json: reference asset id (repeatable)")
+    register.add_argument("--era", action="append", default=[], help="world: era the asset is valid in (repeatable; * = all)")
+    register.add_argument("--subject", action="append", default=[], help="world: entity id shown in the asset (repeatable)")
+    register.add_argument("--depends", action="append", default=[], help="world: asset id this one was made from (repeatable)")
+    register.add_argument("--kind", help="world: asset kind (default image, or clip for videos)")
+    register.add_argument("--verified", action="store_true", help="world: a person has checked the asset")
+    register.add_argument("--unpacked", type=Path, help="fx-shot: folder written by `mv handoff unpack` (default <packet>/unpacked)")
+    register.add_argument("--mask-prefix", default="", help="fx-shot: put this before the mask ids")
+    register.add_argument("--result", type=Path, metavar="RESULT.json", help="override result.json path")
+    register.add_argument("--replace", action="store_true", help="replace an existing entry")
+
+
+def _register(args):
+    if args.assets_json is not None:
+        from .. import handoff_assets
+        if not args.asset_id or not args.dest:
+            raise PipelineError("--assets-json には --id と --dest が必要です")
+        entry, doc = handoff_assets._export_asset(
+            args.packet, asset_id=args.asset_id, dest_rel=args.dest, project_dir=args.project_dir or args.assets_json.resolve().parent,
+            output_index=args.output_index, reference_asset_ids=args.ref, result_path=args.result, copy_file=True,
+            manifest=args.assets_json, replace=args.replace)
+        return {"registered": "assets", "assets_json": str(args.assets_json.resolve()), "asset": entry, "assets_count": len(doc["assets"])}
+    from .. import handoff_register
+    if args.world is not None:
+        if not args.asset_id or not args.era:
+            raise PipelineError("--world には --id と --era が必要です")
+        return handoff_register.register_world(
+            args.packet, args.world, asset_id=args.asset_id, eras=args.era, subjects=args.subject, output_index=args.output_index,
+            kind=args.kind, dest=args.dest, depends=args.depends, verified=args.verified, replace=args.replace, result_path=args.result)
+    return handoff_register.register_fx_shot(args.packet, args.fx_shot, unpacked=args.unpacked, dest=args.dest,
+                                             prefix=args.mask_prefix, replace=args.replace, result_path=args.result)
+
+
+def _packet_module(job):
+    """依頼の種類（画像・動画）に合うモジュール。"""
+    from .. import handoff_job, handoff_video
+    return handoff_video if handoff_video.is_video_job(job) else handoff_job
 
 
 def handoff_command(args):
@@ -107,26 +162,26 @@ def handoff_command(args):
         return handoff.summary(report, out)
 
     if args.handoff_command == "request":
-        from .. import handoff_job
-        req_path, req, req_sha = handoff_job.write_packet(args.job, out=args.out)
+        module = _packet_module(args.job)
+        req_path, req, req_sha = module.write_packet(args.job, out=args.out)
         args.failed = 0
-        return handoff_job.request_summary(req_path, req, req_sha)
+        return module.request_summary(req_path, req, req_sha)
 
     if args.handoff_command == "run":
-        from .. import handoff_job
-        result, packet_dir, cached = handoff_job.run_job(
+        module = _packet_module(args.job)
+        result, packet_dir, cached = module.run_job(
             args.job, args.adapter, out=args.out, allow_send=args.allow_send, force=args.force,
         )
         args.failed = 0 if result["status"] == "ok" else 1
-        return handoff_job.result_summary(result, packet_dir, cached=cached)
+        return module.result_summary(result, packet_dir, cached=cached)
 
     if args.handoff_command == "take":
-        from .. import handoff_job
-        result, packet_dir = handoff_job.take_result(
+        module = _packet_module(args.job)
+        result, packet_dir = module.take_result(
             args.job, args.from_path, out=args.out, tool_name=args.tool, model=args.model,
         )
         args.failed = 0
-        return handoff_job.result_summary(result, packet_dir, cached=False)
+        return module.result_summary(result, packet_dir, cached=False)
 
     if args.handoff_command == "unpack":
         from .. import handoff_unpack
@@ -137,8 +192,14 @@ def handoff_command(args):
             alpha_threshold=args.alpha_threshold,
             hole_margin_px=args.hole_margin,
             shift_radius=args.shift_radius,
+            depth_colormap=args.depth_colormap,
+            depth_near=args.depth_near,
         )
         args.failed = 0
         return handoff_unpack.unpack_summary(report, out_dir)
+
+    if args.handoff_command == "register":
+        args.failed = 0
+        return _register(args)
 
     raise PipelineError(f"知らない handoff コマンドです: {args.handoff_command}")

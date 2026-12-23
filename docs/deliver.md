@@ -12,6 +12,8 @@ uv run mv deliver join a.mp4 b.mp4 c.mp4 --out master.mp4                  # 区
 uv run mv deliver review-copy render_r3/song_master.mp4 --out song_review.mp4      # 28MB 未満ならそのまま、超えたら 2 パスで約 27MB
 uv run mv deliver split render_r3/song_master.mp4 --out upload/master_parts --title "曲名 Shorts r3"   # 25MB の片と結合の bat
 uv run mv deliver split render_r3/song_master.mp4 --out upload/master_parts --text-head 1048576   # 先頭 1 MiB を base64 のテキストの片に
+uv run mv deliver split render_r3/song_master.mp4 --out upload/master_parts --sh                 # macOS・Linux 用の結合スクリプトも
+uv run mv deliver kit render_r3/song_master.mp4 --meta publish.json --thumbnail thumb.png --captions ja.srt --out upload/kit   # 公開用の一式
 ```
 
 ## つなぎ方（`mv deliver join`）
@@ -93,15 +95,18 @@ FFmpeg が失敗した場合、途中まで読めたコマ数を動画全体の�
 
 ## 受け渡しの片（`mv deliver split`）
 
-大きな元データを、受け渡しの上限より小さい片に切る。受け取った人は、Windows なら片と一緒に置いた bat で元に戻して確かめる。
+大きな元データを、受け渡しの上限より小さい片に切る。受け取った人は、Windows なら片と一緒に置いた bat で元に戻して確かめる。macOS や Linux の人に渡すときは `--sh` を付ける。
 
 - 元データを確かめる: moov が mdat より前（faststart）で、映像の流れがあること。
 - `--part-bytes`（既定 25,000,000 バイト）ごとに `<名前>.part00`、`.part01` … に切る（片が 100 を超えると 3 桁）。名前は `--name`（既定は元データの名前）。
-  名前は ASCII の英数字と `. _ -` だけ（bat の文字コードと区切りに左右されないように）。
+  日本語や空白の入った名前も使える。`< > : " / \ | ? * % ! ^ & ' $` とバッククォートは使えない。
 - `join_master.bat`（CP932・CRLF）: `copy /b` で片をつなぎ、`certutil` の SHA-256 を照合して【OK】／【NG】を出す。
-  `--title` は bat の見出しの行に入る（既定は名前）。`& | < > ^ % "` と改行、CP932 で書けない字は使えない。
-  bat は片の名前を 1 行の `for` と `copy` に並べるので、その行が Windows の cmd の上限（8,191 字）を超える片の数になるときは、
-  何も書く前に止める（25,000,000 バイトの片で 18 字の名前なら、およそ 280 本・7GB まで）。`--part-bytes` を大きくするか、名前を短くする。
+  `--title` は bat の見出しの行に入る（既定は名前）。`& | < > ^ % "` と改行は使えない。
+  この bat は片の名前を 1 行の `for` と `copy` に並べる。その行が Windows の cmd の上限（8,191 字）を超える片の数のとき、名前が ASCII の
+  英数字と `. _ -` だけでないとき、CP932 で書けない題名のときは、UTF-8（先頭で `chcp 65001`）で、片を何行かに分けてつなぐ bat にする。
+  片を分ける行があるほかは同じ働きで、合わないときは終了コード 1 になる。
+- `--sh` を付けると `join_master.sh`（UTF-8・LF）も書く。`sh join_master.sh` で同じ結合と照合をする。`sha256sum` と `shasum`、
+  `base64 -d` と `-D` は、ある方を使う。合わなければ元に戻したファイルを残さず、終了コード 1 で終わる。
 - `<名前の _master より前>_parts_SHA256SUMS.txt`: 片ごとと元データの sha256（`sha256sum -c` で確かめられる形）。
   名前に `_master` が無ければ、拡張子の前の名前を使う。
 - 片を順につないだ sha256 が元データと同じかを、その場で確かめる（bat は実行しない）。
@@ -137,6 +142,27 @@ FFmpeg が失敗した場合、途中まで読めたコマ数を動画全体の�
 - この経路で、27.5MB 以上の片は断られ（HTTP 400）、25,000,000 バイト以下の片は通った（2026-10〜11 の記録。上限の値そのものは確かめていない。
   `--part-bytes` の既定は 25,000,000）。
 
+## 公開用の一式（`mv deliver kit`）
+
+手で公開するときに要るものを 1 つのフォルダにそろえ、公開先の決まりと照らす（実験的）。送信はしない。
+
+```json
+{"schema_version": "publish-kit/0.1", "platform": "youtube-shorts",
+ "title": "題名", "description": "説明とクレジット", "tags": ["歌"], "category_id": "10", "language": "ja",
+ "made_for_kids": false, "synthetic_media": false, "privacy": "private",
+ "credits": [{"name": "音源の作者", "license": "CC BY 4.0"}]}
+```
+
+- フォルダに入るもの: `video.mp4`・`thumbnail.*`・`captions/`・`description.txt`・`youtube.json`（YouTube の設定項目の名前で書いた控え）・
+  `SHA256SUMS.txt`・記録の `kit.json`（`publish-kit-record/0.1`）。
+- **決まりに反するもの**が 1 つでもあれば、並べて止まり、何も書かない。faststart・全編の復号・題名と説明とタグの字数・使えない字・
+  Shorts の形と長さ・公開日時の形・サムネイルの形式と大きさ・字幕が読めて動画の長さに収まるか。
+- **人が確かめること**は `confirm` に出し、一式は書く。子ども向けか、合成・改変の開示、カテゴリ、クレジットが説明に入っているかなど。
+  権利の有無は判定しない。
+- `platform` は `youtube`・`youtube-shorts`・`other`。YouTube の数字は 2026-12-22 に読んだ公式文書のもの。`other` では、自分で調べた上限を
+  `limits`（`max_seconds`・`max_bytes`・`title_chars`・`description_chars`・`tags_chars`・`thumbnail_bytes`）に書くと照らす。
+- 公開の直前に `uv run mv deliver kit-check upload/kit` で、作ったときから変わっていないかをもう一度確かめる。
+
 ## 同じバイト列になる条件
 
 手順と ffmpeg の引数は、実制作の仕上げ（片をつないで音を付ける）と同じ。ただし ffmpeg の版が違うと、音の符号化と入れ物の書き方が変わり、
@@ -166,11 +192,13 @@ fx の指紋（`fx.fingerprint`）はこのファイルも含むので、書き�
 
 - **受け渡しの片**: 実制作の受け渡しの道具の書き方（片・bat・SHA256SUMS）をそのまま写したものと、合成の元データで、どのファイルもバイト単位で同じだった。
   実際の 2 本でも、作り直した元データから同じ名前と題名で片を作り、実制作の片・`join_master.bat`・SHA256SUMS のすべてがバイト単位で同じだった。
+- **結合スクリプト**: 2026-12-22 に合成の元データで、これまでの bat・約 400 本に分けた bat・日本語と空白の名前の bat・`join_master.sh` を Windows 11 の
+  cmd と Git の sh で動かし、元に戻ること、片が欠けたときに失敗することを確かめた。macOS と Linux では動かしていない。
 - **先頭をテキストにした片**（`--text-head`）: 2026-11 に完成した MV から切り出した縦の Shorts 2 本の元データ
   （59,939,043 / 58,986,099 バイト）を、制作で渡したときと同じ設定（`--text-head 1048576`・`--part-bytes 25000000`）で切った。
   テキストの片 1 本（1,441,852 バイト）とバイトの片 3 本が、どちらの本も、制作の道具で作って PC へ渡した片と名前を除いてバイト単位で同じだった。
   制作の片は、PC に置いてから読み戻して全部の SHA-256 が一致し、読み戻した片だけで元データに戻った（SHA-256 が一致）。
-  - bat の書き方は制作の道具と違う（制作の道具の bat は別に書いた形）。この選択肢の bat は Windows では動かしていない。
+  - bat の書き方は制作の道具と違う（制作の道具の bat は別に書いた形）。この選択肢の bat は、2026-12-22 に合成の元データを使い、Windows で実際に動かして元に戻ることを確かめた。
     `certutil -decode` で先頭の片を戻してからつなぐ手順は、同じ制作の本編の元データの受け渡し（先頭の片を base64 のテキストにした形。
     片の大きさは違う）で使い、ユーザーが Windows で【OK】を確かめた。
   - 合成の元データでは、MP4 の頭で始まるファイルに箱を足す書き換えを片に当て、`--text-head` なしでは先頭の片が書き換わって結合が合わず、

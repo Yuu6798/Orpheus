@@ -105,7 +105,7 @@ MV_OVERRIDES = {
     "inspect": {"domain": "quality", "maturity": "experimental", "docs": "docs/inspect.md",
                 "aliases": ["動画の破綻", "異常検出", "検品", "衣装の崩れ", "動きの不連続"]},
     "handoff": {"domain": "quality", "maturity": "experimental", "docs": "docs/handoff.md",
-                "aliases": ["受け渡し画像の検査", "指定範囲外を変えない", "画像修正の確認", "マスク編集", "外部画像生成"]},
+                "aliases": ["受け渡し画像の検査", "指定範囲外を変えない", "画像修正の確認", "マスク編集", "外部画像生成", "外部動画生成"]},
     "sheet": {"domain": "quality", "maturity": "experimental", "docs": "docs/sheet.md",
               "aliases": ["コンタクトシート", "コマを並べる", "比較画像"]},
     "deliver": {"domain": "delivery", "maturity": "experimental", "docs": "docs/deliver.md",
@@ -163,6 +163,9 @@ MV_COMMAND_OVERRIDES = {
         "aliases": ["自分の動画を検品する", "検品の設定を書く", "inspect.json を作る", "カットを渡して検品する",
                     "設定画と照らして検品する"],
     },
+    ("archive", "upload"): {"aliases": ["Driveへ直接アップロード", "同期アプリなしで退避", "アップロードを再開"]},
+    ("archive", "fetch"): {"aliases": ["Driveからダウンロード", "退避先から取り戻す"]},
+    ("archive", "seal"): {"aliases": ["退避を暗号化", "バックアップの暗号化"]},
     ("handoff", "request"): {
         "aliases": ["画像編集の依頼の束", "マスク編集の準備", "ナノバナナ依頼作成", "送らずに束を書く"],
     },
@@ -170,7 +173,11 @@ MV_COMMAND_OVERRIDES = {
         "aliases": ["外部画像アダプタ実行", "ナノバナナ接続", "Nano Banana 3", "マスク編集を実行"],
     },
     ("handoff", "unpack"): {
-        "aliases": ["レイヤー分解の受け取り", "切り抜きの受け取り", "背景の板を作る", "透過マスクを展開"],
+        "aliases": ["レイヤー分解の受け取り", "切り抜きの受け取り", "背景の板を作る", "透過マスクを展開", "深度のカラーマップ"],
+    },
+    ("handoff", "register"): {
+        "summary": "受け取った画像や動画を、assets.json・世界の台帳の入力・fx ショットの設定へ登録します。",
+        "aliases": ["生成した画像を登録", "assets.json に足す", "世界の台帳に素材を足す", "fx ショットに深度とマスクを入れる"],
     },
     ("audio", "end"): {
         "summary": "音量が基準を超える最後の区間と、その後のデジタル無音の長さを測ります。",
@@ -210,6 +217,14 @@ MV_COMMAND_OVERRIDES = {
     ("deliver", "join"): {
         "summary": "描画済みの区間を順に連結し、音声を付けた MP4 を作ります。",
         "aliases": ["BGMを付ける", "BGMを重ねる", "映像と音声を結合", "再エンコードせずにつなぐ", "再圧縮せずに結合"],
+    },
+    ("deliver", "kit"): {
+        "summary": "動画・サムネイル・字幕・題名と説明を公開用の一式にまとめ、公開先の決まりと照らします。送信はしません。",
+        "aliases": ["YouTubeの公開準備", "公開用にまとめる", "投稿の準備", "サムネイルと概要欄を確認"],
+    },
+    ("deliver", "kit-check"): {
+        "summary": "公開用の一式が、作ったときと同じで、公開先の決まりに合うかをもう一度確かめます。",
+        "aliases": ["公開前の最終確認", "投稿前の確認"],
     },
     ("fx", "clips"): {
         "summary": "正しい BT.601 / BT.709 行列の SDR 背景動画は fx timeline で直接読めます。規格を揃える必要がある場合だけ normalize_bt709 で再符号化します。揺れ止め・色合わせも可能です。",
@@ -372,12 +387,14 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
                           "external_process_note": "動画の大きさ・fps・尺を読むのにFFmpegを使う（静止画は読むだけで起動しない）"},
     ("inspect", "recall"): {},                     # 報告と指摘の JSON を読むだけ（送信・外部プロセスなし）
     ("handoff", "request"): {},                    # 依頼の束とマスク PNG を書くだけ（送信・外部プロセスなし）
-    ("handoff", "take"): {},                       # 外部で作った画像を束へ取り込むだけ（送信・外部プロセスなし）
+    ("handoff", "take"): {"external_process": "opt-in", "tools": ["ffmpeg"],
+                          "external_process_note": "動画を取り込むときだけ、大きさと尺を ffprobe で読む"},
     ("handoff", "unpack"): {},                     # layers / cutout の結果を下流素材・確認画像・数値記録へ展開するだけ（送信・外部プロセスなし）
+    ("handoff", "register"): {},                   # 束の出力を写して、指定した JSON に登録するだけ（送信・外部プロセスなし）
     ("handoff", "run"): {
         "network": "opt-in", "external_process": "always", "tools": ["configured-adapter"],
-        "network_note": "設定が sends_data=true の画像アダプターは --allow-send を明示したときだけ外部へ送信できる",
-        "external_process_note": "ユーザーが --adapter で明示した外部画像アダプターを起動する（同じ依頼の有効な控えがあれば起動しない）",
+        "network_note": "設定が sends_data=true の画像・動画アダプターは --allow-send を明示したときだけ外部へ送信できる",
+        "external_process_note": "ユーザーが --adapter で明示した外部アダプターを起動する（同じ依頼の有効な控えがあれば起動しない）",
     },
     ("gate", "flashes"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("gate", "faces"): {"external_process": "opt-in", "tools": ["ffmpeg"],
@@ -390,6 +407,8 @@ MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
     ("deliver", "join"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("deliver", "review-copy"): {"external_process": "always", "tools": ["ffmpeg"]},
     ("deliver", "split"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("deliver", "kit"): {"external_process": "always", "tools": ["ffmpeg"]},
+    ("deliver", "kit-check"): {"external_process": "always", "tools": ["ffmpeg"]},
 }
 
 MODEL3D_OVERRIDES: dict[str, _ModelOverride] = {

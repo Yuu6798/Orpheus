@@ -16,6 +16,7 @@ from .io import PipelineError, read_json, sha256
 from .validate import require
 
 MARKER = "orpheus-bind.txt"
+API = "https://www.googleapis.com"
 FOLDER = "application/vnd.google-apps.folder"
 FIELDS = "id,name,mimeType,size,sha256Checksum,parents,shared,trashed,ownedByMe,permissions(type,role)"
 
@@ -33,10 +34,22 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def _get(resource, params):
+def access_token():
+    """利用者が用意したトークン。ファイルで渡すと要求ごとに読み直すので、長い処理の途中で利用者の道具が更新できる。"""
     token = os.environ.get("ORPHEUS_DRIVE_TOKEN", "")
-    require(token and not re.search(r"\s", token), "Drive の読み取り用アクセストークンが必要です")
-    url = "https://www.googleapis.com/drive/v3/files" + resource + "?" + urlencode(params)
+    file = os.environ.get("ORPHEUS_DRIVE_TOKEN_FILE", "")
+    if not token and file:
+        try:
+            token = plain(file).read_text(encoding="ascii").strip()
+        except (OSError, UnicodeDecodeError) as exc:
+            raise PipelineError("ORPHEUS_DRIVE_TOKEN_FILE のファイルを読めません") from exc
+    require(token and not re.search(r"\s", token), "Drive のアクセストークンが必要です")
+    return token
+
+
+def _get(resource, params):
+    token = access_token()
+    url = API + "/drive/v3/files" + resource + "?" + urlencode(params)
     try:
         request = Request(url, headers={"Authorization": "Bearer " + token})
         with build_opener(_NoRedirect).open(request, timeout=30) as response:
@@ -45,11 +58,17 @@ def _get(resource, params):
         raise PipelineError("Drive メタデータを取得できません。認証、接続、権限を確認してください") from exc
 
 
-def live(folder_id):
-    folder = _get("/" + folder_id, {"fields": FIELDS})
+def live(folder_id, drive_id=None):
+    fields, shared = FIELDS, {}
+    if drive_id is not None:
+        require(re.fullmatch(r"[A-Za-z0-9_-]+", drive_id), "共有ドライブの ID が不正です")
+        fields, shared = FIELDS + ",driveId", {"supportsAllDrives": "true"}
+    folder = _get("/" + folder_id, {"fields": fields, **shared})
     files = []
     params = {"q": f"'{folder_id}' in parents and trashed = false", "pageSize": "1000",
-              "fields": f"nextPageToken,incompleteSearch,files({FIELDS})"}
+              "fields": f"nextPageToken,incompleteSearch,files({fields})", **shared}
+    if drive_id is not None:
+        params |= {"corpora": "drive", "driveId": drive_id, "includeItemsFromAllDrives": "true"}
     while True:
         page = _get("", params)
         require(not page.get("incompleteSearch"), "Drive の一覧が不完全です")
@@ -70,9 +89,22 @@ def private(obj, *, direct):
             "Drive の本人限定設定を確認できません")
 
 
-def check_cloud(folder, folder_id, expected, evidence=None, *, wait=0):
+def in_shared_drive(obj, drive_id):
+    """共有ドライブの項目には所有者がいない。指定したドライブの中で、ゴミ箱の外にあることだけを確かめる。"""
+    require(obj.get("driveId") == drive_id and obj.get("trashed") is False, "指定した共有ドライブの項目ではありません")
+
+
+def check_cloud(folder, folder_id, expected, evidence=None, *, wait=0, drive_id=None):
     require(re.fullmatch(r"[A-Za-z0-9_-]+", folder_id), "Drive のフォルダー ID が不正です")
     require(0 <= wait <= 3600 and (not wait or evidence is None), "待機は --live でのみ指定できます")
+    require(drive_id is None or evidence is None, "共有ドライブは --live でのみ照合できます")
+
+    def access(obj):
+        if drive_id is None:
+            private(obj, direct=evidence is None)
+        else:
+            in_shared_drive(obj, drive_id)
+
     if evidence is not None:
         evidence = plain(evidence)
         separate(folder, evidence)
@@ -81,10 +113,10 @@ def check_cloud(folder, folder_id, expected, evidence=None, *, wait=0):
     expected = {MARKER: {"size": 64, "sha256": sha256(marker)}, **expected}
     deadline = time.monotonic() + wait
     while True:
-        snapshot = read_json(plain(evidence)) if evidence is not None else live(folder_id)
+        snapshot = read_json(plain(evidence)) if evidence is not None else live(folder_id, *([drive_id] if drive_id else []))
         require(-30 <= time.time() - snapshot["observed_at"] <= 600, "Drive の照合情報を再取得してください")
         parent = snapshot["folder"]
-        private(parent, direct=evidence is None)
+        access(parent)
         require(parent["id"] == folder_id and parent.get("mimeType", parent.get("mime_type")) == FOLDER,
                 "Drive の対象フォルダーが一致しません")
         found = {}
@@ -92,7 +124,7 @@ def check_cloud(folder, folder_id, expected, evidence=None, *, wait=0):
             name = item.get("name", item.get("title"))
             if name not in expected:
                 continue
-            private(item, direct=evidence is None)
+            access(item)
             require(item.get("parents", item.get("parent_ids")) == [folder_id] and name not in found
                     and item["id"] and item["id"] not in found.values(), "Drive の保存先が不明または同名ファイルがあります")
             require(str(item["size"]) == str(expected[name]["size"])
