@@ -413,5 +413,5 @@ def surfaces(take: Path, applied: Path, movie: Path, parts: Path, meshes: Path, 
         "surfaces": str(meshes / "surfaces.json"),
         "frames": receipt["frames"],
         "edited_after_apply": request["sha256"] != report["output_sha256"]["actor.blend"],
-        **{k: scene[k] for k in ("triangles", "vertices")},
+        **{k: scene[k] for k in ("triangles", "vertices", "matched_to_render")},
     }

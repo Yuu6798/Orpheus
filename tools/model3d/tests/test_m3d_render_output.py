@@ -50,9 +50,9 @@ def test_cycles_stops_on_shader_to_rgb_even_inside_a_group():
     inner = NS(nodes=[NS(bl_idname=render_output.SHADER_TO_RGB, type="SHADERTORGB")])
     toon = _material("toon", NS(bl_idname="ShaderNodeGroup", type="GROUP", node_tree=inner))
     plain = _material("plain", NS(bl_idname="ShaderNodeBsdfDiffuse", type="BSDF_DIFFUSE"))
-    objects = [NS(hide_render=False, material_slots=[NS(material=toon), NS(material=plain)]), NS(hide_render=True, material_slots=[])]
-    bpy = NS(data=NS(objects=objects), app=NS(version=(5, 2, 4)))
-    scene = NS(render=NS(engine="BLENDER_EEVEE"), cycles=NS())
+    objects = [NS(name_full="a", hide_render=False, material_slots=[NS(material=toon), NS(material=plain)]),
+               NS(name_full="b", hide_render=True, material_slots=[])]
+    bpy, scene, _ = _drawn(objects)
     with pytest.raises(SystemExit, match="toon"):
         render_output.use_engine(bpy, scene, "cycles")
     assert scene.render.engine == "BLENDER_EEVEE"
@@ -61,6 +61,33 @@ def test_cycles_stops_on_shader_to_rgb_even_inside_a_group():
     assert scene.cycles.device == "CPU" and scene.cycles.use_animated_seed is False
     objects[0].hide_render = True                                     # 描かない物の材質は見ない
     assert render_output.use_engine(bpy, scene, "cycles")["shader_to_rgb"] == []
+
+
+def _drawn(objects, placed=()):
+    """objects を 1 つのコレクションに入れたシーン。placed は、複製して置く物の (置き手, 元)。"""
+    group = NS(exclude=False, collection=NS(hide_render=False, objects=objects), children=[])
+    root = NS(exclude=False, collection=NS(hide_render=False, objects=[]), children=[group])
+    scene = NS(render=NS(engine="BLENDER_EEVEE"), cycles=NS(), view_layers=[NS(use=True, layer_collection=root)])
+    graph = NS(object_instances=[NS(is_instance=True, parent=NS(original=a), object=NS(original=b)) for a, b in placed])
+    return NS(app=NS(version=(5, 2, 4)), context=NS(evaluated_depsgraph_get=lambda: graph)), scene, group
+
+
+def test_only_materials_that_this_scene_draws_are_checked():
+    """描かないコレクション・ビューレイヤーの物は見ない。複製して置く物の元は、シーンに無くても見る。"""
+    toon = _material("toon", NS(bl_idname=render_output.SHADER_TO_RGB, type="SHADERTORGB"))
+    body = NS(name_full="body", hide_render=False, material_slots=[NS(material=toon)])
+    stand = NS(name_full="stand", hide_render=False, material_slots=[])
+    names = lambda bpy, scene: render_output.use_engine(bpy, scene, "cycles", {"shader_to_rgb": "warn"})["shader_to_rgb"]     # noqa: E731
+    bpy, scene, group = _drawn([body])
+    assert names(bpy, scene) == ["toon"]
+    for owner, key in ((group, "exclude"), (group.collection, "hide_render")):
+        setattr(owner, key, True)
+        assert names(bpy, scene) == []
+        setattr(owner, key, False)
+    scene.view_layers[0].use = False
+    assert names(bpy, scene) == []
+    assert names(*_drawn([stand], [(stand, body)])[:2]) == ["toon"]
+    assert names(*_drawn([], [(stand, body)])[:2]) == []                      # 置き手を描かない
 
 
 def test_an_aov_without_a_writing_node_stops():

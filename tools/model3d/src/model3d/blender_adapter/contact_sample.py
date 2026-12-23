@@ -5,8 +5,8 @@
 settings.json（check.contacts が書く）: scene、frames [最初, 最後]、step、tolerance_m、pairs（name・a・b・near_m・baseline_frame）。
 側（a・b）は armature（そのアーマチュアで動く、または子のメッシュ全部）か objects（名前の型の並び）で、bones・exclude_bones
 （骨の名前の型）は、面の頂点のいちばん重い骨で面を選ぶ。変形（モディファイア）をかけた後の形を、世界の座標で比べる。
-評価は描く形に合わせる: ビューポートで隠した物・コレクションは表示にし、モディファイアの効き方は描画の設定（show_render）にそろえる
-（保存しない）。隠したままの物は Blender が変形を計算しないので、表示にできなければ止める。
+評価は描く形に合わせる: ビューポートで隠した物・コレクションは表示にし、モディファイアの効き方（show_render）と細分化の段数は
+描画の設定にそろえる（保存しない）。隠したままの物は Blender が変形を計算しないので、表示にできなければ止める。
 baseline_frame を付けると、そのコマですでに突き抜けている面と相手の中にある面を、両側ともその後のコマでも見ない（重ね着の中の面など）。
 """
 import argparse
@@ -19,9 +19,11 @@ import numpy as np
 
 try:   # パッケージとして読むとき（テスト）
     from . import surface_pairs
+    from .face_occlusion import sync_occluders_for_render
 except ImportError:   # Blender が台本として動かすとき
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import surface_pairs
+    from face_occlusion import sync_occluders_for_render
 
 
 def parse_args(argv):
@@ -223,10 +225,7 @@ def show(bpy, scene, objects):
             obj.hide_viewport = False
             obj.hide_set(False)
             changed["shown"].append(obj.name)
-        for modifier in obj.modifiers:
-            if modifier.show_viewport != modifier.show_render:
-                modifier.show_viewport = modifier.show_render
-                changed["modifiers"].append(f"{obj.name}/{modifier.name}")
+    changed["modifiers"] = sorted(sync_occluders_for_render(scene, objects))
     return changed
 
 
