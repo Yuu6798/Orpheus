@@ -127,6 +127,34 @@ def test_landmarks_place_a_turned_and_scaled_copy():
         correspondence.fit(donor.vertices[picks], donor.vertices[picks] * [-1, 1, 1], "affine")
 
 
+def test_copies_with_the_same_faces_are_told_apart_by_their_shape():
+    """面の割り方が同じで形だけ違う 2 つ: donor を source にした対応も、向きを取り違えないこと。決められなければ止める。"""
+    donor, receiver = tube(12, 10, part="a"), tube(12, 10, part="a")
+    receiver.vertices = receiver.vertices * [2, 2, 1] + [0, 0, .013]                 # 太く、縦に少しずれた写し
+    shape = donor.copy()
+    shape.vertices[:, 0] += .01
+    for build, side in (((donor, receiver), "source"), ((receiver, donor), "target")):
+        mapping = correspondence.build(*build, align="bounds", max_normal_deg=180)
+        table = correspondence.Transfer(mapping, donor, receiver)
+        assert table.direction == {"source": "scatter", "target": "gather"}[side]
+        moved, known = correspondence.transfer_shape(shape, table, mapping, donor, receiver)
+        assert known.any() and np.allclose((moved.vertices - receiver.vertices)[known], [.02, 0, 0], atol=1e-9)
+        edited = receiver.copy()
+        edited.vertices[0, 2] += .001                                                # 片方だけ形が変わっても、残りの片方で決まる
+        assert correspondence.Transfer(mapping, donor, edited).direction == table.direction
+        moved = donor.copy()
+        moved.vertices[0, 2] += .001
+        with pytest.raises(ToolError, match="donor_side"):
+            correspondence.Transfer(mapping, moved, edited)
+        assert correspondence.Transfer(mapping, moved, edited, donor_side=side).direction == table.direction
+    same = correspondence.build(donor, donor.copy())
+    with pytest.raises(ToolError, match="donor_side"):
+        correspondence.Transfer(same, donor, donor.copy())
+    other = tube(9, 7, part="a")
+    with pytest.raises(ToolError, match="source の側と違います"):
+        correspondence.Transfer(correspondence.build(other, donor), donor, other, donor_side="source")
+
+
 def test_a_lining_is_matched_by_facing_and_reported_as_ambiguous():
     outer, inner = tube(24, 20, .052, part="cloth"), tube(24, 20, .050, part="cloth", flip=True)
     donor = Mesh(np.vstack([outer.vertices, inner.vertices]), outer.faces + [[i + outer.vertex_count for i in f] for f in inner.faces],
@@ -158,7 +186,7 @@ def test_the_operations_run_from_a_recipe(tmp_path):
     atomic_json(tmp_path / "rig.json", bend_rig(donor))
     steps = [{"id": "map", "operation": "mesh.correspond", "inputs": {"source": "$inputs.receiver", "target": "$inputs.donor"},
               "parameters": {"max_distance": .01}, "outputs": {"map": "map.json", "report": "map_report.json"}},
-             {"id": "move", "operation": "mesh.transfer", "parameters": {"bones_per_vertex": 2},
+             {"id": "move", "operation": "mesh.transfer", "parameters": {"bones_per_vertex": 2, "donor_side": "target"},
               "inputs": {"map": "$steps.map.map", "donor": "$inputs.donor", "receiver": "$inputs.receiver", "rig": "$inputs.rig"},
               "outputs": {"rig": "rig_out.json", "mesh": "mesh_out.json", "report": "move.json"}},
              {"id": "check", "operation": "check.structure", "inputs": {"rig": "$steps.move.rig", "mesh": "$inputs.receiver"}, "outputs": {"report": "check.json"}}]
@@ -177,6 +205,7 @@ def test_the_operations_run_from_a_recipe(tmp_path):
     ("mesh.correspond", {"landmarks": [{"source": [0, 0], "target": [0, 0, 0]}]}, "landmarks"),
     ("mesh.correspond", {"max_normal_deg": 200}, "max_normal_deg"),
     ("mesh.transfer", {"bones_per_vertex": 0}, "bones_per_vertex"),
+    ("mesh.transfer", {"donor_side": "left"}, "donor_side"),
 ])
 def test_bad_settings_stop_before_writing(tmp_path, parameters, operation, message):
     from model3d.ops import get
