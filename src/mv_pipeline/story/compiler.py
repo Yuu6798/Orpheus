@@ -93,6 +93,9 @@ def _direct(board, assets, fades):
             stage = staging.add_effect(stage, active)
         if "still" in held:
             stage = staging.still(stage)
+            moves = staging.look_moves(brief["look"], shot["start"], shot["end"], fps) if brief.get("look") else []
+            require(not moves, f"{key}: 静止区間なのに、全体の look の {'・'.join(moves)} が動きます。"
+                               "grain は frames を 1 に、grade は区間の中で変わらないようにするか、画像ごとの stage.look に書いてください（静止区間では自動で止まります）")
         stages[key] = stage
         if effect or skipped:
             applied = sorted(k for k in effect if k not in skipped)
