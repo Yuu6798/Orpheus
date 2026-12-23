@@ -59,12 +59,25 @@ def trees_with_shader_to_rgb(materials):
     return sorted(m.name for m in materials if uses(m.node_tree, set()))
 
 
-def used_materials(bpy):
+def drawn_objects(bpy, scene):
+    """このシーンの、使うビューレイヤーで描く物。複製して置く物（コレクションの複製・ジオメトリーノード）の元も含む。"""
+    def inside(layer):
+        if layer.exclude or layer.collection.hide_render:
+            return
+        yield from (ob for ob in layer.collection.objects if not ob.hide_render)
+        for child in layer.children:
+            yield from inside(child)
+    found = {ob.name_full: ob for layer in scene.view_layers if layer.use for ob in inside(layer.layer_collection)}
+    for item in bpy.context.evaluated_depsgraph_get().object_instances:
+        if item.is_instance and item.parent is not None and item.parent.original.name_full in found and not item.object.original.hide_render:
+            found.setdefault(item.object.original.name_full, item.object.original)
+    return list(found.values())
+
+
+def used_materials(bpy, scene):
     """描く物（描画に出る物体）が使っている材質。"""
     found = {}
-    for ob in bpy.data.objects:
-        if ob.hide_render:
-            continue
+    for ob in drawn_objects(bpy, scene):
         for slot in getattr(ob, "material_slots", ()):
             if slot.material is not None:
                 found[slot.material.name] = slot.material
@@ -77,7 +90,7 @@ def use_engine(bpy, scene, engine, cycles=None):
         scene.render.engine = eevee_name(bpy.app.version)
         return {"engine": scene.render.engine}
     cycles = merged_cycles(cycles)
-    blocked = trees_with_shader_to_rgb(used_materials(bpy))
+    blocked = trees_with_shader_to_rgb(used_materials(bpy, scene))
     if blocked and cycles["shader_to_rgb"] == "fail":
         raise SystemExit("engine: cycles では、Shader to RGB の節（look.toon・look.lit の塗り）が黒くなります。使っている材質: "
                          f"{', '.join(blocked)}。engine を eevee にするか、Principled などの材質に替えてください"

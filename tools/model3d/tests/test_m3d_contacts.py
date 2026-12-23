@@ -246,6 +246,9 @@ elif how == "excluded":
     bpy.context.view_layer.layer_collection.children["Clothes"].exclude = True
 elif how == "modifier":
     modifier.show_viewport = False
+elif how == "levels":
+    split = body.modifiers.new("split", "SUBSURF")
+    split.subdivision_type, split.levels, split.render_levels = "SIMPLE", 0, 1
 elif how == "driver":
     body.driver_add("hide_viewport").driver.expression = "1"
 bpy.ops.wm.save_as_mainfile(filepath=path)
@@ -253,7 +256,7 @@ bpy.ops.wm.save_as_mainfile(filepath=path)
 
 
 @blender_only
-@pytest.mark.parametrize("how", ["object", "eye", "collection", "excluded", "modifier", "driver"])
+@pytest.mark.parametrize("how", ["object", "eye", "collection", "excluded", "modifier", "levels", "driver"])
 def test_meshes_hidden_in_the_viewport_are_checked_in_their_moving_shape(tmp_path, how):
     """骨で 3 コマ目に壁へ重なる体。隠し方によらず見つけること。表示にできないときは止めること。"""
     make = tmp_path / "make.py"
@@ -269,7 +272,7 @@ def test_meshes_hidden_in_the_viewport_are_checked_in_their_moving_shape(tmp_pat
     call()
     report = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
     assert report["events"][0]["frames"][-1] == 3 and report["events"][0]["peak_depth_m"] == pytest.approx(.1, abs=1e-3)
-    assert report["changed_for_evaluation"]["modifiers" if how == "modifier" else "shown"]
+    assert report["changed_for_evaluation"]["modifiers" if how in ("modifier", "levels") else "shown"]
 
 
 RESPLIT = """

@@ -351,7 +351,7 @@
 
 - **版**: `render.stage` は Blender 4.2 以降（4.5.15 と 5.2.4 で描いて確かめた）、`render.show` は 5.x。
 - `engine`: `"eevee"`（既定）か `"cycles"`。Cycles は CPU で描く。`cycles` に `samples`（既定 128）・`denoise`（既定 false）・`seed`（既定 0。全コマ同じ種）・`max_bounces`（既定 12）。
-  - `look.toon`・`look.lit` の塗りは Shader to RGB を使い、Cycles では黒くなる。描く物の材質（入れ子のグループの中も）にあれば、描く前に止める。承知で描くなら `cycles.shader_to_rgb` を `"warn"` にする。
+  - `look.toon`・`look.lit` の塗りは Shader to RGB を使い、Cycles では黒くなる。そのシーンで描く物の材質（入れ子のグループの中も。使わないビューレイヤーや、描かないコレクションの物は見ない）にあれば、描く前に止める。承知で描くなら `cycles.shader_to_rgb` を `"warn"` にする。
 - `output.png_depth`: 8（既定）か 16。
 - `output.exr`: コマごとに、PNG と同じ描画の結果から多層の OpenEXR（`f0001.exr`。線形）も書く。
   - `depth`（16 が half、32 が float）、`codec`（ZIP・ZIPS・PIZ・RLE・NONE）。
