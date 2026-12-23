@@ -100,6 +100,46 @@ def test_faces_crossing_on_the_baseline_frame_are_left_out():
     assert found["baseline"]["faces_a"] > 0 and "1" not in found["rows"]
 
 
+def _changing(flat, turned, places, baseline=None):
+    """a は面のつなぎがコマ 2 で flat から turned に変わる（頂点と三角形の数は同じ）。b は小さい刃 2 枚で、
+    コマごとに places の 1 か所目へ動く（2 枚目は 2 か所目。無ければ離れた所）。"""
+    now = {"frame": 1}
+    a, b = NS(name="a"), NS(name="b")
+    points = np.array([[0, 0, 0], [1, 0, 0], [1, 1, .4], [0, 1, 0], [5, 0, 0], [5, 1, 0], [9, 0, 0]], float)
+    blade = np.array([[-.06, -.02, -.02], [.06, .02, -.02], [0, 0, .02]])
+
+    def read(obj, _names):
+        if obj is b:
+            first, second = (places[now["frame"]] + [[0, 0, 9]])[:2]
+            return np.concatenate((blade + first, blade + second)), np.array([[0, 1, 2], [3, 4, 5]]), ["tool"] * 6
+        return points, np.array(turned if now["frame"] >= 2 else flat), ["skin"] * 7
+    pair = {"name": "x", "a": contact_sample.Side([a], {"objects": ["a"]}), "b": contact_sample.Side([b], {"objects": ["b"]}), "baseline_frame": baseline}
+    return contact_sample.run([pair], sorted(places), lambda f: now.update(frame=f), read, 1e-6)[0]
+
+
+FAR = [4, 5, 6]                                                       # どのコマにもある、離れた面
+SPLIT, FLIPPED, REWIRED = [[0, 1, 2], [0, 2, 3], FAR], [[0, 1, 3], [1, 2, 3], FAR], [[0, 1, 3], [1, 4, 5], FAR]      # 対角線の違いと、別のつなぎ
+
+
+def test_a_frame_with_other_triangles_is_checked_on_its_own_triangles():
+    # 四角形は反っている: 真ん中は、対角線 0-2 なら高さ 0.2、1-3 なら 0
+    found = _changing(SPLIT, FLIPPED, {1: [[.5, .5, 0]], 2: [[.5, .5, 0]], 3: [[.5, .5, .2]]})
+    assert list(found["rows"]) == ["2"]
+    found = _changing(SPLIT, REWIRED, {1: [[3.7, .3, 0]], 2: [[3.7, .3, 0]]})             # コマ 2 からだけ、そこに面がある
+    assert list(found["rows"]) == ["2"]
+
+
+def test_the_baseline_survives_another_split_but_not_other_faces():
+    found = _changing(SPLIT, FLIPPED, {1: [[.5, .5, .2]], 2: [[9, 9, 9], [.6, .6, .08]]}, baseline=1)   # 両方の三角形を外した四角形
+    assert found["baseline"]["faces_a"] == 2 and found["rows"] == {} and "lost_frame" not in found["baseline"]
+    found = _changing(SPLIT, FLIPPED, {1: [[.7, .2, .08]], 2: [[9, 9, 9], [.6, .6, .08]]}, baseline=1)    # 片方だけ外した: もう片方にかかる新しい面は調べる
+    assert found["baseline"]["faces_a"] == 1 and list(found["rows"]) == ["2"]
+    found = _changing(SPLIT, REWIRED, {1: [[.5, .5, .2]], 2: [[9, 9, 9], [.3, .3, 0]]}, baseline=1)
+    assert found["baseline"]["lost_frame"] == 2 and list(found["rows"]) == ["2"]
+    _, summary = contact_ops.summarize([{"name": "x"}], {"step": 1, "fps": 30, "frames": [1, 2], "pairs": [found]}, 0)
+    assert any("コマ 2 で面のつなぎが変わった" in note for note in contact_ops._unsure(summary))
+
+
 def _hand_in_body(side_a, side_b, baseline=None, dive=True):
     """手（骨 hand）と腕（骨 arm）のつながった棒が、2 コマ目で箱の体へ入る。戻り: 2 コマ目の結果。"""
     rod, body, now = box(1.0), box(1.0), {"frame": 1}
@@ -230,6 +270,40 @@ def test_meshes_hidden_in_the_viewport_are_checked_in_their_moving_shape(tmp_pat
     report = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
     assert report["events"][0]["frames"][-1] == 3 and report["events"][0]["peak_depth_m"] == pytest.approx(.1, abs=1e-3)
     assert report["changed_for_evaluation"]["modifiers" if how == "modifier" else "shown"]
+
+
+RESPLIT = """
+import bpy, sys
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+scene.frame_start, scene.frame_end = 1, 4
+def put(name, points, faces):
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(points, [], faces)
+    item = bpy.data.objects.new(name, mesh)
+    scene.collection.objects.link(item)
+    return item
+sheet = put("Sheet", [(0, 0, 0), (1, 0, 0), (1, 1, .4), (0, 1, 0)], [(0, 1, 2, 3)])
+split = sheet.modifiers.new("split", "TRIANGULATE")
+for frame, method in ((1, "FIXED"), (3, "FIXED_ALTERNATE")):
+    split.quad_method = method
+    split.keyframe_insert("quad_method", frame=frame)
+put("Blade", [(.44, .48, -.02), (.56, .52, -.02), (.5, .5, .02)], [(0, 1, 2)])
+bpy.ops.wm.save_as_mainfile(filepath=sys.argv[-1])
+"""
+
+
+@blender_only
+def test_blender_frames_with_another_split_are_checked_as_drawn(tmp_path):
+    """反った四角形の割り方が途中のコマで変わる。刃は、片方の割り方のときだけ面を貫く（真ん中の高さが 0 か 0.2）。"""
+    make = tmp_path / "make.py"
+    make.write_text(RESPLIT, encoding="utf-8")
+    launcher.run_blender(BLENDER, make, None, [str(tmp_path / "scene.blend")])
+    context = NS(tools={"blender": BLENDER}, step_dir=tmp_path, recipe_dir=tmp_path)
+    get("check.contacts").function({"blend": tmp_path / "scene.blend"}, {"pairs": [
+        {"name": "布と刃", "a": {"objects": ["Sheet"]}, "b": {"objects": ["Blade"]}}]}, {"report": tmp_path / "out.json"}, context)
+    events = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))["events"]
+    assert [e["frames"] for e in events] in ([[1, 2]], [[3, 4]])
 
 
 # ---------------------------------------------------------------- 何人も同じ場面に置く

@@ -141,6 +141,8 @@ def _unsure(summary):
     for row in summary:
         if row["containment"] == "not_checked":
             notes.append(f"{row['name']}: 開いた面に囲まれた部分が {len(row['not_checked']['frames'])} コマにあり、中に入っているかを調べられません")
+        if "lost_frame" in (row["baseline"] or {}):
+            notes.append(f"{row['name']}: コマ {row['baseline']['lost_frame']} で面のつなぎが変わったので、そこからは baseline_frame で外した面も調べています")
         for rule in row["intended"]:
             if rule.get("depth_not_measured"):
                 notes.append(f"{row['name']}: 両側とも開いた面なので、宣言「{rule['name']}」の深さの上限は、面 2 枚を離す移動でしか確かめていません")

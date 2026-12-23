@@ -73,12 +73,37 @@ def face_mask(faces, dominant, side):
     return keep
 
 
+def same_outline(before, after, count):
+    """三角形の並び 2 つが、同じ多角形の割り方違いか（向き付きの辺を打ち消し合わせた残りが同じ）。count は頂点の数。"""
+    triangles = np.concatenate((before, after))
+    a = triangles.ravel()
+    b = np.roll(triangles, -1, axis=1).ravel()
+    sign = np.where(a < b, 1, -1) * np.repeat([1, -1], [before.size, after.size])
+    _, edge = np.unique(np.minimum(a, b) * count + np.maximum(a, b), return_inverse=True)
+    return not np.bincount(edge, sign).any()
+
+
+def inherited(before, dropped, after):
+    """割り方だけが変わった面 after のうち、外してある面を継ぐもの (T,)。同じ三角形か、消えた三角形のうち外してあったものの頂点だけでできた面。"""
+    def keys(triangles):
+        return [tuple(row) for row in np.sort(triangles, axis=1).tolist()]
+    old, new = keys(before), keys(after)
+    there, out = set(new), {key for key, off in zip(old, dropped, strict=True) if off}
+    gone = {vertex for key in out - there for vertex in key}
+    kept = set(old)
+    return np.array([key in out or (key not in kept and gone.issuperset(key)) for key in new], dtype=bool)
+
+
 class Side:
-    """1 つの側の面。place(コマの形) で位置を入れ替える。面の並びが変わったコマは作り直す（baseline の除外は付け直せないので無効にする）。"""
+    """1 つの側の面。place(コマの形) で位置を入れ替える。面のつなぎが変わったコマは作り直す。
+
+    baseline の除外は、多角形の三角形への割り方が変わっただけなら継ぐ。つなぎそのものが変わると付け直せないので無効にし、baseline_lost に残す。"""
 
     def __init__(self, objects, side, shared=()):
         """shared は、もう一方の側にも入っている物の名前。その物は、選んだ面だけを持つ（1 つの殻を自分の中と外に使わない）。"""
         self.objects, self.side, self.surface, self.shape = objects, side, None, None
+        self.faces = self.connected = np.empty((0, 3), dtype=np.int64)
+        self.dropped, self.baseline_lost = None, False
         self.shared = {index for index, obj in enumerate(objects) if obj.name in shared}
 
     def place(self, read):
@@ -92,18 +117,23 @@ class Side:
             owner += [index] * len(tri)
             bones += dominant or []
             start += len(co)
-        points = np.concatenate(points)
-        if self.shape != shape:
-            if self.shape is not None:                   # 面の並びが変わった: 骨の名前を取り直す
+        points, faces = np.concatenate(points), np.concatenate(faces)
+        if self.shape != shape or not np.array_equal(self.connected, faces):
+            if self.shape is not None:                   # 面のつなぎが変わった: 骨の名前を取り直す
                 bones = [name for obj in self.objects for name in read(obj, True)[2]]
-            self.shape, self.bones = shape, bones
-            faces, owner = np.concatenate(faces), np.array(owner)
+            split = self.shape == shape and same_outline(self.connected, faces, len(points))
+            self.shape, self.bones, self.connected, owner = shape, bones, faces, np.array(owner)
             keep = face_mask(faces, bones, self.side)
             if not keep.any():
                 raise SystemExit(f"骨の指定に合う面がありません: {json.dumps(self.side, ensure_ascii=False)}（骨: {sorted(set(bones))}）")
             held = keep | ~np.isin(owner, list(self.shared))     # 選ばなかった面も、殻が閉じているかを決めるために持っておく
-            self.faces, self.owner, keep = faces[held], owner[held], keep[held]
+            before, self.faces, self.owner, keep = self.faces, faces[held], owner[held], keep[held]
+            if self.dropped is not None:
+                self.dropped = inherited(before, self.dropped, self.faces) if split else None
+                self.baseline_lost |= not split
             self.surface = surface_pairs.Surface(self.faces, points, keep)
+            if self.dropped is not None:
+                self._drop(self.dropped, points)
         else:
             self.surface.place(points)
         return self.surface
@@ -114,8 +144,13 @@ class Side:
 
     def without(self, dropped, points):
         """面 dropped を、調べる面から外す（baseline_frame）。"""
-        keep = self.surface.active.copy()
-        keep[dropped] = False
+        off = np.zeros(len(self.faces), dtype=bool)
+        off[dropped] = True
+        self.dropped = off
+        self._drop(off, points)
+
+    def _drop(self, off, points):
+        keep = self.surface.active & ~off
         if not keep.any():
             raise SystemExit("baseline_frame で突き抜けている面を除くと、見る面が残りません")
         self.surface = surface_pairs.Surface(self.faces, points, keep)
@@ -161,6 +196,8 @@ def run(pairs, frames, set_frame, read, tolerance):
             if row["doubt"]:
                 result["not_checked"][str(frame)] = row["doubt"]
             result["triangles"] = {key: int(pair[key].surface.active.sum()) for key in ("a", "b")}
+            if result["baseline"] and (pair["a"].baseline_lost or pair["b"].baseline_lost):
+                result["baseline"].setdefault("lost_frame", frame)
     return out
 
 

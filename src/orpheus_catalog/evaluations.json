@@ -8676,6 +8676,46 @@
         "実曲での和音・調・区間の名前の当たり方。"
       ],
       "source": "docs/story.md の「和音・転調・区間名の候補（mv story harmony）」。"
+    },
+    {
+      "id": "eval.audio.structure-compare.2026-12-23",
+      "date": "2026-12-23",
+      "recorded_on": "2026-12-23",
+      "kind": "static_proxy",
+      "question": "曲の大きな区切りを、拍を使う mv analyze --structure と、拍を使わない mv audio structure は、どれだけ拾い、どれだけ余分に出すか。",
+      "targets": [
+        "mv.audio.structure",
+        "mv.analyze"
+      ],
+      "design": "区切りの分かる合成の和音の曲 18 本（並び 3 通り × 100・120・138 BPM × 調 2 通り。49〜67 秒、区切りは 1 本に 3 つ、計 54）。正解から 0.5 秒以内なら当たりと数えた。without は mv audio structure（音源だけ）、with は mv analyze --structure（正しい拍を渡した）。",
+      "results": [
+        {
+          "metric": "boundaries_found",
+          "label": "拾えた区切り（54 のうち）",
+          "unit": "count",
+          "stat": "count",
+          "without": 18,
+          "with": 54
+        },
+        {
+          "metric": "extra_boundaries",
+          "label": "正解に無い区切り（18 本の合計）",
+          "unit": "count",
+          "stat": "count",
+          "without": 133,
+          "with": 42
+        }
+      ],
+      "headline": "合成の 18 曲の区切り 54 のうち、拍を使う mv analyze --structure は 54、mv audio structure は 18 を拾った。余分な区切りは計 42 と 133。",
+      "limitations": [
+        "正弦波の和音だけの合成。歌・打楽器・テンポの揺れは含まない。",
+        "拍は正解を渡した。拍の推定が外れたときの結果は含まない。",
+        "mv audio structure は和音の変わり目も細かく拾う道具なので、余分な区切りは誤りとは限らない。"
+      ],
+      "not_measured": [
+        "実曲で、人が付けた区切りとの差。"
+      ],
+      "source": "docs/audio.md の「調・和音・区間」。"
     }
   ]
 }

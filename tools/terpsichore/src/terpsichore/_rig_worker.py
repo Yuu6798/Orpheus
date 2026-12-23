@@ -171,7 +171,7 @@ def surfaces(request, out):
         if obj is None or obj.type != "MESH":
             raise ValueError(f"{name}: no mesh object {part['object']}")
         objects[name] = obj
-    topology, chosen, counts, start = {}, {}, {}, 0
+    topology, chosen, corners, start = {}, {}, {}, 0
     values = None
     for frame in range(scene.frame_start, scene.frame_end + 1):
         scene.frame_set(frame)
@@ -183,6 +183,9 @@ def surfaces(request, out):
             points = np.empty(len(mesh.vertices) * 3)
             mesh.vertices.foreach_get("co", points)
             points = points.reshape(-1, 3)
+            corner, sizes = np.empty(len(mesh.loops), int), np.empty(len(mesh.polygons), int)
+            mesh.loops.foreach_get("vertex_index", corner)
+            mesh.polygons.foreach_get("loop_total", sizes)
             if name not in chosen:
                 mesh.calc_loop_triangles()
                 faces = np.array([tuple(t.vertices) for t in mesh.loop_triangles], int).reshape(-1, 3)
@@ -195,10 +198,12 @@ def surfaces(request, out):
                     raise ValueError(f"{name}: no triangles selected")
                 chosen[name], local = np.unique(faces, return_inverse=True)
                 topology[name] = local.reshape(-1, 3) + start
-                counts[name] = len(points)
+                corners[name] = len(points), corner, sizes
                 start += len(chosen[name])
-            if len(points) != counts[name]:
+            if len(points) != corners[name][0]:
                 raise ValueError(f"{name}: the number of vertices changes at frame {frame}")
+            if not all(map(np.array_equal, corners[name][1:], (corner, sizes))):
+                raise ValueError(f"{name}: the faces change at frame {frame}, one fixed set of triangles is needed")
             world = matrix(view.matrix_world)
             rows.append(points[chosen[name]] @ world[:3, :3].T + world[:3, 3])
             view.to_mesh_clear()

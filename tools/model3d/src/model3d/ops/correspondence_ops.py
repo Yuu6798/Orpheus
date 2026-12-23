@@ -11,7 +11,8 @@ LANDMARK = obj({"source": VECTOR, "target": VECTOR, "role": NAME}, ("source", "t
 BUILD = obj({"roles": nullable(array(ROLE, minItems=1)), "landmarks": array(LANDMARK), "align": {"enum": list(ALIGN), "default": "none"},
              "max_distance": nullable(NONNEGATIVE), "max_normal_deg": {**NONNEGATIVE, "maximum": 180, "default": 90},
              "max_ambiguity": {**UNIT, "default": 0.9}})
-APPLY = obj({"max_ambiguity": {**UNIT, "default": 1}, "bones_per_vertex": {"type": "integer", "minimum": 1, "default": 4}, "allow_missing": {"type": "boolean"}})
+APPLY = obj({"max_ambiguity": {**UNIT, "default": 1}, "bones_per_vertex": {"type": "integer", "minimum": 1, "default": 4}, "allow_missing": {"type": "boolean"},
+             "donor_side": nullable({"enum": ["source", "target"]})})
 
 
 def _known(parameters, schema, operation):
@@ -103,7 +104,7 @@ def transfer(inputs, parameters, outputs, context):
     ambiguity = float(number(parameters, "max_ambiguity", 1, minimum=0))
     bones = number(parameters, "bones_per_vertex", 4, minimum=1, integer=True)
     donor, receiver, mapping = Mesh.load(inputs["donor"]), Mesh.load(inputs["receiver"]), read_json(inputs["map"])
-    table = correspondence.Transfer(mapping, donor, receiver, ambiguity)
+    table = correspondence.Transfer(mapping, donor, receiver, ambiguity, parameters.get("donor_side"))
     report = {"schema_version": "model3d-transfer/0.1", "direction": table.direction, "vertices": receiver.vertex_count, "missing": {}}
 
     def missing(name, known):

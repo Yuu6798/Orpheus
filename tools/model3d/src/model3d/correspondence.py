@@ -237,16 +237,36 @@ def build(source, target, roles=None, landmarks=(), align="none", max_distance=N
     return data
 
 
+def donor_is_target(mapping, donor, receiver, donor_side=None):
+    """donor が対応の target の側か。面の割り方（ハッシュ）で決め、2 つが同じ割り方なら、対応を作ったときの形（version）で決める。"""
+    if donor_side not in (None, "source", "target"):
+        raise ToolError(f"donor_side は source か target にしてください: {donor_side!r}")
+    ends = {side: mapping[side]["topology_sha256"] for side in ("source", "target")}
+    hashes = donor.topology_hash(), receiver.topology_hash()
+    fits = {"target": (ends["target"], ends["source"]) == hashes, "source": (ends["source"], ends["target"]) == hashes}
+    if not any(fits.values()):
+        raise ToolError("対応の表の 2 つのメッシュが、donor・receiver と違います（面の割り方が変わったら、対応を作り直してください）")
+    if donor_side is not None:
+        if not fits[donor_side]:
+            raise ToolError(f"donor の面の割り方が、対応の {donor_side} の側と違います（donor_side を確かめてください）")
+        return donor_side == "target"
+    if all(fits.values()):
+        given, taken = donor.geometry_hash()[:12], receiver.geometry_hash()[:12]
+        source, target = mapping["source"]["version"], mapping["target"]["version"]
+        as_target, as_source = given == target or taken == source, given == source or taken == target
+        if as_target == as_source:
+            raise ToolError("donor と receiver の面の割り方が同じで、どちらが対応の source かを形からも決められません"
+                            "（donor_side に source か target を書いてください）")
+        return as_target
+    return fits["target"]
+
+
 class Transfer:
     """対応の表で、donor の頂点ごとの値を receiver の頂点へ移す。rows は (受け取る頂点, 渡す頂点, 重み) の疎な表。"""
 
-    def __init__(self, mapping, donor, receiver, max_ambiguity=1.0):
+    def __init__(self, mapping, donor, receiver, max_ambiguity=1.0, donor_side=None):
         contracts.validate("correspondence", mapping)
-        sides = {"source": mapping["source"]["topology_sha256"], "target": mapping["target"]["topology_sha256"]}
-        donor_hash, receiver_hash = donor.topology_hash(), receiver.topology_hash()
-        gather = (sides["source"], sides["target"]) == (receiver_hash, donor_hash)
-        if not gather and (sides["source"], sides["target"]) != (donor_hash, receiver_hash):
-            raise ToolError("対応の表の 2 つのメッシュが、donor・receiver と違います（面の割り方が変わったら、対応を作り直してください）")
+        gather = donor_is_target(mapping, donor, receiver, donor_side)
         points = [p for p in mapping["points"] if p["ambiguity"] <= max_ambiguity]
         faced = donor if gather else receiver
         triangles = faced.triangles()[0]
