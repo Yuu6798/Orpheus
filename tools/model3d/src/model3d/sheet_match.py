@@ -81,10 +81,10 @@ def _edge(mask):
 
 
 def _gap(points, others):
-    """輪郭の点ごとの、相手の輪郭のいちばん近い点までの距離（画素）。"""
+    """輪郭の点ごとの、相手の輪郭のいちばん近い点までの距離（画素）。点が無ければ空。"""
     from .spatial import nearest
-    if not len(points) or not len(others):
-        raise ToolError("比べる範囲に輪郭がありません（rows と、2 つの絵の人物の画素を確かめてください）")
+    if not len(points):
+        return np.zeros(0)
     others, points = (np.column_stack([p, np.zeros(len(p))]) for p in (others, points))
     return nearest(others, points, cell=8.0)[1]
 
@@ -92,11 +92,13 @@ def _gap(points, others):
 def match(sheet, render, rows, scale, origin, span, spots=5):
     """同じ枠の 2 つの人物の画素の、行 rows（始まり、終わりの次）の中での、重なり（両方の画素 ÷ どちらかの画素）と、輪郭どうしの離れ方。
     origin は枠の左上（設定画の画素）、span は割合の分母（設定画の画素）。離れ方は、範囲の中の輪郭の点から、相手の輪郭の（範囲の外も含めた）
-    いちばん近い点までの距離で、どちらの輪郭からも測って一緒にした値。"""
+    いちばん近い点までの距離で、どちらの輪郭からも測って一緒にした値。範囲の中に片方の輪郭しか無くても（足が長い、など）測る。"""
     from .multiview import overlap
     whole = _edge(render), _edge(sheet)
     edges = [edge[(edge[:, 1] >= rows[0]) & (edge[:, 1] < rows[1])] for edge in whole]
     points = np.concatenate(edges)
+    if not len(points) or not all(len(edge) for edge in whole):
+        raise ToolError("比べる範囲に輪郭がありません（rows と、2 つの絵の人物の画素を確かめてください）")
     far = np.concatenate([_gap(edges[0], whole[1]), _gap(edges[1], whole[0])]) / scale
     x, y = points.T
     outside = np.where(np.arange(len(points)) < len(edges[0]), ~sheet[y, x], render[y, x])      # 描いた絵の方が外へ出ているか

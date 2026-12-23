@@ -125,6 +125,18 @@ def test_the_lines_past_the_range_are_still_the_nearest_ones():
     assert got["distance"]["max_px"] == 4 and got["overlap"] == round(30 / 31, 4)  # 範囲の端で切れた線を、遠い所とまちがえない
 
 
+def test_a_range_with_only_one_of_the_figures():
+    """範囲の中に片方の人物しか無くても、はみ出しを、範囲の外にある相手の輪郭からの距離で測る。どちらも無ければ止まる。"""
+    sheet, render = np.zeros((60, 40), bool), np.zeros((60, 40), bool)
+    sheet[10:30, 5:35], render[10:40, 5:35] = True, True                          # 足もとが、描いた絵では 10 画素下
+    for (first, second), outer in (((sheet, render), "render"), ((render, sheet), "sheet")):
+        got = sheet_match.match(first, second, (32, 60), 1.0, (0, 0), 20.0)
+        assert got["overlap"] == 0 and got["distance"]["max_px"] == 10 and got["worst"][0]["outer"] == outer
+    for first, second, rows in ((sheet, render, (45, 60)), (np.zeros_like(sheet), render, (10, 40)), (sheet, np.zeros_like(sheet), (10, 40))):
+        with pytest.raises(ToolError, match="輪郭がありません"):
+            sheet_match.match(first, second, rows, 1.0, (0, 0), 20.0)
+
+
 def test_the_outside_is_never_a_hole():
     ring = np.ones((9, 9), bool)
     ring[2:4, 2:4], ring[6, 0:3], ring[0, 8] = False, False, False                # 中の穴 4 画素と、端につながるすき間 2 つ
