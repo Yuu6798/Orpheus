@@ -175,8 +175,10 @@ test("the fingerprint is the SHA-256 of the bytes", async () => {
 
 function stage() {
   const element = () => Object.assign(new EventTarget(), {value: "", textContent: "", max: "", step: ""});
-  const audio = Object.assign(element(), {currentTime: 0, ended: false, src: "", plays: 0,
-    play() { this.plays++; return Promise.resolve(); }, pause() {}});
+  const audio = Object.assign(element(), {currentTime: 0, ended: false, src: "", plays: 0, paused: true, late: [],
+    play() { this.plays++; this.paused = false; return new Promise((resolve, reject) => { this.refuse = reject; if (!this.slow) resolve(); }); },
+    // A browser sends the event later, and refuses the play request that had not started yet.
+    pause() { if (!this.paused) this.late.push(new Event("pause")); this.paused = true; this.refuse?.(new Error("interrupted")); }});
   return {audio, button: element(), slider: element()};
 }
 
@@ -207,6 +209,30 @@ test("the silent clock stops at the end of a cut, and sound takes over the clock
   parts.slider.value = "7.5";
   parts.slider.dispatchEvent(new Event("input"));
   assert.deepEqual(seen.at(-1), [7.5, false]);
+});
+
+test("starting another excerpt while sound plays is not undone by the late pause", async t => {
+  globalThis.requestAnimationFrame = () => 0;
+  globalThis.cancelAnimationFrame = () => {};
+  t.after(() => { delete globalThis.requestAnimationFrame; delete globalThis.cancelAnimationFrame; });
+  const parts = stage(), {audio} = parts;
+  const play = player({...parts, seconds: 10, tick() {}});
+  play.use("blob:x");
+  await play.play(1, 2);
+  await play.play(5, 6);
+  assert.equal(audio.late.length, 1);
+  audio.dispatchEvent(audio.late.pop());
+  assert.deepEqual([play.playing, play.now()], [true, 5]);
+  // The first request is still waiting when the second one replaces it.
+  audio.slow = true;
+  const first = play.play(3, 4);
+  audio.slow = false;
+  await Promise.all([first, play.play(7, 8)]);
+  assert.deepEqual([play.playing, play.now()], [true, 7]);
+  // A pause from outside, such as a media key, still stops the page.
+  audio.pause();
+  audio.dispatchEvent(audio.late.pop());
+  assert.equal(play.playing, false);
 });
 
 test("sound that cannot be decoded goes back to the silent clock and says so", t => {
