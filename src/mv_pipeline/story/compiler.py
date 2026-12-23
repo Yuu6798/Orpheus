@@ -67,7 +67,7 @@ def _direct(board, assets, fades):
         if not clip and "mouth" in brief.get("geometry", {}).get(shot["asset"], {}):
             # 口の座標（mouth-track.json）はカットのカメラだけを写す。ほかの動きで絵がずれると、口だけが置いていかれる。
             stage, moves = staging.steady(stage)
-            skipped.update({f"stage.camera.{name}": "mouth_track" for name in moves})
+            skipped.update({f"stage.{name}": "mouth_track" for name in moves})
             if "punch" in effect:
                 skipped["punch"] = "mouth_track"
         value = effect.get("transition")
