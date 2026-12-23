@@ -127,6 +127,11 @@ MV_COMMAND_OVERRIDES = {
     ("story", "check"): {"aliases": ["演出制限", "演出の制限を確認", "許可外のカメラと効果を確認"]},
     ("story", "plan"): {"aliases": ["配役と参照画像", "配役の固定", "演出の許可範囲", "参照画像の割当"]},
     ("story", "prepare"): {"aliases": ["台本から下書き", "台本から字幕配置見本", "story 初稿"]},
+    ("story", "harmony"): {"aliases": ["コード進行", "コード進行の推定", "転回形", "転調", "転調の候補", "セブンスコード", "楽曲構成の名前", "サビの推定"]},
+    ("story", "migrate"): {"aliases": ["台帳の形式を変換", "台帳の起動", "台帳を差分で保存"]},
+    ("story", "verify"): {"aliases": ["台帳の検証", "台帳の履歴を確認", "台帳の破損を調べる"]},
+    ("story", "branch"): {"aliases": ["台帳の分岐", "世界設定の別案"]},
+    ("story", "merge"): {"aliases": ["台帳の合流", "3方向マージ", "世界設定の衝突", "古い提案を最新版に合わせる"]},
     ("story", "compile"): {"aliases": ["絵コンテ変換", "絵コンテをタイムラインに変換", "振付の移植", "振付ジョブ", "story to fx"]},
     ("story", "refine"): {"aliases": ["同じ絵の連続静止", "絵コンテの見直し", "演出意図の反映", "歌詞と原画の対応"]},
     ("story", "kanji"): {"aliases": ["漢字変換", "漢字候補", "歌詞の表記揺れ", "同音異義語", "かな漢字変換", "誤変換の検出"]},
@@ -381,6 +386,11 @@ class _ModelOverride(TypedDict, total=False):
 
 MV_RUNTIME: dict[tuple[str, ...], _Runtime] = {
     ("story", "refine"): {"network": "never", "external_process": "never"},
+    ("story", "migrate"): {"network": "never", "external_process": "never"},
+    ("story", "verify"): {"network": "never", "external_process": "never"},
+    ("story", "branch"): {"network": "never", "external_process": "never"},
+    ("story", "merge"): {"network": "never", "external_process": "never"},
+    ("story", "harmony"): {"network": "never", "external_process": "never"},
     ("story", "kanji"): {"network": "never", "external_process": "never",
                          "network_note": "拡張候補を使う場合だけ japanese extra を事前に導入。原稿と辞書は端末で照合する"},
     ("story", "apply-kanji"): {"network": "never", "external_process": "never"},
@@ -623,7 +633,7 @@ def _mv_extras(path: tuple[str, ...]) -> list[str]:
         return ["fx"]
     if path == ("story", "prepare"):
         return ["analysis", "fx"]
-    if path == ("story", "analyze"):
+    if path in (("story", "analyze"), ("story", "harmony")):
         return ["analysis"]
     if path == ("workflow", "prepare"):
         return ["fx"]

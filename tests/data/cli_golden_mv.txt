@@ -3282,17 +3282,22 @@ options:
 {"options": ["--json"], "dest": "json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv story
-usage: mv story [-h] {propose,review,history,diff,restore,export,analyze,plan,prepare,refine,compare,replan,revise,check,kanji,apply-kanji,compile,draft,evidence,record} ...
+usage: mv story [-h] {propose,review,migrate,verify,branch,merge,history,diff,restore,export,analyze,harmony,plan,prepare,refine,compare,replan,revise,check,kanji,apply-kanji,compile,draft,evidence,record} ...
 
 positional arguments:
-  {propose,review,history,diff,restore,export,analyze,plan,prepare,refine,compare,replan,revise,check,kanji,apply-kanji,compile,draft,evidence,record}
+  {propose,review,migrate,verify,branch,merge,history,diff,restore,export,analyze,harmony,plan,prepare,refine,compare,replan,revise,check,kanji,apply-kanji,compile,draft,evidence,record}
     propose             原典・時代・人物・制作資産の変更を台帳に提案する
     review              世界設定の提案を採用または棄却する
+    migrate             台帳を差分・控え点の形式 2 で新しいフォルダーへ書き直す（元は変えない）
+    verify              台帳の履歴の鎖・世界設定の指紋・控え点・保管素材を全件確かめる
+    branch              形式 2 の台帳の採用版から分岐を作る。名前を省くと一覧
+    merge               分岐か古い提案の変更を最新の版へ 3 方向で合わせ、新しい提案にする
     history             世界の版・提案・棄却・復元・作品での使用履歴を一覧する
     diff                世界設定と素材の変更を比較する
     restore             過去の世界設定と制作資産を新しい版として復元する
     export              世界設定を JSON と素材に書き出す
     analyze             PCM WAV の拍・音量・立ち上がりを解析し再利用可能な記録を作る
+    harmony             解析記録に 7 度・転回形・転調・区間名の候補を別ファイルで添える（推定）
     plan                楽曲解析と演出意図から絵コンテ・自動カット割り・カメラとFX候補を作る
     prepare             音源と台本から絵コンテ・素材・字幕配置見本をまとめて作り、要点を返す
     refine              絵コンテの歌詞と演出の対応、同じ絵の連続静止を見直す
@@ -3311,9 +3316,9 @@ options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "story_action", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["propose", "review", "history", "diff", "restore", "export", "analyze", "plan", "prepare", "refine", "compare", "replan", "revise", "check", "kanji", "apply-kanji", "compile", "draft", "evidence", "record"], "required": true, "metavar": null}
+{"options": [], "dest": "story_action", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["propose", "review", "migrate", "verify", "branch", "merge", "history", "diff", "restore", "export", "analyze", "harmony", "plan", "prepare", "refine", "compare", "replan", "revise", "check", "kanji", "apply-kanji", "compile", "draft", "evidence", "record"], "required": true, "metavar": null}
 ==== mv story propose
-usage: mv story propose [-h] --note NOTE ledger world
+usage: mv story propose [-h] --note NOTE [--measure-clips] [--branch BRANCH] [--ledger-format {1,2}] ledger world
 
 原典・時代・人物・制作資産の変更を台帳に提案する
 
@@ -3322,13 +3327,20 @@ positional arguments:
   world
 
 options:
-  -h, --help   show this help message and exit
-  --note NOTE  変更・判断の理由と出典
+  -h, --help            show this help message and exit
+  --note NOTE           変更・判断の理由と出典
+  --measure-clips       動画クリップを全編復号し、カットに使える fps・コマ数・寸法を台帳に記録する
+  --branch BRANCH       提案先の分岐（形式 2 の台帳。既定 main）
+  --ledger-format {1,2}
+                        台帳を新しく作るときの形式（既定 1。2 は差分・控え点・分岐）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "ledger", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": [], "dest": "world", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--note"], "dest": "note", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": ["--measure-clips"], "dest": "measure_clips", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--branch"], "dest": "branch", "action": "_StoreAction", "nargs": null, "const": null, "default": "main", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--ledger-format"], "dest": "ledger_format", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": [1, 2], "required": false, "metavar": null}
 ==== mv story review
 usage: mv story review [-h] --note NOTE ledger proposal {accept,reject}
 
@@ -3348,6 +3360,78 @@ options:
 {"options": ["--note"], "dest": "note", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
 {"options": [], "dest": "proposal", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": true, "metavar": null}
 {"options": [], "dest": "decision", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["accept", "reject"], "required": true, "metavar": null}
+==== mv story migrate
+usage: mv story migrate [-h] ledger out
+
+台帳を差分・控え点の形式 2 で新しいフォルダーへ書き直す（元は変えない）
+
+positional arguments:
+  ledger
+  out
+
+options:
+  -h, --help  show this help message and exit
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "ledger", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+==== mv story verify
+usage: mv story verify [-h] ledger
+
+台帳の履歴の鎖・世界設定の指紋・控え点・保管素材を全件確かめる
+
+positional arguments:
+  ledger
+
+options:
+  -h, --help  show this help message and exit
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "ledger", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+==== mv story branch
+usage: mv story branch [-h] [--revision REVISION] [--note NOTE] ledger [name]
+
+形式 2 の台帳の採用版から分岐を作る。名前を省くと一覧
+
+positional arguments:
+  ledger
+  name
+
+options:
+  -h, --help           show this help message and exit
+  --revision REVISION  分岐元の採用版（省略時は main の最新）
+  --note NOTE          分岐の理由（作るときは必須）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "ledger", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "name", "action": "_StoreAction", "nargs": "?", "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--revision"], "dest": "revision", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--note"], "dest": "note", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv story merge
+usage: mv story merge [-h] --note NOTE (--branch BRANCH | --proposal PROPOSAL) [--into INTO] [--choices CHOICES] [--out OUT] ledger
+
+分岐か古い提案の変更を最新の版へ 3 方向で合わせ、新しい提案にする
+
+positional arguments:
+  ledger
+
+options:
+  -h, --help           show this help message and exit
+  --note NOTE          変更・判断の理由と出典
+  --branch BRANCH      取り込む分岐
+  --proposal PROPOSAL  採用版が進んだ後の未決の提案
+  --into INTO          合わせる先の分岐（既定 main）
+  --choices CHOICES    衝突した欄ごとに ours / theirs / value を書いた JSON
+  --out OUT            衝突の一覧と選択欄を書く新しい JSON
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "ledger", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--note"], "dest": "note", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
+{"options": ["--branch"], "dest": "branch", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--proposal"], "dest": "proposal", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--into"], "dest": "into", "action": "_StoreAction", "nargs": null, "const": null, "default": "main", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--choices"], "dest": "choices", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 ==== mv story history
 usage: mv story history [-h] ledger
 
@@ -3381,7 +3465,7 @@ options:
 {"options": ["--proposal"], "dest": "proposal", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--revision"], "dest": "revision", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv story restore
-usage: mv story restore [-h] --note NOTE ledger revision
+usage: mv story restore [-h] --note NOTE [--branch BRANCH] ledger revision
 
 過去の世界設定と制作資産を新しい版として復元する
 
@@ -3390,13 +3474,15 @@ positional arguments:
   revision
 
 options:
-  -h, --help   show this help message and exit
-  --note NOTE  変更・判断の理由と出典
+  -h, --help       show this help message and exit
+  --note NOTE      変更・判断の理由と出典
+  --branch BRANCH  復元先の分岐（形式 2 の台帳。既定 main）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "ledger", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--note"], "dest": "note", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": true, "metavar": null}
 {"options": [], "dest": "revision", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": true, "metavar": null}
+{"options": ["--branch"], "dest": "branch", "action": "_StoreAction", "nargs": null, "const": null, "default": "main", "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv story export
 usage: mv story export [-h] [--revision REVISION] ledger out
 
@@ -3441,6 +3527,27 @@ options:
 {"options": ["--bpm-max"], "dest": "bpm_max", "action": "_StoreAction", "nargs": null, "const": null, "default": 180, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--structure"], "dest": "structure", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--passages"], "dest": "passages", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv story harmony
+usage: mv story harmony [-h] [--lyrics LYRICS] [--labels LABELS] audio analysis out
+
+解析記録に 7 度・転回形・転調・区間名の候補を別ファイルで添える（推定）
+
+positional arguments:
+  audio
+  analysis
+  out
+
+options:
+  -h, --help       show this help message and exit
+  --lyrics LYRICS  時刻付き歌詞 JSON。歌の有無と section の名前を使う
+  --labels LABELS  人が決めた区間名の JSON。推定と歌詞の section より優先する
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "audio", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "analysis", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--lyrics"], "dest": "lyrics", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--labels"], "dest": "labels", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 ==== mv story plan
 usage: mv story plan [-h] [--revision REVISION] [--keep KEEP] [--refine {intent,continuity,both}] [--hints HINTS] [--profile {balanced,linger,pulse}] [--timing TIMING] [--gain GAIN] ledger brief analysis out
 
@@ -3670,7 +3777,7 @@ options:
 {"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--window"], "dest": "window", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": ["START", "END"]}
 ==== mv story kanji
-usage: mv story kanji [-h] [--dictionary DICTIONARY] [--protect PROTECT] [--reference REFERENCE] [--font FONT] [--extended] input out
+usage: mv story kanji [-h] [--dictionary DICTIONARY] [--protect PROTECT] [--reference REFERENCE] [--font FONT] [--extended] [--user-dictionary USER_DICTIONARY] [--max-span MAX_SPAN] [--record-versions] input out
 
 歌詞のかな・同音語・表記揺れを調べ、原文を残して漢字候補を提案する
 
@@ -3687,6 +3794,10 @@ options:
                         別原稿を行 ID またはテキストの行順で照合
   --font FONT           元の歌詞と候補の字形を調べる書体（反復可）
   --extended            日本語辞書で活用と読みの候補を追加（japanese extra）
+  --user-dictionary USER_DICTIONARY
+                        自分の辞書（反復可）。IPADIC 形式の 13 列 CSV、表記,品詞,よみ の CSV、よみ<TAB>表記[<TAB>品詞] の TSV
+  --max-span MAX_SPAN   1 語として探す文字数（12〜60。省略時は 12 か、自分の辞書の最長のよみ）
+  --record-versions     使った辞書の版を記録に残す
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "input", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -3696,6 +3807,9 @@ options:
 {"options": ["--reference"], "dest": "reference", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--font"], "dest": "font", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--extended"], "dest": "extended", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--user-dictionary"], "dest": "user_dictionary", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--max-span"], "dest": "max_span", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--record-versions"], "dest": "record_versions", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv story apply-kanji
 usage: mv story apply-kanji [-h] [--sync-quotes] input report choices out
 
@@ -3718,7 +3832,7 @@ options:
 {"options": [], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--sync-quotes"], "dest": "sync_quotes", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv story compile
-usage: mv story compile [-h] [--font FONT] [--grid GRID] [--hits HITS] [--dance] [--dance-target DANCE_TARGET] [--provisional] [--xfade-frames XFADE_FRAMES] [--accent-pulse ACCENT_PULSE] [--render-seed RENDER_SEED] [--auto-place] [--caption-rescue {fit,panel,fit-panel}] [--min-contrast MIN_CONTRAST] [--panel-section | --panel-gap-s SECONDS] ledger board audio out
+usage: mv story compile [-h] [--font FONT] [--grid GRID] [--hits HITS] [--dance] [--dance-target DANCE_TARGET] [--provisional] [--xfade-frames XFADE_FRAMES] [--accent-pulse ACCENT_PULSE] [--fx-version VERSION] [--crf CRF] [--render-seed RENDER_SEED] [--auto-place] [--caption-rescue {fit,panel,fit-panel}] [--min-contrast MIN_CONTRAST] [--panel-section | --panel-gap-s SECONDS] ledger board audio out
 
 検査済み絵コンテを fx timeline・歌詞下書き・振付ジョブに変換する
 
@@ -3741,6 +3855,8 @@ options:
                         固定区間を除くつなぎの重なり（既定 0）
   --accent-pulse ACCENT_PULSE
                         accent の拍に加える FX の寄り（0超〜0.2。hits 指定時は強打の近傍だけ）
+  --fx-version VERSION  書き出す fx-shot の版（既定 0.3。auto はショットごとに書ける最も古い版）
+  --crf CRF             timeline と各ショットの既定の crf（0〜51。既定 18）
   --render-seed RENDER_SEED
                         描画用の基準シード。構成と配役には影響しない
   --auto-place          保護枠・前景アルファと背景のコントラストから未指定行の字幕位置を下書きする
@@ -3765,6 +3881,8 @@ options:
 {"options": ["--provisional"], "dest": "provisional", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--xfade-frames"], "dest": "xfade_frames", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--accent-pulse"], "dest": "accent_pulse", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--fx-version"], "dest": "fx_version", "action": "_StoreAction", "nargs": null, "const": null, "default": "0.3", "type": null, "choices": null, "required": false, "metavar": "VERSION"}
+{"options": ["--crf"], "dest": "crf", "action": "_StoreAction", "nargs": null, "const": null, "default": 18, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--render-seed"], "dest": "render_seed", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--auto-place"], "dest": "auto_place", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--caption-rescue"], "dest": "caption_rescue", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["fit", "panel", "fit-panel"], "required": false, "metavar": null}

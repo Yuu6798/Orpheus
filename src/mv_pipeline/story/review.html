@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Orpheus ｜ 絵コンテ</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f4ef;color:#182f3d;font:15px/1.65 "Yu Gothic UI","Noto Sans JP",sans-serif;font-variant-numeric:tabular-nums}
@@ -30,6 +30,11 @@ article.edited{border-color:#b97b21}.fields label{min-width:0}.fields input:inva
 #memo{width:min(28vw,380px)}#memoInfo{font-size:14px;padding:10px 14px;background:#f2e5cc;overflow-wrap:anywhere}
 #total{display:flex;flex-wrap:wrap;column-gap:1.1em}#total span{white-space:nowrap}
 @media(max-width:680px){#tools{gap:7px}#save{margin:0}#tools>select{width:100%}#timeline{height:40px}#timeline button{font-size:11px}input,select{font-size:16px}#pin{font-size:11px;letter-spacing:.05em}#total{font-size:13px}}
+#play{display:grid;grid-template-columns:minmax(180px,300px) 1fr;gap:16px;margin:14px 0;padding:12px;background:#e3ece9;border-top:0;border-radius:8px}
+#screen{background:#142733;border-radius:5px;aspect-ratio:16/9;overflow:hidden;display:grid;place-items:center;color:#fff;font-size:13px}#screen video{width:100%;height:100%;object-fit:contain}
+#play .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#seek{flex:1 1 220px;padding:0}#toggle{min-width:72px}#now{font-weight:600;margin-top:8px}
+article.now{box-shadow:0 0 0 3px #2b8a80}#timeline button.now{outline:3px solid #f3c76f;outline-offset:-3px}
+@media(max-width:680px){#play{grid-template-columns:1fr}}
 #retakes{margin:12px 0;padding:14px;background:#f6f2e8;border-left:3px solid #9d7930;border-radius:4px;overflow-wrap:anywhere}
 #retakes summary{cursor:pointer;font-weight:700;font-size:15px}#retakes p{margin:.55em 0;font-size:14px}
 #retakes a{color:#245268}#retakes details{margin-top:10px}#retakes .sub{margin-top:12px}
@@ -42,11 +47,18 @@ article.edited{border-color:#b97b21}.fields label{min-width:0}.fields input:inva
 <select id="scene" aria-label="パネルを選ぶ"><option value="">全パネル</option></select>
 <select id="filter" aria-label="表示を絞る"><option value="">全ショット</option><option value="error">矛盾</option><option value="unknown">未確認</option><option value="accepted">採用</option><option value="edited">変更中</option></select>
 <select id="memo" hidden aria-label="演出メモから探す"><option value="">演出メモから探す</option></select>
+<button id="undo" disabled title="Ctrl+Z">取り消す</button><button id="redo" disabled title="Ctrl+Y">やり直す</button><button id="clear" disabled>すべて原案に戻す</button>
 <button id="save" disabled>変更案を保存</button></div>
 <div id="timeline" aria-label="パネルの長さ"></div>
-<p id="help">番号で場面を選べます。画像は原画の縮小見本です。照合は原案の登録情報に基づきます。人物の見た目や演技は目視で確認してください。変更案を edits.json に保存し、mv story revise で新しい版に反映して再検査します。採用にはテイク名が必要です。</p>
+<section id="play" aria-label="再生"><div id="screen"></div><div>
+<div class="row"><button id="toggle">再生</button><input id="seek" type="range" min="0" value="0" aria-label="再生位置"><span id="clock"></span></div>
+<div id="now"></div><div id="sung" class="lyric"></div><div id="moved" class="pending" hidden>画像を変えたカットがあるため、動画の使う範囲は反映後に変わることがあります。</div>
+<div class="row"><label>原音と動画を開く<input id="media" type="file" accept="audio/*,video/*" multiple></label><button id="follow" aria-pressed="false">カットの一覧も動かす</button></div>
+<div id="heard" class="sub" role="status">原音を開くまでは無音で進みます。ファイルはこのページの中だけで使い、送信も保存もしません。</div>
+</div><audio id="audio" hidden></audio></section>
+<p id="help">番号で場面を選べます。画像は原画の縮小見本です。照合は原案の登録情報に基づきます。人物の見た目や演技は目視で確認してください。編集の状態だけがこのブラウザに自動で残ります。再生は切り替わる時刻の確認用で、カメラの動きと FX は付きません。変更案を edits.json に保存し、mv story revise で新しい版に反映して再検査します。採用にはテイク名が必要です。</p>
 <details id="retakes" hidden><summary></summary></details>
-<div id="notice" role="status" class="bad"></div>
+<div id="kept" role="status" class="sub"></div><div id="notice" role="status" class="bad"></div>
 <div id="memoInfo" hidden></div>
 <p id="warnings" class="bad"></p><div id="empty" hidden>この条件に合うショットはありません。</div>
 <div id="board"></div>
@@ -54,6 +66,7 @@ article.edited{border-color:#b97b21}.fields label{min-width:0}.fields input:inva
 <script type="application/json" id="payload">__STORY_DATA__</script>
 <script>
 'use strict';
+/* PAGE_TOOLS */
 const $=id=>document.getElementById(id),data=JSON.parse($('payload').textContent);
 const {brief,pin,fps,frames,report}=data;
 const changes=new Map(),cards=[],groups=[];
@@ -130,7 +143,7 @@ function card(root,x,panel){
  const a=add(root,'article'),fig=add(a,'figure'),box=add(a,'div'),top=add(box,'div','','clock');
  a.id=x.id;
  const flags=findings.get(x.id)||[];
- cards.push({node:a,x,flags});
+ const entry={node:a,x,flags};cards.push(entry);
  add(top,'span',stamp(x.start)+' - '+stamp(x.end)+' 秒');
  add(top,'span',status[x.status]+' ・ '+x.id);
  add(box,'div','f'+x.start+' - '+(x.end-1)+'　／　'+({panel:'場面開始',fixed:'固定時刻',music:'楽曲から提案'}[x.basis]),'sub');
@@ -162,7 +175,7 @@ function card(root,x,panel){
  const pool=cast&&(cast.fixed||['fixed','section'].includes(cast.mode)?[cast.expected]:panel.assets);
  const img=choice('画像',[['','未選択'],...data.assets.map(v=>[v.id,v.id+'　'+v.source])],x.asset,pool);
  const move=choice('カメラ',data.moves.map(k=>[k,moves[k]]),x.move,policy?.allowed?.moves);
- const fx=choice('FX 候補',data.effects.map(k=>[k,effects[k]]),x.fx,policy?.allowed?.fx);
+ const fx=choice('FX 候補',data.effects.map(k=>[k,Object.hasOwn(effects,k)?effects[k]:k]),x.fx,policy?.allowed?.fx);
  const state=choice('採用状態',Object.entries(status),x.status);
  const take=add(add(form,'label','テイク'),'input');take.value=x.take||'';
  const view=add(box,'details');
@@ -180,13 +193,14 @@ function card(root,x,panel){
   add(notes,'summary','演出メモ　'+related.length+' 件・要目視');
   for(const m of related)add(notes,'p','f'+m.start+(m.end?' - '+(m.end-1):'')+'　'+m.text+'\n'+m.source);
  }
- const foot=add(box,'footer'),change=add(foot,'span'),reset=add(foot,'button','元に戻す');
+ const foot=add(box,'footer'),change=add(foot,'span'),listen=add(foot,'button','再生'),reset=add(foot,'button','元に戻す');
+ listen.setAttribute('aria-label',x.id+' を再生');listen.onclick=()=>sound.play(x.start/fps,(x.end-.5)/fps);
  function showImage(){
    const src=pictures.get(img.value)?.thumbnail;fig.replaceChildren();
    if(src){const item=add(fig,'img');item.src=src;item.alt=img.value}
    else fig.textContent='画像未選択・参照不可';
  }
- function update(){
+ function update(group=null){
    const values={asset:img.value||null,status:state.value,take:take.value.trim()||null,move:move.value,fx:fx.value};
    const patch={id:x.id};for(const [k,v] of Object.entries(values))if(v!==x[k])patch[k]=v;
    const edited=Object.keys(patch).length>1;
@@ -197,14 +211,26 @@ function card(root,x,panel){
    $('notice').textContent=incomplete.length?'採用するショットにテイク名を指定してください　'+incomplete.map(e=>e.closest('article').id).join('、'):'';
    $('save').disabled=!changes.size||!!incomplete.length;$('save').textContent='変更案を保存（'+changes.size+'件）';
    if($('filter').value==='edited')filter();
+   if(current===x.id&&group===null)screen(x);
+   edits?.record(snapshot(),group);
  }
+ function put(v){img.value=v.asset||'';state.value=v.status;take.value=v.take||'';move.value=v.move;fx.value=v.fx;showImage();update()}
+ // Used by undo and by restored edits. Values that this page cannot offer are refused.
+ entry.put=patch=>{
+   const v={...x,...patch},known=(list,value)=>[...list.options].some(o=>o.value===value&&(!o.disabled||value===(x[list===move?'move':'fx'])));
+   if(![...img.options].some(o=>o.value===(v.asset||'')&&(!o.disabled||v.asset===x.asset))||!known(move,v.move)||!known(fx,v.fx)||!Object.hasOwn(status,v.status)||typeof (v.take??'')!=='string')throw new Error(x.id);
+   put(v);
+ };
  img.onchange=()=>{take.value='';state.value=img.value?'proposed':'unselected';showImage();update()};
  move.onchange=fx.onchange=()=>{if(img.value)state.value='proposed';update()};
  state.onchange=()=>{if(state.value==='unselected'){img.value='';take.value='';showImage()}else if(!img.value)state.value='unselected';update()};
- take.oninput=()=>{if(x.status==='accepted'&&take.value.trim()!==x.take)state.value='proposed';update()};
- reset.onclick=()=>{img.value=x.asset||'';state.value=x.status;take.value=x.take||'';move.value=x.move;fx.value=x.fx;showImage();update()};
+ take.oninput=()=>{if(x.status==='accepted'&&take.value.trim()!==x.take)state.value='proposed';update('take:'+x.id)};
+ reset.onclick=()=>put(x);
  showImage();
 }
+let edits=null;
+const byId=new Map();
+const snapshot=()=>cards.map(c=>changes.get(c.x.id)).filter(Boolean);
 for(const [i,p] of brief.panels.entries()){
  const span=data.panels[i],title=(i+1)+'　'+p.id+'　'+p.intent.split('\n')[0].slice(0,32);
  $('scene').add(new Option(title,p.id));
@@ -218,10 +244,83 @@ for(const [i,p] of brief.panels.entries()){
  if(p.expect)add(det,'p',JSON.stringify(p.expect));
  const g=add(el,'div','','group');for(const x of data.shots)if(x.panel===p.id)card(g,x,p);
 }
+for(const c of cards)byId.set(c.x.id,c);
+// Shown while playing: the picture chosen now, not only the original plan.
+const files=new Map();let current=null,film=null,follow=false;
+function screen(shot){
+ const box=$('screen'),asset=shot?(changes.get(shot.id)?.asset??(changes.has(shot.id)&&'asset' in changes.get(shot.id)?null:shot.asset)):null;
+ const item=pictures.get(asset),range=data.clips?.[shot?.id];
+ film=null;box.replaceChildren();
+ if(item?.media&&files.has(asset)){
+  film=add(box,'video');film.muted=true;film.playsInline=true;film.src=files.get(asset);
+  film.onerror=()=>{if(film?.src===files.get(asset)){files.delete(asset);$('heard').textContent=asset+'　この動画をこのブラウザでは再生できません。見本の画像を出します';screen(shot)}};
+  const own={start:0,end:item.media.frames,speed:1,fit:'hold',...(brief.clips||{})[asset]};
+  film.range=range?.asset===asset?range:{mode:'video',...own,step:own.speed*item.media.fps/fps,source_fps:item.media.fps};
+  film.total=item.media.frames;
+ }else if(item?.thumbnail){const p=add(box,'img');p.src=item.thumbnail;p.alt=asset}
+ else box.textContent=shot?'画像未選択':'';
+}
+function tick(t,playing){
+ const frame=Math.min(frames-1,Math.floor(t*fps+1e-6)),shot=at(data.shots,frame);
+ $('clock').textContent=t.toFixed(3)+' 秒　f'+frame;
+ if(shot?.id!==current){
+  byId.get(current)?.node.classList.remove('now');
+  current=shot?.id;const node=byId.get(current)?.node;node?.classList.add('now');
+  if(follow&&playing)node?.scrollIntoView({block:'center',behavior:'smooth'});
+  const panel=data.panels.findIndex(p=>p.start<=frame&&frame<p.end);
+  for(const [i,b] of [...$('timeline').children].entries())b.classList.toggle('now',i===panel);
+  $('now').textContent=(brief.panels[panel]?.id??'')+'　'+(shot?.id??'')+'　f'+shot?.start+' - '+(shot?.end-1);
+  screen(shot);
+ }
+  $('moved').hidden=!(film&&[...changes.values()].some(c=>'asset' in c));
+ $('sung').textContent=(brief.lyrics||[]).filter(l=>l.start_s<=t&&t<l.end_s).map(l=>l.text).join('　');
+ if(film&&shot){
+  const goal=clipTime(film.range,frame-shot.start,film.total);
+  if(!playing||clipHeld(film.range,frame-shot.start)){film.pause();if(Math.abs(film.currentTime-goal)>.001)film.currentTime=goal}
+  else{
+   film.playbackRate=Math.min(16,Math.max(.0625,film.range.step*fps/film.range.source_fps));
+   if(film.paused&&!film.ended)film.play().catch(()=>{});
+   if(Math.abs(film.currentTime-goal)>.12)film.currentTime=goal;
+  }
+ }
+}
+const sound=player({audio:$('audio'),button:$('toggle'),slider:$('seek'),seconds:frames/fps,tick,failed(){$('heard').textContent='原音と一致しましたが、このブラウザでは再生できません。無音で進みます。'}});
+$('follow').onclick=()=>{follow=!follow;$('follow').setAttribute('aria-pressed',String(follow))};
+$('media').onchange=async()=>{
+ const notes=[],picked=[...$('media').files];
+ for(const file of picked){
+  $('heard').textContent=file.name+' を照合しています';
+  const mark=await fingerprint(file),clips=mark?data.assets.filter(a=>a.media&&a.sha256===mark):[];
+  if(mark===data.audio_sha256){sound.use(URL.createObjectURL(file));notes.push(file.name+'　原音と一致')}
+  else if(clips.length){for(const clip of clips){if(files.has(clip.id))URL.revokeObjectURL(files.get(clip.id));files.set(clip.id,URL.createObjectURL(file))}notes.push(file.name+'　'+clips.map(c=>c.id).join('・')+' と一致')}
+  else notes.push(file.name+(mark?'　この絵コンテの原音にも動画にも一致しないため使いません':'　このブラウザでは照合できないため使いません'));
+ }
+ if(notes.length)$('heard').textContent=notes.join('　／　');
+ $('media').value='';screen(at(data.shots,Math.min(frames-1,Math.floor(sound.now()*fps+1e-6))));tick(sound.now(),sound.playing);
+};
+edits=editing({kind:'story-review',input:data.digest,initial:[],empty:v=>!v.length,
+ adopt(state){
+  if(!Array.isArray(state)||state.some(p=>!byId.has(p?.id)))throw new Error('state');
+  const next=new Map(state.map(p=>[p.id,p])),keep=edits;let first=null;edits=null;
+  try{
+   for(const c of cards){
+    const patch=next.get(c.x.id);
+    if(JSON.stringify(patch)===JSON.stringify(changes.get(c.x.id)))continue;
+    c.put(patch??{});first??=c.node;
+   }
+  }finally{edits=keep}
+  filter();screen(at(data.shots,Math.min(frames-1,Math.floor(sound.now()*fps+1e-6))));
+  if(first&&keep&&!first.hidden)first.scrollIntoView({block:'nearest'});
+ },
+ changed(steps){$('undo').disabled=!steps.canUndo;$('redo').disabled=!steps.canRedo;$('clear').disabled=!changes.size},
+ notice(message,bad){$('kept').textContent=message;$('kept').className=bad?'bad':'sub'}});
+$('undo').onclick=edits.undo;$('redo').onclick=edits.redo;
+$('clear').onclick=()=>{const keep=edits;edits=null;for(const c of cards)if(changes.has(c.x.id))c.put({});edits=keep;edits.record([])};
 $('memo').onchange=()=>{$('scene').value='';$('filter').value='';filter()};
 $('scene').onchange=()=>{$('memo').value='';filter()};
 $('filter').onchange=filter;
 filter();
+edits.restore();
 $('save').onclick=()=>{
  const edits={base:data.digest,changes:[...changes.values()]};
  const link=document.createElement('a');link.download='edits.json';

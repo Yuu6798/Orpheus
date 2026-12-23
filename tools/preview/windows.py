@@ -43,6 +43,7 @@ PAGES = {
     "mv_pipeline/cue_editor.mjs",
     "mv_pipeline/story/review.html",
     "mv_pipeline/story/kanji.html",
+    "mv_pipeline/story/page.mjs",
 }
 RESOURCES = "orpheus_catalog/_resources/"
 
