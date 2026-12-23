@@ -40,40 +40,51 @@ def test_the_operation_rejects_bad_settings(over, message):
         _lit_settings({"over": over})
 
 
-def turned(degrees):
-    """上向きの軸で回す行列。"""
-    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
-    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+def placed(degrees, place=(0, 0, 0), linear=None):
+    """上向きの軸で回し、place に置く 4 × 4 の行列。linear は、先に掛ける 3 × 3 の行列（省くと、Z 軸を -Y へ向ける回転）。"""
+    c, s, out = math.cos(math.radians(degrees)), math.sin(math.radians(degrees)), np.eye(4)
+    out[:3, :3] = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]]) @ (np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]]) if linear is None else linear)
+    out[:3, 3] = place
+    return out
 
 
-BACK_TO_FRONT = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]])                             # Z 軸を -Y へ向ける
+UNEVEN = placed(25, (0.3, -0.1, 0.2), np.diag([0.5, 2.0, 0.25]) @ placed(40)[:3, :3])      # 軸ごとに倍率が違い、向きも傾いた物体
 
 
-def pushed(camera, orthographic, head=0.0, attribute=None, drawn=1.0, point=(0.1, 0.0, 1.4)):
-    """写しの頂点 point を寄せる量と、濃さ。camera は (位置, 上向きの軸の角度)、head は頭の角度。"""
+def pushed(camera, orthographic, head=0.0, attribute=None, drawn=1.0, point=(0.1, 0.0, 1.4), own=None):
+    """世界の点 point にある写しの頂点を寄せる量（世界の座標）と、濃さ。camera は (位置, 上向きの軸の角度)、head は頭の角度、own は写しの行列。"""
+    own = np.eye(4) if own is None else own
     tree = over_look.push_group(fake_bpy(), "over", {"turn_deg": [37, 60], "attribute": attribute}, M(name="mark"), 0.03)
     place, azimuth = camera
-    given = {("GeometryNodeObjectInfo", "Location"): np.array(place), ("GeometryNodeInputPosition", "Position"): np.array(point),
-             ("GeometryNodeObjectInfo", "Rotation"): lambda node: turned(azimuth if node.inputs["Object"].links else head) @ BACK_TO_FRONT,
+    known = {"GeometryNodeInputActiveCamera": placed(azimuth, place), "GeometryNodeSelfObject": own, None: placed(head)}      # つながっていなければ目印
+
+    def matrix(node):
+        links = node.inputs["Object"].links
+        return known[links[0].from_node.bl_idname if links else None]
+    given = {("GeometryNodeObjectInfo", "Transform"): matrix, ("GeometryNodeObjectInfo", "Location"): lambda node: matrix(node)[:3, 3],
+             ("GeometryNodeInputPosition", "Position"): (np.linalg.inv(own) @ np.append(point, 1))[:3],
              ("GeometryNodeCameraInfo", "Is Orthographic"): orthographic, ("GeometryNodeInputNamedAttribute", "Attribute"): drawn}
     move = next(n for n in tree.nodes if n.bl_idname == "GeometryNodeSetPosition")
     store, _ = feeding(tree, move, "Geometry")
     assert store.inputs["Name"].default_value == over_look.OVER_MARK
-    return solve(feeding(tree, move, "Offset")[1], given), solve(feeding(tree, store, "Value")[1], given)
+    return own[:3, :3] @ solve(feeding(tree, move, "Offset")[1], given), solve(feeding(tree, store, "Value")[1], given)
 
 
-def test_the_copy_slides_along_the_line_of_sight():
+@pytest.mark.parametrize("own", [None, UNEVEN], ids=["plain", "uneven"])
+def test_the_copy_slides_along_the_line_of_sight(own):
+    """倍率が軸ごとに違う物体でも、世界の長さで 3 cm、見ている線の上を動く。"""
     eye, point = np.array([0.4, -2.0, 1.5]), np.array([0.1, 0.0, 1.4])
-    offset, _ = pushed((eye, 0), orthographic=False)
+    offset, _ = pushed((eye, 0), orthographic=False, own=own)
     assert offset == pytest.approx(0.03 * (eye - point) / np.linalg.norm(eye - point))   # 透視: 頂点とカメラを結ぶ線の上
-    offset, _ = pushed((eye, 30), orthographic=True)
+    offset, _ = pushed((eye, 30), orthographic=True, own=own)
     assert offset == pytest.approx([0.03 * math.sin(math.radians(30)), -0.03 * math.cos(math.radians(30)), 0])
 
 
-def test_the_copy_fades_when_seen_from_the_side_of_the_head():
+@pytest.mark.parametrize("own", [None, UNEVEN], ids=["plain", "uneven"])
+def test_the_copy_fades_when_seen_from_the_side_of_the_head(own):
     far = [0, -5, 1.4]
     def strength(azimuth, head=0.0, **more):
-        return pushed((far, azimuth), orthographic=True, head=head, **more)[1]
+        return pushed((far, azimuth), orthographic=True, head=head, own=own, **more)[1]
     assert [strength(a) for a in (0, 37, -37, 60, 90, 180)] == pytest.approx([1, 1, 1, 0, 0, 0])
     assert 0 < strength(55) < strength(45) < 1
     assert strength(70, head=70) == pytest.approx(1) and strength(0, head=70) == pytest.approx(0)       # 頭と一緒に回る
@@ -116,7 +127,7 @@ def test_a_boned_mesh_needs_the_head_bone_and_the_attribute_must_exist():
 
 
 # 合成の場面（1 画素 = 1 cm）: 眉の板と、その手前 1 cm の髪の板（眉の下半分を隠す）、手前 6 cm の髪の板（右の端を隠す）。
-# どれも頭の骨で動く。アーマチュアは、横に 90 度回して半分の大きさにした物（頂点は倍の座標）。眉の濃さは、左半分が 0、右半分が 1
+# どれも頭の骨で動く。アーマチュアは、横に 90 度回して、横と奥を半分・縦を 5 倍にした物。眉の濃さは、左半分が 0、右半分が 1
 SCENE = r'''
 import math, sys
 import bpy
@@ -126,13 +137,13 @@ for ob in list(bpy.data.objects):
     bpy.data.objects.remove(ob, do_unlink=True)
 rig = bpy.data.objects.new("Rig", bpy.data.armatures.new("Rig"))
 bpy.context.scene.collection.objects.link(rig)
-rig.matrix_world = Matrix.Translation((0.3, 0.2, 0)) @ Matrix.Rotation(math.radians(90), 4, "Z") @ Matrix.Scale(0.5, 4)
+rig.matrix_world = Matrix.Translation((0.3, 0.2, 0)) @ Matrix.Rotation(math.radians(90), 4, "Z") @ Matrix.Diagonal((0.5, 0.5, 5.0, 1.0))
 bpy.context.view_layer.objects.active = rig
 bpy.context.view_layer.update()
 to_rig = rig.matrix_world.inverted()
 bpy.ops.object.mode_set(mode="EDIT")
 bone = rig.data.edit_bones.new("head")
-bone.head, bone.tail, bone.roll = to_rig @ __import__("mathutils").Vector((0, 0, 0)), to_rig @ __import__("mathutils").Vector((0, 0, 0.5)), 0.7
+bone.head, bone.tail, bone.roll = to_rig @ __import__("mathutils").Vector((0, 0, 0)), to_rig @ __import__("mathutils").Vector((0, 0.3, 0.5)), 0.7
 bpy.ops.object.mode_set(mode="OBJECT")
 
 def plate(name, colour, y, xs, z0, z1):

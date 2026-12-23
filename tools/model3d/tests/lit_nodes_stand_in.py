@@ -65,7 +65,10 @@ SOCKETS = {   # 型 → (入力の (名前, identifier) の並び, 出力の並�
     "GeometryNodeStoreNamedAttribute": (_same("Geometry", "Selection", "Name", "Value"), _same("Geometry")),
     "GeometryNodeSetPosition": (_same("Geometry", "Selection", "Position", "Offset"), _same("Geometry")),
     "GeometryNodeSwitch": (_same("Switch", "False", "True"), _same("Output")),
-    "FunctionNodeRotateVector": (_same("Vector", "Rotation"), _same("Vector")),
+    "GeometryNodeSelfObject": ([], _same("Self Object")),
+    "FunctionNodeTransformPoint": (_same("Vector", "Transform"), _same("Vector")),
+    "FunctionNodeTransformDirection": (_same("Direction", "Transform"), _same("Direction")),
+    "FunctionNodeInvertMatrix": (_same("Matrix"), _same("Matrix", "Invertible")),
 }
 TYPES = {"ShaderNodeEmission": "EMISSION", "ShaderNodeTexImage": "TEX_IMAGE", "ShaderNodeRGB": "RGB",
          "ShaderNodeBsdfPrincipled": "BSDF_PRINCIPLED", "ShaderNodeVertexColor": "VERTEX_COLOR", "ShaderNodeGroup": "GROUP",
@@ -276,7 +279,7 @@ OPERATIONS: dict = {"ADD": lambda x, y: x + y, "SUBTRACT": lambda x, y: x - y, "
 
 def solve(socket, given, memo=None):
     """出力ソケットの値を、入口の値から数で解く。given は (ノードの型, 出力の名前) → 値か、ノードを受け取って値を返す関数。
-    向きを回すノードの Rotation は、3 × 3 の行列で渡す。"""
+    物体の行列（Transform）は、4 × 4 の行列で渡す。"""
     memo = {} if memo is None else memo
     node = socket.node
     if (node.bl_idname, socket.name) in given:
@@ -295,8 +298,10 @@ def solve(socket, given, memo=None):
             memo[key] = _smoothstep(a)
         elif kind == "GeometryNodeSwitch":
             memo[key] = a[2] if a[0] else a[1]
-        elif kind == "FunctionNodeRotateVector":
-            memo[key] = a[1] @ a[0]
+        elif kind in ("FunctionNodeTransformPoint", "FunctionNodeTransformDirection"):
+            memo[key] = (a[1] @ np.append(a[0], kind == "FunctionNodeTransformPoint"))[:3]
+        elif kind == "FunctionNodeInvertMatrix":
+            memo[key] = np.linalg.inv(a[0])
         else:
             value = OPERATIONS[node.operation](*a)
             memo[key] = min(max(value, 0), 1) if getattr(node, "use_clamp", False) else value

@@ -72,48 +72,59 @@ def front_mark(bpy, ob, bone, made):
             rest = rig.matrix_world @ rig.data.bones[bone].matrix_local
         else:
             mark.parent, rest = ob, ob.matrix_world
-        mark.matrix_basis = rest.to_quaternion().to_matrix().to_4x4().inverted() @ Matrix.Rotation(math.radians(90), 4, "X")   # Z 軸を -Y へ
+        mark.matrix_parent_inverse = rest.to_3x3().inverted_safe().to_4x4()                      # 親の倍率が軸ごとに違っても、正面がずれない
+        mark.matrix_basis = Matrix.Rotation(math.radians(90), 4, "X")                            # Z 軸を -Y へ
     return made[key]
 
 
 def push_group(bpy, name, spec, front, distance):
-    """写しを（写しの座標の長さで）distance だけカメラの方へ寄せ、濃さの属性 OVER_MARK を付けるジオメトリノード。"""
+    """写しを（世界の長さで）distance だけカメラの方へ寄せ、濃さの属性 OVER_MARK を付けるジオメトリノード。向きと長さは世界の座標で決め、
+    写しの行列の逆で写しの座標に戻す（倍率が軸ごとに違う物体でも、寄せる長さと、濃さを決める角度は変わらない）。"""
     tree = bpy.data.node_groups.new(name, "GeometryNodeTree")
     for in_out in ("INPUT", "OUTPUT"):
         tree.interface.new_socket("Geometry", in_out=in_out, socket_type="NodeSocketGeometry")
     g = Graph(tree)
 
-    def seen(target):
-        """物体を写しの座標で見た、位置と Z 軸の向き。target は物体か、物体を出すソケット。"""
-        info, axis = g.new("GeometryNodeObjectInfo"), g.new("FunctionNodeRotateVector")
-        info.transform_space = "RELATIVE"
-        g.put(info.inputs["Object"], target)
-        axis.inputs["Vector"].default_value = (0.0, 0.0, 1.0)
-        g.link(info.outputs["Rotation"], axis.inputs["Rotation"])
-        return info.outputs["Location"], axis.outputs[0]
+    def info(target):
+        """世界の中の物体の情報（位置 Location・行列 Transform など）。target は物体か、物体を出すソケット。"""
+        node = g.new("GeometryNodeObjectInfo")
+        node.transform_space = "ORIGINAL"
+        g.put(node.inputs["Object"], target)
+        return node.outputs
 
-    camera = g.new("GeometryNodeInputActiveCamera").outputs[0]
-    place, backward = seen(camera)                                                       # カメラの Z 軸は、カメラの後ろ向き
+    def moved(kind, value, matrix):
+        """点（TransformPoint）か向き（TransformDirection）の値 value を、行列 matrix で動かす。"""
+        node = g.new("FunctionNode" + kind)
+        g.put(node.inputs[0], value)
+        g.link(matrix, node.inputs["Transform"])
+        return node.outputs[0]
+
+    def z_axis(target):
+        return g.vector("NORMALIZE", moved("TransformDirection", (0.0, 0.0, 1.0), info(target)["Transform"]))
+
+    camera, own = g.new("GeometryNodeInputActiveCamera").outputs[0], info(g.new("GeometryNodeSelfObject").outputs[0])["Transform"]
+    here = moved("TransformPoint", g.new("GeometryNodeInputPosition").outputs[0], own)
     lens, towards = g.new("GeometryNodeCameraInfo"), g.new("GeometryNodeSwitch")
     towards.input_type = "VECTOR"
     g.link(camera, lens.inputs[0])
     g.link(lens.outputs["Is Orthographic"], towards.inputs["Switch"])
-    g.link(g.vector("NORMALIZE", g.vector("SUBTRACT", place, g.new("GeometryNodeInputPosition").outputs[0])), towards.inputs["False"])
-    g.link(backward, towards.inputs["True"])
+    g.link(g.vector("NORMALIZE", g.vector("SUBTRACT", info(camera)["Location"], here)), towards.inputs["False"])
+    g.link(z_axis(camera), towards.inputs["True"])                                       # カメラの Z 軸は、カメラの後ろ向き
     full, gone = (math.cos(math.radians(v)) for v in spec["turn_deg"])
-    strength = g.step(gone, full, g.vector("DOT_PRODUCT", towards.outputs[0], seen(front)[1]))
+    strength = g.step(gone, full, g.vector("DOT_PRODUCT", towards.outputs[0], z_axis(front)))
     if spec["attribute"]:
         drawn = g.new("GeometryNodeInputNamedAttribute")
         drawn.data_type = "FLOAT"
         drawn.inputs["Name"].default_value = spec["attribute"]
         strength = g.math("MULTIPLY", strength, drawn.outputs["Attribute"], clamp=True)
-    store, move = g.new("GeometryNodeStoreNamedAttribute"), g.new("GeometryNodeSetPosition")
+    store, move, inverse = g.new("GeometryNodeStoreNamedAttribute"), g.new("GeometryNodeSetPosition"), g.new("FunctionNodeInvertMatrix")
     store.data_type, store.domain = "FLOAT", "POINT"
     store.inputs["Name"].default_value = OVER_MARK
     g.link(g.new("NodeGroupInput").outputs[0], store.inputs["Geometry"])
     g.link(strength, store.inputs["Value"])
     g.link(store.outputs[0], move.inputs["Geometry"])
-    g.link(g.vector("SCALE", towards.outputs[0], float(distance)), move.inputs["Offset"])
+    g.link(own, inverse.inputs["Matrix"])
+    g.link(moved("TransformDirection", g.vector("SCALE", towards.outputs[0], float(distance)), inverse.outputs["Matrix"]), move.inputs["Offset"])
     g.link(move.outputs[0], g.new("NodeGroupOutput").inputs[0])
     return tree
 
@@ -122,7 +133,7 @@ def copies(bpy, specs, sources, source_color):
     """specs（元のメッシュの名前 → 設定）の写しを作る。塗りの材質に替える前に呼ぶ（枠の元の材質の名前で、絵の出どころ sources を引く）。
     戻り: 報告の並び。"""
     unit, marks, report = bpy.context.scene.unit_settings.scale_length, {}, []
-    bpy.context.view_layer.update()                      # 物体の今の向きと大きさを読むため
+    bpy.context.view_layer.update()                      # 物体の今の行列を読むため
     for name, given in specs.items():
         ob, spec = bpy.data.objects[name], {**DEFAULTS, **given}
         if spec["attribute"] and spec["attribute"] not in ob.data.attributes:
@@ -137,7 +148,7 @@ def copies(bpy, specs, sources, source_color):
             slot.link = "OBJECT"                         # 元のメッシュの枠は変えない
             slot.material = None if source is None else material(bpy, sources[source.name], spec["alpha"], f"{source.name}.over.{name}", source_color)
         push = new.modifiers.new("over", "NODES")
-        push.node_group = push_group(bpy, new.name, spec, front, spec["distance_m"] / unit / ob.matrix_world.median_scale)
+        push.node_group = push_group(bpy, new.name, spec, front, spec["distance_m"] / unit)
         new.visible_shadow = False
         new[OVER_MARK] = name
         report.append({"mesh": name, "copy": new.name, "alpha": spec["alpha"], "bone": spec["bone"]})
