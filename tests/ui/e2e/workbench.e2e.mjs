@@ -6,7 +6,7 @@ import {createServer} from "node:http";
 import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {fileURLToPath} from "node:url";
+import {fileURLToPath, pathToFileURL} from "node:url";
 import {launch, skipReason, until} from "./cdp.mjs";
 
 const skip = skipReason();
@@ -267,6 +267,26 @@ test("the motion comparison plays here, and asks before unsaved points are lost"
   await until(() => edits().some(name => /edits\.0002\.csv$/.test(name)), "点の保存");
   await until(async () => /board\.html$/.test(await page.text("#deskPath")), "保存した後の切り替え");
   assert.equal(page.dialogs.length, 3);
+  assert.deepEqual(page.problems, []);
+});
+
+test("points replaced by another tab are not safe to close until a file holds them", {skip, timeout: 60000}, async () => {
+  const path = pathToFileURL(join(work, "motion/comparison.html")).href;
+  const page = await app.page();
+  await page.open(path);
+  const asks = () => page.run(`!window.dispatchEvent(new Event("beforeunload", {cancelable: true}))`);
+  const replace = () => page.run(`(() => { const key = Object.keys(localStorage).find(k => k.includes("${"f".repeat(64)}"));
+    window.dispatchEvent(new StorageEvent("storage", {key, oldValue: "x", newValue: JSON.stringify({version: 1, state: []})})); })()`);
+  await until(() => page.run(`document.querySelector("video").readyState >= 1 && !document.querySelector("#edit").hidden`), "比較の動画");
+  await page.run(`(() => { document.querySelector("#edit").open = true; document.querySelector("#hide").click(); })()`);
+  assert.equal(await asks(), false);
+  await replace();
+  assert.equal(await asks(), true);
+  await page.run(`HTMLAnchorElement.prototype.click = () => {}; document.querySelector("#export").click()`);
+  assert.equal(await asks(), false);
+  await replace();
+  assert.equal(await asks(), false);
+  await page.run("localStorage.clear()");
   assert.deepEqual(page.problems, []);
 });
 
