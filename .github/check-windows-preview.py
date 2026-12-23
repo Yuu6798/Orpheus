@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,6 +31,18 @@ def check(folder, env, code=None):
     print(folder.name, code or "fx OK")
 
 
+def move(folder, target, seconds=30):
+    """Rename a folder. Windows may still be scanning programs that just ran, so try again for a while."""
+    limit = time.monotonic() + seconds
+    while True:
+        try:
+            return folder.rename(target)
+        except PermissionError:
+            if time.monotonic() > limit:
+                raise
+            time.sleep(0.5)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="Orpheus 試用 & ") as temp:
         base = Path(temp)
@@ -46,7 +59,7 @@ def main():
             check(home, {**env, **(without_uv if mode == "pip" else {})})
             offline = {**env, "PATH": minimal, "UV_OFFLINE": "1", "PIP_NO_INDEX": "1"}
             check(home, offline)
-            home = home.rename(base / f"{mode} 移動 後")
+            home = move(home, base / f"{mode} 移動 後")
             check(home, offline)
             (home / "requirements.txt").write_bytes(b"")
             check(home, offline, "ORP-02")
