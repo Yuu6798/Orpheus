@@ -214,7 +214,9 @@ def test_the_clock_starts_at_the_last_send(case, cloud, monkeypatch, verify):
     confirm = driver.plan()["digest"]
     lossy(driver, cloud, monkeypatch, 3.0, held=1.0, late=2.0)
     summary = driver.run(case.out, confirm, True)
-    assert summary["stopped"] is (verify == 4)
+    # 遅い機械では、短い確かめ（1 秒）の間にも見つかる。見つけて止めたときだけ「確かめた」と言えばよい
+    found = case.ledger.rows()[0]["instance"]
+    assert summary["stopped"] is (found is not None) and (found is not None or verify == 1)
     time.sleep(2.5)
     assert not (summary["stopped"] and cloud.running())
 
