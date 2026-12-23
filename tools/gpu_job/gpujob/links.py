@@ -8,11 +8,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
+from typing import Any
 
 from .agent import MARK, JobError, digest_of, require
 from .bundle import agent_bytes
 from .common import TransportError
+from .processes import WINDOWS, end_tree
 
 HOST = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._:%-]*")
 REMOTE_PATH = re.compile(r"(/[A-Za-z0-9_][A-Za-z0-9._-]*)+")
@@ -22,6 +25,7 @@ LOCAL_ENV = ("PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT"
 
 class Link:
     root: str
+    check: Any = None  # 待つ間に見る、続けてよいかの条件（やめるなら例外を出す）
 
     def reply(self, code, stdout, stderr):
         lines = [x for x in stdout.decode("utf-8", "replace").splitlines() if x.startswith(MARK)]
@@ -50,11 +54,11 @@ class LocalLink(Link):
         self.folder = Path(folder)
         self.root = str(folder)
 
-    def prepare(self, bundle, tag):
+    def prepare(self, bundle, tag, left=lambda most: most):
         self.folder.mkdir(parents=True, exist_ok=True)
         (self.folder / "agent.py").write_bytes(agent_bytes())
         (self.folder / "manifest.json").write_bytes(bundle.raw)
-        self.call("init", tag=tag)
+        self.call("init", tag=tag, timeout=left(60))
 
     def call(self, command, stdin=None, timeout=60, **options):
         argv = [sys.executable, "-B", str(self.folder / "agent.py"), *self.arguments(command, stdin, options)]
@@ -101,12 +105,32 @@ class SshLink(Link):
         return f"{self.user}@{host}" if self.user else host
 
     def execute(self, argv, stdin=b"", timeout=60, cwd=None):
+        """外部プログラムを動かす。待つ間も 1 秒ごとに check を見て、時間切れや停止の指示なら子ごと止める。"""
+        name, limit = Path(argv[0]).name, time.monotonic() + timeout
+        group: dict = {} if WINDOWS else {"start_new_session": True}
         try:
-            return subprocess.run(argv, input=stdin, capture_output=True, timeout=timeout, cwd=cwd, check=False)
+            child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, **group)
         except FileNotFoundError:
-            raise JobError(f"{Path(argv[0]).name} が見つかりません") from None
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise TransportError(f"{Path(argv[0]).name} が時間内に終わりません（{type(exc).__name__}）") from None
+            raise JobError(f"{name} が見つかりません") from None
+        except OSError as exc:
+            raise TransportError(f"{name} を始められません（{type(exc).__name__}）") from None
+        data: Any = stdin
+        try:
+            while True:
+                try:
+                    out, err = child.communicate(data, timeout=max(0.1, min(1.0, limit - time.monotonic())))
+                    return subprocess.CompletedProcess(argv, child.returncode, out, err)
+                except subprocess.TimeoutExpired:
+                    data = None  # 続きを待つ。入力は 1 回目に渡してある
+                if time.monotonic() >= limit:
+                    raise TransportError(f"{name} が時間内に終わりません")
+                if self.check:
+                    self.check()
+        except OSError as exc:
+            raise TransportError(f"{name} とやり取りできません（{type(exc).__name__}）") from None
+        finally:
+            if child.poll() is None:
+                end_tree(child)
 
     def ssh(self, remote, stdin=b"", timeout=60):
         done = self.execute([*self.programs["ssh"], *self.options, "-p", str(self.port), "--", self.target, remote], stdin, timeout)
@@ -115,22 +139,22 @@ class SshLink(Link):
             raise TransportError(f"ssh でつながりません{': ' + last[0][:300] if last else ''}")
         return done
 
-    def prepare(self, bundle, tag):
+    def prepare(self, bundle, tag, left=lambda most: most):
         try:  # 復旧のとき、動いている道具を上書きしない
-            if self.call("init", tag=tag)["agent"] == digest_of(agent_bytes()):
-                self.call("have", expect=bundle.digest, timeout=600)
+            if self.call("init", tag=tag, timeout=left(60))["agent"] == digest_of(agent_bytes()):
+                self.call("have", expect=bundle.digest, timeout=left(600))
                 return
         except TransportError:
             raise
         except JobError:
             pass
-        done = self.ssh(f"umask 077 && mkdir -p {shlex.quote(self.root + '/incoming')}")
+        done = self.ssh(f"umask 077 && mkdir -p {shlex.quote(self.root + '/incoming')}", timeout=left(60))
         require(done.returncode == 0, "実行先に作業場所を作れません")
         with tempfile.TemporaryDirectory(prefix="gpujob-") as folder:
             (Path(folder) / "agent.py").write_bytes(agent_bytes())
-            self.send(folder, ["agent.py"], "")
-        self.send(bundle.folder, ["manifest.json"], "")
-        self.call("init", tag=tag)
+            self.send(folder, ["agent.py"], "", left(600))
+        self.send(bundle.folder, ["manifest.json"], "", left(600))
+        self.call("init", tag=tag, timeout=left(60))
 
     def call(self, command, stdin=None, timeout=60, **options):
         words = [self.python, f"{self.root}/agent.py", *self.arguments(command, stdin, options)]

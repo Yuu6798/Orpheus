@@ -288,10 +288,10 @@ class Driver:
             limits = self.contract["limits"]
             setup = limits["setup_seconds"] - (now_ms() - self.row["created_ms"]) / 1000
             setup = time.monotonic() + (max(setup, 60) if resumed else setup)
-            self.steady(self.ready, setup, "起動")
+            self.steady(lambda: self.ready(setup), setup, "起動")
             if not self.row["ready_ms"]:
                 self.ledger.update(tag, ready_ms=now_ms())
-            if self.steady(lambda: self.link.call("poll"), setup, "確認")["state"] == "new":
+            if self.steady(lambda: self.link.call("poll", timeout=min(60, self.remaining(setup))), setup, "確認")["state"] == "new":
                 phase = "transfer_failed"
                 self.upload(setup)
                 phase = "start_failed"
@@ -301,7 +301,7 @@ class Driver:
             if last["state"] != "completed":
                 return Outcome(last["state"], *last.get("problems", []))
             phase = "transfer_failed"
-            self.collect(out, time.monotonic() + limits["collect_seconds"])
+            self.collect(out, time.monotonic() + limits["collect_seconds"], last.get("signed", True))
             return Outcome("completed")
         except Outcome as outcome:
             return outcome
@@ -344,13 +344,24 @@ class Driver:
         try:
             if self.provider.state(self.row["instance"]) in ("stopped", "gone"):
                 raise Outcome("lost", "実行先の機械が止まっていました")
-            self.link = self.provider.connect(self.row["instance"], self.run_dir)
+            self.connect()
         except (TransportError, NotReady):
             pass
 
-    def ready(self):
-        self.link = self.link or self.provider.connect(self.row["instance"], self.run_dir)
-        self.link.prepare(self.bundle, self.tag)
+    def connect(self):
+        self.link = self.provider.connect(self.row["instance"], self.run_dir)
+        self.link.check = self.check
+
+    def ready(self, limit):
+        """つないで道具と一覧を置く。段の間ごとに、停止の指示と期限を見る。"""
+        def left(most):
+            self.check()
+            require(time.monotonic() < limit, "起動が時間内に終わりません")
+            return min(most, self.remaining(limit))
+
+        if not self.link:
+            self.connect()
+        self.link.prepare(self.bundle, self.tag, left)
 
     @staticmethod
     def remaining(limit):
@@ -410,7 +421,7 @@ class Driver:
         config = {"tag": self.tag, "secrets": self.secrets(), "key": key, "container": self.provider.container,
                   "check_gpu": bool(self.contract["gpu"]) and self.provider.check_gpu, "image_used": self.provider.image_used,
                   **self.provider.extra}
-        self.steady(lambda: self.link.call("start", config, 120, expect=self.bundle.digest,
+        self.steady(lambda: self.link.call("start", config, min(120, self.remaining(limit)), expect=self.bundle.digest,
                                            lease=self.contract["stop"]["lease_seconds"]), limit, "開始")
         say("[実行] 命令を始めました")
 
@@ -442,14 +453,19 @@ class Driver:
                 return got
             time.sleep(self.poll)
 
-    def collect(self, out, limit):
-        """一覧 → 断片 → 照合の順に受け取る。途中で切れても、済んだ断片は取り直さない。"""
+    def collect(self, out, limit, has_signature):
+        """一覧 → 断片 → 照合の順に受け取る。途中で切れても、済んだ断片は取り直さない。
+
+        署名が実行先に無ければ取りに行かず、受け取ってよいかは read_result が決める（あるのに合わないものは、いつも断る）。
+        """
         folder = self.run_dir / "result"
         incoming, ready = folder / "incoming", folder / "parts"
         incoming.mkdir(parents=True, exist_ok=True)
-        names = ["result.json", *(["result.sig"] if self.bundle.key else [])]
+        names = ["result.json", *(["result.sig"] if self.bundle.key and has_signature else [])]
         self.steady(lambda: self.link.fetch("out", names, folder, self.remaining(limit)), limit, "結果の一覧")
         result, signed = read_result(self.bundle, folder, self.tag, self.accept_unsigned)
+        if self.bundle.key and not signed:
+            say("[回収] 署名のない結果です。書き換えられていないことは確かめられません")
         rows = result["parts"]
         if self.relay and "output" in self.relay.pairs:
             up, down = self.relay.pair("output", self.bundle, self.tag, len(rows))
