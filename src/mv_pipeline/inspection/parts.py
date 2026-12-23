@@ -25,6 +25,7 @@ SIDE = 160                 # 部位をそろえる高さ
 MAX_SIDE = 1920            # 切り出す元のコマの長辺の上限
 MARGIN = 24                # そろえた画の周りに付ける余白（画素）。箱の揺れで端から出入りする絵を、重ねる元には使い、差には数えない
 QUIET = 0.01               # 差がこれ以下のコマは、もう一度測らない（速さのため。下限 part_min よりずっと小さい）
+FLAT = 1.0                  # 周りのコマの細かさがこれ（8 ビットの 1 段）未満なら平らな面。圧縮の揺れと区別できないので、ぼけは測らない
 SPREAD = 0.0015            # 差のばらつきの下限。spike_z（6）倍しても part_min（0.02）より小さく、part_min がそのまま下限になる
 SMOOTH = 5                 # 箱のならし（コマ）
 STRIP = 12                 # 目視用に並べるコマ数
@@ -188,11 +189,15 @@ def signals(clip, features, found, th, fps):
             out.append(detect.make_signal("part_pop", "shape", features, a, b, kind, i, value, median, th["part_min"], "動きをならした構造の差", region(i),
                                           f"{label}の拡大で、{text}（{value:.3f}、周りの中央値 {median:.3f}）", z, extra={"part": name}))
         detail = data["detail"]
+        ratio = np.full(len(detail), math.nan)
         for i in np.flatnonzero(np.isfinite(detail)):
             around = np.concatenate([detail[max(0, i - window):i], detail[i + 1:i + 1 + window]])
             around = around[np.isfinite(around)]
-            data.setdefault("ratio", np.full(len(detail), math.nan))[i] = detail[i] / max(float(np.median(around)), 1e-6) if len(around) >= 4 else math.nan
-        ratio = data.get("ratio", np.full(len(detail), math.nan))
+            usual = float(np.median(around)) if len(around) >= 4 else math.nan
+            if usual < FLAT:                                                                    # 元から平らな面。細かさが「落ちた」とは言えない
+                data["flat"] = data.get("flat", 0) + 1
+            elif usual >= FLAT:
+                ratio[i] = detail[i] / usual
         for a, b in detect.runs(np.isfinite(ratio) & (ratio <= th["part_blur_ratio"])):
             peak = a + int(np.nanargmin(ratio[a:b]))
             out.append(detect.make_signal("part_blur", "shape", features, a, b, "segment", peak, float(ratio[peak]), 1.0, th["part_blur_ratio"],
@@ -203,6 +208,6 @@ def signals(clip, features, found, th, fps):
 
 def summary(found):
     """報告に残す、部位ごとの見たコマ数と元の大きさ。"""
-    return {name: {"frames": data["frames"], **({"sheet": data["sheet"], "source_height_px": round(data["source_height"]), "measured_height_px": SIDE}
+    return {name: {"frames": data["frames"], **({"blur_unmeasured_frames": data["flat"]} if data.get("flat") else {}), **({"sheet": data["sheet"], "source_height_px": round(data["source_height"]), "measured_height_px": SIDE}
                                                 if "boxes" in data else {"reason": "見えるコマが 5 未満です"})}
             for name, data in found.items()}

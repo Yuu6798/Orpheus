@@ -159,6 +159,14 @@ def test_small_differences_between_machines_do_not_make_signals(tmp_path, monkey
     assert shape["head_share"]["median"] == pytest.approx(0.176, abs=0.01), shape
 
 
+def test_a_flat_coloured_part_is_not_called_blurred(tmp_path):
+    images = [_hand(1280, 720, i) for i in range(24)]
+    _video(tmp_path / "flat.mp4", images)
+    flat = [{"name": "wall", "box": [0.02, 0.05, 0.2, 0.3], "space": "frame"}]
+    found, _ = _run(tmp_path, "flat", {"path": "flat.mp4"}, extras=["parts"], parts=flat)
+    assert _of(found, "part_blur") == [] and found["clips"][0]["extras"]["parts"]["wall"]["blur_unmeasured_frames"] == 24
+
+
 @pytest.mark.parametrize("kind", ("noise", "soft"))
 def test_the_anomalies_are_still_found_under_the_same_differences(tmp_path, monkeypatch, kind):
     size = (1920, 1080)                                                        # 手は画面の高さの 1/9。指 1 本の増減が、部位の差では小さい
