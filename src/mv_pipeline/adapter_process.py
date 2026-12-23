@@ -1,10 +1,19 @@
 """Local program execution shared by image handoff and visual inspection."""
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from . import process
 from .io import PipelineError, process_timeout
 from .live_log import LiveLog
+
+# 自分でも --allow-send を求める、同梱の送信プログラム
+ASKING = ("image_gemini.py", "video_gemini_omni.py", "vlm_claude.py", "vlm_gemini.py", "vlm_openai_compat.py")
+
+
+def with_consent(args: list[str]) -> list[str]:
+    """使う人が mv に付けた --allow-send を、同梱の送信プログラムへ渡す。許可を確かめた後だけ呼ぶ。ほかのプログラムの引数は変えない。"""
+    asks = any(PureWindowsPath(part).name.lower() in ASKING for part in args)
+    return [*args, "--allow-send"] if asks and "--allow-send" not in args else args
 
 
 def timeout_seconds(value) -> float:
