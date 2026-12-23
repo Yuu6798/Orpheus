@@ -151,14 +151,19 @@ def test_a_picture_with_a_mouth_moves_only_with_the_shot(stage_setup):
     def change(panels):
         panels[0]["fx"] = "accent"
 
-    board = make(stage_setup, "p", change, effects=EFFECTS, stage={"take": {**STAGE, "camera": camera}}, geometry=mouth)
+    planes = [{"id": "p", "mask": "hero", "parallax": 1.2}, {"id": "q", "mask": "hero", "parallax": 1, "drift_px": [8, 0]}]
+    stage = {**STAGE, "camera": camera, "layers": {**STAGE["layers"], "planes": planes}}
+    board = make(stage_setup, "p", change, effects=EFFECTS, stage={"take": stage}, geometry=mouth)
     _, timeline, out = compiled(stage_setup, board, "out")
     first = board["shots"][0]
     assert first["asset"] == "take"
     drawn = spec(out, timeline, 0)["camera"]
     assert "punch" not in drawn and drawn["curve"] == "ease" and drawn["pivot"] == 0.35 and all(not set(k) & {"depth_shift", "dolly"} for k in drawn["keys"])
     row = next(r for r in load(out / "compile.json")["effects"]["not_applied"] if r["shot"] == first["id"])
-    assert row["reason"] == {**{f"stage.camera.{name}": "mouth_track" for name in ("depth_shift", "punch", "curve")}, "punch": "mouth_track"}
+    assert row["reason"] == {**{f"stage.camera.{name}": "mouth_track" for name in ("depth_shift", "punch", "curve")}, "punch": "mouth_track",
+                             "stage.layers.planes.p.parallax": "mouth_track", "stage.layers.planes.q.drift_px": "mouth_track"}
+    layers = spec(out, timeline, 0)["layers"]
+    assert all(plane.get("parallax", 1) == 1 and "drift_px" not in plane for plane in layers["planes"]) and layers["effects"]
     assert spec(out, timeline, 0)["lights"]                                  # 光は残す
 
 

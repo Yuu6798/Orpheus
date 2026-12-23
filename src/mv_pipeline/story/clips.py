@@ -163,6 +163,8 @@ def plan(board, assets, tails=None):
         row = _range(settings(asset, brief.get("clips", {}).get(key), override), media, f"{shot['id']}（{key}）")
         if row["play"] == "continue" and "start" not in (override or {}):
             row["start"] = cursor.get(key, row["start"])
+            if row["fit"] == "hold":  # 前のカットで使い切った動画は、最後のコマを見せ続ける
+                row["start"] = min(row["start"], row["end"] - 1)
         length = shot["end"] - shot["start"]
         step = Fraction(str(row["speed"])) * Fraction(str(media["fps"])) / fps
         still = frozen(brief, shot)
