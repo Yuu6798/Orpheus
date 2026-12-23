@@ -4,7 +4,6 @@
 圧縮のしかたが変わっても中身が同じなら同じになり、違うときは配列の名前が分かる。ほかのファイルはバイトで比べる。
 """
 import hashlib
-import zipfile
 from pathlib import Path, PurePosixPath
 
 import numpy as np
@@ -30,7 +29,7 @@ def _arrays(path):
     try:
         with np.load(path, allow_pickle=False) as data:
             return {name: data[name] for name in sorted(data.files)}
-    except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+    except Exception:                       # 壊れ方で OSError・EOFError・BadZipFile・zlib.error・RuntimeError などが出る
         return None
 
 
@@ -45,7 +44,7 @@ def _pixels(path):
                 return None
             keep = "RGBA" if image.mode in ("P", "PA") or "transparency" in image.info else None
             return np.asarray(image.convert(keep) if keep else image).copy()
-    except OSError:
+    except Exception:                       # 壊れ方で OSError・SyntaxError などが出る
         return None
 
 

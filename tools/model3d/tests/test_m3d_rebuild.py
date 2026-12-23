@@ -132,11 +132,33 @@ def test_whole_numbers_are_compared_without_rounding(old, new, changed, largest)
     assert (row["changed"], row["largest"]) == (changed, largest)
 
 
-def test_a_16_bit_picture_and_a_broken_archive_fall_back_to_bytes(tmp_path):
-    (tmp_path / "broken.npz").write_bytes(b"not a zip")
-    assert ledger.describe(tmp_path / "broken.npz")["kind"] == "bytes"
+def test_a_grey_16_bit_picture_keeps_its_values(tmp_path):
     Image.fromarray(np.arange(12, dtype=np.uint16).reshape(3, 4) * 5000).save(tmp_path / "deep.png")
     assert ledger.describe(tmp_path / "deep.png")["dtype"] == "<u2"                  # 灰色の 16 ビットは、丸めずに画素で控えられる
+
+
+def spoiled(good, at, data):
+    """at バイト目からを data に書き換えた中身。"""
+    return good[:at] + data + good[at + len(data):]
+
+
+@pytest.mark.parametrize("name, damage", [
+    pytest.param("parts/body.npz", lambda good: b"", id="empty"),
+    pytest.param("parts/body.npz", lambda good: good[:len(good) // 2], id="half_written"),
+    pytest.param("parts/body.npz", lambda good: b"not a zip", id="not_a_zip"),
+    pytest.param("parts/body.npz", lambda good: spoiled(good, 60, b"\xff" * 30), id="packed_data"),              # 圧縮した中身の途中
+    pytest.param("parts/body.npz", lambda good: spoiled(good, good.index(b"PK\x01\x02") + 8, b"\1"), id="locked"),     # 目次の、鍵つきの印
+    pytest.param("face.png", lambda good: spoiled(good, 33, b"\0\0\0\n"), id="picture_length"),                # 1 つ目の IDAT の長さ
+])
+def test_a_broken_file_is_different_instead_of_stopping(tmp_path, frozen, name, damage):
+    """書きかけや壊れたファイルがあっても、照合は止まらず、バイトで比べて「違う」と言う。"""
+    path = build(tmp_path / "again", level=0) / name
+    good = path.read_bytes()
+    path.write_bytes(damage(good))
+    assert path.read_bytes() != good and ledger.describe(path)["kind"] == "bytes"
+    report = step(tmp_path, {"folder": "again", "original": "first"}, frozen)[1]
+    assert report["pass"] is False and report["same"] == report["files"] - 1
+    assert [line for line in report["failures"] if name in line and "違います" in line]
 
 
 def test_bad_settings_stop(tmp_path, frozen):
