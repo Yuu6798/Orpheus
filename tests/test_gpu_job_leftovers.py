@@ -14,6 +14,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -428,6 +429,42 @@ def test_the_sent_tool_is_one_old_enough_python_file(tmp_path):
     done = subprocess.run([sys.executable, "-I", "-B", str(tmp_path / "agent.py"), "--root", str(tmp_path / "room"), "--tag", "t", "init"],
                           capture_output=True, check=False)
     assert json.loads(done.stdout.decode().split(agent.MARK)[1])["agent"] == agent.digest_of(code)
+
+
+@pytest.mark.parametrize("waits", [True, False])
+def test_a_stop_during_the_gpu_check_means_the_command_never_starts(tmp_path, monkeypatch, waits):
+    """GPU の確認が長引く間に止める。「止まった」と答えたあとに、命令が始まってはいけない。"""
+    room = agent.Room(tmp_path / "room")
+    room.work.mkdir(parents=True)
+    contract = {"command": ["{python}", "-c", "open('ran', 'w')"], "env": {}, "gpu": {"count": 1}, "outputs": [],
+                "limits": {"run_seconds": 60, "max_output_bytes": 1000}, "stop": {"stall_seconds": 0}}
+    room.manifest_file.write_text(json.dumps({"contract": contract, "part_bytes": 10}))
+    room.lease(60)
+    asked, go = threading.Event(), threading.Event()
+
+    def slow(program, halted=None):
+        asked.set()
+        go.wait(20)
+        return [{"name": "Fake", "memory_mib": 24564}]
+
+    monkeypatch.setattr(agent, "gpus", slow)
+    room.put(state="running", beat=time.time())
+    boss = threading.Thread(target=agent.Supervisor(room, {"tag": "t", "check_gpu": True}).run)
+    boss.start()
+    assert asked.wait(10)
+    if waits:
+        threading.Timer(0.5, go.set).start()
+    done = agent.do_stop(room, SimpleNamespace(wait=0.2 if not waits else 20), {})
+    go.set()
+    boss.join(20)
+    assert done == {"stopped": True, "state": "stopped"} and room.state()["state"] == "stopped" and room.state().get("cleared", True)
+    assert not (room.work / "ran").exists() and json.loads((room.out / "result.json").read_text(encoding="utf-8"))["state"] == "stopped"
+
+
+def test_a_stop_ends_the_gpu_question(tmp_path):
+    began = time.monotonic()
+    assert agent.gpus([sys.executable, "-c", "import time; time.sleep(60)"], lambda: time.monotonic() - began > 1) is None
+    assert time.monotonic() - began < 20
 
 
 @pytest.mark.parametrize("command", ["fetch", "push"])
