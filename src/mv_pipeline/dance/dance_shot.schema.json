@@ -561,6 +561,7 @@
         "^x_": {}
       },
       "properties": {
+        "curve": {"enum": ["ease", "smooth"], "description": "keys のつなぎ方。ease（既定）は各キーの ease、smooth は速さが続く曲線（fx の camera.curve と同じ式。ease は使わない）。"},
         "keys": {
           "type": "array",
           "minItems": 1,

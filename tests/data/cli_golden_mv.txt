@@ -328,15 +328,17 @@ options:
 {"options": [], "dest": "config", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--kind"], "dest": "kind", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["alignment", "separation"], "required": true, "metavar": null}
 ==== mv fx
-usage: mv fx [-h] {demo,draft,draft-copy,quick,render,stills,guides,compare,masks,points,clips,legacy,accept,timeline} ...
+usage: mv fx [-h] {demo,draft,draft-copy,quick,render,encoders,mix,stills,guides,compare,masks,points,clips,legacy,accept,timeline} ...
 
 positional arguments:
-  {demo,draft,draft-copy,quick,render,stills,guides,compare,masks,points,clips,legacy,accept,timeline}
+  {demo,draft,draft-copy,quick,render,encoders,mix,stills,guides,compare,masks,points,clips,legacy,accept,timeline}
     demo                write synthetic demo assets and a spec
     draft               カット表と歌詞時刻から音声付きの下書きを作る
     draft-copy          書き出し記録と照合して、下書きと確認メモを別のフォルダーに複製する
     quick               one image -> a ready-to-render set: shot spec, timeline, hooks and plan.md (close-up, move along a line, impact, pull back, fade). Experimental
     render              render variants (base, layers, light, both) and a 2x2 grid
+    encoders            test which output formats and hardware encoders work on this computer (real small encodes)
+    mix                 mix several audio files into one (volume keys, ducking, EQ, reverb, loudness target; fx-mix/0.1)
     stills              still sheet: rows = times, columns = variants
     guides              draw a coordinate grid on a source image (to read positions for a spec)
     compare             one video: a reference next to the variants of a finished render run
@@ -351,7 +353,7 @@ options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "fx_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["demo", "draft", "draft-copy", "quick", "render", "stills", "guides", "compare", "masks", "points", "clips", "legacy", "accept", "timeline"], "required": true, "metavar": null}
+{"options": [], "dest": "fx_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["demo", "draft", "draft-copy", "quick", "render", "encoders", "mix", "stills", "guides", "compare", "masks", "points", "clips", "legacy", "accept", "timeline"], "required": true, "metavar": null}
 ==== mv fx demo
 usage: mv fx demo [-h] [--width WIDTH] [--height HEIGHT] [--duration DURATION] [--fps FPS] [--look] dir
 
@@ -508,22 +510,30 @@ options:
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--json"], "dest": "json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv fx render
-usage: mv fx render [-h] [--variants VARIANTS] [--start START] [--duration DURATION] [--out OUT] [--scale SCALE] [--no-grid] [--force] [--no-look] [--no-overlays] spec
+usage: mv fx render [-h] [--variants VARIANTS] [--start START] [--duration DURATION] [--out OUT] [--scale SCALE] [--no-grid] [--force] [--no-look] [--no-overlays] [--jobs JOBS] [--reuse-shots] [--format {h264,h264-10,h264-422-10,h264-444,hevc,hevc-10,hevc-422-10,av1,av1-10,prores-hq,prores-4444,dnxhr-hqx,dnxhr-444,vp9-alpha,ffv1,exr}] [--encoder {software,auto,nvenc,amf,qsv,videotoolbox}] [--color {bt709,p3,pq,hlg}] spec
 
 positional arguments:
   spec
 
 options:
-  -h, --help           show this help message and exit
-  --variants VARIANTS  comma-separated: base,layers,light,both (default: all)
+  -h, --help            show this help message and exit
+  --variants VARIANTS   comma-separated: base,layers,light,both (default: all)
   --start START
   --duration DURATION
-  --out OUT            default: <spec dir>/fx_runs
+  --out OUT             default: <spec dir>/fx_runs
   --scale SCALE
   --no-grid
-  --force              render again even if an identical run exists
-  --no-look            ignore spec.look (render without the look stage)
-  --no-overlays        ignore spec.overlays (render without lyrics and cards)
+  --force               render again even if an identical run exists
+  --no-look             ignore spec.look (render without the look stage)
+  --no-overlays         ignore spec.overlays (render without lyrics and cards)
+  --jobs JOBS           draw this many segments at once in separate processes (a number or auto; default 1). The frames are the same
+  --reuse-shots         keep lossless segments in <out>/segments and redraw only the segments whose inputs changed (needs disk space)
+  --format {h264,h264-10,h264-422-10,h264-444,hevc,hevc-10,hevc-422-10,av1,av1-10,prores-hq,prores-4444,dnxhr-hqx,dnxhr-444,vp9-alpha,ffv1,exr}
+                        output format (default h264: 8-bit BT.709 yuv420p; the others are optional)
+  --encoder {software,auto,nvenc,amf,qsv,videotoolbox}
+                        software (default), auto (first hardware encoder that works here, else software) or one hardware family
+  --color {bt709,p3,pq,hlg}
+                        bt709 (default), p3, pq (HDR10 container) or hlg; needs hevc-10, hevc-422-10 or av1-10
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "spec", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -536,6 +546,33 @@ options:
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--no-look"], "dest": "no_look", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--no-overlays"], "dest": "no_overlays", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--jobs"], "dest": "jobs", "action": "_StoreAction", "nargs": null, "const": null, "default": 1, "type": "_jobs", "choices": null, "required": false, "metavar": null}
+{"options": ["--reuse-shots"], "dest": "reuse_shots", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--format"], "dest": "format", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["h264", "h264-10", "h264-422-10", "h264-444", "hevc", "hevc-10", "hevc-422-10", "av1", "av1-10", "prores-hq", "prores-4444", "dnxhr-hqx", "dnxhr-444", "vp9-alpha", "ffv1", "exr"], "required": false, "metavar": null}
+{"options": ["--encoder"], "dest": "encoder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["software", "auto", "nvenc", "amf", "qsv", "videotoolbox"], "required": false, "metavar": null}
+{"options": ["--color"], "dest": "color", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["bt709", "p3", "pq", "hlg"], "required": false, "metavar": null}
+==== mv fx encoders
+usage: mv fx encoders [-h]
+
+options:
+  -h, --help  show this help message and exit
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+==== mv fx mix
+usage: mv fx mix [-h] [--report REPORT] spec out
+
+positional arguments:
+  spec
+  out              .wav (24 bit) or .flac
+
+options:
+  -h, --help       show this help message and exit
+  --report REPORT  where to write the record (default: next to the output, .json)
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "spec", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": [], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--report"], "dest": "report", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 ==== mv fx stills
 usage: mv fx stills [-h] --times TIMES [TIMES ...] [--variants VARIANTS] [--out OUT] [--scale SCALE] [--no-look] [--no-overlays] [--guides [GUIDES]] [--grid-step GRID_STEP] [--reference REFERENCE] [--reference-offset REFERENCE_OFFSET] [--reference-label REFERENCE_LABEL] spec
 
@@ -731,7 +768,7 @@ positional arguments:
     render              render timeline.mp4 and timeline.json (for mv gate check) as a run
     plan                print the shots and transitions with their times and nearest beats
     camera3d            export the camera of still-image cuts to model3d plan.shots
-    new                 write an fx-timeline/0.2 from shot specs (for example mv fx quick's shot.json) and their start seconds. Does not render
+    new                 write an fx-timeline/0.3 from shot specs (for example mv fx quick's shot.json) and their start seconds. Does not render
 
 options:
   -h, --help            show this help message and exit
@@ -758,21 +795,29 @@ options:
 {"options": ["--duration"], "dest": "duration", "action": "_StoreAction", "nargs": null, "const": null, "default": 6.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": 24, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv fx timeline render
-usage: mv fx timeline render [-h] [--start START] [--duration DURATION] [--out OUT] [--scale SCALE] [--force] [--quiet] [--hooks HOOKS] [--brief] timeline
+usage: mv fx timeline render [-h] [--start START] [--duration DURATION] [--out OUT] [--scale SCALE] [--force] [--quiet] [--hooks HOOKS] [--jobs JOBS] [--reuse-shots] [--format {h264,h264-10,h264-422-10,h264-444,hevc,hevc-10,hevc-422-10,av1,av1-10,prores-hq,prores-4444,dnxhr-hqx,dnxhr-444,vp9-alpha,ffv1,exr}] [--encoder {software,auto,nvenc,amf,qsv,videotoolbox}] [--color {bt709,p3,pq,hlg}] [--brief] timeline
 
 positional arguments:
   timeline
 
 options:
-  -h, --help           show this help message and exit
+  -h, --help            show this help message and exit
   --start START
   --duration DURATION
-  --out OUT            default: <timeline dir>/fx_runs
+  --out OUT             default: <timeline dir>/fx_runs
   --scale SCALE
-  --force              render again even if an identical run exists
-  --quiet              do not report progress on stderr
-  --hooks HOOKS        effects hooks (Python: prepare, shot, final). Runs only when given here
-  --brief              print compact JSON with the video, interval, status and all warnings, without progress
+  --force               render again even if an identical run exists
+  --quiet               do not report progress on stderr
+  --hooks HOOKS         effects hooks (Python: prepare, shot, final). Runs only when given here
+  --jobs JOBS           draw this many segments at once in separate processes (a number or auto; default 1). The frames are the same
+  --reuse-shots         keep lossless segments in <out>/segments and redraw only the segments whose inputs changed (needs disk space)
+  --format {h264,h264-10,h264-422-10,h264-444,hevc,hevc-10,hevc-422-10,av1,av1-10,prores-hq,prores-4444,dnxhr-hqx,dnxhr-444,vp9-alpha,ffv1,exr}
+                        output format (default h264: 8-bit BT.709 yuv420p; the others are optional)
+  --encoder {software,auto,nvenc,amf,qsv,videotoolbox}
+                        software (default), auto (first hardware encoder that works here, else software) or one hardware family
+  --color {bt709,p3,pq,hlg}
+                        bt709 (default), p3, pq (HDR10 container) or hlg; needs hevc-10, hevc-422-10 or av1-10
+  --brief               print compact JSON with the video, interval, status and all warnings, without progress
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "timeline", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -783,6 +828,11 @@ options:
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--hooks"], "dest": "hooks", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--jobs"], "dest": "jobs", "action": "_StoreAction", "nargs": null, "const": null, "default": 1, "type": "_jobs", "choices": null, "required": false, "metavar": null}
+{"options": ["--reuse-shots"], "dest": "reuse_shots", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--format"], "dest": "format", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["h264", "h264-10", "h264-422-10", "h264-444", "hevc", "hevc-10", "hevc-422-10", "av1", "av1-10", "prores-hq", "prores-4444", "dnxhr-hqx", "dnxhr-444", "vp9-alpha", "ffv1", "exr"], "required": false, "metavar": null}
+{"options": ["--encoder"], "dest": "encoder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["software", "auto", "nvenc", "amf", "qsv", "videotoolbox"], "required": false, "metavar": null}
+{"options": ["--color"], "dest": "color", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["bt709", "p3", "pq", "hlg"], "required": false, "metavar": null}
 {"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv fx timeline plan
 usage: mv fx timeline plan [-h] timeline
@@ -796,7 +846,7 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "timeline", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv fx timeline camera3d
-usage: mv fx timeline camera3d [-h] --out OUT [--focal-px FOCAL_PX] [--center-px X Y] [--origin-px X Y] [--height-m HEIGHT_M] [--motion-fps MOTION_FPS] [--frame0 FRAME0] timeline
+usage: mv fx timeline camera3d [-h] --out OUT [--focal-px FOCAL_PX] [--center-px X Y] [--origin-px X Y] [--height-m HEIGHT_M] [--motion-fps MOTION_FPS] [--frame0 FRAME0] [--allow {overlap,images,video,depth} [{overlap,images,video,depth} ...]] [--bake-shake] timeline
 
 positional arguments:
   timeline
@@ -811,6 +861,9 @@ options:
   --motion-fps MOTION_FPS
                         motion rate (default: timeline fps)
   --frame0 FRAME0       first motion frame (default: 1)
+  --allow {overlap,images,video,depth} [{overlap,images,video,depth} ...]
+                        export what one camera cannot fully carry: xfade/burn as cuts, other stills of the same size, video shots, depth parallax dropped (listed under reduced)
+  --bake-shake          write the shake cues into the camera keys
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "timeline", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -821,6 +874,8 @@ options:
 {"options": ["--height-m"], "dest": "height_m", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--motion-fps"], "dest": "motion_fps", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--frame0"], "dest": "frame0", "action": "_StoreAction", "nargs": null, "const": null, "default": 1.0, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--allow"], "dest": "allow", "action": "_StoreAction", "nargs": "+", "const": null, "default": [], "type": null, "choices": ["overlap", "images", "video", "depth"], "required": false, "metavar": null}
+{"options": ["--bake-shake"], "dest": "bake_shake", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv fx timeline new
 usage: mv fx timeline new [-h] --starts STARTS --duration DURATION --out OUT [--size SIZE] [--fps FPS] [--crf CRF] [--first FIRST] [--transition TRANSITION] [--audio AUDIO] [--audio-offset AUDIO_OFFSET] [--force] [--json] specs [specs ...]
 
@@ -899,20 +954,28 @@ options:
 {"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": 24, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--schema"], "dest": "schema", "action": "_StoreAction", "nargs": null, "const": null, "default": "0.3", "type": null, "choices": ["0.1", "0.2", "0.3"], "required": false, "metavar": null}
 ==== mv dance render
-usage: mv dance render [-h] [--start START] [--duration DURATION] [--out OUT] [--scale SCALE] [--force] [--quiet] [--hooks HOOKS] spec
+usage: mv dance render [-h] [--start START] [--duration DURATION] [--out OUT] [--scale SCALE] [--force] [--quiet] [--hooks HOOKS] [--jobs JOBS] [--reuse-shots] [--format {h264,h264-10,h264-422-10,h264-444,hevc,hevc-10,hevc-422-10,av1,av1-10,prores-hq,prores-4444,dnxhr-hqx,dnxhr-444,vp9-alpha,ffv1,exr}] [--encoder {software,auto,nvenc,amf,qsv,videotoolbox}] [--color {bt709,p3,pq,hlg}] spec
 
 positional arguments:
   spec
 
 options:
-  -h, --help           show this help message and exit
+  -h, --help            show this help message and exit
   --start START
   --duration DURATION
-  --out OUT            default: <spec dir>/dance_runs
+  --out OUT             default: <spec dir>/dance_runs
   --scale SCALE
-  --force              render again even if an identical run exists
-  --quiet              do not report progress on stderr
-  --hooks HOOKS        finishing hooks (Python). Runs only when given here
+  --force               render again even if an identical run exists
+  --quiet               do not report progress on stderr
+  --hooks HOOKS         finishing hooks (Python). Runs only when given here
+  --jobs JOBS           draw this many segments at once in separate processes (a number or auto; default 1). The frames are the same
+  --reuse-shots         keep lossless segments in <out>/segments and redraw only the segments whose inputs changed (needs disk space)
+  --format {h264,h264-10,h264-422-10,h264-444,hevc,hevc-10,hevc-422-10,av1,av1-10,prores-hq,prores-4444,dnxhr-hqx,dnxhr-444,vp9-alpha,ffv1,exr}
+                        output format (default h264: 8-bit BT.709 yuv420p; the others are optional)
+  --encoder {software,auto,nvenc,amf,qsv,videotoolbox}
+                        software (default), auto (first hardware encoder that works here, else software) or one hardware family
+  --color {bt709,p3,pq,hlg}
+                        bt709 (default), p3, pq (HDR10 container) or hlg; needs hevc-10, hevc-422-10 or av1-10
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "spec", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
@@ -923,6 +986,11 @@ options:
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--hooks"], "dest": "hooks", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--jobs"], "dest": "jobs", "action": "_StoreAction", "nargs": null, "const": null, "default": 1, "type": "_jobs", "choices": null, "required": false, "metavar": null}
+{"options": ["--reuse-shots"], "dest": "reuse_shots", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--format"], "dest": "format", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["h264", "h264-10", "h264-422-10", "h264-444", "hevc", "hevc-10", "hevc-422-10", "av1", "av1-10", "prores-hq", "prores-4444", "dnxhr-hqx", "dnxhr-444", "vp9-alpha", "ffv1", "exr"], "required": false, "metavar": null}
+{"options": ["--encoder"], "dest": "encoder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["software", "auto", "nvenc", "amf", "qsv", "videotoolbox"], "required": false, "metavar": null}
+{"options": ["--color"], "dest": "color", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["bt709", "p3", "pq", "hlg"], "required": false, "metavar": null}
 ==== mv dance plan
 usage: mv dance plan [-h] spec
 
@@ -2083,23 +2151,35 @@ options:
 {"options": ["--renderer"], "dest": "renderer", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--concurrency"], "dest": "concurrency", "action": "_StoreAction", "nargs": null, "const": null, "default": 2, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv overlay
-usage: mv overlay [-h] --base BASE [--layer LAYER] [--layers LAYERS] [--frames FRAMES] [--audio AUDIO] [--out OUT] [--fps FPS] [--crf CRF] [--force] [--quiet]
+usage: mv overlay [-h] [--base BASE] [--transparent] [--size W H] [--layer LAYER] [--layers LAYERS] [--frames FRAMES] [--audio AUDIO] [--out OUT] [--fps FPS] [--crf CRF] [--force] [--jobs JOBS] [--reuse-shots] [--format {h264,h264-10,h264-422-10,h264-444,hevc,hevc-10,hevc-422-10,av1,av1-10,prores-hq,prores-4444,dnxhr-hqx,dnxhr-444,vp9-alpha,ffv1,exr}] [--encoder {software,auto,nvenc,amf,qsv,videotoolbox}] [--color {bt709,p3,pq,hlg}] [--quiet]
 
 options:
-  -h, --help       show this help message and exit
-  --base BASE      base image or video
-  --layer LAYER    PNG sequence folder or alpha video; repeatable, bottom to top
-  --layers LAYERS  fx-overlay-layers/0.1 JSON: layers with first_frame, timed still images and style (instead of --layer)
-  --frames FRAMES  frame count when the base is an image and no layer fixes it
-  --audio AUDIO    audio file to mux from 0 s
-  --out OUT        runs folder (default: <base dir>/overlay_runs)
-  --fps FPS        required when --base is an image; must match a video base
+  -h, --help            show this help message and exit
+  --base BASE           base image or video (or --transparent)
+  --transparent         no base: keep the background transparent (needs --fps and an alpha --format)
+  --size W H            output size with --transparent (default: the first layer's size)
+  --layer LAYER         PNG sequence folder or alpha video; repeatable, bottom to top
+  --layers LAYERS       fx-overlay-layers/0.1 JSON: layers with first_frame, timed still images and style (instead of --layer)
+  --frames FRAMES       frame count when the base is an image and no layer fixes it
+  --audio AUDIO         audio file to mux from 0 s
+  --out OUT             runs folder (default: <base dir>/overlay_runs)
+  --fps FPS             required when --base is an image; must match a video base
   --crf CRF
-  --force          render again even if an identical run exists
-  --quiet          do not report progress on stderr
+  --force               render again even if an identical run exists
+  --jobs JOBS           draw this many segments at once in separate processes (a number or auto; default 1). The frames are the same
+  --reuse-shots         keep lossless segments in <out>/segments and redraw only the segments whose inputs changed (needs disk space)
+  --format {h264,h264-10,h264-422-10,h264-444,hevc,hevc-10,hevc-422-10,av1,av1-10,prores-hq,prores-4444,dnxhr-hqx,dnxhr-444,vp9-alpha,ffv1,exr}
+                        output format (default h264: 8-bit BT.709 yuv420p; the others are optional)
+  --encoder {software,auto,nvenc,amf,qsv,videotoolbox}
+                        software (default), auto (first hardware encoder that works here, else software) or one hardware family
+  --color {bt709,p3,pq,hlg}
+                        bt709 (default), p3, pq (HDR10 container) or hlg; needs hevc-10, hevc-422-10 or av1-10
+  --quiet               do not report progress on stderr
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": ["--base"], "dest": "base", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--base"], "dest": "base", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--transparent"], "dest": "transparent", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--size"], "dest": "size", "action": "_StoreAction", "nargs": 2, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": ["W", "H"]}
 {"options": ["--layer"], "dest": "layer", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--layers"], "dest": "layers", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--frames"], "dest": "frames", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "int", "choices": null, "required": false, "metavar": null}
@@ -2108,6 +2188,11 @@ options:
 {"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
 {"options": ["--crf"], "dest": "crf", "action": "_StoreAction", "nargs": null, "const": null, "default": 18, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--jobs"], "dest": "jobs", "action": "_StoreAction", "nargs": null, "const": null, "default": 1, "type": "_jobs", "choices": null, "required": false, "metavar": null}
+{"options": ["--reuse-shots"], "dest": "reuse_shots", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--format"], "dest": "format", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["h264", "h264-10", "h264-422-10", "h264-444", "hevc", "hevc-10", "hevc-422-10", "av1", "av1-10", "prores-hq", "prores-4444", "dnxhr-hqx", "dnxhr-444", "vp9-alpha", "ffv1", "exr"], "required": false, "metavar": null}
+{"options": ["--encoder"], "dest": "encoder", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["software", "auto", "nvenc", "amf", "qsv", "videotoolbox"], "required": false, "metavar": null}
+{"options": ["--color"], "dest": "color", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["bt709", "p3", "pq", "hlg"], "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv deliver
 usage: mv deliver [-h] {join,review-copy,split,kit,kit-check} ...

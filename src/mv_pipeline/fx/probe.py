@@ -96,6 +96,20 @@ def inspect(path, *, decoded_size=False):
     return info
 
 
+def alpha_decoder(path):
+    """動画にアルファがあれば、アルファごと復号するために -i の前に付ける引数の並び（要らなければ空）。無ければ None。
+
+    VP8・VP9 のアルファは別の流れに入っていて、ffmpeg の既定の復号器は黙って捨てる（pix_fmt にも出ない）。libvpx なら読める。"""
+    from .overlay import has_alpha_pix_fmt
+    video = inspect(path)["video"]
+    if has_alpha_pix_fmt(video["pix_fmt"]):
+        return []
+    library = {"vp8": "libvpx", "vp9": "libvpx-vp9"}.get(video["codec"])
+    if library and re.search(r"alpha_mode\s*:\s*1\b", _ffmpeg(["-i", str(path)]).stderr, re.IGNORECASE):
+        return ["-c:v", library]
+    return None
+
+
 def media_seconds(path):
     """ファイルの尺（秒）。ffmpeg の情報の出力から読む。読めなければ None。"""
     found = re.search(r"Duration: (\d+):(\d+):([\d.]+)", _ffmpeg(["-i", str(path)]).stderr)
@@ -125,12 +139,12 @@ def _decode_status(progress, stderr, returncode):
 class RawFrames:
     """動画を ffmpeg で復号し、rawvideo を 1 コマずつ uint8 の shape（高さ, 幅, チャンネル）で読む。fx の compare（グリッド）と
     overlay（土台とレイヤー）の読み手の共通の部分。options は -i の後ろで -vf の前の引数、vf と pix_fmt は復号した絵の直し方と形、
-    lead は読めなかったときの文言の頭。"""
+    lead は読めなかったときの文言の頭、decoder は -i の前の引数（復号器の指定）。"""
 
-    def __init__(self, path, shape, options, vf, pix_fmt, lead=""):
+    def __init__(self, path, shape, options, vf, pix_fmt, lead="", decoder=()):
         self.path, self.shape, self.lead = Path(path), shape, lead
         self.bytes_per_frame = shape[0] * shape[1] * shape[2]
-        argv = [media.ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-i", str(path), "-an", *options,
+        argv = [media.ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", *decoder, "-i", str(path), "-an", *options,
                 "-vf", vf, "-pix_fmt", pix_fmt, "-f", "rawvideo", "pipe:1"]
         self.errors = tempfile.TemporaryFile()
         try:
@@ -205,7 +219,7 @@ def _sampled_decode(path, width, height, picks, on_frame):
 
 
 def check_video(path, *, width=None, height=None, fps=None, frames=None, audio=None, audio_s=None, bt709=False,
-                fps_unreadable_ok=False, sample_frames=(), on_frame=None):
+                fps_unreadable_ok=False, sample_frames=(), on_frame=None, color=None):
     """動画の構造検査。指定した項目だけを照合し、動画の不備は `failures` に集める。処理の時間切れは例外で伝える。
 
     fps:     期待 fps。動画から fps を読めないときは不合格。fps_unreadable_ok=True なら、読めないときだけ
@@ -215,6 +229,7 @@ def check_video(path, *, width=None, height=None, fps=None, frames=None, audio=N
     audio_s: 復号した音声の尺（秒）の期待値。許容 = 1 フレーム + AAC の 1 パケット (1024 サンプル)。
     sample_frames: 抜粋するコマ番号。指定寸法と映像が一致した場合だけ on_frame(番号, RGB) を呼ぶ。
     bt709:   True なら fx の出力契約（bt709・tv・yuv420p のタグ）を要求する。
+    color:   既定以外の形式（encode_formats.expected）の {pix_fmt, range, matrix, primaries, transfer}。渡すと bt709 の代わりに照合する。
     """
     failures = []
     try:
@@ -240,7 +255,11 @@ def check_video(path, *, width=None, height=None, fps=None, frames=None, audio=N
         if not low <= run["frames"] <= high:
             wanted = str(low) if low == high else f"{low}〜{high}"
             failures.append(f"フレーム数が違います: {run['frames']}（期待 {wanted}）")
-    if bt709 and (video["pix_fmt"], video["range"], video["matrix"], video["primaries"], video["transfer"]) != (
+    if color is not None:
+        wrong = {key: video[key] for key, value in color.items() if video[key] != value}
+        if wrong:
+            failures.append(f"画素の形か色タグが {color} と違います: {wrong}")
+    elif bt709 and (video["pix_fmt"], video["range"], video["matrix"], video["primaries"], video["transfer"]) != (
             "yuv420p", "tv", "bt709", "bt709", "bt709"):
         failures.append(f"色タグが bt709/tv/yuv420p ではありません: {video['pix_fmt']} {video['range']} "
                         f"{video['matrix']}/{video['primaries']}/{video['transfer']}")

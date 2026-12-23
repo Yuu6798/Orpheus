@@ -28,6 +28,9 @@ center は画面上の位置（符号つきの移動）なので線形のまま�
 で入力をずらして引く。shift は keys の depth_shift（1920 換算 px）を補間して W/1920 を掛けたもの、dolly は keys の dolly。
 画面の中心は (W/2, H/2)（画素の番号で数える。実制作の 2.5D と同じ）。0.1 の parallax_px は shift の省略形で、
 振幅 parallax_px × (W/1920) × in_out(t/尺) と向き parallax_dir に分けた 0.1 の式のまま計算する（pivot 0.5 で 0.1 とビット一致）。
+
+回転と揺れ（fx-shot/0.7。keys の rotate・camera.shake）: 上の写しの後に、画面の中心まわりの回転（正で絵が時計回り）と平行移動を、どの層にも
+同じだけ掛ける（matrix の戻り値に含める）。霧・粒には平行移動だけが効く（emitter は回転も）。edge は視野が画像の外へ出た所の埋め方。
 """
 import copy
 import functools
@@ -52,6 +55,9 @@ class DepthMotion:
     shift: tuple = (0.0, 0.0)
     dolly: float = 0.0
     legacy: tuple | None = None
+
+
+WAVES = ((0.55, 1.0), (0.3, 1.73), (0.15, 2.91))         # 揺れの 3 つの波の (重み, hz の倍率)
 
 
 class CameraPath:
@@ -86,6 +92,13 @@ class CameraPath:
         self.curve = None if camera.get("curve", "ease") != "smooth" else timeline.SmoothCurve(
             [key["t"] for key in self.keys], [[math.log(key["zoom"]), key["center"][0], key["center"][1]] for key in self.keys],
             path=(1, 2), scale=self.plate or size)
+        # 0.7: 回転（keys の rotate）・揺れ（shake）・端の埋め方（edge）。どれも無ければ matrix は 0.6 と同じ計算
+        self.turns = [{"t": k["t"], "v": k.get("rotate", 0.0), "ease": k["ease"]} for k in self.keys] if any(k.get("rotate") for k in self.keys) else None
+        self.shake = camera.get("shake")
+        if self.shake is not None:
+            self.shake_phases = timeline.seeded_rng(self.shake["seed"], "camera-shake").random((3, 3)) * 2 * math.pi
+        self.border = cv2.BORDER_REFLECT if camera.get("edge") == "mirror" else cv2.BORDER_REPLICATE
+        self.fit = 1.0
         first = self.keys[0]
         if self.clamp or self.punch is not None or self.plate is not None:
             # 押し込み・止めた後の最初の状態（層が最初のコマで重なるように）。拍の脈は入れない（脈の無い時刻は脈が無いときと同じ画）
@@ -93,6 +106,8 @@ class CameraPath:
             self.c0 = (cx, cy)
         else:
             self.z0, self.c0 = first["zoom"], to_screen(self.box, *first["center"])
+        if camera.get("edge") == "zoom":
+            self.fit = self._fit_zoom()
 
     def with_pulse(self, pulse):
         """拍の脈 pulse（この camera の時刻 → zoom に足す割合）を付けた写し。層の基準 z0・c0 は変えない。"""
@@ -128,6 +143,8 @@ class CameraPath:
         """parallax p の層の (zoom_p, cx_p, cy_p, drift_x, drift_y)。drift は出力画素。"""
         zoom, cx, cy = self.at(t)
         z = self.z0 * (zoom / self.z0) ** parallax     # 対数空間: z0·(zoom/z0)^p（常に正。p=1 でカメラ、p=0 で z0）
+        if self.fit != 1.0:
+            z *= self.fit
         x = self.c0[0] + (cx - self.c0[0]) * parallax
         y = self.c0[1] + (cy - self.c0[1]) * parallax
         return z, x, y, drift_px[0] * t * self.kpx, drift_px[1] * t * self.kpx
@@ -135,13 +152,71 @@ class CameraPath:
     def shift(self, t, parallax):
         """カメラの center 移動が層に与える正規化シフト（画面上の向き。右へ動くカメラ → 負）。
 
-        fog / particles は zoom を使わず、この平行移動だけで視差を表す。
+        fog / particles は zoom を使わず、この平行移動だけで視差を表す（camera.shake の平行移動も足す）。
         """
         _, cx, cy = self.at(t)
-        return -(cx - self.c0[0]) * parallax, -(cy - self.c0[1]) * parallax
+        x, y = -(cx - self.c0[0]) * parallax, -(cy - self.c0[1]) * parallax
+        if self.shake is not None:
+            dx, dy, _ = self.jolt(t)
+            x, y = x + dx / self.size[0], y + dy / self.size[1]
+        return x, y
+
+    @property
+    def turning(self):
+        return self.turns is not None or self.shake is not None
+
+    def jolt(self, t):
+        """時刻 t の (横, 縦の平行移動（出力画素）, 回転（度）)。揺れは 3 つの正弦波の和で、時刻と seed だけで決まる。"""
+        angle = 0.0 if self.turns is None else timeline.interp_scalar(self.turns, t)
+        if self.shake is None:
+            return 0.0, 0.0, angle
+        waves = [sum(weight * math.sin(2 * math.pi * self.shake["hz"] * rate * t + phase)
+                     for (weight, rate), phase in zip(WAVES, row)) for row in self.shake_phases]
+        level = timeline.interp_scalar(self.shake["level"], t) if self.shake.get("level") else 1.0
+        amp = self.shake["amp_px"] * self.kpx * level
+        return amp * waves[0], amp * waves[1], angle + self.shake["rotate_deg"] * level * waves[2]
+
+    def _turned(self, matrix, t):
+        """matrix の後に、画面の中心まわりの回転と平行移動を掛けた 2×3。"""
+        dx, dy, angle = self.jolt(t)
+        cos, sin = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        cx, cy = (self.size[0] - 1) / 2.0, (self.size[1] - 1) / 2.0
+        turn = np.array([[cos, -sin, cx - cos * cx + sin * cy + dx], [sin, cos, cy - sin * cx - cos * cy + dy], [0, 0, 1]])
+        return (turn[:2] @ np.vstack([matrix.astype(np.float64), [0, 0, 1]])).astype(np.float32)
+
+    def corners(self, t):
+        """時刻 t の画面の四隅が指す、板の画素の座標 float64 (4, 2) と、画面の中心が指す座標。"""
+        inverse = invert(self.matrix(t, 1.0))
+        width, height = self.size
+        points = np.array([[-0.5, -0.5], [width - 0.5, -0.5], [-0.5, height - 0.5], [width - 0.5, height - 0.5], [(width - 1) / 2, (height - 1) / 2]])
+        out = points @ inverse[:, :2].T + inverse[:, 2]
+        return out[:4], out[4]
+
+    def _moments(self, samples):
+        """視野を確かめる時刻。揺れがあれば、いちばん速い波の 1 周期に 16 点（2 万点まで）を取る。"""
+        if self.shake is not None:
+            samples = max(samples, 121, min(20000, math.ceil(self.duration * self.shake["hz"] * WAVES[-1][1] * 16) + 1))
+        return np.linspace(0.0, self.duration, samples)
+
+    def _fit_zoom(self, samples=121, limit=8.0):
+        """edge: zoom。どの時刻でも画面の四隅が板の中に入る、いちばん小さい倍率（limit まで）。"""
+        width, height = self.plate or self.size
+        low, high, need = np.array([-0.5, -0.5]), np.array([width - 0.5, height - 0.5]), 1.0
+        for t in sorted({*self._moments(samples), *(k["t"] for k in self.keys if k["t"] <= self.duration)}):
+            _, cx, cy, _, _ = self.plane_view(float(t), 1.0)
+            center = np.array([cx * width - 0.5, cy * height - 0.5])
+            for offset in self.corners(float(t))[0] - center:
+                room = np.where(offset > 0, high - center, center - low)
+                need = max(need, float(np.max(np.abs(offset) / np.maximum(room, 1e-6))))
+        return min(need * (1 + 1e-6) if need > 1 else 1.0, limit)
 
     def matrix(self, t, parallax, drift_px=(0.0, 0.0)):
         """画素座標 → 出力画素座標の 2×3 行列（float32）。"""
+        base = self.base_matrix(t, parallax, drift_px)
+        return self._turned(base, t) if self.turning else base
+
+    def base_matrix(self, t, parallax, drift_px=(0.0, 0.0)):
+        """回転と揺れを入れない写し（拡大と平行移動だけ）。"""
         z, cx, cy, dx, dy = self.plane_view(t, parallax, drift_px)
         return affine(z, cx, cy, dx, dy, self.size, self.plate, self.cover)
 
@@ -188,7 +263,12 @@ class CameraPath:
     def out_of_bounds(self, samples=41):
         """カメラの視野が画像の外へ出る時刻があれば、その説明文を返す（なければ None）。"""
         worst = 0.0
-        for t in np.linspace(0.0, self.duration, samples):
+        plate_w, plate_h = self.plate or self.size
+        for t in self._moments(samples):
+            if self.turning:
+                points = (self.corners(float(t))[0] + 0.5) / (plate_w, plate_h)
+                worst = max(worst, float(-points.min()), float(points.max()) - 1.0)
+                continue
             z, cx, cy, _, _ = self.plane_view(float(t), 1.0)
             if self.plate is None:
                 worst = max(worst, 0.5 / z - cx, cx + 0.5 / z - 1.0, 0.5 / z - cy, cy + 0.5 / z - 1.0)
@@ -196,8 +276,25 @@ class CameraPath:
                 half_w, half_h = self.half_view(z)
                 worst = max(worst, half_w - cx, cx + half_w - 1.0, half_h - cy, cy + half_h - 1.0)
         if worst > 1e-6:
-            return f"camera の視野が画像の外へ最大 {worst * 100:.1f}% はみ出します（端の画素を引き伸ばして埋めます）"
+            return (f"camera の視野が画像の外へ最大 {worst * 100:.1f}% はみ出します（"
+                    + ("鏡のように折り返して埋めます）" if self.border == cv2.BORDER_REFLECT else "端の画素を引き伸ばして埋めます）"))
         return None
+
+
+def scale_of(matrix):
+    """写しの倍率（回転があっても同じ）。"""
+    return math.hypot(float(matrix[0, 0]), float(matrix[1, 0]))
+
+
+def straight(matrix):
+    """回転の無い写しか。"""
+    return matrix[0, 1] == 0 and matrix[1, 0] == 0
+
+
+def invert(matrix):
+    """2×3 の逆の写し（float64）。"""
+    full = np.vstack([matrix.astype(np.float64), [0.0, 0.0, 1.0]])
+    return np.linalg.inv(full)[:2]
 
 
 def affine(zoom, cx, cy, dx, dy, size, plate=None, cover=1.0):
@@ -219,6 +316,11 @@ def screen_box(path, t, box):
     matrix = path.matrix(t, 1.0).astype(np.float64)
     plate_w, plate_h = path.plate or path.size
     (u0, v0), (u1, v1) = to_screen(path.box, box[0], box[1]), to_screen(path.box, box[2], box[3])
+    if not straight(matrix):          # 回った箱の四隅を囲む箱
+        corners = np.array([[u * plate_w - 0.5, v * plate_h - 0.5] for u in (u0, u1) for v in (v0, v1)]) @ matrix[:, :2].T + matrix[:, 2]
+        low, high = corners.min(0), corners.max(0)
+        return [float((low[0] + 0.5) / path.size[0]), float((low[1] + 0.5) / path.size[1]),
+                float((high[0] + 0.5) / path.size[0]), float((high[1] + 0.5) / path.size[1])]
 
     def x(u):
         return project_edge(u, plate_w, path.size[0], matrix[0, 0], matrix[0, 2])
@@ -298,34 +400,41 @@ def sample_maps(matrix, size, depth_out, motion):
     """cv2.remap の参照位置（入力画像の画素）。深度視差の変位を引いてから camera の逆変換を掛ける。"""
     dx, dy = depth_offsets(depth_out, size, motion)
     xs, ys = _grid(size)
+    if not straight(matrix):
+        inverse = invert(matrix).astype(np.float32)
+        x, y = xs - dx, ys - dy
+        return inverse[0, 0] * x + inverse[0, 1] * y + inverse[0, 2], inverse[1, 0] * x + inverse[1, 1] * y + inverse[1, 2]
     scale = float(matrix[0, 0])
     map_x = ((xs - dx) - np.float32(matrix[0, 2])) / np.float32(scale)
     map_y = ((ys - dy) - np.float32(matrix[1, 2])) / np.float32(scale)
     return map_x, map_y
 
 
-def warp_with_depth(img, matrix, size, depth, motion):
+def warp_with_depth(img, matrix, size, depth, motion, border=cv2.BORDER_REPLICATE):
     """camera 変換 + 深度視差。D は出力側の深度（元の深度を同じ行列で変換したもの）。motion が None なら warp と同じ。"""
     if depth is None or motion is None:
-        return warp(img, matrix, size)
+        return warp(img, matrix, size, border)
     map_x, map_y = sample_maps(matrix, size, warp(depth, matrix, size), motion)
-    return cv2.remap(img, map_x, map_y, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return cv2.remap(img, map_x, map_y, interpolation=cv2.INTER_LINEAR, borderMode=border)
 
 
-def warp_fine(img, matrix, size, depth=None, motion=None):
+def warp_fine(img, matrix, size, depth=None, motion=None, border=cv2.BORDER_REPLICATE):
     """camera.plate: full の写し（板は元画像の画素のまま）。寄る写し（倍率 ≥ 1）は warp_with_depth と同じ。
 
     縮める写し（倍率 s < 1）は、板を cv2.resize の INTER_AREA（fx = fy = s。小さい板の画素 j の中心は板の (j + 0.5)/s − 0.5）で
     そのコマの倍率まで縮めてから、残りの平行移動だけで写す（双線形で縮めると細かい模様がちらつくため）。深度も同じ大きさに縮める。
     s が 1 に近づくと縮めた板は板そのものに、平行移動は元の行列に近づくので、倍率 1 の前後で絵は跳ばない。"""
-    scale = float(matrix[0, 0])
+    scale = scale_of(matrix)
     if scale >= 1.0:
-        return warp_with_depth(img, matrix, size, depth, motion)
+        return warp_with_depth(img, matrix, size, depth, motion, border)
     small = cv2.resize(img, (0, 0), fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
     shift = 0.5 * (1.0 - scale)
     moved = np.array([[1.0, 0.0, float(matrix[0, 2]) + shift], [0.0, 1.0, float(matrix[1, 2]) + shift]], dtype=np.float32)
+    if not straight(matrix):          # 残りの回転と平行移動
+        turn = matrix[:, :2].astype(np.float64) / scale
+        moved = np.column_stack([turn, turn @ np.full(2, shift) + matrix[:, 2]]).astype(np.float32)
     small_depth = None if depth is None else cv2.resize(depth, (small.shape[1], small.shape[0]), interpolation=cv2.INTER_AREA)
-    return warp_with_depth(small, moved, size, small_depth, motion)
+    return warp_with_depth(small, moved, size, small_depth, motion, border)
 
 
 def depth_out_of_bounds(path, depth, parallaxes=(1.0,), samples=41, tolerance_px=0.5):
@@ -359,7 +468,7 @@ def depth_out_of_bounds(path, depth, parallaxes=(1.0,), samples=41, tolerance_px
     worst = 0.0
     for t, motion in motions:
         for parallax in parallaxes:
-            matrix = path.matrix(float(t), parallax)
+            matrix = path.base_matrix(float(t), parallax)          # 回転と揺れの分は out_of_bounds が見る
             scale, tx, ty = float(matrix[0, 0]), float(matrix[0, 2]), float(matrix[1, 2])
             source_x, source_y = (xs - np.float32(tx)) / np.float32(scale), (ys - np.float32(ty)) / np.float32(scale)
             depth_out = cv2.remap(depth, source_x, source_y, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)

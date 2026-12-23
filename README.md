@@ -313,13 +313,13 @@ uv run --no-sync python examples/image_to_stage/run.py projects/camera
 
 ### カタログ全体の成熟度
 
-2026-12-23 時点の[機能カタログ](docs/maturity.md#確認方法)から、3D を含む **307 操作・15 ワークフロー** を集計しました。
+2026-12-22 時点の[機能カタログ](docs/maturity.md#確認方法)から、3D を含む **309 操作・15 ワークフロー** を集計しました。
 
 | [成熟度](docs/maturity.md#状態の意味) | 操作 | ワークフロー |
 | --- | ---: | ---: |
 | 本体・安定契約 | 22 | 1 |
 | 実制作検証済み | 221 | 10 |
-| 実験的 | 64 | 3 |
+| 実験的 | 66 | 3 |
 | 外部実装 | 0 | 1 |
 
 例えば `mv story compile` は、[記載した変換と移植](docs/production-checks.md#絵コンテと拍の変換)で実制作検証済みです。単眼復元を含む `workflow.terpsichore` と、[低色差や明滅に課題が残るカット抽出](docs/production-checks.md#カット候補の限界)は実験的です。`uv run --no-sync orpheus show mv.story.compile` で対象範囲と限界を確認できます。
