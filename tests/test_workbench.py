@@ -1,6 +1,7 @@
 """手元用のワークベンチ。外からの操作と、許したフォルダーの外を断り、元のファイルを変えずに版を残す。"""
 
 import http.client
+import itertools
 import json
 import os
 import threading
@@ -54,6 +55,13 @@ def ask(server, method, path, body=None, **headers):
 def outcome(job):
     """落ちた理由の全部。pytest の省略を避けるため、辞書でなく文にする。"""
     return json.dumps({"status": job["status"], "response": job["response"], "lines": job["lines"]}, ensure_ascii=False, indent=1)
+
+
+COUNT = itertools.count(1)
+
+
+def edit(server, view, state, revision=None):
+    return act(server, "edit", {"view": view, "state": state, "revision": next(COUNT) if revision is None else revision})
 
 
 def act(server, name, data=None, **changed):
@@ -191,13 +199,35 @@ def test_a_second_window_takes_over_and_the_first_is_told(tmp_path):
     with running(tmp_path) as server:
         first, second = (act(server, "open", {"path": "0/editor/edit.html"})[1]["result"] for _ in range(2))
         assert ask(server, "GET", first["url"])[0] == 200
-        assert act(server, "edit", {"view": first["view"], "state": None})[0] == 200      # 枠が移るまでは、前の画面が使える
+        assert edit(server, first["view"], None)[0] == 200      # 枠が移るまでは、前の画面が使える
         assert ask(server, "GET", second["url"])[0] == 200
-        status, reply = act(server, "edit", {"view": first["view"], "state": ROWS})
+        status, reply = edit(server, first["view"], ROWS)
         assert status == 409 and "開き直" in reply["error"]["message"] and not (tmp_path / "orpheus-edits").exists()
-        assert act(server, "edit", {"view": second["view"], "state": ROWS})[0] == 200
+        assert edit(server, second["view"], ROWS)[0] == 200
         again = act(server, "open", {"path": "0/editor/edit.html", "version": 1})[1]["result"]
         assert again["state"] == ROWS and again["versions"][0]["file"] == "cues.edited.0001.json"
+
+
+def test_a_late_or_repeated_autosave_never_replaces_a_newer_one(tmp_path):
+    editor(tmp_path)
+    old, new = json.loads(json.dumps(ROWS)), json.loads(json.dumps(ROWS))
+    old[0]["glyphs"][1], new[0]["glyphs"][1] = .55, .6
+    with running(tmp_path) as server:
+        opened = act(server, "open", {"path": "0/editor/edit.html"})[1]["result"]
+        view = server.bench.views[opened["view"]]
+        assert edit(server, opened["view"], new, 2)[0] == 200
+        for late, revision in ((old, 1), (None, 1), (old, 2)):      # 遅れて届いた古い保存と、同じ番号の再送
+            status, reply = edit(server, opened["view"], late, revision)
+            assert status == 200 and [row["number"] for row in reply["result"]["versions"]] == [1]
+            assert view.draft() == new and view.current()["number"] == 1
+        for revision in (0, True, "3"):
+            assert edit(server, opened["view"], old, revision)[0] == 400
+        assert act(server, "edit", {"view": opened["view"], "state": old})[0] == 400 and view.draft() == new
+        assert edit(server, opened["view"], old, 3)[0] == 200 and view.draft() == old
+        # 開き直した画面は、また 1 から数える
+        again = act(server, "open", {"path": "0/editor/edit.html"})[1]["result"]
+        assert ask(server, "GET", again["url"])[0] == 200
+        assert edit(server, again["view"], new, 1)[0] == 200 and view.draft() == new
 
 
 def test_a_page_with_marks_in_its_name_opens(tmp_path):
@@ -422,7 +452,7 @@ def test_short_preview_uses_the_newest_version(tmp_path):
         opened = act(server, "open", {"path": "0/editor/edit.html"})[1]["result"]
         moved = json.loads(json.dumps(rows))
         moved[0]["glyphs"][1] = .6
-        assert act(server, "edit", {"view": opened["view"], "state": moved})[0] == 200
+        assert edit(server, opened["view"], moved)[0] == 200
         values = {"start": "0.2", "end": "0.8", "base": "0/face.png", "audio": "", "mouth": "90 80 20", "fps": "12", "font": "", "mouth_track": ""}
         status, reply = act(server, "preview", {"view": opened["view"], "values": values})
         assert status == 200, reply
@@ -465,7 +495,7 @@ def test_preview_draws_what_the_page_shows(tmp_path, monkeypatch):
         values = {"start": "0.2", "end": "0.8", "base": "0/face.png"}
 
         def show(state):
-            assert act(server, "edit", {"view": view, "state": state})[0] == 200
+            assert edit(server, view, state)[0] == 200
             status, reply = act(server, "preview", {"view": view, "values": values})
             return reply["result"]["version"] if status == 200 else reply["error"]["message"]
 

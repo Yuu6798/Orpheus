@@ -135,6 +135,16 @@ def _camera(camera, extra, label):
     return result
 
 
+MOVES = ("parallax_px", "parallax_dir", "depth_shift", "dolly", "punch", "curve")  # カットのカメラのほかに、絵を動かすもの
+
+
+def steady(stage):
+    """カットのカメラのほかに絵を動かす指定を外した (設定, 外したもの)。"""
+    camera = stage.get("camera", {})
+    moves = [name for name in MOVES if name in camera and (name, camera[name]) != ("curve", "ease")]  # ease は既定の動き方
+    return ({**stage, "camera": {k: v for k, v in camera.items() if k not in moves}} if moves else stage), moves
+
+
 def still(stage):
     """静止区間では、動く層・深度のカメラ・明滅を外す。色と一定の光は残す。"""
     stage = deepcopy(stage)

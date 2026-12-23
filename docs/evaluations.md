@@ -498,6 +498,7 @@ AI が見た縮小画像では、左上の番号が字幕の一部を隠すこ�
 | `eval.audio.grid-offset.2026-12-23` | 2026-12-23 | [探した拍の格子のずれ](audio.md#探し方--bpm-min--bpm-max) | 合成のクリック 12 本で、拍のずれの最大は既定が 20〜37 ms、--fair-refine が 16〜30 ms、--peak-fit が約 7 ms。 | `mv.audio.grid` |
 | `eval.story.ledger-compact.2026-12-22` | 2026-12-22 | 長い履歴の台帳の起動と保存量 | 合成の 2,000 件の履歴で、起動は 28.8 秒から 0.03 秒、保存量は 111.9 MB から 4.0 MB。移行に 46 秒、全件の検証に 6 秒かかった。 | `mv.story.migrate`・`mv.story.verify`・`mv.story.history` |
 | `eval.story.harmony-synthetic.2026-12-22` | 2026-12-22 | 合成音での和音の推定 | 合成の和音 60 個 × 8 条件で、根音と低音は全部一致。和音の種類は、倍音の弱い 6 条件で 59〜60 個、強い 2 条件で 48〜49 個。 | `mv.story.harmony` |
+| `eval.audio.structure-compare.2026-12-23` | 2026-12-23 | [曲の区切りの拾い方](audio.md#調和音区間mv-audio-structure) | 合成の 18 曲の区切り 54 のうち、拍を使う mv analyze --structure は 54、mv audio structure は 18 を拾った。余分な区切りは計 42 と 133。 | `mv.audio.structure`・`mv.analyze` |
 
 ## Terpsichoreの支持と遮蔽
 

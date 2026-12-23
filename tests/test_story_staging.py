@@ -143,6 +143,25 @@ def test_named_effects_report_what_is_drawn(stage_setup):
     assert timeline["shots"][2]["transition_in"]["type"] == "xfade" and faded["effects"] == {"applied": 1, "not_applied": 2}
 
 
+def test_a_picture_with_a_mouth_moves_only_with_the_shot(stage_setup):
+    """口の座標はカットのカメラだけを写す。押し込みや視差が残ると、絵の口だけがずれる。"""
+    camera = {"depth_shift": [[0, 0], [12, 0]], "pivot": 0.35, "punch": {"amount": 0.05, "duration_s": 0.3}, "curve": "smooth"}
+    mouth = {"take": {"mouth": [0.5, 0.5, 0.1, 0]}}
+
+    def change(panels):
+        panels[0]["fx"] = "accent"
+
+    board = make(stage_setup, "p", change, effects=EFFECTS, stage={"take": {**STAGE, "camera": camera}}, geometry=mouth)
+    _, timeline, out = compiled(stage_setup, board, "out")
+    first = board["shots"][0]
+    assert first["asset"] == "take"
+    drawn = spec(out, timeline, 0)["camera"]
+    assert "punch" not in drawn and drawn["curve"] == "ease" and drawn["pivot"] == 0.35 and all(not set(k) & {"depth_shift", "dolly"} for k in drawn["keys"])
+    row = next(r for r in load(out / "compile.json")["effects"]["not_applied"] if r["shot"] == first["id"])
+    assert row["reason"] == {**{f"stage.camera.{name}": "mouth_track" for name in ("depth_shift", "punch", "curve")}, "punch": "mouth_track"}
+    assert spec(out, timeline, 0)["lights"]                                  # 光は残す
+
+
 def test_anchor_effect_and_still_range(stage_setup):
     anchors = [{"id": "hit", "frame": 30, "intent": "打つ", "fx": "strike"}]
     still = [{"id": "q", "kind": "still", "start": 60, "end": 120, "panel": "C", "intent": "止める"}]

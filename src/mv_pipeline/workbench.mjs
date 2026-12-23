@@ -16,6 +16,16 @@ export function takeKey(location, storage, history) {
   return found?.[1] ?? storage.getItem("orpheus-key") ?? "";
 }
 
+// Run work one at a time, in the order it was given. A failure does not stop what comes after it.
+export function inTurn() {
+  let last = Promise.resolve();
+  return work => {
+    const done = last.then(work);
+    last = done.catch(() => {});
+    return done;
+  };
+}
+
 export function describe(error) {
   const recovery = error?.recovery ?? {};
   const message = error?.message ?? "";
@@ -153,6 +163,9 @@ function mount() {
   // The frame has really moved to the opened page. Until then the old page keeps its own view, and can still save.
   function arrive() {
     const opened = view = next;
+    // Edits and saves of one page reach the server in the order they were made.
+    opened.turn = inTurn();
+    opened.revision = 0;
     next = span = null;
     previewJob = 0;
     el("pRun").disabled = false;
@@ -218,20 +231,26 @@ function mount() {
         el("pEnd").value = span.end;
       }
     } else if (type === "edit" && current.edits) {
+      const revision = ++current.revision;
+      const shows = () => current === view && revision === current.revision;
+      current.state = state;              // for a reload of the frame
       el("saved").textContent = "保存しています";
-      try {
-        const result = await call("edit", {view: current.view, state});
-        current.state = state;            // for a reload of the frame
-        if (current === view) {
-          versions(result);
-          el("saved").textContent = result.note ? "下書きを残しました（版にするには直す所があります）" : "自動で保存しました";
+      await current.turn(async () => {
+        // A newer edit is already waiting, and the page waits only for the answer to that one.
+        if (revision < current.revision) return;
+        try {
+          const result = await call("edit", {view: current.view, state, revision});
+          if (shows()) {
+            versions(result);
+            el("saved").textContent = result.note ? "下書きを残しました（版にするには直す所があります）" : "自動で保存しました";
+          }
+          answer({type: "kept", id});
+        } catch (error) {
+          if (shows()) el("saved").textContent = "保存できていません";
+          answer({type: "kept", id, error: true, message: error.message});
         }
-        answer({type: "kept", id});
-      } catch (error) {
-        if (current === view) el("saved").textContent = "保存できていません";
-        answer({type: "kept", id, error: true, message: error.message});
-      }
-    } else if (type === "save") {
+      });
+    } else if (type === "save") await current.turn(async () => {
       try {
         const result = await call("save", {view: current.view, name, text});
         const message = result.version.file + " として残しました。元のファイルは変えていません。";
@@ -245,7 +264,7 @@ function mount() {
         if (!current.editable) say(error.message, true);
         answer({type: "saved", id, error: true, message: error.message});
       }
-    }
+    });
   });
 
   // ---- short preview of what the page shows

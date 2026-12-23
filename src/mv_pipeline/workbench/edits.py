@@ -65,6 +65,7 @@ class View:
         stem = re.sub(r"[^\w-]+", "-", page.parent.name)[:40] or "page"
         self.folder = Path(folder) / f"{stem}-{key}"
         self.live = self.closed = False
+        self.revision = 0             # 受け取った自動保存の、いちばん新しい番号
 
     @property
     def index(self):
@@ -124,9 +125,19 @@ class View:
         self._write(index)
         return row
 
-    def edit(self, state):
-        """自動保存。途中の値で描けない内容も draft には残し、描ける内容だけを版にする。"""
+    def edit(self, state, revision=None):
+        """自動保存。途中の値で描けない内容も draft には残し、描ける内容だけを版にする。
+
+        revision は画面が付ける通し番号。要求は並行に届くので、残した番号以下のもの（遅れて着いた古い内容や再送）では何も変えない。
+        """
         self._open()
+        if revision is not None and revision <= self.revision:
+            return {"version": None, "note": ""}
+        result = self._edit(state)
+        self.revision = revision or self.revision      # 残せなかった番号は使わない
+        return result
+
+    def _edit(self, state):
         if state is None:                                    # 元の内容へ戻した
             (self.folder / "draft.json").unlink(missing_ok=True)
             return {"version": None, "note": ""}
