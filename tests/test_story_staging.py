@@ -152,7 +152,7 @@ def test_a_picture_with_a_mouth_moves_only_with_the_shot(stage_setup):
         panels[0]["fx"] = "accent"
 
     planes = [{"id": "p", "mask": "hero", "parallax": 1.2}, {"id": "q", "mask": "hero", "parallax": 1, "drift_px": [8, 0]}]
-    stage = {**STAGE, "camera": camera, "layers": {**STAGE["layers"], "planes": planes}}
+    stage = {**STAGE, "camera": camera, "layers": {"planes": planes, "effects": [{"id": "dust", "type": "particles", "count": 5}]}}
     board = make(stage_setup, "p", change, effects=EFFECTS, stage={"take": stage}, geometry=mouth)
     _, timeline, out = compiled(stage_setup, board, "out")
     first = board["shots"][0]
