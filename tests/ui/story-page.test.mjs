@@ -175,10 +175,11 @@ test("the fingerprint is the SHA-256 of the bytes", async () => {
 
 function stage() {
   const element = () => Object.assign(new EventTarget(), {value: "", textContent: "", max: "", step: ""});
-  const audio = Object.assign(element(), {currentTime: 0, ended: false, src: "", plays: 0, paused: true, late: [],
+  const audio = Object.assign(element(), {currentTime: 0, ended: false, src: "", plays: 0, paused: true, late: [], slow: false,
+    refuse(_reason) {},
     play() { this.plays++; this.paused = false; return new Promise((resolve, reject) => { this.refuse = reject; if (!this.slow) resolve(); }); },
     // A browser sends the event later, and refuses the play request that had not started yet.
-    pause() { if (!this.paused) this.late.push(new Event("pause")); this.paused = true; this.refuse?.(new Error("interrupted")); }});
+    pause() { if (!this.paused) this.late.push(new Event("pause")); this.paused = true; this.refuse(new Error("interrupted")); }});
   return {audio, button: element(), slider: element()};
 }
 
