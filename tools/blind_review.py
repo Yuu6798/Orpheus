@@ -133,8 +133,9 @@ def make(review, out, key, seed=None):
     chance = random.Random(seed)
     order = list(range(len(files)))
     chance.shuffle(order)
-    # 左右はちょうど半分ずつ（奇数なら 1 の差）に割り、並びだけを無作為にする
-    flips = [index % 2 == 1 for index in range(len(files))]
+    # 左右はちょうど半分ずつ（奇数なら 1 の差）に割る。並びと、奇数のときにどちらが A に 1 つ多く来るかを無作為にする
+    first = chance.randrange(2)
+    flips = [(index + first) % 2 == 1 for index in range(len(files))]
     chance.shuffle(flips)
     out.mkdir(parents=True, exist_ok=True)
     pairs, shown = [], []

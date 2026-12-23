@@ -56,6 +56,19 @@ def test_the_kit_does_not_tell_who_made_which(review, tmp_path):
             assert (tmp_path / "out" / f"{pair['number']}-{side}.png").read_bytes() == before[f"{origin}-{pair['id'][-1]}.png"]
 
 
+def test_either_treatment_can_come_first(review, tmp_path):
+    """1 組だけ・奇数の組でも、どちらが A に多く来るかを決め打ちにしない。"""
+    data = json.loads(review.read_text(encoding="utf-8"))
+    for count in (1, 5):
+        review.write_text(json.dumps({**data, "pairs": data["pairs"][:count]}), encoding="utf-8")
+        seen = set()
+        for seed in range(20):
+            blind.make(review, tmp_path / f"o{count}-{seed}", tmp_path / f"k{count}-{seed}.json", seed=seed)
+            pairs = json.loads((tmp_path / f"k{count}-{seed}.json").read_text(encoding="utf-8"))["pairs"]
+            seen.add([pair["sides"]["A"] for pair in pairs].count("with"))
+        assert seen == {count // 2, count // 2 + 1}
+
+
 def test_votes_are_counted_by_origin_not_by_side(review, tmp_path):
     blind.make(review, tmp_path / "out", tmp_path / "key.json", seed=3)
     one = fill(tmp_path, tmp_path / "1.json", "一", lambda pair, question: "with" if question == "read" else "same")
