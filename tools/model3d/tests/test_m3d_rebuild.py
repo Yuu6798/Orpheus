@@ -1,5 +1,6 @@
 """check.rebuild: フォルダーを控え、作り直した物が同じか・違うならどの配列がどれだけかを答える。"""
 import shutil
+import zipfile
 
 import numpy as np
 import pytest
@@ -135,6 +136,33 @@ def test_whole_numbers_are_compared_without_rounding(old, new, changed, largest)
 def test_a_grey_16_bit_picture_keeps_its_values(tmp_path):
     Image.fromarray(np.arange(12, dtype=np.uint16).reshape(3, 4) * 5000).save(tmp_path / "deep.png")
     assert ledger.describe(tmp_path / "deep.png")["dtype"] == "<u2"                  # 灰色の 16 ビットは、丸めずに画素で控えられる
+
+
+def test_pictures_that_pixels_cannot_tell_apart_are_compared_by_bytes(tmp_path):
+    """読むと同じ画素になってしまう 2 枚（透ける色を決めた 16 ビットの灰色、2 コマ目だけが違う動く PNG）を、違うと言う。"""
+    def grey(value, path):
+        Image.fromarray(np.array([[value, 7]], np.uint16)).save(path, transparency=7)
+
+    def moving(value, path):
+        Image.new("RGB", (4, 4)).save(path, save_all=True, append_images=[Image.new("RGB", (4, 4), (value % 256, 0, 0))], duration=50)
+
+    for save in (grey, moving):
+        rows = []
+        for value in (300, 301):
+            save(value, tmp_path / "picture.png")
+            rows.append(ledger.describe(tmp_path / "picture.png"))
+        assert [row["kind"] for row in rows] == ["bytes", "bytes"] and rows[0]["sha256"] != rows[1]["sha256"], save.__name__
+
+
+def test_an_archive_with_a_note_beside_the_arrays(tmp_path):
+    """npz に配列でないファイルが混ざっていても、控えて比べられる。"""
+    rows = []
+    for note in (b"", b"first", b"other"):
+        np.savez(tmp_path / "mixed.npz", co=np.arange(3))
+        with zipfile.ZipFile(tmp_path / "mixed.npz", "a") as file:
+            file.writestr("note.txt", note)
+        rows.append(ledger.describe(tmp_path / "mixed.npz")["arrays"])
+    assert [row["note.txt"]["shape"] for row in rows] == [[0], [5], [5]] and rows[1]["co"] == rows[2]["co"] and rows[1]["note.txt"] != rows[2]["note.txt"]
 
 
 def spoiled(good, at, data):

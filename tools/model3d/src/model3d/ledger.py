@@ -25,24 +25,27 @@ def _row(array):
 
 
 def _arrays(path):
-    """npz の {名前: 配列}。オブジェクト入り・壊れた物は None（バイトで控える）。"""
+    """npz の {名前: 配列}。配列でない中身（説明の文など）は、バイトの列にする。オブジェクト入り・壊れた物は None（バイトで控える）。"""
     try:
         with np.load(path, allow_pickle=False) as data:
-            return {name: data[name] for name in sorted(data.files)}
+            found = {name: data[name] for name in sorted(data.files)}
+        return {name: np.frombuffer(value, np.uint8) if isinstance(value, bytes) else value for name, value in found.items()}
     except Exception:                       # 壊れ方で OSError・EOFError・BadZipFile・zlib.error・RuntimeError などが出る
         return None
 
 
 def _pixels(path):
-    """PNG の画素。8 ビットに丸めて読まれる絵（1 色 16 ビットの色の絵。灰色の 16 ビットは丸められない）と読めない物は None（バイトで控える）。"""
+    """PNG の画素。8 ビットに丸めて読まれる絵（1 色 16 ビットの色の絵と、透ける色を決めた灰色の絵。ほかの灰色の 16 ビットは丸められない）、
+    1 コマ目しか読まれない動く PNG、読めない物は None（バイトで控える）。"""
     from PIL import Image
 
     from .checkpoint import _deep
     try:
         with Image.open(path) as image:
-            if _deep(image) and not image.mode.startswith("I"):
+            clear = "transparency" in image.info
+            if getattr(image, "n_frames", 1) > 1 or (_deep(image) and (clear or not image.mode.startswith("I"))):
                 return None
-            keep = "RGBA" if image.mode in ("P", "PA") or "transparency" in image.info else None
+            keep = "RGBA" if clear or image.mode in ("P", "PA") else None
             return np.asarray(image.convert(keep) if keep else image).copy()
     except Exception:                       # 壊れ方で OSError・SyntaxError などが出る
         return None
@@ -118,7 +121,7 @@ def _numbers(old, new):
         return changed, np.abs(old[changed].astype(wide) - new[changed].astype(wide))
     a, b = old.astype(np.float64), new.astype(np.float64)
     changed = (a != b) & ~(np.isnan(a) & np.isnan(b))
-    return changed, np.abs(a - b)[changed]
+    return changed, np.abs(a[changed] - b[changed])
 
 
 def gap(old, new):
