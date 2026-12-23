@@ -8,7 +8,7 @@ import struct
 import zipfile
 from pathlib import Path
 
-from .agent import require
+from .agent import JobError, require
 
 JSON_LIMIT = 256 * 1024 * 1024
 NPY_HEADER_LIMIT = 1024 * 1024
@@ -37,7 +37,8 @@ def item_size(descr):
     """npy の要素 1 つのバイト数。中身の長さが形から決まらない型（Python の物）なら None。"""
     if isinstance(descr, str):
         found = re.fullmatch(r"[<>|=]?(?:(\?)|O|([biufcmMSUV])(\d+)(?:\[[^\]]*\])?)", descr)
-        require(found, "npy の型が読めません")
+        if found is None:
+            raise JobError("npy の型が読めません")
         if found[1]:
             return 1
         return None if found[2] is None else int(found[3]) * (4 if found[2] == "U" else 1)
@@ -65,7 +66,8 @@ def check_npy(stream, size):
         header = ast.literal_eval(stream.read(length).decode("utf-8" if head[6] == 3 else "latin-1").strip())
     except (ValueError, SyntaxError, MemoryError, RecursionError):
         header = None
-    require(isinstance(header, dict) and set(header) == {"descr", "fortran_order", "shape"}, "npy の見出しが読めません")
+    if not isinstance(header, dict) or set(header) != {"descr", "fortran_order", "shape"}:
+        raise JobError("npy の見出しが読めません")
     each, count, payload = item_size(header["descr"]), count_of(header["shape"]), size - 8 - width - length
     require(payload > 0 if each is None else payload >= each * count, "npy の中身が、見出しの形より短く切れています")
 
@@ -128,7 +130,7 @@ def rule_for(rules, name):
 
 def check_outputs(contract, folder, rows):
     """相手の報告を信じず、回収した実物を契約と照らし直す。形式まで見たファイルの数を返す。"""
-    from .agent import JobError, select_outputs
+    from .agent import select_outputs
     _, extra, problems = select_outputs(contract["outputs"], folder, contract["limits"]["max_output_bytes"])
     require(not extra and not problems, "回収した出力が契約と違います: " + " / ".join([*problems, *extra][:10]))
     checked = 0
