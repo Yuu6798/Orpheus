@@ -128,6 +128,24 @@ test("another tab with the same version is reported", t => {
   assert.match(seen.notices[0][0], /別のタブ/);
 });
 
+test("edits replaced by another tab are not safe to close until they are kept again", t => {
+  const storage = new Storage(), {edits, seen} = desk(t, storage);
+  const close = () => { const e = new Event("beforeunload", {cancelable: true}); window.dispatchEvent(e); return e.defaultPrevented; };
+  const other = state => window.dispatchEvent(Object.assign(new Event("storage"),
+    {key: "orpheus-edit:k:v", oldValue: "y", newValue: state && JSON.stringify({version: 1, state})}));
+  other([9]);
+  assert.equal(close(), false);                        // nothing of this tab to lose
+  edits.record([1]);
+  other([1]);
+  assert.deepEqual([close(), seen.notices.length], [false, 1]);   // the same edits are still there
+  other([2]);
+  assert.deepEqual([close(), seen.notices.length], [true, 2]);
+  edits.record([1, 3]);
+  assert.equal(close(), false);
+  other(null);
+  assert.equal(close(), true);
+});
+
 test("a frame belongs to one cut", () => {
   const spans = [{id: "a", start: 0, end: 10}, {id: "b", start: 10, end: 20}];
   assert.deepEqual([at(spans, 9).id, at(spans, 10).id, at(spans, 20)], ["a", "b", null]);
