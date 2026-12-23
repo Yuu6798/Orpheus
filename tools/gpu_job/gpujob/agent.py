@@ -34,6 +34,7 @@ CHUNK = 1024 * 1024
 LOG_LIMIT = 50 * CHUNK
 RESERVED = {"con", "prn", "aux", "nul"} | {f"{n}{i}" for n in ("com", "lpt") for i in range(1, 10)}
 LIVE = ("running", "sealing")
+SILENT = 30  # 見張り役の印がこの秒数だけ途絶えたら、落ちたとみなす
 
 
 class JobError(Exception):
@@ -482,6 +483,22 @@ class Room:
     def put(self, **values):
         write_file(self.state_file, encode({**self.state(), **values}))
 
+    def beat(self):
+        """見張り役が生きている印。state.json を書き換えると、ほかの書き込みと食い違うので分ける。"""
+        file, now = self.root / "beat", time.time()
+        with open(file, "ab"):
+            pass
+        os.utime(file, (now, now))
+
+    def silent(self):
+        """見張り役の印が途絶えている。"""
+        last = self.state().get("beat", 0)
+        try:
+            last = max(last, os.stat(self.root / "beat").st_mtime)
+        except OSError:
+            pass
+        return time.time() - last > SILENT
+
     def lease(self, seconds):
         write_file(self.root / "lease.json", encode({"until": time.time() + seconds}))
 
@@ -671,7 +688,7 @@ class Supervisor:
         room.put(child=self.child.pid, child_mark=self.mark)
         reader = threading.Thread(target=self.pump, args=(self.child.stdout,), daemon=True)
         reader.start()
-        cause, beat, scan = None, 0.0, started
+        cause, scan = None, started
         while self.child.poll() is None:
             now = time.monotonic()
             cause = self.reason_to_stop(started)
@@ -681,9 +698,6 @@ class Supervisor:
                 scan = time.monotonic() + max(1.0, 20 * (time.monotonic() - now))
             if cause:
                 break
-            if now - beat >= 1:
-                room.put(beat=time.time())
-                beat = now
             time.sleep(0.1)
         info["run_seconds"] = round(time.monotonic() - started, 3)
         self.end_child()  # 正常に終わっても、残った子プロセスに GPU を持たせない
@@ -698,7 +712,7 @@ class Supervisor:
     def finish(self, state, code, info, problems):
         """結果の一覧を作ってから終わりにする。成功以外では出力を送らない（ログは残る）。"""
         room = self.room
-        room.put(state="sealing", beat=time.time())
+        room.put(state="sealing")
         files, parts, extra = [], [], []
         shutil.rmtree(room.out, ignore_errors=True)
         (room.out / "parts").mkdir(parents=True)
@@ -805,6 +819,17 @@ def do_start(room, ns, config):
 
 def do_supervise(room, ns, config):
     room.put(state="running", supervisor=os.getpid(), beat=time.time(), started=time.time())
+    ended = threading.Event()
+
+    def beating():
+        """命令の間も、後片付けと結果をまとめる間も、同じ間隔で印を付ける。"""
+        while not ended.wait(1):
+            try:
+                room.beat()
+            except OSError:
+                pass
+
+    threading.Thread(target=beating, daemon=True).start()
     boss = Supervisor(room, config)
     try:
         if WINDOWS:
@@ -815,6 +840,8 @@ def do_supervise(room, ns, config):
             boss.end_child()
         room.put(state="failed", problems=[f"見張り役が失敗しました（{type(exc).__name__}）"], ended=time.time())
         raise
+    finally:
+        ended.set()
     return {}
 
 
@@ -822,8 +849,7 @@ def do_poll(room, ns, _):
     if ns.lease and room.state()["state"] in LIVE:
         room.lease(ns.lease)
     state = room.state()
-    # 見張り役が落ちると beat が止まる。大きな出力をまとめている間は長く止まるので待つ。
-    if state["state"] == "running" and time.time() - state.get("beat", 0) > 30:
+    if state["state"] in LIVE and room.silent():
         state["state"] = "supervisor_lost"
     data = b""
     if ns.offset >= 0 and room.log.exists():
@@ -841,7 +867,7 @@ def do_poll(room, ns, _):
         progress = {k: progress[k] for k in ("done", "total") if type(progress.get(k)) in (int, float)}
     keep = {k: state[k] for k in ("state", "exit_code", "problems", "cleared") if k in state}
     began = state.get("started")
-    return {**keep, "progress": progress, "log": base64.b64encode(data).decode(),
+    return {**keep, "signed": (room.out / "result.sig").exists(), "progress": progress, "log": base64.b64encode(data).decode(),
             "log_bytes": room.log.stat().st_size if room.log.exists() else 0,
             "elapsed": round((state.get("ended") or time.time()) - began, 1) if began else 0}
 
@@ -859,7 +885,7 @@ def do_stop(room, ns, _):
             if state.get("cleared", True):
                 return {"stopped": True, "state": state["state"]}
             break  # 命令は終わったが、子孫かコンテナが残っている
-        if time.time() - state.get("beat", 0) > 30:
+        if room.silent():
             break
         time.sleep(0.1)
     # 見張り役が落ちたか、止め切れなかった。命令・子孫・コンテナを自分で止め、誰も残っていないと確かめたときだけ「止まった」
