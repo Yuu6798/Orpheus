@@ -277,6 +277,15 @@ elif how == "nodes":
     tree.links.new(tree.nodes.new("NodeGroupInput").outputs[0], tree.nodes.new("NodeGroupOutput").inputs[0])
     tree.nodes.new("GeometryNodeIsViewport")
     vest.modifiers.new("nodes", "NODES").node_group = tree
+elif how == "unit":
+    bpy.context.scene.unit_settings.scale_length = 0.01
+elif how == "bent":
+    # Pull one corner of the first face past its diagonal at frame 2: the quad becomes concave.
+    key = vest.shape_key_add(name="Basis"), vest.shape_key_add(name="bend")
+    key[1].data[1].co = key[0].data[1].co.lerp(key[0].data[2].co, 0.8)
+    for frame, value in ((1, 0), (2, 1)):
+        key[1].value = value
+        key[1].keyframe_insert("value", frame=frame)
 else:
     split = vest.modifiers.new("split", "SUBSURF")
     split.subdivision_type, split.levels, split.render_levels = "SIMPLE", 0, 1
@@ -290,6 +299,7 @@ bpy.ops.wm.save_as_mainfile(filepath=path)
 
 @pytest.mark.parametrize(("how", "message"), [
     ("levels", None), ("hidden", "hidden in the viewport"), ("nodes", "Is Viewport"), ("driver", "differs between"),
+    ("unit", "set Unit Scale to 1"), ("bent", "splits a bent face another way at frame 2"),
 ])  # fmt: skip
 def test_surfaces_follow_the_rendered_shape(blender_rig, tmp_path, how, message):
     program, blend = blender_rig

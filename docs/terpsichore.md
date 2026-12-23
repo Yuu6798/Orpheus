@@ -66,13 +66,13 @@ uv run --no-sync --project tools/terpsichore terpsichore run projects/rig-job.js
 uv run --no-sync --project tools/terpsichore terpsichore rig apply projects/rig-take character.blend projects/rig-out --map projects/rig/map.json --executable BLENDER_EXE
 ```
 
-1. `rig probe` は骨の名前（VRM Add-on、VRoid、Mixamo の付け方）から対応表 `map.json` を推測し、静止姿勢の関節と靴底を `bind.npz` にする。推測できない骨は空のまま `missing_joints` に出る。空欄を書き足して `--map` で渡し直す。つま先と指は省ける（中立の体格から補い、`filled_joints` に残る）。
+1. `rig probe` は骨の名前（VRM Add-on、VRoid、Mixamo の付け方）から対応表 `map.json` を推測し、静止姿勢の関節と靴底を `bind.npz` にする。シーンの Unit Scale が 1 でない `.blend` は、長さを取り違えないよう止める。推測できない骨は空のまま `missing_joints` に出る。空欄を書き足して `--map` で渡し直す。つま先と指は省ける（中立の体格から補い、`filled_joints` に残る）。
 2. ジョブの `inputs.bind` に `rig/bind.npz` を渡して計算する。`generate` でも `solve` でもよい。
 3. `rig apply` は世界座標の回転を骨ごとの局所の回転に直してキーを打ち、保存したファイルを開き直して全コマの位置と回転を照合する。位置 0.5 mm、回転 0.02 度を超えたら失敗にする。`--distal 0.6` で指先の節も第 2 節に合わせて曲げる。元の動きは消さずに外す。
 
 骨格は Z が上、正面が -Y、左手が +X を向いて立っていること。物体の回転と均一な拡縮（センチメートルの骨格など）は扱う。別の体格用に計算した動き、縦横で違う拡縮、対応する骨に掛かったコンストレイントは止まる（最後の 1 つは `--mute-constraints` で外せる）。揺れもの・表情・視線・補助の骨は動かさない。骨の位置が合うことと、皮膚や衣装がきれいに曲がることは別なので、描いて確かめる。
 
-衣装を付けて描いたら、`rig surfaces TAKE projects/rig-out CLIP.mp4 parts.json MESHES --executable BLENDER_EXE` が、腕と衣装の変形後の面を全コマで取り出し、[衣装の検査](#手が衣装に入る)の `handoff` にそのまま渡せる形にする。`parts.json` は `{"arm_L": {"object": "Body", "bones": ["hand.L", "lower_arm.L"]}, "arm_R": …, "cloth_skirt": {"object": "Skirt"}}` のように、メッシュと頂点グループで部位を書く。面は 1 組の三角形で全コマを表すので、途中のコマで頂点の数や面のつなぎが変わるメッシュは止める。取り出すのは描画と同じ形で、モディファイアの効き方と細分化の段数がビューポートと違えば描画の側にそろえ、そろえた物を `matched_to_render` に返す（`actor.blend` は変えない）。ビューポートで隠した物、ドライバーで食い違う物、ジオメトリーノードの Is Viewport を使う物は、描いた形を取り出せないので止める。
+衣装を付けて描いたら、`rig surfaces TAKE projects/rig-out CLIP.mp4 parts.json MESHES --executable BLENDER_EXE` が、腕と衣装の変形後の面を全コマで取り出し、[衣装の検査](#手が衣装に入る)の `handoff` にそのまま渡せる形にする。`parts.json` は `{"arm_L": {"object": "Body", "bones": ["hand.L", "lower_arm.L"]}, "arm_R": …, "cloth_skirt": {"object": "Skirt"}}` のように、メッシュと頂点グループで部位を書く。面は 1 組の三角形で全コマを表すので、途中のコマで頂点の数や面のつなぎが変わるメッシュは止める。大きく曲がった四角形などで、Blender の三角形への分け方が途中で変わるときも止めるので、描く前に Triangulate（Fixed）で分け方を決めておく。取り出すのは描画と同じ形で、モディファイアの効き方と細分化の段数がビューポートと違えば描画の側にそろえ、そろえた物を `matched_to_render` に返す（`actor.blend` は変えない）。ビューポートで隠した物、ドライバーで食い違う物、ジオメトリーノードの Is Viewport を使う物は、描いた形を取り出せないので止める。
 
 ## Orpheus で試写する
 
