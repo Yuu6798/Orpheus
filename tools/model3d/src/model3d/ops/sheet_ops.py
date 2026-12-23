@@ -73,6 +73,13 @@ def sheet_match_settings(parameters):
     return out
 
 
+def _background_seen(mask):
+    """描いた絵の全部の画素が人物になったら止める（背景が白い絵を、そのまま渡したときなど）。"""
+    if mask.all():
+        raise ToolError("描いた絵の全部の画素が人物になりました。背景を透かして描くか、緑でない 1 色の背景なら、その色の決まりを background に渡してください"
+                        "（白なら {\"r\": [236, 255], \"g\": [236, 255], \"b\": [236, 255]}）")
+
+
 @register("check.sheet_match", inputs=("sheet", "render"), outputs=("report", "overlay"),
           capability={"aliases": ["設定画に輪郭を重ねて比べる", "三面図とモデルのずれを測る", "設定画と色を比べる", "compare a render with the design sheet"],
                       **execution.LOCAL, **parameters(SHEET_MATCH)},
@@ -92,11 +99,13 @@ def sheet_match(inputs, parameters, outputs, context):
     _refuse_unknown(parameters, SHEET_MATCH["properties"], "check.sheet_match")
     masking, s = _masking(parameters), sheet_match_settings(parameters)
     sheet, sheet_alpha = checkpoint.read_image(inputs["sheet"])
+    see_through = sheet_alpha is not None and sheet_alpha.min() < checkpoint.ALPHA_MIN          # 透けの無い RGBA は、紙の色で見分ける
     render, render_mask, used = _read_person(inputs["render"], masking)
+    _background_seen(render_mask)
     render = checkpoint.whitened(render, render_mask)                              # 設定画の紙と同じ、白い地に置く
     height, width = render_mask.shape
     at = s["at"] or {"center": [sheet.shape[1] / 2, sheet.shape[0] / 2], "height": float(sheet.shape[0])}
-    cut, alpha, inside, scale, origin = core.framed(core.on_paper(sheet, sheet_alpha), sheet_alpha, at, (width, height))
+    cut, alpha, inside, scale, origin = core.framed(core.on_paper(sheet, sheet_alpha), sheet_alpha if see_through else None, at, (width, height))
     figure, how = core.sheet_figure(cut, alpha, inside, scale, s["paper"], s["guide_lines"])
     pictures, masks = (cut, render), (figure, render_mask & inside)
     first, last = 0, height
