@@ -1,6 +1,8 @@
 """check.rebuild: フォルダーを控え、作り直した物が同じか・違うならどの配列がどれだけかを答える。"""
 import shutil
+import struct
 import zipfile
+import zlib
 
 import numpy as np
 import pytest
@@ -65,8 +67,9 @@ def test_a_changed_array_is_named_with_its_size(tmp_path, frozen):
     assert result["status"] == "needs_review" and "形: parts/body.npz が違います（配列 co）" in result["steps"]["same"]["unresolved"][0]
     apart = report["groups"]["形"]["different"][0]
     assert apart["changed"] == ["co"] and apart["difference"]["co"] == {"changed": 1, "values": 30, "largest": 0.25}
-    without = step(tmp_path, {"folder": "moved", "report_only": True}, frozen)
-    assert without[0]["status"] == "succeeded" and "difference" not in without[1]["groups"]["形"]["different"][0]
+    for more in ({}, {"original": "moved"}):                                         # 元のファイルが無いか、台帳の控えと変わっていれば、差は出さない
+        without = step(tmp_path, {"folder": "moved", "report_only": True, **more}, frozen)
+        assert without[0]["status"] == "succeeded" and "difference" not in without[1]["groups"]["形"]["different"][0]
     with pytest.raises(ToolError, match="不合格"):
         executor_error(tmp_path, {"folder": "moved", "strict": True}, frozen)
 
@@ -127,8 +130,12 @@ def test_arrays_with_named_fields_keep_their_field_names_and_types(tmp_path):
     (np.array([2 ** 63 + 1], np.uint64), np.array([-1], np.int64), 1, float(2 ** 63 + 2)),
     (np.array([0, 255], np.uint8), np.array([255, 255], np.uint8), 1, 255.0),
     (np.array([True, False]), np.array([True, True]), 1, 1.0),
+    (np.array([2 ** 53 + 1, 3]), np.array([2.0 ** 53, 3.0]), 1, 0.0),                                      # 整数と小数。違う数は数え、差は小数で出す
+    (np.array(4), np.array(4.5), 1, 0.5),
+    (np.array([np.nan, 1.0]), np.array([np.nan, 1.5]), 1, 0.5),                                            # NaN どうしは同じ
+    (np.ones(1, np.longdouble), np.ones(1, np.longdouble) + np.finfo(np.longdouble).eps, 1, float(np.finfo(np.longdouble).eps)),
 ])
-def test_whole_numbers_are_compared_without_rounding(old, new, changed, largest):
+def test_numbers_are_compared_without_rounding(old, new, changed, largest):
     row = ledger.gap(old, new)
     assert (row["changed"], row["largest"]) == (changed, largest)
 
@@ -139,30 +146,40 @@ def test_a_grey_16_bit_picture_keeps_its_values(tmp_path):
 
 
 def test_pictures_that_pixels_cannot_tell_apart_are_compared_by_bytes(tmp_path):
-    """読むと同じ画素になってしまう 2 枚（透ける色を決めた 16 ビットの灰色、2 コマ目だけが違う動く PNG）を、違うと言う。"""
+    """読むと同じ画素になってしまう 2 枚（透ける色を決めた 16 ビットと 4 ビットの灰色、2 コマ目だけが違う動く PNG）を、違うと言う。"""
     def grey(value, path):
-        Image.fromarray(np.array([[value, 7]], np.uint16)).save(path, transparency=7)
+        Image.fromarray(np.array([[300 + value, 7]], np.uint16)).save(path, transparency=7)
+
+    def coarse_grey(value, path):                                                                          # Pillow では書けないので、塊を並べる
+        chunks = {b"IHDR": struct.pack(">IIBBBBB", 2, 1, 4, 0, 0, 0, 0), b"tRNS": struct.pack(">H", 5 + value), b"IDAT": zlib.compress(b"\0\x56"), b"IEND": b""}
+        path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"".join(struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+                                                         for kind, data in chunks.items()))
 
     def moving(value, path):
-        Image.new("RGB", (4, 4)).save(path, save_all=True, append_images=[Image.new("RGB", (4, 4), (value % 256, 0, 0))], duration=50)
+        Image.new("RGB", (4, 4)).save(path, save_all=True, append_images=[Image.new("RGB", (4, 4), (9 + value, 0, 0))], duration=50)
 
-    for save in (grey, moving):
+    for save in (grey, coarse_grey, moving):
         rows = []
-        for value in (300, 301):
+        for value in (0, 1):
             save(value, tmp_path / "picture.png")
+            Image.open(tmp_path / "picture.png").load()                                                    # 壊れた絵ではない
             rows.append(ledger.describe(tmp_path / "picture.png"))
         assert [row["kind"] for row in rows] == ["bytes", "bytes"] and rows[0]["sha256"] != rows[1]["sha256"], save.__name__
 
 
 def test_an_archive_with_a_note_beside_the_arrays(tmp_path):
-    """npz に配列でないファイルが混ざっていても、控えて比べられる。"""
-    rows = []
-    for note in (b"", b"first", b"other"):
-        np.savez(tmp_path / "mixed.npz", co=np.arange(3))
+    """npz に配列でないファイルが混ざっていても、控えて比べられる。中身のバイトが同じでも、配列とは区別する。"""
+    def mixed(name, data, **arrays):
+        np.savez(tmp_path / "mixed.npz", co=np.arange(3), **arrays)
         with zipfile.ZipFile(tmp_path / "mixed.npz", "a") as file:
-            file.writestr("note.txt", note)
-        rows.append(ledger.describe(tmp_path / "mixed.npz")["arrays"])
-    assert [row["note.txt"]["shape"] for row in rows] == [[0], [5], [5]] and rows[1]["co"] == rows[2]["co"] and rows[1]["note.txt"] != rows[2]["note.txt"]
+            file.writestr(name, data)
+        return ledger.describe(tmp_path / "mixed.npz")
+
+    rows = [mixed("note", note)["arrays"] for note in (b"", b"first", b"other")]
+    assert [row["note"]["shape"] for row in rows] == [[0], [5], [5]] and rows[1]["co"] == rows[2]["co"] and rows[1]["note"] != rows[2]["note"]
+    np.savez(tmp_path / "mixed.npz", co=np.arange(3), note=np.frombuffer(b"first", np.uint8))
+    assert ledger.describe(tmp_path / "mixed.npz")["arrays"]["note"] != rows[1]["note"]
+    assert mixed("note", b"first", note=np.arange(2))["kind"] == "bytes"                                  # 同じ名前の配列があると、片方しか読めない
 
 
 def spoiled(good, at, data):

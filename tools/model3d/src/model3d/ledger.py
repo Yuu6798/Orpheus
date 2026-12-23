@@ -25,25 +25,28 @@ def _row(array):
 
 
 def _arrays(path):
-    """npz の {名前: 配列}。配列でない中身（説明の文など）は、バイトの列にする。オブジェクト入り・壊れた物は None（バイトで控える）。"""
+    """npz の {名前: 配列}。配列でない中身（説明の文など）は、型の無いバイトの列（|V1）にする。オブジェクト入り・同じ名前が 2 つある物・壊れた物は
+    None（バイトで控える）。"""
     try:
         with np.load(path, allow_pickle=False) as data:
             found = {name: data[name] for name in sorted(data.files)}
-        return {name: np.frombuffer(value, np.uint8) if isinstance(value, bytes) else value for name, value in found.items()}
+            twice = len(found) < len(data.files)
+        return None if twice else {name: np.frombuffer(value, "V1") if isinstance(value, bytes) else value for name, value in found.items()}
     except Exception:                       # 壊れ方で OSError・EOFError・BadZipFile・zlib.error・RuntimeError などが出る
         return None
 
 
 def _pixels(path):
-    """PNG の画素。8 ビットに丸めて読まれる絵（1 色 16 ビットの色の絵と、透ける色を決めた灰色の絵。ほかの灰色の 16 ビットは丸められない）、
-    1 コマ目しか読まれない動く PNG、読めない物は None（バイトで控える）。"""
+    """PNG の画素。読むと違いが消える絵（8 ビットに丸められる 16 ビットの色の絵、8 ビットのほかでは透ける色が当たらない、透ける色を決めた灰色の絵、
+    1 コマ目しか読まれない動く PNG）と、読めない物は None（バイトで控える）。"""
     from PIL import Image
 
     from .checkpoint import _deep
     try:
         with Image.open(path) as image:
             clear = "transparency" in image.info
-            if getattr(image, "n_frames", 1) > 1 or (_deep(image) and (clear or not image.mode.startswith("I"))):
+            grey = image.mode in ("1", "L") or image.mode.startswith("I")
+            if getattr(image, "n_frames", 1) > 1 or (clear if grey else _deep(image)):
                 return None
             keep = "RGBA" if clear or image.mode in ("P", "PA") else None
             return np.asarray(image.convert(keep) if keep else image).copy()
@@ -114,14 +117,17 @@ def check_ledger(data):
 
 
 def _numbers(old, new):
-    """数の配列どうしの、違う所と、そこの差。整数どうしは整数のまま比べる（小数に直すと、2 の 53 乗を超える値の差が消える）。"""
-    if old.dtype.kind in "iub" and new.dtype.kind in "iub":
-        changed = old != new
-        wide = np.int64 if max(old.dtype.itemsize, new.dtype.itemsize) <= 4 else object        # 64 ビットどうしの差は、桁あふれしない Python の整数で
-        return changed, np.abs(old[changed].astype(wide) - new[changed].astype(wide))
-    a, b = old.astype(np.float64), new.astype(np.float64)
-    changed = (a != b) & ~(np.isnan(a) & np.isnan(b))
-    return changed, np.abs(a[changed] - b[changed])
+    """数の配列どうしの、違う所と、そこの差。どちらも丸めずに比べる: 整数と小数は Python の数にそろえ（小数に直すと、2 の 53 乗を超える整数の違いが
+    消える）、整数どうしの差は桁あふれしない型で引く。"""
+    whole = [array.dtype.kind in "iub" for array in (old, new)]
+    if any(whole) and not all(whole):
+        old, new = old.astype(object), new.astype(object)
+    changed = ((old != new) & ~((old != old) & (new != new))).astype(bool)                       # NaN どうしは同じとみなす
+    a, b = old[changed], new[changed]
+    if all(whole):
+        wide = np.int64 if max(old.dtype.itemsize, new.dtype.itemsize) <= 4 else object
+        a, b = a.astype(wide), b.astype(wide)
+    return changed, np.abs(a - b)
 
 
 def gap(old, new):
@@ -138,8 +144,13 @@ def gap(old, new):
     return {**kinds, "changed": int(changed.sum()), "values": int(old.size), "largest": float(distance.max()) if finite else None}
 
 
+def _alike(one, other):
+    """2 つの控えの中身が同じか（ファイルの大きさは、圧縮のしかたで変わるので見ない）。"""
+    return {k: v for k, v in one.items() if k != "bytes"} == {k: v for k, v in other.items() if k != "bytes"}
+
+
 def _apart(name, old, new, folder, original):
-    """違うファイル 1 つの説明。original（控えたときのファイルのあるフォルダー）があれば、どれだけ違うかも。"""
+    """違うファイル 1 つの説明。original（控えたときのファイルのあるフォルダー）に、台帳と同じ中身のファイルがあれば、どれだけ違うかも。"""
     row = {"file": name, "kind": new["kind"], "bytes": [old.get("bytes"), new["bytes"]]}
     names = None
     if old["kind"] == new["kind"] == "arrays":
@@ -148,7 +159,7 @@ def _apart(name, old, new, folder, original):
         row.update(changed=names, removed=sorted(set(before) - set(after)), added=sorted(set(after) - set(before)))
     elif old["kind"] == new["kind"] == "pixels":
         row["shape"] = [old.get("shape"), new["shape"]]
-    if original is not None and (Path(original) / name).is_file():
+    if original is not None and (Path(original) / name).is_file() and _alike(describe(Path(original) / name), old):
         first, second = _content(Path(original) / name), _content(Path(folder) / name)
         if first[0] == second[0] == "arrays":
             row["difference"] = {key: gap(first[1][key], second[1][key]) for key in names or () if key in first[1]}
@@ -164,8 +175,7 @@ def compare(ledger, folder, original=None):
     for group, old in ledger["files"].items():
         new = now[group]
         judged = {name: row for name, row in old.items() if row["kind"] != "size"}
-        apart = [_apart(name, row, new[name], folder, original) for name, row in judged.items()
-                 if name in new and {k: v for k, v in row.items() if k != "bytes"} != {k: v for k, v in new[name].items() if k != "bytes"}]
+        apart = [_apart(name, row, new[name], folder, original) for name, row in judged.items() if name in new and not _alike(row, new[name])]
         missing = [name for name in old if name not in new]
         out[group] = {"files": len(judged), "same": len(judged) - len(apart) - sum(name in judged for name in missing),
                       "arrays": sum(len(row.get("arrays") or ()) for row in judged.values()), "different": apart, "missing": missing,
