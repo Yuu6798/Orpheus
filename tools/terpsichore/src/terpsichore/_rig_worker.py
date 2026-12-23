@@ -27,6 +27,13 @@ def pick(name):
     return rig
 
 
+def check_unit(scene):
+    """Positions leave this worker as metres."""
+    unit = scene.unit_settings.scale_length
+    if abs(unit - 1) > 1e-6:
+        raise ValueError(f"one unit of this scene is {unit:g} m, set Unit Scale to 1 and scale the character to metres")
+
+
 def rest_matrices(rig):
     """World rest of each bone with a pure rotation, so that a scaled object still gives metres."""
     result = []
@@ -226,7 +233,7 @@ def surfaces(request, out):
             raise ValueError(f"{name}: no mesh object {part['object']}")
         objects[name] = obj
     matched = match_render(scene)
-    topology, chosen, corners, start = {}, {}, {}, 0
+    topology, chosen, corners, split, start = {}, {}, {}, {}, 0
     values = None
     for frame in range(scene.frame_start, scene.frame_end + 1):
         scene.frame_set(frame)
@@ -243,24 +250,34 @@ def surfaces(request, out):
             corner, sizes = np.empty(len(mesh.loops), int), np.empty(len(mesh.polygons), int)
             mesh.loops.foreach_get("vertex_index", corner)
             mesh.polygons.foreach_get("loop_total", sizes)
+            mesh.calc_loop_triangles()
+            faces = np.empty(len(mesh.loop_triangles) * 3, int)
+            mesh.loop_triangles.foreach_get("vertices", faces)
+            faces = faces.reshape(-1, 3)
             if name not in chosen:
-                mesh.calc_loop_triangles()
-                faces = np.array([tuple(t.vertices) for t in mesh.loop_triangles], int).reshape(-1, 3)
+                used = np.ones(len(faces), bool)
                 keep = part_vertices(obj, parts[name])
                 if keep is not None:
                     if len(points) != len(obj.data.vertices):
                         raise ValueError(f"{name}: a modifier changes the vertices, select a whole object instead")
-                    faces = faces[np.isin(faces, sorted(keep)).all(axis=1)]
-                if not len(faces):
+                    used = np.isin(faces, sorted(keep)).all(axis=1)
+                if not used.any():
                     raise ValueError(f"{name}: no triangles selected")
-                chosen[name], local = np.unique(faces, return_inverse=True)
+                chosen[name], local = np.unique(faces[used], return_inverse=True)
                 topology[name] = local.reshape(-1, 3) + start
                 corners[name] = len(points), corner, sizes
+                split[name] = used, faces[used]
                 start += len(chosen[name])
             if len(points) != corners[name][0]:
                 raise ValueError(f"{name}: the number of vertices changes at frame {frame}")
             if not all(map(np.array_equal, corners[name][1:], (corner, sizes))):
                 raise ValueError(f"{name}: the faces change at frame {frame}, one fixed set of triangles is needed")
+            used, first = split[name]
+            if not np.array_equal(faces[used], first):
+                raise ValueError(
+                    f"{name}: Blender splits a bent face another way at frame {frame}, "
+                    "triangulate the mesh before rendering (Triangulate modifier, Fixed)"
+                )
             world = matrix(view.matrix_world)
             rows.append(points[chosen[name]] @ world[:3, :3].T + world[:3, 3])
             view.to_mesh_clear()
@@ -285,6 +302,7 @@ def main():
         if hashlib.file_digest(stream, "sha256").hexdigest() != request["sha256"]:
             raise ValueError("input hash mismatch")
     bpy.ops.wm.open_mainfile(filepath=str(blend), load_ui=False, use_scripts=False)
+    check_unit(bpy.context.scene)
     result = {"blender": bpy.app.version_string}
     if request["mode"] == "surfaces":
         result.update(surfaces(request, out))
