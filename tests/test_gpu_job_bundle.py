@@ -8,6 +8,7 @@ import sys
 import zipfile
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 TOOL = Path(__file__).resolve().parents[1] / "tools" / "gpu_job"
@@ -243,13 +244,13 @@ def test_format_checks_find_truncated_files(tmp_path):
     def box(name, data=b""):
         return struct.pack(">I", 8 + len(data)) + name + data
     glb = b"glTF" + struct.pack("<II", 2, 12)
-    npz = tmp_path / "x.npz"
-    with zipfile.ZipFile(npz, "w") as out:
-        out.writestr("a.npy", b"\x93NUMPY" * 50)
+    npz, npy = tmp_path / "x.npz", tmp_path / "x.npy"
+    np.savez(npz, a=np.arange(20))
+    np.save(npy, np.arange(20, dtype=np.float32).reshape(4, 5))
     good = {"mp4": box(b"ftyp", b"isom") + box(b"moov") + box(b"mdat", b"1" * 100),
             "png": b"\x89PNG\r\n\x1a\n" + b"0" * 100 + b"IEND\xaeB`\x82", "glb": glb, "json": b'{"a": 1}',
             "wav": b"RIFF" + struct.pack("<I", 40) + b"WAVE" + b"0" * 36, "jpeg": b"\xff\xd8\xff" + b"0" * 90 + b"\xff\xd9",
-            "npz": npz.read_bytes(), "gif": b"GIF89a00;"}
+            "npz": npz.read_bytes(), "npy": npy.read_bytes(), "gif": b"GIF89a00;"}
     for kind, data in good.items():
         path = tmp_path / f"f.{kind}"
         path.write_bytes(data)
@@ -258,6 +259,30 @@ def test_format_checks_find_truncated_files(tmp_path):
             path.write_bytes(broken)
             with pytest.raises(JobError):
                 checks.check_format(path, kind)
+
+
+def test_an_array_must_hold_all_the_values_its_header_declares(tmp_path):
+    path, packed = tmp_path / "a.npy", tmp_path / "a.npz"
+    record = np.dtype([("name", "<U5"), ("at", "<f4", (3,)), ("on", "?")], align=True)
+    arrays = [np.zeros((3, 4), dtype) for dtype in ("?", "u1", ">i2", "f2", "c16", "S7", "U3", "M8[ns]", "V6", record)]
+    for array in [*arrays, np.array(5.0), np.zeros((0, 9)), np.asfortranarray(np.ones((5, 2)))]:
+        np.save(path, array)
+        checks.check_format(path, "npy")
+        whole = path.read_bytes()
+        for cut in (6, 9, 40, len(whole) - 1):
+            path.write_bytes(whole[:cut])
+            with pytest.raises(JobError):
+                checks.check_format(path, "npy")
+            with zipfile.ZipFile(packed, "w") as out:      # zip としては正しくても、中の配列が切れている
+                out.writestr("a.npy", whole[:cut])
+            with pytest.raises(JobError):
+                checks.check_format(packed, "npz")
+    np.save(path, np.array([{"a": 1}], dtype=object), allow_pickle=True)
+    checks.check_format(path, "npy")
+    for version in ((2, 0), (3, 0)):
+        with open(path, "wb") as stream:
+            np.lib.format.write_array(stream, np.arange(9), version=version)
+        checks.check_format(path, "npy")
 
 
 def test_example_contract_is_valid():
