@@ -22,7 +22,7 @@ def _glyph_problems(font, characters, *, draft=False):
 
 def check_glyphs(font, characters):
     for char, _ in _glyph_problems(font, characters):
-        raise ValueError(f"font has no distinct glyph for {char!r} (U+{ord(char):04X})")
+        raise ValueError(f"font has no distinct glyph for {char!r} ({' '.join(f'U+{ord(c):04X}' for c in char)})")
 
 
 def glyph_audit(font, lines):
@@ -57,12 +57,13 @@ def gap_note(report):
     return f"全角空白 U+3000 を {count} 箇所検出。折り返し・左右分割の区切りを除き、横書きは 1 字幅の透明な余白、縦書きは空きマスで表示。原文は維持。"
 
 
-def split_caption(text, measure, available, *, prefer_phrases=False):
+def split_caption(text, measure, available, *, prefer_phrases=False, splits=None):
+    """splits は分けてよい位置（結合文字を切り離さない呼び手が渡す）。省くとコードポイントの境目すべて。"""
     if measure(text) <= available:
         return [text]
     # Prefer word boundaries. Japanese can break between ordinary characters.
     choices = []
-    for i in range(1, len(text)):
+    for i in range(1, len(text)) if splits is None else splits:
         first, second = text[:i].rstrip(), text[i:].lstrip()
         if not first or not second or second[0] in "、。，．）」』？！!?.,;:" or first[-1] in "（「『":
             continue

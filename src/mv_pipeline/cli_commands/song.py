@@ -1,5 +1,6 @@
 """One-command fx lyric videos, with unreviewed inputs kept as previews."""
 
+import argparse
 from pathlib import Path
 
 from ..io import PipelineError
@@ -21,6 +22,14 @@ def _song_parser(commands):
     parser.add_argument("--font", type=Path, help="歌詞を収録したローカルのフォント")
     parser.add_argument("--motion", choices=("float", "impact", "echo", "still"), help="文字の出方（既定 float）")
     parser.add_argument("--anchor", choices=("upper", "center", "lower"), help="歌詞の位置（既定 lower）")
+    parser.add_argument("--wrap", choices=("phrase", "char", "off"),
+                        help="禁則を守って 3 段（縦画面は 5 段）まで折り返す。phrase は文節寄り、char は長さだけ。省略時は 2 段まで")
+    parser.add_argument("--vertical", choices=("right", "center", "left", "off"), help="歌詞を縦書きにして、画面の右・中央・左に置く")
+    parser.add_argument("--ruby", type=Path, metavar="JSON", help='ルビの表 [["永遠", "とわ"], ["空", "くう", 3], …]（3 番目は行の番号）')
+    parser.add_argument("--karaoke", action=argparse.BooleanOptionalAction,
+                        help="語の時刻（拡張 LRC・--words-output の JSON など）に合わせて色を左から流す")
+    parser.add_argument("--harmony-lyrics", type=Path, metavar="FILE",
+                        help="同時に歌う別のパートの .lrc か .json。主旋律の反対側に小さく置く")
     parser.add_argument("--bpm", type=float, help="0 秒を拍頭とする既知のテンポ。省略時は拍を照合しない")
     parser.add_argument("--reviewed", action="store_true", help="音源と歌詞時刻を確認した後に使う。省略時は試写版")
     parser.add_argument("--json", action="store_true", help="結果を JSON で表示")
@@ -44,6 +53,11 @@ def render_song(args, progress):
     args.anchor = args.anchor or "lower"
     if args.motion not in ("float", "impact", "echo", "still") or args.anchor not in ("upper", "center", "lower"):
         raise PipelineError("前の演出設定を読み取れません。--motion と --anchor を指定してください")
+    for key in ("wrap", "vertical"):
+        if getattr(args, key, None) == "off":
+            setattr(args, key, None)
+    if getattr(args, "wrap", None) not in (None, "phrase", "char") or getattr(args, "vertical", None) not in (None, "right", "center", "left"):
+        raise PipelineError("前の字組みの設定を読み取れません。--wrap と --vertical を指定してください")
     if type(args.fps) is not int or not 1 <= args.fps <= 60:
         raise PipelineError("--fps は 1〜60 の整数にしてください")
     if args.bpm is not None and not (type(args.bpm) in (int, float) and 0 < args.bpm <= 600):
@@ -66,6 +80,7 @@ def song_command(args):
         lines.append(f"背景は{background}、歌詞は {result['reuse']['lyric_frames']}/{result['frames']} コマを再利用しました。")
         lines.append(f"静止画 {result['reused_stills']} 枚は再圧縮を省いてコピーしました。")
     lines.append(summary(result["performance"]) + "（内訳は result.json）")
+    lines += [f"注意  {note}" for part in (result["timing"], result.get("harmony", {})) for note in part.get("notes", [])]
     if result["omitted"]:
         lines.append("BPM が未指定のため拍の照合を省略しました。")
     if result.get("next"):

@@ -32,7 +32,7 @@ PORTRAIT_UI = [{"name": "top", "box": [0.0, 0.0, 1.0, 0.06]},
                {"name": "right", "box": [0.86, 0.45, 1.0, 0.88]},
                {"name": "bottom", "box": [0.0, 0.80, 1.0, 1.0]}]
 _TEXT_DEFAULTS = {"font": None, "rows": {"align": "center", "gap_em": 0.05}, "reveal": "line", "enter": None, "exit": None, "glow": None,
-                  "follow_camera": False, "exclusive": True, "sung": True}
+                  "follow_camera": False, "exclusive": True, "sung": True, "wipe": False, "wrap": None}
 LAYER_DEFAULTS = {
     "back": {"z": "behind", "box": [0.04, 0.18, 0.96, 0.44], "size_px": 180.0, "color": [255.0, 255.0, 255.0],
              "accent_color": [255.0, 90.0, 170.0], "opacity": 0.92, "stroke_px": 0.0, "stroke_color": [0.0, 0.0, 0.0],
@@ -239,10 +239,10 @@ def _style_fields(raw):
     for key in ("size_px", "opacity", "stroke_px", "fade_in_s", "fade_out_s"):
         if key in raw:
             out[key] = float(raw[key])
-    for key in ("font", "reveal"):
+    for key in ("font", "reveal", "wrap"):
         if key in raw:
             out[key] = raw[key]
-    for key in ("follow_camera", "exclusive", "sung"):
+    for key in ("follow_camera", "exclusive", "sung", "wipe"):
         if key in raw:
             out[key] = bool(raw[key])
     if "rows" in raw:
@@ -288,7 +288,10 @@ def _normalize_fonts(lyrics):
 
 def _normalize_line(line, time):
     words = [{"text": w["text"], "t": None if w.get("t") is None else time(w["t"], "語の t"), "accent": bool(w.get("accent", True)),
-              "color": None if w.get("color") is None else _vec(w["color"]), "row": int(w.get("row", 0))}
+              "color": None if w.get("color") is None else _vec(w["color"]), "row": int(w.get("row", 0)),
+              # 書いた語にだけ残す（書いていない spec の正規化した内容は変えない）
+              **({"end": time(w["end"], "語の end")} if w.get("end") is not None else {}),
+              **({"ruby": w["ruby"]} if w.get("ruby") else {})}
              for w in line.get("words", [])]
     return {"layer": line["layer"], "text": line["text"], "start": time(line["start"], "歌詞の start"),
             "end": time(line["end"], "歌詞の end"), "words": words, "style": _style_fields(line.get("style", {})),
@@ -543,6 +546,11 @@ def _validate_semantics(data):
             raise PipelineError(f"dance spec: 歌詞 {line['text']!r} の end は start より後にしてください")
         if line["words"] and "".join(w["text"] for w in line["words"]) != line["text"]:
             raise PipelineError(f"dance spec: 歌詞 {line['text']!r} の words をつなげた文字列が text と一致しません")
+        for word in line["words"]:
+            if word.get("end") is not None and (word["t"] is None or word["end"] <= word["t"]):
+                raise PipelineError(f"dance spec: 歌詞 {line['text']!r} の語 {word['text']!r} の end は t より後にしてください")
+        if style["wrap"] and any(word["row"] for word in line["words"]):
+            raise PipelineError(f"dance spec: 歌詞 {line['text']!r} は words の row と wrap のどちらか片方だけ使えます")
         if line["start"] >= duration:
             warnings.append(f"lyrics: {line['text']!r} はショットの長さの後に始まるので出ません")
     return warnings

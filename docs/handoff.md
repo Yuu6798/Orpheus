@@ -107,7 +107,7 @@ uv run mv handoff unpack PACKET_OR_JOB [--out DIR] [--alpha-threshold 16] [--hol
 - Gemini の 3 つのアダプタ（動画、画像の単発とまとめ送り）は、束の入力画像を `request.json` の sha256 と照らし、違えば送らずに止まる。
   直接 `--request` で動かすときも同じ。sha256 の欄が無い手書きの束は、まとめ送りは止まり、動画と単発の画像は照合せずに送る。`mv handoff run` は、送る前に束を作り直す。
 - `duration_s` の `5.0` は `5` と同じ依頼として扱う（束には `5` と書く）。端数のある秒は束には残り、受け付けない送信先のアダプタが送る前に断る。
-- 結果は `video-job-result/0.2`。動画の sha256・バイト数に加えて、ffprobe で読んだ大きさ・fps・コマ数・尺・音の有無（`media`）を残す。
+- 結果は `video-job-result/0.2`。動画の sha256・バイト数に加えて、FFmpeg で読んだ大きさ・fps・コマ数・尺・音の有無（`media`）を残す。
   依頼の設定と違う所は、要約の `differences` に並べる（合否は決めない）。
 - アダプタは `scripts/video_gemini_omni.py`（送信あり。[設定の範囲](video-gemini-omni.md)）と、手元の確認用の `scripts/video_standin.py`
   （ffmpeg で静止画から作る。送信なし）。生成が長いときは、アダプタの設定の `timeout_s` を延ばす。時間切れでも、受け付け済みなら

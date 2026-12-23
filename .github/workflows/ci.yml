@@ -100,6 +100,12 @@ jobs:
           fi
           ffmpeg -version
 
+      # 縦書きとルビのテストは、本物の日本語の書体で描く。
+      - name: Install a Japanese font
+        run: |
+          bash .github/install-ubuntu-packages.sh fonts-noto-cjk
+          test -f /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+
       - name: Build historical output references on this runner
         run: bash .github/prepare-golden-references.sh
 

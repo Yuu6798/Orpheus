@@ -282,3 +282,69 @@ def test_weighted_cli_scales_notes_keeps_hold_warning_and_manual_mora(tmp_path, 
     assert notes[0]["mora"] == [["a", 0, 2.25], ["o", 2.25, 3.0]]
     assert notes[1]["mora"] == manual["mora"]
     assert read_json(out / "review.json")["issues"][0]["code"] == "long_hold"
+
+
+# ---- 母音から母音への境界（--snap-vowels） -----------------------------------------------------
+
+FORMANTS = {"a": (800, 1300), "i": (300, 2300), "u": (350, 1200), "e": (500, 1900), "o": (500, 850), "n": (250, 1100)}
+
+
+def _sung(first, second, cut, *, rate=16000, pitch=180, vibrato=0.0, noise=0.0, end=0.8):
+    """声の高さを揺らし、響きだけを cut 秒で 20 ms かけて替えた合成音。"""
+    t = np.arange(round(rate * end)) / rate
+    f0 = pitch * (1 + vibrato * np.sin(2 * np.pi * 5.5 * t))
+    phase = 2 * np.pi * np.cumsum(f0) / rate
+    mix = np.clip((t - cut) / 0.020 + 0.5, 0, 1)
+    low, high = ((1 - mix) * a + mix * b for a, b in zip(FORMANTS[first], FORMANTS[second]))
+    out = np.zeros(len(t))
+    for k in range(1, 30):
+        f = k * f0
+        level = 1 / (1 + ((f - low) / 90) ** 2) + 0.6 / (1 + ((f - high) / 120) ** 2) + 0.02
+        out += level / k**0.5 * np.sin(k * phase) * (f < rate / 2)
+    return 0.5 * out / np.abs(out).max() + noise * np.random.default_rng(0).normal(size=len(t))
+
+
+def _snap(signal, text, rate=16000, **options):
+    with wave.open(io.BytesIO(_wav(signal, rate)), "rb") as source:
+        snap = Snap(source, **options)
+        return snap, draft([_word(text, 0.8)], snap=snap)[1][0]["mora"][0][2]
+
+
+@pytest.mark.parametrize("sound", [{}, {"vibrato": 0.03}, {"noise": 0.03}, {"rate": 44100, "pitch": 240}])
+def test_vowel_change_is_found_only_when_asked(sound):
+    """決められない組は等分のまま残る。動かしたときは必ず正しい境に寄る。"""
+    found = 0
+    for pair, text in (("ai", "あい"), ("ue", "うえ"), ("oa", "おあ"), ("ie", "いえ"), ("an", "あん")):
+        for cut in (0.35, 0.45):
+            signal = _sung(*pair, cut, **sound)
+            rate = sound.get("rate", 16000)
+            snap, edge = _snap(signal, text, rate, vowels=True)
+            if snap.moves:
+                found += 1
+                assert edge == pytest.approx(cut, abs=0.012) and snap.moves[0]["kind"] == "vowel"
+            else:
+                assert edge == pytest.approx(0.4)
+            assert _snap(signal, text, rate)[1] == pytest.approx(0.4)
+    assert found >= 8
+
+
+def test_steady_or_equal_vowels_stay_put():
+    for vowel in "aiueo":
+        snap, edge = _snap(_sung(vowel, vowel, 0.4, vibrato=0.05, noise=0.03), "あい", vowels=True)
+        assert edge == pytest.approx(0.4) and not snap.moves
+    assert _snap(_sung("a", "i", 0.35), "ああ", vowels=True)[1] == pytest.approx(0.4)
+
+
+def test_the_reach_can_be_changed_and_is_recorded(tmp_path, capsys):
+    signal = _sung("a", "i", 0.29)
+    assert _snap(signal, "あい", vowels=True)[1] == pytest.approx(0.4)
+    snap, edge = _snap(signal, "あい", vowels=True, max_shift=0.15)
+    assert edge == pytest.approx(0.29, abs=0.012) and snap.summary()["max_shift_ms"] == 150
+    words, wav = tmp_path / "words.json", tmp_path / "a.wav"
+    atomic_json(words, [_word("あい", 0.8)])
+    wav.write_bytes(_wav(signal))
+    args = ["--response-json", "mora-draft", str(words), "--audio", str(wav), "--snap-vowels", "--snap-max-ms", "150", "--out"]
+    assert cli.main([*args, str(tmp_path / "no")]) == 1
+    capsys.readouterr()
+    assert cli.main([*args, str(tmp_path / "yes"), "--singing-snap"]) == 0
+    assert read_json(tmp_path / "yes/review.json")["acoustic_snap"]["changes"][0]["kind"] == "vowel"

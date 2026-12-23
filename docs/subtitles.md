@@ -19,7 +19,8 @@ uv run mv export subtitles song.lrc --out subs --duration 231.583               
 |---|---|
 | プロジェクトのフォルダか `analysis.json` | `lyrics` の `text`（`--field alignment_text` も可）・`start_s`・`end_s`、時刻の出所（`timing_source`・`review_status`） |
 | 行の JSON | `[{"start", "end", "text", "section", "id", "confidence"}, …]`。`start_s`・`end_s` でもよい。本文は `--field` の欄（既定は `text`、無ければ `display` か `line`。`mv gate lines` の JSON と同じ）。`section` で概要欄の歌詞の段落を分ける |
-| LRC | `[mm:ss.xx]本文`。行の終わりは、空の行（終わりの印）か次の行の頭。最後の行に終わりの印が無ければ `--duration` まで |
+| LRC | `[mm:ss.xx]本文`。行の終わりは、空の行（終わりの印）か次の行の頭。最後の行に終わりの印が無ければ `--duration` まで。拡張 LRC の `<分:秒>` は本文から外し、`[offset:ミリ秒]` は時刻に入れて注意に残す（正の値は早く出す約束） |
+| `lyric-timing/0.1` | [`mv lyrics`](lyrics.md) の中間形式。`track`（行の JSON にも書ける）が違う行は、同時に出してよい（SRT・WebVTT だけ） |
 
 - 時刻の無い行（`analysis.json` の `start_s` が null）は字幕に入れず、結果と記録の `untimed` に id を残す（`mv export remotion-props` と同じ）。
   概要欄の歌詞には入れる（時刻を使わないため）。

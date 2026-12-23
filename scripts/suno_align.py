@@ -1,8 +1,9 @@
 """Suno の歌詞アラインメント（語ごとの秒）を、mv import-alignment の共通形式へ変換する。
 
 標準ライブラリだけで動き、ネットワークには出ない（Suno の応答 JSON は先に保存しておく）。
-Suno の秒はモデルの推定なので、取り込んだ行は unreviewed のまま。語の並びから歌詞の行を
-一意に決められないとき（行数や字の不一致、行の境目をまたぐ語）は、時刻を推さず unknown・null にする。
+Suno の秒はモデルの推定なので、取り込んだ行は unreviewed のまま。行数か字が歌詞と違うときは、字の単位で
+照合して（scripts/lyric_match.py）合った行だけ秒を残し、合わない行・決められない行・行の境目をまたぐ語は
+unknown・null にする。--strict なら 1 行でも違えば全行を unknown にする。
 """
 import argparse
 import json
@@ -11,6 +12,9 @@ import re
 import sys
 import unicodedata
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lyric_match import THRESHOLD, loose_words, match_rows, split_words  # noqa: E402
 
 TOOL = "suno-lyrics-alignment"
 DEFAULT_VERSION = "not reported by Suno"
@@ -115,11 +119,59 @@ def same_text(text, lyric):
     return bool(key) and key in {normalized(lyric["text"]), normalized(lyric.get("alignment_text") or "")}
 
 
-def match(lyrics, words, offset_s, duration_s):
-    """(共通形式の行, 当てた Suno の行または None)。1 行でも字が違えば、行の対応を決められないので全部 unknown。"""
+def fuzzy(lyrics, words, offset_s, duration_s, threshold=THRESHOLD):
+    """行数か字が違うときの照合。(共通形式の行, 当てた Suno の行または None)。
+
+    切り出しの外と分かっている Suno の行は、同じ字の繰り返しと取り違えないよう先に除く。
+    """
+    pieces = {}  # 行の境目をまたぐ語も 1 つの語のまま照合する（境目の秒を作らない）
+    for line in sung_lines(words):
+        if line["start_s"] is None or inside(line, offset_s, duration_s):
+            for index, text in line["parts"]:
+                pieces[index] = pieces.get(index, "") + text
+    order, units = list(pieces), list(pieces.values())
+    heard = normalized("".join(units))
+    texts = []
+    for lyric in lyrics:
+        other = lyric.get("alignment_text") or lyric["text"]
+        use_other = normalized(lyric["text"]) not in heard and normalized(other) in heard
+        texts.append(other if use_other else lyric["text"])
+    rows, chosen = [], []
+    for lyric, text, found in zip(lyrics, texts, match_rows(texts, units, threshold)):
+        row = {"id": lyric["id"], "text": lyric["text"], "start_s": None, "end_s": None, "timing_source": "unknown"}
+        line = None
+        if found["source"] != "unknown":
+            first, last = order[found["first"]], order[found["last"]]
+            start, end = seconds(words[first].get("start_s")), seconds(words[last].get("end_s"))
+            parts = split_words(text, found["links"])
+            line = {"text": text, "start_s": start, "end_s": end, "loose": loose_words(parts, units, found),
+                    "parts": [(order[k], part) for part, k in parts]}
+            if start is None or end is None or not start < end:
+                found["reason"] = "行の頭か終わりの語に使える秒がない"
+            elif not inside(line, offset_s, duration_s):
+                found["reason"] = OUTSIDE
+            else:
+                placed = words[first].get("success") is True and words[last].get("success") is True
+                if not placed:
+                    found["reason"] = "行の頭か終わりの語を Suno が置けず、隣の語から推した秒"
+                row.update(start_s=start, end_s=end, timing_source=found["source"] if placed else "interpolated")
+        row["match_ratio"] = found["ratio"]
+        if found.get("reason"):
+            row["reason"] = found["reason"]
+        rows.append(row)
+        chosen.append(line if row["timing_source"] != "unknown" else None)
+    return rows, chosen
+
+
+def match(lyrics, words, offset_s, duration_s, *, strict=False):
+    """(共通形式の行, 当てた Suno の行または None)。行数と字がすべて合えばそのまま当て、違えば字の単位で照合する。
+    strict なら、1 行でも違えば行の対応を決められないとして全部 unknown。"""
     rows = [{"id": r["id"], "text": r["text"], "start_s": None, "end_s": None, "timing_source": "unknown"} for r in lyrics]
     chosen, reason = choose(sung_lines(words), len(lyrics), offset_s, duration_s)
-    if chosen is not None and not all(same_text(line["text"], r) for r, line in zip(lyrics, chosen)):
+    same = chosen is not None and all(same_text(line["text"], r) for r, line in zip(lyrics, chosen))
+    if not same and not strict:
+        return fuzzy(lyrics, words, offset_s, duration_s)
+    if chosen is not None and not same:
         for row, lyric, line in zip(rows, lyrics, chosen):
             row["reason"] = (f"Suno の行の字が歌詞と違う（Suno: {line['text']}）" if not same_text(line["text"], lyric)
                              else "ほかの行の字が違うので、行の対応を決められない")
@@ -163,14 +215,15 @@ def word_lines(rows, chosen, words, offset_s, *, word_ends=False):
             if word_ends:
                 for word, (k, _) in zip(item["words"], line["parts"]):
                     word["end"] = shift(seconds(words[k].get("end_s")))
-            item["interpolated_words"] = [i for i, (k, _) in enumerate(line["parts"]) if words[k].get("success") is not True]
+            item["interpolated_words"] = [i for i, (k, _) in enumerate(line["parts"])
+                                          if words[k].get("success") is not True or i in line.get("loose", ())]
             if "reason" in row:
                 item["reason"] = row["reason"]
         out.append(item)
     return out
 
 
-def convert(analysis, response, source_offset_s, tool_version=DEFAULT_VERSION, *, word_ends=False):
+def convert(analysis, response, source_offset_s, tool_version=DEFAULT_VERSION, *, word_ends=False, strict=False):
     """(mv import-alignment の共通形式, 語の秒) を返す。
 
     source_offset_s は Suno の秒から mv init に渡した音源の秒へのずれ（Suno からダウンロードした音源なら 0）。
@@ -181,7 +234,7 @@ def convert(analysis, response, source_offset_s, tool_version=DEFAULT_VERSION, *
     audio = analysis["audio"]
     offset_s = round(source_offset_s - audio["source_start_s"], 9)
     duration_s = audio["sample_count"] / audio["sample_rate"]  # validate.analysis と同じ式で範囲を見る
-    rows, chosen = match(analysis["lyrics"], words, offset_s, duration_s)
+    rows, chosen = match(analysis["lyrics"], words, offset_s, duration_s, strict=strict)
     tool = {"name": TOOL, "version": tool_version, "model": None}
     alignment = {"audio_sha256": audio["sha256"], "offset_s": offset_s, "tool": tool, "lyrics": rows,
                  "suno": {key: response[key] for key in ("audio_id", "status") if key in response},
@@ -223,7 +276,8 @@ def main(argv=None):
     p.add_argument("--tool-version", default=DEFAULT_VERSION, help=f"tool.version に残す文字列（既定: {DEFAULT_VERSION}）")
     p.add_argument("--words-output", help="語ごとの秒も書き出す（dance spec の lyrics.lines[].words に貼れる形）")
     p.add_argument("--word-ends", action="store_true",
-                   help="--words-output に語の終了秒 end も残す（mv mora-draft 用。dance には付けない）")
+                   help="--words-output に語の終了秒 end も残す（mv mora-draft と dance-shot/0.3 の色の流れに使う）")
+    p.add_argument("--strict", action="store_true", help="行数か字が 1 行でも違えば、全行を unknown にする")
     args = p.parse_args(argv)
     if args.word_ends and not args.words_output:
         p.error("--word-ends には --words-output が必要です")
@@ -232,7 +286,7 @@ def main(argv=None):
     try:
         analysis = json.loads(Path(args.analysis).read_text(encoding="utf-8-sig"))
         response = json.loads(Path(args.suno).read_text(encoding="utf-8-sig"))
-        alignment, timed = convert(analysis, response, args.source_offset_s, args.tool_version, word_ends=args.word_ends)
+        alignment, timed = convert(analysis, response, args.source_offset_s, args.tool_version, word_ends=args.word_ends, strict=args.strict)
     except (OSError, ValueError) as error:  # JSON の読み違いも ValueError
         raise SystemExit(f"suno_align: {error}")
     except KeyError as error:
