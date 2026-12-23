@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -826,6 +827,7 @@ def test_split_scripts_put_the_master_back(master, tmp_path, name, part, text_he
     bat = (parts / "join_master.bat").read_bytes().decode(encoding)
     assert max(len(line) for line in bat.split("\r\n")) <= deliver.CMD_LINE_LIMIT
     sh = (parts / "join_master.sh").read_bytes()
+    assert not re.search(rb"\$\w+[\x80-\xff]", sh)                   # macOS の sh は、続く全角の字まで変数の名前と読む
     assert b"\r" not in sh and record["sh"]["sha256"] == hashlib.sha256(sh).hexdigest()
     before = {p.name for p in parts.iterdir()}
     commands = []
