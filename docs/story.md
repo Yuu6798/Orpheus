@@ -333,7 +333,7 @@ uv run --no-sync mv story plan ledger brief.json music.json board --revision 1
 ```
 
 - `lights`・`layers`・`look` の中身は [fx の書き方](fx.md)と同じです。fx が読める版が増えれば、ここでも使えます。`depth_shift` と `dolly` は `[始め, 終わり]` です。
-- パネルの `stage` は `assets` 以外を場面ごとに上書きし、`false` で使わない指定になります。静止区間では、動く層・深度のカメラ・明滅を外します。
+- パネルの `stage` は `assets` 以外を場面ごとに上書きし、`false` で使わない指定になります。静止区間では、動く層・深度のカメラ・明滅を外し、`look` の色をカットの始めの色に、粒を 1 枚の模様に固定します。全体の `look` は区間ごとに止められないので、静止区間の中で動く設定（`grain.frames` が 2 以上など）なら書き出しを止めて知らせます。
 - `effects` は名前を付けた演出です。`panels[].fx`、`anchors[].fx`、`mv story revise` の `fx`、`director` の許可表で使えます。中身は `lights`・`effects`・`look`・`punch`・`transition`（flash / black / burn）です。
 - `auto_moves` は自動で選ぶカメラの候補です。省略時は従来の静止・寄り・引きです。
 - `mv story compile` が描画用の設定に変えます。字幕下書きには入りません。実際に入った演出と、入らなかった理由は `compile.json` の `effects` に残ります。従来の `glow`・`accent`・`fade` は、中身を `effects` に書かない限り提案のままです。

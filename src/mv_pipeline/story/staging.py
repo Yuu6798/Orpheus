@@ -10,6 +10,7 @@ from pathlib import Path
 from PIL import Image
 
 from ..fx import spec as fxspec
+from ..fx.look import grade_params
 from ..io import PipelineError, safe_path, sha256
 from ..validate import require
 from .common import fields, ident
@@ -154,8 +155,33 @@ def steady(stage):
     return stage, moves
 
 
+def still_look(look):
+    """時刻で変わる色をカットの始めの色に、粒を 1 枚の模様に固定する。"""
+    look = deepcopy(look)
+    grade, grain = look.get("grade"), look.get("grain")
+    if grade is not None and len(grade["keys"]) > 1:
+        rule = fxspec.normalize_look(look)["grade"]
+        sat, gain, con = grade_params(rule, rule["time_offset_s"])
+        grade["keys"] = [{"t": 0, "sat": sat, "gain": gain, "con": con}]
+    if grain is not None:
+        grain["frames"] = 1
+    return look
+
+
+def look_moves(look, start, end, fps):
+    """start から end のコマの間に、時刻で変わる look の項目の名前。"""
+    rule, found = fxspec.normalize_look(look), []
+    if rule["grade"] is not None and len(rule["grade"]["keys"]) > 1:
+        offset = rule["grade"]["time_offset_s"]
+        if any(grade_params(rule["grade"], frame / fps + offset) != grade_params(rule["grade"], start / fps + offset) for frame in range(start + 1, end)):
+            found.append("grade")
+    if rule["grain"] is not None and rule["grain"]["sigma"] > 0 and rule["grain"]["frames"] > 1 and end - start > 1:
+        found.append("grain")
+    return found
+
+
 def still(stage):
-    """静止区間では、動く層・深度のカメラ・明滅を外す。色と一定の光は残す。"""
+    """静止区間では、動く層・深度のカメラ・明滅・色の移り変わり・粒の動きを外す。一定の色と光は残す。"""
     stage = deepcopy(stage)
     layers = stage.get("layers", {})
     layers.pop("effects", None)
@@ -167,6 +193,8 @@ def still(stage):
         light.pop("flicker", None)
         if isinstance(light.get("intensity"), list):
             light["intensity"] = light["intensity"][0]["v"]
+    if stage.get("look"):
+        stage["look"] = still_look(stage["look"])
     return stage
 
 

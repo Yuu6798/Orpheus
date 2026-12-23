@@ -184,6 +184,41 @@ def test_anchor_effect_and_still_range(stage_setup):
         make(stage_setup, "u", lambda p: p[0].update(fx="unknown"))
 
 
+MOVING_LOOK = {"grade": {"keys": [[0, 1, [1, 1, 1], 0], [1, 0.2, [1.4, 1, 0.6], 0.5]], "blend_s": 0.8, "time_offset_s": 0.5},
+               "grain": {"sigma": 12, "size_px": 1}, "vignette": {"amount": 0.2}}
+
+
+def test_a_look_stands_still_in_a_still_range(stage_setup):
+    from mv_pipeline.fx import render
+    from mv_pipeline.fx.spec import load_spec
+
+    ranges = [{"id": "q", "kind": "still", "start": 60, "end": 120, "panel": "C", "intent": "止める"}]
+    board = make(stage_setup, "p", ranges=ranges, stage={"take": {"look": MOVING_LOOK}})
+    _, timeline, out = compiled(stage_setup, board, "out")
+    first, last = (spec(out, timeline, i)["look"] for i in (0, 2))      # 2 つめのカットは別の画像
+    assert first == MOVING_LOOK and last["grain"] == {**MOVING_LOOK["grain"], "frames": 1}
+    assert last["vignette"] == MOVING_LOOK["vignette"] and len(last["grade"]["keys"]) == 1
+
+    def frames(index):
+        context = render.prepare(load_spec(out / timeline["shots"][index]["spec"]))
+        return [render.frame(context, t / 30, "base") for t in (0, 7, 14)]
+
+    moving, held = frames(0), frames(2)
+    assert abs(moving[0].mean() - held[0].mean()) < 1.5 < abs(moving[0].mean() - moving[2].mean())      # 色は、始めの色のまま
+    assert np.array_equal(held[0], held[1]) and np.array_equal(held[0], held[2])
+
+
+def test_the_whole_look_must_not_move_in_a_still_range(stage_setup):
+    ranges = [{"id": "q", "kind": "still", "start": 60, "end": 120, "panel": "C", "intent": "止める"}]
+    keys = [[0, 1, [1, 1, 1], 0], [2, 0.2, [1, 1, 1], 0]]      # 2 秒（60 コマ）までに変わり終える
+    for name, look, moves in (("a", {"grain": {}}, "grain"), ("b", {"grade": {"keys": keys, "time_offset_s": -1}}, "grade")):
+        with pytest.raises(PipelineError, match=f"look の {moves} が動きます"):
+            compiled(stage_setup, make(stage_setup, name, ranges=ranges, look=look), name + "-out")
+    calm = {"grade": {"keys": keys}, "grain": {"frames": 1}}
+    _, timeline, _ = compiled(stage_setup, make(stage_setup, "c", ranges=ranges, look=calm), "c-out")
+    assert timeline["look"] == calm
+
+
 def test_director_limits_apply_to_named_effects(stage_setup):
     ledger, analysis, tmp = stage_setup
     data = story(effects=EFFECTS, director={"bands": {"high": {"fx": ["none", "strike"]}}})

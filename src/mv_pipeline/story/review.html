@@ -276,7 +276,7 @@ function tick(t,playing){
  $('sung').textContent=(brief.lyrics||[]).filter(l=>l.start_s<=t&&t<l.end_s).map(l=>l.text).join('　');
  if(film&&shot){
   const goal=clipTime(film.range,frame-shot.start,film.total);
-  if(!playing||film.range.mode==='still'){film.pause();if(Math.abs(film.currentTime-goal)>.001)film.currentTime=goal}
+  if(!playing||clipHeld(film.range,frame-shot.start)){film.pause();if(Math.abs(film.currentTime-goal)>.001)film.currentTime=goal}
   else{
    film.playbackRate=Math.min(16,Math.max(.0625,film.range.step*fps/film.range.source_fps));
    if(film.paused&&!film.ended)film.play().catch(()=>{});
