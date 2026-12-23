@@ -29,7 +29,6 @@ from . import spec as fxspec
 from .color import to_linear
 
 CROP_WARN_FRACTION = 0.005
-VIDEO_SUFFIXES = (".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi")
 
 
 @dataclass
@@ -439,9 +438,15 @@ def sha256_text(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _video_roles(assets):
+    """spec が動画と書いた素材の役割（拡張子では決めない）。"""
+    items = [("depth", assets["depth"]), *((f"mask:{name}", mask) for name, mask in assets["masks"].items())]
+    return {*(["base"] if assets.get("video") else []), *(role for role, item in items if item and "video" in item)}
+
+
 def describe(spec):
     """manifest 用: 描画素材の {役割: {path, sha256, width, height}}（音声は寸法なし）。存在しなければ PipelineError。"""
-    out = {}
+    out, videos = {}, _video_roles(spec.data["assets"])
     for role, rel in _render_asset_refs(spec.data).items():
         path = spec.resolve(rel)
         if path.is_dir() and role.split(":")[0] in ("mask", "depth"):          # 動くマスク・深度の連番
@@ -451,10 +456,11 @@ def describe(spec):
         if not path.is_file():
             raise PipelineError(f"素材が見つかりません ({role}): {rel}")
         entry = {"path": rel, "sha256": sha256(path)}
-        if path.suffix.lower() in VIDEO_SUFFIXES:
-            pass                                  # 寸法は描くときに読む
-        elif role.split(":")[0] not in ("audio", "features", "lut"):
-            with Image.open(path) as image:
-                entry["width"], entry["height"] = image.size
+        if role not in videos and role.split(":")[0] not in ("audio", "features", "lut"):       # 動画の寸法は、描くときに読む
+            try:
+                with Image.open(path) as image:
+                    entry["width"], entry["height"] = image.size
+            except OSError as error:
+                raise PipelineError(f"素材を画像として読めません ({role}: {path.name}): {error}") from error
         out[role] = entry
     return out
