@@ -1,6 +1,8 @@
 """look.toon: 設定の重ね方（Blender なしで動く部分）と、台本の引数と工程の受け渡し（代役の Blender）を確かめる。
 材質のノードと輪郭線の写しを作る所は本物の Blender が要るので、CI では確かめない（docs/model3d.md の手元の確認）。"""
 import json
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -47,6 +49,35 @@ def test_kept_vertices_allow_binding_but_not_a_second_simulation():
     assert "ratio" in toon_look.kept_problem(cloth("MESH_CACHE"), 0.5, "hand")
     assert "hand" in toon_look.kept_problem(cloth("MESH_CACHE", attributes=("hand",)), 1.0, "hand")
     assert toon_look.kept_problem(cloth("MESH_CACHE", attributes=("hand",)), 1.0, None) is None
+
+
+def _attributes(**values):
+    from types import SimpleNamespace as M
+
+    def attribute(numbers, domain="POINT", data_type="FLOAT"):
+        def foreach_get(key, out):
+            out[:] = numbers
+        return M(domain=domain, data_type=data_type, data=M(foreach_get=foreach_get))
+    return {name: attribute(*(v if isinstance(v, tuple) else (v,))) for name, v in values.items()}
+
+
+def test_the_width_of_the_line_follows_the_hand_and_the_width_attribute():
+    from types import SimpleNamespace as M
+    o = toon_look.merged({"outline": {"width_attribute": "width"}})["outline"]
+    mesh = M(vertices=range(4), attributes=_attributes(hand=[0, 1, 0.5, 2], width=[1, 1, 0.5, -1]))
+    assert toon_look.line_weights(mesh, o).tolist() == pytest.approx([1, 0.45, 0.725 * 0.5, 0])      # 手の割合 × 頂点の割合。どちらも 0〜1 に収める
+    assert toon_look.line_weights(mesh, toon_look.DEFAULTS["outline"]).tolist() == pytest.approx([1, 0.45, 0.725, 0.45])
+    assert toon_look.line_weights(mesh, {**o, "hand_attribute": None}).tolist() == [1, 1, 0.5, 0]
+    assert toon_look.line_weights(M(vertices=range(4), attributes={}), o) is None                    # 属性が無ければ、どこも同じ太さ
+
+
+def test_the_width_attribute_must_be_a_number_for_each_vertex():
+    from types import SimpleNamespace as M
+    plain, drawn = M(name="plain", data=M(attributes={})), M(name="drawn", data=M(attributes=_attributes(width=[1])))
+    corner = M(name="corner", data=M(attributes=_attributes(width=([1], "CORNER"))))
+    assert toon_look.width_attribute_problem([plain, drawn], "width") is None                        # 持たないメッシュが混ざっていてもよい
+    assert "width" in toon_look.width_attribute_problem([plain], "width")
+    assert "corner" in toon_look.width_attribute_problem([drawn, corner], "width")
 
 
 def test_line_sources_take_the_base_color_and_alpha_of_the_principled_bsdf():
@@ -172,6 +203,11 @@ def call(tmp_path, parameters, outputs=None):
     ({"outline": {"ratio": {"body": 1.5}}}, "outline.ratio"),
     ({"outline": {"width_mm": 0}}, "width_mm"),
     ({"outline": {"hand_line": 1.5}}, "hand_line"),
+    ({"outline": {"widths": {"body": 0}}}, "body"),
+    ({"outline": {"widths": 2}}, "outline.widths"),
+    ({"outline": {"colors": {"body": [0.1, 0.2]}}}, "outline.colors.body"),
+    ({"outline": {"colors": ["body"]}}, "outline.colors"),
+    ({"outline": {"width_attribute": ""}}, "outline.width_attribute"),
     ({"outline": "on"}, "outline"),
 ])
 def test_the_operation_rejects_bad_settings(tmp_path, parameters, message):
@@ -247,3 +283,71 @@ def test_the_face_shadow_scales_the_shadow_and_keeps_the_bands():
     assert on_face == pytest.approx([1.0, 0.9125, 0.72, 0.65])        # 影の深さ (1 - L) が 0.35 倍。段の違いは残る
     assert [toon_look.face_lit(b, 0.0, 0.35) for b in bands] == bands  # 印の無い所はふつうのまま
     assert toon_look.face_lit(0.2, 0.5, 0.35) == pytest.approx(0.2 + 0.5 * 0.65 * 0.8)   # 印の境は混ぜる
+
+
+LINE_SCENE = r"""
+import sys
+import bpy
+for ob in list(bpy.data.objects):
+    bpy.data.objects.remove(ob, do_unlink=True)
+for name, x in (("Drawn", -1), ("Plain", 1)):            # 骨は無い
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.1, segments=32, ring_count=16, location=(x, 0, 0))
+    ob = bpy.context.object
+    ob.name = name
+    material = bpy.data.materials.new(name)
+    next(n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"].default_value = (0.5, 0.5, 0.5, 1)
+    ob.data.materials.append(material)
+ob = bpy.data.objects["Drawn"]
+half = ob.data.attributes.new("width", "FLOAT", "POINT")
+half.data.foreach_set("value", [min(max(v.co.z / 0.1, 0), 1) for v in ob.data.vertices])       # 上へ行くほど太い。下の半分は太さ 0
+bpy.ops.wm.save_as_mainfile(filepath=sys.argv[-1])
+"""
+LINE_READ = r"""
+import json, sys
+import bpy
+source, out = sys.argv[sys.argv.index("--") + 1:]
+bpy.ops.wm.open_mainfile(filepath=source)
+graph, result = bpy.context.evaluated_depsgraph_get(), {}
+for name in ("Drawn", "Plain"):
+    hull = bpy.data.objects["hull_" + name].evaluated_get(graph)
+    mesh = hull.to_mesh()
+    emission = next(n for n in hull.material_slots[0].material.node_tree.nodes if n.type == "EMISSION")
+    result[name] = {"points": [(v.co.length * 1000 - 100, v.co.z / v.co.length) for v in mesh.vertices],
+                    "inward": sum(p.normal.dot(p.center) < 0 for p in mesh.polygons) / len(mesh.polygons),
+                    "linked": bool(emission.inputs["Color"].links), "color": list(emission.inputs["Color"].default_value)[:3]}
+json.dump(result, open(out, "w"))
+"""
+
+
+@pytest.mark.blender
+@pytest.mark.skipif(not os.getenv("MODEL3D_BLENDER"), reason="set MODEL3D_BLENDER to the Blender executable")
+def test_blender_draws_lines_of_the_given_width_and_color_without_an_armature(tmp_path):
+    from model3d import executor
+    blender = os.environ["MODEL3D_BLENDER"]
+
+    def script(name, text, *args):
+        (tmp_path / name).write_text(text, encoding="utf-8")
+        subprocess.run([blender, "--background", "--factory-startup", "--disable-autoexec", "--python-exit-code", "1", "--python",
+                        str(tmp_path / name), "--", *map(str, args)], check=True, capture_output=True, timeout=120)
+
+    script("scene.py", LINE_SCENE, tmp_path / "scene.blend")
+
+    def run(name, **parameters):
+        atomic_json(tmp_path / f"{name}.json", {"schema_version": "model3d-recipe/0.1", "name": name, "inputs": {"scene": {"path": "scene.blend"}},
+                    "steps": [{"id": "look", "operation": "look.toon", "inputs": {"blend": "$inputs.scene"},
+                               "parameters": {"blender": blender, **parameters}, "outputs": {"blend": "look.blend", "report": "look.json"}}]})
+        return executor.run_recipe(tmp_path / f"{name}.json", tmp_path / "runs")["steps"]["look"]
+
+    outline = {"meshes": ["Drawn", "Plain"], "width_mm": 1, "widths": {"Drawn": 4}, "colors": {"Drawn": [0.2, 0.1, 0.3]}, "width_attribute": "width"}
+    step = run("lines", meshes=[], outline=outline)
+    assert step["status"] == "succeeded", step
+    script("read.py", LINE_READ, step["artifacts"]["blend"], tmp_path / "read.json")
+    drawn, plain = (json.loads((tmp_path / "read.json").read_text(encoding="utf-8"))[name] for name in ("Drawn", "Plain"))
+    for grown, up in drawn["points"]:                                    # 4 mm × 頂点の割合だけ外へ
+        assert grown == pytest.approx(4 * max(up, 0), abs=0.05)
+    assert all(grown == pytest.approx(1, abs=0.01) for grown, _ in plain["points"])
+    assert drawn["inward"] == plain["inward"] == 1                       # 面は内を向く（裏返した殻）
+    assert drawn["linked"] is False and drawn["color"] == pytest.approx([0.2, 0.1, 0.3])
+    assert plain["linked"] is True                                       # 書いていないメッシュは、元の色を暗くした色
+    assert run("no_bones", outline=outline)["status"] == "failed"        # 骨の無い .blend で meshes を省くと、選べないので止める
+    assert run("no_attribute", meshes=[], outline={**outline, "width_attribute": "wide"})["status"] == "failed"

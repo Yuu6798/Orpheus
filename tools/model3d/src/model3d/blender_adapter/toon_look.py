@@ -22,7 +22,8 @@ settings.json（look.toon が書く）:
 - outline: 輪郭線（反転ハル）の数。enabled、meshes（輪郭線を付けるメッシュ。既定は meshes と同じ）、ratio（メッシュごとの残す
   面の割合。既定 1）、dark（線の明るさ。元の色に掛ける）、
   saturation、width_mm（法線の向きに太らせる量。描くときにカメラの距離で上書きする）、hand_attribute と hand_line（その属性の
-  所の線の太さの割合）。
+  所の線の太さの割合）。widths・colors（メッシュごとの太さ（mm）と、線の色（線形の RGB。書くと dark・saturation を使わない））、
+  width_attribute（頂点ごとの太さの倍率 0〜1 を持つ属性。線の入り抜き）。
 
 塗り方の違うメッシュ（セル調・顔・塗らないメッシュ）と分け合う材質は、塗り方ごとに写して付け替えてから書き換える（メッシュを
 ほかの物体と分け合う枠は、物体の側の枠に付け替える）。
@@ -67,7 +68,7 @@ DEFAULTS = {
              "real_light": 0.0, "real_light_gain": 1.0, "real_light_max": 1.5},
     "face": {"lit": 0.20, "emit": 0.62},
     "outline": {"enabled": True, "meshes": None, "ratio": {}, "keep_vertices": [], "dark": 0.12, "saturation": 1.25, "width_mm": 3.0, "hand_attribute": "hand",
-                "hand_line": 0.45},
+                "hand_line": 0.45, "widths": {}, "colors": {}, "width_attribute": None},
 }
 TONE = "model3d_stage_tone"
 COLLIDER_MARK = "model3d_collider"                      # render.prepare_push が当たりの写しに付ける印
@@ -479,9 +480,10 @@ def face_material(m, f):
         nt.links.new(src, n.inputs["Emission Color"])
 
 
-def hull_material(bpy, name, src, o):
+def hull_material(bpy, name, src, o, fixed=None):
     """線の材質: 元の材質 src の写しで、面の出力を、元の色を dark 倍・彩度 saturation 倍した暗い Emission に替える。色のつなぎ方
-    （絵・UV・頂点の色など）と透け（Alpha）は元のまま使う（髪の房やまつげの切り抜きに、線の殻を出さない）。裏の面は描かない"""
+    （絵・UV・頂点の色など）と透け（Alpha）は元のまま使う（髪の房やまつげの切り抜きに、線の殻を出さない）。裏の面は描かない。
+    fixed（線形の RGB）を渡すと、元の色を使わず、その色の Emission にする"""
     if src is not None and src.use_nodes:
         m = src.copy()
         m.name = name
@@ -496,14 +498,17 @@ def hull_material(bpy, name, src, o):
         for lk in list(out.inputs[socket].links):
             nt.links.remove(lk)
     em = nt.nodes.new("ShaderNodeEmission")
-    hsv = nt.nodes.new("ShaderNodeHueSaturation")
-    hsv.inputs["Saturation"].default_value = o["saturation"]
-    hsv.inputs["Value"].default_value = o["dark"]
-    if color is not None:
-        nt.links.new(color, hsv.inputs["Color"])
+    if fixed is not None:
+        em.inputs["Color"].default_value = (*fixed, 1.0)
     else:
-        hsv.inputs["Color"].default_value = value
-    nt.links.new(hsv.outputs["Color"], em.inputs["Color"])
+        hsv = nt.nodes.new("ShaderNodeHueSaturation")
+        hsv.inputs["Saturation"].default_value = o["saturation"]
+        hsv.inputs["Value"].default_value = o["dark"]
+        if color is not None:
+            nt.links.new(color, hsv.inputs["Color"])
+        else:
+            hsv.inputs["Color"].default_value = value
+        nt.links.new(hsv.outputs["Color"], em.inputs["Color"])
     nt.links.new(see_through(nt, em.outputs[0], alpha, opacity), out.inputs["Surface"])
     m.use_backface_culling = True
     if hasattr(m, "surface_render_method"):              # 元が半透明の重ね描き（BLENDED）でも、線は切り抜きの描き方にする
@@ -610,6 +615,35 @@ def smooth_hull(bpy, new):
     bpy.context.view_layer.objects.active = new
 
 
+def line_weights(me, o):
+    """線の太さの、頂点ごとの割合（0〜1。どちらの属性も無ければ None で、どこも同じ太さ）。hand_attribute の所を hand_line 倍にし、
+    width_attribute の値を掛ける"""
+    import numpy as np
+
+    def read(name):
+        attribute = me.attributes.get(name) if name else None
+        if attribute is None:
+            return None
+        values = np.zeros(len(me.vertices))
+        attribute.data.foreach_get("value", values)
+        return np.clip(values, 0.0, 1.0)
+
+    hand, width = read(o["hand_attribute"]), read(o["width_attribute"])
+    if hand is None and width is None:
+        return None
+    weights = np.ones(len(me.vertices)) if hand is None else 1.0 - (1.0 - o["hand_line"]) * hand
+    return weights if width is None else weights * width
+
+
+def width_attribute_problem(objects, name):
+    """頂点ごとの太さの属性 name を、線を付けるメッシュ objects から読めないわけ。読めるなら None（持たないメッシュは同じ太さの線）"""
+    found = [(ob.name, ob.data.attributes[name]) for ob in objects if name in ob.data.attributes]
+    if not found:
+        return f"outline.width_attribute の属性 {name} を持つメッシュが、線を付けるメッシュの中にありません"
+    bad = [mesh for mesh, a in found if (a.domain, a.data_type) != ("POINT", "FLOAT")]
+    return f"outline.width_attribute の属性 {name} は、頂点ごとの小数（POINT・FLOAT）にしてください: {bad}" if bad else None
+
+
 def outline_hull(bpy, ob, o):
     """輪郭線の写し（試作の outline.py と同じ作り方。写しは元の親子付け・変換・モディファイアの並びを持つ）"""
     import bmesh
@@ -638,7 +672,7 @@ def outline_hull(bpy, ob, o):
     if hand and hand in me.attributes:                   # 手首から先は面の細かな凹凸から線が点々と覗くので、写しだけならす
         smooth_hull(bpy, new)
     for k, src in enumerate(sources):                    # 枠ごとに線の材質に替える（枠を消すと面の材質の番号が 0 に戻るので、中身だけ替える）
-        line = hull_material(bpy, "hull_" + ob.name + (f"_{k}" if k else ""), src, o)
+        line = hull_material(bpy, "hull_" + ob.name + (f"_{k}" if k else ""), src, o, o["colors"].get(ob.name))
         if k < len(new.material_slots):
             new.material_slots[k].material = line        # 物体に付けた材質の枠でも、写しの側だけが替わる
         else:
@@ -653,14 +687,13 @@ def outline_hull(bpy, ob, o):
     flip.node_group = flip_group(bpy)                    # 形が変わるモディファイアも、元と同じ向きで働かせる）
     new["model3d_outline_flip"] = flip.name
     m2 = new.modifiers.new("out", "DISPLACE")             # 並びの最後（骨の変形や形を変えるモディファイアの後）に太らせる
-    m2.direction, m2.mid_level, m2.strength = "NORMAL", 0.0, -(o["width_mm"] / 1000) / per
+    m2.direction, m2.mid_level, m2.strength = "NORMAL", 0.0, -(o["widths"].get(ob.name, o["width_mm"]) / 1000) / per
     new["model3d_outline_modifier"] = m2.name
-    if hand and hand in me.attributes:
-        hv = [0.0] * len(me.vertices)
-        me.attributes[hand].data.foreach_get("value", hv)
+    weights = line_weights(me, o)
+    if weights is not None:
         g = new.vertex_groups.new(name="line")           # 元に同じ名前の組があれば line.001 などになる
-        for k, h in enumerate(hv):
-            g.add([k], 1.0 - (1.0 - o["hand_line"]) * min(max(h, 0.0), 1.0), "REPLACE")
+        for k, w in enumerate(weights.tolist()):
+            g.add([k], w, "REPLACE")
         m2.vertex_group = g.name
     new.visible_shadow = False
     new["model3d_outline"] = ob.name
@@ -703,9 +736,10 @@ def main(argv=None):
         settings = merged(json.load(stream))
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
     armatures = [o for o in bpy.data.objects if o.type == "ARMATURE"]
-    if not armatures:
-        raise SystemExit("アーマチュアがありません")
-    arm = armatures[0]
+    if not armatures and settings["meshes"] is None:
+        raise SystemExit("アーマチュアがありません（骨の無い .blend には、meshes で塗るメッシュを渡してください。線だけなら meshes は [] にし、"
+                         "outline.meshes に渡します）")
+    arm = armatures[0] if armatures else None
     if any(o.get("model3d_outline") for o in bpy.data.objects):
         raise SystemExit("この .blend には、もう輪郭線の写しがあります（look.toon は 1 回だけ当ててください）")
 
@@ -726,9 +760,10 @@ def main(argv=None):
         if not any(principled(slot.material) for slot in o.material_slots):
             raise SystemExit(f"{name} の材質に Principled BSDF がありません")
     lined = meshes if settings["outline"]["meshes"] is None else list(settings["outline"]["meshes"])
-    stray = sorted(set(settings["outline"]["keep_vertices"]) - set(lined))
-    if stray:
-        raise SystemExit(f"outline.keep_vertices のメッシュには輪郭線を付けません: {stray}")
+    for key in ("keep_vertices", "widths", "colors"):
+        stray = sorted(set(settings["outline"][key]) - set(lined))
+        if stray:
+            raise SystemExit(f"outline.{key} のメッシュには輪郭線を付けません: {stray}")
     for name in lined:
         if bpy.data.objects.get(name) is None or bpy.data.objects[name].type != "MESH":
             raise SystemExit(f"輪郭線を付けるメッシュがありません: {name}")
@@ -750,6 +785,10 @@ def main(argv=None):
     if set(meshes) & set(faces):
         raise SystemExit(f"同じメッシュを meshes と faces の両方に入れています: {sorted(set(meshes) & set(faces))}")
     t, f, o = settings["toon"], settings["face"], settings["outline"]
+    if o["enabled"] and o["width_attribute"]:
+        problem = width_attribute_problem([bpy.data.objects[name] for name in lined], o["width_attribute"])
+        if problem:
+            raise SystemExit(problem)
     skin_meshes = mark_skin(bpy, t["skin_meshes"], meshes) if t["skin_meshes"] is not None else []
     tone = tone_group(bpy, t["rim_colors"], t["rim_gain"])
     toon_list, toon_copies = own_materials(bpy, meshes, "toon")      # 塗り方ごとに材質を分けてから書き換える

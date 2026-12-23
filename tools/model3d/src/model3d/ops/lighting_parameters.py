@@ -83,6 +83,9 @@ OUTLINE = obj(
         "saturation": NONNEGATIVE,
         "hand_attribute": nullable(NAME),
         "hand_line": UNIT,
+        "widths": {**_mapping(POSITIVE), "description": "メッシュごとの線の太さ（mm）。書いていないメッシュは width_mm。"},
+        "colors": {**_mapping(LIGHT_COLOR), "description": "メッシュごとの線の色（線形の RGB）。書いていないメッシュは元の色を暗くした色。"},
+        "width_attribute": {**nullable(NAME), "description": "頂点ごとの太さの倍率（0〜1）を持つ、頂点の属性の名前。"},
     }
 )
 TOON = obj(
