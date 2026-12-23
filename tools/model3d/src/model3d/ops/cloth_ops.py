@@ -20,7 +20,7 @@ from .parameter_schema import parameters
 
 SKIRT_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "skirt_proxy.py"
 SKIRT_PARAMETERS = {"blender", "addons", "blender_extensions", "timeout", "armature", "skirt", "body", "hips_bone", "leg_groups",
-                    "end", "bake"}
+                    "end", "bake", "more_skirts"}
 # 数の設定: 名前 → (最小, 最小を含まないか, 整数か)
 SKIRT_NUMBERS = {
     "columns": (8, False, True), "rows": (3, False, True), "close_gap": (0, False, True), "min_strip": (0, False, True),
@@ -64,6 +64,10 @@ def skirt_settings(parameters):
     s = {key: _name(parameters, key, "cloth.skirt_proxy") for key in ("skirt", "body", "hips_bone")}
     if s["skirt"] == s["body"]:
         raise ToolError("skirt と body は別のメッシュにしてください")
+    if "more_skirts" in parameters:
+        s["more_skirts"] = _names(parameters["more_skirts"], "more_skirts")
+        if {s["skirt"], s["body"]} & set(s["more_skirts"]):
+            raise ToolError("more_skirts には skirt・body とは別のメッシュを挙げてください")
     s["leg_groups"] = _names(parameters.get("leg_groups"), "leg_groups")
     if parameters.get("armature") is not None:
         s["armature"] = _name(parameters, "armature", "cloth.skirt_proxy")
@@ -108,7 +112,7 @@ def skirt_settings(parameters):
 @register("cloth.skirt_proxy", inputs=("blend",), outputs=("blend", "report"), cacheable=False,
           capability={**execution.BLENDER, **parameters(cloth_parameters.skirt(SKIRT_NUMBERS, SKIRT_FLAGS, FLOORS))},
           summary="脚に当たる裾（skirt）を、裾の内側の面をなぞった目の粗い筒（身代わり）の布の計算で動かし、細かい裾は Surface Deform で"
-                  "筒に貼り付けて付いて行かせる（Blender の中で）。当たりの相手は体（body）から脚の頂点グループ（leg_groups）の頂点を持つ"
+                  "筒に貼り付けて付いて行かせる（Blender の中で）。more_skirts の裾（裏地・段）も同じ筒に付ける。当たりの相手は体（body）から脚の頂点グループ（leg_groups）の頂点を持つ"
                   "大きな島だけを取り出して面を減らしたもの。切れ目の延長（extend_slit）・追加の切り込み・丈の切り落とし（hem_cut_z）・"
                   "初期姿勢からの助走（preroll・hold。骨の動きのキーを前に足す）・床。腰の骨（hips_bone）に付ける。元のファイルは変えない。"
                   "既定の値は 2 作目の VRM のダンスで決めた値")
@@ -133,7 +137,8 @@ def skirt_proxy(inputs, parameters, outputs, context):
     observation = {"kind": "skirt_proxy", "exit_code": record["exit_code"], "seconds": record["seconds"],
                    "blender_version": record["blender_version"], "addons": record.get("addons"),
                    **{key: report.get(key) for key in ("proxy_verts", "proxy_faces", "collider_islands", "hem_cut", "slit_extended",
-                                                       "skirt_verts_pushed_out_at_rest", "frames", "baked")}}
+                                                       "skirt_verts_pushed_out_at_rest", "frames", "baked")},
+                   **({"more_skirts": report["more_skirts"]} if report.get("more_skirts") else {})}
     unresolved = [] if report.get("baked") or settings.get("bake") is False else ["布の計算を焼けませんでした"]
     return StepResult(observations=[observation], unresolved=unresolved, review=bool(unresolved))
 

@@ -113,13 +113,28 @@ def balance(points, rotations, names, fps, mass_kg, *, loop=False):
     )
 
 
+# Joints distal to each torque channel. A contact on one of these segments reaches the joint.
+CARRIED = {
+    "hip": ("Thigh", "Shin", "Foot"),
+    "knee": ("Shin", "Foot"),
+    "ankle": ("Foot",),
+    "abduction": ("Thigh", "Shin", "Foot"),
+    "elbow": ("Forearm", "Hand"),
+}
+EXTRA_CONTACTS = tuple(f"{part}.{side}" for part in ("Hand", "Forearm", "Shin", "Thigh") for side in "LR") + ("Hips",)
+
+
 def contacts(d, patch, shares, friction=0.78):
-    """Distribute the required wrench over *specified* left/right sole patches and report residuals."""
+    """Distribute the required wrench over *specified* support patches and report residuals.
+
+    The first two patches are the left and right soles. Hands, knees or the seat may follow.
+    """
     number(friction, "friction", 0.01, 5)
     n = len(d.force)
     if (
-        patch.shape != (n, 2, 4, 3)
-        or shares.shape != (n, 2)
+        patch.shape != (n, *patch.shape[1:2], 4, 3)
+        or patch.shape[1] < 2
+        or shares.shape != patch.shape[:2]
         or not np.isfinite(patch).all()
         or not np.isfinite(shares).all()
         or np.min(shares) < 0
@@ -153,8 +168,8 @@ def contacts(d, patch, shares, friction=0.78):
     }
 
 
-def effort(d, contact, points, rotations, names, strength=1.0):
-    """Signed torque and dimensionless demand proxies. No knee/hand support model."""
+def effort(d, contact, points, rotations, names, strength=1.0, extra=()):
+    """Signed torque and dimensionless demand proxies. ``extra`` names the segment of each patch after the soles."""
     number(strength, "strength", 0.01, 10)
     results = {}
     demands = []
@@ -168,10 +183,13 @@ def effort(d, contact, points, rotations, names, strength=1.0):
         arm_axis = unit(np.cross(elbow - shoulder, hand - elbow))
         sign = 1 - 2 * i
 
-        def channel(key, origin, axis, indices, angle, speed, ground=True):
+        def channel(key, origin, axis, indices, angle, speed, ground=True, side=side):
             net = d.segment_moments[:, indices].sum(1) - np.cross(origin, d.segment_forces[:, indices].sum(1))
             if ground:
                 net -= contact["moments"][:, i] - np.cross(origin, contact["forces"][:, i])
+            for j, segment in enumerate(extra, 2):
+                if segment in [part + side for part in CARRIED[key]]:
+                    net -= contact["moments"][:, j] - np.cross(origin, contact["forces"][:, j])
             torque = dot(axis, net)
             rp, fp, rn, fn, optimum = ACTUATORS[key]
             offset = angle - np.deg2rad(optimum)

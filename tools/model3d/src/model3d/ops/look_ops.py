@@ -12,7 +12,7 @@ TOON_KEYS = {"light", "threshold", "soft", "shade", "skin_shade", "tint", "lit",
              "bands", "face_shadow", "skin_meshes", "skin_highlight", "rim_scale", "real_light", "real_light_gain", "real_light_max"}
 HIGHLIGHT_KEYS = {"at", "soft", "amount", "color"}
 FACE_KEYS = {"lit", "emit"}
-OUTLINE_KEYS = {"enabled", "meshes", "ratio", "dark", "saturation", "width_mm", "hand_attribute", "hand_line"}
+OUTLINE_KEYS = {"enabled", "meshes", "ratio", "dark", "saturation", "width_mm", "hand_attribute", "hand_line", "keep_vertices"}
 
 
 def _names(value, key, allow_none=True):
@@ -159,6 +159,8 @@ def _look_settings(parameters):
         o["enabled"] = outline["enabled"]
     if "meshes" in outline:
         o["meshes"] = _names(outline["meshes"], "outline.meshes")
+    if "keep_vertices" in outline:
+        o["keep_vertices"] = _names(outline["keep_vertices"], "outline.keep_vertices", allow_none=False)
     if "ratio" in outline:
         ratio = outline["ratio"]
         if not isinstance(ratio, dict) or not all(isinstance(k, str) and k and isinstance(v, (int, float))

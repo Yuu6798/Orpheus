@@ -16,13 +16,17 @@ from .video import check_clock, find_ffmpeg
 
 SCHEMA = "terpsichore-surfaces/0.1"
 ARMS = ("arm_L", "arm_R")
+REPORT = "terpsichore-garment-check/0.1"
+DECLARED = "terpsichore-contacts/0.1"
+KINDS = ("surface", "containment")
+MAX_BETWEEN = 8
 
 
 class GarmentContact(ValueError):
     """A completed scan with findings, distinct from missing or unusable evidence."""
 
     def __init__(self, result, directory):
-        first = result["intervals"][0][0]
+        first = result["first_frame"] if "first_frame" in result else result["intervals"][0][0]
         self.summary = {
             "garment_status": "intersections",
             "report": str(directory / "contacts.json"),
@@ -30,7 +34,9 @@ class GarmentContact(ValueError):
             "frames_checked": result["frames_checked"],
             "affected_frames": result["affected_frames"],
         }
-        super().__init__(f"garment intersections in {result['affected_frames']} frames, first {first}")
+        between = result.get("between_affected", 0)
+        note = f" and {between} intervals between frames" if between else ""
+        super().__init__(f"garment intersections in {result['affected_frames']} frames{note}, first {first}")
 
 
 def _sources(take, meshes, movie):
@@ -160,7 +166,49 @@ def _spans(frames):
     return spans
 
 
-def inspect(meshes, n):
+def declarations(path, frames):
+    """Contacts the choreography or the costume intends. Each names one pair, a frame range and a reason."""
+    data = read(path)
+    if data.get("schema_version") != DECLARED or set(data) != {"schema_version", "contacts"}:
+        raise ValueError(f"expected contacts in schema {DECLARED}")
+    rows = data["contacts"]
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("expected a list of declared contacts")
+    result = []
+    for row in rows:
+        if not isinstance(row, dict) or not {"pair", "frames", "reason"} <= set(row) <= {
+            "pair", "frames", "reason", "kinds"
+        }:
+            raise ValueError("a declared contact needs pair, frames and reason, optionally kinds")
+        pair, span, kinds = row["pair"], row["frames"], row.get("kinds", ["surface"])
+        if not isinstance(pair, list) or len(pair) != 2 or not all(isinstance(p, str) for p in pair):
+            raise ValueError("a declared pair names two surfaces")
+        if (
+            not isinstance(span, list) or len(span) != 2
+            or any(type(v) is not int for v in span) or not 1 <= span[0] <= span[1] <= frames
+        ):
+            raise ValueError("declared frames are [first, last], one-based and inside the take")
+        if not isinstance(kinds, list) or not kinds or not set(kinds) <= set(KINDS):
+            raise ValueError(f"declared kinds are {' or '.join(KINDS)}")
+        if not isinstance(row["reason"], str) or not row["reason"].strip():
+            raise ValueError("write down why a contact is intended")
+        result.append({"pair": pair, "frames": span, "kinds": kinds, "reason": row["reason"], "used": 0})
+    return result
+
+
+def _declared(allowed, pair, kind, first, last):
+    for row in allowed:
+        if (
+            set(row["pair"]) == set(pair) and kind in row["kinds"]
+            and row["frames"][0] <= first and last <= row["frames"][1]
+        ):
+            row["used"] += 1
+            return True
+    return False
+
+
+def inspect(meshes, n, allowed=None, between=0):
+    """Compare every pair at every frame. ``between`` adds linearly interpolated poses, an estimate of the motion."""
     topology = arrays(meshes / "topology.npz")
     pairs = _index(topology, n)
     v = np.load(meshes / "poses.npy", mmap_mode="r", allow_pickle=False)
@@ -170,33 +218,94 @@ def inspect(meshes, n):
     patches = {key: Patch(faces, v[0]) for key, faces in topology.items()}
     if len(np.unique(np.concatenate([p.ids for p in patches.values()]))) != v.shape[1]:
         raise ValueError("unassigned vertices in geometry stream")
+    names = {name for pair in pairs for name in pair}
+    for row in allowed or ():
+        if not any(set(row["pair"]) == set(pair) for pair in pairs):
+            raise ValueError(f"declared pair {row['pair']} is not compared, use two of {sorted(names)}")
     results = [{"pair": list(p), "hits": []} for p in pairs]
-    failed = set()
-    for i, points in enumerate(v, 1):
-        _points(points, v.shape[1:])
-        vertices = np.asarray(points, dtype=np.float64)
+    failed, crossed = set(), set()
+    undecided = [[] for _ in pairs]
+
+    def refit(vertices, label):
         for name, part in patches.items():
             try:
                 part.refit(vertices)
             except ValueError as exc:
-                raise ValueError(f"frame {i}, {name}: {exc}") from exc
-        for (a, b), group in zip(pairs, results, strict=True):
-            hit = patches[a].contact(patches[b])
-            if hit is not None:
-                failed.add(i)
-                group["hits"].append({"frame": i, **hit})
-    for group in results:
-        group["intervals"] = _spans(h["frame"] for h in group["hits"])
-    return {
+                raise ValueError(f"{label}, {name}: {exc}") from exc
+
+    previous = None
+    for i, points in enumerate(v, 1):
+        _points(points, v.shape[1:])
+        vertices = np.asarray(points, dtype=np.float64)
+        for k in range(1, between + 1) if previous is not None else ():
+            fraction = k / (between + 1)
+            refit(previous + (vertices - previous) * fraction, f"between frames {i - 1} and {i}")
+            for (a, b), group in zip(pairs, results, strict=True):
+                for hit in patches[a].contacts(patches[b]):
+                    declared = _declared(allowed or (), (a, b), hit["kind"], i - 1, i)
+                    if not declared:
+                        crossed.add(i - 1)
+                    group.setdefault("between", []).append(
+                        {"after_frame": i - 1, "fraction": round(fraction, 6), "declared": declared, **hit}
+                    )
+        previous = vertices
+        refit(vertices, f"frame {i}")
+        for (a, b), group, unsure in zip(pairs, results, undecided, strict=True):
+            for hit in patches[a].contacts(patches[b]):
+                row = {"frame": i, **hit}
+                if allowed is not None:
+                    row["declared"] = _declared(allowed, (a, b), hit["kind"], i, i)
+                if not row.get("declared"):
+                    failed.add(i)
+                group["hits"].append(row)
+            if patches[a].unsure(patches[b]) or patches[b].unsure(patches[a]):
+                unsure.append(i)
+    for group, unsure in zip(results, undecided, strict=True):
+        group["intervals"] = _spans(sorted({h["frame"] for h in group["hits"]}))
+        if unsure:
+            group["containment_not_checked"] = _spans(unsure)
+    result = {
         "frames_checked": n,
+        "containment": "not_checked" if any(undecided) else "checked",
         "affected_frames": len(failed),
         "intervals": _spans(sorted(failed)),
         "pairs": results,
     }
+    if failed or crossed:
+        result["first_frame"] = min(failed | crossed)
+    if allowed is not None:
+        result["declared"] = allowed
+        result["declared_frames"] = len({h["frame"] for g in results for h in g["hits"] if h["declared"]})
+        result["unused_declarations"] = [i for i, row in enumerate(allowed) if not row["used"]]
+    if between:
+        result.update(between_samples=between, between_basis="linear_interpolation", between_affected=len(crossed))
+    if allowed is None and not between:
+        result.pop("first_frame", None)
+    return result
 
 
-def handoff(take: Path, meshes: Path, movie: Path, directory: Path):
+def receipt(take: Path, directory: Path):
+    """Garment status of a finished handoff, only if it belongs to this take and its files are unchanged."""
+    report = read(directory / "contacts.json")
+    if report.get("schema_version") != REPORT:
+        raise ValueError("unsupported garment report")
+    if report["sha256"]["run"] != sha256(take / "run.json"):
+        raise ValueError("the garment report belongs to another take")
+    status = report["garment_status"]
+    if status == "intersections":
+        raise ValueError("the garment check found intersections that were not declared")
+    if status not in ("clear", "declared_contacts"):
+        raise ValueError("unknown garment status")
+    if sha256(directory / "checked.mp4") != report["sha256"]["video"]:
+        raise ValueError("the checked video changed after its inspection")
+    containment = report.get("containment", "not_checked")
+    return {"garment_status": status, "containment": containment, "garment_report": str(directory / "contacts.json")}
+
+
+def handoff(take: Path, meshes: Path, movie: Path, directory: Path, *, declared: Path | None = None, between=0):
     """Recompute the check every time. Never accept a previous report as proof."""
+    if type(between) is not int or not 0 <= between <= MAX_BETWEEN:
+        raise ValueError(f"between is a number of extra poses from 0 to {MAX_BETWEEN}")
     run = verify(take)
     if "target" not in run["state_sha256"]:
         raise ValueError("a retargeted take is required")
@@ -214,21 +323,29 @@ def handoff(take: Path, meshes: Path, movie: Path, directory: Path):
         raise ValueError("surface evidence does not match this take, geometry and video")
     if directory.exists():
         raise ValueError("choose a new handoff directory")
+    allowed = None if declared is None else declarations(declared, n)
+    declared_hash = None if declared is None else sha256(declared)
     clock = _clock(movie, n, fps)
-    result = inspect(meshes, n)
+    result = inspect(meshes, n, allowed, between)
+    if declared is not None and sha256(declared) != declared_hash:
+        raise ValueError("declared contacts changed during garment check")
     if _sources(take, meshes, movie) != expected or read(meshes / "surfaces.json") != evidence:
         raise ValueError("inputs changed during garment check")
     verify(take)
-    blocked = result["affected_frames"] != 0
+    blocked = result["affected_frames"] != 0 or result.get("between_affected", 0) != 0
+    status = "intersections" if blocked else "clear"
+    if not blocked and allowed is not None and any(row["used"] for row in allowed):
+        status = "declared_contacts"
     report = {
-        "schema_version": "terpsichore-garment-check/0.1",
+        "schema_version": REPORT,
         "scope": "declared_meshes_at_frame_times",
         "accepted": False,
-        "garment_status": "intersections" if blocked else "clear",
+        "garment_status": status,
         "sha256": expected,
         "fps": fps,
         "clock": clock,
         "frame_origin": 1,
+        **({"declared_sha256": declared_hash} if declared is not None else {}),
         **result,
     }
     directory.parent.mkdir(parents=True, exist_ok=True)
@@ -246,7 +363,8 @@ def handoff(take: Path, meshes: Path, movie: Path, directory: Path):
     return {
         "report": str(directory / "contacts.json"),
         "video": str(directory / "checked.mp4"),
-        "garment_status": "clear",
+        "garment_status": status,
+        "containment": result["containment"],
         "frames_checked": n,
         "accepted": False,
     }

@@ -44,9 +44,10 @@ import sys
 import numpy as np
 
 if __package__:
-    from . import secondary_rig
+    from . import resume_key, secondary_rig
 else:  # Blender evaluates the adapter as a script.
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import resume_key
     import secondary_rig
 
 DEFAULTS = {"f_root_hz": 3.2, "f_tip_hz": 1.1, "damping": 0.30, "bend": 0.12, "substeps": 8, "push": 0.3, "settle_s": 1.0,
@@ -105,9 +106,11 @@ def rest_limit(nodes, collider):
 
 
 def simulate(nodes, targets, colliders=(), links=(), fps=30, substeps=8, f_root=3.2, f_tip=1.1, damping=0.30, bend=0.12,
-             push=0.3, settle=1.0):
+             push=0.3, settle=1.0, self_gap=0.0, start=None, record=None):
     """節（鎖, 節, 3）の静止の位置と、コマごとの狙いの位置（コマ, 鎖, 節, 3）から、ばねで動かした節の位置と、当たりで
-    押した回数を返す。colliders は {pa, pb: コマごとの両端（コマ, 3）、qa, qb: 静止の両端、ra, rb: 両端の半径}。"""
+    押した回数を返す。colliders は {pa, pb: コマごとの両端（コマ, 3）、qa, qb: 静止の両端、ra, rb: 両端の半径}。
+    self_gap（m）が 0 より大きければ、違う鎖どうしの線分をその距離（静止でもっと近い組はその近さ）まで離す。
+    start（{"x", "v"}）を渡すと、落ち着かせる代わりにその状態から続ける。record（表）には、コマごとの状態 x・v を入れる。"""
     nodes, targets = np.asarray(nodes, float), np.asarray(targets, float)
     frames = len(targets)
     chains, count = nodes.shape[:2]
@@ -163,12 +166,19 @@ def simulate(nodes, targets, colliders=(), links=(), fps=30, substeps=8, f_root=
                 hits += int(m.sum())
         return x, hits
 
-    x = targets[0].copy()                                # 踊りの前に、最初の形で落ち着かせる
-    v = np.zeros_like(x)
-    for _ in range(int(round(settle * fps * substeps))):
-        x, v = step(x, v, targets[0], np.zeros_like(x))
+    apart = SelfGap(nodes, self_gap) if self_gap > 0 and chains > 1 else None
+    if start is None:
+        x = targets[0].copy()                            # 踊りの前に、最初の形で落ち着かせる
+        v = np.zeros_like(x)
+        for _ in range(int(round(settle * fps * substeps))):
+            x, v = step(x, v, targets[0], np.zeros_like(x))
+            if apart is not None:
+                x, v, _ = apart.settle(x, v, dt)
+    else:
+        x, v = np.array(start["x"], float), np.array(start["v"], float)
     sim = np.zeros((frames, chains, count, 3))
-    sim[0] = x
+    speed = np.zeros_like(sim)
+    sim[0], speed[0] = x, v
     hits = 0
     for f in range(1, frames):
         tv = (targets[f] - targets[f - 1]) * fps
@@ -178,8 +188,80 @@ def simulate(nodes, targets, colliders=(), links=(), fps=30, substeps=8, f_root=
             x, v = step(x, v, tar, tv)
             x, h = collide(x, f, before)
             hits += h
-        sim[f] = x
+            if apart is not None:
+                x, v, h = apart.settle(x, v, dt)
+                hits += h
+        sim[f], speed[f] = x, v
+    if record is not None:
+        record.update({"x": sim.copy(), "v": speed})
     return sim, hits
+
+
+def closest_segments(p, d, q, e):
+    """線分 p + s d と q + t e（…, 3）のいちばん近い所の (s, t)。"""
+    r = p - q
+    a, b, c = (d * d).sum(-1), (d * e).sum(-1), (e * e).sum(-1)
+    f, g = (d * r).sum(-1), (e * r).sum(-1)
+    det = a * c - b * b
+    s = np.where(det > 1e-12 * np.maximum(a * c, 1e-12), np.clip((b * g - c * f) / np.where(det > 0, det, 1.0), 0, 1), 0.0)
+    t = np.clip((b * s + g) / np.maximum(c, 1e-12), 0, 1)
+    return np.clip((b * t - f) / np.maximum(a, 1e-12), 0, 1), t
+
+
+class SelfGap:
+    """違う鎖どうしが、線分の距離 gap より近づかないように離す（同じ鎖の中は見ない）。静止でもっと近い組は、その近さまで許す。"""
+
+    def __init__(self, nodes, gap):
+        chains, count = nodes.shape[:2]
+        i, j = np.triu_indices(chains, 1)
+        a, b = np.meshgrid(np.arange(count - 1), np.arange(count - 1), indexing="ij")
+        self.i, self.j = np.repeat(i, a.size), np.repeat(j, a.size)              # 鎖の組 × 線分の組
+        self.a, self.b = np.tile(a.ravel(), len(i)), np.tile(b.ravel(), len(i))
+        self.gap = np.minimum(gap, 0.98 * self.measure(nodes)[0])
+
+    def measure(self, x):
+        p, q = x[self.i, self.a], x[self.j, self.b]
+        d, e = x[self.i, self.a + 1] - p, x[self.j, self.b + 1] - q
+        s, t = closest_segments(p, d, q, e)
+        away = (q + t[:, None] * e) - (p + s[:, None] * d)
+        return np.linalg.norm(away, axis=1), s, t, away
+
+    def push(self, x):
+        distance, s, t, away = self.measure(x)
+        near = np.flatnonzero(distance < self.gap)
+        if not len(near):
+            return x, 0
+        shift = np.zeros_like(x)
+        hit = np.zeros(x.shape[:2])
+        length = distance[near]
+        side = np.where(length[:, None] > 1e-9, away[near] / np.maximum(length, 1e-9)[:, None], (0.0, 1.0, 0.0))
+        move = side * (0.5 * (self.gap[near] - length))[:, None]          # 両方の鎖を半分ずつ
+        for chain, node, weight, sign in ((self.i, self.a, 1 - s, -1), (self.i, self.a + 1, s, -1), (self.j, self.b, 1 - t, 1), (self.j, self.b + 1, t, 1)):
+            np.add.at(shift, (chain[near], node[near]), sign * weight[near, None] * move)
+            np.add.at(hit, (chain[near], node[near]), weight[near])
+        shift /= np.maximum(hit, 1.0)[..., None]                                  # 何組にも挟まれた節は平均の向きへ
+        shift[:, 0] = 0                                                           # 根元は動かさない
+        return x + shift, len(near)
+
+    def settle(self, x, v, dt):
+        """重なりが無くなるまで（4 回まで。何組にも挟まれた節がある）離し、離した分を速さにも入れる（また寄って行かないように）。"""
+        free, hits = x, 0
+        for _ in range(4):
+            x, count = self.push(x)
+            hits += count
+            if not count:
+                break
+        return x, v + (x - free) / dt, hits
+
+
+def gap_report(sim, nodes, gap):
+    """違う鎖どうしの、コマごとのいちばん近い距離（mm）のまとめ。"""
+    if len(nodes) < 2:
+        return None
+    pairs = SelfGap(nodes, gap if gap > 0 else 1.0)
+    low = np.array([pairs.measure(x)[0].min() for x in sim]) * 1000
+    return {"rest_mm": round(float(pairs.measure(nodes)[0].min()) * 1000, 2), "min_mm": round(float(low.min()), 2),
+            "min_index": int(low.argmin()), "median_mm": round(float(np.median(low)), 2)}
 
 
 def stable(fps, settings):
@@ -266,12 +348,13 @@ def hip_axes(turn):
 
 
 def simulate_ribbon(nodes, targets, colliders, hips, fps=30, substeps=8, f_root=4.0, f_tip=1.8, damping=0.35, gravity=1.0,
-                    lane=0.8, over=0.5, root_move=0.025, inelastic=1.0, interp=True, settle=1.0):
+                    lane=0.8, over=0.5, root_move=0.025, inelastic=1.0, interp=True, settle=1.0, start=None, record=None):
     """帯の垂れ（リポジトリ外の試作の手順）。各節は「ひとつ上の節から、狙いの形の向きへ、元の長さだけ下」へばねで引かれ、
     重力で下がる（点に引くと、太ももが前に出たとき引く先が太ももの中に入り、押し出しと引き合って帯がよじれた）。
     当たりの中の節は、腰の左右の成分を lane の割合だけ減らし、腰の前と上の側へ over の強さで寄せた向きに、面まで押し出す。
     押し出した分は inelastic の割合だけ次の速さから除く（弾まない）。根元も root_move（m）まで当たりから逃がす。
-    nodes（鎖, 節, 3）・targets（コマ, 鎖, 節, 3）・colliders（simulate と同じ形）・hips（hip_axes の向き）。"""
+    nodes（鎖, 節, 3）・targets（コマ, 鎖, 節, 3）・colliders（simulate と同じ形）・hips（hip_axes の向き）。
+    start・record は simulate と同じ（v の代わりに、1 刻み前の位置を持つ）。"""
     nodes, targets = np.asarray(nodes, float), np.asarray(targets, float)
     frames = len(targets)
     count = nodes.shape[1]
@@ -357,16 +440,22 @@ def simulate_ribbon(nodes, targets, colliders, hips, fps=30, substeps=8, f_root=
             prev[:, i] = x[:, i] + (p - p0) * inelastic                    # 押し出した分は次の速さに入れない
         return xn, prev
 
-    x = targets[0].copy()
-    xo = x.copy()
-    for _ in range(int(round(settle * fps * substeps))):                   # 最初の形で落ち着かせる
-        x, xo = advance(x, xo, 0, 0, 0.0)
+    if start is None:
+        x = targets[0].copy()
+        xo = x.copy()
+        for _ in range(int(round(settle * fps * substeps))):               # 最初の形で落ち着かせる
+            x, xo = advance(x, xo, 0, 0, 0.0)
+    else:
+        x, xo = np.array(start["x"], float), np.array(start["v"], float)
     sim = np.zeros((frames,) + nodes.shape)
-    sim[0] = x
+    last = np.zeros_like(sim)
+    sim[0], last[0] = x, xo
     for f in range(1, frames):
         for k in range(substeps):
             x, xo = advance(x, xo, f - 1, f, (k + 1) / substeps)
-        sim[f] = x
+        sim[f], last[f] = x, xo
+    if record is not None:
+        record.update({"x": sim.copy(), "v": last})
     return sim
 
 
@@ -454,32 +543,63 @@ def rendered(ob, view_layers):
     return any(walk(vl.layer_collection) for vl in view_layers if vl.use)
 
 
-def main(argv=None):
-    import bpy  # Blender の中でだけ使える
-    from mathutils import Matrix
+def save_state(path, model, chains, frames, fps, substeps, records, key=None):
+    """コマごとのばねの状態（節の位置 x と、速さ（帯は 1 刻み前の位置）v）を npz に残す。後で途中のコマから続けられる。"""
+    data = {"model": model, "roots": np.array([c[0] for c in chains]), "nodes": np.array([len(c) + 1 for c in chains]),
+            "frames": np.array(frames), "fps": fps, "substeps": int(substeps), **(resume_key.entries(**key) if key else {})}
+    for i, row in enumerate(records):
+        data[f"x{i}"], data[f"v{i}"] = row["x"], row["v"]
+    with open(path, "wb") as stream:
+        np.savez(stream, **data)
 
-    if argv is None:
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = parse_args(argv)
-    with open(a.settings, encoding="utf-8") as stream:
-        settings = {**DEFAULTS, **json.load(stream)}
-    model = settings.get("model", "hair")
-    if model not in ("hair", "ribbon"):
-        raise SystemExit(f"model は hair か ribbon: {model!r}")
-    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
-    sc, vl = bpy.context.scene, bpy.context.view_layer
-    arm = secondary_rig.select_armature(vl, settings.get("armature"))
-    secondary_rig.check_action(arm, bpy.data.objects)
-    bones, pb = arm.data.bones, arm.pose.bones
-    frames = list(range(sc.frame_start, sc.frame_end + 1))
-    fps = sc.render.fps / sc.render.fps_base
-    if not stable(fps, settings):
-        raise SystemExit(f"ばねが 1 刻みに対して速すぎます（{fps} コマ/秒、substeps {settings['substeps']}）。"
-                         "substeps を増やすか、f_root_hz・f_tip_hz・damping を下げてください")
 
-    # 鎖をたどる
+def load_state(path, model, chains, frames, fps, substeps, begin=None, key=None):
+    """今のコマの並び frames の最初から begin（省くと、残した最後のコマ）までの状態 [{x, v}, …]（鎖の順。コマ, 節, 3）。
+    path が無ければ None。鎖・刻み・最初のコマが違う状態からは続けない。key（resume_key.entries の引数）を渡すと、ばねの設定と、
+    begin までの骨の動きも比べる。"""
+    if not path:
+        return None
+    with np.load(path, allow_pickle=False) as data:
+        same = (str(data["model"]) == model and [str(x) for x in data["roots"]] == [c[0] for c in chains]
+                and data["nodes"].tolist() == [len(c) + 1 for c in chains] and abs(float(data["fps"]) - fps) < 1e-9
+                and int(data["substeps"]) == int(substeps) and int(data["frames"][0]) == frames[0])
+        if not same:
+            raise SystemExit("続きの状態（resume）の、型・鎖・1 秒あたりのコマ・substeps・最初のコマが今の設定と違います")
+        last = int(data["frames"][-1])
+        begin = min(last, frames[-1]) if begin is None else begin
+        if not frames[0] <= begin <= min(last, frames[-1]):
+            raise SystemExit(f"続きの状態（resume）にコマ {begin} がありません（{frames[0]}〜{min(last, frames[-1])}）")
+        count = begin - frames[0] + 1
+        wrong = resume_key.differs(data, key["conditions"], key["names"], key["motion"][:count]) if key else ""
+        if wrong:
+            raise SystemExit(f"続きの状態（resume）は使えません: {wrong}")
+        return [{name: data[f"{name}{i}"][:count] for name in ("x", "v")} for i in range(len(chains))]
+
+
+def from_frame(collider, begin):
+    """当たりの、begin 番目のコマからの動き。"""
+    return {**collider, "pa": collider["pa"][begin:], "pb": collider["pb"][begin:]}
+
+
+def with_past(past, now):
+    """残した状態 past（最後のコマは now の最初と同じ）の後ろに、計算した now をつなぐ。"""
+    return {key: np.concatenate([past[key][:-1], now[key]]) for key in ("x", "v")} if past else now
+
+
+def state_key(settings, world, poses, chains, fitted):
+    """続きから計算できるために同じでなければならない、ばねの設定と、狙いと当たりを決める骨の動き（世界の行列）。"""
+    skip = {bone for chain in chains for bone in chain} if settings["target"] == "rest" else set()
+    names = [name for name in poses if name not in skip]
+    conditions = {name: value for name, value in settings.items() if name not in ("state", "resume", "resume_from")}
+    conditions["fitted_points"] = [[[int(j), [float(v) for v in point], float(radius)] for j, point, radius in points] for _, points in fitted]
+    motion = np.stack([np.matmul(world, poses[name]) for name in names], 1)
+    return {"conditions": conditions, "names": names, "motion": motion}
+
+
+def walk_chains(bones, pb, roots):
+    """根元の骨の名前から、枝分かれしない鎖をたどる。骨の置き方が前提と違えば止める。"""
     chains, seen = [], set()
-    for root in settings["chains"]:
+    for root in roots:
         if root not in bones:
             raise SystemExit(f"鎖の根元の骨がありません: {root}")
         if bones[root].parent is None:
@@ -504,6 +624,33 @@ def main(argv=None):
             if not bones[name].use_inherit_rotation or bones[name].inherit_scale != "FULL":
                 raise SystemExit(f"{name} は親の回転と拡大をそのまま受け継ぐ骨にしてください")
         chains.append(chain)
+    return chains
+
+
+def main(argv=None):
+    import bpy  # Blender の中でだけ使える
+    from mathutils import Matrix
+
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = parse_args(argv)
+    with open(a.settings, encoding="utf-8") as stream:
+        settings = {**DEFAULTS, **json.load(stream)}
+    model = settings.get("model", "hair")
+    if model not in ("hair", "ribbon"):
+        raise SystemExit(f"model は hair か ribbon: {model!r}")
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
+    sc, vl = bpy.context.scene, bpy.context.view_layer
+    arm = secondary_rig.select_armature(vl, settings.get("armature"))
+    secondary_rig.check_action(arm, bpy.data.objects)
+    bones, pb = arm.data.bones, arm.pose.bones
+    frames = list(range(sc.frame_start, sc.frame_end + 1))
+    fps = sc.render.fps / sc.render.fps_base
+    if not stable(fps, settings):
+        raise SystemExit(f"ばねが 1 刻みに対して速すぎます（{fps} コマ/秒、substeps {settings['substeps']}）。"
+                         "substeps を増やすか、f_root_hz・f_tip_hz・damping を下げてください")
+
+    chains = walk_chains(bones, pb, settings["chains"])
     if model == "hair" and len({len(c) for c in chains}) != 1:
         raise SystemExit("どの鎖も同じ骨の数にしてください（違う長さの鎖は別の工程に分ける）: "
                          + ", ".join(f"{c[0]} {len(c)}" for c in chains))
@@ -636,24 +783,39 @@ def main(argv=None):
                               "qa": to_world(c["qa"]), "qb": to_world(c["qb"]), "open_a": c["open_a"], "open_b": c["open_b"]})
 
     sims, target_rots, extra_report = [], [], {}
+    key = state_key(settings, world0, poses, chains, fitted) if settings.get("state") or settings.get("resume") else None
+    past = load_state(settings.get("resume"), model, chains, frames, fps, settings["substeps"], settings.get("resume_from"), key)
+    begin = len(past[0]["x"]) - 1 if past else 0          # このコマの状態から先だけを計算する（前のコマは残した節のまま）
+    starts = [{key: p[key][-1] for key in ("x", "v")} for p in past] if past else [None] * len(chains)
+    records = [{} for _ in chains]
     if model == "hair":
         idx = list(range(len(chains)))
         nodes, targets, target_rot = targets_for(idx)
-        sim, hits = simulate(to_world(nodes), to_world(targets), colliders, [tuple(x) for x in settings["links"]], fps,
+        whole = {}
+        start = {key: np.array([s[key] for s in starts]) for key in ("x", "v")} if starts[0] else None
+        sim, hits = simulate(to_world(nodes), to_world(targets)[begin:], [from_frame(c, begin) for c in colliders], [tuple(x) for x in settings["links"]], fps,
                              int(settings["substeps"]), settings["f_root_hz"], settings["f_tip_hz"], settings["damping"],
-                             settings["bend"], settings["push"], settings["settle_s"])
+                             settings["bend"], settings["push"], settings["settle_s"], settings.get("self_gap_mm", 0.0) / 1000, start, whole)
+        records = [with_past(past and past[i], {key: whole[key][:, i] for key in ("x", "v")}) for i in idx]
+        sim = np.stack([row["x"] for row in records], 1)
         sims, target_rots = [sim[:, i] for i in idx], [target_rot[:, i] for i in idx]
         extra_report = {"collision_pushes": hits, "motion": motion_stats(sim, to_world(targets))}
+        if settings.get("self_gap_mm"):
+            extra_report["self_gap"] = {"asked_mm": settings["self_gap_mm"], **(gap_report(sim, to_world(nodes), 0.0) or {})}
     else:
         turn = poses[settings["hips"]][:, :3, :3] @ np.linalg.inv(rest(settings["hips"])[:3, :3])
         hips = hip_axes(np.einsum("ij,fjk->fik", world0[:3, :3], turn))
         ribbons = []
         for i in range(len(chains)):                      # 帯は 1 本ずつ（長さが違ってもよい）
             nodes, targets, target_rot = targets_for([i])
-            sim = simulate_ribbon(to_world(nodes), to_world(targets), colliders, hips, fps, int(settings["substeps"]),
+            sim = simulate_ribbon(to_world(nodes), to_world(targets)[begin:], [from_frame(c, begin) for c in colliders],
+                                  {key: axis[begin:] for key, axis in hips.items()}, fps, int(settings["substeps"]),
                                   settings["f_root_hz"], settings["f_tip_hz"], settings["damping"], settings["gravity"],
                                   settings["lane"], settings["over"], settings["root_move_mm"] / 1000, settings["inelastic"],
-                                  settings["interp"], settings["settle_s"])
+                                  settings["interp"], settings["settle_s"],
+                                  {key: starts[i][key][None] for key in ("x", "v")} if starts[i] else None, records[i])
+            records[i] = with_past(past and past[i], {key: records[i][key][:, 0] for key in ("x", "v")})
+            sim = records[i]["x"][:, None]
             sims.append(sim[:, 0])
             target_rots.append(target_rot[:, 0])
             clear = surface_clear(sim, colliders)[:, :, 1:] if colliders else np.full((len(frames), 1, 1), np.inf)
@@ -662,6 +824,9 @@ def main(argv=None):
                                              "frames_under_3mm": int((clear.min(axis=(1, 2)) < -0.003).sum())}})
         extra_report = {"ribbons": ribbons, "colliders": len(colliders),
                         "fitted_radii_mm": [[round(radius * 1000, 1) for _, _, radius in points] for _, points in fitted]}
+
+    if settings.get("state"):
+        save_state(settings["state"], model, chains, frames, fps, settings["substeps"], records, key)
 
     # 骨にする
     to_armature = np.linalg.inv(world0)
@@ -709,6 +874,7 @@ def main(argv=None):
               "frames": [frames[0], frames[-1]], "fps": fps,
               "chains": [{"root": c[0], "bones": len(c), "parent": p} for c, p in zip(chains, parents)],
               "settings": {k: settings.get(k, model if k == "model" else None) for k in keys}, **extra_report,
+              **({"resumed_from": frames[begin]} if settings.get("resume") else {}),
               "spring_stretch_mm": {"max": round(float(stretch.max()), 2), "min": round(float(stretch.min()), 2)},
               "bake_check": {"direction_deg": worst["direction_deg"], "root_mm": worst["root_mm"]},   # 丸めない（許容と比べる）
               "bones_vs_springs_mm": round(worst["nodes_mm"], 2)}

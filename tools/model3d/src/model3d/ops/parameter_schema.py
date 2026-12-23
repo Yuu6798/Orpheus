@@ -77,8 +77,21 @@ NAMES = array(NAME, minItems=1, uniqueItems=True)
 IMAGE_SIZE = array({**COUNT, "maximum": 16384}, 2, description="[幅, 高さ]（画素）。")
 
 
+def free_view():
+    """texture.check_view の視点の全部: 座標軸に沿った正射影・斜めの正射影・遠近のあるカメラ（view_camera.py）。"""
+    forms = (("from", "center", "span"), ("azimuth", "elevation", "target", "span"), ("eye", "target", "fov_deg"))
+    every = {key for form in forms for key in form} | {"roll_deg"}
+    degrees = {**NUMBER, "description": "度。"}
+    return obj({**view()["properties"], "azimuth": {**degrees, "description": "度。0 が正面、正でキャラの左へ。"},
+                "elevation": {**degrees, "minimum": -90, "maximum": 90}, "target": {**VECTOR, "description": "画像の真ん中に来る点（m）。"},
+                "eye": {**VECTOR, "description": "カメラの位置（m）。"}, "fov_deg": {**POSITIVE, "exclusiveMaximum": 170, "description": "縦の画角（度）。"},
+                "roll_deg": {**degrees, "description": "画像を時計回りに回す角度（度）。"}}, ("size",),
+               oneOf=[{"required": list(form), "not": {"anyOf": [{"required": [key]} for key in sorted(every - set(form) - ({"roll_deg"} if k else set()))]}}
+                      for k, form in enumerate(forms)])
+
+
 def view(*directions):
-    """正射影の視点（texture.check_view）。"""
+    """座標軸に沿った正射影の視点（texture.check_view）。"""
     return fields(
         {
             "from": {"enum": list(directions) or ["-Y", "+Y", "-X", "+X"]},

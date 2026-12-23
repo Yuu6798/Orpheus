@@ -10,7 +10,7 @@
 |---|---|---|
 | `look.toon` | blend → blend, report | キャラに描く前のセル調の塗りと輪郭線を付ける（[セル調の塗りと輪郭線を付ける](#セル調の塗りと輪郭線を付ける)）。体は決まった向きの光で影を 2 段に分け、舞台の色と縁の光を足して Emission で出す。顔（`faces`）は光を少し受けて絵の色を出す。輪郭線は反転ハル。舞台の色と縁の強さは共有のノードグループ `model3d_stage_tone`。Blender が要り、再利用しない（毎回実行） |
 | `look.lit` | blend → blend, report | キャラ（VRM の MToon の材質でもよい）の材質を、舞台の光の向きと色を受ける塗りに差し替える（[舞台の光を受ける塗り](#舞台の光を受ける塗りlooklit)）。絵の色 ×（まわりの明るさ ＋ 光の当たり具合を 2 段に分けたもの × 光の色あい）を Emission で出す（EEVEE でだけ働く）。元の材質は書き換えず、材質ごと新しく作る。まわりの明るさは材質ごとの RGB ノードで、描く工程がコマごとに入れる。`rim` で縁の光（カメラから見て左と右で色を分ける。材質ごとの割合。色と強さは 1 つのノードグループで、コマごとに書き換えられる）を足せる。`color_attribute` で絵の色を色の属性（頂点の色）に、`unlit` で光を受けない決まった明るさの材質にできる。Blender が要り、再利用しない（毎回実行） |
-| `render.stage` | blend, track → frames, report | キャラを舞台と光の中でコマごとに PNG に描く（[舞台で描く](#舞台で描く)）。床・LED の壁・トラス・光の柱とスポット 4 つ、EEVEE と光のにじみ。トラック（`model3d-stage-track/0.1`）のコマの並びとカメラ・光・塗りの値で描き、無ければ腰を追う正面のカメラと動かない光。輪郭線の太さはカメラの距離で画面の上にそろえる。舞台を切って `background` で緑背景か透けにも描ける。`push` で、描く直前に帯などの頂点を当たり（閉じたメッシュ）の外へ出す。描いたコマはとばす（続きから描ける。同じ入力で描いたコマだけ。[入力の控え](passes.md#コマのフォルダの入力の控え)）。frames は描いたコマの一覧（`model3d-frames/0.1`）。Blender が要り、再利用しない（毎回実行） |
+| `render.stage` | blend, track → frames, report | キャラを舞台と光の中でコマごとに PNG に描く（[舞台で描く](#舞台で描く)）。床・LED の壁・トラス・光の柱とスポット 4 つ、EEVEE と光のにじみ。トラック（`model3d-stage-track/0.1`）のコマの並びとカメラ・光・塗りの値で描き、無ければ腰を追う正面のカメラと動かない光（何人もいるときは `armature`・`hips_bone` で追う人を選ぶ）。輪郭線の太さはカメラの距離で画面の上にそろえる。舞台を切って `background` で緑背景か透けにも描ける。`push` で、描く直前に帯などの頂点を当たり（閉じたメッシュ）の外へ出す。描いたコマはとばす（続きから描ける。同じ入力で描いたコマだけ。[入力の控え](passes.md#コマのフォルダの入力の控え)）。frames は描いたコマの一覧（`model3d-frames/0.1`）。Blender が要り、再利用しない（毎回実行） |
 | `render.box_room` | blend, image → blend, report | 1 枚の背景の絵を、基準のカメラ（焦点距離・主点・床からの高さ）から床と奥の壁に投影して張った箱の部屋を .blend に足す（[箱の部屋](#箱の部屋)）。基準のカメラから見ると絵と同じ画で、カメラが動くと奥行きが出る。踊り手の立つ所（絵の画素）が世界の原点。絵の届かない向きは暗い箱。物体は `collection`（既定 `model3d_room`）に入れ、`render.passes` の `room.collection` で描く。Blender が要り、再利用しない（毎回実行） |
 
 ## セル調の塗りと輪郭線を付ける
@@ -55,9 +55,10 @@
   - 並びの後ろ（骨の変形と、Mirror や Subdivision Surface のような形を変えるモディファイアの後）で、面を裏返す。これはジオメトリノードの共有のグループ `model3d_flip_faces` で、写しの `model3d_outline_flip` に名前を残す。元の面のままモディファイアを通すので、Solidify のように面の向きで形が変わるモディファイアも元と同じ向きで働く。
   - 並びの最後に、法線の向きへ `width_mm`（既定 3 mm）だけ太らせる。これは Displace で、名前は写しの `model3d_outline_modifier` に残す（ふつうは `out`）。描く工程が、カメラの距離に合わせて太さを書き換える。Displace は物体の中の単位で押すので、物体の拡大とシーンの単位（`scale_length`）で直した強さにし、その換算を写しの `model3d_outline_m_per_local` に残す（拡大が軸ごとに違えば平均）。写しは影を落とさず、`model3d_outline` の印を持つ。印のある .blend にもう一度当てると止める。
   - 写しは元と同じコレクションに入る。コレクションでレンダーから隠したメッシュの写しも隠れ、ビューレイヤーでの除外も元と同じになる。
-  - 次のモディファイアは元の頂点の並びに結び付いている。写しの頂点を溶かし面を減らすと働かないので、これらのあるメッシュに輪郭線を付けようとすると止める。先にモディファイアを当てるか、`outline.meshes` から外す。
+  - 次のモディファイアは元の頂点の並びに結び付いている。写しの頂点を溶かし面を減らすと働かないので、これらのあるメッシュに輪郭線を付けようとすると止める。`outline.keep_vertices` に挙げるか、先にモディファイアを当てるか、`outline.meshes` から外す。
     - Surface Deform・Mesh Deform・Laplacian Deform・Multires・Mesh Cache・Mesh Sequence Cache・Soft Body・Cloth
     - 結び付けた形で戻す Corrective Smooth
+  - `outline.keep_vertices`（メッシュの名前の並び）に挙げたメッシュは、頂点の並びを変えずに写す。重なる頂点は、結び付いたモディファイアの後で Weld により溶かす（継ぎ目で線が開かないように）。面を減らす `ratio` と、手のならし（`hand_attribute` のあるメッシュ）は使えない。Multires・Soft Body・Cloth は、写しで別に計算されるので、挙げても止める。
   - 形状キーのあるメッシュは面を減らせない。`ratio` を 1 未満にすると止める。
 - **共有のノードグループ** `model3d_stage_tone`（`a`・`b`・`gain`）に、縁の色と強さを置く。描く工程がコマごとに書き換える。
 
@@ -343,6 +344,30 @@
     - 打ち消すと、平均は 0.008〜0.040 mm に下がった。最大は 3.5〜3.9 mm で、面の向きが大きく変わる少数の頂点に残った。
     - 重み 1 の写しの頂点のうち脚の当たりの中にあるか離す量より近いものは、`recheck: false`（試作と同じ）の 0・108・35 から、0・11・12 に減った。
     - `recheck: false` は、今も試作の帯の直しと同じだった（シェイプキーの差 0）。
+
+## Blender の版・エンジン・書き出し
+
+`render.stage` と `render.show` に共通の設定。どれも省けば、これまでと同じ（EEVEE・8 bit の PNG）。
+
+- **版**: `render.stage` は Blender 4.2 以降（4.5.15 と 5.2.4 で描いて確かめた）、`render.show` は 5.x。
+- `engine`: `"eevee"`（既定）か `"cycles"`。Cycles は CPU で描く。`cycles` に `samples`（既定 128）・`denoise`（既定 false）・`seed`（既定 0。全コマ同じ種）・`max_bounces`（既定 12）。
+  - `look.toon`・`look.lit` の塗りは Shader to RGB を使い、Cycles では黒くなる。そのシーンで描く物の材質（入れ子のグループの中も。使わないビューレイヤーや、描かないコレクションの物は見ない）にあれば、描く前に止める。承知で描くなら `cycles.shader_to_rgb` を `"warn"` にする。
+- `output.png_depth`: 8（既定）か 16。
+- `output.exr`: コマごとに、PNG と同じ描画の結果から多層の OpenEXR（`f0001.exr`。線形）も書く。
+  - `depth`（16 が half、32 が float）、`codec`（ZIP・ZIPS・PIZ・RLE・NONE）。
+  - `passes`: z・normal・position・vector・mist・emit・environment・shadow・ambient_occlusion・diffuse_direct・diffuse_color・glossy_direct・glossy_color。transparent は EEVEE だけ、uv は Cycles だけ。
+  - `aovs`: `[{"name", "type": "color" か "value"}]`。材質の AOV Output の節の名前。どの材質にも書く節が無い名前は、黒い層になるので止める。
+  - `cryptomatte`: object・material・asset。`cryptomatte_levels` は 2〜16 の偶数（既定 6）。
+  - 書いた後、EXR の頭を読み、頼んだ層が無ければ工程を失敗にする。一覧（sha256・層の名前）は報告の `exr`。
+  - 続きから描くとき、PNG と EXR の両方があるコマだけをとばす。
+
+例: `{"output": {"png_depth": 16, "exr": {"passes": ["z", "normal"], "cryptomatte": ["object"]}}}`
+
+**確かめたこと**（2026-12-22、Windows、合成の人型、270×480・16 標本。実測）:
+- 4.5.15 では、版の対応を入れる前の台本と 2 コマが画素まで同じ。
+- 4.5.15 と 5.2.4 の差は、舞台ありで平均 1.8/255・最大 73/255（約 2 割の画素が 4/255 を超える）。差は床の反射に集まり（床の側の平均 3.6/255）、壁と人物の側は平均 0.24/255・最大 27/255。版をまたいだ再現一致はしない。
+- 両方の版で、16 bit の PNG、EXR（z・normal・emit・AOV・Cryptomatte）、Cycles、Shader to RGB の停止、書く節の無い AOV の停止を確かめた。
+- `render.show` は、フックなしで合成の 24 コマを通して描いた（動きのぶれあり）。2 回描くと 22 コマは同じ、2 コマは最大 1/255 違った。実際の作品の全尺では測っていない。
 
 ## 箱の部屋
 

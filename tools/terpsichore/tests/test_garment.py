@@ -16,7 +16,7 @@ from terpsichore.pipeline import run
 
 PANEL = np.array([[0, 0, 0], [2, 0, 0], [0, 2, 0]], float)
 FINGER = np.array([[0.3, 0.4, -1.0], [0.3, 0.4, 1.0], [0.6, 0.4, 0.3]], float)
-FACES = {"arm_L": np.array([[0, 1, 2]]), "arm_R": np.array([[3, 4, 5]]), "cloth_panel": np.array([[6, 7, 8]])}
+FACES: dict = {"arm_L": np.array([[0, 1, 2]]), "arm_R": np.array([[3, 4, 5]]), "cloth_panel": np.array([[6, 7, 8]])}
 
 
 def stream(n, left=(), right=()):
@@ -57,6 +57,59 @@ def test_closed_surface_can_completely_enclose_a_disconnected_component():
     for obj in (outer, inner):
         obj.refit(vertices)
     assert inner.contact(outer) == outer.contact(inner) == {"kind": "containment"}
+
+
+def cube(center, half, faces=6):
+    """The first ``faces`` sides of a box, as twelve triangles or fewer."""
+    v = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], float) * half + center
+    quads = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]][:faces]
+    return v, np.array([t for a, b, c, d in quads for t in ((a, b, c), (a, c, d))])
+
+
+def patches(*groups):
+    """One patch per group of (vertices, faces), over one shared vertex array."""
+    vertices, faces, count = [], [], 0
+    for group in groups:
+        rows = []
+        for v, f in group:
+            rows.append(f + count)
+            vertices.append(v)
+            count += len(v)
+        faces.append(np.concatenate(rows))
+    xyz = np.concatenate(vertices)
+    made = [Patch(f, xyz) for f in faces]
+    for patch in made:
+        patch.refit(xyz)
+    return made
+
+
+def kinds(p, q):
+    assert [h["kind"] for h in p.contacts(q)] == [h["kind"] for h in q.contacts(p)]
+    return [h["kind"] for h in p.contacts(q)]
+
+
+def split(v, f):
+    return v[f.ravel()], np.arange(f.size).reshape(-1, 3)
+
+
+def test_a_surface_hit_does_not_hide_a_part_that_is_inside():
+    hand, pin, body = cube((1, 0, 0), 0.1), cube((0, 0, 0), 0.1), cube((0, 0, 0), 1.0)
+    assert kinds(*patches([hand, pin], [body])) == ["surface", "containment"]
+    assert kinds(*patches([hand], [body])) == ["surface"]
+    assert kinds(*patches([cube((0.9, 0, 0), 0.1)], [body])) == ["surface", "containment"]  # inside, resting on the wall
+    assert kinds(*patches([body], [body])) == ["surface", "containment"]  # same place
+    assert kinds(*patches([cube((2, 0, 0), 1.0)], [body])) == ["surface"]  # side by side
+    assert kinds(*patches([cube((0, 0, 0), 1.0, 1)], [body])) == ["surface"]  # a panel laid on a side
+
+
+def test_a_split_seam_is_joined_and_an_open_shell_is_undecided():
+    pin, body = cube((0, 0, 0), 0.1), cube((0, 0, 0), 1.0)
+    p, q = patches([pin], [split(*body)])
+    assert kinds(p, q) == ["containment"] and not q.unsure(p)
+    p, q = patches([pin], [cube((0, 0, 0), 1.0, 5)])
+    assert kinds(p, q) == [] and q.unsure(p) and not p.unsure(q)
+    p, q = patches([cube((3, 0, 0), 0.1)], [cube((0, 0, 0), 1.0, 5)])
+    assert not q.unsure(p)
 
 
 def test_refit_matches_all_pairs_even_after_large_motion():
@@ -161,7 +214,7 @@ def test_missing_out_of_order_and_nonfinite_frames_are_not_proof(bundle):
     ],
 )
 def test_never_skip_missing_or_invalid_surface(tmp_path, key, value):
-    arrays = {**FACES, "frames": np.arange(1, 3)}
+    arrays: dict = {**FACES, "frames": np.arange(1, 3)}
     if value is None:
         del arrays[key]
     else:
@@ -233,3 +286,116 @@ def test_clip_replaced_during_capture(bundle):
     with pytest.raises(ValueError, match="changed while recording"):
         record_surfaces(take, movie, folder, FACES, poses())
     assert not (folder / "surfaces.json").exists()
+
+
+def declare(path, *rows):
+    write(path, {"schema_version": garment.DECLARED, "contacts": list(rows)})
+    return path
+
+
+TOUCH = {"pair": ["cloth_panel", "arm_L"], "frames": [2, 5], "reason": "holds the hem"}
+
+
+def test_declared_contact_is_recorded_and_does_not_block(bundle, tmp_path, capsys):
+    take, movie, folder, out, n = bundle
+    record_surfaces(take, movie, folder, FACES, stream(n, left=[2, 3]))
+    file = declare(tmp_path / "declared.json", TOUCH, {**TOUCH, "pair": ["arm_L", "arm_R"], "reason": "clap"})
+    assert main(["handoff", *map(str, (take, folder, movie, out)), "--declared", str(file)]) == 0
+    assert json.loads(capsys.readouterr().out)["garment_status"] == "declared_contacts"
+    report = read(out / "contacts.json")
+    assert report["affected_frames"] == 0 and report["declared_frames"] == 2 and not report["accepted"]
+    assert report["unused_declarations"] == [1] and report["declared"][0]["reason"] == "holds the hem"
+    assert report["declared_sha256"] == sha256(file)
+    assert main(["verify", str(take), "--garment", str(out)]) == 0
+    assert json.loads(capsys.readouterr().out)["garment_status"] == "declared_contacts"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"frames": [2, 2]}, {"pair": ["cloth_panel", "arm_R"]}, {"kinds": ["containment"]}],
+)
+def test_declaration_covers_only_its_pair_frames_and_kind(bundle, tmp_path, change):
+    take, movie, folder, out, n = bundle
+    record_surfaces(take, movie, folder, FACES, stream(n, left=[2, 3]))
+    with pytest.raises(garment.GarmentContact):
+        handoff(take, folder, movie, out, declared=declare(tmp_path / "d.json", {**TOUCH, **change}))
+    assert not (out / "checked.mp4").exists()
+    with pytest.raises(ValueError, match="not declared"):
+        garment.receipt(take, out)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"reason": " "}, {"frames": [0, 3]}, {"frames": [3, 9999]}, {"pair": ["arm_L"]}, {"kinds": ["near"]}, {"x": 1}],
+)
+def test_vague_declarations_are_refused(bundle, tmp_path, change):
+    with pytest.raises(ValueError):
+        garment.declarations(declare(tmp_path / "d.json", {**TOUCH, **change}), bundle[-1])
+
+
+def test_unknown_pair_is_refused(bundle, tmp_path):
+    take, movie, folder, out, n = bundle
+    record_surfaces(take, movie, folder, FACES, stream(n))
+    with pytest.raises(ValueError, match="not compared"):
+        handoff(take, folder, movie, out, declared=declare(tmp_path / "d.json", {**TOUCH, "pair": ["arm_L", "hem"]}))
+
+
+def test_fast_pass_through_a_panel_between_two_frames(bundle, tmp_path):
+    take, movie, folder, out, n = bundle
+
+    def poses():
+        for i in range(1, n + 1):
+            side = -2.0 if i <= 4 else 2.0
+            yield i, np.concatenate([FINGER + [0, 0, side], FINGER + [-5, 0, 0], PANEL])
+
+    record_surfaces(take, movie, folder, FACES, poses())
+    assert handoff(take, folder, movie, out)["garment_status"] == "clear"
+    with pytest.raises(garment.GarmentContact, match="1 intervals between frames, first 4"):
+        handoff(take, folder, movie, tmp_path / "between", between=1)
+    report = read(tmp_path / "between/contacts.json")
+    assert report["affected_frames"] == 0 and report["between_affected"] == 1
+    assert report["pairs"][0]["between"][0]["after_frame"] == 4
+    file = declare(tmp_path / "d.json", {**TOUCH, "frames": [4, 5]})
+    assert handoff(take, folder, movie, tmp_path / "ok", declared=file, between=1)["garment_status"] == "declared_contacts"
+
+
+def test_receipt_is_tied_to_the_take_and_its_video(bundle):
+    take, movie, folder, out, n = bundle
+    record_surfaces(take, movie, folder, FACES, stream(n))
+    handoff(take, folder, movie, out)
+    assert garment.receipt(take, out)["garment_status"] == "clear"
+    (out / "checked.mp4").write_bytes(b"other")
+    with pytest.raises(ValueError, match="changed after"):
+        garment.receipt(take, out)
+    marker = take / "run.json"
+    marker.write_bytes(marker.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="another take"):
+        garment.receipt(take, out)
+
+
+def test_a_declared_surface_contact_still_blocks_a_contained_part(tmp_path):
+    parts = {
+        "arm_L": [cube((1, 0, 0), 0.1), cube((0, 0, 0), 0.1)],
+        "arm_R": [cube((9, 0, 0), 0.1)],
+        "cloth_a": [cube((0, 0, 0), 1.0)],
+    }
+    vertices, faces, count = [], {}, 0
+    for name, items in parts.items():
+        faces[name] = np.concatenate([f + count + 8 * k for k, (_, f) in enumerate(items)])
+        vertices += [v for v, _ in items]
+        count += 8 * len(items)
+    np.savez(tmp_path / "topology.npz", frames=np.arange(1, 4), **faces)
+    np.save(tmp_path / "poses.npy", np.stack([np.concatenate(vertices)] * 3).astype(np.float32))
+
+    def check(*names):
+        row = {"pair": ["arm_L", "cloth_a"], "frames": [1, 3], "reason": "pinch"}
+        rows = {"schema_version": garment.DECLARED, "contacts": [{**row, "kinds": list(names)} if names else row]}
+        declared = tmp_path / f"declared{len(names)}.json"
+        write(declared, rows)
+        return inspect(tmp_path, 3, garment.declarations(declared, 3))
+
+    result = check()
+    assert result["affected_frames"] == 3 and result["containment"] == "checked"
+    assert [(h["kind"], h["declared"]) for h in result["pairs"][0]["hits"][:2]] == [("surface", True), ("containment", False)]
+    assert result["pairs"][0]["intervals"] == [[1, 3]]
+    assert check("surface", "containment")["affected_frames"] == 0

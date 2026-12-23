@@ -1,7 +1,6 @@
 """Stage a portable, local Terpsichore target without importing its optional runner."""
 
 import math
-import re
 import shutil
 import sys
 import zipfile
@@ -12,12 +11,8 @@ import numpy as np
 
 from ..io import PipelineError, safe_path, sha256
 from ..validate import require
+from . import terpsichore_contract as contract
 from .common import fields, load, strings
-
-_CORE = "Root Hips Spine Chest Neck Head".split()
-_LIMB = "Clavicle UpperArm Forearm Hand Thigh Shin Foot Toe".split()
-_DIGITS = [f"{finger}{i}" for finger in ("Thumb", "Index", "Middle", "Ring", "Little") for i in (1, 2)]
-_BODY = [*_CORE, *(f"{part}.{side}" for side in ("L", "R") for part in (*_LIMB, *_DIGITS))]
 
 
 def _copy(source, dest, expected):
@@ -35,9 +30,9 @@ def _arrays(path):
         rows = archive.infolist()
         keys = {r.filename for r in rows}
         require(
-            len(keys) == len(rows) <= 128
-            and sum(r.file_size for r in rows) <= 768 * 1024**2
-            and all(re.fullmatch(r"[A-Za-z_]\w*\.npy", k) for k in keys),
+            len(keys) == len(rows) <= contract.MAX_ARRAYS
+            and sum(r.file_size for r in rows) <= contract.MAX_BYTES
+            and all(contract.ARRAY_FILE.fullmatch(k) for k in keys),
             "bind.npz の配列名・重複・容量を確認してください",
         )
         for row in rows:
@@ -63,15 +58,9 @@ def _bind(path, profile, frames):
         raise PipelineError(f"bind.npz を確認してください: {error}") from error
     require({"names", "rest", "R", "L"} <= arrays.keys(), "bind.npz には names / rest / R / L が必要です")
     names, rest = arrays["names"], arrays["rest"]
-    require(
-        names.ndim == 1 and names.dtype.kind == "U" and 1 <= len(names) <= 256
-        and all(re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9.-]{0,95}", n) for n in names),
-        "bind.npz の骨名が不正です",
-    )
-    expected = [*_BODY, *profile.get("followers", {}), *profile.get("panels", [])]
+    require(names.ndim == 1 and names.dtype.kind == "U", _MESSAGES["names"])
     joints = names.tolist()
-    require(len(joints) == len(set(joints)) == len(expected) and set(expected) == set(joints),
-            "bind.npz の骨は基本42本と profile の followers・panels に一致させてください")
+    _agreed(contract.check_joints, joints, profile)
     require(
         rest.shape == (len(names), 3) and rest.dtype.kind in "fiu" and np.isfinite(rest).all(),
         "bind.npz の rest は各骨の有限の3次元座標です",
@@ -84,8 +73,8 @@ def _bind(path, profile, frames):
             and np.all((sole[:, 2] >= 0) & (sole[:, 2] <= 1)),
             f"bind.npz の足裏 {side} を確認してください",
         )
-        arm = _LIMB[:4] if profile.get("clavicle_limit_deg") else _LIMB[1:4]
-        for chain in (arm, _LIMB[4:7]):
+        arm = contract.LIMB[:4] if profile.get("clavicle_limit_deg") else contract.LIMB[1:4]
+        for chain in (arm, contract.LIMB[4:7]):
             points = rest[[joints.index(f"{k}.{side}") for k in chain]].astype(float)
             lengths = np.linalg.norm(np.diff(points, axis=0), axis=1)
             require(np.all(np.isfinite(lengths) & (lengths >= 1e-8)), f"bind.npz の腕・脚 {side} の長さを確認してください")
@@ -99,60 +88,42 @@ def _bind(path, profile, frames):
     return len(names)
 
 
+_LABELS = {"profile": "profile.json"}
+_MESSAGES = {
+    "names": "bind.npz の骨名が不正です",
+    "joints": "bind.npz の骨は基本42本と profile の followers・panels に一致させてください",
+    "followers": "followers の遅延は尺内の整数コマ数で指定してください",
+    "offsets": "pelvis_lift_m または clearance_m の指定を確認してください",
+    "pivot_values": "pivot の frames または y_m を確認してください",
+    "arm_edits": "arm_edits は配列です",
+    "arm_edits_values": "arm_edits の対象・軸・角度・区間を確認してください",
+    "wrist_alignment": "wrist_alignment は none / world / camera です",
+    "clavicle_limit_deg": "clavicle_limit_deg は手首補正を有効にして0.01〜15度で指定してください（0は無効）",
+    "clearance_limit": "arm_clearance には clavicle_limit_deg が必要です",
+    "arm_clearance": "arm_clearance は胸の球を最大16個、または手の半径を最大0.2mで指定してください",
+    "upper_start": "upper_start は胸の球と一緒に0〜1で指定してください",
+    "chest_spheres": "chest_spheres は胸基準の [x,y,z,半径]（m）の配列です",
+}
+
+
+def _agreed(check, *args):
+    """Run a check shared with Terpsichore and report it in this application's words."""
+    try:
+        return check(*args)
+    except contract.ContractError as error:
+        label = _LABELS.get(error.code, error.code)
+        message = f"{label}: 未知のフィールド {list(error.unknown)}" if error.unknown else _MESSAGES.get(error.code)
+        raise PipelineError(message or f"{label}: 指定を確認してください（{error}）") from error
+
+
 def _number(value, low, high):
     return type(value) in (float, int) and low <= value <= high
 
 
-def _guards(data):
-    fields(data, "chest_spheres upper_start hand_radius_m", "arm_clearance")
-    rows = data.get("chest_spheres", [])
-    radius = data.get("hand_radius_m", 0)
-    require(isinstance(rows, list) and len(rows) <= 16 and _number(radius, 0, 0.2) and (rows or radius),
-            "arm_clearance は胸の球を最大16個、または手の半径を最大0.2mで指定してください")
-    require(_number(data.get("upper_start", 0), 0, 1) and (rows or "upper_start" not in data),
-            "upper_start は胸の球と一緒に0〜1で指定してください")
-    for row in rows:
-        require(isinstance(row, list) and len(row) == 4
-                and all(_number(v, -2, 2) for v in row[:3]) and _number(row[3], 0.0001, 1),
-                "chest_spheres は胸基準の [x,y,z,半径]（m）の配列です")
-
-
 def _profile(profile, frames):
-    fields(profile, "followers panels pivot arm_edits pelvis_lift_m clearance_m wrist_alignment "
-           "clavicle_limit_deg arm_clearance", "profile.json")
-    followers = profile.get("followers", {})
-    require(isinstance(followers, dict) and all(type(v) is int and 0 <= v < frames for v in followers.values()),
-            "followers の遅延は尺内の整数コマ数で指定してください")
+    result = _agreed(contract.check_profile, profile, frames)
     strings(profile.get("panels", []), "panels")
-    require(_number(profile.get("pelvis_lift_m", 0), -0.2, 0.2) and _number(profile.get("clearance_m", 0), 0, 0.05),
-            "pelvis_lift_m または clearance_m の指定を確認してください")
-    pivot = profile.get("pivot", {})
-    fields(pivot, "R L", "pivot")
-    for item in pivot.values():
-        fields(item, "frames y_m", "pivot")
-        span = item.get("frames")
-        require(isinstance(span, list) and len(span) == 2 and all(type(v) is int for v in span)
-                and 0 <= span[0] < span[1] < frames and _number(item.get("y_m", 0), -0.2, 0.2),
-                "pivot の frames または y_m を確認してください")
-    edits = profile.get("arm_edits", [])
-    require(isinstance(edits, list), "arm_edits は配列です")
-    for edit in edits:
-        fields(edit, "bone axis angle frames", "arm_edits")
-        span = edit.get("frames")
-        require(edit.get("bone") in ("UpperArm.L", "UpperArm.R", "Forearm.L", "Forearm.R")
-                and edit.get("axis") in ("x", "y", "z") and _number(edit.get("angle"), -180, 180)
-                and isinstance(span, list) and len(span) == 4 and all(type(v) is int for v in span)
-                and 0 <= span[0] < span[1] <= span[2] < span[3],
-                "arm_edits の対象・軸・角度・区間を確認してください")
-    alignment = profile.get("wrist_alignment", "none")
-    require(alignment in ("none", "world", "camera"), "wrist_alignment は none / world / camera です")
-    limit = profile.get("clavicle_limit_deg", 0)
-    require(_number(limit, 0, 15) and (limit == 0 or (limit >= 0.01 and alignment != "none")),
-            "clavicle_limit_deg は手首補正を有効にして0.01〜15度で指定してください（0は無効）")
-    if "arm_clearance" in profile:
-        require(limit > 0, "arm_clearance には clavicle_limit_deg が必要です")
-        _guards(profile["arm_clearance"])
-    return alignment, limit
+    return result
 
 
 def _framing(options, size, shots, take_frames):

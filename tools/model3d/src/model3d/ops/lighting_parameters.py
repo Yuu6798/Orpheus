@@ -1,5 +1,6 @@
 """トゥーン、照明とショーの描画。材質・画像の実在は描画前の個別検査に任せる。"""
 
+from .output_settings import schemas as output_schemas
 from .parameter_schema import (
     BLENDER,
     COUNT,
@@ -76,6 +77,7 @@ OUTLINE = obj(
         "enabled": FLAG,
         "meshes": nullable(MESHES),
         "ratio": _mapping(FRACTION),
+        "keep_vertices": {**MESHES, "description": "頂点の並びを変えずに線を付けるメッシュ（貼り付け・動きのファイルで動く布）。"},
         "width_mm": POSITIVE,
         "dark": NONNEGATIVE,
         "saturation": NONNEGATIVE,
@@ -221,5 +223,6 @@ SHOW = obj(
         "only": nullable(FRAMES),
         "links": nullable(array(LINK, uniqueItems=True)),
         "frames_dir": nullable(TEXT),
+        **output_schemas(),
     }
 )

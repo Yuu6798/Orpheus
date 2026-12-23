@@ -14,7 +14,7 @@
 
 ## 演出版を 1 回で描く（`render.show`）
 
-`render.show`（blend, cameras [, lights, hooks] → frames, report）は、演出版を Blender 5.x の EEVEE で 1 回でコマごとに PNG に描く。3 作目の VRM のダンスの演出版（リポジトリ外の台本。Blender 5.2 の EEVEE で、舞台・光・カメラ・塗りを 1 回で描いた）の描き方を移した。2 作目の演出版の、要素に分けて描いて外で重ねる描き方（`render.passes` と `mv dance passes`）と並ぶ、もう 1 つの描き方。`render.stage`（4.5 の LED の舞台）は 5.x では止まるので、5.2 で舞台ごと描くときはこちらを使う。
+`render.show`（blend, cameras [, lights, hooks] → frames, report）は、演出版を Blender 5.x の EEVEE で 1 回でコマごとに PNG に描く。3 作目の VRM のダンスの演出版（リポジトリ外の台本。Blender 5.2 の EEVEE で、舞台・光・カメラ・塗りを 1 回で描いた）の描き方を移した。2 作目の演出版の、要素に分けて描いて外で重ねる描き方（`render.passes` と `mv dance passes`）と並ぶ、もう 1 つの描き方。`render.stage`（LED の決まった舞台）は 4.5 と 5.x で描ける。作品ごとの舞台・動きのぶれ・被写界深度が要るときはこちらを使う。フックは任意で、.blend に舞台と光があれば渡さなくてよい。
 
 **流れ**（レシピの工程）:
 1. `look.lit`: キャラの材質を、舞台の光の向きと色を受ける塗りに差し替える（[舞台の光を受ける塗り](stage.md#舞台の光を受ける塗りlooklit)）。
@@ -75,6 +75,7 @@
 
 **フック**（入力 `hooks`。作品ごとの舞台を作って動かす Python の台本）:
 - レシピに入力として書いたときだけ、Blender の中で実行する（台本は Python なので、何でもできる。自分で書いたか確かめた台本だけを渡す）。sha256 を報告と観測に残す。
+  動かす前に、台本の場所・sha256 の頭 12 桁・呼ぶ関数を 1 行で stderr に出す（Blender の記録 `blender.log` にも残る）。安全かどうかは判定しない。
 - `build(ctx)`: .blend を開いて描く設定と空を入れた後、カメラを置く前に 1 回。舞台の物体・材質・光を作る。
 - `frame(ctx)`: コマごとに、光・塗り・被写界深度・表情の値を入れた後、描く直前。舞台の値を動かす。
 - `ctx`: `bpy`・`scene`・`unit`（`scale_length`）・`settings`・`track`（光の値 `{T: {名前: 値}}`）・`cameras`（`{T: カメラのコマ}`）・`state`（フックが使ってよい辞書）・`config`（フックの値。下）。`frame` では `T`・`f`・`t`（秒）・`values`（そのコマの光の値）・`camera`（そのコマのカメラ。`position` は m）も。

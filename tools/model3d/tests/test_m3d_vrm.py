@@ -541,6 +541,8 @@ def test_bake_springs_rejects_bad_cut_settings(tmp_path, parameters, joined, mes
     ("vrm.apply_motion", {"fps": 0}, "fps"),
     ("vrm.apply_motion", {"armature": 1}, "armature"),
     ("vrm.bake_springs", {"rate": 0}, "rate"),
+    ("vrm.apply_motion", {"source_armature": ""}, "source_armature"),
+    ("vrm.bake_springs", {"resume_from": 5}, "resume_from"),
     ("vrm.bake_springs", {"settle_s": -1}, "settle_s"),
     ("vrm.bake_springs", {"no_spring": "skirt"}, "no_spring"),
     ("vrm.bake_springs", {"overrides_bad": True}, "overrides"),

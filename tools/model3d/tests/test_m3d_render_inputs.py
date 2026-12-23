@@ -16,8 +16,9 @@ from model3d.ops import render_ops
 def test_the_scripts_are_the_script_and_the_sibling_scripts_it_imports():
     stage = [p.name for p in render_inputs.script_files(render_ops.RENDER_SCRIPT)]
     passes = [p.name for p in render_inputs.script_files(render_ops.PASS_SCRIPT)]
-    assert stage == ["stage_render.py"]
-    assert passes == ["fx_shapes.py", "pass_render.py", "point_track.py", "stage_render.py", "vrm_apply_motion.py"]
+    assert stage == ["render_output.py", "stage_push.py", "stage_render.py"]
+    assert passes == ["fx_shapes.py", "pass_render.py", "point_track.py", "render_output.py", "stage_push.py", "stage_render.py",
+                      "vrm_apply_motion.py"]
     assert set(render_inputs.scripts(render_ops.PASS_SCRIPT)) == set(passes)
 
 

@@ -24,7 +24,7 @@ NONBLANK = {**NAME, "pattern": r"\S"}
 CSV_NAMES = array({**NONBLANK, "not": {"pattern": ","}}, uniqueItems=True)
 RIG = {**EXTENSIONS, "armature": TEXT}
 MOTION_RIG = obj({**RIG, "bone_prefix": TEXT, "skip_meshes": CSV_NAMES})
-APPLY_MOTION = obj({**RIG, "fps": nullable(POSITIVE)})
+APPLY_MOTION = obj({**RIG, "fps": nullable(POSITIVE), "source_armature": nullable(NAME)})
 # joined の入力から cuts を受け取ることもできる。
 BAKE_SPRINGS = obj(
     {
@@ -37,8 +37,21 @@ BAKE_SPRINGS = obj(
         "carry": array(array(COUNT, 2, description="両端を含むコマ区間。最初のコマは 1。")),
         "carry_bone": TEXT,
         "carry_skip": CSV_NAMES,
+        "resume_from": {**INTEGER, "description": "入力 resume の、このコマの状態から先を計算し直す。省くと残した最後のコマから。"},
     },
     **when({"anyOf": [has("carry_bone", NAME), has("carry_skip", {"minItems": 1})]}, has("carry", {"minItems": 1})),
+)
+
+WRITE_SPRINGS = obj(
+    {
+        **RIG,
+        "release_walls": {"enum": ["refuse", "base", "released"], "default": "refuse"},
+        "plane_fallback": {"enum": ["none", "sphere"], "default": "none"},
+        "compare": {**FLAG, "default": True},
+        "settle_s": NONNEGATIVE,
+        "rate": POSITIVE,
+        "cuts": array(COUNT, uniqueItems=True),
+    },
 )
 
 AXES = {"enum": ["+X", "-X", "+Y", "-Y", "+Z", "-Z"]}

@@ -1,6 +1,6 @@
 """参照画像（設定画など）をメッシュの UV テクスチャへ写す処理と、テクスチャを貼ったメッシュの正射影の描画。
 
-- 視点は座標軸に沿った正射影。`from` はカメラのある側（-Y は正面、+Y は背面、+X・-X は横）で、上は +Z。
+- 視点は座標軸に沿った正射影（斜めの正射影と、遠近のあるカメラは view_camera.py）。`from` はカメラのある側（-Y は正面、+Y は背面、+X・-X は横）で、上は +Z。
   視点の平面での中心 `center`（[右, 上]）、画像の高さに当たる幅 `span`、画素数 `size`（[幅, 高さ]）で決める。
   長さはメッシュの単位で、軸の約束は 上 +Z・正面 -Y のメッシュだけを受け付ける（違えば mesh.transform の to_axes で直す）。
 - 見え隠れは z バッファで決める。点の写る画素でいちばん手前の面の平面を、その点の位置まで延ばした奥行きから `depth_tolerance`
@@ -19,6 +19,7 @@ import math
 import numpy as np
 from PIL import Image, ImageFilter
 
+from . import view_camera
 from .io import ToolError
 from .mesh import DEFAULT_AXES
 
@@ -32,6 +33,14 @@ CHUNK = 2_000_000                    # 1 回に調べる 三角形 × 候補の�
 
 def check_view(view):
     """視点の設定を確かめ、(右, 上, 奥) の向き・1 m あたりの画素数・中心・画素数を返す。"""
+    cam = camera(view)
+    return cam.right, cam.up, cam.forward, cam.scale, cam.center, cam.size
+
+
+def camera(view):
+    """視点の設定を確かめて view_camera.Camera にする。"""
+    if view_camera.is_free(view):
+        return view_camera.camera(view)
     if not isinstance(view, dict) or view.get("from") not in VIEW_FORWARD:
         raise ToolError(f"view.from は {', '.join(VIEW_FORWARD)} のどれかにしてください: {view!r}")
     center, span, size = view.get("center"), view.get("span"), view.get("size")
@@ -45,7 +54,7 @@ def check_view(view):
         raise ToolError(f"view.size は [幅, 高さ]（1〜16384 の整数）にしてください: {size!r}")
     forward = np.array(VIEW_FORWARD[view["from"]])
     right = np.cross(forward, UP)
-    return right, UP, forward, size[1] / span, np.asarray(center, dtype=np.float64), (int(size[0]), int(size[1]))
+    return view_camera.Camera(right, UP, forward, size[1] / span, np.asarray(center, dtype=np.float64), (int(size[0]), int(size[1])))
 
 
 def require_view_axes(mesh):
@@ -57,8 +66,10 @@ def require_view_axes(mesh):
 
 def project_points(points, view):
     """点 (N,3) を視点の画素の座標 (N,2)（画素 (x, y) の中心が (x+0.5, y+0.5)）と奥行き (N,)（小さいほど手前）へ写す。"""
-    right, up, forward, scale, center, (width, height) = check_view(view)
-    points = np.asarray(points, dtype=np.float64).reshape(-1, 3)
+    points, cam = np.asarray(points, dtype=np.float64).reshape(-1, 3), camera(view)
+    if cam.eye is not None:
+        return view_camera.perspective_points(points, cam)
+    right, up, forward, scale, center, (width, height) = cam.right, cam.up, cam.forward, cam.scale, cam.center, cam.size
     x = (points @ right - center[0]) * scale + width / 2
     y = height / 2 - (points @ up - center[1]) * scale
     return np.stack([x, y], axis=1), points @ forward
@@ -458,14 +469,18 @@ def vertex_normals(mesh, triangles):
 
 
 def render_view(mesh, texture, view, background=(245.0, 245.0, 245.0)):
-    """テクスチャを貼ったメッシュを正射影で描いた画像 (H,W,3) と報告（照明なし。色の確認と目印を読むため）。"""
+    """テクスチャを貼ったメッシュを視点から描いた画像 (H,W,3) と報告（照明なし。色の確認と目印を読むため）。"""
     if mesh.uv is None:
         raise ToolError("メッシュに頂点ごとの uv がありません（テクスチャを貼れません）")
     require_view_axes(mesh)
     triangles, _ = mesh.triangles()
-    width, height = check_view(view)[5]
+    cam = camera(view)
+    width, height = cam.size
     points, depth = project_points(mesh.vertices, view)
     _, (index, x, y, bary) = zbuffer(points, depth, triangles, width, height)
+    if cam.eye is not None:                              # 遠近: 画面の重心座標を、面の上の重心座標へ（1/距離で重みを付ける）
+        bary = bary * -depth[triangles[index]]
+        bary /= bary.sum(axis=1, keepdims=True)
     image = np.empty((height, width, 3))
     image[:] = background
     if len(index):
@@ -507,10 +522,27 @@ def soft_ellipses(px, py, shapes, inner_default=0.7):
     return weight
 
 
-def project_reference(mesh, texture, reference, view, matrix, offset, faces=None, mask=None, min_facing=0.2,
-                      facing_ramp=0.3, depth_tolerance=0.002, expand=1.0, max_stretch=8.0, occlusion=None, visibility=True,
-                      two_sided_depth=None, core=None, regions=None, prefilter=None):
+def project_reference(mesh, texture, reference, view, matrix, offset, **options):
     """参照画像をテクスチャへ写した新しいテクスチャ（texture と同じ (H,W,3) か (H,W,4)。アルファは変えない）、画素ごとの重み (H,W)、報告。
+    options は projected_texels の設定。"""
+    texels, color, alpha, report = projected_texels(mesh, texture.shape, reference, view, matrix, offset, **options)
+    new, weights = paint_texels(texture, texels, color, alpha)
+    return new, weights, report
+
+
+def paint_texels(texture, texels, color, alpha):
+    """テクスチャの画素の番号 texels を、color と alpha で塗った新しいテクスチャ（アルファはそのまま）と、画素ごとの重み (H,W)。"""
+    new, weights = texture.copy(), np.zeros(texture.shape[:2])
+    rows, cols, a = texels // texture.shape[1], texels % texture.shape[1], alpha[:, None]
+    new[rows, cols, :3] = new[rows, cols, :3] * (1 - a) + color * a
+    weights[rows, cols] = alpha
+    return new, weights
+
+
+def projected_texels(mesh, shape, reference, view, matrix, offset, faces=None, mask=None, min_facing=0.2,
+                     facing_ramp=0.3, depth_tolerance=0.002, expand=1.0, max_stretch=8.0, occlusion=None, visibility=True,
+                     two_sided_depth=None, core=None, regions=None, prefilter=None):
+    """参照画像が写るテクスチャの画素: 画素の番号（行 × 幅 + 列）、色 (K,3)、重み (K,)、報告。shape はテクスチャの (H, W, …)。
 
     faces（面の番号）があれば、その面の上の画素だけを塗る（見え隠れはメッシュ全体で判定する）。matrix・offset は
     `alignment` の 参照画像 → 視点 の変換。reference は RGB か RGBA（アルファも重みに掛ける）、mask は参照画像と同じ大きさの
@@ -537,7 +569,10 @@ def project_reference(mesh, texture, reference, view, matrix, offset, faces=None
     if mask is not None and mask.shape[:2] != reference.shape[:2]:
         raise ToolError(f"mask の大きさ {mask.shape[1]}x{mask.shape[0]} が参照画像と違います")
     triangles, owner = mesh.triangles()
-    _, _, forward, _, _, (width, height) = check_view(view)
+    cam = camera(view)
+    forward, (width, height) = cam.forward, cam.size
+    if two_sided_depth is not None and cam.eye is not None:
+        raise ToolError("two_sided_depth は正射影の視点だけで使えます")
     points, depth = project_points(mesh.vertices, view)
     if visibility:
         _, (win_index, win_x, win_y, _) = zbuffer(points, depth, triangles, width, height)
@@ -546,7 +581,7 @@ def project_reference(mesh, texture, reference, view, matrix, offset, faces=None
         plane_origin, plane_gradient, plane_depth = depth_planes(points, depth, triangles)
     chosen = np.isin(owner, np.asarray(sorted(set(faces)), dtype=np.int64)) if faces is not None else np.ones(len(triangles), bool)
     candidates = triangles[chosen]
-    tex_h, tex_w = texture.shape[:2]
+    tex_h, tex_w = shape[:2]
     corners = texel_coordinates(mesh.uv[candidates], tex_w, tex_h)
     stretched = stretch(corners, mesh.vertices[candidates]) > max_stretch
     candidates, corners = candidates[~stretched], corners[~stretched]
@@ -558,15 +593,9 @@ def project_reference(mesh, texture, reference, view, matrix, offset, faces=None
               "normals": "x_normals" if isinstance(given, list) and len(given) == mesh.vertex_count else "computed",
               "candidate_triangles": int(len(candidates)),
               "skipped_stretched_triangles": int(stretched.sum()), "tile_copies": int(len(copies)), "fragments": int(len(index))}
-    new = texture[..., :3].copy()
-    weights = np.zeros((tex_h, tex_w))
-
-    def with_alpha(rgb):   # 色だけを塗り、アルファ（透明な所）はそのまま戻す
-        return np.concatenate([rgb, texture[..., 3:4]], axis=2) if texture.shape[2] == 4 else rgb
-
     if not len(index):
         report.update(painted_texels=0, full_weight_texels=0, visible_fragments=0)
-        return with_alpha(new), weights, report
+        return np.zeros(0, np.int64), np.zeros((0, 3)), np.zeros(0), report
     corner_ids = candidates[index]
     surface = np.einsum("kj,kjc->kc", bary, mesh.vertices[corner_ids])
     corner_normals = vertex_normals(mesh, triangles)[corner_ids]
@@ -587,7 +616,7 @@ def project_reference(mesh, texture, reference, view, matrix, offset, faces=None
         covered = np.flatnonzero(nearest >= 0)
         k = nearest[covered]
         surface_z = plane_depth[k] + ((at[covered] - plane_origin[k]) * plane_gradient[k]).sum(axis=1)
-        visible[covered] = z[covered] <= surface_z + depth_tolerance
+        visible[covered] = view_camera.metres(z[covered], cam) <= view_camera.metres(surface_z, cam) + depth_tolerance
     else:
         visible = on_view.copy()            # 見え隠れを見ない（視点の中の点は全部）
     if occlusion is not None and visibility:            # ほかの部品に隠れた点（部品の地図の、画素の中心の奥行きで比べる）
@@ -596,12 +625,12 @@ def project_reference(mesh, texture, reference, view, matrix, offset, faces=None
         part_depth = np.full(len(index), np.inf)
         part[on_view] = occ_owner[py[on_view], px[on_view]]
         part_depth[on_view] = occ_depth[py[on_view], px[on_view]]
-        hidden = on_view & (part >= 0) & (part != self_index) & (part_depth < z - depth_tolerance)
+        hidden = on_view & (part >= 0) & (part != self_index) & (part_depth < view_camera.metres(z, cam) - depth_tolerance)
         visible &= ~hidden
         counts = np.bincount(part[hidden], minlength=len(occ_names)) if hidden.any() else np.zeros(len(occ_names), dtype=np.int64)
         report["occluded_fragments"] = int(hidden.sum())
         report["occluded_by"] = {occ_names[i]: int(c) for i, c in enumerate(counts) if c}
-    cosine = -(normal @ forward)
+    cosine = view_camera.facing_cosine(normal, surface, cam)
     facing = np.clip((cosine - min_facing) / facing_ramp, 0.0, 1.0)
     if core is not None:                                 # 顔の芯では、面の向きで弱めない（真裏は除く）
         boosted = soft_ellipses(at[:, 0], at[:, 1], [core], 0.75) * (cosine > -0.2)
@@ -648,15 +677,10 @@ def project_reference(mesh, texture, reference, view, matrix, offset, faces=None
     alpha = np.clip(total / count, 0.0, 1.0)
     mixed = np.stack([np.bincount(slot, weights=weight * color[:, c], minlength=len(unique)) for c in range(3)], axis=1)
     mixed[painted] /= total[painted, None]
-    rows, cols = unique // tex_w, unique % tex_w
-    keep = painted
-    a = alpha[keep, None]
-    new[rows[keep], cols[keep]] = new[rows[keep], cols[keep]] * (1 - a) + mixed[keep] * a
-    weights[rows[keep], cols[keep]] = alpha[keep]
-    report.update(painted_texels=int(keep.sum()), full_weight_texels=int((alpha[keep] > 0.99).sum()),
+    report.update(painted_texels=int(painted.sum()), full_weight_texels=int((alpha[painted] > 0.99).sum()),
                   visible_fragments=int(visible.sum()), facing_fragments=int((facing > 0).sum()),
                   inside_reference_fragments=int((~outside).sum()))
-    return with_alpha(new), weights, report
+    return unique[painted], mixed[painted], alpha[painted], report
 
 
 # ---- 手前の部品の地図 ------------------------------------------------------------------------
@@ -666,8 +690,8 @@ PART_PALETTE = np.array([[230, 80, 80], [80, 160, 230], [120, 200, 120], [240, 2
 
 
 def view_parts(parts, view, margin=2.0):
-    """部品 [(名前, 頂点 (N,3), 三角形 (T,3)), …] を視点の正射影で描き、画素ごとにいちばん手前の部品の番号 (H,W)（無い画素は -1）と
-    奥行き (H,W)（無い画素は inf）、部品ごとの数を返す。視点の窓（とその周り margin 画素）にかかる三角形だけを描く
+    """部品 [(名前, 頂点 (N,3), 三角形 (T,3)), …] を視点から描き、画素ごとにいちばん手前の部品の番号 (H,W)（無い画素は -1）と
+    奥行き (H,W)（無い画素は inf。遠近のあるカメラでは、カメラの面からの距離）、部品ごとの数を返す。視点の窓（とその周り margin 画素）にかかる三角形だけを描く
     （三角形の範囲で選ぶので、角が全部窓の外でも窓をまたぐ三角形は描く）。z バッファは texture.zbuffer（同じ入力なら同じ勝者）。"""
     width, height = check_view(view)[5]
     points, depths, triangles, owner, rows = [], [], [], [], []
@@ -695,6 +719,7 @@ def view_parts(parts, view, margin=2.0):
     front = np.bincount(owner[index], minlength=len(parts)) if len(index) else np.zeros(len(parts), dtype=np.int64)
     for row in rows:
         row["front_pixels"] = int(front[row["index"]])
+    buffer = view_camera.metres(buffer, camera(view))
     return owners, buffer, {"view": dict(view), "covered_pixels": int(len(index)), "parts": rows, "margin": float(margin)}
 
 

@@ -1,5 +1,6 @@
 """ステージとパス別描画。セクション間の依存を検出し、ファイル・時系列の整合は操作側で検証する。"""
 
+from .output_settings import schemas as output_schemas
 from .parameter_schema import (
     BLENDER,
     COUNT,
@@ -58,6 +59,8 @@ STAGE = obj(
         "samples": COUNT,
         "raytracing": FLAG,
         "bloom": FLAG,
+        "armature": {**nullable(NAME), "description": "カメラが追う人のアーマチュア。省くと最初の 1 つ。"},
+        "hips_bone": {**nullable(NAME), "description": "腰の骨の名前。省くと bone_prefix + Hips。"},
         "frames_dir": nullable(TEXT),
         "camera": obj(
             {
@@ -76,6 +79,7 @@ STAGE = obj(
         ),
         "background": nullable(BACKGROUND),
         "push": nullable(array(PUSH, minItems=1, uniqueItems=True)),
+        **output_schemas(),
     },
     **when(has("background"), has("stage", has("enabled", {"const": False}))),
 )
@@ -279,6 +283,7 @@ FX = obj(
         "shapes": SHAPES,
         "levels": obj({k: AMOUNT for k in ("embers", "trails", "sparks", "ring", "flare")}),
         "sigmas": {"type": "object", "additionalProperties": NONNEGATIVE},
+        "occluders": {"enum": ["mesh", "all"], "default": "mesh", "description": "効果を隠す人物の物体。all はカーブなども、そのコマの形をメッシュに写して隠す。"},
     }
 )
 KINDS = ["room", "char", "shade", "disc", "head", "fx", "pool"]
@@ -306,6 +311,7 @@ PASSES = obj(
         "phantoms": PHANTOMS,
         "fx": FX,
         "pool": POOL,
+        "settle": {"type": "integer", "minimum": 2, "description": "続けて 2 回同じ絵になるまで描き直す回数の上限。省くと 1 回だけ描く。"},
     },
     allOf=[
         when(_includes("head"), has("head")),

@@ -179,7 +179,7 @@ def test_skirt_proxy_passes_the_settings_to_blender(tmp_path):
     (tmp_path / "dance.blend").write_bytes(b"dance")
     step = {"id": "cloth", "operation": "cloth.skirt_proxy", "inputs": {"blend": "$inputs.dance"},
             "parameters": {"blender": blender, **NAMES, "hem_cut_z": 0.6, "rows": 13, "extra_cuts_deg": [339],
-                           "front_zone_deg": [185, 355], "floor": "clamp", "self_collision": False, "end": 330},
+                           "front_zone_deg": [185, 355], "floor": "clamp", "self_collision": False, "end": 330, "more_skirts": ["Lining"]},
             "outputs": {"blend": "cloth.blend", "report": "cloth.json"}}
     atomic_json(tmp_path / "recipe.json", {"schema_version": "model3d-recipe/0.1", "name": "cloth",
                                            "inputs": {"dance": {"path": "dance.blend"}}, "steps": [step]})
@@ -189,6 +189,7 @@ def test_skirt_proxy_passes_the_settings_to_blender(tmp_path):
     settings = report["x_settings"]
     assert {k: settings[k] for k in NAMES} == NAMES and settings["rows"] == 13 and settings["hem_cut_z"] == 0.6
     assert settings["extra_cuts_deg"] == [339] and settings["floor"] == "clamp" and settings["end"] == 330
+    assert settings["more_skirts"] == ["Lining"]
     assert "columns" not in settings                   # 省いた値は台本の既定
     argv = report["x_argv"]
     assert Path(argv[argv.index("--python") + 1]).name == "skirt_proxy.py" and "--python-expr" not in argv
@@ -201,6 +202,8 @@ def test_skirt_proxy_passes_the_settings_to_blender(tmp_path):
     ({"wobble": 1}, "知らないパラメーター"),
     ({"skirt": ""}, "skirt"),
     ({"skirt": "Body"}, "別のメッシュ"),
+    ({"more_skirts": []}, "more_skirts"),
+    ({"more_skirts": ["Body"]}, "別のメッシュ"),
     ({"leg_groups": "upper_leg"}, "leg_groups"),
     ({"leg_groups": []}, "leg_groups"),
     ({"rows": 2}, "rows"),

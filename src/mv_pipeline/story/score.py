@@ -165,6 +165,7 @@ def pulse_sections(board, events, fades, amount):
 
 _DANCE_HINT = (
     "一定テンポ・同じ拍子の区間を音源と拍表ごと切り出すか、"
+    "測った拍に付いて行かせるなら --dance-tempo measured を指定するか、"
     "--dance / --dance-target を外して FX だけ作成してください"
 )
 
@@ -183,7 +184,8 @@ def _crop_frame(frames):
     return round(half if abs(frames - half) <= _CLOCK_EPS else frames)
 
 
-def _dance_start(grid, period, fps, events, notes):
+def _meter(grid, events, notes):
+    """(拍子, 小節頭の拍番号を拍子で割った余り。小節頭がなければ None)。小節頭が拍子と合わなければ止める。"""
     beats, down = grid["beats_s"], grid["downbeats"]
     bar = grid.get("beats_per_bar", 4)
     require(type(bar) is int and 1 <= bar <= 32, "--dance の拍子を確認してください")
@@ -191,8 +193,7 @@ def _dance_start(grid, period, fps, events, notes):
     require(type(phase) is int and 0 <= phase < bar, "--dance の downbeat_phase は0始まりの小節内の拍番号です")
     if not down:
         notes.append("小節頭がないため拍子の変化は未確認です")
-        start = Fraction(str(beats[0]))
-        return start - _whole_steps(start * fps, period * fps) * period
+        return bar, None
 
     # Sparse annotations can agree in phase without proving that the meter is constant.
     for t in down:
@@ -204,7 +205,15 @@ def _dance_start(grid, period, fps, events, notes):
             )
     if len(down) < 2 or len(down) != len(range(phase, len(beats), bar)):
         notes.append("小節頭が少ないため、記録のない区間の拍子は未確認です")
-    start = Fraction(str(down[0]))
+    return bar, phase
+
+
+def _dance_start(grid, period, fps, events, notes):
+    bar, phase = _meter(grid, events, notes)
+    if phase is None:
+        start = Fraction(str(grid["beats_s"][0]))
+        return start - _whole_steps(start * fps, period * fps) * period
+    start = Fraction(str(grid["downbeats"][0]))
     return start - _whole_steps(start * fps, period * bar * fps) * period * bar
 
 
@@ -227,6 +236,71 @@ def _dance_drift(grid, events, period, fps, first, offset):
             f"最大は第{worst + 1}拍（{beats[worst]:.6f}秒）で{peak:.6f}コマです。{_DANCE_HINT}"
         )
     return peak
+
+
+def _accents(music, grid, events, count, first, windows):
+    """拍ごとの強さ。windows[i] は、測った拍 i がまわりの打点を受け持つ幅（秒）。"""
+    beats, downbeats = grid["beats_s"], set(grid["downbeats"])
+    accents = [0.0] * count
+    marker = _marker_clock(music, grid)
+    for i, t in enumerate(beats, first):
+        if 0 <= i < count:
+            frame = min(music["frames"] - 1, marker(t, music["fps"]))
+            accents[i] = min(1, max(music["onset"][frame], 0.75 if t in downbeats else 0))
+    for key in ("strong", "onsets"):
+        for hit in events.get(key, []):
+            t = hit["t"]
+            n = bisect_left(beats, t)
+            i = min((j for j in (n - 1, n) if 0 <= j < len(beats)), key=lambda j: abs(beats[j] - t))
+            if 0 <= first + i < count and abs(t - beats[i]) <= windows[i]:
+                accents[first + i] = max(accents[first + i], min(1, hit["strength"]))
+    return accents
+
+
+def measured_dance_job(music, grid, events, notes):
+    """測った拍の秒をそのまま渡す振付のジョブ。拍のない曲の前後は、端の拍の間隔で延ばす。"""
+    require(grid is not None, "--dance には拍のある grid が必要です")
+    seconds, fps = grid["beats_s"], music["fps"]
+    beats = [Fraction(str(t)) for t in seconds]
+    require(len(beats) >= 2, "--dance-tempo measured には 2 拍以上が必要です")
+    gaps = [b - a for a, b in zip(beats[:-1], beats[1:], strict=True)]
+    for i, gap in enumerate(gaps):
+        if not 60 / 220 - 5e-10 <= gap <= 1.5 + 5e-10:
+            raise PipelineError(
+                f"--dance-tempo measured は拍の間隔が 40〜220 BPM の範囲に対応します。第{i + 1}拍（{seconds[i]:.6f}秒、"
+                f"{events['beats'][i]['shot']}）から次の拍までが{float(gap):.6f}秒です。拍の抜けか余りを確認してください"
+            )
+    if grid.get("estimated") is True:
+        notes.append("推定した一定間隔の拍を渡しました。実演のテンポ変化は未確認です")
+    jumps = [i + 2 for i, (a, b) in enumerate(zip(gaps[:-1], gaps[1:], strict=True)) if max(a, b) >= 1.5 * min(a, b)]
+    if jumps:
+        notes.append(f"拍の間隔が前後で1.5倍以上変わります。拍の抜けか余りがないか確認してください: 第{'・'.join(map(str, jumps[:5]))}拍")
+    bar, phase = _meter(grid, events, notes)
+    # The take starts on a bar at or before the audio. The shift is a whole number of frames.
+    before = _whole_steps(beats[0] * fps, gaps[0] * fps)
+    while phase is not None and (before + phase) % bar:
+        before += 1
+    head = beats[0] - before * gaps[0]
+    offset = max(0, math.ceil(-head * fps))
+    shift, stop = Fraction(offset, fps), offset + music["frames"]
+    clock = [head + k * gaps[0] for k in range(before)] + beats
+    times = [max(0.0, float(t + shift)) for t in clock]
+    after = 0
+    while round(Fraction(str(times[-1])) * fps) < stop:
+        after += 1
+        times.append(float(beats[-1] + after * gaps[-1] + shift))
+    count, frames = len(times) - 1, round(Fraction(str(times[-1])) * fps)
+    require(3 <= frames <= 36000, "--dance の生成尺は 3〜36000 コマにしてください")
+    if before or after:
+        notes.append(f"拍の記録がない曲の前後は、端の拍の間隔で延ばしました（前 {before} 拍・後 {after} 拍）")
+    windows = [min(0.1, float(min(gaps[max(0, i - 1):i + 1])) / 4) for i in range(len(beats))]
+    score = {"beat_times": times, "beats": count, "arrangement": "phrase",
+             "accents": _accents(music, grid, events, count, before, windows)}
+    job = {"schema_version": "terpsichore-job/0.3", "mode": "generate", "fps": [fps, 1], "score": score}
+    drift = max(abs(times[before + i] * fps - offset - t * fps) for i, t in enumerate(seconds))
+    return job, {"frames": frames, "take_frames": [offset, stop], "max_beat_error_frames": round(drift, 6),
+                 "tempo": {"mode": "measured", "extended_beats": [before, after],
+                           "bpm": [round(60 / float(max(gaps)), 3), round(60 / float(min(gaps)), 3)]}}
 
 
 def dance_job(music, grid, events, notes):
@@ -260,20 +334,7 @@ def dance_job(music, grid, events, notes):
     count = _whole_steps(stop, period * fps)
     frames = round(count * period * fps)
     require(3 <= frames <= 36000, "--dance の生成尺は 3〜36000 コマにしてください")
-    accents = [0.0] * count
-    downbeats = set(grid["downbeats"])
-    marker = _marker_clock(music, grid)
-    for i, t in enumerate(beats, first):
-        if 0 <= i < count:
-            frame = min(music["frames"] - 1, marker(t, fps))
-            accents[i] = min(1, max(music["onset"][frame], 0.75 if t in downbeats else 0))
-    for key in ("strong", "onsets"):
-        for hit in events.get(key, []):
-            t = hit["t"]
-            n = bisect_left(beats, t)
-            i = min((j for j in (n - 1, n) if 0 <= j < len(beats)), key=lambda j: abs(beats[j] - t))
-            if 0 <= first + i < count and abs(t - beats[i]) <= min(0.1, float(period) / 4):
-                accents[first + i] = max(accents[first + i], min(1, hit["strength"]))
+    accents = _accents(music, grid, events, count, first, [min(0.1, float(period) / 4)] * len(beats))
     score = {"bpm": bpm, "beats": count, "arrangement": "phrase", "accents": accents}
     job = {"schema_version": "terpsichore-job/0.3", "mode": "generate", "fps": [fps, 1], "score": score}
     return job, {"frames": frames, "take_frames": [offset, stop], "max_beat_error_frames": round(drift, 6)}

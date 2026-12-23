@@ -136,7 +136,7 @@ def penetration(mesh, collider, directions=None, limit=50, vertices=None, search
     search は内外の判定の候補の三角形の探し方（grid: 格子で絞る、all: 総当たり。答えは同じ）。
 
     限界: 数えるのは「collider の中に入った頂点」だけ。脚がまるごと布を通り抜ける失敗（布の頂点はどれも脚の外にあり、脚の面が布の
-    面を突き抜ける）は数に出ない。目で見分けるには render.part_colors の色分けの絵を使う（docs/model3d.md）。"""
+    面を突き抜ける）は数に出ない。面どうしの突き抜けは surface_penetration（check.penetration の method: surfaces・both）で見る。"""
     require_same_frame(mesh, collider)
     report = collider.edge_report()
     if not report["closed"]:
@@ -154,6 +154,115 @@ def penetration(mesh, collider, directions=None, limit=50, vertices=None, search
             "inside_indices": indices[:limit].tolist(), "truncated": bool(len(indices) > limit),
             "max_depth": float(depth.max()) if len(depth) else 0.0, "mean_depth": float(depth.mean()) if len(depth) else 0.0,
             "topology_sha256": mesh.topology_hash(), "collider_topology_sha256": collider.topology_hash()}
+
+
+def _part_faces(mesh, names, where):
+    """部位の名前の並び → 面の番号の集合。"""
+    missing = [name for name in names if name not in mesh.parts]
+    if missing:
+        raise ToolError(f"{where} の部位がメッシュにありません: {missing}（ある部位: {sorted(mesh.parts)}）")
+    return {face for name in names for face in mesh.parts[name]}
+
+
+SURFACE_KINDS = ("cross", "contained")
+
+
+def _surface_rules(mesh, collider, intended):
+    """意図した接触の宣言 → {name, kinds, limit, mesh: 面, collider: 面}。"""
+    rows = []
+    for n, rule in enumerate(intended):
+        rows.append({"name": rule["name"], "kinds": rule.get("kinds", ["cross"]), "limit": rule.get("max_depth"),
+                     "mesh": _part_faces(mesh, rule["mesh"], f"intended[{n}].mesh"),
+                     "collider": _part_faces(collider, rule["collider"], f"intended[{n}].collider")})
+    return rows
+
+
+def _allowed(rules, kind, on_mesh, on_collider, depth):
+    """kind の接触が当てはまる最初の宣言。深さの上限は、深さの分からない接触（depth が None）を受けない。"""
+    for rule in rules:
+        if kind in rule["kinds"] and on_mesh(rule["mesh"]) and on_collider(rule["collider"]) and (
+                rule["limit"] is None or (depth is not None and depth <= rule["limit"])):
+            return rule
+    return None
+
+
+def surface_penetration(mesh, collider, tolerance=1e-6, exclude=None, intended=(), faces=None, limit=50):
+    """mesh と collider の面どうしの突き抜けと、一方の中に入った部分。頂点がどれも外にあるまま面だけが貫く失敗も数える。
+
+    collider は開いていてよいが、開いた殻に相手の殻が収まる所は、中かどうかを決められない（containment: not_checked、pass は None）。
+    tolerance 以下の深さは、触れているだけとして数えない。exclude（{"mesh": 部位, "collider": 部位}）の面は見ない（殻が閉じているかを
+    決めるときには使う）。intended は意図した接触の宣言 [{"name", "mesh": 部位, "collider": 部位, "max_depth": 深さ（任意）,
+    "kinds": ["cross", "contained"]（省くと cross だけ）}, …]: 両方の部位に入る突き抜け（cross）か、まるごと中に入った部分（contained）は、
+    max_depth までなら declared に数え、合否に入れない。深さは、交わった 2 枚の面を離すのに要る移動と、相手の中に入った点から面までの距離。"""
+    from .blender_adapter import surface_pairs
+    require_same_frame(mesh, collider)
+    skip = {side: _part_faces(target, (exclude or {}).get(side, []), f"exclude.{side}") for side, target in (("mesh", mesh), ("collider", collider))}
+    rules = _surface_rules(mesh, collider, intended)
+    sides = []
+    for target, drop, only in ((mesh, skip["mesh"], faces), (collider, skip["collider"], None)):
+        tri, owner = target.triangles()
+        keep = np.array([face not in drop and (only is None or face in only) for face in owner.tolist()], dtype=bool)
+        if not keep.any():
+            raise ToolError("面どうしの検査で、調べる面が残りません（exclude と select を確かめてください）")
+        sides.append((surface_pairs.Surface(tri, target.vertices, keep), owner))
+    (a, own_a), (b, own_b) = sides
+    declared = {rule["name"]: {"pairs": 0, "max_depth": 0.0, "points": 0, "contained": 0} for rule in rules}
+    unmeasured = set()
+
+    def count(rule, kind, depth, number=1):
+        row = declared[rule["name"]]
+        row[kind], row["max_depth"] = row[kind] + number, max(row["max_depth"], depth or 0.0)
+
+    left, right, depth = surface_pairs.crossings(a, b, tolerance)
+    known = a.shells.closed[a.shells.label[left]] | b.shells.closed[b.shells.label[right]]
+    pairs = {}
+    for i, j, d, sure in zip(own_a[left].tolist(), own_b[right].tolist(), depth.tolist(), known.tolist(), strict=True):
+        before = pairs.get((i, j), (0.0, True))
+        pairs[i, j] = (max(d, before[0]), sure and before[1])
+    found = []
+    for (i, j), (d, sure) in sorted(pairs.items(), key=lambda item: (-item[1][0], item[0])):
+        rule = _allowed(rules, "cross", lambda s, i=i: i in s, lambda s, j=j: j in s, d)
+        if rule is None:
+            found.append((i, j, d))
+        else:
+            count(rule, "pairs", d)
+            if rule["limit"] is not None and not sure:
+                unmeasured.add(rule["name"])
+    sunk, contained, doubt = {"points": 0, "max_depth": 0.0}, [], []
+    for inner, one, two, own_one, own_two in (("mesh", a, b, own_a, own_b), ("collider", b, a, own_b, own_a)):
+        outer = "collider" if inner == "mesh" else "mesh"
+        rows, unsure = surface_pairs.enclosures(one, two, tolerance)
+        doubt += [{"inner": inner, "face": int(own_one[row["face"]]), "other": int(own_two[row["other"]])} for row in unsure]
+        for row in rows:
+            around = set(own_two[row["outer_faces"]].tolist())
+            touches = lambda s, around=around: not around.isdisjoint(s)     # noqa: E731
+            if row["whole"]:
+                own = set(own_one[row["faces"]].tolist())
+                test = {inner: own.issubset, outer: touches}
+                rule = _allowed(rules, "contained", test["mesh"], test["collider"], row["depth"])
+                if rule is None:
+                    contained.append({"inner": inner, "faces": len(own), "face": int(own_one[row["face"]]), "max_depth": row["depth"]})
+                else:
+                    count(rule, "contained", row["depth"])
+                continue
+            for face, d in zip(own_one[row["faces"]].tolist(), row["depths"].tolist(), strict=True):
+                test = {inner: lambda s, face=face: face in s, outer: touches}
+                rule = _allowed(rules, "cross", test["mesh"], test["collider"], d)
+                if rule is None:
+                    sunk = {"points": sunk["points"] + 1, "max_depth": max(sunk["max_depth"], d)}
+                else:
+                    count(rule, "points", d)
+    failed = bool(found or contained or sunk["points"])
+    report = {"pass": False if failed else None if doubt or unmeasured else True, "tolerance": tolerance, "triangle_pairs": int(len(left)),
+              "face_pairs": len(found), "faces": len({i for i, _, _ in found}), "collider_faces": len({j for _, j, _ in found}),
+              "max_depth": max(found[0][2] if found else 0.0, sunk["max_depth"]), "worst": [[i, j, d] for i, j, d in found[:limit]],
+              "truncated": len(found) > limit, "sunk_points": sunk["points"], "contained": contained[:limit], "contained_count": len(contained),
+              "containment": "not_checked" if doubt else "checked", "declared": declared}
+    if doubt:
+        report["not_checked"] = {"count": len(doubt), "examples": doubt[:limit]}
+    if unmeasured:
+        report["depth_not_measured"] = sorted(unmeasured)
+    return report
 
 
 def continuity(track, max_jump):

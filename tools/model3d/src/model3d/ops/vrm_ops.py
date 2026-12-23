@@ -70,7 +70,7 @@ def motion_rig(inputs, parameters, outputs, context):
 
 
 APPLY_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "vrm_apply_motion.py"
-APPLY_PARAMETERS = {"blender", "addons", "blender_extensions", "fps", "armature", "timeout"}
+APPLY_PARAMETERS = {"blender", "addons", "blender_extensions", "fps", "armature", "source_armature", "timeout"}
 
 
 @register("vrm.apply_motion", inputs=("character", "motion", "bone_map"), outputs=("blend", "report"), cacheable=False,
@@ -91,6 +91,10 @@ def apply_motion(inputs, parameters, outputs, context):
         args += ["--fps", repr(float(fps))]
     if armature:
         args += ["--armature", armature]
+    if parameters.get("source_armature") is not None:
+        if not isinstance(parameters["source_armature"], str) or not parameters["source_armature"]:
+            raise ToolError(f"vrm.apply_motion の source_armature は名前（空でない文字列）にしてください: {parameters['source_armature']!r}")
+        args += ["--source-armature", parameters["source_armature"]]
     record = launcher.run_blender(blender, APPLY_SCRIPT, None, args, log=Path(context.step_dir) / "blender.log",
                                   timeout=_timeout(parameters), addons=addons, extensions=extensions)
     report = read_json(outputs["report"])
@@ -103,7 +107,7 @@ def apply_motion(inputs, parameters, outputs, context):
 
 BAKE_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "vrm_bake_springs.py"
 BAKE_PARAMETERS = {"blender", "addons", "blender_extensions", "settle_s", "rate", "no_spring", "armature", "timeout", "cuts",
-                   "cut_settle_s", "carry", "carry_bone", "carry_skip"}
+                   "cut_settle_s", "carry", "carry_bone", "carry_skip", "resume_from"}
 JOIN_SCHEMA = "model3d-motion-join/0.1"
 
 
@@ -145,7 +149,7 @@ def _cuts(parameters, inputs):
     return sorted(cuts), frames
 
 
-@register("vrm.bake_springs", inputs=("blend", "overrides", "joined"), outputs=("blend", "report"), cacheable=False,
+@register("vrm.bake_springs", inputs=("blend", "overrides", "joined", "resume"), outputs=("blend", "report", "state"), cacheable=False,
           capability={**execution.BLENDER, **parameters(vrm_parameters.BAKE_SPRINGS)},
           summary="動きを付けた VRM のキャラ（blend）の揺れもの（VRM 1.0 のばね）を、VRM Add-on の計算を 1/rate 秒（既定 1/60）刻みで"
                   "進めて、コマごとの骨の回転のキーに焼く（Blender の中で）。最初のコマで settle_s 秒（既定 2）落ち着かせる。"
@@ -153,7 +157,8 @@ def _cuts(parameters, inputs):
                   "cut_settle_s 秒（既定は settle_s と同じ）落ち着かせ直す。carry の区間では、揺れものの節の位置を carry_bone（既定は人型の"
                   "hips）の動きで運び、急な動きの勢いを伝えない（carry_skip の揺れものは運ばない）。overrides（JSON）で硬さ・重力・当たり判定を"
                   "この .blend の中だけ上書きし（_release_walls で、姿勢に応じて壁の球を小さくし、その間だけ見張りの当たりを立てる。VRM には"
-                  "入らない）、no_spring に挙げた文字を名前に含む揺れものは動かさない。元のファイルは変えない")
+                  "入らない）、no_spring に挙げた文字を名前に含む揺れものは動かさない。state（コマごとの状態）を残すと、resume と"
+                  "resume_from で途中のコマから計算し直せる。元のファイルは変えない")
 def bake_springs(inputs, parameters, outputs, context):
     from ..blender_adapter import launcher, vrm_bake_springs
     require(inputs, ("blend",), "vrm.bake_springs")
@@ -193,6 +198,14 @@ def bake_springs(inputs, parameters, outputs, context):
             args += ["--carry-bone", carry_bone]
         if carry_skip:
             args += ["--carry-skip", ",".join(carry_skip)]
+    if "state" in outputs:
+        args += ["--state", outputs["state"]]
+    if "resume" in inputs:
+        args += ["--resume", inputs["resume"]]
+        if "resume_from" in parameters:
+            args += ["--resume-from", str(number(parameters, "resume_from", integer=True))]
+    elif "resume_from" in parameters:
+        raise ToolError("vrm.bake_springs: resume_from は入力 resume（前の計算の state）と一緒に使ってください")
     record = launcher.run_blender(blender, BAKE_SCRIPT, None, args, log=Path(context.step_dir) / "blender.log",
                                   timeout=_timeout(parameters), addons=addons, extensions=extensions)
     report = read_json(outputs["report"])
@@ -205,6 +218,8 @@ def bake_springs(inputs, parameters, outputs, context):
     if carry:
         observation["carried_frames"] = report.get("carried_frames")
         observation["carry_bone"] = report.get("carry_bone")
+    if "resumed_from" in report:
+        observation["resumed_from"] = report["resumed_from"]
     if report.get("released_walls"):
         observation["released_walls"] = [{key: item.get(key) for key in ("springs", "walls", "guards", "frames_released", "spans")}
                                          for item in report["released_walls"]]

@@ -22,7 +22,8 @@ IMAGE_SIZE, IMAGE_QUALITY = 480, 88          # 証拠の絵（試作と同じ）
 
 def _parameters():
     from ..animation_check import DEFAULTS
-    return {"armature", "frames", "skip_bones", "foot_lowest", "cloth", "hem_tear", "hair", "hair_objects", "max_images", "report_only", "blender",
+    from ..animation_options import KEYS
+    return {*KEYS, "armature", "frames", "skip_bones", "foot_lowest", "cloth", "hem_tear", "hair", "hair_objects", "max_images", "report_only", "blender",
             "addons", "blender_extensions", "timeout", *DEFAULTS}
 
 
@@ -38,7 +39,7 @@ def _parameters():
                   "出来事があれば needs_review、report_only なら測るだけ）。しきい値の既定は仮の値。Blender（VRM Add-on）が要り、"
                   "再利用しない（毎回実行）")
 def check_animation(inputs, parameters, outputs, context):
-    from .. import animation_check
+    from .. import animation_check, animation_options
     from ..blender_adapter import launcher
     from . import number
     from .blender_ops import blender_addons
@@ -64,6 +65,7 @@ def check_animation(inputs, parameters, outputs, context):
             raise ToolError(f"check.animation: {error}") from error
     try:
         cfg = animation_check.settings(parameters)
+        options = animation_options.read(parameters)
     except animation_check.SettingsError as error:
         raise ToolError(f"check.animation: {error}") from error
     span = parameters.get("frames")
@@ -111,7 +113,7 @@ def check_animation(inputs, parameters, outputs, context):
     meta = read_json(meta_path)
     try:
         sample = animation_check.load_sample(sample_path, meta)
-        report = animation_check.check(sample, cfg, skip_bones=skip, foot_lowest=foot_lowest)
+        report = animation_check.check(sample, cfg, skip_bones=skip, foot_lowest=foot_lowest, options=options)
     except animation_check.SettingsError as error:
         raise ToolError(f"check.animation: {error}") from error
     report = {"schema_version": report.pop("schema_version"), "blend": str(inputs["blend"]),
@@ -160,6 +162,8 @@ def check_animation(inputs, parameters, outputs, context):
     summary["events"] = len(report["events"])
     if faults is not None:
         summary["expected"] = {key: report["expected"][key] for key in ("found", "total")}
+    if "intended" in report:
+        summary["intended"] = [{key: row[key] for key in ("name", "matched_frames", "peak_value")} for row in report["intended"]]
     result = StepResult(observations=[summary])
     if report["events"] and not parameters.get("report_only"):
         result.unresolved.append(f"動きの検品: 出来事 {len(report['events'])} 件（数と場所だけ。絵で見て、直すかを決める）")
