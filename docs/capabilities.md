@@ -239,6 +239,14 @@ uv run --no-sync python examples/fx_mv/run.py PROJECT_DIR
 
 目的検索では、凍結経路に明示された同目的の現行経路だけを優先します。無関係の道具・workflowを成熟度や可用性だけで一律に並べ替えません。IDの完全一致やRemotionなど経路固有の指定は尊重し、動かないと判明した代替への順位入れ替えもしません。`--brief` でも凍結状態と代替の範囲を読めます。
 
+`workflow.sheet_to_model` は、設定画を読んだ寸法の表から、形と塗りをコードで書き下ろす順を示します。手順と見本は [レシピ](recipes/sheet-to-model.md) にあります。絵から形を作る生成器を使う場合や、すでにあるモデルを直す場合は `workflow.character_3d` へ進みます。
+
+1. `model3d.texture.render_view`: 作った形を、設定画と同じ向きから描く。
+2. `model3d.check.sheet_match`・`model3d.check.face_profile`: 設定画に重ね、輪郭・色・横顔のずれを測る。
+3. 表を直して 1 へ戻る。どこをどう直すかは、番号の付いた絵を見て決める。
+4. `model3d.look.toon` → `model3d.look.lit` → `model3d.render.show`: 線・影・塗りを付けて見る（任意）。
+5. `model3d.check.rebuild`: 表から作り直した物が、前と同じかを照らす。
+
 `workflow.eye_rebuild` は、次を順に示します。
 
 1. `model3d.check.eyes` でBlenderを起動せず現在の目を調べる。

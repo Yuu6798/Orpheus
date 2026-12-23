@@ -5,6 +5,7 @@
 1. **3D キャラ初期モデル向け**: 立ち絵から三面図を生成し、`model3d` の確認地点（`check.three_view`・`check.illustration`・`check.body_image`・`check.face_image`）で比率と顔の一致を数値確認してから `generate.prepare_reference` へ渡す。
 2. **MV 素材（`assets.json`）向け**: 完了済みパケットから `contracts/assets.schema.json`（v0.1）準拠のエントリを書き出し、`mv import-assets` へ渡す。
 
+- 作った三面図から、生成器を使わずに形をコードで書き下ろすときは [設定画から書き下ろすレシピ](sheet-to-model.md) へ進む。
 - **原則**: 3D のレシピ（`external.run`）の中から直接 API 送信を行わない。`external.run` は再実行のたびに動くため、先に `mv handoff` で生成・控え化した絵（`sha256` 固定）をレシピの入力にする。
 - **採点しない**: `model3d` の `check.*` は高さ比率や構造の数値を出すだけで、合否・好み・採用は人が決める。素材・生成画像・モデル・鍵は Git に入れない。
 

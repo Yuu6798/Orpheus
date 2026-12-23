@@ -8716,6 +8716,176 @@
         "実曲で、人が付けた区切りとの差。"
       ],
       "source": "docs/audio.md の「調・和音・区間」。"
+    },
+    {
+      "id": "eval.sheet_to_model.with_without.2026-12-23",
+      "date": "2026-12-23",
+      "recorded_on": "2026-12-23",
+      "kind": "paired_agent_run",
+      "question": "設定画 1 枚から 3D の人物をコードで書き下ろす依頼で、手順書（workflow.sheet_to_model）を渡すと、できた形が設定画に近づくか。差は手順書から来たか。トークンと時間はどう変わるか",
+      "targets": [
+        "workflow.sheet_to_model"
+      ],
+      "design": "この試験のために画像生成 AI で新しく描いた人物の設定画 1 枚（正面・左・後ろの全身と、左向きの頭部）を、同じモデル（Sonnet 5.6）・同じ推論の強さの 2 つのエージェントに同時に渡した。違いは手順書と見本のコードの有無だけで、「あり」にはそれに従うこと、「なし」には進め方を任せることを依頼文に書いた。測る道具・描く道具は両方の作業場にある。版は 10 で止め、10 版目どうしを比べた。比べ方と判定の規則は、絵と数を見る前に書いた。見比べは、経緯を知らない AI の判定役 2 人に、名前を伏せた絵を左右を入れ替えて見せた。輪郭と横顔は、両方を同じ道具（check.sheet_match・check.face_profile）で測った。手順書から来た差と数えたのは、作業の記録で「その段を使った」「使った前後でその場所が変わった」「もう一方は同じことをしていない」の 3 つがそろう所だけ",
+      "results": [
+        {
+          "metric": "judge_preference",
+          "label": "名前を伏せた見比べで選ばれた回数（判定役 2 人）",
+          "unit": "judges",
+          "stat": "count",
+          "with": 0,
+          "without": 2
+        },
+        {
+          "metric": "front_outline_mean",
+          "label": "正面の輪郭の離れの平均（人物の縦の長さに対する %）",
+          "unit": "percent",
+          "stat": "mean",
+          "with": 0.42,
+          "without": 0.21
+        },
+        {
+          "metric": "front_outline_max",
+          "label": "正面の輪郭の離れの最大（同じく %）",
+          "unit": "percent",
+          "stat": "max",
+          "with": 3.64,
+          "without": 1.36
+        },
+        {
+          "metric": "left_outline_mean",
+          "label": "左から見た輪郭の離れの平均（同じく %）",
+          "unit": "percent",
+          "stat": "mean",
+          "with": 0.46,
+          "without": 0.39
+        },
+        {
+          "metric": "back_outline_mean",
+          "label": "後ろの輪郭の離れの平均（同じく %）",
+          "unit": "percent",
+          "stat": "mean",
+          "with": 0.42,
+          "without": 0.22
+        },
+        {
+          "metric": "profile_nose_gap",
+          "label": "横顔の鼻先の、前後のずれ（目から顎を 1000 として）",
+          "unit": "per_mille",
+          "stat": "value",
+          "with": 10,
+          "without": 125
+        },
+        {
+          "metric": "profile_upper_lip_gap",
+          "label": "横顔の上唇の、前後のずれ（同じく）",
+          "unit": "per_mille",
+          "stat": "value",
+          "with": 42,
+          "without": 119
+        },
+        {
+          "metric": "profile_chin_gap",
+          "label": "横顔の顎先の、前後のずれ（同じく）",
+          "unit": "per_mille",
+          "stat": "value",
+          "with": 54,
+          "without": 120
+        },
+        {
+          "metric": "differences_from_recipe_better",
+          "label": "手順書から来たと言えた差のうち、良くした所（横顔の前後）",
+          "unit": "places",
+          "stat": "count",
+          "value": 1
+        },
+        {
+          "metric": "differences_from_recipe_worse",
+          "label": "手順書から来たと言えた差のうち、悪くした所（輪郭の大きい離れ・髪の作り始め）",
+          "unit": "places",
+          "stat": "count",
+          "value": 2
+        },
+        {
+          "metric": "fresh_tokens",
+          "label": "新規分のトークン（キャッシュに無かった入力＋出力）",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 617188,
+          "without": 645009,
+          "ratio": 0.96
+        },
+        {
+          "metric": "tokens",
+          "label": "トークン（キャッシュから読んだ入力も含む）",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 15210021,
+          "without": 13138919,
+          "ratio": 1.16
+        },
+        {
+          "metric": "output_tokens",
+          "label": "出力のトークン",
+          "unit": "tokens",
+          "stat": "total",
+          "with": 163569,
+          "without": 186221,
+          "ratio": 0.88
+        },
+        {
+          "metric": "tool_calls",
+          "label": "ツール呼び出し",
+          "unit": "calls",
+          "stat": "total",
+          "with": 135,
+          "without": 110,
+          "ratio": 1.23
+        },
+        {
+          "metric": "minutes",
+          "label": "時間（依頼から報告まで）",
+          "unit": "minutes",
+          "stat": "total",
+          "with": 40.3,
+          "without": 30.4,
+          "ratio": 1.33
+        },
+        {
+          "metric": "tool_minutes",
+          "label": "そのうち、道具が動いていた時間",
+          "unit": "minutes",
+          "stat": "total",
+          "with": 21.8,
+          "without": 9.9,
+          "ratio": 2.2
+        },
+        {
+          "metric": "minutes_to_first_version",
+          "label": "最初の版ができるまでの時間",
+          "unit": "minutes",
+          "stat": "total",
+          "with": 8.8,
+          "without": 9.5,
+          "ratio": 0.93
+        }
+      ],
+      "headline": "新しい設定画 1 枚・1 組で、名前を伏せた見比べは 2 回とも手順書なしの側を選んだ。正面の輪郭の離れは平均 0.42%（あり）と 0.21%（なし）、横顔の鼻先の前後のずれは 10 と 125（目から顎を 1000 として）。新規分のトークンは 0.96 倍、時間は 1.33 倍。負けた所の 2 つは手順書の書き方から来ていた。直した版はまだ試していない",
+      "limitations": [
+        "1 組だけ。差がたまたまかどうかは、この比較では分からない",
+        "判定役は AI 2 人で、どちらも自信は中くらい。差は、斜めと横の顔・髪と、手を除くと「よく見ないと分からない」と答えた。塗りの描き込み・ベルトとかばん・脚とブーツは、2 人とも手順書ありの側を上とした。人による採否は含まない",
+        "「あり」の側が使ったのは、手順書の流れ、目盛り（mv fx guides）、check.sheet_match まで。1 回ぶんを回す見本（cycle.py）、check.face_profile、線・影・塗りの段（look.toon・look.lit・render.show）は使っていない。「なし」の側は model3d の操作を使わず、重ねて測る道具も自分で書いた",
+        "手と、塗りの描き込みの差は、3 つの条件がそろわず、手順書から来たとは言えない",
+        "両方のエージェントは、同じ PC に残る以前の制作のメモの見出し（1 件 1 行）を、始めに読み込んでいた。中身のファイルは開いておらず、「なし」の側が手順書を開いていないことも、作業の記録で確かめた",
+        "2 つを同じ PC で同時に動かし、途中で別のテストも動いていた。時間は、2 つの比べにだけ使える。時間の差の多くは、「あり」の側が自分で書いた塗りの焼き込みが遅かった分（1 版 80〜142 秒。「なし」は 36〜56 秒）で、手順書の決まりではない"
+      ],
+      "not_measured": [
+        "書き直した手順書での試し直しと、2 組目より先",
+        "線・影・塗りを付けた絵、骨、動き",
+        "人による採否",
+        "別のモデル・別の人物"
+      ],
+      "source": "2026-12-23 の試験の記録（2 つのエージェントの作業の記録、版ごとの成果物、同じ道具で測り直した数、判定役の答え）。原画・成果物・記録は公開しない"
     }
   ]
 }
