@@ -90,7 +90,7 @@ uv run model3d run projects/model3d-demo/recipe_generate.json   # 合成の設�
 | [骨への転写と接触](model3d/retarget.md) | 動きの接続、ねじれ、接地、腕の干渉、骨の揺れ |
 | [舞台と照明](model3d/stage.md) | セル画調、照明を受ける塗り、舞台、部屋とカメラ |
 | [衣装の貫通補正](model3d/collision.md) | 押し出しの準備、骨に沿った補正、布の重なりの測定 |
-| [要素別の描画と照合](model3d/passes.md)<a id="要素別に描く"></a> | パス別出力、入力の控え、コマ・台本・シーンの比較 |
+| [要素別の描画と照合](model3d/passes.md)<a id="要素別に描く"></a> | パス別出力、入力の控え、コマ・台本・シーンの比較、作り直した物の照合 |
 | [ステージ演出](model3d/show.md) | 演出をまとめて描く方法とフックで追加する効果 |
 | [カメラと段取り](model3d/camera.md)<a id="絵コンテのカメラを-3d-に写すplanshots"></a> | 被写体の追跡、構図、カット、速度、光の台本 |
 | [合成・動画化・受け渡し](model3d/finish.md)<a id="区間を選んで合成し顔を効果から守るrendercomposite_fx"></a> | 題字、顔の保護、パネル、動画の検査、Orpheus への接続 |
@@ -138,7 +138,7 @@ uv run model3d ops render.stage
 | [骨への転写と接触](model3d/retarget.md) | `check.arm_overlap`、`motion.edit_keypoints`、`motion.ground_feet`、`motion.join_clips`、`motion.push_hands`、`motion.retarget`、`motion.ribbon_bones`、`motion.separate_hands`、`motion.sleeve_bones`、`motion.spring_bones`、`motion.twist_split` |
 | [舞台と照明](model3d/stage.md) | `look.lit`、`look.toon`、`render.box_room`、`render.stage` |
 | [衣装の貫通補正](model3d/collision.md) | `check.cloth_layers`、`check.cloth_over`、`check.pushout_moves`、`cloth.follow`、`cloth.lining_gap`、`cloth.patch_lining`、`cloth.pushout`、`cloth.smooth_weights`、`collision.cuff_pushout`、`render.prepare_push` |
-| [要素別の描画と照合](model3d/passes.md) | `check.blend_match`、`check.frames`、`check.track_match`、`render.passes` |
+| [要素別の描画と照合](model3d/passes.md) | `check.blend_match`、`check.frames`、`check.rebuild`、`check.track_match`、`render.passes` |
 | [ステージ演出](model3d/show.md) | `check.on_screen`、`plan.motion_marks`、`render.show` |
 | [カメラと段取り](model3d/camera.md) | `check.motion_amount`、`motion.bone_offset`、`motion.bone_path`、`plan.light_keys`、`plan.lights`、`plan.orbit`、`plan.retime`、`plan.scout`、`plan.shots`、`plan.stage`、`plan.stills` |
 | [合成・動画化・受け渡し](model3d/finish.md) | `check.colors`、`check.video_frames`、`render.afterimage`、`render.assemble`、`render.composite_fx`、`render.panels`、`render.title` |
