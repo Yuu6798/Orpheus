@@ -47,18 +47,9 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - name: Install and run the wheel with locked dependencies
         run: python .github/check-distribution.py
-      # The adapter's retry validates the audio using the platform ffprobe from Remotion.
-      - name: Set up Node.js 22 for the audio adapter
+      - name: Exercise timeouts, live logs and locks on Windows and macOS
         if: runner.os != 'Linux'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '22'
-      - name: Install the locked platform tools for the audio adapter
-        if: runner.os != 'Linux'
-        run: corepack pnpm install --frozen-lockfile
-      - name: Exercise adapter and encoder timeouts on Windows and macOS
-        if: runner.os != 'Linux'
-        run: uv run --locked pytest -q -rs --tb=short tests/test_process_timeout.py tests/test_encode_timeout.py
+        run: uv run --locked pytest -q -rs --tb=short tests/test_process_timeout.py tests/test_encode_timeout.py tests/test_live_log.py tests/test_locks.py
       - name: Open the Windows launcher without showing a window
         if: runner.os == 'Windows'
         shell: cmd
@@ -74,7 +65,7 @@ jobs:
   python:
     # README が宣言する Python 3.11〜3.13 の両端で音声解析・FX・model3d を検証する。
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:

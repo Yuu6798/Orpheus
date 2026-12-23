@@ -1,5 +1,5 @@
 ==== mv
-usage: mv [-h] [--version] [--response-json] COMMAND ...
+usage: mv [-h] [--version] [--response-json] [--lock-wait SECONDS] [--detailed-exit-codes] COMMAND ...
 
 Orpheus  手元の曲と歌詞、静止画から MP4 を作ります。
 
@@ -48,6 +48,7 @@ Orpheus  手元の曲と歌詞、静止画から MP4 を作ります。
   run-adapter         指定した外部ツールで音源分離や歌詞同期を行う
   export-brief        絵コンテ作成用の資料を書き出す
   import-storyboard   絵コンテを取り込む
+  rebase-storyboard   歌詞や解析の変更後に、絵コンテの結び付きを付け替える
   import-assets       画像素材を登録する
   confirm-assets      参照画像の変更を確認済みにする
   validate            入力と設定の整合性を調べる
@@ -61,14 +62,19 @@ Orpheus  手元の曲と歌詞、静止画から MP4 を作ります。
   resume              必要な入力を確認し、描画を再開する
 
 options:
-  -h, --help       この案内を表示する
-  --version        インストール済みの版を表示する
-  --response-json  コマンドの前に指定すると、結果を JSON で返す
+  -h, --help            この案内を表示する
+  --version             インストール済みの版を表示する
+  --response-json       コマンドの前に指定すると、結果を JSON で返す
+  --lock-wait SECONDS   ほかの処理が同じプロジェクトや保存先を使用中なら、終わるまでこの秒数だけ待つ（既定は待たない。環境変数 ORPHEUS_LOCK_WAIT_S でも指定できる）
+  --detailed-exit-codes
+                        エラーの終了コードを原因ごとに分ける（既定はどれも 1。環境変数 ORPHEUS_EXIT_CODES=detailed でも同じ）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--version"], "dest": "version", "action": "_Version", "nargs": 0, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--response-json"], "dest": "response_json", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lipsync", "mora-draft", "cue-editor", "cue-movie", "song", "archive", "song-history", "story"], "required": true, "metavar": null}
+{"options": ["--lock-wait"], "dest": "lock_wait", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": "SECONDS"}
+{"options": ["--detailed-exit-codes"], "dest": "detailed_exit_codes", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["init", "analyze", "export-brief", "verify", "resume", "status", "confirm-assets", "import-storyboard", "import-assets", "import-alignment", "apply-edits", "update-lyrics", "rebase-storyboard", "render", "preview", "validate", "demo", "run-adapter", "fx", "dance", "gate", "handoff", "inspect", "workflow", "export", "sheet", "layer", "overlay", "deliver", "audio", "lyric-motion", "lipsync", "mora-draft", "cue-editor", "cue-movie", "song", "archive", "song-history", "story"], "required": true, "metavar": null}
 ==== mv init
 usage: mv init [-h] --audio AUDIO --lyrics LYRICS [--start START] [--duration DURATION] [--fps FPS] [--width WIDTH] [--height HEIGHT] project
 
@@ -95,16 +101,18 @@ options:
 {"options": ["--width"], "dest": "width", "action": "_StoreAction", "nargs": null, "const": null, "default": 1920, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--height"], "dest": "height", "action": "_StoreAction", "nargs": null, "const": null, "default": 1080, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv analyze
-usage: mv analyze [-h] project
+usage: mv analyze [-h] [--structure] project
 
 positional arguments:
   project
 
 options:
-  -h, --help  show this help message and exit
+  -h, --help   show this help message and exit
+  --structure  区切り・調・和音・小節の頭の候補も work/structure.json に書く（推定。analysis.json には入れない。実験的）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--structure"], "dest": "structure", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv export-brief
 usage: mv export-brief [-h] project
 
@@ -128,16 +136,19 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 ==== mv resume
-usage: mv resume [-h] project
+usage: mv resume [-h] [--from {analyze,separation,alignment,render}] project
 
 positional arguments:
   project
 
 options:
-  -h, --help  show this help message and exit
+  -h, --help            show this help message and exit
+  --from {analyze,separation,alignment,render}
+                        この工程からやり直す（既定は描画だけ）。separation・alignment は、前に使った設定の外部プログラムを動かす
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--from"], "dest": "start", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["analyze", "separation", "alignment", "render"], "required": false, "metavar": null}
 ==== mv status
 usage: mv status [-h] project
 
@@ -225,8 +236,22 @@ options:
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": [], "dest": "file", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+==== mv rebase-storyboard
+usage: mv rebase-storyboard [-h] [--drop-missing-lyrics] project
+
+positional arguments:
+  project
+
+options:
+  -h, --help            show this help message and exit
+  --drop-missing-lyrics
+                        無くなった歌詞への参照をシーンから外す（既定は一覧を出して止まる）
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--drop-missing-lyrics"], "dest": "drop_missing_lyrics", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv render
-usage: mv render [-h] [--profile {final,preview}] project
+usage: mv render [-h] [--profile {final,preview}] [--share-inputs] project
 
 positional arguments:
   project
@@ -234,12 +259,14 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --profile {final,preview}
+  --share-inputs        前の run と同じ中身の音源・画像を複製せず、run どうしのハードリンクで容量を節約する（既定は複製）
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--profile"], "dest": "profile", "action": "_StoreAction", "nargs": null, "const": null, "default": "final", "type": null, "choices": ["final", "preview"], "required": false, "metavar": null}
+{"options": ["--share-inputs"], "dest": "share_inputs", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv preview
-usage: mv preview [-h] [--profile {final,preview}] [--studio] project
+usage: mv preview [-h] [--profile {final,preview}] [--share-inputs] [--studio] project
 
 positional arguments:
   project
@@ -247,11 +274,13 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --profile {final,preview}
+  --share-inputs        前の run と同じ中身の音源・画像を複製せず、run どうしのハードリンクで容量を節約する（既定は複製）
   --studio              Open the same composition in Remotion Studio
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "project", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--profile"], "dest": "profile", "action": "_StoreAction", "nargs": null, "const": null, "default": "preview", "type": null, "choices": ["final", "preview"], "required": false, "metavar": null}
+{"options": ["--share-inputs"], "dest": "share_inputs", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--studio"], "dest": "studio", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv validate
 usage: mv validate [-h] [--profile {final,preview}] project
@@ -2219,7 +2248,7 @@ positional arguments:
 
 options:
   -h, --help       show this help message and exit
-  --audio AUDIO    project PCM WAV (same clock) for flagged lines
+  --audio AUDIO    project audio (same clock) for flagged lines; PCM WAV is used as is, other formats are decoded
   --acoustic-snap  --audio の発音候補・閉鎖候補で語内の等分時刻を微調整し、差分を残す
   --singing-snap   --audio の子音の始まりと後続音の持続を調べる歌唱用の試案。連母音の確認箇所を review.json に記録。差分は要試聴
   --out OUT        new output directory
@@ -2241,7 +2270,7 @@ positional arguments:
 options:
   -h, --help     show this help message and exit
   --fps FPS      1コマ移動の基準（既定 24）
-  --audio AUDIO  試聴用に音声を出力先へコピーする（16・24・32 bit PCM WAV）
+  --audio AUDIO  試聴用に音声を出力先へコピーする（16・24・32 bit PCM WAV。MP3・FLAC などは WAV に直して入れる）
   --out OUT      新しい出力フォルダー
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
@@ -2260,7 +2289,7 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --base BASE           口や文字を描く前の静止画、または固定 fps の動画
-  --audio AUDIO         台本全体の音源（16・24・32 bit PCM WAV）
+  --audio AUDIO         台本全体の音源（16・24・32 bit PCM WAV、または MP3・FLAC など）
   --silent              音声なしで試写する
   --fps FPS             台本の 1 秒あたりのコマ数（画像では既定 24、動画では元の fps）
   --frames FRAMES       コマ数を指定。動画や音源がある場合は長さを照合

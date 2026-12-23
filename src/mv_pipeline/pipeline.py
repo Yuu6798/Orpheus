@@ -1,10 +1,14 @@
+import hashlib
 import math
 import os
 import shutil
+import sys
+import threading
 import uuid
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
-from . import __version__, media, render_journal, validate
+from . import __version__, lyric_changes, media, render_code, render_journal, validate
 from .creation import project_build
 from .io import (
     REPO,
@@ -82,26 +86,47 @@ def _initialize(root, audio, lyrics, start, duration, fps, width, height):
     return root
 
 
-def save_analysis(root, a, raw=False, *, runner=None):
+@contextmanager
+def _updating(root, command):
+    """解析結果と手直しを書き換える間だけ印を置く。途中で強制終了すると印が残り、書き直すまで描画や取り込みは止まる。"""
+    marker = root / validate.UPDATING
+    if getattr(_update, "root", None) == root:        # 外側の更新の一部
+        yield
+        return
+    atomic_json(marker, {"command": command})
+    _update.root = root
+    try:
+        yield
+        marker.unlink()
+    finally:
+        _update.root = None
+
+
+_update = threading.local()
+
+
+def save_analysis(root, a, raw=False, *, runner=None, command="mv analyze", check_lyrics=True):
     if runner is None:
         runner = Runner(root)
-    validate.analysis(a, root)
+    validate.analysis(a, root, rewriting=True, check_lyrics=check_lyrics)
     edits_path = root / "edits/timings.json"
     result = apply_edits(a, read_json(edits_path)) if edits_path.exists() else a
-    validate.analysis(result, root)
-    if raw:
-        atomic_json(root / "work/analysis.raw.json", a)
-    atomic_json(root / "analysis.json", result)
+    validate.analysis(result, root, rewriting=True, check_lyrics=check_lyrics)
+    lyric_changes.remember(root)
+    with _updating(root, command):
+        if raw:
+            atomic_json(root / "work/analysis.raw.json", a)
+        atomic_json(root / "analysis.json", result)
     runner.record_input("analysis")
     runner.stale("storyboard", "render", "verify")
 
 
-def analyze(root):
+def analyze(root, structure=False):
     from importlib.metadata import version
 
     from .adapters.librosa_adapter import analyze_audio
     a = read_json(root / "work/analysis.raw.json")
-    validate.analysis(a, root)
+    validate.analysis(a, root, rewriting=True)
     key = cache_key("analyze", [a["audio"]["sha256"]], version("librosa"))
     def action():
         raw = analyze_audio(safe_path(root, a["audio"]["path"]))
@@ -110,57 +135,119 @@ def analyze(root):
     Runner(root).execute("analyze", key, action)
     raw = read_json(root / "work/librosa.json")
     a.update(bpm=raw["bpm"], beats_s=raw["beats_s"])
-    a["provenance"] = [p for p in a["provenance"] if p["stage"] != "beats"] + [
-        {"stage": "beats", "tool": "librosa", "version": raw["version"], "model": None}]
+    # 前の記録と同じ位置に置く。並びだけが変わると、結果が同じでも絵コンテとの結び付きが切れる
+    source = {"stage": "beats", "tool": "librosa", "version": raw["version"], "model": None}
+    if not any(p["stage"] == "beats" for p in a["provenance"]):
+        a["provenance"].append(source)
+    a["provenance"] = [source if p["stage"] == "beats" else p for p in a["provenance"]]
     save_analysis(root, a, raw=True)
+    return _structure(root, a) if structure else None
+
+
+BASED_ON = "based_on_edits_sha256"
+
+
+def _structure(root, a):
+    """構造の候補を work/structure.json に、apply-edits で入れられる下書きを work/sections.edits.json に書く。analysis.json は変えない。"""
+    from importlib.metadata import version
+
+    from .audio import structure
+    target, draft = root / "work/structure.json", root / "work/sections.edits.json"
+
+    def action():
+        result = structure.analyze(safe_path(root, a["audio"]["path"]), a["beats_s"], a["audio"]["duration_s"])
+        atomic_json(target, {**result, "audio_sha256": a["audio"]["sha256"], "librosa": version("librosa")})
+        return ["work/structure.json"]
+
+    runner = Runner(root)
+    runner.execute("structure", cache_key("structure", [a["audio"]["sha256"], a["beats_s"]], [version("librosa"), sha256(structure.__file__)]), action)
+    result = read_json(target)
+    edits_path = root / "edits/timings.json"
+    edits = read_json(edits_path) if edits_path.exists() else {}
+    sections = [{name: row[name] for name in ("id", "start_s", "end_s", "label")} for row in result["sections"]]
+    # apply-edits は手直し全体の置き換えなので、今の歌詞の手直しも一緒に入れておく。後で手直しが変わったら、この下書きは古い（BASED_ON）
+    proposal = {"audio_sha256": a["audio"]["sha256"], BASED_ON: sha256(edits_path) if edits_path.exists() else None,
+                "lyrics": edits.get("lyrics", []), "sections": sections or edits.get("sections", [])}
+    replaced = len(edits.get("sections", [])) if sections else 0
+    if replaced:
+        print(f"確認済みの区間が {replaced} 個あります。下書きをそのまま apply-edits で入れると、推定の区間に置き換わります。", file=sys.stderr)
+    if draft.exists() and read_json(draft) != proposal:
+        os.replace(draft, draft.with_name(f"sections.edits-{run_id()}.json"))
+    atomic_json(draft, proposal)
+    return {"estimated": True, "structure": "work/structure.json", "edits_draft": "work/sections.edits.json",
+            "sections": len(result["sections"]), "replaces_confirmed_sections": replaced, "key": result["key"] and result["key"]["name"]}
 
 
 def import_alignment(root, path):
     raw = read_json(root / "work/analysis.raw.json")
     imported = read_json(path)
     result = alignment(raw, imported)
-    validate.analysis(result, root)
+    validate.analysis(result, root, rewriting=True)
     runner = Runner(root)
     atomic_json(root / "work/alignment.imported.json", imported)
-    save_analysis(root, result, raw=True, runner=runner)
+    save_analysis(root, result, raw=True, runner=runner, command="mv import-alignment")
 
 
 def import_edits(root, path):
     edits = read_json(path)
     raw = read_json(root / "work/analysis.raw.json")
     result = apply_edits(raw, edits)
-    validate.analysis(result, root)
+    validate.analysis(result, root, rewriting=True)
     validate.require(not any(x["code"].startswith("stale_") for x in result["issues"]), "手直しの元の音源か歌詞が変わりました。現在の入力に合わせて編集内容を確認してください。")
     runner = Runner(root)
     old = root / "edits/timings.json"
-    if old.exists():
-        shutil.copy2(old, root / "edits" / f"timings-{run_id()}.json")
-    atomic_json(old, edits)
-    save_analysis(root, raw, runner=runner)
+    # 元にした版の印は手直しに残さない。残すと、手直しの写しと、それより古い下書きを見分けられない
+    kept = {name: value for name, value in edits.items() if name != BASED_ON}
+    source = {"file": hashlib.sha256(str(Path(path).resolve()).encode()).hexdigest(), BASED_ON: edits.get(BASED_ON)}
+    if BASED_ON in edits:
+        now = sha256(old) if old.exists() else None
+        applied = root / "work/edits-source.json"
+        # 続けて直した同じファイルは、間にほかの手直しが入っていなければ入れてよい。途中で止まった取り込みのやり直しも同じ
+        same_file = applied.is_file() and read_json(applied) == {**source, "edits_sha256": now}
+        validate.require(edits[BASED_ON] == now or same_file or (old.exists() and read_json(old) == kept),
+                         "この下書きを作った後に手直しが変わりました。入れると今の手直しが前の内容に戻ります。"
+                         "mv analyze PROJECT --structure で下書きを作り直してください。", id="edits", path=path, field=f"/{BASED_ON}", status="stale")
+    with _updating(root, "mv apply-edits"):
+        if old.exists():
+            shutil.copy2(old, root / "edits" / f"timings-{run_id()}.json")
+        atomic_json(old, kept)
+        atomic_json(root / "work/edits-source.json", {**source, "edits_sha256": sha256(old)})
+        save_analysis(root, raw, runner=runner)
 
 
 def update_lyrics(root, path):
     config = read_json(root / "project.json")
     raw = read_json(root / "work/analysis.raw.json")
-    validate.analysis(raw, root)
+    validate.analysis(raw, root, rewriting=True, check_lyrics=False)
     text = Path(path).read_text(encoding="utf-8-sig")
+    edits_path = root / "edits/timings.json"
+    edits = read_json(edits_path) if edits_path.exists() else {}
+    edited = {row["id"] for row in edits.get("lyrics", [])}
+    last = lyric_changes.last_number(root)
+    raw["lyrics"], report = lyric_changes.match(raw["lyrics"], [s.strip() for s in text.splitlines() if s.strip()], last)
+    report["storyboard_scenes"] = lyric_changes.scenes_to_review(root, raw["lyrics"], [*report["rewritten"], *report["check_repeats"]])
+    report["last_number"] = last + len(report["added"])
+    validate.analysis(raw, root, rewriting=True, check_lyrics=False)      # 書き始める前に、新しい内容が形式に合うか確かめる
     runner = Runner(root)
-    shutil.copy2(root / "inputs/lyrics.txt", root / "edits" / f"lyrics-{run_id()}.txt")
-    (root / "inputs/lyrics.txt").write_text(text, encoding="utf-8")
-    config["lyrics_sha256"] = sha256(root / "inputs/lyrics.txt")
-    atomic_json(root / "project.json", config)
-    old = raw["lyrics"]
-    new = []
-    for i, line in enumerate((s.strip() for s in text.splitlines() if s.strip()), 1):
-        if i <= len(old) and old[i-1]["text"] == line:
-            new.append(old[i-1])
-        else:
-            new.append({"id": f"lyric-{i:03d}", "text": line, "alignment_text": line, "start_s": None,
-                        "end_s": None, "timing_source": "unknown", "review_status": "unreviewed", "confidence": None})
-    raw["lyrics"] = new
-    save_analysis(root, raw, raw=True, runner=runner)
+    stamp = run_id()
+    with _updating(root, "mv update-lyrics"):
+        # 使った番号は、それを使う前に残す。project.json の指紋は最後に合わせ、途中で止まれば「歌詞が変わっています」で分かるようにする
+        atomic_json(root / lyric_changes.REPORT, report)
+        shutil.copy2(root / "inputs/lyrics.txt", root / "edits" / f"lyrics-{stamp}.txt")
+        (root / "inputs/lyrics.txt").write_text(text, encoding="utf-8")
+        if edited & set(report["removed"]):
+            # 消した行の手直しは当て先が無い。残すと、直しようのない未解決の項目になる
+            shutil.copy2(edits_path, root / "edits" / f"timings-{stamp}.json")
+            atomic_json(edits_path, {**edits, "lyrics": [row for row in edits["lyrics"] if row["id"] not in report["removed"]]})
+        config["lyrics_sha256"] = sha256(root / "inputs/lyrics.txt")
+        save_analysis(root, raw, raw=True, runner=runner, check_lyrics=False)
+        atomic_json(root / "project.json", config)
     runner.job["input_hashes"]["lyrics"] = config["lyrics_sha256"]
     runner.stale("alignment", "storyboard", "render", "verify")
+    counts = {name: len(report[name]) for name in ("kept", "rewritten", "added", "removed")}
+    print("歌詞  引き継ぎ {kept} 行・書き換え {rewritten} 行・追加 {added} 行・削除 {removed} 行（work/lyrics-update.json）".format(**counts), file=sys.stderr)
+    if report["check_repeats"]:
+        print(f"同じ歌詞の繰り返しの数が変わりました。時刻がずれていないか確かめてください: {'、'.join(report['check_repeats'])}", file=sys.stderr)
 
 
 def run_adapter(root, config_path, kind):
@@ -169,35 +256,50 @@ def run_adapter(root, config_path, kind):
     kind は alignment（work/alignment.adapter.json を作って取り込む）か separation（work/vocals.wav）。
     同じ音源・歌詞・設定なら Runner のキャッシュで再実行しない。設定の argv はシェルを通さずそのまま渡す。
     """
-    from .adapters.external import invoke
+    from .adapters.external import invoke, resolve_executable
 
     validate.require(kind in {"alignment", "separation"}, f"アダプターの種類 {kind} は使えません。alignment または separation を指定してください。")
     config = read_json(config_path)
     a = read_json(root / "analysis.json")
-    validate.analysis(a, root)
+    validate.analysis(a, root, rewriting=True)
     adapter_audio = safe_path(root, config.get("input_audio", a["audio"]["path"]))
     validate.require(adapter_audio.is_file(), "アダプター用の音源が見つかりません。入力ファイルを確認してください。")
     if config.get("input_audio"):
         validate.require(sha256(adapter_audio) == config.get("input_sha256"), "アダプターの入力音源が記録と一致しません。音源と input_sha256 を確認してください。")
+    runner = Runner(root)
     output = root / "work" / ("alignment.adapter.json" if kind == "alignment" else "vocals.wav")
 
     def action():
-        temporary = output.with_name("pending-" + output.name)
-        # A stale temporary file must never pass as a new adapter result.
-        temporary.unlink(missing_ok=True)
-        invoke(config, audio=adapter_audio, lyrics=root / "inputs/lyrics.txt", output=temporary,
+        # 失敗しても mv resume --from で同じ設定からやり直せるように、使った設定の場所を残す
+        used = Path(config_path).resolve()
+        runner.job["stages"][kind]["config_path"] = (used.relative_to(root.resolve()).as_posix() if used.is_relative_to(root.resolve())
+                                                     else str(used))
+        runner.save()
+        # A stale temporary file must never pass as a new adapter result. The name is new for each run: if mv itself was
+        # killed, its adapter may still be running and write its (older) result to the old name at any time.
+        for old in output.parent.glob(f"pending-*{output.name}"):
+            with suppress(OSError):
+                old.unlink()
+        temporary = output.with_name(f"pending-{run_id()}-{output.name}")
+        executable = invoke(config, audio=adapter_audio, lyrics=root / "inputs/lyrics.txt", output=temporary,
                log=root / "work/adapter.log", analysis=root / "work/analysis.raw.json")
         if kind == "alignment":
-            validate.analysis(alignment(read_json(root / "work/analysis.raw.json"), read_json(temporary)), root)
+            validate.analysis(alignment(read_json(root / "work/analysis.raw.json"), read_json(temporary)), root, rewriting=True)
         else:
             validate.require(any(s["codec_type"] == "audio" for s in media.probe(temporary)["streams"]), "音源分離の出力に音声がありません。外部プログラムの設定と出力先を確認してください。")
             validate.require(isinstance(config.get("offset_s"), (int, float)), "音源分離の設定に、時刻の補正量 offset_s を数値で指定してください。")
         temporary.replace(output)
-        atomic_json(root / "work" / f"{kind}.provenance.json", {"audio_sha256": a["audio"]["sha256"], "config": config})
+        atomic_json(root / "work" / f"{kind}.provenance.json", {"audio_sha256": a["audio"]["sha256"], "config": config,
+                                                                         "executable": str(executable)})
         return [output.relative_to(root).as_posix(), f"work/{kind}.provenance.json"]
 
-    key = cache_key(kind, [a["audio"]["sha256"], sha256(adapter_audio), sha256(root / "inputs/lyrics.txt")], config)
-    Runner(root).execute(kind, key, action)
+    settings = config
+    first = next(iter(config.get("argv") or [""]), "")
+    if isinstance(first, str) and first and not Path(first).is_absolute():
+        # 名前だけの指定は環境で行き先が変わるので、見つかった実体もキャッシュの鍵に入れる
+        settings = {**config, "resolved_executable": str(resolve_executable(first))}
+    key = cache_key(kind, [a["audio"]["sha256"], sha256(adapter_audio), sha256(root / "inputs/lyrics.txt")], settings)
+    runner.execute(kind, key, action)
     if kind == "alignment":
         import_alignment(root, output)
     return output
@@ -210,6 +312,7 @@ def import_storyboard(root, path):
     validate.storyboard(data, a, sha256(root / "analysis.json"))
     runner = Runner(root)
     atomic_json(root / "storyboard.json", data)
+    lyric_changes.remember(root)
     runner.record_input("storyboard")
     runner.stale("render", "verify")
 
@@ -255,11 +358,10 @@ def export_brief(root):
 
 
 def renderer_fingerprint():
+    """この描画の結果を決めるコードと依存の版。無関係な道具のコードを直しても、描画のキャッシュは有効なままになる。"""
     require_renderer()
-    files = [REPO / "package.json", REPO / "pnpm-lock.yaml", REPO / "pyproject.toml", REPO / "uv.lock", *sorted((REPO / "renderer").rglob("*.tsx")),
-             *sorted((REPO / "renderer").rglob("*.ts")), *sorted((REPO / "renderer").glob("*.mjs")),
-             *sorted((REPO / "contracts").glob("*.json")), *sorted((REPO / "src/mv_pipeline").rglob("*.py"))]
-    return {p.relative_to(REPO).as_posix(): sha256(p) for p in files}
+    files, versions = render_code.inputs(REPO)
+    return {p.relative_to(REPO.resolve()).as_posix(): sha256(p) for p in files} | versions
 
 
 def prepare_run(root, profile):
@@ -278,7 +380,37 @@ def prepare_run(root, profile):
     return a, s, images, rows, warnings, key
 
 
-def snapshot(root, a, s, images, rows, warnings, profile):
+def _frozen_copies(job):
+    """以前の run が凍結した素材 {sha256: [相対パス]}。描画の記録にある runs/<run>/public/ の中だけを見る。"""
+    copies: dict[str, list[str]] = {}
+    for stage in job["stages"].values():
+        for path, digest in stage.get("outputs", {}).items():
+            parts = path.split("/")
+            if len(parts) == 4 and parts[0] == "runs" and parts[2] == "public" and path not in copies.get(digest, ()):
+                copies.setdefault(digest, []).append(path)
+    return copies
+
+
+def _freeze(root, source, target, digest, copies):
+    """素材を run に凍結する。copies（share_inputs のときだけ渡る）に同じ中身があれば、複製せずハードリンクで共有する。
+
+    共有するのは凍結済みの run どうしだけで、利用者が後から書き換える元の素材とは決して結ばない。前の run の中身は使う前に確かめ、
+    リンクを作れない保存先（別のドライブ・FAT など）では今までどおり複製する。共有した run の素材を上書きすると、結んだほかの run でも
+    変わる（sha256 の照合で分かり、描き直しになる）。それを避けるため、既定は複製のまま。
+    """
+    for relative in copies.get(digest, ()):
+        try:
+            earlier = safe_path(root, relative)
+            if earlier.is_file() and not earlier.is_symlink() and sha256(earlier) == digest:
+                os.link(earlier, target)
+                return
+        except (OSError, PipelineError):
+            continue
+    shutil.copy2(source, target)
+
+
+def snapshot(root, a, s, images, rows, warnings, profile, *, job=None):
+    copies = _frozen_copies(job) if job else {}
     folder = root / "runs" / run_id()
     public = folder / "public"
     public.mkdir(parents=True)
@@ -286,12 +418,12 @@ def snapshot(root, a, s, images, rows, warnings, profile):
         shutil.copy2(root / f"{name}.json", folder / f"{name}.json")
     if (root / "edits/timings.json").exists():
         shutil.copy2(root / "edits/timings.json", folder / "timings.json")
-    shutil.copy2(safe_path(root, a["audio"]["path"]), public / "audio.wav")
+    _freeze(root, safe_path(root, a["audio"]["path"]), public / "audio.wav", a["audio"]["sha256"], copies)
     image_props = {}
     for image in images["assets"]:
         original = safe_path(root, image["path"])
         filename = image["asset_id"] + original.suffix.lower()
-        shutil.copy2(original, public / filename)
+        _freeze(root, original, public / filename, image["sha256"], copies)
         image_props[image["asset_id"]] = filename
     atomic_json(folder / "props.json", {"storyboard": s, "assets": image_props, "audio": "audio.wav", "captions": rows})
     atomic_json(folder / "manifest.json", {"profile": profile, "warnings": warnings, "versions": renderer_fingerprint(),
@@ -299,7 +431,7 @@ def snapshot(root, a, s, images, rows, warnings, profile):
     return folder
 
 
-def render(root, profile="final", studio=False, *, studio_stdout=None):
+def render(root, profile="final", studio=False, *, studio_stdout=None, share_inputs=False):
     validate.require(profile in ("preview", "final"), "描画方法は preview または final を指定してください。")
     a, s, images, rows, warnings, key = prepare_run(root, profile)
     runner = Runner(root)
@@ -316,7 +448,7 @@ def render(root, profile="final", studio=False, *, studio_stdout=None):
             runner.record_input(name)
 
     def action():
-        folder = snapshot(root, a, s, images, rows, warnings, profile)
+        folder = snapshot(root, a, s, images, rows, warnings, profile, job=runner.job if share_inputs else None)
         runner.job["stages"]["render"].update(profile=profile, run_id=folder.name)
         runner.save()
         temp = folder / "video.tmp.mp4"
@@ -371,12 +503,41 @@ def verify(root):
     return report
 
 
-def resume(root):
+RESUME_STAGES = ("analyze", "separation", "alignment", "render")
+
+
+def _adapter_config(root, kind):
+    """前に run-adapter で使った設定ファイル。記録が無い・ファイルが無いなら、必要な入力を添えて止まる。"""
+    recorded = Runner(root).job["stages"].get(kind, {}).get("config_path")
+    path = root / recorded if recorded else None         # 絶対パスの記録なら root は使われない
+    if path is None or not path.is_file():
+        raise input_error(f"{kind} を再開する設定ファイルが分かりません。mv run-adapter PROJECT 設定.json --kind {kind} を実行してください。",
+                          id="adapter_config", kind="json", path=path, status="missing")
+    return path
+
+
+def resume(root, start=None):
+    """必要な入力を確かめて描画を再開する。start を指定したときだけ、その工程からやり直す（済んだ工程は記録を照合して飛ばす）。
+
+    外部の同期器・分離器は、start で自分から指定したときにだけ動く（既定では決して呼ばない）。start より後の工程でも、
+    前に run-adapter で使ったことのないものは動かさない。
+    """
+    if start not in (None, "render"):
+        validate.require(start in RESUME_STAGES, f"再開する工程は {'・'.join(RESUME_STAGES)} から選んでください。")
+        recorded = Runner(root).job["stages"]
+        for name in RESUME_STAGES[RESUME_STAGES.index(start):-1]:
+            if name != start and name not in recorded:
+                continue
+            print(f"再開  {name}", file=sys.stderr)
+            if name == "analyze":
+                analyze(root)
+            else:
+                run_adapter(root, _adapter_config(root, name), name)
     runner = Runner(root)
     for name in ["analysis", "storyboard", "assets"]:
         if not (root / f"{name}.json").exists():
             message = f"{name}.json が必要です。プロジェクトに取り込んでから mv resume を実行してください。"
             runner.waiting(name, message)
             raise PipelineError(message)
-    # Never invoke separation, alignment or paid image generation on resume.
+    # Never invoke separation, alignment or paid image generation on resume unless named explicitly.
     return render(root, runner.job.get("render_profile", "final"))

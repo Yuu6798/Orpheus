@@ -47,6 +47,7 @@ OVERVIEW = """Orpheus  手元の曲と歌詞、静止画から MP4 を作りま�
   run-adapter         指定した外部ツールで音源分離や歌詞同期を行う
   export-brief        絵コンテ作成用の資料を書き出す
   import-storyboard   絵コンテを取り込む
+  rebase-storyboard   歌詞や解析の変更後に、絵コンテの結び付きを付け替える
   import-assets       画像素材を登録する
   confirm-assets      参照画像の変更を確認済みにする
   validate            入力と設定の整合性を調べる
