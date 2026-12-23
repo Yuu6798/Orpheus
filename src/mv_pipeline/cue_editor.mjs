@@ -118,7 +118,9 @@ export function adopt(original, incoming, labels) {
     if (!source || typeof source !== "object" || !same(shape(row), shape(source))) throw wrong;
     if (typeof source.text !== typeof row.text) throw wrong;
     if (row.glyphs) {
-      const count = units(source).length;
+      // Unchanged text keeps its units: only the Python side knows what a vertical line sets as one.
+      if (row.units === "vertical" && source.text !== row.text) throw wrong;
+      const count = source.text === row.text ? row.glyphs.length : units(source).length;
       if (!Array.isArray(source.glyphs) || !count || source.glyphs.length !== count) throw wrong;
       for (const name of ["size", "color"]) {
         const value = source[name];
