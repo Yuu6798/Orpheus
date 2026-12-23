@@ -61,6 +61,7 @@ def test_a_long_sealing_is_not_mistaken_for_a_loss(case, monkeypatch):
     boss = subprocess.Popen([sys.executable, "-B", "-c", SEAL, os.path.dirname(agent.__file__), str(room.root)], stdin=subprocess.PIPE,
                             stdout=subprocess.DEVNULL)
     try:
+        assert boss.stdin
         boss.stdin.write(b'{"tag": "t"}')
         boss.stdin.close()
         until(lambda: poll() == "sealing")
