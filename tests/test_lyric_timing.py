@@ -150,6 +150,20 @@ def test_remotion_shows_one_line_at_a_time(tmp_path, doc, props):
         lyric_timing.render(doc, "remotion-props", {"base": props}, tmp_path)
 
 
+def test_exported_cues_with_names_can_be_drawn(tmp_path):
+    """歌い手と区間の名前を残した cues を、そのまま lyric-motion・cue-editor・cue-movie の読み方で読める。"""
+    from mv_pipeline.cli_commands.lyric_motion import _phrase
+
+    doc = {"schema_version": "lyric-timing/0.1", "lines": [
+        {"id": "a", "text": "ab", "start_s": 0.0, "end_s": 1.0, "track": "main", "section": "A", "glyphs": [0.0, 0.5]}]}
+    rows = lyric_timing._write_cues(doc, {})
+    assert rows[0]["track"] == "main" and rows[0]["section"] == "A"
+    motion, *_ = _phrase(rows[0], 320, 180)
+    assert motion.text == "ab"
+    with pytest.raises(ValueError, match="invalid motion options"):
+        _phrase({**rows[0], "trck": "main"}, 320, 180)              # 書き間違いは、今までどおり断る
+
+
 def test_cues_need_glyphs_or_an_explicit_estimate(tmp_path, doc):
     with pytest.raises(PipelineError, match="estimate-glyphs"):
         again(tmp_path, doc, "cues")
