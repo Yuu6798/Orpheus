@@ -71,6 +71,7 @@ PURPOSES = {
         notes="本体とは別の環境で動く。入力と出力の照合だけをここで行い、動きの検算は terpsichore verify で行う"),
 }
 SPAN_KINDS = ("timeline", "overlay", "dance-passes", "dance-finish", "fx-draft")
+_LENGTH = "描いたコマ数 {} が、必要な {} と違います。区間だけの制作なら interval を書いてください"
 
 
 def guidance(purpose: str, target: str, lyrics: bool | None) -> list[dict[str, Any]]:
@@ -134,23 +135,69 @@ def _wanted(purpose, timeline, chain, steps, links, uses):
     return found, basis
 
 
-def _spans(steps, uses):
-    """合成のコマは 0 から数え直すので、土台の描画の区間を引き継ぐ。"""
-    result = {}
-    for index in records.ordered(steps):
+def _under(step, steps, near, spans, record_base, fps):
+    """合成の土台を作った記録の番号。同じ中身の動画が別の区間にもあるときは、合成の記録に残る土台の場所で選ぶ。"""
+    base = step.data["overlay"]["base"]
+    made = [(index, path) for index in sorted(near) if index in spans
+            for path, digest in steps[index].outputs.values() if digest == base.get("sha256")]
+    require(bool(made), "合成の土台の区間が分かりません")
+    if len({round(spans[index][0] * fps) for index, _ in made}) > 1:
+        place = (record_base / base["path"]).resolve()
+        made = [(index, path) for index, path in made if path.resolve() == place]
+        require(bool(made), f"同じ中身の区間が複数あり、合成の土台がどの区間かを 1 つに決められません。区間の描画の出力に重ね直してください（{step.record}）")
+    require(spans[made[0][0]][1] == step.frames, f"合成のコマ数 {step.frames} が、土台の {spans[made[0][0]][1]} と違います")
+    return {index for index, _ in made}
+
+
+def _joined(step, steps, spans, kept, wanted):
+    """つないだ動画の順に、その位置から始まる区間の記録を当てる。返り値は (合計のコマ数, 当てた記録の番号)。
+    同じ中身の区間はどちらを先に置いても同じ動画なので、位置ごとに記録があればよい。"""
+    first, fps, placed = round(wanted["start"] * wanted["fps"]), wanted["fps"], set()
+    cursor = first
+    for part in step.data["segments"]:
+        made = [index for index in spans if any(digest == part["sha256"] for _, digest in steps[index].outputs.values())]
+        if not made:
+            require(part["sha256"] in kept, f"つないだ動画 {part['path']} の描画の記録がありません。使い回した動画なら kept に理由を書いてください")
+        else:
+            here = {index for index in made if round(spans[index][0] * fps) == cursor}
+            begins = "・".join(str(item) for item in sorted({round(spans[index][0] * fps) for index in made}))
+            require(bool(here), f"つないだ区間が続いていません（{part['path']} は {begins} コマ目から、必要なのは {cursor} コマ目から）")
+            require(all(part["frames"] == spans[index][1] for index in here), f"つないだコマ数が描画の記録と違います（{part['path']}）")
+            placed |= here
+        cursor += part["frames"]
+    return cursor - first, placed
+
+
+def _spans(steps, uses, kept, wanted, record_base):
+    """記録ごとの区間 (開始秒, コマ数)。合成とつなぎのコマは 0 から数え直すので、元の描画の区間を引き継ぐ。"""
+    spans, placed, order = {}, set(), records.ordered(steps)
+    for index in order:
         step = steps[index]
         if step.kind == "overlay":
-            base = next((result[i] for i in uses[index] if i in result), None)
-            require(base is not None, "合成の土台の区間が分かりません")
-            assert base is not None
-            require(base[1] == step.frames, f"合成のコマ数 {step.frames} が、土台の {base[1]} と違います")
-            result[index] = base
-        elif step.kind in SPAN_KINDS:
-            result[index] = (step.start, step.frames)
-    return result
+            under = _under(step, steps, uses[index], spans, record_base, wanted["fps"])
+            spans[index] = spans[min(under)]
+            same = {i for i in uses[index] if any(digest == step.data["overlay"]["base"]["sha256"] for _, digest in steps[i].outputs.values())}
+            placed |= under | (uses[index] - same)
+        elif step.kind == "deliver-join":
+            total, used = _joined(step, steps, spans, kept, wanted)
+            require(total == wanted["frames"], _LENGTH.format(total, wanted["frames"]))
+            spans[index] = (wanted["start"], total)
+            placed |= used
+        else:
+            placed |= uses[index]
+            if step.kind in SPAN_KINDS:
+                spans[index] = (step.start, step.frames)
+        if index in spans:
+            require(step.kind == "deliver-join" or step.scale == 1.0 and step.size == wanted["size"],
+                    f"縮小した試写か、寸法の違う描画が混ざっています（{step.record}）")
+            require(math.isclose(step.fps, wanted["fps"], rel_tol=2e-3), f"fps が違う描画が混ざっています（{step.record}）")
+    # 中身が同じだと sha256 の照合では使ったように見えるので、どの位置にも当てなかった記録をここで止める
+    left = [str(steps[index].record) for index in order[:-1] if index in spans and index not in placed]
+    require(not left, f"同じ中身の動画の記録のうち、この動画のどの位置にも使われていないものがあります（{left}）")
+    return spans, order[-1]
 
 
-def _cover(chain, chain_base, steps, uses, wanted):
+def _cover(chain, chain_base, steps, uses, wanted, record_base):
     """描いた区間が、つないだ順にすき間なく並び、必要な区間と一致するか。返り値は (要約, 記録ごとの区間)。"""
     joins = [index for index, step in enumerate(steps) if step.kind == "deliver-join"]
     kept = {sha256(chain_base / item["path"]): item for item in chain.get("kept", [])}
@@ -162,29 +209,12 @@ def _cover(chain, chain_base, steps, uses, wanted):
             require(part["sha256"] in made or part["sha256"] in kept,
                     f"つないだ動画 {part['path']} の記録がありません。使い回した動画なら kept に理由を書いてください")
         return "区間を持つ描画の記録はありません（出力の照合だけ）", {}
-    fps, spans = wanted["fps"], _spans(steps, uses)
-    for index in spans:
-        step = steps[index]
-        require(step.scale == 1.0 and step.size == wanted["size"], f"縮小した試写か、寸法の違う描画が混ざっています（{step.record}）")
-        require(math.isclose(step.fps, fps, rel_tol=2e-3), f"fps が違う描画が混ざっています（{step.record}）")
-    if joins:
-        made = {digest: index for index in spans for _, digest in steps[index].outputs.values()}
-        cursor = round(wanted["start"] * fps)
-        for part in steps[joins[0]].data["segments"]:
-            index = made.get(part["sha256"])
-            if index is None:
-                require(part["sha256"] in kept, f"つないだ動画 {part['path']} の描画の記録がありません。使い回した動画なら kept に理由を書いてください")
-            else:
-                begin = round(spans[index][0] * fps)
-                require(begin == cursor, f"つないだ区間が続いていません（{part['path']} は {begin} コマ目から、必要なのは {cursor} コマ目から）")
-                require(part["frames"] == spans[index][1], f"つないだコマ数が描画の記録と違います（{part['path']}）")
-            cursor += part["frames"]
-        total = cursor - round(wanted["start"] * fps)
-    else:
-        last = next(index for index in reversed(records.ordered(steps)) if index in spans)
-        begin, total = round(spans[last][0] * fps), spans[last][1]
-        require(begin == round(wanted["start"] * fps), f"描画の始まり（{begin} コマ目）が、必要な区間と違います")
-    require(total == wanted["frames"], f"描いたコマ数 {total} が、必要な {wanted['frames']} と違います。区間だけの制作なら interval を書いてください")
+    fps = wanted["fps"]
+    spans, last = _spans(steps, uses, kept, wanted, record_base)
+    last = last if last in spans else next(index for index in reversed(records.ordered(steps)) if index in spans)
+    begin, total = round(spans[last][0] * fps), spans[last][1]
+    require(begin == round(wanted["start"] * fps), f"描画の始まり（{begin} コマ目）が、必要な区間と違います")
+    require(total == wanted["frames"], _LENGTH.format(total, wanted["frames"]))
     text = f"{total} コマ（{fps:g} fps、{wanted['size'][0]}×{wanted['size'][1]}）がすき間なく並ぶことを確認"
     return text + (f"。使い回した動画 {len(kept)} 本は理由の記録だけ" if kept else ""), spans
 
@@ -298,7 +328,7 @@ def inspect(target, plan, rows, chain_path, gate_config, out, media):
     def covered():
         timeline = binding.timeline_of(purpose, target, steps, links)
         wanted, basis = _wanted(purpose, timeline, chain, steps, links, uses)
-        text, spans = _cover(chain, base, steps, uses, wanted)
+        text, spans = _cover(chain, base, steps, uses, wanted, record_base)
         _set(rows, "coverage", "pass", text, [step.record for step in steps])
         return timeline, wanted, basis, spans
     scope = _attempt(rows, "coverage", covered)
