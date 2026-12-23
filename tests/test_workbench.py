@@ -4,9 +4,12 @@ import http.client
 import itertools
 import json
 import os
+import subprocess
+import sys
 import threading
 import time
 from contextlib import contextmanager
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -393,6 +396,39 @@ def test_a_command_reports_its_result_and_its_failure(tmp_path):
         assert failed["response"]["error"]["recovery"]["next_actions"]
     finally:
         jobs.close()
+
+
+def test_a_stop_does_not_interrupt_the_clean_up(tmp_path):
+    """外部プログラムが止められて失敗を受けた側は、一時ファイルの片付けを最後まで終える。"""
+    (tmp_path / "part").write_text("x", encoding="utf-8")
+    script = tmp_path / "child.py"
+    script.write_text('''
+import sys, time
+from pathlib import Path
+from mv_pipeline import cli, process
+from mv_pipeline.workbench import child
+def main(argv):
+    try:
+        process.capture([sys.executable, "-c", "import time; time.sleep(60)"], None, None, 60)
+    finally:
+        for _ in range(100):
+            time.sleep(.01)
+        Path(argv[1]).unlink()
+def ready(argv, **options):
+    started = launch(argv, **options)
+    print("ready", flush=True)
+    return started
+launch, process._launch, cli.main = process._launch, ready, main
+raise SystemExit(child.main())
+''', encoding="utf-8")
+    child = subprocess.Popen([sys.executable, str(script)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             env={**os.environ, "PYTHONPATH": str(Path(cli.__file__).parents[1])})
+    assert child.stdin is not None and child.stdout is not None
+    child.stdin.write(json.dumps([str(tmp_path / "part")]).encode() + b"\n")
+    child.stdin.flush()
+    assert child.stdout.readline().strip() == b"ready"
+    child.communicate(b"stop\n", timeout=30)
+    assert child.returncode == 130 and not (tmp_path / "part").exists()
 
 
 def test_stop_ends_ffmpeg_and_leaves_no_partial_output(tmp_path):

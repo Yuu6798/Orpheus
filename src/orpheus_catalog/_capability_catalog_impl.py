@@ -571,9 +571,8 @@ def _component_failure(error: Exception, missing_modules: set[str]) -> tuple[str
 def _argument(action: argparse.Action) -> dict[str, Any]:
     choices = ([_json_value(choice) for choice in action.choices]
                if action.choices is not None and not isinstance(action, argparse._SubParsersAction) else None)
-    required = bool(action.required)
-    if not action.option_strings and action.nargs not in ("?", "*", argparse.OPTIONAL, argparse.ZERO_OR_MORE):
-        required = True
+    # 位置引数は個数だけで決める。古い Python の argparse は、省ける "*" も必須と記録する
+    required = bool(action.required) if action.option_strings else action.nargs not in (argparse.OPTIONAL, argparse.ZERO_OR_MORE)
     if isinstance(action, (argparse._StoreTrueAction, argparse._StoreFalseAction, argparse.BooleanOptionalAction)):
         type_name = "bool"
     elif isinstance(action, argparse._CountAction):

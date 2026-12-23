@@ -92,6 +92,15 @@ def _actual(monkeypatch):
     return result
 
 
+@pytest.mark.parametrize("recorded", [True, False])
+def test_a_positional_that_may_be_left_out_is_not_required(recorded):
+    """argparse の required は、Python の版によって "*" でも True になる。"""
+    parser = argparse.ArgumentParser()
+    many, some = parser.add_argument("many", nargs="*"), parser.add_argument("some", nargs="+")
+    many.required = recorded
+    assert (_argument(many)["required"], _argument(some)["required"]) == (False, True)
+
+
 def test_recorded_arguments_match_the_real_parsers(monkeypatch):
     pytest.importorskip("cv2")
     pytest.importorskip("scipy")
