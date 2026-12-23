@@ -3,6 +3,7 @@ import copy
 import json
 import os
 import struct
+from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
@@ -41,6 +42,21 @@ def test_pose_dependent_walls_are_refused_unless_an_approximation_is_chosen():
         assert vrm_write_springs.check_writable(overrides, mode) is overrides
     with pytest.raises(ValueError, match="show_expanded"):
         vrm_write_springs.check_writable({"hair": {"show_expanded": 1}})
+
+
+def test_overlapping_selectors_leave_the_later_value():
+    """名前の選び方が重なるときは、後の指定が残る。詰められた値は、重ねていても断る。"""
+    def spring(name):
+        return NS(vrm_name=name, joints=[NS(stiffness=1.0, drag_force=0.5)])
+    overrides = {"sleeve": {"stiffness": .2, "drag_force": .3}, "sleeve_L": {"stiffness": .4}}
+    springs, overridden = NS(springs=[spring("sleeve_L"), spring("sleeve_R")]), {}
+    spring_overrides.apply_joint_values(springs, overrides, overridden)
+    vrm_write_springs.check_stored(springs, overrides)
+    assert [item.joints[0].stiffness for item in springs.springs] == [.4, .2]
+    assert overridden == {"sleeve_L": {"stiffness": .4, "drag_force": .3}, "sleeve_R": {"stiffness": .2, "drag_force": .3}}
+    springs.springs[0].joints[0].stiffness = .35
+    with pytest.raises(SystemExit, match="範囲の外"):
+        vrm_write_springs.check_stored(springs, overrides)
 
 
 def table():
