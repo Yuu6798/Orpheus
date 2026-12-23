@@ -20,7 +20,8 @@
   (T − 1) / fps、"frame" なら (f − frame0) / fps（見本のコマでも、踊りの時刻の表情になる）。
   入れる値が効くように、この場で（保存しない）ミュートを外し、範囲を広げ、ピン（形状キーを 1 つだけ見せる設定）を切り、形状キーの
   アニメーションとドライバーを外す（render.face_sheet と同じ手当て。報告の key_changes）。絶対の形状キーと基準のキーは止める。
-- 空（world: [R, G, B] 線形。省くと .blend の空）、にじみ（bloom: Glare の Bloom を合成で。省くと切る）。
+- 空（world: [R, G, B] 線形。省くと .blend の空。world_light が偽なら、カメラにだけ見せて物を照らさない。書かなければ、影を読む塗り
+  （look.lit の painted・skin）の材質があるときだけ偽）、にじみ（bloom: Glare の Bloom を合成で。省くと切る）。
 - 光と影のつなぎ分け（links。Blender の Light Linking）: 項目ごとに、光（lights）が照らす物だけ（receivers）か照らさない物（exclude）と、
   影を落とす物だけ（blockers）を決める。"character" は踊り手（.blend にもとからある、描画に出るメッシュ。フックの build の前に数える）。
   フックの build の後で入れる（フックが作った光と物体も指せる）。幕だけを照らし、踊り手だけが影を落とす光など。
@@ -65,7 +66,7 @@ DEFAULTS: dict = {
     # 露出（色の変換の Exposure。省くと 0 に決める）と霧（volumetric。書いた鍵だけ入れ、省いた鍵は .blend の値のまま）
     "exposure": None,
     "volumetric": {"tile_size": None, "samples": None, "start": None, "end": None, "shadows": None, "shadow_samples": None},
-    "cuts": [], "lights": {}, "ambient": None, "world": None, "bloom": None, "expressions": None, "only": None, "links": [],
+    "cuts": [], "lights": {}, "ambient": None, "world": None, "world_light": None, "bloom": None, "expressions": None, "only": None, "links": [],
     "engine": "eevee", "cycles": None, "output": None,
 }
 HOOK_FUNCTIONS = ("build", "frame")                      # フックの台本にあれば呼ぶ関数
@@ -78,6 +79,7 @@ VOLUMETRIC = {"tile_size": "volumetric_tile_size", "samples": "volumetric_sample
               "end": "volumetric_end", "shadows": "use_volumetric_shadows", "shadow_samples": "volumetric_shadow_samples"}   # 設定の鍵 → EEVEE の属性
 SHADOW_FULL = re.compile(r"Shadow buffer full[^\n]*?\((\d+)\s*/\s*(\d+)\)")
 LIT_MARK, LIT_SCALE, LIT_AMBIENT = "model3d_lit", "model3d_lit_ambient_scale", "model3d_lit_ambient"   # look.lit の印
+LOOK_MARK, SHADOW_LOOKS = "model3d_lit_look", ("painted", "skin")   # look.lit の印と、影がどこに落ちるかを光の明るさから読む塗り
 RENDER_FIXED = {"use_sequencer": False, "use_border": False, "pixel_aspect_x": 1.0, "pixel_aspect_y": 1.0, "use_multiview": False,
                 "film_transparent": False}
 VIEW_FIXED = {"look": "None", "exposure": 0.0, "gamma": 1.0, "use_curve_mapping": False}
@@ -241,6 +243,26 @@ def links_problem(links):
                     return f"{where}: 光 {light} の {role} は links[{seen[role][light]}] にも書いてあります（1 つの項目にだけ書く）"
                 seen[role][light] = n
     return None
+
+
+def world_lights_things(bpy, wanted):
+    """空が物を照らすか。書かれていなければ、影を読む塗りの材質があるときだけ照らさない（明るい空は、影の所まで明るくして影を消す）。"""
+    return wanted if wanted is not None else not any(m.get(LOOK_MARK) in SHADOW_LOOKS for m in bpy.data.materials)
+
+
+def camera_only_world(world):
+    """空をカメラにだけ見せる（物は照らさない）。空のノードはそのまま残し、出力の手前で、カメラの視線でない分を黒い空に差し替える。"""
+    if world is None:                                    # 空の無い .blend は、もとから黒い
+        return
+    tree = world.node_tree
+    for out in [node for node in tree.nodes if node.type == "OUTPUT_WORLD" and node.inputs["Surface"].links]:
+        sky = out.inputs["Surface"].links[0].from_socket
+        ray, dark, mix = (tree.nodes.new(kind) for kind in ("ShaderNodeLightPath", "ShaderNodeBackground", "ShaderNodeMixShader"))
+        dark.inputs["Color"].default_value = (0, 0, 0, 1)
+        tree.links.new(ray.outputs["Is Camera Ray"], mix.inputs[0])
+        tree.links.new(dark.outputs[0], mix.inputs[1])
+        tree.links.new(sky, mix.inputs[2])
+        tree.links.new(mix.outputs[0], out.inputs["Surface"])
 
 
 def apply_links(bpy, links, character):
@@ -472,6 +494,7 @@ def main(argv=None):
         world.use_nodes = True
         world.node_tree.nodes["Background"].inputs[0].default_value = (*settings["world"], 1)
         sc.world = world
+    world_light = world_lights_things(bpy, settings["world_light"])
     lit = [(m.node_tree.nodes[LIT_AMBIENT], float(m[LIT_SCALE])) for m in bpy.data.materials
            if m.get(LIT_MARK) is not None and m.node_tree is not None and LIT_AMBIENT in m.node_tree.nodes]
     if settings["ambient"] is not None and not lit:
@@ -490,6 +513,7 @@ def main(argv=None):
         hooks = load_hooks(a.hooks)
         if hasattr(hooks, "build"):
             hooks.build(ctx)
+    camera_only_world(None if world_light else sc.world)     # フックが作った空にも効くように、build の後で
     lights = {}                                          # 光の物体は、フックが作ってもよい（build の後で確かめる）
     for name in settings["lights"]:
         ob = bpy.data.objects.get(name)
@@ -656,7 +680,7 @@ def main(argv=None):
                         for name in ("shadow_pool_size", "shadow_resolution_scale", *VOLUMETRIC.values())},
               "view": {"view_transform": sc.view_settings.view_transform, "look": sc.view_settings.look,
                        "exposure": round(float(sc.view_settings.exposure), 6)},
-              "lights": sorted(settings["lights"]), "lit_materials": len(lit), "links": links,
+              "lights": sorted(settings["lights"]), "lit_materials": len(lit), "links": links, "world_light": world_light,
               "character": [o.name for o in character],
               "hooks": ({"path": os.path.abspath(a.hooks), "sha256": hooks_sha,
                          "config": {"path": os.path.abspath(a.hook_config), "sha256": config_sha} if a.hook_config else None}

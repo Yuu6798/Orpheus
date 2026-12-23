@@ -38,6 +38,7 @@
 - `lights`: 光の物体の名前 → `{"energy": 値の名前, "base": W, "color": 値の名前}`。強さは `base` × 値（シーンの単位で直す）、色は値の 3 つの並び。
 - `ambient`: 値の名前。`look.lit` の塗りの材質ごとに、値 × 材質の印 `model3d_lit_ambient_scale` を、まわりの明るさの RGB ノードに入れる。
 - `world`: 空の色（線形の RGB。省くと .blend の空）。
+- `world_light`: 空が物を照らすか。`false` なら、空はカメラにだけ見える（背景の色になるだけ）。省くと、影を読む塗り（[`look.lit` の `painted`・`skin`](stage.md#塗った絵をそのまま見せる塗りlooklit-の-paintedskinmatcap)）の材質があるときだけ `false`。空の明るさまで光として読み、明るい背景では影が消えるため。使った値は、報告の `world_light`。
 - `bloom`: Glare の Bloom を合成で（`quality`・`threshold`・`smoothness`・`clamp`・`maximum`・`strength`・`size`。省いた値は Blender の既定。`bloom` を省くと合成を切る）。
 - 値はどれも、描く直前にコマごとに入れる（キーにしないので、ぶれの間は止まっている。3 作目の台本と同じ）。
 

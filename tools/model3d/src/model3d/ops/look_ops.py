@@ -237,10 +237,13 @@ def toon_look(inputs, parameters, outputs, context):
 
 LIT_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "lit_look.py"
 LIT_PARAMETERS = {"blender", "meshes", "soft", "texture", "lit", "soft_lit", "extra", "floor", "ambient", "rim", "color_attribute",
-                  "unlit", "timeout"}
+                  "unlit", "painted", "matcap", "skin", "shadow_lights", "timeout"}
 LIT_SHADE_KEYS = {"band", "gain", "ambient"}
 EXTRA_KEYS = {"from", "to"}
 RIM_KEYS = {"left", "right", "edge", "gain", "amount", "materials", "side", "down", "blend"}
+PAINTED_KEYS = {"shade", "band", "shadow_only"}
+SKIN_KEYS = {"light", "depth", "red", "sheen", "edge"}
+SHADOW_LIGHT_KEYS = {"from", "receivers", "blockers", "angle_deg", "resolution_m", "filter_px"}
 
 
 def _pair(value, key, increasing=True):
@@ -288,9 +291,69 @@ def _rim_settings(parameters):
     return out
 
 
+def _entries(parameters, key, allowed, required, shape):
+    """名前 → 辞書の設定。(名前, その辞書, 文に書く場所の名前) を順に返す。"""
+    value = parameters[key]
+    if not isinstance(value, dict) or not value or not all(isinstance(n, str) and n for n in value):
+        raise ToolError(f"{key} は {shape}（1 つ以上）にしてください: {value!r}")
+    for name, spec in value.items():
+        where = f"{key}.{name}"
+        section = _section({where: spec}, where, allowed)
+        missing = sorted(required - set(section))
+        if missing:
+            raise ToolError(f"{where} には {', '.join(missing)} が要ります")
+        yield name, section, where
+
+
+def _light_name(value, where):
+    if not isinstance(value, str) or not value:
+        raise ToolError(f"{where} は光の物体の名前にしてください: {value!r}")
+    return value
+
+
+def _painted_settings(parameters):
+    """塗った絵をそのまま見せる塗り（painted・matcap・skin）と、その影のための光（shadow_lights）の設定。書いたものだけを返す。"""
+    out: dict = {}
+    if "painted" in parameters:
+        out["painted"] = {}
+        for name, spec, where in _entries(parameters, "painted", PAINTED_KEYS, {"shade"}, "{元の材質の名前: {shade, band, shadow_only}}"):
+            entry = {"shade": _vector(spec["shade"], f"{where}.shade", lower=0, upper=1)}
+            if "band" in spec:
+                entry["band"] = _pair(spec["band"], f"{where}.band")
+            if "shadow_only" in spec:
+                entry["shadow_only"] = _light_name(spec["shadow_only"], f"{where}.shadow_only")
+            out["painted"][name] = entry
+    if "skin" in parameters:
+        out["skin"] = {}
+        for name, spec, where in _entries(parameters, "skin", SKIN_KEYS, {"light"}, "{元の材質の名前: {light, depth, red, sheen, edge}}"):
+            out["skin"][name] = {"light": _light_name(spec["light"], f"{where}.light"),
+                                 **{key: float(number(spec, key, minimum=0)) for key in spec if key != "light"}}
+    if "matcap" in parameters:
+        out["matcap"] = _names(parameters["matcap"], "matcap", allow_none=False)
+        if not out["matcap"]:
+            raise ToolError("matcap は元の材質の名前の並び（1 つ以上）にしてください")
+    if "shadow_lights" in parameters:
+        out["shadow_lights"] = {}
+        for name, spec, where in _entries(parameters, "shadow_lights", SHADOW_LIGHT_KEYS, {"from", "receivers"},
+                                          "{光の名前: {from, receivers, blockers, …}}"):
+            entry = {"from": _vector(spec["from"], f"{where}.from", size=2)}
+            if abs(entry["from"][1]) > 90:
+                raise ToolError(f"{where}.from の 2 つ目（見上げる角度）は -90〜90 度にしてください: {spec['from']!r}")
+            for key in ("receivers", "blockers"):
+                if key in spec:
+                    entry[key] = _names(spec[key], f"{where}.{key}", allow_none=False)
+                    if not entry[key]:
+                        raise ToolError(f"{where}.{key} はメッシュの名前の並び（1 つ以上）にしてください")
+            for key in ("angle_deg", "resolution_m", "filter_px"):
+                if key in spec:
+                    entry[key] = float(number(spec, key, minimum=0, exclusive=key == "resolution_m"))
+            out["shadow_lights"][name] = entry
+    return out
+
+
 def _lit_settings(parameters):
     """look.lit の設定を確かめる。省いたものは書かない（Blender の側の既定で埋める）。"""
-    out = {"meshes": _names(parameters.get("meshes"), "meshes")}
+    out: dict = {"meshes": _names(parameters.get("meshes"), "meshes")}
     if out["meshes"] is not None and not out["meshes"]:
         raise ToolError("meshes は塗りを替えるメッシュの名前（1 つ以上）にしてください")
     if "soft" in parameters:
@@ -342,6 +405,14 @@ def _lit_settings(parameters):
         both = sorted(set(out["unlit"]) & set(out.get("rim", {}).get("materials", {})))
         if both:
             raise ToolError(f"unlit の材質には縁の光を足しません（rim.materials から外してください）: {both}")
+    out.update(_painted_settings(parameters))
+    chosen = {}                                          # 塗り方は、材質ごとに 1 つ
+    for key, names in (("soft", out.get("soft", [])), ("unlit", out.get("unlit", {})), ("rim.materials", out.get("rim", {}).get("materials", {})),
+                       ("painted", out.get("painted", {})), ("matcap", out.get("matcap", [])), ("skin", out.get("skin", {}))):
+        for name in names:
+            if name in chosen and key in ("painted", "matcap", "skin"):
+                raise ToolError(f"材質 {name} を {chosen[name]} と {key} の両方に入れています（塗り方が別なので、どちらか 1 つにしてください）")
+            chosen[name] = key
     return out
 
 
@@ -354,7 +425,10 @@ def _lit_settings(parameters):
                   "model3d_lit_ambient に、描く工程（render.show）がコマごとに入れる。rim を書くと縁の光（面が横を向く所に、カメラから見て"
                   "左と右で色を分けた光。真下を向く縁は弱める。材質ごとの割合）を足す。縁の光の色と強さは、全部の材質が見る 1 つの"
                   "ノードグループ model3d_lit_rim にあり、コマごとに書き換えられる。color_attribute の材質は、絵の色を色の属性（頂点の色）"
-                  "から読む。unlit の材質は、光を受けずに絵の色 × 倍率の決まった明るさで出す（縁の光も足さない）。"
+                  "から読む。unlit の材質は、光を受けずに絵の色 × 倍率の決まった明るさで出す（縁の光も足さない）。painted の材質は、"
+                  "陰影まで描いた絵をそのまま見せ、影の所だけを影の色で暗くする（光の色は乗らない。shadow_only なら落ちてくる影だけ）。"
+                  "matcap の材質は、絵をカメラから見た面の向きで引く。skin の材質は、肌の柔らかい陰（ゆるく回り込む陰・境の赤み・照り）で"
+                  "見せる。shadow_lights で、その影のための光を部品の組ごとに置く。"
                   "Blender は外部の実行ファイルなので再利用しない（毎回実行）")
 def lit_look(inputs, parameters, outputs, context):
     from ..blender_adapter import launcher
@@ -388,4 +462,7 @@ def lit_look(inputs, parameters, outputs, context):
         observation["unlit_materials"] = sum(1 for m in materials if m.get("unlit") is not None)
     if any(m.get("color") == "attribute" for m in materials):
         observation["attribute_materials"] = sum(1 for m in materials if m.get("color") == "attribute")
+    if any("look" in m for m in materials):
+        observation["looks"] = {kind: sum(1 for m in materials if m.get("look") == kind) for kind in ("painted", "matcap", "skin")}
+        observation["other_lights"] = report.get("other_lights")
     return StepResult(observations=[observation])

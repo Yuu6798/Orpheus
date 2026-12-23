@@ -22,6 +22,8 @@ settings.json（look.lit が書く。DEFAULTS に重ねる）:
   （省くと、どの材質も今までどおり）。その材質を使うメッシュに、その名前の色の属性が無ければ止める
 - unlit: 元の材質の名前 → 倍率。その材質は光を受けずに、絵の色 × 倍率の決まった明るさで出す（舞台の光が届かない体の中の部品など。
   まわりの明るさも縁の光も足さない）。soft・rim.materials と同じ材質には書けない
+- painted・matcap・skin・shadow_lights: 陰影まで描いた絵をそのまま見せる塗りと、その影のための光（省くと使わない）。作りと値の意味は
+  painted_look.py の説明。soft・unlit・rim.materials と同じ材質には書けない
 塗り（リポジトリ外の試作 3 作目の VRM のダンスの演出版と同じ組み方）:
 - 絵の色 ×（まわりの明るさ ＋ 光の当たり具合を 2 段に分けたもの × 光の色あい）を Emission で出す。
 - 光の当たり具合: 白い Diffuse BSDF を Shader to RGB で読み（舞台の光の向き・色・影を受ける。EEVEE でだけ働く）、RGB のいちばん
@@ -49,9 +51,10 @@ import os
 import sys
 
 try:   # パッケージとして読むとき（テスト）
-    from . import toon_look
+    from . import painted_look, toon_look
 except ImportError:   # Blender が台本として動かすとき
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import painted_look
     import toon_look
 
 DEFAULTS = {
@@ -278,6 +281,21 @@ def unlit_material(bpy, material, source, factor):
     return skin
 
 
+def painted_material(bpy, material, source, kind, spec):
+    """陰影まで描いた絵をそのまま見せる塗り（painted_look）の材質。kind は painted（spec は影の色・境・光）・skin（光と倍率）・matcap。"""
+    skin = new_material(bpy, material.name + ".lit")
+    skin.use_backface_culling = material.use_backface_culling
+    tree = skin.node_tree
+    tree.nodes.clear()
+    if kind == "matcap":
+        painted_look.matcap(tree, source, material.name)
+    else:
+        {"painted": painted_look.painted, "skin": painted_look.soft_skin}[kind](bpy, tree, source, spec, source_color)
+    skin[MARK] = material.name
+    skin[painted_look.LOOK_MARK] = kind
+    return skin
+
+
 def lit_material(bpy, material, source, soft, s, rim_group=None, rim_amount=0.0):
     """光を受ける塗りの材質（試作の stage_skin と同じ組み方・同じ値）。rim_group（縁の光のノードグループ）と rim_amount（割合）が
     あれば、縁の光を足す（割合 0 なら足さない）。戻り: 新しい材質。"""
@@ -398,6 +416,7 @@ def main(argv=None):
     if bare and settings["meshes"] is not None:          # 名指ししたメッシュに材質が無ければ、塗れないので止める
         raise SystemExit(f"meshes の {bare} に材質がありません（塗りを替えられません）")
     attributes, unlit = settings.get("color_attribute") or {}, settings.get("unlit") or {}
+    kinds, specs = painted_look.kinds(settings), {**(settings.get("painted") or {}), **(settings.get("skin") or {})}
     sources = {}                                         # 元の材質の名前 → 絵の色の出どころ
     for name in meshes:
         for slot in bpy.data.objects[name].material_slots:
@@ -421,13 +440,14 @@ def main(argv=None):
     unknown = sorted(set(settings["soft"]) - set(sources))
     if unknown:
         raise SystemExit(f"soft の材質が、塗りを替えるメッシュにありません: {unknown}（あるのは {sorted(sources)}）")
-    for key, names in (("color_attribute", attributes), ("unlit", unlit)):
+    for key, names in (("color_attribute", attributes), ("unlit", unlit), ("painted・matcap・skin", kinds)):
         unknown = sorted(set(names) - set(sources))
         if unknown:
             raise SystemExit(f"{key} の材質が、塗りを替えるメッシュにありません: {unknown}（あるのは {sorted(sources)}）")
     both = sorted(set(unlit) & set(settings["soft"]))
     if both:
         raise SystemExit(f"unlit の材質は soft にできません（光を受けないので段が無い）: {both}")
+    lights = painted_look.place_lights(bpy, settings.get("shadow_lights") or {})
     rim = rim_settings(settings)
     if rim is not None:
         unknown = sorted(set(rim["materials"]) - set(sources))
@@ -444,6 +464,10 @@ def main(argv=None):
             if m.name in unlit:
                 amounts[m.name] = 0.0
                 made[m.name] = unlit_material(bpy, m, sources[m.name], unlit[m.name])
+                return made[m.name]
+            if m.name in kinds:
+                amounts[m.name] = 0.0
+                made[m.name] = painted_material(bpy, m, sources[m.name], kinds[m.name], specs.get(m.name))
                 return made[m.name]
             amounts[m.name] = float(rim["materials"].get(m.name, rim["amount"])) if rim is not None else 0.0
             made[m.name] = lit_material(bpy, m, sources[m.name], m.name in settings["soft"], settings, rim_group, amounts[m.name])
@@ -462,6 +486,8 @@ def main(argv=None):
             entry["attribute"] = value
         if unlit:
             entry["unlit"] = unlit.get(source)
+        if kinds:
+            entry["look"] = kinds.get(source, "unlit" if source in unlit else "lit")
         if rim is not None:
             entry["rim"] = amounts[source]
         materials.append(entry)
@@ -469,6 +495,11 @@ def main(argv=None):
               "materials": materials, "slots": slots, "object_slots": moved, "without_material": bare, "settings": settings}
     if rim is not None:
         report["rim"] = {"group": rim_group.name, "materials": sum(1 for a in amounts.values() if a > 0)}
+    if lights:
+        report["shadow_lights"] = lights
+    if kinds:                                            # 影を読む塗りのメッシュに、影のための光のほかに当たる光
+        shaded = sorted({s["object"] for s in slots if kinds.get(s["source"]) in ("painted", "skin")})
+        report["other_lights"] = painted_look.other_lights(bpy, shaded) if shaded else []
     with open(a.report, "w", encoding="utf-8") as stream:
         json.dump(report, stream, ensure_ascii=False, indent=1)
     print(json.dumps({"meshes": len(meshes), "materials": len(materials), "soft": sum(1 for m in materials if m["soft"])}))

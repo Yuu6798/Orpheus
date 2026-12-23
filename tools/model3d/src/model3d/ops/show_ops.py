@@ -46,7 +46,7 @@ def plan_lights(inputs, parameters, outputs, context):
 
 SHOW_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "show_render.py"
 SHOW_PARAMETERS = {"blender", "timeout", "resolution", "samples", "raytracing", "shadows", "view_transform", "camera", "motion_blur",
-                   "cuts", "lights", "ambient", "world", "bloom", "expressions", "only", "links", "shadow", "exposure", "volumetric", "frames_dir"} | output_settings.KEYS
+                   "cuts", "lights", "ambient", "world", "world_light", "bloom", "expressions", "only", "links", "shadow", "exposure", "volumetric", "frames_dir"} | output_settings.KEYS
 CAMERA_KEYS = {"sensor_height", "clip"}
 SHADOW_KEYS = {"pool_size", "resolution_scale", "overflow"}
 OVERFLOW = ("fail", "warn")
@@ -90,7 +90,7 @@ def _show_settings(parameters, recipe_dir=None):
         s["resolution"] = res
     if "samples" in parameters:
         s["samples"] = number(parameters, "samples", minimum=1, integer=True)
-    for key in ("raytracing", "shadows"):
+    for key in ("raytracing", "shadows", "world_light"):
         if key in parameters:
             s[key] = _flag(parameters[key], key)
     if "view_transform" in parameters:

@@ -145,7 +145,7 @@ def test_the_operation_passes_the_inputs_and_lists_the_frames(tmp_path):
     atomic_json(tmp_path / "lights.json", _track())
     (tmp_path / "stage.py").write_text("def build(ctx):\n    pass\n", encoding="utf-8")
     params = {"blender": str(stand_in_executable(tmp_path, "blender", STAND_IN)), "samples": 8, "motion_blur": {"shutter": 0.4, "off": [2]},
-              "cuts": [3], "lights": {"stage_key": {"energy": "key", "base": 1500}}, "ambient": "amb", "only": [1, 3]}
+              "cuts": [3], "lights": {"stage_key": {"energy": "key", "base": 1500}}, "ambient": "amb", "only": [1, 3], "world_light": False}
     atomic_json(tmp_path / "recipe.json", {"schema_version": "model3d-recipe/0.1", "name": "show",
                                            "inputs": {"blend": {"path": "show.blend"}, "cameras": {"path": "cameras.json"},
                                                       "lights": {"path": "lights.json"}, "hooks": {"path": "stage.py"}},
@@ -161,6 +161,7 @@ def test_the_operation_passes_the_inputs_and_lists_the_frames(tmp_path):
     assert Path(args[args.index("--lights") + 1]).name == "lights.json" and Path(args[args.index("--hooks") + 1]).name == "stage.py"
     assert Path(args[args.index("--frames-dir") + 1]).name == "frames"                       # いつも工程のフォルダの frames
     assert report["settings"]["lights"] == {"stage_key": {"energy": "key", "base": 1500.0}} and report["settings"]["cuts"] == [3]
+    assert report["settings"]["world_light"] is False and show_render.merged({})["world_light"] is None     # 書かなければ、材質を見て決める
     frames = contracts.load("frames", step["artifacts"]["frames"])
     assert [fr["T"] for fr in frames["frames"]] == [1, 3] and frames["missing"] == []
     observation = step["observations"][0]
@@ -187,6 +188,23 @@ def call(tmp_path, parameters, inputs=None, outputs=None, overflow=False):
                                        declared, Context(tmp_path))
 
 
+def test_a_world_that_lights_nothing_is_still_seen_by_the_camera():
+    from lit_nodes_stand_in import Tree
+    tree = Tree()
+    sky, out = tree.nodes.new("ShaderNodeBackground"), tree.nodes.new("ShaderNodeOutputWorld")
+    tree.links.new(sky.outputs["Background"], out.inputs["Surface"])
+    show_render.camera_only_world(M(node_tree=tree))
+    mix = out.inputs["Surface"].links[0].from_node
+    factor, unseen, seen = (mix.inputs[i].links[0] for i in range(3))
+    assert factor.from_socket.name == "Is Camera Ray" and seen.from_node is sky and mix.bl_idname == "ShaderNodeMixShader"
+    assert unseen.from_node.bl_idname == "ShaderNodeBackground" and unseen.from_node.inputs["Color"].default_value == (0, 0, 0, 1)
+    count = len(tree.nodes)
+    tree.links.remove(out.inputs["Surface"].links.pop())
+    show_render.camera_only_world(M(node_tree=tree))                     # 何もつながっていない空は、もとから黒い
+    show_render.camera_only_world(None)
+    assert len(tree.nodes) == count
+
+
 @pytest.mark.parametrize("parameters, message", [
     ({"wobble": 1}, "知らないパラメーター"), ({"resolution": [1080]}, "resolution"), ({"samples": 0}, "samples"),
     ({"raytracing": "yes"}, "raytracing"), ({"view_transform": ""}, "view_transform"),
@@ -195,7 +213,7 @@ def call(tmp_path, parameters, inputs=None, outputs=None, overflow=False):
     ({"cuts": [1]}, "cuts"), ({"cuts": [3, 3]}, "cuts"),
     ({"lights": {"stage_key": {}}}, "lights.stage_key"), ({"lights": {"stage_key": {"energy": 3}}}, "lights.stage_key.energy"),
     ({"lights": {"stage_key": {"energy": "key", "base": -1}}}, "base"), ({"lights": {"stage_key": {"energy": "key", "glow": 1}}}, "知らない鍵"),
-    ({"ambient": 3}, "ambient"), ({"world": [0, 0]}, "world"), ({"world": [0, -1, 0]}, "world"),
+    ({"ambient": 3}, "ambient"), ({"world": [0, 0]}, "world"), ({"world": [0, -1, 0]}, "world"), ({"world_light": 1}, "world_light"),
     ({"bloom": {"quality": "Ultra"}}, "bloom.quality"), ({"bloom": {"size": 2}}, "bloom.size"), ({"bloom": {"glow": 1}}, "知らない鍵"),
     ({"expressions": {"objects": ["Head"]}}, "expressions"), ({"expressions": {"objects": ["Head"], "values": {"blink": [[1.0, 0.5], [0.5, 0.0]]}}}, "小さい順"),
     ({"only": [0]}, "only"),

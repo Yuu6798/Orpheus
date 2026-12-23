@@ -114,6 +114,19 @@ RIM = obj(
     },
     ("left", "right", "edge"),
 )
+PAINTED = obj({"shade": COLORS, "band": POINT, "shadow_only": NAME}, ("shade",))
+SKIN = obj({"light": NAME, "depth": NONNEGATIVE, "red": NONNEGATIVE, "sheen": NONNEGATIVE, "edge": NONNEGATIVE}, ("light",))
+SHADOW_LIGHT = obj(
+    {
+        "from": {**POINT, "description": "光の来る向き [横, 高さ]（度）。横は 0 が正面、正でキャラの左。"},
+        "receivers": NAMES,
+        "blockers": NAMES,
+        "angle_deg": NONNEGATIVE,
+        "resolution_m": POSITIVE,
+        "filter_px": NONNEGATIVE,
+    },
+    ("from", "receivers"),
+)
 LIT = obj(
     {
         **BLENDER,
@@ -128,6 +141,10 @@ LIT = obj(
         "rim": RIM,
         "color_attribute": _mapping(NAME, 1),
         "unlit": _mapping(NONNEGATIVE, 1),
+        "painted": _mapping(PAINTED, 1),
+        "matcap": NAMES,
+        "skin": _mapping(SKIN, 1),
+        "shadow_lights": _mapping(SHADOW_LIGHT, 1),
     }
 )
 
@@ -220,6 +237,7 @@ SHOW = obj(
         "lights": _mapping(LIGHT),
         "ambient": nullable(NAME),
         "world": nullable(LIGHT_COLOR),
+        "world_light": FLAG,
         "bloom": nullable(BLOOM),
         "exposure": nullable({**NUMBER, "minimum": -32, "maximum": 32}),
         "expressions": nullable(EXPRESSIONS),

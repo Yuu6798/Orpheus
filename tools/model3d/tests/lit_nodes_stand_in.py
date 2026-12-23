@@ -2,12 +2,15 @@
 ノードの型ごとに、Blender 5.2 のソケットの名前と identifier を、同じ並びで持つ（SOCKETS）。知らない名前・範囲の外の番号で引くと
 止まる（つづりの間違いを CI で見つける）。同じ名前のソケットが型ごとにあるノード（Mix・Map Range）は、名前で引くと最初の型
 （Float）のソケットが返る（Blender と同じ。identifier で引かないと、別の型のソケットにつないだことが分かる）。
-ノードグループの出力（ShaderNodeGroup）とグループの出力ノード（NodeGroupOutput）のソケットは、グループの interface から作る。
-限界: ソケットの名前は look.lit が使う型だけを、Blender 5.2.4 で見た並びで書き写したもの。使っていないソケット（Weight など）や、
+ノードグループの口（ShaderNodeGroup）と、グループの入口・出口のノード（NodeGroupInput・NodeGroupOutput）のソケットは、グループの
+interface から作る。計算のノードは、入口の値を渡すと数で解ける（solve）。
+限界: ソケットの名前は look.lit（と、render.show の空）が使う型だけを、Blender 5.2.4 で見た並びで書き写したもの。使っていないソケット（Weight など）や、
 ほかの型は入れていない（知らない型を作ると止まる）。"""
 import hashlib
 import json
 from types import SimpleNamespace
+
+import numpy as np
 
 
 def _same(*names):
@@ -40,12 +43,33 @@ SOCKETS = {   # 型 → (入力の (名前, identifier) の並び, 出力の並�
                                         "Pointiness", "Random Per Island")),
     "ShaderNodeVectorTransform": (_same("Vector"), _same("Vector")),
     "ShaderNodeSeparateXYZ": (_same("Vector"), _same("X", "Y", "Z")),
+    "ShaderNodeCombineXYZ": (_same("X", "Y", "Z"), _same("Vector")),
     "ShaderNodeBsdfPrincipled": (_same("Base Color"), _same("BSDF")),
     "ShaderNodeGroup": ([], []),                                  # 出力は node_tree を入れたときに、グループの interface から
     "NodeGroupOutput": ([], []),                                  # 入力は、グループの interface から
+    "NodeGroupInput": ([], []),                                   # 出力は、グループの interface から
+    "ShaderNodeAttribute": ([], [("Color", "Color"), ("Vector", "Vector"), ("Factor", "Fac"), ("Alpha", "Alpha")]),
+    "ShaderNodeBsdfTransparent": (_same("Color", "Weight"), _same("BSDF")),
+    "ShaderNodeMixShader": ([("Factor", "Fac"), ("Shader", "Shader"), ("Shader", "Shader_001")], _same("Shader")),
+    # 空（render.show の world_light）
+    "ShaderNodeOutputWorld": (_same("Surface", "Volume"), []),
+    "ShaderNodeBackground": (_same("Color", "Strength", "Weight"), _same("Background")),
+    "ShaderNodeLightPath": ([], _same("Is Camera Ray", "Is Shadow Ray", "Is Diffuse Ray", "Is Glossy Ray")),
+    # ジオメトリノード（look.lit の over）。型を選ぶ物は、over_look.py が選ぶ型のソケット
+    "GeometryNodeInputActiveCamera": ([], _same("Active Camera")),
+    "GeometryNodeCameraInfo": (_same("Camera"), _same("Projection Matrix", "Focal Length", "Sensor", "Shift", "Clip Start", "Clip End",
+                                                      "Focus Distance", "Is Orthographic", "Orthographic Scale")),
+    "GeometryNodeObjectInfo": (_same("Object", "As Instance"), _same("Transform", "Location", "Rotation", "Scale", "Geometry")),
+    "GeometryNodeInputPosition": ([], _same("Position")),
+    "GeometryNodeInputNamedAttribute": (_same("Name"), _same("Attribute", "Exists")),
+    "GeometryNodeStoreNamedAttribute": (_same("Geometry", "Selection", "Name", "Value"), _same("Geometry")),
+    "GeometryNodeSetPosition": (_same("Geometry", "Selection", "Position", "Offset"), _same("Geometry")),
+    "GeometryNodeSwitch": (_same("Switch", "False", "True"), _same("Output")),
+    "FunctionNodeRotateVector": (_same("Vector", "Rotation"), _same("Vector")),
 }
 TYPES = {"ShaderNodeEmission": "EMISSION", "ShaderNodeTexImage": "TEX_IMAGE", "ShaderNodeRGB": "RGB",
-         "ShaderNodeBsdfPrincipled": "BSDF_PRINCIPLED", "ShaderNodeVertexColor": "VERTEX_COLOR", "ShaderNodeGroup": "GROUP"}
+         "ShaderNodeBsdfPrincipled": "BSDF_PRINCIPLED", "ShaderNodeVertexColor": "VERTEX_COLOR", "ShaderNodeGroup": "GROUP",
+         "ShaderNodeOutputWorld": "OUTPUT_WORLD"}
 SETTINGS = ("operation", "interpolation_type", "data_type", "vector_type", "convert_from", "convert_to", "layer_name",
             "interpolation", "image", "node_tree")
 
@@ -55,6 +79,15 @@ class Socket:
         self.node, self.name, self.identifier = node, name, identifier or name
         self.default_value = None
         self.links = []
+        self.driver = None
+
+    def driver_add(self, path):
+        """値を動かすドライバー（種類と、変数の指す物体・道だけを控える）。"""
+        if path != "default_value":
+            raise KeyError(f"代役が知らないドライバーの道です: {path}")
+        variables = Blocks(lambda name: SimpleNamespace(name=name, type="SINGLE_PROP", targets=[SimpleNamespace(id=None, data_path="")]))
+        self.driver = SimpleNamespace(type="SCRIPTED", expression="", variables=variables)
+        return SimpleNamespace(driver=self.driver)
 
 
 class Sockets:
@@ -65,10 +98,11 @@ class Sockets:
         self._list = [Socket(node, name, ident) for name, ident in preset]
 
     def _all(self):
-        if self.node.bl_idname == "NodeGroupOutput" and self.side == "inputs" and self.node.tree is not None:
+        wanted = {("NodeGroupOutput", "inputs"): "OUTPUT", ("NodeGroupInput", "outputs"): "INPUT"}.get((self.node.bl_idname, self.side))
+        if wanted is not None and self.node.tree is not None:
             known = {s.identifier for s in self._list}
-            for name, _, _ in self.node.tree.interface.sockets:
-                if name not in known:
+            for name, in_out, _ in self.node.tree.interface.sockets:
+                if name not in known and in_out == wanted:
                     self._list.append(Socket(self.node, name))
         return self._list
 
@@ -99,9 +133,10 @@ class Node:
         return self._node_tree
 
     @node_tree.setter
-    def node_tree(self, group):                                   # グループのノード: 出力はグループの interface の OUTPUT
+    def node_tree(self, group):                                   # グループのノード: 口はグループの interface から
         self._node_tree = group
-        self.outputs = Sockets(self, [(name, name) for name, side, _ in group.interface.sockets if side == "OUTPUT"], "outputs")
+        self.inputs, self.outputs = (Sockets(self, _same(*(name for name, in_out, _ in group.interface.sockets if in_out == wanted)), side)
+                                     for side, wanted in (("inputs", "INPUT"), ("outputs", "OUTPUT")))
 
 
 class Nodes(list):
@@ -175,7 +210,7 @@ class Blocks(list):
         super().__init__()
         self.make = make
 
-    def new(self, name, *kind):
+    def new(self, name="", *kind):
         item = self.make(name)
         self.append(item)
         return item
@@ -227,3 +262,42 @@ def feeding(tree, node, socket):
             if link.to_node is node and getattr(link.to_socket, key) == socket:
                 return link.from_node, link.from_socket
     return None
+
+
+def _smoothstep(a):
+    t = min(max((a[0] - a[1]) / (a[2] - a[1]), 0), 1)
+    return t * t * (3 - 2 * t)
+
+
+OPERATIONS: dict = {"ADD": lambda x, y: x + y, "SUBTRACT": lambda x, y: x - y, "MULTIPLY": lambda x, y: x * y, "DIVIDE": lambda x, y: x / y,
+              "MAXIMUM": lambda x, y: max(x, y), "MINIMUM": lambda x, y: min(x, y), "ABSOLUTE": abs, "EXPONENT": np.exp, "POWER": lambda x, y: x ** y, "SCALE": lambda x, y: x * y,
+              "DOT_PRODUCT": lambda x, y: x @ y, "CROSS_PRODUCT": np.cross, "NORMALIZE": lambda x: x / np.linalg.norm(x)}
+
+
+def solve(socket, given, memo=None):
+    """出力ソケットの値を、入口の値から数で解く。given は (ノードの型, 出力の名前) → 値か、ノードを受け取って値を返す関数。
+    向きを回すノードの Rotation は、3 × 3 の行列で渡す。"""
+    memo = {} if memo is None else memo
+    node = socket.node
+    if (node.bl_idname, socket.name) in given:
+        value = given[node.bl_idname, socket.name]
+        return value(node) if callable(value) else value
+    key = (id(node), socket.name)
+    if key not in memo:
+        a = [solve(s.links[0].from_socket, given, memo) if s.links else np.asarray(s.default_value, float)
+             for s in node.inputs if s.links or s.default_value is not None]
+        kind = node.bl_idname
+        if kind == "ShaderNodeSeparateColor":
+            memo[key] = a[0][["Red", "Green", "Blue"].index(socket.name)]
+        elif kind == "ShaderNodeCombineXYZ":
+            memo[key] = np.array(a)
+        elif kind == "ShaderNodeMapRange" and node.interpolation_type == "SMOOTHSTEP":
+            memo[key] = _smoothstep(a)
+        elif kind == "GeometryNodeSwitch":
+            memo[key] = a[2] if a[0] else a[1]
+        elif kind == "FunctionNodeRotateVector":
+            memo[key] = a[1] @ a[0]
+        else:
+            value = OPERATIONS[node.operation](*a)
+            memo[key] = min(max(value, 0), 1) if getattr(node, "use_clamp", False) else value
+    return memo[key]
