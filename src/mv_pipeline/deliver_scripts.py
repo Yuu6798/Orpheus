@@ -61,7 +61,10 @@ def long_bat(title: str, nbytes: int, pieces: list[str], parts: list[str], name:
 
 
 def posix_sh(title: str, nbytes: int, pieces: list[str], parts: list[str], name: str, sha: str) -> str:
-    """片をつないで照合する sh。合わなければ元に戻したファイルを残さず、終了コード 1 で終わる。"""
+    """片をつないで照合する sh。合わなければ元に戻したファイルを残さず、終了コード 1 で終わる。
+
+    macOS の sh（bash 3.2）は、`$want）` のように全角の字が続くと、その字まで変数の名前と読む。変数は `${want}` と書く。
+    """
     text_head = pieces[0] != parts[0]
     listed = "\n".join("need " + " ".join(f"'./{part}'" for part in group) for group in _groups(pieces))
     joined = "\n".join("cat " + " ".join(f"'./{part}'" for part in group) + ' >> "$work"'
@@ -81,13 +84,13 @@ hash_of() {{ if command -v sha256sum >/dev/null 2>&1; then sha256sum < "$1"; els
 {decode}need() {{ for part in "$@"; do [ -f "$part" ] || {{ echo "見つからない片があります: $part" >&2; exit 1; }}; done; }}
 {listed}
 work="./.$name.joining"
-trap 'rm -f "$work"' EXIT
+trap 'code=$?; rm -f "$work"; exit "$code"' EXIT
 : > "$work"
 {joined}
 got=$(hash_of "$work")
 echo "SHA-256: $got"
 if [ "$got" != "$want" ]; then
-  echo "【NG】一致しません。片がそろっているか確かめてください（期待する SHA-256: $want）" >&2
+  echo "【NG】一致しません。片がそろっているか確かめてください（期待する SHA-256: ${{want}}）" >&2
   exit 1
 fi
 command -p mv -f "$work" "./$name"   # Orpheus の仮想環境では、mv が Orpheus の命令になる
