@@ -10,6 +10,7 @@ import pytest
 from scipy.spatial.transform import Rotation
 
 from terpsichore import garment, rig
+from terpsichore.blender import background
 from terpsichore.cli import main
 from terpsichore.contract import DIGITS, SIDES, TARGET
 from terpsichore.jobs import JOB, Job, read, write
@@ -231,6 +232,34 @@ def blender_rig(tmp_path):
          str(tmp_path / "rows.json"), str(blend)], check=True, capture_output=True, timeout=300,
     )  # fmt: skip
     return Path(program), blend
+
+
+def test_surfaces_need_the_same_faces_on_every_frame(blender_rig, tmp_path):
+    program, blend = blender_rig
+    parts = {"cloth_vest": {"object": "Vest"}}
+    request = {"mode": "surfaces", "blend": str(blend), "sha256": sha256(blend), "parts": parts}
+    (tmp_path / "same").mkdir()
+    background(program, "_rig_worker.py", request, tmp_path / "same")
+    assert arrays(tmp_path / "same/parts.npz")["cloth_vest"].shape == (12, 3)
+    # The counts stay the same, only the diagonal of every quad changes at frame 2.
+    code = """
+import bpy, sys
+bpy.ops.wm.open_mainfile(filepath=sys.argv[-2])
+bpy.context.scene.frame_start, bpy.context.scene.frame_end = 1, 3
+split = bpy.data.objects["Vest"].modifiers.new("split", "TRIANGULATE")
+for frame, method in ((1, "FIXED"), (2, "FIXED_ALTERNATE")):
+    split.quad_method = method
+    split.keyframe_insert("quad_method", frame=frame)
+bpy.ops.wm.save_as_mainfile(filepath=sys.argv[-1])
+"""
+    (tmp_path / "split.py").write_text(code, encoding="utf8")
+    changed = tmp_path / "changed.blend"
+    subprocess.run([program, "-b", "--factory-startup", "--python-exit-code", "1", "-P", str(tmp_path / "split.py"),
+                    "--", str(blend), str(changed)], check=True, capture_output=True, timeout=300)  # fmt: skip
+    (tmp_path / "other").mkdir()
+    with pytest.raises(ValueError, match="see"):
+        background(program, "_rig_worker.py", {**request, "blend": str(changed), "sha256": sha256(changed)}, tmp_path / "other")
+    assert "the faces change at frame 2" in (tmp_path / "other/blender.log").read_text("utf8", errors="replace")
 
 
 def test_scaled_and_turned_armature_round_trips_through_blender(blender_rig, tmp_path, capsys, monkeypatch):

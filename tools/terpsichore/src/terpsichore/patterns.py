@@ -103,6 +103,8 @@ class Pattern:
             raise ValueError("a step moves foot R or L")
         land = number(step["beat"], "step beat", 0, self.beats)
         take = number(step.get("take", 0.75), "step take", 0.25, 4)
+        if take > self.beats:
+            raise ValueError(f"step take must not exceed the {self.beats} beats of the pattern")
         lift = number(step.get("lift", 0.06), "step lift", 0.01, 0.35)
         to = step["to"]
         if not isinstance(to, list) or len(to) != 2:
@@ -132,7 +134,8 @@ class Pattern:
             if not isinstance(rows, list) or len(rows) != self.beats:
                 raise ValueError("sway needs one number per beat")
             rows = [number(v, "sway", -1, 1) for v in rows]
-            pad = PchipInterpolator(np.arange(-2, self.beats + 3), [*rows[-2:], *rows, *rows[:3]])
+            around = np.arange(-2, self.beats + 3)
+            pad = PchipInterpolator(around, np.take(rows, around, mode="wrap"))
             weight = pad(np.arange(self.beats * GRID) / GRID)
             if any(np.any(self.air[s] & (weight * k > 0.2)) for s, k in (("R", -1), ("L", 1))):
                 raise ValueError("sway puts the weight on a lifted foot")

@@ -58,7 +58,7 @@ uv run --no-sync pytest -q
 - テンポの変化は `score.tempo`（`[[0, 120], [16, 96]]` のような `[拍, BPM]`。その拍から先に効く）か、測った時刻の `score.beat_times`（各拍の開始と最後の拍の終わりの秒。`beats` + 1 個）で渡す。`bpm` とは同時に使わない。拍と拍の間は単調な曲線でつなぎ、どの拍も指定した秒に当てる。`score.lead_s`（0～60 秒）は 1 拍目までの無音。踊り手は両足を着けた姿勢で待ち、直前の 1 拍で動き始める。`beat_times` の先頭が 0 より後ろなら、同じように待つ。
 - `demo` では `--tempo 0:120 16:96`、`--beat-times beats.json`、`--lead 秒`。`--lead auto --audio 曲.wav` は先頭の無音の長さ（最大音量から 40 dB 下を初めて超える 5 ms）を測る。**それが 1 拍目かどうかは判定しない**ので、弱起や効果音で始まる曲は秒を指定する。音源の先頭は切らなくてよい。
 - `score.arrangement` に、両足を着けたまま重心を移す `groove`、横へ出て寄せる `step_touch`、1 拍ごとに膝を上げる `march`（いずれも 8 拍の繰り返し）がある。
-- `score.pattern`（`demo --pattern 型.json`）で型を自分で書ける。`beats`（2～64 の偶数）、`right`・`left`（拍ごとの手の位置。`LOW` `FOLD` `OPEN` `HIGH` `CUT` `GUARD` `OUT`、または腕の長さを 1 とした `[外, 前後（手前が負）, 上]`）、`steps`（`foot`、着地する `beat`、`to` = `travel_m` を 1 とした `[外, 前]`、任意の `lift` と `take`）、任意の `sway`（拍ごとの重心。右足 -1、左足 1）。両足が同時に浮く型（跳躍）と、同じ足の歩が重なる型は受け付けない。
+- `score.pattern`（`demo --pattern 型.json`）で型を自分で書ける。`beats`（2～64 の偶数）、`right`・`left`（拍ごとの手の位置。`LOW` `FOLD` `OPEN` `HIGH` `CUT` `GUARD` `OUT`、または腕の長さを 1 とした `[外, 前後（手前が負）, 上]`）、`steps`（`foot`、着地する `beat`、`to` = `travel_m` を 1 とした `[外, 前]`、任意の `lift` と `take`）、任意の `sway`（拍ごとの重心。右足 -1、左足 1）。両足が同時に浮く型（跳躍）、同じ足の歩が重なる型、`take` が型の `beats` より長い歩は受け付けない。
 - `score.hands` は手の形。`[{"hand": "L", "beats": [4, 8], "shape": "point"}]`。形は `open` `relaxed` `fist` `point` `peace` `thumb`。
 - `solve` は観測点、カメラと体格から体幹・脚と腕を順に解き、`fit.npz` と `arms.npz` を追加する。`capture` はその 2 点を `inputs.fit` と `inputs.arms` で渡して最適化を省く。どちらも `inputs.marks`、`camera`、`pixels` が必要。`inputs.observations` を渡すと元の観測記録も照合する。`inputs.controls` は手足や骨盤の補正。
 - `replay` モードは `inputs.actor` に `motion.npz` を指定する。同じ時刻を使い、体格を変更しない。既存の動きに他の `bind` を試すときにも使う。`replay` コマンドはどのモードでも使える。

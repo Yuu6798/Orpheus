@@ -144,6 +144,27 @@ def test_jumps_and_impossible_steps_are_refused(steps):
         Pattern({"beats": 4, "right": ["LOW"] * 4, "left": ["LOW"] * 4, "steps": steps})
 
 
+@pytest.mark.parametrize("beats", [2, 4])
+def test_short_pattern_sways_like_the_same_cycle_written_twice(beats):
+    """The padding must wrap around the cycle, also when the pattern is shorter than the padding."""
+    sway, arms = [-0.5, 0.75, 0.25, -1.0][:beats], ["LOW", "OPEN", "FOLD", "HIGH"][:beats]
+    once = Pattern({"beats": beats, "right": arms, "left": arms, "sway": sway})
+    twice = Pattern({"beats": 2 * beats, "right": 2 * arms, "left": 2 * arms, "sway": 2 * sway})
+    beat = np.linspace(0, 4 * beats, 501)
+    np.testing.assert_allclose(once.weight(beat), twice.weight(beat), atol=1e-12)
+    np.testing.assert_allclose(once.arm(beat, 1), twice.arm(beat, 1), atol=1e-12)
+    audit(generate(Body(), FPS, beats=8, pattern=once.data))
+
+
+def test_step_longer_than_the_cycle_is_refused():
+    data = {"beats": 2, "right": ["LOW"] * 2, "left": ["LOW"] * 2}
+    step = {"foot": "L", "beat": 0, "to": [1, 0]}
+    with pytest.raises(ValueError, match="2 beats"):
+        Pattern({**data, "steps": [{**step, "take": 2.5}]})
+    foot, _, _ = Pattern({**data, "steps": [{**step, "take": 1.5}]}).leg(np.linspace(0, 8, 8001), 1, Body(), 0.2)
+    assert np.abs(np.diff(foot, axis=0)).max() < 1e-3
+
+
 def test_hand_shapes_change_only_the_requested_fingers():
     row = {"hand": "L", "beats": [2, 4], "shape": "point"}
     plain = generate(Body(), FPS, beats=8)

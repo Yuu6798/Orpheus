@@ -72,7 +72,7 @@ uv run --no-sync --project tools/terpsichore terpsichore rig apply projects/rig-
 
 骨格は Z が上、正面が -Y、左手が +X を向いて立っていること。物体の回転と均一な拡縮（センチメートルの骨格など）は扱う。別の体格用に計算した動き、縦横で違う拡縮、対応する骨に掛かったコンストレイントは止まる（最後の 1 つは `--mute-constraints` で外せる）。揺れもの・表情・視線・補助の骨は動かさない。骨の位置が合うことと、皮膚や衣装がきれいに曲がることは別なので、描いて確かめる。
 
-衣装を付けて描いたら、`rig surfaces TAKE projects/rig-out CLIP.mp4 parts.json MESHES --executable BLENDER_EXE` が、腕と衣装の変形後の面を全コマで取り出し、[衣装の検査](#手が衣装に入る)の `handoff` にそのまま渡せる形にする。`parts.json` は `{"arm_L": {"object": "Body", "bones": ["hand.L", "lower_arm.L"]}, "arm_R": …, "cloth_skirt": {"object": "Skirt"}}` のように、メッシュと頂点グループで部位を書く。
+衣装を付けて描いたら、`rig surfaces TAKE projects/rig-out CLIP.mp4 parts.json MESHES --executable BLENDER_EXE` が、腕と衣装の変形後の面を全コマで取り出し、[衣装の検査](#手が衣装に入る)の `handoff` にそのまま渡せる形にする。`parts.json` は `{"arm_L": {"object": "Body", "bones": ["hand.L", "lower_arm.L"]}, "arm_R": …, "cloth_skirt": {"object": "Skirt"}}` のように、メッシュと頂点グループで部位を書く。面は 1 組の三角形で全コマを表すので、途中のコマで頂点の数や面のつなぎが変わるメッシュは止める。
 
 ## Orpheus で試写する
 
