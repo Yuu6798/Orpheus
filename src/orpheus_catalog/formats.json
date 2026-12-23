@@ -2353,6 +2353,21 @@
    "readers": []
   },
   {
+   "name": "model3d-face-profile",
+   "role": "report",
+   "summary": "設定画とモデルの横顔の、目印のずれと尖り具合",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/sheet_ops.py"
+   ],
+   "readers": []
+  },
+  {
    "name": "model3d-face-projection",
    "role": "input",
    "summary": "設定画の顔をモデルへ写す設定",

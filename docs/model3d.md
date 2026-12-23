@@ -79,7 +79,7 @@ uv run model3d run projects/model3d-demo/recipe_generate.json   # 合成の設�
 | [キャラクターの組み立て](model3d/character.md) | 体と顔の候補、組み立て、マテリアル、元絵との比較 |
 | [VRM の動作と出力](model3d/vrm.md)<a id="胸や頭に寄った袖を垂らすvrmdrape_sleeves"></a><a id="揺れものを焼くvrmbake_springs"></a><a id="vrm-を書き出すvrmexportと中身を確かめるcheckvrm"></a> | モーション、揺れもの、袖、VRM への書き出し |
 | [衣装の動き](model3d/cloth.md) | 布のシミュレーションと衣装の動きの検品 |
-| [設定画との照合](model3d/sheet-match.md) | 描いた絵を設定画に重ね、輪郭と色のずれ、直す場所を測る |
+| [設定画との照合](model3d/sheet-match.md) | 描いた絵を設定画に重ね、輪郭と色のずれ、横顔の鼻先・唇・顎先、直す場所を測る |
 | [体形と関節](model3d/shape.md) | モデルの修正方針、体形、補助骨、腕の細り |
 | [斜め顔と横顔](model3d/face-sections.md) | 鼻先と頬を別々に直し、横顔と斜めの輪郭を同じ高さで見比べる |
 | [材質・肌・髪の調整](model3d/surface.md) | 塗り替え、柄のつなぎ、顔の比率と法線 |
@@ -128,7 +128,7 @@ uv run model3d ops render.stage
 | [キャラクターの組み立て](model3d/character.md) | `check.assembly`、`check.body_image`、`check.candidate`、`check.face_image`、`check.illustration`、`check.three_view`、`model.auto_rig`、`model.neck_junction`、`texture.face_length`、`vrm.color_factor`、`vrm.materials_mtoon`、`vrm.mtoon_params` |
 | [VRM の動作と出力](model3d/vrm.md) | `check.vrm`、`check.vrm_roll`、`vrm.apply_motion`、`vrm.bake_springs`、`vrm.drape_sleeves`、`vrm.export`、`vrm.expressions`、`vrm.hair_colliders`、`vrm.motion_rig`、`vrm.write_springs` |
 | [衣装の動き](model3d/cloth.md) | `check.jitter`、`cloth.skirt_proxy`、`cloth.smooth`、`render.part_colors`、`texture.cylinder_map` |
-| [設定画との照合](model3d/sheet-match.md) | `check.sheet_match` |
+| [設定画との照合](model3d/sheet-match.md) | `check.face_profile`、`check.sheet_match` |
 | [体形と関節](model3d/shape.md) | `check.arm_pinch`、`check.body_size`、`check.twist`、`model.body_shape`、`model.twist_bones`、`motion.bake_roll` |
 | [斜め顔と横顔](model3d/face-sections.md) | `check.face_sections` |
 | [材質・肌・髪の調整](model3d/surface.md) | `model.clean_skin`、`model.crown_normals`、`model.face_normals`、`model.face_shape`、`model.recolor`、`model.recolor_part`、`model.remove_parts`、`model.smooth_skin`、`model.split_material` |

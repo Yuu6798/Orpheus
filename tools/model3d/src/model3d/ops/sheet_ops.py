@@ -3,7 +3,7 @@ import math
 
 from ..io import ToolError
 from . import checkpoint_parameters, execution, register, require
-from .parameter_schema import NAME, NONNEGATIVE, NUMBER, POINT, POSITIVE, array, fields, obj, parameters
+from .parameter_schema import COUNT, NAME, NONNEGATIVE, NUMBER, POINT, POSITIVE, array, fields, obj, parameters
 
 BOX = array(NUMBER, 4, description="設定画の四角 [左, 上, 右, 下]（画素）。")
 SHEET_MATCH = obj({
@@ -16,6 +16,15 @@ SHEET_MATCH = obj({
     "fill": {**NONNEGATIVE, "description": "人物の中の穴のうち、この広さ（設定画の画素の数）より小さいものだけをふさぐ。省くと全部ふさぎ、外側の輪郭だけを比べる。"},
     "places": {"type": "object", "minProperties": 1, "propertyNames": NAME, "additionalProperties": BOX, "description": "色を比べる場所の名前: 設定画の四角。"},
 })
+PROFILE_SIDE = obj({
+    "eye": {"anyOf": [POINT, fields({"box": BOX, "rule": checkpoint_parameters.RULE})], "description": "瞳の真ん中の位置 [x, y]（画素。左上の角が 0）か、瞳を探す四角と色の決まり。"},
+    "box": {**BOX, "description": "輪郭を読む四角 [左, 上, 右, 下]（画素。目の下から顎の裏まで）。省くと絵の全体。"},
+    "edge": {"enum": ["line", "fill"], "description": "輪郭の読み方。line: 描いた線の真ん中（設定画の既定）。fill: 人物の画素の縁（描いた絵の既定）。"},
+    "line_width": {**COUNT, "description": "輪郭の線の太さ（画素。既定 3）。line だけ。"},
+    "skin": {**checkpoint_parameters.RULE, "description": "肌の決まり（髪の輪郭を外す）。line では線の色、fill では縁の少し内側の色を見る。"},
+}, ("eye",))
+FACE_PROFILE = obj({**checkpoint_parameters.MASK, "facing": {"enum": ["left", "right"], "description": "顔の向く側（既定は left）。"},
+                    "paper": checkpoint_parameters.RULE, "sheet": PROFILE_SIDE, "render": PROFILE_SIDE}, ("sheet", "render"))
 
 
 def _numbers(value, count, where):
@@ -115,3 +124,99 @@ def sheet_match(inputs, parameters, outputs, context):
         core.draw_match(pictures, masks, (first, last - 1) if s["rows"] else (), report["worst"], scale, origin, outputs["overlay"])
     report.update({"pass": None, "reason": "測っただけ（合否は出さない。report_only で測るだけにできる）", "failures": []})
     return _finish(report, outputs, parameters, "設定画との照合")
+
+
+def profile_side(value, where):
+    """check.face_profile の、片方の絵（where は sheet か render）の設定を確かめる。"""
+    from .. import checkpoint
+    if not isinstance(value, dict) or "eye" not in value or set(value) - set(PROFILE_SIDE["properties"]):
+        raise ToolError(f"{where} は {'・'.join(PROFILE_SIDE['properties'])} の辞書（eye は必須）にしてください: {value!r}")
+    out = {"box": None, "edge": value.get("edge", "line" if where == "sheet" else "fill"), "line_width": value.get("line_width", 3), "skin": None, "iris": None}
+    if isinstance(value["eye"], dict):
+        if set(value["eye"]) != {"box", "rule"}:
+            raise ToolError(f"{where}.eye は [x, y] か {{\"box\": 四角, \"rule\": 瞳の色の決まり}} にしてください: {value['eye']!r}")
+        out["iris"] = checkpoint.check_rule(value["eye"]["rule"], f"{where}.eye.rule")
+        out["eye"] = _box(value["eye"]["box"], f"{where}.eye.box")
+    else:
+        out["eye"] = _numbers(value["eye"], 2, f"{where}.eye")
+    if out["edge"] not in ("line", "fill"):
+        raise ToolError(f"{where}.edge は line か fill にしてください: {out['edge']!r}")
+    if isinstance(out["line_width"], bool) or not isinstance(out["line_width"], int) or out["line_width"] < 1:
+        raise ToolError(f"{where}.line_width は 1 以上の整数にしてください: {out['line_width']!r}")
+    if "box" in value:
+        out["box"] = _box(value["box"], f"{where}.box")
+    if "skin" in value:
+        out["skin"] = checkpoint.check_rule(value["skin"], f"{where}.skin")
+    return out
+
+
+def _pixels(box, width, height, mirrored, where):
+    """四角を、絵の中の整数の画素の範囲にする（mirrored なら左右を返した絵の中の）。"""
+    x0, y0, x1, y1 = box
+    if mirrored:
+        x0, x1 = width - x1, width - x0
+    out = (max(0, math.floor(x0)), max(0, math.floor(y0)), min(width, math.ceil(x1)), min(height, math.ceil(y1)))
+    if out[0] >= out[2] or out[1] >= out[3]:
+        raise ToolError(f"{where} の四角 {list(box)} が絵（{width} × {height}）の外です")
+    return out
+
+
+@register("check.face_profile", inputs=("sheet", "render"), outputs=("report", "overlay"),
+          capability={"aliases": ["横顔を設定画と比べる", "鼻先・唇・顎先の前後のずれを測る", "compare the side profile with the design sheet"],
+                      **execution.LOCAL, **parameters(FACE_PROFILE)},
+          summary="モデルを真横から描いた絵の横顔を、横向きの設定画と照らす（numpy と Pillow）。瞳の位置と、目から顎の下端までの縦の長さ（1000 とする）で"
+                  "そろえ、鼻先・鼻の下・上唇・口・下唇・顎先・顎の下端の、前後（forward）と上下（down）のずれと、鼻先・上唇・顎先の尖り具合（当てはめた円の"
+                  "半径）を出す。輪郭は、設定画では描いた線の真ん中、描いた絵では人物の縁から読む（edge）。髪の輪郭は、肌の色の決まり（skin）で外す。"
+                  "overlay は [設定画 | 描いた絵 | 重ねた絵]。口を閉じた横顔だけ。数を出すだけで合否は出さない（report_only で要確認にしない）。"
+                  "同じ入力なら再利用する")
+def face_profile(inputs, parameters, outputs, context):
+    from .. import checkpoint
+    from .. import face_profile as core
+    from ..sheet_match import PAPER, on_paper
+    from .check_ops import _finish
+    from .checkpoint_ops import _masking, _refuse_unknown
+    require(inputs, ("sheet", "render"), "check.face_profile")
+    _refuse_unknown(parameters, FACE_PROFILE["properties"], "check.face_profile")
+    facing = parameters.get("facing", "left")
+    if facing not in ("left", "right"):
+        raise ToolError(f"facing は left か right（顔の向く側）にしてください: {facing!r}")
+    paper = checkpoint.check_rule(parameters["paper"], "paper") if "paper" in parameters else PAPER
+    masking = {"sheet": {"mask": "auto", "background": paper, "alpha_min": checkpoint.ALPHA_MIN}, "render": _masking(parameters)}
+    mirrored = facing == "right"
+    report = {"schema_version": "model3d-face-profile/0.1", "check": "face_profile", "facing": facing, "unit": "目から顎の下端までの縦の長さ = 1000"}
+    pictures, measured, eyes = [], [], []
+    for name in ("sheet", "render"):
+        s = profile_side(parameters.get(name), name)
+        rgb, alpha = checkpoint.read_image(inputs[name])
+        mask, used = checkpoint.person_mask(rgb, alpha, **masking[name])
+        cover = alpha / 255.0 if used == "alpha" else mask.astype(float)
+        rgb = checkpoint.whitened(rgb, mask) if name == "render" and used == "color" else on_paper(rgb, alpha)
+        height, width = mask.shape
+        if mirrored:
+            rgb, cover = rgb[:, ::-1], cover[:, ::-1]
+        if s["iris"]:
+            eye = core.eye_centre(rgb, s["iris"], _pixels(s["eye"], width, height, mirrored, f"{name}.eye"))
+        else:
+            eye = [width - s["eye"][0] if mirrored else s["eye"][0], s["eye"][1]]
+        box = _pixels(s["box"] or [0, 0, width, height], width, height, mirrored, f"{name}.box")
+        scans = core.line_scans(rgb, box, s["skin"], s["line_width"]) if s["edge"] == "line" else core.fill_scans(rgb, cover, box, s["skin"])
+        got = core.measure(core.joined(*scans), eye)
+
+        def pixel(x, y, width=width):
+            return [round(width - x if mirrored else x, 2), round(y, 2)]
+
+        report[name] = {"image": str(inputs[name]), "eye_px": pixel(*eye), "eye_from": "iris" if s["iris"] else "manual", "edge": s["edge"],
+                        "eye_to_chin_px": round(core.UNIT / got["scale"], 2), "units_per_px": round(got["scale"], 4),
+                        "landmarks_px": {key: pixel(eye[0] - x / got["scale"], eye[1] + y / got["scale"]) for key, (x, y) in got["marks"].items()}}
+        pictures.append(rgb)
+        measured.append(got)
+        eyes.append(eye)
+    sheet, render = measured
+    report["landmarks"] = {key: {"sheet": [round(v, 1) for v in sheet["marks"][key]], "render": [round(v, 1) for v in render["marks"][key]],
+                                 "forward": round(render["marks"][key][0] - sheet["marks"][key][0], 1),
+                                 "down": round(render["marks"][key][1] - sheet["marks"][key][1], 1)} for key in core.LANDMARKS}
+    report["tip_radius"] = {key: {"sheet": round(sheet["radius"][key], 1), "render": round(render["radius"][key], 1)} for key in core.TIPS}
+    if "overlay" in outputs:
+        core.draw_profiles(pictures, measured, eyes, mirrored, outputs["overlay"])
+    report.update({"pass": None, "reason": "測っただけ（合否は出さない。report_only で測るだけにできる）", "failures": []})
+    return _finish(report, outputs, parameters, "横顔の照合")
