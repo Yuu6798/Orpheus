@@ -77,18 +77,19 @@ def stored_value(name, value):
 
 
 def check_stored(spring, overrides):
-    """上書きした関節の設定が、詰められずに入ったか。入らなければ SystemExit。"""
-    for key, values in overrides.items():
-        if key.startswith("_"):
-            continue
-        for item in (item for item in spring.springs if key in item.vrm_name):
-            for joint in item.joints:
-                for name, value in values.items():
-                    got = getattr(joint, name)
-                    got = list(got) if name == "gravity_dir" else [got]
-                    want = stored_value(name, value)
-                    if not np.allclose(got, want, rtol=1e-6, atol=1e-4 if name == "gravity_dir" else 1e-7):
-                        raise SystemExit(f"揺れもの {item.vrm_name} の {name} = {value} は VRM の範囲の外です（{got} に詰められます）")
+    """上書きした関節の設定が、詰められずに入ったか。入らなければ SystemExit。同じ設定を重ねて指定したときは、後の指定が残る。"""
+    for item in spring.springs:
+        wanted = {}
+        for key, values in overrides.items():
+            if not key.startswith("_") and key in item.vrm_name:
+                wanted.update(values)
+        for joint in item.joints:
+            for name, value in wanted.items():
+                got = getattr(joint, name)
+                got = list(got) if name == "gravity_dir" else [got]
+                want = stored_value(name, value)
+                if not np.allclose(got, want, rtol=1e-6, atol=1e-4 if name == "gravity_dir" else 1e-7):
+                    raise SystemExit(f"揺れもの {item.vrm_name} の {name} = {value} は VRM の範囲の外です（{got} に詰められます）")
 
 
 def difference(expected, found):

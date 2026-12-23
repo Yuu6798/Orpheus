@@ -156,7 +156,7 @@ def apply_joint_values(spring, overrides, overridden):
                     if not hasattr(joint, name):
                         raise SystemExit(f"揺れものの関節に {name!r} という設定はありません（{item.vrm_name}）")
                     setattr(joint, name, value)
-            overridden[item.vrm_name] = values
+            overridden[item.vrm_name] = {**overridden.get(item.vrm_name, {}), **values}
 
 
 def apply_capsule_radius(bpy, spring, radii, overridden):
