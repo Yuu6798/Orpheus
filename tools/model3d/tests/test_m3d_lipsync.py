@@ -1,11 +1,13 @@
 """口形の重みを 3D のキャラの口の動きにする（motion.lipsync）。Blender は代役。"""
 import json
+import os
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from m3d_helpers import stand_in_executable
 from m3d_parameters import validator
-from model3d.blender_adapter import lipsync_keys
+from model3d.blender_adapter import launcher, lipsync_keys
 from model3d.io import ToolError
 from model3d.ops import get
 from model3d.ops.mouth_ops import MOUTHS, mouth_samples, resampled
@@ -108,3 +110,38 @@ def test_bad_settings_stop_before_blender(tmp_path, parameters, message):
 
 def test_the_schema_accepts_an_example():
     validator("motion.lipsync").validate({"fps": 30, "offset_seconds": -.1, "gain": .8, "shapes": {"A": {"mouth_a": 1}, "M": {"mouth_m": .5}}, "objects": ["face"]})
+
+
+BLENDER = os.getenv("MODEL3D_BLENDER", "")
+SHARED = """
+import bpy, sys
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+scene.render.fps, scene.frame_start, scene.frame_end = 24, 1, 24
+mesh = bpy.data.meshes.new("M")
+mesh.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
+for name in ("face", "twin"):
+    scene.collection.objects.link(bpy.data.objects.new(name, mesh))
+face = bpy.data.objects["face"]
+face.shape_key_add(name="Basis")
+block = face.shape_key_add(name="open")
+for frame in (1, 24):
+    block.value = 1
+    block.keyframe_insert("value", frame=frame)
+bpy.ops.wm.save_as_mainfile(filepath=sys.argv[-1])
+"""
+
+
+@pytest.mark.blender
+@pytest.mark.skipif(not BLENDER, reason="set MODEL3D_BLENDER to the Blender executable")
+def test_a_shared_mesh_is_replaced_once(tmp_path):
+    """同じメッシュを使う 2 つの物。前の動きを 2 度消そうとして止まらず、置き換わる。"""
+    (tmp_path / "make.py").write_text(SHARED, encoding="utf-8")
+    launcher.run_blender(BLENDER, tmp_path / "make.py", None, [str(tmp_path / "in.blend")])
+    (tmp_path / "w.json").write_text(json.dumps({"fps": 24, "frames": [frame(A=.5)] * 24}), encoding="utf-8")
+    context = SimpleNamespace(tools={"blender": BLENDER}, step_dir=tmp_path, recipe_dir=tmp_path)
+    get("motion.lipsync").function({"blend": tmp_path / "in.blend", "weights": tmp_path / "w.json"},
+                                   {"fps": 24, "shapes": {"A": {"open": 1}}, "objects": ["face", "twin"], "replace": True},
+                                   {"blend": tmp_path / "o.blend", "report": tmp_path / "r.json"}, context)
+    report = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
+    assert [(row["object"], row["peak"], row["replaced"]) for row in report["keys"]] == [("face", .5, True), ("twin", .5, True)] and report["max_error"] < 1e-6

@@ -104,7 +104,12 @@ def main(argv=None):
             raise SystemExit(f"{name} の形状キーの動きが NLA の層にあります。1 つのアクションに焼いてから使ってください")
     if taken and not settings.get("replace"):
         raise SystemExit(f"もう動きのある形状キーです（replace を true にすると置き換えます）: {sorted(f'{o}:{k}' for o, k in taken)}")
-    for rows in taken.values():
+    cleared = set()
+    for (name, key), rows in taken.items():
+        slot = (bpy.data.objects[name].data.shape_keys.name, key)         # 同じメッシュを使う物は、動きも 1 つ。2 度は消せない
+        if slot in cleared:
+            continue
+        cleared.add(slot)
         for bag, curve in rows:
             bag.fcurves.remove(curve)
     shared = {}
