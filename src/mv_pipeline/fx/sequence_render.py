@@ -147,10 +147,10 @@ class Context:
         shot = self.data["shots"][index]
         if shot["kind"] == "spec" and self.data["pulse"] is not None:
             # 脈はショットの時刻で決まるので、同じ spec のショットも camera だけショットごとに分ける
+            ctx = self._shared(index)          # 写しがあっても、共有する描き手を「新しく使った」にする
             if index in self._pulsed:
                 self._pulsed.move_to_end(index)
                 return self._pulsed[index]
-            ctx = self._shared(index)
             self._pulsed[index] = replace(ctx, path=ctx.path.with_pulse(shot_pulse(self.data, index)))
             while len(self._pulsed) > KEEP_SHOTS:
                 self._pulsed.popitem(last=False)
@@ -175,7 +175,9 @@ class Context:
             self.warnings += self._notes[name]
         self._contexts[name] = ctx
         while len(self._contexts) > KEEP_SHOTS:
-            _, old = self._contexts.popitem(last=False)
+            gone, old = self._contexts.popitem(last=False)
+            for copy in [i for i in self._pulsed if self._name(i) == gone]:       # 閉じる読み手を共有する写しも捨てる
+                del self._pulsed[copy]
             old.close()
         return ctx
 
