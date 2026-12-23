@@ -344,12 +344,38 @@ def test_a_parented_character_goes_where_it_was_told(tmp_path, kind):
     assert row["armature_at"] == pytest.approx([1, 2, 1.25], abs=1e-4)          # 0.25 + 高さ 0.5 × 2
 
 
+@blender_only
+def test_places_are_metres_in_a_centimetre_scene(tmp_path):
+    """1 Blender 単位 = 1 cm の場面でも、置き場所は m。単位の違う .blend は混ぜない。"""
+    make = tmp_path / "make.py"
+    make.write_text(PARENTED, encoding="utf-8")
+    for name, kind, unit in (("a", "free", "0.01"), ("b", "own", "0.01"), ("metre", "free", "1")):
+        launcher.run_blender(BLENDER, make, None, [kind, str(tmp_path / f"{name}.blend"), unit])
+    outputs = {"blend": tmp_path / "scene.blend", "report": tmp_path / "gather.json"}
+    context = NS(tools={"blender": BLENDER}, step_dir=tmp_path, recipe_dir=tmp_path)
+    gather = get("scene.gather").function
+    gather({name: tmp_path / f"{name}.blend" for name in ("a", "b")},
+           {"characters": [{"input": "a"}, {"input": "b", "location": [1, 2, .25]}]}, outputs, context)
+    report = json.loads((tmp_path / "gather.json").read_text(encoding="utf-8"))
+    row = report["characters"][1]
+    assert report["scale_length"] == pytest.approx(.01) and row["location"] == pytest.approx([1, 2, .25], abs=1e-4)
+    assert row["armature_at"] == pytest.approx([1, 2, .255], abs=1e-4)          # 0.25 m + 高さ 0.5 cm
+    look = tmp_path / "look.py"
+    look.write_text("import bpy, json, sys\nsource, out = sys.argv[sys.argv.index('--') + 1:]\nbpy.ops.wm.open_mainfile(filepath=source)\n"
+                    "json.dump(list(bpy.data.objects['b:place'].location), open(out, 'w'))\n", encoding="utf-8")
+    launcher.run_blender(BLENDER, look, None, [str(outputs["blend"]), str(tmp_path / "place.json")])
+    assert json.loads((tmp_path / "place.json").read_text(encoding="utf-8")) == pytest.approx([100, 200, 25], abs=1e-3)
+    with pytest.raises(ToolError, match="単位"):
+        gather({name: tmp_path / f"{name}.blend" for name in ("a", "metre")}, {"characters": [{"input": "a"}, {"input": "metre"}]}, outputs, context)
+
+
 PARENTED = """
 import bpy, sys
-kind, path = sys.argv[sys.argv.index("--") + 1:]
+kind, path, *unit = sys.argv[sys.argv.index("--") + 1:]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.frame_start, scene.frame_end = 1, 3
+scene.unit_settings.scale_length = float(unit[0]) if unit else 1
 data = bpy.data.armatures.new("A")
 rig = bpy.data.objects.new("A", data)
 scene.collection.objects.link(rig)
