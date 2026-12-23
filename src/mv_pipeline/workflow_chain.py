@@ -151,15 +151,14 @@ def _under(step, steps, near, spans, record_base, fps):
 
 def _joined(step, steps, spans, kept, wanted):
     """つないだ動画の順に、その位置から始まる区間の記録を当てる。返り値は (合計のコマ数, 当てた記録の番号)。
-    同じ中身の区間はどちらを先に置いても同じ動画なので、位置ごとに記録があればよい。"""
+    同じ中身の区間はどちらを先に置いても同じ動画なので、位置ごとに記録か、使い回した理由（kept）があればよい。"""
     first, fps, placed = round(wanted["start"] * wanted["fps"]), wanted["fps"], set()
     cursor = first
     for part in step.data["segments"]:
         made = [index for index in spans if any(digest == part["sha256"] for _, digest in steps[index].outputs.values())]
-        if not made:
-            require(part["sha256"] in kept, f"つないだ動画 {part['path']} の描画の記録がありません。使い回した動画なら kept に理由を書いてください")
-        else:
-            here = {index for index in made if round(spans[index][0] * fps) == cursor}
+        here = {index for index in made if round(spans[index][0] * fps) == cursor}
+        if here or part["sha256"] not in kept:                        # 同じ中身の区間がほかの位置にだけあるなら、この位置は使い回し
+            require(bool(made), f"つないだ動画 {part['path']} の描画の記録がありません。使い回した動画なら kept に理由を書いてください")
             begins = "・".join(str(item) for item in sorted({round(spans[index][0] * fps) for index in made}))
             require(bool(here), f"つないだ区間が続いていません（{part['path']} は {begins} コマ目から、必要なのは {cursor} コマ目から）")
             require(all(part["frames"] == spans[index][1] for index in here), f"つないだコマ数が描画の記録と違います（{part['path']}）")

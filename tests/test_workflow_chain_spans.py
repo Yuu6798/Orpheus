@@ -58,6 +58,15 @@ def test_segments_with_the_same_content_still_need_every_place(still, tmp_path, 
     assert result["failed"] == ["coverage"] and text in stage(report, "coverage")["summary"], report
 
 
+@pytest.mark.parametrize("order, given, met", [((0, 1, 2), (1, 2), True), ((0, 1, 2), (0, 2), True), ((0, 2, 1), (1, 2), False)])
+def test_a_kept_segment_may_equal_a_new_one_elsewhere(still, tmp_path, order, given, met):
+    """記録のある区間と中身が同じ動画を、別の位置で使い回す。理由があれば完了、別の区間の並びの間違いは止める。"""
+    root, runs = still
+    kept = [f"{runs[1 - given[0]]['video']}=前の版と同じ止め絵"]
+    result, report = joined(root, runs, tmp_path / "x", order, given, kept=kept)
+    assert result["requirements_met"] is met, report
+
+
 def test_words_on_one_of_two_equal_segments_stay_on_that_segment(still, tmp_path):
     root, runs = still
     first = overlay.run_overlay(runs[0]["video"], [root / "words"], out=tmp_path / "first", quiet=True)
