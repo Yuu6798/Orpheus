@@ -145,3 +145,17 @@ def test_a_missing_signature_is_accepted_only_when_asked(case, host, quick, monk
 def test_a_missing_or_wrong_signature_is_refused_at_once(case, host, quick, monkeypatch, key, accept, why):
     last = case.bad(finish(case, monkeypatch, ssh_config(), key, accept), "transfer_failed")
     assert why in last["problems"][0]
+
+
+def test_a_relative_folder_is_kept_as_an_absolute_one(tmp_path, monkeypatch):
+    """作業場所を相対で書いても、別のフォルダーからの停止・照合が同じ場所を見る。"""
+    from gpujob import providers
+
+    monkeypatch.chdir(tmp_path)
+    provider = providers.build({"provider": "local", "root": "rooms"})
+    provider.create("run-1", "x", None, None, 0)
+    elsewhere = tmp_path / "other"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    again = providers.build(provider.config)
+    assert provider.config["root"] == str(tmp_path / "rooms") and again.root == provider.root and again.state("run-1") == "stopped"
