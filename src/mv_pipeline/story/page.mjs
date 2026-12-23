@@ -170,6 +170,11 @@ export function at(spans, frame) {
 
 // Seconds inside the clip file for one frame of a cut. The middle of the frame avoids rounding to its neighbour.
 // frames is the length of the whole file. A loop keeps one frame after its end, like the timeline.
+// The chosen range is used up and its last frame stays: playing on would show frames outside the shot.
+export function clipHeld(range, local) {
+  return range.mode === "still" || (range.fit !== "loop" && range.start + local * range.step + 1e-6 >= range.end - 1);
+}
+
 export function clipTime(range, local, frames) {
   if (range.mode === "still") return (range.start + 0.5) / range.source_fps;
   let position = range.start + local * range.step;

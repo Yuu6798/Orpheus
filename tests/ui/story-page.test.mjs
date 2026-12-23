@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import test from "node:test";
-import {at, clipTime, editing, fingerprint, history, player, shelf} from "../../src/mv_pipeline/story/page.mjs";
+import {at, clipHeld, clipTime, editing, fingerprint, history, player, shelf} from "../../src/mv_pipeline/story/page.mjs";
 
 class Storage {
   constructor(limit = Infinity) { this.map = new Map(); this.limit = limit; }
@@ -160,6 +160,13 @@ test("clip time follows speed, hold, loop and still", () => {
   // A loop that reaches the end of the file cannot use its last frame.
   assert.equal(clipTime({...range, fit: "loop", step: 1, end: 50}, 43, 50), 0.65);
   assert.equal(clipTime({...range, mode: "still"}, 9, 50), 0.65);
+});
+
+test("a clip stops at the last frame of its chosen range", () => {
+  const range = {mode: "video", fit: "hold", start: 6, end: 20, step: 0.5, source_fps: 10};
+  assert.deepEqual([0, 25, 26, 500].map((local) => clipHeld(range, local)), [false, false, true, true]);
+  assert.equal(clipHeld({...range, fit: "loop"}, 500), false);
+  assert.equal(clipHeld({...range, mode: "still"}, 0), true);
 });
 
 test("the fingerprint is the SHA-256 of the bytes", async () => {

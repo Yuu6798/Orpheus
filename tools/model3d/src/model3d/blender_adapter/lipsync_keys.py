@@ -39,10 +39,18 @@ def tracks(values, binds):
     return {name: np.clip(value, 0.0, 1.0) for name, value in out.items()}
 
 
-def curves_of(action):
-    """アクションの F カーブの入れ物の並び（層つきのアクションは channelbag、古い形式はアクションそのもの）。"""
-    bags = [bag for layer in getattr(action, "layers", []) for strip in layer.strips for bag in getattr(strip, "channelbags", [])]
-    return bags or ([action] if hasattr(action, "fcurves") else [])
+def curves_of(data):
+    """この動き（animation_data）が使う F カーブの入れ物の並び（層つきのアクションは channelbag、古い形式はアクションそのもの）。
+
+    層つきのアクションは、ほかの物の動きも別の枠（slot）に持てる。割り当ててある枠の分だけを返す。"""
+    action = data.action
+    if action is None:
+        return []
+    if getattr(action, "layers", None):
+        slot = data.action_slot
+        return [bag for layer in action.layers for strip in layer.strips for bag in getattr(strip, "channelbags", [])
+                if slot is not None and bag.slot_handle == slot.handle]
+    return [action] if hasattr(action, "fcurves") else []
 
 
 def main(argv=None):
@@ -97,7 +105,7 @@ def main(argv=None):
         path = block.path_from_id("value")
         if data is not None and any(curve.data_path == path for curve in data.drivers):
             raise SystemExit(f"{name} の形状キー {key} はドライバーが動かしています。ドライバーを外してから使ってください")
-        found = [(bag, curve) for bag in curves_of(data.action) for curve in bag.fcurves if curve.data_path == path] if data is not None and data.action else []
+        found = [(bag, curve) for bag in curves_of(data) for curve in bag.fcurves if curve.data_path == path] if data is not None else []
         if found:
             taken[name, key] = found
         if data is not None and len(data.nla_tracks):
@@ -123,7 +131,7 @@ def main(argv=None):
         for offset, value in enumerate(series):
             block.value = float(value)
             block.keyframe_insert("value", frame=start + offset)
-        for bag in curves_of(shapes_data.animation_data.action):
+        for bag in curves_of(shapes_data.animation_data):
             for curve in bag.fcurves:
                 if curve.data_path == block.path_from_id("value"):
                     for point in curve.keyframe_points:
