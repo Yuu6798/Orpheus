@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {clockText, describe, filled, takeKey} from "../../src/mv_pipeline/workbench.mjs";
+import {clockText, describe, filled, inTurn, takeKey} from "../../src/mv_pipeline/workbench.mjs";
 
 function store(kept = null) {
   const cells = new Map(kept ? [["orpheus-key", kept]] : []);
@@ -39,6 +39,20 @@ test("a form sends only what was filled in and names the missing fields", () => 
   const fields = [{name: "audio", option: "--audio", required: true}, {name: "root", required: true}, {name: "quiet"}, {name: "fps"}, {name: "gain"}];
   const given = {audio: "", root: "0/a", quiet: false, fps: null, gain: "0"};
   assert.deepEqual(filled(fields, field => given[field.name]), {values: {root: "0/a", gain: "0"}, missing: ["--audio"]});
+});
+
+test("work runs one at a time in its order, also after a failure", async () => {
+  const turn = inTurn(), steps = [];
+  const work = (name, ms, fails = false) => turn(async () => {
+    steps.push(name);
+    await new Promise(resolve => setTimeout(resolve, ms));
+    steps.push(name + " done");
+    if (fails) throw new Error(name);
+    return name;
+  });
+  const [slow, bad, last] = await Promise.allSettled([work("slow", 40), work("bad", 5, true), work("last", 0)]);
+  assert.deepEqual(steps, ["slow", "slow done", "bad", "bad done", "last", "last done"]);
+  assert.deepEqual([slow.status, bad.status, last.status], ["fulfilled", "rejected", "fulfilled"]);
 });
 
 test("a broken time shows nothing", () => {

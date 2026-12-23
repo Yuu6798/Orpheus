@@ -151,6 +151,39 @@ test("an edit made just before another page or version is opened is never lost",
   assert.deepEqual(page.problems, []);
 });
 
+test("a slow autosave never replaces a newer edit", {skip, timeout: 90000}, async () => {
+  const page = await app.page();
+  await shell(page);
+  await openCard(page, "editor/edit.html");
+  await linked(page);
+  // The first autosave reaches the server only when it is released. The others go through at once.
+  await page.run(`(() => { const real = window.fetch; window.asked = window.answered = 0;
+    window.fetch = async (path, options) => {
+      if (path !== "/api/edit") return real(path, options);
+      if (++window.asked === 1) await new Promise(resolve => { window.release = resolve; });
+      try { return await real(path, options); } finally { window.answered++; } }; })()`);
+  await later(page);
+  const first = await input(page, "#seconds");
+  await until(() => page.run(`Boolean(window.release)`), "遅い保存");
+  for (let i = 0; i < 2; i++) {
+    await later(page);
+    await new Promise(resolve => setTimeout(resolve, 900));
+  }
+  const newest = await input(page, "#seconds");
+  assert.notEqual(newest, first);
+  assert.equal(await page.text("#saved"), "保存しています", "残せるまでは、保存したと言わない");
+  await page.run(`release()`);
+  await until(() => page.run(`document.querySelector("#saved").textContent === "自動で保存しました" && asked === answered`), "自動保存");
+  await openCard(page, "editor/edit.html");
+  await linked(page);
+  await until(async () => await input(page, "#seconds") === newest, "最後の編集");
+  // Give the time back, so the tests after this one do not run into the end of the sound.
+  await page.run(`for (let i = 0; i < 3; i++) document.querySelector("#earlier").click()`, frame);
+  await until(() => page.run(`document.querySelector("#saved").textContent === "自動で保存しました"`), "戻した後の保存");
+  assert.deepEqual(page.dialogs, []);
+  assert.deepEqual(page.problems, []);
+});
+
 test("staying on a page keeps it saving, and a half typed value is asked about", {skip, timeout: 120000}, async () => {
   const page = await app.page();
   await shell(page);

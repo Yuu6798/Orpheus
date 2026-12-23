@@ -133,9 +133,10 @@ class Bench:
         return {}
 
     def edit(self, data):
-        view = self._view(data)
+        view, revision = self._view(data), data.get("revision")
+        require(type(revision) is int and revision > 0, "自動保存の番号がありません。ワークベンチのページを読み込み直してください")
         with self.guard:
-            return {**view.edit(data.get("state")), **self._versions(view)}
+            return {**view.edit(data.get("state"), revision), **self._versions(view)}
 
     def save(self, data):
         view = self._view(data)
