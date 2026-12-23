@@ -7,12 +7,13 @@ import pytest
 
 pytest.importorskip("cv2")
 
-from fx_synth import make_scene, spec_dict
+from fx_synth import make_scene, spec_dict, write_spec
 from PIL import Image
 
 from mv_pipeline import media
 from mv_pipeline.encode import write_video
-from mv_pipeline.fx import blendmode, camera, color, emitters, grading, mattes, optics, render, retime
+from mv_pipeline.fx import assets as fxassets
+from mv_pipeline.fx import blendmode, camera, color, emitters, grading, mattes, optics, render, retime, runs
 from mv_pipeline.fx import spec as fxspec
 from mv_pipeline.io import PipelineError
 
@@ -182,6 +183,28 @@ def test_video_base_warns_about_times_that_do_not_line_up(tmp_path, monkeypatch)
     assert "mask" in notes({"speed": 0.5}, {}) and notes({"speed": 0.5}, {"fps": 6}) == ""     # 下地だけ遅いと、マスクがずれる
     monkeypatch.setattr(clipread.VideoFrames, "steady", lambda self: False)
     assert "可変フレームレート" in notes({"loop": True})
+
+
+@pytest.mark.parametrize("suffix, codec", [(".mxf", ["-c:v", "mpeg2video", "-r", "24", "-s", "160x96"]), (".mpg", ["-c:v", "mpeg2video", "-r", "24"]),
+                                           (".ts", ["-c:v", "libx264"]), (".clip", ["-c:v", "libx264", "-f", "mp4"])])
+def test_videos_are_told_from_the_spec_not_from_the_extension(tmp_path, suffix, codec):
+    clip(tmp_path / "base.mp4", count=24, fps=24)
+    name = f"clip{suffix}"
+    subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-i", str(tmp_path / "base.mp4"), "-an", *codec, "-q:v", "2", str(tmp_path / name)], check=True)
+    make_scene(tmp_path)
+    sources = {"video": name, "masks": {"m": {"video": name}}, "depth": {"video": name, "normalize": "none"}}
+    write_spec(tmp_path, spec_dict(schema_version="fx-shot/0.7", duration_s=0.5, assets=sources, camera=None, layers=None, lights=None))
+    result = runs.render_run(tmp_path / "spec.json", variants="base", grid=False)
+    assert result["technical_pass"] and result["variants"]["base"]["frames"] == 6
+    listed = fxassets.describe(fxspec.load_spec(tmp_path / "spec.json"))
+    assert {role: sorted(item) for role, item in listed.items() if role != "audio"} == dict.fromkeys(("base", "mask:m", "depth"), ["path", "sha256"])
+
+
+def test_an_unreadable_still_is_named(tmp_path):
+    make_scene(tmp_path)
+    (tmp_path / "broken.mp4").write_bytes(b"not a picture")
+    with pytest.raises(PipelineError, match="base: broken.mp4"):
+        fxassets.describe(load(tmp_path, assets=assets(base="broken.mp4")))
 
 
 def _alpha_video(path, encoder):

@@ -42,7 +42,8 @@ def _phrase(row, width, height):
         raise ValueError("expected a phrase object")
     options = dict(row)
     # Accept the same checked rows as lipsync. Never guess individual onsets.
-    for k in ("mora", "kana", "start"):
+    # track / section は mv lyrics convert が残す、歌い手と区間の名前。絵には使わない。
+    for k in ("mora", "kana", "start", "track", "section"):
         options.pop(k, None)
     if row.get("mora"):                 # 口の絵の指定。発音の無い行では使い道が無いので、書き間違いとして断る
         options.pop("expression", None)
