@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {history, move, position, readTime, resume, section} from "../../src/mv_pipeline/cue_editor.mjs";
+import {addMora, adopt, heldVowel, history, joinMora, move, position, readTime, removeMora, renameMora, resume, retext, section, splitMora, units} from "../../src/mv_pipeline/cue_editor.mjs";
 
 const original = JSON.parse(readFileSync(new URL("../../examples/lyric-motion/timing.json", import.meta.url), "utf8"));
 const ra = {line: 1, kind: "mora", index: 1, end: false};
@@ -98,4 +98,87 @@ test("undo/redo across tracks keeps both times and the selected control", () => 
   doc.back();
   doc.apply(move(second, sky, 1.41));
   assert.equal(doc.canRedo, false);
+});
+
+const LABELS = ["a", "hi", "ho", "ra", "ke", "so", "e", "n", "Q", "o", "i"];
+
+test("split, join, rename and remove notes without touching the letters", () => {
+  const split = splitMora(original, 0, 1, 0.6);
+  assert.deepEqual(split[0].mora, [["hi", 0.25, 0.49], ["ra", 0.49, 0.6], ["a", 0.6, 0.8], ["ke", 0.8, 1.16]]);
+  assert.deepEqual(splitMora(original, 0, 1, 5)[0].mora[1], ["ra", 0.49, 0.645]);   // outside: the middle
+  assert.deepEqual(joinMora(split, 0, 1), original);
+  assert.deepEqual(split[0].glyphs, original[0].glyphs);
+  assert.equal(heldVowel("kyo") + heldVowel("n") + heldVowel("Q") + heldVowel("M"), "onQM");
+  const renamed = renameMora(split, 0, 2, "ho", LABELS);
+  assert.equal(renamed[0].mora[2][0], "ho");
+  assert.throws(() => renameMora(split, 0, 2, "Ho", LABELS), /書き方/);
+  const removed = removeMora(original, 0, 1);
+  assert.deepEqual(removed[0].mora, [["hi", 0.25, 0.49], ["ke", 0.8, 1.16]]);
+  assert.deepEqual(removeMora([{text: "あ", glyphs: [0], stop: 1, mora: [["a", 0, 1]]}], 0, 0)[0].mora, []);
+  assert.throws(() => removeMora([{mora: [["a", 0, 1]]}], 0, 0), /最後/);
+  assert.throws(() => joinMora(original, 0, 2), /次の音/);
+  assert.throws(() => splitMora([{mora: [["a", 0, 0.01]]}], 0, 0, 0), /短/);
+  assert.equal(original[0].mora.length, 3);
+});
+
+test("a new note uses the silence, or half of its neighbour, and never overlaps another row", () => {
+  const rows = [{mora: [["a", 1, 1.4]]}, {text: "い", glyphs: [2], stop: 3}, {mora: [["i", 1.5, 2]]}];
+  rows[1].glyphs = [1.42];
+  const after = addMora(rows, 0, 0, "o");
+  assert.deepEqual([after.index, after.rows[0].mora], [1, [["a", 1, 1.4], ["o", 1.4, 1.5]]]);
+  const before = addMora(rows, 0, 0, "o", false);
+  assert.deepEqual([before.index, before.rows[0].mora], [0, [["o", 0.6, 1], ["a", 1, 1.4]]]);
+  const tight = addMora(original, 0, 1, "n");
+  assert.deepEqual(tight.rows[0].mora.slice(1, 4), [["ra", 0.49, 0.645], ["n", 0.645, 0.8], ["ke", 0.8, 1.16]]);
+  assert.deepEqual(addMora(rows, 1, 0, "i").rows[1].mora, [["i", 1.42, 1.5]]);
+  rows[2].mora[0][1] = 1.4;
+  assert.throws(() => addMora(rows, 1, 0, "i"), /場所/);
+});
+
+test("changed words keep the times, sizes and colours of the letters that stay", () => {
+  const next = retext(original, 0, "ひらいて け");
+  assert.deepEqual(next[0].glyphs, [0.25, 0.49, 0.593, 0.697, 0.8]);
+  assert.deepEqual(next[0].size, [91, 72, 72, 72, 95]);
+  assert.deepEqual(next[0].color, ["#FFDF65", "#FFFFFF", "#FFFFFF", "#FFFFFF", "#FFFFFF"]);
+  assert.equal(next[0].text, "ひらいて け");
+  assert.deepEqual(next[0].mora, original[0].mora);
+  assert.deepEqual(retext(next, 0, "ひらけ")[0], original[0]);
+  const swapped = retext(original, 0, "ひろけ")[0];
+  assert.deepEqual([swapped.glyphs, swapped.size], [original[0].glyphs, original[0].size]);
+  assert.deepEqual(retext(original, 0, "けひら")[0].glyphs.length, 3);
+  const early = retext(original, 1, "あ空へ")[1];
+  assert.deepEqual([early.glyphs, early.size], [[1.25, 1.35, 1.76], [136, 136, 72]]);
+  assert.deepEqual(retext([{text: "あ", glyphs: [0], stop: 1}], 0, "いろ")[0].glyphs, [0, 0.5]);
+  assert.deepEqual(units({text: "か\u3099る", glyphs: [0, 1], stop: 2, units: "grapheme"}), ["か\u3099", "る"]);
+  for (const bad of ["", " ", "a\nb", "\ud800"]) assert.throws(() => retext(original, 0, bad));
+  assert.throws(() => retext([{text: "12", units: "vertical", glyphs: [0], stop: 1}], 0, "1"), /縦中横/);
+  assert.equal(retext([{text: "x", mora: [["a", 0, 1]]}], 0, "y")[0].text, "y");
+});
+
+test("reopen new times of a vertical line that sets two letters as one", () => {
+  const rows = [{text: "12月", units: "vertical", glyphs: [0, 0.4], size: [90, 72], stop: 1}, {text: "空", glyphs: [2], stop: 3}];
+  const next = move(rows, {line: 0, kind: "glyph", index: 1}, 0.6);
+  assert.deepEqual(adopt(rows, next, LABELS), {rows: next, changed: 0});
+  assert.deepEqual(adopt(rows, retext(next, 1, "海へ"), LABELS).changed, 1);
+  for (const edit of [x => { x[0].glyphs.push(0.9); }, x => { x[0].size.pop(); }, x => { x[0].text = "1月"; }]) {
+    const other = structuredClone(next);
+    edit(other);
+    assert.throws(() => adopt(rows, other, LABELS));
+  }
+});
+
+test("reopen a structurally edited script, but not another layout or an unknown sound", () => {
+  const next = retext(splitMora(original, 0, 1, 0.6), 1, "海");
+  assert.throws(() => resume(original, next));
+  assert.deepEqual(adopt(original, JSON.parse(JSON.stringify(next)), LABELS), {rows: next, changed: 2});
+  assert.equal(adopt(original, original, LABELS).changed, 0);
+  for (const edit of [
+    x => x.pop(), x => { x[0].mode = "float"; }, x => { x[1].extra = 1; }, x => { x[0].mora[0][0] = "zz"; },
+    x => { x[0].size.pop(); }, x => { x[1].size[0] = 1; x[1].size = 5; }, x => { x[0].glyphs.pop(); }, x => { delete x[0].glyphs; },
+    x => { x[0].mora[1][1] = 0.3; }, x => { x[1].text = 5; }, x => { x[1].mora = {}; }, x => { x[0] = null; },
+  ]) {
+    const other = structuredClone(next);
+    edit(other);
+    assert.throws(() => adopt(original, other, LABELS));
+  }
 });

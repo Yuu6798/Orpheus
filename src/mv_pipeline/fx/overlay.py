@@ -103,6 +103,8 @@ def describe_base(path, fps=None):
     decoded = probe.decode(path, "v")
     if not decoded["ok"]:
         raise PipelineError(f"--base の動画を復号できません: {decoded['error']}")
+    # 縦に撮った動画は、回転の情報を反映した寸法で読む。記録された寸法のまま読むと、コマの並びが崩れる
+    info = probe.inspect(path, decoded_size=True)["video"]
     if info["fps"] is None:
         raise PipelineError(f"--base の動画から fps を読めません: {path.name}")
     if fps is not None and abs(float(fps) - info["fps"]) > 1e-3:

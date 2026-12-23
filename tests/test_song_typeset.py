@@ -86,6 +86,14 @@ def test_letter_times_follow_the_words():
         song_typeset.letter_spans("ab", [{"text": "x", "start_s": 0}], 0, 1, {})
 
 
+def test_a_word_without_a_length_is_drawn():
+    options = {"words": True}
+    row = {**line("ab"), "words": [{"text": "a", "start_s": .5, "end_s": .5}, {"text": "b", "start_s": .5, "end_s": .9}]}
+    sample = song_frames._set_line(row, ImageFont.load_default(size=192), (640, 360), 12, "still", "lower", None, options)
+    assert [(glyph.index, color == song_frames.ACCENT) for glyph, color, _ in sample(.25)] == [(0, False), (1, False)]
+    assert [(glyph.index, color == song_frames.ACCENT) for glyph, color, sung in sample(.6) if sung == 1] == [(0, True), (1, False)]
+
+
 def test_a_word_without_length_changes_colour_at_once(tmp_path):
     words = [{"text": "one ", "start_s": .5, "end_s": .5}, {"text": "two", "start_s": .5, "end_s": 1}]
     props = {"width": 320, "height": 180, "fps": 12, "duration_frames": 18, "lines": [

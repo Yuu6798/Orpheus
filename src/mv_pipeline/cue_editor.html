@@ -45,12 +45,16 @@ nav { display:grid; grid-template-columns:auto minmax(0,1fr) auto; margin-bottom
 #phrase { font-size:1.35rem; font-weight:660; line-height:1.35 }
 .clock { font-variant-numeric:tabular-nums; font-size:1.03rem; white-space:nowrap }
 .transport { margin-top:16px }
-.scrub { height:118px; margin:13px 0 4px; position:relative; background:#0c1624; border-radius:8px }
+.scrub { height:150px; margin:13px 0 4px; position:relative; background:#0c1624; border-radius:8px; touch-action:pan-y; overflow:hidden }
 canvas { display:block; width:100%; height:100% }
-#seek { position:absolute; inset:0; height:100%; width:100%; cursor:pointer; margin:0; opacity:0 }
+#seek { position:absolute; inset:0; height:100%; width:100%; margin:0; opacity:0; pointer-events:none }
 .scrub:focus-within { outline:3px solid #e2ecff; outline-offset:3px }
-#needle { position:absolute; top:0; bottom:0; width:2px; background:#fff; pointer-events:none }
-#needle:before { content:""; position:absolute; top:0; left:-5px; width:12px; height:7px; border-radius:0 0 5px 5px; background:white }
+.zoom button { min-height:34px; padding:3px 11px }
+.tight { gap:8px } .tight input { flex:1 1 7em; width:7em }
+input:not([type]),input[type=text] { border:1px solid #475e70; background:#0f1c2b; border-radius:8px; padding:8px 11px; min-height:44px }
+#label { flex:0 1 6em; width:6em }
+#noteTools { display:grid; gap:8px }
+#noteTools .group button { flex:1 1 auto }
 #reading { display:flex; gap:24px; padding:10px 0; align-items:baseline; min-height:60px }
 #reading b { font-size:1.35rem }
 .line { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 }
@@ -90,7 +94,7 @@ footer { padding:18px 0 40px }
  #edit { display:flex }
  #formTime input { width:8.5em }
  .line { gap:6px } .line button { min-width:55px; padding:6px 8px }
- .scrub { height:91px }
+ .scrub { height:116px }
  #reading { gap:12px; flex-wrap:wrap; min-height:0 }
  .transport { margin-top:10px }
  .line button small { font-size:.74rem }
@@ -121,11 +125,18 @@ footer { padding:18px 0 40px }
     <div>
       <section class="card" aria-label="試聴">
         <div class="row"><h2 id="phrase"></h2><span class="clock" id="time"></span></div>
-        <div class="scrub">
-          <canvas id="wave" aria-hidden="true"></canvas><div id="needle"></div>
+        <div class="scrub" id="scrub">
+          <canvas id="wave" aria-hidden="true"></canvas>
           <input type="range" id="seek" aria-label="試聴位置" step="any">
         </div>
-        <div class="row sub"><span id="from"></span><span id="to"></span></div>
+        <div class="row sub">
+          <span>この行　<span id="from"></span> – <span id="to"></span></span>
+          <span class="group zoom">
+            <button id="zoomOut" aria-label="時間軸を縮める" title="縮める（Ctrl＋ホイール）">−</button>
+            <button id="zoomIn" aria-label="時間軸を拡大" title="拡大（Ctrl＋ホイール）">＋</button>
+            <button id="zoomLine">この行</button><button id="zoomAll">全体</button>
+          </span>
+        </div>
         <div id="reading">
           <span>発音　<b id="voice" class="vo"></b></span>
           <span>文字　<b id="glyph" class="wo"></b></span>
@@ -146,12 +157,18 @@ footer { padding:18px 0 40px }
         <div id="noteGroup">
           <h2 class="vo">発音 <span class="sub">　開始と終了</span></h2>
           <div id="notes" class="line vo"></div>
+          <p id="noNotes" hidden>この行には発音がありません。　<button id="firstNote">発音を足す</button></p>
         </div>
         <div id="wordGroup">
           <h2 class="wo">文字 <span class="sub">　歌い出しと表示終了</span></h2>
           <div id="words" class="line wo"></div>
         </div>
-        <p>選ぶと試聴位置が移動します。発音だけを直しても文字の時刻は変わりません。</p>
+        <div class="group tight rule">
+          <label for="words-edit">本文</label><input id="words-edit" type="text" autocomplete="off" spellcheck="false">
+          <button id="reword">本文を変える</button>
+        </div>
+        <p id="fixedText" hidden>この行の字の分け方は画面で扱えないため、本文は台本の JSON で直してください。</p>
+        <p>選ぶと試聴位置が移動します。波形の上の線は、つかんで動かせます。発音だけを直しても文字の時刻は変わりません。</p>
       </section>
     </div>
     <aside class="card" aria-label="選んだ時刻の調整">
@@ -170,14 +187,28 @@ footer { padding:18px 0 40px }
         </div>
         <div id="nudge"><button id="earlier">−1 コマ</button><button id="later">＋1 コマ</button></div>
         <button id="stamp">試聴位置に合わせる</button>
+        <div id="noteTools" class="rule">
+          <div class="group tight">
+            <label for="label">音</label><input id="label" list="labels" autocomplete="off" autocapitalize="off" spellcheck="false">
+            <datalist id="labels"></datalist>
+            <button id="rename">書き方を変える</button>
+          </div>
+          <div class="group tight">
+            <button id="split" title="試聴位置で 2 つに分ける">分ける</button><button id="fuse">次とつなぐ</button>
+          </div>
+          <div class="group tight">
+            <button id="addBefore">前に足す</button><button id="addAfter">後ろに足す</button><button id="drop">消す</button>
+          </div>
+        </div>
       </div>
       <div class="group rule"><button id="undo">元に戻す</button><button id="redo">やり直す</button></div>
       <div id="status" role="status" aria-live="polite"></div>
       <details class="rule">
         <summary>聴き方と保存後の手順</summary>
         <ol>
-          <li>波形の上を押すと試聴位置が移ります。水色は発音の区間、黄色は文字の基準時刻です。</li>
+          <li>波形の上を押すと試聴位置が移り、線をつかむと時刻が動きます。水色は発音の区間、黄色は文字の基準時刻です。Ctrl＋ホイールで拡大し、Shift＋ホイールで横に動きます。吸い付きを止めるには Alt を押しながら動かします。</li>
           <li>秒を入力して「反映」を押すか、1 コマずつ直します。境界の連動は行をまたぎます。音の間に休みがあれば、その境界は連動しません。</li>
+          <li>「分ける」は試聴位置で音を 2 つにします。足す音の書き方は「音」の欄で選びます。本文を変えると、前後の同じ文字の時刻は残り、新しい文字は間に等しく並びます。</li>
           <li>「台本を保存」で cues.edited.json をダウンロードします。同じ画面で「時刻を開く」を選ぶと再開できます。</li>
           <li>口は lipsync、文字は lyric-motion で保存した台本から描き直してください。画面の表示は台本上の時刻です。描画では動きを少し先取りすることがあります。</li>
         </ol>
@@ -185,7 +216,7 @@ footer { padding:18px 0 40px }
     </aside>
   </div>
 </main>
-<footer>この端末上で動作します。閉じる前に台本を保存してください。元のファイルは変更しません。</footer>
+<footer>この端末上で動作します。編集の途中はこのブラウザに残りますが、描画に使う台本は「台本を保存」で書き出してください。元のファイルは変更しません。</footer>
 <script id="model" type="application/json">__ORPHEUS_DATA__</script>
 <script type="module">
 /* ORPHEUS_SCRIPT */

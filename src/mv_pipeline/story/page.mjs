@@ -121,7 +121,8 @@ export function editing({kind, input, initial, empty, adopt, changed, notice}) {
   window.addEventListener("keydown", event => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.isComposing) return;
     // A text field keeps the undo of the browser. Its result is recorded like typing.
-    if (event.target.matches?.("input:not([type=range]):not([type=file]), textarea")) return;
+    const target = /** @type {Partial<Element>} */ (event.target);
+    if (target.matches?.("input:not([type=range]):not([type=file]), textarea")) return;
     const key = event.key.toLowerCase();
     if (key !== "z" && key !== "y") return;
     event.preventDefault();
@@ -185,7 +186,7 @@ export function clipTime(range, local, frames) {
 }
 
 // One clock for the page. Without a sound file it runs silently on the timer of the browser.
-export function player({audio, button, slider, seconds, tick, failed}) {
+export function player({audio, button, slider, seconds, tick, failed = () => {}}) {
   let base = 0, started = 0, playing = false, until = Infinity, request = 0, sound = false, turn = 0;
   const clamp = t => Math.min(seconds, Math.max(0, t));
   const now = () => clamp(sound ? audio.currentTime : playing ? base + (performance.now() - started) / 1000 : base);

@@ -44,14 +44,29 @@ def check_model_wheel(path):
                 raise RuntimeError(f"Model3d resource mismatch: {entry}")
 
 
+def check_motion_wheel(path):
+    """The motion tool carries its own pages. They must be in its wheel, and nothing else may be."""
+    source = ROOT / "tools/terpsichore/src"
+    with zipfile.ZipFile(path) as wheel:
+        check_license(wheel)
+        entries = {name for name in wheel.namelist() if ".dist-info/" not in name}
+        expected = {file.relative_to(source).as_posix() for kind in ("*.py", "*.html") for file in (source / "terpsichore").rglob(kind)}
+        if entries != expected:
+            raise RuntimeError(f"Unexpected terpsichore wheel content: {sorted(entries ^ expected)}")
+        for entry in entries:
+            if wheel.read(entry) != (source / entry).read_bytes():
+                raise RuntimeError(f"Terpsichore resource mismatch: {entry}")
+
+
 def check_wheel(path):
     with zipfile.ZipFile(path) as wheel:
         check_license(wheel)
         pages = {
             "mv_pipeline/song_review.html", "mv_pipeline/song_review.mjs",
             "mv_pipeline/cue_editor.html", "mv_pipeline/cue_editor.mjs",
-            "mv_pipeline/story/review.html", "mv_pipeline/story/kanji.html",
-            "mv_pipeline/story/page.mjs",
+            "mv_pipeline/page_keep.mjs", "mv_pipeline/page_timeline.mjs",
+            "mv_pipeline/workbench.html", "mv_pipeline/workbench.mjs",
+            "mv_pipeline/story/review.html", "mv_pipeline/story/kanji.html", "mv_pipeline/story/page.mjs",
         }
         # Check the required resources even if the build omitted a page entirely.
         for entry in sorted(pages):
@@ -129,6 +144,8 @@ def check(tmp):
     result = run("python", "-I", "-X", "utf8", str(ROOT / "examples/fx_mv/run.py"), "音付き Example")
     assert result["workflow"] == "complete" and result["technical_pass"] and not result["accepted"]
     assert Path(result["video"]).is_file()
+    parts = {row["id"]: row for row in run("orpheus-mv", "features", "--json")["features"]}
+    assert parts["song"]["available"] and not parts["remotion"]["available"] and parts["remotion"]["needs"]
     version = run("orpheus-mv", "--response-json", "--version")["result"]["version"]
     assert version == wheel.name.split("-")[1]
     if os.name == "nt":
@@ -158,6 +175,9 @@ def check(tmp):
     subprocess.run(["uv", "build", "tools/model3d", "--out-dir", str(tmp)], env=env, cwd=ROOT, check=True)
     model_wheel, = tmp.glob("orpheus_model3d-*.whl")
     check_model_wheel(model_wheel)
+    subprocess.run(["uv", "build", "tools/terpsichore", "--wheel", "--out-dir", str(tmp)], env=env, cwd=ROOT, check=True)
+    motion_wheel, = tmp.glob("orpheus_terpsichore-*.whl")
+    check_motion_wheel(motion_wheel)
     subprocess.run(["uv", "pip", "install", "--python", exe("python"), "--no-index", str(model_wheel)],
                    cwd=tmp, env=env, check=True)
     subprocess.run(["uv", "pip", "check", "--python", exe("python")], cwd=tmp, env=env, check=True)

@@ -45,6 +45,8 @@ include = [
     "/src/**/*.py", "/src/**/*.json", "/contracts/*.schema.json", "/prompts/*.md",
     "/src/mv_pipeline/song_review.html", "/src/mv_pipeline/song_review.mjs",
     "/src/mv_pipeline/cue_editor.html", "/src/mv_pipeline/cue_editor.mjs",
+    "/src/mv_pipeline/page_keep.mjs", "/src/mv_pipeline/page_timeline.mjs",
+    "/src/mv_pipeline/workbench.html", "/src/mv_pipeline/workbench.mjs",
     "/src/mv_pipeline/story/review.html", "/src/mv_pipeline/story/kanji.html",
     "/src/mv_pipeline/story/page.mjs",
     "/docs/**/*.md", "/tools/model3d/pyproject.toml", "/tools/model3d/src/**/*.py",

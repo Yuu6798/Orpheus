@@ -131,6 +131,17 @@ def _sung_part(image, fraction, vertical):
     return part
 
 
+class Layer:
+    """歌詞の層。呼ぶと全コマを folder へ書き、draw は区間の試写（song_clip）が要るコマだけを同じ描き方で描く。"""
+
+    def __init__(self, draw, size, count):
+        self.draw, self.size, self.count = draw, size, count
+
+    def __call__(self, folder, cached=None):
+        folder.mkdir()
+        write_frames(folder, self.size, self.count, self.draw, cached=cached)
+
+
 def compose(props, font_path=None, motion="float", anchor="lower", bpm=None, options=None):
     """options は song_typeset の選択（wrap・vertical・ruby）と scale。行の words があれば、色を歌に合わせて流す。"""
     options = options or {}
@@ -143,7 +154,7 @@ def compose(props, font_path=None, motion="float", anchor="lower", bpm=None, opt
         font = ImageFont.truetype(path, EM) if path else ImageFont.load_default(size=EM)
         paint = _painter(path, chars, stroke_width=10)
     except (OSError, ValueError) as exc:
-        raise PipelineError(f"歌詞に合うフォントを --font で指定してください（{exc}）") from exc
+        raise PipelineError(f"歌詞に合うフォントを、画面では「フォント」の欄、命令では --font で指定してください（{exc}）") from exc
     spans = [(row, _make_line(row, font, size, fps, motion, anchor, bpm, {**options, "words": bool(row.get("words"))}))
              for row in props["lines"]]
     # write_frames always invokes draw on the caller in ascending order.
@@ -163,8 +174,4 @@ def compose(props, font_path=None, motion="float", anchor="lower", bpm=None, opt
                     image = _sung_part(image, sung, options.get("vertical"))
                 frame.alpha_composite(image, (round(x), round(y)))
 
-    def render(folder, cached=None):
-        folder.mkdir()
-        write_frames(folder, size, props["duration_frames"], draw, cached=cached)
-
-    return render, path
+    return Layer(draw, size, props["duration_frames"]), path

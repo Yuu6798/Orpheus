@@ -11,6 +11,7 @@ from mv_pipeline.validate import require
 
 INDEX = "SHA256SUMS.txt"
 ROOT = "Orpheus/"
+LIMIT = 256 * 1024**2
 
 
 def digest(data):
@@ -32,14 +33,14 @@ def members(files, allowed):
     return {**files, INDEX: "".join(lines).encode("utf-8")}
 
 
-def verify(path, allowed):
+def verify(path, allowed, limit=LIMIT):
     expected = {ROOT + name for name in [*allowed, INDEX]}
     with ZipFile(path) as z:
         require(
             set(z.namelist()) == expected and len(z.infolist()) == len(expected),
             "配布 ZIP の内容が予定した一覧と一致しません",
         )
-        require(sum(info.file_size for info in z.infolist()) <= 256 * 1024**2, "配布 ZIP の内容が大きすぎます")
+        require(sum(info.file_size for info in z.infolist()) <= limit, "配布 ZIP の内容が大きすぎます")
         lines = []
         for name in sorted(allowed):
             data = z.read(ROOT + name)
@@ -48,7 +49,7 @@ def verify(path, allowed):
     return {"files": len(expected), "sha256": sha256(path), "bytes": path.stat().st_size}
 
 
-def publish(out, files, allowed):
+def publish(out, files, allowed, limit=LIMIT):
     out = Path(out).absolute()
     if out.suffix.lower() != ".zip" or out.exists() or out.is_symlink():
         raise PipelineError("新しい ZIP ファイル名を指定してください")
@@ -60,8 +61,9 @@ def publish(out, files, allowed):
             for name, data in sorted(contents.items()):
                 info = ZipInfo(ROOT + name)
                 info.create_system = 3
-                info.external_attr = 0o100644 << 16
+                # macOS と Linux の起動用だけ、展開したまま実行できるようにする
+                info.external_attr = (0o100755 if name.endswith((".sh", ".command")) else 0o100644) << 16
                 z.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=9)
-        report = verify(path, allowed)
+        report = verify(path, allowed, limit)
         _install_file(path, out)
     return {**report, "archive": str(out)}

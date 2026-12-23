@@ -1,6 +1,7 @@
 """A private, reproducible comparison on one reference timeline."""
 
 import csv
+import hashlib
 import json
 from collections import Counter
 from pathlib import Path
@@ -99,6 +100,8 @@ def viewer(out, sync, tracks, report, charts, info, movie, beats):
         "report": report,
         "charts": charts,
     }
+    # The browser keeps unfinished point edits under this fingerprint, so another comparison never picks them up.
+    data["input"] = hashlib.sha256(json.dumps(data, sort_keys=True, allow_nan=False).encode()).hexdigest()
     payload = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
     template = Path(__file__).with_name("comparison.html").read_text("utf8")
     (out / "comparison.html").write_text(template.replace("__COMPARISON__", payload), encoding="utf8", newline="\n")
