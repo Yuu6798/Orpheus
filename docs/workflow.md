@@ -135,7 +135,7 @@ uv run mv workflow check P/check/workflow.json --out P/check/report --brief
 | `fx-segments` | timeline の sha256 | 対象の timeline（`--interval` があればその区間） | timeline の `audio` の sha256 と、`offset_s` + 区間の開始。`mix` は、描画が書いた `mix.wav` | 全体に 1 回で重ねた連番を測り直す | ショットの絵・動画、hooks、LUT、拍、`mix` の素材 |
 | `dance-frames` | 設定の sha256 | 対象の設定で描いた記録 | 設定の `audio` の sha256 と、`offset_s` + 最初のコマ | 同じ | 一覧の JSON と、その中のコマの画像、LUT |
 | `story` | 絵コンテの指紋 | 絵コンテから書き出した timeline | 絵コンテが解析した音源の sha256 と 0 秒 | 同じ。下書きなら、今の歌詞の全行を描いたか | 書き出した絵・音。台帳の原画は比べられない |
-| `model3d` | 工程表の sha256 | 工程表の出力から描いた最初の記録 | その描画の設定の `audio` | 同じ | 工程表の入力 |
+| `model3d` | 工程表の sha256 | 工程表の出力から描いた最初の記録 | その描画の設定の `audio` | 同じ | 工程表の入力・preset・対応表（semantic_map） |
 | `fx-draft` | フォルダーの `cuts.json` の sha256 | 下書きの記録 | フォルダーの `audio.wav` の sha256 と 0 秒 | 今の歌詞の全行を描いたか | フォルダーの中の材料と、書体・配置 |
 | `terpsichore` | job の sha256 | なし（動画が無い） | なし | なし | job の `inputs`。`source_sha256` だけの映像は比べられない |
 

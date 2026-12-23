@@ -202,10 +202,28 @@ def _join(step, record_base):
         require(path.is_file() and sha256(path) == item["sha256"], f"つないだときから入力が変わっています（{path}）")
 
 
+def _model3d_context(step, source, recipe):
+    """preset と対応表（semantic_map）。入力と同じく、対象の工程表が今指すファイルを見る。"""
+    found = []
+    for name, title in (("preset", "preset"), ("semantic_map", "対応表")):
+        recorded, named = step.data.get(name), recipe.get(name)
+        path = (source.parent / named).resolve() if named else None
+        if not recorded and path is None or recorded and path is not None and path.is_file() and sha256(path) == recorded["sha256"]:
+            continue
+        # 実行のときに --preset で差し替えたものは、工程表からたどれない
+        written = (Path(step.data["recipe"]["path"]).parent / named).resolve() if named else None
+        if not recorded or written is None or Path(recorded["path"]).resolve() != written:
+            found.append(missing(f"input:{name}", f"実行に使った{title}", "工程表と実行の記録の両方にある、同じファイル"))
+            continue
+        require(False, f"実行したときから{title}が変わっています（{path}）")
+    return found
+
+
 def _model3d(step, source, record_base):
     """入力は、記録にある場所ではなく、対象の工程表が今指すファイルを見る（工程表は別のフォルダーへ写しても指紋が同じ）。"""
     require(step.data["recipe"]["sha256"] == sha256(source), f"実行の記録は、別の工程表のものです（{step.record}）")
-    listed, found = read_json(source).get("inputs") or {}, []
+    recipe = read_json(source)
+    listed, found = recipe.get("inputs") or {}, _model3d_context(step, source, recipe)
     for name in sorted({*listed, *step.data["inputs"]}):
         if name not in listed or name not in step.data["inputs"]:
             found.append(missing(f"input:{name}", f"工程表の入力 {name}", "工程表と実行の記録の両方にある入力"))
