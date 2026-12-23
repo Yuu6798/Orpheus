@@ -187,7 +187,7 @@ export function clipTime(range, local, frames) {
 
 // One clock for the page. Without a sound file it runs silently on the timer of the browser.
 export function player({audio, button, slider, seconds, tick, failed = () => {}}) {
-  let base = 0, started = 0, playing = false, until = Infinity, request = 0, sound = false;
+  let base = 0, started = 0, playing = false, until = Infinity, request = 0, sound = false, turn = 0;
   const clamp = t => Math.min(seconds, Math.max(0, t));
   const now = () => clamp(sound ? audio.currentTime : playing ? base + (performance.now() - started) / 1000 : base);
   function show() {
@@ -198,6 +198,7 @@ export function player({audio, button, slider, seconds, tick, failed = () => {}}
   }
   function stop(t = now()) {
     base = clamp(t);
+    turn++;
     playing = false;
     until = Infinity;
     cancelAnimationFrame(request);
@@ -220,8 +221,11 @@ export function player({audio, button, slider, seconds, tick, failed = () => {}}
     base = now();
     started = performance.now();
     playing = true;
+    const mine = ++turn;
     if (sound) {
-      try { await audio.play(); } catch { return stop(); }
+      // Stopping rejects the play request before it. That must not stop the one that replaced it.
+      try { await audio.play(); } catch { return mine === turn ? stop() : undefined; }
+      if (mine !== turn) return;
     }
     cancelAnimationFrame(request);
     loop();
@@ -230,7 +234,8 @@ export function player({audio, button, slider, seconds, tick, failed = () => {}}
   slider.step = "0.001";
   slider.addEventListener("input", () => stop(Number(slider.value)));
   button.addEventListener("click", () => playing ? stop() : play());
-  audio.addEventListener("pause", () => { if (playing && sound) stop(); });
+  // The event of our own pause arrives late, when the next excerpt may already be playing.
+  audio.addEventListener("pause", () => { if (playing && sound && audio.paused) stop(); });
   // The bytes can match and still be a format this browser cannot decode.
   audio.addEventListener("error", () => {
     if (!sound) return;
