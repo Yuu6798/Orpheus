@@ -24,6 +24,7 @@ settings.json（look.lit が書く。DEFAULTS に重ねる）:
   まわりの明るさも縁の光も足さない）。soft・rim.materials と同じ材質には書けない
 - painted・matcap・skin・shadow_lights: 陰影まで描いた絵をそのまま見せる塗りと、その影のための光（省くと使わない）。作りと値の意味は
   painted_look.py の説明。soft・unlit・rim.materials と同じ材質には書けない
+- over: 前髪に隠れた眉や目尻を、髪の上へ薄く透かして見せるメッシュ（省くと作らない）。作りと値の意味は over_look.py の説明
 塗り（リポジトリ外の試作 3 作目の VRM のダンスの演出版と同じ組み方）:
 - 絵の色 ×（まわりの明るさ ＋ 光の当たり具合を 2 段に分けたもの × 光の色あい）を Emission で出す。
 - 光の当たり具合: 白い Diffuse BSDF を Shader to RGB で読み（舞台の光の向き・色・影を受ける。EEVEE でだけ働く）、RGB のいちばん
@@ -51,9 +52,10 @@ import os
 import sys
 
 try:   # パッケージとして読むとき（テスト）
-    from . import painted_look, toon_look
+    from . import over_look, painted_look, toon_look
 except ImportError:   # Blender が台本として動かすとき
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import over_look
     import painted_look
     import toon_look
 
@@ -447,6 +449,9 @@ def main(argv=None):
     both = sorted(set(unlit) & set(settings["soft"]))
     if both:
         raise SystemExit(f"unlit の材質は soft にできません（光を受けないので段が無い）: {both}")
+    stray = sorted(set(settings.get("over") or {}) - set(meshes))
+    if stray:
+        raise SystemExit(f"over のメッシュが、塗りを替えるメッシュにありません: {stray}（あるのは {sorted(meshes)}）")
     lights = painted_look.place_lights(bpy, settings.get("shadow_lights") or {})
     rim = rim_settings(settings)
     if rim is not None:
@@ -473,7 +478,9 @@ def main(argv=None):
             made[m.name] = lit_material(bpy, m, sources[m.name], m.name in settings["soft"], settings, rim_group, amounts[m.name])
         return made[m.name]
 
-    slots, moved = swap_slots(list(bpy.data.objects), meshes, lit_for)
+    objects = list(bpy.data.objects)                     # 透かす写しは、塗りを替える枠に数えない
+    copies = over_look.copies(bpy, settings.get("over") or {}, sources, source_color)
+    slots, moved = swap_slots(objects, meshes, lit_for)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.out_blend))
     materials = []
     for source, skin in made.items():
@@ -497,6 +504,8 @@ def main(argv=None):
         report["rim"] = {"group": rim_group.name, "materials": sum(1 for a in amounts.values() if a > 0)}
     if lights:
         report["shadow_lights"] = lights
+    if copies:
+        report["over"] = copies
     if kinds:                                            # 影を読む塗りのメッシュに、影のための光のほかに当たる光
         shaded = sorted({s["object"] for s in slots if kinds.get(s["source"]) in ("painted", "skin")})
         report["other_lights"] = painted_look.other_lights(bpy, shaded) if shaded else []

@@ -507,7 +507,8 @@ MODEL3D_OVERRIDES: dict[str, _ModelOverride] = {
     "check.sheet_match": {"aliases": ["設定画と重ねる", "設定画と重ねて比べる", "設定画との差", "三面図との差", "人物の輪郭の差"]},
     "check.face_profile": {"aliases": ["横顔の差", "横顔を設定画に合わせる", "鼻先と唇と顎の前後", "顎の尖り"]},
     "look.toon": {"aliases": ["セル塗り", "セル画のような影", "トゥーン", "輪郭線の太さ", "輪郭線の色"]},
-    "look.lit": {"aliases": ["舞台の光を受ける塗り", "絵の色をそのまま見せる", "絵の色のまま影を付ける", "肌の塗り", "肌の赤みと照り", "金属の塗り"]},
+    "look.lit": {"aliases": ["舞台の光を受ける塗り", "絵の色をそのまま見せる", "絵の色のまま影を付ける", "肌の塗り", "肌の赤みと照り", "金属の塗り",
+                             "前髪の上に眉を透かす", "髪から透ける眉"]},
     "external.run": {
         "aliases": ["外部プロセス", "生成器を呼ぶ", "外部リギング", "任意CLI接続"],
         "tools": ["configured-process"], "network_mode": "recipe-defined", "external_process_mode": "always",
