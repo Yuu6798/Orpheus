@@ -226,7 +226,7 @@ uv run --no-sync python examples/image_to_stage/run.py projects/camera
 | 世界観と原画を共有して絵コンテを作る | [曲に合わせたカット割りと設定の照合](docs/story.md) ・ [3 案を試す](#絵コンテを比べる) |
 | 歌詞を演出する | [読みの下書き](docs/mora-draft.md) ・ [リップシンク](docs/lipsync.md) ・ [リリックモーション](docs/lyric-motion.md) ・ [字幕](docs/subtitles.md) |
 | 音と動きを合わせる | [拍・打音・低音](docs/audio.md) ・ [ダンス編集](docs/dance.md) ・ [3D の制作手順](docs/model3d-dance.md) |
-| GPU に渡す前に作業量と回収手順を確認する | [手元で荷造り・予算照合・停止・回収を試す](docs/recipes/gpu-rehearsal.md)（ソース版、送信・起動なし） |
+| GPU に渡す前に作業量と回収手順を確認する | [手元で荷造り・予算照合・停止・回収を試す](docs/recipes/gpu-rehearsal.md)（ソース版、送信・起動なし）。[実際のジョブを SSH・RunPod・Colab へ渡す入口](docs/recipes/gpu-rehearsal.md#実際のジョブを動かす)は実験的で、本物の GPU では未確認 |
 | 編集した絵を受け取る | [画像の依頼と差分の確認](docs/handoff.md) ・ [キャラクターの確認](docs/character-review.md) |
 | 仕上がりを調べる | [歌詞・顔・拍の検査](docs/gate.md) ・ [動画の検品](docs/inspect.md) ・ [一覧画像](docs/sheet.md) ・ [納品用の動画](docs/deliver.md) |
 

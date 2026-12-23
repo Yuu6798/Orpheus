@@ -1,0 +1,14 @@
+{
+  "schema_version": "gpu-job/0.1",
+  "name": "example-frames",
+  "command": ["{python}", "{inputs}/make_frames.py", "{inputs}/look/look.json", "{outputs}"],
+  "inputs": [
+    {"source": "make_frames.py", "path": "make_frames.py"},
+    {"source": "look", "path": "look"}
+  ],
+  "outputs": [
+    {"path": "frames", "type": "dir", "max_bytes": 1048576, "min_files": 12, "max_files": 12, "suffixes": [".png"], "format": "png"},
+    {"path": "report.json", "type": "file", "max_bytes": 65536, "format": "json"}
+  ],
+  "limits": {"max_input_bytes": 1048576, "max_output_bytes": 2097152, "run_seconds": 120}
+}
