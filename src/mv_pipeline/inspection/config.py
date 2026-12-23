@@ -53,7 +53,15 @@ THRESHOLDS = {
     "plan_merge_s": 0.15,      # 修正計画: すき間がこれ以下の所は 1 つの区間にまとめる（間の短い良いコマを前後の生成し直しに挟まない）
     "plan_pad_frames": 2,      # 修正計画: 生成し直す区間を前後に広げるコマ数
 }
-VLM_DEFAULTS = {"every_s": 1.0, "max_frames": 24, "max_side": 768, "language": "ja"}
+# 任意の検査（extras に書いたときだけ動かす。動かさなかったことは報告に残る）
+EXTRAS = ("ghost", "parts", "reference_shape")
+EXTRA_THRESHOLDS = {
+    "ghost": {"ghost_max": 0.12, "ghost_ratio": 0.45},           # 二重写し: 混ぜ合わせの残差の上限と、すぐ前後のコマの残差の何倍以下か
+    "parts": {"part_min": 0.02, "part_blur_ratio": 0.6},         # 部位の拡大: 動きをならした構造の差の下限、細かさの比の上限
+    "reference_shape": {},
+}
+VLM_DEFAULTS = {"every_s": 1.0, "max_frames": 24, "max_side": 768, "language": "ja", "layout": "single", "strip_frames": 5, "strip_gap_s": 0.085}
+STRIP_MAX_SIDE = 1536      # 続きのコマを並べるとき（vlm.layout: strip）の、並べた画像の長辺の既定
 DEFAULT_KEY = {"tolerance": 0.22, "softness": 0.12}    # dance の key と同じ既定値
 ANALYSIS_WIDTH = 320
 
@@ -74,6 +82,8 @@ class Config:
     foreground: dict | None = None                       # 全体の既定（None = 書いていない）
     vlm: dict = field(default_factory=dict)
     cues: dict | None = None                        # 全体の演出の時刻（cues.load の形。None = 書いていない）
+    extras: tuple = ()                              # 任意の検査
+    parts: list | None = None                       # 部位の箱（None = 人物の切り抜きから頭・上半身・下半身）
     notes: list = field(default_factory=list)       # 実行中に気づいた注意（報告に残す）
 
     def resolve(self, value):
@@ -98,11 +108,21 @@ def _validate(raw, path=None):
 
 
 def normalize_foreground(value):
-    """None / "none" / {"key": {...}} / {"box": [...]} → None / {"kind": "none"} / {"kind": "key", "key": …} / {"kind": "box", "box": …}。"""
+    """None / "none" / "program" / {"key": {...}} / {"box": [...]} / {"masks": …} / {"program": {...}} / {"estimate": …} → {"kind": …, …} か None。"""
     if value is None:
         return None
     if value == "none":
         return {"kind": "none"}
+    if value == "program":
+        return {"kind": "program"}
+    if "masks" in value:
+        spec = value["masks"] if isinstance(value["masks"], dict) else {"path": value["masks"]}
+        return {"kind": "masks", **{k: v for k, v in spec.items() if not k.startswith("x_")}}
+    if "program" in value:
+        return {"kind": "program", **{k: v for k, v in value["program"].items() if not k.startswith("x_")}}
+    if "estimate" in value:
+        spec = value["estimate"] if isinstance(value["estimate"], dict) else {"method": value["estimate"]}
+        return {"kind": "estimate", **{k: v for k, v in spec.items() if not k.startswith("x_")}}
     if "key" in value:
         key = value["key"]
         return {"kind": "key", "key": {"color": [float(c) for c in key["color"]],
@@ -122,8 +142,11 @@ def load(path):
         raise input_error(f"inspect の設定の schema_version は {SCHEMA_VERSION!r} にしてください",
                           kind="json", path=path, field="/schema_version", code="SCHEMA_ERROR")
     _validate(raw, path=path)
-    thresholds = dict(THRESHOLDS)
-    unknown = sorted(set(raw.get("thresholds", {})) - set(THRESHOLDS))
+    extras = tuple(raw.get("extras", ()))
+    if "parts" in raw and "parts" not in extras:
+        raise PipelineError('parts（部位の箱）は extras に "parts" を書いたときに使います')
+    thresholds = {**THRESHOLDS, **{k: v for extra in extras for k, v in EXTRA_THRESHOLDS[extra].items()}}
+    unknown = sorted(set(raw.get("thresholds", {})) - set(thresholds))
     if unknown:
         raise PipelineError(f"知らないしきい値です: {unknown}（使える名前は docs/inspect.md の表）")
     for name, value in raw.get("thresholds", {}).items():
@@ -141,6 +164,7 @@ def load(path):
     if thresholds["jitter_reversals"] > 1:
         raise PipelineError("しきい値 jitter_reversals は 0 より大きく 1 以下にしてください")
     from . import cues as cue_times
+    from .part_specs import load_specs
 
     def read_cues(spec, owner):
         try:
@@ -155,11 +179,17 @@ def load(path):
                     checks=tuple(raw["checks"]) if "checks" in raw else ("continuity", "motion", "shape", "costume"),
                     analysis_width=int(raw.get("analysis_width", ANALYSIS_WIDTH)),
                     origins=dict(raw.get("origins", {})), foreground=normalize_foreground(raw.get("foreground")),
-                    vlm={**VLM_DEFAULTS, **{k: v for k, v in raw.get("vlm", {}).items() if not k.startswith("x_")}},
-                    cues=read_cues(raw.get("cues"), path.name))
+                    vlm={**VLM_DEFAULTS, **({"max_side": STRIP_MAX_SIDE} if raw.get("vlm", {}).get("layout") == "strip" else {}), **{k: v for k, v in raw.get("vlm", {}).items() if not k.startswith("x_")}},
+                    cues=read_cues(raw.get("cues"), path.name), extras=extras, parts=load_specs(raw.get("parts"), resolved.parent))
     for box_owner in [config.foreground] + [normalize_foreground(c.get("foreground")) for c in raw.get("clips", [])]:
-        if box_owner and box_owner["kind"] == "box" and not _box_ok(box_owner["box"]):
+        if box_owner and "box" in box_owner and not _box_ok(box_owner["box"]):
             raise PipelineError(f"foreground の box は [x0, y0, x1, y1] で x0 < x1・y0 < y1 にしてください: {box_owner['box']}")
+        if box_owner and box_owner["kind"] == "estimate" and (box_owner["method"] == "grabcut") != ("box" in box_owner):
+            raise PipelineError("foreground.estimate の box は、method が grabcut のときに必ず書き、motion では書きません")
+        if box_owner and box_owner["kind"] == "masks" and not config.resolve(box_owner["path"]).exists():
+            raise PipelineError(f"foreground.masks が見つかりません: {box_owner['path']}")
+    if config.foreground and config.foreground["kind"] == "masks" and len(raw.get("clips", [])) != 1:
+        raise PipelineError("foreground.masks は、動画が 2 本以上か dance_spec のときは clips[].foreground に書いてください（マスクは動画ごとに違うため）")
     for item in raw.get("reference", []):
         if "box" in item and not _box_ok(item["box"]):
             raise PipelineError(f"reference の box は [x0, y0, x1, y1] で x0 < x1・y0 < y1 にしてください: {item['box']}")
@@ -168,13 +198,17 @@ def load(path):
             raise PipelineError(f"設定画が見つかりません: {item['path']}")
         config.references.append({"path": file, "rel": item["path"], "view": item.get("view"), "box": item.get("box"),
                                   "background": item.get("background", "auto"), "key": normalize_foreground({"key": item["key"]})["key"]
-                                  if "key" in item else None})
+                                  if "key" in item else None, "split": item.get("split"), "mask": None})
+        if item.get("background") == "mask" or "mask" in item:
+            if "mask" not in item or "key" in item or item.get("background", "mask") != "mask":
+                raise PipelineError(f"設定画の mask は、人物が白のマスク画像のパスです（background は mask、key とは併用しない）: {item['path']}")
+            config.references[-1]["mask"] = config.resolve(item["mask"])
+            if not config.references[-1]["mask"].is_file():
+                raise PipelineError(f"設定画のマスクが見つかりません: {item['mask']}")
     if "dance_spec" in raw:
         config.dance_spec = config.resolve(raw["dance_spec"])
         if not config.dance_spec.is_file():
             raise PipelineError(f"dance の spec が見つかりません: {raw['dance_spec']}")
-        if config.cues is not None:
-            raise PipelineError("cues は clips の書き方で使います（dance_spec で見る素材のコマの時刻は、出力の時刻と違うため）")
         return config
     if config.origins:
         raise PipelineError("origins は dance_spec と使います（clips では clips[].origin に書いてください）")

@@ -1557,13 +1557,14 @@ options:
 {"options": ["--result"], "dest": "result", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": "RESULT.json"}
 {"options": ["--replace"], "dest": "replace", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv inspect
-usage: mv inspect [-h] {cuts,init,check,demo,recall} ...
+usage: mv inspect [-h] {cuts,init,check,repair,demo,recall} ...
 
 positional arguments:
-  {cuts,init,check,demo,recall}
+  {cuts,init,check,repair,demo,recall}
     cuts                find hard cut candidates and middle frames, dimensions and color tags in a constant-rate video
     init                write inspect.json (inspect/0.1) for one video: intended cuts, design sheets and the cut-out. Reads the video only; run check next
     check               measure every frame and write the report, stills and fix plan
+    repair              turn fix_plan.json into a repaired copy: shows what it would do, and writes only with --apply (never overwrites the source)
     demo                write a synthetic clip with known anomalies, a design sheet and inspect.json
     recall              count how many time-stamped flaws (inspect-pointers/0.1 or the demo's expected.json) the report had caught (recall). Does not change the report or judge the work
 
@@ -1571,9 +1572,9 @@ options:
   -h, --help            show this help message and exit
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
-{"options": [], "dest": "inspect_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["cuts", "init", "check", "demo", "recall"], "required": true, "metavar": null}
+{"options": [], "dest": "inspect_command", "action": "_SubParsersAction", "nargs": "A...", "const": null, "default": null, "type": null, "choices": ["cuts", "init", "check", "repair", "demo", "recall"], "required": true, "metavar": null}
 ==== mv inspect cuts
-usage: mv inspect cuts [-h] [--out OUT] [--threshold THRESHOLD] [--min-frames MIN_FRAMES] video
+usage: mv inspect cuts [-h] [--out OUT] [--method {difference,context}] [--threshold THRESHOLD] [--max-fade MAX_FADE] [--variable-rate] [--truth TRUTH] [--tolerance TOLERANCE] [--min-frames MIN_FRAMES] video
 
 positional arguments:
   video
@@ -1581,18 +1582,30 @@ positional arguments:
 options:
   -h, --help            show this help message and exit
   --out OUT             write JSON for sheet --cuts and inspect init --cuts (default: stdout)
+  --method {difference,context}
+                        difference: neighbouring frames only (default). context: compare with the frames around, find crossfades and dips to black, and skip flashes and pans (measured on synthetic clips; check the list by eye)
   --threshold THRESHOLD
-                        mean absolute RGB change in (0,1] (default 0.16)
+                        difference: mean absolute RGB change in (0,1] (default 0.16)
+  --max-fade MAX_FADE   context: longest crossfade in seconds (default 2)
+  --variable-rate       accept a video with uneven frame times and write each frame's own time (fps becomes the average)
+  --truth TRUTH         known boundaries (inspect-cuts-truth/0.1): also count found, missed and extra candidates
+  --tolerance TOLERANCE
+                        frames allowed on both sides of a known boundary (default 0)
   --min-frames MIN_FRAMES
                         minimum frames on each side of a cut (default 1)
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "video", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
 {"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
-{"options": ["--threshold"], "dest": "threshold", "action": "_StoreAction", "nargs": null, "const": null, "default": 0.16, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--method"], "dest": "method", "action": "_StoreAction", "nargs": null, "const": null, "default": "difference", "type": null, "choices": ["difference", "context"], "required": false, "metavar": null}
+{"options": ["--threshold"], "dest": "threshold", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--max-fade"], "dest": "max_fade", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "float", "choices": null, "required": false, "metavar": null}
+{"options": ["--variable-rate"], "dest": "variable_rate", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--truth"], "dest": "truth", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--tolerance"], "dest": "tolerance", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--min-frames"], "dest": "min_frames", "action": "_StoreAction", "nargs": null, "const": null, "default": 1, "type": "int", "choices": null, "required": false, "metavar": null}
 ==== mv inspect init
-usage: mv inspect init [-h] --out OUT [--cuts CUTS] [--cut-frames CUT_FRAMES] [--timeline TIMELINE] [--frames FRAMES] [--id ID] [--reference REFERENCE] [--key KEY] [--box BOX] [--checks CHECKS] [--force] [--brief] video
+usage: mv inspect init [-h] --out OUT [--cuts CUTS] [--cut-frames CUT_FRAMES] [--timeline TIMELINE] [--frames FRAMES] [--id ID] [--reference REFERENCE] [--key KEY] [--box BOX] [--masks MASKS] [--estimate {motion,grabcut}] [--checks CHECKS] [--force] [--brief] video
 
 positional arguments:
   video                 video (or still image) to inspect
@@ -1610,6 +1623,9 @@ options:
                         design sheet image, optionally PATH@VIEW (e.g. sheets/front.png@front); repeatable
   --key KEY             green-screen cut-out: R,G,B or green / blue
   --box BOX             fixed cut-out box x0,y0,x1,y1 in 0..1
+  --masks MASKS         person masks you already have: a folder of numbered images or a mask video (white = person)
+  --estimate {motion,grabcut}
+                        estimate the person without a green screen: motion (the person must move past the background) or grabcut (needs --box)
   --checks CHECKS       comma-separated subset of continuity,motion,shape,costume (default: all)
   --force               overwrite an inspect.json that differs (for example one edited by hand)
   --brief               print a few lines instead of the JSON summary
@@ -1625,11 +1641,13 @@ options:
 {"options": ["--reference"], "dest": "reference", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--key"], "dest": "key", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--box"], "dest": "box", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--masks"], "dest": "masks", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--estimate"], "dest": "estimate", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": ["motion", "grabcut"], "required": false, "metavar": null}
 {"options": ["--checks"], "dest": "checks", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--force"], "dest": "force", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv inspect check
-usage: mv inspect check [-h] [--out OUT] [--previous-report PREVIOUS_REPORT] [--vlm VLM] [--brief] [--allow-send] [--vlm-packet] [--vlm-response VLM_RESPONSE] [--vlm-legacy-response] [--quiet] config
+usage: mv inspect check [-h] [--out OUT] [--previous-report PREVIOUS_REPORT] [--vlm VLM] [--brief] [--segmenter SEGMENTER] [--allow-send] [--vlm-packet] [--vlm-response VLM_RESPONSE] [--vlm-legacy-response] [--quiet] config
 
 positional arguments:
   config                inspect.json (inspect/0.1)
@@ -1641,7 +1659,9 @@ options:
                         compare events with an earlier inspect_report.json (same clip IDs, fps and inspected ranges)
   --vlm VLM             VLM adapter config (tool, version, argv, sends_data). Runs only when given here
   --brief               print one or two lines instead of the JSON summary
-  --allow-send          allow a VLM adapter with sends_data: true to send frames and sheets
+  --segmenter SEGMENTER
+                        person cut-out adapter config for clips whose foreground is "program". Runs only when given here
+  --allow-send          allow a VLM or cut-out adapter with sends_data: true to send frames and sheets
   --vlm-packet          write the VLM request packet only (nothing is sent)
   --vlm-response VLM_RESPONSE
                         import a VLM response written for this run's request packet
@@ -1655,19 +1675,53 @@ options:
 {"options": ["--previous-report"], "dest": "previous_report", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--vlm"], "dest": "vlm", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--segmenter"], "dest": "segmenter", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--allow-send"], "dest": "allow_send", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--vlm-packet"], "dest": "vlm_packet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--vlm-response"], "dest": "vlm_response", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
 {"options": ["--vlm-legacy-response"], "dest": "vlm_legacy_response", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 {"options": ["--quiet"], "dest": "quiet", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+==== mv inspect repair
+usage: mv inspect repair [-h] [--out OUT] [--apply] [--set R01=METHOD] [--with R01=PATH] [--only ONLY] [--program PROGRAM] [--allow-send] [--render] [--crf CRF] [--brief] plan
+
+positional arguments:
+  plan               fix_plan.json, or the report folder that holds it
+
+options:
+  -h, --help         show this help message and exit
+  --out OUT          new or empty folder (default: inspect_repair beside the report folder)
+  --apply            write the repaired video or dance spec copy (without it, only the plan is shown)
+  --set R01=METHOD   choose the fix for a segment: hold, blend, flow, decimate, trim, program or none; repeatable
+  --with R01=PATH    frames you already repaired: a folder of numbered images or a video covering the segment; repeatable
+  --only ONLY        comma-separated segment ids to handle (default: all)
+  --program PROGRAM  config of an external interpolation or generation program (tool, version, argv, sends_data)
+  --allow-send       allow a program with sends_data: true to send frames and sheets
+  --render           dance: also render just the parts that show the repaired frames
+  --crf CRF          x264 quality of the repaired video (default 14)
+  --brief            print a few lines instead of the JSON summary
+---- arguments
+{"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
+{"options": [], "dest": "plan", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--out"], "dest": "out", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--apply"], "dest": "apply", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--set"], "dest": "set", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": "R01=METHOD"}
+{"options": ["--with"], "dest": "files", "action": "_AppendAction", "nargs": null, "const": null, "default": [], "type": null, "choices": null, "required": false, "metavar": "R01=PATH"}
+{"options": ["--only"], "dest": "only", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--program"], "dest": "program", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": false, "metavar": null}
+{"options": ["--allow-send"], "dest": "allow_send", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--render"], "dest": "render", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--crf"], "dest": "crf", "action": "_StoreAction", "nargs": null, "const": null, "default": 14, "type": "int", "choices": null, "required": false, "metavar": null}
+{"options": ["--brief"], "dest": "brief", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
 ==== mv inspect demo
-usage: mv inspect demo [-h] [--width WIDTH] [--height HEIGHT] [--fps FPS] [--duration DURATION] dir
+usage: mv inspect demo [-h] [--cuts] [--seed SEED] [--width WIDTH] [--height HEIGHT] [--fps FPS] [--duration DURATION] dir
 
 positional arguments:
   dir
 
 options:
   -h, --help           show this help message and exit
+  --cuts               write a cut-detection clip with known boundaries (cuts_truth.json) instead
+  --seed SEED          with --cuts: which synthetic edit to draw (default 0)
   --width WIDTH
   --height HEIGHT
   --fps FPS
@@ -1675,6 +1729,8 @@ options:
 ---- arguments
 {"options": ["-h", "--help"], "dest": "help", "action": "_HelpAction", "nargs": 0, "const": null, "default": "==SUPPRESS==", "type": null, "choices": null, "required": false, "metavar": null}
 {"options": [], "dest": "dir", "action": "_StoreAction", "nargs": null, "const": null, "default": null, "type": "Path", "choices": null, "required": true, "metavar": null}
+{"options": ["--cuts"], "dest": "cuts", "action": "_StoreTrueAction", "nargs": 0, "const": true, "default": false, "type": null, "choices": null, "required": false, "metavar": null}
+{"options": ["--seed"], "dest": "seed", "action": "_StoreAction", "nargs": null, "const": null, "default": 0, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--width"], "dest": "width", "action": "_StoreAction", "nargs": null, "const": null, "default": 216, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--height"], "dest": "height", "action": "_StoreAction", "nargs": null, "const": null, "default": 384, "type": "int", "choices": null, "required": false, "metavar": null}
 {"options": ["--fps"], "dest": "fps", "action": "_StoreAction", "nargs": null, "const": null, "default": 24, "type": "int", "choices": null, "required": false, "metavar": null}

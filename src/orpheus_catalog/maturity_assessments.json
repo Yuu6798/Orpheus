@@ -407,7 +407,7 @@
       "evidence": [
         {"path": "docs/production-checks.md", "section": "カット候補の限界", "summary": "3曲の切り替え違いと無編集の計12本で動画と候補の時刻を照合した。"}
       ],
-      "limitations": ["設定への受け渡しのみ。検出漏れと誤検出は引き継ぐ。"],
+      "limitations": ["設定への受け渡しのみ。検出漏れと誤検出は引き継ぐ。", "人物の切り抜きの指定（--masks・--estimate）は合成素材での確認のみで、実制作検証済みの範囲外。"],
       "promotion_criteria": ["秒・コマと入力動画の対応、検品設定の互換性を固定する。"]
     },
     {
@@ -422,8 +422,41 @@
         {"path": "docs/production-checks.md", "section": "カット候補の限界", "summary": "既定値では53境界中ハードカット17件、重なりのある完成版1件を検出。感度を上げると無編集3本で余計な候補21件。"},
         {"path": "docs/evaluations.md", "section": "動画の仕上げと打点の受け渡し", "summary": "合成の15秒・37ショットで内部境界36か所と中央37枚を照合。"}
       ],
-      "limitations": ["色差が少ない境界や重なりは見落とし、画面移動や打点で誤検出する。"],
+      "limitations": [
+        "既定の方式は、色差が少ない境界や重なりを見落とし、画面移動や打点で誤検出する。",
+        "--method context は合成の正解付き素材で確かめ、非公開の実素材では編集票に無い候補が増えた。53 境界の実素材では測り直していない。"
+      ],
       "promotion_criteria": ["独立した編集票で低色差・明滅・移動・重なりを分類し、用途ごとに使える範囲を定める。"]
+    },
+    {
+      "ids": ["mv.inspect.recall"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "既存の実素材の集計記録と合成素材のテストを照合。登録が漏れていたため追加。",
+      "next_review": "次の実制作、対象処理の変更、次回リリース前のうち最初の機会。",
+      "reason": "実素材の指摘との集計は 1 回で、対にできた利用者の指摘は 2 件だけ。",
+      "scope": "時刻付きの指摘と検品の報告の照合・再現率・偶然の基準の集計。",
+      "evidence": [
+        {"path": "docs/inspect.md", "section": "見落としを数える（`mv inspect recall`）", "summary": "当て方・二段目の判定・偶然の基準の決まりを記録。"},
+        {"path": "docs/evaluations.md", "section": "検品の見落とし率（EVAL-2）", "summary": "制作記録の指摘を、同じ版の報告 7 本と照らして数えた。"}
+      ],
+      "limitations": ["同じ時刻の近くに出来事があったことだけを数え、その傷を指していたかは確かめない。", "指摘に無い傷は数えられず、誤検出の率は出さない。"],
+      "promotion_criteria": ["複数の作品の独立した指摘で、二段目の判定まで含めた集計を照合する。"]
+    },
+    {
+      "ids": ["mv.inspect.repair"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-23",
+      "review_basis": "Windowsで現行実装を合成素材に適用し、入力・出力を照合。",
+      "next_review": "最初の実制作で使うとき。",
+      "reason": "合成のクリップと dance の spec で、計画の表示・置き換え・検品し直しまでを通しただけで、実作品の補修では未確認。",
+      "scope": "修正計画に基づく、前後のコマの保持・混合・補間、間引き、端の切り落とし、直したコマや外部プログラムの結果の差し込み、dance の spec の写し。",
+      "evidence": [
+        {"path": "docs/inspect.md", "section": "修正計画を実行する（`mv inspect repair`）", "summary": "手当ての選び方・止める条件・出力と、合成素材だけの確認であることを記録。"},
+        {"path": "tests/test_inspect_repair.py", "section": "test_apply_replaces_only_the_planned_frames_and_keeps_the_source", "summary": "元の動画が変わらず、計画のコマだけが置き換わり、検品し直すとその出来事が出ないことを合成素材で確かめる。"}
+      ],
+      "limitations": ["生成し直しは外部プログラムの受け口だけで、実物の生成器はつないでいない。", "速い動きの補間は崩れる。直ったかは判定しない。"],
+      "promotion_criteria": ["実作品の崩れた区間を補修し、触っていない区間の一致と、人が見た採否を記録する。"]
     },
     {
       "ids": ["model3d.plan"],
@@ -5303,7 +5336,7 @@
       ],
       "maturity": "experimental",
       "reason": "グループの見出しは個別機能の検証済み範囲を一括保証しない。検証済みの子は exact ID で個別表示する。",
-      "scope": "カット抽出・検品・初期設定・指摘との照合・合成デモ",
+      "scope": "カット抽出・検品・初期設定・修正計画の実行・指摘との照合・合成デモ",
       "evidence": [
         {
           "path": "src/orpheus_catalog/_capability_catalog_impl.py",

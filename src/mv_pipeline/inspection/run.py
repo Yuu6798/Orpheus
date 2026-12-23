@@ -1,9 +1,10 @@
 """`mv inspect check`: 設定を読み、クリップごとに特徴を測って信号と出来事にし、直す場所・修正計画・報告を書く。
 
-    mv inspect check inspect.json [--out DIR] [--vlm VLM.json [--allow-send]] [--vlm-packet] [--vlm-response FILE] [--vlm-legacy-response]
+    mv inspect check inspect.json [--out DIR] [--segmenter SEG.json] [--vlm VLM.json] [--allow-send] [--vlm-packet] [--vlm-response FILE] [--vlm-legacy-response]
 
 出力先は既定で設定の隣の inspect_report/:
     inspect_report.json / inspect_report.md / fix_plan.json / stills/<出来事>.jpg / anchors/<クリップ>_f<コマ>.png / metrics/<クリップ>.csv
+    masks/<クリップ>.jpg（緑背景でない動画の切り抜きの確かめ。外部プログラムのマスクは masks/<クリップ>/）
     references/NN.png（設定画ごとの切り抜きの確かめ。設定画があるときだけ）
     vlm/（request.json・frames/・reference/・response.json・adapter.log。VLM を使ったときだけ）
     inspect_runs.json（実行ごとの run_id・状態（running / succeeded / failed）・入力の sha256）
@@ -36,10 +37,14 @@ from . import (
     cues,
     detect,
     evidence,
+    external,
+    extras,
     features,
     fingerprint,
+    part_specs,
     reference,
     report,
+    segment,
     targets,
     video,
     vlm,
@@ -47,8 +52,8 @@ from . import (
 
 MARKER = "inspect_output.txt"     # この印のある出力先だけ、前の実行の stills/ などを入れ替える
 # 1 回の実行で書くもの（入れ替える順。報告の JSON は最後に置き、置いた時には静止画などがそろっている）
-OUTPUTS = ("stills", "evidence", "manual", "anchors", "metrics", "references", "vlm", "fix_plan.json", "inspect_report.md", "inspect_report.json")
-FOLDERS = ("stills", "evidence", "manual", "anchors", "metrics", "references", "vlm")
+OUTPUTS = ("stills", "evidence", "manual", "anchors", "metrics", "references", "masks", "vlm", "fix_plan.json", "inspect_report.md", "inspect_report.json")
+FOLDERS = ("stills", "evidence", "manual", "anchors", "metrics", "references", "masks", "vlm")
 RUNS = "inspect_runs.json"        # 実行ごとの記録（inspect-runs/0.1）
 RUNS_SCHEMA = "inspect-runs/0.1"
 RUNS_KEPT = 50
@@ -77,6 +82,27 @@ def _video_record(path):
     return info, {"ok": decoded["ok"], "frames": decoded["frames"], "error": decoded["error"]}
 
 
+def _uneven(path, info, decoded, notes):
+    """時刻の不均一な動画（可変フレームレート）なら、コマごとの表示時刻を読み、秒をその時刻にする。→ (fps, 時刻の列か None)。"""
+    if video.is_image(path):
+        return info["fps"], None
+    try:
+        times = video.uneven_times(path)
+    except PipelineError as error:
+        notes.append(f"コマの表示時刻を読めないので、秒は {info['fps']:g} fps の等間隔で書いています（{error}）")
+        return info["fps"], None
+    if times is None:
+        return info["fps"], None
+    if len(times) - 1 != decoded["frames"]:
+        notes.append(f"コマの間隔が不均一ですが、時刻の数 {len(times) - 1} と復号したコマ数 {decoded['frames']} が違うので、秒は {info['fps']:g} fps の"
+                     "等間隔の目安です")
+        return info["fps"], None
+    fps = decoded["frames"] / times[-1]
+    notes.append(f"コマの間隔が不均一な動画です。秒はコマごとの表示時刻で、検査の窓の長さは平均 {fps:.3f} fps で数えています"
+                 "（コマの間隔の違いによる動きの差は、異常の候補に混ざります）")
+    return fps, times
+
+
 def _clips_from_config(cfg):
     out = []
     for item in cfg.clips:
@@ -85,13 +111,14 @@ def _clips_from_config(cfg):
         cues.validate_timeline_sources(item.get("cues"), info, total)
         first, last = item["frames"] or (0, total)
         notes = []
+        fps, times = _uneven(item["path"], info, decoded, notes)
         if last > total:
             notes.append(f"frames の終わり {last} が動画のコマ数 {total} を超えるので、{total} までにしました")
             last = total
         if first >= last:
             raise PipelineError(f"{item['id']}: 見るコマがありません（frames {item['frames']}・動画 {total} コマ）")
         out.append({"id": item["id"], "path": item["path"], "rel": item["rel"], "sha256": sha256(item["path"]), "info": info,
-                    "decode": decoded, "fps": info["fps"], "frames_total": total, "inspected": [first, last],
+                    "decode": decoded, "fps": fps, "times": times, "frames_total": total, "inspected": [first, last],
                     "foreground": item["foreground"] or cfg.foreground, "origin": item["origin"], "notes": notes, "cues": item.get("cues")})
     return out
 
@@ -106,6 +133,11 @@ def _clips_from_dance(cfg):
     unknown = sorted(set(cfg.origins) - {clip["path"] for clip in sp.data["performer"]["clips"]})
     if unknown:
         raise PipelineError(f"origins に spec の performer.clips に無いパスがあります: {unknown}")
+    if cfg.cues:
+        output = sp.data["output"]
+        cues.validate_timeline_sources(cfg.cues, {"fps": shot_fps, "width": output["width"], "height": output["height"]}, shot_frames)
+        cfg.notes.append("cues の時刻は dance の出力の秒として照らしています。素材のコマの出来事には、出力に出る所の演出を書き添えるだけで、"
+                         "説明済みにはしません")
     taken, out = set(), []
     for rel in dict.fromkeys(clip["path"] for clip in sp.data["performer"]["clips"]):
         path = sp.resolve(rel)
@@ -120,21 +152,26 @@ def _clips_from_dance(cfg):
         if decoded["frames"] < 1:
             raise PipelineError(f"spec の人物の素材のコマを 1 つも復号できません（{rel}）: {decoded['error']}")
         last_frame = decoded["frames"] - 1
+        fps, times = _uneven(path, info, decoded, notes)
         numbers = [min(number, last_frame) for _, _, number, _ in shown]
         out.append({"id": _safe_id(Path(rel).stem, taken), "path": path, "rel": rel, "sha256": sha256(path), "info": info, "decode": decoded,
-                    "fps": info["fps"], "frames_total": decoded["frames"], "inspected": [min(numbers), max(numbers) + 1],
+                    "fps": fps, "times": times, "frames_total": decoded["frames"], "inspected": [min(numbers), max(numbers) + 1],
                     "foreground": default, "origin": cfg.origins.get(rel), "notes": notes, "spec": cfg.raw["dance_spec"],
-                    "usage": shown, "shot_fps": shot_fps, "shot_frames": shot_frames})
+                    "usage": shown, "shot_fps": shot_fps, "shot_frames": shot_frames, "output_cues": cfg.cues})
     return out
 
 
-def _measure(clip, cfg, palettes, skipped, say):
+def _measure(clip, cfg, palettes, skipped, say, out, segmenter):
     """1 クリップの特徴を測り、信号を集める。→ (Features, 信号)。"""
     info, (first, last) = clip["info"], clip["inspected"]
     size = video.even_size(info["width"], info["height"], cfg.analysis_width)
     use_palettes = palettes if "costume" in cfg.checks else []
     began = time.monotonic()
-    found = features.extract(clip["path"], info, size, clip["foreground"], first, last, use_palettes, cfg.thresholds)
+    mask_at = segment.provider(clip, cfg, size, first, last, out, segmenter)
+    found = features.extract(clip["path"], info, size, clip["foreground"], first, last, use_palettes, cfg.thresholds, mask_at=mask_at)
+    unusable = segment.finish(clip, mask_at, out) if mask_at and found else None
+    if unusable:                                         # 使えない切り抜きで人物を測らない（前景なしで測り直す）
+        found = features.extract(clip["path"], info, size, None, first, last)
     if found is None:
         raise PipelineError(f"{clip['id']}: コマを読めませんでした（{clip['rel']}）")
     say(f"[inspect] {clip['id']}: {found.count} コマを測りました（{time.monotonic() - began:.1f} 秒）")
@@ -142,10 +179,12 @@ def _measure(clip, cfg, palettes, skipped, say):
     clip["present_frames"] = int(found.present.sum()) if found.has_person_mask else None
     fps = clip["fps"] or 1.0
     signals = []
-    no_foreground = "前景の切り抜きがありません（foreground に key か box を書いてください）"
+    no_foreground = (f"人物の切り抜きを使えません: {unusable}" if unusable else
+                     "前景の切り抜きがありません（foreground に key か box を書いてください。緑背景でない動画は masks・program・estimate）")
     no_person_mask = ("foreground.box は固定の観測枠で、人物の輪郭・位置・存在を測るマスクではありません"
                       if found.foreground_kind == "box" else
-                      "人物の切り抜きがありません（foreground.key が必要です。固定の box は人物マスクではありません）")
+                      no_foreground if unusable else
+                      "人物の切り抜きがありません（foreground に key・masks・program・estimate のどれかが必要です。固定の box は人物マスクではありません）")
     if found.foreground_kind == "box":
         clip.setdefault("notes", []).append("foreground.box の配色とフローは固定枠内の測定です。人物の形・位置・存在は未検査です。")
     for category in CATEGORIES:
@@ -175,6 +214,8 @@ def _measure(clip, cfg, palettes, skipped, say):
             clip["reference"] = reference.summary(found, palettes)
         else:
             skipped.append({"clip": clip["id"], "check": "reference", "reason": "設定画と比べていません（" + no_foreground + "）"})
+    if cfg.extras:
+        signals += extras.measure(clip, cfg, found, palettes, skipped, out, say, no_person_mask)
     return found, signals
 
 
@@ -183,7 +224,7 @@ def _finish_event(event, clip, cfg, number=None):
     if number is not None:
         event["id"] = f"{clip['id']}-F{number:02d}"
     if clip["fps"]:
-        event["t"] = [round(event["frames"][0] / clip["fps"], 4), round(event["frames"][1] / clip["fps"], 4)]
+        event["t"] = [round(video.seconds(k, clip["fps"], clip.get("times")), 4) for k in event["frames"]]
     uses = None
     if clip.get("spec"):
         uses = targets.dance_uses(clip["usage"], event["frames"], clip["frames_total"] - 1, clip["shot_fps"])
@@ -198,8 +239,14 @@ def _clip_report(clip, events, unused):
         counts[event["category"]] = counts.get(event["category"], 0) + 1
     keys = ("id", "rel", "sha256", "fps", "frames_total", "inspected", "decode", "analysis_size", "present_frames", "reference", "origin", "notes")
     out = {key: clip.get(key) for key in keys}
-    if clip.get("cues"):
-        out["cues"] = cues.describe(clip["cues"])
+    if clip.get("cues") or clip.get("output_cues"):
+        out["cues"] = cues.describe(clip.get("cues") or clip["output_cues"])
+    if clip.get("extras"):
+        out["extras"] = clip["extras"]
+    if clip.get("mask"):
+        out["mask"] = clip["mask"]
+    if clip.get("times"):
+        out["variable_rate"] = {"average_fps": round(clip["fps"], 4), "seconds": round(clip["times"][-1], 4)}
     out["path"] = out.pop("rel")
     out.update(kind="image" if video.is_image(clip["path"]) else "video", size=[clip["info"]["width"], clip["info"]["height"]],
                foreground=(clip["foreground"] or {"kind": "none"})["kind"], events=len(events), unused_events=len(unused),
@@ -276,8 +323,9 @@ def publish(out, staging, run_id):
 def _keep_failure_logs(out, staging, run_id):
     """失敗した実行の VLM のログと返答を failed/<run_id>/ に残す（ほかの途中の結果は消す）。→ {元のパス: 残したパス}。"""
     kept = {}
-    for name in ("adapter.log", "response.json"):
-        source = Path(staging) / "vlm" / name
+    logs = {Path(staging) / "vlm" / name: name for name in ("adapter.log", "response.json")}
+    logs.update({log: f"masks_{log.parent.name}_adapter.log" for log in sorted(Path(staging).glob("masks/*/adapter.log"))})
+    for source, name in logs.items():
         if source.is_file():
             target = Path(out) / FAILED / run_id / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -340,13 +388,15 @@ def recover(out):
     return notes
 
 
-def _inputs(cfg, result, adapter, vlm_response):
+def _inputs(cfg, result, adapter, vlm_response, segmenter=None):
     """この実行の入力と sha256 の一覧（設定・動画・設定画・dance の spec・演出の時刻のファイル・VLM の設定と返答）。"""
     items = [{"role": "config", "path": str(cfg.path), "sha256": cfg.sha256}]
     if cfg.dance_spec:
         items.append({"role": "dance_spec", "path": str(cfg.dance_spec), "sha256": sha256(cfg.dance_spec)})
     items += [{"role": "clip", "id": clip["id"], "path": clip["path"], "sha256": clip["sha256"]} for clip in result["clips"]]
     items += [{"role": "reference", "path": entry["rel"], "sha256": sha256(entry["path"])} for entry in cfg.references]
+    items += [{"role": "reference_mask", "path": str(entry["mask"]), "sha256": sha256(entry["mask"])} for entry in cfg.references if entry["mask"]]
+    items += [{"role": "part_track", "path": spec["track"], "sha256": spec["sha256"]} for spec in cfg.parts or [] if "track" in spec]
     for clip in result["clips"]:                     # 演出の時刻のファイル（cues.track・cues.light_keys。全体の cues はクリップごとに同じ）
         for source in (clip.get("cues") or {}).get("sources", []):
             files = zip(source["paths"], source["sha256"]) if source["kind"] == "track" else [(source["path"], source["sha256"])]
@@ -354,6 +404,11 @@ def _inputs(cfg, result, adapter, vlm_response):
                 item = {"role": f"cues_{source['kind']}", "path": path, "sha256": digest}
                 if item not in items:
                     items.append(item)
+    for clip in result["clips"]:
+        if clip.get("mask", {}).get("kind") == "masks":
+            items.append({"role": "masks", "id": clip["id"], "path": clip["mask"]["path"], "sha256": clip["mask"]["sha256"]})
+    if segmenter:
+        items.append({"role": "segmenter", "path": segmenter["path"], "sha256": segmenter["sha256"]})
     if adapter:
         items.append({"role": "vlm_adapter", "path": adapter["path"], "sha256": adapter["sha256"]})
     if vlm_response:
@@ -364,7 +419,7 @@ def _inputs(cfg, result, adapter, vlm_response):
 
 
 def run(config_path, out=None, vlm_config=None, allow_send=False, vlm_packet=False, vlm_response=None, progress=None,
-        vlm_legacy=False, previous_report=None):
+        vlm_legacy=False, previous_report=None, segmenter_config=None):
     say = progress or (lambda message: None)
     began = time.monotonic()
     cfg = config.load(config_path)
@@ -373,9 +428,10 @@ def run(config_path, out=None, vlm_config=None, allow_send=False, vlm_packet=Fal
     if vlm_config and vlm_packet:
         raise PipelineError("--vlm-packet は依頼の束を書くだけの指定です。--vlm と同時には使えません（送らないなら --vlm を外してください）")
     adapter = vlm.load_adapter(vlm_config) if vlm_config else None
-    if adapter and adapter["sends_data"] and not allow_send:     # 重い処理の前に止める
-        raise PipelineError(f"VLM の設定 {Path(adapter['path']).name} は素材（コマと設定画）を外部へ送ります（sends_data: true）。"
-                            "送ってよいときだけ --allow-send を付けてください。送らずに確かめるなら --vlm-packet で依頼の束だけを書けます")
+    if adapter:                                                  # 重い処理の前に止める
+        external.require_send(adapter, allow_send, instead=vlm.PACKET_HINT)
+    segmenter = segment.load(segmenter_config) if segmenter_config else None
+    segment.check_config(cfg, segmenter, allow_send)
     response_bytes = None
     if vlm_response:                                             # 出力先を片付ける前に読む（前回の vlm/response.json を渡されても消さない）
         source = Path(vlm_response).resolve()
@@ -383,6 +439,9 @@ def run(config_path, out=None, vlm_config=None, allow_send=False, vlm_packet=Fal
             raise PipelineError(f"VLM の返答が見つかりません: {vlm_response}")
         response_bytes = source.read_bytes()
     out = Path(out).resolve() if out else cfg.base / "inspect_report"
+    for item in [c["foreground"] for c in cfg.clips] + [cfg.foreground]:
+        if item and item["kind"] == "masks" and cfg.resolve(item["path"]).is_relative_to(out / "masks"):
+            raise PipelineError(f"foreground.masks が出力先の masks/ の中です（実行のたびに入れ替わります）。別のフォルダーへ写して使ってください: {item['path']}")
     out.mkdir(parents=True, exist_ok=True)
     stale = [out / name for name in FOLDERS if (out / name).exists()]
     if stale and not (out / MARKER).is_file():
@@ -394,7 +453,7 @@ def run(config_path, out=None, vlm_config=None, allow_send=False, vlm_packet=Fal
         except PipelineError as error:
             raise PipelineError(f"出力先 {out} は、ほかの mv inspect の実行が使っています（{error}）。終わるのを待つか、"
                                 "別の --out を指定してください") from error
-        (out / MARKER).write_text("mv inspect の出力先。stills/・evidence/・manual/・anchors/・metrics/・references/・vlm/ と報告は、実行が最後まで済んだときだけ"
+        (out / MARKER).write_text("mv inspect の出力先。stills/・evidence/・manual/・anchors/・metrics/・references/・masks/・vlm/ と報告は、実行が最後まで済んだときだけ"
                                   "入れ替える\n", encoding="utf-8")
         cfg.notes.extend(recover(out))                           # 前の実行が途中で止まっていれば、前の結果に戻し、失敗として記録する
         if previous_report is not None:
@@ -407,10 +466,10 @@ def run(config_path, out=None, vlm_config=None, allow_send=False, vlm_packet=Fal
                   "config_sha256": cfg.sha256}
         _record_run(out, record)
         try:
-            result, plan = _inspect(cfg, staging, adapter, allow_send, vlm_packet, vlm_response, response_bytes, vlm_legacy, say)
+            result, plan = _inspect(cfg, staging, adapter, allow_send, vlm_packet, vlm_response, response_bytes, vlm_legacy, say, segmenter)
             if previous_report is not None:
                 result["comparison"] = comparison.compare(previous, result)
-            inputs = _inputs(cfg, result, adapter, vlm_response)
+            inputs = _inputs(cfg, result, adapter, vlm_response, segmenter)
             result["run"] = {"id": run_id, "started_at": record["started_at"], "finished_at": _now(), "inputs": inputs}
             result["seconds"] = round(time.monotonic() - began, 1)
             atomic_json(staging / "fix_plan.json", plan)
@@ -438,20 +497,22 @@ def run(config_path, out=None, vlm_config=None, allow_send=False, vlm_packet=Fal
     return result, out
 
 
-def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_bytes, vlm_legacy, say):
+def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_bytes, vlm_legacy, say, segmenter=None):
     """測って、出来事・修正計画・静止画などを out（作業用フォルダー）に書く。→ (報告, 修正計画)。報告と計画のファイルは呼んだ側が書く。"""
     palettes = reference.prepare_all(cfg.references)
     clips = _clips_from_dance(cfg) if cfg.dance_spec else _clips_from_config(cfg)
+    part_specs.check_clips(cfg.parts, [clip["id"] for clip in clips])
     keys = [(clip["id"], (clip["foreground"] or {}).get("key")) for clip in clips if (clip["foreground"] or {}).get("kind") == "key"]
     keys += [(entry["rel"], entry["key"]) for entry in cfg.references if entry.get("key")]
     for where, key in keys:                           # 緑抜きで肌や髪まで抜ける設定は、検出の前に知らせる
         warning = features.key_warning(key, where)
         if warning and warning not in cfg.notes:
             cfg.notes.append(warning)
+    cfg.notes += [f"設定画 {p['label']}: {p['warning']}" for p in palettes if p.get("warning")]
     skipped, events, unused, samples = [], [], [], {}
     for clip in clips:
-        found, signals = _measure(clip, cfg, palettes, skipped, say)
-        report.write_metrics(out / "metrics" / f"{clip['id']}.csv", found, clip["fps"], palettes, cfg.thresholds)
+        found, signals = _measure(clip, cfg, palettes, skipped, say, out, segmenter)
+        report.write_metrics(out / "metrics" / f"{clip['id']}.csv", found, clip["fps"], palettes, cfg.thresholds, clip.get("times"))
         # VLM can add skipped checks later, after these features have been released.
         if adapter or vlm_packet or vlm_response or any(s["clip"] == clip["id"] for s in skipped):
             samples[clip["id"]] = evidence.sample_frames(found, clip["fps"])
@@ -464,13 +525,18 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
         del found
     vlm_state = {"status": "not_run"}
     if adapter or vlm_packet or vlm_response:
-        selection = vlm.select(clips, events, cfg.vlm)
+        selection = vlm.add_strips(vlm.select(clips, events, cfg.vlm), clips, cfg.vlm)
         wanted = {}
         for item in selection:
-            wanted.setdefault(item["clip"], set()).add(item["frame"])
+            wanted.setdefault(item["clip"], set()).update([item["frame"], *item.get("strip", ())])
         grabbed = {clip["id"]: video.grab(clip["path"], wanted.get(clip["id"], ()), clip["info"], total=clip["frames_total"])
                    for clip in clips if clip["id"] in wanted}
         request_path, request = vlm.write_packet(out, selection, grabbed, cfg.references, cfg.vlm)
+        written = {item["id"] for item in request["frames"]}
+        unreadable, selection = [item for item in selection if item["id"] not in written], [item for item in selection if item["id"] in written]
+        for name in dict.fromkeys(item["clip"] for item in unreadable):        # 見せられなかったコマを、見せた数に入れない
+            skipped.append({"clip": name, "check": "vlm", "reason": "選んだコマのうち "
+                            f"{'・'.join(str(item['frame']) for item in unreadable if item['clip'] == name)} は復号できず、VLM に見せていません"})
         request_sha = sha256(request_path)
         vlm_state = {"status": "packet", "request": "vlm/request.json", "request_sha256": request_sha,
                      "frames": vlm.describe_selection(selection, events, clips), "coverage": vlm.review_coverage(request)}
@@ -518,10 +584,13 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
     for event in events + unused:                   # 演出の時刻と重なるかを書き添える（出来事は消さない）
         clip = by_id[event["clip"]]
         if clip.get("cues"):
-            event["cues"] = cues.match(event, clip["cues"], clip["fps"])
-        event["cue_context"] = cues.context(event, clip.get("cues"), clip["fps"])
-    if any(clip.get("cues") for clip in clips):
-        cued = [e for e in events if by_id[e["clip"]].get("cues")]
+            event["cues"] = cues.match(event, clip["cues"], clip["fps"], clip.get("times"))
+        elif clip.get("output_cues"):
+            event["cues"] = cues.match_output(event, clip, clip["output_cues"])
+        event["cue_context"] = cues.context(event, clip.get("cues"), clip["fps"], clip.get("times"))
+    cues.add_concerns(events + unused, {clip["id"]: clip["fps"] for clip in clips})
+    if any(clip.get("cues") or clip.get("output_cues") for clip in clips):
+        cued = [e for e in events if "cues" in e]
         cue_counts = {"events_with_cue": sum(1 for e in cued if e["cues"]), "events_without_cue": sum(1 for e in cued if not e["cues"]),
                       "events_unchecked": len(events) - len(cued)}
     plan = targets.plan(clips, events, cfg.thresholds)
@@ -543,11 +612,13 @@ def _inspect(cfg, out, adapter, allow_send, vlm_packet, vlm_response, response_b
         "schema_version": REPORT_SCHEMA, "overall": overall, "config": str(cfg.path), "config_sha256": cfg.sha256,
         "engine": {"name": "inspect", "version": VERSION, "fingerprint": fingerprint(), "libraries": _libraries()},
         "thresholds": cfg.thresholds, "checks": list(cfg.checks),
+        "extras": {"run": list(cfg.extras), "not_run": [name for name in config.EXTRAS if name not in cfg.extras]},
         "references": [reference.describe(p, cutout) for p, cutout in zip(palettes, cutouts)],
         "clips": [_clip_report(c, [e for e in events if e["clip"] == c["id"]], [e for e in unused if e["clip"] == c["id"]]) for c in clips],
         "summary": {"events": len(events), "by_category": by_category, "unused": len(unused),
                     "unexplained_events": sum(e["cue_context"]["status"] != "expected" for e in events),
-                    "review_first_limit": report.REVIEW_FIRST_LIMIT, **({"cues": cue_counts} if cue_counts else {})},
+                    "review_first_limit": report.REVIEW_FIRST_LIMIT, **({"cues": cue_counts, "cue_concerns": sum(bool(e["cue_context"].get("concerns")) for e in events)}
+                                                                        if cue_counts else {})},
         "events": events, "unused": unused, "skipped": skipped, "notes": cfg.notes, "vlm": vlm_state, "fix_plan": "fix_plan.json",
         "manual_sheets": manual_sheets,
     }
@@ -569,6 +640,9 @@ def brief(result, out):
     lines = [f"inspect {result['overall']}: 出来事 {result['summary']['events']}（{by}）・未説明 {unexplained} 件"
              f"（先に見る {len(first)} 件）・未実施 {missing}。出来事は要確認で、合否ではない",
              f"report: {Path(out) / 'inspect_report.md'}"]
+    if result["summary"].get("cues", {}).get("events_with_cue"):
+        lines.insert(1, f"演出と重なる {result['summary']['cues']['events_with_cue']} 件（うち演出だけでは説明しきれない点 "
+                        f"{result['summary'].get('cue_concerns', 0)} 件）は報告の別欄")
     if "comparison" in result:
         lines.insert(1, report.comparison_text(result["comparison"]))
     coverage = result.get("vlm", {}).get("coverage")

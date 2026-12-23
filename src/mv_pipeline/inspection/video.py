@@ -4,6 +4,7 @@ OpenCV の色の読み方は環境で違う（Windows の 5.0.0 はタグを見�
 配色を比べる検品が環境で変わらないよう、タグが bt709 の動画は ffmpeg に行列を指定し、ほかは ffmpeg の既定（BT.601）で読む。
 コマ番号は 0 始まりの復号順で、時刻のシークは使わない（隣のコマを返すことがあるため）。
 """
+import re
 import tempfile
 from pathlib import Path
 
@@ -21,12 +22,73 @@ def is_image(path):
     return Path(path).suffix.lower() in IMAGE_SUFFIXES
 
 
+def sequence(folder, label, starts=(0, 1), hint=""):
+    """連番の画像のフォルダー → 番号の順の [Path]。桁をそろえていない番号も数として並べる。
+
+    コマとの対応は順番で決まるので、順番のあいまいなものは止める: 番号が無い・番号の欄が 2 つ以上変わる・同じ番号が 2 枚・途中の抜け・
+    始まりが starts に無い（None なら見ない）。"""
+    name = Path(folder).name
+    files = [p for p in Path(folder).iterdir() if p.is_file() and is_image(p)]
+    if not files:
+        raise PipelineError(f"{label}のフォルダーに画像がありません: {folder}")
+    parts = {p: re.split(r"([0-9]+)", p.stem.lower()) for p in files}
+    first = parts[files[0]]
+    if any(len(p) < 3 or p[::2] != first[::2] for p in parts.values()):
+        raise PipelineError(f"{label}の {name} は、番号のほかが同じ名前の連番（0000.png、0001.png …）にしてください")
+    fields = [k for k in range(1, len(first), 2) if len({int(p[k]) for p in parts.values()}) > 1] or [len(first) - 2]
+    if len(fields) > 1:
+        raise PipelineError(f"{label}の {name} は、ファイル名の番号の欄が 2 つ以上変わるので、順番を決められません。1 本の連番にしてください")
+    numbers = {p: int(found[fields[0]]) for p, found in parts.items()}
+    files.sort(key=numbers.__getitem__)
+    for before, after in zip(files, files[1:]):
+        if numbers[after] == numbers[before]:
+            raise PipelineError(f"{label}の {name} に、同じ番号の画像が 2 枚あります: {before.name}・{after.name}")
+        if numbers[after] != numbers[before] + 1:
+            raise PipelineError(f"{label}の {name} の連番に、{numbers[before] + 1} 番の画像がありません（{before.name} の次が {after.name}）")
+    if starts is not None and numbers[files[0]] not in starts:
+        raise PipelineError(f"{label}の {name} は {numbers[files[0]]} 番から始まり、どのコマのものか決められません。"
+                            f"{'・'.join(map(str, sorted(starts)))} 番のどれかから始めてください{hint}")
+    return files
+
+
 def describe(path):
     """復号後の寸法と元の映像のタグ。欠けた色情報は推測で埋めない。"""
     info = probe.inspect(path, decoded_size=True)["video"]  # FFmpeg が回転して返す画素に合わせる
     if not info["fps"]:
         raise PipelineError(f"動画の fps を読めません: {Path(path).name}")
     return info
+
+
+def frame_times(path):
+    """(一定 fps か, コマの表示時刻（先頭が 0 秒）の列と最後のコマの終わり)。時刻は動画のパケットから読む（復号しない）。"""
+    unit, packets = media.video_packets(path)
+    ordered = sorted(packets)
+    first = ordered[0][0]
+    times = [float((t - first) * unit) for t, _ in ordered] + [float((max(t + n for t, n in ordered) - first) * unit)]
+    try:
+        media.constant_frame_rate(path)
+    except PipelineError:
+        if any(b <= a for a, b in zip(times, times[1:])):
+            raise PipelineError(f"{Path(path).name}: 同じ表示時刻のコマがあります。mv fx clips の normalize_bt709 で一定 fps に揃えてください") from None
+        return False, times
+    return True, times
+
+
+def uneven_times(path):
+    """時刻の不均一な動画だけ、frame_times の時刻の列。一定 fps なら None。"""
+    try:
+        media.constant_frame_rate(path)
+        return None
+    except PipelineError:
+        constant, times = frame_times(path)
+        return None if constant else times
+
+
+def seconds(frame, fps, times=None):
+    """コマの始まりの秒。times（時刻の不均一な動画だけ）があればその表示時刻、無ければコマ番号 ÷ fps。"""
+    if times:
+        return times[min(max(int(frame), 0), len(times) - 1)]
+    return frame / fps
 
 
 def even_size(width, height, target_width):

@@ -26,6 +26,9 @@ uv run --no-sync mv inspect cuts P/source.mp4 --min-frames 6 --out P/cuts.json
 uv run --no-sync mv sheet P/source.mp4 --cuts P/cuts.json --guides --out P/centers.png
 ```
 
+クロスフェードや黒をはさむ切り替え、色の近い切り替えが落ちるときは、`cuts` に `--method context` を付けて比べる
+（[違いと実測](../inspect.md#前後の文脈を見る方式--method-context)。余計な候補が増える素材もあるので一覧で確かめる）。
+
 ## 2. 動画を直接指定する
 
 次を `P/timeline.json` に保存。`output` に `video` の寸法と fps、`duration_s` に最後の `shots[].end_s`（コマ数 ÷ fps）を丸めず写す。演出は尺内に収める。
