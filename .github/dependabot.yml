@@ -1,12 +1,23 @@
 version: 2
 updates:
-  # uv.lock を更新する。公開から 7 日未満の版は提案しない。
+  # 本体の uv.lock、独立した Terpsichore の uv.lock、model3d の直接依存（lock は本体と共有）を更新する。
+  # 公開から 7 日未満の版は提案しない（pyproject.toml の exclude-newer と同じ日数）。
+  # 同じ版にそろえる依存（tests/test_distribution.py が照合）を 1 つの PR にまとめる。
+  # cooldown は security update には効かないが、7 日未満の修正版は uv 側が断る。手順は docs/dependencies.md。
   - package-ecosystem: "uv"
-    directory: "/"
+    directories:
+      - "/"
+      - "/tools/model3d"
+      - "/tools/terpsichore"
     schedule:
       interval: "weekly"
     cooldown:
       default-days: 7
+    groups:
+      python:
+        group-by: "dependency-name"
+        patterns:
+          - "*"
 
   # Remotion は保守凍結。version update は止め (open-pull-requests-limit: 0)、security update のみ受ける。
   # Remotion 系は package.json で全て同一の exact 版に揃えているため、security update でも 1 PR にまとめる。

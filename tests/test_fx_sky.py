@@ -172,7 +172,7 @@ def ref_bolt_path(p0, p1, seed, rough=0.22, depth=6, branch=0.5):
     split(a, b, depth, main)
     paths = [(np.array(main), 1.0)]
     nb = int(rng.integers(2, 5))
-    for k in range(nb):
+    for _ in range(nb):
         if rng.random() > branch:
             continue
         i = int(rng.integers(len(main) // 5, len(main) * 4 // 5))

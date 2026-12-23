@@ -658,7 +658,7 @@ def timeline_record(ctx, start=0.0, duration=None, frames=None):
     })
     if data["cues"]:
         record["cues"] = data["cues"]       # 曲の出来事の時刻（名前 → 秒の並び）。0.3 の spec に cues があるときだけ
-    for row, line in zip(record["lyrics"], ctx.lines):
+    for row, line in zip(record["lyrics"], ctx.lines, strict=True):
         row.update(sung=line.sung, reveal=line.style["reveal"], exclusive=line.style["exclusive"],
                    fade_in_s=max(line.style["fade_in_s"], line.style["enter"]["dur_s"] if line.style["enter"] else 0.0), fade_out_s=line.fall_s,
                    words=[{"text": word["text"], "t": word["t"], "row": word["row"], "box": norm(word["box_px"])} for word in line.words])

@@ -9,39 +9,12 @@ import re
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-PACKAGE = "mv_pipeline"
+from .import_reach import PACKAGE, imports, module_file
+
 PYTHON_ENTRY = "pipeline"
 SCRIPT_ENTRIES = ("renderer/render.mjs", "renderer/src/index.tsx")
 # 名前が import 名と違うもの。標準ライブラリはここに無く、版も調べない
 DISTRIBUTIONS = {"PIL": "pillow", "jsonschema": "jsonschema", "imageio_ffmpeg": "imageio-ffmpeg", "numpy": "numpy"}
-
-
-def _module(package, name):
-    base = package.joinpath(*name.split("."))
-    return next((path for path in (base.with_suffix(".py"), base / "__init__.py") if path.is_file()), None)
-
-
-def _imports(path, name):
-    """(同じパッケージの中の名前, 外のパッケージの名前)。"""
-    here = name.split(".") if path.name == "__init__.py" else name.split(".")[:-1]
-    inside, outside = set(), set()
-    for node in ast.walk(ast.parse(path.read_bytes())):
-        if isinstance(node, ast.Import):
-            for item in node.names:
-                head, _, rest = item.name.partition(".")
-                (inside if head == PACKAGE else outside).add(rest if head == PACKAGE else head)
-        elif isinstance(node, ast.ImportFrom):
-            module = node.module or ""
-            if node.level:
-                base = [*here[:len(here) - node.level + 1], *filter(None, module.split("."))]
-            elif module.split(".")[0] == PACKAGE:
-                base = module.split(".")[1:]
-            else:
-                outside.add(module.split(".")[0])
-                continue
-            inside.add(".".join(base))
-            inside |= {".".join([*base, item.name]) for item in node.names}
-    return inside - {""}, outside
 
 
 def python_files(package, entry=PYTHON_ENTRY):
@@ -52,11 +25,11 @@ def python_files(package, entry=PYTHON_ENTRY):
         if name in seen:
             continue
         seen.add(name)
-        path = _module(package, name)
+        path = module_file(package, name)
         if path is None:
             continue                              # モジュールではなく、関数や定数の名前
         found.add(path)
-        inside, other = _imports(path, name)
+        inside, other = imports(ast.parse(path.read_bytes()), name, path.name == "__init__.py")
         outside |= other
         stack += [*inside, *([name.rpartition(".")[0]] if "." in name else [])]
     return found, outside

@@ -32,8 +32,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import vlm_common as common  # noqa: E402
-from vlm_common import CATEGORIES, clean_box, normalize, total_usage  # noqa: E402, F401  （以前からの名前）
+import vlm_common as common
+from vlm_common import CATEGORIES, clean_box, normalize, total_usage  # noqa: F401  （以前からの名前）
 
 DEFAULT_MODEL = "claude-opus-5-5"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"

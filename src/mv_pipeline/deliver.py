@@ -240,7 +240,7 @@ def _check_segment_run(folder: Path, records: list[_Segment]) -> None:
             or not all(type(cut) is int for cut in cuts)
             or interval.get("frames") != sum(record["frames"] for record in records)):
         raise PipelineError(message)
-    for i, (part, actual) in enumerate(zip(planned, records)):
+    for i, (part, actual) in enumerate(zip(planned, records, strict=True)):
         filename = Path(actual["path"]).name
         if (not isinstance(part, dict) or part.get("technical_pass") is not True
                 or part.get("file") != filename or part.get("sha256") != actual["sha256"]

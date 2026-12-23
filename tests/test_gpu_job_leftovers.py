@@ -15,6 +15,7 @@ import time
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from gpu_job_fakes import serve
@@ -106,6 +107,9 @@ def test_without_proc_a_descendant_in_another_session_is_found_with_ps(tmp_path,
 
 class FakeProc:
     """/proc の代役。processes は {番号: (状態, グループ, セッション, 開始, 環境変数)}。"""
+
+    put: Any
+    stop: Any
 
     def __init__(self, folder, monkeypatch, room):
         self.folder, self.room, self.sent, self.immune, self.hidden = folder, room, [], set(), set()
@@ -335,6 +339,7 @@ def test_real_zombies_on_linux_are_ended(tmp_path):
     try:
         until(lambda: "a) R (b c" in Path(f"/proc/{dead.pid}/stat").read_text())
         room.put(state="running", child=dead.pid, child_mark=agent.pid_mark(dead.pid), beat=time.time() - 100)
+        assert dead.stdin
         dead.stdin.close()
         until(lambda: processes.stat_of(dead.pid)[0] == "Z")
         assert cli_agent(room, "stop", "--wait", "0.2")["stopped"]
@@ -490,7 +495,7 @@ def test_the_remote_side_stops_moving_too(tmp_path, command):
 def test_a_slow_url_is_cut_at_the_limit(tmp_path, upload):
     """1 回の待ちが短くても、少しずつ進む相手だと全体はいくらでも延びる。"""
     class Trickle(BaseHTTPRequestHandler):
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             pass
 
         def do_GET(self):

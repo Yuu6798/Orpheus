@@ -27,7 +27,7 @@
 
 ## 検証・依存
 
-- 変更は PR 前に `uv run pytest` / `pnpm typecheck` / `pnpm test` を通す。fx のテストは `uv sync --locked --extra analysis --extra fx` の環境が前提（fx extra が無いと cv2 を使うテストは黙って skip されて緑になる）。描画に触れたら `mv demo → render → verify` も、fx に触れたら `mv fx demo → fx render`（`technical_pass` を確認）も実行する。CI も同じ 3 点 + 合成素材の実描画 + fx の smoke + `pip-audit` を回す。
+- 変更は PR 前に `uv run pytest` / `pnpm typecheck` / `pnpm test` を通す。テストは `uv sync --locked --extra analysis --extra fx --extra model3d --extra japanese` の環境が前提（足りない extra のテストは skip される。最後の「未検証あり」と skip の一覧を見る）。描画に触れたら `mv demo → render → verify` も、fx に触れたら `mv fx demo → fx render`（`technical_pass` を確認）も実行する。CI も同じ 3 点 + 合成素材の実描画 + fx の smoke + `pip-audit` を回す。
 - 依存は `uv.lock` / `pnpm-lock.yaml` で固定し、直接依存は exact pin。依存を変えたら lock も同じ PR で更新する。
 - uv は 0.13.5 以上（GHSA-hq85-5cpj-mr62。`pyproject.toml` の `required-version` と CI の `UV_VERSION` を揃える）。
 - GitHub Actions は commit SHA 固定＋版コメント。更新は Dependabot（cooldown 7 日）に任せる。

@@ -810,9 +810,9 @@ uv run mv deliver join fx_runs/<run_id> --out song_master.mp4 --audio song.wav -
   どちらも途中の `partial_*.mp4` は消し、ログは残す。run は failed で、`mv deliver join` に渡しても区間が無いので止まる。
 
 **実制作との比較**（縦の Shorts 2 本。どちらも 6 区間で、実制作の区切りと同じ）:
-- 実制作の並列描画の台本を今の環境で動かした区間と、`mv fx legacy --cuts`（同じ Python・`-I -X utf8`）の区間は、6 区間ともバイト単位で同じだった。
-- 実制作が描いた当時の区間とは、今の環境では違った（復号した絵で平均 1.5 の差）。レンダラの絵は opencv の版で変わり
-  （当時 4.14.0.94、今 5.0.0.93）、ffmpeg は同じ実行ファイルだった（imageio-ffmpeg の 2 つの版が同じ ffmpeg 7.1 を持つ）。
+- 実制作の並列描画の台本を比べた環境で動かした区間と、`mv fx legacy --cuts`（同じ Python・`-I -X utf8`）の区間は、6 区間ともバイト単位で同じだった。
+- 実制作が描いた当時の区間とは、比べた環境では違った（復号した絵で平均 1.5 の差）。レンダラの絵は opencv の版で変わり
+  （当時 4.14.0.94、比べた環境は 5.0.0.93）、ffmpeg は同じ実行ファイルだった（imageio-ffmpeg の 2 つの版が同じ ffmpeg 7.1 を持つ）。
   当時の版の opencv を入れた Python を `--python` に渡すと、`mv fx legacy --cuts` の区間は 2 本とも当時の区間とバイト単位で同じになり、
   その run のフォルダを `mv deliver join`（同じ音の切り出しとフェード）に渡した元データも、実制作の記録の sha256 と同じだった
   （63,332,051 バイトと 78,586,291 バイト）。同じバイト列を得るには、描いた時と同じライブラリの版で動かす。
@@ -1223,6 +1223,7 @@ uv run mv fx timeline render projects/fxtimeline/timeline.json --hooks examples/
 uv run mv fx timeline render projects/fxtimeline/timeline.json --hooks examples/fx/particles_hooks.py
 ```
 
+- 信頼できるファイルだけを渡す。中身は隔離されず、コマンドを実行した利用者の権限でそのまま動く（ファイルの読み書きも通信も止められない。下の決定論の決まりは書き手が守るもので、検査はしない）。描き始める前に、実行するファイルの絶対パス・sha256・呼ぶ関数を stderr に出す（`--quiet` では出さない）。他人から届いた hooks は、先に中身を読む。
 - hooks のファイルは `--hooks` で明示したときだけ実行する。関数はどれも任意で、渡した画を書き換えてよく、同じ形の画を返す。
   - `prepare(ctx)`: 描画の最初に 1 回。
   - `shot(img, t, view)`: ショットの画（つなぎの前）。`t` は timeline の時刻、`view` はそのショットのその時刻の見え方。

@@ -55,11 +55,11 @@ from .layering import (  # noqa: F401
     prepare_layer,
     validate_entries,
 )
-from .layering import check_fit as _check_fit  # noqa: F401
+from .layering import check_fit as _check_fit
 from .layering import fit as _fit
 from .layering import frame_number as _frame_number
 from .layering import has_alpha as _has_alpha
-from .layering import normalize_style as _normalize_style  # noqa: F401
+from .layering import normalize_style as _normalize_style
 from .layering import opacity as _opacity
 from .layering import read_rgba as _rgba
 

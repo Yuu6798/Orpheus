@@ -114,7 +114,7 @@ def test_complete_ids_without_a_common_one_are_not_matched_by_position():
     assert check["status"] == "fail"
     assert [p["detail"][-3:] for p in check["problems"]] == ["（a）", "（b）", "（c）", "（d）"]
     # 歌詞が 1 行ずつ同じなら、ID の付け方だけの違いなので、順番で合わせる
-    same = [{**row, "text": text} for row, text in zip(other, ("one", "two"))]
+    same = [{**row, "text": text} for row, text in zip(other, ("one", "two"), strict=True)]
     check = checks.check_lyric_time(line, same, "band", TH)
     assert check["status"] == "pass" and "ID で" not in check["summary"]
 

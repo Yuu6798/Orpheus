@@ -8,8 +8,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import gemini_common as gc  # noqa: E402
-from gemini_common import AUTO_RATIO_2K_KINDS, MIME_BY_EXT, closest_aspect_ratio, image_dimensions  # noqa: E402
+import gemini_common as gc
+from gemini_common import AUTO_RATIO_2K_KINDS, MIME_BY_EXT, closest_aspect_ratio, image_dimensions
 
 MASK_MODES = ("text", "structured")
 REFUSAL_REASONS = frozenset({

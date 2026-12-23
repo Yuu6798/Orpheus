@@ -1,4 +1,17 @@
-# MV制作パイプライン リポジトリ実装設計 v0.1
+# MV制作パイプライン リポジトリ実装設計 v0.1（当初の設計の記録）
+
+> **今の構成の案内ではありません。** 2026-10-02 に、Remotion で描く前提で書いた最初の設計です。
+> `ugh-mv-pipeline` は Orpheus の旧称です。守っている考え方（契約を無断で変えない・推定と実測を分ける・素材を Git に入れない）は
+> 今も同じですが、描画の主経路・道具・フォルダー構成は変わりました。
+>
+> | 知りたいこと | 今の資料 |
+> | --- | --- |
+> | 何ができるか・最初の一歩 | [README](../README.md) ・ [目的別の最短ルート](getting-started.md) |
+> | ソースの配置・開発の手順 | [環境構築と開発](setup.md#ソースの配置) |
+> | 演出の描画（fx・dance）と、保守凍結中の Remotion | [fx](fx.md) ・ [dance](dance.md) ・ [Remotion の props](remotion-props.md) |
+> | 3D・振付・絵コンテ | [model3d](model3d.md) ・ [Terpsichore](terpsichore.md) ・ [story](story.md) |
+> | 工程の確認と操作ごとの成熟度 | [workflow](workflow.md) ・ [成熟度](maturity.md) |
+> | 方向の決定の経緯 | [ロードマップ](roadmap.md) |
 
 作成日：2026-10-02（JST）
 

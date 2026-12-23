@@ -124,7 +124,7 @@ def count(first, second, fps, limit):
     concurrent = max(1, int(round(fps * CONCURRENT_S)))
     # hits[向き][n - 1]: 直前の n コマに変化したますの面積が足りるか。前に数えた変化より後のコマだけを見るために、n ごとに作る
     hits, peak = ([], []), 0.0
-    for kept, mask in zip(hits, (first, second)):
+    for kept, mask in zip(hits, (first, second), strict=True):
         for frames in range(1, concurrent + 1):
             share = _field_share(_recent(mask, frames), size)
             kept.append(share > AREA_SHARE)
@@ -132,7 +132,7 @@ def count(first, second, fps, limit):
     span = fps                                               # 1 秒のコマ数
     best = {"flashes": 0, "start_frame": None, "box": None, "pairs": []}
     over = 0
-    for y, x in zip(*np.nonzero(hits[0][-1].any(axis=0) & hits[1][-1].any(axis=0))):
+    for y, x in zip(*np.nonzero(hits[0][-1].any(axis=0) & hits[1][-1].any(axis=0)), strict=True):
         events, last = [], None
         for t in np.nonzero(hits[0][-1][:, y, x] | hits[1][-1][:, y, x])[0]:
             back = min(concurrent, t - events[-1]) if events else concurrent

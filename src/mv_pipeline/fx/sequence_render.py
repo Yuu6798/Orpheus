@@ -291,7 +291,7 @@ class Context:
         boxes = [camera.screen_box(path, local, face["box"]) for face in faces]
         if self.data.get("cues"):
             boxes = sequence_cues.move_boxes(boxes, self.data["cues"], self.size, t)
-        for face, box in zip(faces, boxes):
+        for face, box in zip(faces, boxes, strict=True):
             box = [min(max(v, 0.0), 1.0) for v in box]
             if box[2] > box[0] and box[3] > box[1]:
                 out.append({"box": [round(v, 5) for v in box], "role": face["role"], "estimated": face["estimated"]})

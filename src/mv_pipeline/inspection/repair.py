@@ -175,7 +175,8 @@ def set_sides(step, bad, clip, forced):
     inside = clip.get("inspected") or [0, clip["frames_total"]]
     step["sides"] = {f"{a}-{b}": neighbours((a, b), bad, inside) for a, b in step["frames"]}
     far, problem = 0, None
-    for (a, b), sides in zip(step["frames"], step["sides"].values()):
+    for a, b in step["frames"]:
+        sides = step["sides"][f"{a}-{b}"]
         if sides == (None, None):
             problem = f"コマ {a}〜{b - 1} の前にも後にも、ほかの出来事に入っていないきれいなコマがない"
             break

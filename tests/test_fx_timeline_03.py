@@ -6,14 +6,14 @@ import pytest
 
 pytest.importorskip("cv2")
 
-import fx_synth  # noqa: E402
-from test_fx_mix import tone  # noqa: E402
-from test_fx_sequence import TRANSITIONS, parse, timeline_dict, write_shots  # noqa: E402
+import fx_synth
+from test_fx_mix import tone
+from test_fx_sequence import TRANSITIONS, parse, timeline_dict, write_shots
 
-from mv_pipeline import media  # noqa: E402
-from mv_pipeline.encode import write_video  # noqa: E402
-from mv_pipeline.fx import mixdown, sequence  # noqa: E402
-from mv_pipeline.io import PipelineError, run_captured, sha256  # noqa: E402
+from mv_pipeline import media
+from mv_pipeline.encode import write_video
+from mv_pipeline.fx import mixdown, sequence
+from mv_pipeline.io import PipelineError, run_captured, sha256
 
 WIDTH, HEIGHT, FPS = 160, 90, 12
 

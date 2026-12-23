@@ -39,15 +39,15 @@ import sys
 import threading
 import time
 import urllib.parse
-import urllib.request  # noqa: F401  （偽の応答を使うテストの差し替え口）
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import external_api as ext  # noqa: E402
-import gemini_common as gc  # noqa: E402
-from gemini_common import (  # noqa: E402
+import external_api as ext
+import gemini_common as gc
+from gemini_common import (
     API_BASE,
     BLOCKED_STATUSES,
     MIME_BY_EXT,
@@ -300,7 +300,7 @@ def _call(method: str, url: str, key: str, *, stop_event=None, sleep_fn=time.sle
     posting = method == "POST" and stop_event is not None
 
     def pause(delay):
-        if not posting:
+        if not posting or stop_event is None:
             sleep_fn(delay)
         elif stop_event.wait(delay):
             raise _Cancelled
@@ -588,14 +588,17 @@ def run_checked(*, out_mp4: Path, force: bool = False, regenerate_changed: bool 
     """既にある動画を依頼と照らしてから run_one を呼ぶ。課金を伴う作り直しは、force か regenerate_changed のときだけ。"""
     send = send or run_one
     look = ("prompt", "image_path", "end_image_path", "reference_paths", "model", "duration", "resolution", "aspect_ratio", "resize_1080p")
-    payload, input_meta = build_payload(**{k: options[k] for k in look if k in options})
+    chosen: dict[str, Any] = {k: options[k] for k in look if k in options}
+    payload, input_meta = build_payload(**chosen)
     record = request_record(payload, input_meta, bool(options.get("resize_1080p")))
     state, reason = existing_state(out_mp4, record)
     found = {"output_name": out_mp4.name, "existing": state, **({"reason": reason} if reason else {})}
     if options.get("dry_run"):
         return {**send(out_mp4=out_mp4, **options), **found}
     if force or state == "new" or (state == "changed" and regenerate_changed):
-        return send(out_mp4=out_mp4, **({"discard_note": True} if force else {}), **options)
+        if force:
+            options["discard_note"] = True
+        return send(out_mp4=out_mp4, **options)
     if state == "same":
         return {"status": "skipped_existing", **found}
     if state == "unverified" and adopt_existing:

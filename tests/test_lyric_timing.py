@@ -280,8 +280,8 @@ def _through(tmp_path, doc, kind):
 def _srt(path, out):
     subtitles.export(path, out, formats=("srt",), lead=0, tail=0, duration=20.0)
     found = re.findall(r"\n(\S+) --> (\S+)\n(.+)\n", next(out.glob("*.srt")).read_text(encoding="utf-8"))
-    seconds = [[sum(float(v) * k for v, k in zip(re.split("[:]", t.replace(",", ".")), (3600, 60, 1))) for t in row[:2]] for row in found]
-    return [(text, *map(lambda t: round(t, 6), times)) for (*_, text), times in zip(found, seconds)]
+    seconds = [[sum(float(v) * k for v, k in zip(re.split("[:]", t.replace(",", ".")), (3600, 60, 1), strict=True)) for t in row[:2]] for row in found]
+    return [(text, *map(lambda t: round(t, 6), times)) for (*_, text), times in zip(found, seconds, strict=True)]
 
 
 @pytest.mark.parametrize("parts", [1, 2])

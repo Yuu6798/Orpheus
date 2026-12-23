@@ -87,7 +87,7 @@ def bend(times, x, power):
     steps = np.linspace(0, 1, BEND + 1)
     marks = np.unique(np.concatenate([steps, steps ** (1 / power)])) * max(float(np.max(x)), 1e-12)
     at, out = [times[:1]], [x[:1]]
-    for t0, t1, x0, x1 in zip(times, times[1:], x, x[1:]):
+    for t0, t1, x0, x1 in zip(times[:-1], times[1:], x[:-1], x[1:], strict=True):
         inner = marks[(marks > min(x0, x1)) & (marks < max(x0, x1))][::1 if x1 > x0 else -1]
         at += [t0 + (inner - x0) * (t1 - t0) / (x1 - x0) if len(inner) else inner, [t1]]
         out += [inner, [x1]]

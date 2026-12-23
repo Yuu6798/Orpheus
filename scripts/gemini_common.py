@@ -18,7 +18,7 @@ from http.client import HTTPException
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import external_api as ext  # noqa: E402
+import external_api as ext
 
 API_HOST = "generativelanguage.googleapis.com"
 API_BASE = f"https://{API_HOST}/v1beta"
@@ -136,7 +136,7 @@ def http(method: str, url: str, api_key: str, *, paid: bool = False, retries: in
     """http_once に再試行を付ける。paid の要求は、送信後に通信が切れたら UncertainSend で止める。"""
     for attempt in range(1, max(0, int(retries)) + 2):
         last = attempt == max(0, int(retries)) + 1
-        delay = ext.retry_delay(attempt)
+        delay: float | None = ext.retry_delay(attempt)
         try:
             status, headers, body = http_once(method, url, api_key, **options)
         except OSError as error:
@@ -150,7 +150,7 @@ def http(method: str, url: str, api_key: str, *, paid: bool = False, retries: in
             delay = ext.retry_delay(attempt, headers, body)
             if delay is None:
                 return status, headers, body
-        sleep_fn(delay)
+        sleep_fn(delay or 0.0)
     raise AssertionError("unreachable")
 
 

@@ -16,16 +16,17 @@ import unicodedata
 import wave
 from importlib.metadata import version
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lyric_match import THRESHOLD, loose_words, match_rows, split_words  # noqa: E402
+from lyric_match import THRESHOLD, loose_words, match_rows, split_words
 
 
 def map_lines(lyrics, tokens, threshold=THRESHOLD, *, details=False):
     """行ごとの共通形式。合わない行だけ unknown・null。details なら (行, 照合の結果)。"""
     found = match_rows([row["alignment_text"] for row in lyrics], [token["text"] for token in tokens], threshold)
     output = []
-    for row, match in zip(lyrics, found):
+    for row, match in zip(lyrics, found, strict=True):
         item = {"id": row["id"], "text": row["text"], "start_s": None, "end_s": None, "timing_source": "unknown"}
         if match["source"] != "unknown":
             start, end = tokens[match["first"]]["start_s"], tokens[match["last"]]["end_s"]
@@ -44,7 +45,7 @@ def map_lines(lyrics, tokens, threshold=THRESHOLD, *, details=False):
 def word_lines(lyrics, rows, found, tokens, offset_s):
     """mv mora-draft と dance の lyrics.lines[].words に渡せる形。秒はプロジェクトの音源の時計。"""
     out = []
-    for lyric, row, match in zip(lyrics, rows, found):
+    for lyric, row, match in zip(lyrics, rows, found, strict=True):
         shift = lambda t: None if t is None else round(t + offset_s, 6)  # noqa: E731
         item = {"id": row["id"], "text": row["text"], "timing_source": row["timing_source"],
                 "start": shift(row["start_s"]), "end": shift(row["end_s"])}
@@ -67,7 +68,7 @@ def word_lines(lyrics, rows, found, tokens, offset_s):
 
 def language_of(text, default="Japanese"):
     """字の種類だけで言語名を選ぶ。漢字だけの行は区別できないので既定に従う。"""
-    counts = {"Japanese": 0, "Korean": 0, "English": 0}
+    counts: dict[str, float] = {"Japanese": 0, "Korean": 0, "English": 0}
     for char in unicodedata.normalize("NFKC", text):
         if "\u3040" <= char <= "\u30ff":
             counts["Japanese"] += 1
@@ -88,7 +89,7 @@ def plan_chunks(lyrics, duration_s, chunk_s, *, by_language=False, offset_s=0.0)
     if not math.isfinite(offset_s):
         raise ValueError("--offset-s は有限の秒にしてください")
     starts, ends = ([None if row.get(key) is None else row[key] - offset_s for row in lyrics] for key in ("start_s", "end_s"))
-    outside = [row["id"] for row, start, end in zip(lyrics, starts, ends)
+    outside = [row["id"] for row, start, end in zip(lyrics, starts, ends, strict=True)
                if (start is not None and start >= duration_s) or (end is not None and end <= 0)]
     if outside:
         raise ValueError(f"--offset-s {offset_s:g} では --audio（{duration_s:g} 秒）の外に出る行があります: {', '.join(outside)}。"
@@ -128,7 +129,7 @@ def check_segments(segments, lyrics, duration_s):
         raise ValueError('--segments は [{"start_s": 0, "end_s": 60, "ids": ["…"]}, …] の配列にしてください')
     previous = 0.0
     for i, item in enumerate(segments, 1):
-        times = [item.get("start_s"), item.get("end_s")] if isinstance(item, dict) else [None, None]
+        times: list[Any] = [item.get("start_s"), item.get("end_s")] if isinstance(item, dict) else [None, None]
         if not all(type(t) in (int, float) and math.isfinite(t) for t in times) or not (
                 previous <= times[0] < times[1] <= duration_s + 1e-6) or not isinstance(item.get("ids"), list):
             raise ValueError(f"--segments の {i} 番目の範囲と ids を確認してください（重ならず、音源の中で昇順）")
@@ -212,7 +213,7 @@ def main(argv=None, align=None):
         else:
             chunks = [{"start_s": None, "end_s": None, "ids": [row["id"] for row in lyrics]}]
     except ValueError as error:
-        raise SystemExit(f"qwen_align: {error}")
+        raise SystemExit(f"qwen_align: {error}") from error
     tool_version = "injected" if align else version('qwen-asr')
     rows, found, tokens, record = align_chunks(align or _model(args), args.audio, lyrics, chunks, args.language, args.threshold)
     result = {"audio_sha256": a['audio']['sha256'], "offset_s": args.offset_s,

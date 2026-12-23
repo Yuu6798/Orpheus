@@ -11,7 +11,7 @@ from PIL import Image, ImageOps
 
 from . import deliver, sheet, song_frames, song_input, song_review, song_revision, song_typeset, workflow
 from .creation import demo_directory, project_build
-from .fx import overlay, quick, sequence_new, sequence_render
+from .fx import overlay, quick_layout, sequence_new, sequence_render
 from .gate import frames_timeline, lines
 from .io import PipelineError, atomic_json, input_error, read_json
 from .runner import project_lock
@@ -209,7 +209,7 @@ def _build(root, args, progress):
     progress("1/5  素材と時刻を確認")
     with project_build(root) as stage:
         audio, lyrics, images = args.audio, args.lyrics, args.image
-        size = quick.parse_size(args.size)
+        size = quick_layout.parse_size(args.size)
         if args.demo:
             from .song_demo import fixtures
             audio, lyrics, images = fixtures(stage, size or (1280, 720))

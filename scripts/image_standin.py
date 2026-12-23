@@ -225,6 +225,10 @@ def main(argv=None) -> int:
     mask_item = next((i for i in inputs if i["role"] == "mask"), None)
     outputs = []
 
+    if kind in ("layers", "cutout") and base_item is None:
+        print(f"{kind} requires a base input", file=sys.stderr)
+        return 2
+
     if kind == "edit":
         if base_item is None or mask_item is None:
             print("edit requires base and mask inputs", file=sys.stderr)
@@ -260,6 +264,7 @@ def main(argv=None) -> int:
         outputs.append(_record_output(packet_dir, out_dir / "out_00.png", out_w, out_h, "RGB", rgb, "output"))
 
     elif kind == "layers":
+        assert base_item is not None  # 上で確かめている
         bw, bh, bmode, bpix = read_png(packet_dir / base_item["file"])
         bg = to_rgb(bw, bh, bmode, bpix)
         fg = bytearray(bw * bh * 4)
@@ -273,6 +278,7 @@ def main(argv=None) -> int:
         outputs.append(_record_output(packet_dir, out_dir / "layer_01.png", bw, bh, "RGBA", fg, "layer"))
 
     elif kind == "cutout":
+        assert base_item is not None  # 上で確かめている
         bw, bh, bmode, bpix = read_png(packet_dir / base_item["file"])
         rgb = to_rgb(bw, bh, bmode, bpix)
         rgba = bytearray(bw * bh * 4)

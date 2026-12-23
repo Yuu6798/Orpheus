@@ -49,7 +49,7 @@ cv2 が要るのは layers / light / camera / assets / render / compare / demo�
   - particles: hooks の部品。アルファ（透過の題字カードなど）から取った点へ、光の粒が集まって形になる（字は描かない。時刻と seed だけで決まる）。
   - impact: hooks の部品。山場の一斉に飛ぶ火花・衝撃の輪・閃光・揺れ・点の閃き・暗転（時刻と seed だけで決まる）。
   - quick: `mv fx quick`。一枚絵から spec（camera.frame: source・plate: full）・timeline・hooks（impact）・plan.md を組み、
-    下見の一覧と本番を描く（docs/recipes/one-image.md）。
+    下見の一覧と本番を描く（docs/recipes/one-image.md）。カメラの道と段の決め方は quick_layout。
   runs / legacy / probe / sequence / burn は cv2 を import しない（fx accept・fx legacy・fx timeline plan は fx extra なしで動く）。
   例外はすべて io.PipelineError。メッセージは原因と直し方を含む。
 """

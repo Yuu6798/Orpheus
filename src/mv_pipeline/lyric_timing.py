@@ -298,7 +298,7 @@ def _write_analysis(doc, options):
     by_id = {line["id"]: line for line in lines}
     if all(row["id"] in by_id for row in rows):
         lines = [by_id[row["id"]] for row in rows]
-    for row, line in zip(rows, lines):
+    for row, line in zip(rows, lines, strict=True):
         require(line["text"] == row["text"], f"--base の {row['id']} と本文が違います: {line['text']!r}")
         row.update(_sourced(line, options))
         timed = row["start_s"] is not None
@@ -335,7 +335,7 @@ def _write_props(doc, options):
         spans = validate.captions({"lyrics": [{"confidence": None, **row} for row in rows]}, base["fps"], base["duration_frames"])
     except PipelineError as exc:
         raise PipelineError(f"{exc} パートを合わせた歌詞なら、--track で 1 つを選べます") from exc
-    for line, span in zip(rows, spans):
+    for line, span in zip(rows, spans, strict=True):
         start, end = span["startFrame"], span["endFrame"]
         lines.append({"display": line["text"], "sung": True, **_own(line, "remotion-props"), **_pick(line, "id", "text"),
                       "start_frame": start, "end_frame": end, "timing_source": _source(line, options),

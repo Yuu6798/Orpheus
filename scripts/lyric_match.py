@@ -5,6 +5,7 @@
 """
 import unicodedata
 from array import array
+from typing import Any
 
 THRESHOLD = 0.6
 MAX_CELLS = 60_000_000  # 7,700 字どうしに当たる。純 Python で待てる上限
@@ -95,7 +96,7 @@ def _trace(rows, expected, actual, jumps, skip_first):
     return links
 
 
-def _row(links, span, expected, actual, owner, threshold):
+def _row(links, span, expected, actual, owner, threshold) -> dict[str, Any]:
     begin, end = span
     mapped = [(i, links[i]) for i in range(begin, end) if links[i] is not None]
     equal = [(i, j) for i, j in mapped if expected[i] == actual[j]]
@@ -125,11 +126,11 @@ def match_rows(texts, units, threshold=THRESHOLD):
     """
     expected, line_of, place = _flatten(texts)
     actual, owner, _ = _flatten(units)
-    spans = [[None, None] for _ in texts]
+    spans: list[list[Any]] = [[None, None] for _ in texts]
     for i, line in enumerate(line_of):
         spans[line][0] = i if spans[line][0] is None else spans[line][0]
         spans[line][1] = i + 1
-    empty = {"ratio": 0.0, "source": "unknown", "reason": "照合できる字がない"}
+    empty: dict[str, Any] = {"ratio": 0.0, "source": "unknown", "reason": "照合できる字がない"}
     if not expected or not actual:
         return [{**empty, "links": [None] * len(clusters(t))} for t in texts]
     if expected == actual:
@@ -140,8 +141,8 @@ def match_rows(texts, units, threshold=THRESHOLD):
         jumps = {end: begin for begin, end in spans if begin is not None}
         table = _table(expected, actual, jumps)
         paths = [_trace(table, expected, actual, jumps, first) for first in (True, False)]
-    out = []
-    for index, (text, span) in enumerate(zip(texts, spans)):
+    out: list[dict[str, Any]] = []
+    for text, span in zip(texts, spans, strict=True):
         if span[0] is None:
             out.append({**empty, "links": [None] * len(clusters(text))})
             continue

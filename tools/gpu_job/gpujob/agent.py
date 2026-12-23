@@ -24,9 +24,9 @@ from typing import Any
 from urllib.parse import urlsplit
 
 if __package__:
-    from .processes import ROOM_ENV, WINDOWS, WindowsJob, end_tree, kill_tree, pid_mark, remove_container
+    from .processes import NO_WINDOW, ROOM_ENV, WINDOWS, WindowsJob, end_tree, kill_tree, pid_mark, remove_container
 else:
-    from processes import ROOM_ENV, WINDOWS, WindowsJob, end_tree, kill_tree, pid_mark, remove_container
+    from processes import NO_WINDOW, ROOM_ENV, WINDOWS, WindowsJob, end_tree, kill_tree, pid_mark, remove_container  # ty: ignore[import-not-found]
 
 MARK = "@@GPUJOB "
 RESULT_VERSION = "gpu-job-result/0.1"
@@ -176,7 +176,7 @@ def pack_blob(items, target, part_bytes, on_block=None):
                         if out is not None:
                             close()
                         parts.append({"name": part_name(len(parts)), "bytes": 0})
-                        out, part, room = open(target / parts[-1]["name"], "xb"), hashlib.sha256(), part_bytes
+                        out, part, room = open(target / parts[-1]["name"], "xb"), hashlib.sha256(), part_bytes  # noqa: SIM115 （断片が終わった所で閉じる）
                     block = stream.read(min(CHUNK, room))
                     if not block:
                         break
@@ -216,7 +216,7 @@ def unpack_blob(files, parts, source, dest, consume=False):
                 while left:
                     if stream is None:
                         require(queue, "断片が足りません")
-                        stream = open(source / queue[0]["name"], "rb")
+                        stream = open(source / queue[0]["name"], "rb")  # noqa: SIM115 （断片が終わった所で閉じる）
                     block = stream.read(min(CHUNK, left))
                     if not block:
                         stream.close()
@@ -688,7 +688,7 @@ class Supervisor:
             return self.finish("gpu_mismatch", None, info, [problem])
         env = self.environment()
         argv = self.command(env)
-        group: dict = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
+        group: dict = {"creationflags": NO_WINDOW} if WINDOWS else {"start_new_session": True}
         started = time.monotonic()
         room.put(cleared=False, container=self.container and [self.config["container"], self.container])
         # 印を付けてから指示を見る。do_stop は逆に、指示を置いてから印を見るので、「止まった」と答えたあとに命令が始まることは無い
@@ -819,7 +819,7 @@ def do_start(room, ns, config):
     except FileExistsError:
         return do_poll(room, ns, config)
     room.lease(ns.lease)
-    extra: dict = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
+    extra: dict = {"creationflags": NO_WINDOW} if WINDOWS else {"start_new_session": True}
     boss = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--root", str(room.root), "supervise"],
                             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             cwd=str(room.root), close_fds=True, **extra)

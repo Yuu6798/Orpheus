@@ -18,6 +18,7 @@ REPO = Path(__file__).resolve().parents[1]
 
 def _omni():
     spec = importlib.util.spec_from_file_location("video_gemini_omni", REPO / "scripts" / "video_gemini_omni.py")
+    assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

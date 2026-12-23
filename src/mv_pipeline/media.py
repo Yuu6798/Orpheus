@@ -3,6 +3,7 @@ import math
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import wave
 from contextlib import contextmanager
@@ -87,6 +88,16 @@ def _plain_pcm_header(path):
             stream.write(b"\x01\x00")
 
 
+def decode_wav(source: str | Path, target: str | Path, codec: str) -> subprocess.CompletedProcess:
+    """音源を FFmpeg で WAV にする（失敗の扱いは呼ぶ側）。途中の壊れも失敗にし、元のタグは入れない（同じ音なら同じバイトになる）。"""
+    done = run_captured([ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-y", "-i", str(source), "-map", "0:a:0", "-vn",
+                         "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-c:a", codec, "-f", "wav", str(target)],
+                        binary=True)
+    if done.returncode == 0 and Path(target).is_file():
+        _plain_pcm_header(target)
+    return done
+
+
 @contextmanager
 def pcm_wav(path):
     """標準の wave で読める PCM の WAV のパス。MP3・FLAC・M4A などは、終わるまでの間だけ一時の WAV（24 bit）にする。
@@ -106,13 +117,7 @@ def pcm_wav(path):
         return
     with tempfile.TemporaryDirectory(prefix="orpheus-audio-") as folder:
         target = Path(folder) / "decoded.wav"
-        done = run_captured([ffmpeg(), "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-i", str(path), "-map", "0:a:0", "-vn",
-                             "-c:a", "pcm_s24le", "-f", "wav", str(target)])
-        if done.returncode or not target.is_file():
-            yield path
-            return
-        _plain_pcm_header(target)
-        yield target
+        yield target if decode_wav(path, target, "pcm_s24le").returncode == 0 and target.is_file() else path
 
 
 def _seconds(value):

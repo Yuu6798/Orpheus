@@ -47,9 +47,9 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import external_api as ext  # noqa: E402
-import gemini_common as gc  # noqa: E402
-from gemini_batch_payload import (  # noqa: E402
+import external_api as ext
+import gemini_common as gc
+from gemini_batch_payload import (
     MASK_MODES,
     _extract_batch_state,
     _extract_gc_images_and_text,
@@ -61,7 +61,7 @@ from gemini_batch_payload import (  # noqa: E402
     build_inline_batch_payload,
     build_jsonl_bytes,
 )
-from gemini_common import API_BASE, API_HOST, EXT_BY_MIME, is_allowed_api_url, redact_large_fields, sanitize_secret  # noqa: E402
+from gemini_common import API_BASE, API_HOST, EXT_BY_MIME, is_allowed_api_url, redact_large_fields, sanitize_secret
 
 UPLOAD_BASE = f"https://{API_HOST}/upload/v1beta"
 DOWNLOAD_BASE = f"https://{API_HOST}/download/v1beta"
@@ -706,7 +706,7 @@ def _install_packet_result(packet_dir, item, entry, batch_name, model, api_key, 
 def _batch_usage(rows) -> tuple[dict, int]:
     """→ (使用量の分かった項目の合計, その項目数)。誤りの項目と使用量の無い項目は、0 と決めずに項目数から外す。"""
     usages = [usage for row in rows if isinstance(row.get("response"), dict)
-              if ext.token_counts(usage := _extract_gc_usage(row["response"]))[2] is not None]
+              if (usage := _extract_gc_usage(row["response"])) and ext.token_counts(usage)[2] is not None]
     return {**_sum_usage(usages), "total_tokens": sum(ext.token_counts(usage)[2] or 0 for usage in usages)}, len(usages)
 
 

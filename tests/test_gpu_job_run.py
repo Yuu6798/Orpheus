@@ -670,7 +670,7 @@ def test_colab_notebook_runs_and_the_result_is_checked(case, monkeypatch, capsys
             if i == 0:
                 code = re.sub(r'WORK = ".*?"', f"WORK = {(case.folder / 'notebook').as_posix()!r}", code)
                 code = re.sub(r'ROOT = ".*?"', f"ROOT = {(case.folder / 'content').as_posix()!r}", code)
-            exec(compile(code, f"cell{i}", "exec"), space)
+            exec(compile(code, f"cell{i}", "exec"), space)  # noqa: S102 （このリポジトリが作ったノートブックのセル）
     finally:
         sys.modules.pop("agent", None)
         if saved:

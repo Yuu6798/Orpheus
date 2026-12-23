@@ -29,7 +29,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from . import validate
-from .fx.layering import natural_key  # noqa: F401  # （以前の名前。fx の overlay と同じもの）
+from .fx.layering import natural_key  # （以前の名前。fx の overlay と同じもの）
 from .inspection import video
 from .io import PipelineError, atomic_image, atomic_json, image_format, read_json, same_file, sha256
 from .publish import stage_outputs

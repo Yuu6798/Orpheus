@@ -8,8 +8,8 @@ Claude Code 固有の運用だけをここに置く（詳細は docs/ へ）。
 ## Commands（リポジトリルートで実行。uv は 0.13.5 以上）
 
 ```sh
-uv sync --locked --extra analysis --extra fx --extra model3d && pnpm install --frozen-lockfile   # fx の E2E は --extra fx 必須。model3d のテストは --extra model3d 必須
-uv run pytest                  # 数分（model3d のテストを含む）。fx / model3d のテストは各 extra で同期した環境でだけ走る（無いと黙って skip される）
+uv sync --locked --extra analysis --extra fx --extra model3d --extra japanese && pnpm install --frozen-lockfile   # テストは 4 つの extra が前提（足りないと関係するテストが skip され、pytest の最初と最後に足りない名前が出る）
+uv run pytest                  # 数分（model3d のテストを含む）。飛ばしたテストと理由は最後に一覧で出る
 pnpm typecheck && pnpm test    # tsc --noEmit / node --test
 uv run mv demo projects/demo && uv run mv render projects/demo && uv run mv verify projects/demo
 uv run mv fx demo projects/fxdemo && uv run mv fx render projects/fxdemo/spec.json   # fx（操作別の成熟度は docs/maturity.md。docs/fx.md。--extra fx が前提）

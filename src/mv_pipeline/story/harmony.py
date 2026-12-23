@@ -10,6 +10,7 @@ from fractions import Fraction
 
 import numpy as np
 
+from ..audio.structure import MAJOR, MINOR
 from ..io import sha256
 from ..validate import require
 from . import music, structure
@@ -17,8 +18,6 @@ from .common import fields, load, seal, text, write_new
 
 SCHEMA = "story-harmony/0.1"
 NOTES = structure.NOTES
-MAJOR = (6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88)
-MINOR = (6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17)
 QUALITIES = {
     "": (0, 4, 7),
     "m": (0, 3, 7),
@@ -147,7 +146,7 @@ def _key_scores(chroma):
 
 
 def key(chroma):
-    """audio-structure/0.1 と同じ欄。平行調や 5 度の調とは差が小さい。"""
+    """audio.structure.key と同じ欄・同じ値（同点の調の並び順だけが違う）。keys() と同じ点の計算で、時刻ごとの調と合わせる。平行調や 5 度の調とは差が小さい。"""
     chroma = np.asarray(chroma, float)
     if chroma.sum() <= 1e-6 or chroma.std() < 1e-6:
         return None

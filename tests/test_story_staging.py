@@ -145,7 +145,7 @@ def test_named_effects_report_what_is_drawn(stage_setup):
 
 def test_a_picture_with_a_mouth_moves_only_with_the_shot(stage_setup):
     """口の座標はカットのカメラだけを写す。押し込みや視差が残ると、絵の口だけがずれる。"""
-    camera = {**STAGE["camera"], "punch": {"amount": 0.05, "duration_s": 0.3}, "curve": "smooth"}
+    camera = {"depth_shift": [[0, 0], [12, 0]], "pivot": 0.35, "punch": {"amount": 0.05, "duration_s": 0.3}, "curve": "smooth"}
     mouth = {"take": {"mouth": [0.5, 0.5, 0.1, 0]}}
 
     def change(panels):

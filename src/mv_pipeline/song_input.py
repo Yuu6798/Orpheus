@@ -137,7 +137,7 @@ def harmony(root, path, props, duration, digest, notes=None):
         lines.append({"id": f"harmony-{i:03d}", "text": row["text"], "display": row["text"], "sung": True, "start_frame": start,
                       "end_frame": end, "timing_source": _estimated(source), "review_status": "unreviewed", "confidence": None})
     atomic_json(root / "harmony-timings.json", {"audio_sha256": digest, "lyrics": [
-        {"id": line["id"], **row} for line, row in zip(lines, material)]})
+        {"id": line["id"], **row} for line, row in zip(lines, material, strict=True)]})
     result = {**props, "lines": lines, "untimed": []}
     atomic_json(root / "harmony-props.json", result)
     return result
@@ -168,7 +168,7 @@ def prepare(root, audio, lyrics, fps, size, reviewed, *, karaoke=False, word_tim
         words = _word_times(Path(lyrics), rows, word_times)
         atomic_json(root / "word-times.json", [{"id": line["id"], "text": row["text"], "start_s": row["start"], "words": found}
                                                for line, row, found in zip(props["lines"], rows, words, strict=True)])
-        for line, found in zip(props["lines"], words):
+        for line, found in zip(props["lines"], words, strict=True):
             line["words"] = found
     timing = {"format": kind[1:], "blank_before_next": shortened, "audio_seconds": sound["duration_s"]}
     return props, {**timing, "notes": notes} if notes else timing

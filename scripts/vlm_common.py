@@ -19,7 +19,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import external_api as ext  # noqa: E402
+import external_api as ext
 
 CATEGORIES = ("shape", "motion", "costume", "continuity", "other")
 DEFAULT_RETRIES = 2

@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 WINDOWS = os.name == "nt"
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 PROC = Path("/proc")
 ROOM_ENV = "GPUJOB_ROOM"  # 命令とその子孫の環境変数に残る、この作業場所の印
 
@@ -68,7 +69,7 @@ def relatives(pid, mark, room, sure, known=()):
             found[int(name)] = seen
         elif grouped:
             doubt = True
-    if not reused:
+    if not reused and not WINDOWS:
         try:
             os.killpg(pid, 0)
         except PermissionError:  # 見えないが、別の利用者として動いているものがいる
@@ -162,7 +163,10 @@ class WindowsJob:
     def __init__(self):
         import ctypes
         from ctypes import wintypes
-        self.c, self.api = ctypes, ctypes.WinDLL("kernel32")
+        load = getattr(ctypes, "WinDLL", None)
+        if load is None:
+            raise OSError("ジョブは Windows にしか無い")
+        self.c, self.api = ctypes, load("kernel32")
         for name, kinds in (("CreateJobObjectW", "HH"), ("GetCurrentProcess", ""), ("OpenProcess", "DDD"), ("CloseHandle", "H"),
                             ("AssignProcessToJobObject", "HH"), ("TerminateProcess", "HD"),
                             ("SetInformationJobObject", "HDHD"), ("QueryInformationJobObject", "HDHDH")):

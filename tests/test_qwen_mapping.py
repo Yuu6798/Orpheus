@@ -69,7 +69,7 @@ def test_chunks_cut_only_between_known_lines():
 def test_chunks_use_the_clock_of_the_separated_vocal(tmp_path):
     """行の秒は解析の時計、切る音声は分離後の時計（解析の秒 = 分離後の秒 + offset_s）。"""
     times = [10, 30, 50, 70]
-    lyrics = [lyric(i, text, start, start + 5) for i, (text, start) in enumerate(zip("あいうえ", times))]
+    lyrics = [lyric(i, text, start, start + 5) for i, (text, start) in enumerate(zip("あいうえ", times, strict=True))]
     with wave.open(str(tmp_path / "v.wav"), "wb") as w:
         w.setparams((1, 2, 100, 0, "NONE", ""))
         w.writeframes(b"\0\0" * 100 * 120)

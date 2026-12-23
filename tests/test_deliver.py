@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -696,14 +697,15 @@ def ref_split(master, odir, name, title, part):
     with open(master, 'rb') as f:
         for i, b in enumerate(iter(lambda: f.read(part), b'')):
             pn = f'{name}.part{i:02d}'
-            open(os.path.join(odir, pn), 'wb').write(b)
+            Path(odir, pn).write_bytes(b)
             parts.append(pn)
     nbytes, msha = os.path.getsize(master), sha256(master)
     with open(os.path.join(odir, 'join_master.bat'), 'w', encoding='cp932', newline='\r\n') as f:
         f.write(REF_BAT.format(title=title, nbytes=nbytes, parts=' '.join(parts), plus=' + '.join(parts), name=name, sha=msha))
     sums_p = os.path.join(odir, name.rsplit('_master', 1)[0] + '_parts_SHA256SUMS.txt')
     psha = {p: sha256(os.path.join(odir, p)) for p in parts}
-    open(sums_p, 'w', encoding='utf-8', newline='\n').write(''.join(f'{h}  {p}\n' for p, h in psha.items()) + f'{msha}  {name}\n')
+    Path(sums_p).write_text(''.join(f'{h}  {p}\n' for p, h in psha.items()) + f'{msha}  {name}\n',
+                             encoding='utf-8', newline='\n')
     return parts
 
 
@@ -825,6 +827,7 @@ def test_split_scripts_put_the_master_back(master, tmp_path, name, part, text_he
     bat = (parts / "join_master.bat").read_bytes().decode(encoding)
     assert max(len(line) for line in bat.split("\r\n")) <= deliver.CMD_LINE_LIMIT
     sh = (parts / "join_master.sh").read_bytes()
+    assert not re.search(rb"\$\w+[\x80-\xff]", sh)                   # macOS の sh は、続く全角の字まで変数の名前と読む
     assert b"\r" not in sh and record["sh"]["sha256"] == hashlib.sha256(sh).hexdigest()
     before = {p.name for p in parts.iterdir()}
     commands = []

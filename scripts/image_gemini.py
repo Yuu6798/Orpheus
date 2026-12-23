@@ -38,11 +38,12 @@ import sys
 import time
 import urllib.parse
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import external_api as ext  # noqa: E402
-import gemini_common as gc  # noqa: E402
-from gemini_common import (  # noqa: E402
+import external_api as ext
+import gemini_common as gc
+from gemini_common import (
     API_BASE,
     AUTO_RATIO_2K_KINDS,
     BLOCKED_STATUSES,
@@ -78,7 +79,7 @@ def build_payload(request: dict, packet_dir: Path, model: str, store: bool = Fal
     ordered = sorted(enumerate(inputs_spec), key=lambda pair: (role_order.get(pair[1]["role"], 9), pair[0]))
 
     parts = []
-    input_summary = []
+    input_summary: list[dict[str, Any]] = []
     base_size: list[int] | None = None
     mask_size: list[int] | None = None
     mask_raw: bytes | None = None
@@ -285,7 +286,7 @@ def run_request(
     tool = {"name": "gemini-nano-banana-3", "version": "0.1", "model": model}
     note = ext.JobNote(packet_dir / NOTE_NAME)
     budget = budget or ext.Budget()
-    common = dict(headers=_headers(), opener=opener, retries=retries, sleep_fn=sleep_fn, give_up=gc.give_up)
+    common: dict[str, Any] = dict(headers=_headers(), opener=opener, retries=retries, sleep_fn=sleep_fn, give_up=gc.give_up)
 
     def _finish(status: str, reason: str | None = None, outputs: list[dict] | None = None,
                 usage: dict | None = None, interaction_id: str | None = None, text: str | None = None,

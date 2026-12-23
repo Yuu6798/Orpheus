@@ -784,7 +784,7 @@ def _markdown(report):
     return "\n".join(lines) + "\n"
 
 
-from functools import lru_cache as _lru_cache
+from functools import lru_cache as _lru_cache  # noqa: E402
 
 
 @_lru_cache(maxsize=1)

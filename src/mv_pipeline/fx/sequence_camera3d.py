@@ -64,7 +64,7 @@ def _reference(timeline, allow=(), bake_shake=False):
         sources.append((path, _still_size(path)))
     if not sources:
         raise PipelineError("camera3d: ショットがありません")
-    for i, (path, size) in enumerate(sources):
+    for i, (_, size) in enumerate(sources):
         if size != sources[0][1]:
             raise PipelineError(f"camera3d: shots[{i}] の素材 {size[0]}x{size[1]} が最初の {sources[0][1][0]}x{sources[0][1][1]} と違います。大きさを揃えてください")
     return sources, reduced

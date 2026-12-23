@@ -357,7 +357,7 @@ uv run --no-sync python examples/image_to_stage/run.py projects/camera
 **開発用のセットアップ**　音声解析・映像合成・3D をまとめて準備し、機能カタログと資料の整合性を確認できます。デモだけを試す場合は不要です。
 
 ```sh
-uv sync --locked --extra analysis --extra fx --extra model3d
+uv sync --locked --extra analysis --extra fx --extra model3d --extra japanese
 uv run --no-sync orpheus validate
 ```
 

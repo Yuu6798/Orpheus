@@ -4,6 +4,7 @@ import sys
 import textwrap
 import threading
 import time
+from pathlib import Path
 
 import pytest
 from fx_synth import run_cli
@@ -248,7 +249,7 @@ def test_timeout_stops_the_renderer_and_its_children(work):
     assert manifest["status"] == "failed" and "timeout" in manifest["error"] and manifest["legacy"]["timeout_s"] == 2.0
     assert not (run_dir / "legacy.mp4").exists()
     for path in (pid_file, str(pid_file) + ".parent"):
-        pid = int(open(path).read())
+        pid = int(Path(path).read_text())
         for _ in range(50):                                                                  # 孫プロセスも止まる
             try:
                 os.kill(pid, 0)
@@ -559,11 +560,10 @@ def test_cuts_need_frame_units_and_fps_and_jobs_need_cuts(work):
         legacy.segment_ranges([0, 2.5])
 
 
-def test_a_relative_python_path_is_read_from_the_current_folder_not_the_renderers(work, tmp_path, monkeypatch):
+def test_a_relative_python_path_is_read_from_the_current_folder_not_the_renderers(work, monkeypatch):
     studio, config = work
     config(fps=12)
-    here = tmp_path / "here"
-    here.mkdir()
+    here = sys.prefix                       # 一時フォルダーは Python と別のドライブのことがあり、そこからの相対パスは作れない
     monkeypatch.chdir(here)
     relative = os.path.relpath(sys.executable, here)                          # フォルダを含む相対パス
     assert os.path.dirname(relative)

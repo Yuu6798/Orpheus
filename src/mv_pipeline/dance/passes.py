@@ -22,7 +22,7 @@
 import json  # noqa: F401
 import re  # noqa: F401
 from dataclasses import dataclass, field  # noqa: F401
-from pathlib import Path  # noqa: F401
+from pathlib import Path
 
 import jsonschema  # noqa: F401
 import numpy as np  # noqa: F401
