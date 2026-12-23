@@ -107,6 +107,31 @@ def test_arrays_that_appear_vanish_or_change_shape(tmp_path):
     assert ledger.gap(np.ones(1, np.float32), np.ones(1)) == {"dtype": ["<f4", "<f8"], "changed": 0, "values": 1, "largest": None}
 
 
+def test_arrays_with_named_fields_keep_their_field_names_and_types(tmp_path):
+    """欄のある型は、欄の名前や型だけが変わっても違うと分かる（大きさとバイトは同じ）。"""
+    for name, dtype in (("a", [("x", "<f8")]), ("b", [("id", "<i8")])):
+        atomic_npz(tmp_path / name / "p.npz", row=np.zeros(3, dtype))
+        atomic_json(tmp_path / f"{name}.json", {"schema_version": ledger.LEDGER, "groups": {"g": ["*.npz"]},
+                                                "files": ledger.collect(tmp_path / name, {"g": ["*.npz"]})})
+    book = ledger.check_ledger(read_json(tmp_path / "a.json"))
+    assert ledger.compare(book, tmp_path / "a")["g"]["different"] == []
+    row = ledger.compare(book, tmp_path / "b", tmp_path / "a")["g"]["different"][0]
+    assert row["changed"] == ["row"]
+    assert row["difference"]["row"] == {"dtype": ["[('x', '<f8')]", "[('id', '<i8')]"], "changed": 3, "values": 3}
+
+
+@pytest.mark.parametrize(("old", "new", "changed", "largest"), [
+    (np.array([2 ** 53, 7], np.int64), np.array([2 ** 53 + 1, 7], np.int64), 1, 1.0),                      # 小数に直すと同じ値になる
+    (np.array([-2 ** 63], np.int64), np.array([2 ** 63 - 1], np.int64), 1, float(2 ** 64 - 1)),            # 差が 64 ビットに収まらない
+    (np.array([2 ** 63 + 1], np.uint64), np.array([-1], np.int64), 1, float(2 ** 63 + 2)),
+    (np.array([0, 255], np.uint8), np.array([255, 255], np.uint8), 1, 255.0),
+    (np.array([True, False]), np.array([True, True]), 1, 1.0),
+])
+def test_whole_numbers_are_compared_without_rounding(old, new, changed, largest):
+    row = ledger.gap(old, new)
+    assert (row["changed"], row["largest"]) == (changed, largest)
+
+
 def test_a_16_bit_picture_and_a_broken_archive_fall_back_to_bytes(tmp_path):
     (tmp_path / "broken.npz").write_bytes(b"not a zip")
     assert ledger.describe(tmp_path / "broken.npz")["kind"] == "bytes"
