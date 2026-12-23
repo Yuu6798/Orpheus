@@ -407,6 +407,44 @@ def test_places_are_metres_in_a_centimetre_scene(tmp_path):
         gather({name: tmp_path / f"{name}.blend" for name in ("a", "metre")}, {"characters": [{"input": "a"}, {"input": "metre"}]}, outputs, context)
 
 
+TWO_SCENES = """
+import bpy, sys
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+scene.frame_start, scene.frame_end = 1, 3
+data = bpy.data.armatures.new("A")
+rig = bpy.data.objects.new("A", data)
+scene.collection.objects.link(rig)
+bpy.context.view_layer.objects.active = rig
+bpy.ops.object.mode_set(mode="EDIT")
+data.edit_bones.new("hips").tail = (0, 0, 1)
+bpy.ops.object.mode_set(mode="OBJECT")
+for name in ("Body", "Floor"):
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
+    scene.collection.objects.link(bpy.data.objects.new(name, mesh))
+bpy.data.objects["Body"].parent = rig
+second = bpy.data.scenes.new("Second")
+second.frame_start, second.frame_end = 1, 3
+for obj in list(scene.objects):
+    second.collection.objects.link(obj)
+bpy.ops.wm.save_as_mainfile(filepath=sys.argv[-1])
+"""
+
+
+@blender_only
+def test_objects_shared_by_two_scenes_are_gathered_once(tmp_path):
+    """同じ物が 2 つのシーンに入っている .blend。名前を 2 度付けたり、床を 2 度消そうとして止まったりしない。"""
+    make = tmp_path / "make.py"
+    make.write_text(TWO_SCENES, encoding="utf-8")
+    launcher.run_blender(BLENDER, make, None, [str(tmp_path / "a.blend")])
+    context = NS(tools={"blender": BLENDER}, step_dir=tmp_path, recipe_dir=tmp_path)
+    get("scene.gather").function({"a": tmp_path / "a.blend"}, {"characters": [{"input": "a"}, {"input": "a", "name": "b", "location": [1, 0, 0]}]},
+                                 {"blend": tmp_path / "scene.blend", "report": tmp_path / "gather.json"}, context)
+    row = json.loads((tmp_path / "gather.json").read_text(encoding="utf-8"))["characters"][1]
+    assert sorted(row["objects"].values()) == ["b", "b:Body"] and row["armature_at"] == pytest.approx([1, 0, 0], abs=1e-4)
+
+
 PARENTED = """
 import bpy, sys
 kind, path, *unit = sys.argv[sys.argv.index("--") + 1:]
