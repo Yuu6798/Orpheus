@@ -18,8 +18,9 @@ class Context:
     tools, step_dir, recipe_dir = {}, None, None
 
 
-def draw(path, scale, line, face=FACE, eye=(520, 260), size=(900, 1500), mirrored=False):
-    """1 単位 = scale 画素の横顔（左向き）。line なら白い紙に線つき、でなければ透けた背景に塗りだけ。前髪は鼻の上まで、もみあげは顎の後ろ。"""
+def draw(path, scale, line, face=FACE, eye=(520, 260), size=(900, 1500), mirrored=False, bangs=340):
+    """1 単位 = scale 画素の横顔（左向き）。line なら白い紙に線つき、でなければ透けた背景に塗りだけ。前髪は鼻の上まで（前の端が bangs）、
+    もみあげは顎の後ろ。"""
     k = scale * HALF
 
     def at(points):
@@ -30,7 +31,7 @@ def draw(path, scale, line, face=FACE, eye=(520, 260), size=(900, 1500), mirrore
     pen.polygon(at([*outline, (-250, -260)]), fill=(*SKIN, 255))
     if line:
         pen.line(at(outline), fill=(*LINE, 255), width=3 * HALF, joint="curve")
-    pen.polygon(at([(330, -260), (340, 120), (200, 60), (-330, -260)]), fill=(*HAIR, 255))
+    pen.polygon(at([(bangs - 10, -260), (bangs, 120), (200, 60), (-330, -260)]), fill=(*HAIR, 255))
     pen.rectangle([*at([(-200, -260)])[0], *at([(-380, 1240)])[0]], fill=(*HAIR, 255))
     pen.ellipse([*at([(45, -60)])[0], *at([(-45, 60)])[0]], fill=(*IRIS, 255))
     image = image.resize((image.width // HALF, image.height // HALF), Image.Resampling.BOX)
@@ -129,6 +130,29 @@ def test_a_box_that_cuts_the_nose_stops(tmp_path):
         with pytest.raises(ToolError, match=f"{name}: 顔が box の前の端にかかっています"):
             run(tmp_path, parameters)
         del side["box"]
+
+
+def test_hair_across_the_front_of_the_box_does_not_stop(tmp_path):
+    """鼻より前へ出た前髪が枠の前の端を横切っても、顔が枠の中にあれば測る。髪は肌の色の決まりで外してあるので、数も枠の無いときと同じ。"""
+    parameters = settings(draw(tmp_path / "sheet.png", 0.2, line=True, bangs=470), draw(tmp_path / "render.png", 0.7, line=False, bangs=470))
+    whole = run(tmp_path, parameters)["landmarks"]
+    for name, front, box in (("sheet", 18, [55, 180, 300]), ("render", 63, [195, 630, 1050])):     # 前髪の端は 10・35、鼻先は 26・91
+        parameters[name]["box"] = [front, *box]
+    for name, row in run(tmp_path, parameters)["landmarks"].items():
+        assert np.abs(np.subtract([row["sheet"], row["render"]], [whole[name]["sheet"], whole[name]["render"]])).max() < 1.5, name     # 線の上の 1 刻み
+    del parameters["render"]["skin"]                                                                 # 髪を外さなければ、髪も測る輪郭
+    with pytest.raises(ToolError, match="render: 顔が box の前の端にかかっています"):
+        run(tmp_path, parameters)
+
+
+def test_a_sheet_on_tinted_paper_is_read_by_its_lines(tmp_path):
+    """線で読む設定画は、紙が少し黄色くても（紙の色の決まり paper を渡さなくても）、白い紙と同じに測れる。"""
+    parameters = settings(draw(tmp_path / "sheet.png", 0.2, line=True), draw(tmp_path / "render.png", 0.7, line=False))
+    white = run(tmp_path, parameters)["landmarks"]
+    tint = np.asarray(Image.open(tmp_path / "sheet.png")) * (np.array([255, 250, 240]) / 255)
+    Image.fromarray(np.rint(tint).astype(np.uint8)).save(tmp_path / "sheet.png")
+    for name, row in run(tmp_path, parameters)["landmarks"].items():
+        assert np.linalg.norm(np.subtract(row["sheet"], white[name]["sheet"])) < 6, name          # 設定画の 1 画素が 5
 
 
 def test_a_closed_face_without_lips_stops(tmp_path):
