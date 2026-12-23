@@ -51,13 +51,13 @@ def _line(values, width):
     return float((weight * np.arange(first, last + 1)).sum() / weight.sum()), first, last
 
 
-def _crossing(values):
-    """外から見て最初に 0.5 を越える位置（前の画素との間を比例で割る）。最初の画素がもう越えていれば None。"""
-    over = np.flatnonzero(values >= 0.5)
+def _crossing(values, level):
+    """外から見て最初に level を越える位置（前の画素との間を比例で割る）。最初の画素がもう越えていれば None。"""
+    over = np.flatnonzero(values > level)
     if not len(over) or over[0] == 0:
         return None
     k = int(over[0])
-    return k - 1 + (0.5 - values[k - 1]) / (values[k] - values[k - 1])
+    return k - 1 + (level - values[k - 1]) / (values[k] - values[k - 1])
 
 
 def _is_skin(colours, rule):
@@ -82,8 +82,8 @@ def line_scans(rgb, box, skin=None, line_width=3):
     return np.array(across).reshape(-1, 2), np.array(under).reshape(-1, 2)
 
 
-def fill_scans(rgb, cover, box, skin=None):
-    """塗った絵の横顔の、人物の縁。cover は人物の割合（0〜1）で、半分になる所を画素の間まで読む。skin があれば、縁から INSIDE だけ内側の 3 点の
+def fill_scans(rgb, cover, box, skin=None, level=0.5):
+    """塗った絵の横顔の、人物の縁。cover は人物の割合（0〜1）で、level を越える所を画素の間まで読む。skin があれば、縁から INSIDE だけ内側の 3 点の
     うち 2 点以上が、人物の中で、決まりに入る点だけ（髪の縁を外す。口の線のような細い線は残る）。戻りは line_scans と同じ。"""
     x0, y0, x1, y1 = box
     height, width = cover.shape
@@ -94,14 +94,14 @@ def fill_scans(rgb, cover, box, skin=None):
         if skin is None:
             return True
         spots = [(min(max(y, 0), height - 1), min(max(x, 0), width - 1)) for x, y in points]
-        return sum(cover[s] >= 0.5 and bool(ok) for s, ok in zip(spots, _is_skin([rgb[s] for s in spots], skin), strict=True)) > 1
+        return sum(cover[s] > level and bool(ok) for s, ok in zip(spots, _is_skin([rgb[s] for s in spots], skin), strict=True)) > 1
 
     for y in range(y0, y1):
-        found = _crossing(cover[y, x0:x1])
+        found = _crossing(cover[y, x0:x1], level)
         if found is not None and keep([(round(x0 + found) + k, y) for k in steps]):
             across.append((x0 + found + 0.5, y + 0.5))
     for x in range(x0, x1):
-        found = _crossing(cover[y0:y1, x][::-1])
+        found = _crossing(cover[y0:y1, x][::-1], level)
         if found is not None and keep([(x, round(y1 - 1 - found) - k) for k in steps]):
             under.append((x + 0.5, y1 - 0.5 - found))
     return np.array(across).reshape(-1, 2), np.array(under).reshape(-1, 2)
