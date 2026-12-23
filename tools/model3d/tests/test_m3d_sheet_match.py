@@ -142,6 +142,9 @@ def test_a_frame_past_the_edge_and_a_transparent_sheet(pictures, tmp_path):
     figure.save(tmp_path / "clear.png")
     report = run({**inputs, "sheet": tmp_path / "clear.png"}, {"at": {"center": [60, 85], "height": 170}})
     assert report["mask"]["sheet"] == "alpha" and report["overlap"] > 0.985
+    # 透けの値を持つだけの（どこも透けていない）設定画は、枠が紙の外へ出ても、透けの無い絵と同じ結果になる
+    Image.open(inputs["sheet"]).convert("RGBA").save(tmp_path / "opaque.png")
+    assert run({**inputs, "sheet": tmp_path / "opaque.png"}, {"at": {"center": [30, 85], "height": 170}}) == {**shifted, "sheet": str(tmp_path / "opaque.png")}
     whole = get("check.sheet_match").function({**inputs, "sheet": tmp_path / "clear.png"}, {}, {}, Context())
     assert whole.observations[0]["at"] == {"center": [60, 85], "height": 170} and "測っただけ" in whole.unresolved[0]
 
@@ -182,6 +185,17 @@ def test_bad_settings_stop(pictures):
                                 ({"paper": {"g": [0, 255]}}, "人物の画素がありません"), ({"wobble": 1}, "知らないパラメーター")):
         with pytest.raises(ToolError, match=message):
             run(inputs, parameters)
+
+
+def test_a_white_background_needs_its_colour_rule(pictures, tmp_path):
+    inputs = pictures()
+    clear = Image.open(inputs["render"])
+    Image.alpha_composite(Image.new("RGBA", clear.size, "white"), clear).convert("RGB").save(tmp_path / "white.png")
+    white = {**inputs, "render": tmp_path / "white.png"}
+    with pytest.raises(ToolError, match="背景を透かして描くか"):
+        run(white)
+    seen = run(white, {"background": {"r": [236, 255], "g": [236, 255], "b": [236, 255]}})
+    assert seen["mask"]["render"] == "color" and seen["overlap"] == run(inputs)["overlap"]
 
 
 def test_the_published_settings():
