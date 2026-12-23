@@ -492,6 +492,9 @@ AI が見た縮小画像では、左上の番号が字幕の一部を隠すこ�
 | `eval.production.camera3d.2026-12-22` | 2026-12-22 | [静止画のカメラを舞台で再利用](#静止画のカメラを舞台で再利用) | 3 作品 2,701 コマで時刻が一致。短い比較で端接触が 90 から 0 コマに減った。 | `mv.fx.timeline.camera3d`・`model3d.plan.shots`・`model3d.check.on_screen`・`model3d.render.passes`・`mv.dance.passes` |
 | `eval.production.gpu-rehearsal.2026-12-22` | 2026-12-22 | [GPU 作業のローカル予行](#gpu-作業のローカル予行) | 指定した 6 ファイルをすべて元のまま回収し、3 例の計 24 条件で誤った操作を拒否。 | `workflow.character_3d` |
 | `eval.production.secondary-rig.2026-12-22` | 2026-12-22 | [二次動作の対象と描画の照合](#二次動作の対象と描画の照合) | 対象の取り違えがあった 1 例で 120 コマに揺れが反映され、ほかの 2 例の 240 コマは修正前後で一致。 | `model3d.motion.spring_bones`・`model3d.motion.sleeve_bones`・`model3d.motion.ribbon_bones` |
+| `eval.audio.grid-search.2026-12-23` | 2026-12-23 | [拍の格子の探索の速さ](audio.md#探し方--bpm-min--bpm-max) | 合成の 240 秒・60〜180 BPM の探索は、拍のはっきりした 2 種で 8.0〜8.2 秒から 0.9 秒、雑音だけの列で 8.0 秒から 2.9 秒。選ばれた格子と点数は全部同じ。 | `mv.audio.grid` |
+| `eval.audio.grid-offset.2026-12-23` | 2026-12-23 | [探した拍の格子のずれ](audio.md#探し方--bpm-min--bpm-max) | 合成のクリック 12 本で、拍のずれの最大は既定が 20〜37 ms、--fair-refine が 16〜30 ms、--peak-fit が約 7 ms。 | `mv.audio.grid` |
+| `eval.audio.structure-compare.2026-12-23` | 2026-12-23 | [曲の区切りの拾い方](audio.md#調和音区間mv-audio-structure) | 合成の 18 曲の区切り 54 のうち、拍を使う mv analyze --structure は 54、mv audio structure は 18 を拾った。余分な区切りは計 42 と 133。 | `mv.audio.structure`・`mv.analyze` |
 
 ## Terpsichoreの支持と遮蔽
 

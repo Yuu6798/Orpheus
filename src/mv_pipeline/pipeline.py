@@ -151,16 +151,16 @@ def _structure(root, a):
     """構造の候補を work/structure.json に、apply-edits で入れられる下書きを work/sections.edits.json に書く。analysis.json は変えない。"""
     from importlib.metadata import version
 
-    from .audio import structure
+    from .audio import beat_structure
     target, draft = root / "work/structure.json", root / "work/sections.edits.json"
 
     def action():
-        result = structure.analyze(safe_path(root, a["audio"]["path"]), a["beats_s"], a["audio"]["duration_s"])
+        result = beat_structure.analyze(safe_path(root, a["audio"]["path"]), a["beats_s"], a["audio"]["duration_s"])
         atomic_json(target, {**result, "audio_sha256": a["audio"]["sha256"], "librosa": version("librosa")})
         return ["work/structure.json"]
 
     runner = Runner(root)
-    runner.execute("structure", cache_key("structure", [a["audio"]["sha256"], a["beats_s"]], [version("librosa"), sha256(structure.__file__)]), action)
+    runner.execute("structure", cache_key("structure", [a["audio"]["sha256"], a["beats_s"]], [version("librosa"), sha256(beat_structure.__file__)]), action)
     result = read_json(target)
     edits_path = root / "edits/timings.json"
     edits = read_json(edits_path) if edits_path.exists() else {}

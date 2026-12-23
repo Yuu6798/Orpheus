@@ -8,7 +8,7 @@ pytest.importorskip("librosa")
 soundfile = pytest.importorskip("soundfile")
 
 from mv_pipeline import cli, demo, pipeline  # noqa: E402
-from mv_pipeline.audio import structure  # noqa: E402
+from mv_pipeline.audio import beat_structure as structure  # noqa: E402
 from mv_pipeline.io import PipelineError, atomic_json, read_json, sha256  # noqa: E402
 
 RATE, BEAT = 22050, 0.5

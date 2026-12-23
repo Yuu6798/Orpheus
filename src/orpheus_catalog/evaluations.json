@@ -8429,6 +8429,149 @@
       "limitations": ["実素材は 2 体の髪。今回の袖口・帯とアクションの共有の試験は合成。揺れの強さは設定に依存する。"],
       "not_measured": ["見た目の採否、別の衣装での再現、人物の動きの推定精度。"],
       "source": "docs/evaluations.md の「二次動作の対象と描画の照合」。"
+    },
+    {
+      "id": "eval.audio.grid-search.2026-12-23",
+      "date": "2026-12-23",
+      "recorded_on": "2026-12-23",
+      "kind": "static_proxy",
+      "question": "拍の格子の探索で、点の上限が届かない組を採点せずに飛ばすと、答えを変えずにどれだけ速くなるか。",
+      "targets": [
+        "mv.audio.grid"
+      ],
+      "design": "240 秒・44.1 kHz 相当の合成の立ち上がりの列 3 種を、60〜180 BPM（約 33 万組）で探した。変更前後の版を、1 台の Windows 11 PC（Python 3.13、NumPy 2.3.5）で、毎回新しいプロセスにして交互に 3 周動かし、探索だけの秒の中央値を取った。",
+      "results": [
+        {
+          "metric": "search_clicks_s",
+          "label": "探索の時間（等間隔のクリックに弱い雑音）",
+          "unit": "秒",
+          "stat": "median_of_3_rounds",
+          "without": 7.98,
+          "with": 0.88,
+          "ratio": 0.11
+        },
+        {
+          "metric": "search_swing_s",
+          "label": "探索の時間（97.3 BPM の強弱 2 つの打点と雑音）",
+          "unit": "秒",
+          "stat": "median_of_3_rounds",
+          "without": 8.25,
+          "with": 0.89,
+          "ratio": 0.11
+        },
+        {
+          "metric": "search_noise_s",
+          "label": "探索の時間（雑音だけ）",
+          "unit": "秒",
+          "stat": "median_of_3_rounds",
+          "without": 7.98,
+          "with": 2.94,
+          "ratio": 0.37
+        }
+      ],
+      "headline": "合成の 240 秒・60〜180 BPM の探索は、拍のはっきりした 2 種で 8.0〜8.2 秒から 0.9 秒、雑音だけの列で 8.0 秒から 2.9 秒。選ばれた格子と点数は全部同じ。",
+      "limitations": [
+        "同じ PC でほかのテストも動いていたので、秒には揺れがある。",
+        "列は合成。拍がはっきりしないほど飛ばせる組が減り、短縮の幅は小さくなる。"
+      ],
+      "not_measured": [
+        "実曲での探索の時間、音の読み込みと立ち上がりの計算を含めた全体の時間、Linux と macOS。"
+      ],
+      "source": "docs/audio.md の「探し方（--bpm-min・--bpm-max）」。"
+    },
+    {
+      "id": "eval.audio.grid-offset.2026-12-23",
+      "date": "2026-12-23",
+      "recorded_on": "2026-12-23",
+      "kind": "static_proxy",
+      "question": "探した拍の格子は正解の拍からどれだけずれ、--fair-refine と --peak-fit はそれを減らすか。",
+      "targets": [
+        "mv.audio.grid"
+      ],
+      "design": "正解の時刻が分かる合成のクリック（44.1 kHz モノ、92.17・104.5・120.31・143.77 BPM × 16・60・180 秒の 12 本）で、正解の前後約 1.3 BPM を探し、1 本ごとに拍の時刻のずれの最大を取った。without は既定、with は選択肢を付けたとき。",
+      "results": [
+        {
+          "metric": "fair_refine_median_ms",
+          "label": "--fair-refine：12 本の中央値",
+          "unit": "ms",
+          "stat": "median",
+          "without": 30.7,
+          "with": 22.8
+        },
+        {
+          "metric": "fair_refine_max_ms",
+          "label": "--fair-refine：12 本の最大",
+          "unit": "ms",
+          "stat": "max",
+          "without": 36.6,
+          "with": 30.5
+        },
+        {
+          "metric": "peak_fit_median_ms",
+          "label": "--peak-fit：12 本の中央値",
+          "unit": "ms",
+          "stat": "median",
+          "without": 30.7,
+          "with": 6.7
+        },
+        {
+          "metric": "peak_fit_max_ms",
+          "label": "--peak-fit：12 本の最大",
+          "unit": "ms",
+          "stat": "max",
+          "without": 36.6,
+          "with": 6.8
+        }
+      ],
+      "headline": "合成のクリック 12 本で、拍のずれの最大は既定が 20〜37 ms、--fair-refine が 16〜30 ms、--peak-fit が約 7 ms。",
+      "limitations": [
+        "合成のクリックだけ。実曲の打点の広がりや、テンポの揺れは含まない。",
+        "--peak-fit の後に残る約 7 ms は、どの条件でもほぼ同じ大きさ（6.6〜6.8 ms）。"
+      ],
+      "not_measured": [
+        "実曲で、人が決めた拍との差。"
+      ],
+      "source": "docs/audio.md の「探した格子の偏り」。"
+    },
+    {
+      "id": "eval.audio.structure-compare.2026-12-23",
+      "date": "2026-12-23",
+      "recorded_on": "2026-12-23",
+      "kind": "static_proxy",
+      "question": "曲の大きな区切りを、拍を使う mv analyze --structure と、拍を使わない mv audio structure は、どれだけ拾い、どれだけ余分に出すか。",
+      "targets": [
+        "mv.audio.structure",
+        "mv.analyze"
+      ],
+      "design": "区切りの分かる合成の和音の曲 18 本（並び 3 通り × 100・120・138 BPM × 調 2 通り。49〜67 秒、区切りは 1 本に 3 つ、計 54）。正解から 0.5 秒以内なら当たりと数えた。without は mv audio structure（音源だけ）、with は mv analyze --structure（正しい拍を渡した）。",
+      "results": [
+        {
+          "metric": "boundaries_found",
+          "label": "拾えた区切り（54 のうち）",
+          "unit": "count",
+          "stat": "count",
+          "without": 18,
+          "with": 54
+        },
+        {
+          "metric": "extra_boundaries",
+          "label": "正解に無い区切り（18 本の合計）",
+          "unit": "count",
+          "stat": "count",
+          "without": 133,
+          "with": 42
+        }
+      ],
+      "headline": "合成の 18 曲の区切り 54 のうち、拍を使う mv analyze --structure は 54、mv audio structure は 18 を拾った。余分な区切りは計 42 と 133。",
+      "limitations": [
+        "正弦波の和音だけの合成。歌・打楽器・テンポの揺れは含まない。",
+        "拍は正解を渡した。拍の推定が外れたときの結果は含まない。",
+        "mv audio structure は和音の変わり目も細かく拾う道具なので、余分な区切りは誤りとは限らない。"
+      ],
+      "not_measured": [
+        "実曲で、人が付けた区切りとの差。"
+      ],
+      "source": "docs/audio.md の「調・和音・区間」。"
     }
   ]
 }
