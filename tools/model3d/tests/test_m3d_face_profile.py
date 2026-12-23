@@ -117,6 +117,20 @@ def test_the_iris_is_found_by_its_colour(tmp_path):
         run(tmp_path, settings({"box": [0, 0, 20, 20], "rule": VIOLET}, eyes[1]))
 
 
+def test_a_box_that_cuts_the_nose_stops(tmp_path):
+    """枠の前の端が鼻先を切ると、その行だけが抜けて、鼻が低い横顔に見えてしまう。測らずに止まる。枠を広げれば、枠の無いときと同じ。"""
+    parameters = settings(draw(tmp_path / "sheet.png", 0.2, line=True), draw(tmp_path / "render.png", 0.7, line=False))
+    whole = run(tmp_path, parameters)
+    for name, nose, box in (("sheet", 26, [0, 55, 180, 300]), ("render", 91, [0, 195, 630, 1050])):
+        side = parameters[name]
+        side["box"] = [nose - 8, *box[1:]]
+        assert run(tmp_path, parameters)["landmarks"] == whole["landmarks"], name
+        side["box"] = [nose + 9, *box[1:]]
+        with pytest.raises(ToolError, match=f"{name}: 顔が box の前の端にかかっています"):
+            run(tmp_path, parameters)
+        del side["box"]
+
+
 def test_a_closed_face_without_lips_stops(tmp_path):
     flat = {**FACE, **{name: (390 - (d - 340) * 220 / 590, d) for name, (_, d) in FACE.items() if name in ("subnasal", "upper_lip", "mouth", "lower_lip")}}
     eyes = draw(tmp_path / "sheet.png", 0.2, line=True), draw(tmp_path / "render.png", 0.7, line=False, face=flat)
