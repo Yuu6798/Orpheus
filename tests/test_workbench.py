@@ -159,6 +159,23 @@ def test_other_pages_hand_their_save_to_the_workbench(tmp_path):
         assert ask(server, "GET", opened["url"])[2].startswith(b"<!DOCTYPE html><script>")
 
 
+def test_a_half_done_lyric_time_is_kept_as_a_draft(tmp_path):
+    """空の時刻・重なり・空の本文は途中の値。下書きに残せたので、保存の失敗にはしない。"""
+    lyrics = [{"id": "a", "text": "空", "start_s": 1, "end_s": 2}, {"id": "b", "text": "海", "start_s": 3, "end_s": 4}]
+    model = {"input": "f" * 64, "audio_sha256": "e" * 64, "duration": 9, "lyrics": lyrics}
+    path = tmp_path / "review.html"
+    path.write_text(f'<!DOCTYPE html><title>x</title><script type="application/json" id="project">{json.dumps(model)}</script>', encoding="utf-8")
+    view = View(path, tmp_path / "edits", "t")
+    assert view.kind == "song-review"
+    for change in ({"start_s": None}, {"start_s": 1.5}, {"text": " "}):
+        state = {"audio_sha256": "e" * 64, "lyrics": [lyrics[0], {**lyrics[1], **change}]}
+        held = view.edit(state)
+        assert held["version"] is None and "2 行目" in held["note"] and view.draft() == state
+        with pytest.raises(PipelineError, match="2 行目"):
+            view.current()
+    assert view.edit({"audio_sha256": "e" * 64, "lyrics": lyrics})["version"]["number"] == 1
+
+
 def test_versions_grow_without_touching_the_source(tmp_path):
     path = editor(tmp_path)
     before = {p: sha256(p) for p in tmp_path.rglob("*") if p.is_file()}

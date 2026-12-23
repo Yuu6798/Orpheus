@@ -339,7 +339,8 @@ if(d.review){
   }
   queue.sort((x,y)=>x[0]-y[0]);
   const first=JSON.stringify([...pending.values()]);
-  let shelf=null,loose=false;
+  let shelf=null,loose=false,filed=first;
+  const now=()=>JSON.stringify([...pending.values()]);
   try{shelf=keptPoints(window.localStorage,d.input,Object.keys(d.tracks[0]),d.frames)}catch{/* blocked by the browser */}
   const warn=text=>{$("#keep").textContent=text;$("#keep").hidden=!text};
   const remember=()=>{
@@ -355,8 +356,10 @@ if(d.review){
     if(!shelf||e.key!==shelf.key||e.newValue===e.oldValue)return;
     try{
       const other=e.newValue===null?first:JSON.stringify(JSON.parse(e.newValue).state);
-      if(other===JSON.stringify([...pending.values()]))return;
+      if(other===now())return;
     }catch{/* unreadable, so it differs */}
+    // The browser no longer holds the points of this tab. A saved CSV still does.
+    loose=now()!==first&&now()!==filed;
     warn("同じ比較を開いた別のタブで修正が変わりました。このタブで続けると、このタブの内容に置き換わります。");
   });
   try{
@@ -389,14 +392,14 @@ if(d.review){
       const xy=method==="visible"?[x,y]:["",""];
       rows.push([t+d.first,k,method,...xy,'"'+reason.replaceAll('"','""')+'"'].join(","));
     }
-    const text=rows.join("\n")+"\n",held=JSON.stringify([...pending.values()]);
+    const text=rows.join("\n")+"\n",held=now();
     if(window.orpheusSave){
       // The workbench answers later. Points changed in the meantime are not in that file.
-      window.orpheusSave("edits.csv",text).then(kept=>{if(kept&&held===JSON.stringify([...pending.values()]))loose=false});
+      window.orpheusSave("edits.csv",text).then(kept=>{if(!kept)return;filed=held;if(held===now())loose=false});
       return;
     }
     const url=URL.createObjectURL(new Blob([text],{type:"text/csv;charset=utf-8"}));
-    const link=document.createElement("a");link.href=url;link.download="edits.csv";link.click();loose=false;
+    const link=document.createElement("a");link.href=url;link.download="edits.csv";link.click();filed=held;loose=false;
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
 }

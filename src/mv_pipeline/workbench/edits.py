@@ -7,7 +7,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ..io import RecoveryError, atomic_json, read_json
+from ..io import PipelineError, RecoveryError, atomic_json, read_json
 from ..validate import require
 from .files import page_kind
 
@@ -30,7 +30,7 @@ def _strict(text):
 
 
 def check(kind, state, model):
-    """描画に渡せる内容か。だめなら理由を ValueError で返す。"""
+    """描画に渡せる内容か。だめなら理由を ValueError か PipelineError で返す。"""
     if kind == "cue-editor":
         from ..cli_commands.cue_editor import _check
         _check(state)
@@ -146,7 +146,7 @@ class View:
         atomic_json(self.folder / "draft.json", {"schema_version": SCHEMA, "input": self.input, "state": state})
         try:
             check(self.kind, state, self.model)
-        except ValueError as exc:
+        except (ValueError, PipelineError) as exc:           # 途中の値。draft には残したので、保存の失敗ではない
             return {"version": None, "note": str(exc)}
         return {"version": self._keep(state), "note": ""}
 
