@@ -9,7 +9,8 @@
   元のファイルで付いていた親は、その人だけの物なら一緒に取り込み、ほかの物も付いている親なら、その位置・向きを保って付け替える
   （動く親・骨に付けた親は付け替えられないので止める）。
 - 保存する前に、アーマチュアの世界の位置・向き・大きさを取り込む前と比べ、動いた量が指定と違えば止める。報告には測った量を書く。
-- 時間の刻み（fps）が違うキャラは混ぜない（止まる）。コマの範囲は、全員の範囲を合わせた範囲。
+- 置き場所の指定と報告は m。土台のシーンの scale_length（1 Blender 単位が何 m か）で直して置く。
+- 時間の刻み（fps）か長さの単位が違うキャラは混ぜない（止まる）。コマの範囲は、全員の範囲を合わせた範囲。
 """
 import argparse
 import json
@@ -68,9 +69,12 @@ def moved(before, after):
     return [change[i][3] for i in range(3)], turn, size, rest
 
 
-def misplaced(character, before, after):
-    """指定した置き場所と、測った移りの違い。戻り: (測った移り, 違い（合っていれば空）)。許す差は 0.1 mm と 0.01 度、大きさ 0.01 %。"""
+def misplaced(character, before, after, unit=1.0):
+    """指定した置き場所と、測った移りの違い。戻り: (測った移り, 違い（合っていれば空）)。許す差は 0.1 mm と 0.01 度、大きさ 0.01 %。
+
+    unit は 1 Blender 単位の長さ（m）。指定と報告は m、before / after は Blender 単位。"""
     place, turn, size, rest = moved(before, after)
+    place = [v * unit for v in place]
     scale = character.get("scale", 1.0)
     wrong = []
     if max(abs(a - b) for a, b in zip(place, character.get("location", (0, 0, 0)), strict=True)) > 1e-4 * max(1.0, *map(abs, place)):
@@ -107,6 +111,7 @@ def main(argv=None):
     bpy.context.preferences.filepaths.save_version = 0               # 2 回保存するので、控え（.blend1）を作らない（この起動の間だけ）
     bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.out))     # 開いているファイルからは取り込めない（同じキャラを 2 人置くとき）
     scene, ranges, rates, report, watched = bpy.context.scene, [], {}, [], []
+    unit, units = float(scene.unit_settings.scale_length), {}        # 1 Blender 単位が何 m か（置き場所の指定は m）
 
     def worlds(armature, frames):
         """今のシーンでの、アーマチュアの世界の行列（コマごと）。"""
@@ -150,7 +155,7 @@ def main(argv=None):
             if obj.parent is None or obj in held:
                 obj.parent = place                       # 親の置き場所は動かす前（原点）なので、見た目は変わらない
                 obj.matrix_parent_inverse = held.get(obj, Matrix.Identity(4))
-        place.matrix_world = (Matrix.Translation(character.get("location", (0, 0, 0)))
+        place.matrix_world = (Matrix.Translation([v / unit for v in character.get("location", (0, 0, 0))])
                               @ Matrix.Rotation(math.radians(character.get("turn_deg", 0.0)), 4, "Z")
                               @ Matrix.Scale(character.get("scale", 1.0), 4))
         data = armature.animation_data
@@ -179,6 +184,7 @@ def main(argv=None):
         armature = rig_names.pick_armature(objects, character.get("armature", ""))
         own = scene_of(bpy, armature)
         rates[character["name"]] = own.render.fps / own.render.fps_base
+        units[character["name"]] = float(own.unit_settings.scale_length)
         ranges.append((own.frame_start, own.frame_end))
         chosen = adopt(character, objects, "appended")
         for obj in objects:                              # 光・カメラ・床など、キャラでない物は持ち込まない
@@ -188,22 +194,24 @@ def main(argv=None):
             bpy.data.scenes.remove(extra)
     if max(rates.values()) - min(rates.values()) > 1e-3:
         raise SystemExit(f"時間の刻み（fps）が違います: {rates}。motion.retime_blend などでそろえてから集めてください")
+    if any(abs(v - unit) > 1e-6 * unit for v in units.values()):
+        raise SystemExit(f"長さの単位（1 Blender 単位が何 m か）が土台の {unit:g} と違います: {units}。大きさが変わってしまうので、単位をそろえてから集めてください")
     if not ranges:
         ranges.append((scene.frame_start, scene.frame_end))
     scene.frame_start, scene.frame_end = merged_range(ranges)
     for row, (character, armature, frames, before) in zip(report, watched, strict=True):
         after = worlds(armature, frames)
         for frame, old, new in zip(frames, before, after, strict=True):
-            measured, wrong = misplaced(character, old, new)
+            measured, wrong = misplaced(character, old, new, unit)
             if wrong:
                 raise SystemExit(f"{row['name']}: コマ {frame} の置き場所が指定と違います（{', '.join(wrong)}）: 指定 {row['requested']}、実測 {measured}")
-        row.update(misplaced(character, before[0], after[0])[0])
-        row["armature_at"] = [round(v, 5) for v in after[0].translation]
+        row.update(misplaced(character, before[0], after[0], unit)[0])
+        row["armature_at"] = [round(v * unit, 5) for v in after[0].translation]
     scene.frame_set(scene.frame_start)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.out), compress=True)
     with open(a.report, "w", encoding="utf-8") as stream:
         json.dump({"schema_version": "model3d-scene-gather/0.1", "blender": bpy.app.version_string, "scene": scene.name,
-                   "fps": next(iter(rates.values())), "frames": [scene.frame_start, scene.frame_end],
+                   "fps": next(iter(rates.values())), "scale_length": unit, "frames": [scene.frame_start, scene.frame_end],
                    "ranges": [list(r) for r in ranges], "characters": report}, stream, ensure_ascii=False, indent=1)
         stream.write("\n")
     print(json.dumps({"characters": [row["name"] for row in report]}, ensure_ascii=False))
