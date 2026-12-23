@@ -198,7 +198,9 @@ def face_profile(inputs, parameters, outputs, context):
         s = profile_side(parameters.get(name), name)
         rgb, alpha = checkpoint.read_image(inputs[name])
         mask, used = checkpoint.person_mask(rgb, alpha, **masking[name])
-        cover = alpha / 255.0 if used == "alpha" else mask.astype(float)
+        if name == "render":
+            _background_seen(mask)
+        cover, level = (alpha / 255.0, masking[name]["alpha_min"] / 255.0) if used == "alpha" else (mask.astype(float), 0.5)
         rgb = checkpoint.whitened(rgb, mask) if name == "render" and used == "color" else on_paper(rgb, alpha)
         height, width = mask.shape
         if mirrored:
@@ -208,7 +210,7 @@ def face_profile(inputs, parameters, outputs, context):
         else:
             eye = [width - s["eye"][0] if mirrored else s["eye"][0], s["eye"][1]]
         box = _pixels(s["box"] or [0, 0, width, height], width, height, mirrored, f"{name}.box")
-        scans = core.line_scans(rgb, box, s["skin"], s["line_width"]) if s["edge"] == "line" else core.fill_scans(rgb, cover, box, s["skin"])
+        scans = core.line_scans(rgb, box, s["skin"], s["line_width"]) if s["edge"] == "line" else core.fill_scans(rgb, cover, box, s["skin"], level)
         got = core.measure(core.joined(*scans), eye)
 
         def pixel(x, y, width=width):

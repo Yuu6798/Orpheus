@@ -61,6 +61,21 @@ def test_the_landmarks_of_a_known_line():
         assert np.linalg.norm(np.subtract(found[name], at)) < 12, name          # 角はならしで少し内へ寄る
 
 
+def test_a_faint_picture_follows_alpha_min(tmp_path):
+    """人物の透けの値が 100 の絵は、alpha_min を下げれば、濃い絵と同じ所を読む。下げなければ、人物が無いので止まる。"""
+    parameters = settings(draw(tmp_path / "sheet.png", 0.2, line=True), draw(tmp_path / "render.png", 0.7, line=False))
+    strong = run(tmp_path, parameters)
+    faint = np.asarray(Image.open(tmp_path / "render.png")).copy()
+    faint[:, :, 3] = np.rint(faint[:, :, 3] * (100 / 255))
+    Image.fromarray(faint).save(tmp_path / "render.png")
+    parameters["render"]["skin"] = {"r-b": [5, 40]}                       # 白い紙に重ねて薄くなった肌の色
+    with pytest.raises(ToolError, match="0 行しか読めません"):
+        run(tmp_path, {**parameters, "mask": "alpha"})
+    report = run(tmp_path, {**parameters, "mask": "alpha", "alpha_min": 50})
+    for name, row in report["landmarks"].items():
+        assert np.linalg.norm(np.subtract(row["render"], strong["landmarks"][name]["render"])) < 3, (name, row)
+
+
 def test_the_same_face_drawn_two_ways_agrees(tmp_path):
     parameters = settings(draw(tmp_path / "sheet.png", 0.2, line=True), draw(tmp_path / "render.png", 0.7, line=False))
     report = run(tmp_path, parameters, overlay=tmp_path / "overlay.png", report=tmp_path / "report.json")
