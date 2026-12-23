@@ -190,7 +190,7 @@ def face_profile(inputs, parameters, outputs, context):
     if facing not in ("left", "right"):
         raise ToolError(f"facing は left か right（顔の向く側）にしてください: {facing!r}")
     paper = checkpoint.check_rule(parameters["paper"], "paper") if "paper" in parameters else PAPER
-    masking = {"sheet": {"mask": "auto", "background": paper, "alpha_min": checkpoint.ALPHA_MIN}, "render": _masking(parameters)}
+    masking: dict[str, dict] = {"sheet": {"mask": "auto", "background": paper, "alpha_min": checkpoint.ALPHA_MIN}, "render": _masking(parameters)}
     mirrored = facing == "right"
     report = {"schema_version": "model3d-face-profile/0.1", "check": "face_profile", "facing": facing, "unit": "目から顎の下端までの縦の長さ = 1000"}
     pictures, measured, eyes = [], [], []
