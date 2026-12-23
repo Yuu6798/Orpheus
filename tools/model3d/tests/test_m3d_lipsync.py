@@ -145,3 +145,57 @@ def test_a_shared_mesh_is_replaced_once(tmp_path):
                                    {"blend": tmp_path / "o.blend", "report": tmp_path / "r.json"}, context)
     report = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
     assert [(row["object"], row["peak"], row["replaced"]) for row in report["keys"]] == [("face", .5, True), ("twin", .5, True)] and report["max_error"] < 1e-6
+
+
+SLOTS = """
+import bpy, sys
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+scene.render.fps, scene.frame_start, scene.frame_end = 24, 1, 24
+action = bpy.data.actions.new("both")
+for name, animated in (("face", sys.argv[-2] == "both"), ("other", True)):
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
+    obj = bpy.data.objects.new(name, mesh)
+    scene.collection.objects.link(obj)
+    obj.shape_key_add(name="Basis")
+    block = obj.shape_key_add(name="open")
+    data = mesh.shape_keys.animation_data_create()
+    data.action = action
+    data.action_slot = action.slots.new("KEY", name)
+    for frame in (1, 24) if animated else ():
+        block.value = .25
+        block.keyframe_insert("value", frame=frame)
+bpy.ops.wm.save_as_mainfile(filepath=sys.argv[-1])
+"""
+READ = """
+import bpy, json, sys
+bpy.ops.wm.open_mainfile(filepath=sys.argv[-2])
+bpy.context.scene.frame_set(12)
+found = {}
+for name in ("face", "other"):
+    shapes = bpy.data.objects[name].data.shape_keys
+    data = shapes.animation_data
+    bags = [bag for layer in data.action.layers for strip in layer.strips for bag in strip.channelbags if bag.slot_handle == data.action_slot.handle]
+    found[name] = [shapes.key_blocks["open"].value, [len(curve.keyframe_points) for bag in bags for curve in bag.fcurves]]
+json.dump(found, open(sys.argv[-1], "w"))
+"""
+
+
+@pytest.mark.blender
+@pytest.mark.skipif(not BLENDER, reason="set MODEL3D_BLENDER to the Blender executable")
+@pytest.mark.parametrize("animated", ["both", "other"])
+def test_another_slot_of_the_same_action_is_left_alone(tmp_path, animated):
+    """1 つのアクションの別々の枠に、同じ名前の形状キーの動きがある。選んだ物の枠だけを見て、置き換える。"""
+    (tmp_path / "make.py").write_text(SLOTS, encoding="utf-8")
+    (tmp_path / "read.py").write_text(READ, encoding="utf-8")
+    launcher.run_blender(BLENDER, tmp_path / "make.py", None, [animated, str(tmp_path / "in.blend")])
+    (tmp_path / "w.json").write_text(json.dumps({"fps": 24, "frames": [frame(A=.5)] * 24}), encoding="utf-8")
+    context = SimpleNamespace(tools={"blender": BLENDER}, step_dir=tmp_path, recipe_dir=tmp_path)
+    get("motion.lipsync").function({"blend": tmp_path / "in.blend", "weights": tmp_path / "w.json"},
+                                   {"fps": 24, "shapes": {"A": {"open": 1}}, "objects": ["face"], **({"replace": True} if animated == "both" else {})},
+                                   {"blend": tmp_path / "o.blend", "report": tmp_path / "r.json"}, context)
+    launcher.run_blender(BLENDER, tmp_path / "read.py", None, [str(tmp_path / "o.blend"), str(tmp_path / "found.json")])
+    found = json.loads((tmp_path / "found.json").read_text(encoding="utf-8"))
+    assert found == {"face": [pytest.approx(.5), [24]], "other": [pytest.approx(.25), [2]]}
+    assert [row["replaced"] for row in json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))["keys"]] == [animated == "both"]

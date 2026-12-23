@@ -117,6 +117,11 @@ def test_islands_are_split_and_named(tmp_path):
     assert not result.review and {name: len(faces) for name, faces in parts.items()} == {"island_000": 12, "head": 6, "island_small": 1}
     assert sorted(f for faces in parts.values() for f in faces) == list(range(19))
     assert run({"expected": 3}).review
+    named = {"min_faces": 2, "names": [{"name": "island_small", "at": [.2, .2, 3.6]}]}
+    with pytest.raises(ToolError, match="小さい島をまとめた部品"):
+        run(named)
+    run({**named, "prefix": "rest"})
+    assert {name: len(faces) for name, faces in Mesh.load(tmp_path / "o.json").parts.items()} == {"rest_000": 6, "rest_001": 6, "island_small": 6, "rest_small": 1}
     with pytest.raises(ToolError, match="同じ部品"):
         run({"join_distance": .001, "names": [{"name": "a", "at": [0, 0, 0]}, {"name": "b", "at": [2, 0, 0]}]})
 

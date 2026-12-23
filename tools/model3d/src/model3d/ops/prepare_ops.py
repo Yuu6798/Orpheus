@@ -150,7 +150,10 @@ def split_parts(inputs, parameters, outputs, context):
         corners = mesh.vertices[sorted({i for f in island for i in mesh.faces[f]})]
         rows.append({"name": name, "faces": len(island), "vertices": len(corners), "min": corners.min(0).tolist(), "max": corners.max(0).tolist()})
     if small:
-        parts[f"{prefix}_small"] = sorted(small)
+        name = f"{prefix}_small"
+        if name in parts:
+            raise ToolError(f"部品の名前 {name!r} が、小さい島をまとめた部品と重なります（prefix か names を変えてください）")
+        parts[name] = sorted(small)
     replaced, mesh.parts = sorted(mesh.parts), parts
     mesh.save(outputs["mesh"])
     report = {"schema_version": "model3d-split-parts/0.1", "islands": len(islands), "parts": rows, "small_islands": len(islands) - len(large), "small_faces": len(small),
