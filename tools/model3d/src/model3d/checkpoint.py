@@ -351,16 +351,17 @@ def _shift(mask, dy, dx, fill):
 
 
 def open_mask(mask, size):
-    """OpenCV の morphologyEx（MORPH_OPEN、size × size の四角、中心 (size // 2, size // 2)）と同じ開き（縮めてから広げる）。縮めるときは
-    絵の外を真、広げるときは偽として扱う。縮めると広げるで同じ向きに寄せるので、size が偶数だと OpenCV と同じく 1 画素ずれる。"""
-    offsets = range(-(size // 2), size - size // 2)
+    """OpenCV の morphologyEx（MORPH_OPEN、size × size の四角か、size が (横, 縦) の四角。中心は (横 // 2, 縦 // 2)）と同じ開き
+    （縮めてから広げる）。縮めるときは絵の外を真、広げるときは偽として扱う。縮めると広げるで同じ向きに寄せるので、size が偶数だと
+    OpenCV と同じく 1 画素ずれる。"""
+    across, down = (range(-(n // 2), n - n // 2) for n in ((size, size) if isinstance(size, int) else size))
     eroded = np.ones_like(mask, dtype=bool)
-    for dy in offsets:
-        for dx in offsets:
+    for dy in down:
+        for dx in across:
             eroded &= _shift(mask, dy, dx, True)
     opened = np.zeros_like(mask, dtype=bool)
-    for dy in offsets:
-        for dx in offsets:
+    for dy in down:
+        for dx in across:
             opened |= _shift(eroded, dy, dx, False)
     return opened
 
