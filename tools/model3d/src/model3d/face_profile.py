@@ -19,6 +19,7 @@ PAPER_LEVEL = 235                                          # 下からの走査�
 INSIDE = (0.005, 0.010, 0.015)                             # 縁の内側の色を見る 3 点（枠の高さに対する割合）
 SMOOTH, TIP_SPAN = 5.0, 28                                 # 輪郭のならし（標準偏差）と、円を当てはめる長さ（片側）
 PROMINENCE, NOSE_CLEAR = 4.0, 40.0                         # くぼみに数える深さと、鼻先のすぐ下で数えない長さ
+CUT = 0.03                                                 # 四角の前の端に、続けて人物がかかってよい長さ（目から顎に対する割合。細い案内線の分）
 CANVAS, EYE_AT = (1180, 1560), (760, 300)                  # 重ねた絵の大きさと、目を置く位置（1 画素 = 1 単位）
 
 
@@ -40,9 +41,10 @@ def eye_centre(rgb, rule, box):
 
 
 def _line(values, width):
-    """紙の側から見て最初の線の真ん中（暗さの重心）と、その最初と最後の番号。width 画素より太い線は、外から width 画素だけを使う。"""
+    """紙の側から見て最初の線の真ん中（暗さの重心）と、その最初と最後の番号。width 画素より太い線は、外から width 画素だけを使う。最初の画素が
+    もう暗ければ、枠を横切る線（高さをそろえる案内線など）なので None。"""
     dark = np.flatnonzero(values < LINE_LEVEL)
-    if not len(dark):
+    if not len(dark) or dark[0] == 0:
         return None
     first = last = int(dark[0])
     while last + 1 < len(values) and values[last + 1] < LINE_LEVEL and last - first + 1 < width:
@@ -203,6 +205,18 @@ def measure(line, eye):
     profile = np.stack([(eye[0] - line[:, 0]) * scale, (line[:, 1] - eye[1]) * scale], axis=1)
     marks = landmarks(profile)
     return {"profile": profile, "marks": marks, "radius": {name: tip_radius(profile, marks[name]) for name in TIPS}, "scale": scale}
+
+
+def check_front(rgb, on, box, skin, eye, scale, where):
+    """四角の前の端（左）に顔がかかっている行は、外から見た縁が無いので読み飛ばされ、鼻先などが欠けたまま測れてしまう。目から顎までの行に、
+    CUT より長く続けてかかっている所があれば止める。on は、端の画素が人物か（行ごと）。skin があれば、その色が決まりに入る行だけを見る（端を
+    横切る髪は、もともと輪郭から外してある）。"""
+    rows = slice(max(box[1], int(eye[1])), min(box[3], int(eye[1] + UNIT / scale)))
+    hit = on[rows] if skin is None else on[rows] & _is_skin(rgb[rows, box[0]], skin)
+    turns = np.flatnonzero(np.diff(np.concatenate([[0], hit.astype(int), [0]])))                      # かかり始めと終わりが交互に並ぶ
+    cut = int((turns[1::2] - turns[::2]).max(initial=0))
+    if cut > CUT * UNIT / scale:
+        raise ToolError(f"{where}: 顔が box の前の端にかかっています（{cut} 行）。box を、顔の前へ広げてください（紙に色があるなら、紙の決まり paper も）")
 
 
 def draw_profiles(pictures, measured, eyes, mirrored, path):
