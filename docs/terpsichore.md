@@ -119,6 +119,19 @@ uv run --no-sync --project tools/terpsichore terpsichore freeze projects/shot/so
 uv run --no-sync --project tools/terpsichore terpsichore run projects/shot/frozen/job.json projects/shot/rebuilt
 ```
 
+### SAM 3D Body の `keypoints.npz` から始める場合
+
+[Colab で抽出した SAM 3D Body の `keypoints.npz`（MHR70）](model3d-sam3d-colab.md) があるときは、ローカルの ONNX 推定器（`observe`）を使わずに `sam3d` で Terpsichore の `solve` 入力（`marks.npz`・`priors.npz`・`observations.json`・`job.json`）へ直接変換できる。`--bind` にキャラクターの `bind.npz`（必要なら `--profile` も）を渡すと、中立骨格（`actor`）での正規化と移植（`target.npz`）まで 1 回の `run` で通せる。
+
+```sh
+uv run --no-sync --project tools/terpsichore terpsichore sam3d projects/shot/keypoints.npz projects/shot/s3d --source projects/shot/source.json --bind projects/char/bind.npz --profile projects/char/profile.json
+uv run --no-sync --project tools/terpsichore terpsichore verify projects/shot/s3d
+uv run --no-sync --project tools/terpsichore terpsichore run projects/shot/s3d/job.json projects/shot/take
+uv run --no-sync --project tools/terpsichore terpsichore verify projects/shot/take
+```
+
+`sam3d` は MHR70 の 3D 座標・カメラ内部行列から床の水平化、体格、接地区間、腕奥行きの事前情報を作る（実験的。合成 MHR70 データの回帰試験および既存の MHR70 実ダンスデータから実モデル白夜 60 関節への通し移植までローカルで動作確認済み。Colab ノートブックの GPU 通し実行と、空中動作時の足首可動域の詰めは未完了）。奥行き移動が少ない動画で床の傾きを明示したいときは `--pitch-deg` を渡す。
+
 `freeze` は指定したジョブと基準出力を照合し、再計算に必要な入力だけを相対パスでまとめる。実行環境、入力、設定、数値配列、BVH と CSV のハッシュを記録する。`solve` からの再現では元動画・音源・重みがなくてもよい。検出からやり直すには別途、解析設定、元動画、同じモデル、切り抜き、ガイドも保管する。固定した一式には動作や手作業の補正が含まれるので非公開で保管する。元映像・音源・重み・個別の補正・キャラクターデータは Git や配布物に含めない。
 
 ## 参照と同じ動きを比較する

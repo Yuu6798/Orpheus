@@ -18,6 +18,7 @@ from .jobs import JOB, Job, read, recipe, write
 from .observe import observe, verify_observations
 from .phrasing import leading_silence, wav_accents
 from .pipeline import freeze, replay, run, verify
+from .sam3d import ingest as ingest_sam3d
 
 
 def parser():
@@ -44,6 +45,16 @@ def parser():
     track.add_argument("job", type=Path)
     track.add_argument("directory", type=Path)
     track.add_argument("--keep-cache", action="store_true", help="検出配列と双方向の移動量を保存する")
+    s3d = sub.add_parser("sam3d", help="SAM 3D Body の keypoints.npz を solve 用の観測点・事前情報・ジョブへ変換する")
+    s3d.add_argument("keypoints", type=Path, help="SAM 3D Body の keypoints.npz（MHR70）")
+    s3d.add_argument("directory", type=Path, help="新しい出力フォルダー")
+    s3d.add_argument("--source", type=Path, help="Colab 出力の source.json（コマ数・カメラ・動画ハッシュを照合）")
+    s3d.add_argument("--pixels", nargs=2, type=int, metavar=("W", "H"), help="映像の幅と高さ（4 の倍数）")
+    s3d.add_argument("--fps", help="fps を分数または数値で明示する（省略時は npz の fps）")
+    s3d.add_argument("--pitch-deg", type=float, help="カメラの上向き角（度。省略時は床から自動推定）")
+    s3d.add_argument("--bind", type=Path, help="移植先骨格の bind.npz（Daedalus または rig probe 出力）")
+    s3d.add_argument("--profile", type=Path, help="移植プロファイル JSON（--bind と併用）")
+    s3d.add_argument("--mass-kg", type=float, default=60.0, help="逆動力学チェックに使う体重（kg。既定 60）")
     match = sub.add_parser("match", help="参照の指定区間を動作復元し、同時刻の投影・角度・動作時刻を照合する")
     match.add_argument("job", type=Path)
     match.add_argument("directory", type=Path)
@@ -145,6 +156,18 @@ def execute(a):
         return match_job(a.job, directory, movie=a.movie, edits=a.edits)
     if a.cmd == "observe":
         return observe(a.job, directory, keep_cache=a.keep_cache)
+    if a.cmd == "sam3d":
+        return ingest_sam3d(
+            a.keypoints,
+            directory,
+            source_path=a.source,
+            pixels=a.pixels,
+            fps=a.fps,
+            pitch_deg=a.pitch_deg,
+            bind_path=a.bind,
+            profile_path=a.profile,
+            mass_kg=a.mass_kg,
+        )
     if a.cmd == "rig" and a.step == "probe":
         return rig.probe(a.blend, directory, a.executable, armature=a.armature, joint_map=a.map)
     if a.cmd == "rig" and a.step == "surfaces":

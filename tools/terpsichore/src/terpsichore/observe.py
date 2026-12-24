@@ -24,17 +24,17 @@ def check_observations(record, marks, marks_hash):
     mode = record["measurement"]["mode"]
     if mode == "video":
         require(record["inputs"], "body_model", "whole_model", "video")
+        digests = [record["job_sha256"], record["flow_sha256"], record["detections_sha256"]]
     elif mode == "cache":
         require(record["inputs"], "detections", "flow")
+        digests = [record["job_sha256"], record["flow_sha256"], record["detections_sha256"]]
+    elif mode == "sam3d":
+        require(record["inputs"], "keypoints")
+        digests = [record["keypoints_sha256"], record["priors_sha256"]]
     else:
         raise ValueError("unknown observation mode")
     rate(record["fps"])
-    for value in [
-        record["job_sha256"],
-        record["flow_sha256"],
-        record["detections_sha256"],
-        *record["inputs"].values(),
-    ]:
+    for value in [*digests, *record["inputs"].values()]:
         check_digest(value)
 
 
@@ -42,7 +42,10 @@ def verify_observations(folder):
     record = read(folder / "observations.json")
     path = folder / "marks.npz"
     check_observations(record, arrays(path), sha256(path))
-    if record.get("cache_saved", False):
+    if record["measurement"]["mode"] == "sam3d":
+        if sha256(folder / "priors.npz") != record["priors_sha256"]:
+            raise ValueError("observation priors changed")
+    elif record.get("cache_saved", False):
         if (
             sha256(folder / "fields.npy") != record["flow_sha256"]
             or fingerprint(arrays(folder / "detections.npz")) != record["detections_sha256"]

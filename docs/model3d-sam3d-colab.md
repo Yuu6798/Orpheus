@@ -25,6 +25,7 @@
 4. 前半のセルを実行し、試しのコマの枠と 2D の点を確認してから最後のセルを実行する。Drive に途中の推定が残る。入力と設定が同じなら途中から再開できる。
 5. 出力の `keypoints.npz` と `source.json` を作業側に移し、[受け取りの検査](#受け取った点を検査するmotioncheck_s3d)を通してから、[点の下ごしらえ](model3d/motion.md#推定した-3d-の点を整える) の `keypoints` へ渡す。
    `pred_keypoints_3d` と `pred_cam_t` のほか、fps・時刻・枠・焦点距離・全画面の枠を使ったコマを記録する。
+   Terpsichore の中立骨格で正規化してからキャラクターへ移植する場合は、[Terpsichore の `sam3d`](terpsichore.md#sam-3d-body-の-keypointsnpz-から始める場合) へ直接渡せる。
 
 SAM 3D Body・DINOv3・MoGe・utils3d と重みのリビジョン、およびノートブックがインストールする Python パッケージの版を固定する。CUDA 対応の PyTorch や数値計算のライブラリは、Colab ランタイムの同梱版を使う。実際の Python、CUDA、主要パッケージの版を再開の判定と `source.json` に使う。
 この工程のレシピ実行、セルの構文と枠の処理はローカルで確認した。生成されたノートブックでの Colab GPU の通し実行は未確認。
