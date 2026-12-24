@@ -100,3 +100,15 @@ def leg(start, old_ankle, thigh, shin, target, upper, lower):
     q1 = swing(-thigh[:, :, 2], unit(knee - start)) @ thigh
     q2 = swing(-shin[:, :, 2], unit(ankle - knee)) @ shin
     return knee, ankle, q1, q2
+
+
+def hinged(thigh, start, knee, end, pole):
+    """Turn a thigh about its own length until its knee is a hinge across the plane the leg bends in.
+
+    The knee and the ankle stay where they are. Only the thigh's own rotation changes.
+    """
+    v = unit(knee - start)
+    n = np.cross(pole, unit(end - start))
+    n = unit(n - v * dot(n, v)[:, None])
+    x = thigh[:, :, 0]
+    return turn(v, np.rad2deg(np.arctan2(dot(np.cross(x, n), v), dot(x, n)))) @ thigh

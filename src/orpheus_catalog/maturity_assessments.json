@@ -1083,6 +1083,21 @@
       "promotion_criteria": ["別の撮影条件と体格の素材で、接地・投影・書き戻しを確かめ直す。"]
     },
     {
+      "ids": ["terpsichore.dance.demo", "terpsichore.dance.new", "terpsichore.dance.draft", "terpsichore.dance.words", "workflow.terpsichore_dance"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-24",
+      "review_basis": "実制作の 1 曲を作った計算を汎用の形に移し、移す前と後の数値を途中の段階まで照合した。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "実制作の 1 曲（1,558 コマ）と別の短い踊りで、移す前の計算とビット単位で一致した。実在する別のキャラと別の PC では未確認。",
+      "scope": "譜面の検査、足の道と体重の移動、体幹と頭、重さのある腕、足の支えの計算、移植先の体での支えの確認、下書きと申告表。",
+      "evidence": [
+        {"path": "docs/terpsichore-dance.md", "section": "## 確かめたこと", "summary": "元の計算との一致、別の踊り・テンポ・体格での支え、未確認の点。"},
+        {"path": "tools/terpsichore/tests/test_choreography.py", "section": "def test_the_soles_of_the_character_carry_every_frame", "summary": "別の体格の合成の骨格で、全コマの支えを計算と別の方法で確かめる。"}
+      ],
+      "limitations": ["振付は考えない。踊りの良し悪し・目線・表情・布と髪は扱わない。検査に通っても採用を意味しない。ジャンプは書けない。"],
+      "promotion_criteria": ["別のキャラと別の曲の制作 1 本で、申告から描画の照合まで通して記録する。"]
+    },
+    {
       "ids": ["terpsichore.rig.probe", "terpsichore.rig.apply", "terpsichore.rig.surfaces"],
       "maturity": "experimental",
       "reason": "合成の人型の骨格でだけ確かめた。実際のキャラクターでは未確認。",

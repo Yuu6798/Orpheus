@@ -10,6 +10,9 @@ from pathlib import Path
 
 from . import __version__, rig
 from .blender import bake
+from .choreo.folder import draft, lay_out
+from .choreo.sample import dance as sample_dance
+from .choreo.sheet import words
 from .clock import beat_times
 from .comparison import match_job, verify_match
 from .garment import GarmentContact, handoff, receipt
@@ -36,6 +39,25 @@ def parser():
     demo.add_argument("--arrangement", choices=ARRANGEMENTS, help="振付の型")
     demo.add_argument("--audio", type=Path, help="1 拍目（--lead・--beat-times ならその秒）から始まる整数 PCM WAV の強弱を使う")
     demo.add_argument("--pattern", type=Path, help="自分で書いた振付の型（JSON）")
+    dance = sub.add_parser("dance", help="譜面（拍ごとの申告）から、体の重さと支えを計算した踊りを作る")
+    dances = dance.add_subparsers(dest="step", required=True)
+    dances.add_parser("words", help="譜面で使える技・ポーズ・動き方と既定値を出す")
+    shown = dances.add_parser("demo", help="18 拍の見本の譜面から、踊りまで作る")
+    shown.add_argument("directory", type=Path)
+    shown.add_argument("--bpm", type=float, default=150)
+    fresh = dances.add_parser("new", help="譜面とジョブのフォルダーを作る。計算はしない")
+    fresh.add_argument("directory", type=Path)
+    fresh.add_argument("--sheet", type=Path, help="使う譜面（JSON）。省略時は書き換え用の見本")
+    fresh.add_argument("--bpm", type=float, help="テンポを差し替える。省略時は譜面のまま")
+    for part in (shown, fresh):
+        part.add_argument("--fps", default="60")
+        part.add_argument("--bind", type=Path, help="踊るキャラの bind.npz（rig probe の出力）。省略時は内蔵のダンサー")
+        part.add_argument("--profile", type=Path, help="移植プロファイル JSON（--bind と併用）")
+        part.add_argument("--character", type=Path, help="服の厚みなど、骨格から分からない体の JSON（--bind と併用）")
+        part.add_argument("--mass-kg", type=float, default=60)
+    sketch = dances.add_parser("draft", help="重さの計算を省いた下書きと、拍ごとの申告表を作る")
+    sketch.add_argument("job", type=Path)
+    sketch.add_argument("directory", type=Path)
     compute = sub.add_parser("run", help="ジョブから動作を作る")
     compute.add_argument("job", type=Path)
     compute.add_argument("directory", type=Path)
@@ -145,7 +167,20 @@ def demo_score(a):
     return score
 
 
+def lay(a, sheet):
+    """The folder of a dance, with the model3d recipe beside its job."""
+    files = {k: getattr(a, k) for k in ("bind", "profile", "character")}
+    job = lay_out(a.directory, sheet, Fraction(a.fps), files, a.mass_kg)
+    recipe(job, job.file.with_name("recipe.json"))
+    return job
+
+
 def execute(a):
+    if a.cmd == "dance" and a.step == "words":
+        return words()
+    if a.cmd == "dance" and a.step == "new":
+        sheet = read(a.sheet) if a.sheet else sample_dance()
+        return {"job": str(lay(a, sheet if a.bpm is None else {**sheet, "bpm": a.bpm}).file)}
     if a.cmd == "recipe":
         recipe(Job(a.job), a.output, a.audio)
         return {"recipe": str(a.output.resolve())}
@@ -182,7 +217,13 @@ def execute(a):
     if a.cmd == "freeze":
         job = freeze(Job(a.job), a.reference, directory)
         return {"job": str(job.file), "expected_states": job.expected, "inputs": sorted(job.data_hashes())}
-    if a.cmd == "demo":
+    if a.cmd == "dance" and a.step == "draft":
+        return draft(Job(a.job), directory)
+    if a.cmd == "dance":
+        job = lay(a, sample_dance(a.bpm))
+        directory = directory / "take"
+        record = run(job, directory)
+    elif a.cmd == "demo":
         fps = Fraction(a.fps)
         score = demo_score(a)
         directory.mkdir(parents=True, exist_ok=True)

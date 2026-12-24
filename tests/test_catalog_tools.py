@@ -79,17 +79,22 @@ def _actual(monkeypatch):
             else:
                 parsers[source] = _parser(source, monkeypatch)
         root = parsers[source]
-        commands = {path[-1]: parser for path, parser, _ in _walk_parser(root)
+        commands = {path: parser for path, parser, _ in _walk_parser(root)
                     if not any(isinstance(action, argparse._SubParsersAction) for action in parser._actions)}      # 見出しだけの命令は除く
         if not commands:
             result[item["id"]] = _arguments(root)
             continue
-        name = item["argv"][-1]
-        assert name in commands, item["id"]
-        result[item["id"]] = _arguments(commands[name])
-        registered = {row["argv"][-1] for row in catalog_tools.ITEMS if (row["source"] or "app") == source}
+        path = _command(item["argv"], commands)
+        assert path, item["id"]
+        result[item["id"]] = _arguments(commands[path])
+        registered = {_command(row["argv"], commands) for row in catalog_tools.ITEMS if (row["source"] or "app") == source}
         assert registered == set(commands), f"{source} の副命令と登録が違います"
     return result
+
+
+def _command(argv, commands):
+    """argv の末尾と一致する、いちばん長い副命令。`demo` と `dance demo` のように、最後の語が同じものを取り違えない。"""
+    return max((path for path in commands if tuple(argv[-len(path):]) == path), key=len, default=None)
 
 
 @pytest.mark.parametrize("recorded", [True, False])

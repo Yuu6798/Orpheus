@@ -251,6 +251,30 @@
     {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "executable", "options": ["--executable"], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
   ],
+  "terpsichore.dance.demo": [
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "bpm", "options": ["--bpm"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 150, "metavar": null, "action": "_StoreAction"},
+    {"name": "fps", "options": ["--fps"], "required": false, "nargs": null, "type": null, "choices": null, "default": "60", "metavar": null, "action": "_StoreAction"},
+    {"name": "bind", "options": ["--bind"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "profile", "options": ["--profile"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "character", "options": ["--character"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "mass_kg", "options": ["--mass-kg"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 60, "metavar": null, "action": "_StoreAction"}
+  ],
+  "terpsichore.dance.draft": [
+    {"name": "job", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"}
+  ],
+  "terpsichore.dance.new": [
+    {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "sheet", "options": ["--sheet"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "bpm", "options": ["--bpm"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "fps", "options": ["--fps"], "required": false, "nargs": null, "type": null, "choices": null, "default": "60", "metavar": null, "action": "_StoreAction"},
+    {"name": "bind", "options": ["--bind"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "profile", "options": ["--profile"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "character", "options": ["--character"], "required": false, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
+    {"name": "mass_kg", "options": ["--mass-kg"], "required": false, "nargs": null, "type": "float", "choices": null, "default": 60, "metavar": null, "action": "_StoreAction"}
+  ],
+  "terpsichore.dance.words": [],
   "terpsichore.demo": [
     {"name": "directory", "options": [], "required": true, "nargs": null, "type": "Path", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},
     {"name": "bpm", "options": ["--bpm"], "required": false, "nargs": null, "type": "float", "choices": null, "default": null, "metavar": null, "action": "_StoreAction"},

@@ -23,6 +23,7 @@ JOB = "terpsichore-job/0.3"
 RUN = "terpsichore-run/0.1"
 MODES = {
     "generate": (set(), set()),
+    "choreograph": ({"dance"}, {"character"}),
     "capture": ({"fit", "arms", "marks"}, {"controls", "observations"}),
     "solve": ({"marks"}, {"priors", "controls", "observations"}),
     "replay": ({"actor"}, set()),
@@ -90,10 +91,11 @@ def new_output(out):
 
 
 def version():
-    files = sorted(p for p in Path(__file__).parent.iterdir() if p.suffix in (".py", ".html"))
+    root = Path(__file__).parent
+    files = sorted((p.relative_to(root).as_posix(), p) for p in root.rglob("*") if p.suffix in (".py", ".html"))
     digest = hashlib.sha256()
-    for p in files:
-        digest.update(p.name.encode() + bytes.fromhex(sha256(p)))
+    for name, p in files:
+        digest.update(name.encode() + bytes.fromhex(sha256(p)))
     return {
         "terpsichore": __version__,
         "code_sha256": digest.hexdigest(),
@@ -141,7 +143,9 @@ class Job:
         self.anticipate = self.spec["schema_version"] == JOB
         self.mode = self.spec["mode"]
         if not isinstance(self.mode, str) or self.mode not in MODES:
-            raise ValueError("mode must be generate, solve, capture or replay")
+            raise ValueError("mode must be generate, choreograph, solve, capture or replay")
+        if self.mode == "choreograph" and not self.anticipate:
+            raise ValueError("choreograph requires a 0.3 job")
         self.fps = rate(self.spec["fps"])
         if "score" in self.spec and self.mode != "generate":
             raise ValueError("only generate accepts a score")
@@ -174,6 +178,8 @@ class Job:
         self.loop = self.spec.get("loop", False)
         if not isinstance(self.loop, bool):
             raise ValueError("loop must be boolean")
+        if self.loop and self.mode == "choreograph":
+            raise ValueError("a dance from a sheet has a beginning and an end: it cannot loop")
         inputs = self.spec.get("inputs", {})
         if not isinstance(inputs, dict):
             raise ValueError("inputs must be a mapping of names to files")
@@ -188,6 +194,8 @@ class Job:
             raise ValueError("strength and friction require explicit foot contacts")
         if "profile" in inputs and "bind" not in inputs:
             raise ValueError("a retarget profile requires a bind file")
+        if "character" in inputs and "bind" not in inputs:
+            raise ValueError("a character file requires a bind file")
         self.files = {"job": self.file}
         for key, value in inputs.items():
             if not isinstance(value, str) or not value:

@@ -315,13 +315,13 @@ uv run --no-sync python examples/image_to_stage/run.py projects/camera
 
 ### カタログ全体の成熟度
 
-2026-12-24 時点の[機能カタログ](docs/maturity.md#確認方法)から、3D を含む **405 操作・15 ワークフロー** を集計しました。
+2026-12-24 時点の[機能カタログ](docs/maturity.md#確認方法)から、3D を含む **409 操作・16 ワークフロー** を集計しました。
 
 | [成熟度](docs/maturity.md#状態の意味) | 操作 | ワークフロー |
 | --- | ---: | ---: |
 | 本体・安定契約 | 21 | 1 |
 | 実制作検証済み | 220 | 10 |
-| 実験的 | 164 | 3 |
+| 実験的 | 168 | 4 |
 | 外部実装 | 0 | 1 |
 
 例えば `mv story compile` は、[記載した変換と移植](docs/production-checks.md#絵コンテと拍の変換)で実制作検証済みです。単眼復元を含む `workflow.terpsichore` と、[低色差や明滅に課題が残るカット抽出](docs/production-checks.md#カット候補の限界)は実験的です。`uv run --no-sync orpheus show mv.story.compile` で対象範囲と限界を確認できます。
@@ -370,7 +370,7 @@ uv run --no-sync orpheus validate
 | `mv` で試写・検品・工程管理 | [src/mv_pipeline](src/mv_pipeline/) ・ [入出力の仕様](contracts/) |
 | `orpheus` で目的に合う機能や使い方を検索 | [src/orpheus_catalog](src/orpheus_catalog/) ・ [機能カタログの使い方](docs/capabilities.md) |
 | `model3d` で 3D を扱う | [tools/model3d](tools/model3d/)（独立パッケージ。MV 本体とはファイルで連携） |
-| 振付の生成・動きの復元と移植 | [Terpsichore](docs/terpsichore.md)（独立環境の Python 3.13。BVH・試写・再現照合） |
+| 振付の生成・動きの復元と移植 | [Terpsichore](docs/terpsichore.md)（独立環境の Python 3.13。BVH・試写・再現照合） ・ [拍ごとの譜面から踊りを作る](docs/terpsichore-dance.md) |
 | Remotion で描画 | [renderer](renderer/) ・ [環境構築](docs/setup.md#既存の-remotion-プロジェクト) |
 
 ## ライセンス

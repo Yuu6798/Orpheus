@@ -10,6 +10,7 @@ from .armfit import solve_arms
 from .bodyfit import solve_body
 from .camera import Camera
 from .capture import capture
+from .choreo import cast, rehearse
 from .exchange import verify_bvh, write_bvh, write_joints
 from .generation import generate
 from .jobs import BASIC, EXTRA, MODES, RUN, TABLES, Job, check_digest, digest_json, new_output, read, version, write
@@ -18,6 +19,8 @@ from .observe import check_observations
 from .priors import manual_visibility, observations, prepare
 from .retarget import retarget
 from .validation import anchors, audit, reprojection
+
+WRITTEN = ("profile", "observations", "dance", "character")  # inputs in JSON
 
 
 def solve(job, marks):
@@ -57,6 +60,13 @@ def solve(job, marks):
     return {"fit": fit, "arms": arms}, info
 
 
+def rehearsal(job):
+    """The dance of a sheet, to be worked out for the character it will be moved onto."""
+    extra = {k: read(job.files[k]) for k in ("profile", "character") if k in job.files}
+    who = cast(job.body, job.load("bind") if "bind" in job.files else None, extra.get("profile"), extra.get("character"))
+    return rehearse(read(job.files["dance"]), who, job.fps)
+
+
 def source(job):
     camera = job.camera
     marks = None
@@ -85,6 +95,8 @@ def source(job):
             info["reach_recovery"] = reach
     elif job.mode == "generate":
         m = generate(job.body, job.fps, **job.score, legacy=job.legacy)
+    elif job.mode == "choreograph":
+        m, info["choreography"] = rehearsal(job).solve()
     else:
         m = Motion(job.load("actor"))
         if m.fps != job.fps:
@@ -199,8 +211,10 @@ def run(job: Job, out: Path, *, frames=False, reference=None):
             raise ValueError(f"reference state mismatch for {k}: {hashes[k]}")
     out.mkdir(parents=True, exist_ok=True)
     paths = job.outputs(frames)
-    if "reach_recovery" in info:
-        report["reach_recovery"] = info.pop("reach_recovery")
+    dance = info.get("choreography")
+    for key in ("reach_recovery", "choreography"):
+        if key in info:
+            report[key] = info.pop(key)
     if solved:
         report["solve"] = info
         for key, values in solved.items():
@@ -216,7 +230,8 @@ def run(job: Job, out: Path, *, frames=False, reference=None):
         report["dynamics"] = dynamics(job, m, out / paths["balance"], target)
     report["bvh"] = write_bvh(m, out / paths["bvh"])
     write_joints(m, out / paths["joints"])
-    review.review(out / paths["review"], m, target, camera, job.mode, source_hash)
+    clock = (dance["bpm"], dance["start_beat"]) if dance else None
+    review.review(out / paths["review"], m, target, camera, job.mode, source_hash, clock=clock)
     if frames:
         review.frames(out, m, target)
     if job.hashes != job.inventory():
@@ -397,7 +412,7 @@ def freeze(job: Job, reference: Path, out: Path):
     spec["expected_states"] = expected["state_sha256"]
     out.mkdir(parents=True, exist_ok=True)
     for key, digest in job.data_hashes().items():
-        suffix = {"profile": ".json", "audit": ".csv", "observations": ".json"}.get(key, ".npz")
+        suffix = ".csv" if key == "audit" else ".json" if key in WRITTEN else ".npz"
         dest = out / (key + suffix)
         with job.files[key].open("rb") as src, dest.open("xb") as dst:
             shutil.copyfileobj(src, dst)
