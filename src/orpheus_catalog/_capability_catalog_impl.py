@@ -586,7 +586,8 @@ def _argument(action: argparse.Action) -> dict[str, Any]:
     else:
         type_name = getattr(action.type, "__name__", None) if action.type else None
     return {"name": action.dest, "options": list(action.option_strings), "required": required, "nargs": action.nargs,
-            "type": type_name, "choices": choices, "default": _json_value(action.default), "metavar": action.metavar,
+            "type": type_name, "choices": choices, "default": _json_value(action.default),
+            "metavar": list(action.metavar) if isinstance(action.metavar, tuple) else action.metavar,
             "action": type(action).__name__}
 
 

@@ -172,6 +172,8 @@ ITEMS: list[dict[str, Any]] = [
     _terpsichore("run", "ジョブの設定から動きを計算し、BVH と確認ページを書き出します。", outputs=["motion.npz", "motion.bvh", "review.html"]),
     _terpsichore("observe", "手元の動画とモデル、または検出済みの配列から、関節の観測点をまとめます。", outputs=["observations.json"],
                  external="opt-in", tools=["ffmpeg"], external_note="動画を渡したときだけ復号に使う"),
+    _terpsichore("sam3d", "SAM 3D Body で推定した関節（keypoints.npz）を、動きの復元に渡す観測点とジョブに変えます。",
+                 outputs=["marks.npz", "priors.npz", "observations.json", "job.json"]),
     _terpsichore("match", "参照の区間から動きを復元し、同じ時刻の投影・関節角・動作の時刻を照合します。", outputs=["match.json"],
                  external="opt-in", tools=["ffmpeg"], external_note="動画を渡したときと --movie のときに使う"),
     _terpsichore("verify", "書き出した動きのハッシュ・関節・BVH を検査します。"),

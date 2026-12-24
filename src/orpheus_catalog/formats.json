@@ -5124,7 +5124,8 @@
     "src/mv_pipeline/story/score.py",
     "tools/terpsichore/src/terpsichore/blender.py",
     "tools/terpsichore/src/terpsichore/cli.py",
-    "tools/terpsichore/src/terpsichore/match_capture.py"
+    "tools/terpsichore/src/terpsichore/match_capture.py",
+    "tools/terpsichore/src/terpsichore/sam3d.py"
    ],
    "readers": [
     "tools/terpsichore/src/terpsichore/jobs.py"
@@ -5159,7 +5160,8 @@
    "key": "schema_version",
    "schemas": {},
    "writers": [
-    "tools/terpsichore/src/terpsichore/observe.py"
+    "tools/terpsichore/src/terpsichore/observe.py",
+    "tools/terpsichore/src/terpsichore/sam3d.py"
    ],
    "readers": [
     "tools/terpsichore/src/terpsichore/observe.py"

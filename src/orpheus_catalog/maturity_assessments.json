@@ -1069,7 +1069,7 @@
       "promotion_criteria": ["基準の版を替えるときに、替えた理由と、差が出たコマを記録する。"]
     },
     {
-      "ids": ["terpsichore.demo", "terpsichore.run", "terpsichore.observe", "terpsichore.match", "terpsichore.verify", "terpsichore.handoff", "terpsichore.replay", "terpsichore.freeze", "terpsichore.blender", "terpsichore.recipe"],
+      "ids": ["terpsichore.demo", "terpsichore.run", "terpsichore.observe", "terpsichore.sam3d", "terpsichore.match", "terpsichore.verify", "terpsichore.handoff", "terpsichore.replay", "terpsichore.freeze", "terpsichore.blender", "terpsichore.recipe"],
       "maturity": "experimental",
       "reviewed_on": "2026-12-23",
       "review_basis": "現行のコード・テスト・資料と、過去の実行記録を照合した。今回の見直しで実素材を流し直した記録ではない。",
