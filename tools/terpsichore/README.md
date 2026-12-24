@@ -26,6 +26,7 @@ uv run --no-sync pytest -q
 | --- | --- |
 | `demo DIR` | 8 拍または 16 拍を基に `job.json`、`take`、`recipe.json` を作る。任意の `--audio` で拍の強弱を読む |
 | `observe OBS.json DIR [--keep-cache]` | ローカル動画または検出配列から `marks.npz` と `observations.json` を作る |
+| `sam3d KEYPOINTS.npz DIR [--source FILE] [--bind FILE]` | SAM 3D Body の `keypoints.npz`（MHR70）から `solve` 用の `marks.npz`・`priors.npz`・`observations.json`・`job.json` を作る |
 | `run JOB.json DIR [--frames]` | 動作を計算する。`--frames` は model3d 形式の連番を追加 |
 | `match JOB.json DIR [--movie] [--edits FILE]` | 指定区間の復元と同期比較。保存済みの観測点や別の描画からでも使える |
 | `verify DIR [--garment OUT]` | 観測結果、動作、同期比較と対応する報告書・出力の整合性を検査。衣装は、`handoff` の結果を渡したときだけ照合する |
