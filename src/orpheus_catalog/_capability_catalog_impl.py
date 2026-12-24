@@ -505,6 +505,7 @@ MODEL3D_OVERRIDES: dict[str, _ModelOverride] = {
                          "aliases": ["目の破綻", "視線の確認", "目を多方向から確認", "白目がはみ出す", "瞳が浮く"], "tools": ["blender"]},
     "check.rebuild": {"aliases": ["作り直した物が同じか", "1ビットも違わない", "基準線の照合", "版の同一性"]},
     "check.sheet_match": {"aliases": ["設定画と重ねる", "設定画と重ねて比べる", "設定画との差", "三面図との差", "人物の輪郭の差"]},
+    "check.face_profile": {"aliases": ["横顔の差", "横顔を設定画に合わせる", "鼻先と唇と顎の前後", "顎の尖り"]},
     "external.run": {
         "aliases": ["外部プロセス", "生成器を呼ぶ", "外部リギング", "任意CLI接続"],
         "tools": ["configured-process"], "network_mode": "recipe-defined", "external_process_mode": "always",
