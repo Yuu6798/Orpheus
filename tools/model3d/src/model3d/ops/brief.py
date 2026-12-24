@@ -31,6 +31,7 @@ SUMMARIES = {
     "check.on_screen": "指定した点や骨の位置がカメラの画面に入るか調べる",
     "check.penetration": "指定した頂点が衝突判定用の形状の内側にあるか調べる",
     "check.pushout_moves": "めり込みを直すために頂点が動きすぎたコマを探す",
+    "check.rebuild": "作り直したファイルが控えた版と同じかを、配列と画素の単位で照らす",
     "check.structure": "骨・ウェイト・頂点数や面のつながりを検査する",
     "check.three_view": "正面・横・背面の三面図で同じ部位の高さを比べる",
     "check.track_match": "カメラや舞台の設定を同じコマどうしで比較する",

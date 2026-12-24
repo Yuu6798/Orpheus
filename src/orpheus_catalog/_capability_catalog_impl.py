@@ -503,6 +503,7 @@ MODEL3D_OVERRIDES: dict[str, _ModelOverride] = {
                     "aliases": ["VRM視線", "look at", "視線設定", "目で追う"], "tools": ["blender"]},
     "render.eye_sheet": {"summary": "目を姿勢×見る向きで描いて並べ、はみ出し・浮き・すき間を目視する。",
                          "aliases": ["目の破綻", "視線の確認", "目を多方向から確認", "白目がはみ出す", "瞳が浮く"], "tools": ["blender"]},
+    "check.rebuild": {"aliases": ["作り直した物が同じか", "1ビットも違わない", "基準線の照合", "版の同一性"]},
     "external.run": {
         "aliases": ["外部プロセス", "生成器を呼ぶ", "外部リギング", "任意CLI接続"],
         "tools": ["configured-process"], "network_mode": "recipe-defined", "external_process_mode": "always",

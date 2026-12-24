@@ -2666,6 +2666,23 @@
    "readers": []
   },
   {
+   "name": "model3d-ledger",
+   "role": "data",
+   "summary": "作り直した物と照らすための、ファイルごと・配列ごとの控え",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/rebuild_ops.py"
+   ],
+   "readers": [
+    "tools/model3d/src/model3d/ledger.py"
+   ]
+  },
+  {
    "name": "model3d-light-keys",
    "role": "data",
    "summary": "音から作った光の強さ",
@@ -3159,6 +3176,21 @@
    "schemas": {},
    "writers": [
     "tools/model3d/src/model3d/blender_adapter/pushout_moves.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "model3d-rebuild",
+   "role": "report",
+   "summary": "作り直した物と控えの照合",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/model3d/src/model3d/ops/rebuild_ops.py"
    ],
    "readers": []
   },
