@@ -5060,6 +5060,21 @@
    "readers": []
   },
   {
+   "name": "terpsichore-character",
+   "role": "input",
+   "summary": "踊るキャラの服の厚みなど、骨格から分からない体の値",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "tools/terpsichore/src/terpsichore/choreo/character.py"
+   ]
+  },
+  {
    "name": "terpsichore-comparison",
    "role": "report",
    "summary": "2 つの振付の比較",
@@ -5089,6 +5104,24 @@
    "writers": [],
    "readers": [
     "tools/terpsichore/src/terpsichore/garment.py"
+   ]
+  },
+  {
+   "name": "terpsichore-dance",
+   "role": "input",
+   "summary": "踊りの譜面。拍ごとの技・手の形・腰・胸・顔・静止",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/terpsichore/src/terpsichore/choreo/sample.py",
+    "tools/terpsichore/src/terpsichore/choreo/sheet.py"
+   ],
+   "readers": [
+    "tools/terpsichore/src/terpsichore/choreo/sheet.py"
    ]
   },
   {
@@ -5123,8 +5156,10 @@
    "writers": [
     "src/mv_pipeline/story/score.py",
     "tools/terpsichore/src/terpsichore/blender.py",
+    "tools/terpsichore/src/terpsichore/choreo/folder.py",
     "tools/terpsichore/src/terpsichore/cli.py",
-    "tools/terpsichore/src/terpsichore/match_capture.py"
+    "tools/terpsichore/src/terpsichore/match_capture.py",
+    "tools/terpsichore/src/terpsichore/sam3d.py"
    ],
    "readers": [
     "tools/terpsichore/src/terpsichore/jobs.py"
@@ -5159,7 +5194,8 @@
    "key": "schema_version",
    "schemas": {},
    "writers": [
-    "tools/terpsichore/src/terpsichore/observe.py"
+    "tools/terpsichore/src/terpsichore/observe.py",
+    "tools/terpsichore/src/terpsichore/sam3d.py"
    ],
    "readers": [
     "tools/terpsichore/src/terpsichore/observe.py"

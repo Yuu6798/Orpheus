@@ -53,7 +53,7 @@ const seek=$("#seek"), rate=$("#rate"), pressed=(el,b)=>el.setAttribute("aria-pr
 const bound=x=>Math.min(last,Math.max(0,x))
 const width=()=>canvas.width,height=()=>canvas.height
 seek.max=last
-$("#info").textContent=({generate:"オリジナル振付",solve:"単眼推定",capture:"姿勢復元",replay:"保存データ"})[take.mode]+"　／　"+(1/dt).toFixed(3)+" fps"
+$("#info").textContent=({generate:"オリジナル振付",choreograph:"譜面から作った踊り",draft:"譜面の下書き（体重の釣り合いは未計算）",solve:"単眼推定",capture:"姿勢復元",replay:"保存データ"})[take.mode]+"　／　"+(1/dt).toFixed(3)+" fps"
 $("#targetLabel").hidden=layers.length<2
 $("#lens").hidden=$("#reference").hidden=!take.cam
 let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity,minZ=0,maxZ=0
@@ -97,7 +97,7 @@ function draw(){
   }
  }
  ctx.globalAlpha=1
- $("#status").textContent=(index*dt).toFixed(3)+" s   ·   F "+(index+1)+" / "+(last+1)
+ $("#status").textContent=(index*dt).toFixed(3)+" s   ·   F "+(index+1)+" / "+(last+1)+(take.clock?"   ·   "+(take.clock[1]+index*dt*take.clock[0]/60).toFixed(2)+" 拍":"")
  const [r,l]=take.support[index]
  $("#support").textContent="足の固定区間　右 "+(r||"—")+"　左 "+(l||"—")
  seek.value=index

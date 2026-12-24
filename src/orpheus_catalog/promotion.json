@@ -80,7 +80,8 @@
   {"prefix": "mv.story.evidence", "formats": ["story-evidence"]},
   {"prefix": "mv.story.kanji", "formats": ["story-kanji"]},
   {"prefix": "mv.workflow", "formats": ["orpheus-workflow", "orpheus-fx-evidence", "orpheus-workflow-chain"]},
-  {"prefix": "terpsichore", "formats": ["terpsichore-job", "terpsichore-run"]}
+  {"prefix": "terpsichore", "formats": ["terpsichore-job", "terpsichore-run"]},
+  {"prefix": "terpsichore.dance", "formats": ["terpsichore-character", "terpsichore-dance", "terpsichore-job"]}
  ],
  "dossiers": [
   {"id": "mv.dance.plan", "compatibility": {"path": "docs/formats.md", "section": "## 互換の約束"}, "criteria": [], "approval": null},

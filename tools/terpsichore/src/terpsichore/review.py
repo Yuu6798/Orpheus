@@ -31,7 +31,8 @@ def tracks(m: Motion, target):
     return bones, parent, views
 
 
-def review(path, m, target, camera, mode, source_sha256=None):
+def review(path, m, target, camera, mode, source_sha256=None, clock=None):
+    """``clock``: beats per minute and the beat of the first frame, if the motion was counted."""
     names, parent, views = tracks(m, target)
     data = {
         "names": names,
@@ -41,6 +42,8 @@ def review(path, m, target, camera, mode, source_sha256=None):
         "mode": mode,
         "points": [np.rint(v * 10000).astype(int).tolist() for v in views],
     }
+    if clock:
+        data["clock"] = list(clock)
     if camera:
         data.update(pixels=camera.pixels, cam=camera.parameters.tolist(), source_sha256=source_sha256)
     template = Path(__file__).with_name("viewer.html").read_text("utf8")

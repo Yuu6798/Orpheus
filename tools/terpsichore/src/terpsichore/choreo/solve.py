@@ -1,0 +1,172 @@
+"""From a dance sheet to a motion: the whole calculation, in order.
+
+1. The feet are laid out from the steps. Nothing that follows moves a contact or its time.
+2. A draft: pelvis, spine, head and arms take their written poses; the pelvis goes where the body's weight
+   presses on the declared contact point; the head swings after the body; free feet point as far as ankles like it.
+3. The draft tells how deep the hips can really sit, and where they go. The trunk folds at the hips for a deep
+   sit, the arms get weight, and the draft is made again.
+4. Balance, as the character: a short solve shows how the trunk will give way. The arms are put together again
+   on that moving trunk, and the full solve starts from there.
+"""
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from ..biomechanics import G, balance
+from ..kinematics import norm
+from ..motion import SIDES, Motion
+from . import footwork, headride, pelvis
+from .arms import Arm
+from .balance import finish, supported
+from .character import MASS
+from .strokes import MANNER
+from .trunk import gaze, riding, torso
+
+ACCENTS = ("hit", "strong", "load")  # manners around which the body may jerk
+LEGS = ("Thigh", "Shin", "Foot", "Toe")
+MOST_FRAMES = 6000
+RATES = 24, 120  # frames per second at which steps of a fifth of a second still have a shape
+
+
+def clock(score):
+    """Seconds from the first frame for a beat of the sheet."""
+
+    def seconds(count):
+        return (np.asarray(count, float) - score["origin"]) * 60 / score["bpm"]
+
+    return seconds
+
+
+@dataclass
+class Draft:
+    """The body without its fine balance."""
+
+    motion: Motion
+    R: dict  # world rotations of every part
+    level: np.ndarray  # height of the pelvis that was asked for
+    feet: dict
+    breath: np.ndarray
+
+
+class Dance:
+    def __init__(self, score, who, fps):
+        self.score, self.who, self.body, self.fps = score, who, who.body, fps
+        self.rate, self.seconds = float(fps), clock(score)
+        if not RATES[0] <= round(self.rate) <= RATES[1]:
+            raise ValueError(f"a dance is worked out at {RATES[0]} to {RATES[1]} frames per second")
+        n = round(score["beats"] * 60 * self.rate / score["bpm"])
+        if not 6 <= n <= MOST_FRAMES:
+            raise ValueError(f"a dance has 6 to {MOST_FRAMES} frames, this one would have {n}")
+        self.t = np.arange(n) * fps.denominator / fps.numerator
+        self.still = [tuple(round(float(self.seconds(b)) * self.rate) for b in stop) for stop in score["stops"]]
+        self.arms = [Arm(score, s, self.t, self.seconds, self.body, who) for s in SIDES]
+        self.mouth = any(r["options"].get("mouth") for s in SIDES for r in score["arms"][s])
+
+    def accents(self):
+        """Seconds of everything that is struck."""
+        rows = [*self.score["hips"], *self.score["chest"], *self.score["arms"]["R"], *self.score["arms"]["L"]]
+        return sorted({float(self.seconds(r["beat"])) for r in rows if r["how"] in ACCENTS})
+
+    def feet(self, relax=None):
+        return footwork.paths(self.body, self.t, self.score, self.seconds, self.who.press, relax)
+
+    def reach(self, R, breath, path):
+        """Both arms on the trunk in ``R``. Returns the curl of the fingers."""
+        return np.stack([arm.dance(R, breath[:, i], path) for i, arm in enumerate(self.arms)], 1)
+
+    def lower(self, R, level, feet, curls):
+        return pelvis.lower(self.body, self.fps, R, level, feet, curls)
+
+    def draft(self, bent=None, path=None):
+        """All parts in their written poses. ``bent``: the bow of a deep sit; ``path``: where the pelvis goes, once known."""
+        t, score, seconds, who = self.t, self.score, self.seconds, self.who
+        feet = self.feet()
+        R, level, breath = torso(t, score, seconds, feet["weight"], bent)
+        gaze(t, score, seconds, R, who.collar_deg)
+        curls = self.reach(R, breath, path)
+        m = self.lower(R, level, feet, curls)
+        if score["head_ride"]:
+            # The head comes last: it swings after the body that has just been built.
+            much = riding(t, score, seconds)
+            for _ in range(2):
+                swing = headride.ride(m, R, self.rate, self.body)
+                gaze(t, score, seconds, R, who.collar_deg, (*swing, much))
+            if self.mouth:  # hands beside the mouth go where the head has gone
+                curls = self.reach(R, breath, path)
+            m = self.lower(R, level, feet, curls)
+        relax = np.zeros((len(t), 2))
+        for _ in range(4):
+            relax = pelvis.hang(m, who, relax)
+            feet = self.feet(relax)
+            m = self.lower(R, level, feet, curls)
+        return Draft(m, R, level, feet, breath), curls
+
+    def seated(self, d, curls):
+        """The draft with its pelvis as low as it is written and as the ankles allow."""
+        raised = np.zeros(len(self.t))
+        for _ in range(7):
+            before, raised = raised, pelvis.sit(d.motion, self.who, raised, self.still)
+            if abs(raised - before).max() < 0.002:
+                break
+            d.motion = self.lower(d.R, d.level + raised, d.feet, curls)
+        d.level = d.level + raised
+
+    def felt(self, d, moved):
+        """The arms on the trunk as it really moves; their place against the chest goes back into the draft."""
+        trunk = {n: moved.rotation(n).astype(float) for n in map(str, moved.names) if n[-2:] not in (".R", ".L")}
+        path = moved.points[:, 0].astype(float)
+        curls = []
+        for i, (arm, s) in enumerate(zip(self.arms, SIDES, strict=True)):
+            T = {**d.R, **trunk}
+            curls.append(arm.dance(T, d.breath[:, i], path))
+            back = d.R["UpperChest"] @ T["UpperChest"].swapaxes(1, 2)
+            d.R.update({n: back @ T[n] for n in T if n.endswith("." + s) and not n.startswith(LEGS)})
+        return np.stack(curls, 1)
+
+    def planned(self):
+        """Everything but the balance: a tenth of the time, and close enough to judge poses, steps and timing."""
+        first, curls = self.draft()
+        path = first.motion.points[:, 0].astype(float)
+        bent = pelvis.hinge(self.who, self.fps, first.R, first.level, first.feet, curls, self.still)
+        d, curls = self.draft(bent, path)
+        self.seated(d, curls)
+        return d
+
+    def solve(self):
+        d, accents = self.planned(), self.accents()
+        moved, start = finish(d.motion, self.who, accents, brief=True)
+        curls = self.felt(d, moved)
+        d.motion = self.lower(d.R, d.level, d.feet, curls)
+        motion, _ = finish(d.motion, self.who, accents, start=start)
+        self.who.fitted(motion)
+        return motion, self.report(d.motion, motion)
+
+    def report(self, before, m):
+        """What was solved, in numbers. It says whether the dance is possible, not whether it is good."""
+        contacts = footwork.contacts(m, self.body)
+        if any(max(k["max_pad_drift_mm"], k["max_floor_mm"]) > 1e-3 for k in contacts):
+            raise ValueError("a planted foot has moved")
+        # The character has to stand, not the dancer: it has other arms and legs, and its own shoes.
+        t = self.who.pose(m)
+        d = balance(t["points"].astype(float), t["mat"][:, :, :3, :3].astype(float), t["names"].tolist(), self.rate, MASS)
+        weight = d.force[:, 2] / (MASS * G)
+        return dict(
+            bpm=self.score["bpm"],
+            start_beat=self.score["origin"],
+            beats=self.score["beats"],
+            legs_m=[self.body.thigh, self.body.shank],
+            accents_s=self.accents(),
+            contacts=contacts,
+            support=supported(m, self.who, d),
+            vertical_force_body_weights=[float(weight.min()), float(weight.max())],
+            pelvis_moved_by_balance_mm=float(norm(m.points[:, 0] - before.points[:, 0]).max() * 1000),
+        )
+
+
+def choreograph(score, who, fps):
+    """The dance of a compiled sheet (``sheet.compiled``) for a ``Character``. Returns the motion and a report."""
+    unknown = {r["how"] for s in SIDES for r in score["arms"][s]} - set(MANNER)
+    if unknown:
+        raise ValueError(f"unknown manner {sorted(unknown)}")
+    return Dance(score, who, fps).solve()

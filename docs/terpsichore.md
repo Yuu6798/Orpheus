@@ -2,6 +2,8 @@
 
 Terpsichore（テルプシコラー）は Orpheus のリポジトリにある独立したモーション処理ツール。Python 3.13 の別環境で動く。振付、体格、カメラ、手足の補正を入力として固定し、再計算した関節の値まで比較できる。成熟度は **実験的**。
 
+技・手の形・止まる所を拍ごとに書いて 1 曲分の踊りを作るときは、[譜面から踊りを作る](terpsichore-dance.md)から始める。この頁の `demo` は、決まった型を繰り返す短い振付。
+
 ## 最初の 8 拍
 
 ソース一式のルートで実行する。出力先は新規か空のフォルダーを使う。既存の素材、音源、モデル、Blender、外部 API は不要。
@@ -97,6 +99,7 @@ uv run --no-sync model3d handoff RUN_DIR assemble/video projects/step/handoff.js
 | 必要な作業 | ジョブの `mode` | 入力 |
 | --- | --- | --- |
 | 新しい振付を試す | `generate` | テンポ、拍数、任意の体格・動きの幅 |
+| 拍ごとの譜面から踊りを作る | `choreograph` | `inputs.dance`（譜面）。任意で `bind`・`profile`・`character`（[書き方](terpsichore-dance.md#譜面)） |
 | 観測点から体幹・脚と腕を解く | `solve` | `marks.npz`、カメラ、任意の初期値、体格、接地・奥行きの手掛かり |
 | 解析をやり直さず骨格を構成する | `capture` | 当てはめ済みの体幹・脚、腕、観測点、カメラ、必要に応じて補正 |
 | 既存の動きで別の体格を試す | `replay` | `inputs.actor` に以前の `motion.npz`、同じ `fps` |
@@ -233,6 +236,8 @@ uv run --no-sync --project tools/terpsichore terpsichore verify projects/shot/b
 `audit` と `bind` を渡した場合、ソース一式から `uv run --no-sync --project tools/terpsichore python tools/terpsichore/examples/retarget_delta.py TAKE delta.json` で移植前後の位置の差を調べられる。手首なら肩の位置、上腕、前腕の投影の違いに分け、足首なら股関節、大腿、下腿に分ける。観測点からの誤差同士を引いただけではこの差は分からない。
 
 ## 確かめたこと
+
+譜面から作る踊り（`choreograph`）は[別の頁](terpsichore-dance.md#確かめたこと)にまとめた。
 
 参照との同期比較は、保存済みの対応点を使い、従来の試作と位置・投影角の差を全行で照合した。数値のある行の最大差は基準高を 100 とした位置で 2 × 10⁻¹⁴ 未満、角度で 7 × 10⁻¹³ 度未満。集計外の行、踏み替え候補とピーク計 11 項目のコマ番号・判定不能・幅も一致した。参照点の置き方に対する感度も同じ乱数条件で照合し、比較した 36 個の分位点の差はそれぞれの単位で 4 × 10⁻¹³ 未満。これは同じ点からの計算の再現性を示す。
 

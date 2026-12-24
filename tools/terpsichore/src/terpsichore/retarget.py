@@ -46,6 +46,73 @@ def sole_depth(samples, foot, toe, offset):
     return np.array(depths)[inverse.ravel()]
 
 
+def standing_pitch(samples):
+    """Degrees by which a foot has to pitch so that its shoe stands flat: on the longest edge of its lower outline.
+
+    Soles are a little round, and their toes point up a little. Standing on a wrong edge, the dance would
+    think of a full sole where only the tip of the heel touches.
+    """
+    p = samples[np.argsort(samples[:, 0], kind="stable"), :2]
+    hull = []
+    for q in p:  # the lower side of the convex outline
+        while len(hull) > 1:
+            (a, b), (c, d) = hull[-1] - hull[-2], q - hull[-2]
+            if a * d - b * c > 0:
+                break
+            hull.pop()
+        hull.append(q)
+    edges = np.diff(hull, axis=0)
+    if not len(edges):
+        return 0.0
+    y, z = edges[np.argmax((edges**2).sum(1))]
+    return float(-np.degrees(np.arctan2(z, y)))
+
+
+def neutral_pitch(bind):
+    """The pitch of both feet (right, left) at which this character's shoes stand flat. A bind may name it."""
+    if "sole_neutral_deg" in bind:
+        return tuple(map(float, numeric(bind, "sole_neutral_deg", (2,))))
+    return tuple(standing_pitch(np.asarray(bind[side], float)) for side in SIDES)
+
+
+def shod(m, bind):
+    """The motion's rotations. Where it knows its contact pad, a foot also takes the pitch at which this shoe stands flat."""
+    # A motion with a pad of its own knows how a sole rolls: there, flat has to mean flat.
+    neutral = neutral_pitch(bind) if "pad_offset" in m.data else (0.0, 0.0)
+    angles = {f"{part}.{side}": neutral[k] for k, side in enumerate(SIDES) for part in ("Foot", "Toe")}
+
+    def rotation(name):
+        angle = angles.get(name, 0.0)
+        return m.rotation(name) @ turn(X, angle) if angle else m.rotation(name)
+
+    return rotation
+
+
+def manual_pivots(m, profile):
+    pivots = profile.get("pivot", {})
+    if not set(pivots) <= set(SIDES):
+        raise ValueError("foot pivots must be keyed by R or L")
+    if pivots and "pad_offset" in m.data:
+        raise ValueError("a manual pivot conflicts with the motion's own contact pad")
+    return pivots
+
+
+def over_pad(m, side, target, samples, ball, foot, toe):
+    """Where the ankle has to be, seen from above, so that the motion's own contact pad lies under this ball of the foot.
+
+    The two feet can have different toe joints. The height keeps its separate estimate. ``ball``: from the ankle to
+    the joint of the toes, ``foot`` and ``toe``: rotations of the target. A motion without a pad keeps its ankles.
+    """
+    if "pad_offset" not in m.data:
+        return target[:, :2]
+    e, f = "Foot." + side, "Toe." + side
+    pad = numeric(m.data, "pad_offset", (3,))
+    foot_to_pad = m.rest[m.index[f]] - m.rest[m.index[e]] + pad
+    foot_to_pad[2] = np.min(samples[:, 1])
+    goal = m.point(f) + mv(m.rotation(f), pad) - mv(foot, ball) - mv(toe, foot_to_pad - ball)
+    return goal[:, :2]
+
+
 def adjust_arms(directions, frames, edits):
     for edit in edits:
         if set(edit) != {"bone", "axis", "angle", "frames"}:
@@ -60,7 +127,12 @@ def adjust_arms(directions, frames, edits):
     return directions
 
 
-def pelvis_correction(gaps, fps, loop=False):
+# Vertical slack left below a straight leg, and the softness of that limit (metres). A motion that
+# plans its own pelvis height asks for less in its data (leg_room), or the straighter knee never opens.
+LEG_ROOM = 0.009, 0.012
+
+
+def pelvis_correction(gaps, fps, loop=False, room=LEG_ROOM):
     """Smooth the vertical correction without overshooting either leg's reach limit."""
     # A soft lower envelope across the legs avoids a cusp when support changes.
     # Filter in seconds, keeping the first and last poses independent unless looped.
@@ -69,13 +141,13 @@ def pelvis_correction(gaps, fps, loop=False):
     kernel /= kernel.sum()
     mode = "wrap" if loop else "nearest"
     limits = np.stack(gaps, axis=1)
-    width = 0.012
+    slack, width = room
     soft = -width * np.logaddexp.reduce(np.column_stack((np.zeros(len(limits)), -limits / width)), axis=1)
     base = convolve1d(soft, kernel, mode=mode)
-    # Leave 9 mm of vertical slack near extension. Each minimum entering the
+    # Leave some vertical slack near extension. Each minimum entering the
     # convolution at i includes residual[i], so their weighted mean cannot
     # exceed it. A final per-frame clamp would reintroduce the sharp corner.
-    residual = np.minimum(0, limits.min(axis=1) - 0.009 - base)
+    residual = np.minimum(0, limits.min(axis=1) - slack - base)
     return base + smooth_upper_bound(residual, kernel, mode)
 
 
@@ -95,6 +167,7 @@ def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=Fals
         raise ValueError("arm_clearance requires a positive clavicle_limit_deg")
     require(bind, "names", "rest", "R", "L")
     require(m.data, "height")
+    room = numeric(m.data, "leg_room", (2,)) if "leg_room" in m.data else LEG_ROOM
     names = labels(bind)
     idx = {name: i for i, name in enumerate(names)}
     rest = numeric(bind, "rest", (len(names), 3))
@@ -108,7 +181,7 @@ def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=Fals
     matrices = np.broadcast_to(np.eye(4), (m.count, len(names), 4, 4)).copy()
     points = np.zeros((m.count, len(names), 3))
     pos = m.point
-    rot = m.rotation
+    rot = shod(m, bind)
 
     def bp(name):
         return rest[idx[name]]
@@ -145,9 +218,7 @@ def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=Fals
     pelvis = pos("Spine") - mv(base, center - bp("Hips")) + lift * Z
     legs = []
     gaps = []
-    pivots = profile.get("pivot", {})
-    if not set(pivots) <= set(SIDES):
-        raise ValueError("foot pivots must be keyed by R or L")
+    pivots = manual_pivots(m, profile)
     for k, side in enumerate(SIDES):
         b, c, e, f = [name + "." + side for name in ("Thigh", "Shin", "Foot", "Toe")]
         upper, lower = norm(rel(b, c)), norm(rel(c, e))
@@ -166,13 +237,14 @@ def retarget(m: Motion, bind: dict, profile: dict, *, anticipate=True, loop=Fals
             raise ValueError("expected sole samples with toe weights in [0,1]")
         floor = sole_depth(samples, rot(e), rot(f), rel(e, f)) + clearance
         target[:, 2] = floor + np.maximum(0.0, pos(e)[:, 2] - m.data["height"][:, k])
+        target[:, :2] = over_pad(m, side, target, samples, rel(e, f), rot(e), rot(f))
         offset = mv(base, rel("Hips", b))
         radius2 = (upper + lower - 0.00065) ** 2 - norm((target - (pelvis + offset))[:, :2]) ** 2
         gaps.append(target[:, 2] + np.sqrt(np.maximum(0.001, radius2)) - (pelvis + offset)[:, 2])
         legs.append((b, c, e, f, offset, target, upper, lower))
 
     if anticipate:
-        pelvis += Z * pelvis_correction(gaps, m.fps, loop)[:, None]
+        pelvis += Z * pelvis_correction(gaps, m.fps, loop, room)[:, None]
     else:
         # Preserve already frozen 0.1 and 0.2 target states.
         ceiling = -0.001 * np.logaddexp(0, -np.stack(gaps, 1).min(1) / 0.001)

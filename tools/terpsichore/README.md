@@ -25,6 +25,10 @@ uv run --no-sync pytest -q
 | コマンド | 用途 |
 | --- | --- |
 | `demo DIR` | 8 拍または 16 拍を基に `job.json`、`take`、`recipe.json` を作る。任意の `--audio` で拍の強弱を読む |
+| `dance demo DIR [--bpm N] [--fps N]` | 18 拍の見本の譜面から `dance.json`、`job.json`、`take`、`recipe.json` を作る（約 2 分） |
+| `dance new DIR [--sheet FILE] [--bpm N] [--fps N]` | 譜面とジョブを作る。計算はしない |
+| `dance draft JOB.json DIR` | 拍ごとの申告表 `declared.md` と、重さを解く前の `review.html` を作る |
+| `dance words` | 譜面に書ける技・手の形・動き方と既定値を JSON で出す |
 | `observe OBS.json DIR [--keep-cache]` | ローカル動画または検出配列から `marks.npz` と `observations.json` を作る |
 | `sam3d KEYPOINTS.npz DIR [--source FILE] [--bind FILE]` | SAM 3D Body の `keypoints.npz`（MHR70）から `solve` 用の `marks.npz`・`priors.npz`・`observations.json`・`job.json` を作る |
 | `run JOB.json DIR [--frames]` | 動作を計算する。`--frames` は model3d 形式の連番を追加 |
@@ -61,6 +65,8 @@ uv run --no-sync pytest -q
 - `score.arrangement` に、両足を着けたまま重心を移す `groove`、横へ出て寄せる `step_touch`、1 拍ごとに膝を上げる `march`（いずれも 8 拍の繰り返し）がある。
 - `score.pattern`（`demo --pattern 型.json`）で型を自分で書ける。`beats`（2～64 の偶数）、`right`・`left`（拍ごとの手の位置。`LOW` `FOLD` `OPEN` `HIGH` `CUT` `GUARD` `OUT`、または腕の長さを 1 とした `[外, 前後（手前が負）, 上]`）、`steps`（`foot`、着地する `beat`、`to` = `travel_m` を 1 とした `[外, 前]`、任意の `lift` と `take`）、任意の `sway`（拍ごとの重心。右足 -1、左足 1）。両足が同時に浮く型（跳躍）、同じ足の歩が重なる型、`take` が型の `beats` より長い歩は受け付けない。
 - `score.hands` は手の形。`[{"hand": "L", "beats": [4, 8], "shape": "point"}]`。形は `open` `relaxed` `fist` `point` `peace` `thumb`。
+- `choreograph` は拍ごとの譜面（`terpsichore-dance/0.1`）を `inputs.dance` で受け取り、腕の重さと足の支えまで解く。24～120 fps、6,000 コマまで。`score` と `loop` は使えない。`inputs.bind` と `inputs.profile` を渡すと、その体の寸法と靴で解き、任意の `inputs.character`（`terpsichore-character/0.1`）で服の厚みなどを足せる。踊り手の脚がその体に合わないときは、体の寸法に合わせ直す（使った長さは `choreography.legs_m`）。`profile` の `wrist_alignment` は使えない（手の場所はもうその体で解いてある）。`dance demo` と `dance new` には `--bind`・`--profile`・`--character`・`--mass-kg` も付けられる。譜面の書き方、中の計算、限界は [docs/terpsichore-dance.md](../../docs/terpsichore-dance.md)。
+- `choreograph` の `report.json` は `choreography` に、接地ごとのずれ（`contacts`）、重心の支点が靴底の外へ出たコマ（`support.failed_frames`）、床を押す力の範囲（`vertical_force_body_weights`、体重を 1 とする）、釣り合いのために腰が動いた最大の距離（`pelvis_moved_by_balance_mm`）を残す。どれも計算上の値で、踊りの良し悪しは表さない。
 - `solve` は観測点、カメラと体格から体幹・脚と腕を順に解き、`fit.npz` と `arms.npz` を追加する。`capture` はその 2 点を `inputs.fit` と `inputs.arms` で渡して最適化を省く。どちらも `inputs.marks`、`camera`、`pixels` が必要。`inputs.observations` を渡すと元の観測記録も照合する。`inputs.controls` は手足や骨盤の補正。
 - `replay` モードは `inputs.actor` に `motion.npz` を指定する。同じ時刻を使い、体格を変更しない。既存の動きに他の `bind` を試すときにも使う。`replay` コマンドはどのモードでも使える。
 - `body` の長さは m。`hip_radius`、`thigh`、`shank`、`ankle_height`、`trunk`、`sternum`、`collar`、`upper_arm`、`forearm` を指定できる。撮影からの復元（`capture`・`solve`）では `ankle_height` を 0.08～0.16 m で指定できる。足裏の近似は 0.112 m で作ってあり、差の分だけ底の厚みを変える（足の長さと、足首からつま先の関節までの高さは変えない）。映像から高さは推定しないので、測った値か衣装の値を渡す。体格が異なるモデルの靴底は移植時に指定する。
