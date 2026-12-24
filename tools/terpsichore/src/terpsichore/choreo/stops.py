@@ -33,7 +33,8 @@ def share(beat, seconds, right, press, stance, stops, reach=2.6):
     stops = [(float(a), float(b)) for a, b in stops]
     if not stops:
         return right
-    key = hash((right.tobytes(), press[0].tobytes(), press[1].tobytes(), stance.tobytes(), str(stops)))
+    arrays = beat, seconds, right, press[0], press[1], stance
+    key = (*(np.asarray(v).tobytes() for v in arrays), tuple(stops), reach)
     if key not in _solved:
         if len(_solved) > 16:
             _solved.clear()
@@ -48,7 +49,7 @@ def _around(beat, both, stops, reach):
     for a, b in stops:
         inside = np.flatnonzero((beat >= a) & (beat <= b))
         if not len(inside):
-            raise ValueError(f"the stop from {a:g} to {b:g} lies outside the dance")
+            raise ValueError(f"the stop from {a:g} to {b:g} holds no frame of the dance")
         lo, hi = inside[0], inside[-1]
         while lo > 0 and both[lo - 1] and beat[lo - 1] > a - reach:
             lo -= 1

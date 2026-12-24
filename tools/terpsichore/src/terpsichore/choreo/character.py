@@ -63,22 +63,34 @@ def wrap(points, centre=(0.0, 0.02), z0=None, dz=0.02, da=10.0):
     return dict(z0=z0, dz=dz, da=da, r=[[None if np.isnan(v) else round(float(v), 4) for v in r] for r in table])
 
 
+def _numbers(value, *shape):
+    """Whether these are finite numbers of this shape. None: at least one."""
+    try:
+        v = np.asarray(value)
+    except ValueError:  # rows of different lengths
+        return False
+    if v.dtype.kind not in "iuf" or v.ndim != len(shape):
+        return False
+    return all(n > 0 if m is None else n == m for n, m in zip(v.shape, shape, strict=True)) and bool(np.isfinite(v).all())
+
+
 def _checked(notes):
     """The optional file, refused with a reason instead of a crash far inside the calculation."""
     notes = dict(notes or {})
     if set(notes) - FIELDS or notes.get("schema_version", SCHEMA) != SCHEMA:
         raise ValueError(f"a character file needs schema_version {SCHEMA} and only {', '.join(sorted(FIELDS))}")
     for name, size in (("press_m", 2), ("collar_deg", 4)):
-        if name in notes and (np.shape(notes[name]) != (size,) or not np.isfinite(np.array(notes[name], float)).all()):
+        if name in notes and not _numbers(notes[name], size):
             raise ValueError(f"{name} needs {size} numbers")
-    if "hand" in notes and (np.ndim(notes["hand"]) != 2 or np.shape(notes["hand"])[1] != 5):
+    if "hand" in notes and not _numbers(notes["hand"], None, 5):
         raise ValueError("hand: every ball needs along, towards the thumb, towards the palm, half thickness, open only")
     clothes = notes.get("clothes")
     if clothes is not None:
         fields = set(clothes) if isinstance(clothes, dict) else set()
-        if not {"centre", "top", "low"} <= fields <= {"centre", "top", "low", "air"} or np.shape(clothes["centre"]) != (2,):
+        if not {"centre", "top", "low"} <= fields <= {"centre", "top", "low", "air"} or not _numbers(clothes["centre"], 2):
             raise ValueError("clothes needs centre (x, y), top and low, and may have air")
-        if not isinstance(clothes.get("air", {}), dict) or set(clothes.get("air", {})) - {"top", "low"}:
+        air = clothes.get("air", {})
+        if not isinstance(air, dict) or set(air) - {"top", "low"} or not all(_numbers(v) for v in air.values()):
             raise ValueError("clothes.air: metres for top and low")
     keep_out = notes.get("keep_out")
     if keep_out is not None and (not isinstance(keep_out, dict) or set(keep_out) != KEEP_OUT):
@@ -87,8 +99,10 @@ def _checked(notes):
 
 
 def _table(g, name):
-    if not isinstance(g, dict) or set(g) != {"z0", "dz", "da", "r"}:
+    if not isinstance(g, dict) or set(g) != {"z0", "dz", "da", "r"} or not _numbers([g[k] for k in ("z0", "dz", "da")], 3):
         raise ValueError(f"clothes.{name} needs z0, dz, da and r")
+    if min(g["dz"], g["da"]) <= 0:
+        raise ValueError(f"clothes.{name}: dz and da are the steps of the table")
     r = np.array([[np.nan if v is None else v for v in row] for row in g["r"]], float)
     if r.ndim != 2 or len(r) < 2 or r.shape[1] != round(360 / g["da"]):
         raise ValueError(f"clothes.{name}: every row of r needs one radius for each {g['da']} degrees")

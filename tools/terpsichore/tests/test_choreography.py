@@ -6,7 +6,7 @@ from fractions import Fraction
 import numpy as np
 import pytest
 
-from terpsichore.choreo import cast, footwork, poses, rehearse, sample
+from terpsichore.choreo import cast, footwork, poses, rehearse, sample, stops
 from terpsichore.choreo.character import SCHEMA as CHARACTER
 from terpsichore.choreo.character import neutral_bind
 from terpsichore.choreo.pelvis import Joints
@@ -198,9 +198,59 @@ def test_dances_that_do_not_fit_the_clock_or_the_legs(build):
         rehearse(short(), who, Fraction(12))
     with pytest.raises(ValueError, match="6 to 6000 frames"):
         rehearse({**short(), "beats": 1900}, who, FPS)
-    far = {**short(), "steps": [dict(step="step", beat=1, foot="R", out=1.9)]}
-    with pytest.raises(ValueError, match="out of the reach of the legs"):
-        rehearse(far, who, FPS).planned()
+    end = short()["beats"]
+    for message, *moves in (
+        ("out of the reach of the legs", dict(step="step", beat=1, foot="R", out=1.9)),
+        ("over before the dance begins", dict(step="step", beat=0, foot="R", out=0.3)),
+        ("step .* R: lands after the end of the dance", dict(step="step", beat=end + 0.3, foot="R", out=0.3)),
+        ("swivel .* R: begins after the end", dict(step="swivel", beat=end + 0.1, foot="R", yaw=20)),
+        ("runs into the end of the dance", dict(step="heel_up", beat=end - 0.1, foot="R", time=5)),
+        ("runs into the next swing", *(dict(step=k, beat=1, foot="R", **o) for k, o in
+                                       (("heel_up", {}), ("step", dict(out=0.3, start=0.2, land=0.6))))),
+        ("load from .* lies outside", dict(step="load", beat=0, start=end + 1, end=end + 2, keys=[[end + 1.5, 0.5]])),
+    ):  # fmt: skip
+        with pytest.raises(ValueError, match=message):
+            rehearse({**short(), "steps": moves, "stops": []}, who, FPS).planned()
+
+
+@pytest.mark.parametrize(
+    "start,end,keys,moves",
+    [
+        (None, None, None, False),
+        (4.02, 4.38, [[4.2, 0.4]], False),  # over before the stop
+        (6.05, 6.25, [[6.15, 0.3]], False),  # after it
+        (4.05, 6.25, [[4.5, 0.6], [5.5, 0.2]], True),  # written for the stop
+    ],
+)
+def test_the_weight_rests_in_a_stop_between_two_steps(build, start, end, keys, moves):
+    """The weight goes on to the next step only after the stop: no heel rises in it. A written load goes first."""
+    w = sample.Writer(title="between", bpm=120, beats=8)
+    for beat, foot in ((2, "R"), (4, "L"), (7, "R")):
+        w.step("step", beat, foot, out=0.3)
+    if keys:
+        w.step("load", 4, None, start=start, end=end, keys=keys)
+    w.sheet["stops"].append([4.4, 6])
+    dance = rehearse(w.sheet, cast(Body(), build), FPS)
+    feet = dance.feet()
+    inside = slice(frame(dance, 4.4) + 1, frame(dance, 6))
+    weight, heels = (np.ptp(feet[k][inside], axis=0).max() for k in ("weight", "roll"))
+    assert weight > 0.3 if moves else weight < 1e-9 and heels < 1  # degrees
+    if keys and not moves:  # what is written is still there
+        assert abs(feet["weight"][frame(dance, keys[0][0])] - keys[0][1]) < 0.05
+    assert abs(feet["weight"][frame(dance, 6.32)]) < 0.05  # and the right foot leaves without weight
+
+
+def test_a_stop_is_worked_out_for_its_own_clock(build):
+    """Twice the tempo at twice the frame rate: every frame has the same beat, but a body falls as fast as before."""
+    who = cast(Body(), build)
+
+    def right(*tempi):
+        stops._solved.clear()
+        return {bpm: rehearse({**short(), "bpm": bpm}, who, Fraction(bpm, 4)).feet()["right"] for bpm in tempi}
+
+    one, other = right(96, 192), right(192, 96)
+    assert all(np.array_equal(one[bpm], other[bpm]) for bpm in one)
+    assert abs(one[96] - one[192]).max() > 0.01
 
 
 def test_a_dance_goes_through_the_same_pipeline_as_every_motion(build, tmp_path, capsys):

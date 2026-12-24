@@ -106,7 +106,8 @@ class _Track:
         while self.waiting[i] and self.waiting[i][0][0] < until - 1e-9:
             a, b, row = self.waiting[i].pop(0)
             if b > until + 1e-9:
-                raise ValueError(f"{row['name']}: runs into the next swing of its foot")
+                next_one = "the end of the dance" if until > self.end else "the next swing of its foot"
+                raise ValueError(f"{row['name']}: runs into {next_one}")
             u = np.clip((beat - a) / (b - a), 0, 1)
             s = smoother(u + row["skew"] * np.sin(np.pi * u))
             old = self.at[i][-1].copy()
@@ -147,8 +148,10 @@ class _Track:
         # The same foot moves again: this landing only touches, unless the sheet plants the whole sole.
         tap = j + 1 < len(swings) and swings[j + 1][2] == i and not row.get("plant")
         repeat = bool(j and before == i)
-        if b <= a or (j and before != i and a <= self.landed):
+        if j and before != i and a <= self.landed:
             raise ValueError(f"{row['name']}: no time to change the weight before it")
+        if b > self.end + 1e-6:
+            raise ValueError(f"{row['name']}: lands after the end of the dance")
         self.travel(i, a)
         if row["kind"] == "pivot":
             self.travel(1 - i, a)
@@ -165,7 +168,7 @@ class _Track:
         self.roll(j, u, a, b, follow, tap, repeat)
         self.stance[:, i] &= ~((beat > a) & (beat < b))
         if not ((beat > a) & (beat < b)).any():
-            raise ValueError(f"{row['name']}: the swing is shorter than one frame")
+            raise ValueError(f"{row['name']}: the swing is shorter than one frame, or over before the dance begins")
         self.knees[:, i] += (row["knee_out"] - 13.5) * arc
         if a > self.landed:
             moved = ease((beat - self.landed) / (a - self.landed))
@@ -219,6 +222,8 @@ class _Track:
         beat = self.beat
         for a, b, keys in self.loads:
             span = (beat >= a) & (beat <= b)
+            if not span.any():
+                raise ValueError(f"the load from {a:g} to {b:g} lies outside the dance")
             if not np.all(self.stance[span]):
                 raise ValueError(f"a load from {a:g} to {b:g} needs both feet on the floor")
             ends = np.interp([a, b], beat, self.right)
@@ -227,6 +232,17 @@ class _Track:
             for t0, t1, v0, v1 in zip(times[:-1], times[1:], values[:-1], values[1:], strict=True):
                 part = (beat >= t0) & (beat <= t1)
                 self.right[part] = v0 + (v1 - v0) * ease((beat[part] - t0) / (t1 - t0))
+
+    def stand(self):
+        """In a stop the weight stays on the feet as it is when the stop begins, unless a ``load`` is written for it."""
+        beat = self.beat
+        for a, b in self.stops:
+            if any(start < b and end > a for start, end, _ in self.loads):
+                continue
+            goes_on = min([self.end, *(start for start, *_ in (*self.swings, *self.loads) if start >= b - 1e-9)])
+            rest, goal = np.interp([a, goes_on], beat, self.right)
+            after = (beat >= a) & (beat <= goes_on)
+            self.right[after] = rest + (goal - rest) * ease((beat[after] - b) / max(goes_on - b, 1e-6))
 
     def rocker(self, i):
         """0 while the whole sole presses, 1 while only the ball can carry weight."""
@@ -253,6 +269,8 @@ def paths(body, t, score, seconds, press=(0.054, 0.116), relax=None):
     """
     k = _Track(body, t, score, seconds)
     beat, n = k.beat, len(t)
+    if after := [r["name"] for rows in k.waiting for a, _, r in rows if a >= k.end]:
+        raise ValueError(f"{after[0]}: begins after the end of the dance")
     for j in range(len(k.swings)):
         k.swing(j)
     for i in (0, 1):
@@ -262,6 +280,7 @@ def paths(body, t, score, seconds, press=(0.054, 0.116), relax=None):
         if not np.all(k.stance[(beat > a) & (beat < b), i]):
             raise ValueError(f"{name}: the sliding foot must stay on the floor")
     k.share_loads()
+    k.stand()
     stance, right = k.stance, k.right
     support = stance * np.cumsum(stance & ~np.vstack([np.zeros((1, 2), bool), stance[:-1]]), axis=0)
     if not np.all(stance.any(1)):

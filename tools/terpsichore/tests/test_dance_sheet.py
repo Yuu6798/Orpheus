@@ -62,20 +62,42 @@ def test_the_sample_uses_only_plain_json_and_compiles(who):
         (dict(steps=[dict(step="kick", beat=1, foot="R")]), "missing"),
         (dict(steps=[dict(step="step", beat=1, foot="B", out=0.3)]), "foot must be R or L"),
         (dict(steps=[dict(step="step", beat=b, foot="R", out=0.3) for b in (1, 1.2)]), "before the landing"),
+        (dict(steps=[dict(step="step", beat=1, foot="R", out="far")]), r"step at beat 1: these have to be numbers.*out"),
+        (dict(steps=[dict(step="step", beat=1, foot="R", out=[0.3])]), "step at beat 1: "),
+        (dict(steps=[dict(step="step", beat=1, foot="R", out=0.3, lift=-1)]), "lift is a height"),
+        (dict(steps=[dict(step="step", beat=1, foot="R", out=0.3, land=-0.9)]), "lands before it has started"),
+        (dict(steps=[dict(step="stamps", beat=2, foot="R", x=0.2)]), "one place for each stamp"),
+        (dict(steps=[dict(step="stamps", beat=2, foot="R", x=[0.1] * 6)]), "there are 5 beats"),
+        (dict(steps=[dict(step="v_step", beat=2, foot="R", count=9)]), "whole number from 1 to 4"),
+        (dict(steps=[dict(step="running_man", beat=2, foot="R", count=2.5)]), "whole number from 1 to 64"),
+        (dict(steps=[dict(step="load", beat=1, start=1, end=2, keys=[[3, 0.5]])]), "have to rise"),
+        (dict(steps=[dict(step="load", beat=1, start=1, end=2, keys=[[1.5, 7]])]), "between 0 and 1"),
+        (dict(steps=[dict(step="load", beat=1, start=1, end=2, keys=[0.5])]), "load at beat 1: "),
         (dict(arms=[dict(beat=0, arm="R", pose="salute")]), "unknown pose"),
         (dict(arms=[dict(beat=0, arm="R", pose="rest", how="fast")]), "unknown how"),
         (dict(arms=[dict(beat=0, arm="R", pose="rest", hand="paw")]), "unknown hand"),
         (dict(arms=[dict(beat=0, arm="R", pose="rest"), dict(beat=0, arm="RL", pose="side")]), "two rows"),
+        (dict(arms=[dict(beat=0, arm="R", pose="side", until=5), dict(beat=4, arm="RL", pose="rest")]), "kept until 5"),
+        (dict(arms=[dict(beat=2, arm="R", pose="rest"), dict(beat=2.1, arm="R", pose="side")]), "beat 2.1: 50 ms are left"),
+        (dict(arms=[dict(beat=2, arm="R", pose="rest"), dict(beat=3, arm="R", pose="side", wait=0.9)]), "ms are left"),
+        (dict(stops=[[4, 6]], arms=[dict(beat=2, arm="R", pose="rest"), dict(beat=6.05, arm="R", pose="side")]), "ms are left"),
         (dict(hips=[dict(beat=0, height_cm=-90)]), "height_cm"),
         (dict(hips=[dict(beat=0, height=-5)]), "unknown"),
         (dict(hips=[dict(beat=0, height_cm=0), dict(beat=9, height_cm=0)]), "after the end"),
         (dict(hips=[dict(beat=0, height_cm=0, late=1), dict(beat=1, height_cm=-5)]), "with its late"),
         (dict(face=[dict(beat=0, yaw=0), dict(beat=4, yaw=360)]), "go on counting"),
         (dict(stops=[[1.5, 3]]), "holds a row"),
+        (dict(stops=[[4.1, 6]], steps=[dict(step="step", beat=5, foot="R", out=0.3)]), "a moving foot: step 5 R, 4.3 to 4.98"),
+        (dict(stops=[[4.1, 6]], steps=[dict(step="swivel", beat=4, foot="R", yaw=20)]), "a moving foot: swivel 4 R"),
+        (dict(stops=[[4.1, 6]], hips=[dict(beat=4, height_cm=-5, late=0.3)]), r"hips still sink: until beat 4.3"),
         (dict(stops=[[5, 4]]), "after it starts"),
         (dict(poses=dict(mine=dict(about="hip"))), "needs at"),
         (dict(poses=dict(mine=dict(at=[0, 0, 0]))), "three numbers"),
         (dict(poses=dict(mine=dict(at=[1, 0, 0], fingers=[1, 0, 0]))), "fingers and palm"),
+        (dict(poses=dict(mine=dict(at=[1, 0, 0], elbow_share=2))), "elbow_share"),
+        (dict(poses=dict(mine=dict(at=[1, 0, 0], feel=0.5))), "feel holds options"),
+        (dict(poses=dict(mine=dict(at=[1, 0, 0], feel=dict(pins=1)))), "pose mine: feel: unknown"),
+        (dict(poses=dict(mine=dict(at=[1, 0, 0], feel=dict(pin=3)))), "pose mine: feel: pin"),
         (dict(poses=["rest"]), "poses"),
         (dict(steps=dict(step="step", beat=1, foot="R", out=0.3)), "list of rows"),
         (dict(hips="low"), "list of rows"),
@@ -118,6 +140,21 @@ def test_front_turns_everything_that_follows(who):
     assert twice["face"] == turned["face"]  # the order of the entries does not matter
 
 
+def test_a_stop_does_not_turn_when_the_count_begins_anew_in_it(who):
+    """``front`` is a way of writing: the direction in which the dancer stands still is that of the last row."""
+    hips = [dict(beat=0), dict(beat=2, facing=180), dict(beat=4, facing=360)]
+    face = [dict(beat=0), dict(beat=2, yaw=180), dict(beat=4, yaw=360), dict(beat=7, yaw=5)]
+    score = sheet.compiled(written(stops=[[4.5, 6]], front=[[5, 360]], hips=hips, face=face), who)
+    assert [(r["beat"], r["facing"]) for r in score["hips"]] == [(0, 0), (2, 180), (4, 360), (6, 360)]
+    assert [(r["beat"], r["yaw"]) for r in score["face"]] == [(0, 0), (2, 180), (4, 360), (6, 360), (7, 365)]
+
+
+def test_the_order_of_the_rows_does_not_matter(who):
+    s = sample.dance()
+    turned = {k: v[::-1] if isinstance(v, list) else v for k, v in s.items()}
+    assert sheet.compiled(turned, who) == sheet.compiled(s, who)
+
+
 def mirrored(rows):
     """The same rows danced by the other foot, seen in a mirror."""
     out = []
@@ -140,8 +177,7 @@ def test_every_step_is_the_same_from_the_other_foot(name):
         "step": dict(out=0.3), "kick": dict(x=0.1), "swivel": dict(yaw=25),
         "stamps": dict(beats=[0, 1], x=[0.2, -0.2], out=[10, 5]),
     }.get(name, {})  # fmt: skip
-    flipped = {k: -np.asarray(v) if k in ("x", "yaw") else v for k, v in given.items()}
-    flipped = {k: v.tolist() if isinstance(v, np.ndarray) else v for k, v in flipped.items()}
+    flipped = {k: (-np.asarray(v)).tolist() if k in ("x", "yaw") else v for k, v in given.items()}
     if name == "three_step_turn":
         flipped["x"] = [-0.2, -0.38, -0.56]
     right = steps.walk([dict(step=name, beat=4, foot="R", **given)], 0.2, 5)

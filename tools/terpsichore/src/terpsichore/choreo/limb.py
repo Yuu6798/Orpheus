@@ -74,15 +74,21 @@ class Measured(Hanging):
     """
 
     def __init__(self, sign, grid):
-        self.start, self.pace, self.shape = np.array(grid["start"]), grid["step"], tuple(grid["shape"])
+        self.start, self.pace, self.shape = np.array(grid["start"]), grid["step"], tuple(map(int, grid["shape"]))
         self.table = np.array(grid["v"]).reshape(*self.shape, 3)
         self.mirror = np.array([sign, 1.0, 1.0])
 
     @staticmethod
     def check(grid):
         """Refuse a table that is not what this class reads."""
-        sized = isinstance(grid, dict) and {"start", "step", "shape", "v"} <= set(grid) and len(grid["shape"]) == 3
-        if not sized or np.size(grid["v"]) != 3 * int(np.prod(grid["shape"])):
+        try:
+            start, step, shape, v = (np.array(grid[k], float) for k in ("start", "step", "shape", "v"))
+            fits = start.shape == shape.shape == (3,) and step.shape == () and step > 0
+            fits = fits and shape.min() >= 2 and not (shape % 1).any() and v.size == 3 * shape.prod()
+            fits = fits and all(np.isfinite(a).all() for a in (start, step, v))
+        except (KeyError, TypeError, ValueError):
+            fits = False
+        if not fits:
             raise ValueError("an elbow table needs start, step, shape and three numbers for every node")
         return grid
 

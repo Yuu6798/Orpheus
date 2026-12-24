@@ -19,6 +19,12 @@ OTHER = {"R": "L", "L": "R"}
 BALL = np.array([0.0, -0.124])  # contact centre of the sole, seen from the ankle
 
 
+def whole(count, most):
+    if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= most:
+        raise ValueError(f"count has to be a whole number from 1 to {most}")
+    return count
+
+
 def rotated(v, degrees):
     a = np.deg2rad(degrees)
     return np.array([np.cos(a) * v[0] - np.sin(a) * v[1], np.sin(a) * v[0] + np.cos(a) * v[1]])
@@ -77,7 +83,7 @@ def step(
 ):  # fmt: skip
     """One step that takes the weight. ``x`` is a place on the floor, ``out`` a distance from the other foot."""
     if (x is None) == (out is None):
-        raise ValueError(f"step at {beat:g}: give either x or out")
+        raise ValueError("give either x or out")
     if out is not None:
         x = floor.pos[OTHER[foot]][0] + SIGN[foot] * out
     if yaw is not None:  # a direction on the floor, the shorter way round
@@ -116,7 +122,9 @@ def stamps(
 
     ``plant``: the last stamp takes the weight with the whole sole although the same foot moves next.
     """
-    beats = beats[: len(x)] if len(beats) > len(x) else beats
+    if not isinstance(x, (list, tuple)) or not 0 < len(x) <= len(beats):
+        raise ValueError(f"x has to be a list, one place for each stamp, and there are {len(beats)} beats")
+    beats = beats[: len(x)]
     ys = y if isinstance(y, (list, tuple)) else [y] * len(x)
     outs = out or [None] * len(x)
     for t, at_x, at_y, turned in zip(beats, x, ys, outs, strict=True):
@@ -134,7 +142,7 @@ def v_step(
     lift=0.13, strike=0.2, centre=0.0, count=4, back=0.0,
 ):  # fmt: skip
     """Forward and out, forward and out, back and in, back and in. ``count=3`` leaves the last one to the next step."""
-    places = ((wide, -forward), (wide, -forward), (narrow, back), (narrow, back))[:count]
+    places = ((wide, -forward), (wide, -forward), (narrow, back), (narrow, back))[: whole(count, 4)]
     for k, (x, y) in enumerate(places):
         side = foot if k % 2 == 0 else OTHER[foot]
         floor.swing(
@@ -186,7 +194,7 @@ def running_man(
     def at(side, distance):
         return centre + left * SIGN[side] * width / 2 + ahead * distance
 
-    for k in range(count):
+    for k in range(whole(count, 64)):
         t, standing = beat + k, OTHER[foot]
         if k:
             floor.slide(
@@ -301,6 +309,11 @@ def swivel(floor, beat, foot, *, yaw, time=0.45, heel=7.0):
 
 def load(floor, beat, foot, *, start, end, keys):
     """How the weight is shared while both feet stand: ``keys`` are pairs of a beat and the share of the right foot."""
+    times = [start, *(t for t, _ in keys), end]
+    if any(b <= a for a, b in zip(times[:-1], times[1:], strict=True)):
+        raise ValueError("the beats of start, keys and end have to rise")
+    if any(not 0 <= share <= 1 for _, share in keys):
+        raise ValueError("a share of the weight lies between 0 and 1")
     floor.loads.append(dict(name=f"load {beat:g}", start=start, end=end, keys=keys))
 
 
@@ -322,20 +335,37 @@ def options(name):
     }
 
 
+def _sound(value):
+    """Numbers, true, false, nothing, and lists of these."""
+    if isinstance(value, (list, tuple)):
+        return all(map(_sound, value))
+    return value is None or (isinstance(value, (int, float)) and np.isfinite(value))
+
+
 def walk(rows, stance, turn_out):
-    """Every move of the sheet in order: rows with ``step``, ``beat``, ``foot`` and the options of that move."""
+    """Every move of the sheet in the order of its beat: rows with ``step``, ``beat``, ``foot`` and the options of that move."""
     floor = Floor(stance, turn_out)
-    for row in rows:
+    for row in sorted(rows, key=lambda r: r["beat"]):
         given = {k: v for k, v in row.items() if k not in ("step", "beat", "foot")}
         name = row.get("step")
         if name not in MOVES:
             raise ValueError(f"unknown step {name!r}. Known: {', '.join(sorted(MOVES))}")
-        known = options(name)
+        known, where, done = options(name), f"{name} at beat {row['beat']:g}", len(floor.swings)
         if extra := set(given) - set(known):
-            raise ValueError(f"{name} at beat {row.get('beat')}: unknown options {sorted(extra)}")
+            raise ValueError(f"{where}: unknown options {sorted(extra)}")
         if missing := [k for k, v in known.items() if v is inspect.Parameter.empty and k not in given]:
-            raise ValueError(f"{name} at beat {row.get('beat')}: missing {missing}")
+            raise ValueError(f"{where}: missing {missing}")
         if row.get("foot") not in SIGN and name != "load":
-            raise ValueError(f"{name} at beat {row.get('beat')}: foot must be R or L")
-        MOVES[name](floor, row["beat"], row.get("foot"), **given)
+            raise ValueError(f"{where}: foot must be R or L")
+        if wrong := [k for k, v in given.items() if not _sound(v)]:
+            raise ValueError(f"{where}: these have to be numbers, or lists of numbers: {wrong}")
+        try:
+            MOVES[name](floor, row["beat"], row.get("foot"), **given)
+        except (IndexError, TypeError, ValueError) as error:
+            raise ValueError(f"{where}: {error}") from error
+        for swing in floor.swings[done:]:
+            if not swing["lift"] >= 0:
+                raise ValueError(f"{where}: lift is a height above the floor")
+            if swing["end"] <= swing["start"]:
+                raise ValueError(f"{where}: the foot lands before it has started")
     return floor

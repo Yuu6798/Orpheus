@@ -12,7 +12,7 @@ right are the dancer's own. Every row may carry a ``note``.
     chest   yaw, lean, open       + left (against the pelvis), + to the left, + lifted / - rounded
     face    yaw, pitch, roll      + left (in the room), + chin down, + to the left
     arms    arm (R, L or RL), pose, hand, how, until (the pose is kept up to that beat), and options (``WAY``, ``POSE``)
-    stops   [from, to]: nothing moves; every part keeps what its last row says
+    stops   [from, to]: nothing moves; every part keeps what its last row says, and both feet stay on the floor
 """
 
 import numpy as np
@@ -62,6 +62,7 @@ POSE = dict(
 SPINE = 0.52  # share of the chest's turn that the lower spine takes over
 PAIR = 0.3  # degrees the chest twists for one degree it leans to the side: a spine cannot do one without the other
 SOFT = 0.15  # share of the drop that is left when the hardest catch of a landing is over
+QUICKEST = 0.06  # seconds an arm needs from one pose to another. In less, the strokes of its joints pass each other
 START = {"height_cm": 0.0}
 
 
@@ -72,13 +73,10 @@ def _plain(row, where):
     return {**row, "beat": float(number(row.get("beat"), f"{where}: beat", -1e4, 1e4))}
 
 
-def _fields(row, where, ranges, words):
+def _fields(row, where, ranges, words=()):
     if unknown := set(row) - set(ranges) - set(words) - {"beat"}:
-        known = sorted([*ranges, *words])
-        raise ValueError(f"{where} at beat {row['beat']:g}: unknown {sorted(unknown)}. Known: {known}")
-    return {
-        k: float(number(row[k], f"{where} at beat {row['beat']:g}: {k}", *ranges[k][-2:])) for k in ranges if k in row
-    }
+        raise ValueError(f"{where}: unknown {sorted(unknown)}. Known: {sorted([*ranges, *words])}")
+    return {k: float(number(row[k], f"{where}: {k}", *ranges[k][-2:])) for k in ranges if k in row}
 
 
 def _word(row, where, key, known, default):
@@ -103,7 +101,7 @@ def _track(sheet, name, start):
     out = []
     for row in sheet.get(name) or [{"beat": start}]:
         row = _plain(row, name)
-        given = _fields(row, name, fields, words)
+        given = _fields(row, f"{name} at beat {row['beat']:g}", fields, words)
         how = _word(row, name, "how", strokes.MANNER, "pass")
         out.append({"beat": row["beat"], **{k: v[0] for k, v in fields.items()}, **given, "how": how})
     return _in_order(out, name)
@@ -119,15 +117,25 @@ def _kept(row, beat):
     return row
 
 
+def _in_reach(rows, where, beat_s):
+    """An arm needs a moment to get from one pose to the next, also after a stop."""
+    for a, b in zip(rows[:-1], rows[1:], strict=True):
+        moves = any(a.get(k) != b.get(k) for k in ("upper", "fore"))
+        left = (b["beat"] - a["beat"]) * beat_s - b["options"].get("wait", 0.0)
+        if moves and left < QUICKEST:
+            raise ValueError(f"{where} at beat {b['beat']:g}: {left * 1000:.0f} ms are left for the way from the row before")
+
+
 def _arms(sheet, start, vocabulary, who):
     """The rows of both arms: directions of the bones for every pose, and how it is reached."""
     known = {name: poses.row(pose, who) for name, pose in vocabulary.items()}
-    out = {"R": [], "L": []}
+    out, kept = {"R": [], "L": []}, {"R": [], "L": []}
     for row in sheet.get("arms") or [{"beat": start, "arm": "RL", "pose": "rest"}]:
         row = _plain(row, "arms")
         name = _word(row, "arms", "pose", known, None)
         pose = vocabulary[name]
-        given = _fields(row, "arms", {**WAY, **POSE}, ("arm", "pose", "hand", "how", "until"))
+        words = "arm", "pose", "hand", "how", "until"
+        given = _fields(row, f"arms at beat {row['beat']:g}", {**WAY, **POSE}, words)
         filled = dict(
             known[name], beat=row["beat"], options={**pose.get("feel", {}), **given},
             hand=_word(row, "arms", "hand", fingers.CURL, pose.get("hand", "relaxed")),
@@ -139,10 +147,15 @@ def _arms(sheet, start, vocabulary, who):
             if "until" in row:
                 end = number(row["until"], f"arms at beat {row['beat']:g}: until", row["beat"] + 0.01, 1e4)
                 out[side].append(_kept(filled, float(end)))
+                kept[side].append((row["beat"], float(end)))
     for rows in out.values():
         if not rows:
             hanging = dict(vocabulary["rest"]["feel"])
             rows.append(dict(known["rest"], beat=start, options=hanging, hand="relaxed", how="pass"))
+    for side, times in kept.items():
+        for a, b in times:
+            if inside := [r["beat"] for r in out[side] if a + 1e-6 < r["beat"] < b - 1e-6]:
+                raise ValueError(f"arm {side}: the pose of beat {a:g} is kept until {b:g}, but another row is at {inside[0]:g}")
     return {side: _in_order(rows, f"arm {side}") for side, rows in out.items()}
 
 
@@ -172,8 +185,19 @@ def _still(rows, a, b, where):
     if inside or not before:
         why = f"holds a row of {where} at beat {inside[0]:g}" if inside else f"comes before the first row of {where}"
         raise ValueError(f"the stop from {a:g} to {b:g} {why}")
+    if (lowest := before[-1]["beat"] + before[-1].get("late", 0.0)) > a + 1e-6 and before[-1].get("late"):
+        raise ValueError(f"the stop from {a:g} to {b:g} begins while the {where} still sink: until beat {lowest:g} (late)")
     rows.append(_kept(before[-1], b))
     rows.sort(key=lambda r: r["beat"])
+
+
+def _standing(floor, stops):
+    """In a stop the feet stay where they are."""
+    for a, b in stops:
+        for r in (*floor.swings, *floor.slides):
+            if r["start"] < b - 1e-6 and r["end"] > a + 1e-6:
+                when = f"{r['start']:g} to {r['end']:g}"
+                raise ValueError(f"the stop from {a:g} to {b:g} holds a moving foot: {r['name']}, {when}")
 
 
 def _later(rows):
@@ -259,8 +283,13 @@ def compiled(sheet, who):
         raise ValueError("poses: names, and what each of them means")
     for name, pose in own.items():
         poses.check(name, pose)
+        _fields(pose.get("feel", {}), f"pose {name}: feel", {**WAY, **POSE})
     vocabulary = {**poses.POSES, **own}
     hips, chest, face = (_track(sheet, name, start) for name in TRACKS)
+    # First of all where the front is: a stop keeps the direction of its last row, also when the count begins anew in it.
+    front = _front(sheet)
+    hips = [{**r, "facing": r["facing"] + front(r["beat"])} for r in hips]
+    face = [{**r, "yaw": r["yaw"] + front(r["beat"])} for r in face]
     arms = _arms(sheet, start, vocabulary, who)
     stops = _pairs(sheet, "stops", start, end)
     parts = {"hips": hips, "chest": chest, "face": face, "arm R": arms["R"], "arm L": arms["L"]}
@@ -269,15 +298,15 @@ def compiled(sheet, who):
             _still(rows, a, b, where)
     for where, rows in parts.items():
         _ends(rows, where, end)
-    front = _front(sheet)
-    hips = [{**r, "facing": r["facing"] + front(r["beat"])} for r in hips]
-    face = [{**r, "yaw": r["yaw"] + front(r["beat"])} for r in face]
+    for side, rows in arms.items():
+        _in_reach(rows, f"arm {side}", 60 / bpm)
     _looks_ahead(hips, face)
     moves = [_plain(row, "steps") for row in sheet["steps"]]
     floor = steps.walk(
         moves, number(sheet.get("stance_m", 0.18), "stance_m", 0.05, 0.8),
         number(sheet.get("turn_out_deg", 4), "turn_out_deg", -20, 45),
     )  # fmt: skip
+    _standing(floor, stops)
     lead = _leaders(sheet, start)
     return dict(
         bpm=float(bpm),
@@ -300,7 +329,7 @@ def compiled(sheet, who):
         face=[dict(beat=r["beat"], yaw=r["yaw"], roll=r["roll"], pitch=r["pitch"], how=r["how"]) for r in face],
         arms=arms,
         stops=stops,
-        lead=[[start - 9, lead[0][1]], *lead],
+        lead=[[-1e5, lead[0][1]], *lead],
         head_ride=float(number(sheet.get("head_ride", 1.25), "head_ride", 0, 3)),
         face_held=_pairs(sheet, "face_held", start, end),
     )  # fmt: skip

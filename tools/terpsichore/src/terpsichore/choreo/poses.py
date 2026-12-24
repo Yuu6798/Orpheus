@@ -19,6 +19,7 @@ Wrists are bent on purpose. A hand that only prolongs the forearm is the first t
 
 import numpy as np
 
+from ..motion import number
 from . import limb
 
 MARKS = ("shoulder", "middle", "hip", "head")
@@ -254,6 +255,9 @@ def check(name, pose):
         v = np.asarray(pose.get(key, (1, 1, 1)))
         if v.shape != (3,) or v.dtype.kind not in "if" or not np.isfinite(v).all() or (key != "wrist" and not v.any()):
             raise ValueError(f"pose {name}: {key} has to be three numbers, and a direction is not 0 0 0")
+    number(pose.get("elbow_share", 1.0), f"pose {name}: elbow_share", 0, 1)
+    if not isinstance(pose.get("feel", {}), dict):
+        raise ValueError(f"pose {name}: feel holds options of the arms")
 
 
 def directions(pose, who):
