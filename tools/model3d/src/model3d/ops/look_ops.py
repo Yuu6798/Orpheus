@@ -12,7 +12,8 @@ TOON_KEYS = {"light", "threshold", "soft", "shade", "skin_shade", "tint", "lit",
              "bands", "face_shadow", "skin_meshes", "skin_highlight", "rim_scale", "real_light", "real_light_gain", "real_light_max"}
 HIGHLIGHT_KEYS = {"at", "soft", "amount", "color"}
 FACE_KEYS = {"lit", "emit"}
-OUTLINE_KEYS = {"enabled", "meshes", "ratio", "dark", "saturation", "width_mm", "hand_attribute", "hand_line", "keep_vertices"}
+OUTLINE_KEYS = {"enabled", "meshes", "ratio", "dark", "saturation", "width_mm", "hand_attribute", "hand_line", "keep_vertices",
+                "widths", "colors", "width_attribute"}
 
 
 def _names(value, key, allow_none=True):
@@ -104,6 +105,22 @@ def _shading(toon, meshes):
     return t
 
 
+def _line_shapes(outline):
+    """線の太さと色を、メッシュや頂点ごとに変える設定。省いたものは書かない。"""
+    o = {}
+    for key in ("widths", "colors"):
+        if key not in outline:
+            continue
+        value = outline[key]
+        if not isinstance(value, dict) or not all(isinstance(k, str) and k for k in value):
+            raise ToolError(f"outline.{key} は {{メッシュの名前: {'太さ（mm）' if key == 'widths' else '線の色 [R, G, B]'}}} にしてください: {value!r}")
+        o[key] = {name: float(number(value, name, minimum=0, exclusive=True)) if key == "widths"
+                  else _vector(value[name], f"outline.colors.{name}", lower=0) for name in value}
+    if "width_attribute" in outline:
+        o["width_attribute"] = _attribute(outline["width_attribute"], "outline.width_attribute")
+    return o
+
+
 def _look_settings(parameters):
     meshes = _names(parameters.get("meshes"), "meshes")
     faces = _names(parameters.get("faces", []), "faces", allow_none=False)
@@ -178,6 +195,7 @@ def _look_settings(parameters):
         o["hand_line"] = float(number(outline, "hand_line", minimum=0))
         if o["hand_line"] > 1:
             raise ToolError(f"outline.hand_line は 0〜1 にしてください: {o['hand_line']!r}")
+    o.update(_line_shapes(outline))
     return {"meshes": meshes, "faces": faces, "toon": t, "face": f, "outline": o}
 
 

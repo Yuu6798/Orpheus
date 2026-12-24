@@ -12,7 +12,7 @@ RIM = {"left": [0.3, 0.7, 1.2], "right": [1, 0, 1], "edge": [0.3, 0.8]}
 LINK = {"lights": ["key"], "receivers": "character", "blockers": ["wall"]}
 FACE = {"objects": ["head"], "values": {"smile": [[0, 0], [1, 1]]}, "clock": "frame", "frame0": 0}
 VALID = {
-    "look.toon": {"toon": {"light": [1, 0, 1], "bands": [BAND]}, "outline": {"width_mm": 0.05}},
+    "look.toon": {"toon": {"light": [1, 0, 1], "bands": [BAND]}, "outline": {"width_mm": 0.05, "widths": {"hair": 1}, "colors": {"hair": [0, 0, 2]}, "width_attribute": "w"}},
     "look.lit": {"meshes": ["head"], "rim": RIM, "extra": {"to": [1, 0]}},
     "render.show": {
         "lights": {"key": {"color": "color"}},
@@ -30,6 +30,8 @@ BAD = {
         {"toon": {"light": [0, 0, 0]}},
         {"toon": {"shade": [0, 1, 1.1]}},
         {"outline": {"ratio": {"head": 0}}},
+        {"outline": {"widths": {"hair": 0}}},
+        {"outline": {"colors": {"hair": [0, -1, 0]}}},
     ],
     "look.lit": [
         {"meshes": []},
