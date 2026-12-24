@@ -16,6 +16,7 @@ DRAWN = {
     "skin": {"face": {"light": "key", "depth": 0.8}},
     "matcap": ["gold"],
     "shadow_lights": {"key": SUN},
+    "over": {"brow": {"alpha": 0.5, "bone": "head", "turn_deg": [37, 60]}},
 }
 FACE = {"objects": ["head"], "values": {"smile": [[0, 0], [1, 1]]}, "clock": "frame", "frame0": 0}
 VALID = {
@@ -52,6 +53,8 @@ BAD = {
         {"matcap": []},
         {"shadow_lights": {"key": {**SUN, "receivers": []}}},
         {"shadow_lights": {"key": {**SUN, "resolution_m": 0}}},
+        {"over": {"brow": {"alpha": 2}}},
+        {"over": {"brow": {"alpha": 1, "turn_deg": [0, 200]}}},
     ],
     "render.show": [
         {"cuts": [1]},
@@ -78,6 +81,7 @@ def test_lighting_parameters(tmp_path):
         (schema.PAINTED, look.PAINTED_KEYS),
         (schema.SKIN, look.SKIN_KEYS),
         (schema.SHADOW_LIGHT, look.SHADOW_LIGHT_KEYS),
+        (schema.OVER, look.OVER_KEYS),
         (schema.BLUR, show.BLUR_KEYS),
         (schema.LIGHT, show.LIGHT_KEYS),
         (schema.SHADOW, show.SHADOW_KEYS),

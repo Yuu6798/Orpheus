@@ -237,13 +237,14 @@ def toon_look(inputs, parameters, outputs, context):
 
 LIT_SCRIPT = Path(__file__).resolve().parents[1] / "blender_adapter" / "lit_look.py"
 LIT_PARAMETERS = {"blender", "meshes", "soft", "texture", "lit", "soft_lit", "extra", "floor", "ambient", "rim", "color_attribute",
-                  "unlit", "painted", "matcap", "skin", "shadow_lights", "timeout"}
+                  "unlit", "painted", "matcap", "skin", "shadow_lights", "over", "timeout"}
 LIT_SHADE_KEYS = {"band", "gain", "ambient"}
 EXTRA_KEYS = {"from", "to"}
 RIM_KEYS = {"left", "right", "edge", "gain", "amount", "materials", "side", "down", "blend"}
 PAINTED_KEYS = {"shade", "band", "shadow_only"}
 SKIN_KEYS = {"light", "depth", "red", "sheen", "edge"}
 SHADOW_LIGHT_KEYS = {"from", "receivers", "blockers", "angle_deg", "resolution_m", "filter_px"}
+OVER_KEYS = {"alpha", "distance_m", "attribute", "bone", "turn_deg"}
 
 
 def _pair(value, key, increasing=True):
@@ -351,6 +352,25 @@ def _painted_settings(parameters):
     return out
 
 
+def _over_settings(parameters):
+    """髪の上へ透かす写し（over）の設定。書いたものだけを返す。"""
+    out = {}
+    for name, spec, where in _entries(parameters, "over", OVER_KEYS, {"alpha"}, "{メッシュの名前: {alpha, distance_m, attribute, bone, turn_deg}}"):
+        entry = out[name] = {"alpha": _unit(spec, "alpha", f"{where}.alpha")}
+        if "distance_m" in spec:
+            entry["distance_m"] = float(number(spec, "distance_m", minimum=0, exclusive=True))
+        for key, what in (("attribute", "頂点の属性"), ("bone", "骨")):
+            if key in spec:
+                if not isinstance(spec[key], str) or not spec[key]:
+                    raise ToolError(f"{where}.{key} は{what}の名前にしてください: {spec[key]!r}")
+                entry[key] = spec[key]
+        if "turn_deg" in spec:
+            entry["turn_deg"] = _pair(spec["turn_deg"], f"{where}.turn_deg")
+            if entry["turn_deg"][0] < 0 or entry["turn_deg"][1] > 180:
+                raise ToolError(f"{where}.turn_deg は 0〜180 度にしてください: {spec['turn_deg']!r}")
+    return out
+
+
 def _lit_settings(parameters):
     """look.lit の設定を確かめる。省いたものは書かない（Blender の側の既定で埋める）。"""
     out: dict = {"meshes": _names(parameters.get("meshes"), "meshes")}
@@ -413,6 +433,8 @@ def _lit_settings(parameters):
             if name in chosen and key in ("painted", "matcap", "skin"):
                 raise ToolError(f"材質 {name} を {chosen[name]} と {key} の両方に入れています（塗り方が別なので、どちらか 1 つにしてください）")
             chosen[name] = key
+    if "over" in parameters:
+        out["over"] = _over_settings(parameters)
     return out
 
 
@@ -428,7 +450,8 @@ def _lit_settings(parameters):
                   "から読む。unlit の材質は、光を受けずに絵の色 × 倍率の決まった明るさで出す（縁の光も足さない）。painted の材質は、"
                   "陰影まで描いた絵をそのまま見せ、影の所だけを影の色で暗くする（光の色は乗らない。shadow_only なら落ちてくる影だけ）。"
                   "matcap の材質は、絵をカメラから見た面の向きで引く。skin の材質は、肌の柔らかい陰（ゆるく回り込む陰・境の赤み・照り）で"
-                  "見せる。shadow_lights で、その影のための光を部品の組ごとに置く。"
+                  "見せる。shadow_lights で、その影のための光を部品の組ごとに置く。over のメッシュ（眉など）は、前髪の上へ薄く透かした"
+                  "写しも作る。"
                   "Blender は外部の実行ファイルなので再利用しない（毎回実行）")
 def lit_look(inputs, parameters, outputs, context):
     from ..blender_adapter import launcher
@@ -465,4 +488,6 @@ def lit_look(inputs, parameters, outputs, context):
     if any("look" in m for m in materials):
         observation["looks"] = {kind: sum(1 for m in materials if m.get("look") == kind) for kind in ("painted", "matcap", "skin")}
         observation["other_lights"] = report.get("other_lights")
+    if report.get("over"):
+        observation["over"] = len(report["over"])
     return StepResult(observations=[observation])

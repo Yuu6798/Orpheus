@@ -127,6 +127,7 @@ SHADOW_LIGHT = obj(
     },
     ("from", "receivers"),
 )
+OVER = obj({"alpha": UNIT, "distance_m": POSITIVE, "attribute": NAME, "bone": NAME, "turn_deg": array({**NONNEGATIVE, "maximum": 180}, 2)}, ("alpha",))
 LIT = obj(
     {
         **BLENDER,
@@ -145,6 +146,7 @@ LIT = obj(
         "matcap": NAMES,
         "skin": _mapping(SKIN, 1),
         "shadow_lights": _mapping(SHADOW_LIGHT, 1),
+        "over": _mapping(OVER, 1),
     }
 )
 
