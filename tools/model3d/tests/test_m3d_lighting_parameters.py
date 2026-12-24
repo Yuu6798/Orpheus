@@ -10,10 +10,17 @@ from model3d.ops import show_ops as show
 BAND = {"at": 0.2, "soft": 0.05, "weight": 1}
 RIM = {"left": [0.3, 0.7, 1.2], "right": [1, 0, 1], "edge": [0.3, 0.8]}
 LINK = {"lights": ["key"], "receivers": "character", "blockers": ["wall"]}
+SUN = {"from": [-14, 40], "receivers": ["body"], "blockers": ["hair"], "angle_deg": 5}
+DRAWN = {
+    "painted": {"cloth": {"shade": [0.5, 0.4, 0.6], "band": [0.2, 0.4], "shadow_only": "key"}},
+    "skin": {"face": {"light": "key", "depth": 0.8}},
+    "matcap": ["gold"],
+    "shadow_lights": {"key": SUN},
+}
 FACE = {"objects": ["head"], "values": {"smile": [[0, 0], [1, 1]]}, "clock": "frame", "frame0": 0}
 VALID = {
     "look.toon": {"toon": {"light": [1, 0, 1], "bands": [BAND]}, "outline": {"width_mm": 0.05, "widths": {"hair": 1}, "colors": {"hair": [0, 0, 2]}, "width_attribute": "w"}},
-    "look.lit": {"meshes": ["head"], "rim": RIM, "extra": {"to": [1, 0]}},
+    "look.lit": {"meshes": ["head"], "rim": RIM, "extra": {"to": [1, 0]}, **DRAWN},
     "render.show": {
         "lights": {"key": {"color": "color"}},
         "shadow": {"overflow": "fail", "pool_size": 128},
@@ -39,6 +46,12 @@ BAD = {
         {"rim": {**RIM, "blend": 2}},
         {"color_attribute": {}},
         {"soft": ["a", "a"]},
+        {"painted": {"cloth": {}}},
+        {"painted": {"cloth": {"shade": [1, 1, 2]}}},
+        {"skin": {"face": {"light": "key", "sheen": -1}}},
+        {"matcap": []},
+        {"shadow_lights": {"key": {**SUN, "receivers": []}}},
+        {"shadow_lights": {"key": {**SUN, "resolution_m": 0}}},
     ],
     "render.show": [
         {"cuts": [1]},
@@ -62,6 +75,9 @@ def test_lighting_parameters(tmp_path):
         (schema.OUTLINE, look.OUTLINE_KEYS),
         (schema.SHADE, look.LIT_SHADE_KEYS),
         (schema.RIM, look.RIM_KEYS),
+        (schema.PAINTED, look.PAINTED_KEYS),
+        (schema.SKIN, look.SKIN_KEYS),
+        (schema.SHADOW_LIGHT, look.SHADOW_LIGHT_KEYS),
         (schema.BLUR, show.BLUR_KEYS),
         (schema.LIGHT, show.LIGHT_KEYS),
         (schema.SHADOW, show.SHADOW_KEYS),
