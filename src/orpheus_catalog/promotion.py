@@ -66,7 +66,7 @@ def _place_missing(place: Any) -> bool:
 
 @lru_cache(maxsize=1)
 def _tests() -> str:
-    folders = ("tests", "tools/model3d/tests", "tools/terpsichore/tests")
+    folders = ("tests", "tools/model3d/tests", "tools/terpsichore/tests", "tools/daedalus/tests")
     return "\n".join(path.read_text(encoding="utf-8") for folder in folders for path in sorted((resources.ROOT / folder).glob("test_*.py")))
 
 

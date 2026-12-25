@@ -1,0 +1,66 @@
+"""CLI with a single machine-readable result and nonzero status on failure."""
+
+import argparse
+import sys
+from pathlib import Path
+
+
+def parser():
+    cli = argparse.ArgumentParser(prog="daedalus", description="設定画の画素から決定論的にキャラクターを構築する")
+    if __package__:  # The Orpheus catalog also inspects this file in isolation.
+        from . import __version__
+
+        cli.add_argument("--version", action="version", version=__version__)
+    cmds = cli.add_subparsers(dest="command", required=True)
+
+    def command(name, args, help_text, aliases=()):
+        sub = cmds.add_parser(name, help=help_text, aliases=aliases)
+        for arg in args.split():
+            sub.add_argument(arg, type=Path, metavar="DIR" if arg == "target" else arg.upper())
+        return sub
+
+    command("demo", "target", "合成人形を作る").add_argument(
+        "--detailed", action="store_true", help="高精細塗膜・顔の局所造形・自由毛束を含む実演"
+    )
+    command("build", "spec target", "信頼できる設計書から作る（指定された組立コードを実行）")
+    m = command("measure", "take target", "設定画と重ね、直す位置を出す")
+    m.add_argument("--model3d", type=Path, help="紙・色差・横顔の目印を読む model3d 実行ファイル")
+    v = command("verify", "take", "設計コードを実行せずに出力または凍結先を検査")
+    v.add_argument("--spec", type=Path, help="元の設計書と入力ファイルも照合")
+    rep = command("replay", "spec ref target", "新しく組み立てて全ファイルを照合")
+    rep.add_argument("--model3d", type=Path, help="check.rebuild で配列と画素も照合する model3d 実行ファイル")
+    command("recipe", "spec out", "model3d の external.run 用の工程表を作る")
+    command("freeze", "spec ref target", "再生成して一致した設計書と環境を保存")
+    scene = command("blender", "take target", "GLB を Blender で開き直し、EEVEE と比較", aliases=["render"])
+    scene.add_argument("--executable", "--blender", type=Path, required=True, help="Blender の実行ファイル")
+    scene.add_argument("--views", default="front", help="正面に追加するカメラ。カンマ区切り、または all")
+    scene.add_argument("--frame", type=int, help="動きの比較コマ（0始まり）。省略時は基本姿勢")
+    scene.add_argument("--model3d", type=Path, help="look.toon と look.lit を適用する model3d 実行ファイル")
+    scene.add_argument(
+        "--look", choices=["npr", "gltf"], default="npr", help="標準は model3d の NPR。素の GLB 確認は gltf"
+    )
+    scene.add_argument("--viewer-image", type=Path, help="ビューアーで同じ姿勢の正面を保存した透過 PNG")
+    return cli
+
+
+def main(argv=None):
+    opts = vars(parser().parse_args(argv))
+    from .build import build
+    from .contract import canonical
+    from .demo import demo
+    from .exporters.blender import blender
+    from .exporters.model3d import recipe
+    from .measure import measure
+    from .verify import freeze, replay, verify
+
+    commands = {fn.__name__: fn for fn in (demo, build, measure, recipe, verify, replay, freeze, blender)}
+    commands["render"] = blender
+    command = opts.pop("command")
+    try:
+        result = commands[command](**opts)
+        ok = result.get("technical_pass", True)
+        print(canonical(dict(ok=ok, command=command, **result)))
+        return 0 if ok else 1
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, IndexError) as exc:
+        print(canonical(dict(ok=False, command=command, error=str(exc), accepted=False)), file=sys.stderr)
+        return 2

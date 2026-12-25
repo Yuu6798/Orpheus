@@ -1,0 +1,75 @@
+# Daedalus で設定画から動く 3D キャラクターを作る
+
+`workflow.daedalus` は実験段階です。縮尺を決めた設定画と断面表を基準に、顔と髪、服、塗りと線、骨と揺れを組み立てます。出力した単一の HTML で、設定画と同じ枠に戻してから直す場所を決めます。
+
+## まず合成人形を動かす
+
+Orpheus のルートで、Python 3.13 と uv を使います。出力先は毎回、新しい名前か空のディレクトリを指定します。
+
+```sh
+uv sync --locked --project tools/daedalus
+uv run --no-sync --project tools/daedalus daedalus demo projects/doll --detailed
+uv run --no-sync --project tools/daedalus daedalus verify projects/doll/take --spec projects/doll/spec.json
+uv run --no-sync --project tools/daedalus daedalus replay projects/doll/spec.json projects/doll/take projects/doll/replayed
+```
+
+1. `projects/doll/take/viewer.html` を WebGL2 対応のブラウザーで開きます。通信は要りません。正面・横顔・斜めから、目の位置と前髪の隙間、肩や袖の重なりを見ます。
+2. 設定画の濃さを上げると正射影の基本姿勢に戻ります。色、影、線幅、法線、ウェイト、形の順に表示を切り替えます。再生中の肩ではヤコビアン法線の有無も比べます。
+3. `*_over.png` と `notes.json` の上位の行を開きます。断面や毛束を 1 か所直し、`build projects/doll/spec.json projects/doll/v2` で新しい版を作ります。前の版と同じ角度で見比べてください。
+
+`demo` は合成設定画、マスク、塗膜と設計書も作ります。ファイルの指定方法、組立例とコマンド一覧は [単体版の手引き](../tools/daedalus/README.md) にあります。
+
+## 手元の設定画を使う
+
+元の画像の縮尺、中心、床を先に決めます。読み方は [作り方の部品（craft）の「読み方」](daedalus-craft.md#読み方) にあります。行ごとの幅と前後を測った JSON は断面の入力に、部品ごとの面を持つ NPZ は形の入力にできます（書き方は [単体版の手引き](../tools/daedalus/README.md#座標と断面)）。設定画と層マスクを塗りに転用せず、顔の陰影やレースには作者が用意した仕上げ用 PNG を `materials` の `texture` に指定します。元の解像度で貼り、透かす穴は `alpha_cutoff` で指定します。
+
+- 頭は断面の上に `sculpt` で眼窩、頬、鼻筋、顎の変化を足します。目や眉にも同じ面を指定します。
+- 頭頂は `scalp` または `dome`、前髪や外ハネは独立した `strand` を使えます。閉じた断面の幅・厚さ・ねじりと曲線を別々に変えられます。
+- 設定画と外形が合っても人形に見えるときは、髪の束・目・布・飾りを [作り方の部品（craft）](daedalus-craft.md) で描き込みます。作る順番、設定画の読み方、見えた物からの直し方をまとめています。全関数の引数・座標規約・推奨初期値は 1 ページの [API 早見表](daedalus-api.md) に集約しています。
+- 笑顔や怒り、まばたき、母音の口は、立ち姿ができてから [表情を付ける](daedalus-craft.md#表情を付ける) の順で足します。動く例は `tools/daedalus/examples/face_spec.json` です。
+- 重ねる服は同じ高さの骨対応を使い、`rig.layer_checks` に検査する頂点の対応を指定します。裾と脚のように頂点が対応しない部品は [面の組を指定](../tools/daedalus/README.md#裾と脚のように頂点が対応しない面) し、`measure TAKE DIR --model3d 実行ファイル` で検査します。`surfaces.json` に `check.penetration` の結果がコマごとに残ります。
+- 不透明な紙や横顔の特徴点は `measure TAKE DIR --model3d 実行ファイル` で既存の `check.sheet_match` と `check.face_profile` に渡します。方向ごとの結果と失敗理由を別々に残します。
+
+実素材、設計書、組立コードと出力は Git 管理外の `projects/` に置きます。`take/source` と凍結した一式には入力のコピーが、HTML には比較画像・塗膜・モデルが入ります。これらの共有範囲を先に決めてください。`build.py` は通常の Python として実行されるので、内容を確認できるものだけを指定します。
+
+## 造形、振付、撮影の分担
+
+Daedalus は形・塗り・リグ・揺れと確認用ポーズを担当します。[Terpsichore](terpsichore.md) に `bind.npz` を渡し、生成された `target.npz` を元の設計書の `motion` に戻すと、その骨格で再生できます。`motion.npz` と `motion.bvh` も読めます。歩行・ダンスの生成とリグ移植は Terpsichore で行います。
+
+[model3d](model3d.md) の環境は別に用意します。すでに他の extra も使っている環境では、その指定を残してください。
+
+```sh
+uv sync --locked --extra model3d
+uv run --no-sync --project tools/daedalus daedalus recipe projects/doll/spec.json projects/doll/recipe.json
+uv run --no-sync model3d run projects/doll/recipe.json
+```
+
+`external.run` が独立した Python で組み立てます。結果は run の `character/model.glb`、`character/take`、`RunRecord` に残ります。VRM の利用条件を設計書に明記した場合は `check.vrm` も通ります。入力・環境・コードが変わったら新しい工程表を作ります。
+
+## Blender の試写
+
+```sh
+uv run --no-sync --project tools/daedalus daedalus blender projects/doll/take projects/doll/light --executable "/path/to/blender" --views all
+```
+
+Blender は指定した実行ファイルを別プロセスで起動します。標準では `look.json` を model3d の `look.toon` と `look.lit` に渡します。部位別の線幅と色、肌の影、顔に影を落とす部品、髪のハイライトを設計書から調整できます。別に導入した model3d には `--model3d` で実行ファイルを指定します。
+
+- `model.blend` を開き直した構造と骨の差は `structure.json`、EEVEE の試写は `eevee*.png` です。
+- `comparison.html` で「EEVEE と比較」を開くと、その端末の WebGL2 で描いた結果と EEVEE の絵、輪郭の差が並びます。
+- `--frame 40` を加えると、ビューアー表示の 41 コマ目を同じ姿勢で比べられます。動作中、顔と横顔の枠は頭の移動に追従します。斜めの顔にも使う場合は対象の枠に `"follow_head": true` を指定します。設定画との比較は常に基本姿勢の固定枠です。
+- `comparison*.png` と `blender.json` は既定で CPU の確認画像との比較です。ビューアーで基本姿勢の正面を PNG 保存し、`--viewer-image` に指定すると、その正面を基準にできます。
+
+## 確かめたこと
+
+合成素材でメッシュ、リグ、塗膜、確認画像、HTML、GLB・VRM を含む take を別ディレクトリに再構築し、ファイルをバイト単位で比較しました。配布用 wheel から作った合成人形の設計とコードを凍結し、場所と仮想環境を変えて再生成しました。Python と JavaScript の揺れの比較は 30 fps と 60000/1001 fps の合成例で各 245 コマ、許容差は 0.00002 mm 未満です。
+
+別プロセスの連携は `tools/daedalus/tests/interop.py` で、合成 4 拍を 120 コマで再生し、model3d の受け渡し、再生成照合、Blender 5.2.4 の読み戻しと EEVEE の描画まで確認しました。ローカルの複数の設計でも同じ構成が使えた帯と縁取りだけを共通部品にしました。実素材はテストや配布物に含みません。
+
+2026-12-24 に、作り方の部品（craft）と表情を入れる前の実装（Windows・Blender 5.2.4 LTS・`model3d run`）で、リポジトリ外の異なる体格・髪型・衣装の実キャラクター 3 体（4 ケース）について `build`・`verify`・`measure`・`replay`・`freeze`・`blender`（および `render` エイリアス）・`recipe` → `model3d run` を一貫実行し照合しました（元フォルダーは非改変）。今の実装で同じことを通した記録は、まだありません。craft と表情で確かめた範囲は [作り方の部品の手引き](daedalus-craft.md#確かめたこととまだ無い物) にあります。
+
+- **実キャラ 1（体格 1・ロング髪・ドレスと帯・73 パーツ・827,364 三角形・68 ボーン）**: `measure` 正面 overlap 0.9321（平均 2.89 px）・左 0.9303・背面 0.9171、`replay`・`freeze` とも `identical: true`、Blender EEVEE 試写 `silhouette_iou` 0.9780（`rgb_mae` 7.07、`max_vertex_mm` 0.000061 mm）、`recipe` → `model3d run` 成功かつ GLB バイト完全一致。
+- **実キャラ 2（体格 2・短髪・コートとマフラー・33 パーツ・71,710 三角形・68 ボーン）**: `measure` 正面 overlap 0.9555（平均 2.46 px）・左 0.9672・背面 0.9553、`replay`・`freeze` とも `identical: true`、Blender EEVEE 試写 `silhouette_iou` 0.9814（`rgb_mae` 2.70、`max_vertex_mm` 0.000060 mm）、`recipe` → `model3d run` 成功かつ GLB バイト完全一致。キャラ 1・2 共通で帯部品を `daedalus.parts.waistband` へ統合する制作時修正を実施。
+- **実キャラ 3・振付 120 コマ・修正前後 A/B 案（体格 3・ロング銀髪・和装着物とペプラム・172 パーツ・270,460 三角形・76 ボーン）**: 基本姿勢＋120 コマ振付（121 姿勢で脚・スカートの交差 0 件・判定不能 0 件）と横顔起伏の修正（B 案で鼻周り `face_forward` が −52.1 → −16.3、`subnasal` が −88.5 → −27.1 に改善。下唇の自動検出点は顎寄りのため目視判断に残す）を比較。両案とも `verify`（88 ファイル）・`replay`・`freeze` が `identical: true`、`blender`（A 案）および `render`（B 案）の frame 40 playback EEVEE 試写で `silhouette_iou` 0.9894（`max_pose_mm` 0.000375 mm・4 コマ抽出）、`recipe` → `model3d run`（`vrm_check` 含む）成功かつ GLB バイト完全一致を確認。
+- **実測した限界**: Windows では 260 文字パス上限（`MAX_PATH`）に近い深い出力先で `model3d run` 内の二重一時展開（`.daedalus-*/take/.daedalus-*/take/source/...`）がファイル作成に失敗することがあるため、短い出力パスを使う必要があります。
+
+同じ入力と実行環境でのバイト一致は take が対象です。GPU、ブラウザー、Blender による試写と外部の実行記録は別に比較します。重ね着は指定した対応点での順序、接地は足と床の距離を検査します。任意の面同士の交差や衣装の自然さは目視で確認します。数値は崩れを探す手掛かりです。すべての検査を通っても `accepted` は常に `false` で、作品の採否は人が決めます。

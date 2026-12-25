@@ -215,6 +215,87 @@
    "readers": []
   },
   {
+   "name": "daedalus-faces",
+   "role": "data",
+   "summary": "表情の名前と、目・眉・口・瞳・涙の割り当て、まばたきと移り変わりの表",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/daedalus/src/daedalus/craft/moods.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "daedalus-freeze",
+   "role": "record",
+   "summary": "同一に再生成できた設計一式と環境の記録",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/daedalus/src/daedalus/verify.py"
+   ],
+   "readers": [
+    "tools/daedalus/src/daedalus/verify.py"
+   ]
+  },
+  {
+   "name": "daedalus-manifest",
+   "role": "record",
+   "summary": "立体モデルの入力、組立コード、環境と出力の指紋",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/daedalus/src/daedalus/build.py"
+   ],
+   "readers": [
+    "tools/daedalus/src/daedalus/verify.py"
+   ]
+  },
+  {
+   "name": "daedalus-notes",
+   "role": "report",
+   "summary": "設定画との輪郭・横顔のずれと修正位置",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/daedalus/src/daedalus/measure.py"
+   ],
+   "readers": []
+  },
+  {
+   "name": "daedalus-spec",
+   "role": "input",
+   "summary": "設定画の画素に基づく造形、塗膜と骨格の設計書",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [
+    "tools/daedalus/src/daedalus/demo.py"
+   ],
+   "readers": [
+    "tools/daedalus/src/daedalus/contract.py"
+   ]
+  },
+  {
    "name": "dance-analysis",
    "role": "report",
    "summary": "踊り手の動画を測った位置・大きさ",
@@ -2830,6 +2911,7 @@
     "0.1": "tools/model3d/src/model3d/schemas/mesh.schema.json"
    },
    "writers": [
+    "tools/daedalus/src/daedalus/exporters/model3d.py",
     "tools/model3d/src/model3d/mesh.py"
    ],
    "readers": [
@@ -3222,6 +3304,7 @@
     "0.1": "tools/model3d/src/model3d/schemas/recipe.schema.json"
    },
    "writers": [
+    "tools/daedalus/src/daedalus/exporters/model3d.py",
     "tools/model3d/src/model3d/dance_recipe.py",
     "tools/model3d/src/model3d/demo.py",
     "tools/terpsichore/src/terpsichore/jobs.py"
@@ -5244,6 +5327,7 @@
    "key": "schema_version",
    "schemas": {},
    "writers": [
+    "tools/daedalus/src/daedalus/exporters/terpsichore.py",
     "tools/terpsichore/src/terpsichore/rig.py"
    ],
    "readers": [

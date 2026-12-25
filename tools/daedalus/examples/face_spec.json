@@ -1,0 +1,33 @@
+{
+  "schema_version": "daedalus-spec/0.1",
+  "coords": {"px_to_m": 0.0045, "floor_row": 346},
+  "recipe": "face_build.py",
+  "sections": {
+    "ball": [[10, 4, 5, -5], [25, 32, 30, -31], [52, 38, 37, -31], [80, 28, 28, -12], [92, 5, 16, 6]],
+    "face": {
+      "base": "ball",
+      "sculpt": {
+        "jaw": [74, 92, 0.12],
+        "bumps": [{"at": [0, 65.5], "radii": [2.6, 3], "offset_px": 1.6}]
+      }
+    }
+  },
+  "materials": {
+    "china": {"kind": "skin", "group": "face", "picture": "face", "width_mm": 1.1, "ink": "#7a3b30"},
+    "eye": {"group": "face", "picture": "eye", "unlit": true, "width_mm": 0},
+    "mouth": {"group": "face", "picture": "mouth", "unlit": true, "width_mm": 0},
+    "lash": {"group": "face", "color": "#33202c", "unlit": true, "width_mm": 0},
+    "brow": {"kind": "over", "group": "face", "color": "#3f4c66", "width_mm": 0},
+    "hair": {"group": "hair", "color": "#5a6b8c", "width_mm": 1.1, "ink": "#28324a"}
+  },
+  "rig": {
+    "bindings": {
+      "head": "Head", "eye.*": "Head", "lash.*": "Head", "cover.*": "Head", "pouch.*": "Head", "fold.*": "Head",
+      "lid.*": "Head", "spike*": "Head", "brow.*": "Head", "mouth.*": "Head", "hair": "Head"
+    }
+  },
+  "views": {
+    "portrait": {"size": [520, 520], "origin": [260, 14], "scale": 5},
+    "oblique": {"size": [520, 520], "origin": [260, 14], "scale": 5}
+  }
+}

@@ -28,7 +28,7 @@ Pillow 13.0.0 の [CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp
 対象は ImageMath の整数除算と剰余です。本体と付属ツールで対象 API の参照が見つからなかったため、
 **2027-01-05 00:00 UTC 未満**に限ってこの版のこの1件だけを警告として記録します。
 
-- 本体と Terpsichore の両方の lock で `pip-audit --strict` を実行し、JSON と警告を CI ログに残します。
+- 本体、Terpsichore、Daedalus の各 lock で `pip-audit --strict` を実行し、JSON と警告を CI ログに残します。
   結果の欠落、別の指摘、修正版の記載、照会エラー、期限到達のどれかで CI は失敗します。
 - `.github/check-dependency-audit.py` は Git 管理下の Python、ノートブック、シェルスクリプトで
   `ImageMath` と `_imagingmath` の参照を検査します。検査自身とそのテストだけを除きます。
@@ -47,12 +47,12 @@ CI の失敗です。Dependabot の更新 PR も届きます。
 
 **修正版が出たとき**（期限の前でも後でも）:
 
-1. `pyproject.toml`・`tools/model3d/pyproject.toml`・`tools/terpsichore/pyproject.toml` の `Pillow==` を同じ版にします（揃いはテストが見ます）。
-2. `uv lock` と `uv lock --project tools/terpsichore` で両方の lock を更新します。公開から 7 日未満なら `exclude-newer` で選べないので、
-   両方の `[tool.uv]` に一時的に `exclude-newer-package = { pillow = false }` を足します（下の節）。
+1. 本体、`tools/model3d`、`tools/terpsichore`、`tools/daedalus` の各 `pyproject.toml` で `Pillow==` を同じ版にします。揃いはテストが見ます。
+2. `uv lock`、`uv lock --project tools/terpsichore`、`uv lock --project tools/daedalus` で 3 つの lock を更新します。
+   公開から 7 日未満なら、各 lock を管理する `[tool.uv]` に一時的に `exclude-newer-package = { pillow = false }` を足します（下の節）。
 3. 変更を同期した環境で全テストと描画の smoke を通します。Pillow は文字と画像の書き出しに使うので、出力の比較
    （`tests/test_output_golden.py`・`tools/check_golden.py`）に差が出たら、差の理由を PR に書きます。
-4. 両方の lock で監査の指摘が 0 件になったら、`.github/check-dependency-audit.py` と専用テストを消し、CI を素の `pip-audit` に戻します。
+4. 3 つの lock で監査の指摘が 0 件になったら、`.github/check-dependency-audit.py` と専用テストを消し、CI を素の `pip-audit` に戻します。
 
 **修正版が無いまま期限が来たとき**：監査のジョブは失敗し続けます。自動では延びません。担当者は次を確かめ直してから、所有者に選んでもらいます。
 
@@ -63,9 +63,9 @@ CI の失敗です。Dependabot の更新 PR も届きます。
 
 ## 新しい版を待つ日数（`exclude-newer`）
 
-本体と Terpsichore の `[tool.uv]` に `exclude-newer = "7 days"` を置いています。`uv lock` で依存を更新するとき、公開から 7 日未満の版を
+本体、Terpsichore、Daedalus の `[tool.uv]` に `exclude-newer = "7 days"` を置いています。`uv lock` で依存を更新するとき、公開から 7 日未満の版を
 （直接依存も推移依存も）選びません。乗っ取られた版は数日で見つかって取り下げられることが多いためです。lock に入っている版と、
-`uv sync --locked` の動きは変わりません（2026-12-23 に両方の lock で確認。増えたのは `[options]` の記録だけ）。
+`uv sync --locked` の動きは変わりません。2026-12-23 に本体と Terpsichore の既存の lock で確認した際、増えたのは `[options]` の記録だけです。
 
 急ぐ修正だけは、そのパッケージに限って `exclude-newer-package = { パッケージ名 = false }` を足し、7 日たったら消します。
 Dependabot も通常の更新は 7 日待ちます（`cooldown`）。セキュリティ更新は待たずに PR を作りますが、上の設定で lock の更新が止まることがあるので、

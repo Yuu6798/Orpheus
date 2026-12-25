@@ -1,0 +1,270 @@
+"""Build from a declarative spec and an optional trusted local assembly recipe."""
+
+import sys
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from types import ModuleType
+from typing import Any
+
+import numpy as np
+
+from .contract import MANIFEST, Design, destination, digest, engine, environment, hashes, read, write
+from .coords import Coords
+from .exporters.glb import export
+from .exporters.model3d import surface_plan
+from .exporters.terpsichore import export_bind
+from .geometry.face_plate import plate
+from .geometry.hair import Dome, Guide, Lock, Strand, locks, strands
+from .geometry.head import Sculpt, front_uv
+from .geometry.loft import loft
+from .geometry.mesh import PartMesh, combine, from_kit, save_obj
+from .geometry.sdf import solid
+from .layers import Layer
+from .look.npr import lighting
+from .look.outline import rim_tube
+from .look.paint import atlas, painted
+from .measure import review
+from .parts import waistband
+from .physics.pose import contacts, playback
+from .physics.swing import apply
+from .render import render
+from .rig.bind import bind, layer_report
+from .rig.skeleton import humanoid
+from .tables import Sections, measured_rows
+from .viewer.builder import write_viewer
+
+
+@dataclass
+class Assembly:
+    design: Design
+    coords: Coords
+    kits: dict = field(default_factory=dict)
+    layers: set = field(default_factory=set)
+    pictures: dict = field(default_factory=dict)
+    cast: Any = None
+    _digests: dict = field(default_factory=dict)
+
+    @property
+    def spec(self):
+        return self.design.data
+
+    @property
+    def skeleton(self):
+        """The bones of this spec, for recipes that give shares to single vertices."""
+        return humanoid(self.coords, self.spec.get("rig", {}))
+
+    def picture(self, name, pixels):
+        """Keep a picture painted by the recipe. Materials name it: {"picture": "hair", "group": "hair"}."""
+        if name in self.pictures:
+            raise ValueError(f"picture {name!r} was painted twice")
+        self.pictures[name] = painted(pixels)  # a copy: the recipe may go on painting on its own
+        return name
+
+    def expressions(self, cast):
+        """Keep the table of faces, a `craft.moods.Cast`. The parts carry the shapes that it names."""
+        if self.cast is not None:
+            raise ValueError("a character has one table of expressions")
+        self.cast = cast
+
+    def section(self, name, trail=()):
+        if name in trail:
+            raise ValueError("cycle in section references")
+        rows = self.spec["sections"][name]
+        if isinstance(rows, str):
+            return Sections.csv(self.design.file(rows))
+        if isinstance(rows, dict):
+            if "base" in rows:
+                return Sculpt(self.section(rows["base"], (*trail, name)), **rows["sculpt"])
+            return measured_rows(
+                read(self.design.file(rows["reading"])), rows["start"], rows["end"], rows.get("span", 0)
+            )
+        return Sections(rows)
+
+    def make(self, desc):
+        """The part of a description, or a list if rims, trims or locks belong to it."""
+        made = self._make(desc)
+        for part in made if isinstance(made, list) else []:
+            part.owner = desc["id"]
+        return made
+
+    def _make(self, desc):
+        name, kind = desc["id"], desc["type"]
+        args = desc.get("options", {})
+        if kind == "loft":
+            part = loft(name, self.coords, self.section(desc["section"]), **args)
+            if rim := desc.get("rim"):
+                part.material = desc["material"]
+                sides, end = args.get("sides", 32), rim.get("end", "bottom")
+                if end not in ("top", "bottom"):
+                    raise ValueError("a rim runs along the top or the bottom")
+                base = (args.get("rows", 24) - 1) * (sides + 1) if end == "bottom" else 0
+                ring = part.vertices[base : base + sides]
+                return [
+                    part,
+                    rim_tube(name + ".rim", ring, rim["radius_px"] * self.coords.px_to_m, rim["material"]),
+                ]
+        elif kind == "waistband":
+            return waistband(name, self.coords, self.section(desc["section"]), material=desc["material"], **args)
+        elif kind == "solid":
+            part = solid(name, self.coords, self.section, **args)
+        elif kind == "plate":
+            path = self.design.file(desc["layer"])
+            self.layers.add(path)
+            layer = Layer.load(path)
+            part = plate(name, self.coords, self.section(desc["section"]), layer, **args)
+        elif kind == "hair":
+            guide = Guide(self.coords, self.section(desc["section"]), desc["hem"])
+            shell = guide.shell(name, **args)
+            shell.material = desc["material"]
+            bundle = locks(guide, name, [Lock(**d) for d in desc.get("locks", [])], **desc.get("sampling", {}))
+            for strand in bundle:
+                strand.material = desc.get("lock_material", shell.material)
+            return [shell, *bundle]
+        elif kind == "scalp":
+            guide = Guide.scalp(
+                self.coords, self.section(desc["section"]), desc["hem"], clearance_px=desc.get("clearance_px", 1.5)
+            )
+            part = guide.shell(name, **{"uv_layout": "shared", "line": 0, **args})
+        elif kind == "dome":
+            part = Dome(self.coords, **desc["dome"]).shell(name, **args)
+        elif kind in ("strand", "strands"):
+            crown = Dome(self.coords, **desc["dome"]) if "dome" in desc else None
+            if kind == "strand":
+                part = Strand(**desc["curve"]).mesh(name, self.coords, guide=crown, **args)
+            else:
+                result = strands(name, self.coords, [Strand(**d) for d in desc["curves"]], guide=crown, **args)
+                for p in result:
+                    p.material = desc["material"]
+                return result
+        elif kind == "kit":
+            part = from_kit(self.design.file(desc["file"]), name, desc["source"], self.kits, **args)
+        else:
+            raise ValueError(f"unknown part type {kind}")
+        if "front_uv" in desc:
+            part = front_uv(part, self.coords, **desc["front_uv"])
+        part.material = desc["material"]
+        return part
+
+    def parts(self):
+        if "recipe" not in self.spec:
+            return self._parts(self.spec.get("parts", []))
+        path = self.design.recipe
+        module = ModuleType("daedalus_recipe")
+        module.__file__ = str(path)
+        sys.modules[module.__name__] = module  # a dataclass looks its module up
+        try:
+            exec(compile(path.read_bytes(), str(path), "exec"), module.__dict__)
+            assemble = getattr(module, "assemble", None)
+            if not callable(assemble):
+                raise ValueError("recipe must provide assemble(ctx)")
+            return self._parts(assemble(self))
+        finally:
+            sys.modules.pop(module.__name__, None)
+
+    def _parts(self, items):
+        if not isinstance(items, Iterable) or isinstance(items, (str, bytes, dict)):
+            raise ValueError("expected an iterable of part descriptions or PartMesh objects")
+        parts = []
+        for item in items:
+            made = item if isinstance(item, (PartMesh, list)) else self.make(item)
+            parts.extend(made if isinstance(made, list) else [made])
+        return parts
+
+    def finish(self, key):
+        def identity(path):
+            if path not in self._digests:
+                self._digests[path] = digest(path)
+            return self._digests[path]
+
+        path = self.design.file(key)
+        blueprints = self.layers | {
+            self.design.file(frame[ref])
+            for frame in self.spec.get("views", {}).values()
+            for ref in ("sheet", "mask")
+            if ref in frame
+        }
+        if path in blueprints or any(identity(path) == identity(other) for other in blueprints):
+            raise ValueError("a sheet or layer is a blueprint, provide a separate finished texture")
+        return path
+
+
+def construct(design, folder):
+    spec = design.data
+    coords = Coords(**spec["coords"])
+    assembly = Assembly(design, coords)
+    parts = assembly.parts()
+    paint = atlas(spec["materials"], resolve=assembly.finish, pictures=assembly.pictures, **spec.get("atlas", {}))
+    paint.save(folder / "paint.png")
+    write(folder / "materials.json", paint.materials)
+    write(folder / "look.json", lighting(parts, paint.materials, spec))
+    mesh = combine(parts, paint)
+    if assembly.cast is not None:
+        assembly.cast.save(folder, mesh, paint)
+    elif "move_names" in mesh:
+        raise ValueError("parts carry moves, but the recipe gave no table: ctx.expressions(cast)")
+    config = spec.get("rig", {})
+    skeleton = humanoid(coords, config)
+    bind(mesh, parts, coords, skeleton, config)
+    soles = export_bind(folder, skeleton, mesh)
+    base, fps, source = playback(skeleton, design)
+    checks = config.get("surface_checks", [])
+    if not isinstance(checks, list):
+        raise ValueError("rig.surface_checks must be a list")
+    for check in checks:
+        surface_plan(check, mesh["part_names"], len(base))
+    write(folder / "playback.json", dict(source=source, fps=fps, frames=len(base), soles=soles, accepted=False))
+    transforms, drivers, points = apply(skeleton, base, fps, coords, config)
+    write(folder / "contact.json", dict(accepted=False, feet=contacts(skeleton, mesh, transforms)))
+    if drivers:
+        write(folder / "swing.json", drivers)
+        np.savez(folder / "swing.npz", **{f"chain_{i}": p for i, p in enumerate(points)})
+    layers = layer_report(mesh, config.get("layer_checks", []), transforms)
+    write(folder / "layers.json", layers)
+    write(folder / "skeleton.json", skeleton.record())
+    np.savez(folder / "poses.npz", matrices=transforms, fps=np.array(fps))
+    save_obj(folder / "model.obj", mesh)
+    np.savez(folder / "model.npz", **mesh)
+    export(folder, mesh, skeleton, spec.get("vrm"), transforms if "motion" in spec else None, fps)
+    views = coords.cameras(spec)
+    for view, frame in views.items():
+        image = render(mesh, paint, coords, view, frame["size"], frame["origin"], frame.get("scale", 1))
+        image.save(folder / f"{view}.png")
+    audit = {}
+    for view in ("oblique", "oblique_right"):
+        frame = views.get(view, views.get("front"))
+        if not frame:
+            continue
+        audit[view] = {}
+        image = render(
+            mesh, paint, coords, view, frame["size"], frame["origin"], frame.get("scale", 1), clay=audit[view]
+        )
+        image.save(folder / f"clay_{view}.png")
+    write(folder / "normals.json", dict(views=audit, accepted=False))
+    review(design, folder, folder)
+    write_viewer(folder, design, mesh, skeleton, base, fps[0] / fps[1], views, drivers)
+    return dict(parts=len(parts), vertices=len(mesh["vertices"]), triangles=len(mesh["faces"]))
+
+
+def build(spec, target, expected_context=None):
+    original = Design.load(spec)
+    context = original.context()
+    if expected_context is not None and context != expected_context:
+        raise ValueError("recipe inputs, engine or environment changed")
+    with destination(target) as folder:
+        design = original.copy(folder / "source")
+        if context != design.context():
+            raise ValueError("input changed during snapshot")
+        structure = construct(design, folder)
+        if context != design.context() or context != original.context():
+            raise ValueError("recipe, engine or inputs changed during build")
+        manifest = dict(
+            schema_version=MANIFEST,
+            environment=environment(),
+            code=engine(),
+            inputs=design.inputs(),
+            files=hashes(folder),
+            structure=structure,
+            accepted=False,
+        )
+        write(folder / "manifest.json", manifest)
+    return dict(accepted=False, **structure)

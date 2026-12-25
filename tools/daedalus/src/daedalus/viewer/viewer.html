@@ -1,0 +1,881 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Daedalus · 立体確認室</title>
+<style>
+:root{--ink:#182b36;--line:#d5dbda;--light:#64757a;--paper:#fffefa;--accent:#d54c29;--teal:#12596a}
+*{box-sizing:border-box}body{margin:0;background:#eef1ed;color:var(--ink);font:14px/1.55 "Segoe UI","Yu Gothic UI",sans-serif}h1,h2,p{margin:0}
+body{display:grid;grid-template-rows:68px minmax(0,1fr) 78px;min-height:560px;height:100dvh}
+header,footer,.row,nav,.bar,.switch{display:flex;align-items:center;gap:12px}
+header{padding:0 28px;background:var(--paper);border-bottom:1px solid var(--line)}
+header svg{width:34px}h1{font-size:20px;letter-spacing:3px;font-weight:750}h1 span{font-size:11px;letter-spacing:1px;color:var(--light)}
+small,.mono,output{font:12px/1.35 ui-monospace,"Cascadia Mono",monospace;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+small,.quiet{color:var(--light)}.end{margin-left:auto}.tag{border-radius:4px;letter-spacing:1px;color:var(--teal);background:#e3f1ed;font-size:11px;font-weight:700;padding:3px 7px}
+button,select{background:var(--paper);border:1px solid var(--line);border-radius:7px;cursor:pointer;font:inherit;color:inherit;padding:7px 11px}
+button:hover,select:hover{border-color:var(--teal);color:var(--teal)}button[aria-pressed="true"],.primary{background:var(--ink);color:white;border-color:var(--ink)}
+button:disabled,input:disabled{opacity:.4;cursor:default}input{accent-color:var(--teal);cursor:pointer;margin:0}input[type=range]{min-width:40px;width:100%}
+:focus-visible{outline:3px solid #eb8256;outline-offset:2px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 304px;min-height:0}
+#desk{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;background-color:#f0f2ed;background-image:linear-gradient(#b4c2bf33 1px,transparent 1px),linear-gradient(90deg,#b4c2bf33 1px,transparent 1px);background-size:38px 38px;background-position:center}
+#desk:before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at center,#fffefad9,#f2f3ef2b 85%)}
+nav{position:absolute;top:16px;left:50%;transform:translateX(-50%);background:var(--paper);border:1px solid var(--line);padding:4px;gap:3px;border-radius:10px;z-index:2;white-space:nowrap}
+nav button{border:none;padding:5px 14px;font-size:13px}
+#area{position:absolute;inset:71px 16px 44px;display:grid;place-items:center}
+#frame{position:relative}#screen,#sheet{display:block;width:100%;height:100%;position:absolute;inset:0}#screen{cursor:grab;touch-action:none}#screen:active{cursor:grabbing}#sheet{pointer-events:none;opacity:0}
+#tip{position:absolute;bottom:11px;color:var(--light);font-size:12px}#status{position:absolute;left:21px;top:27px;color:var(--teal);font-size:11px}
+#failure{max-width:85%;white-space:pre-wrap;position:absolute;z-index:3;color:#a02c19;background:white;padding:16px;border-radius:8px}
+aside{background:var(--paper);border-left:1px solid var(--line);overflow:auto;padding:19px 21px 24px}
+section+section{margin-top:19px;border-top:1px solid var(--line);padding-top:16px}
+h2{font-size:14px;font-weight:700;margin-bottom:10px;display:flex;align-items:center}
+h2 small{color:var(--accent);margin-right:9px}
+.modes{display:grid;gap:5px;grid-template-columns:1fr 1fr}.modes button{text-align:left;font-size:13px;display:flex;justify-content:space-between;align-items:center}.modes button span{opacity:.6;font-size:10px}
+.switch{justify-content:space-between;height:36px;cursor:pointer}input[type=checkbox]{appearance:none;width:34px;height:19px;border-radius:24px;background:#d0d7d6;position:relative}
+input[type=checkbox]:checked{background:var(--teal)}input[type=checkbox]:before{content:"";position:absolute;top:3px;left:3px;width:13px;height:13px;border-radius:20px;background:white}
+input[type=checkbox]:checked:before{left:18px}select{width:100%;min-width:0;padding:6px 10px}
+#vowels{margin-top:8px;gap:4px}#vowels button{flex:1;padding:5px 0}#gazeBox label{white-space:nowrap;height:26px}
+#amount{min-width:42px;text-align:right}.bar{gap:8px}.quiet{font-size:12px}footer{padding:0 28px;border-top:1px solid var(--line);background:var(--paper);gap:18px}
+footer input{flex:1}#play{min-width:81px}#clock{min-width:85px;text-align:center}#motion{font-weight:600;white-space:nowrap}#numbers{padding-left:20px;border-left:1px solid var(--line);white-space:nowrap}#scrub{accent-color:var(--accent)}
+@media(max-width:940px){#numbers,#status,.tag,#total{display:none}main{grid-template-columns:minmax(0,1fr) 255px}aside{padding:16px}nav button{padding:5px 10px}}
+@media(max-width:670px){body{height:auto;min-height:100vh;display:block}header{padding:12px 14px}h1{font-size:16px}h1 span,#motion,#saveText{display:none}main{display:block}#desk{height:65dvh;min-height:395px}aside{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding-bottom:90px}aside section+section{margin-top:0;border:none;padding-top:0}.modes{grid-template-columns:1fr}footer{padding:12px;position:fixed;bottom:0;left:0;right:0;gap:6px;z-index:4}#tip{font-size:11px}#play{min-width:60px}#clock{font-size:10px;min-width:68px}nav button{padding:5px 9px}}
+[hidden]{display:none!important}
+.primary:hover{background:var(--teal);color:white}
+dialog{background:var(--paper);border:1px solid var(--line);color:var(--ink);border-radius:14px;padding:20px}
+dialog::backdrop{background:#11263088}dialog img{display:block;max-height:65dvh;max-width:72vw;margin:12px auto}
+dialog a{padding:8px 13px;border-radius:7px;text-decoration:none}
+dialog .row{flex-wrap:wrap}dialog .row h2{margin-bottom:0}dialog .row select{width:auto;min-width:6em}dialog .row button{white-space:nowrap}
+#desk{container-type:inline-size}
+@container(max-width:800px){#status{display:none}}
+@container(max-width:565px){nav{top:9px;width:max-content;max-width:calc(100% - 16px);flex-wrap:wrap;justify-content:center}nav button{padding:5px 8px}#area{inset:89px 10px 38px}}
+@media(max-width:420px){header{gap:6px;padding:10px}header svg{width:23px}h1{letter-spacing:1px;font-size:14px}header button,footer button{white-space:nowrap;font-size:12px;padding:7px}#tip{font-size:10px}aside{grid-template-columns:repeat(2,minmax(0,1fr))}dialog{padding:12px}dialog .row{gap:7px}dialog .row h2{width:100%}}
+@media(min-width:671px) and (max-height:760px){aside{padding:13px 18px}section+section{margin-top:10px;padding-top:10px}.switch{height:31px}.modes button{padding:5px 10px}h2{margin-bottom:7px}}
+</style>
+<header>
+<svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><path fill="#da542c" d="M1 5h23l11 13H12Z"/><path fill="#15596a" d="M6 13h11l8 10-8 9Z"/><path fill="#142c38" d="M25 20h10l-9 11h-6l7-8Z"/></svg>
+<h1>DAEDALUS <span> / 立体確認室</span></h1><span class="tag">EXPERIMENTAL</span>
+<small class="end" id="total"></small><button id="save" title="現在のカメラの透過 PNG を保存">↓ <span id="saveText">画像を保存</span> PNG</button>
+</header>
+<main>
+<div id="desk">
+<nav aria-label="カメラ"><button data-view="front">正面</button><button data-view="left">左</button><button data-view="right">右</button><button data-view="back">後ろ</button><button data-view="portrait">顔</button><button data-view="face">横顔</button><button data-view="oblique">左斜め</button><button data-view="oblique_right">右斜め</button><button id="reset">↺ 戻す</button></nav>
+<small id="status" role="status">WEBGL 2</small>
+<div id="area"><div id="frame"><canvas id="screen" aria-label="キャラクターの 3D プレビュー"></canvas><img id="sheet" alt=""></div></div>
+<p id="tip">ドラッグで回転　·　ホイールで拡大　·　スペースで再生</p>
+<pre id="failure" hidden></pre>
+</div>
+<aside>
+<section>
+<h2><small>01</small>表示モード</h2>
+<div class="modes" id="modes"></div>
+<div style="margin-top:10px"><select aria-label="表示部位" id="part"></select></div>
+<div id="jointBox" hidden style="margin-top:8px"><select aria-label="ウェイトの骨" id="joint"></select></div>
+</section>
+<section>
+<h2><small>02</small>描画設定</h2>
+<label class="switch">影<input type="checkbox" id="shadow" checked></label>
+<label class="switch">輪郭線<input type="checkbox" id="outline" checked></label>
+<label class="switch">ヤコビアン法線<input type="checkbox" id="jacobian" checked></label>
+<label class="switch">正射影<input type="checkbox" id="ortho" checked></label>
+<label class="switch" id="swingBox" hidden>揺れ物理<input type="checkbox" id="swing" checked></label>
+</section>
+<section>
+<h2><small>03</small>設定画を重ねる</h2>
+<div class="bar"><input aria-label="設定画の濃さ" type="range" min="0" max="100" value="0" id="opacity"><output id="amount">0%</output></div>
+<p class="quiet" id="compareHint">正射影と基本姿勢に戻して比較します。</p>
+</section>
+<section id="faceBox" hidden>
+<h2><small>04</small>表情</h2>
+<div class="modes" id="faces"></div>
+<div class="bar" id="vowels" hidden></div>
+<label class="switch" id="blinkBox" hidden>まばたき<input type="checkbox" id="blink"></label>
+<div id="gazeBox" hidden>
+<label class="bar quiet">視線 横<input type="range" id="gazeX" min="-100" max="100" value="0"></label>
+<label class="bar quiet">視線 縦<input type="range" id="gazeY" min="-100" max="100" value="0"></label>
+</div>
+</section>
+</aside>
+</main>
+<footer>
+<button id="play" class="primary">▶ 再生</button><span id="motion"></span>
+<input type="range" id="scrub" aria-label="フレーム" min="0" value="0">
+<output id="clock"></output><button id="bind">基本姿勢</button>
+<small id="numbers"></small>
+</footer>
+<dialog id="preview" aria-label="透過 PNG の保存">
+<div class="row"><strong id="fileSize"></strong><button class="end" id="close">閉じる</button></div>
+<img id="capture" alt="保存用の透過 PNG">
+<div class="row"><small>画像を右クリックしても保存できます。</small><a class="primary end" id="link" download>PNG を保存</a></div>
+</dialog>
+<script id="data" type="application/octet-stream">__PAYLOAD__</script>
+<script>
+"use strict";
+const swingTrack = __SWING_TRACK__;
+const facePlayer = __FACE_PLAYER__;
+const $ = id=>document.getElementById(id);
+function fail(error){$("failure").hidden=false;$("failure").textContent=String(error);$("status").textContent="ERROR"}
+window.addEventListener("error",e=>fail(e.message));
+window.addEventListener("unhandledrejection",e=>fail(e.reason));
+function decode(s,Type=Float32Array){
+  let text=atob(s), bytes=new Uint8Array(text.length);
+  for(let i=0;i<text.length;i++) bytes[i]=text.charCodeAt(i);
+  return new Type(bytes.buffer);
+}
+const data=JSON.parse(new TextDecoder().decode(decode($("data").textContent,Uint8Array)));
+$("data").remove();
+const canvas=$("screen"), gl=canvas.getContext("webgl2",{alpha:true,antialias:true,preserveDrawingBuffer:true});
+function program(vs,fs,feedback){
+  const p=gl.createProgram();
+  for(const [kind,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
+    const shader=gl.createShader(kind);
+    gl.shaderSource(shader,"#version 300 es\nprecision highp float;\nprecision highp int;\n"+src);
+    gl.compileShader(shader);
+    if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(p,shader);
+  }
+  if(feedback)gl.transformFeedbackVaryings(p,feedback,gl.SEPARATE_ATTRIBS);
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+  return p;
+}
+
+const skinVS=`
+layout(location=0) in vec3 rest;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec3 tangent;
+layout(location=3) in vec4 joints;
+layout(location=4) in vec4 weights;
+layout(location=5) in vec4 aU;
+layout(location=6) in vec4 aV;
+layout(location=7) in vec2 extra;
+uniform highp sampler2D poses;
+uniform highp sampler2D gradients;
+uniform bool jacobian;
+out vec3 positionTF;
+out vec3 normalTF;
+mat4 bone(int i){
+  return mat4(texelFetch(poses,ivec2(0,i),0),texelFetch(poses,ivec2(1,i),0),
+              texelFetch(poses,ivec2(2,i),0),texelFetch(poses,ivec2(3,i),0));
+}
+void main(){
+  mat4 mixPose=mat4(0.);
+  vec4 point=vec4(rest,1.);
+  for(int i=0;i<4;i++) mixPose+=weights[i]*bone(int(joints[i]));
+  positionTF=(mixPose*point).xyz;
+  normalTF=normalize(mat3(mixPose)*normal);
+  if(jacobian){
+    vec3 du=mat3(mixPose)*tangent;
+    vec3 dv=mat3(mixPose)*cross(normal,tangent);
+    for(int i=0;i<4;i++){
+      vec3 diff=(bone(int(joints[i]))*point).xyz-positionTF;
+      du+=diff*aU[i];
+      dv+=diff*aV[i];
+    }
+    int offset=int(extra.x);
+    for(int i=0;i<int(extra.y);i++){
+      int j=offset+i;
+      vec3 g=texelFetch(gradients,ivec2(j%512,j/512),0).xyz;
+      vec3 diff=(bone(int(g.x))*point).xyz-positionTF;
+      du+=diff*g.y;
+      dv+=diff*g.z;
+    }
+    vec3 n=cross(du,dv);
+    if(dot(n,n)>1e-12) normalTF=normalize(n);
+  }
+  gl_Position=vec4(positionTF,1.);
+}`;
+const drawVS=`
+layout(location=0) in vec3 point;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec2 uv;
+layout(location=3) in vec4 joints;
+layout(location=4) in vec4 weights;
+layout(location=5) in float width;
+layout(location=6) in float ao;
+layout(location=7) in float part;
+layout(location=8) in vec4 style;
+layout(location=9) in vec4 rect;
+layout(location=10) in vec3 shadeColor;
+layout(location=11) in vec3 inkLinear;
+layout(location=12) in vec4 profile;
+layout(location=13) in vec4 skinValues;
+uniform vec3 eye;
+uniform vec3 right;
+uniform vec3 up;
+uniform vec3 center;
+uniform vec2 span;
+uniform float camera;
+uniform float farZ;
+uniform float offset;
+uniform int selected;
+uniform int pass;
+uniform int boneID;
+uniform int layer;
+uniform mat4 lightProj[4];
+out vec3 N;
+out vec3 P;
+out vec2 UV;
+out vec3 diagnostic;
+flat out vec4 props;
+flat out vec4 area;
+flat out vec3 tone;
+flat out vec3 ink;
+flat out vec4 ramp;
+flat out vec4 skin;
+flat out int id;
+void main(){
+  id=int(part);
+  props=style;
+  area=rect;
+  tone=shadeColor;
+  ink=inkLinear;
+  ramp=profile;
+  skin=skinValues;
+  N=normal; P=point; UV=uv;
+  float share=0.;
+  for(int i=0;i<4;i++) if(int(joints[i])==boneID)share+=weights[i];
+  diagnostic=vec3(ao,width,share);
+  bool show=selected<0||id==selected;
+  if(pass==3){
+    if((int(style.z)&(1<<layer))==0) show=false;
+    gl_Position=lightProj[layer]*vec4(point,1.);
+  }else{
+    vec3 p=point-center;
+    if(pass==1){
+      if(style.w==0.) show=false;
+      p+=normal*width*style.w;
+    }
+    if(pass==2){
+      if(int(style.y)!=3) show=false;
+      p+=eye*offset;
+    }
+    float depth=dot(p,eye);
+    float w=camera>0.?1.-depth/camera:1.;
+    gl_Position=vec4(2.*vec2(dot(p,right),dot(p,up))/span,-depth/farZ,w);
+  }
+  if(!show) gl_Position=vec4(2.,2.,2.,1.);
+}`;
+const drawFS=`
+in vec3 N;
+in vec3 P;
+in vec2 UV;
+in vec3 diagnostic;
+flat in vec4 props;
+flat in vec4 area;
+flat in vec3 tone;
+flat in vec3 ink;
+flat in vec4 ramp;
+flat in vec4 skin;
+flat in int id;
+uniform sampler2D paint;
+uniform float cutoff;
+uniform highp sampler2DArray depthMaps;
+uniform vec3 eye;
+uniform vec3 right;
+uniform vec3 up;
+uniform mat4 lightProj[4];
+uniform vec3 lights[4];
+uniform int pass;
+uniform int mode;
+uniform bool shadow;
+uniform float browAlpha;
+// Expressions. Twin of craft/gaze.py: an eye is painted where its lids and its iris are
+uniform sampler2D tiles;
+uniform ivec2 plates;
+uniform vec4 eyeBox;
+uniform vec4 whiteBox;
+uniform vec4 whiteTile;
+uniform vec4 irisBox;
+uniform vec4 irisTile;
+uniform vec4 irisForm;
+uniform vec4 pupil;
+uniform vec4 standing;
+uniform vec4 water;
+uniform vec4 shore;
+uniform vec4 looks[6];
+uniform vec4 glow[4];
+uniform vec4 tears[2];
+uniform vec4 shadeTint[2];
+uniform vec2 shadeSpan[2];
+uniform vec3 glints[3];
+uniform vec4 rims[48];
+uniform int marks;
+uniform vec4 markBox[8];
+uniform vec4 markTile[8];
+uniform vec4 markUse[8];
+out vec4 colour;
+vec3 linearRGB(vec3 c){
+  return mix(pow((c+.055)/1.055,vec3(2.4)),c/12.92,lessThanEqual(c,vec3(.04045)));
+}
+vec3 srgb(vec3 c){
+  c=clamp(c,0.,1.);
+  return mix(1.055*pow(c,vec3(1./2.4))-.055,c*12.92,lessThanEqual(c,vec3(.0031308)));
+}
+vec3 tileAt(vec4 place,vec2 q){
+  vec2 inset=.5/vec2(textureSize(tiles,0));
+  return textureLod(tiles,place.xy+clamp(q*place.zw,inset,place.zw-inset),0.).rgb;
+}
+float rim(int first,float away){
+  float k=clamp((away-standing.z)/(standing.w-standing.z),0.,1.)*47.;
+  int i=int(min(k,46.)), j=i+1;
+  return mix(rims[first+i/4][i%4],rims[first+j/4][j%4],k-float(i));
+}
+float cover(vec2 d,vec2 r,float grain){
+  if(min(r.x,r.y)<.02)return 0.;
+  return clamp((1.-length(d/r))*min(r.x,r.y)/grain+.5,0.,1.);
+}
+vec3 eyeColour(int eyeball,vec2 uv,vec2 step2){
+  vec2 size=eyeBox.zw-eyeBox.xy, p=eyeBox.xy+vec2(uv.x,1.-uv.y)*size, d=step2*size;
+  float grain=max(max(d.x,d.y),.05), u=water.a;
+  vec4 a=looks[3*eyeball], b=looks[3*eyeball+1], c=looks[3*eyeball+2];
+  float below=p.y-rim(24*eyeball,p.x), above=rim(24*eyeball+12,p.x)-p.y, wet=c.z, turn=c.w;
+  vec3 result=tileAt(whiteTile,(vec2(p.x,below)-whiteBox.xy)/(whiteBox.zw-whiteBox.xy));
+  vec2 at=p-a.xy, q=at/a.zw, v=q-pupil.xy;
+  vec2 from=pupil.xy+v*mix(1./b.xy,vec2(1.),smoothstep(0.,irisForm.z,length(v/pupil.zw)));
+  vec3 ball=tileAt(irisTile,(from-irisBox.xy)/(irisBox.zw-irisBox.xy));
+  for(int i=0;i<2;i++)if(shadeTint[i].a>0.)
+    ball*=mix(vec3(1.),shadeTint[i].rgb,shadeTint[i].a*(1.-smoothstep(shadeSpan[i].x,shadeSpan[i].y,below)));
+  for(int i=0;i<4;i++)
+    ball=mix(ball,vec3(1.),cover(at-vec2(turn*(glow[i].x+b.z),glow[i].y+b.w),glow[i].zw*c.xy,grain));
+  if(wet>0.)for(int i=0;i<2;i++)
+    ball=mix(ball,vec3(1.),wet*cover(at-vec2(turn*tears[i].x,tears[i].y),tears[i].zw,grain));
+  float edge=(1.-length(q/irisForm.xy))*min(irisForm.x*a.z,irisForm.y*a.w);
+  result=mix(result,ball,clamp(edge/grain+.5,0.,1.));
+  if(wet>0.){
+    float x=p.x-standing.x, k=smoothstep(shore.x,shore.y,x)*(1.-smoothstep(shore.z,shore.w,x));
+    result=mix(result,water.rgb,wet*.48*k*(1.-smoothstep(.1*u,3.4*u,above)));
+    for(int i=0;i<3;i++)result=mix(result,vec3(1.),wet*.96*cover(vec2(x-glints[i].x,above-.98*u),glints[i].yz,grain));
+  }
+  return result;
+}
+vec3 softSkin(vec3 base,vec3 n,vec3 sun,float occlusion,out float darkness){
+  float through=1.-smoothstep(-.04,.20,dot(n,sun))*occlusion;
+  float facing=dot(normalize(n+vec3(0,0,.30)),sun);
+  float form=.5*(smoothstep(-.30,.62,facing)+smoothstep(-.30,1.04,facing));
+  float side=1.-abs(dot(n,eye));
+  float dip=.07*(1.-smoothstep(-1.,.30,n.z))+.11*smoothstep(.45,1.,side);
+  darkness=skin.x*(.55*max(0.,.95-form*mix(.17,1.,through))+dip);
+  float red=skin.y*(.40*through*(1.-through)+.22*form*(1.-form));
+  vec3 dyed=base*exp(-darkness*vec3(.30,1.,.97))*(1.-red*vec3(0.,1.,.95));
+  float h=max(0.,dot(n,normalize(sun+eye)));
+  float sheen=skin.z*through*(.26*pow(h,26.)+.42*pow(h,200.));
+  vec3 rear=.7796*right+.4145*cross(vec3(0,0,1),right)+vec3(0,0,.4695);
+  float rim=skin.w*max(.42*smoothstep(.70,.96,side)*smoothstep(-.1,.7,dot(n,rear)),
+                       .50*smoothstep(.58,.82,side)*smoothstep(.12,.55,n.z)*through);
+  float amount=clamp((sheen+rim)*smoothstep(.5,.78,base.g/max(base.r,.02)),0.,1.);
+  return mix(dyed,vec3(1.,.985,.98),amount);
+}
+float shade(int group,float lit) {
+  vec3 q=(lightProj[group]*vec4(P,1.)).xyz*.5+.5;
+  if(any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.))))return 0.;
+  float shadowed=0.;
+  float slope=sqrt(max(0.,1.-lit*lit))/max(abs(lit),.18);
+  float bias=group==0?.00045:.00055+.0018*slope;
+  for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+    float z=texture(depthMaps,vec3(q.xy+vec2(float(i),float(j))/1024.,float(group))).r;
+    shadowed+=step(z+bias,q.z);
+  }
+  return shadowed/9.;
+}
+void main(){
+  vec3 n=normalize(N);
+  vec2 grain=fwidth(UV);
+  vec3 localN=vec3(dot(n,right),dot(n,up),dot(n,eye));
+  int group=int(props.x),kind=int(props.y);
+  vec2 tex=kind==2?area.xy+area.zw*(localN.xy*.5+.5):UV;
+  vec4 texel=texture(paint,tex);
+  if(texel.a<cutoff)discard;
+  if(pass==1){colour=vec4(srgb(ink),1.);return;}
+  vec3 base=texel.rgb, wash=vec3(1.);
+  if(id==plates.x||id==plates.y)base=eyeColour(id==plates.x?0:1,UV,grain);
+  for(int i=0;i<marks;i++){
+    if(int(markUse[i].x)!=id||markUse[i].y<=0.)continue;
+    vec2 q=(UV-markBox[i].xy)/(markBox[i].zw-markBox[i].xy);
+    if(any(lessThan(q,vec2(0.)))||any(greaterThan(q,vec2(1.))))continue;
+    vec3 mark=tileAt(markTile[i],q);
+    if(markUse[i].z<.5)base=mix(base,mark,markUse[i].y);
+    else wash*=mix(vec3(1.),linearRGB(mark),markUse[i].y);
+  }
+  float lit=dot(n,lights[group]);
+  float occlusion=shadow?shade(group,lit):0.;
+  float darkness=0.;
+  vec3 pigment=linearRGB(base);
+  if(shadow&&ramp.w<.5){
+    if(kind==0){
+      float level=(1.-occlusion)*(ramp.z>.5?1.:max(lit,0.));
+      darkness=1.-smoothstep(ramp.x,ramp.y,level);
+      pigment*=mix(vec3(1.),tone,darkness);
+    }else if(kind==1) pigment=softSkin(pigment,n,lights[group],occlusion,darkness);
+  }
+  vec3 rgb=srgb(pigment*wash*diagnostic.x);
+  if(mode==1)rgb=base;
+  if(mode==2)rgb=vec3(1.-.75*darkness);
+  if(mode==3)rgb=mix(vec3(1.),vec3(.07,.24,.32),diagnostic.y*.62);
+  if(mode==4)rgb=.5+.5*localN;
+  if(mode==5)rgb=mix(vec3(.12,.20,.38),vec3(.99,.4,.10),diagnostic.z);
+  if(mode==6)rgb=vec3(.89,.85,.80)*(.66+.34*max(lit,0.));
+  if(mode==7)rgb=.57+.3*cos(float(id)*2.45+vec3(0.,2.,4.));
+  colour=vec4(rgb,pass==2?browAlpha:1.);
+}`;
+const depthFS=`
+in vec2 UV;
+uniform sampler2D paint;
+uniform float cutoff;
+void main(){if(cutoff>0.&&texture(paint,UV).a<cutoff)discard;}`;
+function buffer(array,kind=gl.ARRAY_BUFFER){
+  const b=gl.createBuffer();
+  gl.bindBuffer(kind,b);
+  gl.bufferData(kind,array,gl.STATIC_DRAW);
+  return b;
+}
+function attr(i,b,n,type=gl.FLOAT){
+  gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(i);
+  gl.vertexAttribPointer(i,n,type,false,0,0);
+}
+function texture(slot,target=gl.TEXTURE_2D){
+  const t=gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0+slot);gl.bindTexture(target,t);
+  for(let p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(target,p,gl.NEAREST);
+  for(let p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(target,p,gl.CLAMP_TO_EDGE);
+  return t;
+}
+function vec(v){const n=Math.hypot(...v);return v.map(x=>x/n)}
+function cross(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]}
+function lightMap(direction,center,span){
+  const x=vec(cross([0,0,1],direction)), y=vec(cross(direction,x));
+  return [0,1,2].flatMap(i=>[x[i]/span,y[i]/span,-direction[i]/span,0]).concat(
+    ...[x,y,direction].map((v,j)=>v.reduce((s,k,i)=>s+k*center[i],0)*(j===2?1:-1)/span),1);
+}
+function expand(values,ids,width=4){
+  const result=new Float32Array(ids.length*width);
+  for(let i=0;i<ids.length;i++)result.set(values.subarray(ids[i]*width,(ids[i]+1)*width),i*width);
+  return result;
+}
+function uniform(p,key){return gl.getUniformLocation(p,key)}
+function integer(p,key,value){gl.uniform1i(uniform(p,key),value)}
+function scalar(p,key,value){gl.uniform1f(uniform(p,key),value)}
+function vector(p,key,value){gl.uniform3fv(uniform(p,key),value)}
+
+// Everything an expression changes: moved points, the picture address of the eye plates, and numbers for the shader.
+async function expressions({program,vertices,uv,parts,restBuffer,uvBuffer}){
+  gl.useProgram(program);integer(program,"tiles",4);
+  const sheet=texture(4), given=data.expressions;
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));
+  gl.uniform2i(uniform(program,"plates"),-1,-1);integer(program,"marks",0);
+  const face={shape:0,alive:false,paint(){},step(t){return false},rest(){},onwake(){}};
+  if(!given)return face;
+  const table=given.table, gaze=table.gaze, player=facePlayer(table), four=(k,v)=>gl.uniform4fv(uniform(program,k),v);
+  if(given.tiles){
+    const image=new Image();image.src="data:image/png;base64,"+given.tiles;
+    await image.decode();
+    gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,sheet);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+    for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.LINEAR);
+  }
+  const plates=gaze?gaze.parts.map(n=>data.names.indexOf(n)):[-1,-1];
+  // The moves of every part, so that only parts that change are sent again
+  const blocks=new Map(), at=decode(given.vertex,Uint32Array), by=decode(given.offset);
+  given.names.forEach((name,m)=>{
+    const dot=name.indexOf("."), channel=name.slice(0,dot), shape=name.slice(dot+1);
+    for(let i=given.index[m];i<given.index[m+1];){
+      const part=parts[at[i]];let j=i;
+      while(j<given.index[m+1]&&parts[at[j]]===part)j++;
+      if(!blocks.has(part)){
+        const first=parts.indexOf(part);
+        blocks.set(part,{first,count:parts.lastIndexOf(part)+1-first,moves:[],key:"",plate:plates.indexOf(part)});
+      }
+      blocks.get(part).moves.push({channel,shape,at:at.subarray(i,j),by:by.subarray(3*i,3*j)});
+      i=j;
+    }
+  });
+  const now=vertices.slice(), address=uv.slice();
+  function wear(weights){
+    for(const b of blocks.values()){
+      const w=b.moves.map(m=>weights[m.channel][m.shape]||0), key=w.map(v=>v.toFixed(4)).join();
+      if(key===b.key)continue;
+      b.key=key;face.shape++;
+      const from=3*b.first,to=from+3*b.count;
+      now.set(vertices.subarray(from,to),from);
+      b.moves.forEach((m,k)=>{
+        if(w[k])for(let i=0;i<m.at.length;i++)for(let c=0;c<3;c++)now[3*m.at[i]+c]+=w[k]*m.by[3*i+c];
+      });
+      gl.bindBuffer(gl.ARRAY_BUFFER,restBuffer);gl.bufferSubData(gl.ARRAY_BUFFER,4*from,now,from,to-from);
+      if(b.plate<0)continue;
+      const [x,z]=gaze.slide[b.plate];
+      for(let v=b.first;v<b.first+b.count;v++){
+        address[2*v]=uv[2*v]+x*(now[3*v]-vertices[3*v]);
+        address[2*v+1]=uv[2*v+1]+z*(now[3*v+2]-vertices[3*v+2]);
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER,uvBuffer);gl.bufferSubData(gl.ARRAY_BUFFER,8*b.first,address,2*b.first,2*b.count);
+    }
+  }
+  if(gaze){
+    gl.uniform2iv(uniform(program,"plates"),plates);
+    four("eyeBox",gaze.box);four("whiteBox",gaze.white);four("irisBox",gaze.iris);
+    four("whiteTile",table.tiles["gaze.white"]);four("irisTile",table.tiles["gaze.iris"]);
+    four("irisForm",[...gaze.radii,gaze.reach,0]);four("pupil",gaze.pupil);
+    four("standing",[...gaze.centre,...gaze.ends]);four("water",gaze.water);four("shore",gaze.shore);
+    four("glow[0]",gaze.lights.flat());four("tears[0]",gaze.tears.flat());four("shadeTint[0]",gaze.tint.flat());
+    gl.uniform2fv(uniform(program,"shadeSpan[0]"),gaze.shade.flat());vector(program,"glints[0]",gaze.glints.flat());
+  }
+  const loose=table.marks.filter(m=>!m.closed), use=table.marks.map(m=>[data.names.indexOf(m.part),0,+m.multiply,0]);
+  if(use.length>8)throw Error("the skin has room for eight marks");
+  if(use.length){
+    integer(program,"marks",use.length);
+    four("markBox[0]",table.marks.flatMap(m=>m.box));four("markTile[0]",table.marks.flatMap(m=>table.tiles["mark."+m.name]));
+  }
+  let state=player.state(0), drawn="", talk=null, next=0;
+  const look=[0,0];
+  face.paint=()=>{
+    if(gaze){
+      const n=state.look, wet=n[20], rows=["L","R"].flatMap((side,k)=>{
+        const shapes=gaze.rims[side], w=state.weights["eye"+side], line=shapes.rest.slice();
+        for(const s in w)if(shapes[s])shapes[s].forEach((v,i)=>{line[i]+=w[s]*(v-shapes.rest[i])});
+        return line;
+      });
+      four("looks[0]",[0,10].flatMap((o,k)=>[...n.slice(o,o+10),wet,gaze.mirrored||!k?1:-1]));
+      four("rims[0]",rows);
+    }
+    table.marks.forEach((m,i)=>{use[i][1]=m.closed?state.closed:Math.min(Math.max(state.look[21+loose.indexOf(m)],0),1)});
+    if(use.length)four("markUse[0]",use.flat());
+  };
+  face.step=t=>{
+    if(!face.alive)return false;
+    if(talk&&t>=talk.next){
+      const v=talk.left.shift();
+      if(v===undefined){player.say(null,t);talk=null;press()}else{player.say(v,t);talk.next=t+table.pace.hold}
+    }
+    let lid=0, still=true;
+    if($("blink").checked){
+      if(t>next+table.pace.blink[2])next=t+(Math.random()<.15?.1:1.7+4.2*Math.random());
+      lid=player.blink(t-next);still=false;
+    }
+    [$("gazeX"),$("gazeY")].forEach((e,i)=>{
+      const goal=+e.value/100;
+      look[i]=Math.abs(goal-look[i])<.004?goal:look[i]+(goal-look[i])*.3;
+      if(look[i]!==goal)still=false;
+    });
+    state=player.state(t,lid,look);wear(state.weights);
+    if(still&&!talk&&!player.busy(t))face.alive=false;
+    const key=JSON.stringify([state.look,state.closed,face.shape]), changed=key!==drawn;
+    drawn=key;
+    return changed;
+  };
+  const seconds=()=>performance.now()*.001, live=()=>{face.alive=true;face.onwake()};
+  let held=null;
+  const press=()=>{
+    for(const b of $("faces").children)b.setAttribute("aria-pressed",String(b.dataset.face===player.name()));
+    for(const b of $("vowels").children)b.setAttribute("aria-pressed",String(b.dataset.vowel===(talk?"run":held)));
+  };
+  function choose(name){talk=null;held=null;player.show(name,seconds());press();live()}
+  function speak(vowel){
+    if(vowel==="run"){held=null;talk=talk?null:{left:Object.keys(table.vowels).sort((a,b)=>"aiueo".indexOf(a)-"aiueo".indexOf(b)),next:0};if(!talk)player.say(null,seconds())}
+    else{talk=null;held=held===vowel?null:vowel;player.say(held,seconds())}
+    press();live();
+  }
+  const button=(box,text,act,key,value)=>{
+    const b=document.createElement("button");b.textContent=text;b.dataset[key]=value;b.onclick=()=>act(value);$(box).append(b);
+  };
+  for(const name of table.order)button("faces",table.faces[name].label,choose,"face",name);
+  for(const [v,text] of [["a","あ"],["i","い"],["u","う"],["e","え"],["o","お"]])if(table.vowels[v])button("vowels",text,speak,"vowel",v);
+  if(Object.keys(table.vowels).length){button("vowels","続けて",speak,"vowel","run");$("vowels").hidden=false}
+  $("faceBox").hidden=false;$("blinkBox").hidden=!table.blink;$("gazeBox").hidden=!gaze;
+  $("blink").onchange=$("gazeX").oninput=$("gazeY").oninput=live;
+  face.rest=()=>{$("gazeX").value=$("gazeY").value=0;$("blink").checked=false;choose("rest")};
+  press();
+  return face;
+}
+
+async function init(){
+  if(!gl)throw Error("WebGL 2 が使えません。ハードウェアアクセラレーションを有効にした環境で開いてください。");
+  const tf=program(skinVS,"void main(){}",["positionTF","normalTF"]);
+  const main=program(drawVS,drawFS), shadow=program(drawVS,depthFS);
+  const vertices=decode(data.vertices), count=vertices.length/3, parts=decode(data.part);
+  const indices=decode(data.faces,Uint32Array), joints=buffer(decode(data.joints,Uint16Array));
+  const shares=buffer(Float32Array.from(decode(data.weights,Uint16Array),x=>x/4095));
+  const skin=gl.createVertexArray(), scene=gl.createVertexArray();
+  gl.bindVertexArray(skin);
+  const restBuffer=buffer(vertices), uv=decode(data.uv);
+  attr(0,restBuffer,3);
+  for(const [i,k,n] of [[1,"normals",3],[2,"tangent",3],[5,"aU",4],[6,"aV",4],[7,"gradient_range",2]]){
+    attr(i,buffer(decode(data[k])),n);
+  }
+  attr(3,joints,4,gl.UNSIGNED_SHORT);attr(4,shares,4);
+  const feedback=gl.createTransformFeedback(), pos=buffer(count*12), nor=buffer(count*12);
+  gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK,feedback);
+  gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER,0,pos);
+  gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER,1,nor);
+  gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK,null);
+  gl.bindVertexArray(scene);
+  const uvBuffer=buffer(uv);
+  attr(0,pos,3);attr(1,nor,3);attr(2,uvBuffer,2);
+  attr(3,joints,4,gl.UNSIGNED_SHORT);attr(4,shares,4);
+  attr(5,buffer(decode(data.line_width)),1);attr(6,buffer(decode(data.ao)),1);attr(7,buffer(parts),1);
+  attr(8,buffer(expand(decode(data.style),parts)),4);attr(9,buffer(expand(decode(data.rects),parts)),4);
+  attr(10,buffer(expand(decode(data.shades),parts,3)),3);
+  attr(11,buffer(expand(decode(data.inks),parts,3)),3);
+  attr(12,buffer(expand(decode(data.profiles),parts)),4);
+  attr(13,buffer(expand(decode(data.skinOptions),parts)),4);
+  buffer(indices,gl.ELEMENT_ARRAY_BUFFER);
+  gl.bindVertexArray(null);
+  const track=decode(data.track), stride=data.bones.length*16;
+  const headDelta=decode(data.headDelta);
+  const simulated=data.drivers.length?swingTrack(track,stride,data.drivers):track;
+  $("swingBox").hidden=!data.drivers.length;
+  $("swing").onchange=()=>{lastPose=null;draw()};
+  const rest=new Float32Array(stride);
+  for(let i=0;i<stride;i+=16)for(let j=0;j<4;j++)rest[i+j*5]=1;
+  texture(0);
+  gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA32F,4,data.bones.length);
+  texture(1);
+  const gradient=decode(data.gradient_extra);
+  const texHeight=Math.max(1,Math.ceil(gradient.length/(512*3)));
+  const payload=new Float32Array(texHeight*512*3);payload.set(gradient);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB32F,512,texHeight,0,gl.RGB,gl.FLOAT,payload);
+  const maps=[];
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+  for(const src of data.maps){
+    const image=new Image();image.src="data:image/png;base64,"+src;
+    await image.decode();
+    if(Math.max(image.width,image.height)>gl.getParameter(gl.MAX_TEXTURE_SIZE))throw Error("塗膜のサイズが GPU の上限を超えました");
+    maps.push(texture(2));
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  }
+  // Bone texture rows are joint indices, not an image. Never reverse the pose palette.
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+  const face=await expressions({program:main,vertices,uv,parts,restBuffer,uvBuffer});
+  const depth=texture(3,gl.TEXTURE_2D_ARRAY);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY,1,gl.DEPTH_COMPONENT24,1024,1024,4);
+  const framebuffer=gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER,framebuffer);
+  gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  const unit=data.coords.px_to_m, height=unit*data.coords.floor_row;
+  const lights=(data.lights||[[-.4,-1,.6],[-.56,-.65,.8],[-.68,-1,.83],[-.5,-.85,1]]).map(vec);
+  let mode=0, angle=0, tilt=0, zoom=1, view=data.views.front?"front":Object.keys(data.views)[0], playing=false, pose=-1, paused=0;
+  const active=(e,on)=>e.setAttribute("aria-pressed",String(on));
+  const modes=["仕上がり","色","影","線幅","法線","ウェイト","形","部位"];
+  for(const [i,label] of modes.entries()){
+    const b=document.createElement("button");b.textContent=label;
+    const k=document.createElement("span");k.textContent=String(i+1);b.append(k);active(b,i===0);
+    b.onclick=()=>{mode=i;for(let el of $("modes").children)active(el,el===b);$("jointBox").hidden=i!==5;draw()};
+    $("modes").append(b);
+  }
+  $("part").add(new Option("すべての部位","-1"));
+  data.names.forEach((part,i)=>$("part").add(new Option(part,i)));
+  data.bones.forEach((part,i)=>$("joint").add(new Option(part,i)));
+  $("joint").value=Math.max(0,data.bones.indexOf("Forearm.L"));
+  $("total").textContent=count.toLocaleString()+" VERTS  /  "+(indices.length/3).toLocaleString()+" TRIS";
+  $("motion").textContent=data.motion;
+  $("numbers").textContent=data.bones.length+" BONES · "+data.fps.toFixed(2)+" FPS";
+  $("scrub").max=data.count-1;
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthFunc(gl.LEQUAL);
+  let dirty=true, lastPose=null, corrected=null, lastPart=null, lastFace=null;
+  function skinFrame(matrices){
+    gl.activeTexture(gl.TEXTURE0);
+    gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,4,data.bones.length,gl.RGBA,gl.FLOAT,matrices);
+    gl.useProgram(tf);gl.bindVertexArray(skin);
+    integer(tf,"poses",0);integer(tf,"gradients",1);integer(tf,"jacobian",$("jacobian").checked);
+    gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK,feedback);
+    gl.enable(gl.RASTERIZER_DISCARD);gl.beginTransformFeedback(gl.POINTS);
+    gl.drawArrays(gl.POINTS,0,count);
+    gl.endTransformFeedback();gl.disable(gl.RASTERIZER_DISCARD);gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK,null);
+  }
+  function triangles(shader=main){
+    gl.activeTexture(gl.TEXTURE2);
+    for(const [first,count,map,cutoff] of data.draws){
+      gl.bindTexture(gl.TEXTURE_2D,maps[map]);
+      scalar(shader,"cutoff",cutoff);
+      gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_INT,first*4);
+    }
+  }
+  function draw(){
+    const frame=data.views[view],size=frame.size,scale=frame.scale||1;
+    const selected=+$("part").value;
+    const current=$("swing").checked?simulated:track;
+    const matrices=pose<0?rest:current.subarray(stride*pose,stride*(pose+1));
+    if(lastPose!==pose||corrected!==$("jacobian").checked||lastPart!==selected||lastFace!==face.shape){
+      skinFrame(matrices);dirty=true;lastPose=pose;corrected=$("jacobian").checked;lastPart=selected;
+      lastFace=face.shape;
+    }
+    const cos=Math.cos(angle),sin=Math.sin(angle),cosT=Math.cos(tilt),sinT=Math.sin(tilt);
+    const right=[cos,sin,0], eye=[sin*cosT,-cos*cosT,sinT], up=cross(eye,right);
+    const shift=(size[0]*.5-frame.origin[0])*unit/scale;
+    const center=[right[0]*shift,right[1]*shift,height-(size[1]*.5-frame.origin[1])*unit/scale];
+    if(frame.follow_head&&pose>=0){
+      for(let i=0;i<3;i++)center[i]+=headDelta[3*pose+i];
+    }
+    const span=size.map(v=>v*unit/(scale*zoom));
+    const hips=data.hips; // the shadows are drawn around the body, which goes where the hips go
+    const anchor=[0,1,2].map(i=>matrices[i]*hips[0]+matrices[4+i]*hips[1]+matrices[8+i]*hips[2]+matrices[12+i]
+        -hips[i]+(i===2?height*.5:0));
+    const lightMaps=lights.flatMap(v=>lightMap(v,anchor,height*.72));
+    gl.bindVertexArray(scene);
+    gl.disable(gl.CULL_FACE);gl.disable(gl.BLEND);
+    if(dirty&&$("shadow").checked&&(mode===0||mode===2)){
+      gl.viewport(0,0,1024,1024);
+      gl.useProgram(shadow);gl.bindFramebuffer(gl.FRAMEBUFFER,framebuffer);
+      integer(shadow,"pass",3);integer(shadow,"selected",selected);integer(shadow,"paint",2);
+      gl.uniformMatrix4fv(uniform(shadow,"lightProj[0]"),false,lightMaps);
+      for(let layer=0;layer<4;layer++){
+        gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,depth,0,layer);
+        if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error("shadow framebuffer");
+        integer(shadow,"layer",layer);gl.clear(gl.DEPTH_BUFFER_BIT);triangles(shadow);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);dirty=false;
+    }
+    gl.viewport(0,0,canvas.width,canvas.height);
+    gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(main);
+    integer(main,"paint",2);integer(main,"depthMaps",3);
+    integer(main,"mode",mode);integer(main,"selected",selected);integer(main,"boneID",+$("joint").value);
+    integer(main,"shadow",$("shadow").checked);
+    face.paint();
+    gl.uniformMatrix4fv(uniform(main,"lightProj[0]"),false,lightMaps);vector(main,"lights[0]",lights.flat());
+    vector(main,"right",right);vector(main,"up",up);vector(main,"eye",eye);vector(main,"center",center);
+    gl.uniform2fv(uniform(main,"span"),span);
+    scalar(main,"camera",$("ortho").checked?0:height*1.7);scalar(main,"farZ",height*4);
+    integer(main,"pass",0);triangles();
+    if($("outline").checked&&(mode===0||mode===3)){
+      gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);
+      integer(main,"pass",1);triangles();gl.disable(gl.CULL_FACE);
+    }
+    if(mode===0&&$("ortho").checked){
+      const head=data.bones.indexOf("Head")*16;
+      const facing=-eye.reduce((acc,n,i)=>acc+n*matrices[head+4+i],0);
+      const [full,gone]=data.brow.cosines;
+      const t=Math.min(1,Math.max(0,(facing-gone)/(full-gone)));
+      scalar(main,"browAlpha",data.brow.alpha*t*t*(3-2*t));scalar(main,"offset",data.brow.distance_m);
+      gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      integer(main,"pass",2);triangles();gl.disable(gl.BLEND);
+    }
+    $("clock").textContent=(pose<0?"—":pose+1)+" / "+data.count;
+    $("scrub").value=Math.max(0,pose);
+    const error=gl.getError();
+    if(error!==gl.NO_ERROR)throw Error("WebGL 2 rendering error "+error+" at frame "+pose);
+  }
+
+  function resize(){
+    const size=data.views[view].size;
+    const fit=Math.min($("area").clientWidth/size[0],$("area").clientHeight/size[1]);
+    const px=Math.min(devicePixelRatio*1.35,2.5);
+    $("frame").style.width=fit*size[0]+"px";$("frame").style.height=fit*size[1]+"px";
+    canvas.width=Math.max(1,Math.round(fit*px*size[0]));
+    canvas.height=Math.max(1,Math.round(fit*px*size[1]));
+    draw();
+  }
+  function overlay(value=0){
+    $("opacity").value=value;$("sheet").style.opacity=value/100;$("amount").value=value+"%";
+  }
+  // One booking for playback and faces. A second one would draw every frame twice.
+  let request=0;
+  const wake=()=>{if(!request)request=requestAnimationFrame(tick)};
+  face.onwake=wake;
+  function stop(){
+    playing=false;$("play").textContent="▶ 再生";
+  }
+  function camera(name){
+    if(!data.views[name])return;
+    view=name;angle=({front:0,portrait:0,left:Math.PI/2,face:Math.PI/2,right:-Math.PI/2,back:Math.PI,oblique:Math.PI/4,oblique_right:-Math.PI/4})[name];tilt=0;zoom=1;
+    $("ortho").checked=true;
+    const ref=data.sheets[name];
+    $("opacity").disabled=!ref;
+    if(ref)$("sheet").src="data:image/png;base64,"+ref;
+    else overlay(0);
+    $("compareHint").textContent=ref?"正射影と基本姿勢に戻して比較します。":"この向きの設定画はありません。";
+    for(const b of document.querySelectorAll("[data-view]"))active(b,b.dataset.view===view);
+    resize();
+  }
+  for(const b of document.querySelectorAll("[data-view]")){
+    b.hidden=!data.views[b.dataset.view];b.onclick=()=>camera(b.dataset.view);
+  }
+  $("reset").onclick=()=>{stop();pose=-1;overlay();face.rest();$("part").value=-1;$("modes").children[0].click();camera(view)};
+  $("opacity").oninput=e=>{stop();pose=-1;overlay(+e.target.value);camera(view)};
+  for(const key of ["shadow","jacobian","outline","ortho","part","joint"]){
+    $(key).onchange=()=>{if(key==="ortho")overlay();dirty=true;draw()};
+  }
+  let drag;
+  canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,angle,tilt]};
+  canvas.onpointermove=e=>{
+    if(!drag)return;
+    angle=drag[2]-(e.clientX-drag[0])*.012;tilt=Math.max(-1.48,Math.min(1.48,drag[3]+(e.clientY-drag[1])*.009));
+    overlay();for(const b of document.querySelectorAll("[data-view]"))active(b,false);draw();
+  };
+  canvas.onlostpointercapture=()=>{drag=null};
+  canvas.onwheel=e=>{e.preventDefault();overlay();zoom=Math.min(6,Math.max(.25,zoom*Math.exp(-e.deltaY*.0015)));draw()};
+  $("bind").onclick=()=>{stop();pose=-1;draw()};
+  $("scrub").oninput=e=>{stop();overlay();pose=+e.target.value;draw()};
+  function tick(t){
+    request=0;
+    let changed=false;
+    if(playing){
+      const next=Math.floor(Math.max(0,t-paused)*.001*data.fps)%data.count;
+      if(next!==pose){pose=next;changed=true}
+    }
+    if(face.step(t*.001))changed=true;
+    if(changed)draw();
+    if(playing||face.alive)wake();
+  }
+  $("play").onclick=()=>{
+    if(playing){stop();return;}
+    overlay();playing=true;paused=performance.now()-Math.max(0,pose)*1000/data.fps;
+    $("play").textContent="Ⅱ 停止";wake();
+  };
+  document.addEventListener("keydown",e=>{
+    if(e.target.matches("input,select,button"))return;
+    if(e.code==="Space"){e.preventDefault();$("play").click()}
+    if(/^[1-8]$/.test(e.key))$("modes").children[+e.key-1].click();
+  });
+  function capture(){
+    const size=data.views[view].size;
+    canvas.width=size[0];canvas.height=size[1];draw();
+    const url=canvas.toDataURL("image/png");
+    resize();return url;
+  }
+  $("save").onclick=()=>{
+    stop();
+    const a=$("link"),size=data.views[view].size;
+    a.href=$("capture").src=capture();a.download=view+".png";
+    $("fileSize").textContent=a.download+"  ·  "+size.join(" × ")+" px";
+    $("preview").showModal();
+  };
+  $("close").onclick=()=>$("preview").close();
+  camera(view);
+  $("status").textContent="WEBGL 2 · READY";
+  /*COMPARE_EEVEE*/
+  if(location.hash==="#proof"){
+    const proof={image:capture()};
+    function sample(){
+      pose=Math.floor(data.count/3);draw();
+      gl.bindVertexArray(null);
+      const result=[];
+      for(const source of [pos,nor]){
+        gl.bindBuffer(gl.ARRAY_BUFFER,source);
+        const array=new Float32Array(count*3);
+        gl.getBufferSubData(gl.ARRAY_BUFFER,0,array);
+        const bytes=new Uint8Array(array.buffer);
+        let s="";
+        for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));
+        result.push(btoa(s));
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER,null);
+      return result;
+    }
+    proof.corrected=sample();$("jacobian").checked=false;proof.plain=sample();
+    const out=document.createElement("pre");out.id="proof";out.textContent=JSON.stringify(proof);
+    document.body.replaceChildren(out);
+  }else{
+    // The viewport drives the grid breakpoints. Size the canvas once after layout,
+    // outside the resize notification cycle, even during native select popups.
+    let pending=0;
+    window.addEventListener("resize",()=>{
+      if(!pending)pending=requestAnimationFrame(()=>{pending=0;resize()});
+    });
+  }
+}
+init().catch(fail);
+</script>
+</html>
