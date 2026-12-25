@@ -23,7 +23,7 @@
   * 胴体 6 本: `Hips`, `Spine`, `Chest`, `UpperChest`, `Neck`, `Head`
   * 四肢各 8 本（`.L` / `.R`）: `Clavicle`, `UpperArm`, `Forearm`, `Hand`, `Thigh`, `Shin`, `Foot`, `Toe`
   * 指各 15 本（`.L` / `.R`）: `Thumb1..3`, `Index1..3`, `Middle1..3`, `Ring1..3`, `Little1..3`
-  * 自動補助骨（`helpers: true` 既定）: `{UpperArm|Forearm|Thigh|Shin}.{L|R}.{f25|f50|f75|twist}`
+  * 自動補助骨 16 本（`helpers: true` 既定）: `{Forearm|Shin}.{L|R}.{f25|f50|f75|twist}`
   * `rig.bindings`（ワイルドカード可、例 `"horn.*": "Head"`）と `frame.part(..., shares=...)` は**同一部品に両方指定不可**。`rig.crown_row`（頭頂行）と `rig.joints`（`{"JointName": [across, forward, row]}` 全身シート画素）で関節位置を上書き可能。
   * **`Piece.line` / `Frame.part`**: `Piece(..., line=per_point_1d_or_scalar)` は頂点数 `len(piece.points)` と同長の 1D 配列またはスカラーを受け取り、`Frame.part` が自動で分割頂点へ転写する。
   * **`Cloth` の `paint(t)` に渡る `t`（`texels` 辞書）のキー**: `t["p"]` `(h,w,3)` craft 座標、`t["n"]` `(h,w,3)` 法線、`t["u"]`・`t["v"]` `(h,w)` 展開 UV `[0..1]`、`t["s"]` `(h,w)` 横方向実長。`cloth.form(t, dark)` や `cloth.lengths(t, middle)` にそのまま渡せる。
@@ -113,6 +113,7 @@ Fringe(shell, width_fn, rows_pair, *, face=None, ease=None, share=0.93, turn=0.6
 #   .from_hair_mask(mask, to_craft=None, crown_xy=..., face_hw=..., *, eye_row, jaw_row, mid_locks=5, flank_layers=4, toward=0.68)
 #     -> to_craft=None でマスクの顔開口部幅と中央前髪長から自動実寸キャリブレーション!
 #        【非対称アーチ前髪＋斜めこめかみ前髪＋実測サイス外ハネ頬羽根(ウルフ)＋頬内巻きフック＋頬膨らみ無しの垂れ前髪束】を一括生成!
+#     -> 分け目・こめかみ・外ハネの数と幅は、1 体の髪型の割合が式に入っている。違う髪型は、束の左右の縁を読んで .edge へ渡す
 #     -> 返却 dict キー: name, tier("base"|"mid"|"accent"|"flank"|"frame"|"tress"), side(-1|0|1), left, right, lift, toward, lean, part, skin
 #   .window_locks(window_xy, crown_xy, *, base_locks=5, mid_locks=5, accent_locks=3, overlap=0.32, toward=0.65)
 #   .flank_wings(face_hw, ear_row, jaw_row, *, crown_row=None, layers=3, flare_px=None, side=None, toward=0.35, frame_cheek=True)
@@ -125,7 +126,7 @@ Lock(name, left, right, *, paint=None, lift=0.0, snap=1.0, normal=None, seed=0, 
 add_split_ends(lock, *, count=1, seed=None, width=None, spread=None, ink=0.72)  # 主束/外ハネ束へ選択的に繊細毛先を追加 -> [lock, *children]!
 pile(locks, base, shell, gap=0.3, skip=60.0, soft=45.0)                         # 重なる束の干渉を自動解消
 picture, groups = dress(settle(locks, shell), width=4096, fill=bg_rgb, lining=back_rgb, inner=("front", "back"), inside=(0.90, 0.87, 0.90))
-silky_pale(row_crown, row_eye, row_chin, *, role="bangs"|"side"|"back"|"inner") # 低ノイズ絹艶・高コントラスト縁線・スケール整合分け目艶の白銀髪プリセット(既定パレット維持推奨!)
+silky_pale(row_crown, row_eye, row_chin, *, role="bangs"|"side"|"back"|"inner") # 白銀髪の見本。帯の濃さと色は 1 体の絵から読んだ値。ほかの髪では、自分で読んだ値を Pale(band=…, line=…, …) に渡す
 Dark(rows=((row, line, dark, mid, light), ...), sheen=(c1, c2, c3))
 Pale(line=rgb, shade=rgb, grey=rgb, white=rgb, band=((row, share), ...), teeth=18.0)
 # Pale 向け Lock **opts: folds, lines, hairs, gloss, fine, edge, rim, teeth, base, grade, under, dark, skin(先端肌透け0..1), part(分け目艶bool)
@@ -243,7 +244,9 @@ Depth(surface, box, h=0.5, soft=0.0) | oval(half, up, down, row, count, power=2.
 
 ---
 
-## 6. 原画水準へ到達するためのキャリブレーション指針
+## 6. 1 体で使った仕上げの値（例。白い髪のキャラ）
+
+この節の値・色・形は、白い髪の 1 体に合わせたものです。文中の「必ず」「禁止」「基本」も、その 1 体での話です。ほかのキャラには写さず、設定画から読んで決めます（[読み方](daedalus-craft.md#読み方)）。
 
 * **極細輪郭線＆4 系統シャドウ（のっぺり・白飛び防止の最重要レバー）**: 輪郭線は太くせず、**顔 `0.42〜0.52 mm`（暖色 `#60241e`）＋ `skin: {depth:0.72, red:0.85, sheen:0.16, edge:0.60}`、髪 `0.34〜0.42 mm`（淡髪は `#766472` 等で毛束境界をくっきり分離）・`shadow_only: true`・`shade: [0.87, 0.835, 0.86]`、角 `0.36 mm`、服・靴 `0.42〜0.75 mm`** を基本にする。`look` に 4 系統の `directions`・`lights`（`face: angle_deg=6.5` で前髪の落ち影を顔へ落とす）・`face_blockers`・`brow_alpha=0.46` を必ず入れる。
 * **目・眉・顔（宝石瞳・実測低眉・微細鼻口＋前髪落ち影）**: `eyes.fit_masks(lash, white, iris, sclera_rect, brow_mask=brow, face_half_width=hw, preserve_aspect=True)` を使うと、**実測どおりの低い整った眉（`spec["brow"]`, `spec["brow_widths"]`）**まで自動抽出される（手打ちの高すぎるアーチ眉は禁止）。`over`/`under`・`crease`・`lower_lash`・`lower_hairs`・`spikes`・`brow` を立体化し、**`eyes.paint_jewel_eye`**・**`eyes.lash_tile`**・**`eyes.paint_anime_face`**（微細鼻影・頬紅・M字口）＋**`tint.warmth`＋`tint.stain`** で仕上げる。`metrics` で `inner_over_face_hw ≈ 0.25〜0.32`・`eye_w_over_face_hw ≈ 0.50〜0.62`・`gap_to_eye_ratio ≈ 0.90〜1.25` を検証する。

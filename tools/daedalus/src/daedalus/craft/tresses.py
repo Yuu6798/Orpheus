@@ -400,6 +400,7 @@ class Fringe:
         jaw_row      vertical row near the jaw / chin corner
         frame_cheek  when True (default), also emits soft inner cheek-hugging locks (`frame.L/R`) curving over
                      the temple & front ear edge down along the cheek/jawline so temples and cheeks stay framed.
+        The shape of the wings is that of one hairstyle. For another cut, read the edges of its locks from the sheet.
         Returns dicts `{name, tier, side, left, right, lift, toward, lean}` ready for `Fringe.edge` -> `FrontLock`.
         """
         if layers < 1 or face_hw <= 0 or jaw_row <= ear_row:
@@ -491,6 +492,8 @@ class Fringe:
                    central bang length so outer wolf-cut cheek wings flare at full artist proportion while arches hug the brows.
         crown_xy   `(across, row)` parting origin on the crown
         face_hw    face half-width at eye/cheek level in craft pixels
+        The number and the width of the arches, temple locks and wings are the proportions of one hairstyle. For another
+        cut, read the left and right edges of its locks from the sheet and give them to `Fringe.edge`.
         Returns dicts `{name, tier, side, left, right, lift, toward, lean, part, skin}` ready for `Fringe.edge` -> `FrontLock`.
         """
         m = coverage(mask, threshold)
