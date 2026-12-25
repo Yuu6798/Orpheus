@@ -219,13 +219,13 @@ def construct(design, folder):
     skeleton = assembly.skeleton
     bind(mesh, parts, coords, skeleton, config)
     soles = export_bind(folder, skeleton, mesh)
-    motion, air, marks = spec.get("motion"), 0.0, []
+    motion, air, way, marks = spec.get("motion"), 0.0, None, []
     if isinstance(motion, dict) and "gait" in motion:
         if unknown := set(motion) - {"gait", "fps"}:
             raise ValueError(f"motion with a gait takes only gait and fps, not {sorted(unknown)}")
         fps, source = rate(motion.get("fps", [30, 1])), "gait"
         take = walking(skeleton, mesh, motion["gait"], fps)
-        base, air = take.matrices, take.air
+        base, air, way = take.matrices, take.air, take.way
         write(folder / "gait.json", dict(take.report, accepted=False))
     elif motion is None and spec.get("pose") == "tour":
         fps, source = (30, 1), "tour"
@@ -246,7 +246,7 @@ def construct(design, folder):
         np.savez(folder / "swing.npz", **{f"chain_{i}": p for i, p in enumerate(points)})
     swayed = None
     if assembly.chains:
-        swayed, report = assembly.chains.run(skeleton, base, fps, air)
+        swayed, report = assembly.chains.run(skeleton, base, fps, air, way)
         transforms[:, -swayed.shape[1] :] = swayed
         write(folder / "sway.json", dict(report, accepted=False))
     layers = layer_report(mesh, config.get("layer_checks", []), transforms)

@@ -189,8 +189,8 @@ class Sway:
         rounds  how often the rules are gone through in one tick. Neither of the two makes cloth harder or softer
         settle  seconds in the first pose before the clip begins
         laps    for a clip that loops: go through it this many times and keep the last
-        wind    metres per second of air across and backwards, one pair or one for each frame. A figure that walks
-                through the room meets the air by itself, one that walks on the spot needs its speed here
+        wind    metres per second of air across and backwards, one pair or one for each frame. `motion.gait` adds
+                a share of the speed by itself. With your own motion on the spot, give about a third of it here
         """
         self.frame, self.limits, self.rate, self.rounds = frame, limits, rate, rounds
         self.settle, self.laps, self.wind = settle, laps, wind
@@ -375,18 +375,22 @@ class Sway:
     def scale(self, skeleton):
         return skeleton.rest[skeleton.index("Head"), 2] / TALL
 
-    def run(self, skeleton, base, fps, air=0.0):
+    def run(self, skeleton, base, fps, air=0.0, way=None):
         """Matrices of the chain bones for a clip of the body, (frames, bones, 4, 4), and a report.
 
         base  affine matrices of all bones, as `rig.skeleton.frames` gives them
         fps   (numerator, denominator)
-        air   what meets a figure that walks on the spot, on top of `wind`
+        air   metres per second on top of `wind`
+        way   how far the whole figure has gone, (frames, 3). The chains hang as on the spot and are taken along, so
+              `wind` and `air` are all the air that they feel
         """
         if not self.bones:
             raise ValueError("no chain was declared")
         solver = Solver(self, skeleton, fps)
         turn, place = body_of(skeleton, base)
         n = len(turn)
+        way = np.zeros((n, 1, 3)) if way is None else np.asarray(way, float)[:, None]
+        place = place - way
         air = np.broadcast_to(np.asarray(self.wind, float) + air, (n, 2))
         solver.reset(turn[0], place[0])
         order = [None] * round(self.settle * fps[0] / fps[1]) + [*range(n)] * self.laps
@@ -398,6 +402,7 @@ class Sway:
             if step >= len(order) - n:
                 out[i] = solver.matrices(*now)
                 notes.append(solver.look(*now))
+        out[..., :3, 3] += way
         return out, dict(bones=len(self.bones), ticks=solver.ticks, **{k: worst(k, notes) for k in WORST})
 
 

@@ -5,7 +5,7 @@ from scipy.spatial import ConvexHull
 
 from daedalus.coords import Coords
 from daedalus.craft import gait
-from daedalus.craft.gait import MAIN, G, Gait, Road, Way, lifts, push, ridden, tones, walking
+from daedalus.craft.gait import AIR, MAIN, G, Gait, Road, Way, lifts, push, ridden, tones, walking
 from daedalus.craft.steps import Rim, Step
 from daedalus.physics.pose import contacts
 from daedalus.rig import quaternion as Q
@@ -124,8 +124,11 @@ def test_the_body_walks_away_or_the_floor_runs_back_and_the_air_with_it(walker):
     gone = hips[0][:, 1] - hips[1][:, 1]
     assert way > 2.5 and gone[-1] == pytest.approx(way, abs=1e-3) and (np.diff(gone) > -1e-3).all()
     assert np.abs(hips[0][:, 1] - hips[0][0, 1]).max() < 0.12  # on the spot
-    assert not away.air.any() and not here.air[:, 0].any()
-    assert here.air[len(gone) // 2, 1] == pytest.approx(walker.piece("walk").report["speed_m_s"], abs=0.15)
+    assert not here.way.any() and np.allclose(away.way[:, 1], -gone, atol=1e-9)
+    # hair and cloth feel the same share of the speed in both
+    assert np.array_equal(here.air, away.air) and not here.air[:, 0].any()
+    speed = walker.piece("walk").report["speed_m_s"]
+    assert here.air[len(gone) // 2, 1] == pytest.approx(AIR * speed, abs=0.05)
 
 
 def test_a_smaller_body_takes_the_same_angles_and_quicker_steps():

@@ -199,7 +199,7 @@ copy_facing(...) | sections(...) | rigid(...) | relax(...) | join(pieces) | volu
 
 ```python
 # sway.py — 揺れ。鎖を全部宣言してから ctx.skeleton を読む
-sway = ctx.sway(frame, limits=None, *, rate=120, rounds=3, settle=1.0, laps=1, wind=(横, 後ろ))   # 手足が布の中で速く動くなら rate=240。laps=2 で動きの頭と終わりがつながる
+sway = ctx.sway(frame, limits=None, *, rate=120, rounds=3, settle=1.0, laps=1, wind=(横, 後ろ))   # 手足が布の中で速く動くなら rate=240。laps=2 で動きの頭と終わりがつながる。wind は毎秒のメートルで、motion.gait の風（速さの 0.35 倍）に足す
 sway.bar(name, bone, a, b, radius, end=None, *, solid=None)      # 体の代わりの丸い棒。布の中の手足は、実物の 1.5 倍くらい。同じ名前を何本でも
 chain = sway.chain(name, nodes, at, feel, *, follow=None, hang="Hips", gap=0.0, avoid=(棒の名前, ...), wall=None)   # 骨 name.00, name.01, ...
 sway.sheet(chains, stretch=1.08, even=0.06, *, ring=False, holds=None)      # 髪は 1.3, 0.1。輪の裾と袖は ring=True。中を通る手足は外へ出ない（holds=() で切る）

@@ -167,6 +167,8 @@ def write_viewer(folder, design, mesh, sk, track, fps, views, drivers, swayed=No
             data["coarse"] = light_mesh(mesh, mats, maps, float(high - low) / 1.6)
     if marks := read(folder / "playback.json").get("marks"):
         data["marks"] = [[m["label"], m["frame"]] for m in marks]
+    if (folder / "gait.json").is_file():
+        data["away"] = read(folder / "gait.json")["travel"]
     if swayed is not None:
         data["sway"] = sway_track(sk, swayed)
     if (folder / "faces.json").is_file():

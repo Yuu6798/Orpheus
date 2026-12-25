@@ -87,6 +87,9 @@ RUN = dict(
     chin=-1.0,
     hand=dict(Index=0.42, Middle=0.52, Ring=0.60, Little=0.62, Thumb=0.60),
 )  # fmt: skip
+# How much of the air that a figure walks into its hair and cloth feel. With all of it, long hair streams back at an
+# easy walk as in a storm
+AIR = 0.35
 # From standing: seconds until the left foot leaves, that it is in the air, and until the right foot lands. The lengths
 # of the first two steps. What is different about the foot that leaves first, and about its first landing
 START = dict(
@@ -1027,7 +1030,8 @@ class Piece:
 @dataclass
 class Take:
     matrices: np.ndarray  # affine, (frames, bones, 4, 4)
-    air: np.ndarray  # metres per second that meet the body, across and back, (frames, 2)
+    air: np.ndarray  # metres per second that hair and cloth feel, across and back, (frames, 2)
+    way: np.ndarray  # how far the figure has gone through the room, in metres, (frames, 3)
     report: dict
 
 
@@ -1143,9 +1147,8 @@ class Gait:
             for b in bones
         }
         speed = np.gradient(gone) * self.fps[0] / self.fps[1] if len(gone) > 1 else np.zeros(1)
-        air = np.stack([np.zeros(len(gone)), np.zeros(len(gone)) if travel else speed], 1)
-        if travel:
-            shift = shift - np.outer(gone, [0, 1, 0])
+        air = np.stack([np.zeros(len(gone)), AIR * speed], 1)
+        way = np.outer(gone, [0, -float(bool(travel)), 0])
         report = dict(
             order=order,
             size=round(self.figure.size, 4),
@@ -1153,7 +1156,7 @@ class Gait:
             way_m=round(float(before[-1]), 3),
             pieces={name: self.pieces[name].report for name in dict.fromkeys(order)},
         )
-        return Take(frames(self.skeleton, self.skeleton.rest[0] + shift, turns, local=True), air, report)
+        return Take(frames(self.skeleton, self.skeleton.rest[0] + shift + way, turns, local=True), air, way, report)
 
 
 def walking(skeleton, mesh, config, fps):

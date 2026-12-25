@@ -972,6 +972,7 @@ async function init(){
     const hips=data.hips; // the shadows are drawn around the body, which goes where the hips go
     const anchor=[0,1,2].map(i=>matrices[i]*hips[0]+matrices[4+i]*hips[1]+matrices[8+i]*hips[2]+matrices[12+i]
         -hips[i]+(i===2?height*.5:0));
+    if(data.away&&!frame.follow_head)for(let i=0;i<2;i++)center[i]+=anchor[i]; // goes along through the room
     const camera=$("ortho").checked?0:height*1.7, pixel=span[1]/canvas.height, still=finish&&finishing.nudge(layer);
     if(finish&&!layer){
       const suns=$("follow").checked?lights.map(v=>finishing.around(v,angle)):lights, body=axis=>finishing.reach(room,matrices,axis);

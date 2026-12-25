@@ -360,6 +360,24 @@ def test_wind_blows_all_chains_the_same_way():
     assert (move[:, 1] > 0).all() and move[-1, 1] > 0.02 and np.abs(move[:, 0]).max() < 1e-9
 
 
+def test_a_figure_that_goes_away_takes_its_chains_along():
+    """As on the spot, only elsewhere. In still air the same way would pull the hair behind."""
+    bones = humanoid(C, {})
+    sway = Sway(Frame(C))
+    lock(sway, bones)
+    full = sway.grow(bones)
+    base = clip(full, 2.0, Head="y30")
+    way = np.linspace(0, 1, len(base))[:, None] * [0, -2.0, 0]
+    gone = base.copy()
+    gone[..., :3, 3] += way[:, None]
+    here, there = (
+        tips(sway, sway.run(full, b, (60, 1), (0.0, 0.35), w)[0]) for b, w in ((base, None), (gone, way))
+    )
+    assert np.allclose(there - way[:, None], here, atol=1e-9)
+    behind = tips(sway, sway.run(full, gone, (60, 1), (0.0, 0.35))[0]) - way[:, None]
+    assert behind[-1, -1, 1] > here[-1, -1, 1] + 0.03
+
+
 def test_a_wall_keeps_the_fringe_off_the_face():
     bones = humanoid(C, {})
 

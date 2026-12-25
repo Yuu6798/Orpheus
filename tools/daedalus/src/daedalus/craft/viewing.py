@@ -59,6 +59,8 @@ class Viewing:
         bones = read(take / "skeleton.json")
         self.bones, self.joints = bones["names"], np.array(bones["rest"], float)
         self.above = np.array(bones["parent"])
+        gait = take / "gait.json"
+        self.away = gait.is_file() and read(gait)["travel"]  # walks through the room, and out of a fixed picture
 
     # -------------------------------------------------------------------------------------------- what to draw
     def frame(self, pose):
@@ -118,6 +120,8 @@ class Viewing:
         else:
             scale = height / (ROOM * tall)
             size, origin = [height, height], [height / 2, height - 1.04 * tall * scale]
+            if self.away and frame is not None:
+                shift = -head_displacement(self.joints[0], self.matrices[frame, 0]) * (1, 1, 0)
         x0, y0, x1, y1 = box or (0, 0, *size)
         middle = tall - ((y0 + y1) / 2 - origin[1]) / scale  # the figure turns about the middle of the picture
         centre = np.array([0, 0, middle * self.coords.px_to_m])

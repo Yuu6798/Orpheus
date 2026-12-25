@@ -171,6 +171,26 @@ def test_the_viewer_offers_the_postures_in_their_order(boxes):
     assert page.count('id="marks"') == 1
 
 
+def test_pictures_go_along_with_a_figure_that_walks_away(tmp_path):
+    """The same walk on the spot and through the room, seen the same. The viewer is told to go along as well."""
+    takes = []
+    for name, travel in (("here", False), ("away", True)):
+        (tmp_path / name).mkdir()
+        motion = {"fps": [24, 1], "gait": {"order": ["start", "stop"], "travel": travel}}
+        spec = spec_of(tmp_path / name, motion=motion)
+        spec.write_text(json.dumps({k: v for k, v in read(spec).items() if k != "pose"}), encoding="utf-8")
+        build(spec, tmp_path / name / "take")
+        takes.append(tmp_path / name / "take")
+        (text,) = re.findall(r'id="data"[^>]*>([^<]+)<', (takes[-1] / "viewer.html").read_text("utf-8"))
+        assert json.loads(base64.b64decode(text))["away"] is travel
+    here, away = map(Viewing, takes)
+    last = len(here.matrices) - 1
+    assert np.abs(away.matrices[last, 0, 1, 3] - here.matrices[last, 0, 1, 3]) > 1
+    for view in ("left", "oblique"):
+        one, other = (np.asarray(look.draw(view, last, height=300)).astype(int) for look in (here, away))
+        assert one[..., 3].any() and (np.abs(one - other).max(axis=2) > 2).mean() < 0.002
+
+
 def test_a_design_without_a_tour_has_no_postures(tmp_path):
     build(spec_of(tmp_path, pose="step"), tmp_path / "take")
     assert "marks" not in read(tmp_path / "take" / "playback.json")
