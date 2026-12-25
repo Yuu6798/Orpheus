@@ -42,7 +42,8 @@ def fragments(screen, faces, width, height):
         yield (y * width + x)[keep], i[keep] + first, np.column_stack((1 - u - v, u, v))[keep]
 
 
-def render(mesh, paint, coords, view, size, origin, scale=1.0, *, clay=None):
+def render(mesh, paint, coords, view, size, origin, scale=1.0, *, clay=None, which=None):
+    """which: an array of whole numbers, (height, width). It takes the number of the face in every pixel, or -1."""
     width, height = size
     if min(size) < 1 or max(size) > 4096 or not (0 < scale < 1e5):
         raise ValueError("invalid review frame")
@@ -53,8 +54,8 @@ def render(mesh, paint, coords, view, size, origin, scale=1.0, *, clay=None):
     depth = vertices @ eye
     z = np.full(height * width, -np.inf)
     pixels = np.zeros((height * width, 4), np.uint8)
+    visible = np.full(height * width, -1, dtype=np.int32)
     if clay is not None:
-        visible = np.full(height * width, -1, dtype=np.int32)
         light = unit(eye + np.array([-0.38 * c, -0.38 * s, 0.92]))
     if isinstance(paint, Atlas):
         draws = batches(mesh, paint.materials)
@@ -69,22 +70,23 @@ def render(mesh, paint, coords, view, size, origin, scale=1.0, *, clay=None):
             f = faces[idx]
             d = (depth[f] * bc).sum(1)
             if cutoff:
-                u, v = texels(mesh["uv"], f, bc, w, h)
-                keep = source[h - 1 - v, u, 3] >= 255 * cutoff
+                keep = solid(mesh, source, cutoff, f, bc)
                 flat, idx, f, d, bc = (a[keep] for a in (flat, idx, f, d, bc))
             np.maximum.at(z, flat, d)
             win = d == z[flat]
             tri, bary = f[win], bc[win]
+            visible[flat[win]] = idx[win]
             ao = (mesh["ao"][tri] * bary).sum(1)
             if clay is None:
                 u, v = texels(mesh["uv"], tri, bary, w, h)
                 rgb = source[h - 1 - v, u, :3]
             else:
-                visible[flat[win]] = idx[win]
                 normal = unit(np.einsum("ij,ijk->ik", bary, mesh["normals"][tri]))
                 rgb = (0.46 + 0.54 * np.maximum(0, normal @ light))[:, None] * [241, 233, 221]
             pixels[flat[win], :3] = np.rint(rgb * ao[:, None]).astype(np.uint8)
             pixels[flat[win], 3] = 255
+    if which is not None:
+        which[:] = visible.reshape(height, width)
     if clay is not None:
         seen = np.unique(visible[visible >= 0])
         back = seen[area_vectors(vertices, faces[seen]) @ eye < 0]
@@ -95,6 +97,13 @@ def render(mesh, paint, coords, view, size, origin, scale=1.0, *, clay=None):
             by_part={str(mesh["part_names"][i]): int(n) for i, n in zip(names, counts, strict=True)},
         )
     return Image.fromarray(pixels.reshape(height, width, 4))
+
+
+def solid(mesh, source, cutoff, faces, barycentric):
+    """Which of the samples lie where a cut-out texture is not cut away."""
+    h, w = source.shape[:2]
+    u, v = texels(mesh["uv"], faces, barycentric, w, h)
+    return source[h - 1 - v, u, 3] >= 255 * cutoff
 
 
 def texels(uv, faces, barycentric, w, h):

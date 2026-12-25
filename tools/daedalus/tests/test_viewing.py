@@ -244,6 +244,21 @@ def test_parts_are_named_hidden_and_told_apart(boxes):
             look.draw("front", **wrong)
 
 
+@pytest.mark.parametrize("alpha", [0, 255])
+def test_what_a_texture_cuts_away_hides_nothing(boxes, alpha):
+    """The plate in front of the trunk gets a texture that is cut away, or not."""
+    look = Viewing(boxes)
+    look.paint.images["net.png"] = np.array([[[32, 64, 192, alpha]]], np.uint8)
+    look.paint.materials["blue"].update(image="net.png", alpha_cutoff=0.5)
+    parts, (x, y) = ["trunk"] + ["plate.L"] * (alpha > 0), (65, 82)  # the middle of the plate
+    assert [row[0] for row in look.seen("front")] == parts
+    assert {part for part, _, _ in look.under(x, y)} == set(parts)
+    picture, plain = (np.asarray(look.draw("front", paint=paint)) for paint in ("parts", "colour"))
+    assert np.array_equal(picture[..., 3], plain[..., 3])
+    share = picture[y, x, :3] / look.colours  # the same in red, green and blue for the colour that is there
+    assert look.parts[np.ptp(share, axis=1).argmin()] == parts[-1]
+
+
 def test_a_jerk_of_one_frame_is_found_at_its_bone_and_its_frame(boxes):
     look = Viewing(boxes)
     good, hand = look.matrices, look.bones.index("Hand.L")

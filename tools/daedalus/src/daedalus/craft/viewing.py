@@ -22,8 +22,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 from ..contract import Design, read
 from ..coords import VIEWS, Coords, head_displacement
-from ..look.paint import Atlas
-from ..render import fragments, render
+from ..look.paint import Atlas, batches
+from ..render import fragments, render, solid
 from ..rig.skinning import LEVELS, blend
 
 PAINTS = ("colour", "clay", "parts")
@@ -148,10 +148,7 @@ class Viewing:
         mesh = self.faced(self.shaped(pose, only, hide), way)
         if paint != "parts":
             return render(mesh, self.paint, self.coords, "front", **shot, clay={} if paint == "clay" else None)
-        which, clay = (
-            self.which(mesh, shot),
-            np.asarray(render(mesh, self.paint, self.coords, "front", **shot, clay={})),
-        )
+        which, clay = self.which(mesh, shot)
         shade = clay[..., :1] / 241.0
         out = np.zeros_like(clay)
         out[..., :3] = np.rint(np.clip(self.colours[which] * (0.35 + 0.65 * shade), 0, 255))
@@ -159,20 +156,15 @@ class Viewing:
         return Image.fromarray(out)
 
     def which(self, mesh, shot):
-        """The number of the part in every pixel, -1 where there is none."""
-        n = len(self.parts)
-        i = np.arange(n)
-        flat = np.stack([i % 256, i // 256, 0 * i], 1).astype(np.uint8)[None]
-        uv = np.stack([(mesh["part"] + 0.5) / n, np.full(len(mesh["part"]), 0.5)], 1)
-        seen = np.asarray(
-            render(dict(mesh, uv=uv, ao=np.ones(len(uv))), flat, self.coords, "front", **shot)
-        ).astype(int)
-        return np.where(seen[..., 3] > 0, seen[..., 0] + 256 * seen[..., 1], -1)
+        """The number of the part in every pixel, -1 where there is none, and the picture in clay."""
+        face = np.empty(shot["size"][::-1], int)
+        clay = np.asarray(render(mesh, self.paint, self.coords, "front", **shot, clay={}, which=face))
+        return np.where(face < 0, -1, mesh["part"][mesh["faces"][face, 0]]), clay
 
     def seen(self, view="front", pose=None, *, only=(), hide=(), **camera):
         """[(part, its colour in a picture with `paint="parts"`, pixels)], the largest first."""
         shot, way = self.camera(view, pose, **camera)
-        which = self.which(self.faced(self.shaped(pose, only, hide), way), shot)
+        which, _ = self.which(self.faced(self.shaped(pose, only, hide), way), shot)
         parts, counts = np.unique(which[which >= 0], return_counts=True)
         rows = [
             (self.parts[i], "#%02x%02x%02x" % tuple(self.colours[i]), int(n))
@@ -186,12 +178,15 @@ class Viewing:
         mesh = self.faced(self.shaped(pose, only, hide), way)
         points, faces = mesh["vertices"], mesh["faces"]
         screen = self.coords.project(points, "front", shot["origin"], shot["scale"]) - [x, y]
-        found = []
-        for _, i, w in fragments(screen, faces, 1, 1):
-            tri = points[faces[i]]
-            normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
-            deep = np.einsum("nk,nk->n", w, tri[..., 1])
-            found += zip(deep, mesh["part"][faces[i, 0]], normal[:, 1] < 0, strict=True)
+        found, maps = [], {"paint.png": self.paint.pixels, **self.paint.images}
+        for first, end, key, cutoff in batches(mesh, self.paint.materials):
+            for _, i, w in fragments(screen, faces[first:end], 1, 1):
+                keep = solid(mesh, maps[key], cutoff, faces[first + i], w) if cutoff else slice(None)
+                i, w = first + i[keep], w[keep]
+                tri = points[faces[i]]
+                normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+                deep = np.einsum("nk,nk->n", w, tri[..., 1])
+                found += zip(deep, mesh["part"][faces[i, 0]], normal[:, 1] < 0, strict=True)
         found.sort(key=lambda hit: hit[0])
         first = found[0][0] if found else 0.0
         return [(self.parts[p], round(1000 * float(d - first), 2), bool(front)) for d, p, front in found]
