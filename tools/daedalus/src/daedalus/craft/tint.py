@@ -8,7 +8,7 @@ from scipy import sparse
 from scipy.ndimage import gaussian_filter
 
 from . import raster
-from .curves import F, directions, unit
+from .curves import F, beside, directions, unit
 from .pieces import square
 
 
@@ -20,7 +20,7 @@ def hidden(points, normals, blockers, ways, *, lift=1.0, px=1.0, reach=1e9):
     """
     hit, total = np.zeros(len(points)), np.zeros(len(points))
     for d in ways:
-        u = unit(np.cross(d, [0, 0, 1.0]))
+        u = unit(np.cross(d, beside(d)))
         w = np.cross(d, u)
         q, z = np.stack([blockers @ u, blockers @ w], axis=-1), (blockers @ d).mean(axis=1)
         p = np.stack([points @ u, points @ w], axis=-1)

@@ -141,14 +141,24 @@ class Rig:
         return out
 
     def shares(self, points, values, scale=1.0):
-        """Shares of bones from values of joints. A joint that is missing counts as 0."""
-        n, order, out = len(points), [j for j in self.parent if j in values], Table(len(points))
+        """Shares of bones from values of joints. The root is 1 everywhere, whatever the table says.
+
+        A joint that is missing gets nothing itself. It counts as 0 when nothing beyond it is given either, and
+        otherwise passes on what the joints beyond it take.
+        """
+        n, out = len(points), Table(len(points))
+        given = {j: np.clip(v, 0, 1) for j, v in values.items() if j != self.root}
+        for j in reversed(self.parent):  # tips first
+            beyond = [given[c] for c, a in self.parent.items() if a == j and c in given]
+            if beyond and j != self.root and j not in given:
+                given[j] = np.minimum(sum(beyond), 1)
+        order = [j for j in self.parent if j in given]
         kids = {}
         for c in order:
             kids.setdefault(self.parent[c], []).append(c)
-        val = {None: np.ones(n), self.root: np.ones(n)}
+        val = {self.root: np.ones(n)}
         for j in order:  # never more than the joint before it
-            val[j] = np.minimum(np.clip(values[j], 0, 1), val.get(self.parent[j], np.ones(n)))
+            val[j] = np.minimum(given[j], val[self.parent[j]])
 
         def shrink(j, k):
             val[j] = val[j] * k
@@ -161,7 +171,7 @@ class Rig:
             if np.any(k < 1):
                 for c in children:
                     shrink(c, k)
-        own = {j: np.maximum(val[j] - sum((val[c] for c in kids.get(j, [])), np.zeros(n)), 0) for j in val if j}
+        own = {j: np.maximum(val[j] - sum((val[c] for c in kids.get(j, [])), np.zeros(n)), 0) for j in val}
         # Give both sides of every joint to that joint, and lead them through its helpers
         near = {j: np.zeros(n) for j in own}
         for c in order:
@@ -238,7 +248,7 @@ def hang(columns, place, body, part=1.0, into=None):
     """Go over from the body into hanging chains.
 
     columns = [(bone names from the top down, share per point), ...], place from `rung`. Half a bone above the
-    head everything still belongs to `body`.
+    head everything still belongs to `body`. Below the end of a shorter chain everything hangs on its last bone.
     """
     out = into or Table(body.n)
     up = np.clip(0.5 - place, 0, 1)
@@ -249,7 +259,7 @@ def hang(columns, place, body, part=1.0, into=None):
         low = np.clip(place - (i - 0.5), 0, 1) if i else np.clip(place + 0.5, 0, 1)
         h = low - (np.clip(place - (i + 0.5), 0, 1) if i < n - 1 else 0)
         for bones, share in columns:
-            out.add(bones[i], part * h * share)
+            out.add(bones[min(i, len(bones) - 1)], part * h * share)
     return out
 
 
@@ -354,6 +364,10 @@ def relax(table, faces, rounds=6, rim=4):
 
 
 def _solve(table, laplacian, free):
+    _, piece = csgraph.connected_components(laplacian)
+    held = np.zeros(piece.max() + 1, bool)
+    held[np.unique(piece[~free])] = True
+    free = free & held[piece]  # nothing tells what a loose bit should get
     names, w = table.matrix()
     w = np.array(w)
     if free.any():
@@ -375,10 +389,7 @@ def membrane(table, faces, free):
     pairs = np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]]
     a = sparse.coo_matrix((np.ones(2 * len(e)), pairs), shape=(table.n, table.n)).tocsr()
     a.data[:] = 1.0
-    _, piece = csgraph.connected_components(a)
-    held = np.zeros(piece.max() + 1, bool)
-    held[np.unique(piece[~free])] = True
-    return _solve(table, sparse.diags(np.asarray(a.sum(1)).ravel()) - a, free & held[piece])
+    return _solve(table, sparse.diags(np.asarray(a.sum(1)).ravel()) - a, free)
 
 
 def even_out(table, points, faces, crease, poses, *, band=42.0, limit=1.0, hard=0.7, rounds=6, finish=12):
@@ -389,7 +400,8 @@ def even_out(table, points, faces, crease, poses, *, band=42.0, limit=1.0, hard=
     again as a membrane whose edges grow harder where they stretch.
 
     poses(table) returns the bent points of every pose that must look right. limit scales the band per point, 0
-    where nothing may change, for example on top of the shoulder.
+    where nothing may change, for example on top of the shoulder. Loose bits that lie wholly inside the band keep
+    their shares.
     """
     n, e = len(points), np.unique(np.sort(_edges(faces), axis=1), axis=0)
     long = np.linalg.norm(points[e[:, 0]] - points[e[:, 1]], axis=1)

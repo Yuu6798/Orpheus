@@ -8,19 +8,29 @@ from PIL import Image
 from scipy import ndimage
 
 
+def grey(picture):
+    """Brightness from 0 to 255. Pillow cuts 16 bits off there instead of scaling them."""
+    if picture.mode.startswith("I;16"):
+        return Image.fromarray((np.asarray(picture) >> 8).astype(np.uint8))
+    return picture.convert("L")
+
+
 def coverage(source, threshold=128):
-    """Where a layer or a mask is filled: its alpha, or the brightness of a greyscale picture or an array."""
+    """Where a layer or a mask is filled: its alpha, or the brightness of a greyscale picture or an array.
+
+    The threshold counts from 0 to 255. Pictures and arrays with 16 bits are scaled to that.
+    """
     if isinstance(source, Image.Image):
         if "A" in source.getbands() or "transparency" in source.info:
             source = source.convert("RGBA").getchannel("A")
-        elif source.mode in ("1", "L", "I", "I;16"):
-            source = source.convert("L")
+        elif source.mode in ("1", "L", "I", "I;16", "I;16B"):
+            source = grey(source)
         else:
             raise ValueError("use an alpha layer or a greyscale mask")
     m = np.asarray(source)
     if m.ndim != 2:
         raise ValueError(f"a mask has rows and columns only, not {m.shape}")
-    return m if m.dtype == bool else m >= threshold
+    return m if m.dtype == bool else (m >> 8 if m.dtype == np.uint16 else m) >= threshold
 
 
 def contours(mask):

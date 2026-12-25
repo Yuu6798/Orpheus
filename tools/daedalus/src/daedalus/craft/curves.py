@@ -144,6 +144,11 @@ def noise1(x, seed, n=512):
     return t[i % n] * (1 - f) + t[(i + 1) % n] * f
 
 
+def beside(d):
+    """An axis that a direction does not run along, to build a frame around it: the rows, unless it is vertical."""
+    return np.array([0, 0, 1.0] if np.abs(d[:2]).max() > 1e-9 else [1.0, 0, 0])
+
+
 def directions(n, axis, half_deg):
     """n even directions inside a cone."""
     c = np.asarray(axis, float) / np.linalg.norm(axis)
@@ -151,7 +156,7 @@ def directions(n, axis, half_deg):
     z = 1 - i / n * (1 - np.cos(np.radians(half_deg)))
     a = np.pi * (1 + 5**0.5) * i
     r = np.sqrt(1 - z * z)
-    u = np.cross(c, [0, 0, 1.0])
+    u = np.cross(c, beside(c))
     u /= np.linalg.norm(u)
     w = np.cross(c, u)
     return z[:, None] * c + (r * np.cos(a))[:, None] * u + (r * np.sin(a))[:, None] * w

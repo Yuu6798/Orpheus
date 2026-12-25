@@ -176,7 +176,7 @@ Trims()                                          # .tile(key, img) / .add(name, 
 plated_cone(spine, radii, plates, *, drop=0.18, lip=0.12, notch=0.16, cusp=0.14, lobes=4, tuck=0.72, taper_tip=True, rivets=6, rivet_radius=0.11, sides=28, rows=9) -> (plates_list, rivets_list)
 plate_tile(base=(25,22,27), dark=(7,6,9), rim=(226,220,230), *, sheen=(130,122,134), groove=0.915, rim_at=0.974, shape=(240,512), seed=0) -> rgb
 rimmed_petal_tile(length, width, outline, *, stops, inner_rim=(226,146,62), outer_rim=(255,246,226), rim_width=1.15, fold_color=(128,0,10), sheen_color=None, darken=1.0, size=512) -> rgb
-tube(path, radius, *, tip=None, sides=10, closed=False) | rope(path, r_a, r_b, twist) | turned(o, axis, profile) | ball(c, axes, r) | drum(c, axes, r)
+tube(path, radius, *, tip=None, sides=10, closed=False) | rope(path, r_a, r_b, twist) | turned(o, axis, profile, sides=20, *, wall=False) | ball(c, axes, r) | drum(c, axes, r)
 petal(length, width, outline) | place(piece, at, yaw, pitch, roll) | untangle(pieces) | tassel(o, down, out, length, r_top, r_bot, top_h, strands=16) | strand_tile(...) | cord_tile(...)
 
 # pen.py, tint.py, weights.py, pieces.py

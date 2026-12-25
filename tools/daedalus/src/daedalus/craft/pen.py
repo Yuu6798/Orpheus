@@ -53,13 +53,16 @@ class Pen:
         k = raster.polygon(p - [x0, y0], (y1 - y0, x1 - x0), alpha)
         return (x0, y0, x1, y1), raster.blur(k, soft) if soft else k
 
+    def _marks(self, points, alpha, soft, before=2):
+        """The masks of a shape of the drawing and its copies over the side edges, with the columns each was moved by."""
+        p, w = self.place(points), self.c.shape[1]
+        if np.isfinite(p).all():
+            for dx in (0, w - 1, 1 - w) if self.wrap else (0,):
+                if (hit := self._mask(p + [dx, 0], alpha, soft, before)) is not None:
+                    yield *hit, dx
+
     def poly(self, points, colour, alpha=1.0, soft=0.0):
-        p0, w = self.place(points), self.c.shape[1]
-        for dx in (0, w - 1, 1 - w) if self.wrap else (0,):
-            p = p0 + [dx, 0]
-            if not np.isfinite(p).all() or (hit := self._mask(p, alpha, soft)) is None:
-                continue
-            (x0, y0, x1, y1), k = hit
+        for (x0, y0, x1, y1), k, _ in self._marks(points, alpha, soft):
             q = self.c[y0:y1, x0:x1]
             if self.c.ndim == 2:
                 np.maximum(q, k * F(colour), out=q)
@@ -68,14 +71,14 @@ class Pen:
 
     def gradient(self, points, stops, start, end, alpha=1.0, soft=0.0):
         """A shape whose colour runs from start to end."""
-        (a, b), hit = self.place([start, end]), self._mask(self.place(points), alpha, soft, 3)
-        if hit is None:
+        a, b = self.place([start, end])
+        if not np.isfinite([a, b]).all():
             return
-        (x0, y0, x1, y1), k = hit
-        x, y = np.meshgrid(np.arange(x0, x1), np.arange(y0, y1))
-        v = ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / max(((b - a) ** 2).sum(), 1e-6)
-        q = self.c[y0:y1, x0:x1]
-        q += k[..., None] * (ramp(np.clip(v, 0, 1), stops) - q)
+        for (x0, y0, x1, y1), k, dx in self._marks(points, alpha, soft, 3):
+            x, y = np.meshgrid(np.arange(x0, x1) - dx, np.arange(y0, y1))
+            v = ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / max(((b - a) ** 2).sum(), 1e-6)
+            q = self.c[y0:y1, x0:x1]
+            q += k[..., None] * (ramp(np.clip(v, 0, 1), stops) - q)
 
     def stroke(self, points, width, colour, alpha=1.0, n=48, one=False, soft=0.0, smooth=True):
         """A line of changing half width. one=True swells to one side only, which reads as a fold."""

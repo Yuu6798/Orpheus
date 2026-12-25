@@ -337,7 +337,7 @@ def shoot(field, centres, across, away, angles, reach=70.0, step=2.0, rounds=26)
     """A clean (rows, columns, 3) grid on a distance field, by rays from a centre line. Returns it with the radii.
 
     Rays go along cos(angle) * across + sin(angle) * away and stop at the first exit, so a bent tube never picks
-    up its own far side.
+    up its own far side. Every ray has to come out within reach.
     """
     a = np.radians(angles)
     d = np.cos(a)[None, :, None] * across[:, None] + np.sin(a)[None, :, None] * away[:, None]
@@ -350,6 +350,8 @@ def shoot(field, centres, across, away, angles, reach=70.0, step=2.0, rounds=26)
     for q in np.arange(0.0, reach + step, step):
         new = (~done) & (inside(np.full(size, q)) > 0)
         hit[new], done[new] = max(q - step, 0.0), True
+    if not done.all():
+        raise ValueError(f"{(~done).sum()} of {done.size} rays are still inside after {reach}: give a larger reach")
     lo, hi = hit, hit + step
     for _ in range(rounds):
         m = 0.5 * (lo + hi)

@@ -365,6 +365,8 @@ class Pale:
         if lock.options.get("part"):
             chance = chance + 2.2 * np.exp(-(((at - self.parting_light[0]) / self.parting_light[1]) ** 2))
         n = count(lock.options.get("gloss", 1.0) * float(np.trapezoid(lock.w, lock.s)) / area)
+        if not chance.any():  # the whole lock lies in the grey of the band
+            return im
         for s0 in rg.choice(at, n, p=chance / chance.sum()):
             reach, q0 = rg.uniform(short, long), rg.uniform(-0.8, 0.8)
             i, j = np.searchsorted(s, [s0 - reach, s0 + reach])

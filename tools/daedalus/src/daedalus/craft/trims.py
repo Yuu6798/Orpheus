@@ -106,10 +106,11 @@ def rope(path, radius, strand, period, *, strands=2, squash=1.0, sides=9, up=(0.
     return out
 
 
-def turned(start, axis, profile, sides=20):
+def turned(start, axis, profile, sides=20, *, wall=False):
     """A shape from a lathe: bells, caps, cut stones. profile is a `(distance along the axis, radius)` table.
 
-    Let both ends nearly close. A profile that turns back makes a wall with an inside.
+    Let both ends nearly close. A profile that turns back makes a wall with an inside. Say wall=True for it, so that
+    its tile runs along the profile. Counted along the axis, it would leave the tile beyond the end of the profile.
     """
     d = unit(np.asarray(axis, float))
     a = np.array([1.0, 0, 0]) if abs(d[0]) < 0.9 else np.array([0, 0, 1.0])
@@ -117,7 +118,10 @@ def turned(start, axis, profile, sides=20):
     c, q, t = np.cross(d, a), np.asarray(profile, float), np.linspace(0, 2 * np.pi, sides, endpoint=False)
     around = np.cos(t)[None, :, None] * a + np.sin(t)[None, :, None] * c
     v = (np.asarray(start, float) + q[:, None, :1] * d + q[:, None, 1:2] * around).reshape(-1, 3)
-    return Piece(v, *outward(v, *_ring(sides, (q[:, 0] - q[0, 0]) / (q[-1, 0] - q[0, 0]))))
+    s = q[:, 0] - q[0, 0]
+    if wall or abs(s[-1]) <= 1e-6 * np.ptp(s):
+        s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]
+    return Piece(v, *outward(v, *_ring(sides, s / s[-1])))
 
 
 def ball(centre, frame, radii, around=14, along=9, power=2.0):
