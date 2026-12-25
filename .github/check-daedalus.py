@@ -23,7 +23,8 @@ def check_distribution(directory):
         p.relative_to(ROOT / "src").as_posix(): p
         for p in PACKAGE.rglob("*")
         if p.suffix == ".py" or p.relative_to(PACKAGE).as_posix() in {
-            "viewer/viewer.html", "viewer/swing.js", "viewer/faces.js", "viewer/comparison.js",
+            "viewer/viewer.html", "viewer/swing.js", "viewer/sway.js", "viewer/faces.js", "viewer/comparison.js",
+            "viewer/finish.js",
         }
     }
     if sorted(included) != sorted(f"src/{n}" for n in files):

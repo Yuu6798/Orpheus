@@ -1126,17 +1126,18 @@
     {
       "ids": ["workflow.daedalus", "daedalus.build", "daedalus.measure", "daedalus.verify", "daedalus.replay", "daedalus.freeze", "daedalus.blender", "daedalus.render", "daedalus.recipe"],
       "maturity": "experimental",
-      "reviewed_on": "2026-12-25",
+      "reviewed_on": "2026-12-26",
       "review_basis": "現行のコード・テスト・資料と、非公開の実素材での照合の記録を突き合わせた。",
       "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
-      "reason": "実キャラクター 3 体で組み立てから model3d の受け渡しまでを確かめたのは、作り方の部品（craft）と表情を入れる前の実装。今の実装では、合成の人形と、実キャラクター 2 体の部品ごとの照合まで。",
-      "scope": "画素単位の断面・毛束・層マスクからの組み立て、塗膜とリグ、表情、揺れと動作の確認、GLB・VRM の書き出し、同じ枠での比較、EEVEE の試写、凍結と再生成、model3d への受け渡し。",
+      "reason": "実キャラクター 3 体で組み立てから model3d の受け渡しまでを確かめたのは、作り方の部品（craft）・表情・動きを入れる前の実装。今の実装では、合成の人形と、実キャラクター 2 体の部品ごとの照合まで。",
+      "scope": "画素単位の断面・毛束・層マスクからの組み立て、塗膜とリグ、表情、髪と布の揺れ、立つ・歩く・走る、崩れを見る姿勢、GLB・VRM の書き出し、同じ枠での比較、EEVEE の試写、凍結と再生成、model3d への受け渡し。",
       "evidence": [
         {"path": "docs/daedalus.md", "section": "## 確かめたこと", "summary": "実キャラクター 3 体での組み立て・照合・凍結・受け渡しの記録と、測った限界。"},
-        {"path": "docs/daedalus-craft.md", "section": "## 確かめたことと、まだ無い物", "summary": "2 体の台本を部品に差し替えた照合、表情の照合、初見の読み手の試し、まだ無い物。"},
+        {"path": "docs/daedalus-craft.md", "section": "## 確かめたことと、まだ無い物", "summary": "2 体の台本を部品に差し替えた照合、表情・揺れ・歩きの照合、初見の読み手の試し、まだ無い物。"},
+        {"path": "tools/daedalus/tests/test_move.py", "section": "def test_legs_stay_inside_the_skirt", "summary": "見本の人形が歩き出して止まるまで、脚がスカートの面から 4 mm より深く出ないことを確かめる。"},
         {"path": "tools/daedalus/tests/test_workflow.py", "section": "def test_surface_checks_use_posed_samples_and_original_face_ids", "summary": "動いた姿勢の面を、元の面の番号のまま model3d の検査へ渡す。"}
       ],
-      "limitations": ["独立した Python 3.13 の環境が要る。組立コードを実行するので、信頼できる設計書に限る。", "バイト一致は、同じ実行環境で作った一式が対象。GPU と Blender の描画は、同じ枠で差を見る。", "重ね着の検査は指定した対応点に限る。動きと絵の採否は人が決める（accepted は常に false）。", "Windows の 260 文字の上限に近い深い出力先では、model3d run の一時展開が失敗しうる。ほかの OS での実制作は未確認。"],
+      "limitations": ["独立した Python 3.13 の環境が要る。組立コードを実行するので、信頼できる設計書に限る。", "バイト一致は、同じ実行環境で作った一式が対象。GPU と Blender の描画は、同じ枠で差を見る。", "重ね着の検査は指定した対応点に限り、揺れは重ねた布どうしの当たりを計算しない。歩きは平らな床をまっすぐ進むだけ。動きと絵の採否は人が決める（accepted は常に false）。", "Windows の 260 文字の上限に近い深い出力先では、model3d run の一時展開が失敗しうる。ほかの OS での実制作は未確認。"],
       "promotion_criteria": ["今の実装で、実キャラクターの制作 1 本を、組み立てから描画の照合まで通して記録する。"]
     },
     {

@@ -4,6 +4,7 @@ import math
 
 import numpy as np
 
+from .finish import finish
 from .paint import GROUPS, colour
 
 DIRECTIONS = {"face": [-12, 38], "hair": [-20, 48], "body": [-28, 42], "legs": [-20, 39]}
@@ -33,6 +34,7 @@ def lighting(parts, materials, spec):
         "brow_alpha",
         "brow_distance_m",
         "turn_deg",
+        "finish",
     }
     if bad := sorted(set(look) - allowed):
         raise ValueError(f"unknown look settings: {bad}")
@@ -143,6 +145,7 @@ def lighting(parts, materials, spec):
         raise ValueError("invalid brow overlay")
     if len(angle) != 2 or not 0 <= angle[0] < angle[1] <= 90:
         raise ValueError("invalid eyebrow fade")
+    finished = finish(look.get("finish"))
     return dict(
         lights=[light_direction(directions[k]) for k in GROUPS],
         shadow_masks=masks,
@@ -157,4 +160,5 @@ def lighting(parts, materials, spec):
             outline=dict(meshes=list(widths), widths=widths, width_attribute="line", colors=colors),
         ),
         lit=lit,
+        **({} if finished is None else dict(finish=finished)),
     )

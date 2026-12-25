@@ -1,6 +1,7 @@
 """A 52-bone humanoid in the same +X left, -Y front, +Z up basis as the mesh."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -20,11 +21,13 @@ class Skeleton:
     rest: np.ndarray
     helpers: dict
     chains: dict
+    sway: dict = field(default_factory=dict)  # bones of the chains of `craft.sway`, by the name of the chain
 
     def index(self, name):
         return self.names.index(name)
 
     def record(self):
+        swaying = dict(sway=self.sway) if self.sway else {}
         return dict(
             names=self.names,
             parent=self.parent.tolist(),
@@ -35,11 +38,59 @@ class Skeleton:
             up="+Z",
             forward="-Y",
             weight_levels=LEVELS,
+            **swaying,
         )
 
 
+def full_helpers(side, pos):
+    """Bones that pass every bend and every twist on in steps: (name, carrier, position, what it turns).
+
+    Two bones that share a point draw it towards the straight line between them, and a joint that bends far loses its
+    thickness. Helpers in between keep it. At a shoulder and a hip the turn is split first, the direction of the limb
+    from the twist around it. The skin around the joint follows the direction only, and the twist grows along the
+    limb. A hand is split the other way round, because its twist happens in the forearm.
+    """
+    s = 1.0 if side == "L" else -1.0
+    third = ((1 / 3, 33), (2 / 3, 67))
+    for start, end, tip, away in (
+        ("Clavicle", "UpperArm", "Forearm", [s, 0.0, 0.0]),
+        ("Hips", "Thigh", "Shin", None),
+    ):
+        before = start if start == "Hips" else f"{start}.{side}"
+        joint: dict[str, Any] = dict(start=before, end=f"{end}.{side}", tip=f"{tip}.{side}", kind="ball")
+        if away:
+            joint["away"] = away
+        for tag, swing, twist in (
+            *((f"f{int(100 * f)}", f, 0.0) for f in (0.25, 0.5, 0.75)),
+            *((f"t{k}", 1.0, f) for f, k in ((0.0, 0), *third)),
+        ):
+            name = f"{end}.{side}.{tag}"
+            yield name, before, pos(f"{end}.{side}"), dict(joint, swing=swing, twist=twist)
+    a, b, c = (f"{k}.{side}" for k in ("UpperArm", "Forearm", "Hand"))
+    for f in (0.25, 0.5, 0.75):
+        yield f"{b}.f{int(100 * f)}", a, pos(b), dict(start=a, end=b, share=f, kind="bend")
+    for f, k in (*third, (1.0, 100)):
+        yield f"{b}.t{k}", b, pos(b) + (pos(c) - pos(b)) * f, dict(start=b, end=c, swing=0.0, twist=f, kind="wrist")
+    yield f"{c}.f50", b, pos(c), dict(start=b, end=c, swing=0.5, twist=1.0, kind="wrist")
+    a, b, c = (f"{k}.{side}" for k in ("Thigh", "Shin", "Foot"))
+    for f in (0.25, 0.5, 0.75):
+        yield f"{b}.f{int(100 * f)}", a, pos(b), dict(start=a, end=b, share=f, kind="bend")
+    yield f"{b}.twist", b, (pos(b) + pos(c)) * 0.5, dict(start=b, end=c, share=0.5, kind="twist")
+    yield f"{c}.f50", b, pos(c), dict(start=b, end=c, share=0.5, kind="bend")
+    for finger in DIGITS:
+        start = f"Hand.{side}"
+        for i in (1, 2, 3):
+            end = f"{finger}{i}.{side}"
+            yield f"{end}.f50", start, pos(end), dict(start=start, end=end, share=0.5, kind="bend")
+            start = end
+
+
 def humanoid(coords, config):
-    """Defaults are proportions. Explicit landmarks and swing paths are absolute SSOT pixels."""
+    """Defaults are proportions. Explicit landmarks and swing paths are absolute SSOT pixels.
+
+    helpers  true: bends of elbows and knees, half the twist of forearms and shins. "full": see `full_helpers`.
+             false: none
+    """
     names, parent, positions = [], [], []
     helpers, chains = {}, {}
     explicit = config.get("joints", {})
@@ -84,7 +135,15 @@ def humanoid(coords, config):
                 shift = np.array([0, (2 - k) * 3, 0]) if i == 1 else np.zeros(3)
                 add(name, start, pos(start) + scale * (d * axis + shift))
                 start = name
-    if config.get("helpers", True):
+    style = config.get("helpers", True)
+    if isinstance(style, str) and style != "full":
+        raise ValueError('rig.helpers must be true, false or "full"')
+    if style == "full":
+        for side in SIDES:
+            for name, carrier, place, info in list(full_helpers(side, pos)):
+                add(name, carrier, place)
+                helpers[name] = info
+    elif style:
         for side in SIDES:
             for before, joint, end in (("UpperArm", "Forearm", "Hand"), ("Thigh", "Shin", "Foot")):
                 a, b, c = (s + "." + side for s in (before, joint, end))
@@ -118,10 +177,49 @@ def humanoid(coords, config):
     return Skeleton(names, np.asarray(parent), rest, helpers, chains)
 
 
+def arc(a, b):
+    """The shortest turns that take the directions a to the directions b."""
+    a, b = np.broadcast_arrays(np.asarray(a, float), np.asarray(b, float))
+    w = 1 + (a * b).sum(-1, keepdims=True)
+    return Rotation.from_quat(np.concatenate([np.cross(a, b), np.maximum(w, 1e-9)], axis=-1))
+
+
+def swing_twist(turn, axis, away=None):
+    """Split the turns of a limb: turn = swing * twist, the twist first and around `axis`, the limb at rest.
+
+    The swing is the shortest way to where the limb points. A limb that points straight back along its rest direction
+    has no shortest way, and near it the split jumps. An arm that hangs at rest gets there whenever it is raised.
+    `away` is a direction the limb can never point against, such as straight out from the body. Measured from there,
+    the jump lies inside the trunk.
+    """
+    way = turn.apply(axis)
+    swing = arc(axis, way) if away is None else arc(away, way) * arc(away, axis).inv()
+    return swing, swing.inv() * turn
+
+
+def twist_of(turn, axis):
+    """The part of the turns that goes around an axis, the near way round."""
+    q = turn.as_quat()
+    angle = 2 * np.arctan2(q[:, :3] @ axis, q[:, 3])
+    angle = (angle + np.pi) % (2 * np.pi) - np.pi
+    return Rotation.from_rotvec(angle[:, None] * axis)
+
+
 def helper_rotation(sk, info, rotation):
     a, b = sk.index(info["start"]), sk.index(info["end"])
     base = rotation[:, a]
     delta = Rotation.from_matrix(base.transpose(0, 2, 1) @ rotation[:, b])
+    if info["kind"] in ("ball", "wrist"):
+        ball = info["kind"] == "ball"
+        axis = sk.rest[sk.index(info["tip"])] - sk.rest[b] if ball else sk.rest[b] - sk.rest[a]
+        axis = axis / np.linalg.norm(axis)
+        if ball:
+            swing, twist = swing_twist(delta, axis, info.get("away"))
+            part = swing ** info["swing"] * twist ** info["twist"]
+        else:
+            twist = twist_of(delta, axis)
+            part = twist ** info["twist"] * (twist.inv() * delta) ** info["swing"]
+        return base @ part.as_matrix()
     if info["kind"] == "twist":
         # Swing-twist decomposition: project the vector part of the relative quaternion onto the shaft.
         axis = sk.rest[b] - sk.rest[a]

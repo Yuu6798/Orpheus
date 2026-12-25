@@ -51,12 +51,7 @@ class Stills:
         with np.load(take / "model.npz") as file:
             self.mesh = {k: file[k] for k in file.files}
         self.parts = self.mesh["part_names"].tolist()
-        materials = read(take / "materials.json")
-        images = {
-            name: np.asarray(Image.open(take / name))
-            for name in sorted({"paint.png", *(m["image"] for m in materials.values() if "image" in m)})
-        }
-        self.paint = Atlas(images.pop("paint.png"), materials, images)
+        self.paint = Atlas.load(take)
         sheet, self.gaze = None, None
         if self.table["tiles"]:
             sheet = np.asarray(Image.open(take / "faces.png").convert("RGB"))
@@ -122,6 +117,8 @@ class Stills:
 
     def draw(self, state, view="portrait", *, box=None, zoom=1.0):
         """One picture. box = (left, top, right, bottom) in pixels of the view, as in its picture of the build."""
+        if view not in self.views:
+            raise ValueError(f"the design has no view {view!r}, use one of {list(self.views)}")
         frame = self.views[view]
         x0, y0, x1, y1 = box or (0, 0, *frame["size"])
         origin = [(o - a) * zoom for o, a in zip(frame["origin"], (x0, y0), strict=True)]

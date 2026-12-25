@@ -16,8 +16,10 @@
 !/src/daedalus/*/*.py
 !/src/daedalus/viewer/viewer.html
 !/src/daedalus/viewer/swing.js
+!/src/daedalus/viewer/sway.js
 !/src/daedalus/viewer/comparison.js
 !/src/daedalus/viewer/faces.js
+!/src/daedalus/viewer/finish.js
 /tests/*
 !/tests/*.py
 /examples/*
@@ -27,6 +29,8 @@
 !/examples/craft_build.py
 !/examples/face_spec.json
 !/examples/face_build.py
+!/examples/move_spec.json
+!/examples/move_build.py
 **/__pycache__/
 **/.venv/
 **/projects/

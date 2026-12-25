@@ -24,6 +24,7 @@ nav{position:absolute;top:16px;left:50%;transform:translateX(-50%);background:va
 nav button{border:none;padding:5px 14px;font-size:13px}
 #area{position:absolute;inset:71px 16px 44px;display:grid;place-items:center}
 #frame{position:relative}#screen,#sheet{display:block;width:100%;height:100%;position:absolute;inset:0}#screen{cursor:grab;touch-action:none}#screen:active{cursor:grabbing}#sheet{pointer-events:none;opacity:0}
+#desk.dusk{background:linear-gradient(#3a2c52,#6b4a72 48%,#c58670 80%,#5f4356)}#desk.dusk:before{display:none}#desk.dusk #tip{color:#e8d9e6}
 #tip{position:absolute;bottom:11px;color:var(--light);font-size:12px}#status{position:absolute;left:21px;top:27px;color:var(--teal);font-size:11px}
 #failure{max-width:85%;white-space:pre-wrap;position:absolute;z-index:3;color:#a02c19;background:white;padding:16px;border-radius:8px}
 aside{background:var(--paper);border-left:1px solid var(--line);overflow:auto;padding:19px 21px 24px}
@@ -78,6 +79,8 @@ dialog .row{flex-wrap:wrap}dialog .row h2{margin-bottom:0}dialog .row select{wid
 <label class="switch">ヤコビアン法線<input type="checkbox" id="jacobian" checked></label>
 <label class="switch">正射影<input type="checkbox" id="ortho" checked></label>
 <label class="switch" id="swingBox" hidden>揺れ物理<input type="checkbox" id="swing" checked></label>
+<label class="switch" id="followBox" hidden>光がついて来る<input type="checkbox" id="follow" checked></label>
+<label class="switch" id="duskBox" hidden>夕暮れ<input type="checkbox" id="dusk"></label>
 </section>
 <section>
 <h2><small>03</small>設定画を重ねる</h2>
@@ -98,6 +101,7 @@ dialog .row{flex-wrap:wrap}dialog .row h2{margin-bottom:0}dialog .row select{wid
 </main>
 <footer>
 <button id="play" class="primary">▶ 再生</button><span id="motion"></span>
+<select id="marks" aria-label="姿勢" hidden><option value="">姿勢を選ぶ</option></select>
 <input type="range" id="scrub" aria-label="フレーム" min="0" value="0">
 <output id="clock"></output><button id="bind">基本姿勢</button>
 <small id="numbers"></small>
@@ -112,6 +116,8 @@ dialog .row{flex-wrap:wrap}dialog .row h2{margin-bottom:0}dialog .row select{wid
 "use strict";
 const swingTrack = __SWING_TRACK__;
 const facePlayer = __FACE_PLAYER__;
+const chains = __CHAINS__;
+const finishing = __FINISH__;
 const $ = id=>document.getElementById(id);
 function fail(error){$("failure").hidden=false;$("failure").textContent=String(error);$("status").textContent="ERROR"}
 window.addEventListener("error",e=>fail(e.message));
@@ -124,11 +130,11 @@ function decode(s,Type=Float32Array){
 const data=JSON.parse(new TextDecoder().decode(decode($("data").textContent,Uint8Array)));
 $("data").remove();
 const canvas=$("screen"), gl=canvas.getContext("webgl2",{alpha:true,antialias:true,preserveDrawingBuffer:true});
-function program(vs,fs,feedback){
+function program(vs,fs,feedback,extra=""){
   const p=gl.createProgram();
   for(const [kind,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
     const shader=gl.createShader(kind);
-    gl.shaderSource(shader,"#version 300 es\nprecision highp float;\nprecision highp int;\n"+src);
+    gl.shaderSource(shader,"#version 300 es\n"+extra+"precision highp float;\nprecision highp int;\n"+src);
     gl.compileShader(shader);
     if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
     gl.attachShader(p,shader);
@@ -199,6 +205,11 @@ layout(location=10) in vec3 shadeColor;
 layout(location=11) in vec3 inkLinear;
 layout(location=12) in vec4 profile;
 layout(location=13) in vec4 skinValues;
+#ifdef FINISH
+layout(location=14) in vec4 glossValues;
+uniform float fine;
+flat out vec4 sheen;
+#endif
 uniform vec3 eye;
 uniform vec3 right;
 uniform vec3 up;
@@ -231,6 +242,9 @@ void main(){
   ink=inkLinear;
   ramp=profile;
   skin=skinValues;
+#ifdef FINISH
+  sheen=glossValues;
+#endif
   N=normal; P=point; UV=uv;
   float share=0.;
   for(int i=0;i<4;i++) if(int(joints[i])==boneID)share+=weights[i];
@@ -243,7 +257,11 @@ void main(){
     vec3 p=point-center;
     if(pass==1){
       if(style.w==0.) show=false;
+#ifdef FINISH
+      p+=normal*width*style.w*fine;
+#else
       p+=normal*width*style.w;
+#endif
     }
     if(pass==2){
       if(int(style.y)!=3) show=false;
@@ -348,13 +366,103 @@ vec3 eyeColour(int eyeball,vec2 uv,vec2 step2){
   }
   return result;
 }
-vec3 softSkin(vec3 base,vec3 n,vec3 sun,float occlusion,out float darkness){
+#ifdef FINISH
+// What look.finish adds. All lengths are metres on a body of 1.6 m
+flat in vec4 sheen;
+uniform highp sampler2DArrayShadow nearer;
+uniform sampler2D gloss;
+uniform vec3 lightX[4];
+uniform vec3 lightY[4];
+uniform vec3 lightBox[4];
+uniform vec2 lightBias[4];
+uniform float lightWide;
+uniform float body;
+uniform float turn;
+vec2 disc(int i,float n,float spin){
+  float a=float(i)*2.3999632+spin;
+  return sqrt((float(i)+.5)/n)*vec2(cos(a),sin(a));
+}
+// How much of the light arrives, and how far away the thing is that stops the rest: its shadow is as soft as it is far
+vec2 arrives(int g,vec3 n,float lit){
+  if(!shadow||lit<-.04)return vec2(1.,0.);
+  vec3 box=lightBox[g], at=P+n*lightBias[g].x*(3.-2.*clamp(lit,0.,1.))+lights[g]*lightBias[g].y;
+  vec3 q=(lightProj[g]*vec4(at,1.)).xyz*.5+.5;
+  if(any(lessThan(q.xy,vec2(0.)))||any(greaterThan(q.xy,vec2(1.))))return vec2(1.,0.);
+  float spin=6.2831853*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+turn);
+  vec2 slope=vec2(dot(n,lightX[g]),dot(n,lightY[g]))/max(lit,.22);
+  float deep=0.,hits=0.,open=0.;
+  for(int i=0;i<8;i++){
+    vec2 o=disc(i,8.,spin)*.011*body;
+    float d=textureLod(depthMaps,vec3(q.xy+o*box.xy,float(g)),0.).r, e=q.z+(dot(slope,o)-.0004*body)/box.z;
+    if(d<e){deep+=e-d;hits+=1.;}
+  }
+  if(hits<.5)return vec2(1.,0.);
+  float far=deep/hits*box.z;
+  if(hits>7.5)return vec2(0.,far);
+  float wide=clamp(far*lightWide,.0007*body,.0085*body);
+  for(int i=0;i<14;i++){
+    vec2 o=disc(i,14.,spin)*wide;
+    open+=texture(nearer,vec4(q.xy+o*box.xy,float(g),q.z+dot(slope,o)/box.z));
+  }
+  return vec2(open/14.,far);
+}
+#ifdef SMOOTH
+// Cubic instead of linear between the pixels of a picture. Small pictures come from its smaller copies
+vec3 smoothPaint(vec2 uv){
+  vec2 s=vec2(textureSize(paint,0)), d=fwidth(uv*s);
+  if(max(d.x,d.y)>1.4)return texture(paint,uv,-.4).rgb;
+  vec2 p=uv*s-.5, f=fract(p);p-=f;
+  vec2 f2=f*f, f3=f2*f, w0=(1.-f)*(1.-f)*(1.-f)/6., w1=(4.-6.*f2+3.*f3)/6., w3=f3/6., w2=1.-w0-w1-w3, g0=w0+w1, g1=w2+w3;
+  vec2 a=(p+w1/g0-.5)/s, b=(p+w3/g1+1.5)/s;
+  return (textureLod(paint,a,0.).rgb*g0.x+textureLod(paint,vec2(b.x,a.y),0.).rgb*g1.x)*g0.y
+        +(textureLod(paint,vec2(a.x,b.y),0.).rgb*g0.x+textureLod(paint,b,0.).rgb*g1.x)*g1.y;
+}
+#endif
+#endif
+#ifdef DUSK
+uniform float dusk;
+uniform vec3 duskKey;
+uniform vec3 duskShade;
+uniform vec3 duskSun;
+uniform vec3 duskSky;
+uniform vec3 sunWay;
+uniform vec3 skyWay;
+uniform vec3 middle[2];
+// A low sun behind the body on one side, the sky on the other, and little light from the front.
+// what: 0 cloth, 1 skin, 2 hair, 3 things that stay bright. open: how much of the main light arrives
+vec3 evening(vec3 c,vec3 raw,vec3 n,float open,int what,vec2 at){
+  if(what==3)return c*duskKey*1.5;
+  float side=1.-abs(dot(n,eye)), sun=dot(n,sunWay), sky=dot(n,skyWay);
+  vec3 up=middle[1]-middle[0], from=P-middle[0];
+  float x=dot(from-up*clamp(dot(from,up)/dot(up,up),0.,1.),right)/body;   // the body itself keeps the sun off its other side
+  float near=smoothstep(-.15,.10,x*sign(dot(sunWay,right))), far=smoothstep(-.12,.13,x*sign(dot(skyWay,right)));
+  if(what==2){
+    const vec3 luma=vec3(.3,.5,.2);
+    float bright=(dot(raw,luma)+.002)/(dot(linearRGB(srgb(textureLod(paint,at,5.).rgb)),luma)+.002), t=smoothstep(.95,1.7,bright);
+    c*=mix(duskShade*.55,duskKey*.80,open*smoothstep(-.35,.85,dot(n,lights[1])));
+    return c+duskSun*smoothstep(-.05,.45,side)*smoothstep(-.16,.42,sun)*(.06+.90*t)*(.12+.88*near)
+            +duskSky*smoothstep(0.,.60,side)*smoothstep(-.10,.55,sky)*(.05+.60*t)*(.15+.85*far);
+  }
+  if(what==1){
+    float top=smoothstep(.46,1.02,n.z*.60+sun*.70)*(.25+.75*open)*(.40+.60*near);
+    vec3 glow=mix(duskSun,vec3(1.),.6), b=c*mix(duskShade,duskKey,open)*mix(vec3(1.),vec3(.76,.66,.71),smoothstep(.10,-.85,n.z+.25*sun));
+    b=mix(b,c*mix(duskSun,vec3(1.),.5)*.9,top*.88);
+    b+=(glow-b)*(.55*smoothstep(.28,.62,side)+.45*smoothstep(.55,.78,side))*smoothstep(.02,.50,sun)*.84*(.25+.75*near);
+    return b+(duskSky-b)*(.30+.70*far)*smoothstep(.66,.99,side)*smoothstep(.25,.85,sky)*.50;
+  }
+  vec3 a=c;
+  float p=smoothstep(.16,.80,side)*smoothstep(.10,.80,sun)*(.30+.70*near), q=smoothstep(.40,.95,side)*smoothstep(.10,.80,sky)*(.35+.65*far);
+  return c*mix(duskShade,duskKey,open)+(a*.9+.035)*(duskSun*p+duskSky*q);
+}
+#endif
+vec3 softSkin(vec3 base,vec3 n,vec3 sun,float occlusion,float least,out float darkness,out float light){
   float through=1.-smoothstep(-.04,.20,dot(n,sun))*occlusion;
   float facing=dot(normalize(n+vec3(0,0,.30)),sun);
   float form=.5*(smoothstep(-.30,.62,facing)+smoothstep(-.30,1.04,facing));
   float side=1.-abs(dot(n,eye));
   float dip=.07*(1.-smoothstep(-1.,.30,n.z))+.11*smoothstep(.45,1.,side);
-  darkness=skin.x*(.55*max(0.,.95-form*mix(.17,1.,through))+dip);
+  light=form*mix(least,1.,through);
+  darkness=skin.x*(.55*max(0.,.95-light)+dip);
   float red=skin.y*(.40*through*(1.-through)+.22*form*(1.-form));
   vec3 dyed=base*exp(-darkness*vec3(.30,1.,.97))*(1.-red*vec3(0.,1.,.95));
   float h=max(0.,dot(n,normalize(sun+eye)));
@@ -362,6 +470,9 @@ vec3 softSkin(vec3 base,vec3 n,vec3 sun,float occlusion,out float darkness){
   vec3 rear=.7796*right+.4145*cross(vec3(0,0,1),right)+vec3(0,0,.4695);
   float rim=skin.w*max(.42*smoothstep(.70,.96,side)*smoothstep(-.1,.7,dot(n,rear)),
                        .50*smoothstep(.58,.82,side)*smoothstep(.12,.55,n.z)*through);
+#ifdef DUSK
+  rim*=1.-dusk;
+#endif
   float amount=clamp((sheen+rim)*smoothstep(.5,.78,base.g/max(base.r,.02)),0.,1.);
   return mix(dyed,vec3(1.,.985,.98),amount);
 }
@@ -383,9 +494,27 @@ void main(){
   vec3 localN=vec3(dot(n,right),dot(n,up),dot(n,eye));
   int group=int(props.x),kind=int(props.y);
   vec2 tex=kind==2?area.xy+area.zw*(localN.xy*.5+.5):UV;
+#ifdef SMOOTH
+  vec4 texel=vec4(srgb(kind==2?textureLod(paint,tex,0.).rgb:smoothPaint(tex)),textureLod(paint,tex,0.).a);
+#else
   vec4 texel=texture(paint,tex);
+#endif
   if(texel.a<cutoff)discard;
+#ifdef FINISH
+  if(pass==1){
+    // The line is the far side of the swollen figure. Where bones turned a strand inside out, its near side would show
+    vec3 away=cross(dFdx(P),dFdy(P));
+    if(dot(away,eye)>0.)away=-away;
+    if(dot(n,away)<-.5*length(away))discard;
+#ifdef DUSK
+    colour=vec4(ink*mix(vec3(1.),duskKey*.8,dusk),1.);return;
+#else
+    colour=vec4(ink,1.);return;
+#endif
+  }
+#else
   if(pass==1){colour=vec4(srgb(ink),1.);return;}
+#endif
   vec3 base=texel.rgb, wash=vec3(1.);
   if(id==plates.x||id==plates.y)base=eyeColour(id==plates.x?0:1,UV,grain);
   for(int i=0;i<marks;i++){
@@ -397,16 +526,37 @@ void main(){
     else wash*=mix(vec3(1.),linearRGB(mark),markUse[i].y);
   }
   float lit=dot(n,lights[group]);
-  float occlusion=shadow?shade(group,lit):0.;
-  float darkness=0.;
+  float darkness=0.,light=1.;
   vec3 pigment=linearRGB(base);
+#ifdef FINISH
+  if(shadow&&ramp.w<.5&&kind==0){
+    vec2 s=arrives(group,n,ramp.z>.5?max(lit,.30):lit);
+    light=mix(1.,s.x,1.-.6*smoothstep(.01,.10,s.y/body));   // the shadow of a thing far away is weaker, too
+    darkness=ramp.z>.5?1.-light:1.-smoothstep(ramp.x,ramp.y,light*max(lit,0.));
+    light=1.-darkness;
+    pigment*=mix(vec3(1.),tone,darkness);
+  }else if(shadow&&ramp.w<.5&&kind==1){
+    vec2 s=arrives(group,n,lit);
+    pigment=softSkin(pigment,n,lights[group],1.-s.x,.34*smoothstep(.01,.16,s.y/body),darkness,light);
+  }
+  if(sheen.x>0.){
+    vec3 g=linearRGB(textureLod(gloss,area.xy+area.zw*(localN.xy*.5+.5),0.).rgb);
+    if(sheen.x<1.5)pigment=1.-(1.-pigment)*(1.-g*sheen.y);else pigment*=mix(vec3(1.),g,sheen.y);
+  }
+#ifdef DUSK
+  if(dusk>0.)pigment=evening(pigment,linearRGB(base),n,light,kind==1?1:ramp.w>.5?3:group==1&&kind==0?2:0,tex);
+#endif
+  if(mode==0){colour=vec4(pigment*wash*diagnostic.x,pass==2?browAlpha:1.);return;}
+#else
+  float occlusion=shadow?shade(group,lit):0.;
   if(shadow&&ramp.w<.5){
     if(kind==0){
       float level=(1.-occlusion)*(ramp.z>.5?1.:max(lit,0.));
       darkness=1.-smoothstep(ramp.x,ramp.y,level);
       pigment*=mix(vec3(1.),tone,darkness);
-    }else if(kind==1) pigment=softSkin(pigment,n,lights[group],occlusion,darkness);
+    }else if(kind==1) pigment=softSkin(pigment,n,lights[group],occlusion,.17,darkness,light);
   }
+#endif
   vec3 rgb=srgb(pigment*wash*diagnostic.x);
   if(mode==1)rgb=base;
   if(mode==2)rgb=vec3(1.-.75*darkness);
@@ -415,13 +565,41 @@ void main(){
   if(mode==5)rgb=mix(vec3(.12,.20,.38),vec3(.99,.4,.10),diagnostic.z);
   if(mode==6)rgb=vec3(.89,.85,.80)*(.66+.34*max(lit,0.));
   if(mode==7)rgb=.57+.3*cos(float(id)*2.45+vec3(0.,2.,4.));
+#ifdef FINISH
+  rgb=linearRGB(rgb);
+#endif
   colour=vec4(rgb,pass==2?browAlpha:1.);
 }`;
 const depthFS=`
 in vec2 UV;
 uniform sampler2D paint;
 uniform float cutoff;
-void main(){if(cutoff>0.&&texture(paint,UV).a<cutoff)discard;}`;
+void main(){
+#ifdef FINISH
+  if(cutoff>0.&&textureLod(paint,UV,0.).a<cutoff)discard;
+#else
+  if(cutoff>0.&&texture(paint,UV).a<cutoff)discard;
+#endif
+}`;
+const wholeVS=`
+out vec2 at;
+void main(){at=2.*vec2(gl_VertexID&1,gl_VertexID>>1);gl_Position=vec4(at*2.-1.,0.,1.);}`;
+const layFS=`
+in vec2 at;
+uniform sampler2D picture;
+out vec4 colour;
+void main(){colour=texture(picture,at);}`;
+const showFS=`
+in vec2 at;
+uniform sampler2D picture;
+out vec4 colour;
+void main(){
+  vec4 c=texture(picture,at);
+  vec3 v=clamp(c.rgb/max(c.a,1e-4),0.,1.);
+  v=mix(1.055*pow(v,vec3(1./2.4))-.055,v*12.92,lessThanEqual(v,vec3(.0031308)));
+  v+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.;  // no steps in soft light
+  colour=vec4(clamp(v,0.,1.)*c.a,c.a);
+}`;
 function buffer(array,kind=gl.ARRAY_BUFFER){
   const b=gl.createBuffer();
   gl.bindBuffer(kind,b);
@@ -455,6 +633,52 @@ function uniform(p,key){return gl.getUniformLocation(p,key)}
 function integer(p,key,value){gl.uniform1i(uniform(p,key),value)}
 function scalar(p,key,value){gl.uniform1f(uniform(p,key),value)}
 function vector(p,key,value){gl.uniform3fv(uniform(p,key),value)}
+
+// A standing picture is drawn again and again, each time moved by a part of a pixel, and averaged in linear light
+function pile(samples){
+  const wide=gl.getExtension("EXT_color_buffer_float")||gl.getExtension("EXT_color_buffer_half_float");
+  const lay=program(wholeVS,layFS), show=program(wholeVS,showFS), bare=gl.createVertexArray();
+  const buffers=["drawn","one","sum"].map(()=>gl.createFramebuffer()), [drawn,one,sum]=buffers;
+  const most=wide?samples:1, count=Math.min(4,gl.getParameter(gl.MAX_SAMPLES));
+  let w=0,h=0,kept=[],flat=[];
+  function fit(){
+    if(w===canvas.width&&h===canvas.height)return;
+    for(const r of kept)gl.deleteRenderbuffer(r);
+    for(const t of flat)gl.deleteTexture(t);
+    w=canvas.width;h=canvas.height;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,drawn);
+    kept=[[gl.SRGB8_ALPHA8,gl.COLOR_ATTACHMENT0],[gl.DEPTH_COMPONENT24,gl.DEPTH_ATTACHMENT]].map(([form,place])=>{
+      const r=gl.createRenderbuffer();gl.bindRenderbuffer(gl.RENDERBUFFER,r);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER,count,form,w,h);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER,place,gl.RENDERBUFFER,r);
+      return r;
+    });
+    flat=[[one,gl.SRGB8_ALPHA8],[sum,wide?gl.RGBA16F:gl.SRGB8_ALPHA8]].map(([target,form])=>{
+      const t=texture(7);gl.texStorage2D(gl.TEXTURE_2D,1,form,w,h);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,target);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);
+      return t;
+    });
+    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error("picture framebuffer");
+  }
+  function whole(shader,from,to){
+    gl.bindFramebuffer(gl.FRAMEBUFFER,to);gl.useProgram(shader);gl.bindVertexArray(bare);
+    gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D,from);integer(shader,"picture",7);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+  }
+  return {most,
+    open(){fit();gl.bindFramebuffer(gl.FRAMEBUFFER,drawn)},
+    close(n){
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER,drawn);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,one);
+      gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+      gl.disable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.disable(gl.BLEND);
+      if(n){
+        gl.enable(gl.BLEND);gl.blendColor(0,0,0,1/(n+1));gl.blendFunc(gl.CONSTANT_ALPHA,gl.ONE_MINUS_CONSTANT_ALPHA);
+      }
+      whole(lay,flat[0],sum);gl.disable(gl.BLEND);
+      whole(show,flat[1],null);gl.enable(gl.DEPTH_TEST);
+    }};
+}
 
 // Everything an expression changes: moved points, the picture address of the eye plates, and numbers for the shader.
 async function expressions({program,vertices,uv,parts,restBuffer,uvBuffer}){
@@ -589,7 +813,9 @@ async function expressions({program,vertices,uv,parts,restBuffer,uvBuffer}){
 async function init(){
   if(!gl)throw Error("WebGL 2 が使えません。ハードウェアアクセラレーションを有効にした環境で開いてください。");
   const tf=program(skinVS,"void main(){}",["positionTF","normalTF"]);
-  const main=program(drawVS,drawFS), shadow=program(drawVS,depthFS);
+  const finish=data.finish||null;
+  const extra=finish?["#define FINISH",finish.smooth&&"#define SMOOTH",finish.dusk&&"#define DUSK",""].filter(v=>v!==false&&v!==undefined).join("\n"):"";
+  const main=program(drawVS,drawFS,undefined,extra), shadow=program(drawVS,depthFS,undefined,extra);
   const vertices=decode(data.vertices), count=vertices.length/3, parts=decode(data.part);
   const indices=decode(data.faces,Uint32Array), joints=buffer(decode(data.joints,Uint16Array));
   const shares=buffer(Float32Array.from(decode(data.weights,Uint16Array),x=>x/4095));
@@ -616,12 +842,16 @@ async function init(){
   attr(11,buffer(expand(decode(data.inks),parts,3)),3);
   attr(12,buffer(expand(decode(data.profiles),parts)),4);
   attr(13,buffer(expand(decode(data.skinOptions),parts)),4);
-  buffer(indices,gl.ELEMENT_ARRAY_BUFFER);
+  if(finish)attr(14,buffer(expand(decode(data.sheen),parts)),4);
+  const light=data.coarse&&buffer(decode(data.coarse.faces,Uint32Array),gl.ELEMENT_ARRAY_BUFFER);
+  const whole=buffer(indices,gl.ELEMENT_ARRAY_BUFFER);
   gl.bindVertexArray(null);
-  const track=decode(data.track), stride=data.bones.length*16;
+  const stride=data.bones.length*16, sway=data.sway, frames=data.count;
+  const track=sway?chains.carried(decode(data.track),stride,frames,sway):decode(data.track);
   const headDelta=decode(data.headDelta);
-  const simulated=data.drivers.length?swingTrack(track,stride,data.drivers):track;
-  $("swingBox").hidden=!data.drivers.length;
+  let simulated=data.drivers.length?swingTrack(track,stride,data.drivers):track;
+  if(sway)simulated=chains.solved(simulated,stride,frames,sway,decode(sway.turns,Int16Array),decode(sway.places),decode(sway.rest));
+  $("swingBox").hidden=!data.drivers.length&&!data.sway;
   $("swing").onchange=()=>{lastPose=null;draw()};
   const rest=new Float32Array(stride);
   for(let i=0;i<stride;i+=16)for(let j=0;j<4;j++)rest[i+j*5]=1;
@@ -639,21 +869,46 @@ async function init(){
     await image.decode();
     if(Math.max(image.width,image.height)>gl.getParameter(gl.MAX_TEXTURE_SIZE))throw Error("塗膜のサイズが GPU の上限を超えました");
     maps.push(texture(2));
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+    const calm=finish&&finish.smooth;
+    gl.texImage2D(gl.TEXTURE_2D,0,calm?gl.SRGB8_ALPHA8:gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,calm?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);
+    if(calm){
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameterf(gl.TEXTURE_2D,gl.TEXTURE_MAX_LOD,finish.levels[maps.length-1]);
+      const slant=gl.getExtension("EXT_texture_filter_anisotropic");
+      if(slant)gl.texParameterf(gl.TEXTURE_2D,slant.TEXTURE_MAX_ANISOTROPY_EXT,8);
+    }
+  }
+  if(finish){
+    const image=new Image();
+    image.src="data:image/png;base64,"+(data.gloss||"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+    await image.decode();
+    texture(5);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+    for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.LINEAR);
   }
   // Bone texture rows are joint indices, not an image. Never reverse the pose palette.
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
   const face=await expressions({program:main,vertices,uv,parts,restBuffer,uvBuffer});
-  const depth=texture(3,gl.TEXTURE_2D_ARRAY);
-  gl.texStorage3D(gl.TEXTURE_2D_ARRAY,1,gl.DEPTH_COMPONENT24,1024,1024,4);
+  const depth=texture(3,gl.TEXTURE_2D_ARRAY), texels=finish?2048:1024;
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY,1,gl.DEPTH_COMPONENT24,texels,texels,4);
+  if(finish){  // the same maps a second time, compared by the hardware
+    const compare=gl.createSampler();
+    for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],
+      [gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE],[gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL]])gl.samplerParameteri(compare,k,v);
+    gl.bindSampler(6,compare);gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D_ARRAY,depth);
+  }
   const framebuffer=gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER,framebuffer);
   gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   const unit=data.coords.px_to_m, height=unit*data.coords.floor_row;
   const lights=(data.lights||[[-.4,-1,.6],[-.56,-.65,.8],[-.68,-1,.83],[-.5,-.85,1]]).map(vec);
+  const room=finish&&finishing.boxes(vertices,decode(data.joints,Uint16Array),decode(data.weights,Uint16Array),data.bones.length);
+  const tall=finish&&(([a,b])=>b-a)(finishing.reach(room,rest,[0,0,1])), pictures=finish&&pile(finish.samples);
+  let layer=0, held=null;  // how many pictures of this view are averaged, and the lights they were drawn with
+  $("followBox").hidden=!(finish&&finish.follow);$("follow").checked=!!(finish&&finish.follow);
+  $("duskBox").hidden=!(finish&&finish.dusk);
   let mode=0, angle=0, tilt=0, zoom=1, view=data.views.front?"front":Object.keys(data.views)[0], playing=false, pose=-1, paused=0;
   const active=(e,on)=>e.setAttribute("aria-pressed",String(on));
   const modes=["仕上がり","色","影","線幅","法線","ウェイト","形","部位"];
@@ -684,15 +939,20 @@ async function init(){
     gl.drawArrays(gl.POINTS,0,count);
     gl.endTransformFeedback();gl.disable(gl.RASTERIZER_DISCARD);gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK,null);
   }
-  function triangles(shader=main){
+  function triangles(shader=main,rough=false){
+    if(light)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,rough?light:whole);
     gl.activeTexture(gl.TEXTURE2);
-    for(const [first,count,map,cutoff] of data.draws){
+    for(const [first,count,map,cutoff] of rough?data.coarse.draws:data.draws){
       gl.bindTexture(gl.TEXTURE_2D,maps[map]);
       scalar(shader,"cutoff",cutoff);
       gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_INT,first*4);
     }
   }
   function draw(){
+    layer=0;render();
+    if(finish&&!playing)wake();
+  }
+  function render(){
     const frame=data.views[view],size=frame.size,scale=frame.scale||1;
     const selected=+$("part").value;
     const current=$("swing").checked?simulated:track;
@@ -712,21 +972,31 @@ async function init(){
     const hips=data.hips; // the shadows are drawn around the body, which goes where the hips go
     const anchor=[0,1,2].map(i=>matrices[i]*hips[0]+matrices[4+i]*hips[1]+matrices[8+i]*hips[2]+matrices[12+i]
         -hips[i]+(i===2?height*.5:0));
-    const lightMaps=lights.flatMap(v=>lightMap(v,anchor,height*.72));
+    if(data.away&&!frame.follow_head)for(let i=0;i<2;i++)center[i]+=anchor[i]; // goes along through the room
+    const camera=$("ortho").checked?0:height*1.7, pixel=span[1]/canvas.height, still=finish&&finishing.nudge(layer);
+    if(finish&&!layer){
+      const suns=$("follow").checked?lights.map(v=>finishing.around(v,angle)):lights, body=axis=>finishing.reach(room,matrices,axis);
+      const corners=finishing.seen({center,right,up,eye,span,camera},body(eye));
+      held={suns,maps:suns.map(v=>finishing.lightBox(v,body,corners,texels,tall/1.6))};dirty=true;
+    }
+    if(finish)for(let i=0;i<3;i++)center[i]+=pixel*(right[i]*still[0]+up[i]*still[1]);
+    const suns=finish?held.suns:lights, rough=!!light&&playing&&pixel>.00035*tall/1.6;
+    const lightMaps=finish?held.maps.flatMap(m=>m.matrix):lights.flatMap(v=>lightMap(v,anchor,height*.72));
     gl.bindVertexArray(scene);
     gl.disable(gl.CULL_FACE);gl.disable(gl.BLEND);
     if(dirty&&$("shadow").checked&&(mode===0||mode===2)){
-      gl.viewport(0,0,1024,1024);
+      gl.viewport(0,0,texels,texels);
       gl.useProgram(shadow);gl.bindFramebuffer(gl.FRAMEBUFFER,framebuffer);
       integer(shadow,"pass",3);integer(shadow,"selected",selected);integer(shadow,"paint",2);
       gl.uniformMatrix4fv(uniform(shadow,"lightProj[0]"),false,lightMaps);
       for(let layer=0;layer<4;layer++){
         gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,depth,0,layer);
         if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error("shadow framebuffer");
-        integer(shadow,"layer",layer);gl.clear(gl.DEPTH_BUFFER_BIT);triangles(shadow);
+        integer(shadow,"layer",layer);gl.clear(gl.DEPTH_BUFFER_BIT);triangles(shadow,rough);
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);dirty=false;
     }
+    if(finish)pictures.open();
     gl.viewport(0,0,canvas.width,canvas.height);
     gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.useProgram(main);
@@ -734,14 +1004,30 @@ async function init(){
     integer(main,"mode",mode);integer(main,"selected",selected);integer(main,"boneID",+$("joint").value);
     integer(main,"shadow",$("shadow").checked);
     face.paint();
-    gl.uniformMatrix4fv(uniform(main,"lightProj[0]"),false,lightMaps);vector(main,"lights[0]",lights.flat());
+    gl.uniformMatrix4fv(uniform(main,"lightProj[0]"),false,lightMaps);vector(main,"lights[0]",suns.flat());
     vector(main,"right",right);vector(main,"up",up);vector(main,"eye",eye);vector(main,"center",center);
     gl.uniform2fv(uniform(main,"span"),span);
-    scalar(main,"camera",$("ortho").checked?0:height*1.7);scalar(main,"farZ",height*4);
-    integer(main,"pass",0);triangles();
+    scalar(main,"camera",camera);scalar(main,"farZ",height*4);
+    if(finish){
+      integer(main,"nearer",6);integer(main,"gloss",5);
+      vector(main,"lightX[0]",held.maps.flatMap(m=>m.x));vector(main,"lightY[0]",held.maps.flatMap(m=>m.y));
+      vector(main,"lightBox[0]",held.maps.flatMap(m=>m.box));gl.uniform2fv(uniform(main,"lightBias[0]"),held.maps.flatMap(m=>m.bias));
+      scalar(main,"lightWide",Math.tan(finish.soft_deg*Math.PI/360));scalar(main,"body",tall/1.6);
+      scalar(main,"turn",still[2]);scalar(main,"fine",finishing.line(span[1]/tall));
+      const evening=finish.dusk&&$("dusk").checked;
+      scalar(main,"dusk",evening?1:0);
+      if(evening){
+        for(const [key,value] of [["duskKey",finish.dusk.key],["duskShade",finish.dusk.shade],["duskSun",finish.dusk.sun],["duskSky",finish.dusk.sky]])vector(main,key,value);
+        for(const [key,[a,b]] of [["sunWay",finish.dusk.sun_from],["skyWay",finish.dusk.sky_from]])
+          vector(main,key,[Math.sin(angle+a)*Math.cos(b),-Math.cos(angle+a)*Math.cos(b),Math.sin(b)]);
+        vector(main,"middle[0]",finish.middle.flatMap(([b,...p])=>[0,1,2].map(i=>
+          matrices[16*b+i]*p[0]+matrices[16*b+4+i]*p[1]+matrices[16*b+8+i]*p[2]+matrices[16*b+12+i])));
+      }
+    }
+    integer(main,"pass",0);triangles(main,rough&&pixel>.00055*tall/1.6);
     if($("outline").checked&&(mode===0||mode===3)){
       gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);
-      integer(main,"pass",1);triangles();gl.disable(gl.CULL_FACE);
+      integer(main,"pass",1);triangles(main,rough);gl.disable(gl.CULL_FACE);
     }
     if(mode===0&&$("ortho").checked){
       const head=data.bones.indexOf("Head")*16;
@@ -752,6 +1038,7 @@ async function init(){
       gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
       integer(main,"pass",2);triangles();gl.disable(gl.BLEND);
     }
+    if(finish)pictures.close(layer++);
     $("clock").textContent=(pose<0?"—":pose+1)+" / "+data.count;
     $("scrub").value=Math.max(0,pose);
     const error=gl.getError();
@@ -794,8 +1081,8 @@ async function init(){
   }
   $("reset").onclick=()=>{stop();pose=-1;overlay();face.rest();$("part").value=-1;$("modes").children[0].click();camera(view)};
   $("opacity").oninput=e=>{stop();pose=-1;overlay(+e.target.value);camera(view)};
-  for(const key of ["shadow","jacobian","outline","ortho","part","joint"]){
-    $(key).onchange=()=>{if(key==="ortho")overlay();dirty=true;draw()};
+  for(const key of ["shadow","jacobian","outline","ortho","part","joint","follow","dusk"]){
+    $(key).onchange=()=>{if(key==="ortho")overlay();$("desk").classList.toggle("dusk",$("dusk").checked);dirty=true;draw()};
   }
   let drag;
   canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,angle,tilt]};
@@ -808,6 +1095,9 @@ async function init(){
   canvas.onwheel=e=>{e.preventDefault();overlay();zoom=Math.min(6,Math.max(.25,zoom*Math.exp(-e.deltaY*.0015)));draw()};
   $("bind").onclick=()=>{stop();pose=-1;draw()};
   $("scrub").oninput=e=>{stop();overlay();pose=+e.target.value;draw()};
+  for(const [text,at] of data.marks||[])$("marks").add(new Option(text,at));
+  $("marks").hidden=!data.marks;
+  $("marks").onchange=e=>{if(e.target.value){stop();overlay();pose=+e.target.value;draw()}};
   function tick(t){
     request=0;
     let changed=false;
@@ -817,10 +1107,11 @@ async function init(){
     }
     if(face.step(t*.001))changed=true;
     if(changed)draw();
-    if(playing||face.alive)wake();
+    else if(finish&&!playing&&layer<pictures.most)render();
+    if(playing||face.alive||finish&&layer<pictures.most)wake();
   }
   $("play").onclick=()=>{
-    if(playing){stop();return;}
+    if(playing){stop();if(finish)draw();return;}
     overlay();playing=true;paused=performance.now()-Math.max(0,pose)*1000/data.fps;
     $("play").textContent="Ⅱ 停止";wake();
   };
@@ -832,6 +1123,7 @@ async function init(){
   function capture(){
     const size=data.views[view].size;
     canvas.width=size[0];canvas.height=size[1];draw();
+    while(finish&&layer<pictures.most)render();
     const url=canvas.toDataURL("image/png");
     resize();return url;
   }

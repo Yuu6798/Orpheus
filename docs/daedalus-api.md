@@ -17,13 +17,14 @@
   * **許可される `kind`**（4 種のみ）: `"painted"`（既定・トゥーン塗り）, `"skin"`, `"matcap"`（不透明 RGB 球面環境マップ）, `"over"`（前髪の上に透ける眉など）。**※ `blend` キーは存在しない**（透け・光沢を絵と重ねる場合は絵側へ焼き込むか独立 `kind: "matcap"` を使う）。
   * **許可される `group`**（4 種のみ）: `"face"`, `"hair"`, `"body"`, `"legs"`（※ `"eye"` や `"cloth"` は不可！目は `"face"`、服は `"body"`、靴下・靴は `"legs"` にする）。
   * **色ソース（排他・いずれか 1 つ）**: `{"picture": "ctx.picture名"}` または `{"color": "#rrggbb", "marks": [...]}` または `{"texture": "filesキー", "alpha_cutoff": 0.5}`。`picture` 指定時は `color`/`marks`/`texture`/`alpha_cutoff` を同時指定不可。
-  * **その他材質キー**: `width_mm`（実寸 mm 輪郭線幅、既定 `1.5`）, `ink`（`"#rrggbb"`）, `unlit`（bool）, `shade`（`[r,g,b]` in `[0,1]`）, `band`（`[lo, hi]` 昇順）, `shadow_only`（bool）, `skin`（`{"depth":..,"red":..,"sheen":..,"edge":..}`）。
-* **`look`**（許可キー 8 種のみ）: `directions`（4 group の `[yaw, pitch]`）, `lights`（`{group: {angle_deg, resolution_m, filter_px, blockers}}`）, `outlines`（`{part_id: {width_mm, ink}}`）, `ink`, `face_blockers`（**`group=="hair"` の部品名のみ**）, `brow_alpha`, `brow_distance_m`, `turn_deg`。
+  * **その他材質キー**: `width_mm`（実寸 mm 輪郭線幅、既定 `1.5`）, `ink`（`"#rrggbb"`）, `unlit`（bool）, `shade`（`[r,g,b]` in `[0,1]`）, `band`（`[lo, hi]` 昇順）, `shadow_only`（bool）, `skin`（`{"depth":..,"red":..,"sheen":..,"edge":..}`）, `gloss`（`{"material": matcap の材質名, "how": "screen"|"multiply", "amount": 0..1}`。`look.finish` が要る。ビューアーだけに効く）。
+* **`look`**（許可キー 9 種のみ）: `directions`（4 group の `[yaw, pitch]`）, `lights`（`{group: {angle_deg, resolution_m, filter_px, blockers}}`）, `outlines`（`{part_id: {width_mm, ink}}`）, `ink`, `face_blockers`（**`group=="hair"` の部品名のみ**）, `brow_alpha`, `brow_distance_m`, `turn_deg`, `finish`（`"full"` か `follow`・`soft_deg`・`samples`・`smooth`・`coarse_from`・`dusk` の一部。ビューアーだけに効く）。
 * **`rig` と標準 52 ボーン名（`humanoid`）**:
   * 胴体 6 本: `Hips`, `Spine`, `Chest`, `UpperChest`, `Neck`, `Head`
   * 四肢各 8 本（`.L` / `.R`）: `Clavicle`, `UpperArm`, `Forearm`, `Hand`, `Thigh`, `Shin`, `Foot`, `Toe`
   * 指各 15 本（`.L` / `.R`）: `Thumb1..3`, `Index1..3`, `Middle1..3`, `Ring1..3`, `Little1..3`
-  * 自動補助骨 16 本（`helpers: true` 既定）: `{Forearm|Shin}.{L|R}.{f25|f50|f75|twist}`
+  * 自動補助骨 16 本（`helpers: true` 既定）: `{Forearm|Shin}.{L|R}.{f25|f50|f75|twist}`。`"full"` は 78 本で、`{UpperArm|Thigh}.{L|R}.{f25|f50|f75|t0|t33|t67}`・`Forearm.{L|R}.{t33|t67|t100}`・`{Hand|Foot}.{L|R}.f50`・指の `.f50` が付く。`false` で無し
+* **`pose` と `motion`**: `pose` は `"pose"`・`"step"`・`"tour"`（13 の姿勢を順に。`motion` があると、そちらが使われる）。`motion` は `{"file": 登録名, "fps": [n, d]}` か `{"fps": [n, d], "gait": ["stand", "start", "walk", "faster", "run", "slower", "stop"] の並び}`。並びの代わりに `{"order": [...], "travel": bool, "walk": {変える値}}` も書ける。
   * `rig.bindings`（ワイルドカード可、例 `"horn.*": "Head"`）と `frame.part(..., shares=...)` は**同じ部品名で両方指定不可**（ワイルドカードに当たるだけなら `shares` を使う）。`rig.crown_row`（頭頂行）と `rig.joints`（`{"JointName": [across, forward, row]}` 全身シート画素）で関節位置を上書き可能。
   * **`Piece.line` / `Frame.part`**: `Piece(..., line=per_point_1d_or_scalar)` は頂点数 `len(piece.points)` と同長の 1D 配列またはスカラーを受け取り、`Frame.part` が自動で分割頂点へ転写する。
   * **`Cloth` の `paint(t)` に渡る `t`（`texels` 辞書）のキー**: `t["p"]` `(h,w,3)` craft 座標、`t["n"]` `(h,w,3)` 法線、`t["u"]`・`t["v"]` `(h,w)` 展開 UV `[0..1]`、`t["s"]` `(h,w)` 横方向実長。`cloth.form(t, dark)` や `cloth.lengths(t, middle)` にそのまま渡せる。
@@ -190,6 +191,37 @@ matcap(stops, tilt=-0.25, spot=None, rim=None) | metal(dark, mid, light, hi) | l
 warmth(grid, normals, covers(locks), inside=mask, folds=0.08, ways=directions(n, axis, half_deg)) -> stain(rgb, spread(warm, rgb.shape[:2]), factor) | hollow(...) | deepen(...)
 rig = weights.Rig.of(ctx.skeleton)               # weights.by_row({"Spine":(r_lo,r_hi),...}, rows) -> rig.shares(frame.metres(pts), vals)。m で渡すのは shares だけ。下の関数はシート画素
 copy_facing(...) | sections(...) | rigid(...) | relax(...) | join(pieces) | volume(points, faces)
+```
+
+### 動き（`craft.sway`・`gait`・`posing`・`tries`・`viewing`）
+
+動かさないなら、この欄は飛ばせます。順番は [作り方の文書](daedalus-craft.md#動かす)、粗の直し方は [見方の文書](daedalus-method.md#動かすとき)、動く例は `examples/move_build.py`。長さはシート画素、点は `(横, 後ろ, 行)`。
+
+```python
+# sway.py — 揺れ。鎖を全部宣言してから ctx.skeleton を読む
+sway = ctx.sway(frame, limits=None, *, rate=120, rounds=3, settle=1.0, laps=1, wind=(横, 後ろ))   # 手足が布の中で速く動くなら rate=240。laps=2 で動きの頭と終わりがつながる。wind は毎秒のメートルで、motion.gait の風（速さの 0.35 倍）に足す
+sway.bar(name, bone, a, b, radius, end=None, *, solid=None)      # 体の代わりの丸い棒。布の中の手足は、実物の 1.5 倍くらい。同じ名前を何本でも
+chain = sway.chain(name, nodes, at, feel, *, follow=None, hang="Hips", gap=0.0, avoid=(棒の名前, ...), wall=None)   # 骨 name.00, name.01, ...
+sway.sheet(chains, stretch=1.08, even=0.06, *, ring=False, holds=None)      # 髪は 1.3, 0.1。輪の裾と袖は ring=True。中を通る手足は外へ出ない（holds=() で切る）
+sway.hair_over_cloth(hair_chains, cloth_chains) | sway.face(name, sway.relief(points, across, rows, back=True), bands)   # 髪を布の外に、胴の面の外に
+Feel(stiff, hz, damping=0.45, carry=0.3, bend=None)               # stiff・hz は数か fade(根もと, 先, power)。bend は 1 節の折れの上限（度）
+LONG_HAIR | FRONT_LOCK | SIDE_LOCK | FRINGE | SKIRT | SLEEVE | RIBBON | PENDANT | HAIRPIN     # 出発点
+# weights.py — 鎖に重みを掛ける
+weights.hang(weights.between(chains, side, ring=True), down, weights.Table.one(n, bone))      # side: 何本目と何本目の間、down: 何節目か（weights.rung(chain.rows, rows)）
+
+# gait.py — 設計書の motion.gait が呼ぶ。直に使うとき
+Gait(ctx.skeleton, mesh=None, fps=(60, 1), *, stand=0.5, size=None, walk={...}, run={...}, start={...}, stop={...}, faster={...}, slower={...}).play(order, travel=False)
+
+# posing.py, tries.py — 姿勢。書かない所は立ち姿のまま
+turns, shift = Poser(skeleton).turns({"arm": {"L": {"raised": 90, "ahead": 20, "elbow": 40}}, "leg": {"L": {"shift": (0, -0.2, 0.1)}}, "hips": (yaw, pitch, roll)})
+```
+
+```sh
+# viewing — 組んだフォルダーを、ブラウザー無しで見る（先頭は python -m daedalus.craft.）
+viewing TAKE OUT.png --views front oblique back --poses all            # "pose": "tour" で組んだとき
+viewing TAKE OUT.png --views back --turn 40 --tilt 35 --paint parts    # 左へ 40 度、上から 35 度。parts は部品ごとの色、clay は形だけ
+viewing TAKE --views oblique --at 212 148                              # その点に重なる部品を、手前から
+viewing TAKE --jumps 12                                                # 1 コマだけ飛ぶ骨
 ```
 
 ### 表情（`craft.lids`・`mouth`・`gaze`・`moods`・`patch`・`stills`）

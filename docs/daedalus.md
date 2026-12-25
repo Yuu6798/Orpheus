@@ -26,6 +26,8 @@ uv run --no-sync --project tools/daedalus daedalus replay projects/doll/spec.jso
 - 頭は断面の上に `sculpt` で眼窩、頬、鼻筋、顎の変化を足します。目や眉にも同じ面を指定します。
 - 頭頂は `scalp` または `dome`、前髪や外ハネは独立した `strand` を使えます。閉じた断面の幅・厚さ・ねじりと曲線を別々に変えられます。
 - 設定画と外形が合っても人形に見えるときは、髪の束・目・布・飾りを [作り方の部品（craft）](daedalus-craft.md) で描き込みます。作る順番、設定画の読み方、見えた物からの直し方をまとめています。全関数の引数・座標規約・推奨初期値は 1 ページの [API 早見表](daedalus-api.md) に集約しています。
+- 髪と布の揺れ、立つ・歩く・走る、補助の骨、ついて来る光は、立ち姿と重みができてから [動かす](daedalus-craft.md#動かす) の順で足します。動く例は `tools/daedalus/examples/move_spec.json` です。
+- 組んだ絵を見て「なんとなく変」としか言えないときは、[見方の文書](daedalus-method.md) の順に、部品の名前と原因を絞ります。
 - 笑顔や怒り、まばたき、母音の口は、立ち姿ができてから [表情を付ける](daedalus-craft.md#表情を付ける) の順で足します。動く例は `tools/daedalus/examples/face_spec.json` です。
 - 重ねる服は同じ高さの骨対応を使い、`rig.layer_checks` に検査する頂点の対応を指定します。裾と脚のように頂点が対応しない部品は [面の組を指定](../tools/daedalus/README.md#裾と脚のように頂点が対応しない面) し、`measure TAKE DIR --model3d 実行ファイル` で検査します。`surfaces.json` に `check.penetration` の結果がコマごとに残ります。
 - 不透明な紙や横顔の特徴点は `measure TAKE DIR --model3d 実行ファイル` で既存の `check.sheet_match` と `check.face_profile` に渡します。方向ごとの結果と失敗理由を別々に残します。
@@ -34,7 +36,7 @@ uv run --no-sync --project tools/daedalus daedalus replay projects/doll/spec.jso
 
 ## 造形、振付、撮影の分担
 
-Daedalus は形・塗り・リグ・揺れと確認用ポーズを担当します。[Terpsichore](terpsichore.md) に `bind.npz` を渡し、生成された `target.npz` を元の設計書の `motion` に戻すと、その骨格で再生できます。`motion.npz` と `motion.bvh` も読めます。歩行・ダンスの生成とリグ移植は Terpsichore で行います。
+Daedalus は形・塗り・リグ・揺れと、立つ・歩く・走る、確認用ポーズを担当します。[Terpsichore](terpsichore.md) に `bind.npz` を渡し、生成された `target.npz` を元の設計書の `motion` に戻すと、その骨格で再生できます。`motion.npz` と `motion.bvh` も読めます。ダンスの生成とリグ移植は Terpsichore で行います。
 
 [model3d](model3d.md) の環境は別に用意します。すでに他の extra も使っている環境では、その指定を残してください。
 
@@ -65,7 +67,7 @@ Blender は指定した実行ファイルを別プロセスで起動します。
 
 別プロセスの連携は `tools/daedalus/tests/interop.py` で、合成 4 拍を 120 コマで再生し、model3d の受け渡し、再生成照合、Blender 5.2.4 の読み戻しと EEVEE の描画まで確認しました。ローカルの複数の設計でも同じ構成が使えた帯と縁取りだけを共通部品にしました。実素材はテストや配布物に含みません。
 
-2026-12-24 に、作り方の部品（craft）と表情を入れる前の実装（Windows・Blender 5.2.4 LTS・`model3d run`）で、リポジトリ外の異なる体格・髪型・衣装の実キャラクター 3 体（4 ケース）について `build`・`verify`・`measure`・`replay`・`freeze`・`blender`（および `render` エイリアス）・`recipe` → `model3d run` を一貫実行し照合しました（元フォルダーは非改変）。今の実装で同じことを通した記録は、まだありません。craft と表情で確かめた範囲は [作り方の部品の手引き](daedalus-craft.md#確かめたこととまだ無い物) にあります。
+2026-12-24 に、作り方の部品（craft）・表情・動きを入れる前の実装（Windows・Blender 5.2.4 LTS・`model3d run`）で、リポジトリ外の異なる体格・髪型・衣装の実キャラクター 3 体（4 ケース）について `build`・`verify`・`measure`・`replay`・`freeze`・`blender`（および `render` エイリアス）・`recipe` → `model3d run` を一貫実行し照合しました（元フォルダーは非改変）。今の実装で同じことを通した記録は、まだありません。craft・表情・動きで確かめた範囲は [作り方の部品の手引き](daedalus-craft.md#確かめたこととまだ無い物) にあります。
 
 - **実キャラ 1（体格 1・ロング髪・ドレスと帯・73 パーツ・827,364 三角形・68 ボーン）**: `measure` 正面 overlap 0.9321（平均 2.89 px）・左 0.9303・背面 0.9171、`replay`・`freeze` とも `identical: true`、Blender EEVEE 試写 `silhouette_iou` 0.9780（`rgb_mae` 7.07、`max_vertex_mm` 0.000061 mm）、`recipe` → `model3d run` 成功かつ GLB バイト完全一致。
 - **実キャラ 2（体格 2・短髪・コートとマフラー・33 パーツ・71,710 三角形・68 ボーン）**: `measure` 正面 overlap 0.9555（平均 2.46 px）・左 0.9672・背面 0.9553、`replay`・`freeze` とも `identical: true`、Blender EEVEE 試写 `silhouette_iou` 0.9814（`rgb_mae` 2.70、`max_vertex_mm` 0.000060 mm）、`recipe` → `model3d run` 成功かつ GLB バイト完全一致。キャラ 1・2 共通で帯部品を `daedalus.parts.waistband` へ統合する制作時修正を実施。

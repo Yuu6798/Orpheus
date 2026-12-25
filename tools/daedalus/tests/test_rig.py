@@ -2,16 +2,19 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from scipy.spatial.transform import Rotation
 
 from daedalus.coords import Coords
+from daedalus.craft.curves import smoothstep
+from daedalus.craft.weights import Rig
 from daedalus.geometry.mesh import PartMesh, unit
 from daedalus.physics.pose import check_pose
 from daedalus.physics.swing import apply
 from daedalus.rig.bind import bind, layer_report
 from daedalus.rig.jacobian import bake, deform
 from daedalus.rig.laplace import Field, harmonic, height_weights, solve
-from daedalus.rig.skeleton import humanoid
-from daedalus.rig.skinning import LEVELS, catmull_clark, quantize, top_four
+from daedalus.rig.skeleton import frames, humanoid, swing_twist
+from daedalus.rig.skinning import LEVELS, blend, catmull_clark, quantize, top_four
 
 
 @pytest.mark.parametrize("axis", [0, 1])
@@ -161,6 +164,81 @@ def test_skeleton_helpers_and_rest():
     assert np.allclose(matrices[:, sk.index("Foot.L")], np.eye(4))
     assert np.allclose(matrices[:, sk.index("lock.01")], matrices[:, sk.index("Head")])
     assert not np.allclose(matrices[:, sk.index("Forearm.L.f50")], matrices[:, sk.index("Forearm.L")])
+
+
+def test_swing_and_twist_split_a_turn_without_a_jump_overhead():
+    axis, out = unit(np.array([0.3, 0.1, -1.0])), np.array([1.0, 0, 0])
+    turns = Rotation.random(200, random_state=np.random.default_rng(3))
+    for away in (None, out):
+        swing, twist = swing_twist(turns, axis, away)
+        assert np.allclose((swing * twist).as_matrix(), turns.as_matrix())
+        assert np.allclose(twist.apply(axis), axis)
+        assert np.allclose(swing.apply(axis), turns.apply(axis))
+    # Raise a hanging arm past the point opposite to where it hung, a hair to either side of it
+    hang = np.array([0.0, 0, -1])
+    near = Rotation.from_rotvec([[0, -np.pi + 0.01, 0.01], [0, -np.pi - 0.01, 0.01]])
+    jump = [(s[0].inv() * s[1]).magnitude() for s, _ in (swing_twist(near, hang, v) for v in (None, out))]
+    assert jump[0] > 1.0 and jump[1] < 0.03
+
+
+def tube(a, b, start, stop, radius=0.03):
+    """Rings of 16 points around the line from a to b, and their distance along it from a."""
+    d = unit(b - a)
+    x = unit(np.cross(d, [0.0, 1, 0]))
+    turn, along = np.meshgrid(np.arange(16) * np.pi / 8, np.linspace(start, stop, 41))
+    ring = np.cos(turn)[..., None] * x + np.sin(turn)[..., None] * np.cross(d, x)
+    return (a + along[..., None] * d + radius * ring).reshape(-1, 3), along.ravel(), radius
+
+
+def thinnest(points, radius):
+    """The smallest half width of any ring, as a share of its rest radius."""
+    ring = points.reshape(-1, 16, 3)
+    ring = ring - ring.mean(axis=1, keepdims=True)
+    return np.linalg.svd(ring, compute_uv=False)[:, 1].min() / np.sqrt(8) / radius
+
+
+@pytest.mark.parametrize(
+    "style, shoulder, wrist", [(True, (0.45, 0.55), (0.7, 0.8)), ("full", (0.96, 1.0), (0.88, 1.0))]
+)
+def test_full_helpers_keep_a_raised_shoulder_and_a_turned_wrist_thick(style, shoulder, wrist):
+    sk = humanoid(Coords(0.005, 346), {"helpers": style})
+    rig = Rig.of(sk)
+    trunk = ("Spine", "Chest", "UpperChest", "Clavicle.L")
+    a, b, c = (rig.at[k + ".L"] for k in ("UpperArm", "Forearm", "Hand"))
+
+    def bent(points, values, bone, turn):
+        table = rig.shares(points, {k: np.broadcast_to(v, len(points)) for k, v in values.items()})
+        names, w = table.matrix()
+        assert np.allclose(w.sum(axis=1), 1) and set(names) <= set(sk.names)
+        j, w = top_four(w)
+        move = frames(sk, sk.rest[:1], {bone: Rotation.from_rotvec([turn]).as_matrix()}, local=True)[0]
+        return blend(points, np.array([sk.index(n) for n in names])[j], w, move)
+
+    points, s, r = tube(a, b, -0.06, 0.10)
+    values = {k: 1.0 for k in trunk} | {"UpperArm.L": smoothstep(-0.05, 0.05, s)}
+    thin = thinnest(bent(points, values, "UpperArm.L", [0, np.radians(-120), 0]), r)
+    assert shoulder[0] < thin <= shoulder[1] + 1e-9
+    long = np.linalg.norm(c - b)
+    points, s, r = tube(b, c, 0, long + 0.04)
+    values = {k: 1.0 for k in (*trunk, "UpperArm.L", "Forearm.L")} | {
+        "Hand.L": smoothstep(long - 0.03, long + 0.03, s)
+    }
+    thin = thinnest(bent(points, values, "Hand.L", np.radians(160) * unit(c - b)), r)
+    assert wrist[0] < thin <= wrist[1] + 1e-9
+
+
+def test_full_helpers_have_a_step_for_every_joint_and_reject_other_words():
+    sk = humanoid(Coords(0.0045, 346), {"helpers": "full"})
+    assert len(sk.names) == 130 and len(sk.helpers) == 78
+    assert np.allclose(check_pose(sk)[0], np.eye(4))
+    turn = Rotation.from_rotvec([[0.4, 0, 0]])
+    move = frames(sk, sk.rest[:1], {k: turn.as_matrix() for k in ("Foot.L", "Index2.R")}, local=True)[0]
+    for bone in ("Foot.L", "Index2.R"):
+        half = Rotation.from_matrix(move[sk.index(bone + ".f50"), :3, :3])
+        assert np.allclose(half.as_rotvec(), [0.2, 0, 0])
+    assert humanoid(Coords(0.0045, 346), {"helpers": False}).helpers == {}
+    with pytest.raises(ValueError, match="full"):
+        humanoid(Coords(0.0045, 346), {"helpers": "ful"})
 
 
 def test_what_is_made_with_a_part_follows_its_binding():

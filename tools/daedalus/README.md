@@ -19,6 +19,7 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 - ソース一式には小さな [設計書](examples/spec.json) と [組立コード](examples/build.py) もあります。`uv run --no-sync daedalus build examples/spec.json ../../projects/mini` で外部素材なしに組み立てられます。この例は紙の照合を省いています。
 - 髪・目・布・飾りを描き込んだ見本は [設計書](examples/craft_spec.json) と [組立コード](examples/craft_build.py) です。`uv run --no-sync daedalus build examples/craft_spec.json ../../projects/craft-doll` で 40 秒ほどかかります。使っている部品は [作り方の部品](#作り方の部品craft) にあります。
 - 表情 8 つと母音 5 つ、まばたきを付けた粗い頭は [設計書](examples/face_spec.json) と [組立コード](examples/face_build.py) です。`uv run --no-sync daedalus build examples/face_spec.json ../../projects/face-doll` で 10 秒ほどかかります。ビューアーの「表情」の欄で切り替わり、`uv run --no-sync python -m daedalus.craft.stills ../../projects/face-doll ../../projects/face-doll.png` で全部の顔が 1 枚に並びます。
+- 髪と袖と裾を揺らして歩く人形は [設計書](examples/move_spec.json) と [組立コード](examples/move_build.py) です。`uv run --no-sync daedalus build examples/move_spec.json ../../projects/move-doll` で 30 秒ほどかかります。補助の骨を全部付け、光がついて回るビューアーで開きます。
 - 実際のキャラの素材と設計、生成物は Orpheus の Git 管理外の `projects/` に置きます。`take/source` と `freeze` は入力一式を含みます。単一 HTML にも設定画の比較枠、モデル、塗膜と動きが入ります。
 
 ## コマンド
@@ -155,11 +156,13 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 - RGBA の服やまつ毛は `alpha_cutoff` で切り抜きます。既定値は 0.5 です。連続的な半透明や重なる透過布の並べ替えは対象外です。`matcap` は不透明画像を使います。組立時の確認用 PNG は絵と AO だけで描くので、影と `matcap` の映り込みはビューアーか Blender で確かめます。
 - 手続き塗りは `color` と任意の `marks` を使います。`oval` は `[中心x, 中心y, 横半径, 縦半径]`、`band` と `stripe` は `[開始, 終了]` で、左上原点の 0〜1 で指定します。`atlas` の `size`、`margin`、`max_colors` の既定値は 128、4、96 です。`texture` と `marks` は併用せず、設定画や層のピクセルを仕上げ用画像に指定しません。
 - `look.face_blockers` に顔に影を落とす前髪・飾りの部品 ID を列挙します。顔の影を使うときはこれを指定します。空なら顔の塗りに自己影を付けず、材質の `skin` の数も効きません。`look.directions` で `face`、`hair`、`body`、`legs` ごとに角度の対を度で指定し、`look.lights` で各群の `angle_deg`、`resolution_m`、`filter_px`、`blockers` を設定できます。
+- `look.finish` は `"full"` か、`follow`（光がカメラについて回る）、`soft_deg`（影の縁が、落とす物から遠いほどぼける。0〜60）、`samples`（止まった絵を重ね描きする回数）、`smooth`（寄っても離れても絵がなめらか）、`coarse_from`（この枚数を超える面は、動く間だけ影と線を軽い形で描く）、`dusk`（夕暮れのボタン）のうち要る物を並べます。`viewer.html` だけに効きます。
+- 材質の `gloss` は、`matcap` の材質を塗りの上に重ねます。`{"material": "satin", "how": "screen", "amount": 0.7}` の形で、`screen` は明るく、`multiply` は暗くします。`look.finish` が要ります。
 - `look.outlines` は部品 ID ごとに `width_mm` と `ink` を上書きできます。線の太さには各頂点の `line_width` が掛かります。`over` は眉や目尻のための正射影向けの重ねです。`look.brow_distance_m`、`brow_alpha`、`turn_deg` を設定できます。
 
 ### 作り方の部品（craft）
 
-`daedalus.craft` は、組立コードから呼ぶ描き込みの部品です。髪型も衣装も違う 2 体を作ったコードから、キャラを選ばない作り方を抜き出し、数はすべて引数に出しました。作る順番、設定画の読み方、見えた物からの直し方は [手引き](../../docs/daedalus-craft.md) にあります。
+`daedalus.craft` は、組立コードから呼ぶ描き込みの部品です。髪型も衣装も違う 2 体を作ったコードから、キャラを選ばない作り方を抜き出し、数はすべて引数に出しました。作る順番、設定画の読み方、見えた物からの直し方は [手引き](../../docs/daedalus-craft.md) に、組んだ絵を見て「変な所」を部品の名前で言えるようにする手順は [見方の文書](../../docs/daedalus-method.md) にあります。
 
 | ファイル | 中身 |
 |---|---|
@@ -171,6 +174,10 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 | `moods` | 表情の表。形の組み合わせ、替わる順と速さ、まばたきと母音、頬の赤み。`viewer/faces.js` と同じ計算 |
 | `stills` | 全部の表情と、その途中の形を、ブラウザー無しで 1 枚に並べる（`python -m daedalus.craft.stills`） |
 | `weights` | 行と関節からの重み、下の面からの写し、脇の伸びのならし、束の骨 |
+| `sway` | 髪・袖・裾・飾りの揺れ。体と床に当たり、となりの鎖とそろい、手足は袖と裾の外へ出ない |
+| `gait`、`steps` | 床を押す力から解く、立つ・歩く・走ると、その間。すべらず、床にもぐらない足 |
+| `posing`、`tries` | 「腕を何度上げる」「足をどこに置く」からの姿勢。壊れる所を見る 13 の姿勢 |
+| `viewing` | 組んだ結果を、どの向き・どの姿勢でも描く。部品を隠す、色分けする、1 点に重なる部品を挙げる、1 コマだけ飛ぶ骨を探す（`python -m daedalus.craft.viewing`） |
 | `pieces`、`curves`、`raster`、`patch` | 点・四角形・絵の番地から部品への変換、曲線とむら、画素の計算、網目の張り直しと描いた線の消し込み |
 | `reading` | 設定画を目盛りつきで拡大する。違う大きさで描かれた図をそろえる。読んだ線を設定画に重ね、まだ読んでいない線をピンクで示す。描いた絵を設定画と並べる（`python -m daedalus.craft.reading`） |
 
@@ -178,7 +185,7 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 
 ## 骨と動き
 
-`rig.joints` の位置は画素で指定します。基本 52 本に曲げ補助・ねじりが付きます。`rig.helpers: false` で補助を省けます。
+`rig.joints` の位置は画素で指定します。基本 52 本に、ひじとひざの曲げ、前腕とすねのねじりを分け持つ補助の骨 16 本が付きます。`rig.helpers: "full"` で、肩・股・手首・足首・指を加えた 78 本になり、`false` で補助を省けます。
 
 ```json
 {
@@ -222,8 +229,10 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 
 5 番目を差し引いた上位 4 本を正規化し、最大剰余法で整数和を `4095` にします。上位 5 本が完全同値の場合は元の順序で選びます。`rig.skinning` の細分化ステンシルは位置と密なウェイトに共用できます。`rig.jacobian.deform(mesh, matrices, corrected=True)` は WebGL2 の Transform Feedback と同じ接平面の勾配を使う CPU 側の照合用です。
 
-- `pose` は `pose` または `step` です。確認用ポーズはビューアーで再生できます。揺れは 120 Hz で解き、`chains` ごとに `stiffness`、`drag`、`acceleration` を調整します。`chains` の `parent` と `capsules` の `bone` には、揺れない骨を指定します。
-- 本番の振付、歩行、リグ移植は Terpsichore 側で行います。`take/bind.npz` を Terpsichore の job の `inputs.bind` に指定できます。`map.json` は骨名の対応です。
+- `pose` は `pose`・`step`・`tour` です（`motion` があると、そちらが使われます）。確認用ポーズはビューアーで再生できます。`tour` は、腕・胴・脚を順に大きく動かす 13 の姿勢で、ビューアーの一覧から 1 つずつ選べます。
+- 揺れは 2 通りあります。設計書の `chains` は、鎖 1 本ずつの簡単な揺れです。120 Hz で解き、鎖ごとに `stiffness`、`drag`、`acceleration` を調整します。`chains` の `parent` と `capsules` の `bone` には、揺れない骨を指定します。となりの束とそろえる、裾に脚を通さない、髪を布の外に置くときは、組立コードで `ctx.sway` を使います（[手引き](../../docs/daedalus-craft.md#髪と布を揺らす)）。結果は `sway.json` に出ます。
+- `"motion": {"fps": [60, 1], "gait": ["stand", "start", "walk", "walk", "stop", "stand"]}` で、立つ・歩く・走ると、その間の動きを作ります（[手引き](../../docs/daedalus-craft.md#歩く走る止まる)）。結果は `gait.json` に出ます。
+- 本番の振付とリグ移植は Terpsichore 側で行います。`take/bind.npz` を Terpsichore の job の `inputs.bind` に指定できます。`map.json` は骨名の対応です。
 - 生成されたファイルを設計書のディレクトリに置き、`"files":{"dance":"target.npz"}` と `"motion":{"file":"dance","fps":[60000,1001]}` を指定します。`target.npz` は同じ bind で作り、生成時と同じフレームレートを明示します。Terpsichore の `motion.npz` と `motion.bvh` も直接読み込めます。動きを指定した GLB には振付を入れ、VRM は基本姿勢で出力します。
 
 ## 比較と受け渡し
@@ -243,9 +252,10 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 |---|---|
 | `model.npz`、`model.obj` | 位置と三角形、UV と法線。NPZ には `part`、`line_width`、`ao`、`joints`、`weights`、`weight_levels`、`aU`、`aV` と隣接する骨の勾配も保存。表情があれば `move_names`、`move_index`、`move_vertex`、`move_offset` に、形ごとの動く量も入る |
 | `paint.png`、`texture-*.png`、`picture-*.png`、`materials.json`、`look.json` | 手続き塗りの帯と余白、個別塗膜、組立コードが塗った絵、画像と矩形の対応、線と照明の指定 |
-| `model.glb`、任意の `model.vrm` | 埋め込み PNG とスキンを持つモデル。`vrm` に `name`、`authors`、`licenseUrl` を明示した場合に VRM 1.0 の人型とメタ情報を生成。標準材質だけで固有の NPR がすべて再現されるわけではありません。表情は、形だけが GLB の形のキーと VRM の表情に入ります。VRM の基本姿勢は設定画の姿勢のままです。VRM 1.0 は T ポーズを求めるので、腕を下げた設定画から作った VRM は、ほかのアプリで腕の向きがずれることがあります |
+| `model.glb`、任意の `model.vrm` | 埋め込み PNG とスキンを持つモデル。`vrm` に `name`、`authors`、`licenseUrl` を明示した場合に VRM 1.0 の人型とメタ情報を生成。標準材質だけで固有の NPR がすべて再現されるわけではありません。表情は、形だけが GLB の形のキーと VRM の表情に入ります。動きは GLB だけに入ります。VRM には揺れの鎖の骨が入りますが、揺れの設定（spring bone）は付けないので、ほかのアプリで揺らすときは、そこで付けます。VRM の基本姿勢は設定画の姿勢のままです。VRM 1.0 は T ポーズを求めるので、腕を下げた設定画から作った VRM は、ほかのアプリで腕の向きがずれることがあります |
 | `faces.json`、`faces.png` | 表情の表（形の組み合わせ、時間、瞳の数）と、瞳・白目・頬の絵。表情がある設計だけ |
 | `skeleton.json`、`bind.npz`、`map.json`、`poses.npz` | 骨の階層と基本姿勢、振付の受け渡し、毎コマの変形行列 |
+| `sway.json`、`gait.json` | 揺れの報告（体にもぐった深さ、となりとの離れ、折れの角度、いちばん低い点）と、歩きの報告（足のすべり、床との離れ、ひざ、歩幅）。使った設計だけ |
 | `contact.json`、`layers.json`、`normals.json` | 足底、重ねた面の対応点、斜めの確認画像で見えた裏面 |
 | `viewer.html`、`clay_oblique*.png`、`*_over.png`、`notes.json` | オフラインの確認画面、無彩色の立体確認、設定画を登録した方向の重ね合わせと直す位置 |
 | `source/`、`manifest.json` | 入力のコピー、コード・入力・出力の SHA-256、環境と構造の記録 |
