@@ -341,6 +341,8 @@ def test_still_pictures_show_every_face(doll, tmp_path):
     assert Image.open(out).size == (2 * 80, 2 * (60 + 18))
     with pytest.raises(ValueError, match="no face"):
         stills.reached(take.table, "jyo")
+    with pytest.raises(ValueError, match="no view .portrat."):
+        take.draw(half, "portrat")
 
 
 @pytest.mark.parametrize("skin", [dict(picture="skin"), dict(color="#dcdcdc")])

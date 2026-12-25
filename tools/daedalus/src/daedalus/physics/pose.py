@@ -13,7 +13,7 @@ def playback(sk, design):
     if motion is None:
         mode = design.data.get("pose", "pose")
         if mode not in ("pose", "step"):
-            raise ValueError("diagnostic pose must be pose or step")
+            raise ValueError("diagnostic pose must be pose, step or tour")
         return check_pose(sk, step=mode == "step"), (30, 1), mode
     if isinstance(motion, str):
         motion = {"file": motion}

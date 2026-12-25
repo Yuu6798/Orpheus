@@ -1,0 +1,24 @@
+{
+  "schema_version": "daedalus-spec/0.1",
+  "coords": {"px_to_m": 0.0045, "floor_row": 346},
+  "recipe": "move_build.py",
+  "materials": {
+    "wood": {"kind": "skin", "group": "body", "color": "#f3cfa4", "width_mm": 1.1, "ink": "#7a4a2c"},
+    "yarn": {"group": "hair", "color": "#b4532f", "width_mm": 1.2, "ink": "#4a1c12"},
+    "dress": {"group": "body", "color": "#2f7f8c", "width_mm": 1.3, "gloss": {"material": "satin", "amount": 0.7}},
+    "skirt": {"group": "body", "color": "#3d97a2", "width_mm": 1.3, "gloss": {"material": "satin"}},
+    "satin": {"kind": "matcap", "picture": "satin"},
+    "cream": {"group": "body", "color": "#fff1d6", "width_mm": 1.0},
+    "shoe": {"group": "legs", "color": "#5a3140", "width_mm": 1.1},
+    "dark": {"group": "face", "color": "#33222a", "unlit": true, "width_mm": 0}
+  },
+  "rig": {"helpers": "full"},
+  "look": {"finish": "full"},
+  "motion": {"fps": [30, 1], "gait": ["stand", "start", "walk", "walk", "walk", "stop", "stand"]},
+  "views": {
+    "front": {"size": [640, 820], "origin": [320, 56], "scale": 2},
+    "left": {"size": [640, 820], "origin": [320, 56], "scale": 2},
+    "oblique": {"size": [640, 820], "origin": [320, 56], "scale": 2},
+    "back": {"size": [640, 820], "origin": [320, 56], "scale": 2}
+  }
+}

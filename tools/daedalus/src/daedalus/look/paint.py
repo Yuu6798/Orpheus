@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from PIL import Image, ImageColor
 
-from ..contract import digest
+from ..contract import digest, read
 
 KINDS = ("painted", "skin", "matcap", "over")
 GROUPS = ("face", "hair", "body", "legs")
@@ -58,6 +58,14 @@ class Atlas:
     pixels: np.ndarray
     materials: dict
     images: dict[str, np.ndarray] = field(default_factory=dict)
+
+    @classmethod
+    def load(cls, folder):
+        """The paint of a finished build."""
+        materials = read(folder / "materials.json")
+        names = sorted({"paint.png", *(m["image"] for m in materials.values() if "image" in m)})
+        images = {name: np.asarray(Image.open(folder / name)) for name in names}
+        return cls(images.pop("paint.png"), materials, images)
 
     def map(self, name, local_uv):
         if "image" in self.materials[name]:

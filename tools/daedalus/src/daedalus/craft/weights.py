@@ -104,22 +104,34 @@ class Rig:
         self.root = next(j for j, p in parent.items() if p is None)
 
     @classmethod
-    def of(cls, skeleton, lo=0.10, hi=0.94):
-        """The rig of a `rig.skeleton.Skeleton`, in metres."""
-        loose = set(skeleton.helpers) | {b for chain in skeleton.chains.values() for b in chain}
+    def of(cls, skeleton, lo=0.10, hi=0.94, ball=(0.20, 0.92)):
+        """The rig of a `rig.skeleton.Skeleton`, in metres.
+
+        The twist of a hand or a foot spreads between lo and hi of the limb before it. With `helpers: "full"` the
+        twist of an upper arm or a thigh spreads along that limb itself, between the two places of `ball`. It starts
+        later than in a forearm, so that the cap of the shoulder stays whole.
+        """
+        chains = [*skeleton.chains.values(), *skeleton.sway.values()]
+        loose = set(skeleton.helpers) | {b for chain in chains for b in chain}
         names = skeleton.names
         joints = [i for i, name in enumerate(names) if name not in loose]
         parent = {names[i]: names[skeleton.parent[i]] if skeleton.parent[i] >= 0 else None for i in joints}
         bends, twists = {}, {}
         for name, info in skeleton.helpers.items():
-            if info["kind"] == "bend":
-                bends.setdefault(info["end"], []).append((info["share"], name))
+            kind, start, end = info["kind"], info["start"], info["end"]
+            if kind == "bend":
+                bends.setdefault(end, []).append((info["share"], name))
+            elif kind == "ball" and info["swing"] == 1:
+                twists.setdefault(end, [info["tip"], ball, [(1.0, end)]])[2].append((info["twist"], name))
+            elif kind in ("ball", "wrist") and info["swing"]:
+                bends.setdefault(end, []).append((info["swing"], name))
             else:
-                twists.setdefault(info["start"], [info["end"], [(0.0, info["start"])]])[1].append(
-                    (info["share"], name)
-                )
+                share = info["twist" if kind == "wrist" else "share"]
+                twists.setdefault(start, [end, (lo, hi), [(0.0, start)]])[2].append((share, name))
         bends = {joint: tuple(sorted(parts)) for joint, parts in bends.items()}
-        twists = {bone: (end, lo, hi, *zip(*sorted(parts), strict=True)) for bone, (end, parts) in twists.items()}
+        twists = {
+            bone: (end, *way, *zip(*sorted(parts), strict=True)) for bone, (end, way, parts) in twists.items()
+        }
         return cls(parent, {names[i]: skeleton.rest[i] for i in joints}, bends, twists)
 
     def beyond(self, table):

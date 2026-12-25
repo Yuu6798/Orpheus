@@ -9082,6 +9082,38 @@
         "人による採否。"
       ],
       "source": "docs/daedalus-craft.md の「確かめたことと、まだ無い物」。手本と成果物は非公開。"
+    },
+    {
+      "id": "eval.daedalus.method_doc.2026-12-26",
+      "date": "2026-12-26",
+      "recorded_on": "2026-12-26",
+      "kind": "paired_agent_run",
+      "question": "見方の文書（daedalus-method）のあり・なしで、仕込んだ間違いを見つけて直せる数と、トークン・時間がどう変わるか",
+      "targets": ["workflow.daedalus"],
+      "design": "見本の歩く人形に、目の位置・裾の厚み・髪を上から見た形・裾を支える棒の太さ・帯の重み・腕の下に塗った影の 6 つの間違いを仕込んだ。同じモデル（claude-sonnet-5-6）・同じ指示・まっさらな文脈の 2 人を同時に走らせた 1 組。数と場所は知らせず、正面・左・後ろの設定画を渡した。どちらも作り方の部品の手引き（daedalus-craft）と早見表は読めて、なし側からは見方の文書だけを抜いた。見方は走らせる前に決め、直した台本を組み直して、仕込む前の人形と同じ道具で比べた",
+      "results": [
+        {"metric": "faults_found", "label": "見つけた間違い（6 つのうち）", "unit": "faults", "stat": "count", "with": 5, "without": 5, "ratio": 1.0},
+        {"metric": "faults_fixed", "label": "直した間違い（6 つのうち）", "unit": "faults", "stat": "count", "with": 5, "without": 4, "ratio": 1.25},
+        {"metric": "needless_changes", "label": "間違いでない所を変えた数", "unit": "changes", "stat": "count", "with": 1, "without": 0},
+        {"metric": "leg_through_skirt", "label": "直した後に、脚が裾から出る深さ（13 の姿勢の最大。直す前は 41.5 mm）", "unit": "mm", "stat": "max", "with": 0.0, "without": 0.0},
+        {"metric": "builds", "label": "組み立ての回数", "unit": "builds", "stat": "count", "with": 4, "without": 3, "ratio": 1.333},
+        {"metric": "viewings", "label": "姿勢や向きを変えて描く道具を使った回数", "unit": "calls", "stat": "count", "with": 51, "without": 7, "ratio": 7.286},
+        {"metric": "tokens", "label": "総トークン（キャッシュの読み取りを含む）", "unit": "tokens", "stat": "total", "with": 4015573, "without": 2644646, "ratio": 1.518},
+        {"metric": "fresh_tokens", "label": "新規分のトークン（新しい入力と出力）", "unit": "tokens", "stat": "total", "with": 233068, "without": 198689, "ratio": 1.173},
+        {"metric": "output_tokens", "label": "出力トークン", "unit": "tokens", "stat": "total", "with": 30404, "without": 21846, "ratio": 1.392},
+        {"metric": "minutes", "label": "始めから報告までの時間", "unit": "minutes", "stat": "total", "with": 7.68, "without": 4.87, "ratio": 1.577}
+      ],
+      "headline": "間違いを 6 つ仕込んだ見本の人形を、同じモデルの 2 人に直させた 1 組。見つけた数はどちらも 5 つで、直した数は、見方の文書ありが 5 つ、なしが 4 つ。差は、腕の下に塗った影を消したかどうかだけ。髪を上から見た形の間違いは、どちらも見つけられなかった。総トークンは 1.52 倍、時間は 1.58 倍（7.7 分と 4.9 分）。",
+      "limitations": [
+        "1 組だけ。直した数の差 1 つが、文書のせいか偶然かは分からない。",
+        "髪の間違いは設定画に写っていない。間違いと言い切る手掛かりが、ほとんど無かった。",
+        "見本の人形は形が単純。髪の束や飾りが重なるキャラでは、別の結果になりうる。"
+      ],
+      "not_measured": [
+        "この結果を見て、文書に書き足した所。",
+        "人による採否と、別のモデル。"
+      ],
+      "source": "docs/evaluations.md の「Daedalus の見方の文書のあり・なし」。操作の記録は非公開。"
     }
   ]
 }

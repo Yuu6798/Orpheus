@@ -5,9 +5,12 @@ from io import BytesIO
 from pathlib import Path
 
 import numpy as np
+from scipy.spatial.transform import Rotation
 
 from ..contract import canonical, read
 from ..coords import head_displacement
+from ..geometry.coarse import lighter
+from ..look.finish import gloss_sheet, glosses
 from ..look.npr import SKIN
 from ..look.paint import GROUPS, KINDS, batches
 from ..measure import reference
@@ -29,19 +32,60 @@ def picture(im):
     return encoded(out.getvalue())
 
 
-def write_viewer(folder, design, mesh, sk, track, fps, views, drivers):
+def label(motion):
+    if motion is None:
+        return "確認ポーズ"
+    return "歩きと走り" if isinstance(motion, dict) and "gait" in motion else "Terpsichore"
+
+
+def sway_track(sk, matrices):
+    """Chain bones as turns in 16 bits and places. Four numbers for a turn say the same as nine, in a third of the room."""
+    n = matrices.shape[1]
+    rest = sk.rest[-n:]
+    turns = Rotation.from_matrix(matrices[..., :3, :3].reshape(-1, 3, 3)).as_quat().reshape(-1, n, 4)
+    places = np.einsum("tnij,nj->tni", matrices[..., :3, :3], rest) + matrices[..., :3, 3]
+    body = len(sk.names) - n
+    carrier = sk.parent[-n:].copy()
+    for i in range(n):  # without the sway a chain goes with the bone of the body that carries it
+        if carrier[i] >= body:
+            carrier[i] = carrier[carrier[i] - body]
+    return dict(
+        carrier=carrier.tolist(),
+        rest=pack(rest),
+        turns=pack(np.round(turns * 32767), "<i2"),
+        places=pack(places),
+    )
+
+
+def light_mesh(mesh, materials, maps, size):
+    """Fewer triangles over the same points, part by part, for shadows and outlines while things move."""
+    part = mesh["part"][mesh["faces"][:, 0]]
+    points = mesh["vertices"].astype(float)
+    faces = np.concatenate([lighter(points, mesh["faces"][part == i], size) for i in np.unique(part)])
+    draws = [
+        [3 * first, 3 * (end - first), maps[path], cutoff]
+        for first, end, path, cutoff in batches(dict(mesh, faces=faces), materials)
+    ]
+    return dict(faces=pack(faces, "<u4"), draws=draws)
+
+
+def write_viewer(folder, design, mesh, sk, track, fps, views, drivers, swayed=None):
     mats = read(folder / "materials.json")
     look = read(folder / "look.json")
     props = []
     rects = []
     skin, tones, inks = [], [], []
+    finished = look.get("finish")
+    gloss = glosses(mesh["materials"], mats, finished)
+    glossy, places = gloss_sheet(gloss, folder, mats)
     lit = look["lit"]
     outline = look["toon"]["outline"]
     from PIL import Image
 
     with Image.open(folder / "paint.png") as im:
         w, h = im.size
-    for name, material, mask in zip(mesh["part_names"], mesh["materials"], look["shadow_masks"], strict=True):
+    rows = zip(mesh["part_names"], mesh["materials"], look["shadow_masks"], gloss, strict=True)
+    for name, material, mask, shine in rows:
         info = mats[material]
         group = GROUPS.index(info["group"])
         kind = KINDS.index(info["kind"])
@@ -54,7 +98,9 @@ def write_viewer(folder, design, mesh, sk, track, fps, views, drivers):
         options = lit.get("skin", {}).get(material, {})
         skin.append([options.get(k, 1) for k in SKIN])
         x, y, r, b = info["rect"]
-        if "image" in info:
+        if shine:
+            rects.append(places[shine[0]])
+        elif "image" in info:
             rects.append([0, 0, 1, 1])
         else:
             rects.append([(x + 0.5) / w, (h - b + 0.5) / h, (r - x - 1) / w, (b - y - 1) / h])
@@ -92,7 +138,7 @@ def write_viewer(folder, design, mesh, sk, track, fps, views, drivers):
         names=mesh["part_names"].tolist(),
         bones=sk.names,
         coords=design.data["coords"],
-        track=pack(track.swapaxes(-1, -2)),
+        track=pack((track if swayed is None else track[:, : -swayed.shape[1]]).swapaxes(-1, -2)),
         headDelta=pack(head_displacement(sk.rest[head], track[:, head])),
         hips=sk.rest[0].tolist(),
         count=len(track),
@@ -104,8 +150,25 @@ def write_viewer(folder, design, mesh, sk, track, fps, views, drivers):
         drivers=drivers,
         maps=[encoded((folder / path).read_bytes()) for path in maps],
         draws=draws,
-        motion="Terpsichore" if "motion" in design.data else "確認ポーズ",
+        motion=label(design.data.get("motion")),
     )
+    if finished is not None:
+        low, high = mesh["vertices"][:, 2].min(), mesh["vertices"][:, 2].max()
+        margin = design.data.get("atlas", {}).get("margin", 4)
+        data["finish"] = dict(
+            finished,
+            levels=[int(np.log2(margin)) if path == "paint.png" else 1000 for path in maps],
+            middle=[[i, *sk.rest[i].tolist()] for i in (sk.index("Hips"), head)],
+        )
+        data["sheen"] = pack([[{"screen": 1, "multiply": 2}[g[1]], g[2], 0, 0] if g else [0] * 4 for g in gloss])
+        if glossy is not None:
+            data["gloss"] = picture(glossy)
+        if finished["coarse_from"] is not None and len(mesh["faces"]) > finished["coarse_from"]:
+            data["coarse"] = light_mesh(mesh, mats, maps, float(high - low) / 1.6)
+    if marks := read(folder / "playback.json").get("marks"):
+        data["marks"] = [[m["label"], m["frame"]] for m in marks]
+    if swayed is not None:
+        data["sway"] = sway_track(sk, swayed)
     if (folder / "faces.json").is_file():
         sheet = folder / "faces.png"
         data["expressions"] = dict(
@@ -120,6 +183,11 @@ def write_viewer(folder, design, mesh, sk, track, fps, views, drivers):
     template = (ROOT / "viewer.html").read_text("utf-8")
     swing = (ROOT / "swing.js").read_text("utf-8")
     template = template.replace("__SWING_TRACK__", f"(() => {{\n{swing}\nreturn swingTrack;\n}})()")
+    sway = (ROOT / "sway.js").read_text("utf-8")
+    template = template.replace("__CHAINS__", f"(() => {{\n{sway}\nreturn {{carried, solved}};\n}})()")
+    finish = (ROOT / "finish.js").read_text("utf-8")
+    names = "around, boxes, reach, seen, lightBox, nudge, line"
+    template = template.replace("__FINISH__", f"(() => {{\n{finish}\nreturn {{{names}}};\n}})()")
     faces = (ROOT / "faces.js").read_text("utf-8")
     template = template.replace("__FACE_PLAYER__", f"(() => {{\n{faces}\nreturn facePlayer;\n}})()")
     # Never insert project-controlled text in a script or in HTML.

@@ -10,6 +10,9 @@ import numpy as np
 
 from .contract import MANIFEST, Design, destination, digest, engine, environment, hashes, read, write
 from .coords import Coords
+from .craft.gait import walking
+from .craft.sway import Sway
+from .craft.tries import tour
 from .exporters.glb import export
 from .exporters.model3d import surface_plan
 from .exporters.terpsichore import export_bind
@@ -25,6 +28,7 @@ from .look.outline import rim_tube
 from .look.paint import atlas, painted
 from .measure import review
 from .parts import waistband
+from .physics.motion import rate
 from .physics.pose import contacts, playback
 from .physics.swing import apply
 from .render import render
@@ -42,6 +46,7 @@ class Assembly:
     layers: set = field(default_factory=set)
     pictures: dict = field(default_factory=dict)
     cast: Any = None
+    chains: Any = None
     _digests: dict = field(default_factory=dict)
 
     @property
@@ -50,8 +55,16 @@ class Assembly:
 
     @property
     def skeleton(self):
-        """The bones of this spec, for recipes that give shares to single vertices."""
-        return humanoid(self.coords, self.spec.get("rig", {}))
+        """The bones of this spec and of `sway`, for recipes that give shares to single vertices."""
+        bones = humanoid(self.coords, self.spec.get("rig", {}))
+        return self.chains.grow(bones) if self.chains else bones
+
+    def sway(self, frame, limits=None, **options):
+        """The chains of hair and cloth, a new `craft.sway.Sway`. Declare all of them before you ask for `skeleton`."""
+        if self.chains is not None:
+            raise ValueError("a character has one set of chains")
+        self.chains = Sway(frame, limits, **options)
+        return self.chains
 
     def picture(self, name, pixels):
         """Keep a picture painted by the recipe. Materials name it: {"picture": "hair", "group": "hair"}."""
@@ -203,21 +216,39 @@ def construct(design, folder):
     elif "move_names" in mesh:
         raise ValueError("parts carry moves, but the recipe gave no table: ctx.expressions(cast)")
     config = spec.get("rig", {})
-    skeleton = humanoid(coords, config)
+    skeleton = assembly.skeleton
     bind(mesh, parts, coords, skeleton, config)
     soles = export_bind(folder, skeleton, mesh)
-    base, fps, source = playback(skeleton, design)
+    motion, air, marks = spec.get("motion"), 0.0, []
+    if isinstance(motion, dict) and "gait" in motion:
+        if unknown := set(motion) - {"gait", "fps"}:
+            raise ValueError(f"motion with a gait takes only gait and fps, not {sorted(unknown)}")
+        fps, source = rate(motion.get("fps", [30, 1])), "gait"
+        take = walking(skeleton, mesh, motion["gait"], fps)
+        base, air = take.matrices, take.air
+        write(folder / "gait.json", dict(take.report, accepted=False))
+    elif motion is None and spec.get("pose") == "tour":
+        fps, source = (30, 1), "tour"
+        base, marks = tour(skeleton, fps=fps)
+    else:
+        base, fps, source = playback(skeleton, design)
     checks = config.get("surface_checks", [])
     if not isinstance(checks, list):
         raise ValueError("rig.surface_checks must be a list")
     for check in checks:
         surface_plan(check, mesh["part_names"], len(base))
-    write(folder / "playback.json", dict(source=source, fps=fps, frames=len(base), soles=soles, accepted=False))
+    played = dict(source=source, fps=fps, frames=len(base), soles=soles, accepted=False)
+    write(folder / "playback.json", played | (dict(marks=marks) if marks else {}))
     transforms, drivers, points = apply(skeleton, base, fps, coords, config)
     write(folder / "contact.json", dict(accepted=False, feet=contacts(skeleton, mesh, transforms)))
     if drivers:
         write(folder / "swing.json", drivers)
         np.savez(folder / "swing.npz", **{f"chain_{i}": p for i, p in enumerate(points)})
+    swayed = None
+    if assembly.chains:
+        swayed, report = assembly.chains.run(skeleton, base, fps, air)
+        transforms[:, -swayed.shape[1] :] = swayed
+        write(folder / "sway.json", dict(report, accepted=False))
     layers = layer_report(mesh, config.get("layer_checks", []), transforms)
     write(folder / "layers.json", layers)
     write(folder / "skeleton.json", skeleton.record())
@@ -241,7 +272,7 @@ def construct(design, folder):
         image.save(folder / f"clay_{view}.png")
     write(folder / "normals.json", dict(views=audit, accepted=False))
     review(design, folder, folder)
-    write_viewer(folder, design, mesh, skeleton, base, fps[0] / fps[1], views, drivers)
+    write_viewer(folder, design, mesh, skeleton, base, fps[0] / fps[1], views, drivers, swayed)
     return dict(parts=len(parts), vertices=len(mesh["vertices"]), triangles=len(mesh["faces"]))
 
 

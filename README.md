@@ -371,7 +371,7 @@ uv run --no-sync orpheus validate
 | `orpheus` で目的に合う機能や使い方を検索 | [src/orpheus_catalog](src/orpheus_catalog/) ・ [機能カタログの使い方](docs/capabilities.md) |
 | `model3d` で 3D を扱う | [tools/model3d](tools/model3d/)（独立パッケージ。MV 本体とはファイルで連携） |
 | 振付の生成・動きの復元と移植 | [Terpsichore](docs/terpsichore.md)（独立環境の Python 3.13。BVH・試写・再現照合） ・ [拍ごとの譜面から踊りを作る](docs/terpsichore-dance.md) |
-| 設定画からの造形・塗膜・リグ・表情 | [Daedalus](docs/daedalus.md)（独立環境の Python 3.13。GLB・単一 HTML・EEVEE 比較） |
+| 設定画からの造形・塗膜・リグ・表情・揺れ・歩き | [Daedalus](docs/daedalus.md)（独立環境の Python 3.13。GLB・単一 HTML・EEVEE 比較） |
 | Remotion で描画 | [renderer](renderer/) ・ [環境構築](docs/setup.md#既存の-remotion-プロジェクト) |
 
 ## ライセンス
