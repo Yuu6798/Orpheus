@@ -227,6 +227,16 @@ def sit(m, who, raised, still=(), gain=0.0058):
     return blur(steady(near, still, round(0.085 * rate)), 0.034 * rate)
 
 
+def reached(raised, m, level, room=0.005):
+    """``raised`` without what no leg can do: in a glide at most ``room`` metres above the height the pelvis has.
+
+    At the end of a slide the leg is stretched and its ankle folded, and both cannot be cured by asking for more
+    height. Asked again in every round it would pile up, and throw the pelvis up as soon as the leg is free.
+    """
+    now = m.points[:, 0, 2] + 0.03 * m.rotation("Hips")[:, 2, 2]
+    return np.where(m.data["level"] > 0, np.minimum(raised, np.maximum(now - level, 0) + room), raised)
+
+
 def bow(rot, bent, share):
     """The trunk with everything it carries bent forward at the hips by ``bent`` degrees; the face stays where it looks."""
     facing = _heading(rot["Hips"])

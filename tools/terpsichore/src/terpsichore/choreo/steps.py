@@ -97,6 +97,16 @@ class Floor:
                 row[key] = round(start, 6)
         self.flats.append([side, round(start, 6), round(end, 6)])
 
+    def both_stand(self):
+        """Both feet stand on their whole soles before a move that never leaves the floor.
+
+        A landing only touches when the same foot is the next one to swing. After such a move that says nothing.
+        """
+        for side in SIGN:
+            own = [r for r in self.swings if r["side"] == side]
+            if own:
+                max(own, key=lambda r: r["start"])["plant"] = True
+
     def place(self, forward, left):
         """An offset in the dancer's own directions, as a floor vector."""
         return rotated((left, -forward), self.facing)
@@ -454,6 +464,7 @@ def glide(
     """
     way, passing = floor.place(forward, side), not side
     t0, end = beat + ready, beat + whole(count, 32) - 1 + settle
+    floor.both_stand()
     floor.level.append([round(t0, 6), round(end, 6)])
     standing = OTHER[foot]
 
@@ -486,6 +497,7 @@ def heel_and_ball(
     feet can press before and after it, so each foot carries half of the weight until the last turn begins.
     """
     sign, last = SIGN[foot], beat + (whole(count, 64) - 1) * every
+    floor.both_stand()
     keys = [[t, 0.5] for t in sorted({beat + start, last + start})]
     name = f"heel_and_ball {beat:g} share"
     floor.loads.append(dict(name=name, start=beat + start - 0.02, end=last + end, keys=keys, firm=True))
@@ -544,11 +556,11 @@ def charleston(
     other, sign = OTHER[foot], SIGN[foot]
     middle = float((floor.pos["R"] + floor.pos["L"])[0] / 2) if x is None else x
 
-    def heels(side, first, last):
+    def heels(side, first, last):  # until ``last``, when the foot leaves the floor or the heel has to rest
         t = first
         while t < last - 1e-6:
             for at, angle in ((t + swing, -twist[1]), (t + 1, twist[0])):
-                if at + 0.02 < last:
+                if at <= last + 1e-6:
                     floor.slide(
                         f"charleston {at:g} heel {side}", side, at - quick, at, yaw=floor.facing + SIGN[side] * angle,
                         heel=heel,
@@ -563,14 +575,14 @@ def charleston(
             f"charleston {t:g} step {foot}", foot, t + start, t + land, [place[foot], y - ahead],
             yaw=floor.facing + sign * twist[0], lift=lift, arc=[sign * 0.03, 0], strike=0.3, **shape,
         )  # fmt: skip
-        heels(foot, t, t + 3 + start + 0.1)
+        heels(foot, t, t + 3 + start)
         arc = y - ahead - reach - (floor.pos[other][1] + y + behind) / 2  # its highest point lies over the middle of the way
         floor.swing(
             f"charleston {t + 1:g} kick {other}", other, t + 1 - 0.55, t + 2 + land, [place[other], y + behind],
             yaw=floor.facing - sign * twist[0], kind="kick", lift=kick, arc=[0, arc], turned=sign * turned,
             **{**shape, "air": 0.08, "skew": 0.07, "pitch": 30}, strike=0.2,
         )  # fmt: skip
-        heels(other, t + 2, t + 3.05 if stand and k == count - 1 else t + 5 + start + 0.1)
+        heels(other, t + 2, t + 3 if stand and k == count - 1 else t + 5 + start)
         if stand and k == count - 1:
             floor.swing(
                 f"charleston {t + 3:g} close {foot}", foot, t + 3 + start, t + 3 + land, [place[foot], y + behind],
@@ -611,14 +623,18 @@ def suzy_q(
         )  # fmt: skip
 
 
-def load(floor, beat, foot, *, start, end, keys):
-    """How the weight is shared while both feet stand: ``keys`` are pairs of a beat and the share of the right foot."""
+def load(floor, beat, foot, *, start, end, keys, firm=False):
+    """How the weight is shared while both feet stand: ``keys`` are pairs of a beat and the share of the right foot.
+
+    Around a stop the feet press as the stillness needs it, and the written shares are only a wish. With ``firm`` they
+    hold: for a foot that has to be free of weight before it leaves.
+    """
     times = [start, *(t for t, _ in keys), end]
     if any(b <= a for a, b in zip(times[:-1], times[1:], strict=True)):
         raise ValueError("the beats of start, keys and end have to rise")
     if any(not 0 <= share <= 1 for _, share in keys):
         raise ValueError("a share of the weight lies between 0 and 1")
-    floor.loads.append(dict(name=f"load {beat:g}", start=start, end=end, keys=keys))
+    floor.loads.append(dict(name=f"load {beat:g}", start=start, end=end, keys=keys, **({"firm": True} if firm else {})))
 
 
 MOVES = {

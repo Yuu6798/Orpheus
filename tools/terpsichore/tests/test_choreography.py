@@ -268,6 +268,22 @@ def test_the_weight_rests_in_a_stop_between_two_steps(build, start, end, keys, m
     assert abs(feet["weight"][frame(dance, 6.32)]) < 0.05  # and the right foot leaves without weight
 
 
+def test_a_firm_load_frees_a_foot_right_after_a_stop(build):
+    """Without ``firm`` the feet push as the stillness needs it, up to the moment one of them leaves."""
+
+    def right(**more):
+        w = sample.Writer(title="firm", bpm=120, beats=8)
+        for beat, foot in ((2, "R"), (4, "L"), (7, "R")):
+            w.step("step", beat, foot, out=0.3)
+        w.step("load", 6, None, start=6.08, end=6.3, keys=[[6.12, 0.1], [6.29, 0.0]], **more)
+        w.sheet["stops"].append([4.4, 6])
+        dance = rehearse(w.sheet, cast(Body(), build), FPS)
+        return dance.feet()["right"][frame(dance, 6.14) : frame(dance, 6.29) + 1]
+
+    assert right(firm=True).max() < 0.12
+    assert right().max() > 0.2
+
+
 def test_a_stop_is_worked_out_for_its_own_clock(build):
     """Twice the tempo at twice the frame rate: every frame has the same beat, but a body falls as fast as before."""
     who = cast(Body(), build)

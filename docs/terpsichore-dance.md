@@ -71,7 +71,7 @@ $T verify projects/mydance/take1
 | `three_step_turn` | 3 歩で 1 回転しながら横へ進む | | `x`、`foot_yaw`、`pivot` |
 | `heel_up` | 重さの乗っていない足のかかとを上げて待つ | | `time`、`deg` |
 | `swivel` | 床に着けた足を母趾球で回す（`toes` を書くと、かかとで回す） | `yaw` | `time`、`toes` |
-| `load` | 両足で立つ間の、重さの分け方を書く | `start`、`end`、`keys` | |
+| `load` | 両足で立つ間の、重さの分け方を書く | `start`、`end`、`keys` | `firm`（静止のそばでも書いたとおりにする。止まった後、片足から重さを抜いてから踏み出す所に使う） |
 | `tap` | 体重を乗せずに打つ。`ball` でかかとを上げ、`toes` でつま先を上げてかかとで打つ | `x` か `out` | `y`、`toes`、`ball`、`until` |
 | `t_step` | 立つ足が、かかとと母趾球で横へ歩く。先の足は膝を上げ、次の拍で触れる（2 拍で 1 回） | | `count`、`stand`、`travel` |
 | `charleston` | 前へ踏み、蹴り、後ろへ踏み、後ろに触れる（4 拍）。立つ足のかかとが、内と外へ動き続ける | | `count`、`kick`、`swing`、`stand` |

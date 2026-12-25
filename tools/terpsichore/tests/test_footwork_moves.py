@@ -96,6 +96,19 @@ def test_only_a_glide_holds_the_height_of_the_pelvis():
     assert np.allclose(ratio[(number != 2) | (frame < glide.at(3.9))], 1)
 
 
+def test_a_long_glide_does_not_throw_the_pelvis_up():
+    """At the end of a long slide the leg is stretched: more height is asked of it only as far as it can follow."""
+    w = sample.Writer(title="long", bpm=120, beats=9.0)
+    w.step("glide", 2, "R", count=6, forward=-0.44)
+    for beat in (0, 8.5):
+        w.hips(beat, -0.7, pitch=3)
+    w.chest(0)
+    w.face(0)
+    w.arm("RL", 0, "rest")
+    m = rehearse(w.sheet, cast(Body(), neutral_bind(Body())), Fraction(30)).planned().motion
+    assert np.ptp(m.points[m.data["level"] > 0, 0, 2]) < 0.02
+
+
 @pytest.mark.parametrize("step", [("glide", 5, "R", dict(count=4, side=0.24)), ("heel_and_ball", 5, "R", dict(count=4))])
 def test_a_stop_leaves_the_shares_of_the_next_step_alone(step):
     """Before and after a stop the weight is shared so that the body can hold still. A glide only works with its own."""
@@ -133,9 +146,10 @@ def test_a_t_step_walks_on_one_foot():
     assert m.f["right"][m.at(3.2)] == 1.0  # it only touches in between
 
 
+@pytest.mark.parametrize("swing", [0.5, 0.64])  # straight and swung eighths
 @pytest.mark.parametrize("stand", [False, True])
-def test_a_charleston_steps_kicks_and_goes_back(stand):
-    m = Feet(("charleston", 2, "L", dict(count=1, kick=0.36, reach=0.6, stand=stand)))
+def test_a_charleston_steps_kicks_and_goes_back(stand, swing):
+    m = Feet(("charleston", 2, "L", dict(count=1, kick=0.36, reach=0.6, stand=stand, swing=swing)))
     step, kick, back = (m.ankle[m.at(b)] for b in (2.1, 3, 4.1))
     assert step[L, 1] < step[R, 1] - 0.15  # the left foot is in front
     top = m.at(2.4) + int(np.argmax(m.ankle[m.span(2.4, 3.9), R, 2]))
@@ -224,3 +238,12 @@ def test_the_toes_of_the_solved_dance_come_up(solved):
     # The foot has turned about the edge of its heel, and the ankle has come up with it.
     up, flat = np.radians(-motion.data["roll"][dig, i]), motion.point("Foot.R")[-1, 2]
     assert motion.point("Foot.R")[dig, 2] == pytest.approx(flat * np.cos(up) + footwork.HEEL_EDGE * np.sin(up), abs=5e-4)
+
+
+@pytest.mark.parametrize("move", [("glide", 5, "L", dict(side=0.27)), ("heel_and_ball", 5, "R", {})])
+def test_a_foot_that_goes_on_along_the_floor_has_come_down_before_it(move):
+    """The same foot steps, both feet travel on the floor, and it steps again: the first landing is no mere touch."""
+    m = Feet(("step", 2, "R", dict(x=-0.2)), move, ("step", 10, "R", dict(x=-0.2)))
+    assert abs(m.roll[m.span(2.6, 3.6), R]).max() < 1
+    if move[0] == "glide":  # and it slides on its whole sole later on
+        assert abs(m.roll[m.span(5.2, 5.8), R]).max() < 1

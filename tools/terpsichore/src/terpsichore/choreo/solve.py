@@ -107,6 +107,7 @@ class Dance:
         raised = np.zeros(len(self.t))
         for _ in range(7):
             before, raised = raised, pelvis.sit(d.motion, self.who, raised, self.still)
+            raised = pelvis.reached(raised, d.motion, d.level)
             if abs(raised - before).max() < 0.002:
                 break
             d.motion = self.lower(d.R, d.level + raised, d.feet, curls)
