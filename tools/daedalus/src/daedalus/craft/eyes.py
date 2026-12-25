@@ -533,7 +533,8 @@ def fit_masks(
                       in head-table `(away, row)` pixels (`away > 0` from facial midline).
     brow_mask         optional eyebrow layer mask (e.g. `mask_eye_brow_L.png`); when provided, extracts exact artist
                       eyebrow centerline `brow` and tapered `brow_widths` at the same uniform pixel scale `sx`, seated
-                      `brow_gap_h * eye_h` above the upper lash peak.
+                      `brow_gap_h * eye_h` above the upper lash peak. They are full widths, as `ribbon` takes them;
+                      `lids.brow` and `lids.carry` take half of them.
     outer_wing_share  fraction of extra lash width (`lash_w - white_w`) extending past `outer_away` (default 0.85).
     inner_side        `"left"` for character-left (`_L`, viewer-right) masks or `"right"` for `_R` masks.
     preserve_aspect   when True (default), locks BOTH X and Y to the uniform pixel scale `(outer_away - inner_away) / white_w`

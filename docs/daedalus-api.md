@@ -70,7 +70,8 @@
 
 ```python
 ortho_sections(front, left, back=None, *, rows=48, threshold=128, bg_tol=18.0, front_axis=None, left_axis=None)
-# -> {"bounds": {top, bottom, height, front_axis, left_axis}, "sections": [[row,hw,fwd,bk,cx],...], "craft_outline": [[row,hw,-fwd,-bk],...], "back_half_widths": ...}
+# -> {"bounds": {top, bottom, height, front_axis, left_axis}, "sections": [[row,hw,front,back,cheek,cx],...]（tables.Sections へそのまま。前が正。cheek は輪郭からは分からないので front と同じ値で始まる）,
+#     "craft_outline": [[row,hw,front_back,rear_back,2,2],...]（shell.Outline へそのまま。後ろが正。中心のずれの列は無い）, "back_half_widths": ...}
 mask_contour(mask, *, max_points=96, threshold=128, bg_tol=18.0)
 # -> {"bounds", "area", "centroid", "upper_edge", "lower_edge", "left_edge", "right_edge", "components": [{"bounds","area","centroid"},...]}
 mask_spine(mask, *, samples=12, axis="auto", threshold=128, bg_tol=18.0) -> [[x, y, half_width], ...]
@@ -84,7 +85,7 @@ silhouette_diff(truth, render, box=None, *, side="left", step=12, threshold=128)
 ## 3. 頭部・曲面ロフト・SDF（`daedalus.geometry.*` / `tables.Sections`）
 
 ```python
-# Sections の列順: [row, half_width, forward_front, forward_back]（任意で5列目に中心シフト cx）
+# Sections の列順: [row, half_width, forward_front, forward_back]（任意で5列目に頬の奥行き cheek、6列目に中心シフト cx。cx だけ要るときも cheek を書き、平らでなければ front と同じ値にする）
 # Sculpt の bumps / ridges 辞書形式（python -c 調査不要）:
 #   bumps  = [{"at": [across, row], "radii": [rx, ry], "offset_px": dz, "mirror": True}]
 #   ridges = [{"profile": [[row, dz], ...], "width_px": w_or_table, "center_px": 0.0}]
@@ -104,14 +105,15 @@ surface_nets(part_id, field, bounds, step, *, line=1.0)
 
 ```python
 Outline(rows)                                    # (row, hw, front_back, rear_back, front_pow, rear_pow)
-Shell.from_outline(centre, outline, low=-50)     # .around(deg, row) / .front(x, row) / .side(t, row, side) / .normal(p) / .snap(p) / .top(x, t)
+Shell.from_outline(centre, outline, low=-70, reach=(20, 420))  # reach = 中心から面を探す距離（画素）。頭の半径が 420 を超える大きな絵では広げる
+#   .around(deg, row) / .front(x, row) / .side(t, row, side) / .normal(p) / .snap(p) / .top(x, t)
 Curtain(rows, power=0.88, wrap=60.0)             # (row, hw, front_back, rear_back); .point(deg, row)
 # 重要: 頭より下へ垂れる長髪を Curtain で作るときは Lock(..., snap=0.0, normal=out) を必ず指定する!
 Envelope(depth, box, within=None)
-Fringe(shell, width_fn, rows_pair, *, face=None, ease=None, share=0.93, turn=0.65)  # 広めの外ハネウルフ髪は turn=0.65 推奨!
+Fringe(shell, width_fn, rows_pair, *, face=None, ease=None, share=0.93, turn=2.6)  # 広めの外ハネウルフ髪は turn=0.65 を渡す
 #   .edge(points, n, until=None) -> (edge_3d, own_share) | .toward(amount, gap=9.0)
-#   .from_hair_mask(mask, to_craft=None, crown_xy=..., face_hw=..., *, eye_row, jaw_row, mid_locks=5, flank_layers=4, toward=0.68)
-#     -> to_craft=None でマスクの顔開口部幅と中央前髪長から自動実寸キャリブレーション!
+#   .from_hair_mask(mask, to_craft, crown_xy, face_hw, *, eye_row, jaw_row, mid_locks=5, flank_layers=4, toward=0.68)
+#     -> to_craft に None を渡すと（省略は不可）、マスクの顔開口部幅と中央前髪長から自動実寸キャリブレーション!
 #        【非対称アーチ前髪＋斜めこめかみ前髪＋実測サイス外ハネ頬羽根(ウルフ)＋頬内巻きフック＋頬膨らみ無しの垂れ前髪束】を一括生成!
 #     -> 分け目・こめかみ・外ハネの数と幅は、1 体の髪型の割合が式に入っている。違う髪型は、束の左右の縁を読んで .edge へ渡す
 #     -> 返却 dict キー: name, tier("base"|"mid"|"accent"|"flank"|"frame"|"tress"), side(-1|0|1), left, right, lift, toward, lean, part, skin
@@ -120,10 +122,10 @@ Fringe(shell, width_fn, rows_pair, *, face=None, ease=None, share=0.93, turn=0.6
 #   .solve_eye_clearance(locks_edges, eye_points, yaw_deg=42.0, *, min_gap_px=2.0, gap=9.0) -> {occluded, max_overlap_px, required_pull_back_px, recommended_toward}
 #     -> 渡すのは前髪だけ。奥の目より外側の横髪も「重なり」に数える
 crescent(left, right, start=0.80, power=1.3, lean=0.0) | parting(shell, start, goal, leave) | flow(*pieces, n=90)
-sides(centre, width, normal) | strand(name, path, width, *, shell=None, normal=None) | cap(shell, crown, hairline_fn, inset=8.0)
+sides(centre, width, normal) | strand(name, path, width, *, shell=None, normal=None) | cap(shell, crown_row, hairline_fn, inset=8.0)  # hairline_fn(角度の配列 0..180) -> 行の配列
 FrontLock(name, left, right, depth_fn, *, free=None, face=None, paint=..., lift=0.0, **opts)
 Lock(name, left, right, *, paint=None, lift=0.0, snap=1.0, normal=None, seed=0, **opts) | Shingle(name, left, right, *, tilt=0.0, **opts)
-add_split_ends(lock, *, count=1, seed=None, width=None, spread=None, ink=0.72)  # 主束/外ハネ束へ選択的に繊細毛先を追加 -> [lock, *children]!
+add_split_ends(lock, *, count=2, seed=None, width=None, spread=None, ink=0.72)  # 主束/外ハネ束へ選択的に繊細毛先を追加 -> [lock, *children]!
 pile(locks, base, shell, gap=0.3, skip=60.0, soft=45.0)                         # 重なる束の干渉を自動解消
 picture, groups = dress(settle(locks, shell), width=4096, fill=bg_rgb, lining=back_rgb, inner=("front", "back"), inside=(0.90, 0.87, 0.90))
 silky_pale(row_crown, row_eye, row_chin, *, role="bangs"|"side"|"back"|"inner") # 白銀髪の見本。帯の濃さと色は 1 体の絵から読んだ値。ほかの髪では、自分で読んだ値を Pale(band=…, line=…, …) に渡す
@@ -142,7 +144,7 @@ Pale(line=rgb, shade=rgb, grey=rgb, white=rgb, band=((row, share), ...), teeth=1
 # eyes.py — 切り抜き層マスク（サイズ違い）には必ず fit_masks、同一キャンバス時のみ from_masks!
 fit_masks(lash_mask, white_mask, iris_mask, sclera_rect, *, brow_mask=None, brow_gap_h=0.50, face_half_width=None, outer_wing_share=0.85, inner_side="left", preserve_aspect=True, samples=9)
 #   戻り値: under, over, opening, shut, crease(二重線), lower_lash(下まつ毛), lower_hairs(下まつ毛細毛6本), spikes(内側上トゲ4本),
-#          brow(低め整った眉中心線), brow_widths(眉幅配列 — brow_mask 渡し時はマスク実測をそのまま反映!), core, iris_centre, iris_radii, visible_top, visible_bottom, eye_box, scale, metrics
+#          brow(低め整った眉中心線), brow_widths(眉の太さの配列。全幅なので ribbon へはそのまま、lids.brow・lids.carry へは半分にして渡す), core, iris_centre, iris_radii, visible_top, visible_bottom, eye_box, scale, metrics
 from_masks(lash_mask, white_mask, iris_mask, to_table, *, face_half_width=None, samples=9)  # 3枚が完全同一サイズの時のみ
 Eye(depth, side, *, under, over, opening=None, shut=None, scale=1.0)  # .lashes() / .lid(span, uv_at=...) / .plate(core) / .below(field)
 paint_jewel_eye(eye, spec, *, stops=[(0.0, dark_rgb), ..., (1.0, light_rgb)], pupil=rgb, ring_color=rgb, glow_color=rgb, glint_color=rgb, density=10) -> rgb
@@ -158,13 +160,13 @@ pleats(valleys, half=1.55) -> (ang, valley, pos, face_id)  # 例: valleys=np.lin
 pleat_lift(valley, position, amount, deep=6.4, crown=1.5)
 Sleeve(rows, tilt=(0, 0.62), slack=None)  # rows=[(out_x, out_row, in_x, in_row, mid_back, half_back)]; __call__(ang, d, side=1, lift=0) / .cuff(ang, k, length, side=1)
 frill(edge_fn, k, w, hang, length, waves, *, deep=3.5, sideways=1.95, drop=3.0, rise=1.4)  # edge_fn(u_in_0_1) -> (x, back, row)
-Under(points, view="front") | flank(grid) | ear(outline, hole, skin, box, *, side=1, turn=26.0)
+Under(points, view="front") | flank(grid) | ear(outline, hole, skin, box, *, side=1, turn=30.0)
 Hand(wrist, axes, palm, fingers, thumb)          # surface_nets("hand", hand_field, bounds, step)
 relief_patch(mask, box, surface_fn, *, thick=1.8, lift=0.6, bevel=0.35, step=2.0, view="front")
 
 # cloth.py
 Cloth(width=4096, density=5.0, fill=rgb)         # .add(name, grid, paint_fn, *, ring=False, thick=1.0, rims=(), lining=False, keep=None) -> (pic, outside, inside) = .finish()
-lengths(texels, middle=0.5) -> (s, d) | Folds(texels, density, wrap=False) | crumple(s, t, seed, amount=1.0, grain=7.0) -> (cs, cd)
+lengths(texels, middle=0.5) -> (s, d) | Folds(texels, density, wrap=False) | crumple(s, t, seed, amount=1.3, grain=5.0) -> (cs, cd)
 florets(s, t, cell, radius, seed, petals=5, share=1.0) -> (best, rad, vein, z)
 blooms(s, t, cell, radius, seed, petals=8, share=1.0, fat=1.0) -> (best, rad, rib, z)            # 着物の織り花柄に最適
 lilies(s, t, cell, radius, seed, petals=9, share=1.0, slim=1.0, curl=0.5, bare=0.30) -> (leaf, thread, rad, z)  # 彼岸花・細い反り花弁＋雄しべ点!
@@ -173,16 +175,18 @@ lace_web(s, t, cell, seed, *, bands=None, band_floor=(0.35, 0.55), core_radius=0
 
 # trims.py — 装甲角は ortho_spine + plated_cone(drop=0.18, notch=0.16, cusp=0.14, rivets=6) + plate_tile（鋲は銀 matcap に分離!）
 Trims()                                          # .tile(key, img) / .add(name, piece, tile=None) / .finish(width=2048) -> (pic, named)
-plated_cone(spine, radii, plates, *, drop=0.18, lip=0.12, notch=0.16, cusp=0.14, lobes=4, tuck=0.72, taper_tip=True, rivets=6, rivet_radius=0.11, sides=28, rows=9) -> (plates_list, rivets_list)
+plated_cone(spine, radii, plates, *, drop=0.14, lip=0.12, notch=0.0, cusp=0.0, lobes=4, tuck=0.72, taper_tip=True, rivets=0, rivet_radius=0.11, sides=28, rows=9) -> (plates_list, rivets_list)
 plate_tile(base=(25,22,27), dark=(7,6,9), rim=(226,220,230), *, sheen=(130,122,134), groove=0.915, rim_at=0.974, shape=(240,512), seed=0) -> rgb
 rimmed_petal_tile(length, width, outline, *, stops, inner_rim=(226,146,62), outer_rim=(255,246,226), rim_width=1.15, fold_color=(128,0,10), sheen_color=None, darken=1.0, size=512) -> rgb
-tube(path, radius, *, tip=None, sides=10, closed=False) | rope(path, r_a, r_b, twist) | turned(o, axis, profile, sides=20, *, wall=False) | ball(c, axes, r) | drum(c, axes, r)
-petal(length, width, outline) | place(piece, at, yaw, pitch, roll) | untangle(pieces) | tassel(o, down, out, length, r_top, r_bot, top_h, strands=16) | strand_tile(...) | cord_tile(...)
+tube(path, radius, sides=10, *, closed=False, normal=None, tip=0.0) | rope(閉じた path, radius, strand, period, *, strands=2) -> [Piece, ...]
+turned(start, axis, profile, sides=20, *, wall=False) | ball(centre, frame, (r0, r1, r2)) | drum(centre, frame, (r0, r1, r2))  # frame は 3 本の向き、r0..r2 はその向きの半径
+petal(length, width, outline, *, lean=0.0, ...) | place(piece, centre, azimuth, elevation, turn) | untangle([(centre, facing(azimuth, elevation), [petal, ...]), ...])  # 手前の花から並べる。花びらはその場で動き、答えは動いた量
+tassel(top, down, front, length, narrow, wide, seed, *, strands=22, kinds=5) -> [(Piece, 糸の絵の番号), ...] | strand_tile(seed, stops, shade, line, edge) | cord_tile(length, radius, 4 色, line)
 
 # pen.py, tint.py, weights.py, pieces.py
 Field.over(box, density, bg_rgb) | Field.on(grid, cell, bg_rgb) | OnView(texels, view="front") | Pen(pic) | Stamp(draw_fn, box) | blend(a,b,k) | ramp(v,stops) | cover(edge, width=0.20)
 matcap(stops, tilt=-0.25, spot=None, rim=None) | metal(dark, mid, light, hi) | leather(base, dark, hi, *, arc=(0.47,0.24,1.4), band_strength=0.72) | sheer(centre, edge, *, power=2.2, rim=0.92)
-warmth(grid, normals, covers(locks, depth), inside=mask, folds=0.08, ways=directions(...)) -> stain(rgb, spread(warm, rgb.shape[:2]), factor) | hollow(...) | deepen(...)
+warmth(grid, normals, covers(locks, depth), inside=mask, folds=0.08, ways=directions(n, axis, half_deg)) -> stain(rgb, spread(warm, rgb.shape[:2]), factor) | hollow(...) | deepen(...)
 rig = weights.Rig.of(ctx.skeleton)               # weights.by_row({"Spine":(r_lo,r_hi),...}, rows) -> rig.shares(frame.metres(pts), vals)
 copy_facing(...) | sections(...) | rigid(...) | relax(...) | join(pieces) | volume(points, faces)
 ```

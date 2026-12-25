@@ -303,9 +303,13 @@ def ortho_sections(
 ) -> dict[str, Any]:
     """Extract aligned per-row silhouette sections from orthographic front, left, and optional back sheets.
 
-    Aligns vertical foreground spans across views and returns both Daedalus `Sections` rows
-    `[row, half_width, front_fwd, back_fwd, cx]` (+fwd = front) and craft `Outline` rows
-    `[row, half_width, front_back, rear_back]` (+back = rear).
+    Aligns vertical foreground spans across views and returns two tables of the same rows, each in the columns that
+    its reader takes.
+
+    sections       `[row, half_width, front, back, cheek, centre]` for `tables.Sections`, + is forward. A silhouette does
+                   not tell where the cheek is, so it starts as deep as the front.
+    craft_outline  `[row, half_width, front, back, front_power, back_power]` for `shell.Outline`, + is backward. The
+                   powers are 2, an ellipse. An outline stands on the axis: it has no centre, and always reaches the axis.
     """
     if rows < 3:
         raise ValueError("ortho_sections requires rows >= 3")
@@ -358,10 +362,11 @@ def ortho_sections(
         # On a left profile sheet (facing left), left edge is front (+fwd) and right edge is back (-fwd)
         fwd_front = (left_axis - llr[0]) * l_scale
         fwd_back = (left_axis - llr[1]) * l_scale
-        sections_out.append(
-            [round(float(y), 2), round(hw, 2), round(fwd_front, 2), round(fwd_back, 2), round(cx, 2)]
-        )
-        craft_out.append([round(float(y), 2), round(hw, 2), round(-fwd_front, 2), round(-fwd_back, 2)])
+        if fwd_front - fwd_back < 1.0:  # a tip one pixel wide still has a front and a back
+            fwd_front, fwd_back = (0.5 * (fwd_front + fwd_back) + d for d in (0.5, -0.5))
+        row, front_out, back_out = round(float(y), 2), round(fwd_front, 2), round(fwd_back, 2)
+        sections_out.append([row, round(hw, 2), front_out, back_out, front_out, round(cx, 2)])
+        craft_out.append([row, round(hw, 2), min(-front_out, -0.5), max(-back_out, 0.5), 2.0, 2.0])
         if mb is not None:
             blr = _row_lr(mb, by0 + t * b_h)
             back_hw.append(

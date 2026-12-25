@@ -11,7 +11,7 @@ from test_craft import BALL, RED, WHITE, C, cape
 
 from daedalus import measure
 from daedalus.contract import Design, digest, read, write
-from daedalus.craft import cloth, curves, forms, locks, pen, tint, tresses, trims, weights
+from daedalus.craft import cloth, curves, forms, locks, pen, reading, tint, tresses, trims, weights
 from daedalus.craft.hairpaint import silky_pale
 from daedalus.craft.pieces import quads, volume
 from daedalus.craft.shell import Outline, Shell
@@ -22,6 +22,7 @@ from daedalus.geometry.sdf import ellipsoid, surface_nets
 from daedalus.layers import coverage
 from daedalus.look.paint import atlas
 from daedalus.rig.skeleton import humanoid
+from daedalus.tables import Sections
 
 GOLD = [(90, 40, 10), (180, 110, 40), (240, 190, 90), (255, 240, 190)]
 STOPS = [(0, GOLD[0]), (0.5, GOLD[1]), (1, GOLD[2])]
@@ -365,3 +366,29 @@ def test_locks_are_piled_split_and_laid_like_tiles(shell):
     assert 0 < tresses.passes(lock.L, lock.R, 150.0) < lock.s[-1]
     ground = tresses.cap(shell, 60.0, lambda a: 110 + 0.4 * a)
     assert (shell.normal(ground.points) * (shell.snap(ground.points) - ground.points)).sum(axis=1).min() > 5
+
+
+def test_sections_read_from_two_views_fit_the_tables_that_take_them():
+    y, x = np.mgrid[0:300, 0:240]
+    share = 1 - np.abs(y - 140) / 120.5  # a diamond: both ends are one pixel wide
+
+    def view(middle, half):
+        return Image.fromarray(np.dstack([(np.abs(x - middle) <= half * share) * 255] * 4).astype(np.uint8))
+
+    # The front view leans to one side further down. The profile stands behind its axis by 6 pixels
+    front, left = view(118 + 0.1 * (y - 140), 60), view(110, 84)
+    read_ = reading.ortho_sections(front, left, rows=25, front_axis=118, left_axis=104)
+    table = Sections(read_["sections"])
+    for row in (90.0, 140.0, 200.0):
+        k = 1 - abs(row - 140) / 120.5
+        half, ahead, behind, cheek, centre = table(row)
+        assert np.allclose([half, ahead, behind], [60 * k, 84 * k - 6, -84 * k - 6], atol=1.2)
+        assert cheek == ahead and centre == pytest.approx(0.1 * (row - 140), abs=0.6)
+        across = centre + np.array([0, 0.6, 0.8]) * half  # an ellipse on that centre
+        assert np.allclose(table.surface(across, row), -6 + 84 * k * np.array([1, 0.8, 0.6]), atol=1.5)
+    rows = np.array(read_["craft_outline"])
+    assert rows.shape == (25, 6) and (rows[:, 2] < 0).all() and (rows[:, 3] > 0).all()
+    around = Shell.from_outline((0, 6, 140), Outline(rows), low=-40)
+    assert around.front(0, 140)[1] == pytest.approx(-78, abs=1.2)
+    assert around.around(180, 140)[1] == pytest.approx(90, abs=1.2)
+    assert abs(around.around(90, 140)[0]) == pytest.approx(60, abs=1.2)

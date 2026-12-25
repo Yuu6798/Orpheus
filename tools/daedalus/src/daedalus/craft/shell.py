@@ -51,7 +51,10 @@ class Shell:
 
     @classmethod
     def from_outline(cls, centre, outline, low=-70, reach=(20.0, 420.0), **options):
-        """Search along every direction for the surface of an `Outline`."""
+        """Search along every direction for the surface of an `Outline`, between the two distances of `reach`.
+
+        Widen `reach` for a head that is larger than 840 or smaller than 40 pixels on its sheet.
+        """
         g = np.stack(np.meshgrid(np.arange(-180.0, 181.0), np.arange(float(low), 91.0), indexing="xy"), axis=-1)
         d = ray(g[..., 0], g[..., 1])
         lo, hi = np.full(d.shape[:-1], reach[0]), np.full(d.shape[:-1], reach[1])
