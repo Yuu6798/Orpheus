@@ -5,6 +5,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
 from daedalus.coords import Coords
+from daedalus.geometry import face_plate
 from daedalus.geometry.face_plate import plate
 from daedalus.geometry.hair import Guide, Lock, locks
 from daedalus.geometry.head import Sculpt
@@ -186,26 +187,40 @@ def test_loft_focus_rows_and_focus_front_deg(sides):
         loft("bad", C, head, focus_front_deg=[2, 0.5])
 
 
-def test_a_plate_keeps_the_thin_strokes_of_its_layer(tmp_path):
-    flat = Sections([[0, 60, 20, -20], [100, 60, 20, -20]])
+def test_a_plate_keeps_the_thin_strokes_of_its_layer(tmp_path, monkeypatch):
+    flat, make, tried = Sections([[0, 60, 20, -20], [100, 60, 20, -20]]), face_plate._plate, []
+    monkeypatch.setattr(face_plate, "_plate", lambda *args: tried.append(args[8]) or make(*args))
 
-    def stroke(size, line, width):
+    def draw(size, *lines):
         image = Image.new("L", size)
-        ImageDraw.Draw(image).line(line, fill=255, width=width)
-        image.save(tmp_path / "stroke.png")
-        return Layer.load(tmp_path / "stroke.png")
+        for points, width in lines:
+            ImageDraw.Draw(image).line(points, fill=255, width=width)
+        image.save(tmp_path / "strokes.png")
+        return Layer.load(tmp_path / "strokes.png")
 
-    for width, share in ((6, 0.9), (3, 0.75)):
-        layer = stroke((400, 160), [(20, 140), (380, 20)], width)
-        part = plate("stroke", C, flat, layer, [-40, 20, 40, 52], uv_layout="box")
-        a, b, c = (part.uv * [400, 160])[part.faces].transpose(1, 0, 2)
-        area = abs(np.linalg.det(np.stack([b - a, c - a], axis=1))).sum() / 2
-        assert area > share * layer.features["area"]
+    def pieces(layer, size):
+        tried.clear()
+        part = plate("strokes", C, flat, layer, [-40, 20, 40, 52], uv_layout="box")
+        a, b, c = (part.uv * size)[part.faces].transpose(1, 0, 2)
+        area = abs(np.linalg.det(np.stack([b - a, c - a], axis=1))) / 2
         edges = np.r_[part.faces[:, :2], part.faces[:, 1:]].T
         links = coo_matrix((np.ones(edges.shape[1]), edges), (len(part.vertices),) * 2)
-        assert connected_components(links, directed=False)[0] == 1
-    with pytest.raises(ValueError, match="crop the layer closer"):
-        plate("hair", C, flat, stroke((900, 900), [(30, 870), (870, 30)], 1), [-40, 10, 40, 90])
+        found = np.bincount(connected_components(links, directed=False)[1][part.faces[:, 0]], area)
+        return np.sort(found)[::-1] / layer.features["area"]
+
+    size, slope = (400, 160), [(20, 140), (380, 20)]
+    for width, share in ((6, 0.9), (3, 0.75), (2, 0.5)):
+        whole = pieces(draw(size, (slope, width)), size)
+        assert len(whole) == 1 and whole[0] > share
+    # A thin crease beside a thick lash
+    whole = pieces(draw(size, (slope, 30), ([(20, 70), (300, 10)], 3)), size)
+    assert len(whole) == 2 and whole[1] > 0.04
+    # Hairs at the ends and specks may go: the lattice asked for is good enough
+    tips = [([(40, 133), (40 + 60 * np.cos(a), 133 - 60 * np.sin(a))], 3) for a in np.radians([75, 100, 60, -20])]
+    whole = pieces(draw(size, (slope, 30), *tips, ([(300, 130), (308, 126)], 3)), size)
+    assert tried == [40] and len(whole) > 1 and whole[0] > 0.9
+    with pytest.raises(ValueError, match="no wider than a pixel"):
+        pieces(draw(size, (slope, 1)), size)
 
 
 def test_a_scalp_lies_over_the_whole_head_or_is_refused():

@@ -24,24 +24,49 @@ def plate(
 ):
     """Triangulate the subpixel zero set on a resampled lattice. Positive forward is toward the viewer.
 
-    resolution counts the cells along the longer side. Where they would cut a stroke into bits it doubles, up to 256.
+    resolution counts the cells along the longer side. Where they cut a stroke it doubles, up to the layer's own pixels.
     """
     x0, r0, x1, r1 = box
     if not (x1 > x0 and r1 > r0 and 4 <= resolution <= 256):
         raise ValueError("invalid plate box or resolution")
     if uv_layout not in ("shape", "box"):
         raise ValueError("expected shape or box plate UV layout")
+    finest = max(layer.sdf.shape)
     while True:
-        part = _plate(name, coords, table, layer, box, lift_px, dome_px, line, resolution, mirror_x, uv_layout)
-        if part is not None:
+        part, whole = _plate(
+            name, coords, table, layer, box, lift_px, dome_px, line, resolution, mirror_x, uv_layout
+        )
+        # Smoothing thins a stroke of two pixels to about half, so the finest lattice may hold less
+        if whole > (0.4 if resolution == finest else 0.8):
             return part
-        if resolution == 256:
-            raise ValueError(f"{name}: a stroke is too thin for the finest lattice, crop the layer closer")
-        resolution = min(2 * resolution, 256)
+        if resolution == finest:
+            raise ValueError(f"{name}: a stroke is no wider than a pixel, use a larger picture of the layer")
+        resolution = min(2 * resolution, finest)
+
+
+def _whole(uv, faces, layer):
+    """How much of a stroke its largest piece still holds, for the worst stroke of the layer.
+
+    Specks under a fiftieth of the largest stroke do not count.
+    """
+    h, w = layer.sdf.shape
+    drawn = layer.sdf < 0
+    stroke, count = ndimage.label(drawn, np.ones((3, 3)))
+    size = np.bincount(stroke.ravel(), minlength=count + 1)[1:]
+    links = coo_matrix((np.ones(faces.size), (faces.ravel(), np.roll(faces, 1, axis=1).ravel())), (len(uv),) * 2)
+    pieces, piece = connected_components(links, directed=False)
+    a, b, c = (uv * [w, h])[faces].transpose(1, 0, 2)
+    (bx, by), (cx, cy) = (b - a).T, (c - a).T
+    col, row = np.clip(((a + b + c) / 3).astype(int), 0, [w - 1, h - 1]).T
+    near = ndimage.distance_transform_edt(~drawn, return_distances=False, return_indices=True)
+    owner = stroke[tuple(near)][row, col] - 1
+    pairs, which = np.unique(owner * pieces + piece[faces[:, 0]], return_inverse=True)
+    held = np.zeros(count)
+    np.maximum.at(held, pairs // pieces, np.bincount(which, abs(bx * cy - by * cx) / 2))
+    return (held / size)[size > 0.02 * size.max()].min()
 
 
 def _plate(name, coords, table, layer, box, lift_px, dome_px, line, resolution, mirror_x, uv_layout):
-    # None if the lattice is too coarse for the layer
     x0, r0, x1, r1 = box
     h, w = layer.sdf.shape
     ny, nx = np.maximum(4, np.ceil(resolution * np.array([h, w]) / max(h, w)).astype(int))
@@ -83,7 +108,7 @@ def _plate(name, coords, table, layer, box, lift_px, dome_px, line, resolution, 
         for k in range(1, len(poly) - 1):
             triangles.append([poly[0], poly[k], poly[k + 1]])
     if not triangles:
-        return None
+        return None, 0.0
     uv = np.array(vertices)
     faces = np.asarray(triangles)
     if mirror_x:
@@ -99,14 +124,8 @@ def _plate(name, coords, table, layer, box, lift_px, dome_px, line, resolution, 
         raise ValueError("plate too small for float32 positions")
     used, indices = np.unique(faces, return_inverse=True)
     uv, faces = uv[used], indices.reshape(-1, 3)
-    edges = coo_matrix((np.ones(faces.size), (faces.ravel(), np.roll(faces, 1, axis=1).ravel())), (len(used),) * 2)
-    a, b, c = uv[faces].transpose(1, 0, 2)
-    (bx, by), (cx, cy) = (b - a).T, (c - a).T
-    area = abs(bx * cy - by * cx).sum() / 2 * w * h
-    pieces, drawn = connected_components(edges, directed=False)[0], sdf < 0
-    if pieces > ndimage.label(drawn)[1] or area < 0.7 * drawn.sum():
-        return None
+    whole = _whole(uv, faces, layer)
     if uv_layout == "shape":
         uv = (uv - uv.min(0)) / np.ptp(uv, axis=0)
     uv[:, 1] = 1 - uv[:, 1]
-    return PartMesh(name, points[used], faces, uv.clip(0, 1), line * np.clip(distance[used] * 6, 0, 1))
+    return PartMesh(name, points[used], faces, uv.clip(0, 1), line * np.clip(distance[used] * 6, 0, 1)), whole

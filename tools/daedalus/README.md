@@ -79,7 +79,7 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 |---|---|
 | `solid` | `options.primitives` に `section` と `table`、`ellipsoid` と `center/radii`、`capsule` または `round_cone` と `a/b/radius/end_radius` を指定。`blend` は滑らかにつなぐ幅。`bounds` は形を囲う 2 点、`step_px` は格子間隔。Surface Nets で取り出した形に体積の関数を保持する |
 | `loft` | `section` を `rows` 段、`sides` 分割で張る。`thickness_px` は法線の内側だけに付ける。`uv_layout` は `split` で表・裏・縁を分離、`shared` で両面に同じ UV を使う。`rim` の `radius_px`、`material`、`end`（`top` か `bottom`、既定は `bottom`）で縁に細管を加える |
-| `plate` | `layer` のアルファかグレーマスクから境界を取り、`section` の肌に沿わせる。`options.box` は `[左, 上, 右, 下]`、`lift_px` は浮かせる量、`dome_px` は丸み、`mirror_x` は枠内の左右反転。`uv_layout` は輪郭に合わせる `shape` と、余白込みで仕上げ用の塗膜を配置する `box` を選べる。網目の細かさは `resolution`（長い辺のマス数。既定 40、上限 256）。細い線がちぎれるときは自動で細かくし、上限でも足りなければエラー。図の色は貼らない |
+| `plate` | `layer` のアルファかグレーマスクから境界を取り、`section` の肌に沿わせる。`options.box` は `[左, 上, 右, 下]`、`lift_px` は浮かせる量、`dome_px` は丸み、`mirror_x` は枠内の左右反転。`uv_layout` は輪郭に合わせる `shape` と、余白込みで仕上げ用の塗膜を配置する `box` を選べる。網目の細かさは `resolution`（長い辺のマス数。既定 40、上限 256）。線がちぎれるときは、絵の画素の細かさまで自動で細かくする。太さが 1 画素の線は残せないので、エラーになる。図の色は貼らない |
 | `hair` | `section` と `hem` でガイド面を張り、`locks` で閉断面の束を加える。`hem` は正面を 0 度とした `[角度, 終端の行]` の列。両端は −180 度と 180 度で同じ行。重なりを考慮して AO と線幅を調整する |
 | `scalp` / `dome` | `scalp` は頭の `section` に `clearance_px` だけ隙間を設けた、断面が楕円の下地。`power` が 2 より大きい頭や、髪の下に起伏がある頭が突き抜けるときは、エラーが出なくなるまで `clearance_px` を増やす。`dome` は `dome.center_px`、`radii_px`、任意の `back_radius_px` と `hem` で単一頂点の丸い頭頂を作る |
 | `strand` / `strands` | `curve` か `curves` に、ガイドに拘束されない曲線の束を指定。複数形では隣接する束の AO と埋没線を計算する |
