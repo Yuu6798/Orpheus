@@ -460,7 +460,8 @@ def glide(
     ``side`` (+ left): the metres of a slide, in the dancer's own directions. Forward and backward each foot passes the
     other one, sideways the feet open and close. ``first`` and ``last``: the share of the first and the last slide.
     ``ready``: beats from the count at which the standing heel is up, ``settle``: beats after the last one in which
-    both feet share the weight again. Meanwhile the pelvis is held level (``balance.LEVEL``).
+    both feet share the weight again. Meanwhile the pelvis is held level (``balance.LEVEL``). ``slip``: a faster song
+    needs a longer slide in beats, because the push and the stop of the leg shake the pelvis up and down.
     """
     way, passing = floor.place(forward, side), not side
     t0, end = beat + ready, beat + whole(count, 32) - 1 + settle
@@ -477,7 +478,9 @@ def glide(
         t, standing = beat + k, OTHER[foot]
         much = first / 2 if k == 0 and passing else first if k == 0 else last if k == count - 1 else 1.0
         floor.flat(foot, t - 1 + swap[1] if k else t0 - 0.16, t + swap[0])
-        floor.slide(f"glide {t:g} {foot}", foot, t + slip[0], t + slip[1], way * much, yaw=floor.natural(foot))
+        # The first slide waits until the other foot carries the weight.
+        since = t + slip[0] if k else max(t + slip[0], t0 + 0.02)
+        floor.slide(f"glide {t:g} {foot}", foot, since, t + slip[1], way * much, yaw=floor.natural(foot))
         keys.append([t + swap[0], carried(standing)])
         if k < count - 1:
             floor.slide(f"glide {t:g} up {foot}", foot, t + swap[0], t + swap[1], hold=ball, until=t + 1 + swap[0])

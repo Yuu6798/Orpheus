@@ -82,6 +82,15 @@ def test_a_glide_keeps_both_feet_down_and_the_sliding_heel_too():
         assert (m.f["right"][m.at(5 + k - 0.4)] > 0.5) == (stands == R), k
 
 
+def test_the_first_slide_of_a_glide_waits_for_the_weight_to_go():
+    """A long slide would begin while its foot still carries half of the body. The later ones begin as written."""
+    slip = dict(count=3, forward=-0.38, ready=-0.82, slip=(-0.92, -0.12))
+    begins = [r["start"] for r in written(("glide", 5, "R", slip)).slides if " up " not in r["name"] and "ready" not in r["name"]]
+    assert begins == [4.2, 5.08, 6.08]
+    m = Feet(("glide", 5, "R", slip))
+    assert m.f["right"][m.at(4.2)] < 0.13 and abs(m.way(4.0, 4.2, R)[1]) < 1e-4
+
+
 def test_only_a_glide_holds_the_height_of_the_pelvis():
     glide = Feet(("glide", 5, "R", dict(count=3, forward=-0.38, ready=-0.9)), ("step", 10, "R", dict(x=0.0)))
     level = glide.f["level"]
