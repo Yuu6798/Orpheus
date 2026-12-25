@@ -68,6 +68,17 @@ def _terpsichore(command: str, summary: str, **options) -> dict[str, Any]:
                  source="tools/terpsichore/src/terpsichore/cli.py", **options)
 
 
+def _daedalus(command: str, summary: str, **options) -> dict[str, Any]:
+    argv = ["uv", "run", "--no-sync", "--project", "tools/daedalus", "daedalus", command]
+    options["tools"] = ["separate-python", *options.get("tools", [])]
+    if command in {"build", "replay", "freeze"}:
+        options.update(network="environment-dependent", external="recipe-defined",
+                       network_note="標準処理はローカル。任意の組立コードを実行するため、信頼済みの設計書に限る。",
+                       external_note="組立コードに依存する。replay は --model3d を指定すると別プロセスでも照合する。")
+    return _item(f"daedalus.{command}", argv, summary, "docs/daedalus.md", domain="model3d",
+                 source="tools/daedalus/src/daedalus/cli.py", **options)
+
+
 ITEMS: list[dict[str, Any]] = [
     _item("app.start", ["orpheus-start"], "音源・歌詞・画像を画面で選んで歌詞付き動画を作る起動画面を開きます。--check は画面を出さずに環境だけを確かめます。",
           "docs/song.md", domain="2d", aliases=["起動画面を開く"], extras=["fx"], external="always", tools=["ffmpeg"],
@@ -198,6 +209,19 @@ ITEMS: list[dict[str, Any]] = [
     _terpsichore("rig surfaces", "書き戻した骨格から、衣装の検査に渡す腕と衣装の面を全コマで取り出します。", outputs=["terpsichore-surfaces/0.1"],
                  external="always", tools=["blender"], external_note="--executable で渡した Blender を裏で起動する"),
     _terpsichore("recipe", "model3d が別プロセスで呼ぶ工程表を作ります。", outputs=["recipe.json"]),
+    _daedalus("demo", "合成設定画で造形・塗膜・リグ・比較と動作確認を試します。", outputs=["spec.json", "take"]),
+    _daedalus("build", "断面や自作の塗膜、組立コードを読み、リグ付きキャラクターを作ります。",
+              outputs=["model.glb", "bind.npz", "look.json", "viewer.html", "manifest.json"]),
+    _daedalus("measure", "設定画と試写を重ねて輪郭と横顔の修正位置を記録し、指定した部品の貫通を調べます。", outputs=["notes.json"],
+              external="opt-in", external_note="--model3d で紙と横顔の検査を呼ぶ。面の組を指定してあれば check.penetration も呼ぶ。"),
+    _daedalus("verify", "組立コードを実行せずに入力・出力・重み・重ね着と凍結先を検査します。"),
+    _daedalus("replay", "別のフォルダーに組み立て直し、全ファイルをバイト単位で照合します。"),
+    _daedalus("freeze", "再生成が一致した設計書と成果物、実装と依存のロックを固定します。", outputs=["freeze.json"]),
+    _daedalus("recipe", "造形を model3d の external.run で呼び出せる工程表を作ります。", outputs=["recipe.json"]),
+    *[_daedalus(name, "線と影を model3d で設定し、Blender EEVEE の試写と WebGL2 を同じ枠で比較します。",
+                outputs=["model.blend", "comparison.html", "blender.json"], tools=["blender"], external="always",
+                external_note="指定された Blender を起動する。標準の NPR は model3d の look.toon と look.lit を使う。")
+      for name in ("blender", "render")],
 ]
 
 # orpheus 自身。引数と説明は構文解析器から読み、副作用だけをここで宣言する

@@ -8803,6 +8803,285 @@
         "踊りの気持ちよさ、見た目の採否、別のキャラでの値、かかる手間。"
       ],
       "source": "docs/evaluations.md の「譜面から作る踊りの腕と頭」。"
+    },
+    {
+      "id": "eval.daedalus.with_without.2026-12-25",
+      "date": "2026-12-25",
+      "recorded_on": "2026-12-25",
+      "kind": "paired_agent_run",
+      "question": "設定画（三面図・斜め・頭と上半身の拡大、計 10 枚）と層分けのマスク 18 枚だけを渡したとき、Daedalus のあり・なしで、輪郭の合い方・トークン・時間がどう変わるか",
+      "targets": ["workflow.daedalus"],
+      "design": "同じモデル（gemini-4-neon-xhigh）・同じ指示・まっさらな文脈の 2 人を同時に走らせた 1 組。作る版は 3 つまで。あり側は tools/daedalus と docs/daedalus*.md を使い、なし側は numpy・scipy・PIL・cv2 で一から書いた。過去の制作の参照は禁じ、操作の記録を全部調べて 0 件と確かめた。指標は走らせる前に決め、両方の絵を同じ道具で測った",
+      "results": [
+        {"metric": "front_iou", "label": "正面の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.9027, "without": 0.8243, "ratio": 1.095},
+        {"metric": "left_iou", "label": "左の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.9008, "without": 0.867, "ratio": 1.039},
+        {"metric": "back_iou", "label": "背面の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.9001, "without": 0.8622, "ratio": 1.044},
+        {"metric": "front_contour_max", "label": "正面の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 4.035, "without": 3.827, "ratio": 1.054},
+        {"metric": "left_contour_max", "label": "左の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 7.447, "without": 8.196, "ratio": 0.909},
+        {"metric": "back_contour_max", "label": "背面の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 4.294, "without": 3.204, "ratio": 1.34},
+        {"metric": "tokens", "label": "総トークン（キャッシュの読み取りを含む）", "unit": "tokens", "stat": "total", "with": 10016347, "without": 4014249, "ratio": 2.495},
+        {"metric": "fresh_tokens", "label": "新規分のトークン（新しい入力と出力）", "unit": "tokens", "stat": "total", "with": 579656, "without": 453490, "ratio": 1.278},
+        {"metric": "output_tokens", "label": "出力トークン", "unit": "tokens", "stat": "total", "with": 169971, "without": 186619, "ratio": 0.911},
+        {"metric": "tool_calls", "label": "ツール呼び出し", "unit": "calls", "stat": "total", "with": 102, "without": 55, "ratio": 1.855},
+        {"metric": "commands", "label": "コマンドの実行", "unit": "calls", "stat": "total", "with": 21, "without": 11, "ratio": 1.909},
+        {"metric": "source_reads", "label": "部品のソースを開いた回数", "unit": "calls", "stat": "count", "with": 27, "without": 0},
+        {"metric": "minutes", "label": "頼んでから終わるまでの時間", "unit": "minutes", "stat": "total", "with": 25.82, "without": 22.12, "ratio": 1.167},
+        {"metric": "minutes_to_v1", "label": "最初の絵が出るまでの時間", "unit": "minutes", "stat": "total", "with": 15.58, "without": 13.76, "ratio": 1.132},
+        {"metric": "triangles", "label": "三角形の数（あり側は骨・重み・ビューアー付き、なし側は動かない GLB）", "unit": "triangles", "stat": "count", "with": 441044, "without": 107982, "ratio": 4.084}
+      ],
+      "headline": "同じモデルの 2 人を同時に走らせた 1 組で、輪郭の重なりは Daedalus ありが正面 0.903・左 0.901・背面 0.900、なしが 0.824・0.867・0.862。骨とビューアーまで届いたのはありの側だけ。出力トークンは 0.91 倍だが、部品のソースを 27 ファイル開いたため、総トークンは 2.50 倍、時間は 1.17 倍（25.8 分と 22.1 分）。",
+      "limitations": [
+        "1 キャラ・1 組だけ。対象は、部品を取り出した元と同じキャラで、初めて見るキャラでは試していない。",
+        "斜めの設定画は約 35 度の姿で、45 度の描画と重ねた値は角度の差を含むので、記録に入れていない。",
+        "作り手を伏せた判定と、人による採否はしていない。"
+      ],
+      "not_measured": [
+        "初めて見るキャラと、別のモデルでの同じ条件の比べ",
+        "人による採否、動きと表情の質"
+      ],
+      "source": "docs/evaluations.md の「Daedalus のあり・なしと、版ごとの追試」。設定画・成果物・操作の記録は非公開。"
+    },
+    {
+      "id": "eval.daedalus.v2_cheatsheet_and_helpers.2026-12-25",
+      "date": "2026-12-25",
+      "recorded_on": "2026-12-25",
+      "kind": "paired_agent_run",
+      "question": "1 ページの早見表と新しい 6 つの関数を足すと、最初の版（v1）と比べて、トークン・時間・輪郭の合い方がどう変わるか",
+      "targets": ["workflow.daedalus"],
+      "design": "最初の比べ（eval.daedalus.with_without.2026-12-25）と同じ入力・同じモデル（gemini-4-neon-xhigh）・同じ指示・同じ上限（3 版まで）で、直した部品と文書を、まっさらな文脈の別の 1 人に渡した。with が v2、without が v1。過去の制作と前の版の参照は禁じ、操作の記録を全部調べて 0 件と確かめた",
+      "results": [
+        {"metric": "front_iou", "label": "正面の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.8819, "without": 0.9027, "ratio": 0.977},
+        {"metric": "left_iou", "label": "左の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.8542, "without": 0.9008, "ratio": 0.948},
+        {"metric": "back_iou", "label": "背面の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.8962, "without": 0.9001, "ratio": 0.996},
+        {"metric": "front_contour_max", "label": "正面の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 4.986, "without": 4.035, "ratio": 1.236},
+        {"metric": "left_contour_max", "label": "左の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 3.211, "without": 7.447, "ratio": 0.431},
+        {"metric": "back_contour_max", "label": "背面の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 5.045, "without": 4.294, "ratio": 1.175},
+        {"metric": "tokens", "label": "総トークン（キャッシュの読み取りを含む）", "unit": "tokens", "stat": "total", "with": 16106297, "without": 10016347, "ratio": 1.608},
+        {"metric": "fresh_tokens", "label": "新規分のトークン（新しい入力と出力）", "unit": "tokens", "stat": "total", "with": 623106, "without": 579656, "ratio": 1.075},
+        {"metric": "output_tokens", "label": "出力トークン", "unit": "tokens", "stat": "total", "with": 195429, "without": 169971, "ratio": 1.15},
+        {"metric": "tool_calls", "label": "ツール呼び出し", "unit": "calls", "stat": "total", "with": 138, "without": 102, "ratio": 1.353},
+        {"metric": "commands", "label": "コマンドの実行", "unit": "calls", "stat": "total", "with": 62, "without": 21, "ratio": 2.952},
+        {"metric": "source_reads", "label": "部品のソースを開いた回数", "unit": "calls", "stat": "count", "with": 2, "without": 27, "ratio": 0.074},
+        {"metric": "minutes", "label": "頼んでから終わるまでの時間", "unit": "minutes", "stat": "total", "with": 42.78, "without": 25.82, "ratio": 1.657},
+        {"metric": "minutes_to_v1", "label": "最初の絵が出るまでの時間", "unit": "minutes", "stat": "total", "with": 27.01, "without": 15.58, "ratio": 1.734}
+      ],
+      "headline": "早見表を足した v2 では、部品のソースを開く回数が 27 から 2 に減った。ところが早見表に材質の欄と骨の名前が無く、それをコマンドで調べる回数が 21 から 62 に増え、総トークンは 1.61 倍、時間は 1.66 倍。輪郭の重なりも、正面 0.903 から 0.882、左 0.901 から 0.854 に下がった。",
+      "limitations": [
+        "1 キャラ・1 回ずつの追試で、同時には走らせていない。対象は、部品を取り出した元と同じキャラ。",
+        "指示に「要らないソースを開かない」と書いたので、早見表に無い事を、短いコマンドで探す動きが増えた。"
+      ],
+      "not_measured": [
+        "初めて見るキャラと、別のモデルでの同じ条件の比べ",
+        "人による採否、動きと表情の質"
+      ],
+      "source": "docs/evaluations.md の「Daedalus のあり・なしと、版ごとの追試」。設定画・成果物・操作の記録は非公開。"
+    },
+    {
+      "id": "eval.daedalus.v3_eye_horn_schema.2026-12-25",
+      "date": "2026-12-25",
+      "recorded_on": "2026-12-25",
+      "kind": "paired_agent_run",
+      "question": "早見表に設計書の全部の欄と骨の名前を足し、目・角・前髪の部品を直した版（v3）は、v2 より良くなるか",
+      "targets": ["workflow.daedalus"],
+      "design": "最初の比べ（eval.daedalus.with_without.2026-12-25）と同じ入力・同じモデル（gemini-4-neon-xhigh）・同じ指示・同じ上限（3 版まで）で、直した部品と文書を、まっさらな文脈の別の 1 人に渡した。with が v3、without が v2。過去の制作と前の版の参照は禁じ、操作の記録を全部調べて 0 件と確かめた",
+      "results": [
+        {"metric": "front_iou", "label": "正面の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.861, "without": 0.8819, "ratio": 0.976},
+        {"metric": "left_iou", "label": "左の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.8337, "without": 0.8542, "ratio": 0.976},
+        {"metric": "back_iou", "label": "背面の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.8783, "without": 0.8962, "ratio": 0.98},
+        {"metric": "front_contour_max", "label": "正面の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 3.29, "without": 4.986, "ratio": 0.66},
+        {"metric": "left_contour_max", "label": "左の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 3.268, "without": 3.211, "ratio": 1.018},
+        {"metric": "back_contour_max", "label": "背面の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 3.448, "without": 5.045, "ratio": 0.683},
+        {"metric": "tokens", "label": "総トークン（キャッシュの読み取りを含む）", "unit": "tokens", "stat": "total", "with": 12173375, "without": 16106297, "ratio": 0.756},
+        {"metric": "fresh_tokens", "label": "新規分のトークン（新しい入力と出力）", "unit": "tokens", "stat": "total", "with": 702710, "without": 623106, "ratio": 1.128},
+        {"metric": "output_tokens", "label": "出力トークン", "unit": "tokens", "stat": "total", "with": 192059, "without": 195429, "ratio": 0.983},
+        {"metric": "tool_calls", "label": "ツール呼び出し", "unit": "calls", "stat": "total", "with": 111, "without": 138, "ratio": 0.804},
+        {"metric": "commands", "label": "コマンドの実行", "unit": "calls", "stat": "total", "with": 43, "without": 62, "ratio": 0.694},
+        {"metric": "source_reads", "label": "部品のソースを開いた回数", "unit": "calls", "stat": "count", "with": 2, "without": 2, "ratio": 1.0},
+        {"metric": "minutes", "label": "頼んでから終わるまでの時間", "unit": "minutes", "stat": "total", "with": 37.3, "without": 42.78, "ratio": 0.872},
+        {"metric": "minutes_to_v1", "label": "最初の絵が出るまでの時間", "unit": "minutes", "stat": "total", "with": 24.71, "without": 27.01, "ratio": 0.915}
+      ],
+      "headline": "早見表の抜けを埋めた v3 では、v2 と比べて総トークンが 0.76 倍、コマンドが 0.69 倍、時間が 0.87 倍（37.3 分）に減った。一方で、大きさの違う目の切り抜きを関数が確かめずに受け取り、目が小さく離れて、顔は失敗と判定した。この後、関数に形の検査を足し、縮尺を白目の幅で決める関数を加えた。",
+      "limitations": [
+        "1 キャラ・1 回ずつの追試で、同時には走らせていない。対象は、部品を取り出した元と同じキャラ。",
+        "布・骨・線の書き方を調べるコマンドが、まだ 12 回残った。"
+      ],
+      "not_measured": [
+        "初めて見るキャラと、別のモデルでの同じ条件の比べ",
+        "人による採否、動きと表情の質"
+      ],
+      "source": "docs/evaluations.md の「Daedalus のあり・なしと、版ごとの追試」。設定画・成果物・操作の記録は非公開。"
+    },
+    {
+      "id": "eval.daedalus.v4_fit_masks_and_schema.2026-12-25",
+      "date": "2026-12-25",
+      "recorded_on": "2026-12-25",
+      "kind": "paired_agent_run",
+      "question": "目の縮尺を白目の幅で決める関数（eyes.fit_masks）と、顎先・前髪の指針を足した版（v4）で、顔が直り、トークンも減るか",
+      "targets": ["workflow.daedalus"],
+      "design": "最初の比べ（eval.daedalus.with_without.2026-12-25）と同じ入力・同じモデル（gemini-4-neon-xhigh）・同じ指示・同じ上限（3 版まで）で、直した部品と文書を、まっさらな文脈の別の 1 人に渡した。with が v4、without が v3。過去の制作と前の版の参照は禁じ、操作の記録を全部調べて 0 件と確かめた",
+      "results": [
+        {"metric": "gap_to_eye_ratio", "label": "目の間隔 ÷ 白目の幅（原画の目安は 0.90〜1.25）", "unit": "ratio", "stat": "value", "with": 0.927, "without": 1.55, "ratio": 0.598},
+        {"metric": "chin_half_width_px", "label": "顎先の半幅", "unit": "pixels", "stat": "value", "with": 1.2, "without": 5.2, "ratio": 0.231},
+        {"metric": "front_iou", "label": "正面の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.8737, "without": 0.861, "ratio": 1.015},
+        {"metric": "left_iou", "label": "左の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.8239, "without": 0.8337, "ratio": 0.988},
+        {"metric": "back_iou", "label": "背面の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.8801, "without": 0.8783, "ratio": 1.002},
+        {"metric": "front_contour_max", "label": "正面の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 4.26, "without": 3.29, "ratio": 1.295},
+        {"metric": "left_contour_max", "label": "左の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 7.052, "without": 3.268, "ratio": 2.158},
+        {"metric": "back_contour_max", "label": "背面の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 4.546, "without": 3.448, "ratio": 1.318},
+        {"metric": "tokens", "label": "総トークン（キャッシュの読み取りを含む）", "unit": "tokens", "stat": "total", "with": 8453059, "without": 12173375, "ratio": 0.694},
+        {"metric": "fresh_tokens", "label": "新規分のトークン（新しい入力と出力）", "unit": "tokens", "stat": "total", "with": 479805, "without": 702710, "ratio": 0.683},
+        {"metric": "output_tokens", "label": "出力トークン", "unit": "tokens", "stat": "total", "with": 165449, "without": 192059, "ratio": 0.861},
+        {"metric": "tool_calls", "label": "ツール呼び出し", "unit": "calls", "stat": "total", "with": 88, "without": 111, "ratio": 0.793},
+        {"metric": "commands", "label": "コマンドの実行", "unit": "calls", "stat": "total", "with": 30, "without": 43, "ratio": 0.698},
+        {"metric": "source_reads", "label": "部品のソースを開いた回数", "unit": "calls", "stat": "count", "with": 7, "without": 2, "ratio": 3.5},
+        {"metric": "minutes", "label": "頼んでから終わるまでの時間", "unit": "minutes", "stat": "total", "with": 30.82, "without": 37.3, "ratio": 0.826},
+        {"metric": "minutes_to_v1", "label": "最初の絵が出るまでの時間", "unit": "minutes", "stat": "total", "with": 18.55, "without": 24.71, "ratio": 0.751}
+      ],
+      "headline": "顔が崩れた v3 を直した v4 では、目の間隔の比が 1.55 から 0.93（原画の目安は 0.90〜1.25）、顎先の半幅が 5.2 から 1.2 画素になった。総トークンは 0.69 倍（845 万。Daedalus を使った中で最少）、時間は 0.83 倍（30.8 分）。左の輪郭の重なりは 0.824 で、v1 の 0.901 より低い。",
+      "limitations": [
+        "1 キャラ・1 回ずつの追試で、同時には走らせていない。対象は、部品を取り出した元と同じキャラ。",
+        "目の間隔の目安は、v3 の時の記録では 1.29、v4 からは 0.90〜1.25 と書かれていて、そろっていない。"
+      ],
+      "not_measured": [
+        "初めて見るキャラと、別のモデルでの同じ条件の比べ",
+        "人による採否、動きと表情の質"
+      ],
+      "source": "docs/evaluations.md の「Daedalus のあり・なしと、版ごとの追試」。設定画・成果物・操作の記録は非公開。"
+    },
+    {
+      "id": "eval.daedalus.v5_aspect_bangs_horns_pose.2026-12-25",
+      "date": "2026-12-25",
+      "recorded_on": "2026-12-25",
+      "kind": "paired_agent_run",
+      "question": "目の縦横比を保つ直しと、前髪・角・靴の部品の直しを入れた版（v5）で、顔の出来と 3 面の輪郭を両立できるか",
+      "targets": ["workflow.daedalus"],
+      "design": "最初の比べ（eval.daedalus.with_without.2026-12-25）と同じ入力・同じモデル（gemini-4-neon-xhigh）・同じ指示・同じ上限（3 版まで）で、直した部品と文書を、まっさらな文脈の別の 1 人に渡した。with が v5、without が v4。過去の制作と前の版の参照は禁じ、操作の記録を全部調べて 0 件と確かめた",
+      "results": [
+        {"metric": "eye_aspect_ratio", "label": "白目の縦横比（原画は 3.017）", "unit": "ratio", "stat": "value", "with": 3.043, "without": 2.558, "ratio": 1.19},
+        {"metric": "front_iou", "label": "正面の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.8961, "without": 0.8737, "ratio": 1.026},
+        {"metric": "left_iou", "label": "左の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.8973, "without": 0.8239, "ratio": 1.089},
+        {"metric": "back_iou", "label": "背面の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.8981, "without": 0.8801, "ratio": 1.02},
+        {"metric": "front_contour_max", "label": "正面の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 3.562, "without": 4.26, "ratio": 0.836},
+        {"metric": "left_contour_max", "label": "左の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 7.562, "without": 7.052, "ratio": 1.072},
+        {"metric": "back_contour_max", "label": "背面の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 3.408, "without": 4.546, "ratio": 0.75},
+        {"metric": "tokens", "label": "総トークン（キャッシュの読み取りを含む）", "unit": "tokens", "stat": "total", "with": 14170908, "without": 8453059, "ratio": 1.676},
+        {"metric": "fresh_tokens", "label": "新規分のトークン（新しい入力と出力）", "unit": "tokens", "stat": "total", "with": 572075, "without": 479805, "ratio": 1.192},
+        {"metric": "output_tokens", "label": "出力トークン", "unit": "tokens", "stat": "total", "with": 176217, "without": 165449, "ratio": 1.065},
+        {"metric": "tool_calls", "label": "ツール呼び出し", "unit": "calls", "stat": "total", "with": 102, "without": 88, "ratio": 1.159},
+        {"metric": "commands", "label": "コマンドの実行", "unit": "calls", "stat": "total", "with": 41, "without": 30, "ratio": 1.367},
+        {"metric": "source_reads", "label": "部品のソースを開いた回数", "unit": "calls", "stat": "count", "with": 2, "without": 7, "ratio": 0.286},
+        {"metric": "minutes", "label": "頼んでから終わるまでの時間", "unit": "minutes", "stat": "total", "with": 34.0, "without": 30.82, "ratio": 1.103},
+        {"metric": "minutes_to_v1", "label": "最初の絵が出るまでの時間", "unit": "minutes", "stat": "total", "with": 20.87, "without": 18.55, "ratio": 1.125}
+      ],
+      "headline": "目・前髪・角・靴の部品を直した v5 では、輪郭の重なりが正面 0.896・左 0.897・背面 0.898 と、3 面とも 0.90 に近づいた（v4 は 0.874・0.824・0.880）。白目の縦横比は 3.04（原画 3.02）。一方で、引数を調べるコマンドが 30 から 41 に増え、総トークンは 1.68 倍、時間は 1.10 倍。",
+      "limitations": [
+        "1 キャラ・1 回ずつの追試で、同時には走らせていない。対象は、部品を取り出した元と同じキャラ。",
+        "斜め 45 度の奥の目の見え方、輪郭の線の濃さ、髪飾りの大きさは、制作時の完成版との差が残る。"
+      ],
+      "not_measured": [
+        "初めて見るキャラと、別のモデルでの同じ条件の比べ",
+        "人による採否、動きと表情の質"
+      ],
+      "source": "docs/evaluations.md の「Daedalus のあり・なしと、版ごとの追試」。設定画・成果物・操作の記録は非公開。"
+    },
+    {
+      "id": "eval.daedalus.v7_examiner_fineink_jewel_hair.2026-12-25",
+      "date": "2026-12-25",
+      "recorded_on": "2026-12-25",
+      "kind": "paired_agent_run",
+      "question": "線の太さ・瞳・前髪の部品を足し、絵を見て不合格にした版を直してから追試した版（v7）は、v5 からどれだけ変わるか",
+      "targets": ["workflow.daedalus"],
+      "design": "最初の比べ（eval.daedalus.with_without.2026-12-25）と同じ入力・同じモデル（gemini-4-neon-xhigh）・同じ指示・同じ上限（3 版まで）で、直した部品と文書を、まっさらな文脈の別の 1 人に渡した。with が v7、without が v5。過去の制作と前の版の参照は禁じ、操作の記録を全部調べて 0 件と確かめた。間の v6 は、追試を進めた AI が絵を見て、こめかみの地肌の見え方と、まつ毛のはみ出しで不合格にした",
+      "results": [
+        {"metric": "eye_aspect_ratio", "label": "白目の縦横比（原画は 3.017）", "unit": "ratio", "stat": "value", "with": 3.017, "without": 3.043, "ratio": 0.991},
+        {"metric": "front_iou", "label": "正面の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.8977, "without": 0.8961, "ratio": 1.002},
+        {"metric": "left_iou", "label": "左の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.9162, "without": 0.8973, "ratio": 1.021},
+        {"metric": "back_iou", "label": "背面の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.9118, "without": 0.8981, "ratio": 1.015},
+        {"metric": "front_contour_max", "label": "正面の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 2.601, "without": 3.562, "ratio": 0.73},
+        {"metric": "left_contour_max", "label": "左の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 8.116, "without": 7.562, "ratio": 1.073},
+        {"metric": "back_contour_max", "label": "背面の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 2.622, "without": 3.408, "ratio": 0.769},
+        {"metric": "tokens", "label": "総トークン（キャッシュの読み取りを含む）", "unit": "tokens", "stat": "total", "with": 14879049, "without": 14170908, "ratio": 1.05},
+        {"metric": "fresh_tokens", "label": "新規分のトークン（新しい入力と出力）", "unit": "tokens", "stat": "total", "with": 584320, "without": 572075, "ratio": 1.021},
+        {"metric": "output_tokens", "label": "出力トークン", "unit": "tokens", "stat": "total", "with": 192052, "without": 176217, "ratio": 1.09},
+        {"metric": "tool_calls", "label": "ツール呼び出し", "unit": "calls", "stat": "total", "with": 130, "without": 102, "ratio": 1.275},
+        {"metric": "commands", "label": "コマンドの実行", "unit": "calls", "stat": "total", "with": 48, "without": 41, "ratio": 1.171},
+        {"metric": "source_reads", "label": "部品のソースを開いた回数", "unit": "calls", "stat": "count", "with": 2, "without": 2, "ratio": 1.0},
+        {"metric": "minutes", "label": "頼んでから終わるまでの時間", "unit": "minutes", "stat": "total", "with": 42.87, "without": 34.0, "ratio": 1.261},
+        {"metric": "minutes_to_v1", "label": "最初の絵が出るまでの時間", "unit": "minutes", "stat": "total", "with": 24.42, "without": 20.87, "ratio": 1.17}
+      ],
+      "headline": "線・瞳・前髪の部品を足した v7 では、輪郭の重なりが左 0.897 から 0.916、背面 0.898 から 0.912 に上がり、正面は 0.896 と 0.898 でほぼ同じ。正面のいちばん大きい離れは、身長の 3.56% から 2.60% に減った。総トークンは 1.05 倍、時間は 1.26 倍（42.9 分）。",
+      "limitations": [
+        "1 キャラ・1 回ずつの追試で、同時には走らせていない。対象は、部品を取り出した元と同じキャラ。",
+        "前髪の真ん中の束、外ハネの広がり、頭頂の小さな透け、スカートの柄の濃さは、制作時の完成版（13 回の作り直し、530 個あまりの部品）との差が残る。"
+      ],
+      "not_measured": [
+        "初めて見るキャラと、別のモデルでの同じ条件の比べ",
+        "人による採否、動きと表情の質"
+      ],
+      "source": "docs/evaluations.md の「Daedalus のあり・なしと、版ごとの追試」。設定画・成果物・操作の記録は非公開。"
+    },
+    {
+      "id": "eval.daedalus.v10_examiner_maskhair_brow_silk_pleats.2026-12-25",
+      "date": "2026-12-25",
+      "recorded_on": "2026-12-25",
+      "kind": "paired_agent_run",
+      "question": "前髪をマスクから作る関数、眉の実測、立体のひだなどを足した版（v10）は、v7 と比べて、出来と軽さがどう変わるか",
+      "targets": ["workflow.daedalus"],
+      "design": "最初の比べ（eval.daedalus.with_without.2026-12-25）と同じ入力・同じモデル（gemini-4-neon-xhigh）・同じ指示・同じ上限（3 版まで）で、直した部品と文書を、まっさらな文脈の別の 1 人に渡した。with が v10、without が v7。過去の制作と前の版の参照は禁じ、操作の記録を全部調べて 0 件と確かめた。間の v8（前髪が小さく、眉が高い）と v9（頭頂のこぶと、前髪の先の白い荒れ）は、追試を進めた AI が絵を見て不合格にし、部品を直した",
+      "results": [
+        {"metric": "eye_aspect_ratio", "label": "白目の縦横比（原画は 3.017）", "unit": "ratio", "stat": "value", "with": 3.017, "without": 3.017, "ratio": 1.0},
+        {"metric": "gap_to_eye_ratio", "label": "目の間隔 ÷ 白目の幅（原画の目安は 0.90〜1.25）", "unit": "ratio", "stat": "value", "with": 1.036, "without": 1.074, "ratio": 0.965},
+        {"metric": "front_iou", "label": "正面の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.8895, "without": 0.8977, "ratio": 0.991},
+        {"metric": "left_iou", "label": "左の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.8905, "without": 0.9162, "ratio": 0.972},
+        {"metric": "back_iou", "label": "背面の輪郭の重なり（IoU。大きさをそろえて測る）", "unit": "ratio", "stat": "value", "with": 0.9014, "without": 0.9118, "ratio": 0.989},
+        {"metric": "front_contour_max", "label": "正面の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 2.906, "without": 2.601, "ratio": 1.117},
+        {"metric": "left_contour_max", "label": "左の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 4.453, "without": 8.116, "ratio": 0.549},
+        {"metric": "back_contour_max", "label": "背面の輪郭の、いちばん大きい離れ（身長に対する %）", "unit": "percent", "stat": "max", "with": 2.595, "without": 2.622, "ratio": 0.99},
+        {"metric": "tokens", "label": "総トークン（キャッシュの読み取りを含む）", "unit": "tokens", "stat": "total", "with": 11568827, "without": 14879049, "ratio": 0.778},
+        {"metric": "fresh_tokens", "label": "新規分のトークン（新しい入力と出力）", "unit": "tokens", "stat": "total", "with": 550247, "without": 584320, "ratio": 0.942},
+        {"metric": "output_tokens", "label": "出力トークン", "unit": "tokens", "stat": "total", "with": 175371, "without": 192052, "ratio": 0.913},
+        {"metric": "tool_calls", "label": "ツール呼び出し", "unit": "calls", "stat": "total", "with": 117, "without": 130, "ratio": 0.9},
+        {"metric": "commands", "label": "コマンドの実行", "unit": "calls", "stat": "total", "with": 38, "without": 48, "ratio": 0.792},
+        {"metric": "source_reads", "label": "部品のソースを開いた回数", "unit": "calls", "stat": "count", "with": 8, "without": 2, "ratio": 4.0},
+        {"metric": "minutes", "label": "頼んでから終わるまでの時間", "unit": "minutes", "stat": "total", "with": 32.38, "without": 42.87, "ratio": 0.755},
+        {"metric": "minutes_to_v1", "label": "最初の絵が出るまでの時間", "unit": "minutes", "stat": "total", "with": 19.45, "without": 24.42, "ratio": 0.796}
+      ],
+      "headline": "前髪をマスクから作る関数などを足した v10 では、v7 と比べて総トークンが 0.78 倍（1,157 万）、時間が 0.76 倍（32.4 分）に減り、左のいちばん大きい離れは身長の 8.12% から 4.45% になった。輪郭の重なりは正面 0.890・左 0.891・背面 0.901 で、v7 の 0.898・0.916・0.912 より少し低い。",
+      "limitations": [
+        "1 キャラ・1 回ずつの追試で、同時には走らせていない。対象は、部品を取り出した元と同じキャラ。",
+        "外ハネの広がりと毛量、頭頂の分け目、角の後ろにのぞく後ろ髪、袖の広がりは、制作時の完成版との差が残る。"
+      ],
+      "not_measured": [
+        "初めて見るキャラと、別のモデルでの同じ条件の比べ",
+        "人による採否、動きと表情の質"
+      ],
+      "source": "docs/evaluations.md の「Daedalus のあり・なしと、版ごとの追試」。設定画・成果物・操作の記録は非公開。"
+    },
+    {
+      "id": "eval.daedalus.manual_readers.2026-12-25",
+      "date": "2026-12-25",
+      "recorded_on": "2026-12-25",
+      "kind": "records_review",
+      "question": "作り方の部品（craft）の手引き・早見表・見本だけを渡した、作った本人でない AI は、どこまで作れるか",
+      "targets": ["workflow.daedalus"],
+      "design": "部品と文書だけを別の AI に渡し、毎回べつの読み手で、間に文書と部品を直した。頭の試しは 3 回で、別のキャラの設定画から頭を作る。表情の試しは 2 回で、線の答えが分かっている手本 5 枚から、粗い作りの別の頭に表情を付ける。同じ条件で走らせた比べではない",
+      "results": [
+        {"metric": "expression_builds", "label": "表情を付けるまでの組み立て（with は文書を直した後の 2 回目、without は 1 回目）", "unit": "builds", "stat": "count", "with": 4, "without": 9, "ratio": 0.444},
+        {"metric": "expression_minutes", "label": "表情を付けるまでの時間（同じ）", "unit": "minutes", "stat": "total", "with": 9, "without": 12, "ratio": 0.75},
+        {"metric": "lid_line_error", "label": "2 回目のまぶたの線と答えの離れ（線ごとの平均のうち最大。まつ毛の帯の長さは 96 画素）", "unit": "pixels", "stat": "mean", "value": 1.3},
+        {"metric": "lid_line_error_max", "label": "同じ線の、いちばん離れた所", "unit": "pixels", "stat": "max", "value": 3.0},
+        {"metric": "head_points", "label": "頭の試しで設定画から読んだ点の数（3 回のうち最大）", "unit": "points", "stat": "max", "value": 300}
+      ],
+      "headline": "表情は、1 回目の読み手が 9 回の組み立てと 12 分、文書を直した後の 2 回目が 4 回と 9 分で付けられ、まぶたの線は答えから平均 0.3〜1.3 画素。頭は 3 回目で、だれの頭か分かる所まで来た。読んだ点は制作の 4 分の 1 以下で、髪の束が太く、制作の出来には届かない。",
+      "limitations": [
+        "回ごとに文書が違うので、減った分が文書の直しのせいか、読み手の違いかは分けられない。",
+        "表情の手本は、線のはっきりした絵だけ。ぼけた絵では試していない。"
+      ],
+      "not_measured": [
+        "2 回目の後に文書へ足した所。",
+        "人による採否。"
+      ],
+      "source": "docs/daedalus-craft.md の「確かめたことと、まだ無い物」。手本と成果物は非公開。"
     }
   ]
 }

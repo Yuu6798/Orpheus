@@ -28,11 +28,12 @@ def test_build_backend_and_shared_dependency_pins_match():
     assert f'orpheus-model3d=={model["project"]["version"]}' in main["project"]["optional-dependencies"]["model3d"]
 
 
-def test_terpsichore_shares_the_pins_and_the_cooldown_and_dependabot_watches_every_project():
+@pytest.mark.parametrize("tool", ["tools/terpsichore", "tools/daedalus"])
+def test_independent_tools_share_the_pins_and_cooldown_and_are_watched_by_dependabot(tool):
     """独立した lock でも、numpy 以外の共有する直接依存・ビルド・待機日数は本体とそろえる。"""
     root = Path(__file__).resolve().parents[1]
-    projects = [tomllib.loads((root / path / "pyproject.toml").read_text(encoding="utf-8"))
-                for path in ("", "tools/terpsichore")]
+    paths = ("", tool)
+    projects = [tomllib.loads((root / path / "pyproject.toml").read_text(encoding="utf-8")) for path in paths]
 
     def pins(project):
         groups = [project["project"]["dependencies"], *project["project"].get("optional-dependencies", {}).values(),
@@ -45,7 +46,7 @@ def test_terpsichore_shares_the_pins_and_the_cooldown_and_dependabot_watches_eve
     assert {name: primary[name] for name in shared} == {name: separate[name] for name in shared}
     assert projects[0]["build-system"] == projects[1]["build-system"]
     dependabot = (root / ".github/dependabot.yml").read_text(encoding="utf-8")
-    for project, path in zip(projects, ("", "tools/terpsichore"), strict=True):
+    for project, path in zip(projects, paths, strict=True):
         lock = tomllib.loads((root / path / "uv.lock").read_text(encoding="utf-8"))
         assert project["tool"]["uv"]["exclude-newer"] == "7 days" and lock["options"]["exclude-newer-span"] == "P7D"
         assert f'- "/{path}"\n' in dependabot

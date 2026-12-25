@@ -1,4 +1,4 @@
-"""Run the locked pip-audit. Remove the temporary check when both locks move off Pillow 13.0.0."""
+"""Run the locked pip-audit. Remove the temporary check when all locks move off Pillow 13.0.0."""
 
 import json
 import subprocess
@@ -55,7 +55,7 @@ def check_report(report: dict, status: int, now: datetime) -> None:
     if status != 1 or findings != [expected]:
         raise ValueError("pip-audit failed or found an unapproved vulnerability")
     if now >= EXPIRES:
-        raise ValueError(f"{CVE} exception expired, update both locks")
+        raise ValueError(f"{CVE} exception expired, update all locks")
     check_sources()
     left = EXPIRES - now
     print(f"::warning::Pillow {VERSION} {CVE} remains open. Unused API exception expires {EXPIRES.isoformat()}")

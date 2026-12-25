@@ -1,0 +1,123 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "orpheus-daedalus"
+version = "0.1.0"
+description = "Deterministic local character construction and inspection for Orpheus"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.13,<3.14"
+dependencies = ["numpy==2.5.5", "scipy==1.18.1", "Pillow==13.0.0"]
+
+[project.scripts]
+daedalus = "daedalus.cli:main"
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "ruff==0.17.7"]
+
+[tool.uv]
+required-version = ">=0.13.5"
+exclude-newer = "7 days"
+
+# Explicit runtime files only. A local recipe, model or unpublished design must
+# never silently become package data, even under src/ or in a direct wheel build.
+[tool.hatch.build]
+only-include = [
+    "src/daedalus/__init__.py",
+    "src/daedalus/__main__.py",
+    "src/daedalus/build.py",
+    "src/daedalus/cli.py",
+    "src/daedalus/contract.py",
+    "src/daedalus/coords.py",
+    "src/daedalus/craft/__init__.py",
+    "src/daedalus/craft/cloth.py",
+    "src/daedalus/craft/curves.py",
+    "src/daedalus/craft/eyes.py",
+    "src/daedalus/craft/forms.py",
+    "src/daedalus/craft/gaze.py",
+    "src/daedalus/craft/hairpaint.py",
+    "src/daedalus/craft/lids.py",
+    "src/daedalus/craft/locks.py",
+    "src/daedalus/craft/moods.py",
+    "src/daedalus/craft/mouth.py",
+    "src/daedalus/craft/patch.py",
+    "src/daedalus/craft/pen.py",
+    "src/daedalus/craft/pieces.py",
+    "src/daedalus/craft/raster.py",
+    "src/daedalus/craft/reading.py",
+    "src/daedalus/craft/shell.py",
+    "src/daedalus/craft/stills.py",
+    "src/daedalus/craft/tint.py",
+    "src/daedalus/craft/tresses.py",
+    "src/daedalus/craft/trims.py",
+    "src/daedalus/craft/weights.py",
+    "src/daedalus/demo.py",
+    "src/daedalus/exporters/__init__.py",
+    "src/daedalus/exporters/_blender_worker.py",
+    "src/daedalus/exporters/blender.py",
+    "src/daedalus/exporters/glb.py",
+    "src/daedalus/exporters/model3d.py",
+    "src/daedalus/exporters/terpsichore.py",
+    "src/daedalus/geometry/__init__.py",
+    "src/daedalus/geometry/face_plate.py",
+    "src/daedalus/geometry/hair.py",
+    "src/daedalus/geometry/head.py",
+    "src/daedalus/geometry/loft.py",
+    "src/daedalus/geometry/mesh.py",
+    "src/daedalus/geometry/sdf.py",
+    "src/daedalus/layers.py",
+    "src/daedalus/look/__init__.py",
+    "src/daedalus/look/npr.py",
+    "src/daedalus/look/outline.py",
+    "src/daedalus/look/paint.py",
+    "src/daedalus/measure.py",
+    "src/daedalus/parts/__init__.py",
+    "src/daedalus/parts/waistband.py",
+    "src/daedalus/physics/__init__.py",
+    "src/daedalus/physics/motion.py",
+    "src/daedalus/physics/pose.py",
+    "src/daedalus/physics/swing.py",
+    "src/daedalus/render.py",
+    "src/daedalus/rig/__init__.py",
+    "src/daedalus/rig/bind.py",
+    "src/daedalus/rig/jacobian.py",
+    "src/daedalus/rig/laplace.py",
+    "src/daedalus/rig/skeleton.py",
+    "src/daedalus/rig/skinning.py",
+    "src/daedalus/studio_demo.py",
+    "src/daedalus/tables.py",
+    "src/daedalus/verify.py",
+    "src/daedalus/viewer/__init__.py",
+    "src/daedalus/viewer/builder.py",
+    "src/daedalus/viewer/comparison.js",
+    "src/daedalus/viewer/faces.js",
+    "src/daedalus/viewer/swing.js",
+    "src/daedalus/viewer/viewer.html",
+]
+
+[tool.hatch.build.targets.sdist.force-include]
+"uv.lock" = "uv.lock"
+
+[tool.hatch.build.targets.wheel]
+sources = ["src"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"uv.lock" = "daedalus/distribution/uv.lock"
+"pyproject.toml" = "daedalus/distribution/pyproject.toml"
+"README.md" = "daedalus/distribution/README.md"
+"LICENSE" = "daedalus/distribution/LICENSE"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ty.src]
+include = ["src", "examples", "tests"]
+
+[tool.ruff]
+line-length = 116
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "PLE", "RUF012", "RUF100"]

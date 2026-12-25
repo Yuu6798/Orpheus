@@ -13,7 +13,8 @@ from pathlib import Path
 
 PATTERN = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*/\d+(?:\.\d+)?")
 KEYS = ("schema_version", "schema", "format")
-ROOTS = ("src/mv_pipeline", "src/orpheus_catalog", "scripts", "tools/model3d/src", "tools/terpsichore/src", "tools/gpu_job", "tools/preview")
+TOOL_SOURCES = ("tools/model3d/src", "tools/terpsichore/src", "tools/daedalus/src")
+ROOTS = ("src/mv_pipeline", "src/orpheus_catalog", "scripts", *TOOL_SOURCES, "tools/gpu_job", "tools/preview")
 NAMERS = {"format_name", "identify"}        # 形式を読む共通の関数
 
 
@@ -24,7 +25,7 @@ def _files(root: Path, pattern: str) -> list[Path]:
 
 def _module(path: Path, root: Path) -> str:
     parts = list(path.relative_to(root).with_suffix("").parts)
-    for prefix in (("src",), ("tools", "model3d", "src"), ("tools", "terpsichore", "src")):
+    for prefix in (("src",), *(Path(base).parts for base in TOOL_SOURCES)):
         if tuple(parts[:len(prefix)]) == prefix:
             parts = parts[len(prefix):]
             break

@@ -1,0 +1,47 @@
+{
+  "schema_version": "daedalus-spec/0.1",
+  "coords": {"px_to_m": 0.0045, "floor_row": 346},
+  "recipe": "build.py",
+  "sections": {
+    "porcelain": [[10, 3, 4, -4], [26, 33, 30, -30], [53, 37, 36, -30], [82, 24, 25, -12], [91, 4, 14, 6]],
+    "face": {
+      "base": "porcelain",
+      "sculpt": {
+        "jaw": [73, 91, 0.15],
+        "bumps": [{"at": [19, 65], "radii": [8, 6], "offset_px": 1, "mirror": true}]
+      }
+    },
+    "coat": [[86, 10, 11, -9], [110, 39, 23, -22], [156, 26, 20, -21], [206, 49, 35, -30]],
+    "leg": [[192, 13, 15, -13], [256, 11, 14, -14], [323, 11, 12, -12], [339, 17, 33, -15], [346, 18, 34, -15]],
+    "arm": [[107, 11, 12, -12], [145, 13, 14, -14], [186, 11, 13, -10], [193, 4, 7, 1]]
+  },
+  "parts": [
+    {"id": "head", "type": "loft", "section": "face", "material": "china", "options": {"cosine_rows": true}},
+    {"id": "coat", "type": "loft", "section": "coat", "material": "coat", "options": {"thickness_px": 1.2, "uv_layout": "shared"}}
+  ],
+  "materials": {
+    "china": {"kind": "skin", "group": "face", "color": "#ffe1c1"},
+    "navy": {"group": "legs", "color": "#203454"},
+    "eye": {"group": "face", "color": "#38273d", "width_mm": 0},
+    "hair": {"group": "hair", "color": "#a44632", "width_mm": 1.2},
+    "coat": {"group": "body", "color": "#146877", "marks": [
+      {"shape": "band", "at": [0.88, 0.94], "color": "#ffbd50"},
+      {"shape": "band", "at": [0.09, 0.21], "color": "#fff3d8"}
+    ]}
+  },
+  "rig": {
+    "bindings": {
+      "head": "Head", "eye.*": "Head", "cap": "Head", "curl.*": "Head",
+      "coat": {"rows": [[110, "UpperChest"], [135, "Chest"], [160, "Spine"], [185, "Hips"]]},
+      "leg.L": {"rows": [[236, "Thigh.L"], [265, "Shin.L"], [323, "Foot.L"]]},
+      "leg.R": {"rows": [[236, "Thigh.R"], [265, "Shin.R"], [323, "Foot.R"]]},
+      "arm.L": {"rows": [[127, "UpperArm.L"], [154, "Forearm.L"], [184, "Hand.L"]]},
+      "arm.R": {"rows": [[127, "UpperArm.R"], [154, "Forearm.R"], [184, "Hand.R"]]}
+    }
+  },
+  "views": {
+    "front": {"size": [320, 410], "origin": [160, 28]},
+    "oblique": {"size": [320, 410], "origin": [160, 28]},
+    "portrait": {"size": [480, 480], "origin": [240, 21], "scale": 4}
+  }
+}

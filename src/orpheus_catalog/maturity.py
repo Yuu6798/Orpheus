@@ -13,7 +13,7 @@ from .schemas import load_schema
 
 VALID_MATURITY = {"stable", "verified", "experimental", "external"}
 ASSESSMENT_SCHEMA = "orpheus-maturity-assessments/0.1"
-_ID = re.compile(r"^(mv|model3d|workflow|orpheus|app|tool|script|terpsichore)\.[A-Za-z0-9_.-]+$")
+_ID = re.compile(r"^(mv|model3d|workflow|orpheus|app|tool|script|terpsichore|daedalus)\.[A-Za-z0-9_.-]+$")
 # 確認の根拠（資料かテストの節）が無ければ名乗れない状態
 _EVIDENCE_REQUIRED = ("stable", "verified")
 _REVIEW_FIELDS = ("reviewed_on", "review_basis", "next_review")
