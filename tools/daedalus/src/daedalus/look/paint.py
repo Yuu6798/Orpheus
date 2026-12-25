@@ -90,6 +90,12 @@ def texture_names(styles, resolve):
     return {key: names[h] for key, h in hashes.items()}
 
 
+def picture_names(styles):
+    """Names of the pictures painted by the recipe. The materials decide them, so they are known before it runs."""
+    keys = dict.fromkeys(style["picture"] for _, style in sorted(styles.items()) if "picture" in style)
+    return {key: f"picture-{i:03}.png" for i, key in enumerate(keys)}
+
+
 def _texture(style, images, resolve, name):
     """Preserve authored texels. Don't propagate file metadata or any filesystem path."""
     path = resolve(style["texture"])
@@ -116,13 +122,11 @@ def _texture(style, images, resolve, name):
     return row
 
 
-def _picture(style, pictures):
+def _picture(key, pictures):
     """A picture that the recipe painted: (height, width, 3) RGB from 0 to 255, first row at v=1."""
-    if any(k in style for k in ("color", "marks", "texture", "alpha_cutoff")):
-        raise ValueError("picture replaces color, marks and texture")
-    if style["picture"] not in pictures:
-        raise ValueError(f"the recipe painted no picture {style['picture']!r}")
-    pixels = np.asarray(pictures[style["picture"]])
+    if key not in pictures:
+        raise ValueError(f"the recipe painted no picture {key!r}")
+    pixels = np.asarray(pictures[key])
     if pixels.ndim != 3 or pixels.shape[2] != 3 or not np.isfinite(pixels).all():
         raise ValueError("pictures need finite (height, width, 3) RGB values")
     if not 1 <= min(pixels.shape[:2]) or max(pixels.shape[:2]) > 16384 or pixels[..., 0].size > 8192**2:
@@ -137,10 +141,10 @@ def atlas(styles, *, size=128, margin=4, max_colors=96, resolve=None, pictures=N
     textures = {}
     loaded = {}
     filenames = texture_names(styles, resolve)
+    drawn = picture_names(styles)
     materials = {}
     colours = set()
-    drawn = {}
-    if unused := set(pictures or {}) - {s["picture"] for s in styles.values() if "picture" in s}:
+    if unused := set(pictures or {}) - set(drawn):
         raise ValueError(f"no material uses the pictures {sorted(unused)}")
     for name, style in sorted(styles.items()):
         kind = style.get("kind", "painted")
@@ -151,20 +155,21 @@ def atlas(styles, *, size=128, margin=4, max_colors=96, resolve=None, pictures=N
             raise ValueError("shade must be an RGB factor in [0,1]")
         if "image" in style or ("rect" in style and "texture" in style):
             raise ValueError("image and texture rect are written by the packer")
+        if "picture" in style:
+            if any(k in style for k in ("color", "marks", "texture", "alpha_cutoff")):
+                raise ValueError("picture replaces color, marks and texture")
+            file = drawn[style["picture"]]
+            if file not in textures:
+                textures[file] = _picture(style["picture"], pictures or {})
+            h, w = textures[file].shape[:2]
+            materials[name] = dict(style, kind=kind, group=group, image=file, rect=[0, 0, w, h])
+            continue
         if "texture" in style:
             file = filenames[style["texture"]]
             key = (file, style.get("alpha_cutoff"), kind)
             if key not in loaded:
                 loaded[key] = _texture(style, textures, resolve, file)
             materials[name] = dict(style, kind=kind, group=group, **loaded[key])
-            continue
-        if "picture" in style:
-            key = style["picture"]
-            if key not in drawn:
-                drawn[key] = f"picture-{len(drawn):03}.png"
-                textures[drawn[key]] = _picture(style, pictures or {})
-            h, w = textures[drawn[key]].shape[:2]
-            materials[name] = dict(style, kind=kind, group=group, image=drawn[key], rect=[0, 0, w, h])
             continue
         if "alpha_cutoff" in style:
             raise ValueError("alpha_cutoff needs a texture")

@@ -1,6 +1,7 @@
 """Craft parts that no recipe here uses, each called on a small made-up shape, and inputs at the edge of what they take."""
 
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -9,12 +10,17 @@ from scipy.spatial import KDTree
 from test_craft import BALL, RED, WHITE, C, cape
 
 from daedalus import measure
-from daedalus.contract import Design, write
+from daedalus.contract import Design, digest, read, write
 from daedalus.craft import cloth, curves, forms, locks, pen, tint, tresses, trims, weights
 from daedalus.craft.hairpaint import silky_pale
 from daedalus.craft.pieces import quads, volume
 from daedalus.craft.shell import Outline, Shell
+from daedalus.demo import doll
+from daedalus.exporters.model3d import artifacts, publish
+from daedalus.geometry.head import front_uv
+from daedalus.geometry.sdf import ellipsoid, surface_nets
 from daedalus.layers import coverage
+from daedalus.look.paint import atlas
 from daedalus.rig.skeleton import humanoid
 
 GOLD = [(90, 40, 10), (180, 110, 40), (240, 190, 90), (255, 240, 190)]
@@ -65,6 +71,69 @@ def test_masks_with_sixteen_bits_are_scaled_to_eight(tmp_path):
     a, b = (np.asarray(measure.reference(design, dict(frame, mask=name))) for name in ("fine", "plain"))
     assert np.array_equal(a, b)
     assert a[10, 12, 3] == 255 and a[5, 6, 3] == 30000 >> 8
+
+
+def test_a_transparent_colour_of_a_palette_is_the_alpha_of_a_mask(tmp_path):
+    mask = Image.new("P", (32, 24))
+    mask.putpalette([255, 255, 255, 20, 30, 40])  # the figure is darker than what is around it
+    mask.paste(1, (6, 4, 25, 20))
+    mask.save(tmp_path / "mask.png", transparency=0)
+    Image.new("RGB", (32, 24), "#442211").save(tmp_path / "sheet.png")
+    files = dict(sheet="sheet.png", mask="mask.png")
+    write(tmp_path / "spec.json", dict(schema_version="daedalus-spec/0.1", files=files))
+    design, figure = Design.load(tmp_path / "spec.json"), np.zeros((24, 32), bool)
+    figure[4:20, 6:25] = True
+    for left, top, right, bottom in ((0, 0, 32, 24), (4, 2, 30, 22)):
+        frame = dict(sheet="sheet", mask="mask", crop=[left, top, right, bottom], size=[right - left, bottom - top])
+        seen = np.asarray(measure.reference(design, frame))[..., 3]
+        assert np.array_equal(seen, np.where(figure[top:bottom, left:right], 255, 0))
+    with Image.open(tmp_path / "mask.png") as again:
+        assert np.array_equal(coverage(again), figure)
+
+
+def test_a_flat_handoff_holds_every_image_that_its_materials_name(tmp_path):
+    data = doll()
+    data["parts"] = [p for p in data["parts"] if p["id"] == "head"]
+    data["views"] = {"front": {"size": [60, 90], "origin": [30, 3], "scale": 0.5}}
+    data["materials"]["skin"] = dict(group="face", texture="skin.png")
+    pictures = dict(tartan="weave", ribbon="weave", badge="enamel")
+    data["materials"] |= {name: dict(picture=picture) for name, picture in pictures.items()}
+    data["recipe"] = "make.py"
+    recipe = """
+import numpy as np
+
+def assemble(ctx):
+    ctx.picture("weave", np.full((4, 6, 3), 120))
+    ctx.picture("enamel", np.full((2, 2, 3), 220))
+    return ctx.spec["parts"]
+"""
+    (tmp_path / "make.py").write_text(recipe, encoding="utf8")
+    Image.new("RGB", (8, 8), "#ddb8a0").save(tmp_path / "skin.png")
+    write(tmp_path / "spec.json", data)
+    design, flat = Design.load(tmp_path / "spec.json"), tmp_path / "flat"
+    publish(design.path, flat, design.context())
+    declared = set(artifacts(design).values())
+    named = {m.get("image", "paint.png") for m in read(flat / "materials.json").values()}
+    assert named == {"paint.png", "texture-000.png", "picture-000.png", "picture-001.png"} <= declared
+    assert all(digest(flat / name) == digest(flat / "take" / name) for name in declared)
+
+
+def test_a_picture_is_all_the_paint_of_its_material():
+    pictures = dict(plain=np.zeros((2, 2, 3)))
+    for extra in (dict(color="#ffffff"), dict(marks=[]), dict(texture="map.png"), dict(alpha_cutoff=0.5)):
+        styles = dict(a=dict(picture="plain"), b=dict(picture="plain", **extra))
+        with pytest.raises(ValueError, match="replaces"):
+            atlas(styles, resolve=lambda _: Path(__file__), pictures=pictures)
+
+
+def test_a_face_map_keeps_the_shares_and_moves_of_its_part():
+    ball = surface_nets("head", ellipsoid((0, 0, 1), 0.1), [(-0.12, -0.12, 0.88), (0.12, 0.12, 1.12)], 0.03)
+    ball.shares, ball.moves = {"Head": 0.25, "Neck": ball.vertices[:, 2]}, {"mouth.open": ball.vertices * 0.1}
+    made = front_uv(ball, C, (-30, 110, 30, 180), rear_uv=(0.01, 0.01))
+    assert len(made.vertices) > len(ball.vertices)
+    assert np.array_equal(made.shares["Neck"], made.vertices[:, 2])
+    assert made.shares["Head"].tolist() == [0.25] * len(made.vertices)
+    assert np.array_equal(made.moves["mouth.open"], made.vertices * 0.1)
 
 
 def test_tables_of_joints_may_leave_joints_out():

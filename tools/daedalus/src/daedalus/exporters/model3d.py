@@ -12,7 +12,7 @@ import numpy as np
 
 from .. import __version__
 from ..contract import Design, canonical, destination, environment, read, write
-from ..look.paint import texture_names
+from ..look.paint import picture_names, texture_names
 from ..rig.skinning import LEVELS, blend
 
 
@@ -57,9 +57,10 @@ def artifacts(design):
     )
     if "vrm" in spec:
         out["vrm"] = "model.vrm"
-    maps = set(texture_names(spec["materials"], design.file).values())
-    for i, name in enumerate(sorted(maps)):
-        out[f"texture_{i}"] = name
+    files = texture_names(spec["materials"], design.file)
+    for kind, names in (("texture", files), ("picture", picture_names(spec["materials"]))):
+        for i, name in enumerate(sorted(set(names.values()))):
+            out[f"{kind}_{i}"] = name
     return out
 
 

@@ -15,18 +15,23 @@ def grey(picture):
     return picture.convert("L")
 
 
+def alpha(picture):
+    """The alpha of a picture, or None. A picture with a palette can have it as a transparent colour."""
+    if "A" in picture.getbands() or "transparency" in picture.info:
+        return picture.convert("RGBA").getchannel("A")
+    return None
+
+
 def coverage(source, threshold=128):
     """Where a layer or a mask is filled: its alpha, or the brightness of a greyscale picture or an array.
 
     The threshold counts from 0 to 255. Pictures and arrays with 16 bits are scaled to that.
     """
     if isinstance(source, Image.Image):
-        if "A" in source.getbands() or "transparency" in source.info:
-            source = source.convert("RGBA").getchannel("A")
-        elif source.mode in ("1", "L", "I", "I;16", "I;16B"):
-            source = grey(source)
-        else:
+        cut = alpha(source)
+        if cut is None and source.mode not in ("1", "L", "I", "I;16", "I;16B"):
             raise ValueError("use an alpha layer or a greyscale mask")
+        source = grey(source) if cut is None else cut
     m = np.asarray(source)
     if m.ndim != 2:
         raise ValueError(f"a mask has rows and columns only, not {m.shape}")

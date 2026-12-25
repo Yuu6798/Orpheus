@@ -232,7 +232,7 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 
 - 登録済みのアルファまたはマスクがあれば、組立時に輪郭距離、重なり、共有部分の色差を計算します。横顔の `marks` には `{"nose":63,"lip":72,"chin":83}` のように行を指定できます。`fix` は設計画素で離れが大きい順に並び、`line_px` を超える行に `priority` が付きます。
 - 不透明な紙、案内線、色の領域、横顔の目印を扱う場合は各枠の `model3d` に既存の `check.sheet_match` または `check.face_profile` の設定を置き、`measure ... --model3d PATH` で呼びます。横顔では `sheet`、`render` の両方に `eye` が必要です。`box`、`edge`、`line_width`、`skin` も指定できます。`eye` と `box` は切り出し・拡大後の枠内の画素です。`summary.face_forward` はこの経路では目と顎下端の距離を 1000 とした量、通常は設計画素です。成功した方向と失敗した方向の `issues` が同じ記録に残ります。
-- `recipe` は現在の Python、入力、コード、環境を記録します。Orpheus のルート側で `uv run --no-sync model3d run OUT.json` を実行します。`character/glb` が受け渡し用のキーです。`replay ... --model3d PATH` では既存の `check.rebuild` による照合も行います。別パッケージの Python モジュールは読み込みません。
+- `recipe` は現在の Python、入力、コード、環境を記録します。Orpheus のルート側で `uv run --no-sync model3d run OUT.json` を実行します。`character/glb` が受け渡し用のキーです。モデル、材質と、`materials.json` が指す画像は全部同じフォルダーに並び、表情の表を含む一式は `character/take` に入ります。`replay ... --model3d PATH` では既存の `check.rebuild` による照合も行います。別パッケージの Python モジュールは読み込みません。
 - `blender` は標準で model3d の `look.toon` と `look.lit` を通します。Orpheus のルートにある `.venv` を探すか、`--model3d PATH` を指定します。`--views portrait,oblique` などで正面にカメラを追加できます。`--look gltf` は GLB の素の材質を確認する指定です。`comparison.html` で実際の WebGL2 と EEVEE を比較できます。`comparison.png` と `blender.json` の正面は既定で CPU 画像、`--viewer-image PNG` を渡すと保存したビューアー画像との比較です。
 - 基本姿勢以外を比べるには `--frame N` を指定します。0 始まりで、例えば `--frame 40` はビューアー表示の 41 コマ目です。振付を含む GLB ではそのコマの骨を読み戻して比較します。静止 GLB なら検証用ポーズと揺れを .blend 内に適用します。どちらでも同じコマを CPU、WebGL2、EEVEE で照合します。
 - 動作中のカメラは `portrait` と `face` で頭の移動に追従します。各枠の `follow_head` で変更できます。斜めの顔アップには `true`、位置ずれを調べたい枠には `false` を指定します。設定画の比較と基本姿勢では元の画素枠を維持します。
@@ -242,7 +242,7 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 | ファイル | 内容 |
 |---|---|
 | `model.npz`、`model.obj` | 位置と三角形、UV と法線。NPZ には `part`、`line_width`、`ao`、`joints`、`weights`、`weight_levels`、`aU`、`aV` と隣接する骨の勾配も保存。表情があれば `move_names`、`move_index`、`move_vertex`、`move_offset` に、形ごとの動く量も入る |
-| `paint.png`、`texture-*.png`、`materials.json`、`look.json` | 手続き塗りの帯と余白、個別塗膜、画像と矩形の対応、線と照明の指定 |
+| `paint.png`、`texture-*.png`、`picture-*.png`、`materials.json`、`look.json` | 手続き塗りの帯と余白、個別塗膜、組立コードが塗った絵、画像と矩形の対応、線と照明の指定 |
 | `model.glb`、任意の `model.vrm` | 埋め込み PNG とスキンを持つモデル。`vrm` に `name`、`authors`、`licenseUrl` を明示した場合に VRM 1.0 の人型とメタ情報を生成。標準材質だけで固有の NPR がすべて再現されるわけではありません。表情は、形だけが GLB の形のキーと VRM の表情に入ります |
 | `faces.json`、`faces.png` | 表情の表（形の組み合わせ、時間、瞳の数）と、瞳・白目・頬の絵。表情がある設計だけ |
 | `skeleton.json`、`bind.npz`、`map.json`、`poses.npz` | 骨の階層と基本姿勢、振付の受け渡し、毎コマの変形行列 |

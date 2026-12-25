@@ -9,7 +9,7 @@ from scipy import ndimage
 
 from .contract import Design, destination, read, write
 from .exporters.model3d import run, surface_samples
-from .layers import grey
+from .layers import alpha, grey
 
 
 def reference(design, frame):
@@ -22,7 +22,8 @@ def reference(design, frame):
             mask = image.crop(frame["crop"]) if "crop" in frame and image.size == original_size else image
             if mask.size != result.size:
                 raise ValueError("mask size differs from source sheet or crop")
-            result.putalpha(mask.getchannel("A") if "A" in mask.getbands() else grey(mask))
+            cut = alpha(mask)
+            result.putalpha(grey(mask) if cut is None else cut)
     if list(result.size) != frame["size"]:
         if not frame.get("resize", False):
             raise ValueError("sheet crop and render must have the same size or specify resize=true")

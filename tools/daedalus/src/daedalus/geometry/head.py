@@ -231,4 +231,6 @@ def front_uv(part, coords, box, rear_uv=None):
         part.ao[index],
         seam[index],
         part.material,
+        shares=part.shares and {bone: np.broadcast_to(v, len(x))[index] for bone, v in part.shares.items()},
+        moves={name: move[index] for name, move in part.moves.items()},
     )
