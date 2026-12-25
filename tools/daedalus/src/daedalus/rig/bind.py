@@ -10,21 +10,31 @@ from .laplace import height_weights, solve
 from .skinning import LEVELS, blend, quantize, top_four
 
 
+def _rule(bindings, name):
+    # The name itself comes first, then the one pattern that fits it
+    if name in bindings:
+        return bindings[name]
+    found = [value for pattern, value in bindings.items() if fnmatchcase(name, pattern)]
+    if len(found) > 1:
+        raise ValueError(f"ambiguous skin binding {name}")
+    return found[0] if found else None
+
+
 def bind(mesh, parts, coords, sk, config):
     groups = config.get("groups", {})
     bindings = config.get("bindings", {})
     joints, weights = [], []
     for part in parts:
-        rule = bindings.get(part.part_id)
         if part.shares is not None:
-            if rule is not None:
+            if part.part_id in bindings:
                 raise ValueError(f"{part.part_id} has both a binding and shares")
             rule = dict(shares=part.shares)
-        elif rule is None:
-            matches = [value for pattern, value in bindings.items() if fnmatchcase(part.part_id, pattern)]
-            if len(matches) > 1:
-                raise ValueError(f"ambiguous skin binding {part.part_id}")
-            rule = matches[0] if matches else config.get("default", "Hips")
+        else:
+            rule = _rule(bindings, part.part_id)
+            if rule is None and part.owner is not None:
+                rule = _rule(bindings, part.owner)
+            if rule is None:
+                rule = config.get("default", "Hips")
         if isinstance(rule, str) and rule in groups:
             rule = groups[rule]
         if isinstance(rule, str):

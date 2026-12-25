@@ -151,7 +151,8 @@ class Cloth:
             p, slot, ring, keep, lining = (job[k] for k in ("grid", "slot", "ring", "keep", "lining"))
             rows, columns = p.shape[:2]
             uv, f, v = self.board.uv(slot), quads(rows, columns, ring=ring), p.reshape(-1, 3)
-            kept = slice(None) if keep is None else np.asarray(keep).ravel()
+            keep = np.ones(len(f), bool) if keep is None else np.asarray(keep, bool)
+            kept, keep = keep.ravel(), keep.reshape(rows - 1, -1)
             f, uv = f[kept], uv[kept]
             back = p - grid_normals(p, ring) * job["thick"]
             line = np.broadcast_to(job["line"], (rows, columns)).ravel()
@@ -159,10 +160,11 @@ class Cloth:
             if job["rims"]:
                 points.append(back.reshape(-1, 3))
                 lines.append(line)
-                for which in job["rims"]:
+                ends = dict(top=keep[0], bottom=keep[-1], left=keep[:, 0], right=keep[:, -1])
+                for which in job["rims"]:  # none where the cloth itself was taken away
                     q, at = self.rim(rows, columns, ring, which, slot)
-                    faces.append(q)
-                    uvs.append(at)
+                    faces.append(q[ends[which]])
+                    uvs.append(at[ends[which]])
             outside[job["name"]] = Piece(np.vstack(points), np.vstack(faces), np.vstack(uvs), np.concatenate(lines))
             if lining is not False:
                 at = None if lining is True else np.asarray(lining)[:, ::-1][kept]

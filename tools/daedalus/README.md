@@ -36,7 +36,7 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 | `blender TAKE DIR --executable PATH [--model3d PATH] [--views all] [--frame N]` | 新しい Blender プロセスで読み込み、線と影を付けた `model.blend` を開き直して EEVEE で試写する。`render` と `--blender` も使える |
 | `recipe SPEC OUT.json` | model3d の `external.run` から、現在の独立環境を使う工程表を生成する。既存ファイルは上書きしない |
 
-通常の結果は JSON です。正常終了は 0、検査不一致や計測の部分失敗は 1、入力・実行エラーは 2 です。採否の欄は常に `accepted: false` です。輪郭や色の差の大小で人の判断を置き換えません。
+通常の結果は JSON です。正常終了は 0、`replay` の食い違いや計測の部分失敗は 1、入力・実行エラーと、`verify` が見つけた食い違いは 2 です。採否の欄は常に `accepted: false` です。輪郭や色の差の大小で人の判断を置き換えません。
 
 ## 設計書と入力
 
@@ -78,12 +78,12 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 | `type` | 指定と挙動 |
 |---|---|
 | `solid` | `options.primitives` に `section` と `table`、`ellipsoid` と `center/radii`、`capsule` または `round_cone` と `a/b/radius/end_radius` を指定。`blend` は滑らかにつなぐ幅。`bounds` は形を囲う 2 点、`step_px` は格子間隔。Surface Nets で取り出した形に体積の関数を保持する |
-| `loft` | `section` を `rows` 段、`sides` 分割で張る。`thickness_px` は法線の内側だけに付ける。`uv_layout` は `split` で表・裏・縁を分離、`shared` で両面に同じ UV を使う。`rim` の `radius_px`、`material`、`end` で縁に細管を加える |
-| `plate` | `layer` のアルファかグレーマスクから境界を取り、`section` の肌に沿わせる。`options.box` は `[左, 上, 右, 下]`、`lift_px` は浮かせる量、`dome_px` は丸み、`mirror_x` は枠内の左右反転。`uv_layout` は輪郭に合わせる `shape` と、余白込みで仕上げ用の塗膜を配置する `box` を選べる。図の色は貼らない |
+| `loft` | `section` を `rows` 段、`sides` 分割で張る。`thickness_px` は法線の内側だけに付ける。`uv_layout` は `split` で表・裏・縁を分離、`shared` で両面に同じ UV を使う。`rim` の `radius_px`、`material`、`end`（`top` か `bottom`、既定は `bottom`）で縁に細管を加える |
+| `plate` | `layer` のアルファかグレーマスクから境界を取り、`section` の肌に沿わせる。`options.box` は `[左, 上, 右, 下]`、`lift_px` は浮かせる量、`dome_px` は丸み、`mirror_x` は枠内の左右反転。`uv_layout` は輪郭に合わせる `shape` と、余白込みで仕上げ用の塗膜を配置する `box` を選べる。網目の細かさは `resolution`（長い辺のマス数。既定 40、上限 256）。細い線がちぎれるときは自動で細かくし、上限でも足りなければエラー。図の色は貼らない |
 | `hair` | `section` と `hem` でガイド面を張り、`locks` で閉断面の束を加える。`hem` は正面を 0 度とした `[角度, 終端の行]` の列。両端は −180 度と 180 度で同じ行。重なりを考慮して AO と線幅を調整する |
-| `scalp` / `dome` | `scalp` は頭の `section` に `clearance_px` だけ隙間を設けた下地。`dome` は `dome.center_px`、`radii_px`、任意の `back_radius_px` と `hem` で単一頂点の丸い頭頂を作る |
+| `scalp` / `dome` | `scalp` は頭の `section` に `clearance_px` だけ隙間を設けた、断面が楕円の下地。`power` が 2 より大きい頭や、髪の下に起伏がある頭が突き抜けるときは、エラーが出なくなるまで `clearance_px` を増やす。`dome` は `dome.center_px`、`radii_px`、任意の `back_radius_px` と `hem` で単一頂点の丸い頭頂を作る |
 | `strand` / `strands` | `curve` か `curves` に、ガイドに拘束されない曲線の束を指定。複数形では隣接する束の AO と埋没線を計算する |
-| `kit` | `file` に `vertices`・`uv`・`faces` と、部品ごとの面の番号 `part_部品名` を持つ NPZ（線幅の `line` は省ける）、`source` に部品名を指定。選んだ面の形、UV と線幅を使い、塗りは別に指定する |
+| `kit` | `file` に `vertices`・`uv`・`faces` と、部品ごとの面の番号 `part_部品名` を持つ NPZ（線幅の `line` は省ける）、`source` に部品名を指定。選んだ面の形、UV と線幅を使い、塗りは別に指定する。UV は部品ごとに 0〜1 へ広げる。全部の部品で 1 枚の絵を使うなら `options` に `"keep_uv": true` |
 | `waistband` | `section` に沿う帯。`thickness_px`、断面の `power`、前後の軸 `axis_px`、縁の `trim_px` と `trim_material` を指定できる |
 
 組立コードで `geometry.loft.surface` を直接使う場合、`flip=True` で UV の並びを保って面の向きを変えられます。共通の高水準部品は複数の異なる設計で同じ作り方を確認してから `parts/` に追加します。`craft/` は実験中の部品で、どこまで確かめたかを手引きに書いてあります。
@@ -110,7 +110,7 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 }
 ```
 
-`power` は前面の超楕円の指数、`jaw` は絞り始め・終わり・半幅の縮小率です。`bumps` で目のくぼみと頬、`ridges` で鼻や口の縦の変化を作ります。`width_px`、`center_px`、`power`、`mid_shift_px` は定数か `[行, 値]` の列です。同じ面をロフト、浅皿、体積に使えます。顔の部品に `"front_uv":{"box":[-40,8,40,90],"rear_uv":[0.01,0.99]}` を付けると、正面の塗膜を指定範囲に置き、後頭部には指定位置の色を使います。
+`power` は前面の超楕円の指数、`jaw` は絞り始め・終わり・半幅の縮小率です。`bumps` で目のくぼみと頬、`ridges` で鼻や口の縦の変化を作ります。`width_px`、`center_px`、`power`、`mid_shift_px` は定数か `[行, 値]` の列です。`at` の横と `center_px` は、その行の断面の中心から測ります。起伏は 1 つの `sculpt` にまとめます。起伏のある `sculpt` をほかの `sculpt` の `base` にするとエラーです。同じ面をロフト、浅皿、体積に使えます。顔の部品に `"front_uv":{"box":[-40,8,40,90],"rear_uv":[0.01,0.99]}` を付けると、正面の塗膜を指定範囲に置き、後頭部には指定位置の色を使います。
 
 ### 自由曲線の髪
 
@@ -152,9 +152,9 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 
 - `texture` は作者が仕上げた静止画を直接 UV に対応させます。8 bit sRGB の RGB / RGBA PNG を推奨します。各辺最大 16,384 px、総画素数は 8,192² 以下で、表示上限は GPU にも依存します。色数制限とタイルの縮小はかかりません。入力の SHA-256 で同一ファイルをまとめ、メタデータを除いた `texture-NNN.png` に書き出します。元画像は `source` に保存します。
 - `picture` は、組立コードが `ctx.picture(name, pixels)` で渡した絵を名前で使います。`pixels` は 0〜255 の RGB の `(高さ, 幅, 3)` で、1 行目が UV の上端（v=1）です。1 枚を複数の材質で使えます。透かしが要る絵には `texture` を使います。どの材質も使わない絵や、同じ名前を 2 回渡したときはエラーです。
-- RGBA の服やまつ毛は `alpha_cutoff` で切り抜きます。既定値は 0.5 です。連続的な半透明や重なる透過布の並べ替えは対象外です。`matcap` は不透明画像を使います。
+- RGBA の服やまつ毛は `alpha_cutoff` で切り抜きます。既定値は 0.5 です。連続的な半透明や重なる透過布の並べ替えは対象外です。`matcap` は不透明画像を使います。組立時の確認用 PNG は絵と AO だけで描くので、影と `matcap` の映り込みはビューアーか Blender で確かめます。
 - 手続き塗りは `color` と任意の `marks` を使います。`oval` は `[中心x, 中心y, 横半径, 縦半径]`、`band` と `stripe` は `[開始, 終了]` で、左上原点の 0〜1 で指定します。`atlas` の `size`、`margin`、`max_colors` の既定値は 128、4、96 です。`texture` と `marks` は併用せず、設定画や層のピクセルを仕上げ用画像に指定しません。
-- `look.face_blockers` に顔に影を落とす前髪・飾りの部品 ID を列挙します。顔の影を使うときはこれを指定します。空なら顔の塗りに自己影を付けません。`look.directions` で `face`、`hair`、`body`、`legs` ごとに角度の対を度で指定し、`look.lights` で各群の `angle_deg`、`resolution_m`、`filter_px`、`blockers` を設定できます。
+- `look.face_blockers` に顔に影を落とす前髪・飾りの部品 ID を列挙します。顔の影を使うときはこれを指定します。空なら顔の塗りに自己影を付けず、材質の `skin` の数も効きません。`look.directions` で `face`、`hair`、`body`、`legs` ごとに角度の対を度で指定し、`look.lights` で各群の `angle_deg`、`resolution_m`、`filter_px`、`blockers` を設定できます。
 - `look.outlines` は部品 ID ごとに `width_mm` と `ink` を上書きできます。線の太さには各頂点の `line_width` が掛かります。`over` は眉や目尻のための正射影向けの重ねです。`look.brow_distance_m`、`brow_alpha`、`turn_deg` を設定できます。
 
 ### 作り方の部品（craft）
@@ -200,7 +200,7 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 }
 ```
 
-部品の完全一致を優先し、次にワイルドカードを使います。複数のパターンに当たる指定はエラー、未指定は `rig.default`（既定 `Hips`）です。組立コードが `PartMesh.shares`（骨の名前と、頂点ごとの割合）を付けた部品は、それを使います。同じ部品を `bindings` にも書くとエラーです。`seeds` は解析的な体積がある部品専用です。内部の連結成分ごとに最低 1 個の種が必要です。脇や内股が格子上でつながる場合は `step_px` を下げてください。重ねた層は同じ `rows` を参照し、`count` で同じ順の先頭 N 点、または `pairs` で部品内の対応頂点を指定します。`verify` はこれらの対応点の法線方向の順序を基本姿勢と全コマで検査します。
+部品の完全一致を優先し、次にワイルドカードを使います。複数のパターンに当たる指定はエラー、未指定は `rig.default`（既定 `Hips`）です。1 つの指定から自動で増える部品（`ID.rim`、`ID.upper`、`ID.000` など）は、自分の指定が無ければ元の部品 `ID` の指定に従います。組立コードが `PartMesh.shares`（骨の名前と、頂点ごとの割合）を付けた部品は、それを使います。同じ名前を `bindings` にもそのまま書くとエラーです。ワイルドカードに当たるだけなら、`shares` を使います。`seeds` は解析的な体積がある部品専用です。内部の連結成分ごとに最低 1 個の種が必要です。脇や内股が格子上でつながる場合は `step_px` を下げてください。重ねた層は同じ `rows` を参照し、`count` で同じ順の先頭 N 点、または `pairs` で部品内の対応頂点を指定します。`verify` はこれらの対応点の法線方向の順序を基本姿勢と全コマで検査します。
 
 ### 裾と脚のように頂点が対応しない面
 
@@ -222,7 +222,7 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 
 5 番目を差し引いた上位 4 本を正規化し、最大剰余法で整数和を `4095` にします。上位 5 本が完全同値の場合は元の順序で選びます。`rig.skinning` の細分化ステンシルは位置と密なウェイトに共用できます。`rig.jacobian.deform(mesh, matrices, corrected=True)` は WebGL2 の Transform Feedback と同じ接平面の勾配を使う CPU 側の照合用です。
 
-- `pose` は `pose` または `step` です。確認用ポーズはビューアーで再生できます。揺れは 120 Hz で解き、`chains` ごとに `stiffness`、`drag`、`acceleration` を調整します。
+- `pose` は `pose` または `step` です。確認用ポーズはビューアーで再生できます。揺れは 120 Hz で解き、`chains` ごとに `stiffness`、`drag`、`acceleration` を調整します。`chains` の `parent` と `capsules` の `bone` には、揺れない骨を指定します。
 - 本番の振付、歩行、リグ移植は Terpsichore 側で行います。`take/bind.npz` を Terpsichore の job の `inputs.bind` に指定できます。`map.json` は骨名の対応です。
 - 生成されたファイルを設計書のディレクトリに置き、`"files":{"dance":"target.npz"}` と `"motion":{"file":"dance","fps":[60000,1001]}` を指定します。`target.npz` は同じ bind で作り、生成時と同じフレームレートを明示します。Terpsichore の `motion.npz` と `motion.bvh` も直接読み込めます。動きを指定した GLB には振付を入れ、VRM は基本姿勢で出力します。
 
@@ -243,7 +243,7 @@ uv run --no-sync daedalus replay ../../projects/doll/spec.json ../../projects/do
 |---|---|
 | `model.npz`、`model.obj` | 位置と三角形、UV と法線。NPZ には `part`、`line_width`、`ao`、`joints`、`weights`、`weight_levels`、`aU`、`aV` と隣接する骨の勾配も保存。表情があれば `move_names`、`move_index`、`move_vertex`、`move_offset` に、形ごとの動く量も入る |
 | `paint.png`、`texture-*.png`、`picture-*.png`、`materials.json`、`look.json` | 手続き塗りの帯と余白、個別塗膜、組立コードが塗った絵、画像と矩形の対応、線と照明の指定 |
-| `model.glb`、任意の `model.vrm` | 埋め込み PNG とスキンを持つモデル。`vrm` に `name`、`authors`、`licenseUrl` を明示した場合に VRM 1.0 の人型とメタ情報を生成。標準材質だけで固有の NPR がすべて再現されるわけではありません。表情は、形だけが GLB の形のキーと VRM の表情に入ります |
+| `model.glb`、任意の `model.vrm` | 埋め込み PNG とスキンを持つモデル。`vrm` に `name`、`authors`、`licenseUrl` を明示した場合に VRM 1.0 の人型とメタ情報を生成。標準材質だけで固有の NPR がすべて再現されるわけではありません。表情は、形だけが GLB の形のキーと VRM の表情に入ります。VRM の基本姿勢は設定画の姿勢のままです。VRM 1.0 は T ポーズを求めるので、腕を下げた設定画から作った VRM は、ほかのアプリで腕の向きがずれることがあります |
 | `faces.json`、`faces.png` | 表情の表（形の組み合わせ、時間、瞳の数）と、瞳・白目・頬の絵。表情がある設計だけ |
 | `skeleton.json`、`bind.npz`、`map.json`、`poses.npz` | 骨の階層と基本姿勢、振付の受け渡し、毎コマの変形行列 |
 | `contact.json`、`layers.json`、`normals.json` | 足底、重ねた面の対応点、斜めの確認画像で見えた裏面 |

@@ -24,18 +24,19 @@
   * 四肢各 8 本（`.L` / `.R`）: `Clavicle`, `UpperArm`, `Forearm`, `Hand`, `Thigh`, `Shin`, `Foot`, `Toe`
   * 指各 15 本（`.L` / `.R`）: `Thumb1..3`, `Index1..3`, `Middle1..3`, `Ring1..3`, `Little1..3`
   * 自動補助骨 16 本（`helpers: true` 既定）: `{Forearm|Shin}.{L|R}.{f25|f50|f75|twist}`
-  * `rig.bindings`（ワイルドカード可、例 `"horn.*": "Head"`）と `frame.part(..., shares=...)` は**同一部品に両方指定不可**。`rig.crown_row`（頭頂行）と `rig.joints`（`{"JointName": [across, forward, row]}` 全身シート画素）で関節位置を上書き可能。
+  * `rig.bindings`（ワイルドカード可、例 `"horn.*": "Head"`）と `frame.part(..., shares=...)` は**同じ部品名で両方指定不可**（ワイルドカードに当たるだけなら `shares` を使う）。`rig.crown_row`（頭頂行）と `rig.joints`（`{"JointName": [across, forward, row]}` 全身シート画素）で関節位置を上書き可能。
   * **`Piece.line` / `Frame.part`**: `Piece(..., line=per_point_1d_or_scalar)` は頂点数 `len(piece.points)` と同長の 1D 配列またはスカラーを受け取り、`Frame.part` が自動で分割頂点へ転写する。
   * **`Cloth` の `paint(t)` に渡る `t`（`texels` 辞書）のキー**: `t["p"]` `(h,w,3)` craft 座標、`t["n"]` `(h,w,3)` 法線、`t["u"]`・`t["v"]` `(h,w)` 展開 UV `[0..1]`、`t["s"]` `(h,w)` 横方向実長。`cloth.form(t, dark)` や `cloth.lengths(t, middle)` にそのまま渡せる。
 * **`recipe`**: `"build.py"` に `def assemble(ctx): ctx.picture("k", rgb); yield frame.part(piece, "id", "mat", shares=...)`。`ctx` の属性は `ctx.coords`, `ctx.skeleton`, `ctx.spec`, `ctx.design.file("key") -> Path`, `ctx.section("name")`, `ctx.picture("k", rgb)`。`ctx.picture` で渡した絵は必ず 1 つ以上の `materials` で参照すること。
 * **CLI・落とし穴早見（`inspect` 調査不要）**:
-  * CLI: `daedalus build spec.json out`（`model.glb`・全 `views/*.png`・`model.npz` を一括出力）、`daedalus verify out --spec spec.json`、`daedalus viewer out out/viewer.html`。
+  * CLI: `daedalus build spec.json out`（`model.glb`・`viewer.html`・`model.npz` と、`views` の名前の `out/front.png` などを一括出力）、`daedalus verify out --spec spec.json`。
   * `Frame(ctx.coords, scale=1.0/K)` の `.part(piece, id, mat, shares=None)` は `Piece` を直接変換。
   * **`forms.Sleeve(rows)`**: `slv(ang_deg, d, side=1)` の第 2 引数 `d` は**行番号ではなく実弧長 `[0..slv.length]`**！`ang = np.linspace(-180, 180, cols, endpoint=False)` を使い `Cloth.add(..., ring=True)`、右袖（`side=-1`）は列反転 `grid[:, ::-1]` で外向き法線＆シーム隙間ゼロにする。
   * **`Fringe.from_hair_mask` の `flank`/`frame`/`tress`**: `FrontLock` へ渡す `lift` は **`tresses.sunk(sp["lift"], 24.0, 10.0)`** で根元を頭頂ドーム内へ沈めると、こめかみ上部に根元コブが一切出ない。
 
 ```json
 {
+  "schema_version": "daedalus-spec/0.1",
   "coords": {"px_to_m": 0.002, "floor_row": 950},
   "sections": {"head_base": [[100, 42, 40, -38], [200, 34, 42, -32]]},
   "materials": {
@@ -144,7 +145,7 @@ Pale(line=rgb, shade=rgb, grey=rgb, white=rgb, band=((row, share), ...), teeth=1
 # eyes.py — 切り抜き層マスク（サイズ違い）には必ず fit_masks、同一キャンバス時のみ from_masks!
 fit_masks(lash_mask, white_mask, iris_mask, sclera_rect, *, brow_mask=None, brow_gap_h=0.50, face_half_width=None, outer_wing_share=0.85, inner_side="left", preserve_aspect=True, samples=9)
 #   戻り値: under, over, opening, shut, crease(二重線), lower_lash(下まつ毛), lower_hairs(下まつ毛細毛6本), spikes(内側上トゲ4本),
-#          brow(低め整った眉中心線), brow_widths(眉の太さの配列。全幅なので ribbon へはそのまま、lids.brow・lids.carry へは半分にして渡す), core, iris_centre, iris_radii, visible_top, visible_bottom, eye_box, scale, metrics
+#          brow(低め整った眉中心線), brow_widths(眉の太さの配列。マスクの太さの 0.65 倍の全幅なので、ribbon へはそのまま、lids.brow・lids.carry へは半分にして渡す), core, iris_centre, iris_radii, visible_top, visible_bottom, eye_box, scale, metrics
 from_masks(lash_mask, white_mask, iris_mask, to_table, *, face_half_width=None, samples=9)  # 3枚が完全同一サイズの時のみ
 Eye(depth, side, *, under, over, opening=None, shut=None, scale=1.0)  # .lashes() / .lid(span, uv_at=...) / .plate(core) / .below(field)
 paint_jewel_eye(eye, spec, *, stops=[(0.0, dark_rgb), ..., (1.0, light_rgb)], pupil=rgb, ring_color=rgb, glow_color=rgb, glint_color=rgb, density=10) -> rgb
@@ -171,7 +172,7 @@ florets(s, t, cell, radius, seed, petals=5, share=1.0) -> (best, rad, vein, z)
 blooms(s, t, cell, radius, seed, petals=8, share=1.0, fat=1.0) -> (best, rad, rib, z)            # 着物の織り花柄に最適
 lilies(s, t, cell, radius, seed, petals=9, share=1.0, slim=1.0, curl=0.5, bare=0.30) -> (leaf, thread, rad, z)  # 彼岸花・細い反り花弁＋雄しべ点!
 lace_edge(colour, texels, width, inside, ground, line, edge, ring, hole, step=3.2) -> rgb
-lace_web(s, t, cell, seed, *, bands=None, band_floor=(0.35, 0.55), core_radius=0.22, petals=6, web_width=0.9, dense=0.65) -> (core, band, web)
+lace_web(s, t, cell, seed, *, bands=None, band_floor=(0.35, 0.55), core_radius=0.22, petals=6, web_width=0.9, dense=0.65) -> (core, web, both)
 
 # trims.py — 装甲角は ortho_spine + plated_cone(drop=0.18, notch=0.16, cusp=0.14, rivets=6) + plate_tile（鋲は銀 matcap に分離!）
 Trims()                                          # .tile(key, img) / .add(name, piece, tile=None) / .finish(width=2048) -> (pic, named)
@@ -186,8 +187,8 @@ tassel(top, down, front, length, narrow, wide, seed, *, strands=22, kinds=5) -> 
 # pen.py, tint.py, weights.py, pieces.py
 Field.over(box, density, bg_rgb) | Field.on(grid, cell, bg_rgb) | OnView(texels, view="front") | Pen(pic) | Stamp(draw_fn, box) | blend(a,b,k) | ramp(v,stops) | cover(edge, width=0.20)
 matcap(stops, tilt=-0.25, spot=None, rim=None) | metal(dark, mid, light, hi) | leather(base, dark, hi, *, arc=(0.47,0.24,1.4), band_strength=0.72) | sheer(centre, edge, *, power=2.2, rim=0.92)
-warmth(grid, normals, covers(locks, depth), inside=mask, folds=0.08, ways=directions(n, axis, half_deg)) -> stain(rgb, spread(warm, rgb.shape[:2]), factor) | hollow(...) | deepen(...)
-rig = weights.Rig.of(ctx.skeleton)               # weights.by_row({"Spine":(r_lo,r_hi),...}, rows) -> rig.shares(frame.metres(pts), vals)
+warmth(grid, normals, covers(locks), inside=mask, folds=0.08, ways=directions(n, axis, half_deg)) -> stain(rgb, spread(warm, rgb.shape[:2]), factor) | hollow(...) | deepen(...)
+rig = weights.Rig.of(ctx.skeleton)               # weights.by_row({"Spine":(r_lo,r_hi),...}, rows) -> rig.shares(frame.metres(pts), vals)。m で渡すのは shares だけ。下の関数はシート画素
 copy_facing(...) | sections(...) | rigid(...) | relax(...) | join(pieces) | volume(points, faces)
 ```
 
@@ -205,7 +206,7 @@ Lids(eye, *, crease=[(away, row), ...], lower=[(away, row), ...])
 #   .white(lines, points) -> points                    # 白目の板。points は立ち姿の Eye.plate の点
 #   .lashes(lines) | .cover(lines, span=(a0, a1), uv_at=) | .pouch(lines, span=(a0, a1), uv_at=)            -> Piece
 #   .crease(lines, pts, width) | .lower(lines, pts, width) | .spike(lines, pts, w, stiff=True) | .hair(lines, pts, w) -> Piece
-#   pts は 3 点以上、width は点ごとの太さ、w は根元の太さ（数 1 つ）。lines の width=dict(crease=, lower=, spikes=, hairs=) は太さの倍率で、0 なら隠れる
+#   pts は根元から 2 点以上、width は点ごとの太さ、w は根元の太さ（数 1 つ）。lines の width=dict(crease=, lower=, spikes=, hairs=) は太さの倍率で、0 なら隠れる
 border(points, *, rings=13) -> (上の縁の表, 下の縁の表) | inner_edge(line, width, *, lap=0.5) -> [(away, 線の上の縁までの高さ), ...]
 brow(depth, side, middle, half) -> Piece | brush(line, width) -> (middle, half) | carry([(away, row, 太さの半分), ...], line=None, *, wide=1.0) -> (middle, half)
 Lines(...), Rim(...)                                   # 目に本当の穴がある三角形の網目の肌だけ。Lids の代わり
@@ -216,7 +217,7 @@ Mouth.on_grid(grid, Depth(depth, box), line, box, *, front, hinge=(back, row), c
               laid="skin", firm=False, unfold=True, ink=dict(upper=(真ん中, 口角)))      # 目の穴が無い、規則正しいます目の肌
 #   box = 張り直す範囲 (左, 上, 右, 下)。左右は口の高さで測り、いちばん広い口角の 10 画素ほど外。上下は口の線から 50〜60 画素
 #   front = それより手前を顔とみなす奥行き / ramp = 顎が動き始める所と動ききる所（hinge から口への線より何画素下か） / deep = 同じく前後（首の側, 顔の側）
-Mouth.on_mesh(points, triangles, depth, line, oval(half, up, down, row, count), **同じ引数)     # 三角形の網目の肌
+Mouth.on_mesh(points, triangles, depth, line, oval(half, up, down, row, count), **front 以外の同じ引数)     # 三角形の網目の肌
 #   .open(piece) -> 切れ目を入れた Piece | .skin(lips) -> 肌の点 | .thin() -> 輪郭の線の太さ（Frame.part(line=) へ）
 #   .parts(lips) -> {"bag", "teeth", "teeth_low", "tongue", "upper", "lower"} の Piece。形ごとに 1 回だけ呼ぶ
 #   .turned(lips) -> 裏返った肌の広さ（平方画素）。2〜3 以下にする
@@ -235,7 +236,7 @@ Gaze(box, white=Tile, iris=Tile, *, centre, radii, pupil=(away, row, rx, ry), sh
 # moods.py — 表。形の名前は "eyeL.joy"・"browR.up"・"mouth.a" のように、channel.shape
 moves(channel, shapes, make, standing=None) -> {"eyeL.joy": points, ...}        # Frame.part(..., moves=) へ
 Mark.cut(name, part, picture, blank=(255, 255, 255), *, multiply=True, closed=False)  # 頬の赤みなど。絵は肌と同じ番地
-Cast(gaze=None, plates=("eye.L", "eye.R"), shut=(), marks=(), pace=None)
+Cast(gaze=None, plates=("eye.L", "eye.R"), shut=(), marks=(), pace=None)     # marks は 8 つまで。名前は別々にする
 #   .lids(side, shapes, edges) | .speak(a="a", i="i", u="u", e="e", o="o") | ctx.expressions(cast)
 #   .face(name, label, *, eyes="rest", brows="rest", mouth="rest", look=None, wet=0, marks=None, quick=False, over=None, over_eye=0, slow=1, vrm=None)
 #     look = dict(iris=(左, 下, 鼻へ, 横倍, 縦倍), pupil=(横倍, 縦倍), lights=(外へ, 下へ, 横倍, 縦倍)) / vrm = happy|angry|sad|relaxed|surprised

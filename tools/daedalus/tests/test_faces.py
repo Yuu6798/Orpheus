@@ -237,6 +237,34 @@ def test_brows_keep_their_width_on_another_line():
     assert np.allclose(left * (-1, 1, 1), right) and (left[:, 1] < depth(left[:, 0], left[:, 2])).all()
 
 
+def test_lines_may_be_arrays_reach_the_corners_and_have_few_points():
+    depth, a = head()[1], np.array
+    k = eyes.Eye(depth, 1, under=a(UNDER, float), over=a(OVER, float), shut=a(DOLL["SHUT"], float))
+    lids = Lids(k, crease=a(FOLD[0], float), lower=a(LID[0], float))
+    listed = Lids(eyes.Eye(depth, 1, under=UNDER, over=OVER, shut=DOLL["SHUT"]), crease=FOLD[0], lower=LID[0])
+    assert np.array_equal(lids.closed()["under"], listed.closed()["under"])
+    # A line that was read all the way to the outer corner ends in the same point as one that stops before it
+    half = [(p, y) for p, y in DOLL["HALF"] if p < k.last]
+    end = half, [(p, y - 9) for p, y in half]
+    longer = [[*line, (k.last, line[-1][1])] for line in end]
+    assert lids.pointed(*longer, 281) == lids.pointed(*end, 281)
+    for points in ([(103, 248), (123, 236)], [(103, 248), (110, 246), (117, 242), (123, 236)]):
+        assert np.isfinite(lids.spike(None, points, 5.0).points).all()
+    for points in ([(80, 309), (86, 320)], [(80, 309), (83, 312), (85, 316), (86, 320)]):
+        assert np.isfinite(lids.hair(None, points, 2.0).points).all()
+    # An eye that never closes needs no closed line for its other shapes
+    open_eye = Lids(eyes.Eye(depth, 1, under=UNDER, over=OVER), crease=FOLD[0], lower=LID[0])
+    assert np.isfinite(open_eye.lashes(open_eye.closed(DOLL["JOY"])).points).all()
+    with pytest.raises(ValueError, match="needs its line"):
+        open_eye.closed()
+    standing = [(42, 206, 0.4), (66, 196, 2.7), (92, 196, 2.1), (112, 206, 0.2)]
+    assert np.allclose(carry(standing, wide=2.0)[1], 2 * carry(standing)[1])
+    # A closed outline may name its first point twice, and a lid may reach past both corners
+    ring = [(0, 0), (30, -12), (60, 0), (30, 12)]
+    assert np.allclose(curves.spline([*ring, ring[0]], True)(0.3), curves.spline(ring, True)(0.3))
+    assert np.isfinite(k.lid((k.first - 2, k.last + 2))[0].points).all()
+
+
 def rim_of(face):
     """The same head with a hole for the eye, and the lids of that skin."""
     p, t = face.grid.reshape(-1, 3), triangles(quads(*face.grid.shape[:2], ring=True))
@@ -467,6 +495,11 @@ def test_an_eye_comes_back_from_its_record():
     assert np.array_equal(a, other.picture(3, upper, lower, look=look, wet=0.7, side=-1))
     assert a.shape == ((322 - 214) * 3, (128 - 22) * 3, 3)
     assert other.record() == gaze.record()
+    # On a drawing at twice the scale an eye that looks aside goes twice as far
+    box, centre, radii, ends = (tuple(2 * v for v in q) for q in (gaze.box, gaze.centre, gaze.radii, gaze.ends))
+    twice = Gaze(box, gaze.white, gaze.iris, centre=centre, radii=radii, pupil=(0, -2, 18, 24), shade=gaze.shade,
+                 ends=ends, scale=2.0).record()  # fmt: skip
+    assert twice["travel"] == [2 * v for v in gaze.record()["travel"]]
     with pytest.raises(ValueError, match="four lights"):
         Gaze((0, 0, 1, 1), gaze.white, gaze.iris, centre=(0, 0), radii=(1, 1), pupil=(0, 0, 1, 1), shade=[],
              ends=(0, 1), lights=[(0, 0, 1, 1)] * 5)  # fmt: skip

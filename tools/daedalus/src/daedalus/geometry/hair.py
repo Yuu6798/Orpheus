@@ -8,7 +8,7 @@ from scipy.interpolate import BPoly, CubicSpline, PchipInterpolator
 from scipy.spatial import KDTree
 
 from ..tables import Sections
-from .loft import surface
+from .loft import ring, surface
 from .mesh import unit
 
 
@@ -93,6 +93,8 @@ class Guide(_Fringe):
 
         Fit the full row widths and front/back planes separately. Start the pole
         above the first skull row so a parting cannot expose an open cap.
+        The liner is an ellipse. A head with a full front (power over 2) or with
+        relief under the hair needs more clearance, and is refused until it has it.
         """
         if clearance_px <= 0:
             raise ValueError("scalp clearance must be positive")
@@ -103,7 +105,17 @@ class Guide(_Fringe):
         table = np.column_stack((rows, half + gap, f, back - gap, f, x))
         pole = table[0].copy()
         pole[0] -= gap
-        return cls(coords, Sections(np.vstack((pole, table))), hem)
+        guide = cls(coords, Sections(np.vstack((pole, table))), hem)
+        row = np.linspace(head.start, head.end, 160)[:, None]
+        across, forward = ring(head, row, np.linspace(-np.pi, np.pi, 181))
+        cx, mid, wide, deep = guide._section(row)
+        u, v = (across - cx) / wide, (forward - mid) / deep
+        bare = (np.hypot(u, v) > 1) & (row <= guide.hem(np.arctan2(u, v)))
+        if bare.any():
+            rows = row[bare.any(axis=1), 0]
+            rows = f"{rows[0]:.0f} to {rows[-1]:.0f}"
+            raise ValueError(f"the head comes through its scalp in rows {rows}, raise clearance_px")
+        return guide
 
     def _section(self, row):
         d = np.clip((row - self.table.start) / self.rise, 0, 1)

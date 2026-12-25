@@ -140,6 +140,16 @@ def _clustered_angles(sides, focus_front_deg):
     return np.concatenate((left, front, right))
 
 
+def ring(table, row, angle):
+    """Places across and forward around one section, angle 0 in front."""
+    if hasattr(table, "ring"):
+        return table.ring(row, angle)
+    half, front, back, cheek, cx = table(row)
+    c = np.cos(angle)
+    depth = (cheek + back + (cheek - back) * c) / 2 + (front - cheek) * np.maximum(0, c) ** 20
+    return cx + half * np.sin(angle), depth
+
+
 def loft(
     part_id,
     coords,
@@ -169,13 +179,7 @@ def loft(
         if focus_front_deg is None
         else _clustered_angles(sides, focus_front_deg)
     )
-    if hasattr(table, "ring"):
-        x, depth = table.ring(row, a)
-    else:
-        half, front, back, cheek, cx = table(row)
-        c = np.cos(a)
-        depth = (cheek + back + (cheek - back) * c) / 2 + (front - cheek) * np.maximum(0, c) ** 20
-        x = cx + half * np.sin(a)
+    x, depth = ring(table, row, a)
     points = coords.to_xyz(x, depth, row)
     part = surface(
         part_id,

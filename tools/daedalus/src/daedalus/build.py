@@ -1,7 +1,9 @@
 """Build from a declarative spec and an optional trusted local assembly recipe."""
 
+import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from types import ModuleType
 from typing import Any
 
 import numpy as np
@@ -20,7 +22,7 @@ from .geometry.sdf import solid
 from .layers import Layer
 from .look.npr import lighting
 from .look.outline import rim_tube
-from .look.paint import atlas
+from .look.paint import atlas, painted
 from .measure import review
 from .parts import waistband
 from .physics.pose import contacts, playback
@@ -55,7 +57,7 @@ class Assembly:
         """Keep a picture painted by the recipe. Materials name it: {"picture": "hair", "group": "hair"}."""
         if name in self.pictures:
             raise ValueError(f"picture {name!r} was painted twice")
-        self.pictures[name] = pixels
+        self.pictures[name] = painted(pixels)  # a copy: the recipe may go on painting on its own
         return name
 
     def expressions(self, cast):
@@ -79,14 +81,23 @@ class Assembly:
         return Sections(rows)
 
     def make(self, desc):
+        """The part of a description, or a list if rims, trims or locks belong to it."""
+        made = self._make(desc)
+        for part in made if isinstance(made, list) else []:
+            part.owner = desc["id"]
+        return made
+
+    def _make(self, desc):
         name, kind = desc["id"], desc["type"]
         args = desc.get("options", {})
         if kind == "loft":
             part = loft(name, self.coords, self.section(desc["section"]), **args)
             if rim := desc.get("rim"):
                 part.material = desc["material"]
-                sides = args.get("sides", 32)
-                base = (args.get("rows", 24) - 1) * (sides + 1) if rim.get("end", "bottom") == "bottom" else 0
+                sides, end = args.get("sides", 32), rim.get("end", "bottom")
+                if end not in ("top", "bottom"):
+                    raise ValueError("a rim runs along the top or the bottom")
+                base = (args.get("rows", 24) - 1) * (sides + 1) if end == "bottom" else 0
                 ring = part.vertices[base : base + sides]
                 return [
                     part,
@@ -126,7 +137,7 @@ class Assembly:
                     p.material = desc["material"]
                 return result
         elif kind == "kit":
-            part = from_kit(self.design.file(desc["file"]), name, desc["source"], self.kits)
+            part = from_kit(self.design.file(desc["file"]), name, desc["source"], self.kits, **args)
         else:
             raise ValueError(f"unknown part type {kind}")
         if "front_uv" in desc:
@@ -135,20 +146,27 @@ class Assembly:
         return part
 
     def parts(self):
-        items = self.spec.get("parts", [])
-        if "recipe" in self.spec:
-            path = self.design.recipe
-            scope: dict[str, object] = {"__name__": "daedalus_recipe", "__file__": str(path)}
-            exec(compile(path.read_bytes(), str(path), "exec"), scope)
-            assemble = scope.get("assemble")
+        if "recipe" not in self.spec:
+            return self._parts(self.spec.get("parts", []))
+        path = self.design.recipe
+        module = ModuleType("daedalus_recipe")
+        module.__file__ = str(path)
+        sys.modules[module.__name__] = module  # a dataclass looks its module up
+        try:
+            exec(compile(path.read_bytes(), str(path), "exec"), module.__dict__)
+            assemble = getattr(module, "assemble", None)
             if not callable(assemble):
                 raise ValueError("recipe must provide assemble(ctx)")
-            items = assemble(self)
+            return self._parts(assemble(self))
+        finally:
+            sys.modules.pop(module.__name__, None)
+
+    def _parts(self, items):
         if not isinstance(items, Iterable) or isinstance(items, (str, bytes, dict)):
             raise ValueError("expected an iterable of part descriptions or PartMesh objects")
         parts = []
         for item in items:
-            made = item if isinstance(item, PartMesh) else self.make(item)
+            made = item if isinstance(item, (PartMesh, list)) else self.make(item)
             parts.extend(made if isinstance(made, list) else [made])
         return parts
 
@@ -181,7 +199,7 @@ def construct(design, folder):
     write(folder / "look.json", lighting(parts, paint.materials, spec))
     mesh = combine(parts, paint)
     if assembly.cast is not None:
-        assembly.cast.save(folder, mesh)
+        assembly.cast.save(folder, mesh, paint)
     elif "move_names" in mesh:
         raise ValueError("parts carry moves, but the recipe gave no table: ctx.expressions(cast)")
     config = spec.get("rig", {})

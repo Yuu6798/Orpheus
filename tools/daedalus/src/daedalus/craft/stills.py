@@ -103,7 +103,7 @@ class Stills:
                     mesh["uv"][at, k] += g["slide"][i][k] * (mesh["vertices"] - self.mesh["vertices"])[at, axis]
         strengths = iter(state["look"][2 * LOOK + 1 :])
         for mark in self.table["marks"]:
-            k = max(state["closed"], 0.0) if mark["closed"] else next(strengths)
+            k = min(max(state["closed"] if mark["closed"] else next(strengths), 0.0), 1.0)
             i = self.parts.index(mark["part"])
             old = materials[names[i]].get("image", "paint.png")
             picture = images.get(old, self.paint.pixels).copy()

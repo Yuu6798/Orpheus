@@ -1,4 +1,4 @@
-"""Local relief on a head section, in the same pixel frame as eyes and paint."""
+"""Local relief on a head section. Rows are those of the sheet. Places across it count from the centre of the section."""
 
 import numpy as np
 from scipy.interpolate import PchipInterpolator
@@ -54,6 +54,8 @@ class Sculpt:
     """
 
     def __init__(self, base, *, power=2, mid_shift_px=0, mid_px=None, jaw=None, bumps=(), ridges=()):
+        if not getattr(base, "plain", True):
+            raise ValueError("one sculpt holds all relief of a head: its base has relief of its own")
         self.base = base
         self.data = base.data
         self.start, self.end = base.start, base.end
@@ -68,6 +70,8 @@ class Sculpt:
             if not self.start <= start < end <= self.end or not 0 <= amount < 1:
                 raise ValueError("jaw requires [start_row, end_row, narrowing fraction]")
         self.features = [_bump(**item) for item in bumps] + [_ridge(**item) for item in ridges]
+        own = [mid_px is not None, np.ndim(power) or power != 2, np.ndim(mid_shift_px) or mid_shift_px != 0]
+        self.plain = not (self.features or any(own))
         self.parameters(np.linspace(self.start, self.end, 128))
 
     def __call__(self, row):
@@ -175,7 +179,7 @@ class Sculpt:
         k = np.clip(1.0 - np.minimum(1.0, np.abs(u)) ** p_col, 0.0, 1.0)
         v = k ** (1.0 / p_col)
         t_fade = np.clip(v / 0.38, 0.0, 1.0)
-        relief = sum(f(x, r_arr[:, None]) for f in self.features) if self.features else 0.0
+        relief = sum(f(x_rel, r_arr[:, None]) for f in self.features) if self.features else 0.0
         extra = nose[:, None] * v**19 + relief * t_fade * t_fade * (3.0 - 2.0 * t_fade) / np.maximum(v, 1e-12)
         rad = np.deg2rad(yaw_deg)
         x_proj = side * x * np.cos(rad)
@@ -233,4 +237,5 @@ def front_uv(part, coords, box, rear_uv=None):
         part.material,
         shares=part.shares and {bone: np.broadcast_to(v, len(x))[index] for bone, v in part.shares.items()},
         moves={name: move[index] for name, move in part.moves.items()},
+        owner=part.owner,
     )

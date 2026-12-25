@@ -13,6 +13,20 @@ function simulate(driver) {
     if(length<1e-12)return [q[0]+r,q[1],q[2]];
     return q.map((x,k)=>x+v[k]*(r/length));
   }
+  function settle(points,lengths,clips) {
+    const chain=[points[0]];
+    for(let j=1;j<=lengths.length;j++){
+      const base=chain[j-1];
+      let p=points[j];
+      for(let iter=0;iter<5;iter++){
+        const d=sub(p,base), scale=lengths[j-1]/Math.max(Math.sqrt(dot(d,d)),1e-12);
+        p=base.map((x,k)=>x+d[k]*scale);
+        for(const [a,b,r] of clips)p=project(p,a,b,r);
+      }
+      chain.push(p);
+    }
+    return chain;
+  }
   const {targets,capsules,lengths,stiffness,acceleration}=driver;
   const [numerator,denominator]=driver.fps, step=HZ*denominator, drag=1-driver.drag/HZ;
   let now=targets[0].map(p=>p.slice()), previous=now, tick=0;
@@ -27,21 +41,16 @@ function simulate(driver) {
         const b=capsules[i+1][j];
         return [lerp(a[0],b[0],t),lerp(a[1],b[1],t),a[2]];
       });
-      const updated=[goal[0]];
-      for(let j=1;j<=lengths.length;j++){
-        const point=now[j], base=updated[j-1];
-        let p=point.map((x,k)=>x+(x-previous[j][k])*drag+
-            ((goal[j][k]-x)*stiffness+acceleration[k])/(HZ*HZ));
-        for(let iter=0;iter<5;iter++){
-          const d=sub(p,base), scale=lengths[j-1]/Math.max(Math.sqrt(dot(d,d)),1e-12);
-          p=base.map((x,k)=>x+d[k]*scale);
-          for(const [a,b,r] of clips)p=project(p,a,b,r);
-        }
-        updated.push(p);
-      }
-      previous=now;now=updated;
+      const free=now.map((p,j)=>j?p.map((x,k)=>x+(x-previous[j][k])*drag+
+          ((goal[j][k]-x)*stiffness+acceleration[k])/(HZ*HZ)):goal[0]);
+      previous=now;now=settle(free,lengths,clips);
     }
-    result.push(now);
+    let shown=now;
+    if(tick*numerator<frame*step){ // a frame between two ticks: the root is at its bone all the same
+      const late=sub(targets[frame][0],now[0]);
+      shown=settle(now.map(p=>p.map((x,k)=>x+late[k])),lengths,capsules[frame]);
+    }
+    result.push(shown);
   }
   return result;
 }

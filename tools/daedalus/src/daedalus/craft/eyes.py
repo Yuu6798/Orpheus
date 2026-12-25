@@ -146,7 +146,8 @@ class Eye:
         """
         u, a = self.k, np.linspace(*span, n)
         top, low, end = steps(self.over, a) + 0.4 * u, steps(self.under, a) - 0.5 * u, steps(self.shut, a) + 0.2 * u
-        e, v = np.sqrt(np.sin(np.pi * (a - self.first) / (self.last - self.first))), np.linspace(0, 1, m)[:, None]
+        arch = np.sin(np.pi * (a - self.first) / (self.last - self.first))
+        e, v = np.sqrt(np.maximum(arch, 0)), np.linspace(0, 1, m)[:, None]
         y0, y1 = top + (np.maximum(low, top + 0.05 * u) - top) * v, top + (end - top) * v
         a = np.broadcast_to(a, y0.shape)
         x = self.side * a
@@ -533,8 +534,8 @@ def fit_masks(
                       in head-table `(away, row)` pixels (`away > 0` from facial midline).
     brow_mask         optional eyebrow layer mask (e.g. `mask_eye_brow_L.png`); when provided, extracts exact artist
                       eyebrow centerline `brow` and tapered `brow_widths` at the same uniform pixel scale `sx`, seated
-                      `brow_gap_h * eye_h` above the upper lash peak. They are full widths, as `ribbon` takes them;
-                      `lids.brow` and `lids.carry` take half of them.
+                      `brow_gap_h * eye_h` above the upper lash peak. They are 0.65 of the thickness of the mask,
+                      as full widths for `ribbon`; `lids.brow` and `lids.carry` take half of a width.
     outer_wing_share  fraction of extra lash width (`lash_w - white_w`) extending past `outer_away` (default 0.85).
     inner_side        `"left"` for character-left (`_L`, viewer-right) masks or `"right"` for `_R` masks.
     preserve_aspect   when True (default), locks BOTH X and Y to the uniform pixel scale `(outer_away - inner_away) / white_w`

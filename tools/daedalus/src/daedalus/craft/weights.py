@@ -9,7 +9,9 @@ Three rules kept layers from swapping places on two characters:
     clothes copy their shares from the surface under them, and only from points that face the same way;
     a cross-section of a lock, a bead or a buckle has one set of shares, so its shape survives.
 
-Points may be sheet pixels or metres, as long as the skeleton uses the same.
+`Rig.shares` reads points in the unit of its skeleton: `Frame.metres(points)` with that of a build. All others work on
+the sheet, with rows that grow downward. The distances they choose themselves are sheet pixels, so points in metres
+come out wrong there without a warning.
 """
 
 import numpy as np

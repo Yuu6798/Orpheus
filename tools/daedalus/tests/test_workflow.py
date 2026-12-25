@@ -5,7 +5,7 @@ import pytest
 from PIL import Image
 
 from daedalus import measure
-from daedalus.build import Assembly
+from daedalus.build import Assembly, build
 from daedalus.contract import Design, read, write
 from daedalus.coords import Coords
 from daedalus.exporters import model3d
@@ -123,6 +123,11 @@ def test_registered_crop_and_preserve_successful_views(tmp_path, monkeypatch):
     assert (tmp_path / "front_over.png").is_file()
     (place,) = result["fix"]
     assert place["priority"] and [place[k] for k in ("across", "row", "outward")] == [-2, 5, 3.5]
+    assert result["summary"]["front"]["max_px"] == 3.5  # sheet pixels here as well
+    with pytest.raises(ValueError, match="opaque paper needs a mask"):
+        measure.review(design, tmp_path, tmp_path)
+    design.data["views"] = {"front": dict(frame, model3d={})}  # a sheet that waits for the outer tool
+    assert measure.review(design, tmp_path, tmp_path) is None
     write(spec, dict(schema_version="daedalus-spec/0.1", views={"unknown": frame}))
     with pytest.raises(ValueError, match="camera"):
         Design.load(spec)
@@ -198,3 +203,51 @@ def test_surface_checks_use_posed_samples_and_original_face_ids(tmp_path, monkey
     samples = read(tmp_path / "surfaces.json")["samples"]
     assert samples[-1]["worst"] == [[1, 0, 0.003]]
     assert [s["frame"] for s in samples] == [-1, 0, 1]
+
+
+RECIPE = """
+from dataclasses import dataclass
+import numpy as np
+
+@dataclass
+class Shade:
+    light: int = 240
+
+def assemble(ctx):
+    canvas = np.zeros((8, 8, 3))
+    for name, level in (("pale", Shade().light), ("dark", 30)):
+        canvas[:] = level
+        ctx.picture(name, canvas)
+    coat, belt = ctx.spec["files_of_parts"]
+    yield ctx.make(coat)
+    yield belt
+"""
+
+
+def test_a_recipe_yields_lists_and_paints_on_one_canvas(tmp_path):
+    rim, edges = dict(radius_px=0.6, material="dark"), dict(thickness_px=1, trim_px=0.6)
+    coat = dict(type="loft", id="coat", section="bell", material="pale", rim=rim)
+    belt = dict(type="waistband", id="belt", section="belt", material="dark", options=edges)
+    data = dict(
+        schema_version="daedalus-spec/0.1",
+        coords=dict(px_to_m=0.004, floor_row=360),
+        sections=dict(bell=[[105, 18, 14, -14], [210, 54, 34, -33]], belt=[[150, 34, 24, -23], [158, 36, 25, -24]]),
+        materials={name: dict(picture=name) for name in ("pale", "dark")},
+        files_of_parts=[coat, belt],
+        recipe="build.py",
+        rig=dict(bindings={"coat": "Spine", "belt": "Head"}),
+    )
+    (tmp_path / "build.py").write_text(RECIPE, encoding="utf-8")
+    write(tmp_path / "spec.json", data)
+    build(tmp_path / "spec.json", tmp_path / "take")
+    with np.load(tmp_path / "take/model.npz") as mesh:
+        names, first = mesh["part_names"].tolist(), np.unique(mesh["part"], return_index=True)[1]
+        bones = [read(tmp_path / "take/skeleton.json")["names"][i] for i in mesh["joints"][first, 0]]
+    assert names == ["coat", "coat.rim", "belt", "belt.upper", "belt.lower"]
+    assert bones == ["Spine", "Spine", "Head", "Head", "Head"]
+    images = {k: v["image"] for k, v in read(tmp_path / "take/materials.json").items()}
+    assert [np.asarray(Image.open(tmp_path / "take" / images[k])).max() for k in ("pale", "dark")] == [240, 30]
+    rim["end"] = "lower"
+    write(tmp_path / "spec.json", data)
+    with pytest.raises(ValueError, match="top or the bottom"):
+        build(tmp_path / "spec.json", tmp_path / "other")

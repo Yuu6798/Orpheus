@@ -49,9 +49,9 @@ def lerp(a, b, k):
 
 
 def spline(points, closed=False):
-    """A cubic through the points on 0..1, spaced by chord length."""
+    """A cubic through the points on 0..1, spaced by chord length. A closed line may name its first point twice."""
     p = np.asarray(points, float)
-    if closed:
+    if closed and not np.array_equal(p[0], p[-1]):
         p = np.vstack([p, p[:1]])
     d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
     return CubicSpline(d / d[-1], p, bc_type="periodic" if closed else "natural")

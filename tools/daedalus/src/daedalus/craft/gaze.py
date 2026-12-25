@@ -77,15 +77,16 @@ class Gaze:
     ends     (first, last) away between which the edges of the lids are known
     reach    where the picture around the pupil stops moving, in radii of the pupil. Left out, it is the edge of the
              iris, whose dark ring then keeps its width
-    travel   how far the iris goes for a full look: to the side, up and down
+    travel   how far the iris goes for a full look: to the side, up and down. Left out, it is (9, 4, 4.5) times scale
     mirrored   False keeps the lights on the same side of the screen in both eyes
     """
 
     def __init__(self, box, white, iris, *, centre, radii, pupil, shade, ends, lights=(), scale=1.0, reach=None,
-                 travel=(9.0, 4.0, 4.5), mirrored=True, water=(1.0, 0.97, 0.96)):  # fmt: skip
+                 travel=None, mirrored=True, water=(1.0, 0.97, 0.96)):  # fmt: skip
         self.box, self.white, self.iris, self.centre, self.radii = box, white, iris, centre, radii
         self.pupil, self.shade, self.ends, self.lights = pupil, tuple(shade), ends, tuple(lights)
-        self.k, self.travel, self.mirrored, self.water = scale, travel, mirrored, water
+        self.k, self.mirrored, self.water = scale, mirrored, water
+        self.travel = tuple(v * scale for v in (9.0, 4.0, 4.5)) if travel is None else travel
         self.reach = min((radii[i] - abs(pupil[i])) / pupil[2 + i] for i in (0, 1)) if reach is None else reach
         if len(self.lights) > 4 or len(self.shade) > 2:
             raise ValueError("an eye has at most four lights and two shadows of the lid")

@@ -229,6 +229,16 @@ def split_ends(
     return out
 
 
+def _beside(left, right, spot):
+    """How far from its root a lock comes closest to a point. Below 0 before the root, more than its length after it."""
+    c = 0.5 * (left + right)
+    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))]
+    fine = np.linspace(0, s[-1], 40 * len(s))
+    far = np.linalg.norm(np.stack([np.interp(fine, s, c[:, i]) for i in range(3)], axis=1) - spot, axis=1)
+    k = int(np.argmin(far))
+    return float(fine[k] + (far[k] if k == len(fine) - 1 else -far[k] if k == 0 else 0.0))
+
+
 def add_split_ends(
     lock,
     *,
@@ -263,9 +273,14 @@ def add_split_ends(
     if getattr(lock.paint, "SETTINGS", None) is None or "part" in lock.paint.SETTINGS:
         opts["part"] = False
     base_lift = float(np.median(lock.lift))
+    middle, sheen = 0.5 * (lock.L + lock.R), opts.pop("sheen", ())
+    down = np.r_[0, np.cumsum(np.linalg.norm(np.diff(middle, axis=0), axis=1))]
     for j, (l_sp, r_sp, f_sp) in enumerate(
         split_ends(lock.L, lock.R, free, count, sd, width=w_rng, spread=sp_rng, start=start, end=end, n=n)
     ):
+        if sheen:  # a gloss counts from the root of its own lock, and has to stay beside that of the parent
+            spots = [[np.interp(place, down, middle[:, i]) for i in range(3)] for place, *_ in sheen]
+            opts["sheen"] = [(_beside(l_sp, r_sp, spot), *q[1:]) for spot, q in zip(spots, sheen, strict=True)]
         common = dict(
             paint=lock.paint,
             lift=base_lift + lift_step * (j + 1),

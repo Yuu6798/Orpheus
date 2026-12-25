@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 from scipy.spatial import KDTree
 from test_craft import BALL, RED, WHITE, C, cape
 
@@ -233,6 +233,79 @@ def test_marks_go_on_over_the_seam_of_a_ring(skirt):
     for angle, flip in ((0, 1), (90, -1)):
         done = stamp.on(texels, ground, (0, 150), angle, flip=flip)
         assert 100 < (np.abs(done - ground).max(axis=-1) > 20).sum() < 0.05 * ground[..., 0].size
+
+
+def test_a_line_across_the_cut_of_a_ring_stays_in_its_view(skirt):
+    _, texels = skirt  # its rings start, and are cut, at the back
+    front, back = texels["n"][..., 1] < -0.3, texels["n"][..., 1] > 0.3
+
+    def painted_by(view, *lines):
+        c = np.zeros((*texels["s"].shape, 3), np.float32)
+        for line in lines:
+            pen.Pen(c, to=pen.OnView(texels, view), wrap=True).stroke(line, 1.5, (255, 255, 255))
+        return c[..., 0] > 60
+
+    across = [(-12, 150), (0, 151), (12, 150)]
+    behind = painted_by("back", across)
+    assert not (behind & front).any() and (behind & back).sum() > 1000
+    halves = painted_by("back", across[:2], across[1:])
+    assert (behind & halves).sum() > 0.9 * behind.sum()
+    seen = painted_by("front", across)
+    assert (seen & front).sum() > 1000 and not (seen & back).any()
+
+
+def test_a_wide_line_is_as_thick_as_it_says():
+    board = pen.Field.over((0, 0, 100, 60), 4, (0, 0, 0))
+    for width in (3, 8, 20):
+        line = board.line([(20, 30), (50, 30), (80, 30)], width)
+        assert line[:, 200].sum() / 4 == pytest.approx(width, abs=0.3)
+
+
+def test_no_rim_is_left_where_the_cloth_was_taken_away():
+    x, y = np.linspace(-20, 20, 21)[None], np.linspace(100, 140, 21)[:, None]
+    flat = np.stack(np.broadcast_arrays(x, -10.0, y), axis=-1)
+    keep = np.ones((20, 20), bool)
+    keep[-8:, 6:14] = False
+    board = cloth.Cloth(width=512, density=4)
+    board.add("a", flat, lambda t: np.full((*t["s"].shape, 3), 100.0), keep=keep, rims=("bottom", "left"))
+    faces = board.finish()[1]["a"].faces
+    kept, rims = faces[: keep.sum()], faces[keep.sum() :]
+    assert len(rims) == 12 + 20
+    assert np.isin(rims[rims < 21 * 21], kept).all()
+
+
+@pytest.mark.parametrize("wrist", [((26, 94), (15, 104)), ((200, 200), (200, 240)), ((180, 120), (215, 140))])
+def test_a_cuff_goes_on_down_an_arm_that_hangs_or_is_raised(wrist):
+    start = (15, 34, 4, 44) if wrist[0] == (26, 94) else (100, 200, 100, 240)
+    sleeve = forms.Sleeve([(*start, 0, 20), (*wrist[0], *wrist[1], 0, 16)], tilt=(6.0, 0.0))
+    turn = np.arange(-180, 180, 30.0)
+    way = np.mean(wrist, axis=0) - 0.5 * (np.array(start[:2]) + start[2:])
+    way /= np.linalg.norm(way)
+    cuff = sleeve.cuff(turn[None], np.linspace(0, 1, 5)[:, None], 10.0).mean(axis=1)[:, [0, 2]]
+    assert (cuff[-1] - cuff[0]) @ way > 12
+    end = sleeve(turn, np.full(12, sleeve.length))[:, [0, 2]] @ way
+    # The tilt draws the back of the sleeve further down the arm than its front, however it is held
+    assert end[np.argmax(np.sin(np.radians(turn)))] - end[np.argmin(np.sin(np.radians(turn)))] > 10
+
+
+def test_split_ends_shine_beside_their_lock(shell):
+    lock = cape(shell)[2]
+    lock.options["sheen"] = [(tresses.passes(lock.L, lock.R, 185.0), 20, 0.9)]
+    for child in locks.add_split_ends(lock, count=3, start=(0.3, 0.4))[1:]:
+        ((place, height, strength),) = child.options["sheen"]
+        middle = 0.5 * (child.L + child.R)
+        down = np.r_[0, np.cumsum(np.linalg.norm(np.diff(middle, axis=0), axis=1))]
+        assert np.interp(place, down, middle[:, 2]) == pytest.approx(185, abs=8) and (height, strength) == (20, 0.9)
+
+
+def test_a_layer_that_fills_its_crop_is_read_by_its_alpha():
+    strap = Image.new("RGBA", (160, 24), (0, 0, 0, 0))
+    ImageDraw.Draw(strap).rounded_rectangle((0, 0, 159, 23), 4, fill=(200, 40, 40, 255))
+    found = reading.mask_contour(strap)
+    assert found["area"] == coverage(strap).sum() > 3700 and found["bounds"] == [0, 0, 159, 23]
+    assert reading.silhouette_diff(strap, strap)[0]["iou"] == 1
+    with pytest.raises(ValueError, match="the render has none"):
+        reading.silhouette_diff(strap, Image.new("RGB", strap.size, "white"))
 
 
 def test_patterns_know_where_they_are(skirt):

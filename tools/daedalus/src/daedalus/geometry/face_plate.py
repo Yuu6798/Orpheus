@@ -2,6 +2,8 @@
 
 import numpy as np
 from scipy import ndimage
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 from .mesh import PartMesh, area_vectors, grid
 
@@ -20,12 +22,27 @@ def plate(
     mirror_x=False,
     uv_layout="shape",
 ):
-    """Triangulate the subpixel zero set on a resampled lattice. Positive forward is toward the viewer."""
+    """Triangulate the subpixel zero set on a resampled lattice. Positive forward is toward the viewer.
+
+    resolution counts the cells along the longer side. Where they would cut a stroke into bits it doubles, up to 256.
+    """
     x0, r0, x1, r1 = box
     if not (x1 > x0 and r1 > r0 and 4 <= resolution <= 256):
         raise ValueError("invalid plate box or resolution")
     if uv_layout not in ("shape", "box"):
         raise ValueError("expected shape or box plate UV layout")
+    while True:
+        part = _plate(name, coords, table, layer, box, lift_px, dome_px, line, resolution, mirror_x, uv_layout)
+        if part is not None:
+            return part
+        if resolution == 256:
+            raise ValueError(f"{name}: a stroke is too thin for the finest lattice, crop the layer closer")
+        resolution = min(2 * resolution, 256)
+
+
+def _plate(name, coords, table, layer, box, lift_px, dome_px, line, resolution, mirror_x, uv_layout):
+    # None if the lattice is too coarse for the layer
+    x0, r0, x1, r1 = box
     h, w = layer.sdf.shape
     ny, nx = np.maximum(4, np.ceil(resolution * np.array([h, w]) / max(h, w)).astype(int))
     yy, xx = np.meshgrid(np.linspace(-1, h, ny + 2), np.linspace(-1, w, nx + 2), indexing="ij")
@@ -66,7 +83,7 @@ def plate(
         for k in range(1, len(poly) - 1):
             triangles.append([poly[0], poly[k], poly[k + 1]])
     if not triangles:
-        raise ValueError("empty plate, increase resolution")
+        return None
     uv = np.array(vertices)
     faces = np.asarray(triangles)
     if mirror_x:
@@ -81,10 +98,15 @@ def plate(
     if not len(faces):
         raise ValueError("plate too small for float32 positions")
     used, indices = np.unique(faces, return_inverse=True)
-    uv = uv[used]
+    uv, faces = uv[used], indices.reshape(-1, 3)
+    edges = coo_matrix((np.ones(faces.size), (faces.ravel(), np.roll(faces, 1, axis=1).ravel())), (len(used),) * 2)
+    a, b, c = uv[faces].transpose(1, 0, 2)
+    (bx, by), (cx, cy) = (b - a).T, (c - a).T
+    area = abs(bx * cy - by * cx).sum() / 2 * w * h
+    pieces, drawn = connected_components(edges, directed=False)[0], sdf < 0
+    if pieces > ndimage.label(drawn)[1] or area < 0.7 * drawn.sum():
+        return None
     if uv_layout == "shape":
         uv = (uv - uv.min(0)) / np.ptp(uv, axis=0)
     uv[:, 1] = 1 - uv[:, 1]
-    return PartMesh(
-        name, points[used], indices.reshape(-1, 3), uv.clip(0, 1), line * np.clip(distance[used] * 6, 0, 1)
-    )
+    return PartMesh(name, points[used], faces, uv.clip(0, 1), line * np.clip(distance[used] * 6, 0, 1))

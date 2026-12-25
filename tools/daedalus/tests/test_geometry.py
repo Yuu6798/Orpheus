@@ -1,6 +1,8 @@
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 from daedalus.coords import Coords
 from daedalus.geometry.face_plate import plate
@@ -90,6 +92,7 @@ def test_kit_selection_by_face_id(tmp_path):
     assert p.vertices.tolist() == v[1:]
     assert p.line_width.tolist() == [0.4, 0.6, 0.8]
     assert np.allclose(np.ptp(p.uv, axis=0), 1)
+    assert np.allclose(from_kit(path, "mitten", "hand", keep_uv=True).uv, np.array(v)[1:, :2] * 0.2 + 0.1)
 
 
 def test_sculpt_mid_px_midline_and_oblique_extent():
@@ -181,3 +184,53 @@ def test_loft_focus_rows_and_focus_front_deg(sides):
         loft("bad", C, head, focus_rows=[5, 32, 0.5])
     with pytest.raises(ValueError, match="focus_front_deg"):
         loft("bad", C, head, focus_front_deg=[2, 0.5])
+
+
+def test_a_plate_keeps_the_thin_strokes_of_its_layer(tmp_path):
+    flat = Sections([[0, 60, 20, -20], [100, 60, 20, -20]])
+
+    def stroke(size, line, width):
+        image = Image.new("L", size)
+        ImageDraw.Draw(image).line(line, fill=255, width=width)
+        image.save(tmp_path / "stroke.png")
+        return Layer.load(tmp_path / "stroke.png")
+
+    for width, share in ((6, 0.9), (3, 0.75)):
+        layer = stroke((400, 160), [(20, 140), (380, 20)], width)
+        part = plate("stroke", C, flat, layer, [-40, 20, 40, 52], uv_layout="box")
+        a, b, c = (part.uv * [400, 160])[part.faces].transpose(1, 0, 2)
+        area = abs(np.linalg.det(np.stack([b - a, c - a], axis=1))).sum() / 2
+        assert area > share * layer.features["area"]
+        edges = np.r_[part.faces[:, :2], part.faces[:, 1:]].T
+        links = coo_matrix((np.ones(edges.shape[1]), edges), (len(part.vertices),) * 2)
+        assert connected_components(links, directed=False)[0] == 1
+    with pytest.raises(ValueError, match="crop the layer closer"):
+        plate("hair", C, flat, stroke((900, 900), [(30, 870), (870, 30)], 1), [-40, 10, 40, 90])
+
+
+def test_a_scalp_lies_over_the_whole_head_or_is_refused():
+    skull = Sections([[10, 3, 4, -4], [26, 33, 30, -30], [53, 37, 36, -30], [82, 24, 25, -12], [91, 4, 14, 6]])
+    hem = [[-180, 81], [-78, 68], [-45, 36], [0, 40], [45, 36], [78, 68], [180, 81]]
+    assert Guide.scalp(C, Sculpt(skull, power=2.15), hem, clearance_px=1.5).table.start == 8.5
+    bump = dict(at=[28, 40], radii=[8, 8], offset_px=3, mirror=True)
+    for full in (Sculpt(skull, power=2.6), Sculpt(skull, bumps=[bump])):
+        with pytest.raises(ValueError, match="raise clearance_px"):
+            Guide.scalp(C, full, hem, clearance_px=1.5)
+        assert Guide.scalp(C, full, hem, clearance_px=4.0).table.start == 6
+
+
+def test_relief_moves_with_the_head_and_is_never_lost():
+    rows = [[0, 20, 24, -22], [40, 30, 32, -28], [80, 14, 18, -16]]
+    ridge = dict(profile=[[20, 0], [40, 5], [60, 0]], width_px=4, center_px=3)
+    look = dict(bumps=[dict(at=[12, 40], radii=[8, 8], offset_px=3, mirror=True)], ridges=[ridge])
+    here = Sculpt(Sections(rows), **look)
+    there = Sculpt(Sections([[*r, r[2], 50] for r in rows]), **look)
+    at, extent = np.array([30.0, 40, 50]), here.oblique_extent(np.array([30.0, 40, 50]), 40)
+    solved, moved = (np.array(s.solve_mid_px(at, e, 40)) for s, e in (
+        (here, extent), (there, there.oblique_extent(at, 40))))  # fmt: skip
+    assert np.allclose(solved, moved, atol=1e-3)
+    with pytest.raises(ValueError, match="one sculpt holds all relief"):
+        Sculpt(here, power=2.4)
+    with pytest.raises(ValueError, match="one sculpt holds all relief"):
+        Sculpt(Sculpt(Sections(rows), power=np.array([[0, 2.2], [80, 2.4]])))
+    assert np.array_equal(Sculpt(Sculpt(Sections(rows)), **look).surface(4.0, at), here.surface(4.0, at))

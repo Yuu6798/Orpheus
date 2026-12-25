@@ -26,6 +26,7 @@ CHANNELS = ("eyeL", "eyeR", "browL", "browR", "mouth")
 REST = "rest"
 BLINK = "blink"
 VOWELS = ("a", "i", "u", "e", "o")
+MARKS = 8  # the viewer has room for so many
 # Seconds. Brows start, eyes and mouth follow: (wait, time). `quick` is the time of the eyes in a sudden face
 PACE: dict[str, Any] = dict(
     brow=[0.0, 0.20],
@@ -91,7 +92,7 @@ class Cast:
     gaze    `gaze.Gaze` of the eyes, or None for eyes with a fixed picture
     plates  names of the parts that show it: (left eye, right eye) of the character
     shut    shapes of an eye that is closed already. A blink leaves them alone
-    marks   `Mark` pieces, in the order in which they are laid on the skin
+    marks   up to eight `Mark` pieces, in the order in which they are laid on the skin
     pace    changes to `PACE`
     """
 
@@ -99,6 +100,8 @@ class Cast:
         self.gaze, self.plates, self.marks = gaze, tuple(plates), list(marks)
         self.shut, self.pace = list(dict.fromkeys([*shut, BLINK])), dict(PACE, **(pace or {}))
         self.vowels, self.rims, self.faces = {}, {"L": {}, "R": {}}, {}
+        if len(self.marks) > MARKS or len({m.name for m in self.marks}) < len(self.marks):
+            raise ValueError(f"at most {MARKS} marks, each with its own name")
         if unknown := set(self.pace) - set(PACE):
             raise ValueError(f"unknown times {sorted(unknown)}")
         self.face(REST, "ふつう")
@@ -127,6 +130,8 @@ class Cast:
             raise ValueError(f"the face {name} is named twice")
         if vrm is not None and vrm not in PRESETS:
             raise ValueError(f"VRM knows the expressions {PRESETS}")
+        if vrm is not None and any(f["vrm"] == vrm for f in self.faces.values()):
+            raise ValueError(f"two faces fill the VRM expression {vrm}")
         strengths = dict(marks or {})
         if unknown := set(strengths) - {m.name for m in self.marks if not m.closed}:
             raise ValueError(f"unknown marks {sorted(unknown)}")
@@ -169,8 +174,12 @@ class Cast:
             used |= {f"{c}.{s}" for c, s in zip(CHANNELS, names, strict=True) if s != REST}
         return used
 
-    def record(self, mesh):
-        """The table as the viewer and the exporters read it, checked against the finished mesh. Also its tiles."""
+    def record(self, mesh, paint=None):
+        """The table as the viewer and the exporters read it, checked against the finished mesh. Also its tiles.
+
+        paint is the `Atlas` of the build. In it all plain colours share one picture, so an address on a part with a
+        plain colour is another one there.
+        """
         have = set(mesh["move_names"].tolist()) if "move_names" in mesh else set()
         if missing := sorted(self.shapes() - have):
             raise ValueError(f"no part carries the shapes {missing}")
@@ -179,12 +188,21 @@ class Cast:
         blinks = [f"eye{s}.{BLINK}" in have for s in "LR"]
         if any(blinks) and not all(blinks):
             raise ValueError("a blink needs its shape in both eyes")
-        parts, tiles, look = mesh["part_names"].tolist(), {}, None
+        parts, tiles, boxes, look = mesh["part_names"].tolist(), {}, {}, None
+        plain = {}
+        if paint is not None:
+            used = zip(parts, mesh["materials"].tolist(), strict=True)
+            plain = {part: m for part, m in used if "image" not in paint.materials[m]}
         for m in self.marks:
             if m.part not in parts:
                 raise ValueError(f"no part {m.part} for the mark {m.name}")
             tiles["mark." + m.name] = m.tile.picture
+            boxes[m.name] = list(m.tile.box)
+            if m.part in plain:
+                boxes[m.name] = paint.map(plain[m.part], np.reshape(m.tile.box, (2, 2))).ravel().tolist()
         if self.gaze:
+            if bare := [name for name in self.plates if name in plain]:
+                raise ValueError(f"the eyes {bare} need a material with a picture of its own, see Gaze.picture")
             slide = [_slide(mesh, parts, name) for name in self.plates]
             tiles.update({"gaze.white": self.gaze.white.picture, "gaze.iris": self.gaze.iris.picture})
             rims = {}
@@ -205,7 +223,7 @@ class Cast:
             pace=self.pace,
             gaze=look,
             marks=[
-                dict(name=m.name, part=m.part, box=list(m.tile.box), multiply=m.multiply, closed=m.closed)
+                dict(name=m.name, part=m.part, box=boxes[m.name], multiply=m.multiply, closed=m.closed)
                 for m in self.marks
             ],
             tiles=rects,
@@ -213,9 +231,9 @@ class Cast:
         )
         return table, sheet
 
-    def save(self, folder, mesh):
+    def save(self, folder, mesh, paint=None):
         """Write faces.json and faces.png. Returns the table."""
-        table, sheet = self.record(mesh)
+        table, sheet = self.record(mesh, paint)
         write(Path(folder) / "faces.json", table)
         if sheet is not None:
             Image.fromarray(sheet).save(Path(folder) / "faces.png")
@@ -368,10 +386,10 @@ def posed(mesh, weights):
     flat = {}
     for key, value in weights.items():
         flat.update({f"{key}.{s}": w for s, w in value.items()} if isinstance(value, dict) else {key: value})
-    names, index = mesh["move_names"].tolist(), mesh["move_index"]
+    names = mesh["move_names"].tolist() if "move_names" in mesh else []  # a face may change by its picture alone
     v = mesh["vertices"].copy()
     for name, w in flat.items():
         i = names.index(name)
-        rows = slice(index[i], index[i + 1])
+        rows = slice(mesh["move_index"][i], mesh["move_index"][i + 1])
         v[mesh["move_vertex"][rows]] += w * mesh["move_offset"][rows]
     return dict(mesh, vertices=v)

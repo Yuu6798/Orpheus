@@ -97,6 +97,8 @@ def humanoid(coords, config):
                 helpers[name] = dict(start=b, end=c, share=0.5, kind="twist")
     for name, spec in config.get("chains", {}).items():
         carrier = spec["parent"]
+        if any(carrier in other for other in chains.values()):
+            raise ValueError(f"the chain {name} hangs from {carrier}, which swings itself. Use a bone of the body")
         chain = []
         if len(spec["points"]) < 2:
             raise ValueError("swing chains need at least two points")

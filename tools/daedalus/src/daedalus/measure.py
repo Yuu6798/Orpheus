@@ -176,7 +176,8 @@ def model3d_measure(design, take, out, exe):
             else:
                 summary[view] = {
                     "overlap": report["overlap"],
-                    **report["distance"],
+                    # In sheet pixels, like `compare`
+                    **{key: value / scale for key, value in report["distance"].items()},
                     "places": report.get("places", {}),
                 }
                 for i, spot in enumerate(report["worst"]):
@@ -220,9 +221,9 @@ def review(design, take, out, model3d=None):
                 continue
             sheet = reference(design, frame)
             if sheet.getchannel("A").getextrema()[0] >= 128:
-                if frame.get("model3d"):
+                if "model3d" in frame:
                     continue
-                raise ValueError("use registered alpha masks or --model3d for opaque paper")
+                raise ValueError('opaque paper needs a mask, or "model3d": {} in its view and measure --model3d')
             with Image.open(take / f"{view}.png") as image:
                 summary[view], fix = compare(sheet, image, frame, view, out)
             rows.extend(fix)

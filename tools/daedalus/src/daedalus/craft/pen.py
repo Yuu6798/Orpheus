@@ -109,6 +109,7 @@ class OnView:
     A line drawn this way looks exactly as drawn from the front, back, left or right, whatever the surface does.
     Positions are (across, row) for front and back and (back, row) for the sides. half keeps the far end of a
     ring that starts at the back out of the side views, or lines run across the whole picture there.
+    A ring is cut where it starts. A line across that cut needs `Pen(wrap=True)`.
     """
 
     def __init__(self, texels, view="front", *, step=None, half=False):
@@ -125,6 +126,10 @@ class OnView:
         a = p[..., 0] if view in ("front", "back") else p[..., 1]
         self.at = np.stack([a[m], p[..., 2][m]], axis=1).astype(float)
         self.pixel = np.stack([column[m], row[m]], axis=1).astype(float)
+        # Where the cut of a ring lies in this view, the columns count on past it instead of running back
+        ring = np.abs(texels["p"][:, 0] - texels["p"][:, -1]).max() < 1e-3
+        self.round = w - 1 if ring and np.median(facing[:, 0]) > 0.3 else 0
+        self.pixel[self.pixel[:, 0] > self.round / 2, 0] -= self.round
         self.f = LinearNDInterpolator(self.at, self.pixel)
 
     def __call__(self, points):
@@ -135,6 +140,8 @@ class OnView:
             k = np.argsort(d)[:24]
             m = np.c_[self.at[k] - points[i], np.ones(24)]
             q[i] = np.linalg.lstsq(m, self.pixel[k], rcond=None)[0][2] if d[k[0]] < 12 else np.nan
+        if self.round and len(q) and np.nanmax(q[:, 0], initial=-np.inf) < 0:  # all on the far side of the cut
+            q[:, 0] += self.round
         return q
 
 
@@ -235,7 +242,8 @@ class Field:
         """A curve through points as weights. width is one number, or one for every point. It is a chain of n dots:
         a long thin line on a fine picture needs more of them, about four for every sheet pixel."""
         p = np.asarray(points, float)
-        lo, hi = p.min(axis=0) - 3, p.max(axis=0) + 3
+        reach = max(3, 0.5 * np.max(width) + soft)
+        lo, hi = p.min(axis=0) - reach, p.max(axis=0) + reach
         near = (self.x > lo[0]) & (self.x < hi[0]) & (self.y > lo[1]) & (self.y < hi[1])
         out = np.zeros(self.x.shape, F)
         if not near.any():

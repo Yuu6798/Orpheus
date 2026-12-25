@@ -94,6 +94,7 @@ def write_viewer(folder, design, mesh, sk, track, fps, views, drivers):
         coords=design.data["coords"],
         track=pack(track.swapaxes(-1, -2)),
         headDelta=pack(head_displacement(sk.rest[head], track[:, head])),
+        hips=sk.rest[0].tolist(),
         count=len(track),
         fps=fps,
         ink=look["ink"],

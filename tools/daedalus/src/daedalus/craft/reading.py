@@ -212,6 +212,9 @@ def silhouette_diff(
     b = np.asarray(render.convert("RGBA"))
     if a.shape != b.shape:
         raise ValueError(f"silhouette_diff requires matching image sizes, got {a.shape[:2]} vs {b.shape[:2]}")
+    for name, picture in (("truth", a), ("render", b)):
+        if (picture[..., 3] >= threshold).all():
+            raise ValueError(f"silhouette_diff reads outlines from transparency, and the {name} has none")
     if box is not None:
         x0, y0, x1, y1 = (int(v) for v in box)
         if not (0 <= x0 < x1 <= a.shape[1] and 0 <= y0 < y1 <= a.shape[0]):
@@ -281,7 +284,7 @@ def _foreground_mask(image: Image.Image, threshold: int = 128, bg_tol: float = 1
     """Boolean foreground mask from an RGBA transparency channel or corner-sampled background colour."""
     rgba = np.asarray(image.convert("RGBA"))
     alpha = rgba[..., 3]
-    if (alpha < 245).mean() > 0.05:
+    if (alpha < 245).mean() > 0.05 or (alpha < threshold).any():  # also a layer that fills its crop
         return alpha >= threshold
     rgb = rgba[..., :3].astype(float)
     n = min(16, rgb.shape[1])

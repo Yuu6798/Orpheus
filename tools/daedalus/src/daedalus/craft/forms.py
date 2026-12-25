@@ -169,6 +169,13 @@ class Sleeve:
         d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(0.5 * (r[:, :2] + r[:, 2:4]), axis=0), axis=1))]
         self.at, self.length, self.tilt, self.slack = PchipInterpolator(d, r), float(d[-1]), tilt, slack
 
+    def _down(self, across, d):
+        """The sheet direction that is square to `across` and runs down the arm, hanging or raised."""
+        a, b = (self.at(np.clip(d + e * self.length, 0, self.length)) for e in (-0.005, 0.005))
+        way = (b - a)[..., 0:2] + (b - a)[..., 2:4]
+        down = np.stack([-across[..., 1], across[..., 0]], axis=-1)
+        return down * np.where((down * way).sum(-1, keepdims=True) < 0, -1.0, 1.0)
+
     def __call__(self, angle, d, side=1, lift=0.0):
         """side=-1 mirrors the sleeve; reverse its columns as well."""
         angle, d, lift = np.broadcast_arrays(*(np.asarray(q, float) for q in (angle, d, lift)))
@@ -179,8 +186,7 @@ class Sleeve:
         xy = c + h * np.cos(a)[..., None]
         t = q[..., 4] + (q[..., 5] + lift) * np.sin(a)
         size = np.linalg.norm(h, axis=-1, keepdims=True)
-        down = np.stack([-h[..., 1], h[..., 0]], axis=-1) / size
-        down = down * np.sign(down[..., 1:2])
+        down = self._down(h, d) / size
         k = self.tilt[0] * np.sin(a) * smoothstep(self.tilt[1] * self.length, self.length, d)
         w = self.slack(a, d) if self.slack else np.zeros(d.shape)
         xy = xy + down * k[..., None] + (h / size) * (w * np.cos(a))[..., None]
@@ -199,7 +205,7 @@ class Sleeve:
         c, h = 0.5 * (q[0:2] + q[2:4]), 0.5 * (q[0:2] - q[2:4])
         hl = np.linalg.norm(h)
         u = h / hl
-        down = np.array([-u[1], u[0]]) * np.sign(u[0])
+        down = self._down(u, self.length)
         edge = np.abs(np.sin(waves * a / 2 + 0.3)) ** 0.75
         far = -inside + k * (length + inside - cut + scallop * edge)
         r = np.interp(k, *np.array(wide, float).T) + flutter * k**2 * np.sin(5 * a + 0.6)

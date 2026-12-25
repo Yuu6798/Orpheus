@@ -32,6 +32,21 @@ def project(p, a, b, r):
     return [q[k] + v[k] * (r / length) for k in range(3)]
 
 
+def settle(points, lengths, capsules):
+    """A chain pulled back to its lengths and out of the capsules, from the root on."""
+    chain = [points[0]]
+    for p, length in zip(points[1:], lengths, strict=True):
+        base = chain[-1]
+        for _ in range(5):
+            d = sub(p, base)
+            scale = length / max(math.sqrt(dot(d, d)), 1e-12)
+            p = [base[k] + d[k] * scale for k in range(3)]
+            for a, b, r in capsules:
+                p = project(p, a, b, r)
+        chain.append(p)
+    return chain
+
+
 def simulate(driver):
     """Advance a 120 Hz Verlet state; sample and interpolate targets using an integer frame clock."""
     targets, obstacles = driver["targets"], driver["capsules"]
@@ -55,25 +70,19 @@ def simulate(driver):
                 (lerp(a[0], b[0], t), lerp(a[1], b[1], t), a[2])
                 for a, b in zip(obstacles[i], obstacles[i + 1], strict=True)
             ]
-            updated = [goal[0]]
-            for j, length in enumerate(lengths, 1):
-                point = now[j]
-                p = [
-                    point[k]
-                    + (point[k] - previous[j][k]) * drag
-                    + ((goal[j][k] - point[k]) * stiffness + acceleration[k]) / (HZ * HZ)
+            free = [
+                [
+                    p[k] + (p[k] - last[k]) * drag + ((aim[k] - p[k]) * stiffness + acceleration[k]) / (HZ * HZ)
                     for k in range(3)
                 ]
-                base = updated[j - 1]
-                for _ in range(5):
-                    d = sub(p, base)
-                    scale = length / max(math.sqrt(dot(d, d)), 1e-12)
-                    p = [base[k] + d[k] * scale for k in range(3)]
-                    for a, b, r in clips:
-                        p = project(p, a, b, r)
-                updated.append(p)
-            previous, now = now, updated
-        result.append(now)
+                for p, last, aim in zip(now, previous, goal, strict=True)
+            ]
+            previous, now = now, settle([goal[0], *free[1:]], lengths, clips)
+        shown = now
+        if tick * numerator < frame * step:  # a frame between two ticks: the root is at its bone all the same
+            late = sub(targets[frame][0], now[0])
+            shown = settle([[p[k] + late[k] for k in range(3)] for p in now], lengths, obstacles[frame])
+        result.append(shown)
     return result
 
 
@@ -105,8 +114,11 @@ def apply(sk, base, fps, coords, config):
     drivers = []
     points = []
     obstacles = [[] for _ in base]
+    swinging = {bone for chain in sk.chains.values() for bone in chain}
     for item in config.get("capsules", []):
         i = sk.index(item["bone"])
+        if item["bone"] in swinging:
+            raise ValueError(f"a capsule needs a bone of the body, and {item['bone']} swings itself")
         a, b = [driven(sk, base, i, coords.points(item[key])) for key in ("a", "b")]
         radius = item["radius"] * coords.px_to_m
         if radius <= 0:

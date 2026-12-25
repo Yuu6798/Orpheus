@@ -35,6 +35,9 @@ def test_two_language_capsule_collision_and_clock(fps):
     axial = np.clip(offset @ d / (d @ d), 0, 1)
     gap = np.linalg.norm(offset - axial[:, None] * d, axis=1) - r
     assert gap.min() >= -1e-10 and gap.min() < 1e-9
+    # The root stays at its bone, also in a frame between two ticks, and the links keep their length up to the capsule
+    assert np.allclose(expected[:, 0], points[:, 0], atol=1e-12)
+    assert abs(np.linalg.norm(expected[:, 1] - expected[:, 0], axis=1) - 0.12).max() < 1e-6
     code = (ROOT / "swing.js").read_text(
         "utf-8"
     ) + "\nprocess.stdout.write(JSON.stringify(simulate(JSON.parse(require('fs').readFileSync(0,'utf8')))))"

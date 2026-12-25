@@ -709,7 +709,9 @@ async function init(){
       for(let i=0;i<3;i++)center[i]+=headDelta[3*pose+i];
     }
     const span=size.map(v=>v*unit/(scale*zoom));
-    const anchor=[matrices[12],matrices[13],matrices[14]+height*.5];
+    const hips=data.hips; // the shadows are drawn around the body, which goes where the hips go
+    const anchor=[0,1,2].map(i=>matrices[i]*hips[0]+matrices[4+i]*hips[1]+matrices[8+i]*hips[2]+matrices[12+i]
+        -hips[i]+(i===2?height*.5:0));
     const lightMaps=lights.flatMap(v=>lightMap(v,anchor,height*.72));
     gl.bindVertexArray(scene);
     gl.disable(gl.CULL_FACE);gl.disable(gl.BLEND);

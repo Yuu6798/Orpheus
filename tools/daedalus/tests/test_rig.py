@@ -4,9 +4,10 @@ import numpy as np
 import pytest
 
 from daedalus.coords import Coords
-from daedalus.geometry.mesh import unit
+from daedalus.geometry.mesh import PartMesh, unit
 from daedalus.physics.pose import check_pose
-from daedalus.rig.bind import layer_report
+from daedalus.physics.swing import apply
+from daedalus.rig.bind import bind, layer_report
 from daedalus.rig.jacobian import bake, deform
 from daedalus.rig.laplace import Field, harmonic, height_weights, solve
 from daedalus.rig.skeleton import humanoid
@@ -160,3 +161,37 @@ def test_skeleton_helpers_and_rest():
     assert np.allclose(matrices[:, sk.index("Foot.L")], np.eye(4))
     assert np.allclose(matrices[:, sk.index("lock.01")], matrices[:, sk.index("Head")])
     assert not np.allclose(matrices[:, sk.index("Forearm.L.f50")], matrices[:, sk.index("Forearm.L")])
+
+
+def test_what_is_made_with_a_part_follows_its_binding():
+    c = Coords(0.0045, 346)
+    sk, corners = humanoid(c, {}), np.array([[0, 0], [1, 0], [0, 1]])
+    points = np.c_[corners, [0, 0, 0]] * 1.0
+    names = [("hair", None), ("hair.000", "hair"), ("coat.L.rim", "coat.L"), ("belt.upper", "belt"), ("shoe", None)]
+
+    def bones(bindings, **more):
+        faces = np.arange(15).reshape(5, 3)
+        parts = [PartMesh(name, points, faces[:1], corners, owner=owner, **more) for name, owner in names]
+        mesh = dict(vertices=np.tile(points, (5, 1)), normals=np.tile([0.0, 0, 1], (15, 1)), faces=faces)
+        mesh["seam"] = faces.ravel()
+        bind(mesh, parts, c, sk, dict(bindings=bindings, default="Chest"))
+        return [sk.names[i] for i in mesh["joints"][::3, 0]]
+
+    rules = {"hair": "Head", "coat.*": "Spine", "belt": "Hips"}
+    assert bones(rules) == ["Head", "Head", "Spine", "Hips", "Chest"]
+    rules.update({"hair.000": "Neck", "belt.upper": "Foot.L"})
+    assert bones(rules) == ["Head", "Neck", "Spine", "Foot.L", "Chest"]
+    assert bones({"*": "Hips"}, shares={"Neck": np.ones(3)}) == ["Neck"] * 5
+
+
+def test_nothing_that_swings_carries_a_chain_or_a_capsule():
+    c = Coords(0.0045, 346)
+    braid = dict(parent="Head", points=[[0, -20, 60], [0, -26, 100], [0, -28, 140]])
+    tassel = dict(parent="braid.02", points=[[0, -28, 142], [0, -28, 155]])
+    with pytest.raises(ValueError, match="swings itself"):
+        humanoid(c, dict(chains=dict(braid=braid, tassel=tassel)))
+    ball = dict(bone="braid.02", a=[0, -28, 138], b=[0, -28, 142], radius=5)
+    config = dict(chains=dict(braid=braid), capsules=[ball])
+    sk = humanoid(c, config)
+    with pytest.raises(ValueError, match="swings itself"):
+        apply(sk, check_pose(sk), (30, 1), c, config)

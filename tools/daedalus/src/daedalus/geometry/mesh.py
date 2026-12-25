@@ -80,6 +80,7 @@ class PartMesh:
     material: str = ""
     shares: dict | None = None  # {bone: share of every vertex}, instead of an entry in rig.bindings
     moves: dict | None = None  # {"channel.shape": metres that every vertex moves in an expression}
+    owner: str | None = None  # the part that a rim or a lock was made with. It follows the binding of that part
 
     def __post_init__(self):
         if not isinstance(self.part_id, str) or not self.part_id or any(c.isspace() for c in self.part_id):
@@ -110,8 +111,12 @@ class PartMesh:
         return normals(self.vertices, self.faces, self.seam)
 
 
-def from_kit(path: Path, part_id, source, cache=None):
-    """Read one part of an NPZ with vertices, uv, faces and part_<name> face numbers. Its texture is not read."""
+def from_kit(path: Path, part_id, source, cache=None, *, keep_uv=False):
+    """Read one part of an NPZ with vertices, uv, faces and part_<name> face numbers. Its texture is not read.
+
+    The addresses of the part are stretched to 0..1. keep_uv leaves them as they are, for a picture that all parts of
+    the file share.
+    """
     if cache is None:
         cache = {}
     if path not in cache:
@@ -123,7 +128,8 @@ def from_kit(path: Path, part_id, source, cache=None):
     faces = model["faces"][model["part_" + source]]
     keep, index = np.unique(faces.ravel(), return_inverse=True)
     uv = model["uv"][keep]
-    uv = (uv - uv.min(0)) / np.maximum(np.ptp(uv, axis=0), 1e-12)
+    if not keep_uv:
+        uv = (uv - uv.min(0)) / np.maximum(np.ptp(uv, axis=0), 1e-12)
     return PartMesh(
         part_id,
         model["vertices"][keep],

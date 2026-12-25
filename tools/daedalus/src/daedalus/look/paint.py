@@ -122,16 +122,20 @@ def _texture(style, images, resolve, name):
     return row
 
 
-def _picture(key, pictures):
-    """A picture that the recipe painted: (height, width, 3) RGB from 0 to 255, first row at v=1."""
-    if key not in pictures:
-        raise ValueError(f"the recipe painted no picture {key!r}")
-    pixels = np.asarray(pictures[key])
+def painted(pixels):
+    """A copy in bytes of a picture that the recipe painted: (height, width, 3) RGB from 0 to 255, first row at v=1."""
+    pixels = np.asarray(pixels)
     if pixels.ndim != 3 or pixels.shape[2] != 3 or not np.isfinite(pixels).all():
         raise ValueError("pictures need finite (height, width, 3) RGB values")
     if not 1 <= min(pixels.shape[:2]) or max(pixels.shape[:2]) > 16384 or pixels[..., 0].size > 8192**2:
         raise ValueError("expected a picture of at most 64 Mi pixels")
-    return np.clip(np.rint(pixels), 0, 255).astype(np.uint8)
+    return (pixels if pixels.dtype == np.uint8 else np.clip(np.rint(pixels), 0, 255)).astype(np.uint8)
+
+
+def _picture(key, pictures):
+    if key not in pictures:
+        raise ValueError(f"the recipe painted no picture {key!r}")
+    return painted(pictures[key])
 
 
 def atlas(styles, *, size=128, margin=4, max_colors=96, resolve=None, pictures=None):

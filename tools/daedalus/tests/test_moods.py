@@ -16,12 +16,13 @@ from daedalus.build import build
 from daedalus.contract import read, write
 from daedalus.coords import Coords
 from daedalus.craft import stills
-from daedalus.craft.gaze import LOOK, Tile
+from daedalus.craft.gaze import LOOK, Gaze, Tile
 from daedalus.craft.moods import CHANNELS, PRESETS, Cast, Mark, Player, blink, moves, posed
 from daedalus.craft.patch import over
 from daedalus.craft.pieces import Frame, Piece, quad_uv, quads
 from daedalus.exporters.glb import BASIS, inspect
 from daedalus.geometry.mesh import PartMesh, check_moves, gather
+from daedalus.look.paint import Atlas
 from daedalus.verify import verify
 from daedalus.viewer.builder import ROOT
 
@@ -151,6 +152,8 @@ def test_a_table_says_what_is_wrong_with_it():
         Cast().face("a").face("a")
     with pytest.raises(ValueError, match="VRM"):
         Cast().face("a", vrm="cheerful")
+    with pytest.raises(ValueError, match="two faces fill the VRM expression"):
+        Cast().face("a", vrm="happy").face("b", vrm="happy")
     with pytest.raises(ValueError, match="vowels"):
         Cast().speak(x="a")
     with pytest.raises(ValueError, match="unknown times"):
@@ -160,6 +163,9 @@ def test_a_table_says_what_is_wrong_with_it():
         Cast(marks=[mark]).face("a", marks=dict(blus=1))
     with pytest.raises(ValueError, match="no part cheek"):
         record(Cast(marks=[mark]))
+    for marks in ([mark, mark], [Mark(str(i), "head", mark.tile) for i in range(9)]):
+        with pytest.raises(ValueError, match="at most 8 marks, each with its own name"):
+            Cast(marks=marks)
     table, sheet = record(Cast())
     assert table["order"] == ["rest"] and sheet is None and not table["blink"] and table["accepted"] is False
 
@@ -335,3 +341,54 @@ def test_still_pictures_show_every_face(doll, tmp_path):
     assert Image.open(out).size == (2 * 80, 2 * (60 + 18))
     with pytest.raises(ValueError, match="no face"):
         stills.reached(take.table, "jyo")
+
+
+@pytest.mark.parametrize("skin", [dict(picture="skin"), dict(color="#dcdcdc")])
+def test_a_face_may_change_by_its_picture_alone(tmp_path, skin):
+    (tmp_path / "ball.py").write_text(
+        """
+import numpy as np
+from daedalus.craft.gaze import Tile
+from daedalus.craft.moods import Cast, Mark
+from daedalus.craft.pieces import Frame, Piece, quad_uv, quads
+
+def assemble(ctx):
+    a, b = np.linspace(0, np.pi, 24)[:, None], np.linspace(-np.pi, np.pi, 41)[None, :-1]
+    grid = 30 * np.stack([np.sin(a) * np.sin(b), -np.sin(a) * np.cos(b), 1.7 - np.cos(a) + 0 * b], axis=-1)
+    if "picture" in ctx.spec["materials"]["skin"]:
+        ctx.picture("skin", np.full((96, 160, 3), 220.0))
+    red = Mark("blush", "head", Tile(np.full((8, 8, 3), 90.0), (0.45, 0.6, 0.55, 0.4)))
+    ctx.expressions(Cast(marks=[red]).face("shy", marks=dict(blush=1.0)))
+    ball = Piece(grid.reshape(-1, 3), quads(24, 40, ring=True), quad_uv(24, 40, ring=True))
+    yield Frame(ctx.coords).part(ball, "head", "skin")
+    yield Frame(ctx.coords).part(Piece(0.1 * ball.points + (0, 60, 40), ball.faces, ball.uv), "bun", "bun")
+""",
+        "utf-8",
+    )
+    spec = dict(read(EXAMPLES / "face_spec.json"), recipe="ball.py", sections={}, vrm=META)
+    spec["materials"] = dict(skin=dict(group="face", unlit=True, **skin), bun=dict(group="hair", color="#334455"))
+    spec["rig"] = dict(bindings={"*": "Head"})
+    write(tmp_path / "spec.json", spec)
+    build(tmp_path / "spec.json", tmp_path / "take")
+    assert verify(tmp_path / "take")["technical_pass"]
+    take = stills.Stills(tmp_path / "take")
+    assert "move_names" not in take.mesh and take.names() == ["rest", "shy"]
+    assert np.array_equal(posed(take.mesh, dict(mouth={}))["vertices"], take.mesh["vertices"])
+    with pytest.raises(ValueError):
+        posed(take.mesh, {"mouth.a": 1.0})
+    rest, shy = (np.asarray(take.draw(stills.reached(take.table, n)).convert("RGB"), int) for n in take.names())
+    # A tenth of the way around and a fifth of the way down, in the middle of the front, and nowhere else
+    rows, columns = np.nonzero(np.abs(rest - shy).max(axis=2) > 50)
+    ends = columns.min(), columns.max(), rows.min(), rows.max()
+    assert np.allclose(ends, (214, 305, 222, 315), atol=6) and len(rows) > 0.95 * 91 * 93
+    # A mark is never stronger than its picture, in the viewer and here
+    assert np.array_equal(shy, take.draw(stills.reached(take.table, "shy", 1.5)).convert("RGB"))
+
+
+def test_the_eyes_need_a_picture_of_their_own():
+    tile = Tile(np.full((4, 4, 3), 200.0), (0, 0, 9, 9))
+    gaze = Gaze((0, 0, 9, 9), tile, tile, centre=(4, 4), radii=(2, 2), pupil=(0, 0, 1, 1), shade=[], ends=(0, 9))
+    paint = Atlas(np.zeros((8, 8, 3)), dict(eye=dict(rect=[0, 0, 8, 8])))
+    mesh = dict(part_names=np.array(["eye.L", "eye.R"]), materials=np.array(["eye", "eye"]))
+    with pytest.raises(ValueError, match="a picture of its own"):
+        Cast(gaze=gaze).record(mesh, paint)

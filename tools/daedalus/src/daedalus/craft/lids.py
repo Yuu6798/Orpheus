@@ -45,6 +45,16 @@ def border(points, *, rings=13):
     return sorted((np.c_[np.maximum.accumulate(a[k]), y[k]] for k in ways), key=lambda t: t[:, 1].mean())
 
 
+def ordered(line):
+    """The points of a line from the nose outwards, also for one that was read into an array."""
+    return sorted(map(tuple, line))
+
+
+def _thinning(n, widths):
+    # The widths of a single lash at its root, middle and tip, for n points
+    return np.interp(np.linspace(0, 1, n), [0, 0.5, 1], widths)
+
+
 class Lids:
     """The parts of one `eyes.Eye` with its lines moved. crease and lower are its other standing lines.
 
@@ -61,7 +71,7 @@ class Lids:
 
     def __init__(self, eye, *, crease, lower):
         self.eye, self.k, self.side = eye, eye.k, eye.side
-        self._crease, self._lower = table(sorted(crease)), table(sorted(lower))
+        self._crease, self._lower = table(ordered(crease)), table(ordered(lower))
         self.span = min(a for a, _ in lower), max(a for a, _ in lower)
 
     # ---- Lines
@@ -69,12 +79,13 @@ class Lids:
         """Lash lines read off a drawing, finished so that the band ends in a point at both corners.
 
         tip is the row of the outer point. inner gives the height of the band at a few distances from the inner
-        corner. Points of `over` nearer than `clear` to that corner are left out.
+        corner. Points of `over` nearer than `clear` to that corner are left out, and so is what reaches the outer one.
         """
         u, a, b = self.k, self.eye.first, self.eye.last
-        low = [(max(p, a), y) for p, y in under] + [(b, tip + thin * u)]
+        low = [(a, y) for p, y in under if p <= a][-1:] + [(p, y) for p, y in under if a < p < b]
+        low = low + [(b, tip + thin * u)]
         start = [(a + d * u, float(steps(low, a + d * u)) - h * u) for d, h in inner]
-        return dict(under=low, over=start + [q for q in over if q[0] > a + clear * u] + [(b, tip)])
+        return dict(under=low, over=start + [q for q in over if a + clear * u < q[0] < b] + [(b, tip)])
 
     def closed(self, under=None, *, thin=0.60, least=0.7, most=4.2, spikes=1.0, n=48):
         """The lines of a closed eye: a blink down to the line `Eye.shut`, or the arc of a broad smile.
@@ -85,7 +96,9 @@ class Lids:
         eyes have none.
         """
         eye, u, a = self.eye, self.k, np.linspace(self.eye.first, self.eye.last, n)
-        line = table(sorted(eye.shut)) if under is None else table(under)
+        if under is None and eye.shut is None:
+            raise ValueError("a closed eye needs its line: Eye(shut=...), or under")
+        line = table(ordered(eye.shut)) if under is None else table(under)
         end = line(a) + (1.1 * u if under is None else 0.0)
         high = np.clip(thin * (steps(eye.under, a) - steps(eye.over, a)), least * u, most * u)
         low = np.linspace(*self.span, n)
@@ -137,7 +150,8 @@ class Lids:
         e, high = eye.arch(away), np.maximum(end - top, 0.8 * u)
         v = (row - top) / high
         q = np.clip(v, 0, 1)
-        whole = np.maximum(steps(eye.shut, away) - steps(eye.over, away) - 0.4 * u, 1.0 * u)
+        rest = self._lower(away) if eye.shut is None else steps(eye.shut, away)
+        whole = np.maximum(rest - steps(eye.over, away) - 0.4 * u, 1.0 * u)
         t = (1 - q) * (eye.depth(x, top) - 0.2 * u * e) + q * (eye.depth(x, end) - 1.2 * u * e)
         t = t - 1.5 * u * np.clip(high / whole, 0, 1) * e * np.sin(np.pi * q)
         t = np.where(v > 1, skin - 1.2 * u * e * np.exp(-np.maximum(row - end, 0) / (3.0 * u)), t)
@@ -307,7 +321,7 @@ class Lids:
         def depth(x, y):
             return self.front(lines, np.abs(x), y) - self._clear(lines, np.abs(x))
 
-        thick = [width * wide, 0.62 * width * wide, 0.04]
+        thick = _thinning(len(q), [width * wide, 0.62 * width * wide, 0.04])
         return ribbon(depth, self.side, q, thick, rise=np.linspace(*rise, n) * u, base=base * u, n=n)
 
     def hair(self, lines, points, width, *, rise=0.4, base=0.35, n=14):
@@ -316,7 +330,7 @@ class Lids:
         if k < 1:
             (x, y), s = q[0], max(k, 0.05)
             q = [(x + (a - x) * s, y + (b - y) * s) for a, b in q]
-        thick = [width * k, 0.7 * width * k, 0.04]
+        thick = _thinning(len(q), [width * k, 0.7 * width * k, 0.04])
         return ribbon(self._low(lines), self.side, q, thick, rise=rise * self.k, base=base * self.k, n=n)
 
 
@@ -337,8 +351,10 @@ def brow(depth, side, middle, half, *, lift=0.45, rise=0.35, columns=7):
 
 def carry(standing, line=None, *, wide=1.0, n=80, sub=60):
     """A standing brow, (away, row, half width), laid along another line. Returns what `brow` needs."""
-    t = np.asarray(standing, float)
-    if line is not None:
+    t = np.array(standing, float)
+    if line is None:
+        t[:, 2] *= wide
+    else:
         s = np.linspace(0, 1, sub)
         at = along(t[:, :2], s)[:, 0]
         t = np.c_[along(line, s), np.interp(at, t[:, 0], t[:, 2]) * wide]
@@ -368,10 +384,10 @@ class Lines:
     """
 
     def __init__(self, *, under, over, crease, white, tip, ends, corner, crease_in, lower_in, scale=1.0):
-        self._under, self._over = sorted(under), sorted(over)
+        self._under, self._over = ordered(under), ordered(over)
         if not (ends[0] < self._under[0][0] and tip[0] + 5 * scale < ends[1]):
             raise ValueError("ends lie beyond both corners of the eye, 5 pixels or more outside its tip")
-        self._crease, self._white = table(sorted(crease)), table(sorted(white))
+        self._crease, self._white = table(ordered(crease)), table(ordered(white))
         self.tip, self.ends, self.corner, self.k = tip, ends, corner, scale
         self.crease_in, self.lower_in = crease_in, lower_in
 
