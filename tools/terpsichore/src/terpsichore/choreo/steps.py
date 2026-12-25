@@ -17,6 +17,7 @@ import numpy as np
 SIGN = {"R": -1, "L": 1}
 OTHER = {"R": "L", "L": "R"}
 BALL = np.array([0.0, -0.124])  # contact centre of the sole, seen from the ankle
+HEEL = 0.055  # metres from the ankle back to the point on which a foot with its toes up stands and turns
 
 
 def whole(count, most):
@@ -39,11 +40,16 @@ class Floor:
         self.pos = {s: np.array([SIGN[s] * stance / 2, 0.0]) for s in SIGN}
         self.yaw = {s: SIGN[s] * turn_out for s in SIGN}
         self.initial = {s: dict(xy=self.pos[s].tolist(), yaw=self.yaw[s]) for s in SIGN}
-        self.swings, self.slides, self.loads = [], [], []
+        self.swings, self.slides, self.loads, self.flats = [], [], [], []
+        self.level = []  # beats between which the pelvis glides without a bob
 
     def natural(self, side):
         """Direction of a foot that simply follows the body."""
         return self.facing + SIGN[side] * self.turn_out
+
+    def shorter(self, side, yaw):
+        """The direction ``yaw`` on the floor for a foot, written so that it gets there the shorter way round."""
+        return yaw + 360 * round((self.natural(side) - yaw) / 360)
 
     def swing(self, name, side, start, land, xy, *, yaw=None, kind="step", lift=0.12, **shape):
         yaw = self.natural(side) if yaw is None else yaw
@@ -55,18 +61,41 @@ class Floor:
         ))  # fmt: skip
         self.pos[side], self.yaw[side] = np.array(xy, float), yaw
 
-    def slide(self, name, side, start, end, move=(0, 0), *, yaw=None, heel=0.0, hold=0.0, skew=0.0):
+    def slide(
+        self, name, side, start, end, move=(0, 0), *, yaw=None, heel=0.0, hold=0.0, skew=0.0, around=None, until=None,
+        shift=None,
+    ):  # fmt: skip
         """The planted foot travels by ``move`` or turns about its ball to ``yaw``.
 
-        ``heel`` lifts the heel on the way, ``hold`` leaves it up until that foot leaves the floor.
+        ``heel`` lifts the heel on the way, ``hold`` leaves it up until that foot leaves the floor, or until the beat
+        ``until``. Negative: the toes come up, and the foot stands on its heel. ``around``: another point to turn
+        about, metres from the ankle to the back (``HEEL``). ``shift``: beats before and after in which the weight goes
+        to that part of the sole and back; a foot that stands alone needs them.
         """
-        ball = self.pos[side] + rotated(BALL, self.yaw[side]) + np.array(move, float)
+        point = BALL if around is None else np.array([0.0, around])
+        place = self.pos[side] + rotated(point, self.yaw[side]) + np.array(move, float)
         yaw = self.yaw[side] if yaw is None else yaw
+        more = {k: round(float(v), 6) for k, v in dict(around=around, until=until, shift=shift).items() if v is not None}
         self.slides.append(dict(
             name=name, side=side, start=round(start, 6), end=round(end, 6),
-            move=[round(float(v), 6) for v in move], yaw=round(yaw, 4), heel=heel, hold=hold, skew=skew,
+            move=[round(float(v), 6) for v in move], yaw=round(yaw, 4), heel=heel, hold=hold, skew=skew, **more,
         ))  # fmt: skip
-        self.pos[side], self.yaw[side] = ball - rotated(BALL, yaw), yaw
+        self.pos[side], self.yaw[side] = place - rotated(point, yaw), yaw
+
+    def flat(self, side, start, end):
+        """A foot without weight keeps its whole sole on the floor (it would come up on its ball by itself).
+
+        A heel that an earlier step has left up comes down at ``start``.
+        """
+        own = [r for r in self.swings if r["side"] == side]
+        since = max((r["start"] for r in own), default=-np.inf)
+        up = [(r, "until") for r in own if r["start"] == since and r.get("stay", 0) > 0]
+        up += [(r, "until") for r in self.slides if r["side"] == side and r["start"] > since and r["hold"] > 0]
+        up += [(r, "pivot_until") for r in self.swings if r["side"] != side and r["kind"] == "pivot" and r["start"] > since]
+        for row, key in up:
+            if row.get(key) is None:
+                row[key] = round(start, 6)
+        self.flats.append([side, round(start, 6), round(end, 6)])
 
     def place(self, forward, left):
         """An offset in the dancer's own directions, as a floor vector."""
@@ -79,18 +108,25 @@ TOUCH = dict(heel_out=12, heel_in=14, pitch=13, knee_out=9, lift_power=1.12, air
 
 def step(
     floor, beat, foot, *, x=None, y=0.0, out=None, start=-0.70, land=-0.02, lift=0.13, strike=0.2, arc=(0.0, -0.02),
-    yaw=None, heel_in=8, heel_out=12, pitch=10, knee_out=9,
+    yaw=None, heel_in=8, heel_out=12, pitch=10, knee_out=9, ball=0.0, until=None,
 ):  # fmt: skip
-    """One step that takes the weight. ``x`` is a place on the floor, ``out`` a distance from the other foot."""
+    """One step that takes the weight. ``x`` is a place on the floor, ``out`` a distance from the other foot.
+
+    ``ball``: it lands on its ball, and the heel stays up so many degrees until the foot leaves, or until ``until``.
+    """
     if (x is None) == (out is None):
         raise ValueError("give either x or out")
     if out is not None:
         x = floor.pos[OTHER[foot]][0] + SIGN[foot] * out
-    if yaw is not None:  # a direction on the floor, the shorter way round
-        yaw += 360 * round((floor.natural(foot) - yaw) / 360)
+    if yaw is not None:
+        yaw = floor.shorter(foot, yaw)
+    more = {"stay": ball} if ball else {}
+    if until is not None:
+        more["until"] = until
     floor.swing(
         f"step {beat:g} {foot}", foot, beat + start, beat + land, [x, y], lift=lift, arc=list(arc), strike=strike,
-        yaw=yaw, **{**STEP, "heel_in": heel_in, "heel_out": heel_out, "pitch": pitch, "knee_out": knee_out},
+        yaw=yaw, **{**STEP, "heel_in": 0 if ball else heel_in, "heel_out": heel_out, "pitch": pitch, "knee_out": knee_out},
+        **more,
     )  # fmt: skip
 
 
@@ -104,13 +140,15 @@ def touch(floor, beat, foot, *, gap=0.17, start=-0.68, land=-0.02, lift=0.10, y=
 
 def kick(
     floor, beat, foot, *, x, start=-0.55, land=0.95, y=0.0, height=0.264, reach=0.52, inset=0.116, skew=0.09, air=0.10,
-    pitch=6, knee_out=4,
+    pitch=6, knee_out=4, yaw=None,
 ):  # fmt: skip
     """A kick to the front that lands at ``x``. The beat is the top of the kick."""
+    if yaw is not None:
+        yaw = floor.shorter(foot, yaw)
     floor.swing(
         f"kick {beat:g} {foot}", foot, beat + start, beat + land, [x, y], kind="kick", lift=height,
         arc=[-SIGN[foot] * inset, -reach], heel_in=8, heel_out=9, pitch=pitch, knee_out=knee_out, skew=skew, air=air,
-        lift_power=1.08,
+        lift_power=1.08, yaw=yaw,
     )  # fmt: skip
 
 
@@ -184,11 +222,15 @@ def grapevine(
 def running_man(
     floor, beat, foot, *, count=4, front=0.19, back=0.20, width=0.18, face=0.0, start=-0.72, land=-0.02, lift=0.40,
     reach=0.10, pitch=20, slide_lead=0.12, slide_tail=0.22, back_heel=9.0, mid=(0.38, 0.80), strike=0.25, centre=None,
-    heel_out=22, first_lift=None, first_start=None,
+    heel_out=22, first_lift=None, first_start=None, joined=False,
 ):  # fmt: skip
-    """Knee up over a foot that slides in under the body. The next step lands in front while the planted foot slides back."""
+    """Knee up over a foot that slides in under the body. The next step lands in front while the planted foot slides back.
+
+    ``joined``: it goes on from another series, so the foot in front comes in first, also into a new direction ``face``
+    (on the floor; the body gets there the shorter way round).
+    """
     centre = np.array(centre if centre is not None else (floor.pos["R"] + floor.pos["L"]) / 2, float)
-    floor.facing = face
+    floor.facing = face = face + 360 * round((floor.facing - face) / 360)
     ahead, left = rotated((0, -1), face), rotated((1, 0), face)
 
     def at(side, distance):
@@ -196,7 +238,7 @@ def running_man(
 
     for k in range(whole(count, 64)):
         t, standing = beat + k, OTHER[foot]
-        if k:
+        if k or joined:
             floor.slide(
                 f"running_man {t:g} in {standing}", standing, t - 1 + mid[0], t - 1 + mid[1],
                 at(standing, 0) - floor.pos[standing], yaw=floor.natural(standing),
@@ -301,10 +343,272 @@ def heel_up(floor, beat, foot, *, time=0.7, deg=24.0):
     floor.slide(f"heel_up {beat:g} {foot}", foot, beat, beat + time, hold=deg)
 
 
-def swivel(floor, beat, foot, *, yaw, time=0.45, heel=7.0):
-    """A planted foot turns on its ball to ``yaw`` (a direction on the floor, the shorter way round)."""
+def swivel(floor, beat, foot, *, yaw, time=0.45, heel=7.0, toes=0.0):
+    """A planted foot turns on its ball to ``yaw`` (a direction on the floor, the shorter way round).
+
+    With ``toes`` it turns on its heel, and they come up so many degrees.
+    """
     yaw += 360 * round((floor.yaw[foot] - yaw) / 360)
-    floor.slide(f"swivel {beat:g} {foot}", foot, beat, beat + time, yaw=yaw, heel=heel)
+    on_heel = dict(heel=-toes, around=HEEL) if toes else dict(heel=heel)
+    floor.slide(f"swivel {beat:g} {foot}", foot, beat, beat + time, yaw=yaw, **on_heel)
+
+
+def turn_step(
+    floor, beat, foot, *, by, out=0.18, ahead=0.0, start=-0.70, land=-0.02, lift=0.13, strike=0.2, arc=(0.0, 0.0), yaw=None,
+    heel=16.0, ball=0.0, pitch=10, knee_out=9,
+):  # fmt: skip
+    """One step with which the dancer turns by ``by`` degrees (+ left): the foot on the floor turns on its ball.
+
+    The place is measured from that foot, in the new direction: ``out`` to the side of ``foot`` (negative: it crosses)
+    and ``ahead`` to the front. ``yaw``: turned out more or less than the body.
+    """
+    standing, sign = OTHER[foot], SIGN[foot]
+    at = floor.pos[standing] + rotated(BALL, floor.yaw[standing])
+    floor.facing += by
+    turned = floor.natural(standing)
+    floor.pos[standing], floor.yaw[standing] = at - rotated(BALL, turned), turned
+    floor.swing(
+        f"turn_step {beat:g} {foot}", foot, beat + start, beat + land, floor.pos[standing] + floor.place(ahead, sign * out),
+        yaw=floor.natural(foot) + sign * (yaw or 0.0), kind="pivot", lift=lift, arc=[float(v) for v in floor.place(*arc)],
+        heel_out=12, heel_in=0 if ball else 8, pitch=pitch, knee_out=knee_out, lift_power=1.2, air=0.0, skew=-0.02, strike=strike,
+        pivot_yaw=turned, pivot_heel=heel, **({"stay": ball} if ball else {}),
+    )  # fmt: skip
+
+
+def tap(
+    floor, beat, foot, *, x=None, out=None, y=0.0, ball=0.0, toes=0.0, until=None, start=-0.66, land=-0.02, lift=0.10,
+    strike=0.2, arc=(0.0, 0.0), yaw=None, turned=0.0, pitch=10, knee_out=9, plant=False,
+):  # fmt: skip
+    """The free foot touches a place: on its ball (``ball``: heel up, degrees), on its heel (``toes``: toes up) or flat.
+
+    It takes no weight if the same foot goes on. If the other foot goes on, the weight comes over it: ``until`` is the
+    beat at which the heel (or the toes) come down for that. ``turned``: degrees the free leg turns on its way.
+    """
+    if (x is None) == (out is None):
+        raise ValueError("give either x or out")
+    if out is not None:
+        x = floor.pos[OTHER[foot]][0] + SIGN[foot] * out
+    if yaw is not None:
+        yaw = floor.shorter(foot, yaw)
+    more = {"stay": ball - toes} if ball or toes else {}
+    if until is not None:
+        more["until"] = until
+    if plant:
+        more["plant"] = 1.0
+    floor.swing(
+        f"tap {beat:g} {foot}", foot, beat + start, beat + land, [x, y], yaw=yaw, kind="tap", lift=lift, arc=list(arc),
+        strike=strike, turned=turned, **{**TOUCH, "heel_in": 0 if more.get("stay") else 8, "pitch": pitch,
+        "knee_out": knee_out}, **more,
+    )  # fmt: skip
+
+
+def slide(
+    floor, beat, foot, *, x=None, out=None, y=None, start=-0.85, end=-0.05, yaw=None, heel=0.0, flat=True, skew=0.0
+):  # fmt: skip
+    """A planted foot is drawn over the floor to a place. ``flat``: with its whole sole, although it carries little."""
+    if x is not None and out is not None:
+        raise ValueError("give either x or out")
+    if out is not None:
+        x = floor.pos[OTHER[foot]][0] + SIGN[foot] * out
+    if yaw is not None:
+        yaw += 360 * round((floor.yaw[foot] - yaw) / 360)
+    here = floor.pos[foot] + rotated(BALL, floor.yaw[foot])
+    goal = np.array([floor.pos[foot][0] if x is None else x, floor.pos[foot][1] if y is None else y], float)
+    move = goal + rotated(BALL, floor.yaw[foot] if yaw is None else yaw) - here
+    floor.slide(f"slide {beat:g} {foot}", foot, beat + start, beat + end, move, yaw=yaw, heel=heel, skew=skew)
+    if flat:
+        floor.flat(foot, beat + start - 0.1, beat + end + 0.1)
+
+
+def turn(floor, beat, foot, *, by, start=-0.9, end=-0.02, heel=12.0, share=0.5, rear=0.0, until=None):
+    """Both feet turn on their balls where they stand, by ``by`` degrees (+ left), and the front turns with them.
+
+    With crossed feet it unwinds them. ``foot`` is the one in front; ``share`` is how much it carries on the way (or two
+    numbers, early and late), and ``rear`` keeps the heel of the other one up afterwards.
+    """
+    floor.facing += by
+    for side in (foot, OTHER[foot]):
+        floor.slide(
+            f"turn {beat:g} {side}", side, beat + start, beat + end, yaw=floor.yaw[side] + by, heel=heel,
+            hold=rear if side != foot else 0.0, until=until if rear and side != foot else None,
+        )  # fmt: skip
+    early, late = share if isinstance(share, (list, tuple)) else (share, share)
+    early, late = (early, late) if foot == "R" else (1 - early, 1 - late)
+    floor.loads.append(dict(
+        name=f"turn {beat:g} share", start=beat + start - 0.02, end=beat + end + 0.02,
+        keys=[[beat + start * 0.75 + end * 0.25, early], [beat + start * 0.2 + end * 0.8, late]],
+    ))  # fmt: skip
+
+
+def glide(
+    floor, beat, foot, *, count=4, forward=0.0, side=0.0, slip=(-0.80, -0.12), swap=(-0.12, 0.05), ball=36.0,
+    carry=0.88, first=1.0, last=1.0, ready=-1.0, settle=0.30,
+):  # fmt: skip
+    """Both feet stay on the floor: one slides with its whole sole, the other one stands on its ball.
+
+    ``foot`` slides first. On every beat they change: one heel drops while the other one comes up. ``forward`` and
+    ``side`` (+ left): the metres of a slide, in the dancer's own directions. Forward and backward each foot passes the
+    other one, sideways the feet open and close. ``first`` and ``last``: the share of the first and the last slide.
+    ``ready``: beats from the count at which the standing heel is up, ``settle``: beats after the last one in which
+    both feet share the weight again. Meanwhile the pelvis is held level (``balance.LEVEL``).
+    """
+    way, passing = floor.place(forward, side), not side
+    t0, end = beat + ready, beat + whole(count, 32) - 1 + settle
+    floor.level.append([round(t0, 6), round(end, 6)])
+    standing = OTHER[foot]
+
+    def carried(by):
+        return carry if by == "R" else 1 - carry
+
+    floor.slide(f"glide {beat:g} ready {standing}", standing, t0 - 0.16, t0 + 0.02, hold=ball, until=beat + swap[0])
+    keys = [[t0 + 0.02, carried(standing)]]
+    for k in range(count):
+        t, standing = beat + k, OTHER[foot]
+        much = first / 2 if k == 0 and passing else first if k == 0 else last if k == count - 1 else 1.0
+        floor.flat(foot, t - 1 + swap[1] if k else t0 - 0.16, t + swap[0])
+        floor.slide(f"glide {t:g} {foot}", foot, t + slip[0], t + slip[1], way * much, yaw=floor.natural(foot))
+        keys.append([t + swap[0], carried(standing)])
+        if k < count - 1:
+            floor.slide(f"glide {t:g} up {foot}", foot, t + swap[0], t + swap[1], hold=ball, until=t + 1 + swap[0])
+            keys.append([t + swap[1], carried(foot)])
+        foot = standing
+    keys.append([end - 0.02, 0.5])
+    floor.loads.append(dict(name=f"glide {beat:g} share", start=t0 - 0.17, end=end, keys=keys, firm=True))
+
+
+def heel_and_ball(
+    floor, beat, foot, *, count=4, every=1.0, turn=(26, 20), start=-0.52, end=-0.02, toes=9.0, heel=9.0, travel=0.0
+):  # fmt: skip
+    """Both feet walk sideways without a step: one turns on its heel while the other one turns on its ball.
+
+    To the side of ``foot``. The toes open on the first turn (``turn[0]`` degrees) and close on the next (``turn[1]``);
+    ``every``: beats between the turns. Heel and ball change sides at every turn, and only the middle between both
+    feet can press before and after it, so each foot carries half of the weight until the last turn begins.
+    """
+    sign, last = SIGN[foot], beat + (whole(count, 64) - 1) * every
+    keys = [[t, 0.5] for t in sorted({beat + start, last + start})]
+    name = f"heel_and_ball {beat:g} share"
+    floor.loads.append(dict(name=name, start=beat + start - 0.02, end=last + end, keys=keys, firm=True))
+    for k in range(whole(count, 64)):
+        t, opens = beat + k * every, k % 2 == 0
+        for side in (foot, OTHER[foot]):
+            angle = turn[0] if opens else -turn[1]
+            on_heel = opens == (side == foot)  # its toes go to the side of the way
+            floor.slide(
+                f"heel_and_ball {t:g} {side}", side, t + start, t + end, (sign * travel, 0),
+                yaw=floor.facing + SIGN[side] * angle, heel=-toes if on_heel else heel, around=HEEL if on_heel else None,
+            )  # fmt: skip
+
+
+def t_step(
+    floor, beat, foot, *, count=4, turn=(26, 22), out=0.27, y=0.0, lift=0.27, knee_in=0.09, reach=0.05, start=-0.60,
+    land=0.97, walk=(-0.56, -0.02), toes=0.0, heel=7.0, travel=0.03, ball=20.0, turned=0.0, tap_yaw=14.0, pitch=22,
+    stand=False,
+):  # fmt: skip
+    """Shuffle to the side of ``foot``: the other foot walks on its heel and its ball, ``foot`` lifts and touches.
+
+    Two beats each time: on the first the knee is up and the toes of the standing foot point to the side of the way,
+    on the second the free foot touches and the heel of the standing foot follows. ``travel``: metres that foot also
+    glides with every turn. ``toes``: how far they come up while it turns on its heel; at 0 the sole skims the floor.
+    ``turned``: degrees the free leg turns in while its knee is up. ``stand``: the last touch becomes a step that takes
+    the weight, for the way back.
+    """
+    standing, sign = OTHER[foot], SIGN[foot]
+    for k in range(whole(count, 32)):
+        t = beat + 2 * k
+        for late, angle, on_heel in ((0, turn[0], True), (1, -turn[1], False)):
+            floor.slide(
+                f"t_step {t + late:g} {standing}", standing, t + late + walk[0], t + late + walk[1], (sign * travel, 0),
+                yaw=floor.facing + sign * angle, heel=-toes if on_heel else heel, around=HEEL if on_heel else None,
+                shift=1 + walk[0] - walk[1],
+            )  # fmt: skip
+        floor.swing(
+            f"t_step {t:g} {foot}", foot, t + start, t + land, [floor.pos[standing][0] + sign * out, y],
+            yaw=floor.facing + sign * tap_yaw, kind="kick", lift=lift, arc=[-sign * knee_in, -reach], heel_in=0,
+            heel_out=20, pitch=pitch, knee_out=6, lift_power=1.08, air=0.06, skew=0.04, strike=0.25,
+            stay=0 if stand and k == count - 1 else ball, turned=-sign * turned,
+        )  # fmt: skip
+
+
+def charleston(
+    floor, beat, foot, *, count=1, ahead=0.20, behind=0.18, width=0.13, kick=0.34, reach=0.62, back=0.26, twist=(20, 16),
+    swing=0.64, quick=0.30, heel=9.0, start=-0.52, land=-0.02, lift=0.14, x=None, y=0.0, turned=18.0, ball=30.0,
+    stand=False,
+):  # fmt: skip
+    """Step forward, kick, step back, touch behind: four beats, and both heels go in and out all the time.
+
+    On every beat the standing foot is turned out (``twist[0]``), between the beats (``swing``: where the short note
+    falls) it is turned in (``twist[1]``). ``kick``: how high (share of the leg) and ``reach``: how far in
+    front of the standing foot (metres). ``stand``: the last touch becomes a step beside the other foot.
+    """
+    other, sign = OTHER[foot], SIGN[foot]
+    middle = float((floor.pos["R"] + floor.pos["L"])[0] / 2) if x is None else x
+
+    def heels(side, first, last):
+        t = first
+        while t < last - 1e-6:
+            for at, angle in ((t + swing, -twist[1]), (t + 1, twist[0])):
+                if at + 0.02 < last:
+                    floor.slide(
+                        f"charleston {at:g} heel {side}", side, at - quick, at, yaw=floor.facing + SIGN[side] * angle,
+                        heel=heel,
+                    )  # fmt: skip
+            t += 1
+
+    shape = dict(heel_out=16, heel_in=6, pitch=16, knee_out=7, lift_power=1.1, air=0.02, skew=0.0)
+    for k in range(whole(count, 16)):
+        t = beat + 4 * k
+        place = {s: middle + SIGN[s] * width / 2 for s in SIGN}
+        floor.swing(
+            f"charleston {t:g} step {foot}", foot, t + start, t + land, [place[foot], y - ahead],
+            yaw=floor.facing + sign * twist[0], lift=lift, arc=[sign * 0.03, 0], strike=0.3, **shape,
+        )  # fmt: skip
+        heels(foot, t, t + 3 + start + 0.1)
+        arc = y - ahead - reach - (floor.pos[other][1] + y + behind) / 2  # its highest point lies over the middle of the way
+        floor.swing(
+            f"charleston {t + 1:g} kick {other}", other, t + 1 - 0.55, t + 2 + land, [place[other], y + behind],
+            yaw=floor.facing - sign * twist[0], kind="kick", lift=kick, arc=[0, arc], turned=sign * turned,
+            **{**shape, "air": 0.08, "skew": 0.07, "pitch": 30}, strike=0.2,
+        )  # fmt: skip
+        heels(other, t + 2, t + 3.05 if stand and k == count - 1 else t + 5 + start + 0.1)
+        if stand and k == count - 1:
+            floor.swing(
+                f"charleston {t + 3:g} close {foot}", foot, t + 3 + start, t + 3 + land, [place[foot], y + behind],
+                lift=lift * 0.7, arc=[sign * 0.02, 0], strike=0.3, **{**shape, "heel_in": 8},
+            )  # fmt: skip
+            continue
+        floor.swing(
+            f"charleston {t + 3:g} back {foot}", foot, t + 3 + start, t + 3 + land, [place[foot], y + behind + back],
+            yaw=floor.facing + sign * twist[0] * 0.5, kind="tap", lift=lift * 0.9, arc=[sign * 0.04, 0], stay=ball,
+            turned=-sign * turned, strike=0.2, **{**shape, "heel_in": 0},
+        )  # fmt: skip
+
+
+def suzy_q(
+    floor, beat, foot, *, count=2, side=0.20, cross=0.13, depth=0.17, turn=(40, 28), toes=10.0, start=-0.60, land=-0.02,
+    lift=0.11, fan=(-0.36, 0.16), clear=(0.12, 0.08), y=0.0, yaw=0.0,
+):  # fmt: skip
+    """``foot`` crosses in front on its heel, then fans its toes out while the other foot goes to the side: two beats.
+
+    The way goes to the side of the other foot. ``turn``: where the toes point when the heel is set, and after the fan.
+    ``clear``: how far the crossing foot goes round the other one in front, and the other one round it behind (metres).
+    """
+    other, sign = OTHER[foot], SIGN[OTHER[foot]]
+    shape = dict(heel_out=10, pitch=8, knee_out=8, lift_power=1.1, air=0.01, skew=0.0, strike=0.3)
+    for k in range(whole(count, 32)):
+        t = beat + 2 * k
+        floor.swing(
+            f"suzy_q {t:g} cross {foot}", foot, t + start, t + land, [floor.pos[other][0] + sign * cross, y - depth],
+            yaw=floor.facing + sign * turn[0], lift=lift, arc=[0, -clear[0]], heel_in=0, stay=-toes, **shape,
+        )  # fmt: skip
+        floor.slide(
+            f"suzy_q {t + 1:g} fan {foot}", foot, t + 1 + fan[0], t + 1 + fan[1], yaw=floor.facing - sign * turn[1],
+            around=HEEL, heel=-0.1,
+        )  # fmt: skip
+        floor.swing(
+            f"suzy_q {t + 1:g} side {other}", other, t + 1 + start, t + 1 + land, [floor.pos[other][0] + sign * side, y],
+            yaw=floor.natural(other) + sign * yaw, lift=lift * 0.8, arc=[0, clear[1]], heel_in=6, **shape,
+        )  # fmt: skip
 
 
 def load(floor, beat, foot, *, start, end, keys):
@@ -320,8 +624,8 @@ def load(floor, beat, foot, *, start, end, keys):
 MOVES = {
     move.__name__: move
     for move in (
-        step, touch, kick, stamps, v_step, grapevine, running_man, slide_home, pivot_turn, three_step_turn, heel_up,
-        swivel, load,
+        step, touch, tap, kick, stamps, slide, v_step, grapevine, running_man, slide_home, t_step, charleston, suzy_q,
+        glide, heel_and_ball, turn, turn_step, pivot_turn, three_step_turn, heel_up, swivel, load,
     )
 }  # fmt: skip
 

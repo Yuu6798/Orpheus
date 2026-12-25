@@ -18,7 +18,7 @@ from ..kinematics import norm
 from ..motion import SIDES, Motion
 from . import footwork, headride, pelvis
 from .arms import Arm
-from .balance import finish, supported
+from .balance import INSIDE, finish, supported
 from .character import MASS
 from .strokes import MANNER
 from .trunk import gaze, riding, torso
@@ -138,9 +138,18 @@ class Dance:
         moved, start = finish(d.motion, self.who, accents, brief=True)
         curls = self.felt(d, moved)
         d.motion = self.lower(d.R, d.level, d.feet, curls)
-        motion, _ = finish(d.motion, self.who, accents, start=start)
+        motion, start = finish(d.motion, self.who, accents, start=start)
         self.who.fitted(motion)
-        return motion, self.report(d.motion, motion)
+        report = self.report(d.motion, motion)
+        if failed := len(report["support"]["failed_frames"]):
+            # The solver ends on the very edge of a sole, and a frame may lie a tenth of a millimetre beyond it.
+            again, _ = finish(d.motion, self.who, accents, start=start, inside=INSIDE)
+            self.who.fitted(again)
+            better = self.report(d.motion, again)
+            if len(better["support"]["failed_frames"]) < failed:
+                return again, better
+            self.who.fitted(motion)
+        return motion, report
 
     def report(self, before, m):
         """What was solved, in numbers. It says whether the dance is possible, not whether it is good."""

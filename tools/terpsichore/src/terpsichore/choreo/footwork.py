@@ -13,6 +13,10 @@ from . import stops
 
 ARM = np.array([0.0, -0.124, 0.0])  # ankle to the contact point, on the floor
 BALL = np.array([0.0, -0.09, -0.072])  # ankle to the joint of the toes
+HEEL_EDGE = 0.049  # metres from the ankle back to the edge a foot stands on with its toes up
+HEEL_PRESS = 0.035  # where such a foot presses
+SKIM = 0.6  # a sole that turns under weight presses only this far towards its heel or its ball: the rest of it skims
+DROP = 0.18  # beats in which a heel, or the toes, come down when the sheet says so
 KNEE_FOLLOWS = 0.74  # share of the turn-out of the foot that the knee follows
 KNEE_IN = 8.5  # degrees: the knee goes over the toes and only a little further out
 # Weight falls onto a foot soon after it lands. It does not creep over until that foot has to stand alone.
@@ -67,6 +71,7 @@ class _Track:
         def when(count):
             return float(seconds(count) * score["bpm"] / 60 + self.origin)
 
+        self.when = when
         self.swings = [(when(r["start"]), when(r["end"]), SIDES.index(r["side"]), r) for r in feet["swings"]]
         self.waiting = [
             sorted(
@@ -77,12 +82,22 @@ class _Track:
         self.loads = [
             (when(r["start"]), when(r["end"]), [(when(b), share) for b, share in r["keys"]]) for r in feet["loads"]
         ]
+        self.firm = np.zeros(n, bool)  # frames of a step that only works with its own shares: a stop leaves them alone
+        for r in feet["loads"]:
+            if r.get("firm"):
+                self.firm |= (self.beat >= when(r["keys"][0][0])) & (self.beat <= when(r["keys"][-1][0]))
         self.stops = [(when(a), when(b)) for a, b in score["stops"]]
         self.at = [
             np.tile([*feet["initial"][s]["xy"], feet["initial"][s]["yaw"]], (n, 1)).astype(float) for s in SIDES
         ]
         self.lift, self.bend, self.plantar = np.zeros((n, 2)), np.zeros((n, 2)), np.zeros((n, 2))
         self.free_ankle, self.hanging, self.perched = np.zeros((n, 2)), np.zeros((n, 2)), np.zeros((n, 2))
+        self.heeled = np.zeros((n, 2))  # 1 while a foot stands on its heel
+        self.on_ball, self.on_heel = np.zeros((n, 2)), np.zeros((n, 2))  # where a planted foot turns or slides
+        self.flats = [(SIDES.index(s), when(a), when(b)) for s, a, b in feet.get("flats", [])]
+        self.level = np.zeros(n)  # 1 while the feet glide and the pelvis must not bob
+        for a, b in feet.get("level", []):
+            self.level = np.maximum(self.level, self.during(when(a), when(b)))
         self.pivot, self.stance = np.zeros((n, 2), bool), np.ones((n, 2), bool)
         self.knees = np.full((n, 2), 13.5)
         self.right = np.full(n, 0.5)
@@ -100,6 +115,17 @@ class _Track:
             return late
         return smoother((self.beat - swing[0]) / (0.38 * (swing[1] - swing[0])))
 
+    def ends(self, row, gone):
+        """``leaves``, or earlier: the beat at which the sheet lets the heel (or the toes) down."""
+        if row.get("until") is None:
+            return gone
+        return np.maximum(gone, smoother((self.beat - self.when(row["until"])) / DROP))
+
+    def toes_up(self, i, degrees, share):
+        """The foot stands on its heel."""
+        self.bend[:, i] += degrees * share
+        self.heeled[:, i] = np.maximum(self.heeled[:, i], smoother(share / 0.6))
+
     def travel(self, i, until):
         """Slides and turns of a planted foot that begin before ``until``."""
         beat = self.beat
@@ -113,16 +139,34 @@ class _Track:
             old = self.at[i][-1].copy()
             angle = old[2] + s * (row["yaw"] - old[2])
             shift = s[:, None] * np.asarray(row["move"], float)
-            first = mv(turn(Z, np.array([old[2]])), ARM)[0]
-            self.at[i][:, :2] += shift + (first - mv(turn(Z, angle), ARM))[:, :2]
+            arm = ARM if row.get("around") is None else np.array([0.0, row["around"], 0.0])
+            first = mv(turn(Z, np.array([old[2]])), arm)[0]
+            way = shift + (first - mv(turn(Z, angle), arm))[:, :2]
+            self.at[i][:, :2] += way
             self.at[i][:, 2] += angle - old[2]
+            if arm is not ARM:  # the ball goes round a point that is not itself
+                shift = way + mv(turn(Z, angle) - turn(Z, np.array([old[2]])), ARM)[:, :2]
             self.declared[:, i] += shift
-            self.pivot[:, i] |= (beat >= a) & (beat <= b)
-            self.bend[:, i] += row["heel"] * arch(u)
+            if row["heel"] < 0:
+                self.toes_up(i, row["heel"], arch(u))
+            else:
+                self.bend[:, i] += row["heel"] * arch(u)
+            window = ((beat >= a) & (beat <= b)).astype(float)
+            if row.get("shift"):  # the weight is there before the foot begins to turn
+                window = smoother(1 + (beat - a) / row["shift"]) * smoother(1 - (beat - b) / row["shift"])
+                window *= 1.0 if row["heel"] < 0 else SKIM
+            if row["heel"] >= 0 and row["hold"] >= 0 and arm is ARM:
+                self.pivot[:, i] |= (beat >= a) & (beat <= b)
+                self.on_ball[:, i] = np.maximum(self.on_ball[:, i], window)
+            elif row.get("shift"):
+                self.on_heel[:, i] = np.maximum(self.on_heel[:, i], window)
             if row["hold"]:
-                gone = self.leaves(self.after(i, b - 1e-9))
-                self.bend[:, i] += row["hold"] * smoother(u) * (1 - gone)
-                self.perched[:, i] = np.maximum(self.perched[:, i], smoother(u / 0.6) * (1 - gone))
+                gone = self.ends(row, self.leaves(self.after(i, b - 1e-9)))
+                if row["hold"] < 0:
+                    self.toes_up(i, row["hold"], smoother(u) * (1 - gone))
+                else:
+                    self.bend[:, i] += row["hold"] * smoother(u) * (1 - gone)
+                    self.perched[:, i] = np.maximum(self.perched[:, i], smoother(u / 0.6) * (1 - gone))
             self.planted.append((i, a, b, row["name"]))
 
     def turn_over(self, j, u, progress):
@@ -135,8 +179,10 @@ class _Track:
         self.at[axis][:, :2] += (old - mv(turn(Z, angle), [0, -0.124, 0]))[:, :2]
         self.at[axis][:, 2] += angle - old_yaw
         self.pivot[:, axis] |= (self.beat >= a) & (self.beat <= b)
+        self.on_ball[(self.beat >= a) & (self.beat <= b), axis] = 1.0
         # The heel goes up as the body turns over the ball of the foot, and stays up until it leaves.
         gone = self.leaves(self.after(axis, -np.inf, j + 1), smoother((self.beat - b) / 0.5))
+        gone = self.ends({"until": row.get("pivot_until")}, gone)
         self.bend[:, axis] += row["pivot_heel"] * smoother(u) * (1 - gone)
         self.perched[:, axis] = np.maximum(self.perched[:, axis], smoother(u / 0.6) * (1 - gone))
 
@@ -165,6 +211,8 @@ class _Track:
         self.at[i] += (np.array([*row["xy"], row["yaw"]]) - self.at[i][-1]) * progress[:, None]
         self.at[i][:, 0] += row["arc"][0] * (1 - (1 - arc) ** row.get("arc_power", 1.0))
         self.at[i][:, 1] += row["arc"][1] * arc
+        if row.get("turned", 0.0):  # the free leg turns out or in on its way, and lands as it is written
+            self.at[i][:, 2] += row["turned"] * arc
         self.roll(j, u, a, b, follow, tap, repeat)
         self.stance[:, i] &= ~((beat > a) & (beat < b))
         if not ((beat > a) & (beat < b)).any():
@@ -213,9 +261,12 @@ class _Track:
         self.lift[:, i] += row["lift"] * self.leg * rise
         if row.get("stay", 0.0):
             # Lands on the ball of the foot, and the heel does not come down before this foot leaves again.
-            up = smoother((u - 0.5) / 0.44) * (1 - self.leaves(self.after(i, -np.inf, j + 1)))
-            self.bend[:, i] += row["stay"] * up
-            self.perched[:, i] = np.maximum(self.perched[:, i], up)
+            up = smoother((u - 0.5) / 0.44) * (1 - self.ends(row, self.leaves(self.after(i, -np.inf, j + 1))))
+            if row["stay"] < 0:  # ... or on its heel, with the toes up
+                self.toes_up(i, row["stay"], up)
+            else:
+                self.bend[:, i] += row["stay"] * up
+                self.perched[:, i] = np.maximum(self.perched[:, i], up)
 
     def share_loads(self):
         """The written share of the weight while both feet stand."""
@@ -244,10 +295,21 @@ class _Track:
             after = (beat >= a) & (beat <= goes_on)
             self.right[after] = rest + (goal - rest) * ease((beat[after] - b) / max(goes_on - b, 1e-6))
 
+    def during(self, a, b):
+        """1 between two beats, with soft edges."""
+        return smoother((self.beat - a) / 0.14 + 0.5) * smoother((b - self.beat) / 0.14 + 0.5)
+
+    def kept_flat(self):
+        """1 while the sheet keeps the sole of a light foot on the floor."""
+        level = np.zeros_like(self.bend)
+        for i, a, b in self.flats:
+            level[:, i] = np.maximum(level[:, i], self.during(a, b))
+        return np.maximum(level, self.heeled)
+
     def rocker(self, i):
         """0 while the whole sole presses, 1 while only the ball can carry weight."""
         beat, swings = self.beat, self.swings
-        result = np.maximum(self.pivot[:, i].astype(float), self.perched[:, i])
+        result = np.maximum(self.on_ball[:, i], self.perched[:, i])
         for j, (a, b, side, _) in enumerate(swings):
             if side != i:
                 continue
@@ -286,6 +348,8 @@ def paths(body, t, score, seconds, press=(0.054, 0.116), relax=None):
     if not np.all(stance.any(1)):
         raise ValueError("one foot has to stay on the floor: jumps are not supported")
     heel, free = loose_heels(beat, right, stance, k.swings, 60 / score["bpm"])
+    if (level := k.kept_flat()).any():
+        heel, free = heel * (1 - level), free * (1 - level)
     bend = (np.maximum(k.bend, 0) ** 4 + heel**4) ** 0.25 + np.minimum(k.bend, 0)
     k.perched = np.maximum(k.perched, free)
     knees = k.knees - 7.0 * free - KNEE_IN
@@ -300,12 +364,16 @@ def paths(body, t, score, seconds, press=(0.054, 0.116), relax=None):
         yaw = turn(Z, k.at[i][:, 2])
         point = plantar[:, i]
         turned = yaw @ turn(X, bend[:, i] + point)
-        tip = yaw @ turn(X, point)
+        back = np.where(k.heeled[:, i] > 0, np.minimum(bend[:, i], 0), 0)
+        tip = yaw @ turn(X, point + back)
         neutral = np.c_[k.at[i][:, :2], body.ankle_height + k.lift[:, i]]
         ball = neutral + mv(yaw, BALL)
         pitch = np.deg2rad(point)
         ball[:, 2] += (body.ankle_height - 0.072) * (np.cos(pitch) - 1) + np.where(point >= 0, 0.085, 0) * np.sin(pitch)
         place = ball - mv(turned, BALL)
+        if back.any():  # toes up: the foot rolls on the edge of its heel
+            edge = np.array([0.0, HEEL_EDGE, -body.ankle_height])
+            place = np.where((back < 0)[:, None], neutral + mv(yaw, edge) - mv(yaw @ turn(X, back), edge), place)
         place += (neutral - place) * k.free_ankle[:, i, None]
         # Retargeting expects the neutral floor offset of this pose. With the lift in it, another rig would never swing.
         toe_low = mv(turned, BALL)[:, 2] + mv(tip, [0, -0.085, 0.072 - body.ankle_height])[:, 2]
@@ -315,10 +383,11 @@ def paths(body, t, score, seconds, press=(0.054, 0.116), relax=None):
         foot.append(turned)
         toe.append(tip)
         ahead = -flat - (raised - flat) * k.rocker(i)
+        ahead = ahead + (HEEL_PRESS - ahead) * np.maximum(k.heeled[:, i], k.on_heel[:, i])
         pressed.append(k.at[i][:, :2] + mv(yaw, np.c_[np.zeros(n), ahead, np.zeros(n)])[:, :2])
     written = right
     # Around a declared stop the feet press so that the body really stands still, and leaves with a push.
-    right = stops.share(beat, t, right, pressed, stance, k.stops)
+    right = stops.share(beat, t, right, pressed, stance & ~k.firm[:, None], k.stops)
     return dict(
         ankle=ankle,
         foot=foot,
@@ -333,6 +402,8 @@ def paths(body, t, score, seconds, press=(0.054, 0.116), relax=None):
         pivot=k.pivot,
         knees=knees,
         slide=k.declared,
+        heeled=k.heeled,
+        level=k.level,
     )
 
 
@@ -343,6 +414,12 @@ def contacts(m, body):
     for i, s in enumerate(SIDES):
         j = m.index["Toe." + s]
         spot = m.points[:, j] + mv(m.rotations[:, j], pad(body))
+        if "heeled" in m.data and (back := (m.data["heeled"][:, i] > 0) & (m.data["roll"][:, i] < 0)).any():
+            # Standing on the heel: where the ball would be if the toes came down.
+            foot = m.rotation("Foot." + s)
+            edge = m.point("Foot." + s) + mv(foot, [0, HEEL_EDGE, -body.ankle_height])
+            ahead = np.cross([0.0, 0.0, 1.0], foot[:, :, 0]) * (ARM[1] - HEEL_EDGE)
+            spot[back] = (edge + ahead)[back]
         spot[:, :2] -= slide[:, i]
         tags = m.support[:, i]
         for tag in np.unique(tags[tags > 0]):

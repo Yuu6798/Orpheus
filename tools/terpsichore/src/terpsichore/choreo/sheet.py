@@ -313,8 +313,8 @@ def compiled(sheet, who):
         beats=float(beats),
         origin=start,
         feet=dict(
-            initial=floor.initial, swings=floor.swings, slides=floor.slides, loads=floor.loads,
-            end_on_right=float(number(sheet.get("end_on_right", 0.5), "end_on_right", 0, 1)),
+            initial=floor.initial, swings=floor.swings, slides=floor.slides, loads=floor.loads, flats=floor.flats,
+            level=floor.level, end_on_right=float(number(sheet.get("end_on_right", 0.5), "end_on_right", 0, 1)),
         ),
         hips=[
             dict(beat=r["beat"], height=who.stand + r["height_cm"] / 100, facing=r["facing"], tilt=r["tilt"],

@@ -32,8 +32,11 @@ FRICTION = 0.62  # what the finished dance is checked against
 TARGET = 0.49  # what the solver aims for, so that a margin is left
 LEAST, MOST = 4.0, 17.5  # N per kg of the body: the vertical force the solver aims for
 FREE = 3.0  # Nm: how freely the point of pressure moves inside the feet
+HEEL_PART = 0.024  # metres of a heel that touch the floor while the toes are up
+INSIDE = 0.002  # metres: a dance that fails its test by a hair is solved on with soles that are so much narrower
 GUARD, RESERVE = 1.5, 6.0  # how hard the joints and the last 2.5 mm of a leg push back
 ENTRY, SETTLE, COAST = 1.0, 1.2, 2.0  # goals at both ends: the first step is prepared, and the last landing comes to rest
+LEVEL = 2.5  # how much harder the height of the pelvis is held in a glide, where every bob shows
 RELAX, NEAR_HIT = 0.16, 75.0  # around an accent (ms) the body may jerk: the share of the smoothness that is left
 STEPS, ROUNDS = 16, 3
 # The exact contact stage: (softness of the cone in N, steps). What the character needs is read again before each.
@@ -43,7 +46,7 @@ GIVE = (("Spine", 0.5, 0.35), ("Chest", 0.85, 0.75), ("Top", 1.0, 1.0), ("Neck",
 LEGS = ("Thigh", "Shin", "Foot", "Toe")
 SMALL = 3.0  # a cost of a surrounding second that is not worth another step (0.3 Nm in one frame)
 WIDTH = 7
-KEPT = ("ground", "roll", "right", "pivot", "plantar", "slide")
+KEPT = ("ground", "roll", "right", "pivot", "plantar", "slide", "heeled", "level")
 
 
 def _soft(v, soft=0.04):
@@ -138,8 +141,11 @@ class Dancer:
                 self.root[:, 2] = np.minimum(self.cap(0.004), carried(self.root[:, 2], self.cap(0.0075), rate))
 
 
-def smoothness(n, rate, accents):
-    """The weights that keep the seven numbers small and smooth: value, speed, acceleration and jerk."""
+def smoothness(n, rate, accents, level=None):
+    """The weights that keep the seven numbers small and smooth: value, speed, acceleration and jerk.
+
+    ``level``: 1 in the frames of a glide, 0 in the others.
+    """
 
     def gate(order):
         """Around an accent a body is allowed to jerk."""
@@ -161,7 +167,13 @@ def smoothness(n, rate, accents):
         (gate(3) @ d3, (195.0, 195.0, 138.0, 1460.0), 330.0),
     )
     parts = [sp.kron(A, sp.diags(1 / np.array([*w, v, v, 1.7 * v]))) for A, w, v in blocks]
-    return sp.vstack(parts, format="csr")
+    result = sp.vstack(parts, format="csr")
+    if level is None or not level.any():
+        return result
+    held = np.ones((result.shape[0] // WIDTH, WIDTH))
+    frames = np.concatenate([np.arange(n - order) + order / 2 for order in range(4)])
+    held[:, 2] += (LEVEL - 1) * np.interp(frames, np.arange(n), level)
+    return (sp.diags(held.ravel()) @ result).tocsr()
 
 
 def ends(m, root):
@@ -361,19 +373,32 @@ def soles(m, who):
         ahead, behind = (np.interp(roll, *table[k]) for k in ("ahead", "behind"))
         flat = _patch(m, "Foot", side, 0.040, (-BALL - ahead, -BALL + behind), -ankle)
         toe = _patch(m, "Toe", side, 0.038, (-ahead, np.full(len(roll), 0.002)), 0.072 - ankle)
-        cloud.append(np.where((roll > table["lifted"])[:, None, None], toe, flat))
+        part = np.where((roll > table["lifted"])[:, None, None], toe, flat)
+        if (back := (m.data["heeled"][:, i] > 0) & (roll < 0)).any():  # toes up: only the edge of the heel touches
+            edge = table["behind"][1][0] - BALL
+            heel = _patch(m, "Foot", side, 0.034, (edge - HEEL_PART, edge), -ankle)
+            heel[m.support[:, i] > 0, :, 2] = 0.0
+            part[back] = heel[back]
+        cloud.append(part)
     cloud = np.stack(cloud, 1)
     cloud[..., 2] = np.where(abs(cloud[..., 2]) < 0.007, 0.0, cloud[..., 2])  # the first degrees of a rising heel
     return cloud
 
 
+def narrower(cloud, inside):
+    """The same parts of the soles with every edge moved inwards by ``inside`` metres."""
+    if not inside:
+        return cloud
+    return cloud + inside * (unit(cloud[..., [2, 3, 0, 1], :] - cloud) + unit(cloud[..., [1, 0, 3, 2], :] - cloud))
+
+
 class Cones:
     """Every force and moment the soles can press, frame by frame: facets of the exact wrench cone."""
 
-    def __init__(self, m, who):
+    def __init__(self, m, who, inside=0.0):
         a = (np.arange(8) + 0.5) * np.pi / 4
         rays = np.c_[np.cos(a) * TARGET, np.sin(a) * TARGET, np.ones(8)]
-        cloud, blocks = soles(m, who), []
+        cloud, blocks = narrower(soles(m, who), inside), []
         for frame, active in enumerate(m.support):
             spots = cloud[frame, active > 0].reshape(-1, 3)
             if len(spots) < 4 or np.max(abs(spots[:, 2])) >= 1.0e-6:
@@ -401,7 +426,7 @@ class Fit:
             # Go on from an earlier solution: its path is the new zero, its turns are kept.
             self.dancer.root[:] = start["root"]
             self.x[:, 3:] = start["turn"]
-        self.prior = smoothness(n, self.rate, accents)
+        self.prior = smoothness(n, self.rate, accents, m.data["level"])
         # The first, rough solve measures its goals from the path before the lead. It only shows how the trunk gives way.
         self.goals, self.aim = ends(m, m.points[:, 0] if start is None else self.dancer.root)
         self.radius = self.levers()
@@ -455,10 +480,10 @@ class Fit:
                 if found is None or not found[2]:
                     break
 
-    def exactly(self):
-        """Then with every facet of the real contact patches."""
-        cones = Cones(self.m, self.who)
-        for stages in STAGES:
+    def exactly(self, inside=0.0):
+        """Then with every facet of the real contact patches. ``inside``: from a solution that is nearly there."""
+        cones = Cones(self.m, self.who, inside)
+        for stages in STAGES[-2:] if inside else STAGES:
             self.read()
             r = self.dancer.need(self.x)
             for softness, count in stages:
@@ -509,16 +534,17 @@ class Fit:
         return r
 
 
-def finish(m, who, accents, start=None, brief=False):
+def finish(m, who, accents, start=None, brief=False, inside=0.0):
     """The motion ``m`` in balance. Returns it, and the solution (a later call may go on from it).
 
     ``accents``: seconds around which the body may jerk. ``brief``: a shorter solve without the exact contact
-    stage, to learn how the trunk will move.
+    stage, to learn how the trunk will move. ``inside``: only the end of the exact stage, on soles that are narrower.
     """
     fit = Fit(m, who, accents, start)
-    fit.roughly(2 if brief else ROUNDS)
+    if not inside:
+        fit.roughly(2 if brief else ROUNDS)
     if not brief:
-        fit.exactly()
+        fit.exactly(inside)
     done = fit.dancer.build(fit.x)[0]
     feet = [m.index[f"{k}.{s}"] for s in SIDES for k in ("Foot", "Toe")]
     off = norm(done.points[:, feet] - m.points[:, feet]).max(1)

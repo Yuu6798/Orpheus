@@ -6,7 +6,7 @@ from fractions import Fraction
 import numpy as np
 import pytest
 
-from terpsichore.choreo import cast, footwork, poses, rehearse, sample, stops
+from terpsichore.choreo import balance, cast, footwork, poses, rehearse, sample, solve, stops
 from terpsichore.choreo.character import SCHEMA as CHARACTER
 from terpsichore.choreo.character import neutral_bind
 from terpsichore.choreo.pelvis import Joints
@@ -85,6 +85,34 @@ def test_the_soles_of_the_character_carry_every_frame(solved):
     assert report["support"]["checked"] == 58 and not report["support"]["failed_frames"]
     low, high = report["vertical_force_body_weights"]
     assert 0.2 < low < 0.95 and 1.05 < high < 2.2
+
+
+def test_narrower_soles_have_every_edge_moved_inwards(solved):
+    dance, motion, _ = solved
+    cloud = balance.soles(motion, dance.who)
+    small = balance.narrower(cloud, 0.002)
+    for a, b in ((0, 1), (0, 2), (1, 3), (2, 3)):
+        assert np.allclose(norm(small[..., a, :] - small[..., b, :]), norm(cloud[..., a, :] - cloud[..., b, :]) - 0.004)
+    assert np.allclose(small.mean(-2), cloud.mean(-2))
+    assert balance.narrower(cloud, 0.0) is cloud
+
+
+@pytest.mark.parametrize(
+    "failed,kept,asked", [([[]], 0, 1), ([[7, 8], []], 1, 2), ([[7, 8], [30]], 1, 2), ([[7], [30, 31]], 0, 2)]
+)
+def test_a_dance_that_fails_by_a_hair_is_solved_on_with_narrower_soles(build, monkeypatch, failed, kept, asked):
+    """The solver ends on the very edge of a sole. A dance that passes its test is never touched again."""
+    dance, calls = rehearse(short(), cast(Body(), build), FPS), []
+
+    def finish(m, who, accents, start=None, brief=False, inside=0.0):
+        calls.append(inside)
+        return m, dict(number=len(calls))
+
+    monkeypatch.setattr(solve, "finish", finish)
+    monkeypatch.setattr(dance, "report", lambda before, m: dict(support=dict(failed_frames=failed[len(calls) - 2])))
+    _, report = dance.solve()
+    assert calls == [0.0, 0.0, balance.INSIDE][: asked + 1]
+    assert report["support"]["failed_frames"] == failed[kept]
 
 
 def test_ankles_and_knees_of_the_character_stay_in_their_range(solved):

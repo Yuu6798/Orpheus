@@ -19,7 +19,7 @@ from .trunk import FOLD_HIPS
 
 LIGHTEST = 1.333  # N/kg: below this force the body is as good as in the air
 ANKLE = 22.8  # degrees a planted ankle folds before the pelvis has to stay higher
-FEET = ("support", "ground", "roll", "plantar", "right", "pivot", "slide", "height")
+FEET = ("support", "ground", "roll", "plantar", "right", "pivot", "slide", "height", "heeled", "level")
 
 
 class Joints:
