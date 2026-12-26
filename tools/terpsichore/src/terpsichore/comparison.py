@@ -130,20 +130,7 @@ def artifacts(info, movie):
     return names
 
 
-def match_job(path, out, *, movie=False, edits=None):
-    out = new_output(out)
-    path = path.resolve(strict=True)
-    job_hash = sha256(path)
-    spec = read(path)
-    fields(
-        spec,
-        ["schema_version", "inputs", "source", "calibration"],
-        {"model", "events", "leg_root", "sensitivity", "expected_inputs", "expected_comparison"} | CAPTURE_FIELDS,
-    )
-    if spec["schema_version"] != MATCH or not isinstance(spec["inputs"], dict):
-        raise ValueError("expected terpsichore-match/0.1 with named inputs")
-    sync = Sync.parse(spec["source"], spec.get("model", {}))
-    sync.window(spec["calibration"], 2)
+def _resolve_match_inputs(path: Path, spec, movie, edits):
     files = {}
     for k, name in spec["inputs"].items():
         if not isinstance(name, str) or not name or not (path.parent / name).is_file():
@@ -161,18 +148,39 @@ def match_job(path, out, *, movie=False, edits=None):
             raise ValueError("supply either --edits or inputs.edits")
         files["edits"] = edits.resolve(strict=True)
         hashes["edits"] = sha256(files["edits"])
-    out.mkdir(exist_ok=True, parents=True)
+    return files, hashes
+
+
+def _load_match_tracks(spec, files, sync, out):
     if {"reference", "model"} & files.keys():
         fields(files, ["reference", "model"], ["video", "render"])
         if CAPTURE_FIELDS & spec.keys():
             raise ValueError("capture settings do not apply to external point pairs")
         ref = read_points(files["reference"], sync.frames, sync.pixels)
         model = read_points(files["model"], sync.model_frames, sync.model_pixels)
-        info = {"mode": "paired", "stage": "external", "fit_uses_reference": None}
-    else:
-        if "model" in spec or "leg_root" in spec:
-            raise ValueError("model clock and leg_root overrides are only for paired point files")
-        ref, model, info = capture_pair(spec, files, sync, out)
+        return ref, model, {"mode": "paired", "stage": "external", "fit_uses_reference": None}
+    if "model" in spec or "leg_root" in spec:
+        raise ValueError("model clock and leg_root overrides are only for paired point files")
+    return capture_pair(spec, files, sync, out)
+
+
+def match_job(path, out, *, movie=False, edits=None):
+    out = new_output(out)
+    path = path.resolve(strict=True)
+    job_hash = sha256(path)
+    spec = read(path)
+    fields(
+        spec,
+        ["schema_version", "inputs", "source", "calibration"],
+        {"model", "events", "leg_root", "sensitivity", "expected_inputs", "expected_comparison"} | CAPTURE_FIELDS,
+    )
+    if spec["schema_version"] != MATCH or not isinstance(spec["inputs"], dict):
+        raise ValueError("expected terpsichore-match/0.1 with named inputs")
+    sync = Sync.parse(spec["source"], spec.get("model", {}))
+    sync.window(spec["calibration"], 2)
+    files, hashes = _resolve_match_inputs(path, spec, movie, edits)
+    out.mkdir(exist_ok=True, parents=True)
+    ref, model, info = _load_match_tracks(spec, files, sync, out)
     save_points(out / "reference.csv", sync.frames, ref)
     save_points(out / "model.csv", sync.model_frames, model)
     metrics, charts = measure(spec, sync, ref, model, out)

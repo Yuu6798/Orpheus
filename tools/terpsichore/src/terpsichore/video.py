@@ -1,6 +1,7 @@
 """Optional offline CPU observations. Models are explicit local files, never fetched by this tool."""
 
 import contextlib
+import importlib
 import importlib.metadata
 import re
 import subprocess
@@ -169,8 +170,9 @@ def images(decoder, n, pixels, log, *, first=None):
 def observe_video(files, n, pixels, fps, guides, flow_path, *, first=None):
     try:
         import cv2
-        import onnxruntime
-        import rtmlib
+
+        onnxruntime = importlib.import_module("onnxruntime")
+        rtmlib = importlib.import_module("rtmlib")
     except ImportError as exc:
         raise ValueError("run uv sync --locked --project tools/terpsichore --group video first") from exc
     if any(files[k].suffix.lower() != ".onnx" for k in ("body_model", "whole_model")):

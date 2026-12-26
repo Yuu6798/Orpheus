@@ -54,7 +54,7 @@ def resolve():
     reasons = []
     for source, path in candidates:
         problem = _problem(path)
-        if problem is None:
+        if problem is None and path is not None:
             return str(Path(path).resolve()), reasons
         reasons.append(f"{source}: {problem}" + (f"（{path}）" if path else ""))
     return None, reasons

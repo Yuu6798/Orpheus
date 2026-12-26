@@ -187,6 +187,30 @@ def save_points(path, frames, tracks):
                 writer.writerow([frame, key, *astuple(tracks[key][i])])
 
 
+def _classify_observation(i, j, x, y, xy, quality, conf, visibility, override, pixels, min_quality, min_confidence):
+    q = float(quality[i, j])
+    c = float(conf[i, j]) if conf is not None else None
+    if override is not EMPTY:
+        if override.counted:
+            if override.x is None or override.y is None:
+                raise ValueError("a visible edit needs both image coordinates")
+            x, y = override.x, override.y
+            xy[i, j] = x, y
+        quality[i, j] = float(override.counted)
+        visibility[i, j] = 1 if override.counted else -1
+        return Sample(override.method, float(x), float(y), override.reason, q, c)
+    if visibility is not None and visibility[i, j]:
+        method = "visible" if visibility[i, j] == 1 else "inferred"
+        if method == "visible" and not inside(x, y, pixels):
+            raise ValueError("saved manual position is outside the analysis frame")
+        return Sample(method, float(x), float(y), "saved_edit", q, c)
+    if not inside(x, y, pixels):
+        return Sample("outside", float(x), float(y), "outside_frame", q, c)
+    if q < min_quality or (c is not None and c < min_confidence):
+        return Sample("weak", float(x), float(y), "low_reliability", q, c)
+    return Sample("tracked", float(x), float(y), "", q, c)
+
+
 def observations(marks, sync, edits, min_quality, min_confidence):
     """Keep measured reliability next to overrides. Missing estimates are still weak priors in the solver."""
     n = len(sync.frames)
@@ -205,31 +229,15 @@ def observations(marks, sync, edits, min_quality, min_confidence):
         )
     tracks = {}
     for key, j in COCO.items():
-        samples = tracks[key] = []
-        for i, (x, y) in enumerate(xy[:, j]):
-            q = float(quality[i, j])
-            c = float(conf[i, j]) if conf is not None else None
-            override = edits[key][i] if key in edits else EMPTY
-            if override is not EMPTY:
-                if override.counted:
-                    if override.x is None or override.y is None:
-                        raise ValueError("a visible edit needs both image coordinates")
-                    x, y = override.x, override.y
-                    xy[i, j] = x, y
-                quality[i, j] = float(override.counted)
-                visibility[i, j] = 1 if override.counted else -1
-                method, reason = override.method, override.reason
-            elif visibility is not None and visibility[i, j]:
-                method, reason = ("visible" if visibility[i, j] == 1 else "inferred"), "saved_edit"
-                if method == "visible" and not inside(x, y, sync.pixels):
-                    raise ValueError("saved manual position is outside the analysis frame")
-            elif not inside(x, y, sync.pixels):
-                method, reason = "outside", "outside_frame"
-            elif q < min_quality or (c is not None and c < min_confidence):
-                method, reason = "weak", "low_reliability"
-            else:
-                method, reason = "tracked", ""
-            samples.append(Sample(method, float(x), float(y), reason, q, c))
+        key_edits = edits.get(key)
+        tracks[key] = [
+            _classify_observation(
+                i, j, x, y, xy, quality, conf, visibility,
+                key_edits[i] if key_edits is not None else EMPTY,
+                sync.pixels, min_quality, min_confidence,
+            )
+            for i, (x, y) in enumerate(xy[:, j])
+        ]
     return tracks
 
 

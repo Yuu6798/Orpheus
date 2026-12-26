@@ -25,7 +25,7 @@ def anchors(m: Motion, points, names):
     for k, side in enumerate(SIDES):
         ids = m.support[:, k]
         boundaries = np.r_[0, np.flatnonzero(np.diff(ids)) + 1, m.count]
-        for begin, stop in zip(boundaries[:-1], boundaries[1:]):
+        for begin, stop in zip(boundaries[:-1], boundaries[1:], strict=True):
             if ids[begin] == 0:
                 continue
             xy = points[begin:stop, names.index("Foot." + side), :2]

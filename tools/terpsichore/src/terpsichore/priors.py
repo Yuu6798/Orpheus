@@ -169,8 +169,30 @@ def observations(xy, quality, weight, fps, *, mode="flow", image_width=540, visi
     return cleaned, precision
 
 
+GOAL_KEYS = {"goal_indices", "goals", "goal_weight", "goal_sigma"}
+
+
+def _apply_goal_overrides(overrides, tracks, n):
+    if not GOAL_KEYS.intersection(overrides):
+        return
+    if not GOAL_KEYS.issubset(overrides):
+        raise ValueError("incomplete solve goals")
+    m = len(overrides["goal_indices"])
+    idx = numeric(overrides, "goal_indices", (m,), integral=True)
+    # Ordered feature slots are pelvis xyz, shoulder centre xyz, 9 angles,
+    # both knees xyz, both ankles xyz and the chosen ball of the foot xy.
+    if not 1 <= m <= 64 or np.any((idx < 0) | (idx >= 29)):
+        raise ValueError("unknown solve goal feature")
+    tracks["goal_indices"] = idx
+    for k in ("goals", "goal_weight", "goal_sigma"):
+        tracks[k] = numeric(overrides, k, (n, m))
+    if np.any(tracks["goal_sigma"] <= 0) or np.any(tracks["goal_weight"] < 0):
+        raise ValueError("invalid goal precision")
+
+
 def prepare(xy, body, camera, fps, overrides, *, precision=None):
     tracks = defaults(xy, body, camera, fps)
+    shoulders = None
     if precision is not None:
         # Match the columns in bodyfit.solve_body. Explicit per-track sigmas below win.
         hips, shoulders, knees, ankles = (pair(precision, i) for i in (11, 5, 13, 15))
@@ -180,8 +202,7 @@ def prepare(xy, body, camera, fps, overrides, *, precision=None):
         tracks["elbow_sigma"] /= pair(precision, 7)
         tracks["wrist_sigma"] /= pair(precision, 9)
     n = len(xy)
-    groups = {"goal_indices", "goals", "goal_weight", "goal_sigma"}
-    extra = set(overrides) - set(tracks) - groups - {"initial_body", "initial_arms"}
+    extra = set(overrides) - set(tracks) - GOAL_KEYS - {"initial_body", "initial_arms"}
     if extra:
         raise ValueError(f"unknown solve priors: {sorted(extra)}")
     for key, value in tracks.items():
@@ -198,20 +219,7 @@ def prepare(xy, body, camera, fps, overrides, *, precision=None):
     for key, width in [("initial_body", 20), ("initial_arms", 16)]:
         if key in overrides:
             tracks[key] = numeric(overrides, key, (n, width))
-    if groups.intersection(overrides):
-        if not groups.issubset(overrides):
-            raise ValueError("incomplete solve goals")
-        m = len(overrides["goal_indices"])
-        idx = numeric(overrides, "goal_indices", (m,), integral=True)
-        # Ordered feature slots are pelvis xyz, shoulder centre xyz, 9 angles,
-        # both knees xyz, both ankles xyz and the chosen ball of the foot xy.
-        if not 1 <= m <= 64 or np.any((idx < 0) | (idx >= 29)):
-            raise ValueError("unknown solve goal feature")
-        tracks["goal_indices"] = idx
-        for k in ("goals", "goal_weight", "goal_sigma"):
-            tracks[k] = numeric(overrides, k, (n, m))
-        if np.any(tracks["goal_sigma"] <= 0) or np.any(tracks["goal_weight"] < 0):
-            raise ValueError("invalid goal precision")
-    if precision is not None:
+    _apply_goal_overrides(overrides, tracks, n)
+    if shoulders is not None:
         tracks["arm_shoulder_sigma"] = 10.6 * (camera.pixels[0] / 540) / shoulders
     return tracks

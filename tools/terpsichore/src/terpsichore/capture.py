@@ -155,7 +155,7 @@ def capture(fit, arms, marks, edits, body: Body, fps, camera: Camera, *, diagnos
     )
     confidence = []
     curls = []
-    for k, (side, sign) in enumerate(zip(SIDES, (-1, 1))):
+    for k, (side, sign) in enumerate(zip(SIDES, (-1, 1), strict=True)):
         clav = arms["clav"][:, k]
         first = 112 if side == "R" else 91
         u, v, w, score = arm(

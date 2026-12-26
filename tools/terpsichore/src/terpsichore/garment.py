@@ -104,7 +104,7 @@ def record_surfaces(take: Path, movie: Path, meshes: Path, topology: dict, poses
             if xyz.dtype != mmap.dtype:
                 raise ValueError("inconsistent evaluated vertex type")
             mmap[i - 1] = xyz
-        if count != n:
+        if count != n or mmap is None:
             raise ValueError("incomplete mesh capture")
         mmap.flush()
     finally:
@@ -207,59 +207,42 @@ def _declared(allowed, pair, kind, first, last):
     return False
 
 
-def inspect(meshes, n, allowed=None, between=0):
-    """Compare every pair at every frame. ``between`` adds linearly interpolated poses, an estimate of the motion."""
-    topology = arrays(meshes / "topology.npz")
-    pairs = _index(topology, n)
-    v = np.load(meshes / "poses.npy", mmap_mode="r", allow_pickle=False)
-    if not isinstance(v, np.memmap) or v.ndim != 3 or v.shape[0] != n or v.shape[2] != 3 or not v.shape[1]:
-        raise ValueError("expected frame × vertex × XYZ")
-    _points(v[0], v.shape[1:])
-    patches = {key: Patch(faces, v[0]) for key, faces in topology.items()}
-    if len(np.unique(np.concatenate([p.ids for p in patches.values()]))) != v.shape[1]:
-        raise ValueError("unassigned vertices in geometry stream")
-    names = {name for pair in pairs for name in pair}
-    for row in allowed or ():
-        if not any(set(row["pair"]) == set(pair) for pair in pairs):
-            raise ValueError(f"declared pair {row['pair']} is not compared, use two of {sorted(names)}")
-    results = [{"pair": list(p), "hits": []} for p in pairs]
-    failed, crossed = set(), set()
-    undecided = [[] for _ in pairs]
+def _refit_patches(patches, vertices, label):
+    for name, part in patches.items():
+        try:
+            part.refit(vertices)
+        except ValueError as exc:
+            raise ValueError(f"{label}, {name}: {exc}") from exc
 
-    def refit(vertices, label):
-        for name, part in patches.items():
-            try:
-                part.refit(vertices)
-            except ValueError as exc:
-                raise ValueError(f"{label}, {name}: {exc}") from exc
 
-    previous = None
-    for i, points in enumerate(v, 1):
-        _points(points, v.shape[1:])
-        vertices = np.asarray(points, dtype=np.float64)
-        for k in range(1, between + 1) if previous is not None else ():
-            fraction = k / (between + 1)
-            refit(previous + (vertices - previous) * fraction, f"between frames {i - 1} and {i}")
-            for (a, b), group in zip(pairs, results, strict=True):
-                for hit in patches[a].contacts(patches[b]):
-                    declared = _declared(allowed or (), (a, b), hit["kind"], i - 1, i)
-                    if not declared:
-                        crossed.add(i - 1)
-                    group.setdefault("between", []).append(
-                        {"after_frame": i - 1, "fraction": round(fraction, 6), "declared": declared, **hit}
-                    )
-        previous = vertices
-        refit(vertices, f"frame {i}")
-        for (a, b), group, unsure in zip(pairs, results, undecided, strict=True):
+def _inspect_between(patches, pairs, results, allowed, previous, vertices, frame_idx, between, crossed):
+    for k in range(1, between + 1):
+        fraction = k / (between + 1)
+        _refit_patches(patches, previous + (vertices - previous) * fraction, f"between frames {frame_idx - 1} and {frame_idx}")
+        for (a, b), group in zip(pairs, results, strict=True):
             for hit in patches[a].contacts(patches[b]):
-                row = {"frame": i, **hit}
-                if allowed is not None:
-                    row["declared"] = _declared(allowed, (a, b), hit["kind"], i, i)
-                if not row.get("declared"):
-                    failed.add(i)
-                group["hits"].append(row)
-            if patches[a].unsure(patches[b]) or patches[b].unsure(patches[a]):
-                unsure.append(i)
+                declared = _declared(allowed or (), (a, b), hit["kind"], frame_idx - 1, frame_idx)
+                if not declared:
+                    crossed.add(frame_idx - 1)
+                group.setdefault("between", []).append(
+                    {"after_frame": frame_idx - 1, "fraction": round(fraction, 6), "declared": declared, **hit}
+                )
+
+
+def _inspect_frame(patches, pairs, results, undecided, allowed, frame_idx, failed):
+    for (a, b), group, unsure in zip(pairs, results, undecided, strict=True):
+        for hit in patches[a].contacts(patches[b]):
+            row = {"frame": frame_idx, **hit}
+            if allowed is not None:
+                row["declared"] = _declared(allowed, (a, b), hit["kind"], frame_idx, frame_idx)
+            if not row.get("declared"):
+                failed.add(frame_idx)
+            group["hits"].append(row)
+        if patches[a].unsure(patches[b]) or patches[b].unsure(patches[a]):
+            unsure.append(frame_idx)
+
+
+def _assemble_inspect_result(n, results, undecided, failed, crossed, allowed, between):
     for group, unsure in zip(results, undecided, strict=True):
         group["intervals"] = _spans(sorted({h["frame"] for h in group["hits"]}))
         if unsure:
@@ -282,6 +265,36 @@ def inspect(meshes, n, allowed=None, between=0):
     if allowed is None and not between:
         result.pop("first_frame", None)
     return result
+
+
+def inspect(meshes, n, allowed=None, between=0):
+    """Compare every pair at every frame. ``between`` adds linearly interpolated poses, an estimate of the motion."""
+    topology = arrays(meshes / "topology.npz")
+    pairs = _index(topology, n)
+    v = np.load(meshes / "poses.npy", mmap_mode="r", allow_pickle=False)
+    if not isinstance(v, np.memmap) or v.ndim != 3 or v.shape[0] != n or v.shape[2] != 3 or not v.shape[1]:
+        raise ValueError("expected frame × vertex × XYZ")
+    _points(v[0], v.shape[1:])
+    patches = {key: Patch(faces, v[0]) for key, faces in topology.items()}
+    if len(np.unique(np.concatenate([p.ids for p in patches.values()]))) != v.shape[1]:
+        raise ValueError("unassigned vertices in geometry stream")
+    names = {name for pair in pairs for name in pair}
+    for row in allowed or ():
+        if not any(set(row["pair"]) == set(pair) for pair in pairs):
+            raise ValueError(f"declared pair {row['pair']} is not compared, use two of {sorted(names)}")
+    results = [{"pair": list(p), "hits": []} for p in pairs]
+    failed, crossed = set(), set()
+    undecided = [[] for _ in pairs]
+    previous = None
+    for i, points in enumerate(v, 1):
+        _points(points, v.shape[1:])
+        vertices = np.asarray(points, dtype=np.float64)
+        if previous is not None and between:
+            _inspect_between(patches, pairs, results, allowed, previous, vertices, i, between, crossed)
+        previous = vertices
+        _refit_patches(patches, vertices, f"frame {i}")
+        _inspect_frame(patches, pairs, results, undecided, allowed, i, failed)
+    return _assemble_inspect_result(n, results, undecided, failed, crossed, allowed, between)
 
 
 def receipt(take: Path, directory: Path):

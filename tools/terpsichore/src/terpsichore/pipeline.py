@@ -183,34 +183,27 @@ def compare(result, expected):
         raise ValueError("export mismatch after replay, check BVH and CSV files")
 
 
-def run(job: Job, out: Path, *, frames=False, reference=None):
-    out = new_output(out)
-    environment = version()
-    m, marks, camera, solved, info, source_hash = source(job)
-    target = None
-    report = {"fk_error_m": m.fk_error_m, "actor_anchors": anchors(m, m.points, m.names)}
-    report["garment_status"] = "not_checked"
-    hashes = {"actor": state_hash(m.data)}
-    if "bind" in job.files:
-        profile = read(job.files["profile"]) if "profile" in job.files else {}
-        target, report["retarget"] = retarget(
-            m, job.load("bind"), profile, anticipate=job.anticipate, loop=job.loop, camera=camera
-        )
-        if "framing" in job.spec:
-            from .framing import advise
+def _retarget_target(job, m, camera, report, hashes):
+    if "bind" not in job.files:
+        return None
+    profile = read(job.files["profile"]) if "profile" in job.files else {}
+    target, report["retarget"] = retarget(
+        m, job.load("bind"), profile, anticipate=job.anticipate, loop=job.loop, camera=camera
+    )
+    if "framing" in job.spec:
+        from .framing import advise
 
-            framing = report["retarget"].get("wrist_alignment", {}).get("framing")
-            if framing is None:
-                raise ValueError("framing requires wrist and clavicle alignment")
-            framing["advice"] = advise(job.spec["framing"], camera, target)
-        report["retarget"]["pelvis"] = "anticipated" if job.anticipate else "legacy"
-        hashes["target"] = state_hash(target)
-        report["target_anchors"] = anchors(m, target["points"], target["names"].tolist())
-    for k, v in job.expected.items():
-        if hashes[k] != v:
-            raise ValueError(f"reference state mismatch for {k}: {hashes[k]}")
-    out.mkdir(parents=True, exist_ok=True)
-    paths = job.outputs(frames)
+        framing = report["retarget"].get("wrist_alignment", {}).get("framing")
+        if framing is None:
+            raise ValueError("framing requires wrist and clavicle alignment")
+        framing["advice"] = advise(job.spec["framing"], camera, target)
+    report["retarget"]["pelvis"] = "anticipated" if job.anticipate else "legacy"
+    hashes["target"] = state_hash(target)
+    report["target_anchors"] = anchors(m, target["points"], target["names"].tolist())
+    return target
+
+
+def _write_run_outputs(job, out, paths, m, marks, camera, solved, info, target, report, source_hash, frames):
     dance = info.get("choreography")
     for key in ("reach_recovery", "choreography"):
         if key in info:
@@ -234,6 +227,22 @@ def run(job: Job, out: Path, *, frames=False, reference=None):
     review.review(out / paths["review"], m, target, camera, job.mode, source_hash, clock=clock)
     if frames:
         review.frames(out, m, target)
+
+
+def run(job: Job, out: Path, *, frames=False, reference=None):
+    out = new_output(out)
+    environment = version()
+    m, marks, camera, solved, info, source_hash = source(job)
+    report = {"fk_error_m": m.fk_error_m, "actor_anchors": anchors(m, m.points, m.names)}
+    report["garment_status"] = "not_checked"
+    hashes = {"actor": state_hash(m.data)}
+    target = _retarget_target(job, m, camera, report, hashes)
+    for k, v in job.expected.items():
+        if hashes[k] != v:
+            raise ValueError(f"reference state mismatch for {k}: {hashes[k]}")
+    out.mkdir(parents=True, exist_ok=True)
+    paths = job.outputs(frames)
+    _write_run_outputs(job, out, paths, m, marks, camera, solved, info, target, report, source_hash, frames)
     if job.hashes != job.inventory():
         raise ValueError("inputs changed during the run")
     write(out / paths["report"], report)
@@ -278,8 +287,7 @@ def run(job: Job, out: Path, *, frames=False, reference=None):
     return record
 
 
-def verify(folder: Path):
-    record = read(folder / "run.json")
+def _verify_record_header(record):
     if record.get("schema_version") != RUN:
         raise ValueError("unsupported run record")
     require(
@@ -314,10 +322,12 @@ def verify(folder: Path):
     for key in ("frozen_from_sha256", "replayed_from_sha256", "declared_source_sha256"):
         if record.get(key) is not None:
             check_digest(record[key])
+
+
+def _expected_outputs(record):
     outputs = record["outputs"]
     expected = set(BASIC) - {"manifest"}
     require(outputs, *expected)
-    allowed = {**BASIC, **EXTRA}
     if record["mode"] == "solve":
         expected.update({"fit", "arms"})
     if record["mode"] in ("capture", "solve"):
@@ -332,42 +342,32 @@ def verify(folder: Path):
         expected.add("balance")
     if set(outputs) != expected:
         raise ValueError("unexpected set of artifacts")
-    for key, entry in outputs.items():
-        require(entry, "file", "bytes", "sha256")
-        file = entry["file"]
-        if file != allowed[key]:
-            raise ValueError("unsafe artifact name")
-        path = folder / file
-        if path.is_symlink() or path.stat().st_size != entry["bytes"] or sha256(path) != entry["sha256"]:
-            raise ValueError(f"modified artifact: {file}")
-    report = read(folder / "report.json")
-    if ("dynamics" in report) != ("balance" in outputs):
-        raise ValueError("missing or unexpected dynamics")
-    numeric_outputs = ("motion", "target", "balance", "fit", "arms")
-    if set(record["arrays"]) != expected.intersection(numeric_outputs):
-        raise ValueError("inconsistent array inventory")
-    states = {"actor", "target"} if "target" in expected else {"actor"}
-    if set(record["state_sha256"]) != states or not set(record["reference_matches"]) <= states:
-        raise ValueError("inconsistent reference states")
-    if "frames" in outputs:
-        preview = read(folder / "frames.json")
-        rows = preview["frames"]
-        if preview["schema_version"] != "model3d-frames/0.1" or preview["x_fps_rational"] != record["fps"]:
-            raise ValueError("preview clock mismatch")
-        if len(rows) != record["frames"] or preview["missing"]:
-            raise ValueError("preview count mismatch")
-        for i, r in enumerate(rows, 1):
-            name = f"f{i:04d}.png"
-            path = folder / "preview" / name
-            if (
-                r["T"] != i
-                or r["f"] != i
-                or r["file"] != name
-                or path.is_symlink()
-                or path.stat().st_size != r["bytes"]
-                or r["sha256"] != sha256(path)
-            ):
-                raise ValueError(f"preview mismatch: {name}")
+    return expected
+
+
+def _verify_preview_frames(folder, record):
+    preview = read(folder / "frames.json")
+    rows = preview["frames"]
+    if preview["schema_version"] != "model3d-frames/0.1" or preview["x_fps_rational"] != record["fps"]:
+        raise ValueError("preview clock mismatch")
+    if len(rows) != record["frames"] or preview["missing"]:
+        raise ValueError("preview count mismatch")
+    for i, r in enumerate(rows, 1):
+        name = f"f{i:04d}.png"
+        path = folder / "preview" / name
+        if (
+            r["T"] != i
+            or r["f"] != i
+            or r["file"] != name
+            or path.is_symlink()
+            or path.stat().st_size != r["bytes"]
+            or r["sha256"] != sha256(path)
+        ):
+            raise ValueError(f"preview mismatch: {name}")
+
+
+def _verify_numeric_outputs(folder, record, numeric_outputs):
+    outputs = record["outputs"]
     for name in numeric_outputs:
         if name not in outputs:
             continue
@@ -389,6 +389,34 @@ def verify(folder: Path):
             ):
                 raise ValueError("frame clock differs from manifest")
             verify_bvh(m, folder / outputs["bvh"]["file"])
+
+
+def verify(folder: Path):
+    record = read(folder / "run.json")
+    _verify_record_header(record)
+    outputs = record["outputs"]
+    expected = _expected_outputs(record)
+    allowed = {**BASIC, **EXTRA}
+    for key, entry in outputs.items():
+        require(entry, "file", "bytes", "sha256")
+        file = entry["file"]
+        if file != allowed[key]:
+            raise ValueError("unsafe artifact name")
+        path = folder / file
+        if path.is_symlink() or path.stat().st_size != entry["bytes"] or sha256(path) != entry["sha256"]:
+            raise ValueError(f"modified artifact: {file}")
+    report = read(folder / "report.json")
+    if ("dynamics" in report) != ("balance" in outputs):
+        raise ValueError("missing or unexpected dynamics")
+    numeric_outputs = ("motion", "target", "balance", "fit", "arms")
+    if set(record["arrays"]) != expected.intersection(numeric_outputs):
+        raise ValueError("inconsistent array inventory")
+    states = {"actor", "target"} if "target" in expected else {"actor"}
+    if set(record["state_sha256"]) != states or not set(record["reference_matches"]) <= states:
+        raise ValueError("inconsistent reference states")
+    if "frames" in outputs:
+        _verify_preview_frames(folder, record)
+    _verify_numeric_outputs(folder, record, numeric_outputs)
     return record
 
 

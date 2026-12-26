@@ -175,16 +175,7 @@ def lay(a, sheet):
     return job
 
 
-def execute(a):
-    if a.cmd == "dance" and a.step == "words":
-        return words()
-    if a.cmd == "dance" and a.step == "new":
-        sheet = read(a.sheet) if a.sheet else sample_dance()
-        return {"job": str(lay(a, sheet if a.bpm is None else {**sheet, "bpm": a.bpm}).file)}
-    if a.cmd == "recipe":
-        recipe(Job(a.job), a.output, a.audio)
-        return {"recipe": str(a.output.resolve())}
-    directory = a.directory.resolve()
+def _execute_direct(a, directory):
     if a.cmd == "handoff":
         return handoff(a.take.resolve(), a.meshes.resolve(), a.clip.resolve(), directory, declared=a.declared, between=a.between)
     if a.cmd == "match":
@@ -203,11 +194,11 @@ def execute(a):
             profile_path=a.profile,
             mass_kg=a.mass_kg,
         )
-    if a.cmd == "rig" and a.step == "probe":
-        return rig.probe(a.blend, directory, a.executable, armature=a.armature, joint_map=a.map)
-    if a.cmd == "rig" and a.step == "surfaces":
-        return rig.surfaces(a.take, a.applied, a.clip, a.parts, directory, a.executable)
     if a.cmd == "rig":
+        if a.step == "probe":
+            return rig.probe(a.blend, directory, a.executable, armature=a.armature, joint_map=a.map)
+        if a.step == "surfaces":
+            return rig.surfaces(a.take, a.applied, a.clip, a.parts, directory, a.executable)
         return rig.apply(
             a.take, a.blend, a.map, directory, a.executable,
             armature=a.armature, distal=a.distal, mute_constraints=a.mute_constraints,
@@ -219,48 +210,75 @@ def execute(a):
         return {"job": str(job.file), "expected_states": job.expected, "inputs": sorted(job.data_hashes())}
     if a.cmd == "dance" and a.step == "draft":
         return draft(Job(a.job), directory)
+    return None
+
+
+def _execute_demo(a, directory):
+    fps = Fraction(a.fps)
+    score = demo_score(a)
+    directory.mkdir(parents=True, exist_ok=True)
+    if any(directory.iterdir()):
+        raise ValueError("choose an empty demo folder")
+    path = directory / "job.json"
+    write(
+        path,
+        {
+            "schema_version": JOB,
+            "mode": "generate",
+            "fps": [fps.numerator, fps.denominator],
+            "score": score,
+            "mass_kg": 60,
+        },
+    )
+    job = Job(path)
+    recipe(job, directory / "recipe.json", a.audio)
+    take_dir = directory / "take"
+    return take_dir, run(job, take_dir)
+
+
+def _execute_verify(a, directory):
+    if a.garment and not (directory / "run.json").exists():
+        raise ValueError("--garment applies to a computed take")
+    if (directory / "match.json").exists():
+        return None, verify_match(directory)
+    if not (directory / "run.json").exists() and (directory / "observations.json").exists():
+        observation = verify_observations(directory)
+        return None, {
+            "report": str(directory / "observations.json"),
+            **{k: observation[k] for k in ("frames", "fps", "state_sha256")},
+        }
+    return directory, verify(directory)
+
+
+def execute(a):
+    if a.cmd == "dance" and a.step == "words":
+        return words()
+    if a.cmd == "dance" and a.step == "new":
+        sheet = read(a.sheet) if a.sheet else sample_dance()
+        return {"job": str(lay(a, sheet if a.bpm is None else {**sheet, "bpm": a.bpm}).file)}
+    if a.cmd == "recipe":
+        recipe(Job(a.job), a.output, a.audio)
+        return {"recipe": str(a.output.resolve())}
+    directory = a.directory.resolve()
+    direct = _execute_direct(a, directory)
+    if direct is not None:
+        return direct
     if a.cmd == "dance":
         job = lay(a, sample_dance(a.bpm))
         directory = directory / "take"
         record = run(job, directory)
     elif a.cmd == "demo":
-        fps = Fraction(a.fps)
-        score = demo_score(a)
-        directory.mkdir(parents=True, exist_ok=True)
-        if any(directory.iterdir()):
-            raise ValueError("choose an empty demo folder")
-        path = directory / "job.json"
-        write(
-            path,
-            {
-                "schema_version": JOB,
-                "mode": "generate",
-                "fps": [fps.numerator, fps.denominator],
-                "score": score,
-                "mass_kg": 60,
-            },
-        )
-        job = Job(path)
-        recipe(job, directory / "recipe.json", a.audio)
-        directory = directory / "take"
-        record = run(job, directory)
+        directory, record = _execute_demo(a, directory)
     elif a.cmd == "run":
         job = Job(a.job)
         if a.expected_context is not None and job.context() != a.expected_context:
             raise ValueError("recipe inputs or environment changed, regenerate the recipe")
         record = run(job, directory, frames=a.frames)
     elif a.cmd == "verify":
-        if a.garment and not (directory / "run.json").exists():
-            raise ValueError("--garment applies to a computed take")
-        if (directory / "match.json").exists():
-            return verify_match(directory)
-        if not (directory / "run.json").exists() and (directory / "observations.json").exists():
-            observation = verify_observations(directory)
-            return {
-                "report": str(directory / "observations.json"),
-                **{k: observation[k] for k in ("frames", "fps", "state_sha256")},
-            }
-        record = verify(directory)
+        target_dir, result = _execute_verify(a, directory)
+        if target_dir is None:
+            return result
+        directory, record = target_dir, result
     else:
         record = replay(Job(a.job), a.reference, directory)
     return {

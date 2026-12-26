@@ -7,6 +7,7 @@ with a marker audit and a target rig. An optional job supplies a missing camera.
 import argparse
 import csv
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -50,7 +51,7 @@ def compare(take: Path, job_path: Path | None = None):
     names = target["names"].tolist()
     world = target["points"].astype(float)
     actor_view, target_view = camera.project(m.points), camera.project(world)
-    rows = []
+    rows: list[dict[str, Any]] = []
     with (take / "markers.csv").open(encoding="utf-8-sig", newline="") as stream:
         for row in csv.DictReader(stream):
             part, side = row["landmark"].split(".")
