@@ -530,25 +530,46 @@ def test_what_the_side_view_alone_shows_is_worn_too():
     assert q["at"][0] == pytest.approx(110, abs=1)
 
 
-@pytest.mark.parametrize("angle", [0, 25, 90, 120])
-def test_an_ornament_with_an_open_place_lies_on_the_hair_and_faces_as_it_does(angle):
-    def ahead(across, row):
-        return BACK - HEAD[1] * np.sqrt(np.maximum(1 - (across / HEAD[0]) ** 2, 0)) + 0 * row
+def ahead(across, row):
+    return BACK - HEAD[1] * np.sqrt(np.maximum(1 - (across / HEAD[0]) ** 2, 0)) + 0 * row
 
-    def beside(back, row):
-        return HEAD[0] * np.sqrt(np.maximum(1 - ((back - BACK) / HEAD[1]) ** 2, 0)) + 0 * row
 
-    x, y = oval(angle)
-    front = angle < 45
-    paint = dict(box=[0, 130, 20, 150])
-    at, wide = ([x, None], [20.0, None]) if front else ([None, y], [None, 20.0])
-    q = dict(kind="cushion", at=at, wide=wide, paint=paint)
-    got = placed(q, ahead, beside)
+def beside(back, row):
+    return HEAD[0] * np.sqrt(np.maximum(1 - ((back - BACK) / HEAD[1]) ** 2, 0)) + 0 * row
+
+
+def facing(p):
+    """Which way the oval head faces there."""
+    return np.degrees(np.arctan2(p[..., 0] / HEAD[0] ** 2, (BACK - p[..., 1]) / HEAD[1] ** 2))
+
+
+@pytest.mark.parametrize(
+    ("view", "angle"),
+    [("front", 0), ("front", 25), ("front", -60), ("front", 80), ("left", 25), ("left", 90), ("left", 150)],
+)
+def test_an_ornament_with_an_open_place_lies_on_the_hair_and_faces_as_it_does(view, angle):
+    front, (x, y) = view == "front", oval(angle)
+    turn = facing(np.array([x, y]))
+    # A round flower that lies flat on the hair, 44 wide and high. Its drawing shows it as narrow as it looks from there
+    seen = 44 * np.abs([np.cos(np.radians(turn)), np.sin(np.radians(turn))])
+    at, wide = ([x, None], [seen[0], None]) if front else ([None, y], [None, seen[1]])
+    q = dict(kind="cushion", at=at, wide=wide, paint=dict(box=[0, 118, seen[0 if front else 1], 162]))
+    got = placed(q, ahead, beside, facing)
     np.testing.assert_allclose(got["at"], (x, y), atol=0.5)
-    out = np.array([np.sin(np.radians(angle)) / HEAD[0], np.cos(np.radians(angle)) / HEAD[1]])
-    assert got["turn"] == pytest.approx(np.degrees(np.arctan2(*out)), abs=1.5)
+    assert got["turn"] == pytest.approx(turn, abs=2.5)
+    np.testing.assert_allclose(got["wide"], seen, atol=6)
     whole = dict(kind="cushion", at=[x, y], wide=[20.0, 9.0], turn=3.0)
-    assert placed(whole, ahead, beside) is whole
+    assert placed(whole, ahead, beside, facing) is whole
+
+
+def test_an_ornament_drawn_beyond_the_outline_of_the_hair_faces_to_the_side():
+    q = dict(kind="cushion", at=[-1.06 * HEAD[0], None], wide=[12.0, None], paint=dict(box=[-129, 118, -117, 162]))
+    got = placed(q, ahead, beside, facing)
+    assert got["turn"] == pytest.approx(-90, abs=8) and got["at"][1] == pytest.approx(BACK, abs=1)
+    assert got["wide"] == [12.0, pytest.approx(44, abs=2)]
+    # A bead is as wide from every side, however steep the hair is there
+    q = dict(kind="cushion", at=[None, oval(20)[1]], wide=[None, 20.0], paint=dict(box=[-90, 130, -70, 150]))
+    assert max(placed(q, ahead, beside, facing)["wide"]) == 20.0
 
 
 def test_an_ornament_comes_forward_until_no_end_of_its_ribbon_comes_through():

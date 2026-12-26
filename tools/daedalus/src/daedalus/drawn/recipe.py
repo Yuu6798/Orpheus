@@ -67,7 +67,14 @@ def assemble(ctx):
         """How far out to the side the hair lies."""
         return np.maximum(near.side(back, row), far.side(back, row)) + 7
 
-    charms = [placed(q, before, beside) for q in o["charms"]]
+    def facing(p):
+        """Which way the outermost hair faces at points p, in degrees: 0 to the front, 90 to the character's left."""
+        a, b = near.normal(p), far.normal(p)
+        over = ((near.snap(p) - far.snap(p)) * (a + b)).sum(-1, keepdims=True) > 0
+        out = np.where(over, a, b)
+        return np.degrees(np.arctan2(out[..., 0], -out[..., 1]))
+
+    charms = [placed(q, before, beside, facing) for q in o["charms"]]
 
     @cache
     def below():

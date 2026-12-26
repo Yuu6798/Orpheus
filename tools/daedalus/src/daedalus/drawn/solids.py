@@ -173,20 +173,23 @@ def cushion(r, at, turn, *, stretch=1.0, limit=14.0, bend=0.0, step=1.5):
     return Piece(pts, f, c)
 
 
-def placed(q, ahead, beside):
+def placed(q, ahead, beside, facing):
     """An ornament with what a drawing leaves open. One that only one drawing shows lies on the hair there, and faces
-    the way that the hair does. ahead, beside: see `gear`."""
+    the way that the hair does. ahead, beside: see `gear`. facing(p): that way at points p, in degrees around the head."""
     if q["kind"] != "cushion" or None not in q["at"]:
         return q
     k = q["at"].index(None)  # 0: only the side view shows it
     a, wide, b = q["at"][1 - k], q["wide"][1 - k], q["paint"]["box"]
-    x = a + 0.4 * wide * A([-1.0, 0.0, 1.0])
-    low, middle, high = np.ravel((ahead if k else beside)(x, np.full(3, 0.5 * (b[1] + b[3]))))
-    slope = float(np.clip((high - low) / (0.8 * wide), -1, 1))
-    turn = float(np.degrees(np.arctan(slope)))
-    known, found = (float(a), float(wide)), (float(middle), abs(slope) * wide)
+    along, row = a + 0.4 * wide * A([-1.0, 0.0, 1.0]), np.full(3, 0.5 * (b[1] + b[3]))
+    lies = np.ravel((ahead if k else beside)(along, row))
+    way = np.radians(facing(np.stack([along, lies, row] if k else [lies, along, row], axis=-1)))
+    turn = float(np.degrees(np.arctan2(np.sin(way).mean(), np.cos(way).mean())))
+    # Close to the outline of the hair it was seen from its edge. How wide it really is, is then a guess: as wide as high
+    away = np.radians(turn if k else 90.0 - turn)
+    whole = min(wide / max(np.cos(away), 1e-3), max(wide, b[3] - b[1]))
+    known, found = (float(a), float(wide)), (float(lies[1]), float(whole * abs(np.sin(away))))
     at, size = ([u, v] if k else [v, u] for u, v in zip(known, found, strict=True))
-    return q | dict(at=at, wide=size, turn=turn if k else 90.0 - turn)
+    return q | dict(at=at, wide=size, turn=turn)
 
 
 def laid(r, view, surface, *, lift=2.0, limit=2.5, step=0.9, keep=None, flip=1, moved=None):
