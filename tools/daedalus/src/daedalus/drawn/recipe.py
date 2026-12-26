@@ -13,11 +13,11 @@ from ..contract import SPEC, destination, read, write
 from ..craft.fitting import Reach, Sight, dense
 from ..craft.pieces import Frame, quads
 from . import boards, bust, face, hairs, mane, things
-from .chains import chain
+from .chains import Ring, Strand, chain
 from .crown import beneath
 from .kit import Kit
 from .mantle import mantles, temple
-from .solids import bring_out, gear
+from .solids import bring_out, gear, lay_on, placed
 
 FILES = {"read": "read.json", "hair": "hair.json", "parts": "parts.json"}
 UNIT = 0.55  # millimetres per unit of the table: a face of 400 units from crown to chin is 22 cm high
@@ -67,32 +67,47 @@ def assemble(ctx):
         """How far out to the side the hair lies."""
         return np.maximum(near.side(back, row), far.side(back, row)) + 7
 
+    charms = [placed(q, before, beside) for q in o["charms"]]
+
     @cache
     def below():
         """The skin and the hair as they were built, as points close to each other."""
         return [skin, dense(under.points, under.faces, 2.0), *hair]
 
+    def looked(degrees, parts):
+        """How near parts come to somebody who looks from there: 0 from the front, 90 from the left."""
+        return Sight(parts, (np.sin(np.radians(degrees)), -np.cos(np.radians(degrees))))
+
     @cache
     def sight(degrees):
-        """How near all that comes to somebody who looks from there: 0 from the front, 90 from the left."""
-        return Sight(below(), (np.sin(np.radians(degrees)), -np.cos(np.radians(degrees))))
+        return looked(degrees, below())
 
     def worn():
         """What is worn. It is fitted to the hair, which is thicker than the drawing can tell."""
+        axis = 0.0, 0.5 * (min(near.F.min(), far.F.min()) + far.B.max())
+        around = {f"{q['kind']}.{i}": q for i, q in enumerate(charms) if "sides" in q}
+        lies_on = Reach(below(), axis) if around else None
+        loops = {k: Ring(Strand(q["paint"]), [Strand(p) for p in q["sides"]], lies_on) for k, q in around.items()}
         over = []
         for name, piece, picture in gear(
-            o, before, beside, (half, middle, lambda row: np.interp(row, ring[:, 0, 2], deep))
+            o | dict(charms=charms), before, beside, (half, middle, lambda row: np.interp(row, ring[:, 0, 2], deep))
         ):
             if name.startswith("cushion"):
-                q = o["charms"][int(name.split(".")[1])]
-                piece = bring_out(piece, [sight(q["turn"]), sight(0 if q["view"] == "front" else 90)])
+                i = int(name.split(".")[1])
+                q = charms[i]
+                # Where the drawing leaves its place open it lies on the hair
+                free = None in o["charms"][i]["at"]
+                ways = [sight(q["turn"]), sight(0 if q["view"] == "front" else 90)]
+                piece = bring_out(piece, ways, share=0.01 if free else None)
+                for loop in loops.values():
+                    left = loop.under(Reach([dense(piece.points, piece.faces, 2.0)], axis))
+                    if left.shown.any():
+                        piece = lay_on(piece, looked(q["turn"], [left.outside()]), ways[0], 3 * loop.thick)
                 over.append(dense(piece.points, piece.faces, 2.0))
             yield name, piece, picture
-        around = {f"{q['kind']}.{i}": q for i, q in enumerate(o["charms"]) if "sides" in q}
-        axis = 0.0, 0.5 * (min(near.F.min(), far.F.min()) + far.B.max())
-        for name, q in around.items():
-            covers = Reach(over, axis) if over else None
-            yield (name, *chain(q["paint"], q["sides"], Reach(below(), axis), covers))
+        covers = Reach(over, axis) if over and loops else None
+        for name, loop in loops.items():
+            yield (name, *chain(loop if covers is None else loop.under(covers)))
 
     done = set()
     for name, piece, picture in worn():
@@ -123,11 +138,15 @@ def cameras(r, h, o):
             left, high, right, _ = paint["box"]
             top.append(high)
             wide += [abs(left), abs(right)]
-        if charm["kind"] == "cushion" and charm["view"] == "left" and max(charm["wide"]) < 80:
-            # A small one lies on the hair, see `solids.bring_out`. That is where its far side is
+        size = [w for w in charm.get("wide", []) if w is not None]  # from the front, if that is known
+        out = 0
+        if "sides" in charm:  # pulled tight over every lock, and those come out further than they were drawn
+            out = 24
+        elif charm["kind"] == "cushion" and charm["view"] == "left" and (max(size) < 80 or len(size) < 2):
+            out = min(size[0], 40)  # it lies on the hair, see `solids.bring_out`. That is where its far side is
+        if out:
             _, high, _, bottom = charm["paint"]["box"]
-            half = np.interp(np.arange(high, bottom), body["rows"], body["half_all"]).max()
-            wide.append(half + charm["wide"][0])
+            wide.append(np.interp(np.arange(high, bottom), body["rows"], body["half_all"]).max() + out)
 
     def frame(high, low, half, k):
         return dict(
