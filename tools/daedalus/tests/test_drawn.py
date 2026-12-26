@@ -190,6 +190,7 @@ def test_a_kit_says_what_is_wrong_with_it(small):
             lambda: small(lambda t: (t["layers"]["front"].pop("bangs"), t["layers"]["left"].pop("hair"))),
         ),
         ("the views and their parts", lambda: small(lambda t: t["layers"]["front"].update(hat="hat.png"))),
+        ("layers needs the name of a picture", lambda: small(lambda t: t.update(layers=["front.png"]))),
         ("relative", lambda: small(lambda t: t["layers"]["left"].update(hair="../hair.png"))),
         ("differ in size", lambda: small(front_bangs=disc[:30])),
         ("layer front.bangs is empty", lambda: small(front_bangs=np.zeros_like(disc))),
@@ -232,9 +233,14 @@ def test_crops_are_cut_and_asked_for(kit, tmp_path, small):
         ("words lacks", {"words": {"hair": "x"}}),
         ("lies outside the sheet", {"crops": {"front": [500, 20, 20]}}),
         ("needs the middle and the width", {"crops": {}}),
+        ("three numbers", {"crops": {"front": [30, 20]}}),
+        ("three numbers", {"crops": {"front": [30, "20", 20]}}),
+        ("boxes of four numbers", {"erase": [[0, 0, 5]]}),
     ):
         with pytest.raises(ValueError, match=match):
             crops(small[0](lambda t, more=more: words(t, **more)), tmp_path / "none")
+    with pytest.raises(ValueError, match="sheet needs the name"):
+        crops(small[0](lambda t: (words(t), t.pop("sheet"))), tmp_path / "none")
     assert not (tmp_path / "none").exists()
 
 

@@ -82,6 +82,8 @@ class Kit:
         if not isinstance(self.data, dict) or self.data.get("schema_version") != SCHEMA:
             raise ValueError(f"expected {SCHEMA}")
         self.layers = self.data.get("layers", {})
+        if not isinstance(self.layers, dict):
+            raise ValueError("layers needs the name of a picture for each part of each view")
         for view, parts in self.layers.items():
             if view not in PARTS or not isinstance(parts, dict) or set(parts) - set(PARTS[view]):
                 raise ValueError(f"layers of {view!r}: the views and their parts are {PARTS}")
@@ -108,7 +110,7 @@ class Kit:
             raise ValueError("the kit lacks layers: " + ", ".join(missing))
         for view, parts in self.layers.items():
             sizes = {self.need(view, part).size for part in parts}
-            if len(sizes) != 1:
+            if len(sizes) > 1:
                 raise ValueError(f"the layers of {view!r} differ in size: {sorted(sizes)}")
             for part in parts:
                 alpha = np.asarray(self.need(view, part).getchannel("A"))
@@ -119,23 +121,34 @@ class Kit:
         return self
 
 
+def numbers(value, count):
+    """Whether a value of the kit is a list of so many numbers."""
+    return isinstance(value, list) and [type(v) in (int, float) for v in value] == [True] * count
+
+
 def crops(kit, target):
     """Cut the parts of the sheet out and write the requests for their layers (`image-job/0.1` of Orpheus)."""
     kit = Kit(kit)
     data, folder = kit.data, kit.path.parent
-    if not isinstance(data.get("crops"), dict) or set(data["crops"]) - set(REQUESTS) or not data["crops"]:
+    if "sheet" not in data:
+        raise ValueError("sheet needs the name of the picture to cut from")
+    boxes, erase, words = data.get("crops"), data.get("erase", []), data.get("words", {})
+    if not isinstance(boxes, dict) or set(boxes) - set(REQUESTS) or not boxes:
         raise ValueError(f"crops needs the middle and the width of {sorted(REQUESTS)} on the sheet")
-    words = data.get("words", {})
-    if missing := [w for w in WORDS if not words.get(w)]:
+    if wrong := [view for view, box in boxes.items() if not numbers(box, 3)]:
+        raise ValueError(f"crops of {wrong}: three numbers, the middle (across, down) and the width")
+    if not isinstance(erase, list) or not all(numbers(box, 4) for box in erase):
+        raise ValueError("erase needs boxes of four numbers: left, top, right, bottom")
+    if missing := [w for w in WORDS if not isinstance(words, dict) or not words.get(w)]:
         raise ValueError(f"words lacks {missing}")
     with Image.open(folder / relative(data["sheet"])) as image:
         sheet = Image.new("RGB", image.size, "white")
         sheet.paste(image.convert("RGB"), mask=image.convert("RGBA").getchannel("A"))
-    for box in data.get("erase", []):  # what belongs to the figure beside it
-        sheet.paste((255, 255, 255), tuple(box))
+    for box in erase:  # what belongs to the figure beside it
+        sheet.paste((255, 255, 255), tuple(round(v) for v in box))
     made = {}
     with destination(target) as out:
-        for view, (across, down, wide) in data["crops"].items():
+        for view, (across, down, wide) in boxes.items():
             text, (a, b), number = REQUESTS[view]
             tall = wide * b / a
             box = [round(v) for v in (across - wide / 2, down - tall / 2, across + wide / 2, down + tall / 2)]
