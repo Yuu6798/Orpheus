@@ -1,15 +1,17 @@
 """Deterministic sampling of a painted, rigged triangular surface in metres."""
 
 import numpy as np
-from PIL import Image
 from scipy import sparse
 
 from .contract import keys, load_npz, number, read
 from .lighting import unit
+from .materials import bilinear as bilinear
+from .materials import paint
 from .skin import array, interpolate_moves, interpolate_skin, names, validate_skin
 
 STATIC = "aether-static/0.1"
 CM2_PER_M2 = 10000
+MIN_FACE_AREA_M2 = 1e-12
 
 
 def _mesh(design):
@@ -27,6 +29,10 @@ def _mesh(design):
         raise ValueError("expected a material per part")
     mesh["vertices"] = array(mesh, "vertices", (n, 3))
     array(mesh, "line_width", (n,))
+    if "ao" in mesh:
+        ao = array(mesh, "ao", (n,))
+        if np.any((ao < 0) | (ao > 1)):
+            raise ValueError("vertex ao must be in [0,1]")
     array(mesh, "uv", (n, 2))
     faces = array(mesh, "faces", (f, 3), integer=True)
     part = array(mesh, "part", (n,), integer=True)
@@ -94,9 +100,8 @@ def grid(orders):
     return face, bary
 
 
-def _feathers(mesh, orders, parts, steps):
+def _feathers(mesh, faces, orders, parts, steps):
     """The opposite vertex selects the outward side. Weld UV copies for the boundary test only."""
-    faces = mesh["faces"]
     canonical = mesh["seam"][faces] if "seam" in mesh else faces
     pairs = np.array([[1, 2], [2, 0], [0, 1]])
     edges = np.sort(canonical[:, pairs].reshape(-1, 2), axis=1)
@@ -129,8 +134,13 @@ def _samples(mesh, table, config):
     faces = mesh["faces"]
     a, b, c = mesh["vertices"][faces].transpose(1, 0, 2)
     area = 0.5 * np.linalg.norm(np.cross(b - a, c - a), axis=1)
-    if (area <= 0).any() or not np.isfinite(area).all():
-        raise ValueError("degenerate triangle")
+    if not np.isfinite(area).all():
+        raise ValueError("non-finite triangle area")
+    # A discarded tip must neither emit feathers nor hide an adjacent valid boundary edge.
+    active = np.flatnonzero(area >= MIN_FACE_AREA_M2)
+    if not len(active):
+        raise ValueError("no non-degenerate triangles remain")
+    faces, area = faces[active], area[active]
     density = rho[mesh["part"][faces[:, 0]]]
     orders = np.maximum(1, np.ceil(np.sqrt(2 * area * CM2_PER_M2 * density)))
     if not np.isfinite(orders).all() or np.sum(orders * (orders + 1) / 2) > np.iinfo(np.int32).max:
@@ -140,53 +150,14 @@ def _samples(mesh, table, config):
     k = np.zeros(len(face), np.uint16)
     outward = np.zeros((len(face), 3))
     if steps and feather.any():
-        f, coords, direction, level = _feathers(mesh, orders, feather, steps)
+        f, coords, direction, level = _feathers(mesh, faces, orders, feather, steps)
         face = np.concatenate([face, f])
         bary = np.vstack([bary, coords])
         outward = np.vstack([outward, direction])
         k = np.concatenate([k, level.astype(np.uint16)])
     sigma = number(config.get("sigma_scale", 0.78), "sigma_scale", positive=True)
     spacing = np.sqrt(area / (orders * (orders + 1) / 2))
-    return face, bary, outward, k, sigma * spacing[face], steps
-
-
-def bilinear(pixels, uv):
-    """Daedalus UVs have their origin at bottom left. The first texel centre is half a pixel in."""
-    h, w = pixels.shape[:2]
-    x = np.clip(uv[:, 0] * w - 0.5, 0, w - 1)
-    y = np.clip((1 - uv[:, 1]) * h - 0.5, 0, h - 1)
-    left, top = x.astype(int), y.astype(int)
-    right, bottom = np.minimum(w - 1, left + 1), np.minimum(h - 1, top + 1)
-    u, v = (x - left)[:, None], (y - top)[:, None]
-    upper = (1 - u) * pixels[top, left] + u * pixels[top, right]
-    lower = (1 - u) * pixels[bottom, left] + u * pixels[bottom, right]
-    return ((1 - v) * upper + v * lower) / 255
-
-
-def _paint(design, mesh, table, config, part, uv):
-    rgba = np.zeros((len(part), 4))
-    cutoff = np.zeros(len(part))
-    materials = mesh["materials"][part]
-    by_image = {}
-    for name in np.unique(materials):
-        style = table[name]
-        image = style.get("image", "paint.png")
-        by_image.setdefault(image, []).append(name)
-        threshold = max(
-            number(style.get("alpha_cutoff", 0), "alpha_cutoff", lower=0, upper=1),
-            number(config.get("alpha_cutoff", 0), "bake.alpha_cutoff", lower=0, upper=1),
-        )
-        cutoff[materials == name] = threshold
-    for image, entries in by_image.items():
-        select = np.isin(materials, entries)
-        with Image.open(design.files[f"{design.data['take']}/{image}"], formats=["PNG"]) as texture:
-            if getattr(texture, "n_frames", 1) != 1:
-                raise ValueError("expected a single paint image")
-            rgba[select] = bilinear(np.asarray(texture.convert("RGBA")), uv[select])
-    keep = (rgba[:, 3] > 0) & (rgba[:, 3] >= cutoff)
-    if not keep.any():
-        raise ValueError("no samples remain after alpha cutoff")
-    return rgba[keep], keep
+    return active[face], bary, outward, k, sigma * spacing[face], steps
 
 
 def _tangents(mesh, samples, vertices):
@@ -209,12 +180,14 @@ def sample(design):
     vertices = mesh["faces"][face]
     part = mesh["part"][vertices[:, 0]]
     uv = np.einsum("ij,ijk->ik", bary, mesh["uv"][vertices])
-    rgba, keep = _paint(design, mesh, table, config, part, uv)
+    rgba, keep, maps = paint(design, mesh, table, config, part, uv)
     face, bary, vertices, k, outward, radius = (x[keep] for x in (face, bary, vertices, k, outward, radius))
     samples = sparse.csr_matrix(
         (bary.ravel(), vertices.ravel(), np.arange(0, 3 * len(face) + 1, 3)),
         shape=(len(face), len(mesh["vertices"])),
     )
+    if "ao" in mesh:
+        rgba[:, :3] *= np.clip(samples @ mesh["ao"], 0, 1)[:, None]
     normal, tangent = _tangents(mesh, samples, vertices)
     direction = unit(outward - normal * (normal * outward).sum(axis=1, keepdims=True))
     step = number(config.get("feather_step_m", 0.002), "feather_step_m", positive=True)
@@ -237,6 +210,7 @@ def sample(design):
         face=face.astype(np.int32),
         barycentric=bary,
         feather=k,
+        **maps,
         **interpolate_skin(mesh, samples, tangent, normal),
         **interpolate_moves(mesh, samples),
     )

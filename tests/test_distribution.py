@@ -28,7 +28,7 @@ def test_build_backend_and_shared_dependency_pins_match():
     assert f'orpheus-model3d=={model["project"]["version"]}' in main["project"]["optional-dependencies"]["model3d"]
 
 
-@pytest.mark.parametrize("tool", ["tools/terpsichore", "tools/daedalus"])
+@pytest.mark.parametrize("tool", ["tools/terpsichore", "tools/daedalus", "tools/aether"])
 def test_independent_tools_share_the_pins_and_cooldown_and_are_watched_by_dependabot(tool):
     """独立した lock でも、numpy 以外の共有する直接依存・ビルド・待機日数は本体とそろえる。"""
     root = Path(__file__).resolve().parents[1]

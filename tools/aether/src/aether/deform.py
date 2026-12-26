@@ -7,6 +7,7 @@ import numpy as np
 from .bake import STATIC
 from .contract import keys, load_npz, number, read
 from .lighting import unit
+from .materials import base_rgb, validate_matcaps
 from .raster import Gaussians
 from .skin import LEVELS, array, validate_skin
 
@@ -16,6 +17,7 @@ def validate_static(data, bones):
         raise ValueError(f"expected {STATIC}")
     n = len(data["mu"])
     validate_skin(data, n)
+    validate_matcaps(data, n)
     if data["joints"].max() >= bones or (data["gradient_extra"][:, 0] >= bones).any():
         raise ValueError("bone index outside poses")
     array(data, "mu", (n, 3))
@@ -116,6 +118,7 @@ class Surface:
     d_v: np.ndarray
     normal: np.ndarray
     cov: np.ndarray
+    collapsed: int = 0
 
 
 def _morph(data, weights):
@@ -151,19 +154,39 @@ def _differentials(data, transforms, rest):
     return mu, d_u, d_v
 
 
+def _lbs_normals(data, transforms, mask):
+    """Rotate rest normals without translations or weight gradients, only at collapsed samples."""
+    rest = data["normals"][mask]
+    joints = data["joints"][mask]
+    shares = data["weights"][mask] / LEVELS
+    rotated = np.zeros_like(rest, dtype=float)
+    for ids, weight in zip(joints.T, shares.T, strict=True):
+        rotated += weight[:, None] * np.einsum("nij,nj->ni", transforms[ids, :3, :3], rest)
+    # Opposing rotations can cancel. A singular transform can erase even the dominant normal.
+    lost = np.linalg.norm(rotated, axis=1) < 1e-15
+    if lost.any():
+        dominant = joints[lost, np.argmax(shares[lost], axis=1)]
+        rotated[lost] = np.einsum("nij,nj->ni", transforms[dominant, :3, :3], rest[lost])
+        lost = np.linalg.norm(rotated, axis=1) < 1e-15
+        rotated[lost] = rest[lost]
+    return unit(rotated)
+
+
 def deform(data, transforms, weights=None):
     rest = data["mu"] if weights is None else _morph(data, weights)
     mu, d_u, d_v = _differentials(data, transforms, rest)
     cross = np.cross(d_u, d_v)
-    if (np.linalg.norm(cross, axis=1) < 1e-15).any():
-        raise ValueError("collapsed tangent plane")
+    collapsed = np.linalg.norm(cross, axis=1) < 1e-15
     normal = unit(cross)
     # Keep the stretch and shear in the two derivatives. Only the thickness axis is normalised.
     axes = np.stack((data["du"][:, None] * d_u, data["dv"][:, None] * d_v, data["eps_n"] * normal), axis=2)
     cov = axes @ axes.transpose(0, 2, 1)
+    if collapsed.any():
+        normal[collapsed] = _lbs_normals(data, transforms, collapsed)
+        cov[collapsed] = np.eye(3) * data["eps_n"] ** 2
     if not np.isfinite(mu).all() or not np.isfinite(cov).all():
         raise ValueError("non-finite deformation")
-    return Surface(mu, d_u, d_v, normal, cov)
+    return Surface(mu, d_u, d_v, normal, cov, int(np.count_nonzero(collapsed)))
 
 
 def illuminate(data, surface, camera, light):
@@ -177,5 +200,5 @@ def illuminate(data, surface, camera, light):
     gain = np.array(tint["shadow"]) + shade[:, None] * (np.array(tint["light"]) - tint["shadow"])
     rim = (1 - facing) ** 2 * np.clip(0.55 + 0.45 * (surface.normal @ source), 0, 1)
     forward = np.clip(-(view @ source), 0, 1) ** 6 * (data["feather"] > 0)
-    color = data["rgb"] * gain + (0.6 * rim + 0.45 * forward)[:, None] * back
+    color = base_rgb(data, surface.normal, camera) * gain + (0.6 * rim + 0.45 * forward)[:, None] * back
     return Gaussians(surface.mu, surface.cov, color, data["opacity"])

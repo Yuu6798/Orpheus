@@ -33,6 +33,24 @@ def cloud(z, opacities, rgb=None):
     )
 
 
+def test_hdr_energy_survives_coc_and_transmittance_until_rgb8_conversion():
+    c = replace(camera(), lens_mm=100.0)
+    lens = {"aperture_f": 1.0}
+    # Through a translucent black foreground, an over-white emitter should still add light.
+    g = cloud([1, 2], [0.4, 0.3], [[0, 0, 0], [12, 3, 1]])
+    uv, _, _, rgb, alpha = project(g, c, lens)
+    np.testing.assert_array_equal(rgb, g.rgb)
+    np.testing.assert_array_equal(uv[1], [4.5, 3.5])
+    assert 0 < alpha[1] < 0.3
+    expected = (1 - alpha[0]) * alpha[1] * rgb[1]
+    assert expected[0] > 1 > expected[1] > expected[2] > 0
+    image, depth = rasterize(g, c, lens=lens)
+    np.testing.assert_array_equal(image[3, 4], np.rint(255 * np.clip(expected, 0, 1)))
+    sdr, other_depth = rasterize(replace(g, rgb=np.minimum(g.rgb, 1)), c, lens=lens)
+    assert image[3, 5, 0] > sdr[3, 5, 0]
+    np.testing.assert_array_equal(depth, other_depth)
+
+
 def test_projection_and_optics():
     c = camera()
     g = cloud([2, 4, 8], [0.8] * 3)

@@ -38,6 +38,8 @@ def render(design, folder):
         beauty.append(row)
         z = save_frame(folder, "frames_depth", camera, depth)
         rows.append(dict(row, depth=z["file"], count=len(scene.mu)))
+        if surface.collapsed:
+            rows[-1]["collapsed_tangents"] = surface.collapsed
     write(
         folder / "frames.json",
         dict(

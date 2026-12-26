@@ -225,9 +225,10 @@ def _world(row, transform):
         sh = array("sh", (degree_count, 3))
     else:
         colors = array("colors", (3,))
-        if (colors < 0).any() or (colors > 1).any():
-            raise ValueError("stage colors must be in [0,1]")
-        sh = (colors[:, None, :] - 0.5) / C0
+        if (colors < 0).any():
+            raise ValueError("stage colors must be nonnegative")
+        with np.errstate(over="raise"):
+            sh = (colors[:, None, :] - 0.5) / C0
     rot, linear, shift = transform
     local = np.eye(3)
     if "rotations" in row:

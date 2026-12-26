@@ -18,6 +18,7 @@ FLAGS = (
     "python_core_smokes",
     "python_terpsichore",
     "python_daedalus",
+    "python_aether",
     "python_desktop",
     "node",
     "render_smoke",
@@ -67,6 +68,9 @@ def _apply_github(path: str, result: dict[str, bool]) -> bool:
     if path == ".github/check-daedalus.py":
         _enable(result, "python", "python_daedalus")
         return True
+    if path == ".github/check-aether.py":
+        _enable(result, "python", "python_aether")
+        return True
     if path in {".github/list-desktop-tests.py", ".github/assert-no-pytest-skips.py"}:
         _enable(result, "python", "python_desktop", "blender_vrm", "blender_model3d")
         return True
@@ -89,6 +93,11 @@ def _apply_tools(path: str, result: dict[str, bool]) -> bool:
     if path.startswith("tools/daedalus/"):
         _enable(result, "python", "python_daedalus", "blender_vrm", "blender_daedalus")
         if path in {"tools/daedalus/pyproject.toml", "tools/daedalus/uv.lock"}:
+            _enable(result, "dependency_audit")
+        return True
+    if path.startswith("tools/aether/"):
+        _enable(result, "python", "python_aether")
+        if path in {"tools/aether/pyproject.toml", "tools/aether/uv.lock"}:
             _enable(result, "dependency_audit")
         return True
     if path.startswith("tools/model3d/"):

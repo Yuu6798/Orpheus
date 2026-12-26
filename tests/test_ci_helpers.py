@@ -48,7 +48,7 @@ def test_only_the_named_skip_reasons_are_accepted(tmp_path, reasons, allowed, co
 def test_ci_scope_skips_heavy_jobs_on_docs_only_pr():
     flags = scope_for("docs/runbook.md", "README.md")
     assert flags["python"] is True
-    for skipped in ("distribution", "python_core_smokes", "python_terpsichore", "python_daedalus",
+    for skipped in ("distribution", "python_core_smokes", "python_terpsichore", "python_daedalus", "python_aether",
                     "python_desktop", "node", "render_smoke", "dependency_audit", "blender_vrm"):
         assert flags[skipped] is False, skipped
 
@@ -64,6 +64,7 @@ def test_ci_scope_isolates_terpsichore_daedalus_model3d_and_node():
     assert daed["python_daedalus"] is True and daed["blender_vrm"] is True and daed["blender_daedalus"] is True
     assert daed["blender_model3d"] is False and daed["blender_terpsichore"] is False
     assert daed["distribution"] is False and daed["python_desktop"] is False and daed["render_smoke"] is False
+    assert daed["python_aether"] is False
 
     m3d = scope_for("tools/model3d/src/model3d/mesh.py")
     assert m3d["distribution"] is True and m3d["python_core_smokes"] is True and m3d["python_desktop"] is True
@@ -90,6 +91,19 @@ def test_ci_scope_isolates_terpsichore_daedalus_model3d_and_node():
 
     e2e_py = scope_for("tests/ui/e2e/fixture.py")
     assert e2e_py["python"] is True and e2e_py["node"] is True and e2e_py["render_smoke"] is True
+
+
+@pytest.mark.parametrize(("path", "extra"), [
+    ("tools/aether/src/aether/bake.py", set()),
+    ("tools/aether/tests/test_render.py", set()),
+    (".github/check-aether.py", set()),
+    ("tools/aether/src/aether/viewer/splat.html", {"node"}),
+    ("tools/aether/pyproject.toml", {"dependency_audit"}),
+    ("tools/aether/uv.lock", {"dependency_audit"}),
+])
+def test_ci_scope_runs_the_isolated_aether_checks(path, extra):
+    enabled = {key for key, value in scope_for(path).items() if value}
+    assert enabled == {"python", "python_aether"} | extra
 
 
 def test_ci_scope_fails_open_on_push_unknown_and_shared_files():
