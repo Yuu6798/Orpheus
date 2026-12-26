@@ -298,6 +298,15 @@ def test_split_ends_shine_beside_their_lock(shell):
         assert np.interp(place, down, middle[:, 2]) == pytest.approx(185, abs=8) and (height, strength) == (20, 0.9)
 
 
+def test_the_inside_of_a_lock_may_leave_out_its_painted_edges(shell):
+    group = cape(shell)[0].group
+    whole, inset = (painted(cape(shell)[:1], shell, inner=(group,), inset=v)[1][group] for v in (0.0, 0.4))
+    moved = np.abs(whole.uv - inset.uv).max(axis=(1, 2)) > 1e-9
+    assert np.allclose(whole.points, inset.points) and 0 < moved.sum() < len(moved)
+    inside = whole.uv[moved][..., 0], inset.uv[moved][..., 0]
+    assert np.ptp(inside[1]) == pytest.approx(0.6 * np.ptp(inside[0]), rel=0.02)
+
+
 def test_a_layer_that_fills_its_crop_is_read_by_its_alpha():
     strap = Image.new("RGBA", (160, 24), (0, 0, 0, 0))
     ImageDraw.Draw(strap).rounded_rectangle((0, 0, 159, 23), 4, fill=(200, 40, 40, 255))

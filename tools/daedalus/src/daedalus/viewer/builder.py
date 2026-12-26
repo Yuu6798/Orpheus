@@ -90,7 +90,7 @@ def write_viewer(folder, design, mesh, sk, track, fps, views, drivers, swayed=No
         group = GROUPS.index(info["group"])
         kind = KINDS.index(info["kind"])
         props.append([group, kind, mask, outline["widths"].get(name, 0) * 0.001])
-        inks.append(outline["colors"].get(name, [0, 0, 0]))
+        inks.append([*outline["colors"].get(name, [0, 0, 0]), outline.get("sinks", {}).get(name, 0) * 0.001])
         entry = lit.get("painted", {}).get(material, {})
         tones.append(
             [*entry.get("band", [0.30, 0.42]), int("shadow_only" in entry), int(material in lit.get("unlit", {}))]

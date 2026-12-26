@@ -202,7 +202,7 @@ layout(location=7) in float part;
 layout(location=8) in vec4 style;
 layout(location=9) in vec4 rect;
 layout(location=10) in vec3 shadeColor;
-layout(location=11) in vec3 inkLinear;
+layout(location=11) in vec4 inkLinear;
 layout(location=12) in vec4 profile;
 layout(location=13) in vec4 skinValues;
 #ifdef FINISH
@@ -239,7 +239,7 @@ void main(){
   props=style;
   area=rect;
   tone=shadeColor;
-  ink=inkLinear;
+  ink=inkLinear.rgb;
   ramp=profile;
   skin=skinValues;
 #ifdef FINISH
@@ -262,6 +262,7 @@ void main(){
 #else
       p+=normal*width*style.w;
 #endif
+      p-=eye*inkLinear.a;
     }
     if(pass==2){
       if(int(style.y)!=3) show=false;
@@ -839,7 +840,7 @@ async function init(){
   attr(5,buffer(decode(data.line_width)),1);attr(6,buffer(decode(data.ao)),1);attr(7,buffer(parts),1);
   attr(8,buffer(expand(decode(data.style),parts)),4);attr(9,buffer(expand(decode(data.rects),parts)),4);
   attr(10,buffer(expand(decode(data.shades),parts,3)),3);
-  attr(11,buffer(expand(decode(data.inks),parts,3)),3);
+  attr(11,buffer(expand(decode(data.inks),parts,4)),4);
   attr(12,buffer(expand(decode(data.profiles),parts)),4);
   attr(13,buffer(expand(decode(data.skinOptions),parts)),4);
   if(finish)attr(14,buffer(expand(decode(data.sheen),parts)),4);
