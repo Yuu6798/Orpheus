@@ -247,6 +247,21 @@
    ]
   },
   {
+   "name": "daedalus-kit",
+   "role": "input",
+   "summary": "レイヤーに分けた頭の絵の場所と、設定画からの切り出し・依頼文の言葉",
+   "versions": [
+    "0.1"
+   ],
+   "current": "0.1",
+   "key": "schema_version",
+   "schemas": {},
+   "writers": [],
+   "readers": [
+    "tools/daedalus/src/daedalus/drawn/kit.py"
+   ]
+  },
+  {
    "name": "daedalus-manifest",
    "role": "record",
    "summary": "立体モデルの入力、組立コード、環境と出力の指紋",
@@ -289,7 +304,8 @@
    "key": "schema_version",
    "schemas": {},
    "writers": [
-    "tools/daedalus/src/daedalus/demo.py"
+    "tools/daedalus/src/daedalus/demo.py",
+    "tools/daedalus/src/daedalus/drawn/recipe.py"
    ],
    "readers": [
     "tools/daedalus/src/daedalus/contract.py"
@@ -1173,7 +1189,9 @@
    "schemas": {
     "0.1": "src/mv_pipeline/handoff_job.py:JOB_JSON_SCHEMA"
    },
-   "writers": [],
+   "writers": [
+    "tools/daedalus/src/daedalus/drawn/kit.py"
+   ],
    "readers": [
     "src/mv_pipeline/handoff_job.py"
    ]

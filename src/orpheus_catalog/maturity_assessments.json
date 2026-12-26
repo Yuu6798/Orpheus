@@ -1124,6 +1124,22 @@
       "promotion_criteria": ["デモは合成のままにする。ほかの操作の確認とは分けて扱う。"]
     },
     {
+      "ids": ["daedalus.crops", "daedalus.head"],
+      "maturity": "experimental",
+      "reviewed_on": "2026-12-26",
+      "review_basis": "現行のコードとテスト、非公開の実キャラクター 3 体のレイヤー分解図での実行と目視。",
+      "next_review": "次の実制作完了時、対象操作の挙動変更PR、次回リリース前のうち最初の時点。",
+      "reason": "答えの分かっている架空の頭 1 つと、実キャラクター 3 体の一作目まで。一作目から完成まで仕上げた制作は、まだ無い。",
+      "scope": "レイヤーに分けた正面・左の横顔・目の絵からの、頭の設計書の書き出しと、設定画の切り出し・レイヤー分解の依頼文。首から下は含まない。",
+      "evidence": [
+        {"path": "docs/daedalus-drawn.md", "section": "## 確かめたことと、まだ無い物", "summary": "架空の頭での答え合わせと、実キャラクター 3 体での束の数・重なり・残った粗。"},
+        {"path": "tools/daedalus/tests/test_drawn.py", "section": "def test_the_face_is_found_where_it_was_drawn", "summary": "描いた目・口・横顔の位置と色を、読んだ表と照らす。"},
+        {"path": "tools/daedalus/tests/test_drawn.py", "section": "def test_the_head_is_built_from_the_tables_and_lies_on_the_drawing", "summary": "読んだ表から組んだ頭が、検査を通り、描いた絵に重なる。"}
+      ],
+      "limitations": ["絵に描かれていない所（真上、後ろの絵が無いときの後頭部、耳の裏）は、まわりの束から補う。斜めの見え方は、絵の側から照合できない。", "髪・角・飾り・鼻と口の色と形は、渡した絵から直に読む。使ってよい絵だけを渡す。", "レイヤーに分ける画像生成は含まない。分けた絵の描き足しや消し忘れは、人が見て直す。"],
+      "promotion_criteria": ["一作目を直して仕上げた実キャラクターの制作 1 本を、読んだ表から描画の照合まで通して記録する。"]
+    },
+    {
       "ids": ["workflow.daedalus", "daedalus.build", "daedalus.measure", "daedalus.verify", "daedalus.replay", "daedalus.freeze", "daedalus.blender", "daedalus.render", "daedalus.recipe"],
       "maturity": "experimental",
       "reviewed_on": "2026-12-26",
