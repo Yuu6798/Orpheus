@@ -25,9 +25,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    # PR 時のみ変更ファイルから必要なジョブを絞る（push / 未分類 / 差分取得不可は全実行へ安全フォールバック）。
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      distribution: ${{ steps.scope.outputs.distribution }}
+      python: ${{ steps.scope.outputs.python }}
+      python_core_smokes: ${{ steps.scope.outputs.python_core_smokes }}
+      python_terpsichore: ${{ steps.scope.outputs.python_terpsichore }}
+      python_daedalus: ${{ steps.scope.outputs.python_daedalus }}
+      python_desktop: ${{ steps.scope.outputs.python_desktop }}
+      node: ${{ steps.scope.outputs.node }}
+      render_smoke: ${{ steps.scope.outputs.render_smoke }}
+      dependency_audit: ${{ steps.scope.outputs.dependency_audit }}
+      blender_vrm: ${{ steps.scope.outputs.blender_vrm }}
+      blender_model3d: ${{ steps.scope.outputs.blender_model3d }}
+      blender_terpsichore: ${{ steps.scope.outputs.blender_terpsichore }}
+      blender_daedalus: ${{ steps.scope.outputs.blender_daedalus }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+      - name: Classify changed paths
+        id: scope
+        run: |
+          python3 .github/ci-scope.py \
+            --event "${{ github.event_name }}" \
+            --base "${{ github.event.pull_request.base.sha }}" \
+            --head "${{ github.sha }}"
+
   distribution:
     # Test the built wheel outside both the checkout and the editable dev environment.
-    if: github.event_name != 'schedule'
+    needs: [changes]
+    if: github.event_name != 'schedule' && needs.changes.outputs.distribution == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     strategy:
@@ -68,9 +101,10 @@ jobs:
 
   python:
     # README が宣言する Python 3.11〜3.13 のすべてで音声解析・FX・model3d を検証する。
-    if: github.event_name != 'schedule'
+    needs: [changes]
+    if: github.event_name != 'schedule' && needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -119,7 +153,13 @@ jobs:
 
       - name: Check types for Linux, macOS and Windows
         run: |
-          for platform in linux darwin win32; do
+          # Python 3.13 で 3 OS を網羅し、3.11 / 3.12 は Linux のみに絞って重複実行を減らす（9 回 -> 5 回）。
+          if [ "$UV_PYTHON" = "3.13" ]; then
+            platforms="linux darwin win32"
+          else
+            platforms="linux"
+          fi
+          for platform in $platforms; do
             echo "ty $platform Python $UV_PYTHON"
             uv run --no-sync ty check --error-on-warning --python-version "$UV_PYTHON" --python-platform "$platform"
           done
@@ -138,6 +178,7 @@ jobs:
       # technical_pass は構造検査 (復号・寸法・fps・フレーム数・色タグ・音声の尺) であり、見た目の合否ではない。
       # 検査は ffmpeg だけで行うので ffprobe は要らない（明示設定がなければ imageio-ffmpeg 同梱版を優先）。
       - name: fx smoke (demo -> render -> technical_pass)
+        if: needs.changes.outputs.python_core_smokes == 'true'
         run: |
           uv run --no-sync mv fx demo "$RUNNER_TEMP/fxdemo" --width 320 --height 180 --duration 2
           uv run --no-sync mv fx render "$RUNNER_TEMP/fxdemo/spec.json" --out "$RUNNER_TEMP/fxruns" > "$RUNNER_TEMP/fx-render.json"
@@ -145,6 +186,7 @@ jobs:
           uv run --no-sync python -c "import json, sys; r = json.load(open(sys.argv[1])); assert r['status'] == 'succeeded' and r['technical_pass'] is True and r['grid'], r" "$RUNNER_TEMP/fx-render.json"
       # fx-timeline: 合成の 3 ショットと合成の動画のループ 1 ショットを cut 以外のつなぎ (black / xfade / flash) で 1 本に -> technical_pass。
       - name: fx timeline smoke (demo -> render -> technical_pass)
+        if: needs.changes.outputs.python_core_smokes == 'true'
         run: |
           uv run --no-sync mv fx timeline demo "$RUNNER_TEMP/fxtimeline" --duration 3
           uv run --no-sync mv fx timeline render "$RUNNER_TEMP/fxtimeline/timeline.json" --out "$RUNNER_TEMP/fxtimelineruns" --quiet > "$RUNNER_TEMP/fx-timeline.json"
@@ -153,12 +195,14 @@ jobs:
       # 公開のfx歌詞MV入口。外部PNGを合成し、背景から音声付き動画までの証拠をworkflowで照合する。
       # 実曲の同期精度・知覚品質・速度の比較ではない。ブラウザーも外部通信も使わない。
       - name: fx lyric MV smoke (timeline -> overlay -> audio -> workflow)
+        if: needs.changes.outputs.python_core_smokes == 'true'
         run: |
           uv run --no-sync python examples/fx_mv/run.py "$RUNNER_TEMP/fx-mv-example" > "$RUNNER_TEMP/fx-mv-result.json"
           cat "$RUNNER_TEMP/fx-mv-result.json"
           uv run --no-sync python -c "import json, sys; r = json.load(open(sys.argv[1], encoding='utf-8')); assert r['technical_pass'] is True and r['workflow'] == 'complete' and r['accepted'] is False, r" "$RUNNER_TEMP/fx-mv-result.json"
 
       - name: dance smoke (demo -> render -> technical_pass)
+        if: needs.changes.outputs.python_core_smokes == 'true'
         run: |
           uv run --no-sync mv dance demo "$RUNNER_TEMP/dancedemo" --width 180 --height 320 --duration 2
           uv run --no-sync mv dance render "$RUNNER_TEMP/dancedemo/spec.json" --out "$RUNNER_TEMP/danceruns" > "$RUNNER_TEMP/dance-render.json"
@@ -168,6 +212,7 @@ jobs:
       # gate (書き出し前の検査) の一気通貫: 正解の分かっている合成素材 -> 行・秒の確認表 -> 検査 -> expected.json と照合。
       # 声の代役は倍音だけの合成音で、実曲の歌い出しの推定精度ではない。check は既定のずらしで不合格（終了コード 1）が正解。
       - name: gate smoke (demo -> lines -> check -> expected)
+        if: needs.changes.outputs.python_core_smokes == 'true'
         run: |
           uv run --no-sync mv gate demo "$RUNNER_TEMP/gatedemo"
           uv run --no-sync mv gate lines "$RUNNER_TEMP/gatedemo/lyrics.lrc" "$RUNNER_TEMP/gatedemo/lines" --vocals "$RUNNER_TEMP/gatedemo/vocals.wav"
@@ -193,6 +238,7 @@ jobs:
       # inspect (生成動画の検品) の一気通貫: 合成素材 (異常を 7 か所に入れた緑背景の人物と設定画) -> 検品 -> 入れたコマと分類で見つかる。
       # 合成素材で働くことの確かめで、実作品での見落とし・誤検出の少なさや作品の採否ではない。VLM は代役 (画像を読まず、送信しない) だけを呼ぶ。
       - name: inspect smoke (demo -> check -> injected anomalies found)
+        if: needs.changes.outputs.python_core_smokes == 'true'
         run: |
           uv run --no-sync mv inspect demo "$RUNNER_TEMP/inspectdemo"
           uv run --no-sync python -c "import json, sys; json.dump({'tool': 'vlm-standin', 'version': '0.1', 'sends_data': False, 'argv': [sys.executable, sys.argv[2], '--request', '{request}', '--output', '{output}', '--echo-events', 'other']}, open(sys.argv[1], 'w'))" "$RUNNER_TEMP/vlm-standin.json" "$GITHUB_WORKSPACE/scripts/vlm_standin.py"
@@ -211,7 +257,7 @@ jobs:
           PY
 
       - name: Terpsichore (isolated package, reproducible motion and model3d handoff)
-        if: matrix.python-version == '3.13'
+        if: matrix.python-version == '3.13' && needs.changes.outputs.python_terpsichore == 'true'
         run: |
           uv sync --locked --project tools/terpsichore
           uv run --no-sync --project tools/terpsichore pytest -q tools/terpsichore/tests
@@ -229,13 +275,13 @@ jobs:
           python .github/check-terpsichore.py
 
       - name: Set up Node for the Daedalus swing comparison
-        if: matrix.python-version == '3.13'
+        if: matrix.python-version == '3.13' && needs.changes.outputs.python_daedalus == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
       - name: Daedalus (isolated package, synthetic models and portable replay)
-        if: matrix.python-version == '3.13'
+        if: matrix.python-version == '3.13' && needs.changes.outputs.python_daedalus == 'true'
         run: |
           uv sync --locked --project tools/daedalus
           uv run --no-sync --project tools/daedalus ruff check tools/daedalus
@@ -248,6 +294,7 @@ jobs:
       # model3d (自作 3D ツール) の一気通貫: 合成素材 -> 押し出し・結合・貫通の補正・検査・OBJ -> run の status。
       # status は構造と数値の検査であり、見た目の採否や実キャラの資産での成立ではない。Blender や生成器は呼ばない。
       - name: model3d smoke (demo -> run -> succeeded)
+        if: needs.changes.outputs.python_core_smokes == 'true'
         run: |
           uv run --no-sync model3d demo "$RUNNER_TEMP/model3d-demo"
           uv run --no-sync model3d run "$RUNNER_TEMP/model3d-demo/recipe.json" --out "$RUNNER_TEMP/model3d-runs" --quiet > "$RUNNER_TEMP/model3d-run.json"
@@ -257,6 +304,7 @@ jobs:
       # 設定画 -> 初期モデル: 前処理 (自作) -> 代役の生成器 (別プロセス。輪郭の箱で、生成ではない) -> 検査 -> 記録。
       # 生成の工程は契約として常に needs_review なので、run の status も needs_review が正常。本物の生成器 (TripoSR) は CI で動かさない。
       - name: model3d generate smoke (sheet -> stand-in backend -> needs_review)
+        if: needs.changes.outputs.python_core_smokes == 'true'
         run: |
           uv run --no-sync model3d run "$RUNNER_TEMP/model3d-demo/recipe_generate.json" --out "$RUNNER_TEMP/model3d-runs" --quiet > "$RUNNER_TEMP/model3d-generate.json"
           cat "$RUNNER_TEMP/model3d-generate.json"
@@ -267,7 +315,8 @@ jobs:
     # Windows と macOS でも主要な pytest を動かす。時間のため 2 つに分ける。
     # 除くもの: 固定した基準との画素・バイトの比較（基準を作れる Linux の python ジョブで行う）、Blender、
     # Terpsichore（別環境）。許す skip は OS の機能が無いものだけで、extra の不足による skip は不合格にする。
-    if: github.event_name != 'schedule'
+    needs: [changes]
+    if: github.event_name != 'schedule' && needs.changes.outputs.python_desktop == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -304,7 +353,8 @@ jobs:
 
   node:
     # README が宣言する Node.js 22 以上の下端のみ検証する (Remotion は保守凍結)。
-    if: github.event_name != 'schedule'
+    needs: [changes]
+    if: github.event_name != 'schedule' && needs.changes.outputs.node == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -337,8 +387,12 @@ jobs:
     # 合成素材 (mv demo) で Python -> Remotion -> MP4 -> verify の一気通貫を実描画する。
     # 画素/フォント一致は検証しない (technical_pass = 構造検査のみ)。
     # Chrome の取得、描画、再検査、完了確認のいずれの失敗も CI の失敗にする。
-    if: github.event_name != 'schedule'
-    needs: [python, node]
+    needs: [changes, python, node]
+    if: >-
+      ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.result == 'success'
+      && needs.python.result != 'failure' && needs.python.result != 'cancelled'
+      && needs.node.result != 'failure' && needs.node.result != 'cancelled'
+      && needs.changes.outputs.render_smoke == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -410,6 +464,10 @@ jobs:
   dependency-audit:
     # uv.lock の固定版を export した requirements (全 extras + 全 group) を pip-audit で照合する。
     # lock には Python 版による fork があり得るため両端の版で回す。
+    needs: [changes]
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'schedule'
+      || (needs.changes.result == 'success' && needs.changes.outputs.dependency_audit == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -457,7 +515,8 @@ jobs:
           uv run --no-sync python .github/check-dependency-audit.py "$RUNNER_TEMP/daedalus-requirements.txt"
 
   blender-vrm:
-    if: github.event_name != 'schedule'
+    needs: [changes]
+    if: github.event_name != 'schedule' && needs.changes.outputs.blender_vrm == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -532,12 +591,14 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Run Blender and VRM integration tests
+        if: needs.changes.outputs.blender_model3d == 'true'
         run: |
           xvfb-run -a uv run --no-sync pytest -m blender --strict-markers -ra --tb=short \
             --junitxml="$RUNNER_TEMP/blender-tests.xml" tools/model3d/tests
           python .github/assert-no-pytest-skips.py "$RUNNER_TEMP/blender-tests.xml"
 
       - name: Round-trip the generated Terpsichore armature through Blender
+        if: needs.changes.outputs.blender_terpsichore == 'true'
         run: |
           uv sync --locked --project tools/terpsichore
           demo="$RUNNER_TEMP/terpsichore-blender"
@@ -547,7 +608,9 @@ jobs:
           uv run --no-sync --project tools/terpsichore terpsichore verify "$demo/extracted"
 
       - name: Daedalus rig, Terpsichore motion, model3d handoff and EEVEE round trip
+        if: needs.changes.outputs.blender_daedalus == 'true'
         run: |
+          uv sync --locked --project tools/terpsichore
           uv sync --locked --project tools/daedalus
           xvfb-run -a uv run --no-sync --project tools/daedalus python tools/daedalus/tests/interop.py \
             --terpsichore "$PWD/tools/terpsichore/.venv/bin/terpsichore" \
