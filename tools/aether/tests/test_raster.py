@@ -1,0 +1,120 @@
+"""Analytic camera, projected covariance and front-to-back visibility checks."""
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from aether.raster import BATCH, Camera, Gaussians, coc, project, rasterize
+
+
+def camera(size=(9, 7)):
+    return Camera(
+        1,
+        size,
+        30,
+        np.zeros(3),
+        np.diag([1.0, -1, -1]),
+        50.0,
+        np.array(size) * 0.5,
+        4.0,
+        np.array([0, 0, -4.0]),
+        50.0,
+    )
+
+
+def cloud(z, opacities, rgb=None):
+    n = len(z)
+    return Gaussians(
+        np.column_stack((np.zeros((n, 2)), -np.asarray(z))),
+        np.repeat((np.eye(3) * 0.01)[None], n, axis=0),
+        np.ones((n, 3)) if rgb is None else np.array(rgb, float),
+        np.array(opacities, float),
+    )
+
+
+def test_projection_and_optics():
+    c = camera()
+    g = cloud([2, 4, 8], [0.8] * 3)
+    g.mu[0, :2] = [0.2, 0.3]
+    lens = {"aperture_f": 2}
+    sigma = coc(c, np.array([2, 4, 8]), lens)
+    np.testing.assert_allclose(sigma, [0.15625, 0, 0.078125])
+    uv, depth, cov, _, alpha = project(g, c, lens)
+    np.testing.assert_allclose(uv[0], c.principal + [5, -7.5])
+    np.testing.assert_array_equal(depth, [2, 4, 8])
+    jac = np.array([[25, 0, 2.5], [0, -25, -3.75]])
+    base = jac @ g.cov[0] @ jac.T
+    np.testing.assert_allclose(cov[0], base + (sigma[0] ** 2 + 0.3) * np.eye(2))
+    assert alpha[0] == pytest.approx(0.8 * np.sqrt(np.linalg.det(base) / np.linalg.det(cov[0])))
+    # In the absence of lens_mm derive the physical aperture from sensor width.
+    assert coc(replace(c, lens_mm=None), np.array([2]), dict(lens, sensor_width_mm=9))[0] == pytest.approx(sigma[0])
+
+
+def test_depth_order_and_effective_occlusion():
+    g = cloud([8, 2, 4, -1], [1, 0.3, 0.4, 1], [[0, 0, 1], [1, 0, 0], [0, 1, 0], [1, 1, 1]])
+    color, z = rasterize(g, camera(), depth_range_m=(2, 10))
+    # 30% red, 0.7 * 40% green, remaining 42% blue. The second layer passes 50%.
+    np.testing.assert_array_equal(color[3, 4], np.rint(np.array([0.3, 0.28, 0.42]) * 255))
+    assert z[3, 4] == round(65535 * 0.75)
+    assert z.dtype == np.uint16 and color.dtype == np.uint8
+    assert rasterize(g, camera(), depth_range_m=(2, 10), tau_occ=0.9)[1][3, 4] == round(65535 / 4)
+    assert rasterize(g, camera(), depth_range_m=(2, 10), tau_occ=0.25)[1][3, 4] == 65535
+
+
+def test_equal_depth_stability_clamping_and_empty_pixels():
+    red, blue = [1, 0, 0], [0, 0, 1]
+    g = cloud([1, 1], [1, 1], [red, blue])
+    col, dep = rasterize(g, camera(), depth_range_m=(2, 4))
+    assert col[3, 4].tolist() == [255, 0, 0] and dep[3, 4] == 65535
+    for z, alpha in [(-1, 1), (10, 1), (2, 0.49), (2, 0)]:
+        col, dep = rasterize(cloud([z], [alpha]), camera(), depth_range_m=(2, 4))
+        assert not dep.any()
+    c = camera((19, 17))
+    blank, depth = rasterize(cloud([-2], [1]), c, background_rgb=[0, 0, 1])
+    assert not depth.any() and np.all(blank == [0, 0, 255])
+
+
+def test_batch_boundary():
+    g = cloud([1] * BATCH + [3], [0.001] * BATCH + [0.9])
+    _, dep = rasterize(g, camera((1, 1)), depth_range_m=[0, 5])
+    assert dep[0, 0] == round(65535 * 0.4)
+
+
+def test_tiles_agree_with_scalar_reference():
+    c = camera((21, 13))
+    g = cloud([3.2, 2.5, 4, 3.2], [0.7, 0.9, 0.8, 0.5], np.eye(4, 3))
+    g.mu[:, :2] = [[0.1, 0.1], [-0.1, -0.2], [0.5, 0], [-0.4, 0.1]]
+    g.cov[0, 0, 1] = g.cov[0, 1, 0] = 0.008
+    rgb, depth = rasterize(g, c, depth_range_m=(1, 5))
+    uv, z, cov, colors, opacities = project(g, c, {})
+    for y, x in np.ndindex(depth.shape):
+        t, hit = 1.0, 0.0
+        color = np.zeros(3)
+        for i in range(len(z)):
+            d = [x + 0.5, y + 0.5] - uv[i]
+            q = d @ np.linalg.inv(cov[i]) @ d
+            if q > 16:
+                continue
+            a = np.exp(-q / 2) * opacities[i]
+            color += t * a * colors[i]
+            t *= 1 - a
+            if not hit and t <= 0.5:
+                hit = z[i]
+        assert np.array_equal(rgb[y, x], np.rint(color * 255))
+        assert depth[y, x] == (round((5 - hit) / 4 * 65535) if hit else 0)
+
+
+def test_subdivided_tile_bins_keep_the_same_order(monkeypatch):
+    from aether import raster
+
+    c = camera((27, 19))
+    g = cloud([3, 2, 2, 4], [0.4, 0.3, 0.9, 0.1], np.eye(4, 3))
+    g.cov[0] *= 1000
+    g.cov[1] *= 10
+    g.mu[-1, 0] = 12
+    expected = rasterize(g, c)
+    monkeypatch.setattr(raster, "MAX_PAIRS", 1)
+    actual = rasterize(g, c)
+    for x, y in zip(actual, expected, strict=True):
+        np.testing.assert_array_equal(x, y)

@@ -33,6 +33,17 @@
       "patternProperties": {"^x_": {}},
       "additionalProperties": false
     },
+    "depth_occlusion": {
+      "description": "room_depth と char_depth がそろったコマだけ人物を遮る。共通の線形深度（手前が白の 16 bit グレースケール PNG）を使う。省略または null で無効",
+      "type": ["object", "null"],
+      "required": ["depth_range_m"],
+      "properties": {
+        "depth_range_m": {"description": "両方の深度の [手前, 奥]（m、手前 < 奥）", "type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": 0}},
+        "feather_m": {"description": "深度差 0 の前後でなじませる片側の幅（m）", "type": "number", "exclusiveMinimum": 0, "default": 0.015}
+      },
+      "patternProperties": {"^x_": {}},
+      "additionalProperties": false
+    },
     "floor_shadow": {
       "description": "足もとの円（disc）をぼかして部屋を暗くする（finish.halo）。null で無し",
       "type": ["object", "null"],

@@ -1,0 +1,235 @@
+"""CPU EWA splatting. Model3d cameras are camera-to-world, looking along local -Z."""
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from .contract import number, read, vector
+
+TILE = 8
+SUPPORT = 4.0  # Mahalanobis radii
+BATCH = 256
+MAX_PAIRS = 262144
+
+
+@dataclass(frozen=True)
+class Camera:
+    T: int
+    size: tuple[int, int]
+    fps: float
+    position: np.ndarray
+    basis: np.ndarray  # columns right, down, forward
+    focal: float
+    principal: np.ndarray
+    focus: float
+    dancer: np.ndarray
+    lens_mm: float | None
+    source_frame: float | None = None
+    sensor_height_mm: float | None = None
+
+    @property
+    def seconds(self):
+        return (self.T - 1) / self.fps
+
+
+def _camera(row, size, fps, sensor_height):
+    if not isinstance(row, dict) or type(row.get("T")) is not int or row["T"] < 1:
+        raise ValueError("camera T must be a positive integer")
+    matrix = np.array([vector(r, 4, "camera matrix") for r in row["matrix"]])
+    if matrix.shape != (4, 4) or not np.allclose(matrix[3], [0, 0, 0, 1]):
+        raise ValueError("expected a 4x4 camera matrix")
+    basis = matrix[:3, :3] * [1, -1, -1]
+    if not np.allclose(basis.T @ basis, np.eye(3), atol=1e-5) or np.linalg.det(basis) <= 0:
+        raise ValueError("expected orthonormal camera axes")
+    return Camera(
+        row["T"],
+        size,
+        fps,
+        matrix[:3, 3],
+        basis,
+        number(row["focal_px"], "focal_px", positive=True),
+        np.array(vector(row["principal_px"], 2, "principal_px")),
+        number(row["distance_m"], "distance_m", positive=True),
+        np.array(vector(row["dancer"], 3, "dancer")),
+        number(row["lens_mm"], "lens_mm", positive=True) if "lens_mm" in row else None,
+        number(row.get("f", row["T"]), "camera f"),
+        sensor_height,
+    )
+
+
+def cameras(path, *, fallback_fps=30):
+    record = read(path)
+    if (
+        not isinstance(record, dict)
+        or record.get("schema_version") != "model3d-cameras/0.1"
+        or record.get("unit", "m") != "m"
+    ):
+        raise ValueError("expected model3d-cameras/0.1 in metres")
+    size = record["resolution"]
+    if not isinstance(size, list) or len(size) != 2 or any(type(v) is not int or v <= 0 for v in size):
+        raise ValueError("resolution must be [width, height]")
+    fps = number(record.get("fps", fallback_fps), "camera fps", positive=True)
+    if not isinstance(record["frames"], list) or not record["frames"]:
+        raise ValueError("missing camera frames")
+    sensor = (
+        number(record["sensor_height_mm"], "sensor_height_mm", positive=True)
+        if "sensor_height_mm" in record
+        else None
+    )
+    rows = [_camera(row, tuple(size), fps, sensor) for row in record["frames"]]
+    if len({c.T for c in rows}) != len(rows):
+        raise ValueError("duplicate camera T")
+    return sorted(rows, key=lambda c: c.T)
+
+
+@dataclass(frozen=True)
+class Gaussians:
+    mu: np.ndarray
+    cov: np.ndarray
+    rgb: np.ndarray
+    opacity: np.ndarray
+
+    @classmethod
+    def join(cls, *groups):
+        return cls(*(np.concatenate([getattr(g, key) for g in groups]) for key in ("mu", "cov", "rgb", "opacity")))
+
+
+def coc(camera, z, lens):
+    """Half the circle of confusion diameter in pixels. A recorded physical focal length takes priority."""
+    if "aperture_f" not in lens:
+        return np.zeros_like(z)
+    if camera.lens_mm is not None:
+        focal_mm = camera.lens_mm
+    elif camera.sensor_height_mm is not None and "sensor_width_mm" not in lens:
+        focal_mm = camera.focal * camera.sensor_height_mm / camera.size[1]
+    else:
+        focal_mm = camera.focal * lens.get("sensor_width_mm", 36) / camera.size[0]
+    diameter = focal_mm * 0.001 / lens["aperture_f"]
+    return 0.5 * camera.focal * diameter * np.abs(z - camera.focus) / (z * camera.focus)
+
+
+def project(cloud, camera, lens):
+    """Screen centres, positive depths, 2D covariance, straight colour and optical opacity in stable depth order."""
+    local = (cloud.mu - camera.position) @ camera.basis
+    ids = np.flatnonzero((local[:, 2] > 0) & (cloud.opacity > 0))
+    ids = ids[np.argsort(local[ids, 2], kind="stable")]
+    z = local[ids, 2]
+    xy = local[ids, :2] / z[:, None]
+    uv = xy * camera.focal + camera.principal
+    jac = np.empty((len(z), 2, 3))
+    jac[:, :, :2] = np.eye(2)
+    jac[:, :, 2] = -xy
+    jac *= (camera.focal / z)[:, None, None]
+    world_jac = jac @ camera.basis.T
+    cov = world_jac @ cloud.cov[ids] @ world_jac.transpose(0, 2, 1)
+    det = cov[:, 0, 0] * cov[:, 1, 1] - cov[:, 0, 1] ** 2
+    blur = coc(camera, z, lens) ** 2 + 0.3
+    cov[:, 0, 0] += blur
+    cov[:, 1, 1] += blur
+    opacity = cloud.opacity[ids]
+    if "aperture_f" in lens:
+        blurred_det = cov[:, 0, 0] * cov[:, 1, 1] - cov[:, 0, 1] ** 2
+        opacity = opacity * np.sqrt(np.maximum(0.0, det) / blurred_det)
+    if not all(np.isfinite(a).all() for a in (uv, cov, opacity)):
+        raise ValueError("non-finite projection")
+    return uv, z, cov, cloud.rgb[ids], opacity
+
+
+def _tile_batch(start, width, counts, nx):
+    ids = np.repeat(np.arange(len(counts)), counts)
+    if not len(ids):
+        return
+    index = np.arange(len(ids)) - (np.cumsum(counts) - counts)[ids]
+    rows, columns = np.divmod(index, width[ids])
+    tile = (rows + start[ids, 1]) * nx + columns + start[ids, 0]
+    order = np.argsort(tile, kind="stable")
+    tile, ids = tile[order], ids[order]
+    boundaries = np.r_[0, np.flatnonzero(np.diff(tile)) + 1, len(tile)]
+    for a, b in zip(boundaries[:-1], boundaries[1:], strict=True):
+        y, x = divmod(int(tile[a]), int(nx))
+        yield x * TILE, y * TILE, ids[a:b]
+
+
+def _tiles(uv, cov, size):
+    """Bound the temporary list of splat/tile pairs, even when the camera enters a large splat."""
+    extent = SUPPORT * np.sqrt(cov.diagonal(axis1=1, axis2=2))
+    nx, ny = (np.asarray(size) + TILE - 1) // TILE
+    start = np.clip(np.floor((uv - extent) / TILE), 0, (nx, ny)).astype(np.int64)
+    end = np.clip(np.ceil((uv + extent) / TILE), 0, (nx, ny)).astype(np.int64)
+    bands = [(0, nx, 0, ny)]
+    while bands:
+        left, right, top, bottom = bands.pop()
+        lo = np.maximum(start, [left, top])
+        widths = np.maximum(0, np.minimum(end, [right, bottom]) - lo)
+        counts = widths[:, 0] * widths[:, 1]
+        if counts.sum() <= MAX_PAIRS:
+            yield from _tile_batch(lo, widths[:, 0], counts, nx)
+        elif bottom - top > 1:
+            mid = (top + bottom) // 2
+            bands.extend([(left, right, mid, bottom), (left, right, top, mid)])
+        elif right - left > 1:
+            mid = (left + right) // 2
+            bands.extend([(mid, right, top, bottom), (left, mid, top, bottom)])
+        else:
+            yield int(left) * TILE, int(top) * TILE, np.flatnonzero(counts)
+
+
+def _composite(ids, xy, uv, inverse, opacity, rgb, z, tau):
+    """Front-to-back transmittance, including threshold crossings at a batch boundary."""
+    color = np.zeros((len(xy), 3))
+    depth = np.zeros(len(xy))
+    transmission = np.ones(len(xy))
+    for start in range(0, len(ids), BATCH):
+        batch = ids[start : start + BATCH]
+        dx = xy[None, :, 0] - uv[batch, None, 0]
+        dy = xy[None, :, 1] - uv[batch, None, 1]
+        a, b, c = inverse[batch].T
+        q = (a[:, None] * dx + b[:, None] * dy) * dx + c[:, None] * dy**2
+        alpha = np.where(q <= SUPPORT**2, np.exp(-0.5 * q) * opacity[batch, None], 0.0)
+        trans = np.empty((len(batch) + 1, len(xy)))
+        trans[0] = transmission
+        trans[1:] = 1 - alpha
+        np.cumprod(trans, axis=0, out=trans)
+        color += np.einsum("ij,ik->jk", trans[:-1] * alpha, rgb[batch])
+        crossed = (depth == 0) & (trans[-1] <= 1 - tau)
+        if crossed.any():
+            first = np.argmax(trans[1:, crossed] <= 1 - tau, axis=0)
+            depth[crossed] = z[batch[first]]
+        transmission = trans[-1].copy()
+        if not transmission.any():
+            break
+    return color, depth, transmission
+
+
+def rasterize(
+    cloud, camera, *, depth_range_m=(0.1, 100), tau_occ=0.5, lens=None, background_rgb=(0, 0, 0), transparent=False
+):
+    """RGB8 and near-white Z16. Uncovered pixels have the far code (zero)."""
+    width, height = camera.size
+    near, far = depth_range_m
+    uv, z, cov, rgb, alpha = project(cloud, camera, lens or {})
+    xx, xy, yy = cov[:, 0, 0], cov[:, 0, 1], cov[:, 1, 1]
+    inverse = np.column_stack((yy, -2 * xy, xx)) / (xx * yy - xy**2)[:, None]
+    frame = np.zeros((height, width, 4 if transparent else 3), dtype=np.uint8)
+    if not transparent:
+        frame[:] = np.rint(np.asarray(background_rgb) * 255)
+    depth = np.zeros((height, width), dtype=np.uint16)
+    tile = np.indices((TILE, TILE)).transpose(1, 2, 0)[:, :, ::-1] + 0.5
+    for x, y, ids in _tiles(uv, cov, camera.size):
+        h, w = min(TILE, height - y), min(TILE, width - x)
+        pixels = tile[:h, :w].reshape(-1, 2) + [x, y]
+        color, hit, trans = _composite(ids, pixels, uv, inverse, alpha, rgb, z, tau_occ)
+        if transparent:
+            coverage = 1 - trans
+            straight = np.divide(color, coverage[:, None], out=np.zeros_like(color), where=coverage[:, None] > 0)
+            color = np.column_stack((straight, coverage))
+        else:
+            color += trans[:, None] * background_rgb
+        normalized = np.where(hit > 0, np.clip((far - hit) / (far - near), 0, 1), 0)
+        frame[y : y + h, x : x + w] = np.rint(np.clip(color, 0, 1) * 255).reshape(h, w, frame.shape[2])
+        depth[y : y + h, x : x + w] = np.rint(normalized * 65535).reshape(h, w)
+    return frame, depth
+
+
+def options(data):
+    return {key: data[key] for key in ("depth_range_m", "tau_occ", "lens", "background_rgb") if key in data}

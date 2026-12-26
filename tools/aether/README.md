@@ -1,0 +1,198 @@
+# Aether
+
+Orpheus 用の CPU ガウシアン描画ツール（試作版、Apache-2.0）。Python 3.13 と uv 0.13.5 以上を使います。
+本体・人物の制作ツールとは別の環境で動作します。受け渡しはファイルだけです。
+
+## まず両方式を試す
+
+リポジトリ直下で実行します。出力には新規か空のフォルダーを指定してください。
+
+```sh
+uv sync --locked --project tools/aether
+uv run --no-sync --project tools/aether aether demo projects/aether-demo
+```
+
+`projects/aether-demo/render/aether_viewer.html` をブラウザーで開きます。合成人物の前後を光球が回る16コマです。
+「左右比較」で仕切りをドラッグすると、同じコマのカラーと遮蔽深度を見比べられます。
+再生・停止はスペース、コマ送りは左右キーでも操作できます。HTML はオフライン用で、色と深度の PNG を全コマ埋め込みます。
+視点は記録されたカメラで固定です。長尺では連番の容量に応じて HTML も大きくなります。
+
+`demo.json` の `checks` に、`stage`・`bake`・`render` の検証と再生成の結果を記録します。
+デモは2種類の mv 用設計書も作ります。Orpheus 本体の環境が用意済みなら、PowerShell で次のように両方を動画にできます。
+`directory` が `.` のため、それぞれの設計書のある場所で mv を起動します。検証対象の外を出力先にします。
+
+```powershell
+$mv = (Resolve-Path .venv/Scripts/mv.exe).Path
+Push-Location projects/aether-demo
+& $mv dance passes dance.json --out ../aether-preview/passes
+Set-Location render
+& $mv dance finish finish.json --out ../../aether-preview/finish
+Pop-Location
+```
+
+- パターン2 は `stage/room` と `stage/room_depth` を、デモ用に別描画した `char`・`char_depth` と重ねます。人物の外縁ではわずかな被覆にも深度を残すため、人物側の到達しきい値だけ 0.5/255 にしています。
+- パターン3 は背景・人物・4種類の効果を一緒に描きます。色の透過や散乱を粒子ごとに計算するので、2つの映像は同一にはなりません。
+
+## 記録と再生成
+
+以下の `aether` は上の `uv run --no-sync --project tools/aether aether` を省略したものです。
+設計書中のパスはすべて設計書の親フォルダーを起点に、区切りを `/` で書きます。
+絶対パス、親への移動、フォルダー外へのリンク、実行コードは使いません。
+
+| コマンド | 処理 |
+| --- | --- |
+| `aether stage SPEC DIR` | 背景の RGB、16 bit 遮蔽深度、照明と要素表を出力 |
+| `aether bake SPEC DIR` | メッシュと塗膜から変形前のガウシアンを作成 |
+| `aether render SPEC DIR` | 人物・効果・背景を同じ空間で描き、連番・仕上げ用ファイル・ビューアーを出力 |
+| `aether verify DIR [--spec SPEC]` | 出力か凍結先を読み、入力・成果物・実装・環境を照合。指定時は元の設計書と入力も照合 |
+| `aether replay SPEC DIR NEW` | DIR と同じ工程を NEW で再実行し、マニフェストも含む全ファイルを比較 |
+| `aether freeze SPEC DIR BUNDLE` | 再生成が一致したときだけ、実装・依存ロック・入力・出力をまとめて保存 |
+
+各工程の `manifest.json`（`aether-manifest/0.1`）は、その工程が読む入力と実装の SHA-256、Python・OS・CPU 種別・ライブラリの版と依存ロックの SHA-256、環境情報自体の SHA-256、これらをまとめた `context_sha256` と全出力の SHA-256 を記録します。
+入力の控えは `source/spec.json` とその横の相対パスに残ります。同じ実装・環境での再生成を照合します。
+他の CPU や OS での浮動小数点演算・PNG 圧縮のバイト一致は保証しません。
+技術検査の結果と作品の採否は別です。マニフェストとレポートの `accepted` は常に `false`。
+終了コードは成功時に 0、再生成の差異で 1、入力・検証エラーで 2 です。
+
+凍結先を移動したら、その中で以下を実行できます。依存パッケージそのものは同梱していません。
+
+```sh
+uv sync --locked --no-dev
+uv run --no-sync aether verify .
+uv run --no-sync aether replay take/source/spec.json take ../restored
+```
+
+## パターン2　背景・遮蔽深度・照明
+
+`aether stage spec.json stage` に渡す設計書の例です。ワールド座標と距離の単位はメートルです。
+
+```json
+{
+  "schema_version": "aether-spec/0.1",
+  "stage": "room.ply",
+  "transform": {"translate_m": [0, 0, 0], "rotate_deg": [0, 0, 0], "scale": 1},
+  "cameras": "cameras.json",
+  "depth_range_m": [0.1, 12],
+  "tau_occ": 0.5,
+  "light_probe_radius_m": 3,
+  "lens": {"aperture_f": 2.8, "sensor_width_mm": 36},
+  "background_rgb": [0, 0, 0]
+}
+```
+
+- `stage` はファイル名か `{"file":"room.ply"}`。コマ別の変形を別ファイルで渡す場合は `{"frames":[{"T":1,"file":"a.ply"},{"T":2,"file":"b.ply"}]}`。各コマの T がカメラと一致するようにします。
+- `transform` は正の倍率（1 数か XYZ の 3 数）、固定軸 X → Y → Z の回転（度）、平行移動の順です。省略すると等倍・回転なし・移動なし。向きを変えると共分散と SH の参照方向も変わります。
+- `cameras.json` は `model3d-cameras/0.1`。全体に `resolution: [幅,高さ]`、`fps`（省略時は stage で 30、render でポーズの値）、`frames`。各行に 1 始まりの `T`、カメラから世界への 4×4 行列 `matrix`、`focal_px`、`principal_px`、`distance_m`、`dancer`（世界座標）が必要です。カメラの −Z が前、+Y が上、画素中心は左上から 0.5 です。
+- `lens.aperture_f` 指定時は `distance_m` に合焦。実焦点距離はカメラ行の `lens_mm` を優先します。無ければ `focal_px × sensor_width_mm / 幅` を使います。センサー幅を省いた場合、カメラに `sensor_height_mm` があれば高さと画面の行数から計算し、どちらも無ければ幅 36 mm とします。錯乱円と画素フィルターで広がる面積に応じて不透明度を下げます。レンズ指定を省くと錯乱円を加えません。
+- `room/0001.png` などは表示色 RGB、`room_depth/0001.png` などは 16 bit グレースケールです。各画素で手前から累積不透明度が `tau_occ`（既定 0.5）に初めて達したカメラ軸方向の距離を使います。`depth_range_m`（既定 [0.1, 100]）の手前を 65535、奥を 0 に線形変換し、範囲外を端に丸めます。未到達は 0 です。
+- `stage_light.json`（`aether-stage-light/0.1`）は踊り手の周囲（既定 3 m）の SH から見積もった環境色と主な逆光の方向・色をコマ別に記録します。`light_tint` は dance passes の `figure`（`shade` が必要）、`rim_light` は `rim` にそのまま使える秒単位のキーです。局所的な光の近似です。粒子の無い範囲は等倍・逆光なしです。
+
+### 背景入力の形式
+
+| 形式 | 配列と値 |
+| --- | --- |
+| 3DGS PLY | ASCII、バイナリの両エンディアン。先頭の vertex に x, y, z、f_dc_0..2、任意の f_rest_0..（RGB チャンネル順、SH 0〜3 次）、opacity（logit）、scale_0..2（対数）、rot_0..3（wxyz） |
+| `.splat` | 1 粒子 32 バイト。位置 XYZ と標準偏差 XYZ の計 6 個の little-endian float32、RGBA の 4 バイト、wxyz の 4 バイト（128 を引き正規化） |
+| `.splat4d` | 以下の NPZ、またはこの版の軽量列。先頭 8 バイトが ASCII `SPLAT4D1`、以降は little-endian uint32 の T と上記 32 バイトの組を粒子ごとに並べる |
+| `.npz` | `positions[N,3]`、`scales[N,3]`（正の標準偏差）、`opacity[N]`（0〜1）、`colors[N,3]`（表示色 0〜1）または `sh[N,1/4/9/16,3]`。任意の `rotations[N,4]` は wxyz。静止画にも動画にも対応 |
+
+NPZ の版を記す場合はスカラー文字列 `schema_version="aether-stage/0.1"` を使います。
+各属性に個別に先頭の時間軸 F を加えられます。`offsets[F,N,3]` は位置への加算です。
+任意の整数配列 `T[F]` でコマを指定でき、省略時の行番号は T−1 です。pickle は読み込みません。
+
+### mv dance passes に渡す
+
+`stage_passes.json` は `model3d-passes/0.1` の背景側の要素表です。人物を含む表の `passes` に `room` と `room_depth` を加え、同じカメラで描いた `char`（ストレート RGBA）と `char_depth`（共通の深度範囲の 16 bit PNG）をそろえます。
+全要素の `file` は共通の `directory` からの相対パスに合わせ、PNG の SHA-256 を保持してください。
+要素表・連番表にはファイルのバイト数 `bytes` とカメラの元の動作コマ `f`（省略時は T）も残します。ポーズの参照は常に T です。
+これらは `mv dance` 用に `accepted: false` と深度要素を追加した受け渡し表です。元の `model3d validate` の厳密なスキーマにはこの拡張が含まれていません。
+`directory` が相対パスの場合は mv を起動する場所が起点です。`outside` に指定したコマは従来どおり扱います。
+
+```json
+{
+  "schema_version": "dance-passes/0.1",
+  "passes": "passes.json",
+  "depth_occlusion": {"depth_range_m": [0.1, 12], "feather_m": 0.015}
+}
+```
+
+`mv dance passes dance.json` は両方の深度があるコマだけ、部屋と人物の距離差が −0.015 m から +0.015 m の間で人物の可視率を滑らかに 0 から 1 にします。同距離は 0.5。幅は正の値で、既定は片側 0.015 m です。設定を省いた場合と `null` の場合は深度を使いません。
+
+## パターン3　ベイク・変形・単一空間の描画
+
+同じ設計書を複数工程に渡せます。次の例では `take/`、`cameras.json`、`stage.npz` を設計書と同じフォルダーに置きます。
+このフォルダーで `aether bake spec.json bake` を実行し、続いて `aether render spec.json render` を実行します。
+`splats_static` を省いた場合は、render の中で同じベイクを行います。ベイク設定や塗膜を変えたら、再ベイクした先を指定します。
+
+```json
+{
+  "schema_version": "aether-spec/0.1",
+  "stage": "stage.npz",
+  "cameras": "cameras.json",
+  "take": "take",
+  "depth_range_m": [0.5, 8],
+  "lens": {"aperture_f": 2.2},
+  "bake": {
+    "density_per_cm2": {"default": 0.25, "thin_cloth": 0.45},
+    "alpha_cutoff": 0.02,
+    "feather_steps": 2,
+    "feather_step_m": 0.002
+  },
+  "splats_static": "bake/splats_static.npz",
+  "fields": [
+    {"kind": "aura_shell", "count": 120},
+    {"kind": "ribbon_trail", "count": 110, "trail_s": 0.8},
+    {"kind": "mist_volume", "count": 75, "offset_m": [0, 0, -0.73]},
+    {"kind": "bokeh_motes", "count": 82, "sigma_m": 0.016}
+  ]
+}
+```
+
+### 人物の入力とサンプル
+
+- `take/model.npz` は Daedalus が出力するメートル単位の三角形メッシュです。`vertices`、`normals`、`faces`、`uv`、`part`、`part_names`、`line_width`、`joints`、`weights`、`tangent`、`aU`、`aV`、`gradient_extra`、`gradient_range` を使用します。任意の `seam` で UV の継ぎ目を外周判定から外し、`move_names`・`move_index`・`move_vertex`・`move_offset` の疎な差分を粒子に写します。
+- `take/materials.json` は素材名から設定への対応表です。部位の素材名はモデルの `materials`、省略時は唯一の素材または部位名で決まります。各設定の `image`（既定 `paint.png`）は take からの相対パス。左下原点の UV で RGBA をバイリニア補間し、完全透明または素材と `bake` の `alpha_cutoff` の大きい方を下回る点を除きます。
+- 面積を cm² に換算し、密度 ρ から各面を `m = max(1, ceil(sqrt(2 × 面積 × ρ)))` に分割します。重心規則格子は1面につき `m(m+1)/2` 点。`density_per_cm2` は単一の正数または対応表で、部位名 → 素材の `group` → `default` → 0.25 の順で解決します。表のキーは実在する部位名・グループ名を使います。
+- 面内の標準偏差は `sigma_scale`（既定 0.78）× √(面積 m² / 点数)、厚みは `eps_n_m`（既定 0.0006 m）。外周に足す粒子は既定で髪・布の素材グループ（`hair`、`thin_cloth`、`cloth`）および名前が `hair`、`thin_cloth` で始まる部位が対象です。`feather_parts` に部位名またはグループ名の配列を指定すると上書きできます。`feather_steps` は既定 2、0 で無効です。境界から外向きに既定 2 mm 間隔で K 段、k 段目の不透明度は元の `(1 − k/(K+1))²` 倍です。
+- `splats_static.npz`（`aether-static/0.1`）には位置、色、不透明度、半径、部位、UV、元の面と重心座標、接線基底、各粒子で和が 4095 の整数重みとヤコビアン用勾配、モーフ差分を保存します。面の3頂点にある最大12本のボーンを残し、重みがなく微分だけに寄与する隣接ボーンは別表で保持します。
+
+### 時刻とモーフ
+
+`take/poses.npz` の `matrices[F,B,4,4]` は各コマのボーン変換、`fps` は `[分子,分母]` です。カメラ列の T は1始まりで連続した区間を指定し、行 T−1 の変換を使います。
+カメラに fps を明記する場合はポーズにそろえます。ポーズの平行移動とカメラ・背景の位置は同じワールド座標です。モーフの優先順は次のとおりです。
+
+1. `take/acting.npz` があれば、その `morph_track[F,M]`（または `weights`）を使います。任意の `move_names` によって列を対応させ、`fps` があればポーズと照合します。存在するファイルが壊れている場合は入力エラーです。
+2. 無ければ、設計書の `"morph_weights": "weights.json"` が指す JSON を使えます。例は `{"schema_version":"aether-morph-weights/0.1","frames":[{"T":2,"weights":{"blink":0.5}}]}`。名前はモデル内のものに合わせ、記載のないコマ・モーフはゼロです。
+3. 両方が無ければ全モーフをゼロにします。`render.json` の `morph_source` で使用した経路を確認できます。
+
+### 効果と出力
+
+`fields` は省略可能で、指定が無ければ効果は空です。各効果は `dancer` を基準に、Z を高さとして発生します。時刻は `(T−1)/fps`。
+`count`（既定 128）、`offset_m`、`radius_m`、`height_m`、`sigma_m`、`speed`（既定 1）、`opacity`（0〜1）、`color`（RGB の各成分 0〜1）を指定できます。
+
+| kind | 動き |
+| --- | --- |
+| `aura_shell` | 黄金角のフィボナッチ格子で楕円体の殻を回転 |
+| `ribbon_trail` | 踊り手の位置履歴と曲線に沿った軌跡。`trail_s`（既定 1.1 秒）を指定可能 |
+| `mist_volume` | ハルトン列で分布させた扁平な霧を移動 |
+| `bokeh_motes` | ハルトン列で分布させた光粒が上下に循環 |
+
+人物はモーフを反映し、スキニングと1近傍の勾配から変形接線と補正法線を求めます。伸縮を含む2本の接線と厚み方向の外積行列の和で共分散を作ります。
+背景の SH から縁の逆光とフェザーへの前方散乱を加え、人物・効果・背景をまとめて奥行き順にタイル描画します。
+同距離では配列の順を保ちます。レンズと遮蔽深度の計算はパターン2と共通です。
+
+- `frames_beauty/0001.png` などが仕上げ用の RGB 連番、`frames_depth/0001.png` などが全粒子の遮蔽深度です。
+- `frames.json` は `model3d-frames/0.1`、`finish.json` は `dance-finish/0.1`。出力フォルダーで `mv dance finish finish.json --out ../finished` とすれば連番の変換は不要です。
+- `render.json` は各コマのファイル名や粒子数と設定の控え、`aether_viewer.html` は単体で開ける確認用のファイルです。
+
+## 開発時の検証
+
+```sh
+uv sync --project tools/aether
+uv run --no-sync --project tools/aether ruff check tools/aether
+uv run --no-sync --project tools/aether ruff format --check tools/aether
+uv run --no-sync --project tools/aether pytest tools/aether/tests -q
+uv run --no-sync --project tools/aether python .github/check-aether.py
+```
+
+最後の検査では、直接ビルドと sdist 経由の wheel の両方で同梱物を照合し、作業中の素材が混入しないことを確かめます。別環境へインストールしてデモを実行し、凍結先を移動してから再構築と再生成も確認します。

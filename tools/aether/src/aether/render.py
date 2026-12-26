@@ -1,0 +1,72 @@
+"""Pattern 3. Every visible sample participates in a single per-frame depth ordering."""
+
+import math
+
+from .bake import sample
+from .contract import load_npz, write
+from .deform import deform, illuminate, motion
+from .fields import field
+from .lighting import probe
+from .raster import Gaussians, cameras, options, rasterize
+from .stage import save_frame
+from .stage_io import StageSource
+from .viewer.builder import build_viewer
+
+
+def render(design, folder):
+    data = design.data
+    static = load_npz(design.files[data["splats_static"]]) if "splats_static" in data else sample(design)
+    track = motion(design, static)
+    shots = cameras(design.files[data["cameras"]], fallback_fps=track.fps)
+    first = shots[0]
+    if not math.isclose(first.fps, track.fps, rel_tol=1e-5):
+        raise ValueError("cameras and poses must have the same frame rate")
+    if shots[-1].T - first.T + 1 != len(shots):
+        raise ValueError("render needs contiguous camera frames for dance finish")
+    track.at(shots[-1].T)
+    source = StageSource(design)
+    rows, beauty = [], []
+    for camera in shots:
+        stage = source.at(camera.T)
+        light = probe(stage, camera, data.get("light_probe_radius_m", 3))
+        surface = deform(static, *track.at(camera.T))
+        char = illuminate(static, surface, camera, light)
+        effects = [field(config, camera, shots) for config in data.get("fields", [])]
+        scene = Gaussians.join(char, *effects, stage.cloud(camera))
+        rgb, depth = rasterize(scene, camera, **options(data))
+        row = save_frame(folder, "frames_beauty", camera, rgb)
+        beauty.append(row)
+        z = save_frame(folder, "frames_depth", camera, depth)
+        rows.append(dict(row, depth=z["file"], count=len(scene.mu)))
+    write(
+        folder / "frames.json",
+        dict(
+            schema_version="model3d-frames/0.1",
+            accepted=False,
+            directory=".",
+            resolution=first.size,
+            fps=first.fps,
+            frames=beauty,
+            missing=[],
+        ),
+    )
+    write(folder / "finish.json", dict(schema_version="dance-finish/0.1", frames="frames.json"))
+    summary = dict(
+        frames=len(shots),
+        resolution=first.size,
+        fps=first.fps,
+        character_splats=len(static["mu"]),
+        morph_source=track.source,
+        fields=[cfg["kind"] for cfg in data.get("fields", [])],
+    )
+    report = dict(
+        schema_version="aether-render/0.1",
+        accepted=False,
+        **summary,
+        depth_range_m=data.get("depth_range_m", [0.1, 100]),
+        tau_occ=data.get("tau_occ", 0.5),
+        samples=rows,
+    )
+    write(folder / "render.json", report)
+    build_viewer(folder, report)
+    return summary

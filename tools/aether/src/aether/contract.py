@@ -1,0 +1,388 @@
+"""Portable input snapshots and byte-for-byte replay. No project code is executed."""
+
+import hashlib
+import json
+import math
+import ntpath
+import platform
+import shutil
+import sys
+import tomllib
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path, PureWindowsPath
+
+import numpy as np
+import PIL
+import scipy
+
+from . import __version__
+
+SPEC = "aether-spec/0.1"
+MANIFEST = "aether-manifest/0.1"
+FREEZE = "aether-freeze/0.1"
+ENGINE = Path(__file__).resolve().parent
+PROJECT = ENGINE / "distribution" if (ENGINE / "distribution/uv.lock").is_file() else ENGINE.parents[1]
+META = ("LICENSE", "README.md", "pyproject.toml", "uv.lock")
+COMMANDS = ("stage", "bake", "render")
+
+
+def canonical(data):
+    return json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def write(path, data):
+    Path(path).write_bytes((canonical(data) + "\n").encode("utf-8"))
+
+
+def read(path):
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError(f"duplicate JSON key in {path}")
+        return obj
+
+    data = json.loads(Path(path).read_text("utf-8-sig"), object_pairs_hook=unique)
+    canonical(data)  # also reject overflow to infinity
+    return data
+
+
+def load_npz(path):
+    """Read only arrays. Reject ambiguous duplicate members and object pickles."""
+    with np.load(path, allow_pickle=False) as archive:
+        if len(set(archive.files)) != len(archive.files):
+            raise ValueError(f"duplicate arrays in {path.name}")
+        return {key: archive[key] for key in archive.files}
+
+
+def digest(path):
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def relative(name):
+    if (
+        not isinstance(name, str)
+        or not name
+        or "\\" in name
+        or ":" in name
+        or PureWindowsPath(name).anchor
+        or any(not p or p.endswith((" ", ".")) or ntpath.isreserved(p) for p in name.split("/"))
+    ):
+        raise ValueError(f"unsafe relative path {name!r}")
+    return Path(name)
+
+
+def number(value, label, *, lower=None, upper=None, positive=False):
+    if type(value) not in (int, float) or not math.isfinite(value):
+        raise ValueError(f"{label} must be a finite number")
+    if (positive and value <= 0) or (lower is not None and value < lower) or (upper is not None and value > upper):
+        raise ValueError(f"{label} outside allowed range")
+    return float(value)
+
+
+def vector(values, length, label, **limits):
+    if not isinstance(values, list) or len(values) != length:
+        raise ValueError(f"{label} must have {length} entries")
+    return [number(v, label, **limits) for v in values]
+
+
+def keys(obj, allowed, label):
+    if not isinstance(obj, dict):
+        raise ValueError(f"{label} must be an object")
+    if extra := sorted(set(obj) - set(allowed)):
+        raise ValueError(f"unknown {label} keys: {extra}")
+
+
+def validate(data):
+    if not isinstance(data, dict) or data.get("schema_version") != SPEC or data.get("accepted", False) is not False:
+        raise ValueError(f"expected {SPEC} with no acceptance")
+    keys(
+        data,
+        (
+            "schema_version",
+            "accepted",
+            "stage",
+            "cameras",
+            "transform",
+            "depth_range_m",
+            "tau_occ",
+            "light_probe_radius_m",
+            "lens",
+            "background_rgb",
+            "take",
+            "bake",
+            "splats_static",
+            "morph_weights",
+            "fields",
+        ),
+        "spec",
+    )
+    near, far = vector(data.get("depth_range_m", [0.1, 100]), 2, "depth_range_m", lower=0)
+    if near >= far:
+        raise ValueError("depth_range_m needs near < far")
+    number(data.get("tau_occ", 0.5), "tau_occ", positive=True, upper=1)
+    number(data.get("light_probe_radius_m", 3), "light_probe_radius_m", positive=True)
+    vector(data.get("background_rgb", [0, 0, 0]), 3, "background_rgb", lower=0, upper=1)
+    lens = data.get("lens", {})
+    keys(lens, ("aperture_f", "sensor_width_mm"), "lens")
+    for key, value in lens.items():
+        number(value, f"lens.{key}", positive=True)
+    for field in ("take", "cameras", "morph_weights", "splats_static"):
+        if field in data:
+            relative(data[field])
+    if not isinstance(data.get("bake", {}), dict) or not isinstance(data.get("fields", []), list):
+        raise ValueError("expected a bake object and a fields list")
+
+
+def stage_files(data):
+    stage = data["stage"]
+    if isinstance(stage, str):
+        return [stage]
+    keys(stage, ("file", "frames", "transform"), "stage")
+    if "transform" in stage and "transform" in data:
+        raise ValueError("specify transform once")
+    if ("file" in stage) == ("frames" in stage):
+        raise ValueError("stage needs either file or frames")
+    if "file" in stage:
+        return [stage["file"]]
+    frames = stage["frames"]
+    if not isinstance(frames, list) or not frames:
+        raise ValueError("stage.frames needs a list of files by T")
+    names = {}
+    for row in frames:
+        keys(row, ("T", "file"), "stage frame")
+        t = row["T"]
+        if type(t) is not int or t < 1 or t in names:
+            raise ValueError("expected distinct positive stage frame numbers")
+        names[t] = row["file"]
+    return list(names.values())
+
+
+def _file(base, name):
+    path = base / relative(name)
+    if not path.resolve(strict=True).is_relative_to(base) or not path.is_file() or name.casefold() == "spec.json":
+        raise ValueError(f"invalid input: {name}")
+    return path
+
+
+def _character_files(base, data, command):
+    take = data["take"]
+    names = []
+    if command == "render":
+        names.append(f"{take}/poses.npz")
+        if (base / take / "acting.npz").exists():
+            names.append(f"{take}/acting.npz")
+        elif "morph_weights" in data:
+            names.append(data["morph_weights"])
+        if "splats_static" in data:
+            return [*names, data["splats_static"]]
+    materials = f"{take}/materials.json"
+    names.extend((materials, f"{take}/model.npz"))
+    table = read(_file(base, materials))
+    if not isinstance(table, dict) or not table:
+        raise ValueError("expected a materials table")
+    for style in table.values():
+        if not isinstance(style, dict):
+            raise ValueError("expected a material object")
+        image = relative(style.get("image", "paint.png"))
+        names.append(f"{take}/{image.as_posix()}")
+    return names
+
+
+@dataclass(frozen=True)
+class Design:
+    data: dict
+    files: dict[str, Path]
+
+    @classmethod
+    def load(cls, spec, command):
+        path = Path(spec).resolve(strict=True)
+        data = read(path)
+        validate(data)
+        if command not in COMMANDS:
+            raise ValueError("invalid operation")
+        needed = {"stage": {"cameras", "stage"}, "bake": {"take"}, "render": {"cameras", "stage", "take"}}
+        if missing := sorted(needed[command] - data.keys()):
+            raise ValueError(f"{command} requires spec keys: {missing}")
+        names = []
+        if command in ("stage", "render"):
+            names.extend((data["cameras"], *stage_files(data)))
+        if command in ("bake", "render"):
+            names.extend(_character_files(path.parent, data, command))
+        files = {"spec.json": path}
+        for name in names:
+            files[name] = _file(path.parent, name)
+        if len({n.casefold() for n in files}) != len(files) or path in list(files.values())[1:]:
+            raise ValueError("input name collision")
+        return cls(data, files)
+
+    def inputs(self):
+        return {name: digest(path) for name, path in self.files.items()}
+
+    def copy(self, folder, command):
+        for name, source in self.files.items():
+            target = folder / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+        return Design.load(folder / "spec.json", command)
+
+
+def engine():
+    config = tomllib.loads((PROJECT / "pyproject.toml").read_text("utf-8"))
+    result = {}
+    for entry in config["tool"]["hatch"]["build"]["only-include"]:
+        name = relative(entry).relative_to("src/aether")
+        path = ENGINE / name
+        if not path.resolve(strict=True).is_relative_to(ENGINE):
+            raise ValueError("engine file outside package")
+        result[name.as_posix()] = digest(path)
+    return result
+
+
+def environment():
+    info = dict(
+        aether=__version__,
+        python=platform.python_version(),
+        os=sys.platform,
+        machine=platform.machine(),
+        numpy=np.__version__,
+        scipy=scipy.__version__,
+        pillow=PIL.__version__,
+        lock_sha256=digest(PROJECT / "uv.lock"),
+    )
+    info["sha256"] = hashlib.sha256(canonical(info).encode()).hexdigest()
+    return info
+
+
+def context(command, design):
+    record = dict(command=command, inputs=design.inputs(), code=engine(), environment=environment())
+    record["context_sha256"] = hashlib.sha256(canonical(record).encode()).hexdigest()
+    return record
+
+
+def hashes(folder, *, installed=False):
+    def fail(error):
+        raise error
+
+    result = {}
+    for root, dirs, files in Path(folder).walk(on_error=fail):
+        if installed:
+            if root == folder and ".venv" in dirs:
+                dirs.remove(".venv")
+            if root.is_relative_to(folder / "src") and "__pycache__" in dirs:
+                dirs.remove("__pycache__")
+        for name in sorted(dirs + files):
+            p = root / name
+            if p.is_symlink() or p.is_junction():
+                raise ValueError(f"link in sealed directory: {name}")
+        for name in sorted(files):
+            p = root / name
+            result[p.relative_to(folder).as_posix()] = digest(p)
+    return result
+
+
+@contextmanager
+def destination(target):
+    """Publish only complete results. An existing non-empty directory is never replaced."""
+    target = Path(target).absolute()
+    if (
+        target.is_symlink()
+        or target.is_junction()
+        or (target.exists() and (not target.is_dir() or any(target.iterdir())))
+    ):
+        raise ValueError(f"output must be new or empty: {target}")
+    work = target.with_name(f".{target.name}.aether-tmp")
+    work.mkdir(parents=True)
+    try:
+        yield work
+        if target.is_dir():
+            target.rmdir()
+        work.rename(target)
+    finally:
+        if work.is_dir():
+            shutil.rmtree(work)
+
+
+def build(command, spec, target, produce):
+    original = Design.load(spec, command)
+    seal = context(command, original)
+    with destination(target) as folder:
+        snapshot = original.copy(folder / "source", command)
+        if snapshot.data != original.data or seal != context(command, snapshot):
+            raise ValueError("input changed during snapshot")
+        result = produce(command, snapshot, folder)
+        if seal != context(command, Design.load(spec, command)) or seal != context(command, snapshot):
+            raise ValueError("input or engine changed during build")
+        write(folder / "manifest.json", dict(schema_version=MANIFEST, accepted=False, files=hashes(folder), **seal))
+    return dict(result, accepted=False)
+
+
+def changes(before, after):
+    return sorted(k for k in set(before) | set(after) if k not in before or k not in after or before[k] != after[k])
+
+
+def _record(folder, filename, version):
+    record = read(folder / filename)
+    if (
+        not isinstance(record, dict)
+        or record.get("schema_version") != version
+        or record.get("accepted") is not False
+    ):
+        raise ValueError(f"invalid {filename} or acceptance flag")
+    files = hashes(folder, installed=version == FREEZE)
+    files.pop(filename)
+    if diff := changes(record["files"], files):
+        raise ValueError(f"file mismatch: {diff}")
+    return record
+
+
+def verify(ref, spec=None):
+    folder = Path(ref)
+    frozen = (folder / "freeze.json").is_file()
+    if frozen:
+        record = _record(folder, "freeze.json", FREEZE)
+        required = {f"src/aether/{name}": sha for name, sha in engine().items()}
+        required.update({name: digest(PROJECT / name) for name in META})
+        if record["environment"] != environment() or any(record["files"].get(k) != v for k, v in required.items()):
+            raise ValueError("frozen engine or environment mismatch")
+        folder /= "take"
+    record = _record(folder, "manifest.json", MANIFEST)
+    command = record["command"]
+    snapshot = Design.load(folder / "source/spec.json", command)
+    expected = context(command, snapshot)
+    if diff := [k for k, value in expected.items() if record.get(k) != value]:
+        raise ValueError(f"manifest mismatch: {diff}")
+    if spec is not None and Design.load(spec, command).inputs() != record["inputs"]:
+        raise ValueError("input mismatch")
+    return dict(technical_pass=True, accepted=False, operation=command, files=len(record["files"]), frozen=frozen)
+
+
+def replay(spec, ref, target, produce):
+    report = verify(ref, spec)
+    if Path(target).resolve().is_relative_to(Path(ref).resolve()):
+        raise ValueError("replay output must be outside reference")
+    original = Path(ref) / "take" if report["frozen"] else Path(ref)
+    build(report["operation"], spec, target, produce)
+    verify(target, spec)
+    diff = changes(hashes(original), hashes(target))
+    return dict(technical_pass=not diff, identical=not diff, changed=diff, accepted=False)
+
+
+def freeze(spec, ref, target, produce):
+    with destination(target) as folder:
+        result = replay(spec, ref, folder / "take", produce)
+        if not result["identical"]:
+            raise ValueError("freeze requires identical replay")
+        for name in engine():
+            dest = folder / "src/aether" / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ENGINE / name, dest)
+        for name in META:
+            shutil.copyfile(PROJECT / name, folder / name)
+        write(
+            folder / "freeze.json",
+            dict(schema_version=FREEZE, environment=environment(), files=hashes(folder), accepted=False),
+        )
+        verify(folder, spec)
+    return dict(identical=True, accepted=False, spec="take/source/spec.json", reference="take")
