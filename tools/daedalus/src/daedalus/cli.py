@@ -23,6 +23,8 @@ def parser():
         "--detailed", action="store_true", help="高精細塗膜・顔の局所造形・自由毛束を含む実演"
     )
     command("build", "spec target", "信頼できる設計書から作る（指定された組立コードを実行）")
+    command("crops", "kit target", "三面図から頭と目を切り出し、レイヤー分解の依頼文を書く")
+    command("head", "kit target", "レイヤー分解図を読み、頭の設計書と確認用の絵を作る")
     m = command("measure", "take target", "設定画と重ね、直す位置を出す")
     m.add_argument("--model3d", type=Path, help="紙・色差・横顔の目印を読む model3d 実行ファイル")
     v = command("verify", "take", "設計コードを実行せずに出力または凍結先を検査")
@@ -48,12 +50,16 @@ def main(argv=None):
     from .build import build
     from .contract import canonical
     from .demo import demo
+    from .drawn.kit import crops
+    from .drawn.recipe import head
     from .exporters.blender import blender
     from .exporters.model3d import recipe
     from .measure import measure
     from .verify import freeze, replay, verify
 
-    commands = {fn.__name__: fn for fn in (demo, build, measure, recipe, verify, replay, freeze, blender)}
+    commands = {
+        fn.__name__: fn for fn in (demo, build, crops, head, measure, recipe, verify, replay, freeze, blender)
+    }
     commands["render"] = blender
     command = opts.pop("command")
     try:

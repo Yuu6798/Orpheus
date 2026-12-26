@@ -31,6 +31,7 @@
 !/examples/face_build.py
 !/examples/move_spec.json
 !/examples/move_build.py
+!/examples/layers.py
 **/__pycache__/
 **/.venv/
 **/projects/

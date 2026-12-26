@@ -1,0 +1,370 @@
+"""Heads read from drawn layers. The layers are those of `examples/layers.py`: what it draws is what has to be found."""
+
+import json
+import re
+import runpy
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from daedalus.build import build
+from daedalus.cli import main
+from daedalus.contract import read, write
+from daedalus.craft.pieces import square
+from daedalus.drawn import lines, maps, solids
+from daedalus.drawn.bust import Head
+from daedalus.drawn.heads import FrontHead, SideHead
+from daedalus.drawn.kit import PARTS, Kit, crops
+from daedalus.drawn.mane import Choice
+from daedalus.drawn.mantle import Mantle, oval
+from daedalus.drawn.recipe import gaps, head
+from daedalus.drawn.traced import sheet
+from daedalus.drawn.views import Side
+from daedalus.verify import verify_take
+
+DOLL = runpy.run_path(str(Path(__file__).parents[1] / "examples" / "layers.py"))
+TONE = np.array(DOLL["HAIR"], float)
+
+
+@pytest.fixture(scope="module")
+def kit(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("drawn") / "kit"
+    DOLL["draw"](folder)
+    return folder / "kit.json"
+
+
+@pytest.fixture(scope="module")
+def design(kit):
+    folder = kit.parents[1] / "design"
+    head(kit, folder)
+    return folder
+
+
+@pytest.fixture(scope="module")
+def tables(design):
+    return {name: read(design / f"{name}.json") for name in ("read", "hair", "parts", "report", "spec")}
+
+
+@pytest.fixture(scope="module")
+def take(design):
+    """Two small views are enough to see whether everything lies where it was drawn."""
+    spec = read(design / "spec.json")
+    views = {view: spec["views"][view] for view in ("front", "left")}
+    write(design / "small.json", spec | {"views": views})
+    folder = design.parent / "take"
+    build(design / "small.json", folder)
+    return folder
+
+
+def near(value, drawn, by):
+    np.testing.assert_allclose(value, drawn, atol=by)
+
+
+def test_the_face_is_found_where_it_was_drawn(tables):
+    face = tables["read"]
+    for eye in face["eyes"]:
+        near(eye["iris"]["centre"], (62, 265), 2)
+        near(eye["iris"]["radii"], (19, 23), 1)
+        opening = np.array(eye["opening"])
+        near([opening[:, 0].min(), opening[:, 0].max()], (30, 95), 3)
+        near([opening[:, 1].min(), opening[:, 1].max()], (243, 286), 4)
+    near(face["mouth"], 370, 3)
+    ear = np.array(face["ear"])
+    near([ear[:, 1].min(), ear[:, 1].max()], (254, 340), 17)
+    near(face["skins"]["skin"], DOLL["SKIN"], 2)
+    rows, at = np.array(face["skull"]["rows"]), np.array(face["skull"]["at"])
+    drawn = np.array(DOLL["FACE"], float)
+    inner = (rows > 80) & (rows < 400)
+    near(at[inner, 0], np.interp(rows[inner], drawn[:, 1], drawn[:, 0]), 5)  # half the width of the face
+    # The side view fits it from the crown over the mouth to the chin: there lies the front of the skin
+    line = DOLL["curve"](DOLL["PROFILE"], 400)[20:]
+    line = Side(face).table((line[: np.argmax(line[:, 1])] - DOLL["VIEWS"]["left"][1]) * DOLL["SCALE"])
+    skin = Head(face["skull"]).depth(0 * line[:, 1], line[:, 1])
+    near(np.percentile(np.abs(skin - line[:, 0]), [50, 90]), 0, 6)
+
+
+def test_every_lock_is_found_with_its_colour(tables):
+    hair = tables["hair"]
+    assert {k: v["count"] for k, v in tables["report"]["locks"].items()} == {"bangs": 11, "back": 15, "left": 11}
+    for lock in tables["report"]["locks"].values():
+        assert lock["covered"] > 0.97 and lock["spill"] < 0.02
+    near(hair["palette"][3][1:], TONE, 3)
+    assert np.sum(hair["ink"]) < 0.6 * np.sum(hair["palette"][0][1:])
+    ends = sorted(max(q["left"][-1][1], q["right"][-1][1]) for q in hair["left"])
+    drawn = sorted(way[-1][1] for way, _ in DOLL["SIDE"])
+    near(ends[-5:], drawn[-5:], 8)
+    near(hair["root"], (0, 24), 6)
+
+
+def test_horns_and_ornaments_are_told_apart(tables):
+    parts = tables["parts"]
+    assert sorted(h["side"] for h in parts["horns"]) == [-1, 1]
+    for horn in parts["horns"]:
+        table = np.array(horn["table"])
+        near([table[0, 0], abs(table[0, 1:3].mean())], (-44, 108), 5)
+        near(table[0, 3:5].mean(), -52 - 28, 4)  # on the axis of the head, 28 units behind that of the drawing
+    kinds = [(q["kind"], q["view"]) for q in parts["charms"]]
+    assert kinds == [("cushion", "left"), ("band", "front"), ("band", "left")]
+    near(parts["charms"][0]["at"][0], 158, 3)
+    assert tables["report"]["charms"] == [k for k, _ in kinds] and tables["report"]["horns"] == 2
+
+
+def test_the_design_names_what_it_shows(design, tables):
+    spec = tables["spec"]
+    assert set(spec["files"]) == {"read", "hair", "parts", "sheet_front", "sheet_portrait", "sheet_left"}
+    assert all((design / name).is_file() for name in spec["files"].values())
+    assert {p.stem for p in (design / "check").iterdir()} == {
+        "face",
+        "locks_bangs",
+        "locks_back",
+        "locks_left",
+        "worn",
+    }
+    for view in ("front", "portrait", "left"):
+        sheet_ = np.asarray(Image.open(design / spec["files"][f"sheet_{view}"]))
+        assert list(sheet_.shape[1::-1]) == spec["views"][view]["size"]
+        assert sheet_[..., 3].min() == 0 and sheet_[..., 3].max() == 255
+    assert spec["materials"]["hair"]["sink_mm"] == 6 and not tables["report"]["accepted"]
+    assert not list(gaps(tables["read"], "read"))
+
+
+def test_the_head_is_built_from_the_tables_and_lies_on_the_drawing(design, take):
+    assert verify_take(take, design / "small.json")["technical_pass"]
+    seen = {}
+    for view in ("front", "left"):
+        drawn = np.asarray(Image.open(design / f"sheet_{view}.png"))
+        made = np.asarray(Image.open(take / f"{view}.png").convert("RGBA"))
+        rows = slice(
+            0, round(0.93 * len(drawn))
+        )  # the drawing goes on over the shoulders, the head ends with the neck
+        a, b = drawn[rows, :, 3] > 127, made[rows, :, 3] > 127
+        seen[view] = (a & b).sum() / (a | b).sum()
+    assert min(seen.values()) > 0.9, seen
+    with np.load(take / "model.npz") as model:
+        names = [str(v) for v in model["part_names"]]
+        at, part = model["vertices"] / 0.00055, model["part"]
+        assert np.isfinite(at).all()
+    assert {"horn.L", "horn.R", "hair.front", "hair.back", "hair.side"} <= set(names)
+    # The flower was drawn on the hair: from its own side it shows
+    flower, side = (at[part == names.index(name)] for name in ("cushion.0", "hair.side"))
+    beside = side[np.abs(side[:, 2] - flower[:, 2].mean()) < 20]
+    assert flower[:, 0].max() > np.percentile(beside[:, 0], 90)
+
+
+@pytest.fixture
+def small(tmp_path):
+    """A function that writes a kit of small tiles, which passes the first check, with changes. And one tile."""
+    folder = tmp_path / "small"
+    folder.mkdir()
+    disc = np.zeros((40, 60, 4), np.uint8)
+    disc[10:30, 10:40] = (200, 180, 160, 255)
+    layers = {view: {} for view in ("front", "left", "eyes")}
+    for view, part in [("front", "head"), ("front", "bangs"), ("left", "head"), ("left", "hair")] + [
+        ("eyes", p) for p in PARTS["eyes"]
+    ]:
+        Image.fromarray(disc).save(folder / f"{view}_{part}.png")
+        layers[view][part] = f"{view}_{part}.png"
+    table = dict(schema_version="daedalus-kit/0.1", layers=layers)
+
+    def change(update=None, **pictures):
+        for name, picture in pictures.items():
+            Image.fromarray(picture).save(folder / f"{name}.png")
+        data = json.loads(json.dumps(table))
+        if update:
+            update(data)
+        write(folder / "kit.json", data)
+        return folder / "kit.json"
+
+    return change, disc
+
+
+def test_a_kit_says_what_is_wrong_with_it(small):
+    small, disc = small
+    assert Kit(small()).check().layer("front", "charm") is None
+    for match, path in (
+        ("expected daedalus-kit/0.1", lambda: small(lambda t: t.update(schema_version="other"))),
+        (
+            "lacks layers: front.bangs, left.hair",
+            lambda: small(lambda t: (t["layers"]["front"].pop("bangs"), t["layers"]["left"].pop("hair"))),
+        ),
+        ("the views and their parts", lambda: small(lambda t: t["layers"]["front"].update(hat="hat.png"))),
+        ("relative", lambda: small(lambda t: t["layers"]["left"].update(hair="../hair.png"))),
+        ("differ in size", lambda: small(front_bangs=disc[:30])),
+        ("layer front.bangs is empty", lambda: small(front_bangs=np.zeros_like(disc))),
+        (
+            "layer front.bangs is opaque everywhere",
+            lambda: small(front_bangs=disc | np.array([0, 0, 0, 255], np.uint8)),
+        ),
+    ):
+        with pytest.raises(ValueError, match=match):
+            Kit(path()).check()
+
+
+def test_crops_are_cut_and_asked_for(kit, tmp_path, small):
+    made = crops(kit, tmp_path / "out")
+    assert made["accepted"] is False and set(made["crops"]) == {"front", "left", "eyes"}
+    whole = Image.open(kit.parent / "sheet.png").convert("RGB")
+    for view, cut in made["crops"].items():
+        picture, job = Image.open(tmp_path / "out" / f"{view}.png"), read(tmp_path / "out" / f"job_{view}.json")
+        assert list(picture.size) == cut["size"] and picture.width >= 1200
+        assert job["schema_version"] == "image-job/0.1" and job["inputs"] == [
+            {"role": "base", "path": f"{view}.png"}
+        ]
+        assert not re.search(r"[{}]", job["prompt"])
+        x0, y0, x1, y1 = cut["box"]
+        assert abs((x1 - x0) / (y1 - y0) - eval(job["settings"]["aspect_ratio"].replace(":", "/"))) < 0.02
+    front = read(tmp_path / "out" / "job_front.json")["prompt"]
+    assert "Layer 4: the two grey horns only." in front and "Layer 5: the orange flower" in front
+    middle = np.asarray(Image.open(tmp_path / "out" / "front.png"))[660, 880]
+    near(middle, np.asarray(whole)[660, 880], 3)
+
+    def words(t, **more):
+        t.update(
+            sheet="front_head.png",
+            crops={"front": [30, 20, 20]},
+            words=dict.fromkeys(("hair", "short", "eyes", "bare", "bangs"), "x"),
+        )
+        t.update(more)
+
+    for match, more in (
+        ("words lacks", {"words": {"hair": "x"}}),
+        ("lies outside the sheet", {"crops": {"front": [500, 20, 20]}}),
+        ("needs the middle and the width", {"crops": {}}),
+    ):
+        with pytest.raises(ValueError, match=match):
+            crops(small[0](lambda t, more=more: words(t, **more)), tmp_path / "none")
+    assert not (tmp_path / "none").exists()
+
+
+def test_a_head_that_cannot_be_read_says_why(kit):
+    front, left = (Image.open(kit.parent / view / "head.png") for view in ("front", "left"))
+    with pytest.raises(ValueError, match="must look to the left"):
+        SideHead(left.transpose(Image.Transpose.FLIP_LEFT_RIGHT))
+
+    def above(picture, row):
+        """Without anything below a row of the table."""
+        a = np.array(picture)
+        a[round((row + 80) * DOLL["SCALE"]) :] = 0
+        return Image.fromarray(a)
+
+    with pytest.raises(ValueError, match="from the side shows no neck"):
+        SideHead(above(left, 420))
+    with pytest.raises(ValueError, match="shows no neck"):
+        FrontHead(above(front, 250))
+    plain = np.array(left)
+    plain[..., :3] = DOLL["SKIN"]
+    with pytest.raises(ValueError, match="shows no eye"):
+        SideHead(Image.fromarray(plain))
+
+
+def test_the_commands_answer_in_json(kit, tmp_path, capsys):
+    assert main(["crops", str(kit), str(tmp_path / "crops")]) == 0
+    assert json.loads(capsys.readouterr().out)["command"] == "crops"
+    bad = tmp_path / "kit.json"
+    write(bad, dict(schema_version="daedalus-kit/0.1", layers={}))
+    assert main(["head", str(bad), str(tmp_path / "head")]) == 2
+    said = json.loads(capsys.readouterr().err)
+    assert not said["ok"] and "front.head" in said["error"]
+    assert not (tmp_path / "head").exists()
+
+
+def ring(radius=10.0, size=48, middle=(24.0, 24.0)):
+    y, x = np.mgrid[:size, :size]
+    return np.clip(radius + 0.5 - np.hypot(x - middle[0], y - middle[1]), 0, 1)
+
+
+def test_outlines_and_corners():
+    loops = lines.contours(ring(14) - ring(6))
+    assert len(loops) == 2 and lines.area(loops[0]) * lines.area(loops[1]) < 0  # a hole runs the other way
+    near(np.abs([lines.area(q) for q in loops]), np.pi * np.array([14, 6]) ** 2, 8)
+    near(np.hypot(*(loops[0] - 24).T), 14, 0.2)
+    square_ = lines.even([(0, 0), (60, 0), (60, 60), (0, 60)], 2.0, closed=True)
+    sharp, sign, _ = lines.bends(square_, spans=(6, 10))
+    corners = lines.peaks(sharp, sharp < 140, 5)
+    assert len(corners) == 4 and len(set(sign[corners])) == 1
+
+
+def test_a_drawn_thing_is_described_and_painted_anew():
+    grid = np.zeros((80, 80, 3))
+    grid[..., 0], grid[..., 2] = np.linspace(40, 220, 80), 90
+    alpha = ring(30, 80, (40, 40))
+    told = json.loads(json.dumps(lines.plain(maps.paint(grid, alpha, -20.0, -20.0, 0.5))))
+    left, _, _, _ = told["box"]
+    near(told["box"], (-20, -20, 19.5, 19.5), 0.01)
+    near(np.hypot(*np.array(told["edge"][0]).T), 15, 0.3)
+    made = maps.painted(told, 2.0)
+    across = left + (np.arange(made.shape[1]) + 0.5) / 2
+    inner = np.abs(across) < 10
+    near(made[len(made) // 2, inner, 0], np.interp(across[inner], np.linspace(-20, 19.5, 80), grid[0, :, 0]), 14)
+
+
+def test_an_ornament_is_closed_and_faces_its_way():
+    alpha = ring(24, 80, (40, 40))
+    told = maps.paint(np.full((80, 80, 3), 120.0), alpha, -20.0, 80.0, 0.5)
+    piece = solids.cushion(told, (100.0, 10.0), 90.0)
+    faces = square(piece.faces)
+    tri = faces[:, :3]
+    p = piece.points
+    n = np.cross(p[tri[:, 1]] - p[tri[:, 0]], p[tri[:, 2]] - p[tri[:, 0]])
+    volume = (p[tri[:, 0]] * n).sum() / 6
+    edges = np.sort(np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), axis=1)
+    assert (np.unique(edges, axis=0, return_counts=True)[1] == 2).all()
+    assert abs(volume) > 1000 and np.sign(volume) == -1  # outward is minus the cross product, as everywhere here
+    near(p.mean(0), (100, 10, 100), 1.5)
+    # Turned by a quarter it is as deep as it was wide, and it looks to the side
+    near(np.ptp(p[:, 1]), 24, 2)
+    assert solids.buried(p, (100.0, 10.0), 90.0, lambda a, r: a * 0 - 50, lambda b, r: b * 0 + 200) == 1
+    assert solids.buried(p, (100.0, 10.0), 90.0, lambda a, r: a * 0 - 50, lambda b, r: b * 0 + 90) == 0
+
+
+def test_regions_are_filled_with_triangles():
+    t = np.linspace(0, 2 * np.pi, 60, endpoint=False)
+    loop = np.column_stack([10 * np.cos(t), 10 * np.sin(t)])
+    p, tri, far = sheet([loop, 0.4 * loop[::-1]], (-12, -12, 12, 12))
+    a, b, c = (p[tri[:, i]] for i in range(3))
+    whole = 0.5 * np.abs((b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0]).sum()
+    near(whole, np.pi * (100 - 16), 6)
+    assert far.min() >= -0.5 and 2 < far.max() < 4
+
+
+def test_the_volume_of_the_hair_keeps_both_outlines():
+    def radius(rows, th):
+        w, d = 40 + 0.5 * np.minimum(rows - 20, 200), 60 + 0.4 * np.minimum(rows - 20, 200)
+        return oval(th[None], w[:, None], -d[:, None], 0.0, d[:, None], 2.2)
+
+    shell = Mantle(20, 420, lambda rows: 0 * rows, radius)
+    rows = np.array([150.0, 250, 400])
+    wide, deep = 40 + 0.5 * np.minimum(rows - 20, 200), 60 + 0.4 * np.minimum(rows - 20, 200)
+    near(shell.side(0 * rows, rows), wide, 1)
+    near(shell.front(0 * rows, rows), -deep, 1)
+    near(shell.back(0 * rows, rows), deep, 1)
+    out = shell.normal(np.column_stack([wide, 0 * rows, rows]))
+    assert (out[:, 0] > 0.8).all() and (np.abs(out[:, 1]) < 0.1).all()
+
+
+def strip(x0, x1):
+    """A lock as a flat strip of the front view: (rows, places across, 3)."""
+    x, rows = np.linspace(x0, x1, 5), np.linspace(100, 300, 40)
+    return np.stack(np.broadcast_arrays(x[None], 0.0 * rows[:, None], rows[:, None]), -1)
+
+
+def test_whole_locks_give_way_to_a_better_drawing():
+    choice, n = Choice(3), np.ones(40)
+    on = n > 0
+    a, b = strip(-40, 40), strip(-40, 40)
+    lone = strip(100, 140)
+    choice.add(0, "front", a, on)
+    for k, p in ((1, b), (2, lone)):
+        choice.add(k, "left", p, on)
+        choice.add(k, "front", p, on)
+    choice.judge(1, "left", b, n, {"front": n})
+    choice.judge(2, "left", lone, n, {"front": n})
+    # The front view shows the first lock of the side as well, and shows it better. The second one is its own only cover
+    choice.settle()
+    assert choice.on[0] and choice.on.sum() < 3
+
+
+def test_a_table_with_a_hole_is_named():
+    assert list(gaps({"a": [1.0, {"b": [2, float("nan")]}], "c": "x"}, "read")) == ["read.a.1.b.1"]
