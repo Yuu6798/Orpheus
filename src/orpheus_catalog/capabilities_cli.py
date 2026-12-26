@@ -288,14 +288,30 @@ def _ensure_runtime(catalog: dict[str, Any], items: list[dict[str, Any]]) -> Non
         apply_runtime(catalog, targets=pending)
 
 
+def _competing_frozen(catalog: dict[str, Any], matched: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    matched_ids = {item["id"] for item in matched}
+    competing: list[dict[str, Any]] = []
+    for item in (*catalog["capabilities"], *catalog["workflows"]):
+        if item.get("route_status") != "frozen":
+            continue
+        alt_ids = {alt["id"] for alt in item.get("alternatives", []) if isinstance(alt, dict) and "id" in alt}
+        if item["id"] in matched_ids or alt_ids & matched_ids:
+            competing.append(item)
+    return competing
+
+
 def _search_with_runtime(catalog: dict[str, Any], query: str, **kwargs: Any) -> dict[str, Any]:
     prelim = search_catalog(catalog, query, **kwargs)
     matched = [row["item"] for row in prelim["results"]]
     if not matched:
         return prelim
-    had_frozen = any(item.get("route_status") == "frozen" for item in matched)
-    _ensure_runtime(catalog, matched)
-    return search_catalog(catalog, query, **kwargs) if had_frozen else prelim
+    competing = _competing_frozen(catalog, matched)
+    _ensure_runtime(catalog, [*matched, *competing])
+    if not competing:
+        return prelim
+    result = search_catalog(catalog, query, **kwargs)
+    _ensure_runtime(catalog, [row["item"] for row in result["results"]])
+    return result
 
 
 def _doctor(args: argparse.Namespace) -> dict[str, Any]:

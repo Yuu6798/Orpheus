@@ -130,9 +130,11 @@ def _fast_record_ok(record: Any) -> bool:
     if not all(isinstance(record[f], str) and bool(_DATE.fullmatch(record[f])) for f in DATE_FIELDS):
         return False
     targets = record["targets"]
-    if not isinstance(targets, list) or not targets or len(set(targets)) != len(targets):
+    if not isinstance(targets, list) or not targets:
         return False
     if not all(isinstance(t, str) and _TARGET_ID.fullmatch(t) for t in targets):
+        return False
+    if len(set(targets)) != len(targets):
         return False
     for key in ("limitations", "not_measured"):
         items = record[key]
