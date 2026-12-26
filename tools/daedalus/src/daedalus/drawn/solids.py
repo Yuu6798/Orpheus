@@ -542,7 +542,7 @@ def gear(o, hair_front, hair_side, neck, px=5.0):
         if q["kind"] == "cushion":
             (x, y), (wf, ws) = q["at"], q["wide"]
             drawn = wf if q["view"] == "front" else ws
-            size = max(wf, ws or 0, 0.5 * (wf + (ws or wf)) * 1.12)
+            size = max(wf, ws, 0.5 * (wf + ws) * 1.12)
             big = smoothstep(60, 120, size)  # a wide thing lies around the head, a small one is round
             size *= 1 + 0.14 * big
 

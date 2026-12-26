@@ -9,7 +9,7 @@ from daedalus.craft.pieces import Piece, quads
 from daedalus.craft.relief import Relief
 from daedalus.craft.trims import tube
 from daedalus.drawn import chains, maps, things
-from daedalus.drawn.solids import bring_out, cushion, lay_on, placed
+from daedalus.drawn.solids import bring_out, cushion, gear, lay_on, placed
 
 # Half the width and the depth of an oval head, and where its axis stands
 HEAD, BACK = np.array([116.0, 138.0]), 24.0
@@ -560,6 +560,16 @@ def test_an_ornament_with_an_open_place_lies_on_the_hair_and_faces_as_it_does(vi
     np.testing.assert_allclose(got["wide"], seen, atol=6)
     whole = dict(kind="cushion", at=[x, y], wide=[20.0, 9.0], turn=3.0)
     assert placed(whole, ahead, beside, facing) is whole
+
+
+@pytest.mark.parametrize("x", [0.0, 6.0])
+def test_what_only_the_front_view_shows_is_as_wide_as_it_was_drawn(x):
+    none = drawn("front")[0], 0 * drawn("front")[1]
+    (q,) = things.charms(bead(none, x, 140.0, (20, 20)), none)
+    assert q["at"][1] is None and q["wide"] == [pytest.approx(40, abs=2), None]
+    ((_, piece, _),) = gear(dict(horns=[], charms=[placed(q, ahead, beside, facing)]), ahead, beside, (None,) * 3)
+    size = np.ptp(piece.points, axis=0)
+    assert size[0] == pytest.approx(size[2], abs=1.5)
 
 
 def test_an_ornament_drawn_beyond_the_outline_of_the_hair_faces_to_the_side():
