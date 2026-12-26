@@ -113,6 +113,14 @@ def match(p, others, least=0.55):
     return best if best is not None and same(best) > least else None
 
 
+def around(p):
+    """Whether a thing is a cord or a ribbon that goes around the head: thin for its length, with an upper edge that
+    stays level. A bow is no ribbon, and a hairband goes over the head."""
+    on = p.mask.any(0)
+    thick, top = np.percentile(p.mask.sum(0)[on], 30), np.percentile(p.mask.argmax(0)[on], [5, 95])
+    return thick * STEP < 0.12 * p.wide and np.ptp(top) * STEP < 0.3 * p.wide
+
+
 def horns(front, side):
     """Up to two horns of the front view, each measured in both drawings, and the paint of the side view."""
     here = maps.pieces_of(front[1], STEP, least=600)[:2]
@@ -169,13 +177,23 @@ def charms(front, side):
     for p in across:
         kind = "band" if p.middle[1] > DOWN - 20 else "chain"
         out.append(dict(kind=kind, paint=paint("front", p), view="front"))
+        if kind == "chain" and around(p):
+            out[-1]["sides"] = []
         # A band hangs lower in front than behind: from the side it spans more rows
         q = match(p, [q for q in there if not any(q is u for u in used)], 0.3) if kind == "band" else None
         if q is not None:
             used.append(q)
             out.append(dict(kind=kind, paint=paint("left", q), view="left"))
-    for p in there:
-        if not any(p is u for u in used) and p.wide > 60 and p.box[3] < DOWN - 40:
+    # A chain runs on around the head: what the side view shows of it, from its front end to the back
+    rest = [p for p in there if not any(p is u for u in used) and p.wide > 60 and p.box[3] < DOWN - 40]
+    chains = [[q, *q["paint"]["box"][1::2]] for q in out if "sides" in q]
+    for p in sorted(rest, key=lambda p: p.box[0]):
+        near = [c for c in chains if p.box[1] < c[2] + 40 and p.box[3] > c[1] - 40]
+        if near:
+            c = min(near, key=lambda c: abs(0.5 * (c[1] + c[2]) - p.middle[1]))
+            c[0]["sides"].append(paint("left", p))
+            c[1:] = min(c[1], p.box[1]), max(c[2], p.box[3])
+        else:
             out.append(dict(kind="chain", paint=paint("left", p), view="left"))
     return out
 

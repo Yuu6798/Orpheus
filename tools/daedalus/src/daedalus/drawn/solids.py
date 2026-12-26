@@ -11,6 +11,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import spsolve
 
 from ..craft.curves import smoothstep
+from ..craft.fitting import stand_off
 from ..craft.pieces import Piece
 from .maps import cover, painted
 
@@ -372,15 +373,33 @@ def hidden(p, horns, side):
     return worst
 
 
-def buried(p, middle, turn, hair_front, hair_side):
-    """The share of the outer face of an ornament that lies in the hair."""
-    k = np.radians(turn)
-    p = p[(p[:, 0] - middle[0]) * np.sin(k) - (p[:, 1] - middle[1]) * np.cos(k) > 1]
-    if not len(p):
-        return 0.0
-    return float(
-        ((np.abs(p[:, 0]) < hair_side(p[:, 1], p[:, 2])) & (p[:, 1] > hair_front(p[:, 0], p[:, 2]))).mean()
-    )
+def bring_out(piece, ways, most=56.0):
+    """An ornament that lies in the hair comes out of it. It is stiff: bent to the hair, a flower that is fine from the
+    side looks crushed from the front. ways: how near the head comes to somebody who looks at it, each a `fitting.Sight`:
+    against the way that the ornament faces, then from the side that it was drawn from, where it was in front of all hair.
+
+    The side that is seen comes out, the back may lie in the hair. A strand that passes further in front of it than `most`
+    hangs free and does not count. If such hair hides more than a half, a wide ornament is pinned to that. A small one, a
+    bead or an earring, hangs from the ear and stays where it is.
+    """
+
+    def seen(p, sight):
+        a, b, c = (p[piece.faces[:, i]] for i in range(3))
+        n = np.cross(c - a, b - a)  # outward: rows run down
+        return p[np.unique(piece.faces[(n @ sight.way) > 0.2 * np.linalg.norm(n, axis=1)][:, :3])]
+
+    p = piece.points
+    small = np.ptp(p @ ways[-1].side) < 50
+    for sight, share in zip(ways, (0.25, 0.05) if small else (0.03, 0.03), strict=True):
+        q = seen(p, sight)
+        # What did not count before does not count now that the ornament lies nearer to it
+        far = most - (p - piece.points)[0] @ sight.way
+        if len(q) and np.mean(sight.above(q) < -far) > 0.5:
+            if small:
+                continue
+            far = most = np.inf
+        p = p + stand_off(q, sight, gap=1.0, share=share, most=far) * sight.way
+    return Piece(p, piece.faces, piece.uv)
 
 
 def wrap(front, side, w):
@@ -452,8 +471,9 @@ def join(front, side, W, C, D, stretch=True):
 
 
 def gear(o, hair_front, hair_side, neck, px=5.0):
-    """Yields (name, piece, picture). hair_front(a, row): depth of the hair seen from the front, hair_side(y, row): half
-    its width there; neck: (half width, middle, half depth) as functions of the row."""
+    """Yields (name, piece, picture) but for chains that go around, see `chains`. hair_front(a, row): depth of the hair
+    seen from the front, hair_side(y, row): half its width there; neck: (half width, middle, half depth) as functions of
+    the row."""
     for h in o["horns"]:
         s = "L" if h["side"] > 0 else "R"
         yield (f"horn.{s}",) + horn(h["table"], h["front"], o["horn_side"], px=px)
@@ -484,6 +504,8 @@ def gear(o, hair_front, hair_side, neck, px=5.0):
         p = q["paint"]
         name = f"{q['kind']}.{n}"
         n += 1
+        if "sides" in q:
+            continue
         pic = painted(p, px)
         if q["kind"] == "cushion":
             (x, y), (wf, ws) = q["at"], q["wide"]
@@ -497,13 +519,11 @@ def gear(o, hair_front, hair_side, neck, px=5.0):
             size *= 1 + 0.14 * big
 
             form = dict(stretch=size / drawn, limit=float(6 + 8 * (1 - big)), bend=float(60 * big))
-            # It was drawn in front of the hair and of the horn beside it: out it goes, until it is
+            # It was drawn in front of the horn beside it: out it goes, until it is. As for the hair, see `bring_out`
             best, k = None, np.radians(q["turn"])
             for out in range(0, 57, 4):
-                at = x + out * np.sin(k), y - out * np.cos(k)
-                piece = cushion(p, at, q["turn"], **form)
+                piece = cushion(p, (x + out * np.sin(k), y - out * np.cos(k)), q["turn"], **form)
                 bad = hidden(piece.points, o["horns"], q["side"])
-                bad = max(bad, buried(piece.points, at, q["turn"], hair_front, hair_side))
                 if best is None or bad < best[0] - 0.01:
                     best = (bad, piece)
                 if bad < 0.02:

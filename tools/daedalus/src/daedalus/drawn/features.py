@@ -13,7 +13,7 @@ from scipy.ndimage import (
     median_filter,
 )
 
-from .heads import find
+from .heads import DOWN, UP, find
 from .lines import F, disc, lab, look, pixels, shrink
 
 
@@ -151,17 +151,23 @@ def ear(side, rows=None, tall=None):
     return np.vstack([q, bow]) * k + box[:2]
 
 
+def strokes(rgb, k, cut):
+    """Where a cut-out of skin, k samples per unit, is darker than what is around it: by how much, and its lines as
+    numbers from 1 to n."""
+    v = lab(rgb)
+    base = gaussian_filter(v, (8 * k, 12 * k, 0))
+    d = np.linalg.norm((v - base) * [1.0, 0.6, 0.3], axis=-1) * (v[..., 0] < base[..., 0] + 1)
+    return d, *label(maximum_filter(d > cut, 3))
+
+
 def mouth(front):
-    """The row of the line between the lips on the front view."""
+    """The row of the line between the lips on the front view, and half its width."""
     pose = front.pose
     k = 2.0  # samples per unit of the table
     x, y = np.meshgrid(np.arange(-48, 48, 1 / k), np.arange(340, 428, 1 / k))
     at = pose.back(np.column_stack([x.ravel(), y.ravel()]))
     c = np.stack([look(front.rgb[..., i], at[:, 0], at[:, 1]).reshape(x.shape) for i in range(3)], -1)
-    v = lab(c)
-    base = gaussian_filter(v, (16, 24, 0))
-    d = np.linalg.norm((v - base) * [1.0, 0.6, 0.3], axis=-1) * (v[..., 0] < base[..., 0] + 1)
-    name, n = label(maximum_filter(d > 5.0, 3))
+    d, name, n = strokes(c, k, 5.0)
     best = None
     for i in range(1, n + 1):
         ys, xs = np.nonzero((name == i) & (d > 5.0))
@@ -177,4 +183,31 @@ def mouth(front):
     w = d * best[1]
     all_ = w.sum(0)
     row = (w * y).sum(0)[all_ > 0] / all_[all_ > 0]
-    return float(np.median(gaussian_filter1d(row, 2.0, mode="nearest")))
+    row = float(np.median(gaussian_filter1d(row, 2.0, mode="nearest")))
+    # A gap may split the line
+    on = (d > 5.0) & np.isin(name, [i for i in range(1, n + 1) if abs(np.median(y[name == i]) - row) < 4])
+    return row, 0.5 * float(np.ptp(x[on]))
+
+
+def mouth_corner(side):
+    """How far behind the place where the lips meet the line of the mouth ends on the side view, in units of the table.
+    None when no line runs there."""
+    if not side.lips:
+        return None
+    k = 2.0
+    unit = (side.loop[side.chin, 1] - side.loop[0, 1]) / (DOWN - UP)
+    at = side.loop[side.lips[-2 if len(side.lips) > 2 else -1]]
+    x, y = np.meshgrid(np.arange(-4, 60, 1 / k), np.arange(-14, 14, 1 / k))
+    q = at[0] + x.ravel() * unit, at[1] + y.ravel() * unit
+    c = np.stack([look(side.rgb[..., i], *q).reshape(x.shape) for i in range(3)], -1)
+    d = strokes(c, k, 12.0)[0] * (look(side.a, *q).reshape(x.shape) > 0.5)
+    # Follow it column by column. The outline, which it often touches, turns away from it
+    row, out = 0.0, 0.0
+    for j in np.flatnonzero(x[0] >= 4):
+        near = np.where(np.abs(y[:, j] - row) < (2.5 if out else 6.0), d[:, j], 0)
+        i = int(np.argmax(near))
+        if near[i] > 12.0:
+            row, out = y[i, j], x[0, j]
+        elif x[0, j] - max(out, 8.0) > 2:
+            break
+    return float(out) if 6 < out < 45 else None

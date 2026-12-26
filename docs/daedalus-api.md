@@ -169,6 +169,17 @@ Under(points, view="front") | flank(grid) | ear(outline, hole, skin, box, *, sid
 Hand(wrist, axes, palm, fingers, thumb)          # surface_nets("hand", hand_field, bounds, step)
 relief_patch(mask, box, surface_fn, *, thick=1.8, lift=0.6, bevel=0.35, step=2.0, view="front")
 
+# relief.py — 測った点をちょうど通る、局所の起伏
+Relief([(across, row), ...], move, size, *, hold=(), mirror=False)  # size = 数 1 つ | (横, 縦) | 点ごとの組。soft(across, row) -> 動く量
+
+# fitting.py — 組み上がった面を測って、着ける物を合わせる。点は (横, 前後, 行)。向き 0 = 正面、90 = キャラの左
+dense(points, faces, step=1.5) -> 面の上の点
+Reach(点 | [点, ...], centre=(横, 前後), *, step=2.0, turn=2.0)      # reach(angle, row) = 軸からの遠さ | .at(angle, out, row) | .polar(p) | .covers(angle, row) | .above(p) | .outward(p)
+Sight(点 | [点, ...], way, *, step=2.0)                             # way = (0, -1) 正面から / (1, 0) 左から。.above(p) = どれだけ手前か | .outward(p)
+Band(reach, rows, *, gap=1.5, deep=0.0, smooth=4.0, step=2.0)      # rows = 正面から 1 周した行（90 以上）。.at(angle, drop=0, lift=0) | .angle(way) | .place(angle) | .length
+clear(points, reach | sight, gap=1.5, soft=4.0, *, sections=False) -> points   # 埋もれた分だけ出し、深い順を残す。髪の束や重なる布に使う
+stand_off(points, sight, gap=0.0, share=0.02, most=inf) -> 手前へ出す量   # 花や耳飾りなど、形を変えない物に使う。share = 隠れてよい割合。most より手前を通る物は数えない。見える側の点だけを渡す
+
 # cloth.py
 Cloth(width=4096, density=5.0, fill=rgb)         # .add(name, grid, paint_fn, *, ring=False, thick=1.0, rims=(), lining=False, keep=None) -> (pic, outside, inside) = .finish()
 lengths(texels, middle=0.5) -> (s, d) | Folds(texels, density, wrap=False) | crumple(s, t, seed, amount=1.3, grain=5.0) -> (cs, cd)
