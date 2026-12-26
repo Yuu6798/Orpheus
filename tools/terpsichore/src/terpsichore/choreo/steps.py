@@ -8,6 +8,9 @@ move can be written beside it in the dance sheet.
 ``start`` and ``land`` are beats from the counted beat: a dancer lands a little early, never late.
 ``lift`` is the height of the swing as a share of the leg, ``strike`` how firmly the foot falls (0 eases
 onto the floor, 1 meets it with speed).
+
+``ANKLE``: three more words for every move that lifts a foot, or for the whole sheet. With ``point`` the foot
+goes with its shin while it is in the air, and the leg is free. Without it the foot keeps its angle to the floor.
 """
 
 import inspect
@@ -16,6 +19,10 @@ import numpy as np
 
 SIGN = {"R": -1, "L": 1}
 OTHER = {"R": "L", "L": "R"}
+# Degrees, default first. point: how far a foot in the air points away from its shin (0 as when standing, negative: toes
+# up, so that a kick shows its sole). heel_off, heel_on: the heel is up at least so far when the foot leaves and lands.
+# Captured dancers: the ankle stays within -8 and 21 in the air, the heel leaves at 27 to 72 and lands at 6 to 36.
+ANKLE = dict(point=(None, -30, 50), heel_off=(0.0, 0, 75), heel_on=(0.0, 0, 45))
 BALL = np.array([0.0, -0.124])  # contact centre of the sole, seen from the ankle
 HEEL = 0.055  # metres from the ankle back to the point on which a foot with its toes up stands and turns
 
@@ -150,15 +157,19 @@ def touch(floor, beat, foot, *, gap=0.17, start=-0.68, land=-0.02, lift=0.10, y=
 
 def kick(
     floor, beat, foot, *, x, start=-0.55, land=0.95, y=0.0, height=0.264, reach=0.52, inset=0.116, skew=0.09, air=0.10,
-    pitch=6, knee_out=4, yaw=None,
+    pitch=6, knee_out=4, yaw=None, turned=0.0,
 ):  # fmt: skip
-    """A kick to the front that lands at ``x``. The beat is the top of the kick."""
+    """A kick to the front that lands at ``x``. The beat is the top of the kick.
+
+    ``turned``: degrees the leg turns in while it is up. A kick across, with the pelvis turned to the diagonal, needs it:
+    otherwise the knee keeps to the direction of the landing foot, and folds aside.
+    """
     if yaw is not None:
         yaw = floor.shorter(foot, yaw)
     floor.swing(
         f"kick {beat:g} {foot}", foot, beat + start, beat + land, [x, y], kind="kick", lift=height,
         arc=[-SIGN[foot] * inset, -reach], heel_in=8, heel_out=9, pitch=pitch, knee_out=knee_out, skew=skew, air=air,
-        lift_power=1.08, yaw=yaw,
+        lift_power=1.08, yaw=yaw, **({"turned": -SIGN[foot] * turned} if turned else {}),
     )  # fmt: skip
 
 
@@ -232,12 +243,13 @@ def grapevine(
 def running_man(
     floor, beat, foot, *, count=4, front=0.19, back=0.20, width=0.18, face=0.0, start=-0.72, land=-0.02, lift=0.40,
     reach=0.10, pitch=20, slide_lead=0.12, slide_tail=0.22, back_heel=9.0, mid=(0.38, 0.80), strike=0.25, centre=None,
-    heel_out=22, first_lift=None, first_start=None, joined=False,
+    heel_out=22, first_lift=None, first_start=None, joined=False, wide=0.0,
 ):  # fmt: skip
     """Knee up over a foot that slides in under the body. The next step lands in front while the planted foot slides back.
 
     ``joined``: it goes on from another series, so the foot in front comes in first, also into a new direction ``face``
-    (on the floor; the body gets there the shorter way round).
+    (on the floor; the body gets there the shorter way round). ``wide``: metres the first foot goes out to its side on
+    the way: into a new direction its shortest way leads through the standing leg.
     """
     centre = np.array(centre if centre is not None else (floor.pos["R"] + floor.pos["L"]) / 2, float)
     floor.facing = face = face + 360 * round((floor.facing - face) / 360)
@@ -256,7 +268,8 @@ def running_man(
         floor.swing(
             f"running_man {t:g} {foot}", foot, t + (first_start if k == 0 and first_start else start), t + land,
             at(foot, front), kind="kick", lift=first_lift if k == 0 and first_lift else lift,
-            arc=[float(v) for v in ahead * reach], heel_out=heel_out, heel_in=9, pitch=pitch, knee_out=7,
+            arc=[float(v) for v in ahead * reach + left * SIGN[foot] * (0.0 if k else wide)], heel_out=heel_out,
+            heel_in=9, pitch=pitch, knee_out=7,
             lift_power=1.09, air=0.01, skew=0.014, strike=strike,
         )  # fmt: skip
         floor.slide(
@@ -665,11 +678,37 @@ def _sound(value):
     return value is None or (isinstance(value, (int, float)) and np.isfinite(value))
 
 
-def walk(rows, stance, turn_out):
-    """Every move of the sheet in the order of its beat: rows with ``step``, ``beat``, ``foot`` and the options of that move."""
+def hanging(swing, ankle, asked=False):
+    """What the ankle does while this foot is in the air, if the sheet says it.
+
+    A landing on the whole sole or on the heel stays one, unless the row itself asks for a heel that comes down later.
+    """
+    if ankle.get("point") is None:
+        return
+    swing.update(point=float(ankle["point"]), heel_out=max(swing["heel_out"], ankle.get("heel_off", 0.0)))
+    if swing["heel_in"] > 0 or asked and swing.get("stay", 0) >= 0:
+        swing["heel_in"] = max(swing["heel_in"], ankle.get("heel_on", 0.0))
+
+
+def ankles(row, where):
+    """The words of ``ANKLE`` in a row, checked."""
+    out = {}
+    for key, (_, least, most) in ANKLE.items():
+        if key in row and row[key] is not None:
+            if isinstance(row[key], bool) or not isinstance(row[key], (int, float)) or not least <= row[key] <= most:
+                raise ValueError(f"{where}: {key} has to be a number from {least} to {most}")
+            out[key] = float(row[key])
+    return out
+
+
+def walk(rows, stance, turn_out, ankle=None):
+    """Every move of the sheet in the order of its beat: rows with ``step``, ``beat``, ``foot`` and the options of that move.
+
+    ``ankle``: the words of ``ANKLE`` for all of them. A row can say it otherwise.
+    """
     floor = Floor(stance, turn_out)
     for row in sorted(rows, key=lambda r: r["beat"]):
-        given = {k: v for k, v in row.items() if k not in ("step", "beat", "foot")}
+        given = {k: v for k, v in row.items() if k not in ("step", "beat", "foot", *ANKLE)}
         name = row.get("step")
         if name not in MOVES:
             raise ValueError(f"unknown step {name!r}. Known: {', '.join(sorted(MOVES))}")
@@ -686,7 +725,9 @@ def walk(rows, stance, turn_out):
             MOVES[name](floor, row["beat"], row.get("foot"), **given)
         except (IndexError, TypeError, ValueError) as error:
             raise ValueError(f"{where}: {error}") from error
+        own = ankles(row, where)
         for swing in floor.swings[done:]:
+            hanging(swing, {**(ankle or {}), **own}, "heel_on" in own)
             if not swing["lift"] >= 0:
                 raise ValueError(f"{where}: lift is a height above the floor")
             if swing["end"] <= swing["start"]:

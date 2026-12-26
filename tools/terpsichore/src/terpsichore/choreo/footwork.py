@@ -17,6 +17,10 @@ HEEL_EDGE = 0.049  # metres from the ankle back to the edge a foot stands on wit
 HEEL_PRESS = 0.035  # where such a foot presses
 SKIM = 0.6  # a sole that turns under weight presses only this far towards its heel or its ball: the rest of it skims
 DROP = 0.18  # beats in which a heel, or the toes, come down when the sheet says so
+# Share of a swing in which a foot passes from the floor to its shin, and back again before it lands; and the seconds
+# this takes at least. In a swing shorter than QUICK the ankle has no time to let go: it stays nearer to the floor.
+HELD, HELD_SECONDS, QUICK = (0.30, 0.48), 0.13, (0.10, 0.34)
+HEEL_DOWN = 400  # degrees per second at which a heel comes down after a landing on the ball
 KNEE_FOLLOWS = 0.74  # share of the turn-out of the foot that the knee follows
 KNEE_IN = 8.5  # degrees: the knee goes over the toes and only a little further out
 # Weight falls onto a foot soon after it lands. It does not creep over until that foot has to stand alone.
@@ -38,6 +42,20 @@ def arch(u):
 def pad(body):
     """The contact point seen from the joint of the toes."""
     return np.array([0.0, -0.034, 0.072 - body.ankle_height])
+
+
+def settled(row, b, follow):
+    """The beat at which the heel is down after a landing at ``b``."""
+    if row.get("point") is None:
+        return b + min(0.24 * (follow - b), 0.167)
+    return b + min(0.45 * (follow - b), 0.24)  # a foot that lands on its ball lets the heel down with the weight on it
+
+
+def under(foot, toe, body):
+    """How far the lowest point of a sole lies below its ankle."""
+    toe_low = mv(foot, BALL)[:, 2] + mv(toe, [0, -0.085, 0.072 - body.ankle_height])[:, 2]
+    heel_low = mv(foot, [0, 0.049, -body.ankle_height])[:, 2]
+    return -np.minimum(heel_low, toe_low)
 
 
 def loose_heels(beat, right, stance, swings, period):
@@ -66,7 +84,7 @@ class _Track:
         feet, n = score["feet"], len(t)
         self.leg = body.thigh + body.shank
         self.origin, self.end = score["origin"], score["origin"] + score["beats"]
-        self.beat = self.origin + t * score["bpm"] / 60
+        self.beat, self.period = self.origin + t * score["bpm"] / 60, 60 / score["bpm"]
 
         def when(count):
             return float(seconds(count) * score["bpm"] / 60 + self.origin)
@@ -93,6 +111,7 @@ class _Track:
         self.lift, self.bend, self.plantar = np.zeros((n, 2)), np.zeros((n, 2)), np.zeros((n, 2))
         self.free_ankle, self.hanging, self.perched = np.zeros((n, 2)), np.zeros((n, 2)), np.zeros((n, 2))
         self.heeled = np.zeros((n, 2))  # 1 while a foot stands on its heel
+        self.held, self.point = np.zeros((n, 2)), np.zeros((n, 2))  # 1 while a foot in the air goes with its shin; how it points
         self.on_ball, self.on_heel = np.zeros((n, 2)), np.zeros((n, 2))  # where a planted foot turns or slides
         self.flats = [(SIDES.index(s), when(a), when(b)) for s, a, b in feet.get("flats", [])]
         self.level = np.zeros(n)  # 1 while the feet glide and the pelvis must not bob
@@ -233,23 +252,44 @@ class _Track:
         early = arch(u + row["air"] * np.sin(u * np.pi))
         start = a - min(0.7 * (a - self.landed), 0.242)
         peak = a + dt * 0.181
-        stop = b + min(0.24 * (follow - b), 0.167)
-        prep = ease((beat - start) / (peak - start)) * (1 - smoother((u - 0.181) / 0.546))
-        receive = smoother((u - 0.49) / 0.32) * (1 - ease((beat - b + dt * 0.19) / (stop - b + dt * 0.19)))
+        stop, over = settled(row, b, follow), smoother((u - 0.181) / 0.546)
+        begun, early_down, heel_in = smoother((u - 0.49) / 0.32), dt * 0.19, row["heel_in"]
+        heeled, slow, lets_go = 0.0, 1.0, 1.0  # how far it leaves from its heel; the time it has, 0..1; off its rocker
         if tap:
-            receive = smoother((u - 0.45) / 0.466) * (
-                1 - ease((beat - follow) / (self.swings[j + 1][1] - follow) / 0.181)
-            )
-        if repeat:
-            prep = ease((beat - a) / (peak - a)) * (1 - smoother((u - 0.181) / 0.546))
-        flex = row["heel_out"] * prep + row["heel_in"] * receive
+            begun = smoother((u - 0.45) / 0.466)
+        if loose := row.get("point") is not None:  # the words of ``steps.ANKLE``
+            # The heel goes over from one height to the other. In a quick step it has no time to drop in between, and it
+            # lands only as high as it can come down before the other foot leaves.
+            slow = smoother((dt * self.period - QUICK[0]) / (QUICK[1] - QUICK[0]))
+            heeled = float(np.interp(a, beat, self.heeled[:, i])) if repeat else 0.0
+            lets_go = heeled + (1 - heeled) * slow
+            begun, early_down = over, dt * 0.03
+            if not tap:
+                heel_in = min(heel_in, HEEL_DOWN * (stop - b + early_down) * self.period)
+        prep = ease((beat - start) / (peak - start)) * (1 - over)
+        receive = begun * (1 - ease((beat - b + early_down) / (stop - b + early_down)))
+        if tap:
+            receive = begun * (1 - ease((beat - follow) / (self.swings[j + 1][1] - follow) / 0.181))
+        if repeat and not loose:
+            prep = ease((beat - a) / (peak - a)) * (1 - over)
+        away, near = row["heel_out"] * prep, heel_in * receive
+        if loose:
+            up = np.maximum(self.bend[:, i], 0) * (beat < b)  # a heel that is up already only rises as far as it has to
+            away = ((up**4 + away**4) ** 0.25 - up) * (1 - heeled)  # and a heel that has only tapped does not push off
+            stays = max(row.get("stay", 0.0), 0.0) * smoother((u - 0.5) / 0.44)
+            near = (stays**4 + near**4) ** 0.25 - stays
+        flex = away + near
         free = smoother(u / 0.43) * (1 - smoother((u - 0.56) / 0.44))
         self.hanging[:, i] = np.maximum(self.hanging[:, i], free)
         # The ankle comes off its rocker by time in the swing. A fixed height would brake a high kick twice.
-        self.free_ankle[:, i] += smoother(u / 0.48) * smoother((1 - u) / 0.48)
-        flex = flex * (1 - free) + row["pitch"] * early
+        self.free_ankle[:, i] += smoother(u / 0.48) * smoother((1 - u) / 0.48) * lets_go
+        flex = flex * (1 - free * slow) + row["pitch"] * early * slow
         self.bend[:, i] += flex * (1 - free)
         self.plantar[:, i] += flex * free
+        if loose:
+            share = np.clip(HELD_SECONDS / (dt * self.period), *HELD)
+            self.held[:, i] += slow * smoother(u / share) * smoother((1 - u) / share)
+            self.point[(beat > a) & (beat < b), i] = row["point"]
         rise = early ** row["lift_power"]
         if row.get("strike", 0.0):
             # A firm landing: from the top of the swing the foot falls with a near-constant acceleration
@@ -310,13 +350,13 @@ class _Track:
         """0 while the whole sole presses, 1 while only the ball can carry weight."""
         beat, swings = self.beat, self.swings
         result = np.maximum(self.on_ball[:, i], self.perched[:, i])
-        for j, (a, b, side, _) in enumerate(swings):
+        for j, (a, b, side, row) in enumerate(swings):
             if side != i:
                 continue
             last = swings[j - 1][1] if j else self.origin
             follow = swings[j + 1][0] if j + 1 < len(swings) else self.end
             start = a - min(0.7 * (a - last), 0.242)
-            stop = b + min(0.24 * (follow - b), 0.167)
+            stop = settled(row, b, follow)
             result = np.maximum(result, smoother(1 + (beat - start) / 0.24) * smoother(1 - (beat - stop) / 0.217))
             if j + 1 < len(swings) and swings[j + 1][2] == i:
                 result = np.where((beat > b) & (beat < follow), 1.0, result)
@@ -376,9 +416,7 @@ def paths(body, t, score, seconds, press=(0.054, 0.116), relax=None):
             place = np.where((back < 0)[:, None], neutral + mv(yaw, edge) - mv(yaw @ turn(X, back), edge), place)
         place += (neutral - place) * k.free_ankle[:, i, None]
         # Retargeting expects the neutral floor offset of this pose. With the lift in it, another rig would never swing.
-        toe_low = mv(turned, BALL)[:, 2] + mv(tip, [0, -0.085, 0.072 - body.ankle_height])[:, 2]
-        heel_low = mv(turned, [0, 0.049, -body.ankle_height])[:, 2]
-        height.append(-np.minimum(heel_low, toe_low))
+        height.append(under(turned, tip, body))
         ankle.append(place)
         foot.append(turned)
         toe.append(tip)
@@ -388,6 +426,7 @@ def paths(body, t, score, seconds, press=(0.054, 0.116), relax=None):
     written = right
     # Around a declared stop the feet press so that the body really stands still, and leaves with a push.
     right = stops.share(beat, t, right, pressed, stance & ~k.firm[:, None], k.stops)
+    air = dict(held=k.held, point=k.point) if k.held.any() else {}
     return dict(
         ankle=ankle,
         foot=foot,
@@ -404,6 +443,7 @@ def paths(body, t, score, seconds, press=(0.054, 0.116), relax=None):
         slide=k.declared,
         heeled=k.heeled,
         level=k.level,
+        **air,
     )
 
 

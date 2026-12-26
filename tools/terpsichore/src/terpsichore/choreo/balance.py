@@ -23,10 +23,10 @@ from scipy.special import expit
 
 from ..biomechanics import balance
 from ..kinematics import X, Z, hinged, mv, norm, swing, turn, two_link, unit
-from ..motion import SIDES
+from ..motion import SIDES, Motion
 from ..skeleton import assemble
 from .character import BALL, MASS
-from .pelvis import LIGHTEST, Joints, carried, lean
+from .pelvis import LIGHTEST, Joints, carried, lean, yielding
 
 FRICTION = 0.62  # what the finished dance is checked against
 TARGET = 0.49  # what the solver aims for, so that a margin is left
@@ -34,6 +34,8 @@ LEAST, MOST = 4.0, 17.5  # N per kg of the body: the vertical force the solver a
 FREE = 3.0  # Nm: how freely the point of pressure moves inside the feet
 HEEL_PART = 0.024  # metres of a heel that touch the floor while the toes are up
 INSIDE = 0.002  # metres: a dance that fails its test by a hair is solved on with soles that are so much narrower
+MEND, HOLD = 1.5, 6  # seconds before and after a frame that fails, solved again alone; frames that are held at both ends
+WHOLE = ("names", "parent", "rest", "tips", "fps", "pad_offset", "leg_room")  # what a motion has once, not per frame
 GUARD, RESERVE = 1.5, 6.0  # how hard the joints and the last 2.5 mm of a leg push back
 ENTRY, SETTLE, COAST = 1.0, 1.2, 2.0  # goals at both ends: the first step is prepared, and the last landing comes to rest
 LEVEL = 2.5  # how much harder the height of the pelvis is held in a glide, where every bob shows
@@ -74,6 +76,7 @@ class Dancer:
         self.root = P[:, 0].copy()
         self.beyond = np.zeros((m.count, 6))
         self.spot = np.c_[m.data["ground"], np.zeros(m.count)]
+        self.free = m.data.get("free", np.zeros((m.count, 2)))  # 1 for a foot that is kicked as far as its leg goes
         self.feet, hips, knees = (P[:, [at[f"{k}.{s}"] for s in SIDES]] for k in ("Foot", "Thigh", "Shin"))
         # The plane in which each leg bends.
         axis = unit(self.feet - hips)
@@ -97,7 +100,8 @@ class Dancer:
         hip = rots["Hips"]
         for i, (sign, s) in enumerate(((-1, ".R"), (1, ".L"))):
             joint = base + mv(hip, 0.03 * Z + sign * body.hip_radius * X)
-            foot, pole = self.feet[:, i], mv(z, self.pole[:, i])
+            foot = yielding(joint, self.feet[:, i], self.free[:, i], body.thigh + body.shank)
+            pole = mv(z, self.pole[:, i])
             reach.append(norm(foot - joint))
             knee, end = two_link(joint, foot, body.thigh, body.shank, pole)
             v = unit(knee - joint)
@@ -122,7 +126,7 @@ class Dancer:
             off = mv(self.hip, 0.03 * Z + s * self.body.hip_radius * X)
             flat = norm((self.feet[:, i] - self.root - off)[:, :2])
             long = np.maximum((self.body.thigh + self.body.shank - spare) ** 2 - flat**2, 0.01)
-            z = np.minimum(z, self.feet[:, i, 2] - off[:, 2] + np.sqrt(long))
+            z = np.minimum(z, self.feet[:, i, 2] - off[:, 2] + np.sqrt(long) + self.free[:, i])
         return z
 
     def lead(self, who, rate, rounds=12):
@@ -176,11 +180,12 @@ def smoothness(n, rate, accents, level=None):
     return (sp.diags(held.ravel()) @ result).tocsr()
 
 
-def ends(m, root):
+def ends(m, root, begins=True, closes=True):
     """Goals at both ends of the dance, as rows of a sparse matrix over (shift, height, turn) of every frame.
 
     The weight is over the standing foot in time for the first step, and after the last landing the knees and the
-    pelvis come to rest instead of being cut off in the middle of a rise.
+    pelvis come to rest instead of being cut off in the middle of a rise. ``begins``, ``closes``: whether ``m`` has
+    the first and the last frame of the dance.
     """
     n, rate = m.count, float(m.fps)
     path = m.points[:, 0]
@@ -194,7 +199,7 @@ def ends(m, root):
         goals.append(float(value * scale))
 
     swinging = np.flatnonzero((m.support == 0).any(1))
-    if len(swinging):
+    if begins and len(swinging):
         lift = int(swinging[0])
         fixed = 1 - int(np.argmin(m.support[lift]))
         feet = m.points[lift, [m.index["Foot." + s] for s in SIDES], :2]
@@ -205,10 +210,10 @@ def ends(m, root):
         for i, ratio, strength in ((0, 0.25, 0.75), (lift, 0.64, 1.0)):
             aim = center + (feet[fixed] - center) * ratio
             goal([(i, a, across[a]) for a in range(2)], (aim - path[i, :2]) @ across, strength * ENTRY / 0.004)
-    if n >= 4 and (m.support[-2:] > 0).all():
+    if closes and n >= 4 and (m.support[-2:] > 0).all():
         for i, weight in ((n - 1, 1.0), (n - 2, 0.40), (n - 3, 0.12)):
             goal([(i, 2, rate), (i - 1, 2, -rate)], -(path[i, 2] - path[i - 1, 2]) * rate, SETTLE * weight / 0.012)
-    for i in range(max(1, n - round(rate * 0.075)), n):
+    for i in range(max(1, n - round(rate * 0.075)), n) if closes else ():
         fade = max(0, 1 - (n - 1 - i) / (rate * 0.075))
         for a in range(2):
             goal([(i, a, rate), (i - 1, a, -rate)], -(path[i, a] - path[i - 1, a]) * rate, COAST / 0.021 * fade)
@@ -313,8 +318,10 @@ class LocalStep:
     def fresh(self):
         self.damp[:] = 0.0
 
-    def step(self, x, matrix, gradient, old, judge, tries=8):
+    def step(self, x, matrix, gradient, old, judge, tries=8, free=None):
         """Solve ``matrix d = -gradient`` with local damping. ``judge(y)``: the need, and the cost of every frame.
+
+        ``free``: the only numbers that may change (all of them without it).
 
         Returns (y, its need, whether any stretch still gains or was held back), or None when nothing helps.
         """
@@ -323,8 +330,13 @@ class LocalStep:
         room = 0.002 * base + SMALL
         best = None
         for _ in range(tries):
-            d = spsolve((matrix + sp.diags((self.damp[:, None] * scale).ravel())).tocsc(), -gradient).reshape(x.shape)
-            y = x + d
+            damped = (matrix + sp.diags((self.damp[:, None] * scale).ravel())).tocsc()
+            if free is None:
+                d = spsolve(damped, -gradient)
+            else:
+                d = np.zeros(x.size)
+                d[free] = spsolve(damped[:, free][free], -gradient[free])
+            y = x + d.reshape(x.shape)
             r, c = judge(y)
             c = np.where(np.isfinite(c), c, 1e12)
             rise = self.around(c - old)
@@ -414,7 +426,9 @@ class Cones:
 
 
 class Fit:
-    def __init__(self, m, who, accents, start=None):
+    """``held``: frames that keep their numbers, when ``m`` is only a stretch of the dance. ``whole``: see ``ends``."""
+
+    def __init__(self, m, who, accents, start=None, held=None, whole=(True, True)):
         self.m, self.who = m, who
         self.rate, n = float(m.fps), m.count
         self.dancer = Dancer(m, who)
@@ -428,7 +442,8 @@ class Fit:
             self.x[:, 3:] = start["turn"]
         self.prior = smoothness(n, self.rate, accents, m.data["level"])
         # The first, rough solve measures its goals from the path before the lead. It only shows how the trunk gives way.
-        self.goals, self.aim = ends(m, m.points[:, 0] if start is None else self.dancer.root)
+        self.goals, self.aim = ends(m, m.points[:, 0] if start is None else self.dancer.root, *whole)
+        self.free = None if held is None else np.flatnonzero(np.repeat(~held, WIDTH))
         self.radius = self.levers()
         self.local = LocalStep(n, round(self.rate / 2))
         self.owners = self.local.smooth_rows(), self.local.goal_rows(self.goals)
@@ -483,7 +498,7 @@ class Fit:
     def exactly(self, inside=0.0):
         """Then with every facet of the real contact patches. ``inside``: from a solution that is nearly there."""
         cones = Cones(self.m, self.who, inside)
-        for stages in STAGES[-2:] if inside else STAGES:
+        for stages in STAGES[-2:] if inside and self.free is None else STAGES:
             self.read()
             r = self.dancer.need(self.x)
             for softness, count in stages:
@@ -524,7 +539,7 @@ class Fit:
             H = self.H + soft.T @ soft + E.T @ E + Q.T @ Q
             g = (self.H @ x.ravel() - self.bias + soft.T @ terms(r).ravel() + E.T @ (calm @ r[:, 5])
                  + Q.T @ np.logaddexp(0.0, scaled))  # fmt: skip
-            found = self.local.step(x, H, g, judge(x)[1], judge)
+            found = self.local.step(x, H, g, judge(x)[1], judge, free=self.free)
             if found is None:
                 break
             x, r = found[0], found[1]
@@ -545,15 +560,49 @@ def finish(m, who, accents, start=None, brief=False, inside=0.0):
         fit.roughly(2 if brief else ROUNDS)
     if not brief:
         fit.exactly(inside)
-    done = fit.dancer.build(fit.x)[0]
-    feet = [m.index[f"{k}.{s}"] for s in SIDES for k in ("Foot", "Toe")]
-    off = norm(done.points[:, feet] - m.points[:, feet]).max(1)
-    if off.max() > 1.0e-7 or not np.array_equal(done.support, m.support):
-        at = np.flatnonzero(off > 1e-7)[:12] / fit.rate
-        raise ValueError(f"a leg cannot reach its foot at {', '.join(f'{v:.2f}' for v in at)} s: lower the pelvis there")
-    for k in KEPT:
-        done.data[k] = m.data[k]
+    done = planted(m, fit.dancer, fit.x)
     return done, dict(root=done.points[:, 0].copy(), turn=fit.x[:, 3:].copy())
+
+
+def planted(m, dancer, x):
+    """The motion for the numbers in ``x``, with every foot where ``m`` has it."""
+    done = dancer.build(x)[0]
+    feet = [m.index[f"{k}.{s}"] for s in SIDES for k in ("Foot", "Toe")]
+    off = norm(done.points[:, feet] - m.points[:, feet])
+    off = np.where(np.repeat(dancer.free, 2, axis=1) > 0, 0.0, off).max(1)  # a kicked foot goes with its leg
+    if off.max() > 1.0e-7 or not np.array_equal(done.support, m.support):
+        at = np.flatnonzero(off > 1e-7)[:12] / float(m.fps)
+        raise ValueError(f"a leg cannot reach its foot at {', '.join(f'{v:.2f}' for v in at)} s: lower the pelvis there")
+    for k in (*KEPT, "free"):
+        if k in m.data:
+            done.data[k] = m.data[k]
+    return done
+
+
+def mend(m, who, accents, zero, path, frames, inside=INSIDE):
+    """The solution ``path`` with only the stretches around ``frames`` solved again; everything else stays as it is.
+
+    A step is taken or refused for the dance as a whole, and every stretch gets the same number of them. In a long
+    dance a difficult second may be left before it has settled. Alone, between frames that are held, it settles as it
+    would in a short dance. ``zero``: the path from which the solve of the whole dance measured its shifts.
+    """
+    n, rate = m.count, float(m.fps)
+    reach, near = round(MEND * rate), np.zeros(n, bool)
+    for i in frames:
+        near[max(0, i - reach) : i + reach + 1] = True
+    root, turned = path["root"].copy(), path["turn"].copy()
+    for a, b in np.flatnonzero(np.diff(np.r_[0, near.astype(int), 0])).reshape(-1, 2):
+        lo, hi = max(0, a - HOLD), min(n, b + HOLD)
+        piece = Motion({k: v if k in WHOLE else v[lo:hi] for k, v in m.data.items()})
+        from_here = dict(root=zero[lo:hi], turn=turned[lo:hi])
+        fit = Fit(piece, who, [t - lo / rate for t in accents], from_here, ~near[lo:hi], (lo == 0, hi == n))
+        fit.x[:, :3] = root[lo:hi] - zero[lo:hi]
+        fit.exactly(inside)
+        root[a:b] = (zero[lo:hi] + fit.x[:, :3])[a - lo : b - lo]
+        turned[a:b] = fit.x[a - lo : b - lo, 3:]
+    dancer = Dancer(m, who)
+    dancer.root[:] = root
+    return planted(m, dancer, np.c_[np.zeros((n, 3)), turned]), dict(root=root, turn=turned)
 
 
 def supported(m, who, d, friction=FRICTION):

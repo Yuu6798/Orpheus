@@ -18,7 +18,7 @@ from ..kinematics import norm
 from ..motion import SIDES, Motion
 from . import footwork, headride, pelvis
 from .arms import Arm
-from .balance import INSIDE, finish, supported
+from .balance import INSIDE, finish, mend, supported
 from .character import MASS
 from .strokes import MANNER
 from .trunk import gaze, riding, torso
@@ -26,6 +26,7 @@ from .trunk import gaze, riding, torso
 ACCENTS = ("hit", "strong", "load")  # manners around which the body may jerk
 LEGS = ("Thigh", "Shin", "Foot", "Toe")
 MOST_FRAMES = 6000
+MENDS = 3  # so many times at most the stretches that still fail are solved again alone
 RATES = 24, 120  # frames per second at which steps of a fifth of a second still have a shape
 
 
@@ -102,6 +103,21 @@ class Dance:
             m = self.lower(R, level, feet, curls)
         return Draft(m, R, level, feet, breath), curls
 
+    def crossed(self, d, curls, opened):
+        """If the sheet leaves room between the legs, the knees of legs that cross open until they go round each other.
+
+        ``opened``: how far they are open already (degrees). Returns how far they are now.
+        """
+        room = self.score.get("legs_apart")
+        if room is None:
+            return opened
+        knees = d.feet["knees"] - opened[:, None]
+        for _ in range(2):
+            opened = pelvis.open_knees(d.motion, self.who, opened, room, self.still)
+            d.feet = {**d.feet, "knees": knees + opened[:, None]}
+            d.motion = self.lower(d.R, d.level, d.feet, curls)
+        return opened
+
     def seated(self, d, curls):
         """The draft with its pelvis as low as it is written and as the ankles allow."""
         raised = np.zeros(len(self.t))
@@ -131,7 +147,9 @@ class Dance:
         path = first.motion.points[:, 0].astype(float)
         bent = pelvis.hinge(self.who, self.fps, first.R, first.level, first.feet, curls, self.still)
         d, curls = self.draft(bent, path)
+        opened = self.crossed(d, curls, np.zeros(len(self.t)))
         self.seated(d, curls)
+        self.crossed(d, curls, opened)  # higher or lower legs cross at another place
         return d
 
     def solve(self):
@@ -139,17 +157,24 @@ class Dance:
         moved, start = finish(d.motion, self.who, accents, brief=True)
         curls = self.felt(d, moved)
         d.motion = self.lower(d.R, d.level, d.feet, curls)
-        motion, start = finish(d.motion, self.who, accents, start=start)
+        motion, path = finish(d.motion, self.who, accents, start=start)
         self.who.fitted(motion)
         report = self.report(d.motion, motion)
-        if failed := len(report["support"]["failed_frames"]):
-            # The solver ends on the very edge of a sole, and a frame may lie a tenth of a millimetre beyond it.
-            again, _ = finish(d.motion, self.who, accents, start=start, inside=INSIDE)
-            self.who.fitted(again)
-            better = self.report(d.motion, again)
-            if len(better["support"]["failed_frames"]) < failed:
-                return again, better
-            self.who.fitted(motion)
+        for again in range(1 + MENDS):
+            failed = report["support"]["failed_frames"]
+            if not failed:
+                break
+            if again == 0:  # the solver ends on the very edge of a sole, a frame may lie a tenth of a millimetre beyond it
+                other, after = finish(d.motion, self.who, accents, start=path, inside=INSIDE)
+            else:  # and in a long dance it may stop before a difficult second has settled
+                other, after = mend(d.motion, self.who, accents, start["root"], path, [i - 1 for i in failed])
+            self.who.fitted(other)
+            better = self.report(d.motion, other)
+            if len(better["support"]["failed_frames"]) < len(failed):
+                motion, path, report = other, after, better
+            elif again:
+                break
+        self.who.fitted(motion)
         return motion, report
 
     def report(self, before, m):

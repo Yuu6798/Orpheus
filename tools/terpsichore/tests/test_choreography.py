@@ -98,21 +98,64 @@ def test_narrower_soles_have_every_edge_moved_inwards(solved):
 
 
 @pytest.mark.parametrize(
-    "failed,kept,asked", [([[]], 0, 1), ([[7, 8], []], 1, 2), ([[7, 8], [30]], 1, 2), ([[7], [30, 31]], 0, 2)]
-)
-def test_a_dance_that_fails_by_a_hair_is_solved_on_with_narrower_soles(build, monkeypatch, failed, kept, asked):
-    """The solver ends on the very edge of a sole. A dance that passes its test is never touched again."""
+    "failed,kept,asked",
+    [
+        ([[]], 0, []),
+        ([[7, 8], []], 1, ["narrower"]),
+        ([[7, 8], [30], []], 2, ["narrower", (1, [29])]),
+        ([[7], [30, 31], []], 2, ["narrower", (0, [6])]),
+        ([[7, 8], [30], [31]], 1, ["narrower", (1, [29])]),
+        ([[7, 8, 9, 10, 11], [7, 8, 9, 10], [7, 8, 9], [7, 8], [7]], 4,
+         ["narrower", (1, [6, 7, 8, 9]), (2, [6, 7, 8]), (3, [6, 7])]),
+    ],
+)  # fmt: skip
+def test_a_dance_that_fails_is_solved_on(build, monkeypatch, failed, kept, asked):
+    """First with narrower soles, because the solver ends on the very edge of one. Then only where it still fails,
+    from the best solution so far and not for ever. A dance that passes its test is never touched again."""
     dance, calls = rehearse(short(), cast(Body(), build), FPS), []
 
     def finish(m, who, accents, start=None, brief=False, inside=0.0):
-        calls.append(inside)
-        return m, dict(number=len(calls))
+        calls.append("narrower" if inside == balance.INSIDE else "brief" if brief else "whole")
+        return m, dict(root="the rough path" if brief else None, number=len(calls) - 2)
+
+    def mend(m, who, accents, zero, path, frames):
+        assert zero == "the rough path"
+        calls.append((path["number"], frames))
+        return m, dict(number=len(calls) - 2)
 
     monkeypatch.setattr(solve, "finish", finish)
+    monkeypatch.setattr(solve, "mend", mend)
     monkeypatch.setattr(dance, "report", lambda before, m: dict(support=dict(failed_frames=failed[len(calls) - 2])))
     _, report = dance.solve()
-    assert calls == [0.0, 0.0, balance.INSIDE][: asked + 1]
+    assert calls == ["brief", "whole", *asked]
     assert report["support"]["failed_frames"] == failed[kept]
+
+
+def test_only_the_stretch_that_fails_is_solved_again(solved, monkeypatch):
+    dance, m, _ = solved
+    monkeypatch.setattr(balance, "MEND", 0.3)
+    at, zero, flat = 26, m.points[:, 0].astype(float), np.zeros((m.count, 4))
+    pushed = zero + 0.02 * np.exp(-0.5 * ((np.arange(m.count) - at) / 2.5) ** 2)[:, None] * [1, 0, 0]
+
+    def failing(motion):
+        dance.who.fitted(motion)
+        return dance.report(m, motion)["support"]["failed_frames"]
+
+    dancer = balance.Dancer(m, dance.who)
+    dancer.root[:] = pushed
+    broken = balance.planted(m, dancer, np.zeros((m.count, 7)))
+    frames = [k - 1 for k in failing(broken)]
+    assert frames and at - 8 <= min(frames) and max(frames) <= at + 8
+    path = dict(root=pushed, turn=flat)
+    mended, after = balance.mend(m, dance.who, dance.accents(), zero, path, frames)
+    assert not failing(mended)
+    same = np.ones(m.count, bool)
+    same[min(frames) - 9 : max(frames) + 10] = False
+    assert 10 < same.sum() < m.count - 18
+    assert np.array_equal(mended.points[same], broken.points[same]) and np.array_equal(after["root"][same], pushed[same])
+    # No jump where the new stretch begins and ends.
+    assert norm(np.diff(mended.points[:, 0], 2, axis=0)).max() < 1.5 * norm(np.diff(broken.points[:, 0], 2, axis=0)).max()
+    assert np.array_equal(path["root"], pushed) and not flat.any()  # what was given stays as it was
 
 
 def test_ankles_and_knees_of_the_character_stay_in_their_range(solved):
