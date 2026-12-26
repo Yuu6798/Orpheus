@@ -29,7 +29,7 @@ uv run --no-sync --project tools/daedalus daedalus build projects/toy-design/spe
 5. **`TAKE/*_over.png` を見る**: 設定画と同じ枠で、左から設定画・組んだ絵・縁の重なり。
 6. 直す所があれば、`DESIGN` の表か `build.py` を直して、新しいフォルダーに組み直す。
 
-3 と 5 は、数ではなく絵で決めます。`report.json` の `covered`（束で埋まった割合）が 0.99 でも、束の向きが違えば別の髪です。
+3 と 5 は、数ではなく絵で決めます。`report.json` の `covered`（束で埋まった割合）が 0.99 でも、束の向きが違えば別の髪です。`spill` は、描かれた髪の外に出た割合です。頭に隠れて描かれていない所を補った束も数えるので、後ろ髪（`back`）では 0.5 を超えても誤りとは限りません。
 
 ## kit.json
 
