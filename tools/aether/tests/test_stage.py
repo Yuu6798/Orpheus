@@ -223,6 +223,8 @@ def test_single_point_dynamic_opacity_and_frame_mapping(tmp_path):
         dict(rotations=[[0, 0, 0, 0]]),
         dict(opacity=[1.01]),
         dict(colors=[[0, -0.1, 0]]),
+        dict(colors=[[0, np.inf, 0]]),
+        dict(colors=[[0, 0, np.nan]]),
         dict(positions=[[0, float("nan"), 0]]),
         dict(scales=[[0, 0, 0]]),
         dict(T=[1, 1]),
@@ -235,6 +237,29 @@ def test_invalid_npz(tmp_path, bad):
     np.savez(path, **(dict(positions=[[0, 0, -1]], scales=[[1, 1, 1]], opacity=[0.8], colors=[[0, 1, 0]]) | bad))
     with pytest.raises(ValueError):
         source(path).at(1)
+
+
+def test_dynamic_hdr_stage_keeps_radiance_and_bounds_the_dance_rim_keys(tmp_path):
+    path = tmp_path / "lamp.npz"
+    colors = np.array([[[6.0, 2, 0.5]], [[2, 0.5, 0.25]]])
+    np.savez(path, positions=[[0, 0, -3]], scales=[[0.2] * 3], opacity=[0.25], colors=colors)
+    contract.write(tmp_path / "cameras.json", record((1, 2)))
+    spec = tmp_path / "spec.json"
+    contract.write(spec, dict(schema_version=contract.SPEC, cameras="cameras.json", stage=path.name))
+    target = tmp_path / "stage"
+    assert cli.main(["stage", str(spec), str(target)]) == 0
+    lights = contract.read(target / "stage_light.json")
+    for t, row in enumerate(lights["frames"], 1):
+        expected = colors[t - 1, 0]
+        np.testing.assert_allclose(row["ambient_rgb"], expected)
+        np.testing.assert_allclose(row["backlight_rgb"], expected)
+        np.testing.assert_allclose(row["rim_light"]["rgb"], 255 * np.minimum(expected, 1))
+        assert row["rim_light"]["strength"] == 1
+        with Image.open(target / f"room/{t:04d}.png") as im:
+            np.testing.assert_array_equal(im.getpixel((8, 6)), np.rint(np.minimum(0.25 * expected, 1) * 255))
+        with Image.open(target / f"room_depth/{t:04d}.png") as z:
+            assert z.getpixel((8, 6)) == 0  # An emitter cannot occlude just because it is bright.
+    assert cli.main(["replay", str(spec), str(target), str(tmp_path / "again")]) == 0
 
 
 def test_static_npz_cache_and_separate_file_sequence(tmp_path):

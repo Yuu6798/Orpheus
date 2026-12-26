@@ -9,6 +9,7 @@ from .deform import deform, motion
 from .demo_model import character
 from .fields import halton
 from .lighting import C0, unit
+from .materials import base_rgb
 from .raster import Gaussians, cameras, options, rasterize
 from .stage import png_pass, save_frame
 
@@ -151,7 +152,7 @@ def _passes(folder, spec):
     passes.update(char=png_pass([], alpha=True), char_depth=png_pass([]))
     for camera in cameras(design.files[design.data["cameras"]]):
         surface = deform(static, *track.at(camera.T))
-        char = Gaussians(surface.mu, surface.cov, static["rgb"], static["opacity"])
+        char = Gaussians(surface.mu, surface.cov, base_rgb(static, surface.normal, camera), static["opacity"])
         # Retain depths for even the partially covered pixels of the character silhouette.
         opts = options(design.data) | {"tau_occ": 0.5 / 255}
         rgba, depth = rasterize(char, camera, transparent=True, **opts)

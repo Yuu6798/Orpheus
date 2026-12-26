@@ -34,6 +34,17 @@ def test_fields_are_animated_reproducible_and_translated_in_metres(character, ki
     assert field(dict(options, count=1), shots[0], shots).mu.shape == (1, 3)
 
 
+@pytest.mark.parametrize("kind", KINDS)
+def test_hdr_fields_preserve_color_without_changing_opacity_or_geometry(character, kind):
+    shots = cameras(character.parent / "cameras.json")
+    settings = dict(kind=kind, count=7)
+    normal = field(settings, shots[0], shots)
+    bright = field(dict(settings, color=[12.5, 4, 0.25]), shots[0], shots)
+    np.testing.assert_array_equal(bright.rgb, np.tile([12.5, 4, 0.25], (7, 1)))
+    for key in ("mu", "cov", "opacity"):
+        np.testing.assert_array_equal(getattr(bright, key), getattr(normal, key))
+
+
 def test_halton_sequence_and_moving_ribbon_origin(character):
     np.testing.assert_array_equal(halton(5, 2), [0.5, 0.25, 0.75, 0.125, 0.625])
     np.testing.assert_allclose(halton(5, 3), [1 / 3, 2 / 3, 1 / 9, 4 / 9, 7 / 9])
@@ -54,7 +65,10 @@ def test_halton_sequence_and_moving_ribbon_origin(character):
         {"kind": "mist_volume", "trail_s": 1.0},
         {"kind": "bokeh_motes", "speed": float("inf")},
         {"kind": "ribbon_trail", "radius_m": -1},
-        {"kind": "mist_volume", "color": [0, 0, 255]},
+        {"kind": "mist_volume", "color": [0, 0, -0.01]},
+        {"kind": "bokeh_motes", "color": [0, 0, float("inf")]},
+        {"kind": "ribbon_trail", "color": [float("nan"), 1, 2]},
+        {"kind": "bokeh_motes", "opacity": 1.01},
         {"kind": "ribbon_trail", "trail_s": 0},
     ],
 )

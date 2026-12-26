@@ -36,6 +36,7 @@ jobs:
       python_core_smokes: ${{ steps.scope.outputs.python_core_smokes }}
       python_terpsichore: ${{ steps.scope.outputs.python_terpsichore }}
       python_daedalus: ${{ steps.scope.outputs.python_daedalus }}
+      python_aether: ${{ steps.scope.outputs.python_aether }}
       python_desktop: ${{ steps.scope.outputs.python_desktop }}
       node: ${{ steps.scope.outputs.node }}
       render_smoke: ${{ steps.scope.outputs.render_smoke }}
@@ -291,6 +292,17 @@ jobs:
           python .github/assert-no-pytest-skips.py "$RUNNER_TEMP/daedalus.xml"
           python .github/check-daedalus.py
 
+      - name: Aether (isolated package, Gaussian rendering and portable replay)
+        if: matrix.python-version == '3.13' && needs.changes.outputs.python_aether == 'true'
+        run: |
+          uv sync --locked --project tools/aether
+          uv run --no-sync --project tools/aether ruff check tools/aether
+          uv run --no-sync --project tools/aether ruff format --check tools/aether
+          uv run --no-sync ty check --project tools/aether --python tools/aether/.venv --error-on-warning
+          uv run --no-sync --project tools/aether pytest -q tools/aether/tests --junitxml="$RUNNER_TEMP/aether.xml"
+          python .github/assert-no-pytest-skips.py "$RUNNER_TEMP/aether.xml"
+          python .github/check-aether.py
+
       # model3d (自作 3D ツール) の一気通貫: 合成素材 -> 押し出し・結合・貫通の補正・検査・OBJ -> run の status。
       # status は構造と数値の検査であり、見た目の採否や実キャラの資産での成立ではない。Blender や生成器は呼ばない。
       - name: model3d smoke (demo -> run -> succeeded)
@@ -513,6 +525,12 @@ jobs:
         run: |
           uv export --project tools/daedalus --locked --all-groups --no-emit-project --no-emit-local --no-hashes -o "$RUNNER_TEMP/daedalus-requirements.txt"
           uv run --no-sync python .github/check-dependency-audit.py "$RUNNER_TEMP/daedalus-requirements.txt"
+
+      - name: Audit the separate Aether lock
+        if: matrix.python-version == '3.13'
+        run: |
+          uv export --project tools/aether --locked --all-groups --no-emit-project --no-emit-local --no-hashes -o "$RUNNER_TEMP/aether-requirements.txt"
+          uv run --no-sync python .github/check-dependency-audit.py "$RUNNER_TEMP/aether-requirements.txt"
 
   blender-vrm:
     needs: [changes]

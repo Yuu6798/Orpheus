@@ -94,7 +94,7 @@ def field(config, camera, shots):
     sigma = number(config.get("sigma_m", s), "sigma_m", positive=True)
     opacity = number(config.get("opacity", a), "opacity", lower=0, upper=1)
     speed = number(config.get("speed", 1), "speed")
-    color = vector(config.get("color", rgb), 3, "color", lower=0, upper=1)
+    color = vector(config.get("color", rgb), 3, "color", lower=0)
     center = camera.dancer + vector(config.get("offset_m", [0, 0, 0]), 3, "offset_m")
     time = camera.seconds
     if kind == "aura_shell":

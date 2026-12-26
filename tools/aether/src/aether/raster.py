@@ -130,9 +130,10 @@ def project(cloud, camera, lens):
     if "aperture_f" in lens:
         blurred_det = cov[:, 0, 0] * cov[:, 1, 1] - cov[:, 0, 1] ** 2
         opacity = opacity * np.sqrt(np.maximum(0.0, det) / blurred_det)
-    if not all(np.isfinite(a).all() for a in (uv, cov, opacity)):
+    rgb = cloud.rgb[ids]
+    if not all(np.isfinite(a).all() for a in (uv, cov, opacity, rgb)):
         raise ValueError("non-finite projection")
-    return uv, z, cov, cloud.rgb[ids], opacity
+    return uv, z, cov, rgb, opacity
 
 
 def _tile_batch(start, width, counts, nx):
@@ -226,6 +227,7 @@ def rasterize(
         else:
             color += trans[:, None] * background_rgb
         normalized = np.where(hit > 0, np.clip((far - hit) / (far - near), 0, 1), 0)
+        # Preserve values above display white through CoC attenuation and all depth layers.
         frame[y : y + h, x : x + w] = np.rint(np.clip(color, 0, 1) * 255).reshape(h, w, frame.shape[2])
         depth[y : y + h, x : x + w] = np.rint(normalized * 65535).reshape(h, w)
     return frame, depth

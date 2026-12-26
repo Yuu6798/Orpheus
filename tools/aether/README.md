@@ -15,7 +15,8 @@ uv run --no-sync --project tools/aether aether demo projects/aether-demo
 `projects/aether-demo/render/aether_viewer.html` をブラウザーで開きます。合成人物の前後を光球が回る16コマです。
 「左右比較」で仕切りをドラッグすると、同じコマのカラーと遮蔽深度を見比べられます。
 再生・停止はスペース、コマ送りは左右キーでも操作できます。HTML はオフライン用で、色と深度の PNG を全コマ埋め込みます。
-視点は記録されたカメラで固定です。長尺では連番の容量に応じて HTML も大きくなります。
+視点は記録されたカメラで固定です。自由回転はできません。別の角度を試すには `cameras.json` を変更して、別の出力先へ `aether render` を実行します。カメラだけの変更なら `splats_static.npz` は再利用できます。パターン2では背景と人物を同じカメラで描き直してください。
+長尺では連番の容量に応じて HTML も大きくなります。
 
 `demo.json` の `checks` に、`stage`・`bake`・`render` の検証と再生成の結果を記録します。
 デモは2種類の mv 用設計書も作ります。Orpheus 本体の環境が用意済みなら、PowerShell で次のように両方を動画にできます。
@@ -94,7 +95,7 @@ uv run --no-sync aether replay take/source/spec.json take ../restored
 | 3DGS PLY | ASCII、バイナリの両エンディアン。先頭の vertex に x, y, z、f_dc_0..2、任意の f_rest_0..（RGB チャンネル順、SH 0〜3 次）、opacity（logit）、scale_0..2（対数）、rot_0..3（wxyz） |
 | `.splat` | 1 粒子 32 バイト。位置 XYZ と標準偏差 XYZ の計 6 個の little-endian float32、RGBA の 4 バイト、wxyz の 4 バイト（128 を引き正規化） |
 | `.splat4d` | 以下の NPZ、またはこの版の軽量列。先頭 8 バイトが ASCII `SPLAT4D1`、以降は little-endian uint32 の T と上記 32 バイトの組を粒子ごとに並べる |
-| `.npz` | `positions[N,3]`、`scales[N,3]`（正の標準偏差）、`opacity[N]`（0〜1）、`colors[N,3]`（表示色 0〜1）または `sh[N,1/4/9/16,3]`。任意の `rotations[N,4]` は wxyz。静止画にも動画にも対応 |
+| `.npz` | `positions[N,3]`、`scales[N,3]`（正の標準偏差）、`opacity[N]`（0〜1）、`colors[N,3]`（非負の有限 RGB、1 超も可）または `sh[N,1/4/9/16,3]`。任意の `rotations[N,4]` は wxyz。静止画にも動画にも対応 |
 
 NPZ の版を記す場合はスカラー文字列 `schema_version="aether-stage/0.1"` を使います。
 各属性に個別に先頭の時間軸 F を加えられます。`offsets[F,N,3]` は位置への加算です。
@@ -151,8 +152,10 @@ NPZ の版を記す場合はスカラー文字列 `schema_version="aether-stage/
 ### 人物の入力とサンプル
 
 - `take/model.npz` は Daedalus が出力するメートル単位の三角形メッシュです。`vertices`、`normals`、`faces`、`uv`、`part`、`part_names`、`line_width`、`joints`、`weights`、`tangent`、`aU`、`aV`、`gradient_extra`、`gradient_range` を使用します。任意の `seam` で UV の継ぎ目を外周判定から外し、`move_names`・`move_index`・`move_vertex`・`move_offset` の疎な差分を粒子に写します。
-- `take/materials.json` は素材名から設定への対応表です。部位の素材名はモデルの `materials`、省略時は唯一の素材または部位名で決まります。各設定の `image`（既定 `paint.png`）は take からの相対パス。左下原点の UV で RGBA をバイリニア補間し、完全透明または素材と `bake` の `alpha_cutoff` の大きい方を下回る点を除きます。
-- 面積を cm² に換算し、密度 ρ から各面を `m = max(1, ceil(sqrt(2 × 面積 × ρ)))` に分割します。重心規則格子は1面につき `m(m+1)/2` 点。`density_per_cm2` は単一の正数または対応表で、部位名 → 素材の `group` → `default` → 0.25 の順で解決します。表のキーは実在する部位名・グループ名を使います。
+- `take/materials.json` は素材名から設定への対応表です。部位の素材名はモデルの `materials`、省略時は唯一の素材または部位名で決まります。各設定の `image`（既定 `paint.png`）は take からの相対パス。通常の塗膜は左下原点の UV で RGBA をバイリニア補間し、完全透明または素材と `bake` の `alpha_cutoff` の大きい方を下回る点を除きます。
+- `kind: "matcap"` には不透明な球面環境画像を使います。専用の `image` または `paint.png` 内の `rect`（左上原点、右端・下端を含まないピクセル範囲）をベイクに同梱します。変形後の法線をコマごとにカメラ座標へ移し、向きに応じて金属の映り込みを引きます。
+- 頂点ごとの `ao`（0〜1）があれば、重心補間した値を通常の塗膜と MatCap の両方の RGB に掛けます。不透明度には影響しません。以前の `splats_static.npz` も読めますが、この陰影と視点に追従する MatCap を使うには元の take からベイクし直してください。
+- 面積が 1e-12 m² 未満の面はサンプルと外周の計算から外します。有効な面が1枚もなければ入力エラーです。残った面の面積を cm² に換算し、密度 ρ から各面を `m = max(1, ceil(sqrt(2 × 面積 × ρ)))` に分割します。重心規則格子は1面につき `m(m+1)/2` 点。`density_per_cm2` は単一の正数または対応表で、部位名 → 素材の `group` → `default` → 0.25 の順で解決します。表のキーは実在する部位名・グループ名を使います。
 - 面内の標準偏差は `sigma_scale`（既定 0.78）× √(面積 m² / 点数)、厚みは `eps_n_m`（既定 0.0006 m）。外周に足す粒子は既定で髪・布の素材グループ（`hair`、`thin_cloth`、`cloth`）および名前が `hair`、`thin_cloth` で始まる部位が対象です。`feather_parts` に部位名またはグループ名の配列を指定すると上書きできます。`feather_steps` は既定 2、0 で無効です。境界から外向きに既定 2 mm 間隔で K 段、k 段目の不透明度は元の `(1 − k/(K+1))²` 倍です。
 - `splats_static.npz`（`aether-static/0.1`）には位置、色、不透明度、半径、部位、UV、元の面と重心座標、接線基底、各粒子で和が 4095 の整数重みとヤコビアン用勾配、モーフ差分を保存します。面の3頂点にある最大12本のボーンを残し、重みがなく微分だけに寄与する隣接ボーンは別表で保持します。
 
@@ -168,7 +171,9 @@ NPZ の版を記す場合はスカラー文字列 `schema_version="aether-stage/
 ### 効果と出力
 
 `fields` は省略可能で、指定が無ければ効果は空です。各効果は `dancer` を基準に、Z を高さとして発生します。時刻は `(T−1)/fps`。
-`count`（既定 128）、`offset_m`、`radius_m`、`height_m`、`sigma_m`、`speed`（既定 1）、`opacity`（0〜1）、`color`（RGB の各成分 0〜1）を指定できます。
+`count`（既定 128）、`offset_m`、`radius_m`、`height_m`、`sigma_m`、`speed`（既定 1）、`opacity`（0〜1）、`color`（非負の有限 RGB）を指定できます。
+
+光粒を強く発光させるには `{"kind":"bokeh_motes","color":[6,2.5,1.2]}` のように指定します。効果の `color` と背景 NPZ の `colors` は 1 を超える明るさを保持したままレンズのぼけと透過を計算し、最後に 0〜1 にクリップして 8 bit RGB の PNG に書き出します。出力は SDR です。光の強さだけを変えても遮蔽深度は変わりません。
 
 | kind | 動き |
 | --- | --- |
@@ -178,6 +183,7 @@ NPZ の版を記す場合はスカラー文字列 `schema_version="aether-stage/
 | `bokeh_motes` | ハルトン列で分布させた光粒が上下に循環 |
 
 人物はモーフを反映し、スキニングと1近傍の勾配から変形接線と補正法線を求めます。伸縮を含む2本の接線と厚み方向の外積行列の和で共分散を作ります。
+変形接線の外積の長さが 1e-15 未満になった点だけ、ボーン回転を重み付けした法線と標準偏差 `eps_n_m` の等方ガウシアンに切り替えます。そのコマの点数を `render.json` の `samples[].collapsed_tangents` に記録します。
 背景の SH から縁の逆光とフェザーへの前方散乱を加え、人物・効果・背景をまとめて奥行き順にタイル描画します。
 同距離では配列の順を保ちます。レンズと遮蔽深度の計算はパターン2と共通です。
 

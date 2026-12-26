@@ -40,6 +40,31 @@ def test_bake_feather_and_morph(character, tmp_path):
     assert data["move_offset"][22, 0] == pytest.approx(data["barycentric"][0, 0] * 0.03)
 
 
+def test_degenerate_faces_do_not_hide_feathers_or_renumber_the_source(character, tmp_path):
+    path = tmp_path / "take/model.npz"
+    model = contract.load_npz(path)
+    model["vertices"][3] = [0.01, 5e-11, 0]
+    model["faces"] = np.array([[0, 1, 2]])
+    np.savez(path, **model)
+    design = contract.Design.load(character, "bake")
+    expected = sample(design)
+    model["faces"] = np.array([[0, 1, 0], [0, 1, 3], [0, 1, 2]])
+    np.savez(path, **model)
+    with np.errstate(divide="raise", invalid="raise"):
+        data = sample(design)
+    assert np.bincount(data["feather"]).tolist() == [3, 6, 6]
+    assert np.all(data["face"] == 2)
+    for key in sorted(expected.keys() - {"face"}):
+        np.testing.assert_array_equal(data[key], expected[key])
+    model["faces"] = model["faces"][:2]
+    np.savez(path, **model)
+    with pytest.raises(ValueError, match="no non-degenerate triangles"):
+        sample(design)
+    model["vertices"][3, 1] = 1e-10  # Exactly 10^-12 m² still contributes.
+    np.savez(path, **model)
+    assert np.all(sample(design)["face"] == 1)
+
+
 def test_cutoff_and_per_part_density(character, tmp_path):
     file = tmp_path / "take/strand.png"
     alpha = np.array([[0, 255], [0, 255]], np.uint8)
@@ -105,6 +130,44 @@ def test_json_fallback_and_acting_precedence(character, tmp_path):
     np.savez(acting, morph_track=[[0, 1]], fps=[24, 1])
     with pytest.raises(ValueError, match="morph_track"):
         motion(active, static)
+
+
+@pytest.mark.parametrize("shift", [1.0, np.nextafter(1.0, 0.0)])
+def test_collapsed_sample_uses_rotated_normal_and_isotropic_thickness(character, shift):
+    data = sample(contract.Design.load(character, "bake"))
+    data["aU"][:] = 0
+    data["aV"][:] = 0
+    data["gradient_extra"][:, 1:] = 0
+    transforms = np.tile(np.eye(4), (3, 1, 1))
+    transforms[:, :3, :3] = [[0, 0, 1], [0, 1, 0], [-1, 0, 0]]
+    transforms[1, 2, 3] = shift
+    healthy = deform(data, transforms)
+    # Only the first splat has an opposing weight derivative cancelling the tilted U tangent.
+    data["aU"][0, :2] = [-1, 1]
+    result = deform(data, transforms)
+    assert result.collapsed == 1
+    np.testing.assert_allclose(result.normal[0], [1, 0, 0])
+    np.testing.assert_array_equal(result.cov[0], data["eps_n"] ** 2 * np.eye(3))
+    np.testing.assert_array_equal(result.mu, healthy.mu)
+    np.testing.assert_array_equal(result.cov[1:], healthy.cov[1:])
+    np.testing.assert_array_equal(result.normal[1:], healthy.normal[1:])
+
+
+def test_singular_pose_keeps_unit_normals_and_reports_only_affected_frames(character, tmp_path):
+    design = contract.Design.load(character, "render")
+    data = sample(design)
+    matrices = motion(design, data).poses
+    matrices[1, :, :3] = 0
+    result = deform(data, matrices[1])
+    np.testing.assert_allclose(result.normal, data["normals"])
+    assert np.all(np.linalg.eigvalsh(result.cov) > 0)
+    np.savez(tmp_path / "take/poses.npz", matrices=matrices, fps=[24, 1])
+    ref = tmp_path / "render"
+    assert cli.main(["render", str(character), str(ref)]) == 0
+    a, b = contract.read(ref / "render.json")["samples"]
+    assert "collapsed_tangents" not in a
+    assert b["collapsed_tangents"] == len(data["mu"])
+    assert cli.main(["replay", str(character), str(ref), str(tmp_path / "again")]) == 0
 
 
 def test_scattering_only_adds_forward_light_on_feathers(character):
