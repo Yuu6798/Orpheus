@@ -13,15 +13,18 @@ from scipy.ndimage import binary_closing, binary_fill_holes
 from daedalus.build import build
 from daedalus.cli import main
 from daedalus.contract import read, write
-from daedalus.craft.pieces import square
+from daedalus.craft.pieces import Piece, square
 from daedalus.drawn import hairs, lines, maps, solids
 from daedalus.drawn.bust import Head
 from daedalus.drawn.combing import comb
+from daedalus.drawn.crown import beneath, cap
+from daedalus.drawn.features import mouth_corner
 from daedalus.drawn.heads import FrontHead, SideHead
 from daedalus.drawn.kit import PARTS, Kit, crops
-from daedalus.drawn.mane import Choice, blunt, head_of_hair
-from daedalus.drawn.mantle import Mantle, mantles, oval
-from daedalus.drawn.recipe import gaps, head
+from daedalus.drawn.mane import Beside, Choice, Places, Strip, blunt, head_of_hair
+from daedalus.drawn.mantle import Hull, Mantle, mantles, oval
+from daedalus.drawn.recipe import gaps, head, spec
+from daedalus.drawn.skull import MUZZLE
 from daedalus.drawn.strands import OUT, pointed, rooted
 from daedalus.drawn.traced import sheet
 from daedalus.drawn.views import Side
@@ -88,6 +91,28 @@ def test_the_face_is_found_where_it_was_drawn(tables):
     near(np.percentile(np.abs(skin - line[:, 0]), [50, 90]), 0, 6)
 
 
+def test_both_views_place_the_corners_of_the_mouth(kit, tables):
+    """The front shows how wide it is, the profile how far back its line runs."""
+    face = tables["read"]
+    near(face["lips"], (19, 15), 3)
+    half, deep = face["lips"]
+    row, skin, plain = face["mouth"], Head(face["skull"]), Head(face["skull"] | {"corners": None})
+    assert skin.depth(half, row) - skin.depth(0, row) == pytest.approx(MUZZLE * deep, abs=0.01)
+    assert skin.depth(half, row) - plain.depth(half, row) > 2
+    for down in (-22, -11, 0, 11, 22):
+        near(skin.depth(0, row + down), plain.depth(0, row + down), 0.3)  # the profile stays as it was drawn
+    near(skin.depth(80, row), plain.depth(80, row), 0.1)
+    across = skin.depth(np.arange(0, 60.0), row)
+    assert (np.diff(across) > -0.01).all()  # no dent beside the mouth
+    # Without a line there is nothing to say
+    layers = Kit(kit)
+    picture = layers.need("left", "head").copy()
+    x, y = (np.array([-122, 354]) - DOLL["VIEWS"]["left"][1]) * DOLL["SCALE"]
+    ImageDraw.Draw(picture).rectangle([x, y, x + 60, y + 30], fill=(*DOLL["SKIN"], 255))
+    assert mouth_corner(SideHead(layers.need("left", "head"))) == deep
+    assert mouth_corner(SideHead(picture)) is None
+
+
 def test_every_lock_is_found_with_its_colour(tables):
     hair = tables["hair"]
     assert {k: v["count"] for k, v in tables["report"]["locks"].items()} == {"bangs": 11, "back": 15, "left": 11}
@@ -129,7 +154,8 @@ def test_the_design_names_what_it_shows(design, tables):
         sheet_ = np.asarray(Image.open(design / spec["files"][f"sheet_{view}"]))
         assert list(sheet_.shape[1::-1]) == spec["views"][view]["size"]
         assert sheet_[..., 3].min() == 0 and sheet_[..., 3].max() == 255
-    assert spec["materials"]["hair"]["sink_mm"] == 6 and not tables["report"]["accepted"]
+    assert spec["materials"]["hair"]["sink_mm"] == 6
+    assert tables["report"]["ears"] and not tables["report"]["accepted"]
     assert not list(gaps(tables["read"], "read"))
 
 
@@ -152,6 +178,8 @@ def test_the_head_is_built_from_the_tables_and_lies_on_the_drawing(design, take)
         at, part = model["vertices"] / 0.00055, model["part"]
         assert np.isfinite(at).all()
     assert {"horn.L", "horn.R", "hair.front", "hair.back", "hair.side"} <= set(names)
+    frame = read(design / "small.json")["views"]["front"]
+    assert np.abs(at[:, 0]).max() + 10 < 0.5 * frame["size"][0] / frame["scale"]  # nothing is cut off at the sides
     # The flower was drawn on the hair: from its own side it shows
     flower, side = (at[part == names.index(name)] for name in ("cushion.0", "hair.side"))
     beside = side[np.abs(side[:, 2] - flower[:, 2].mean()) < 20]
@@ -393,8 +421,6 @@ def test_an_ornament_is_closed_and_faces_its_way():
     near(p.mean(0), (100, 10, 100), 1.5)
     # Turned by a quarter it is as deep as it was wide, and it looks to the side
     near(np.ptp(p[:, 1]), 24, 2)
-    assert solids.buried(p, (100.0, 10.0), 90.0, lambda a, r: a * 0 - 50, lambda b, r: b * 0 + 200) == 1
-    assert solids.buried(p, (100.0, 10.0), 90.0, lambda a, r: a * 0 - 50, lambda b, r: b * 0 + 90) == 0
 
 
 def parting(goes, thick=0, size=900):
@@ -498,6 +524,46 @@ def test_the_volume_of_the_hair_keeps_both_outlines():
     assert (out[:, 0] > 0.8).all() and (np.abs(out[:, 1]) < 0.1).all()
 
 
+def test_the_layer_under_the_locks_leaves_no_thorns():
+    """A scrap of drawn hair, as high as one cell when its border is taken off, reaches out in front of the rest."""
+
+    def radius(rows, th):
+        return np.broadcast_to(12 * np.sqrt(np.minimum(rows, 120) - 19)[:, None], (len(rows), len(th)))
+
+    shell = Mantle(20, 420, lambda rows: 0 * rows, radius)
+    back, row = np.arange(-200, 200, 2), np.arange(0, 420, 2)[:, None]
+    scrap = (row > 236) & (row < 254) & (back > -20)
+    masks = dict(x0=-200, y0=0, step=2, front=["1" * 200] * 210)
+    masks["side"] = ["".join("01"[int(v)] for v in line) for line in (back > 60) | (row < 200) | scrap]
+    p = cap(shell, -5.0, masks, lambda y, x, r, gap: y, 340, 1000, np.array([0.0, 0, 20])).points
+
+    def first(low, high):
+        return p[(p[:, 2] > low) & (p[:, 2] < high) & (np.abs(p[:, 0]) > 70), 1].min()
+
+    assert first(100, 190) < -60  # hair is drawn there as far as it goes
+    assert min(first(206, 232), first(236, 254), first(258, 270)) > 50
+
+
+def test_the_layer_under_the_locks_never_shows_before_one_of_them():
+    """Locks that were read badly lie deep: there the layer goes deeper still, but not into the skin."""
+    angle, row = np.arange(0, 360, 1.0), np.arange(100, 200, 2.0)[:, None]
+
+    def tube(at, out):
+        a = np.radians(at)
+        return np.stack(np.broadcast_arrays(out * np.sin(a), -out * np.cos(a), row), -1).reshape(-1, 3)
+
+    there = (angle < 200) | (angle > 240)
+    locks = [tube(angle[there], np.where(np.abs(angle - 90) < 20, 90.0, 100.0)[there])]
+    layer = Piece(tube(angle[::4], 95.0), np.array([[0, 1, 2, -1]]))
+    out = beneath(layer, locks, tube(angle, 70.0)).points
+    moved = np.linalg.norm(out - layer.points, axis=1).reshape(len(row), -1)
+    at = angle[::4]
+    assert moved[:, np.abs(at - 90) < 16].min() > 5
+    assert not moved[:, (at > 120) & (at < 190)].any()  # it lay under them already
+    assert not moved[:, (at > 210) & (at < 230)].any()  # and here there is none
+    near(np.hypot(*beneath(layer, locks, tube(angle, 92.0)).points[:, :2].T).min(), 93.6, 0.7)
+
+
 def test_behind_a_narrow_fringe_the_hair_is_as_wide_as_drawn(tables):
     face, body = tables["read"], dict(tables["hair"]["body"])
     rows, wide = (np.array(body[k], float) for k in ("rows", "half_all"))
@@ -530,6 +596,126 @@ def test_whole_locks_give_way_to_a_better_drawing():
     # The front view shows the first lock of the side as well, and shows it better. The second one is its own only cover
     choice.settle()
     assert choice.on[0] and choice.on.sum() < 3
+
+
+def test_hair_before_the_ear_is_looked_up_on_the_layer_of_the_fringe():
+    """In the front view the layer behind shows as well, all the way out. What the side view shows before the ear is on
+    the layer of the fringe, and that may lie differently on both sides."""
+
+    def rows(*runs):
+        return ["".join("1" if any(a <= 4 * i - 200 <= b for a, b in runs) else "0" for i in range(101))] * 40
+
+    hull = Hull(
+        dict(
+            x0=-200,
+            y0=0,
+            step=4,
+            front=rows((-180, 180)),
+            side=rows((-60, -20)),
+            fringe=rows((-160, -132), (96, 124)),
+        )
+    )
+    row = np.linspace(20, 140, 30)
+    before = row > 60
+    for sign, (a, b) in ((1, (96, 124)), (-1, (-160, -132))):
+        x = np.full(30, sign * 118.0)
+        key = hull.layer(x, row, before)
+        assert set(key[before]) == {"fringe"} and set(key[~before]) == {"front"}
+        move, off = hull.path(key, x, row, out=sign)
+        assert a < (x + move)[-1] < b and abs(move[0]) < 1 and off[-1] == 0 and off.max() < 4
+    # Too far away: that hair was drawn on another layer
+    assert set(hull.layer(np.full(30, 20.0), row, before)) == {"front"}
+    near(hull.nearest("fringe", [0, 100], [80, 80]).T, [(96, 124), (96, 124)], 0)
+    assert np.isnan(hull.nearest("fringe", [0], [900])).all()
+
+
+def test_a_lock_that_is_narrow_from_the_front_is_turned_and_not_cut():
+    row = np.linspace(100, 200, 20)
+    strip = Strip(row, np.array([np.full(20, 96.0), np.full(20, 124.0)]))
+    x = np.array([80.0, 96, 110, 124, 140, 150])
+    near(strip(x, np.full(6, 150.0), margin=4.0), (100, 100, 110, 120, 120, 120), 1e-9)
+    soft = strip(x, np.full(6, 150.0), soft=3.0)
+    assert (np.diff(soft) > 0).all() and soft.min() > 93 and soft.max() < 127  # in, and still one after the other
+    near(strip(x, np.full(6, 40.0)), x, 1e-9)  # above it nothing is said
+    turned = strip.turned(lambda p, move=0.0: p[..., 1] + move)
+    near(turned(np.array([[0, 130.0, 150], [0, 90.0, 150]]), 8.0), (120, 100), 1e-9)
+
+
+def test_the_fringe_over_the_forehead_does_not_hang_before_the_ear(tables):
+    r, body = tables["read"], tables["hair"]["body"]
+    places = Places(tables["hair"], Head(r["skull"]), r["eyes"][r["use"]]["iris"]["centre"][1])
+    first, last = body["strand"]
+    row = np.linspace(first + 80, last - 80, 7)  # where both have come apart, and before the tip
+    front, end = (np.interp(row, body["rows"], body[k]) for k in ("strand0", "strand1"))
+    assert places.ahead(0.5 * (front + end), row).all()
+    # It is further in front than the lock before the ear, and what lies behind that lock belongs to the back
+    assert not places.ahead(front - 30, row).any() and not places.ahead(end + 40, row).any()
+    # As long as the layer under the locks goes on, that hair lies on it
+    assert first < places.under < row[0]
+    assert not places.ahead(np.full(2, 0.5 * (front + end)[0]), np.array([first - 20, places.under - 5])).any()
+
+
+def test_hair_passes_beside_an_ornament_that_the_front_view_shows_whole():
+    edge = np.array([(100, 340), (140, 340), (140, 420), (100, 420)], float)
+    ornament = Beside(dict(paint=dict(edge=[edge]), at=[120, 20]))
+    row = np.linspace(280, 470, 60)
+
+    def lock(middle, back=-12.0, half=8.0):
+        x = middle + half * np.linspace(-1, 1, 5)
+        return np.stack(np.broadcast_arrays(x, back, row[:, None]), -1)
+
+    level = (row > 344) & (row < 416)
+    for middle, side in ((108, -1), (133, 1)):  # to the side that is nearer
+        p = lock(middle)
+        assert ornament.side(p) == side
+        x = ornament.past(p, side)
+        assert (x[level] < 104).all() if side < 0 else (x[level] > 136).all()
+        assert (np.diff(x, axis=1) > 0).all()  # still one point after the other
+        near(x[row < 296], p[row < 296, :, 0], 1e-9)
+        assert np.abs(np.diff(x[:, 2])).max() < 4  # no kink where it begins
+    # What lies on it, hangs far before it, passes it already or hides all of it stays where it is
+    assert not any(ornament.side(lock(*at)) for at in ((108, 14), (108, -90), (80,), (152,)))
+    wide = Beside(dict(paint=dict(edge=[edge * [2, 1] - [120, 0]]), at=[120, 20]))
+    assert wide.side(lock(120)) == 0
+    # A bead and what hangs from it may be drawn apart
+    ends = edge * [1, 0.3] + [0, 238], edge * [1, 0.3] + [0, 294]
+    apart = Beside(dict(paint=dict(edge=list(ends)), at=[120, 20]))
+    assert apart.side(lock(108)) == -1 and (apart.past(lock(108), -1)[level] < 104).all()
+
+
+def test_the_locks_before_the_ear_hang_where_the_front_view_shows_them(tables):
+    h, r = (json.loads(json.dumps(tables[k])) for k in ("hair", "read"))
+    places = Places(h, Head(r["skull"]), r["eyes"][r["use"]]["iris"]["centre"][1])
+    m = h["masks"]
+    # The front view as somebody might draw it: on one side the hair before the ear hangs further out
+    v = np.array([[c == "1" for c in row] for row in m["fringe"]])
+    x = m["x0"] + m["step"] * np.arange(v.shape[1])
+    rows = m["y0"] + m["step"] * np.arange(len(v))
+    hang = (rows > 270) & (rows < 350)
+    v[hang] = (x > 104) & (x < 132) | (x > -176) & (x < -148)
+    m["fringe"] = ["".join("01"[int(c)] for c in row) for row in v]
+    # An ornament that only the front view shows is in nobody's way
+    flower = dict(kind="cushion", view="front", at=[120.0, None], wide=[30.0, None])
+    eye = r["eyes"][r["use"]]["iris"]["centre"][1]
+    locks, _, _ = head_of_hair(h, Head(r["skull"]), eye, density=1.0, worn=[flower])
+    assert not any(q.past for q in locks if q.group == "hair.side")
+    for sign, a, b in ((1, 104, 132), (-1, 148, 176)):
+        p = []
+        for q in locks:
+            if q.group == "hair.side" and q.strip:
+                q.mesh(q.shell, q.push)
+                p.append(q.P.reshape(-1, 3))
+        p = np.concatenate(p)
+        p = p[(p[:, 0] * sign > 0) & (p[:, 2] > 290) & (p[:, 2] < 335) & places.ahead(p[:, 1], p[:, 2])]
+        across = p[:, 0] * sign
+        assert len(p) > 50 and a - 8 < np.quantile(across, 0.02) and np.quantile(across, 0.98) < b + 8
+
+
+def test_a_head_whose_ear_is_not_drawn_names_no_material_for_it(tables):
+    r, h, o = (tables[k] for k in ("read", "hair", "parts"))
+    assert "ear" in spec(r, h, o)["materials"]
+    without = spec(r | dict(ear=None), h, o)["materials"]
+    assert set(spec(r, h, o)["materials"]) - set(without) == {"ear"}
 
 
 def test_a_table_with_a_hole_is_named():

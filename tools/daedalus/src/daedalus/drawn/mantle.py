@@ -312,12 +312,13 @@ def mantles(b, head, eye, fold=None):
 
 class Hull:
     """Where hair is drawn in the front view and in the side view. A lock read from one of them has to agree with the
-    other one too: along its unseen axis it is moved to where that drawing shows hair."""
+    other one too: along its unseen axis it is moved to where that drawing shows hair. fringe: the layer of the front
+    view that holds what hangs before the ears."""
 
     def __init__(self, masks):
         self.x0, self.y0, self.step, self.rows, self.soft = masks["x0"], masks["y0"], masks["step"], {}, {}
-        for key in ("front", "side"):
-            v = np.array([[c == "1" for c in row] for row in masks[key]])
+        for key in ("front", "side", "fringe"):
+            v = np.array([[c == "1" for c in row] for row in masks.get(key, masks["front"])])
             self.soft[key] = gaussian_filter(v.astype(float), 0.7)
             v = binary_opening(v, np.ones((1, 3), bool))  # single flying hairs do not count
             self.rows[key] = []
@@ -354,21 +355,38 @@ class Hull:
                 d[i] = max(0.5 * (q[0][0] + q[0][1]) - v, 0)
         return gaussian_filter1d(d * smoothstep(0.45, 0.95, s), 3.0, mode="nearest")
 
+    def nearest(self, key, v, row):
+        """The run of hair next to each of these places, as its two ends. (nan, nan) in a row without hair."""
+        found = []
+        for a, r in zip(v, row, strict=True):
+            q = self.runs(key, r)
+            found.append(min(q, key=lambda t, a=a: max(t[0] - a, a - t[1])) if q else (np.nan, np.nan))
+        return A(found, float).T
+
+    def layer(self, v, row, before, most=40.0):
+        """The mask that counts for every sample of a line that the side view shows. Hair before the ear (before, true
+        or false) is drawn on the layer of the fringe: where nothing but the layer behind it shows, there is none.
+        Unless the fringe is further away than `most`, then that hair was drawn on another layer."""
+        s, e = self.nearest("fringe", v, row)
+        return np.where(before & (np.maximum(s - v, v - e) < most), "fringe", "front")
+
     def path(self, key, v, row, stay=60.0, margin=8.0, stiff=1.5, least=-1e9, out=0):
         """v: the unseen coordinate of a line, sample by sample. Returns how far each sample moves, and how far from
         drawn hair it still is. The way along the line costs as well, so that it does not jump between two runs;
         where the drawings disagree by more than `stay` it rests where it is. Hair that ends before `least` is not
         for this line. out, 1 or -1, is the way out of the volume: a lock may lie deeper in the hair, but hardly
-        float before it, so that this way costs three times as much."""
-        n, to, cost = len(v), [], []
-        for a, r in zip(v, row, strict=True):
+        float before it, so that this way costs three times as much. Not so for what is seen on the fringe: there the
+        drawing says where it is. key: a mask, or one for every sample, see `layer`."""
+        n, to, cost, key = len(v), [], [], np.broadcast_to(key, len(v))
+        for a, r, k in zip(v, row, key, strict=True):
             q = [
                 np.clip(a, s + min(margin, (e - s) / 2), e - min(margin, (e - s) / 2)) - a
-                for s, e in self.runs(key, r)
+                for s, e in self.runs(k, r)
                 if e > least
             ]
+            dear = 3.0 if k != "fringe" else 1.0
             to.append(A([*q, 0.0]))
-            cost.append(np.r_[np.abs(q) * np.where(np.multiply(q, out) > 0, 3.0, 1.0), stay if q else 0.0])
+            cost.append(np.r_[np.abs(q) * np.where(np.multiply(q, out) > 0, dear, 1.0), stay if q else 0.0])
         best, back = cost[0], []
         for i in range(1, n):
             w = best[None] + stiff * np.abs(to[i][:, None] - to[i - 1][None])
@@ -384,8 +402,8 @@ class Hull:
         move = gaussian_filter1d(move, 3.5, mode="nearest")
         off = np.array(
             [
-                min((max(s - q, q - e, 0) for s, e in self.runs(key, r)), default=0.0)
-                for q, r in zip(v + move, row, strict=True)
+                min((max(s - q, q - e, 0) for s, e in self.runs(k, r)), default=0.0)
+                for q, r, k in zip(v + move, row, key, strict=True)
             ]
         )
         return move, off

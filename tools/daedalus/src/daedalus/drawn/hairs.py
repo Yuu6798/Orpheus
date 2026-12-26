@@ -292,8 +292,8 @@ def body(kit, r, front, side):
 
 
 def masks(kit, r, front, side, step=4.0):
-    """Where hair is drawn, on a coarse table grid: front view and side view. An ear drawn over the hair behind it
-    counts as no hair."""
+    """Where hair is drawn, on a coarse table grid: front view and side view, and in the front view the layer of the
+    fringe for itself. An ear drawn over the hair behind it counts as no hair."""
     x, y = np.arange(-400, 401, step), np.arange(-30, 700, step)
     X, Y = np.meshgrid(x, y)
     out = {}
@@ -315,7 +315,7 @@ def masks(kit, r, front, side, step=4.0):
     low = y[ear.any(1)].min() if ear.any() else 0.55 * s["rows"][-1]
     between = np.logical_or.accumulate(v, 1) & np.logical_or.accumulate(v[:, ::-1], 1)[:, ::-1]
     v |= between & (part != face) & (Y < low)
-    for key, mask in (("front", v), ("side", seen(side, [SIDE]))):
+    for key, mask in (("front", v), ("fringe", seen(front, [BANGS])), ("side", seen(side, [SIDE]))):
         out[key] = ["".join("1" if q else "0" for q in row) for row in mask]
     shown = None
     if r["ear"] is not None:  # an ear that hair covers in the side view opens nothing

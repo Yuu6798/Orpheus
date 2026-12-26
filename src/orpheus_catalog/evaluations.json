@@ -9154,6 +9154,38 @@
         "人の目での採否"
       ],
       "source": "docs/daedalus-drawn.md の「確かめたことと、まだ無い物」"
+    },
+    {
+      "id": "eval.daedalus.fitted_parts.2026-12-26",
+      "date": "2026-12-26",
+      "recorded_on": "2026-12-26",
+      "kind": "records_review",
+      "question": "着ける物と口もとを、組み上がった面を測って合わせると、同じ絵から手直しなしで組んだ頭の、隠れていた飾りと切れていた鎖がどれだけ直るか",
+      "targets": ["workflow.daedalus"],
+      "design": "同じレイヤーの絵から、合わせる前の版（without）と後の版（with）で頭を組み、出来上がった形から同じ台本で測った。非公開のキャラクター 3 体と、形の答えが分かる架空の頭 10 種（髪型・色・飾りを描き変えた物）。隠れる割合は、飾りが描かれている絵の方から見て、見える側の面のうち髪などの後ろに入る面積の割合。",
+      "results": [
+        {"metric": "earring_hidden", "label": "耳飾りが髪に隠れる割合（隠れていた 1 つ）", "unit": "ratio", "stat": "single", "with": 0.261, "without": 0.967, "ratio": 0.27},
+        {"metric": "flower_hidden_max", "label": "花が髪に隠れる割合（架空の頭 8 種のいちばん高い値）", "unit": "ratio", "stat": "max", "with": 0.04, "without": 0.26, "ratio": 0.154},
+        {"metric": "twin_tails_flower_hidden", "label": "二つ結びの頭で、花が髪に隠れる割合", "unit": "ratio", "stat": "single", "with": 0.046, "without": 0.775, "ratio": 0.059},
+        {"metric": "chain_parts", "label": "額の細い鎖が、いくつに切れているか", "unit": "count", "stat": "single", "with": 1, "without": 5, "ratio": 0.2},
+        {"metric": "chain_around", "label": "その鎖が通る向きの割合（1 周で 1。花の下に潜る所は数えない）", "unit": "ratio", "stat": "single", "with": 0.91, "without": 0.57, "ratio": 1.596},
+        {"metric": "chain_sunk", "label": "その鎖のうち、髪に沈む割合", "unit": "ratio", "stat": "single", "with": 0, "without": 0.46},
+        {"metric": "mouth_corner_min", "label": "口角の深さ ÷ 横顔に描かれた口の線の長さ（4 つの頭のいちばん低い値。合わせた後の 0.4 は決めた値）", "unit": "ratio", "stat": "min", "with": 0.4, "without": 0.11, "ratio": 3.636},
+        {"metric": "front_overlap_min", "label": "設定画と組んだ頭の、正面の重なり（3 体のいちばん低い値）", "unit": "ratio", "stat": "min", "with": 0.908, "without": 0.909, "ratio": 0.999},
+        {"metric": "side_overlap_min", "label": "同じく、横の重なり（3 体のいちばん低い値）", "unit": "ratio", "stat": "min", "with": 0.926, "without": 0.927, "ratio": 0.999}
+      ],
+      "headline": "同じ絵から手直しなしで組んだ頭で、髪に隠れていた耳飾りは 97 % から 26 % に、花は最大 26 % から 4 % に減った。5 本に切れていた額の鎖は 1 本の輪になり、口角は、横顔に描かれた口の線の 11〜28 % から 40 % の深さになった。",
+      "limitations": [
+        "13 の頭とも、道具を作る間に見ていた絵。初めて読む絵ではない。1 台の PC だけで回した",
+        "口角の 0.4 は、絵から読んだ深さではなく、頬がえぐれない所で決めた値",
+        "隠れる割合は、場所の正しさを表さない。正面と横の絵で髪の厚みが食い違う所では、花は正面の絵より外に出る"
+      ],
+      "not_measured": [
+        "初めて読む実キャラクターの絵での結果",
+        "斜めの設定画との一致",
+        "人の目での採否"
+      ],
+      "source": "docs/evaluations.md の「着ける物と口もとを、組み上がった面に合わせる」"
     }
   ]
 }

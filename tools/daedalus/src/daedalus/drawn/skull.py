@@ -5,6 +5,7 @@ from scipy.interpolate import PchipInterpolator
 from scipy.ndimage import gaussian_filter1d
 
 from ..craft.curves import smoothstep
+from ..craft.relief import Relief
 from .heads import DOWN, UP
 from .lines import even, smooth
 
@@ -21,6 +22,8 @@ GRID = np.r_[
     DOWN - 0.4,
 ]
 
+MUZZLE = 0.4  # of the depth at which the side view draws the corners of the mouth. A profile makes that line long
+
 
 def by_row(p, rows):
     """The first number of (value, row) points at the rows asked for, along a line that runs down."""
@@ -35,10 +38,11 @@ class Skull:
     ear on the side view, in table units, or None. corner: (away, back, row) of the outer corner of the eye, which
     both views show: it tells how fast the face turns to the side. inner: the same for its inner end: the outline of
     a profile runs over the bridge of the nose and does not show how far back the eyes are set. rows: where that
-    begins below the brow, where it is reached, and where the eye ends.
+    begins below the brow, where it is reached, and where the eye ends. lips: half the width of the mouth on the front
+    view, and how far behind its middle the side view has its corners.
     """
 
-    def __init__(self, front, side, *, mouth=None, ear=None, corner=None, inner=None, rows=None):
+    def __init__(self, front, side, *, mouth=None, ear=None, corner=None, inner=None, rows=None, lips=None):
         self.front, self.side = front, side
         t = front.table()
         self.rows = GRID
@@ -123,8 +127,12 @@ class Skull:
             GRID, [UP, 200, 300, 350, 400, DOWN], [2.0, np.median(self.p), np.median(self.p), 2.0, 1.85, 1.75]
         )
         self.p = q
-        self.set = None
+        self.set = self.corners = None
         self._table()
+        if lips is not None and mouth is not None:
+            back = MUZZLE * lips[1] - float(self.depth(lips[0], mouth) - self.depth(0, mouth))
+            if back > 0:
+                self.corners = (float(lips[0]), back, float(mouth))
         if inner is not None and corner is not None and rows is not None:
             deep = float(np.clip(inner[1] - self.depth(inner[0], inner[2]), 0, 36))
             self.set = (deep, float(inner[0]), float(corner[0]), *(float(v) for v in rows))
@@ -167,7 +175,7 @@ class Skull:
         q = np.clip(x / np.maximum(w, 1e-6), 0, 1)
         d = m + (f - m) * np.maximum(1 - q**p, 0) ** (1 / p)
         d = d + out * np.exp(-((x / reach) ** 1.7)) + 4.0 * np.maximum(x - w, 0)
-        return d + self.sunken(x, row)
+        return d + self.sunken(x, row) + self.drawn_in(x, row)
 
     def sunken(self, x, row):
         """How far the surface lies behind the smooth oval around the eyes."""
@@ -177,6 +185,14 @@ class Skull:
         u = np.arange(0, 200.0)
         g = gaussian_filter1d(smoothstep(5, a, u) * np.clip((b - u) / max(b - a, 1), 0, 1), 3.0, mode="nearest")
         return deep * np.interp(x, u, g) * smoothstep(brow, top, row) * smoothstep(low + 50, low, row)
+
+    def drawn_in(self, x, row):
+        """How far the corners of the mouth lie behind the ring. The line of the profile stays as it is drawn."""
+        if not self.corners:
+            return 0.0
+        half, back, mouth = self.corners
+        middle = [(0, mouth + d) for d in (-22, 0, 22)]
+        return Relief([(half, mouth)], back, (0.9 * half, 22), hold=middle, mirror=True)(x, row)
 
     def grid(self, columns=128):
         """(rows, columns, 3) points, columns from the back over the right side, the face and the left to the back."""
@@ -193,7 +209,11 @@ class Skull:
         x = w * np.sign(s) * np.abs(s) ** (2 / n)
         t = np.where(c > 0, f - m, b - m) * np.abs(c) ** (2 / n) + m
         t = t + np.where(
-            c > 0, out * np.exp(-((np.abs(x) / reach) ** 1.7)) + self.sunken(np.abs(x), rows[:, None]), 0
+            c > 0,
+            out * np.exp(-((np.abs(x) / reach) ** 1.7))
+            + self.sunken(np.abs(x), rows[:, None])
+            + self.drawn_in(np.abs(x), rows[:, None]),
+            0,
         )
         g = np.stack(np.broadcast_arrays(x, t, np.broadcast_to(rows[:, None], x.shape)), -1)
         for i in (0, -1):

@@ -128,7 +128,8 @@ def front_lines(r):
         for key, q in shapes.items():
             if len(q):
                 out[f"{key}.{name}"] = A(q)[:, :2] * [s, 1] + [off, 0]
-    out["mouth"] = A([[off + x, r["mouth"]] for x in (-24.0, 24.0)])
+    wide = r["lips"][0] if r["lips"] else 24.0
+    out["mouth"] = A([[off + x, r["mouth"]] for x in (-wide, wide)])
     return {key: view.picture(q)[:: max(1, len(q) // 40)] for key, q in out.items()}
 
 
@@ -137,6 +138,9 @@ def side_lines(r):
     rows, at = A(r["skull"]["rows"]), A(r["skull"]["at"])
     down = rows < r["nape"][1]  # below the nape the head closes inside the neck
     out = {"profile": np.column_stack([at[:, 1] + at[:, 5], rows]), "back": np.column_stack([at[:, 3], rows])[down]}
+    if r["lips"]:
+        front = np.interp(r["mouth"], rows, out["profile"][:, 0])
+        out["mouth"] = A([[front, r["mouth"]], [front + r["lips"][1], r["mouth"]]])
     if r["ear"] is not None:
         out["ear"] = A(r["ear"])
     return {key: view.picture(q)[:: max(1, len(q) // 40)] for key, q in out.items()}
@@ -164,6 +168,7 @@ def worn(kit, r, o, scale=2):
         readings["left"].append(o["horn_side"]["paint"])
     for q in o["charms"]:
         readings[q["view"]].append(q["paint"])
+        readings["left"] += q.get("sides", [])
     for name, view in (("front", Front(r)), ("left", Side(r))):
         picture = stack(kit, name, ("solid", "charm"))
         if picture is None:

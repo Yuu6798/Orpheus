@@ -5,11 +5,13 @@ from scipy.ndimage import (
     binary_erosion,
     gaussian_filter,
     gaussian_filter1d,
+    grey_opening,
     map_coordinates,
     median_filter,
 )
 
 from ..craft.curves import F, noise, smoothstep, unit
+from ..craft.fitting import Sight
 from ..craft.locks import AROUND
 from ..craft.pieces import Piece
 from .strands import Hung
@@ -103,10 +105,27 @@ def cap(shell, lift, masks, clear, open_from, loose, start, beside=None, n=130, 
         v, 1 - (smoothstep(loose - 34, loose - 10, y)[:, None] * smoothstep(0.55, 0.80, np.cos(th))[None])
     )
     v[y < shell.top + 24] = 1.0
+    v = grey_opening(v, (3, 3), mode="nearest")  # no thorns: what is left is wider than a cell
     uv = np.stack(np.broadcast_arrays((th / np.pi * 0.5 + 0.5)[None], (g / g[-1])[:, None]), -1)
     out = cut(np.concatenate([q, uv], -1), v)
     corners = out.points[:, 3:][np.maximum(out.faces, 0)]
     return Piece(out.points[:, :3], out.faces, corners, 0.0)
+
+
+def beneath(layer, locks, skin, gap=3.0, most=14.0):
+    """The layer under the locks, drawn back wherever somebody who walks around the head would see it before a lock
+    close behind it: one that was read badly lies deep. Where no lock is, it stays. locks, skin: points, see `dense`.
+    """
+    p = layer.points.copy()
+    out = p[:, :2] - 0.5 * (p[:, :2].min(0) + p[:, :2].max(0))
+    out = unit(np.column_stack([out, 0 * out[:, 0]]))
+    for turn in np.radians(range(0, 360, 40)):
+        over, body = (Sight(q, (np.sin(turn), -np.cos(turn))) for q in (locks, skin))
+        need = over.above(p) + gap
+        need = np.where(need < most + gap, np.minimum(need, body.above(p) - 1.6), 0)
+        # Through a gap in front one also sees the inside of the far side. That is as it should be
+        p -= np.maximum(need * (out @ over.way > 0.2), 0)[:, None] * over.way
+    return Piece(p, layer.faces, layer.uv, layer.line)
 
 
 def coloured(h, p, nn):

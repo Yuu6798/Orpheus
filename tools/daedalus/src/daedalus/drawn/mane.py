@@ -9,12 +9,13 @@ from dataclasses import dataclass
 from functools import partial
 
 import numpy as np
-from scipy.ndimage import gaussian_filter1d, maximum_filter, minimum_filter1d
+from scipy.ndimage import gaussian_filter1d, maximum_filter, maximum_filter1d, minimum_filter1d
 from scipy.spatial import KDTree
 
 from ..craft.curves import smoothstep
 from ..craft.locks import AROUND, OUT, dress
 from .crown import cap, combed, rays, under_picture
+from .lines import even
 from .mantle import Bare, Hull, Mantle, mantles, temple
 from .strands import VIEWS, Read, lock_from, middle, piece_of, rooted
 
@@ -93,13 +94,26 @@ class Places:
         self.head, self.bare, self.hull = head, Bare(head), Hull(masks)
         self.near, self.far, split = mantles(body, head, eye, temple(h))
         self.split, self.low = split, 0.5 * (split + eye)
-        self.strand, self.ear, self.rows = body["strand"], masks.get("ear"), A(body["rows"])
+        self.strand, self.ear, self.rows = body["strand"], masks.get("ear"), A(body["rows"], float)
+        self.front = A(body["strand0"]) if self.strand else np.zeros(len(self.rows))
         self.before = A(body["strand1"]) if self.strand else np.zeros(len(self.rows))
         self.edge = self.before + 12 if self.strand else self.before
+        self.under = self.ear[0] + 15 if self.ear else eye + 40  # the layer under the locks ends at this row
         self.rim = 0.0
         if self.ear:
             on = (self.rows >= self.ear[0]) & (self.rows <= self.ear[1])
             self.rim = 5 + np.percentile(A(body["mass"])[on], 85)
+
+    def ahead(self, y, r):
+        """Whether hair hangs before the ear: where the side view shows it apart from the rest, and below the layer that
+        lies under all locks. Above its end a lock lies on that layer and would sink into it. What hangs further in front
+        is the fringe over the forehead, and that the front view shows by itself."""
+        if not self.strand:
+            return np.zeros(np.shape(y), bool)
+        end = np.interp(r, self.rows, self.edge)
+        end = np.minimum(end, self.rim - 5) if self.ear else end
+        start = np.interp(r, self.rows, self.front) - 12
+        return (y > start) & (y < end) & (r > max(self.strand[0], self.under)) & (r < self.strand[1])
 
     def facing(self, p, view):
         """How squarely a drawing shows these points (cosines)."""
@@ -217,7 +231,74 @@ class Bounds:
     def __call__(self, p, lock):
         """The points of a lock in bounds, however deep it lies among the others."""
         gap = 2.6 + 0.3 * np.clip(lock.lift + 12, 0, 14)[:, None] + 0.8 * (np.arange(p.shape[1]) < len(OUT))
-        return self.outward(self.inside(p, lock.free), gap)
+        p = self.inside(p, lock.free)
+        if lock.strip:
+            p[..., 0] = lock.strip(p[..., 0], p[..., 2], soft=3.0)
+        for ornament, side in lock.past:
+            p[..., 0] = ornament.past(p, side)
+        return self.outward(p, gap)
+
+
+class Strip:
+    """The run of hair that the front view shows, row by row, where a lock hangs before the ear. A lock that is wide from
+    the side and narrow from the front hangs edge on there: it is turned until it fits in, not cut."""
+
+    def __init__(self, row, ends):
+        i = np.argsort(row)
+        self.row, self.ends = row[i], [gaussian_filter1d(v[i], 2.0, mode="nearest") for v in ends]
+
+    def __call__(self, x, r, margin=0.0, soft=0.0):
+        """What is outside comes in: up to the margin, or so that no more than `soft` stays outside and things that lie
+        on each other keep their order."""
+        s, e = (np.interp(r, self.row, v) for v in self.ends)
+        margin = np.minimum(margin, 0.25 * (e - s))
+        out = x - np.clip(x, s + margin, e - margin)
+        if soft:
+            out -= np.sign(out) * soft * (1 - np.exp(-np.abs(out) / soft))
+        a, b = self.row[[0, -1]]
+        return x - out * smoothstep(a - 24, a, r) * smoothstep(b + 24, b, r)
+
+    def turned(self, place, margin=4.0):
+        return lambda p, move=0.0: self(place(p, move), p[..., 2], margin)
+
+
+class Beside:
+    """An ornament that the front view shows before all hair although some hair hangs in front of it, like an earring
+    behind the lock before the ear. That hair passes beside it. q: an entry of `parts.json`."""
+
+    def __init__(self, q, step=4.0, reach=40.0):
+        e = np.concatenate([even(v, 1.0, closed=True) for v in q["paint"]["edge"]])
+        near = {r: e[np.abs(e[:, 1] - r) <= step, 0] for r in np.arange(e[:, 1].min(), e[:, 1].max() + step, step)}
+        near = {r: v for r, v in near.items() if len(v)}  # it may be drawn in two parts, one below the other
+        self.row = A(list(near))
+        lo = minimum_filter1d([v.min() for v in near.values()], 9)
+        hi = maximum_filter1d([v.max() for v in near.values()], 9)
+        self.ends = [gaussian_filter1d(v, 2.0, mode="nearest") for v in (lo, hi)]
+        self.face, self.reach = q["at"][1] - 14.0, reach  # as thick as a small ornament is
+
+    def shown(self, p):
+        """Its two edges at these points, and how much it counts there: not for what lies on it or far before it."""
+        x, y, r = p[..., 0], p[..., 1], p[..., 2]
+        a, b = self.row[[0, -1]]
+        k = smoothstep(a - self.reach, a, r) * smoothstep(b + self.reach, b, r)
+        return x, *(np.interp(r, self.row, v) for v in self.ends), k * ((y < self.face - 8) & (y > self.face - 90))
+
+    def side(self, p, most=16.0):
+        """Where a lock passes: 1 on the character's left, -1 on the right, 0 when it is not in the way, or hangs right
+        over it. p: its points, row by row."""
+        x, lo, hi, k = self.shown(p)
+        on = (k > 0.99).any(1) & (x.max(1) > lo.min(1)) & (x.min(1) < hi.max(1))
+        if not on.any():
+            return 0
+        c = x[on].mean(1)
+        right, left = (c - lo[on].mean(1)).max(), (hi[on].mean(1) - c).max()
+        return 0 if min(right, left) > most else -1 if right < left else 1
+
+    def past(self, p, side, soft=3.0):
+        """The points of a lock beside it. What lay on each other keeps its order."""
+        x, lo, hi, k = self.shown(p)
+        d = np.maximum((hi - x) if side > 0 else (x - lo), 0)
+        return x + side * k * (d - soft * (1 - np.exp(-d / soft)))
 
 
 @dataclass
@@ -238,6 +319,7 @@ class Found:
     ebb: np.ndarray  # 1 where another drawing shows that it cannot be
     pulled: tuple  # how much of its left and its right half is left, or (None, None)
     points: np.ndarray
+    strip: Strip | None  # where the front view shows it before the ear
 
 
 def across(q, view, place, move, at=(-0.8, -0.4, 0.0, 0.4, 0.8)):
@@ -268,9 +350,17 @@ def find(places, eye, key, view, place, shell, lift, index, q):
         return None  # a patch between two locks: the layer underneath has its colour
     back = dict(least=20.0, stay=120.0) if key == "back" and shown else {}
     out_way = {"left": 1, "right": -1}.get(view, 0)
-    move, off = hull.path("side" if axis == 1 else "front", c[:, axis], c[:, 2], out=out_way, **back)
+    before = places.ahead(c[:, 1], c[:, 2])
+    before &= before.sum() > 4  # a tip that only just hangs there says nothing
+    drawn = "side" if axis == 1 else hull.layer(c[:, 0], c[:, 2], before)
+    move, off = hull.path(drawn, c[:, axis], c[:, 2], out=out_way, **back)
     if view == "rear":
         move = np.zeros(len(c))
+    fringe = np.asarray(drawn) == "fringe"
+    strip = None
+    if fringe.any():
+        strip = Strip(c[fringe, 2], hull.nearest("fringe", (c[:, 0] + move)[fringe], c[fringe, 2]))
+        place = strip.turned(place)
     if key == "bangs":
         move = move + hull.rest(c[:, 1] + move, c[:, 2], np.linspace(0, 1, len(c)))
     c, _ = middle(q, view, place, move)
@@ -305,13 +395,14 @@ def find(places, eye, key, view, place, shell, lift, index, q):
         u = np.linspace(0, 1, 9)
         p = across(q, view, place, move, np.r_[-u[::-1], u[1:]])
         behind = p[..., 1] > np.interp(p[..., 2], places.far.rows, places.near.mid) - 10
-        on = (hull.drawn("front", p[..., 0], p[..., 2]) > 0.65) | behind
+        whole, layer = (hull.drawn(k, p[..., 0], p[..., 2]) > 0.65 for k in ("front", "fringe"))
+        on = np.where(fringe[:, None], layer, whole) | behind
         halves = ((np.cumprod(v, 1).sum(1) - 1).clip(0) / 8 for v in (on[:, 8::-1], on[:, 8:]))
         calm = (minimum_filter1d(v, 3, mode="nearest") for v in halves)
         pulled = tuple(gaussian_filter1d(v, 1.2, mode="nearest").clip(0.02, 1) for v in calm)
         ebb = np.maximum(ebb, 1 - smoothstep(0.04, 0.30, 0.5 * (pulled[0] + pulled[1])))
     points = across(q, view, place, move)
-    return Found(key, view, place, shell, lift, index, q, c, w, move, free, ebb, pulled, points)
+    return Found(key, view, place, shell, lift, index, q, c, w, move, free, ebb, pulled, points, strip)
 
 
 def choose(places, found):
@@ -359,8 +450,9 @@ def blunt(q, ebb, least=5.0):
     return np.where((left < reach) & (drawn > 1e-3), 1 - np.clip(want / np.maximum(drawn, 1e-3), 0, 1), 0.0)
 
 
-def head_of_hair(h, head, eye, density=3.2):
-    """All locks of a head from the reading h. head: see `bust.Head`. eye: the row of the eyes.
+def head_of_hair(h, head, eye, density=3.2, worn=()):
+    """All locks of a head from the reading h. head: see `bust.Head`. eye: the row of the eyes. worn: the ornaments of
+    `parts.json`.
 
     Returns the locks, the piece underneath with its picture, and per reading how many locks of it stayed.
     """
@@ -371,6 +463,9 @@ def head_of_hair(h, head, eye, density=3.2):
     a, b = h["root"], h["side_root"]
     start = A([a[0], b[0], 0.5 * (a[1] + b[1])], float)
     source = {"front": (start, a), "left": (start, b), "right": (start, b)}
+    # One that the side view does not show lies on the hair
+    hung = [q for q in worn if q["kind"] == "cushion" and q["view"] == "front" and q["at"][1] is not None]
+    hung = [Beside(q) for q in hung if max(q["wide"]) < 80]
 
     found, kept, most = [], {}, {}
     for key, view, place, shell, lift in (
@@ -440,14 +535,15 @@ def head_of_hair(h, head, eye, density=3.2):
                 pen=(line / 1.25) ** 0.5,
                 shadow=0.10,
             )
-            lock.good, lock.push, lock.under = float(good[k]), bounds, under
+            lock.good, lock.push, lock.under, lock.strip = float(good[k]), bounds, under, f.strip
+            lock.past = [(v, side) for v in hung if (side := v.side(f.points))]
             # The fringe only where it begins: further down it hangs before the forehead
             lock.solid = f.shell.top + 65 if f.key == "bangs" else f.shell.low + 25
             out.append(lock)
             kept[f.key][0] += n == 0
     look = dict(paint=paint, density=density, root=4.0, fade=8.0, edge=0.32 * line, shadow=0.0)
     out += rays(h, far, start, min(places.split, eye) - 130, **look)
-    beside = places.ear[0] + 15 if places.ear else None
+    beside = places.under if places.ear else None
     low = cap(far, -5.0, h["masks"], places.clear, eye + 40, places.hull.loose(), start, beside=beside)
     low.points[:] = bounds.outward(low.points, 1.6)
     return out, (low, under_picture(h, far)), {k: tuple(v) for k, v in kept.items()}

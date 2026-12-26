@@ -3,7 +3,7 @@
 import numpy as np
 from scipy.ndimage import binary_dilation, distance_transform_edt, gaussian_filter, gaussian_filter1d, label
 
-from .features import EyeKit, ear, mouth, profile_eye
+from .features import EyeKit, ear, mouth, mouth_corner, profile_eye
 from .heads import DOWN, UP, FrontHead, SideHead
 from .lines import F, contours, even, lab, look, plain
 from .maps import paint
@@ -418,7 +418,9 @@ def read(kit):
     top, chin = s.loop[0, 1], s.loop[s.chin, 1]
     at = [top + (np.mean([f.pose(f.loop[j])[1] for j in pr]) - UP) / (DOWN - UP) * (chin - top) for pr in f.ear]
     e = ear(s, at if len(at) == 2 else None)
-    row = mouth(f)
+    row, wide = mouth(f)
+    behind = mouth_corner(s)
+    lips = None if behind is None else (wide, behind)
     eyes = [eye(k, f.pose, side) for side in (-1, 1)]
     best = next((v for v in reversed(eyes) if v["whole"]), eyes[1])
     sk = Skull(f, s, mouth=row)
@@ -451,6 +453,7 @@ def read(kit):
         corner=corner,
         inner=inner,
         rows=(brow, o[:, 1].min() - 2, o[:, 1].max() + 2),
+        lips=lips,
     )
     neck = []
     p, r = f.pose(f.loop), sk.to_table(s.loop)
@@ -463,7 +466,7 @@ def read(kit):
         dict(
             front=dict(origin=f.pose.origin, scale=f.pose.scale, roll=f.pose.roll),
             side=dict(zero=sk.zero, k=sk.k, top=s.loop[0, 1], chin=s.loop[s.chin, 1], marks=sk.marks),
-            skull=dict(rows=sk.rows, at=sk.at, set=sk.set),
+            skull=dict(rows=sk.rows, at=sk.at, set=sk.set, corners=sk.corners),
             off=off,
             ear=et,
             neck=neck,
@@ -471,6 +474,7 @@ def read(kit):
             use=which,
             corner=corner,
             mouth=row,
+            lips=lips,
             middle=middle(
                 f, best["iris"]["centre"][1], row, lambda y: np.interp(y, sk.rows, np.array(sk.at)[:, 0]), off=off
             ),

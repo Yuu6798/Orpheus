@@ -17,7 +17,7 @@ class Head(Skull):
     def __init__(self, r):
         self.rows, self.at = A(r["rows"]), A(r["at"])
         self.w, self.f, self.m, self.b, self.p, self.out, self.reach = self.at.T
-        self.set = r.get("set")
+        self.set, self.corners = r.get("set"), r.get("corners")
         self._table()
 
 
