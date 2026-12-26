@@ -1,0 +1,183 @@
+import numpy as np
+import pytest
+from PIL import Image
+
+from aether import cli, contract
+from aether.bake import bilinear, grid, sample
+from aether.deform import deform, illuminate, motion
+from aether.raster import cameras
+
+
+def test_grid_and_uv():
+    face, bary = grid(np.array([1, 2, 3, 4]))
+    assert np.bincount(face).tolist() == [1, 3, 6, 10]
+    assert (bary > 0).all()
+    np.testing.assert_allclose(bary.sum(1), 1)
+    for i in range(4):
+        np.testing.assert_allclose(bary[face == i].mean(0), 1 / 3)
+    pixels = np.array([[[1, 2, 3, 4], [5, 6, 7, 8]], [[9, 10, 11, 12], [13, 14, 15, 16]]], np.uint8)
+    rgba = bilinear(pixels, np.array([[0.25, 0.25], [1, 1], [0.5, 0.5]]))
+    np.testing.assert_allclose(rgba * 255, [[9, 10, 11, 12], [5, 6, 7, 8], [7, 8, 9, 10]])
+
+
+def test_bake_feather_and_morph(character, tmp_path):
+    ref = tmp_path / "baked"
+    assert cli.main(["bake", str(character), str(ref)]) == 0
+    assert cli.main(["replay", str(character), str(ref), str(tmp_path / "again")]) == 0
+    data = contract.load_npz(ref / "splats_static.npz")
+    assert data["schema_version"].item() == "aether-static/0.1"
+    # Two faces of 2 cm² each use m=2. Only four boundary edges receive two points per step.
+    assert np.bincount(data["feather"]).tolist() == [6, 8, 8]
+    np.testing.assert_allclose(data["opacity"], (1 - data["feather"] / 3) ** 2)
+    np.testing.assert_allclose(data["rgb"] * 255, np.tile([240, 160, 80], (22, 1)))
+    outside = np.maximum(-data["mu"][:, :2], data["mu"][:, :2] - 0.02).max(1)
+    np.testing.assert_allclose(outside[6:], data["feather"][6:] * 0.001)
+    assert data["weights"].dtype == np.uint16 and (data["weights"].sum(1) == 4095).all()
+    assert data["gradient_extra"].shape[0] >= len(outside)
+    np.testing.assert_allclose(data["mu"][:6, :2], data["uv"][:6] * 0.02)
+    np.testing.assert_allclose(data["move_offset"][:22], np.tile([0, 0, 0.01], (22, 1)))
+    assert data["move_index"].tolist()[:2] == [0, 22]
+    assert data["move_offset"][22, 0] == pytest.approx(data["barycentric"][0, 0] * 0.03)
+
+
+def test_cutoff_and_per_part_density(character, tmp_path):
+    file = tmp_path / "take/strand.png"
+    alpha = np.array([[0, 255], [0, 255]], np.uint8)
+    Image.fromarray(np.dstack([np.full((2, 2, 3), 230, np.uint8), alpha])).save(file)
+    spec = contract.read(character)
+    spec["bake"].update(feather_steps=0, alpha_cutoff=0.6, density_per_cm2={"default": 0.1, "hair": 4})
+    contract.write(character, spec)
+    data = sample(contract.Design.load(character, "bake"))
+    assert 0 < len(data["mu"]) < 20 and not data["feather"].any()
+    assert (data["opacity"] >= 0.6).all()
+    assert (data["uv"][:, 0] > 0.5).all()
+    Image.new("RGBA", (2, 2), (1, 2, 3, 0)).save(file)
+    with pytest.raises(ValueError, match="cutoff"):
+        sample(contract.Design.load(character, "bake"))
+
+
+def test_analytic_jacobian_includes_neighbour_only_influences(character):
+    design = contract.Design.load(character, "render")
+    static = sample(design)
+    track = motion(design, static)
+    assert track.source == "zero"
+    start = deform(static, *track.at(1))
+    np.testing.assert_allclose(start.mu, static["mu"], atol=1e-14)
+    moved = deform(static, *track.at(2))
+    # Joint 1 raises z by 1 cm over 2 cm of x. Joint 2 acts only via the y derivative.
+    n = len(moved.mu)
+    np.testing.assert_allclose(moved.d_u, np.tile([1, 0, 0.5], (n, 1)), atol=1e-12)
+    np.testing.assert_allclose(moved.d_v, np.tile([0, 1, 0.5], (n, 1)), atol=1e-12)
+    expected = np.array([-0.5, -0.5, 1]) / np.sqrt(1.5)
+    np.testing.assert_allclose(moved.normal, np.tile(expected, (n, 1)), atol=1e-12)
+    np.testing.assert_allclose(moved.mu[:6, 2], static["uv"][:6, 0] * 0.01, atol=0.01 / 4095)
+    u, v = np.array([1, 0, 0.5]), np.array([0, 1, 0.5])
+    want = (
+        static["du"][0] ** 2 * np.outer(u, u)
+        + static["dv"][0] ** 2 * np.outer(v, v)
+        + static["eps_n"] ** 2 * np.outer(expected, expected)
+    )
+    np.testing.assert_allclose(moved.cov[0], want)
+    with pytest.raises(ValueError, match="T=3"):
+        track.at(3)
+
+
+def test_json_fallback_and_acting_precedence(character, tmp_path):
+    spec = contract.read(character)
+    contract.write(character, dict(spec, morph_weights="weights.json"))
+    contract.write(
+        tmp_path / "weights.json",
+        dict(schema_version="aether-morph-weights/0.1", frames=[dict(T=2, weights={"lift": 0.5})]),
+    )
+    design = contract.Design.load(character, "render")
+    static = sample(design)
+    track = motion(design, static)
+    assert track.source == "morph_weights" and track.weights.tolist() == [[0, 0], [0.5, 0]]
+    (tmp_path / "weights.json").unlink()
+    acting = tmp_path / "take/acting.npz"
+    np.savez(acting, move_names=["corner", "lift"], morph_track=[[0, 1], [0, 0]], fps=[24, 1])
+    active = contract.Design.load(character, "render")
+    assert "take/acting.npz" in active.files and "weights.json" not in active.files
+    track = motion(active, static)
+    assert track.source == "acting.npz"
+    surface = deform(static, *track.at(1))
+    np.testing.assert_allclose(surface.mu[:, 2], 0.01)
+    np.savez(acting, morph_track=[[0, 1]], fps=[24, 1])
+    with pytest.raises(ValueError, match="morph_track"):
+        motion(active, static)
+
+
+def test_scattering_only_adds_forward_light_on_feathers(character):
+    design = contract.Design.load(character, "render")
+    data = sample(design)
+    surface = deform(data, *motion(design, data).at(1))
+    camera = cameras(design.files["cameras.json"])[0]
+    light = dict(
+        light_tint=dict(light=[1, 1, 1], shadow=[1, 1, 1]), backlight_direction=[0, 0, -1], backlight_rgb=[0, 0, 1]
+    )
+    cloud = illuminate(data, surface, camera, light)
+    delta = cloud.rgb - data["rgb"]
+    assert (delta[data["feather"] > 0, 2] > 0.3).all()
+    assert (delta[data["feather"] == 0, 2] < 0.001).all()
+    assert not delta[:, :2].any()
+
+
+@pytest.mark.parametrize("key", ["weights", "gradient_range", "move_index", "faces", "joints", "tangent"])
+def test_invalid_model_rejected(character, tmp_path, key):
+    p = tmp_path / "take/model.npz"
+    model = contract.load_npz(p)
+    model[key].flat[0] = 1000 if key != "joints" else 99
+    np.savez(p, **model)
+    design = contract.Design.load(character, "render")
+    with pytest.raises(ValueError):
+        motion(design, sample(design))
+
+
+def test_uv_duplicates_do_not_grow_a_feather_down_the_shared_diagonal(character):
+    path = character.parent / "take/model.npz"
+    mesh = contract.load_npz(path)
+    # Split the diagonal into independent UV copies on the second face.
+    for key in ("vertices", "normals", "tangent", "uv", "line_width", "part", "joints", "weights", "aU", "aV"):
+        mesh[key] = mesh[key][[0, 1, 2, 3, 0, 2]]
+    mesh["faces"][1] = [4, 5, 3]
+    mesh["seam"] = np.array([0, 1, 2, 3, 0, 2])
+    mesh["gradient_range"] = np.column_stack([np.arange(6), np.ones(6, dtype=int)])
+    mesh["gradient_extra"] = np.tile([2.0, 0, 25.0], (6, 1))
+    np.savez(path, **mesh)
+    static = sample(contract.Design.load(character, "bake"))
+    assert np.bincount(static["feather"]).tolist() == [6, 8, 8]
+
+
+def test_rotated_vertex_axes_preserve_world_space_gradients(character):
+    path = character.parent / "take/model.npz"
+    mesh = contract.load_npz(path)
+    for i in (0, 3):
+        mesh["tangent"][i] = [0, 1, 0]
+        mesh["aU"][i], mesh["aV"][i] = mesh["aV"][i].copy(), -mesh["aU"][i]
+        mesh["gradient_extra"][i] = [2.0, 25.0, 0.0]
+    np.savez(path, **mesh)
+    design = contract.Design.load(character, "render")
+    static = sample(design)
+    moved = deform(static, *motion(design, static).at(2))
+    # In world space both partial derivatives of z remain +0.5, despite varying local bases.
+    np.testing.assert_allclose(
+        moved.normal, np.tile([-0.5, -0.5, 1], (len(moved.mu), 1)) / np.sqrt(1.5), atol=1e-12
+    )
+
+
+def test_all_twelve_joint_contributions_survive_baking(character):
+    path = character.parent / "take/model.npz"
+    mesh = contract.load_npz(path)
+    mesh["joints"] = np.arange(16).reshape(4, 4)
+    mesh["weights"] = np.tile([1024, 1024, 1024, 1023], (4, 1))
+    mesh["aU"][:] = mesh["aV"][:] = 0
+    mesh["gradient_extra"] = np.empty((0, 3))
+    mesh["gradient_range"][:] = 0
+    np.savez(path, **mesh)
+    static = sample(contract.Design.load(character, "bake"))
+    np.testing.assert_array_equal(static["joints"][0], np.arange(12))
+    assert (static["weights"][:6] > 0).all() and (static["weights"].sum(1) == 4095).all()
+    poses = np.tile(np.eye(4), (16, 1, 1))
+    poses[11, 0, 3] = 0.05
+    moved = deform(static, poses)
+    assert moved.mu[0, 0] - static["mu"][0, 0] == pytest.approx(0.05 * static["weights"][0, 11] / 4095)

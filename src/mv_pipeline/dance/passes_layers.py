@@ -68,6 +68,30 @@ def phantom_layer(data, plan, T, image, near):
     return image
 
 
+def _read_depth(plan, kind, T):
+    """手前が白の 16 bit グレースケール PNG。隣り合う深度の差を保ってから float32 に戻す。"""
+    from PIL import Image
+
+    path = plan.files[kind][T]
+    try:
+        with Image.open(path, formats=["PNG"]) as image:
+            if image.mode != "I;16" or getattr(image, "n_frames", 1) != 1:
+                raise PipelineError(f"{kind} のコマ T {T} は 16 bit グレースケール PNG にしてください: {path}")
+            values = np.asarray(image, dtype=np.float64)
+    except (OSError, ValueError) as error:
+        raise PipelineError(f"{kind} のコマ T {T} の深度 PNG を読めません: {path}") from error
+    return _same_size(values, plan, kind, T) / 65535.0
+
+
+def _visibility(config, plan, T):
+    """共通の線形深度から z_room − z_char（m）を求め、前後 feather_m の間を smoothstep でつなぐ。"""
+    near, far = config["depth_range_m"]
+    feather = config["feather_m"]
+    difference = (_read_depth(plan, "char_depth", T) - _read_depth(plan, "room_depth", T)) * (far - near)
+    u = np.clip((difference + feather) / (2 * feather), 0.0, 1.0)
+    return (u * u * (3 - 2 * u)).astype(np.float32)
+
+
 def layers(data, plan, T, where=None, scene=None, select=None):
     """コマ T の重ねる層（部屋から手前の板まで。衝撃・にじみ・閃光・明るさ・look の前の、表示の値の float32）。
     select は手前の板を選ぶ時刻（省くとコマの時刻。つなぎの相手の画では、相手のショットの側の時刻）。"""
@@ -113,6 +137,10 @@ def layers(data, plan, T, where=None, scene=None, select=None):
     if rim is not None:
         figure = finish.rim_light(figure, alpha, color_at(rim["rgb"], t), level_at(rim["strength"], t), kernel=rim["kernel"], shape=rim["shape"],
                                   blur=rim["blur"], gradient=rim["gradient"], clip=rim["clip"], unit=unit, band=rim["band"])
+    depth = data.get("depth_occlusion")
+    if depth is not None and T in files.get("room_depth", {}) and T in files.get("char_depth", {}):
+        # 人物自身の輪郭に光を付けた後で遮る。over が色にアルファを掛けるので二重に暗くしない。
+        alpha = alpha * _visibility(depth, plan, T)
     frame = finish.over(figure, alpha, room)
     frame = phantom_layer(data, plan, T, frame, near=True)         # 手前の分身
     if layers is not None:                                          # 近い小さな絵

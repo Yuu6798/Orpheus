@@ -11,7 +11,7 @@ from ..fx import grading
 from ..fx import spec as fxspec
 from ..io import PipelineError, read_json_file, safe_path, sha256, spec_error, spec_version
 from . import cues as dancecues
-from . import space
+from . import frame_records, space
 
 SCHEMA_VERSION = "dance-passes/0.1"
 
@@ -22,7 +22,7 @@ SCHEMA_FILE = Path(__file__).resolve().parent / "dance_passes.schema.json"
 SPRITES_SCHEMA = Path(__file__).resolve().parent / "dance_sprites.schema.json"
 
 
-KINDS = ("room", "char", "shade", "disc", "head", "rchar", "rshade", "pool", "fx", "rfx")
+KINDS = ("room", "char", "shade", "disc", "head", "rchar", "rshade", "pool", "fx", "rfx", "room_depth", "char_depth")
 
 
 PHANTOM_KIND = re.compile(r"^r?ph([0-9]+)$")       # 分身 ph<i> と、床で反転したカメラの rph<i>
@@ -245,6 +245,14 @@ def _reflection(raw):
     return out
 
 
+def _depth_occlusion(raw):
+    near, far = raw["depth_range_m"]
+    feather = raw.get("feather_m", 0.015)
+    if not all(frame_records.finite(v) for v in (near, far, feather)) or not 0 <= near < far or feather <= 0:
+        raise PipelineError("depth_occlusion は有限の 0 ≤ near_m < far_m と正の feather_m にしてください")
+    return {"depth_range_m": [float(near), float(far)], "feather_m": float(feather)}
+
+
 def normalize(raw):
     """検証済みの生の spec → 既定で埋めた辞書。"""
     room = raw.get("room", {})
@@ -264,6 +272,9 @@ def normalize(raw):
             "world": _world(raw.get("world")), "impact": _impact(raw.get("impact")), "effects": _effects(raw.get("effects")),
             "references": raw.get("references"), "cards": _cards(raw.get("cards")), "wipes": _wipes(raw.get("wipes")),
             "look": None if raw.get("look") is None else fxspec.normalize_look(raw["look"])}
+    # 省略時は .get() で None。従来の正規化済み spec にもキーを増やさない。
+    if raw.get("depth_occlusion") is not None:
+        data["depth_occlusion"] = _depth_occlusion(raw["depth_occlusion"])
     if raw.get("figure") is not None:
         figure = raw["figure"]
         low, high = (float(v) for v in figure.get("shade_range", [0.5, 0.92]))

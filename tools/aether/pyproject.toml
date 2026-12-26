@@ -1,0 +1,71 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "orpheus-aether"
+version = "0.1.0"
+description = "Deterministic CPU Gaussian stage and character rendering for Orpheus"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.13,<3.14"
+dependencies = ["numpy==2.5.5", "scipy==1.18.1", "Pillow==13.0.0"]
+
+[project.scripts]
+aether = "aether.cli:main"
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "ruff==0.17.7"]
+
+[tool.uv]
+required-version = ">=0.13.5"
+exclude-newer = "7 days"
+
+# Explicit runtime files only. A local recipe, model or unpublished design must
+# never silently become package data, even under src/ or in a direct wheel build.
+[tool.hatch.build]
+only-include = [
+    "src/aether/__init__.py",
+    "src/aether/__main__.py",
+    "src/aether/bake.py",
+    "src/aether/cli.py",
+    "src/aether/contract.py",
+    "src/aether/deform.py",
+    "src/aether/demo.py",
+    "src/aether/demo_model.py",
+    "src/aether/fields.py",
+    "src/aether/lighting.py",
+    "src/aether/raster.py",
+    "src/aether/render.py",
+    "src/aether/skin.py",
+    "src/aether/stage.py",
+    "src/aether/stage_io.py",
+    "src/aether/viewer/__init__.py",
+    "src/aether/viewer/builder.py",
+    "src/aether/viewer/splat.html",
+]
+
+[tool.hatch.build.targets.sdist.force-include]
+"uv.lock" = "uv.lock"
+
+[tool.hatch.build.targets.wheel]
+sources = ["src"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"uv.lock" = "aether/distribution/uv.lock"
+"pyproject.toml" = "aether/distribution/pyproject.toml"
+"README.md" = "aether/distribution/README.md"
+"LICENSE" = "aether/distribution/LICENSE"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ty.src]
+include = ["src", "tests"]
+
+[tool.ruff]
+line-length = 116
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "PLE", "RUF012", "RUF100"]
