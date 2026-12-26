@@ -12,6 +12,7 @@ import json
 import math
 import os
 import sys
+from typing import Any
 
 try:   # パッケージとして読むとき（テスト）
     from .vrm_apply_motion import use_scene_of
@@ -19,7 +20,7 @@ except ImportError:   # Blender が台本として動かすとき
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from vrm_apply_motion import use_scene_of
 
-DEFAULTS = {"bones": [], "frames": None, "armature": None}
+DEFAULTS: dict[str, Any] = {"bones": [], "frames": None, "armature": None}
 
 
 def parse_args(argv):

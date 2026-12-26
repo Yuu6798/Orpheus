@@ -19,6 +19,7 @@ numpy だけを使う（render.show のフックが Blender の中で `import fx
 効く間は、始まりから radius × 1.8 ÷ speed + fade 秒。radius × 1.3 ÷ speed 秒から、fade 秒で消える。
 """
 import math
+from typing import Any
 
 import numpy as np
 
@@ -30,7 +31,7 @@ except ImportError:   # Blender が台本として動かすとき
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import fx_events
 
-FORM = {   # 形の作りの定数（台本と同じ）
+FORM: dict[str, Any] = {   # 形の作りの定数（台本と同じ）
     "pull": 0.55,                 # 前の向きのずれを、この割合だけ残す（進みたい向きへ引き戻す。輪を描かない）
     "turn": (0.22, 0.30),         # 1 歩ごとの向きの揺れ（ガウスの σ。腕・枝）
     "stride": (0.6, 1.4),         # 1 歩の長さの揺れ

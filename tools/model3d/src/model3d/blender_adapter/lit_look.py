@@ -396,6 +396,75 @@ def swap_slots(objects, meshes, lit_for):
     return slots, moved
 
 
+def _collect_color_sources(bpy, meshes, settings, attributes):
+    sources = {}                                         # 元の材質の名前 → 絵の色の出どころ
+    for name in meshes:
+        for slot in bpy.data.objects[name].material_slots:
+            m = slot.material
+            if m is None:
+                continue
+            if m.name in attributes:                     # 色の属性: その材質を使う、どのメッシュにも要る
+                mesh = bpy.data.objects[name].data
+                if mesh.color_attributes.get(attributes[m.name]) is None:
+                    raise SystemExit(f"{name} に色の属性 {attributes[m.name]!r} がありません（color_attribute の {m.name}。"
+                                     f"あるのは {sorted(a.name for a in mesh.color_attributes)}）")
+                sources[m.name] = ("attribute", attributes[m.name])
+            if m.name in sources:
+                continue
+            found = color_source(list(m.node_tree.nodes), settings["texture"]) if m.node_tree is not None else None
+            if found is None:
+                raise SystemExit(f"{name} の材質 {m.name} に絵の色がありません（名前に {settings['texture']!r} を含む画像ノード、"
+                                 "Principled BSDF の Base Color につないだ画像ノード、Principled BSDF のどれも無い）。"
+                                 "meshes から外すか、texture を変えてください")
+            sources[m.name] = found
+    return sources
+
+
+def _validate_lit_targets(settings, meshes, sources, attributes, unlit, kinds):
+    unknown = sorted(set(settings["soft"]) - set(sources))
+    if unknown:
+        raise SystemExit(f"soft の材質が、塗りを替えるメッシュにありません: {unknown}（あるのは {sorted(sources)}）")
+    for key, names in (("color_attribute", attributes), ("unlit", unlit), ("painted・matcap・skin", kinds)):
+        unknown = sorted(set(names) - set(sources))
+        if unknown:
+            raise SystemExit(f"{key} の材質が、塗りを替えるメッシュにありません: {unknown}（あるのは {sorted(sources)}）")
+    both = sorted(set(unlit) & set(settings["soft"]))
+    if both:
+        raise SystemExit(f"unlit の材質は soft にできません（光を受けないので段が無い）: {both}")
+    stray = sorted(set(settings.get("over") or {}) - set(meshes))
+    if stray:
+        raise SystemExit(f"over のメッシュが、塗りを替えるメッシュにありません: {stray}（あるのは {sorted(meshes)}）")
+    rim = rim_settings(settings)
+    if rim is not None:
+        unknown = sorted(set(rim["materials"]) - set(sources))
+        if unknown:
+            raise SystemExit(f"rim.materials の材質が、塗りを替えるメッシュにありません: {unknown}（あるのは {sorted(sources)}）")
+        both = sorted(set(unlit) & set(rim["materials"]))
+        if both:
+            raise SystemExit(f"unlit の材質には縁の光を足しません（rim.materials から外してください）: {both}")
+    return rim
+
+
+def _material_report_entries(made, sources, unlit, kinds, rim, amounts):
+    materials = []
+    for source, skin in made.items():
+        kind, value = sources[source]
+        entry = {"source": source, "material": skin.name, "soft": bool(skin.get(SOFT_MARK, False)),
+                 "ambient_scale": skin.get(SCALE_MARK), "color": kind,
+                 "texture_node": value.name if kind == "image" else None,
+                 "image": value.image.name if kind == "image" else None}
+        if kind == "attribute":
+            entry["attribute"] = value
+        if unlit:
+            entry["unlit"] = unlit.get(source)
+        if kinds:
+            entry["look"] = kinds.get(source, "unlit" if source in unlit else "lit")
+        if rim is not None:
+            entry["rim"] = amounts[source]
+        materials.append(entry)
+    return materials
+
+
 def main(argv=None):
     import bpy  # Blender の中でだけ使える
 
@@ -419,48 +488,9 @@ def main(argv=None):
         raise SystemExit(f"meshes の {bare} に材質がありません（塗りを替えられません）")
     attributes, unlit = settings.get("color_attribute") or {}, settings.get("unlit") or {}
     kinds, specs = painted_look.kinds(settings), {**(settings.get("painted") or {}), **(settings.get("skin") or {})}
-    sources = {}                                         # 元の材質の名前 → 絵の色の出どころ
-    for name in meshes:
-        for slot in bpy.data.objects[name].material_slots:
-            m = slot.material
-            if m is None:
-                continue
-            if m.name in attributes:                     # 色の属性: その材質を使う、どのメッシュにも要る
-                mesh = bpy.data.objects[name].data
-                if mesh.color_attributes.get(attributes[m.name]) is None:
-                    raise SystemExit(f"{name} に色の属性 {attributes[m.name]!r} がありません（color_attribute の {m.name}。"
-                                     f"あるのは {sorted(a.name for a in mesh.color_attributes)}）")
-                sources[m.name] = ("attribute", attributes[m.name])
-            if m.name in sources:
-                continue
-            found = color_source(list(m.node_tree.nodes), settings["texture"]) if m.node_tree is not None else None
-            if found is None:
-                raise SystemExit(f"{name} の材質 {m.name} に絵の色がありません（名前に {settings['texture']!r} を含む画像ノード、"
-                                 "Principled BSDF の Base Color につないだ画像ノード、Principled BSDF のどれも無い）。"
-                                 "meshes から外すか、texture を変えてください")
-            sources[m.name] = found
-    unknown = sorted(set(settings["soft"]) - set(sources))
-    if unknown:
-        raise SystemExit(f"soft の材質が、塗りを替えるメッシュにありません: {unknown}（あるのは {sorted(sources)}）")
-    for key, names in (("color_attribute", attributes), ("unlit", unlit), ("painted・matcap・skin", kinds)):
-        unknown = sorted(set(names) - set(sources))
-        if unknown:
-            raise SystemExit(f"{key} の材質が、塗りを替えるメッシュにありません: {unknown}（あるのは {sorted(sources)}）")
-    both = sorted(set(unlit) & set(settings["soft"]))
-    if both:
-        raise SystemExit(f"unlit の材質は soft にできません（光を受けないので段が無い）: {both}")
-    stray = sorted(set(settings.get("over") or {}) - set(meshes))
-    if stray:
-        raise SystemExit(f"over のメッシュが、塗りを替えるメッシュにありません: {stray}（あるのは {sorted(meshes)}）")
+    sources = _collect_color_sources(bpy, meshes, settings, attributes)
+    rim = _validate_lit_targets(settings, meshes, sources, attributes, unlit, kinds)
     lights = painted_look.place_lights(bpy, settings.get("shadow_lights") or {})
-    rim = rim_settings(settings)
-    if rim is not None:
-        unknown = sorted(set(rim["materials"]) - set(sources))
-        if unknown:
-            raise SystemExit(f"rim.materials の材質が、塗りを替えるメッシュにありません: {unknown}（あるのは {sorted(sources)}）")
-        both = sorted(set(unlit) & set(rim["materials"]))
-        if both:
-            raise SystemExit(f"unlit の材質には縁の光を足しません（rim.materials から外してください）: {both}")
     rim_group = rim_control(bpy, rim) if rim is not None else None
     made, amounts = {}, {}
 
@@ -482,22 +512,7 @@ def main(argv=None):
     copies = over_look.copies(bpy, settings.get("over") or {}, sources, source_color)
     slots, moved = swap_slots(objects, meshes, lit_for)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.out_blend))
-    materials = []
-    for source, skin in made.items():
-        kind, value = sources[source]
-        entry = {"source": source, "material": skin.name, "soft": bool(skin.get(SOFT_MARK, False)),
-                 "ambient_scale": skin.get(SCALE_MARK), "color": kind,
-                 "texture_node": value.name if kind == "image" else None,
-                 "image": value.image.name if kind == "image" else None}
-        if kind == "attribute":
-            entry["attribute"] = value
-        if unlit:
-            entry["unlit"] = unlit.get(source)
-        if kinds:
-            entry["look"] = kinds.get(source, "unlit" if source in unlit else "lit")
-        if rim is not None:
-            entry["rim"] = amounts[source]
-        materials.append(entry)
+    materials = _material_report_entries(made, sources, unlit, kinds, rim, amounts)
     report = {"schema_version": "model3d-lit-look/0.1", "blender": bpy.app.version_string, "meshes": meshes,
               "materials": materials, "slots": slots, "object_slots": moved, "without_material": bare, "settings": settings}
     if rim is not None:

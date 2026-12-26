@@ -136,14 +136,7 @@ def relative_to_blend(path, blend):
 
 # ---- Blender の中 ----
 
-def main(argv=None):
-    import bpy  # Blender の中でだけ使える
-
-    if argv is None:
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = parse_args(argv)
-    with open(a.settings, encoding="utf-8") as stream:
-        settings = json.load(stream)
+def _load_smooth_scene(bpy, a, settings):
     for path in filter(None, (a.proxy_cache, a.cache)):
         if relative_to_blend(path, a.out_blend) is None:
             raise SystemExit(f"頂点の動きのファイルは、出力の .blend と同じフォルダかその下に置いてください: {path}")
@@ -171,96 +164,66 @@ def main(argv=None):
             raise SystemExit(f"細かい裾のメッシュがありません: {settings.get('detail')}")
         if not a.cache:
             raise SystemExit("細かい裾をならすには --cache が要ります")
-    start, end = cloth.point_cache.frame_start, cloth.point_cache.frame_end
-    bone = armature.pose.bones[settings["bone"]]
-    started = time.time()
-    readers = []
+    return scene, armature, armature.pose.bones[settings["bone"]], proxy, detail, cloth.point_cache.frame_start, cloth.point_cache.frame_end
 
-    def read_frames(target):
-        """全コマの頂点（世界の座標）・骨の行列・物体の世界の行列の逆。変形で頂点の数が変わるなら止める。"""
-        points, bones, inverses = [], [], []
-        for frame in range(start, end + 1):
-            scene.frame_set(frame)
-            depsgraph = bpy.context.evaluated_depsgraph_get()
-            evaluated = target.evaluated_get(depsgraph)
-            mesh = evaluated.to_mesh()
-            problem = topology_problem(target.name, len(target.data.vertices), len(mesh.vertices))
-            if problem:
-                evaluated.to_mesh_clear()
-                raise SystemExit(problem)
-            world = np.array(evaluated.matrix_world)
-            local = np.empty(len(mesh.vertices) * 3)
-            mesh.vertices.foreach_get("co", local)
-            points.append(local.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3])
-            inverses.append(np.array(evaluated.matrix_world.inverted()))
+
+def _read_mesh_frames(bpy, scene, armature, bone, target, start, end):
+    """全コマの頂点（世界の座標）・骨の行列・物体の世界の行列の逆。変形で頂点の数が変わるなら止める。"""
+    points, bones, inverses = [], [], []
+    for frame in range(start, end + 1):
+        scene.frame_set(frame)
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        evaluated = target.evaluated_get(depsgraph)
+        mesh = evaluated.to_mesh()
+        problem = topology_problem(target.name, len(target.data.vertices), len(mesh.vertices))
+        if problem:
             evaluated.to_mesh_clear()
-            bones.append(np.array(armature.matrix_world @ bone.matrix))
-        return np.array(points), np.array(bones), np.array(inverses)
+            raise SystemExit(problem)
+        world = np.array(evaluated.matrix_world)
+        local = np.empty(len(mesh.vertices) * 3)
+        mesh.vertices.foreach_get("co", local)
+        points.append(local.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3])
+        inverses.append(np.array(evaluated.matrix_world.inverted()))
+        evaluated.to_mesh_clear()
+        bones.append(np.array(armature.matrix_world @ bone.matrix))
+    return np.array(points), np.array(bones), np.array(inverses)
 
-    def replace_with_cache(target, world_points, inverses, path):
-        """頂点の動きをファイル（PC2）に書き、target の変形を「このファイルを読む」だけに置き換える。外した変形の名前と、物体
-        そのものが動いたか（コマごとの行列で直したか）を返す。"""
-        object_space, moves = to_object_space(world_points, inverses)
-        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-        with open(path, "wb") as handle:
-            handle.write(pc2_bytes(object_space, start))
-        removed = [modifier.name for modifier in target.modifiers]
-        for modifier in list(target.modifiers):
-            target.modifiers.remove(modifier)
-        reader = target.modifiers.new("baked_motion", "MESH_CACHE")
-        reader.cache_format = "PC2"
-        # 読む間は絶対パス（開いているのは入力の .blend で、//… は入力のフォルダから解かれる）。保存の前に相対パスへ戻す
-        reader.filepath = os.path.abspath(path)
-        readers.append((reader, path))
-        reader.frame_start = start
-        reader.interpolation = "LINEAR"
-        reader.deform_mode = "OVERWRITE"
-        reader.play_mode = "SCENE"
-        reader.time_mode = "FRAME"
-        return removed, moves
 
-    def needed_by(target):
-        """target の変形が使う物（貼り付けの相手・押し戻しの相手など、モディファイアが指す物）。"""
-        found = set()
-        for modifier in target.modifiers:
-            for name in ("target", "object", "auxiliary_target"):
-                value = getattr(modifier, name, None)
-                if isinstance(value, bpy.types.Object):
-                    found.add(value)
-        return found
+def _replace_with_cache(target, world_points, inverses, path, start, readers):
+    """頂点の動きをファイル（PC2）に書き、target の変形を「このファイルを読む」だけに置き換える。外した変形の名前と、物体
+    そのものが動いたか（コマごとの行列で直したか）を返す。"""
+    object_space, moves = to_object_space(world_points, inverses)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "wb") as handle:
+        handle.write(pc2_bytes(object_space, start))
+    removed = [modifier.name for modifier in target.modifiers]
+    for modifier in list(target.modifiers):
+        target.modifiers.remove(modifier)
+    reader = target.modifiers.new("baked_motion", "MESH_CACHE")
+    reader.cache_format = "PC2"
+    # 読む間は絶対パス（開いているのは入力の .blend で、//… は入力のフォルダから解かれる）。保存の前に相対パスへ戻す
+    reader.filepath = os.path.abspath(path)
+    readers.append((reader, path))
+    reader.frame_start = start
+    reader.interpolation = "LINEAR"
+    reader.deform_mode = "OVERWRITE"
+    reader.play_mode = "SCENE"
+    reader.time_mode = "FRAME"
+    return removed, moves
 
-    # 筒: ほかのメッシュを隠して読む（筒と骨だけ評価すれば足りる）→ ならす → ファイルに置き換える
-    hidden = []
-    for obj in bpy.data.objects:
-        if obj.type == "MESH" and obj is not proxy and not obj.hide_viewport:
-            obj.hide_viewport = True
-            hidden.append(obj)
-    points, bones, inverses = read_frames(proxy)
-    proxy_result, proxy_summary = smooth_in_bone_space(points, bones, settings["sigma"], settings["median"])
-    removed, moves = replace_with_cache(proxy, proxy_result, inverses, a.proxy_cache)
-    scale = np.linalg.norm(bones[:, :3, :3], axis=1)      # 骨の世界の行列の軸ごとの大きさ（ずれの数はその逆数の倍になる）
-    report = {"schema_version": "model3d-cloth-smooth/0.1", "blender": bpy.app.version_string, "armature": armature.name,
-              "bone": settings["bone"], "bone_scale": [float(scale.min()), float(scale.max())], "frames": [int(start), int(end)],
-              "median_window": settings["median"],
-              "proxy": {"object": proxy.name, "verts": int(points.shape[1]), "sigma_frames": settings["sigma"],
-                        "cache": os.path.basename(a.proxy_cache), "removed_modifiers": removed, "object_moves": moves,
-                        **proxy_summary}}
 
-    # 細かい裾: ならした筒に付いて行く動きを読む → もう一度ならす → ファイルに置き換える
-    if detail is not None:
-        for obj in {detail} | needed_by(detail):
-            obj.hide_viewport = False
-        points, bones, inverses = read_frames(detail)
-        detail_result, detail_summary = smooth_in_bone_space(points, bones, settings["detail_sigma"], settings["median"])
-        removed, moves = replace_with_cache(detail, detail_result, inverses, a.cache)
-        report["detail"] = {"object": detail.name, "verts": int(points.shape[1]), "sigma_frames": settings["detail_sigma"],
-                            "cache": os.path.basename(a.cache), "removed_modifiers": removed, "object_moves": moves,
-                            **detail_summary}
-    for obj in hidden:
-        obj.hide_viewport = False
-    scene.frame_set(scene.frame_start)
-    out = os.path.abspath(a.out_blend)
-    os.makedirs(os.path.dirname(out), exist_ok=True)
+def _needed_by(bpy, target):
+    """target の変形が使う物（貼り付けの相手・押し戻しの相手など、モディファイアが指す物）。"""
+    found = set()
+    for modifier in target.modifiers:
+        for name in ("target", "object", "auxiliary_target"):
+            value = getattr(modifier, name, None)
+            if isinstance(value, bpy.types.Object):
+                found.add(value)
+    return found
+
+
+def _save_with_relative_caches(bpy, out, readers):
     # Mesh Cache のパスを、出力の .blend からの相対パス（//…）にして保存する。保存は、開いている（入力の）.blend のフォルダから
     # 見た相対パスを、出力のフォルダから見た相対パスに直す（relative_remap）ので、入力のフォルダから見た相対パスを入れておく。
     # 入力の .blend が別のドライブにあると（Windows）入力から見た相対パスを作れないので、絶対パスのまま保存してから、出力を開いた
@@ -276,6 +239,53 @@ def main(argv=None):
         for reader, path in later:
             reader.filepath = relative_to_blend(path, out)
         bpy.ops.wm.save_mainfile(filepath=out, compress=True, relative_remap=False)
+
+
+def main(argv=None):
+    import bpy  # Blender の中でだけ使える
+
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = parse_args(argv)
+    with open(a.settings, encoding="utf-8") as stream:
+        settings = json.load(stream)
+    scene, armature, bone, proxy, detail, start, end = _load_smooth_scene(bpy, a, settings)
+    started = time.time()
+    readers = []
+
+    # 筒: ほかのメッシュを隠して読む（筒と骨だけ評価すれば足りる）→ ならす → ファイルに置き換える
+    hidden = []
+    for obj in bpy.data.objects:
+        if obj.type == "MESH" and obj is not proxy and not obj.hide_viewport:
+            obj.hide_viewport = True
+            hidden.append(obj)
+    points, bones, inverses = _read_mesh_frames(bpy, scene, armature, bone, proxy, start, end)
+    proxy_result, proxy_summary = smooth_in_bone_space(points, bones, settings["sigma"], settings["median"])
+    removed, moves = _replace_with_cache(proxy, proxy_result, inverses, a.proxy_cache, start, readers)
+    scale = np.linalg.norm(bones[:, :3, :3], axis=1)      # 骨の世界の行列の軸ごとの大きさ（ずれの数はその逆数の倍になる）
+    report = {"schema_version": "model3d-cloth-smooth/0.1", "blender": bpy.app.version_string, "armature": armature.name,
+              "bone": settings["bone"], "bone_scale": [float(scale.min()), float(scale.max())], "frames": [int(start), int(end)],
+              "median_window": settings["median"],
+              "proxy": {"object": proxy.name, "verts": int(points.shape[1]), "sigma_frames": settings["sigma"],
+                        "cache": os.path.basename(a.proxy_cache), "removed_modifiers": removed, "object_moves": moves,
+                        **proxy_summary}}
+
+    # 細かい裾: ならした筒に付いて行く動きを読む → もう一度ならす → ファイルに置き換える
+    if detail is not None:
+        for obj in {detail} | _needed_by(bpy, detail):
+            obj.hide_viewport = False
+        points, bones, inverses = _read_mesh_frames(bpy, scene, armature, bone, detail, start, end)
+        detail_result, detail_summary = smooth_in_bone_space(points, bones, settings["detail_sigma"], settings["median"])
+        removed, moves = _replace_with_cache(detail, detail_result, inverses, a.cache, start, readers)
+        report["detail"] = {"object": detail.name, "verts": int(points.shape[1]), "sigma_frames": settings["detail_sigma"],
+                            "cache": os.path.basename(a.cache), "removed_modifiers": removed, "object_moves": moves,
+                            **detail_summary}
+    for obj in hidden:
+        obj.hide_viewport = False
+    scene.frame_set(scene.frame_start)
+    out = os.path.abspath(a.out_blend)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    _save_with_relative_caches(bpy, out, readers)
     report["cache_paths"] = {reader.id_data.name: relative_to_blend(path, out) for reader, path in readers}
     report["seconds"] = round(time.time() - started, 1)
     report["settings"] = settings

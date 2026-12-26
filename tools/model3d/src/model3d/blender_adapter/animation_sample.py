@@ -169,49 +169,8 @@ def pick_armature(bpy, name):
     return found[0]
 
 
-def main(argv=None):
-    import bpy  # Blender の中でだけ使える
-    from mathutils import Vector
-    from mathutils.bvhtree import BVHTree
-
-    if argv is None:
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = parse_args(argv)
-    with open(a.settings, encoding="utf-8") as stream:
-        settings = json.load(stream)
-    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
-    armature = pick_armature(bpy, settings.get("armature"))
-    scene = use_scene_of(bpy, armature)
-    unit = float(scene.unit_settings.scale_length)
-    if abs(unit - 1.0) > UNIT_TOLERANCE:
-        raise SystemExit(f"シーンの scale_length が {unit} です（1 Blender 単位 = 1 m のシーンだけ測れます）")
-    world = armature.matrix_world
-    axes = np.array(world)[:3, :3]
-    if not np.allclose(axes.T @ axes, np.eye(3), atol=1e-5):
-        raise SystemExit("アーマチュアの物体に大きさ（scale）かずれ（shear）があります（長さを m で測れません）")
-    # 体のメッシュの点はアーマチュアの中で比べる（骨の姿勢の行列と同じ座標）。アーマチュアが世界の原点のまま（ちょうど単位の行列）
-    # なら、試作と同じく世界の座標のまま使う
-    to_armature = None if np.array_equal(np.array(world), np.eye(4)) else world.inverted()
-    humanoid = humanoid_map(armature)
-    if not humanoid:
-        raise SystemExit(f"{armature.name} に人型の骨の割り当て（VRM 1.0）がありません（VRM Add-on を有効にして起動してください）")
-    bones = [pose_bone.name for pose_bone in armature.pose.bones]
-    parents = [armature.data.bones[name].parent.name if armature.data.bones[name].parent else None for name in bones]
-    children = {}
-    for name, parent in zip(bones, parents):
-        if parent is not None:
-            children.setdefault(parent, []).append(name)
-    human = set(humanoid.values())
-    head_tree = descendants(children, humanoid["head"]) if "head" in humanoid else set()
-    torso_bones = {humanoid[role] for role in TORSO_ROLES if role in humanoid}
-    foot_bones = {side: {humanoid[f"{side}_{part}"] for part in ("foot", "toes") if f"{side}_{part}" in humanoid}
-                  for side in ("left", "right")}
-    first, last = settings.get("frames") or (scene.frame_start, scene.frame_end)
-    frames = list(range(int(first), int(last) + 1))
-
-    # 描くメッシュ（このアーマチュアで動き、hide_render でないもの）
-    meshes, groups, deform = [], [], {}
-    group_index = {}
+def _collect_armature_meshes(bpy, armature, human, head_tree):
+    meshes, deform = [], {}
     for obj in bpy.data.objects:
         if obj.type != "MESH" or obj.find_armature() is not armature or obj.hide_render:
             continue
@@ -225,13 +184,12 @@ def main(argv=None):
         top = dominant(vertices, names)
         meshes.append({"object": obj, "names": names, "vertices": vertices, "dominant": top,
                        "kind": classify(top, human, head_tree)})
-    spring_bone = armature.data.vrm_addon_extension.spring_bone1
-    spring_chains = [[joint.node.bone_name for joint in spring.joints] for spring in spring_bone.springs]
-    deform_bones = {bone.name for bone in armature.data.bones if bone.use_deform}
-    cloth_hair = ClothHairSampler(meshes, spring_chains, humanoid, dict(zip(bones, parents)), head_tree, deform_bones, settings)
-    arrays = {"rest": np.array([np.array(bone.matrix_local) for bone in (armature.data.bones[name] for name in bones)])}
-    cloth_objects = [m["object"] for m in meshes if m["kind"] == "cloth"]
-    look_at_cloth = bool(settings.get("cloth", True)) and bool(cloth_objects)
+    return meshes, deform
+
+
+def _collect_body_rest_data(meshes, armature, world, to_armature, human, head_tree, torso_bones, foot_bones,
+                            cloth_objects, look_at_cloth, settings, arrays, BVHTree):
+    rest_cloth = None
     if look_at_cloth:                                                    # 初期姿勢の布（世界の座標）
         cv, cf = [], []
         for obj in cloth_objects:
@@ -240,9 +198,11 @@ def main(argv=None):
             cf += [[base + i for i in polygon.vertices] for polygon in obj.data.polygons]
         rest_cloth = BVHTree.FromPolygons(cv, cf)
 
-        def rest_segment(name):
-            bone = armature.data.bones[name]
-            return world @ bone.head_local, world @ bone.tail_local
+    def rest_segment(name):
+        bone = armature.data.bones[name]
+        return world @ bone.head_local, world @ bone.tail_local
+
+    groups, group_index = [], {}
     body_meta, feet, watch, tucked = [], {"left": [], "right": []}, [], 0
     for mesh in meshes:
         if mesh["kind"] != "body":
@@ -282,6 +242,113 @@ def main(argv=None):
             if len(picked):
                 feet[side].append((obj, picked))
         body_meta.append({"name": obj.name, "vertices": len(obj.data.vertices), "faces": len(obj.data.polygons)})
+    return groups, body_meta, feet, watch, tucked
+
+
+def _sample_feet_for_frame(depsgraph, feet, foot_object, foot_world, fi, Vector):
+    for si, side in enumerate(("left", "right")):
+        by_object = by_world = None
+        for obj, picked in feet[side]:
+            evaluated = obj.evaluated_get(depsgraph)
+            if len(evaluated.data.vertices) != len(obj.data.vertices):
+                continue                                             # 頂点を足し引きする変形の物は見ない（試作と同じ）
+            co = np.empty(len(evaluated.data.vertices) * 3)
+            evaluated.data.vertices.foreach_get("co", co)
+            co = co.reshape(-1, 3)[picked]
+            matrix = evaluated.matrix_world
+            k_object, k_world = lowest_indices(co, np.array(matrix))
+            point = matrix @ Vector(co[k_object])                    # 試作と同じ計算（mathutils）
+            if by_object is None or point.z < by_object.z:
+                by_object = point
+            point = matrix @ Vector(co[k_world])
+            if by_world is None or point.z < by_world.z:
+                by_world = point
+        if by_object is not None:
+            foot_object[fi, si] = tuple(by_object)
+            foot_world[fi, si] = tuple(by_world)
+
+
+def _sample_cloth_for_frame(depsgraph, fi, frame, cloth_objects, watch, pose_segment, bone_index, cloth_index,
+                            settings, cloth_rows, cloth_unwatched, Vector, BVHTree):
+    cv, cf, face_object = [], [], []
+    for obj in cloth_objects:
+        evaluated = obj.evaluated_get(depsgraph)
+        base = len(cv)
+        matrix = evaluated.matrix_world
+        cloth_mesh = evaluated.data                               # 面も変形のあとのメッシュから（頂点を足し引きする変形でも合う）
+        cv += [matrix @ vertex.co for vertex in cloth_mesh.vertices]
+        cf += [[base + i for i in polygon.vertices] for polygon in cloth_mesh.polygons]
+        face_object += [obj.name] * len(cloth_mesh.polygons)
+    tree = BVHTree.FromPolygons(cv, cf)
+    found = {}
+    for obj, picked, names in watch:
+        evaluated = obj.evaluated_get(depsgraph)
+        if len(evaluated.data.vertices) != len(obj.data.vertices):   # 頂点を足し引きする変形のコマは、番号が合わないので見ない
+            cloth_unwatched.setdefault(obj.name, []).append(frame)
+            continue
+        co = np.empty(len(evaluated.data.vertices) * 3)
+        evaluated.data.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3)[picked]
+        matrix = evaluated.matrix_world
+        through_cloth([matrix @ Vector((x, y, z)) for x, y, z in co], names, pose_segment, tree, face_object,
+                      settings["cloth_depth_min_m"], lambda: Vector((0.0, 0.0, 0.0)), found)
+    for (name, cloth), (number, depth, position_sum, outward_sum) in found.items():
+        normal = tuple(outward_sum.normalized()) if outward_sum.length > 1e-6 else (np.nan,) * 3
+        cloth_rows.append((fi, bone_index[name], cloth_index[cloth], number, depth, *tuple(position_sum / number), *normal))
+
+
+def main(argv=None):
+    import bpy  # Blender の中でだけ使える
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = parse_args(argv)
+    with open(a.settings, encoding="utf-8") as stream:
+        settings = json.load(stream)
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
+    armature = pick_armature(bpy, settings.get("armature"))
+    scene = use_scene_of(bpy, armature)
+    unit = float(scene.unit_settings.scale_length)
+    if abs(unit - 1.0) > UNIT_TOLERANCE:
+        raise SystemExit(f"シーンの scale_length が {unit} です（1 Blender 単位 = 1 m のシーンだけ測れます）")
+    world = armature.matrix_world
+    axes = np.array(world)[:3, :3]
+    if not np.allclose(axes.T @ axes, np.eye(3), atol=1e-5):
+        raise SystemExit("アーマチュアの物体に大きさ（scale）かずれ（shear）があります（長さを m で測れません）")
+    # 体のメッシュの点はアーマチュアの中で比べる（骨の姿勢の行列と同じ座標）。アーマチュアが世界の原点のまま（ちょうど単位の行列）
+    # なら、試作と同じく世界の座標のまま使う
+    to_armature = None if np.array_equal(np.array(world), np.eye(4)) else world.inverted()
+    humanoid = humanoid_map(armature)
+    if not humanoid:
+        raise SystemExit(f"{armature.name} に人型の骨の割り当て（VRM 1.0）がありません（VRM Add-on を有効にして起動してください）")
+    bones = [pose_bone.name for pose_bone in armature.pose.bones]
+    parents = [armature.data.bones[name].parent.name if armature.data.bones[name].parent else None for name in bones]
+    children = {}
+    for name, parent in zip(bones, parents, strict=True):
+        if parent is not None:
+            children.setdefault(parent, []).append(name)
+    human = set(humanoid.values())
+    head_tree = descendants(children, humanoid["head"]) if "head" in humanoid else set()
+    torso_bones = {humanoid[role] for role in TORSO_ROLES if role in humanoid}
+    foot_bones = {side: {humanoid[f"{side}_{part}"] for part in ("foot", "toes") if f"{side}_{part}" in humanoid}
+                  for side in ("left", "right")}
+    first, last = settings.get("frames") or (scene.frame_start, scene.frame_end)
+    frames = list(range(int(first), int(last) + 1))
+
+    meshes, deform = _collect_armature_meshes(bpy, armature, human, head_tree)
+    spring_bone = armature.data.vrm_addon_extension.spring_bone1
+    spring_chains = [[joint.node.bone_name for joint in spring.joints] for spring in spring_bone.springs]
+    deform_bones = {bone.name for bone in armature.data.bones if bone.use_deform}
+    cloth_hair = ClothHairSampler(meshes, spring_chains, humanoid, dict(zip(bones, parents, strict=True)), head_tree, deform_bones, settings)
+    arrays = {"rest": np.array([np.array(bone.matrix_local) for bone in (armature.data.bones[name] for name in bones)])}
+    cloth_objects = [m["object"] for m in meshes if m["kind"] == "cloth"]
+    look_at_cloth = bool(settings.get("cloth", True)) and bool(cloth_objects)
+    groups, body_meta, feet, watch, tucked = _collect_body_rest_data(
+        meshes, armature, world, to_armature, human, head_tree, torso_bones, foot_bones,
+        cloth_objects, look_at_cloth, settings, arrays, BVHTree,
+    )
 
     count = len(bones)
     pose = np.zeros((len(frames), count, 4, 4), dtype=np.float32)
@@ -299,6 +366,7 @@ def main(argv=None):
     def pose_segment(name):
         bone = armature.pose.bones[name]
         return world @ bone.head, world @ bone.tail
+
     for fi, frame in enumerate(frames):
         scene.frame_set(frame)
         depsgraph = bpy.context.evaluated_depsgraph_get()
@@ -313,52 +381,10 @@ def main(argv=None):
             q = matrix.to_quaternion()                                   # 部位そのものの向き（アーマチュアから見て）
             quat[fi, bi] = (q.w, q.x, q.y, q.z)
             heads[fi, bi] = tuple(world @ matrix.translation)
-        for si, side in enumerate(("left", "right")):
-            by_object = by_world = None
-            for obj, picked in feet[side]:
-                evaluated = obj.evaluated_get(depsgraph)
-                if len(evaluated.data.vertices) != len(obj.data.vertices):
-                    continue                                             # 頂点を足し引きする変形の物は見ない（試作と同じ）
-                co = np.empty(len(evaluated.data.vertices) * 3)
-                evaluated.data.vertices.foreach_get("co", co)
-                co = co.reshape(-1, 3)[picked]
-                matrix = evaluated.matrix_world
-                k_object, k_world = lowest_indices(co, np.array(matrix))
-                point = matrix @ Vector(co[k_object])                    # 試作と同じ計算（mathutils）
-                if by_object is None or point.z < by_object.z:
-                    by_object = point
-                point = matrix @ Vector(co[k_world])
-                if by_world is None or point.z < by_world.z:
-                    by_world = point
-            if by_object is not None:
-                foot_object[fi, si] = tuple(by_object)
-                foot_world[fi, si] = tuple(by_world)
+        _sample_feet_for_frame(depsgraph, feet, foot_object, foot_world, fi, Vector)
         if watch:                                                        # 体 → 布（試作と同じ手順と計算）
-            cv, cf, face_object = [], [], []
-            for obj in cloth_objects:
-                evaluated = obj.evaluated_get(depsgraph)
-                base = len(cv)
-                matrix = evaluated.matrix_world
-                cloth_mesh = evaluated.data                               # 面も変形のあとのメッシュから（頂点を足し引きする変形でも合う）
-                cv += [matrix @ vertex.co for vertex in cloth_mesh.vertices]
-                cf += [[base + i for i in polygon.vertices] for polygon in cloth_mesh.polygons]
-                face_object += [obj.name] * len(cloth_mesh.polygons)
-            tree = BVHTree.FromPolygons(cv, cf)
-            found = {}
-            for obj, picked, names in watch:
-                evaluated = obj.evaluated_get(depsgraph)
-                if len(evaluated.data.vertices) != len(obj.data.vertices):   # 頂点を足し引きする変形のコマは、番号が合わないので見ない
-                    cloth_unwatched.setdefault(obj.name, []).append(frame)
-                    continue
-                co = np.empty(len(evaluated.data.vertices) * 3)
-                evaluated.data.vertices.foreach_get("co", co)
-                co = co.reshape(-1, 3)[picked]
-                matrix = evaluated.matrix_world
-                through_cloth([matrix @ Vector((x, y, z)) for x, y, z in co], names, pose_segment, tree, face_object,
-                              settings["cloth_depth_min_m"], lambda: Vector((0.0, 0.0, 0.0)), found)
-            for (name, cloth), (number, depth, position_sum, outward_sum) in found.items():
-                normal = tuple(outward_sum.normalized()) if outward_sum.length > 1e-6 else (np.nan,) * 3
-                cloth_rows.append((fi, bone_index[name], cloth_index[cloth], number, depth, *tuple(position_sum / number), *normal))
+            _sample_cloth_for_frame(depsgraph, fi, frame, cloth_objects, watch, pose_segment, bone_index, cloth_index,
+                                    settings, cloth_rows, cloth_unwatched, Vector, BVHTree)
     arrays.update(pose=pose, quat=quat, heads=heads, foot_object=foot_object, foot_world=foot_world, world=worlds)
     rows = np.array(cloth_rows, dtype=np.float64).reshape(-1, 11)
     arrays.update(cloth_frame=rows[:, 0].astype(np.int32), cloth_bone=rows[:, 1].astype(np.int32),

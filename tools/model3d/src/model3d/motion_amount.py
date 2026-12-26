@@ -16,13 +16,14 @@
   「止まっている拍」とし、続いた拍の数が holds.min_beats 以上の所を止めとして数える（区間の頭の拍が区間に入るもの）。
 """
 import math
+from typing import Any
 
 import numpy as np
 
 from .io import ToolError
 from .stage_plan import Clock
 
-DEFAULTS = {"dance": {"frame0": 1.0, "fps": 30.0},
+DEFAULTS: dict[str, Any] = {"dance": {"frame0": 1.0, "fps": 30.0},
             "speeds": {"hips": ["hips"], "hands": ["hand_l", "hand_r"], "feet": ["foot_l", "foot_r"]},
             "rise": "head_top", "facing": ["shoulder_l", "shoulder_r"],
             "holds": {"points": None, "speed": 0.35, "min_beats": 2}}

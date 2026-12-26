@@ -2,6 +2,8 @@
 作る（plan.stage）。動きと違う fps で描くコマの並び（小数のコマ）も作る（plan.retime）。踊り手を中心にした極座標のカメラの
 キーから、render.passes が描くコマごとのカメラを作る（plan.orbit）。拍ごとの姿勢を数方向から見る下見のカメラも作る（plan.scout）。
 決めた踊りのコマを 1 つずつ見る見本のカメラと光の値も作る（plan.stills）。どれも計算だけ（Blender は使わない）。"""
+from typing import Any
+
 from ..io import ToolError, atomic_json
 from . import StepResult, execution, number, plan_parameters, register, require
 from .parameter_schema import parameters
@@ -186,7 +188,7 @@ def _scout_settings(parameters):
     unknown = set(parameters) - SCOUT_PARAMETERS
     if unknown:
         raise ToolError(f"plan.scout の知らないパラメーター: {sorted(unknown)}（使えるのは {sorted(SCOUT_PARAMETERS)}）")
-    s = {key: value for key, value in DEFAULTS.items() if key not in ("dance", "camera")}
+    s: dict[str, Any] = {key: value for key, value in DEFAULTS.items() if key not in ("dance", "camera")}
     if ("beats" in parameters) == ("times" in parameters):
         raise ToolError("plan.scout には beats（[最初の拍, 最後の拍]。grid が要る）か times（秒の並び）のどちらか 1 つが要ります")
     if "beats" in parameters:
@@ -349,7 +351,7 @@ def _stills_settings(parameters):
     if not isinstance(shots, list) or not shots:
         raise ToolError("plan.stills には shots（見本の並び。1 つ以上）が要ります")
     names, frames = set(), set()
-    s = {"shots": [_stills_shot(shot, f"shots[{n}]", names, frames) for n, shot in enumerate(shots)],
+    s: dict[str, Any] = {"shots": [_stills_shot(shot, f"shots[{n}]", names, frames) for n, shot in enumerate(shots)],
          "lights": _light_values(parameters.get("lights", {}), "lights"), "base": DEFAULTS["base"], "fps": DEFAULTS["fps"],
          "camera": dict(DEFAULTS["camera"]), "clip_m": None}
     if "base" in parameters:

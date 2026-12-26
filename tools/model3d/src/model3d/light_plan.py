@@ -28,6 +28,7 @@ import ast
 import math
 import operator
 import random
+from typing import Any
 
 from .io import ToolError
 from .stage_plan import EPS, Clock, find, inside, spans
@@ -40,8 +41,8 @@ EASE = ("smooth", "linear", "in", "out")
 RESERVED = {"flash": 0.0, "flash_color": [1.0, 1.0, 1.0], "fade": 1.0}
 FLASH = {"decay": 0.10, "length": 0.6}                  # 閃光の既定（3 作目の VRM のダンスの値）。色を省くと values の flash_color の既定
 HIT_TAU = 0.13
-ARITH = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
-COMPARE = {ast.Lt: operator.lt, ast.LtE: operator.le, ast.Gt: operator.gt, ast.GtE: operator.ge}
+ARITH: dict[type[ast.operator], Any] = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
+COMPARE: dict[type[ast.cmpop], Any] = {ast.Lt: operator.lt, ast.LtE: operator.le, ast.Gt: operator.gt, ast.GtE: operator.ge}
 
 
 def ease(u, kind="smooth"):
@@ -67,7 +68,7 @@ def rand(T, seed):
 
 def mix(a, b, u):
     if isinstance(a, tuple) and isinstance(b, tuple):
-        return tuple(x + (y - x) * u for x, y in zip(a, b))
+        return tuple(x + (y - x) * u for x, y in zip(a, b, strict=True))
     if isinstance(a, tuple) or isinstance(b, tuple):
         raise ValueError("mix の a と b は、数どうしか 3 つの並びどうしにしてください")
     return a + (b - a) * u
@@ -90,55 +91,64 @@ class Expression:
                         f"（使えるのは t・low・mid・high・hit・colors と let の名前、関数 {', '.join(sorted(FUNCTIONS))}、"
                         "+ - * /、if の条件の中の比べる式）")
 
+    def _check_call(self, node, names):
+        if not isinstance(node.func, ast.Name) or node.func.id not in FUNCTIONS or node.keywords:
+            self._fail("呼び出し")
+        low, high = FUNCTIONS[node.func.id]
+        if len(node.args) < low or (high is not None and len(node.args) > high) or any(isinstance(a, ast.Starred) for a in node.args):
+            self._fail(f"{node.func.id} の引数の数")
+        if node.func.id == "rand":
+            seed = node.args[0]
+            if not (isinstance(seed, ast.Constant) and isinstance(seed.value, int) and not isinstance(seed.value, bool)
+                    and 0 <= seed.value < RAND_STRIDE):
+                self._fail(f"rand の種（0〜{RAND_STRIDE - 1} の整数の定数）")
+            return
+        for k, arg in enumerate(node.args):
+            if node.func.id == "ease" and k == 1:
+                if not (isinstance(arg, ast.Constant) and arg.value in EASE):
+                    self._fail(f"ease のつなぎ方（{', '.join(EASE)}）")
+            else:
+                self._check(arg, names)
+
     def _check(self, node, names, test=False):
         if isinstance(node, ast.Compare) and not test:
             self._fail("比べる式（if の条件の中だけで使えます）")
         if isinstance(node, ast.Constant):
             if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
                 self._fail(f"定数 {node.value!r} ")
-        elif isinstance(node, ast.Name):
+            return
+        if isinstance(node, ast.Name):
             if node.id not in names:
                 self._fail(f"名前 {node.id!r} ")
-        elif isinstance(node, ast.UnaryOp):
+            return
+        if isinstance(node, ast.UnaryOp):
             if not isinstance(node.op, (ast.USub, ast.UAdd)):
                 self._fail("演算")
             self._check(node.operand, names)
-        elif isinstance(node, ast.BinOp):
+            return
+        if isinstance(node, ast.BinOp):
             if type(node.op) not in ARITH:
                 self._fail("演算")
             self._check(node.left, names)
             self._check(node.right, names)
-        elif isinstance(node, ast.Compare):
+            return
+        if isinstance(node, ast.Compare):
             if not all(type(op) in COMPARE for op in node.ops):
                 self._fail("比べ方")
             for part in [node.left, *node.comparators]:
                 self._check(part, names)
-        elif isinstance(node, ast.IfExp):
+            return
+        if isinstance(node, ast.IfExp):
             if not isinstance(node.test, ast.Compare):
                 self._fail("if の条件（比べる式だけ）")
             self._check(node.test, names, test=True)
             self._check(node.body, names)
             self._check(node.orelse, names)
-        elif isinstance(node, ast.Call):
-            if not isinstance(node.func, ast.Name) or node.func.id not in FUNCTIONS or node.keywords:
-                self._fail("呼び出し")
-            low, high = FUNCTIONS[node.func.id]
-            if len(node.args) < low or (high is not None and len(node.args) > high) or any(isinstance(a, ast.Starred) for a in node.args):
-                self._fail(f"{node.func.id} の引数の数")
-            if node.func.id == "rand":
-                seed = node.args[0]
-                if not (isinstance(seed, ast.Constant) and isinstance(seed.value, int) and not isinstance(seed.value, bool)
-                        and 0 <= seed.value < RAND_STRIDE):
-                    self._fail(f"rand の種（0〜{RAND_STRIDE - 1} の整数の定数）")
-                return
-            for k, arg in enumerate(node.args):
-                if node.func.id == "ease" and k == 1:
-                    if not (isinstance(arg, ast.Constant) and arg.value in EASE):
-                        self._fail(f"ease のつなぎ方（{', '.join(EASE)}）")
-                else:
-                    self._check(arg, names)
-        else:
-            self._fail(f"書き方（{type(node).__name__}）")
+            return
+        if isinstance(node, ast.Call):
+            self._check_call(node, names)
+            return
+        self._fail(f"書き方（{type(node).__name__}）")
 
     def __call__(self, env):
         return self._eval(self.body, env)
@@ -157,7 +167,7 @@ class Expression:
             return arith(type(node.op), self._eval(node.left, env), self._eval(node.right, env))
         if isinstance(node, ast.Compare):
             left = self._eval(node.left, env)
-            for op, part in zip(node.ops, node.comparators):
+            for op, part in zip(node.ops, node.comparators, strict=True):
                 right = self._eval(part, env)
                 if isinstance(left, tuple) or isinstance(right, tuple):
                     raise ValueError("比べるのは数どうしだけです")
@@ -196,7 +206,7 @@ def arith(op, a, b):
     """数と 3 つの並びの + − × ÷（並びは要素ごと。並びと数は × と ÷ だけ）。"""
     f = ARITH[op]
     if isinstance(a, tuple) and isinstance(b, tuple):
-        return tuple(f(x, y) for x, y in zip(a, b))
+        return tuple(f(x, y) for x, y in zip(a, b, strict=True))
     if isinstance(a, tuple):
         if op not in (ast.Mult, ast.Div):
             raise ValueError("3 つの並びと数は、掛けるか割るだけです")
@@ -213,6 +223,7 @@ class Value:
 
     def __init__(self, raw, where, names):
         self.where = where
+        self.parts: Any
         if isinstance(raw, bool):
             raise ToolError(f"{where} は数・3 つの並び・式にしてください: {raw!r}")
         if isinstance(raw, (int, float)):
@@ -250,9 +261,10 @@ class Plan:
 
     def __init__(self, plan, keys=None):
         self.keys = keys
-        for band in ("low", "mid", "high") if keys is not None else ():   # 数がそろわないと、後のコマの帯が黙って止まるか読めない
-            if len(keys[band]) != keys["frames"]:                          # （plan.stage と同じ確かめ）
-                raise ToolError(f"光のキーの {band} の数（{len(keys[band])}）が frames（{keys['frames']}）と違います")
+        if keys is not None:
+            for band in ("low", "mid", "high"):                            # 数がそろわないと、後のコマの帯が黙って止まるか読めない
+                if len(keys[band]) != keys["frames"]:                      # （plan.stage と同じ確かめ）
+                    raise ToolError(f"光のキーの {band} の数（{len(keys[band])}）が frames（{keys['frames']}）と違います")
         grid = (keys or {}).get("grid") or plan.get("grid")
         if grid is None:
             raise ToolError("光の段取り表の拍の格子（grid）が要ります（光のキー keys を渡すか、段取り表に grid を書く）")
@@ -403,7 +415,7 @@ def build(plan, keys=None):
     track = {"schema_version": "model3d-light-track/0.1", "fps": p.fps, "grid": p.grid, "frames": frames}
     segments = []
     for n, (start, end) in enumerate(p.spans):
-        Ts = [T for T, k in zip(range(1, p.frames + 1), hits) if k == n]
+        Ts = [T for T, k in zip(range(1, p.frames + 1), hits, strict=True) if k == n]
         segments.append({"index": n, "from": start, "until": None if math.isinf(end) else end,
                          "T": [Ts[0], Ts[-1]] if Ts else None, "frames": len(Ts)})
     report = {"schema_version": "model3d-light-plan-report/0.1", "fps": p.fps, "frames": p.frames, "segments": segments,

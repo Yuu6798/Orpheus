@@ -301,13 +301,7 @@ def body_matrices(armature, names):
     return [[list(row) for row in armature.matrix_world @ armature.pose.bones[name].matrix] for name in names]
 
 
-def main(argv=None):
-    import bpy  # Blender の中でだけ使える
-    from mathutils import Vector
-
-    if argv is None:
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = parse_args(argv)
+def _validate_and_open(bpy, a):
     if a.settle < 0 or a.rate <= 0:
         raise SystemExit(f"--settle は 0 以上、--rate は正の数にしてください: {a.settle}, {a.rate}")
     cut_settle = a.settle if a.cut_settle is None else a.cut_settle
@@ -351,39 +345,11 @@ def main(argv=None):
     action = armature.animation_data.action if armature.animation_data else None
     if action is None:
         raise SystemExit(f"{armature.name} に動き（アクション）がありません")
-    spring = armature.data.vrm_addon_extension.spring_bone1
+    return cut_settle, cuts, carried_frames, overrides, handler, armature, scene, carry_bone, action, armature.data.vrm_addon_extension.spring_bone1
 
-    # 揺れものの設定の上書き（この .blend の中だけ。元の VRM は変えない）
+
+def _collect_joints_and_clean(bpy, armature, action, spring, handler, a):
     names = [item.vrm_name for item in spring.springs]
-    overridden = spring_overrides.apply_overrides(bpy, armature, spring, overrides)
-    colliders_at_start, groups_at_start = len(spring.colliders), len(spring.collider_groups)
-    releases = spring_overrides.apply_releases(bpy, scene, armature, spring, overrides.get("_release_walls", []), overridden)
-
-    def raised_angle(release):
-        """見張る骨が、基準の骨から見て静止の姿勢の向きから何度離れているか。全部の骨のうちいちばん小さい角度（＝全部がそれ以上）。"""
-        inverse = armature.pose.bones[release["reference"]].matrix.to_3x3().inverted()
-        angles = []
-        for name, rest_direction in release["watched"]:
-            bone = armature.pose.bones[name]
-            direction = (inverse @ (bone.tail - bone.head)).normalized()
-            angles.append(math.degrees(math.acos(max(-1.0, min(1.0, direction.dot(rest_direction))))))
-        return min(angles)
-
-    def update_releases(dt, frame):
-        """今の姿勢（かコマ）で壁をゆるめるかを決め、球の半径を少しずつ動かす。dt が None なら、その姿勢の値へ一度に合わせる。"""
-        for release in releases:
-            spec, settings = release["spec"], release["settings"]
-            if "frames" in spec:                           # コマの区間で決める
-                release["on"] = spec["frames"][0] <= frame <= spec["frames"][1]
-            else:                                          # 姿勢で決める
-                release["on"] = release_switch(release["on"], raised_angle(release), spec["on_deg"], spec["off_deg"])
-            release["amount"] = release_amount(release["amount"], 1.0 if release["on"] else 0.0, dt, settings["ease_in_s"],
-                                               settings["ease_out_s"])
-            spring_overrides.set_release(spring, release, smoothstep(release["amount"]))
-            if release["amount"] > 0.0 and (not release["frames"] or release["frames"][-1] != frame):
-                release["frames"].append(frame)
-            release["largest"] = max(release["largest"], release["amount"])
-
     joint_names, still_names = [], []
     skip_keys = keys_of(a.no_spring)
     for item in spring.springs:
@@ -422,6 +388,165 @@ def main(argv=None):
             if getattr(function, "__module__", "") == handler.__name__:
                 handlers.remove(function)
                 removed_handlers.append((handlers, function))
+    return names, joint_names, still_names, joints, carry_skip, removed_curves, removed_handlers
+
+
+def _restore_resume_state(bpy, scene, state, a, first, last, joints, still_names, releases, state_joints, body_motion, update_releases):
+    try:
+        begin = state.load(a.resume, first, a.resume_from, body_motion)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    if begin > last:
+        raise SystemExit(f"続きのコマ {begin} が、シーンの終わり {last} の後です")
+    for frame, turns in zip(state.frames, state.turns, strict=True):       # 前のコマは、残した回転のままキーにする
+        for bone, turn in zip(joints, turns, strict=True):
+            bone.rotation_quaternion = turn
+            if bone.name not in still_names:
+                bone.keyframe_insert("rotation_quaternion", frame=frame)
+    scene.frame_set(begin)
+    for bone, turn in zip(joints, state.turns[-1], strict=True):
+        bone.rotation_quaternion = turn
+    for release, (on, amount) in zip(releases, state.loose[-1], strict=True):
+        release["on"], release["amount"] = bool(on), amount
+    if releases:
+        update_releases(0.0, begin)
+    for joint, (before, now), known in zip(state_joints, state.places[-1], state.known[-1], strict=True):
+        joint.animation_state.initialized_as_tail = known
+        joint.animation_state.previous_world_translation = before
+        joint.animation_state.current_world_translation = now
+    bpy.context.view_layer.update()
+    return begin
+
+
+def _cleanup_releases(bpy, armature, spring, releases, colliders_at_start, groups_at_start):
+    release_report = []
+    for release in releases:                              # 保存する .blend では、球を元の大きさに戻しておく
+        for index, base in release["walls"]:
+            spring.colliders[index].shape.sphere.radius = base
+        release_report.append({"springs": release["spec"]["springs"], "walls": len(release["walls"]), "guards": len(release["guards"]),
+                               "frames_released": len(release["frames"]), "spans": released_spans(release["frames"]),
+                               "largest_amount": round(release["largest"], 3)})
+    # 見張りの当たりは焼く間だけのもの。保存する前に外す（当たりの形と組の数を元に戻す）
+    for release in releases:
+        if not release["guard_group"]:
+            continue
+        group_index = next(index for index, group in enumerate(spring.collider_groups) if group.uuid == release["guard_group"])
+        group_uuid = release["guard_group"]
+        for spring_index, item in enumerate(spring.springs):
+            for index in reversed(range(len(item.collider_groups))):
+                if item.collider_groups[index].collider_group_uuid == group_uuid:
+                    bpy.ops.vrm.remove_spring_bone1_spring_collider_group(armature_object_name=armature.name, spring_index=spring_index,
+                                                                          collider_group_index=index)
+        bpy.ops.vrm.remove_spring_bone1_collider_group(armature_object_name=armature.name, collider_group_index=group_index)
+    for index in reversed(range(colliders_at_start, len(spring.colliders))):
+        bpy.ops.vrm.remove_spring_bone1_collider(armature_object_name=armature.name, collider_index=index)
+    if (len(spring.colliders), len(spring.collider_groups)) != (colliders_at_start, groups_at_start):
+        raise SystemExit(f"見張りの当たりを外したあとの当たりの数が元と違います: 当たり {len(spring.colliders)}（元 {colliders_at_start}）・"
+                         f"組 {len(spring.collider_groups)}（元 {groups_at_start}）")
+    return release_report
+
+
+def _bake_frames(bpy, scene, armature, spring, handler, a, first, last, fps, step, cuts, cut_settle,
+                 carried_frames, carry_bone, carry_skip, joints, still_names, releases, update_releases, state, begin, remember, Vector):
+    def settle_again(frame):
+        """切り替えのコマで、揺れものを初期の向きと状態に戻し、そのコマの姿勢で落ち着かせ直す。"""
+        scene.frame_set(frame)
+        for bone in joints:                               # 前のコマまでに打ったキーの向きを捨てる
+            bone.rotation_quaternion = IDENTITY
+        bpy.context.view_layer.update()
+        if releases:                                      # そのコマの姿勢で、壁の大きさを一度に合わせる
+            update_releases(None, frame)
+        bpy.ops.vrm.reset_spring_bone1_animation_state(armature_object_name=armature.name)
+        for _ in range(int(round(cut_settle / step))):
+            handler.update_pose_bone_rotations(bpy.context, step)
+
+    carry_set, carried = set(carried_frames), []
+
+    def carrier_matrix():
+        return (armature.matrix_world @ armature.pose.bones[carry_bone].matrix).copy()
+
+    def carry(move):
+        for item in spring.springs:
+            if any(key in item.vrm_name for key in carry_skip):
+                continue
+            for joint in item.joints:
+                anim_state = joint.animation_state
+                if anim_state.initialized_as_tail:
+                    anim_state.previous_world_translation = list(move @ Vector(anim_state.previous_world_translation))
+                    anim_state.current_world_translation = list(move @ Vector(anim_state.current_world_translation))
+
+    carrier_before = carrier_matrix() if carry_set else None
+    steps_done, base_frame, total_steps = (state.steps[-1], state.base[-1], 0) if begin is not None else (0, first, 0)
+    for frame in range(first if begin is None else begin + 1, last + 1):
+        if frame in cuts:                                 # 新しい本が始まるコマ: 落ち着かせ直し、刻みはここから数え直す
+            settle_again(frame)
+            steps_done, base_frame = 0, frame
+            if carry_set:
+                carrier_before = carrier_matrix()
+        else:
+            scene.frame_set(frame)
+            if carry_set:                                 # 運ぶ区間: 運ぶ骨の前のコマからの動きで、節の位置を写してから進める
+                carrier_now = carrier_matrix()
+                if frame in carry_set:
+                    carry(carrier_now @ carrier_before.inverted())
+                    carried.append(frame)
+                carrier_before = carrier_now
+            goal = target_steps(frame, base_frame, fps, step)
+            while steps_done < goal:
+                if releases:                              # 刻みごとに、姿勢を見て壁の大きさを少しずつ動かす
+                    update_releases(step, frame)
+                handler.update_pose_bone_rotations(bpy.context, step)
+                steps_done += 1
+                total_steps += 1
+        for bone in joints:
+            if bone.name not in still_names:
+                bone.keyframe_insert("rotation_quaternion", frame=frame)
+        if a.state:
+            remember(frame, steps_done, base_frame)
+    return total_steps, carried
+
+
+def main(argv=None):
+    import bpy  # Blender の中でだけ使える
+    from mathutils import Vector
+
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = parse_args(argv)
+    cut_settle, cuts, carried_frames, overrides, handler, armature, scene, carry_bone, action, spring = _validate_and_open(bpy, a)
+
+    # 揺れものの設定の上書き（この .blend の中だけ。元の VRM は変えない）
+    overridden = spring_overrides.apply_overrides(bpy, armature, spring, overrides)
+    colliders_at_start, groups_at_start = len(spring.colliders), len(spring.collider_groups)
+    releases = spring_overrides.apply_releases(bpy, scene, armature, spring, overrides.get("_release_walls", []), overridden)
+
+    def raised_angle(release):
+        """見張る骨が、基準の骨から見て静止の姿勢の向きから何度離れているか。全部の骨のうちいちばん小さい角度（＝全部がそれ以上）。"""
+        inverse = armature.pose.bones[release["reference"]].matrix.to_3x3().inverted()
+        angles = []
+        for name, rest_direction in release["watched"]:
+            bone = armature.pose.bones[name]
+            direction = (inverse @ (bone.tail - bone.head)).normalized()
+            angles.append(math.degrees(math.acos(max(-1.0, min(1.0, direction.dot(rest_direction))))))
+        return min(angles)
+
+    def update_releases(dt, frame):
+        """今の姿勢（かコマ）で壁をゆるめるかを決め、球の半径を少しずつ動かす。dt が None なら、その姿勢の値へ一度に合わせる。"""
+        for release in releases:
+            spec, settings = release["spec"], release["settings"]
+            if "frames" in spec:                           # コマの区間で決める
+                release["on"] = spec["frames"][0] <= frame <= spec["frames"][1]
+            else:                                          # 姿勢で決める
+                release["on"] = release_switch(release["on"], raised_angle(release), spec["on_deg"], spec["off_deg"])
+            release["amount"] = release_amount(release["amount"], 1.0 if release["on"] else 0.0, dt, settings["ease_in_s"],
+                                               settings["ease_out_s"])
+            spring_overrides.set_release(spring, release, smoothstep(release["amount"]))
+            if release["amount"] > 0.0 and (not release["frames"] or release["frames"][-1] != frame):
+                release["frames"].append(frame)
+            release["largest"] = max(release["largest"], release["amount"])
+
+    names, joint_names, still_names, joints, carry_skip, removed_curves, removed_handlers = _collect_joints_and_clean(
+        bpy, armature, action, spring, handler, a)
 
     first, last = scene.frame_start, scene.frame_end
     fps = scene.render.fps / scene.render.fps_base
@@ -452,124 +577,20 @@ def main(argv=None):
                   [[list(s.previous_world_translation), list(s.current_world_translation)] for s in states],
                   [s.initialized_as_tail for s in states], [[float(r["on"]), r["amount"]] for r in releases], body_matrices(armature, body))
 
-    begin = None
-    if a.resume:                                          # 前の計算の、コマ begin が終わった所の状態に合わせる
-        try:
-            begin = state.load(a.resume, first, a.resume_from, body_motion)
-        except ValueError as error:
-            raise SystemExit(str(error)) from error
-        if begin > last:
-            raise SystemExit(f"続きのコマ {begin} が、シーンの終わり {last} の後です")
-        for frame, turns in zip(state.frames, state.turns, strict=True):       # 前のコマは、残した回転のままキーにする
-            for bone, turn in zip(joints, turns, strict=True):
-                bone.rotation_quaternion = turn
-                if bone.name not in still_names:
-                    bone.keyframe_insert("rotation_quaternion", frame=frame)
-        scene.frame_set(begin)
-        for bone, turn in zip(joints, state.turns[-1], strict=True):
-            bone.rotation_quaternion = turn
-        for release, (on, amount) in zip(releases, state.loose[-1], strict=True):
-            release["on"], release["amount"] = bool(on), amount
-        if releases:
-            update_releases(0.0, begin)
-        for joint, (before, now), known in zip(state_joints, state.places[-1], state.known[-1], strict=True):
-            joint.animation_state.initialized_as_tail = known
-            joint.animation_state.previous_world_translation = before
-            joint.animation_state.current_world_translation = now
-        bpy.context.view_layer.update()
+    begin = (_restore_resume_state(bpy, scene, state, a, first, last, joints, still_names, releases, state_joints, body_motion, update_releases)
+             if a.resume else None)
     started = time.time()
     # 刻みの間は画面の更新をしない（アドオンがコマ送りのときに進めるのと同じ。メッシュの計算を避けて速くする）
     for _ in range(int(round(a.settle / step)) if begin is None else 0):
         handler.update_pose_bone_rotations(bpy.context, step)
-
-    def settle_again(frame):
-        """切り替えのコマで、揺れものを初期の向きと状態に戻し、そのコマの姿勢で落ち着かせ直す。"""
-        scene.frame_set(frame)
-        for bone in joints:                               # 前のコマまでに打ったキーの向きを捨てる
-            bone.rotation_quaternion = IDENTITY
-        bpy.context.view_layer.update()
-        if releases:                                      # そのコマの姿勢で、壁の大きさを一度に合わせる
-            update_releases(None, frame)
-        bpy.ops.vrm.reset_spring_bone1_animation_state(armature_object_name=armature.name)
-        for _ in range(int(round(cut_settle / step))):
-            handler.update_pose_bone_rotations(bpy.context, step)
-
-    carry_set, carried = set(carried_frames), []
-
-    def carrier_matrix():
-        """運ぶ骨の世界の行列（今のコマ）。"""
-        return (armature.matrix_world @ armature.pose.bones[carry_bone].matrix).copy()
-
-    def carry(move):
-        """揺れものの節が覚えている位置（今と 1 つ前。世界の座標）を、move（運ぶ骨の、前のコマからこのコマへの動き）で写す。
-        揺れものから見ると、運ぶ骨は止まっていたことになる。当たりの形や硬さの計算はそのまま。"""
-        for item in spring.springs:
-            if any(key in item.vrm_name for key in carry_skip):
-                continue
-            for joint in item.joints:
-                state = joint.animation_state
-                if state.initialized_as_tail:
-                    state.previous_world_translation = list(move @ Vector(state.previous_world_translation))
-                    state.current_world_translation = list(move @ Vector(state.current_world_translation))
-
-    carrier_before = carrier_matrix() if carry_set else None
-    steps_done, base_frame, total_steps = 0, first, 0
-    if begin is not None:
-        steps_done, base_frame = state.steps[-1], state.base[-1]
-    for frame in range(first if begin is None else begin + 1, last + 1):
-        if frame in cuts:                                 # 新しい本が始まるコマ: 落ち着かせ直し、刻みはここから数え直す
-            settle_again(frame)
-            steps_done, base_frame = 0, frame
-            if carry_set:
-                carrier_before = carrier_matrix()
-        else:
-            scene.frame_set(frame)
-            if carry_set:                                 # 運ぶ区間: 運ぶ骨の前のコマからの動きで、節の位置を写してから進める
-                carrier_now = carrier_matrix()
-                if frame in carry_set:
-                    carry(carrier_now @ carrier_before.inverted())
-                    carried.append(frame)
-                carrier_before = carrier_now
-            goal = target_steps(frame, base_frame, fps, step)
-            while steps_done < goal:
-                if releases:                              # 刻みごとに、姿勢を見て壁の大きさを少しずつ動かす
-                    update_releases(step, frame)
-                handler.update_pose_bone_rotations(bpy.context, step)
-                steps_done += 1
-                total_steps += 1
-        for bone in joints:
-            if bone.name not in still_names:
-                bone.keyframe_insert("rotation_quaternion", frame=frame)
-        if a.state:
-            remember(frame, steps_done, base_frame)
+    total_steps, carried = _bake_frames(
+        bpy, scene, armature, spring, handler, a, first, last, fps, step, cuts, cut_settle,
+        carried_frames, carry_bone, carry_skip, joints, still_names, releases, update_releases, state, begin, remember, Vector)
     if a.state:
         os.makedirs(os.path.dirname(os.path.abspath(a.state)), exist_ok=True)
         state.save(a.state)
     spring.enable_animation = False                       # 以後は焼いたキーで動く
-    release_report = []
-    for release in releases:                              # 保存する .blend では、球を元の大きさに戻しておく
-        for index, base in release["walls"]:
-            spring.colliders[index].shape.sphere.radius = base
-        release_report.append({"springs": release["spec"]["springs"], "walls": len(release["walls"]), "guards": len(release["guards"]),
-                               "frames_released": len(release["frames"]), "spans": released_spans(release["frames"]),
-                               "largest_amount": round(release["largest"], 3)})
-    # 見張りの当たりは焼く間だけのもの。保存する前に外す（当たりの形と組の数を元に戻す）
-    for release in releases:
-        if not release["guard_group"]:
-            continue
-        group_index = next(index for index, group in enumerate(spring.collider_groups) if group.uuid == release["guard_group"])
-        group_uuid = release["guard_group"]
-        for spring_index, item in enumerate(spring.springs):
-            for index in reversed(range(len(item.collider_groups))):
-                if item.collider_groups[index].collider_group_uuid == group_uuid:
-                    bpy.ops.vrm.remove_spring_bone1_spring_collider_group(armature_object_name=armature.name, spring_index=spring_index,
-                                                                          collider_group_index=index)
-        bpy.ops.vrm.remove_spring_bone1_collider_group(armature_object_name=armature.name, collider_group_index=group_index)
-    for index in reversed(range(colliders_at_start, len(spring.colliders))):
-        bpy.ops.vrm.remove_spring_bone1_collider(armature_object_name=armature.name, collider_index=index)
-    if (len(spring.colliders), len(spring.collider_groups)) != (colliders_at_start, groups_at_start):
-        raise SystemExit(f"見張りの当たりを外したあとの当たりの数が元と違います: 当たり {len(spring.colliders)}（元 {colliders_at_start}）・"
-                         f"組 {len(spring.collider_groups)}（元 {groups_at_start}）")
+    release_report = _cleanup_releases(bpy, armature, spring, releases, colliders_at_start, groups_at_start)
     for name in still_names:                              # 動かさない部位は、骨を初期の向きのままにする
         armature.pose.bones[name].rotation_quaternion = IDENTITY
     for handlers, function in removed_handlers:           # 止めていたアドオンの計算を元に戻す

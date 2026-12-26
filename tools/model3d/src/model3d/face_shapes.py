@@ -18,11 +18,13 @@ docs/model3d.md の「表情を形で作る」。リポジトリ外の 3 作目�
 - 口角（mouth_smile。mouth があるとき）: 唇の合わせ目（正面から見える面のすぐ裏の帯）の高さと口の端を測り、口の端のまわりだけに掛かる
   重み（半径 corner.radius のガウス）で、外へ・上へ・奥へ動かす。口は開けない。
 """
+from typing import Any
+
 import numpy as np
 
 from .blender_adapter.model_edit import islands as vertex_roots
 
-DEFAULTS = {"resolution": 0.0001,
+DEFAULTS: dict[str, Any] = {"resolution": 0.0001,
             "eyes": {"min_rows": 3, "gap_px": 5, "smooth_px": 15, "edge_rows": 3, "corner_margin": 0.004, "iris_margin": 0.004,
                      "iris_gap": 0.0012, "cover_gap": 0.0010, "cover_above": 0.001, "lower_depth_gain": 4.0},
             "smile": {"power": 0.8, "clip": [0.05, 0.10]},
@@ -353,7 +355,7 @@ def build(co, edges, tris, settings):
     settings = merged(settings)
     head = Head(co, edges, tris)
     shapes, debug = {}, {}
-    report = {"schema_version": "model3d-face-shapes/0.1", "vertices": head.n, "islands": head.islands}
+    report: dict[str, Any] = {"schema_version": "model3d-face-shapes/0.1", "vertices": head.n, "islands": head.islands}
     if "eyes" in settings:
         report["eyes"] = {}
         for side, sign in (("R", -1.0), ("L", 1.0)):     # L はキャラの左（+x）

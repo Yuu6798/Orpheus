@@ -55,8 +55,9 @@ import argparse
 import json
 import os
 import sys
+from typing import Any
 
-DEFAULTS = {
+DEFAULTS: dict[str, Any] = {
     "meshes": None, "faces": [],
     "toon": {"light": [0.8, -5.0, 4.0], "threshold": 0.10, "soft": 0.05, "shade": [0.66, 0.52, 0.72], "skin_shade": None,
              "tint": 0.22, "lit": 0.96, "rim_from": 0.60, "rim_to": 0.72, "rim_colors": [[0.30, 0.09, 1.0], [1.0, 0.05, 0.45]],
@@ -221,6 +222,7 @@ def toon_material(bpy, m, tone, t):
         step_.inputs["From Min"].default_value = t["threshold"] - t["soft"]
         step_.inputs["From Max"].default_value = t["threshold"] + t["soft"]
         nt.links.new(dot.outputs["Value"], step_.inputs["Value"])
+    assert step_ is not None
     att = nt.nodes.new("ShaderNodeAttribute")
     att.attribute_type, att.attribute_name = "GEOMETRY", t["face_attribute"] or ""
     if t["face_shadow"] > 0:                             # 顔にも、影を face_shadow の割合だけ入れる（face_lit と同じ式）

@@ -3,6 +3,7 @@ import math
 import tempfile
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 from .blender_adapter.launcher import run_blender
 from .glb import read_glb
@@ -53,7 +54,7 @@ def _settings(spec):
             if label in labels:
                 raise ToolError(f"duplicate {kind} label: {label}")
             labels.add(label)
-            clean = {"label": label}
+            clean: dict[str, Any] = {"label": label}
             for side in ("native", "delivered"):
                 names = ("mesh", "key") if kind == "expressions" else ("mesh", "bone", "tip")
                 binding = row.get(side)

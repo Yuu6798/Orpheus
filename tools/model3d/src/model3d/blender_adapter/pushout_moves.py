@@ -22,6 +22,7 @@ import argparse
 import json
 import os
 import sys
+from typing import Any
 
 import numpy as np
 
@@ -34,7 +35,7 @@ except ImportError:   # Blender が台本として動かすとき
     from vrm_apply_motion import use_scene_of
 
 # space: 比べる座標。local はメッシュの中の座標（物体の拡大を含まない。3 作目の制作と同じ）、world は世界の座標（拡大を含む実際の長さ）
-DEFAULTS = {"checks": [], "frames": None, "step": 1, "armature": None, "space": "local"}
+DEFAULTS: dict[str, Any] = {"checks": [], "frames": None, "step": 1, "armature": None, "space": "local"}
 MOVED = 0.0005                                          # これより動いた頂点を「動いた」に数える（m。台本と同じ）
 
 
@@ -73,7 +74,7 @@ def main(argv=None):
     scene = use_scene_of(bpy, armatures[0]) if armatures else bpy.context.scene
     if abs(scene.unit_settings.scale_length - 1.0) > 1e-9:          # 距離の設定（m）と Blender 単位を合わせる
         raise SystemExit(f"1 Blender 単位 = 1 m のシーンだけを扱います（scale_length {scene.unit_settings.scale_length}）")
-    checks = []
+    checks: list[dict[str, Any]] = []
     for item in s["checks"]:
         obj = bpy.data.objects.get(item["mesh"])
         if obj is None or obj.type != "MESH":

@@ -396,21 +396,12 @@ def check_spring_centers(armature, moves, recipes):
                                  "（constraint_mode を parented_roll にするか、中心の下の付け替え先を指定してください）")
 
 
-def main(argv=None):
-    import bpy  # Blender の中でだけ使える
-
-    if argv is None:
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = parse_args(argv)
-    with open(a.settings, encoding="utf-8") as stream:
-        settings = merged(json.load(stream))
-    follows_source = settings.get("constraint_mode") == "parented_roll"
-    layouts = {entry["bone"]: segment_layout(entry, follows_source) for entry in settings["bones"]}
+def _open_and_validate(bpy, blend, settings, layouts, follows_source):
     segment_names = {
         name for entry in settings["bones"]
         for name in additional_segment_names(entry, follows_source, layouts[entry["bone"]])
     }
-    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(blend))
     armatures = [obj for obj in bpy.data.objects if obj.type == "ARMATURE" and (not settings["armature"] or obj.name == settings["armature"])]
     if not armatures:
         raise SystemExit(f"アーマチュアがありません{'（' + settings['armature'] + '）' if settings['armature'] else ''}")
@@ -454,7 +445,10 @@ def main(argv=None):
                 collision = segment_names.intersection(group.name for group in obj.vertex_groups)
                 if collision:
                     raise SystemExit(f"{obj.name} に台や途中の骨と同じ名前の頂点グループがあります: {sorted(collision)}")
+    return armature, scene, meshes, moved
 
+
+def _add_bones_and_constraints(bpy, armature, settings, layouts, follows_source, moved):
     # 1. ねじらない骨を足す（親は元の骨の親。Damped Track で aim の付け根を向くだけ）。2. roll があれば、元の骨の start から先に、
     # 手の回転の一部を写す骨を足す（親は元の骨。Copy Rotation の Y だけ・Add・ローカルどうし）。骨は bones の順に、足した骨・roll の骨
     bpy.context.view_layer.objects.active = armature
@@ -507,72 +501,70 @@ def main(argv=None):
         add_segment_rolls(armature, entry, layouts[entry["bone"]], follows_source)
     bpy.ops.object.mode_set(mode="OBJECT")
 
-    # 3. 重みを振り分ける（リンク複製は先にその物体だけのデータにする）
-    separated = separate_shared(bpy.data.objects, meshes)
-    weights_report, influences_report = {}, {}
-    deform = deform_names(armature)                     # 足した骨も変形に使う（いちばん重い骨の判定は、変形に使う骨のグループの中で）
-    floor = settings["min_weight"]
-    for obj in meshes:
-        mesh = obj.data
-        positions = world_points(obj)
-        roots = islands(len(positions), mesh_edges(mesh))
-        touched_all = set()
-        for entry in settings["bones"]:
-            source_group = obj.vertex_groups.get(entry["bone"])
-            if source_group is None:
-                continue
-            head, tail = bone_world(armature, entry["bone"])
-            along = along_bone(positions, head, tail)
-            bone_groups = {group.index for group in obj.vertex_groups if group.name in deform}   # 前に足した骨のグループも入れる
-            weights, dominant = group_state(mesh, source_group.index, bone_groups)
-            touched = weights > 0
-            if not touched.any():
-                continue
-            share, rigid = split_shares(along, roots, touched, dominant, settings["rigid_max_verts"], settings["rigid_share"])
-            layout = layouts[entry["bone"]]
-            if layout:
-                parts = segmented_parts(obj, source_group, entry, layout, weights, share)
-            else:
-                roll = entry.get("roll")
-                swing_share, keep_share, roll_share = part_shares(share, roll["start"] if roll else None)
-                keep = weights * keep_share
-                # 足した骨・元の骨・roll の骨の順に書く（台本と同じ順）
-                parts = [(obj.vertex_groups.get(entry["name"]) or obj.vertex_groups.new(name=entry["name"]),
-                          weights - keep if roll is None else weights * swing_share), (source_group, keep)]
-                if roll:
-                    parts.append((obj.vertex_groups.get(roll["name"]) or obj.vertex_groups.new(name=roll["name"]), weights * roll_share))
-            part_floor = (0.0 if floor is None else floor) if layout else floor
-            for index in np.flatnonzero(touched):
-                for group, values in parts:
-                    value = float(values[index])
-                    if writes(value, part_floor):
-                        group.add([int(index)], value, "REPLACE")
-                    else:                                # 足した骨のグループが前からあっても、古い重みを残さない（無い頂点を外すのは何もしない）
-                        group.remove([int(index)])
-                touched_all.add(int(index))
-            weights_report.setdefault(obj.name, {})[entry["bone"]] = {"verts": int(touched.sum()), "rigid_islands": rigid}
-        # 4. 重みを分けた頂点の骨の数を max_influences 本までにする（変形に使う骨のグループだけを数える）
-        if settings["max_influences"] is not None and touched_all:
-            names = {group.index: group.name for group in obj.vertex_groups}
-            most, cut, largest = 0, 0, 0.0
-            for index in touched_all:
-                items = [(item.group, item.weight) for item in mesh.vertices[index].groups if names[item.group] in deform and item.weight > 0]
-                most = max(most, len(items))
-                result = capped(items, settings["max_influences"])
-                if result is None:
-                    continue
-                kept, dropped, share_cut = result
-                for group in dropped:
-                    obj.vertex_groups[names[group]].remove([index])
-                for group, weight in kept:
-                    obj.vertex_groups[names[group]].add([index], weight, "REPLACE")
-                cut, largest = cut + 1, max(largest, share_cut)
-            influences_report[obj.name] = {"verts_checked": len(touched_all), "most_before": most, "verts_cut": cut,
-                                           "largest_share_cut": round(largest, 4)}
 
-    bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.out_blend), copy=True, compress=True)
-    added = []
-    chains = {}
+def _redistribute_mesh_weights(obj, armature, settings, layouts, deform, floor):
+    mesh = obj.data
+    positions = world_points(obj)
+    roots = islands(len(positions), mesh_edges(mesh))
+    touched_all = set()
+    obj_weights = {}
+    for entry in settings["bones"]:
+        source_group = obj.vertex_groups.get(entry["bone"])
+        if source_group is None:
+            continue
+        head, tail = bone_world(armature, entry["bone"])
+        along = along_bone(positions, head, tail)
+        bone_groups = {group.index for group in obj.vertex_groups if group.name in deform}   # 前に足した骨のグループも入れる
+        weights, dominant = group_state(mesh, source_group.index, bone_groups)
+        touched = weights > 0
+        if not touched.any():
+            continue
+        share, rigid = split_shares(along, roots, touched, dominant, settings["rigid_max_verts"], settings["rigid_share"])
+        layout = layouts[entry["bone"]]
+        if layout:
+            parts = segmented_parts(obj, source_group, entry, layout, weights, share)
+        else:
+            roll = entry.get("roll")
+            swing_share, keep_share, roll_share = part_shares(share, roll["start"] if roll else None)
+            keep = weights * keep_share
+            # 足した骨・元の骨・roll の骨の順に書く（台本と同じ順）
+            parts = [(obj.vertex_groups.get(entry["name"]) or obj.vertex_groups.new(name=entry["name"]),
+                      weights - keep if roll is None else weights * swing_share), (source_group, keep)]
+            if roll:
+                parts.append((obj.vertex_groups.get(roll["name"]) or obj.vertex_groups.new(name=roll["name"]), weights * roll_share))
+        part_floor = (0.0 if floor is None else floor) if layout else floor
+        for index in np.flatnonzero(touched):
+            for group, values in parts:
+                value = float(values[index])
+                if writes(value, part_floor):
+                    group.add([int(index)], value, "REPLACE")
+                else:                                # 足した骨のグループが前からあっても、古い重みを残さない（無い頂点を外すのは何もしない）
+                    group.remove([int(index)])
+            touched_all.add(int(index))
+        obj_weights[entry["bone"]] = {"verts": int(touched.sum()), "rigid_islands": rigid}
+    obj_influences = None
+    if settings["max_influences"] is not None and touched_all:
+        names = {group.index: group.name for group in obj.vertex_groups}
+        most, cut, largest = 0, 0, 0.0
+        for index in touched_all:
+            items = [(item.group, item.weight) for item in mesh.vertices[index].groups if names[item.group] in deform and item.weight > 0]
+            most = max(most, len(items))
+            result = capped(items, settings["max_influences"])
+            if result is None:
+                continue
+            kept, dropped, share_cut = result
+            for group in dropped:
+                obj.vertex_groups[names[group]].remove([index])
+            for group, weight in kept:
+                obj.vertex_groups[names[group]].add([index], weight, "REPLACE")
+            cut, largest = cut + 1, max(largest, share_cut)
+        obj_influences = {"verts_checked": len(touched_all), "most_before": most, "verts_cut": cut,
+                          "largest_share_cut": round(largest, 4)}
+    return obj_weights, obj_influences
+
+
+def _build_bones_report(settings, layouts, follows_source):
+    added, chains = [], {}
     for entry in settings["bones"]:
         layout = layouts[entry["bone"]]
         if follows_source:
@@ -598,9 +590,37 @@ def main(argv=None):
                 added.append({"name": segment.basis, "kind": "basis", "parent": segment.carrier})
             added.append({"name": segment.name, "kind": "segment", "part_of": entry["bone"], "fraction": segment.fraction})
         if layout:
-            chains[entry["bone"]] = [
-                {"name": name, "position": t} for name, t in chain_points(entry, layout)
-            ]
+            chains[entry["bone"]] = [{"name": name, "position": t} for name, t in chain_points(entry, layout)]
+    return added, chains
+
+
+def main(argv=None):
+    import bpy  # Blender の中でだけ使える
+
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = parse_args(argv)
+    with open(a.settings, encoding="utf-8") as stream:
+        settings = merged(json.load(stream))
+    follows_source = settings.get("constraint_mode") == "parented_roll"
+    layouts = {entry["bone"]: segment_layout(entry, follows_source) for entry in settings["bones"]}
+    armature, scene, meshes, moved = _open_and_validate(bpy, a.blend, settings, layouts, follows_source)
+    _add_bones_and_constraints(bpy, armature, settings, layouts, follows_source, moved)
+
+    # 3. 重みを振り分ける（リンク複製は先にその物体だけのデータにする）
+    separated = separate_shared(bpy.data.objects, meshes)
+    weights_report, influences_report = {}, {}
+    deform = deform_names(armature)                     # 足した骨も変形に使う（いちばん重い骨の判定は、変形に使う骨のグループの中で）
+    floor = settings["min_weight"]
+    for obj in meshes:
+        obj_weights, obj_influences = _redistribute_mesh_weights(obj, armature, settings, layouts, deform, floor)
+        if obj_weights:
+            weights_report[obj.name] = obj_weights
+        if obj_influences is not None:
+            influences_report[obj.name] = obj_influences
+
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.out_blend), copy=True, compress=True)
+    added, chains = _build_bones_report(settings, layouts, follows_source)
     report = {"schema_version": "model3d-twist-bones/0.1", "blender": bpy.app.version_string, "scene": scene.name,
               "armature": armature.name, "bones": added, "weights": weights_report, "influences": influences_report,
               "meshes": [obj.name for obj in meshes], "separated_from": separated, "settings": settings}

@@ -6,11 +6,13 @@ docs/model3d.md の「表情を形で作る」。リポジトリ外の 3 作目�
 （外から見えない所に、まわりの色がそのまま回っている）。口を開ける形を作ると、肌色のかたまりが見える。ただし、肌色の板が見えたら色の絵のせいとは
 限らない（伸びた面かもしれない。見えている面が何かを先に確かめる）。
 """
+from typing import Any
+
 import numpy as np
 
 from .face_shapes import Head, raster_front
 
-DEFAULTS = {"resolution": 0.0001, "visible": 0.0008, "uv_margin": 0.02, "grow": 2, "inside_color": [92, 26, 30], "tongue_color": [168, 72, 74]}
+DEFAULTS: dict[str, Any] = {"resolution": 0.0001, "visible": 0.0008, "uv_margin": 0.02, "grow": 2, "inside_color": [92, 26, 30], "tongue_color": [168, 72, 74]}
 
 
 def merged(settings):
@@ -116,7 +118,7 @@ def paint_inside(co, edges, tris, tri_loops, uv, image, settings):
 
 # ---------- 頭の候補の口の作りを調べる（check.mouth） ----------
 
-CHECK_DEFAULTS = {"resolution": 0.0001, "visible": 0.0008, "bins": 15, "corner_percentile": 98.0, "min_points": 3, "seeds": [0.003, 0.008],
+CHECK_DEFAULTS: dict[str, Any] = {"resolution": 0.0001, "visible": 0.0008, "bins": 15, "corner_percentile": 98.0, "min_points": 3, "seeds": [0.003, 0.008],
                   "section_x": 0.0, "uv_margin": 0.02}
 COLORS = {"background": (0, 0, 0), "skin": (200, 200, 200), "upper": (235, 150, 150), "lower": (150, 170, 235), "inside": (110, 35, 40),
           "part": (150, 150, 150), "seam": (255, 230, 0), "glued": (255, 0, 0)}

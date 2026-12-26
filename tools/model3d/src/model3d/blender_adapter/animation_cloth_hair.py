@@ -1,4 +1,6 @@
 """Blender 側で、兄弟 SpringBone 鎖の境界と髪の肩への貫通を測る。"""
+from typing import Any
+
 import numpy as np
 
 HAIR_ROLES = ("left_shoulder", "right_shoulder", "left_upper_arm", "right_upper_arm", "upper_chest")
@@ -106,7 +108,7 @@ def polygon_regions(polygons, vertices, names, regions):
             if index in group_regions:
                 role = group_regions[index]
                 weights[role] = weights.get(role, 0.0) + weight
-        region = max(weights, key=weights.get) if weights else None
+        region = max(weights, key=lambda role: weights[role]) if weights else None
         vertex_regions.append((region, weights.get(region, 0.0)))
     return [region if weight > HAIR_WEIGHT_MIN else None
             for region, weight in (max((vertex_regions[i] for i in face), key=lambda entry: entry[1]) for face in polygons)]
@@ -159,7 +161,7 @@ class ClothHairSampler:
             if missing:
                 raise SystemExit(f"hair_objects に、描画するこのアーマチュアのメッシュがありません: {missing}")
             self.hair_objects = [by_name[name] for name in selected]
-        self.meta = {
+        self.meta: dict[str, dict[str, Any]] = {
             "hem_tear": {"enabled": self.hem_enabled, "candidate_edges": {}, "unwatched": {}, "hits": []},
             "hair_shoulder": {"enabled": self.hair_enabled, "target_faces": {}, "unwatched": {}, "hits": []},
         }

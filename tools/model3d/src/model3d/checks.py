@@ -18,10 +18,7 @@ def _finite_matrix(matrix):
     return array.shape == (4, 4) and bool(np.isfinite(array).all())
 
 
-def structure(rig, semantic_map=None, required_bone_roles=None, tolerance=1e-3, mesh=None):
-    """骨とウェイトを検査する。mesh を渡した場合は頂点数と記録した topology との整合も必須。"""
-    failures, stats = [], {}
-    bones = rig.get("bones", [])
+def _check_rig_bones(bones, failures, stats):
     names = [b["name"] for b in bones]
     if len(set(names)) != len(names):
         failures.append("骨の名前が重なっています")
@@ -48,20 +45,10 @@ def structure(rig, semantic_map=None, required_bone_roles=None, tolerance=1e-3, 
     stats["roots"] = len(roots)
     if bones and not roots:
         failures.append("根の骨がありません")
-    if required_bone_roles:
-        if semantic_map is None:
-            failures.append("必須骨の役割を確かめるには骨の対応表（SemanticMap）が要ります")
-        else:
-            present = semantic.roles_present(semantic_map)["bones"]
-            mapped_names = set(semantic_map["bones"])
-            missing_roles = [r for r in required_bone_roles if r not in present]
-            if missing_roles:
-                failures.append(f"必須の骨の役割がありません: {', '.join(missing_roles)}")
-            absent = [n for n in mapped_names if n not in by_name]
-            if absent:
-                failures.append(f"対応表にある骨がリグにありません: {', '.join(sorted(absent))}")
-            stats["required_roles"] = list(required_bone_roles)
-    weights = rig.get("weights")
+    return by_name
+
+
+def _check_rig_weights(weights, mesh, by_name, tolerance, failures, stats):
     if mesh is not None:
         recorded_topology = weights.get("topology_sha256") if weights else None
         stats["mesh_binding"] = {"vertex_count": mesh.vertex_count, "topology_sha256": mesh.topology_hash(),
@@ -75,46 +62,67 @@ def structure(rig, semantic_map=None, required_bone_roles=None, tolerance=1e-3, 
                 failures.append("ウェイトに対象メッシュの topology_sha256 が記録されていません")
             elif recorded_topology != mesh.topology_hash():
                 failures.append("ウェイトの topology_sha256 とメッシュが違います")
-    if weights is not None:
-        count = int(weights["vertex_count"])
-        total = np.zeros(count)
-        touched = np.zeros(count, dtype=bool)
-        bad_index = negative = non_finite = unknown_group = 0
-        for group, pairs in weights["groups"].items():
-            if group not in by_name:
-                unknown_group += 1
-            for vi, w in pairs:
-                if isinstance(vi, bool) or not isinstance(vi, (int, float)) or not math.isfinite(vi) or vi != int(vi):
-                    bad_index += 1          # 小数や非有限の頂点番号は、丸めて通さない
-                    continue
-                vi = int(vi)
-                if vi < 0 or vi >= count:
-                    bad_index += 1
-                    continue
-                if not math.isfinite(w):
-                    non_finite += 1
-                    continue
-                if w < 0:
-                    negative += 1
-                total[vi] += w
-                touched[vi] = True
-        off = np.abs(total[touched] - 1.0) > tolerance
-        untouched = int((~touched).sum())
-        stats.update(weights={"vertex_count": count, "groups": len(weights["groups"]), "unweighted_vertices": untouched,
-                              "unnormalized_vertices": int(off.sum()), "negative": negative, "non_finite": non_finite,
-                              "bad_index": bad_index, "unknown_groups": unknown_group, "tolerance": tolerance})
-        if bad_index:
-            failures.append(f"ウェイトが無い頂点か整数でない頂点番号を指しています（{bad_index} 件）")
-        if non_finite:
-            failures.append(f"ウェイトに非有限の値があります（{non_finite} 件）")
-        if negative:
-            failures.append(f"ウェイトに負の値があります（{negative} 件）")
-        if unknown_group:
-            failures.append(f"リグに無い骨のウェイト群があります（{unknown_group} 件）")
-        if untouched:
-            failures.append(f"ウェイトの無い頂点があります（{untouched} 件）")
-        if off.any():
-            failures.append(f"ウェイトの合計が 1 でない頂点があります（{int(off.sum())} 件、許容 {tolerance}）")
+    if weights is None:
+        return
+    count = int(weights["vertex_count"])
+    total = np.zeros(count)
+    touched = np.zeros(count, dtype=bool)
+    bad_index = negative = non_finite = unknown_group = 0
+    for group, pairs in weights["groups"].items():
+        if group not in by_name:
+            unknown_group += 1
+        for vi, w in pairs:
+            if isinstance(vi, bool) or not isinstance(vi, (int, float)) or not math.isfinite(vi) or vi != int(vi):
+                bad_index += 1          # 小数や非有限の頂点番号は、丸めて通さない
+                continue
+            vi = int(vi)
+            if vi < 0 or vi >= count:
+                bad_index += 1
+                continue
+            if not math.isfinite(w):
+                non_finite += 1
+                continue
+            if w < 0:
+                negative += 1
+            total[vi] += w
+            touched[vi] = True
+    off = np.abs(total[touched] - 1.0) > tolerance
+    untouched = int((~touched).sum())
+    stats.update(weights={"vertex_count": count, "groups": len(weights["groups"]), "unweighted_vertices": untouched,
+                          "unnormalized_vertices": int(off.sum()), "negative": negative, "non_finite": non_finite,
+                          "bad_index": bad_index, "unknown_groups": unknown_group, "tolerance": tolerance})
+    if bad_index:
+        failures.append(f"ウェイトが無い頂点か整数でない頂点番号を指しています（{bad_index} 件）")
+    if non_finite:
+        failures.append(f"ウェイトに非有限の値があります（{non_finite} 件）")
+    if negative:
+        failures.append(f"ウェイトに負の値があります（{negative} 件）")
+    if unknown_group:
+        failures.append(f"リグに無い骨のウェイト群があります（{unknown_group} 件）")
+    if untouched:
+        failures.append(f"ウェイトの無い頂点があります（{untouched} 件）")
+    if off.any():
+        failures.append(f"ウェイトの合計が 1 でない頂点があります（{int(off.sum())} 件、許容 {tolerance}）")
+
+
+def structure(rig, semantic_map=None, required_bone_roles=None, tolerance=1e-3, mesh=None):
+    """骨とウェイトを検査する。mesh を渡した場合は頂点数と記録した topology との整合も必須。"""
+    failures, stats = [], {}
+    by_name = _check_rig_bones(rig.get("bones", []), failures, stats)
+    if required_bone_roles:
+        if semantic_map is None:
+            failures.append("必須骨の役割を確かめるには骨の対応表（SemanticMap）が要ります")
+        else:
+            present = semantic.roles_present(semantic_map)["bones"]
+            mapped_names = set(semantic_map["bones"])
+            missing_roles = [r for r in required_bone_roles if r not in present]
+            if missing_roles:
+                failures.append(f"必須の骨の役割がありません: {', '.join(missing_roles)}")
+            absent = [n for n in mapped_names if n not in by_name]
+            if absent:
+                failures.append(f"対応表にある骨がリグにありません: {', '.join(sorted(absent))}")
+            stats["required_roles"] = list(required_bone_roles)
+    _check_rig_weights(rig.get("weights"), mesh, by_name, tolerance, failures, stats)
     return {"check": "structure", "pass": not failures, "failures": failures, "stats": stats}
 
 

@@ -594,7 +594,7 @@ def stroke_settings(strokes):
             at = [_finite(w[0], f"{where}.widths の位置", 0.0) for w in widths]
             if any(a > 1 for a in at) or any(b <= a for a, b in zip(at, at[1:])):
                 raise ToolError(f"{where}.widths の位置は 0〜1 で、増える順にしてください: {at!r}")
-            merged["widths"] = [[a, _finite(w[1], f"{where}.widths の太さ", 0.0)] for a, w in zip(at, widths)]
+            merged["widths"] = [[a, _finite(w[1], f"{where}.widths の太さ", 0.0)] for a, w in zip(at, widths, strict=True)]
         else:
             raise ToolError(f"{where}.widths は [[位置 0〜1, 太さ], …] か {{\"middle\", \"ends\"}} にしてください: {widths!r}")
         if merged["color"] is not None:
@@ -663,6 +663,27 @@ def _span(value, where):
     return [_finite(v, where) for v in value]
 
 
+def _wing_settings(wing, defaults):
+    if not isinstance(wing, dict):
+        raise ToolError(f"wing は {{\"length\", \"angle_deg\", \"width\"}} にしてください: {wing!r}")
+    _refuse_unknown(wing, ["angle_deg", "length", "width"], "texture.closed_eye_line の wing")
+    merged = {**defaults, **wing}
+    return {"length": _finite(merged["length"], "wing.length", 0.0), "angle_deg": _finite(merged["angle_deg"], "wing.angle_deg"),
+            "width": _finite(merged["width"], "wing.width", 0.0)}
+
+
+def _lashes_settings(lashes, defaults):
+    if not isinstance(lashes, dict):
+        raise ToolError(f"lashes は {{\"at\", \"length\", \"width\", \"lean_deg\"}} にしてください: {lashes!r}")
+    _refuse_unknown(lashes, ["at", "lean_deg", "length", "width"], "texture.closed_eye_line の lashes")
+    merged = {**defaults, **lashes}
+    at, length = merged["at"], merged["length"]
+    if not isinstance(at, list) or not isinstance(length, list) or len(at) != len(length):
+        raise ToolError(f"lashes.at と lashes.length は同じ長さの並びにしてください: {at!r} {length!r}")
+    return {"at": [_finite(v, "lashes.at", 0.0) for v in at], "length": [_finite(v, "lashes.length", 0.0) for v in length],
+            "width": _finite(merged["width"], "lashes.width", 0.0), "lean_deg": _finite(merged["lean_deg"], "lashes.lean_deg")}
+
+
 def eye_line_settings(parameters):
     """texture.closed_eye_line のパラメーターを確かめ、eye_line.draw の設定にする（省いた値は eye_line.DEFAULTS）。"""
     from .. import eye_line
@@ -711,30 +732,11 @@ def eye_line_settings(parameters):
     if settings["supersample"] > 8:
         raise ToolError(f"supersample は 1〜8 にしてください: {settings['supersample']}")
     if "wing" in parameters:
-        wing = parameters["wing"]
-        if not isinstance(wing, dict):
-            raise ToolError(f"wing は {{\"length\", \"angle_deg\", \"width\"}} にしてください: {wing!r}")
-        _refuse_unknown(wing, ["angle_deg", "length", "width"], "texture.closed_eye_line の wing")
-        merged = {**eye_line.DEFAULTS["wing"], **wing}
-        settings["wing"] = {"length": _finite(merged["length"], "wing.length", 0.0), "angle_deg": _finite(merged["angle_deg"], "wing.angle_deg"),
-                            "width": _finite(merged["width"], "wing.width", 0.0)}
+        settings["wing"] = _wing_settings(parameters["wing"], eye_line.DEFAULTS["wing"])
     if "lashes" in parameters:
-        lashes = parameters["lashes"]
-        if not isinstance(lashes, dict):
-            raise ToolError(f"lashes は {{\"at\", \"length\", \"width\", \"lean_deg\"}} にしてください: {lashes!r}")
-        _refuse_unknown(lashes, ["at", "lean_deg", "length", "width"], "texture.closed_eye_line の lashes")
-        merged = {**eye_line.DEFAULTS["lashes"], **lashes}
-        at, length = merged["at"], merged["length"]
-        if not isinstance(at, list) or not isinstance(length, list) or len(at) != len(length):
-            raise ToolError(f"lashes.at と lashes.length は同じ長さの並びにしてください: {at!r} {length!r}")
-        settings["lashes"] = {"at": [_finite(v, "lashes.at", 0.0) for v in at], "length": [_finite(v, "lashes.length", 0.0) for v in length],
-                              "width": _finite(merged["width"], "lashes.width", 0.0), "lean_deg": _finite(merged["lean_deg"], "lashes.lean_deg")}
+        settings["lashes"] = _lashes_settings(parameters["lashes"], eye_line.DEFAULTS["lashes"])
     if "color" in parameters:
-        color = parameters["color"]
-        if not isinstance(color, list) or len(color) != 3 or not all(
-                not isinstance(v, bool) and isinstance(v, (int, float)) and 0 <= v <= 255 for v in color):
-            raise ToolError(f"color は線の色 [R, G, B]（0〜255）にしてください: {color!r}")
-        settings["color"] = color
+        settings["color"] = _color(parameters["color"], "color")
     return settings
 
 

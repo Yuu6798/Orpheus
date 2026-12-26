@@ -18,12 +18,13 @@ state（そのコマの値）: tf（効果の時刻）・dance_t（踊りの時�
 筋（火の粉・はじけ・火花）はカメラを向いた細い四角形で、カメラから near 以内は描かず、画面の上で大きくなりすぎないよう抑える。
 """
 import math
+from typing import Any
 
 import numpy as np
 
 UP = np.array([0.0, 0.0, 1.0])
 EMPTY = (np.zeros((0, 4, 3)), np.zeros((0, 4, 3)))
-DEFAULTS = {
+DEFAULTS: dict[str, Any] = {
     "seed": 11, "near": 0.9, "size_per_m": 0.003, "length_per_m": 0.02, "length_max": 0.07, "streak": 0.03, "tail": 0.25,
     "embers": {"count": 900, "centre": [0.0, 0.0], "radius": [0.3, 7.5], "omega": 0.3, "height": 6.0, "rise": [0.25, 0.9],
                "size": [0.004, 0.009], "color": [1.0, 0.55, 0.16]},

@@ -14,6 +14,7 @@ import fnmatch
 import json
 import os
 import sys
+from typing import Any
 
 import numpy as np
 
@@ -137,6 +138,7 @@ class Side:
             if self.dropped is not None:
                 self._drop(self.dropped, points)
         else:
+            assert self.surface is not None
             self.surface.place(points)
         return self.surface
 
@@ -152,6 +154,7 @@ class Side:
         self._drop(off, points)
 
     def _drop(self, off, points):
+        assert self.surface is not None
         keep = self.surface.active & ~off
         if not keep.any():
             raise SystemExit("baseline_frame で突き抜けている面を除くと、見る面が残りません")
@@ -169,7 +172,7 @@ def measure(a, b, near, tolerance):
 
 def run(pairs, frames, set_frame, read, tolerance):
     """全コマを調べる。pairs は {name, a: Side, b: Side, near_m, baseline_frame}。戻り: 組ごとの {name, rows: {コマ: 結果}, baseline}。"""
-    out = []
+    out: list[dict[str, Any]] = []
     for pair in pairs:
         a, b, baseline = pair["a"], pair["b"], None
         if pair.get("baseline_frame") is not None:

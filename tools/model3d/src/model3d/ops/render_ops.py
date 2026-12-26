@@ -3,6 +3,7 @@
 描き、カメラを控える（render.passes。重ね合わせは Blender の外）。部位を色分けして描く診断の絵（render.part_colors）も描く。"""
 import math
 from pathlib import Path
+from typing import Any
 
 from ..io import ToolError, atomic_json, resolve_path, sha256
 from . import StepResult, execution, number, output_settings, register, render_parameters, require
@@ -34,6 +35,50 @@ def _flag(parameters, key, where=None):
     return value
 
 
+def _render_camera_settings(parameters):
+    camera = _section(parameters, "camera", CAMERA_KEYS)
+    c = {}
+    for key in ("sensor_height", "lens", "dist", "follow_sigma"):
+        if key in camera:
+            c[key] = float(number(camera, key, minimum=0, exclusive=True))
+    for key in ("az", "height", "aim"):
+        if key in camera:
+            c[key] = float(number(camera, key))
+    if "follow" in camera:
+        c["follow"] = float(number(camera, "follow", minimum=0))
+        if c["follow"] > 1:
+            raise ToolError(f"camera.follow は 0〜1 にしてください: {c['follow']!r}")
+    return c
+
+
+def _render_outline_settings(parameters):
+    outline = _section(parameters, "outline", OUTLINE_KEYS)
+    o = {}
+    for key in ("line_px", "reference_height"):
+        if key in outline:
+            o[key] = float(number(outline, key, minimum=0, exclusive=True))
+    if "scale" in outline:
+        scale = outline["scale"]
+        if not isinstance(scale, dict) or not all(isinstance(k, str) and k and isinstance(v, (int, float)) and not isinstance(v, bool)
+                                                  and v > 0 for k, v in scale.items()):
+            raise ToolError(f"outline.scale は {{元のメッシュの名前: 太さの倍率（0 より大きい）}} にしてください: {scale!r}")
+        o["scale"] = {k: float(v) for k, v in scale.items()}
+    return o
+
+
+def _render_stage_settings(parameters):
+    stage = _section(parameters, "stage", STAGE_KEYS)
+    st = {}
+    if "enabled" in stage:
+        st["enabled"] = _flag(stage, "enabled", "stage.enabled")
+    for key in ("stripe_floor", "stripe_soft"):
+        if key in stage:
+            st[key] = float(number(stage, key, minimum=0))
+    if st.get("stripe_soft", 0.0) >= 0.05:
+        raise ToolError("stage.stripe_soft は 0.05 より小さくしてください（帯の境 0.66〜0.76 が入れ替わる）")
+    return st
+
+
 def _render_settings(parameters):
     s = {}
     if "resolution" in parameters:
@@ -56,38 +101,9 @@ def _render_settings(parameters):
             s[key] = _name(parameters[key], key)
     if parameters.get("fps") is not None:
         s["fps"] = float(number(parameters, "fps", minimum=0, exclusive=True))
-    camera = _section(parameters, "camera", CAMERA_KEYS)
-    c = {}
-    for key in ("sensor_height", "lens", "dist", "follow_sigma"):
-        if key in camera:
-            c[key] = float(number(camera, key, minimum=0, exclusive=True))
-    for key in ("az", "height", "aim"):
-        if key in camera:
-            c[key] = float(number(camera, key))
-    if "follow" in camera:
-        c["follow"] = float(number(camera, "follow", minimum=0))
-        if c["follow"] > 1:
-            raise ToolError(f"camera.follow は 0〜1 にしてください: {c['follow']!r}")
-    outline = _section(parameters, "outline", OUTLINE_KEYS)
-    o = {}
-    for key in ("line_px", "reference_height"):
-        if key in outline:
-            o[key] = float(number(outline, key, minimum=0, exclusive=True))
-    if "scale" in outline:
-        scale = outline["scale"]
-        if not isinstance(scale, dict) or not all(isinstance(k, str) and k and isinstance(v, (int, float)) and not isinstance(v, bool)
-                                                  and v > 0 for k, v in scale.items()):
-            raise ToolError(f"outline.scale は {{元のメッシュの名前: 太さの倍率（0 より大きい）}} にしてください: {scale!r}")
-        o["scale"] = {k: float(v) for k, v in scale.items()}
-    stage = _section(parameters, "stage", STAGE_KEYS)
-    st = {}
-    if "enabled" in stage:
-        st["enabled"] = _flag(stage, "enabled", "stage.enabled")
-    for key in ("stripe_floor", "stripe_soft"):
-        if key in stage:
-            st[key] = float(number(stage, key, minimum=0))
-    if st.get("stripe_soft", 0.0) >= 0.05:
-        raise ToolError("stage.stripe_soft は 0.05 より小さくしてください（帯の境 0.66〜0.76 が入れ替わる）")
+    c = _render_camera_settings(parameters)
+    o = _render_outline_settings(parameters)
+    st = _render_stage_settings(parameters)
     background = parameters.get("background")
     if background is not None:
         color = background.get("color") if isinstance(background, dict) and set(background) == {"color"} else None
@@ -464,11 +480,57 @@ def _expression_settings(value, recipe_dir):
             "values": values}
 
 
+def _pass_camera_settings(parameters):
+    camera = _section(parameters, "camera", PASS_CAMERA_KEYS)
+    c = {}
+    for key in ("sensor_height", "lens"):
+        if key in camera:
+            c[key] = float(number(camera, key, minimum=0, exclusive=True))
+    if "clip" in camera:
+        clip = camera["clip"]
+        if (not isinstance(clip, list) or len(clip) != 2
+                or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in clip) or not 0 < clip[0] < clip[1]):
+            raise ToolError(f"camera.clip は [近い所, 遠い所]（m。0 < 近い所 < 遠い所）にしてください: {clip!r}")
+        c["clip"] = [float(v) for v in clip]
+    return c
+
+
+def _pass_room_settings(parameters, kinds):
+    room = _section(parameters, "room", ROOM_KEYS)
+    r = {}
+    if "collection" in room:
+        r["collection"] = _name(room["collection"], "room.collection")
+    if "world" in room:
+        world = room["world"]
+        if (not isinstance(world, list) or len(world) != 3
+                or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 for v in world)):
+            raise ToolError(f"room.world は部屋の背景の色 [R, G, B]（シーンの線形の値。0 以上）にしてください: {world!r}")
+        r["world"] = [float(v) for v in world]
+    if "room" in kinds and "collection" not in r:
+        raise ToolError("passes に room（部屋）を入れるときは、room.collection に部屋の物体のコレクションの名前を書いてください")
+    return r
+
+
+def _pass_mirror_settings(parameters, pass_render):
+    mirror = _section(parameters, "mirror", MIRROR_KEYS)
+    m = {}
+    if "passes" in mirror:
+        flipped = mirror["passes"]
+        if (not isinstance(flipped, list) or len(set(flipped)) != len(flipped)
+                or not all(isinstance(k, str) and k in pass_render.MIRRORED for k in flipped)):
+            raise ToolError(f"mirror.passes は、床で反転したカメラでも描く要素（{', '.join(pass_render.MIRRORED)}。重ならない）の並びにしてください: "
+                            f"{flipped!r}")
+        m["passes"] = flipped
+    if "height" in mirror:
+        m["height"] = float(number(mirror, "height"))
+    return m
+
+
 def _pass_settings(parameters, recipe_dir=None):
     """render.passes のパラメーターを確かめ、台本の settings にする（省いた値は台本の既定。長さは m）。"""
     from ..blender_adapter import pass_render
     from .motion_ops import _bone_prefix
-    s = {}
+    s: dict[str, Any] = {}
     if "resolution" in parameters:
         s["resolution"] = _render_settings({"resolution": parameters["resolution"]})["resolution"]
     if "passes" in parameters:
@@ -493,23 +555,13 @@ def _pass_settings(parameters, recipe_dir=None):
         s["antialiasing"] = parameters["antialiasing"]
     if "settle" in parameters:
         s["settle"] = int(number(parameters, "settle", minimum=2, integer=True))
-    camera = _section(parameters, "camera", PASS_CAMERA_KEYS)
-    c = {}
-    for key in ("sensor_height", "lens"):
-        if key in camera:
-            c[key] = float(number(camera, key, minimum=0, exclusive=True))
-    if "clip" in camera:
-        clip = camera["clip"]
-        if (not isinstance(clip, list) or len(clip) != 2
-                or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in clip) or not 0 < clip[0] < clip[1]):
-            raise ToolError(f"camera.clip は [近い所, 遠い所]（m。0 < 近い所 < 遠い所）にしてください: {clip!r}")
-        c["clip"] = [float(v) for v in clip]
-    s["camera"] = c
+    s["camera"] = _pass_camera_settings(parameters)
     dancer = _section(parameters, "dancer", DANCER_KEYS)
     prefix = _bone_prefix(parameters)
-    s["dancer"] = {"bones": [prefix + b for b in (_names(dancer["bones"], "dancer.bones") if "bones" in dancer else ["Hips"])]}
+    dancer_cfg: dict[str, Any] = {"bones": [prefix + b for b in (_names(dancer["bones"], "dancer.bones") if "bones" in dancer else ["Hips"])]}
     if "sigma" in dancer:
-        s["dancer"]["sigma"] = float(number(dancer, "sigma", minimum=0, exclusive=True))
+        dancer_cfg["sigma"] = float(number(dancer, "sigma", minimum=0, exclusive=True))
+    s["dancer"] = dancer_cfg
     disc = _section(parameters, "disc", DISC_KEYS)
     d = {}
     if "radius" in disc:
@@ -523,19 +575,7 @@ def _pass_settings(parameters, recipe_dir=None):
         s["head"] = _names(parameters["head"], "head")
     elif "head" in kinds:
         raise ToolError("passes に head（顔の範囲）を入れるときは、head に顔の物体の名前の並びを書いてください")
-    room = _section(parameters, "room", ROOM_KEYS)
-    r = {}
-    if "collection" in room:
-        r["collection"] = _name(room["collection"], "room.collection")
-    if "world" in room:
-        world = room["world"]
-        if (not isinstance(world, list) or len(world) != 3
-                or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 for v in world)):
-            raise ToolError(f"room.world は部屋の背景の色 [R, G, B]（シーンの線形の値。0 以上）にしてください: {world!r}")
-        r["world"] = [float(v) for v in world]
-    if "room" in kinds and "collection" not in r:
-        raise ToolError("passes に room（部屋）を入れるときは、room.collection に部屋の物体のコレクションの名前を書いてください")
-    s["room"] = r
+    s["room"] = _pass_room_settings(parameters, kinds)
     shade = _section(parameters, "shade", SHADE_KEYS)
     sh = {}
     if "studio_light" in shade:
@@ -549,17 +589,7 @@ def _pass_settings(parameters, recipe_dir=None):
         s["fps"] = float(number(parameters, "fps", minimum=0, exclusive=True))
     if parameters.get("only") is not None:
         s["only"] = _render_settings({"only": parameters["only"]})["only"]
-    mirror = _section(parameters, "mirror", MIRROR_KEYS)
-    m = {}
-    if "passes" in mirror:
-        flipped = mirror["passes"]
-        if (not isinstance(flipped, list) or len(set(flipped)) != len(flipped)
-                or not all(isinstance(k, str) and k in pass_render.MIRRORED for k in flipped)):
-            raise ToolError(f"mirror.passes は、床で反転したカメラでも描く要素（{', '.join(pass_render.MIRRORED)}。重ならない）の並びにしてください: "
-                            f"{flipped!r}")
-        m["passes"] = flipped
-    if "height" in mirror:
-        m["height"] = float(number(mirror, "height"))
+    m = _pass_mirror_settings(parameters, pass_render)
     s["mirror"] = m
     s["phantoms"] = _phantom_settings(_section(parameters, "phantoms", PHANTOM_KEYS))
     s["fx"] = _fx_settings(_section(parameters, "fx", FX_KEYS))
@@ -840,6 +870,7 @@ def render_passes(inputs, parameters, outputs, context):
     if needed and bones is None:
         raise ToolError(f"render.passes の fx（効果）の点（{', '.join(needed)}）には、inputs の bones（骨の通り道）が要ります")
     if needed:
+        assert bones is not None
         known = set((bones.get("points") or {}).keys()) | set((bones.get("bones") or {}).keys())
         absent = [name for name in needed if name not in known]
         if absent:
@@ -1034,10 +1065,29 @@ def _color(value, where):
     return [float(v) for v in value]
 
 
+def _part_camera_settings(parameters):
+    camera = _section(parameters, "camera", PART_CAMERA_KEYS)
+    c = {}
+    for key in ("height", "lens"):
+        if key in camera:
+            c[key] = float(number(camera, key, minimum=0, exclusive=True))
+    for key in ("yaw", "center"):
+        if key in camera:
+            c[key] = float(number(camera, key))
+    if "target" in camera:
+        target = camera["target"]
+        if not (isinstance(target, list) and len(target) == 2
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in target)):
+            raise ToolError(f"camera.target は狙う点 [x, y]（m）にしてください: {target!r}")
+        c["target"] = [float(v) for v in target]
+    return c
+
+
 def _part_settings(parameters):
     """render.part_colors のパラメーターを確かめ、台本の settings にする（省いた値は台本の既定。長さは m）。"""
     from .pose_parameters import named_poses
 
+    s: dict[str, Any]
     if "poses" in parameters:
         poses = named_poses(parameters)
         s = {"poses": poses, "frames": list(range(1, len(poses) + 1))}
@@ -1086,21 +1136,7 @@ def _part_settings(parameters):
         s["cavity"] = _flag(parameters, "cavity")
     if parameters.get("armature") is not None:
         s["armature"] = _name(parameters["armature"], "armature")
-    camera = _section(parameters, "camera", PART_CAMERA_KEYS)
-    c = {}
-    for key in ("height", "lens"):
-        if key in camera:
-            c[key] = float(number(camera, key, minimum=0, exclusive=True))
-    for key in ("yaw", "center"):
-        if key in camera:
-            c[key] = float(number(camera, key))
-    if "target" in camera:
-        target = camera["target"]
-        if not (isinstance(target, list) and len(target) == 2
-                and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in target)):
-            raise ToolError(f"camera.target は狙う点 [x, y]（m）にしてください: {target!r}")
-        c["target"] = [float(v) for v in target]
-    s["camera"] = c
+    s["camera"] = _part_camera_settings(parameters)
     return s
 
 

@@ -60,17 +60,7 @@ def twin_of(name, data, objects):
     return same[0] if len(same) == 1 else None
 
 
-def main(argv=None):
-    import bpy  # Blender の中でだけ使える
-    from mathutils.kdtree import KDTree
-
-    if argv is None:
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = parse_args(argv)
-    with open(a.settings, encoding="utf-8") as stream:
-        settings = json.load(stream)
-    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
-    scene, layer = bpy.context.scene, bpy.context.view_layer
+def _select_export_objects(bpy, scene, layer, settings):
     if abs(scene.unit_settings.scale_length - 1.0) > 1e-9:
         raise SystemExit(f"1 Blender 単位 = 1 m のシーンだけを扱います（scale_length {scene.unit_settings.scale_length}）")
     every = [o for o in scene.objects if o.type == "ARMATURE"]
@@ -105,6 +95,71 @@ def main(argv=None):
         obj.select_set(True)
         if not obj.select_get():
             raise SystemExit(f"{obj.name} を選べません（隠したコレクションの中など）。見えるコレクションに入れてください")
+    return armatures, meshes
+
+
+def _eval_mesh_world(bpy, obj, picks=None):
+    evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh = evaluated.to_mesh()
+    points = np.zeros(len(mesh.vertices) * 3)
+    mesh.vertices.foreach_get("co", points)
+    evaluated.to_mesh_clear()
+    world = np.array(evaluated.matrix_world)
+    points = points.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3]
+    return points if picks is None else points[picks]
+
+
+def _count_over_four_bones(meshes, armatures):
+    bones = {bone.name for arm in armatures for bone in arm.data.bones}
+    heavy = {}
+    for obj in meshes:
+        groups = {g.index for g in obj.vertex_groups if g.name in bones}
+        count = sum(1 for v in obj.data.vertices if sum(1 for g in v.groups if g.group in groups and g.weight > 1e-4) > 4)
+        if count:
+            heavy[obj.name] = count
+    return heavy
+
+
+def _measure_round_trip(bpy, filepath, fps, first, frames, picks, data_name, before, KDTree):
+    bpy.ops.wm.read_homefile(use_empty=True, use_factory_startup=True)
+    scene = bpy.context.scene
+    scene.render.fps, scene.render.fps_base = max(int(round(fps)), 1), max(int(round(fps)), 1) / fps
+    old = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=filepath)
+    back = [o for o in bpy.data.objects if o not in old and o.type == "MESH"]
+    starts = [action.frame_range[0] for action in bpy.data.actions]
+    shift = (min(starts) if starts else first) - first
+    rows = []
+    for name in picks:
+        twin = twin_of(name, data_name[name], back)
+        if twin is None:
+            rows.append({"mesh": name, "missing": True})
+            continue
+        worst = []
+        for frame in frames:
+            scene.frame_set(int(np.floor(frame + shift)), subframe=float((frame + shift) % 1))
+            points = _eval_mesh_world(bpy, twin)
+            tree = KDTree(len(points))
+            for index, point in enumerate(points):
+                tree.insert(point, index)
+            tree.balance()
+            worst.append(max(tree.find(point)[2] for point in before[name, frame]) * 1000)
+        rows.append({"mesh": name, "points": len(picks[name]), "max_mm": [round(float(v), 4) for v in worst]})
+    return {"frames": frames, "meshes": rows}
+
+
+def main(argv=None):
+    import bpy  # Blender の中でだけ使える
+    from mathutils.kdtree import KDTree
+
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = parse_args(argv)
+    with open(a.settings, encoding="utf-8") as stream:
+        settings = json.load(stream)
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
+    scene, layer = bpy.context.scene, bpy.context.view_layer
+    armatures, meshes = _select_export_objects(bpy, scene, layer, settings)
     first, last = settings.get("frames") or (scene.frame_start, scene.frame_end)
     scene.frame_start, scene.frame_end = first, last
     fps = scene.render.fps / scene.render.fps_base
@@ -116,24 +171,14 @@ def main(argv=None):
     frames = sample_frames(first, last, settings.get("samples", 3)) if settings.get("samples", 3) else []
     if not settings.get("animation", True):
         frames = frames[:1]
-
-    def shape(obj, picks=None):
-        evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
-        mesh = evaluated.to_mesh()
-        points = np.zeros(len(mesh.vertices) * 3)
-        mesh.vertices.foreach_get("co", points)
-        evaluated.to_mesh_clear()
-        world = np.array(evaluated.matrix_world)
-        points = points.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3]
-        return points if picks is None else points[picks]
     scene.frame_set(first)
-    picks = {o.name: picked_points(len(shape(o))) for o in meshes}
+    picks = {o.name: picked_points(len(_eval_mesh_world(bpy, o))) for o in meshes}
     data_name = {o.name: o.data.name for o in meshes}     # 読み直しで、物の名前が付け直されたメッシュを探すため
     before = {}
     for frame in frames:
         scene.frame_set(frame)
         for obj in meshes:
-            before[obj.name, frame] = shape(obj, picks[obj.name])
+            before[obj.name, frame] = _eval_mesh_world(bpy, obj, picks[obj.name])
     scene.frame_set(first)
     wanted = {"filepath": os.path.abspath(a.out_glb), "export_format": "GLB", "use_selection": True, "export_yup": True, "export_apply": apply,
               "export_animations": settings.get("animation", True), "export_animation_mode": "SCENE", "export_anim_scene_split_object": False,
@@ -147,44 +192,14 @@ def main(argv=None):
     os.makedirs(os.path.dirname(wanted["filepath"]), exist_ok=True)
     if bpy.ops.export_scene.gltf(**{k: v for k, v in wanted.items() if k in known}) != {"FINISHED"} or not os.path.exists(wanted["filepath"]):
         raise SystemExit("GLB の書き出しに失敗しました")
-    heavy = {}
-    for obj in meshes:
-        bones = {bone.name for arm in armatures for bone in arm.data.bones}
-        groups = {g.index for g in obj.vertex_groups if g.name in bones}
-        count = sum(1 for v in obj.data.vertices if sum(1 for g in v.groups if g.group in groups and g.weight > 1e-4) > 4)
-        if count:
-            heavy[obj.name] = count
+    heavy = _count_over_four_bones(meshes, armatures)
     flat = sorted({slot.material.name for obj in meshes for slot in obj.material_slots if slot.material and not principled(slot.material)})
     report = {"schema_version": "model3d-glb-export/0.1", "blender": bpy.app.version_string, "armatures": [o.name for o in armatures],
               "meshes": [o.name for o in meshes], "frames": [first, last], "fps": fps, "animation": settings.get("animation", True),
               "ignored_options": sorted(set(wanted) - known), "over_four_bones": heavy, "materials_not_carried": flat,
               "modifiers_not_applied": {} if apply else {k: v for k, v in skins.items() if v}, "round_trip": None}
     if frames:
-        bpy.ops.wm.read_homefile(use_empty=True, use_factory_startup=True)
-        scene = bpy.context.scene
-        scene.render.fps, scene.render.fps_base = max(int(round(fps)), 1), max(int(round(fps)), 1) / fps
-        old = set(bpy.data.objects)
-        bpy.ops.import_scene.gltf(filepath=wanted["filepath"])
-        back = [o for o in bpy.data.objects if o not in old and o.type == "MESH"]
-        starts = [action.frame_range[0] for action in bpy.data.actions]
-        shift = (min(starts) if starts else first) - first
-        rows = []
-        for name in picks:
-            twin = twin_of(name, data_name[name], back)
-            if twin is None:
-                rows.append({"mesh": name, "missing": True})
-                continue
-            worst = []
-            for frame in frames:
-                scene.frame_set(int(np.floor(frame + shift)), subframe=float((frame + shift) % 1))
-                points = shape(twin)
-                tree = KDTree(len(points))
-                for index, point in enumerate(points):
-                    tree.insert(point, index)
-                tree.balance()
-                worst.append(max(tree.find(point)[2] for point in before[name, frame]) * 1000)
-            rows.append({"mesh": name, "points": len(picks[name]), "max_mm": [round(float(v), 4) for v in worst]})
-        report["round_trip"] = {"frames": frames, "meshes": rows}
+        report["round_trip"] = _measure_round_trip(bpy, wanted["filepath"], fps, first, frames, picks, data_name, before, KDTree)
     os.makedirs(os.path.dirname(os.path.abspath(a.report)), exist_ok=True)
     with open(a.report, "w", encoding="utf-8") as stream:
         json.dump(report, stream, ensure_ascii=False, indent=1)

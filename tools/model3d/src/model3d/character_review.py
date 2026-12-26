@@ -4,6 +4,7 @@ import re
 import shutil
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from .blender_adapter import launcher
 from .io import ToolError, atomic_json, read_json, resolve_path, sha256
@@ -43,6 +44,35 @@ def _source(base, data):
     return source
 
 
+def _validate_event_target(event, identifier):
+    if sum(k in event for k in ("frame", "peak", "finding")) != 1:
+        raise ToolError(f"{identifier} needs exactly one frame, peak or finding")
+    if "frame" in event and type(event["frame"]) is not int:
+        raise ToolError("frame must be an integer")
+    if type(event.get("rest", False)) is not bool or (event.get("rest") and "frame" not in event):
+        raise ToolError("rest requires an explicit frame")
+    if "disable" in event:
+        control = _object(event["disable"], ("object", "hide", "modifier", "shape_key"), "disable")
+        _name(control.get("object"), "disable.object")
+        if len(control) != 2 or ("hide" in control and control["hide"] is not True):
+            raise ToolError("disable takes one shape_key, modifier or hide:true")
+        for k in ("modifier", "shape_key"):
+            if k in control:
+                _name(control[k], k)
+    if "peak" in event:
+        peak = _object(event["peak"], ("object", "shape_key", "range"), "peak")
+        for k in ("object", "shape_key"):
+            _name(peak.get(k), k)
+        bounds = peak.get("range")
+        if not isinstance(bounds, list) or len(bounds) != 2 or any(type(n) is not int for n in bounds) or bounds[0] > bounds[1]:
+            raise ToolError("peak.range must be [first_frame, last_frame] in ascending order")
+    if "finding" in event:
+        finding = _object(event["finding"], ("kind", "label"), "finding")
+        if finding.get("kind") not in ("sections", "expressions"):
+            raise ToolError("finding.kind must be sections or expressions")
+        _name(finding.get("label"), "finding.label")
+
+
 def _events(data):
     if not isinstance(data, list) or not data:
         raise ToolError("At least one review event is required")
@@ -80,32 +110,7 @@ def _events(data):
             value = measurement.get("value")
             if type(value) not in (int, float) or not math.isfinite(value):
                 raise ToolError("measurement.value must be a finite number")
-        if sum(k in event for k in ("frame", "peak", "finding")) != 1:
-            raise ToolError(f"{identifier} needs exactly one frame, peak or finding")
-        if "frame" in event and type(event["frame"]) is not int:
-            raise ToolError("frame must be an integer")
-        if type(event.get("rest", False)) is not bool or (event.get("rest") and "frame" not in event):
-            raise ToolError("rest requires an explicit frame")
-        if "disable" in event:
-            control = _object(event["disable"], ("object", "hide", "modifier", "shape_key"), "disable")
-            _name(control.get("object"), "disable.object")
-            if len(control) != 2 or ("hide" in control and control["hide"] is not True):
-                raise ToolError("disable takes one shape_key, modifier or hide:true")
-            for k in ("modifier", "shape_key"):
-                if k in control:
-                    _name(control[k], k)
-        if "peak" in event:
-            peak = _object(event["peak"], ("object", "shape_key", "range"), "peak")
-            for k in ("object", "shape_key"):
-                _name(peak.get(k), k)
-            bounds = peak.get("range")
-            if not isinstance(bounds, list) or len(bounds) != 2 or any(type(n) is not int for n in bounds) or bounds[0] > bounds[1]:
-                raise ToolError("peak.range must be [first_frame, last_frame] in ascending order")
-        if "finding" in event:
-            finding = _object(event["finding"], ("kind", "label"), "finding")
-            if finding.get("kind") not in ("sections", "expressions"):
-                raise ToolError("finding.kind must be sections or expressions")
-            _name(finding.get("label"), "finding.label")
+        _validate_event_target(event, identifier)
     return data
 
 
@@ -120,7 +125,7 @@ def _resolve_events(events, report, source, blender, stage):
         peak_values = read_json(output)
     resolved = []
     for spec in events:
-        event = dict(spec, observations=[])
+        event: dict[str, Any] = dict(spec, observations=[])
         for m in event.get("measurements", []):
             event["observations"].append(f"{m['label']}: {m['value']} {m['unit']} (入力した測定値)")
         if "peak" in spec:

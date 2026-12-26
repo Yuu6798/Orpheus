@@ -478,6 +478,193 @@ def note_settled(kind, T, times, same, redrawn, unsettled):
         unsettled.setdefault(kind, []).append(T)
 
 
+def _setup_expressions(bpy, expressions, character):
+    face_nodes, face_images, face_objects = [], {}, []
+    if not expressions:
+        return face_nodes, face_images, face_objects
+    names = {o.name for o in character}
+    absent = sorted(set(expressions["objects"]) - names)
+    if absent:
+        raise SystemExit(f"expressions の物体が、描画に出る人物の物体にありません: {absent}")
+    for name, path in expressions["images"].items():
+        face_images[name] = bpy.data.images.load(path)
+    for name in expressions["objects"]:
+        obj = bpy.data.objects[name]
+        face_objects.append(obj)
+        for material in [slot.material for slot in obj.material_slots] if obj.type == "MESH" else []:   # 実際に描く材質
+            if material is None or material.node_tree is None:
+                continue
+            for node in material.node_tree.nodes:
+                if node.type == "TEX_IMAGE" and node.image:
+                    face_nodes.append((node, node.image))
+                    for image in face_images.values():
+                        image.colorspace_settings.name = node.image.colorspace_settings.name
+    if face_images and not face_nodes:
+        raise SystemExit(f"expressions の物体 {expressions['objects']} に、差し替える画像ノードがありません")
+    shared = sorted({f"{material.name}（{other.name}）" for obj in face_objects if obj.type == "MESH"
+                     for material in [slot.material for slot in obj.material_slots] if material is not None for other in bpy.data.objects
+                     if other.type == "MESH" and other.name not in expressions["objects"]
+                     and material in [slot.material for slot in other.material_slots]})
+    if face_images and shared:                       # 材質の画像ノードを差し替えるので、分け合う物体の絵まで変わる
+        raise SystemExit("expressions の物体の材質を、ほかの物体も使っています（絵を差し替えると、その物体の絵も変わる。材質を"
+                         f"その物体だけのものにしてください）: {shared}")
+    used_keys = list(expressions["shape_keys"].values()) + list(expressions.get("values", {}))
+    for key in used_keys:
+        if not any(o.type == "MESH" and o.data.shape_keys is not None and key in o.data.shape_keys.key_blocks for o in face_objects):
+            raise SystemExit(f"expressions の形状キー {key} が、objects の物体にありません")
+    absolute = sorted(o.name for o in face_objects if o.type == "MESH" and o.data.shape_keys is not None
+                      and not o.data.shape_keys.use_relative and any(k in o.data.shape_keys.key_blocks for k in used_keys))
+    if absolute:                                     # 絶対の形状キーは時間で形を選ぶので、値で入り切りできない
+        raise SystemExit(f"expressions の形状キーを持つ {absolute} の形状キーは絶対（Relative のチェックなし）です。表情の形状キーは値で"
+                         "入り切りするので、相対の形状キーにしてください")
+    return face_nodes, face_images, face_objects
+
+
+def _setup_pass_objects(bpy, sc, character, room, kinds, settings, unit, a):
+    disc = None
+    if "disc" in kinds:
+        bpy.ops.mesh.primitive_circle_add(vertices=int(settings["disc"]["vertices"]), radius=settings["disc"]["radius"] / unit,
+                                          fill_type="NGON", location=(0.0, 0.0, settings["disc"]["height"] / unit))
+        disc = bpy.context.object
+        disc.name = DISC_NAME
+        disc.hide_render = True
+        for coll in list(disc.users_collection):         # 今のコレクションが描画から外されていても描けるよう、シーンの直下に置く
+            coll.objects.unlink(disc)
+        sc.collection.objects.link(disc)
+    bases = {base_kind(k) for k in kinds}
+    effect = pool_obj = None
+    if "fx" in bases:                                    # 効果の入れ物（毎コマ入れ直す）。人物は頂点の色を黒にして、効果の要素で黒く描く
+        effect = bpy.data.objects.new(FX_NAME, bpy.data.meshes.new(FX_NAME))
+        sc.collection.objects.link(effect)
+        for o in character:
+            if o.type != "MESH":
+                continue
+            black = o.data.color_attributes.get(FX_BLACK) or o.data.color_attributes.new(FX_BLACK, "FLOAT_COLOR", "POINT")
+            black.data.foreach_set("color", np.tile(np.array([0, 0, 0, 1], dtype=np.float32), len(o.data.vertices)))
+            o.data.color_attributes.active_color = black
+            o.data.color_attributes.render_color_index = list(o.data.color_attributes).index(black)
+    others = [o for o in character if o.type != "MESH"] if effect is not None and settings["fx"].get("occluders") == "all" else []
+    copies = empty_copies(bpy, sc, others)
+    if "pool" in bases:
+        pool_obj = bpy.data.objects.new(POOL_NAME, bpy.data.meshes.new(POOL_NAME))
+        sc.collection.objects.link(pool_obj)
+        quads, colors = pool_quads(settings["pool"])
+        set_quads(pool_obj, quads / unit, colors)
+    world = apply_render(bpy, settings)
+    handles = {"character": character, "room": sorted(room, key=lambda o: o.name), "disc": disc, "world": world, "fx": effect,
+               "pool": pool_obj, "solids": list(copies.values())}
+    shapes, fx_points_at = None, None
+    if effect is not None:
+        fx = settings["fx"]
+        shapes = fx_shapes.Shapes(fx["shapes"])
+        needed = fx_points(settings)
+        if needed:
+            if not a.bones:
+                raise SystemExit(f"効果の点（{needed}）には --bones（骨の通り道）が要ります")
+            with open(a.bones, encoding="utf-8") as stream:
+                fx_points_at = point_track.Samples(json.load(stream), {name: float(fx["sigmas"].get(name, 0.0)) for name in needed},
+                                                   fx["frame0"], fx["fps"] or sc.render.fps / sc.render.fps_base, fx["reach"])
+    return disc, effect, others, copies, handles, shapes, fx_points_at
+
+
+def _measure_dancer_path(bpy, sc, arm, plan, by_record, settings, unit, Vector):
+    # 踊り手の点: 骨の付け根の平均を、動きのコマの並びでならす（骨だけを動かして測る。部品の変形は止めて速くする。後で戻す）
+    frames = sorted({f for T, f, _ in plan if by_record.get(T, (None,) * 4)[3] is None})   # 記録に点の無いコマだけ測る
+    mods = [(m, m.show_viewport) for o in bpy.data.objects if o.type == "MESH" for m in o.modifiers]
+    for m, _ in mods:
+        m.show_viewport = False
+    raw = {}
+    try:
+        for f in frames:
+            stage_render.set_frame(sc, f)
+            heads_at = [arm.matrix_world @ arm.pose.bones[b].head for b in settings["dancer"]["bones"]]
+            raw[f] = np.array(sum(heads_at, Vector()) / len(heads_at)) * unit
+    finally:
+        for m, shown in mods:
+            m.show_viewport = shown
+    return dancer_path(raw, frames, settings["dancer"]["sigma"]) if frames else {}
+
+
+def _render_phantoms(bpy, sc, arm, cam, T, f, todo, main_matrix, flip, ghosts, dance_fps, unit, handles, settings, files, draw, Vector):
+    for i, item in enumerate(ghosts["items"]):       # 分身: 踊りの時刻を遅らせ、骨組みをずらして描く（反転したカメラでも）
+        names = [k for k in (f"ph{i}", f"rph{i}") if k in todo]
+        if not names:
+            continue
+        stage_render.set_frame(sc, stage_render.motion_frame(f - item["delay"] * dance_fps))
+        base = arm.location.copy()
+        offset = list(item["offset"]) + [0.0] * (3 - len(item["offset"]))
+        shift = Vector(offset) / unit
+        if arm.parent is not None:                   # location は親の座標で効く（世界の座標でずらす）
+            parent = arm.parent.matrix_world @ arm.matrix_parent_inverse
+            shift = Vector(local_offset(shift, [list(row) for row in parent.to_3x3()]))
+        arm.location = base + shift
+        for k in names:
+            cam.matrix_world = main_matrix if k.startswith("ph") else flip @ main_matrix
+            bpy.context.view_layer.update()
+            set_pass(bpy, k, handles, settings)
+            draw(k, T, files[k])
+        arm.location = base
+
+
+def _render_all_passes(bpy, sc, arm, cam, plan, a, settings, unit, fps, kinds, mirrored, ghost_kinds, flip, place,
+                       expressions, set_expression, effect, others, copies, handles, shapes, fx_points_at, ghosts, dance_fps, Vector):
+    only = set(settings["only"]) if settings["only"] else None
+    for kind in kinds:
+        os.makedirs(os.path.join(a.passes_dir, kind), exist_ok=True)
+    rendered, existing = {k: [] for k in kinds}, {k: [] for k in kinds}
+    shown, valued = {}, {}                               # 描いたコマの表情（T → 名前）と values の形状キーの値
+    open_objects, settle, redrawn, unsettled = set(), settings.get("settle") or 1, {}, {}
+
+    def draw(kind, T, out_path):
+        sc.render.filepath = out_path
+        times, same = draw_settled(lambda: bpy.ops.render.render(write_still=True), out_path, settle)
+        note_settled(kind, T, times, same, redrawn, unsettled)
+        rendered[kind].append(T)
+
+    began = time.time()
+    for T, f, spec in plan:
+        if only is not None and T not in only:
+            continue
+        files = {k: os.path.join(a.passes_dir, pass_file(k, T, settings["format"])) for k in kinds}
+        active = [k for k in kinds if drawn_at(k, (T - 1) / fps, settings)]
+        todo = [k for k in active if not os.path.exists(files[k])]
+        for k in active:
+            if k not in todo:
+                existing[k].append(T)
+        if not todo:
+            continue
+        t0 = time.time()
+        stage_render.set_frame(sc, f)
+        if expressions:
+            shown[T], valued[T] = set_expression((T - 1) / fps)
+        assigned = place(T, f, spec)[3]
+        bpy.context.view_layer.update()
+        main_matrix = assigned if assigned is not None else cam.matrix_world.copy()   # 反転と分身は、このコマの入れた行列から
+        if effect is not None and any(base_kind(k) == "fx" for k in todo):   # 効果の形（このカメラを向く。反転したカメラでも同じ形）
+            camera = np.array([list(row) for row in main_matrix], dtype=float)
+            camera[:3, 3] *= unit
+            fx_fps = settings["fx"]["fps"] or sc.render.fps / sc.render.fps_base
+            quads, colors = shapes.frame(fx_state(settings["fx"], (T - 1) / fps, f, fx_fps, camera, fx_points_at))
+            set_quads(effect, quads / unit, colors)
+            open_objects.update(solid_copies(bpy, others, copies))
+            bpy.context.view_layer.update()
+        for k in todo:
+            if k in mirrored or k in ghost_kinds:
+                continue
+            set_pass(bpy, k, handles, settings)
+            draw(k, T, files[k])
+        flipped = [k for k in todo if k in mirrored]
+        if flipped:                                      # 床で反転したカメラ（入れた行列に左から鏡の行列。試作と同じ）
+            cam.matrix_world = flip @ main_matrix
+            bpy.context.view_layer.update()
+            for k in flipped:
+                set_pass(bpy, k, handles, settings)
+                draw(k, T, files[k])
+        _render_phantoms(bpy, sc, arm, cam, T, f, todo, main_matrix, flip, ghosts, dance_fps, unit, handles, settings, files, draw, Vector)
+        print(f"T {T} f {f} {len(todo)} passes {time.time() - t0:.2f}s", flush=True)
+    return rendered, existing, shown, valued, open_objects, settle, redrawn, unsettled, time.time() - began
+
+
 def main(argv=None):
     import bpy  # Blender の中でだけ使える
     from mathutils import Matrix, Vector
@@ -523,43 +710,7 @@ def main(argv=None):
     if "head" in kinds and absent:
         raise SystemExit(f"顔の物体が、描画に出る人物の物体にありません: {absent}")
     expressions = settings["expressions"]
-    face_nodes, face_images, face_objects = [], {}, []
-    if expressions:                                     # 表情の絵を読み、差し替える画像ノードを集める（試作と同じ）
-        names = {o.name for o in character}
-        absent = sorted(set(expressions["objects"]) - names)
-        if absent:
-            raise SystemExit(f"expressions の物体が、描画に出る人物の物体にありません: {absent}")
-        for name, path in expressions["images"].items():
-            face_images[name] = bpy.data.images.load(path)
-        for name in expressions["objects"]:
-            obj = bpy.data.objects[name]
-            face_objects.append(obj)
-            for material in [slot.material for slot in obj.material_slots] if obj.type == "MESH" else []:   # 実際に描く材質
-                if material is None or material.node_tree is None:
-                    continue
-                for node in material.node_tree.nodes:
-                    if node.type == "TEX_IMAGE" and node.image:
-                        face_nodes.append((node, node.image))
-                        for image in face_images.values():
-                            image.colorspace_settings.name = node.image.colorspace_settings.name
-        if face_images and not face_nodes:
-            raise SystemExit(f"expressions の物体 {expressions['objects']} に、差し替える画像ノードがありません")
-        shared = sorted({f"{material.name}（{other.name}）" for obj in face_objects if obj.type == "MESH"
-                         for material in [slot.material for slot in obj.material_slots] if material is not None for other in bpy.data.objects
-                         if other.type == "MESH" and other.name not in expressions["objects"]
-                         and material in [slot.material for slot in other.material_slots]})
-        if face_images and shared:                       # 材質の画像ノードを差し替えるので、分け合う物体の絵まで変わる
-            raise SystemExit("expressions の物体の材質を、ほかの物体も使っています（絵を差し替えると、その物体の絵も変わる。材質を"
-                             f"その物体だけのものにしてください）: {shared}")
-        used_keys = list(expressions["shape_keys"].values()) + list(expressions.get("values", {}))
-        for key in used_keys:
-            if not any(o.type == "MESH" and o.data.shape_keys is not None and key in o.data.shape_keys.key_blocks for o in face_objects):
-                raise SystemExit(f"expressions の形状キー {key} が、objects の物体にありません")
-        absolute = sorted(o.name for o in face_objects if o.type == "MESH" and o.data.shape_keys is not None
-                          and not o.data.shape_keys.use_relative and any(k in o.data.shape_keys.key_blocks for k in used_keys))
-        if absolute:                                     # 絶対の形状キーは時間で形を選ぶので、値で入り切りできない
-            raise SystemExit(f"expressions の形状キーを持つ {absolute} の形状キーは絶対（Relative のチェックなし）です。表情の形状キーは値で"
-                             "入り切りするので、相対の形状キーにしてください")
+    face_nodes, face_images, face_objects = _setup_expressions(bpy, expressions, character)
 
     def set_expression(t):
         """時刻 t の表情の絵と形状キーにする。戻り: (表情の名前（times が無ければ None）, values の形状キーに入れた値)。"""
@@ -576,49 +727,7 @@ def main(argv=None):
                     keys.key_blocks[key].value = value
         return name, {key: values[key] for key in expressions.get("values", {})}
 
-    disc = None
-    if "disc" in kinds:
-        bpy.ops.mesh.primitive_circle_add(vertices=int(settings["disc"]["vertices"]), radius=settings["disc"]["radius"] / unit,
-                                          fill_type="NGON", location=(0.0, 0.0, settings["disc"]["height"] / unit))
-        disc = bpy.context.object
-        disc.name = DISC_NAME
-        disc.hide_render = True
-        for coll in list(disc.users_collection):         # 今のコレクションが描画から外されていても描けるよう、シーンの直下に置く
-            coll.objects.unlink(disc)
-        sc.collection.objects.link(disc)
-    bases = {base_kind(k) for k in kinds}
-    effect = pool_obj = None
-    if "fx" in bases:                                    # 効果の入れ物（毎コマ入れ直す）。人物は頂点の色を黒にして、効果の要素で黒く描く
-        effect = bpy.data.objects.new(FX_NAME, bpy.data.meshes.new(FX_NAME))
-        sc.collection.objects.link(effect)
-        for o in character:
-            if o.type != "MESH":
-                continue
-            black = o.data.color_attributes.get(FX_BLACK) or o.data.color_attributes.new(FX_BLACK, "FLOAT_COLOR", "POINT")
-            black.data.foreach_set("color", np.tile(np.array([0, 0, 0, 1], dtype=np.float32), len(o.data.vertices)))
-            o.data.color_attributes.active_color = black
-            o.data.color_attributes.render_color_index = list(o.data.color_attributes).index(black)
-    others = [o for o in character if o.type != "MESH"] if effect is not None and settings["fx"].get("occluders") == "all" else []
-    copies = empty_copies(bpy, sc, others)
-    if "pool" in bases:
-        pool_obj = bpy.data.objects.new(POOL_NAME, bpy.data.meshes.new(POOL_NAME))
-        sc.collection.objects.link(pool_obj)
-        quads, colors = pool_quads(settings["pool"])
-        set_quads(pool_obj, quads / unit, colors)
-    world = apply_render(bpy, settings)
-    handles = {"character": character, "room": sorted(room, key=lambda o: o.name), "disc": disc, "world": world, "fx": effect,
-               "pool": pool_obj, "solids": list(copies.values())}
-    shapes, fx_points_at = None, None
-    if effect is not None:
-        fx = settings["fx"]
-        shapes = fx_shapes.Shapes(fx["shapes"])
-        needed = fx_points(settings)
-        if needed:
-            if not a.bones:
-                raise SystemExit(f"効果の点（{needed}）には --bones（骨の通り道）が要ります")
-            with open(a.bones, encoding="utf-8") as stream:
-                fx_points_at = point_track.Samples(json.load(stream), {name: float(fx["sigmas"].get(name, 0.0)) for name in needed},
-                                                   fx["frame0"], fx["fps"] or sc.render.fps / sc.render.fps_base, fx["reach"])
+    disc, effect, others, copies, handles, shapes, fx_points_at = _setup_pass_objects(bpy, sc, character, room, kinds, settings, unit, a)
 
     cam_s = settings["camera"]
     cam_d = bpy.data.cameras.new("model3d_passes_camera")
@@ -628,21 +737,7 @@ def main(argv=None):
     sc.collection.objects.link(cam)
     sc.camera = cam
 
-    # 踊り手の点: 骨の付け根の平均を、動きのコマの並びでならす（骨だけを動かして測る。部品の変形は止めて速くする。後で戻す）
-    frames = sorted({f for T, f, _ in plan if by_record.get(T, (None,) * 4)[3] is None})   # 記録に点の無いコマだけ測る
-    mods = [(m, m.show_viewport) for o in bpy.data.objects if o.type == "MESH" for m in o.modifiers]
-    for m, _ in mods:
-        m.show_viewport = False
-    raw = {}
-    try:
-        for f in frames:
-            stage_render.set_frame(sc, f)
-            heads_at = [arm.matrix_world @ arm.pose.bones[b].head for b in settings["dancer"]["bones"]]
-            raw[f] = np.array(sum(heads_at, Vector()) / len(heads_at)) * unit
-    finally:
-        for m, shown in mods:
-            m.show_viewport = shown
-    path = dancer_path(raw, frames, settings["dancer"]["sigma"]) if frames else {}
+    path = _measure_dancer_path(bpy, sc, arm, plan, by_record, settings, unit, Vector)
     record_res = record["resolution"] if record is not None else None
 
     def place(T, f, spec):
@@ -673,83 +768,13 @@ def main(argv=None):
             disc.location = (point[0] / unit, point[1] / unit, settings["disc"]["height"] / unit)
         return cam_d.lens, (cam_d.shift_x, cam_d.shift_y), point, assigned
 
-    only = set(settings["only"]) if settings["only"] else None
-    for kind in kinds:
-        os.makedirs(os.path.join(a.passes_dir, kind), exist_ok=True)
-    rendered, existing = {k: [] for k in kinds}, {k: [] for k in kinds}
-    shown = {}                                           # 描いたコマの表情（T → 名前）
-    valued = {}                                          # 描いたコマの values の形状キーの値（T → {キー: 値}）
     fps = settings["fps"] or track.get("fps") or sc.render.fps / sc.render.fps_base
-    open_objects, settle, redrawn, unsettled = set(), settings.get("settle") or 1, {}, {}
-
-    def draw(kind, T, path):
-        sc.render.filepath = path
-        times, same = draw_settled(lambda: bpy.ops.render.render(write_still=True), path, settle)
-        note_settled(kind, T, times, same, redrawn, unsettled)
-        rendered[kind].append(T)
-
     ghosts = settings["phantoms"]
     ghost_kinds = set(phantom_kinds(settings))
     dance_fps = ghosts["fps"] or sc.render.fps / sc.render.fps_base     # 分身の遅れ（秒）を動きのコマに直す fps
-    began = time.time()
-    for T, f, spec in plan:
-        if only is not None and T not in only:
-            continue
-        files = {k: os.path.join(a.passes_dir, pass_file(k, T, settings["format"])) for k in kinds}
-        active = [k for k in kinds if drawn_at(k, (T - 1) / fps, settings)]
-        todo = [k for k in active if not os.path.exists(files[k])]
-        for k in active:
-            if k not in todo:
-                existing[k].append(T)
-        if not todo:
-            continue
-        t0 = time.time()
-        stage_render.set_frame(sc, f)
-        if expressions:
-            shown[T], valued[T] = set_expression((T - 1) / fps)
-        assigned = place(T, f, spec)[3]
-        bpy.context.view_layer.update()
-        main = assigned if assigned is not None else cam.matrix_world.copy()   # 反転と分身は、このコマの入れた行列から
-        if effect is not None and any(base_kind(k) == "fx" for k in todo):   # 効果の形（このカメラを向く。反転したカメラでも同じ形）
-            camera = np.array([list(row) for row in main], dtype=float)
-            camera[:3, 3] *= unit
-            fx_fps = settings["fx"]["fps"] or sc.render.fps / sc.render.fps_base
-            quads, colors = shapes.frame(fx_state(settings["fx"], (T - 1) / fps, f, fx_fps, camera, fx_points_at))
-            set_quads(effect, quads / unit, colors)
-            open_objects.update(solid_copies(bpy, others, copies))
-            bpy.context.view_layer.update()
-        for k in todo:
-            if k in mirrored or k in ghost_kinds:
-                continue
-            set_pass(bpy, k, handles, settings)
-            draw(k, T, files[k])
-        flipped = [k for k in todo if k in mirrored]
-        if flipped:                                      # 床で反転したカメラ（入れた行列に左から鏡の行列。試作と同じ）
-            cam.matrix_world = flip @ main
-            bpy.context.view_layer.update()
-            for k in flipped:
-                set_pass(bpy, k, handles, settings)
-                draw(k, T, files[k])
-        for i, item in enumerate(ghosts["items"]):       # 分身: 踊りの時刻を遅らせ、骨組みをずらして描く（反転したカメラでも）
-            names = [k for k in (f"ph{i}", f"rph{i}") if k in todo]
-            if not names:
-                continue
-            stage_render.set_frame(sc, stage_render.motion_frame(f - item["delay"] * dance_fps))
-            base = arm.location.copy()
-            offset = list(item["offset"]) + [0.0] * (3 - len(item["offset"]))
-            shift = Vector(offset) / unit
-            if arm.parent is not None:                   # location は親の座標で効く（世界の座標でずらす）
-                parent = arm.parent.matrix_world @ arm.matrix_parent_inverse
-                shift = Vector(local_offset(shift, [list(row) for row in parent.to_3x3()]))
-            arm.location = base + shift
-            for k in names:
-                cam.matrix_world = main if k.startswith("ph") else flip @ main
-                bpy.context.view_layer.update()
-                set_pass(bpy, k, handles, settings)
-                draw(k, T, files[k])
-            arm.location = base
-        print(f"T {T} f {f} {len(todo)} passes {time.time() - t0:.2f}s", flush=True)
-    seconds = time.time() - began
+    rendered, existing, shown, valued, open_objects, settle, redrawn, unsettled, seconds = _render_all_passes(
+        bpy, sc, arm, cam, plan, a, settings, unit, fps, kinds, mirrored, ghost_kinds, flip, place,
+        expressions, set_expression, effect, others, copies, handles, shapes, fx_points_at, ghosts, dance_fps, Vector)
 
     # カメラの控え: 並びの全部の T（描いたコマに関係なく）。Blender が持ち直した行列を読む
     entries = []

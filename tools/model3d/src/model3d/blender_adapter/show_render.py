@@ -278,7 +278,7 @@ def apply_links(bpy, links, character):
                 raise SystemExit(f"links[{n}] の光の物体がありません: {name}")
             lights.append(ob)
 
-        def members(value, key):
+        def members(value, key, n=n):
             if value == CHARACTER:
                 return list(character)
             found = []
@@ -403,16 +403,7 @@ def picture_nodes(bpy, expressions):
     return face_nodes, face_images
 
 
-def main(argv=None):
-    import bpy  # Blender の中でだけ使える
-    from mathutils import Matrix
-
-    problem = version_problem(bpy.app.version)
-    if problem:
-        raise SystemExit(problem)
-    if argv is None:
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = parse_args(argv)
+def _load_and_validate_inputs(a):
     with open(a.settings, encoding="utf-8") as stream:
         settings = merged(json.load(stream))
     problem = links_problem(settings["links"])
@@ -444,9 +435,10 @@ def main(argv=None):
                 raise SystemExit(f"lights.{name}.{key} の値 {spec[key]!r} が光のトラックにありません")
     if settings["ambient"] is not None and any(settings["ambient"] not in track[T] for T, _ in plan):
         raise SystemExit(f"ambient の値 {settings['ambient']!r} が光のトラックにありません")
+    return settings, record, track, cameras, rows, plan
 
-    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
-    sc = bpy.context.scene
+
+def _configure_scene(bpy, sc, settings):
     unit = float(sc.unit_settings.scale_length)
     width, height = settings["resolution"]
     engine = {"engine": "BLENDER_EEVEE"}
@@ -501,67 +493,47 @@ def main(argv=None):
         raise SystemExit("ambient を渡しましたが、光を受ける塗り（look.lit）の材質がありません")
     # 踊り手（links の "character"）: .blend にもとからある、描画に出るメッシュ（フックが作る舞台の物は入れない）
     character = [o for o in bpy.data.objects if o.type == "MESH" and toon_look.rendered(o, sc.view_layers)]
-    hooks, hooks_sha, config, config_sha = None, None, {}, None
-    import hashlib
-    if a.hook_config:                                    # フックの値（作品ごとの値）。レシピの入力なので sha256 が実行の記録にも残る
-        config, config_sha = read_hook_config(a.hook_config)
-    ctx = Context(bpy=bpy, scene=sc, unit=unit, settings=settings, track=track, cameras=cameras, config=config)
-    if a.hooks:
-        with open(a.hooks, "rb") as stream:
-            hooks_sha = hashlib.sha256(stream.read()).hexdigest()
-        hook_notice.announce(a.hooks, HOOK_FUNCTIONS)    # 動かす前に、何を動かすかを記録に残す
-        hooks = load_hooks(a.hooks)
-        if hasattr(hooks, "build"):
-            hooks.build(ctx)
-    camera_only_world(None if world_light else sc.world)     # フックが作った空にも効くように、build の後で
-    lights = {}                                          # 光の物体は、フックが作ってもよい（build の後で確かめる）
-    for name in settings["lights"]:
-        ob = bpy.data.objects.get(name)
-        if ob is None or ob.type != "LIGHT":
-            raise SystemExit(f"lights の光の物体がありません: {name}")
-        lights[name] = ob
-    links = apply_links(bpy, settings["links"], character) if settings["links"] else []
-    if settings["engine"] == "cycles":                   # 舞台の材質も、Cycles で描けるかを確かめる（build の後）
-        engine = render_output.use_engine(bpy, sc, "cycles", settings["cycles"])
-    expressions = settings["expressions"]
-    fps = record.get("fps") or sc.render.fps / sc.render.fps_base
+    return unit, engine, render_changes, world_light, lit, character
+
+
+def _prepare_shape_expressions(bpy, expressions, plan, fps):
     shape_targets, key_report = [], {}
-    if expressions and expressions["values"]:
-        # 入れる値が描くときに効くように、この場で（保存しない）形状キーを整える（render.face_sheet と同じ手当て）
-        combos = [(T, pass_render.expression_values(expressions["values"], expression_time(T, f, fps, expressions))) for T, f in plan]
-        for name in expressions["objects"]:
-            ob = bpy.data.objects.get(name)
-            if ob is None or ob.data is None or getattr(ob.data, "shape_keys", None) is None:
-                raise SystemExit(f"expressions の物体に形状キーがありません: {name}")
-            keys = ob.data.shape_keys
-            problem = face_sheet.absolute_keys_problem(name, keys.use_relative)
-            if problem:                                  # 絶対の形状キーは時間で形を選ぶので、値を入れても効かない
-                raise SystemExit(problem)
-            absent = sorted(set(expressions["values"]) - set(keys.key_blocks.keys()))
-            if absent:
-                raise SystemExit(f"{name} に無い形状キー: {absent}")
-            if keys.reference_key.name in expressions["values"]:
-                raise SystemExit(f"expressions の values に {name} の基準のキー {keys.reference_key.name} は入れられません（値を入れても形が変わらない）")
-            states = {k.name: (k.mute, k.slider_min, k.slider_max) for k in keys.key_blocks if k.name in expressions["values"]}
-            unmute, widen = face_sheet.key_changes(combos, states)
-            for key in unmute:                           # ミュートしたキーは、値を入れても形が変わらない
-                keys.key_blocks[key].mute = False
-            for key, (low, high) in widen.items():       # 範囲の外の値は、Blender が範囲の端へ切る
-                keys.key_blocks[key].slider_min, keys.key_blocks[key].slider_max = low, high
-            change = {"unmuted": unmute, "widened": {k: [lo, hi] for k, (lo, hi) in widen.items()}, "pin_off": bool(ob.show_only_shape_key),
-                      "animation_cleared": None}
-            ob.show_only_shape_key = False               # 形状キーを 1 つだけ見せる設定（ピン）は、値を見ない
-            if keys.animation_data is not None:          # アクション・ドライバー・NLA は、描くときに入れた値を上書きする
-                change["animation_cleared"] = {"action": keys.animation_data.action.name if keys.animation_data.action else None,
-                                               "drivers": len(keys.animation_data.drivers), "nla_tracks": len(keys.animation_data.nla_tracks)}
-                keys.animation_data_clear()
-            key_report[name] = change
-            shape_targets.append(keys.key_blocks)
+    if not (expressions and expressions["values"]):
+        return shape_targets, key_report
+    # 入れる値が描くときに効くように、この場で（保存しない）形状キーを整える（render.face_sheet と同じ手当て）
+    combos = [(T, pass_render.expression_values(expressions["values"], expression_time(T, f, fps, expressions))) for T, f in plan]
+    for name in expressions["objects"]:
+        ob = bpy.data.objects.get(name)
+        if ob is None or ob.data is None or getattr(ob.data, "shape_keys", None) is None:
+            raise SystemExit(f"expressions の物体に形状キーがありません: {name}")
+        keys = ob.data.shape_keys
+        problem = face_sheet.absolute_keys_problem(name, keys.use_relative)
+        if problem:                                  # 絶対の形状キーは時間で形を選ぶので、値を入れても効かない
+            raise SystemExit(problem)
+        absent = sorted(set(expressions["values"]) - set(keys.key_blocks.keys()))
+        if absent:
+            raise SystemExit(f"{name} に無い形状キー: {absent}")
+        if keys.reference_key.name in expressions["values"]:
+            raise SystemExit(f"expressions の values に {name} の基準のキー {keys.reference_key.name} は入れられません（値を入れても形が変わらない）")
+        states = {k.name: (k.mute, k.slider_min, k.slider_max) for k in keys.key_blocks if k.name in expressions["values"]}
+        unmute, widen = face_sheet.key_changes(combos, states)
+        for key in unmute:                           # ミュートしたキーは、値を入れても形が変わらない
+            keys.key_blocks[key].mute = False
+        for key, (low, high) in widen.items():       # 範囲の外の値は、Blender が範囲の端へ切る
+            keys.key_blocks[key].slider_min, keys.key_blocks[key].slider_max = low, high
+        change = {"unmuted": unmute, "widened": {k: [lo, hi] for k, (lo, hi) in widen.items()}, "pin_off": bool(ob.show_only_shape_key),
+                  "animation_cleared": None}
+        ob.show_only_shape_key = False               # 形状キーを 1 つだけ見せる設定（ピン）は、値を見ない
+        if keys.animation_data is not None:          # アクション・ドライバー・NLA は、描くときに入れた値を上書きする
+            change["animation_cleared"] = {"action": keys.animation_data.action.name if keys.animation_data.action else None,
+                                           "drivers": len(keys.animation_data.drivers), "nla_tracks": len(keys.animation_data.nla_tracks)}
+            keys.animation_data_clear()
+        key_report[name] = change
+        shape_targets.append(keys.key_blocks)
+    return shape_targets, key_report
 
-    face_nodes, face_images = picture_nodes(bpy, expressions) if expressions and expressions.get("images") else ([], {})
-    face_shown = {}
 
-    # ---- カメラ: 全部のコマのキー（動きのぶれにカメラの動きも入る）。カットの最後のキーは止める ----
+def _setup_camera(bpy, sc, cameras, rows, record, settings, unit, Matrix):
     sensor = float(record.get("sensor_height_mm") or settings["camera"]["sensor_height"])
     clip = record.get("clip_m") or settings["camera"]["clip"]
     resolution = record.get("resolution") or settings["resolution"]
@@ -599,28 +571,14 @@ def main(argv=None):
             curves += 1
             for point in curve.keyframe_points:
                 point.interpolation = "CONSTANT" if int(round(point.co[0])) in held_f else "LINEAR"
+    return cam_d, sensor, shifts, held, curves
 
-    # ---- にじみ（合成。Blender 5.x は scene.compositing_node_group） ----
-    if settings["bloom"] is not None:
-        comp, layers, finish = render_output.start_compositor(bpy, sc, "model3d_show_bloom")
-        glare = comp.nodes.new("CompositorNodeGlare")
-        glare.inputs["Type"].default_value = "Bloom"
-        for key, socket in BLOOM.items():
-            if key in settings["bloom"]:
-                glare.inputs[socket].default_value = settings["bloom"][key]
-        comp.links.new(layers.outputs["Image"], glare.inputs["Image"])
-        finish(glare.outputs["Image"])
-    else:
-        render_changes["render"].update(face_sheet.setting_changes({"use_compositing": sc.render.use_compositing},
-                                                                    {"use_compositing": False}))
-        sc.render.use_compositing = False
-    exr = settings["output"]["exr"]
-    if exr is not None:
-        engine["exr"] = render_output.prepare_exr(bpy, sc, exr)
 
+def _render_frames(bpy, sc, a, plan, cameras, track, settings, unit, fps, lights, lit, cam_d, face_nodes, face_images,
+                   shape_targets, expressions, hooks, ctx, blur, exr):
     os.makedirs(a.frames_dir, exist_ok=True)
     off = set(blur["off"])
-    rendered, blurred, dof_frames, existing = [], [], [], []
+    rendered, blurred, dof_frames, existing, face_shown = [], [], [], [], {}
     began = time.time()
     for T, f in plan:
         target = os.path.join(a.frames_dir, frame_name(T))
@@ -668,7 +626,78 @@ def main(argv=None):
         render_output.write_frame(bpy, sc, target, exr)
         rendered.append(T)
         print(f"T {T} f {f} {time.time() - began:.1f}s", flush=True)
-    seconds = time.time() - began
+    return rendered, blurred, dof_frames, existing, face_shown, time.time() - began
+
+
+def main(argv=None):
+    import hashlib
+
+    import bpy  # Blender の中でだけ使える
+    from mathutils import Matrix
+
+    problem = version_problem(bpy.app.version)
+    if problem:
+        raise SystemExit(problem)
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = parse_args(argv)
+    settings, record, track, cameras, rows, plan = _load_and_validate_inputs(a)
+
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
+    sc = bpy.context.scene
+    width, height = settings["resolution"]
+    unit, engine, render_changes, world_light, lit, character = _configure_scene(bpy, sc, settings)
+    blur = settings["motion_blur"]
+
+    hooks, hooks_sha, config, config_sha = None, None, {}, None
+    if a.hook_config:                                    # フックの値（作品ごとの値）。レシピの入力なので sha256 が実行の記録にも残る
+        config, config_sha = read_hook_config(a.hook_config)
+    ctx = Context(bpy=bpy, scene=sc, unit=unit, settings=settings, track=track, cameras=cameras, config=config)
+    if a.hooks:
+        with open(a.hooks, "rb") as stream:
+            hooks_sha = hashlib.sha256(stream.read()).hexdigest()
+        hook_notice.announce(a.hooks, HOOK_FUNCTIONS)    # 動かす前に、何を動かすかを記録に残す
+        hooks = load_hooks(a.hooks)
+        if hasattr(hooks, "build"):
+            hooks.build(ctx)
+    camera_only_world(None if world_light else sc.world)     # フックが作った空にも効くように、build の後で
+    lights = {}                                          # 光の物体は、フックが作ってもよい（build の後で確かめる）
+    for name in settings["lights"]:
+        ob = bpy.data.objects.get(name)
+        if ob is None or ob.type != "LIGHT":
+            raise SystemExit(f"lights の光の物体がありません: {name}")
+        lights[name] = ob
+    links = apply_links(bpy, settings["links"], character) if settings["links"] else []
+    if settings["engine"] == "cycles":                   # 舞台の材質も、Cycles で描けるかを確かめる（build の後）
+        engine = render_output.use_engine(bpy, sc, "cycles", settings["cycles"])
+    expressions = settings["expressions"]
+    fps = record.get("fps") or sc.render.fps / sc.render.fps_base
+    shape_targets, key_report = _prepare_shape_expressions(bpy, expressions, plan, fps)
+    face_nodes, face_images = picture_nodes(bpy, expressions) if expressions and expressions.get("images") else ([], {})
+    cam_d, sensor, shifts, held, curves = _setup_camera(bpy, sc, cameras, rows, record, settings, unit, Matrix)
+
+    # ---- にじみ（合成。Blender 5.x は scene.compositing_node_group） ----
+    if settings["bloom"] is not None:
+        comp, layers, finish = render_output.start_compositor(bpy, sc, "model3d_show_bloom")
+        glare = comp.nodes.new("CompositorNodeGlare")
+        glare.inputs["Type"].default_value = "Bloom"
+        for key, socket in BLOOM.items():
+            if key in settings["bloom"]:
+                glare.inputs[socket].default_value = settings["bloom"][key]
+        comp.links.new(layers.outputs["Image"], glare.inputs["Image"])
+        finish(glare.outputs["Image"])
+    else:
+        render_changes["render"].update(face_sheet.setting_changes({"use_compositing": sc.render.use_compositing},
+                                                                    {"use_compositing": False}))
+        sc.render.use_compositing = False
+    exr = settings["output"]["exr"]
+    if exr is not None:
+        engine["exr"] = render_output.prepare_exr(bpy, sc, exr)
+
+    rendered, blurred, dof_frames, existing, face_shown, seconds = _render_frames(
+        bpy, sc, a, plan, cameras, track, settings, unit, fps, lights, lit, cam_d, face_nodes, face_images,
+        shape_targets, expressions, hooks, ctx, blur, exr)
+    off = set(blur["off"])
     report = {"schema_version": "model3d-show-render/0.1", "blender": bpy.app.version_string,
               "planned": [{"T": T, "f": f} for T, f in plan], "rendered": rendered, "skipped_existing": existing, "fps": fps, "resolution": [width, height],
               "scale_length": unit, "engine": sc.render.engine, "engine_settings": engine, "samples": settings["samples"],

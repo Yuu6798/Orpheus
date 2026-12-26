@@ -1,6 +1,7 @@
 """区間ごとの動きの量を測る（check.motion_amount）。骨の通り道から、区間ごとの速さ・頭の上下の幅・体の向きの幅・止めの拍を数で出す。
 計算だけ（Blender は使わない）。数を出すだけで、合否（どの区間が弱いか）は決めない。"""
 import math
+from typing import Any
 
 from ..io import ToolError
 from . import check_parameters, execution, register, require
@@ -42,7 +43,7 @@ def settings_of(parameters):
     sections = parameters.get("sections")
     if not isinstance(sections, list) or not sections:
         raise ToolError("check.motion_amount には sections（[{\"name\", \"from\", \"until\"}, …]。1 つ以上）が要ります")
-    s = {"sections": []}
+    s: dict[str, Any] = {"sections": []}
     for n, item in enumerate(sections):
         if not isinstance(item, dict) or set(item) - {"name", "from", "until"} or not {"from", "until"} <= set(item):
             raise ToolError(f"check.motion_amount の sections[{n}] は {{\"name\"（任意）, \"from\", \"until\"}} にしてください: {item!r}")

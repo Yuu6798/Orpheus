@@ -31,6 +31,7 @@ import argparse
 import json
 import os
 import sys
+from typing import Any
 
 import numpy as np
 
@@ -42,7 +43,7 @@ except ImportError:   # Blender が台本として動かすとき
     from stage_render import sync_to_render
     from vrm_apply_motion import use_scene_of
 
-DEFAULTS = {"body": None, "arms": [], "aliases": {}, "frames": None, "armature": None, "depth": 0.002,
+DEFAULTS: dict[str, Any] = {"body": None, "arms": [], "aliases": {}, "frames": None, "armature": None, "depth": 0.002,
             "near": 0.04, "vote": 0.7, "all_groups": False}
 RAY_SEED, RAY_COUNT, RAY_STEPS = 11, 14, 64           # 線を伸ばす向き（決まった乱数）と、1 本の線で数える面の上限（台本と同じ）
 KINDS = ("skin_in_skin", "sleeve_in_skin", "skin_in_sleeve", "sleeve_in_sleeve")
@@ -63,7 +64,7 @@ def dominant(items, aliases):
     for name, weight in items:
         name = aliases.get(name, name)
         totals[name] = totals.get(name, 0.0) + weight
-    return max(totals, key=totals.get) if totals else ""
+    return max(totals, key=lambda name: totals[name]) if totals else ""
 
 
 def triangle_sides(tris, side_of, sleeve):
@@ -76,6 +77,89 @@ def rays():
     """内外を決める線の向き（単位の向き 14 本。決まった乱数。台本と同じ）。"""
     rng = np.random.default_rng(RAY_SEED)
     return [v / np.linalg.norm(v) for v in rng.normal(size=(RAY_COUNT, 3))]
+
+
+def _classify_arm_vertices(body, armature, s):
+    deform = {bone.name for bone in armature.data.bones if bone.use_deform}
+    names = {group.index: group.name for group in body.vertex_groups if s["all_groups"] or group.name in deform}
+    count = len(body.data.vertices)
+    side_of = np.zeros(count, dtype=int)                 # 0 ＝腕でない、1 ＝ arms[0]、2 ＝ arms[1]
+    part_of = [""] * count
+    members = [set(arm["bones"]) for arm in s["arms"]]
+    for vertex in body.data.vertices:
+        if not vertex.groups:
+            continue
+        name = dominant([(names[item.group], item.weight) for item in vertex.groups if item.group in names], s["aliases"])
+        for k, bones in enumerate(members):
+            if name in bones:
+                side_of[vertex.index] = k + 1
+                part_of[vertex.index] = name
+    sleeve = np.zeros(count, dtype=bool)                 # 袖か肌か（初期姿勢で、前腕の骨に沿った位置から。台本と同じ単精度の式）
+    world_body = np.array(body.matrix_world)
+    world_armature = np.array(armature.matrix_world)
+    raw_co = np.empty(count * 3, dtype=np.float64)
+    body.data.vertices.foreach_get("co", raw_co)
+    world_verts = raw_co.reshape(-1, 3) @ world_body[:3, :3].T + world_body[:3, 3]
+    for arm in s["arms"]:
+        head = world_armature[:3, :3] @ np.array(armature.data.bones[arm["forearm"]].head_local) + world_armature[:3, 3]
+        wrist = world_armature[:3, :3] @ np.array(armature.data.bones[arm["wrist"]].head_local) + world_armature[:3, 3]
+        axis = wrist - head
+        denom = float(axis @ axis)
+        forearm_idx = [idx for idx, part in enumerate(part_of) if part == arm["forearm"]]
+        if forearm_idx:
+            t_vals = (world_verts[forearm_idx] - head) @ axis / denom
+            sleeve[forearm_idx] = t_vals < s["sleeve_until"]
+    return count, side_of, sleeve
+
+
+def _ray_crossings(tree, point, direction):
+    hits, origin = 0, point
+    for _ in range(RAY_STEPS):
+        location = tree.ray_cast(origin, direction)[0]
+        if location is None:
+            break
+        hits += 1
+        origin = location + direction * 1e-5
+    return hits
+
+
+def _inside_arm(points, src, dst, side_verts, side_topo, s, directions, need_odd, max_even, Vector, BVHTree, skip=()):
+    """src の腕の頂点のうち、dst の腕の面の内側にあるもの: {頂点の番号: (深さ, 相手の面が袖か)}。"""
+    used, remapped_faces, face_sleeve = side_topo[dst]
+    src_v = side_verts[src]
+    if not len(used) or not len(src_v):
+        return {}
+    dst_pts = points[used]
+    dst_lo = dst_pts.min(axis=0) - s["near"]
+    dst_hi = dst_pts.max(axis=0) + s["near"]
+    src_pts = points[src_v]
+    cand_mask = np.all((src_pts >= dst_lo) & (src_pts <= dst_hi), axis=1)
+    if not cand_mask.any():
+        return {}
+    cand_verts = src_v[cand_mask]
+    tree = BVHTree.FromPolygons([Vector(p) for p in dst_pts], remapped_faces, all_triangles=True)
+    out = {}
+    near_d, depth_d = s["near"], s["depth"]
+    for v in cand_verts.tolist():
+        if v in skip:
+            continue
+        point = Vector(points[v])
+        location, normal, index, distance = tree.find_nearest(point, near_d)
+        if location is None or -(point - location).dot(normal) <= depth_d:
+            continue
+        odd = even = 0
+        for direction in directions:
+            if _ray_crossings(tree, point, direction) % 2 == 1:
+                odd += 1
+                if odd >= need_odd:
+                    break
+            else:
+                even += 1
+                if even > max_even:
+                    break
+        if odd >= need_odd:
+            out[v] = (float(distance), bool(face_sleeve[index]))
+    return out
 
 
 def main(argv=None):
@@ -108,35 +192,7 @@ def main(argv=None):
             obj.hide_viewport = True
     synced = sync_to_render(body)                        # 描く形で測る: 表示と描画でモディファイアの効き方が違えば描画にそろえる（保存しない）
 
-    deform = {bone.name for bone in armature.data.bones if bone.use_deform}
-    names = {group.index: group.name for group in body.vertex_groups if s["all_groups"] or group.name in deform}
-    count = len(body.data.vertices)
-    side_of = np.zeros(count, dtype=int)                 # 0 ＝腕でない、1 ＝ arms[0]、2 ＝ arms[1]
-    part_of = [""] * count
-    members = [set(arm["bones"]) for arm in s["arms"]]
-    for vertex in body.data.vertices:
-        if not vertex.groups:
-            continue
-        name = dominant([(names[item.group], item.weight) for item in vertex.groups if item.group in names], s["aliases"])
-        for k, bones in enumerate(members):
-            if name in bones:
-                side_of[vertex.index] = k + 1
-                part_of[vertex.index] = name
-    sleeve = np.zeros(count, dtype=bool)                 # 袖か肌か（初期姿勢で、前腕の骨に沿った位置から。台本と同じ単精度の式）
-    world_body = np.array(body.matrix_world)
-    world_armature = np.array(armature.matrix_world)
-    raw_co = np.empty(count * 3, dtype=np.float64)
-    body.data.vertices.foreach_get("co", raw_co)
-    world_verts = raw_co.reshape(-1, 3) @ world_body[:3, :3].T + world_body[:3, 3]
-    for arm in s["arms"]:
-        head = world_armature[:3, :3] @ np.array(armature.data.bones[arm["forearm"]].head_local) + world_armature[:3, 3]
-        wrist = world_armature[:3, :3] @ np.array(armature.data.bones[arm["wrist"]].head_local) + world_armature[:3, 3]
-        axis = wrist - head
-        denom = float(axis @ axis)
-        forearm_idx = [idx for idx, part in enumerate(part_of) if part == arm["forearm"]]
-        if forearm_idx:
-            t_vals = (world_verts[forearm_idx] - head) @ axis / denom
-            sleeve[forearm_idx] = t_vals < s["sleeve_until"]
+    count, side_of, sleeve = _classify_arm_vertices(body, armature, s)
     body.data.calc_loop_triangles()
     tris = np.array([t.vertices[:] for t in body.data.loop_triangles])
     base_loops = np.empty(len(body.data.loops), dtype=np.int64)       # 面のつながり（面ごとの頂点の並び）。変形した後と比べる
@@ -174,56 +230,8 @@ def main(argv=None):
         matrix = np.array(evaluated.matrix_world)
         return co.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3]
 
-    def crossings(tree, point, direction):
-        hits, origin = 0, point
-        for _ in range(RAY_STEPS):
-            location = tree.ray_cast(origin, direction)[0]
-            if location is None:
-                break
-            hits += 1
-            origin = location + direction * 1e-5
-        return hits
-
     def inside(points, src, dst, skip=()):
-        """src の腕の頂点のうち、dst の腕の面の内側にあるもの: {頂点の番号: (深さ, 相手の面が袖か)}。"""
-        used, remapped_faces, face_sleeve = side_topo[dst]
-        src_v = side_verts[src]
-        if not len(used) or not len(src_v):
-            return {}
-        dst_pts = points[used]
-        dst_lo = dst_pts.min(axis=0) - s["near"]
-        dst_hi = dst_pts.max(axis=0) + s["near"]
-        src_pts = points[src_v]
-        cand_mask = np.all((src_pts >= dst_lo) & (src_pts <= dst_hi), axis=1)
-        if not cand_mask.any():
-            return {}
-        cand_verts = src_v[cand_mask]
-        tree = BVHTree.FromPolygons([Vector(p) for p in dst_pts], remapped_faces, all_triangles=True)
-        out = {}
-        near_d, depth_d = s["near"], s["depth"]
-        for v in cand_verts.tolist():
-            if v in skip:
-                continue
-            point = Vector(points[v])
-            location, normal, index, distance = tree.find_nearest(point, near_d)
-            if location is None:
-                continue
-            if -(point - location).dot(normal) <= depth_d:
-                continue
-            odd = 0
-            even = 0
-            for direction in directions:
-                if crossings(tree, point, direction) % 2 == 1:
-                    odd += 1
-                    if odd >= need_odd:
-                        break
-                else:
-                    even += 1
-                    if even > max_even:
-                        break
-            if odd >= need_odd:
-                out[v] = (float(distance), bool(face_sleeve[index]))
-        return out
+        return _inside_arm(points, src, dst, side_verts, side_topo, s, directions, need_odd, max_even, Vector, BVHTree, skip)
 
     saved = armature.data.pose_position
     armature.data.pose_position = "REST"

@@ -134,43 +134,21 @@ def key_changes(combos, states):
     return unmute, widen
 
 
-def main(argv=None):
-    import bpy  # Blender の中でだけ使える
-    from mathutils import Vector
-
-    if argv is None:
-        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    a = parse_args(argv)
-    with open(a.settings, encoding="utf-8") as stream:
-        settings = json.load(stream)
-    try:
-        names = image_names([label for label, _ in settings["combos"]], [view["name"] for view in settings["views"]])
-    except ValueError as error:
-        raise SystemExit(str(error))
-    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
-    os.makedirs(a.out_dir, exist_ok=True)
-    head = bpy.data.objects.get(settings["object"])
-    if head is None or head.type != "MESH":
-        raise SystemExit(f"object のメッシュがありません: {settings['object']}")
-    missing = [name for name in settings["hide"] if name not in bpy.data.objects]
-    if missing:
-        raise SystemExit(f"hide の物体がありません: {missing}")
-    for name in settings["hide"]:
-        bpy.data.objects[name].hide_render = True
+def _prepare_face_shape_keys(head, combos):
     problem = absolute_keys_problem(head.name, head.data.shape_keys.use_relative) if head.data.shape_keys else None
     if problem:
         raise SystemExit(problem)
     keys = head.data.shape_keys.key_blocks if head.data.shape_keys else {}
-    absent = sorted({name for _, values in settings["combos"] for name in values if name not in keys})
+    absent = sorted({name for _, values in combos for name in values if name not in keys})
     if absent:
         raise SystemExit(f"{head.name} に無い形状キー: {absent}")
     reference = head.data.shape_keys.reference_key.name if head.data.shape_keys else None
-    if reference is not None and any(reference in values for _, values in settings["combos"]):
+    if reference is not None and any(reference in values for _, values in combos):
         raise SystemExit(f"combos に基準のキー {reference} は入れられません（相対の形状キーの基準は、値を入れても形が変わらない）")
     changes = {"unmuted": [], "widened": {}, "pin_off": False, "animation_cleared": None}
     if head.data.shape_keys is not None:                 # 入れる値が効くように、この場で変える（保存しない）
         states = {key.name: (key.mute, key.slider_min, key.slider_max) for key in keys if key.name != reference}
-        unmute, widen = key_changes(settings["combos"], states)
+        unmute, widen = key_changes(combos, states)
         for name in unmute:
             keys[name].mute = False
         for name, (low, high) in widen.items():          # 広げるだけなので、下の端から変えても上の端を越えない
@@ -184,7 +162,10 @@ def main(argv=None):
     if head.show_only_shape_key:                         # 形状キーを 1 つだけ見せる設定（ピン）は、値を見ない
         head.show_only_shape_key = False
         changes["pin_off"] = True
-    scene = bpy.context.scene
+    return keys, reference, changes
+
+
+def _configure_face_scene(bpy, scene, head, settings):
     scene.render.engine = "BLENDER_EEVEE"
     scene.eevee.taa_render_samples = settings["samples"]
     groups = (("display", scene.display_settings, DISPLAY_FIXED), ("render", scene.render, RENDER_FIXED),
@@ -224,8 +205,10 @@ def main(argv=None):
     scene.camera = cam
     unit = float(scene.unit_settings.scale_length)       # 1 Blender 単位が何 m か（向きの長さは m）
     cam_data.clip_start, cam_data.clip_end = cam_data.clip_start / unit, cam_data.clip_end / unit   # 既定の範囲を m とみなす
-    corners = [head.matrix_world @ Vector(corner) for corner in head.bound_box]
-    box_centre = sum(corners, Vector()) / 8
+    return render_changes, cam, cam_data, unit
+
+
+def _render_face_combos(bpy, scene, cam, cam_data, keys, reference, box_centre, unit, settings, names, out_dir, Vector):
     images = []
     for label, values in settings["combos"]:
         for key in keys:
@@ -240,9 +223,42 @@ def main(argv=None):
             cam.rotation_euler = (centre - cam.location).to_track_quat("-Z", "Y").to_euler()
             cam_data.ortho_scale = ortho_scale
             name = names[(label, view["name"])]
-            scene.render.filepath = os.path.join(os.path.abspath(a.out_dir), name)
+            scene.render.filepath = os.path.join(os.path.abspath(out_dir), name)
             bpy.ops.render.render(write_still=True)
             images.append({"label": label, "view": view["name"], "file": name})
+    return images
+
+
+def main(argv=None):
+    import bpy  # Blender の中でだけ使える
+    from mathutils import Vector
+
+    if argv is None:
+        argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    a = parse_args(argv)
+    with open(a.settings, encoding="utf-8") as stream:
+        settings = json.load(stream)
+    try:
+        names = image_names([label for label, _ in settings["combos"]], [view["name"] for view in settings["views"]])
+    except ValueError as error:
+        raise SystemExit(str(error))
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.blend))
+    os.makedirs(a.out_dir, exist_ok=True)
+    head = bpy.data.objects.get(settings["object"])
+    if head is None or head.type != "MESH":
+        raise SystemExit(f"object のメッシュがありません: {settings['object']}")
+    missing = [name for name in settings["hide"] if name not in bpy.data.objects]
+    if missing:
+        raise SystemExit(f"hide の物体がありません: {missing}")
+    for name in settings["hide"]:
+        bpy.data.objects[name].hide_render = True
+    keys, reference, changes = _prepare_face_shape_keys(head, settings["combos"])
+    scene = bpy.context.scene
+    render_changes, cam, cam_data, unit = _configure_face_scene(bpy, scene, head, settings)
+    corners = [head.matrix_world @ Vector(corner) for corner in head.bound_box]
+    box_centre = sum(corners, Vector()) / 8
+    images = _render_face_combos(bpy, scene, cam, cam_data, keys, reference, box_centre, unit, settings, names, a.out_dir, Vector)
+    size = settings["size"]
     report = {"schema_version": "model3d-face-sheet/0.1", "blender": bpy.app.version_string, "object": head.name, "images": images,
               "box_centre": [float(v) * unit for v in box_centre], "scale_length": unit, "resolution": [size, int(size * 0.9)],
               "key_changes": changes, "render_changes": render_changes, "settings": settings}

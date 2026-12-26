@@ -4,6 +4,7 @@ import os
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import Any
 
 from ..io import ToolError, atomic_json, atomic_npz
 from . import StepResult, execution, motion_parameters, number, register, require, rig_options
@@ -134,18 +135,18 @@ def prepare_keypoints(inputs, parameters, outputs, context):
         points, stance, report = motion.prepare(keypoints, translation, **settings)
     except ValueError as error:
         raise ToolError(f"motion.prepare_keypoints: {error}") from error
-    report = {"schema_version": "model3d-prepared-keypoints/0.1", "input": {"format": form, **notes}, **report}
+    report_out: dict[str, Any] = {"schema_version": "model3d-prepared-keypoints/0.1", "input": {"format": form, **notes}, **report}
     if "points" in outputs:
         focal = notes["focal_length_px_median"]
         _save_npz(outputs["points"], points=points.astype(np.float32), stance=stance.astype(np.float32),
                   focal=np.float64(np.nan if focal is None else focal))
     if "report" in outputs:
-        atomic_json(outputs["report"], report)
-    floor, contact_report = report["floor"], report["contact"]
-    observation = {"kind": "prepare_keypoints", "frames": report["frames"], "replaced_points": report["smoothing"]["replaced_points"],
+        atomic_json(outputs["report"], report_out)
+    floor, contact_report = report_out["floor"], report_out["contact"]
+    observation = {"kind": "prepare_keypoints", "frames": report_out["frames"], "replaced_points": report_out["smoothing"]["replaced_points"],
                    "measured_pitch_deg": floor["measured_pitch_deg"], "applied_pitch_deg": floor["applied_pitch_deg"],
-                   "torso_back_deg": report["torso_back_deg"], "locked_frames": contact_report["locked_frames"],
-                   "max_ankle_step_m": report["max_ankle_step_m"], **notes}
+                   "torso_back_deg": report_out["torso_back_deg"], "locked_frames": contact_report["locked_frames"],
+                   "max_ankle_step_m": report_out["max_ankle_step_m"], **notes}
     return StepResult(observations=[observation])
 
 
@@ -165,7 +166,7 @@ def smooth_keypoints(inputs, parameters, outputs, context):
     require(inputs, ("points",), "motion.smooth_keypoints")
     if "points" not in outputs:
         raise ToolError("motion.smooth_keypoints には points の出力が要ります")
-    error = next(Draft202012Validator(motion_parameters.SMOOTH_KEYPOINTS).iter_errors(parameters), None)
+    error = next(iter(Draft202012Validator(motion_parameters.SMOOTH_KEYPOINTS).iter_errors(parameters)), None)
     if error:
         raise ToolError(f"motion.smooth_keypoints の設定 {error.json_path}: {error.message[:200]}")
     indices = [*parameters["frames"], *parameters.get("anchors", ())]

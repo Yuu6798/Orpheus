@@ -20,6 +20,7 @@ layers: {"orb": 玉, "core": 芯・枝・光条, "halo": 芯のにじみ, "fine"
 `wraps`・`forks`・`motes`（本数・粒の数）、`seed`、`light`（W）、`colour`（光の色。1 つか {"charge", "release", "after"}）。`gain` は既定 1。
 """
 import math
+from typing import Any
 
 import numpy as np
 
@@ -34,7 +35,7 @@ except ImportError:   # Blender が台本として動かすとき
     import fx_strips
 
 UP = np.array([0.0, 0.0, 1.0])
-FORM = {   # 形の作りの定数（台本と同じ。長さは size に掛ける割合）
+FORM: dict[str, Any] = {   # 形の作りの定数（台本と同じ。長さは size に掛ける割合）
     "orb_charge": (0.03, 0.11), "orb_release": (0.07, 0.15), "orb_after": (0.035, 0.012),
     "gather": (0.07, 0.16, 0.0015, 0.003), "gather_jag": 0.30,
     "mote_reach": (0.45, 0.02, 0.03, 0.05), "mote_width": (0.002, 0.004), "mote_speed": 2.5,
