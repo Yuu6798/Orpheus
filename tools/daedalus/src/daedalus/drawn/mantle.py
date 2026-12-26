@@ -337,11 +337,12 @@ class Hull:
         return self.rows[key][i] if 0 <= i < len(self.rows[key]) else []
 
     def loose(self, deep=90.0):
-        """The row from which the side view shows the fringe apart from the rest of the hair."""
+        """The row from which the side view shows the fringe apart from the rest of the hair: below everything when
+        both hang together."""
         for i, q in enumerate(self.rows["side"]):
             if len(q) > 1 and q[0][1] - q[0][0] < deep and i * self.step + self.y0 > 100:
                 return i * self.step + self.y0
-        return np.inf
+        return self.y0 + 2 * len(self.rows["side"]) * self.step
 
     def rest(self, y, row, s, deep=90.0):
         """How far back a fringe settles towards its tips: from the front edge of the hair before the face, as the side

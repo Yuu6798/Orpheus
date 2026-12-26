@@ -19,7 +19,7 @@ from daedalus.drawn.bust import Head
 from daedalus.drawn.combing import comb
 from daedalus.drawn.heads import FrontHead, SideHead
 from daedalus.drawn.kit import PARTS, Kit, crops
-from daedalus.drawn.mane import Choice, blunt
+from daedalus.drawn.mane import Choice, blunt, head_of_hair
 from daedalus.drawn.mantle import Mantle, mantles, oval
 from daedalus.drawn.recipe import gaps, head
 from daedalus.drawn.strands import OUT, pointed, rooted
@@ -243,6 +243,36 @@ def test_a_gap_between_two_locks_on_the_crown_is_no_hanging_lock(kit, tables):
     eye = face["eyes"][face["use"]]["iris"]["centre"][1]
     first = hairs.body(Slit(kit), face, front, side)["strand"][0]
     assert first == pytest.approx(eye - 85)
+
+
+class Whole(Kit):
+    """A kit whose side view shows one piece of hair from the bangs to the nape: it covers the ear."""
+
+    def layer(self, view, part):
+        picture = super().layer(view, part)
+        if (view, part) == ("left", "hair"):
+            picture = np.array(picture)
+            edge = int((-85 - DOLL["VIEWS"]["left"][1][0]) * DOLL["SCALE"])  # from the lock before the ear on
+            hair = picture[:, edge:, 3] > 127
+            between = np.logical_or.accumulate(hair, 1) & np.logical_or.accumulate(hair[:, ::-1], 1)[:, ::-1]
+            picture[:, edge:][between & ~hair] = [*DOLL["HAIR"], 255]
+            picture = Image.fromarray(picture)
+        return picture
+
+
+@pytest.mark.parametrize("apart", [True, False])
+def test_hair_without_a_lock_before_the_ear_is_laid_all_the_same(kit, tables, apart):
+    """The front of the piece that covers the ear takes the place of that lock. Without any, nothing goes missing."""
+    face, whole = tables["read"], Whole(kit)
+    views = hairs.Front(face), hairs.Side(face)
+    volume = hairs.body(whole, face, *views)
+    eye = face["eyes"][face["use"]]["iris"]["centre"][1]
+    assert volume["strand"][0] < eye and volume["strand"][1] > eye + 60
+    if not apart:
+        volume |= dict(strand=None, strand0=None, strand1=None)
+    hair = tables["hair"] | dict(body=volume, masks=hairs.masks(whole, face, *views))
+    locks, (under, _), _ = head_of_hair(hair, Head(face["skull"]), eye)
+    assert len(locks) > 20 and np.isfinite(under.points).all()
 
 
 def test_crops_are_cut_and_asked_for(kit, tmp_path, small):

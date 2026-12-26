@@ -253,6 +253,8 @@ def body(kit, r, front, side):
     at = np.where(rows < 70, 70 - (70 - rows) * (70 - s0) / (70 - f0), rows)
     for key, q in out.items():
         ok = np.isfinite(q)
+        if not ok.any():  # hair in one piece from the bangs to the nape has no lock before the ear
+            continue
         lo = rows[ok][0]
         out[key] = np.where(
             at < min(lo, 70) - 1e-6, np.nan, np.where((rows < 70), np.interp(at, rows[ok], q[ok]), q)
@@ -267,10 +269,21 @@ def body(kit, r, front, side):
     for key, q in half.items():
         q[k[-1] - 1 :] = np.nan
         res["half_" + key] = fill(rows, q)
-    # Far above the eyes all hair lies on the head: a gap there is one between two locks, and nothing hangs yet
-    first = r["eyes"][r["use"]]["iris"]["centre"][1] - 85.0
+    # Far above the eyes all hair lies on the head: a gap there is one between two locks, and nothing hangs yet. And
+    # where the hair comes apart only below the ear, it covers the ear in one piece: those are its tips
+    eye = r["eyes"][r["use"]]["iris"]["centre"][1]
+    first = eye - 85.0
     has = rows[np.isfinite(out["strand0"])]
-    hangs = len(has) > 6 and has[-1] > first + 24
+    hangs = len(has) > 6 and has[-1] > first + 24 and has[0] < eye + 60
+    if not hangs:  # then the front of that piece, below the fringe, takes the place of the lock before the ear
+        edge = np.where(out["mass"] > f_skin + 5, out["mass"], np.nan)
+        beside = np.isfinite(edge) & (rows > eye) & (rows < eye + 60)
+        if beside.sum() > 6 and np.median((edge - m_skin)[beside]) < -10:
+            on = (rows > first) & (np.abs(edge - np.median(edge[beside])) < 40)
+            has, hangs = rows[on], True
+            out["strand0"] = np.where(on, edge, np.nan)
+            out["strand1"] = np.minimum(out["strand0"] + 50, 0.5 * (out["strand0"] + out["back"]))
+            out["mass"] = np.where(on, out["strand1"], out["mass"])
     res["strand"] = [float(max(has[0], first)), float(has[-1])] if hangs else None
     for key, q in out.items():
         q[k[-1] - 1 :] = np.nan
