@@ -9,7 +9,7 @@ from daedalus.craft.pieces import Piece, quads
 from daedalus.craft.relief import Relief
 from daedalus.craft.trims import tube
 from daedalus.drawn import chains, maps, things
-from daedalus.drawn.solids import bring_out, cushion
+from daedalus.drawn.solids import bring_out, cushion, gear, lay_on, placed
 
 # Half the width and the depth of an oval head, and where its axis stands
 HEAD, BACK = np.array([116.0, 138.0]), 24.0
@@ -243,10 +243,56 @@ def drawn(
     return np.broadcast_to(np.array(TONE, float), (*a.shape, 3)), a
 
 
+def places():
+    """Where the pixels of a layer lie on the table."""
+    return np.meshgrid(*(np.arange(*things.BOX[i::2], things.STEP) for i in (0, 1)))
+
+
+def ribbon(view, cord):
+    """A wide ribbon without pendants, with round ends as they are drawn where it turns away."""
+    angle = np.arange(-88, 88.5) if view == "front" else np.arange(8, 172.5)
+    across = oval(angle, 3.0)[:, 0 if view == "front" else 1]
+    order, (x, y) = np.argsort(across), places()
+    off = np.abs(y - np.interp(x, across[order], row_at(angle[order])))
+    beyond = np.maximum(np.maximum(across.min() - x, x - across.max()) + 0.5 * cord, 0)
+    a = (np.hypot(beyond, off) < 0.5 * cord).astype(float)
+    return np.where(a[..., None] > 0, TONE, (30.0, 20, 40)), a
+
+
+def bead(layer, across, row, half, tone=(230, 120, 90)):
+    """The same layer with a round thing in another colour on it, with a dark line around that. half: half its width and
+    its height."""
+    (c, a), (x, y) = (np.array(v, float) for v in layer), places()
+    x, y, half = x - across, y - row, np.asarray(half, float)
+    on = np.hypot(x / half[0], y / half[1]) < 1
+    c[on], a[on] = (30, 20, 40), 1.0
+    c[np.hypot(x / (half[0] - 1.5), y / (half[1] - 1.5)) < 1] = tone
+    return c, a
+
+
+def flower(layer, across, row, size, flat=1.0):
+    """The same layer with a flower on it: five petals, `size` from its middle to their tips. flat: how wide it looks."""
+    for turn in np.radians(np.arange(180, 540, 72)):
+        at = across + 0.56 * size * flat * np.sin(turn), row + 0.56 * size * np.cos(turn)
+        layer = bead(layer, *at, (0.44 * size * flat, 0.44 * size))
+    return bead(layer, across, row, (0.3 * size * flat, 0.3 * size), (250, 210, 110))
+
+
+def share(paint, tone):
+    """How much of what is painted has that colour."""
+    on = maps.cover(paint["edge"], paint["box"], 4.0) > 0.9
+    c = maps.painted(paint, 4.0)[: on.shape[0], : on.shape[1]][on]
+    return (np.linalg.norm(c - tone, axis=1) < 40).mean()
+
+
 def read_chain(front, left):
     found = things.charms(front, left)
     assert [q["kind"] for q in found] == ["chain"]  # one, however many pieces it was drawn in
     return found[0]
+
+
+def ring_of(q, hair):
+    return chains.Ring(chains.Strand(q["paint"]), [chains.Strand(v) for v in q["sides"]], hair)
 
 
 @pytest.fixture(scope="module")
@@ -289,7 +335,7 @@ def test_a_pendant_with_a_fault_is_replaced_and_a_larger_one_stays(ring):
 
 def test_a_chain_lies_on_what_it_is_worn_on(under, ring):
     q, *_ = ring
-    piece, picture = chains.chain(q["paint"], q["sides"], under)
+    piece, picture = chains.chain(ring_of(q, under))
     out = under.above(piece.points)
     assert out.min() > -1.0 and out.max() < 16
     assert np.isfinite(piece.points).all() and piece.uv.min() >= 0 and piece.uv.max() <= 1
@@ -302,7 +348,7 @@ def test_a_chain_ends_where_something_is_worn_on_top_of_it(under, ring):
     q, front, sides, _ = ring
     way = tube(np.array([[*oval(80, 14.0), 120.0], [*oval(80, 14.0), 170.0]]), 22.0, 16)
     over = Reach(dense(way.points, way.faces, 2.0), (0.0, BACK))
-    chain = chains.Ring(front, sides, under, over)
+    chain = chains.Ring(front, sides, under).under(over)
     hidden = np.flatnonzero(~chain.free)
     assert 70 < hidden.mean() < 90 and 10 < len(hidden) < 40
     # The cord goes down under it and runs on a little: from another side its end would show
@@ -325,7 +371,7 @@ def test_a_chain_does_not_sink_into_the_hair_before_a_petal_that_lies_in_it(unde
     angle, row = np.meshgrid(np.arange(40, 101, 2.0), np.arange(96, 196, 4.0))
     petal = under.at(angle, under(angle, row) + 28 * (angle - 57) / 60, row)
     over = Reach(petal.reshape(-1, 3), (0.0, BACK), step=4.0)
-    chain = chains.Ring(front, sides, under, over)
+    chain = chains.Ring(front, sides, under).under(over)
     assert over.covers(42, row_at(42)) and chain.free[:55].all()
     on = np.flatnonzero(chain.shown)
     inner, outer = (chain.band.at(on, chain.half, chain.height(on) + s * chain.half) for s in (-1, 1))
@@ -350,9 +396,9 @@ def test_a_ribbon_lies_flat_on_the_hair_from_edge_to_edge():
     p = slope.points - [0, BACK, 0]
     p[:, :2] *= 1 + (p[:, 2:] - 130) / 170
     hair = Reach(dense(p + [0, BACK, 0], slope.faces, 2.0), (0.0, BACK))
-    ring = chains.Ring(chains.Strand(q["paint"]), [chains.Strand(v) for v in q["sides"]], hair)
+    ring = ring_of(q, hair)
     assert ring.closed and not ring.places()
-    piece, _ = chains.chain(q["paint"], q["sides"], hair)
+    piece, _ = chains.chain(ring)
     angle, _ = hair.polar(piece.points)
     drop = piece.points[:, 2] - np.interp(angle, np.arange(361), np.r_[ring.band.row, ring.band.row[0]])
     near = [np.ptp(drop[np.abs(angle - a) < 4]) for a in range(20, 341, 20)]
@@ -363,14 +409,198 @@ def test_a_ribbon_lies_flat_on_the_hair_from_edge_to_edge():
 
 def test_what_hangs_alone_from_one_side_is_not_mirrored(under):
     q = read_chain(drawn("front", hang=()), drawn("left", hang=(100,)))
-    chain = chains.Ring(chains.Strand(q["paint"]), [chains.Strand(v) for v in q["sides"]], under)
+    chain = ring_of(q, under)
     assert chain.closed
     ((way, _, _, mirrored),) = chain.places()
     assert not mirrored and abs(float(chain.band.angle(way)) - seen_from_axis(100)) < 3
     # Nor does the one in front keep it away
     q = read_chain(drawn("front", hang=(0,)), drawn("left", hang=(100,)))
-    chain = chains.Ring(chains.Strand(q["paint"]), [chains.Strand(v) for v in q["sides"]], under)
+    chain = ring_of(q, under)
     assert len(chain.places()) == 2
+
+
+@pytest.mark.parametrize(("cord", "half"), [(3.0, 5), (3.0, 9), (3.0, 15), (3.0, 26), (15.0, 13), (15.0, 26)])
+def test_what_is_worn_in_the_middle_of_a_chain_does_not_cut_it(under, cord, half):
+    front, left = drawn("front", cord=cord, hang=()), drawn("left", cord=cord, hang=())
+    row, tone = row_at(0), (230, 120, 90)
+    found = things.charms(
+        bead(front, 0.0, row, (half, half)), bead(left, oval(0, 3.0)[1], row, (0.3 * half + 2, half))
+    )
+    *worn, chain = found
+    assert chain["kind"] == "chain" and np.ptp(chain["paint"]["box"][::2]) > 220
+    ring = ring_of(chain, under)
+    assert ring.closed and ring.shown.all()  # what lies before it in both drawings does not end it
+    assert np.abs(ring.band.row[0] - row_at(0) + 0.5 * cord).max() < 3
+    if cord < 6 and half < 18:  # a stone of a thin chain is one of its parts
+        assert not worn
+        return
+    (stone,) = worn
+    assert stone["kind"] == "cushion" and stone["at"][1] is None and abs(stone["at"][0]) < 1
+    assert stone["wide"][0] == pytest.approx(2 * half, abs=2)
+    # Each of them has its own colours, also where they met
+    for q, own, other in ((stone, tone, TONE), (chain, TONE, tone)):
+        assert share(q["paint"], other) < 0.002 and share(q["paint"], own) > 0.5
+
+
+def test_a_stone_on_the_edge_of_a_cord_does_not_cut_it_and_keeps_no_end_of_it():
+    row = row_at(0)
+
+    def read(cord, up, half):
+        front, left = (drawn(view, cord=cord, hang=()) for view in ("front", "left"))
+        side = bead(left, oval(0, 3.0)[1], row - up, (0.3 * half + 2, half))
+        return things.charms(bead(front, 0.0, row - up, (half, half)), side)
+
+    chain = read(3.0, 8.0, 9.0)[-1]  # it stands on a thin one
+    assert chain["kind"] == "chain" and np.ptp(chain["paint"]["box"][::2]) > 220
+    stone, chain = read(12.0, 6.0, 11.0)
+    assert (stone["kind"], chain["kind"]) == ("cushion", "chain") and np.ptp(chain["paint"]["box"][::2]) > 220
+    assert stone["wide"][0] == pytest.approx(22, abs=3) and share(chain["paint"], (230, 120, 90)) < 0.002
+
+
+@pytest.mark.parametrize("cord", [8.0, 12.0, 13.0, 20.0])
+def test_pendants_are_a_part_of_the_band_that_they_hang_from(cord):
+    q = read_chain(drawn("front", cord=cord), drawn("left", cord=cord))
+    assert len(q["sides"]) == 1
+
+
+@pytest.mark.parametrize("cord", [20.0, 36.0, 56.0])
+def test_a_wide_band_goes_around_the_head(under, cord):
+    q = read_chain(ribbon("front", cord), ribbon("left", cord))
+    ring = ring_of(q, under)
+    assert ring.closed and 2 * ring.half == pytest.approx(cord, abs=2)
+    # Its colours come from where it is as wide as that, and not from its round ends
+    for strand in (ring.front, *ring.sides):
+        (a, b), box = strand.stretches()[0], strand.paint["box"]
+        assert box[0] + 0.45 * cord < a < b < box[2] - 0.45 * cord
+
+
+def test_a_flower_whose_edge_is_seen_in_front_is_read_apart_from_a_wide_band(under):
+    (x, y), row = oval(70, 3.0), row_at(70)
+    front, left = flower(ribbon("front", 44.0), x, row, 44, 0.4), flower(ribbon("left", 44.0), y, row, 44)
+    worn, chain = things.charms(front, left)
+    assert (worn["kind"], chain["kind"]) == ("cushion", "chain") and worn["view"] == "left"
+    assert worn["at"] == [pytest.approx(x, abs=4), pytest.approx(y, abs=4)]
+    np.testing.assert_allclose(np.array(worn["paint"]["box"])[[1, 3]], (row - 44, row + 44), atol=5)  # to its tips
+    assert len(chain["sides"]) == 2 and ring_of(chain, under).closed
+    for paint in (chain["paint"], *chain["sides"]):
+        assert share(paint, (230, 120, 90)) < 0.02 and share(paint, TONE) > 0.9
+    assert share(worn["paint"], TONE) < 0.05
+
+
+def test_a_flower_on_a_ribbon_is_read_apart_from_it(under):
+    front, left = (drawn(view, cord=15.0, hang=()) for view in ("front", "left"))
+    (x, y), row = oval(60, 3.0), row_at(60)
+    worn, chain = things.charms(bead(front, x, row, (14, 24)), bead(left, y, row, (24, 24)))
+    assert (worn["kind"], chain["kind"]) == ("cushion", "chain") and worn["view"] == "left"
+    # In front the ribbon ends right beside it. Such a short end stays with the flower
+    assert worn["at"] == [pytest.approx(x, abs=3), pytest.approx(y, abs=1)]
+    assert worn["wide"] == [pytest.approx(28, abs=4), pytest.approx(48, abs=2)]
+    assert len(chain["sides"]) == 2  # the side view shows the ribbon before the flower and behind it
+    ring = ring_of(chain, under)
+    assert ring.closed and ring.shown.all()
+    # A chain that passes in front of the flower is a part of what is painted there
+    over = drawn("left", hang=())
+    c, a = bead((over[0], 0 * over[1]), y, row, (24, 24))
+    c[over[1] > 0.5] = TONE
+    worn, *_ = things.charms(bead(front, x, row, (14, 24)), (c, np.maximum(a, over[1])))
+    assert share(worn["paint"], TONE) > 0.04
+
+
+def test_a_flower_keeps_the_tassel_that_hangs_from_it_by_a_string():
+    (x, y), none = places(), (drawn("front")[0], 0 * drawn("front")[1])
+
+    def layer(across):
+        c, a = bead(bead(none, across, 130.0, (24, 24)), across, 225.0, (9, 26), (120, 80, 200))
+        string = (np.abs(x - across) < 1.6) & (y > 152) & (y < 201)
+        c[string], a[string] = TONE, 1.0
+        return c, a
+
+    (q,) = things.charms(layer(110.0), layer(30.0))
+    assert q["kind"] == "cushion"
+    np.testing.assert_allclose(np.array(q["paint"]["box"])[[1, 3]], (106, 251), atol=3)
+
+
+def test_what_the_side_view_alone_shows_is_worn_too():
+    none = drawn("front")[0], 0 * drawn("front")[1]
+    (q,) = things.charms(none, bead(none, 40.0, 140.0, (20, 22)))
+    assert (q["kind"], q["view"], q["at"][0], q["turn"]) == ("cushion", "left", None, 90.0)
+    assert q["at"][1] == pytest.approx(40, abs=1) and q["wide"][1] == pytest.approx(40, abs=2)
+    # The same thing drawn a little higher in front is not worn twice
+    (q,) = things.charms(bead(none, 110.0, 118.0, (12, 22)), bead(none, 40.0, 140.0, (20, 22)))
+    assert q["at"][0] == pytest.approx(110, abs=1)
+
+
+def ahead(across, row):
+    return BACK - HEAD[1] * np.sqrt(np.maximum(1 - (across / HEAD[0]) ** 2, 0)) + 0 * row
+
+
+def beside(back, row):
+    return HEAD[0] * np.sqrt(np.maximum(1 - ((back - BACK) / HEAD[1]) ** 2, 0)) + 0 * row
+
+
+def facing(p):
+    """Which way the oval head faces there."""
+    return np.degrees(np.arctan2(p[..., 0] / HEAD[0] ** 2, (BACK - p[..., 1]) / HEAD[1] ** 2))
+
+
+@pytest.mark.parametrize(
+    ("view", "angle"),
+    [("front", 0), ("front", 25), ("front", -60), ("front", 80), ("left", 25), ("left", 90), ("left", 150)],
+)
+def test_an_ornament_with_an_open_place_lies_on_the_hair_and_faces_as_it_does(view, angle):
+    front, (x, y) = view == "front", oval(angle)
+    turn = facing(np.array([x, y]))
+    # A round flower that lies flat on the hair, 44 wide and high. Its drawing shows it as narrow as it looks from there
+    seen = 44 * np.abs([np.cos(np.radians(turn)), np.sin(np.radians(turn))])
+    at, wide = ([x, None], [seen[0], None]) if front else ([None, y], [None, seen[1]])
+    q = dict(kind="cushion", at=at, wide=wide, paint=dict(box=[0, 118, seen[0 if front else 1], 162]))
+    got = placed(q, ahead, beside, facing)
+    np.testing.assert_allclose(got["at"], (x, y), atol=0.5)
+    assert got["turn"] == pytest.approx(turn, abs=2.5)
+    np.testing.assert_allclose(got["wide"], seen, atol=6)
+    whole = dict(kind="cushion", at=[x, y], wide=[20.0, 9.0], turn=3.0)
+    assert placed(whole, ahead, beside, facing) is whole
+
+
+@pytest.mark.parametrize("x", [0.0, 6.0])
+def test_what_only_the_front_view_shows_is_as_wide_as_it_was_drawn(x):
+    none = drawn("front")[0], 0 * drawn("front")[1]
+    (q,) = things.charms(bead(none, x, 140.0, (20, 20)), none)
+    assert q["at"][1] is None and q["wide"] == [pytest.approx(40, abs=2), None]
+    ((_, piece, _),) = gear(dict(horns=[], charms=[placed(q, ahead, beside, facing)]), ahead, beside, (None,) * 3)
+    size = np.ptp(piece.points, axis=0)
+    assert size[0] == pytest.approx(size[2], abs=1.5)
+
+
+def test_an_ornament_drawn_beyond_the_outline_of_the_hair_faces_to_the_side():
+    q = dict(kind="cushion", at=[-1.06 * HEAD[0], None], wide=[12.0, None], paint=dict(box=[-129, 118, -117, 162]))
+    got = placed(q, ahead, beside, facing)
+    assert got["turn"] == pytest.approx(-90, abs=8) and got["at"][1] == pytest.approx(BACK, abs=1)
+    assert got["wide"] == [12.0, pytest.approx(44, abs=2)]
+    # A bead is as wide from every side, however steep the hair is there
+    q = dict(kind="cushion", at=[None, oval(20)[1]], wide=[None, 20.0], paint=dict(box=[-90, 130, -70, 150]))
+    assert max(placed(q, ahead, beside, facing)["wide"]) == 20.0
+
+
+def test_an_ornament_comes_forward_until_no_end_of_its_ribbon_comes_through():
+    x, z = np.meshgrid(np.linspace(-20, 20, 41), np.linspace(130, 170, 41))
+    plate = Piece(np.stack([x, 0 * x - 100.0, z], axis=-1).reshape(-1, 3), quads(41, 41))
+
+    def wall(back, high=(120, 180), wide=30):
+        u, w = np.meshgrid(np.arange(-wide, wide + 1.0), np.arange(*high, 1.0))
+        return np.stack([u, back(u) if callable(back) else 0 * u + back, w], axis=-1).reshape(-1, 3)
+
+    def by(ribbon, hair, most=15.0):
+        moved = lay_on(plate, Sight([ribbon], FRONT), Sight([hair], FRONT), most).points - plate.points
+        np.testing.assert_allclose(np.ptp(moved, axis=0), 0, atol=1e-9)
+        return -moved[0, 1]
+
+    hair = wall(-90.0)  # it lies on that
+    assert by(wall(-104.0, (145, 155)), hair) == pytest.approx(5, abs=0.1)
+    assert by(wall(-95.0, (145, 155)), hair) == 0  # that is under it
+    assert by(wall(-140.0, (145, 155)), hair) == 0  # and that is no ribbon on which it lies
+    # What is covered by the hair is not seen, and the ribbon in front of that does not count
+    assert by(wall(-104.0, (145, 155)), wall(lambda u: np.where(np.abs(u) < 25, -110.0, -90.0))) == 0
 
 
 def test_two_chains_keep_what_the_side_view_shows_of_each(under):
@@ -384,14 +614,14 @@ def test_two_chains_keep_what_the_side_view_shows_of_each(under):
 
 
 def test_a_bow_and_a_hairband_do_not_go_around_the_head():
-    left, top, right, bottom = things.BOX
-    x, y = np.meshgrid(np.arange(left, right, things.STEP), np.arange(top, bottom, things.STEP))
+    x, y = places()
     level = np.abs(y - 130 + 20 * np.cos(x / 100)) < 12
     shapes = {
         "ribbon": level & (np.abs(x) < 160),
         "hairband": (np.abs(np.hypot(x, y - 200) - 150) < 8) & (y < 200),
         "bow": (np.abs(x) < 80) & (np.abs(y - 90) < 10 + 0.4 * np.abs(x)),
+        "long bow": (np.abs(x) < 140) & (np.abs(y - 90) < 8 + 0.2 * np.abs(x)),
     }
     for name, on in shapes.items():
-        (q,) = things.things(on.astype(float))
+        (q,) = things.things(np.zeros((*on.shape, 3)), on.astype(float))
         assert things.around(q) == (name == "ribbon"), name

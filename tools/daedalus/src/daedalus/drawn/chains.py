@@ -5,6 +5,7 @@ was built, and every pendant hangs from its own place. What no drawing shows goe
 is round, and a wide one is flat: it lies on the hair from its upper edge to the lower one.
 """
 
+from copy import copy
 from dataclasses import dataclass
 from itertools import cycle
 
@@ -83,7 +84,13 @@ class Strand:
         a, x0, y0 = field_of(paint, STEP)
         m = a > 0.5
         name, n = N.label(m, np.ones((3, 3)))
-        main = name == 1 + int(np.argmax([np.ptp(np.nonzero(name == i + 1)[1]) for i in range(n)]))
+        ends = [np.nonzero(name == i + 1)[1] for i in range(n)]
+        ends = sorted(((v.min(), v.max(), i + 1) for i, v in enumerate(ends)), key=lambda q: q[0] - q[1])
+        main, taken = np.zeros_like(m), np.zeros(m.shape[1], bool)
+        for a0, a1, i in ends:  # the cord, and where it goes on behind something: what hangs from it lies below it
+            if not taken[a0 : a1 + 1].any():
+                main |= name == i
+                taken[a0 : a1 + 1] = True
         cols = np.flatnonzero(main.any(0))
         top = main.argmax(0)
         run = (~main & (np.arange(len(m))[:, None] > top)).argmax(0) - top
@@ -95,6 +102,8 @@ class Strand:
         mid = N.gaussian_filter1d(N.median_filter(mid, int(6 / STEP) + 1, mode="nearest"), 2 / STEP, mode="nearest")
         cols = np.arange(max(cord[0] - int(4 / STEP), cols[0]), min(cord[-1] + int(4 / STEP), cols[-1]) + 1)
         self.x, self.rows = x0 + cols * STEP, y0 + mid[cols] * STEP
+        gaps = [q for q in runs(~taken[cols]) if q[1] - q[0] > 2 / STEP]
+        self.gaps = [(self.x[a], self.x[b - 1]) for a, b in gaps]  # something else lies before the cord there
         high = np.where(main.any(0), mid - top, 0) * STEP
         low = (len(m) - 1 - m[::-1].argmax(0) - mid) * STEP * m.any(0)
         hangs = low > 2.2 * self.thick + 1
@@ -154,14 +163,20 @@ class Strand:
         )
 
     def row(self, x):
-        """The row of the cord, nan beside the drawing."""
-        return np.interp(x, self.x, self.rows, left=np.nan, right=np.nan)
+        """The row of the cord, nan beside the drawing and where something else lies before it."""
+        row = np.interp(x, self.x, self.rows, left=np.nan, right=np.nan)
+        for a, b in self.gaps:
+            row = np.where((x >= a) & (x <= b), np.nan, row)
+        return row
 
     def stretches(self):
         """The parts of the cord between two beads, or all of it."""
-        q = self.pendants
-        between = [(p.bead[1] + 1, r.bead[0] - 1) for p, r in zip(q, q[1:], strict=False)]
-        return [v for v in between if v[1] - v[0] > 4] or [(self.x[0] + 2, self.x[-1] - 2)]
+        cuts, first, last = sorted([q.bead for q in self.pendants] + self.gaps), self.x[0], self.x[-1]
+        end = min(0.5 * self.thick, 0.25 * (last - first)) if self.thick > 12 else 2  # a ribbon may have round ends
+        if self.gaps:
+            cuts = [(first, first + end - 1), *cuts, (last - end + 1, last)]
+        between = [(p[1] + 1, q[0] - 1) for p, q in zip(cuts, cuts[1:], strict=False)]
+        return [v for v in between if v[1] - v[0] > 4] or [(first + end, last - end)]
 
     def cord(self, picture, px, stretch, count, wide=12):
         """Colours of a part of the cord, (wide, count, 3): from its upper edge to the lower one, and along it."""
@@ -187,15 +202,13 @@ def settled(values, weight):
 
 
 class Ring:
-    """Where a chain runs. front: a `Strand`, sides: those of the left view, hair: a `fitting.Reach`. over: another one
-    of what is worn on top of it. There the chain ends, as it does in the drawings: nothing hangs from it any more, and
-    its cord goes down under that thing, but not into the hair, and ends a little further in, where nobody sees that it
-    does. The tip of a petal that lies in the hair itself covers nothing."""
+    """Where a chain runs. front: a `Strand`, sides: those of the left view, hair: a `fitting.Reach`."""
 
-    def __init__(self, front, sides, hair, over=None):
-        self.front, self.sides = front, sides
+    def __init__(self, front, sides, hair):
+        self.front, self.sides, self.hair = front, sides, hair
         self.half = 0.5 * front.thick
         self.lift = min(self.half, FLAT) + 1.0
+        self.thick = self.lift + min(self.half, FLAT)  # how far it stands out of the hair
         strands = [front, *sides]
         deep = max((q.deep for s in strands for q in s.pendants), default=0.0)
         angle = np.arange(TURNS) * 360 / TURNS
@@ -213,22 +226,39 @@ class Ring:
         # The band is its upper edge, and from there on down everything lies on the hair or hangs plumb
         self.band, known = Band(hair, row - self.half, deep=deep + self.half), total > 1e-3
         self.angle = (angle + 180) % 360 - 180
-        # A ring where it was drawn far enough around the back
-        self.closed = bool(sides) and np.abs(self.angle[known]).max() > 130
-        self.shown = self.free = known | self.closed
+        low, high = np.min(self.angle[known]), np.max(self.angle[known])
+        # A ring where it was drawn far enough around the back. If it ends at all, it does there: what lies before it
+        # in a drawing does not cut it
+        self.closed = bool(sides) and max(-low, high) > 130
+        self.shown = self.free = (self.angle >= low) & (self.angle <= high) | self.closed
         self.dip = np.zeros(TURNS)
-        if over is not None:
-            p = self.band.at(angle, np.array([[0], [1], [2]]) * self.half)
-            room, high = hair.above(p), over.above(p)  # how deep the hair lies under it, and that thing
-            on = over.covers(angle, row) & (high[1] < room[1] - 1)
-            on = N.binary_closing(np.tile(on, 3), np.ones(9))
-            deep = N.binary_erosion(on, np.ones(2 * UNDER + 1))
-            on, deep = (v[TURNS : 2 * TURNS] for v in (on, deep))
-            dip = N.maximum_filter1d(np.where(on, np.maximum(high.max(0) + 2 * self.lift, 0), 0), 5, mode="wrap")
-            most = N.minimum_filter1d(room.min(0), 5, mode="wrap")
-            dip, most = (N.gaussian_filter1d(v, 1.0, mode="wrap", truncate=2.0) for v in (dip, most))
-            self.dip = np.minimum(dip, most)
-            self.free, self.shown = self.shown & ~on & (self.dip < 1), self.shown & ~deep
+
+    def outside(self):
+        """Points of the side of the cord that is seen, close to each other."""
+        angle, drop = np.arange(0, 360, 0.5), np.linspace(0, 2 * self.half, 2 + round(self.half))
+        angle = angle[self.shown[angle.astype(int)]]
+        lift = self.height(angle) + self.thick - self.lift
+        return self.band.at(angle[:, None], drop, lift[:, None]).reshape(-1, 3)
+
+    def under(self, over):
+        """The chain with something worn on top of it. It ends there, as it does in the drawings: nothing hangs from it
+        any more, and its cord goes down under that thing, but not into the hair, and ends a little further in, where
+        nobody sees that it does. The tip of a petal that lies in the hair itself covers nothing. over: a
+        `fitting.Reach`."""
+        angle = np.arange(TURNS) * 360 / TURNS
+        p = self.band.at(angle, np.array([[0], [1], [2]]) * self.half)
+        room, high = self.hair.above(p), over.above(p)  # how deep the hair lies under it, and that thing
+        on = over.covers(angle, p[1, :, 2]) & (high[1] < room[1] - 1)
+        on = N.binary_closing(np.tile(on, 3), np.ones(9))
+        deep = N.binary_erosion(on, np.ones(2 * UNDER + 1))
+        on, deep = (v[TURNS : 2 * TURNS] for v in (on, deep))
+        dip = N.maximum_filter1d(np.where(on, np.maximum(high.max(0) + 2 * self.lift, 0), 0), 5, mode="wrap")
+        most = N.minimum_filter1d(room.min(0), 5, mode="wrap")
+        dip, most = (N.gaussian_filter1d(v, 1.0, mode="wrap", truncate=2.0) for v in (dip, most))
+        out = copy(self)
+        out.dip = np.minimum(dip, most)
+        out.free, out.shown = self.shown & ~on & (out.dip < 1), self.shown & ~deep
+        return out
 
     def height(self, angle):
         """How far the middle of the cord lies over the band."""
@@ -365,12 +395,9 @@ def sheet(pictures):
     return out, moves
 
 
-def chain(front, sides, hair, over=None, px=5.0):
-    """The piece and the picture of a chain. front, sides: its readings in the front view and in the left view. hair,
-    over: what it lies on and what covers it, see `Ring`."""
-    front, sides = Strand(front), [Strand(q) for q in sides]
-    strands = [front, *sides]
-    ring = Ring(front, sides, hair, over)
+def chain(ring, px=5.0):
+    """The piece and the picture of a chain."""
+    strands = [ring.front, *ring.sides]
     places = ring.places()
     drawn = [painted(s.paint, px) for s in strands]
     # The cord: between two beads that hang side by side in a drawing it is drawn as well

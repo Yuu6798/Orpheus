@@ -173,6 +173,25 @@ def cushion(r, at, turn, *, stretch=1.0, limit=14.0, bend=0.0, step=1.5):
     return Piece(pts, f, c)
 
 
+def placed(q, ahead, beside, facing):
+    """An ornament with what a drawing leaves open. One that only one drawing shows lies on the hair there, and faces
+    the way that the hair does. ahead, beside: see `gear`. facing(p): that way at points p, in degrees around the head."""
+    if q["kind"] != "cushion" or None not in q["at"]:
+        return q
+    k = q["at"].index(None)  # 0: only the side view shows it
+    a, wide, b = q["at"][1 - k], q["wide"][1 - k], q["paint"]["box"]
+    along, row = a + 0.4 * wide * A([-1.0, 0.0, 1.0]), np.full(3, 0.5 * (b[1] + b[3]))
+    lies = np.ravel((ahead if k else beside)(along, row))
+    way = np.radians(facing(np.stack([along, lies, row] if k else [lies, along, row], axis=-1)))
+    turn = float(np.degrees(np.arctan2(np.sin(way).mean(), np.cos(way).mean())))
+    # Close to the outline of the hair it was seen from its edge. How wide it really is, is then a guess: as wide as high
+    away = np.radians(turn if k else 90.0 - turn)
+    whole = min(wide / max(np.cos(away), 1e-3), max(wide, b[3] - b[1]))
+    known, found = (float(a), float(wide)), (float(lies[1]), float(whole * abs(np.sin(away))))
+    at, size = ([u, v] if k else [v, u] for u, v in zip(known, found, strict=True))
+    return q | dict(at=at, wide=size, turn=turn)
+
+
 def laid(r, view, surface, *, lift=2.0, limit=2.5, step=0.9, keep=None, flip=1, moved=None):
     """A thing that lies on what is behind it. surface(a, row) is the unseen coordinate there, seen from the view.
     moved(a, row): the row where a place of the drawing belongs, when that is another one. lift may be a function of a."""
@@ -373,25 +392,28 @@ def hidden(p, horns, side):
     return worst
 
 
-def bring_out(piece, ways, most=56.0):
+def seen(piece, p, sight):
+    """Which points p of a piece lie on the side that it shows to somebody who looks at it."""
+    a, b, c = (p[piece.faces[:, i]] for i in range(3))
+    n = np.cross(c - a, b - a)  # outward: rows run down
+    return p[np.unique(piece.faces[(n @ sight.way) > 0.2 * np.linalg.norm(n, axis=1)][:, :3])]
+
+
+def bring_out(piece, ways, most=56.0, share=None):
     """An ornament that lies in the hair comes out of it. It is stiff: bent to the hair, a flower that is fine from the
     side looks crushed from the front. ways: how near the head comes to somebody who looks at it, each a `fitting.Sight`:
     against the way that the ornament faces, then from the side that it was drawn from, where it was in front of all hair.
 
     The side that is seen comes out, the back may lie in the hair. A strand that passes further in front of it than `most`
     hangs free and does not count. If such hair hides more than a half, a wide ornament is pinned to that. A small one, a
-    bead or an earring, hangs from the ear and stays where it is.
+    bead or an earring, hangs from the ear and stays where it is. Unless `share` tells how much of it may stay hidden:
+    then it lies on top of everything, whatever its size.
     """
-
-    def seen(p, sight):
-        a, b, c = (p[piece.faces[:, i]] for i in range(3))
-        n = np.cross(c - a, b - a)  # outward: rows run down
-        return p[np.unique(piece.faces[(n @ sight.way) > 0.2 * np.linalg.norm(n, axis=1)][:, :3])]
-
     p = piece.points
-    small = np.ptp(p @ ways[-1].side) < 50
-    for sight, share in zip(ways, (0.25, 0.05) if small else (0.03, 0.03), strict=True):
-        q = seen(p, sight)
+    small = share is None and np.ptp(p @ ways[-1].side) < 50
+    shares = (0.25, 0.05) if small else (0.03 if share is None else share,) * 2
+    for sight, share in zip(ways, shares, strict=True):
+        q = seen(piece, p, sight)
         # What did not count before does not count now that the ornament lies nearer to it
         far = most - (p - piece.points)[0] @ sight.way
         if len(q) and np.mean(sight.above(q) < -far) > 0.5:
@@ -400,6 +422,16 @@ def bring_out(piece, ways, most=56.0):
             far = most = np.inf
         p = p + stand_off(q, sight, gap=1.0, share=share, most=far) * sight.way
     return Piece(p, piece.faces, piece.uv)
+
+
+def lay_on(piece, chain, hair, most):
+    """An ornament that is worn on a chain or a ribbon comes forward until no end of that comes through it. chain, hair:
+    how near they come to somebody who looks at it, each a `fitting.Sight` against the way that the ornament faces. What
+    lies in the hair is not seen, and what passes further in front than `most` does not count."""
+    p = seen(piece, piece.points, chain)
+    p = p[hair.above(p) > 0]
+    out = stand_off(p, chain, gap=1.0, share=0.005, most=most) if len(p) else 0.0
+    return Piece(piece.points + out * chain.way, piece.faces, piece.uv)
 
 
 def wrap(front, side, w):
@@ -471,9 +503,9 @@ def join(front, side, W, C, D, stretch=True):
 
 
 def gear(o, hair_front, hair_side, neck, px=5.0):
-    """Yields (name, piece, picture) but for chains that go around, see `chains`. hair_front(a, row): depth of the hair
-    seen from the front, hair_side(y, row): half its width there; neck: (half width, middle, half depth) as functions of
-    the row."""
+    """Yields (name, piece, picture) but for chains that go around, see `chains`. o: the reading, its ornaments `placed`.
+    hair_front(a, row): depth of the hair seen from the front, hair_side(y, row): half its width there; neck: (half
+    width, middle, half depth) as functions of the row."""
     for h in o["horns"]:
         s = "L" if h["side"] > 0 else "R"
         yield (f"horn.{s}",) + horn(h["table"], h["front"], o["horn_side"], px=px)
@@ -509,12 +541,8 @@ def gear(o, hair_front, hair_side, neck, px=5.0):
         pic = painted(p, px)
         if q["kind"] == "cushion":
             (x, y), (wf, ws) = q["at"], q["wide"]
-            b = p["box"]
-            row = 0.5 * (b[1] + b[3])
-            if y is None:
-                y = float(np.ravel(hair_front(A([x]), A([row])))[0])
             drawn = wf if q["view"] == "front" else ws
-            size = max(wf, ws or 0, 0.5 * (wf + (ws or wf)) * 1.12)
+            size = max(wf, ws, 0.5 * (wf + ws) * 1.12)
             big = smoothstep(60, 120, size)  # a wide thing lies around the head, a small one is round
             size *= 1 + 0.14 * big
 
